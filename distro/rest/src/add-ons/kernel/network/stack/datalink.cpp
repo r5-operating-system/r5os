@@ -317,6 +317,12 @@ datalink_control(net_domain* _domain, int32 option, void* value,
 				return B_BAD_ADDRESS;
 
 			size_t size = config.ifc_len;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (check_request_buffer(config.ifc_buf, size) != B_OK)
+				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 			status_t status
 				= list_interfaces(domain->family, config.ifc_buf, &size);
 			if (status != B_OK)
@@ -342,8 +348,12 @@ datalink_control(net_domain* _domain, int32 option, void* value,
 				return B_BAD_ADDRESS;
 			if (config.ifc_len <= 0)
 				return B_BAD_VALUE;
-			if (IS_USER_ADDRESS(value) && !IS_USER_ADDRESS(config.ifc_buf))
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (check_request_buffer(config.ifc_buf, config.ifc_len) != B_OK)
 				return B_BAD_ADDRESS;
+			// SPDX-SnippetEnd
 
 			return list_routes(domain, config.ifc_buf, config.ifc_len);
 		}

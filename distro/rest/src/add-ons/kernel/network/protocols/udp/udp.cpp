@@ -30,6 +30,11 @@
 
 #include <NetBufferUtilities.h>
 #include <NetUtilities.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <net_stat.h>
+// SPDX-SnippetEnd
 #include <ProtocolUtilities.h>
 
 #include <algorithm>
@@ -46,6 +51,12 @@ static bool r5_udp_loopback(const in6_addr* address);
 #include <new>
 #include <stdlib.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <unistd.h>
+#include <util/Random.h>
+// SPDX-SnippetEnd
 #include <utility>
 
 
@@ -306,7 +317,11 @@ UdpDomainSupport::UdpDomainSupport(net_domain *domain)
 {
 	mutex_init(&fLock, "udp domain");
 
-	fLastUsedEphemeral = kFirst + rand() % (kLast - kFirst);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fLastUsedEphemeral = kFirst;
+	// SPDX-SnippetEnd
 }
 
 
@@ -547,6 +562,15 @@ UdpDomainSupport::_Bind(UdpEndpoint *endpoint, const sockaddr *address)
 
 	const int socketOptions = endpoint->Socket()->options;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// ports below 1024 are for root, as for TCP (airos-works/haiku#130)
+	uint16 port = ntohs(AddressModule()->get_port(address));
+	if (port != 0 && port < 1024 && geteuid() != 0)
+		return B_PERMISSION_DENIED;
+
+	// SPDX-SnippetEnd
 	EndpointTable::Iterator it = fActiveEndpoints.GetIterator();
 
 	// Iterate over all active UDP-endpoints and check if the requested bind
@@ -736,29 +760,23 @@ UdpDomainSupport::_DemuxUnicast(net_buffer*& buffer)
 uint16
 UdpDomainSupport::_GetNextEphemeral()
 {
-	uint16 stop, curr;
-	if (fLastUsedEphemeral < kLast) {
-		stop = fLastUsedEphemeral;
-		curr = fLastUsedEphemeral + 1;
-	} else {
-		stop = kLast;
-		curr = kFirst;
-	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// RFC 6056 algorithm 1: start at a random port each time, so that the
+	// next port cannot be told from the last one (airos-works/haiku#127)
+	const uint32 count = (uint32)kLast - kFirst + 1;
+	uint32 offset = secure_get_random<uint32>() % count;
 
-	TRACE_DOMAIN("_GetNextEphemeral(), last %hu, curr %hu, stop %hu",
-		fLastUsedEphemeral, curr, stop);
-
-	// TODO: a free list could be used to avoid the impact of these two
-	//        nested loops most of the time... let's see how bad this really is
-	for (; curr != stop; curr = (curr < kLast) ? (curr + 1) : kFirst) {
-		TRACE_DOMAIN("  _GetNextEphemeral(): trying port %hu...", curr);
-
-		if (_EndpointWithPort(htons(curr)) == NULL) {
-			TRACE_DOMAIN("  _GetNextEphemeral(): ...using port %hu", curr);
-			fLastUsedEphemeral = curr;
-			return curr;
+	for (uint32 i = 0; i < count; i++) {
+		uint16 port = kFirst + (offset + i) % count;
+		if (_EndpointWithPort(htons(port)) == NULL) {
+			TRACE_DOMAIN("  _GetNextEphemeral(): ...using port %hu", port);
+			fLastUsedEphemeral = port;
+			return port;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	return 0;
 }
@@ -842,6 +860,12 @@ UdpEndpointManager::ReceiveData(net_buffer *buffer)
 {
 	TRACE_EPM("ReceiveData(%p [%" B_PRIu32 " bytes])", buffer, buffer->size);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	NET_STAT_INC(gStackModule, udp_received);
+
+	// SPDX-SnippetEnd
 	UdpDomainSupport* domainSupport = _GetDomainSupport(buffer);
 	if (domainSupport == NULL) {
 		// we don't instantiate domain supports in the receiving path, as
@@ -857,6 +881,11 @@ UdpEndpointManager::ReceiveData(net_buffer *buffer)
 	status = domainSupport->DemuxIncomingBuffer(buffer);
 	if (status != B_OK) {
 		TRACE_EPM("  ReceiveData(): no endpoint.");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		NET_STAT_INC(gStackModule, udp_no_port);
+		// SPDX-SnippetEnd
 		// Send port unreachable error
 		domainSupport->Domain()->module->error_reply(NULL, buffer,
 			B_NET_ERROR_UNREACH_PORT, NULL);
@@ -954,6 +983,11 @@ UdpEndpointManager::Deframe(net_buffer* buffer)
 			buffer, IPPROTO_UDP);
 		if (sum != 0) {
 			TRACE_EPM("  Deframe(): bad checksum 0x%hx.", sum);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			NET_STAT_INC(gStackModule, udp_checksum_errors);
+			// SPDX-SnippetEnd
 			return B_BAD_VALUE;
 		}
 	}
@@ -1281,7 +1315,14 @@ UdpEndpoint::SendRoutedData(net_buffer *buffer, net_route *route)
 	*UDPChecksumField(buffer) = calculatedChecksum;
 	buffer->buffer_flags |= NET_BUFFER_L4_CHECKSUM_VALID;
 
-	return next->module->send_routed_data(next, route, buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	status = next->module->send_routed_data(next, route, buffer);
+	if (status == B_OK)
+		NET_STAT_INC(gStackModule, udp_sent);
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1350,7 +1391,14 @@ UdpEndpoint::StoreData(net_buffer *buffer)
 {
 	TRACE_EP("StoreData(%p [%" B_PRIu32 " bytes])", buffer, buffer->size);
 
-	return EnqueueClone(buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	status_t status = EnqueueClone(buffer);
+	if (status == ENOBUFS)
+		NET_STAT_INC(gStackModule, udp_receive_buffer_errors);
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1370,8 +1418,15 @@ UdpEndpoint::DeliverData(net_buffer *_buffer)
 	}
 
 	status = Enqueue(buffer);
-	if (status < B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (status < B_OK) {
+		if (status == ENOBUFS)
+			NET_STAT_INC(gStackModule, udp_receive_buffer_errors);
 		gBufferModule->free(buffer);
+	}
+	// SPDX-SnippetEnd
 	return status;
 }
 
@@ -1395,6 +1450,17 @@ net_protocol *
 udp_init_protocol(net_socket *socket)
 {
 	socket->protocol = IPPROTO_UDP;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The queue is charged with the memory each datagram holds (2304 bytes
+	// for a full-size one), so the stack's general 64 KB default would only
+	// hold 28 datagrams, a third of a millisecond at 1 Gbit/s; with 1 MiB a
+	// reader may fall about 5 ms behind before datagrams are dropped
+	// (airos-works/haiku#126). Linux charges its 208 KiB default the same way.
+	socket->receive.buffer_size = 1024 * 1024;
+	// SPDX-SnippetEnd
 
 	UdpEndpoint *endpoint = new (std::nothrow) UdpEndpoint(socket);
 	if (endpoint == NULL || endpoint->InitCheck() < B_OK) {

@@ -102,24 +102,55 @@ class PageWriteWrapper;
 
 class PageWriterRun {
 public:
-	status_t Init(uint32 maxPages);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	PageWriterRun()
+		:
+		fWrappers(NULL),
+		fTransfers(NULL)
+	{
+	}
+
+	status_t Init(uint32 maxPages, uint32 maxTransfers,
+		uint32 allocationFlags, bool holdsReferences);
+	// SPDX-SnippetEnd
 	~PageWriterRun();
 
 	void PrepareNextRun();
-	void AddPage(vm_page* page);
-	uint32 Go();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	bool AddPage(vm_page* page);
+	uint32 PageCount() const { return fWrapperCount; }
+
+	void Start(uint32 flags);
+	uint32 Finish();
+	// SPDX-SnippetEnd
 
 	void PageWritten(PageWriteTransfer* transfer, status_t status,
 		bool partialTransfer, size_t bytesTransferred);
 
 private:
 	uint32				fMaxPages;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	uint32				fMaxTransfers;
+	bool				fHoldsReferences;
+		// a cache and a store reference for each page, released when done
+	// SPDX-SnippetEnd
 	uint32				fWrapperCount;
 	uint32				fTransferCount;
 	int32				fPendingTransfers;
 	PageWriteWrapper*	fWrappers;
 	PageWriteTransfer*	fTransfers;
 	ConditionVariable	fAllFinishedCondition;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	ConditionVariableEntry fWaitEntry;
+	// SPDX-SnippetEnd
 };
 
 
@@ -412,21 +443,29 @@ PageWriteTransfer::IOFinished(status_t status, bool partialTransfer,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 status_t
-PageWriterRun::Init(uint32 maxPages)
+PageWriterRun::Init(uint32 maxPages, uint32 maxTransfers,
+	uint32 allocationFlags, bool holdsReferences)
 {
 	fMaxPages = maxPages;
+	fMaxTransfers = maxTransfers;
+	fHoldsReferences = holdsReferences;
 	fWrapperCount = 0;
 	fTransferCount = 0;
 	fPendingTransfers = 0;
 
-	fWrappers = new(std::nothrow) PageWriteWrapper[maxPages];
-	fTransfers = new(std::nothrow) PageWriteTransfer[maxPages];
+	fWrappers = new(malloc_flags(allocationFlags)) PageWriteWrapper[maxPages];
+	fTransfers
+		= new(malloc_flags(allocationFlags)) PageWriteTransfer[maxTransfers];
 	if (fWrappers == NULL || fTransfers == NULL)
 		return B_NO_MEMORY;
 
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 PageWriterRun::~PageWriterRun()
@@ -445,38 +484,65 @@ PageWriterRun::PrepareNextRun()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 /*!	The page's cache must be locked.
+	\return \c false when the run has no room for the page; then it is left
+		alone.
 */
-void
+bool
 PageWriterRun::AddPage(vm_page* page)
 {
-	fWrappers[fWrapperCount++].SetTo(page);
+	if (fWrapperCount == fMaxPages)
+		return false;
 
 	if (fTransferCount == 0 || !fTransfers[fTransferCount - 1].AddPage(page)) {
+		if (fTransferCount == fMaxTransfers)
+			return false;
 		fTransfers[fTransferCount++].SetTo(this, page,
 			page->Cache()->MaxPagesPerAsyncWrite());
 	}
+
+	fWrappers[fWrapperCount++].SetTo(page);
+	return true;
 }
+// SPDX-SnippetEnd
 
 
-/*!	Writes all pages previously added.
-	\return The number of pages that could not be written or otherwise handled.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Schedules the writes of all pages previously added; Finish() waits for
+	them. The same thread has to call both.
 */
-uint32
-PageWriterRun::Go()
+void
+PageWriterRun::Start(uint32 flags)
 {
 	atomic_set(&fPendingTransfers, fTransferCount);
 
 	fAllFinishedCondition.Init(this, "page writer wait for I/O");
-	ConditionVariableEntry waitEntry;
-	fAllFinishedCondition.Add(&waitEntry);
+	fAllFinishedCondition.Add(&fWaitEntry);
 
 	// schedule writes
 	for (uint32 i = 0; i < fTransferCount; i++)
-		fTransfers[i].Schedule(B_VIP_IO_REQUEST);
+		fTransfers[i].Schedule(flags);
+}
 
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Waits for the writes Start() scheduled, and marks the pages depending on
+	the outcome.
+	\return The number of pages that could not be written or otherwise handled.
+*/
+uint32
+PageWriterRun::Finish()
+{
 	// wait until all pages have been written
-	waitEntry.Wait();
+	fWaitEntry.Wait();
 
 	// mark pages depending on whether they could be written or not
 
@@ -496,7 +562,7 @@ PageWriterRun::Go()
 
 	ASSERT(wrapperIndex == fWrapperCount);
 
-	for (uint32 i = 0; i < fTransferCount; i++) {
+	for (uint32 i = 0; fHoldsReferences && i < fTransferCount; i++) {
 		PageWriteTransfer& transfer = fTransfers[i];
 		struct VMCache* cache = transfer.Cache();
 
@@ -511,6 +577,7 @@ PageWriterRun::Go()
 
 	return failedPages;
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -562,22 +629,84 @@ ModifiedPageQueue::_PageWriter()
 	bigtime_t pageCollectionTime = 0;
 #endif
 
-	PageWriterRun run;
-	if (run.Init(kNumPages) != B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Two runs: one is written while the next is collected and scheduled,
+	// so that the device does not go idle between them.
+	PageWriterRun runs[2];
+	if (runs[0].Init(kNumPages, kNumPages, 0, true) != B_OK
+		|| runs[1].Init(kNumPages, kNumPages, 0, true) != B_OK) {
 		panic("page writer: Failed to init PageWriterRun!");
 		return B_ERROR;
 	}
+	uint32 nextRun = 0;
+
+	PageWriterRun* pendingRun = NULL;
+	uint32 pendingPages = 0;
+	page_num_t pendingPagesSeen = 0;
+	bigtime_t pendingStart = 0;
+	bigtime_t lastFinished = 0;
+	// SPDX-SnippetEnd
 
 	page_num_t pagesSinceLastSuccessfulWrite = 0;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// waits for the run in flight, and does all the cleanup
+	auto finishPendingRun = [&]() {
+		if (pendingRun == NULL)
+			return;
+
+		uint32 failedPages = pendingRun->Finish();
+		pendingRun = NULL;
+
+		if (failedPages == pendingPages)
+			pagesSinceLastSuccessfulWrite += pendingPagesSeen;
+		else
+			pagesSinceLastSuccessfulWrite = 0;
+
+		// (the part of its time it had the device to itself, or shared it
+		// with the next run only)
+		bigtime_t now = system_time();
+		if (failedPages == 0 && pendingPages >= 8) {
+			fLastAveragePageWriteDuration
+				= (now - max_c(pendingStart, lastFinished)) / pendingPages;
+			fLastAveragePageWriteDuration
+				= max_c(fLastAveragePageWriteDuration, 1);
+		}
+		lastFinished = now;
+
+		if (!IsOverQuota())
+			sUnderQuotaCondition.NotifyAll();
+	};
+
+	// SPDX-SnippetEnd
 	while (fWriterThread >= 0) {
 		if (queue.Count() < kNumPages && sUnderQuotaCondition.EntriesCount() == 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// nothing urgent: complete the writes before sleeping
+			if (pendingRun != NULL) {
+				finishPendingRun();
+				continue;
+			}
+
+			// SPDX-SnippetEnd
 			// wait the full amount when nobody's waiting for us
 			fPageWriterCondition.Wait(PAGES_FLUSH_DURATION_LOCAL_QUOTA, true);
 		}
 
 		page_num_t modifiedPages = queue.Count();
 		if (modifiedPages == 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			finishPendingRun();
+			// SPDX-SnippetEnd
 			if (!IsOverQuota()) {
 				// If write_modified_page_range() wrote out pages, or if
 				// modified pages were discarded, there could be waiters.
@@ -612,6 +741,11 @@ ModifiedPageQueue::_PageWriter()
 		thread_set_io_priority(ioPriority);
 
 		uint32 numPages = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		PageWriterRun& run = runs[nextRun];
+		// SPDX-SnippetEnd
 		run.PrepareNextRun();
 
 		// collect pages to be written
@@ -709,45 +843,56 @@ ModifiedPageQueue::_PageWriter()
 #ifdef TRACE_VM_PAGE_WRITER
 		pageCollectionTime += system_time();
 #endif
-		if (numPages == 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (numPages == 0) {
+			finishPendingRun();
 			continue;
+		}
+		// SPDX-SnippetEnd
 
-		// write pages to disk and do all the cleanup
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// write pages to disk, then finish the previous run while these are
+		// written
 		bigtime_t runStart = system_time();
-		uint32 failedPages = run.Go();
+		run.Start(B_VIP_IO_REQUEST);
+		finishPendingRun();
+
+		pendingRun = &run;
+		pendingPages = numPages;
+		pendingPagesSeen = modifiedPages - maxPagesToSee;
+		pendingStart = runStart;
+		nextRun ^= 1;
+		// SPDX-SnippetEnd
 
 #ifdef TRACE_VM_PAGE_WRITER
 		// debug output only...
 		writtenPages += numPages;
 		if (writtenPages >= 1024) {
 			bigtime_t now = system_time();
-			bigtime pageWritingTime = now - runStart;
-			TRACE(("page writer: wrote 1024 pages (total: %" B_PRIu64 " ms, "
-				"collect: %" B_PRIu64 " ms, write: %" B_PRIu64 " ms)\n",
-				(now - lastWrittenTime) / 1000,
-				pageCollectionTime / 1000, pageWritingTime / 1000));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			TRACE(("page writer: scheduled 1024 pages (total: %" B_PRIu64
+				" ms, collect: %" B_PRIu64 " ms)\n",
+				(now - lastWrittenTime) / 1000, pageCollectionTime / 1000));
+			// SPDX-SnippetEnd
 			lastWrittenTime = now;
 
 			writtenPages -= 1024;
 			pageCollectionTime = 0;
-			pageWritingTime = 0;
 		}
 #endif
-
-		if (failedPages == numPages)
-			pagesSinceLastSuccessfulWrite += modifiedPages - maxPagesToSee;
-		else
-			pagesSinceLastSuccessfulWrite = 0;
-
-		if (failedPages == 0 && numPages >= 8) {
-			fLastAveragePageWriteDuration = (system_time() - runStart) / numPages;
-			fLastAveragePageWriteDuration = max_c(fLastAveragePageWriteDuration, 1);
-		}
-
-		if (!IsOverQuota())
-			sUnderQuotaCondition.NotifyAll();
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	finishPendingRun();
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -762,19 +907,16 @@ ModifiedPageQueue::_WriterThreadEntry(void* _this)
 //	#pragma mark - private kernel API
 
 
-/*!	Writes a range of modified pages of a cache to disk.
-	You need to hold the VMCache lock when calling this function.
-	Note that the cache lock is released in this function.
-	\param cache The cache.
-	\param firstPage Offset (in page size units) of the first page in the range.
-	\param endPage End offset (in page size units) of the page range. The page
-		at this offset is not included.
-	\param testMapModifications Whether to invoke vm_test_map_modification()
-		to find modified pages that haven't yet been marked as modified.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	vm_page_write_modified_page_range() one transfer at a time, waited for:
+	what it does when it cannot get the memory for more.
 */
-status_t
-vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
-	uint32 endPage, bool testMapModifications)
+static status_t
+write_modified_page_range_synchronously(struct VMCache* cache,
+	uint32 firstPage, uint32 endPage, bool testMapModifications)
 {
 	static const int32 kMaxPages = 256;
 	int32 maxPages = cache->MaxPagesPerWrite();
@@ -878,6 +1020,95 @@ vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
 
 	return B_OK;
 }
+
+
+/*!	Writes a range of modified pages of a cache to disk.
+	You need to hold the VMCache lock when calling this function.
+	Note that the cache lock is released in this function.
+	\param cache The cache.
+	\param firstPage Offset (in page size units) of the first page in the range.
+	\param endPage End offset (in page size units) of the page range. The page
+		at this offset is not included.
+	\param testMapModifications Whether to invoke vm_test_map_modification()
+		to find modified pages that haven't yet been marked as modified.
+*/
+status_t
+vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
+	uint32 endPage, bool testMapModifications)
+{
+	// Asynchronous writes, in runs: one is written while the next is
+	// collected and scheduled. (The caller's reference to the cache keeps
+	// its store, which may be on its way out: no references of our own.)
+	static const uint32 kMaxPages = 256;
+	static const uint32 kMaxTransfers = 32;
+	const uint32 allocationFlags = HEAP_DONT_WAIT_FOR_MEMORY
+		| HEAP_DONT_LOCK_KERNEL_SPACE;
+
+	PageWriterRun* runs = new(malloc_flags(allocationFlags)) PageWriterRun[2];
+	if (runs == NULL
+		|| runs[0].Init(kMaxPages, kMaxTransfers, allocationFlags, false)
+			!= B_OK
+		|| runs[1].Init(kMaxPages, kMaxTransfers, allocationFlags, false)
+			!= B_OK) {
+		delete[] runs;
+		return write_modified_page_range_synchronously(cache, firstPage,
+			endPage, testMapModifications);
+	}
+
+	PageWriterRun* pendingRun = NULL;
+	uint32 nextRun = 0;
+	uint32 position = firstPage;
+	bool atEnd = false;
+	while (!atEnd) {
+		PageWriterRun& run = runs[nextRun];
+		run.PrepareNextRun();
+
+		atEnd = true;
+		VMCachePagesTree::Iterator it
+			= cache->pages.GetIterator(position, true, true);
+		while (vm_page* page = it.Next()) {
+			if (page->cache_offset >= endPage)
+				break;
+
+			bool modified = !page->busy && page->modified;
+			if (!page->busy && !modified && testMapModifications)
+				modified = vm_test_map_modification(page);
+			if (modified) {
+				DEBUG_PAGE_ACCESS_START(page);
+				const bool added = run.AddPage(page);
+				DEBUG_PAGE_ACCESS_END(page);
+				if (!added) {
+					// the run is full: the next one starts with this page
+					atEnd = false;
+					break;
+				}
+			}
+			position = page->cache_offset + 1;
+		}
+
+		if (run.PageCount() == 0)
+			break;
+
+		cache->Unlock();
+		run.Start(0);
+		if (pendingRun != NULL)
+			pendingRun->Finish();
+		cache->Lock();
+
+		pendingRun = &run;
+		nextRun ^= 1;
+	}
+
+	if (pendingRun != NULL) {
+		cache->Unlock();
+		pendingRun->Finish();
+		cache->Lock();
+	}
+
+	delete[] runs;
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 /*!	You need to hold the VMCache lock when calling this function.

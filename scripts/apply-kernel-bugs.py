@@ -68,6 +68,9 @@ def install_kernel_sources() -> None:
         # (audit R1, R4, R8; the TLS snippet was in the copy before, but the
         # file was not in this list)
         "src/system/runtime_loader/elf_load_image.cpp",
+        # air/OS b0afd6c: PT_GNU_RELRO read-only after relocation
+        "src/system/runtime_loader/images.cpp",
+        "src/system/runtime_loader/images.h",
         "headers/private/runtime_loader/runtime_loader.h",
         "src/system/libroot/os/thread.c",
         "src/system/libroot/posix/pthread/pthread.cpp",
@@ -145,6 +148,9 @@ def install_kernel_sources() -> None:
         # R5: shutdown hooks, so radeon_hd stops the GPU before a restart
         "headers/private/kernel/r5_shutdown.h",
         "src/system/kernel/shutdown.cpp",
+        # air/OS c6b9a44: the ICI watch ("ici_watch true", off by default)
+        "headers/private/kernel/smp.h",
+        "src/system/kernel/smp.cpp",
         # R5: va_copy in syslog() LOG_CONS fallback (fixes app_server crash at
         # shutdown after syslog_daemon exits) and EFI previous_syslog recovery
         "src/system/libroot/posix/syslog.cpp",
@@ -1031,6 +1037,45 @@ def install_renku_driver_fixes() -> None:
             "RenkuOS driver fixes")
 
 
+def install_hotkeys() -> None:
+    """Keys the firmware reports instead of the keyboard (air/OS group 6,
+    docs/design/AIROS-G6-KEYS.md): acpi_video in drivers/display (ported
+    from air/OS), acpi_thinkpad in drivers/power, and the HP part of the wmi
+    driver, with the shared r5_hotkeys.h. The package lines are in
+    distro/desktop/build/jam/packages/Haiku."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for folder in ("src/add-ons/kernel/drivers/display/acpi_video",
+            "src/add-ons/kernel/drivers/power/acpi_thinkpad"):
+        (HAIKU / folder).mkdir(exist_ok=True)
+    for relative in (
+        "headers/private/drivers/r5_hotkeys.h",
+        "headers/private/drivers/r5_keyboard_light.h",
+        "src/add-ons/kernel/drivers/display/acpi_video/Jamfile",
+        "src/add-ons/kernel/drivers/display/acpi_video/acpi_video.cpp",
+        "src/add-ons/kernel/drivers/power/acpi_thinkpad/Jamfile",
+        "src/add-ons/kernel/drivers/power/acpi_thinkpad/acpi_thinkpad.cpp",
+        "src/add-ons/kernel/drivers/wmi/Jamfile",
+        "src/add-ons/kernel/drivers/wmi/WMIACPI.cpp",
+        "src/add-ons/kernel/drivers/wmi/WMIHP.cpp",
+        "src/add-ons/kernel/drivers/wmi/WMIPrivate.h",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "hotkeys")
+    for jam, anchor, line in (
+        (HAIKU / "src/add-ons/kernel/drivers/display/Jamfile",
+            "#Depends display_adapter : acpi ;\n",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers display "
+                "acpi_video ;\n"),
+        (HAIKU / "src/add-ons/kernel/drivers/power/Jamfile",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers power acpi_lid ;\n",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers power "
+                "acpi_thinkpad ;\n"),
+    ):
+        insert_once(jam, anchor, anchor + line, line, "hotkeys jam")
+        if jam.read_text(encoding="utf-8").count(line) != 1:
+            raise SystemExit(f"{jam}: hotkeys SubInclude is not there exactly once")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -1052,6 +1097,7 @@ def main() -> int:
     install_futex_test()
     install_airos_kernel()
     install_renku_driver_fixes()
+    install_hotkeys()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0
