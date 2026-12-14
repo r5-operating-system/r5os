@@ -241,6 +241,19 @@ The file is Haiku's BFS volume. Copyright the Haiku authors named in the file. L
 Location: `distro/kernel/src/system/kernel/debug/user_debugger.cpp` and `distro/kernel/src/system/kernel/scheduler/scheduler.cpp`.
 
 The files are Haiku's. Copyright the Haiku authors named in the files. License: MIT, and NewOS for the scheduler. The blocks are haiku-pi `5180e96119` (star row 23): a profiling timer is cancelled when its thread exits or is switched away, and it is unlinked before it is armed again. Copyright 2026 Witold Bołt. The snippets are MIT, like the file. The Haiku headers stay.
+### Kernel and VM fixes from air/OS
+
+Location: `distro/kernel/src/system/kernel/` (`signal.cpp`, `thread.cpp`, `team.cpp`, `port.cpp`, `sem.cpp`, `locks/lock.cpp`, `events/event_queue.cpp`, `events/wait_for_objects.cpp`, `fs/fifo.cpp`, `device_manager/legacy_drivers.cpp`, `scheduler/scheduler.cpp`, `scheduler/scheduler_thread.h`, `scheduler/power_saving.cpp`, `vm/vm.cpp`, `vm/VMCache.cpp`, `vm/VMAnonymousCache.cpp`, `vm/VMArea.cpp`, `arch/x86/64/thread.cpp`, `arch/x86/64/stubs.S`, `arch/x86/arch_cpu.cpp`, `arch/x86/arch_int.cpp`, `arch/x86/ioapic.cpp`, `arch/x86/arch_user_debugger.cpp`, `arch/arm64/arch_int.cpp`, `arch/arm64/arch_thread.cpp`, `arch/riscv64/arch_thread.cpp`); `distro/kernel/headers/private/kernel/` (`thread_types.h`, `vm/VMCache.h`, `vm/VMArea.h`, `arch/x86/arch_thread.h`, `arch/arm64/arm_registers.h`); `distro/kernel/src/system/boot/platform/efi/arch/x86/arch_smp.cpp`, `smp_trampoline.S` and `x86_64/long_smp_trampoline.S`; `distro/rest/src/system/kernel/fs/socket.cpp`.
+
+The files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`:
+
+- signals, locks, pipes, ports and threads: `1c57bf6`, `084b0ac`, `8d8fcec`, `b5265e7`, `e7f1872`, `c818cce`, `c99c85d`, `0b5135c` (its arm64 part and the debugger FPU check), `05cee54`, `a562571` (not its mutex part), `aa6f99c`.
+- scheduler: `38e93bb`, `970bce8`, `78e2276`.
+- memory: `ddef47f`, `a7227e0`, `7b408b3`.
+- x86 and the EFI loader: `da6e413`, `631c74f`, `d8118d6`.
+
+The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_kernel()` for the ones that are new in `distro/`).
+
 ### I/O request iteration
 
 Location: `distro/kernel/src/system/kernel/device_manager/IORequest.cpp` and `IORequest.h`.
@@ -256,7 +269,7 @@ The file is Haiku's page writer. Copyright the Haiku authors named in the file. 
 
 Location: `distro/kernel/src/system/kernel/vm/vm.cpp`.
 
-The file is Haiku's `vm.cpp`. Copyright the Haiku authors named in the file. License: MIT and NewOS. One block is haiku-pi `6f810ed2d7`: a partial wire shrinks to the pages that were wired. Another block is haiku-pi `894c4abe7f` (star row 21): a protection change does not insert a copy-on-write cache above a file. Copyright 2026 Witold Bołt. The snippets are MIT, like the file. The Haiku header stays.
+The file is Haiku's `vm.cpp`. Copyright the Haiku authors named in the file. License: MIT and NewOS. One block is haiku-pi `6f810ed2d7`: a partial wire shrinks to the pages that were wired. Another block was haiku-pi `894c4abe7f` (star row 21): a protection change does not insert a copy-on-write cache above a file; air/OS's check from "Kernel and VM fixes from air/OS" now takes its place and covers that case. Copyright 2026 Witold Bołt. The snippets are MIT, like the file. The Haiku header stays.
 
 ### Runtime-loader TLS generation
 
