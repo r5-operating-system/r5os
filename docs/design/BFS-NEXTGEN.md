@@ -157,12 +157,27 @@ the Be File System* (Morgan Kaufmann, 1999); not re-read for this document.
 - **TRIM only on request.** `B_TRIM_DEVICE` and the `fstrim` command exist;
   nothing in `distro/` runs it on a schedule (searched for `fstrim` and
   `B_TRIM_DEVICE`).
-- **Check while mounted, but frozen.** `checkfs` runs on a mounted volume, but
-  `CheckVisitor` holds the journal lock and the allocator lock for the whole
-  run (`CheckVisitor.cpp`, lines 52-54), so nothing can be written until it
-  ends. Haiku #15609: it does not check attributes or indices.
-- **Grow only.** `BFS_IOCTL_RESIZE` with `ResizeVisitor` grows a volume; a
-  shrink path was not found.
+- **Check while mounted, but frozen.** `checkfs` goes the Haiku way:
+  `BPartition::Repair()` calls the BFS disk system add-on
+  (`BFSPartitionHandle::Repair()` in `haiku/src/add-ons/disk_systems/bfs`),
+  which drives the check through the `BFS_IOCTL_START_CHECKING`,
+  `BFS_IOCTL_CHECK_NEXT_NODE` and `BFS_IOCTL_STOP_CHECKING` calls of
+  `bfs_control.h`. It runs on a mounted volume, but `CheckVisitor` holds the
+  journal lock and the allocator lock for the whole run (`CheckVisitor.cpp`,
+  lines 52-54), so nothing can be written until it ends. It has a bitmap pass
+  and an index pass (`BFS_CHECK_PASS_BITMAP`, `BFS_CHECK_PASS_INDEX`); Haiku
+  #15609 reports that it still misses attribute and index errors.
+- **No resize in R5 itself.** `BFS_IOCTL_RESIZE` and `ResizeVisitor` exist, but
+  the kernel's `bfs_resize()` hook is compiled out (`#if 0` in
+  `kernel_interface.cpp`) and resizing is only offered in the `fs_shell`
+  build (`B_DISK_SYSTEM_SUPPORTS_RESIZING_WHILE_MOUNTED` under `FS_SHELL`). So
+  `bfs_shell` on Linux can grow a volume; DriveSetup in R5 cannot. A shrink
+  path was not found.
+- **Rename only while mounted.** `BVolume::SetName()` reaches
+  `bfs_write_fs_stat()`, which writes the new name into the superblock. The
+  disk system hook `set_content_name` is `NULL`, so DriveSetup cannot rename an
+  unmounted BFS volume (Haiku #20390), although BFS reports
+  `B_DISK_SYSTEM_SUPPORTS_CONTENT_NAME`.
 
 ### 2.4 Open problems in the tracker
 
@@ -222,9 +237,43 @@ that one five times.
   them.
 - The Storage Kit API and `libbe` ABI. Applications must not notice the change
   except through new, optional calls (for example "clone this file" or "this
-  volume has snapshots").
+  volume has snapshots"), shaped as in section 3.1.
 - R5's account rules: another person's home stays closed, also through queries
   (R5 commit 9c41e24e65).
+
+### 3.1 The Haiku/BeOS way: what each new piece uses
+
+Added at the owner's request (14 Dec 2026), after a review of the first
+version: every new piece is checked against what Haiku, BeOS and R5's own
+libraries already have, before a name or a shape is chosen. Order of looking:
+R5 libraries (`docs/LIBR5.md`), then Haiku's kits, add-ons and applications.
+Where nothing fits, the row says so and the piece is an open point (O1-O4) for
+an inventory table to the owner before any code (AGENTS.md, UI rule).
+
+| Piece | What already exists (Haiku/BeOS or R5) | NeXTgen shape |
+|-------|----------------------------------------|---------------|
+| Attributes, indices, queries, live queries, node monitoring | `fs_attr.h`, `fs_index.h`, `fs_query.h`, `BNode`, `BQuery`, `watch_node()` | Unchanged. NeXTgen changes only what is on the disk below these calls |
+| Turn NeXTgen on when formatting | BFS initialize parameters as driver-settings text (`noindex`, `block_size` in `bfs_disk_system.cpp`), DriveSetup's `InitializeParameterEditor` (`haiku/src/add-ons/disk_systems/bfs`), R5's `r5_initialize_partition()` | One more boolean, `nextgen`, and a check box in the existing editor |
+| Convert an existing volume | `BPartition::SetContentParameters()` → disk system add-on → kernel hook `set_content_parameters`; DriveSetup's `ChangeParametersPanel` | Fill in the two hooks that are `NULL` in BFS today. The update service and DriveSetup both call `SetContentParameters()` |
+| Check and repair | `checkfs` → `BPartition::Repair()` → `BFSPartitionHandle::Repair()` → `BFS_IOCTL_*CHECK*` (`bfs_control.h`) | Same path. `CheckVisitor` learns checksums, attributes and indices; the check stops holding the global locks |
+| Background scrub, automatic TRIM | Kernel daemons (`register_kernel_daemon()`, `KernelExport.h`); `B_TRIM_DEVICE` and `BlockAllocator::Trim()`. launch_daemon only starts jobs on events, it has no timer | Both run inside the BFS driver as a low-priority kernel daemon, like other periodic kernel work. No new service, no new launch job |
+| Tell the person about a scrub result | `BNotification` (user side only) | **O1.** A kernel driver cannot post a `BNotification`. Which existing user-side service picks the result up (mount_server, the update service) is not chosen |
+| Tell programs what a volume can do | `fs_info.flags` (`B_FS_HAS_ATTR`, `B_FS_HAS_QUERY`, ...) and `BVolume::KnowsAttr()`, `KnowsQuery()` | New bits in `fs_info.h` would change a header that `libbe` users share (AGENTS.md: no additions to `libbe`). So a quiet C call in `libr5storage`, `r5_volume_features()`, which asks the file system with an `ioctl`, in the style of `fs_stat_dev()` |
+| Clone a file | Nothing in Haiku or BeOS; the file system interface (`fs_vnode_ops`) has no copy hook, and adding one changes the module interface of every file system | A BFS call in `bfs_control.h` next to the existing ones (`BFS_IOCTL_CLONE`), wrapped in `libr5storage` as a quiet C call `r5_clone_file()` on two open files. Tracker's `FSCopyFile()` and `cp` try it first and copy as today when it says `B_NOT_SUPPORTED` |
+| Snapshots | Nothing in Haiku or BeOS. Nearest shape: a snapshot shown as a read-only volume, which `BVolume`, `BVolumeRoster` and Tracker already handle | **O2.** Creating, listing and removing snapshots is an object an application keeps, so a class in `BStorageKit` shaped like `BVolumeRoster`; name and calls go to the owner in an inventory table first |
+| Compression per file or folder | Nothing in Haiku (no `chattr`). BeOS habit: per-file settings as attributes | **O3.** An attribute that the file system reads, or a BFS call: not chosen |
+| Case-insensitive name search | `BQuery::PushString(value, true)`, used by Tracker's Find; it becomes a `[Hh][Oo][Ww]` pattern (`StringNode` in `QueryPredicate.cpp`) | No new call. The BFS query code recognises that pattern and uses the case-folded name index |
+| Rename a volume | `BVolume::SetName()` (mounted, works); `BPartition::SetContentName()` → hook `set_content_name` (unmounted, `NULL` in BFS) | Fill in the hook (#20390) |
+| Grow and shrink | `BPartition::Resize()` → hook `resize`; `ResizeVisitor` | Turn the compiled-out kernel hook back on; add shrink |
+| The NeXTgen driver for Haiku | `file_system_module_info.identify_partition` and its priority | A second module from the same source (section 7.1) |
+| Other systems on the disk before a conversion | `BStorageKit::BSystemCheck`, `r5_is_haiku_loader()` in `libr5storage` | Used as they are |
+| Progress of a conversion at start | The boot screen (splash) | **O4.** How a driver reports progress to it is not designed |
+| The opt-out line in Settings | Settings page rules (AGENTS.md "Settings window") | An inventory table to the owner before code |
+| Encryption of a person's home (phase 4) | `BKeyStore` (Haiku's key store, R5's copy in `distro/keystore`), Sign in | Own design later; keys through `BKeyStore` |
+| BFS on Windows | `fs_shell` and `bfs_shell` (`haiku/src/tools`) | The Windows back end of `docs/design/WINDOWS-SETUP.md`; NeXTgen comes with the shared add-on |
+
+Names in earlier versions of this document that did not follow this table
+(a `checkfs --upgrade` option, a parameter `nextgen 1`) are replaced above.
 
 ## 4. Where BFS is weak today
 
@@ -490,20 +539,30 @@ No such successor exists in the Haiku tree.
 - Features without an on-disk change (phase 0) set no bits and keep the old
   magic, so such volumes stay fully Haiku-compatible.
 - `mkbfs`, `DriveSetup`, `r5_initialize_partition()` and R5 Setup for Windows
-  get the features through the BFS initialize parameters string that already
-  exists (`block_size 2048`): for example `nextgen 1`.
-- An upgrade of an existing volume adds checksums to every metadata block in
-  one pass, then flips the magic last (section 7.2). `checkfs --upgrade` does
-  the same by hand.
+  get the features through the BFS initialize parameters that already exist.
+  They are driver-settings text read with `get_driver_boolean_parameter()` in
+  `bfs_disk_system.cpp`, today `noindex`, `verbose` and `block_size`. A new
+  boolean `nextgen` follows the same form (`block_size 2048 nextgen true`), and
+  DriveSetup's existing `InitializeParameterEditor` gets a check box for it.
+- An existing volume is converted through Haiku's own "change parameters"
+  path: `BPartition::SetContentParameters("nextgen true")`, which reaches the
+  disk system add-on and the kernel hook `set_content_parameters`. Both are
+  `NULL` in BFS today and are filled in for this. DriveSetup's
+  `ChangeParametersPanel` shows it by hand; the update service calls the same
+  function (section 7.2). No new command-line tool and no new `checkfs`
+  option.
 
 ### 7.1 A NeXTgen driver for Haiku (owner's choice B2)
 
 - The same add-on source is built a second time against Haiku's headers as a
-  separate file system add-on, for example `bfs_nextgen`, which identifies only
-  volumes with the NeXTgen `magic3`. Haiku's own `bfs` keeps handling classic
-  volumes, so the two never compete for one volume. Whether a non-packaged
-  add-on on Haiku is found next to the system one, and in which order, was not
-  checked; the first Haiku test settles it.
+  separate file system module (working name `bfs_nextgen`) whose
+  `identify_partition` hook accepts only volumes with the NeXTgen `magic3`.
+  Haiku's disk device manager asks every file system module and takes the
+  highest answer; Haiku's own `bfs_identify_partition()` answers `0.85` for a
+  classic volume and `-1` for a superblock it does not accept, so the two
+  modules never claim the same volume. Shipped as a package it installs in
+  the system's add-on folder. Whether Haiku also loads it from
+  `non-packaged` was not checked.
 - It is offered as a Haiku package from R5's own package repository and as a
   file on R5's GitHub Releases. Nothing goes to Haiku's repositories or
   review (AGENTS.md).
@@ -527,16 +586,20 @@ Points 1-5 are what makes the choice safe and come with it. Points 6 and 7 were 
 2. **Check first.** A full `checkfs` must pass before the conversion starts.
    If it finds damage, the conversion is skipped and the person is told,
    with a link to repair.
-3. **At start, before the volume is used.** The conversion runs during
-   startup, with the volume not yet mounted for writing, and shows progress
-   on the boot screen.
+3. **At start, before the volume is used.** The update service only asks for
+   the conversion: it calls `BPartition::SetContentParameters("nextgen
+   true")`, which on a mounted volume records "convert at next mount" in the
+   superblock. The BFS driver itself converts during the next mount, before
+   anything else writes to the volume. How its progress reaches the boot
+   screen is not designed yet (open point O4 in section 3.1).
 4. **Resumable.** The conversion records how far it got in the superblock
    area; after a crash or power loss it continues, and the old magic stays
    until the last block is done, so a half-converted volume is still a
    valid classic BFS volume.
 5. **Other systems on the disk.** Before converting, R5 looks for other
-   systems that may mount the volume: Haiku in the boot menu, a Haiku
-   installation on another partition. It then says that Haiku needs the
+   systems that may mount the volume with the calls it already has in
+   `libr5storage`: `BStorageKit::BSystemCheck` (other operating systems on a
+   disk) and `r5_is_haiku_loader()` (a Haiku loader on an EFI partition). It then says that Haiku needs the
    NeXTgen driver (7.1). R5 Setup for Windows and `bfs_fuse` get NeXTgen in the
    same release.
 6. **Opt-out.** A line in Settings, Information ("Keep the classic BFS
@@ -580,7 +643,7 @@ Works on every existing disk; Haiku can still read them.
 | Merge and free nearly-empty B+tree nodes after deletes (on the original `ToDo`) | W1, W2 |
 | `checkfs` checks attributes and indices (#15609) | W6 |
 | Automatic TRIM once a week and after deleting a lot, through the existing `B_TRIM_DEVICE` | — |
-| Volume rename (#20390) | — |
+| Rename an unmounted volume in DriveSetup: fill in the `set_content_name` hook (#20390); renaming a mounted one already works through `BVolume::SetName()` | — |
 | Fix the open crash tickets (#11399, #19746) | W6 |
 
 ### Phase 1: NeXTgen 1, robust metadata
@@ -594,7 +657,7 @@ First format change (`incompat` bit, new `magic3`).
 | Orphan list: files deleted while open are freed after a crash | W2 |
 | Index trees with composite keys (value + inode) for new indices | W3 |
 | Background scrub, one allocation group at a time, results in Notifications | W7 |
-| Automatic conversion of existing volumes, one update after the readers (7.2); `checkfs --upgrade` by hand | — |
+| Automatic conversion of existing volumes, one update after the readers, through `BPartition::SetContentParameters()` (7.2); by hand in DriveSetup | — |
 | The NeXTgen driver for Haiku, from R5's package repository (7.1) | — |
 
 ### Phase 2: NeXTgen 2, big and many files
@@ -615,7 +678,7 @@ First format change (`incompat` bit, new `magic3`).
 |-----|-------|
 | Data extents written to a new place, reference-counted | base for the rest |
 | Data checksums, verified on read and by the scrub | W6 for data |
-| Clones: new optional call, used by Tracker's Duplicate and `cp` | instant copies |
+| Clones through a BFS call and an `r5_` function (section 3.1), used by Tracker's copy (`FSCopyFile()` in `FSUtils.cpp`) and `cp` | instant copies |
 | Snapshots per volume, mountable read-only; one before every system update | "go back" |
 | Compression per file or folder (zstd, LZ4) | space |
 
@@ -678,3 +741,5 @@ Asked in the question dialog on 14 Dec 2026; answers in section 0.
 - The effort estimates are rough and assume the R5 way of working (AI
   sessions; testing is the bottleneck).
 - Whether R5's EFI loader problem (#18781) is BFS-related was not looked at.
+- Whether Haiku loads a file system module from `non-packaged` (7.1).
+- Open points O1-O4 of section 3.1 are not designed.
