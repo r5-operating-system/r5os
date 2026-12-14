@@ -14,6 +14,11 @@
 		events. keys: evdev devices with brightness, volume or switch
 		keys; a frame holding any other key is dropped, so no typing is
 		recorded.
+	laptop-tools.py kmsg FILE
+		Copies /dev/kmsg to FILE until killed. When the kernel overwrote
+		records before they were read (EPIPE, e.g. while user space is
+		frozen for a sleep), it writes a "# lost" line and goes on; cat
+		stops there (first laptop capture, 14 Dec 2026).
 	laptop-tools.py wait-lid --state closed|open --timeout S
 		Waits for the lid (/proc/acpi/button/lid/*/state); exit 1 on
 		timeout, 2 when there is no lid.
@@ -210,6 +215,24 @@ def cmd_record(args):
 	return 0
 
 
+def cmd_kmsg(args):
+	fd = os.open("/dev/kmsg", os.O_RDONLY)
+	with open(args.file, "a", buffering=1) as out:
+		while True:
+			try:
+				rec = os.read(fd, 8192)
+			except BrokenPipeError:
+				out.write("# lost: the kernel overwrote records before they "
+					"were read\n")
+				continue
+			except InterruptedError:
+				continue
+			if not rec:
+				break
+			out.write(rec.decode("utf-8", "replace"))
+	return 0
+
+
 def cmd_wait_lid(args):
 	files = glob.glob("/proc/acpi/button/lid/*/state")
 	if not files:
@@ -234,11 +257,13 @@ def main():
 	r.add_argument("--mode", choices=("touch", "keys"), required=True)
 	r.add_argument("--seconds", type=float, default=25)
 	r.add_argument("--out", required=True)
+	k = sub.add_parser("kmsg")
+	k.add_argument("file")
 	w = sub.add_parser("wait-lid")
 	w.add_argument("--state", choices=("closed", "open"), default="closed")
 	w.add_argument("--timeout", type=int, default=90)
 	a = p.parse_args()
-	return {"msr": cmd_msr, "record": cmd_record,
+	return {"msr": cmd_msr, "record": cmd_record, "kmsg": cmd_kmsg,
 		"wait-lid": cmd_wait_lid}[a.cmd](a)
 
 

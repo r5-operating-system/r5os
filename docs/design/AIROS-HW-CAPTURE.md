@@ -105,6 +105,10 @@ air/OS commits: `54095cc`, `59969a7`.
 
 In the next round each group's R5 path (R5's own files and air/OS's commits) is compared against its file, every difference listed with the reference line and the R5 file and line, and all fixed in one change.
 
+## First run (14 Dec 2026) and what it taught
+
+Both laptops ran every step. Four things recorded nothing and are fixed in the scripts: the I2C/SMBus traffic of the touch devices (the adapter number was read wrongly), the X1's audio (SOF stayed bound; the step now unbinds the controller and binds the legacy driver), the kernel log from the first sleep on (`cat /dev/kmsg` stops at the first overrun; `laptop-tools.py kmsg` goes on, and the kernel line gets `log_buf_len=16M`), and Wi-Fi (iwd had removed the interface; the script now adds one). Two masking gaps (colour-coded bluetoothctl lines, PCIe serial numbers) are closed. A second, shorter run fills the gaps: `only touch sleep` on the convertible, `only touch audio sleep` on the X1. The X1's codec is an ALC285.
+
 ## Limits
 
 - Linux 7.3 from the Arch ISO of 1 Dec 2026; where a trace event or debug message has another name in that kernel, the script reports it and goes on (`event ...: not in this kernel`, `dyndbg not applied`).
