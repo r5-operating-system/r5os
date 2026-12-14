@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+
+## 2026-12-14 - Godot: step G0, a headless R5 platform (not built yet)
+
+- **Problem:** Godot 4 has no R5 platform (`docs/design/GODOT.md`, step G0).
+- **Changed:** the fork [godot-r5](https://github.com/r5-operating-system/godot-r5), branch `r5-4.8`, adds `platform/r5`: `OS_R5` on Godot's Unix layer, with R5's folders (`find_directory`, `libr5storage`), the executable path and memory from Haiku's image and system info, entropy from `getentropy()`, and the CA bundle in `/boot/system/data/ssl`. Jolt learns the Haiku platform (Godot's patch `0002-r5-haiku-platform.patch`). In this repository: the pin `distro/godot/godot-r5.ref`, `scripts/build-godot.sh`, the G0 test (`distro/godot/test/g0`) and `distro/godot/BUILD.md`. The design's licence report now has the SPDX ids it left open, and lists the GPL and LGPL texts in Godot's tree; none of them binds R5 to the GPL.
+- **Limits:** headless only (no window, no Vulkan, no sound); Embree is off (`module_raycast_enabled=no`), so no occlusion culling; `OS.get_version()` gives the kernel's release, not R5's version.
+- **Tested:** not built and not run yet. The lead builds with `scripts/build-godot.sh` and runs the G0 test in QEMU.
+
 ## 2026-12-14 - Design: Godot 4 on R5 (design only)
 
 - **Problem:** Godot 4 removed its Haiku platform; HaikuPorts has only Godot 2.1.6 and an untested 32-bit 3.0.6 recipe, and its 4.x request (#10452) was closed in Aug 2024 without a port.
