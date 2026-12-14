@@ -1,0 +1,354 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>R5 Setup for Windows – mockup (docs/design/WINDOWS-SETUP.md, 14 Dec 2026)</title>
+<style>
+body{margin:0;font-family:'Noto Sans','Segoe UI',system-ui,sans-serif;background:#0f172a}
+.bar{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:8px 14px;color:#e2e8f0;font-size:12.5px}
+.bar button{font-family:inherit;font-size:12px;padding:4px 9px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;cursor:pointer}
+.bar button[aria-pressed="true"]{background:#0084ff;border-color:#0084ff;color:#fff;font-weight:700}
+.bar .lbl{color:#94a3b8;margin-right:2px}
+.note{padding:7px 14px;background:#111c33;color:#cbd5e1;font-size:12.5px;line-height:1.5;min-height:38px}
+.note b{color:#fff}
+/* A Windows 11 desktop: 1190 x 720 stands for the display */
+.desk{width:1190px;height:720px;position:relative;overflow:hidden;color:#141414;
+ background:radial-gradient(ellipse at 30% 40%,#9cc3ee 0%,#5d8fd0 45%,#2c5aa0 100%)}
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:44px;background:rgba(238,242,248,.86);border-top:1px solid rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center;gap:8px}
+.taskbar i{width:26px;height:26px;border-radius:5px;background:#c9d4e3}
+.taskbar i.on{background:#fff;box-shadow:0 0 0 1px #b4bcc8}
+.taskbar i.on img{width:22px;height:22px;margin:2px}
+/* The Setup window: borderless, Windows' own shadow, R5's yellow tab drawn by the program */
+.win{position:absolute;left:195px;top:62px;width:800px}
+.tab{display:inline-flex;align-items:center;gap:8px;height:22px;padding:0 12px 0 5px;background:#ffcb00;border:1px solid #8a7200;border-bottom:none;font-size:12px;font-weight:700;box-sizing:border-box}
+.tab .close{width:12px;height:12px;border:1px solid #8a7200;background:#ffe066;box-sizing:border-box}
+.panel{width:800px;height:580px;box-sizing:border-box;background:#eef1f5;border:1px solid #9aa4b2;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.35),0 3px 10px rgba(0,0,0,.18)}
+.head{display:flex;align-items:center;gap:14px;padding:18px 28px 8px}
+.head img.pebble{width:64px;height:64px;flex-shrink:0}
+.head h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.015em;line-height:1.15}
+.head p{margin:2px 0 0;font-size:12.5px;color:#475569}
+.steps{display:flex;gap:6px;padding:0 28px 12px;font-size:11.5px;color:#64748b}
+.steps span::after{content:"›";margin-left:6px;color:#94a3b8}
+.steps span:last-child::after{content:""}
+.steps .done{color:#334155}.steps .cur{color:#141414;font-weight:800}
+.body{flex:1;min-height:0;padding:4px 28px 0;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.foot{display:flex;gap:10px;align-items:center;padding:14px 28px 20px}
+.foot .grow{flex:1}
+.btn{height:32px;padding:0 16px;background:#f7f8fa;border:1px solid #b4bcc8;font-family:inherit;font-size:13px;color:#141414}
+.btn.accent{background:#0084ff;border-color:#0070da;color:#fff;font-weight:700}
+.btn.red{background:#d92d2d;border-color:#b71f1f;color:#fff;font-weight:700}
+.btn.def{box-shadow:0 0 0 2px #0084ff66}
+.btn:disabled{opacity:.45}
+.link{color:#0070da;font-size:12.5px;font-weight:700;text-decoration:none}
+.card{background:#fff;border:1px solid #d4dae3}
+.small{font-size:11.5px;color:#64748b;line-height:1.45}
+p.t{margin:0;font-size:13.5px;line-height:1.55;color:#1e293b;max-width:640px}
+.note5{display:flex;gap:10px;padding:10px 12px;background:#fff4d6;border:1px solid #f0d58a;font-size:12.5px;line-height:1.45;color:#3d3000}
+.note5.blue{background:#e7f1ff;border-color:#b5d4fb;color:#0b2a52}
+.note5.red{background:#fde8e8;border-color:#f3b4b4;color:#5a0f0f}
+.checks{margin:0;padding:0;list-style:none}
+.checks li{display:flex;gap:12px;align-items:flex-start;padding:9px 12px;border-bottom:1px solid #e4e9f0;font-size:13px}
+.checks li:last-child{border-bottom:none}
+.checks .m{width:18px;height:18px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:#fff;margin-top:1px}
+.m.ok{background:#22a35a}.m.warn{background:#e0a100}.m.no{background:#d92d2d}.m.wait{background:#94a3b8}
+.checks .tx{flex:1}
+.checks .tx .s{font-size:12px;color:#475569;margin-top:2px;line-height:1.45}
+.checks .act{margin-left:auto}
+.checks .act .btn{height:28px;font-size:12.5px}
+/* Disk bar and slider */
+.disk{height:44px;display:flex;border:1px solid #b4bcc8;background:#fff}
+.disk>div{display:flex;flex-direction:column;justify-content:center;padding:0 10px;font-size:12px;box-sizing:border-box;overflow:hidden;white-space:nowrap}
+.disk .efi{width:34px;background:#cfd6e0;padding:0}
+.disk .win{position:static;width:auto;background:#3b82c4;color:#fff}
+.disk .r5{background:#ffcb00;color:#3d3000;border-left:2px solid #141414}
+.disk .rec{width:62px;background:#e6b800;color:#3d3000;padding:0 4px;font-size:10.5px}
+.slider{position:relative;height:28px;margin-top:6px}
+.slider .track{position:absolute;left:0;right:0;top:12px;height:4px;background:#d7dde6}
+.slider .fill{position:absolute;top:12px;height:4px;background:#0084ff}
+.slider .knob{position:absolute;top:4px;width:12px;height:20px;background:#f7f8fa;border:1px solid #6b7686;box-sizing:border-box;margin-left:-6px}
+.legend{display:flex;justify-content:space-between;font-size:12px;color:#475569}
+.sizes{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:13px}
+.sizes b{font-weight:700}
+/* Account form */
+.form{display:grid;grid-template-columns:150px 1fr;gap:12px 14px;align-items:center;font-size:13px;max-width:560px}
+.form label{text-align:right;font-weight:600;color:#334155}
+.field{height:30px;box-sizing:border-box;border:1px solid #b4bcc8;background:#fff;display:flex;align-items:center;padding:0 10px;font-size:13px;gap:8px}
+.field.focus{border-color:#0084ff;box-shadow:0 0 0 2px #0084ff40}
+.field .eye{margin-left:auto;color:#64748b;font-size:11.5px}
+.strength{display:flex;gap:4px;margin-top:6px}
+.strength i{flex:1;height:4px;background:#d7dde6}.strength i.on{background:#22a35a}
+/* Overview */
+.list{margin:0;padding:0;list-style:none}
+.list li{display:flex;gap:12px;align-items:center;padding:8px 12px;border-bottom:1px solid #e4e9f0;font-size:13px}
+.list li:last-child{border-bottom:none}
+.list .k{width:110px;color:#64748b;font-size:12px;font-weight:700}
+.list .chg{margin-left:auto;color:#0070da;font-size:12px;font-weight:700}
+.tick{display:flex;gap:9px;align-items:center;font-size:13px;font-weight:700}
+.tick i{width:15px;height:15px;box-sizing:border-box;border:1px solid #8c96a5;background:#fff;display:inline-flex;align-items:center;justify-content:center}
+.tick i.on{background:#0084ff;border-color:#0084ff}
+.tick i.on::after{content:"";width:7px;height:4px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translateY(-1px)}
+.prog{height:10px;background:#d7dde6;overflow:hidden}.prog>div{height:100%;background:#0084ff}
+.center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+/* Alert (same shape as the stick's erase alert) */
+.scrim{position:absolute;inset:0;background:rgba(15,23,42,.25);z-index:8}
+.alert{position:absolute;left:375px;top:240px;width:440px;padding:20px 22px 18px;box-sizing:border-box;z-index:9;display:flex;gap:16px;background:#eef1f5;border:1px solid #9aa4b2;box-shadow:0 24px 50px rgba(15,23,42,.35)}
+.alert b{font-size:14.5px}
+.alert p{margin:6px 0 12px;font-size:12.5px;line-height:1.5;color:#334155}
+.alert .row{display:flex;gap:10px;justify-content:flex-end;margin-top:14px}
+.alert .ic{width:40px;height:40px;flex-shrink:0;background:#d92d2d;color:#fff;font-weight:800;font-size:24px;display:flex;align-items:center;justify-content:center}
+.screen{display:none}.screen.on{display:flex}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="bar" id="bar"><span class="lbl">Screen:</span></div>
+<div class="note" id="note"></div>
+
+<div class="desk">
+ <div class="win">
+  <div class="tab"><span class="close"></span>R5 Operating System</div>
+  <div class="panel">
+   <div class="head">
+    <!-- The generator's PNG at the size it is shown (64 px, 1:1); never scaled or redrawn (WINDOWS-SETUP.md S8) -->
+    <img class="pebble" src="../../../distro/artwork/brand-kit/r5-symbol-64.png" width="64" height="64" alt="">
+    <div><p id="kicker">R5 Operating System</p><h1 id="title"></h1></div>
+   </div>
+   <div class="steps" id="steps"></div>
+
+   <!-- 1 Welcome -->
+   <div class="body screen" data-s="welcome">
+    <p class="t">R5 Setup makes room on this PC and installs R5 next to Windows. Windows and its files stay as they are.</p>
+    <p class="t">Each time the PC starts, you choose R5 or Windows. Windows starts by itself after 10 seconds.</p>
+    <div class="card" style="padding:12px 14px">
+     <b style="font-size:13px">What changes on this PC</b>
+     <ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.7;color:#334155">
+      <li>Windows gets smaller, so R5 has its own space on the disk.</li>
+      <li>R5 adds its start menu. Windows stays in it.</li>
+      <li>Fast Startup is turned off.</li>
+      <li>You can remove R5 later in Settings &gt; Apps &gt; Installed apps.</li>
+     </ul>
+    </div>
+    <p class="small">You need about 30 minutes, an internet connection and the charger.</p>
+   </div>
+
+   <!-- 2 Check your PC (Secure Boot on) -->
+   <div class="body screen" data-s="check">
+    <div class="card"><ul class="checks">
+     <li><span class="m ok">✓</span><div class="tx">This PC starts with UEFI</div></li>
+     <li><span class="m ok">✓</span><div class="tx">The disk is healthy</div></li>
+     <li><span class="m ok">✓</span><div class="tx">Enough room: Windows can give up to 186 GB</div></li>
+     <li><span class="m ok">✓</span><div class="tx">BitLocker is off</div></li>
+     <li><span class="m no">✕</span><div class="tx">Secure Boot is on<div class="s">R5 can't start while Secure Boot is on. Restart your PC, open its firmware settings (often F2, F10 or Del while it starts) and turn Secure Boot off. Then start R5 Setup again. Windows keeps working with Secure Boot off.</div></div></li>
+     <li><span class="m warn">!</span><div class="tx">Fast Startup is on<div class="s">R5 needs Windows to shut down fully.</div></div><div class="act"><button class="btn">Turn off</button></div></li>
+    </ul></div>
+   </div>
+
+   <!-- 2b Check your PC (all fine) -->
+   <div class="body screen" data-s="checkok">
+    <div class="card"><ul class="checks">
+     <li><span class="m ok">✓</span><div class="tx">This PC starts with UEFI</div></li>
+     <li><span class="m ok">✓</span><div class="tx">The disk is healthy</div></li>
+     <li><span class="m ok">✓</span><div class="tx">Enough room: Windows can give up to 186 GB</div></li>
+     <li><span class="m ok">✓</span><div class="tx">BitLocker is off</div></li>
+     <li><span class="m ok">✓</span><div class="tx">Secure Boot is off</div></li>
+     <li><span class="m ok">✓</span><div class="tx">Fast Startup is off</div></li>
+     <li><span class="m warn">!</span><div class="tx">The charger isn't connected<div class="s">Connect it before you install. Writing R5 takes about 15 minutes.</div></div></li>
+    </ul></div>
+   </div>
+
+   <!-- 2c BitLocker on -->
+   <div class="body screen" data-s="bitlocker">
+    <div class="card"><ul class="checks">
+     <li><span class="m ok">✓</span><div class="tx">This PC starts with UEFI</div></li>
+     <li><span class="m ok">✓</span><div class="tx">The disk is healthy</div></li>
+     <li><span class="m no">✕</span><div class="tx">Windows is encrypted with BitLocker<div class="s">Turn it off first: Settings &gt; Privacy &amp; security &gt; Device encryption, or Control Panel &gt; BitLocker Drive Encryption &gt; Turn off BitLocker. Windows then decrypts the disk, which can take an hour or more. Keep the charger connected, then start R5 Setup again.</div></div></li>
+     <li><span class="m wait">…</span><div class="tx" style="color:#64748b">Secure Boot, Fast Startup and room are checked after BitLocker is off</div></li>
+    </ul></div>
+   </div>
+
+   <!-- 2d BitLocker decrypting -->
+   <div class="body screen" data-s="decrypt">
+    <div class="card"><ul class="checks">
+     <li><span class="m ok">✓</span><div class="tx">This PC starts with UEFI</div></li>
+     <li><span class="m ok">✓</span><div class="tx">The disk is healthy</div></li>
+     <li><span class="m wait">…</span><div class="tx">Windows is still decrypting the disk (63 %)<div class="s">You can keep using your PC. R5 Setup continues when it's done.</div><div class="prog" style="margin-top:8px;max-width:380px"><div style="width:63%"></div></div></div></li>
+    </ul></div>
+   </div>
+
+   <!-- 3 Make room -->
+   <div class="body screen" data-s="room">
+    <p class="t">Drag to choose how much room R5 gets.</p>
+    <div>
+     <div class="disk"><div class="efi"></div><div class="win" style="flex:1">Windows<br><b>412 GB</b></div><div class="r5" style="width:120px">R5<br><b>64 GB</b></div><div class="rec">Recovery</div></div>
+     <div class="slider"><div class="track"></div><div class="knob" style="left:76%"></div></div>
+     <div class="legend"><span>R5 at least 11 GB</span><span>at most 186 GB</span></div>
+    </div>
+    <div class="sizes">
+     <span>Windows</span><b>412 GB · 198 GB free after this</b>
+     <span>R5</span><b>64 GB</b>
+    </div>
+    <p class="small">R5 Recovery takes 6 GB more. It can start R5 again when R5 itself doesn't.</p>
+   </div>
+
+   <!-- 4 Account -->
+   <div class="body screen" data-s="account">
+    <div class="form" style="margin-top:6px">
+     <label>Your name</label><div class="field">Anna de Vries</div>
+     <label>Username</label><div class="field">anna</div>
+     <label>Password</label><div><div class="field focus">••••••••••<span class="eye">Show</span></div><div class="strength"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div></div>
+     <label>Confirm password</label><div class="field">••••••••••</div>
+    </div>
+    <p class="small" style="margin-left:164px">This account is an administrator. You can add more accounts later in Settings.</p>
+   </div>
+
+   <!-- 5 Check and install -->
+   <div class="body screen" data-s="overview">
+    <div class="card"><ul class="list">
+     <li><span class="k">R5</span>R5 2026.1 · Build 10102<span class="chg">I already have the file</span></li>
+     <li><span class="k">Disk</span>Internal disk · 476.9 GiB · Windows</li>
+     <li><span class="k">Room</span>R5 64 GB · Windows 412 GB<span class="chg">Change</span></li>
+     <li><span class="k">Account</span>Anna de Vries · anna<span class="chg">Change</span></li>
+     <li><span class="k">Location</span>Netherlands (Amsterdam) · set automatically<span class="chg">Change</span></li>
+     <li><span class="k">Keyboard</span>US International<span class="chg">Change</span></li>
+     <li><span class="k">Language</span>English<span class="chg">Change</span></li>
+    </ul></div>
+    <div class="tick"><i class="on"></i>I have a backup of my files</div>
+    <p class="small">Save your work first: the PC restarts after the installation.</p>
+   </div>
+
+   <!-- 6 Installing -->
+   <div class="body screen" data-s="installing">
+    <div class="center">
+     <img src="../../../distro/artwork/brand-kit/r5-symbol-128.png" width="128" height="128" alt="">
+    </div>
+    <div style="padding-bottom:4px">
+     <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px"><b id="pstep">Writing R5</b><span style="color:#475569">About 9 minutes left</span></div>
+     <div class="prog"><div style="width:58%"></div></div>
+     <p class="small" style="margin-top:8px">Keep the charger connected.</p>
+    </div>
+   </div>
+
+   <!-- 6f Failed, undone -->
+   <div class="body screen" data-s="failed">
+    <div class="note5 red"><div><b>R5 couldn't be installed</b><br>An error occurred while writing R5 to the disk. R5 Setup has put everything back: Windows has its room again and starts as before. Nothing in your files has changed.</div></div>
+    <p class="small">Error 0x8007001F while writing at 212 GB (sector 414 449 664).</p>
+    <p class="t">You can try again, or save the log for a bug report. Antivirus programs sometimes block R5 Setup from writing to the disk.</p>
+   </div>
+
+   <!-- 7 Restart -->
+   <div class="body screen" data-s="done">
+    <div class="center" style="align-items:flex-start;justify-content:flex-start;padding-top:10px">
+     <p class="t" style="font-size:15px">Your PC restarts into R5 in <b>10</b> seconds.</p>
+     <p class="t">Next time, choose R5 or Windows in R5's start menu. Windows starts by itself after 10 seconds.</p>
+     <p class="small">R5 Operating System is in Settings &gt; Apps &gt; Installed apps, where you can remove it.</p>
+    </div>
+   </div>
+
+   <!-- 7b Done without a start entry -->
+   <div class="body screen" data-s="noentry">
+    <div class="note5"><div>Your PC didn't accept R5's start menu entry. Open PowerShell as administrator and type these lines once, then restart:</div></div>
+    <div class="card" style="padding:10px 12px;font-family:Consolas,monospace;font-size:12px;line-height:1.6;user-select:all">bcdedit /copy '{bootmgr}' /d 'R5 Operating System'<br>bcdedit /set &lt;id&gt; path \EFI\R5\R5X64.EFI<br>bcdedit /set '{fwbootmgr}' displayorder &lt;id&gt; /addfirst</div>
+    <p class="small">&lt;id&gt; is the number between braces that the first line shows. Or choose R5 in your PC's own start menu (often F12 while it starts).</p>
+   </div>
+
+   <!-- 8 After a power cut -->
+   <div class="body screen" data-s="resume">
+    <p class="t">The installation stopped before it was done, perhaps because the PC lost power. Windows starts as before.</p>
+    <p class="t"><b>Undo</b> gives Windows its room back and removes what R5 Setup wrote. <b>Try again</b> writes R5 again from the start.</p>
+   </div>
+
+   <!-- 9 Remove R5 (from Installed apps) -->
+   <div class="body screen" data-s="remove">
+    <p class="t">R5 Setup removes R5's start menu, R5 and R5 Recovery, and gives the room back to Windows.</p>
+    <div class="sizes"><span>Windows gets back</span><b>70 GB</b></div>
+    <p class="small">Fast Startup stays off. You can turn it on again in Control Panel &gt; Power Options.</p>
+   </div>
+
+   <div class="foot">
+    <button class="btn" id="bLeft">Cancel</button>
+    <div class="grow"></div>
+    <button class="btn" id="bBack">Back</button>
+    <button class="btn accent" id="bNext">Next</button>
+   </div>
+  </div>
+ </div>
+
+ <!-- Confirm before Install -->
+ <div class="scrim hide" id="scrim"></div>
+ <div class="alert hide" id="alertInstall">
+  <div class="ic" style="background:#0084ff">i</div>
+  <div style="flex:1"><b>Install R5 next to Windows?</b>
+   <p>Windows gets 64 GB smaller and R5 is written into the new space. Your files in Windows stay where they are.</p>
+   <div class="row"><button class="btn def">Cancel</button><button class="btn accent">Install</button></div></div>
+ </div>
+ <div class="alert hide" id="alertRemove">
+  <div class="ic">!</div>
+  <div style="flex:1"><b>Remove R5 Operating System?</b>
+   <p>Everything stored in R5, such as your documents and settings there, will be deleted. Windows and its files are not changed.</p>
+   <div class="tick"><i></i>I understand that everything in R5 will be deleted.</div>
+   <div class="row"><button class="btn def">Cancel</button><button class="btn red" disabled>Remove</button></div></div>
+ </div>
+
+ <div class="taskbar"><i></i><i></i><i class="on"><img src="../../../distro/artwork/brand-kit/r5-symbol-22.png" width="22" height="22" alt=""></i><i></i><i></i></div>
+</div>
+
+<script>
+const S=[
+ {id:'welcome',name:'1 Welcome',title:'Install R5 next to Windows',step:-1,left:'Cancel',back:false,next:'Next',
+  note:'<b>Welcome.</b> What R5 Setup does, and the list of what changes on the PC (WINDOWS-SETUP.md section 9). Windows asks for administrator rights once before this window opens.'},
+ {id:'check',name:'2 Check (Secure Boot)',title:'Check your PC',step:0,left:'Cancel',back:true,next:'Next',nextOff:true,
+  note:'<b>Check your PC</b> with Secure Boot on (S4: explain only, Next stays gray) and Fast Startup on (S11: one button turns it off).'},
+ {id:'checkok',name:'2 Check (all fine)',title:'Check your PC',step:0,left:'Cancel',back:true,next:'Next',
+  note:'All checks passed. The charger is a warning, not a stop.'},
+ {id:'bitlocker',name:'2 BitLocker on',title:'Check your PC',step:0,left:'Quit',back:true,next:'Next',nextOff:true,
+  note:'<b>BitLocker on</b> (S3): R5 Setup stops and explains how to turn it off. The other checks wait.'},
+ {id:'decrypt',name:'2 Decrypting',title:'Check your PC',step:0,left:'Quit',back:true,next:'Next',nextOff:true,
+  note:'Started again while Windows is still decrypting: the percentage from Win32_EncryptableVolume, and it continues by itself when done.'},
+ {id:'room',name:'3 Make room',title:'Choose how much room R5 gets',step:1,left:'Cancel',back:true,next:'Next',
+  note:'<b>Make room</b>: the disk bar and the slider; 64 GB chosen in advance, Windows keeps what it uses plus 20 GB. Recovery 6 GB on top.'},
+ {id:'account',name:'4 Account',title:'Create your account',step:2,left:'Cancel',back:true,next:'Next',
+  note:'<b>Account</b> (S6): the stick\'s fields and texts (T14, P11). The password stays in memory and is hashed with Argon2id.'},
+ {id:'overview',name:'5 Check and install',title:'Check and install',step:3,left:'Cancel',back:true,next:'Install',
+  note:'<b>Check and install</b>: location, keyboard and language taken from Windows (S10), each with Change. "I already have the file" (S12). Install opens the confirmation.'},
+ {id:'confirm',base:'overview',alert:'alertInstall',name:'5 Confirm',title:'Check and install',step:3,left:'Cancel',back:true,next:'Install',
+  note:'The confirmation before anything on the disk changes. Cancel is the default button.'},
+ {id:'installing',name:'6 Installing',title:'Installing R5 Operating System',step:4,left:'Stop',back:false,next:'Next',nextOff:true,
+  note:'<b>Installing</b>: one bar, the step above it (Downloading R5, Checking the download, Making room, Writing R5, Setting up recovery, Adding R5 to the start menu), the time left. The pebble stands still. Stop asks first and undoes.'},
+ {id:'failed',name:'6 Failed',title:'R5 couldn\'t be installed',step:4,left:'Save log',back:false,next:'Try again',
+  note:'<b>Failed</b>: the undo already ran; the stick\'s calm tone (T12), the technical line small.'},
+ {id:'done',name:'7 Restart',title:'R5 Operating System is installed',step:5,left:'Restart later',back:false,next:'Restart now',
+  note:'<b>Restart</b>: counts down 10 seconds, BootNext is set to R5.'},
+ {id:'noentry',name:'7 No start entry',title:'R5 Operating System is installed',step:5,left:'Copy',back:false,next:'Close',
+  note:'When the firmware refused the entry: the stick\'s bcdedit lines; no restart by itself.'},
+ {id:'resume',name:'8 After a power cut',title:'R5 Setup didn\'t finish',step:-1,left:'',back:false,next:'Undo',alt:'Try again',
+  note:'Started by RunOnce at the next sign-in after a power cut. Undo is the default.'},
+ {id:'remove',name:'9 Remove R5',title:'Remove R5 Operating System',step:-1,left:'',back:false,next:'Remove…',red:true,alt:'Cancel',
+  note:'From Settings › Apps › Installed apps (S9).'},
+ {id:'removeconfirm',base:'remove',alert:'alertRemove',name:'9 Confirm removal',title:'Remove R5 Operating System',step:-1,left:'',back:false,next:'Remove…',red:true,alt:'Cancel',
+  note:'The red confirmation: Remove works only when ticked; Cancel is the default.'}
+];
+const STEPS=['Check','Room','Account','Install','Installing','Done'];
+const bar=document.getElementById('bar');
+S.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s.name;b.onclick=()=>show(i);bar.appendChild(b);});
+function show(i){
+ const s=S[i];
+ [...bar.querySelectorAll('button')].forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+ document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.dataset.s===(s.base||s.id)));
+ document.getElementById('title').textContent=s.title;
+ document.getElementById('note').innerHTML=s.note;
+ const st=document.getElementById('steps');
+ st.innerHTML=s.step<0?'':STEPS.slice(0,4).map((n,k)=>`<span class="${k<s.step?'done':(k===s.step||(s.step>3&&k===3)?'cur':'')}">${k+1} ${n}</span>`).join('');
+ st.style.visibility=s.step<0?'hidden':'visible';
+ const L=document.getElementById('bLeft'),B=document.getElementById('bBack'),N=document.getElementById('bNext');
+ L.textContent=s.left;L.classList.toggle('hide',!s.left);
+ B.classList.toggle('hide',!s.back&&!s.alt);B.textContent=s.alt||'Back';
+ N.textContent=s.next;N.disabled=!!s.nextOff;N.className='btn '+(s.red?'red':'accent');
+ ['alertInstall','alertRemove'].forEach(a=>document.getElementById(a).classList.toggle('hide',s.alert!==a));
+ document.getElementById('scrim').classList.toggle('hide',!s.alert);
+}
+show(0);
+</script>
+</body>
+</html>

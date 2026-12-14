@@ -244,7 +244,7 @@ The flow (texts are drafts for the mockup, section 0 of `INSTALLER.md` applies o
 - **Installing:** download, check, shrink, write R5, write Recovery, add R5 to the start list: one bar with the step above it and the time left (T15), the pebble still (no animation in the Windows program). Cancel asks first and undoes (section 5).
 - **Restart:** counts down 10 seconds and restarts with `BootNext` set to R5, as Done on the stick; "Restart later" closes the program, and R5's entry is used at the next restart. Without an entry the stick's `bcdedit` lines are shown and nothing restarts by itself.
 
-Next step before code: an HTML mockup of these seven screens in `docs/design/windows-setup-mockup/`, with the owner's yes, as the stick's installer had.
+Mockup: `docs/design/windows-setup-mockup/windows-setup.html` (14 Dec 2026), every screen above plus the BitLocker, decrypting, failed, no-entry, power-cut and remove screens. Code starts only after the owner approves it, as the stick's installer had.
 
 ## 10. Risks, as design steps
 
