@@ -1121,9 +1121,9 @@ VMAnonymousCache::Merge(VMCache* _source)
 			&& source->virtual_end == virtual_end && source_end >= virtual_end) {
 		_MergePagesSmallerConsumer(source);
 	} else {
-	// SPDX-SnippetEnd
 		VMCache::Merge(source);
 	}
+	// SPDX-SnippetEnd
 }
 
 

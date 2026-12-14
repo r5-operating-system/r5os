@@ -530,11 +530,6 @@ reschedule(int32 nextState)
 	} else {
 		ThreadData* oldThreadForNext = enqueueOldThread ? oldThreadData : NULL;
 
-		if (!fetchedOldThreadMask) {
-			oldThreadMask = oldThreadData->GetCPUMask();
-			useOldThreadMask = !oldThreadMask.IsEmpty();
-			fetchedOldThreadMask = true;
-		}
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
@@ -1046,8 +1041,8 @@ init()
 					/ gMaxCoreCapacity));
 		}
 		dprintf(" %% of the fastest\n");
-	// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	packageEntriesDeleter.Detach();
 	coreEntriesDeleter.Detach();
