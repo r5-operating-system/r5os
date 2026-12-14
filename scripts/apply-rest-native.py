@@ -21,6 +21,11 @@ NEW_DIRECTORIES = (
     "headers/private/osd",
     "src/servers/osd",
     "src/servers/osd/icons",
+    # air/OS def4410: the _FORTIFY_SOURCE wrappers
+    "headers/posix/fortify",
+
+    # air/OS e665313: the VirtIO serial driver
+    "src/add-ons/kernel/drivers/misc/virtio_console",
 )
 
 
