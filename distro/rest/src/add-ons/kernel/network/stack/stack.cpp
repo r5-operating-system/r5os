@@ -25,6 +25,13 @@
 #include <util/Vector.h>
 
 #include <KernelExport.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <generic_syscall.h>
+#include <kernel.h>
+#include <net_stat.h>
+// SPDX-SnippetEnd
 
 #include <net/if_types.h>
 #include <new>
@@ -775,6 +782,14 @@ scan_modules(const char* path)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static status_t stats_control(const char* subsystem, uint32 function,
+	void* buffer, size_t bufferSize);
+
+
+// SPDX-SnippetEnd
 status_t
 init_stack()
 {
@@ -868,6 +883,12 @@ init_stack()
 		"network/datalink_protocols/ethernet_frame/v1",
 		NULL);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	register_generic_syscall(NET_STAT_SYSCALLS, stats_control, 1, 0);
+
+	// SPDX-SnippetEnd
 	return B_OK;
 
 err8:
@@ -896,6 +917,11 @@ uninit_stack()
 {
 	TRACE(("Unloading network stack\n"));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	unregister_generic_syscall(NET_STAT_SYSCALLS, 1);
+	// SPDX-SnippetEnd
 	put_module(NET_SOCKET_MODULE_NAME);
 	uninit_notifications();
 
@@ -945,6 +971,30 @@ stack_std_ops(int32 op, ...)
 		default:
 			return B_ERROR;
 	}
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static net_protocol_stats sProtocolStats;
+
+
+static status_t
+stats_control(const char* subsystem, uint32 function, void* buffer,
+	size_t bufferSize)
+{
+	if (function != NET_STAT_GET_PROTOCOL_STATS)
+		return B_BAD_VALUE;
+
+	size_t size = min_c(bufferSize, sizeof(net_protocol_stats));
+	// R5: the whole range must be in user space, not only its start
+	if (!is_user_address_range(buffer, size)
+		|| user_memcpy(buffer, &sProtocolStats, size) != B_OK)
+		return B_BAD_ADDRESS;
+
+	return B_OK;
 }
 
 
@@ -1006,8 +1056,14 @@ net_stack_module_info gNetStackModule = {
 	remove_ancillary_data,
 	move_ancillary_data,
 	next_ancillary_data,
-	clone_ancillary_data
+	clone_ancillary_data,
+
+	add_address_listener,
+	remove_address_listener,
+
+	&sProtocolStats
 };
+// SPDX-SnippetEnd
 
 module_info* modules[] = {
 	(module_info*)&gNetStackModule,
