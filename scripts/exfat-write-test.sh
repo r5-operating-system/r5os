@@ -26,6 +26,9 @@ cp "$SRC/DirectoryIterator.cpp" "$SRC/DirectoryIterator.h" \
 	"$WORK/driver_test.cpp" "$WORK/DirectoryIterator.cpp" \
 	"$WORK/exfat_transfer.cpp"
 "$WORK/driver_test"
+"$CXX" -std=c++17 -Wall -Werror -DEXFAT_HOST_TEST -I"$SRC" \
+	-o "$WORK/bounds_test" "$STUBS/bounds_test.cpp" "$SRC/exfat_update.cpp"
+"$WORK/bounds_test"
 
 # A kernel stack is 16 KiB at most: no large buffers in the write code.
 "$CXX" -std=c++17 -O2 -DEXFAT_HOST_TEST -I"$SRC" -Werror=frame-larger-than=3072 \

@@ -77,6 +77,10 @@ DataStream::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 	// SPDX-License-Identifier: MIT
 	uint64 clusterIndex = (uint64)pos / kClusterSize;
 	uint64 within = (uint64)pos % kClusterSize;
+	// No file has more clusters than the volume. The size comes from the
+	// disk, so this also ends the walk of a chain that loops.
+	if (clusterIndex >= disk->cluster_count)
+		return B_BAD_DATA;
 	if (fInode->IsContiguous()) {
 		uint64 next = (uint64)cluster + clusterIndex;
 		if (next < 2 || next > heap)

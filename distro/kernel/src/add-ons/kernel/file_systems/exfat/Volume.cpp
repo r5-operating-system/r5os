@@ -572,6 +572,14 @@ static status_t
 exfat_store_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
 {
 	Volume* volume = (Volume*)cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// The block cache panics on block numbers outside of the volume.
+	uint64 volumeBlocks = volume->SuperBlock().NumBlocks();
+	if (block > volumeBlocks || blocks > volumeBlocks - block)
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 	uint8* out = (uint8*)buffer;
 	for (uint32 index = 0; index < blocks; index++) {
 		const void* data = block_cache_get(volume->BlockCache(),
@@ -590,6 +598,14 @@ static status_t
 exfat_store_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
 {
 	Volume* volume = (Volume*)cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// The block cache panics on block numbers outside of the volume.
+	uint64 volumeBlocks = volume->SuperBlock().NumBlocks();
+	if (block > volumeBlocks || blocks > volumeBlocks - block)
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 	const uint8* in = (const uint8*)buffer;
 	for (uint32 index = 0; index < blocks; index++) {
 		void* data = block_cache_get_writable(volume->BlockCache(),
