@@ -4,4 +4,4 @@
 # Branch r5-4.8: Godot 4.8-stable (6b1d9928daae3867beddb1110a99468b4b09cf34)
 # plus platform/r5 (docs/design/GODOT.md).
 GODOT_R5_URL=https://github.com/r5-operating-system/godot-r5.git
-GODOT_R5_COMMIT=1a5ea9562bc3d9d2b3e50a68c142e77ecb54bbc0
+GODOT_R5_COMMIT=a55355fd77db003743907ce5cd08b739ae84c263
