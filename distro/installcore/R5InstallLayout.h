@@ -13,7 +13,7 @@
 	makes exactly the same layout.
 
 	Header only, no Haiku types: int64_t byte offsets. The installer still
-	has its own copy of these rules; until it includes this header, a
+	has its own copy of these rules; until it includes this header (#5502), a
 	change goes into both.
 */
 

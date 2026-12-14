@@ -23,3 +23,16 @@ r5-bfs-copy <R5 image> \\.\PhysicalDriveN <offset> <size>
 ```
 
 After the copy the new volume is mounted again read-only, so the comparison and the check read what is on the disk. The workflow runs both forms on the newest R5 release; the second on a virtual disk with an NTFS volume before and after the R5 partition, which must come out unchanged.
+
+## Step 3: making room
+
+`storage/` asks Windows itself to make room, through the Storage Management API (WMI, `root\Microsoft\Windows\Storage`), which is what Disk Management and PowerShell's `Resize-Partition` use. R5 Setup never resizes NTFS on its own.
+
+- `StorageSession` finds a volume's partition and disk, asks how small Windows can make it (`GetSupportedSize`), shrinks it (`Resize`), makes partitions with a GPT type (`MSFT_Disk.CreatePartition`) and deletes them (`DeleteObject`).
+- `r5_room.cpp` places R5's partition and the 6 GB recovery partition after the Windows volume. It follows the installer's rules from `distro/installcore/R5InstallLayout.h`: 1 MiB boundaries, recovery at the end of the space, and free space already there used first. Before each change it writes a journal. `undo` deletes only partitions of R5's two types at the journal's offsets, then gives Windows its old size. A failed `make` undoes at once.
+
+```
+r5-room plan <drive letter> <R5 size in MiB>
+r5-room make <drive letter> <R5 size in MiB> <journal file>
+r5-room undo <journal file>
+```
