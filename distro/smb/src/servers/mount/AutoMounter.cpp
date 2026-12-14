@@ -140,9 +140,22 @@ r5_signed_in_people(uid_t* uids, int32 maxCount)
 }
 
 
-// True for a FAT or exFAT volume on a USB stick, a memory card or other
-// removable media, but never one on the disk R5 started from (an install
-// stick's own EFI partition stays root's).
+// True for an ISO 9660 or UDF volume: a CD, DVD or Blu-ray. Such a volume
+// is read-only and cannot change owner, so it is mounted again to give it
+// to another person (#5433).
+static bool
+r5_is_disc_volume(BPartition* partition)
+{
+	const char* type = partition->ContentType();
+	return type != NULL && (strcasecmp(type, kPartitionTypeISO9660) == 0
+		|| strcasecmp(type, kPartitionTypeUDF) == 0);
+}
+
+
+// True for a FAT, exFAT, ISO 9660 or UDF volume on a USB stick, a memory
+// card, a disc in a drive or other removable media, but never one on the
+// disk R5 started from (an install stick's own EFI partition stays root's,
+// and so does the DVD R5 started from).
 static bool
 r5_is_personal_volume(BPartition* partition)
 {
@@ -154,7 +167,8 @@ r5_is_personal_volume(BPartition* partition)
 		|| (strcasecmp(type, kPartitionTypeFAT12) != 0
 			&& strcasecmp(type, kPartitionTypeFAT16) != 0
 			&& strcasecmp(type, kPartitionTypeFAT32) != 0
-			&& strcasecmp(type, kPartitionTypeEXFAT) != 0)) {
+			&& strcasecmp(type, kPartitionTypeEXFAT) != 0
+			&& !r5_is_disc_volume(partition))) {
 		return false;
 	}
 
@@ -165,14 +179,23 @@ r5_is_personal_volume(BPartition* partition)
 
 
 // Mount parameters that give a personal volume to the person on screen.
+// A disc while nobody is shown (Sign in) goes to root, so it never keeps
+// the owners, modes and setuid bits written on it (#5433); it is mounted
+// again for the person who signs in.
 static void
 r5_owner_parameters(BPartition* partition, BString& parameters)
 {
 	parameters.Truncate(0);
+	if (!r5_is_personal_volume(partition))
+		return;
 	uid_t uid;
 	gid_t gid;
-	if (!r5_is_personal_volume(partition) || !r5_shown_person(&uid, &gid))
-		return;
+	if (!r5_shown_person(&uid, &gid)) {
+		if (!r5_is_disc_volume(partition))
+			return;
+		uid = 0;
+		gid = 0;
+	}
 	parameters.SetToFormat("uid %" B_PRIu32 " gid %" B_PRIu32,
 		(uint32)uid, (uint32)gid);
 }
@@ -299,7 +322,8 @@ public:
 		fUid(uid),
 		fGid(gid),
 		fSignedIn(signedIn),
-		fSignedInCount(signedInCount)
+		fSignedInCount(signedInCount),
+		fDiscCount(0)
 	{
 	}
 
@@ -328,6 +352,14 @@ public:
 			}
 		}
 
+		// A disc cannot change owner: it is mounted again afterwards, out
+		// of this visit (#5433).
+		if (r5_is_disc_volume(partition)) {
+			if (fDiscCount < kMaxDiscs)
+				fDiscs[fDiscCount++] = partition->ID();
+			return false;
+		}
+
 		if (chown(mountPoint.Path(), fUid, fGid) == 0) {
 			syslog(LOG_INFO, "mount_server: %s now belongs to uid %" B_PRIu32,
 				mountPoint.Path(), (uint32)fUid);
@@ -339,11 +371,25 @@ public:
 		return false;
 	}
 
+	int32 CountDiscs() const
+	{
+		return fDiscCount;
+	}
+
+	partition_id DiscAt(int32 index) const
+	{
+		return fDiscs[index];
+	}
+
 private:
+	static const int32 kMaxDiscs = 16;
+
 	uid_t			fUid;
 	gid_t			fGid;
 	const uid_t*	fSignedIn;
 	int32			fSignedInCount;
+	partition_id	fDiscs[kMaxDiscs];
+	int32			fDiscCount;
 };
 // SPDX-SnippetEnd
 
@@ -1169,7 +1215,31 @@ AutoMounter::_UpdateVolumeOwners()
 		return;
 
 	R5OwnerVisitor visitor(uid, gid, signedIn, count);
-	BDiskDeviceRoster().VisitEachMountedPartition(&visitor);
+	BDiskDeviceRoster roster;
+	roster.VisitEachMountedPartition(&visitor);
+
+	// A disc of root (mounted at Sign in) or of someone who logged out is
+	// mounted again for the person shown (#5433). A disc still in use stays
+	// as it is.
+	for (int32 i = 0; i < visitor.CountDiscs(); i++) {
+		BDiskDevice device;
+		BPartition* partition;
+		if (roster.GetPartitionWithID(visitor.DiscAt(i), &device,
+				&partition) != B_OK || !partition->IsMounted()) {
+			continue;
+		}
+		BString name(partition->ContentName());
+		status_t status = partition->Unmount();
+		if (status == B_OK)
+			status = r5_mount_partition(partition, B_MOUNT_READ_ONLY);
+		if (status == B_OK) {
+			syslog(LOG_INFO, "mount_server: disc %s now belongs to uid %"
+				B_PRIu32, name.String(), (uint32)uid);
+		} else {
+			syslog(LOG_WARNING, "mount_server: could not hand disc %s to uid %"
+				B_PRIu32 ": %s", name.String(), (uint32)uid, strerror(status));
+		}
+	}
 }
 // SPDX-SnippetEnd
 

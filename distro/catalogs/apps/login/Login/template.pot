@@ -33,10 +33,6 @@ msgctxt "Login: Application"
 msgid "Could not start the desktop."
 msgstr ""
 
-msgctxt "Users: Account admin"
-msgid "The original administrator account cannot be disabled."
-msgstr ""
-
 msgctxt "Login: Lock window"
 msgid "Password"
 msgstr ""
@@ -73,10 +69,6 @@ msgctxt "Users: Account admin"
 msgid "Please enter a password."
 msgstr ""
 
-msgctxt "Users: Account admin"
-msgid "The first administrator stays an administrator."
-msgstr ""
-
 msgctxt "Login: Driver admin"
 msgid "This driver is not part of a package."
 msgstr ""
@@ -111,6 +103,10 @@ msgstr ""
 
 msgctxt "Login: Administrator prompt"
 msgid "Publisher: Unknown"
+msgstr ""
+
+msgctxt "Users: Account admin"
+msgid "Too many wrong passwords. Wait a moment and try again."
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -194,10 +190,6 @@ msgctxt "Desktop Window"
 msgid "error %s\n"
 msgstr ""
 
-msgctxt "Users: Account admin"
-msgid "The original administrator account cannot be deleted."
-msgstr ""
-
 msgctxt "Login: Lock window"
 msgid "Enter password"
 msgstr ""
@@ -220,6 +212,10 @@ msgstr ""
 
 msgctxt "Users: Account admin"
 msgid "That name is too long."
+msgstr ""
+
+msgctxt "Users: Account admin"
+msgid "The account's files could not all be deleted, so the account was kept. Try again."
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -386,10 +382,6 @@ msgctxt "Login: Driver admin"
 msgid "The settings file could not be read."
 msgstr ""
 
-msgctxt "Users: Account admin"
-msgid "The account was removed, but its files could not be deleted."
-msgstr ""
-
 msgctxt "Login: Sign in view"
 msgid "Password reset. Sign in with your new password."
 msgstr ""
@@ -550,12 +542,12 @@ msgctxt "Login: Sign in view"
 msgid "The passwords do not match."
 msgstr ""
 
-msgctxt "Login: Lock window"
-msgid "Unlock"
-msgstr ""
-
 msgctxt "Login: Administrator prompt"
 msgid "Package:"
+msgstr ""
+
+msgctxt "Login: Lock window"
+msgid "Unlock"
 msgstr ""
 
 msgctxt "Login: Sign in view"
@@ -688,6 +680,10 @@ msgstr ""
 
 msgctxt "Login: Lock window"
 msgid "Locked"
+msgstr ""
+
+msgctxt "Users: Account admin"
+msgid "That username is already the name of a group."
 msgstr ""
 
 msgctxt "Login: Administrator prompt"

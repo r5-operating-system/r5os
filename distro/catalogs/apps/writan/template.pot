@@ -157,6 +157,10 @@ msgctxt "WritanWindow"
 msgid "Delete comment"
 msgstr ""
 
+msgctxt "SavePanel"
+msgid "Format"
+msgstr ""
+
 msgctxt "DocumentLayout"
 msgid "below"
 msgstr ""
@@ -445,6 +449,10 @@ msgctxt "UnicodeBlocks"
 msgid "Carian"
 msgstr ""
 
+msgctxt "SavePanel"
+msgid "Plain text (.txt)"
+msgstr ""
+
 msgctxt "Equation"
 msgid "Move Character Above"
 msgstr ""
@@ -517,12 +525,12 @@ msgctxt "WritanWindow"
 msgid "Insert cross-reference"
 msgstr ""
 
-msgctxt "WritanApp"
-msgid "Text shaping"
-msgstr ""
-
 msgctxt "Equation"
 msgid "2×3 Empty Matrix"
+msgstr ""
+
+msgctxt "WritanApp"
+msgid "Text shaping"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -571,6 +579,10 @@ msgstr ""
 
 msgctxt "Chrome"
 msgid "{0, plural, other{%current of #}}"
+msgstr ""
+
+msgctxt "SavePanel"
+msgid "Word document (.docx)"
 msgstr ""
 
 msgctxt "Equation"
@@ -649,17 +661,17 @@ msgctxt "WritanSettingsWindow"
 msgid "Size"
 msgstr ""
 
+#. The line under a report's title
+msgctxt "Templates"
+msgid "%name% · %date%"
+msgstr ""
+
 msgctxt "WritanWindow"
 msgid "One"
 msgstr ""
 
 msgctxt "SidePanel"
 msgid "Chart"
-msgstr ""
-
-#. The line under a report's title
-msgctxt "Templates"
-msgid "%name% · %date%"
 msgstr ""
 
 msgctxt "SidePanel"
@@ -2008,6 +2020,10 @@ msgctxt "Equation"
 msgid "Double Bar"
 msgstr ""
 
+msgctxt "SavePanel"
+msgid "R5 document (.r5doc)"
+msgstr ""
+
 msgctxt "UnicodeBlocks"
 msgid "Khmer"
 msgstr ""
@@ -2150,6 +2166,10 @@ msgstr ""
 
 msgctxt "SidePanel"
 msgid "Orientation"
+msgstr ""
+
+msgctxt "SavePanel"
+msgid "Rich text (.rtf)"
 msgstr ""
 
 msgctxt "WritanWindow"
@@ -2700,6 +2720,10 @@ msgctxt "UnicodeBlocks"
 msgid "Specials"
 msgstr ""
 
+msgctxt "SavePanel"
+msgid "OpenDocument text (.odt)"
+msgstr ""
+
 msgctxt "Equation"
 msgid "Union with Subscript-Superscript Limits"
 msgstr ""
@@ -3200,6 +3224,10 @@ msgctxt "Equation"
 msgid "Summation with Limits"
 msgstr ""
 
+msgctxt "SavePanel"
+msgid "Format:"
+msgstr ""
+
 msgctxt "Equation"
 msgid "Inverse Functions"
 msgstr ""
@@ -3652,12 +3680,12 @@ msgctxt "Equation"
 msgid "Up Diagonal Dots"
 msgstr ""
 
-msgctxt "WritanWindow"
-msgid "A bookmark with this name already exists."
-msgstr ""
-
 msgctxt "Templates"
 msgid "[Report title]"
+msgstr ""
+
+msgctxt "WritanWindow"
+msgid "A bookmark with this name already exists."
 msgstr ""
 
 msgctxt "UnicodeBlocks"

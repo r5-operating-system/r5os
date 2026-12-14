@@ -1,16 +1,5 @@
 msgid ""
-msgstr ""
-"Project-Id-Version: x-vnd.Haiku-Login\n"
-"Language: nl\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Encoding: 8bit\n"
-"PO-Revision-Date: 2026-12-10 14:44+0000\n"
-"Last-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Dutch <https://hosted.weblate.org/projects/r5/appsloginlogin/"
-"nl/>\n"
-"Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 2026.12.2.dev0\n"
+msgstr "Project-Id-Version: x-vnd.Haiku-Login\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPO-Revision-Date: 2026-12-10 14:44+0000\nLast-Translator: Anonymous <anonymous@users.noreply.hosted.weblate.org>\nLanguage-Team: Dutch <https://hosted.weblate.org/projects/r5/appsloginlogin/nl/>\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -32,13 +21,15 @@ msgctxt "Login: Driver admin"
 msgid "Only system drivers can be turned off here."
 msgstr "Alleen systeemstuurprogramma's kunnen hier worden uitgeschakeld."
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Show more details"
-msgstr ""
+msgstr "Meer details tonen"
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Wants to:"
-msgstr ""
+msgstr "Wil:"
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -51,27 +42,24 @@ msgid "Could not start the desktop."
 msgstr "Het bureaublad kon niet worden gestart."
 
 #, fuzzy
-msgctxt "Users: Account admin"
-msgid "The original administrator account cannot be disabled."
-msgstr "Het oorspronkelijke beheerdersaccount kan niet worden uitgeschakeld."
-
-#, fuzzy
 msgctxt "Login: Lock window"
 msgid "Password"
 msgstr "Wachtwoord"
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Forgot password…"
-msgstr ""
+msgstr "Wachtwoord vergeten…"
 
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "That picture is too large."
 msgstr "Die afbeelding is te groot."
 
+#, fuzzy
 msgctxt "Users: Account admin"
 msgid "Please enter a new password."
-msgstr ""
+msgstr "Voer een nieuw wachtwoord in."
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -99,18 +87,14 @@ msgid "Please enter a password."
 msgstr "Voer een wachtwoord in."
 
 #, fuzzy
-msgctxt "Users: Account admin"
-msgid "The first administrator stays an administrator."
-msgstr "De eerste beheerder blijft beheerder."
-
-#, fuzzy
 msgctxt "Login: Driver admin"
 msgid "This driver is not part of a package."
 msgstr "Dit stuurprogramma hoort niet bij een pakket."
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Saved passwords in the old key store cannot be opened with the new password. The old key store is moved aside and a new empty key store is created."
-msgstr ""
+msgstr "Opgeslagen wachtwoorden in de oude sleutelopslag kunnen niet met het nieuwe wachtwoord worden geopend. De oude sleutelopslag wordt opzijgezet en er wordt een nieuwe, lege sleutelopslag gemaakt."
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -127,22 +111,30 @@ msgctxt "Login: Driver settings admin"
 msgid "The request names no setting."
 msgstr "Het verzoek noemt geen instelling."
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Administrator:"
-msgstr ""
+msgstr "Beheerder:"
 
+#, fuzzy
 msgctxt "Users: Account admin"
 msgid "That account is not an enabled administrator."
-msgstr ""
+msgstr "Dat account is geen ingeschakelde beheerder."
 
 #, fuzzy
 msgctxt "Login: Driver settings admin"
 msgid "A line has no end."
 msgstr "Een regel heeft geen einde."
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Publisher: Unknown"
-msgstr ""
+msgstr "Uitgever: onbekend"
+
+#, fuzzy
+msgctxt "Users: Account admin"
+msgid "Too many wrong passwords. Wait a moment and try again."
+msgstr "Te veel verkeerde wachtwoorden. Wacht even en probeer het opnieuw."
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -154,9 +146,10 @@ msgctxt "Login: Sign in view"
 msgid "Your name"
 msgstr "Je naam"
 
+#, fuzzy
 msgctxt "Login: Application"
 msgid "Only an administrator may shut down while others are signed in."
-msgstr ""
+msgstr "Alleen een beheerder mag afsluiten terwijl anderen zijn aangemeld."
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -183,9 +176,10 @@ msgctxt "Login: Sign in view"
 msgid "Sign in as Guest"
 msgstr "Aanmelden als Gast"
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Return to Guest"
-msgstr ""
+msgstr "Terug naar Gast"
 
 #, fuzzy
 msgctxt "Login: Application"
@@ -215,9 +209,7 @@ msgstr "KIES EEN ACCOUNT"
 #, fuzzy
 msgctxt "Login: Driver admin"
 msgid "This driver is needed to start the system and cannot be turned off."
-msgstr ""
-"Dit stuurprogramma is nodig om het systeem te starten en kan niet worden "
-"uitgeschakeld."
+msgstr "Dit stuurprogramma is nodig om het systeem te starten en kan niet worden uitgeschakeld."
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -245,11 +237,6 @@ msgid "error %s\n"
 msgstr "fout %s\n"
 
 #, fuzzy
-msgctxt "Users: Account admin"
-msgid "The original administrator account cannot be deleted."
-msgstr "Het oorspronkelijke beheerdersaccount kan niet worden verwijderd."
-
-#, fuzzy
 msgctxt "Login: Lock window"
 msgid "Enter password"
 msgstr "Voer wachtwoord in"
@@ -259,22 +246,30 @@ msgctxt "Login: Sign in view"
 msgid "Repeat password"
 msgstr "Herhaal wachtwoord"
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Do you want to allow this app from an unknown publisher to make changes to your computer?"
-msgstr ""
+msgstr "Wil je deze app van een onbekende uitgever toestaan wijzigingen op je computer aan te brengen?"
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Administrator"
-msgstr ""
+msgstr "Beheerder"
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Cancel"
-msgstr ""
+msgstr "Annuleren"
 
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "That name is too long."
 msgstr "Die naam is te lang."
+
+#, fuzzy
+msgctxt "Users: Account admin"
+msgid "The account's files could not all be deleted, so the account was kept. Try again."
+msgstr "Niet alle bestanden van het account konden worden verwijderd, dus het account is bewaard. Probeer het opnieuw."
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -309,13 +304,12 @@ msgstr "Wachtwoord"
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "Your password was not changed because the key store could not be updated."
-msgstr ""
-"Je wachtwoord is niet gewijzigd omdat de sleutelopslag niet kon worden "
-"bijgewerkt."
+msgstr "Je wachtwoord is niet gewijzigd omdat de sleutelopslag niet kon worden bijgewerkt."
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Unlock"
-msgstr ""
+msgstr "Ontgrendelen"
 
 #, fuzzy
 msgctxt "Login: Application"
@@ -325,18 +319,17 @@ msgstr "Dat wachtwoord klopt niet."
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "Use a lowercase username of letters, digits, underscore or hyphen."
-msgstr ""
-"Gebruik een gebruikersnaam in kleine letters, met letters, cijfers, liggende "
-"streepjes of koppeltekens."
+msgstr "Gebruik een gebruikersnaam in kleine letters, met letters, cijfers, liggende streepjes of koppeltekens."
 
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "That account does not exist."
 msgstr "Dat account bestaat niet."
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Yes"
-msgstr ""
+msgstr "Ja"
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -363,13 +356,15 @@ msgctxt "Users: Account admin"
 msgid "You cannot delete the account that is signed in."
 msgstr "Je kunt het account dat is aangemeld niet verwijderen."
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Enter password"
-msgstr ""
+msgstr "Voer wachtwoord in"
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "To continue, enter an administrator password."
-msgstr ""
+msgstr "Voer een beheerderswachtwoord in om door te gaan."
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -381,17 +376,15 @@ msgctxt "Login: Sign in view"
 msgid "Enter password"
 msgstr "Voer wachtwoord in"
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Verified publisher: %publisher%"
-msgstr ""
+msgstr "Geverifieerde uitgever: %publisher%"
 
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "The password could not be saved. If you are later asked for your old password for saved passwords, enter the new password you just typed."
-msgstr ""
-"Het wachtwoord kon niet worden opgeslagen. Als later om je oude wachtwoord "
-"voor opgeslagen wachtwoorden wordt gevraagd, voer dan het nieuwe wachtwoord "
-"in dat je net hebt getypt."
+msgstr "Het wachtwoord kon niet worden opgeslagen. Als later om je oude wachtwoord voor opgeslagen wachtwoorden wordt gevraagd, voer dan het nieuwe wachtwoord in dat je net hebt getypt."
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -413,9 +406,10 @@ msgctxt "Login: Application"
 msgid "Error"
 msgstr "Fout"
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Program location:"
-msgstr ""
+msgstr "Locatie van het programma:"
 
 #, fuzzy
 msgctxt "Login: Driver settings admin"
@@ -483,14 +477,9 @@ msgid "The settings file could not be read."
 msgstr "Het instellingenbestand kon niet worden gelezen."
 
 #, fuzzy
-msgctxt "Users: Account admin"
-msgid "The account was removed, but its files could not be deleted."
-msgstr ""
-"Het account is verwijderd, maar de bestanden ervan konden niet worden gewist."
-
 msgctxt "Login: Sign in view"
 msgid "Password reset. Sign in with your new password."
-msgstr ""
+msgstr "Wachtwoord opnieuw ingesteld. Meld je aan met je nieuwe wachtwoord."
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -507,13 +496,15 @@ msgctxt "Login: Application"
 msgid "Choose a password first."
 msgstr "Kies eerst een wachtwoord."
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Checking…"
-msgstr ""
+msgstr "Controleren…"
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Hide details"
-msgstr ""
+msgstr "Details verbergen"
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -523,9 +514,7 @@ msgstr "Dit account heeft al een wachtwoord."
 #, fuzzy
 msgctxt "Login: Application"
 msgid "Drop replicants on this desktop to customize the login background. Quit with Cmd-Q when you are finished."
-msgstr ""
-"Zet replicanten op dit bureaublad om de achtergrond van het aanmeldscherm "
-"aan te passen. Sluit af met Cmd-Q als je klaar bent."
+msgstr "Zet replicanten op dit bureaublad om de achtergrond van het aanmeldscherm aan te passen. Sluit af met Cmd-Q als je klaar bent."
 
 #, fuzzy
 msgctxt "Login: Driver settings admin"
@@ -537,31 +526,35 @@ msgctxt "Login: Sign in view"
 msgid "Choose a password for this account."
 msgstr "Kies een wachtwoord voor dit account."
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Reset administrator password"
-msgstr ""
+msgstr "Beheerderswachtwoord opnieuw instellen"
 
 #, fuzzy
 msgctxt "Login: Sign in window"
 msgid "Sign in"
 msgstr "Aanmelden"
 
+#, fuzzy
 msgctxt "Login: Application"
 msgid "Guest"
-msgstr ""
+msgstr "Gast"
 
+#, fuzzy
 msgctxt "Login: Application"
 msgid "Could not switch back to your desktop. Try unlocking again."
-msgstr ""
+msgstr "Kon niet terugschakelen naar je bureaublad. Probeer opnieuw te ontgrendelen."
 
 #, fuzzy
 msgctxt "Login: Driver settings admin"
 msgid "Too many settings."
 msgstr "Te veel instellingen."
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Choose administrator"
-msgstr ""
+msgstr "Kies een beheerder"
 
 #, fuzzy
 msgctxt "Login: Application"
@@ -573,9 +566,10 @@ msgctxt "Login: Application"
 msgid "Could not start the session: %error%"
 msgstr "De sessie kon niet worden gestart: %error%"
 
+#, fuzzy
 msgctxt "Users: Account admin"
 msgid "Password reset is only available in Safe mode."
-msgstr ""
+msgstr "Een wachtwoord opnieuw instellen kan alleen in de veilige modus."
 
 #, fuzzy
 msgctxt "Login: Application"
@@ -587,18 +581,20 @@ msgctxt "Login: Driver admin"
 msgid "Driver changes require the sign-in helper."
 msgstr "Wijzigingen aan stuurprogramma's vereisen de aanmeldhulp."
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Signed in. Enter password to unlock %name%"
-msgstr ""
+msgstr "Aangemeld. Voer het wachtwoord in om %name% te ontgrendelen"
 
 #, fuzzy
 msgctxt "Login: Lock window"
 msgid "Shut down"
 msgstr "Afsluiten"
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "Do you want to allow this app to make changes to your computer?"
-msgstr ""
+msgstr "Wil je deze app toestaan wijzigingen op je computer aan te brengen?"
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -610,9 +606,10 @@ msgctxt "Users: Account admin"
 msgid "Account changes require the sign-in helper."
 msgstr "Wijzigingen aan accounts vereisen de aanmeldhulp."
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Reset administrator password (Safe mode)"
-msgstr ""
+msgstr "Beheerderswachtwoord opnieuw instellen (veilige modus)"
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -639,9 +636,10 @@ msgctxt "Login: Sign in view"
 msgid "Shut down"
 msgstr "Afsluiten"
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "The password could not be reset."
-msgstr ""
+msgstr "Het wachtwoord kon niet opnieuw worden ingesteld."
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -672,18 +670,20 @@ msgctxt "Login: Sign in view"
 msgid "Administrator"
 msgstr "Beheerder"
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "The passwords do not match."
-msgstr ""
+msgstr "De wachtwoorden komen niet overeen."
+
+#, fuzzy
+msgctxt "Login: Administrator prompt"
+msgid "Package:"
+msgstr "Pakket:"
 
 #, fuzzy
 msgctxt "Login: Lock window"
 msgid "Unlock"
 msgstr "Ontgrendelen"
-
-msgctxt "Login: Administrator prompt"
-msgid "Package:"
-msgstr ""
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -713,9 +713,7 @@ msgstr "Ontgrendel dit met een beheerderswachtwoord."
 #, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Everything you make as Guest is deleted when you log out. Save what you want to keep on a USB stick or in the Shared folder."
-msgstr ""
-"Alles wat je als Gast maakt, wordt gewist als je je afmeldt. Bewaar wat je "
-"wilt houden op een USB-stick of in de map Gedeeld."
+msgstr "Alles wat je als Gast maakt, wordt gewist als je je afmeldt. Bewaar wat je wilt houden op een USB-stick of in de map Gedeeld."
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -757,9 +755,10 @@ msgctxt "Login: Sign in view"
 msgid "{0, plural, one{# account available} other{# accounts available}}"
 msgstr "{0, plural, one{# account beschikbaar} other{# accounts beschikbaar}}"
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "File origin: Hard drive on this computer"
-msgstr ""
+msgstr "Herkomst van het bestand: harde schijf van deze computer"
 
 #, fuzzy
 msgctxt "Login: Application"
@@ -771,13 +770,15 @@ msgctxt "Login: Driver admin"
 msgid "The request is empty."
 msgstr "Het verzoek is leeg."
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "You're trying R5. Passwords for mail and online accounts are forgotten when you shut down."
-msgstr ""
+msgstr "Je probeert R5 uit. Wachtwoorden voor e-mail en online accounts worden vergeten als je afsluit."
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Guest is already signed in"
-msgstr ""
+msgstr "Gast is al aangemeld"
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -794,18 +795,20 @@ msgctxt "Users: Account admin"
 msgid "The account exists, but it is not an administrator: %error%"
 msgstr "Het account bestaat, maar is geen beheerder: %error%"
 
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "No"
-msgstr ""
+msgstr "Nee"
 
 #, fuzzy
 msgctxt "Users: Account admin"
 msgid "The new account did not get a user id of 1000 or higher."
 msgstr "Het nieuwe account heeft geen gebruikers-ID van 1000 of hoger gekregen."
 
+#, fuzzy
 msgctxt "Users: Account admin"
 msgid "Choose an administrator account."
-msgstr ""
+msgstr "Kies een beheerdersaccount."
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -817,9 +820,10 @@ msgctxt "Login: Driver settings admin"
 msgid "This setting is not allowed."
 msgstr "Deze instelling is niet toegestaan."
 
+#, fuzzy
 msgctxt "Login: Lock window"
 msgid "Other account"
-msgstr ""
+msgstr "Ander account"
 
 #, fuzzy
 msgctxt "Login: Sign in view"
@@ -846,13 +850,20 @@ msgctxt "Login: Lock window"
 msgid "Locked"
 msgstr "Vergrendeld"
 
+#, fuzzy
+msgctxt "Users: Account admin"
+msgid "That username is already the name of a group."
+msgstr "Die gebruikersnaam is al de naam van een groep."
+
+#, fuzzy
 msgctxt "Login: Administrator prompt"
 msgid "That password is not right."
-msgstr ""
+msgstr "Dat wachtwoord klopt niet."
 
+#, fuzzy
 msgctxt "Login: Sign in view"
 msgid "Reset password"
-msgstr ""
+msgstr "Wachtwoord opnieuw instellen"
 
 #, fuzzy
 msgctxt "Users: Account admin"
