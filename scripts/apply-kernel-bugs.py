@@ -907,6 +907,11 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
         "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
         "src/tools/fs_shell/block_cache.cpp",
+        "src/add-ons/kernel/file_systems/packagefs/indices/LastModifiedIndex.cpp",
+        "src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp",
+        "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",
+        "src/add-ons/kernel/file_systems/packagefs/volume/Volume.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/LastModifiedIndex.cpp",
         # AIROS-STORAGE-FILES
     )
     for relative in files:
