@@ -891,6 +891,20 @@ def install_iommu() -> None:
         raise SystemExit(f"{jam}: iommu SubInclude is not there exactly once")
 
 
+def install_airos_storage() -> None:
+    """Storage fixes from air/OS (airos-works/haiku, jmgasper, MIT) in
+    Haiku files R5 had no copy of yet. THIRD_PARTY_NOTICES.md, "Storage
+    fixes from air/OS", names the commits."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    files = (
+        "src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp",
+        # AIROS-STORAGE-FILES
+    )
+    for relative in files:
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "air/OS storage")
+
+
 def install_port_rights_test() -> None:
     """port_rights_test (accounts audit P2, docs/KERNEL.md "Ports"): the
     lead's check of the port rules, in /bin of the regular image like the
@@ -960,6 +974,7 @@ def main() -> int:
     install_fat()
     install_exfat()
     install_iommu()
+    install_airos_storage()
     install_port_rights_test()
     install_futex_test()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
