@@ -64,10 +64,22 @@ fi
 
 # SCons 4.4 or newer and Python 3.10 or newer (Godot's SConstruct). A
 # private virtual environment, so the system's Python stays as it is.
+# When python3-venv (ensurepip) is missing and cannot be installed, make the
+# environment without pip and use the pip of the user's own site.
 VENV="$GODOT_SRC/venv"
 if [ ! -x "$VENV/bin/scons" ]; then
-	python3 -m venv "$VENV"
-	"$VENV/bin/pip" install -q "scons>=4.4"
+	if [ ! -x "$VENV/bin/python" ]; then
+		if ! python3 -m venv "$VENV" 2>/dev/null; then
+			rm -rf "$VENV"
+			echo "python3 -m venv failed; making it without pip"
+			python3 -m venv --without-pip --system-site-packages "$VENV"
+		fi
+	fi
+	if [ -x "$VENV/bin/pip" ]; then
+		"$VENV/bin/pip" install -q "scons>=4.4"
+	else
+		"$VENV/bin/python" -m pip install -q "scons>=4.4"
+	fi
 fi
 "$VENV/bin/scons" --version | grep -m1 "SCons:" || true
 
