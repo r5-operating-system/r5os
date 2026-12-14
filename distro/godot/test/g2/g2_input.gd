@@ -150,6 +150,8 @@ func _run() -> void:
 	root.position = DisplayServer.screen_get_position() + PLACE
 	await _wait(1.0)
 	_window_origin = DisplayServer.window_get_position()
+	print("godot-g2: renderer %s driver %s" % [
+		RenderingServer.get_current_rendering_method(), RenderingServer.get_current_rendering_driver_name()])
 	print("godot-g2: start window %s size %s screen %s focused %s features mouse %s warp %s clipboard %s cursor %s custom %s ime %s" % [
 		_window_origin, DisplayServer.window_get_size(), DisplayServer.screen_get_size(),
 		DisplayServer.window_is_focused(),
