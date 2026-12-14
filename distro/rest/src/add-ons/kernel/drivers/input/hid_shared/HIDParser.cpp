@@ -198,19 +198,15 @@ HIDParser::ParseReportDescriptor(const uint8 *reportDescriptor,
 					HIDCollection *newCollection
 						= new(std::nothrow) HIDCollection(collection,
 							(uint8)data, localState);
-					if (newCollection == NULL) {
-						TRACE_ALWAYS("no memory to allocate new collection\n");
-						// SPDX-SnippetBegin
-						// SPDX-SnippetCopyrightText: 2026 jmgasper
-						// SPDX-License-Identifier: MIT
-						status = B_NO_MEMORY;
-						// SPDX-SnippetEnd
-						break;
-					}
-
 					// SPDX-SnippetBegin
 					// SPDX-SnippetCopyrightText: 2026 jmgasper
 					// SPDX-License-Identifier: MIT
+					if (newCollection == NULL) {
+						TRACE_ALWAYS("no memory to allocate new collection\n");
+						status = B_NO_MEMORY;
+						break;
+					}
+
 					status = collection->AddChild(newCollection);
 					if (status != B_OK) {
 						delete newCollection;
