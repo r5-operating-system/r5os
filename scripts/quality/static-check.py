@@ -87,9 +87,49 @@ def git(*args: str) -> str:
         capture_output=True, text=True).stdout
 
 
+def hunk_lines(diff: str) -> set[int]:
+    """The new-side line numbers of a -U0 diff of one file."""
+    lines: set[int] = set()
+    for match in re.finditer(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", diff,
+            re.MULTILINE):
+        start, count = int(match.group(1)), int(match.group(2) or "1")
+        lines.update(range(start, start + count))
+    return lines
+
+
+def haiku_original(merge_base: str, path: str) -> str | None:
+    """haiku/<x> at the merge base, when the new file distro/<part>/<x> is a
+    copy of it."""
+    parts = path.split("/")
+    if len(parts) < 3 or parts[0] != "distro":
+        return None
+    original = "haiku/" + "/".join(parts[2:])
+    found = subprocess.run(["git", "cat-file", "-e",
+        f"{merge_base}:{original}"], cwd=ROOT, capture_output=True)
+    return original if found.returncode == 0 else None
+
+
 def changed_lines(base: str, head: str) -> dict[str, set[int]]:
-    """Changed C/C++ file -> the line numbers HEAD added or changed."""
+    """Changed C/C++ file -> the line numbers HEAD added or changed.
+
+    A new file under distro/ that is a copy of a haiku/ file (as
+    scripts/apply-kernel-bugs.py and the other installers lay it over the
+    Haiku tree) counts only the lines that differ from that file, like the
+    policy checks do."""
     merge_base = git("merge-base", base, head).strip()
+    added = set(git("diff", "--name-only", "--diff-filter=A", merge_base,
+        head, "--", *PATHS).splitlines())
+    copies: dict[str, set[int]] = {}
+    for path in sorted(added):
+        if not path.endswith(EXTENSIONS):
+            continue
+        original = haiku_original(merge_base, path)
+        if original is not None:
+            copies[path] = hunk_lines(git("diff", "-U0", "--no-color",
+                "--no-ext-diff", "--ignore-cr-at-eol",
+                f"{merge_base}:{original}", f"{head}:{path}"))
+            print(f"{path} is a copy of {original}: "
+                f"{len(copies[path])} lines differ and count")
     diff = git("diff", "-U0", "--no-color", "--no-ext-diff",
         "--diff-filter=AMR", merge_base, head, "--", *PATHS)
     result: dict[str, set[int]] = {}
@@ -106,6 +146,7 @@ def changed_lines(base: str, head: str) -> dict[str, set[int]]:
             match = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line)
             start, count = int(match.group(1)), int(match.group(2) or "1")
             result[current].update(range(start, start + count))
+    result.update(copies)
     return {f: lines for f, lines in result.items() if lines}
 
 

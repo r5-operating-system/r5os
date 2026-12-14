@@ -56,7 +56,9 @@ is reused.
 
 `scripts/quality/static-check.py BASE HEAD` looks at the C and C++ files under
 `distro/`, `windows/` and `scripts/` that the pull request adds or changes,
-and reports only findings on the lines it adds or changes:
+and reports only findings on the lines it adds or changes. A new file under
+`distro/` that is a copy of a `haiku/` file counts only the lines that differ
+from it, as in the policy checks:
 
 - **cppcheck** on every changed file, without the Haiku headers: errors,
   warnings and portability problems (uninitialised variables, null pointers,
