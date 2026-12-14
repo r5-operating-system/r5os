@@ -1,0 +1,76 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+/*!	r5-state: R5 Setup's journal and its RunOnce entry (SetupState.h,
+	docs/design/WINDOWS-SETUP.md, section 5). The window does these calls
+	itself; this program is for the test and for the steps on their own.
+
+	r5-state begin <command RunOnce starts>
+	r5-state step <3 to 9>
+	r5-state show
+	r5-state resume		(RunOnce started R5 Setup: the entry back)
+	r5-state done
+*/
+
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "SetupState.h"
+
+
+int
+main(int argc, char** argv)
+{
+	if (argc < 2) {
+		fprintf(stderr, "Usage: %s begin <command> | step <n> | show | "
+			"resume | done\n", argv[0]);
+		return 2;
+	}
+	SetupState state;
+	if (state.InitCheck() < 0) {
+		fprintf(stderr, "%s\n", state.LastError().c_str());
+		return 1;
+	}
+
+	int status = 0;
+	if (strcmp(argv[1], "begin") == 0 && argc == 3) {
+		status = state.Begin(argv[2]);
+		if (status == 0)
+			printf("Journal begun in %s\n", SetupState::Folder().c_str());
+	} else if (strcmp(argv[1], "step") == 0 && argc == 3) {
+		status = state.SetStep(atoi(argv[2]));
+		if (status == 0)
+			printf("Journal at step %d\n", state.Step());
+	} else if (strcmp(argv[1], "show") == 0 && argc == 2) {
+		printf("R5_STATE=%s\n", state.InitCheck() == 0 ? "yes" : "no");
+		printf("R5_STATE_STEP=%d\n", state.Step());
+		printf("R5_STATE_FOLDER=%s\n", SetupState::Folder().c_str());
+		printf("R5_ROOM_JOURNAL=%s\n", SetupState::RoomJournal().c_str());
+		printf("R5_START_JOURNAL=%s\n", SetupState::StartJournal().c_str());
+		printf("R5_STATE_RESUME=%s\n", state.HasResume() ? "yes" : "no");
+	} else if (strcmp(argv[1], "resume") == 0 && argc == 2) {
+		if (state.InitCheck() != 0) {
+			printf("No install in the journal\n");
+			return 0;
+		}
+		status = state.KeepResume();
+	} else if (strcmp(argv[1], "done") == 0 && argc == 2) {
+		status = state.Finish();
+		if (status == 0)
+			printf("Journal and RunOnce entry removed\n");
+	} else {
+		fprintf(stderr, "Usage: %s begin <command> | step <n> | show | "
+			"resume | done\n", argv[0]);
+		return 2;
+	}
+	if (status != 0) {
+		fprintf(stderr, "%s\n", state.LastError().c_str());
+		return 1;
+	}
+	return 0;
+}

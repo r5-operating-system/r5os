@@ -81,6 +81,7 @@ jobs:
           test -f build/r5-start.exe
           test -f build/r5-locale.exe
           test -f build/r5-check.exe
+          test -f build/r5-state.exe
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -92,6 +93,7 @@ jobs:
             build/r5-start.exe
             build/r5-locale.exe
             build/r5-check.exe
+            build/r5-state.exe
             build.log
           if-no-files-found: ignore
 
@@ -320,9 +322,16 @@ jobs:
           MSYS2_ARG_CONV_EXCL: "*"
         run: |
           set -e -o pipefail
+          # The journal first (step 3), with the RunOnce entry that would
+          # start R5 Setup again after a power cut.
+          ./build/r5-state.exe begin '"C:\Program Files\R5 Setup\R5Setup.exe" --resume'
+          ./build/r5-state.exe show | tr -d '\r' | tee state.out
+          ROOM_JOURNAL=$(grep '^R5_ROOM_JOURNAL=' state.out | cut -d= -f2-)
           ./build/r5-room.exe plan "$ROOM_WIN" 4096
-          ./build/r5-room.exe make "$ROOM_WIN" 4096 room.journal \
+          ./build/r5-state.exe step 4
+          ./build/r5-room.exe make "$ROOM_WIN" 4096 "$ROOM_JOURNAL" \
             | tee room.out
+          ./build/r5-state.exe step 6
           R5_DISK=$(grep '^R5_DISK=' room.out | cut -d= -f2-)
           R5_OFFSET=$(grep '^R5_OFFSET=' room.out | cut -d= -f2-)
           R5_SIZE=$(grep '^R5_SIZE=' room.out | cut -d= -f2-)
@@ -356,15 +365,19 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           ./build/r5-start.exe firmware
+          $startJournal = ((./build/r5-state.exe show) -match
+            '^R5_START_JOURNAL=') -replace '^R5_START_JOURNAL=', ''
+          ./build/r5-state.exe step 7
           ./build/r5-start.exe loader release/r5-os-anyboot-x86_64.iso `
-            $env:ROOM_WIN start.journal
+            $env:ROOM_WIN $startJournal
           if ($LASTEXITCODE -ne 0) { throw "loader failed" }
           New-Item -ItemType Directory -Force vars | Out-Null
           $windows = [Text.Encoding]::Unicode.GetBytes("Windows Boot Manager`0")
           [IO.File]::WriteAllBytes("vars/Boot0000",
             [byte[]](1, 0, 0, 0, 4, 0) + $windows + [byte[]](0x7f, 0xff, 4, 0))
           [IO.File]::WriteAllBytes("vars/BootOrder", [byte[]](0, 0))
-          ./build/r5-start.exe entry $env:ROOM_WIN start.journal `
+          ./build/r5-state.exe step 8
+          ./build/r5-start.exe entry $env:ROOM_WIN $startJournal `
             --variables vars
           if ($LASTEXITCODE -ne 0) { throw "entry failed" }
 
@@ -399,7 +412,7 @@ jobs:
           }
           "Boot0001: the expected $($entry.Length) bytes (partition $($esp.PartitionNumber), $($esp.Guid))"
 
-          ./build/r5-start.exe undo start.journal --variables vars
+          ./build/r5-start.exe undo $startJournal --variables vars
           if ($LASTEXITCODE -ne 0) { throw "undo failed" }
           if ((([IO.File]::ReadAllBytes("vars/BootOrder")) -join ",") -ne "0,0") {
             throw "BootOrder is not back"
@@ -427,8 +440,43 @@ jobs:
             "NTFS $($letter): $scan"
             if ("$scan" -ne "NoErrorsFound") { throw "NTFS $letter has errors" }
           }
-          ./build/r5-room.exe undo room.journal
+          # As after a power cut: the journal says step 8, RunOnce is there,
+          # and only SYSTEM and the administrators can open the folder.
+          $state = ./build/r5-state.exe show
+          $state
+          if (-not ($state -contains "R5_STATE_STEP=8") -or
+              -not ($state -contains "R5_STATE_RESUME=yes")) {
+            throw "the journal or the RunOnce entry is wrong"
+          }
+          $folder = ($state -match '^R5_STATE_FOLDER=') -replace '^R5_STATE_FOLDER=', ''
+          $acl = Get-Acl $folder
+          $acl.Access | Format-Table IdentityReference, FileSystemRights,
+            AccessControlType -AutoSize | Out-String -Width 200
+          $sids = $acl.Access | ForEach-Object {
+            $_.IdentityReference.Translate(
+              [Security.Principal.SecurityIdentifier]).Value }
+          if ($acl.AreAccessRulesProtected -eq $false -or
+              ($sids | Where-Object { $_ -ne "S-1-5-18" -and
+                $_ -ne "S-1-5-32-544" })) {
+            throw "someone else than SYSTEM and the administrators has rights"
+          }
+          "Owner: $($acl.Owner)"
+          # RunOnce runs an entry once; R5 Setup puts it back on resume.
+          Remove-ItemProperty `
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce" `
+            -Name "R5 Setup"
+          ./build/r5-state.exe resume
+          if (-not ((./build/r5-state.exe show) -contains "R5_STATE_RESUME=yes")) {
+            throw "resume did not put the RunOnce entry back"
+          }
+          $roomJournal = ($state -match '^R5_ROOM_JOURNAL=') -replace '^R5_ROOM_JOURNAL=', ''
+          ./build/r5-room.exe undo $roomJournal
           if ($LASTEXITCODE -ne 0) { throw "undo failed" }
+          ./build/r5-state.exe done
+          if ((Test-Path $folder) -or ((./build/r5-state.exe show) -contains
+              "R5_STATE_RESUME=yes")) {
+            throw "the journal or the RunOnce entry is still there"
+          }
           Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
             Select-Object PartitionNumber, Offset, Size, GptType |
             Format-Table -AutoSize | Out-String -Width 200 |
