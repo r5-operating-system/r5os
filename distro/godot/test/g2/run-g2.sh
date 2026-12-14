@@ -11,9 +11,12 @@
 # method (hey, to the Godot view).
 #   GODOT  the template (default: godot.r5.template_debug.x86_64 next to this folder)
 #   OUT    where the log goes (default: $TMPDIR/godot-g2)
+#   GODOT_ARGS  more arguments for Godot, e.g. the OpenGL renderer (step G5:
+#          --rendering-method gl_compatibility --rendering-driver opengl3)
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GODOT="${GODOT:-$HERE/../godot.r5.template_debug.x86_64}"
 OUT="${OUT:-${TMPDIR:-/tmp}/godot-g2}"
+GODOT_ARGS="${GODOT_ARGS:-}"
 say() { echo "$1"; echo "$1" > /dev/dprintf; }
 
 chmod +x "$GODOT" 2>/dev/null || true
@@ -22,7 +25,7 @@ mkdir -p "$OUT"
 LOG="$OUT/input.log"
 say "godot-g2: version $("$GODOT" --headless --version 2>&1 | tail -1)"
 
-"$GODOT" --path "$HERE" --script res://g2_input.gd >"$LOG" 2>&1 &
+"$GODOT" $GODOT_ARGS --path "$HERE" --script res://g2_input.gd >"$LOG" 2>&1 &
 team=$!
 say "godot-g2: team $team"
 
