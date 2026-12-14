@@ -48,17 +48,19 @@ look with Classic, the plain panel without glass; bottom centre, above a Deskbar
 shown on a key press, gone 1.5 s after the last one with a 150 ms fade. Haiku has no brightness,
 microphone or keyboard-light icon, so the level's icons are drawn new (owner, 14 Dec 2026), as one
 family in the style of zuMi's Speaker icon (hvif-store.art #1068, MIT): glossy gradients, a thick
-black outline, seen at an angle. The speaker is zuMi's own icon, unchanged.
+black outline, seen at an angle. The speaker is zuMi's own icon, unchanged. Volume later moved
+to Haiku's own round speaker (below), so zuMi's icon is no longer used and needs no credit.
 
 | Icon | State |
 |---|---|
 | Microphone on and off | approved: a tilted microphone, metal head with grille, blue band, black handle; off adds a red cross |
 | Keyboard light off, low, high | approved: one keycap in perspective that lights up itself (grey, soft yellow, nearly white), with three rounded yellow lines above it that start apart, short for low and long for high; no glow |
 | Brightness off, low, high | approved: the plainest sun in the Haiku way, a disc with one yellow-to-orange gradient and eight rounded lines with space between them, disc and lines outlined in dark orange-brown; short lines for low, long for high; off is a dark grey sun with dark lines. Its outline is not zuMi's thick black one |
-| Volume levels and volume off | open: blue or orange waves or bars; red cross or no-entry sign |
+| Volume low, medium, high | approved: Haiku's round Speaker icon (Haiku, Inc., MIT; hvif-store.art #324), unchanged colours, made smaller at the left; one, two or three dark arcs at the right with rounded ends, a black outline and the speaker's dark grey (#010101 around #4b4b4b), all inside the icon |
+| Volume off | approved: the same speaker with Haiku's own red cross from Speaker Box Muted taken over unchanged (path, #800000 outline, #ffabab to #ea0606), at full size at the lower right of the speaker |
 
 The approved shapes become HVIF through a generator script, like the Writan icons, with a line in
-`docs/ICONS.md` and zuMi in the credits.
+`docs/ICONS.md`. Every source shape is Haiku's (MIT) or drawn new for R5 (MIT).
 
 | Piece | Uses | New? |
 |---|---|---|
