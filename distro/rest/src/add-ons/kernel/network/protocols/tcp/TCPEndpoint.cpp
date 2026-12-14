@@ -979,9 +979,8 @@ TCPEndpoint::SendData(net_buffer *buffer)
 				return _ClosedSendStatus();
 			if (!is_writable(fState) && !is_establishing(fState))
 				return EPIPE;
-			}
-		// SPDX-SnippetEnd
 		}
+		// SPDX-SnippetEnd
 
 		size_t size = fSendQueue.Free();
 		if (size < left) {
