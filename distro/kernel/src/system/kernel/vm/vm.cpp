@@ -745,9 +745,10 @@ compute_area_page_commitment(VMArea* area)
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 // The bits of VMArea::protection that say what an area is, not who may
-// access it. Changing the access rights leaves them alone.
+// access it. Changing the access rights leaves them alone. (air/OS also
+// keeps its B_LARGE_PAGES_AREA here; R5 has no such flag.)
 static const uint32 kPersistentAreaFlags = B_OVERCOMMITTING_AREA
-	| B_SHARED_AREA | B_KERNEL_AREA | B_LARGE_PAGES_AREA;
+	| B_SHARED_AREA | B_KERNEL_AREA;
 // SPDX-SnippetEnd
 
 
