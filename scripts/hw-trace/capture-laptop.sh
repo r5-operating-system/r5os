@@ -57,6 +57,8 @@ echo "copytoram: $COPYTORAM"
 # frozen and cannot read it.
 grep -qw 'log_buf_len=[0-9]*[MG]' /proc/cmdline \
 	|| echo "WARNING: no log_buf_len=16M on the kernel line; sleep messages may be lost"
+[ "$M" = intel ] && ! grep -qw 'snd_intel_dspcfg.dsp_driver=1' /proc/cmdline \
+	&& echo "WARNING: no snd_intel_dspcfg.dsp_driver=1 on the kernel line; the audio step will stop"
 
 # Tools to /tmp: the stick is unmounted during most steps.
 if ! mountpoint -q /mnt; then
@@ -510,8 +512,19 @@ else
 	for p in /sys/bus/pci/devices/*; do
 		case $(cat "$p/class") in 0x040300|0x040380|0x040100) HDA=$(basename "$p") ;; esac
 	done
+	# snd_intel_dspcfg decides SOF or legacy once, when it loads; SOF's
+	# modules keep it loaded, so a modprobe option later is ignored (X1 run
+	# of 14 Dec 2026: "no soundcards"). The choice belongs on the kernel line.
+	DSPCFG=$(cat /sys/module/snd_intel_dspcfg/parameters/dsp_driver 2>/dev/null)
+	if [ "$M" = intel ] && [ -n "$DSPCFG" ] && [ "$DSPCFG" != 1 ]; then
+		echo "STOP audio: snd_intel_dspcfg.dsp_driver is $DSPCFG, not 1." \
+			| tee "$d/controller.txt"
+		echo "Restart, add snd_intel_dspcfg.dsp_driver=1 at the boot menu, then run: bash /mnt/laptop.sh only audio"
+		AUDIO_STOP=1
+	fi
 	drv=$(basename "$(readlink "/sys/bus/pci/devices/$HDA/driver" 2>/dev/null)" 2>/dev/null)
 	echo "HDA controller ${HDA:-none}, driver ${drv:-none}" | tee "$d/controller.txt"
+	if [ -z "$AUDIO_STOP" ]; then
 	[ -n "$drv" ] && echo "$HDA" > "/sys/bus/pci/drivers/$drv/unbind"
 	sleep 2
 	lsmod | grep -E '^(snd|soundwire)' > "$d/modules-left.txt"
@@ -542,7 +555,13 @@ else
 	done > "$d/hwdep.txt"
 	# The legacy card is the one named HDA-Intel, whatever its number.
 	C=$(awk '/HDA-Intel/ {print $1; exit}' /proc/asound/cards)
-	C=${C:-0}
+	if [ -z "$C" ]; then
+		echo "STOP audio: no HDA-Intel card after the probe (see kmsg.txt)." \
+			| tee -a "$d/controller.txt"
+		AUDIO_STOP=1
+	fi
+	fi
+	if [ -z "$AUDIO_STOP" ]; then
 	echo "card $C" >> "$d/controller.txt"
 	amixer -c "$C" scontents > "$d/amixer-before.txt" 2>&1
 	amixer -c "$C" -q sset Master 40% unmute 2>/dev/null
@@ -558,6 +577,7 @@ else
 	amixer -c "$C" scontents > "$d/amixer-after.txt" 2>&1
 	alsa-info.sh --stdout --no-upload > "$d/alsa-info.txt" 2>&1 \
 		|| alsa-info --stdout --no-upload > "$d/alsa-info.txt" 2>&1
+	fi
 	dump_trace "$d/trace.txt"
 	# The hda events stay on through the sleep step: the codec at resume.
 	save audio
