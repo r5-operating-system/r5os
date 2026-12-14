@@ -22,7 +22,10 @@ import re
 import sys
 
 MAC = re.compile(r"(?<![0-9A-Fa-f:.-])([0-9A-Fa-f]{2}(?:([:-])[0-9A-Fa-f]{2})"
-	r"(?:\2[0-9A-Fa-f]{2}){4})(?![0-9A-Fa-f]|:[0-9A-Fa-f])")
+	r"(?:\2[0-9A-Fa-f]{2}){4})(?![0-9A-Fa-f]|[:-][0-9A-Fa-f])")
+# Bytes that a bus trace prints, never a network address (the I2C HID
+# commands of the X1 run of 14 Dec 2026 were masked as MACs).
+BUS_DATA = re.compile(r"\b(?:i2c_(?:write|read|reply|result)|smbus_\w+|hda_\w+):")
 VALUE_RULES = [
 	# Wi-Fi network names.
 	re.compile(r"(\b(?:ssid|SSID|ESSID)\b\s*[:=]?\s*)(\S.*)$"),
@@ -78,7 +81,8 @@ class Masker:
 
 	def line(self, s, bt):
 		s = ANSI.sub("", s)
-		s = MAC.sub(self.mac, s)
+		if not BUS_DATA.search(s):
+			s = MAC.sub(self.mac, s)
 		for r in VALUE_RULES + (BT_RULES if bt else []):
 			s = r.sub(lambda m: m.group(1) + "<masked>", s)
 		return s
