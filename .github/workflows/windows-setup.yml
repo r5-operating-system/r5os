@@ -78,6 +78,7 @@ jobs:
             | head -80 || true
           test -f build/r5-bfs-copy.exe
           test -f build/r5-room.exe
+          test -f build/r5-start.exe
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -86,6 +87,7 @@ jobs:
           path: |
             build/r5-bfs-copy.exe
             build/r5-room.exe
+            build/r5-start.exe
             build.log
           if-no-files-found: ignore
 
@@ -224,7 +226,7 @@ jobs:
       # Making room as R5 Setup does it: Windows shrinks its own volume and
       # makes R5's partition and the recovery partition, R5 is written into
       # the first, and the undo gives everything back.
-      - name: Make a Windows-like disk (a full NTFS volume, a partition after it)
+      - name: Make a Windows-like disk (EFI partition, a full NTFS volume, a partition after it)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -235,6 +237,17 @@ jobs:
           Mount-DiskImage -ImagePath $vhd | Out-Null
           $disk = Get-DiskImage -ImagePath $vhd | Get-Disk
           Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+          # The EFI system partition with Windows' folder in it, as on a PC.
+          @("select disk $($disk.Number)", "create partition efi size=100",
+            "format quick fs=fat32 label=System", "assign letter=S") |
+            Out-File -Encoding ascii dp3.txt
+          diskpart /s dp3.txt | Out-Null
+          New-Item -ItemType Directory -Force S:\EFI\Microsoft\Boot | Out-Null
+          [IO.File]::WriteAllBytes("S:\EFI\Microsoft\Boot\bootmgfw.efi",
+            [byte[]](0x4d, 0x5a, 0, 0))
+          @("select disk $($disk.Number)", "select volume S",
+            "remove letter=S") | Out-File -Encoding ascii dp4.txt
+          diskpart /s dp4.txt | Out-Null
           $free = (Get-Disk -Number $disk.Number).LargestFreeExtent
           $win = New-Partition -DiskNumber $disk.Number `
             -Size ($free - 512MB - 1MB) -AssignDriveLetter
@@ -279,6 +292,67 @@ jobs:
             "$R5_DISK" "$R5_OFFSET" "$R5_SIZE" 2>&1 \
             | grep -v " \.\.\.*$\|^leaving out" | tail -14
           exit ${PIPESTATUS[1]}
+
+      # The loader on the EFI partition and the start entry, with the
+      # firmware's variables as files: a Windows Boot Manager entry first.
+      # Checked here from the bytes, not with r5-start's own code.
+      - name: Loader and start entry, checked, then taken back
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          ./build/r5-start.exe firmware
+          ./build/r5-start.exe loader release/r5-os-anyboot-x86_64.iso `
+            $env:ROOM_WIN start.journal
+          if ($LASTEXITCODE -ne 0) { throw "loader failed" }
+          New-Item -ItemType Directory -Force vars | Out-Null
+          $windows = [Text.Encoding]::Unicode.GetBytes("Windows Boot Manager`0")
+          [IO.File]::WriteAllBytes("vars/Boot0000",
+            [byte[]](1, 0, 0, 0, 4, 0) + $windows + [byte[]](0x7f, 0xff, 4, 0))
+          [IO.File]::WriteAllBytes("vars/BootOrder", [byte[]](0, 0))
+          ./build/r5-start.exe entry $env:ROOM_WIN start.journal `
+            --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "entry failed" }
+
+          $order = [IO.File]::ReadAllBytes("vars/BootOrder")
+          if (($order -join ",") -ne "1,0,0,0") {
+            throw "BootOrder is $($order -join ',')"
+          }
+          $next = [IO.File]::ReadAllBytes("vars/BootNext")
+          if (($next -join ",") -ne "1,0") { throw "BootNext is wrong" }
+          $esp = Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
+            Where-Object GptType -eq "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}"
+          $sector = (Get-Disk -Number $env:ROOM_DISK_NUMBER).LogicalSectorSize
+          $description = [Text.Encoding]::Unicode.GetBytes(
+            "R5 Operating System`0")
+          $path = [Text.Encoding]::Unicode.GetBytes("\EFI\R5\R5X64.EFI`0")
+          $node = New-Object byte[] 42
+          $node[0] = 4; $node[1] = 1; $node[2] = 42
+          [BitConverter]::GetBytes([uint32]$esp.PartitionNumber).CopyTo($node, 4)
+          [BitConverter]::GetBytes([uint64]($esp.Offset / $sector)).CopyTo($node, 8)
+          [BitConverter]::GetBytes([uint64]($esp.Size / $sector)).CopyTo($node, 16)
+          ([Guid]$esp.Guid).ToByteArray().CopyTo($node, 24)
+          $node[40] = 2; $node[41] = 2
+          $file = [byte[]](4, 4) + [BitConverter]::GetBytes([uint16](4 + $path.Length)) + $path
+          $list = $node + $file + [byte[]](0x7f, 0xff, 4, 0)
+          $expected = [byte[]](1, 0, 0, 0) +
+            [BitConverter]::GetBytes([uint16]$list.Length) + $description + $list
+          $entry = [IO.File]::ReadAllBytes("vars/Boot0001")
+          if (($entry -join ",") -ne ($expected -join ",")) {
+            "written:  $(($entry | ForEach-Object { $_.ToString('x2') }) -join '')"
+            "expected: $(($expected | ForEach-Object { $_.ToString('x2') }) -join '')"
+            throw "Boot0001 is not the expected load option"
+          }
+          "Boot0001: the expected $($entry.Length) bytes (partition $($esp.PartitionNumber), $($esp.Guid))"
+
+          ./build/r5-start.exe undo start.journal --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "undo failed" }
+          if ((([IO.File]::ReadAllBytes("vars/BootOrder")) -join ",") -ne "0,0") {
+            throw "BootOrder is not back"
+          }
+          if ((Test-Path vars/Boot0001) -or (Test-Path vars/BootNext)) {
+            throw "the entry or BootNext is still there"
+          }
+          "The variables are as before."
 
       - name: Windows' volumes are unchanged, then undo
         shell: pwsh

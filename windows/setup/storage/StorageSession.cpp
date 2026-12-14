@@ -116,6 +116,31 @@ lower_case(std::string text)
 }
 
 
+static std::vector<std::string>
+get_strings(IWbemClassObject* object, const wchar_t* name)
+{
+	std::vector<std::string> result;
+	VARIANT value;
+	VariantInit(&value);
+	if (SUCCEEDED(object->Get(name, 0, &value, NULL, NULL))
+		&& value.vt == (VT_ARRAY | VT_BSTR) && value.parray != NULL) {
+		LONG lower = 0;
+		LONG upper = -1;
+		SafeArrayGetLBound(value.parray, 1, &lower);
+		SafeArrayGetUBound(value.parray, 1, &upper);
+		for (LONG i = lower; i <= upper; i++) {
+			BSTR text = NULL;
+			if (SUCCEEDED(SafeArrayGetElement(value.parray, &i, &text))) {
+				result.push_back(narrow(text));
+				SysFreeString(text);
+			}
+		}
+	}
+	VariantClear(&value);
+	return result;
+}
+
+
 static void
 read_partition(IWbemClassObject* object, PartitionInfo& partition)
 {
@@ -127,6 +152,8 @@ read_partition(IWbemClassObject* object, PartitionInfo& partition)
 	partition.driveLetter = letter >= 'A' && letter <= 'Z' ? (char)letter : 0;
 	partition.gptType = lower_case(get_string(object, L"GptType"));
 	partition.path = get_string(object, L"__PATH");
+	partition.guid = lower_case(get_string(object, L"Guid"));
+	partition.accessPaths = get_strings(object, L"AccessPaths");
 }
 
 
@@ -294,6 +321,7 @@ StorageSession::GetDisk(uint32_t number, DiskInfo& disk)
 	disk.size = get_uint64(objects[0], L"Size");
 	disk.partitionStyle = (uint16_t)get_uint32(objects[0], L"PartitionStyle");
 	disk.busType = (uint16_t)get_uint32(objects[0], L"BusType");
+	disk.logicalSectorSize = get_uint32(objects[0], L"LogicalSectorSize");
 	disk.path = get_string(objects[0], L"__PATH");
 	release_all(objects);
 	return 0;
