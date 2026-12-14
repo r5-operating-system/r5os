@@ -285,17 +285,33 @@ r5_release_latest(ReleaseInfo& info, std::string& error)
 		info.build = info.tag.substr(build + 5);
 
 	// The image's size: the .xz's stream footer (12 bytes) gives the size
-	// of its index, which lists each block's unpacked size.
+	// of its index, which lists each block's unpacked size. GitHub's file
+	// store refuses a range from the end ("bytes=-12", 501), so the first
+	// byte gives the file's size and the footer is asked for by offset.
 	std::wstring url = wide(file_url(info.tag, R5_IMAGE_XZ_NAME));
+	std::string first;
+	if (!http.Get(url, "bytes=0-0", true, status, error))
+		return 1;
+	if (status != 206 || !http.ReadAll(first, 1)) {
+		error = "The release has no image that R5 Setup can read";
+		return 1;
+	}
+	info.xzBytes = content_range_total(http.Header(WINHTTP_QUERY_CONTENT_RANGE));
+	if (info.xzBytes < 32) {
+		error = "The release has no image that R5 Setup can read";
+		return 1;
+	}
+	char footerRange[64];
+	snprintf(footerRange, sizeof(footerRange), "bytes=%lld-%lld",
+		(long long)(info.xzBytes - 12), (long long)(info.xzBytes - 1));
 	std::string footer;
-	if (!http.Get(url, "bytes=-12", true, status, error))
+	if (!http.Get(url, footerRange, true, status, error))
 		return 1;
 	if (status != 206 || !http.ReadAll(footer, 12) || footer.size() != 12
 		|| footer[10] != 'Y' || footer[11] != 'Z') {
 		error = "The release has no image that R5 Setup can read";
 		return 1;
 	}
-	info.xzBytes = content_range_total(http.Header(WINHTTP_QUERY_CONTENT_RANGE));
 	uint32_t backward;
 	memcpy(&backward, footer.data() + 4, 4);
 	int64_t indexSize = ((int64_t)backward + 1) * 4;
