@@ -121,6 +121,11 @@ catf() {
 	done
 }
 
+# The number of the I2C adapter a device sits on (".../i2c-2/i2c-X:00" -> 2).
+adapter_of() {
+	sed -n 's|.*/i2c-\([0-9][0-9]*\)/[^/]*$|\1|p'
+}
+
 flush_input() {
 	while read -r -t 0.1 -n 256 _; do :; done
 }
@@ -348,7 +353,7 @@ else
 	for x in /sys/bus/i2c/drivers/i2c_hid_acpi/*; do
 		[ -e "$x/name" ] || continue
 		i2chid="$i2chid $(basename "$x")"
-		a=$(readlink -f "$x" | grep -o 'i2c-[0-9]*/' | tail -1 | tr -dc 0-9)
+		a=$(readlink -f "$x" | adapter_of)
 		adapters="$adapters $a"
 		echo "$(basename "$x") adapter=$a acpi=$(cat "$x/firmware_node/path" 2>/dev/null)" \
 			"hid=$(cat "$x/firmware_node/hid" 2>/dev/null)" >> "$d/devices.txt"
@@ -356,7 +361,7 @@ else
 	# The SMBus companion of a Synaptics/Elan PS/2 touchpad (RMI4, i801).
 	for x in /sys/bus/i2c/devices/i2c-*; do
 		case $(cat "$x/name" 2>/dev/null) in
-			*SMBus*) a=$(basename "$x" | tr -dc 0-9)
+			*SMBus*) a=${x##*/i2c-}
 				adapters="$adapters $a"
 				echo "smbus adapter=$a $(cat "$x/name")" >> "$d/devices.txt" ;;
 		esac
@@ -367,7 +372,7 @@ else
 	for x in /sys/bus/i2c/devices/*; do
 		case "$(cat "$x/firmware_node/hid" 2>/dev/null) $(basename "$x")" in
 			*CSC3551*|*CSC3556*|*CLSA0100*|*CLSA0101*)
-				amps="$amps $(readlink -f "$x" | grep -o 'i2c-[0-9]*/' | tail -1 | tr -dc 0-9)" ;;
+				amps="$amps $(readlink -f "$x" | adapter_of)" ;;
 		esac
 	done
 	filter=""
