@@ -77,6 +77,42 @@ private:
 } _PACKED;
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Checks a duplicate link read from disk before its array is used.
+	The fragment index of a link has 10 bits, but a node only holds
+	MaxFragments() arrays, and FragmentAt() takes an int8: an index past that
+	pointed before or far behind the node. The count of an array is a 64-bit
+	value on disk, and the callers keep it in an int32 or uint16.
+	Returns the number of values in the array, or -1 if the link or its
+	array is invalid.
+*/
+static int32
+r5_duplicate_count(const bplustree_node* node, off_t link, uint32 nodeSize)
+{
+	const duplicate_array* array;
+	int64 maxCount;
+	if (bplustree_node::LinkType(link) == BPLUSTREE_DUPLICATE_FRAGMENT) {
+		uint32 index = bplustree_node::FragmentIndex(link);
+		if (index >= bplustree_node::MaxFragments(nodeSize))
+			return -1;
+		array = node->FragmentAt((int8)index);
+		maxCount = NUM_FRAGMENT_VALUES;
+	} else {
+		array = node->DuplicateArray();
+		maxCount = NUM_DUPLICATE_VALUES;
+	}
+
+	int64 count = BFS_ENDIAN_TO_HOST_INT64(array->count);
+	if (count < 0 || count > maxCount)
+		return -1;
+
+	return (int32)count;
+}
+// SPDX-SnippetEnd
+
+
 #ifdef DEBUG
 class NodeChecker {
 public:
@@ -565,6 +601,33 @@ CachedNode::Allocate(Transaction& transaction, bplustree_node** _node,
 
 	bplustree_header* header;
 	status_t status;
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Free() marks every node it puts on the free list with BPLUSTREE_FREE as
+	// overflow link. A free list that points at any other node points into
+	// the live tree, and handing that node out again overwrites keys that are
+	// still in use. Drop the list then, and grow the tree instead.
+	if (fTree->fHeader.FreeNode() != BPLUSTREE_NULL
+		&& SetTo(fTree->fHeader.FreeNode(), false) != NULL
+		&& fNode->OverflowLink() != BPLUSTREE_FREE) {
+		FATAL(("B+tree free list of inode %" B_PRIdINO " points at node %"
+			B_PRIdOFF ", which is not free; the list is dropped\n",
+			fTree->fStream->ID(), fTree->fHeader.FreeNode()));
+		Unset();
+
+		CachedNode cachedHeader(fTree);
+		bplustree_header* freeHeader
+			= cachedHeader.SetToWritableHeader(transaction);
+		if (freeHeader == NULL)
+			return B_IO_ERROR;
+
+		freeHeader->free_node_pointer
+			= HOST_ENDIAN_TO_BFS_INT64((uint64)BPLUSTREE_NULL);
+	}
+	Unset();
+	// SPDX-SnippetEnd
 
 	// if there are any free nodes, recycle them
 	if (SetToWritable(transaction, fTree->fHeader.FreeNode(), false) != NULL) {
@@ -1271,6 +1334,16 @@ BPlusTree::_InsertDuplicate(Transaction& transaction, CachedNode& cached,
 			if (duplicate == NULL)
 				return B_IO_ERROR;
 
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			if (r5_duplicate_count(duplicate, oldValue, fNodeSize) < 0) {
+				FATAL(("_InsertDuplicate: invalid fragment link %" B_PRIdOFF
+					", inode %" B_PRIdINO "\n", oldValue, fStream->ID()));
+				return B_BAD_DATA;
+			}
+			// SPDX-SnippetEnd
+
 			duplicate_array* array = duplicate->FragmentAt(
 				bplustree_node::FragmentIndex(oldValue));
 			int32 arrayCount = array->Count();
@@ -1897,6 +1970,15 @@ BPlusTree::_RemoveDuplicate(Transaction& transaction,
 
 	// if it's a duplicate fragment, remove the entry from there
 	if (bplustree_node::LinkType(oldValue) == BPLUSTREE_DUPLICATE_FRAGMENT) {
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		if (r5_duplicate_count(duplicate, oldValue, fNodeSize) < 0) {
+			FATAL(("_RemoveDuplicate: invalid fragment link %" B_PRIdOFF
+				", inode %" B_PRIdINO "\n", oldValue, fStream->ID()));
+			return B_BAD_DATA;
+		}
+		// SPDX-SnippetEnd
 		duplicate_array* array = duplicate->FragmentAt(
 			bplustree_node::FragmentIndex(oldValue));
 		int32 arrayCount = array->Count();
@@ -2095,6 +2177,17 @@ BPlusTree::_RemoveKey(bplustree_node* node, uint16 index)
 			"\n", index, fStream->ID()));
 		return;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Only an inner node has a value at NumKeys() (its overflow link). In a
+	// leaf, or an empty node, that index would read the key lengths as a key.
+	if (index >= node->NumKeys() && (node->IsLeaf() || node->NumKeys() == 0)) {
+		FATAL(("Asked to remove key %u of %u in a leaf, inode %" B_PRIdINO
+			"\n", index, node->NumKeys(), fStream->ID()));
+		return;
+	}
+	// SPDX-SnippetEnd
 
 	Unaligned<off_t>* values = node->Values();
 
@@ -2241,6 +2334,26 @@ BPlusTree::Remove(Transaction& transaction, const uint8* key, uint16 keyLength,
 		if (writableNode->NumKeys() > 1
 			|| (!writableNode->IsLeaf() && writableNode->NumKeys() == 1)) {
 			_RemoveKey(writableNode, nodeAndKey.keyIndex);
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// A leaf that is now less than half full is merged into its
+			// neighbour under the same parent when both fit in half a node.
+			// The parent then loses the key of the merged leaf, the same
+			// step as for a leaf that became empty below.
+			node_and_key parent;
+			if (writableNode->IsLeaf() && stack.Pop(&parent)) {
+				bool merged = false;
+				status_t status = _MergeLeaf(transaction, writableNode,
+					nodeAndKey.nodeOffset, parent, &merged);
+				if (status != B_OK)
+					return status;
+				if (merged) {
+					stack.Push(parent);
+					continue;
+				}
+			}
+			// SPDX-SnippetEnd
 			return B_OK;
 		}
 
@@ -2262,6 +2375,151 @@ BPlusTree::Remove(Transaction& transaction, const uint8* key, uint16 keyLength,
 	}
 	RETURN_ERROR(B_ERROR);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Merges two neighbouring leaves under \a parent into one when the leaf
+	at \a leafOffset has become small. The left leaf of the pair goes into
+	the right one, so that the parent's key for the left leaf can be removed
+	the same way as for a leaf that became empty: on success, \a parent's
+	keyIndex is the key to remove, and \a _merged is true.
+	Nothing is changed when the pair does not fit in half a node, so that the
+	next insertion does not split it again at once.
+*/
+status_t
+BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
+	off_t leafOffset, node_and_key& parent, bool* _merged)
+{
+	*_merged = false;
+
+	if (leaf->Used() >= (int32)fNodeSize / 4)
+		return B_OK;
+
+	CachedNode cachedParent(this);
+	const bplustree_node* parentNode = cachedParent.SetTo(parent.nodeOffset);
+	if (parentNode == NULL || parentNode->IsLeaf())
+		return B_OK;
+
+	// The child at index i covers the keys up to key i; the overflow link is
+	// the child at NumKeys().
+	const uint16 count = parentNode->NumKeys();
+	if (count == 0 || parent.keyIndex > count)
+		return B_OK;
+
+	Unaligned<off_t>* values = parentNode->Values();
+	uint16 leftIndex = parent.keyIndex < count
+		? parent.keyIndex : count - 1;
+	off_t leftOffset = BFS_ENDIAN_TO_HOST_INT64(values[leftIndex]);
+	off_t rightOffset = leftIndex + 1 < count
+		? BFS_ENDIAN_TO_HOST_INT64(values[leftIndex + 1])
+		: parentNode->OverflowLink();
+	if (leftOffset != leafOffset && rightOffset != leafOffset)
+		return B_OK;
+
+	CachedNode cachedLeft(this);
+	CachedNode cachedRight(this);
+	const bplustree_node* left = cachedLeft.SetTo(leftOffset);
+	const bplustree_node* right = cachedRight.SetTo(rightOffset);
+	if (left == NULL || right == NULL || !left->IsLeaf() || !right->IsLeaf()
+		|| left->RightLink() != rightOffset
+		|| right->LeftLink() != leftOffset) {
+		return B_OK;
+	}
+
+	// A duplicate link stays valid when it moves: it points to its own
+	// node, not into the leaf.
+	const uint16 leftKeys = left->NumKeys();
+	const uint16 rightKeys = right->NumKeys();
+	const uint16 leftLength = left->AllKeyLength();
+	const uint16 rightLength = right->AllKeyLength();
+	const int32 mergedUsed = key_align(sizeof(bplustree_node) + leftLength
+		+ rightLength) + (leftKeys + rightKeys) * (sizeof(uint16)
+			+ sizeof(off_t));
+	if (mergedUsed > (int32)fNodeSize / 2)
+		return B_OK;
+
+	uint8* buffer = (uint8*)malloc(fNodeSize);
+	if (buffer == NULL)
+		return B_OK;
+	MemoryDeleter bufferDeleter(buffer);
+	memset(buffer, 0, fNodeSize);
+
+	bplustree_node* merged = (bplustree_node*)buffer;
+	merged->left_link = left->left_link;
+	merged->right_link = right->right_link;
+	merged->overflow_link = HOST_ENDIAN_TO_BFS_INT64((uint64)BPLUSTREE_NULL);
+	merged->all_key_count = HOST_ENDIAN_TO_BFS_INT16(leftKeys + rightKeys);
+	merged->all_key_length = HOST_ENDIAN_TO_BFS_INT16(leftLength
+		+ rightLength);
+
+	memcpy(merged->Keys(), left->Keys(), leftLength);
+	memcpy(merged->Keys() + leftLength, right->Keys(), rightLength);
+
+	Unaligned<uint16>* lengths = merged->KeyLengths();
+	Unaligned<uint16>* leftLengths = left->KeyLengths();
+	Unaligned<uint16>* rightLengths = right->KeyLengths();
+	for (uint16 i = 0; i < leftKeys; i++)
+		lengths[i] = leftLengths[i];
+	for (uint16 i = 0; i < rightKeys; i++) {
+		lengths[leftKeys + i] = HOST_ENDIAN_TO_BFS_INT16(
+			BFS_ENDIAN_TO_HOST_INT16(rightLengths[i]) + leftLength);
+	}
+
+	Unaligned<off_t>* mergedValues = merged->Values();
+	Unaligned<off_t>* leftValues = left->Values();
+	Unaligned<off_t>* rightValues = right->Values();
+	for (uint16 i = 0; i < leftKeys; i++)
+		mergedValues[i] = leftValues[i];
+	for (uint16 i = 0; i < rightKeys; i++)
+		mergedValues[leftKeys + i] = rightValues[i];
+
+	const off_t beforeLeft = left->LeftLink();
+
+	// From here on, everything is written within the transaction.
+	bplustree_node* writableRight = cachedRight.MakeWritable(transaction);
+	if (writableRight == NULL)
+		return B_IO_ERROR;
+	memcpy(writableRight, buffer, fNodeSize);
+
+	if (beforeLeft != BPLUSTREE_NULL) {
+		CachedNode cachedBefore(this);
+		bplustree_node* before = cachedBefore.SetToWritable(transaction,
+			beforeLeft);
+		if (before == NULL)
+			return B_IO_ERROR;
+		before->right_link = HOST_ENDIAN_TO_BFS_INT64(rightOffset);
+	}
+
+	// Iterators in the right leaf move behind the keys of the left one;
+	// iterators in the left leaf keep their index in the merged leaf.
+	_MoveIterators(rightOffset, rightOffset, leftKeys);
+	_MoveIterators(leftOffset, rightOffset, 0);
+
+	if (cachedLeft.MakeWritable(transaction) == NULL)
+		return B_IO_ERROR;
+	status_t status = cachedLeft.Free(transaction, leftOffset);
+	if (status != B_OK)
+		return status;
+
+	parent.keyIndex = leftIndex;
+	*_merged = true;
+	return B_OK;
+}
+
+
+void
+BPlusTree::_MoveIterators(off_t oldOffset, off_t newOffset, int32 keyShift)
+{
+	MutexLocker _(fIteratorLock);
+
+	SinglyLinkedList<TreeIterator>::ConstIterator iterator
+		= fIterators.GetIterator();
+	while (iterator.HasNext())
+		iterator.Next()->Moved(oldOffset, newOffset, keyShift);
+}
+// SPDX-SnippetEnd
 
 
 /*!	Replaces the value for the key in the tree.
@@ -2353,7 +2611,25 @@ BPlusTree::Find(const uint8* key, uint16 keyLength, off_t* _value)
 	int32 levels = 0;
 #endif
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// A child link that points back up the tree would make this loop run
+	// forever. No path from the root passes more nodes than the tree has.
+	off_t depth = 0;
+	// SPDX-SnippetEnd
+
 	while ((node = cached.SetTo(nodeOffset)) != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		if (++depth > fHeader.MaximumSize() / fNodeSize) {
+			FATAL(("B+tree of inode %" B_PRIdINO " links in a circle\n",
+				fStream->ID()));
+			RETURN_ERROR(B_BAD_DATA);
+		}
+		// SPDX-SnippetEnd
+
 		uint16 keyIndex = 0;
 		off_t nextOffset;
 		status_t status = _FindKey(node, key, keyLength, &keyIndex,
@@ -2617,6 +2893,11 @@ TreeIterator::TreeIterator(BPlusTree* tree)
 	fTree(tree),
 	fCurrentNodeOffset(BPLUSTREE_NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fNodesPassed = 0;
+	// SPDX-SnippetEnd
 #if !_BOOT_MODE
 	tree->_AddIterator(this);
 #endif
@@ -2647,12 +2928,30 @@ TreeIterator::Goto(int8 to)
 	CachedNode cached(fTree);
 	const bplustree_node* node;
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	off_t depth = 0;
+	// SPDX-SnippetEnd
+
 	while ((node = cached.SetTo(nodeOffset)) != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		if (++depth > fTree->fHeader.MaximumSize() / fTree->fNodeSize)
+			RETURN_ERROR(B_BAD_DATA);
+		// SPDX-SnippetEnd
+
 		// is the node a leaf node?
 		if (node->OverflowLink() == BPLUSTREE_NULL) {
 			fCurrentNodeOffset = nodeOffset;
 			fCurrentKey = to == BPLUSTREE_BEGIN ? -1 : node->NumKeys();
 			fDuplicateNode = BPLUSTREE_NULL;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			fNodesPassed = 0;
+			// SPDX-SnippetEnd
 
 			return B_OK;
 		}
@@ -2738,6 +3037,21 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 					fNumDuplicates = node->CountDuplicates(fDuplicateNode,
 						false);
 					fDuplicate = 0;
+					// SPDX-SnippetBegin
+					// SPDX-License-Identifier: MIT
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// A walk cannot pass more nodes than the tree has (twice
+					// that, as leaves split meanwhile), or the duplicate chain
+					// runs in a circle; a count past the array reads behind
+					// the node.
+					if (++fNodesPassed > 2 * (fTree->fHeader.MaximumSize()
+							/ fTree->fNodeSize) + 1
+						|| r5_duplicate_count(node, fDuplicateNode,
+							fTree->fNodeSize) < 0) {
+						fDuplicateNode = BPLUSTREE_NULL;
+						RETURN_ERROR(B_BAD_DATA);
+					}
+					// SPDX-SnippetEnd
 				}
 			}
 			if (fDuplicate < fNumDuplicates) {
@@ -2762,6 +3076,17 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 
 	fCurrentKey += direction;
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// A leaf only links to other leaves, and a walk through the leaves
+	// passes each of them once: more steps than the tree has nodes mean the
+	// links run in a circle, and the walk would never end. Leaves can split
+	// while the walk goes on, so the bound allows twice as many.
+	const off_t r5MaxSteps
+		= 2 * (fTree->fHeader.MaximumSize() / fTree->fNodeSize) + 1;
+	// SPDX-SnippetEnd
+
 	// is the current key in the current node?
 	while ((forward && fCurrentKey >= node->NumKeys())
 			|| (!forward && fCurrentKey < 0)) {
@@ -2772,6 +3097,18 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 			node = cached.SetTo(fCurrentNodeOffset);
 			if (!node)
 				RETURN_ERROR(B_ERROR);
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			if (++fNodesPassed > r5MaxSteps || !node->IsLeaf()) {
+				FATAL(("B+tree of inode %" B_PRIdINO ": the leaves do not "
+					"end at node %" B_PRIdOFF "\n", fTree->fStream->ID(),
+					fCurrentNodeOffset));
+				fCurrentNodeOffset = savedNodeOffset;
+				fCurrentKey = savedKey;
+				RETURN_ERROR(B_BAD_DATA);
+			}
+			// SPDX-SnippetEnd
 
 			// reset current key
 			fCurrentKey = forward ? 0 : node->NumKeys() - 1;
@@ -2837,6 +3174,18 @@ TreeIterator::Traverse(int8 direction, void* key, uint16* keyLength,
 
 		fIsFragment = type == BPLUSTREE_DUPLICATE_FRAGMENT;
 
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		if (r5_duplicate_count(node, offset, fTree->fNodeSize) < 0) {
+			fDuplicateNode = BPLUSTREE_NULL;
+#if !_BOOT_MODE
+			fTree->fStream->GetVolume()->Panic();
+#endif
+			RETURN_ERROR(B_BAD_DATA);
+		}
+		// SPDX-SnippetEnd
+
 		fNumDuplicates = node->CountDuplicates(offset, fIsFragment);
 		if (fNumDuplicates) {
 			offset = node->DuplicateAt(offset, fIsFragment, 0);
@@ -2879,7 +3228,18 @@ TreeIterator::Find(const uint8* key, uint16 keyLength)
 
 	CachedNode cached(fTree);
 	const bplustree_node* node;
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	off_t depth = 0;
+	// SPDX-SnippetEnd
 	while ((node = cached.SetTo(nodeOffset)) != NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		if (++depth > fTree->fHeader.MaximumSize() / fTree->fNodeSize)
+			RETURN_ERROR(B_BAD_DATA);
+		// SPDX-SnippetEnd
 		uint16 keyIndex = 0;
 		off_t nextOffset = 0;
 		status_t status = fTree->_FindKey(node, key, keyLength, &keyIndex,
@@ -2889,6 +3249,11 @@ TreeIterator::Find(const uint8* key, uint16 keyLength)
 			fCurrentNodeOffset = nodeOffset;
 			fCurrentKey = keyIndex - 1;
 			fDuplicateNode = BPLUSTREE_NULL;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			fNodesPassed = 0;
+			// SPDX-SnippetEnd
 
 			return status;
 		} else if (nextOffset == nodeOffset)
@@ -2930,6 +3295,26 @@ TreeIterator::Update(off_t offset, off_t nextOffset, uint16 keyIndex,
 
 	// TODO: duplicate handling!
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#if !_BOOT_MODE
+/*!	Called by BPlusTree when the keys of the node this iterator is in moved
+	to \a newOffset, \a keyShift places further on.
+*/
+void
+TreeIterator::Moved(off_t oldOffset, off_t newOffset, int32 keyShift)
+{
+	if (fCurrentNodeOffset != oldOffset)
+		return;
+
+	fCurrentNodeOffset = newOffset;
+	fCurrentKey += keyShift;
+}
+#endif // !_BOOT_MODE
+// SPDX-SnippetEnd
 
 
 void

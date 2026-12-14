@@ -330,6 +330,15 @@ bfs_get_vnode(fs_volume* _volume, ino_t id, fs_vnode* _node, int* _type,
 		INFORM(("inode at %" B_PRIdINO " requested!\n", id));
 		return B_ERROR;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Blocks count from 0: NumBlocks() itself is past the end of the volume.
+	if (id == volume->NumBlocks()) {
+		INFORM(("inode at %" B_PRIdINO " requested!\n", id));
+		return B_ERROR;
+	}
+	// SPDX-SnippetEnd
 
 	CachedBlock cached(volume);
 	status_t status = cached.SetTo(id);
@@ -2441,13 +2450,28 @@ bfs_rewind_query(fs_volume* /*_volume*/, void* cookie)
 static uint32
 bfs_get_supported_operations(partition_data* partition, uint32 mask)
 {
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// An unmounted volume is renamed on disk by bfs_set_content_name(); a
+	// mounted one keeps its super block in memory and is renamed through
+	// write_fs_info instead.
+	uint32 nameOperations = partition->volume < 0
+		? B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_NAME : 0;
+	// SPDX-SnippetEnd
+
 	// TODO: We should at least check the partition size.
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	return B_DISK_SYSTEM_SUPPORTS_INITIALIZING
 #ifdef FS_SHELL
 		| B_DISK_SYSTEM_SUPPORTS_RESIZING_WHILE_MOUNTED
 #endif
 		| B_DISK_SYSTEM_SUPPORTS_CONTENT_NAME
+		| nameOperations
 		| B_DISK_SYSTEM_SUPPORTS_WRITING;
+	// SPDX-SnippetEnd
 }
 
 
@@ -2532,6 +2556,65 @@ bfs_initialize(int fd, partition_id partitionID, const char* name,
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Renames an unmounted volume: writes the new name into its super block
+	(BPartition::SetContentName(), DriveSetup). Haiku issue #20390.
+*/
+static status_t
+bfs_set_content_name(int fd, partition_id partitionID, const char* name,
+	disk_job_id job)
+{
+	status_t status = check_volume_name(name);
+	if (status != B_OK)
+		return status;
+
+	// A mounted volume would write its own copy of the super block back
+	// over the new name.
+	if (read_lock_disk_device(partitionID) == NULL)
+		return B_ERROR;
+	partition_data* partition = get_partition(partitionID);
+	bool mounted = partition == NULL || partition->volume >= 0;
+	read_unlock_disk_device(partitionID);
+	if (mounted)
+		return B_BUSY;
+
+	update_disk_device_job_progress(job, 0.0);
+
+	uint8 buffer[1024];
+	if (read_pos(fd, 0, buffer, sizeof(buffer)) != (ssize_t)sizeof(buffer))
+		return B_IO_ERROR;
+
+	uint32 offset;
+	if (Volume::CheckSuperBlock(buffer, &offset) != B_OK)
+		return B_BAD_DATA;
+
+	// A volume that was not unmounted cleanly replays its log at the next
+	// mount, and the log may hold an older copy of this block.
+	disk_super_block* superBlock = (disk_super_block*)(buffer + offset);
+	if (superBlock->Flags() != SUPER_BLOCK_DISK_CLEAN)
+		return B_NOT_ALLOWED;
+
+	memset(superBlock->name, 0, sizeof(superBlock->name));
+	strlcpy(superBlock->name, name, sizeof(superBlock->name));
+
+	if (write_pos(fd, offset, superBlock, sizeof(disk_super_block))
+			!= (ssize_t)sizeof(disk_super_block)) {
+		return B_IO_ERROR;
+	}
+
+	// The partition takes its content name from the super block.
+	status = scan_partition(partitionID);
+	if (status != B_OK)
+		return status;
+
+	update_disk_device_job_progress(job, 1.0);
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -2681,6 +2764,11 @@ fs_vnode_ops gBFSVnodeOps = {
 	&bfs_create_special_node
 };
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// R5: the table as a whole, because two entries changed: the DDM flag
+// SETTING_CONTENT_NAME and the set_content_name hook (#20390).
 static file_system_module_info sBeFileSystem = {
 	{
 		"file_systems/bfs" BFS_ENDIAN_SUFFIX B_CURRENT_FS_API_VERSION,
@@ -2697,7 +2785,7 @@ static file_system_module_info sBeFileSystem = {
 //	| B_DISK_SYSTEM_SUPPORTS_REPAIRING
 //	| B_DISK_SYSTEM_SUPPORTS_RESIZING
 //	| B_DISK_SYSTEM_SUPPORTS_MOVING
-//	| B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_NAME
+	| B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_NAME
 //	| B_DISK_SYSTEM_SUPPORTS_SETTING_CONTENT_PARAMETERS
 	| B_DISK_SYSTEM_SUPPORTS_INITIALIZING
 	| B_DISK_SYSTEM_SUPPORTS_CONTENT_NAME
@@ -2739,11 +2827,12 @@ static file_system_module_info sBeFileSystem = {
 	NULL,	// repair
 	bfs_resize,
 	NULL,	// move
-	NULL,	// set_content_name
+	bfs_set_content_name,
 	NULL,	// set_content_parameters
 	bfs_initialize,
 	bfs_uninitialize
 };
+// SPDX-SnippetEnd
 
 module_info* modules[] = {
 	(module_info*)&sBeFileSystem,

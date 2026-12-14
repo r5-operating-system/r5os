@@ -482,6 +482,20 @@ bfs_inode::InitCheck(Volume* volume) const
 		|| attributes.Start() > (1L << volume->AllocationGroupShift()))
 		RETURN_ERROR(B_BAD_DATA);
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Groups count from 0 and blocks in a group from 0: the group count and
+	// the group size themselves are already outside the volume, and the
+	// checks above let them through.
+	if (parent.AllocationGroup() == int32(volume->AllocationGroups())
+		|| parent.Start() == (1L << volume->AllocationGroupShift())
+		|| attributes.AllocationGroup() == int32(volume->AllocationGroups())
+		|| attributes.Start() == (1L << volume->AllocationGroupShift())) {
+		RETURN_ERROR(B_BAD_DATA);
+	}
+	// SPDX-SnippetEnd
+
 	if (Flags() & INODE_DELETED)
 		return B_NOT_ALLOWED;
 
@@ -1042,8 +1056,14 @@ Inode::_AddSmallData(Transaction& transaction, NodeGetter& nodeGetter,
 
 	// correctly terminate the small_data section
 	item = item->Next();
-	if (!item->IsLast(node))
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// IsLast() also ends the list at an item that runs past the inode;
+	// that leftover must be cleared as well, or an older driver reads it.
+	if ((uint8*)item < (uint8*)node + fVolume->InodeSize())
 		memset(item, 0, (uint8*)node + fVolume->InodeSize() - (uint8*)item);
+	// SPDX-SnippetEnd
 
 	// update all current iterators
 	SinglyLinkedList<AttributeIterator>::ConstIterator iterator
