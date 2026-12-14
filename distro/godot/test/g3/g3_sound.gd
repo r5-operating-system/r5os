@@ -63,9 +63,12 @@ func _run() -> void:
 	print("godot-g3: tone end")
 	player.stop()
 	# The mixer took the frames: about TONE_SECONDS of them, not a few
-	# buffers (a stuck output would stop asking).
+	# buffers (a stuck output would stop asking). More is right: the
+	# generator's own buffer is filled at the start, and the output takes
+	# frames ahead by its latency.
 	var expected := int(TONE_SECONDS * generator.mix_rate)
-	_result("tone played", pushed > expected * 0.8, "%d frames of %d" % [pushed, expected])
+	var most := expected + int((generator.buffer_length + AudioServer.get_output_latency() + 0.25) * generator.mix_rate)
+	_result("tone played", pushed > expected * 0.8 and pushed <= most, "%d frames for %d (at most %d)" % [pushed, expected, most])
 	print("godot-g3: skips %d" % playback.get_skips())
 
 	# The microphone: a bus with a capture effect, fed by AudioStreamMicrophone.
@@ -80,15 +83,24 @@ func _run() -> void:
 	mic.bus = "Record"
 	root.add_child(mic)
 	mic.play()
-	await _wait(MIC_SECONDS)
-	var frames := capture.get_frames_available()
+	# The capture effect keeps only buffer_length (0.1 s); take what came
+	# every frame, as a game does, and count it all.
+	var frames := 0
 	var peak := 0.0
-	for frame in capture.get_buffer(frames):
-		peak = max(peak, max(abs(frame.x), abs(frame.y)))
+	end = Time.get_ticks_msec() + int(MIC_SECONDS * 1000)
+	while Time.get_ticks_msec() < end:
+		var available := capture.get_frames_available()
+		for frame in capture.get_buffer(available):
+			peak = max(peak, max(abs(frame.x), abs(frame.y)))
+		frames += available
+		await process_frame
 	mic.stop()
 	print("godot-g3: input mix rate %d Hz" % AudioServer.get_input_mix_rate())
-	# QEMU's wav audiodev records silence: frames must come, sound need not.
-	_result("microphone", frames > int(MIC_SECONDS * AudioServer.get_mix_rate() * 0.5), "%d frames, peak %.3f" % [frames, peak])
+	# QEMU's wav audiodev records silence: frames must keep coming for the
+	# whole time (at the mix rate: AudioStreamMicrophone resamples), sound
+	# need not.
+	var wanted := int(MIC_SECONDS * AudioServer.get_mix_rate())
+	_result("microphone", frames > wanted * 0.8, "%d frames for %d, peak %.3f" % [frames, wanted, peak])
 
 	print("godot-g3: done %s" % ("ok" if _failures == 0 else "FAIL %d" % _failures))
 	quit(0)
