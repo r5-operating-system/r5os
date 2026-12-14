@@ -967,6 +967,7 @@ IOSchedulerSimple::_Scheduler()
 
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-SnippetCopyrightText: 2026 wainohito
 		// SPDX-License-Identifier: MIT
 		// An iteration takes operations from the active owners in turn, a
 		// quantum each, until its bandwidth is used up, the operations or DMA
@@ -974,17 +975,12 @@ IOSchedulerSimple::_Scheduler()
 		const int32 activeOwnerCount = fActiveRequestOwners.Count();
 		int32 ownersWithoutWork = 0;
 			// the owners in a row that had nothing (more) to add
-		// SPDX-SnippetEnd
 
 		while (resourcesAvailable && iterationBandwidth >= (off_t)fBlockSize) {
 //dprintf("IOSchedulerSimple::_Scheduler(): request owner: %p (thread %ld)\n",
 //owner, owner->thread);
 			// Prepare operations for the owner.
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 jmgasper
-			// SPDX-License-Identifier: MIT
 			const int32 previousOperationCount = operationCount;
-			// SPDX-SnippetEnd
 
 			// There might still be unfinished ones.
 			while (IOOperation* operation = owner->operations.RemoveHead()) {
@@ -997,11 +993,7 @@ IOSchedulerSimple::_Scheduler()
 
 				operations.Add(operation);
 				operationCount++;
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 jmgasper
-				// SPDX-License-Identifier: MIT
 				off_t bandwidth = _OperationBandwidth(operation);
-				// SPDX-SnippetEnd
 				quantum -= bandwidth;
 				iterationBandwidth -= bandwidth;
 
@@ -1018,13 +1010,9 @@ IOSchedulerSimple::_Scheduler()
 					&& iterationBandwidth >= (off_t)fBlockSize) {
 				IORequest* request = owner->requests.Head();
 				if (request == NULL) {
-					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 jmgasper
-					// SPDX-License-Identifier: MIT
 					// All this owner has for now: on to the next one. (This
 					// ended the iteration, and the next one started with
 					// the same owner again.)
-					// SPDX-SnippetEnd
 					break;
 				}
 
@@ -1033,9 +1021,6 @@ IOSchedulerSimple::_Scheduler()
 					operations, operationCount, quantum, bandwidth);
 				quantum -= bandwidth;
 				iterationBandwidth -= bandwidth;
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 wainohito
-				// SPDX-License-Identifier: MIT
 				if (request->RemainingBytes() == 0 || request->Status() <= 0
 					|| request->IsPartialTransfer()) {
 					// If the request has been completed, move it to the
@@ -1043,12 +1028,8 @@ IOSchedulerSimple::_Scheduler()
 					owner->requests.Remove(request);
 					owner->completed_requests.Add(request);
 				}
-				// SPDX-SnippetEnd
 			}
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 jmgasper
-			// SPDX-License-Identifier: MIT
 			if (!resourcesAvailable) {
 				// This owner goes on in the next iteration.
 				break;
@@ -1069,12 +1050,8 @@ IOSchedulerSimple::_Scheduler()
 			// Get the next owner.
 			if (!_NextActiveRequestOwner(owner, quantum))
 				break;
-			// SPDX-SnippetEnd
 		}
 
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 jmgasper
-		// SPDX-License-Identifier: MIT
 		if (operationCount == 0 && !resourcesAvailable) {
 			// Every operation or DMA buffer is held by an operation that
 			// waits in its owner's list: one that writes part of a block
