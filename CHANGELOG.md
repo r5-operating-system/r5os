@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - Design: Godot 4 on R5 (design only)
+
+- **Problem:** Godot 4 removed its Haiku platform; HaikuPorts has only Godot 2.1.6 and an untested 32-bit 3.0.6 recipe, and its 4.x request (#10452) was closed in Aug 2024 without a port.
+- **What changed:** `docs/design/GODOT.md`: inventory of what Godot 4.8's platform layer needs against existing Haiku and R5 classes (`BWindow`/`BView`, `VK_RFIVE_view_surface`, `BSoundPlayer`, `BClipboard`, `B_INPUT_METHOD_EVENT`, `BGameController`, `find_directory`), what the old `godot-platform-haiku` still gives (key table, `BSoundPlayer` driver, paths), a check of R5's WSI against Godot's swapchain code (fits; gaps: transparent windows, HDR, HiDPI, FIFO on a clock without retrace), the three renderers on RADV, ANV and Lavapipe, a licence report (Godot MIT; bundled code without GPL; MPL-2.0 certificate bundle), the build (pin 4.8-stable, GCC 13.3 fits Godot's GCC 11 minimum, cross-compile from WSL like r5servo) and steps G0-G10. The owner's four choices of 14 Dec 2026 are recorded: own fork, games first, renderer as Godot chooses it, separate package.
+- **Limits:** no code, no build. Not checked: whether R5's EGL takes a window surface, the Godot trademark policy, the exact SPDX ids of four bundled licences (step G0).
+- **Tested:** nothing to test; each claim in the document names its source.
+
 ## 2026-12-14 - Installer: install R5 next to Windows in free space, with R5's own start menu (#4577)
 
 - **Problem:** on a disk with Windows the free space stayed gray (owner, 7 Dec 2026), because R5's loader went only to the fallback path `EFI/BOOT/BOOTX64.EFI`, which is Windows' own, and R5 had no start entry of its own. `distro/release/known-limits.md` suggested free space next to Windows worked. Found on the way: the update service (`distro/update/server/Loader.cpp`) compared and replaced `EFI/BOOT/BOOTX64.EFI` whatever it was, so on a disk where that file is Windows' it would have replaced Windows' fallback loader and added a "previous loader" entry pointing at Windows' file.
