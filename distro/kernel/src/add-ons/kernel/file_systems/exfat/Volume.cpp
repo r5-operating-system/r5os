@@ -564,14 +564,19 @@ Volume::Identify(int fd, exfat_super_block* superBlock)
 }
 
 
+
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Akakor
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-
 static status_t
 exfat_store_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
 {
 	Volume* volume = (Volume*)cookie;
+	// The block cache panics on block numbers outside of the volume.
+	uint64 volumeBlocks = volume->SuperBlock().NumBlocks();
+	if (block > volumeBlocks || blocks > volumeBlocks - block)
+		return B_BAD_DATA;
 	uint8* out = (uint8*)buffer;
 	for (uint32 index = 0; index < blocks; index++) {
 		const void* data = block_cache_get(volume->BlockCache(),
@@ -590,6 +595,10 @@ static status_t
 exfat_store_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
 {
 	Volume* volume = (Volume*)cookie;
+	// The block cache panics on block numbers outside of the volume.
+	uint64 volumeBlocks = volume->SuperBlock().NumBlocks();
+	if (block > volumeBlocks || blocks > volumeBlocks - block)
+		return B_BAD_DATA;
 	const uint8* in = (const uint8*)buffer;
 	for (uint32 index = 0; index < blocks; index++) {
 		void* data = block_cache_get_writable(volume->BlockCache(),
@@ -840,5 +849,4 @@ Volume::ChainBytes(cluster_t start)
 	}
 	return bytes;
 }
-
 // SPDX-SnippetEnd

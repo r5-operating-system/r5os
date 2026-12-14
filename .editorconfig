@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Haiku style for R5's and Haiku's C and C++, like haiku/.editorconfig:
+# tabs, 4 wide. Someone else's code keeps its own style (the same list as
+# the haiku-style check of scripts/check-pr-policy.py).
+root = true
+
+[{distro,scripts}/**.{h,hh,hpp,hxx,c,cc,cpp,cxx}]
+indent_style = tab
+indent_size = 4
+
+[{distro/third_party/**,distro/**/third_party/**,distro/mesa/**,distro/graphics/libdrm-r5/**,distro/skia/**,distro/wpa_supplicant/**,distro/ntfsresize/**,distro/rest/src/add-ons/kernel/file_systems/ntfs/libntfs/**,distro/rest/src/add-ons/kernel/file_systems/ntfs/utils/**,distro/fonts/**}]
+indent_style = unset
+indent_size = unset
