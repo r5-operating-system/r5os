@@ -124,9 +124,11 @@ def main() -> int:
 		if args.github:
 			message = "R11: haiku-format writes it as:\n" + (suggested or
 				"(these lines removed)")
-			message = message.replace("%", "%25").replace("\r", "") \
+			message = message.replace("%", "%25").replace("\r", "%0D") \
 				.replace("\n", "%0A")
-			print(f"::warning file={path},line={line},title=format::{message}")
+			where = path.replace("%", "%25").replace(":", "%3A") \
+				.replace(",", "%2C")
+			print(f"::warning file={where},line={line},title=format::{message}")
 	print(f"format: {len(files)} files checked, {len(found)} suggestions "
 		"(warnings only; apply them with "
 		f"git clang-format --binary {args.binary} {args.base})")
