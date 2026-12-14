@@ -929,6 +929,15 @@ def install_airos_storage() -> None:
             "air/OS storage")
 
 
+def install_fs_shell_unmount() -> None:
+    """fs_shell's unmount frees the volume fs_mount() allocated (#5526).
+    fs_shell is only in the host tools (bfs_shell, the image build)."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    relative = "src/tools/fs_shell/vfs.cpp"
+    install_file(root / "distro/kernel" / relative, HAIKU / relative,
+        "fs_shell unmount")
+
+
 def install_port_rights_test() -> None:
     """port_rights_test (accounts audit P2, docs/KERNEL.md "Ports"): the
     lead's check of the port rules, in /bin of the regular image like the
@@ -1093,6 +1102,7 @@ def main() -> int:
     install_exfat()
     install_iommu()
     install_airos_storage()
+    install_fs_shell_unmount()
     install_port_rights_test()
     install_futex_test()
     install_airos_kernel()

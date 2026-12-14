@@ -5,10 +5,10 @@
 
   static-check.py BASE HEAD [--compile-db FOLDER]
 
-Looks at the C/C++ files under distro/ and windows/ that changed between the
-merge base of BASE and HEAD, and reports only findings on lines HEAD added or
-changed, so old Haiku code does not drown the result
-(scripts/quality/README.md).
+Looks at the C/C++ files under distro/, windows/ and scripts/ that changed
+between the merge base of BASE and HEAD, and reports only findings on lines
+HEAD added or changed, so old Haiku code does not drown the result
+(scripts/quality/README.md). haiku/ is not looked at: R5 does not change it.
 
   cppcheck    every changed file, without the Haiku headers. Bug checks only
               (error, warning and portability severities); no style.
@@ -18,6 +18,10 @@ changed, so old Haiku code does not drown the result
 
 A finding that is not a bug can be silenced on its line with a comment that
 says why, "// cppcheck-suppress <id>" or "// NOLINT(<check>)".
+
+A tool that crashes, times out or cannot compile a file is a failure, not a
+pass: the file was not analysed. A file cppcheck could only partly read
+(syntaxError without the headers) is listed as such.
 
 Exit status 0 when there is nothing to report, 1 when there is, 2 when a tool
 is missing. The working tree must be HEAD.
@@ -35,7 +39,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PATHS = ("distro", "windows")
+PATHS = ("distro", "windows", "scripts")
 EXTENSIONS = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx")
 
 # cppcheck messages about cppcheck itself, or about code it could not read
@@ -66,6 +70,16 @@ CLANG_TIDY_CHECKS = ",".join([
     "bugprone-unique-ptr-array-mismatch",
     "bugprone-use-after-move",
 ])
+
+
+def escape_data(text: str) -> str:
+    """A GitHub workflow command's message."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def escape_property(text: str) -> str:
+    """A GitHub workflow command's property value, such as file=."""
+    return escape_data(text).replace(":", "%3A").replace(",", "%2C")
 
 
 def git(*args: str) -> str:
@@ -108,7 +122,17 @@ class Finding:
 # #pragma mark - cppcheck
 
 
-def run_cppcheck(path: str) -> tuple[list[Finding], str]:
+class ToolResult:
+    """What one tool run on one file gave."""
+    def __init__(self, findings=None, partly="", failed=""):
+        self.findings: list[Finding] = findings or []
+        # The file was only partly read (cppcheck without the headers).
+        self.partly = partly
+        # The tool crashed, timed out or could not compile: not analysed.
+        self.failed = failed
+
+
+def run_cppcheck(path: str) -> ToolResult:
     language = "c" if path.endswith(".c") else "c++"
     command = ["cppcheck", "--quiet", "--enable=warning,portability",
         "--inline-suppr", "--max-configs=1", f"--language={language}",
@@ -120,7 +144,13 @@ def run_cppcheck(path: str) -> tuple[list[Finding], str]:
         process = subprocess.run(command, cwd=ROOT, capture_output=True,
             text=True, timeout=300)
     except subprocess.TimeoutExpired:
-        return [], f"cppcheck: {path}: timed out after 300 s, not checked"
+        return ToolResult(failed=f"cppcheck: {path}: timed out after 300 s")
+    if process.returncode != 0:
+        # Without --error-exitcode cppcheck exits 0 after any finding; any
+        # other status, or a signal, means it did not finish.
+        tail = (process.stderr.strip().splitlines() or [""])[-1][:200]
+        return ToolResult(failed=f"cppcheck: {path}: exit status "
+            f"{process.returncode} {tail}".rstrip())
     findings = []
     notes = []
     for line in process.stderr.splitlines():
@@ -129,61 +159,83 @@ def run_cppcheck(path: str) -> tuple[list[Finding], str]:
             continue
         file, number, severity, check, message = parts
         if check in CPPCHECK_IGNORED:
-            if check in ("syntaxError", "unknownMacro", "internalAstError"):
-                notes.append(f"cppcheck could not read {file}:{number} "
-                    f"without the headers ({check}); the rest of that file "
-                    "was not checked")
+            if check in ("syntaxError", "unknownMacro", "internalAstError",
+                    "internalError", "cppcheckError"):
+                notes.append(f"{file}:{number} ({check})")
             continue
         if severity not in ("error", "warning", "portability"):
             continue
         findings.append(Finding("cppcheck", file, int(number or 0), check,
             message))
-    return findings, "\n".join(notes)
+    return ToolResult(findings, partly=", ".join(notes))
 
 
 # #pragma mark - clang-tidy
 
 
-def compile_db_files(folder: pathlib.Path) -> dict[str, str]:
-    """Repository path -> the path the compile database knows it by.
+class Unit:
+    """A file host-tests.py compiled: its path on disk, the folder it was
+    compiled in, and its include folders."""
+    def __init__(self, entry: dict):
+        self.file = pathlib.Path(entry["file"])
+        self.directory = pathlib.Path(entry["directory"])
+        arguments = entry.get("arguments") or entry.get("command", "").split()
+        self.includes = [self.directory / a[2:] for a in arguments
+            if a.startswith("-I") and len(a) > 2]
+        self.forced = [self.directory / arguments[i + 1]
+            for i, a in enumerate(arguments[:-1]) if a == "-include"]
 
-    host-tests.py builds BFS from a copy of the tree, where a file of
-    distro/kernel/<x> sits at <copy>/<x>, as do haiku/<x> files."""
+
+def staged_paths(path: str, units: list[Unit]) -> set[pathlib.Path]:
+    """Where a repository file sits on disk for the compiler: itself, and its
+    copy in the staged BFS tree (distro/kernel/<x> and haiku/<x> at
+    <tree>/<x>)."""
+    paths = {(ROOT / path).resolve()}
+    for prefix in ("distro/kernel/", "haiku/"):
+        if not path.startswith(prefix):
+            continue
+        relative = path[len(prefix):]
+        for unit in units:
+            staged = str(unit.file).replace(os.sep, "/")
+            marker = "/bfs/tree/"
+            if marker in staged:
+                tree = pathlib.Path(staged.split(marker, 1)[0] + marker)
+                paths.add((tree / relative).resolve())
+                break
+    return paths
+
+
+def compile_db(folder: pathlib.Path) -> list[Unit]:
     database = folder / "compile_commands.json"
     if not database.exists():
-        return {}
-    mapping = {}
-    for entry in json.loads(database.read_text()):
-        file = pathlib.Path(entry["file"])
-        try:
-            mapping[str(file.relative_to(ROOT))] = str(file)
-        except ValueError:
-            pass
-        staged = str(file).replace(os.sep, "/")
-        marker = "/bfs/tree/"
-        if marker in staged:
-            relative = staged.split(marker, 1)[1]
-            for prefix in ("distro/kernel/", "haiku/"):
-                if (ROOT / prefix / relative).exists():
-                    mapping[prefix + relative] = str(file)
-                    break
-    return mapping
+        return []
+    return [Unit(e) for e in json.loads(database.read_text())]
 
 
-def including_unit(known: dict[str, str], header: str) -> str | None:
-    """The first built source that includes header, or None."""
-    name = pathlib.PurePosixPath(header).name
-    pattern = re.compile(r'^\s*#\s*include\s*["<]([^">]*/)?' + re.escape(name)
-        + r'[">]', re.MULTILINE)
-    for path, unit in sorted(known.items()):
-        if not path.endswith((".c", ".cc", ".cpp", ".cxx")):
-            continue
+INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^">]+)[">]', re.MULTILINE)
+
+
+def including_unit(units: list[Unit], targets: set[pathlib.Path]) \
+        -> Unit | None:
+    """The first built source that includes the header at one of targets,
+    directly; the include is resolved the way the compiler does, through the
+    source's folder and its -I folders."""
+    for unit in sorted(units, key=lambda u: str(u.file)):
+        if any(f.resolve() in targets for f in unit.forced):
+            return unit
         try:
-            text = pathlib.Path(unit).read_text(errors="replace")
+            text = unit.file.read_text(errors="replace")
         except OSError:
             continue
-        if pattern.search(text):
-            return unit
+        for quote, name in INCLUDE_RE.findall(text):
+            folders = ([unit.file.parent] if quote == '"' else []) \
+                + unit.includes
+            for folder in folders:
+                candidate = folder / name
+                if candidate.is_file():
+                    if candidate.resolve() in targets:
+                        return unit
+                    break
     return None
 
 
@@ -202,8 +254,7 @@ def to_repository_path(path: str) -> str:
         return path
 
 
-def run_clang_tidy(tool: str, folder: pathlib.Path, path: str) \
-        -> tuple[list[Finding], str]:
+def run_clang_tidy(tool: str, folder: pathlib.Path, path: str) -> ToolResult:
     command = [tool, "-p", str(folder), f"--checks={CLANG_TIDY_CHECKS}",
         "--quiet", "--header-filter=.*", "--system-headers=false",
         "--extra-arg=-Wno-unknown-warning-option",
@@ -212,16 +263,31 @@ def run_clang_tidy(tool: str, folder: pathlib.Path, path: str) \
         process = subprocess.run(command, cwd=ROOT, capture_output=True,
             text=True, timeout=600)
     except subprocess.TimeoutExpired:
-        return [], f"clang-tidy: {path}: timed out after 600 s, not checked"
+        return ToolResult(failed=f"clang-tidy: {path}: timed out after 600 s")
     findings = []
-    for match in re.finditer(r"^(\S+?):(\d+):\d+: (?:warning|error): (.*?) "
+    errors = []
+    for match in re.finditer(r"^(\S+?):(\d+):\d+: (warning|error): (.*?) "
             r"\[([\w.,-]+)\]$", process.stdout, re.MULTILINE):
-        check = match.group(4)
+        check = match.group(5)
         if check.startswith("clang-diagnostic"):
+            # A compiler diagnostic, not an analyser finding: GCC already
+            # built the file with the bug warnings as errors. A compile error
+            # means clang could not read the file, so it was not analysed.
+            if match.group(3) == "error":
+                errors.append(f"{to_repository_path(match.group(1))}:"
+                    f"{match.group(2)}: {match.group(4)}")
             continue
         findings.append(Finding("clang-tidy", to_repository_path(
-            match.group(1)), int(match.group(2)), check, match.group(3)))
-    return findings, ""
+            match.group(1)), int(match.group(2)), check, match.group(4)))
+    if errors:
+        return ToolResult(findings, failed=f"clang-tidy: {path}: clang could "
+            f"not compile it: {errors[0]}"
+            + (f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""))
+    if process.returncode != 0:
+        tail = (process.stderr.strip().splitlines() or [""])[-1][:200]
+        return ToolResult(findings, failed=f"clang-tidy: {path}: exit status "
+            f"{process.returncode} {tail}".rstrip())
+    return ToolResult(findings)
 
 
 def main() -> int:
@@ -244,24 +310,28 @@ def main() -> int:
 
     changes = changed_lines(args.base, args.head)
     if not changes:
-        print("No C or C++ file under distro/ or windows/ changed.")
+        print("No C or C++ file under distro/, windows/ or scripts/ changed.")
         return 0
     print(f"Changed C/C++ files: {len(changes)}")
     for path in sorted(changes):
         print(f"   {path} ({len(changes[path])} lines)")
 
     folder = pathlib.Path(args.compile_db).resolve()
-    known = compile_db_files(folder) if tidy else {}
+    built = compile_db(folder) if tidy else []
+    by_file = {u.file.resolve(): u for u in built}
     # A changed header is analysed through the first built file that
-    # includes it; its findings are kept by their own path and line.
+    # includes it directly; its findings are kept by their own path and line.
     units: dict[str, list[str]] = {}
+    not_analysed = []
     for path in sorted(changes):
-        if path in known:
-            units.setdefault(known[path], []).append(path)
-        elif tidy and path.endswith(EXTENSIONS[4:]):
-            unit = including_unit(known, path)
-            if unit is not None:
-                units.setdefault(unit, []).append(path)
+        targets = staged_paths(path, built)
+        unit = next((by_file[p] for p in targets if p in by_file), None)
+        if unit is None and tidy and path.endswith(EXTENSIONS[4:]):
+            unit = including_unit(built, targets)
+        if unit is not None:
+            units.setdefault(str(unit.file), []).append(path)
+        elif tidy:
+            not_analysed.append(path)
     jobs = []
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         for path in sorted(changes):
@@ -274,13 +344,22 @@ def main() -> int:
     tidy_files = sorted(p for paths in units.values() for p in paths)
     print(f"clang-tidy: {len(tidy_files)} of the changed files are built by "
         "host-tests.py" + (": " + ", ".join(tidy_files) if tidy_files else ""))
+    if not_analysed:
+        print("clang-tidy: not analysed (not built by host-tests.py, or a "
+            "header no built file includes directly): "
+            + ", ".join(not_analysed))
 
     seen = set()
     reported = []
-    for findings, note in results:
-        if note:
-            print(f"note: {note}")
-        for finding in findings:
+    failed = []
+    for result in results:
+        if result.failed:
+            failed.append(result.failed)
+        if result.partly:
+            print(f"note: cppcheck could only partly read these without the "
+                f"headers; the rest of each file was not checked: "
+                f"{result.partly}")
+        for finding in result.findings:
             path = finding.path.replace(os.sep, "/")
             if path.startswith("./"):
                 path = path[2:]
@@ -292,7 +371,16 @@ def main() -> int:
             if finding.line in changes.get(path, ()):
                 reported.append(finding)
 
+    for failure in failed:
+        print(f"FAILED: {failure}")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::error title=static analysis::{escape_data(failure)}")
     if not reported:
+        if failed:
+            print(f"\n{len(failed)} file(s) were not analysed. Fix what "
+                "stops the tool (the line above says what), or make the file "
+                "readable for it.")
+            return 1
         print("\nNo findings on the changed lines.")
         return 0
     reported.sort(key=lambda f: (f.path, f.line))
@@ -301,9 +389,9 @@ def main() -> int:
         print(f"   {finding}")
         if os.environ.get("GITHUB_ACTIONS") == "true":
             message = f"{finding.message} [{finding.tool} {finding.check}]"
-            message = message.replace("%", "%25").replace("\n", "%0A")
-            print(f"::error file={finding.path},line={finding.line},"
-                f"title=static analysis::{message}")
+            print(f"::error file={escape_property(finding.path)},"
+                f"line={finding.line},title=static analysis::"
+                f"{escape_data(message)}")
     print("\nFix each finding. If one is not a bug, silence it on that line "
         "with a comment that says why: \"// cppcheck-suppress <id>\" or "
         "\"// NOLINT(<check>)\" (scripts/quality/README.md).")
