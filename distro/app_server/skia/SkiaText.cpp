@@ -20,6 +20,7 @@
 #include <Autolock.h>
 #include <String.h>
 
+#include <atomic>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -53,8 +54,10 @@ static std::map<std::pair<uint64, long>, sk_sp<SkTypeface>> sMemoryTypefaces;
 static std::map<std::string, std::vector<sk_sp<SkTypeface>>> sFallbackTypefaces;
 // 6 Dec 2026 (audit 2.6): whether a typeface draws its glyphs in colour
 static std::unordered_map<uint32, bool> sColorTypefaces;
-// 6 Dec 2026 (audit 2.7): FontManager's revision the maps above belong to
-static uint32 sFontRevision = 0;
+// 6 Dec 2026 (audit 2.7): FontManager's revision the maps above belong to;
+// 14 Dec 2026 (performance audit P10): atomic, so a draw that finds the
+// same revision takes no lock
+static std::atomic<uint32> sFontRevision(0);
 
 
 /*!	6 Dec 2026 (audit 2.7): fonts installed or removed while app_server
@@ -69,10 +72,12 @@ static void
 forget_old_fonts()
 {
 	uint32 revision = gFontManager->FontManager::Revision();
-	BAutolock _(sTypefaceLock);
-	if (revision == sFontRevision)
+	if (revision == sFontRevision.load(std::memory_order_acquire))
 		return;
-	sFontRevision = revision;
+	BAutolock _(sTypefaceLock);
+	if (revision == sFontRevision.load(std::memory_order_relaxed))
+		return;
+	sFontRevision.store(revision, std::memory_order_release);
 	sFileTypefaces.clear();
 	sStyleTypefaces.clear();
 	sFallbackTypefaces.clear();
@@ -450,10 +455,22 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		: SkFontHinting::kSlight);
 	font.setEmbolden(fFont.FalseBoldWidth() > 0);
 
-	// one run per typeface: the font, or the fallback the glyph came from
+	// one run per typeface: the font, or the fallback the glyph came from.
+	// 14 Dec 2026 (performance audit P10): the font's glyph ids in one call
+	// (one lookup lock, not one a letter), the main font's colour asked
+	// once, and the vectors sized before they are filled
+	size_t count = collector.fGlyphs.size();
+	std::vector<SkUnichar> chars(count);
+	std::vector<SkGlyphID> ids(count);
+	for (size_t i = 0; i < count; i++)
+		chars[i] = (SkUnichar)collector.fGlyphs[i].charCode;
+	typeface->unicharsToGlyphs(SkSpan<const SkUnichar>(chars),
+		SkSpan<SkGlyphID>(ids));
+	bool typefaceColor = is_color_typeface(typeface);
 	std::vector<GlyphRun> runs;
-	for (const GlyphCollector::Glyph& g : collector.fGlyphs) {
-		SkGlyphID id = typeface->unicharToGlyph((SkUnichar)g.charCode);
+	for (size_t i = 0; i < count; i++) {
+		const GlyphCollector::Glyph& g = collector.fGlyphs[i];
+		SkGlyphID id = ids[i];
 		sk_sp<SkTypeface> face = typeface;
 		if (id == 0) {
 			SkGlyphID fallbackId = 0;
@@ -467,8 +484,13 @@ SkiaPainter::DrawString(const char* string, uint32 length, BPoint baseLine,
 		if (runs.empty() || runs.back().typeface != face) {
 			GlyphRun run;
 			run.typeface = face;
-			run.color = is_color_typeface(face);
-			runs.push_back(run);
+			run.color = face == typeface ? typefaceColor
+				: is_color_typeface(face);
+			if (runs.empty()) {
+				run.glyphs.reserve(count);
+				run.positions.reserve(count);
+			}
+			runs.push_back(std::move(run));
 		}
 		runs.back().glyphs.push_back(id);
 		runs.back().positions.push_back(SkPoint::Make((float)g.x,

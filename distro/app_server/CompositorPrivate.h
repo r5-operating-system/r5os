@@ -174,6 +174,13 @@ typedef int (*r5_mark_get_hook)(uint32_t, uint64_t*);
 typedef int (*r5_import_size_hook)(uint32_t, uint64_t*);
 
 
+//!	9 Dec 2026: a glass view's area on screen and its colour (frame word).
+struct glass_tint {
+	BRegion	region;
+	uint32	word;
+};
+
+
 struct CompositorScratch {
 	std::vector<VkBufferCopy>				bufferCopies;
 	std::vector<VkBufferImageCopy>			imageCopies;
@@ -187,6 +194,9 @@ struct CompositorScratch {
 	std::vector<uint64>						keptSignals;
 	std::vector<BReference<WindowBuffer>>	keptBuffers;
 	std::vector<BReference<SkiaImage>>		keptImages;
+	// 14 Dec 2026 (performance audit P25): _RecordGlass()'s copy of a
+	// window's glass views (struct glass_tint, above)
+	std::vector<glass_tint>					tints;
 };
 
 
@@ -455,11 +465,8 @@ grow_region(const BRegion& region, int32 by)
 //	#pragma mark - Entry and Layer
 
 
-//!	9 Dec 2026: a glass view's area on screen and its colour (frame word).
-struct glass_tint {
-	BRegion	region;
-	uint32	word;
-};
+// struct glass_tint (a glass view's area and colour) is above
+// CompositorScratch, which keeps a list of them.
 
 
 /*!	A window the compositor knows. It owns the window's interface, which
@@ -849,6 +856,10 @@ ease_out(float t)
 // compare buffers.
 bool	compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 			VkBuffer* _buffer, VkDeviceMemory* _memory, void** _bits);
+// 14 Dec 2026 (performance audit P7): the scratch and slide buffers,
+// in the GPU's own memory where it has some; never mapped.
+bool	compositor_allocate_device_buffer(CompositorVulkan* vk, uint64 bytes,
+			VkBuffer* _buffer, VkDeviceMemory* _memory);
 
 
 #endif	// COMPOSITOR_PRIVATE_H

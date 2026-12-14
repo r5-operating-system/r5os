@@ -16,8 +16,8 @@ class Menu;
 // Looks for Windows on the EFI system partitions and returns the boot options
 // to add: BOOT_OPTION_MENU when Windows is on the disk R5 started from and
 // the menu was not asked for already (row 22 of docs/design/INSTALLER.md:
-// "With Windows on the disk it shows for 5 seconds"). Call once, after
-// console_init().
+// with Windows on the disk it shows, by default for 10 seconds since 14 Dec
+// 2026, R5BootMenu). Call once, after console_init().
 uint32 r5_other_systems_boot_options(uint32 bootOptions);
 
 // Adds one line per other operating system to the main menu (B4, B8),
