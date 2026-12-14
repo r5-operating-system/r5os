@@ -8,4 +8,4 @@ The pebble is the generator's PNG from `distro/artwork/brand-kit/` at the size i
 
 Screens: Welcome; Check your PC (Secure Boot on, all fine, BitLocker on, still decrypting); Make room; Account; Check and install with its confirmation; Installing; Failed; Restart; no start entry; after a power cut; Remove R5 with its confirmation.
 
-Texts are drafts until the owner approves them. Once approved, this mockup is the specification, as `docs/design/installer-mockup/` is for the installer.
+Approved by the owner on 14 Dec 2026, texts included. This mockup is the specification, as `docs/design/installer-mockup/` is for the installer.
