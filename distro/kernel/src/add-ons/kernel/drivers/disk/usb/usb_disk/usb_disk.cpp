@@ -968,10 +968,9 @@ usb_disk_update_capacity_16(device_lun* lun)
 	// done with is no better.
 	uint32 blockSize = 0;
 	if (result == B_OK
-		&& dataLength >= offsetof(scsi_read_capacity_16_parameter, reserved)) {
-		blockSize = usb_disk_block_size(
-			B_BENDIAN_TO_HOST_INT32(parameter.logical_block_length));
-	}
+		&& dataLength >= offsetof(scsi_read_capacity_16_parameter, reserved))
+		blockSize = usb_disk_block_size(B_BENDIAN_TO_HOST_INT32(
+			parameter.logical_block_length));
 	if (result == B_OK && blockSize == 0)
 		result = B_BAD_DATA;
 	// SPDX-SnippetEnd
