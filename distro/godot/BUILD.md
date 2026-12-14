@@ -40,7 +40,7 @@ godot-g0: exit 0
 It needs the desktop, Lavapipe (QEMU has no GPU for RADV) and a Terminal. Copy `$GODOT_SRC/out` into the guest's home as before and run `~/godot/g1/run-g1.sh` in a Terminal. The `godot-g1:` lines go to `/dev/dprintf` too. It runs four things:
 
 1. `g1_2d.gd` writes 30 frames (`--write-movie`, `--fixed-fps 30`) of flat colours at known places; `g1_check.gd` compares the last frame with those colours, 3 steps of 255 apart at most.
-2. `g1_3d.gd` writes 30 frames of the Forward+ scene: a background colour, an unshaded box, a lit sphere and its shadow from a directional light. It writes where those parts land on the screen to `g1_3d.json`; `g1_check.gd` checks the background and box colours, that the sphere is lit, and that the shadow is darker than lit ground.
+2. `g1_3d.gd` writes 30 frames of the Forward+ scene: a background colour, an unshaded box, a lit sphere and its shadow from a directional light. On the first frame it writes where those parts land on the screen to `g1_3d.json` (in `_initialize()` the camera is not in the scene yet, so every place would be 0,0); `g1_check.gd` checks the background and box colours, that the sphere is lit, and that the shadow is darker than lit ground.
 3. `g1_window.gd` calls the window the way a game does (size, position, maximised, full screen and back, minimised and back), each checked a second later.
 4. Then the script moves the same window from outside with `hey`: it reads the title, sets the frame, minimises and restores it, moves it to workspace 2 and back, and quits it like the close button. Every change prints `godot-g1: window state ...`.
 
@@ -50,6 +50,8 @@ A good run has, among the other lines:
 godot-g1: 2d method forward_plus driver vulkan adapter llvmpipe (...)
 godot-g1: check 2d done ok
 godot-g1: 3d method forward_plus driver vulkan adapter llvmpipe (...)
+godot-g1: 3d points ok viewport 640x360 camera current true {...}
+godot-g1: check 3d centre <r>,<g>,<b>
 godot-g1: check 3d done ok
 godot-g1: window api done ok
 godot-g1: hey title Reply BMessage(B_REPLY): ... "R5 Godot G1 test (DEBUG)"
