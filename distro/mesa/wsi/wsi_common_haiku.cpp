@@ -1462,8 +1462,19 @@ wsi_CreateViewSurfaceRFIVE(VkInstance _instance,
 	BWindow *window = info->view->Window();
 	if (window == NULL)
 		return VK_ERROR_INITIALIZATION_FAILED;
-	if (window->LockWithTimeout(16667) != B_OK)
+	/* Wait for the window as long as it takes, as every BView call does.
+	 * The loader creates this surface on the first query that needs it
+	 * (wsi_unwrap_icd_surface()), and when creating fails it answers
+	 * vkGetPhysicalDeviceSurfaceSupportKHR with "no": a time limit here
+	 * made a window whose thread was busy for a moment, say just after
+	 * it was shown, look like a device that cannot present at all.
+	 * BLooper::Lock() fails only when the window is gone. */
+	if (!window->Lock())
 		return VK_ERROR_INITIALIZATION_FAILED;
+	if (info->view->Window() != window) {
+		window->Unlock();
+		return VK_ERROR_INITIALIZATION_FAILED;
+	}
 
 	void *mem = vk_alloc2(&instance->alloc, allocator, sizeof(struct r5_surface),
 		16, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
