@@ -1880,12 +1880,24 @@ getanswer(res_state res, const querybuf *answer, int anslen, const char *qname,
 			continue;
 		}
 		cp += n;			/* name */
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 wainohito
+		// SPDX-License-Identifier: MIT
+		if (cp + RRFIXEDSZ > eom) {
+			had_error++;
+			continue;
+		}
 		type = _getshort(cp);
 		cp += INT16SZ;			/* type */
 		class = _getshort(cp);
 		cp += INT16SZ + INT32SZ;	/* class, TTL */
 		n = _getshort(cp);
 		cp += INT16SZ;			/* len */
+		if (n > eom - cp) {
+			had_error++;
+			continue;
+		}
+		// SPDX-SnippetEnd
 		if (class != C_IN) {
 			/* XXX - debug? syslog? */
 			cp += n;
@@ -1974,6 +1986,14 @@ getanswer(res_state res, const querybuf *answer, int anslen, const char *qname,
 			cp += n;
 			break;
 		case T_SRV:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 wainohito
+			// SPDX-License-Identifier: MIT
+			if (n < 3 * INT16SZ) {
+				cp += n;
+				continue;
+			}
+			// SPDX-SnippetEnd
 			/* Add to SRV list. Insertion sort on priority. */
 			pri = _getshort(cp);
 			cp += INT16SZ;

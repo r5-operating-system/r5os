@@ -1047,8 +1047,15 @@ ipv6_datalink_init(net_interface* interface, net_domain* domain,
 		return status;
 
 	ipv6_datalink_protocol* protocol = new(std::nothrow) ipv6_datalink_protocol;
-	if (protocol == NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	if (protocol == NULL) {
+		sStackModule->unregister_device_handler(interface->device,
+			B_NET_FRAME_TYPE(IFT_ETHER, ETHER_TYPE_IPV6));
 		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
 
 	memset(&protocol->hardware_address, 0, sizeof(sockaddr_dl));
 	memset(&protocol->local_address, 0, sizeof(in6_addr));

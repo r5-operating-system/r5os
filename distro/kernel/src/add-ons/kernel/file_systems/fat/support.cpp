@@ -637,12 +637,19 @@ parse_bpb(msdosfsmount* volume, const bootsector* bootsector, bool dos33)
 		INFORM("sectors overflow\n");
 		status = B_BAD_VALUE;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
+	// A volume that claims more sectors than its partition holds is
+	// mounted read-only by fat_volume_init(), not refused. Some devices size the
+	// partition as the whole disk although it starts at sector 63 (a Denon
+	// DN-HD2500 runs 63 sectors past the end).
+	// SPDX-SnippetEnd
 	if (volume->pm_mountp != NULL) {
 		if (static_cast<off_t>(volume->pm_HugeSectors) * volume->pm_BytesPerSec
 			> volume->pm_dev->si_mediasize) {
 			INFORM("sectors past end of vol:  %u sectors on a %" B_PRIdOFF "-byte volume\n",
 				volume->pm_HugeSectors, volume->pm_dev->si_mediasize);
-			status = B_BAD_VALUE;
 		}
 	}
 
@@ -840,7 +847,14 @@ get_nth_fat_entry(msdosfsmount* fatVolume, uint32 cluster, uint32 n)
 			REPORT_ERROR(B_FROM_POSIX_ERROR(status));
 			break;
 		}
-		ASSERT(IS_DATA_CLUSTER(resultCluster));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// The entry comes from the disk: the end of the chain, or on a damaged volume any
+		// number at all. The callers tell a data cluster from the rest.
+		if (!IS_DATA_CLUSTER(resultCluster))
+			break;
+		// SPDX-SnippetEnd
 	}
 
 	return static_cast<uint32>(resultCluster);

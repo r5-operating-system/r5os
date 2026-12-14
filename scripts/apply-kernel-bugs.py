@@ -891,6 +891,36 @@ def install_iommu() -> None:
         raise SystemExit(f"{jam}: iommu SubInclude is not there exactly once")
 
 
+def install_airos_storage() -> None:
+    """Storage fixes from air/OS (airos-works/haiku, jmgasper, MIT) in
+    Haiku files R5 had no copy of yet. THIRD_PARTY_NOTICES.md, "Storage
+    fixes from air/OS", names the commits. Journal.cpp and
+    IOSchedulerSimple.cpp carry these fixes too; install_renku_driver_fixes()
+    copies them."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    files = (
+        "src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp",
+        "headers/private/fs_shell/fssh_api_wrapper.h",
+        "src/add-ons/kernel/file_systems/bfs/Inode.h",
+        "src/add-ons/kernel/file_systems/bfs/Journal.h",
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_fat.c",
+        "src/add-ons/kernel/partitioning_systems/gpt/Header.cpp",
+        "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
+        "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
+        "src/tools/fs_shell/block_cache.cpp",
+        "src/add-ons/kernel/file_systems/packagefs/indices/LastModifiedIndex.cpp",
+        "src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp",
+        "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",
+        "src/add-ons/kernel/file_systems/packagefs/volume/Volume.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/LastModifiedIndex.cpp",
+        "src/system/kernel/device_manager/IOSchedulerSimple.h",
+        # AIROS-STORAGE-FILES
+    )
+    for relative in files:
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "air/OS storage")
+
+
 def install_port_rights_test() -> None:
     """port_rights_test (accounts audit P2, docs/KERNEL.md "Ports"): the
     lead's check of the port rules, in /bin of the regular image like the
@@ -916,6 +946,38 @@ def install_port_rights_test() -> None:
         if count != 1:
             raise SystemExit(f"{path}: {line.strip()!r} appears {count} "
                 "times")
+
+
+def install_airos_kernel() -> None:
+    """Kernel and VM fixes from air/OS (airos-works/haiku, jmgasper, MIT) in
+    Haiku files R5 had no copy of yet. THIRD_PARTY_NOTICES.md, "Kernel and
+    VM fixes from air/OS", names the commits."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    files = (
+        "headers/private/kernel/arch/arm64/arm_registers.h",
+        "headers/private/kernel/arch/x86/arch_thread.h",
+        "headers/private/kernel/vm/VMArea.h",
+        "headers/private/kernel/vm/VMCache.h",
+        "src/system/boot/platform/efi/arch/x86/arch_smp.cpp",
+        "src/system/boot/platform/efi/arch/x86/smp_trampoline.S",
+        "src/system/boot/platform/efi/arch/x86_64/long_smp_trampoline.S",
+        "src/system/kernel/arch/arm64/arch_int.cpp",
+        "src/system/kernel/arch/arm64/arch_thread.cpp",
+        "src/system/kernel/arch/riscv64/arch_thread.cpp",
+        "src/system/kernel/arch/x86/arch_user_debugger.cpp",
+        "src/system/kernel/device_manager/legacy_drivers.cpp",
+        "src/system/kernel/events/event_queue.cpp",
+        "src/system/kernel/events/wait_for_objects.cpp",
+        "src/system/kernel/fs/fifo.cpp",
+        "src/system/kernel/locks/lock.cpp",
+        "src/system/kernel/sem.cpp",
+        "src/system/kernel/vm/VMAnonymousCache.cpp",
+        "src/system/kernel/vm/VMArea.cpp",
+        "src/system/kernel/vm/VMCache.cpp",
+    )
+    for relative in files:
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "air/OS kernel")
 
 
 def install_futex_test() -> None:
@@ -944,6 +1006,29 @@ def install_futex_test() -> None:
                 "times")
 
 
+def install_renku_driver_fixes() -> None:
+    """Haiku files that only carry driver and storage fixes ported from
+    RenkuOS (RenkuOS/Source, MIT), 14 Dec 2026. The fixed lines are SPDX
+    snippets with the author's copyright; THIRD_PARTY_NOTICES.md lists the
+    commits."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "src/add-ons/kernel/bus_managers/usb/Transfer.cpp",
+        "src/add-ons/kernel/busses/usb/xhci_isochronous.h",
+        "src/add-ons/kernel/bus_managers/virtio/VirtioQueue.cpp",
+        "src/add-ons/kernel/busses/virtio/virtio_pci/virtio_pci.cpp",
+        "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_internal.h",
+        "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_quirks.c",
+        "src/add-ons/kernel/file_systems/bfs/Journal.cpp",
+        "src/add-ons/kernel/file_systems/shared/QueryParserUtils.cpp",
+        "src/add-ons/kernel/file_systems/udf/Recognition.cpp",
+        "src/add-ons/kernel/file_systems/udf/Volume.cpp",
+        "src/system/kernel/device_manager/IOSchedulerSimple.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "RenkuOS driver fixes")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -960,8 +1045,11 @@ def main() -> int:
     install_fat()
     install_exfat()
     install_iommu()
+    install_airos_storage()
     install_port_rights_test()
     install_futex_test()
+    install_airos_kernel()
+    install_renku_driver_fixes()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0
