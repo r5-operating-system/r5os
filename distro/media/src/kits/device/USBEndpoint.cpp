@@ -200,7 +200,7 @@ BUSBEndpoint::BulkTransfer(void *data, size_t length) const
 // SPDX-License-Identifier: MIT
 static ssize_t
 timed_transfer(int rawFD, uint32 op, uint32 interface, uint32 endpoint,
-	void *data, size_t length, bigtime_t timeout)
+	void* data, size_t length, bigtime_t timeout)
 {
 	if (length > 0 && data == NULL)
 		return B_BAD_VALUE;
@@ -242,7 +242,7 @@ timed_transfer(int rawFD, uint32 op, uint32 interface, uint32 endpoint,
 
 
 ssize_t
-BUSBEndpoint::InterruptTransfer(void *data, size_t length,
+BUSBEndpoint::InterruptTransfer(void* data, size_t length,
 	bigtime_t timeout) const
 {
 	return timed_transfer(fRawFD, B_USB_RAW_COMMAND_INTERRUPT_TRANSFER_ETC,
@@ -251,7 +251,7 @@ BUSBEndpoint::InterruptTransfer(void *data, size_t length,
 
 
 ssize_t
-BUSBEndpoint::BulkTransfer(void *data, size_t length, bigtime_t timeout) const
+BUSBEndpoint::BulkTransfer(void* data, size_t length, bigtime_t timeout) const
 {
 	return timed_transfer(fRawFD, B_USB_RAW_COMMAND_BULK_TRANSFER_ETC,
 		fInterface->Index(), fIndex, data, length, timeout);

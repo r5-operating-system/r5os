@@ -134,6 +134,12 @@ unsigned char kDevicesMsg[][31] = {
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2010 Haiku, Inc.
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// The table is Haiku's; the two Realtek entries at its end are air/OS's. A
+// snippet cannot sit inside the initializer, so it wraps the whole table.
 static const struct {
 	usb_support_descriptor desc;
 	msgType type, type2, type3;
@@ -288,9 +294,6 @@ static const struct {
 	{{ 0, 0, 0, OPTION_VENDOR, 0xd257}, MSG_OPTION_1},
 	{{ 0, 0, 0, OPTION_VENDOR, 0xd357}, MSG_OPTION_1},
 	{{ 0, 0, 0, ATHEROS_VENDOR, 0x20ff}, MSG_ATHEROS_1},
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	// Realtek Wi-Fi dongles that first show up as a "Driver Storage" CD
 	// (usb-modeswitch-data-20261111).
 	// 0bda:1a2b is Realtek's driver CD ID shared by many chips and brands
@@ -301,9 +304,9 @@ static const struct {
 	// MSG_ZTE_2 send.
 	{{ 0, 0, 0, REALTEK_VENDOR, 0x1a2b}, MSG_ZTE_1, MSG_ZTE_2},
 	{{ 0, 0, 0, REALTEK_VENDOR, 0xa192}, MSG_ZTE_1, MSG_ZTE_2},
-	// SPDX-SnippetEnd
 };
 static uint32 kDevicesCount = sizeof(kDevices) / sizeof(kDevices[0]);
+// SPDX-SnippetEnd
 
 
 typedef struct _my_device {
