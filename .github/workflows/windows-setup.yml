@@ -274,7 +274,7 @@ jobs:
             (Get-FileHash "$($tail.DriveLetter):\test.bin").Hash) |
             Out-File room-hashes.txt
 
-      - name: Make room and the two partitions, write R5 into the first
+      - name: Make room and the two partitions, install R5 and fill recovery
         env:
           MSYS2_ARG_CONV_EXCL: "*"
         run: |
@@ -291,7 +291,17 @@ jobs:
             --install anna "Anna Test" release/r5-os-anyboot-x86_64.iso \
             "$R5_DISK" "$R5_OFFSET" "$R5_SIZE" 2>&1 \
             | grep -v " \.\.\.*$\|^leaving out" | tail -14
-          exit ${PIPESTATUS[1]}
+          result=${PIPESTATUS[1]}
+          if [ $result -ne 0 ]; then exit $result; fi
+          # The recovery partition: the same system, the image's accounts,
+          # no network services, the marker.
+          RECOVERY_OFFSET=$(grep '^RECOVERY_OFFSET=' room.out | cut -d= -f2-)
+          RECOVERY_SIZE=$(grep '^RECOVERY_SIZE=' room.out | cut -d= -f2-)
+          ./build/r5-bfs-copy.exe --recovery \
+            release/r5-os-anyboot-x86_64.iso \
+            "$R5_DISK" "$RECOVERY_OFFSET" "$RECOVERY_SIZE" 2>&1 \
+            | grep -v " \.\.\.*$\|^leaving out" | tail -14
+          exit ${PIPESTATUS[0]}
 
       # The loader on the EFI partition and the start entry, with the
       # firmware's variables as files: a Windows Boot Manager entry first.

@@ -72,6 +72,7 @@
 #include "R5CopyRules.h"
 #include "R5InstallAccount.h"
 #include "R5InstallHash.h"
+#include "R5InstallLayout.h"
 
 
 extern fssh_module_info* modules[];
@@ -362,11 +363,13 @@ struct Install {
 	Install()
 		:
 		active(false),
+		recovery(false),
 		leftOut(0)
 	{
 	}
 
 	bool			active;
+	bool			recovery;	// the recovery partition: no account
 	R5CopyRules		rules;
 	std::string		login;
 	std::string		realName;
@@ -414,7 +417,8 @@ static bool
 is_account_file(const std::string& path)
 {
 	return path == R5_INSTALL_PASSWD_PATH || path == R5_INSTALL_GROUP_PATH
-		|| path == R5_INSTALL_SHADOW_PATH;
+		|| path == R5_INSTALL_SHADOW_PATH
+		|| (sInstall.recovery && path == R5_RECOVERY_SERVICES_PATH);
 }
 
 
@@ -493,8 +497,8 @@ should_copy(const char* path, const struct fssh_stat& st,
 static std::string
 target_name(const std::string& relative, const char* name)
 {
-	if (sInstall.active && relative == R5_INSTALL_USERS_PATH "/"
-			R5_INSTALL_IMAGE_ACCOUNT) {
+	if (sInstall.active && !sInstall.login.empty()
+		&& relative == R5_INSTALL_USERS_PATH "/" R5_INSTALL_IMAGE_ACCOUNT) {
 		return sInstall.login;
 	}
 	return name;
@@ -594,7 +598,7 @@ copy_file_data(const char* sourcePath, const char* targetPath,
 	}
 
 	fssh_status_t error = FSSH_B_OK;
-	if (sInstall.active
+	if (sInstall.active && !sInstall.recovery
 		&& relative_path(sourcePath) == R5_INSTALL_SHADOW_PATH) {
 		std::string text;
 		if (!read_text(sourcePath, text))
@@ -1113,8 +1117,10 @@ check_extras(const char* sourcePath, const char* targetPath, Counts& counts)
 		if (relative == R5_INSTALL_USERS_PATH && name == sInstall.login)
 			name = R5_INSTALL_IMAGE_ACCOUNT;
 		std::string child = relative.empty() ? name : relative + "/" + name;
-		if (child == "system/packages/administrative"
-			|| child == kFirstBootPath) {
+		if (sInstall.recovery ? (child == R5_RECOVERY_KEPT_SERVICES_PATH
+					|| child == R5_RECOVERY_MARKER)
+				: (child == "system/packages/administrative"
+					|| child == kFirstBootPath)) {
 			continue;
 		}
 		std::string source = std::string(sourcePath) + "/" + name;
@@ -1127,6 +1133,132 @@ check_extras(const char* sourcePath, const char* targetPath, Counts& counts)
 		}
 	}
 	_kern_close(dirFD);
+}
+
+
+/*!	_SetUpRecovery() after the copy: the image's accounts, no network
+	services (the installed file kept next to it), the marker.
+*/
+static int
+set_up_recovery()
+{
+	R5Lines passwd;
+	R5Lines group;
+	R5Lines shadow;
+	bool passwdExists;
+	bool groupExists;
+	bool shadowExists;
+	if (!read_lines(R5_INSTALL_PASSWD_PATH, passwd, passwdExists)
+		|| !read_lines(R5_INSTALL_GROUP_PATH, group, groupExists)
+		|| !read_lines(R5_INSTALL_SHADOW_PATH, shadow, shadowExists)) {
+		fprintf(stderr, "the account files cannot be read\n");
+		return 1;
+	}
+	fssh_status_t status = FSSH_B_OK;
+	if (passwdExists) {
+		r5_install_reset_recovery_accounts(passwd, group, shadow);
+		status = write_text(R5_INSTALL_PASSWD_PATH,
+			r5_install_join_lines(passwd), 0644);
+		if (status == FSSH_B_OK && groupExists) {
+			status = write_text(R5_INSTALL_GROUP_PATH,
+				r5_install_join_lines(group), 0644);
+		}
+		if (status == FSSH_B_OK && shadowExists) {
+			std::string text = r5_install_join_lines(shadow);
+			status = write_text(R5_INSTALL_SHADOW_PATH, text, 0600);
+			wipe_string(text);
+		}
+	}
+	wipe_lines(shadow);
+	if (status != FSSH_B_OK) {
+		fprintf(stderr, "the image's accounts: %s\n", fssh_strerror(status));
+		return 1;
+	}
+
+	std::string services = std::string(kTargetMount) + "/"
+		R5_RECOVERY_SERVICES_PATH;
+	std::string kept = std::string(kTargetMount) + "/"
+		R5_RECOVERY_KEPT_SERVICES_PATH;
+	struct fssh_stat st;
+	if (_kern_read_stat(-1, services.c_str(), false, &st, sizeof(st))
+			== FSSH_B_OK) {
+		status = _kern_rename(-1, services.c_str(), -1, kept.c_str());
+	}
+	if (status == FSSH_B_OK) {
+		status = write_text(R5_RECOVERY_SERVICES_PATH,
+			R5_RECOVERY_SERVICES_TEXT, 0644);
+	}
+	if (status == FSSH_B_OK)
+		status = write_text(R5_RECOVERY_MARKER, R5_RECOVERY_MARKER_TEXT, 0644);
+	if (status != FSSH_B_OK) {
+		fprintf(stderr, "the services file or the marker: %s\n",
+			fssh_strerror(status));
+		return 1;
+	}
+	printf("Recovery: the image's accounts, no network services, the "
+		"marker\n");
+	return 0;
+}
+
+
+/*!	What _SetUpRecovery() wrote, read back. */
+static bool
+check_recovery(Counts& counts)
+{
+	R5Lines passwd;
+	R5Lines shadow;
+	bool exists;
+	read_lines(R5_INSTALL_PASSWD_PATH, passwd, exists);
+	read_lines(R5_INSTALL_SHADOW_PATH, shadow, exists);
+	std::string admin;
+	for (size_t i = 0; i < passwd.size(); i++) {
+		std::string home = field(passwd[i], 5);
+		if (home == R5_INSTALL_IMAGE_HOME)
+			admin = field(passwd[i], 0);
+		else if (home == R5_INSTALL_USERS
+			|| home.compare(0, strlen(R5_INSTALL_USERS_PREFIX),
+				R5_INSTALL_USERS_PREFIX) == 0) {
+			problem(counts, R5_INSTALL_PASSWD_PATH,
+				"a person of the medium is still there");
+		}
+	}
+	if (admin != R5_INSTALL_IMAGE_ACCOUNT)
+		problem(counts, R5_INSTALL_PASSWD_PATH, "not the image's account");
+	bool adminFound = false;
+	for (size_t i = 0; i < shadow.size(); i++) {
+		if (field(shadow[i], 0) == admin) {
+			adminFound = true;
+			if (!field(shadow[i], 1).empty()) {
+				problem(counts, R5_INSTALL_SHADOW_PATH,
+					"the image's account has a password");
+			}
+		}
+	}
+	wipe_lines(shadow);
+	if (!adminFound)
+		problem(counts, R5_INSTALL_SHADOW_PATH, "no line of the account");
+
+	std::string text;
+	if (!read_text((std::string(kTargetMount) + "/"
+				R5_RECOVERY_SERVICES_PATH).c_str(), text)
+			|| text != R5_RECOVERY_SERVICES_TEXT) {
+		problem(counts, R5_RECOVERY_SERVICES_PATH, "not the recovery one");
+	}
+	std::string original;
+	if (read_text((std::string(kSourceMount) + "/"
+				R5_RECOVERY_SERVICES_PATH).c_str(), original)
+			&& (!read_text((std::string(kTargetMount) + "/"
+				R5_RECOVERY_KEPT_SERVICES_PATH).c_str(), text)
+				|| text != original)) {
+		problem(counts, R5_RECOVERY_KEPT_SERVICES_PATH,
+			"not the installed file");
+	}
+	if (!read_text((std::string(kTargetMount) + "/" R5_RECOVERY_MARKER)
+				.c_str(), text)
+			|| text != R5_RECOVERY_MARKER_TEXT) {
+		problem(counts, R5_RECOVERY_MARKER, "missing or different");
+	}
+	return counts.problems == 0;
 }
 
 
@@ -1170,8 +1302,10 @@ walk(const char* sourcePath, const char* targetPath, bool fix,
 	std::string relative = relative_path(sourcePath);
 	bool written = sInstall.active && !fix
 		&& (relative == "system/settings/etc"
-			|| relative == R5_INSTALL_USERS_PATH
-			|| relative == "system/packages");
+			|| (sInstall.recovery ? (relative == "system/settings"
+					|| relative == "system/settings/network")
+				: (relative == R5_INSTALL_USERS_PATH
+					|| relative == "system/packages")));
 	bool statDiffers = sourceStat.fssh_st_mode != targetStat.fssh_st_mode
 		|| sourceStat.fssh_st_uid != targetStat.fssh_st_uid
 		|| sourceStat.fssh_st_gid != targetStat.fssh_st_gid
@@ -1378,7 +1512,12 @@ main(int argc, const char* const* argv)
 	// and the finish. The password comes on standard input, never on the
 	// command line.
 	const char* program = argv[0];
-	if (argc > 3 && strcmp(argv[1], "--install") == 0) {
+	if (argc > 1 && strcmp(argv[1], "--recovery") == 0) {
+		sInstall.active = true;
+		sInstall.recovery = true;
+		argc -= 1;
+		argv += 1;
+	} else if (argc > 3 && strcmp(argv[1], "--install") == 0) {
 		sInstall.active = true;
 		sInstall.login = argv[2];
 		sInstall.realName = argv[3];
@@ -1388,16 +1527,16 @@ main(int argc, const char* const* argv)
 
 	bool disk = argc == 5;
 	if (argc != 4 && argc != 5) {
-		fprintf(stderr, "Usage: %s [--install <login> <real name>] "
-			"<source image> <target file> <size in MiB>\n"
-			"       %s [--install <login> <real name>] <source image> "
-			"\\\\.\\PhysicalDriveN <offset> <size>\n"
+		fprintf(stderr, "Usage: %s [--install <login> <real name> | "
+			"--recovery] <source image> <target file> <size in MiB>\n"
+			"       %s [--install <login> <real name> | --recovery] "
+			"<source image> \\\\.\\PhysicalDriveN <offset> <size>\n"
 			"With --install the password is read from standard input.\n",
 			program, program);
 		return 2;
 	}
 
-	if (sInstall.active) {
+	if (sInstall.active && !sInstall.recovery) {
 		if (r5_install_check_login_name(sInstall.login.c_str())
 				!= R5_LOGIN_OK
 			|| !r5_install_valid_real_name(sInstall.realName.c_str())) {
@@ -1464,7 +1603,8 @@ main(int argc, const char* const* argv)
 	if (disk)
 		add_file_restriction(target, targetStart, targetStart + targetSize);
 
-	fssh_status_t error = _kern_initialize_volume("bfs", target, "R5",
+	fssh_status_t error = _kern_initialize_volume("bfs", target,
+		sInstall.recovery ? R5_RECOVERY_VOLUME_NAME : R5_VOLUME_NAME,
 		"block_size 2048");
 	if (error != FSSH_B_OK) {
 		fprintf(stderr, "initializing %s failed: %s\n", target,
@@ -1495,7 +1635,9 @@ main(int argc, const char* const* argv)
 		result = copy_volume(fixCounts);
 	if (result == 0 && fixCounts.problems == 0)
 		result = walk_volumes(true, fixCounts);
-	if (result == 0 && fixCounts.problems == 0 && sInstall.active) {
+	if (result == 0 && fixCounts.problems == 0 && sInstall.recovery)
+		result = set_up_recovery();
+	else if (result == 0 && fixCounts.problems == 0 && sInstall.active) {
 		result = create_account();
 		if (result == 0)
 			result = finish_install();
@@ -1520,7 +1662,10 @@ main(int argc, const char* const* argv)
 	result = walk_volumes(false, counts);
 	if (!indices(sourceDevice, targetDevice, true))
 		counts.problems++;
-	if (sInstall.active && check_install(counts))
+	if (sInstall.recovery && check_recovery(counts))
+		printf("Recovery checked: the image's account without a password, "
+			"no network services, the marker\n");
+	else if (sInstall.active && !sInstall.recovery && check_install(counts))
 		printf("Account %s checked: its password matches its hash\n",
 			sInstall.login.c_str());
 	wipe_string(sInstall.password);

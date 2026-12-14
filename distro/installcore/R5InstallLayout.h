@@ -35,6 +35,19 @@
 /*!	The volume name of R5's partition (WorkerThread.cpp, kR5VolumeName). */
 #define R5_VOLUME_NAME					"R5"
 
+/*!	What the recovery partition gets besides the system
+	(WorkerThread::_SetUpRecovery()): net_server's services file that starts
+	nothing, the installed one kept next to it, and the marker
+	R5_RECOVERY_MARKER that makes it start Recovery instead of Sign in.
+*/
+#define R5_RECOVERY_SERVICES_PATH		"system/settings/network/services"
+#define R5_RECOVERY_KEPT_SERVICES_PATH \
+	"system/settings/network/services.r5-installed"
+#define R5_RECOVERY_SERVICES_TEXT \
+	"# Recovery mode: no network services " \
+	"(docs/design/INSTALLER.md, section 16).\n"
+#define R5_RECOVERY_MARKER_TEXT			"R5 Operating System recovery partition\n"
+
 /*!	Every partition starts and ends on 1 MiB. */
 static const int64_t kR5InstallAlignment = 1024LL * 1024;
 
