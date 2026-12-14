@@ -31,6 +31,38 @@ extern const char *__progname;
 static const char *sProgramName = __progname;
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The first change a media node refused. The nodes refuse a change from a
+// person whose desktop is not shown (B_NOT_ALLOWED): setvolume then says
+// so, and does not print or show a state that did not happen.
+static status_t sChangeStatus = B_OK;
+
+
+static void
+changeValue(BParameter* parameter, const void* value, size_t size)
+{
+	status_t status = parameter->SetValue(value, size, system_time());
+	if (status != B_OK && sChangeStatus == B_OK)
+		sChangeStatus = status;
+}
+
+
+static int
+changeFailed()
+{
+	if (sChangeStatus == B_OK)
+		return 0;
+	fprintf(stderr, "%s: cannot change the sound: %s%s
+", sProgramName,
+		strerror(sChangeStatus), sChangeStatus == B_NOT_ALLOWED
+			? " (only the desktop on screen can change it)" : "");
+	return 1;
+}
+// SPDX-SnippetEnd
+
+
 // without parameters to get the actual mute status
 int
 handleMute(BParameter *muteParameter, int mute = 2, bool toggle = false) {
@@ -40,8 +72,12 @@ handleMute(BParameter *muteParameter, int mute = 2, bool toggle = false) {
 	muteParameter->GetValue(&muted, &size, &lastChange);
 	if (toggle)
 		mute = 1 - muted;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (muted != mute && mute < 2)
-		muteParameter->SetValue(&mute, sizeof(int32), system_time());
+		changeValue(muteParameter, &mute, sizeof(int32));
+// SPDX-SnippetEnd
 	return muted;
 }
 
@@ -73,6 +109,23 @@ showVolume(BContinuousParameter* gain, BParameter* muteParameter)
 	message.AddBool("muted", muted != 0);
 	message.AddFloat("gain", volume);
 	show_osd_level(message);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// After -m, -u or -t: the state the mixer has now, printed and shown alike
+// (the level and the text never disagree), or the error if it refused.
+static int
+finishMuteChange(BContinuousParameter* gain, BParameter* muteParameter)
+{
+	if (changeFailed())
+		return 1;
+	showVolume(gain, muteParameter);
+	printf("%s\n", handleMute(muteParameter) != 0 ? "Muted" : "Unmuted");
+	return 0;
 }
 // SPDX-SnippetEnd
 
@@ -144,9 +197,11 @@ toggleMicrophone(BMediaRoster* roster)
 		return 1;
 	}
 	int32 mute = muted != 0 ? 0 : 1;
-	for (int32 i = 0; i < mutes.CountItems(); i++) {
-		((BParameter*)mutes.ItemAt(i))->SetValue(&mute, sizeof(mute),
-			system_time());
+	for (int32 i = 0; i < mutes.CountItems(); i++)
+		changeValue((BParameter*)mutes.ItemAt(i), &mute, sizeof(mute));
+	if (changeFailed()) {
+		delete web;
+		return 1;
 	}
 
 	// The state the driver has now, for the text and the level alike: a
@@ -243,36 +298,24 @@ main(int argc, char **argv)
 		if (strcmp(argv[1], "-m") == 0 || strcmp(argv[1], "--mute") == 0) {
 			handleMute(mute, 1);
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			showVolume(gain, mute);
+			return finishMuteChange(gain, mute);
 // SPDX-SnippetEnd
-			printf("Muted\n");
-			return 0;
 		} else if (strcmp(argv[1], "-u") == 0 || strcmp(argv[1], "--unmute") == 0) {
 			handleMute(mute, 0);
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			showVolume(gain, mute);
+			return finishMuteChange(gain, mute);
 // SPDX-SnippetEnd
-			printf("Unmuted\n");
-			return 0;
 		} else if (strcmp(argv[1], "-t") == 0 || strcmp(argv[1], "--togglemute") == 0) {
-			int32 muted = handleMute(mute, 0, true);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
-			showVolume(gain, mute);
-// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// handleMute() returns the state before the toggle; print the
-			// new one, as the level on screen shows it
-			printf("%s\n", muted ? "Unmuted" : "Muted");
+			handleMute(mute, 0, true);
+			return finishMuteChange(gain, mute);
 // SPDX-SnippetEnd
-			return 0;
 		} else {
 			if (strcmp(argv[1], "-i") == 0 || strcmp(argv[1], "-d") == 0
 				|| strcmp(argv[1], "--increase") == 0 || strcmp(argv[1], "--decrease") == 0) {
@@ -330,7 +373,15 @@ main(int argc, char **argv)
 			else if (volume < gain->MinValue())
 				volume = gain->MinValue();
 
-			gain->SetValue(&volume, sizeof(volume), system_time());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			changeValue(gain, &volume, sizeof(volume));
+			if (changeFailed()) {
+				delete web;
+				return 1;
+			}
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT

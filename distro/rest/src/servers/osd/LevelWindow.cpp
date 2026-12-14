@@ -110,10 +110,8 @@ LevelWindow::_ShowLevel(const BMessage* message)
 	fView->SetLevel(message);
 	_FitToLevel();
 
-	// Drawn again once shown: the composited desktop keeps a hidden
-	// window's last picture, and a view invalidated while its window was
-	// hidden showed that picture again (14 Dec 2026, QEMU: "Microphone on"
-	// after setvolume -M muted it, the old bar after setvolume -t).
+	// Drawn again once shown, so a window that was hidden never shows its
+	// last picture first.
 	if (IsHidden())
 		Show();
 	fView->Invalidate();
