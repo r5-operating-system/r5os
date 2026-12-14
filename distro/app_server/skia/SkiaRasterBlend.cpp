@@ -119,7 +119,7 @@ to_srgb_pow(float l)
 	input, even where powf() is not perfectly monotonic.
 */
 struct Srgb {
-	static constexpr float	kNear = 4.0e-6f;
+	static constexpr float	kNear = 0.000004f;
 
 	float	bound[257];
 	uint8	start[4097];
@@ -875,6 +875,8 @@ over_span_avx(uint8* row, const uint8* coverRow, int32 count, const I4& s)
 	}
 	return i;
 }
+
+
 #endif
 
 
