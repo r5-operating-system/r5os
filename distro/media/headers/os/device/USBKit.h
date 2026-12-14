@@ -371,10 +371,10 @@ public:
 		// after timeout is cancelled and B_TIMED_OUT is returned. Errors
 		// are specific (B_DEV_STALLED, B_CANCELED, ...), and an older
 		// usb_raw driver gives B_NOT_SUPPORTED.
-		ssize_t						InterruptTransfer(void *data,
+		ssize_t						InterruptTransfer(void* data,
 										size_t length,
 										bigtime_t timeout) const;
-		ssize_t						BulkTransfer(void *data,
+		ssize_t						BulkTransfer(void* data,
 										size_t length,
 										bigtime_t timeout) const;
 		// SPDX-SnippetEnd

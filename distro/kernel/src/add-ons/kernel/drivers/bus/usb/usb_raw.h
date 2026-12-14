@@ -38,15 +38,6 @@ typedef enum {
 	B_USB_RAW_COMMAND_INTERRUPT_TRANSFER,
 	B_USB_RAW_COMMAND_BULK_TRANSFER,
 	B_USB_RAW_COMMAND_ISOCHRONOUS_TRANSFER,
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	// Bulk and interrupt transfers that give up after transfer_etc.timeout:
-	// the transfer is then cancelled and its status is
-	// B_USB_RAW_STATUS_TIMEOUT. An older driver answers B_DEV_INVALID_IOCTL.
-	B_USB_RAW_COMMAND_INTERRUPT_TRANSFER_ETC,
-	B_USB_RAW_COMMAND_BULK_TRANSFER_ETC,
-	// SPDX-SnippetEnd
 
 	// A continuous isochronous IN stream: the driver keeps several transfers
 	// queued at all times and collects what arrives, so that no service
@@ -59,6 +50,20 @@ typedef enum {
 	B_USB_RAW_COMMAND_ISOCHRONOUS_STREAM_STOP
 	// SPDX-SnippetEnd
 } usb_raw_command_id;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// Bulk and interrupt transfers that give up after transfer_etc.timeout: the
+// transfer is then cancelled and its status is B_USB_RAW_STATUS_TIMEOUT. An
+// older driver answers B_DEV_INVALID_IOCTL. They follow the transfer commands
+// (as in air/OS, where they are in the list above).
+enum {
+	B_USB_RAW_COMMAND_INTERRUPT_TRANSFER_ETC
+		= B_USB_RAW_COMMAND_ISOCHRONOUS_TRANSFER + 1,
+	B_USB_RAW_COMMAND_BULK_TRANSFER_ETC
+};
+// SPDX-SnippetEnd
 
 
 // What B_USB_RAW_COMMAND_ISOCHRONOUS_STREAM_READ returns is a sequence of
