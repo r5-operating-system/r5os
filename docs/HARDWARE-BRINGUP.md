@@ -43,6 +43,8 @@ For the AMD IOMMU (#4719) the start cannot be traced (the driver is built into t
 
 For USB on Thunderbolt 3 ports (#5261) `scripts/hw-trace/capture-usb-tb.sh` saves the xHCI registers and every PORTSC from debugfs, the ACPI tables, and the Thunderbolt state, then rebinds the Thunderbolt xHCI with the stick attached (the controller reset that R5 does at boot) with the xHCI debug messages on and an mmiotrace. Boot the live system with `copytoram`, because its own stick is on that controller.
 
+For the laptop groups of the air/OS work (sleep, Intel laptops, touchpads, audio, Bluetooth LE) one stick runs every capture with one command on either laptop: `scripts/hw-trace/make-laptop-stick.sh` builds it, `capture-laptop.sh` runs as `laptop.sh`, and `read-laptop-capture.py` turns the result into one reference file per group. The plan and what each step records: `docs/design/AIROS-HW-CAPTURE.md`.
+
 ## Decode
 
 The headers come from the Linux tag the trace was made with, for example v6.12:
