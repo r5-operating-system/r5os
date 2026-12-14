@@ -19,6 +19,9 @@ NEW_DIRECTORIES = (
     "src/apps/recovery",
     # air/OS def4410: the _FORTIFY_SOURCE wrappers
     "headers/posix/fortify",
+
+    # air/OS e665313: the VirtIO serial driver
+    "src/add-ons/kernel/drivers/misc/virtio_console",
 )
 
 

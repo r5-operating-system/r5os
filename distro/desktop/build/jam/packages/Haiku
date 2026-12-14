@@ -157,6 +157,15 @@ AddNewDriversToPackage disk virtual :
 AddNewDriversToPackage graphics :
 	virtio_gpu
 	;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 jmgasper
+# SPDX-License-Identifier: MIT
+# air/OS e665313: the ports of a VirtIO serial device
+# (/dev/misc/virtio_ports/<name>)
+AddNewDriversToPackage misc :
+	virtio_console
+	;
+# SPDX-SnippetEnd
 AddNewDriversToPackage power
 	: $(SYSTEM_ADD_ONS_DRIVERS_POWER) ;
 AddNewDriversToPackage sensor
