@@ -691,6 +691,8 @@ def install_efi_runtime() -> None:
         # the boot counter R5BootTry (docs/BOOT-TRY.md): loader, efi_vars,
         # sudo_server
         "headers/private/drivers/r5_boot_try.h",
+        # the boot menu settings R5BootMenu (docs/design/INSTALLER.md, 18)
+        "headers/private/drivers/r5_boot_menu.h",
         "headers/private/kernel/boot/r5_efi_runtime.h",
         "src/system/boot/platform/efi/Jamfile",
         "src/system/boot/platform/efi/cpu.cpp",
