@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 #
-# Step G6 (docs/design/GODOT.md): a game made elsewhere. Exports one of
-# Godot's own demo games, "Platformer 3D", to a .pck with a Godot editor
+# Step G6 (docs/design/GODOT.md): a game made elsewhere. Exports two of
+# Godot's own demo games, "Platformer 3D" and "Dodge the Creeps", to .pck
+# files with a Godot editor
 # for Linux, the way a developer on Linux or Windows would, and puts it next
 # to the G6 test in $GODOT_SRC/out/g6. Run it in WSL after
 # scripts/build-godot.sh; distro/godot/BUILD.md, "Step G6 test", says how.
@@ -23,13 +24,18 @@ GODOT_JOBS="${GODOT_JOBS:-$(nproc)}"
 # shellcheck source=/dev/null
 . "$ROOT/distro/godot/godot-r5.ref"
 
-# The demo: godotengine/godot-demo-projects (MIT, Godot Engine
-# contributors), 3d/platformer, with the MIT virtual joystick add-on by
-# Marco F. It draws with Forward+ (Vulkan) and uses Jolt Physics. Only used
-# for this test, not shipped.
+# The demos: godotengine/godot-demo-projects at one commit. Only used for
+# this test, not shipped.
+# 3d/platformer: MIT (the repository's LICENSE.md, Godot Engine
+#   contributors), with the virtual joystick add-on by Marco F (MIT). Draws
+#   with Forward+ (Vulkan) and uses Jolt Physics.
+# 2d/dodge_the_creeps: code MIT (KidsCanCode, its LICENSE); images CC0
+#   (Kenney, "Abstract Platformer"); music CC-BY 3.0 (HorrorPen, "House In
+#   a Forest Loop"); font OFL 1.1 (Xolonium, Severin Meyer). Draws with the
+#   Compatibility renderer (OpenGL, step G5).
 DEMO_URL=https://github.com/godotengine/godot-demo-projects.git
 DEMO_COMMIT=64e8cd6dd1495acf1dfa1461d632b9b18abeab0e
-DEMO_PATH=3d/platformer
+DEMO_GAMES="3d/platformer:platformer 2d/dodge_the_creeps:dodge_the_creeps"
 
 VENV="$GODOT_SRC/venv"
 if [ ! -x "$VENV/bin/scons" ]; then
@@ -41,7 +47,7 @@ fi
 # state or generated files.
 fetch() { # <dir> <url> <commit>
 	if [ ! -d "$1/.git" ]; then
-		rm -rf "$1"
+		rm -rf "${1:?}"
 		git init -q "$1"
 		git -C "$1" remote add origin "$2"
 	fi
@@ -81,28 +87,42 @@ echo "editor: $("$EDITOR" --headless --version 2>&1 | tail -1)"
 # sparse checkout, whose other files are not even fetched.
 DEMOS="$GODOT_SRC/godot-demo-projects"
 if [ ! -d "$DEMOS/.git" ]; then
-	rm -rf "$DEMOS"
+	rm -rf "${DEMOS:?}"
 	git init -q "$DEMOS"
 	git -C "$DEMOS" remote add origin "$DEMO_URL"
 	git -C "$DEMOS" config remote.origin.partialclonefilter blob:none
 	git -C "$DEMOS" config remote.origin.promisor true
 fi
-git -C "$DEMOS" sparse-checkout set --cone "$DEMO_PATH"
+# shellcheck disable=SC2046
+git -C "$DEMOS" sparse-checkout set --cone $(for g in $DEMO_GAMES; do echo "${g%%:*}"; done)
 if [ "$(git -C "$DEMOS" rev-parse -q --verify HEAD 2>/dev/null || true)" != "$DEMO_COMMIT" ]; then
 	git -C "$DEMOS" fetch -q --depth 1 --filter=blob:none origin "$DEMO_COMMIT"
 	git -C "$DEMOS" -c advice.detachedHead=false checkout -q --force FETCH_HEAD
 fi
-if [ "$(git -C "$DEMOS" rev-parse HEAD)" != "$DEMO_COMMIT" ] || [ ! -f "$DEMOS/$DEMO_PATH/project.godot" ]; then
-	echo "$DEMOS is not at $DEMO_COMMIT with $DEMO_PATH" >&2
+if [ "$(git -C "$DEMOS" rev-parse HEAD)" != "$DEMO_COMMIT" ]; then
+	echo "$DEMOS is not at $DEMO_COMMIT" >&2
 	exit 1
 fi
 
-# The game is exported from a copy, so the checkout stays as fetched. The
+OUT="$GODOT_SRC/out/g6"
+mkdir -p "$OUT"
+cp "$DEMOS/LICENSE.md" "$OUT/godot-demo-projects-LICENSE.md"
+
+# Each game is exported from a copy, so the checkout stays as fetched. The
 # preset is the one Godot's editor writes for "Linux" with "Export PCK/ZIP".
-WORK="$GODOT_SRC/g6-export"
-rm -rf "$WORK"
-cp -r "$DEMOS/$DEMO_PATH" "$WORK"
-cat >"$WORK/export_presets.cfg" <<'EOF'
+# Godot 4 imports the assets first (--import), then exports the pack only:
+# no export template is needed for that (editor_node.cpp, pack_only).
+for g in $DEMO_GAMES; do
+	path="${g%%:*}"
+	name="${g#*:}"
+	if [ ! -f "$DEMOS/$path/project.godot" ]; then
+		echo "$DEMOS has no $path at $DEMO_COMMIT" >&2
+		exit 1
+	fi
+	WORK="$GODOT_SRC/g6-export-$name"
+	rm -rf "${WORK:?}"
+	cp -r "$DEMOS/$path" "$WORK"
+	cat >"$WORK/export_presets.cfg" <<'EOF'
 [preset.0]
 
 name="Linux"
@@ -117,21 +137,19 @@ export_path=""
 
 [preset.0.options]
 EOF
-
-OUT="$GODOT_SRC/out/g6"
-mkdir -p "$OUT"
-rm -f "$OUT/platformer.pck"
-# Godot 4 imports the assets first (--import), then exports the pack only:
-# no export template is needed for that (editor_node.cpp, pack_only).
-"$EDITOR" --headless --path "$WORK" --import >"$GODOT_SRC/g6-import.log" 2>&1 || true
-"$EDITOR" --headless --path "$WORK" --export-pack "Linux" "$OUT/platformer.pck" \
-	>"$GODOT_SRC/g6-export.log" 2>&1 || true
-if [ ! -s "$OUT/platformer.pck" ]; then
-	echo "the export failed; logs: $GODOT_SRC/g6-import.log, $GODOT_SRC/g6-export.log" >&2
-	tail -20 "$GODOT_SRC/g6-export.log" >&2
-	exit 1
-fi
-cp "$DEMOS/LICENSE.md" "$OUT/platformer-LICENSE.md"
-cp "$WORK/README.md" "$OUT/platformer-README.md"
-rm -rf "$WORK"
-echo "exported: $OUT/platformer.pck ($(stat -c %s "$OUT/platformer.pck") bytes)"
+	rm -f "${OUT:?}/${name:?}.pck"
+	"$EDITOR" --headless --path "$WORK" --import >"$GODOT_SRC/g6-import-$name.log" 2>&1 || true
+	"$EDITOR" --headless --path "$WORK" --export-pack "Linux" "$OUT/$name.pck" \
+		>"$GODOT_SRC/g6-export-$name.log" 2>&1 || true
+	if [ ! -s "$OUT/$name.pck" ]; then
+		echo "the export of $path failed; logs: $GODOT_SRC/g6-import-$name.log, $GODOT_SRC/g6-export-$name.log" >&2
+		tail -20 "$GODOT_SRC/g6-export-$name.log" >&2
+		exit 1
+	fi
+	cp "$WORK/README.md" "$OUT/$name-README.md"
+	if [ -f "$WORK/LICENSE" ]; then
+		cp "$WORK/LICENSE" "$OUT/$name-LICENSE"
+	fi
+	rm -rf "${WORK:?}"
+	echo "exported: $OUT/$name.pck ($(stat -c %s "$OUT/$name.pck") bytes)"
+done

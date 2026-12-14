@@ -100,7 +100,12 @@ Only by ear and by hand, on hardware: the sound itself and its delay, another ou
 
 ## Step G6 test (QEMU, on the desktop)
 
-A game made elsewhere: "Platformer 3D", one of Godot's own demo games (`godotengine/godot-demo-projects`, `3d/platformer` at a pinned commit; MIT, Godot Engine contributors, with the MIT virtual joystick add-on by Marco F). It is only used for this test and is not shipped. It draws with Forward+ (Vulkan) and uses Jolt Physics, sound and the keyboard, so it touches steps G0 to G3.
+Games made elsewhere: two of Godot's own demo games (`godotengine/godot-demo-projects` at a pinned commit). They are only used for this test and are not shipped.
+
+| Game | Folder | Renderer | Licences |
+|---|---|---|---|
+| Platformer 3D | `3d/platformer` | Forward+ (Vulkan), Jolt Physics | MIT (the repository's licence, Godot Engine contributors); the virtual joystick add-on in `touch_screen_ui/virtual_joystick` is MIT (Marco F). No other licence files in the folder. |
+| Dodge the Creeps | `2d/dodge_the_creeps` | Compatibility (OpenGL, step G5) | Code MIT (KidsCanCode, its `LICENSE`); `art/` images CC0 (Kenney, "Abstract Platformer"); `art/House In a Forest Loop.ogg` CC-BY 3.0 (HorrorPen); `fonts/` OFL 1.1 (Xolonium, Severin Meyer, `fonts/LICENSE.txt`) |
 
 After `scripts/build-godot.sh`, run in WSL:
 
@@ -108,13 +113,24 @@ After `scripts/build-godot.sh`, run in WSL:
 scripts/godot-g6-export.sh
 ```
 
-It builds a headless Godot editor for Linux from the same godot-r5 commit, in a checkout of its own (`$GODOT_SRC/godot-r5-linux-editor`, built once per commit; Godot's Linux build loads its system libraries at run time, so it needs no development packages). It fetches only the demo's folder (a sparse checkout, about 4 MB), imports it and exports it with `--export-pack "Linux"`, as "Export PCK/ZIP" does in the editor; a pack needs no export template. The result is `$GODOT_SRC/out/g6/platformer.pck`, with the licence and the demo's readme.
+It builds a headless Godot editor for Linux from the same godot-r5 commit, in a checkout of its own (`$GODOT_SRC/godot-r5-linux-editor`, built once per commit; Godot's Linux build loads its system libraries at run time, so it needs no development packages). It fetches only the two demo folders (a sparse checkout), imports each and exports it with `--export-pack "Linux"`, as "Export PCK/ZIP" does in the editor; a pack needs no export template. The results are `platformer.pck` and `dodge_the_creeps.pck` in `$GODOT_SRC/out/g6`, with the licences and readmes.
 
-In the guest, `~/godot/g6/run-g6.sh` writes an `override.cfg` next to the pack (Godot reads that file for a `--main-pack`, `ProjectSettings::_setup()`), which adds `g6_watch.gd` as an autoload, so the game itself is unchanged. It then runs the template with `--main-pack`. On the host, `scripts/godot-g2-drive.py --prefix godot-g6 <serial-log> <qmp-socket> <shot-folder>` presses the keys and takes the screendumps, with the same QEMU setup as G2. The watcher checks:
+In the guest, `~/godot/g6/run-g6.sh platformer` or `run-g6.sh dodge` writes an `override.cfg` next to the packs (Godot reads that file for a `--main-pack`, `ProjectSettings::_setup()`), which adds that game's watcher (`g6_platformer.gd`, `g6_dodge.gd`) as an autoload, so the game itself is unchanged. It then runs the template with `--main-pack`. On the host, `scripts/godot-g2-drive.py --prefix godot-g6 <serial-log> <qmp-socket> <shot-folder>` presses the keys and takes the screendumps, with the same QEMU setup as G2; start it once per game. Every line starts with `godot-g6: <game>`.
 
-- the game loads (`godot-g6: loaded ok`) and prints its renderer, driver, window, physics engine and frame rate;
-- the robot lands on the stage (`on floor ok`, Jolt Physics), screendump `g6-start.png`;
-- the up arrow held for 1.5 seconds walks it (`move ok`), screendump `g6-moved.png`;
-- space makes it jump (`jump ok`).
+Platformer 3D, on its own renderer:
 
-The last lines are `godot-g6: done ok` and `godot-g6: exit 0`. When Godot ends another way, `run-g6.sh` prints the end of its output as `godot-g6: log ...` lines.
+- `loaded ok`, then a line with the renderer (`forward_plus`), driver (`vulkan`), window, physics engine (`Jolt Physics`) and frame rate;
+- `on floor ok`: the robot lands on the stage;
+- `drawn ok`: the window read back has at least 16 colours (not one flat colour), and the square around the robot, where the camera shows it, is not one flat colour; screendump `g6-platformer-title.png`;
+- `move ok`: the up arrow held for 1.5 seconds walks the robot; screendump `g6-platformer-playing.png`;
+- `jump ok`: space makes it jump; `drawn ok` again after it lands;
+- a game controller is not tested: QEMU cannot send one, so that waits for hardware.
+
+Dodge the Creeps asks for the Compatibility renderer, which comes with step G5 (#5511). Until that is merged, run it on Vulkan with `GODOT_ARGS="--rendering-method forward_plus --rendering-driver vulkan" ~/godot/g6/run-g6.sh dodge`; after it, without `GODOT_ARGS`.
+
+- `loaded ok` with the renderer line; `title ok` and `drawn ok` (the title screen has at least 4 colours), screendump `g6-dodge-title.png`;
+- `start ok`: Enter starts the game; `mobs and score ok`;
+- `move ok`: the right arrow moves the player; `player drawn ok`: the square around the player is not one flat colour; screendump `g6-dodge-playing.png`;
+- `game over seen` within 60 seconds (screendump `g6-dodge-game-over.png`) is reported but not required, because the mobs are random.
+
+Each run ends with `godot-g6: <game> done ok` and `godot-g6: <game> exit 0`. When Godot ends another way, `run-g6.sh` prints the end of its output as `godot-g6: <game> log ...` lines.
