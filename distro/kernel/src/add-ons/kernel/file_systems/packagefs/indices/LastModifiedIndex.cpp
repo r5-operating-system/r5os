@@ -160,13 +160,17 @@ public:
 // #pragma mark - LastModifiedIndex
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 LastModifiedIndex::LastModifiedIndex()
 	:
-	Index(),
+	Index(true),
 	fNodes(NULL),
 	fIteratorsToUpdate(NULL)
 {
 }
+// SPDX-SnippetEnd
 
 
 LastModifiedIndex::~LastModifiedIndex()
@@ -193,12 +197,21 @@ LastModifiedIndex::Init(Volume* volume)
 	if (error != B_OK)
 		return error;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The nodes are added when the index is built, but live queries need
+	// to hear of changes from the start.
 	fVolume->AddNodeListener(this, NULL);
+	// SPDX-SnippetEnd
 
-	fNodes = new(std::nothrow) NodeTree;
 	fIteratorsToUpdate = new(std::nothrow) IteratorList;
-	if (fNodes == NULL || fIteratorsToUpdate == NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (fIteratorsToUpdate == NULL)
 		return B_NO_MEMORY;
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -207,24 +220,41 @@ LastModifiedIndex::Init(Volume* volume)
 int32
 LastModifiedIndex::CountEntries() const
 {
-	return fNodes->CountItems();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	return IsBuilt() ? fNodes->CountItems() : fVolume->CountIndexedNodes();
+	// SPDX-SnippetEnd
 }
 
 
 void
 LastModifiedIndex::NodeAdded(Node* node)
 {
-	fNodes->Insert(node);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (IsBuilt())
+		fNodes->Insert(node);
+	// SPDX-SnippetEnd
 }
 
 
 void
 LastModifiedIndex::NodeRemoved(Node* node)
 {
-	fNodes->Remove(node, node);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (IsBuilt())
+		fNodes->Remove(node, node);
+	// SPDX-SnippetEnd
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 void
 LastModifiedIndex::NodeChanged(Node* node, uint32 statFields,
 	const OldNodeAttributes& oldAttributes)
@@ -232,14 +262,20 @@ LastModifiedIndex::NodeChanged(Node* node, uint32 statFields,
 	IteratorList iterators;
 	iterators.TakeFrom(fIteratorsToUpdate);
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	int64 oldLastModified = oldAttributes.ModifiedTime().tv_sec;
 	int64 newLastModified = node->ModifiedTime().tv_sec;
-	// SPDX-SnippetEnd
 	if (newLastModified == oldLastModified)
 		return;
+
+	if (!IsBuilt()) {
+		// There is no tree to update, but live queries still need to know.
+		if (node->IsIndexed()) {
+			fVolume->UpdateLiveQueries(node, Name(), Type(),
+				(const uint8*)&oldLastModified, sizeof(oldLastModified),
+				(const uint8*)&newLastModified, sizeof(newLastModified));
+		}
+		return;
+	}
 
 	NodeTree::Iterator nodeIterator;
 	Node** foundNode = fNodes->Find(
@@ -275,6 +311,32 @@ LastModifiedIndex::NodeChanged(Node* node, uint32 statFields,
 		(const uint8*)&oldLastModified, sizeof(oldLastModified),
 		(const uint8*)&newLastModified, sizeof(newLastModified));
 }
+
+
+status_t
+LastModifiedIndex::InternalBuild()
+{
+	NodeTree* nodes = new(std::nothrow) NodeTree;
+	if (nodes == NULL)
+		return B_NO_MEMORY;
+
+	for (NodeIDHashTable::Iterator it = fVolume->GetNodeIterator();
+			Node* node = it.Next();) {
+		if (!node->IsIndexed())
+			continue;
+
+		status_t error = nodes->Insert(node);
+		if (error != B_OK) {
+			delete nodes;
+			return error;
+		}
+	}
+
+	delete fNodes;
+	fNodes = nodes;
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 AbstractIndexIterator*
