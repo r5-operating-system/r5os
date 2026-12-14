@@ -17,6 +17,11 @@ SOURCE = pathlib.Path(__file__).resolve().parents[1] / "distro" / "rest"
 # other folder must already be in the Haiku tree.
 NEW_DIRECTORIES = (
     "src/apps/recovery",
+    # air/OS def4410: the _FORTIFY_SOURCE wrappers
+    "headers/posix/fortify",
+
+    # air/OS e665313: the VirtIO serial driver
+    "src/add-ons/kernel/drivers/misc/virtio_console",
 )
 
 
