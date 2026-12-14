@@ -5,9 +5,10 @@
  * M12: the SkSL of the R5 shaders (docs/APP-SERVER-GPU-DRAWING.md,
  * part 4, "The same blending as Painter").
  *
- * kR5BlendSkSL does, per pixel, what the drawing_modes headers of Painter do: it
- * reads the destination (a copy of the target under the drawing), the
- * coverage Skia computed for the shape, and the source (the pattern's
+ * The R5 blend shader (kR5BlendHead and the pieces after it) does, per
+ * pixel, what the drawing_modes headers of Painter do: it reads the
+ * destination (a copy of the target under the drawing), the coverage Skia
+ * computed for the shape, and the source (the pattern's
  * high or low colour, or a colour per pixel from a gradient or a bitmap),
  * and writes Haiku's integer result. A Skia blender gets one source colour
  * only; Haiku's formulas need the colour, its alpha and the coverage, so
@@ -33,7 +34,18 @@ enum {
 };
 
 
-static const char* kR5BlendSkSL = R"SKSL(
+/*!	14 Dec 2026 (performance audit P1): kR5BlendSkSL was one shader of
+	every mode, compOp, special and sampling, with blendPixel() inlined
+	four times; on some drivers one pipeline took seconds to compile. The
+	same text is now cut into the pieces below, and blend_effect() in
+	SkiaPainter.cpp puts four shaders together from them: fills (no
+	special, no Painter sampling, no compOp, no subpixel text), bitmaps
+	(specials and Painter's sampling, no compOp), subpixel text in the
+	solid high colour (B_OP_COPY, B_OP_OVER), and all of it for the rest.
+	Every function is the old one, word for word; a piece that a shader
+	never reaches is a stub, so a pixel comes out as before.
+*/
+static const char* kR5BlendHead = R"SKSL(
 uniform shader dstImage;
 uniform shader coverImage;
 uniform shader srcColors;
@@ -136,6 +148,9 @@ int4 alpha16(int4 d, int3 s, int a16, int compositeKind) {
 	return int4(blend16RGB(d.rgb, s, a16), 255);
 }
 
+)SKSL";
+
+static const char* kR5BlendCompOp = R"SKSL(
 // AGG's comp_op_rgba_* (agg_pixfmt_rgba.h) as Painter's AggCompOpAdapter
 // applies them to Haiku's straight bytes; base_mask 255, base_shift 8,
 // AGG's own rounding kept (also dst_out's "+ base_shift")
@@ -226,6 +241,15 @@ int4 compOp(int op, int4 d, int4 s, int cov) {
 	return int4((m + s.rgb * d1a + d.rgb * s1a + 255) / 256, alpha);
 }
 
+)SKSL";
+
+static const char* kR5BlendCompOpNone = R"SKSL(
+// not reached: the caller picks this shader only without a compOp
+int4 compOp(int op, int4 d, int4 s, int cov) { return d; }
+
+)SKSL";
+
+static const char* kR5BlendPattern = R"SKSL(
 int brightness(int3 c) { return (308 * c.r + 600 * c.g + 116 * c.b) / 1024; }
 
 float patRow(int y) {
@@ -258,6 +282,9 @@ int4 selectSwap(int4 d, int3 h, int3 l, int cov) {
 	return d;
 }
 
+)SKSL";
+
+static const char* kR5BlendSampling = R"SKSL(
 int4 texel(float x, float y) {
 	return toI(srcColors.eval(float2(x + 0.5, y + 0.5)));
 }
@@ -329,113 +356,146 @@ int4 source(float2 p) {
 	return toI(srcColors.eval(p));
 }
 
-int4 blendPixel(int4 d, int cov, float2 p, float2 px) {
+)SKSL";
+
+static const char* kR5BlendSamplingNone = R"SKSL(
+// sampling 0 only: Skia's own sampling of the source
+int4 source(float2 p) { return toI(srcColors.eval(p)); }
+bool bilinearDirectHit(float2 px) { return false; }
+
+)SKSL";
+
+static const char* kR5BlendSpecial = R"SKSL(
+int4 blendSpecial(int4 d, float2 p) {
 	int4 H = int4(high);
 	int4 L = int4(low);
 	int4 r = d;
-
-	if (special != 0) {
-		int4 c = source(p);
-		if (special == 1) {
-			r = int4(255 - d.rgb, d.a);
-		} else if (special == 2) {
+	int4 c = source(p);
+	if (special == 1) {
+		r = int4(255 - d.rgb, d.a);
+	} else if (special == 2) {
+		r = c;
+	} else if (special == 3) {
+		if (c.bgra != int4(magic))
 			r = c;
-		} else if (special == 3) {
-			if (c.bgra != int4(magic))
-				r = c;
-		} else if (special == 4) {
-			if (c.a != 0)
-				r = c;
-		} else if (special == 5) {
-			if (c.a == 255)
-				r = c;
-			else
-				r = int4(alphaRGB(d.rgb, c.rgb, c.a), d.a);
-		} else if (special == 6) {
-			r = bilinearDirectHit(floor(p)) ? c : int4(c.rgb, d.a);
-		} else if (special == 7) {
-			if (c.a == 255)
-				r = int4(c.rgb, d.a);
-			else
-				r = int4(alphaRGB(d.rgb, c.rgb, c.a), d.a);
-		} else if (special == 8) {
-			int a = blendAlpha;
-			int3 s = (H.rgb * a) / 256;
-			r = int4((d.rgb * (255 - a)) / 256 + s, d.a);
-		}
-		return r;
+	} else if (special == 4) {
+		if (c.a != 0)
+			r = c;
+	} else if (special == 5) {
+		if (c.a == 255)
+			r = c;
+		else
+			r = int4(alphaRGB(d.rgb, c.rgb, c.a), d.a);
+	} else if (special == 6) {
+		r = bilinearDirectHit(floor(p)) ? c : int4(c.rgb, d.a);
+	} else if (special == 7) {
+		if (c.a == 255)
+			r = int4(c.rgb, d.a);
+		else
+			r = int4(alphaRGB(d.rgb, c.rgb, c.a), d.a);
+	} else if (special == 8) {
+		int a = blendAlpha;
+		int3 s = (H.rgb * a) / 256;
+		r = int4((d.rgb * (255 - a)) / 256 + s, d.a);
 	}
+	return r;
+}
 
+)SKSL";
+
+static const char* kR5BlendSpecialNone = R"SKSL(
+// not reached: the caller picks this shader only for special 0
+int4 blendSpecial(int4 d, float2 p) { return d; }
+
+)SKSL";
+
+static const char* kR5BlendPatternPixel = R"SKSL(
+int4 blendPattern(int4 d, int cov, float2 px) {
+	int4 H = int4(high);
+	int4 L = int4(low);
+	int4 r = d;
 	bool hi = isHigh(px);
-	if (useColors == 0) {
-		int4 col = hi ? H : L;
-		int4 rend = solidLow != 0 ? L : H;
-		if (mode == 0) {
-			if (solid != 0)
-				r = over(d, rend.rgb, cov);
-			else if (cov == 255)
-				r = int4(col.rgb, 255);
-			else
-				r = int4(alphaRGB(L.rgb, col.rgb, cov), 255);
-		} else if (mode == 1) {
-			if (hi)
-				r = over(d, H.rgb, cov);
-		} else if (mode == 2) {
-			if (hi)
-				r = over(d, L.rgb, cov);
-		} else if (mode == 3) {
-			if (hi)
-				r = over(d, 255 - d.rgb, cov);
-		} else if (mode == 4) {
-			r = over(d, int3(imin(255, d.r + col.r), imin(255, d.g + col.g),
-				imin(255, d.b + col.b)), cov);
-		} else if (mode == 5) {
-			r = over(d, int3(imax(0, d.r - col.r), imax(0, d.g - col.g),
-				imax(0, d.b - col.b)), cov);
-		} else if (mode == 6) {
-			r = over(d, (d.rgb + col.rgb) / 2, cov);
-		} else if (mode == 7) {
-			if (brightness(col.rgb) < brightness(d.rgb))
-				r = over(d, col.rgb, cov);
-		} else if (mode == 8) {
-			if (brightness(col.rgb) > brightness(d.rgb))
-				r = over(d, col.rgb, cov);
-		} else if (mode == 9) {
-			if (hi)
-				r = selectSwap(d, H.rgb, L.rgb, cov);
-		} else if (mode == 10 && alphaKind >= 4) {
-			// AggCompOpAdapter: the pattern's colour at this pixel
-			r = compOp(alphaKind - 4, d, col, cov);
-		} else if (mode == 10) {
-			int3 c3 = solid != 0 ? rend.rgb : col.rgb;
-			int ca = solid != 0 ? rend.a : col.a;
-			if (alphaKind == 0 || alphaKind == 1) {
-				int a16 = H.a * cov;
-				if (solid != 0 && alphaKind == 0 && cov == 255 && a16 != 65025
-					&& a16 != 0) {
-					int a = a16 / 256;
-					r = int4((d.rgb * (255 - a)) / 256 + (c3 * a) / 256, d.a);
-				} else {
-					r = alpha16(d, c3, a16, alphaKind);
-					if (solid != 0 && alphaKind == 0 && d.a == 0 && H.a < 255)
-						r.a = 0;
-				}
+	int4 col = hi ? H : L;
+	int4 rend = solidLow != 0 ? L : H;
+	if (mode == 0) {
+		if (solid != 0)
+			r = over(d, rend.rgb, cov);
+		else if (cov == 255)
+			r = int4(col.rgb, 255);
+		else
+			r = int4(alphaRGB(L.rgb, col.rgb, cov), 255);
+	} else if (mode == 1) {
+		if (hi)
+			r = over(d, H.rgb, cov);
+	} else if (mode == 2) {
+		if (hi)
+			r = over(d, L.rgb, cov);
+	} else if (mode == 3) {
+		if (hi)
+			r = over(d, 255 - d.rgb, cov);
+	} else if (mode == 4) {
+		r = over(d, int3(imin(255, d.r + col.r), imin(255, d.g + col.g),
+			imin(255, d.b + col.b)), cov);
+	} else if (mode == 5) {
+		r = over(d, int3(imax(0, d.r - col.r), imax(0, d.g - col.g),
+			imax(0, d.b - col.b)), cov);
+	} else if (mode == 6) {
+		r = over(d, (d.rgb + col.rgb) / 2, cov);
+	} else if (mode == 7) {
+		if (brightness(col.rgb) < brightness(d.rgb))
+			r = over(d, col.rgb, cov);
+	} else if (mode == 8) {
+		if (brightness(col.rgb) > brightness(d.rgb))
+			r = over(d, col.rgb, cov);
+	} else if (mode == 9) {
+		if (hi)
+			r = selectSwap(d, H.rgb, L.rgb, cov);
+	} else if (mode == 10 && alphaKind >= 4) {
+		// AggCompOpAdapter: the pattern's colour at this pixel
+		r = compOp(alphaKind - 4, d, col, cov);
+	} else if (mode == 10) {
+		int3 c3 = solid != 0 ? rend.rgb : col.rgb;
+		int ca = solid != 0 ? rend.a : col.a;
+		if (alphaKind == 0 || alphaKind == 1) {
+			int a16 = H.a * cov;
+			if (solid != 0 && alphaKind == 0 && cov == 255 && a16 != 65025
+				&& a16 != 0) {
+				int a = a16 / 256;
+				r = int4((d.rgb * (255 - a)) / 256 + (c3 * a) / 256, d.a);
 			} else {
-				int a16 = ca * cov;
-				if (solid != 0 && alphaKind == 2 && cov == 255 && a16 != 65025
-					&& a16 != 0) {
-					int a = a16 / 256;
-					r = int4((d.rgb * (255 - a)) / 256 + (c3 * a) / 256, d.a);
-				} else {
-					r = alpha16(d, c3, a16, alphaKind == 3 ? 1 : 0);
-					if (solid != 0 && alphaKind == 2 && d.a == 0 && ca < 255)
-						r.a = 0;
-				}
+				r = alpha16(d, c3, a16, alphaKind);
+				if (solid != 0 && alphaKind == 0 && d.a == 0 && H.a < 255)
+					r.a = 0;
+			}
+		} else {
+			int a16 = ca * cov;
+			if (solid != 0 && alphaKind == 2 && cov == 255 && a16 != 65025
+				&& a16 != 0) {
+				int a = a16 / 256;
+				r = int4((d.rgb * (255 - a)) / 256 + (c3 * a) / 256, d.a);
+			} else {
+				r = alpha16(d, c3, a16, alphaKind == 3 ? 1 : 0);
+				if (solid != 0 && alphaKind == 2 && d.a == 0 && ca < 255)
+					r.a = 0;
 			}
 		}
-		return r;
 	}
+	return r;
+}
 
+)SKSL";
+
+static const char* kR5BlendPatternPixelNone = R"SKSL(
+// not reached: the caller picks this shader only for a colour per pixel
+int4 blendPattern(int4 d, int cov, float2 px) { return d; }
+
+)SKSL";
+
+static const char* kR5BlendColorsPixel = R"SKSL(
+int4 blendColors(int4 d, int cov, float2 p) {
+	int4 H = int4(high);
+	int4 L = int4(low);
+	int4 r = d;
 	// a colour per pixel: blend_color_hspan_*()
 	int4 c = source(p);
 	if (mode == 0) {
@@ -479,10 +539,43 @@ int4 blendPixel(int4 d, int cov, float2 p, float2 px) {
 	return r;
 }
 
+)SKSL";
+
+static const char* kR5BlendPixel = R"SKSL(
+int4 blendPixel(int4 d, int cov, float2 p, float2 px) {
+	if (special != 0)
+		return blendSpecial(d, p);
+	if (useColors == 0)
+		return blendPattern(d, cov, px);
+	return blendColors(d, cov, p);
+}
+
+)SKSL";
+
+static const char* kR5BlendLcdAny = R"SKSL(
+int4 lcdChannel(int4 d, int cov, float2 p, float2 px) {
+	return blendPixel(d, cov, p, px);
+}
+
+)SKSL";
+
+static const char* kR5BlendLcdSolid = R"SKSL(
+// blendPixel() for special 0, the solid high colour, B_OP_COPY or
+// B_OP_OVER: both are over(d, H.rgb, cov) there
+int4 lcdChannel(int4 d, int cov, float2 p, float2 px) {
+	return over(d, int4(high).rgb, cov);
+}
+
+)SKSL";
+
+static const char* kR5BlendMainOpen = R"SKSL(
 half4 main(float2 p) {
 	float2 px = floor(p);
 	half4 dstColor = dstImage.eval(p);
 	int4 d = toI(dstColor);
+)SKSL";
+
+static const char* kR5BlendMainLcd = R"SKSL(
 	if (hasCover == 2) {
 		// Skia's subpixel text: black on white, one coverage per channel
 		// (the *SUBPIX forms: each channel blended with its own coverage)
@@ -497,15 +590,24 @@ half4 main(float2 p) {
 		}
 		if (cov3 == int3(0))
 			return dstColor;
-		int4 rr = cov3.r == 0 ? d : blendPixel(d, cov3.r, p, px);
-		int4 rg = cov3.g == 0 ? d : blendPixel(d, cov3.g, p, px);
-		int4 rb = cov3.b == 0 ? d : blendPixel(d, cov3.b, p, px);
+		int4 rr = cov3.r == 0 ? d : lcdChannel(d, cov3.r, p, px);
+		int4 rg = cov3.g == 0 ? d : lcdChannel(d, cov3.g, p, px);
+		int4 rb = cov3.b == 0 ? d : lcdChannel(d, cov3.b, p, px);
 		// 9 Dec 2026: the alpha is green's; a glass pixel (alpha 0) that
 		// stays at alpha 0 keeps its colour (composite())
 		if (d.a == 0 && rg.a == 0)
 			return dstColor;
 		return toH(int4(rr.r, rg.g, rb.b, rg.a));
 	}
+)SKSL";
+
+static const char* kR5BlendMainLcdOnly = R"SKSL(
+	// not reached: the caller picks this shader only for subpixel text
+	return dstColor;
+}
+)SKSL";
+
+static const char* kR5BlendMainGrey = R"SKSL(
 	int cov = 255;
 	if (hasCover != 0) {
 		// the alpha: shapes are drawn white, text in its own colour (so
