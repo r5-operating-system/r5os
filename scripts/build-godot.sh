@@ -7,7 +7,8 @@
 # has the plan; distro/godot/BUILD.md says how to run this.
 #
 # The export template, template_debug: headless (step G0) and with a
-# window drawn with Vulkan (step G1), with input and game controllers (G2).
+# window drawn with Vulkan (step G1), with input and game controllers (G2)
+# and sound (G3).
 #
 # GODOT_SRC   R5's Godot build directory (default /home/nickr/r5os/godot-build):
 #             the checkout, SCons and the output stay there.
@@ -118,6 +119,7 @@ OUT="$GODOT_SRC/out"
 mkdir -p "$OUT"
 cp "$SRC/bin/godot.r5.$GODOT_TARGET.x86_64" "$OUT/"
 cp "$SRC/LICENSE.txt" "$SRC/COPYRIGHT.txt" "$OUT/"
-rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2"
-cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/godot/test/g2" "$OUT/"
+rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3"
+cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/godot/test/g2" \
+	"$ROOT/distro/godot/test/g3" "$OUT/"
 echo "built: $OUT/godot.r5.$GODOT_TARGET.x86_64"
