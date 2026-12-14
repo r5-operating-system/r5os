@@ -150,3 +150,15 @@ Dodge the Creeps, on its own renderer (Compatibility, OpenGL from step G5): `~/g
 - `game over seen` within 60 seconds (screendump `g6-dodge-game-over.png`) is reported but not required, because the mobs are random.
 
 Each run ends with `godot-g6: <game> done ok` and `godot-g6: <game> exit 0`. When Godot ends another way, `run-g6.sh` prints the end of its output as `godot-g6: <game> log ...` lines.
+
+## Step G7 test (hardware, on the desktop)
+
+Godot on the GPU, on the AMD reference machine, from a stick. No host is attached, so the test needs no keys and no serial log: copy the template and the `g1`, `g3`, `g5` and `g7` folders to `~/godot` and run `~/godot/g7/run-g7.sh` in a Terminal. It takes about 15 minutes. Every line starts with `godot-g7:` and goes to the screen, the syslog and `~/godot-g7/g7.log`; `scripts/read-stick-logs.py` copies `~/godot-g7` from the stick afterwards.
+
+1. G1's scenes and window test on the GPU, with G1's pixel checks: `g1 vulkan ok` (Forward+ on RADV) and `g1 opengl3 ok` (Compatibility on Zink). The last frames are kept as `g7-<renderer>-2d.png` and `-3d.png`.
+2. Frame times of G5's scene: Forward+, Mobile and Compatibility at 640x360, 1280x720 and 1920x1080 without v-sync, on the GPU and on the CPU. The CPU runs choose Lavapipe and llvmpipe per program (`VK_ICD_FILENAMES`, `LIBGL_ALWAYS_SOFTWARE=1`, `docs/GPU-ARCHITECTURE.md`), so no extra boot with `gpu false` is needed. Each run checks its adapter: `RADV` on Vulkan and `zink` on OpenGL on the GPU, `llvmpipe` on the CPU. The table goes to `~/godot-g7/g7-table.md` and to the `godot-g7: table` lines.
+3. Present modes, Forward+ at 1280x720: `present fifo ok` keeps to the screen's refresh rate; `present mailbox ok` means the driver offered MAILBOX and Godot ran with it (G5's bench prints the mode Godot got: `present fifo|mailbox|immediate`).
+4. `device lost none`: no log of the run mentions a lost device.
+5. Sound: G3 plays its tone through the speakers, then records from the microphone. Listen for the tone. Its result is printed but not counted, because a microphone depends on the machine's sound driver.
+
+The last line is `godot-g7: done ok`. A controller (step G4) is not part of this script; it needs a person pressing buttons and comes in a test of its own.
