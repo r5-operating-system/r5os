@@ -2997,6 +2997,11 @@ thread_init(kernel_args *args)
 		}
 
 		gCPU[i].running_thread = thread;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		gCPU[i].running_thread_id = thread->id;
+		// SPDX-SnippetEnd
 
 		thread->team = team_get_kernel_team();
 		thread->priority = B_IDLE_PRIORITY;
