@@ -295,6 +295,12 @@ The files are Haiku's (MIT, and NewOS where the file says so). Copyright the aut
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_kernel()` for the ones that are new in `distro/`).
 
+### Robustness from air/OS
+
+Location: `distro/kernel/src/system/kernel/smp.cpp` and `distro/kernel/headers/private/kernel/smp.h` (new R5 copies), `distro/kernel/src/system/kernel/main.cpp`, `distro/kernel/src/system/kernel/shutdown.cpp`.
+
+The files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: the ICI watch `c6b9a44`; the shutdown thread `5ff4cd7`, merged into R5's shutdown hooks (that snippet carries both copyrights). The idea of `48b5d91` (no blocking call in a restart from the kernel debugger) is R5's own line in `arch_cpu.cpp`; no air/OS code. The snippets are MIT. `scripts/apply-kernel-bugs.py` copies the files.
+
 ### I/O request iteration
 
 Location: `distro/kernel/src/system/kernel/device_manager/IORequest.cpp` and `IORequest.h`.
