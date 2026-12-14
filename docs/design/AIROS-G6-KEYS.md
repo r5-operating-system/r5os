@@ -106,3 +106,5 @@ The owner approved the places in `generated/G6-PLEKKEN.md` (local) on 14 Dec 202
 | Icons | `scripts/generate-level-icons.py` writes them into `osd_server.rdef`; `docs/ICONS.md`, "On-screen level icons" |
 
 Limits: `setvolume -M` finds the group by its English name "Input" (Haiku's HD Audio driver); a driver that names it otherwise has no microphone key. The HP driver publishes its keyboard light device on every HP with the WMI BIOS interface, also on a model without a keyboard light; the level then never shows. Only the ThinkPad has a microphone light. Anyone who can send a message to `osd_server` can show a level or switch the microphone light; it cannot change the volume, brightness or the mute.
+
+Later the same day the owner chose one icon per kind: the volume is Haiku's Speaker alone (no arcs; the bar shows how loud) and the same speaker with the cross when muted; the brightness is one sun and the dark sun at 0. The microphone and keyboard light icons stay as approved.
