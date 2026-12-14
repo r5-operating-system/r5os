@@ -977,6 +977,20 @@ TCPEndpoint::ReadData(size_t numBytes, uint32 flags, net_buffer** _buffer)
 	// TODO: add support for urgent data (MSG_OOB)
 
 	while (true) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Ian
+		// SPDX-License-Identifier: MIT
+		if (fState == CLOSED) {
+			// The connection was reset while we waited: hand out what is
+			// still queued, then report the error, as on entry.
+			if (fReceiveQueue.Available() > 0)
+				break;
+			if (socket->error != B_OK)
+				return socket->error;
+			return ENOTCONN;
+		}
+		// SPDX-SnippetEnd
+
 		if (fState == CLOSING || fState == WAIT_FOR_FINISH_ACKNOWLEDGE
 			|| fState == TIME_WAIT) {
 			// ``Connection closing''.
@@ -1033,7 +1047,11 @@ TCPEndpoint::ReadData(size_t numBytes, uint32 flags, net_buffer** _buffer)
 		socket->receive.low_water_mark = 0;
 
 	// if we opened the window, check if we should send a window update
-	if (!clone) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian
+	// SPDX-License-Identifier: MIT
+	if (!clone && fState != CLOSED) {
+	// SPDX-SnippetEnd
 		// Only send if there's less than half the window size remaining.
 		// TODO: This should use fReceiveWindow but that stays constant at present
 		// due to another TODO.
@@ -1258,11 +1276,15 @@ TCPEndpoint::_MarkEstablished()
 status_t
 TCPEndpoint::_WaitForEstablished(MutexLocker &locker, bigtime_t timeout)
 {
-	// TODO: Checking for CLOSED seems correct, but breaks several neon tests.
-	// When investigating this, also have a look at _Close() and _HandleReset().
-	while (fState < ESTABLISHED/* && fState != CLOSED*/) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	while (fState < ESTABLISHED) {
 		if (socket->error != B_OK)
 			return socket->error;
+		if (fState == CLOSED)
+			return ECONNREFUSED;
+	// SPDX-SnippetEnd
 
 		status_t status = _WaitForCondition(fSendCondition, locker, timeout);
 		if (status < B_OK)
@@ -1563,7 +1585,6 @@ TCPEndpoint::_Spawn(TCPEndpoint* parent, tcp_segment_header& segment,
 	// Reset local address, so we don't end up with an invalid address in case of failure
 	(*LocalAddress())->sa_len = 0;
 
-	// TODO: proper error handling!
 	if (ProtocolSocket::Open() != B_OK) {
 		T(Error(this, "opening failed", __LINE__));
 		return DROP;
@@ -1576,10 +1597,18 @@ TCPEndpoint::_Spawn(TCPEndpoint* parent, tcp_segment_header& segment,
 
 	if (fManager->BindChild(this, buffer->destination) != B_OK) {
 		T(Error(this, "binding failed", __LINE__));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
+		fState = CLOSED;
+		T(State(this));
 		return DROP;
 	}
 	if (_PrepareSendPath(buffer->source) != B_OK) {
 		T(Error(this, "prepare send faild", __LINE__));
+		fState = CLOSED;
+		T(State(this));
+		// SPDX-SnippetEnd
 		return DROP;
 	}
 
@@ -1624,8 +1653,16 @@ TCPEndpoint::_ListenReceive(tcp_segment_header& segment, net_buffer* buffer)
 		return DROP;
 	}
 
-	return ((TCPEndpoint *)newSocket->first_protocol)->_Spawn(this,
-		segment, buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	TCPEndpoint* child = (TCPEndpoint*)newSocket->first_protocol;
+	int32 action = child->_Spawn(this, segment, buffer);
+	// Defer set_aborted() until the child lock is released.
+	if (child->State() == CLOSED)
+		gSocketModule->set_aborted(newSocket);
+	return action;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1635,10 +1672,22 @@ TCPEndpoint::_SynchronizeSentReceive(tcp_segment_header &segment,
 {
 	TRACE("_SynchronizeSentReceive()");
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 DruSatori
+			// SPDX-License-Identifier: MIT
 	if ((segment.flags & TCP_FLAG_ACKNOWLEDGE) != 0
 		&& (fInitialSendSequence >= segment.acknowledge
-			|| fSendMax < segment.acknowledge))
+			|| fSendMax < segment.acknowledge)) {
+		// RFC 9293 section 3.10.7.3: an unacceptable ACK is answered with
+		// <SEQ=SEG.ACK><CTL=RST> (sent by tcp_receive_data(), as we stay in
+		// SYNCHRONIZE_SENT), unless it is itself a RST, which is just dropped.
+		// Either way the SYN is retransmitted: such a RST typically comes
+		// from a peer TIME_WAIT endpoint of an earlier connection.
+		if ((segment.flags & TCP_FLAG_RESET) != 0)
+			return DROP;
 		return DROP | RESET;
+	}
+			// SPDX-SnippetEnd
 
 	if (segment.flags & TCP_FLAG_RESET) {
 		_HandleReset(ECONNREFUSED);
@@ -1991,6 +2040,45 @@ TCPEndpoint::_Receive(tcp_segment_header& segment, net_buffer* buffer)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-License-Identifier: MIT
+/*!	Implements the TIME_WAIT reopen of RFC 6191 (as Linux does): a new SYN
+	whose timestamp is not older than the last one received and that is
+	beyond the old connection, by timestamp or sequence number, retires this
+	endpoint, so that tcp_receive_data() can hand the SYN to the listener.
+	Only an endpoint the user has closed can be retired, and only while its
+	2MSL timer is still pending, as cancelling it hands us the reference
+	Free() acquired for it, released by SegmentReceived() on return.
+*/
+bool
+TCPEndpoint::_RetireForSynchronize(tcp_segment_header& segment)
+{
+	if ((segment.flags & (TCP_FLAG_SYNCHRONIZE | TCP_FLAG_ACKNOWLEDGE
+			| TCP_FLAG_RESET)) != TCP_FLAG_SYNCHRONIZE
+		|| (fFlags & FLAG_CLOSED) == 0)
+		return false;
+
+	int32 timestampDelta = 0;
+	if ((fFlags & FLAG_OPTION_TIMESTAMP) != 0
+		&& (segment.options & TCP_HAS_TIMESTAMPS) != 0)
+		timestampDelta = (int32)(segment.timestamp_value - fReceivedTimestamp);
+
+	if (timestampDelta < 0 || (timestampDelta == 0
+			&& tcp_sequence(segment.sequence) <= fReceiveNext))
+		return false;
+
+	if (!gStackModule->cancel_timer(&fTimeWaitTimer))
+		return false;
+
+	fState = CLOSED;
+	T(State(this));
+	fFlags |= FLAG_DELETE_ON_CLOSE;
+	return true;
+}
+// SPDX-SnippetEnd
+
+
 int32
 TCPEndpoint::SegmentReceived(tcp_segment_header& segment, net_buffer* buffer)
 {
@@ -2015,6 +2103,17 @@ TCPEndpoint::SegmentReceived(tcp_segment_header& segment, net_buffer* buffer)
 			segmentAction = _SynchronizeSentReceive(segment, buffer);
 			break;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-License-Identifier: MIT
+		case TIME_WAIT:
+			if (_RetireForSynchronize(segment)) {
+				segmentAction = REDISPATCH;
+				break;
+			}
+			// fall through
+		// SPDX-SnippetEnd
+
 		case SYNCHRONIZE_RECEIVED:
 		case ESTABLISHED:
 		case FINISH_RECEIVED:
@@ -2022,7 +2121,6 @@ TCPEndpoint::SegmentReceived(tcp_segment_header& segment, net_buffer* buffer)
 		case FINISH_SENT:
 		case FINISH_ACKNOWLEDGED:
 		case CLOSING:
-		case TIME_WAIT:
 		case CLOSED:
 			segmentAction = _Receive(segment, buffer);
 			break;
@@ -2038,8 +2136,14 @@ TCPEndpoint::SegmentReceived(tcp_segment_header& segment, net_buffer* buffer)
 		_SendQueued();
 
 	// handle RESET action separately to use actual connection
-	// to generate the segment information
-	if ((segmentAction & RESET) != 0 && _SendReset(true) == B_OK) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-License-Identifier: MIT
+	// to generate the segment information; in SYNCHRONIZE_SENT, the reset
+	// answers an unacceptable ACK, so it is left to tcp_receive_data()
+	if ((segmentAction & RESET) != 0 && fState != SYNCHRONIZE_SENT
+		&& _SendReset(true) == B_OK) {
+	// SPDX-SnippetEnd
 		fState = CLOSED;
 		segmentAction &= ~RESET;
 	}
