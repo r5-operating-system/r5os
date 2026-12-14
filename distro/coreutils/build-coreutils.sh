@@ -201,7 +201,7 @@ for lib in $needed; do
 		*) echo "ERROR: unexpected NEEDED $lib" >&2; exit 1 ;;
 	esac
 done
-uname_strings="$("$STRINGS" -a "$SYS/bin/uname")"
+uname_strings="$("$STRINGS" -a -n 2 "$SYS/bin/uname")"
 if ! grep -qx "$OS_NAME" <<< "$uname_strings"; then
 	echo "ERROR: \"$OS_NAME\" is not in uname" >&2
 	exit 1
