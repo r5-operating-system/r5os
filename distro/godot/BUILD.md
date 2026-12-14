@@ -68,7 +68,7 @@ Input has to come from outside Godot, so the test has two halves. In the guest, 
 
 The test puts its window at 100,100 and asks for every step with a line `godot-g2: ask ...` (in the serial log through `/dev/dprintf`). The host script does the keys (QMP `send-key`), the pointer and buttons (`input-send-event`), the wheel and the screendumps. `run-g2.sh` does the clipboard (the `clipboard` tool) and the input method (`hey` sends `B_INPUT_METHOD_EVENT` to Godot's view, the way an input method add-on does). Each step ends with `godot-g2: <step> ok|FAIL <what Godot saw>`:
 
-- keys: a, Shift+A, left Ctrl, left and right Alt, the Windows key, Ctrl+S, Alt+C (must reach the game), Left, F5, Esc, Enter, Tab, Backspace, keypad 1, 1, `;`: physical key, keycode, character, location and modifiers; a held key repeats as echoes;
+- keys: a, Shift+A, left Ctrl, left and right Alt, the Windows key, Ctrl+S, Alt+C (must reach the game), Left, F5, Esc, Enter, Tab, Backspace, keypad 1, 1, `;`: physical key, keycode, character, location and modifiers; a held key repeats as echoes (only with `-device usb-kbd`: QEMU's PS/2 keyboard does not repeat a key held through QMP, and Haiku's PS/2 path leaves repeating to the keyboard, so with PS/2 the step prints `skip`);
 - mouse: moving, leaving and entering the window, left, right and middle button at the right place, a double click, the wheel both ways, `warp_mouse()`, captured (the move arrives as relative motion and the pointer stays at the centre), confined (the pointer stays inside);
 - cursors: the I-beam, a custom red square cursor and the hidden pointer as screendumps (`g2-cursor-*.png`, look by eye);
 - the clipboard from Godot to R5 (`godot-g2: clipboard out ok`) and back;
