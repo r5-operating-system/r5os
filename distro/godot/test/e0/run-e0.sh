@@ -1,0 +1,127 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+#
+# Step E0 in the guest (docs/design/GODOT-EDITOR.md): copy scripts/build-godot.sh's
+# out folder into the home, then run this script from a Terminal on the
+# desktop. Every "godot-e0:" line also goes to /dev/dprintf, so the host
+# sees it in the serial log.
+#   EDITOR    the editor (default: godot.r5.editor.x86_64 next to this folder)
+#   TEMPLATE  the template (default: godot.r5.template_debug.x86_64 next to it)
+#   E0_FOCUS=0  skip the focus test (it needs the desktop and this Terminal)
+HERE="$(cd "$(dirname "$0")" && pwd)"
+EDITOR="${EDITOR:-$HERE/../godot.r5.editor.x86_64}"
+TEMPLATE="${TEMPLATE:-$HERE/../godot.r5.template_debug.x86_64}"
+say() { echo "$1"; echo "$1" > /dev/dprintf; }
+# The "godot-e0:" lines of a log, to the serial log as well.
+relay() {
+	grep "godot-e0:" "$1" | while IFS= read -r line; do
+		echo "$line" > /dev/dprintf
+	done
+}
+failed=0
+fail() { say "godot-e0: FAIL $1"; failed=1; }
+
+chmod +x "$EDITOR" "$TEMPLATE" 2>/dev/null || true
+say "godot-e0: editor version $("$EDITOR" --headless --version 2>&1 | tail -1)"
+say "godot-e0: editor size $(stat -c %s "$EDITOR" 2>/dev/null)"
+
+# A copy, so the import does not write into the folder that came with the test.
+WORK="${TMPDIR:-/tmp}/godot-e0"
+rm -rf "$WORK"
+cp -r "$HERE/project" "$WORK"
+LOG="${TMPDIR:-/tmp}/godot-e0"
+
+# 1. Import, headless.
+start=$(date +%s)
+"$EDITOR" --headless --path "$WORK" --import >"$LOG-import.log" 2>&1
+code=$?
+say "godot-e0: import exit $code in $(( $(date +%s) - start )) s"
+[ "$code" = 0 ] || fail "import exit $code"
+for pair in "texture.png:ctex" "icon.svg:ctex" "model.gltf:scn" "beep.wav:sample"; do
+	file="${pair%%:*}"
+	ext="${pair##*:}"
+	found=$(ls "$WORK/.godot/imported/$file"-*."$ext" 2>/dev/null | head -1)
+	if [ -n "$found" ]; then
+		say "godot-e0: imported $file $(basename "$found") $(stat -c %s "$found") bytes"
+	else
+		fail "imported $file: no .godot/imported/$file-*.$ext"
+	fi
+done
+grep -iE "error|crash" "$LOG-import.log" | head -20
+
+# 2. Export a pack, headless (a pack needs no export template).
+"$EDITOR" --headless --path "$WORK" --export-pack "Linux" "$WORK/e0.pck" >"$LOG-export.log" 2>&1
+code=$?
+say "godot-e0: export-pack exit $code size $(stat -c %s "$WORK/e0.pck" 2>/dev/null)"
+[ "$code" = 0 ] && [ -s "$WORK/e0.pck" ] || fail "export-pack"
+grep -iE "error|crash" "$LOG-export.log" | head -20
+
+# 3. The template runs the pack: main.gd loads the four files and checks them.
+"$TEMPLATE" --headless --main-pack "$WORK/e0.pck" >"$LOG-run.log" 2>&1
+code=$?
+cat "$LOG-run.log"
+relay "$LOG-run.log"
+say "godot-e0: run exit $code"
+grep -q "godot-e0: run done ok" "$LOG-run.log" || fail "run"
+
+# 4. Thread stacks: a Godot Thread gets 1 MiB (2 MiB in a build without
+# optimisation); Haiku's default is 256 KiB. Its stack area is named
+# "<thread>_<id>_stack" and is a little larger (guard and TLS). The main
+# thread (id = team id) is left out.
+"$TEMPLATE" --headless --main-pack "$WORK/e0.pck" -- --e0-threads >"$LOG-threads.log" 2>&1 &
+team=$!
+sleep 4
+big=0
+small=0
+while IFS= read -r line; do
+	case "$line" in
+		*"_${team}_stack"*|*_kstack*) continue ;;
+		*_stack*) ;;
+		*) continue ;;
+	esac
+	# Size is the 7th field from the end (listarea prints it in hex), as
+	# thread names may hold spaces.
+	size_hex=$(echo "$line" | awk '{ print $(NF-6) }')
+	size=$((16#$size_hex))
+	name=$(echo "$line" | awk '{ $1=""; NF-=7; sub(/^ /, ""); print }')
+	say "godot-e0: stack $name $((size / 1024)) KiB"
+	if [ "$size" -ge 1048576 ]; then
+		big=$((big + 1))
+	else
+		small=$((small + 1))
+	fi
+done < <(listarea "$team" 2>/dev/null)
+wait "$team"
+relay "$LOG-threads.log"
+say "godot-e0: stacks 1 MiB or more $big, smaller $small"
+[ "$big" -ge 1 ] || fail "no thread stack of 1 MiB or more"
+
+# 5. Focus: the game in a window; this Terminal takes the focus, then the
+# game gets it back. Godot must see NOTIFICATION_APPLICATION_FOCUS_OUT and
+# _IN (B_APP_ACTIVATED).
+if [ "${E0_FOCUS:-1}" = 1 ]; then
+	"$TEMPLATE" --main-pack "$WORK/e0.pck" -- --e0-focus >"$LOG-focus.log" 2>&1 &
+	team=$!
+	sleep 6
+	hey "$team" set Active of Window 0 to true >/dev/null 2>&1
+	sleep 2
+	hey Terminal set Active of Window 0 to true >/dev/null 2>&1
+	sleep 2
+	hey "$team" set Active of Window 0 to true >/dev/null 2>&1
+	sleep 2
+	hey "$team" quit >/dev/null 2>&1
+	wait "$team"
+	cat "$LOG-focus.log"
+	relay "$LOG-focus.log"
+	grep -q "godot-e0: focus out" "$LOG-focus.log" || fail "no focus out"
+	# A focus in after the focus out.
+	sed -n '/godot-e0: focus out/,$p' "$LOG-focus.log" | grep -q "godot-e0: focus in" || fail "no focus in after the focus out"
+fi
+
+if [ "$failed" = 0 ]; then
+	say "godot-e0: done ok"
+else
+	say "godot-e0: done failed"
+fi
+exit "$failed"

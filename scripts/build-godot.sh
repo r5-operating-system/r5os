@@ -101,6 +101,7 @@ fi
 # --path and --script (by default a template only runs its own pack).
 # module_raycast_enabled=no: Embree does not know Haiku (platform/r5/README.md).
 cd "$SRC"
+build_start=$(date +%s)
 "$VENV/bin/scons" -j"$GODOT_JOBS" \
 	platform=r5 arch=x86_64 target="$GODOT_TARGET" \
 	r5_cross_tools="$CROSS" \
@@ -115,11 +116,14 @@ if [ "$status" != 0 ]; then
 	exit "$status"
 fi
 
+echo "scons took $(( $(date +%s) - build_start )) s with -j$GODOT_JOBS"
+
 OUT="$GODOT_SRC/out"
 mkdir -p "$OUT"
 cp "$SRC/bin/godot.r5.$GODOT_TARGET.x86_64" "$OUT/"
 cp "$SRC/LICENSE.txt" "$SRC/COPYRIGHT.txt" "$OUT/"
-rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3"
+rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3" "$OUT/e0"
 cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/godot/test/g2" \
-	"$ROOT/distro/godot/test/g3" "$OUT/"
+	"$ROOT/distro/godot/test/g3" "$ROOT/distro/godot/test/e0" "$OUT/"
 echo "built: $OUT/godot.r5.$GODOT_TARGET.x86_64"
+ls -l "$OUT/godot.r5.$GODOT_TARGET.x86_64"

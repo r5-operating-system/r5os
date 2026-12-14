@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - Godot: the editor's ground work, and an editor build (step E0, not built yet)
+
+- **Problem:** step E0 of `docs/design/GODOT-EDITOR.md`. The R5 Godot platform never sent `NOTIFICATION_APPLICATION_FOCUS_IN` or `_OUT` (the editor rescans its files on it), files dropped from Tracker never reached Godot (`drop_files_callback` was stored and not called), and Godot's threads started with Haiku's 256 KiB stack, a quarter of what Godot already calls too small on Apple. No editor binary had been built.
+- **What changed:** godot-r5 `c007d8e` on branch `r5-4.8` (on top of G5's `8820db3`): `B_APP_ACTIVATED` (`BApplication::AppActivated()`) becomes the two notifications, once per change; a dropped message with `refs` goes to the drop-files callback, also through the `BGLView`; Godot's `Thread` is an R5 one (`PLATFORM_THREAD_OVERRIDE`, Apple's `thread_apple.cpp` without QoS) with a 1 MiB stack, 2 MiB without optimisation. Here: the pin, `scripts/build-godot.sh` prints how long SCons took and the binary's size and copies the new `test/e0`; `distro/godot/test/e0` (a project with a PNG, an SVG, a glTF and a WAV, and `run-e0.sh`: headless import, export of a pack, the template running the pack, thread stack sizes with `listarea`, and the focus change through `hey`); `distro/godot/BUILD.md`, "Step E0 test".
+- **Limits:** nothing built or run yet: the editor build's compile on Haiku, its size and build time are not known. The pin includes G5, so this lands after the G5 pull request. OGG import is not tested (no Vorbis encoder in the build tools to make the file; a WAV instead). A drop from Tracker is tested in E1, with the editor's windows.
+- **Tested:** not yet; the lead builds and runs `run-e0.sh` and G0 to G3 in QEMU.
+
 ## 2026-12-14 - Design: the Godot editor on R5 (design only)
 
 - **Problem:** step G8 of `docs/design/GODOT.md` ("The editor") was one line; nobody had listed what the Godot editor needs beyond the game template that G0-G2 built.

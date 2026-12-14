@@ -10,6 +10,7 @@ R5's Godot is built from the public fork [godot-r5](https://github.com/r5-operat
 | `godot-r5.ref` | The godot-r5 URL and the commit R5 builds. |
 | `test/g0/` | The step G0 test: a GDScript-only project (`g0_test.gd`) and the guest script `run-g0.sh`. |
 | `test/g1/` | The step G1 test: a 2D scene, the Forward+ 3D scene, a pixel check for their frames, the window test, and the guest script `run-g1.sh`. |
+| `test/e0/` | The step E0 test of the editor (`docs/design/GODOT-EDITOR.md`): a project with a PNG, an SVG, a glTF and a WAV, and the guest script `run-e0.sh`. |
 
 ## Build
 
@@ -97,3 +98,28 @@ python3 scripts/godot-g3-check-wav.py <wav>
 It finds the longest sound in the file and prints `godot-g3: wav ok pitch 440.x Hz, 3.0 s, ...` when the pitch is within 3 % of 440 Hz and it lasts at least 2 seconds.
 
 Only by ear and by hand, on hardware: the sound itself and its delay, another output picked in Settings, Media while a game plays, Bluetooth headphones, a real microphone.
+
+## Step E0 test (QEMU, on the desktop)
+
+Build the editor and the debug template (`GODOT_TARGET=editor scripts/build-godot.sh`, then the script again without `GODOT_TARGET`); `scons took ... s` and the file size at the end go into the changelog. Copy `$GODOT_SRC/out` into the guest's home as before and run `~/godot/e0/run-e0.sh` in a Terminal. Its `godot-e0:` lines go to `/dev/dprintf`. It works on a copy of `e0/project`, a project with a PNG, an SVG, a glTF and a WAV:
+
+1. `godot.r5.editor.x86_64 --headless --import` imports the four files and exits 0; the `.godot/imported` file of each must exist.
+2. `--headless --export-pack "Linux"` writes `e0.pck` (a pack needs no export template).
+3. The template runs the pack (`--main-pack`): `main.gd` loads the four files and checks the PNG's and SVG's size and colours, the glTF's triangle (3 vertices) and the WAV's length (0.25 s).
+4. Thread stacks: the template starts a Godot `Thread`, and `listarea` shows its stack area; at least one must be 1 MiB or more (Haiku's default is 256 KiB). The main thread is left out.
+5. Focus: the game in a window, then `hey` makes this Terminal the active window and the game again; Godot must print `focus out` and then `focus in` (`NOTIFICATION_APPLICATION_FOCUS_OUT` and `_IN`). `E0_FOCUS=0` skips this step.
+
+A good run has, among the other lines:
+
+```
+godot-e0: import exit 0 in <n> s
+godot-e0: imported texture.png texture.png-<hash>.ctex ...
+godot-e0: export-pack exit 0 size <bytes>
+godot-e0: run done ok
+godot-e0: stacks 1 MiB or more <n>, smaller <n>
+godot-e0: focus out
+godot-e0: focus in
+godot-e0: done ok
+```
+
+The G0 to G3 tests must still pass with the new template (the thread change touches every Godot thread). Not in this test: a file dropped from Tracker; that comes with the editor's windows in step E1 (a PNG dropped on the FileSystem dock). OGG: there is no Vorbis encoder in the build tools to make the test file, so the sound file is a WAV.
