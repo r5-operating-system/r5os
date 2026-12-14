@@ -90,6 +90,19 @@ Location: `distro/rest/src/apps/activitymonitor` (`DataSource.cpp`, `DataSource.
 
 The files stay Haiku's, MIT, copyright the authors named in each file. The per-instance data sources (`CountInstances()`, `CopyForInstance()`, `Instance()`) and one temperature line per sensor follow RenkuOS (RenkuOS/Source, MIT) commit `2dc8ae6026`; the fixes to the thermal reader follow `99bfc39cd5` and `b62cf03e32`. Copyright atomozero. R5 reads the values through its own `BSensorRoster` instead of the thermal drivers, so the reader itself is not taken. The R5 lines are in SPDX snippets, MIT.
 
+### Driver, storage, network and virtio fixes from RenkuOS
+
+Location: `distro/kernel/src/add-ons/kernel` (USB host controllers `xhci`, `ehci`, `ohci`, the USB stack `Transfer.cpp`, `usb_raw`, `usb_disk`, `device_manager/IOSchedulerSimple.cpp`, `virtio`, `virtio_pci`, `nvme_disk` and `libnvme`, and the file systems `bfs/Journal.cpp`, `shared/QueryParserUtils.cpp`, `udf`, `fat`), `distro/rest` (the network stack, `arp`, `tcp`, `ipv4`, `ipv6`, the frame and tunnel modules, `dns_resolver` and `getaddrinfo.c`), and `distro/network` (`HttpRequest.cpp`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file; the `libnvme` files keep their BSD-3-Clause header. Ported from RenkuOS (RenkuOS/Source, MIT) merge commits:
+
+- USB: `5a1e9550bd`, `28f3ef5220`, `c789852c7e`, `9374737478`, `6ffd082b8e`, `f777809185`, `543afa4435`, `d99d9b790c`, `5b4534820b`, `ca8c222049`, `cf1e6e4667`.
+- Storage: `f6e18c647c`, `6f2ecb2909`, `29fad9d87c`, `414c36d11b`, `fac533c64f`, `6a49147411`.
+- Virtio: `b2ab3f6a02`, `5ab36413dd`, `b277828cf7`.
+- Network: `c661e7e8e8`, `b381984d56`, `db14653c97`, `6ef458411a`, `a30bcf446e`, `6ca99e503c`, `49198d35c8`, `40b4de98f5`, `7e33c614ae`, `aa77dace05`, `dbc37bfa94`, `89c02f568d`, `6acfbd175d`, `ca6f9600ae`, `8d791fb501`, `3a9e209c1a`, `6e438c2fa1`.
+
+Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner (janos-szenfner), DruSatori (Dru Satori), Russ Blaisdell and Ian (idumych). Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
+
 ### PCI segments
 
 The x86 PCI host files are Haiku's. Copyright 2022 Haiku, Inc., and the earlier authors named in `pci.cpp`. License: MIT. The code that keeps a firmware segment other than segment 0 is copyright 2026 R5OS Contributors. Those snippets are MIT. The Haiku headers stay.
