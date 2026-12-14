@@ -93,10 +93,10 @@ int sSubmitLogOn = -1;
 int sTraceOn = -1;
 int sRenderOn = -1;
 int sDeferred = 0;
-/* One deferred VRAM free per backing at most (M11 step 3b: kMaxBo).
- * Overflow entries beyond kMaxBo are chained on the heap so no VRAM
+/* One deferred VRAM free per backing at most (M11 step 3b: sMaxBo).
+ * Overflow entries beyond sMaxBo are chained on the heap so no VRAM
  * offset is ever dropped from the allocator. */
-static r5_defer sDefer[kMaxBo];
+static r5_defer* sDefer = NULL;
 struct gpu_defer_overflow {
 	r5_defer			entry;
 	gpu_defer_overflow*	next;
@@ -117,8 +117,15 @@ static gpu_fence_waiter* sFenceWaiters = NULL;
 static int32 sEopWaiters = 0;
 static void gpu_wake_fence_waiters(uint64 seen);
 
-gpu_bo sBo[kMaxBo];
-gpu_backing sBacking[kMaxBo];
+/* Intel boot i7 (14 Dec 2026): sized by the vendor's limits in
+ * r5_gpu_init(), so an AMD kernel keeps its 1024 slots. */
+gpu_bo* sBo = NULL;
+gpu_backing* sBacking = NULL;
+uint32 sMaxBo = 0;
+r5_share_limits sBufferLimits = {
+	R5_SHARE_MAX_BO, R5_SHARE_MAX_FILE_BO, R5_SHARE_RESERVE, 0,
+	R5_SHARE_MAX_IMAGE_BYTES
+};
 /* M11 step 3b: the export counter. Only goes up; 0 is never handed out. */
 static uint64 sShareCounter = 0;
 gpu_job sJobs[kMaxJob];
@@ -808,12 +815,62 @@ r5_gpu_retire_wakes()
 }
 
 
+/* The slot tables, once, at the size of the vendor's limits. They stay
+ * for the life of the driver, as the static tables did. */
+static bool
+gpu_tables_init()
+{
+	if (sBo != NULL)
+		return true;
+	r5_share_limits limits;
+	r5_share_limits_default(&limits);
+	if (gR5GpuOps.buffer_limits != NULL) {
+		r5_share_limits asked = limits;
+		gR5GpuOps.buffer_limits(&asked);
+		if (r5_share_limits_ok(&asked))
+			limits = asked;
+		else {
+			gpu_dprintf("buffer limits %lu/%lu/%lu refused, AMD's kept\n",
+				(unsigned long)asked.max_bo,
+				(unsigned long)asked.max_file_bo,
+				(unsigned long)asked.reserve);
+		}
+	}
+	gpu_bo* bo = (gpu_bo*)calloc(limits.max_bo, sizeof(gpu_bo));
+	gpu_backing* backing
+		= (gpu_backing*)calloc(limits.max_bo, sizeof(gpu_backing));
+	r5_defer* defer = (r5_defer*)calloc(limits.max_bo, sizeof(r5_defer));
+	if (bo == NULL || backing == NULL || defer == NULL) {
+		free(bo);
+		free(backing);
+		free(defer);
+		return false;
+	}
+	sBufferLimits = limits;
+	sBo = bo;
+	sBacking = backing;
+	sDefer = defer;
+	sMaxBo = limits.max_bo;
+	if (limits.max_bo != R5_SHARE_MAX_BO
+		|| limits.max_file_bo != R5_SHARE_MAX_FILE_BO
+		|| limits.max_bo_bytes != R5_SHARE_MAX_IMAGE_BYTES) {
+		gpu_dprintf("buffer limits %lu slots, %lu per file, %lu reserve, "
+			"%llu MB per buffer\n", (unsigned long)limits.max_bo,
+			(unsigned long)limits.max_file_bo, (unsigned long)limits.reserve,
+			(unsigned long long)(limits.max_bo_bytes >> 20));
+	}
+	return true;
+}
+
+
 extern "C" void
 r5_gpu_init()
 {
 	if (sReady)
 		return;
 	gpu_cache_log_settings();
+	if (!gpu_tables_init())
+		return;
 	(void)INIT_BEN(sGpuLock, r5 gpu);
 	sEop.Init(&sEop, "r5 gpu eop");
 	sRetireSem = create_sem(0, "r5 gpu retire");
@@ -958,7 +1015,7 @@ gpu_bo_unmap(gpu_bo* bo)
 static gpu_backing*
 gpu_backing_take()
 {
-	for (uint32 i = 0; i < kMaxBo; i++) {
+	for (uint32 i = 0; i < sMaxBo; i++) {
 		gpu_backing* backing = &sBacking[i];
 		if (backing->live)
 			continue;
@@ -1000,14 +1057,14 @@ gpu_backing_drop(gpu_backing* backing)
 		&& !copies) {
 		if (!sDeferred)
 			gpu_hw_vram_free(backing->vramOffset);
-		else if (!r5_defer_add(sDefer, kMaxBo, backing->vramOffset)) {
+		else if (!r5_defer_add(sDefer, sMaxBo, backing->vramOffset)) {
 			// Review (M11 step 3b): a full list must not free the page at
 			// once, the GPU may still point at it. First give back what
 			// is done, then try again; if every row still waits for a VM
 			// flush, the page is kept out of the allocator (only with
 			// deferred frees on: gfx9_deferred_free true on AMD).
 			gpu_defer_reclaim(gpu_hw_seen());
-			if (!r5_defer_add(sDefer, kMaxBo, backing->vramOffset)) {
+			if (!r5_defer_add(sDefer, sMaxBo, backing->vramOffset)) {
 				gpu_defer_overflow* node = (gpu_defer_overflow*)malloc(
 					sizeof(gpu_defer_overflow));
 				if (node != NULL) {
@@ -1076,7 +1133,7 @@ gpu_slot_take(gpu_client* client, int* reason)
 	uint32 live = 0;
 	uint32 backings = 0;
 	int slot = -1;
-	for (uint32 i = 0; i < kMaxBo; i++) {
+	for (uint32 i = 0; i < sMaxBo; i++) {
 		if (sBo[i].live)
 			live++;
 		else if (slot < 0)
@@ -1090,9 +1147,9 @@ gpu_slot_take(gpu_client* client, int* reason)
 	if (backings > live)
 		live = backings;
 	/* The team info is read only when the reserve is all that is left. */
-	int appServer = live >= kMaxBo - R5_SHARE_RESERVE
+	int appServer = live >= sBufferLimits.max_bo - sBufferLimits.reserve
 		&& gpu_caller_is_app_server() ? 1 : 0;
-	*reason = r5_share_slot_check(live,
+	*reason = r5_share_slot_check_in(&sBufferLimits, live,
 		client->handleCount + client->handlesPending, appServer);
 	if (*reason == R5_SHARE_OK && slot >= 0)
 		return slot;
@@ -1101,8 +1158,32 @@ gpu_slot_take(gpu_client* client, int* reason)
 	if (!client->limitLogged) {
 		client->limitLogged = true;
 		gpu_dprintf("buffer limit %lu reached, team %ld\n",
-			(unsigned long)r5_share_limit_of(*reason),
+			(unsigned long)r5_share_limit_of_in(&sBufferLimits, *reason),
 			(long)team_get_current_team_id());
+		/* Intel boot i7: what the file holds, so a leak (many buffers of
+		 * one size) shows apart from real use. Once per file. */
+		uint32 small = 0;
+		uint32 medium = 0;
+		uint32 large = 0;
+		uint64 held = 0;
+		for (uint32 i = 0; i < sMaxBo; i++) {
+			if (!sBo[i].live || sBo[i].owner != client
+				|| sBo[i].backing == NULL)
+				continue;
+			uint64 bytes = sBo[i].backing->bytes;
+			held += bytes;
+			if (bytes <= 65536)
+				small++;
+			else if (bytes <= 4ull * 1024 * 1024)
+				medium++;
+			else
+				large++;
+		}
+		gpu_dprintf("buffer limit: file holds %lu handles, %llu KB; "
+			"up to 64 KB %lu, up to 4 MB %lu, larger %lu; %lu slots live "
+			"in the system\n", (unsigned long)client->handleCount,
+			(unsigned long long)(held >> 10), (unsigned long)small,
+			(unsigned long)medium, (unsigned long)large, (unsigned long)live);
 	}
 	return -1;
 }
@@ -1118,7 +1199,7 @@ gpu_bo_create(gpu_client* client, void* buffer, size_t length)
 	status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
 	if (status != B_OK)
 		return gpu_refuse("BO_CREATE", "copy", status, 0, 0, 0, 0, 0, 0, 0);
-	if (in.bytes == 0 || in.bytes > kMaxBoBytes)
+	if (in.bytes == 0 || in.bytes > sBufferLimits.max_bo_bytes)
 		return gpu_refuse("BO_CREATE", "size", B_BAD_VALUE, 0, in.domain,
 			in.bytes, 0, 0, 0, in.flags);
 	if (in.domain != R5_GPU_DOMAIN_VRAM && in.domain != R5_GPU_DOMAIN_GTT)
@@ -1186,13 +1267,13 @@ gpu_export_only(gpu_client* client, uint32 domain)
 	uint64 bytes = 0;
 	for (uint32 i = 0; i < R5_SHARE_EXPORTS_PER_FILE; i++) {
 		const r5_share_export* record = &client->exports[i];
-		if (!record->live || record->backing >= kMaxBo)
+		if (!record->live || record->backing >= sMaxBo)
 			continue;
 		const gpu_backing* backing = &sBacking[record->backing];
 		if (!backing->live || backing->domain != domain)
 			continue;
 		bool slot = false;
-		for (uint32 n = 0; n < kMaxBo && !slot; n++) {
+		for (uint32 n = 0; n < sMaxBo && !slot; n++) {
 			slot = sBo[n].live && sBo[n].owner == client
 				&& sBo[n].backing == backing;
 		}
@@ -1222,7 +1303,7 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 			uint64 limit = 0;
 			if (gR5GpuOps.vram_bytes(client->info, &limit) == B_OK) {
 			uint64 held = 0;
-			for (uint32 i = 0; i < kMaxBo; i++) {
+			for (uint32 i = 0; i < sMaxBo; i++) {
 				if (sBo[i].live && sBo[i].owner == client
 					&& sBo[i].backing->domain == R5_GPU_DOMAIN_VRAM)
 					held += sBo[i].backing->bytes;
@@ -1266,7 +1347,7 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 		uint64 limit = gpu_gtt_limit();
 		if (limit != 0) {
 			uint64 held = 0;
-			for (uint32 i = 0; i < kMaxBo; i++) {
+			for (uint32 i = 0; i < sMaxBo; i++) {
 				if (sBo[i].live && sBo[i].owner == client
 					&& sBo[i].backing->domain == R5_GPU_DOMAIN_GTT)
 					held += sBo[i].backing->bytes;
@@ -1281,7 +1362,7 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 			// under half of system memory, as Linux keeps TTM
 			// (v6.18 ttm_device.c, ttm_global_init(), num_pages /= 2).
 			uint64 total = 0;
-			for (uint32 i = 0; i < kMaxBo; i++) {
+			for (uint32 i = 0; i < sMaxBo; i++) {
 				if (sBacking[i].live && sBacking[i].domain == R5_GPU_DOMAIN_GTT)
 					total += sBacking[i].bytes;
 			}
@@ -1346,7 +1427,7 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 gpu_bo*
 gpu_bo_get(gpu_client* client, uint32 handle)
 {
-	if (handle == 0 || handle > kMaxBo)
+	if (handle == 0 || handle > sMaxBo)
 		return NULL;
 	gpu_bo* bo = &sBo[handle - 1u];
 	if (!bo->live || bo->owner != client)
@@ -1358,7 +1439,7 @@ gpu_bo_get(gpu_client* client, uint32 handle)
 void
 gpu_defer_stamp(uint64 sequence)
 {
-	r5_defer_stamp(sDefer, kMaxBo, sequence);
+	r5_defer_stamp(sDefer, sMaxBo, sequence);
 	for (gpu_defer_overflow* node = sDeferOverflow; node != NULL;
 			node = node->next) {
 		r5_defer_stamp(&node->entry, 1, sequence);
@@ -1370,7 +1451,7 @@ static void
 gpu_defer_reclaim(uint64 seen)
 {
 	uint64 page = 0;
-	while (r5_defer_take(sDefer, kMaxBo, seen, &page)) {
+	while (r5_defer_take(sDefer, sMaxBo, seen, &page)) {
 		gpu_dprintf("deferred page %llx reused\n",
 			(unsigned long long)page);
 		gpu_hw_vram_free(page);
@@ -1429,7 +1510,7 @@ gpu_release_parked(uint64 seen)
 	if (gpu_cp_stopped_after_loss())
 		seen = ~0ull;
 	gpu_defer_reclaim(seen);
-	for (uint32 i = 0; i < kMaxBo; i++) {
+	for (uint32 i = 0; i < sMaxBo; i++) {
 		gpu_bo* bo = &sBo[i];
 		if (!bo->live || !bo->parked)
 			continue;
@@ -1691,7 +1772,7 @@ gpu_same_vm(r5_gpu_space* rangeVm, r5_gpu_space* vm)
 static bool
 gpu_bo_partial(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
-	for (uint32 b = 0; b < kMaxBo; b++) {
+	for (uint32 b = 0; b < sMaxBo; b++) {
 		if (!sBo[b].live)
 			continue;
 		for (uint32 i = 0; i < kMaxRange; i++) {
@@ -1711,7 +1792,7 @@ gpu_bo_partial(r5_gpu_space* vm, uint64 va, uint64 bytes)
 static bool
 gpu_va_bo_overlap(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
-	for (uint32 b = 0; b < kMaxBo; b++) {
+	for (uint32 b = 0; b < sMaxBo; b++) {
 		if (!sBo[b].live)
 			continue;
 		for (uint32 i = 0; i < kMaxRange; i++) {
@@ -1753,7 +1834,7 @@ gpu_prt_covers(r5_gpu_space* vm, uint64 va, uint64 bytes)
 static void
 gpu_ranges_drop_contained(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
-	for (uint32 b = 0; b < kMaxBo; b++) {
+	for (uint32 b = 0; b < sMaxBo; b++) {
 		for (uint32 i = 0; i < kMaxRange; i++) {
 			gpu_range* range = &sBo[b].ranges[i];
 			if (range->live && gpu_same_vm(range->vm, vm)
@@ -3267,6 +3348,18 @@ gpu_known_dw(uint64 va)
 }
 
 
+/* A file's state and its handle table (Intel boot i7: the table has the
+ * vendor's per-file limit of entries). */
+static void
+gpu_client_free(gpu_client* client)
+{
+	if (client == NULL)
+		return;
+	free(client->handles);
+	free(client);
+}
+
+
 static status_t
 gpu_open(const char* name, uint32 flags, void** cookie)
 {
@@ -3281,6 +3374,12 @@ gpu_open(const char* name, uint32 flags, void** cookie)
 	if (client == NULL)
 		return B_NO_MEMORY;
 	memset(client, 0, sizeof(*client));
+	client->handles = (uint32*)calloc(sBufferLimits.max_file_bo,
+		sizeof(uint32));
+	if (client->handles == NULL) {
+		gpu_client_free(client);
+		return B_NO_MEMORY;
+	}
 	client->info = device;
 	client->team = team_get_current_team_id();
 	client->uid = geteuid();
@@ -3306,14 +3405,14 @@ gpu_open(const char* name, uint32 flags, void** cookie)
 				gpu_dprintf("open limit reached, team %ld uid %ld\n",
 					(long)client->team, (long)client->uid);
 			}
-			free(client);
+			gpu_client_free(client);
 			return B_NO_MORE_FDS;
 		}
 	}
 	int pasid = r5_pasid_alloc(&sPasids, 16);
 	if (pasid < 0) {
 		gpu_unlock();
-		free(client);
+		gpu_client_free(client);
 		return B_NO_MEMORY;
 	}
 	client->pasid = (uint32)pasid;
@@ -3325,7 +3424,7 @@ gpu_open(const char* name, uint32 flags, void** cookie)
 		sClientList = client->next;
 		r5_pasid_free(&sPasids, client->pasid);
 		gpu_unlock();
-		free(client);
+		gpu_client_free(client);
 		return root;
 	}
 	gpu_unlock();
@@ -3402,7 +3501,7 @@ gpu_get_counters(gpu_client* client, void* buffer, size_t length)
 		treePages += scan->tree->pagesN;
 		treeUsed += gpu_hw_vm_pages(&scan->tree->space);
 	}
-	for (uint32 i = 0; i < kMaxBo; i++) {
+	for (uint32 i = 0; i < sMaxBo; i++) {
 		if (!sBo[i].live)
 			continue;
 		out.bo_count++;
@@ -3632,7 +3731,7 @@ gpu_share_remove(r5_share_export* record)
 	if (!record->live)
 		return;
 	record->live = 0;
-	if (record->backing < kMaxBo)
+	if (record->backing < sMaxBo)
 		gpu_backing_drop(&sBacking[record->backing]);
 	memset(record, 0, sizeof(*record));
 }
@@ -3749,7 +3848,7 @@ gpu_bo_import(gpu_client* client, void* buffer, size_t length)
 	}
 	int slotReason = R5_SHARE_OK;
 	int slot = gpu_slot_take(client, &slotReason);
-	if (slot < 0 || record->backing >= kMaxBo) {
+	if (slot < 0 || record->backing >= sMaxBo) {
 		return gpu_refuse("BO_IMPORT", r5_share_reason(slotReason),
 			B_NO_MEMORY, 0, 0, 0, 0, 0, 0, in.flags);
 	}
@@ -4681,7 +4780,7 @@ gpu_free(void* cookie)
 		gpu_share_remove(&client->exports[i]);
 	for (uint32 i = 0; i < client->handleCount; i++) {
 		uint32 handle = client->handles[i];
-		if (handle == 0 || handle > kMaxBo)
+		if (handle == 0 || handle > sMaxBo)
 			continue;
 		gpu_bo* bo = &sBo[handle - 1u];
 		if (!bo->live || bo->owner != client)
@@ -4725,7 +4824,7 @@ gpu_free(void* cookie)
 	if (sGuilty == client)
 		sGuilty = NULL;
 	gpu_unlock();
-	free(client);
+	gpu_client_free(client);
 	return status;
 }
 

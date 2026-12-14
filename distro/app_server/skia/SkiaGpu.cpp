@@ -499,6 +499,31 @@ public:
 		}
 	}
 
+	/*!	X1 boot i7 (14 Dec 2026): true when no usable cache is on disk for
+		this device and driver, before the context reads it: the first
+		start of a GPU, or the first after a Mesa update. Only the header
+		and the file size are read here; load() still checks the checksum.
+	*/
+	bool Cold() const
+	{
+		if (fIsCpu || fPath[0] == '\0')
+			return false;
+		int fd = open(fPath, O_RDONLY);
+		if (fd < 0)
+			return true;
+		struct stat st;
+		Header header;
+		bool usable = fstat(fd, &st) == 0
+			&& st.st_size > (off_t)sizeof(Header)
+			&& st.st_size <= (off_t)(sizeof(Header) + kLargest)
+			&& read(fd, &header, sizeof(header)) == (ssize_t)sizeof(header)
+			&& memcmp(header.magic, kMagic, sizeof(header.magic)) == 0
+			&& strncmp(header.key, fKey, sizeof(header.key)) == 0
+			&& header.size == (uint64)st.st_size - sizeof(Header);
+		close(fd);
+		return !usable;
+	}
+
 	sk_sp<SkData> load() override
 	{
 		if (fIsCpu || fPath[0] == '\0')
@@ -833,6 +858,7 @@ SkiaGpu::SkiaGpu()
 	fInFlight(NULL),
 	fWaitingUnlocked(false),
 	fOnCpu(false),
+	fColdStart(false),
 	fWindowRunDone(0),
 	fWarmUpDone(0),
 	fContext(NULL),
@@ -1069,11 +1095,20 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 				"%zu MB window %zu MB\n", options.fGpuBudgetInBytes >> 20,
 				gpu->fRecorderBudget >> 20);
 		}
-		if (gpu->fOnCpu) {
+		// X1 boot i7 (14 Dec 2026): the first start of a GPU has no
+		// pipeline cache, and every pipeline is compiled on the CPU. On ANV
+		// that was 8 to 16 s per window and a warm-up of 29 s that timed
+		// out, with three long stops of the screen. A cold start on any
+		// GPU now compiles in parallel too, as Lavapipe always does (2
+		// below); a start with the cache on disk is as before.
+		gpu->fColdStart = !gpu->fOnCpu && backend->pipelines != nullptr
+			&& backend->pipelines->Cold();
+		if (gpu->fOnCpu || gpu->fColdStart) {
 			// Perf round 2 (Lavapipe only; RADV untouched):
 			// 1. RunWork() always inserts each Recorder's Recordings in strict
 			//    FIFO order, so Graphite can skip per-snap cache flushes.
-			options.fRequireOrderedRecordings = true;
+			if (gpu->fOnCpu)
+				options.fRequireOrderedRecordings = true;
 			// 2. Compile Skia pipelines in parallel across CPU cores so
 			//    SkSL->SPIR-V and Lavapipe SPIR-V->NIR->optimize do not
 			//    serialise on the draw thread.
@@ -1084,9 +1119,15 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 			backend->executor.reset(new(std::nothrow) PipelineExecutor(workers));
 			if (backend->executor && backend->executor->Ready()) {
 				options.fExecutor = backend->executor.get();
-				syslog(LOG_INFO, "app_server: lavapipe pipeline executor "
-					"%" B_PRId32 " threads (ordered recordings)\n",
-					backend->executor->ThreadCount());
+				if (gpu->fOnCpu) {
+					syslog(LOG_INFO, "app_server: lavapipe pipeline executor "
+						"%" B_PRId32 " threads (ordered recordings)\n",
+						backend->executor->ThreadCount());
+				} else {
+					syslog(LOG_INFO, "app_server: gpu draw pipeline cache "
+						"cold: executor %" B_PRId32 " threads\n",
+						backend->executor->ThreadCount());
+				}
 			}
 		}
 	}

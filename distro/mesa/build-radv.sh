@@ -159,6 +159,11 @@ fi
 if ! grep -q 'room for "/dev/gpu/<driver>/<n>"' "$MESA/src/intel/vulkan/anv_private.h"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-device-path.patch"
 fi
+# X1 boot i7: ANV sized an imported buffer with lseek() on the R5 stand-in
+# fd (0), so app_server refused every zero-copy window on Intel.
+if ! grep -q 'r5_drm_import_bytes' "$MESA/src/intel/vulkan/anv_allocator.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-import-size.patch"
+fi
 # Haiku EGL links Zink. The M9 patch below needs this one first.
 if ! grep -q 'driver_zink, idep_xmlconfig' "$MESA/src/egl/meson.build"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-link.patch"

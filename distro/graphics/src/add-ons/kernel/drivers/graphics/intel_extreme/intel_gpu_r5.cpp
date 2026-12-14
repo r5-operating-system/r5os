@@ -556,7 +556,7 @@ intel_get_info(void* clientCookie, void* buffer, size_t length)
 	out.subsystem_vendor = info->pci->u.h0.subsystem_vendor_id;
 	out.subsystem_device = info->pci->u.h0.subsystem_id;
 	out.gtt_bytes = gpu_gtt_limit();
-	for (uint32 i = 0; i < kMaxBo; i++) {
+	for (uint32 i = 0; i < sMaxBo; i++) {
 		if (sBacking[i].live && sBacking[i].domain == R5_GPU_DOMAIN_GTT)
 			out.gtt_usage += sBacking[i].bytes;
 	}
@@ -1419,6 +1419,32 @@ intel_vm_capacity(void* vm)
 }
 
 
+/* Intel boot i7 (14 Dec 2026): ANV makes a kernel buffer for most Vulkan
+ * objects (state pools, batches, queries, every VkDeviceMemory), where
+ * RADV places small objects inside larger buffers. app_server on ANV
+ * reached AMD's 512 handles per file after two minutes on the desktop.
+ * Linux i915 has no handle count per file (an idr per drm_file) and no
+ * buffer size cap below the memory region; the limit is the memory.
+ * R5 keeps finite tables: 8192 slots, 4096 per file, the app_server
+ * reserve of R5_SHARE_RESERVE, and a buffer as large as the GTT a file
+ * may hold (gpu_gtt_limit(), a quarter of RAM; the per-file and total
+ * GTT checks of BO_CREATE stay the memory limit, as on Linux). */
+static const uint32 kIntelMaxBo = 8192;
+static const uint32 kIntelMaxFileBo = 4096;
+
+
+static void
+intel_buffer_limits(r5_share_limits* limits)
+{
+	limits->max_bo = kIntelMaxBo;
+	limits->max_file_bo = kIntelMaxFileBo;
+	limits->reserve = R5_SHARE_RESERVE;
+	uint64 gtt = gpu_gtt_limit();
+	limits->max_bo_bytes = gtt > R5_SHARE_MAX_IMAGE_BYTES
+		? gtt : R5_SHARE_MAX_IMAGE_BYTES;
+}
+
+
 static uint32_t
 intel_as_shared_id()
 {
@@ -1540,6 +1566,7 @@ r5_gpu_backend_ops gR5GpuOps = {
 	intel_room_debug,		// room_debug
 	intel_ih_counts,		// ih_counts
 	intel_vm_capacity,		// vm_capacity
+	intel_buffer_limits,	// buffer_limits (boot i7)
 };
 
 

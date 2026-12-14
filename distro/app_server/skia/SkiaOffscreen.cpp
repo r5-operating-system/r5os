@@ -289,7 +289,11 @@ skia_warm_up()
 	// parts so any window draw waits for one part at most. Measure the Mesa
 	// disk shader cache before and after warm-up. RADV is unchanged.
 	SkiaGpu* gpu = SkiaGpu::Current();
-	bool inParts = gpu != NULL && gpu->OnCpu();
+	bool onCpu = gpu != NULL && gpu->OnCpu();
+	// X1 boot i7 (14 Dec 2026): a GPU without a pipeline cache on disk
+	// warms up in parts too (its compiles run on the executor's threads),
+	// so a window draw waits for one part at most
+	bool inParts = onCpu || (gpu != NULL && gpu->ColdStart());
 	char mesaCacheDir[B_PATH_NAME_LENGTH];
 	mesaCacheDir[0] = '\0';
 	int32 cacheFilesBefore = 0;
@@ -297,7 +301,7 @@ skia_warm_up()
 	// Walking the shader-cache directory is a census for the log. It is not
 	// part of drawing. Do it only when Skia debugging is on, so a large
 	// cache does not delay the first frame.
-	if (inParts && SkiaGpu::Debug()) {
+	if (onCpu && SkiaGpu::Debug()) {
 		if (find_directory(B_SYSTEM_CACHE_DIRECTORY, -1, false, mesaCacheDir,
 				sizeof(mesaCacheDir)) == B_OK) {
 			strlcat(mesaCacheDir, "/app_server/mesa", sizeof(mesaCacheDir));
@@ -348,7 +352,7 @@ skia_warm_up()
 	// kPartTimeout (30 s); within each part, PipelineExecutor compiles the
 	// pipelines in parallel across CPU cores. RADV keeps the original 2-pass
 	// loop unchanged.
-	int passLimit = inParts ? 1 : 2;
+	int passLimit = onCpu ? 1 : 2;
 	for (int pass = 0; pass < passLimit; pass++) {
 		// pass 0: an opaque image (Skia's own blending), 1: not opaque
 		static_cast<SkiaDrawingEngine*>(engine.Get())->SetOpaque(pass == 0);
@@ -358,7 +362,7 @@ skia_warm_up()
 			engine->SetDrawingMode(kModes[m]);
 			engine->SetBlendingMode(B_PIXEL_ALPHA,
 				m == 3 ? B_ALPHA_COMPOSITE : B_ALPHA_OVERLAY);
-			if (inParts && m == 0) {
+			if (onCpu && m == 0) {
 				// Warm up opaque alpha=255 setColor paths used by desktop UI
 				engine->SetHighColor((rgb_color){ 20, 40, 60, 255 });
 				engine->FillRect(BRect(2, 2, 30, 30));
@@ -422,14 +426,17 @@ skia_warm_up()
 			" %" B_PRId64 ")\n", parts, longestPart / 1000,
 			partMs[0], partMs[1], partMs[2], partMs[3],
 			partMs[4], partMs[5], partMs[6], partMs[7]);
-		fprintf(stderr, "app_server: lavapipe mesa cache before %" B_PRId32
-			" files (%" B_PRIu64 " KB) after %" B_PRId32 " files (%" B_PRIu64
-			" KB)\n", cacheFilesBefore, cacheBytesBefore / 1024,
-			cacheFilesAfter, cacheBytesAfter / 1024);
-		syslog(LOG_INFO, "app_server: lavapipe mesa cache before %" B_PRId32
-			" files (%" B_PRIu64 " KB) after %" B_PRId32 " files (%" B_PRIu64
-			" KB)\n", cacheFilesBefore, cacheBytesBefore / 1024,
-			cacheFilesAfter, cacheBytesAfter / 1024);
+		if (onCpu) {
+			fprintf(stderr, "app_server: lavapipe mesa cache before %" B_PRId32
+				" files (%" B_PRIu64 " KB) after %" B_PRId32 " files (%"
+				B_PRIu64 " KB)\n", cacheFilesBefore, cacheBytesBefore / 1024,
+				cacheFilesAfter, cacheBytesAfter / 1024);
+			syslog(LOG_INFO, "app_server: lavapipe mesa cache before %"
+				B_PRId32 " files (%" B_PRIu64 " KB) after %" B_PRId32
+				" files (%" B_PRIu64 " KB)\n", cacheFilesBefore,
+				cacheBytesBefore / 1024, cacheFilesAfter,
+				cacheBytesAfter / 1024);
+		}
 		if (SkiaGpu::Debug()) {
 			int64 profAfter[SkiaGpu::kProfileCount];
 			SkiaGpu::PeekProfile(profAfter);
