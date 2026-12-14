@@ -50,15 +50,11 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <SensorRoster.h>
 #include <StringForSize.h>
-#include <driver_settings.h>
-#include <r5_gpu.h>
-#include <r5_gpu_node.h>
 #include <system/r5_os_version.h>
 #if defined(__i386__) || defined(__x86_64__)
 #include <r5_x86_cpu.h>
@@ -353,46 +349,6 @@ graphics_name()
 }
 
 
-//! The old way, for a driver without a sensor node: the render node.
-static bool
-graphics_accelerated_render_node()
-{
-	// The render node of any vendor, by the rule every R5 GPU program uses
-	// (r5_gpu_node.h): radeon_hd first, then the first other driver.
-	char node[B_PATH_NAME_LENGTH];
-	char driver[64];
-	int fd = -1;
-	if (r5_gpu_render_node(node, sizeof(node), driver, sizeof(driver)) == 0)
-		fd = open(node, O_RDWR);
-	if (fd < 0)
-		return false;
-	r5_gpu_info info;
-	memset(&info, 0, sizeof(info));
-	info.size = sizeof(info);
-	info.version = 1;
-	bool ok = ioctl(fd, R5_GPU_GET_INFO, &info, sizeof(info)) == 0;
-	close(fd);
-	if (!ok || (info.capabilities & R5_GPU_CAP_LOST) != 0
-		|| (info.capabilities & R5_GPU_CAP_RENDER) == 0)
-		return false;
-	if ((info.capabilities & R5_GPU_CAP_AVAILABLE) != 0)
-		return true;
-	// X1 boot 54: a GPU that is not release-supported draws the desktop
-	// when its driver's settings name "gpu_compositor true", as app_server
-	// decides (gpu_available() in Compositor.cpp, and the Power Kit's
-	// B_GPU_ACCELERATED)
-	void* handle = load_driver_settings(driver);
-	if (handle == NULL)
-		return false;
-	bool named = get_driver_parameter(handle, "gpu_compositor", NULL, "")
-		!= NULL;
-	bool value = named
-		&& get_driver_boolean_parameter(handle, "gpu_compositor", false, true);
-	unload_driver_settings(handle);
-	return value;
-}
-
-
 /*!	"Hardware accelerated · 48 °C". The sensor node is read-only and costs
 	no GPU address space, so reading it at every refresh is cheap
 	(docs/design/GPU-SENSORS.md, decision 6). Without a GPU temperature
@@ -401,13 +357,9 @@ graphics_accelerated_render_node()
 static BString
 graphics_detail()
 {
+	// The Power Kit holds the rule, the same as app_server's (X1 boot 54).
+	bool accelerated = r5_is_gpu_accelerated();
 	BSensorRoster roster;
-	bool accelerated;
-	r5_gpu_activity_info activity;
-	if (roster.GetGPUActivity(0, &activity) == B_OK)
-		accelerated = (activity.flags & B_GPU_ACCELERATED) != 0;
-	else
-		accelerated = graphics_accelerated_render_node();
 
 	BString detail = accelerated ? B_TRANSLATE("Hardware accelerated")
 		: B_TRANSLATE("Drawn by the processor (software)");
