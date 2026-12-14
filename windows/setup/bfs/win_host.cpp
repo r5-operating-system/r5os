@@ -22,6 +22,7 @@
 #include <windows.h>
 
 #include "win_compat.h"
+#include "win_disk.h"
 
 #include <dirent.h>
 #include <fnmatch.h>
@@ -144,6 +145,9 @@ extern "C" {
 int
 r5_win_stat_path(const char* path, struct r5_win_stat* st)
 {
+	if (r5_disk_is_path(path))
+		return r5_disk_stat_path(path, st);
+
 	HANDLE handle = CreateFileA(path, 0,
 		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
 		OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
@@ -192,6 +196,9 @@ r5_win_create_image(const char* path, int64_t size)
 int
 r5_win_fstat(int fd, struct r5_win_stat* st)
 {
+	if (r5_disk_is_fd(fd))
+		return r5_disk_fstat(fd, st);
+
 	HANDLE handle = (HANDLE)_get_osfhandle(fd);
 	if (handle == INVALID_HANDLE_VALUE) {
 		errno = EBADF;
@@ -226,6 +233,9 @@ r5_win_ioctl(int fd, unsigned long op, ...)
 ssize_t
 read_pos(int fd, off_t pos, void* buffer, size_t count)
 {
+	if (r5_disk_is_fd(fd))
+		return r5_disk_io(fd, pos, buffer, count, false);
+
 	HANDLE handle = (HANDLE)_get_osfhandle(fd);
 	if (handle == INVALID_HANDLE_VALUE) {
 		errno = EBADF;
@@ -261,6 +271,9 @@ read_pos(int fd, off_t pos, void* buffer, size_t count)
 ssize_t
 write_pos(int fd, off_t pos, const void* buffer, size_t count)
 {
+	if (r5_disk_is_fd(fd))
+		return r5_disk_io(fd, pos, (void*)buffer, count, true);
+
 	HANDLE handle = (HANDLE)_get_osfhandle(fd);
 	if (handle == INVALID_HANDLE_VALUE) {
 		errno = EBADF;
@@ -329,6 +342,14 @@ writev_pos(int fd, off_t pos, const struct iovec* vecs, size_t count)
 ssize_t
 r5_win_readv(int fd, const struct iovec* vecs, int count)
 {
+	if (r5_disk_is_fd(fd)) {
+		off_t current = _lseeki64(fd, 0, SEEK_CUR);
+		ssize_t result = readv_pos(fd, current, vecs, (size_t)count);
+		if (result > 0)
+			_lseeki64(fd, current + result, SEEK_SET);
+		return result;
+	}
+
 	ssize_t total = 0;
 	for (int i = 0; i < count; i++) {
 		int bytesRead = _read(fd, vecs[i].iov_base,
@@ -347,6 +368,14 @@ r5_win_readv(int fd, const struct iovec* vecs, int count)
 ssize_t
 r5_win_writev(int fd, const struct iovec* vecs, int count)
 {
+	if (r5_disk_is_fd(fd)) {
+		off_t current = _lseeki64(fd, 0, SEEK_CUR);
+		ssize_t result = writev_pos(fd, current, vecs, (size_t)count);
+		if (result > 0)
+			_lseeki64(fd, current + result, SEEK_SET);
+		return result;
+	}
+
 	ssize_t total = 0;
 	for (int i = 0; i < count; i++) {
 		int written = _write(fd, vecs[i].iov_base,
@@ -379,6 +408,13 @@ _kernbuild_open(int fd, const char* path, int openMode, int perms)
 	// symlinks for this layer to care about. O_NONBLOCK means nothing for
 	// files. Both are bits _open() does not know.
 	openMode &= ~(O_NOCTTY | O_NONBLOCK);
+
+	if (r5_disk_is_path(path)) {
+		// A physical disk: only through its window (win_disk.cpp).
+		int diskFD = r5_disk_open(path, openMode);
+		return diskFD < 0 ? to_haiku_error(errno) : diskFD;
+	}
+
 	int newFD = _open(path, openMode | O_BINARY | O_NOINHERIT,
 		perms & (_S_IREAD | _S_IWRITE));
 	if (newFD < 0)
@@ -391,6 +427,14 @@ _kernbuild_open(int fd, const char* path, int openMode, int perms)
 ssize_t
 _kernbuild_read(int fd, off_t pos, void* buffer, size_t bufferSize)
 {
+	if (pos < 0 && r5_disk_is_fd(fd)) {
+		off_t current = _lseeki64(fd, 0, SEEK_CUR);
+		ssize_t result = r5_disk_io(fd, current, buffer, bufferSize, false);
+		if (result > 0)
+			_lseeki64(fd, current + result, SEEK_SET);
+		return result < 0 ? to_haiku_error(errno) : result;
+	}
+
 	ssize_t result;
 	if (pos < 0)
 		result = _read(fd, buffer, (unsigned int)bufferSize);
@@ -404,6 +448,15 @@ _kernbuild_read(int fd, off_t pos, void* buffer, size_t bufferSize)
 ssize_t
 _kernbuild_write(int fd, off_t pos, const void* buffer, size_t bufferSize)
 {
+	if (pos < 0 && r5_disk_is_fd(fd)) {
+		off_t current = _lseeki64(fd, 0, SEEK_CUR);
+		ssize_t result = r5_disk_io(fd, current, (void*)buffer, bufferSize,
+			true);
+		if (result > 0)
+			_lseeki64(fd, current + result, SEEK_SET);
+		return result < 0 ? to_haiku_error(errno) : result;
+	}
+
 	ssize_t result;
 	if (pos < 0)
 		result = _write(fd, buffer, (unsigned int)bufferSize);
@@ -436,13 +489,18 @@ int
 _kernbuild_dup(int fd)
 {
 	int newFD = _dup(fd);
-	return newFD < 0 ? to_haiku_error(errno) : newFD;
+	if (newFD < 0)
+		return to_haiku_error(errno);
+
+	r5_disk_duped(fd, newFD);
+	return newFD;
 }
 
 
 int
 _kernbuild_close(int fd)
 {
+	r5_disk_closed(fd);
 	return _close(fd) < 0 ? to_haiku_error(errno) : FSSH_B_OK;
 }
 

@@ -4,9 +4,10 @@
 # R5 Setup for Windows (docs/design/WINDOWS-SETUP.md): built only here
 # (owner, 14 Dec 2026), with MinGW-w64 GCC from MSYS2 on a Windows runner.
 #
-# Step 1 builds r5-bfs-copy and runs it on the newest R5 release: the BFS
-# volume of the anyboot image is mounted next to a new BFS volume, copied
-# into it with attributes, and the two are compared.
+# r5-bfs-copy runs on the newest R5 release: the BFS volume of the anyboot
+# image is mounted next to a new BFS volume, copied into it with
+# attributes, compared and checked; first into a file, then onto the R5
+# partition of a virtual disk between two NTFS volumes.
 
 name: windows setup
 
@@ -117,3 +118,83 @@ jobs:
               | grep -v "^\[New Thread\|^\[Thread\| \.\.\.*$" | tail -60
           fi
           exit $result
+
+      # The same copy onto a partition of a real (virtual) disk, through
+      # Windows' own Storage API, between two NTFS volumes that must come
+      # out unchanged.
+      - name: Make a test disk (NTFS, R5 partition, NTFS)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vhd = Join-Path $env:RUNNER_TEMP "r5-test.vhdx"
+          "create vdisk file=`"$vhd`" maximum=8192 type=expandable" |
+            Out-File -Encoding ascii dp.txt
+          diskpart /s dp.txt | Out-Null
+          Mount-DiskImage -ImagePath $vhd | Out-Null
+          $disk = Get-DiskImage -ImagePath $vhd | Get-Disk
+          Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+          $before = New-Partition -DiskNumber $disk.Number -Size 1GB `
+            -AssignDriveLetter
+          Format-Volume -Partition $before -FileSystem NTFS `
+            -NewFileSystemLabel BEFORE -Confirm:$false | Out-Null
+          $r5 = New-Partition -DiskNumber $disk.Number -Size 4GB `
+            -GptType "{42465331-3ba3-10f1-802a-4861696b7521}"
+          $after = New-Partition -DiskNumber $disk.Number -Size 1GB `
+            -AssignDriveLetter
+          Format-Volume -Partition $after -FileSystem NTFS `
+            -NewFileSystemLabel AFTER -Confirm:$false | Out-Null
+          foreach ($p in @($before, $after)) {
+            $file = "$($p.DriveLetter):\test.bin"
+            $bytes = New-Object byte[] (64MB)
+            (New-Object Random 5495).NextBytes($bytes)
+            [IO.File]::WriteAllBytes($file, $bytes)
+          }
+          Get-Partition -DiskNumber $disk.Number |
+            Select-Object PartitionNumber, Offset, Size, GptType |
+            Format-Table -AutoSize | Out-String -Width 200 |
+            Tee-Object partitions-before.txt
+          "R5_DISK=\\.\PhysicalDrive$($disk.Number)" >> $env:GITHUB_ENV
+          "R5_DISK_NUMBER=$($disk.Number)" >> $env:GITHUB_ENV
+          "R5_OFFSET=$($r5.Offset)" >> $env:GITHUB_ENV
+          "R5_SIZE=$($r5.Size)" >> $env:GITHUB_ENV
+          "R5_BEFORE=$($before.DriveLetter)" >> $env:GITHUB_ENV
+          "R5_AFTER=$($after.DriveLetter)" >> $env:GITHUB_ENV
+          (Get-FileHash "$($before.DriveLetter):\test.bin").Hash |
+            Out-File hashes-before.txt
+          (Get-FileHash "$($after.DriveLetter):\test.bin").Hash |
+            Out-File -Append hashes-before.txt
+
+      - name: Copy the R5 volume onto the R5 partition, compare and check
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
+        run: |
+          echo "R5 partition: $R5_DISK, offset $R5_OFFSET, size $R5_SIZE"
+          ./build/r5-bfs-copy.exe release/r5-os-anyboot-x86_64.iso \
+            "$R5_DISK" "$R5_OFFSET" "$R5_SIZE" 2>&1 | grep -v " \.\.\.*$" \
+            | tail -40
+          exit ${PIPESTATUS[0]}
+
+      - name: Windows' volumes and partition table are unchanged
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Get-Partition -DiskNumber $env:R5_DISK_NUMBER |
+            Select-Object PartitionNumber, Offset, Size, GptType |
+            Format-Table -AutoSize | Out-String -Width 200 |
+            Tee-Object partitions-after.txt
+          if ((Get-Content partitions-before.txt -Raw) -ne
+              (Get-Content partitions-after.txt -Raw)) {
+            throw "the partition table changed"
+          }
+          $hashes = @((Get-FileHash "$($env:R5_BEFORE):\test.bin").Hash,
+            (Get-FileHash "$($env:R5_AFTER):\test.bin").Hash)
+          $expected = @(Get-Content hashes-before.txt)
+          if ($hashes[0] -ne $expected[0] -or $hashes[1] -ne $expected[1]) {
+            throw "a file on an NTFS volume next to the R5 partition changed"
+          }
+          foreach ($letter in @($env:R5_BEFORE, $env:R5_AFTER)) {
+            $scan = Repair-Volume -DriveLetter $letter -Scan
+            "NTFS $($letter): $scan"
+            if ("$scan" -ne "NoErrorsFound") { throw "NTFS $letter has errors" }
+          }
+          "Both NTFS volumes and the partition table are unchanged."
