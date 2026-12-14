@@ -95,18 +95,15 @@ Inode::Inode(Volume* volume, ino_t ino)
 		Cluster());
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	if (fInitStatus == B_OK && ID() != 1) {
 		fInitStatus = UpdateNodeFromDisk();
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		if (fInitStatus == B_OK && !IsDirectory() && !IsSymLink()) {
 			fCache = file_cache_create(fVolume->ID(), ID(), Size());
 			fMap = file_map_create(fVolume->ID(), ID(), Size());
 		}
-		// SPDX-SnippetEnd
 	} else if (fInitStatus == B_OK && ID() == 1) {
 		fFileEntry.file.SetAttribs(EXFAT_ENTRY_ATTRIB_SUBDIR);
 		fFileInfoEntry.file_info.SetStartCluster(Cluster());
@@ -344,10 +341,8 @@ Inode::CheckPermissions(int accessMode) const
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 status_t
 Inode::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
@@ -355,7 +350,6 @@ Inode::FindBlock(off_t pos, off_t& physical, off_t *_length, off_t maxRun)
 	DataStream stream(fVolume, this, Size());
 	return stream.FindBlock(pos, physical, _length, maxRun);
 }
-// SPDX-SnippetEnd
 
 
 void
@@ -624,5 +618,3 @@ Inode::LookupCacheClear()
 		memset(fLookupCache, 0, sizeof(LookupCacheEntry) * kLookupCacheSize);
 }
 // SPDX-SnippetEnd
-
-

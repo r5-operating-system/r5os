@@ -6,8 +6,6 @@ UsePrivateHeaders file_systems ;
 
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-# SPDX-License-Identifier: MIT
-# SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 KernelAddon exfat :
@@ -22,7 +20,6 @@ KernelAddon exfat :
 	exfat_vfs.cpp
 	exfat_transfer.cpp
 ;
-# SPDX-SnippetEnd
 # SPDX-SnippetEnd
 
 SEARCH on [ FGristFiles DeviceOpener.cpp ]
