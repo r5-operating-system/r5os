@@ -3152,6 +3152,101 @@ gpu_sync_transfer(gpu_client* client, void* buffer, size_t length)
 }
 
 
+/*!	R5_GPU_SYNCOBJ_FENCE (step I3d): the ring sequence of a syncobj point
+	(GET), or a syncobj point that follows a ring sequence (SET). Sync
+	files of the R5 DRM library are ring sequences: the ring retires in
+	order, and its sequences belong to the device, not to one file. */
+static status_t
+gpu_sync_fence(gpu_client* client, void* buffer, size_t length)
+{
+	r5_gpu_syncobj_fence in;
+	status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
+	if (status != B_OK)
+		return status;
+	if (in.flags != 0 || in._pad != 0
+		|| (in.op != R5_GPU_SYNC_FENCE_GET && in.op != R5_GPU_SYNC_FENCE_SET))
+		return B_BAD_VALUE;
+	gpu_sync* sync = gpu_sync_get(client, in.handle);
+	if (sync == NULL)
+		return B_ENTRY_NOT_FOUND;
+	bool binary = in.point == 0;
+	uint64 seen = gpu_hw_seen();
+
+	if (in.op == R5_GPU_SYNC_FENCE_GET) {
+		// Linux: no fence for that point is EINVAL.
+		if (binary && sync->submitted == 0)
+			return B_BAD_VALUE;
+		if (gpu_src_reached(sync, in.point)) {
+			in.sequence = 0;
+			return gpu_copy_out(buffer, length, &in, sizeof(in));
+		}
+		// Binary: the last job that lists it, as gpu_job_blocks waits
+		// for. Timeline: the first job that reaches the point.
+		uint64 sequence = 0;
+		uint64 lowest = 0;
+		for (uint32 i = 0; i < kMaxJob; i++) {
+			gpu_job* job = &sJobs[i];
+			if (!job->live || job->sequence <= seen)
+				continue;
+			for (uint32 n = 0; n < job->count; n++) {
+				if (job->syncs[n] != sync)
+					continue;
+				if (binary) {
+					if (job->sequence > sequence)
+						sequence = job->sequence;
+				} else if (job->points[n] >= in.point
+					&& (sequence == 0 || job->points[n] < lowest
+						|| (job->points[n] == lowest
+							&& job->sequence < sequence))) {
+					sequence = job->sequence;
+					lowest = job->points[n];
+				}
+			}
+		}
+		if (sequence == 0)
+			return B_BAD_VALUE;
+		in.sequence = sequence;
+		return gpu_copy_out(buffer, length, &in, sizeof(in));
+	}
+
+	if (in.sequence > sHighestSequence)
+		return B_BAD_VALUE;
+	gpu_job* job = NULL;
+	if (in.sequence > seen) {
+		for (uint32 i = 0; i < kMaxJob && job == NULL; i++) {
+			if (sJobs[i].live && sJobs[i].sequence == in.sequence)
+				job = &sJobs[i];
+		}
+	}
+	if (job == NULL) {
+		// Retired (or 0): signalled now.
+		if (binary)
+			gpu_sync_host(sync);
+		else
+			gpu_sync_set(sync, in.point);
+		return B_OK;
+	}
+	uint64 point = binary ? job->sequence : in.point;
+	for (uint32 n = 0; n < job->count; n++) {
+		if (job->syncs[n] != sync)
+			continue;
+		if (point > job->points[n])
+			job->points[n] = point;
+		if (point > sync->submitted)
+			sync->submitted = point;
+		return B_OK;
+	}
+	if (job->count >= kMaxList)
+		return B_NO_MEMORY;
+	job->syncs[job->count] = sync;
+	job->points[job->count] = point;
+	job->count++;
+	if (point > sync->submitted)
+		sync->submitted = point;
+	return B_OK;
+}
+
+
 bool
 gpu_selftest_enabled()
 {
@@ -3941,6 +4036,8 @@ gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 		status = gpu_sync_batch(client, buffer, length);
 	else if (op == R5_GPU_FENCE_PAGE)
 		status = gpu_fence_page_map(client, buffer, length);
+	else if (op == R5_GPU_SYNCOBJ_FENCE)
+		status = gpu_sync_fence(client, buffer, length);
 	else if (op == R5_GPU_SYNCOBJ_RESET || op == R5_GPU_SYNCOBJ_QUERY) {
 		r5_gpu_syncobj in;
 		status = gpu_copy_in(buffer, length, &in, sizeof(in));

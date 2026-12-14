@@ -72,7 +72,11 @@ enum {
 	/* The fence page of this file: read-only, so a wait that is already
 	 * decided needs no call (r5_gpu_fence_page below). Older callers
 	 * never send this opcode; an older kernel returns B_UNSUPPORTED. */
-	R5_GPU_FENCE_PAGE = R5_GPU_OP_BASE + 34
+	R5_GPU_FENCE_PAGE = R5_GPU_OP_BASE + 34,
+	/* Sync files (step I3d): the ring sequence a syncobj point waits for,
+	 * or a syncobj point that follows a ring sequence. Older callers
+	 * never send this opcode; an older kernel returns B_UNSUPPORTED. */
+	R5_GPU_SYNCOBJ_FENCE = R5_GPU_OP_BASE + 35
 };
 
 #define R5_GPU_CAP_RENDER 1u
@@ -890,5 +894,36 @@ typedef struct {
  * I915_REG_READ_8B_WA does: high, low, high. */
 #define R5_GPU_INTEL_REG_TIMESTAMP 0x2358u
 #define R5_GPU_INTEL_REG_TIMESTAMP_HI 0x235cu
+
+/* R5_GPU_SYNCOBJ_FENCE (+ 35), added 13 Dec 2026 (step I3d of
+ * docs/design/INTEL-GPU-PLAN.md). A sync file of the R5 DRM library is a
+ * ring sequence of one device: done when the ring has retired it. Ring
+ * sequences belong to the device, not to a file, and the ring retires in
+ * order, so any file of that device can wait for one (R5_GPU_FENCE_WAIT).
+ *
+ * GET: sequence is the ring sequence after which the syncobj handle at
+ * point (0: a binary syncobj) is signalled, 0 when it is signalled now.
+ * An unknown handle is B_ENTRY_NOT_FOUND; a point that no job and no
+ * signal has reached yet (a binary syncobj without a fence, a timeline
+ * point not submitted) is B_BAD_VALUE, as Linux's
+ * drm_syncobj_export_sync_file() returns EINVAL.
+ *
+ * SET: the syncobj handle at point (0: binary) is signalled when the ring
+ * retires sequence. A sequence of 0, or one already retired, signals it
+ * now; a sequence the ring never had is B_BAD_VALUE. As SYNCOBJ_TRANSFER,
+ * the point joins the job with that sequence, so a binary syncobj that a
+ * later job also lists still follows that later job. flags is 0. */
+#define R5_GPU_SYNC_FENCE_GET 1u
+#define R5_GPU_SYNC_FENCE_SET 2u
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;
+	uint32_t	op;			/* R5_GPU_SYNC_FENCE_GET or _SET */
+	uint32_t	handle;		/* in: the caller's own syncobj */
+	uint64_t	point;		/* in: 0 for a binary syncobj */
+	uint64_t	sequence;	/* GET out, SET in: a ring sequence; 0 is done */
+	uint32_t	flags;		/* in: 0 */
+	uint32_t	_pad;
+} r5_gpu_syncobj_fence;
 
 #endif
