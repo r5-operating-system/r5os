@@ -54,6 +54,9 @@ func _initialize() -> void:
 		_report(kind, "frame", false, args[1], "a PNG")
 	else:
 		image.convert(Image.FORMAT_RGB8)
+		# One pixel from the middle, so a blank frame shows at once.
+		var middle := _pixel(image, Vector2i(image.get_width() / 2, image.get_height() / 2))
+		print("godot-g1: check %s centre %s" % [kind, _rgb(middle)])
 		_report(kind, "size", image.get_width() == WIDTH and image.get_height() == HEIGHT,
 				"%dx%d" % [image.get_width(), image.get_height()], "%dx%d" % [WIDTH, HEIGHT])
 		if kind == "2d":
@@ -86,6 +89,22 @@ func _check_3d(image: Image, points_path: String) -> void:
 		return
 	var at := func(part: String) -> Vector2i:
 		return Vector2i(int(points[part][0]), int(points[part][1]))
+
+	# Every place inside the frame and no two the same: (0, 0) everywhere
+	# means g1_3d.gd took them before the camera was in the scene.
+	var seen := {}
+	var places_ok := true
+	for part in ["background", "box", "sphere", "shadow", "lit"]:
+		if not points.has(part):
+			places_ok = false
+			continue
+		var point: Vector2i = at.call(part)
+		if point.x < 0 or point.y < 0 or point.x >= image.get_width() or point.y >= image.get_height() or seen.has(point):
+			places_ok = false
+		seen[point] = true
+	_report("3d", "points", places_ok, JSON.stringify(points), "5 different places inside the frame")
+	if not places_ok:
+		return
 
 	var background := _pixel(image, at.call("background"))
 	_report("3d", "background", _near(background, BACKGROUND_3D, TOLERANCE_3D), _rgb(background), _rgb(BACKGROUND_3D))
