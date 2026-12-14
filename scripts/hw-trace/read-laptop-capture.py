@@ -876,7 +876,11 @@ def group10(cap, ref, _kmsg):
 				"Read Buffer Size", "LE Read Maximum Data Length",
 				"LE Read Accept List Size", "LE Read Local Supported Features",
 				"Read BD ADDR", "LE Read Supported States"):
-			if key in head and head.startswith("HCI Event") and key not in ctl:
+			# The command's name is on the first body line of its
+			# "Command Complete" event.
+			first = body[0] if body else ""
+			if head.startswith("HCI Event") and key not in ctl and \
+					first.startswith(key + " ("):
 				ctl[key] = [l for l in body if ":" in l][:14]
 	for key, lines in ctl.items():
 		d.p("**%s**" % key)

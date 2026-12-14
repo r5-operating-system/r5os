@@ -651,7 +651,8 @@ bt_stop() {
 	sleep 1
 	kill -INT "$BTMON" 2>/dev/null
 	sleep 2
-	btmon -r "$RAW/bt.snoop" > "$RAW/btmon.txt" 2>&1
+	# Not a terminal: without --columns btmon cuts names to 80 columns.
+	btmon --columns 250 -r "$RAW/bt.snoop" > "$RAW/btmon.txt" 2>&1
 	for f in bt-show bt-devices bt-pair-1 bt-pair-2 bt-info-1 bt-info-2 btmon; do
 		[ -f "$RAW/$f.txt" ] && cp "$RAW/$f.txt" "$d/$f.txt"
 	done
