@@ -18,5 +18,8 @@
 #define IDP_PEBBLE_128		105
 #define IDP_PEBBLE_256		106
 
+// The R5 release key (distro/release/r5-release-key.pem), as it is.
+#define IDR_RELEASE_KEY		201
+
 
 #endif	// R5_SETUP_RESOURCES_H

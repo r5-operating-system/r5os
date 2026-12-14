@@ -15,6 +15,7 @@ int r5_start_main(int argc, char** argv);
 int r5_locale_main(int argc, char** argv);
 int r5_check_main(int argc, char** argv);
 int r5_state_main(int argc, char** argv);
+int r5_download_main(int argc, char** argv);
 
 
 int
@@ -38,6 +39,8 @@ r5_tool_run(int argc, char** argv)
 		return r5_check_main(count, arguments);
 	if (strcmp(name, "state") == 0)
 		return r5_state_main(count, arguments);
+	if (strcmp(name, "download") == 0)
+		return r5_download_main(count, arguments);
 	return -1;
 }
 

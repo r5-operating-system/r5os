@@ -53,6 +53,7 @@ jobs:
             distro/kernel/headers/private/storage
             distro/security/monocypher
             distro/artwork/brand-kit
+            distro/release
             haiku/src/tools/fs_shell
             haiku/src/add-ons/kernel/file_systems/bfs
             haiku/src/add-ons/kernel/file_systems/shared
@@ -72,6 +73,7 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-gdb
             mingw-w64-ucrt-x86_64-python
+            git
             xz
 
       - name: Build
@@ -94,7 +96,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force screens | Out-Null
-          foreach ($screen in "welcome") {
+          foreach ($screen in "welcome", "check", "check-bitlocker", "room",
+              "account", "overview", "install-alert", "installing", "failed",
+              "done", "noentry", "resume", "remove", "remove-alert") {
             $p = Start-Process -FilePath build\R5Setup.exe -Wait -PassThru `
               -ArgumentList "--screenshot", $screen, "$PWD\screens\$screen.png"
             if ($p.ExitCode -ne 0 -or -not (Test-Path "screens\$screen.png")) {
@@ -135,22 +139,39 @@ jobs:
             build.log
           if-no-files-found: ignore
 
-      - name: Get the newest R5 release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
+      # R5 Setup gets R5 itself: the newest release from GitHub's
+      # releases/latest, SHA256SUMS checked with the R5 release key, the
+      # .xz and the unpacked image checked against it (design section 4).
+      - name: Get the newest R5 release with R5 Setup
         run: |
-          gh release download --repo $env:GITHUB_REPOSITORY `
-            --pattern "r5-os-anyboot-x86_64.iso.xz" --pattern "SHA256SUMS" `
-            --dir release
-          Get-ChildItem release
-
-      - name: Check and unpack
-        run: |
-          cd release
-          grep "r5-os-anyboot-x86_64.iso.xz" SHA256SUMS | sha256sum -c -
-          xz -d r5-os-anyboot-x86_64.iso.xz
-          ls -l
+          ./build/R5Setup.exe --tool download release | tee release-info.txt
+          grep -q "^R5_IMAGE_BYTES=[1-9]" release-info.txt
+          code=0
+          ./build/R5Setup.exe --tool download get release > download.txt \
+            || code=$?
+          grep -v "^R5_PROGRESS" download.txt
+          grep "^R5_PROGRESS" download.txt | tail -3
+          test $code -eq 0
+          grep -q "^R5_IMAGE=release.r5-os-anyboot-x86_64.iso$" download.txt
+          ls -l release
+          # The same answer as the image's size in the .xz's index.
+          size=$(stat -c %s release/r5-os-anyboot-x86_64.iso)
+          grep -q "^R5_IMAGE_BYTES=$size$" release-info.txt
+          # And as sha256sum, on its own.
+          cd release && grep "r5-os-anyboot-x86_64.iso" SHA256SUMS | sha256sum -c -
+          # Started again, nothing is downloaded twice.
+          cd .. && ./build/R5Setup.exe --tool download get release > again.txt
+          ! grep -q "^R5_PROGRESS download" again.txt
+          # A damaged signature is refused.
+          cp release/SHA256SUMS.sig sig.keep
+          python -c "p='release/SHA256SUMS.sig'; b=bytearray(open(p,'rb').read()); b[5]^=1; open(p,'wb').write(b)"
+          if ./build/R5Setup.exe --tool download verify release \
+              release/r5-os-anyboot-x86_64.iso 2> refused.txt; then
+            echo "a damaged signature was accepted"; exit 1
+          fi
+          cat refused.txt
+          grep -q "not signed with the R5 release key" refused.txt
+          cp sig.keep release/SHA256SUMS.sig
 
       - name: Copy the R5 volume into a new BFS volume and compare
         run: |

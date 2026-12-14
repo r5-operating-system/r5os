@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "SetupFlow.h"
+
 
 class Painter;
 
@@ -30,6 +32,14 @@ enum SetupScreen {
 	SCREEN_RESUME,
 	SCREEN_REMOVE,
 	SCREEN_COUNT
+};
+
+// The confirmations drawn over the panel.
+enum SetupAlert {
+	ALERT_NONE = 0,
+	ALERT_INSTALL,
+	ALERT_REMOVE,
+	ALERT_STOP
 };
 
 
@@ -51,8 +61,15 @@ public:
 						~SetupWindow();
 
 			bool		Create(SetupScreen screen);
+			// The window with made-up values, for the build's screen
+			// shots: welcome, check, check-bitlocker, room, account,
+			// overview, install-alert, installing, failed, done, noentry,
+			// resume, remove, remove-alert. Runs no step.
+			bool		CreateSample(const wchar_t* name);
 			HWND		Window() const { return fWindow; }
+			SetupModel&	Model() { return fModel; }
 			void		ShowScreen(SetupScreen screen);
+			void		ShowAlert(SetupAlert alert);
 
 			// A picture of the window with its shadow, 32 bits with
 			// alpha, for the build's screen shots.
@@ -66,33 +83,98 @@ private:
 							LPARAM lParam);
 
 			float		_Px(float dip) const;
+			HWND		_Control(int id, const wchar_t* className,
+							DWORD style, const wchar_t* text = L"");
+			void		_Place(int id, float left, float top, float width,
+							float height);
 			void		_SetScale(float scale);
 			void		_Layout();
 			void		_UpdateRegion();
 			void		_UpdateShadow();
 			void		_MoveShadow();
+			void		_UpdateNext();
+			float		_BodyTop() const;
 
 			void		_Paint(HDC dc);
 			void		_PaintFrame(Painter& painter);
 			void		_PaintHead(Painter& painter);
 			void		_PaintBody(Painter& painter);
+			void		_PaintAlert(Painter& painter);
 			void		_PaintWelcome(Painter& painter, float top);
-			void		_DrawButton(const DRAWITEMSTRUCT& item);
+			void		_PaintCheck(Painter& painter, float top);
+			void		_PaintRoom(Painter& painter, float top);
+			void		_PaintAccount(Painter& painter, float top);
+			void		_PaintOverview(Painter& painter, float top);
+			void		_PaintInstalling(Painter& painter, float top);
+			void		_PaintFailed(Painter& painter, float top);
+			void		_PaintDone(Painter& painter, float top);
+			void		_PaintNoEntry(Painter& painter, float top);
+			void		_PaintResume(Painter& painter, float top);
+			void		_PaintRemove(Painter& painter, float top);
+			float		_PaintNote(Painter& painter, float top,
+							const wchar_t* bold, const std::wstring& text,
+							uint32_t fill, uint32_t border, uint32_t color);
 
-			void		_Command(int id);
+			void		_DrawControl(const DRAWITEMSTRUCT& item);
+			void		_PaintSlider(HDC dc);
+
+			void		_Command(int id, int code);
+			void		_Next();
+			void		_Back();
+			void		_Left();
+			void		_FlowEvent(FlowEvent* event);
+			void		_AccountChanged(int id);
+			bool		_AccountValid() const;
+			void		_ReadAccount();
+			void		_SetDefaultRoom();
+			void		_ChooseFile();
+			void		_SaveLog();
+			void		_Restart();
+			void		_Log(const std::string& line);
+
+	static	LRESULT CALLBACK _SliderProc(HWND window, UINT message,
+							WPARAM wParam, LPARAM lParam);
+			void		_SetRoom(int64_t mib);
+
+			struct CheckLine {
+				std::wstring	title;
+				std::wstring	text;
+				const char*		mark;		// ok, warn, no, wait
+				bool			action;		// "Turn off" / "Try again"
+				int				percent;	// a bar, or -1
+			};
+			std::vector<CheckLine> _CheckLines() const;
 
 			HWND		fWindow;
 			HWND		fShadow;
-			HWND		fLeft;
-			HWND		fBack;
-			HWND		fNext;
 			SetupScreen	fScreen;
+			SetupAlert	fAlert;
+			bool		fAlertTick;
 			float		fScale;
 			float		fTabWidth;
 			bool		fActive;
 			std::vector<uint32_t> fShadowPixels;
 			int			fShadowWidth;
 			int			fShadowHeight;
+			HFONT		fFieldFont;
+			HBRUSH		fFieldBrush;
+
+			SetupModel	fModel;
+			SetupFlow*	fFlow;
+			bool		fChecking;
+			std::wstring fFlowStep;
+			double		fFraction;
+			ULONGLONG	fInstallStart;
+			std::string	fError;
+			std::string	fDetail;
+			std::vector<std::string> fLog;
+			int			fCountdown;
+			bool		fLoginEdited;
+			bool		fShowPassword;
+			bool		fUndoing;
+			bool		fRemoved;
+			bool		fStopAsked;
+			int			fFocusField;
 };
 
 
