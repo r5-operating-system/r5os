@@ -208,8 +208,20 @@ LevelView::GetPreferredSize(float* _width, float* _height)
 	font_height height;
 	(look.IsR5() ? look.contentFont : *be_plain_font).GetHeight(&height);
 	float line = ceilf(height.ascent + height.descent);
-	if (_width != NULL)
+	if (_width != NULL) {
 		*_width = look.Size(kWidth);
+		if (fKind == B_OSD_MICROPHONE) {
+			// The microphone has no bar: the panel is as wide as its icon
+			// and the wider of its two states, so it does not change size
+			// between on and off (owner, 14 Dec 2026, option D).
+			BFont font = look.IsR5() ? look.contentFont : *be_plain_font;
+			float text = std::max(
+				font.StringWidth(B_TRANSLATE("Microphone on")),
+				font.StringWidth(B_TRANSLATE("Microphone off")));
+			*_width = ceilf(2 * look.Size(kPaddingX) + look.Size(kIconSize)
+				+ look.Size(kGap) + text);
+		}
+	}
 	if (_height != NULL) {
 		*_height = std::max(look.Size(kIconSize), line)
 			+ 2 * look.Size(kPaddingY);

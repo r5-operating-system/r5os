@@ -107,15 +107,16 @@ LevelWindow::_ShowLevel(const BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// Shown first, then drawn: the composited desktop keeps a hidden
+	fView->SetLevel(message);
+	_FitToLevel();
+
+	// Drawn again once shown: the composited desktop keeps a hidden
 	// window's last picture, and a view invalidated while its window was
 	// hidden showed that picture again (14 Dec 2026, QEMU: "Microphone on"
 	// after setvolume -M muted it, the old bar after setvolume -t).
-	if (IsHidden()) {
-		_MoveIntoPlace();
+	if (IsHidden())
 		Show();
-	}
-	fView->SetLevel(message);
+	fView->Invalidate();
 	UpdateIfNeeded();
 // SPDX-SnippetEnd
 
@@ -170,12 +171,23 @@ LevelWindow::_ApplyStyle()
 	if (look.IsR5())
 		set_window_transition(this, B_SLIDE_NONE, 0, kFadeTime, kFadeTime);
 
+	fView->StyleChanged();
+	_FitToLevel();
+}
+
+
+/*!	The size the level asks for (the microphone's panel is narrower than
+	the bar's), at the bottom in the middle.
+*/
+void
+LevelWindow::_FitToLevel()
+{
 	float width, height;
 	fView->GetPreferredSize(&width, &height);
-	ResizeTo(width - 1, height - 1);
-	fView->ResizeTo(width - 1, height - 1);
-	fView->StyleChanged();
-	if (!IsHidden())
-		_MoveIntoPlace();
+	if (Bounds().Width() != width - 1 || Bounds().Height() != height - 1) {
+		ResizeTo(width - 1, height - 1);
+		fView->ResizeTo(width - 1, height - 1);
+	}
+	_MoveIntoPlace();
 }
 // SPDX-SnippetEnd
