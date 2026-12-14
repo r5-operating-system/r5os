@@ -201,6 +201,8 @@ private:
 			InstallLink*		fOverviewChange[5];
 			BCheckBox*			fBackupTick;
 			BStringView*		fOpenPrograms;
+			// Next to Windows: have the BitLocker recovery key ready.
+			BAppearanceKit::BNote* fBitLockerNote;
 
 			// Installing, failed, done
 			InstallPulse*		fPulse;
@@ -209,6 +211,9 @@ private:
 			BStringView*		fFailureDetail;
 			BStringView*		fDoneText;
 			BStringView*		fDoneStartMenu;
+			// Next to Windows without a firmware entry: the one command to
+			// type in Windows (_InstallFinished()).
+			BAppearanceKit::BNote* fDoneCommand;
 			// Done: the seconds until the restart, one message a second.
 			BMessageRunner*		fCountdownRunner;
 			int32				fCountdown;
@@ -226,6 +231,10 @@ private:
 			partition_id		fChosenPartition;
 			off_t				fChosenOffset;
 			int32				fMode;
+			// "Install next to Windows" was chosen: fMode is
+			// R5_INSTALL_PARTITION, and only free space on a disk with
+			// Windows can be chosen (owner, 14 Dec 2026).
+			bool				fNextToWindows;
 			// SystemCheck runs on a thread of its own, as it mounts
 			// read-only; its answer is kept per disk layout.
 			BObjectList<install_system_names, true> fSystemNames;

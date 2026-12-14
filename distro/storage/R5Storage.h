@@ -359,4 +359,15 @@ status_t	r5_find_user_folder(r5_user_folder folder, BPath* path,
 				bool create = false, uid_t user = R5_CURRENT_USER);
 
 
+// #pragma mark - Start files (added 14 Dec 2026)
+
+
+// True when the file at "path" is a boot loader of Haiku's family, Haiku's
+// or R5's: its data hold "Haiku Boot Loader". R5 may replace such a loader
+// on an EFI partition; any other loader belongs to another system and is
+// never replaced. False when the file cannot be read. The Installer and the
+// update service use it. Reads only.
+bool		r5_is_haiku_loader(const char* path);
+
+
 #endif	// _R5_STORAGE_H
