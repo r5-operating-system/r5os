@@ -54,7 +54,7 @@ black outline, seen at an angle. The speaker is zuMi's own icon, unchanged.
 |---|---|
 | Microphone on and off | approved: a tilted microphone, metal head with grille, blue band, black handle; off adds a red cross |
 | Keyboard light off, low, high | approved: one keycap in perspective that lights up itself (grey, soft yellow, nearly white), with three rounded yellow lines above it that start apart, short for low and long for high; no glow |
-| Brightness | open: four directions (sun, screen with sun, half sun, bulb) were turned down |
+| Brightness off, low, high | approved: the plainest sun in the Haiku way, a disc with one yellow-to-orange gradient and eight rounded lines with space between them, disc and lines outlined in dark orange-brown; short lines for low, long for high; off is a dark grey sun with dark lines. Its outline is not zuMi's thick black one |
 | Volume levels and volume off | open: blue or orange waves or bars; red cross or no-entry sign |
 
 The approved shapes become HVIF through a generator script, like the Writan icons, with a line in
