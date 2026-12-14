@@ -16,6 +16,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Kept:** `uname -s` = Haiku (libroot `sysname`): `config.guess`, autoconf, HaikuPorts recipes, Makefiles, CMake `CMAKE_SYSTEM_NAME`, Python `platform.system()` and Node `os.type()` read it. The release field stays `R1~beta6` style: CMake `CMAKE_SYSTEM_VERSION`, Python `platform.release()`, Node `os.release()` and version checks parse it, so a change is not clearly safe. `sys.platform`, Rust `target_os` and Go `GOOS` are compile-time and do not read uname.
 - **Limits:** A cross build: gnulib takes its cross-compile guesses where HaikuPorts' native build ran tests, and the man pages may be help2man stubs; the lead build compares. The image build stops on the placeholder pin until the package is published (owner's OK). A HaikuPorts coreutils 9.12 would sort above this package in an update from HaikuPorts' repository. Tracker's "system folder" warning still names `sysname` (Haiku).
 - **Tested:** `check-pr-policy.py`, `check-smap.py`, `bash -n`. Not built, no QEMU (lead's build checks `uname -a`).
+## 2026-12-14 - PR policy: three false alarms of haiku-style
+
+- **Problem:** On #5447 the new `haiku-style` check reported three things that are not style faults: `switch(` inside the call `intel_gpu_switch(`, "Lines between functions < 2" after the `} name;` of a typedef and after the `}` that closes `extern "C" {`, and "Windows Line Ending" on lines added to files that were CRLF on main already (`r5_gpu.h`, radeon_hd `r5_gpu.cpp`).
+- **What changed:** `scripts/check-pr-policy.py`: the control-statement rule needs a word boundary before `for`/`if`/`while`/`switch`; a `}` counts as a function end only when it is alone on its line and does not close an `extern "C"` or `namespace` block; a CR is reported only when the file was LF at the merge base (a new file counts as LF).
+- **Limits:** a CRLF file stays CRLF; turning such a file into LF is a separate line-ending change.
+- **Tested:** `scripts/test-check-pr-policy.py`, 43 tests (4 new). `check-pr-policy.py` on #5447's head: the three false alarms are gone. No build.
 
 ## 2026-12-14 - PR policy: Haiku style, tabs, commit subjects, Ported-from trailers, "How this was tested"
 
