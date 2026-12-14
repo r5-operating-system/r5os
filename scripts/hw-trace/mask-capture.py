@@ -31,10 +31,16 @@ VALUE_RULES = [
 	re.compile(r"(\bSerial ?Number\s*[:=]\s*)(\S.*)$", re.I),
 	re.compile(r"(\bserial\s*[:=]\s*)(\S.*)$", re.I),
 	re.compile(r"(\bproduct_serial\s*:\s*)(\S.*)$"),
+	# PCIe Device Serial Number (often the EUI-64 of a network card).
+	re.compile(r"(\bDevice Serial Number\s+)(\S.*)$"),
 ]
+# Colour codes (bluetoothctl) would hide a line's start from the rules.
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x01|\x02")
 BT_RULES = [
 	re.compile(r"^(\s*(?:Name|Alias)(?: \((?:complete|short)\))?:\s*)(\S.*)$"),
-	re.compile(r"^(\s*Device MAC-\d+\s+)(\S.*)$"),
+	# bluetoothctl: "Device MAC-1 <name>", "[CHG] Device MAC-1 Alias: <name>".
+	re.compile(r"^(\s*(?:\[\w+\]\s*)?Device MAC-\d+\s+(?:Alias|Name):\s*)(\S.*)$"),
+	re.compile(r"^(\s*(?:\[\w+\]\s*)?Device MAC-\d+\s+)([^:\s][^:]*)$"),
 	re.compile(r"(\b(?:Long term key|Identity resolving key|Signature key|"
 		r"Link key|Random number|Random|Confirm value|Public key X|"
 		r"Public key Y|DHKey check|EDiv|Rand|Key)\s*:\s*)(\S.*)$"),
@@ -71,6 +77,7 @@ class Masker:
 		return "MAC-%d" % self.macs[a]
 
 	def line(self, s, bt):
+		s = ANSI.sub("", s)
 		s = MAC.sub(self.mac, s)
 		for r in VALUE_RULES + (BT_RULES if bt else []):
 			s = r.sub(lambda m: m.group(1) + "<masked>", s)
