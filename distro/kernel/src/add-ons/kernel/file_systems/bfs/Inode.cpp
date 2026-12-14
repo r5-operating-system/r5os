@@ -508,6 +508,11 @@ Inode::Inode(Volume* volume, ino_t id)
 		volume, id, this));
 
 	rw_lock_init(&fLock, "bfs inode");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	rw_lock_init(&fGapLock, "bfs inode gap");
+	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "bfs inode small data");
 
 	if (UpdateNodeFromDisk() != B_OK) {
@@ -542,6 +547,11 @@ Inode::Inode(Volume* volume, Transaction& transaction, ino_t id, mode_t mode,
 		") @ %p\n", volume, &transaction, id, this));
 
 	rw_lock_init(&fLock, "bfs inode");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	rw_lock_init(&fGapLock, "bfs inode gap");
+	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "bfs inode small data");
 
 	NodeGetter node(volume);
@@ -583,6 +593,11 @@ Inode::~Inode()
 	delete fTree;
 
 	rw_lock_destroy(&fLock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	rw_lock_destroy(&fGapLock);
+	// SPDX-SnippetEnd
 	recursive_lock_destroy(&fSmallDataLock);
 }
 
@@ -1777,6 +1792,12 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 
 	size_t length = *_length;
 	bool changeSize = (uint64)pos + (uint64)length > (uint64)Size();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	bool ownTransaction = !transaction.IsStarted();
+		// a transaction started in here is one that only grows this file
+	// SPDX-SnippetEnd
 
 	// set/check boundaries for pos/length
 	if (pos < 0)
@@ -1784,61 +1805,147 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 
 	locker.Unlock();
 
-	// the transaction doesn't have to be started already
-	if (changeSize && !transaction.IsStarted())
-		transaction.Start(fVolume, BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// A write that grows the file zeroes the gap between the old end and
+	// its position after it has released fLock (the file cache's I/O takes
+	// fLock itself). Another write that sees the new size must not land in
+	// that gap before it is zeroed, or the zeroes overwrite it (concurrent
+	// writers, like QEMU's I/O threads on a growing disk image, lost data
+	// that way). fGapLock keeps them apart: exclusive for a growing write,
+	// shared for the others, and always taken before fLock.
+	bool gapLockedExclusively = changeSize;
+	if (gapLockedExclusively)
+		rw_lock_write_lock(&fGapLock);
+	else
+		rw_lock_read_lock(&fGapLock);
 
-	WriteLocker writeLocker(fLock);
+	// the transaction doesn't have to be started already
+	bool locked = false;
+		// whether fLock was write locked along with the journal
+	if (changeSize && !transaction.IsStarted()) {
+		// The page writer's requests for this file hold fLock until they are
+		// on the disk, and it starts the next one as soon as fLock is free.
+		// Wait for them before the journal is locked, not with it: no other
+		// transaction on the volume could start meanwhile. Keeping fLock,
+		// the journal can only be tried (whoever has it may wait for fLock);
+		// if it is busy, wait for it without fLock and try again.
+		for (int32 tries = 0; tries < 4; tries++) {
+			rw_lock_write_lock(&fLock);
+			if (transaction.Start(fVolume, BlockNumber(), false) == B_OK) {
+				locked = true;
+				break;
+			}
+			rw_lock_write_unlock(&fLock);
+
+			Journal* journal = fVolume->GetJournal(BlockNumber());
+			if (journal == NULL)
+				break;
+			journal->WaitForLock();
+		}
+		if (!locked)
+			transaction.Start(fVolume, BlockNumber());
+	}
+
+	WriteLocker writeLocker(fLock, locked);
 
 	// Work around possible race condition: Someone might have shrunken the file
 	// while we had no lock.
-	if (!transaction.IsStarted()
-		&& (uint64)pos + (uint64)length > (uint64)Size()) {
-		writeLocker.Unlock();
-		transaction.Start(fVolume, BlockNumber());
-		writeLocker.Lock();
+	if ((uint64)pos + (uint64)length > (uint64)Size()) {
+		if (!gapLockedExclusively) {
+			// this write grows the file after all: it needs fGapLock
+			// exclusively, which comes before fLock
+			writeLocker.Unlock();
+			rw_lock_read_unlock(&fGapLock);
+			rw_lock_write_lock(&fGapLock);
+			gapLockedExclusively = true;
+			writeLocker.Lock();
+		}
+		if (!transaction.IsStarted()) {
+			writeLocker.Unlock();
+			transaction.Start(fVolume, BlockNumber());
+			writeLocker.Lock();
+		}
 	}
 
 	off_t oldSize = Size();
+	off_t newSize = pos + length;
+	status_t status = B_OK;
+	bool sizeDone = false;
 
 	if ((uint64)pos + (uint64)length > (uint64)oldSize) {
 		// let's grow the data stream to the size needed
-		status_t status = SetFileSize(transaction, pos + length);
+		status = SetFileSize(transaction, newSize);
 		if (status != B_OK) {
 			*_length = 0;
-			WriteLockInTransaction(transaction);
-			RETURN_ERROR(status);
-		}
-		// TODO: In theory we would need to update the file size
-		// index here as part of the current transaction - this might just
-		// be a bit too expensive, but worth a try.
+			writeLocker.Unlock();
+		} else {
+			// TODO: In theory we would need to update the file size
+			// index here as part of the current transaction - this might
+			// just be a bit too expensive, but worth a try.
 
-		// we need to write back the inode here because it has to
-		// go into this transaction (we cannot wait until the file
-		// is closed)
-		status = WriteBack(transaction);
-		if (status != B_OK) {
-			WriteLockInTransaction(transaction);
-			return status;
+			// we need to write back the inode here because it has to
+			// go into this transaction (we cannot wait until the file
+			// is closed)
+			status = WriteBack(transaction);
+
+			if (status == B_OK && ownTransaction && transaction.IsStarted()) {
+				// The new size is all this transaction has to do: the data
+				// is not logged. Ending it here keeps the journal free
+				// while the data is copied, which can wait for the page
+				// writer (the modified page quota) and for its requests on
+				// this file at the end; nothing else on the volume could
+				// create, delete or extend a file meanwhile. fLock stays
+				// with the transaction until then.
+				WriteLockInTransaction(transaction);
+				writeLocker.Unlock();
+				status = transaction.Done();
+				sizeDone = status == B_OK;
+			} else
+				writeLocker.Unlock();
 		}
+	} else
+		writeLocker.Unlock();
+
+	if (status == B_OK) {
+		if (oldSize < pos && gapLockedExclusively)
+			status = FillGapWithZeros(oldSize, pos);
+
+		// If we don't want to write anything, we can now return (we may
+		// just have changed the file size using the position parameter)
+		if (status == B_OK && length != 0)
+			status = file_cache_write(FileCache(), pos, buffer, _length);
 	}
 
-	writeLocker.Unlock();
+	if (sizeDone && (status != B_OK || pos + (off_t)*_length < newSize)) {
+		// The new size is already done, but the data did not get there:
+		// take back what holds none (as the failed transaction would have
+		// done), or reading it would show what the blocks held before.
+		// fGapLock keeps other writers out until here.
+		off_t keepSize = status == B_OK ? pos + *_length : oldSize;
+		Transaction undo(fVolume, BlockNumber());
+		WriteLockInTransaction(undo);
+		if (Size() == newSize && SetFileSize(undo, keepSize) == B_OK)
+			undo.Done();
+	}
 
-	if (oldSize < pos)
-		FillGapWithZeros(oldSize, pos);
-
-	// If we don't want to write anything, we can now return (we may
-	// just have changed the file size using the position parameter)
-	if (length == 0)
-		return B_OK;
-
-	status_t status = file_cache_write(FileCache(), pos, buffer, _length);
+	if (gapLockedExclusively)
+		rw_lock_write_unlock(&fGapLock);
+	else
+		rw_lock_read_unlock(&fGapLock);
+	// SPDX-SnippetEnd
 
 	if (transaction.IsStarted())
 		WriteLockInTransaction(transaction);
 
-	return status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (status != B_OK)
+		RETURN_ERROR(status);
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -2287,6 +2394,16 @@ Inode::_GrowStream(Transaction& transaction, off_t size)
 			// a new one
 			if (run.length == 0)
 				continue;
+
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// Add what is left of the run: blocksNeeded already counts it
+			// as added, and nothing else would know about its blocks.
+			status = _AddBlockRun(transaction, data, run, size, NULL);
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 		}
 	}
 	// update the size of the data stream
@@ -2357,6 +2474,15 @@ Inode::_FreeStaticStreamArray(Transaction& transaction, int32 level,
 			if (level == 0) {
 				status = _FreeStaticStreamArray(transaction, 1, array[index],
 					size, offset, max);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				if (status == B_OK && offset >= size) {
+					// nothing of this array is used anymore: free its blocks
+					// as well, not only the runs it pointed to
+					status = fVolume->Free(transaction, array[index]);
+				}
+				// SPDX-SnippetEnd
 			} else if (offset >= size)
 				status = fVolume->Free(transaction, array[index]);
 			else
@@ -2365,8 +2491,19 @@ Inode::_FreeStaticStreamArray(Transaction& transaction, int32 level,
 			if (status < B_OK)
 				RETURN_ERROR(status);
 
-			if (offset >= size)
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (offset >= size) {
 				array[index].SetTo(0, 0, 0);
+
+				// The stream now ends before this run. When the new size
+				// is on a run boundary, no run is kept to set "max" above,
+				// and the stream claimed the freed runs as preallocated.
+				if ((off_t)BFS_ENDIAN_TO_HOST_INT64(max) > offset)
+					max = HOST_ENDIAN_TO_BFS_INT64(offset);
+			}
+			// SPDX-SnippetEnd
 
 			offset += indirectSize;
 		}
@@ -2559,11 +2696,27 @@ Inode::NeedsTrimming() const
 		|| (IsSymLink() && (Flags() & INODE_LONG_SYMLINK) == 0))
 		return false;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	const data_stream& data = Node().data;
 	off_t roundedSize = round_up(Size(), fVolume->BlockSize());
 
-	return Node().data.MaxDirectRange() > roundedSize
-		|| Node().data.MaxIndirectRange() > roundedSize
-		|| Node().data.MaxDoubleIndirectRange() > roundedSize;
+	if (data.MaxDoubleIndirectRange() > 0
+		&& Size() > data.MaxIndirectRange()) {
+		// Runs in the double indirect range are not cut: the end of the
+		// stream can be up to one run past the size without anything to
+		// trim (or every close of the file would trim nothing).
+		off_t runSize = (off_t)data.double_indirect.Length()
+			<< fVolume->BlockShift();
+		roundedSize = data.MaxIndirectRange()
+			+ round_up(Size() - data.MaxIndirectRange(), runSize);
+	}
+
+	return data.MaxDirectRange() > roundedSize
+		|| data.MaxIndirectRange() > roundedSize
+		|| data.MaxDoubleIndirectRange() > roundedSize;
+	// SPDX-SnippetEnd
 }
 
 
