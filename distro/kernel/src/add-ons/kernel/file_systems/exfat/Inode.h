@@ -126,41 +126,41 @@ public:
 			// SPDX-SnippetEnd
 			void		GetChangeTime(struct timespec &timespec) const
 							{ GetModificationTime(timespec); }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			void		GetModificationTime(struct timespec &timespec) const
 							{ _GetTimespec(fFileEntry.file.ModificationDate(),
-								// SPDX-SnippetBegin
-								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-								// SPDX-License-Identifier: MIT
 								fFileEntry.file.ModificationTime(),
 								fFileEntry.file.modification_time_low,
 								fFileEntry.file.reserved2[1], timespec); }
-								// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			void		GetCreationTime(struct timespec &timespec) const
 							{ _GetTimespec(fFileEntry.file.CreationDate(),
-								// SPDX-SnippetBegin
-								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-								// SPDX-License-Identifier: MIT
 								fFileEntry.file.CreationTime(),
 								fFileEntry.file.creation_time_low,
 								fFileEntry.file.reserved2[0], timespec); }
-								// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			void		GetAccessTime(struct timespec &timespec) const
 							{ _GetTimespec(fFileEntry.file.AccessDate(),
-								// SPDX-SnippetBegin
-								// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-								// SPDX-License-Identifier: MIT
 								fFileEntry.file.AccessTime(), 0,
 								fFileEntry.file.reserved2[2], timespec); }
-								// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 
 			Volume*		GetVolume() const { return fVolume; }
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t	FindBlock(off_t logical, off_t& physical,
-							// SPDX-SnippetBegin
-							// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-							// SPDX-License-Identifier: MIT
 							off_t *_length = NULL, off_t maxRun = 0);
-							// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 			status_t	ReadAt(off_t pos, uint8 *buffer, size_t *length);
 			status_t	FillGapWithZeros(off_t start, off_t end);
 
