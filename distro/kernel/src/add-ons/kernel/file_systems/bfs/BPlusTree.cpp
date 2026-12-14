@@ -161,6 +161,21 @@ r5_node_is_sound(const bplustree_node* node, uint32 nodeSize)
 	}
 	return previous <= allKeyLength;
 }
+
+
+/*!	Whether the keys of \a node end exactly at its all_key_length, as Haiku
+	writes them. _MergeLeaf() copies all_key_length bytes and moves the
+	other leaf's key ends by it: with a shorter last key, junk would land in
+	front of the first moved key.
+*/
+static bool
+r5_keys_end_at_length(const bplustree_node* node)
+{
+	const uint16 count = node->NumKeys();
+	const uint16 end = count > 0
+		? BFS_ENDIAN_TO_HOST_INT16(node->KeyLengths()[count - 1]) : 0;
+	return end == node->AllKeyLength();
+}
 #endif	// !_BOOT_MODE
 // SPDX-SnippetEnd
 
@@ -2610,6 +2625,7 @@ BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
 	if (left == NULL || right == NULL || !left->IsLeaf() || !right->IsLeaf()
 		|| !r5_node_is_sound(left, fNodeSize)
 		|| !r5_node_is_sound(right, fNodeSize)
+		|| !r5_keys_end_at_length(left) || !r5_keys_end_at_length(right)
 		|| left->RightLink() != rightOffset
 		|| right->LeftLink() != leftOffset) {
 		return B_OK;

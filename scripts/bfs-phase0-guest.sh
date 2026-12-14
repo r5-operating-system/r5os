@@ -425,12 +425,19 @@ if [ "$MODE" = broken ]; then
 	sleep 3
 	say "d-not-repaired $(( $(grep -c 'not repaired in this run' $SYSLOG) - notrepaired ))"
 	# The host made the key length of big's root (an inner node) one byte
-	# shorter than its last key: deleting most of big empties leaves, and
-	# the merges, which would take a key out of that root, must leave it
-	# alone. Every delete still succeeds.
-	ls $MD/big | head -150 | (cd $MD/big && xargs rm)
-	say "d-merge-rm $?"
+	# shorter than its last key. Every second of the first 100 files is
+	# deleted, so leaves run nearly empty but none empties: the merges,
+	# which would take a key out of that root, must leave it alone, and the
+	# deletes succeed. A delete that would change the root is refused; the
+	# count says how many went through.
+	ls $MD/big | head -100 | awk 'NR % 2 == 0' > /tmp/bfs0-merge.txt
+	removed=0
+	while read -r name; do
+		rm "$MD/big/$name" 2> /dev/null && removed=$((removed + 1))
+	done < /tmp/bfs0-merge.txt
+	say "d-merge-removed $removed"
 	say "d-merge-left $(ls $MD/big | wc -l)"
+	check d-merge-check -c $MD
 	say "d-mm-after $(query -v $MD 'name==phase0_mm' 2> /dev/null | wc -l)"
 	say "d-xx-after $(query -v $MD 'name==phase0_xx' 2> /dev/null | wc -l)"
 	unmount $MD

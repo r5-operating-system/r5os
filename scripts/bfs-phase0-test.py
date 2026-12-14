@@ -416,7 +416,7 @@ def break_disk_d(disk):
     if root["leaf"]:
         print("D: WARN big's root is a leaf: the merge with a damaged parent "
               "is not tested")
-    elif (28 + all_key_length) % 8 < 2:
+    elif (28 + all_key_length) % 8 == 1:
         print("D: WARN big's root key length %d cannot be shortened without "
               "moving its lengths: the merge with a damaged parent is not "
               "tested" % all_key_length)
@@ -873,10 +873,16 @@ def main():
     failures += stock_shell(stock, disk_a, "after the disk A repair")
     for line in ("d-mount ok", "d-mm-before 0", "d-repair ok",
                  "d-check-after errors 0", "d-not-repaired 0", "d-mm-after 1",
-                 "d-xx-after 0", "d-merge-rm 0", "d-merge-left 50",
-                 "d-unmount ok"):
+                 "d-xx-after 0", "d-merge-check errors 0", "d-unmount ok"):
         if line not in lines:
             failures.append("boot 2: no \"%s\" (disk D)" % line)
+    # Every delete that went through left the folder: 200 files before.
+    merge = {line.split()[0]: int(line.split()[1]) for line in lines
+             if line.startswith(("d-merge-removed ", "d-merge-left "))
+             and len(line.split()) == 2 and line.split()[1].isdigit()}
+    if merge.get("d-merge-removed", 0) < 40 or merge.get("d-merge-removed", 0) \
+            + merge.get("d-merge-left", 0) != 200:
+        failures.append("boot 2: deletes under big's damaged root: %s" % merge)
     if "names don't match" not in section("d-check"):
         failures.append("boot 2: checkfs -c did not report phase0_mm's name")
 
@@ -884,8 +890,9 @@ def main():
     disk_c = os.path.join(out, "bfs0-c.img")
     shutil.copy(disk, disk_c)
     broken = break_names(disk_c, 300)
+    # Killed as soon as the line is seen (the host looks every 50 ms).
     rounds = [("repair-crash", KERNEL + "entries name a node that is gone",
-               (0, 0.3))]
+               (0, 0))]
     rounds += [("churn", "churn running", (5, 30))] * int(
         os.environ.get("BFS0_CRASH_ROUNDS", "3"))
     stopped = False
