@@ -7,10 +7,19 @@
 #   fill    fill the BFS disk (files, attributes, indices, deletes), checkfs,
 #           remount and compare, then rename it while mounted (must fail) and
 #           unmounted (must work)
-#   broken  disk A has a stale and a missing index entry and an attribute
-#           that runs past its inode: checkfs must find them and repair them;
-#           disk B has a directory whose leaves loop and a broken duplicate
-#           array: reading them must end with an error, not hang or crash
+#   broken  disk A has a stale and a missing index entry, an attribute
+#           that runs past its inode and one whose name has no null byte:
+#           checkfs on a read-only mount must report them and write nothing,
+#           checkfs must repair them; disk B has leaves that loop, an inner
+#           node that points back at the root, a looping duplicate chain, a
+#           broken duplicate array and a free list that points at a live
+#           leaf: reading must end with an error, not hang or crash, and new
+#           files must not overwrite old ones
+#   repair-crash  checkfs repairs many index entries; the host kills QEMU
+#           while it runs
+#   churn   create and delete in a deep directory without end; the host
+#           kills QEMU in the middle
+#   after-crash  mount (the log is replayed), check, repair, check again
 # Lines go to the serial port as "bfs0: ...".
 
 HERE=/boot/home/users/user
@@ -28,6 +37,9 @@ B=/dev/disk/ata/1/master/raw
 MA=$HERE/bfs0-a
 MB=$HERE/bfs0-b
 mkdir -p $MA $MB
+SYSLOG=/boot/system/var/log/syslog
+# How often the syslog says a walk through the leaves had to stop.
+stops() { grep -c "the leaves do not end" $SYSLOG 2> /dev/null; }
 
 # What the volume holds, in a stable order: every path with type and size,
 # the test attributes (hashed), and some queries.
@@ -99,6 +111,124 @@ if [ "$MODE" = fill ]; then
 		i=$((i + 1))
 	done
 	say "left $(ls $MA/big | wc -l)"
+
+	# Haiku indexes the bytes of a write at position 0, not the whole
+	# attribute: a shorter rewrite without O_TRUNC, of an attribute in the
+	# inode and of one stored as a file (f10, 3000 bytes), and a write at
+	# position 8 only. checkfs must not call these index entries wrong.
+	addattr -t string phase0_tag "$(head -c 100 /dev/zero | tr '\0' y)" \
+		$MA/phase0_small
+	$HERE/bfs0-tool attr-short $MA/phase0_small phase0_tag
+	step attr-short-small $?
+	$HERE/bfs0-tool attr-short $MA/big/f10 phase0_tag
+	step attr-short-file $?
+	$HERE/bfs0-tool attr-pos $MA/phase0_m phase0_tag
+	step attr-pos $?
+
+	# Attributes for the host to break: one name loses its null byte.
+	echo nul > $MA/phase0_nul
+	addattr -t string nulname abc $MA/phase0_nul
+	addattr -t string keepme yes $MA/phase0_nul
+	step nul-attrs $?
+
+	# 20000 empty files: one size index key with 20000 duplicates. checkfs
+	# must stay fast, and writes during it must not wait long.
+	mkdir $MA/dups
+	(cd $MA/dups && seq 1 20000 | xargs touch)
+	say "dups $(ls $MA/dups | wc -l)"
+	touch /tmp/bfs0-w
+	rm -f /tmp/bfs0-wt
+	(
+		while [ -f /tmp/bfs0-w ]; do
+			s=$(date +%s%N)
+			echo x > $MA/phase0_w
+			sync
+			e=$(date +%s%N)
+			echo $(( (e - s) / 1000000 )) >> /tmp/bfs0-wt
+			sleep 1
+		done
+	) &
+	t0=$(date +%s)
+	check dups-check -c $MA
+	t1=$(date +%s)
+	rm -f /tmp/bfs0-w
+	sleep 2
+	say "dups-check seconds $((t1 - t0))"
+	say "dups-write-max-ms $(sort -n /tmp/bfs0-wt | tail -1)"
+	rm $MA/phase0_w
+	rm -rf $MA/dups
+	step dups-remove $?
+
+	# A deep tree: 1500 names of 200 bytes, about four to a leaf, six
+	# levels. Delete half, then half of the rest, put a quarter back, while
+	# readers list and query the folder and a slow reader walks it.
+	mkdir $MA/deep
+	i=0
+	while [ $i -lt 1500 ]; do
+		: > $MA/deep/n$(printf %0199d $i)
+		i=$((i + 1))
+	done
+	say "deep $(ls $MA/deep | wc -l)"
+	stops0=$(stops)
+	touch /tmp/bfs0-r
+	rm -f /tmp/bfs0-rerr /tmp/bfs0-rdup
+	for k in 1 2 3; do
+		(
+			while [ -f /tmp/bfs0-r ]; do
+				ls -f $MA/deep > /tmp/bfs0-r$k.txt 2>&1 \
+					|| echo "ls $k" >> /tmp/bfs0-rerr
+				[ "$(sort /tmp/bfs0-r$k.txt | uniq -d | wc -l)" -eq 0 ] \
+					|| echo "ls $k" >> /tmp/bfs0-rdup
+			done
+		) &
+	done
+	(
+		while [ -f /tmp/bfs0-r ]; do
+			query -v $MA 'name==n0*' > /tmp/bfs0-rq.txt 2>&1 \
+				|| echo query >> /tmp/bfs0-rerr
+		done
+	) &
+	$HERE/bfs0-tool slowdir $MA/deep 90 > /tmp/bfs0-slow.txt 2>&1 &
+	slow=$!
+	sleep 2
+	deep_list() {
+		i=0
+		while [ $i -lt 1500 ]; do
+			[ $((i % $1)) -eq $2 ] && echo $MA/deep/n$(printf %0199d $i)
+			i=$((i + 1))
+		done
+	}
+	deep_list 2 1 | xargs rm
+	step deep-rm-half $?
+	deep_list 4 2 | xargs rm
+	step deep-rm-quarter $?
+	deep_list 4 2 | xargs touch
+	step deep-reinsert $?
+	wait $slow
+	rm -f /tmp/bfs0-r
+	sleep 3
+	say "deep-readers errors $(cat /tmp/bfs0-rerr 2> /dev/null | wc -l) doubles $(cat /tmp/bfs0-rdup 2> /dev/null | wc -l)"
+	say "deep-$(cat /tmp/bfs0-slow.txt)"
+	say "deep-stops $(( $(stops) - stops0 ))"
+	say "deep left $(ls $MA/deep | wc -l)"
+	check deep-check -c $MA
+
+	# Thin a copy down to one name and back: parents run empty.
+	mkdir $MA/thin
+	i=0
+	while [ $i -lt 400 ]; do
+		: > $MA/thin/n$(printf %0199d $i)
+		i=$((i + 1))
+	done
+	ls $MA/thin | tail -n +2 | (cd $MA/thin && xargs rm)
+	say "thin-one $(ls $MA/thin | wc -l)"
+	check thin-check -c $MA
+	i=0
+	while [ $i -lt 100 ]; do
+		: > $MA/thin/m$(printf %0199d $i)
+		i=$((i + 1))
+	done
+	say "thin-again $(ls $MA/thin | wc -l)"
 	sync
 
 	check check-mounted -c $MA
@@ -120,6 +250,14 @@ if [ "$MODE" = fill ]; then
 
 	unmount $MA
 	step unmount-2 $?
+	# The disk system cuts a long name at a character, turns '/' into '-'
+	# and refuses an empty name.
+	$HERE/bfs0-rename $A "" > /tmp/bfs0-rename.txt 2>&1
+	say "rename-empty $? $(cat /tmp/bfs0-rename.txt)"
+	$HERE/bfs0-rename $A "€€€€€€€€€€€€€€" > /tmp/bfs0-rename.txt 2>&1
+	say "rename-utf8 $? $(cat /tmp/bfs0-rename.txt)"
+	$HERE/bfs0-rename $A "a/b" > /tmp/bfs0-rename.txt 2>&1
+	say "rename-slash $? $(cat /tmp/bfs0-rename.txt)"
 	$HERE/bfs0-rename $A phase0-renamed > /tmp/bfs0-rename.txt 2>&1
 	say "rename-unmounted $? $(cat /tmp/bfs0-rename.txt)"
 	mount -t bfs $A $MA
@@ -141,11 +279,38 @@ if [ "$MODE" = broken ]; then
 	say "b-step query"
 	query -v $MB 'name==same' > /tmp/bfs0-q.txt 2>&1
 	say "b-query $? $(wc -l < /tmp/bfs0-q.txt)"
+	say "b-step query-root"
+	query -v $MB 'phase0_n==5' > /tmp/bfs0-q.txt 2>&1
+	say "b-query-root $? $(wc -l < /tmp/bfs0-q.txt)"
+	say "b-step query-chain"
+	query -v $MB 'phase0_tag==t0' > /tmp/bfs0-q.txt 2>&1
+	say "b-query-chain $? $(wc -l < /tmp/bfs0-q.txt)"
+	say "b-step free"
+	ls $MB/deep > /tmp/bfs0-f1.txt
+	i=0
+	while [ $i -lt 100 ]; do
+		: > $MB/deep/new$i
+		i=$((i + 1))
+	done
+	ls $MB/deep | grep -v '^new' > /tmp/bfs0-f2.txt
+	cmp /tmp/bfs0-f1.txt /tmp/bfs0-f2.txt
+	step b-free-keeps $?
+	say "b-free-new $(ls $MB/deep | grep -c '^new')"
 	say "b-step check"
 	check b-check -c $MB
 	unmount $MB
 	step b-unmount $?
 	say "b done"
+
+	# Read-only: checkfs (repair asked) reports, and writes nothing.
+	md5sum < $A > /tmp/bfs0-md5a.txt
+	mount -ro -t bfs $A $MA
+	step a-mount-ro $?
+	check a-ro $MA
+	unmount $MA
+	md5sum < $A > /tmp/bfs0-md5b.txt
+	cmp /tmp/bfs0-md5a.txt /tmp/bfs0-md5b.txt
+	step a-ro-unchanged $?
 
 	mount -t bfs $A $MA
 	step a-mount $?
@@ -158,8 +323,53 @@ if [ "$MODE" = broken ]; then
 	check a-check-after -c $MA
 	query -v $MA 'name==phase0_m' > /tmp/bfs0-q.txt 2>&1
 	say "a-query-after $? $(cat /tmp/bfs0-q.txt | tr '\n' ' ')"
+	listattr $MA/phase0_nul > /tmp/bfs0-l.txt 2>&1
+	say "a-nul-listattr $? $(cat /tmp/bfs0-l.txt | tr '\n' ' ')"
 	unmount $MA
 	step a-unmount $?
+	sync
+	say done
+	exit 0
+fi
+
+if [ "$MODE" = repair-crash ]; then
+	mount -t bfs $A $MA
+	step c-mount $?
+	say "repair running"
+	checkfs $MA > /tmp/bfs0-check.txt 2>&1
+	say "repair finished $?"
+	sleep 600
+fi
+
+if [ "$MODE" = churn ]; then
+	mount -t bfs $A $MA
+	step c-mount $?
+	mkdir -p $MA/churn
+	say "churn running"
+	round=0
+	while true; do
+		i=0
+		while [ $i -lt 300 ]; do
+			: > $MA/churn/c$round-$(printf %0180d $i)
+			i=$((i + 1))
+		done
+		(cd $MA/churn && ls | awk 'NR % 3 != 0' | xargs rm)
+		round=$((round + 1))
+		[ $((round % 4)) -eq 0 ] && rm -f $MA/churn/*
+	done
+fi
+
+if [ "$MODE" = after-crash ]; then
+	mount -t bfs $A $MA
+	step c-mount $?
+	say "c-deep $(ls $MA/deep | wc -l)"
+	say "c-query $(query -v $MA 'name==n0*' | wc -l)"
+	check c-check -c $MA
+	check c-repair $MA
+	check c-check-after -c $MA
+	say "c-query-after $(query -v $MA 'name==n0*' | wc -l)"
+	unmount $MA
+	step c-unmount $?
 	sync
 	say done
 	exit 0

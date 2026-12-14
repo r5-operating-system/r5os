@@ -380,7 +380,7 @@ BFSPartitionHandle::Repair(bool checkOnly)
 					printf(", index holds entries for missing or changed "
 						"files");
 				if ((result.errors & BFS_INVALID_SMALL_DATA) != 0)
-					printf(", attribute runs past the inode");
+					printf(", damaged attribute in the inode");
 				// SPDX-SnippetEnd
 				putchar('\n');
 			}

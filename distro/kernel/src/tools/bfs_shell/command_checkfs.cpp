@@ -97,7 +97,7 @@ command_checkfs(int argc, const char* const* argv)
 						"changed files");
 				}
 				if ((result.errors & BFS_INVALID_SMALL_DATA) != 0)
-					fssh_dprintf(", attribute runs past the inode");
+					fssh_dprintf(", damaged attribute in the inode");
 				// SPDX-SnippetEnd
 				fssh_dprintf("\n");
 			}

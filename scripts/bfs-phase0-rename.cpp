@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 //
 // Renames the BFS volume on a device through the Storage Kit, as DriveSetup
-// does: BPartition::SetContentName() and CommitModifications(). Built and
-// planted by scripts/bfs-phase0-test.py. Prints one line:
-// "rename <status> <name read back>".
+// does: BPartition::ValidateSetContentName(), SetContentName() and
+// CommitModifications(). Built and planted by scripts/bfs-phase0-test.py.
+// Prints one line: "rename <status> <name read back>".
 
 #include <stdio.h>
 #include <string.h>
@@ -29,8 +29,12 @@ main(int argc, char** argv)
 		&partition);
 	if (status == B_OK)
 		status = device.PrepareModifications();
+	// As DriveSetup: the disk system cuts or refuses the name first.
+	BString validated(argv[2]);
 	if (status == B_OK) {
-		status = partition->SetContentName(argv[2]);
+		status = partition->ValidateSetContentName(&validated);
+		if (status == B_OK)
+			status = partition->SetContentName(validated.String());
 		if (status == B_OK)
 			status = device.CommitModifications(true);
 		else

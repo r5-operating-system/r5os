@@ -116,6 +116,15 @@ CheckVisitor::StartBitmapPass()
 	if (!_ControlValid())
 		return B_BAD_VALUE;
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Nothing can be repaired on a read-only volume: the check only reports.
+	// StopChecking() clears the flags too, but only after the passes.
+	if (GetVolume()->IsReadOnly())
+		Control().flags = 0;
+	// SPDX-SnippetEnd
+
 	// Lock the volume's journal and block allocator
 	GetVolume()->GetJournal(0)->Lock(NULL, true);
 	recursive_lock_lock(&GetVolume()->Allocator().Lock());
