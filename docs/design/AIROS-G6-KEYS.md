@@ -42,8 +42,11 @@ ACPI GPIO numbering of that controller: groups of 32 numbers, pad 0 â†’ 0, 25 â†
 ## Level on the screen
 
 The owner chose (14 Dec 2026) to design an on-screen level for brightness, volume and
-microphone mute now. Mockup: `generated/LEVEL-OSD-MOCKUP.html` (local). The inventory
-below waits for the owner's OK before any code.
+microphone mute now. Mockup: `generated/LEVEL-OSD-MOCKUP.html` (local). The owner approved it on 14 Dec 2026: it follows
+the theme as the notifications do, light and dark, round with R5 Modern, square with R5, Haiku's
+look with Classic, the plain panel without glass; bottom centre, above a Deskbar at the bottom;
+shown on a key press, gone 1.5 s after the last one with a 150 ms fade. The brightness and
+microphone icons are still open (Haiku has none).
 
 | Piece | Uses | New? |
 |---|---|---|
