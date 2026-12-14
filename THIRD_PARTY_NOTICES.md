@@ -277,6 +277,12 @@ The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdos
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).
 
+### Time conversion, from air/OS
+
+Location: `distro/rest/headers/private/` (`libroot/libroot_private.h`, `libroot/locale/ICUTimeConversion.h`, `system/real_time_data.h`), `distro/rest/src/system/kernel/real_time_clock.cpp`, `distro/rest/src/system/libroot/` (`add-ons/icu/ICUTimeConversion.cpp`, `os/time.cpp`, `posix/time/localtime.cpp`, `stubbed/libroot_stubs.c`, `stubbed/libroot_stubs_legacy.c`).
+
+The files are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commit `216917c` by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commit that names it with `Ported-from:`. The snippets are MIT, like the files. `scripts/apply-rest-native.py` copies the files.
+
 ### Profiler timer
 
 Location: `distro/kernel/src/system/kernel/debug/user_debugger.cpp` and `distro/kernel/src/system/kernel/scheduler/scheduler.cpp`.
