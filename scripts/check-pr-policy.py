@@ -1604,7 +1604,11 @@ PR_SIZE_WARN = 1000
 PR_SIZE_SKIP = ("distro/third_party/", "distro/fonts/", "distro/firmware/",
 	"distro/catalogs/", "distro/packages/", "tracker/", "distro/spelling/")
 PR_TITLE_RE = re.compile(r"^[A-Z0-9][^\n]{0,40}? - \S")
-GENERATED_LINE_RE = re.compile(r"Generated with \[?Claude Code", re.IGNORECASE)
+# The attribution line on a line of its own ("\U0001f916 Generated with
+# [Claude Code](...)"), not the words quoted inside a sentence.
+GENERATED_LINE_RE = re.compile(
+	r"^[^\w\n]*Generated with \[?Claude Code\]?(\([^)\n]*\))?[\s.]*$",
+	re.IGNORECASE | re.MULTILINE)
 SPDX_ID_RE = re.compile(r"SPDX-License-Identifier:\s*([^\s*/]+)")
 
 

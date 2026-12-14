@@ -613,6 +613,11 @@ class ReviewRules(unittest.TestCase):
 		self.assertFalse(policy.PR_TITLE_RE.match("fix usb sticks"))
 		self.assertTrue(policy.GENERATED_LINE_RE.search(
 			"text\n\U0001f916 Generated with [Claude Code](https://claude.com)"))
+		self.assertTrue(policy.GENERATED_LINE_RE.search(
+			"text\n\nGenerated with Claude Code\n"))
+		# Quoting the rule in a sentence is not the line itself.
+		self.assertFalse(policy.GENERATED_LINE_RE.search(
+			'Only R4, the "Generated with Claude Code" line, blocks.'))
 
 
 if __name__ == "__main__":
