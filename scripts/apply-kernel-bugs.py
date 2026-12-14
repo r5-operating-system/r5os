@@ -68,6 +68,9 @@ def install_kernel_sources() -> None:
         # (audit R1, R4, R8; the TLS snippet was in the copy before, but the
         # file was not in this list)
         "src/system/runtime_loader/elf_load_image.cpp",
+        # air/OS b0afd6c: PT_GNU_RELRO read-only after relocation
+        "src/system/runtime_loader/images.cpp",
+        "src/system/runtime_loader/images.h",
         "headers/private/runtime_loader/runtime_loader.h",
         "src/system/libroot/os/thread.c",
         "src/system/libroot/posix/pthread/pthread.cpp",
