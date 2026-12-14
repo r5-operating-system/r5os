@@ -106,6 +106,11 @@ static r5_gpu_intel_info sIntelBlock;
 // I6 (intel_power): forcewake only while the GT has work
 static bool sPowerOn = false;
 static bool sAwake = true;
+// Review of boot i7d (14 Dec 2026): the GT parks once it was idle this
+// long (intel_rest()); 0 while it has work or is parked
+static bigtime_t sIdleSince = 0;
+static timer sParkTimer;
+static int32 sParkTimerArmed = 0;
 
 
 // #pragma mark - settings
@@ -210,8 +215,9 @@ intel_wake()
 }
 
 
+// Parks now when nothing runs. With the GPU lock.
 static void
-intel_rest()
+intel_park()
 {
 	intel_gpu* gpu = sIntelGpu;
 	if (!sPowerOn || !sAwake || gpu == NULL || sActive != NULL
@@ -225,6 +231,64 @@ intel_rest()
 	intel_gpu_power_park(*gpu);
 	intel_gpu_forcewake_put(*gpu);
 	sAwake = false;
+	sIdleSince = 0;
+}
+
+
+// The timer only wakes the retire thread, whose pass parks (intel_rest()
+// through intel_progress()). Interrupt context, no GPU lock.
+static int32
+intel_park_timer(timer* /*event*/)
+{
+	atomic_set(&sParkTimerArmed, 0);
+	intel_gpu_kernel_interrupt();
+	return B_HANDLED_INTERRUPT;
+}
+
+
+static void
+intel_park_timer_cancel()
+{
+	if (atomic_get_and_set(&sParkTimerArmed, 0) != 0)
+		cancel_timer(&sParkTimer);
+}
+
+
+// Review of boot i7d (14 Dec 2026): the GT parked as soon as the queue was
+// empty, after every batch, and each park took 2 bins off the frequency
+// (intel_rps_park()), so the up events of the work in between never added
+// up: boot 53 had 12 and 14 up events a second, no down event, and the
+// clock stayed at 300 MHz, with a forcewake put and get around every
+// batch. Linux parks only after the engine's switch to the kernel context
+// has run and retired, and puts the engine wakeref with a delay
+// (i915_active.c, intel_engine_pm_put_delay(engine, 2)). R5 has no kernel
+// context switch; it parks after the GT was idle for one down evaluation
+// interval (intel_gpu_power_park_delay(), 32 ms). A park counts as a down
+// event, so it does not come more often than the hardware's own, and
+// work that keeps coming, a frame at 60 Hz too, never parks. With the GPU
+// lock.
+static void
+intel_rest()
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (!sPowerOn || !sAwake || gpu == NULL)
+		return;
+	if (sActive != NULL || sPendingCount != 0) {
+		sIdleSince = 0;
+		return;
+	}
+	bigtime_t now = system_time();
+	if (sIdleSince == 0)
+		sIdleSince = now;
+	bigtime_t delay = intel_gpu_power_park_delay();
+	if (now - sIdleSince < delay) {
+		if (atomic_get_and_set(&sParkTimerArmed, 1) == 0) {
+			add_timer(&sParkTimer, intel_park_timer,
+				sIdleSince + delay - now, B_ONE_SHOT_RELATIVE_TIMER);
+		}
+		return;
+	}
+	intel_park();
 }
 
 
@@ -287,18 +351,19 @@ intel_progress()
 }
 
 
-// X1 boot i7d (14 Dec 2026): Linux's waitboost. i915_fence_wait() waits
-// with I915_WAIT_PRIORITY, and i915_request_wait_timeout() boosts when the
-// request has not started (intel_rps_boost()). The core does not say which
-// request a client waits for (a sync object's point), so: when a request
-// is queued that the engine has not taken yet. With the GPU lock.
+// X1 boot i7d (14 Dec 2026): Linux's waitboost, intel_rps_boost(): a
+// client waits for a request that has not completed. The core calls this
+// only when the client is about to sleep on an unfinished point, so any
+// unfinished request is the one it waits for or one before it. Review of
+// boot i7d: this asked for a request the engine had not taken yet, so a
+// wait for the one batch that runs never boosted. With the GPU lock.
 static void
 intel_wait_boost()
 {
 	intel_gpu* gpu = sIntelGpu;
 	if (!sPowerOn || !sAwake || gpu == NULL)
 		return;
-	if (sPendingCount > (sActive != NULL ? 1u : 0u))
+	if (sPendingCount > 0)
 		intel_gpu_power_boost(*gpu);
 }
 
@@ -350,6 +415,7 @@ intel_queue(intel_gpu_vm* vm, const uint64* batches, uint32 count,
 		|| sPendingCount >= kMaxPending)
 		return false;
 	uint64 sequence = ++sSequence;
+	sIdleSince = 0;
 	intel_gpu_vm_request(*sIntelGpu, *vm, batches, count, sequence);
 	vm->pasid = pasid;
 	pending_request& request
@@ -620,6 +686,15 @@ struct stage_space {
 	phys_addr_t		physical;
 };
 
+// The spaces of a stage P step that timed out: the engine may still reach
+// their pages until the GT reset (intel_stage_left_close())
+static stage_space sStageLeft[2] = {
+	{ NULL, -1, NULL, NULL, 0 },
+	{ NULL, -1, NULL, NULL, 0 }
+};
+
+static void intel_stage_left_close();
+
 
 static bool
 stage_space_open(stage_space& space)
@@ -857,9 +932,15 @@ intel_stage_p(void* /*info*/, void* result)
 	if (!timedOut) {
 		stage_space_close(b);
 		stage_space_close(a);
+	} else {
+		// After a timeout the pages stay: the engine may still reach them
+		// until the reset of the hang policy, after which
+		// intel_stage_left_close() gives them back. Review of boot i7d:
+		// they were never given back (2 of the 64 spaces each time).
+		intel_stage_left_close();
+		sStageLeft[0] = a;
+		sStageLeft[1] = b;
 	}
-	// After a timeout the pages stay: the engine may still reach them
-	// until the reset of the hang policy.
 	return out->first_fail == 0 ? B_OK : B_ERROR;
 }
 
@@ -882,6 +963,18 @@ intel_stage_u(void* info)
 // policy resets the GT as for any hang. Writing 1 to the word lets the
 // engine finish it, which hang_release does when the GPU is turned off.
 static stage_space sHangSpace = { NULL, -1, NULL, NULL, 0 };
+
+
+// The spaces of a stage P step that timed out, once the GT was reset (or
+// the interface stops). With the GPU lock.
+static void
+intel_stage_left_close()
+{
+	for (uint32 i = 0; i < 2; i++) {
+		if (sStageLeft[i].area >= B_OK || sStageLeft[i].vm != NULL)
+			stage_space_close(sStageLeft[i]);
+	}
+}
 
 
 static void
@@ -998,6 +1091,7 @@ intel_restart(void* /*info*/)
 	// registers are not in GDRST's domains (Linux does not set them
 	// again after a reset either).
 	sAwake = true;
+	sIdleSince = 0;
 	if (sPowerOn) {
 		intel_gpu_power_park(*gpu);
 		intel_gpu_power_unpark(*gpu);
@@ -1025,8 +1119,10 @@ intel_selftest(void* /*info*/)
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL)
 		return B_ERROR;
-	// After the GT reset no engine runs the hang job any more (I4).
+	// After the GT reset no engine runs the hang job any more (I4), nor a
+	// stage P step that timed out.
 	intel_hang_close();
+	intel_stage_left_close();
 	bool allPassed = true;
 	bool landed = intel_gpu_fence_run(*gpu, allPassed);
 	// The fence context's CSB entries are read here, so that intel_progress
@@ -1106,6 +1202,12 @@ intel_vm_flush()
 	// already running. A parked GT has no TLB to clear
 	// (with_intel_gt_pm_if_awake()). The trace writes RTCR and BTCR = 1.
 	// With the GPU lock.
+	// Review of boot i7d: first the PTEs of every space out of the CPU
+	// cache (intel_gpu_vm_set() flushes once per PT page)
+	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
+		if (sVms[i] != NULL)
+			intel_gpu_vm_flush_pending(*sVms[i]);
+	}
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL || !gpu->kernel_on || !sAwake)
 		return 1;
@@ -1223,8 +1325,14 @@ intel_log_state(const char* why, char* line, uint32_t bytes)
 		intel_gpu_read(*gpu, INTEL_RING_EXECLIST_STATUS_HI(base)),
 		intel_gpu_read(*gpu, INTEL_RING_EXECLIST_STATUS_LO(base)),
 		sPendingCount, sSequence);
+	// review of boot i7d: the GT parks again when idle, as after
+	// intel_read_reg()
+	intel_rest();
 	return B_OK;
 }
+
+
+static int intel_dump_awake(const char* why);
 
 
 static int
@@ -1235,6 +1343,16 @@ intel_dump(const char* why)
 	if (why == NULL || sIntelGpu == NULL)
 		return B_OK;
 	intel_wake();
+	int result = intel_dump_awake(why);
+	// review of boot i7d: the GT parks again when idle
+	intel_rest();
+	return result;
+}
+
+
+static int
+intel_dump_awake(const char* why)
+{
 	intel_gpu_dump_engine(*sIntelGpu, why);
 	INTEL_KERNEL_LOG("%s: %" B_PRIu32 " requests pending, active slot %d, "
 		"last sequence %" B_PRIu64 "\n", why, sPendingCount,
@@ -1342,6 +1460,9 @@ intel_fault_status(uint32_t* status)
 	intel_wake();
 	*status = sIntelGpu != NULL
 		? intel_gpu_read(*sIntelGpu, INTEL_GEN8_RING_FAULT_REG) : 0;
+	// review of boot i7d: the GT parks again when idle (not on a valid
+	// fault, which intel_park() leaves for the retire pass)
+	intel_rest();
 	return B_OK;
 }
 
@@ -1446,7 +1567,7 @@ intel_read_activity(void* info, void* buffer)
 	r5_gpu_activity* out = (r5_gpu_activity*)buffer;
 	if (device == NULL || out == NULL || device->pci == NULL)
 		return B_BAD_VALUE;
-	out->vendor = 0x8086;
+	out->vendor = R5_GPU_VENDOR_INTEL;
 	out->device = device->pci->device_id;
 	const intel_gpu_device* row = intel_gpu_find_device(device->pci->device_id);
 	if (row != NULL && row->name != NULL)
@@ -1670,9 +1791,9 @@ intel_gpu_kernel_start(intel_info& info)
 	gpu->kernel_on = true;
 	gpu_unlock();
 	intel_gpu_arm_user_interrupt(*gpu, true);
-	// I6: nothing runs yet, so the GT parks
+	// I6: nothing runs yet, so the GT parks at once
 	gpu_lock();
-	intel_rest();
+	intel_park();
 	gpu_unlock();
 
 	INTEL_KERNEL_LOG("R5 GPU interface on: /dev/gpu/intel_extreme/0, "
@@ -1718,6 +1839,8 @@ intel_gpu_kernel_shutdown_end(intel_gpu& gpu, bool locked)
 		return;
 	gpu.kernel_on = false;
 	sAwake = false;
+	sIdleSince = 0;
+	intel_park_timer_cancel();
 	if (locked)
 		gpu_unlock();
 }
@@ -1740,8 +1863,12 @@ intel_gpu_kernel_stop(intel_info& info)
 	if (sPowerOn)
 		intel_gpu_power_stop(*gpu);
 	sPowerOn = false;
+	intel_park_timer_cancel();
+	sIdleSince = 0;
 	intel_gpu_reset(*gpu, true);
 	sActive = NULL;
+	// after the reset no engine reaches a timed-out stage P space
+	intel_stage_left_close();
 	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
 		intel_gpu_vm* vm = sVms[i];
 		if (vm == NULL)

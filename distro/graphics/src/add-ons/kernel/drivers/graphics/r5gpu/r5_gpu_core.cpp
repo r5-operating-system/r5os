@@ -837,7 +837,7 @@ gpu_tables_init()
 		if (r5_share_limits_ok(&asked))
 			limits = asked;
 		else {
-			gpu_dprintf("buffer limits %lu/%lu/%lu refused, AMD's kept\n",
+			gpu_dprintf("buffer limits %lu/%lu/%lu refused, defaults kept\n",
 				(unsigned long)asked.max_bo,
 				(unsigned long)asked.max_file_bo,
 				(unsigned long)asked.reserve);
@@ -2987,6 +2987,7 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 		}
 	}
 	bigtime_t deadline = system_time() + (bigtime_t)in.timeout_us;
+	bool boosted = false;
 	while (true) {
 		int32 first = -1;
 		uint32 met = 0;
@@ -3018,6 +3019,15 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 					in.flags, now);
 			}
 			return B_TIMED_OUT;
+		}
+		/* Review of boot i7d: the vendor may raise the clock, once per
+		 * wait, before the client sleeps (gpu_wait_value() does the same).
+		 * Linux boosts in i915_request_wait() (GEM_WAIT, the display's
+		 * flip), not in a drm_syncobj wait; on R5 the compositor's frame
+		 * and ANV's fences are sync object waits, so they boost here. */
+		if (!boosted && gR5GpuOps.wait_boost != NULL) {
+			gR5GpuOps.wait_boost();
+			boosted = true;
 		}
 		ConditionVariableEntry entry;
 		sEop.Add(&entry);
@@ -3269,6 +3279,10 @@ gpu_sync_fence(gpu_client* client, void* buffer, size_t length)
 			in.sequence = 0;
 			return gpu_copy_out(buffer, length, &in, sizeof(in));
 		}
+		// Review of boot i7d: as gpu_sync_transfer(), a point a lost GPU
+		// or context did not reach is ECANCELED, not "no fence"
+		if (gpu_gone(client))
+			return ECANCELED;
 		// Binary: the last job that lists it, as gpu_job_blocks waits
 		// for. Timeline: the first job that reaches the point.
 		uint64 sequence = 0;
@@ -3307,6 +3321,12 @@ gpu_sync_fence(gpu_client* client, void* buffer, size_t length)
 				job = &sJobs[i];
 		}
 	}
+	// Review of boot i7d: a reset ends every job (gpu_lost()), so a
+	// sequence past the last retired one with no job left did not run; a
+	// lost GPU or context gets ECANCELED, as gpu_sync_transfer(), not a
+	// signalled point
+	if (job == NULL && in.sequence > seen && gpu_gone(client))
+		return ECANCELED;
 	if (job == NULL) {
 		// Retired (or 0): signalled now.
 		if (binary)

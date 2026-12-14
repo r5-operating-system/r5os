@@ -35,6 +35,12 @@ void r5_drm_quiet(void);
  * five seconds). */
 int r5_drm_sync_file_new(int fd, uint64_t sequence, int32_t *out);
 int r5_drm_sync_file_wait(int32_t syncFd);
+/* I915_EXEC_FENCE_OUT: a sync file taken before the submit (a signalled
+ * one until fill), its sequence after it, or given back when the submit
+ * failed (review of boot i7d). */
+int r5_drm_sync_file_reserve(int fd, int32_t *out);
+void r5_drm_sync_file_fill(int32_t syncFd, int fd, uint64_t sequence);
+void r5_drm_sync_file_drop(int32_t syncFd);
 /* 0 when syncFd is a sync file, else EINVAL (no wait). */
 int r5_drm_sync_file_check(int32_t syncFd);
 

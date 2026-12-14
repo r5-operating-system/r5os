@@ -169,6 +169,10 @@ intel_gpu_vm_tables_init(intel_gpu_vm& vm)
 {
 	vm.chunk_count = 0;
 	vm.used = 0;
+	vm.flush_start = NULL;
+	vm.flush_end = NULL;
+	vm.walk_key = 0;
+	vm.walk_table = NULL;
 
 	// scratch page, then the scratch PT, PD and PDP, then the PML4
 	uint64* cpu[5];
@@ -206,15 +210,35 @@ intel_gpu_vm_tables_free(intel_gpu_vm& vm)
 	}
 	vm.chunk_count = 0;
 	vm.used = 0;
+	vm.flush_start = NULL;
+	vm.flush_end = NULL;
+	vm.walk_key = 0;
+	vm.walk_table = NULL;
+}
+
+
+void
+intel_gpu_vm_flush_pending(intel_gpu_vm& vm)
+{
+	if (vm.flush_start == NULL)
+		return;
+	intel_gpu_flush_table(vm.flush_start,
+		(vm.flush_end - vm.flush_start) * sizeof(uint64));
+	vm.flush_start = NULL;
+	vm.flush_end = NULL;
 }
 
 
 bool
 intel_gpu_vm_set(intel_gpu_vm& vm, uint64 va, uint64 pte)
 {
+	// Review of boot i7d: the PT of the last call is kept, so a run of
+	// pages does not search the chunks three times per page
+	uint64 key = (va >> 21) + 1;
+	bool walked = vm.walk_key == key;
+	uint64* table = walked ? vm.walk_table : vm_page_cpu(vm, vm.pml4);
 	// gen8_pd_index(): 9 bits per level from bit 12
-	uint64* table = vm_page_cpu(vm, vm.pml4);
-	for (int level = 3; level >= 1 && table != NULL; level--) {
+	for (int level = 3; !walked && level >= 1 && table != NULL; level--) {
 		uint32 index = (va >> (12 + 9 * level)) & 0x1ff;
 		uint64 entry = table[index];
 		if (entry == vm.scratch_entry[level]) {
@@ -235,11 +259,22 @@ intel_gpu_vm_set(intel_gpu_vm& vm, uint64 va, uint64 pte)
 	}
 	if (table == NULL)
 		return false;
+	vm.walk_key = key;
+	vm.walk_table = table;
 	uint64* slot = &table[(va >> 12) & 0x1ff];
 	*slot = pte != 0 ? pte : vm.scratch_entry[0];
-	// gen8_ppgtt_insert_pte() and gen8_ppgtt_clear_pt(): the PTE leaves the
-	// CPU cache before the GPU may walk it
-	intel_gpu_flush_table(slot, sizeof(uint64));
+	// gen8_ppgtt_insert_pte() and gen8_ppgtt_clear_pt(): the PTEs leave the
+	// CPU cache before the GPU may walk them, once per PT page as there
+	// (drm_clflush_virt_range() after the page's loop), not per PTE.
+	// Review of boot i7d: a fence, a clflush and a fence per 4 KiB page.
+	if (vm.flush_start != NULL
+		&& ((uintptr_t)vm.flush_start & ~(uintptr_t)(B_PAGE_SIZE - 1))
+			!= ((uintptr_t)slot & ~(uintptr_t)(B_PAGE_SIZE - 1)))
+		intel_gpu_vm_flush_pending(vm);
+	if (vm.flush_start == NULL || slot < vm.flush_start)
+		vm.flush_start = slot;
+	if (vm.flush_end == NULL || slot + 1 > vm.flush_end)
+		vm.flush_end = slot + 1;
 	return true;
 }
 

@@ -85,7 +85,9 @@ r5_gpu_driver_at(int index, char* driver, size_t driverSize)
 	if (dir == NULL)
 		return ENOENT;
 	while ((entry = readdir(dir)) != NULL) {
-		char node[96];
+		/* the directory, "/", a name under 64, "/0" and the end; a host
+		 * test may set a longer R5_GPU_NODE_DIR (review of boot i7d) */
+		char node[sizeof(R5_GPU_NODE_DIR) + 64 + 3];
 		size_t length = strlen(entry->d_name);
 		/* A driver name is short ("radeon_hd", "intel_extreme"); a
 		 * longer entry is not a GPU driver of R5. */
