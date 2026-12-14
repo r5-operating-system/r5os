@@ -127,6 +127,35 @@ r5_depth_limit(const bplustree_header& header, uint32 nodeSize)
 	off_t nodes = header.MaximumSize() / nodeSize;
 	return limit < nodes ? limit : nodes;
 }
+
+
+/*!	Whether a node can be changed safely: its keys, key lengths and values
+	fit in it, the key lengths (each the end of its key) never go down or
+	make a key longer than BPLUSTREE_MAX_KEY_LENGTH, and the last one is
+	the node's all_key_length, which _InsertKey(), _RemoveKey() and
+	_SplitNode() move memory by. _FindKey() only looks at the keys its
+	search meets; a change needs all of them right.
+*/
+static bool
+r5_node_is_sound(const bplustree_node* node, uint32 nodeSize)
+{
+	const uint32 count = node->NumKeys();
+	const uint32 allKeyLength = node->AllKeyLength();
+	if (key_align(sizeof(bplustree_node) + allKeyLength)
+			+ count * (sizeof(uint16) + sizeof(off_t)) > nodeSize) {
+		return false;
+	}
+
+	Unaligned<uint16>* lengths = node->KeyLengths();
+	uint32 previous = 0;
+	for (uint32 i = 0; i < count; i++) {
+		uint32 end = BFS_ENDIAN_TO_HOST_INT16(lengths[i]);
+		if (end < previous || end - previous > BPLUSTREE_MAX_KEY_LENGTH)
+			return false;
+		previous = end;
+	}
+	return count == 0 || previous == allKeyLength;
+}
 // SPDX-SnippetEnd
 
 
@@ -456,6 +485,29 @@ CachedNode::SetToHeader()
 	InternalSetTo(NULL, 0LL);
 	return (bplustree_header*)fNode;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	As SetToHeader(), with the reason when the header cannot be had. */
+status_t
+CachedNode::SetToHeader(const bplustree_header** _header)
+{
+	*_header = NULL;
+	if (fTree == NULL || fTree->fStream == NULL)
+		RETURN_ERROR(B_BAD_VALUE);
+
+	status_t status = InternalSetTo(NULL, 0LL);
+	if (status != B_OK)
+		return status;
+	if (fNode == NULL)
+		RETURN_ERROR(B_IO_ERROR);
+
+	*_header = (const bplustree_header*)fNode;
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 #if !_BOOT_MODE
@@ -822,11 +874,19 @@ BPlusTree::SetTo(Inode* stream)
 	// get on-disk B+Tree header
 
 	CachedNode cached(this);
-	const bplustree_header* header = cached.SetToHeader();
-	if (header != NULL)
-		memcpy(&fHeader, header, sizeof(bplustree_header));
-	else
-		RETURN_ERROR(fStatus = B_IO_ERROR);
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The reason the header cannot be had: a stream too short for it
+	// (B_BAD_VALUE) or one whose blocks cannot be found is a damaged
+	// folder; only a block the cache cannot read is B_IO_ERROR, an error
+	// that may pass (Inode::InitCheck() tells the two apart).
+	const bplustree_header* header;
+	status_t headerStatus = cached.SetToHeader(&header);
+	if (headerStatus != B_OK)
+		RETURN_ERROR(fStatus = headerStatus);
+	memcpy(&fHeader, header, sizeof(bplustree_header));
+	// SPDX-SnippetEnd
 
 	// is header valid?
 
@@ -1891,6 +1951,18 @@ BPlusTree::Insert(Transaction& transaction, const uint8* key, uint16 keyLength,
 #ifdef DEBUG
 		NodeChecker checker(node, fNodeSize, "insert");
 #endif
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// Every node this change may write is checked first: a wrong length
+		// would make it move memory past the node. Nothing is written yet in
+		// this node; the caller's transaction undoes what the levels below did.
+		if (!r5_node_is_sound(node, fNodeSize)) {
+			FATAL(("B+tree of inode %" B_PRIdINO ": node %" B_PRIdOFF " is "
+				"damaged, not changed\n", fStream->ID(), nodeAndKey.nodeOffset));
+			RETURN_ERROR(B_BAD_DATA);
+		}
+		// SPDX-SnippetEnd
 		if (node->IsLeaf()) {
 			// first round, check for duplicate entries
 			status_t status = _FindKey(node, key, keyLength,
@@ -2348,6 +2420,18 @@ BPlusTree::Remove(Transaction& transaction, const uint8* key, uint16 keyLength,
 #ifdef DEBUG
 		NodeChecker checker(node, fNodeSize, "remove");
 #endif
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// Every node this change may write is checked first: a wrong length
+		// would make it move memory past the node. Nothing is written yet in
+		// this node; the caller's transaction undoes what the levels below did.
+		if (!r5_node_is_sound(node, fNodeSize)) {
+			FATAL(("B+tree of inode %" B_PRIdINO ": node %" B_PRIdOFF " is "
+				"damaged, not changed\n", fStream->ID(), nodeAndKey.nodeOffset));
+			RETURN_ERROR(B_BAD_DATA);
+		}
+		// SPDX-SnippetEnd
 		if (node->IsLeaf()) {
 			// first round, check for duplicate entries
 			status_t status = _FindKey(node, key, keyLength,
@@ -2517,6 +2601,8 @@ BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
 	const bplustree_node* left = cachedLeft.SetTo(leftOffset);
 	const bplustree_node* right = cachedRight.SetTo(rightOffset);
 	if (left == NULL || right == NULL || !left->IsLeaf() || !right->IsLeaf()
+		|| !r5_node_is_sound(left, fNodeSize)
+		|| !r5_node_is_sound(right, fNodeSize)
 		|| left->RightLink() != rightOffset
 		|| right->LeftLink() != leftOffset) {
 		return B_OK;

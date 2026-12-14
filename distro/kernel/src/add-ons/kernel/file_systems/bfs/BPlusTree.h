@@ -211,6 +211,11 @@ public:
 									bool check = true);
 
 			const bplustree_header* SetToHeader();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			SetToHeader(const bplustree_header** _header);
+// SPDX-SnippetEnd
 			void				Unset();
 
 #if !_BOOT_MODE

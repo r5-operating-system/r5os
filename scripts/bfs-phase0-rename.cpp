@@ -18,6 +18,7 @@
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
 #include <Partition.h>
+#include <String.h>
 
 #include <ddm_userland_interface_defs.h>
 #include <syscalls.h>

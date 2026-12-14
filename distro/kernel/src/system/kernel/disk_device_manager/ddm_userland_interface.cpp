@@ -974,24 +974,6 @@ _user_set_partition_content_name(partition_id partitionID,
 	if (error != B_OK)
 		return error;
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// The file system's hook writes the name to the disk and into the
-	// partition's data (as efi_gpt_set_name() does), but nobody is told.
-	// Set it once more through KPartition, which tells the listeners, and
-	// count the change, with the name the file system keeps (set_string()
-	// frees the old string first, hence the copy).
-	if (partition->ContentName() != NULL) {
-		char* contentName = strdup(partition->ContentName());
-		if (contentName != NULL) {
-			partition->SetContentName(contentName);
-			free(contentName);
-		}
-	}
-	partition->Changed(B_PARTITION_CHANGED_CONTENT_NAME);
-	// SPDX-SnippetEnd
-
 	// return change counter
 	return copy_to_user_value(_changeCounter, partition->ChangeCounter());
 }

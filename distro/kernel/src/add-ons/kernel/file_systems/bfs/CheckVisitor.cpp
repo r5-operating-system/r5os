@@ -88,6 +88,9 @@ struct index_check {
 		// false when the list could not be made (no memory): the files are
 		// then not looked up in this index
 };
+
+
+static status_t r5_add_id(index_check* check, ino_t id);
 // SPDX-SnippetEnd
 
 
@@ -328,8 +331,14 @@ CheckVisitor::VisitDirectoryEntry(Inode* inode, Inode* parent,
 		const char* localName = inode->Name(node.Node());
 		if (localName == NULL || strcmp(localName, treeName)) {
 			Control().errors |= BFS_NAMES_DONT_MATCH;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// An inode without a name item has no name to print (a null "%s"
+			// is undefined).
 			FATAL(("Names differ: tree \"%s\", inode \"%s\"\n", treeName,
-				localName));
+				localName != NULL ? localName : "(none)"));
+			// SPDX-SnippetEnd
 
 			if ((Control().flags & BFS_FIX_NAME_MISMATCHES) != 0) {
 				// SPDX-SnippetBegin
@@ -355,13 +364,23 @@ CheckVisitor::VisitDirectoryEntry(Inode* inode, Inode* parent,
 				// SPDX-SnippetBegin
 				// SPDX-License-Identifier: MIT
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// A broken name index is rebuilt from the new name anyway.
+				// A broken name index is rebuilt from the new name anyway. A
+				// volume without a name index (B_BAD_INDEX) or without the old
+				// entry is no error, as in bfs_rename() and Inode::Create().
+				// The file's entry is now right: the comparison with the files
+				// below must not add it a second time.
 				if (status == B_OK && inode->InNameIndex()
 					&& (nameCheck == NULL || !nameCheck->broken)) {
 					Index index(GetVolume());
 					status = index.UpdateName(transaction,
 						oldName[0] != '\0' ? oldName : NULL, treeName, inode,
 						false);
+					if (status == B_OK && nameCheck != NULL
+						&& r5_add_id(nameCheck, inode->ID()) != B_OK) {
+						nameCheck->idsComplete = false;
+					}
+					if (status == B_BAD_INDEX || status == B_ENTRY_NOT_FOUND)
+						status = B_OK;
 				}
 				// SPDX-SnippetEnd
 				if (status == B_OK)
@@ -1130,6 +1149,42 @@ compare_ids(const void* a, const void* b)
 	ino_t first = *(const ino_t*)a;
 	ino_t second = *(const ino_t*)b;
 	return first < second ? -1 : (first > second ? 1 : 0);
+}
+
+
+/*!	Adds \a id to the sorted ID list of \a check, once. Without a complete
+	list there is nothing to add to.
+*/
+static status_t
+r5_add_id(index_check* check, ino_t id)
+{
+	if (!check->idsComplete)
+		return B_OK;
+
+	int32 at = 0;
+	for (int32 last = check->idCount; at < last;) {
+		int32 middle = (at + last) / 2;
+		if (check->ids[middle] < id)
+			at = middle + 1;
+		else
+			last = middle;
+	}
+	if (at < check->idCount && check->ids[at] == id)
+		return B_OK;
+
+	if (check->idCount == check->idCapacity) {
+		int32 capacity = check->idCapacity == 0 ? 1024 : check->idCapacity * 2;
+		ino_t* ids = (ino_t*)realloc(check->ids, capacity * sizeof(ino_t));
+		if (ids == NULL)
+			return B_NO_MEMORY;
+		check->ids = ids;
+		check->idCapacity = capacity;
+	}
+	memmove(&check->ids[at + 1], &check->ids[at],
+		(check->idCount - at) * sizeof(ino_t));
+	check->ids[at] = id;
+	check->idCount++;
+	return B_OK;
 }
 
 

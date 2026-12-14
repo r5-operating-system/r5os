@@ -34,9 +34,11 @@ sleep 20
 
 A=/dev/disk/ata/0/slave/raw
 B=/dev/disk/ata/1/master/raw
+D=/dev/disk/ata/1/slave/raw
 MA=$HERE/bfs0-a
 MB=$HERE/bfs0-b
-mkdir -p $MA $MB
+MD=$HERE/bfs0-d
+mkdir -p $MA $MB $MD
 SYSLOG=/boot/system/var/log/syslog
 # How often the syslog says a walk through the leaves had to stop.
 stops() { grep -c "the leaves do not end" $SYSLOG 2> /dev/null; }
@@ -85,6 +87,10 @@ if [ "$MODE" = fill ]; then
 	for d in a b c; do echo $d > $MA/$d/same; done
 	echo m > $MA/phase0_m
 	echo small > $MA/phase0_small
+	# For disk D: a file whose inode name the host changes, and an empty
+	# folder whose stream the host breaks.
+	: > $MA/phase0_mm
+	mkdir $MA/brokendir
 	# A small folder for the host to break a key length in.
 	mkdir $MA/badkey
 	i=0
@@ -306,6 +312,20 @@ if [ "$MODE" = fill ]; then
 	step mount-renamed $?
 	unmount $MA
 	step unmount-3 $?
+
+	# Disk E (second disk of this boot): a volume made without indices,
+	# where the host gave d/f1 another name in its inode. checkfs fixes the
+	# name although there is no name index to update.
+	if [ -e $B ]; then
+		mount -t bfs $B $MB
+		step e-mount $?
+		check e-check -c $MB
+		check e-repair $MB
+		check e-check-after -c $MB
+		say "e-ls $(ls $MB/d | tr '\n' ' ')"
+		unmount $MB
+		step e-unmount $?
+	fi
 	sync
 	say done
 	exit 0
@@ -326,6 +346,8 @@ if [ "$MODE" = broken ]; then
 	: > $MB/badkey/new1 2> /dev/null
 	say "b-badkey-create $?"
 	ls $MB/badkey > /dev/null 2>&1
+	# readdir returns the error for the whole batch (as Haiku): a listing
+	# that stops with an error, not one that looks complete.
 	say "b-badkey-ls $?"
 	: > $MB/badkey-other
 	step b-other-create $?
@@ -387,6 +409,23 @@ if [ "$MODE" = broken ]; then
 	say "a-note-after $(query -v $MA 'note==hello' 2> /dev/null | wc -l)"
 	unmount $MA
 	step a-unmount $?
+
+	# Disk D: phase0_mm has another name in its inode and its name index
+	# entry is stale; brokendir's stream is cut to nothing. The index check
+	# must take brokendir as damaged, not as a passing error.
+	mount -t bfs $D $MD
+	step d-mount $?
+	say "d-mm-before $(query -v $MD 'name==phase0_mm' 2> /dev/null | wc -l)"
+	notrepaired=$(grep -c "not repaired in this run" $SYSLOG)
+	check d-check -c $MD
+	check d-repair $MD
+	check d-repair2 $MD
+	check d-check-after -c $MD
+	say "d-not-repaired $(( $(grep -c 'not repaired in this run' $SYSLOG) - notrepaired ))"
+	say "d-mm-after $(query -v $MD 'name==phase0_mm' 2> /dev/null | wc -l)"
+	say "d-xx-after $(query -v $MD 'name==phase0_xx' 2> /dev/null | wc -l)"
+	unmount $MD
+	step d-unmount $?
 	sync
 	say done
 	exit 0
@@ -429,6 +468,9 @@ if [ "$MODE" = after-crash ]; then
 		say "c-churn-query $(query -v $MA 'name==c*' | wc -l)"
 	fi
 	check c-check -c $MA
+	# What checkfs -c found stale in the name index, from the kernel's own
+	# line: after a crash during the repair, some but not all of it.
+	say "c-stale $(grep 'index \"name\": [0-9]* entries name a node' $SYSLOG | tail -1 | sed 's/.*index "name": \([0-9]*\) entries.*/\1/')"
 	check c-repair $MA
 	check c-check-after -c $MA
 	say "c-query-after $(query -v $MA 'name==n0*' | wc -l)"
