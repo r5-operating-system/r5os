@@ -253,7 +253,7 @@ enable_firmware_privilege()
 	TOKEN_PRIVILEGES privileges;
 	privileges.PrivilegeCount = 1;
 	privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-	bool ok = LookupPrivilegeValueW(NULL, SE_SYSTEM_ENVIRONMENT_NAME,
+	bool ok = LookupPrivilegeValueW(NULL, L"SeSystemEnvironmentPrivilege",
 			&privileges.Privileges[0].Luid)
 		&& AdjustTokenPrivileges(token, FALSE, &privileges, 0, NULL, NULL)
 		&& GetLastError() == ERROR_SUCCESS;
