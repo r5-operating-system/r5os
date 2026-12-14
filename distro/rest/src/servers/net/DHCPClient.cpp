@@ -213,11 +213,17 @@ struct socket_timeout {
 
 const uint32 kMsgLeaseTime = 'lstm';
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// T1 and T2 (options 58 and 59) are asked for too: without them the
+// client falls back to 1/2 and 7/8 of the lease.
 static const uint8 kRequestParameters[] = {
 	OPTION_SUBNET_MASK, OPTION_ROUTER_ADDRESS,
 	OPTION_DOMAIN_NAME_SERVER, OPTION_BROADCAST_ADDRESS,
-	OPTION_DOMAIN_NAME
+	OPTION_DOMAIN_NAME, OPTION_RENEWAL_TIME, OPTION_REBINDING_TIME
 };
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1550,9 +1556,15 @@ DHCPClient::_ParseOptions(dhcp_message& message, BMessage& address,
 
 			case OPTION_DOMAIN_NAME:
 			{
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				// not NUL terminated: strlcpy() read on past the option
 				char domain[256];
-				strlcpy(domain, (const char*)data,
-					min_c(size + 1, sizeof(domain)));
+				size_t length = min_c(size, sizeof(domain) - 1);
+				memcpy(domain, data, length);
+				domain[length] = '\0';
+				// SPDX-SnippetEnd
 
 				syslog(LOG_DEBUG, "  domain name: \"%s\"\n", domain);
 
