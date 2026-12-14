@@ -78,6 +78,7 @@
 #include <fs_volume.h>
 #include <PartitioningInfo.h>
 #include <R5RecoveryPartition.h>
+#include <R5Storage.h>
 #include <StringList.h>
 
 #include "DiskList.h"
@@ -1255,15 +1256,26 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 	if (device.IsReadOnly() || device.IsReadOnlyMedia() || device.IsFile())
 		return B_READ_ONLY_DEVICE;
 	// The same rules as the gray cards in the window: only a GPT disk with
-	// an EFI partition and no other system on it. The start files of
-	// another system are never touched.
+	// an EFI partition, and no other system on it except Windows, next to
+	// which only free space is used (owner, 14 Dec 2026). The start files
+	// of another system are never touched: next to Windows R5's loader goes
+	// to EFI/R5 (_WriteFallbackLoader()).
 	if (install_find_esp(device) < 0) {
 		install_log("Partition: refused, the disk has no EFI partition");
 		return B_NOT_SUPPORTED;
 	}
 	if (install_has_other_system(device)) {
-		install_log("Partition: refused, another system is on the disk");
-		return B_NOT_ALLOWED;
+		if (install_has_non_windows_system(device)) {
+			install_log("Partition: refused, a system other than Windows is "
+				"on the disk");
+			return B_NOT_ALLOWED;
+		}
+		if (mode != R5_INSTALL_FREE_SPACE) {
+			install_log("Partition: refused, next to Windows only free space "
+				"is used");
+			return B_NOT_ALLOWED;
+		}
+		install_log("Partition: next to Windows, in free space");
 	}
 	// The window sees the EFI partition's start files only when it is
 	// mounted already; here it is mounted read-only to look, before
@@ -1276,8 +1288,11 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		BPath espMount;
 		bool mountedHere = false;
 		status = _MountPartition(espID, espMount, &mountedHere, true);
+		bool windows = false;
 		bool other = status == B_OK
-			&& install_esp_has_other_system(espMount.Path(), NULL);
+			&& install_esp_has_other_system(espMount.Path(), &windows);
+		bool notWindows = other
+			&& install_esp_has_non_windows_system(espMount.Path());
 		if (mountedHere)
 			_UnmountPartition(espID);
 		if (status != B_OK) {
@@ -1285,10 +1300,20 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 				"read: %s", strerror(status));
 			return status;
 		}
-		if (other) {
-			install_log("Partition: refused, the EFI partition holds "
-				"another system's start files");
+		if (notWindows) {
+			install_log("Partition: refused, the EFI partition holds the "
+				"start files of a system other than Windows");
 			return B_NOT_ALLOWED;
+		}
+		if (other && mode != R5_INSTALL_FREE_SPACE) {
+			install_log("Partition: refused, the EFI partition holds "
+				"Windows' start files; next to Windows only free space is "
+				"used");
+			return B_NOT_ALLOWED;
+		}
+		if (other) {
+			install_log("Partition: Windows' start files on the EFI "
+				"partition stay as they are; R5 uses EFI/R5");
 		}
 		device.Update();
 	}
@@ -2016,23 +2041,48 @@ WorkerThread::_SetClock(const BPath& targetDirectory, const BMessage& choices)
 }
 
 
-/*!	The fallback loader EFI/BOOT/BOOTX64.EFI on the disk's EFI partition
-	(docs/design/INSTALLER.md, section 5), the installer's one EFI loader
-	path. It asks nothing, and nothing that was there is lost: a loader of
-	Haiku's family (Haiku's or R5's, install_is_haiku_loader()) is
+/*!	R5's own loader file next to another system: "R5X64.EFI" for
+	"BOOTX64", and so on per architecture, as GRUB's grubx64.efi and
+	systemd-boot's systemd-bootx64.efi carry theirs.
+*/
+static BString
+r5_efi_loader_name()
+{
+	BString name = arch_efi_default_prefix();
+	name.ReplaceFirst("BOOT", "R5");
+	name << ".EFI";
+	return name;
+}
+
+
+/*!	R5's EFI loader on the disk's EFI partition (docs/design/INSTALLER.md,
+	section 5). It asks nothing, and nothing that was there is lost.
+
+	On a disk with no other system it is the fallback loader
+	EFI/BOOT/BOOTX64.EFI, the installer's EFI loader path since step 1: a
+	loader of Haiku's family (Haiku's or R5's, r5_is_haiku_loader()) is
 	replaced, because R5's loader starts every Haiku and R5 volume; any
 	other loader is kept under the first free _old name (BOOTX64_old.EFI,
 	then BOOTX64_old1.EFI and so on), so a second installation never
-	renames over the loader the first one kept. Haiku's installer asks
-	first and then renames over _old; the installer of the welcome screen
-	has no question there. Partition mode refuses a disk whose EFI
-	partition holds another system's loader before it writes anything
-	(_PreparePartition()), so here that is a last guard. If the new loader
-	cannot be written, the kept one goes back.
+	renames over the loader the first one kept.
+
+	Next to another system (Windows: _PreparePartition() lets only that one
+	through) it is EFI/R5/R5X64.EFI, in R5's own folder as Linux puts its
+	loader in EFI/<distribution>, and nothing in EFI/BOOT or EFI/Microsoft
+	is touched (owner, 14 Dec 2026). Only the firmware entry that
+	_AddBootEntry() adds starts it then.
+
+	"entryPath" gets the loader's path as the firmware names it
+	("\EFI\R5\R5X64.EFI"), "ownFolder" whether it is in EFI/R5. If the
+	new loader cannot be written (a full EFI partition), the kept one goes
+	back and a half-written file is removed.
 */
 status_t
-WorkerThread::_WriteFallbackLoader(partition_id efiID)
+WorkerThread::_WriteFallbackLoader(partition_id efiID, BString& entryPath,
+	bool& ownFolder)
 {
+	entryPath = "";
+	ownFolder = false;
 	BPath loaderPath;
 	status_t status = find_directory(B_SYSTEM_DIRECTORY, &loaderPath);
 	if (status == B_OK)
@@ -2045,7 +2095,22 @@ WorkerThread::_WriteFallbackLoader(partition_id efiID)
 	status = _MountPartition(efiID, mountPoint, &mounted);
 	if (status != B_OK)
 		return status;
-	status = _WriteLoaderTo(mountPoint, loaderPath);
+
+	// Looked at again on the read-write mount, right before the write.
+	ownFolder = install_esp_has_other_system(mountPoint.Path(), NULL);
+	if (ownFolder && install_esp_has_non_windows_system(mountPoint.Path())) {
+		install_log("Loader: refused, the EFI partition holds the start "
+			"files of a system other than Windows");
+		status = B_NOT_ALLOWED;
+	} else {
+		BString folder = ownFolder ? "R5" : "BOOT";
+		BString name = ownFolder ? r5_efi_loader_name()
+			: arch_efi_default_prefix() << ".EFI";
+		status = _WriteLoaderTo(mountPoint, loaderPath, folder.String(),
+			name.String());
+		if (status == B_OK)
+			entryPath << "\\EFI\\" << folder << "\\" << name;
+	}
 	if (mounted)
 		_UnmountPartition(efiID);
 	return status;
@@ -2055,15 +2120,19 @@ WorkerThread::_WriteFallbackLoader(partition_id efiID)
 /*!	Step 3 of docs/design/INSTALLER.md: R5 first in the firmware's start
 	menu, and the next start goes to the new disk even with the stick still
 	in (r5_efi_add_boot_entry(), r5_efi_set_boot_next(), through
-	sudo_server; the installer runs as root). Not fatal: the fallback file
-	that _WriteFallbackLoader() wrote starts R5 on most computers
-	(section 7). B_NOT_SUPPORTED on a BIOS start, in safe mode and for the
-	stick itself; every result is one line in the log. "_number" gets the
-	entry's number once the entry is added, also when BootNext then fails
-	(R5 is first in BootOrder then), and -1 when no entry was added.
+	sudo_server; the installer runs as root). "entryPath" is the loader
+	_WriteFallbackLoader() wrote. Not fatal on a disk with R5 alone: the
+	fallback file starts R5 on most computers (section 7). Next to Windows
+	this entry is the only way to R5's menu; the window then shows the
+	one-time command for Windows instead (_InstallFinished()).
+	B_NOT_SUPPORTED on a BIOS start, in safe mode and for the stick itself;
+	every result is one line in the log. "_number" gets the entry's number
+	once the entry is added, also when BootNext then fails (R5 is first in
+	BootOrder then), and -1 when no entry was added.
 */
 status_t
-WorkerThread::_AddBootEntry(partition_id efiID, int32& _number)
+WorkerThread::_AddBootEntry(partition_id efiID, const BString& entryPath,
+	int32& _number)
 {
 	_number = -1;
 	BDiskDevice device;
@@ -2074,43 +2143,50 @@ WorkerThread::_AddBootEntry(partition_id efiID, int32& _number)
 		&partition);
 	if (status == B_OK)
 		status = partition->GetPath(&path);
-	if (status == B_OK)
-		status = r5_efi_add_boot_entry(path.Path(), NULL, &number);
+	if (status == B_OK) {
+		status = r5_efi_add_boot_entry(path.Path(),
+			entryPath.IsEmpty() ? NULL : entryPath.String(), &number);
+	}
 	if (status != B_OK) {
-		install_log("Start: no boot entry (%s), the fallback loader starts R5",
+		install_log("Start: no boot entry for %s (%s)", entryPath.String(),
 			strerror(status));
 		return status;
 	}
 	_number = number;
 	status = r5_efi_set_boot_next(number);
-	install_log("Start: boot entry %04X first, BootNext: %s", number,
-		strerror(status));
+	install_log("Start: boot entry %04X (%s) first, BootNext: %s", number,
+		entryPath.String(), strerror(status));
 	return status;
 }
 
 
 status_t
-WorkerThread::_WriteLoaderTo(const BPath& mountPoint, const BPath& loaderPath)
+WorkerThread::_WriteLoaderTo(const BPath& mountPoint, const BPath& loaderPath,
+	const char* folder, const char* loaderName)
 {
-	BPath bootDir(mountPoint.Path(), "EFI/BOOT");
+	BPath efiDir(mountPoint.Path(), "EFI");
+	BPath bootDir(efiDir.Path(), folder);
+	struct stat st;
+	bool newFolder = stat(bootDir.Path(), &st) != 0;
 	status_t status = create_directory(bootDir.Path(), 0755);
 	if (status != B_OK) {
 		install_log("Loader: %s: %s", bootDir.Path(), strerror(status));
 		return status;
 	}
 
-	BString loaderName = arch_efi_default_prefix();
-	loaderName << ".EFI";
-	BPath target(bootDir.Path(), loaderName.String());
+	// The name without ".EFI", for the kept copies.
+	BString base(loaderName);
+	if (base.Length() > 4)
+		base.Truncate(base.Length() - 4);
+	BPath target(bootDir.Path(), loaderName);
 	BPath old;
 	bool haikuLoader = false;
-	struct stat st;
 	if (stat(target.Path(), &st) == 0) {
 		// Moved aside first in both cases, so that a failed copy can put
 		// it back; a loader of Haiku's family is removed after the copy.
-		haikuLoader = install_is_haiku_loader(target.Path());
+		haikuLoader = r5_is_haiku_loader(target.Path());
 		for (int32 i = 0; i < 100; i++) {
-			BString oldName = arch_efi_default_prefix();
+			BString oldName = base;
 			oldName << (haikuLoader ? "_r5prev" : "_old");
 			if (i > 0)
 				oldName << i;
@@ -2122,28 +2198,34 @@ WorkerThread::_WriteLoaderTo(const BPath& mountPoint, const BPath& loaderPath)
 		}
 		if (old.InitCheck() != B_OK) {
 			install_log("Loader: no free name to keep the old %s",
-				loaderName.String());
+				loaderName);
 			return B_FILE_EXISTS;
 		}
 		BEntry entry(target.Path());
 		// Never over an existing file (clobber false).
 		status = entry.Rename(old.Path(), false);
-		install_log("Loader: kept the old %s as %s: %s", loaderName.String(),
+		install_log("Loader: kept the old %s as %s: %s", loaderName,
 			old.Leaf(), strerror(status));
 		if (status != B_OK)
 			return status;
 	}
 	status = r5_copy_file_data(loaderPath.Path(), target.Path());
 	install_log("Loader: %s: %s", target.Path(), strerror(status));
-	if (status != B_OK && old.InitCheck() == B_OK) {
-		// Put the kept loader back, so the disk starts as before.
+	if (status != B_OK) {
+		// A half-written file (a full EFI partition) does not stay.
 		BEntry partial(target.Path());
 		partial.Remove();
-		BEntry kept(old.Path());
-		status_t restored = kept.Rename(target.Path(), false);
-		install_log("Loader: put the old %s back: %s", loaderName.String(),
-			strerror(restored));
-	} else if (status == B_OK && haikuLoader) {
+		if (old.InitCheck() == B_OK) {
+			// Put the kept loader back, so the disk starts as before.
+			BEntry kept(old.Path());
+			status_t restored = kept.Rename(target.Path(), false);
+			install_log("Loader: put the old %s back: %s", loaderName,
+				strerror(restored));
+		} else if (newFolder) {
+			// The folder this call made, empty again.
+			rmdir(bootDir.Path());
+		}
+	} else if (haikuLoader) {
 		BEntry previous(old.Path());
 		install_log("Loader: removed the previous Haiku family loader: %s",
 			strerror(previous.Remove()));
@@ -2226,8 +2308,11 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	// From here on the new volume is unmounted again at every return.
 	status_t bootEntry = B_NOT_SUPPORTED;
 	int32 bootEntryNumber = -1;
+	BString loaderEntryPath;
+	bool loaderOwnFolder = false;
 	err = _InstallOnto(choices, srcDirectory, targetDirectory, efiID,
-		recoveryID, bootEntry, bootEntryNumber);
+		recoveryID, bootEntry, bootEntryNumber, loaderEntryPath,
+		loaderOwnFolder);
 	if (err == B_OK)
 		sync();
 	_UnmountPartition(bfsID);
@@ -2238,10 +2323,15 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	// "boot entry" B_OK: R5 is first in the firmware's start menu and the
 	// next start goes to the new disk (BootNext), also with the stick still
 	// in. "boot entry number" is the entry's number when it was added, also
-	// when BootNext failed after it, and -1 when there is none.
+	// when BootNext failed after it, and -1 when there is none. "loader" is
+	// the loader's path as the firmware names it, and "own folder" true
+	// when it is in EFI/R5 next to Windows: then no fallback file starts
+	// R5, and without the entry the window shows the command for Windows.
 	BMessage finished(MSG_INSTALL_FINISHED);
 	finished.AddInt32("boot entry", bootEntry);
 	finished.AddInt32("boot entry number", bootEntryNumber);
+	finished.AddString("loader", loaderEntryPath);
+	finished.AddBool("own folder", loaderOwnFolder);
 	fOwner.SendMessage(&finished);
 	return B_OK;
 }
@@ -2256,7 +2346,8 @@ static status_t r5_lock_empty_passwords(const BPath& root);
 status_t
 WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 	const BPath& targetDirectory, partition_id efiID, partition_id recoveryID,
-	status_t& bootEntry, int32& bootEntryNumber)
+	status_t& bootEntry, int32& bootEntryNumber, BString& loaderEntryPath,
+	bool& loaderOwnFolder)
 {
 	if (strcmp(targetDirectory.Path(), srcDirectory.Path()) == 0
 		|| strcmp(targetDirectory.Path(), BOOT_PATH) == 0) {
@@ -2323,7 +2414,7 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 	if (err != B_OK)
 		return _R5Error(B_ERROR, R5_STAGE_START, true);
 	if (efiID >= 0) {
-		err = _WriteFallbackLoader(efiID);
+		err = _WriteFallbackLoader(efiID, loaderEntryPath, loaderOwnFolder);
 		if (err != B_OK)
 			return _R5Error(err, R5_STAGE_START, true);
 	} else
@@ -2336,8 +2427,10 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 	// The firmware's variables last, once nothing can fail any more: a
 	// failed install never puts R5 first in the start menu (independent
 	// review of #5026).
-	if (efiID >= 0)
-		bootEntry = _AddBootEntry(efiID, bootEntryNumber);
+	if (efiID >= 0) {
+		bootEntry = _AddBootEntry(efiID, loaderEntryPath,
+			bootEntryNumber);
+	}
 	return B_OK;
 }
 
