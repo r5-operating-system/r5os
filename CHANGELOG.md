@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - libroot: faster time conversion, no crash on a time zone change (air/OS performance stage G)
+
+- **Problem:** every `gmtime_r()`, `localtime_r()`, `mktime()` and `timegm()` asked the kernel for the time zone, read `TZ` and made a new ICU calendar (two for `mktime()`): 6 to 12 µs per call in air/OS's measurement. The ICU backend replaced its zone without a lock, so a program converting times in several threads could crash ("pure virtual method called") when the system's time zone changed.
+- **What changed:** air/OS `216917c` (jmgasper, MIT), merged three-way without conflicts into new copies in `distro/rest`. `gmtime_r()` and `timegm()` use musl's arithmetic (already in libroot) from 1583 to 2^53 ms and no longer load the locale backend; the ICU backend keeps one calendar of its zone for `localtime_r()` and `mktime()`, guarded by a lock (initialized again after `fork()`); the kernel counts time zone changes in a new field at the end of the commpage's `real_time_data` (`timezone_generation`), and libroot asks for the zone only when it changed (`tzset()` always asks). Credited in `THIRD_PARTY_NOTICES.md` ("Time conversion, from air/OS") and `docs/LICENSING.md`.
+- **Chosen paths:** the field is added after `arch_data`, so R5's own fields in `arch_real_time_data` (the TSC base) keep their places. air/OS's `time_conversion_test` is not taken.
+- **Limits:** two results change on purpose (from air/OS): `mktime()` and `timegm()` of a time before 1970 are no longer one second late, and `timegm()` sets `tm_zone` to "GMT". Not measured in R5.
+- **Tested:** not built, not booted (the lead builds). `scripts/check-pr-policy.py` and `scripts/check-smap.py` pass. To check in QEMU: the Deskbar clock and `date` show the right local time; change the time zone in Settings (Time) and check both follow at once; `TZ=America/New_York date` and `date -u`; Tracker's modified column in a folder; a loop of 100,000 `localtime_r()` calls timed before (main) and after.
+
 ## 2026-12-14 - PR policy: snippet-placement checks braces and #if blocks
 
 - **Problem:** `snippet-placement` passed #5454 and #5456-#5460 while review found many snippets that do not wrap whole statements: a snippet that starts with the previous function's `}`, one that ends inside an open `if`/`for` body, one that starts inside a loop and closes Haiku's braces, one that crosses `#ifdef`/`#else`, and one that holds only a `}`. The first version left braces out on purpose (they doubled the `--all` list); that was the wrong trade.
