@@ -126,11 +126,11 @@ HOST_TESTS = [
 # Host tests in scripts/ that are left out, and why. Printed on every run so
 # the list does not get lost.
 NOT_RUN = [
-    ("scripts/test-r5-gpu.cpp", "stale: looks for gpu_wait_room(client->info, "
+    ("scripts/test-r5-gpu.cpp", "stale (#5527): looks for gpu_wait_room(client->info, "
         "dwords), which now takes a third argument"),
-    ("scripts/test-fault-signal.cpp", "stale: send_fault_signal() is no "
+    ("scripts/test-fault-signal.cpp", "stale (#5527): send_fault_signal() is no "
         "longer in distro/kernel/src/system/kernel/signal.cpp"),
-    ("scripts/test-tls-generation.cpp", "stale: elf_tls.cpp no longer has "
+    ("scripts/test-tls-generation.cpp", "stale (#5527): elf_tls.cpp no longer has "
         "the text it looks for"),
     ("scripts/test-gfx9-compute-ib.cpp", "reads a syslog from a 5625U boot in "
         "generated/, which is not in the repository"),
