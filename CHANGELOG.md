@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - PR policy: three false alarms of haiku-style
+
+- **Problem:** On #5447 the new `haiku-style` check reported three things that are not style faults: `switch(` inside the call `intel_gpu_switch(`, "Lines between functions < 2" after the `} name;` of a typedef and after the `}` that closes `extern "C" {`, and "Windows Line Ending" on lines added to files that were CRLF on main already (`r5_gpu.h`, radeon_hd `r5_gpu.cpp`).
+- **What changed:** `scripts/check-pr-policy.py`: the control-statement rule needs a word boundary before `for`/`if`/`while`/`switch`; a `}` counts as a function end only when it is alone on its line and does not close an `extern "C"` or `namespace` block; a CR is reported only when the file was LF at the merge base (a new file counts as LF).
+- **Limits:** a CRLF file stays CRLF; turning such a file into LF is a separate line-ending change.
+- **Tested:** `scripts/test-check-pr-policy.py`, 43 tests (4 new). `check-pr-policy.py` on #5447's head: the three false alarms are gone. No build.
+
 ## 2026-12-14 - PR policy: Haiku style, tabs, commit subjects, Ported-from trailers, "How this was tested"
 
 - **Problem:** Compared with RenkuOS/Source's AGENTS.md, R5's PR checks did not look at code style, commit messages or the PR description. The owner gave the go (14 Dec 2026) for five more mechanical checks in the same PR as `snippet-placement`.
