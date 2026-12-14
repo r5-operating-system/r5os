@@ -129,12 +129,17 @@ r5_depth_limit(const bplustree_header& header, uint32 nodeSize)
 }
 
 
+#if !_BOOT_MODE
 /*!	Whether a node can be changed safely: its keys, key lengths and values
 	fit in it, the key lengths (each the end of its key) never go down or
-	make a key longer than BPLUSTREE_MAX_KEY_LENGTH, and the last one is
-	the node's all_key_length, which _InsertKey(), _RemoveKey() and
+	make a key longer than BPLUSTREE_MAX_KEY_LENGTH, and the last one does
+	not pass the node's all_key_length, which _InsertKey(), _RemoveKey() and
 	_SplitNode() move memory by. _FindKey() only looks at the keys its
 	search meets; a change needs all of them right.
+	Haiku writes all_key_length equal to the end of the last key. A smaller
+	last end is not required for memory safety and is allowed, so that a
+	folder written by BeOS or an older Haiku, which checkfs calls clean, can
+	still be changed.
 */
 static bool
 r5_node_is_sound(const bplustree_node* node, uint32 nodeSize)
@@ -154,8 +159,9 @@ r5_node_is_sound(const bplustree_node* node, uint32 nodeSize)
 			return false;
 		previous = end;
 	}
-	return count == 0 || previous == allKeyLength;
+	return previous <= allKeyLength;
 }
+#endif	// !_BOOT_MODE
 // SPDX-SnippetEnd
 
 
@@ -2572,7 +2578,8 @@ BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
 
 	CachedNode cachedParent(this);
 	const bplustree_node* parentNode = cachedParent.SetTo(parent.nodeOffset);
-	if (parentNode == NULL || parentNode->IsLeaf())
+	if (parentNode == NULL || parentNode->IsLeaf()
+		|| !r5_node_is_sound(parentNode, fNodeSize))
 		return B_OK;
 
 	// The child at index i covers the keys up to key i; the overflow link is

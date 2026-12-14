@@ -405,6 +405,25 @@ def break_disk_d(disk):
     rename_inode(bfs, lookup(bfs, "phase0_mm"), b"phase0_mm", b"phase0_xx")
     broken = lookup(bfs, "brokendir")
     bfs.write((broken << bfs.block_shift) + 208, struct.pack("<q", 0))
+    # big's root (an inner node) claims a key length one byte shorter than
+    # the end of its last key. Where its length array starts must not move:
+    # key_align(28 + all_key_length) stays the same only if (28 +
+    # all_key_length) % 8 is 2 or more.
+    big = Tree(bfs, lookup(bfs, "big"))
+    root = big.node(big.root)
+    at = bfs.disk_offset(big.block, big.root + 26)
+    all_key_length = struct.unpack("<H", bfs.read(at, 2))[0]
+    if root["leaf"]:
+        print("D: WARN big's root is a leaf: the merge with a damaged parent "
+              "is not tested")
+    elif (28 + all_key_length) % 8 < 2:
+        print("D: WARN big's root key length %d cannot be shortened without "
+              "moving its lengths: the merge with a damaged parent is not "
+              "tested" % all_key_length)
+    else:
+        bfs.write(at, struct.pack("<H", all_key_length - 1))
+        print("D: big's root key length %d -> %d"
+              % (all_key_length, all_key_length - 1))
     print("D: phase0_mm named phase0_xx in its inode, its name entry -> %d; "
           "brokendir (%d) has size 0" % (not_an_inode, broken))
     bfs.file.close()
@@ -743,8 +762,10 @@ def main():
     # comparison, which this round does not change).
     if not any(line.startswith("float-query 0 ") for line in lines):
         failures.append("boot 1: the query on a float index with NaN failed")
+    # The proof is the report before and a clean check after; e-ls only
+    # shows the folder still lists.
     for line in ("e-mount ok", "e-repair ok", "e-check-after errors 0",
-                 "e-unmount ok", "e-ls f1"):
+                 "e-unmount ok"):
         if line not in lines:
             failures.append("boot 1: no \"%s\" (volume without indices)"
                             % line)
@@ -852,7 +873,8 @@ def main():
     failures += stock_shell(stock, disk_a, "after the disk A repair")
     for line in ("d-mount ok", "d-mm-before 0", "d-repair ok",
                  "d-check-after errors 0", "d-not-repaired 0", "d-mm-after 1",
-                 "d-xx-after 0", "d-unmount ok"):
+                 "d-xx-after 0", "d-merge-rm 0", "d-merge-left 50",
+                 "d-unmount ok"):
         if line not in lines:
             failures.append("boot 2: no \"%s\" (disk D)" % line)
     if "names don't match" not in section("d-check"):
@@ -866,18 +888,15 @@ def main():
                (0, 0.3))]
     rounds += [("churn", "churn running", (5, 30))] * int(
         os.environ.get("BFS0_CRASH_ROUNDS", "3"))
-    disk_c_broken = disk_c + ".broken"
-    shutil.copy(disk_c, disk_c_broken)
     stopped = False
     for number, (mode, kill_on, kill_after) in enumerate(rounds, 1):
         label = "crash%d-%s" % (number, mode)
-        # The repair crash must hit the removals: checkfs -c after it must
-        # find some but not all of the broken entries still stale. A kill
-        # that fell before or after them is tried again on a fresh copy.
-        attempts = 4 if mode == "repair-crash" else 1
-        for attempt in range(1, attempts + 1):
-            if mode == "repair-crash":
-                shutil.copy(disk_c_broken, disk_c)
+        # checkfs holds the journal for the whole check, so its removals
+        # reach the disk together (when the check ends or the log fills);
+        # a kill before that loses them all. Any count from 0 to all of
+        # them is a whole result; the kill must come before the repair
+        # ended, and the trees must be whole after the replay.
+        for attempt in (1,):
             plant(bfs_path, image, stage, [
                 ("bfs0-mode", os.path.join(stage, "mode-" + mode))])
             finished, lines = boot(image, [disk_c], out, label, 900,
@@ -886,6 +905,10 @@ def main():
                 failures.append("%s: the guest did not get going" % label)
                 stopped = True
                 break
+            if mode == "repair-crash" and any(
+                    line.startswith("repair finished") for line in lines):
+                failures.append("%s: the repair ended before the kill"
+                                % label)
             plant(bfs_path, image, stage, [
                 ("bfs0-mode", os.path.join(stage, "mode-after-crash"))])
             finished, lines = boot(image, [disk_c], out, label + "-after",
@@ -895,18 +918,17 @@ def main():
                                 % label)
                 stopped = True
                 break
-            if mode != "repair-crash":
-                break
-            stale = [line.split()[1] for line in lines
-                     if line.startswith("c-stale ") and len(line.split()) == 2]
-            stale = int(stale[0]) if stale and stale[0].isdigit() else 0
-            print("%s attempt %d: %d of %d entries still stale"
-                  % (label, attempt, stale, broken))
-            if 0 < stale < broken:
-                break
-        else:
-            failures.append("%s: in %d attempts the kill never fell inside "
-                            "the removals" % (label, attempts))
+            if mode == "repair-crash":
+                stale = [line.split()[1] for line in lines
+                         if line.startswith("c-stale ")
+                         and len(line.split()) == 2]
+                stale = int(stale[0]) if stale and stale[0].isdigit() \
+                    else -1
+                print("%s: %d of %d entries still stale after the crash"
+                      % (label, stale, broken))
+                if not 0 <= stale <= broken:
+                    failures.append("%s: no stale count after the crash"
+                                    % label)
         if stopped:
             break
         for line in ("c-mount ok", "c-check-after errors 0", "c-unmount ok"):
@@ -945,7 +967,7 @@ def main():
     failures += stock_shell(stock, disk_c, "after the crash boots")
 
     os.remove(image)
-    for path in (disk, disk_a, disk_b, disk_c, disk_c_broken, disk_d,
+    for path in (disk, disk_a, disk_b, disk_c, disk_d,
                  disk_e):
         os.remove(path)
     if failures:

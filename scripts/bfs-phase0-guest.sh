@@ -421,7 +421,16 @@ if [ "$MODE" = broken ]; then
 	check d-repair $MD
 	check d-repair2 $MD
 	check d-check-after -c $MD
+	# The syslog daemon writes a moment later.
+	sleep 3
 	say "d-not-repaired $(( $(grep -c 'not repaired in this run' $SYSLOG) - notrepaired ))"
+	# The host made the key length of big's root (an inner node) one byte
+	# shorter than its last key: deleting most of big empties leaves, and
+	# the merges, which would take a key out of that root, must leave it
+	# alone. Every delete still succeeds.
+	ls $MD/big | head -150 | (cd $MD/big && xargs rm)
+	say "d-merge-rm $?"
+	say "d-merge-left $(ls $MD/big | wc -l)"
 	say "d-mm-after $(query -v $MD 'name==phase0_mm' 2> /dev/null | wc -l)"
 	say "d-xx-after $(query -v $MD 'name==phase0_xx' 2> /dev/null | wc -l)"
 	unmount $MD
@@ -467,10 +476,15 @@ if [ "$MODE" = after-crash ]; then
 		say "c-churn-ls $(ls $MA/churn | wc -l)"
 		say "c-churn-query $(query -v $MA 'name==c*' | wc -l)"
 	fi
+	# What checkfs -c finds stale in the name index, from the kernel's own
+	# line of this check only (none: nothing stale).
+	stalebefore=$(grep -c 'index "name": [0-9]* entries name a node' $SYSLOG)
 	check c-check -c $MA
-	# What checkfs -c found stale in the name index, from the kernel's own
-	# line: after a crash during the repair, some but not all of it.
-	say "c-stale $(grep 'index \"name\": [0-9]* entries name a node' $SYSLOG | tail -1 | sed 's/.*index "name": \([0-9]*\) entries.*/\1/')"
+	sleep 3
+	stale=$(grep 'index "name": [0-9]* entries name a node' $SYSLOG \
+		| tail -n +$((stalebefore + 1)) | tail -1 \
+		| sed 's/.*index "name": \([0-9]*\) entries.*/\1/')
+	say "c-stale ${stale:-0}"
 	check c-repair $MA
 	check c-check-after -c $MA
 	say "c-query-after $(query -v $MA 'name==n0*' | wc -l)"
