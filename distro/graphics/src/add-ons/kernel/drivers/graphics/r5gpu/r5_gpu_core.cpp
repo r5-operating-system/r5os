@@ -1297,6 +1297,47 @@ gpu_export_only(gpu_client* client, uint32 domain)
 }
 
 
+/* Room for bytes more GTT for client: the file's limit and the device's.
+ * self is the new backing, not counted here: gpu_bo_fill() marks it GTT
+ * while its area is made without the lock, so a create in another file
+ * counts it in the device total. With the GPU lock. */
+static status_t
+gpu_gtt_room(gpu_client* client, const r5_gpu_bo& in, uint64 bytes,
+	const gpu_backing* self)
+{
+	// Review of the VRAM fallback (16 Nov 2026): GTT is locked RAM
+	// and had no limit; a full VRAM now sends more buffers here.
+	uint64 limit = gpu_gtt_limit();
+	if (limit == 0)
+		return B_OK;
+	uint64 held = 0;
+	for (uint32 i = 0; i < sMaxBo; i++) {
+		if (sBo[i].live && sBo[i].owner == client
+			&& sBo[i].backing->domain == R5_GPU_DOMAIN_GTT)
+			held += sBo[i].backing->bytes;
+	}
+	held += gpu_export_only(client, R5_GPU_DOMAIN_GTT);
+	if (!r5_gtt_fits(limit, held, bytes))
+		return gpu_refuse("BO_CREATE", "gtt limit", B_NO_MEMORY, 0,
+			in.domain, bytes, 0, 0, 0, in.flags);
+	// Second review: the file limit misses buffers that are parked
+	// (freed while a job runs, owner NULL) and several open files
+	// could still lock all RAM. All GTT backings of all files stay
+	// under half of system memory, as Linux keeps TTM
+	// (v6.18 ttm_device.c, ttm_global_init(), num_pages /= 2).
+	uint64 total = 0;
+	for (uint32 i = 0; i < sMaxBo; i++) {
+		if (sBacking[i].live && sBacking[i].domain == R5_GPU_DOMAIN_GTT
+			&& &sBacking[i] != self)
+			total += sBacking[i].bytes;
+	}
+	if (!r5_gtt_fits(limit * 2, total, bytes))
+		return gpu_refuse("BO_CREATE", "gtt total", B_NO_MEMORY, 0,
+			in.domain, bytes, 0, 0, 0, in.flags);
+	return B_OK;
+}
+
+
 /* The memory of a new backing. A refusal leaves nothing allocated. */
 static status_t
 gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
@@ -1350,34 +1391,9 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 		bo->live = false;
 		bo->backing->vramOffset = offset;
 	} else {
-		// Review of the VRAM fallback (16 Nov 2026): GTT is locked RAM
-		// and had no limit; a full VRAM now sends more buffers here.
-		uint64 limit = gpu_gtt_limit();
-		if (limit != 0) {
-			uint64 held = 0;
-			for (uint32 i = 0; i < sMaxBo; i++) {
-				if (sBo[i].live && sBo[i].owner == client
-					&& sBo[i].backing->domain == R5_GPU_DOMAIN_GTT)
-					held += sBo[i].backing->bytes;
-			}
-			held += gpu_export_only(client, R5_GPU_DOMAIN_GTT);
-			if (!r5_gtt_fits(limit, held, bytes))
-				return gpu_refuse("BO_CREATE", "gtt limit", B_NO_MEMORY, 0,
-					in.domain, bytes, 0, 0, 0, in.flags);
-			// Second review: the file limit misses buffers that are parked
-			// (freed while a job runs, owner NULL) and several open files
-			// could still lock all RAM. All GTT backings of all files stay
-			// under half of system memory, as Linux keeps TTM
-			// (v6.18 ttm_device.c, ttm_global_init(), num_pages /= 2).
-			uint64 total = 0;
-			for (uint32 i = 0; i < sMaxBo; i++) {
-				if (sBacking[i].live && sBacking[i].domain == R5_GPU_DOMAIN_GTT)
-					total += sBacking[i].bytes;
-			}
-			if (!r5_gtt_fits(limit * 2, total, bytes))
-				return gpu_refuse("BO_CREATE", "gtt total", B_NO_MEMORY, 0,
-					in.domain, bytes, 0, 0, 0, in.flags);
-		}
+		status_t room = gpu_gtt_room(client, in, bytes, bo->backing);
+		if (room != B_OK)
+			return room;
 		void* kernel = NULL;
 		/* Not B_CLONEABLE_AREA. The user mapping is vm_clone_area below,
 		 * with kernel true, so the source does not have to be cloneable.
@@ -1394,6 +1410,15 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 			uint64 rounded = (bytes + kLarge - 1) & ~(kLarge - 1);
 			areaBytes = (size_t)rounded;
 		}
+		/* Review of boot i7d: the locked, cleared pages are made without
+		 * the GPU lock, as the VRAM clear above: create_area() with
+		 * B_FULL_LOCK may wait for free pages, and every submit, fence
+		 * wait and retire pass waited with it (Linux makes a GEM object
+		 * without a device-wide lock). The slot stays reserved (live,
+		 * owner NULL, not parked); the limits are checked again after. */
+		bo->live = true;
+		bo->backing->domain = R5_GPU_DOMAIN_GTT;
+		gpu_unlock();
 		area_id area = create_area("r5 gpu gtt", &kernel,
 			B_ANY_KERNEL_ADDRESS, areaBytes, B_FULL_LOCK,
 			B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
@@ -1404,9 +1429,21 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 				areaBytes, B_FULL_LOCK,
 				B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
 		}
-		if (area < 0 || kernel == NULL)
+		gpu_lock();
+		gpu_wait_reset();
+		bo->live = false;
+		if (area < 0 || kernel == NULL) {
+			if (area >= 0)
+				delete_area(area);
 			return gpu_refuse("BO_CREATE", "gtt", area < 0 ? area : B_NO_MEMORY,
 				0, in.domain, bytes, 0, 0, 0, in.flags);
+		}
+		/* Another file may have taken GTT meanwhile. */
+		room = gpu_gtt_room(client, in, bytes, bo->backing);
+		if (room != B_OK) {
+			delete_area(area);
+			return room;
+		}
 		bo->backing->kernelArea = area;
 		bo->backing->kernel = kernel;
 	}

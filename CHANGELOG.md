@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - Intel graphics: a second outside review of the slow first start (boot i7d, part 4)
+
+- **Problem:** a second outside review (the ANV compile analysis) listed 11 differences from Linux on the path of a slow first start, and three proposed fixes.
+- **Changed:** a new GTT buffer's locked, cleared pages are made without the GPU lock (`r5_gpu_core.cpp`, `gpu_bo_fill()`), as the VRAM clear already was: `create_area()` with `B_FULL_LOCK` can wait for free pages, and every submit, fence wait and retire pass waited with it. The slot stays reserved and the new backing counts as GTT while the lock is free; the file and device GTT limits are checked again after (`gpu_gtt_room()`). This is the common core, so it reaches radeon_hd too.
+- **Changed:** the "gpu draw pipeline slow" line in app_server ends with a CPU probe: the time of a fixed dependent multiply chain, and that time at the first slow pipeline. A longer probe than the first means the core runs slower (a turbo window that ran out), not that the shader is heavier. R5 has no APERF/MPERF read for programs; this follows the core clock without one.
+- **Checked, not changed:** the review's main guess was the libroot allocator's junk fill. In R5's `malloc.c` both `def_malloc_junk = 1` and the `MALLOC_OPTIONS` parser are inside `#ifndef __HAIKU__`, so junk fill is already off (except the allocator's own pool) and `MALLOC_OPTIONS` is not read: a boot with `MALLOC_OPTIONS=j` would measure nothing, and none was added. What stays Haiku-specific is the half-page chunk limit and the clear of recycled pages in `wrapper.c`; changing them is a libroot decision.
+- **Not changed, with reason:** the one i915 lock in the library (the kernel serialises BO_CREATE and VA_MAP on its GPU lock anyway, and a pipeline compile makes no ioctl); the scans of the buffer table on BO_CREATE (tens of microseconds, about five creates a second); a VA_MAP per new buffer (once per buffer; the page-table flush was batched in part 3); whole-buffer write-back maps and the 1 GiB state table (no slowdown, the review says so too); FENCE_IN waited in the library (the kernel waits for a syncobj dependency in CS_SUBMIT the same way); per-file buffer sequences (ANV uses explicit fences); one context and one ELSP port (a scheduler step of its own in the plan); the parallel-compile hang of boot i7b (needs its stack; the busy-worker report is in place).
+- **Limits:** not built, not booted. Checked with the Haiku cross compiler (`-fsyntax-only -Wall`) on the kernel files.
+
 ## 2026-12-14 - Intel graphics: the GPU clock can rise, and fixes from an outside review (boot i7d, part 3)
 
 - **Problem:** an outside review of #5359, #5444, #5445 and #5447 found two blockers:
