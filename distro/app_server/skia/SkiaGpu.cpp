@@ -176,6 +176,8 @@ cpu_speed_probe()
 		took++;
 	return took;
 }
+
+
 static PFN_vkCreateGraphicsPipelines sRawCreateGraphicsPipelines;
 static PFN_vkCreateComputePipelines sRawCreateComputePipelines;
 static PFN_vkCreateShaderModule sRawCreateShaderModule;
