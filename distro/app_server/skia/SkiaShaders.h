@@ -148,6 +148,7 @@ int4 alpha16(int4 d, int3 s, int a16, int compositeKind) {
 	return int4(blend16RGB(d.rgb, s, a16), 255);
 }
 
+
 )SKSL";
 
 static const char* kR5BlendCompOp = R"SKSL(
@@ -241,11 +242,13 @@ int4 compOp(int op, int4 d, int4 s, int cov) {
 	return int4((m + s.rgb * d1a + d.rgb * s1a + 255) / 256, alpha);
 }
 
+
 )SKSL";
 
 static const char* kR5BlendCompOpNone = R"SKSL(
 // not reached: the caller picks this shader only without a compOp
 int4 compOp(int op, int4 d, int4 s, int cov) { return d; }
+
 
 )SKSL";
 
@@ -281,6 +284,7 @@ int4 selectSwap(int4 d, int3 h, int3 l, int cov) {
 		return over(d, h, cov);
 	return d;
 }
+
 
 )SKSL";
 
@@ -356,12 +360,14 @@ int4 source(float2 p) {
 	return toI(srcColors.eval(p));
 }
 
+
 )SKSL";
 
 static const char* kR5BlendSamplingNone = R"SKSL(
 // sampling 0 only: Skia's own sampling of the source
 int4 source(float2 p) { return toI(srcColors.eval(p)); }
 bool bilinearDirectHit(float2 px) { return false; }
+
 
 )SKSL";
 
@@ -401,11 +407,13 @@ int4 blendSpecial(int4 d, float2 p) {
 	return r;
 }
 
+
 )SKSL";
 
 static const char* kR5BlendSpecialNone = R"SKSL(
 // not reached: the caller picks this shader only for special 0
 int4 blendSpecial(int4 d, float2 p) { return d; }
+
 
 )SKSL";
 
@@ -483,11 +491,13 @@ int4 blendPattern(int4 d, int cov, float2 px) {
 	return r;
 }
 
+
 )SKSL";
 
 static const char* kR5BlendPatternPixelNone = R"SKSL(
 // not reached: the caller picks this shader only for a colour per pixel
 int4 blendPattern(int4 d, int cov, float2 px) { return d; }
+
 
 )SKSL";
 
@@ -539,6 +549,7 @@ int4 blendColors(int4 d, int cov, float2 p) {
 	return r;
 }
 
+
 )SKSL";
 
 static const char* kR5BlendPixel = R"SKSL(
@@ -550,12 +561,14 @@ int4 blendPixel(int4 d, int cov, float2 p, float2 px) {
 	return blendColors(d, cov, p);
 }
 
+
 )SKSL";
 
 static const char* kR5BlendLcdAny = R"SKSL(
 int4 lcdChannel(int4 d, int cov, float2 p, float2 px) {
 	return blendPixel(d, cov, p, px);
 }
+
 
 )SKSL";
 
@@ -565,6 +578,7 @@ static const char* kR5BlendLcdSolid = R"SKSL(
 int4 lcdChannel(int4 d, int cov, float2 p, float2 px) {
 	return over(d, int4(high).rgb, cov);
 }
+
 
 )SKSL";
 
@@ -605,6 +619,8 @@ static const char* kR5BlendMainLcdOnly = R"SKSL(
 	// not reached: the caller picks this shader only for subpixel text
 	return dstColor;
 }
+
+
 )SKSL";
 
 static const char* kR5BlendMainGrey = R"SKSL(
