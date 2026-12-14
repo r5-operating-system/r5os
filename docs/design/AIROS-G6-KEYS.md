@@ -56,7 +56,7 @@ to Haiku's own round speaker (below), so zuMi's icon is no longer used and needs
 | Microphone on and off | approved: a tilted microphone, metal head with grille, blue band, black handle; off adds a red cross |
 | Keyboard light off, low, high | approved: one keycap in perspective that lights up itself (grey, soft yellow, nearly white), with three rounded yellow lines above it that start apart, short for low and long for high; no glow |
 | Brightness off, low, high | approved: the plainest sun in the Haiku way, a disc with one yellow-to-orange gradient and eight rounded lines with space between them, disc and lines outlined in dark orange-brown; short lines for low, long for high; off is a dark grey sun with dark lines. Its outline is not zuMi's thick black one |
-| Volume low, medium, high | approved: Haiku's round Speaker icon (Haiku, Inc., MIT; hvif-store.art #324), unchanged colours, made smaller at the left; one, two or three dark arcs at the right with rounded ends, a black outline and the speaker's dark grey (#010101 around #4b4b4b), all inside the icon |
+| Volume low, medium, high | approved: Haiku's round Speaker icon (Haiku, Inc., MIT; hvif-store.art #324), unchanged colours, made smaller at the left; one, two or three arcs at the right in the sun's yellow (#ffb800) with its dark orange-brown outline (#8a4a00) and rounded ends, all inside the icon, so volume and brightness read as one set and stay visible on the dark theme |
 | Volume off | approved: the same speaker with Haiku's own red cross from Speaker Box Muted taken over unchanged (path, #800000 outline, #ffabab to #ea0606), at full size at the lower right of the speaker |
 
 The approved shapes become HVIF through a generator script, like the Writan icons, with a line in
