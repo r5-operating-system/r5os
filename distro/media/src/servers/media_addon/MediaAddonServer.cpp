@@ -321,6 +321,16 @@ MediaAddonServer::ReadyToRun()
 		return;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Who is on screen is Login's to say, and it says so at every switch.
+	// This server may start (or restart) after the last one: until it is
+	// told, the slot is -1 and every person's change and sound is refused.
+	// The admin port is up now, so Login's answer ('r5au') arrives.
+	BMessenger("application/x-vnd.Haiku-Login").SendMessage('r5aq');
+// SPDX-SnippetEnd
+
 	// the control thread is already running at this point,
 	// so we can talk to the media server and also receive
 	// commands for instantiation

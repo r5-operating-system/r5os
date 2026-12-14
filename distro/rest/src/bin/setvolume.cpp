@@ -54,8 +54,7 @@ changeFailed()
 {
 	if (sChangeStatus == B_OK)
 		return 0;
-	fprintf(stderr, "%s: cannot change the sound: %s%s
-", sProgramName,
+	fprintf(stderr, "%s: cannot change the sound: %s%s\n", sProgramName,
 		strerror(sChangeStatus), sChangeStatus == B_NOT_ALLOWED
 			? " (only the desktop on screen can change it)" : "");
 	return 1;
