@@ -9,6 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - Storage: fixes from air/OS for write_overlay, BFS, damaged disks, USB disks and the I/O scheduler
+
+- **Problem:** air/OS (airos-works/haiku) fixed many storage faults since November that R5's copies still had: write_overlay (the writable layer of the Try R5 medium) lost or mixed data in several cases, BFS held its journal while zero-filling a grown file and could overwrite another write's data, damaged or crafted disks could panic the kernel at plug-in (BFS super block, FAT cluster numbers, GPT entry array), a pulled USB stick could hang I/O for ever or panic at unmount, a card reader reporting block size 0 divided by zero in the kernel, packagefs and ramfs queries missed entries, and the I/O scheduler starved writes behind the page writer.
+- **What changed:** 35 air/OS commits by jmgasper (MIT) taken into R5's copies, listed in `THIRD_PARTY_NOTICES.md` ("Storage fixes from air/OS") and in each commit's `Ported-from:`. Area by area:
+  - write_overlay: the file is air/OS's as of `87332384` (13 fixes). Haiku's December version created a new file's file cache from the directory's stat, so a new regular file got none; air/OS's `CreateCache()` is kept.
+  - BFS and journal: zeroes after the transaction (`82f2306`), no zeroing over another write (`993fd54`), double indirect blocks (`cff4bc8`), the journal not held while copying or waiting for the page writer (`909f62e`, `eff77cb`), the log flushed within 5 seconds (`c594dc6`). R5's ctime snippet (#3375) moved into the new transaction block.
+  - block cache: `1ec2a36`, `36b09c0`; R5's dirty list (`unmark_block_dirty()`) now also checks that the block has no transaction.
+  - damaged disks: `a9d9b25` and `aa04414` for BFS, FAT, GPT and the block cache. Its ISO9660 part is not taken: R5 has those checks from RenkuOS `c9d97b1520`.
+  - vfs: a vnode whose pages failed to write is freed without a panic (`27e3f6a`); R5 already continued a forced unmount after a failed sync.
+  - USB disks: block size 0 and short capacity replies (`35b3615`, without air/OS's `usb_disk_same_capacity()`, which R5 does not have), pulled sticks fail I/O (`dc5e9be`), bulk-only reset after timeouts (`9b16cc6`).
+  - packagefs and ramfs queries (`2711eb8`, `11316e5`, `2ad3e27`, `8d1ca6e`), I/O scheduler (`75517b5`, `419f9a7`, `a81afd5`), SMB symbolic links (`b167698`).
+- **Not taken, with the reason** (`generated/AIROS-FIXES-2026-12-14.md`): the NVMe fixes `2bc5e42`, `574f055`, `8b742e4` and the SD host fixes `225545c`, `3dc9fe3`, `0b3e554` sit on air/OS rewrites (asynchronous NVMe I/O `efe7568`, SDIO) that R5 does not have; `99df001` needs air/OS's `256bee11` allocator change; `8e72495` sits on air/OS's boot device rescan; `a93f799` and `30cc24a` are fixed in R5 already (CMD33 last block; the loader's partition list); the page writer and VM fixes go with the VM pull request.
+- **Limits:** air/OS calls `vm_page_write_modified_page_range(..., true)` meaning "wait for busy pages"; in R5 that argument is `testMapModifications`, so write_overlay skips busy pages there instead of waiting. `free_vnode()` now asks the file system's fsync hook for data only (air/OS's choice). Not built, not run.
+- **Tested:** not built; the lead builds and tests in QEMU. `scripts/check-pr-policy.py origin/main HEAD` passes (spdx-snippet, snippet-placement, haiku-style, smap, ported-from-pair, subject-length).
 ## 2026-12-14 - PR policy: Haiku style, tabs, commit subjects, Ported-from trailers, "How this was tested"
 
 - **Problem:** Compared with RenkuOS/Source's AGENTS.md, R5's PR checks did not look at code style, commit messages or the PR description. The owner gave the go (14 Dec 2026) for five more mechanical checks in the same PR as `snippet-placement`.

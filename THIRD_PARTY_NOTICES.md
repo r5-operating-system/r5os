@@ -236,6 +236,22 @@ The files are Haiku's Intel display driver. Copyright the Haiku authors named in
 Location: `distro/kernel/src/add-ons/kernel/file_systems/bfs/Volume.cpp`.
 
 The file is Haiku's BFS volume. Copyright the Haiku authors named in the file. License: MIT. One block is haiku-pi `9799738757` (star row 50): a failed mount deletes the journal before the block cache. Copyright 2026 Witold Bołt. The snippet is MIT, like the file. The Haiku header stays.
+
+### Storage fixes from air/OS
+
+Location: `distro/kernel/src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp`; `distro/kernel/src/add-ons/kernel/file_systems/bfs/` (`Inode.cpp`, `Inode.h`, `Journal.cpp`, `Journal.h`, `Volume.cpp`, `kernel_interface.cpp`); `distro/kernel/src/system/kernel/cache/block_cache.cpp`; `distro/kernel/src/tools/fs_shell/block_cache.cpp` and `distro/kernel/headers/private/fs_shell/fssh_api_wrapper.h`; `distro/kernel/src/add-ons/kernel/file_systems/fat/` (`support.cpp`, `kernel_interface.cpp`, `bsd/fs/msdosfs/msdosfs_fat.c`, `msdosfs_lookup.c`); `distro/kernel/src/add-ons/kernel/partitioning_systems/gpt/` (`Header.cpp`, `Header.h`, `gpt.cpp`); `distro/kernel/src/system/kernel/fs/vfs.cpp`; `distro/kernel/src/add-ons/kernel/file_systems/packagefs/` (`indices/LastModifiedIndex.cpp`, `kernel_interface.cpp`, `util/TwoKeyAVLTree.h`, `volume/Volume.cpp`) and `ramfs/LastModifiedIndex.cpp`; `distro/kernel/src/system/kernel/device_manager/IOSchedulerSimple.cpp`, `IOSchedulerSimple.h`, `dma_resources.cpp`, `dma_resources.h`; `distro/kernel/src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp`; `distro/smb/src/add-ons/kernel/file_systems/smbfs/smbfs.cpp`.
+
+The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdosfs files (BSD-4-Clause, their own headers), and air/OS's SMB file system (MIT). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`:
+
+- write_overlay: `3a70ae73`, `7370643c`, `578e05e4`, `4a2d4590`, `6e0ef5aa`, `d8b2337d`, `99239866`, `69d33fc6`, `392c68fa`, `8ffd3262`, `961d4002`, `972498ff`, `87332384`. The file is air/OS's as of `87332384`; its added lines were put in Haiku's pointer style for R5's style check.
+- BFS, journal, block cache, FAT, GPT, vfs: `993fd54`, `82f2306`, `a9d9b25` (not its ISO9660 part: R5 has those checks from RenkuOS `c9d97b1520`), `aa04414`, `27e3f6a`, `cff4bc8`, `c594dc6`, `909f62e`, `1ec2a36`, `36b09c0`, `eff77cb`.
+- packagefs and ramfs queries: `2711eb8`, `11316e5`, `2ad3e27`, `8d1ca6e`.
+- I/O scheduler: `75517b5`, `419f9a7`, `a81afd5`.
+- USB disk: `35b3615`, `dc5e9be`, `9b16cc6`.
+- SMB symbolic links: `b167698`.
+
+The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).
+
 ### Profiler timer
 
 Location: `distro/kernel/src/system/kernel/debug/user_debugger.cpp` and `distro/kernel/src/system/kernel/scheduler/scheduler.cpp`.
