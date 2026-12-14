@@ -297,6 +297,8 @@ cluster_at(work* job, uint32 first, uint64 dataLength, uint8 flags,
 {
 	uint32 size = cluster_size(job->disk);
 	uint64 index = byte / size;
+	if (index >= job->disk->cluster_count)
+		return B_BAD_DATA;
 	uint32 current = first;
 	for (uint64 step = 0; step < index; step++) {
 		uint32 next;
@@ -1369,6 +1371,8 @@ dir_read_entry_seq(work* job, const exfat_node* directory, dir_cursor* cur,
 		return B_BAD_VALUE;
 	uint32 csize = cluster_size(job->disk);
 	uint32 targetClusterIdx = (uint32)(byteOffset / csize);
+	if (targetClusterIdx >= job->disk->cluster_count)
+		return B_BAD_DATA;
 	uint32 withinCluster = (uint32)(byteOffset % csize);
 	if (!cur->has_block || targetClusterIdx < cur->cluster_index) {
 		cur->cluster = directory->first_cluster;
