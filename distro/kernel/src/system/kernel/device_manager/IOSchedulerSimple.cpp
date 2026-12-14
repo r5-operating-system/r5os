@@ -408,7 +408,6 @@ IOSchedulerSimple::_Finisher()
 				// The request has been processed OK so far, but it isn't really
 				// finished yet. After a partial transfer it is: the rest
 				// cannot follow the gap.
-			// SPDX-SnippetEnd
 				request->SetUnfinished();
 			} else {
 				// Remove the request from the request owner.
@@ -437,6 +436,7 @@ IOSchedulerSimple::_Finisher()
 					request->NotifyFinished();
 				}
 			}
+			// SPDX-SnippetEnd
 		}
 	}
 }
@@ -465,7 +465,6 @@ IOSchedulerSimple::_PrepareRequestOperations(IORequest* request,
 		// SPDX-License-Identifier: MIT
 		while (quantum >= (off_t)fBlockSize && request->RemainingBytes() > 0
 				&& !request->IsPartialTransfer()) {
-		// SPDX-SnippetEnd
 			IOOperation* operation = fUnusedOperations.RemoveHead();
 			if (operation == NULL)
 				return false;
@@ -499,6 +498,7 @@ IOSchedulerSimple::_PrepareRequestOperations(IORequest* request,
 			operations.Add(operation);
 			operationsPrepared++;
 		}
+		// SPDX-SnippetEnd
 	} else {
 		// TODO: If the device has block size restrictions, we might need to use
 		// a bounce buffer.
@@ -804,12 +804,12 @@ panic("no more requests for owner %p (thread %" B_PRId32 ")", owner, owner->thre
 				// SPDX-License-Identifier: MIT
 				if (request->RemainingBytes() == 0 || request->Status() <= 0
 					|| request->IsPartialTransfer()) {
-				// SPDX-SnippetEnd
 					// If the request has been completed, move it to the
 					// completed list, so we don't pick it up again.
 					owner->requests.Remove(request);
 					owner->completed_requests.Add(request);
 				}
+				// SPDX-SnippetEnd
 			}
 
 			// Get the next owner.

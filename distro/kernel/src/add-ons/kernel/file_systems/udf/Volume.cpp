@@ -125,7 +125,6 @@ Volume::Mount(const char *deviceName, off_t offset, off_t length,
 	{
 		uint8 *maps = logicalVolumeDescriptor.partition_maps();
 		partition_map_header* header = (partition_map_header*)(maps + mapOffset);
-	// SPDX-SnippetEnd
 		TRACE(("Volume::Mount: partition map %d (type %d):\n", i,
 			header->type()));
 		if (header->type() == 1) {
@@ -227,12 +226,9 @@ Volume::Mount(const char *deviceName, off_t offset, off_t length,
 			TRACE_ERROR(("Invalid partition type %d found!\n", header->type()));
 			status = B_ERROR;
 		}			    
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-		// SPDX-License-Identifier: MIT
 		mapOffset += header->length();
-		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	// Do some checking as to what sorts of partitions we've actually found.
 	if (!status) {

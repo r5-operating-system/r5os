@@ -94,9 +94,38 @@ udf_identify_partition(int fd, partition_data *partition, void **_cookie)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
-	status_t error = udf_recognize(fd, 0, partition->size,
-		partition->block_size, blockShift, primaryVolumeDescriptor,
-		logicalVolumeDescriptor, partitionDescriptors, descriptorCount);
+	// udf_recognize() takes byte offsets relative to the partition (fd is
+	// the partition's device). Ported from RenkuOS 5a348a5291: when the
+	// partition's block size is not a usable hint, try the standard sizes.
+	uint32 blockSize = partition->block_size;
+	status_t error = B_BAD_VALUE;
+	bool validBlockSizeHint = blockSize != 0
+		&& (blockSize & (blockSize - 1)) == 0;
+	if (validBlockSizeHint) {
+		error = udf_recognize(fd, 0, partition->size, blockSize, blockShift,
+			primaryVolumeDescriptor, logicalVolumeDescriptor,
+			partitionDescriptors, descriptorCount);
+	}
+
+	if (!validBlockSizeHint) {
+		// The partition block size is not always meaningful for raw optical
+		// images, and another filesystem probe may have replaced it with a
+		// filesystem-specific value. Try the standard sector sizes rather
+		// than rejecting the volume merely because that hint is unusable.
+		static const uint32 kFallbackBlockSizes[] = { 2048, 512, 1024, 4096 };
+		for (uint32 i = 0; i < sizeof(kFallbackBlockSizes)
+				/ sizeof(kFallbackBlockSizes[0]); i++) {
+			blockSize = kFallbackBlockSizes[i];
+			if (blockSize == partition->block_size)
+				continue;
+			descriptorCount = kMaxPartitionDescriptors;
+			error = udf_recognize(fd, 0, partition->size, blockSize,
+				blockShift, primaryVolumeDescriptor, logicalVolumeDescriptor,
+				partitionDescriptors, descriptorCount);
+			if (error == B_OK)
+				break;
+		}
+	}
 	// SPDX-SnippetEnd
 	if (error != B_OK)
 		return -1;
@@ -630,13 +659,13 @@ udf_mount(fs_volume *_volume, const char *_device, uint32 flags,
 			TRACE(("\tcylinder_count:    %ld\n", geometry.cylinder_count));
 			TRACE(("\thead_count:        %ld\n", geometry.head_count));
 			deviceOffset = 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
 			numBlock = (off_t)geometry.sectors_per_track
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-				// SPDX-License-Identifier: MIT
 				* geometry.cylinder_count * geometry.head_count
 				* geometry.bytes_per_physical_sector;
-				// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 		} else {
 			struct stat stat;
 			status = fstat(device, &stat) < 0 ? B_ERROR : B_OK;

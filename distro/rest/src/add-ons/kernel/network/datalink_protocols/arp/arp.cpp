@@ -418,12 +418,12 @@ arp_update_entry(in_addr_t protocolAddress, sockaddr_dl *hardwareAddress,
 			&& entry->hardware_address.sdl_alen != 0
 			&& memcmp(LLADDR(&entry->hardware_address),
 				LLADDR(hardwareAddress), ETHER_ADDRESS_LENGTH)) {
-		// SPDX-SnippetEnd
 			uint8* data = LLADDR(hardwareAddress);
 			dprintf("ARP host " FMT_IPv4 " update with different hardware address " FMT_MAC
 				" rejected.\n", PRINTF_IPv4(ntohl(protocolAddress)), PRINTF_MAC(data));
 			return B_ERROR;
 		}
+		// SPDX-SnippetEnd
 
 		// Reject non-PERMANENT updates to PERMANENT entries.
 		if ((flags & ARP_FLAG_PERMANENT) == 0 && (entry->flags & ARP_FLAG_PERMANENT) != 0)

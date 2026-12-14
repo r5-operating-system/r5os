@@ -51,7 +51,7 @@ typedef struct {
 	pci_device* device;
 	bool virtio1;
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 DruSatori
+	// SPDX-SnippetCopyrightText: 2026 Dru Satori
 	// SPDX-License-Identifier: MIT
 	bool legacyMmio;
 		// legacy registers are in a memory BAR (Parallels on arm64)
@@ -80,7 +80,7 @@ virtio_for_controller_interface* gVirtio;
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 DruSatori
+// SPDX-SnippetCopyrightText: 2026 Dru Satori
 // SPDX-License-Identifier: MIT
 /*!	Accessors for the legacy register block. Its BAR is usually an I/O
 	port BAR, but some hosts (Parallels Desktop on arm64) put it in a memory
@@ -189,7 +189,7 @@ virtio_pci_interrupt(void *data)
 		isr = *isrAddr;
 	} else {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
 		// SPDX-License-Identifier: MIT
 		isr = legacy_read_8(bus,
 			bus->base_addr + VIRTIO_PCI_ISR);
@@ -249,16 +249,16 @@ virtio_pci_setup_msix_interrupts(virtio_pci_sim_info* bus)
 		*msixVector = irq;
 	} else {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
 		// SPDX-License-Identifier: MIT
 		legacy_write_16(bus, bus->base_addr
 			+ VIRTIO_MSI_CONFIG_VECTOR, irq);
 		if (legacy_read_16(bus, bus->base_addr
 			+ VIRTIO_MSI_CONFIG_VECTOR) == VIRTIO_MSI_NO_VECTOR) {
-		// SPDX-SnippetEnd
 			ERROR("msix config vector incorrect\n");
 			return B_BAD_VALUE;
 		}
+		// SPDX-SnippetEnd
 	}
 	if (bus->irq_type == VIRTIO_IRQ_MSI_X || bus->irq_type == VIRTIO_IRQ_MSI_X_SHARED)
 		irq++;
@@ -273,7 +273,7 @@ virtio_pci_setup_msix_interrupts(virtio_pci_sim_info* bus)
 			*msixVector = irq;
 		} else {
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 DruSatori
+			// SPDX-SnippetCopyrightText: 2026 Dru Satori
 			// SPDX-License-Identifier: MIT
 			legacy_write_16(bus, bus->base_addr
 				+ VIRTIO_PCI_QUEUE_SEL, queue);
@@ -282,10 +282,10 @@ virtio_pci_setup_msix_interrupts(virtio_pci_sim_info* bus)
 
 			if (legacy_read_16(bus, bus->base_addr
 				+ VIRTIO_MSI_QUEUE_VECTOR) == VIRTIO_MSI_NO_VECTOR) {
-			// SPDX-SnippetEnd
 				ERROR("msix queue vector incorrect\n");
 				return B_BAD_VALUE;
 			}
+			// SPDX-SnippetEnd
 		}
 		if (bus->irq_type == VIRTIO_IRQ_MSI_X)
 			irq++;
@@ -325,7 +325,7 @@ read_host_features(void* cookie, uint64 *features)
 		TRACE("read_host_features() %" B_PRIx64 "\n", *features);
 	} else {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
 		// SPDX-License-Identifier: MIT
 		*features = legacy_read_32(bus,
 			bus->base_addr + VIRTIO_PCI_HOST_FEATURES);
@@ -351,7 +351,7 @@ write_guest_features(void* cookie, uint64 features)
 		*feature = (features >> 32) ;
 	} else {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
 		// SPDX-License-Identifier: MIT
 		legacy_write_32(bus, bus->base_addr
 			+ VIRTIO_PCI_GUEST_FEATURES, features);
@@ -372,7 +372,7 @@ get_status(void* cookie)
 		return *addr;
 	} else {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
 		// SPDX-License-Identifier: MIT
 		return legacy_read_8(bus, bus->base_addr + VIRTIO_PCI_STATUS);
 		// SPDX-SnippetEnd
@@ -401,7 +401,7 @@ set_status(void* cookie, uint8 status)
 	} else {
 		if (status == 0) {
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 DruSatori
+			// SPDX-SnippetCopyrightText: 2026 Dru Satori
 			// SPDX-License-Identifier: MIT
 			legacy_write_8(bus, bus->base_addr + VIRTIO_PCI_STATUS, 0);
 			while (legacy_read_8(bus, bus->base_addr + VIRTIO_PCI_STATUS) != 0)
@@ -434,7 +434,7 @@ read_device_config(void* cookie, uint8 _offset, void* _buffer,
 				*buffer = *(uint8*)offset;
 			} else {
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 DruSatori
+				// SPDX-SnippetCopyrightText: 2026 Dru Satori
 				// SPDX-License-Identifier: MIT
 				*buffer = legacy_read_8(bus, offset);
 			}
@@ -482,7 +482,7 @@ write_device_config(void* cookie, uint8 _offset, const void* _buffer,
 				*(uint8*)offset = *buffer;
 			} else {
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 DruSatori
+				// SPDX-SnippetCopyrightText: 2026 Dru Satori
 				// SPDX-License-Identifier: MIT
 				legacy_write_8(bus, offset, *buffer);
 			}
@@ -523,7 +523,7 @@ get_queue_ring_size(void* cookie, uint16 queue)
 		return *ringSize;
 	} else {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
 		// SPDX-License-Identifier: MIT
 		legacy_write_16(bus, bus->base_addr + VIRTIO_PCI_QUEUE_SEL,
 			queue);
@@ -565,11 +565,11 @@ setup_queue(void* cookie, uint16 queue, phys_addr_t phy, phys_addr_t phyAvail,
 		bus->notifyOffsets[queue] = *queueNotifyOffset * bus->notifyOffsetMultiplier;
 	} else {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
 		// SPDX-License-Identifier: MIT
 		legacy_write_16(bus, bus->base_addr + VIRTIO_PCI_QUEUE_SEL, queue);
 		legacy_write_32(bus, bus->base_addr + VIRTIO_PCI_QUEUE_PFN,
-			(uint32)phy >> VIRTIO_PCI_QUEUE_ADDR_SHIFT);
+			(uint32)(phy >> VIRTIO_PCI_QUEUE_ADDR_SHIFT));
 		// SPDX-SnippetEnd
 	}
 	return B_OK;
@@ -713,7 +713,7 @@ notify_queue(void* cookie, uint16 queue)
 		*notifyAddr = queue;
 	} else {
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
 		// SPDX-License-Identifier: MIT
 		legacy_write_16(bus, bus->base_addr
 			+ VIRTIO_PCI_QUEUE_NOTIFY, queue);
@@ -838,7 +838,7 @@ init_bus(device_node* node, void** bus_cookie)
 		// legacy interrupt
 		bus->base_addr = pciInfo->u.h0.base_registers[0];
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 DruSatori
+		// SPDX-SnippetCopyrightText: 2026 Dru Satori
 		// SPDX-License-Identifier: MIT
 		bus->legacyMmio
 			= (pciInfo->u.h0.base_register_flags[0] & PCI_address_space) == 0;
@@ -910,6 +910,9 @@ uninit_bus(void* bus_cookie)
 	} else
 		remove_io_interrupt_handler(bus->irq, virtio_pci_interrupt, bus);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Dru Satori
+	// SPDX-License-Identifier: MIT
 	if (bus->virtio1) {
 		for (int i = 0; i < 6; i++) {
 			if (bus->registersArea[i] >= 0)
@@ -918,9 +921,6 @@ uninit_bus(void* bus_cookie)
 				break;
 		}
 		delete[] bus->notifyOffsets;
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 DruSatori
-	// SPDX-License-Identifier: MIT
 	} else if (bus->legacyMmio)
 		delete_area(bus->registersArea[0]);
 	// SPDX-SnippetEnd

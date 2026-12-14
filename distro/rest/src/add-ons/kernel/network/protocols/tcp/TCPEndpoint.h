@@ -100,7 +100,7 @@ private:
 			int32		_SegmentReceived(tcp_segment_header& segment,
 							net_buffer* buffer);
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 DruSatori
+			// SPDX-SnippetCopyrightText: 2026 Dru Satori
 			// SPDX-License-Identifier: MIT
 			bool		_RetireForSynchronize(tcp_segment_header& segment);
 			// SPDX-SnippetEnd

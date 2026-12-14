@@ -27,6 +27,11 @@
 #include <util/AutoLock.h>
 
 #include "xhci.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Michael Spanier
+// SPDX-License-Identifier: MIT
+#include "xhci_isochronous.h"
+// SPDX-SnippetEnd
 
 
 #define CALLED(x...)	TRACE_MODULE("CALLED %s\n", __PRETTY_FUNCTION__)
@@ -3571,10 +3576,10 @@ XHCI::ControllerReset()
 	}
 
 	if (WaitOpBits(XHCI_STS, STS_CNR, 0, kResetTimeout) != B_OK) {
-	// SPDX-SnippetEnd
 		TRACE_ERROR("ControllerReset() failed STS_CNR\n");
 		return B_ERROR;
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -4531,10 +4536,10 @@ XHCI::ReadOpReg(uint32 reg)
 }
 
 
-inline status_t
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 atomozero
 // SPDX-License-Identifier: MIT
+inline status_t
 XHCI::WaitOpBits(uint32 reg, uint32 mask, uint32 expected, bigtime_t timeout)
 {
 	bigtime_t start = system_time();
@@ -4553,12 +4558,12 @@ XHCI::WaitOpBits(uint32 reg, uint32 mask, uint32 expected, bigtime_t timeout)
 			TRACE_ERROR("timeout waiting on reg 0x%" B_PRIX32
 				" match 0x%" B_PRIX32 " (0x%" B_PRIX32 "), value 0x%" B_PRIX32
 				"\n", reg, expected, mask, value);
-// SPDX-SnippetEnd
 			return B_ERROR;
 		}
 	}
 	return B_OK;
 }
+// SPDX-SnippetEnd
 
 
 inline uint32

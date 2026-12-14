@@ -12,12 +12,12 @@ static inline uint32
 round_to_pagesize(uint32 size)
 {
 	return (size + B_PAGE_SIZE - 1) & ~(B_PAGE_SIZE - 1);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 Russ Blaisdell
-// SPDX-License-Identifier: MIT
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Russ Blaisdell
+// SPDX-License-Identifier: MIT
 /*!	The used ring's index, which the device advances as it completes
 	requests.
 */
@@ -25,8 +25,8 @@ static inline uint16
 used_index(const struct vring& ring)
 {
 	return *(volatile uint16*)&ring.used->idx;
-// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 area_id

@@ -426,10 +426,10 @@ BHttpRequest::_ProtocolLoop()
 		// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 		// SPDX-License-Identifier: MIT
 		if (fContext->UseProxy() && !fSSL) {
-		// SPDX-SnippetEnd
 			host = fContext->GetProxyHost();
 			port = fContext->GetProxyPort();
 		}
+		// SPDX-SnippetEnd
 
 		status_t result = fInputBuffer.InitCheck();
 		if (result != B_OK)

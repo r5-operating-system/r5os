@@ -913,9 +913,9 @@ usb_disk_update_capacity_16(device_lun* lun)
 		if (result == B_OK || (action != err_act_retry
 				&& action != err_act_many_retries
 				&& result != B_DEV_MEDIA_CHANGED)) {
-		// SPDX-SnippetEnd
 			break;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	if (result != B_OK) {
@@ -969,9 +969,9 @@ usb_disk_update_capacity(device_lun* lun)
 		if (result == B_OK || (action != err_act_retry
 				&& action != err_act_many_retries
 				&& result != B_DEV_MEDIA_CHANGED)) {
-		// SPDX-SnippetEnd
 			break;
 		}
+		// SPDX-SnippetEnd
 
 		// It's best to wait a little for the device to settle before retrying.
 		if (lun->device->is_ufi

@@ -472,11 +472,11 @@ FragmentPacket::Reassemble(net_buffer* to)
 	while ((fragment = fFragments.RemoveHead()) != NULL) {
 		if (buffer != NULL) {
 			status_t status;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
 			if (to == fragment) {
 				status = gBufferModule->merge(fragment, buffer, false);
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 Alan Shearer
-				// SPDX-License-Identifier: MIT
 				if (status == B_OK)
 					buffer = fragment;
 			} else

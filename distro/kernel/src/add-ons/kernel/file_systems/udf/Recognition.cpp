@@ -203,7 +203,6 @@ walk_anchor_volume_descriptor_sequences(int device, off_t offset, off_t length,
 	for (int32 i = 0; i < avds_location_count; i++) {
 		off_t block = avds_locations[i];
 		off_t address = offset + (block << blockShift);
-	// SPDX-SnippetEnd
 		MemoryChunk chunk(blockSize);
 		anchor_volume_descriptor *anchor = NULL;
 
@@ -219,11 +218,7 @@ walk_anchor_volume_descriptor_sequences(int device, off_t offset, off_t length,
 		}
 		if (!anchorErr) {
 			anchor = reinterpret_cast<anchor_volume_descriptor*>(chunk.Data());
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-			// SPDX-License-Identifier: MIT
 			anchorErr = anchor->tag().init_check(block);
-			// SPDX-SnippetEnd
 			if (anchorErr) {
 				PRINT(("block %" B_PRIdOFF ": invalid anchor\n", block));
 			} else {
@@ -235,9 +230,6 @@ walk_anchor_volume_descriptor_sequences(int device, off_t offset, off_t length,
 			PDUMP(anchor);
 			// Found an avds, so try the main sequence first, then
 			// the reserve sequence if the main one fails.
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-				// SPDX-License-Identifier: MIT
 			anchorErr = walk_volume_descriptor_sequence(anchor->main_vds(),
 				device, offset, blockSize, blockShift, primaryVolumeDescriptor,
 				logicalVolumeDescriptor, partitionDescriptors,
@@ -248,7 +240,6 @@ walk_anchor_volume_descriptor_sequences(int device, off_t offset, off_t length,
 					device,	offset, blockSize, blockShift, primaryVolumeDescriptor,
 					logicalVolumeDescriptor, partitionDescriptors,
 					partitionDescriptorCount);
-				// SPDX-SnippetEnd
 		}
 		if (!anchorErr) {
 			PRINT(("block %" B_PRIdOFF ": found valid vds\n",
@@ -261,6 +252,7 @@ walk_anchor_volume_descriptor_sequences(int device, off_t offset, off_t length,
 				avds_locations[i]));
 		}
 	}
+	// SPDX-SnippetEnd
 	status_t error = found_vds ? B_OK : B_ERROR;
 	RETURN(error);
 }

@@ -103,7 +103,7 @@ Serialize(char** _reply, uint32* _totalSize, const struct addrinfo* ai)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 janos-szenfner
+// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 // SPDX-License-Identifier: MIT
 static status_t
 ReplyError(status_t error)
@@ -151,7 +151,6 @@ GetAddrInfo(char* buffer, ssize_t size)
 
 	struct addrinfo* ai;
 	status_t result = getaddrinfo(node, service, &hints, &ai);
-// SPDX-SnippetEnd
 	if (result != B_OK)
 		return write_port(gReplyPort, MsgError, &result, sizeof(result));
 
@@ -165,6 +164,7 @@ GetAddrInfo(char* buffer, ssize_t size)
 	free(reply);
 	return result;
 }
+// SPDX-SnippetEnd
 
 
 status_t
@@ -189,7 +189,7 @@ MainLoop()
 		switch (code) {
 			case MsgGetAddrInfo:
 				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 janos-szenfner
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 				// SPDX-License-Identifier: MIT
 				result = GetAddrInfo(reinterpret_cast<char*>(buffer), size);
 				// SPDX-SnippetEnd

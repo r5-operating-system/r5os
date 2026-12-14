@@ -604,7 +604,6 @@ Journal::ReplayLog()
 		// stop if the log is completely flushed
 		if (start == logEnd)
 			break;
-	// SPDX-SnippetEnd
 
 		if (start == lastStart) {
 			// strange, flushing the log hasn't changed the log_start pointer
@@ -620,6 +619,7 @@ Journal::ReplayLog()
 		}
 		start = start % fLogSize;
 	}
+	// SPDX-SnippetEnd
 
 	PRINT(("replaying worked fine!\n"));
 	// SPDX-SnippetBegin
@@ -768,7 +768,6 @@ Journal::_WriteTransactionToLog()
 		// detach the current sub-transaction
 		if (_HasSubTransaction() && cache_blocks_in_main_transaction(
 				fVolume->BlockCache(), fTransactionID) < (int32)fLogSize - 1) {
-	// SPDX-SnippetEnd
 			detached = true;
 		} else {
 			// We created a transaction larger than one we can write back to
@@ -779,6 +778,7 @@ Journal::_WriteTransactionToLog()
 			return B_BUFFER_OVERFLOW;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	fHasSubtransaction = false;
 
@@ -828,11 +828,11 @@ Journal::_WriteTransactionToLog()
 	if (runArrays.LogEntryLength() >= FreeLogBlocks()) {
 		cache_sync_transaction(fVolume->BlockCache(), fTransactionID);
 		if (runArrays.LogEntryLength() >= FreeLogBlocks()) {
-	// SPDX-SnippetEnd
 			panic("no space in log after sync (%ld for %ld blocks)!",
 				(long)FreeLogBlocks(), (long)runArrays.LogEntryLength());
 		}
 	}
+	// SPDX-SnippetEnd
 
 	// Write log entries to disk
 
@@ -956,13 +956,13 @@ Journal::_WriteTransactionToLog()
 		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 		// SPDX-License-Identifier: MIT
 		if (status == B_OK && _TransactionSize() >= fLogSize) {
-		// SPDX-SnippetEnd
 			// If the transaction is too large after writing, there is no way to
 			// recover, so let this transaction fail.
 			dprintf("transaction too large (%d blocks, log size %d)!\n",
 				(int)_TransactionSize(), (int)fLogSize);
 			return B_BUFFER_OVERFLOW;
 		}
+		// SPDX-SnippetEnd
 	} else {
 		cache_end_transaction(fVolume->BlockCache(), fTransactionID,
 			_TransactionWritten, logEntry);
