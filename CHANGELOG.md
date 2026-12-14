@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - File system: design for BFS NeXTgen
+
+- **Problem:** BFS, R5's file system, has no checksums, one small journal with one transaction at a time, no snapshots, clones, compression or sparse files, and is slow with very many files in one folder or on one volume (Haiku #15585, forum reports). The owner asked for a plan to make it next-generation ("BFS NeXTgen") without losing attributes, indices, live queries and the Storage Kit API.
+- **What changed:** design only, `docs/design/BFS-NEXTGEN.md`: what BFS is today (layout and limits read from the source), ten weak points with their cause in the source and a fix each, a survey of ZFS, Btrfs, bcachefs, APFS, ReFS, XFS, ext4, F2FS and HAMMER2 with sources, routes A-D with licence, boot loader, packagefs, Windows-side and testing effects, and a phased roadmap. Owner's choices of 14 Dec 2026: route D (evolve BFS, copy-on-write data later inside the same BFS), an R5-built NeXTgen driver for Haiku, automatic conversion of existing disks with an update (with safeguards), phase 0 (no format change) first, then phase 1 (metadata checksums).
+- **Limits:** nothing measured; some facts about other file systems are marked as not checked against a primary source; the opt-out line and the exclusion of removable disks in the automatic conversion are proposals, not decisions.
+- **Tested:** not applicable (document only).
 ## 2026-12-14 - app_server: Gemini's performance audit of app_server and Skia (P1-P25, without P5 and P14)
 
 - **Problem:** `generated/GEMINI-PERF-APPSERVER-SKIA-FINDINGS.md` lists 25 speed findings in app_server, the compositor and the Skia drawing (GPU, Lavapipe, Skia CPU raster). P5 and P14 (Mesa ANV and kernel) belong to the Intel track and are not in this round.

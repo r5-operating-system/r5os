@@ -1,0 +1,629 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 R5 Operating System Contributors -->
+
+# BFS NeXTgen: a plan for R5's file system
+
+Status: design only, no code. Working name "BFS NeXTgen" (owner, 14 Dec 2026).
+Tracking issue: to be filed after the owner's OK.
+
+BFS is the Be File System that R5 inherited from Haiku and BeOS. What makes it
+special is that extended attributes, attribute indices and live queries are
+part of the file system itself, and Tracker, Mail, People and many applications
+are built on them. This document says what BFS is today, where it is weak, what
+modern file systems offer, and how R5 can make BFS next-generation without
+breaking the applications that rely on it.
+
+## 0. Owner's choices
+
+Asked in the question dialog on 14 Dec 2026 (section 11).
+
+| # | Question | Choice |
+|---|----------|--------|
+| B1 | Route (A, B, C or D, section 8) | **D**: evolve BFS step by step; copy-on-write data later, inside the same BFS |
+| B2 | Can Haiku still open an R5 disk once NeXTgen features are on | **"We make a Haiku driver for BFSng."** Haiku's own BFS driver refuses a NeXTgen volume (new `magic3`, section 7); R5 builds its NeXTgen add-on also as a driver that Haiku users can install. R5 does not send it to Haiku (AGENTS.md); it is offered from R5's own package repository and Releases. Section 7.1 |
+| B3 | Existing disks: upgrade automatically or on request | **Automatically with an update.** With the safeguards in section 7.2 |
+| B4 | What the first step contains | **Phase 0, then phase 1** (section 9) |
+
+## 1. Summary
+
+- BFS today is a 64-bit journaled file system with block runs (a simple kind of
+  extent), B+tree directories, attributes and indices. It has no checksums, no
+  copy-on-write, no snapshots, no compression, no encryption, no sparse files,
+  one small journal and one transaction at a time.
+- Its weak points are mostly about **many files** (create, delete, list, query)
+  and **robustness** (no way to notice silent damage; the check freezes the
+  volume). Section 4 lists ten weak points with the source line that causes each
+  and the fix.
+- Adopting ZFS or Btrfs does not pay: licence (CDDL, GPL-2.0-only) against R5's
+  MIT kernel code, the boot loader and the Windows-side BFS code, large size,
+  and the attribute/index/query layer would still have to be written on top.
+- **Route D (owner's choice).** Evolve BFS in place with feature flags (route A)
+  for everything that fits the current layout, and add copy-on-write data in a
+  later phase as new on-disk structures inside the same BFS code (the part of
+  route B that is worth it). One code base, which the kernel, the boot loader,
+  `bfs_shell`, R5 Setup for Windows and the parked `bfs_fuse` all share.
+- **First useful step (phase 0)**, no format change, works on every existing
+  disk: big-folder and mass-delete fixes, a larger journal on new volumes,
+  automatic TRIM, a `checkfs` that also checks attributes and indices.
+  **Phase 1** is the first NeXTgen format: checksums on all metadata, a
+  checksummed journal, an orphan list and a background scrub.
+
+## 2. What BFS is today
+
+Sources: `haiku/src/add-ons/kernel/file_systems/bfs/` (Haiku's tree in this
+repository) and R5's copies of seven of its files under
+`distro/kernel/src/add-ons/kernel/file_systems/bfs/` (`BPlusTree.cpp`,
+`Inode.cpp`, `Inode.h`, `Journal.cpp`, `Journal.h`, `Volume.cpp`,
+`kernel_interface.cpp`). The R5 copies carry fixes from Haiku up to hrev60600,
+air/OS and RenkuOS (damaged-disk checks, gap zeroing outside the journal, a
+corrupt B+tree node size); none of them changes the on-disk format. Background
+on the original design: Dominic Giampaolo, *Practical File System Design with
+the Be File System* (Morgan Kaufmann, 1999); not re-read for this document.
+
+### 2.1 On-disk layout
+
+| Part | What it is | Where |
+|------|-----------|-------|
+| Superblock | 512 bytes at byte 512 of the volume: name, three magics, block size, block count, allocation groups, journal position, root directory, index directory, `flags` (only `CLEN`/`DIRT`), 8 reserved words | `bfs.h`, `disk_super_block` |
+| Allocation groups | The volume is cut into groups of at most 65536 blocks (`ag_shift` 1..16); mkbfs aims for about 56 groups | `Volume.cpp`, `kDesiredAllocationGroups = 56` |
+| Block bitmap | One bit per block, right after the superblock | `BlockAllocator.cpp` |
+| Journal ("log") | One fixed area after the bitmap, 512, 2048 or 4096 blocks, chosen at format time | `Volume::CalculateLogSize()` |
+| Block run | (group, start, length): up to 65535 contiguous blocks; BFS's form of an extent | `bfs.h`, `block_run`, `MAX_BLOCK_RUN_LENGTH` |
+| Inode | Exactly one block (`inode_size == block_size` is checked at mount). Holds owner, mode, times, the data stream, and "small data": the name and small attributes packed into the rest of the block | `bfs.h`, `bfs_inode`, `small_data` |
+| Data stream | 12 direct runs, one indirect run (a list of runs), one double-indirect area of fixed 4 KiB pieces | `bfs.h`, `data_stream`, `DOUBLE_INDIRECT_ARRAY_SIZE` |
+| Directory | A B+tree of 1024-byte nodes, key = name, value = inode address | `BPlusTree.h`, `BPLUSTREE_NODE_SIZE` |
+| Attributes | Small ones in the inode's small data; larger ones in an attribute directory (its own inode and B+tree) with one inode per attribute | `Attribute.cpp`, `Inode.cpp` |
+| Indices | An index directory with one B+tree per indexed attribute; `name`, `size` and `last_modified` are created by default and updated by the file system itself | `Index.cpp` |
+| Queries | Evaluated against an index B+tree, then filtered; live queries get updates when an index changes | `Query.cpp`, `Volume::UpdateLiveQueries()` |
+
+### 2.2 Limits read from the code
+
+| Limit | Value | Where |
+|-------|-------|-------|
+| Block size | 1, 2, 4 or 8 KiB. R5's installer uses 2 KiB | `Volume::Initialize()`; `kR5BFSParameters` |
+| File name | 255 bytes | `INODE_FILE_NAME_LENGTH 256`, `BPLUSTREE_MAX_KEY_LENGTH 256` |
+| Volume name | 31 bytes | `BFS_DISK_NAME_LENGTH 32` |
+| Indexed value | first 255 bytes of an attribute | `MAX_INDEX_KEY_LENGTH 255` |
+| Volume size | 2^31 groups of 2^16 blocks in the fields; not tested anywhere near that | `block_run` field widths |
+| File size | Depends on fragmentation: an unfragmented file can be huge (runs of 65535 blocks); the double-indirect range uses fixed 4 KiB pieces and ends at 512 x 512 x 4 KiB = 1 GiB for 1-4 KiB blocks (8 GiB for 8 KiB blocks); past that, `EFBIG` | `Inode::_GrowStream()` area, `Utility.h` `get_double_indirect_sizes()` |
+| Journal | 512 / 2048 / 4096 blocks (8 MiB with 2 KiB blocks on a disk over 1 GiB); the largest transaction is half the log | `CalculateLogSize()`, `Journal` constructor `fMaxTransactionSize` |
+| Transactions | One journal, one running transaction for the whole volume, under one lock | `Journal::Lock()` |
+| Timestamps | seconds in 48 bits, 16 bits of fraction | `INODE_TIME_SHIFT` |
+
+### 2.3 What it does not have
+
+- **No checksums.** The only `checksum()` in the add-on is a debug-tracing
+  helper in `BlockAllocator.cpp`. Damage on the disk is only found when a
+  structure no longer makes sense.
+- **No copy-on-write, snapshots or clones.** Data is overwritten in place;
+  only metadata goes through the journal.
+- **No compression, encryption, deduplication, quotas or subvolumes.**
+- **No sparse files.** A write past the end fills the gap with zeros (R5
+  snippet in `Inode.cpp`).
+- **No delayed allocation.** Blocks are chosen at write time (the original
+  author's own `ToDo` list, 2008, "Future BFS").
+- **Case-sensitive names only.**
+- **TRIM only on request.** `B_TRIM_DEVICE` and the `fstrim` command exist;
+  nothing in `distro/` runs it on a schedule (searched for `fstrim` and
+  `B_TRIM_DEVICE`).
+- **Check while mounted, but frozen.** `checkfs` runs on a mounted volume, but
+  `CheckVisitor` holds the journal lock and the allocator lock for the whole
+  run (`CheckVisitor.cpp`, lines 52-54), so nothing can be written until it
+  ends. Haiku #15609: it does not check attributes or indices.
+- **Grow only.** `BFS_IOCTL_RESIZE` with `ResizeVisitor` grows a volume; a
+  shrink path was not found.
+
+### 2.4 Open problems in the tracker
+
+From `tracker/haiku-open.csv` and GitHub issues on `r5-operating-system/r5os`
+(state on 14 Dec 2026):
+
+| Ticket | Problem | State |
+|--------|---------|-------|
+| Haiku #11399 (GitHub #1180) | Panic in `BPlusTree::Find()` | open |
+| Haiku #19746 (GitHub #3664) | "inode at xx is already deleted" in the syslog | open |
+| Haiku #19254 (GitHub #3450) | BFS does not use block-cache prefetching | open |
+| Haiku #18781 (GitHub #3266) | EFI loader does not find a BFS boot volume on some hardware | open |
+| Haiku #15179 (GitHub #1956) | Deadlock when unmounting a BFS image whose parent goes away | open |
+| Haiku #20390 (GitHub #4000) | No way to rename a BFS volume without reformatting | open |
+| Haiku #8884 (GitHub #818) | `recover` crashes | open |
+| Haiku #15609 | `checkfs` does not find attribute and index errors | open (Haiku list) |
+| Haiku #18650 | query takes long on the first search | open (Haiku list) |
+| Haiku #1242 | writing small-data attributes at an offset ignores the offset | open (Haiku list) |
+| Haiku #10765, #12676 | reports of text-file corruption | open (Haiku list), cause unknown |
+| Haiku #15585 | I/O stalls for seconds, over 20 s reported, while creating or deleting many small files | open upstream ([ticket](https://dev.haiku-os.org/ticket/15585)) |
+| GitHub #1719 (Haiku #14180), #2529 (Haiku #16830) | crash on a corrupt disk | closed, fixed in R5 |
+
+### 2.5 R5 work that touches BFS
+
+- **Boot loader.** `haiku/src/system/boot/loader/file_systems/bfs/` reads BFS
+  (directories, files, links) to find the kernel and packages. Any change to
+  how a file's blocks are found needs a matching loader change.
+- **packagefs.** Packages are ordinary files on BFS; packagefs reads them
+  through the VFS and has its own in-memory attribute indices. A new BFS
+  feature is invisible to it unless the feature changes the VFS interface.
+- **Installer and Recovery** (`docs/design/INSTALLER.md`, #5472). Formats BFS
+  with 2 KiB blocks through `r5_initialize_partition()`.
+- **R5 Setup for Windows** (`docs/design/WINDOWS-SETUP.md`, draft PR #5496).
+  Writes BFS from Windows with Haiku's own BFS add-on compiled against
+  `fs_shell`, the same way the build writes R5's images with `bfs_shell` on
+  Linux, then runs `checkfs`.
+- **BFS on Windows** (`bfs_fuse` against WinFsp, parked since 13 Nov 2026).
+  Same add-on, same `fs_shell` back end.
+- **bfs_big.** Haiku builds the same add-on a second time for big-endian BFS
+  (old PowerPC BeOS disks).
+
+Consequence for every option below: **one BFS add-on runs in five places**
+(kernel, `bfs_shell` for the build, R5 Setup on Windows, `bfs_fuse`, and in
+reduced form the boot loader). A plan that keeps one code base gets the
+Windows tools for free; a plan that brings in a second file system has to port
+that one five times.
+
+## 3. What must stay
+
+- Attributes as first-class data, of any type and size, readable with
+  `fs_read_attr()`/`BNode::ReadAttr()`.
+- Indices on any attribute, and queries (`BQuery`, `fs_open_query()`) with
+  live updates.
+- Node monitoring (`watch_node()`, `BNodeMonitor`), including attribute
+  changes.
+- MIME types in `BEOS:TYPE` and everything the registrar and Tracker build on
+  them.
+- The Storage Kit API and `libbe` ABI. Applications must not notice the change
+  except through new, optional calls (for example "clone this file" or "this
+  volume has snapshots").
+- R5's account rules: another person's home stays closed, also through queries
+  (R5 commit 9c41e24e65).
+
+## 4. Where BFS is weak today
+
+Requested by the owner through the lead (14 Dec 2026): "very many files in one
+folder, or on one volume, is slow in BFS". Nothing here was measured for this
+document; the causes below are read from the source, and the symptoms come from
+the tickets and forum threads cited. Each weak point has a fix in the roadmap
+(section 9); "W" numbers are used there.
+
+### W1. Many files in one folder: listing and opening
+
+**Symptom.** Folders with tens of thousands of entries are slow to show and
+slow to empty. A Haiku forum thread asks at what size a BFS directory becomes a
+problem ([discuss.haiku-os.org](https://discuss.haiku-os.org/t/bfs-directory-size-limits/15081));
+another reports slow deletion from about 40,000 files, depending on the file
+count, not the size
+([discuss.haiku-os.org](https://discuss.haiku-os.org/t/why-is-networking-and-deleting-trash-sooooooo-slooooooow/9327)).
+No published Haiku benchmark with numbers was found.
+
+**Why.** Finding one name is fast: a directory is a B+tree, so lookup is
+logarithmic. The cost is everything around it:
+
+- A directory entry holds only name and inode address. To show a folder,
+  Tracker needs type, size, date and icon, so every entry means reading its
+  inode, and **each inode is a whole block of its own** (`inode_size ==
+  block_size`), scattered over the disk. 40,000 files = 40,000 random block
+  reads before attributes.
+- Attributes that do not fit in the inode's small data live in an attribute
+  directory: one more inode and one more B+tree per file.
+- BFS does not prefetch (Haiku #19254).
+- B+tree nodes are 1024 bytes regardless of block size, so a big directory is
+  a deep tree of small nodes.
+
+**How others do it.** ext4 and XFS keep the file type in the directory entry
+so a listing can skip the inode for many uses (ext4 `filetype` feature; XFS
+`ftype`). ext4 and Btrfs store small file data and attributes inline in the
+inode or tree leaf. Several file systems pack many inodes in one block (ext4's
+inode tables, XFS's inode chunks of 64). (General knowledge of these formats;
+the exact feature pages were not fetched for this document.)
+
+**Fix in NeXTgen.** Phase 0: read ahead the inodes of a directory in tree order
+when it is listed, and use block-cache prefetch (#19254). Phase 2: a type and
+size hint in the directory entry, several inodes per block ("put more than
+just an inode into a block" is already on the original author's `ToDo`), and
+directory B+tree nodes of a full block.
+
+### W2. Many files on one volume: create and delete
+
+**Symptom.** Unpacking or deleting a source tree stalls all I/O for seconds,
+"over 20 seconds", even on other disks (Haiku #15585, open upstream,
+[ticket](https://dev.haiku-os.org/ticket/15585)). Emptying the Trash with many
+files is slow (forum thread above).
+
+**Why.** Every create or delete changes, in one transaction: the directory
+B+tree, the volume-wide `name` index B+tree (all names of all files on the
+volume in one tree), the `size` and `last_modified` index trees, the inode, and
+the block bitmap. All transactions go through **one journal with one lock**
+(`Journal::Lock()`), and the journal is small (8 MiB with 2 KiB blocks). When
+it fills, everything waits until the log is written back (`Journal.cpp`,
+`_TransactionSize() > fLogSize`). A delete of a file still in use leaves the
+inode allocated until the last close; a crash in between leaks it, which is
+why `checkfs` exists ([Axel Dörfler, "Why BFS needs chkbfs",
+2007](https://www.haiku-os.org/blog/axeld/2007-10-05_why_bfs_needs_chkbfs/)).
+
+**How others do it.** ext4 (jbd2) and XFS batch many operations into one
+journal commit ("group commit") and size the journal to the volume; XFS uses
+allocation groups so allocation can run in parallel and keeps an unlinked-inode
+list so a crash does not leak inodes (XFS online fsck design,
+[kernel.org](https://docs.kernel.org/6.18/filesystems/xfs/xfs-online-fsck-design.html)).
+
+**Fix in NeXTgen.** Phase 0: new volumes get a journal sized to the volume
+(the size is read from the superblock, so old drivers understand it), and
+transactions that only touch the same directory are joined. Phase 1: an orphan
+list in the superblock area (files deleted while open) so a crash no longer
+leaks inodes. Phase 2: per-group allocator locks and a journal that commits
+asynchronously while the next transaction fills.
+
+### W3. Index updates on every change
+
+**Why.** Each create, rename, delete, resize and modification time change
+updates the `name`, `size` or `last_modified` index: a remove and an insert in
+a B+tree, inside the journal, plus a check of every live query
+(`Index::Update()`, `Volume::UpdateLiveQueries()`). Many files with the **same
+value** (size 0, the same second) become "duplicates": arrays of at most 125
+values, or fragments of 7, chained together (`NUM_DUPLICATE_VALUES`,
+`NUM_FRAGMENT_VALUES`). Haiku already scrambles the low bits of timestamps to
+spread identical times, because identical timestamps made queries slow
+(`unique_from_nsec()` comment in `bfs.h`). The original `ToDo` lists "delayed
+index updating" as future work.
+
+**How others do it.** No mainstream file system has BFS-style indices; this is
+BFS's own feature. The usual database answer is a composite key (value, then
+object id), so equal values are just neighbouring keys and no duplicate chains
+exist.
+
+**Fix in NeXTgen.** Phase 0: during one transaction, update `size` and
+`last_modified` once per file at the end, not on each write. Phase 1: index
+trees with composite keys (value + inode number) for new indices and new
+volumes; duplicate chains go away.
+
+### W4. Small files take a whole block
+
+**Why.** An inode is a full block (2 KiB on R5's installs) even for a 10-byte
+file, and its data needs another block. The name and small attributes share
+the inode's small data; larger attributes need their own inode.
+
+**How others do it.** ext4 `inline_data`, Btrfs inline extents and XFS local
+format directories keep tiny data inside the inode or the tree leaf. (General
+knowledge; not fetched.)
+
+**Fix in NeXTgen.** Phase 2: inline data for small files (data in the
+inode's small-data area when it fits) and several inodes per block.
+
+### W5. Allocation and fragmentation
+
+**Why.** Blocks are chosen when written, with no delayed allocation. One lock
+covers the allocator for the whole volume (`BlockAllocator::fLock`; the
+original `ToDo` notes it as a "global lock"). Free space is found by scanning
+the bitmap. A run is at most 65535 blocks; a file past its indirect range
+continues in fixed 4 KiB pieces with a 1 GiB ceiling for that range (2.2).
+
+**How others do it.** ext4, XFS and Btrfs use extent trees and delayed
+allocation; XFS keeps free space in B+trees per allocation group rather than a
+bitmap (general knowledge of these formats).
+
+**Fix in NeXTgen.** Phase 2: an extent tree for large files (new inode flag),
+delayed allocation, per-group free-space summaries.
+
+### W6. No way to notice silent damage
+
+**Why.** No checksums (2.3). A bit flip in a B+tree node is found only if the
+node no longer parses; a bit flip in data is never found. `checkfs` misses
+attribute and index errors (#15609). Crashes on corrupt disks were fixed one by
+one (#14180, #16830).
+
+**How others do it.** ext4 has `metadata_csum` (crc32c on all metadata and the
+jbd2 journal; [kernel.org](https://docs.kernel.org/filesystems/ext4/checksums.html)).
+XFS v5 checksums metadata. Btrfs, ZFS and bcachefs checksum data too
+([Btrfs, kernel.org](https://docs.kernel.org/filesystems/btrfs.html)). ReFS
+always checksums metadata and data only when "integrity streams" are on
+([Microsoft Learn](https://learn.microsoft.com/windows-server/storage/refs/integrity-streams)).
+APFS checksums metadata, not user data (secondary source:
+[Wikipedia](https://en.wikipedia.org/wiki/Apple_File_System); Apple's reference
+not checked).
+
+**Fix in NeXTgen.** Phase 1: checksums on all metadata and the journal.
+Phase 3: data checksums, which need copy-on-write data (section 6).
+
+### W7. The check freezes the volume
+
+**Why.** `checkfs` holds the journal and allocator locks for the whole run
+(2.3).
+
+**How others do it.** XFS has online scrub and repair that check one part
+while the rest keeps working
+([kernel.org](https://docs.kernel.org/6.18/filesystems/xfs/xfs-online-fsck-design.html));
+Btrfs and ZFS scrub in the background.
+
+**Fix in NeXTgen.** Phase 0: `checkfs` checks attributes and indices.
+Phase 1: a background scrub that checks one allocation group at a time with
+the checksums, without the global locks, and reports to Notifications.
+
+### W8. Cache and read-ahead
+
+**Why.** BFS reads metadata block by block through the block cache and does not
+use its prefetch (#19254). The first query after start reads whole index trees
+from disk (#18650).
+
+**Fix in NeXTgen.** Phase 0: prefetch for B+tree walks and directory listings;
+read the `name` index tree ahead when a query starts.
+
+### W9. No sparse files
+
+**Why.** A write past the end fills the gap with real zeros, which costs time
+and space (virtual-machine disks, databases, downloads that write out of
+order).
+
+**Fix in NeXTgen.** Phase 2: holes in the extent tree.
+
+### W10. Name queries are case-sensitive
+
+**Why.** The `name` index compares bytes; a query for `*[Hh][Oo][Ww]*` cannot
+use it (original `ToDo`). Users expect "how" to find "How".
+
+**How others do it.** ext4 and F2FS have an optional case-folding
+(`casefold`) feature per directory (general knowledge; not fetched).
+
+**Fix in NeXTgen.** Phase 2: a second, case-folded name index used by queries;
+file names themselves stay case-sensitive.
+
+## 5. What modern file systems offer
+
+What each feature gives the user, and what it costs. Sources are given per
+row; "general knowledge" means not checked against a primary source for this
+document.
+
+| Feature | Gives the user | Costs | Who has it |
+|---------|---------------|-------|-----------|
+| Metadata checksums | Damage is found instead of spreading; better repair | Little CPU (crc32c is hardware-assisted on x86-64 and ARMv8); a few bytes per structure | ext4 `metadata_csum` ([kernel.org](https://docs.kernel.org/filesystems/ext4/checksums.html)), XFS v5, Btrfs, ZFS, ReFS, APFS |
+| Data checksums | Silent corruption of photos and documents is found; with two copies, repaired | Needs copy-on-write or data journaling, otherwise a crash leaves data and checksum out of step; ReFS says integrity streams turn every write into allocate-on-write and advises them off on performance-sensitive systems ([Microsoft Learn](https://learn.microsoft.com/windows-server/storage/refs/integrity-streams)) | Btrfs, ZFS, bcachefs, ReFS (optional) |
+| Copy-on-write | Never half-old, half-new data after a crash; base for snapshots and clones | Fragmentation of files rewritten in place; more writes; complex free-space handling | Btrfs, ZFS, bcachefs, APFS, HAMMER2 |
+| Snapshots | "Go back to this morning", safe updates (snapshot before an update) | Space held by old data; harder free-space accounting | Btrfs, ZFS, APFS, HAMMER2 ([DESIGN](https://gitweb.dragonflybsd.org/dragonfly.git/blob/2910a90c0cbd5e37a2c401f5ca63d4f6944351f1:/sys/vfs/hammer2/DESIGN)) |
+| Clones / reflinks | Copying a large file is instant and takes no space | Needs reference counts on extents | Btrfs ([kernel.org](https://docs.kernel.org/filesystems/btrfs.html)), XFS, APFS, ReFS block cloning ([Microsoft Learn](https://learn.microsoft.com/windows-server/storage/refs/block-cloning)) |
+| Compression | More space, often faster on slow disks | CPU; random writes into a compressed file are harder | Btrfs zlib/lzo/zstd (man page, [Arch](https://man.archlinux.org/man/btrfs.5.en)), ZFS, F2FS, HAMMER2 LZ4/zlib |
+| Encryption per volume | A stolen disk is unreadable | Key at boot; R5 already plans BitLocker-style questions for the installer | dm-crypt, BitLocker, APFS, ZFS native |
+| Encryption per folder/file | Each person's home has its own key, unlocked at Sign in | Metadata other than names stays readable ([fscrypt, kernel.org](https://docs.kernel.org/filesystems/fscrypt.html)) | ext4/F2FS/UBIFS fscrypt, APFS |
+| Deduplication | Equal blocks stored once | Online dedup needs a table in RAM; FreeBSD's handbook advised about 5 GB RAM per TB deduplicated ([FreeBSD 11.4 handbook](https://docs-archive.freebsd.org/doc/11.4-RELEASE/usr/local/share/doc/freebsd/handbook/zfs-advanced.html)); ~320 bytes per entry ([Oracle](https://www.oracle.com/technical-resources/articles/it-infrastructure/admin-o11-113-size-zfs-dedup.html)) | ZFS, Btrfs (offline, via reflink), HAMMER2 |
+| Extents + delayed allocation | Less fragmentation, faster large files | More complex allocator; data waits longer in RAM | ext4, XFS, Btrfs |
+| Online grow/shrink | Resize without reformatting (needed for dual boot next to Windows) | Shrink must move data | ext4 (grow online), XFS (grow only), Btrfs (both) — general knowledge |
+| Online check and repair | No downtime to check | Large design; XFS's took years ([kernel.org](https://docs.kernel.org/6.18/filesystems/xfs/xfs-online-fsck-design.html)) | XFS, Btrfs scrub, ZFS scrub |
+| TRIM | SSD stays fast; less wear | Little; done in batches it costs nothing noticeable | all; BFS has it on request only |
+| Case-insensitive option | "how" finds "How"; Windows-like behaviour | Unicode folding tables; two names may collide | ext4/F2FS casefold, APFS, NTFS, ReFS |
+| Quotas | Limit per person | Accounting on every allocation | ext4, XFS, Btrfs qgroups, ZFS |
+| Subvolumes | Separate snapshot and quota units in one volume | Complexity in the VFS (many roots) | Btrfs, ZFS datasets, APFS volumes |
+| Multi-device / RAID | Two disks as one, self-healing | Large; Btrfs RAID5/6 still has the write hole per its own developer docs ([btrfs-progs design doc](https://sources.debian.org/data/main/b/btrfs-progs/6.17.1-1/Documentation/dev/design-raid-stripe-tree.txt)) | ZFS, Btrfs, bcachefs |
+
+### 5.1 The candidates
+
+| File system | Licence | Notes for R5 |
+|-------------|---------|-------------|
+| OpenZFS | CDDL-1.0 | Most complete (checksums, CoW, snapshots, compression, encryption, RAID). Large and RAM-hungry. CDDL is file-level copyleft; mixing with GPL is disputed ([SFC](https://sfconservancy.org/blog/2016/feb/25/zfs-and-linux/), [Canonical](https://canonical.com/blog/zfs-licensing-and-linux)). FreeBSD ships it with a BSD kernel. |
+| Btrfs | GPL-2.0-only | Checksums, CoW, snapshots, reflinks, compression, scrub ([kernel.org](https://docs.kernel.org/filesystems/btrfs.html)). Haiku has its own MIT Btrfs add-on (`haiku/src/add-ons/kernel/file_systems/btrfs`), written from scratch, partly writable; not a port of the Linux code. |
+| bcachefs | GPL-2.0-only | Modern design, but removed from Linux mainline in 6.18 and now an external DKMS module ([LWN](https://lwn.net/Articles/1040120), [The Register](https://www.theregister.com/2025/09/25/bcachefs_dkms_modules/)). Too unsettled to adopt. |
+| APFS | proprietary | Reference for ideas (clones, snapshots, encryption), not for code. |
+| ReFS | proprietary | Same; also a reference for "data checksums optional per file". |
+| XFS | GPL-2.0 (Linux) | Haiku has an MIT read-only XFS add-on. Its online fsck and allocation groups are good models for BFS. |
+| ext4 | GPL-2.0 (Linux) | Haiku has an MIT ext2/3/4 add-on. `metadata_csum`, inline data and casefold are good models for feature flags on an old format. |
+| F2FS | GPL-2.0 (Linux) | Flash-oriented log-structured design ([kernel.org](https://docs.kernel.org/7.0/filesystems/f2fs.html)); idea source for SSD-friendly allocation. |
+| HAMMER2 | DragonFly BSD; licence of the HAMMER2 sources not checked | Copy-on-write, writable snapshots, LZ4/zlib compression, dedup ([DESIGN](https://gitweb.dragonflybsd.org/dragonfly.git/blob/2910a90c0cbd5e37a2c401f5ca63d4f6944351f1:/sys/vfs/hammer2/DESIGN), [Wikipedia](https://en.wikipedia.org/wiki/HAMMER2)). Closest in spirit (one developer's clean design), but tied to DragonFly's kernel. |
+
+The Haiku project itself said in 2007 that some BFS problems can only be fixed
+by breaking compatibility and that it planned a successor for after R1
+([Haiku blog](https://www.haiku-os.org/blog/axeld/2007-10-05_why_bfs_needs_chkbfs/)).
+No such successor exists in the Haiku tree.
+
+## 6. Two design facts that shape the options
+
+1. **Data checksums need copy-on-write data.** If data is overwritten in place,
+   a crash can leave new data with an old checksum (or the reverse), and the
+   file system would then call good data damaged. That is why ext4 checksums
+   only metadata (which goes through the journal), and why ReFS turns integrity
+   streams into allocate-on-write. Metadata checksums fit BFS as it is; data
+   checksums, snapshots and clones all need one new thing: data blocks that
+   are written to a new place and shared by reference count.
+2. **Old BFS drivers do not know feature flags.** Haiku's and BeOS's BFS check
+   magics, byte order and sizes (`disk_super_block::IsValid()`), and copy the
+   8 reserved words back unchanged. So a flag there is ignored by an old
+   driver: it would mount the volume read-write and leave checksums stale. To
+   keep a NeXTgen volume safe, an incompatible feature must change something
+   an old driver checks (in practice the third magic), which makes Haiku and
+   BeOS refuse the volume entirely. There is no "read-only for old drivers"
+   middle way without changing those drivers (question B2).
+
+## 7. The feature-flag scheme (used by routes A and D)
+
+- Three words from `_reserved[8]`: `compat`, `ro_compat`, `incompat`, like
+  ext4. A fourth holds the checksum type (crc32c), a fifth a volume UUID
+  (needed in checksums so a block from another volume or an old copy is
+  caught).
+- Any volume with an `incompat` or `ro_compat` bit gets `magic3` =
+  `BFS_NEXTGEN_MAGIC3`. R5's driver accepts both values; Haiku and BeOS see a
+  bad superblock and do not mount it.
+- Features without an on-disk change (phase 0) set no bits and keep the old
+  magic, so such volumes stay fully Haiku-compatible.
+- `mkbfs`, `DriveSetup`, `r5_initialize_partition()` and R5 Setup for Windows
+  get the features through the BFS initialize parameters string that already
+  exists (`block_size 2048`): for example `nextgen 1`.
+- An upgrade of an existing volume adds checksums to every metadata block in
+  one pass, then flips the magic last (section 7.2). `checkfs --upgrade` does
+  the same by hand.
+
+### 7.1 A NeXTgen driver for Haiku (owner's choice B2)
+
+- The same add-on source is built a second time against Haiku's headers as a
+  separate file system add-on, for example `bfs_nextgen`, which identifies only
+  volumes with the NeXTgen `magic3`. Haiku's own `bfs` keeps handling classic
+  volumes, so the two never compete for one volume. Whether a non-packaged
+  add-on on Haiku is found next to the system one, and in which order, was not
+  checked; the first Haiku test settles it.
+- It is offered as a Haiku package from R5's own package repository and as a
+  file on R5's GitHub Releases. Nothing goes to Haiku's repositories or
+  review (AGENTS.md).
+- Licence: MIT, like the BFS code it is built from.
+- It is the add-on built for Haiku; the Haiku boot loader is not changed, so
+  Haiku cannot boot from a NeXTgen volume, only open it.
+- The same build check runs for it in every phase, so it never lags behind the
+  format: a phase is done when R5, `bfs_shell`, R5 Setup for Windows and the
+  Haiku driver all mount its volumes.
+
+### 7.2 Automatic upgrade with an update (owner's choice B3)
+
+An automatic format change on every R5 disk is the riskiest step in this plan.
+Points 1-5 are what makes the choice safe and come with it. Points 6 and 7 are proposals of this document, not yet decided by the owner:
+
+1. **Readers first.** The update that brings phase 1 brings the new driver,
+   the new boot loader and a NeXTgen-capable Recovery, but does not convert
+   anything. The conversion happens at the earliest one update later, after
+   the new boot loader has started R5 successfully, so a machine that cannot
+   start with the new loader never has a converted disk.
+2. **Check first.** A full `checkfs` must pass before the conversion starts.
+   If it finds damage, the conversion is skipped and the person is told,
+   with a link to repair.
+3. **At start, before the volume is used.** The conversion runs during
+   startup, with the volume not yet mounted for writing, and shows progress
+   on the boot screen.
+4. **Resumable.** The conversion records how far it got in the superblock
+   area; after a crash or power loss it continues, and the old magic stays
+   until the last block is done, so a half-converted volume is still a
+   valid classic BFS volume.
+5. **Other systems on the disk.** Before converting, R5 looks for other
+   systems that may mount the volume: Haiku in the boot menu, a Haiku
+   installation on another partition. It then says that Haiku needs the
+   NeXTgen driver (7.1). R5 Setup for Windows and `bfs_fuse` get NeXTgen in the
+   same release.
+6. **Opt-out.** A line in Settings, Information ("Keep the classic BFS
+   format"), for people who boot the same disk in Haiku without the driver.
+   This is a safety valve, not a second default.
+7. **Removable disks** (USB sticks with BFS) are not converted automatically;
+   only the volumes R5 starts from and its other internal BFS volumes.
+
+## 8. Options
+
+| | A. Evolve BFS in place | B. New format "BFS2" | C. Adopt ZFS or Btrfs, add BFS features on top | D. Mix: A now, CoW data later inside BFS |
+|---|---|---|---|---|
+| What | Feature flags; checksums, bigger journal, orphan list, extent tree, inline data, case-folded index | A new on-disk format designed from scratch with CoW, keeping BFS's attributes, indices and queries | Port OpenZFS (CDDL) or write on Btrfs/bcachefs (GPL); store attributes as xattrs; build indices and queries as a separate layer | Route A for phases 0-2; in phase 3 add CoW data extents with reference counts, data checksums, snapshots, clones and compression as new structures in the same BFS |
+| User gets | Robustness and speed soon; existing disks keep working | Everything, but late | Mature checksums, snapshots, compression | Robustness and speed soon; snapshots, clones and compression later, on the same disks |
+| Effort (AI sessions, testing is the bottleneck) | Phases 0-2: about 10-15 sessions plus test rounds | 40+ sessions before anything ships; second code base for loader, `bfs_shell`, Windows | Port: 30+ sessions; index/query layer: 15+; boot loader and Windows tools: again | Phases 0-2 as A; phase 3: about 15-20 sessions |
+| Risk | Low per step; each step is small and testable | High: a new file system takes years to trust | High: licence, size, RAM, attribute performance (ZFS xattrs are not BFS small data), two code bases | Low early, medium in phase 3 |
+| Licence | All MIT (Haiku's BFS is MIT) | MIT | CDDL-1.0 files stay CDDL (allowed next to MIT, as in FreeBSD; may never be combined with R5's GPL-2.0-only modules in one binary); Btrfs/bcachefs code makes the add-on GPL-2.0-only, and the boot loader and R5 Setup for Windows would then contain GPL code too | MIT |
+| Boot loader | Reads checksummed blocks unchanged (checksum is ignored); needs code for extent trees and inline data (phase 2) | New reader | New reader (GPL/CDDL in the loader) | As A; phase 3 needs CoW extent reading |
+| packagefs | Unchanged | Unchanged | Unchanged | Unchanged |
+| Windows side (`bfs_shell`, R5 Setup, `bfs_fuse`) | Same add-on; gets every feature with the rebuild | Second add-on to port | Port ZFS/Btrfs to Windows too, or keep BFS there and lose the point | Same add-on |
+| Haiku can read the disk | Phase 0 yes; NeXTgen volumes with R5's Haiku driver (7.1) | Only with a new driver | Only with a ZFS/Btrfs driver | As A |
+| Recommendation | Good, but stops short of snapshots | No | No | **Yes** |
+
+## 9. Roadmap (route D)
+
+Every phase: `checkfs` and the boot loader learn the new structures in the
+same change; `bfs_shell`, R5 Setup for Windows and `bfs_fuse` get them by
+rebuilding the shared add-on.
+
+### Phase 0: faster and safer BFS, no format change
+
+Works on every existing disk; Haiku can still read them.
+
+| Fix | Weak point |
+|-----|-----------|
+| Read ahead the inodes of a directory in tree order when listing; use block-cache prefetch | W1, W8 |
+| Read the index tree ahead when a query starts | W8 |
+| New volumes get a journal sized to the volume (exact size after measuring; the field is the 16-bit run length, so at most 65535 blocks) | W2 |
+| `size` and `last_modified` index updated once per file per transaction | W3 |
+| Join transactions that only touch the same directory | W2 |
+| Merge and free nearly-empty B+tree nodes after deletes (on the original `ToDo`) | W1, W2 |
+| `checkfs` checks attributes and indices (#15609) | W6 |
+| Automatic TRIM once a week and after deleting a lot, through the existing `B_TRIM_DEVICE` | — |
+| Volume rename (#20390) | — |
+| Fix the open crash tickets (#11399, #19746) | W6 |
+
+### Phase 1: NeXTgen 1, robust metadata
+
+First format change (`incompat` bit, new `magic3`).
+
+| Fix | Weak point |
+|-----|-----------|
+| crc32c with the volume UUID on the superblock, bitmap blocks, inodes, B+tree nodes, attribute and index trees | W6 |
+| Checksummed journal records; replay stops at the first bad record | W6, W2 |
+| Orphan list: files deleted while open are freed after a crash | W2 |
+| Index trees with composite keys (value + inode) for new indices | W3 |
+| Background scrub, one allocation group at a time, results in Notifications | W7 |
+| Automatic conversion of existing volumes, one update after the readers (7.2); `checkfs --upgrade` by hand | — |
+| The NeXTgen driver for Haiku, from R5's package repository (7.1) | — |
+
+### Phase 2: NeXTgen 2, big and many files
+
+| Fix | Weak point |
+|-----|-----------|
+| Extent tree for large files; holes (sparse files) | W5, W9 |
+| Delayed allocation; per-group allocator locks and free-space summaries | W5, W2 |
+| Inline data for small files; several inodes per block | W4, W1 |
+| Type and size hint in directory entries; full-block directory nodes | W1 |
+| Case-folded name index for queries | W10 |
+| Asynchronous journal commit | W2 |
+| Online shrink (needed for dual boot) | — |
+
+### Phase 3: NeXTgen 3, copy-on-write data
+
+| Fix | Gives |
+|-----|-------|
+| Data extents written to a new place, reference-counted | base for the rest |
+| Data checksums, verified on read and by the scrub | W6 for data |
+| Clones: new optional call, used by Tracker's Duplicate and `cp` | instant copies |
+| Snapshots per volume, mountable read-only; one before every system update | "go back" |
+| Compression per file or folder (zstd, LZ4) | space |
+
+### Phase 4: later, each its own design
+
+Encryption of a person's home with a key unlocked at Sign in (fscrypt-style),
+quotas per person, offline deduplication through clones. Online deduplication
+and multi-disk RAID are not planned.
+
+### Third-party code the roadmap would use
+
+| Piece | Licence | Use |
+|-------|---------|-----|
+| zstd | BSD-3-Clause or GPL-2.0 (dual); BSD used | phase 3 compression |
+| LZ4 | BSD-2-Clause | phase 3 compression |
+| crc32c | R5's own, or an existing MIT/BSD table implementation; to be chosen in phase 1 | phase 1 |
+
+Each goes through the licence report of `docs/LICENSING.md` before it is added.
+
+## 10. Testing
+
+- **Unit and image tests on Linux:** `bfs_shell` already runs the real add-on
+  on a host. Every phase adds scripted tests there: create, fill, crash
+  (stop the shell mid-transaction), replay, `checkfs`.
+- **Crash consistency:** a write-log device in `fs_shell` that records every
+  block write, then replays each prefix and runs `checkfs` on it (the
+  approach of Linux's dm-log-writes). No such tool exists in R5 yet.
+- **Fuzzing:** a fuzz target that mounts a damaged image in `bfs_shell`
+  (60 seconds per target, R5 rule).
+- **Compatibility:** phase-0 volumes mounted in an unmodified Haiku; phase-1
+  volumes refused by it.
+- **QEMU:** boot from a NeXTgen volume, packagefs, queries, Tracker.
+- **Hardware:** install on a test machine next to Windows, boot, update.
+- **Windows:** R5 Setup's test (initialize, copy, `checkfs`) with NeXTgen on.
+- **Performance:** a fixed benchmark before phase 0 and after each phase:
+  create, list and delete 100,000 files in one folder; unpack a source tree;
+  first query after boot. Nothing in this document was measured.
+
+## 11. Questions to the owner
+
+Asked in the question dialog on 14 Dec 2026; answers in section 0.
+
+1. **B1 Route.** Recommended: D. Owner: D.
+2. **B2 Haiku compatibility.** Recommended: R5's own disks may use NeXTgen;
+   Haiku then no longer opens them. Owner: "We make a Haiku driver for
+   BFSng" (7.1).
+3. **B3 Existing disks.** Recommended: upgrade only on request. Owner:
+   automatically with an update (7.2).
+4. **B4 First step.** Recommended: phase 0 first, then phase 1. Owner: the
+   same.
+
+## 12. Not verified
+
+- No benchmark was run. All speed claims are from the source and from the
+  cited tickets and forum threads.
+- Facts marked "general knowledge" about ext4, XFS, Btrfs and F2FS were not
+  checked against a primary source for this document.
+- APFS not checksumming user data comes from Wikipedia, not Apple's reference.
+- HAMMER2's licence was not checked.
+- The effort estimates are rough and assume the R5 way of working (AI
+  sessions; testing is the bottleneck).
+- Whether R5's EFI loader problem (#18781) is BFS-related was not looked at.
