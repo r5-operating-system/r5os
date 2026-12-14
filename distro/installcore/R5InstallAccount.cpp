@@ -299,3 +299,59 @@ r5_install_account(R5Lines& passwd, R5Lines& group, R5Lines& shadow,
 	wipe(shadowLine);
 	return 0;
 }
+
+
+void
+r5_install_reset_recovery_accounts(R5Lines& passwd, R5Lines& group,
+	R5Lines& shadow)
+{
+	std::vector<std::string> dropped;
+	std::string admin;
+	for (size_t i = 0; i < passwd.size(); i++) {
+		std::vector<std::string> fields = split(passwd[i], ':');
+		if (fields.size() < 7)
+			continue;
+		const std::string& home = fields[5];
+		if (home == R5_INSTALL_IMAGE_HOME && admin.empty())
+			admin = fields[0];
+		else if (home == R5_INSTALL_USERS
+			|| home.compare(0, strlen(R5_INSTALL_USERS_PREFIX),
+				R5_INSTALL_USERS_PREFIX) == 0) {
+			dropped.push_back(fields[0]);
+			passwd.erase(passwd.begin() + i--);
+		}
+	}
+
+	for (size_t i = 0; i < group.size(); i++) {
+		std::vector<std::string> fields = split(group[i], ':');
+		if (fields.size() < 4)
+			continue;
+		// BString::Split(",", true): empty members go; then every dropped
+		// name is taken out.
+		std::vector<std::string> members;
+		std::vector<std::string> list = split(fields[3], ',');
+		for (size_t j = 0; j < list.size(); j++) {
+			if (!list[j].empty() && !has(dropped, list[j]))
+				members.push_back(list[j]);
+		}
+		fields[3] = join(members, ',');
+		group[i] = join(fields, ':');
+	}
+
+	for (size_t i = 0; i < shadow.size(); i++) {
+		std::vector<std::string> fields = split(shadow[i], ':');
+		if (fields.size() < 2)
+			continue;
+		if (has(dropped, fields[0])) {
+			wipe(shadow[i]);
+			shadow.erase(shadow.begin() + i--);
+			continue;
+		}
+		if (!admin.empty() && fields[0] == admin) {
+			wipe(fields[1]);
+			fields[1] = "";
+			wipe(shadow[i]);
+			shadow[i] = join(fields, ':');
+		}
+	}
+}

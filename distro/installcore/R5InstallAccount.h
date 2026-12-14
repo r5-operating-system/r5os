@@ -74,4 +74,14 @@ int		r5_install_account(R5Lines& passwd, R5Lines& group, R5Lines& shadow,
 			std::string& error);
 
 
+/*!	The installer's r5_reset_recovery_accounts() (WorkerThread.cpp): the
+	accounts of the recovery partition as the image ships them. The people
+	made on the medium leave passwd, group and shadow, and the image's
+	account (home R5_INSTALL_IMAGE_HOME) has an empty password again, which
+	R5 asks for at the first sign-in after Erase. \a group may be empty.
+*/
+void	r5_install_reset_recovery_accounts(R5Lines& passwd, R5Lines& group,
+			R5Lines& shadow);
+
+
 #endif	// _R5_INSTALL_ACCOUNT_H
