@@ -266,14 +266,21 @@ static bool
 stream_handle_interrupt(hda_controller* controller, hda_stream* stream,
 	uint32 index)
 {
-	if (!stream->running)
-		return false;
-
 	uint8 status = stream->Read8(HDAC_STREAM_STATUS);
 	if (status == 0)
 		return false;
 
 	stream->Write8(HDAC_STREAM_STATUS, status);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Roman Zaiev
+	// SPDX-License-Identifier: MIT
+	// A status left from before the stream was stopped interrupts as soon as it
+	// is started again: it must be cleared all the same, or a level-triggered
+	// interrupt never ends.
+	if (!stream->running)
+		return false;
+	// SPDX-SnippetEnd
 
 	if ((status & STATUS_BUFFER_COMPLETED) == 0) {
 		dprintf("hda: stream buffer not completed (id: %" B_PRIu32 ", "
@@ -818,6 +825,22 @@ void
 hda_stream_delete(hda_stream* stream)
 {
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The interrupt handler must not find it anymore.
+	hda_controller* controller = stream->controller;
+	for (uint32 index = 0; index < HDA_MAX_STREAMS; index++) {
+		if (controller->streams[index] == stream) {
+			cpu_status state = disable_interrupts();
+			acquire_spinlock(&controller->interrupt_lock);
+			controller->streams[index] = NULL;
+			release_spinlock(&controller->interrupt_lock);
+			restore_interrupts(state);
+		}
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// The stream was stopped and the controller reset (hda_hw_uninit()).
@@ -834,6 +857,29 @@ hda_stream_delete(hda_stream* stream)
 	// SPDX-SnippetEnd
 
 	free(stream);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+}
+
+
+/*!	Whether the codec only plays through digital converters, like the display
+	audio codec of a graphics card (hda_audio_group_get_widgets() takes
+	digital converters only when there are no analog ones).
+*/
+static bool
+codec_is_display_audio(hda_codec* codec)
+{
+	hda_audio_group* audioGroup = codec->audio_groups[0];
+	hda_stream* stream = audioGroup->playback_stream;
+	if (stream == NULL || stream->num_io_widgets == 0)
+		return false;
+
+	hda_widget* widget = hda_audio_group_get_widget(audioGroup,
+		stream->io_widgets[0]);
+	return widget != NULL
+		&& (widget->capabilities.audio & AUDIO_CAP_DIGITAL) != 0;
+// SPDX-SnippetEnd
 }
 
 
@@ -873,15 +919,14 @@ hda_stream_new(hda_audio_group* audioGroup, int type)
 	// find I/O and Pin widgets for this stream
 
 	if (hda_audio_group_get_widgets(audioGroup, stream) == B_OK) {
-		switch (type) {
-			case STREAM_PLAYBACK:
-				controller->streams[controller->num_input_streams] = stream;
-				break;
-			case STREAM_RECORD:
-				controller->streams[0] = stream;
-				break;
-		}
-
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// The controller's stream interrupts are routed once it is known
+		// which codec the device plays through (see hda_hw_init()): with two
+		// codecs on the link, the streams of the last one must not take them
+		// over, or the other one gets no interrupts, which means no sound.
+		// SPDX-SnippetEnd
 		return stream;
 	}
 
@@ -903,6 +948,16 @@ hda_stream_start(hda_controller* controller, hda_stream* stream)
 
 	stream->frames_count = 0;
 	stream->last_link_frame_position = 0;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// A completion from the previous run can still be pending. If the
+	// interrupt arrives after running is set, it would wake buffer_exchange()
+	// before the new stream has completed a buffer.
+	stream->Write8(HDAC_STREAM_STATUS, STATUS_BUFFER_COMPLETED
+		| STATUS_FIFO_ERROR | STATUS_DESCRIPTOR_ERROR);
+	// SPDX-SnippetEnd
 
 	controller->Write32(HDAC_INTR_CONTROL, controller->Read32(HDAC_INTR_CONTROL)
 		| (1 << (stream->offset / HDAC_STREAM_SIZE)));
@@ -1497,13 +1552,44 @@ hda_hw_init(hda_controller* controller)
 		if ((stateStatus & (1 << index)) != 0)
 			hda_codec_new(controller, index);
 	}
-	for (uint32 index = 0; index < HDA_MAX_CODECS; index++) {
-		if (controller->codecs[index]
-			&& controller->codecs[index]->num_audio_groups > 0) {
-			controller->active_codec = controller->codecs[index];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The device plays through one codec. Take the first one with analog
+	// outputs: the display audio codec of Intel graphics shares the link with
+	// the board's own codec up to Ivy Bridge, and it is the board's speakers
+	// and jacks that are expected to play.
+	for (int pass = 0; pass < 2 && controller->active_codec == NULL; pass++) {
+		for (uint32 index = 0; index < HDA_MAX_CODECS; index++) {
+			hda_codec* codec = controller->codecs[index];
+			if (codec == NULL || codec->num_audio_groups == 0)
+				continue;
+			if (pass == 0 && codec_is_display_audio(codec))
+				continue;
+
+			controller->active_codec = codec;
 			break;
 		}
 	}
+
+	// The stream interrupts go to that codec's streams.
+	if (controller->active_codec != NULL) {
+		hda_audio_group* audioGroup = controller->active_codec->audio_groups[0];
+		cpu_status state = disable_interrupts();
+		acquire_spinlock(&controller->interrupt_lock);
+		controller->streams[0] = audioGroup->record_stream;
+		controller->streams[controller->num_input_streams]
+			= audioGroup->playback_stream;
+		release_spinlock(&controller->interrupt_lock);
+		restore_interrupts(state);
+
+		dprintf("hda: playing through codec %u (vendor 0x%04" B_PRIx16
+			", product 0x%04" B_PRIx16 ")\n",
+			(unsigned)controller->active_codec->addr,
+			controller->active_codec->vendor_id,
+			controller->active_codec->product_id);
+	}
+	// SPDX-SnippetEnd
 
 	controller->buffer_ready_sem = create_sem(0, "hda_buffer_sem");
 	if (controller->buffer_ready_sem < B_OK) {
