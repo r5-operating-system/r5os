@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - Installer: design for installing R5 from Windows (#5495)
+
+- **Problem:** installing next to Windows from the stick (#4577) still asks people to turn off Fast Startup, make room in Disk Management and change the boot order by hand.
+- **What changed:** design only, `docs/design/WINDOWS-SETUP.md`: R5 Setup for Windows, a signed Win32 program that checks the PC, lets Windows shrink its own volume, downloads and checks the release, writes R5 and R5 Recovery itself with Haiku's BFS code built for Windows, adds the same start entry as the stick, and uninstalls from Installed apps. The owner's choices of 14 Dec 2026 (S1-S12) are in section 0; the layout and the entry come from one shared library with the installer.
+- **Limits:** nothing built. Not verified: SignPath's acceptance, Artifact Signing's price and countries.
+- **Tested:** nothing; design document.
+
 ## 2026-12-14 - Installer: install R5 next to Windows in free space, with R5's own start menu (#4577)
 
 - **Problem:** on a disk with Windows the free space stayed gray (owner, 7 Dec 2026), because R5's loader went only to the fallback path `EFI/BOOT/BOOTX64.EFI`, which is Windows' own, and R5 had no start entry of its own. `distro/release/known-limits.md` suggested free space next to Windows worked. Found on the way: the update service (`distro/update/server/Loader.cpp`) compared and replaced `EFI/BOOT/BOOTX64.EFI` whatever it was, so on a disk where that file is Windows' it would have replaced Windows' fallback loader and added a "previous loader" entry pointing at Windows' file.
@@ -228,7 +235,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2026-12-13 - Keymap: the Num Lock light is right after a start with Num Lock on (#3801)
 
 - Problem: Haiku ticket 20023. With "LockSettings = NumLock" in the keymap, the keyboard's Num Lock light came on at the start, but Keymap showed its light off until Num Lock was pressed twice. The keyboard device set its own locks from the keymap and the keyboard lights, but did not tell input_server, so `modifiers()` had no Num Lock until the next key.
-- Change: `KeyboardDevice::_UpdateSettings()` in `distro/rest/src/add-ons/input_server/devices/keyboard/KeyboardInputDevice.cpp` (MIT SPDX snippet) sends `B_MODIFIERS_CHANGED` when the keymap's lock settings change its modifiers, as a lock key does; input_server adds the key states. A new keymap or new locks (`B_KEY_MAP_CHANGED`, `B_KEY_LOCKS_CHANGED`) are also applied at once in `KeyboardDevice::UpdateSettings()`, under the keymap lock: before, the control thread applied them only after its next key, so after `keymap -s` the Num Lock was missing until a key was pressed (round 12 QEMU run: FAIL with only the first half of the fix).
+- Change: `KeyboardDevice::_UpdateSettings()` in `distro/rest/src/add-ons/input_server/devices/keyboard/KeyboardInputDevice.cpp` (MIT SPDX snippet) sends `B_MODIFIERS_CHANGED` when the keymap's lock settings change its modifiers, as a lock key does; input_server adds the key states.
+ A new keymap or new locks (`B_KEY_MAP_CHANGED`, `B_KEY_LOCKS_CHANGED`) are also applied at once in `KeyboardDevice::UpdateSettings()`, under the keymap lock: before, the control thread applied them only after its next key, so after `keymap -s` the Num Lock was missing until a key was pressed (round 12 QEMU run: FAIL with only the first half of the fix).
 - Check: `scripts/keymap-numlock-guest.sh` for `scripts/qemu-tracker-cleanup.py` loads the current keymap with `LockSettings = NumLock` (the keymap tool), reads `modifiers()` with `ui_probe` (`distro/tests/app_server/ui_probe.cpp`, built by `scripts/build-stability-tests.sh`; hey got no reply from input_server) without pressing a key, takes a screendump of Keymap, and loads the old keymap back.
 - Limits: the light on the keyboard itself was already right; QEMU has no keyboard light to look at.
 - Tested: round 12 QEMU, first half only: FAIL after `keymap -s` (no Num Lock), PASS for Num Lock off again with the old keymap; the second half is not built yet.
