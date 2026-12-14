@@ -90,6 +90,19 @@ Location: `distro/rest/src/apps/activitymonitor` (`DataSource.cpp`, `DataSource.
 
 The files stay Haiku's, MIT, copyright the authors named in each file. The per-instance data sources (`CountInstances()`, `CopyForInstance()`, `Instance()`) and one temperature line per sensor follow RenkuOS (RenkuOS/Source, MIT) commit `2dc8ae6026`; the fixes to the thermal reader follow `99bfc39cd5` and `b62cf03e32`. Copyright atomozero. R5 reads the values through its own `BSensorRoster` instead of the thermal drivers, so the reader itself is not taken. The R5 lines are in SPDX snippets, MIT.
 
+### Driver, storage, network and virtio fixes from RenkuOS
+
+Location: `distro/kernel/src/add-ons/kernel` (USB host controllers `xhci`, `ehci`, `ohci`, the USB stack `Transfer.cpp`, `usb_raw`, `usb_disk`, `device_manager/IOSchedulerSimple.cpp`, `virtio`, `virtio_pci`, `nvme_disk` and `libnvme`, and the file systems `bfs/Journal.cpp`, `shared/QueryParserUtils.cpp`, `udf`, `fat`), `distro/rest` (the network stack, `arp`, `tcp`, `ipv4`, `ipv6`, the frame and tunnel modules, `dns_resolver` and `getaddrinfo.c`), and `distro/network` (`HttpRequest.cpp`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file; the `libnvme` files keep their BSD-3-Clause header. Ported from RenkuOS (RenkuOS/Source, MIT) merge commits:
+
+- USB: `5a1e9550bd`, `28f3ef5220`, `c789852c7e`, `9374737478`, `6ffd082b8e`, `f777809185`, `543afa4435`, `d99d9b790c`, `5b4534820b`, `ca8c222049`, `cf1e6e4667`, and `2fc51456e3` for `xhci_isochronous.h` only (copyright 2026 Michael Spanier, MIT, its own header kept).
+- Storage: `f6e18c647c`, `6f2ecb2909`, `29fad9d87c`, `414c36d11b`, `fac533c64f`, `6a49147411`, `5a348a5291` (UDF block-size fallback).
+- Virtio: `b2ab3f6a02`, `5ab36413dd`, `b277828cf7`.
+- Network: `c661e7e8e8`, `b381984d56`, `db14653c97`, `6ef458411a`, `a30bcf446e`, `6ca99e503c`, `49198d35c8`, `40b4de98f5`, `7e33c614ae`, `aa77dace05`, `dbc37bfa94`, `89c02f568d`, `6acfbd175d`, `ca6f9600ae`, `8d791fb501`, `3a9e209c1a`, `6e438c2fa1`.
+
+Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych) and Michael Spanier. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
+
 ### PCI segments
 
 The x86 PCI host files are Haiku's. Copyright 2022 Haiku, Inc., and the earlier authors named in `pci.cpp`. License: MIT. The code that keeps a firmware segment other than segment 0 is copyright 2026 R5OS Contributors. Those snippets are MIT. The Haiku headers stay.
@@ -417,6 +430,12 @@ Location: `haiku/src/add-ons/kernel/file_systems/ntfs` at build time, with R5's 
 `libntfs/`, `lowntfs.c`, and the upstream utility files (`utils.c`, `mkntfs.c`, `attrdef.c` and `sd.c`) are from the NTFS-3G project (originally Linux-NTFS), https://github.com/tuxera/ntfs-3g. R5 updated the built `libntfs` files and the upstream-changed utility sources (`utils.c` and `mkntfs.c`) to NTFS-3G 2026.11.30 (upstream tarball sha256 `ef7162b8a94dc1a718d6e1e035345ae5ab96e8fa662b08ffccf06dd46baded43`) while carrying over Haiku's kernel adaptations. The unchanged `attrdef.*`, `sd.*`, `boot.h` and `utils.h` utility files are identical to the upstream 2026.11.30 files. `boot.c` is Haiku's own boot-sector data file, not upstream's GPL-3.0-or-later `boot.c`; it and Haiku's device-interface files remain local adaptations. License: the NTFS-3G-derived files are GPL-2.0-or-later ("either version 2 of the License, or (at your option) any later version", in each file header). Copyright holders named in those headers include Anton Altaparmakov, Szabolcs Szakacsits, Richard Russon, Yura Pakhuchiy, Yuval Fledel, Erik Larsson, Lode Leroy, Erik Sornes and Jean-Pierre Andre; each file lists its own. Haiku's `kernel_interface.cpp` is MIT (Haiku, Inc., 2021), but it is linked with `libntfs.a` and `utils.c` into one add-on, so the add-on as shipped is GPL-2.0-or-later. The disk system add-on `disk_systems/ntfs` (`NTFSAddOn.cpp`, `InitializeParameterEditor.cpp`, MIT) does not link that library.
 
 The image already ships the unmodified GNU GPL version 2 text as `GNU GPL v2` in the Haiku package's `data/licenses` (`haiku/data/system/data/licenses/GNU GPL v2`). A release must also offer the corresponding source of this add-on for that exact build; it is in this repository under the path above. Not a file-by-file audit of the add-on.
+
+### GNU coreutils
+
+Location: built from the unmodified GNU coreutils 9.11 tarball plus HaikuPorts' patchset (haikuports commit `3cf2696a2dae`, the coreutils-9.11-2 recipe) by `distro/coreutils/build-coreutils.sh`; installed in `/boot/system/bin` by the package `coreutils-9.11.r5.1-1`, which replaces HaikuPorts' coreutils-9.11-2 in the image. It is a GitHub Release asset of this repository (tag `pkg-coreutils-9.11.r5.1-1`) pinned by sha256 in `distro/packages/packages.sha256`.
+
+GNU coreutils, https://www.gnu.org/software/coreutils/, tarball sha256 `394024eda0a5955217ceda9cd1201e65dc8fa3aa29c2951135a49521d57c3cc3`. License: GPL-3.0-or-later. Copyright Free Software Foundation, Inc. (the package names the years from `src/uname.c`). HaikuPorts' patches are by the HaikuPorts contributors named in each patch and are under the same licence as the files they change. The only R5 difference is a configure cache variable (`gl_cv_host_operating_system=R5`), so `uname -o` prints R5; no source file is changed by R5. Text: `LICENSES/GPL-3.0-or-later.txt`; the package carries it as `data/licenses/coreutils`. The source tarball and the patchset are published in the same GitHub Release as the package. No R5 code is linked into these programs.
 
 ### ntfsresize (installer)
 
