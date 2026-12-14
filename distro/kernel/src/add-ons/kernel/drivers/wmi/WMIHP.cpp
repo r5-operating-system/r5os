@@ -16,14 +16,14 @@
 	and the key codes.
 
 	- 0x270, microphone mute, becomes a press of the HID Telephony page's
-	  Phone Mute key (what Linux and Windows use for it) on
-	  input/keyboard/wmi_hp/<n>; the Shortcuts bind it to "setvolume -m".
+		Phone Mute key (what Linux and Windows use for it) on
+		input/keyboard/wmi_hp/<n>; the Shortcuts bind it to "setvolume -M".
 	- 0x21aa, the keyboard light changed: the firmware changes the light by
-	  itself and puts the new level in bits 16 to 23, in percent (0, 50,
-	  100 on the models Linux lists). The level is published on
-	  power/keyboard_light/wmi_hp/<n> for the on-screen level. Which HP
-	  models send it is not known; a model that does not just never shows
-	  it.
+		itself and puts the new level in bits 16 to 23, in percent (0, 50,
+		100 on the models Linux lists). The level is published on
+		power/keyboard_light/wmi_hp/<n> for the on-screen level. Which HP
+		models send it is not known; a model that does not just never shows
+		it.
 
 	Like WMIAsus, this is a part of Haiku's wmi driver, bound to the BIOS
 	GUID's node.

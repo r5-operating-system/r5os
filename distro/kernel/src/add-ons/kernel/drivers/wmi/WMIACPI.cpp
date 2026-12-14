@@ -484,8 +484,8 @@ static driver_module_info sWMIACPIDriverModule = {
 module_info *modules[] = {
 	(module_info *)&sWMIACPIDriverModule,
 	(module_info *)&gWMIAsusDriverModule,
-	(module_info *)&gWMIHPDriverModule,
-	(module_info *)&gWMIHPDeviceModule,
+	(module_info*)&gWMIHPDriverModule,
+	(module_info*)&gWMIHPDeviceModule,
 	(module_info *)&gWMIDeviceModule,
 	NULL
 };

@@ -16,15 +16,15 @@
 	protocol only.
 
 	- 0x101B, microphone mute, becomes a press of the HID Telephony page's
-	  Phone Mute key on input/keyboard/acpi_thinkpad/<n>; the Shortcuts
-	  bind it to "setvolume -m". The key's light is not the firmware's:
-	  MMTS(2) turns it on, MMTS(0) off, through a write to
-	  power/microphone_light/acpi_thinkpad/<n> (osd_server does that when
-	  it shows the microphone level).
+		Phone Mute key on input/keyboard/acpi_thinkpad/<n>; the Shortcuts
+		bind it to "setvolume -M". The key's light is not the firmware's:
+		MMTS(2) turns it on, MMTS(0) off, through a write to
+		power/microphone_light/acpi_thinkpad/<n> (osd_server does that when
+		it shows the microphone level).
 	- 0x1012: Fn+Space changed the keyboard light. The firmware changes the
-	  light itself; MLCG(0) & 3 is the new level (0 to 2), published on
-	  power/keyboard_light/acpi_thinkpad/<n>. MLCG with bit 9 set says that
-	  there is a keyboard light.
+		light itself; MLCG(0) & 3 is the new level (0 to 2), published on
+		power/keyboard_light/acpi_thinkpad/<n>. MLCG with bit 9 set says that
+		there is a keyboard light.
 
 	Brightness comes as ACPI display notifications (acpi_video), volume as
 	keyboard scan codes: those events are left as they are.

@@ -51,7 +51,7 @@ handleMute(BParameter *muteParameter, int mute = 2, bool toggle = false) {
 // SPDX-License-Identifier: MIT
 // shows the volume on screen, as the volume keys change it
 static void
-showVolume(BContinuousParameter *gain, BParameter *muteParameter)
+showVolume(BContinuousParameter* gain, BParameter* muteParameter)
 {
 	float volume;
 	bigtime_t when;
@@ -82,10 +82,10 @@ showVolume(BContinuousParameter *gain, BParameter *muteParameter)
 // SPDX-License-Identifier: MIT
 /*!	Collects the mute switches of \a group and the groups in it. */
 static void
-collectMutes(BParameterGroup *group, BList &mutes)
+collectMutes(BParameterGroup* group, BList& mutes)
 {
 	for (int32 i = 0; i < group->CountParameters(); i++) {
-		BParameter *parameter = group->ParameterAt(i);
+		BParameter* parameter = group->ParameterAt(i);
 		if (parameter != NULL && strcmp(parameter->Kind(), B_MUTE) == 0)
 			mutes.AddItem(parameter);
 	}
@@ -100,7 +100,7 @@ collectMutes(BParameterGroup *group, BList &mutes)
 	state on screen.
 */
 static int
-toggleMicrophone(BMediaRoster *roster)
+toggleMicrophone(BMediaRoster* roster)
 {
 	media_node input;
 	status_t status = roster->GetAudioInput(&input);
@@ -110,7 +110,7 @@ toggleMicrophone(BMediaRoster *roster)
 		return 1;
 	}
 
-	BParameterWeb *web;
+	BParameterWeb* web;
 	status = roster->GetParameterWebFor(input, &web);
 	roster->ReleaseNode(input);
 	if (status != B_OK) {
@@ -121,7 +121,7 @@ toggleMicrophone(BMediaRoster *roster)
 
 	BList mutes;
 	for (int32 i = 0; i < web->CountGroups(); i++) {
-		BParameterGroup *group = web->GroupAt(i);
+		BParameterGroup* group = web->GroupAt(i);
 		if (group != NULL && strcasecmp(group->Name(), "Input") == 0)
 			collectMutes(group, mutes);
 	}
@@ -135,10 +135,10 @@ toggleMicrophone(BMediaRoster *roster)
 	int32 muted = 0;
 	bigtime_t when;
 	size_t size = sizeof(muted);
-	((BParameter *)mutes.ItemAt(0))->GetValue(&muted, &size, &when);
+	((BParameter*)mutes.ItemAt(0))->GetValue(&muted, &size, &when);
 	int32 mute = muted != 0 ? 0 : 1;
 	for (int32 i = 0; i < mutes.CountItems(); i++) {
-		((BParameter *)mutes.ItemAt(i))->SetValue(&mute, sizeof(mute),
+		((BParameter*)mutes.ItemAt(i))->SetValue(&mute, sizeof(mute),
 			system_time());
 	}
 	delete web;

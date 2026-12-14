@@ -189,11 +189,6 @@ static const int32 kMsgHandoffSystemApps = 'r5hs';
 // ResultWindow) when packages are added to or removed from
 // /boot/system/packages (9 Dec 2026). Its errors are notifications.
 //
-// The osd_server (application/x-vnd.Haiku-osd_server) shows the volume,
-// brightness, microphone and keyboard light levels when their keys are
-// pressed (14 Dec 2026, docs/design/AIROS-G6-KEYS.md). It runs as uid 0 to
-// read the keyboard light devices; its window is for the person on screen.
-//
 // Registrar (application/x-vnd.Be-ROST) stays on the allowlist because
 // ShutdownProcess::Do() (ShutdownProcess.cpp:748) calls
 // Registrar::App()->InitGUIContext() and shows ShutdownWindow/BAlert on
@@ -237,8 +232,10 @@ r5_is_shared_ui_service(const char* signature, team_id team,
 		// screen, not on a desktop hidden by a switch.
 		expectedBinary = "/boot/system/servers/package_daemon";
 	} else if (strcmp(signature, "application/x-vnd.Haiku-osd_server") == 0) {
-		// The level after a volume, brightness or keyboard light key, on
-		// the screen of the person who pressed it.
+		// The level after a volume, brightness, microphone or keyboard
+		// light key, on the screen of the person who pressed it (14 Dec
+		// 2026, docs/design/AIROS-G6-KEYS.md). It runs as uid 0 to read
+		// the keyboard light devices.
 		expectedBinary = "/boot/system/servers/osd_server";
 	} else
 		return false;
