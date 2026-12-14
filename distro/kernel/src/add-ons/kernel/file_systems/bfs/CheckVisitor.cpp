@@ -88,6 +88,7 @@ struct index_check {
 		// false when the list could not be made (no memory): the files are
 		// then not looked up in this index
 };
+// SPDX-SnippetEnd
 
 
 CheckVisitor::CheckVisitor(Volume* volume)
