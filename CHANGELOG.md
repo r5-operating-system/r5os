@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - libroot and runtime loader: stack canary zero byte, _FORTIFY_SOURCE, read-only RELRO (air/OS security hardening)
+
+- **Problem:** the stack protector canary could be read out or written back by a string function that ran into it. `-D_FORTIFY_SOURCE` had no effect on R5: the POSIX headers had no checking wrappers and libroot no `__*_chk` functions. The runtime loader ignored `PT_GNU_RELRO`, so the GOT, vtables and init arrays stayed writable for a program's whole life.
+- **What changed:** air/OS `73abe38`: the canary's first byte in memory is zero, as in glibc. air/OS `def4410`: `headers/posix/fortify/*.h` wrap `memcpy`, `memmove`, `memset`, `strcpy`, `stpcpy`, `strncpy`, `stpncpy`, `strcat`, `strncat`, `sprintf`, `snprintf`, `vsprintf`, `vsnprintf`, `fgets`, `read`, `pread`, `readlink`, `getcwd` and `realpath` when a program is built with optimization and `_FORTIFY_SOURCE` 1 to 3; libroot has the glibc-compatible `__*_chk` functions (`fortify.c`), which end the program with "buffer overflow detected". The four POSIX headers include them at the end. air/OS `b0afd6c`: `remap_images()` makes the page-aligned part of each image's `PT_GNU_RELRO` range read-only after relocation (`_kern_set_memory_protection()`), after the area protections.
+- **Chosen paths:** the snippets in the public POSIX headers use `/* */` comments, so C89 programs still compile. R5 adds the zero byte after Haiku's code instead of rewriting its `if`. The `count_regions()` and `PT_STACK` comment changes, air/OS's lazy-binding check (Haiku binds everything at load) and the unused kernel and boot loader `PT_RELRO` cases are not taken.
+- **Compatibility:** additive. Programs built without `_FORTIFY_SOURCE` are unchanged. A program built with it needs a libroot of this build (new `__*_chk` symbols). With RELRO, a program that writes to its own relocated read-only data after start (a bug) now faults: R5's own programs and the big ports (Aomi/Servo, Writan, Mesa, Skia) must be run before this ships.
+- **Limits:** HaikuPorts recipes that pass `-D_FORTIFY_SOURCE` were not checked. Kernel add-ons are linked without RELRO and do not use the fortify headers.
+- **Tested:** not built, not booted (child session; the lead builds). QEMU checklist in the pull request.
+
 ## 2026-12-14 - PR policy: snippet-placement checks braces and #if blocks
 
 - **Problem:** `snippet-placement` passed #5454 and #5456-#5460 while review found many snippets that do not wrap whole statements: a snippet that starts with the previous function's `}`, one that ends inside an open `if`/`for` body, one that starts inside a loop and closes Haiku's braces, one that crosses `#ifdef`/`#else`, and one that holds only a `}`. The first version left braces out on purpose (they doubled the `--all` list); that was the wrong trade.

@@ -123,6 +123,12 @@ Location: `distro/media/src/add-ons/kernel/drivers/audio/hda/hda_controller.cpp`
 
 The files are Haiku's (MIT; `EmbeddedController.cpp` keeps its BSD-2-Clause header from FreeBSD). Copyright the authors named in each file; the headers stay. The changes come from air/OS (airos-works/haiku), MIT, marked in SPDX snippets with their author and named with `Ported-from:` in the R5 commits: by jmgasper `d0ed6cc`, `7222a91`, `fb2ba14`, `a5531e1`, `7a15e7f`, `3dabe93`, `9eae2a2`, `6a7ef03`, `f2bfc0d`, and the HD Audio `interrupt_lock` from `61b7642d`; by Roman Zaiev `dd691dc` (HD Audio); by Akakor `0383f73` and by Kevin Adams `3e9a7af` (pch_i2c). The snippets are MIT. `scripts/apply-kernel-bugs.py`, `apply-media.py` and `apply-rest-native.py` copy the files.
 
+### Security hardening from air/OS
+
+Location: `distro/rest/headers/posix/fortify/` (`fortify.h`, `stdio.h`, `stdlib.h`, `string.h`, `unistd.h`) and `distro/rest/src/system/libroot/posix/fortify.c` (new files); `distro/rest/headers/posix/stdio.h`, `string.h`, `unistd.h`, `stdlib.h`, `distro/rest/src/system/libroot/posix/Jamfile`, `distro/rest/src/system/libroot/stubbed/libroot_stubs.c` and `libroot_stubs_legacy.c`, `distro/rest/src/system/libroot/os/stack_protector.cpp`; `distro/kernel/src/system/runtime_loader/images.cpp`, `images.h`, `elf_load_image.cpp` and `distro/kernel/headers/private/runtime_loader/runtime_loader.h`.
+
+The new files are air/OS (airos-works/haiku) files by jmgasper, commit `def4410`, with the header "Copyright 2026, Haiku, Inc.", MIT; R5 added an `SPDX-License-Identifier` line to the headers' comment and a `.license` file next to `fortify.c`. The other files are Haiku's (MIT, and NewOS where the file says so). Copyright the authors named in each file; the headers stay. The changes are air/OS commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: `73abe38` (the canary's zero byte), `def4410` (`_FORTIFY_SOURCE`), `b0afd6c` (PT_GNU_RELRO, without its lazy binding part, which Haiku does not have). The snippets are MIT. `scripts/apply-rest-native.py` and `scripts/apply-kernel-bugs.py` copy the files.
+
 ### Fault signal
 
 Location: `distro/kernel/src/system/kernel/signal.cpp`, `distro/kernel/headers/private/kernel/ksignal.h`, and the page-fault call in `distro/kernel/src/system/kernel/vm/vm.cpp`.
