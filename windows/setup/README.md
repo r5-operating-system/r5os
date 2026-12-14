@@ -91,3 +91,21 @@ The comparison expects exactly those differences and reads them back.
   - it applies the choices with the Locale Kit and the Keymap code;
   - it copies the three files into the person's settings;
   - it removes the choices file.
+
+## Step 8: the checks before anything is written
+
+`r5-check <drive letter> <bytes the medium uses>` (`check/r5_check.cpp`) runs the checks of the design's section 2. It only reads and prints one line per check: `CHECK <name> ok|ask|stop <text>`. It exits 1 when one stops.
+
+| Check | How it is read |
+|---|---|
+| `uefi` | `GetFirmwareType()` and `IsWow64Process2()` |
+| `disk` | GPT, not USB, one EFI system partition with 8 MB free |
+| `bitlocker` | `Win32_EncryptableVolume` for every volume on that disk; a decryption in progress shows its percentage |
+| `secureboot` | the `SecureBoot` variable |
+| `faststartup` | `HiberbootEnabled`; it only asks |
+| `health` | `MSFT_Disk.HealthStatus` and `MSFT_Volume.Repair` with Scan |
+| `space` | the most Windows can give (`r5_room_most()`) against the installer's minimum (`r5_install_minimum_next_to_windows()`) |
+| `power` | the charger; it only asks |
+| `update` | `RebootRequired` |
+
+`r5-bfs-copy --used <image>` gives the bytes the medium uses. `storage/RoomSpace` (the space after Windows and the EFI partition search) and `boot/Firmware` are shared with `r5-room` and `r5-start`.
