@@ -184,6 +184,41 @@ class SnippetPlacement(unittest.TestCase):
 			+ R5_FOOTER
 		self.assertEqual(placement(lines), [len(R5_HEADER) + 5])
 
+	def test_starts_with_closing_brace_fails(self):
+		# Starts with the previous function's "}", ends before the new one's.
+		lines = ["void", "a()", "{", "\tfoo();"] + BEGIN + ["}", "", "",
+			"void", "b()", "{", "\tbar();"] + END + ["}"]
+		self.assertEqual(placement(lines), [5, 15])
+
+	def test_only_a_closing_brace_fails(self):
+		lines = ["void", "a()", "{", "\tif (x) {", "\t\tfoo();"] + BEGIN \
+			+ ["\t}"] + END + ["}"]
+		self.assertEqual(len(placement(lines)), 2)
+
+	def test_ends_inside_an_open_block_fails(self):
+		lines = R5_HEADER + BEGIN + ["\tfor (int i = 0; i < 4; i++) {",
+			"\t\tfoo(i);"] + END + ["\t}"] + R5_FOOTER
+		self.assertEqual(len(placement(lines)), 2)
+
+	def test_starts_inside_a_loop_body_fails(self):
+		lines = R5_HEADER + ["\twhile (x) {"] + BEGIN + ["\t\tfoo();", "\t}"] \
+			+ END + R5_FOOTER
+		self.assertEqual(len(placement(lines)), 2)
+
+	def test_crossing_else_fails(self):
+		lines = R5_HEADER + ["#ifdef R5"] + BEGIN + ["\tfoo();", "#else",
+			"\tbar();"] + END + ["#endif"] + R5_FOOTER
+		self.assertEqual(len(placement(lines)), 2)
+		lines = R5_HEADER + BEGIN + ["#ifdef R5", "\tfoo();"] + END \
+			+ ["#endif"] + R5_FOOTER
+		self.assertEqual(len(placement(lines)), 2)
+
+	def test_whole_blocks_pass(self):
+		lines = R5_HEADER + BEGIN + ["\tif (x) {", "\t\tfoo();", "\t}",
+			"#ifdef R5", "\tif (a) {", "#else", "\tif (b) {", "#endif",
+			"\t\tbar();", "\t}"] + END + R5_FOOTER
+		self.assertEqual(placement(lines), [])
+
 	def test_between_initializer_items_fails(self):
 		lines = ["Demo::Demo()", "\t:", "\tfA(0),"] + BEGIN + ["\tfB(1),"] \
 			+ END + ["\tfC(2)", "{", "}"]

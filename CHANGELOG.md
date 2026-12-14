@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-14 - PR policy: snippet-placement checks braces and #if blocks
+
+- **Problem:** `snippet-placement` passed #5454 and #5456-#5460 while review found many snippets that do not wrap whole statements: a snippet that starts with the previous function's `}`, one that ends inside an open `if`/`for` body, one that starts inside a loop and closes Haiku's braces, one that crosses `#ifdef`/`#else`, and one that holds only a `}`. The first version left braces out on purpose (they doubled the `--all` list); that was the wrong trade.
+- **What changed:** `scripts/check-pr-policy.py`: between SnippetBegin and SnippetEnd the code (comments and strings hidden) must have balanced `{}` and balanced `#if`/`#endif`, no `#else`/`#elif` of an `#if` outside the snippet, and must not start with `}`. When `#else` branches sit inside the snippet, braces are not counted (each branch may open its own).
+- **Limits:** still a line-based heuristic. Only markers a pull request adds or moves can fail; `--all` now lists 1997 markers in 371 files of `distro/` (was 788), listed only.
+- **Tested:** `scripts/test-check-pr-policy.py`, 49 tests (6 new). On #5456: 0 problems before, 72 markers in 36 snippets now (incl. `block_cache.cpp` 1467-1488). On #5457: 0 before, 25 now (incl. `fs/fifo.cpp:864`, `vm/vm.cpp:3888`). Two picked at random (`ioapic.cpp` 407-417, gpt `Header.h` 70-74) are real. No build.
+
 ## 2026-12-14 - Tools: see what other Haiku forks change in R5 code (`scripts/track-forks.py`)
 
 - **Problem:** RenkuOS and air/OS take R5 code and sometimes fix it without telling R5 (RenkuOS's review of R5's exFAT write code found real bugs, taken back in #5451). Nothing showed such changes, nor Haiku changes to files R5 keeps a copy of.
