@@ -78,8 +78,8 @@ HIDCollection::AddChild(HIDCollection *child)
 	if (fChildren.PushBack(child) != B_OK) {
 		TRACE_ALWAYS("no memory when trying to resize collection child list\n");
 		return B_NO_MEMORY;
-	// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }

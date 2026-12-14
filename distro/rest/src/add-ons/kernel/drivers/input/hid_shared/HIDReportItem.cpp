@@ -14,12 +14,12 @@
 
 #include <string.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 HIDReportItem::HIDReportItem(HIDReport *report, uint32 bitOffset,
 	uint8 bitLength, bool hasData, bool isArray, bool isRelative,
 	uint32 minimum, uint32 maximum, uint32 usage)
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
 	:	fReport(report),
 		fByteOffset(bitOffset / 8),
 		fShift(bitOffset % 8),
@@ -36,9 +36,9 @@ HIDReportItem::HIDReportItem(HIDReport *report, uint32 bitOffset,
 		fUsage(usage),
 		fData(0),
 		fValid(false)
-	// SPDX-SnippetEnd
 {
 }
+// SPDX-SnippetEnd
 
 
 uint16
