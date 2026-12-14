@@ -79,6 +79,7 @@ jobs:
           test -f build/r5-bfs-copy.exe
           test -f build/r5-room.exe
           test -f build/r5-start.exe
+          test -f build/r5-locale.exe
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -88,6 +89,7 @@ jobs:
             build/r5-bfs-copy.exe
             build/r5-room.exe
             build/r5-start.exe
+            build/r5-locale.exe
             build.log
           if-no-files-found: ignore
 
@@ -131,11 +133,19 @@ jobs:
       # An install as the installer does it: the copy with the installer's
       # rules, the account (a test password on standard input) and the
       # finish; the comparison expects exactly those differences.
-      - name: Install into a new BFS volume, with the rules and an account
+      - name: Install into a new BFS volume, with the rules, an account and Windows' location
         run: |
+          # The runner's own time zone, keyboard and language.
+          ./build/r5-locale.exe | tr -d '\r' | tee locale.out
+          R5_TIMEZONE=$(grep '^R5_TIMEZONE=' locale.out | cut -d= -f2-)
+          R5_KEYMAP=$(grep '^R5_KEYMAP=' locale.out | cut -d= -f2-)
+          R5_LANGUAGE=$(grep '^R5_LANGUAGE=' locale.out | cut -d= -f2-)
+          test -n "$R5_TIMEZONE" && test -n "$R5_KEYMAP" && test -n "$R5_LANGUAGE"
           set +e
           printf 'r5-setup-test\n' | ./build/r5-bfs-copy.exe \
-            --install anna "Anna Test" release/r5-os-anyboot-x86_64.iso \
+            --install anna "Anna Test" \
+            --location "$R5_TIMEZONE" "$R5_KEYMAP" "$R5_LANGUAGE" \
+            release/r5-os-anyboot-x86_64.iso \
             install.image 4096 > install.log 2>&1
           result=$?
           grep "^leaving out" install.log | head -80
@@ -287,8 +297,12 @@ jobs:
           R5_SIZE=$(grep '^R5_SIZE=' room.out | cut -d= -f2-)
           echo "R5 partition: $R5_DISK $R5_OFFSET $R5_SIZE"
           set +e
+          # A keymap name with a space and brackets, as a Belgian Windows
+          # would give it.
           printf 'r5-setup-test\n' | ./build/r5-bfs-copy.exe \
-            --install anna "Anna Test" release/r5-os-anyboot-x86_64.iso \
+            --install anna "Anna Test" \
+            --location "Europe/Brussels" "Belgian (point)" "nl_BE" \
+            release/r5-os-anyboot-x86_64.iso \
             "$R5_DISK" "$R5_OFFSET" "$R5_SIZE" 2>&1 \
             | grep -v " \.\.\.*$\|^leaving out" | tail -14
           result=${PIPESTATUS[1]}
