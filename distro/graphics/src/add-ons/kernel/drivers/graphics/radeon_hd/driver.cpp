@@ -764,8 +764,17 @@ radeon_info* gDeviceInfo[MAX_CARDS];
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 static char* sR5GpuName = NULL;
-static const char* sR5Published[3];
+static const char* sR5Published[4];
 extern device_hooks gR5GpuHooks;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* GPU sensors design: the read-only sensor node of the first device. */
+static const char* const kR5SensorName = "sensors/gpu/radeon_hd/0";
+static bool sR5SensorNode = false;
+extern device_hooks gR5GpuSensorHooks;
+extern "C" void r5_gpu_set_sensors(int on);
 // SPDX-SnippetEnd
 pci_module_info* gPCI;
 mutex gLock;
@@ -995,17 +1004,27 @@ init_driver(void)
 		int kernel = r5_gpu_switch_named(settings, "gfx9_kernel");
 		int irq = r5_gpu_switch_named(settings, "gfx9_irq");
 		int gart = r5_gpu_switch_named(settings, "gfx9_gart");
+		/* GPU sensors design (owner's choice 4): on by default, also with
+		 * "gpu false"; "gpu_sensors false" turns the node off. */
+		bool sensors = settings == NULL
+			|| get_driver_boolean_parameter(settings, "gpu_sensors", true,
+				true);
 		if (settings != NULL)
 			unload_driver_settings(settings);
-		sR5Published[0] = gDeviceNames[0];
-		sR5Published[1] = NULL;
+		int32 published = 0;
+		sR5Published[published++] = gDeviceNames[0];
 		/* No node unless the kernel, the interrupt and the GART are on.
 		 * RADV then finds nothing, as on Linux without amdgpu. */
 		if (r5_gpu_node_on(kernel, irq, gart)) {
 			sR5GpuName = strdup("gpu/radeon_hd/0");
-			sR5Published[1] = sR5GpuName;
-			sR5Published[2] = NULL;
+			if (sR5GpuName != NULL)
+				sR5Published[published++] = sR5GpuName;
 		}
+		r5_gpu_set_sensors(sensors ? 1 : 0);
+		sR5SensorNode = sensors;
+		if (sensors)
+			sR5Published[published++] = kR5SensorName;
+		sR5Published[published] = NULL;
 	}
 // SPDX-SnippetEnd
 
@@ -1038,6 +1057,7 @@ uninit_driver(void)
 	free(sR5GpuName);
 	sR5GpuName = NULL;
 	sR5Published[0] = NULL;
+	sR5SensorNode = false;
 // SPDX-SnippetEnd
 	for (int32 index = 0; (name = gDeviceNames[index]) != NULL; index++) {
 		free(gDeviceInfo[index]);
@@ -1065,6 +1085,8 @@ find_device(const char* name)
 // SPDX-License-Identifier: MIT
 	if (sR5GpuName != NULL && !strcmp(name, sR5GpuName))
 		return &gR5GpuHooks;
+	if (sR5SensorNode && !strcmp(name, kR5SensorName))
+		return &gR5GpuSensorHooks;
 // SPDX-SnippetEnd
 
 	ERROR("%s: %s wasn't found!\n", __func__, name);

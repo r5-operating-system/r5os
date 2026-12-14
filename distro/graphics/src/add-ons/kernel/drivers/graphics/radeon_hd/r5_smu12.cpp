@@ -44,12 +44,41 @@
  *    instance 0 segment 0 is 0x00016000 (Copyright (C) 2019 AMD).
  * No GPL code. This is not the accelerant's copy in gfx9_start.cpp,
  * which stays part of the fixed ring start.
+ *
+ * GPU sensors design (docs/design/GPU-SENSORS.md, 13 Dec 2026): the SMU 12
+ * metrics table, from Linux v6.18, MIT files of AMD:
+ *  - drivers/gpu/drm/amd/pm/swsmu/smu12/smu_v12_0.c:268-286
+ *    smu_v12_0_set_driver_table_location: SetDriverDramAddrHigh, then
+ *    SetDriverDramAddrLow, with the table's MC address;
+ *  - drivers/gpu/drm/amd/pm/swsmu/smu_cmn.c:958-1000 smu_cmn_update_table:
+ *    TransferTableSmu2Dram with table_id | (argument << 16), then
+ *    amdgpu_asic_invalidate_hdp, then the copy;
+ *  - drivers/gpu/drm/amd/pm/swsmu/inc/pmfw_if/smu_v12_0_ppsmc.h:59-61
+ *    PPSMC_MSG_SetDriverDramAddrHigh 0x1A, ...Low 0x1B,
+ *    PPSMC_MSG_TransferTableSmu2Dram 0x1C;
+ *  - drivers/gpu/drm/amd/pm/swsmu/inc/pmfw_if/smu12_driver_if.h:228
+ *    TABLE_SMU_METRICS 7, and SmuMetrics_t (r5_smu12_metrics below);
+ *  - drivers/gpu/drm/amd/amdgpu/hdp_v4_0.c:39-54 hdp_v4_0_invalidate_hdp:
+ *    write 1 to mmHDP_READ_CACHE_INVALIDATE and read it back;
+ *  - drivers/gpu/drm/amd/include/asic_reg/hdp/hdp_4_0_offset.h:50
+ *    mmHDP_READ_CACHE_INVALIDATE 0x00d1, base index 0, and
+ *    renoir_ip_offset.h:114 HDP_BASE instance 0 segment 0 0x00000F20.
+ * One lock covers every message of this file, the mode-2 reset included,
+ * so a sensor read never sends between the reset's writes. The reset's
+ * order and registers are unchanged.
  */
 
 #include "radeon_hd_private.h"
 
 #include <KernelExport.h>
 #include <OS.h>
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* radeon_hd has its own lock.h (guard LOCK_H); this is the kernel's. */
+#include <kernel/lock.h>
+#include <string.h>
+/* SPDX-SnippetEnd */
 
 
 static const uint32 kMp1Seg0 = 0x00016000;
@@ -62,6 +91,23 @@ static const uint32 kRespNone = 0;
 static const uint32 kRespOk = 1;
 /* adev->usec_timeout (AMDGPU_MAX_USEC_TIMEOUT default 100000) * 20. */
 static const int32 kPollSteps = 100000 * 20;
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+static const uint32 kMsgSetDriverDramAddrHigh = 0x1A;
+static const uint32 kMsgSetDriverDramAddrLow = 0x1B;
+static const uint32 kMsgTransferTableSmu2Dram = 0x1C;
+static const uint32 kTableSmuMetrics = 7;
+static const uint32 kHdpSeg0 = 0x00000F20;
+static const uint32 kHdpReadCacheInvalidate = 0x00d1;
+
+static mutex sSmuLock = MUTEX_INITIALIZER("r5 smu12");
+/* The SMU knows the table's address. Cleared by a mode-2 reset, after
+ * which Linux sends it again (smu_v12_0_set_driver_table_location runs in
+ * the SMU's resume). */
+static bool sTableSent = false;
+static uint64 sTableMc = 0;
+/* SPDX-SnippetEnd */
 
 
 static uint32
@@ -124,8 +170,27 @@ smu_poll(radeon_info* info)
  * SMU has answered messages since boot (the ring start sent one), so
  * the first poll is not skipped. A busy SMU (still 0 after the wait)
  * gets no message. Returns true when the SMU answered SMU_RESP_OK. */
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+static bool smu12_mode2_reset(radeon_info* info, uint32* before,
+	uint32* after);
+
+
 extern "C" bool
 r5_smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
+{
+	mutex_lock(&sSmuLock);
+	bool ok = smu12_mode2_reset(info, before, after);
+	sTableSent = false;
+	mutex_unlock(&sSmuLock);
+	return ok;
+}
+
+
+static bool
+smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
+/* SPDX-SnippetEnd */
 {
 	uint32 resp = smu_byte(kSmnC2pMsg90);
 	if (before != NULL)
@@ -148,3 +213,95 @@ r5_smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
 		*after = reg;
 	return reg == kRespOk;
 }
+
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+/* smu_cmn_send_smc_msg_with_param for one sensor message: wait for the
+ * previous answer, then response 0, parameter, message, and wait. With
+ * sSmuLock. */
+static bool
+smu_send(radeon_info* info, uint32 message, uint32 parameter)
+{
+	/* One syslog line per message and boot when it fails (the messages are
+	 * 0x1A to 0x1C), so a failing step shows without a line per read. */
+	static uint32 sLogged = 0;
+	uint32 bit = 1u << (message & 31);
+	uint32 resp = smu_byte(kSmnC2pMsg90);
+	if (!smu_fits(info, smu_byte(kSmnC2pMsg66))
+		|| !smu_fits(info, smu_byte(kSmnC2pMsg82)) || !smu_fits(info, resp)) {
+		if ((sLogged & bit) == 0) {
+			sLogged |= bit;
+			dprintf("radeon_hd: sensors: SMU message 0x%" B_PRIx32 ": mailbox"
+				" outside the register window\n", message);
+		}
+		return false;
+	}
+	uint32 before = smu_poll(info);
+	if (before == kRespNone) {
+		if ((sLogged & bit) == 0) {
+			sLogged |= bit;
+			dprintf("radeon_hd: sensors: SMU message 0x%" B_PRIx32 " not sent:"
+				" the previous one has no answer\n", message);
+		}
+		return false;
+	}
+	smu_write(info, resp, 0);
+	smu_write(info, smu_byte(kSmnC2pMsg82), parameter);
+	smu_write(info, smu_byte(kSmnC2pMsg66), message);
+	uint32 answer = smu_poll(info);
+	if (answer != kRespOk && (sLogged & bit) == 0) {
+		sLogged |= bit;
+		dprintf("radeon_hd: sensors: SMU message 0x%" B_PRIx32 " parameter"
+			" 0x%" B_PRIx32 " answered 0x%" B_PRIx32 "\n", message, parameter,
+			answer);
+	}
+	return answer == kRespOk;
+}
+
+
+/* hdp_v4_0_invalidate_hdp: the CPU reads the table through the BAR. */
+static void
+hdp_invalidate(radeon_info* info)
+{
+	uint32 offset = (kHdpSeg0 + kHdpReadCacheInvalidate) * 4u;
+	if (!smu_fits(info, offset))
+		return;
+	smu_write(info, offset, 1);
+	(void)smu_read(info, offset);
+}
+
+
+/* The SMU 12 metrics table into out (at most bytes). tableMc is the MC
+ * address of a 4 KiB driver table in VRAM and table its CPU view, both
+ * from the GFX9 kernel start. Returns false when the SMU did not answer;
+ * out is then unchanged. */
+extern "C" bool
+r5_smu12_read_metrics(radeon_info* info, uint64 tableMc,
+	const volatile uint8* table, void* out, size_t bytes)
+{
+	if (info == NULL || tableMc == 0 || table == NULL || out == NULL
+		|| bytes > 4096)
+		return false;
+	mutex_lock(&sSmuLock);
+	bool ok = true;
+	if (!sTableSent || sTableMc != tableMc) {
+		ok = smu_send(info, kMsgSetDriverDramAddrHigh,
+				(uint32)(tableMc >> 32))
+			&& smu_send(info, kMsgSetDriverDramAddrLow, (uint32)tableMc);
+		sTableSent = ok;
+		sTableMc = ok ? tableMc : 0;
+	}
+	if (ok)
+		ok = smu_send(info, kMsgTransferTableSmu2Dram, kTableSmuMetrics);
+	if (ok) {
+		hdp_invalidate(info);
+		uint8* to = (uint8*)out;
+		for (size_t i = 0; i < bytes; i++)
+			to[i] = table[i];
+	}
+	mutex_unlock(&sSmuLock);
+	return ok;
+}
+/* SPDX-SnippetEnd */

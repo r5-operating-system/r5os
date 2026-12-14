@@ -118,6 +118,10 @@ struct gpu_backing {
 	bool			borrowed;
 	/* BO_PRESENT_MARK: the exporter's lastSequence at its last present. */
 	uint64			readySequence;
+	/* GPU sensors design (13 Dec 2026): the file that made this buffer
+	 * with BO_CREATE, for GET_CLIENTS. NULL for the framebuffer, and once
+	 * that file is closed. */
+	struct gpu_client*	creator;
 };
 
 
@@ -215,6 +219,9 @@ struct gpu_client {
 	bool			fenceDirty;
 	/* The highest sequence of this file's jobs that r5_gpu_eop retired. */
 	uint64			retired;
+	/* GPU sensors design: the time this file's jobs were on the GPU, in
+	 * microseconds, counted when they retire (GET_CLIENTS). */
+	uint64			busyUs;
 };
 
 

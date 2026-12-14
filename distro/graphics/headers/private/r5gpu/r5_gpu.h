@@ -13,7 +13,9 @@
 #include <stdint.h>
 
 #define R5_GPU_API_MAJOR 1u
-#define R5_GPU_API_MINOR 0u
+/* 1: GET_SENSORS, GET_ACTIVITY and GET_CLIENTS (13 Dec 2026). A reader
+ * still tries the call and treats an error as "not there". */
+#define R5_GPU_API_MINOR 1u
 
 /* Haiku Drivers.h: B_DEVICE_OP_CODES_END is 9999. The numbers below are
  * that value plus 0x5000, then one fixed number per call. Never reuse one. */
@@ -73,10 +75,22 @@ enum {
 	 * decided needs no call (r5_gpu_fence_page below). Older callers
 	 * never send this opcode; an older kernel returns B_UNSUPPORTED. */
 	R5_GPU_FENCE_PAGE = R5_GPU_OP_BASE + 34,
+	/* GPU sensors (docs/design/GPU-SENSORS.md, 13 Dec 2026): temperatures,
+	 * clocks and load, as r5_gpu_sensors below. Answered on the render node
+	 * and on the read-only sensor node /dev/sensors/gpu/<driver>/<n>.
+	 * Older callers never send these opcodes; an older kernel returns an
+	 * error, which a reader treats as "no sensors". */
+	R5_GPU_GET_SENSORS = R5_GPU_OP_BASE + 35,
+	/* Activity of the whole GPU: busy time per engine, memory in use
+	 * (r5_gpu_activity below). */
+	R5_GPU_GET_ACTIVITY = R5_GPU_OP_BASE + 36,
+	/* One team that has the render node open, by cookie, like
+	 * get_next_team_info() (r5_gpu_client below). */
+	R5_GPU_GET_CLIENTS = R5_GPU_OP_BASE + 37,
 	/* Sync files (step I3d): the ring sequence a syncobj point waits for,
 	 * or a syncobj point that follows a ring sequence. Older callers
 	 * never send this opcode; an older kernel returns B_UNSUPPORTED. */
-	R5_GPU_SYNCOBJ_FENCE = R5_GPU_OP_BASE + 35
+	R5_GPU_SYNCOBJ_FENCE = R5_GPU_OP_BASE + 38
 };
 
 #define R5_GPU_CAP_RENDER 1u
@@ -895,7 +909,112 @@ typedef struct {
 #define R5_GPU_INTEL_REG_TIMESTAMP 0x2358u
 #define R5_GPU_INTEL_REG_TIMESTAMP_HI 0x235cu
 
-/* R5_GPU_SYNCOBJ_FENCE (+ 35), added 13 Dec 2026 (step I3d of
+/* GPU sensors, activity and clients (docs/design/GPU-SENSORS.md, 13 Dec
+ * 2026). Vendor-neutral: each backend fills what its card has and leaves
+ * the rest out. A kind or engine number never changes; new ones are added
+ * at the end. */
+
+/* Sensor kinds. The unit follows from the kind. */
+#define R5_GPU_SENSOR_TEMP_EDGE 1u		/* milli-degree Celsius */
+#define R5_GPU_SENSOR_TEMP_JUNCTION 2u	/* milli-degree Celsius, hottest */
+#define R5_GPU_SENSOR_TEMP_MEMORY 3u	/* milli-degree Celsius */
+#define R5_GPU_SENSOR_CLOCK_GFX 4u		/* kHz, current */
+#define R5_GPU_SENSOR_CLOCK_MEMORY 5u	/* kHz, current */
+#define R5_GPU_SENSOR_LOAD_GFX 6u		/* per mille, the firmware's figure */
+#define R5_GPU_SENSOR_POWER 7u			/* milliwatt (not filled yet) */
+#define R5_GPU_SENSOR_FAN 8u			/* rpm (not filled yet) */
+
+/* Why the GPU is slower than it could be, grouped as Linux's
+ * smu_cmn_get_indep_throttler_status() groups the firmware bits. */
+#define R5_GPU_THROTTLE_THERMAL 1u
+#define R5_GPU_THROTTLE_POWER 2u
+#define R5_GPU_THROTTLE_CURRENT 4u
+#define R5_GPU_THROTTLE_OTHER 8u
+
+#define R5_GPU_SENSOR_MAX 16u
+#define R5_GPU_SENSORS_VERSION 1u
+
+typedef struct {
+	uint32_t	kind;		/* R5_GPU_SENSOR_* */
+	uint32_t	flags;		/* 0 */
+	int64_t		value;		/* the kind's unit */
+} r5_gpu_sensor;
+
+/* R5_GPU_GET_SENSORS. The caller fills size and version. A sensor the
+ * card does not have is left out; count 0 is a valid answer. */
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;	/* R5_GPU_SENSORS_VERSION */
+	uint32_t	count;		/* out */
+	uint32_t	throttle;	/* out: R5_GPU_THROTTLE_*, 0 none or unknown */
+	uint64_t	time;		/* out: system_time() of the reading */
+	uint8_t		_reserved[32];
+	r5_gpu_sensor	sensor[R5_GPU_SENSOR_MAX];
+} r5_gpu_sensors;
+
+/* Engine classes. */
+#define R5_GPU_ENGINE_3D 1u
+#define R5_GPU_ENGINE_COMPUTE 2u
+#define R5_GPU_ENGINE_COPY 3u
+#define R5_GPU_ENGINE_VIDEO_DEC 4u
+#define R5_GPU_ENGINE_VIDEO_ENC 5u
+#define R5_GPU_ENGINE_MAX 8u
+
+/* busy_ns is measured by the R5 GPU core from its own jobs. */
+#define R5_GPU_ACTIVITY_MEASURED 1u
+/* percent_x100 is the firmware's own figure. */
+#define R5_GPU_ACTIVITY_FIRMWARE 2u
+
+#define R5_GPU_ACTIVITY_VERSION 1u
+
+typedef struct {
+	uint32_t	engine;		/* R5_GPU_ENGINE_* */
+	uint32_t	flags;		/* R5_GPU_ACTIVITY_* */
+	uint64_t	busy_ns;	/* rises only; 0 at driver start */
+	int32_t		percent_x100;	/* firmware figure, -1 when none */
+	uint32_t	_pad;
+} r5_gpu_engine_activity;
+
+/* R5_GPU_GET_ACTIVITY. Load is the rise of busy_ns between two readings
+ * over the time between them. Only engines the core submits to, or that
+ * have a firmware figure, are listed. */
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;	/* R5_GPU_ACTIVITY_VERSION */
+	uint32_t	engine_count;	/* out */
+	uint32_t	capabilities;	/* out: R5_GPU_CAP_* as GET_INFO */
+	uint32_t	vendor;		/* out: PCI vendor */
+	uint32_t	device;		/* out: PCI device */
+	uint64_t	time;		/* out: system_time() of the reading */
+	uint64_t	vram_total;	/* out: bytes */
+	uint64_t	vram_used;
+	uint64_t	shared_total;	/* out: GART the GPU may use, bytes */
+	uint64_t	shared_used;
+	char		name[64];	/* out: the card, from the device table */
+	uint8_t		_reserved[32];
+	r5_gpu_engine_activity	engine[R5_GPU_ENGINE_MAX];
+} r5_gpu_activity;
+
+#define R5_GPU_CLIENT_VERSION 1u
+
+/* R5_GPU_GET_CLIENTS. Start with cookie 0. Each call returns the next team
+ * that has the render node open and moves cookie on; B_BAD_VALUE when there
+ * is none left, as get_next_team_info(). busy_ns adds up the team's own
+ * jobs. A buffer counts for the team that made it. */
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;	/* R5_GPU_CLIENT_VERSION */
+	int32_t		cookie;		/* in and out */
+	int32_t		team;		/* out */
+	uint32_t	uid;		/* out */
+	uint32_t	files;		/* out: open files of the render node */
+	uint64_t	busy_ns[R5_GPU_ENGINE_MAX];	/* index = engine - 1 */
+	uint64_t	vram_bytes;
+	uint64_t	shared_bytes;
+	uint8_t		_reserved[32];
+} r5_gpu_client;
+
+/* R5_GPU_SYNCOBJ_FENCE (+ 38), added 13 Dec 2026 (step I3d of
  * docs/design/INTEL-GPU-PLAN.md). A sync file of the R5 DRM library is a
  * ring sequence of one device: done when the ring has retired it. Ring
  * sequences belong to the device, not to a file, and the ring retires in
