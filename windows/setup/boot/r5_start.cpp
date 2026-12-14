@@ -42,6 +42,11 @@
 #include "StorageSession.h"
 
 
+// File-local, also the types: R5Setup.exe links every tool into one program
+// (app/Tools.cpp), where two tools' types of the same name must not meet.
+namespace {
+
+
 static const wchar_t* kGlobalGuid = R5_EFI_GLOBAL_GUID_W;
 // R5_VENDOR_GUID_INIT of distro/kernel/headers/private/drivers/
 // r5_boot_try.h, under which the boot loader reads R5BootMenu
@@ -1121,6 +1126,9 @@ drive_letter(const char* text)
 	return letter >= 'A' && letter <= 'Z' && (text[1] == '\0'
 		|| (text[1] == ':' && text[2] == '\0')) ? letter : 0;
 }
+
+
+}	// namespace
 
 
 int

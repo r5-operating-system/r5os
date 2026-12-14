@@ -219,7 +219,9 @@ load_picture(int id)
 {
 	if (sImaging == NULL)
 		return NULL;
-	HRSRC resource = FindResourceW(NULL, MAKEINTRESOURCEW(id), RT_RCDATA);
+	// RT_RCDATA (10), as a wide name.
+	HRSRC resource = FindResourceW(NULL, MAKEINTRESOURCEW(id),
+		MAKEINTRESOURCEW(10));
 	HGLOBAL data = resource != NULL ? LoadResource(NULL, resource) : NULL;
 	void* bytes = data != NULL ? LockResource(data) : NULL;
 	if (bytes == NULL)

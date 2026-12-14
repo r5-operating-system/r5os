@@ -162,7 +162,7 @@ SetupWindow::Create(SetupScreen screen)
 	windowClass.cbSize = sizeof(windowClass);
 	windowClass.lpfnWndProc = _WindowProc;
 	windowClass.hInstance = instance;
-	windowClass.hCursor = LoadCursorW(NULL, IDC_ARROW);
+	windowClass.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
 	windowClass.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(IDI_R5SETUP));
 	windowClass.lpszClassName = kWindowClass;
 	RegisterClassExW(&windowClass);

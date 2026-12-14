@@ -6,6 +6,7 @@
 
 #include "R5InstallAccount.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -354,4 +355,67 @@ r5_install_reset_recovery_accounts(R5Lines& passwd, R5Lines& group,
 			shadow[i] = join(fields, ':');
 		}
 	}
+}
+
+
+bool
+r5_install_suggest_login_name(const char* realName, char* name, size_t size)
+{
+	if (name == NULL || size == 0)
+		return false;
+	name[0] = '\0';
+	if (realName == NULL)
+		return false;
+	size_t length = 0;
+	size_t limit = size - 1 < 24 ? size - 1 : 24;
+	for (const char* c = realName; *c != '\0' && length < limit; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (isspace(ch)) {
+			if (length > 0)
+				break;
+			continue;
+		}
+		if (ch >= 0x80)
+			continue;
+		if (isalpha(ch))
+			name[length++] = (char)tolower(ch);
+		else if (isdigit(ch) && length > 0)
+			name[length++] = (char)ch;
+	}
+	name[length] = '\0';
+	return length > 0;
+}
+
+
+int
+r5_install_password_strength(const char* password)
+{
+	if (password == NULL || password[0] == '\0')
+		return 0;
+	size_t length = strlen(password);
+	bool lower = false;
+	bool upper = false;
+	bool digit = false;
+	bool other = false;
+	for (const char* c = password; *c != '\0'; c++) {
+		unsigned char ch = (unsigned char)*c;
+		if (islower(ch))
+			lower = true;
+		else if (isupper(ch))
+			upper = true;
+		else if (isdigit(ch))
+			digit = true;
+		else
+			other = true;
+	}
+	int kinds = (lower ? 1 : 0) + (upper ? 1 : 0) + (digit ? 1 : 0)
+		+ (other ? 1 : 0);
+	if (length < 8)
+		return 1;
+	int strength = 2;
+	if (length >= 12 || kinds >= 3)
+		strength = 3;
+	if (length >= 16 && kinds >= 2)
+		strength = 4;
+	return strength;
 }

@@ -37,6 +37,11 @@
 #include "StorageSession.h"
 
 
+// File-local, also the types: R5Setup.exe links every tool into one program
+// (app/Tools.cpp), where two tools' types of the same name must not meet.
+namespace {
+
+
 static const int64_t kMiB = 1024LL * 1024;
 static const int64_t kGiB = 1024LL * kMiB;
 // R5's loader is a few MB (section 2).
@@ -303,6 +308,9 @@ check_update()
 	}
 	report("update", "ok", "no update waiting for a restart");
 }
+
+
+}	// namespace
 
 
 int

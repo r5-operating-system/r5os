@@ -44,6 +44,11 @@
 #include "StorageSession.h"
 
 
+// File-local, also the types: R5Setup.exe links every tool into one program
+// (app/Tools.cpp), where two tools' types of the same name must not meet.
+namespace {
+
+
 static const int64_t kMiB = 1024LL * 1024;
 
 
@@ -432,6 +437,9 @@ usage(const char* name)
 		"       %s undo <journal file>\n"
 		"       %s remove <drive letter>\n", name, name, name, name);
 }
+
+
+}	// namespace
 
 
 int

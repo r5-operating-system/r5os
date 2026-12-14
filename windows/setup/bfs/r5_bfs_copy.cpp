@@ -89,6 +89,11 @@ extern "C" int r5_win_disk_guard_test(const char* path);
 using namespace FSShell;
 
 
+// File-local, also the types: R5Setup.exe links every tool into one program
+// (app/Tools.cpp), where two tools' types of the same name must not meet.
+namespace {
+
+
 static const char* kSourceMount = "/source";
 static const char* kTargetMount = "/target";
 static const uint8_t kMBRTypeBFS = 0xeb;
@@ -1653,6 +1658,9 @@ check_volume(const char* mountPoint)
 		&& check.nodesWithErrors == 0 && check.missing == 0
 		&& check.alreadySet == 0 && check.freed == 0;
 }
+
+
+}	// namespace
 
 
 int

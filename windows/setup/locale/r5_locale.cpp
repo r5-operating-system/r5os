@@ -34,6 +34,11 @@
 #include "R5SetupChoices.h"
 
 
+// File-local, also the types: R5Setup.exe links every tool into one program
+// (app/Tools.cpp), where two tools' types of the same name must not meet.
+namespace {
+
+
 typedef int32_t (*TimeZoneForWindowsID)(const wchar_t* windowsID,
 	int32_t length, const char* region, wchar_t* id, int32_t capacity,
 	int* status);
@@ -96,8 +101,11 @@ iana_time_zone(const wchar_t* windowsZone, const std::string& region)
 }
 
 
+}	// namespace
+
+
 int
-main()
+main(int, char**)
 {
 	DYNAMIC_TIME_ZONE_INFORMATION information;
 	std::string windowsZone;

@@ -9,10 +9,12 @@
 	R5Setup.exe --screenshot <screen> <file.png>
 	                                    one screen as a PNG with its shadow,
 	                                    for the build's checks
+	R5Setup.exe --tool <name> ...       one of the tools (app/Tools.h)
 */
 
 #include "Painter.h"
 #include "SetupWindow.h"
+#include "Tools.h"
 
 #include <windows.h>
 #include <objbase.h>
@@ -123,9 +125,39 @@ screenshot(const wchar_t* name, const wchar_t* path)
 }
 
 
+static int
+run_tool()
+{
+	int count = 0;
+	wchar_t** wide = CommandLineToArgvW(GetCommandLineW(), &count);
+	std::vector<std::string> text;
+	for (int i = 0; i < count; i++)
+		text.push_back(r5_utf8(wide[i]));
+	LocalFree(wide);
+	std::vector<char*> arguments;
+	for (std::string& argument : text)
+		arguments.push_back(&argument[0]);
+	arguments.push_back(NULL);
+	// The window reads the lines as they come.
+	setvbuf(stdout, NULL, _IONBF, 0);
+	int result = r5_tool_run(count, arguments.data());
+	fflush(stdout);
+	return result < 0 ? 2 : result;
+}
+
+
 int WINAPI
 wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show)
 {
+	{
+		int count = 0;
+		wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &count);
+		bool tool = count >= 3 && wcscmp(arguments[1], L"--tool") == 0;
+		LocalFree(arguments);
+		if (tool)
+			return run_tool();
+	}
+
 	if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED)))
 		return 1;
 	if (!Painter::Init()) {
