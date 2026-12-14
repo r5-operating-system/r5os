@@ -343,10 +343,10 @@ virtio_net_init_device(void* _info, void** _cookie)
 	uint32 queueCount = info->pairsCount * 2;
 	if ((info->features & VIRTIO_NET_F_CTRL_VQ) != 0)
 		queueCount++;
+	::virtio_queue virtioQueues[queueCount];
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-	::virtio_queue virtioQueues[queueCount];
 	status = info->virtio->alloc_queues(info->virtio_device, queueCount,
 		virtioQueues, NULL);
 	// SPDX-SnippetEnd

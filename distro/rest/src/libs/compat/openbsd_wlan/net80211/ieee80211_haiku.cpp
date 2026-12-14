@@ -460,13 +460,6 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 			if (user_memcpy(haiku_join, ireq.i_data, ireq.i_len) != B_OK)
 				return B_BAD_ADDRESS;
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 jmgasper
-			// SPDX-License-Identifier: MIT
-			// The SSID length comes from the caller and is copied into a
-			// fixed buffer below. The key length is checked only where a key
-			// is used: for open networks wpa_gui-haiku leaves it uninitialized.
-			// SPDX-SnippetEnd
 			if (haiku_join->i_nwid_len > IEEE80211_NWID_LEN)
 				return B_BAD_VALUE;
 
