@@ -481,6 +481,10 @@ The stick checks for piece A (with the I3c switches, `boot-next i3c`): `GT worka
 
 **GPU settings (folded in from #5134).** libdrm and the Vulkan WSI read the switches of the driver whose render node is in use (`intel_extreme` here) with `load_driver_settings()` and `get_driver_boolean_parameter()`, as the kernel driver does, instead of their own line parsers.
 
+**Boot i7b (build of #5447): blue screen, one core busy.** No run after 09:44:09, no warm-up line, compose 0 frames, kernel `submits 0`, team CPU one whole core. Graphite's run thread waits for a compile on the executor without a timeout (`PipelineManager::potentiallyWaitOn()`), so one compile that does not end stops the desktop; boot i7, without the executor, reached it. On a GPU the executor is now opt-in (`gpu_draw_parallel_compile true`), with a line every 10 s naming a compile thread that has been busy over 5 s. The Mesa call that hangs is not known yet; the first suspect is ANV's state pools, whose concurrent allocations wait in loops on R5's futex.
+
+**A cold start that always reaches the desktop** needs the compiles off the draw thread's path. Two ways, both a design step: draw with Skia on the CPU (the raster path) until the warm-up has compiled the common pipelines, then switch to the GPU; or ship a pipeline cache for each release-supported GPU with the Mesa of the image, so the first start is not cold.
+
 What changes on AMD: only point 4, and only on a start without a pipeline cache (the first boot, or after the cache is removed): the executor runs and the splash waits for warm-up, as on Lavapipe.
 
 Not verified: nothing is built or booted. The Mesa package revision has to go up (-4 to -5) and be rebuilt; the kernel drivers (`radeon_hd`, `intel_extreme`), app_server and Deskbar too. A buffer leak in app_server is not ruled out: the new limit line will show it. The stick checks for the next X1 boot: no `zero-copy off`, no `GEM_CREATE_EXT … B_NO_MEMORY`, no Deskbar crash, `gpu draw pipeline cache cold: executor` on the first start and not on the second, no `buffer limit:` line.
