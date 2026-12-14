@@ -1829,7 +1829,11 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	builder.uniform("solid") = (solidHigh || solidLow) ? 1 : 0;
 	builder.uniform("solidLow") = solidLow ? 1 : 0;
 	builder.uniform("useColors") = source.useColors ? 1 : 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	builder.uniform("hasCover") = hasCover;
+	// SPDX-SnippetEnd
 	builder.uniform("hasMask") = mask != nullptr ? 1 : 0;
 	builder.uniform("special") = source.special;
 	builder.uniform("blendAlpha") = source.blendAlpha;
@@ -1873,21 +1877,21 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	if (coverage != nullptr)
 		SkiaGpu::Profile(SkiaGpu::kCountCoverage);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	SkCanvas* canvas = fTarget->Canvas();
 	for (int32 i = 0; i < rects.CountRects(); i++) {
 		clipping_rect r = rects.RectAtInt(i);
 		canvas->drawIRect(SkIRect::MakeLTRB(r.left, r.top, r.right + 1,
 			r.bottom + 1), paint);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// 6 Dec 2026 (audit A4-5): work for the next run, not memory
 		fTarget->AddPendingPixels(r.right - r.left + 1, r.bottom - r.top + 1);
 	}
 	fTarget->AddDamage(rects);
 	return true;
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -3535,7 +3539,6 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (!opaqueCopy && (space == B_RGB32 || space == B_RGB15)) {
-		// SPDX-SnippetEnd
 			for (int32 y = 0; y < height; y++) {
 				const uint8* row = bitmap->Bits() + y * bitmap->BytesPerRow();
 				uint32* out = pixels.getAddr32(0, y);
@@ -3548,6 +3551,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 				}
 			}
 		}
+		// SPDX-SnippetEnd
 		pixels.setImmutable();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
