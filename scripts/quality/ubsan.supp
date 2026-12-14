@@ -6,5 +6,5 @@
 # here to make a check pass: fix it.
 
 # BFS B+tree keys are packed on disk; compareKeys() reads an int64 key from a
-# 4-byte aligned address (Haiku code): ISSUE_BFS_ALIGN
+# 4-byte aligned address (Haiku code): #5525
 alignment:QueryParserUtils.cpp

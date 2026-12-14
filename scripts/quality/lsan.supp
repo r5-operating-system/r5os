@@ -6,10 +6,10 @@
 # a check pass: fix it.
 
 # BFS Volume::Initialize() keeps the journal, the root and index inodes and
-# the be:volume_id attribute cookie (Haiku code): ISSUE_BFS_INIT_LEAK
+# the be:volume_id attribute cookie (Haiku code): #5524
 leak:Volume::Initialize
 leak:Volume::CreateVolumeID
 
 # fs_shell's fs_mount() does not free mount->volume on unmount. Only the
-# host tool bfs_shell has this copy of the VFS: ISSUE_FSSH_MOUNT_LEAK
+# host tool bfs_shell has this copy of the VFS: #5526
 leak:fs_mount
