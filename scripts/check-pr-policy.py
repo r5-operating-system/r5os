@@ -5,6 +5,7 @@
 
 Usage:
 	python3 scripts/check-pr-policy.py [--label NAME]... BASE HEAD
+	python3 scripts/check-pr-policy.py --all [REV]
 
 BASE and HEAD are git revisions, for example origin/main and HEAD. The
 checks look at what HEAD changes since its merge base with BASE, and read
@@ -61,6 +62,20 @@ Checks:
 	                system call's user pointer. The rules and the reviewed
 	                exceptions are scripts/check-smap.py and
 	                scripts/check-smap-allow.tsv, run on HEAD.
+	snippet-placement
+	                an SPDX-SnippetBegin or SPDX-SnippetEnd line that the
+	                pull request adds or moves in a C or C++ file sits
+	                between whole statements, declarations or #if blocks,
+	                not inside a statement, an argument list, an
+	                initializer list or a brace pair: the code before it
+	                does not end in ",", "(", "=", "&&", an operator or a
+	                ":" of a ?:; it does not split an if, for, while or
+	                else from its body; the code after it does not
+	                start with ")", ",", "&&", ".", "->", "?" or ":"; and
+	                the code between Begin and End opens and closes the
+	                same () and []. When in doubt a marker passes.
+	                --all lists every such marker in distro/ without
+	                failing, to size the cleanup.
 
 The label third-party-import turns spdx-new-file and spdx-snippet into
 warnings, for a pull request that brings in or updates someone else's code
@@ -284,12 +299,14 @@ def parse_diff_check(out: bytes) -> dict[str, list[tuple[int, str]]]:
 	return results
 
 
-def added_lines(origin_spec: str, head_spec: str) -> list[int]:
+def added_lines(origin_spec: str, head_spec: str,
+		keep_moved: bool = False) -> list[int]:
 	"""Line numbers at HEAD that are new or changed against the origin.
 
 	A line that only gains or loses spaces or a comma or semicolon at its
 	end against a removed line of the same hunk is left out: adding an
 	item to a list changes the line before it, and that is not new work.
+	With keep_moved such a line counts too (a marker moved in a hunk).
 	"""
 	out = decode(git("diff", "-U0", "--no-color", "--no-renames",
 		"--ignore-cr-at-eol", origin_spec, head_spec))
@@ -299,7 +316,7 @@ def added_lines(origin_spec: str, head_spec: str) -> list[int]:
 
 	def flush():
 		for number, text in hunk_added:
-			if trivial(text) not in hunk_removed:
+			if keep_moved or trivial(text) not in hunk_removed:
 				added.append(number)
 		hunk_added.clear()
 		hunk_removed.clear()
@@ -941,6 +958,246 @@ def check_smap(report: Report, blobs: Blobs, head: str) -> None:
 		report.add("FAIL", name, module.ALLOW, 0, error)
 
 
+# SPDX snippet markers sit between whole statements (AGENTS.md, Licensing).
+# Only C, C++ and Objective-C sources and headers are read.
+PLACEMENT_EXTENSIONS = {
+	".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++",
+	".m", ".mm",
+}
+PLACEMENT_MESSAGE = ("an SPDX snippet must wrap whole statements, not part of "
+	"one (AGENTS.md, Licensing)")
+# The code line before a marker ends in the middle of an expression. A lone
+# "*", "&" or ">" is left out: it may end a type (BView*, template<...>).
+OPEN_END_RE = re.compile(
+	r"(,|\(|\[|=|&&|\|\||->|::|\?|(?<!\+)\+|(?<!-)-|/|%|\||\^|<<|>>|!|~)$")
+# The code line after a marker starts in the middle of an expression.
+OPEN_START_RE = re.compile(r"^(\)|\]|,|&&|\|\||\.(?!\.\.)|->|\?|:(?!:))")
+CONTROL_RE = re.compile(r"^(}\s*)?(if|else\s+if|for|while|switch)\b.*\)$")
+
+
+def c_code_text(lines: list[str]) -> list[str | None]:
+	"""For each line: its code without comments and string contents, or None.
+
+	A preprocessor line (and the lines a backslash continues it onto) gives
+	"#".
+	"""
+	result: list[str | None] = []
+	in_block = False
+	in_macro = False
+	for line in lines:
+		if in_macro:
+			in_macro = line.rstrip().endswith("\\")
+			result.append("#")
+			continue
+		parts = []
+		i = 0
+		n = len(line)
+		while i < n:
+			if in_block:
+				end = line.find("*/", i)
+				if end < 0:
+					i = n
+				else:
+					in_block = False
+					i = end + 2
+					parts.append(" ")
+				continue
+			if line.startswith("//", i):
+				break
+			if line.startswith("/*", i):
+				in_block = True
+				i += 2
+				continue
+			ch = line[i]
+			if ch in "\"'":
+				quote = ch
+				i += 1
+				while i < n and line[i] != quote:
+					i += 2 if line[i] == "\\" else 1
+				i += 1
+				parts.append(quote + quote)
+				continue
+			parts.append(ch)
+			i += 1
+		code = "".join(parts).strip()
+		if code.startswith("#"):
+			in_macro = line.rstrip().endswith("\\")
+			result.append("#")
+		else:
+			result.append(code or None)
+	return result
+
+
+def bracket_balance(code: list[str | None]) -> dict[str, int] | None:
+	"""Opened minus closed () and [] in these code lines.
+
+	None when a preprocessor line sits among them: #if branches may each
+	open one, so a count says nothing. Braces are not counted: a snippet
+	that wraps a changed "if (...) {" line and ends inside its block is
+	common and is left to review.
+	"""
+	counts = {"(": 0, "[": 0}
+	closing = {")": "(", "]": "["}
+	for text in code:
+		if text is None:
+			continue
+		if text == "#":
+			return None
+		for ch in text:
+			if ch in counts:
+				counts[ch] += 1
+			elif ch in closing:
+				counts[closing[ch]] -= 1
+	return counts
+
+
+def snippet_placement(lines: list[str]) -> list[tuple[int, str]]:
+	"""Markers that sit inside a statement, an argument list or a brace pair.
+
+	Returns (line, why) for each such marker. When in doubt a marker passes.
+	"""
+	code = c_code_text(lines)
+	markers = [number for number, line in enumerate(lines, 1)
+		if SNIPPET_BEGIN in line or SNIPPET_END in line]
+	problems: dict[int, str] = {}
+
+	def code_before(number):
+		for index in range(number - 2, -1, -1):
+			if code[index] is not None:
+				return code[index], lines[index].strip()
+		return None, None
+
+	def code_after(number):
+		for index in range(number, len(code)):
+			if code[index] is not None:
+				return code[index], lines[index].strip()
+		return None, None
+
+	for number in markers:
+		own = code[number - 1]
+		if own is not None and own != "#":
+			# Code on the marker's own line: the marker is part of it.
+			problems[number] = "the marker shares its line with code"
+			continue
+		before, shown_before = code_before(number)
+		after, shown_after = code_after(number)
+		if before is None or before == "#":
+			before = None
+		if after is None or after == "#":
+			after = None
+		why = None
+		if before is not None:
+			if OPEN_END_RE.search(before):
+				why = f"the code before it ends in the middle: {shown_before[-50:]!r}"
+			elif before.endswith(":") and not before.endswith("::") \
+					and "?" in before:
+				why = f"it sits inside a ?: after {shown_before[-50:]!r}"
+			elif CONTROL_RE.match(before) or re.search(r"(^|\W)(else|do)$",
+					before):
+				why = f"it splits {shown_before[:60]!r} from its body"
+		if why is None and after is not None and OPEN_START_RE.match(after) \
+				and not (after.startswith(":") and before is not None
+					and before.endswith(")")):
+			why = f"the code after it starts in the middle: {shown_after[:50]!r}"
+		if why is not None:
+			problems[number] = why
+
+	# A snippet opens or closes a bracket that the other side closes.
+	open_line = 0
+	for number in markers:
+		line = lines[number - 1]
+		if SNIPPET_BEGIN in line and not open_line:
+			open_line = number
+		elif SNIPPET_END in line and open_line:
+			balance = bracket_balance(code[open_line:number - 1])
+			if balance is not None and any(balance.values()):
+				closer = {"(": ")", "[": "]"}
+				which = ", ".join(f"{abs(count)} unmatched "
+					f"'{bracket if count > 0 else closer[bracket]}'"
+					for bracket, count in balance.items() if count)
+				for marker in (open_line, number):
+					problems.setdefault(marker, f"the snippet on lines "
+						f"{open_line}-{number} is not balanced: {which}")
+			open_line = 0
+	return sorted(problems.items())
+
+
+def placement_files(path: str) -> bool:
+	return extension(path) in PLACEMENT_EXTENSIONS
+
+
+def check_snippet_placement(report: Report, blobs: Blobs, merge_base: str,
+		head: str, changes: list["Change"]) -> None:
+	"""Markers that the pull request adds or moves, in C and C++ files.
+
+	A marker counts when its line, or the code line just before or after
+	it, is new or changed, so an old marker in code nobody touches does not
+	block a pull request.
+	"""
+	name = "snippet-placement"
+	for change in changes:
+		path = change.path
+		if change.status == "D" or path.startswith("haiku/") \
+				or not placement_files(path):
+			continue
+		data = blobs.get(head, path)
+		if data is None or is_binary(data):
+			continue
+		text = decode(data)
+		if SNIPPET_BEGIN not in text and SNIPPET_END not in text:
+			continue
+		report.count(name)
+		lines = split_lines(text)
+		problems = snippet_placement(lines)
+		if not problems:
+			continue
+		origin = change.old_path
+		if origin is not None and blobs.exists(merge_base, origin):
+			added = set(added_lines(f"{merge_base}:{origin}", f"{head}:{path}",
+				keep_moved=True))
+		else:
+			added = set(range(1, len(lines) + 1))
+		code = c_code_text(lines)
+		for number, why in problems:
+			# The marker itself, or the code next to it, is new: a marker
+			# moved, or code moved past it, counts too.
+			first = number
+			while first > 1 and code[first - 2] is None:
+				first -= 1
+			last = number
+			while last < len(lines) and code[last] is None:
+				last += 1
+			if any(n in added for n in range(first - 1, last + 2)):
+				report.add("FAIL", name, path, number,
+					f"{PLACEMENT_MESSAGE}; {why}")
+
+
+def list_snippet_placement(rev: str) -> int:
+	"""Print every marker in distro/ at REV that is inside a statement."""
+	blobs = Blobs()
+	paths = [p for p in decode(git("ls-tree", "-r", "--name-only", rev, "--",
+		"distro")).splitlines() if placement_files(p)]
+	files = 0
+	total = 0
+	for path in paths:
+		data = blobs.get(rev, path)
+		if data is None or is_binary(data):
+			continue
+		text = decode(data)
+		if SNIPPET_BEGIN not in text and SNIPPET_END not in text:
+			continue
+		problems = snippet_placement(split_lines(text))
+		if problems:
+			files += 1
+			total += len(problems)
+		for number, why in problems:
+			print(f"{path}:{number}: {why}")
+	blobs.close()
+	print(f"INFO snippet-placement: {total} markers in {files} files of distro/ "
+		f"at {rev} (listed only, nothing fails)")
+	return 0
+
+
 def check(base: str, head: str, labels: set[str]) -> Report:
 	report = Report()
 	merge_base = decode(git("merge-base", base, head)).strip()
@@ -1060,6 +1317,7 @@ def check(base: str, head: str, labels: set[str]) -> Report:
 	check_license_info(report, blobs, head)
 	check_gpu_core(report, blobs, head)
 	check_smap(report, blobs, head)
+	check_snippet_placement(report, blobs, merge_base, head, changes)
 	blobs.close()
 	return report
 
@@ -1084,9 +1342,13 @@ def escape_annotation(text: str) -> str:
 
 def main() -> int:
 	parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-	parser.add_argument("base", help="the branch the pull request goes into, "
-		"for example origin/main")
-	parser.add_argument("head", help="the pull request, for example HEAD")
+	parser.add_argument("base", nargs="?", help="the branch the pull request "
+		"goes into, for example origin/main")
+	parser.add_argument("head", nargs="?", help="the pull request, for "
+		"example HEAD")
+	parser.add_argument("--all", metavar="REV", nargs="?", const="HEAD",
+		help="only list every SPDX snippet marker in distro/ at REV (default "
+		"HEAD) that sits inside a statement; nothing fails")
 	parser.add_argument("--label", action="append", default=[],
 		help=f"a pull request label ({LABEL_UPSTREAM}, {LABEL_THIRD_PARTY}); "
 		"may be given more than once")
@@ -1095,6 +1357,10 @@ def main() -> int:
 	args = parser.parse_args()
 
 	try:
+		if args.all is not None:
+			return list_snippet_placement(args.all)
+		if args.base is None or args.head is None:
+			parser.error("BASE and HEAD are needed")
 		report = check(args.base, args.head, set(args.label))
 	except GitError as error:
 		print(f"error: {error}", file=sys.stderr)
@@ -1111,7 +1377,8 @@ def main() -> int:
 
 	failed = False
 	for name in ("spdx-new-file", "spdx-snippet", "haiku-tree", "line-endings",
-			"pebble-one-source", "license-info", "gpu-core-neutral", "smap"):
+			"pebble-one-source", "license-info", "gpu-core-neutral", "smap",
+			"snippet-placement"):
 		fails = sum(1 for f in report.findings
 			if f.check == name and f.level == "FAIL")
 		warns = sum(1 for f in report.findings
