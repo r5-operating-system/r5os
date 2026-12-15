@@ -21,10 +21,21 @@ EDITOR="$(absolute "$EDITOR")"
 TEMPLATE="$(absolute "$TEMPLATE")"
 OUT="$(absolute "$OUT")"
 
-WORK="${TMPDIR:-/tmp}/godot-e3-export-$$"
-rm -rf "$WORK"
-if ! cp -r "$HERE/project" "$WORK"; then
-	echo "godot-e3: export FAIL cannot copy the project to $WORK ($(ls -ld "$(dirname "$WORK")" 2>&1))"
+# A new folder of its own (mktemp -d), and the project's contents copied
+# into it: "cp -r project WORK" into a WORK that is already there makes
+# WORK/project, and the editor then finds no project.godot.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/godot-e3-export-XXXXXX")" || {
+	echo "godot-e3: export FAIL no temporary folder in ${TMPDIR:-/tmp} ($(ls -ld "${TMPDIR:-/tmp}" 2>&1))"
+	exit 1
+}
+listing() { # <label> <folder>
+	ls -la "$2" 2>&1 | head -20 | sed "s|^|godot-e3: export $1: |"
+}
+if ! cp -r "$HERE/project/." "$WORK/" || [ ! -f "$WORK/project.godot" ]; then
+	echo "godot-e3: export FAIL the project was not copied to $WORK"
+	listing source "$HERE/project"
+	listing work "$WORK"
+	rm -rf "$WORK"
 	exit 1
 fi
 # The editor goes back to its working folder after every change_dir()
@@ -38,9 +49,20 @@ sed -e "s|@TEMPLATE@|$TEMPLATE|g" -e "s|@EMBED@|$EMBED|g" \
 	"$HERE/export_presets.cfg.in" >"$WORK/export_presets.cfg"
 rm -f "$OUT"
 
+# Before each editor run: the project must still be there.
+project_there() { # <step>
+	[ -f "$WORK/project.godot" ] && return 0
+	echo "godot-e3: export FAIL project.godot gone from $WORK before the $1"
+	listing work "$WORK"
+	listing parent "$(dirname "$WORK")"
+	return 1
+}
+
 LOG="$OUT.log"
+project_there import || exit 1
 "$EDITOR" --headless --path "$WORK" --import >"$LOG" 2>&1
 import_status=$?
+project_there export || { tail -30 "$LOG" | sed 's/^/godot-e3: export log: /'; exit 1; }
 echo "--- import exit $import_status; export:" >>"$LOG"
 "$EDITOR" --headless --path "$WORK" --export-debug "R5" "$OUT" >>"$LOG" 2>&1
 status=$?
