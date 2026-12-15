@@ -175,6 +175,11 @@ func _run() -> void:
 
 	EditorInterface.get_editor_settings().set_setting(
 			"debugger/auto_switch_to_remote_scene_tree", true)
+	# What the editor holds before Play (step E2, round 1: R5's
+	# out-of-memory handler closed a 2 GB editor when Play forked it).
+	ask("memory editor %d" % OS.get_process_id())
+	await wait_answer("memoryeditor", 60.0)
+
 	var line := break_line()
 	check("break line", line > 0, str(line))
 
@@ -204,6 +209,11 @@ func _run() -> void:
 		var pid: int = _debugger.hello[0]
 		check(step + " own program", pid > 0 and pid != OS.get_process_id() and not _debugger.hello[1],
 				"game %d editor %d embedded %s display %s" % [pid, OS.get_process_id(), _debugger.hello[1], _debugger.hello[2]])
+		if run == 1:
+			ask("memory game %d" % pid)
+			await wait_answer("memorygame", 60.0)
+			ask("memory editor-playing %d" % OS.get_process_id())
+			await wait_answer("memoryeditor-playing", 60.0)
 		ask("teams %d" % run)
 		var teams: String = await wait_answer("teams%d" % run)
 		check(step + " teams", teams == "2", "programs with the editor's name: " + teams)
