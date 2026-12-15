@@ -738,6 +738,10 @@ SudokuView::_DrawClassic(BRect bounds)
 	SetHighUIColor(B_CONTROL_BORDER_COLOR);
 
 	uint32 size = fField->Size();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The size of Haiku's grid, not of the view with the number bar.
 	float width = fWidth - 1;
 	for (uint32 x = 1; x < size; x++) {
 		if (x % fBlockSize == 0) {
@@ -761,6 +765,7 @@ SudokuView::_DrawClassic(BRect bounds)
 		}
 		height += fHeight;
 	}
+// SPDX-SnippetEnd
 
 	// draw text
 

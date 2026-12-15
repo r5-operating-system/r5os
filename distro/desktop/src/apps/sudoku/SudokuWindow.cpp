@@ -729,27 +729,7 @@ SudokuWindow::MessageReceived(BMessage* message)
 			// of its level opens it (docs/design/SUDOKU.md, choice 2).
 			_Solved();
 			break;
-// SPDX-SnippetEnd
 
-		case B_OBSERVER_NOTICE_CHANGE:
-		{
-			int32 what;
-			if (message->FindInt32(B_OBSERVE_WHAT_CHANGE, &what) != B_OK)
-				break;
-
-			if (what == kUndoRedoChanged) {
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-				_UpdateUndo();
-// SPDX-SnippetEnd
-			}
-			break;
-		}
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 		case kMsgNotes:
 			fSudokuView->SetNotesMode(fNotesButton->Value() == B_CONTROL_ON);
 			fSudokuView->MakeFocus(true);
@@ -854,6 +834,23 @@ SudokuWindow::MessageReceived(BMessage* message)
 			break;
 // SPDX-SnippetEnd
 
+		case B_OBSERVER_NOTICE_CHANGE:
+		{
+			int32 what;
+			if (message->FindInt32(B_OBSERVE_WHAT_CHANGE, &what) != B_OK)
+				break;
+
+			if (what == kUndoRedoChanged) {
+				fUndoItem->SetEnabled(fSudokuView->CanUndo());
+				fRedoItem->SetEnabled(fSudokuView->CanRedo());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				fUndoButton->SetEnabled(fSudokuView->CanUndo());
+// SPDX-SnippetEnd
+			}
+			break;
+		}
 
 		default:
 			BWindow::MessageReceived(message);

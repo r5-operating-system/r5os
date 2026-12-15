@@ -48,15 +48,18 @@ enum {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// A GlassBoardView, made with the layout constructor only (Haiku's
+// The whole class is in this snippet because its base changed: it is a
+// GlassBoardView, made with the layout constructor only (Haiku's
 // constructor with a frame, the archive constructor, Archive() and
 // Instantiate() served the replicant, whose dragger was switched off).
+// R5 added notes mode, PlaceDigit() to SetPickedDigit(), Hint(),
+// FadeBoard(), the layout sizes, the scene hooks, _DrawClassic() to
+// _Notify() and the last three members; the rest is Haiku's.
 class SudokuView : public GlassBoardView {
 public:
 								SudokuView(const char* name,
 									const BMessage& settings);
 	virtual						~SudokuView();
-// SPDX-SnippetEnd
 
 			status_t			SaveState(BMessage& state) const;
 
@@ -86,9 +89,6 @@ public:
 			void				Undo();
 			void				Redo();
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 			// Notes mode: a digit is a pencil note, not a value.
 			void				SetNotesMode(bool notes);
 			bool				NotesMode() const { return fNotesMode; }
@@ -113,7 +113,6 @@ public:
 	virtual	bool				HasHeightForWidth();
 	virtual	void				GetHeightForWidth(float width, float* min,
 									float* max, float* preferred);
-// SPDX-SnippetEnd
 
 protected:
 	virtual	void				AttachedToWindow();
@@ -124,15 +123,11 @@ protected:
 
 	virtual void				MessageReceived(BMessage* message);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	virtual	SceneState			BuildScene(bigtime_t now, Atlas& atlas,
 									std::vector<Quad>& quads);
 	virtual	void				SceneSizeChanged(float width, float height);
 	virtual	void				SceneColorsChanged(bool dark,
 									rgb_color panel);
-// SPDX-SnippetEnd
 
 private:
 			void				_InitObject(const BMessage* archive);
@@ -179,9 +174,6 @@ private:
 									float height);
 			void				_DrawKeyboardFocus();
 			void				_DrawHints(uint32 x, uint32 y);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 			// Haiku's drawing of the grid, kept for the picture and the
 			// bitmap that Copy and export make.
 			void				_DrawClassic(BRect updateRect);
@@ -195,7 +187,6 @@ private:
 			void				_ValuePlaced(uint32 x, uint32 y,
 									uint32 value);
 			void				_Notify(uint32 what);
-// SPDX-SnippetEnd
 
 private:
 			SudokuField*		fField;
@@ -222,14 +213,11 @@ private:
 			bool				fShowKeyboardFocus;
 			bool				fShowCursor;
 			bool				fEditable;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 			SudokuScene			fScene;
 			bool				fNotesMode;
 			uint32				fPickedDigit;
-// SPDX-SnippetEnd
 };
+// SPDX-SnippetEnd
 
 
 static const uint32 kMsgSudokuSolved = 'susl';
