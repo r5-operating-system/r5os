@@ -2,9 +2,11 @@
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
  *
- * R5 GPU interface, version 1.0. The calls are vendor-neutral.
+ * R5 GPU interface, version 2.0. The calls are vendor-neutral.
  * AMD data lives only in the vendor block and in the command stream.
- * A shipped call does not change. A new call is added at the end.
+ * A new call is added at the end. Before R5 1.0 a call may change, with a
+ * new major version that the kernel and the R5 DRM library check
+ * (docs/GPU-ARCHITECTURE.md); from 1.0 on, a shipped call does not change.
  */
 
 #ifndef R5_GPU_H
@@ -12,10 +14,19 @@
 
 #include <stdint.h>
 
-#define R5_GPU_API_MAJOR 1u
-/* 1: GET_SENSORS, GET_ACTIVITY and GET_CLIENTS (13 Dec 2026). A reader
- * still tries the call and treats an error as "not there". */
-#define R5_GPU_API_MINOR 1u
+/* 2 (15 Dec 2026, docs/design/GPU-SUBMIT-QUEUE.md): CS_SUBMIT queues the
+ * job and returns a scheduler number at once. Every sequence a program
+ * sees (CS_SUBMIT, FENCE_WAIT, syncobj points, sync files, BO marks, the
+ * fence page) is a scheduler number, no longer a ring number. r5_gpu_cs
+ * and r5_gpu_fence carry version 2; the kernel refuses version 1 with
+ * B_MISMATCHED_VALUES. A library that reads another api_major in GET_INFO does
+ * not use the device. */
+#define R5_GPU_API_MAJOR 2u
+/* 0: the calls of 1.1 (GET_SENSORS, GET_ACTIVITY, GET_CLIENTS). A reader
+ * still tries those and treats an error as "not there". */
+#define R5_GPU_API_MINOR 0u
+/* The struct version of r5_gpu_cs and r5_gpu_fence since API 2. */
+#define R5_GPU_SEQUENCE_VERSION 2u
 
 /* Haiku Drivers.h: B_DEVICE_OP_CODES_END is 9999. The numbers below are
  * that value plus 0x5000, then one fixed number per call. Never reuse one. */
@@ -87,8 +98,8 @@ enum {
 	/* One team that has the render node open, by cookie, like
 	 * get_next_team_info() (r5_gpu_client below). */
 	R5_GPU_GET_CLIENTS = R5_GPU_OP_BASE + 37,
-	/* Sync files (step I3d): the ring sequence a syncobj point waits for,
-	 * or a syncobj point that follows a ring sequence. Older callers
+	/* Sync files (step I3d): the sequence a syncobj point waits for,
+	 * or a syncobj point that follows a sequence. Older callers
 	 * never send this opcode; an older kernel returns B_UNSUPPORTED. */
 	R5_GPU_SYNCOBJ_FENCE = R5_GPU_OP_BASE + 38
 };
@@ -359,7 +370,13 @@ typedef struct {
  * is greater than 0 and point has caught up. submitted 0 means it was
  * reset or never submitted. A job stores its own sequence, and submitted
  * rises at submit time. point rises at retire. R5_GPU_CS_SYNC_BINARY
- * marks that wait or signal. */
+ * marks that wait or signal.
+ *
+ * API 2: version is R5_GPU_SEQUENCE_VERSION. sequence (out) is the job's
+ * scheduler number, handed out in order for the whole device. The job may
+ * still wait in its file's queue for its waits or for ring room; a job
+ * that fails there is done, its signal points are set, and its file is
+ * lost (CS_SUBMIT and FENCE_WAIT then return ECANCELED). */
 #define R5_GPU_CS_SYNC_BINARY 1u
 
 typedef struct {
@@ -386,7 +403,8 @@ typedef struct {
 typedef struct {
 	uint32_t	size;
 	uint32_t	version;
-	uint64_t	sequence;
+	uint64_t	sequence;	/* a scheduler number; done when that job
+					 * retired or ended */
 	uint64_t	timeout_us;
 } r5_gpu_fence;
 
@@ -618,7 +636,7 @@ typedef struct {
 	uint32_t	version;
 	uint32_t	handle;		/* in: the caller's own handle */
 	uint32_t	op;		/* in: SET or GET */
-	uint64_t	sequence;	/* out: the ring number recorded */
+	uint64_t	sequence;	/* out: the scheduler number recorded */
 } r5_gpu_bo_mark;
 
 
@@ -691,8 +709,10 @@ typedef struct {
 	uint32_t	flags;		/* R5_GPU_FENCE_GONE, R5_GPU_FENCE_CLOSED */
 	uint32_t	generation;	/* new for each file that gets the block */
 	uint32_t	slot_count;	/* R5_GPU_FENCE_SLOTS; handle n is slot n - 1 */
-	/* The highest sequence of this file's own jobs that the kernel has
-	 * retired. Every job up to it is done: the ring retires in order. */
+	/* The highest scheduler number of this file's own jobs that the
+	 * kernel has retired. Every job of this file up to it is done: a
+	 * file's queue goes to the ring in order, and the ring retires in
+	 * order. */
 	uint64_t	retired;
 	uint8_t		_reserved[32];
 	r5_gpu_fence_slot	slot[R5_GPU_FENCE_SLOTS];
@@ -1016,20 +1036,20 @@ typedef struct {
 
 /* R5_GPU_SYNCOBJ_FENCE (+ 38), added 13 Dec 2026 (step I3d of
  * docs/design/INTEL-GPU-PLAN.md). A sync file of the R5 DRM library is a
- * ring sequence of one device: done when the ring has retired it. Ring
- * sequences belong to the device, not to a file, and the ring retires in
- * order, so any file of that device can wait for one (R5_GPU_FENCE_WAIT).
+ * scheduler number of one device (API 2): done when that job retired or
+ * ended. The numbers belong to the device, not to a file, so any file of
+ * that device can wait for one (R5_GPU_FENCE_WAIT).
  *
- * GET: sequence is the ring sequence after which the syncobj handle at
+ * GET: sequence is the scheduler number after which the syncobj handle at
  * point (0: a binary syncobj) is signalled, 0 when it is signalled now.
  * An unknown handle is B_ENTRY_NOT_FOUND; a point that no job and no
  * signal has reached yet (a binary syncobj without a fence, a timeline
  * point not submitted) is B_BAD_VALUE, as Linux's
  * drm_syncobj_export_sync_file() returns EINVAL.
  *
- * SET: the syncobj handle at point (0: binary) is signalled when the ring
- * retires sequence. A sequence of 0, or one already retired, signals it
- * now; a sequence the ring never had is B_BAD_VALUE. As SYNCOBJ_TRANSFER,
+ * SET: the syncobj handle at point (0: binary) is signalled when job
+ * sequence is done. A sequence of 0, or one already done, signals it
+ * now; a number never handed out is B_BAD_VALUE. As SYNCOBJ_TRANSFER,
  * the point joins the job with that sequence, so a binary syncobj that a
  * later job also lists still follows that later job. flags is 0. */
 #define R5_GPU_SYNC_FENCE_GET 1u
@@ -1040,7 +1060,7 @@ typedef struct {
 	uint32_t	op;			/* R5_GPU_SYNC_FENCE_GET or _SET */
 	uint32_t	handle;		/* in: the caller's own syncobj */
 	uint64_t	point;		/* in: 0 for a binary syncobj */
-	uint64_t	sequence;	/* GET out, SET in: a ring sequence; 0 is done */
+	uint64_t	sequence;	/* GET out, SET in: a scheduler number; 0 is done */
 	uint32_t	flags;		/* in: 0 */
 	uint32_t	_pad;
 } r5_gpu_syncobj_fence;

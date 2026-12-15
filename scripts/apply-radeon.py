@@ -69,6 +69,7 @@ FILES = (
     "headers/private/r5gpu/r5_gpu.h",
     "headers/private/r5gpu/r5_span.h",
     "headers/private/r5gpu/r5_wait.h",
+    "headers/private/r5gpu/r5_sched.h",
     "headers/private/r5gpu/r5_hang.h",
     "headers/private/r5gpu/r5_gpu_checks.h",
     "headers/private/r5gpu/r5_sha256.h",

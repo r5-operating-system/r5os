@@ -61,6 +61,7 @@ typedef struct {
 	uint32_t	block;		/* fence block index */
 	uint32_t	generation;
 	uint64_t	retired;
+	uint32_t	api_major;	/* 0: R5_GPU_API_MAJOR */
 } fake_file;
 
 typedef struct {
@@ -217,7 +218,8 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 			memset(buf, 0, bytes < sizeof(*info) ? bytes : sizeof(*info));
 			info->size = (uint32_t)sizeof(*info);
 			info->version = 1;
-			info->api_major = 1;
+			info->api_major = gFile[fd].api_major != 0
+				? gFile[fd].api_major : R5_GPU_API_MAJOR;
 			info->vendor = gFile[fd].vendor;
 			info->device = gFile[fd].vendor == R5_GPU_VENDOR_INTEL ? 0x9b41 : 0x15e7;
 			if (bytes < sizeof(*info))
@@ -348,6 +350,8 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 			r5_gpu_ib *ibs = (r5_gpu_ib *)(uintptr_t)cs->ibs;
 			r5_gpu_cs_sync *waits = (r5_gpu_cs_sync *)(uintptr_t)cs->waits;
 			r5_gpu_cs_sync *signals = (r5_gpu_cs_sync *)(uintptr_t)cs->signals;
+			/* K14: scheduler numbers, struct version 2 */
+			CHECK(cs->version == R5_GPU_SEQUENCE_VERSION);
 			if (cs->context != 1 || cs->ring != 0 || gFile[fd].ctx_refs == 0
 				|| cs->ib_count == 0 || cs->ib_count > kMaxList
 				|| cs->wait_count > kMaxList || cs->signal_count > kMaxList)
@@ -370,6 +374,7 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		}
 		case R5_GPU_FENCE_WAIT: {
 			r5_gpu_fence *fence = buf;
+			CHECK(fence->version == R5_GPU_SEQUENCE_VERSION);
 			log->va = fence->sequence;
 			log->bytes = fence->timeout_us;
 			if (fence->sequence <= gFile[fd].retired)
@@ -1459,6 +1464,33 @@ test_sync_files(int fd)
 }
 
 
+/* #pragma mark - 7. a driver of another interface version */
+
+
+/* K14: a kernel of another major version reads sequence numbers
+ * differently. Every call on its file fails with ENODEV, so Mesa leaves the
+ * device alone; a new file on the same number is asked again. */
+static void
+test_api_version(int fd)
+{
+	struct drm_version version;
+	struct drm_i915_gem_vm_control vm = { 0 };
+	fake_open(fd, R5_GPU_VENDOR_INTEL);
+	gFile[fd].api_major = R5_GPU_API_MAJOR - 1u;
+	memset(&version, 0, sizeof(version));
+	FAILS_WITH(IOCTL(fd, DRM_IOCTL_VERSION, &version), ENODEV);
+	FAILS_WITH(IOCTL(fd, DRM_IOCTL_I915_GEM_VM_CREATE, &vm), ENODEV);
+	gFile[fd].api_major = R5_GPU_API_MAJOR + 1u;
+	memset(&version, 0, sizeof(version));
+	FAILS_WITH(IOCTL(fd, DRM_IOCTL_VERSION, &version), ENODEV);
+	fake_open(fd, R5_GPU_VENDOR_INTEL);
+	memset(&version, 0, sizeof(version));
+	CHECK(IOCTL(fd, DRM_IOCTL_VERSION, &version) == 0);
+	CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_VM_CREATE, &vm) == 0 && vm.vm_id == 1);
+	printf("ok api version\n");
+}
+
+
 static int
 open_fake(uint32_t vendor)
 {
@@ -1484,6 +1516,7 @@ main(void)
 	test_refused(refused);
 	test_reuse(refused);
 	test_sync_files(syncs);
+	test_api_version(open_fake(R5_GPU_VENDOR_INTEL));
 	printf("PASS %d checks\n", gChecks);
 	return 0;
 }

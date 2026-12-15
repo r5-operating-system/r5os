@@ -342,6 +342,19 @@ open_node()
 		off("no render node");
 		return false;
 	}
+	/* K14: the sequence numbers of interface 2 are scheduler numbers; a
+	 * driver of another major version reads them differently. */
+	r5_gpu_info info;
+	memset(&info, 0, sizeof(info));
+	info.size = sizeof(info);
+	info.version = 1;
+	if (ioctl(sFd, R5_GPU_GET_INFO, &info, sizeof(info)) != 0
+		|| info.api_major != R5_GPU_API_MAJOR) {
+		off("gpu interface version");
+		close(sFd);
+		sFd = -1;
+		return false;
+	}
 	r5_gpu_ctx ctx;
 	memset(&ctx, 0, sizeof(ctx));
 	ctx.size = (uint32)sizeof(ctx);
@@ -714,7 +727,7 @@ GPUCopy::Copy(const BRegion& region, RenderingBuffer* back,
 	r5_gpu_cs cs;
 	memset(&cs, 0, sizeof(cs));
 	cs.size = (uint32)sizeof(cs);
-	cs.version = 1;
+	cs.version = R5_GPU_SEQUENCE_VERSION;
 	cs.context = 1;
 	cs.ib_count = 1;
 	cs.ibs = (uint64)(addr_t)&ib;
@@ -726,7 +739,7 @@ GPUCopy::Copy(const BRegion& region, RenderingBuffer* back,
 	r5_gpu_fence fence;
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32)sizeof(fence);
-	fence.version = 1;
+	fence.version = R5_GPU_SEQUENCE_VERSION;
 	fence.sequence = cs.sequence;
 	fence.timeout_us = 100000;
 	if (ioctl(sFd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0) {
