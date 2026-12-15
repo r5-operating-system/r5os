@@ -761,9 +761,16 @@ r5_gpu_core_settings(void* settings)
 		const char* value = get_driver_parameter(settings,
 			"gpu_retire_priority", NULL, NULL);
 		if (value != NULL) {
-			long asked = strtol(value, NULL, 10);
-			if (asked >= 1 && asked <= B_REAL_TIME_DISPLAY_PRIORITY)
-				priority = (int)asked;
+			/* "false" (or off, no, 0) is the opt-out, as for the other
+			 * switches: back to B_NORMAL_PRIORITY. */
+			if (!get_driver_boolean_parameter(settings,
+					"gpu_retire_priority", true, true))
+				priority = B_NORMAL_PRIORITY;
+			else {
+				long asked = strtol(value, NULL, 10);
+				if (asked >= 1 && asked <= B_REAL_TIME_DISPLAY_PRIORITY)
+					priority = (int)asked;
+			}
 		}
 	}
 	sRetirePriority = priority;
