@@ -142,12 +142,32 @@ struct gpu_bo {
 
 struct gpu_job {
 	bool			live;
+	/* The ring number, from the vendor at the ring write; 0 until then.
+	 * Only the kernel sees it. */
 	uint64			sequence;
 	bigtime_t		submitted;
 	uint32			count;
 	gpu_sync*		syncs[kMaxList];
 	uint64			points[kMaxList];
 	gpu_client*		owner;
+	/* K14 (docs/design/GPU-SUBMIT-QUEUE.md): the scheduler number that
+	 * CS_SUBMIT returned. Every number a program sees is one of these. */
+	uint64			sched;
+	/* On the ring (sequence is set). A live job that is not written waits
+	 * in its file's queue. */
+	bool			written;
+	/* When it was queued, and when it first found the ring full. */
+	bigtime_t		queued;
+	bigtime_t		roomSince;
+	/* What the ring write needs, copied in at CS_SUBMIT. */
+	uint32			ibCount;
+	r5_gpu_ib		ibs[kMaxList];
+	uint32			waitCount;
+	r5_gpu_cs_sync	waits[kMaxList];
+	/* A binary wait: the point the syncobj must reach, from CS_SUBMIT
+	 * time (its submitted then, or one past its point when it had no
+	 * fence), so this job's own signals do not count. */
+	uint64			waitAt[kMaxList];
 };
 
 
@@ -188,7 +208,10 @@ struct gpu_client {
 	team_id			team;
 	uid_t			uid;
 	int32			contexts;
+	/* K14: the scheduler number of this file's last submit. */
 	uint64			lastSequence;
+	/* K14: a submit with struct version 1 was refused and logged. */
+	bool			oldVersionLogged;
 	/* Linux amdgpu_ctx.preamble_presented, for this client's one context. */
 	int32			preamblePresented;
 	/* Handed out at CTX create. 0 means there is no live context. */
@@ -233,6 +256,12 @@ extern int sSubmitLogOn;
 extern int sTraceOn;
 extern int sRenderOn;
 extern int sDeferred;
+/* GPU performance round 1, P3 (docs/design/GPU-PERF-ROUND-1.md). Read by
+ * r5_gpu_core_settings(), which each vendor calls with its settings file
+ * (NULL: none). gpu_retire_priority (K5): the retire thread's priority,
+ * B_NORMAL_PRIORITY unless the file names one. */
+extern int sRetirePriority;
+void r5_gpu_core_settings(void* settings);
 extern gpu_bo* sBo;
 extern gpu_backing* sBacking;
 extern gpu_job sJobs[kMaxJob];

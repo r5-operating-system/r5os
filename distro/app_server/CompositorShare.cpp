@@ -354,6 +354,7 @@ Compositor::_ShareGiveBack(Share* share, bool now)
 	}
 	share->current = -1;
 	share->pending = -1;
+	share->queuedCount = 0;
 }
 
 
@@ -365,7 +366,19 @@ Compositor::_ShareHeld(Share* share, uint32 index)
 {
 	const Share::Image& image = share->images[index];
 	return (int32)index == share->current || (int32)index == share->pending
-		|| image.retiring || image.draining;
+		|| image.retiring || image.draining || _ShareQueued(share, index);
+}
+
+
+//!	GPU performance round 1, M1: whether this image waits in the FIFO queue.
+bool
+Compositor::_ShareQueued(Share* share, uint32 index)
+{
+	for (uint32 i = 0; i < share->queuedCount; i++) {
+		if (share->queued[i] == (int32)index)
+			return true;
+	}
+	return false;
 }
 
 
@@ -529,7 +542,7 @@ Compositor::_ShareReady(uint64 sequence)
 	r5_gpu_fence wait;
 	memset(&wait, 0, sizeof(wait));
 	wait.size = sizeof(wait);
-	wait.version = 1;
+	wait.version = R5_GPU_SEQUENCE_VERSION;
 	wait.sequence = sequence;
 	wait.timeout_us = 0;
 	return fFenceFd >= 0
@@ -640,7 +653,7 @@ Compositor::_RetireLoop()
 			r5_gpu_fence wait;
 			memset(&wait, 0, sizeof(wait));
 			wait.size = sizeof(wait);
-			wait.version = 1;
+			wait.version = R5_GPU_SEQUENCE_VERSION;
 			wait.sequence = next;
 			wait.timeout_us = kShareRetireSlice;
 			if (ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) != 0)
@@ -686,6 +699,15 @@ Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 				int32 old = share->current;
 				share->current = share->pending;
 				share->pending = -1;
+				// M1: the next queued present waits for the next frame,
+				// so a FIFO program sees one image per refresh.
+				if (share->queuedCount > 0) {
+					share->pending = share->queued[0];
+					share->queuedCount--;
+					for (uint32 q = 0; q < share->queuedCount; q++)
+						share->queued[q] = share->queued[q + 1];
+					retry.Include(&share->shape);
+				}
 				// the last frame that read it is done (its fence); #5548,
 				// fix 5: unless that frame was not waited for
 				if (old >= 0) {
@@ -786,6 +808,8 @@ Compositor::ShareImages(Window* window, int32 viewToken, team_id team,
 	share->generation = fGeneration;
 	share->current = -1;
 	share->pending = -1;
+	share->fifo = false;
+	share->queuedCount = 0;
 	share->ended = false;
 	share->broken = false;
 	share->giveBack = false;
@@ -963,6 +987,24 @@ Compositor::ShareAsync(team_id team, int32 viewToken, int32 shareId,
 }
 
 
+/*!	GPU performance round 1, M1: AS_R5_SHARE_FIFO. From now on a present
+	while an image is pending is queued (SharePresent) and shown one per
+	frame (_ShareFrame), so a FIFO swapchain needs no retrace wait in the
+	program. Set once; it cannot be turned off.
+*/
+status_t
+Compositor::ShareFifo(team_id team, int32 viewToken, int32 shareId)
+{
+	BAutolock _(fShareLock);
+	Share* share = _ShareFind(team, viewToken, shareId);
+	status_t status = _ShareCheck(share, 0);
+	if (status != B_OK)
+		return status;
+	share->fifo = true;
+	return B_OK;
+}
+
+
 //!	AS_R5_SHARE_STATUS: what a present would get now.
 status_t
 Compositor::ShareStatus(team_id team, int32 viewToken, int32 shareId)
@@ -992,7 +1034,8 @@ Compositor::ShareRefused(team_id team, int32 viewToken, int32 shareId,
 			&& (int32)index != share->current
 			&& (int32)index != share->pending
 			&& !share->images[index].retiring
-			&& !share->images[index].draining)
+			&& !share->images[index].draining
+			&& !_ShareQueued(share, index))
 			_ShareGive(share, index);
 	}
 	// After the image: the program looks once it sees this one.
@@ -1049,7 +1092,15 @@ Compositor::SharePresent(team_id team, int32 viewToken, int32 shareId,
 		status_t status = _ShareCheck(share, index);
 		if (status != B_OK)
 			return status;
-		if ((int32)index != share->current && (int32)index != share->pending) {
+		if (share->fifo && share->pending >= 0
+			&& (int32)index != share->current
+			&& (int32)index != share->pending
+			&& !_ShareQueued(share, index)
+			&& share->queuedCount < share->count) {
+			// M1: FIFO, nothing is overtaken
+			share->queued[share->queuedCount++] = (int32)index;
+		} else if ((int32)index != share->current
+			&& (int32)index != share->pending) {
 			if (share->pending >= 0) {
 				Share::Image& old = share->images[share->pending];
 				old.retiring = true;

@@ -166,6 +166,13 @@ struct radeon_gfx9_ring_info {
 };
 
 static radeon_gfx9_ring_info sRadeonGfx9Ring;
+
+/* GPU performance round 1, K13: MC_VM_FB_LOCATION_BASE is read and not
+ * written (ring contract step 5), so the user submit and the K2 word use
+ * the value read once. The restore writes it, and the ring start
+ * reads it again. Linux reads it once too (gmc_v9_0_vram_gtt_location). */
+static uint32 sFbLocation = 0;
+static bool sFbLocationRead = false;
 static bool sGfx9Workload = false;
 static bool sGfx9Compute = false;
 
@@ -233,11 +240,16 @@ radeon_gfx9_put(uint32* ring, uint32 capacity, uint32* n, uint32 value)
 }
 
 
+/* GPU performance round 1, K6 (owner, 15 Dec 2026): 8 KiB, Linux's GFX
+ * ring: amdgpu_ring_init() rounds 1024 * 4 * amdgpu_sched_hw_submission
+ * (2) up to a power of two (amdgpu_ring.c, amdgpu_drv.c). Every user job
+ * is padded to 256 dwords (r5_cs.h), so 7 fit instead of 3. CP_RB0_CNTL
+ * follows from radeon_gfx9_rb_cntl(): RB_BUFSZ 10, RB_BLKSZ 8. */
 static uint32
 radeon_gfx9_ring_bytes(uint32 dwords)
 {
 	uint64 need = (uint64)dwords * sizeof(uint32);
-	uint32 size = 4096;
+	uint32 size = 8192;
 	while ((uint64)size < need) {
 		if (size >= 64 * 1024)
 			return 0;
@@ -400,6 +412,7 @@ radeon_gfx9_prepare_ring()
 		return;
 	}
 
+	sFbLocationRead = false;
 	sRadeonGfx9Ring.ringOffset = ringOffset;
 	sRadeonGfx9Ring.ringAddress = ringAddress;
 	sRadeonGfx9Ring.ringBytes = ringBytes;
@@ -1651,11 +1664,28 @@ radeon_gfx9_restore_saved(uint32 rlcCntl, bool restoreRlc, uint32 rlcClock)
 }
 
 
+/* GPU performance round 1, K13: MC_VM_FB_LOCATION_BASE is read once
+ * (radeon_gfx9_fb_location(), declared at the top). */
+
+
+static uint32
+radeon_gfx9_fb_location()
+{
+	if (!sFbLocationRead) {
+		sFbLocation = Read32(OUT, radeon_gfx9_byte(kGfx9Seg0,
+			mmMC_VM_FB_LOCATION_BASE));
+		sFbLocationRead = true;
+	}
+	return sFbLocation;
+}
+
+
 static void
 radeon_gfx9_saved_restore()
 {
 	if (!sRadeonGfx9Saved.armed)
 		return;
+	sFbLocationRead = false;
 	Write32(OUT, radeon_gfx9_byte(kGfx9Seg0, mmMC_VM_FB_LOCATION_BASE), sRadeonGfx9Saved.fbBase);
 	Write32(OUT, radeon_gfx9_byte(kGfx9Seg0, mmMC_VM_FB_LOCATION_TOP), sRadeonGfx9Saved.fbTop);
 	Write32(OUT, radeon_gfx9_byte(kGfx9Seg0, mmMC_VM_SYSTEM_APERTURE_LOW_ADDR), sRadeonGfx9Saved.aperLow);
@@ -2377,6 +2407,17 @@ static r5_cs_ring_ctx sRingCtx;
 static int sGpuDebug = 0;
 static int sFlushFence = 0;
 static int sCondExec = 0;
+/* GPU performance round 1 (K3, K4): off unless the settings say true. */
+static int sFlushOnChange = 0;
+static int sLeanSubmit = 0;
+static int sPerfLog = 0;
+/* The 10 s perf line (gpu_debug): user jobs, those that wrote the VM
+ * flush, and the time from the first ring write to the doorbell. */
+static uint32 sPerfJobs = 0;
+static uint32 sPerfFlushes = 0;
+static bigtime_t sPerfSubmitSum = 0;
+static bigtime_t sPerfSubmitMax = 0;
+static bigtime_t sPerfSince = 0;
 static int sPasidMap = 0;
 /* gfx9_vmid_per_file. The LUT write follows the flush for that file. */
 static int sFilePasid = 0;
@@ -2446,8 +2487,7 @@ r5_gfx9_user_fence_mc()
 {
 	if (!r5_gfx9_ring_ready())
 		return 0;
-	uint32 location = Read32(OUT, radeon_gfx9_byte(kGfx9Seg0, mmMC_VM_FB_LOCATION_BASE));
-	return radeon_gfx9_mc_addr(location,
+	return radeon_gfx9_mc_addr(radeon_gfx9_fb_location(),
 		sRadeonGfx9Ring.fenceOffset + kR5UserFenceOffset);
 }
 
@@ -2457,8 +2497,7 @@ r5_gfx9_k2_word_mc()
 {
 	if (!r5_gfx9_ring_ready())
 		return 0;
-	uint32 location = Read32(OUT, radeon_gfx9_byte(kGfx9Seg0, mmMC_VM_FB_LOCATION_BASE));
-	return radeon_gfx9_mc_addr(location,
+	return radeon_gfx9_mc_addr(radeon_gfx9_fb_location(),
 		sRadeonGfx9Ring.fenceOffset + kFenceIbWord);
 }
 
@@ -2758,6 +2797,66 @@ r5_gfx9_set_flush_fence(int on)
 
 
 void
+r5_gfx9_set_flush_on_change(int on)
+{
+	sFlushOnChange = on ? 1 : 0;
+}
+
+
+int
+r5_gfx9_flush_on_change(void)
+{
+	return sFlushOnChange;
+}
+
+
+void
+r5_gfx9_set_lean_submit(int on)
+{
+	sLeanSubmit = on ? 1 : 0;
+}
+
+
+void
+r5_gfx9_set_perf_log(int on)
+{
+	sPerfLog = on ? 1 : 0;
+}
+
+
+static void
+r5_gfx9_perf_note(bool flushed, bigtime_t started)
+{
+	if (!sPerfLog || sHost == NULL || sHost->log == NULL)
+		return;
+	bigtime_t now = system_time();
+	bigtime_t took = now - started;
+	sPerfJobs++;
+	if (flushed)
+		sPerfFlushes++;
+	sPerfSubmitSum += took;
+	if (took > sPerfSubmitMax)
+		sPerfSubmitMax = took;
+	if (sPerfSince == 0)
+		sPerfSince = now;
+	if (now - sPerfSince < 10000000)
+		return;
+	sHost->log(sHost->cookie,
+		"radeon_hd: 10 s user jobs %lu vm flush %lu skip %lu submit us avg %lld"
+		" max %lld lean %d on_change %d\n", (unsigned long)sPerfJobs,
+		(unsigned long)sPerfFlushes,
+		(unsigned long)(sPerfJobs - sPerfFlushes),
+		(long long)(sPerfSubmitSum / sPerfJobs), (long long)sPerfSubmitMax,
+		sLeanSubmit, sFlushOnChange);
+	sPerfSince = now;
+	sPerfJobs = 0;
+	sPerfFlushes = 0;
+	sPerfSubmitSum = 0;
+	sPerfSubmitMax = 0;
+}
+
+
+void
 r5_gfx9_set_cond_exec(int on)
 {
 	sCondExec = on ? 1 : 0;
@@ -3047,15 +3146,31 @@ r5_gfx9_user_submit(const r5_gfx9_user_ib* ibs, uint32 count,
 	filled += pad;
 	uint32 dwords = sRadeonGfx9Ring.ringBytes / sizeof(uint32);
 	uint32* ring = (uint32*)sRadeonGfx9Ring.ringAddress;
+	bigtime_t ringStart = sPerfLog ? system_time() : 0;
 	for (uint32 i = 0; i < filled; i++)
 		ring[r5_gfx9_ring_index(wptr, i, dwords)] = packets[i];
 	uint64 newWptr = wptr + filled;
-	radeon_gfx9_flush_visible(sRadeonGfx9Ring.ringAddress,
-		sRadeonGfx9Ring.ringBytes);
-	radeon_visible_barrier();
-	*(volatile uint64*)(sRadeonGfx9Ring.fenceAddress + 512) = newWptr;
-	radeon_gfx9_flush_visible(sRadeonGfx9Ring.fenceAddress, 4096);
-	radeon_visible_barrier();
+	if (sLeanSubmit) {
+		/* K4: amdgpu_ring_commit does mb() and sets the write pointer; on
+		 * this APU there is no HDP flush (gfx_v9_0_ring_emit_hdp_flush).
+		 * sfence drains the write-combining buffers; one read of the
+		 * last dword written, then of the poll slot, makes sure the
+		 * writes reached memory before the doorbell. The K0 submit and
+		 * the ring start keep their whole-page reads. */
+		radeon_visible_barrier();
+		(void)*(volatile uint32*)&ring[r5_gfx9_ring_index(wptr, filled - 1u,
+			dwords)];
+		*(volatile uint64*)(sRadeonGfx9Ring.fenceAddress + 512) = newWptr;
+		radeon_visible_barrier();
+		(void)*(volatile uint64*)(sRadeonGfx9Ring.fenceAddress + 512);
+	} else {
+		radeon_gfx9_flush_visible(sRadeonGfx9Ring.ringAddress,
+			sRadeonGfx9Ring.ringBytes);
+		radeon_visible_barrier();
+		*(volatile uint64*)(sRadeonGfx9Ring.fenceAddress + 512) = newWptr;
+		radeon_gfx9_flush_visible(sRadeonGfx9Ring.fenceAddress, 4096);
+		radeon_visible_barrier();
+	}
 	if (r5_ring_doorbell()) {
 		*(volatile uint64*)(sHost->doorbell + kGfx9DoorbellByte) = newWptr;
 		radeon_visible_barrier();
@@ -3074,6 +3189,7 @@ r5_gfx9_user_submit(const r5_gfx9_user_ib* ibs, uint32 count,
 		if (sDeferStamp != NULL)
 			sDeferStamp(flushFence ? flushSeq : sequence);
 	}
+	r5_gfx9_perf_note(flush, ringStart);
 	if (sGpuDebug && sHost != NULL && sHost->log != NULL) {
 		uint32 show[8];
 		memset(show, 0, sizeof(show));
