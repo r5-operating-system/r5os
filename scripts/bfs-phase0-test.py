@@ -613,6 +613,24 @@ def qmp(path):
 
 
 KERNEL = "kernel:"
+# The kernel's own words when it stops: a panic, or the kernel debugger
+# (debug.cpp prints "Welcome to Kernel Debugging Land..." and the prompt).
+# Not "Welcome to kernel debugger output!": main.cpp prints that at every
+# boot, when serial debug output starts.
+STOPPED = ("PANIC", "Welcome to Kernel Debugging Land", "kdebug> ")
+
+
+def last_serial_line(serial):
+    """The last line of the serial log, for the report."""
+    try:
+        with open(serial, errors="replace") as f:
+            last = ""
+            for line in f:
+                if line.strip():
+                    last = line.strip()
+            return last
+    except OSError:
+        return "(no serial log)"
 
 
 def boot(image, disks, out, label, deadline_seconds, kill_on=None,
@@ -622,6 +640,7 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
     guest prints that line; that counts as finished. A kill_on that starts
     with KERNEL is a text the kernel prints (any serial line holding it)."""
     serial = os.path.join(out, "serial-%s.log" % label)
+    qemu_log = os.path.join(out, "qemu-%s.log" % label)
     qmp_path = os.path.join(out, "qmp.sock")
     for path in (serial, qmp_path):
         if os.path.exists(path):
@@ -630,6 +649,7 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
     for number, disk in enumerate(disks, 1):
         drives += ["-drive", "file=%s,format=raw,if=ide,index=%d,media=disk"
                    % (disk, number)]
+    qemu_errors = open(qemu_log, "w")
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-bfs0",
         "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "2048",
@@ -637,9 +657,10 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
         "-vga", "std", "-usb", "-device", "usb-tablet",
         "-serial", "file:" + serial,
         "-qmp", "unix:%s,server,nowait" % qmp_path],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stdout=subprocess.DEVNULL, stderr=qemu_errors)
     seen = []
     finished = False
+    reason = None
     try:
         time.sleep(1)
         call = qmp(qmp_path)
@@ -649,13 +670,21 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
         kill_at = None
         kernel_text = kill_on[len(KERNEL):] if kill_on is not None \
             and kill_on.startswith(KERNEL) else None
-        while time.time() < deadline and not finished:
+        while not finished:
+            if time.time() >= deadline:
+                reason = reason or "no \"bfs0: done\" in time (%s)" % (
+                    "%d s after \"bfs0: start\"" % deadline_seconds
+                    if started else "420 s, the guest never started")
+                break
+            if qemu.poll() is not None:
+                reason = "QEMU exited with code %d" % qemu.returncode
+                break
             time.sleep(0.05 if kill_on is not None else 0.5)
             try:
                 with open(serial, errors="replace") as f:
                     lines = [line.strip() for line in f
-                             if "bfs0:" in line or "PANIC" in line
-                             or "kernel debugger" in line.lower()
+                             if "bfs0:" in line
+                             or any(word in line for word in STOPPED)
                              or (kernel_text and kernel_text in line)]
             except OSError:
                 lines = []
@@ -668,7 +697,9 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
                 if "bfs0: start" in line:
                     started = True
                     deadline = time.time() + deadline_seconds
-                if "PANIC" in line or "kernel debugger" in line.lower():
+                if reason is None \
+                        and any(word in line for word in STOPPED):
+                    reason = "the kernel stopped: %s" % line
                     deadline = 0
                 if line.endswith("bfs0: done"):
                     finished = True
@@ -680,14 +711,19 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
                 print("%s: QEMU killed %s" % (label, time.strftime("%X")))
                 finished = True
                 break
-        call("quit")
+        if qemu.poll() is None:
+            call("quit")
     finally:
         try:
             qemu.wait(timeout=30)
         except subprocess.TimeoutExpired:
             qemu.kill()
+        qemu_errors.close()
     if not finished:
-        print("FAIL %s: the guest did not finish (last line above)" % label)
+        print("FAIL %s: the guest did not finish: %s" % (
+            label, reason or "unknown"))
+        print("  last serial line: %s" % last_serial_line(serial))
+        print("  QEMU's own messages: %s" % qemu_log)
     return finished, [line[line.index("bfs0:") + 6:] for line in seen
                       if "bfs0:" in line]
 
