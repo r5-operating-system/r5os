@@ -266,7 +266,7 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 	}
 	/* M11 step 3b: the memory, not the handles. A shared buffer has a
 	 * slot in each file that holds it and is counted once. */
-	for (uint32 i = 0; i < kMaxBo; i++) {
+	for (uint32 i = 0; i < sMaxBo; i++) {
 		if (!sBacking[i].live)
 			continue;
 		if (sBacking[i].domain == R5_GPU_DOMAIN_VRAM)
@@ -2796,7 +2796,8 @@ r5_gpu_backend_ops gR5GpuOps = {
 	amd_ih_counts,
 	amd_vm_capacity,
 	amd_read_sensors,
-	amd_read_activity
+	amd_read_activity,
+	NULL	// buffer_limits: the defaults (r5_share.h) are AMD's
 };
 
 

@@ -98,6 +98,11 @@ r5_screen_change_allowed(team_id team, bool makeDefault)
 #include <PrivateScreen.h>
 #include <RosterPrivate.h>
 #include <ServerProtocol.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5ServerProtocol.h>
+// SPDX-SnippetEnd
 #include <WindowPrivate.h>
 
 #include "AppFontManager.h"
@@ -4334,6 +4339,33 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (status == B_OK)
 				status = compositor != NULL
 					? compositor->ShareStatus(fClientTeam, viewToken, shareId)
+					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #5548: the share's wake and changed semaphores
+		// (R5ServerProtocol.h, Compositor::ShareWake)
+		case AS_R5_SHARE_WAKE:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			sem_id wake = -1;
+			sem_id changed = -1;
+			link.Read<int32>(&viewToken);
+			link.Read<int32>(&shareId);
+			link.Read<sem_id>(&wake);
+			status_t status = link.Read<sem_id>(&changed);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareWake(fClientTeam, viewToken, shareId,
+						wake, changed)
 					: B_NOT_ALLOWED;
 			fLink.StartMessage(status);
 			fLink.Flush();

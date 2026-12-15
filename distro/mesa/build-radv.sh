@@ -3,7 +3,7 @@
 # Mesa 26.3.2: https://archive.mesa3d.org/mesa-26.3.2.tar.xz, sha256
 # a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d.
 # libdrm 2.4.134 (Mesa 26 needs 2.4.133 or newer) is built with
-# distro/graphics/libdrm-r5/haiku.py and installed in
+# distro/mesa/build-libdrm.sh (distro/graphics/libdrm-r5/haiku.py) and installed in
 # /home/nickr/r5os/r5-sysroot first (sha256
 # ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95).
 # LLVM 23 comes from distro/mesa/setup-llvm.sh, which also installs the
@@ -68,6 +68,14 @@ if [ "$(/home/nickr/r5os/mesa-build/bin/llvm-config --version)" != 23.1.6 ]; the
 	exit 1
 fi
 
+# The WSI and EGL include <r5/r5_gpu_node.h>, which the R5 DRM library
+# installs (libdrm-r5 -2 and newer).
+if [ ! -f /home/nickr/r5os/r5-sysroot/include/r5/r5_gpu_node.h ]; then
+	echo "build-radv: no r5/r5_gpu_node.h in /home/nickr/r5os/r5-sysroot:" \
+		"run distro/mesa/build-libdrm.sh first" >&2
+	exit 1
+fi
+
 CLC=/home/nickr/r5os/mesa-build/clc-$MESA_VERSION
 if [ ! -x "$CLC/bin/mesa_clc" ] || [ ! -x "$CLC/bin/vtn_bindgen2" ]; then
 	echo "no mesa_clc $MESA_VERSION for Linux: run distro/mesa/build-mesa-clc.sh" >&2
@@ -78,8 +86,17 @@ fi
 cp -f "$ROOT/distro/vulkan/include/vulkan/vk_icd.h" "$MESA/include/vulkan/vk_icd.h"
 cp -f "$ROOT/distro/vulkan/include/vulkan/vulkan_r5.h" "$MESA/include/vulkan/vulkan_r5.h"
 cp -f "$ROOT/distro/mesa/wsi/wsi_common_haiku.cpp" "$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
+# #5548: R5's own app_server codes (AS_R5_SHARE_WAKE), which the WSI and
+# the Zink patch of EGL include as <R5ServerProtocol.h>. The shared tree's
+# headers/private/app has it only after an image build applied distro/rest,
+# and this build runs before that (the image needs the package hashes).
+# Mesa's include/ is on the path of both (inc_include) and comes before the
+# tree's private/app (-idirafter), so this copy is the one they find.
+cp -f "$ROOT/distro/rest/headers/private/app/R5ServerProtocol.h" \
+	"$MESA/include/R5ServerProtocol.h"
 sed -i 's/\r$//' "$MESA/include/vulkan/vk_icd.h" \
 	"$MESA/include/vulkan/vulkan_r5.h" \
+	"$MESA/include/R5ServerProtocol.h" \
 	"$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
 
 # The RADV and libdrm build patches. Each guard is a line the patch adds.
@@ -142,6 +159,20 @@ if ! grep -q 'wsi_view_r5_init_wsi' "$MESA/src/amd/vulkan/radv_wsi.c" \
 	|| ! grep -q 'ifndef VK_USE_PLATFORM_VIEW_RFIVE' "$MESA/src/amd/vulkan/radv_wsi.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-radv-view-surface.patch"
 fi
+# Step I3c: ANV gets the same view surface. Needs haiku-view-surface.patch.
+if ! grep -q 'wsi_view_r5_init_wsi' "$MESA/src/intel/vulkan/anv_wsi.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-view-surface.patch"
+fi
+# ANV keeps the render node path in 20 bytes; /dev/gpu/intel_extreme/0 is 24
+# (X1, 13 Dec 2026: vkCreateDevice failed at the second open).
+if ! grep -q 'room for "/dev/gpu/<driver>/<n>"' "$MESA/src/intel/vulkan/anv_private.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-device-path.patch"
+fi
+# X1 boot i7: ANV sized an imported buffer with lseek() on the R5 stand-in
+# fd (0), so app_server refused every zero-copy window on Intel.
+if ! grep -q 'r5_drm_import_bytes' "$MESA/src/intel/vulkan/anv_allocator.c"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-import-size.patch"
+fi
 # Haiku EGL links Zink. The M9 patch below needs this one first.
 if ! grep -q 'driver_zink, idep_xmlconfig' "$MESA/src/egl/meson.build"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-link.patch"
@@ -163,6 +194,18 @@ fi
 # keeping the CPU readback path as fallback and on Lavapipe.
 if ! grep -q 'r5_zink_share_setup' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-zerocopy.patch"
+fi
+# #5335: EGL reads the settings of the driver whose render node it uses
+# (intel_extreme on Intel), and a named "gpu_opengl true" uses a GPU that
+# renders but is not release-supported. Needs the three patches above.
+if ! grep -q '#5335: the settings file of the driver' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-egl-driver-settings.patch"
+fi
+# #5335 review: EGL picks the render node by the one rule of r5_gpu_node.h
+# (radeon_hd first), shared with app_server and the Vulkan WSI. Needs the
+# patch above.
+if ! grep -q "the one rule of r5_gpu_node.h" "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-egl-render-node.patch"
 fi
 
 cd "$MESA"

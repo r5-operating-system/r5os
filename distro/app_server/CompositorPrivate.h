@@ -76,6 +76,18 @@ static const bigtime_t kFenceLimit = 15000000;
 static const uint64 kFenceGraceNs = 5000000000ULL;
 static const uint64 kFenceStepNs = 100000000ULL;
 static const bigtime_t kReportInterval = 10000000;
+// #5548: the retire thread waits in the kernel for an overtaken image's
+// mark in slices this long (a timeout logs a GPU dump, so it is long: a
+// copy behind a frame of over a second is a hang, not a game).
+static const uint64 kShareRetireSlice = 1000000;
+// #5548: who gave an overtaken image back (gpu_debug counts):
+// the retire thread on its first look, the retire thread after the
+// kernel's fence wait, or the compose thread on its per-refresh look.
+enum {
+	kRetireByCompose = 0,
+	kRetireAtOnce = 1,
+	kRetireAfterWait = 2
+};
 // M13 step 0: a frame within this time of the one before counts as motion
 // (dragging, scrolling, resizing), and damage within this time of a mouse
 // move counts as its answer.
@@ -635,9 +647,11 @@ struct Compositor::Ghost {
 /*!	M11 step 3b: the images of one Vulkan view's swapchain, imported from
 	the program. current is the image the compose samples, pending the one
 	presented last and not shown yet. Every other image is the program's;
-	its semaphore was released when it left current or pending. The
-	compose waits for its fence every frame, so an image that left current
-	at the start of a frame is read by no GPU work.
+	its semaphore was released when it left current or pending. #5548: a
+	frame that is not waited for (the async scanout) marks the images it
+	reads (Image::slotReads); one that leaves current while marked stays
+	(draining) until that slot's fence, so no GPU work reads an image the
+	program has.
 */
 struct Compositor::Share {
 	struct Image {
@@ -651,6 +665,17 @@ struct Compositor::Share {
 		// overtaken while pending; back to the program once its mark has
 		// passed (_ShareRetireDone)
 		bool			retiring;
+		// #5548: when it was overtaken
+		bigtime_t		retiringSince;
+		// #5548, fix 5: the compose slots (bit 0, bit 1) whose frame reads
+		// this image and was not waited for (the async scanout). Cleared
+		// by _ShareSlotDone() when the slot's fence has signalled. Bit 2:
+		// a frame whose fence never came (_ShareSlotKept()); only the
+		// device going clears it (_ReturnSharedImages()).
+		uint8			slotReads;
+		// Left current while a slot still read it: app_server still holds
+		// it and gives it back once slotReads is 0.
+		bool			draining;
 	};
 
 	Window*				window;
@@ -672,6 +697,20 @@ struct Compositor::Share {
 	// swapchain of the view), not by the program: the images app_server
 	// holds go back when it is freed, or an acquire may wait for good.
 	bool				giveBack;
+	// #5548: AS_R5_SHARE_WAKE (R5ServerProtocol.h). wakeSem is released
+	// after every image semaphore of this share (_ShareGive()), so the
+	// program waits for whichever image comes back first; changedSem
+	// when the view's size stops matching the images (_ShareSizeSignal()),
+	// so the program needs no window lock per present. -1 when the
+	// program sent none.
+	sem_id				wakeSem;
+	sem_id				changedSem;
+	// The view's size from the last _ShareShape() (0: not known yet), and
+	// the size changedSem was last checked against.
+	uint32				viewWidth;
+	uint32				viewHeight;
+	uint32				signalledWidth;
+	uint32				signalledHeight;
 	// From the last clipping rebuild: the view's part of the screen and
 	// the screen position of the image's pixel (0, 0).
 	BRegion				shape;
@@ -682,6 +721,11 @@ struct Compositor::Share {
 
 //!	One shared image in one frame, copied under fShareLock.
 struct Compositor::ShareDraw {
+	// #5548, fix 5: the image this draw reads, so a frame that is not
+	// waited for marks it (Image::slotReads). Valid during the frame:
+	// shares are freed only by the compose thread, between frames.
+	Share*				share;
+	uint32				index;
 	Window*				window;
 	VkBuffer			buffer;
 	uint32				width;

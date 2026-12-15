@@ -201,6 +201,24 @@ emit_fini_breadcrumb(uint32* cs, uint32 address, uint64 value,
 }
 
 
+// Intel A (13 Dec 2026): gen8_emit_init_breadcrumb(), between the
+// invalidate and the first batch, as Linux emits it for every request of a
+// timeline with an initial breadcrumb (all of them on execlists). The word
+// tells a hang dump whether the engine got into the user payload, and the
+// MI_ARB_CHECK is the arbitration point before it.
+static uint32*
+emit_init_breadcrumb(uint32* cs, uint32 address, uint32 value)
+{
+	*cs++ = INTEL_MI_STORE_DWORD_IMM_GEN4 | INTEL_MI_USE_GGTT;
+	*cs++ = address;
+	*cs++ = 0;
+	*cs++ = value;
+	*cs++ = INTEL_MI_NOOP;
+	*cs++ = INTEL_MI_ARB_CHECK;
+	return cs;
+}
+
+
 static uint32*
 emit_bb_start(uint32* cs, uint32 address)
 {
@@ -305,16 +323,29 @@ build_batches(intel_gpu& gpu)
 // The register state of one context (lrc_init_state(), I1b), with pml4 in
 // PDP0. context is the kernel-only view of its PPHWSP page; the register
 // state is the page after it. The ring registers are the caller's.
+// I3c: with a default image (Linux's engine->default_state) the context
+// starts as a copy of it and its saved state is restored on the first run;
+// without one (the kernel context that records it) restore is inhibited.
 static void
-init_context_image(intel_gpu& gpu, uint32* context, phys_addr_t pml4Address)
+init_context_image(intel_gpu& gpu, uint32* context, phys_addr_t pml4Address,
+	const uint32* defaultImage)
 {
 	const uint32 base = INTEL_RENDER_RING_BASE;
+	const bool inhibit = defaultImage == NULL;
 
-	// lrc_init_state(): clear the PPHWSP and the register state page
-	memset(context, 0, INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
+	// lrc_init_state(): the default image, or nothing; then clear the
+	// PPHWSP (__lrc_init_regs() clears the register page when inhibited)
+	if (inhibit)
+		memset(context, 0, INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
+	else {
+		memcpy(context, defaultImage,
+			INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
+		memset(context, 0, B_PAGE_SIZE);
+	}
 	uint32* regs = context + B_PAGE_SIZE / 4;
 
-	// set_offsets(..., close = true)
+	// set_offsets(..., close = inhibit): the LRI headers and register
+	// offsets; the values stay those of the default image
 	const uint8* data = kGen9RcsOffsets;
 	uint32* r = regs;
 	while (*data != 0) {
@@ -341,13 +372,14 @@ init_context_image(intel_gpu& gpu, uint32* context, phys_addr_t pml4Address)
 			r += 2;
 		} while (--count != 0);
 	}
-	*r = INTEL_MI_BATCH_BUFFER_END;
+	if (inhibit)
+		*r = INTEL_MI_BATCH_BUFFER_END;
 
-	// init_common_regs(), restore inhibited for the first run
+	// init_common_regs(): restore inhibited only without a default image
 	regs[INTEL_CTX_CONTEXT_CONTROL]
 		= INTEL_MASKED_ENABLE(INTEL_CTX_CTRL_INHIBIT_SYN_CTX_SWITCH)
 		| INTEL_MASKED_DISABLE(INTEL_CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT)
-		| INTEL_CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT
+		| (inhibit ? INTEL_CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT : 0)
 		| INTEL_MASKED_DISABLE(INTEL_CTX_CTRL_ENGINE_CTX_SAVE_INHIBIT
 			| INTEL_CTX_CTRL_RS_CTX_ENABLE);
 	regs[INTEL_CTX_TIMESTAMP] = 0;
@@ -376,9 +408,40 @@ void
 intel_gpu_build_context(intel_gpu& gpu)
 {
 	build_indirect_context(gpu, sIndirectSize);
+	// The kernel context always starts inhibited: it is the one whose image
+	// becomes the default (__engines_record_defaults()).
 	init_context_image(gpu, intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT),
-		intel_gpu_physical(gpu, INTEL_GPU_PAGE_PPGTT));
+		intel_gpu_physical(gpu, INTEL_GPU_PAGE_PPGTT), NULL);
 	build_batches(gpu);
+}
+
+
+void
+intel_gpu_record_default(intel_gpu& gpu)
+{
+	// __engines_record_defaults(): the image the kernel context saved after
+	// the context workarounds and the null render state ran (the engine is
+	// idle, so the save is complete). Recorded once; Linux keeps
+	// engine->default_state across resets too.
+	if (gpu.default_image != NULL)
+		return;
+	const size_t bytes = INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE;
+	void* image = NULL;
+	area_id area = create_area("intel gpu default context", &image,
+		B_ANY_KERNEL_ADDRESS, bytes, B_FULL_LOCK,
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
+	if (area < B_OK) {
+		INTEL_GPU_LOG("default context: no memory (%s), contexts start "
+			"inhibited\n", strerror(area));
+		return;
+	}
+	memcpy(image, intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT), bytes);
+	gpu.default_area = area;
+	gpu.default_image = (uint32*)image;
+	const uint32* regs = gpu.default_image + B_PAGE_SIZE / 4;
+	INTEL_GPU_LOG("default context: recorded, CONTEXT_CONTROL 0x%08" B_PRIx32
+		", R_PWR_CLK_STATE 0x%08" B_PRIx32 "\n", regs[INTEL_CTX_CONTEXT_CONTROL],
+		regs[INTEL_CTX_R_PWR_CLK_STATE]);
 }
 
 
@@ -513,13 +576,15 @@ intel_gpu_submit(intel_gpu& gpu)
 {
 	const uint32 base = INTEL_RENDER_RING_BASE;
 
-	// lrc_descriptor() | CTX_DESC_FORCE_RESTORE, normal priority
+	// lrc_descriptor() | CTX_DESC_FORCE_RESTORE. Intel A (13 Dec 2026):
+	// high priority, as Linux gives its kernel context (the trace submits
+	// descriptor ..._fffe651d, bit 10); a file context stays normal.
 	uint32 descriptor = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_CONTEXT)
 		| INTEL_GEN8_CTX_VALID
 		| INTEL_LEGACY_64B_CONTEXT << INTEL_GEN8_CTX_ADDRESSING_MODE_SHIFT
 		| INTEL_GEN8_CTX_PRIVILEGE
 		| INTEL_GEN8_CTX_FORCE_RESTORE
-		| INTEL_GEN12_CTX_PRIORITY_NORMAL;
+		| INTEL_GEN12_CTX_PRIORITY_HIGH;
 	INTEL_GPU_LOG("ELSP: context 0x%08" B_PRIx32 "_%08" B_PRIx32 ", ring tail 0x%"
 		B_PRIx32 "\n", kContextId, descriptor, gpu.ring_tail);
 
@@ -580,7 +645,7 @@ void
 intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm)
 {
 	uint32* context = (uint32*)vm.ctx_cpu;
-	init_context_image(gpu, context, vm.pml4);
+	init_context_image(gpu, context, vm.pml4, gpu.default_image);
 
 	uint32* ring = context + INTEL_GPU_CTX_IMAGE_PAGES * B_PAGE_SIZE / 4;
 	memset(ring, 0, INTEL_GPU_CTX_RING_PAGES * B_PAGE_SIZE);
@@ -605,8 +670,9 @@ intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm)
 uint32
 intel_gpu_request_dwords(uint32 batches)
 {
-	// invalidate (12), batches (6 each), breadcrumb (20), wa tail (2)
-	return 12 + 6 * batches + 20 + 2;
+	// invalidate (12), initial breadcrumb (6), batches (6 each),
+	// breadcrumb (20), wa tail (2)
+	return 12 + 6 + 6 * batches + 20 + 2;
 }
 
 
@@ -630,11 +696,14 @@ intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	uint32* start = ring + vm.emit / 4;
 	uint32* cs = start;
 	cs = emit_flush_rcs(cs, false, true);
+	const uint32 fences = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_FENCES);
+	cs = emit_init_breadcrumb(cs,
+		fences + INTEL_GPU_STARTED_OFFSET + vm.slot * 8, (uint32)sequence);
 	for (uint32 i = 0; i < count; i++)
 		cs = emit_bb_start_ppgtt(cs, batches[i]);
 	const uint32 hwsp = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_HWSP);
 	cs = emit_fini_breadcrumb(cs,
-		intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_FENCES) + vm.slot * 8, sequence,
+		fences + vm.slot * 8, sequence,
 		hwsp + INTEL_GEM_HWS_PREEMPT * 4);
 	vm.tail = vm.emit + (cs - start) * 4;
 	// gen8_emit_wa_tail(): past the tail, so a later submit never points
@@ -653,12 +722,23 @@ intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm)
 {
 	const uint32 base = INTEL_RENDER_RING_BASE;
 
+	// Review of boot i7d: the PTEs written since the last flush leave the
+	// CPU cache before the engine may walk them
+	intel_gpu_vm_flush_pending(vm);
+
 	// execlists_update_context(): the tail into the image
 	uint32* regs = (uint32*)(vm.ctx_cpu + B_PAGE_SIZE);
+	const uint32 previous = regs[INTEL_CTX_RING_TAIL];
 	regs[INTEL_CTX_RING_TAIL] = vm.tail;
+	// Intel A (13 Dec 2026), WaIdleLiteRestore: a tail that does not move
+	// forward (the ring wrapped, or the same tail again) forces a full
+	// restore, as execlists_update_context() does when
+	// intel_ring_direction(ring, tail, prev) <= 0
+	if (vm.tail <= previous)
+		vm.force_restore = true;
 
-	// lrc_descriptor(); CTX_DESC_FORCE_RESTORE only on the first submit
-	// after the image was (re)built
+	// lrc_descriptor(); CTX_DESC_FORCE_RESTORE on the first submit after
+	// the image was (re)built and when the tail did not move forward
 	uint32 descriptor = vm.ctx_ggtt
 		| INTEL_GEN8_CTX_VALID
 		| INTEL_LEGACY_64B_CONTEXT << INTEL_GEN8_CTX_ADDRESSING_MODE_SHIFT
