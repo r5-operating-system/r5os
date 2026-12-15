@@ -56,11 +56,34 @@ check_package() { # <file> <tag>
 	done
 }
 
+# Runs pkgman with its output in <tag>.out and .err (two files: pkgman's
+# stdout is buffered when it is a file, so with 2>&1 an error printed to
+# stderr lands before the change list), then logs both, every line, and
+# the exit code. After a failure also who runs it, the packages folder
+# and the last 20 syslog lines.
+run_pkgman() { # <tag> pkgman arguments...
+	local tag="$1"
+	shift
+	pkgman "$@" >"$OUT/$tag.out" 2>"$OUT/$tag.err" </dev/null
+	local rc=$?
+	say "godot-e3: $tag pkgman $* exit $rc"
+	while IFS= read -r line; do say "godot-e3: $tag out: $line"; done <"$OUT/$tag.out"
+	while IFS= read -r line; do say "godot-e3: $tag err: $line"; done <"$OUT/$tag.err"
+	if [ "$rc" != 0 ]; then
+		say "godot-e3: $tag id: $(id)"
+		say "godot-e3: $tag packages: $(ls -ld /boot/system/packages /boot/system/packages/administrative 2>&1 | tr '\n' ' ')"
+		tail -20 /boot/system/var/log/syslog 2>&1 | while IFS= read -r line; do
+			say "godot-e3: $tag syslog: $line"
+		done
+	fi
+	return "$rc"
+}
+
 install_and_run() { # <file> <tag> <pck: beside|embedded>
-	if pkgman install -y "$1" >"$OUT/$2.install" 2>&1; then
+	if run_pkgman "$2-install" install -y "$1"; then
 		ok "$2 pkgman install"
 	else
-		fail "$2 pkgman install: $(tail -2 "$OUT/$2.install")"
+		fail "$2 pkgman install"
 		return
 	fi
 	wait_for '[ -x "$APP" ]' 30 && ok "$2 installed program" || fail "$2 no $APP"
@@ -87,16 +110,19 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 	fi
 	wait_for '! roster 2>/dev/null | grep -qF "$SIG"' 30 || fail "$2 game did not quit"
 
-	if pkgman uninstall -y e3_game >"$OUT/$2.uninstall" 2>&1; then
+	if run_pkgman "$2-uninstall" uninstall -y e3_game; then
 		ok "$2 pkgman uninstall"
 	else
-		fail "$2 pkgman uninstall: $(tail -2 "$OUT/$2.uninstall")"
+		fail "$2 pkgman uninstall"
 	fi
 	wait_for '[ ! -e "$APP" ] && [ ! -e "$LINK" ]' 30 && ok "$2 removed" || fail "$2 still installed"
 }
 
+say "godot-e3: id $(id)"
+say "godot-e3: installed haiku $(package list -i /boot/system/packages/haiku-*.hpkg 2>/dev/null | grep -m1 'version:' | tr -d '\t')"
+
 # A package from an earlier run would make pkgman refuse.
-pkgman uninstall -y e3_game >/dev/null 2>&1
+pkgman uninstall -y e3_game >/dev/null 2>&1 </dev/null
 
 if [ -f "$HERE/e3-host.hpkg" ]; then
 	check_package "$HERE/e3-host.hpkg" host
