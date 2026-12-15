@@ -491,11 +491,19 @@ Compositor::_ShareRetire()
 		if (share->giveBack)
 			_ShareGiveBack(share);
 		// #5548, fix 5: a frame that was not waited for still reads its
-		// buffers; it goes once that slot is done (_ShareSlotDone)
+		// buffers; it goes once that slot is done (_ShareSlotDone). Only
+		// on the device that made them: _ShareFree() frees memory only
+		// there. A device that went without its slots being freed or kept
+		// (_ExitVulkan() while the GPU is busy, or with an abandoned Skia
+		// before a ladder step) leaves its bits set; its buffers stay with
+		// that device, so the share goes now, and a new device's slots 0
+		// and 1, which may clear those bits, free nothing of it.
 		bool reads = false;
-		for (uint32 n = 0; n < share->count; n++) {
-			if (share->images[n].slotReads != 0)
-				reads = true;
+		if (fVulkan != NULL && share->generation == fGeneration) {
+			for (uint32 n = 0; n < share->count; n++) {
+				if (share->images[n].slotReads != 0)
+					reads = true;
+			}
 		}
 		if (reads)
 			continue;
