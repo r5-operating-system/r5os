@@ -390,7 +390,6 @@ if [ "$MODE" = broken ]; then
 	# system itself refuses the rename (without the Storage Kit's checks).
 	say "at HERE/bfs0-rename --kernel B dirty-name /tmp/bfs0"
 	$HERE/bfs0-rename --kernel $B dirty-name > /tmp/bfs0-rename.txt 2>&1
-	say "at say b-rename-dirty renamed"
 	say "b-rename-dirty $? $(renamed)"
 	# Disk B first: if reading it hangs, the host sees which step.
 	say "at mount -t bfs B MB"
@@ -398,38 +397,31 @@ if [ "$MODE" = broken ]; then
 	step b-mount $?
 	say "at HERE/bfs0-rename --kernel B mounted-name /tmp/bf"
 	$HERE/bfs0-rename --kernel $B mounted-name > /tmp/bfs0-rename.txt 2>&1
-	say "at say b-rename-mounted renamed"
 	say "b-rename-mounted $? $(renamed)"
 	# A key length in badkey runs past its node: a new file there fails,
 	# the volume stays writable.
 	say "at MB/badkey/new1 2 /dev/null"
 	true > $MB/badkey/new1 2> /dev/null
-	say "at say b-badkey-create"
 	say "b-badkey-create $?"
 	say "at ls MB/badkey /dev/null 21"
 	ls $MB/badkey > /dev/null 2>&1
 	# readdir returns the error for the whole batch (as Haiku): a listing
 	# that stops with an error, not one that looks complete.
-	say "at say b-badkey-ls"
 	say "b-badkey-ls $?"
 	say "at MB/badkey-other"
 	true > $MB/badkey-other
 	step b-other-create $?
 	say "b-step ls"
 	ls $MB/big > /tmp/bfs0-ls.txt 2>&1
-	say "at say b-ls wc -l /tmp/bfs0-ls.txt"
 	say "b-ls $? $(wc -l < /tmp/bfs0-ls.txt)"
 	say "b-step query"
 	query -v $MB 'name==same' > /tmp/bfs0-q.txt 2>&1
-	say "at say b-query wc -l /tmp/bfs0-q.txt"
 	say "b-query $? $(wc -l < /tmp/bfs0-q.txt)"
 	say "b-step query-root"
 	query -v $MB 'phase0_n==5' > /tmp/bfs0-q.txt 2>&1
-	say "at say b-query-root wc -l /tmp/bfs0-q.txt"
 	say "b-query-root $? $(wc -l < /tmp/bfs0-q.txt)"
 	say "b-step query-chain"
 	query -v $MB 'phase0_tag==t0' > /tmp/bfs0-q.txt 2>&1
-	say "at say b-query-chain wc -l /tmp/bfs0-q.txt"
 	say "b-query-chain $? $(wc -l < /tmp/bfs0-q.txt)"
 	say "b-step free"
 	ls $MB/deep > /tmp/bfs0-f1.txt
@@ -528,13 +520,11 @@ if [ "$MODE" = broken ]; then
 	step a-mount $?
 	say "at query -v MA namephase0_m /tmp/bfs0-q.txt 21"
 	query -v $MA 'name==phase0_m' > /tmp/bfs0-q.txt 2>&1
-	say "at say a-query-before cat /tmp/bfs0-q.txt tr n"
 	say "a-query-before $? $(cat /tmp/bfs0-q.txt | tr '\n' ' ')"
 	say "at say a-note-before query -v MA notehello 2 /dev/n"
 	say "a-note-before $(query -v $MA 'note==hello' 2> /dev/null | wc -l)"
 	say "at listattr MA/phase0_small /tmp/bfs0-l.txt 21"
 	listattr $MA/phase0_small > /tmp/bfs0-l.txt 2>&1
-	say "at say a-listattr cat /tmp/bfs0-l.txt tr n"
 	say "a-listattr $? $(cat /tmp/bfs0-l.txt | tr '\n' ' ')"
 	say "at check a-check -c MA"
 	check a-check -c $MA
@@ -544,11 +534,9 @@ if [ "$MODE" = broken ]; then
 	check a-check-after -c $MA
 	say "at query -v MA namephase0_m /tmp/bfs0-q.txt 21"
 	query -v $MA 'name==phase0_m' > /tmp/bfs0-q.txt 2>&1
-	say "at say a-query-after cat /tmp/bfs0-q.txt tr n"
 	say "a-query-after $? $(cat /tmp/bfs0-q.txt | tr '\n' ' ')"
 	say "at listattr MA/phase0_nul /tmp/bfs0-l.txt 21"
 	listattr $MA/phase0_nul > /tmp/bfs0-l.txt 2>&1
-	say "at say a-nul-listattr cat /tmp/bfs0-l.txt tr n"
 	say "a-nul-listattr $? $(cat /tmp/bfs0-l.txt | tr '\n' ' ')"
 	# phase0_n was rebuilt as a whole: 200 files in big and phase0_m.
 	say "at say a-n-after query -v MA phase0_n0 2 /dev/null"

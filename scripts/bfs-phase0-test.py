@@ -1084,11 +1084,11 @@ def main():
     def section(label):
         return " ".join(line for line in lines if line.startswith(label + ":"))
 
-    before = section("a-check")
+    check_before = section("a-check")
     after = section("a-check-after")
     for text in ("missing from an index", "index holds entries",
                  "damaged attribute in the inode"):
-        if text not in before:
+        if text not in check_before:
             failures.append("boot 2: checkfs -c did not report \"%s\"" % text)
         if text in after:
             failures.append("boot 2: \"%s\" is still there after the "
@@ -1123,15 +1123,15 @@ def main():
     if tags.free != BPLUSTREE_NULL:
         failures.append("boot 2: phase0_tag's free list was not dropped "
                         "(%d)" % tags.free)
-    for what, (at, before) in b_broken["keep"].items():
-        if bfs.read(at, len(before)) != before:
+    for what, (at, kept) in b_broken["keep"].items():
+        if bfs.read(at, len(kept)) != kept:
             failures.append("boot 2: %s on disk B was changed" % what)
     bfs.file.close()
     for line in ("a-mount-ro ok", "a-ro-unchanged ok", "b-free-keeps ok",
                  "b-free-new 100"):
         if line not in lines:
             failures.append("boot 2: no \"%s\"" % line)
-    if "invalid b+tree" not in before:
+    if "invalid b+tree" not in check_before:
         failures.append("boot 2: checkfs -c did not report the broken "
                         "phase0_n tree")
     for line in ("a-note-before 1", "a-note-after 0", "a-n-after 201"):
@@ -1182,10 +1182,10 @@ def main():
     # merge under it was skipped and every delete that would change it was
     # refused.
     if d_root is not None:
-        at, before = d_root
+        at, root_bytes = d_root
         with open(disk_d, "rb") as f:
             f.seek(at)
-            if f.read(len(before)) != before:
+            if f.read(len(root_bytes)) != root_bytes:
                 failures.append("boot 2: big's damaged root on disk D was "
                                 "changed")
     if "names don't match" not in section("d-check"):
