@@ -33,6 +33,7 @@ static r5_power_release_func power_release = NULL;
 static bool power_tried = false;
 static int32 power_token = -1;
 
+
 static bool
 HAIKU_LoadPowerKit(void)
 {
@@ -98,5 +99,6 @@ HAIKU_QuitScreenSaver(void)
 	power_release = NULL;
 	power_tried = false;
 }
+
 
 #endif // SDL_VIDEO_DRIVER_HAIKU
