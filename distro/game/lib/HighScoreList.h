@@ -74,7 +74,8 @@ public:
 			// (getpwuid()), else its login name, cleaned and cut to
 			// B_HIGH_SCORE_NAME_LENGTH characters.
 	static	status_t			GetDefaultName(char* name, size_t size);
-			// Letters A to Z, digits, the space and . - _ are allowed.
+			// Letters and digits of any script, the space and . - _ are
+			// allowed.
 	static	bool				IsNameCharacter(uint32 character);
 			// Drops what is not allowed and cuts to the length.
 	static	void				CleanName(const char* name, char* clean,

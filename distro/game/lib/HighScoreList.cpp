@@ -8,12 +8,15 @@
 
 #include "HighScoreList.h"
 
+#include <DataIO.h>
 #include <File.h>
 #include <FindDirectory.h>
 #include <Message.h>
 #include <OS.h>
 #include <Path.h>
+#include <R5UI.h>
 #include <String.h>
+#include <UnicodeChar.h>
 
 #include <new>
 #include <pwd.h>
@@ -170,11 +173,13 @@ BHighScoreList::Save()
 	status_t status = settings_path(fData->settingsName, path);
 	if (status != B_OK)
 		return status;
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	status = file.InitCheck();
+	// A new file beside it, renamed over it, so a crash never leaves half
+	// a file (libr5ui's r5_replace_file()).
+	BMallocIO data;
+	status = settings.Flatten(&data);
 	if (status != B_OK)
 		return status;
-	return settings.Flatten(&file);
+	return r5_replace_file(path.Path(), data.Buffer(), data.BufferLength());
 }
 
 
@@ -257,11 +262,13 @@ BHighScoreList::MakeEmpty()
 /*static*/ bool
 BHighScoreList::IsNameCharacter(uint32 character)
 {
-	return (character >= 'A' && character <= 'Z')
-		|| (character >= 'a' && character <= 'z')
-		|| (character >= '0' && character <= '9')
-		|| character == ' ' || character == '.' || character == '-'
-		|| character == '_';
+	if (character == ' ' || character == '.' || character == '-'
+		|| character == '_')
+		return true;
+	// Letters and digits of any script; the name is saved as typed, and
+	// a font without the character draws its fallback.
+	return BUnicodeChar::IsAlpha(character)
+		|| BUnicodeChar::IsDigit(character);
 }
 
 
@@ -272,16 +279,22 @@ BHighScoreList::CleanName(const char* name, char* clean, size_t size)
 		return;
 	size_t length = 0;
 	int32 characters = 0;
-	for (; name != NULL && *name != '\0'; name++) {
-		uint8 byte = (uint8)*name;
-		if (byte >= 0x80 || !IsNameCharacter(byte))
+	while (name != NULL && *name != '\0') {
+		const char* start = name;
+		uint32 character = BUnicodeChar::FromUTF8(&name);
+		size_t bytes = name - start;
+		if (bytes == 0)
+			break;
+		if (!IsNameCharacter(character))
 			continue;
 		// no space at the start, no two spaces in a row
-		if (byte == ' ' && (length == 0 || clean[length - 1] == ' '))
+		if (character == ' ' && (length == 0 || clean[length - 1] == ' '))
 			continue;
-		if (characters >= B_HIGH_SCORE_NAME_LENGTH || length + 1 >= size)
+		if (characters >= B_HIGH_SCORE_NAME_LENGTH
+			|| length + bytes >= size)
 			break;
-		clean[length++] = (char)byte;
+		memcpy(clean + length, start, bytes);
+		length += bytes;
 		characters++;
 	}
 	while (length > 0 && clean[length - 1] == ' ')

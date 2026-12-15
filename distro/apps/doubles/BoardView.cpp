@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <math.h>
+#include <new>
 #include <stdio.h>
 
 #include "VulkanRenderer.h"
@@ -49,6 +50,7 @@ BoardView::BoardView()
 	fMinimized(false),
 	fResized(0),
 	fFrameRunner(NULL),
+	fBuffer(NULL),
 	fPressed(false),
 	fWheelX(0),
 	fWheelY(0),
@@ -64,6 +66,7 @@ BoardView::~BoardView()
 	release_sem(fWake);
 	JoinRenderThread();
 	delete fFrameRunner;
+	delete fBuffer;
 	delete_sem(fWake);
 }
 
@@ -287,6 +290,9 @@ BoardView::FrameResized(float width, float height)
 	fSceneLock.Lock();
 	fScene.SetSize(width + 1, height + 1);
 	fSceneLock.Unlock();
+	// The fallback's bitmap has the old size.
+	delete fBuffer;
+	fBuffer = NULL;
 	fResized++;
 	_Wake();
 	BView::FrameResized(width, height);
@@ -397,21 +403,32 @@ BoardView::Draw(BRect updateRect)
 	rgb_color clear = fScene.ClearColor();
 	fSceneLock.Unlock();
 
-	// Into a bitmap first, so a frame never flickers.
+	// Into a bitmap first, so a frame never flickers. The bitmap is kept
+	// and made again only when the size changes.
 	BRect bounds = Bounds();
-	BBitmap buffer(bounds, B_BITMAP_ACCEPTS_VIEWS, B_RGBA32);
-	if (buffer.InitCheck() == B_OK) {
-		BView* view = new BView(bounds, "buffer", B_FOLLOW_NONE,
-			B_SUBPIXEL_PRECISE);
-		buffer.AddChild(view);
-		if (buffer.Lock()) {
-			view->SetHighColor(clear);
-			view->FillRect(bounds);
-			_DrawSoftware(view, fSoftwareQuads);
-			view->Sync();
-			buffer.Unlock();
+	if (fBuffer != NULL && fBuffer->Bounds() != bounds) {
+		delete fBuffer;
+		fBuffer = NULL;
+	}
+	if (fBuffer == NULL) {
+		fBuffer = new(std::nothrow) BBitmap(bounds, B_BITMAP_ACCEPTS_VIEWS,
+			B_RGBA32);
+		if (fBuffer != NULL && fBuffer->InitCheck() == B_OK) {
+			fBuffer->AddChild(new BView(bounds, "buffer", B_FOLLOW_NONE,
+				B_SUBPIXEL_PRECISE));
+		} else {
+			delete fBuffer;
+			fBuffer = NULL;
 		}
-		DrawBitmap(&buffer, B_ORIGIN);
+	}
+	if (fBuffer != NULL && fBuffer->Lock()) {
+		BView* view = fBuffer->ChildAt(0);
+		view->SetHighColor(clear);
+		view->FillRect(bounds);
+		_DrawSoftware(view, fSoftwareQuads);
+		view->Sync();
+		fBuffer->Unlock();
+		DrawBitmap(fBuffer, B_ORIGIN);
 	} else {
 		SetHighColor(clear);
 		FillRect(bounds);

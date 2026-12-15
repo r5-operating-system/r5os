@@ -13,6 +13,7 @@
 #include <Application.h>
 #include <CardLayout.h>
 #include <Catalog.h>
+#include <DataIO.h>
 #include <File.h>
 #include <FindDirectory.h>
 #include <GroupLayout.h>
@@ -27,6 +28,7 @@
 #include <HighScoreList.h>
 #include <HighScoreView.h>
 #include <R5Icons.h>
+#include <R5UI.h>
 #include <RumblePlayer.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
@@ -67,7 +69,8 @@ enum {
 	kMsgGameOverCard = 'dlos',
 	kMsgGameOverList = 'dgol',
 	kMsgHighScoresFaded = 'dhsf',
-	kMsgPoll = 'dpol'
+	kMsgPoll = 'dpol',
+	kMsgSave = 'dsav'
 };
 
 const char* kSettingsName = "Doubles";
@@ -78,6 +81,7 @@ const bigtime_t kPartyLength = 2650000;
 const bigtime_t kGameOverPause = 500000;
 const bigtime_t kFadeLength = 190000;
 const bigtime_t kPollInterval = 16000;
+const bigtime_t kSaveDelay = 1000000;
 const int16 kStickOn = 20000;
 const int16 kStickOff = 12000;
 
@@ -106,9 +110,12 @@ DoublesWindow::DoublesWindow()
 	fBoard(4, (uint32)(system_time() ^ real_time_clock_usecs())),
 	fOver(false),
 	fHighScoresShown(false),
+	fScoreListed(false),
+	fNewGameAfterList(false),
 	fClosing(false),
 	fPendingSize(0),
 	fDelayRunner(NULL),
+	fSaveRunner(NULL),
 	fController(NULL),
 	fRumble(NULL),
 	fPollRunner(NULL),
@@ -210,6 +217,7 @@ DoublesWindow::DoublesWindow()
 DoublesWindow::~DoublesWindow()
 {
 	delete fDelayRunner;
+	delete fSaveRunner;
 	_CloseController();
 	delete fLists[0];
 	delete fLists[1];
@@ -243,6 +251,12 @@ DoublesWindow::QuitRequested()
 	if (!fClosing) {
 		fClosing = true;
 		BGameController::StopWatching(BMessenger(this));
+		// A name being typed: the row is saved under the name it started
+		// with, not lost.
+		if (fHighScoreView->IsEnteringName())
+			fHighScoreView->CancelNameEntry();
+		delete fSaveRunner;
+		fSaveRunner = NULL;
 		_SaveSettings();
 		if (fRumble != NULL)
 			fRumble->Stop();
@@ -284,8 +298,10 @@ DoublesWindow::_NewGame(int32 size)
 {
 	delete fDelayRunner;
 	fDelayRunner = NULL;
+	fNewGameAfterList = false;
 	if (fHighScoresShown)
 		_CloseHighScores();
+	fScoreListed = false;
 	fBoard.SetSeed((uint32)(system_time() ^ real_time_clock_usecs()));
 	fBoard.NewGame(size);
 	fOver = false;
@@ -339,6 +355,7 @@ DoublesWindow::_Move(Direction direction, bool controller)
 
 	_UpdateScores();
 	_UpdateButtons();
+	_SaveSoon();
 
 	if (result.reachedWin) {
 		int32 x = 0;
@@ -384,8 +401,8 @@ DoublesWindow::_GameOver()
 {
 	// A score that makes the list opens it with a new row; otherwise the
 	// "No moves left" card.
-	BHighScoreList* list = _List(fBoard.Size());
-	bool makesList = list != NULL && list->PlaceFor(fBoard.Score()) >= 0;
+	bool makesList = _MakesList();
+	_UpdateButtons();
 	delete fDelayRunner;
 	BMessage next(makesList ? kMsgGameOverList : kMsgGameOverCard);
 	fDelayRunner = new BMessageRunner(BMessenger(this), &next,
@@ -397,7 +414,10 @@ DoublesWindow::_GameOver()
 void
 DoublesWindow::_Undo()
 {
-	if (fHighScoresShown || fBoardView->IsPartying() || !fBoard.CanUndo())
+	// Not after the game is over: the score may already be on the high
+	// score list, and the same game must not get there twice.
+	if (fOver || fHighScoresShown || fBoardView->IsPartying()
+		|| !fBoard.CanUndo())
 		return;
 	delete fDelayRunner;
 	fDelayRunner = NULL;
@@ -431,7 +451,8 @@ DoublesWindow::_ShowHighScores(bool newEntry)
 	title.ReplaceFirst("%size%", size_variant(fBoard.Size()));
 	fHighScoreView->SetTitle(title.String());
 
-	if (newEntry) {
+	if (newEntry && !fScoreListed) {
+		fScoreListed = true;
 		char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
 		BHighScoreList::GetDefaultName(name, sizeof(name));
 		int32 index = list->Add(name, fBoard.Score(), fBoard.HighestTile());
@@ -460,8 +481,23 @@ DoublesWindow::_CloseHighScores()
 	fCards->SetVisibleItem((int32)0);
 	fBoardView->FadeBoard(false);
 	fBoardView->MakeFocus(true);
+	if (fNewGameAfterList) {
+		// The list was shown for a won game the player ended.
+		fNewGameAfterList = false;
+		_NewGame(fBoard.Size());
+		return;
+	}
 	if (fOver)
 		fBoardView->ShowCard(kCardLost);
+}
+
+
+bool
+DoublesWindow::_MakesList() const
+{
+	BHighScoreList* list = _List(fBoard.Size());
+	return !fScoreListed && list != NULL
+		&& list->PlaceFor(fBoard.Score()) >= 0;
 }
 
 
@@ -510,7 +546,7 @@ DoublesWindow::_UpdateButtons()
 {
 	BControl* undo = dynamic_cast<BControl*>(fUndoButton);
 	if (undo != NULL)
-		undo->SetEnabled(fBoard.CanUndo());
+		undo->SetEnabled(fBoard.CanUndo() && !fOver);
 }
 
 
@@ -623,9 +659,28 @@ DoublesWindow::_SaveSettings()
 		settings.AddBool("game keep going", fBoard.KeepsGoing());
 	}
 
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if (file.InitCheck() == B_OK)
-		settings.Flatten(&file);
+	// A new file beside it, renamed over it (libr5ui), so a crash never
+	// leaves half a file.
+	BMallocIO data;
+	if (settings.Flatten(&data) == B_OK)
+		r5_replace_file(path.Path(), data.Buffer(), data.BufferLength());
+}
+
+
+void
+DoublesWindow::_SaveSoon()
+{
+	// The game in progress is saved a second after the last move, so a
+	// crash or a power cut loses at most that.
+	if (fSaveRunner != NULL)
+		return;
+	BMessage save(kMsgSave);
+	fSaveRunner = new BMessageRunner(BMessenger(this), &save, kSaveDelay, 1);
+	if (fSaveRunner->InitCheck() != B_OK) {
+		delete fSaveRunner;
+		fSaveRunner = NULL;
+		_SaveSettings();
+	}
 }
 
 
@@ -822,6 +877,14 @@ DoublesWindow::MessageReceived(BMessage* message)
 					_GameOver();
 				} else
 					_SaveSettings();
+			} else if (fBoardView->Card() == kCardWon && _MakesList()) {
+				// A won game ends here: its score goes on the list first,
+				// then the new game starts.
+				fOver = true;
+				fNewGameAfterList = true;
+				fBoardView->ShowCard(kCardNone);
+				_UpdateButtons();
+				_ShowHighScores(true);
 			} else
 				_NewGame(fBoard.Size());
 			break;
@@ -863,6 +926,11 @@ DoublesWindow::MessageReceived(BMessage* message)
 		case kMsgPoll:
 			_PollController();
 			break;
+		case kMsgSave:
+			delete fSaveRunner;
+			fSaveRunner = NULL;
+			_SaveSettings();
+			break;
 		case B_GAME_CONTROLLER_ADDED:
 			_OpenController();
 			break;
@@ -880,8 +948,12 @@ DoublesWindow::MessageReceived(BMessage* message)
 
 		case kMsgRendererStopped:
 			fBoardView->JoinRenderThread();
+			// The surface is let go: now the application may quit, which
+			// asks this window again (as WavePebble 3D does). This also
+			// finishes a quit that came from the application (Alt+Q, shut
+			// down), which this window had to refuse the first time.
 			if (fClosing)
-				PostMessage(B_QUIT_REQUESTED);
+				be_app->PostMessage(B_QUIT_REQUESTED);
 			break;
 
 		default:

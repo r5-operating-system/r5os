@@ -15,6 +15,7 @@
 #include <Message.h>
 #include <MessageRunner.h>
 #include <String.h>
+#include <UnicodeChar.h>
 #include <Window.h>
 
 #include <algorithm>
@@ -373,18 +374,23 @@ BHighScoreView::KeyDown(const char* bytes, int32 numBytes)
 			_FinishEntry(false);
 			return;
 		case B_BACKSPACE:
-			if (fData->entryName.Length() > 0)
-				fData->entryName.Truncate(fData->entryName.Length() - 1);
+			if (fData->entryName.CountChars() > 0) {
+				fData->entryName.TruncateChars(
+					fData->entryName.CountChars() - 1);
+			}
 			break;
 		default:
 		{
-			if (numBytes != 1 || !BHighScoreList::IsNameCharacter(
-					(uint8)bytes[0])) {
+			// One character, in UTF-8: a name is kept as it was typed.
+			const char* next = bytes;
+			uint32 character = BUnicodeChar::FromUTF8(&next);
+			if (next - bytes != numBytes
+				|| !BHighScoreList::IsNameCharacter(character)) {
 				// Tab and the arrows do nothing while a name is typed.
 				return;
 			}
 			if (fData->entryName.CountChars() < B_HIGH_SCORE_NAME_LENGTH)
-				fData->entryName << bytes[0];
+				fData->entryName.Append(bytes, numBytes);
 			break;
 		}
 	}

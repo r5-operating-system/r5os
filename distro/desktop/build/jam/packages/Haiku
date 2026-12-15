@@ -728,21 +728,17 @@ for linkTarget in $(DESKBAR_PREFERENCES) {
 # "Demo" links
 AddDirectoryToPackage data deskbar menu Demos
 	: deskbar-demos.rdef ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Sudoku is a game: its link is in Games (below).
 for linkTarget in $(SYSTEM_DEMOS) {
-# SPDX-SnippetBegin
-# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-# SPDX-License-Identifier: MIT
-	# Sudoku is a game: its link is in Games (below).
 	if $(linkTarget) != Sudoku {
-# SPDX-SnippetEnd
-	AddSymlinkToPackage data deskbar menu Demos
-		: ../../../../demos/$(linkTarget) : $(linkTarget) ;
-# SPDX-SnippetBegin
-# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-# SPDX-License-Identifier: MIT
+		AddSymlinkToPackage data deskbar menu Demos
+			: ../../../../demos/$(linkTarget) : $(linkTarget) ;
 	}
-# SPDX-SnippetEnd
 }
+# SPDX-SnippetEnd
 
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
