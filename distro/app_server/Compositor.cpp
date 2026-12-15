@@ -929,10 +929,15 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fShareCounter(0),
 	fFenceFd(-1),
 	fShareRetiring(false),
-	fShareRetireOldest(0),
 	fShareRetireNow(0),
 	fShareRetireLater(0),
 	fShareRetireMax(0),
+	fRetireSem(-1),
+	fRetireThread(-1),
+	fShareNotReady(0),
+	fPacedRetrace(0),
+	fPacedClock(0),
+	fShareSampleCount(0),
 	fLayerLock("compositor layers"),
 	fLayers(NULL),
 	fBackground(0xff000000),
@@ -1051,6 +1056,15 @@ Compositor::~Compositor()
 		status_t result;
 		wait_for_thread(fThread, &result);
 	}
+	// #5548: before the device and the fence file go
+	if (fRetireThread >= 0) {
+		fQuit = true;
+		release_sem(fRetireSem);
+		status_t result;
+		wait_for_thread(fRetireThread, &result);
+	}
+	if (fRetireSem >= 0)
+		delete_sem(fRetireSem);
 	if (!fSharedDevice) {
 		_StopDrawThread();
 		if (fDrawSem >= 0)
@@ -1196,6 +1210,17 @@ Compositor::_Init()
 		return fThread;
 	}
 	resume_thread(fThread);
+	// #5548, fix 3: without it the compose loop still gives overtaken
+	// images back, once per refresh, as before
+	fRetireSem = create_sem(0, "compositor retire");
+	if (fRetireSem >= 0) {
+		fRetireThread = spawn_thread(_RetireThread, "compositor retire",
+			B_URGENT_DISPLAY_PRIORITY, this);
+		if (fRetireThread >= 0)
+			resume_thread(fRetireThread);
+		else
+			log_line("no retire thread: overtaken images go back per frame");
+	}
 	return B_OK;
 }
 
@@ -2158,11 +2183,6 @@ Compositor::_ComposeLoop()
 		if (fShareRetiring || fAnimationsRunning || fSplashHolding
 			|| fPendingFence) {
 			bigtime_t slice = fPeriod > 0 ? fPeriod : 16667;
-			// #5548: a copy into an overtaken image ends within a frame;
-			// the program waits for it, so look again soon
-			if (fShareRetiring
-				&& system_time() - fShareRetireOldest < kShareRetireFast)
-				slice = kShareRetirePoll;
 			if (wait == B_INFINITE_TIMEOUT || slice < wait)
 				wait = slice;
 		}
@@ -2300,17 +2320,16 @@ Compositor::_ComposeLoop()
 			if (gridSlot <= fGridSlot)
 				gridSlot = fGridSlot + 1;
 			bigtime_t next = fGridEpoch + gridSlot * fGridPeriod;
-			// #5548: an overtaken image whose copy still ran when it was
-			// presented goes back while this thread waits for the frame,
-			// not after it
-			while (fShareRetiring
-				&& system_time() - fShareRetireOldest < kShareRetireFast
-				&& next - system_time() > kShareRetirePoll) {
-				snooze(kShareRetirePoll);
-				_ShareRetireDone();
+			// #5548, gpu_debug: which of the two paced the frame. An
+			// overtaken image no longer waits for this (the retire thread).
+			if (now < next) {
+				if (_WaitRetrace(next))
+					fPacedRetrace++;
+				else {
+					fPacedClock++;
+					snooze_until(next, B_SYSTEM_TIMEBASE);
+				}
 			}
-			if (now < next && !_WaitRetrace(next))
-				snooze_until(next, B_SYSTEM_TIMEBASE);
 		}
 
 		// One frame, in the compose slot: a pause waits for it to end.
@@ -2769,6 +2788,8 @@ Compositor::_FreeComposeSlot(CompositorVulkan* vk, uint32 slot)
 	if (!fComposeSlot.IsLocked())
 		log_line("compose slot %u freed outside the compose slot", slot);
 	vk->slotInFlight[slot] = false;
+	// #5548, fix 5: the shared images this slot's frame read
+	_ShareSlotDone(slot);
 	// 6 Dec 2026 (audit 1.6): the compare copies of a frame that went late
 	_FreeCompareCopies(fSlotCopies[slot]);
 	if (vk->scratchPools == NULL)
@@ -2795,6 +2816,8 @@ void
 Compositor::_KeepComposeSlot(CompositorVulkan* vk, uint32 slot)
 {
 	vk->slotInFlight[slot] = false;
+	// #5548, fix 5: the shared images it read stay held
+	_ShareSlotKept(slot);
 	fKeptCopies.insert(fKeptCopies.end(), fSlotCopies[slot].begin(),
 		fSlotCopies[slot].end());
 	fSlotCopies[slot].clear();
@@ -3507,16 +3530,21 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	// is reused on the next-but-one frame.
 	bool asyncScanout = result == VK_SUCCESS && fFrontByVulkan && !exclusive
 		&& !compare && !fOnLavapipe && vk->timestamps == VK_NULL_HANDLE
-		&& !fFrameAnimating && shares.CountItems() == 0;
+		&& !fFrameAnimating;
 	if (asyncScanout) {
 		uint32 slot = vk->frameSlot;
 		// 6 Dec 2026 (audit 1.8): with the shadow masks, the glass caches
 		// and the outline mask the frame reads
 		_HoldFrame(vk, slot, layers, signals);
+		// #5548, fix 5: and the shared images it reads, until its fence
+		_ShareMarkSlot(shares, slot);
 		atomic_set(&fAsyncInFlight, 1);
 		bigtime_t took = system_time() - started;
 		if (fSampleCount < (int32)(sizeof(fSamples) / sizeof(fSamples[0])))
 			fSamples[fSampleCount++] = took;
+		if (shares.CountItems() > 0 && fShareSampleCount
+				< (int32)(sizeof(fShareSamples) / sizeof(fShareSamples[0])))
+			fShareSamples[fShareSampleCount++] = took;
 		sComposeFrames++;
 		return true;
 	}
@@ -3553,6 +3581,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			// audit 1.8: the effect buffers too
 			size_t signalCount = signals.size();
 			_HoldFrame(vk, slot, layers, signals);
+			_ShareMarkSlot(shares, slot);
 			// audit 1.3: a screen read waits for a frame that writes the
 			// screen's memory, the late one too
 			if (fFrontByVulkan)
@@ -3603,6 +3632,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				_FreeCompareCopies(fSlotCopies[slot]);
 				fSlotCopies[slot].swap(copies);
 				_HoldFrame(vk, slot, layers, signals);
+				_ShareMarkSlot(shares, slot);
 				_KeepComposeSlot(vk, slot);
 				if (forced) {
 					atomic_set(&fGpuBusy, 1);
@@ -3625,6 +3655,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	bigtime_t took = system_time() - started;
 	if (fSampleCount < (int32)(sizeof(fSamples) / sizeof(fSamples[0])))
 		fSamples[fSampleCount++] = took;
+	if (shares.CountItems() > 0 && fShareSampleCount
+			< (int32)(sizeof(fShareSamples) / sizeof(fShareSamples[0])))
+		fShareSamples[fShareSampleCount++] = took;
 	if (!signals.empty())
 		fSkia->ReturnSignals(signals);
 	_TakeStamps();
@@ -4647,17 +4680,35 @@ Compositor::_Report()
 		B_PRIu64 " MB", fWindowBytes / (1024 * 1024),
 		(uint64)atomic_get64((int64*)&fBackBytes) / (1024 * 1024));
 	// #5548: overtaken shared images (presents without v-sync), given back
-	// in the present or later by this thread, and the longest later wait
+	// in the present or later by the retire thread, and the longest later
+	// wait; the presents whose mark had not passed at their frame (per
+	// second); what paced the frames; the compose time with a shared view
 	{
 		BAutolock _(fShareLock);
-		if (fShareRetireNow > 0 || fShareRetireLater > 0) {
+		bigtime_t seconds = max_c((now - fReportStart) / 1000000, 1);
+		if (fShareRetireNow > 0 || fShareRetireLater > 0
+			|| fShareNotReady > 0) {
 			log_line("shared overtaken back at once %" B_PRId64 " later %"
-				B_PRId64 " max wait %" B_PRId64 " us", fShareRetireNow,
-				fShareRetireLater, fShareRetireMax);
+				B_PRId64 " max wait %" B_PRId64 " us, not ready at a frame %"
+				B_PRId64 " per s", fShareRetireNow, fShareRetireLater,
+				fShareRetireMax, fShareNotReady / seconds);
 		}
 		fShareRetireNow = 0;
 		fShareRetireLater = 0;
 		fShareRetireMax = 0;
+		fShareNotReady = 0;
+	}
+	log_line("compose paced by retrace %" B_PRId64 " clock %" B_PRId64,
+		fPacedRetrace, fPacedClock);
+	fPacedRetrace = 0;
+	fPacedClock = 0;
+	if (fShareSampleCount > 0) {
+		sort_samples(fShareSamples, fShareSampleCount);
+		log_line("compose with shared views median %" B_PRId64 " us p95 %"
+			B_PRId64 " us frames %" B_PRId32,
+			fShareSamples[fShareSampleCount / 2],
+			fShareSamples[fShareSampleCount * 95 / 100], fShareSampleCount);
+		fShareSampleCount = 0;
 	}
 
 	fSampleCount = 0;

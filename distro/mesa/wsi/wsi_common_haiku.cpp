@@ -59,6 +59,7 @@
 #include <AppMisc.h>
 #include <AppServerLink.h>
 #include <ServerProtocol.h>
+#include <R5ServerProtocol.h>
 
 #include <OS.h>
 #include <syslog.h>
@@ -200,6 +201,14 @@ struct r5_swapchain {
 	bool async;
 	sem_id refused_sem;
 	bool refused;
+	/* #5548 (AS_R5_SHARE_WAKE): app_server releases wake_sem after every
+	 * image semaphore of this chain, so an acquire waits for whichever
+	 * image comes back first, and changed_sem once the view's size stops
+	 * matching the images, so a present needs no window lock. -1 with an
+	 * older app_server: the acquire waits on the oldest image and the
+	 * present reads the size under the window lock, as before. */
+	sem_id wake_sem;
+	sem_id changed_sem;
 	/* gpu_debug (#5548): acquires that had to wait, the longest and the
 	 * total wait, per report (syslog every 10 s). */
 	uint32_t acquire_waits;
@@ -574,12 +583,6 @@ r5_check_refused(struct r5_swapchain *chain)
 	return true;
 }
 
-/* #5548: without v-sync the acquire looks at every image this often while
- * it waits. app_server gives back an overtaken image once the copy into it
- * is done, which need not be the oldest image; waiting a whole refresh on
- * the oldest held a program to two frames per refresh. */
-#define R5_SHARE_POLL 1000
-
 /* gpu_debug (#5548): an acquire that waited this long. chain->mu held. */
 static void
 r5_acquire_waited(struct r5_swapchain *chain, bigtime_t waited)
@@ -594,11 +597,12 @@ r5_acquire_waited(struct r5_swapchain *chain, bigtime_t waited)
 	if (now - chain->acquire_report < 10000000)
 		return;
 	syslog(LOG_INFO, "r5 wsi: acquire waits %u, average %lld us, max %lld us"
-		" (%s, %u images)", chain->acquire_waits,
+		" (%s, wake %s, %u images)", chain->acquire_waits,
 		(long long)(chain->acquire_wait_total / chain->acquire_waits),
 		(long long)chain->acquire_wait_max,
 		chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR
-			? "fifo" : "no v-sync", chain->base.image_count);
+			? "fifo" : "no v-sync", chain->wake_sem >= 0 ? "any" : "oldest",
+		chain->base.image_count);
 	chain->acquire_waits = 0;
 	chain->acquire_wait_total = 0;
 	chain->acquire_wait_max = 0;
@@ -631,6 +635,14 @@ r5_acquire_shared(struct r5_swapchain *chain,
 			pthread_mutex_unlock(&chain->mu);
 			return VK_ERROR_OUT_OF_DATE_KHR;
 		}
+		/* #5548: what the wake semaphore counted so far is seen by the
+		 * look at every image below; app_server releases an image's own
+		 * semaphore before the wake semaphore. */
+		if (chain->wake_sem >= 0) {
+			int32 woken = 0;
+			if (get_sem_count(chain->wake_sem, &woken) == B_OK && woken > 0)
+				acquire_sem_etc(chain->wake_sem, woken, B_RELATIVE_TIMEOUT, 0);
+		}
 		uint32_t count = chain->base.image_count;
 		uint32_t start = chain->next_image;
 		for (uint32_t n = 0; n < count; n++) {
@@ -648,9 +660,9 @@ r5_acquire_shared(struct r5_swapchain *chain,
 		 * pending place, which is not always the oldest one (a pending
 		 * image that is overtaken goes back once its copy is done). So
 		 * every image it holds is tried without waiting first; only then
-		 * is the oldest waited on, for at most one refresh period (with
-		 * v-sync) or R5_SHARE_POLL (without, #5548), and all are tried
-		 * again. */
+		 * is the wake semaphore (#5548), or with an older app_server the
+		 * oldest image, waited on for at most one refresh period, and all
+		 * are tried again. */
 		struct r5_image *oldest = NULL;
 		bool freed = false;
 		for (uint32_t i = 0; i < count; i++) {
@@ -674,11 +686,9 @@ r5_acquire_shared(struct r5_swapchain *chain,
 			pthread_mutex_unlock(&chain->mu);
 			return VK_TIMEOUT;
 		}
-		sem_id sem = oldest->free_sem;
+		bool wake = chain->wake_sem >= 0;
+		sem_id sem = wake ? chain->wake_sem : oldest->free_sem;
 		bigtime_t slice = chain->refresh > 0 ? chain->refresh : 16667;
-		if (chain->base.present_mode != VK_PRESENT_MODE_FIFO_KHR
-			&& slice > R5_SHARE_POLL)
-			slice = R5_SHARE_POLL;
 		if (waitStart == 0)
 			waitStart = system_time();
 		if (!forever) {
@@ -703,7 +713,9 @@ r5_acquire_shared(struct r5_swapchain *chain,
 		if (chain->lost)
 			continue;
 		if (got == B_OK) {
-			oldest->with_server = false;
+			/* the wake semaphore: look at every image again */
+			if (!wake)
+				oldest->with_server = false;
 			continue;
 		}
 		if (got == B_TIMED_OUT || got == B_WOULD_BLOCK
@@ -848,24 +860,38 @@ r5_present_shared(struct r5_swapchain *chain, uint32_t image_index)
 	}
 
 	BWindow *window = NULL;
-	if (!r5_lock_window(surface, chain->refresh, &window)) {
-		if (!surface->window.IsValid()) {
-			pthread_mutex_lock(&chain->mu);
-			chain->lost = true;
-			pthread_mutex_unlock(&chain->mu);
+	bool fifo = chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR;
+	bool mismatch = false;
+	/* #5548, fix 4: app_server tells a new view size on changed_sem, so
+	 * the window is locked only with an older app_server, or once for
+	 * FIFO to find the window's screen. queue_present checked that the
+	 * window is still there; a share that app_server ended is refused. */
+	if (chain->changed_sem >= 0
+		&& !(fifo && chain->screen == NULL && !chain->retrace_failed)) {
+		if (acquire_sem_etc(chain->changed_sem, 1, B_RELATIVE_TIMEOUT, 0)
+				== B_OK)
+			mismatch = true;
+	} else {
+		if (!r5_lock_window(surface, chain->refresh, &window)) {
+			if (!surface->window.IsValid()) {
+				pthread_mutex_lock(&chain->mu);
+				chain->lost = true;
+				pthread_mutex_unlock(&chain->mu);
+				r5_release_image(chain, image_index);
+				return VK_ERROR_SURFACE_LOST_KHR;
+			}
 			r5_release_image(chain, image_index);
-			return VK_ERROR_SURFACE_LOST_KHR;
+			return VK_SUCCESS;
 		}
-		r5_release_image(chain, image_index);
-		return VK_SUCCESS;
+		BRect bounds = surface->view->Bounds();
+		uint32_t live_w = (uint32_t)(bounds.IntegerWidth() + 1);
+		uint32_t live_h = (uint32_t)(bounds.IntegerHeight() + 1);
+		mismatch = live_w != chain->width || live_h != chain->height;
+		/* WaitForRetrace can need the window thread. Do not hold its
+		 * lock. */
+		window->Unlock();
 	}
-	BRect bounds = surface->view->Bounds();
-	uint32_t live_w = (uint32_t)(bounds.IntegerWidth() + 1);
-	uint32_t live_h = (uint32_t)(bounds.IntegerHeight() + 1);
-	bool mismatch = live_w != chain->width || live_h != chain->height;
-	/* WaitForRetrace can need the window thread. Do not hold its lock. */
-	window->Unlock();
-	if (chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR)
+	if (fifo)
 		r5_fifo_wait(chain, window);
 
 	status_t code = B_ERROR;
@@ -1104,6 +1130,14 @@ r5_swapchain_destroy(struct wsi_swapchain *wsi_chain,
 		delete_sem(chain->refused_sem);
 		chain->refused_sem = -1;
 	}
+	if (chain->shared && chain->wake_sem >= 0) {
+		delete_sem(chain->wake_sem);
+		chain->wake_sem = -1;
+	}
+	if (chain->shared && chain->changed_sem >= 0) {
+		delete_sem(chain->changed_sem);
+		chain->changed_sem = -1;
+	}
 	if (chain->shared) {
 		pthread_mutex_lock(&chain->mu);
 		while (chain->waiters > 0)
@@ -1221,6 +1255,8 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 	for (uint32_t i = 0; i < count; i++)
 		chain->images[i].free_sem = -1;
 	chain->refused_sem = -1;
+	chain->wake_sem = -1;
+	chain->changed_sem = -1;
 
 	chain->surface = surface;
 	chain->width = info->imageExtent.width;
@@ -1313,6 +1349,33 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 			delete_sem(chain->refused_sem);
 			chain->refused_sem = -1;
 		}
+	}
+	/* #5548: wake on any image that comes back, and the view's size
+	 * without the window lock. An older app_server answers B_ERROR. */
+	chain->wake_sem = create_sem(0, "r5 wsi wake");
+	chain->changed_sem = create_sem(0, "r5 wsi changed");
+	if (chain->wake_sem >= 0 && chain->changed_sem >= 0) {
+		BPrivate::AppServerLink link;
+		link.StartMessage(AS_R5_SHARE_WAKE);
+		link.Attach<int32>(chain->view_token);
+		link.Attach<int32>(chain->share_id);
+		link.Attach<int32>(chain->wake_sem);
+		link.Attach<int32>(chain->changed_sem);
+		int32 wakeCode = B_ERROR;
+		if (link.FlushWithReply(wakeCode) != B_OK)
+			wakeCode = B_ERROR;
+		if (wakeCode != B_OK) {
+			delete_sem(chain->wake_sem);
+			chain->wake_sem = -1;
+		}
+	}
+	if (chain->wake_sem < 0 && chain->changed_sem >= 0) {
+		delete_sem(chain->changed_sem);
+		chain->changed_sem = -1;
+	}
+	if (chain->wake_sem >= 0 && chain->changed_sem < 0) {
+		delete_sem(chain->wake_sem);
+		chain->wake_sem = -1;
 	}
 	*out = &chain->base;
 	return VK_SUCCESS;
