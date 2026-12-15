@@ -101,10 +101,12 @@ while :; do
 				answer closed "$closed"
 				;;
 			*"godot-e1: ask frame "*)
-				# BWindow::Frame(): "BRect(l:600.0, t:150.0, ...)" -> "600 150".
+				# hey prints "BRect(600.0, 150.0, 899.0, 349.0)"; older
+				# builds label the fields ("BRect(l:600.0, t:150.0, ...)").
+				# Both give "600 150".
 				name="${line#*ask frame }"
 				rect=$(hey "$GAME" get Frame of Window "$name" 2>&1)
-				place=$(echo "$rect" | sed -n 's/.*l:\([-0-9]*\)[.0-9]*, t:\([-0-9]*\).*/\1 \2/p')
+				place=$(echo "$rect" | sed -n 's/.*BRect(\(l:\)\{0,1\}\([-0-9]*\)[.0-9]*, *\(t:\)\{0,1\}\([-0-9]*\).*/\2 \4/p')
 				answer frame "${place:-none ($(echo "$rect" | tr '\n' ' '))}"
 				;;
 			*"godot-e1: ask tracker-has "*)
