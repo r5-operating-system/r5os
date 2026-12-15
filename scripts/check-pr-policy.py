@@ -95,24 +95,45 @@ Checks:
 	                heading or a bold line. Without PR_BODY it is skipped.
 
 Review rules (docs/REVIEW-RULES.md; the rule number is in each message).
-They look at the lines a pull request adds to R5's and Haiku's C and C++
-under distro/, like haiku-style, and only warn, except review-generated-line:
-	review-assign-in-condition  R12  if ((x = f()) ...) or while (...)
-	review-null-before-delete   R13  if (p != NULL) delete p; / free(p);
+All warn, except review-generated-line. The per-line rules look at the lines
+a pull request adds to R5's and Haiku's C and C++ under distro/, like
+haiku-style:
+	review-assign-in-condition  R12  an assignment in an if condition:
+	                                 if ((x = f()) ...) or if (x = f());
+	                                 while conditions are left to the reviewer
+	review-null-before-delete   R13  if (p), if (p != NULL) or != nullptr
+	                                 whose only statement is delete p or
+	                                 free(p) (same line, next line or in
+	                                 braces), with no else
 	review-return-parens        R14  return (value);
 	review-dead-code            R10  #if 0, a commented-out print or statement
-	review-compare-result       R15  if (!strcmp(...)): compare explicitly
+	review-compare-result       R15  strcmp() and friends used as a boolean
+	                                 in an if or while: !strcmp(...), also
+	                                 after && or ||, or no comparison after
+	                                 the call (on its line or the next)
 	review-bautolock            R16  BAutolock instead of AutoLock
-	review-kernel-stack         R7   a local array of 512 bytes or more in
-	                                 kernel code (a path with /kernel/)
-	review-new-file-license     R2   a new R5 file that is not MIT
-	review-pr-size              R1   more than 1000 changed lines a reviewer
-	                                 reads (third_party, firmware, catalogs,
-	                                 packages and tracker do not count)
+	review-kernel-stack         R7   a local array of 512 bytes or more in a
+	                                 function body of kernel code (a path
+	                                 with /kernel/, not a header; not a
+	                                 struct, class or union member, not fName)
+The others look at the whole pull request:
+	review-new-file-license     R2   a new file of R5's own, of any type,
+	                                 under a licence other than MIT (not under
+	                                 third_party, not a copy of a Haiku file,
+	                                 not with third-party-import or
+	                                 upstream-merge)
+	review-pr-size              R1   more than 1000 changed lines (added plus
+	                                 removed) that a reviewer reads
+	                                 (third_party, fonts, firmware, catalogs,
+	                                 packages, spelling and tracker do not
+	                                 count)
 	review-pr-title             R3   the title (PR_TITLE) is not
 	                                 "Area - what the user gets"
-	review-generated-line       R4   FAIL: a "Generated with Claude Code"
-	                                 line in the body or a commit message
+	review-generated-line       R4   FAIL: a "Generated with/by Claude Code"
+	                                 attribution line in the body or a commit
+	                                 message (not in a quote, a list item or a
+	                                 code block; commits are skipped under
+	                                 third-party-import and upstream-merge)
 
 The labels third-party-import and upstream-merge also skip haiku-style and
 indent-tabs: those lines are someone else's.
@@ -127,6 +148,7 @@ git error.
 from __future__ import annotations
 
 import argparse
+import ast
 import fnmatch
 import hashlib
 import importlib.util
@@ -1560,10 +1582,10 @@ def check_tested_section(report: Report, body: str | None) -> None:
 # #pragma mark - review rules
 
 
-# Review rules a script can check (docs/REVIEW-RULES.md). They look only at
-# the lines a pull request adds to R5's and Haiku's C and C++ under distro/,
-# like haiku-style. All are warnings, except review-generated-line, which
-# matches one exact owner rule. The rule numbers are those of
+# Review rules a script can check (docs/REVIEW-RULES.md). The per-line rules
+# look only at the lines a pull request adds to R5's and Haiku's C and C++
+# under distro/, like haiku-style. All are warnings, except
+# review-generated-line, the owner's rule. The rule numbers are those of
 # docs/REVIEW-RULES.md.
 REVIEW_CHECKS = (
 	"review-assign-in-condition", "review-null-before-delete",
@@ -1572,30 +1594,62 @@ REVIEW_CHECKS = (
 	"review-pr-size", "review-pr-title", "review-generated-line",
 )
 REVIEW_FILE_CHECKS = REVIEW_CHECKS[:7]
+# A name, a member or an element: a, a.b, a->b, a[i]. ">" only as part of
+# "->", so "a >= b" is a comparison, not a name.
+LVALUE = r"[A-Za-z_](?:[\w.\[\]]|->)*"
+# R12 checks if conditions only: an assignment inside a while condition
+# ("while ((c = getc(f)) != EOF)") is a common idiom that Haiku's
+# guidelines only advise against, so the reviewer judges it.
 ASSIGN_IN_CONDITION_RE = re.compile(
-	r"\b(if|while)\s*\(\s*\(\s*[A-Za-z_][\w.\->\[\]]*\s*=(?!=)")
+	rf"\bif\s*\(\s*\(?\s*{LVALUE}\s*=(?!=)")
+# R13: "if (p)", "if (p != NULL)" or "if (p != nullptr)", alone, with the
+# statement on the same line, or with a brace.
 NULL_CHECK_RE = re.compile(
-	r"^\s*if\s*\(\s*([A-Za-z_][\w.\->]*)\s*(!=\s*NULL\s*)?\)\s*$")
+	rf"^\s*if\s*\(\s*({LVALUE})\s*(?:!=\s*(?:NULL|nullptr)\s*)?\)\s*"
+	r"(\{\s*)?(?P<rest>.*)$")
+RELEASE_RE = r"(?:delete(?:\s*\[\s*\])?\s+{0}|free\s*\(\s*{0}\s*\))\s*;\s*$"
 RETURN_RE = re.compile(r"^\s*return\s*\(")
 DEAD_IF0_RE = re.compile(r"^\s*#\s*if\s+0\b")
 DEAD_PRINT_RE = re.compile(
 	r"^\s*//\s*(printf|fprintf|dprintf|syslog|TRACE|PRINT|debug_printf)\s*\(")
 DEAD_STATEMENT_RE = re.compile(
 	r"^\s*//\s*[A-Za-z_][\w.\->:\[\]]*\s*(\(.*\)|[+\-*/|&]?=\s*[^=].*)\s*;\s*$")
-COMPARE_RESULT_RE = re.compile(
-	r"\b(if|while)\s*\(\s*!?\s*(strcmp|strncmp|strcasecmp|strncasecmp|"
-	r"memcmp)\s*\(")
+COMPARE_FUNCTIONS_RE = re.compile(
+	r"\b(strcmp|strncmp|strcasecmp|strncasecmp|memcmp)\s*\(")
+CONDITION_RE = re.compile(r"\b(if|while)\s*\(")
 BAUTOLOCK_RE = re.compile(r"\bBAutolock\b")
+# R7: a local array in a function body. The type may be several words
+# ("unsigned long", "struct foo") and the name may have stars before it.
 STACK_ARRAY_RE = re.compile(
-	r"^\t+(?!static\b|extern\b|return\b|typedef\b|delete\b)"
-	r"(?:const\s+)?(char|uint8|int8|uint8_t|int8_t|unsigned\s+char|"
-	r"uchar|[A-Za-z_]\w*)\s*\**\s+[A-Za-z_]\w*\s*\[\s*([^\]]+?)\s*\]"
-	r"\s*(=.*)?;")
-BYTE_TYPES = {"char", "uint8", "int8", "uint8_t", "int8_t", "unsigned char",
-	"uchar"}
+	r"^\s+(?!static\b|extern\b|return\b|typedef\b|delete\b|case\b|goto\b)"
+	r"(?:const\s+|volatile\s+)*"
+	r"(?P<type>(?:(?:struct|union|enum)\s+)?(?:(?:unsigned|signed)\s+)?"
+	r"(?:long\s+)?[A-Za-z_]\w*)"
+	r"(?P<stars>(?:\s*\*)+\s*|\s+)(?:const\s+)?"
+	r"(?P<name>[A-Za-z_]\w*)\s*\[\s*(?P<size>[^\]]+?)\s*\]"
+	r"(?:\s*\[\s*(?P<size2>[^\]]+?)\s*\])?\s*(=.*)?;")
+# Bytes per element of the common types; an unknown type (a struct) counts
+# as 4, so the size given is a lower bound.
+TYPE_SIZES = {
+	"char": 1, "signed char": 1, "unsigned char": 1, "uchar": 1, "bool": 1,
+	"int8": 1, "uint8": 1, "int8_t": 1, "uint8_t": 1,
+	"short": 2, "unsigned short": 2, "int16": 2, "uint16": 2, "int16_t": 2,
+	"uint16_t": 2, "wchar_t": 4,
+	"int": 4, "unsigned": 4, "unsigned int": 4, "signed int": 4, "uint": 4,
+	"int32": 4, "uint32": 4, "int32_t": 4, "uint32_t": 4, "float": 4,
+	"status_t": 4, "port_id": 4, "team_id": 4, "thread_id": 4, "area_id": 4,
+	"sem_id": 4, "dev_t": 4, "mode_t": 4, "uid_t": 4, "gid_t": 4,
+	"long": 8, "unsigned long": 8, "long long": 8, "unsigned long long": 8,
+	"int64": 8, "uint64": 8, "int64_t": 8, "uint64_t": 8, "double": 8,
+	"size_t": 8, "ssize_t": 8, "off_t": 8, "ino_t": 8, "addr_t": 8,
+	"phys_addr_t": 8, "generic_addr_t": 8, "bigtime_t": 8, "intptr_t": 8,
+	"uintptr_t": 8, "iovec": 16, "generic_io_vec": 16, "physical_entry": 16,
+}
+POINTER_SIZE = 8
 # Haiku constants that are large enough to matter on a kernel stack.
 LARGE_SIZE_NAMES = {"B_PAGE_SIZE": 4096, "PAGE_SIZE": 4096,
-	"B_PATH_NAME_LENGTH": 1024, "PATH_MAX": 1024, "MAXPATHLEN": 1024}
+	"B_PATH_NAME_LENGTH": 1024, "PATH_MAX": 1024, "MAXPATHLEN": 1024,
+	"B_FILE_NAME_LENGTH": 256, "NAME_MAX": 256, "B_OS_NAME_LENGTH": 32}
 KERNEL_STACK_LIMIT = 512
 PR_SIZE_NOTE = 400
 PR_SIZE_WARN = 1000
@@ -1603,32 +1657,196 @@ PR_SIZE_WARN = 1000
 # generated tables and package lists.
 PR_SIZE_SKIP = ("distro/third_party/", "distro/fonts/", "distro/firmware/",
 	"distro/catalogs/", "distro/packages/", "tracker/", "distro/spelling/")
-PR_TITLE_RE = re.compile(r"^[A-Z0-9][^\n]{0,40}? - \S")
-# The attribution line on a line of its own ("\U0001f916 Generated with
-# [Claude Code](...)"), not the words quoted inside a sentence.
+# "Area - what the user gets": an area of up to 40 characters (an app name
+# such as "urlwrapper" may be lower case), then a hyphen, en or em dash.
+PR_TITLE_RE = re.compile(r"^[A-Za-z0-9][^\n]{0,40}? [-\u2013\u2014] \S")
+# R4: the attribution line on a line of its own: "Generated with Claude
+# Code", "Generated by [Claude Code](...)", with any spacing, an optional
+# robot emoji or other marks before it and a short suffix after it. Quoted
+# lines, list items and fenced code blocks are removed first
+# (generated_line_text()), so quoting the rule is not the line itself.
 GENERATED_LINE_RE = re.compile(
-	r"^[^\w\n]*Generated with \[?Claude Code\]?(\([^)\n]*\))?[\s.]*$",
+	r"^[^\w\n]*Generated\s+(?:with|by)\s+\[?\s*Claude\s+Code\b\s*\]?"
+	r"(?:\([^)\n]*\))?[^\n]{0,40}$"
+	r"|^\s*\U0001f916[^\n]*\bClaude\b[^\n]*$",
 	re.IGNORECASE | re.MULTILINE)
 SPDX_ID_RE = re.compile(r"SPDX-License-Identifier:\s*([^\s*/]+)")
 
 
-def compare_result_unchecked(code: str) -> bool:
-	"""An if or while that uses strcmp() and friends as a boolean: the call
-	is not followed by a comparison. A call that does not close on this
-	line passes."""
-	for match in COMPARE_RESULT_RE.finditer(code):
+def record_lines(masked: list[str]) -> list[bool]:
+	"""For each line: is its start inside the body of a struct, class or
+	union (a member declaration), and not inside a function body?
+
+	A brace opens a record when the text before it, back to the previous
+	";", "{" or "}", names struct, class or union and has no "(" or "=";
+	it opens code when that text ends in ")" (a function or a condition),
+	else, do or try, or when it is already inside code."""
+	result = []
+	stack: list[str] = []
+	header = ""
+	for line in masked:
+		result.append(bool(stack) and stack[-1] == "record")
+		for ch in line:
+			if ch == "{":
+				text = header.strip()
+				inside_code = "code" in stack
+				if re.search(r"\b(struct|class|union)\b", text) \
+						and "(" not in text and "=" not in text:
+					kind = "record"
+				elif re.search(r"(\)|\belse|\bdo|\btry)\s*(const\b\s*)?"
+						r"(noexcept\b\s*)?(override\b\s*)?$", text) \
+						or (inside_code and "=" not in text):
+					kind = "code"
+				else:
+					kind = "other"
+				stack.append(kind)
+				header = ""
+			elif ch == "}":
+				if stack:
+					stack.pop()
+				header = ""
+			elif ch == ";":
+				header = ""
+			else:
+				header += ch
+		header += " "
+	return result
+
+
+def small_arithmetic(text: str) -> int | None:
+	"""The value of an array length such as "1024 + 1" or "(4 * 256)":
+	integers with +, - and *, nothing else."""
+	try:
+		tree = ast.parse(text.strip(), mode="eval")
+	except SyntaxError:
+		return None
+
+	def value(node):
+		if isinstance(node, ast.Constant) and isinstance(node.value, int) \
+				and not isinstance(node.value, bool):
+			return node.value
+		if isinstance(node, ast.BinOp) \
+				and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
+			left, right = value(node.left), value(node.right)
+			if left is None or right is None:
+				return None
+			if isinstance(node.op, ast.Add):
+				return left + right
+			if isinstance(node.op, ast.Sub):
+				return left - right
+			return left * right
+		return None
+
+	return value(tree.body)
+
+
+def array_bytes(match: "re.Match") -> int | None:
+	"""The size of the array a STACK_ARRAY_RE match declares, or None when
+	its length is not a number or a known constant."""
+	def length(text: str | None) -> int | None:
+		if text is None:
+			return 1
+		for name, value in LARGE_SIZE_NAMES.items():
+			text = re.sub(rf"\b{name}\b", str(value), text)
+		return small_arithmetic(text)
+
+	first, second = length(match.group("size")), length(match.group("size2"))
+	if first is None or second is None:
+		return None
+	if "*" in match.group("stars"):
+		element = POINTER_SIZE
+	else:
+		type_name = re.sub(r"\s+", " ", match.group("type"))
+		element = TYPE_SIZES.get(type_name, 4)
+	return first * second * element
+
+
+def compare_result_unchecked(lines: list[str], index: int) -> bool:
+	"""A strcmp() and friends on lines[index] used as a boolean in an if or
+	while: negated ("!strcmp(...)", also after && or ||), or not followed by
+	a comparison. Haiku breaks a long condition before the operator, so
+	when nothing follows the call on its line the next line counts."""
+	code = lines[index]
+	condition = CONDITION_RE.search(code)
+	# A condition broken over lines: this line starts with && or ||
+	# (Haiku's way), or the line before ends with one.
+	continuation = condition is None and (
+		re.match(r"^\s*(&&|\|\|)", code) is not None
+		or (index > 0 and re.search(r"(&&|\|\|)\s*$", lines[index - 1])
+			is not None))
+	if condition is None and not continuation:
+		return False
+	start = condition.end() if condition else 0
+	for match in COMPARE_FUNCTIONS_RE.finditer(code, start):
+		before = code[:match.start()].rstrip()
+		if before.endswith("!"):
+			return True
+		if not re.search(r"(\(|&&|\|\|)$", before):
+			continue
 		depth = 0
-		for index in range(match.end() - 1, len(code)):
-			if code[index] == "(":
+		rest = None
+		for i in range(match.end() - 1, len(code)):
+			if code[i] == "(":
 				depth += 1
-			elif code[index] == ")":
+			elif code[i] == ")":
 				depth -= 1
 				if depth == 0:
-					rest = code[index + 1:].lstrip()
-					if not re.match(r"(==|!=|<|>)", rest):
-						return True
+					rest = code[i + 1:].strip()
 					break
+		if rest is None:
+			continue
+		if rest == "" and index + 1 < len(lines):
+			rest = lines[index + 1].strip()
+		if not re.match(r"(==|!=|<|>)", rest):
+			return True
 	return False
+
+
+def null_before_release(masked: list[str], index: int) -> bool:
+	"""R13 at masked[index]: "if (p)" or "if (p != NULL)" (or nullptr) whose
+	only statement deletes or frees p, with no else after it. Three forms:
+	the statement on the same line, on the next line, or in braces."""
+	match = NULL_CHECK_RE.match(masked[index])
+	if match is None:
+		return False
+	release = re.compile(RELEASE_RE.format(re.escape(match.group(1))))
+	brace = match.group(2) is not None
+	rest = match.group("rest").strip()
+
+	def next_code(i: int) -> tuple[int, str]:
+		while i < len(masked) and masked[i].strip() == "":
+			i += 1
+		return i, masked[i].strip() if i < len(masked) else ""
+
+	if brace:
+		if rest:
+			# "if (p) { delete p; }" on one line
+			one = re.fullmatch(r"(.*?)\}\s*(.*)", rest)
+			if one is None or not release.match(one.group(1).strip()) \
+					or one.group(2).startswith("else"):
+				return False
+			i, after = next_code(index + 1)
+			return not after.startswith("else")
+		i, statement = next_code(index + 1)
+		if not release.match(statement):
+			return False
+		i, closing = next_code(i + 1)
+		if not closing.startswith("}"):
+			return False
+		if closing[1:].strip().startswith("else"):
+			return False
+		i, after = next_code(i + 1)
+		return not after.startswith("else")
+	if rest:
+		if not release.match(rest):
+			return False
+		i, after = next_code(index + 1)
+		return not after.startswith("else")
+	i, statement = next_code(index + 1)
+	if not release.match(statement):
+		return False
+	i, after = next_code(i + 1)
+	return not after.startswith("else")
 
 
 def review_rule_findings(path: str, text: str, added: set[int]) \
@@ -1637,7 +1855,10 @@ def review_rule_findings(path: str, text: str, added: set[int]) \
 	found = []
 	lines = text.split("\n")
 	masked = mask_comments_and_strings(text).split("\n")
-	kernel = "/kernel/" in path
+	# R7 only for kernel code, and not in headers: a header declares types,
+	# whose arrays are per-object buffers, not stack.
+	stack_rule = "/kernel/" in path and not path.endswith((".h", ".hpp", ".hh"))
+	members = record_lines(masked) if stack_rule else []
 
 	def add(check, number, message):
 		found.append((check, number, message))
@@ -1650,18 +1871,13 @@ def review_rule_findings(path: str, text: str, added: set[int]) \
 
 		if ASSIGN_IN_CONDITION_RE.search(code):
 			add("review-assign-in-condition", number, "R12: assignment inside "
-				"an if or while condition; assign on its own line first "
-				"(Haiku coding guidelines)")
+				"an if condition; assign on its own line first (Haiku coding "
+				"guidelines)")
 
-		match = NULL_CHECK_RE.match(code)
-		if match and number < len(lines):
-			name = re.escape(match.group(1))
-			following = masked[number] if number < len(masked) else ""
-			if re.match(rf"^\s*(delete(\s*\[\s*\])?\s+{name}\s*;|"
-					rf"free\s*\(\s*{name}\s*\)\s*;)", following):
-				add("review-null-before-delete", number, "R13: delete and "
-					"free() accept NULL; drop the check (Haiku coding "
-					"guidelines)")
+		if null_before_release(masked, number - 1):
+			add("review-null-before-delete", number, "R13: delete and "
+				"free() accept NULL; drop the check (Haiku coding "
+				"guidelines)")
 
 		if RETURN_RE.match(code):
 			stripped = code.strip()
@@ -1685,7 +1901,7 @@ def review_rule_findings(path: str, text: str, added: set[int]) \
 			add("review-dead-code", number, "R10: commented-out or #if 0 code; "
 				"remove it, git keeps the history (Haiku coding guidelines)")
 
-		if compare_result_unchecked(code):
+		if compare_result_unchecked(masked, number - 1):
 			add("review-compare-result", number, "R15: compare the result "
 				"explicitly, as in strcmp(a, b) == 0 (Haiku: always use "
 				"boolean conditions)")
@@ -1694,57 +1910,90 @@ def review_rule_findings(path: str, text: str, added: set[int]) \
 			add("review-bautolock", number, "R16: use the AutoLock template, "
 				"not BAutolock (Haiku coding guidelines)")
 
-		if kernel:
+		if stack_rule and not members[number - 1]:
 			match = STACK_ARRAY_RE.match(code)
-			if match:
-				size_text = match.group(2).replace(" ", "")
-				size = None
-				if size_text.isdigit():
-					size = int(size_text)
-				elif size_text in LARGE_SIZE_NAMES:
-					size = LARGE_SIZE_NAMES[size_text]
-				type_name = re.sub(r"\s+", " ", match.group(1))
-				if size is not None and type_name not in BYTE_TYPES:
-					size *= 4
+			# fName is a member by Haiku's naming, also out of a class body.
+			if match and not re.match(r"f[A-Z]", match.group("name")):
+				size = array_bytes(match)
 				if size is not None and size >= KERNEL_STACK_LIMIT:
-					add("review-kernel-stack", number, f"R7: about {size} "
+					add("review-kernel-stack", number, f"R7: at least {size} "
 						"bytes on the kernel stack; allocate it, or use a "
 						"static or per-object buffer (kernel stacks are small)")
 	return found
 
 
-def check_review_rules(report: Report, path: str, text: str, added: set[int],
-		new_file: bool) -> None:
+def check_review_rules(report: Report, path: str, text: str,
+		added: set[int]) -> None:
 	for name in REVIEW_FILE_CHECKS:
 		report.count(name)
 	for check, number, message in review_rule_findings(path, text, added):
 		report.add("WARN", check, path, number, message)
-	if new_file:
-		report.count("review-new-file-license")
-		match = SPDX_ID_RE.search("\n".join(text.split("\n")[:HEADER_LINES]))
-		if match and match.group(1) != "MIT":
-			report.add("WARN", "review-new-file-license", path, 1,
-				f"R2: new R5 file under {match.group(1)}; new R5 code is MIT "
-				"(AGENTS.md, Licensing). Fine for code taken from elsewhere: "
-				"say so in the pull request")
+
+
+def check_new_file_license(report: Report, path: str, lines: list[str]) -> None:
+	"""R2: a new file of R5's own (not under third_party, not a copy, no
+	third-party-import label) is MIT, whatever its type."""
+	report.count("review-new-file-license")
+	match = SPDX_ID_RE.search("\n".join(lines[:HEADER_LINES]))
+	if match and match.group(1) != "MIT":
+		report.add("WARN", "review-new-file-license", path, 1,
+			f"R2: new file under {match.group(1)}; new R5 code is MIT "
+			"(AGENTS.md, Licensing). Fine for code taken from elsewhere: say "
+			"so in the pull request, or use the label third-party-import")
+
+
+def changed_line_counts(merge_base: str, head: str) -> dict[str, int]:
+	"""Added plus deleted lines per path; binary files are left out."""
+	out = git("diff", "--numstat", "-z", "--no-renames", "--no-color",
+		"--ignore-cr-at-eol", merge_base, head)
+	counts = {}
+	for entry in out.decode("utf-8", "surrogateescape").split("\0"):
+		fields = entry.split("\t")
+		if len(fields) == 3 and fields[0] != "-":
+			counts[fields[2]] = int(fields[0]) + int(fields[1])
+	return counts
+
+
+def generated_line_text(text: str) -> str:
+	"""The text R4 looks at: without fenced code blocks, quoted lines
+	("> ...") and list items ("- ...", "* ...", "1. ..."), where the words
+	are quoted, not written as the attribution line."""
+	kept = []
+	fence = None
+	for line in text.split("\n"):
+		stripped = line.strip()
+		marker = re.match(r"(`{3,}|~{3,})", stripped)
+		if fence is not None:
+			if marker and marker.group(1)[0] == fence[0] \
+					and len(marker.group(1)) >= len(fence):
+				fence = None
+			continue
+		if marker:
+			fence = marker.group(1)
+			continue
+		if re.match(r"(>|[-*+]\s|\d+[.)]\s)", stripped):
+			continue
+		kept.append(line)
+	return "\n".join(kept)
 
 
 def check_pr_shape(report: Report, merge_base: str, head: str,
-		body: str | None, title: str | None) -> None:
+		body: str | None, title: str | None, labels: set[str]) -> None:
 	"""Size, title and the owner's "no Generated with" rule."""
 	report.count("review-pr-size")
 	total = 0
-	for path, count in numstat(merge_base, head, ignore_cr=True).items():
+	for path, count in changed_line_counts(merge_base, head).items():
 		if not path.startswith(PR_SIZE_SKIP + ("haiku/",)):
 			total += count
 	if total > PR_SIZE_WARN:
 		report.add("WARN", "review-pr-size", "pull request", 0,
-			f"R1: {total} changed lines that a reviewer reads (more than "
-			f"{PR_SIZE_WARN}); split it, or say in the body why it cannot be "
-			"split and which parts to read first")
+			f"R1: {total} changed lines (added plus removed) that a reviewer "
+			f"reads (more than {PR_SIZE_WARN}); split it, or say in the body "
+			"why it cannot be split and which parts to read first")
 	elif total > PR_SIZE_NOTE:
-		report.notes.append(f"review-pr-size: {total} changed lines; over "
-			f"{PR_SIZE_NOTE}, the body should say why it is not smaller (R1)")
+		report.notes.append(f"review-pr-size: {total} changed lines (added "
+			f"plus removed); over {PR_SIZE_NOTE}, the body should say why it "
+			"is not smaller (R1)")
 
 	if title is not None:
 		report.count("review-pr-title")
@@ -1755,14 +2004,15 @@ def check_pr_shape(report: Report, merge_base: str, head: str,
 
 	report.count("review-generated-line")
 	texts = [("pull request body", body or "")]
-	texts += [(f"commit {sha[:12]}", message)
-		for sha, _parents, message in pr_commits(merge_base, head)]
+	# Someone else's history is brought in as it is.
+	if not labels & {LABEL_THIRD_PARTY, LABEL_UPSTREAM}:
+		texts += [(f"commit {sha[:12]}", message)
+			for sha, _parents, message in pr_commits(merge_base, head)]
 	for where, text in texts:
-		if GENERATED_LINE_RE.search(text):
+		if GENERATED_LINE_RE.search(generated_line_text(text)):
 			report.add("FAIL", "review-generated-line", where, 0,
 				"R4: remove the \"Generated with Claude Code\" line (owner "
 				"rule, 4 Dec 2026); a Co-Authored-By trailer is fine")
-
 
 def check(base: str, head: str, labels: set[str],
 		body: str | None = None, title: str | None = None) -> Report:
@@ -1816,6 +2066,12 @@ def check(base: str, head: str, labels: set[str],
 			origin = haiku.origin(path, data)
 			copied_from_haiku = origin is not None
 		origin_spec = f"{merge_base}:{origin}" if origin else None
+
+		# R2 (review rule): a new file of R5's own is MIT. Under the
+		# third-party-import label it is someone else's code.
+		if origin is None and change.status == "A" \
+				and not labels & {LABEL_THIRD_PARTY, LABEL_UPSTREAM}:
+			check_new_file_license(report, path, lines)
 
 		# 1. A new file carries an SPDX licence identifier.
 		if origin is None and needs_header(path, data):
@@ -1884,8 +2140,7 @@ def check(base: str, head: str, labels: set[str],
 				report.add("FAIL", "indent-tabs", path, start,
 					f"{where} indented with spaces; Haiku style indents with tabs")
 			# 6. Review rules a script can check (docs/REVIEW-RULES.md).
-			check_review_rules(report, path, decode(data), added,
-				origin is None and change.status == "A")
+			check_review_rules(report, path, decode(data), added)
 
 		# 4. No line-ending rewrite, and git diff --check on the changed lines.
 		report.count("line-endings")
@@ -1913,7 +2168,7 @@ def check(base: str, head: str, labels: set[str],
 	check_snippet_placement(report, blobs, merge_base, head, changes)
 	check_commits(report, merge_base, head)
 	check_tested_section(report, body)
-	check_pr_shape(report, merge_base, head, body, title)
+	check_pr_shape(report, merge_base, head, body, title, labels)
 	blobs.close()
 	return report
 

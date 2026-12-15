@@ -563,13 +563,21 @@ class TestedSection(RepoTest):
 class ReviewRules(unittest.TestCase):
 	"""The review rules on added lines, without a repository."""
 
+	KERNEL = "distro/kernel/src/demo/Demo.cpp"
+
 	def findings(self, path, lines):
 		text = "\n".join(lines) + "\n"
 		return [(check, number) for check, number, _message in
 			policy.review_rule_findings(path, text, set(range(1, len(lines) + 1)))]
 
+	def checks(self, lines, check, path=KERNEL):
+		return [n for c, n in self.findings(path, lines) if c == check]
+
 	def test_each_rule_fires(self):
-		found = self.findings("distro/kernel/src/demo/Demo.cpp", [
+		found = self.findings(self.KERNEL, [
+			"void",
+			"Demo()",
+			"{",
 			"\tchar buffer[4096];",
 			"\tif (fIcon != NULL)",
 			"\t\tdelete fIcon;",
@@ -579,20 +587,24 @@ class ReviewRules(unittest.TestCase):
 			"\tif ((status = Foo()) != B_OK)",
 			"\tif (!strcmp(a, b))",
 			"\tBAutolock locker(fLock);",
+			"}",
 		])
 		self.assertEqual(found, [
-			("review-kernel-stack", 1),
-			("review-null-before-delete", 2),
-			("review-return-parens", 4),
-			("review-dead-code", 5),
-			("review-dead-code", 6),
-			("review-assign-in-condition", 7),
-			("review-compare-result", 8),
-			("review-bautolock", 9),
+			("review-kernel-stack", 4),
+			("review-null-before-delete", 5),
+			("review-return-parens", 7),
+			("review-dead-code", 8),
+			("review-dead-code", 9),
+			("review-assign-in-condition", 10),
+			("review-compare-result", 11),
+			("review-bautolock", 12),
 		])
 
 	def test_good_code_passes(self):
-		self.assertEqual(self.findings("distro/kernel/src/demo/Demo.cpp", [
+		self.assertEqual(self.findings(self.KERNEL, [
+			"void",
+			"Demo()",
+			"{",
 			"\tchar name[64];",
 			"\tdelete fIcon;",
 			"\treturn (a + b) * c;",
@@ -601,23 +613,264 @@ class ReviewRules(unittest.TestCase):
 			"\tif (strcmp(a, b) == 0)",
 			"\tif (status != B_OK)",
 			"\tAutoLocker<BLocker> locker(fLock);",
+			"}",
 		]), [])
 
 	def test_stack_rule_only_in_kernel_code(self):
 		self.assertEqual(self.findings("distro/apps/demo/Demo.cpp",
-			["\tchar buffer[4096];"]), [])
+			["void", "f()", "{", "\tchar buffer[4096];", "}"]), [])
+
+	# R7
+
+	def test_stack_rule_skips_members_and_headers(self):
+		struct = ["struct demo {", "\tchar name[B_PATH_NAME_LENGTH];", "};",
+			"class Demo {", "private:", "\tuint8 fBuffer[4096];", "};"]
+		self.assertEqual(self.checks(struct, "review-kernel-stack"), [])
+		self.assertEqual(self.checks(["void", "f()", "{",
+			"\tchar buffer[4096];", "}"], "review-kernel-stack",
+			"distro/kernel/src/demo/Demo.h"), [])
+		# fName is a member by Haiku's naming, also outside a class body.
+		self.assertEqual(self.checks(["\tuint8 fBuffer[4096];"],
+			"review-kernel-stack"), [])
+		# A struct defined inside a function: its members are not stack.
+		self.assertEqual(self.checks(["void", "f()", "{",
+			"\tstruct entry {", "\t\tchar name[1024];", "\t};", "}"],
+			"review-kernel-stack"), [])
+
+	def test_stack_rule_sizes_types_and_pointers(self):
+		body = ["void", "f()", "{",
+			"\tchar* names[200];",
+			"\tchar *paths[100];",
+			"\tuint64 values[100];",
+			"\tuint16 small[100];",
+			"\tchar path[B_PATH_NAME_LENGTH + 1];",
+			"\tuint32 grid[16][16];",
+			"\tunsigned long words[64];",
+			"\tchar name[B_FILE_NAME_LENGTH];",
+			"}"]
+		self.assertEqual(self.checks(body, "review-kernel-stack"),
+			[4, 5, 6, 8, 9, 10])
+		match = policy.STACK_ARRAY_RE.match("\tchar* names[200];")
+		self.assertEqual(policy.array_bytes(match), 1600)
+		match = policy.STACK_ARRAY_RE.match("\tuint64 values[100];")
+		self.assertEqual(policy.array_bytes(match), 800)
+		self.assertIsNone(policy.small_arithmetic("__import__('os')"))
+		self.assertEqual(policy.small_arithmetic("(4 * 256) + 1"), 1025)
+
+	# R13
+
+	def test_null_check_forms(self):
+		rule = "review-null-before-delete"
+		self.assertEqual(self.checks(["\tif (p != NULL) delete p;", "\tx();"],
+			rule), [1])
+		self.assertEqual(self.checks(["\tif (p) {", "\t\tfree(p);", "\t}",
+			"\tx();"], rule), [1])
+		self.assertEqual(self.checks(["\tif (p != nullptr)", "\t\tdelete[] p;"],
+			rule), [1])
+		self.assertEqual(self.checks(["\tif (fA->b)", "\t\tdelete fA->b;"],
+			rule), [1])
+
+	def test_null_check_with_else_passes(self):
+		rule = "review-null-before-delete"
+		self.assertEqual(self.checks(["\tif (p != NULL)", "\t\tdelete p;",
+			"\telse", "\t\tfoo();"], rule), [])
+		self.assertEqual(self.checks(["\tif (p) {", "\t\tdelete p;",
+			"\t} else", "\t\tfoo();"], rule), [])
+		self.assertEqual(self.checks(["\tif (p != NULL) delete p;",
+			"\telse foo();"], rule), [])
+		# More than the release in the block: the check is needed.
+		self.assertEqual(self.checks(["\tif (p) {", "\t\tdelete p;",
+			"\t\tcount--;", "\t}"], rule), [])
+
+	# R12
+
+	def test_assignment_in_condition(self):
+		rule = "review-assign-in-condition"
+		self.assertEqual(self.checks(["\tif (x = f())"], rule), [1])
+		self.assertEqual(self.checks(["\tif ((x = f()) != B_OK)"], rule), [1])
+		self.assertEqual(self.checks(["\tif ((a>=b) && c)"], rule), [])
+		self.assertEqual(self.checks(["\tif (a->b == c)"], rule), [])
+		self.assertEqual(self.checks(["\tif (a <= b)"], rule), [])
+		# while conditions are left to the reviewer (docs/REVIEW-RULES.md).
+		self.assertEqual(self.checks(["\twhile ((c = getc(f)) != EOF)"],
+			rule), [])
+
+	# R15
+
+	def test_compare_result(self):
+		rule = "review-compare-result"
+		self.assertEqual(self.checks(["\tif (strncmp(a, b, 3)",
+			"\t\t== 0)"], rule), [])
+		self.assertEqual(self.checks(["\tif (a && !strcmp(a, b))"], rule), [1])
+		self.assertEqual(self.checks(["\tif (a || strcmp(a, b))"], rule), [1])
+		self.assertEqual(self.checks(["\tif (a != NULL",
+			"\t\t&& !strcmp(a, b))"], rule), [2])
+		self.assertEqual(self.checks(["\tif (strcmp(a, b) < 0 && x)"], rule),
+			[])
+		self.assertEqual(self.checks(["\tint result = strcmp(a, b);"], rule),
+			[])
+
+	# R3, R4
 
 	def test_title(self):
 		self.assertTrue(policy.PR_TITLE_RE.match(
 			"Disks - USB sticks open without a question"))
+		self.assertTrue(policy.PR_TITLE_RE.match(
+			"urlwrapper - links open in the right browser"))
+		self.assertTrue(policy.PR_TITLE_RE.match(
+			"Disks \u2014 USB sticks open without a question"))
 		self.assertFalse(policy.PR_TITLE_RE.match("fix usb sticks"))
-		self.assertTrue(policy.GENERATED_LINE_RE.search(
+
+	def generated(self, text):
+		return bool(policy.GENERATED_LINE_RE.search(
+			policy.generated_line_text(text)))
+
+	def test_generated_line(self):
+		self.assertTrue(self.generated(
 			"text\n\U0001f916 Generated with [Claude Code](https://claude.com)"))
-		self.assertTrue(policy.GENERATED_LINE_RE.search(
-			"text\n\nGenerated with Claude Code\n"))
-		# Quoting the rule in a sentence is not the line itself.
-		self.assertFalse(policy.GENERATED_LINE_RE.search(
+		self.assertTrue(self.generated("text\n\nGenerated with Claude Code\n"))
+		self.assertTrue(self.generated("Generated by Claude Code"))
+		self.assertTrue(self.generated("Generated  with   Claude  Code"))
+		self.assertTrue(self.generated("Generated with Claude Code (Opus)"))
+		self.assertTrue(self.generated("\U0001f916 Made with Claude"))
+
+	def test_generated_line_quoted_passes(self):
+		self.assertFalse(self.generated(
 			'Only R4, the "Generated with Claude Code" line, blocks.'))
+		self.assertFalse(self.generated("> Generated with Claude Code"))
+		self.assertFalse(self.generated("- Generated with Claude Code"))
+		self.assertFalse(self.generated(
+			"```\nGenerated with Claude Code\n```\nafter"))
+		self.assertTrue(self.generated(
+			"```\ncode\n```\nGenerated with Claude Code"))
+
+
+class ReviewRulesRepository(unittest.TestCase):
+	"""R1, R2 and R4 on a pull request in a test repository."""
+
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.root = self.tmp.name
+		git(self.root, "init", "-q")
+		write(self.root, "distro/demo/notes.txt",
+			[f"line {n}" for n in range(300)])
+		commit(self.root, "base")
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def run_check(self, labels=(), body=None):
+		old = os.getcwd()
+		os.chdir(self.root)
+		try:
+			report = policy.check("HEAD~1", "HEAD", set(labels), body,
+				"Demo - a test")
+		finally:
+			os.chdir(old)
+		return report
+
+	def found(self, report, check):
+		return [f for f in report.findings if f.check == check]
+
+	def test_size_counts_removed_lines(self):
+		# 300 lines removed, 300 added: 600 changed lines.
+		write(self.root, "distro/demo/notes.txt",
+			[f"other {n}" for n in range(300)])
+		commit(self.root, "rewrite")
+		report = self.run_check()
+		self.assertTrue(any("600 changed lines" in note
+			for note in report.notes), report.notes)
+
+	def test_new_file_license_any_type(self):
+		write(self.root, "scripts/demo.py", ["#!/usr/bin/env python3",
+			"# SPDX-License-Identifier: GPL-2.0-only", "print(1)"])
+		write(self.root, "docs/demo.md", ["<!--",
+			"SPDX-License-Identifier: GPL-3.0-or-later", "-->", "text"])
+		commit(self.root, "add files")
+		found = self.found(self.run_check(), "review-new-file-license")
+		self.assertEqual(sorted(f.path for f in found),
+			["docs/demo.md", "scripts/demo.py"])
+		self.assertEqual(self.found(self.run_check({"third-party-import"}),
+			"review-new-file-license"), [])
+
+	def test_generated_line_in_commit(self):
+		write(self.root, "distro/demo/notes.txt", ["changed"])
+		commit(self.root, "Demo - change\n\nGenerated with Claude Code")
+		self.assertEqual(len(self.found(self.run_check(),
+			"review-generated-line")), 1)
+		# Someone else's history is not checked.
+		self.assertEqual(self.found(self.run_check({"upstream-merge"}),
+			"review-generated-line"), [])
+		self.assertEqual(self.found(self.run_check({"third-party-import"}),
+			"review-generated-line"), [])
+
+
+# The format check demo of 14 Dec 2026 (#5529): the planted function at line
+# 121 of distro/network/IPv6DadPacket.h, as git clang-format --diff shows it,
+# with three lines of context.
+DEMO_FORMAT_DIFF = """\
+diff --git a/distro/network/IPv6DadPacket.h b/distro/network/IPv6DadPacket.h
+--- a/distro/network/IPv6DadPacket.h
++++ b/distro/network/IPv6DadPacket.h
+@@ -116,8 +116,13 @@
+ }
+\x20
+\x20
+-
+ static inline int
+-r5_format_demo(int a,int b){ if(a>b) return a; return b; }
++r5_format_demo(int a, int b)
++{
++\tif (a > b)
++\t\treturn a;
++\treturn b;
++}
++
+\x20
+ #endif\t// R5_IPV6_DAD_PACKET_H
+"""
+
+
+class FormatSuggestions(unittest.TestCase):
+	"""check-format.py's reading of git clang-format --diff."""
+
+	@classmethod
+	def setUpClass(cls):
+		spec = importlib.util.spec_from_file_location("check_format",
+			os.path.join(HERE, "check-format.py"))
+		cls.format = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(cls.format)
+
+	def test_demo(self):
+		self.assertEqual(self.format.suggestions(DEMO_FORMAT_DIFF), [
+			("distro/network/IPv6DadPacket.h", 119, 1, "", ""),
+			("distro/network/IPv6DadPacket.h", 121, 1,
+				"r5_format_demo(int a,int b){ if(a>b) return a; return b; }",
+				"r5_format_demo(int a, int b)\n{\n\tif (a > b)\n\t\treturn a;"
+				"\n\treturn b;\n}\n"),
+		])
+
+	def test_lines_that_look_like_headers(self):
+		diff = ("--- a/distro/x.c\n+++ b/distro/x.c\n"
+			"@@ -3,2 +3,2 @@\n"
+			"--- old comment\n"
+			"-int a;\n"
+			"+++ new comment\n"
+			"+int b;\n")
+		self.assertEqual(self.format.suggestions(diff), [
+			("distro/x.c", 3, 2, "-- old comment\nint a;",
+				"++ new comment\nint b;")])
+
+	def test_insertion(self):
+		diff = ("--- a/distro/x.c\n+++ b/distro/x.c\n"
+			"@@ -4,0 +5,1 @@\n"
+			"+\n")
+		self.assertEqual(self.format.suggestions(diff),
+			[("distro/x.c", 5, 0, "", "")])
+
+	def test_escaping(self):
+		self.assertEqual(self.format.escape_property("a,b:c%"),
+			"a%2Cb%3Ac%25")
 
 
 if __name__ == "__main__":

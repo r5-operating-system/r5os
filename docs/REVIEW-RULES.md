@@ -61,31 +61,32 @@ names this file.
 ## Rules a script checks
 
 `scripts/check-pr-policy.py` ("policy checks") and `scripts/check-format.py`
-("format check") run on every pull request to `main`. They look at added
-lines only, so old code does not fail a new pull request. Each message
-carries the rule number.
+("format check") run on every pull request to `main`. The rules on code look
+at added lines only, so old code does not fail a new pull request; R1 to R4
+look at the pull request as a whole. Each message carries the rule number.
 
 | Rule | Check | Level | What it wants |
 |---|---|---|---|
-| R1 | `review-pr-size` | warning | At most 1,000 changed lines that a reviewer reads (400 is the aim). Third-party code, firmware, fonts, catalogs, packages and tracker files do not count. Bigger: split, or say in the body why not and what to read first. |
-| R2 | `spdx-new-file`, `review-new-file-license` | error, warning | A new file has an SPDX line; a new R5 file is MIT. |
-| R3 | `review-pr-title` | warning | Title "Area - what the user gets". |
-| R4 | `review-generated-line` | **error** | No "Generated with Claude Code" line in the body or a commit message. |
+| R1 | `review-pr-size` | warning | At most 1,000 changed lines (added plus removed) that a reviewer reads; 400 is the aim. Third-party code, firmware, fonts, catalogs, packages, spelling lists and tracker files do not count. Bigger: split, or say in the body why not and what to read first. |
+| R2 | `spdx-new-file`, `review-new-file-license` | error, warning | A new file has an SPDX line (error). A new file of R5's own, of any type, is MIT (warning); not checked under `third_party`, for a copy of a Haiku file, or with the label `third-party-import` or `upstream-merge`. |
+| R3 | `review-pr-title` | warning | Title "Area - what the user gets": an area (an app name may be lower case), a hyphen or dash, then what the user gets. |
+| R4 | `review-generated-line` | **error** | No "Generated with/by Claude Code" attribution line in the body or a commit message. Quotes (`>`), list items and code blocks are skipped, so the rule can be quoted; commit messages are skipped under `third-party-import` and `upstream-merge`. |
 | R5 | `subject-length` | error | Commit subjects of 72 characters or fewer. |
 | R6 | `spdx-snippet`, `snippet-placement`, `ported-from-pair` | error | R5 lines in someone else's file sit in whole-statement snippets; a port names its source and licence. |
-| R7 | `review-kernel-stack` | warning | No local array of 512 bytes or more in kernel code; the kernel stack is small. |
+| R7 | `review-kernel-stack` | warning | No local array of 512 bytes or more in a function body of kernel code (a path with `/kernel/`, not a header); the kernel stack is small. Struct, class and union members and `fName` members are per-object buffers and pass. A pointer counts 8 bytes, the common types their own size, an unknown type 4. |
 | R8 | `tested-section` | error | The body says how the change was tested. |
 | R9 | `haiku-style`, `indent-tabs` | error | Haiku style on added lines: tabs, 100 columns, spacing. |
 | R10 | `review-dead-code` | warning | No `#if 0`, commented-out prints or statements. |
 | R11 | format check | warning | haiku-format would not change the line. |
-| R12 | `review-assign-in-condition` | warning | No assignment inside an `if` or `while` condition. |
-| R13 | `review-null-before-delete` | warning | `delete` and `free()` take NULL; no check before them. |
+| R12 | `review-assign-in-condition` | warning | No assignment inside an `if` condition, `if (x = f())` or `if ((x = f()) != B_OK)`. A `while` condition is not checked: `while ((c = getc(f)) != EOF)` is a common idiom that the guidelines only advise against, so the reviewer judges it. |
+| R13 | `review-null-before-delete` | warning | `delete` and `free()` take NULL. Checked: `if (p)`, `if (p != NULL)` or `!= nullptr` whose only statement is `delete p` or `free(p)`, on the same line, the next line or in braces, with no `else`. |
 | R14 | `review-return-parens` | warning | `return value;`, not `return (value);`. |
-| R15 | `review-compare-result` | warning | Compare a result explicitly: `strcmp(a, b) == 0`, not `!strcmp(a, b)`. |
+| R15 | `review-compare-result` | warning | Compare a result explicitly: `strcmp(a, b) == 0`, not `!strcmp(a, b)` or a bare `strcmp(a, b)` in an `if` or `while`, also after `&&` or `\|\|`. A comparison at the start of the next line counts. |
 | R16 | `review-bautolock` | warning | The `AutoLock` template, not `BAutolock`. |
 
-**Blocking.** Of the new rules only R4 blocks: it is an owner rule with one
-exact wording, so it has no false hits. The others start as warnings, because
+**Blocking.** Of the new rules only R4 blocks: it is an owner rule about one
+line of a known shape, so false hits are rare, and the fix (remove the line)
+is always possible. The others start as warnings, because
 a pattern match cannot see why code was written that way (a `while` with an
 assignment in a Haiku copy, a large stack array in a boot loader) and a
 false error would teach people to ignore the check. A warning that turns out
@@ -93,10 +94,18 @@ to be right almost every time can become an error later, in its own pull
 request. R2, R5, R6, R8 and R9 were already errors.
 
 R11 runs haiku-format, the formatter Haiku's own bot uses
-(https://github.com/owenca/haiku-format, Apache-2.0). It is built once in
-GitHub Actions and cached; it is not part of R5. To run it locally, build it
-as its `linux.md` describes and run
+(https://github.com/owenca/haiku-format, Apache-2.0). It is built in GitHub
+Actions from a pinned commit, with the sha256 of the LLVM sources and of the
+patch checked, and kept in main's Actions cache (refreshed every three days,
+because GitHub drops a cache after seven days without use). It is not part
+of R5. The format check never fails: its suggestions are warnings, and a
+problem with the formatter itself (a failed build, a git error) is a warning
+too. To run it locally, build it as its `linux.md` describes and run
 `python3 scripts/check-format.py origin/main`.
+
+The checks fetch history with `filter: blob:none` and no stored token; the
+missing file contents are fetched later without credentials, which only
+works while the repository is public.
 
 ## Reviewer checklist
 
