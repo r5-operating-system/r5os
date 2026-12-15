@@ -409,6 +409,8 @@ def check_m13f_boots(commit: str) -> None:
 
 # GPU performance round 1, stick 1 (docs/design/GPU-ROUND1-STICK1.md):
 # the settings boot-next writes after the planted boot A.
+# What "plant-m10-stick.sh perf1" plants as boot A, byte for byte.
+PERF1_A = b"gpu_debug true\nr5_perf1_boot A\n"
 PERF1_BOOTS = {
     "B": ["gpu_debug true", "gfx9_vram_cached true", "gfx9_flush_on_change true",
           "gfx9_lean_submit true", "gpu_lock_split true", "gpu_sync_wake_exact true",
@@ -864,11 +866,15 @@ def check_image(commit: str, iso: str) -> None:
         print(f"home {name} {image_sha}")
     settings = file_sha_wsl(f"{out}/home/radeon_hd")
     wanted = sha256(blob(commit, "distro/graphics/boot/radeon_hd"))
-    if settings != wanted:
+    # A perf1 stick (plant-m10-stick.sh perf1) plants boot A instead.
+    if settings == sha256(PERF1_A):
+        print(f"home radeon_hd {settings} (perf1 boot A)")
+    elif settings != wanted:
         die(
-            f"boot 1 settings are not {commit}: "
-            f"image {settings} branch {wanted}")
-    print(f"home radeon_hd {settings}")
+            f"boot 1 settings are not {commit} or perf1 boot A: "
+            f"image {settings} branch {wanted} perf1 {sha256(PERF1_A)}")
+    else:
+        print(f"home radeon_hd {settings}")
     kernel = Path(wsl(f"wslpath -w '{out}/home/kernel'").strip()).read_text(
         encoding="utf-8", errors="replace").split()
     for key, value in (("syslog_time_stamps", "true"), ("syslog_max_size", "4M"),
