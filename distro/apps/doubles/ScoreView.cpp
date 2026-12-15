@@ -10,7 +10,6 @@
 
 #include <Catalog.h>
 #include <Polygon.h>
-#include <WindowEffects.h>
 
 #include <algorithm>
 #include <math.h>
@@ -70,8 +69,12 @@ void
 ScoreView::AttachedToWindow()
 {
 	BView::AttachedToWindow();
-	SetViewColor(B_TRANSPARENT_COLOR);
-	BAppearanceKit::set_view_glass(this, true);
+	// A real view colour, so app_server erases the old score before each
+	// draw (at alpha 0 on glass); B_TRANSPARENT_COLOR would mean "do not
+	// erase" and a new score was drawn over the old one. The window makes
+	// the view glass after Show().
+	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
 }
 
 

@@ -53,7 +53,8 @@ private:
 			BGameKit::BHighScoreList* _List(int32 size) const;
 			bool				_MakesList() const;
 
-			void				_LoadSettings();
+			bool				_LoadSettings();
+				// true when a saved window place was used
 			void				_SaveSettings();
 			void				_SaveSoon();
 
@@ -81,6 +82,7 @@ private:
 			BCardLayout*		fCards;
 			BView*				fUndoButton;
 			BView*				fMoreButton;
+			BView*				fGlyphButtons[5];
 
 			BGameKit::BHighScoreList* fLists[2];
 

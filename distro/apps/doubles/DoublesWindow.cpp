@@ -22,7 +22,6 @@
 #include <MessageRunner.h>
 #include <Path.h>
 #include <PopUpMenu.h>
-#include <Screen.h>
 
 #include <GameController.h>
 #include <HighScoreList.h>
@@ -144,6 +143,7 @@ DoublesWindow::DoublesWindow()
 			"The highest tile of a game, in capitals A to Z only"));
 
 	BView* cards = new BView("cards", 0);
+	cards->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	fCards = new BCardLayout();
 	cards->SetLayout(fCards);
 	fCards->AddView(fBoardView);
@@ -169,6 +169,11 @@ DoublesWindow::DoublesWindow()
 	more->SetToolTip(B_TRANSLATE("More"));
 	fUndoButton = undo;
 	fMoreButton = more;
+	fGlyphButtons[0] = undo;
+	fGlyphButtons[1] = newGame;
+	fGlyphButtons[2] = size;
+	fGlyphButtons[3] = scores;
+	fGlyphButtons[4] = more;
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 10)
 		.SetInsets(14)
@@ -201,14 +206,20 @@ DoublesWindow::DoublesWindow()
 	AddShortcut('/', B_COMMAND_KEY | B_SHIFT_KEY,
 		new BMessage(B_ABOUT_REQUESTED));
 
-	_LoadSettings();
+	bool placed = _LoadSettings();
 	fBoardView->ShowBoard(fBoard);
 	_UpdateScores();
 	_UpdateButtons();
 
-	if (Frame().Width() < 300 || !BScreen(this).Frame().Contains(Frame())) {
+	if (!placed || Frame().Width() < 300) {
+		// First start, or a frame too small to play in: the preferred
+		// size, in the middle of the screen.
 		ResizeToPreferred();
 		CenterOnScreen();
+	} else {
+		// A saved place on a screen that has since become smaller: back
+		// on the screen, tab and border included.
+		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 	}
 	fBoardView->MakeFocus(true);
 }
@@ -230,13 +241,15 @@ DoublesWindow::Show()
 	BWindow::Show();
 	if (Lock()) {
 		// Every view but the board lets the window's glass show through.
-		BView* glass[] = { fCards->Owner(), fHighScoreView, fUndoButton,
-			FindView("new game"), FindView("board size"),
-			FindView("high scores"), fMoreButton };
-		for (size_t i = 0; i < sizeof(glass) / sizeof(glass[0]); i++) {
-			if (glass[i] != NULL)
-				BAppearanceKit::set_view_glass(glass[i], true);
-		}
+		// Each keeps the panel colour as its view colour, so it is erased
+		// (at alpha 0) before it draws again. The buttons are named by
+		// pointer: FindView("high scores") found the high score view, not
+		// the trophy button, which then stayed an opaque square.
+		BView* glass[] = { fCards->Owner(), fHighScoreView, fScoreView,
+			fGlyphButtons[0], fGlyphButtons[1], fGlyphButtons[2],
+			fGlyphButtons[3], fGlyphButtons[4] };
+		for (size_t i = 0; i < sizeof(glass) / sizeof(glass[0]); i++)
+			BAppearanceKit::set_view_glass(glass[i], true);
 		fBoardView->StartRendering();
 		Unlock();
 	}
@@ -568,22 +581,24 @@ DoublesWindow::_ShowMoreMenu()
 // #pragma mark - settings
 
 
-void
+bool
 DoublesWindow::_LoadSettings()
 {
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
 		|| path.Append(kSettingsName) != B_OK)
-		return;
+		return false;
 	BFile file(path.Path(), B_READ_ONLY);
 	BMessage settings;
 	if (file.InitCheck() != B_OK || settings.Unflatten(&file) != B_OK)
-		return;
+		return false;
 
 	settings.FindInt64("best 4x4", &fBest[0]);
 	settings.FindInt64("best 5x5", &fBest[1]);
 	BRect frame;
-	if (settings.FindRect("window frame", &frame) == B_OK) {
+	bool placed = settings.FindRect("window frame", &frame) == B_OK
+		&& frame.IsValid();
+	if (placed) {
 		MoveTo(frame.LeftTop());
 		ResizeTo(frame.Width(), frame.Height());
 	}
@@ -609,13 +624,14 @@ DoublesWindow::_LoadSettings()
 			fOver = !fBoard.CanMove();
 			if (fOver)
 				fBoardView->ShowCard(kCardLost);
-			return;
+			return placed;
 		}
 	}
 	int32 lastSize;
 	if (settings.FindInt32("size", &lastSize) == B_OK
 		&& (lastSize == 4 || lastSize == 5))
 		fBoard.NewGame(lastSize);
+	return placed;
 }
 
 
