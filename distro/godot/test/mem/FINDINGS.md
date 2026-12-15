@@ -44,7 +44,54 @@ The numbers barely move between ready, idle, redraw and scene (+5 MiB for the sc
 
 `--extra-gpu-memory-tracking` stops the Linux editor at start with `malloc(): invalid size (unsorted)` on Lavapipe, so the per-object-type driver report is not available yet; the variant stays in the scripts but is not in the default list.
 
+## Second round: where the memory goes (15 Dec)
+
+The owner chose to keep Forward+ on a computer without a supported GPU and not to limit Lavapipe's threads. So this round looked for memory that the Forward+ editor holds without needing it.
+
+### How
+
+Three tools were used:
+- `malloc_stats()` and `malloc_trim()`;
+- a live-heap trace: an `LD_PRELOAD` library that records every live allocation with its call stack;
+- a temporary log of every texture that `RenderingDevice` creates.
+
+All three ran on Godot's Linux editor (Vulkan, Lavapipe) with symbols. None of them is committed; they were scratch tools.
+
+### Results at "scene" (Forward+, Lavapipe)
+
+- **It is not free space kept by malloc.** 1032 MiB is in use, and `malloc_trim()` gives back 38 MiB.
+- **Godot's own data: about 440 MiB.** This is the same with `--headless`: the class database, documentation, the editor's controls and fonts. It is the editor itself, not the renderer.
+- **Lavapipe's heap: 235 to 359 MiB.** Most of it is live NIR shaders: 32 KiB `ralloc` blocks, the slab size of Mesa's `gc` allocator. By Godot caller:
+  - 178 MiB is the compute pipelines that the effects (FSR, fog, GI, bokeh, particles, copy) build in the background at start (`PipelineDeferredRD`);
+  - 29 MiB comes from `RenderingDevice::initialize`;
+  - 20 MiB is shaders.
+
+  Lavapipe keeps each shader twice: its own copy and llvmpipe's. That is #5589.
+- **Textures: 116 MiB, in RAM through Lavapipe's memory.**
+  - The sky's radiance octmap (33 MiB) and the directional shadow atlas (4096², 32 MiB) are 3D defaults, allocated even in a 2D project. That is #5590, a choice for the owner.
+  - The viewport's render buffers are 31 MiB, and the window-sized targets 16 MiB.
+- **re-spirv's parsed shaders: 54 MiB.** Godot keeps them per shader for its pipeline specialization. They also make Lavapipe's shaders smaller, so they stay.
+- **Pipelines for drawing: only 27** (canvas 6, surface 19, specialization 2). They are not the cause.
+
+### Fix in godot-r5
+
+On a device that runs on the CPU, `PipelineDeferredRD` builds a pipeline when it is first used instead of in the background at start. The first use waits for the build, just as `get_rid()` already waits while a background build runs. On a GPU nothing changes.
+
+Linux editor, Forward+ on Lavapipe, at "scene":
+
+| | Before | After |
+|---|---|---|
+| Resident memory | 1418 MiB | **1263 MiB** (-155) |
+| Anonymous memory | 551 MiB | 385 MiB |
+
+Godot's video memory is unchanged at 194 MiB, and all checks of the memory test pass.
+
+### Left for later
+
+- #5589: Lavapipe's second NIR copy. This is R5's Mesa recipe, for a new child.
+- #5590: the 3D defaults on a software device. This is the owner's choice.
+- Godot's own ~440 MiB of editor data is Godot's design and is the same on every system. There is no R5 cause in it.
+
 ## Next
 
-- The same variants on R5 in QEMU (`run-mem.sh`), to put the R5 numbers in the same table.
-- Godot-side changes, each measured on its own: for example the editor's renderer on a software adapter, or fewer pipeline variants on Lavapipe. Which of these to make is a design choice for the owner.
+- The same test on R5 in QEMU (`run-mem.sh`), with and without the fix, to put the R5 numbers in the same table.
