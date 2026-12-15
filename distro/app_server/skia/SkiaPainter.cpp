@@ -804,16 +804,82 @@ SkiaTarget::Upload(const uint8* bits, uint32 bytesPerRow)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static uint64 bitmap_hash(const uint8* bits, int32 length);
+
+
+/*!	GPU perf round 1, A14: under the lock, before a read point's Finish().
+	The program may have written the memory since the image last matched
+	it; then the upload after the read point stays.
+*/
+void
+SkiaTarget::NoteFinishStart()
+{
+	fFinishClean = false;
+	const uint8* bits;
+	size_t length;
+	if (fKnownValid && MemorySource(&bits, &length) && length <= INT32_MAX)
+		fFinishClean = bitmap_hash(bits, (int32)length) == fKnownHash;
+}
+
+
+/*!	Under the lock, after a read point. \a delivered: its Finish()
+	copied all that was drawn into the memory, so with a clean start
+	(NoteFinishStart()) the memory is the image now.
+*/
+void
+SkiaTarget::SetUploadPending(bool delivered)
+{
+	fUploadPending = true;
+	fKnownValid = false;
+	const uint8* bits;
+	size_t length;
+	if (delivered && fFinishClean && MemorySource(&bits, &length)
+		&& length <= INT32_MAX) {
+		fKnownHash = bitmap_hash(bits, (int32)length);
+		fKnownValid = true;
+	}
+	fFinishClean = false;
+}
+// SPDX-SnippetEnd
+
+
 void
 SkiaTarget::UploadIfPending()
 {
 	if (!fUploadPending)
 		return;
 	fUploadPending = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A14: the memory is still what the image holds.
+	// The hash is taken before the upload reads the memory: a write in
+	// between makes the next look upload again, never skip.
+	const uint8* memory;
+	size_t length;
+	bool hashed = MemorySource(&memory, &length) && length <= INT32_MAX;
+	uint64 hash = hashed ? bitmap_hash(memory, (int32)length) : 0;
+	if (hashed && fKnownValid && hash == fKnownHash) {
+		SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploadsSkipped);
+		return;
+	}
+	fKnownValid = false;
+	// SPDX-SnippetEnd
 	const uint8* bits;
 	uint32 bytesPerRow;
-	if (UploadSource(&bits, &bytesPerRow))
-		Upload(bits, bytesPerRow);
+	if (UploadSource(&bits, &bytesPerRow) && Upload(bits, bytesPerRow)) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A14: the image holds these bytes now
+		SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploads);
+		fKnownValid = hashed;
+		fKnownHash = hash;
+		// SPDX-SnippetEnd
+	}
 }
 
 
@@ -1787,6 +1853,10 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 			-fTarget->Left(), -fTarget->Top()));
 		if (dst == nullptr)
 			return false;
+		// GPU perf round 1, A5: how many of these copies a destination
+		// read would save, on glass (not opaque) and opaque targets
+		SkiaGpu::Profile(fTarget->IsOpaque() ? SkiaGpu::kCountSnapshotOpaque
+			: SkiaGpu::kCountSnapshotGlass);
 		fTarget->AddPendingBytes(bounds.width(), bounds.height());
 		builder.child("dstImage") = dst->makeShader(SkTileMode::kClamp,
 			SkTileMode::kClamp, nearest, &at);

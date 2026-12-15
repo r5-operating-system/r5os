@@ -209,6 +209,11 @@ struct CompositorScratch {
 	// 14 Dec 2026 (performance audit P25): _RecordGlass()'s copy of a
 	// window's glass views (struct glass_tint, above)
 	std::vector<glass_tint>					tints;
+	// GPU perf round 1, C2: the submit's Skia semaphores and their wait
+	// stages, kept from frame to frame (compose thread, in the slot)
+	std::vector<uint64>						signals;
+	std::vector<VkSemaphore>				waits;
+	std::vector<VkPipelineStageFlags>		waitStages;
 };
 
 
@@ -298,6 +303,9 @@ struct CompositorVulkan {
 	VkBuffer					scanout;
 	VkDeviceMemory				scanoutMemory;
 	uint32						scanPitch;
+	// GPU perf round 1, A6 (gpu_rect_compose): the scanout was imported
+	// as a storage buffer too, so compose.comp writes narrow rectangles
+	bool						scanStorage;
 	// Fast user switching: true when VkInstance/VkDevice/pipelines/sampler
 	// are owned by the shared app_server device rather than this compositor.
 	bool						shared;

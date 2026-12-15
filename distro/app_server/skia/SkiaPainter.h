@@ -97,7 +97,18 @@ public:
 	// bitmap the program wrote itself, part 6 point 2).
 			bool				Upload(const uint8* bits, uint32 bytesPerRow);
 	// After a read point: the next drawing uploads UploadSource() first.
-			void				SetUploadPending() { fUploadPending = true; }
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A14: unless the memory is still what the image
+	// holds. NoteFinishStart() before the read point's Finish() looks
+	// whether the program wrote the memory since the image last matched
+	// it; SetUploadPending(true) after a Finish() that delivered all.
+			void				NoteFinishStart();
+			void				SetUploadPending(bool delivered = false);
+	virtual	bool				MemorySource(const uint8** _bits,
+									size_t* _length) { return false; }
+	// SPDX-SnippetEnd
 			void				UploadIfPending();
 	virtual	bool				UploadSource(const uint8** _bits,
 									uint32* _bytesPerRow) { return false; }
@@ -296,6 +307,16 @@ protected:
 			bigtime_t			fFirstDraw;
 			bigtime_t			fHeldSince;
 			bool				fUploadPending;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A14: the memory's hash when the image last held
+	// the same bytes, and whether the program left the memory alone
+	// before this read point
+			uint64				fKnownHash = 0;
+			bool				fKnownValid = false;
+			bool				fFinishClean = false;
+	// SPDX-SnippetEnd
 	volatile bool				fOpaque;
 			// 7 Dec 2026 (Skia CPU)
 			bool				fRaster;
