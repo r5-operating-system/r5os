@@ -16,7 +16,8 @@
 #             (default /home/nickr/r5os/haiku). This script does not write it.
 # GODOT_R5_DIR  a godot-r5 checkout to build instead of the pinned commit
 #             (to try a change before it is pinned).
-# GODOT_TARGET  template_debug (default), template_release or editor.
+# GODOT_TARGET  template_debug (default), template_release or editor; the
+#             templates package needs both templates (distro/godot/pack-godot.sh).
 # GODOT_JOBS  parallel jobs (default: the number of CPUs).
 set -eu
 
@@ -141,5 +142,8 @@ cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/go
 	"$ROOT/distro/godot/test/g3" "$ROOT/distro/godot/test/g4" "$ROOT/distro/godot/test/g5" \
 	"$ROOT/distro/godot/test/g6" "$ROOT/distro/godot/test/g7" "$ROOT/distro/godot/test/e0" \
 	"$ROOT/distro/godot/test/e1" "$OUT/"
+# E4: the templates package test; distro/godot/pack-godot.sh makes it.
+rm -rf "$OUT/e4"
+cp -r "$ROOT/distro/godot/test/e4" "$OUT/"
 echo "built: $OUT/godot.r5.$GODOT_TARGET.x86_64"
 ls -l "$OUT/godot.r5.$GODOT_TARGET.x86_64"

@@ -9,6 +9,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Godot: the R5 export templates as a package, debug and release (E4, engine part)
+
+- **Problem:** R5 built only Godot's debug export template, and nothing installed it. A game exported for R5 needs the release template, and step E3's exporter looks for both in the system's data folder first.
+- **What changed:**
+  - `distro/godot/pack-godot.sh` packs `r5_debug.x86_64` and `r5_release.x86_64` (`GODOT_TARGET=template_debug` and `template_release` of `scripts/build-godot.sh`) as `godot_templates-4.8-1`. They go in `data/godot/export_templates/4.8.stable`, the folder and names the R5 exporter looks for, with Godot's `LICENSE.txt` and `COPYRIGHT.txt` in `documentation/packages/godot_templates`. The version comes from Godot's `version.py`. The script stops when the checkout is not at the pin, or when a template is missing or older than the checkout.
+  - The package is not in the image (owner, 15 Dec 2026). It gets the new role `app` in `distro/packages/packages.sha256`: published and pinned, but neither put in the image nor used by the build. `scripts/publish-package.sh` takes `app`, and `scripts/check-package-requires.py` checks `app` packages too.
+  - Godot is credited in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`.
+  - Test `distro/godot/test/e4`: `check-e4-host.sh` reads the package back with Haiku's `package` tool. `run-e4.sh` runs both installed templates on a project in the guest.
+- **Not in this change:** the editor's package, with its Deskbar entry, icon and the `project.godot` type. The owner wants the engine first, and the editor comes later this week. That work is parked on the branch `claude/godot-e4-editor-parked` (godot-r5 `r5-4.8-e4-editor-parked`). The document icon is #5592.
+- **Limits:** until E3 (#5535) is in, no exporter looks in the package's folder, so the templates are there for that step and for people who copy them by hand.
+- **Tested:**
+  - Both templates compile from godot-r5 `2dacb22` (the pin of #5591) with `scripts/build-godot.sh`, with no warnings: debug in 49 s, release in 348 s.
+  - `pack-godot.sh` made `godot_templates-4.8-1-x86_64.hpkg` (60 MB), and `check-e4-host.sh` ends with `godot-e4: host done ok`. The two templates differ, both are executable and stripped, and both keep the `pck` section.
+  - Not run on R5 yet.
+
 ## 2026-12-15 - Graphics: programs hand GPU work to a queue instead of waiting for the ring (performance round 1, K14)
 
 - **Problem:** `CS_SUBMIT` did all its waiting in the calling thread: up to 15 s for the job's dependencies and up to 100 ms for ring room, both with the GPU lock dropped and taken again. A program's render thread stopped there while the GPU still had work, and the sequence it returned was the vendor's ring number, given only at the ring write. Gemini's round 1 audit, row K14; the owner chose option B on 15 Dec 2026 (`docs/design/GPU-SUBMIT-QUEUE.md`, PR #5563).
