@@ -1177,9 +1177,18 @@ intel_read_reg(void* /*info*/, uint32_t offset, uint32_t* value)
 
 
 static uint64_t
-intel_encode_pte(uint64_t physical, uint32_t flags, int /*system*/)
+intel_encode_pte(uint64_t physical, uint32_t flags, int system)
 {
-	return intel_gpu_pte(physical, (flags & R5_GPU_VA_WRITE) != 0);
+	uint64 pte = intel_gpu_pte(physical, (flags & R5_GPU_VA_WRITE) != 0);
+	// system 0 is the "VRAM" path, which on Intel is only the scanout
+	// (intel_scanout()). The display engine does not snoop the LLC, so
+	// i915 pins a plane's object with I915_CACHE_NONE, and
+	// gen8_pte_encode() turns that into PPAT_UNCACHED. ANV writes an
+	// imported buffer with the PTE's MOCS (isl mocs.external), so the
+	// compositor's copy reaches memory.
+	if (!system)
+		pte = (pte & ~(uint64)INTEL_PPAT_CACHED) | INTEL_PPAT_UNCACHED;
+	return pte;
 }
 
 
@@ -1681,11 +1690,122 @@ intel_room_debug()
 }
 
 
+// #pragma mark - the screen (#5434)
+
+
+/* The physical page behind one GGTT page, read from the GGTT itself. On
+ * graphics version 8 and later the GGTT is the upper half of BAR 0 (Linux
+ * 6.18 gt/intel_ggtt.c gen8_gmch_probe(): "phys_addr = BAR0 + len / 2"),
+ * 8-byte entries, bit 0 present (gen8_ggtt_pte_encode()); intel_gart
+ * writes them (X1: "Gen 8 GTT at 0xe9800000"). The register mapping of
+ * intel_extreme_init() covers the whole BAR. */
+static bool
+intel_ggtt_page(intel_info& info, uint64 offset, uint64* phys)
+{
+	static uint64 sBarBytes = 0;
+	if (sBarBytes == 0) {
+		area_info area;
+		if (get_area_info(info.registers_area, &area) != B_OK)
+			return false;
+		sBarBytes = area.size;
+	}
+	uint64 index = offset >> 12;
+	if (offset >= sGgttBytes || (index + 1) * 8 > sBarBytes / 2)
+		return false;
+	uint64 pte = *(volatile uint64*)(info.registers + sBarBytes / 2
+		+ index * 8);
+	if ((pte & INTEL_GEN8_PAGE_PRESENT) == 0)
+		return false;
+	*phys = pte & INTEL_GEN8_PTE_ADDRESS_MASK;
+	return true;
+}
+
+
+/* R5_GPU_SCANOUT_BO on Intel: the picture the display plane shows, so
+ * that app_server's compositor can write it with a Vulkan copy (the
+ * scanout of M11 step 3b; on AMD it follows a PM4 copy). The plane reads
+ * frame_buffer_offset in the GGTT (the trace: PLANE_SURF 0, GGTT entry 0
+ * 0x7a800001, the start of stolen memory). The core maps a "VRAM" range as
+ * one physical run, so every page is checked to follow the one before it;
+ * stolen memory is one run. vramOffset is the GGTT offset, which
+ * intel_vram_phys() turns back into a physical address. The core lets
+ * only app_server ask; shared_info is the accelerant's, so the range is
+ * checked against the GGTT, never trusted. */
+static int
+intel_scanout(void* cookie, uint32_t* width, uint32_t* height,
+	uint32_t* bytesPerRow, uint32_t* format, uint64_t* vramOffset,
+	uint64_t* bytes)
+{
+	intel_info* info = (intel_info*)cookie;
+	if (info == NULL || info->shared_info == NULL || width == NULL
+		|| height == NULL || bytesPerRow == NULL || format == NULL
+		|| vramOffset == NULL || bytes == NULL)
+		return B_ERROR;
+	intel_shared_info* shared = info->shared_info;
+	uint32 w = shared->current_mode.virtual_width;
+	uint32 h = shared->current_mode.virtual_height;
+	uint32 pitch = shared->bytes_per_row;
+	uint32 space = shared->current_mode.space;
+	uint64 offset = shared->frame_buffer_offset;
+	if (w == 0 || h == 0 || pitch < w * 4u || (pitch & 63u) != 0
+		|| (space != B_RGB32 && space != B_RGBA32)
+		|| (offset & 4095u) != 0) {
+		INTEL_KERNEL_LOG("scanout refused: mode %" B_PRIu32 " x %" B_PRIu32
+			" pitch %" B_PRIu32 " space 0x%" B_PRIx32 " offset 0x%" B_PRIx64
+			"\n", w, h, pitch, space, offset);
+		return B_ERROR;
+	}
+	uint64 mapped = ((uint64)pitch * h + 4095u) & ~(uint64)4095u;
+	if (offset + mapped > sGgttBytes) {
+		INTEL_KERNEL_LOG("scanout refused: 0x%" B_PRIx64 " + 0x%" B_PRIx64
+			" past the GGTT\n", offset, mapped);
+		return B_ERROR;
+	}
+	uint64 first = 0;
+	for (uint64 page = 0; page < mapped; page += 4096) {
+		uint64 phys = 0;
+		bool present = intel_ggtt_page(*info, offset + page, &phys);
+		if (present && page == 0)
+			first = phys;
+		if (!present || phys != first + page) {
+			INTEL_KERNEL_LOG("scanout refused: GGTT 0x%" B_PRIx64 " is not "
+				"one physical run (page 0x%" B_PRIx64 ")\n", offset, page);
+			return B_ERROR;
+		}
+	}
+	*width = w;
+	*height = h;
+	*bytesPerRow = pitch;
+	*format = space;
+	*vramOffset = offset;
+	*bytes = mapped;
+	INTEL_KERNEL_LOG("scanout GGTT 0x%" B_PRIx64 " phys 0x%" B_PRIx64 " %"
+		B_PRIu32 " x %" B_PRIu32 " pitch %" B_PRIu32 "\n", offset, first, w,
+		h, pitch);
+	return B_OK;
+}
+
+
+/* The physical address of a scanout offset (the GGTT offset that
+ * intel_scanout() handed out). */
+static int
+intel_vram_phys(void* cookie, uint64_t byteOffset, uint64_t* phys)
+{
+	intel_info* info = (intel_info*)cookie;
+	uint64 page = 0;
+	if (info == NULL || phys == NULL
+		|| !intel_ggtt_page(*info, byteOffset & ~(uint64)4095u, &page))
+		return B_ERROR;
+	*phys = page | (byteOffset & 4095u);
+	return B_OK;
+}
+
+
 r5_gpu_backend_ops gR5GpuOps = {
 	intel_device,			// device
 	intel_read_reg,			// read_reg
 	NULL,					// vram_bytes: no VRAM
-	NULL,					// vram_phys
+	intel_vram_phys,		// vram_phys: the scanout only (#5434)
 	NULL,					// vram_alloc
 	NULL,					// vram_free
 	intel_encode_pte,		// encode_pte
@@ -1718,7 +1838,7 @@ r5_gpu_backend_ops gR5GpuOps = {
 	NULL,					// map_vram
 	NULL,					// ring_waited
 	NULL,					// ring_fill
-	NULL,					// scanout
+	intel_scanout,			// scanout (#5434)
 	intel_reset,			// reset_mode2: the GT reset on Intel
 	intel_restart,			// restart
 	intel_selftest,			// selftest

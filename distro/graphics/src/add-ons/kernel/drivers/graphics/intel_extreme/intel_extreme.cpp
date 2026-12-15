@@ -102,12 +102,23 @@ read_settings(uint16 deviceID, bool& hardwareCursor, bool& renderRing,
 	renderRing = intel_gpu_switch(settings, deviceID, "intel_ring") != 0;
 	renderFence = intel_gpu_switch(settings, deviceID, "intel_fence") != 0;
 	renderKernel = intel_gpu_switch(settings, deviceID, "intel_kernel") != 0;
+	bool haveSettings = settings != NULL;
 	if (settings != NULL)
 		unload_driver_settings(settings);
 	if (renderKernel)
 		renderFence = true;
 	if (renderFence)
 		renderRing = true;
+	// X1 stick 1 of 15 Dec 2026: the stick had no intel_extreme file, so
+	// every switch was off and the log said nothing about the render
+	// engine. One line says what the driver read, for a device of the
+	// table (intel_gpu_device.cpp).
+	if (intel_gpu_find_device(deviceID) != NULL) {
+		ERROR("intel_gpu: switches ring %d fence %d kernel %d (%s)\n",
+			renderRing, renderFence, renderKernel,
+			haveSettings ? "intel_extreme settings"
+				: "no intel_extreme settings file: all off");
+	}
 // SPDX-SnippetEnd
 }
 

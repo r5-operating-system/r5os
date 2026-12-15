@@ -501,6 +501,39 @@ What changes on AMD: only point 4, and only on a start without a pipeline cache 
 
 Not verified: nothing is built or booted. The Mesa package revision has to go up (-4 to -5) and be rebuilt; the kernel drivers (`radeon_hd`, `intel_extreme`), app_server and Deskbar too. A buffer leak in app_server is not ruled out: the new limit line will show it. The stick checks for the next X1 boot: no `zero-copy off`, no `GEM_CREATE_EXT … B_NO_MEMORY`, no Deskbar crash, `gpu draw pipeline cache cold: executor` on the first start and not on the second, no `buffer limit:` line.
 
+### The screen on the Intel GPU, and X1 stick 1 (15 Dec 2026, not built yet)
+
+**In plain words:** the compositor can now put each frame on the X1's screen with the Intel GPU, as it does on AMD. And the X1 start of the first stick of 15 Dec had no Intel GPU because that stick had no Intel settings file; the driver now says so in the log.
+
+**X1 stick 1.** The X1 start (`generated/boot-5625u-68/syslog` from line 19440) has no `intel_ring: legacy ring off` line: the driver read no switch, so it set up the legacy ring, the overlay and the status page and never started the render engine. The read of that stick found no `system/settings/kernel/drivers/intel_extreme`; the copy in that folder is from the read of stick 68 at 11:31. The stick was planted for the 5625U starts only. The settings path (`read_settings()`, `intel_gpu_switch()`, the kernel's `load_driver_settings()` from `/boot/system/settings/kernel/drivers`) was read and is right. New line: `intel_extreme: intel_gpu: switches ring N fence N kernel N (…)`, which names a missing file.
+
+**The scanout (#5434, point 1).** What Linux does, from the X1 trace and Linux 6.18, against R5:
+
+| What | Linux / trace | R5 now |
+|---|---|---|
+| Where the plane reads | `PLANE_SURF` `0x7019c` = 0 (seven writes): GGTT offset 0 | `frame_buffer_offset` of the accelerant, checked against the GGTT size |
+| The pages | GGTT entry 0 `0x7a800001`: stolen memory from `0x7a800000` (dmesg `stolen-system`) | Each page read from the GGTT (BAR 0 upper half, `gen8_gmch_probe()`), present, one physical run; otherwise refused with a log line |
+| The GPU's mapping | An object pinned for display is `I915_CACHE_NONE`; `gen8_pte_encode()` makes that `PPAT_UNCACHED` | `PPAT_UNCACHED` for the scanout range (the core's VRAM path, `system` 0); ANV writes an imported buffer with the PTE's MOCS (`mocs.external`, index 1) |
+| After a GPU write | `intel_frontbuffer_flush()`: PSR and FBC | Nothing: PSR (`0x6f800` read `0x100001`) and FBC (`0x43208` read 0) are off at hand-over, and R5 enables neither |
+| The copy | — | The compositor's Vulkan copy (scanout through Vulkan, M11 step 3b); the PM4 copy stays AMD-only, a frame the compositor does not copy goes by the CPU |
+
+Still different on purpose: Linux pins a frame buffer object per mode set; R5 maps the accelerant's frame buffer and asks again when the size changes, as on AMD. Switches (intel_extreme settings, off on Intel): `gpu_app_server true`, `gpu_compositor_scanout true`, with `gpu_compositor true`.
+
+Points 2 and 3 of #5434 were already in: the waitboost (`wait_boost`, above) and Settings › Information on any vendor (`r5_is_gpu_accelerated()`).
+
+**Stick 2 (`boot-next p6`, #5570), the X1 starts x1a and x1b.** Each start plants the `intel_extreme` file itself (`intel_ring`, `intel_fence`, `intel_kernel`, `gpu_render`, `gpu_selftest`, `gpu_present`, `gpu_opengl`, `intel_power`, `gpu_compositor`, `gpu_debug`; x1b also `gpu_app_server` and `gpu_compositor_scanout`), and `check-pre-stick.py` fails a plant without it. The checks, from the syslog and the self-test:
+
+| Proves | Line |
+|---|---|
+| The switches were read | `intel_gpu: switches ring 1 fence 1 kernel 1 (intel_extreme settings)` |
+| The fence lands | `intel_fence: result PASS` and `intel_fence: default context: recorded` |
+| The render node is published | `intel_kernel: R5 GPU interface on: /dev/gpu/intel_extreme/0` |
+| vulkaninfo names the Intel GPU | stage vulkaninfo: `Intel(R) UHD Graphics (CML GT2)`, and `llvmpipe` |
+| VulkanTeapot draws through ANV | stage VulkanTeapot: `Intel(R) UHD Graphics` and `pixels ok max 2` |
+| The compositor is on ANV | `app_server: gpu compositor on anv (Intel(R) UHD Graphics` |
+| No Lavapipe fallback | none of `gpu compositor on lavapipe`, `gpu draw off:`, `gpu hang ring`, `intel_kernel: (fault 0x|GT reset|restart )` |
+| x1b: the screen through the GPU | `intel_kernel: scanout GGTT 0x… phys 0x…` and `scanout through vulkan 1920x1080`, no `scanout refused` and no `scanout through vulkan off` |
+
 ## Testing, and the estimate
 
 QEMU cannot test any of this: it has no Intel GPU. QEMU and the 5625U only show that nothing else broke. Every Intel claim needs the X1. Per `AGENTS.md`, a hardware step is compared with the whole trace before the boot, and all differences are fixed in one round.

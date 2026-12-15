@@ -56,6 +56,10 @@ bool sWant = false;
 bool sForceFail = false;
 bool sDebug = false;
 bool sOff = false;
+// The copy itself is an AMD packet (PM4 DMA_DATA). On another GPU the back
+// buffer and the scanout stay for the compositor's Vulkan copy (#5434), and
+// Copy() leaves each frame to the CPU copy.
+bool sPm4 = false;
 bool sTookOff = false;
 const char* sOffReason = NULL;
 char sCompareDetail[192];
@@ -145,6 +149,7 @@ load_settings()
 	if (sLoaded)
 		return;
 	sLoaded = true;
+	sPm4 = GPUNode::IsAmd();
 	// M13: on by default on a release-supported GPU (the back buffer for
 	// the compositor's scanout). gpu_app_server false turns it off.
 	sWant = release_default();
@@ -163,15 +168,16 @@ load_settings()
 	sDebug = get_driver_boolean_parameter(handle, "gpu_copy_debug", false,
 		false);
 	unload_driver_settings(handle);
-	// I7: the copy is an AMD packet (PM4 DMA_DATA), so on another GPU the
-	// CPU copy stays, and the compositor's scanout with it, which imports
-	// this back buffer (docs/design/INTEL-GPU-PLAN.md, I7).
-	if (sWant && !GPUNode::IsAmd()) {
-		sWant = false;
-		fprintf(stderr, "app_server: gpu copy not on %s: AMD only, CPU "
-			"copy\n", GPUNode::Driver());
-		syslog(LOG_INFO, "app_server: gpu copy not on %s: AMD only, CPU "
-			"copy\n", GPUNode::Driver());
+	// I7: the copy is an AMD packet (PM4 DMA_DATA). #5434: on another GPU
+	// the back buffer and the scanout stay, so the compositor puts each
+	// frame on the screen with its own Vulkan copy (scanout through
+	// vulkan); a frame the compositor did not copy goes by the CPU.
+	if (sWant && !sPm4) {
+		fprintf(stderr, "app_server: gpu copy on %s: back buffer and scanout "
+			"for the compositor, no packet copy\n", GPUNode::Driver());
+		syslog(LOG_INFO, "app_server: gpu copy on %s: back buffer and "
+			"scanout for the compositor, no packet copy\n",
+			GPUNode::Driver());
 	}
 }
 
@@ -669,7 +675,7 @@ GPUCopy::Copy(const BRegion& region, RenderingBuffer* back,
 		bandBounds->bottom = -1;
 	}
 	load_settings();
-	if (!sWant || sOff || back == NULL || front == NULL)
+	if (!sWant || sOff || !sPm4 || back == NULL || front == NULL)
 		return false;
 	if (back->Bits() != sBits || sFd < 0)
 		return false;
