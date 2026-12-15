@@ -105,64 +105,67 @@ sed -i 's/\r$//' "$MESA/include/vulkan/vk_icd.h" \
 # current revision of every patch. (Until 15 Dec 2026 a grep guard skipped a
 # patch whose line was already there, so a changed patch, such as #5548's
 # revision of haiku-zink-zerocopy.patch, never reached an existing tree.)
-MESA_PATCHES=(
-	haiku-libdrm-dep.patch
-	haiku-os-drm-ioctl.patch
-	haiku-errno-nonzero.patch
-	haiku-bo-cpu-map.patch
-	# GPU performance round 1, D5: a RADV buffer keeps its first map.
-	haiku-radv-map-keep.patch
-	haiku-sqtt-mutex.patch
-	# ANV (step I3b). The libdrm one needs haiku-libdrm-dep.patch first.
-	haiku-anv-libdrm-dep.patch
-	haiku-anv-intel-ioctl.patch
-	haiku-anv-errno-nonzero.patch
-	haiku-anv-bo-cpu-map.patch
-	# GPU performance round 1, D5: an ANV buffer keeps its first map.
-	haiku-anv-map-keep.patch
-	haiku-anv-state-table.patch
-	haiku-anv-no-syscall-h.patch
-	haiku-vk-image-drm-modifier.patch
-	# R5's futex (<R5Futex.h>) for util/futex: simple_mtx, the util_queue fences
-	# and ANV's pools wait on it. Needs a Haiku tree built with r5_futex_wait().
-	haiku-futex.patch
-	haiku-errno-sign.patch
-	# The program name in thread names and driconf: Haiku's branch asked for
-	# an image by team id and got stray bytes.
-	haiku-process-name.patch
-	haiku-view-surface.patch
-	haiku-radv-view-surface.patch
-	# Step I3c: ANV gets the same view surface. Needs haiku-view-surface.patch.
-	haiku-anv-view-surface.patch
-	# ANV keeps the render node path in 20 bytes; /dev/gpu/intel_extreme/0 is 24
-	# (X1, 13 Dec 2026: vkCreateDevice failed at the second open).
-	haiku-anv-device-path.patch
-	# X1 boot i7: ANV sized an imported buffer with lseek() on the R5 stand-in
-	# fd (0), so app_server refused every zero-copy window on Intel.
-	haiku-anv-import-size.patch
-	# Haiku EGL links Zink. The M9 patch below needs this one first.
-	haiku-zink-link.patch
-	# M9: a Zink frame is read back into the window's bitmap, and the EGL driver
-	# chooses Zink when the radeon_hd settings say gpu_opengl true.
-	haiku-zink-present.patch
-	# M10: Zink by default when the GPU's availability bit is set; the reason
-	# "gpu not available" when it is not. Needs the M9 patch above.
-	haiku-zink-available.patch
-	# Phase 2: Zink zero-copy compositor sharing via AS_R5_SHARE_IMAGES (RADV),
-	# keeping the CPU readback path as fallback and on Lavapipe.
-	haiku-zink-zerocopy.patch
-	# #5335: EGL reads the settings of the driver whose render node it uses
-	# (intel_extreme on Intel), and a named "gpu_opengl true" uses a GPU that
-	# renders but is not release-supported. Needs the three patches above.
-	haiku-egl-driver-settings.patch
-	# #5335 review: EGL picks the render node by the one rule of r5_gpu_node.h
-	# (radeon_hd first), shared with app_server and the Vulkan WSI. Needs the
-	# patch above.
-	haiku-egl-render-node.patch
-	# GPU performance round 1, M2: Zink presents without a reply and with one
-	# flush per frame (gpu_zink_async), and a zero-copy share that stopped is
-	# tried again. Needs the patch above.
-	haiku-zink-async.patch
+# One patch per line; a line starting with # is a note. POSIX sh: the build
+# runs this script with sh (dash), which has no arrays.
+MESA_PATCHES=$(sed -e 's/^[[:space:]]*//' -e '/^#/d' -e '/^$/d' <<'EOF'
+haiku-libdrm-dep.patch
+haiku-os-drm-ioctl.patch
+haiku-errno-nonzero.patch
+haiku-bo-cpu-map.patch
+# GPU performance round 1, D5: a RADV buffer keeps its first map.
+haiku-radv-map-keep.patch
+haiku-sqtt-mutex.patch
+# ANV (step I3b). The libdrm one needs haiku-libdrm-dep.patch first.
+haiku-anv-libdrm-dep.patch
+haiku-anv-intel-ioctl.patch
+haiku-anv-errno-nonzero.patch
+haiku-anv-bo-cpu-map.patch
+# GPU performance round 1, D5: an ANV buffer keeps its first map.
+haiku-anv-map-keep.patch
+haiku-anv-state-table.patch
+haiku-anv-no-syscall-h.patch
+haiku-vk-image-drm-modifier.patch
+# R5's futex (<R5Futex.h>) for util/futex: simple_mtx, the util_queue fences
+# and ANV's pools wait on it. Needs a Haiku tree built with r5_futex_wait().
+haiku-futex.patch
+haiku-errno-sign.patch
+# The program name in thread names and driconf: Haiku's branch asked for
+# an image by team id and got stray bytes.
+haiku-process-name.patch
+haiku-view-surface.patch
+haiku-radv-view-surface.patch
+# Step I3c: ANV gets the same view surface. Needs haiku-view-surface.patch.
+haiku-anv-view-surface.patch
+# ANV keeps the render node path in 20 bytes; /dev/gpu/intel_extreme/0 is 24
+# (X1, 13 Dec 2026: vkCreateDevice failed at the second open).
+haiku-anv-device-path.patch
+# X1 boot i7: ANV sized an imported buffer with lseek() on the R5 stand-in
+# fd (0), so app_server refused every zero-copy window on Intel.
+haiku-anv-import-size.patch
+# Haiku EGL links Zink. The M9 patch below needs this one first.
+haiku-zink-link.patch
+# M9: a Zink frame is read back into the window's bitmap, and the EGL driver
+# chooses Zink when the radeon_hd settings say gpu_opengl true.
+haiku-zink-present.patch
+# M10: Zink by default when the GPU's availability bit is set; the reason
+# "gpu not available" when it is not. Needs the M9 patch above.
+haiku-zink-available.patch
+# Phase 2: Zink zero-copy compositor sharing via AS_R5_SHARE_IMAGES (RADV),
+# keeping the CPU readback path as fallback and on Lavapipe.
+haiku-zink-zerocopy.patch
+# #5335: EGL reads the settings of the driver whose render node it uses
+# (intel_extreme on Intel), and a named "gpu_opengl true" uses a GPU that
+# renders but is not release-supported. Needs the three patches above.
+haiku-egl-driver-settings.patch
+# #5335 review: EGL picks the render node by the one rule of r5_gpu_node.h
+# (radeon_hd first), shared with app_server and the Vulkan WSI. Needs the
+# patch above.
+haiku-egl-render-node.patch
+# GPU performance round 1, M2: Zink presents without a reply and with one
+# flush per frame (gpu_zink_async), and a zero-copy share that stopped is
+# tried again. Needs the patch above.
+haiku-zink-async.patch
+EOF
 )
 
 # All patches go onto fresh copies in a staging folder first. A patch that
@@ -170,17 +173,13 @@ MESA_PATCHES=(
 # Then only files whose bytes changed are copied, so ninja rebuilds only
 # what a patch changed.
 stage=$(mktemp -d /home/nickr/r5os/mesa-build/patch-stage.XXXXXX)
-trap 'rm -rf "$stage"' EXIT
-patched=()
-for name in "${MESA_PATCHES[@]}"; do
-	while IFS= read -r file; do
-		patched+=("$file")
-	done < <(sed -n 's#^+++ b/\([^\t]*\).*#\1#p' "$ROOT/distro/mesa/patches/$name")
-done
-mapfile -t patched < <(printf '%s\n' "${patched[@]}" | sort -u)
-tar -xf "$tarball" -C "$stage" \
-	"${patched[@]/#/mesa-$MESA_VERSION/}"
-for name in "${MESA_PATCHES[@]}"; do
+trap 'rm -rf "${stage:?}"' EXIT
+for name in $MESA_PATCHES; do
+	sed -n 's#^+++ b/\([^	]*\).*#\1#p' "$ROOT/distro/mesa/patches/$name"
+done | sort -u > "$stage/files"
+sed "s#^#mesa-$MESA_VERSION/#" "$stage/files" > "$stage/members"
+tar -xf "$tarball" -C "$stage" -T "$stage/members"
+for name in $MESA_PATCHES; do
 	if ! patch -p1 -d "$stage/mesa-$MESA_VERSION" --fuzz=0 --forward --batch \
 			--no-backup-if-mismatch -r - \
 			< "$ROOT/distro/mesa/patches/$name" > "$stage/patch.log" 2>&1; then
@@ -190,13 +189,13 @@ for name in "${MESA_PATCHES[@]}"; do
 		exit 1
 	fi
 done
-for file in "${patched[@]}"; do
-	rm -f "$MESA/$file.orig" "$MESA/$file.rej"
+while IFS= read -r file; do
+	rm -f "${MESA:?}/${file:?}.orig" "${MESA:?}/${file:?}.rej"
 	if ! cmp -s "$stage/mesa-$MESA_VERSION/$file" "$MESA/$file"; then
 		cp -f "$stage/mesa-$MESA_VERSION/$file" "$MESA/$file"
 		echo "build-radv: $file patched again"
 	fi
-done
+done < "$stage/files"
 
 cd "$MESA"
 # meson keeps the machine files it read when build-radv was made, and
