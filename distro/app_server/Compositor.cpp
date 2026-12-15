@@ -1106,7 +1106,12 @@ Compositor::~Compositor()
 	fOutlineMask.Unset();
 	_EndSplash();
 	_ExitVulkan();
-	// GPU performance round 1, A2 and A3: its imports went with the device
+	// GPU performance round 1, A2 and A3: its imports went with the device;
+	// a second buffer the display still read then goes now, or stays (one
+	// line) when the display does not let go of it
+	if (!_FlipFreeParked(100000))
+		log_line("page flip: the second buffer is kept, the screen still"
+			" reads it");
 	delete fScanExtra;
 	fScanExtra = NULL;
 	free(fScratch);
@@ -4519,6 +4524,9 @@ Compositor::_TurnOff(const char* reason, bool ownFailure)
 	fActive = false;
 	fPaused = false;
 	fEntryLock.Unlock();
+	// GPU performance round 1, A2: the CPU draws into the boot frame
+	// buffer, so the display shows it again before any window draws
+	_FlipCpuOff();
 	_DropEffects();
 	fEntryLock.Lock();
 	for (int32 i = 0; i < fEntries.CountItems(); i++) {
@@ -4609,9 +4617,6 @@ Compositor::_TurnOff(const char* reason, bool ownFailure)
 	// the programs that follow the effects drop them (external review,
 	// 23 Nov 2026: Deskbar kept its glass look after a fall back)
 	fDesktop->BroadcastToAllApps(kMsgWindowEffectsChanged);
-	// GPU performance round 1, A2: the CPU draws into the boot frame
-	// buffer, so the display shows it again
-	_FlipCpuOff();
 	// The back buffer is the last frame the CPU still has. Copy it to the
 	// front now, on this thread, so a striped scanout does not stay up
 	// until the window threads have redrawn.

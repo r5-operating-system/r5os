@@ -56,6 +56,7 @@ Compositor::_ScanExtra()
 		flip.cpuOff = 0;
 		memset(&flip.parked, 0, sizeof(flip.parked));
 		flip.parked.area = -1;
+		flip.ownFailed = false;
 		flip.flip = NULL;
 		flip.flipPending = NULL;
 		flip.flips = flip.waits = flip.late = 0;
@@ -87,6 +88,47 @@ Compositor::_FlipActive() const
 //	#pragma mark - A2: page flip
 
 
+/*!	Asks the display to show the boot frame buffer. False, logged and kept
+	in ownFailed, when the accelerant refuses: the display may still read
+	buffer 1.
+*/
+static bool
+flip_back(compositor_flip& flip)
+{
+	status_t status = flip.flip != NULL
+		? flip.flip(R5_DISPLAY_MAIN_SCREEN, R5_DISPLAY_FLIP_OWN, flip.width,
+			flip.height, flip.pitch)
+		: B_NO_INIT;
+	if (status != B_OK) {
+		if (!flip.ownFailed) {
+			log_line("page flip: the flip back to the first buffer failed:"
+				" %s", strerror(status));
+		}
+		flip.ownFailed = true;
+		return false;
+	}
+	flip.ownFailed = false;
+	flip.pending = true;
+	return true;
+}
+
+
+//!	Waits at most wait until no flip is pending. True when none is.
+static bool
+flip_landed(compositor_flip& flip, bigtime_t wait)
+{
+	if (flip.flipPending == NULL)
+		return false;
+	bigtime_t started = system_time();
+	int32 pending = flip.flipPending(R5_DISPLAY_MAIN_SCREEN);
+	while (pending > 0 && system_time() - started < wait) {
+		snooze(250);
+		pending = flip.flipPending(R5_DISPLAY_MAIN_SCREEN);
+	}
+	return pending == 0;
+}
+
+
 /*!	Shows the boot frame buffer again and waits until the display reads it,
 	at most 100 ms. True when it does. *damaged: buffer 0 missed frames.
 */
@@ -94,43 +136,48 @@ static bool
 flip_show_own(compositor_flip& flip, bool* damaged)
 {
 	*damaged = false;
-	if (flip.shown != 0 && flip.flip != NULL) {
-		flip.flip(R5_DISPLAY_MAIN_SCREEN, R5_DISPLAY_FLIP_OWN, flip.width,
-			flip.height, flip.pitch);
+	if (flip.shown != 0 || flip.ownFailed) {
+		*damaged = flip.shown != 0;
 		flip.shown = 0;
-		flip.pending = true;
-		*damaged = true;
+		if (!flip_back(flip))
+			return false;
 	}
 	if (!flip.pending)
 		return true;
-	if (flip.flipPending == NULL)
-		return false;
-	bigtime_t started = system_time();
-	int32 pending = flip.flipPending(R5_DISPLAY_MAIN_SCREEN);
-	while (pending > 0 && system_time() - started < 100000) {
-		snooze(250);
-		pending = flip.flipPending(R5_DISPLAY_MAIN_SCREEN);
-	}
 	flip.pending = false;
-	return pending == 0;
+	return flip_landed(flip, 100000);
 }
 
 
-/*!	A parked buffer 1 goes once the display reads buffer 0. True when none
-	is left.
+/*!	A parked buffer 1 goes once the display reads buffer 0 (a failed flip
+	back is asked again), waiting at most wait. True when none is left.
 */
 static bool
-flip_free_parked(compositor_flip& flip)
+flip_free_parked(compositor_flip& flip, bigtime_t wait)
 {
 	if (flip.parked.handle == 0)
 		return true;
-	if (flip.flipPending == NULL || flip.flipPending(R5_DISPLAY_MAIN_SCREEN)
-			!= 0)
+	if (flip.ownFailed && !flip_back(flip))
 		return false;
+	if (!flip_landed(flip, wait))
+		return false;
+	flip.pending = false;
 	GPUCopy::FreeScanout(&flip.parked);
 	memset(&flip.parked, 0, sizeof(flip.parked));
 	flip.parked.area = -1;
 	return true;
+}
+
+
+/*!	Frees a parked buffer 1 (see flip_free_parked()); the compositor's end
+	and the ends of the flip call it. True when none is left.
+*/
+bool
+Compositor::_FlipFreeParked(bigtime_t wait)
+{
+	if (fScanExtra == NULL)
+		return true;
+	return flip_free_parked(fScanExtra->flip, wait);
 }
 
 
@@ -144,8 +191,8 @@ flip_release_scan(compositor_flip& flip, bool landed)
 		GPUCopy::FreeScanout(&flip.scan);
 	else {
 		flip.parked = flip.scan;
-		log_line("page flip: the flip back is late; the second buffer stays"
-			" until the screen shows the first again");
+		log_line("page flip: the flip back is late or failed; the second"
+			" buffer stays until the screen shows the first again");
 	}
 	memset(&flip.scan, 0, sizeof(flip.scan));
 	flip.scan.area = -1;
@@ -159,6 +206,8 @@ void
 Compositor::_FlipStart(CompositorVulkan* vk, RenderingBuffer* back)
 {
 	compositor_scan_extra* extra = _ScanExtra();
+	if (extra != NULL)
+		flip_free_parked(extra->flip, 0);
 	if (extra == NULL || !GPUCopy::PageFlipWanted() || fOnLavapipe
 		|| back == NULL || vk == NULL || !vk->scanActive)
 		return;
@@ -173,7 +222,7 @@ Compositor::_FlipStart(CompositorVulkan* vk, RenderingBuffer* back)
 		fScreen->R5AccelerantHook(R5_DISPLAY_FLIP_PENDING);
 	if (flip.flip == NULL || flip.flipPending == NULL)
 		reason = "the accelerant cannot flip (Display Core off)";
-	else if (!flip_free_parked(flip))
+	else if (flip.parked.handle != 0)
 		reason = "the screen still reads the last second buffer";
 	else if (!GPUCopy::NewScanout(back->Width(), back->Height(),
 			vk->scanPitch, false, &flip.scan))
@@ -345,10 +394,11 @@ Compositor::_FlipAfterFence()
 	status_t status = flip.flip(R5_DISPLAY_MAIN_SCREEN, offset, flip.width,
 		flip.height, flip.pitch);
 	if (status == B_OK && target != 0 && atomic_get(&flip.cpuOff) != 0) {
-		// _TurnOff() showed buffer 0 between the check above and this flip
-		flip.flip(R5_DISPLAY_MAIN_SCREEN, R5_DISPLAY_FLIP_OWN, flip.width,
-			flip.height, flip.pitch);
-		target = 0;
+		// _TurnOff() showed buffer 0 between the check above and this flip;
+		// when the flip back fails, buffer 1 stays shown (and the end of
+		// the flip asks again)
+		if (flip_back(flip))
+			target = 0;
 	}
 	if (status != B_OK) {
 		// The buffer that is shown missed this frame: the next frame
@@ -447,6 +497,7 @@ Compositor::_ScanExtraFree(CompositorVulkan* vk)
 	if (fScanExtra == NULL || vk == NULL)
 		return;
 	_FlipFree(vk, NULL);
+	_FlipFreeParked(100000);
 	_MultiScanFree(vk);
 }
 
@@ -478,6 +529,7 @@ Compositor::_ScanExtraForget(const char* why)
 				(float)flip.height - 1)));
 		}
 	}
+	_FlipFreeParked(100000);
 	for (int32 i = 0; i < HWInterface::kR5MaxOutputs; i++) {
 		fScanExtra->screens[i].buffer = VK_NULL_HANDLE;
 		fScanExtra->screens[i].memory = VK_NULL_HANDLE;
@@ -500,9 +552,10 @@ Compositor::_FlipCpuOff()
 		return;
 	compositor_flip& flip = extra->flip;
 	atomic_set(&flip.cpuOff, 1);
-	if (flip.flip != NULL) {
-		flip.flip(R5_DISPLAY_MAIN_SCREEN, R5_DISPLAY_FLIP_OWN, flip.width,
-			flip.height, flip.pitch);
+	if (flip.flip != NULL && flip.flip(R5_DISPLAY_MAIN_SCREEN,
+			R5_DISPLAY_FLIP_OWN, flip.width, flip.height, flip.pitch) != B_OK) {
+		// The end of the flip asks again (flip_show_own(), with shown 1)
+		log_line("page flip: the flip back for the CPU mode failed");
 	}
 }
 

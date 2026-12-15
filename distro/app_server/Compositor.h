@@ -386,6 +386,7 @@ private:
 			compositor_scan_extra* _ScanExtra();
 			void				_ScanExtraFree(CompositorVulkan* vk);
 			void				_ScanExtraForget(const char* why);
+			bool				_FlipFreeParked(bigtime_t wait);
 			void				_FlipCpuOff();
 			bool				_FlipActive() const;
 			void				_FlipStart(CompositorVulkan* vk,
