@@ -14,6 +14,8 @@
 #include "r5_gpu.h"
 #include "r5_gpu_checks.h"
 
+#include <driver_settings.h>
+
 
 static const intel_gpu_device kIntelGpuDevices[] = {
 	// Comet Lake GT2, graphics version 9 (i915 pciids.h INTEL_CML_GT2_IDS).
@@ -29,6 +31,33 @@ static const intel_gpu_device kIntelGpuDevices[] = {
 		R5_GPU_INTEL_PLATFORM_COMETLAKE, true, R5_GPU_LEVEL_BOOTABLE,
 		24000000 },
 };
+
+
+/* One GPU switch of the intel_extreme settings, by the rule of
+ * r5_gpu_checks.h that radeon_hd follows too: "gpu false" turns it off, a
+ * named value wins, otherwise it is on only when this device's row is
+ * R5_GPU_LEVEL_RELEASE ("From opt-in to default",
+ * docs/GPU-ARCHITECTURE.md). No Intel row is release-supported, so every
+ * switch stays opt-in. settings may be NULL (no file). Usable before
+ * r5_gpu_set_level(), from the accelerant's device setup too. */
+int
+intel_gpu_switch(void* settings, uint16 deviceID, const char* name)
+{
+	const intel_gpu_device* device = intel_gpu_find_device(deviceID);
+	uint32 level = device != NULL ? device->r5_level : R5_GPU_LEVEL_NONE;
+	int optOut = settings != NULL
+		&& !get_driver_boolean_parameter(settings, "gpu", true, true);
+	int named = -1;
+	if (settings != NULL) {
+		// Named when the two possible defaults give different answers.
+		bool ifOff = get_driver_boolean_parameter(settings, name, false,
+			true);
+		bool ifOn = get_driver_boolean_parameter(settings, name, true, true);
+		if (ifOff == ifOn)
+			named = ifOn ? 1 : 0;
+	}
+	return r5_gpu_switch(level, optOut, named);
+}
 
 
 const intel_gpu_device*

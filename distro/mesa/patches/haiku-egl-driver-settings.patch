@@ -1,0 +1,132 @@
+diff --git a/src/egl/drivers/haiku/egl_haiku.cpp b/src/egl/drivers/haiku/egl_haiku.cpp
+--- a/src/egl/drivers/haiku/egl_haiku.cpp
++++ b/src/egl/drivers/haiku/egl_haiku.cpp
+@@ -681,9 +681,12 @@
+ 
+ // #pragma mark R5 driver choice
+ 
+-static const char *const kR5Settings[] = {
+-   "/boot/system/settings/kernel/drivers/radeon_hd",
+-   "/boot/home/config/settings/kernel/drivers/radeon_hd",
++// #5335: the settings file of the driver whose render node is used
++// (/dev/gpu/<driver>/<n> names it), the computer's file first, then the
++// old place in /boot/home. radeon_hd when there is no render node.
++static const char *const kR5SettingsDirs[] = {
++   "/boot/system/settings/kernel/drivers",
++   "/boot/home/config/settings/kernel/drivers",
+ };
+ 
+ struct r5_gl_settings {
+@@ -698,17 +701,19 @@
+ // A file that exists but cannot be read (another account's home) means
+ // "not set"; the system file is not read in its place.
+ static void
+-r5_gl_read_settings(struct r5_gl_settings *settings)
++r5_gl_read_settings(struct r5_gl_settings *settings, const char *driver)
+ {
+    memset(settings, 0, sizeof(*settings));
+    settings->opengl = -1;
+    void *handle = NULL;
+-   for (size_t i = 0; i < sizeof(kR5Settings) / sizeof(kR5Settings[0]);
+-        i++) {
++   for (size_t i = 0;
++        i < sizeof(kR5SettingsDirs) / sizeof(kR5SettingsDirs[0]); i++) {
++      char path[B_PATH_NAME_LENGTH];
++      snprintf(path, sizeof(path), "%s/%s", kR5SettingsDirs[i], driver);
+       struct stat st;
+-      if (stat(kR5Settings[i], &st) != 0 && errno == ENOENT)
++      if (stat(path, &st) != 0 && errno == ENOENT)
+          continue;
+-      handle = load_driver_settings(kR5Settings[i]);
++      handle = load_driver_settings(path);
+       break;
+    }
+    if (handle == NULL)
+@@ -726,9 +731,10 @@
+ }
+ 
+ // Any entry under /dev/gpu/<driver>/. No driver name is assumed. The
+-// path of the first one is written to node.
++// path of the first one is written to node, its driver's name to driver.
+ static bool
+-r5_gl_render_node(char *node, size_t nodeSize)
++r5_gl_render_node(char *node, size_t nodeSize, char *driverName,
++                  size_t driverSize)
+ {
+    DIR *gpu = opendir("/dev/gpu");
+    if (gpu == NULL)
+@@ -747,6 +753,7 @@
+       while ((entry = readdir(nodes)) != NULL) {
+          if (entry->d_name[0] != '.') {
+             snprintf(node, nodeSize, "%s/%s", path, entry->d_name);
++            snprintf(driverName, driverSize, "%s", driver->d_name);
+             found = true;
+             break;
+          }
+@@ -762,10 +769,16 @@
+ // revision and capabilities. R5_GPU_CAP_AVAILABLE is set when the four
+ // checks at boot passed and the GPU was not turned off since.
+ #define R5_GPU_GET_INFO_OP 30479u
++#define R5_GPU_CAP_RENDER_BIT 1u
++#define R5_GPU_CAP_LOST_BIT 2u
+ #define R5_GPU_CAP_AVAILABLE_BIT 8u
+ 
++// #5335: with "gpu_opengl true" named in the settings (asked), a GPU that
++// renders but is not release-supported is used too, as "gpu_present true"
++// does for Vulkan windows. Without the line only the availability bit
++// counts (M10).
+ static bool
+-r5_gl_gpu_available(const char *node)
++r5_gl_gpu_available(const char *node, bool asked)
+ {
+    int fd = open(node, O_RDWR | O_CLOEXEC);
+    if (fd < 0)
+@@ -773,8 +786,15 @@
+    uint32_t info[8];
+    memset(info, 0, sizeof(info));
+    info[0] = sizeof(info);
+-   bool available = ioctl(fd, R5_GPU_GET_INFO_OP, info, sizeof(info)) == 0
+-      && (info[7] & R5_GPU_CAP_AVAILABLE_BIT) != 0;
++   bool available = false;
++   if (ioctl(fd, R5_GPU_GET_INFO_OP, info, sizeof(info)) == 0) {
++      uint32_t caps = info[7];
++      if ((caps & R5_GPU_CAP_AVAILABLE_BIT) != 0)
++         available = true;
++      else if (asked && (caps & R5_GPU_CAP_RENDER_BIT) != 0
++               && (caps & R5_GPU_CAP_LOST_BIT) == 0)
++         available = true;
++   }
+    close(fd);
+    return available;
+ }
+@@ -813,21 +833,26 @@
+       return screen;
+    }
+ 
++   // The render node first, only to know whose settings to read; the
++   // checks below keep their order.
++   char node[B_PATH_NAME_LENGTH];
++   char driver[B_FILE_NAME_LENGTH];
++   bool haveNode = r5_gl_render_node(node, sizeof(node), driver,
++                                     sizeof(driver));
+    struct r5_gl_settings settings;
+-   r5_gl_read_settings(&settings);
++   r5_gl_read_settings(&settings, haveNode ? driver : "radeon_hd");
+    const char *reason = NULL;
+    struct pipe_screen *screen = NULL;
+-   char node[B_PATH_NAME_LENGTH];
+    if (settings.opengl == 0)
+       reason = NULL; // 2. turned off: no line
+    else if (settings.gpuOff)
+       reason = "gpu off";
+    else if (settings.forceFail)
+       reason = "forced failure";
+-   else if (!r5_gl_render_node(node, sizeof(node)))
++   else if (!haveNode)
+       // No GPU at all: a line only when the settings asked for Zink.
+       reason = settings.opengl == 1 ? "no render node" : NULL;
+-   else if (!r5_gl_gpu_available(node))
++   else if (!r5_gl_gpu_available(node, settings.opengl == 1))
+       reason = "gpu not available";
+    else {
+       screen = sw_screen_create_zink(winsys, NULL, false);

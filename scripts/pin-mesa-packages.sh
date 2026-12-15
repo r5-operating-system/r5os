@@ -55,8 +55,8 @@ fetch_haikuports_pkg() {
 	hpinned+=("$name")
 }
 
-fetch_haikuports_pkg openssl3-3.5.9-1-x86_64.hpkg 04691139473bf16b19f762c390f214c1f4a91d20f39b8ef6ce91d9b9d55377db
-fetch_haikuports_pkg openssl3_devel-3.5.9-1-x86_64.hpkg db0eb15d0d8a5aa5eef32a4ff3b83dbe4a9dc9ac3b9dcd5e2b867270f505a04b
+fetch_haikuports_pkg openssl3-3.5.10-1-x86_64.hpkg af8efda874888f60c889467733e4b09c543f09a62e6b984914f506cb96a9530d
+fetch_haikuports_pkg openssl3_devel-3.5.10-1-x86_64.hpkg ac760f85ac421603ca10575f0ca7a1225e946a2e8d5b5413addbf667a32edbb5
 fetch_haikuports_pkg zstd-1.5.7-1-x86_64.hpkg f20c71bce2961502d021e2ae5b95c994d343346b5b89bdc6eb6da0ed1df032ea
 fetch_haikuports_pkg zstd_bin-1.5.7-1-x86_64.hpkg ffb0c6a40f0dafdfb1505062db6c5d77abcfc2e87917003f8f12a469d3b7a70d
 fetch_haikuports_pkg zstd_devel-1.5.7-1-x86_64.hpkg e3c76f26b7e97333c50af470deb61b2e14eaf6032dd63b547c4f3c672fc86782
@@ -137,9 +137,13 @@ rm -f "$DL/mesa-25.3.6-1-x86_64.hpkg" "$DL/mesa-25.3.6-2-x86_64.hpkg" "$DL/mesa-
 	"$DL/mesa-25.3.6-7-x86_64.hpkg" "$DL/mesa_devel-25.3.6-1-x86_64.hpkg" "$DL/mesa_lavapipe-25.3.6-7-x86_64.hpkg" "$DL/mesa_radv-25.3.6-14-x86_64.hpkg" \
 	"$DL/mesa-26.3.2-1-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-1-x86_64.hpkg" "$DL/mesa_radv-26.3.2-1-x86_64.hpkg" \
 	"$DL/mesa-26.3.2-2-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-2-x86_64.hpkg" "$DL/mesa_radv-26.3.2-2-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-3-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-3-x86_64.hpkg" "$DL/mesa_radv-26.3.2-3-x86_64.hpkg" "$DL/mesa_anv-26.3.2-3-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-4-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-4-x86_64.hpkg" "$DL/mesa_radv-26.3.2-4-x86_64.hpkg" "$DL/mesa_anv-26.3.2-4-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-5-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-5-x86_64.hpkg" "$DL/mesa_radv-26.3.2-5-x86_64.hpkg" "$DL/mesa_anv-26.3.2-5-x86_64.hpkg" \
+	"$DL/libdrm-2.4.134-1-x86_64.hpkg" "$DL/libdrm-2.4.134-2-x86_64.hpkg" \
 	"$DL/vulkan_loader-1.4.367-2-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-3-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-4-x86_64.hpkg" \
 	"$DL/vulkan_tools-1.4.367-1-x86_64.hpkg" \
-	"$DL/vulkanteapot-1.0.0-1-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-2-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-3-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-4-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-5-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-6-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-7-x86_64.hpkg"
+	"$DL/vulkanteapot-1.0.0-1-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-2-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-3-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-4-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-5-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-6-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-7-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-8-x86_64.hpkg"
 
 # The HaikuPorts list itself: scripts/pin-haikuports-list.sh (#4968), also
 # run by apply-overlay.sh before tree-owner.sh end.

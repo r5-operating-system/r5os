@@ -1,0 +1,44 @@
+Haiku has no dma-buf. The R5 DRM library hands a shared buffer to a driver
+as a descriptor of /dev/null that stands for the export number (r5_drm_
+token_to_fd), and BO_IMPORT gives the buffer's real size. ANV took the size
+of an imported buffer from lseek(fd, 0, SEEK_END), which is 0 on /dev/null,
+so every import was smaller than the memory asked for and failed with
+VK_ERROR_INVALID_EXTERNAL_HANDLE: app_server on ANV refused every Vulkan and
+OpenGL window ("zero-copy off: import", X1 boot i7, 14 Dec 2026), and those
+windows went through the copy path at the refresh rate. RADV takes the size
+from libdrm, which haiku-import-size.patch (libdrm) already points at
+r5_drm_import_bytes(); this does the same for ANV. -1 (an fd the library did
+not import) fails as a failed lseek does.
+
+diff --git a/src/intel/vulkan/anv_allocator.c b/src/intel/vulkan/anv_allocator.c
+--- a/src/intel/vulkan/anv_allocator.c
++++ b/src/intel/vulkan/anv_allocator.c
+@@ -34,6 +34,14 @@
+ #include "util/anon_file.h"
+ #include "util/futex.h"
+ #include "util/os_mman.h"
++
++#if defined(__HAIKU__)
++/* The R5 DRM library: the size BO_IMPORT gave for the buffer behind a
++ * stand-in fd from PRIME_FD_TO_HANDLE, -1 for any other fd. Haiku has no
++ * dma-buf, so lseek() on that fd says nothing.
++ */
++extern int64_t r5_drm_import_bytes(int fd);
++#endif
+ 
+ #ifdef HAVE_VALGRIND
+ #define VG_NOACCESS_READ(__ptr) ({                       \
+@@ -2110,7 +2118,13 @@
+          .alloc_flags = alloc_flags,
+       };
+ 
++#if defined(__HAIKU__)
++      /* Haiku has no dma-buf: the size is BO_IMPORT's, from the R5 DRM
++       * library. lseek() on its stand-in fd (/dev/null) would say 0. */
++      off_t size = (off_t)r5_drm_import_bytes(fd);
++#else
+       off_t size = lseek(fd, 0, SEEK_END);
++#endif
+       if (size == (off_t)-1) {
+          device->kmd_backend->gem_close(device, &new_bo);
+          simple_mtx_unlock(&cache->mutex);

@@ -448,15 +448,23 @@ r5_i915_getparam(int fd, struct drm_i915_getparam *param)
 		case I915_PARAM_HAS_BSD2:
 			value = r5_i915_has_engine(&intel, I915_ENGINE_CLASS_VIDEO, 1, NULL);
 			break;
+		/* Sync file fences on EXECBUFFER2 (step I3d): FENCE_IN,
+		 * FENCE_SUBMIT and FENCE_OUT. */
+		case I915_PARAM_HAS_EXEC_FENCE:
+		case I915_PARAM_HAS_EXEC_SUBMIT_FENCE:
+			value = 1;
+			break;
+		/* Review of boot i7d: the hang policy resets the whole GT (step
+		 * I4). i915_getparam.c answers 1 for that, 2 only with a reset
+		 * per engine, which R5 does not have. */
+		case I915_PARAM_HAS_GPU_RESET:
+			value = 1;
+			break;
 		/* Not in R5 (plan, GETPARAM row): no user pointers, no
-		 * scheduler priorities, no sync_file fences on EXECBUFFER2, no
-		 * reset yet (step I4), no fence registers, no pooled EUs, no
+		 * scheduler priorities, no fence registers, no pooled EUs, no
 		 * frequency hint. */
 		case I915_PARAM_HAS_USERPTR_PROBE:
 		case I915_PARAM_HAS_SCHEDULER:
-		case I915_PARAM_HAS_EXEC_FENCE:
-		case I915_PARAM_HAS_EXEC_SUBMIT_FENCE:
-		case I915_PARAM_HAS_GPU_RESET:
 		case I915_PARAM_NUM_FENCES_AVAIL:
 		case I915_PARAM_HAS_POOLED_EU:
 		case I915_PARAM_MIN_EU_IN_POOL:
@@ -468,14 +476,20 @@ r5_i915_getparam(int fd, struct drm_i915_getparam *param)
 		case I915_PARAM_CMD_PARSER_VERSION:
 			value = 0;
 			break;
-		/* What Linux answers on this hardware (step T trace). */
+		/* What Linux answers on this hardware (step T trace); a probe,
+		 * so not printed on every start (step I3d). */
 		case I915_PARAM_HUC_STATUS:
+			r5_drm_quiet();
 			return r5_drm_fail(EOPNOTSUPP);
 		case I915_PARAM_PXP_STATUS:
 		case I915_PARAM_OA_TIMESTAMP_FREQUENCY:
 		case I915_PARAM_MMAP_GTT_COHERENT:
+			r5_drm_quiet();
 			return r5_drm_fail(ENODEV);
+		/* A kernel older than OA perf (Linux 5.x): no OA here. */
 		case I915_PARAM_PERF_REVISION:
+			r5_drm_quiet();
+			return r5_drm_fail(EINVAL);
 		default:
 			return r5_drm_fail(EINVAL);
 	}
@@ -721,9 +735,12 @@ r5_i915_priority_ok(int64_t priority)
 		|| priority < I915_CONTEXT_MIN_USER_PRIORITY)
 		return r5_drm_fail(EINVAL);
 	/* Linux wants CAP_SYS_NICE above the default; R5 has no scheduler
-	 * priorities, so a higher one is refused as for a plain user. */
-	if (priority > I915_CONTEXT_DEFAULT_PRIORITY)
+	 * priorities, so a higher one is refused as for a plain user. ANV
+	 * probes it at every start. */
+	if (priority > I915_CONTEXT_DEFAULT_PRIORITY) {
+		r5_drm_quiet();
 		return r5_drm_fail(EPERM);
+	}
 	return 0;
 }
 
@@ -1115,9 +1132,11 @@ r5_i915_gem_create_ext(int fd, struct drm_i915_gem_create_ext *create)
 				return r5_drm_fail(EINVAL);
 			if (list == NULL)
 				return r5_drm_fail(EFAULT);
+			/* Linux set_placements(): an unknown region or the same
+			 * one twice is EINVAL; system memory is the only one. */
 			for (i = 0; i < ext->num_regions; i++) {
 				if (list[i].memory_class != I915_MEMORY_CLASS_SYSTEM
-					|| list[i].memory_instance != 0)
+					|| list[i].memory_instance != 0 || i != 0)
 					return r5_drm_fail(EINVAL);
 			}
 		} else if (base->name == I915_GEM_CREATE_EXT_PROTECTED_CONTENT
@@ -1175,7 +1194,8 @@ r5_i915_gem_mmap(int fd, struct drm_i915_gem_mmap *map)
 	uint64_t bytes = 0;
 	void *cpu = NULL;
 	int ret;
-	if (map->pad != 0 || (map->flags & ~(uint64_t)I915_MMAP_WC) != 0)
+	/* Linux i915_gem_mmap_ioctl() does not look at pad. */
+	if ((map->flags & ~(uint64_t)I915_MMAP_WC) != 0)
 		return r5_drm_fail(EINVAL);
 	if (r5_i915_handle_check(fd, map->handle, &bytes) != 0)
 		return -1;
@@ -1190,7 +1210,15 @@ r5_i915_gem_mmap(int fd, struct drm_i915_gem_mmap *map)
 
 
 /* GEM_CLOSE: out of the address space first, then the common part frees
- * the buffer (BO_FREE) and its shares. */
+ * the buffer (BO_FREE) and its shares.
+ * Boot i7c (X1, 14 Dec 2026): all of it under sI915Lock. The kernel hands
+ * the lowest free handle out again at once; with the lock let go between
+ * BO_FREE and the clear of the entry, a BO_CREATE or import on another
+ * thread got the same number, and this close then wiped that new entry.
+ * ANV's next EXECBUFFER2 naming it failed with ENOENT, and app_server's
+ * GPU drawing restarted. BO_FREE does not wait (a busy buffer is parked
+ * in the kernel), and the lock order sI915Lock, then sShareLock, is the
+ * one the import already uses. */
 static int
 r5_i915_gem_close(int fd, struct drm_gem_close *close)
 {
@@ -1211,14 +1239,21 @@ r5_i915_gem_close(int fd, struct drm_gem_close *close)
 		if (r5_drm_call(fd, R5_GPU_VA_UNMAP, &va, sizeof(va)) != 0) {
 			int err = errno;
 			pthread_mutex_unlock(&sI915Lock);
+			fprintf(stderr, "r5 libdrm: GEM_CLOSE handle %u: unmap at %#llx"
+				" refused, errno %d\n", close->handle,
+				(unsigned long long)bo->va, err);
 			return r5_drm_fail(err);
 		}
 		bo->bound = 0;
 	}
-	pthread_mutex_unlock(&sI915Lock);
-	if (r5_drm_ioctl_common(fd, DRM_IOCTL_GEM_CLOSE, close, sizeof(*close)) != 0)
-		return -1;
-	pthread_mutex_lock(&sI915Lock);
+	if (r5_drm_ioctl_common(fd, DRM_IOCTL_GEM_CLOSE, close, sizeof(*close)) != 0) {
+		int err = errno;
+		pthread_mutex_unlock(&sI915Lock);
+		/* Which handle, and whether this file still knew it. */
+		fprintf(stderr, "r5 libdrm: GEM_CLOSE handle %u refused (%s), errno %d\n",
+			close->handle, bo != NULL ? "known here" : "unknown here", err);
+		return r5_drm_fail(err);
+	}
 	if (file != NULL && close->handle < file->bo_count)
 		memset(&file->bo[close->handle], 0, sizeof(file->bo[0]));
 	pthread_mutex_unlock(&sI915Lock);
@@ -1231,24 +1266,35 @@ r5_i915_prime_import(int fd, struct drm_prime_handle *prime)
 {
 	r5_i915_file *file;
 	uint64_t bytes = 0;
-	if (r5_drm_ioctl_common(fd, DRM_IOCTL_PRIME_FD_TO_HANDLE, prime,
-			sizeof(*prime)) != 0)
-		return -1;
+	/* Review of boot i7d: all of it under sI915Lock, as GEM_CLOSE (boot
+	 * i7c): the kernel's new handle is in the file's table before another
+	 * thread can use or close that number, and the give-back below cannot
+	 * close a handle another import of the same buffer just recorded.
+	 * The import does not wait; the order sI915Lock, then sShareLock, is
+	 * GEM_CLOSE's. */
 	pthread_mutex_lock(&sI915Lock);
+	if (r5_drm_ioctl_common(fd, DRM_IOCTL_PRIME_FD_TO_HANDLE, prime,
+			sizeof(*prime)) != 0) {
+		int err = errno;
+		pthread_mutex_unlock(&sI915Lock);
+		errno = err;
+		return -1;
+	}
 	file = r5_i915_file_of(fd);
 	/* A handle the front end already knows stays as it is. */
 	if (file != NULL && r5_i915_bo_of(file, prime->handle) == NULL
 		&& (r5_drm_import_handle_bytes(fd, prime->handle, &bytes) != 0
 			|| r5_i915_bo_add(file, prime->handle, bytes) == NULL))
 		file = NULL;
-	pthread_mutex_unlock(&sI915Lock);
 	if (file == NULL) {
 		/* Not kept: give the kernel's handle back, as a failed
 		 * PRIME_FD_TO_HANDLE leaves none on Linux. */
 		struct drm_gem_close close = { .handle = prime->handle };
 		r5_drm_ioctl_common(fd, DRM_IOCTL_GEM_CLOSE, &close, sizeof(close));
+		pthread_mutex_unlock(&sI915Lock);
 		return r5_drm_fail(ENOMEM);
 	}
+	pthread_mutex_unlock(&sI915Lock);
 	return 0;
 }
 
@@ -1371,8 +1417,8 @@ r5_i915_exec_ring(const r5_gpu_intel_info *intel, const r5_i915_ctx *ctx,
 
 
 #define R5_I915_EXEC_REFUSED (I915_EXEC_GEN7_SOL_RESET | I915_EXEC_RESOURCE_STREAMER \
-	| I915_EXEC_FENCE_IN | I915_EXEC_FENCE_OUT | I915_EXEC_FENCE_SUBMIT \
 	| I915_EXEC_CONSTANTS_MASK)
+#define R5_I915_IN_FENCES (I915_EXEC_FENCE_IN | I915_EXEC_FENCE_SUBMIT)
 #define R5_I915_OBJECT_REFUSED (EXEC_OBJECT_NEEDS_FENCE | EXEC_OBJECT_NEEDS_GTT \
 	| EXEC_OBJECT_PAD_TO_SIZE | __EXEC_OBJECT_UNKNOWN_FLAGS)
 
@@ -1389,6 +1435,7 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 	uint32_t waitCount = 0;
 	uint32_t signalCount = 0;
 	uint32_t ctxId = (uint32_t)(exec->rsvd1 & I915_EXEC_CONTEXT_ID_MASK);
+	int32_t outFence = -1;
 	r5_i915_file *file;
 	r5_i915_ctx *ctx;
 	r5_gpu_ib ib;
@@ -1411,8 +1458,8 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 		return r5_drm_fail(EINVAL);
 	if (objects == NULL)
 		return r5_drm_fail(EFAULT);
-	/* As Linux's i915_gem_check_execbuffer; rsvd2 only carries sync_file
-	 * fences, which are refused above. */
+	/* As Linux's i915_gem_check_execbuffer; rsvd2 carries the sync file
+	 * fences (step I3d), checked after the fence array as Linux does. */
 	if (exec->DR1 != 0 || (exec->DR4 != 0 && exec->DR4 != 0xffffffffu))
 		return r5_drm_fail(EINVAL);
 	if (((exec->batch_start_offset | exec->batch_len) & 7u) != 0)
@@ -1454,6 +1501,14 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 	} else if (exec->num_cliprects != 0 || exec->cliprects_ptr != 0)
 		return r5_drm_fail(EINVAL);
 
+	/* Linux i915_gem_do_execbuffer(): IN and SUBMIT together are EINVAL,
+	 * an in-fence that is no sync file too. */
+	if ((exec->flags & R5_I915_IN_FENCES) == R5_I915_IN_FENCES)
+		return r5_drm_fail(EINVAL);
+	if ((exec->flags & R5_I915_IN_FENCES) != 0
+		&& r5_drm_sync_file_check((int32_t)(uint32_t)exec->rsvd2) != 0)
+		return -1;
+
 	batch = (exec->flags & I915_EXEC_BATCH_FIRST) != 0 ? 0 : exec->buffer_count - 1;
 
 	pthread_mutex_lock(&sI915Lock);
@@ -1468,6 +1523,9 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 	}
 	ctx = r5_i915_ctx_of(file, ctxId);
 	if (ctx == NULL) {
+		/* Boot i7c: say which lookup failed */
+		fprintf(stderr, "r5 libdrm: EXECBUFFER2 context %u unknown here\n",
+			(unsigned)ctxId);
 		err = ENOENT;
 		goto fail;
 	}
@@ -1496,6 +1554,10 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 		r5_i915_bo *bo = r5_i915_bo_of(file, object->handle);
 		uint64_t va = object->offset & ((1ull << R5_I915_VA_BITS) - 1);
 		if (bo == NULL) {
+			/* Boot i7c: the handle that failed */
+			fprintf(stderr, "r5 libdrm: EXECBUFFER2 handle %u (object %u of %u)"
+				" unknown here\n", object->handle, (unsigned)i,
+				(unsigned)exec->buffer_count);
 			err = ENOENT;
 			goto fail;
 		}
@@ -1551,8 +1613,29 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 	call.ibs = (uint64_t)(uintptr_t)&ib;
 	call.waits = (uint64_t)(uintptr_t)waits;
 	call.signals = (uint64_t)(uintptr_t)signals;
-	if (r5_drm_call(fd, R5_GPU_CS_SUBMIT, &call, sizeof(call)) != 0)
+	/* FENCE_IN: the batch starts after the fence, which R5 waits for here,
+	 * as the kernel waits for a syncobj before it writes the ring.
+	 * FENCE_SUBMIT asks only that the fence's batch is in a ring: a sync
+	 * file is made after its submit, so that is true already. The wait
+	 * stops after R5_SYNC_FILE_WAIT_US (r5_translate.c); then the submit
+	 * fails with ETIME. */
+	if ((exec->flags & I915_EXEC_FENCE_IN) != 0
+		&& r5_drm_sync_file_wait((int32_t)(uint32_t)exec->rsvd2) != 0)
 		return -1;
+	/* Review of boot i7d: the out fence's fd before the submit, as
+	 * i915_gem_do_execbuffer() takes it with get_unused_fd_flags(); this
+	 * made it after, so a full table failed a call whose batch ran. */
+	if ((exec->flags & I915_EXEC_FENCE_OUT) != 0
+		&& r5_drm_sync_file_reserve(fd, &outFence) != 0)
+		return -1;
+	if (r5_drm_call(fd, R5_GPU_CS_SUBMIT, &call, sizeof(call)) != 0) {
+		if (outFence >= 0) {
+			int err = errno;
+			r5_drm_sync_file_drop(outFence);
+			errno = err;
+		}
+		return -1;
+	}
 	r5_drm_note_submit(fd, call.sequence);
 
 	/* For GEM_WAIT and GEM_BUSY. A handle closed meanwhile is skipped. */
@@ -1563,6 +1646,12 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 			bo->last_seq = call.sequence;
 	}
 	pthread_mutex_unlock(&sI915Lock);
+	if (outFence >= 0) {
+		r5_drm_sync_file_fill(outFence, fd, call.sequence);
+		/* Linux keeps the in-fence in the low half. */
+		exec->rsvd2 = (exec->rsvd2 & 0xffffffffull)
+			| ((uint64_t)(uint32_t)outFence << 32);
+	}
 	return 0;
 
 fail:
@@ -1644,12 +1733,16 @@ static int
 r5_i915_set_domain(int fd, struct drm_i915_gem_set_domain *domain)
 {
 	uint64_t sequence = 0;
-	if (r5_i915_last_seq(fd, domain->handle, &sequence) != 0)
-		return -1;
+	/* Linux i915_gem_set_domain_ioctl(): the domains first, no read
+	 * domain is done, then the handle. */
 	if (((domain->write_domain | domain->read_domains) & R5_I915_GPU_DOMAINS) != 0)
 		return r5_drm_fail(EINVAL);
 	if (domain->write_domain != 0 && domain->read_domains != domain->write_domain)
 		return r5_drm_fail(EINVAL);
+	if (domain->read_domains == 0)
+		return 0;
+	if (r5_i915_last_seq(fd, domain->handle, &sequence) != 0)
+		return -1;
 	/* The buffer is coherent (LLC); the CPU waits for the GPU. */
 	return r5_i915_wait_seq(fd, sequence, R5_I915_FOREVER_US);
 }
@@ -1660,7 +1753,17 @@ r5_i915_caching(int fd, struct drm_i915_gem_caching *caching, int set)
 {
 	r5_i915_file *file;
 	r5_i915_bo *bo;
+	uint32_t level = caching->caching;
 	int ret = 0;
+	/* Linux i915_gem_set_caching_ioctl(): the mode first, then the
+	 * handle. DISPLAY is write-through only where the GPU has it
+	 * (Haswell GT3e); everywhere else it is NONE, and GET says so. */
+	if (set) {
+		if (level == I915_CACHING_DISPLAY)
+			level = I915_CACHING_NONE;
+		else if (level != I915_CACHING_NONE && level != I915_CACHING_CACHED)
+			return r5_drm_fail(EINVAL);
+	}
 	pthread_mutex_lock(&sI915Lock);
 	file = r5_i915_file_of(fd);
 	bo = file != NULL ? r5_i915_bo_of(file, caching->handle) : NULL;
@@ -1669,16 +1772,27 @@ r5_i915_caching(int fd, struct drm_i915_gem_caching *caching, int set)
 	else if (set) {
 		/* Kept as asked. The pages stay cached and the GPU snoops
 		 * them through the LLC, so every mode is coherent. */
-		if (caching->caching != I915_CACHING_NONE
-			&& caching->caching != I915_CACHING_CACHED
-			&& caching->caching != I915_CACHING_DISPLAY)
-			ret = EINVAL;
-		else
-			bo->caching = (uint8_t)caching->caching;
+		bo->caching = (uint8_t)level;
 	} else
 		caching->caching = bo->caching;
 	pthread_mutex_unlock(&sI915Lock);
 	return ret != 0 ? r5_drm_fail(ret) : 0;
+}
+
+
+/* Linux i915_tiling_ok() for Gen 7 and later (only Gen 9 and later reach
+ * this front end): a pitch of at most 2048 * 128 bytes, a whole number of
+ * tiles of 512 bytes (X) or 128 bytes (Y: HAS_128_BYTE_Y_TILING). */
+static int
+r5_i915_tiling_ok(uint32_t mode, uint32_t stride)
+{
+	uint32_t tileWidth;
+	if (mode == I915_TILING_NONE)
+		return 1;
+	if (mode > I915_TILING_Y || stride / 128u > 0x800u)
+		return 0;
+	tileWidth = mode == I915_TILING_Y ? 128u : 512u;
+	return stride != 0 && stride % tileWidth == 0;
 }
 
 
@@ -1690,13 +1804,13 @@ r5_i915_set_tiling(int fd, struct drm_i915_gem_set_tiling *tiling)
 	r5_i915_file *file;
 	r5_i915_bo *bo;
 	int ret = 0;
-	if (tiling->tiling_mode > I915_TILING_Y)
-		return r5_drm_fail(EINVAL);
 	pthread_mutex_lock(&sI915Lock);
 	file = r5_i915_file_of(fd);
 	bo = file != NULL ? r5_i915_bo_of(file, tiling->handle) : NULL;
 	if (bo == NULL)
 		ret = ENOENT;
+	else if (!r5_i915_tiling_ok(tiling->tiling_mode, tiling->stride))
+		ret = EINVAL;
 	else {
 		bo->tiling = (uint8_t)tiling->tiling_mode;
 		bo->stride = tiling->tiling_mode == I915_TILING_NONE ? 0 : tiling->stride;
@@ -1856,11 +1970,16 @@ r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size)
 
 	if (nr == R5_I915_NR(DRM_IOCTL_VERSION)) {
 		/* The fd may name another device now: ask GET_INFO again.
-		 * Buffers and contexts stay; a new file is found by
-		 * r5_i915_file_check(). */
+		 * Review of boot i7d: and another open file. VERSION is the first
+		 * call of every libdrm and Mesa device, so a file that was closed
+		 * without its buffers and contexts given back is forgotten here,
+		 * before a GEM_CREATE, an import or an EXECBUFFER2 of the new one
+		 * finds its stale entries (r5_i915_file_check(), one ioctl). */
 		pthread_mutex_lock(&sI915Lock);
-		if (fd >= 0 && fd < R5_I915_FDS && sI915Files[fd] != NULL)
+		if (fd >= 0 && fd < R5_I915_FDS && sI915Files[fd] != NULL) {
 			sI915Files[fd]->info_valid = 0;
+			r5_i915_file_check(fd, sI915Files[fd]);
+		}
 		pthread_mutex_unlock(&sI915Lock);
 		return R5_DRM_PASS;
 	}
@@ -2020,17 +2139,21 @@ r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size)
 		return r5_i915_aperture(fd, arg);
 	}
 	if (R5_I915_IS(nr, DRM_I915_GEM_USERPTR)) {
-		/* Not EINVAL: ANV reads EINVAL as "user pointers exist". */
+		/* Not EINVAL: ANV reads EINVAL as "user pointers exist". ENOTTY
+		 * is a kernel without the call. ANV probes it at every start. */
 		r5_drm_ioctl_named("DRM_IOCTL_I915_GEM_USERPTR");
+		r5_drm_quiet();
 		return r5_drm_fail(ENOTTY);
 	}
 	if (R5_I915_IS(nr, DRM_I915_PERF_REMOVE_CONFIG)) {
 		/* ENOENT would say OA perf exists. */
 		r5_drm_ioctl_named("DRM_IOCTL_I915_PERF_REMOVE_CONFIG");
+		r5_drm_quiet();
 		return r5_drm_fail(EINVAL);
 	}
 	if (R5_I915_IS(nr, DRM_I915_PERF_OPEN) || R5_I915_IS(nr, DRM_I915_PERF_ADD_CONFIG)) {
 		r5_drm_ioctl_named("DRM_IOCTL_I915_PERF");
+		r5_drm_quiet();
 		return r5_drm_fail(ENODEV);
 	}
 	r5_i915_unknown(nr);

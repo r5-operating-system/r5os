@@ -627,6 +627,8 @@ private:
 			// the last frame in which a window changed (compose thread)
 			bigtime_t			fSplashChanged;
 			bool				fFrameSplash;
+			// X1 boot i7d: the first frame with the windows was shown
+			bool				fDesktopShown;
 			BRect				fSplashArea;
 			BReference<WindowBuffer>	fSplashText;
 			BReference<WindowBuffer>	fSplashPebble;
