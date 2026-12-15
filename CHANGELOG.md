@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - Godot is credited in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`.
   - Test `distro/godot/test/e4`: `check-e4-host.sh` reads the package back with Haiku's `package` tool. `run-e4.sh` runs both installed templates on a project in the guest.
 - **Not in this change:** the editor's package, with its Deskbar entry, icon and the `project.godot` type. The owner wants the engine first, and the editor comes later this week. That work is parked on the branch `claude/godot-e4-editor-parked` (godot-r5 `r5-4.8-e4-editor-parked`). The document icon is #5592.
-- **Limits:** until E3 (#5535) is in, no exporter looks in the package's folder, so the templates are there for that step and for people who copy them by hand.
+- **Limits:** the package requires `haiku >= r1~beta6_r5_10103`. The templates link `libr5power.so` (#5591), and the `haiku` package provides no `lib:` names. The build number stayed 10103 when #5537 added the library, so an R5 built from 10103 before #5537 also passes; the requirement goes up with the next build number. Until E3 (#5535) is in, no exporter looks in the package's folder, so the templates are there for that step and for people who copy them by hand.
 - **Tested:**
   - Both templates compile from godot-r5 `2dacb22` (the pin of #5591) with `scripts/build-godot.sh`, with no warnings: debug in 49 s, release in 348 s.
   - `pack-godot.sh` made `godot_templates-4.8-1-x86_64.hpkg` (60 MB), and `check-e4-host.sh` ends with `godot-e4: host done ok`. The two templates differ, both are executable and stripped, and both keep the `pck` section.

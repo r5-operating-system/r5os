@@ -103,6 +103,14 @@ else
 fi
 echo "Godot $number ($status): package $PKG_VERSION-$REVISION, templates in $FOLDER"
 
+# The templates link R5 libraries that live in the haiku package
+# (libr5storage, libr5game, and with #5542 libr5power, a hard NEEDED). The
+# haiku package provides no "lib:" names, so the requirement is a haiku
+# version: the build of the Power Kit's BPowerHold (#5537). That build
+# number (10103) was not raised with it, so an R5 built from 10103 before
+# #5537 also passes; raise this with the next build number.
+HAIKU_REQUIRES='haiku >= r1~beta6_r5_10103'
+
 rm -rf "$STAGE"
 TEMPLATES="$STAGE/data/godot/export_templates/$FOLDER"
 mkdir -p "$TEMPLATES" "$STAGE/documentation/packages/godot_templates"
@@ -135,6 +143,9 @@ copyrights {
 }
 provides {
 	godot_templates = $PKG_VERSION
+}
+requires {
+	$HAIKU_REQUIRES
 }
 EOF
 
