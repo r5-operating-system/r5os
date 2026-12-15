@@ -84,11 +84,14 @@ public:
 									int32 token);
 			void				GetHolds(const r5_admin_sender& sender,
 									BMessage* reply);
+			void				HoldsChanged(uid_t uid);
+				// on the looper, from kMsgPowerHoldsChanged
 
 private:
-			void				_HoldsChanged();
+			void				_PostHoldsChanged(uid_t uid);
 			bool				_DisplayHeld();
-			void				_TellInputServer(bool changed);
+			void				_TellInputServer(bool everyTick);
+			void				_BroadcastHolds(uid_t uid);
 			enum lid_action {
 				kLidNothing,
 				kLidDisplayOff,

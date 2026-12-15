@@ -9,11 +9,14 @@
 
 #include "power_holds.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 #include <syslog.h>
 
 #include <Message.h>
 #include <OS.h>
+#include <image.h>
 #include <PowerRoster.h>
 #include <R5Admin.h>
 
@@ -22,19 +25,29 @@
 
 
 static const uint32 kKnownFlags = B_HOLD_DISPLAY_ON | B_HOLD_SYSTEM_AWAKE;
+static const bigtime_t kLogWindow = 60000000;
+static const int32 kLogLinesPerWindow = 30;
+	// a program that takes and drops holds in a loop does not fill the
+	// syslog
 
 
 PowerHolds::PowerHolds()
 	:
 	fLock("power holds"),
-	fNextToken(1)
+	fLogWindow(0),
+	fLogCount(0)
 {
+	// Not 1: a BPowerHold from before a restart of the service must not
+	// name a hold of the new one (milliseconds since boot keep growing).
+	fNextToken = (int32)((system_time() / 1000) & 0x3fffffff) + 1;
 }
 
 
 /*!	Any program may take a hold for itself: keeping one's own screen on
 	does not change the computer. The kernel named the team and the
-	account; the holds count only while that account is on screen.
+	account; the holds count only while that account is on screen. An
+	account has at most kPowerHoldsPerAccount, so one person's programs
+	cannot fill the list for everyone.
 */
 status_t
 PowerHolds::Add(const r5_admin_sender& sender, uint32 flags,
@@ -44,16 +57,24 @@ PowerHolds::Add(const r5_admin_sender& sender, uint32 flags,
 		|| sender.team < 0)
 		return B_BAD_VALUE;
 
-	BString name = _ProgramName(sender.team);
+	BString name;
+	image_id image = _ProgramImage(sender.team, &name);
+	if (image < 0)
+		return B_BAD_VALUE;
 	BString cleanReason = _CleanReason(reason);
 
 	AutoLocker<BLocker> _(fLock);
 	size_t sameTeam = 0;
+	size_t sameAccount = 0;
 	for (size_t i = 0; i < fHolds.size(); i++) {
 		if (fHolds[i].team == sender.team)
 			sameTeam++;
+		if (fHolds[i].uid == sender.uid)
+			sameAccount++;
 	}
-	if (sameTeam >= kPowerHoldsPerTeam || fHolds.size() >= kPowerHoldsMax)
+	if (sameTeam >= kPowerHoldsPerTeam
+		|| sameAccount >= kPowerHoldsPerAccount
+		|| fHolds.size() >= kPowerHoldsMax)
 		return B_BUSY;
 
 	Hold hold;
@@ -61,6 +82,7 @@ PowerHolds::Add(const r5_admin_sender& sender, uint32 flags,
 	if (fNextToken <= 0)
 		fNextToken = 1;
 	hold.team = sender.team;
+	hold.image = image;
 	hold.uid = sender.uid;
 	hold.flags = flags;
 	hold.name = name;
@@ -68,9 +90,9 @@ PowerHolds::Add(const r5_admin_sender& sender, uint32 flags,
 	fHolds.push_back(hold);
 	*_token = hold.token;
 
-	syslog(LOG_INFO, "power_daemon: hold %" B_PRId32 " by %s (team %"
-		B_PRId32 ", uid %d), flags %#" B_PRIx32 "\n", hold.token,
-		name.String(), sender.team, (int)sender.uid, flags);
+	_Log("power_daemon: hold %" B_PRId32 " by %s (team %" B_PRId32
+		", uid %d), flags %#" B_PRIx32 "\n", hold.token, name.String(),
+		sender.team, (int)sender.uid, flags);
 	return B_OK;
 }
 
@@ -85,8 +107,7 @@ PowerHolds::Remove(const r5_admin_sender& sender, int32 token)
 			continue;
 		if (fHolds[i].team != sender.team)
 			return B_NOT_ALLOWED;
-		syslog(LOG_INFO, "power_daemon: hold %" B_PRId32 " released\n",
-			token);
+		_Log("power_daemon: hold %" B_PRId32 " released\n", token);
 		fHolds.erase(fHolds.begin() + i);
 		return B_OK;
 	}
@@ -114,27 +135,30 @@ PowerHolds::Get(const r5_admin_sender& sender, BMessage* reply)
 }
 
 
-/*!	A team that quit or crashed keeps no hold. Team numbers grow and are not
-	reused soon, so a new program never takes over a dead team's hold.
+/*!	A team that quit or crashed keeps no hold, and neither does a team that
+	runs another program now (exec() keeps the team number). Team numbers
+	grow and are not reused soon, so a new program never takes over a dead
+	team's hold.
 */
-bool
+std::set<uid_t>
 PowerHolds::DropGone()
 {
+	std::set<uid_t> accounts;
 	AutoLocker<BLocker> _(fLock);
-	bool dropped = false;
 	for (size_t i = 0; i < fHolds.size();) {
-		team_info info;
-		if (get_team_info(fHolds[i].team, &info) != B_OK) {
-			syslog(LOG_INFO, "power_daemon: hold %" B_PRId32 " dropped, "
-				"team %" B_PRId32 " is gone\n", fHolds[i].token,
+		image_info info;
+		if (get_image_info(fHolds[i].image, &info) != B_OK
+			|| info.team != fHolds[i].team || info.type != B_APP_IMAGE) {
+			_Log("power_daemon: hold %" B_PRId32 " dropped, the program "
+				"of team %" B_PRId32 " is gone\n", fHolds[i].token,
 				fHolds[i].team);
+			accounts.insert(fHolds[i].uid);
 			fHolds.erase(fHolds.begin() + i);
-			dropped = true;
 			continue;
 		}
 		i++;
 	}
-	return dropped;
+	return accounts;
 }
 
 
@@ -163,9 +187,11 @@ PowerHolds::Accounts(uint32 flag)
 }
 
 
-//! The file name of the team's program, as the Power page shows it.
-/*static*/ BString
-PowerHolds::_ProgramName(team_id team)
+/*!	The team's program: its image, and its file name as the Power page
+	shows it. -1 when the team has no program image (it is gone).
+*/
+/*static*/ image_id
+PowerHolds::_ProgramImage(team_id team, BString* name)
 {
 	image_info info;
 	int32 cookie = 0;
@@ -173,9 +199,10 @@ PowerHolds::_ProgramName(team_id team)
 		if (info.type != B_APP_IMAGE)
 			continue;
 		const char* leaf = strrchr(info.name, '/');
-		return BString(leaf != NULL ? leaf + 1 : info.name);
+		name->SetTo(leaf != NULL ? leaf + 1 : info.name);
+		return info.id;
 	}
-	return BString("?");
+	return -1;
 }
 
 
@@ -198,4 +225,29 @@ PowerHolds::_CleanReason(const char* reason)
 			clean.SetByteAt(i, ' ');
 	}
 	return clean;
+}
+
+
+//! At most kLogLinesPerWindow lines a minute. Called with fLock held.
+void
+PowerHolds::_Log(const char* format, ...)
+{
+	bigtime_t now = system_time();
+	if (now - fLogWindow >= kLogWindow) {
+		if (fLogCount > kLogLinesPerWindow) {
+			syslog(LOG_INFO, "power_daemon: %" B_PRId32 " hold lines not "
+				"logged\n", fLogCount - kLogLinesPerWindow);
+		}
+		fLogWindow = now;
+		fLogCount = 0;
+	}
+	if (fLogCount++ >= kLogLinesPerWindow)
+		return;
+
+	char line[256];
+	va_list args;
+	va_start(args, format);
+	vsnprintf(line, sizeof(line), format, args);
+	va_end(args);
+	syslog(LOG_INFO, "%s", line);
 }

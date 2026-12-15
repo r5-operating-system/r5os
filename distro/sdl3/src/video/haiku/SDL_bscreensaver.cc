@@ -18,9 +18,10 @@
 
 #include "SDL_bscreensaver.h"
 
+#include <image.h>
 #include <SupportDefs.h>
 
-// From <PowerRoster.h>; the values do not change.
+// From <PowerHold.h>; the values do not change.
 #define R5_HOLD_DISPLAY_ON 0x01
 
 typedef status_t (*r5_power_hold_func)(uint32 flags, const char* reason,
@@ -32,6 +33,7 @@ static r5_power_hold_func power_hold = NULL;
 static r5_power_release_func power_release = NULL;
 static bool power_tried = false;
 static int32 power_token = -1;
+static char power_reason[B_FILE_NAME_LENGTH];
 
 
 static bool
@@ -61,6 +63,32 @@ HAIKU_LoadPowerKit(void)
 }
 
 
+/*!	The line the Power page shows: the name the program gave SDL, else the
+	file name of the program.
+*/
+static const char*
+HAIKU_HoldReason(void)
+{
+	const char* name = SDL_GetAppMetadataProperty(
+		SDL_PROP_APP_METADATA_NAME_STRING);
+	if (name != NULL && name[0] != '\0'
+		&& SDL_strcmp(name, "SDL Application") != 0)
+		return name;
+
+	image_info info;
+	int32 cookie = 0;
+	while (get_next_image_info(B_CURRENT_TEAM, &cookie, &info) == B_OK) {
+		if (info.type != B_APP_IMAGE)
+			continue;
+		const char* leaf = SDL_strrchr(info.name, '/');
+		SDL_strlcpy(power_reason, leaf != NULL ? leaf + 1 : info.name,
+			sizeof(power_reason));
+		return power_reason;
+	}
+	return "SDL";
+}
+
+
 bool
 HAIKU_SuspendScreenSaver(SDL_VideoDevice* _this)
 {
@@ -70,12 +98,9 @@ HAIKU_SuspendScreenSaver(SDL_VideoDevice* _this)
 	if (_this->suspend_screensaver) {
 		if (power_token >= 0)
 			return true;
-		const char* name = SDL_GetAppMetadataProperty(
-			SDL_PROP_APP_METADATA_NAME_STRING);
 		int32 token = -1;
-		if (power_hold(R5_HOLD_DISPLAY_ON,
-				name != NULL && name[0] != '\0' ? name : "Running",
-				&token) == B_OK) {
+		if (power_hold(R5_HOLD_DISPLAY_ON, HAIKU_HoldReason(), &token)
+				== B_OK) {
 			power_token = token;
 		}
 	} else if (power_token >= 0) {

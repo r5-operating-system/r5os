@@ -51,7 +51,15 @@ const uint32 kMsgPowerGetHolds		= 'r5pl';
 static const size_t kPowerHoldReasonMax = 128;
 	// bytes; a longer reason is cut at a character boundary
 static const size_t kPowerHoldsPerTeam = 8;
+static const size_t kPowerHoldsPerAccount = 16;
+	// so one person's programs cannot fill the list for everyone
 static const size_t kPowerHoldsMax = 64;
+
+// The power service to itself, through its own looper (r5_admin_mark_local):
+// the holds of an account changed. Watchers and input_server are told here,
+// never on the admin thread.
+const uint32 kMsgPowerHoldsChanged	= 'r5pc';
+	// int32 "uid"
 
 // The settings fields; the same names as the lines of the file.
 #define R5_POWER_PROFILE_BATTERY	"profile_on_battery"

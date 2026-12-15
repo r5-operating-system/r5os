@@ -184,11 +184,14 @@ private:
 			<div class="member"><div class="sig">status_t InitCheck() const;<br>uint32 Flags() const;</div>
 				<p><code class="inline">B_OK</code> while the hold counts. <code class="inline">B_NO_INIT</code>
 				without the power service (Safe mode), <code class="inline">B_BAD_VALUE</code> for unknown flags,
-				<code class="inline">B_BUSY</code> when the program already has eight holds or the computer has
-				64.</p></div>
+				<code class="inline">B_BUSY</code> when the program already has eight holds, the person 16, or
+				the computer 64. A hold ends when the program quits, crashes or starts another program
+				(<code class="inline">exec()</code>). When the power service restarts after a crash, every hold is
+				gone while <code class="inline">InitCheck()</code> still says <code class="inline">B_OK</code>; the
+				program does not take it again by itself.</p></div>
 			<div class="member"><div class="sig">status_t r5_power_hold(uint32 flags, const char* reason, int32* _token);<br>status_t r5_power_release(int32 token);</div>
-				<p>The same as plain calls, for C code and ports. Only the program that took a hold can release
-				it.</p></div>
+				<p>The same as plain calls, for C code and ports, in <code class="inline">&lt;PowerHold.h&gt;</code>
+				with the flags. Only the program that took a hold can release it.</p></div>
 			<div class="member"><div class="sig">status_t BPowerRoster::GetHolds(BMessage* holds) const;</div>
 				<p>The holds of the person who asks, one <code class="inline">BMessage</code> "hold" each: string
 				"name" (the program), string "reason", int32 "flags", int32 "team", int32 "uid". A program never
@@ -215,7 +218,10 @@ if (fScreenHold-&gt;InitCheck() != B_OK) {
 delete fScreenHold;
 fScreenHold = NULL;</code></pre>
 			<p>MediaPlayer holds while a video plays, and SDL 3 holds while a program keeps the screen saver off
-			(<code class="inline">SDL_DisableScreenSaver()</code>, the SDL default). The command
+			(<code class="inline">SDL_DisableScreenSaver()</code>). As on other systems that is SDL's default
+			while its video is open, even in the background, so a game also delays the automatic lock; a
+			program that does not need it sets <code class="inline">SDL_HINT_VIDEO_ALLOW_SCREENSAVER</code> to 1.
+			The command
 			<code class="inline">powerhold display 60</code> holds for a minute from a Terminal;
 			<code class="inline">powerhold --list</code> shows the holds.</p>
 		</section>

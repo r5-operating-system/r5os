@@ -10,6 +10,7 @@
 
 
 #include <Locker.h>
+#include <OS.h>
 #include <String.h>
 #include <SupportDefs.h>
 
@@ -36,9 +37,9 @@ public:
 			void				Get(const r5_admin_sender& sender,
 									BMessage* reply);
 
-			bool				DropGone();
-				// drops the holds of teams that quit or crashed; true when
-				// one was dropped
+			std::set<uid_t>		DropGone();
+				// drops the holds of teams that quit, crashed or ran
+				// exec(); returns the accounts that lost one
 			bool				Holds(uid_t uid, uint32 flag);
 				// a hold with "flag" of the account "uid"
 			std::set<uid_t>		Accounts(uint32 flag);
@@ -48,18 +49,25 @@ private:
 			struct Hold {
 				int32			token;
 				team_id			team;
+				image_id		image;
+					// the team's program when it took the hold; another
+					// one after exec() holds nothing
 				uid_t			uid;
 				uint32			flags;
 				BString			name;
 				BString			reason;
 			};
 
-	static	BString				_ProgramName(team_id team);
+	static	image_id			_ProgramImage(team_id team, BString* name);
 	static	BString				_CleanReason(const char* reason);
+			void				_Log(const char* format, ...)
+									__attribute__((format(printf, 2, 3)));
 
 			BLocker				fLock;
 			std::vector<Hold>	fHolds;
 			int32				fNextToken;
+			bigtime_t			fLogWindow;
+			int32				fLogCount;
 };
 
 

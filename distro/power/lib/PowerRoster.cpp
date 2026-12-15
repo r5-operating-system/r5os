@@ -34,6 +34,8 @@ using BPrivate::power_status_battery_info;
 
 static const char* kACDevice = "/dev/power/acpi_ac/0";
 static const bigtime_t kServiceTimeout = 2000000;
+static const bigtime_t kHoldTimeout = 500000;
+	// a hold is taken from a window's thread (MediaPlayer): never wait long
 static const bigtime_t kWatchInterval = 2000000;
 	// how often the watcher reads the batteries and AC, as PowerStatus did
 static const uint32 kMsgWatcherPoll = 'r5pp';
@@ -523,7 +525,7 @@ r5_power_hold(uint32 flags, const char* reason, int32* _token)
 	request.AddString("reason", reason);
 	BMessage reply;
 	status_t status = r5_admin_send(service, &request, &reply,
-		kServiceTimeout);
+		kHoldTimeout);
 	if (status != B_OK)
 		return status;
 	status = reply.GetInt32("status", B_ERROR);
@@ -549,7 +551,7 @@ r5_power_release(int32 token)
 	request.AddInt32("token", token);
 	BMessage reply;
 	status_t status = r5_admin_send(service, &request, &reply,
-		kServiceTimeout);
+		kHoldTimeout);
 	if (status != B_OK)
 		return status;
 	return reply.GetInt32("status", B_ERROR);
@@ -586,6 +588,30 @@ uint32
 BPowerHold::Flags() const
 {
 	return fFlags;
+}
+
+
+void
+BPowerHold::_ReservedPowerHold1()
+{
+}
+
+
+void
+BPowerHold::_ReservedPowerHold2()
+{
+}
+
+
+void
+BPowerHold::_ReservedPowerHold3()
+{
+}
+
+
+void
+BPowerHold::_ReservedPowerHold4()
+{
 }
 
 

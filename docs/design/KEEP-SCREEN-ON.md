@@ -130,7 +130,7 @@ for two calls is not worth it.
 | Port | Hookup |
 |---|---|
 | Godot (`DisplayServerR5::screen_set_keep_on(bool)`, godot-r5 fork) | Follow-up issue (the godot-r5 fork is being changed by the editor work): `true`: `new BPowerHold(B_HOLD_DISPLAY_ON, "Running <project name>")`; `false`: delete it. `screen_is_kept_on()` returns whether the hold exists and `InitCheck()` was `B_OK`. Link `r5power`. |
-| SDL 3 (`distro/sdl3`) | Done: `src/video/haiku/SDL_bscreensaver.cc` and `patches/r5-screensaver.patch` give the Haiku video driver a `SuspendScreenSaver` hook. `SDL_DisableScreenSaver()` calls `r5_power_hold(B_HOLD_DISPLAY_ON, <app name>)`, `SDL_EnableScreenSaver()` calls `r5_power_release()`. SDL turns the screen saver off by default while a program has its video open, so every SDL 3 game is covered. `libr5power.so` is loaded at run time. Needs the package rebuilt (`build-sdl3.sh`, now revision 2) before it is in the image. |
+| SDL 3 (`distro/sdl3`) | Done: `src/video/haiku/SDL_bscreensaver.cc` and `patches/r5-screensaver.patch` give the Haiku video driver a `SuspendScreenSaver` hook. `SDL_DisableScreenSaver()` calls `r5_power_hold(B_HOLD_DISPLAY_ON, <app name, else the program's file name>)`, `SDL_EnableScreenSaver()` calls `r5_power_release()`. SDL turns the screen saver off by default while a program has its video open, so every SDL 3 game is covered; like on other systems this also holds while the game is in the background, and so delays the automatic lock, unless the program sets `SDL_HINT_VIDEO_ALLOW_SCREENSAVER` to 1 (review 15 Dec 2026: documented, not changed). `libr5power.so` is loaded at run time. Needs the package rebuilt (`build-sdl3.sh`, now revision 2) before it is in the image. |
 | SDL 2 (`distro/sdl2`) | Follow-up issue: the same hook in SDL 2's Haiku driver. |
 | MediaPlayer | Done: holds while a video plays (not for sound alone, not when paused or stopped; dropped when the window closes). |
 | Terminal | `powerhold display|awake|both <seconds> [reason]` holds; `powerhold --list` shows the holds. |
@@ -207,12 +207,21 @@ Options for the owner (can be combined):
   limits, the cleaned reason, the program name (the file name of the team's
   program). On every tick (5 s) it drops the holds of dead teams; a display
   hold of the account in Login's session file counts as input for "Turn off
-  the display after". Every change goes to the watchers
-  (`B_POWER_HOLDS_CHANGED`) and to input_server; while a hold exists it is
-  sent to input_server on every tick, so a restarted input_server hears it.
-  Each hold, release and drop is a syslog line `power_daemon: hold ...`.
-- input_server (`IS_R5_SET_SCREEN_SAVER_HOLD`, uid 0 only): keeps the set of
-  accounts. The screen saver filter asks `_r5_input_server_screen_saver_held()`
+  the display after". Limits: 8 per team, 16 per account, 64 in all. A hold
+  remembers the team's program image, so it ends at `exec()` too. Tokens
+  start from the time since boot, so a token from before a restart of the
+  service names no new hold; the holds themselves are lost in that restart
+  (`InitCheck()` stays `B_OK`, documented in LIBR5.md and R5Book). The admin
+  thread only changes the list and posts `kMsgPowerHoldsChanged` to the
+  service's looper, which tells the watchers of that account and of uid 0
+  (`B_POWER_HOLDS_CHANGED`) and input_server when the set of holding
+  accounts changed. While a hold exists the list goes to input_server on
+  every tick, with a serial. Each hold, release and drop is a syslog line
+  `power_daemon: hold ...`, at most 30 a minute.
+- input_server (`IS_R5_SET_SCREEN_SAVER_HOLD`, only from uid 0 running
+  `/boot/system/servers/power_daemon`): keeps the set of accounts, and
+  ignores a list whose serial is not newer than the last. A list older than
+  15 s counts as empty, so a power service that quit or hangs holds nothing. The screen saver filter asks `_r5_input_server_screen_saver_held()`
   on its check (at most every 5 s); it is true only when the account on
   screen is in the set and the screen is not Sign in, the lock or the
   administrator prompt. Then the filter counts it as input. A screen saver

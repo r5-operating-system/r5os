@@ -12,6 +12,7 @@
 
 
 #include <Messenger.h>
+#include <PowerHold.h>
 #include <SupportDefs.h>
 
 
@@ -132,38 +133,34 @@ private:
 };
 
 
-// Added 15 Dec 2026 (docs/design/KEEP-SCREEN-ON.md): a program keeps the
-// screen on, or the computer awake, while it holds. Only the holds of the
-// person on screen count; the lock screen still locks.
-enum power_hold_flags {
-	B_HOLD_DISPLAY_ON			= 0x01,
-		// no screen saver and no display off
-	B_HOLD_SYSTEM_AWAKE			= 0x02
-		// no sleep; takes effect once sleep works (docs/POWER.md, step 4)
-};
-
-
 namespace BPowerKit {
 
-/*!	A hold, kept as long as the object lives, like a BAutolock. Dropped by
-	the destructor, or by the power service when the team quits or crashes.
+/*!	A hold (docs/design/KEEP-SCREEN-ON.md, added 15 Dec 2026), kept as long
+	as the object lives, like a BAutolock. Dropped by the destructor, or by
+	the power service when the team quits or crashes. The flags and the C
+	calls under it are in <PowerHold.h>.
 */
 class BPowerHold {
 public:
 								BPowerHold(uint32 flags, const char* reason);
 									// reason: one short line the person
 									// sees on the Power page
-								~BPowerHold();
+	virtual						~BPowerHold();
 
 			status_t			InitCheck() const;
 									// B_OK; B_NO_INIT without the power
 									// service (Safe mode); B_BAD_VALUE;
-									// B_BUSY over the limit
+									// B_BUSY over a limit
 			uint32				Flags() const;
 
 private:
 								BPowerHold(const BPowerHold&);
 			BPowerHold&			operator=(const BPowerHold&);
+
+	virtual	void				_ReservedPowerHold1();
+	virtual	void				_ReservedPowerHold2();
+	virtual	void				_ReservedPowerHold3();
+	virtual	void				_ReservedPowerHold4();
 
 			int32				fToken;
 			uint32				fFlags;
@@ -172,14 +169,6 @@ private:
 };
 
 }	// namespace BPowerKit
-
-
-// The C calls under BPowerHold, for C code and ports (SDL). "_token" names
-// the hold for r5_power_release(); only the team that took it can drop it.
-extern "C" {
-status_t	r5_power_hold(uint32 flags, const char* reason, int32* _token);
-status_t	r5_power_release(int32 token);
-}
 
 
 #endif	// _R5_POWER_ROSTER_H

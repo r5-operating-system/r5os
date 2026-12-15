@@ -5,7 +5,8 @@
 the Haiku tree:
 
 - libr5power.so (distro/power/lib) into src/preferences/r5power, its
-  public headers <PowerRoster.h> and <SensorRoster.h> into headers/os/app,
+  public headers <PowerRoster.h>, <SensorRoster.h> and <PowerHold.h> into
+  headers/os/app,
   the private
   <PowerProtocol.h> and <PowerBattery.h> into headers/private/power, with
   its SubInclude and its line in the regular and the minimum image;
@@ -32,7 +33,7 @@ POWER = ROOT / "distro" / "power"
 
 LIB_FILES = ("PowerBattery.cpp", "PowerRoster.cpp", "SensorRoster.cpp",
     "Jamfile")
-PUBLIC_HEADERS = ("PowerRoster.h", "SensorRoster.h")
+PUBLIC_HEADERS = ("PowerRoster.h", "SensorRoster.h", "PowerHold.h")
 PRIVATE_HEADERS = ("PowerProtocol.h", "PowerBattery.h")
 SERVER_FILES = (
     "Jamfile",

@@ -520,12 +520,17 @@ PowerPolicy::Tick()
 	} else if (sRoster != NULL)
 		SetOnAC(sRoster->IsOnAC());
 
-	// A program that quit or crashed holds nothing; input_server hears the
-	// accounts that hold the screen on again (it may have restarted).
-	if (fHolds.DropGone())
-		_HoldsChanged();
-	else
-		_TellInputServer(false);
+	// A program that quit, crashed or ran exec() holds nothing. input_server
+	// hears the accounts that hold the screen on again on every tick: it
+	// forgets them after kInputServerStale (it may have restarted, or a
+	// message may have been lost).
+	std::set<uid_t> dropped = fHolds.DropGone();
+	for (std::set<uid_t>::const_iterator it = dropped.begin();
+			it != dropped.end(); ++it) {
+		BAutolock _(fLock);
+		_BroadcastHolds(*it);
+	}
+	_TellInputServer(true);
 
 	if (!_InitGUI())
 		return;
@@ -567,13 +572,17 @@ PowerPolicy::Tick()
 }
 
 
+/*!	From the admin thread: it only changes the list and posts a message to
+	the service's looper, which tells the watchers and input_server
+	(HoldsChanged()). So a program that takes a hold gets its answer at once.
+*/
 status_t
 PowerPolicy::AddHold(const r5_admin_sender& sender, uint32 flags,
 	const char* reason, int32* _token)
 {
 	status_t status = fHolds.Add(sender, flags, reason, _token);
 	if (status == B_OK)
-		_HoldsChanged();
+		_PostHoldsChanged(sender.uid);
 	return status;
 }
 
@@ -583,7 +592,7 @@ PowerPolicy::ReleaseHold(const r5_admin_sender& sender, int32 token)
 {
 	status_t status = fHolds.Remove(sender, token);
 	if (status == B_OK)
-		_HoldsChanged();
+		_PostHoldsChanged(sender.uid);
 	return status;
 }
 
@@ -595,15 +604,27 @@ PowerPolicy::GetHolds(const r5_admin_sender& sender, BMessage* reply)
 }
 
 
-//! Not with fLock held: it takes it, and it may wait for input_server.
+//! On the service's looper, from kMsgPowerHoldsChanged. Not with fLock held.
 void
-PowerPolicy::_HoldsChanged()
+PowerPolicy::HoldsChanged(uid_t uid)
 {
 	{
 		BAutolock _(fLock);
-		_Broadcast(B_POWER_HOLDS_CHANGED);
+		_BroadcastHolds(uid);
 	}
-	_TellInputServer(true);
+	_TellInputServer(false);
+}
+
+
+void
+PowerPolicy::_PostHoldsChanged(uid_t uid)
+{
+	BMessage message(kMsgPowerHoldsChanged);
+	message.AddInt32("uid", (int32)uid);
+	if (r5_admin_mark_local(&message) != B_OK)
+		return;
+	fServer->PostMessage(&message);
+		// lost when the queue is full; the next tick tells input_server
 }
 
 
@@ -629,17 +650,20 @@ PowerPolicy::_DisplayHeld()
 
 /*!	Tells input_server which accounts hold the screen on, so its screen
 	saver filter waits while one of them is on screen. input_server decides
-	who is on screen itself. Sent on every change, and on every tick while
-	a hold exists, so a restarted input_server hears it again. Not with
-	fLock held.
+	who is on screen itself. On the looper only. "everyTick": from Tick(),
+	sent while a hold exists, because input_server forgets the list after
+	kInputServerStale; otherwise sent only when the list of accounts
+	changed. Each message has a serial that grows, so input_server never
+	takes an older list after a newer one. Not with fLock held.
 */
 void
-PowerPolicy::_TellInputServer(bool changed)
+PowerPolicy::_TellInputServer(bool everyTick)
 {
 	std::set<uid_t> accounts = fHolds.Accounts(B_HOLD_DISPLAY_ON);
 	{
 		BAutolock _(fLock);
-		if (!changed && accounts.empty() && fToldInputServer.empty())
+		bool changed = accounts != fToldInputServer;
+		if (!changed && (!everyTick || accounts.empty()))
 			return;
 		fToldInputServer = accounts;
 	}
@@ -648,6 +672,7 @@ PowerPolicy::_TellInputServer(bool changed)
 	if (!inputServer.IsValid())
 		return;
 	BMessage request(IS_R5_SET_SCREEN_SAVER_HOLD);
+	request.AddInt64("serial", system_time());
 	for (std::set<uid_t>::const_iterator it = accounts.begin();
 			it != accounts.end(); ++it) {
 		request.AddInt32("uid", (int32)*it);
@@ -656,9 +681,10 @@ PowerPolicy::_TellInputServer(bool changed)
 	status_t status = r5_admin_send(inputServer, &request, &reply,
 		kInputServerTimeout);
 	if (status != B_OK || reply.GetInt32("status", B_ERROR) != B_OK) {
-		syslog(LOG_INFO, "power_daemon: input_server did not take the "
-			"screen saver holds: %s\n", strerror(status != B_OK ? status
-				: reply.GetInt32("status", B_ERROR)));
+		// Sent again on the next tick.
+		BAutolock _(fLock);
+		fToldInputServer.clear();
+		fToldInputServer.insert((uid_t)-1);
 	}
 }
 
@@ -696,6 +722,32 @@ PowerPolicy::RemoveWatcher(const BMessenger& target)
 			fWatchers.erase(fWatchers.begin() + i);
 			return;
 		}
+	}
+}
+
+
+/*!	B_POWER_HOLDS_CHANGED only to the watchers of account "uid" and of
+	uid 0: another account's Power page does not show these holds and need
+	not ask. Called with fLock held. A watcher that is gone is dropped.
+*/
+void
+PowerPolicy::_BroadcastHolds(uid_t uid)
+{
+	BMessage message(kMsgPowerChanged);
+	message.AddInt32("change", B_POWER_HOLDS_CHANGED);
+	for (size_t i = 0; i < fWatchers.size();) {
+		team_info info;
+		if (get_team_info(fWatchers[i].Team(), &info) != B_OK) {
+			fWatchers.erase(fWatchers.begin() + i);
+			continue;
+		}
+		if ((info.uid == uid || info.uid == 0)
+			&& fWatchers[i].SendMessage(&message, (BHandler*)NULL, 100000)
+				== B_BAD_PORT_ID) {
+			fWatchers.erase(fWatchers.begin() + i);
+			continue;
+		}
+		i++;
 	}
 }
 

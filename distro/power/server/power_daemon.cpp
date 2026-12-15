@@ -209,6 +209,12 @@ PowerManagementDaemon::MessageReceived(BMessage* message)
 			_ScheduleTick();
 			return;
 
+		case kMsgPowerHoldsChanged:
+			// Only from the service itself (PowerPolicy::AddHold()).
+			if (r5_admin_is_local(message))
+				fPolicy.HoldsChanged((uid_t)message->GetInt32("uid", -1));
+			return;
+
 		case kMsgPowerGetSettings:
 		{
 			// Reading needs no rights.

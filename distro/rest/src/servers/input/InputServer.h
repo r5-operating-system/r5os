@@ -349,8 +349,11 @@ class InputServer : public BApplication {
 		uid_t			fInputMethodUid;
 		bool			fInputMethodLineShown;
 		std::map<uid_t, InputAgent> fInputAgents;
-		// The accounts that hold the screen on, from the power service.
+		// The accounts that hold the screen on, from the power service, its
+		// serial and when it came.
 		std::set<uid_t>	fScreenSaverHolds;
+		int64			fScreenSaverHoldSerial;
+		bigtime_t		fScreenSaverHoldTime;
 		// Login has not yet said whether the pointer is guarded (start, or
 		// a restart of input_server): a program may not move it.
 		int32			fGuardKnown;

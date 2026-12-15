@@ -243,6 +243,8 @@ InputServer::InputServer()
 	fInputMethodLineLock("input method line"),
 	fInputMethodUid(0),
 	fInputMethodLineShown(false),
+	fScreenSaverHoldSerial(0),
+	fScreenSaverHoldTime(0),
 	fGuardKnown(0),
 	fStampReady(false),
 	fInjectedButtons(false),
@@ -1859,12 +1861,15 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		return;
 	}
 	if (request->what == IS_R5_SET_SCREEN_SAVER_HOLD) {
-		// Only the power service (uid 0) says who holds the screen on
-		// (docs/design/KEEP-SCREEN-ON.md).
-		if (sender.uid != 0) {
+		// Only the power service says who holds the screen on
+		// (docs/design/KEEP-SCREEN-ON.md); not any other root program. A
+		// list older than the last one is ignored: two sends may cross.
+		if (sender.uid != 0
+			|| !_TeamRuns(sender.team, "/boot/system/servers/power_daemon")) {
 			reply->AddInt32("status", B_NOT_ALLOWED);
 			return;
 		}
+		int64 serial = request->GetInt64("serial", 0);
 		std::set<uid_t> holds;
 		int32 uid;
 		for (int32 i = 0; request->FindInt32("uid", i, &uid) == B_OK; i++) {
@@ -1872,7 +1877,11 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 				holds.insert((uid_t)uid);
 		}
 		BAutolock _(self->fInputMethodLineLock);
-		self->fScreenSaverHolds.swap(holds);
+		if (serial > self->fScreenSaverHoldSerial) {
+			self->fScreenSaverHoldSerial = serial;
+			self->fScreenSaverHoldTime = system_time();
+			self->fScreenSaverHolds.swap(holds);
+		}
 		reply->AddInt32("status", B_OK);
 		return;
 	}
@@ -2338,8 +2347,12 @@ InputServer::StartScreenSaver()
 bool
 InputServer::ScreenSaverHeld()
 {
+	// The power service sends the list every few seconds while a hold
+	// exists. Without a recent one (it quit or hangs) nothing holds.
+	static const bigtime_t kHoldStale = 15000000;
 	BAutolock _(fInputMethodLineLock);
 	return !_SecureScreen()
+		&& system_time() - fScreenSaverHoldTime < kHoldStale
 		&& fScreenSaverHolds.find(fInputMethodUid) != fScreenSaverHolds.end();
 }
 
