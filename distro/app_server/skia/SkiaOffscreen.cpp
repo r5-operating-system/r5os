@@ -204,6 +204,8 @@ public:
 					r.left - Left(), r.top - Top(), r.right - Left(),
 					r.bottom - Top());
 			}
+			// GPU perf round 1, A14: the bytes just written
+			NoteDelivered();
 			return;
 		}
 		uint8* to = bitmap->Bits();
@@ -217,6 +219,8 @@ public:
 					(r.right - r.left + 1) * 4);
 			}
 		}
+		// GPU perf round 1, A14: the bytes just written
+		NoteDelivered();
 	}
 
 	virtual void DeliveryFailed(void* cookie) {}
