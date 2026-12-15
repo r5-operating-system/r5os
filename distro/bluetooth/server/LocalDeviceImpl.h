@@ -248,6 +248,9 @@ private:
 	void				_ReadScanState(bool pageScanActivity);
 	void				_WriteSimplePairingMode();
 	void				_WriteEventMask();
+	// Write Default Link Policy Settings and Write Connection Accept
+	// Timeout, as Linux's init stages 2 and 3 do (#5549).
+	void				_WriteLinkSettings();
 	// Answers a petition with this status and drops it (logged).
 	void				_RefuseRequest(BMessage* request, uint16 opcode,
 							uint8 status);

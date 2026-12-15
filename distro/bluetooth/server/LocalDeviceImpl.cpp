@@ -40,6 +40,10 @@
 
 // Write Inquiry Mode (Core 5.4, Vol 4, Part E, 7.3.50).
 static const uint16 kOpWriteInquiryMode = 0x0c45;
+// Write Default Link Policy Settings (7.2.12) and Write Connection Accept
+// Timeout (7.3.14).
+static const uint16 kOpWriteDefaultLinkPolicy = 0x080f;
+static const uint16 kOpWriteAcceptTimeout = 0x0c16;
 // SPDX-SnippetEnd
 
 
@@ -1383,6 +1387,8 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 		case PACK_OPCODE(OGF_LINK_CONTROL, R5_OCF_USER_PASSKEY_REPLY):
 		case PACK_OPCODE(OGF_LINK_CONTROL, R5_OCF_USER_PASSKEY_NEG_REPLY):
 		case kOpWriteInquiryMode:
+		case kOpWriteDefaultLinkPolicy:
+		case kOpWriteAcceptTimeout:
 		// SPDX-SnippetEnd
 		{
 			reply.AddUInt8("status", *(uint8*)(event + 1));
@@ -1417,6 +1423,15 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 				syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " scan "
 					"enable %#x (page scan %s, %#x)", GetID(), fScanMode,
 					(fScanMode & 0x02) != 0 ? "on" : "off",
+					*(uint8*)(event + 1));
+			}
+			if (request->HasBool("r5_setup")
+				&& ((uint16)opcodeExpected == kOpWriteDefaultLinkPolicy
+					|| (uint16)opcodeExpected == kOpWriteAcceptTimeout)) {
+				syslog(*(uint8*)(event + 1) == BT_OK ? LOG_INFO : LOG_WARNING,
+					"bluetooth_server: hci%" B_PRId32 " %s (%#x)", GetID(),
+					(uint16)opcodeExpected == kOpWriteDefaultLinkPolicy
+						? "default link policy" : "connection accept timeout",
 					*(uint8*)(event + 1));
 			}
 			if (request->HasBool("r5_setup"))
@@ -1467,6 +1482,8 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 				WriteScanEnable(0x02);
 			// What the radio really has, once per setup.
 			_ReadScanState(true);
+			// What Linux writes at every setup and R5 did not (#5549).
+			_WriteLinkSettings();
 
 			// Names and signal strength in the scan's answers: Extended
 			// Inquiry Result where the controller has it (LMP feature
@@ -3268,6 +3285,41 @@ LocalDeviceImpl::_WriteEventMask()
 		command->mask[i] = (uint8)(mask >> (8 * i));
 	_IssueSetupCommand(command.Data(), command.Size(),
 		PACK_OPCODE(OGF_CONTROL_BASEBAND, R5_OCF_SET_EVENT_MASK));
+}
+
+
+void
+LocalDeviceImpl::_WriteLinkSettings()
+{
+	// Linux's hci_setup_link_policy_sync() (net/bluetooth/hci_sync.c): role
+	// switch, hold, sniff and park where the LMP features have them (Vol 2,
+	// Part C, 3.3: octet 0 bits 5, 6, 7; octet 1 bit 0). After a reset the
+	// default is none of them (7.2.12).
+	uint16 policy = 0;
+	if ((fFeatures[0] & 0x20) != 0)
+		policy |= 0x0001;
+	if ((fFeatures[0] & 0x40) != 0)
+		policy |= 0x0002;
+	if ((fFeatures[0] & 0x80) != 0)
+		policy |= 0x0004;
+	if ((fFeatures[1] & 0x01) != 0)
+		policy |= 0x0008;
+	uint8 linkPolicy[5] = { (uint8)kOpWriteDefaultLinkPolicy,
+		(uint8)(kOpWriteDefaultLinkPolicy >> 8), 2, (uint8)policy,
+		(uint8)(policy >> 8) };
+	_IssueSetupCommand(linkPolicy, sizeof(linkPolicy),
+		kOpWriteDefaultLinkPolicy);
+	syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " default link policy"
+		" %#x", GetID(), policy);
+
+	// Linux's hci_write_ca_timeout_sync(): 0x7d00 slots, about 20 s. The
+	// default after a reset is 0x1f40, 5 s (7.3.14).
+	const uint16 timeout = 0x7d00;
+	uint8 acceptTimeout[5] = { (uint8)kOpWriteAcceptTimeout,
+		(uint8)(kOpWriteAcceptTimeout >> 8), 2, (uint8)timeout,
+		(uint8)(timeout >> 8) };
+	_IssueSetupCommand(acceptTimeout, sizeof(acceptTimeout),
+		kOpWriteAcceptTimeout);
 }
 
 
