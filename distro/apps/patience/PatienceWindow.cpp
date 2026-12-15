@@ -113,6 +113,7 @@ draw_variant(int32 count)
 	return count == 3 ? "draw three" : "draw one";
 }
 
+
 }	// namespace
 
 

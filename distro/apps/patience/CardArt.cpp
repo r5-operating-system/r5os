@@ -161,6 +161,7 @@ add_wave(BShape& shape, float y, float width, float period)
 	}
 }
 
+
 }	// namespace
 
 

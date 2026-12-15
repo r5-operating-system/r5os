@@ -94,6 +94,7 @@ top_row_slot(Pile pile)
 	}
 }
 
+
 }	// namespace
 
 
