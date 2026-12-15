@@ -74,6 +74,7 @@ device_rank(VkPhysicalDeviceType type)
 	}
 }
 
+
 }	// namespace
 
 

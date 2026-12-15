@@ -103,7 +103,7 @@ find_glyph(uint32 character)
 		int32 middle = (low + high) / 2;
 		uint32 here = (uint8)kGlyphs[middle].character;
 		if (here == character)
-			return &kGlyphs[middle];
+			return kGlyphs + middle;
 		if (here < character)
 			low = middle + 1;
 		else

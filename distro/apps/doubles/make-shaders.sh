@@ -51,7 +51,7 @@ for shader in quad.vert quad.frag; do
 		echo ""
 		echo "// shaders/$shader"
 		grep -v -e '^[[:space:]]*#pragma once' -e '^[[:space:]]*// ' "$WORK/$shader.h" \
-			| sed 's/^const uint32_t/static const uint32_t/'
+			| sed -e 's/^const uint32_t/static const uint32_t/' -e 's/,0x/, 0x/g'
 	} >> "$WORK/header"
 done
 {

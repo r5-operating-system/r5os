@@ -99,7 +99,7 @@ p.hint{font-size:13px;opacity:.7;margin:10px 0 0;text-align:center}
 			<button class="g" id="hs" title="High scores (Alt+H)" aria-label="High scores"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 21h8"/></svg></button>
 			<button class="g" id="more" title="More" aria-label="More"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg></button>
 		</div>
-		
+
 	</div>
 </div>
 </div>
@@ -280,7 +280,7 @@ let list; try { list = JSON.parse(localStorage.getItem("doubles-hs")) || sample;
 function drawHS() {
 	const c = document.getElementById("hsc"), r = board.getBoundingClientRect(), dpr = 1, W = Math.round(r.width), H = Math.round(r.height);
 	c.width = W; c.height = H; const g = c.getContext("2d"), dark = document.documentElement.dataset.theme == "dark";
-	
+
 	const gold = dark ? "#ffb800" : "#d98e00", ink = dark ? "#e2e8f0" : "#1e293b", blue = dark ? "#3898ff" : "#0084ff", sh = dark ? "rgba(0,0,0,.45)" : "rgba(255,255,255,.9)";
 	const put = (str, px, x, y, col) => { for (const ch of str) { const f = PF[ch] || PF["?"]; for (let rr = 0; rr < 7; rr++) for (let k = 0; k < 5; k++) if (f[rr][k] == "#") { g.fillStyle = sh; g.fillRect(x + k * px + 1, y + rr * px + 1, px, px); g.fillStyle = col; g.fillRect(x + k * px, y + rr * px, px, px); } x += 6 * px; } };
 	const wd = (str, px) => str.length * 6 * px - px;

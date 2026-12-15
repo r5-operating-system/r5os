@@ -95,6 +95,7 @@ size_variant(int32 size)
 	return size == 5 ? "5x5" : "4x4";
 }
 
+
 }	// namespace
 
 

@@ -361,7 +361,7 @@ BoardScene::_Find(uint32 id)
 {
 	for (size_t i = 0; i < fTiles.size(); i++) {
 		if (fTiles[i].id == id)
-			return &fTiles[i];
+			return fTiles.data() + i;
 	}
 	return NULL;
 }
