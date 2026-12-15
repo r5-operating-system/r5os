@@ -1616,7 +1616,9 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 	/* FENCE_IN: the batch starts after the fence, which R5 waits for here,
 	 * as the kernel waits for a syncobj before it writes the ring.
 	 * FENCE_SUBMIT asks only that the fence's batch is in a ring: a sync
-	 * file is made after its submit, so that is true already. */
+	 * file is made after its submit, so that is true already. The wait
+	 * stops after R5_SYNC_FILE_WAIT_US (r5_translate.c); then the submit
+	 * fails with ETIME. */
 	if ((exec->flags & I915_EXEC_FENCE_IN) != 0
 		&& r5_drm_sync_file_wait((int32_t)(uint32_t)exec->rsvd2) != 0)
 		return -1;

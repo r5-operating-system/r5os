@@ -99,6 +99,14 @@ r5_read_log_keys(void)
 	sR5Trace = 0;
 	r5_gpu_settings_driver(driver, sizeof(driver));
 	settings = load_driver_settings(driver);
+	if (settings == NULL) {
+		/* The old place in /boot/home until R5 2027.1, read only when the
+		   computer has no file for this driver (review of #5547). */
+		char old[128];
+		snprintf(old, sizeof(old),
+			"/boot/home/config/settings/kernel/drivers/%s", driver);
+		settings = load_driver_settings(old);
+	}
 	if (settings == NULL)
 		return;
 	sR5Debug = get_driver_boolean_parameter(settings, "gpu_debug", 0, 1)
@@ -2129,7 +2137,12 @@ r5_ioctl_name(unsigned nr)
 #define R5_DMA_BUF_IMPORT_SYNC_FILE 3u
 #define R5_DMA_BUF_SYNC_READ 1u
 #define R5_DMA_BUF_SYNC_WRITE 2u
-/* The longest a CPU wait for a sync file takes, as a submit dependency. */
+/* The longest a CPU wait for a sync file takes, as a submit dependency
+ * (EXECBUFFER2 FENCE_IN) or a dma-buf import (5 s). Linux has no such cap:
+ * the kernel queues the batch behind the fence and does not wait in the
+ * call. Here a fence that is not done in time fails the call with ETIME;
+ * on FENCE_IN that is a failed submit, which ANV reports as a lost device
+ * (review of #5547: a limit, recorded in CHANGELOG). */
 #define R5_SYNC_FILE_WAIT_US 5000000ull
 
 typedef struct {

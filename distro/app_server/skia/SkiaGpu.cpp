@@ -351,9 +351,12 @@ get_proc(const char* name, VkInstance instance, VkDevice device)
 		sQueueBindSparse = (PFN_vkQueueBindSparse)function;
 		return (PFN_vkVoidFunction)locked_queue_bind_sparse;
 	}
-	// X1 boot i7d (14 Dec 2026): always, for the "pipeline slow" line;
-	// the profile counters are read only with gpu_debug
-	if (strcmp(name, "vkCreateGraphicsPipelines") == 0) {
+	// X1 boot i7d (14 Dec 2026): for the "pipeline slow" line, on every
+	// GPU but AMD while Intel is brought up; on AMD only with gpu_debug,
+	// as before (review of #5547). The profile counters are read only
+	// with gpu_debug.
+	if ((sDebugProfile || !GPUNode::IsAmd())
+		&& strcmp(name, "vkCreateGraphicsPipelines") == 0) {
 		sRawCreateGraphicsPipelines = (PFN_vkCreateGraphicsPipelines)function;
 		return (PFN_vkVoidFunction)profiled_create_graphics_pipelines;
 	}
@@ -1321,11 +1324,13 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 		// X1 boot i7 (14 Dec 2026): the first start of a GPU has no
 		// pipeline cache, and every pipeline is compiled on the CPU. On ANV
 		// that was 8 to 16 s per window and a warm-up of 29 s that timed
-		// out, with three long stops of the screen. A cold start on any
-		// GPU now compiles in parallel too, as Lavapipe always does (2
-		// below); a start with the cache on disk is as before.
-		gpu->fColdStart = !gpu->fOnCpu && backend->pipelines != nullptr
-			&& backend->pipelines->Cold();
+		// out, with three long stops of the screen. Such a cold start
+		// warms up in parts after the first desktop frame
+		// (skia_warm_up()); a start with the cache on disk is as before.
+		// Review of #5547: not on AMD, which keeps its old warm-up timing
+		// even when a Mesa update leaves its cache stale.
+		gpu->fColdStart = !gpu->fOnCpu && !GPUNode::IsAmd()
+			&& backend->pipelines != nullptr && backend->pipelines->Cold();
 		// X1 boot i7b (14 Dec 2026): with the executor on ANV no run
 		// finished after the first 10 s, the warm-up never ended, one core
 		// stayed at 100 % and the screen stayed blue. Graphite's run thread

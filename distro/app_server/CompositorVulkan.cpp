@@ -8,6 +8,7 @@
 
 
 #include "CompositorPrivate.h"
+#include "GPUNode.h"
 
 #include "compositor_shaders.h"
 #include "r5_span_avx.h"
@@ -242,7 +243,10 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	std::vector<const char*> deviceExtensions;
 	deviceExtensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
 	// X1 boot i7d (14 Dec 2026): the driver's own time per pipeline and
-	// stage, for the "gpu draw pipeline slow" line (SkiaGpu.cpp)
+	// stage, for the "gpu draw pipeline slow" line (SkiaGpu.cpp). On AMD
+	// only with gpu_debug (review of #5547).
+	if (creationFeedback && !fDebug && GPUNode::IsAmd())
+		creationFeedback = false;
 	if (creationFeedback) {
 		deviceExtensions.push_back(
 			VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME);

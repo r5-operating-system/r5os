@@ -322,6 +322,14 @@ r5_read_settings(void)
 	// driver reads it (reuse audit C3, supersedes #5134). A key without a
 	// value means true.
 	void *settings = load_driver_settings(driver);
+	if (settings == NULL) {
+		// The old place in /boot/home until R5 2027.1, read only when the
+		// computer has no file for this driver (review of #5547).
+		char old[B_PATH_NAME_LENGTH];
+		snprintf(old, sizeof(old),
+			"/boot/home/config/settings/kernel/drivers/%s", driver);
+		settings = load_driver_settings(old);
+	}
 	if (settings == NULL)
 		return;
 	if (get_driver_parameter(settings, "gpu_present", NULL, "") != NULL)
