@@ -441,7 +441,7 @@ def check_perf1_boots(commit: str) -> None:
         script.append(f'sh "$D/boot-next" > /dev/null || echo "step {i} boot-next failed"')
         script.append(f'echo "== step {i} next $(cat $T/home/perf1/next)"')
         script.append("cat $T/us/kernel/drivers/radeon_hd 2>/dev/null || echo '(none)'")
-        script.append('echo "check $(sh "$D/check" which 2>/dev/null | cut -d" " -f1-2)"')
+        script.append('echo "check $(sh "$D/check" which 2>/dev/null | tail -n 1 | cut -d" " -f1-2)"')
     (stage / "run.sh").write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
     path = wsl(f"wslpath -u '{stage / 'run.sh'}'").strip()
     out = wsl(f"sh '{path}'")
