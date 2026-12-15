@@ -113,6 +113,7 @@ fi
 # --path and --script (by default a template only runs its own pack).
 # module_raycast_enabled=no: Embree does not know Haiku (platform/r5/README.md).
 cd "$SRC"
+build_start=$(date +%s)
 "$VENV/bin/scons" -j"$GODOT_JOBS" \
 	platform=r5 arch=x86_64 target="$GODOT_TARGET" \
 	r5_cross_tools="$CROSS" \
@@ -128,13 +129,16 @@ if [ "$status" != 0 ]; then
 	exit "$status"
 fi
 
+echo "scons took $(( $(date +%s) - build_start )) s with -j$GODOT_JOBS"
+
 OUT="$GODOT_SRC/out"
 mkdir -p "$OUT"
 cp "$SRC/bin/godot.r5.$GODOT_TARGET.x86_64" "$OUT/"
 cp "$SRC/LICENSE.txt" "$SRC/COPYRIGHT.txt" "$OUT/"
 # g6 gets its games from scripts/godot-g6-export.sh, run after this script.
-rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3" "$OUT/g4" "$OUT/g5" "$OUT/g6"
+rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3" "$OUT/g4" "$OUT/g5" "$OUT/g6" "$OUT/e0" "$OUT/e1"
 cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/godot/test/g2" \
 	"$ROOT/distro/godot/test/g3" "$ROOT/distro/godot/test/g4" "$ROOT/distro/godot/test/g5" \
-	"$ROOT/distro/godot/test/g6" "$OUT/"
+	"$ROOT/distro/godot/test/g6" "$ROOT/distro/godot/test/e0" "$ROOT/distro/godot/test/e1" "$OUT/"
 echo "built: $OUT/godot.r5.$GODOT_TARGET.x86_64"
+ls -l "$OUT/godot.r5.$GODOT_TARGET.x86_64"
