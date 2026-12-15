@@ -178,6 +178,28 @@ jobs:
           key: r5-download-x86_64-${{ hashFiles('haiku/build/jam/repositories/HaikuPorts/x86_64', 'distro/packages/packages.sha256', 'scripts/pin-mesa-packages.sh', 'scripts/pin-haikuports-list.sh') }}
           restore-keys: r5-download-x86_64-
 
+      # AMD Display Core from the Linux stable tree, which apply-display.py
+      # copies (distro/display/amd/fetch-dc.sh; R5 keeps no copy of it).
+      - name: Restore AMD Display Core
+        id: dc
+        if: steps.plan.outputs.kind != 'skip'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/src/linux-7.2.11
+          key: r5-linux-dc-${{ hashFiles('distro/display/amd/fetch-dc.sh') }}
+
+      - name: Fetch AMD Display Core (only when not cached)
+        id: dc-fetch
+        if: steps.plan.outputs.kind != 'skip' && steps.dc.outputs.cache-hit != 'true'
+        run: bash distro/display/amd/fetch-dc.sh
+
+      - name: Save AMD Display Core
+        if: steps.dc-fetch.outcome == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/src/linux-7.2.11
+          key: ${{ steps.dc.outputs.cache-primary-key }}
+
       - name: Restore main's ccache
         id: ccache-main
         if: steps.plan.outputs.kind != 'skip'
