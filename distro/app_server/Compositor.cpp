@@ -13,6 +13,7 @@
 
 
 #include "CompositorPrivate.h"
+#include "CompositorScanout.h"
 
 #include "GPUNode.h"
 #include "r5_span_avx.h"
@@ -968,6 +969,7 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fPendingSite("sync"),
 	fWantScanout(false),
 	fScanoutLogged(false),
+	fScanExtra(NULL),
 	fFrontByVulkan(false),
 	fAsyncInFlight(0),
 	fPresentCount(0),
@@ -1140,6 +1142,14 @@ Compositor::~Compositor()
 	fOutlineMask.Unset();
 	_EndSplash();
 	_ExitVulkan();
+	// GPU performance round 1, A2 and A3: its imports went with the device;
+	// a second buffer the display still read then goes now, or stays (one
+	// line) when the display does not let go of it
+	if (!_FlipFreeParked(100000))
+		log_line("page flip: the second buffer is kept, the screen still"
+			" reads it");
+	delete fScanExtra;
+	fScanExtra = NULL;
 	free(fScratch);
 	if (!fSharedDevice && fFenceFd >= 0)
 		close(fFenceFd);
@@ -2840,6 +2850,8 @@ Compositor::_PollPendingFence()
 		}
 		_FreeComposeSlot(vk, slot);
 		_UpdateAsyncInFlight(vk);
+		// GPU performance round 1, A2: a late frame's flip
+		_FlipAfterFence();
 		if (fPendingNeedPresent) {
 			if (!fPaused && !fHidden) {
 				_TakeStamps(slot);
@@ -3117,9 +3129,11 @@ Compositor::_DrainComposeSlots()
 		return;
 	if (!fComposeSlot.IsLocked())
 		log_line("compose slots drained outside the compose slot");
+	bool allDone = true;
 	for (uint32 i = 0; i < 2; i++) {
 		const char* failure = NULL;
 		if (!_WaitComposeSlot(i, &failure) && failure != NULL) {
+			allDone = false;
 			if (strcmp(failure, "fence timeout") == 0) {
 				atomic_set(&fGpuBusy, 1);
 				SkiaGpu::KeepImageMemory();
@@ -3133,6 +3147,12 @@ Compositor::_DrainComposeSlots()
 				release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
 		}
 	}
+	// GPU performance round 1, A2: a frame that was waited for here is in
+	// its buffer; show it. One that failed is not shown (the GPU mode ends).
+	if (allDone)
+		_FlipAfterFence();
+	else if (fScanExtra != NULL)
+		_FlipDropQueued();
 	// A late frame that was never put on the screen is composed again,
 	// not dropped: nothing else damages its area (2 Dec 2026).
 	BRegion unshown;
@@ -3730,10 +3750,17 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		BRegion copy(damage);
 		if (hasSoftwareCursor)
 			copy.Exclude(cursor);
+		// GPU performance round 1, A2 (gpu_page_flip): the copy writes the
+		// buffer that is not shown and shows it after the fence; a software
+		// cursor draws into the boot frame buffer, so it ends the flip.
+		int32 flipTarget = _FlipTarget(vk, copy,
+			hasSoftwareCursor ? "software cursor" : NULL);
+		VkBuffer copyTarget = (VkBuffer)_FlipBuffer(vk, flipTarget);
 		// GPU perf round 1, A6: with gpu_rect_compose a rectangle that is
 		// not whole rows goes through compose.comp (one dispatch instead of
 		// one copy region per row); whole rows stay one copy. Lavapipe has
-		// no scanout, so this is a GPU only.
+		// no scanout, so this is a GPU only. With A2 it writes the flip
+		// target, which is imported for the shader too (scanStorage).
 		bool rectCompose = fRectCompose && vk->scanStorage && !fOnLavapipe;
 		// The compose and the copies before it may both have written the
 		// back buffer (A10 leaves the transfer writes without their own
@@ -3753,6 +3780,12 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		std::vector<VkBufferCopy>& regions = vk->scratchPools->bufferCopies;
 		regions.clear();
 		bool rectsPushed = false;
+		// GPU performance round 1, A3 (gpu_multi_scanout): each screen's
+		// part into its own buffer
+		if (_MultiScanActive()) {
+			_MultiScanRecord(vk, copy);
+			copy.MakeEmpty();
+		}
 		for (int32 i = 0; i < copy.CountRects(); i++) {
 			clipping_rect r = copy.RectAtInt(i);
 			uint32 widthBytes = (uint32)(r.right - r.left + 1) * 4;
@@ -3771,7 +3804,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				if (!rectsPushed) {
 					vk->vkCmdBindPipeline(vk->commands,
 						VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
-					push_compose_buffers(vk, vk->back, vk->scanout);
+					push_compose_buffers(vk, vk->back, copyTarget);
 					rectsPushed = true;
 				}
 				compose_rect scanRect;
@@ -3802,7 +3835,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			}
 		}
 		if (!regions.empty()) {
-			vk->vkCmdCopyBuffer(vk->commands, vk->back, vk->scanout,
+			vk->vkCmdCopyBuffer(vk->commands, vk->back, copyTarget,
 				(uint32)regions.size(), regions.data());
 		}
 		sScanRegions += (int64)regions.size();
@@ -3875,9 +3908,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	// next-but-one frame. GPU perf round 1, A12: an animation frame too
 	// (_HoldFrame() holds the closing windows, the slide buffers wait for
 	// both slots before a new size), and with gpu_debug's timestamps (one
-	// query range per slot).
+	// query range per slot). A2: a flip waits for its frame's fence.
 	bool asyncScanout = result == VK_SUCCESS && fFrontByVulkan && !exclusive
-		&& !compare && !fOnLavapipe;
+		&& !compare && !fOnLavapipe && !_FlipActive();
 	if (asyncScanout) {
 		sAsyncFrames++;
 		if (fFrameAnimating)
@@ -4004,6 +4037,8 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		return false;
 	}
 
+	// GPU performance round 1, A2: the frame is in its buffer; show it
+	_FlipAfterFence();
 	bigtime_t took = system_time() - started;
 	if (fSampleCount < (int32)(sizeof(fSamples) / sizeof(fSamples[0])))
 		fSamples[fSampleCount++] = took;
@@ -4772,6 +4807,9 @@ Compositor::_TurnOff(const char* reason, bool ownFailure)
 	fActive = false;
 	fPaused = false;
 	fEntryLock.Unlock();
+	// GPU performance round 1, A2: the CPU draws into the boot frame
+	// buffer, so the display shows it again before any window draws
+	_FlipCpuOff();
 	_DropEffects();
 	fEntryLock.Lock();
 	for (int32 i = 0; i < fEntries.CountItems(); i++) {

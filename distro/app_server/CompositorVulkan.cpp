@@ -8,6 +8,7 @@
 
 
 #include "CompositorPrivate.h"
+#include "CompositorScanout.h"
 #include "GPUNode.h"
 
 #include "compositor_shaders.h"
@@ -724,6 +725,8 @@ Compositor::_ExitVulkan()
 	// app_server, freeing would hand the GPU's memory to someone else.
 	if (atomic_get(&fGpuBusy) != 0) {
 		_ReturnSharedImages();
+		// GPU performance round 1: the second buffers stay with the device
+		_ScanExtraForget("compositor device kept");
 		log_line("compositor device kept: the gpu is still busy");
 		return;
 	}
@@ -736,6 +739,7 @@ Compositor::_ExitVulkan()
 		if (!vk->shared) {
 			_StopDrawThread();
 			fSkia->DestroyContext();
+			_ScanExtraForget("compositor device left");
 			if (!fOnLavapipe)
 				log_line("left radv");
 		} else {
@@ -767,9 +771,11 @@ Compositor::_ExitVulkan()
 					fVulkan = NULL;
 				}
 				_DestroyOwnObjects(vk);
-			} else if (waited == VK_TIMEOUT)
+			} else if (waited == VK_TIMEOUT) {
+				_ScanExtraForget("compositor objects kept");
 				log_line("compositor objects kept: the gpu is still busy");
-			else {
+			} else {
+				_ScanExtraForget("compositor objects kept");
 				// Boot i7c: a lost device answers at once; "busy" was wrong
 				log_line("compositor objects kept: fence wait %d (device"
 					" left)", (int)waited);
@@ -1498,6 +1504,9 @@ Compositor::_EnsureFrame(uint32 width, uint32 height)
 void
 Compositor::_ScanoutFree(CompositorVulkan* vk)
 {
+	// GPU performance round 1: the second buffer (the boot frame buffer is
+	// shown again first) and the further screens' buffers
+	_ScanExtraFree(vk);
 	if (vk->back != VK_NULL_HANDLE)
 		vk->vkDestroyBuffer(vk->device, vk->back, NULL);
 	if (vk->backMemory != VK_NULL_HANDLE)
@@ -1595,6 +1604,10 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 	// buffer is the whole desktop in memory and HWInterface copies it to
 	// every screen; the direct scanout covers one screen only.
 	if (fScreen != NULL && fScreen->R5CountOutputs() > 0) {
+		// GPU performance round 1, A3 (gpu_multi_scanout): a scanout
+		// buffer per screen, the copy clipped to each
+		if (GPUCopy::MultiScanoutWanted())
+			return _MultiScanPrepare(back);
 		if (vk != NULL && vk->scanActive) {
 			// 6 Dec 2026 (audit 3.2): a frame in flight still copies to
 			// them (the compose slot is held here)
@@ -1609,6 +1622,12 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 	if (!fWantScanout || fOnLavapipe || vk == NULL || !vk->canImport
 		|| back == NULL)
 		return false;
+	// A3: back to one screen; the desktop imports go
+	if (_MultiScanActive()) {
+		if (_AnySlotInFlight())
+			_DrainComposeSlots();
+		_ScanoutFree(vk);
+	}
 	uint32 current = GPUCopy::Generation();
 	if (vk->scanActive && vk->scanGeneration == current)
 		return false;
@@ -1659,7 +1678,31 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 	log_line("scanout through vulkan %" B_PRIu32 "x%" B_PRIu32
 		" back pitch %" B_PRIu32 " scanout pitch %" B_PRIu32,
 		back->Width(), back->Height(), vk->backPitch, vk->scanPitch);
+	// GPU performance round 1, A2 (gpu_page_flip): the second buffer
+	_FlipStart(vk, back);
 	return true;
+}
+
+
+bool
+compositor_scan_import(CompositorVulkan* vk, const uint8 token[16],
+	uint64 bytes, VkBuffer* buffer, VkDeviceMemory* memory)
+{
+	// GPU perf round 1, A6: the compose shader writes this buffer too when
+	// the scanout is a storage buffer (a page flip's second buffer)
+	return import_own(vk, token, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT
+		| (vk->scanStorage ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0), true,
+		buffer, memory);
+}
+
+
+bool
+compositor_back_import(CompositorVulkan* vk, const uint8 token[16],
+	uint64 bytes, VkBuffer* buffer, VkDeviceMemory* memory)
+{
+	return import_own(vk, token, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
+		| VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+		false, buffer, memory);
 }
 
 
