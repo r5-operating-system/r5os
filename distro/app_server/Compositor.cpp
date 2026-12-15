@@ -4609,6 +4609,9 @@ Compositor::_TurnOff(const char* reason, bool ownFailure)
 	// the programs that follow the effects drop them (external review,
 	// 23 Nov 2026: Deskbar kept its glass look after a fall back)
 	fDesktop->BroadcastToAllApps(kMsgWindowEffectsChanged);
+	// GPU performance round 1, A2: the CPU draws into the boot frame
+	// buffer, so the display shows it again
+	_FlipCpuOff();
 	// The back buffer is the last frame the CPU still has. Copy it to the
 	// front now, on this thread, so a striped scanout does not stay up
 	// until the window threads have redrawn.

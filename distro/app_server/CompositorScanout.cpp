@@ -53,6 +53,9 @@ Compositor::_ScanExtra()
 		flip.pending = false;
 		flip.stopping = false;
 		flip.stopWhy = NULL;
+		flip.cpuOff = 0;
+		memset(&flip.parked, 0, sizeof(flip.parked));
+		flip.parked.area = -1;
 		flip.flip = NULL;
 		flip.flipPending = NULL;
 		flip.flips = flip.waits = flip.late = 0;
@@ -84,6 +87,71 @@ Compositor::_FlipActive() const
 //	#pragma mark - A2: page flip
 
 
+/*!	Shows the boot frame buffer again and waits until the display reads it,
+	at most 100 ms. True when it does. *damaged: buffer 0 missed frames.
+*/
+static bool
+flip_show_own(compositor_flip& flip, bool* damaged)
+{
+	*damaged = false;
+	if (flip.shown != 0 && flip.flip != NULL) {
+		flip.flip(R5_DISPLAY_MAIN_SCREEN, R5_DISPLAY_FLIP_OWN, flip.width,
+			flip.height, flip.pitch);
+		flip.shown = 0;
+		flip.pending = true;
+		*damaged = true;
+	}
+	if (!flip.pending)
+		return true;
+	if (flip.flipPending == NULL)
+		return false;
+	bigtime_t started = system_time();
+	int32 pending = flip.flipPending(R5_DISPLAY_MAIN_SCREEN);
+	while (pending > 0 && system_time() - started < 100000) {
+		snooze(250);
+		pending = flip.flipPending(R5_DISPLAY_MAIN_SCREEN);
+	}
+	flip.pending = false;
+	return pending == 0;
+}
+
+
+/*!	A parked buffer 1 goes once the display reads buffer 0. True when none
+	is left.
+*/
+static bool
+flip_free_parked(compositor_flip& flip)
+{
+	if (flip.parked.handle == 0)
+		return true;
+	if (flip.flipPending == NULL || flip.flipPending(R5_DISPLAY_MAIN_SCREEN)
+			!= 0)
+		return false;
+	GPUCopy::FreeScanout(&flip.parked);
+	memset(&flip.parked, 0, sizeof(flip.parked));
+	flip.parked.area = -1;
+	return true;
+}
+
+
+/*!	Buffer 1's own handle goes, or, while the display may still read it
+	(landed false), it is parked until it does not.
+*/
+static void
+flip_release_scan(compositor_flip& flip, bool landed)
+{
+	if (landed)
+		GPUCopy::FreeScanout(&flip.scan);
+	else {
+		flip.parked = flip.scan;
+		log_line("page flip: the flip back is late; the second buffer stays"
+			" until the screen shows the first again");
+	}
+	memset(&flip.scan, 0, sizeof(flip.scan));
+	flip.scan.area = -1;
+}
+
+
 /*!	After a new scanout was imported (one screen): the second buffer, when
 	gpu_page_flip is on. The GPU is idle (the compose slots were drained).
 */
@@ -95,7 +163,8 @@ Compositor::_FlipStart(CompositorVulkan* vk, RenderingBuffer* back)
 		|| back == NULL || vk == NULL || !vk->scanActive)
 		return;
 	compositor_flip& flip = extra->flip;
-	if (flip.active || flip.failedGeneration == vk->scanGeneration)
+	if (flip.active || flip.failedGeneration == vk->scanGeneration
+		|| atomic_get(&flip.cpuOff) != 0)
 		return;
 	const char* reason = NULL;
 	flip.flip = (r5_display_flip_hook)fScreen->R5AccelerantHook(
@@ -104,6 +173,8 @@ Compositor::_FlipStart(CompositorVulkan* vk, RenderingBuffer* back)
 		fScreen->R5AccelerantHook(R5_DISPLAY_FLIP_PENDING);
 	if (flip.flip == NULL || flip.flipPending == NULL)
 		reason = "the accelerant cannot flip (Display Core off)";
+	else if (!flip_free_parked(flip))
+		reason = "the screen still reads the last second buffer";
 	else if (!GPUCopy::NewScanout(back->Width(), back->Height(),
 			vk->scanPitch, false, &flip.scan))
 		reason = "no second scanout buffer (kernel, pitch or VRAM)";
@@ -202,6 +273,8 @@ Compositor::_FlipTarget(CompositorVulkan* vk, BRegion& copy,
 	_FlipWaitShown(vk);
 	if (!flip.active)
 		return 0;
+	if (stopWhy == NULL && atomic_get(&flip.cpuOff) != 0)
+		stopWhy = "gpu compositor off";
 	if (stopWhy != NULL && !flip.stopping) {
 		flip.stopping = true;
 		flip.stopWhy = stopWhy;
@@ -259,10 +332,24 @@ Compositor::_FlipAfterFence()
 		// Only after a refusal; nothing to change on screen.
 		return;
 	}
+	if (target != 0 && atomic_get(&flip.cpuOff) != 0) {
+		// _TurnOff(): the CPU draws into buffer 0, which stays on screen
+		if (!flip.stopping) {
+			flip.stopping = true;
+			flip.stopWhy = "gpu compositor off";
+		}
+		return;
+	}
 	uint64 offset = target == 0 ? R5_DISPLAY_FLIP_OWN
 		: flip.scan.displayOffset;
 	status_t status = flip.flip(R5_DISPLAY_MAIN_SCREEN, offset, flip.width,
 		flip.height, flip.pitch);
+	if (status == B_OK && target != 0 && atomic_get(&flip.cpuOff) != 0) {
+		// _TurnOff() showed buffer 0 between the check above and this flip
+		flip.flip(R5_DISPLAY_MAIN_SCREEN, R5_DISPLAY_FLIP_OWN, flip.width,
+			flip.height, flip.pitch);
+		target = 0;
+	}
 	if (status != B_OK) {
 		// The buffer that is shown missed this frame: the next frame
 		// writes it whole, and the flip ends.
@@ -270,7 +357,9 @@ Compositor::_FlipAfterFence()
 			(float)flip.height - 1));
 		if (!flip.stopping) {
 			flip.stopping = true;
-			flip.stopWhy = "the accelerant refused the flip";
+			flip.stopWhy = status == B_NOT_ALLOWED
+				? "another screen mirrors the main screen"
+				: "the accelerant refused the flip";
 		}
 		Damage(flip.lastDamage);
 		return;
@@ -304,25 +393,16 @@ Compositor::_FlipFree(CompositorVulkan* vk, const char* why)
 	if (!flip.active)
 		return;
 	bool damaged = false;
-	if (flip.shown != 0 && flip.flip != NULL) {
-		flip.flip(R5_DISPLAY_MAIN_SCREEN, R5_DISPLAY_FLIP_OWN, flip.width,
-			flip.height, flip.pitch);
-		flip.pending = true;
-		damaged = true;
-	}
-	if (flip.pending && flip.flipPending != NULL) {
-		bigtime_t started = system_time();
-		while (flip.flipPending(R5_DISPLAY_MAIN_SCREEN) > 0
-			&& system_time() - started < 100000)
-			snooze(250);
-	}
+	bool landed = flip_show_own(flip, &damaged);
+	// The import goes; the kernel keeps the memory while app_server's own
+	// handle (flip.scan, or flip.parked) holds it.
 	if (flip.buffer != VK_NULL_HANDLE)
 		vk->vkDestroyBuffer(vk->device, flip.buffer, NULL);
 	if (flip.memory != VK_NULL_HANDLE)
 		vk->vkFreeMemory(vk->device, flip.memory, NULL);
 	flip.buffer = VK_NULL_HANDLE;
 	flip.memory = VK_NULL_HANDLE;
-	GPUCopy::FreeScanout(&flip.scan);
+	flip_release_scan(flip, landed);
 	flip.active = false;
 	flip.pending = false;
 	flip.queued = -1;
@@ -368,6 +448,62 @@ Compositor::_ScanExtraFree(CompositorVulkan* vk)
 		return;
 	_FlipFree(vk, NULL);
 	_MultiScanFree(vk);
+}
+
+
+/*!	_ExitVulkan() leaves the device in place (the GPU is busy or the device
+	was abandoned): its objects cannot be destroyed now and stay with it.
+	The display shows the boot frame buffer again, which the CPU draws from
+	now on, and the imports are forgotten, so a later device never sees
+	them. Buffer 1's own handle goes once the display reads buffer 0.
+*/
+void
+Compositor::_ScanExtraForget(const char* why)
+{
+	if (fScanExtra == NULL)
+		return;
+	compositor_flip& flip = fScanExtra->flip;
+	if (flip.active) {
+		bool damaged = false;
+		bool landed = flip_show_own(flip, &damaged);
+		flip.buffer = VK_NULL_HANDLE;
+		flip.memory = VK_NULL_HANDLE;
+		flip_release_scan(flip, landed);
+		flip.active = false;
+		flip.queued = -1;
+		flip.stopping = false;
+		log_line("page flip off: %s", why);
+		if (damaged && flip.width > 0 && flip.height > 0) {
+			Damage(BRegion(BRect(0, 0, (float)flip.width - 1,
+				(float)flip.height - 1)));
+		}
+	}
+	for (int32 i = 0; i < HWInterface::kR5MaxOutputs; i++) {
+		fScanExtra->screens[i].buffer = VK_NULL_HANDLE;
+		fScanExtra->screens[i].memory = VK_NULL_HANDLE;
+	}
+	fScanExtra->screenCount = 0;
+	fScanExtra->multiActive = false;
+}
+
+
+/*!	_TurnOff(): the CPU draws into the boot frame buffer from now on, so the
+	display shows it again at once, and no frame that still ends shows
+	buffer 1 (_FlipAfterFence() checks cpuOff before and after its flip).
+	Any thread.
+*/
+void
+Compositor::_FlipCpuOff()
+{
+	compositor_scan_extra* extra = fScanExtra;
+	if (extra == NULL)
+		return;
+	compositor_flip& flip = extra->flip;
+	atomic_set(&flip.cpuOff, 1);
+	if (flip.flip != NULL) {
+		flip.flip(R5_DISPLAY_MAIN_SCREEN, R5_DISPLAY_FLIP_OWN, flip.width,
+			flip.height, flip.pitch);
+	}
 }
 
 

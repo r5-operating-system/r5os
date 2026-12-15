@@ -40,6 +40,12 @@ struct compositor_flip {
 	// buffer 0 is shown again.
 	bool						stopping;
 	const char*					stopWhy;
+	// _TurnOff(): the CPU draws into buffer 0 from now on, so buffer 1 is
+	// never shown again (atomic; the compose thread may still end frames).
+	int32						cpuOff;
+	// A buffer 1 that went while the flip back to buffer 0 was still
+	// pending: kept until the display reads buffer 0 again.
+	GPUCopy::Scanout			parked;
 	// The damage the frame before wrote into the other buffer.
 	BRegion						lastDamage;
 	r5_display_flip_hook		flip;

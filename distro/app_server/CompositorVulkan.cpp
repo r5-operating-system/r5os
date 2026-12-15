@@ -703,6 +703,8 @@ Compositor::_ExitVulkan()
 	// app_server, freeing would hand the GPU's memory to someone else.
 	if (atomic_get(&fGpuBusy) != 0) {
 		_ReturnSharedImages();
+		// GPU performance round 1: the second buffers stay with the device
+		_ScanExtraForget("compositor device kept");
 		log_line("compositor device kept: the gpu is still busy");
 		return;
 	}
@@ -715,6 +717,7 @@ Compositor::_ExitVulkan()
 		if (!vk->shared) {
 			_StopDrawThread();
 			fSkia->DestroyContext();
+			_ScanExtraForget("compositor device left");
 			if (!fOnLavapipe)
 				log_line("left radv");
 		} else {
@@ -746,9 +749,11 @@ Compositor::_ExitVulkan()
 					fVulkan = NULL;
 				}
 				_DestroyOwnObjects(vk);
-			} else if (waited == VK_TIMEOUT)
+			} else if (waited == VK_TIMEOUT) {
+				_ScanExtraForget("compositor objects kept");
 				log_line("compositor objects kept: the gpu is still busy");
-			else {
+			} else {
+				_ScanExtraForget("compositor objects kept");
 				// Boot i7c: a lost device answers at once; "busy" was wrong
 				log_line("compositor objects kept: fence wait %d (device"
 					" left)", (int)waited);

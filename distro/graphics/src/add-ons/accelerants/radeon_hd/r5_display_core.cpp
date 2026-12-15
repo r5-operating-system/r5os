@@ -844,6 +844,22 @@ flip_hook(uint32 index, uint64 displayOffset, uint32 width, uint32 height,
 		return B_BAD_INDEX;
 	}
 	uint64 address = ownAddress;
+	if (displayOffset != R5_DISPLAY_FLIP_OWN
+		&& index == R5_DISPLAY_MAIN_SCREEN) {
+		// A screen that mirrors the main screen reads the boot frame buffer
+		// too; it would get every second frame.
+		for (uint32 i = 0; i < sOutputCount; i++) {
+			if (!sOutputs[i].mirrored)
+				continue;
+			if (!*logged) {
+				*logged = true;
+				report("flip: screen %" B_PRId32 " refused, output %" B_PRIu32
+					" mirrors it", (int32)index, i);
+			}
+			pthread_mutex_unlock(&sOutputLock);
+			return B_NOT_ALLOWED;
+		}
+	}
 	if (displayOffset != R5_DISPLAY_FLIP_OWN) {
 		// Only the address changes: the plane keeps its size and pitch.
 		uint64 bytes = (uint64)bytesPerRow * height;

@@ -385,6 +385,8 @@ private:
 			// GPU performance round 1, A2 and A3 (CompositorScanout.cpp)
 			compositor_scan_extra* _ScanExtra();
 			void				_ScanExtraFree(CompositorVulkan* vk);
+			void				_ScanExtraForget(const char* why);
+			void				_FlipCpuOff();
 			bool				_FlipActive() const;
 			void				_FlipStart(CompositorVulkan* vk,
 									RenderingBuffer* back);
