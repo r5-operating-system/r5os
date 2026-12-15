@@ -9,6 +9,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Godot: the editor uses less memory on a computer without a supported GPU (#5534, #5545)
+
+- **Problem:** the Godot editor holds about 1.4 GB of RAM on Lavapipe (#5534).
+- **Found:** measured on Godot's Linux editor with the same project and a live-heap trace (`distro/godot/test/mem/FINDINGS.md`, second round). The memory is in use; it is not free space kept by malloc.
+  - Godot's own editor data: about 440 MiB. It is the same headless.
+  - Lavapipe's heap: 235 to 359 MiB, mostly NIR shaders. 178 MiB of that comes from the effects' compute pipelines that Godot builds in the background at start.
+  - Textures: 116 MiB. 65 MiB of it is two 3D defaults, the sky's radiance octmap and the 4096² directional shadow atlas.
+  - Only 27 render pipelines are built, so they are not the cause. R5 itself is not a cause either: Linux has the same numbers.
+- **What changed:** godot-r5 `0570a02` (pinned). On a device that runs on the CPU, `PipelineDeferredRD` builds a pipeline on its first use instead of in the background at start. The first use waits for the build, as `get_rid()` already did. Nothing changes on a GPU.
+  - The pin also brings E3's export commits (`0f73319` and earlier, #5535). They are compiled with it.
+  - `scripts/build-godot.sh` keeps copying `test/mem`, merged with main's g4 and g7 lines.
+- **Result (Linux editor, Forward+ on Lavapipe, at "scene"):** resident memory goes from 1418 to 1263 MiB, and anonymous memory from 551 to 385 MiB. Godot's video memory stays at 194 MiB, and the memory test passes.
+- **Owner's choices (15 Dec):** keep Forward+ on a software device, and do not limit Lavapipe's threads.
+- **Left for later:**
+  - #5589: Lavapipe keeps each shader twice, its own NIR and llvmpipe's. This is R5's Mesa recipe, for a new child.
+  - #5590: the 3D defaults on a software device. This is the owner's choice.
+- **Tested:** on Linux (WSL), the Linux editor ran before and after the change. The R5 editor and debug template compile with `scripts/build-godot.sh`. Not run on R5 yet: `run-mem.sh` in QEMU still has to give the R5 numbers.
+
 ## 2026-12-15 - Graphics: programs hand GPU work to a queue instead of waiting for the ring (performance round 1, K14)
 
 - **Problem:** `CS_SUBMIT` did all its waiting in the calling thread: up to 15 s for the job's dependencies and up to 100 ms for ring room, both with the GPU lock dropped and taken again. A program's render thread stopped there while the GPU still had work, and the sequence it returned was the vendor's ring number, given only at the ring write. Gemini's round 1 audit, row K14; the owner chose option B on 15 Dec 2026 (`docs/design/GPU-SUBMIT-QUEUE.md`, PR #5563).
