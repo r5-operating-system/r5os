@@ -1363,7 +1363,9 @@ CheckVisitor::_CheckIndexEntries(index_check* check, Inode* indexInode,
 
 	if (check->idsComplete && check->idCount > 1) {
 		qsort(check->ids, check->idCount, sizeof(ino_t), &compare_ids);
-	} else if (!check->idsComplete) {
+	} else if (!check->idsComplete && !check->attribute) {
+		// An attribute index keeps no list: only a failed allocation lands
+		// here.
 		INFORM(("index \"%s\": no memory to compare it with the files\n",
 			check->name));
 	}

@@ -359,7 +359,6 @@ private:
 									node_and_key& parent, bool* _merged);
 			void				_MoveIterators(off_t oldOffset,
 									off_t newOffset, int32 keyShift);
-			bool				_NodeInTree(off_t offset);
 			// SPDX-SnippetEnd
 
 			void				_UpdateIterators(off_t offset, off_t nextOffset,

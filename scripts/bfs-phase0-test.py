@@ -59,6 +59,7 @@ SUPER_BLOCK_MAGIC1 = 0x42465331
 SUPER_BLOCK_DISK_CLEAN = 0x434C454E
 BPLUSTREE_MAGIC = 0x69F6C2E8
 BPLUSTREE_NULL = -1
+B_BAD_VALUE = -2147483643
 INODE_SMALL_DATA = 232
 
 # Parts of the test that could not be set up; printed again at the end.
@@ -191,6 +192,27 @@ class Tree:
         offset = {"left": 0, "right": 8}[field]
         at = self.bfs.disk_offset(self.block, node["offset"] + offset)
         self.bfs.write(at, struct.pack("<q", value))
+
+
+def node_bytes(tree, offset):
+    """Where a node of \a tree is on the disk, and its bytes."""
+    at = tree.bfs.disk_offset(tree.block, offset)
+    return at, tree.bfs.read(at, tree.node_size)
+
+
+def inode_name(bfs, block):
+    """The name in a node's name item (FILE_NAME_NAME, 0x13)."""
+    node = bfs.inode(block)
+    offset = INODE_SMALL_DATA
+    while offset + 8 <= bfs.inode_size:
+        _, name_size, data_size = struct.unpack_from("<IHH", node, offset)
+        if name_size == 0:
+            break
+        data = offset + 8 + name_size + 3
+        if name_size == 1 and node[offset + 8] == 0x13:
+            return node[data:data + data_size].split(b"\0")[0].decode()
+        offset = data + data_size + 1
+    raise SystemExit("inode %d has no name item" % block)
 
 
 def lookup(bfs, path):
@@ -362,21 +384,63 @@ def break_disk_b(disk):
     # A key length in the middle of badkey's only leaf runs past the node:
     # the first key a search looks at.
     badkey = Tree(bfs, lookup(bfs, "badkey"))
-    leaf = badkey.node(badkey.root)
-    count = len(leaf["keys"])
-    if not leaf["leaf"] or count < 3:
+    badkey_leaf = badkey.node(badkey.root)
+    badkey_count = len(badkey_leaf["keys"])
+    if not badkey_leaf["leaf"] or badkey_count < 3:
         raise SystemExit("badkey is not one leaf with keys")
-    lengths_at = leaf["values_at"] - 2 * count
-    bfs.write(bfs.disk_offset(badkey.block, leaf["offset"] + lengths_at
-                              + 2 * ((count - 1) >> 1)),
+    lengths_at = badkey_leaf["values_at"] - 2 * badkey_count
+    bfs.write(bfs.disk_offset(badkey.block, badkey_leaf["offset"] + lengths_at
+                              + 2 * ((badkey_count - 1) >> 1)),
               struct.pack("<H", 0xFFF0))
+    # The free list of phase0_tag starts at the second duplicate node of
+    # t0: a live node that no search by key leads to.
+    bfs.write(bfs.disk_offset(tags.block, 24), struct.pack("<q", second))
+    # thin's first leaf becomes an inner node whose links all lead back to
+    # the root: a circle of two or more nodes for every search through it.
+    thin = Tree(bfs, lookup(bfs, "thin"))
+    if thin.node(thin.root)["leaf"]:
+        raise SystemExit("thin has only one level")
+    thin_leaf = thin.first_leaf()
+    bfs.write(bfs.disk_offset(thin.block, thin_leaf["offset"] + 16),
+              struct.pack("<q", thin.root))
+    for i in range(len(thin_leaf["values"])):
+        bfs.write(bfs.disk_offset(thin.block, thin_leaf["offset"]
+                                  + thin_leaf["values_at"] + 8 * i),
+                  struct.pack("<q", thin.root))
+    # phase0_dr "x": a chain of two duplicate nodes. The first keeps one
+    # value, the second claims 0x100000001 (1 when cut to 32 bits).
+    drs = index_tree(bfs, "phase0_dr")
+    dr_link = drs.value(b"x")
+    if (dr_link >> 62) & 3 != 2:
+        raise SystemExit("phase0_dr x is not a duplicate node chain")
+    dr_first = dr_link & 0x3FFFFFFFFFFFFC00
+    dr_second = drs.node(dr_first)["right"]
+    if drs.node(dr_first)["left"] != BPLUSTREE_NULL \
+            or dr_second == BPLUSTREE_NULL:
+        raise SystemExit("phase0_dr x is not a chain of two nodes")
+    bfs.write(bfs.disk_offset(drs.block, dr_first + 16), struct.pack("<q", 1))
+    dr_value = struct.unpack("<q", bfs.read(
+        bfs.disk_offset(drs.block, dr_first + 24), 8))[0]
+    bfs.write(bfs.disk_offset(drs.block, dr_second + 16),
+              struct.pack("<q", 0x100000001))
+    dr_name = inode_name(bfs, dr_value)
     # Not cleanly unmounted: the super block's flags say dirty.
     bfs.write(512 + 84, struct.pack("<I", 0x44495254))
     print("B: big leaf at %d links back to the second; phase0_n root's first "
           "child is the root; t0 chain loops; duplicate array of \"same\" "
-          "at %d claims %d values; deep's free list starts at live leaf %d"
-          % (leaf["offset"], at, count, live))
+          "at %d claims %d values; deep's free list starts at live leaf %d; "
+          "badkey key %d of %d runs past its node; phase0_tag's free list "
+          "starts at t0's duplicate node %d; thin's leaf %d leads back to "
+          "the root; phase0_dr x: %d holds one value (%s), %d claims "
+          "0x100000001"
+          % (leaf["offset"], at, count, live, (badkey_count - 1) >> 1,
+             badkey_count, second, thin_leaf["offset"], dr_first, dr_name,
+             dr_second))
+    keep = {"t0's second duplicate node": node_bytes(tags, second),
+            "phase0_dr's first duplicate node": node_bytes(drs, dr_first),
+            "phase0_dr's second duplicate node": node_bytes(drs, dr_second)}
     bfs.file.close()
+    return {"keep": keep, "dupname": dr_name}
 
 
 def rename_inode(bfs, block, old, new):
@@ -785,6 +849,28 @@ def main():
                for line in lines):
         failures.append("boot 1: checkfs -c did not report the name of d/f1 "
                         "on the volume without indices")
+    # Straight to the file system, without the add-on's checks: each name
+    # is refused with B_BAD_VALUE, and the name stays.
+    for case in ("empty", "long", "utf8long", "cut", "overlong",
+                 "surrogate"):
+        line = [line for line in lines
+                if line.startswith("rename-k-%s " % case)]
+        expected = "rename-k-%s 1 rename %d phase0" % (case, B_BAD_VALUE)
+        if case == "empty":
+            # The kernel's own check_volume_name() may refuse it first.
+            good = line and line[0].startswith("rename-k-empty 1 rename -") \
+                and line[0].endswith(" phase0")
+        else:
+            good = line and line[0] == expected
+        if not good:
+            failures.append("boot 1: the file system did not refuse the "
+                            "%s name: %s" % (case, line))
+    # unlinked-open (what a query finds while the file is open) is printed
+    # only: a query may skip a node that has no path any more.
+    for line in ("dupr 140", "unlinked-check errors 0",
+                 "unlinked-closed errors 0", "unlinked-query 0"):
+        if line not in lines:
+            failures.append("boot 1: no \"%s\"" % line)
     failures += fill_results(disk)
     failures += stock_shell(stock, disk, "after boot 1")
 
@@ -794,7 +880,7 @@ def main():
     shutil.copy(disk, disk_a)
     shutil.copy(disk, disk_b)
     break_disk_a(disk_a)
-    break_disk_b(disk_b)
+    b_broken = break_disk_b(disk_b)
 
     # Disk B in the host's bfs_shell: the same BFS code; a hang is a
     # timeout, a crash a signal.
@@ -812,8 +898,11 @@ def main():
     os.remove(copy)
 
     # Boot 2: broken.
+    write_text(os.path.join(stage, "bfs0-dupname"),
+               b_broken["dupname"] + "\n")
     plant(bfs_path, image, stage, [
-        ("bfs0-mode", os.path.join(stage, "mode-broken"))])
+        ("bfs0-mode", os.path.join(stage, "mode-broken")),
+        ("bfs0-dupname", os.path.join(stage, "bfs0-dupname"))])
     disk_d = os.path.join(out, "bfs0-d.img")
     shutil.copy(disk, disk_d)
     d_root = break_disk_d(disk_d)
@@ -856,6 +945,33 @@ def main():
         if text in after:
             failures.append("boot 2: \"%s\" is still there after the "
                             "repair" % text)
+    # The free list that starts at a live duplicate node is dropped; the
+    # node keeps its values. Moving thin, whose tree leads back to its
+    # root, fails at once. Removing a value next to a duplicate node with
+    # a bad count is refused before anything changes.
+    for line in ("b-free-dup 150", "b-cycle-stays 1 0"):
+        if line not in lines:
+            failures.append("boot 2: no \"%s\"" % line)
+    cycle = [line.split() for line in lines if line.startswith("b-cycle-mv ")]
+    if not cycle or len(cycle[0]) != 6 or cycle[0][1] == "0" \
+            or not cycle[0][3].isdigit() or int(cycle[0][3]) > 30 \
+            or not cycle[0][5].isdigit() or int(cycle[0][5]) < 1:
+        failures.append("boot 2: moving thin did not fail at once on its "
+                        "circle: %s" % cycle)
+    refused = [line.split()[1] for line in lines
+               if line.startswith("b-dup-refused ")]
+    if not refused or not refused[0].isdigit() or int(refused[0]) < 1:
+        failures.append("boot 2: the bad duplicate count was not refused: %s"
+                        % refused)
+    bfs = Bfs(disk_b)
+    tags = index_tree(bfs, "phase0_tag")
+    if tags.free != BPLUSTREE_NULL:
+        failures.append("boot 2: phase0_tag's free list was not dropped "
+                        "(%d)" % tags.free)
+    for what, (at, before) in b_broken["keep"].items():
+        if bfs.read(at, len(before)) != before:
+            failures.append("boot 2: %s on disk B was changed" % what)
+    bfs.file.close()
     for line in ("a-mount-ro ok", "a-ro-unchanged ok", "b-free-keeps ok",
                  "b-free-new 100"):
         if line not in lines:
@@ -892,9 +1008,21 @@ def main():
     merge = {line.split()[0]: int(line.split()[1]) for line in lines
              if line.startswith(("d-merge-removed ", "d-merge-left "))
              and len(line.split()) == 2 and line.split()[1].isdigit()}
-    if merge.get("d-merge-removed", 0) < 40 or merge.get("d-merge-removed", 0) \
+    if merge.get("d-merge-removed", 0) < 60 or merge.get("d-merge-removed", 0) \
             + merge.get("d-merge-left", 0) != 200:
         failures.append("boot 2: deletes under big's damaged root: %s" % merge)
+    # A leaf below a quarter full proves a merge was due, so _MergeLeaf()
+    # reached the check of the damaged root (and the root is unchanged).
+    if d_root is not None:
+        bfs = Bfs(disk_d)
+        big = Tree(bfs, lookup(bfs, "big"))
+        used = [((28 + len(b"".join(leaf["keys"])) + 7) & ~7)
+                + 10 * len(leaf["keys"]) for leaf in big.leaves()]
+        bfs.file.close()
+        print("D: big's leaves use %s bytes" % used)
+        if not used or min(used) >= big.node_size // 4:
+            failures.append("boot 2: no leaf of big on disk D is below a "
+                            "quarter full: no merge was due")
     # The damaged root of big must be exactly as the host wrote it: every
     # merge under it was skipped and every delete that would change it was
     # refused.

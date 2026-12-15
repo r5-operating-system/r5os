@@ -104,6 +104,18 @@ if [ "$MODE" = fill ]; then
 	step mkindex-note $?
 	addattr -t string note hello $MA/phase0_small
 	step small-attr $?
+	# For disk B: 140 files with the same indexed value, a chain of two
+	# duplicate nodes whose counts the host breaks.
+	mkindex -d $MA -t string phase0_dr
+	step mkindex-dr $?
+	mkdir $MA/dupr
+	i=0
+	while [ $i -lt 140 ]; do
+		: > $MA/dupr/r$i
+		addattr -t string phase0_dr x $MA/dupr/r$i
+		i=$((i + 1))
+	done
+	say "dupr $(query $MA 'phase0_dr==x' | wc -l)"
 
 	# 2000 files: a B+tree of several levels in big and in the indices.
 	i=0
@@ -275,6 +287,20 @@ if [ "$MODE" = fill ]; then
 	say "thin-again $(ls $MA/thin | wc -l)"
 	sync
 
+	# A file that is deleted while it is still open keeps its inode, and
+	# its attribute stays in the index until it is closed: checkfs must
+	# not call that entry stale. After the close the entry is gone.
+	: > $MA/unlinked
+	addattr -t int32 phase0_n 99999 $MA/unlinked
+	exec 3< $MA/unlinked
+	rm $MA/unlinked
+	say "unlinked-open $(query $MA 'phase0_n==99999' | wc -l)"
+	check unlinked-check -c $MA
+	exec 3<&-
+	sync
+	check unlinked-closed -c $MA
+	say "unlinked-query $(query $MA 'phase0_n==99999' | wc -l)"
+
 	check check-mounted -c $MA
 	manifest $MA > /tmp/bfs0-m1.txt
 	unmount $MA
@@ -294,6 +320,18 @@ if [ "$MODE" = fill ]; then
 
 	unmount $MA
 	step unmount-2 $?
+	# Straight to the file system: its own checks of the name. Empty, 32
+	# bytes (one more than fits), 42 bytes of UTF-8, a cut sequence, an
+	# overlong '/', and a UTF-16 surrogate. Each is refused; the name stays.
+	for case in "empty:" \
+			"long:abcdefghijklmnopqrstuvwxyz012345" \
+			"utf8long:€€€€€€€€€€€€€€" \
+			"cut:ab$(printf '\342\202')" \
+			"overlong:a$(printf '\340\200\257')b" \
+			"surrogate:a$(printf '\355\240\200')b"; do
+		$HERE/bfs0-rename --kernel $A "${case#*:}" > /tmp/bfs0-rename.txt 2>&1
+		say "rename-k-${case%%:*} $? $(cat /tmp/bfs0-rename.txt)"
+	done
 	# The disk system cuts a long name at a character, turns '/' into '-'
 	# and refuses an empty name.
 	$HERE/bfs0-rename $A "" > /tmp/bfs0-rename.txt 2>&1
@@ -374,6 +412,40 @@ if [ "$MODE" = broken ]; then
 	cmp /tmp/bfs0-f1.txt /tmp/bfs0-f2.txt
 	step b-free-keeps $?
 	say "b-free-new $(ls $MB/deep | grep -c '^new')"
+	# The host pointed the free list of phase0_tag at a live duplicate node
+	# (the second of t0's chain). New values split its leaf: the new node
+	# must come from the end of the tree, never from that list.
+	say "b-step free-dup"
+	mkdir $MB/fl
+	i=0
+	while [ $i -lt 150 ]; do
+		: > $MB/fl/u$i
+		addattr -t string phase0_tag u$i $MB/fl/u$i
+		i=$((i + 1))
+	done
+	say "b-free-dup $(query $MB 'phase0_tag==u*' 2> /dev/null | wc -l)"
+	# A link in thin's tree leads back to its root: moving thin to another
+	# folder rewrites its ".." entry, which must fail at once rather than
+	# hang with the folder locked.
+	say "b-step cycle"
+	mkdir $MB/cycdest
+	circles=$(grep -c "links in a circle" $SYSLOG)
+	t0=$(date +%s)
+	mv $MB/thin $MB/cycdest/ > /dev/null 2>&1
+	result=$?
+	t1=$(date +%s)
+	sleep 3
+	say "b-cycle-mv $result seconds $((t1 - t0)) circles $(( $(grep -c 'links in a circle' $SYSLOG) - circles ))"
+	say "b-cycle-stays $(ls -d $MB/thin 2> /dev/null | wc -l) $(ls $MB/cycdest | wc -l)"
+	# The host gave the first duplicate node of phase0_dr "x" one value and
+	# the second a count of 0x100000001. Removing that value empties the
+	# first node, which reads the second's count: refused, chain unchanged.
+	say "b-step dup-count"
+	bad=$(grep -c "invalid duplicate node" $SYSLOG)
+	rmattr phase0_dr "$MB/dupr/$(cat $HERE/bfs0-dupname)"
+	say "b-dup-rmattr $?"
+	sleep 3
+	say "b-dup-refused $(( $(grep -c 'invalid duplicate node' $SYSLOG) - bad ))"
 	say "b-step check"
 	check b-check -c $MB
 	unmount $MB
@@ -425,13 +497,13 @@ if [ "$MODE" = broken ]; then
 	sleep 3
 	say "d-not-repaired $(( $(grep -c 'not repaired in this run' $SYSLOG) - notrepaired ))"
 	# The host made the key length of big's root (an inner node) one byte
-	# shorter than its last key. Every second of the first 100 files is
-	# deleted, so leaves run nearly empty but none empties: the merges,
-	# which would take a key out of that root, must leave it alone, and the
-	# deletes succeed. A delete that would change the root (one that
-	# empties a leaf) is refused, which is allowed: the count says how many
-	# went through, and the host checks the root is unchanged.
-	ls $MD/big | head -100 | awk 'NR % 2 == 0' > /tmp/bfs0-merge.txt
+	# shorter than its last key. Three of every four of the first 120
+	# files are deleted, so leaves drop below a quarter full and a merge
+	# is tried; it would take a key out of that root, so it must leave it
+	# alone. A delete that would change the root (one that empties a leaf)
+	# is refused, which is allowed: the count says how many went through,
+	# and the host checks the root is unchanged and a thin leaf is left.
+	ls $MD/big | head -120 | awk 'NR % 4 != 0' > /tmp/bfs0-merge.txt
 	removed=0
 	while read -r name; do
 		rm "$MD/big/$name" 2> /dev/null && removed=$((removed + 1))

@@ -45,6 +45,10 @@ RenameVolumePanel::RenameVolumePanel(BWindow* window, BPartition* partition)
 
 RenameVolumePanel::~RenameVolumePanel()
 {
+	// Go() reads the type menu, so it exists, but it is never added to the
+	// window, which therefore does not delete it. The field owns its menu.
+	if (fTypeMenuField->Parent() == NULL)
+		delete fTypeMenuField;
 }
 
 

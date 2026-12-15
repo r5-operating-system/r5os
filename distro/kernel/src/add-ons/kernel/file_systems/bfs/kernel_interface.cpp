@@ -2569,7 +2569,8 @@ bfs_initialize(int fd, partition_id partitionID, const char* name,
 #ifndef FS_SHELL
 /*!	Whether \a name is valid UTF-8: the name is shown and used as the mount
 	point, and the kernel's check_volume_name() only looks at its length and
-	at '/'.
+	at '/'. Overlong forms, UTF-16 surrogates (U+D800 to U+DFFF) and code
+	points past U+10FFFF are not valid (RFC 3629, section 4).
 */
 static bool
 r5_is_valid_utf8(const char* name)
@@ -2588,9 +2589,23 @@ r5_is_valid_utf8(const char* name)
 		else
 			return false;
 
+		// The second byte of a three or four byte form has a narrower
+		// range.
+		uint8 low = 0x80;
+		uint8 high = 0xbf;
+		if (*bytes == 0xe0)
+			low = 0xa0;
+		else if (*bytes == 0xed)
+			high = 0x9f;
+		else if (*bytes == 0xf0)
+			low = 0x90;
+		else if (*bytes == 0xf4)
+			high = 0x8f;
+
 		bytes++;
 		for (int32 i = 0; i < following; i++, bytes++) {
-			if ((*bytes & 0xc0) != 0x80)
+			if (*bytes < (i == 0 ? low : 0x80)
+				|| *bytes > (i == 0 ? high : 0xbf))
 				return false;
 		}
 	}
