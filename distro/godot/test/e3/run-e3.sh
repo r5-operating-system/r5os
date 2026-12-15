@@ -42,6 +42,38 @@ state() { # <when>
 	done
 }
 say_lines() { while IFS= read -r line; do say "$line"; done <<<"$1"; }
+# The working-folder round trip the editor makes after it is in a folder
+# (DirAccessUnix::change_dir(): getcwd(), chdir() there, chdir() back to
+# what getcwd() gave), in a new folder under <base>, each step in a process
+# of its own. /tmp is a link to /boot/system/cache/tmp, a shine-through
+# folder of packagefs; the home is plain BFS. Prints one "probe" line: ok,
+# or BROKEN with the step that failed.
+probe_cwd() { # <when> <base>
+	local d logical real back listing
+	if ! d="$(mktemp -d "$2/godot-e3-probe-XXXXXX" 2>&1)"; then
+		say "godot-e3: probe $1 $2: BROKEN mktemp: $d"
+		return
+	fi
+	if ! logical="$(cd "$d" 2>&1 && pwd 2>&1)"; then
+		say "godot-e3: probe $1 $2: BROKEN cd $d: $logical"
+	elif ! real="$(cd "$d" && /bin/pwd -P 2>&1)"; then
+		say "godot-e3: probe $1 $2: BROKEN getcwd (/bin/pwd -P) in $d: $real"
+	elif ! back="$(cd / && cd "$real" 2>&1 && /bin/pwd -P 2>&1)"; then
+		say "godot-e3: probe $1 $2: BROKEN cd back to getcwd's $real: $back"
+	elif [ "$back" != "$real" ]; then
+		say "godot-e3: probe $1 $2: BROKEN cd back to $real gives $back"
+	else
+		say "godot-e3: probe $1 $2: ok $logical getcwd $real realpath $(cd "$d" && realpath . 2>&1)"
+	fi
+	listing="$(ls -ld "$d" "${real:-$d}" 2>&1 | tr '\n' ' ')"
+	say "godot-e3: probe $1 $2: $listing"
+	rm -rf "$d"
+}
+probe_all() { # <when>
+	probe_cwd "$1" /tmp
+	probe_cwd "$1" /boot/system/cache/tmp
+	probe_cwd "$1" "$HOME"
+}
 failed=0
 fail() { say "godot-e3: FAIL $1"; failed=1; }
 ok() { say "godot-e3: ok $1"; }
@@ -207,7 +239,7 @@ as_root() { # <command> <argument>
 
 # Install or uninstall: as this account first; when that is the refusal
 # for a non-root account, log it as known and let the root helper do it.
-pkgman_step() { # <tag> <install|uninstall> <argument>
+pkgman_try() { # <tag> <install|uninstall> <argument>
 	if run_pkgman "$1-$2" "$2" -y "$3"; then
 		return 0
 	fi
@@ -219,6 +251,15 @@ pkgman_step() { # <tag> <install|uninstall> <argument>
 		return $?
 	fi
 	return 1
+}
+# Every package change is followed by the working-folder probe in /tmp, so
+# the log shows after which transaction a folder there breaks.
+pkgman_step() { # <tag> <install|uninstall> <argument>
+	local status
+	pkgman_try "$@"
+	status=$?
+	probe_cwd "after $1 $2" /tmp
+	return "$status"
 }
 used_helper=0
 KNOWN_ISSUE="by design, docs/MULTIUSER.md \"Packages and Installer\""
@@ -292,6 +333,7 @@ fi
 exported_r5=0
 exported_embed=0
 state "before the exports"
+probe_all "before the exports"
 if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-r5.hpkg")"; then
 	say_lines "$out"
 	exported_r5=1
@@ -336,6 +378,7 @@ fi
 
 # The same export again, after the games ran.
 state "before the late export"
+probe_all "before the late export"
 if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-late.hpkg" embed)"; then
 	say_lines "$out"
 	ok "late export after the games ran"
@@ -344,6 +387,22 @@ else
 	fail "late export after the games ran"
 fi
 state "after the late export"
+probe_all "after the late export"
+
+# Once more with the project copy and the package in the home (BFS, not
+# under packagefs). If this one passes and the one in /tmp failed, the
+# folders under /boot/system/cache are what broke.
+HOME_TMP="$HOME/e3tmp"
+rm -rf "$HOME_TMP"
+mkdir -p "$HOME_TMP"
+if out="$(TMPDIR="$HOME_TMP" bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$HOME_TMP/e3-late-home.hpkg" embed)"; then
+	say_lines "$out"
+	ok "late export in the home after the games ran"
+else
+	say_lines "$out"
+	fail "late export in the home after the games ran"
+fi
+rm -rf "$HOME_TMP"
 
 [ "$used_helper" = 1 ] && as_root quit -
 [ "$failed" = 0 ] && say "godot-e3: done ok" || say "godot-e3: done failed"
