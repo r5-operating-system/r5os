@@ -175,18 +175,30 @@ Pass for each switch: no `vm fault`, no `gpu lost`, no draw differences, and its
 moved the expected way. A switch that passes becomes default on for `0x15e7` only, in a
 follow-up commit; GRAPHICS.md ("VMID 1", "VMID per open file") is updated then.
 
+### Result of stick 1 (15 Dec 2026)
+
+Logs: `generated/boot-5625u-68/perf1` (lead's checkout). Start B against start A:
+- submit us avg about 100 to 1-2 (K4); `skip` 0 to most jobs (K3);
+- syncwait spurious 49 to 0 (K12, `exact 1`); GPU lock hold avg 28 to 13 us (K7, `split 1`); retire late avg 32 to 26 us (K5, priority 20);
+- Godot G5 Vulkan forward_plus 1167 to 1558 fps, mobile 1304 to 1898 fps; the m13-measure drag and resize targets met on both;
+- no `queued job … failed`, `vm fault` or `gpu lost` on A or B.
+
+R2: `check` PASS. R3: the second hang gave `gpu off until reboot: second hang`, and the desktop kept running; `check` timed out waiting for it, since the second hang job goes out only with a GPU submit and the desktop draws on the CPU after the first reset. `check` now starts a short GPU program while it waits on M10 boot 3. K6: `GFX9 scratch 0xdeadbeef` and the K2 fence on every start.
+
+All six switches of start B (`gfx9_vram_cached`, `gfx9_flush_on_change`, `gfx9_lean_submit`, `gpu_lock_split`, `gpu_sync_wake_exact`, `gpu_retire_priority 20`) are default on for a release-supported GPU (`0x15e7`) since then; `false`, or another priority, in the radeon_hd settings still wins. Every other GPU, Intel included, keeps them off until its own stick. A later A/B stick must write the six switches as `false` on its start A.
+
 ## Outcome of P3 and P4 (15 Dec 2026)
 
 P3 is #5561 (GPU core). P4 is #5562 (libdrm-r5). Both are compiled, neither is built or booted yet.
 
 | ID | Outcome |
 |---|---|
-| K5 | Done. One lock per retire pass; `gpu_retire_priority` (default normal); 10 s line `retire wakes … late us`. The interrupt part (`B_INVOKE_SCHEDULER`) was already on main. |
-| K7 | Done behind `gpu_lock_split`. Waits, queries and LOG_REGS leave the block clean; areas are deleted after the lock is released; the GTT create runs without the lock on AMD too. 10 s line `gpu lock … hold … wait`. |
+| K5 | Done. One lock per retire pass; `gpu_retire_priority` (default 20 on a release-supported GPU since stick 1, normal elsewhere); 10 s line `retire wakes … late us`. The interrupt part (`B_INVOKE_SCHEDULER`) was already on main. |
+| K7 | Done; `gpu_lock_split` is default on for a release-supported GPU since stick 1, off elsewhere. Waits, queries and LOG_REGS leave the block clean; areas are deleted after the lock is released; the GTT create runs without the lock on AMD too. 10 s line `gpu lock … hold … wait`. |
 | K9 | Done, no switch. Counts, a lowest-free hint and a parked count; the slot chosen is unchanged. A one-time `bo counts differ` line under `gpu_debug` if they ever disagree with a scan. |
 | K10 | Done for AMD with the new op `vm_map_batch` (one `sfence` per call, before any flush). Intel already batched (#5547). The per-page "VA is free" lookup stays: it also guards the kernel's CSA mapping. |
 | K11 | Done with the new op `batches_coherent`; Intel only, with `intel_batch_flush false`. |
-| K12 | Done. Per-waiter condition variable; exact wakes behind `gpu_sync_wake_exact`. |
+| K12 | Done. Per-waiter condition variable; exact wakes with `gpu_sync_wake_exact`, default on for a release-supported GPU since stick 1, off elsewhere. |
 | K14 | Not built. The submit's number comes from the ring write, and fences, the fence page, syncobjs and sync files compare against it. Additive design in #5563 (`docs/design/GPU-SUBMIT-QUEUE.md`), waiting for the owner. Not on the round 1 stick. |
 | D1 | Already on main. |
 | D2 | No change. The Intel lock covers only a table lookup; reading without it needs rules for a file that closes during the read. |

@@ -709,6 +709,9 @@ gpu_render_enabled()
 
 
 static uint32 sLevel = R5_GPU_LEVEL_NONE;
+/* K5's retire thread priority on a release-supported GPU (stick 1 of
+ * GPU performance round 1, 15 Dec 2026). */
+static const int kRetirePriorityDefault = 20;
 static int sOptOut = 0;
 bool sAvailable = false;
 
@@ -739,24 +742,22 @@ r5_gpu_switch_named(void* settings, const char* name)
 
 
 /* GPU performance round 1, P3: the core's own switches. A vendor calls
- * this from gpu_cache_log_settings() with its settings file, or NULL. */
+ * this from gpu_cache_log_settings() with its settings file, or NULL.
+ * Stick 1 of round 1 (15 Dec 2026) made all three default on for a
+ * release-supported GPU, like the ring switches (r5_gpu_switch_named());
+ * "false", or a priority, in the settings still wins. Every other GPU
+ * keeps them off until the settings name them. r5_gpu_set_level() calls
+ * the vendor's gpu_cache_log_settings() again once the level is known. */
 void
 r5_gpu_core_settings(void* settings)
 {
 	int priority = B_NORMAL_PRIORITY;
-	bool syncWakeExact = false;
-	bool lockSplit = false;
+	/* K5: Linux retires in the end-of-pipe interrupt
+	 * (amdgpu_fence_process); here a thread does, at the priority
+	 * named, from 1 to B_REAL_TIME_DISPLAY_PRIORITY. Stick 1 ran 20. */
+	if (r5_gpu_switch(sLevel, sOptOut, -1))
+		priority = kRetirePriorityDefault;
 	if (settings != NULL) {
-		/* K7: area work outside the GPU lock, a clean block on reads. */
-		lockSplit = get_driver_boolean_parameter(settings,
-			"gpu_lock_split", false, true);
-		/* K12: wake a sync-object list wait only when its condition holds
-		 * (off: every end of pipe wakes every waiter, as before). */
-		syncWakeExact = get_driver_boolean_parameter(settings,
-			"gpu_sync_wake_exact", false, true);
-		/* K5: Linux retires in the end-of-pipe interrupt
-		 * (amdgpu_fence_process); here a thread does, at the priority
-		 * named, from 1 to B_REAL_TIME_DISPLAY_PRIORITY. */
 		const char* value = get_driver_parameter(settings,
 			"gpu_retire_priority", NULL, NULL);
 		if (value != NULL) {
@@ -766,8 +767,15 @@ r5_gpu_core_settings(void* settings)
 		}
 	}
 	sRetirePriority = priority;
-	sSyncWakeExact = syncWakeExact ? 1 : 0;
-	sLockSplit = lockSplit ? 1 : 0;
+	/* r5_gpu_init() starts the retire thread before the vendor knows the
+	 * level; the second read, from r5_gpu_set_level(), moves it. */
+	if (sRetireThread >= 0)
+		set_thread_priority(sRetireThread, priority);
+	/* K12: wake a sync-object list wait only when its condition holds
+	 * (off: every end of pipe wakes every waiter, as before). */
+	sSyncWakeExact = r5_gpu_switch_named(settings, "gpu_sync_wake_exact");
+	/* K7: area work outside the GPU lock, a clean block on reads. */
+	sLockSplit = r5_gpu_switch_named(settings, "gpu_lock_split");
 }
 
 

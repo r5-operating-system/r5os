@@ -9,6 +9,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Graphics: the round 1 GPU switches are on by default on the release-supported GPU
+
+- **Problem:** the six switches of GPU performance round 1 were opt-in everywhere. Stick 1 of the round (AMD reference machine, 15 Dec 2026, logs in the lead's `generated/boot-5625u-68`) tested them together as start B against start A.
+- **Stick 1 numbers, B against A:** submit us avg about 100 to 1-2 (K4); VM flush `skip` 0 to most jobs (K3); syncwait spurious 49 to 0 (K12); GPU lock hold avg 28 to 13 us (K7); retire late avg 32 to 26 us (K5, priority 20); Godot G5 Vulkan forward_plus 1167 to 1558 fps, mobile 1304 to 1898 fps; m13-measure drag and resize targets met on both. No `queued job … failed`, `vm fault` or `gpu lost`. R2 (M10 boot 2): `check` PASS. R3: `gpu off until reboot: second hang`, desktop kept running. K6 (8 KiB ring): `GFX9 scratch 0xDEADBEEF` and the K2 fence on every start.
+- **What changed:** `gfx9_vram_cached`, `gfx9_flush_on_change`, `gfx9_lean_submit` (radeon_hd) and `gpu_lock_split`, `gpu_sync_wake_exact`, `gpu_retire_priority 20` (GPU core) follow `r5_gpu_switch()`: on for a release-supported GPU (`0x15e7`), `false` or another priority in the radeon_hd settings still wins, `gpu false` turns them off. Every other GPU, Intel included, keeps them off until the settings name them. The retire thread, started before the level is known, gets its priority when the level arrives.
+- **check:** on M10 boot 3 the second hang job needs a GPU submit, and after the first reset the desktop draws on the CPU, so on stick 1 it came after `check`'s 180 s wait. `check` now starts `VulkanTeapot --window --seconds 5` every 30 s while it waits for `gpu off until reboot`.
+- **Docs:** `docs/GRAPHICS.md` (user VRAM `MTYPE_NC`, the VM flush only on change) and `docs/design/GPU-PERF-ROUND-1.md` (result of stick 1). A later A/B stick must write the six switches as `false` on its start A.
+- **Tested:** the changed kernel files compile with the cross compiler; `check` passes `sh -n` and `dash -n`. Not built, not booted.
+
 ## 2026-12-15 - Graphics: programs hand GPU work to a queue instead of waiting for the ring (performance round 1, K14)
 
 - **Problem:** `CS_SUBMIT` did all its waiting in the calling thread: up to 15 s for the job's dependencies and up to 100 ms for ring room, both with the GPU lock dropped and taken again. A program's render thread stopped there while the GPU still had work, and the sequence it returned was the vendor's ring number, given only at the ring write. Gemini's round 1 audit, row K14; the owner chose option B on 15 Dec 2026 (`docs/design/GPU-SUBMIT-QUEUE.md`, PR #5563).
