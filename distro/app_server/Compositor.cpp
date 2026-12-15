@@ -929,6 +929,10 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fShareCounter(0),
 	fFenceFd(-1),
 	fShareRetiring(false),
+	fShareRetireOldest(0),
+	fShareRetireNow(0),
+	fShareRetireLater(0),
+	fShareRetireMax(0),
 	fLayerLock("compositor layers"),
 	fLayers(NULL),
 	fBackground(0xff000000),
@@ -2154,6 +2158,11 @@ Compositor::_ComposeLoop()
 		if (fShareRetiring || fAnimationsRunning || fSplashHolding
 			|| fPendingFence) {
 			bigtime_t slice = fPeriod > 0 ? fPeriod : 16667;
+			// #5548: a copy into an overtaken image ends within a frame;
+			// the program waits for it, so look again soon
+			if (fShareRetiring
+				&& system_time() - fShareRetireOldest < kShareRetireFast)
+				slice = kShareRetirePoll;
 			if (wait == B_INFINITE_TIMEOUT || slice < wait)
 				wait = slice;
 		}
@@ -2291,6 +2300,15 @@ Compositor::_ComposeLoop()
 			if (gridSlot <= fGridSlot)
 				gridSlot = fGridSlot + 1;
 			bigtime_t next = fGridEpoch + gridSlot * fGridPeriod;
+			// #5548: an overtaken image whose copy still ran when it was
+			// presented goes back while this thread waits for the frame,
+			// not after it
+			while (fShareRetiring
+				&& system_time() - fShareRetireOldest < kShareRetireFast
+				&& next - system_time() > kShareRetirePoll) {
+				snooze(kShareRetirePoll);
+				_ShareRetireDone();
+			}
 			if (now < next && !_WaitRetrace(next))
 				snooze_until(next, B_SYSTEM_TIMEBASE);
 		}
@@ -4628,6 +4646,19 @@ Compositor::_Report()
 	log_line("window memory %" B_PRIu64 " MB, of which back buffers %"
 		B_PRIu64 " MB", fWindowBytes / (1024 * 1024),
 		(uint64)atomic_get64((int64*)&fBackBytes) / (1024 * 1024));
+	// #5548: overtaken shared images (presents without v-sync), given back
+	// in the present or later by this thread, and the longest later wait
+	{
+		BAutolock _(fShareLock);
+		if (fShareRetireNow > 0 || fShareRetireLater > 0) {
+			log_line("shared overtaken back at once %" B_PRId64 " later %"
+				B_PRId64 " max wait %" B_PRId64 " us", fShareRetireNow,
+				fShareRetireLater, fShareRetireMax);
+		}
+		fShareRetireNow = 0;
+		fShareRetireLater = 0;
+		fShareRetireMax = 0;
+	}
 
 	fSampleCount = 0;
 	fCpuAtReport = cpu;

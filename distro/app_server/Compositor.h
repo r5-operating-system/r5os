@@ -354,7 +354,7 @@ private:
 									int32 shareId);
 			status_t			_ShareCheck(Share* share, uint32 index);
 			bool				_ShareReady(uint64 sequence);
-			void				_ShareRetireDone();
+			void				_ShareRetireDone(bool atPresent = false);
 			void				_ScanoutFree(CompositorVulkan* vk);
 			bool				_ScanoutPrepare(RenderingBuffer* back);
 			// ownFailure: this desktop alone failed (its move onto a new
@@ -447,6 +447,14 @@ private:
 			// An overtaken image still waits for its mark (written under
 			// fShareLock, read by the compose thread without it).
 	volatile bool				fShareRetiring;
+			// #5548: when the oldest overtaken image that still waits was
+			// overtaken (fShareLock), and gpu_debug's counts per report:
+			// given back in the present, given back later by the compose
+			// thread, and the longest wait of those later ones.
+			bigtime_t			fShareRetireOldest;
+			int64				fShareRetireNow;
+			int64				fShareRetireLater;
+			bigtime_t			fShareRetireMax;
 
 			BLocker				fLayerLock;
 			LayerList*			fLayers;

@@ -369,15 +369,19 @@ Compositor::_ShareReady(uint64 sequence)
 
 /*!	Gives back each overtaken image whose present mark the ring has
 	passed: until then the copy into it may still run (review, M11 step
-	3b). Compose thread; sets fShareRetiring while one still waits.
+	3b). Sets fShareRetiring while one still waits. The compose thread, or
+	(#5548, atPresent) a present that holds the compose slot, which keeps
+	fVulkan from going meanwhile.
 */
 void
-Compositor::_ShareRetireDone()
+Compositor::_ShareRetireDone(bool atPresent)
 {
 	if (!fShareRetiring)
 		return;
 	BAutolock _(fShareLock);
 	bool waiting = false;
+	bigtime_t oldest = 0;
+	bigtime_t now = system_time();
 	for (int32 i = 0; i < fShares.CountItems(); i++) {
 		Share* share = fShares.ItemAt(i);
 		for (uint32 n = 0; n < share->count; n++) {
@@ -401,12 +405,23 @@ Compositor::_ShareRetireDone()
 			}
 			if (!_ShareReady(sequence)) {
 				waiting = true;
+				if (oldest == 0 || image.retiringSince < oldest)
+					oldest = image.retiringSince;
 				continue;
 			}
 			image.retiring = false;
 			release_sem_etc(image.sem, 1, B_DO_NOT_RESCHEDULE);
+			// gpu_debug (#5548): back in the present, or later
+			if (atPresent)
+				fShareRetireNow++;
+			else {
+				fShareRetireLater++;
+				if (now - image.retiringSince > fShareRetireMax)
+					fShareRetireMax = now - image.retiringSince;
+			}
 		}
 	}
+	fShareRetireOldest = oldest;
 	fShareRetiring = waiting;
 }
 
@@ -742,15 +757,19 @@ Compositor::ShareRefused(team_id team, int32 viewToken, int32 shareId,
 }
 
 
-/*!	A present: the image becomes pending. An image that was pending and
-	was never shown goes back to the program at once. The compose shows
-	the new one once its mark has passed.
+/*!	A present: the image becomes pending. The compose shows it once its
+	mark has passed. An image that was pending is overtaken and never
+	shown, but the copy into it may still run: it goes back once its mark
+	has passed (_ShareRetireDone). #5548: that is looked at here at once,
+	so without v-sync a program gets it back now and not at the next
+	refresh; one whose copy still runs goes back within kShareRetirePoll.
 */
 status_t
 Compositor::SharePresent(team_id team, int32 viewToken, int32 shareId,
 	uint32 index)
 {
 	BRegion damage;
+	bool overtook = false;
 	{
 		BAutolock _(fShareLock);
 		Share* share = _ShareFind(team, viewToken, shareId);
@@ -758,18 +777,26 @@ Compositor::SharePresent(team_id team, int32 viewToken, int32 shareId,
 		if (status != B_OK)
 			return status;
 		if ((int32)index != share->current && (int32)index != share->pending) {
-			// The overtaken image is never shown, but the copy into it
-			// may still run: it goes back once its mark has passed
-			// (_ShareRetireDone), not at once.
 			if (share->pending >= 0) {
-				share->images[share->pending].retiring = true;
+				Share::Image& old = share->images[share->pending];
+				old.retiring = true;
+				old.retiringSince = system_time();
+				if (!fShareRetiring)
+					fShareRetireOldest = old.retiringSince;
 				fShareRetiring = true;
+				overtook = true;
 			}
 			share->pending = index;
 		}
 		damage = share->shape;
 	}
 	Damage(damage);
+	// The compose slot keeps fVulkan (its mark read) from going. Only when
+	// it is free now: a frame in flight looks again as soon as it ends.
+	if (overtook && fComposeSlot.LockWithTimeout(0) == B_OK) {
+		_ShareRetireDone(true);
+		fComposeSlot.Unlock();
+	}
 	if (fShareRetiring)
 		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
 	return B_OK;

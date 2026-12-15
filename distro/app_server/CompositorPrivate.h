@@ -76,6 +76,12 @@ static const bigtime_t kFenceLimit = 15000000;
 static const uint64 kFenceGraceNs = 5000000000ULL;
 static const uint64 kFenceStepNs = 100000000ULL;
 static const bigtime_t kReportInterval = 10000000;
+// #5548: while an overtaken shared image waits for its mark, the compose
+// thread looks again this often instead of once per refresh period, also
+// during the wait for its next frame; after kShareRetireFast it falls back
+// to the period (a mark that does not pass is a stuck GPU, not a copy).
+static const bigtime_t kShareRetirePoll = 1000;
+static const bigtime_t kShareRetireFast = 100000;
 // M13 step 0: a frame within this time of the one before counts as motion
 // (dragging, scrolling, resizing), and damage within this time of a mouse
 // move counts as its answer.
@@ -651,6 +657,8 @@ struct Compositor::Share {
 		// overtaken while pending; back to the program once its mark has
 		// passed (_ShareRetireDone)
 		bool			retiring;
+		// #5548: when it was overtaken
+		bigtime_t		retiringSince;
 	};
 
 	Window*				window;

@@ -200,6 +200,12 @@ struct r5_swapchain {
 	bool async;
 	sem_id refused_sem;
 	bool refused;
+	/* gpu_debug (#5548): acquires that had to wait, the longest and the
+	 * total wait, per report (syslog every 10 s). */
+	uint32_t acquire_waits;
+	bigtime_t acquire_wait_max;
+	bigtime_t acquire_wait_total;
+	bigtime_t acquire_report;
 	/* Acquires that wait outside chain->mu; destroy waits for them to
 	 * leave before it frees the chain (review, M11 step 3b). */
 	int32_t waiters;
@@ -295,6 +301,9 @@ static bool gGpuPresentFail;
 /* 13 Dec 2026: "gpu_present_async false" keeps every shared swapchain on
  * the present with a reply (AS_R5_SHARE_PRESENT). */
 static bool gPresentAsync = true;
+/* #5548: gpu_debug, as app_server reads it: the acquire's waits in the
+ * syslog every 10 s. */
+static bool gDebug;
 static bool gRefused;
 
 static void
@@ -331,6 +340,8 @@ r5_read_settings(void)
 			gGpuPresentFail = on;
 		else if (strcmp(key, "gpu_present_async") == 0)
 			gPresentAsync = on;
+		else if (strcmp(key, "gpu_debug") == 0)
+			gDebug = on;
 	}
 	fclose(file);
 }
@@ -563,6 +574,37 @@ r5_check_refused(struct r5_swapchain *chain)
 	return true;
 }
 
+/* #5548: without v-sync the acquire looks at every image this often while
+ * it waits. app_server gives back an overtaken image once the copy into it
+ * is done, which need not be the oldest image; waiting a whole refresh on
+ * the oldest held a program to two frames per refresh. */
+#define R5_SHARE_POLL 1000
+
+/* gpu_debug (#5548): an acquire that waited this long. chain->mu held. */
+static void
+r5_acquire_waited(struct r5_swapchain *chain, bigtime_t waited)
+{
+	chain->acquire_waits++;
+	chain->acquire_wait_total += waited;
+	if (waited > chain->acquire_wait_max)
+		chain->acquire_wait_max = waited;
+	bigtime_t now = system_time();
+	if (chain->acquire_report == 0)
+		chain->acquire_report = now;
+	if (now - chain->acquire_report < 10000000)
+		return;
+	syslog(LOG_INFO, "r5 wsi: acquire waits %u, average %lld us, max %lld us"
+		" (%s, %u images)", chain->acquire_waits,
+		(long long)(chain->acquire_wait_total / chain->acquire_waits),
+		(long long)chain->acquire_wait_max,
+		chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR
+			? "fifo" : "no v-sync", chain->base.image_count);
+	chain->acquire_waits = 0;
+	chain->acquire_wait_total = 0;
+	chain->acquire_wait_max = 0;
+	chain->acquire_report = now;
+}
+
 /* A shared image is free when app_server released its semaphore. The
  * wait is the program's own timeout; nothing in that time is VK_TIMEOUT,
  * as the Vulkan specification says and as the copy path does (decided in
@@ -577,6 +619,7 @@ r5_acquire_shared(struct r5_swapchain *chain,
 		deadline = system_time() + (bigtime_t)(info->timeout / 1000);
 
 	pthread_mutex_lock(&chain->mu);
+	bigtime_t waitStart = 0;
 	for (;;) {
 		if (chain->lost) {
 			pthread_mutex_unlock(&chain->mu);
@@ -596,14 +639,17 @@ r5_acquire_shared(struct r5_swapchain *chain,
 				continue;
 			chain->images[i].held = true;
 			*image_index = i;
+			if (waitStart != 0 && gDebug)
+				r5_acquire_waited(chain, system_time() - waitStart);
 			pthread_mutex_unlock(&chain->mu);
 			return VK_SUCCESS;
 		}
 		/* app_server gives an image back when it leaves its current or
 		 * pending place, which is not always the oldest one (a pending
-		 * image that is overtaken goes back at once). So every image it
-		 * holds is tried without waiting first; only then is the oldest
-		 * waited on, for at most one refresh period, and all are tried
+		 * image that is overtaken goes back once its copy is done). So
+		 * every image it holds is tried without waiting first; only then
+		 * is the oldest waited on, for at most one refresh period (with
+		 * v-sync) or R5_SHARE_POLL (without, #5548), and all are tried
 		 * again. */
 		struct r5_image *oldest = NULL;
 		bool freed = false;
@@ -630,6 +676,11 @@ r5_acquire_shared(struct r5_swapchain *chain,
 		}
 		sem_id sem = oldest->free_sem;
 		bigtime_t slice = chain->refresh > 0 ? chain->refresh : 16667;
+		if (chain->base.present_mode != VK_PRESENT_MODE_FIFO_KHR
+			&& slice > R5_SHARE_POLL)
+			slice = R5_SHARE_POLL;
+		if (waitStart == 0)
+			waitStart = system_time();
 		if (!forever) {
 			bigtime_t left = deadline - system_time();
 			if (left <= 0) {

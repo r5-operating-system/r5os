@@ -9,6 +9,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Graphics: games without v-sync run faster than 120 fps (#5548)
+
+- **Problem:** without v-sync (MAILBOX, IMMEDIATE, and Zink) a Vulkan window never got a frame faster than about 13 ms: two frames per 60 Hz period, so Godot reported 120 fps and the frame time barely followed the size (G7, boot 67: 14.9 ms at 640x360, 11.6 ms at 1080p). With three shared images a present that overtakes the pending image marks it retiring, but only the compose thread gave it back, at the top of its loop, after its wait for the next refresh. The third acquire of a period waited in `r5_acquire_shared()` on the oldest image until that tick. Zink's present had the same wait (50 ms slices).
+- **What changed:**
+  - app_server: `SharePresent()` looks at the overtaken image's mark at once and gives the image back when the copy into it is done. It does that only when the compose slot is free (the slot keeps `fVulkan` from going); a frame in flight looks again as soon as it ends. An image whose copy still runs goes back within 1 ms (`kShareRetirePoll`): the compose thread looks that often while one waits, also during its wait for the next frame, for at most 100 ms (`kShareRetireFast`), then once per refresh as before. An image still goes back only after the GPU is done with it.
+  - WSI: without v-sync the acquire waits on the oldest image in 1 ms slices (`R5_SHARE_POLL`) and looks at every image after each, so it takes whichever comes back first. With FIFO it still waits a refresh. Zink's present polls the same way for at most 100 ms, as long as its two 50 ms waits took.
+  - Counters with `gpu_debug`: app_server logs `shared overtaken back at once <n> later <n> max wait <us> us` every 10 s; the WSI logs `r5 wsi: acquire waits <n>, average <us> us, max <us> us (fifo|no v-sync, <n> images)` every 10 s while acquires wait. VulkanTeapot already has `--mailbox` and `--immediate` (#5355), so it needed no change.
+  - `docs/APP-SERVER-COMPOSITOR.md`, "The link message".
+- **Chosen path:** a wake semaphore per swapchain, released by app_server with every image, was written first. It needs a new message code in Haiku's `ServerProtocol.h` enum, and the `snippet-placement` check fails any SPDX snippet inside that enum, so the WSI polls instead. No message and no R5 GPU ioctl changed.
+- **Unchanged:** FIFO (v-sync on) presents wait for the screen and overtake nothing, so their 60 fps and timing stay. The copy path (Lavapipe, Painter) and the GFX9 ring are untouched.
+- **Packages:** the WSI and the Zink patch change, so `mesa`, `mesa_radv` and `mesa_lavapipe` need the next revision. This branch does not bump it: #5547 moves Mesa to `26.3.2-6` and is still open, and the pins it rewrites would conflict. The revision is `-7` on top of #5547, or `-6` if this lands first; the lead bumps it with the build. app_server and Mesa work without each other: the old WSI still gets its images sooner from the new app_server, the new WSI polls an old app_server.
+- **Tested:** not built and not run; the lead builds, measures and boots. `check-smap.py` and `check-pr-policy.py` pass. To measure on the AMD reference machine with `gpu_debug true`: Godot G5/G7 without v-sync (the frame time should follow the size, fps above 120), `VulkanTeapot --immediate` and `--mailbox`, the two new syslog lines, and `--window` (FIFO) still at 60 fps.
+
 ## 2026-12-15 - Godot: steps G7 and G4 on the AMD reference machine (stick, boot 67)
 
 - **Problem:** G7 (Godot on the GPU) and G4 (game controllers) needed a run on real hardware.
