@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
-"""Check that every package R5 pins by sha256 can be installed from the
-pinned HaikuPorts list.
+"""Check that every package R5 pins by sha256 can be installed in the image.
 
-Each "requires" of such a package must be met by a package in that list (in
-the version the list has), by another pinned package, or by R5's own haiku
-packages. Otherwise the image's package solver fails, and only an image
-build would show it: openssl3 3.5.10-1 needed ca_root_certificates >=
-2026_10_20 while the list had 2026_07_16 (#5557).
+The image's package solver reads the repositories pin-mesa-packages.sh
+makes: r5-haikuports.repo (the HaikuPorts build-packages snapshot without
+the files its "grep -v -E" lines drop, plus the files it fetches by hash)
+and r5-opengl.repo (R5's own packages). Each "requires" of a pinned package
+must be met there, or by R5's own haiku packages. Otherwise the solver fails,
+and only an image build would show it: openssl3 3.5.10-1 needed
+ca_root_certificates >= 2026_10_20 while the snapshot had 2026_07_16 (#5557).
+
+A newer HaikuPorts package takes three lines, and the check looks at all
+three: the version in the HaikuPorts list (pin-haikuports-list.sh), the
+fetch_haikuports_pkg line, and its name in the excludes of both paths of
+pin-mesa-packages.sh (package_repo stops on a name it gets twice).
 
   check-package-requires.py <repo root> [--repo <HaikuPorts repository file>]
 
@@ -16,17 +22,12 @@ Pinned packages: the fetch_haikuports_pkg lines of
 scripts/pin-mesa-packages.sh, the "image" lines of
 distro/packages/packages.sha256, and distro/servo/r5servo.sha256. They are
 fetched by hash with scripts/r5-packages.sh, into its cache
-(R5_PACKAGE_CACHE, default ~/r5os/package-cache).
+(R5_PACKAGE_CACHE, default ~/r5os/package-cache). The snapshot is the
+repository file of Haiku's unpinned list, fetched by the checksum of the list
+as scripts/ci/fetch-packages.sh does. A "lib:" or "cmd:" requirement with no
+known provider is printed as a note and does not fail the check.
 
-The list is haiku/build/jam/repositories/HaikuPorts/x86_64 after
-scripts/pin-haikuports-list.sh, run on a copy. What a list package provides
-comes from its own file when it is pinned. Otherwise it comes from the
-HaikuPorts repository file of the unpinned list (fetched by the checksum of
-the list, as scripts/ci/fetch-packages.sh does), when the versions agree. A
-"lib:" or "cmd:" requirement with no known provider is printed as a note and
-does not fail the check.
-
-Exit 0 when every known requirement is met, 1 when one is not.
+Exit 0 when nothing is wrong, 1 when something is.
 """
 import argparse
 import hashlib
@@ -392,6 +393,16 @@ def r5_haiku_version(root):
 	return Version.parse("r1~beta6_r5_%s_%s-1" % (build, version))
 
 
+def snapshot_excludes(root):
+	"""The patterns pin-mesa-packages.sh drops from the snapshot's file list,
+	and the patterns that are not in both of its paths."""
+	text = (root / "scripts/pin-mesa-packages.sh").read_text(encoding="utf-8")
+	found = re.findall(r"grep -v -E '([^']+)'", text)
+	patterns = sorted(set(found))
+	uneven = [pattern for pattern in patterns if found.count(pattern) != 2]
+	return [re.compile(pattern) for pattern in patterns], uneven
+
+
 def main():
 	parser = argparse.ArgumentParser(
 		description="Check the requires of R5's hash-pinned packages.")
@@ -400,13 +411,23 @@ def main():
 	args = parser.parse_args()
 	root = pathlib.Path(args.root).resolve()
 
+	failures = []
+	notes = []
 	listed = pinned_list(root)
+	pins = pinned_files(root)
 	pinned = [Package(packages_in(fetch(root, name, sha, url))[0], name)
-		for name, sha, url in pinned_files(root)]
-	pinned_names = {package.name for package in pinned}
+		for name, sha, url in pins]
+	haikuports_pins = {package.name: package for package, (_, _, url)
+		in zip(pinned, pins) if url and url.startswith(HAIKUPORTS)}
+	excludes, uneven = snapshot_excludes(root)
+	for pattern in uneven:
+		failures.append("pin-mesa-packages.sh: the exclude '%s' is not in both "
+			"the cache path and the fallback path" % pattern)
 
-	# What the image's world provides: the pinned packages, and every list
-	# package whose repository entry has the version the list has.
+	# The image's repositories, as pin-mesa-packages.sh makes them:
+	# r5-haikuports.repo is the build-packages snapshot without the excluded
+	# files, plus the files fetched by hash; r5-opengl.repo holds R5's own
+	# packages and r5servo. Haiku's own packages come from the build.
 	providers = {}
 
 	def add(package):
@@ -415,22 +436,29 @@ def main():
 
 	for package in pinned:
 		add(package)
-	other_versions = []
+	snapshot = 0
 	for attributes in packages_in(repository_file(root, args.repo)):
-		package = Package(attributes, "repository")
-		if package.name in pinned_names or package.name not in listed:
+		package = Package(attributes, "snapshot")
+		file_name = "%s-%s-" % (package.name, package.version)
+		if any(pattern.search(file_name) for pattern in excludes):
 			continue
-		if compare(package.version, listed[package.name], True) == 0:
-			add(package)
-		else:
-			# Its other provides are not known, its own name is.
-			providers.setdefault(package.name, []).append(
-				(package.name, listed[package.name]))
-			other_versions.append(package.name)
-	haiku = r5_haiku_version(root)
+		snapshot += 1
+		if package.name in haikuports_pins:
+			failures.append("pin-mesa-packages.sh fetches %s by hash, but the "
+				"snapshot's %s %s is not excluded: package_repo stops with "
+				"\"already been added\"" % (haikuports_pins[package.name].origin,
+				package.name, package.version))
+			continue
+		add(package)
 
-	failures = []
-	notes = []
+	# A package fetched by hash should also be the version in the list.
+	for name, package in sorted(haikuports_pins.items()):
+		if name in listed and compare(listed[name], package.version, True) != 0:
+			failures.append("pin-mesa-packages.sh fetches %s, but the list "
+				"(pin-haikuports-list.sh) has %s %s" % (package.origin, name,
+				listed[name]))
+
+	haiku = r5_haiku_version(root)
 	for package in pinned:
 		problems = notes if package.name in BUILD_ONLY else failures
 		for name, operator, wanted in package.requires:
@@ -444,30 +472,27 @@ def main():
 				notes.append("%s needs %s: no provider known (Haiku's own?)"
 					% (package.origin, want))
 			elif not found:
-				problems.append("%s needs %s, which is not in the list"
+				problems.append("%s needs %s, which no repository of the image has"
 					% (package.origin, want))
 			elif not any(satisfies(version, operator, wanted)
 					for _, version in found):
 				have = ", ".join(sorted(set("%s %s" % (provider, version)
 					for provider, version in found)))
-				problems.append("%s needs %s, and the list has %s"
+				problems.append("%s needs %s, and the image's repositories have %s"
 					% (package.origin, want, have))
 
-	print("check-package-requires: %d pinned packages, %d list packages"
-		% (len(pinned), len(listed)))
+	print("check-package-requires: %d pinned packages, %d snapshot packages"
+		% (len(pinned), snapshot))
 	for line in notes:
 		print("note: " + line)
 	for name, reason in sorted(BUILD_ONLY.items()):
 		print("note: %s is checked but does not fail the check: %s" % (name, reason))
-	if other_versions:
-		print("note: only the name is known of %d list packages pinned to "
-			"another version than the repository file has: %s"
-			% (len(other_versions), " ".join(sorted(other_versions))))
 	for line in failures:
 		print("FAIL " + line)
 	if failures:
-		print("check-package-requires: %d requirements are not met. Pin a newer "
-			"package in scripts/pin-haikuports-list.sh." % len(failures))
+		print("check-package-requires: %d problems. A newer HaikuPorts package "
+			"needs three lines: pin-haikuports-list.sh, a fetch_haikuports_pkg "
+			"line and the excludes in pin-mesa-packages.sh." % len(failures))
 		return 1
 	print("check-package-requires: every requirement is met")
 	return 0
