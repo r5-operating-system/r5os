@@ -29,6 +29,7 @@
 #include "r5_log.h"
 #include "r5_span.h"
 #include "r5_wait.h"
+#include "r5_sched.h"
 
 #include <KernelExport.h>
 #include <OS.h>
@@ -3123,8 +3124,7 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 	/* Before this job's own signals raise submitted below. */
 	for (uint32 i = 0; i < in.wait_count; i++) {
 		const gpu_sync* sync = &client->syncs[waits[i].handle - 1u];
-		job->waitAt[i] = sync->submitted != 0 ? sync->submitted
-			: sync->point + 1;
+		job->waitAt[i] = r5_wait_at(sync->submitted, sync->point);
 	}
 	for (uint32 i = 0; i < in.signal_count; i++) {
 		gpu_sync* sync = &client->syncs[signals[i].handle - 1u];
@@ -3163,7 +3163,7 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 static bool
 gpu_old_version(gpu_client* client, const char* call, uint32 version)
 {
-	if (version >= R5_GPU_SEQUENCE_VERSION)
+	if (r5_sched_version_ok(version, R5_GPU_SEQUENCE_VERSION))
 		return false;
 	if (client != NULL && !client->oldVersionLogged) {
 		client->oldVersionLogged = true;
@@ -3180,15 +3180,7 @@ gpu_old_version(gpu_client* client, const char* call, uint32 version)
 static bool
 gpu_sched_done(uint64 sched)
 {
-	if (sched == 0)
-		return true;
-	if (sched > sHighestSched)
-		return false;
-	for (uint32 i = 0; i < kMaxJob; i++) {
-		if (sJobs[i].live && sJobs[i].sched == sched)
-			return false;
-	}
-	return true;
+	return r5_sched_done(sJobs, kMaxJob, sched, sHighestSched);
 }
 
 
@@ -3354,19 +3346,20 @@ gpu_job_write(gpu_job* job, const char** why)
 	if (client == NULL || gpu_gone(client))
 		return ECANCELED;
 	bigtime_t now = system_time();
-	for (uint32 i = 0; i < job->waitCount; i++) {
+	bool waitsReady = true;
+	for (uint32 i = 0; i < job->waitCount && waitsReady; i++) {
 		gpu_sync* sync = &client->syncs[job->waits[i].handle - 1u];
 		if (!sync->live) {
 			*why = "sync";
 			return B_BAD_VALUE;
 		}
-		if (!gpu_wait_ready(job, i)) {
-			if (now - job->queued >= (bigtime_t)kFreeWaitUs) {
-				*why = "wait";
-				return B_TIMED_OUT;
-			}
-			return B_WOULD_BLOCK;
-		}
+		waitsReady = gpu_wait_ready(job, i);
+	}
+	if (!waitsReady) {
+		*why = "wait";
+		return r5_queue_step(false, false, now, job->queued, &job->roomSince,
+			kFreeWaitUs, kRoomWaitUs) == R5_QUEUE_FAIL_WAIT
+			? B_TIMED_OUT : B_WOULD_BLOCK;
 	}
 	*why = "ring";
 	if (gR5GpuOps.commit_dwords == NULL || gR5GpuOps.user_room == NULL
@@ -3381,11 +3374,11 @@ gpu_job_write(gpu_job* job, const char** why)
 	uint32 dwords = gR5GpuOps.commit_dwords(job->ibCount,
 		client->tree != NULL ? 1 : 0, client->pasid);
 	if (!gR5GpuOps.user_room(dwords)) {
-		if (job->roomSince == 0) {
-			job->roomSince = now;
-			if (gR5GpuOps.ring_waited != NULL)
-				gR5GpuOps.ring_waited();
-		} else if (now - job->roomSince >= (bigtime_t)kRoomWaitUs) {
+		/* The first time: a ring wait, as gpu_wait_room() counted it. */
+		if (job->roomSince == 0 && gR5GpuOps.ring_waited != NULL)
+			gR5GpuOps.ring_waited();
+		if (r5_queue_step(true, false, now, job->queued, &job->roomSince,
+				kFreeWaitUs, kRoomWaitUs) == R5_QUEUE_FAIL_ROOM) {
 			/* What the ring is waiting for, from the vendor driver. */
 			if (gpu_debug_enabled() && gR5GpuOps.room_debug != NULL)
 				gR5GpuOps.room_debug();
@@ -3446,9 +3439,8 @@ gpu_job_write(gpu_job* job, const char** why)
 		uint32 fileVmid = gR5GpuOps.as_bind(client->tree->space.vm,
 			client->tree->owner, gpu_hw_seen(), client->tree->tlbSeq);
 		if (fileVmid == 0) {
-			if (job->roomSince == 0)
-				job->roomSince = now;
-			else if (now - job->roomSince >= (bigtime_t)kRoomWaitUs) {
+			if (r5_queue_step(true, false, now, job->queued, &job->roomSince,
+					kFreeWaitUs, kRoomWaitUs) == R5_QUEUE_FAIL_ROOM) {
 				*why = "vmid";
 				return B_BUSY;
 			}
@@ -3510,15 +3502,10 @@ gpu_queue_pump()
 		progress = false;
 		for (gpu_client* client = sClientList; client != NULL;
 				client = client->next) {
-			gpu_job* head = NULL;
-			for (uint32 i = 0; i < kMaxJob; i++) {
-				gpu_job* job = &sJobs[i];
-				if (job->live && !job->written && job->owner == client
-					&& (head == NULL || job->sched < head->sched))
-					head = job;
-			}
-			if (head == NULL)
+			int32 index = r5_queue_head(sJobs, kMaxJob, client);
+			if (index < 0)
 				continue;
+			gpu_job* head = &sJobs[index];
 			const char* why = NULL;
 			status_t status = gpu_job_write(head, &why);
 			if (status == B_WOULD_BLOCK)
