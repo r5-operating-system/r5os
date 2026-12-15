@@ -271,7 +271,7 @@ func _run() -> void:
 				"stopped %s playing %s" % [_debugger.stopped, EditorInterface.is_playing_scene()])
 		ask("gone %d %d" % [run, pid])
 		var gone: String = await wait_answer("gone%d" % run)
-		check(step + " gone", gone.begins_with("yes 1"), gone)
+		check(step + " gone", gone == "yes 1", gone)
 		await wait(2.0)
 
 	# run-e2.sh then quits the editor; the host stops at its "ask done".
