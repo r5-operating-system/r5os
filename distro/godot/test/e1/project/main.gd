@@ -44,6 +44,35 @@ func wait_answer(name: String, seconds: float = 20.0) -> String:
 	return ""
 
 
+# OS.execute_with_pipe(): writes INPUT and a newline to the child, reads one
+# line of its output (and of its error when ERROR is not empty), then
+# closes its input and waits up to 10 s for exit 0.
+func pipe_check(path: String, args: Array, input: String, expect_out: String, expect_err: String) -> bool:
+	var info := OS.execute_with_pipe(path, PackedStringArray(args), true)
+	if info.is_empty():
+		say("pipe %s start failed" % path)
+		return false
+	var stdio: FileAccess = info["stdio"]
+	var stderr: FileAccess = info["stderr"]
+	var pid: int = info["pid"]
+	stdio.store_string(input + "\n")
+	stdio.flush()
+	var out := stdio.get_line()
+	var err := stderr.get_line() if not expect_err.is_empty() else ""
+	stdio.close()
+	var waited := 0.0
+	while OS.is_process_running(pid) and waited < 10.0:
+		await get_tree().create_timer(0.1).timeout
+		waited += 0.1
+	var running := OS.is_process_running(pid)
+	var code := -1 if running else OS.get_process_exit_code(pid)
+	if running:
+		OS.kill(pid)
+	stderr.close()
+	say("pipe %s out \"%s\" err \"%s\" exit %d" % [path, out, err, code])
+	return out == expect_out and err == expect_err and code == 0
+
+
 # Starts a program with OS.create_process() (fork and exec) and waits up to
 # 10 s for it: "exit N", "running" or "start failed".
 func run_child(path: String, args: Array) -> String:
@@ -178,11 +207,12 @@ func _run() -> void:
 	check("fonts", fonts.size() > 0 and FileAccess.file_exists(sans) and bold != sans and FileAccess.file_exists(bold),
 		"%d families, sans %s bold %s" % [fonts.size(), sans, bold])
 
-	# 5. Child processes. OS.execute() from a script always reads the
-	# output, so it goes through popen() and a shell. OS.create_process()
-	# forks and execs, as move_to_trash() and shell_open() do inside Godot
+	# 5. Child processes. On R5 every one starts with load_image(), not
+	# fork() (step E2): OS.execute() from a script always reads the output,
+	# so /bin/sh redirects it and becomes the program; OS.create_process()
+	# starts it directly, as move_to_trash() and shell_open() do inside Godot
 	# (OS_Unix::execute() without output) and as the editor's Play button
-	# does in step E2.
+	# does. The step names still say popen and fork.
 	say("PATH %s" % OS.get_environment("PATH"))
 	var output := []
 	var code := OS.execute("/bin/echo", ["e1-child"], output)
@@ -192,6 +222,19 @@ func _run() -> void:
 	check("process fork", child == "exit 0", "/bin/true " + child)
 	child = await run_child("true", [])
 	check("process fork path", child == "exit 0", "true (through PATH) " + child)
+	# The arguments reach the program as they are: no shell expands them.
+	output = []
+	code = OS.execute("/bin/echo", ["$HOME *"], output)
+	check("execute no expansion", code == 0 and output.size() > 0 and String(output[0]).strip_edges() == "$HOME *",
+		"exit %d output %s" % [code, output])
+	# A program that does not exist: the shell that redirects the output
+	# exits with 127.
+	output = []
+	code = OS.execute("e1-no-such-program", [], output)
+	check("execute missing", code == 127, "exit %d" % code)
+	# execute_with_pipe(): the child's input, output and error.
+	check("pipe cat", await pipe_check("cat", [], "e1-pipe", "e1-pipe", ""), "cat")
+	check("pipe sh", await pipe_check("sh", ["-c", "read line; echo \"out:$line\"; echo err-$line >&2"], "e1", "out:e1", "err-e1"), "sh")
 	for name in ["trash", "/bin/trash"]:
 		var victim := OS.get_user_data_dir().path_join("e1-fork-%s.txt" % name.get_file())
 		var victim_file := FileAccess.open(victim, FileAccess.WRITE)

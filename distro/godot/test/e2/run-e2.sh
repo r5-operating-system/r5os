@@ -29,14 +29,24 @@ answer() { echo "$1 $2" >>"$E2_ANSWERS"; }
 EDITOR_NAME="$(basename "$EDITOR")"
 
 # The game is the editor's own binary, started again (OS::create_instance()):
-# count the programs with that name in ps. Haiku's ps prints a team's whole
-# command line (team_info.args), so the name is matched against the program
-# file of each line only, and handed to awk in the environment: in its
-# arguments awk (like grep) would count itself.
+# count the programs with that file name in ps. Haiku's ps prints a team's
+# whole command line (team_info.args) and then four numbers (id, threads,
+# gid, uid). The numbers are cut off; what is left must be the program
+# file, ending in "/<name>", alone or followed by a space and its
+# arguments, so a folder with a space in its name still matches. The name
+# goes to awk in the environment: in its arguments awk (like grep) would
+# match itself.
 editor_teams() {
 	ps 2>/dev/null | E2_NAME="$EDITOR_NAME" awk '
-		{ f = $1; sub(/.*\//, "", f) }
-		f == ENVIRON["E2_NAME"] { print }'
+		{
+			args = $0
+			sub(/[ \t]+-?[0-9]+[ \t]+[0-9]+[ \t]+[0-9]+[ \t]+[0-9]+[ \t]*$/, "", args)
+			key = "/" ENVIRON["E2_NAME"]
+			at = index(args, key)
+			if (at == 0) next
+			after = substr(args, at + length(key), 1)
+			if (after == "" || after == " ") print
+		}'
 }
 teams() {
 	editor_teams | wc -l | tr -d ' '
