@@ -161,7 +161,7 @@ Build the editor and the debug template (`GODOT_TARGET=editor scripts/build-godo
 2. `--headless --export-pack "Linux"` writes `e0.pck` (a pack needs no export template).
 3. The template runs the pack (`--main-pack`): `main.gd` loads the four files and checks the PNG's and SVG's size and colours, the glTF's triangle (3 vertices) and the WAV's length (0.25 s).
 4. Thread stacks: a copy of the template named `e0game` starts a Godot `Thread`, and `listarea` shows its stack area while it runs (a new pthread is named "<program file> pthread", and Haiku cuts the area name `<thread>_<id>_stack` at 31 characters, so with the template's long file name the `_stack` falls off); at least one must be 1 MiB or more (Haiku's default is 256 KiB). The main thread is left out.
-5. Focus: the game in a window gets the focus, StyledEdit opens a window and takes it, then `hey` gives it back to the game; Godot must print `focus out` and then `focus in` (`NOTIFICATION_APPLICATION_FOCUS_OUT` and `_IN`). `E0_FOCUS=0` skips this step.
+5. Focus: the game in a window gets the focus, StyledEdit opens a window and takes it, then `hey` gives it back to the game while StyledEdit is still open; Godot must print `focus out` and then `focus in` before StyledEdit quits, so the focus in comes from `hey` (`NOTIFICATION_APPLICATION_FOCUS_OUT` and `_IN`). `E0_FOCUS=0` skips this step.
 
 Steps 4 and 5 wait (up to 60 s) until the game prints its own team id (`getpid()`) and use that one; `hey` finds the game by its file name. It does not matter which window started the script.
 
@@ -187,14 +187,14 @@ Build the editor and the debug template as for E0 and copy `$GODOT_SRC/out` into
 Part 1, the test game (`e1/project`, `embed_subwindows` off, window at 100,100):
 
 1. `subwindows`: `FEATURE_SUBWINDOWS` is there (Vulkan) and the game does not embed its windows.
-2. `windows`: a transient window (screendump `e1-tool`) and an exclusive dialog are windows of their own (three in `get_window_list()`), at the place the game asked for; `hey` counts at least three Haiku windows in the game. Screendump `e1-windows`: the dialog. The tool window is not in it: Haiku shows a floating window only while a normal window of its subset is the front one, so it hides while a modal dialog is open (`Desktop::_UpdateFloating()`).
+2. `windows`: a transient window (screendump `e1-tool`) and an exclusive dialog are windows of their own (three in `get_window_list()`); `window place`: the tool window's frame as `hey` reads it from Haiku (`BWindow::Frame()`) is where the game asked for it; `hey` counts at least three Haiku windows in the game. Screendump `e1-windows`: the dialog. The tool window is not in it: Haiku shows a floating window only while a normal window of its subset is the front one, so it hides while a modal dialog is open (`Desktop::_UpdateFloating()`).
 3. `popup window`, `popup no focus`: a `PopupMenu` is a window of its own and the active popup, and the main window keeps the focus. Screendump `e1-popup`.
 4. `popup keys`: Down, Down, Enter from the host reach the popup (the main window has the focus) and pick the second item.
-5. `popup click outside`: a click on the main window outside the popup closes it.
+5. `popup again`, `popup click outside`: the popup is shown again, and a click on the main window outside it closes it.
 6. `windows closed`: after the windows are freed one window is left.
-7. `theme`: light or dark and the accent colour from the system colours.
+7. `theme` (information, not a check): light or dark, the base and the accent colour Godot reads from the system colours.
 8. `fonts`: the system fonts are listed; `sans-serif` and Noto Sans bold are font files that exist, and not the same file.
-9. Child processes: `execute popen` (`OS.execute()` from a script always reads the output, so it goes through `popen()` and a shell); `process fork` and `process fork path` (`OS.create_process()` forks and execs `/bin/true` and `true` through `PATH`, as `move_to_trash()`, `shell_open()` and, in step E2, the editor's Play button do). `probe trash` and `probe open` run the two commands through `popen()`, `probe fork trash` and `probe fork /bin/trash` through fork and exec; each prints its exit code and whether the file is still there. `PATH` is printed too.
+9. Child processes: `execute popen` (`OS.execute()` from a script always reads the output, so it goes through `popen()` and a shell); `process fork` and `process fork path` (`OS.create_process()` forks and execs `/bin/true` and `true` through `PATH`, as `move_to_trash()`, `shell_open()` and, in step E2, the editor's Play button do). `probe trash` and `probe open` run the two commands through `popen()` (`tracker closed`: the Tracker window `probe open` left is gone again before step 11), `probe fork trash` and `probe fork /bin/trash` through fork and exec; each prints its exit code and whether the file is still there. `PATH` is printed too.
 10. `trash`, `trash list`: a file goes to the Trash and `trash --list` shows it.
 11. `shell open`, `tracker window`: `shell_open()` on the game's data folder opens a Tracker window with that folder's name.
 
@@ -219,6 +219,8 @@ godot-e1: manager running windows <n>
 godot-e1: editor running windows <n>
 godot-e1: done ok
 ```
+
+Part 2 fails when the project manager or the editor exits with a code other than 0 or logs an `ERROR`; the game fails on an exit code other than 0.
 
 Look at the five screendumps by eye: the windows without a border where they should have none, the popup over the main window, the project manager and the editor drawn completely.
 

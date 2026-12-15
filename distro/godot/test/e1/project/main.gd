@@ -98,6 +98,14 @@ func _run() -> void:
 	# and hides while the modal dialog below is open.
 	ask("shot e1-tool")
 	await pause(1.0)
+	# Where app_server put the tool window (BWindow::Frame() through hey),
+	# against where Godot asked for it.
+	ask("frame E1 tool")
+	var frame: String = await wait_answer("frame")
+	var frame_parts := frame.split(" ")
+	var haiku_place := Vector2i(int(frame_parts[0]), int(frame_parts[1])) if frame_parts.size() == 2 else Vector2i(-1, -1)
+	check("window place", Vector2(haiku_place).distance_to(Vector2(tool.position)) <= 2,
+		"haiku %s godot %s" % [frame, tool.position])
 	var dialog := AcceptDialog.new()
 	dialog.title = "E1 dialog"
 	dialog.dialog_text = "E1"
@@ -107,8 +115,6 @@ func _run() -> void:
 	var ids := DisplayServer.get_window_list()
 	check("windows", ids.size() == 3 and tool.get_window_id() > 0 and dialog.get_window_id() > 0,
 		"list %s tool %d dialog %d" % [ids, tool.get_window_id(), dialog.get_window_id()])
-	var tool_place := DisplayServer.window_get_position(tool.get_window_id())
-	check("window place", tool_place.distance_to(tool.position) <= 2, "tool at %s" % tool_place)
 	ask("count-windows")
 	var counted_text: String = await wait_answer("windows")
 	var counted := int(counted_text)
@@ -145,6 +151,7 @@ func _run() -> void:
 	# A click outside the popup closes it.
 	menu.popup(Rect2i(root.position + Vector2i(40, 40), Vector2i(160, 0)))
 	await pause(1.0)
+	check("popup again", menu.visible, "visible %s" % menu.visible)
 	var outside := root.position + Vector2i(600, 500)
 	ask("move %d %d %d %d" % [outside.x, outside.y, screen.x, screen.y])
 	await pause(0.5)
@@ -160,9 +167,9 @@ func _run() -> void:
 	check("windows closed", ids.size() == 1, "list %s" % [ids])
 
 	# 3. Light or dark, the accent colour.
+	# Information only: nothing outside Godot reads these colours back.
 	var base := DisplayServer.get_base_color()
-	check("theme", DisplayServer.is_dark_mode_supported() and base.a > 0.0,
-		"dark %s base %s accent %s" % [DisplayServer.is_dark_mode(), base.to_html(false), DisplayServer.get_accent_color().to_html(false)])
+	say("theme dark %s base %s accent %s" % [DisplayServer.is_dark_mode(), base.to_html(false), DisplayServer.get_accent_color().to_html(false)])
 
 	# 4. System fonts.
 	var fonts := OS.get_system_fonts()
@@ -203,8 +210,10 @@ func _run() -> void:
 	output = []
 	code = OS.execute("open", [OS.get_user_data_dir()], output, true)
 	say("probe open exit %d output %s" % [code, output])
+	# The window probe open left must be gone, or step 7 could pass on it.
 	ask("close-tracker " + OS.get_user_data_dir().get_file())
-	await pause(2.0)
+	var closed: String = await wait_answer("closed")
+	check("tracker closed", closed == "yes", closed)
 
 	# 6. The Trash: run-e1.sh checks that `trash --list` shows the file.
 	var junk := OS.get_user_data_dir().path_join("e1-trash-me.txt")

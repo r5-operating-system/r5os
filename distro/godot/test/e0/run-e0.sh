@@ -138,8 +138,11 @@ say "godot-e0: stacks 1 MiB or more $big, smaller $small"
 [ "$big" -ge 1 ] || fail "no thread stack of 1 MiB or more"
 
 # 5. Focus: the game in a window gets the focus, StyledEdit takes it (a new
-# window becomes the active one), then the game gets it back. Godot must
-# see NOTIFICATION_APPLICATION_FOCUS_OUT and then _IN (B_APP_ACTIVATED).
+# window becomes the active one), then hey makes the game's window active
+# while StyledEdit is still open. Godot must see
+# NOTIFICATION_APPLICATION_FOCUS_OUT and then _IN. The log is read before
+# StyledEdit quits, so the focus in comes from hey, not from StyledEdit
+# going away.
 # hey finds the game by its file name, so it does not depend on which
 # window started this script.
 if [ "${E0_FOCUS:-1}" = 1 ]; then
@@ -160,18 +163,19 @@ if [ "${E0_FOCUS:-1}" = 1 ]; then
 	sleep 2
 	activate_game
 	sleep 2
-	/boot/system/apps/StyledEdit >/dev/null 2>&1 &
+	"$(finddir B_SYSTEM_APPS_DIRECTORY)/StyledEdit" >/dev/null 2>&1 &
 	sleep 4
 	activate_game
 	sleep 2
+	cp "$LOG-focus.log" "$LOG-focus-hey.log"
 	hey StyledEdit quit >/dev/null 2>&1
 	hey "$GAME" quit >/dev/null 2>&1
 	wait "$shell_pid"
 	cat "$LOG-focus.log"
 	relay "$LOG-focus.log"
-	grep -q "godot-e0: focus out" "$LOG-focus.log" || fail "no focus out"
-	# A focus in after the focus out.
-	sed -n '/godot-e0: focus out/,$p' "$LOG-focus.log" | grep -q "godot-e0: focus in" || fail "no focus in after the focus out"
+	grep -q "godot-e0: focus out" "$LOG-focus-hey.log" || fail "no focus out"
+	# A focus in after the focus out, while StyledEdit was still open.
+	sed -n '/godot-e0: focus out/,$p' "$LOG-focus-hey.log" | grep -q "godot-e0: focus in" || fail "no focus in from hey after the focus out"
 fi
 
 if [ "$failed" = 0 ]; then

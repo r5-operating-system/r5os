@@ -88,7 +88,24 @@ while :; do
 				fi
 				;;
 			*"godot-e1: ask close-tracker "*)
-				hey Tracker quit of Window "${line#*ask close-tracker }" >/dev/null 2>&1
+				name="${line#*ask close-tracker }"
+				hey Tracker quit of Window "$name" >/dev/null 2>&1
+				closed=no
+				for _ in 1 2 3 4 5 6 7 8 9 10; do
+					if ! hey Tracker get Title of Window "$name" 2>/dev/null | grep -qF "$name"; then
+						closed=yes
+						break
+					fi
+					sleep 0.5
+				done
+				answer closed "$closed"
+				;;
+			*"godot-e1: ask frame "*)
+				# BWindow::Frame(): "BRect(l:600.0, t:150.0, ...)" -> "600 150".
+				name="${line#*ask frame }"
+				rect=$(hey "$GAME" get Frame of Window "$name" 2>&1)
+				place=$(echo "$rect" | sed -n 's/.*l:\([-0-9]*\)[.0-9]*, t:\([-0-9]*\).*/\1 \2/p')
+				answer frame "${place:-none ($(echo "$rect" | tr '\n' ' '))}"
 				;;
 			*"godot-e1: ask tracker-has "*)
 				name="${line#*ask tracker-has }"
@@ -114,6 +131,7 @@ done
 wait "$team"
 code=$?
 say "godot-e1: game exit $code"
+[ "$code" = 0 ] || fail "game exit $code"
 grep -q "godot-e1: done ok" "$LOG" || fail "game"
 # Every error, warning and child-process complaint, with the line after
 # it (Godot's "at: function (file:line)"), so the host sees them.
@@ -122,8 +140,9 @@ grep -E -A1 "ERROR|WARNING|crash|Could not create child process" "$LOG" | grep -
 done
 
 # Part 2: the editor itself: the project manager, then the editor on a copy
-# of the test project. Each runs 40 s; the host takes a screendump. The
-# lines with ERROR in their logs are listed for the report.
+# of the test project. Each runs 40 s; the host takes a screendump. Each
+# must quit with exit 0 and log no ERROR; its ERROR and WARNING lines are
+# listed for the report.
 if [ "${E1_EDITOR:-1}" = 1 ]; then
 	WORK="$OUT/project"
 	cp -r "$HERE/project" "$WORK"
@@ -149,8 +168,12 @@ if [ "${E1_EDITOR:-1}" = 1 ]; then
 			fail "$part stopped by itself"
 		fi
 		wait "$team"
-		say "godot-e1: $part exit $?"
-		say "godot-e1: $part errors $(grep -c "ERROR" "$OUT/$part.log") warnings $(grep -c "WARNING" "$OUT/$part.log")"
+		code=$?
+		say "godot-e1: $part exit $code"
+		[ "$code" = 0 ] || fail "$part exit $code"
+		errors=$(grep -c "ERROR" "$OUT/$part.log")
+		say "godot-e1: $part errors $errors warnings $(grep -c "WARNING" "$OUT/$part.log")"
+		[ "$errors" = 0 ] || fail "$part errors $errors"
 		grep -E -A1 "ERROR|WARNING|crash|signal" "$OUT/$part.log" | grep -v '^--$' | while IFS= read -r line; do
 			say "godot-e1: $part log $line"
 		done
