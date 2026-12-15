@@ -173,6 +173,27 @@ Pass for each switch: no `vm fault`, no `gpu lost`, no draw differences, and its
 moved the expected way. A switch that passes becomes default on for `0x15e7` only, in a
 follow-up commit; GRAPHICS.md ("VMID 1", "VMID per open file") is updated then.
 
+## Outcome of P3 and P4 (15 Dec 2026)
+
+P3 is #5561 (GPU core). P4 is #5562 (libdrm-r5). Both are compiled, neither is built or booted yet.
+
+| ID | Outcome |
+|---|---|
+| K5 | Done. One lock per retire pass; `gpu_retire_priority` (default normal); 10 s line `retire wakes … late us`. The interrupt part (`B_INVOKE_SCHEDULER`) was already on main. |
+| K7 | Done behind `gpu_lock_split`. Waits, queries and LOG_REGS leave the block clean; areas are deleted after the lock is released; the GTT create runs without the lock on AMD too. 10 s line `gpu lock … hold … wait`. |
+| K9 | Done, no switch. Counts, a lowest-free hint and a parked count; the slot chosen is unchanged. A one-time `bo counts differ` line under `gpu_debug` if they ever disagree with a scan. |
+| K10 | Done for AMD with the new op `vm_map_batch` (one `sfence` per call, before any flush). Intel already batched (#5547). The per-page "VA is free" lookup stays: it also guards the kernel's CSA mapping. |
+| K11 | Done with the new op `batches_coherent`; Intel only, with `intel_batch_flush false`. |
+| K12 | Done. Per-waiter condition variable; exact wakes behind `gpu_sync_wake_exact`. |
+| K14 | Not built. The submit's number comes from the ring write, and fences, the fence page, syncobjs and sync files compare against it. Additive design in #5563 (`docs/design/GPU-SUBMIT-QUEUE.md`), waiting for the owner. Not on the round 1 stick. |
+| D1 | Already on main. |
+| D2 | No change. The Intel lock covers only a table lookup; reading without it needs rules for a file that closes during the read. |
+| D3 | No change. The "done" answer from the block was already on main. "Busy without an ioctl" was dropped: `retired` moves only with the retire pass, up to 1 s late without the interrupt. |
+| D4 | Done. QUERY_STATE2 answers NO_RESET from a readable block. |
+| D5 | Moved to P5. RADV and ANV map through their own Mesa patches, not `amdgpu_bo_cpu_map`. |
+| D6 | Done. No lock and no scan in GEM_CLOSE until the process shares a buffer. |
+| D7 | Done. 32 tries with a pause. Host test with a writer that never stops: fallbacks fell from 4.48 to 1.31 million of 6 million reads. |
+
 ## Order
 
 1. P1 (AMD kernel, without K6, #5559) and P2 (desktop drawing, #5560): no open-PR files.
