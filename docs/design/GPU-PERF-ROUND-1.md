@@ -194,6 +194,17 @@ P3 is #5561 (GPU core). P4 is #5562 (libdrm-r5). Both are compiled, neither is b
 | D6 | Done. No lock and no scan in GEM_CLOSE until the process shares a buffer. |
 | D7 | Done. 32 tries with a pause. Host test with a writer that never stops: fallbacks fell from 4.48 to 1.31 million of 6 million reads. |
 
+## Outcome of P5 (15 Dec 2026)
+
+P5 is #5564 (Mesa, WSI, Zink). Compiled, not built or booted.
+
+| ID | Outcome |
+|---|---|
+| M1 | Done behind `gpu_fifo_queue`. app_server queues a FIFO chain's presents (`AS_R5_SHARE_FIFO`) and shows one per frame; the WSI drops its retrace wait. |
+| M2 | Done. Presents without a reply and one flush per swap behind `gpu_zink_async` (`haiku-zink-async.patch`); a stopped share is tried again up to four times (no switch). |
+| M3 | Dropped (owner, 15 Dec 2026): Mesa advises against LTO builds. |
+| D5 | Done in Mesa, not libdrm (`haiku-radv-map-keep.patch`, `haiku-anv-map-keep.patch`): a buffer keeps its first map. |
+
 ## Order
 
 1. P1 (AMD kernel, without K6, #5559) and P2 (desktop drawing, #5560): no open-PR files.
