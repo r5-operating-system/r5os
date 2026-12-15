@@ -35,6 +35,11 @@ export PATH
 # The rename tool's own line (the disk job also prints to stdout).
 renamed() { grep '^rename ' /tmp/bfs0-rename.txt | tail -1; }
 
+# /bin/sh is POSIX: a failed redirection on a special builtin (":",
+# "exec") ends the script, so files are created with "true >", and an end
+# before "done" says so instead of looking like a hang.
+trap 'say "exit $?"' EXIT
+
 MODE=$(cat $HERE/bfs0-mode 2> /dev/null)
 say "start $MODE"
 say "tools $(command -v xargs rm touch query | tr '\n' ' ')"
@@ -97,13 +102,13 @@ if [ "$MODE" = fill ]; then
 	echo small > $MA/phase0_small
 	# For disk D: a file whose inode name the host changes, and an empty
 	# folder whose stream the host breaks.
-	: > $MA/phase0_mm
+	true > $MA/phase0_mm
 	mkdir $MA/brokendir
 	# A small folder for the host to break a key length in.
 	mkdir $MA/badkey
 	i=0
 	while [ $i -lt 30 ]; do
-		: > $MA/badkey/k$i
+		true > $MA/badkey/k$i
 		i=$((i + 1))
 	done
 	# note is indexed: when the host breaks it, checkfs must also take its
@@ -120,9 +125,9 @@ if [ "$MODE" = fill ]; then
 	mkdir $MA/dupr $MA/pa $MA/pb
 	i=0
 	while [ $i -lt 140 ]; do
-		: > $MA/dupr/r$i
+		true > $MA/dupr/r$i
 		addattr -t string phase0_dr x $MA/dupr/r$i
-		: > $MA/dupr/s$i
+		true > $MA/dupr/s$i
 		addattr -t string phase0_dr y $MA/dupr/s$i
 		i=$((i + 1))
 	done
@@ -176,7 +181,7 @@ if [ "$MODE" = fill ]; then
 	mkdir $MA/floats
 	i=0
 	while [ $i -lt 300 ]; do
-		: > $MA/floats/x$i
+		true > $MA/floats/x$i
 		if [ $((i % 7)) -eq 0 ]; then
 			addattr -t float phase0_f nan $MA/floats/x$i
 		else
@@ -232,7 +237,7 @@ if [ "$MODE" = fill ]; then
 	mkdir $MA/deep
 	i=0
 	while [ $i -lt 1500 ]; do
-		: > $MA/deep/n$(printf %0199d $i)
+		true > $MA/deep/n$(printf %0199d $i)
 		i=$((i + 1))
 	done
 	say "deep $(ls $MA/deep | wc -l)"
@@ -284,7 +289,7 @@ if [ "$MODE" = fill ]; then
 	mkdir $MA/thin
 	i=0
 	while [ $i -lt 400 ]; do
-		: > $MA/thin/n$(printf %0199d $i)
+		true > $MA/thin/n$(printf %0199d $i)
 		i=$((i + 1))
 	done
 	ls $MA/thin | tail -n +2 | (cd $MA/thin && xargs rm)
@@ -292,7 +297,7 @@ if [ "$MODE" = fill ]; then
 	check thin-check -c $MA
 	i=0
 	while [ $i -lt 100 ]; do
-		: > $MA/thin/m$(printf %0199d $i)
+		true > $MA/thin/m$(printf %0199d $i)
 		i=$((i + 1))
 	done
 	say "thin-again $(ls $MA/thin | wc -l)"
@@ -301,7 +306,7 @@ if [ "$MODE" = fill ]; then
 	# A file that is deleted while it is still open keeps its inode, and
 	# its attribute stays in the index until it is closed: checkfs must
 	# not call that entry stale. After the close the entry is gone.
-	: > $MA/unlinked
+	true > $MA/unlinked
 	addattr -t int32 phase0_n 99999 $MA/unlinked
 	exec 3< $MA/unlinked
 	rm $MA/unlinked
@@ -398,7 +403,7 @@ if [ "$MODE" = broken ]; then
 	# A key length in badkey runs past its node: a new file there fails,
 	# the volume stays writable.
 	say "at MB/badkey/new1 2 /dev/null"
-	: > $MB/badkey/new1 2> /dev/null
+	true > $MB/badkey/new1 2> /dev/null
 	say "at say b-badkey-create"
 	say "b-badkey-create $?"
 	say "at ls MB/badkey /dev/null 21"
@@ -408,7 +413,7 @@ if [ "$MODE" = broken ]; then
 	say "at say b-badkey-ls"
 	say "b-badkey-ls $?"
 	say "at MB/badkey-other"
-	: > $MB/badkey-other
+	true > $MB/badkey-other
 	step b-other-create $?
 	say "b-step ls"
 	ls $MB/big > /tmp/bfs0-ls.txt 2>&1
@@ -430,7 +435,7 @@ if [ "$MODE" = broken ]; then
 	ls $MB/deep > /tmp/bfs0-f1.txt
 	i=0
 	while [ $i -lt 100 ]; do
-		: > $MB/deep/new$i
+		true > $MB/deep/new$i
 		i=$((i + 1))
 	done
 	say "at ls MB/deep grep -v new /tmp/bfs0-f2.txt"
@@ -447,7 +452,7 @@ if [ "$MODE" = broken ]; then
 	mkdir $MB/fl
 	i=0
 	while [ $i -lt 150 ]; do
-		: > $MB/fl/u$i
+		true > $MB/fl/u$i
 		addattr -t string phase0_tag u$i $MB/fl/u$i
 		i=$((i + 1))
 	done
@@ -486,7 +491,7 @@ if [ "$MODE" = broken ]; then
 	say "b-step parents"
 	circles=$(grep -c "parent folders above inode" $SYSLOG)
 	say "at MB/parent-move"
-	: > $MB/parent-move
+	true > $MB/parent-move
 	t0=$(date +%s)
 	say "at mv MB/parent-move MB/pa/ /dev/null 21"
 	mv $MB/parent-move $MB/pa/ > /dev/null 2>&1
@@ -626,7 +631,7 @@ if [ "$MODE" = churn ]; then
 	while true; do
 		i=0
 		while [ $i -lt 300 ]; do
-			: > $MA/churn/c$round-$(printf %0180d $i)
+			true > $MA/churn/c$round-$(printf %0180d $i)
 			i=$((i + 1))
 		done
 		(cd $MA/churn && ls | awk 'NR % 3 != 0' | xargs rm)

@@ -666,11 +666,22 @@ def kdl_dump(call, serial, out, label):
 
     if "Kernel Debugging Land" not in read():
         return "the kernel debugger did not start (Alt+SysRq+D)"
-    kdl_type(call, "paging off")
-    mark = len(read())
-    kdl_type(call, "threads")
-    time.sleep(4)
-    listing = read()[mark:]
+    def command(text, timeout=30):
+        """Types a command and returns its output, up to the next prompt."""
+        mark = len(read())
+        kdl_type(call, text)
+        end = time.time() + timeout
+        while time.time() < end:
+            output = read()[mark:]
+            if output.rstrip().endswith("kdebug>") \
+                    and output.count("kdebug>") >= 1 \
+                    and len(output.strip()) > len(text) + 8:
+                return output
+            time.sleep(0.5)
+        return read()[mark:] + "\n(no prompt after %d s)\n" % timeout
+
+    command("paging off")
+    listing = command("threads", 60)
     waiting = re.findall(r"^0x[0-9a-f]+\s+(\d+)\s+\S+\s+(mutex|rwlock)\s+"
                          r"(0x[0-9a-f]+)", listing, re.M)
     running = [m.group(1) for m in re.finditer(
@@ -678,17 +689,14 @@ def kdl_dump(call, serial, out, label):
         if "idle thread" not in m.group(0)]
     threads = [thread for thread, kind, lock in waiting] + running
     for kind, lock in sorted({(kind, lock) for _, kind, lock in waiting}):
-        mark = len(read())
-        kdl_type(call, "%s %s" % (kind, lock))
-        time.sleep(1)
-        threads += re.findall(r"holder:\s+(\d+)", read()[mark:])
+        threads += re.findall(r"holder:\s+(\d+)",
+                              command("%s %s" % (kind, lock)))
     done = []
     for thread in threads:
         if thread in done or thread in ("0", "-1") or len(done) >= 16:
             continue
         done.append(thread)
-        kdl_type(call, "bt %s" % thread)
-        time.sleep(1)
+        command("bt %s" % thread)
     path = os.path.join(out, "kdl-%s.log" % label)
     with open(path, "w") as f:
         f.write(read())
@@ -779,6 +787,11 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
                     deadline = 0
                 if line.endswith("bfs0: done"):
                     finished = True
+                if not finished and reason is None \
+                        and "bfs0: exit " in line:
+                    reason = "the guest script ended early (%s); its " \
+                        "last \"at\" line names the step" % line
+                    deadline = 0
                 if kill_on is not None and kill_at is None and (
                         line.endswith("bfs0: " + kill_on)
                         or (kernel_text and kernel_text in line)):
@@ -788,7 +801,8 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
                 finished = True
                 break
         if qemu.poll() is None and started and not finished \
-                and not (reason or "").startswith("the kernel stopped"):
+                and not (reason or "").startswith(("the kernel stopped",
+                                                   "the guest script")):
             try:
                 print("%s: %s" % (label, kdl_dump(call, serial, out, label)))
             except (OSError, ValueError) as error:
