@@ -12,9 +12,14 @@ SYS = Path("/home/nickr/r5os/r5-sysroot/lib")
 # Mesa 26.3.2, libdrm 2.4.134, LLVM 23 (#5248). The library version in the
 # file names is libdrm's third version number.
 MESA_VERSION = "26.3.2"
-MESA_REVISION = "5"
+# Mesa -6: main's -5 (the Vulkan window wait, G5) plus the Intel work:
+# the ANV view surface, the WSI and EGL read the settings of the render
+# node's driver (#5335), the ANV import size and the sync-file present
+# (#5444, #5445, #5447). libdrm -2: the Intel front end of I3a and the
+# sync-file calls.
+MESA_REVISION = "6"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "1"
+LIBDRM_REVISION = "2"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"
@@ -44,9 +49,14 @@ def drop_build_path(path):
     path.write_bytes(data)
 
 
-def ship(src, dest):
+def ship(src, dest, symbols=False):
+    """symbols keeps the symbol table (only the debug sections go): Haiku's
+    profile and Debugger read function names from the file, and without it
+    a stripped driver shows only its few exported calls. X1 boot 54: ANV,
+    about 1.1 MB more (27.4 MB stripped, 28.6 MB with symbols)."""
     shutil.copy2(src, dest)
-    subprocess.check_call([str(STRIP), "--strip-unneeded", str(dest)])
+    strip = "--strip-debug" if symbols else "--strip-unneeded"
+    subprocess.check_call([str(STRIP), strip, str(dest)])
     drop_build_path(dest)
 
 
@@ -150,7 +160,8 @@ def anv():
     icd = root / "add-ons/vulkan/icd.d"
     lib.mkdir(parents=True)
     icd.mkdir(parents=True)
-    ship(RADV / "src/intel/vulkan/libvulkan_intel.so", lib / "libvulkan_intel.so")
+    ship(RADV / "src/intel/vulkan/libvulkan_intel.so", lib / "libvulkan_intel.so",
+        symbols=True)
     (icd / "intel_icd.json").write_text(
         "{\n"
         '\t"file_format_version": "1.0.0",\n'
@@ -175,6 +186,7 @@ provides {{
 requires {{
 \thaiku >= r1~beta5_hrev57937_5-1
 \tlib:libdrm.so.2
+\tlibdrm >= {LIBDRM_VERSION}-{LIBDRM_REVISION}
 \tlib:libz >= 1.3.1
 }}
 """)

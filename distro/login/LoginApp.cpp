@@ -90,6 +90,12 @@
 #include <syslog.h>
 #include <unistd.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_gpu_node.h>
+// SPDX-SnippetEnd
+
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -2067,12 +2073,17 @@ gpu_selftest_requested()
 {
 	// The computer's driver settings (home layout, 9 Dec 2026, R5 Operating
 	// System Contributors): Haiku's parser reads the system file
-	// (reuse audit C1). Intel (I2b, R5 Operating System Contributors):
-	// the same switch in the intel_extreme file, which also turns on the
-	// driver's stage P.
-	const char* drivers[] = { "radeon_hd", "intel_extreme" };
-	for (size_t i = 0; i < B_COUNT_OF(drivers); i++) {
-		void* handle = load_driver_settings(drivers[i]);
+	// (reuse audit C1). radeon_hd's file always, as before; then every GPU
+	// driver with a render node, by the rule of r5_gpu_node.h (Intel since
+	// I2b, where the switch also turns on the driver's stage P).
+	char driver[64];
+	strlcpy(driver, R5_GPU_FIRST_DRIVER, sizeof(driver));
+	for (int index = -1; index < 0
+			|| r5_gpu_driver_at(index, driver, sizeof(driver)) == 0;
+			index++) {
+		if (index >= 0 && strcmp(driver, R5_GPU_FIRST_DRIVER) == 0)
+			continue;
+		void* handle = load_driver_settings(driver);
 		if (handle == NULL)
 			continue;
 		bool on = get_driver_boolean_parameter(handle, "gpu_selftest", false,

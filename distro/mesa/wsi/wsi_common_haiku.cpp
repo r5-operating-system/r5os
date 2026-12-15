@@ -47,6 +47,11 @@
 #include "vk_instance.h"
 #include "vk_queue.h"
 #include "vulkan/vulkan_r5.h"
+// The render node rule for every vendor, installed by the R5 DRM library
+// (MIT; docs/GPU-ARCHITECTURE.md, "Finding the render node").
+#include <r5/r5_gpu_node.h>
+
+#include <driver_settings.h>
 
 #include <Application.h>
 #include <Bitmap.h>
@@ -67,6 +72,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <new>
 #include <pthread.h>
@@ -287,6 +293,8 @@ r5_fill_capabilities(struct r5_surface *surface, VkSurfaceCapabilitiesKHR *caps)
 }
 
 static bool gSettingsReady;
+// The render node whose driver settings were read (r5_read_settings()).
+static char gNode[B_PATH_NAME_LENGTH] = "/dev/gpu/radeon_hd/0";
 // M10: -1 when the settings do not name gpu_present. The GPU's
 // availability bit then decides (r5_gpu_available).
 static int gGpuPresent = -1;
@@ -303,69 +311,53 @@ r5_read_settings(void)
 	if (gSettingsReady)
 		return;
 	gSettingsReady = true;
+	// #5335: the settings of the driver whose render node programs use
+	// (intel_extreme on Intel), radeon_hd when there is none. The one rule
+	// of r5_gpu_node.h, shared with app_server, EGL and the R5 DRM library.
+	char driver[64];
+	r5_gpu_settings_driver(driver, sizeof(driver));
+	snprintf(gNode, sizeof(gNode), R5_GPU_NODE_DIR "/%s/0", driver);
 	// The computer's driver settings (home layout, 9 Dec 2026), the same
-	// file for every person; the old place in /boot/home until R5 2027.1.
-	FILE *file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
-		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
+	// file for every person, read with Haiku's own parser as the kernel
+	// driver reads it (reuse audit C3, supersedes #5134). A key without a
+	// value means true.
+	void *settings = load_driver_settings(driver);
+	if (settings == NULL)
 		return;
-	char line[256];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		char key[64];
-		char value[64];
-		// A key without a value means true, as in the kernel's reader.
-		int fields = sscanf(line, " %63s %63s", key, value);
-		if (fields < 1)
-			continue;
-		if (fields == 1)
-			strcpy(value, "true");
-		if (key[0] == '#')
-			continue;
-		bool on = strcmp(value, "true") == 0 || strcmp(value, "1") == 0;
-		if (strcmp(key, "gpu_present") == 0)
-			gGpuPresent = on ? 1 : 0;
-		else if (strcmp(key, "gpu") == 0)
-			gGpuPresentOff = !on;
-		else if (strcmp(key, "gpu_present_fail") == 0)
-			gGpuPresentFail = on;
-		else if (strcmp(key, "gpu_present_async") == 0)
-			gPresentAsync = on;
-	}
-	fclose(file);
+	if (get_driver_parameter(settings, "gpu_present", NULL, "") != NULL)
+		gGpuPresent = get_driver_boolean_parameter(settings, "gpu_present",
+			false, true) ? 1 : 0;
+	gGpuPresentOff = !get_driver_boolean_parameter(settings, "gpu", true, true);
+	gGpuPresentFail = get_driver_boolean_parameter(settings, "gpu_present_fail",
+		false, true);
+	gPresentAsync = get_driver_boolean_parameter(settings, "gpu_present_async",
+		true, true);
+	unload_driver_settings(settings);
 }
 
 // R5 GPU interface (r5_gpu.h, MIT): the first 32 bytes of GET_INFO end
 // with the capabilities. R5_GPU_CAP_AVAILABLE (8) is set when the four
 // checks at boot passed and the GPU was not turned off since.
-static bool
+// noinline: scripts/check-libdrm-symbols.py allows its one ioctl only
+// in a function of this name.
+__attribute__((noinline)) static bool
 r5_gpu_available(void)
 {
 	static int available = -1;
 	if (available >= 0)
 		return available != 0;
 	available = 0;
-	DIR *gpu = opendir("/dev/gpu");
-	if (gpu == NULL)
+	// The node whose settings are in use, not any node (#5335).
+	r5_read_settings();
+	int fd = open(gNode, O_RDWR | O_CLOEXEC);
+	if (fd < 0)
 		return false;
-	struct dirent *driver;
-	while (available == 0 && (driver = readdir(gpu)) != NULL) {
-		if (driver->d_name[0] == '.')
-			continue;
-		char path[B_PATH_NAME_LENGTH];
-		snprintf(path, sizeof(path), "/dev/gpu/%s/0", driver->d_name);
-		int fd = open(path, O_RDWR | O_CLOEXEC);
-		if (fd < 0)
-			continue;
-		uint32_t info[8];
-		memset(info, 0, sizeof(info));
-		info[0] = sizeof(info);
-		if (ioctl(fd, 30479u, info, sizeof(info)) == 0
-			&& (info[7] & 8u) != 0)
-			available = 1;
-		close(fd);
-	}
-	closedir(gpu);
+	uint32_t info[8];
+	memset(info, 0, sizeof(info));
+	info[0] = sizeof(info);
+	if (ioctl(fd, 30479u, info, sizeof(info)) == 0 && (info[7] & 8u) != 0)
+		available = 1;
+	close(fd);
 	return available != 0;
 }
 
@@ -1401,6 +1393,18 @@ static struct wsi_interface r5_interface = {
 
 extern "C" {
 
+/* The entry points of this back end. Their callers (radv_wsi.c, anv_wsi.c,
+ * lvp_wsi.c and wsi_common.c, through the R5 Mesa patches) declare them
+ * themselves; ANV builds this file with -Werror=missing-declarations, so they
+ * are declared here before they are defined. */
+void wsi_view_r5_init_wsi(struct wsi_device *wsi, uint64_t graphics_mask);
+void wsi_view_r5_finish_wsi(struct wsi_device *wsi);
+void wsi_view_r5_surface_destroy(VkIcdSurfaceBase *icd, VkInstance instance,
+	const VkAllocationCallbacks *allocator);
+VKAPI_ATTR VkResult VKAPI_CALL wsi_CreateViewSurfaceRFIVE(VkInstance _instance,
+	const VkViewSurfaceCreateInfoRFIVE *info,
+	const VkAllocationCallbacks *allocator, VkSurfaceKHR *out);
+
 void
 wsi_view_r5_init_wsi(struct wsi_device *wsi, uint64_t graphics_mask)
 {
@@ -1421,6 +1425,17 @@ wsi_view_r5_init_wsi(struct wsi_device *wsi, uint64_t graphics_mask)
 	}
 	pthread_mutex_unlock(&g_slot_mu);
 	wsi->wsi[VK_ICD_WSI_PLATFORM_VIEW_RFIVE] = &r5_interface;
+	/* Step I3d: no dma-buf implicit sync. R5 has none: the copy path and
+	 * the shared path sync on the present mark (r5_drm_mark_set). Since the
+	 * R5 DRM library answers the dma-buf sync-file calls (step I3a, which
+	 * ANV needs to start), Mesa's check would pass and every present would
+	 * export a sync file and import it into the image's dma-buf: a CPU wait
+	 * per frame on the shared path, a failed present on the copy path (its
+	 * images have no dma-buf). Mesa keeps the answer of that check in this
+	 * field as the result minus one; FEATURE_NOT_PRESENT is what it found
+	 * before step I3a, on every vendor. */
+	wsi->cached_sync_file_import_export_result
+		= (uint32_t)(VK_ERROR_FEATURE_NOT_PRESENT - 1);
 }
 
 void
