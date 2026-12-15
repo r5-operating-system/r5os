@@ -179,6 +179,11 @@ typedef struct r5_gpu_backend_ops {
 	 * i915_request_wait_timeout(I915_WAIT_PRIORITY) -> intel_rps_boost()).
 	 * With the GPU lock. Null: no boost. */
 	void		(*wait_boost)(void);
+	/* GPU performance round 1, K10: on (1) before a run of vm_map calls,
+	 * off (0) after it; calls nest. Between them the vendor may leave out
+	 * its per-page fence and write it once at the last off, which comes
+	 * before the GPU lock is released. Null: vm_map fences each page. */
+	void		(*vm_map_batch)(int on);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;

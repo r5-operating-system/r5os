@@ -255,6 +255,53 @@ gpu_hw_map(r5_gpu_space* vm, uint64 va, uint64 pte)
 }
 
 
+/* K10: one vendor fence for every vm_map of a call; see vm_map_batch.
+ * gpu_debug adds the call's time per MiB to the 10 s line. */
+static bigtime_t sVaStatsStart = 0;
+static uint64 sVaStatsBytes = 0;
+static bigtime_t sVaStatsTime = 0;
+static uint32 sVaStatsCalls = 0;
+
+
+struct GpuMapBatch {
+	GpuMapBatch(uint64 bytes)
+		:
+		fBytes(bytes),
+		fStart(sDebugOn > 0 ? system_time() : 0)
+	{
+		if (gR5GpuOps.vm_map_batch != NULL)
+			gR5GpuOps.vm_map_batch(1);
+	}
+
+	~GpuMapBatch()
+	{
+		if (gR5GpuOps.vm_map_batch != NULL)
+			gR5GpuOps.vm_map_batch(0);
+		if (sDebugOn <= 0 || fStart == 0)
+			return;
+		bigtime_t now = system_time();
+		sVaStatsCalls++;
+		sVaStatsBytes += fBytes;
+		sVaStatsTime += now - fStart;
+		if (sVaStatsStart == 0)
+			sVaStatsStart = now;
+		if (now - sVaStatsStart < 10000000)
+			return;
+		uint64 mib = sVaStatsBytes >> 20;
+		gpu_dprintf("10 s va_map %lu calls %llu MiB us per MiB %lld\n",
+			(unsigned long)sVaStatsCalls, (unsigned long long)mib,
+			mib != 0 ? (long long)(sVaStatsTime / (bigtime_t)mib) : 0LL);
+		sVaStatsStart = now;
+		sVaStatsBytes = 0;
+		sVaStatsTime = 0;
+		sVaStatsCalls = 0;
+	}
+
+	uint64		fBytes;
+	bigtime_t	fStart;
+};
+
+
 static bool
 gpu_hw_lookup(r5_gpu_space* vm, uint64 va)
 {
@@ -2175,8 +2222,12 @@ gpu_va_clear(r5_gpu_space* vm, uint64 va, uint64 bytes)
 {
 	if (vm == NULL)
 		vm = gpu_hw_shared();
-	for (uint64 page = 0; page < bytes; page += 4096)
-		gpu_hw_map(vm, va + page, 0);
+	{
+		/* The fence is written when the batch ends, before the flush. */
+		GpuMapBatch batch(0);
+		for (uint64 page = 0; page < bytes; page += 4096)
+			gpu_hw_map(vm, va + page, 0);
+	}
 	if (bytes != 0) {
 		gpu_va_mark_dirty(vm);
 		if (gpu_hw_flush())
@@ -2375,6 +2426,7 @@ gpu_va_map_copied(gpu_client* client, const r5_gpu_va* copied)
 {
 	r5_gpu_va in = *copied;
 	status_t status = B_OK;
+	GpuMapBatch batch(in.map_bytes);
 	if (in.context != 1 || !gpu_va_fits(in.gpu_va, in.map_bytes))
 		return gpu_refuse("VA_MAP", "fit", B_BAD_VALUE, in.handle, 0, 0,
 			in.gpu_va, in.bo_offset, in.map_bytes, in.flags);
@@ -2655,11 +2707,15 @@ gpu_va_unmap(gpu_client* client, void* buffer, size_t length)
 			|| range->offset != in.bo_offset || range->bytes != in.map_bytes)
 			continue;
 		r5_gpu_space* vm = range->vm != NULL ? range->vm : gpu_hw_shared();
-		for (uint64 page = 0; page < range->bytes; page += 4096) {
-			if (!gpu_hw_map(vm, range->va + page, 0))
-				return gpu_refuse("VA_UNMAP", "pte", B_BAD_ADDRESS, in.handle,
-					bo->backing->domain, bo->backing->bytes, range->va + page, in.bo_offset,
-					in.map_bytes, in.flags);
+		{
+			/* K10: one fence when the batch ends, before the flush. */
+			GpuMapBatch batch(range->bytes);
+			for (uint64 page = 0; page < range->bytes; page += 4096) {
+				if (!gpu_hw_map(vm, range->va + page, 0))
+					return gpu_refuse("VA_UNMAP", "pte", B_BAD_ADDRESS,
+						in.handle, bo->backing->domain, bo->backing->bytes,
+						range->va + page, in.bo_offset, in.map_bytes, in.flags);
+			}
 		}
 		gpu_va_mark_dirty(vm);
 		if (!gpu_hw_flush())
