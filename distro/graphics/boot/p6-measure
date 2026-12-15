@@ -122,7 +122,23 @@ checks() {
 	fi
 	if [ "$boot" = 4 ]; then
 		has 'page flip on:' && ok "page flip on" || badhw "no 'page flip on:' line"
-		has 'page flip off:' && bad "page flip turned itself off" || true
+		# "page flip off: scanout freed" is a mode or screen change, set up
+		# again after it; "software cursor" is a deliberate stop
+		grep 'page flip off:' "$log" | grep -v 'page flip off: scanout freed' \
+			| grep -v 'software cursor' | while read -r l; do
+			echo "FAIL page flip stopped: ${l#*page flip off: }"
+		done
+		if grep 'page flip off:' "$log" | grep -v 'scanout freed' \
+				| grep -qv 'software cursor'; then
+			fail=1
+		fi
+		if grep -q 'page flip off:.*software cursor' "$log"; then
+			echo "INFO page flip stopped for the software cursor"
+		fi
+		last=$(grep 'page flip on:\|page flip off:' "$log" | tail -n 1)
+		case $last in
+		*'page flip off:'*) bad "the page flip is off at the end: ${last#*page flip off: }" ;;
+		esac
 		grep -q 'scanout buffer .*refused' "$log" \
 			&& bad "a scanout buffer was refused" || true
 		n=$(most 'page flip: 10 s flips')
@@ -131,7 +147,9 @@ checks() {
 		echo "INFO late flips (largest 10 s count) $(most ') late')"
 	fi
 	if [ "$boot" = 5 ]; then
-		if has 'scanout through vulkan on 2 screens'; then
+		if has 'scanout through vulkan on 2 screens off:'; then
+			bad "scanout on 2 screens off: $(sed -n 's/.*scanout through vulkan on 2 screens off: //p' "$log" | tail -n 1)"
+		elif has 'scanout through vulkan on 2 screens, desktop'; then
 			ok "scanout through Vulkan on 2 screens"
 		else
 			badhw "no 'scanout through vulkan on 2 screens' (second screen plugged in?)"
