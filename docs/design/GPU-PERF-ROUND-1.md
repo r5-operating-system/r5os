@@ -20,8 +20,9 @@ Mesa 26.3. Where Gemini's Linux claim was wrong, the row says so.
 - **Partly**: the problem is real, but part of the claim (the cost, the Linux comparison,
   or a detail) is wrong. The row says which part.
 - **#5547 only**: the code is not on `main`; it is new in #5547.
-- **Wrong**: no finding of this kind was wrong in full. Two claims inside findings were
-  (K1's SNOOPED, K6's Linux ring size).
+- **Mostly wrong**: I4 (the retrace thread wakes two or three times per frame) and I3
+  (the allocation is dead code; app_server already merges moves where it is safe). Claims
+  inside other findings that were wrong: K1's SNOOPED, K6's Linux ring size, A8's eviction.
 
 ## Overlap with open pull requests
 
@@ -110,12 +111,12 @@ painter, input) · **P3** GPU core and Intel kernel (after #5547) · **P4** libd
 
 | ID | Verdict | Proof | Reference | Planned fix | Stick proof | A/B switch | PR | Contract |
 |---|---|---|---|---|---|---|---|---|
-| A4 | **Confirmed.** Software bilinear in the shader (`effects.comp:191-235`), glass cache in a host buffer (`CompositorEffects.cpp:351`, `_AllocateBuffer` → `compositor_allocate_host_buffer`, `CompositorVulkan.cpp:1061`), one barrier per level per rect (`CompositorEffects.cpp:614, 644`). | KWin/Mutter Kawase with sampled images. | Glass cache in a device buffer; levels as images with a linear sampler where the device has it (Lavapipe keeps the buffer path); one barrier per level for all rects. | `gpu_debug` `compose passes blur/glass us`. | `gpu_glass_images` | P2 | No. |
-| A5 | **Confirmed.** `_Composite` takes `makeImageSnapshot` of the destination (`SkiaPainter.cpp:1786`). How often it runs on glass windows is measured first. | — | Direct draw with hardware blend for the alpha modes that allow it; track the glass views so others keep the opaque path. Check with `r5-draw-compare`. | `gpu_debug` `draw composite N direct M`. | `gpu_draw_direct_alpha` | P2 | No. |
-| A7 | **Confirmed.** Six CPU box-blur passes on the compositor thread (`CompositorEffects.cpp:17-129, 137-210`); a new buffer per resize step while a frame is in flight (`:248-262`). | KWin/Mutter shadow textures (nine-slice). | Rounded-rectangle shadows computed in `effects.comp` from the shadow parameters; the CPU mask only for shaped windows; two buffers for the stretch. | `compose passes shadow us`, m13-measure resize p95. | `gpu_shadow_analytic` | P2 | No. |
-| A8 | **Confirmed.** Full hash of every client bitmap draw (`SkiaPainter.cpp:918, 999, 1058`). | — | After 3 changed hashes, a texture is "streaming": upload without hash and do not evict static icons. | `draw bitmap hash us`, `upload us`. | none | P2 | No. |
-| A11 | **Confirmed.** A moved origin makes a new VkImage (`SkiaPainter.cpp:575-586`); the scratch surfaces are reset even when reused (`:697-698`). | — | Keep scratch when reused; allow a moved origin on the kept VkImage by redrawing the overlap with a copy. | `draw alloc count` during a left-edge resize. | none | P2 | No. |
-| C3 | **Confirmed.** `RetraceSemaphore()` takes the write lock before it checks the cached semaphore (`AccelerantHWInterface.cpp:1074-1090`). Same in Haiku. | — | Atomic read first; lock only to fill it. | none needed. | none | P2 | No. |
+| A4 | **Confirmed.** Software bilinear in the shader (`effects.comp:191-235`), glass cache in a host buffer (`CompositorEffects.cpp:351`, `_AllocateBuffer` → `compositor_allocate_host_buffer`, `CompositorVulkan.cpp:1061`), one barrier per level per rect (`CompositorEffects.cpp:614, 644`). | KWin/Mutter Kawase with sampled images. | Glass cache in a device buffer; levels as images with a linear sampler where the device has it (Lavapipe keeps the buffer path); one barrier per level for all rects. Moved from P2: the new effect mode is in `CompositorPrivate.h` (#5552), the buffer in `CompositorVulkan.cpp` (#5547), and the shader needs `scripts/gen-compositor-shaders.sh`. | `gpu_debug` `compose passes blur/glass us`. | `gpu_glass_images` | P6 | No. |
+| A5 | **Partly.** `_Composite` takes `makeImageSnapshot` of the destination (`SkiaPainter.cpp:1861`). A full-coverage copy already skips it on every target (`_ReadsDestination()`). What is left on a glass (non-opaque) window are edges and alpha modes, and no fixed-function blend gives Haiku's result there: `over()` in `SkiaShaders.h:115` writes alpha 255 at an edge, the alpha modes keep the destination alpha, and Skia's blend modes use one factor for colour and alpha. | — | A Graphite destination read (input attachment) through a runtime blender, measured first with a counter of snapshots on non-opaque targets. The counter is in `SkiaGpu.cpp` (#5547). Check with `r5-draw-compare`. | `gpu_debug` `draw composite N direct M`, plus the new glass-snapshot count. | `gpu_draw_direct_alpha` | P6 | No. |
+| A7 | **Confirmed.** Six CPU box-blur passes on the compositor thread (`CompositorEffects.cpp:17-129, 137-210`); a new buffer per resize step while a frame is in flight (`:248-262`). | KWin/Mutter shadow textures (nine-slice). | Rounded-rectangle shadows computed in `effects.comp` from the shadow parameters; the CPU mask only for shaped windows; two buffers for the stretch. Moved from P2 with A4 (same files, shader regeneration). | `compose passes shadow us`, m13-measure resize p95. | `gpu_shadow_analytic` | P6 | No. |
+| A8 | **Partly.** Full hash of every client bitmap draw (`SkiaPainter.cpp` `FindTexture()`, `KeepTexture()`). The eviction claim is wrong: `KeepTexture()` erases the entry with the same id first, so a streaming bitmap uses one slot. The cost is the hash pass. | — | After 3 changed draws in a row a bitmap is "streaming": uploaded without the hash; every 16th draw (and the one after it) is hashed again, so a bitmap that stopped changing is cached again. | `gpu_debug` upload count. | none | P2 (#5560) | No. |
+| A11 | **Confirmed.** A moved origin makes a new VkImage (`SkiaPainter.cpp:575-586`); the scratch surfaces are reset even when reused (`:697-698`). | — | Scratch kept when the VkImage is reused (P2, #5560). The moved origin on the kept VkImage needs to know which images the compositor still reads: P6. | `draw alloc count` during a left-edge resize. | none | P2 (#5560), P6 | No. |
+| C3 | **Confirmed.** `RetraceSemaphore()` takes the write lock before it checks the cached semaphore (`AccelerantHWInterface.cpp:1074-1090`). Same in Haiku. | — | Atomic read first; lock only to fill it. | none needed. | none | P2 (#5560) | No. |
 | A1 | **#5547 only** (the `IsAmd()` gate in `GPUCopy.cpp` is new there). | — | Vendor-neutral scanout export; `R5_GPU_SCANOUT_BO` in `intel_extreme` after open item 4. | `gpu_debug present median`. | `gpu_compositor_scanout` | P6 | No. |
 | A2 | **Confirmed.** One scanout buffer; compose writes it while it is shown. | KMS page flip. | New additive call for a second scanout buffer and a flip at the blank; then direct scanout of one full-screen share. Additive R5 GPU call. | tear test, `flip N late M`. | `gpu_page_flip` | P6 | New call, additive. |
 | A3 | **Confirmed.** `R5CountOutputs() > 0` drops the Vulkan scanout and the cursor (`CompositorVulkan.cpp:1360`, `AccelerantHWInterface.cpp:714, 1382`). | — | Scanout buffer per output, clipped copies. | `present median` with two screens. | `gpu_multi_scanout` | P6 | No. |
@@ -133,8 +134,8 @@ painter, input) · **P3** GPU core and Intel kernel (after #5547) · **P4** libd
 
 | ID | Verdict | Proof | Reference | Planned fix | Stick proof | A/B | PR | Contract |
 |---|---|---|---|---|---|---|---|---|
-| I2 | **Confirmed.** `MouseFilter::Filter` takes `LockAllWindows()` (write) per mouse move (`desktop/src/servers/app/Desktop.cpp:596`). Same in Haiku. | — | Read lock for a plain move; the write lock only on the paths that change windows (drag, focus follows mouse, resize). Every write path under `Window::MouseMoved` is listed first. | m13-measure input p95 while a window draws. | `mouse_read_lock` (app_server setting) | P2 | No. |
-| I3 | **Confirmed.** `new BMessage` per event (`InputServer.cpp:3287`), no coalescing of queued moves. | libinput accumulates relative motion per frame. | Reuse the buffer; merge queued moves with the same buttons and modifiers, adding the deltas; a view that asks for all points (`B_NO_POINTER_HISTORY` not set) keeps them. | input latency p95, team CPU. | `mouse_coalesce` | P2 | No. |
+| I2 | **Confirmed, larger than stated.** `MouseFilter::Filter` takes `LockAllWindows()` (write) per mouse move (`desktop/src/servers/app/Desktop.cpp:596`). Same in Haiku. Write paths under a plain move: `SetCursor()` and `SetManagementCursor()` take the write lock themselves (`Desktop.cpp:1427, 1452`; a read lock around them deadlocks), `SetLastMouseState()` (which may call `SetFocusWindow()`), `SetViewUnderMouse()`, `NotifyMouseEvent()` listeners, `DefaultWindowBehaviour::MouseMoved()` (state machine, hover cursor, focus follows mouse). | — | Its own lock for the mouse state, the view under the mouse and the cursor; the cursor set outside the window lock; then the read lock for a plain move, the write lock for the rest. Its own pull request (not P2). | m13-measure input p95 while a window draws. | `mouse_read_lock` (app_server setting) | own PR | No. |
+| I3 | **Mostly wrong.** The `new BMessage` at `InputServer.cpp:3287` is dead code since review A (the event port only carries wake-ups; `length` is set to 0). Merging moves is already done where it is safe: `EventDispatcher` gives views without pointer history only the latest move and drops moves older than 100 ms (`EventDispatcher.cpp:741, 876-886`). Merging in input_server would take points from views that ask for all of them. | libinput accumulates per frame, but has no per-view history option. | No change. | — | none | — | No. |
 
 ## Open hardware items as stick steps
 
@@ -170,8 +171,9 @@ follow-up commit; GRAPHICS.md ("VMID 1", "VMID per open file") is updated then.
 
 ## Order
 
-1. P1 (AMD kernel, without K6) and P2 (desktop drawing and input): no open-PR files,
-   start now. K3 and K13's `r5_gpu.cpp` part only if the lead allows it now.
+1. P1 (AMD kernel, without K6, #5559) and P2 (desktop drawing, #5560): no open-PR files.
+   P2 holds A8, the scratch part of A11, and C3; A4, A5, A7 and the rest of A11 moved
+   to P6, I2 to its own pull request, I3 needs no change.
 2. K6: a held commit; the owner decides.
 3. P3, P4 after #5547 merges; P5, P6 after #5547 and #5552.
 4. Every PR builds after the currently open children are done.
