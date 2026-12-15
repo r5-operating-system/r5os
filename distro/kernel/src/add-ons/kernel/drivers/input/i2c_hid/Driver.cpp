@@ -392,6 +392,22 @@ i2c_hid_init_driver(device_node *node, void **driverCookie)
 		}
 	}
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// i2c_hid_acpi_probe() calls acpi_device_fix_up_power(): a device with
+	// _PS0 is put in D0 before it is used.
+	if (sDeviceManager->get_attr_uint64(parent, ACPI_DEVICE_HANDLE_ITEM,
+			&handlePointer, false) == B_OK) {
+		acpi_handle ps0;
+		if (gACPI->get_handle((acpi_handle)handlePointer, "_PS0", &ps0)
+				== B_OK) {
+			status_t status = gACPI->evaluate_method(
+				(acpi_handle)handlePointer, "_PS0", NULL, NULL);
+			TRACE_ALWAYS("_PS0: %s\n", strerror(status));
+		}
+	}
+	// SPDX-SnippetEnd
 	sDeviceManager->put_node(parent);
 
 	mutex_lock(&sDriverLock);

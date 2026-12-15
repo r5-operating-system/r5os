@@ -92,6 +92,15 @@ private:
 									size_t actualLength);
 #endif
 			status_t			_Reset();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			_ProbeAddress();
+			status_t			_CheckDescriptor();
+			status_t			_StartReset();
+			status_t			_FinishReset();
+			status_t			_ReadInput(void* buffer, size_t length);
+			// SPDX-SnippetEnd
 			status_t			_SetPower(uint8 power);
 			status_t			_WriteReport(uint8 type, uint8 id, void *data,
 									size_t reportSize);
