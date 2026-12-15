@@ -57,6 +57,9 @@ fetch_haikuports_pkg() {
 
 fetch_haikuports_pkg openssl3-3.5.10-1-x86_64.hpkg af8efda874888f60c889467733e4b09c543f09a62e6b984914f506cb96a9530d
 fetch_haikuports_pkg openssl3_devel-3.5.10-1-x86_64.hpkg ac760f85ac421603ca10575f0ca7a1225e946a2e8d5b5413addbf667a32edbb5
+# openssl3 3.5.10-1 requires ca_root_certificates >= 2026_10_20; the
+# build-packages snapshot has 2026_07_16.
+fetch_haikuports_pkg ca_root_certificates-2026_10_20-1-any.hpkg 2b0d001ccc8af1be383343e51d66c5ee22ee87d7aef5621f1400903f2836e0aa
 fetch_haikuports_pkg zstd-1.5.7-1-x86_64.hpkg f20c71bce2961502d021e2ae5b95c994d343346b5b89bdc6eb6da0ed1df032ea
 fetch_haikuports_pkg zstd_bin-1.5.7-1-x86_64.hpkg ffb0c6a40f0dafdfb1505062db6c5d77abcfc2e87917003f8f12a469d3b7a70d
 fetch_haikuports_pkg zstd_devel-1.5.7-1-x86_64.hpkg e3c76f26b7e97333c50af470deb61b2e14eaf6032dd63b547c4f3c672fc86782
@@ -153,7 +156,7 @@ if [[ -f "$CACHE" ]]; then
 		| grep -v -E '^vulkan_loader-1\.4\.367-1-' \
 		| grep -v -E '^mesa_radv-25\.3\.6-4-' \
 		| grep -v -E '^(libsdl2|libsdl2_devel|libsdl3|libsdl3_devel)-' \
-		| grep -v -E '^(openssl3|openssl3_devel|zstd|zstd_bin|zstd_devel|openssh|libedit|libedit_devel)-' \
+		| grep -v -E '^(openssl3|openssl3_devel|ca_root_certificates|zstd|zstd_bin|zstd_devel|openssh|libedit|libedit_devel)-' \
 		> "$list"
 	cat > "$DL/r5-haikuports.repo.new.info" <<'EOF'
 name HaikuPorts-BuildPackages
@@ -182,7 +185,7 @@ else
 			| grep -v -E '^vulkan_loader-1\.4\.367-1-' \
 			| grep -v -E '^mesa_radv-25\.3\.6-4-' \
 			| grep -v -E '^(libsdl2|libsdl2_devel|libsdl3|libsdl3_devel)-' \
-			| grep -v -E '^(openssl3|openssl3_devel|zstd|zstd_bin|zstd_devel|openssh|libedit|libedit_devel)-' \
+			| grep -v -E '^(openssl3|openssl3_devel|ca_root_certificates|zstd|zstd_bin|zstd_devel|openssh|libedit|libedit_devel)-' \
 			> "$list"
 		cat > "$DL/r5-haikuports.repo.new.info" <<'EOF'
 name HaikuPorts-BuildPackages
