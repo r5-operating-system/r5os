@@ -16,6 +16,9 @@
 # The folder /tmp/r5-5539 is shared with the checker (mode 1777):
 #   ready    the checker is running        (written by the checker)
 #   pkgdone  the package rounds are over   (written here)
+#   pkgok    every round installed and uninstalled the package (written
+#            here, before pkgdone); without it the checker's result says
+#            nothing about package changes
 
 ROUNDS=10
 SHARE=/tmp/r5-5539
@@ -25,14 +28,19 @@ say() { echo "stab: 5539 $*" > /dev/dprintf 2> /dev/null; }
 inode() { ls -di "$1" 2>/dev/null | awk '{print $1}'; }
 
 mkdir -p "$SHARE" && chmod 1777 "$SHARE"
-rm -f "$SHARE/ready" "$SHARE/pkgdone"
+rm -f "$SHARE/ready" "$SHARE/pkgdone" "$SHARE/pkgok"
 
 # --- 1. reuse -------------------------------------------------------------
 reuse_round() { # <round>
 	local base="/tmp/r5-5539-reuse-$1" old reused="" i real expect
 	rm -rf "$base"
-	mkdir -p "$base/a/b" || { say "reuse $1: FAIL mkdir"; return 1; }
+	# BFS puts a new folder's inode 8 allocation groups after its parent's.
+	# c is made right after a, so it lands in a's group, and folders made in
+	# c land in the group of b, where b's freed block is.
+	mkdir "$base" && mkdir "$base/a" && mkdir "$base/c" \
+		&& mkdir "$base/a/b" || { say "reuse $1: FAIL mkdir"; return 1; }
 	old="$(inode "$base/a/b")"
+	say "reuse $1: inodes a $(inode "$base/a") b $old c $(inode "$base/c")"
 	# Sit in b, remove it, then look at "..": a lookup in a removed folder.
 	(
 		cd "$base/a/b" || exit 1
@@ -43,7 +51,8 @@ reuse_round() { # <round>
 	)
 	local rc=$?
 	if [ $rc -ne 0 ]; then
-		say "reuse $1: SKIP could not remove the working folder (step $rc)"
+		say "reuse $1: NOT TESTED, could not remove the working folder (step $rc)"
+		REUSE_SKIP=$((REUSE_SKIP + 1))
 		rm -rf "$base"
 		return 0
 	fi
@@ -53,24 +62,25 @@ reuse_round() { # <round>
 	sleep 1
 	i=0
 	while [ $i -lt 3000 ]; do
-		mkdir "$base/n$i" || break
-		if [ "$(inode "$base/n$i")" = "$old" ]; then
-			reused="$base/n$i"
+		mkdir "$base/c/n$i" || break
+		if [ "$(inode "$base/c/n$i")" = "$old" ]; then
+			reused="$base/c/n$i"
 			break
 		fi
 		i=$((i + 1))
 	done
 	if [ -z "$reused" ]; then
-		say "reuse $1: SKIP inode $old not reused after $i folders"
+		say "reuse $1: NOT TESTED, inode $old not reused after $i folders (last $(inode "$base/c/n$((i - 1))"))"
+		REUSE_SKIP=$((REUSE_SKIP + 1))
 		rm -rf "$base"
 		return 0
 	fi
 	expect="/boot/system/cache/tmp/${reused#/tmp/}"
-	if ! real="$(cd "$reused" && /bin/pwd -P 2>&1)"; then
-		say "reuse $1: FAIL getcwd in $reused (inode $old, folder $i): $real"
-		REUSE_FAIL=$((REUSE_FAIL + 1))
-	elif [ "$real" != "$expect" ]; then
-		say "reuse $1: FAIL getcwd in $reused (inode $old, folder $i) gives $real"
+	real="$(cd "$reused" && /bin/pwd -P 2>&1)"
+	rc=$?
+	if [ $rc -ne 0 ] || [ "$real" != "$expect" ]; then
+		say "reuse $1: FAIL getcwd in $reused (inode $old, folder $i) exit $rc: $real"
+		say "reuse $1: inside: $(cd "$reused" && ls -di . .. 2>&1 | tr '\n' ' '); c is $(inode "$base/c")"
 		REUSE_FAIL=$((REUSE_FAIL + 1))
 	else
 		say "reuse $1: ok inode $old reused by folder $i, getcwd $real"
@@ -81,15 +91,16 @@ reuse_round() { # <round>
 
 REUSE_OK=0
 REUSE_FAIL=0
+REUSE_SKIP=0
 for round in 1 2 3 4 5; do
 	reuse_round $round
 done
 if [ $REUSE_FAIL -gt 0 ]; then
 	say "reuse FAIL $REUSE_FAIL of $((REUSE_OK + REUSE_FAIL)) reused folders"
 elif [ $REUSE_OK -gt 0 ]; then
-	say "reuse PASS $REUSE_OK reused folders"
+	say "reuse PASS $REUSE_OK reused folders ($REUSE_SKIP rounds not tested)"
 else
-	say "reuse SKIP no folder reused an inode"
+	say "reuse NOT TESTED: no folder reused an inode in $REUSE_SKIP rounds"
 fi
 
 # --- 2. packages ----------------------------------------------------------
@@ -137,6 +148,7 @@ if [ ! -f "$SHARE/ready" ]; then
 fi
 
 pkgman uninstall -y r5_getcwd_test > /dev/null 2>&1
+worked=0
 round=1
 while [ $round -le $ROUNDS ]; do
 	pkgman install -y "$package" > "$work/install.log" 2>&1
@@ -145,7 +157,9 @@ while [ $round -le $ROUNDS ]; do
 	pkgman uninstall -y r5_getcwd_test > "$work/uninstall.log" 2>&1
 	rc_out=$?
 	say "package round $round: install exit $rc_in, uninstall exit $rc_out"
-	if [ $rc_in -ne 0 ] || [ $rc_out -ne 0 ]; then
+	if [ $rc_in -eq 0 ] && [ $rc_out -eq 0 ]; then
+		worked=$((worked + 1))
+	else
 		say "package round $round: install: $(tail -3 "$work/install.log" | tr '\n' ' ')"
 		say "package round $round: uninstall: $(tail -3 "$work/uninstall.log" | tr '\n' ' ')"
 	fi
@@ -153,5 +167,10 @@ while [ $round -le $ROUNDS ]; do
 	sleep 10
 	round=$((round + 1))
 done
+if [ $worked -eq $ROUNDS ]; then
+	touch "$SHARE/pkgok"
+	say "package PASS $worked of $ROUNDS rounds installed and uninstalled"
+else
+	say "package FAIL only $worked of $ROUNDS rounds installed and uninstalled"
+fi
 touch "$SHARE/pkgdone"
-say "package rounds done"

@@ -47,14 +47,20 @@ while [ ! -f "$SHARE/pkgdone" ] && [ $(($(date +%s) - start)) -lt $LIMIT ]; do
 	# the folder this process sits in
 	if ! real="$(/bin/pwd -P 2>&1)" || [ "$real" != "$expect" ]; then
 		broken=$((broken + 1))
-		[ $broken -le 10 ] && say "5539 checker BROKEN at check $checks in $expect: $real"
+		if [ $broken -le 10 ]; then
+			say "5539 checker BROKEN at check $checks in $expect: $real"
+			say "5539 checker BROKEN inside: $(ls -di . .. 2>&1 | tr '\n' ' '); /tmp is $(ls -di /boot/system/cache/tmp 2>&1)"
+		fi
 	fi
 	# a new folder
 	if new="$(mktemp -d /tmp/r5-5539-new-XXXXXX 2>&1)"; then
 		want="/boot/system/cache/tmp/${new#/tmp/}"
 		if ! real="$(cd "$new" && /bin/pwd -P 2>&1)" || [ "$real" != "$want" ]; then
 			broken=$((broken + 1))
-			[ $broken -le 10 ] && say "5539 checker BROKEN at check $checks in new $want: $real"
+			if [ $broken -le 10 ]; then
+				say "5539 checker BROKEN at check $checks in new $want: $real"
+				say "5539 checker BROKEN inside: $(cd "$new" && ls -di . .. 2>&1 | tr '\n' ' '); /tmp is $(ls -di /boot/system/cache/tmp 2>&1)"
+			fi
 		fi
 		rmdir "$new"
 	fi
@@ -65,6 +71,8 @@ if [ ! -f "$SHARE/pkgdone" ]; then
 	say "5539 checker FAIL no end of the package rounds after $LIMIT s ($checks checks, $broken broken)"
 elif [ $broken -gt 0 ]; then
 	say "5539 checker FAIL $broken broken of $checks checks"
+elif [ ! -f "$SHARE/pkgok" ]; then
+	say "5539 checker NOT TESTED: the package rounds failed ($checks checks, none broken)"
 else
 	say "5539 checker PASS $checks checks, none broken"
 fi

@@ -1068,6 +1068,17 @@ free_vnode(struct vnode* vnode, bool reenter)
 	// vnode's ref count negative.
 	vnode->ref_count = -1;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A removed directory's ".." may have been cached again by a lookup
+	// after its removal took it out of the cache. Its ID may be handed out
+	// again as soon as the file system frees it below, and the new
+	// directory must not find the old parent (#5539).
+	if (vnode->IsRemoved() && S_ISDIR(vnode->Type()))
+		vnode->mount->entry_cache.Remove(vnode->id, "..");
+	// SPDX-SnippetEnd
+
 	if (!vnode->IsUnpublished()) {
 		if (vnode->IsRemoved())
 			FS_CALL(vnode, remove_vnode, reenter);
