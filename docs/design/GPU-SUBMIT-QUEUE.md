@@ -66,7 +66,7 @@ A queued job can fail when its turn comes. Its dependency may never be met withi
 - the file is marked lost (`GONE` on the fence page), as after a hang;
 - the file's other queued jobs fail the same way.
 
-Mesa then reports `VK_ERROR_DEVICE_LOST`, which it already handles. One syslog line names the reason (`r5 gpu: queued job <n> failed: wait|room|vmid|lost`).
+Mesa then reports `VK_ERROR_DEVICE_LOST`, which it already handles. One syslog line names the reason (`r5 gpu: queued job <n> failed: wait|room|vmid|mapped|flush|ring|lost`).
 
 ### Hang and reset
 
@@ -82,7 +82,7 @@ Before the stop hook runs, the queue is frozen and every queued job fails with `
 ### The version check
 
 - `R5_GPU_API_MAJOR` goes to 2 and `R5_GPU_API_MINOR` to 0. `r5_gpu_cs` and `r5_gpu_fence` go to struct version 2. The fields keep their places; only the meaning of `sequence` changes.
-- **The kernel** refuses `CS_SUBMIT` and `FENCE_WAIT` with struct version 1. It answers `B_BAD_VERSION` and logs one line per file: `r5 gpu: CS_SUBMIT version 1 from an older R5 DRM library refused`. So an older library cannot misread numbers: its first submit fails, Mesa reports the device lost, and the program can start again on the software path.
+- **The kernel** refuses `CS_SUBMIT` and `FENCE_WAIT` with struct version 1. It answers `B_MISMATCHED_VALUES` (Haiku has no `B_BAD_VERSION`) and logs one line per file: `r5 gpu: CS_SUBMIT version 1 from an older R5 DRM library refused`. So an older library cannot misread numbers: its first submit fails, Mesa reports the device lost, and the program can start again on the software path.
 - **The R5 DRM library** reads `api_major` from `GET_INFO` when the device is opened (it already reads `GET_INFO` there). If the major is not 2, the open fails with one syslog line (`r5 libdrm: kernel GPU interface 1.1, this library needs 2.x`). Mesa then finds no GPU device and uses Lavapipe and llvmpipe, which always stay installed.
 - **app_server** reads `api_major` when it opens the render node for GPU copy and the compositor. If the major is not 2, it uses the software path, with one line in its log.
 - **Shipping:** the kernel driver, libdrm-r5 (a new package revision), app_server and the tool come from the same image. A mismatch can only come from a partial update, and the checks above turn that into the software path, not a misread number.
@@ -143,7 +143,7 @@ The comment at the top of `r5_gpu.h` follows that wording. Nothing in AGENTS.md 
 
 K14a, b and c must be merged together. With only one side merged, the version check turns the GPU off: cleanly, but off. One pull request with a commit per part is simplest. Separate draft PRs work too, if they are merged as one round.
 
-**gpu_debug lines** (every 10 s): `submit queued <n> direct <n> failed <n>`, `queue depth max <n>`, `queue to ring us avg <a> max <m>`, and the existing `ring waits` line (now counted in the retire thread).
+**gpu_debug lines** (every 10 s, one line): `submit direct <n> queued <n> failed <n> queue depth max <n> queue to ring us avg <a> max <m>`, and the existing `ring waits` line (now counted where the ring write finds no room). Implemented in #5565.
 
 **Stick:** ring waits fall and submits stop blocking (the lines above), no `lost` file in an ordinary session, `0xDEADBEEF`, the K2 fence, the R2/R3 reset boots, power off and restart.
 
