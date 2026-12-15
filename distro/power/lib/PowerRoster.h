@@ -12,6 +12,7 @@
 
 
 #include <Messenger.h>
+#include <PowerHold.h>
 #include <SupportDefs.h>
 
 
@@ -32,8 +33,11 @@ enum power_change {
 	B_POWER_SETTINGS_CHANGED	= 4,
 		// the machine's power settings were changed
 	B_POWER_WILL_SLEEP			= 5,
-	B_POWER_DID_WAKE			= 6
+	B_POWER_DID_WAKE			= 6,
 		// reserved for sleep (docs/POWER.md, step 4); not sent yet
+	B_POWER_HOLDS_CHANGED		= 7
+		// added 15 Dec 2026: a program took or dropped a hold
+		// (BPowerKit::BPowerHold); read GetHolds() again
 };
 
 enum power_profile {
@@ -112,6 +116,14 @@ public:
 	static	status_t			StartWatching(BMessenger target);
 	static	status_t			StopWatching(BMessenger target);
 
+	// Added 15 Dec 2026 (docs/design/KEEP-SCREEN-ON.md). The holds that
+	// keep the screen on or the computer awake, of the caller's own
+	// account (uid 0: every account), one BMessage "hold" each: string
+	// "name" (the program), string "reason", int32 "flags"
+	// (power_hold_flags), int32 "team", int32 "uid". B_NO_INIT without
+	// the power service.
+			status_t			GetHolds(BMessage* holds) const;
+
 private:
 								BPowerRoster(const BPowerRoster&);
 			BPowerRoster&		operator=(const BPowerRoster&);
@@ -119,6 +131,44 @@ private:
 			void*				fData;
 			uint32				_reserved[8];
 };
+
+
+namespace BPowerKit {
+
+/*!	A hold (docs/design/KEEP-SCREEN-ON.md, added 15 Dec 2026), kept as long
+	as the object lives, like a BAutolock. Dropped by the destructor, or by
+	the power service when the team quits or crashes. The flags and the C
+	calls under it are in <PowerHold.h>.
+*/
+class BPowerHold {
+public:
+								BPowerHold(uint32 flags, const char* reason);
+									// reason: one short line the person
+									// sees on the Power page
+	virtual						~BPowerHold();
+
+			status_t			InitCheck() const;
+									// B_OK; B_NO_INIT without the power
+									// service (Safe mode); B_BAD_VALUE;
+									// B_BUSY over a limit
+			uint32				Flags() const;
+
+private:
+								BPowerHold(const BPowerHold&);
+			BPowerHold&			operator=(const BPowerHold&);
+
+	virtual	void				_ReservedPowerHold1();
+	virtual	void				_ReservedPowerHold2();
+	virtual	void				_ReservedPowerHold3();
+	virtual	void				_ReservedPowerHold4();
+
+			int32				fToken;
+			uint32				fFlags;
+			status_t			fStatus;
+			uint32				_reserved[4];
+};
+
+}	// namespace BPowerKit
 
 
 #endif	// _R5_POWER_ROSTER_H
