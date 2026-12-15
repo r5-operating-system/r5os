@@ -1866,6 +1866,9 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		// list older than the last one is ignored: two sends may cross.
 		if (sender.uid != 0
 			|| !_TeamRuns(sender.team, "/boot/system/servers/power_daemon")) {
+			syslog(LOG_WARNING, "input_server: screen saver holds refused "
+				"from team %" B_PRId32 " (uid %d)\n", sender.team,
+				(int)sender.uid);
 			reply->AddInt32("status", B_NOT_ALLOWED);
 			return;
 		}
@@ -1878,6 +1881,10 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		}
 		BAutolock _(self->fInputMethodLineLock);
 		if (serial > self->fScreenSaverHoldSerial) {
+			if (holds != self->fScreenSaverHolds) {
+				syslog(LOG_INFO, "input_server: screen saver held for %d "
+					"accounts\n", (int)holds.size());
+			}
 			self->fScreenSaverHoldSerial = serial;
 			self->fScreenSaverHoldTime = system_time();
 			self->fScreenSaverHolds.swap(holds);

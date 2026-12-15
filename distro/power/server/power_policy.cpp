@@ -128,7 +128,8 @@ PowerPolicy::PowerPolicy(BServer* server)
 	fProfile(-1),
 	fDisplayOffByTimer(false),
 	fDisplayOffByLid(false),
-	fLastHeld(0)
+	fLastHeld(0),
+	fInputServerFailed(false)
 // SPDX-SnippetEnd
 {
 	LoadSettings();
@@ -681,8 +682,17 @@ PowerPolicy::_TellInputServer(bool everyTick)
 	BMessage reply;
 	status_t status = r5_admin_send(inputServer, &request, &reply,
 		kInputServerTimeout);
-	if (status != B_OK || reply.GetInt32("status", B_ERROR) != B_OK) {
-		// Sent again on the next tick.
+	if (status == B_OK && reply.GetInt32("status", B_ERROR) == B_OK)
+		fInputServerFailed = false;
+	if (status == B_OK)
+		status = reply.GetInt32("status", B_ERROR);
+	if (status != B_OK) {
+		// Sent again on the next tick; logged once until it works again.
+		if (!fInputServerFailed) {
+			syslog(LOG_INFO, "power_daemon: input_server did not take the "
+				"screen saver holds: %s\n", strerror(status));
+		}
+		fInputServerFailed = true;
 		BAutolock _(fLock);
 		fToldInputServer.clear();
 		fToldInputServer.insert((uid_t)-1);

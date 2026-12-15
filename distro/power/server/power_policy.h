@@ -124,6 +124,8 @@ private:
 				// when a display hold of the person on screen last counted;
 				// the display-off time starts again from there
 			std::set<uid_t>		fToldInputServer;
+			bool				fInputServerFailed;
+				// the last list did not reach input_server (logged once)
 };
 // SPDX-SnippetEnd
 

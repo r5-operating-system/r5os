@@ -246,24 +246,39 @@ export them after the build (`scripts/catalogs.py export`).
    preference turn the screen saver on with "Start screen saver after"
    1 minute (any module). Copy `distro/power/tools/powerhold/test-powerhold.sh`
    into the guest and run `sh test-powerhold.sh` in a Terminal. Do not touch
-   the mouse or the keyboard until it ends. A good run prints, and writes to
-   the serial log through `/dev/dprintf`:
+   the mouse or the keyboard until it ends. A screen saver that already runs
+   (for example because the preference was turned on after more than a
+   minute without input) does not spoil the run: each step takes its hold
+   first and only then quits the screen saver, because quitting it is not
+   input and without a hold the filter starts it again within 5 s. A screen
+   saver that does not quit (a password is set) stops the test with exit 2
+   ("CANNOT RUN"). A good run prints, and writes to the serial log through
+   `/dev/dprintf`:
 
    ```
    powerhold-test: list powerhold	team <n>	uid <n>	display 	QEMU test
    powerhold-test: listed ok
+   powerhold-test: held, start: no screen saver ok
    powerhold-test: held ok
-   powerhold-test: dropped after kill ok
    powerhold-test: list empty after kill ok
+   powerhold-test: screen saver after kill ok
+   powerhold-test: short hold: no screen saver ok
    powerhold-test: released ok
    powerhold-test: awake hold listed ok
+   powerhold-test: no screen saver right after the display hold ok
    powerhold-test: awake hold does not hold the screen saver ok
-   powerhold-test: syslog ... power_daemon: hold 1 by powerhold (team <n>, uid <n>), flags 0x1
+   powerhold-test: syslog ... power_daemon: hold <n> by powerhold (team <n>, uid <n>), flags 0x1
+   powerhold-test: syslog ... input_server: screen saver held for 1 accounts
    powerhold-test: done ok
    ```
 
-   "held" means no screen saver for 100 s with a blank time of 60 s;
-   "dropped after kill" means the service noticed the killed team.
+   "held, start" means no screen saver 10 s after the hold was taken and a
+   running one was quit; "held" means none for 100 s with a blank time of
+   60 s; "screen saver after kill" means the service noticed the killed team
+   and the screen saver came back. A screen saver is left running at the end.
+   When "held" fails, grep the syslog for `input_server: screen saver` (the
+   list arrived, or was refused from the wrong team) and
+   `power_daemon: input_server did not take` (the send failed).
 2. **Power page.** Run `powerhold display 0 "QEMU test" &`, open
    Settings › Power: the Sleep box ends with "Kept on by: powerhold (QEMU
    test)". `kill %1`: the line goes within 5 s. With `powerhold awake 0 &`
