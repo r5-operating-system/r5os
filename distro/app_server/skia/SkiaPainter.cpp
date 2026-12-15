@@ -694,8 +694,18 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 	}
 	fSurface = surface;
 	fImage = image;
-	fScratch.reset();
-	fScratchLcd.reset();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU performance round 1, A11: the scratch surfaces are sized by the
+	// area drawn, not the window (Scratch()), so a resize that keeps the
+	// VkImage keeps them as well instead of making them again on the next
+	// antialiased draw.
+	if (!reused) {
+		fScratch.reset();
+		fScratchLcd.reset();
+	}
+	// SPDX-SnippetEnd
 	fWidth = width;
 	fHeight = height;
 	fLeft = left;
@@ -905,6 +915,18 @@ SkiaTarget::DropGpu()
 static const size_t kTextureCount = 64;
 static const size_t kTextureBytes = 96 * 1024 * 1024;
 static const int32 kTextureLargest = 64 * 1024 * 1024;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// GPU performance round 1, A8: a client bitmap whose bytes changed on this
+// many draws in a row is "streaming" (a video, a browser page): it is
+// uploaded without the hash, which only said "changed" again. Every
+// kStreamProbe-th draw is hashed, and the draw after it too, so a bitmap
+// that stopped changing is found and cached again. Every upload reads the
+// current bytes, so no old picture is shown (#4684).
+static const uint32 kStreamAfter = 3;
+static const uint32 kStreamProbe = 16;
+// SPDX-SnippetEnd
 
 
 /*!	M13 step 1: a fast 64-bit hash of a bitmap's bytes, so a cached texture
@@ -974,13 +996,19 @@ bitmap_hash(const uint8* bits, int32 length)
 */
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 sk_sp<SkImage>
 SkiaTarget::FindTexture(const void* id, const uint8* bits, int32 length,
 	int32 width, int32 height, int32 bytesPerRow, int32 space, bool raw,
-	uint32 generation, bool owned, bool* _hasFullHash, uint64* _fullHash)
+	uint32 generation, bool owned, bool* _hasFullHash, uint64* _fullHash,
+	bool* _streaming)
 {
 	if (_hasFullHash != NULL)
 		*_hasFullHash = false;
+	if (_streaming != NULL)
+		*_streaming = false;
 	for (Texture& texture : fTextures) {
 		if (texture.id != id || texture.width != width
 			|| texture.height != height || texture.bytesPerRow != bytesPerRow
@@ -993,23 +1021,28 @@ SkiaTarget::FindTexture(const void* id, const uint8* bits, int32 length,
 			if (generation == 0)
 				return nullptr;
 		} else {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
+			if (texture.changed >= kStreamAfter
+				&& texture.skipped < kStreamProbe - 1) {
+				texture.skipped++;
+				if (_streaming != NULL)
+					*_streaming = true;
+				return nullptr;
+			}
 			uint64 hash = bitmap_hash(bits, length);
 			if (_hasFullHash != NULL && _fullHash != NULL) {
 				*_hasFullHash = true;
 				*_fullHash = hash;
 			}
-			if (texture.hash != hash)
-			// SPDX-SnippetEnd
+			if (texture.hashless || texture.hash != hash)
 				return nullptr;
+			texture.changed = 0;
 		}
 		texture.used = system_time();
 		return texture.image;
 	}
 	return nullptr;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1100,16 +1133,27 @@ SkiaTarget::GradientImage(const SkBitmap& colors)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 	int32 width, int32 height, int32 bytesPerRow, int32 space, bool raw,
 	uint32 generation, bool owned, const sk_sp<SkImage>& image,
-	bool hasFullHash, uint64 fullHash)
+	bool hasFullHash, uint64 fullHash, bool streaming)
 {
 	if (length <= 0 || length > kTextureLargest || image == nullptr)
 		return;
+	bool before = false;
+	uint32 beforeChanged = 0;
+	uint32 beforeSkipped = 0;
+	bool beforeHashless = false;
 	for (size_t i = 0; i < fTextures.size(); i++) {
 		if (fTextures[i].id == id && fTextures[i].raw == raw) {
+			before = !fTextures[i].owned && !owned;
+			beforeChanged = fTextures[i].changed;
+			beforeSkipped = fTextures[i].skipped;
+			beforeHashless = fTextures[i].hashless;
 			fTextureBytes -= fTextures[i].length;
 			fTextures.erase(fTextures.begin() + i);
 			break;
@@ -1139,14 +1183,26 @@ SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 		if (owned) {
 			texture.sample = 0;
 			texture.hash = 0;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		} else {
-		// SPDX-SnippetEnd
-			uint64 hash = hasFullHash ? fullHash : bitmap_hash(bits, length);
+			uint64 hash = 0;
+			if (!streaming)
+				hash = hasFullHash ? fullHash : bitmap_hash(bits, length);
 			texture.sample = hash;
 			texture.hash = hash;
+		}
+		texture.hashless = !owned && streaming;
+		if (owned || !before) {
+			texture.changed = 0;
+			texture.skipped = 0;
+		} else if (streaming) {
+			texture.changed = beforeChanged;
+			texture.skipped = beforeSkipped;
+		} else {
+			// A hash after hashless uploads compared with nothing: the
+			// next draw is hashed too, to see whether the bytes still
+			// change.
+			texture.changed = beforeChanged + 1;
+			texture.skipped = beforeHashless ? kStreamProbe - 1 : 0;
 		}
 		texture.lookups = 0;
 		texture.image = image;
@@ -1156,6 +1212,7 @@ SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 	} catch (...) {
 	}
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -3463,6 +3520,11 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	bool streaming = false;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// 7 Dec 2026 (audit 1.15): a bitmap an offscreen window draws into on
 	// the same GPU is read from that window's image, in the order RunWork
 	// inserts the recordings: no wait for its pixels in memory. The
@@ -3499,7 +3561,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		image = fTarget->FindTexture(textureId, bitmap->Bits(),
 			bitmap->BitsLength(), width, height, bitmap->BytesPerRow(),
 			textureSpace, raw, bitmap->Generation(), owned, &hasFullHash,
-			&fullHash);
+			&fullHash, &streaming);
 	}
 	// SPDX-SnippetEnd
 	if (image == nullptr) {
@@ -3561,13 +3623,13 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	}
 	if (image == nullptr)
 		return touched;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fTarget->KeepTexture(textureId, bitmap->Bits(), bitmap->BitsLength(), width,
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		height, bitmap->BytesPerRow(), textureSpace, raw, bitmap->Generation(),
-		// SPDX-SnippetEnd
-		owned, image, hasFullHash, fullHash);
+		owned, image, hasFullHash, fullHash, streaming);
+	// SPDX-SnippetEnd
 	}
 
 	// bitmap pixel (sx, sy) covers screen [offset + s * scale, ...)
