@@ -153,6 +153,8 @@ Each step names the boot, the switches, and the line to read from
 
 ## Stick plan (P1)
 
+Superseded for the stick by `docs/design/GPU-ROUND1-STICK1.md` (15 Dec 2026): the same boots plus the P3 switches on B, a start E with `gfx9_wc_gtt false`, a power off and a cold start F, and the hardware issues checked in those starts. The table below is the P1 part.
+
 One stick, the AMD reference machine, four boots (five with a bisect), with the settings changed only by
 `boot-next perf1` (lead's answer, 15 Dec 2026: no boot per switch). Each step saves the
 round 1 lines of the boot that is running in `~/perf1/<boot>.txt`, and

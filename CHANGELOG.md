@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Stick: the plan for GPU performance round 1, stick 1
+
+- **What:** `docs/design/GPU-ROUND1-STICK1.md` is the stick plan for main (P3, P4, P5), P1, P2, K14 and Bluetooth #5550 on the AMD reference machine. It has six starts (A, B, R2, R3, E, F), the lines that prove each one, what counts as a FAIL, and the open hardware issues checked in those starts (#4547, #5550, #4535, #4537, #4583, #4775), with the reason each other one is left out.
+- **Stick tools:** `boot-next perf1` adds the P3 switches to boot B (`gpu_lock_split`, `gpu_sync_wake_exact`, `gpu_retire_priority 20`), and bisect steps `k5`, `k7` and `k12`. After R3 comes E, a restart into `gfx9_wc_gtt false`. The step after E removes the file and asks for a power off instead of a restart, so the start after it is a cold start with every default. Each step also saves the K14 and write-combining lines. `plant-m10-stick.sh perf1` plants boot A. `read-stick-logs.py` copies `~/perf1`. `check-pre-stick.py` runs the order A, B, R2, R3, E, done in a sandbox and checks that `check` sees R2, R3 and the last start as M10 boots 2, 3 and 1.
+- **Tested:** `check-pre-stick.py --paper` passes (`perf1 boot B`, `R2`, `R3`, `E`, `done settings ok`). The same order was run by hand in a WSL sandbox. `boot-next` passes `sh -n` and `dash -n`. Not on a stick.
+
 ## 2026-12-15 - Graphics: the AMD GFX ring holds 8 KiB, Linux's size (performance round 1, K6)
 
 - **Problem:** the GFX ring was 4 KiB (1024 dwords). Every user job is padded to 256 dwords, so three jobs fit before a submit waits for room. Linux's GFX ring is 8 KiB (`amdgpu_ring_init()`: `roundup_pow_of_two(1024 * 4 * amdgpu_sched_hw_submission)`, with 2 jobs on the hardware).
