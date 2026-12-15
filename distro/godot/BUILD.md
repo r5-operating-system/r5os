@@ -12,6 +12,7 @@ R5's Godot is built from the public fork [godot-r5](https://github.com/r5-operat
 | `test/g1/` | The step G1 test: a 2D scene, the Forward+ 3D scene, a pixel check for their frames, the window test, and the guest script `run-g1.sh`. |
 | `test/e0/` | The step E0 test of the editor (`docs/design/GODOT-EDITOR.md`): a project with a PNG, an SVG, a glTF and a WAV, and the guest script `run-e0.sh`. |
 | `test/e1/` | The step E1 test: a game that opens its own windows, a popup and a dialog, and checks the system calls the editor uses; the guest script `run-e1.sh` also starts the project manager and the editor. |
+| `test/e2/` | The step E2 test: a project with an editor plug-in (`addons/e2`) that presses Play, sets a breakpoint, reads the stack, the remote scene tree and the output log, and presses Stop, twice; the guest script `run-e2.sh` opens the editor on it. |
 
 ## Build
 
@@ -194,7 +195,7 @@ Part 1, the test game (`e1/project`, `embed_subwindows` off, window at 100,100):
 6. `windows closed`: after the windows are freed one window is left.
 7. `theme` (information, not a check): light or dark, the base and the accent colour Godot reads from the system colours.
 8. `fonts`: the system fonts are listed; `sans-serif` and Noto Sans bold are font files that exist, and not the same file.
-9. Child processes: `execute popen` (`OS.execute()` from a script always reads the output, so it goes through `popen()` and a shell); `process fork` and `process fork path` (`OS.create_process()` forks and execs `/bin/true` and `true` through `PATH`, as `move_to_trash()`, `shell_open()` and, in step E2, the editor's Play button do). `probe trash` and `probe open` run the two commands through `popen()` (`tracker closed`: the Tracker window `probe open` left is gone again before step 11), `probe fork trash` and `probe fork /bin/trash` through fork and exec; each prints its exit code and whether the file is still there. `PATH` is printed too.
+9. Child processes: `execute popen` (`OS.execute()` from a script always reads the output; upstream that is `popen()` and a shell, on R5 `/bin/sh` only redirects it); `process fork` and `process fork path` (`OS.create_process()` starts `/bin/true` and `true` through `PATH`, as `move_to_trash()`, `shell_open()` and, in step E2, the editor's Play button do; since step E2 every child process on R5 is loaded with `load_image()`, not `fork()`; the step names stayed). `execute no expansion`: `/bin/echo` gets `$HOME *` as it is; `execute missing`: a program that does not exist gives exit 127 (the `/bin/sh` that redirects the output). `pipe cat` and `pipe sh`: `OS.execute_with_pipe()` writes a line to the child's input and reads its output (and, for `sh`, its error), then the child exits 0. `probe trash` and `probe open` run the two commands with their output read (`tracker closed`: the Tracker window `probe open` left is gone again before step 11), `probe fork trash` and `probe fork /bin/trash` through `create_process()`; each prints its exit code and whether the file is still there. `PATH` is printed too.
 10. `trash`, `trash list`: a file goes to the Trash and `trash --list` shows it.
 11. `shell open`, `tracker window`: `shell_open()` on the game's data folder opens a Tracker window with that folder's name.
 
@@ -225,3 +226,38 @@ Part 2 fails when the project manager or the editor exits with a code other than
 Look at the five screendumps by eye: the windows without a border where they should have none, the popup over the main window, the project manager and the editor drawn completely.
 
 Not in this round, left for the next E1 rounds (`docs/design/GODOT-EDITOR.md`, E1): a file dragged from Tracker onto the FileSystem dock (QMP has no drag between two programs; by hand in the guest), typing a script in the editor, a floating dock moved to another workspace, "Open in Terminal" and a help link in the web browser. With OpenGL (`--rendering-driver opengl3`) everything stays in one window; `--single-window` does the same with Vulkan.
+
+## Step E2 test (QEMU, on the desktop)
+
+Build the editor as for E0 and copy `$GODOT_SRC/out` into the guest's home. QEMU runs as for E1. In the guest, run `~/godot/e2/run-e2.sh` in a Terminal; on the host, `scripts/godot-g2-drive.py --prefix godot-e2 <serial-log> <qmp-socket> <shot-folder>` answers the lines `godot-e2: ask ...`. The script opens the editor on a copy of `e2/project`; the plug-in in `addons/e2` drives the editor from inside, through `EditorInterface` and an `EditorDebuggerPlugin`, and the host presses F5 for run 2 and takes the screendumps, and `run-e2.sh` answers how many programs with the editor's name are in `ps`.
+
+Before Play the script lists the editor's memory (`listarea`: the total, the areas of 8 MiB or more, the system line), and during run 1 the game's and the editor's again: `godot-e2: memory editor ...`, `memory game ...`, `memory editor-playing ...`. Godot's own count of device memory (textures, buffers, all; on Lavapipe that memory is the program's heap) comes with it (`memory editor video ...`, `godot-e2-game: memory video ...`). At `teams`, after each Stop and at the end, every program with the editor's file name is listed with its id and whole command line (`godot-e2: ps ...`); Haiku's `ps` prints a team's whole command line, so the count cuts off the four numbers at the end of each line and matches the program file, `/<editor file>` alone or followed by a space (round 2 counted the `grep` that searched for the name). Round 1 ran out of memory in QEMU with 4 GB: `fork()` of a 2 GB editor asked for a second 2 GB. Since round 2 every child process starts with `load_image()`, without a copy.
+
+1. `game view`: the Game view says "Game embedding not available on your OS." (owner's choice 2; app_server cannot put another program's window inside the editor).
+2. Run 1: `run 1 started`: Play (`play_main_scene()`) starts the game, its debugger session starts and the game says hello over the debugger; `run 1 own program`: the game is another team than the editor and not embedded; `run 1 teams`: two programs with the editor's name in `ps`.
+3. `run 1 remote tree`: the remote scene tree in the Scene dock shows the game's root node `E2Main`; `run 1 output log`: the Output panel has the game's `print()`.
+4. `run 1 break`: a breakpoint set from the editor on `tick()` (the line marked `# E2 BREAK HERE` in `main.gd`) stops the game; `run 1 stack`: the debugger's stack shows `res://main.gd:<line> - at function: tick`. Screendump `e2-break`: the editor in front, with the Debugger panel.
+5. `run 1 stop`: Stop while the game stands at the breakpoint ends the session; `run 1 gone`: the game's team is gone and one program with the editor's name is left.
+6. Run 2, started with F5 from the host (the editor is brought to the front first), the same without a breakpoint: `run 2 no break`, screendump `e2-run2` (the game's moving square in its own window beside the editor), then Stop and `run 2 gone`.
+
+Then `hey` quits the editor. The run fails when the editor exits with a code other than 0, when a program with its name is left in `ps`, or when its log has an `ERROR` (the game's output lands in the same log).
+
+A good run has, among the other lines:
+
+```
+godot-e2: game view ok Game embedding not available on your OS.
+godot-e2: run 1 started ok hello [<pid>, false, "R5"] ...
+godot-e2: run 1 teams ok programs with the editor's name: 2
+godot-e2: run 1 remote tree ok E2Main
+godot-e2: run 1 break ok breaked true debuggable true
+godot-e2: run 1 stack ok 0 - res://main.gd:<line> - at function: tick
+godot-e2: run 1 gone ok yes 1
+godot-e2: run 2 no break ok breaked false
+godot-e2: run 2 gone ok yes 1
+godot-e2: done ok
+godot-e2: editor exit 0
+godot-e2: programs left 0
+godot-e2: script done ok
+```
+
+Not in this test: the Play button clicked with the pointer (run 1 calls `play_main_scene()`, run 2 uses F5; both go through `EditorRun`), Continue and stepping, and the profilers.
