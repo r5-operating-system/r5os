@@ -63,6 +63,11 @@
 #include "PlaylistObserver.h"
 #include "PlaylistWindow.h"
 #include "Settings.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "PlaybackState.h"
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
