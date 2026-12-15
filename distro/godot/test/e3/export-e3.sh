@@ -60,6 +60,8 @@ project_there() { # <step>
 
 LOG="$OUT.log"
 project_there import || exit 1
+# What getcwd() gives the editor here (DirAccessUnix goes back to it).
+echo "godot-e3: export folder $WORK getcwd $(/bin/pwd -P 2>&1)"
 "$EDITOR" --headless --path "$WORK" --import >"$LOG" 2>&1
 import_status=$?
 project_there export || { tail -30 "$LOG" | sed 's/^/godot-e3: export log: /'; exit 1; }
