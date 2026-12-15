@@ -913,10 +913,28 @@ void
 SkiaTarget::NoteFinishStart()
 {
 	fFinishClean = false;
+	fDeliveredValid = false;
 	const uint8* bits;
 	size_t length;
 	if (fKnownValid && MemorySource(&bits, &length) && length <= INT32_MAX)
 		fFinishClean = bitmap_hash(bits, (int32)length) == fKnownHash;
+}
+
+
+/*!	From Deliver(), right after the read point's copy into the memory:
+	the hash of the bytes it wrote, so that a write of the program after
+	the copy is never taken for the image (#4684).
+*/
+void
+SkiaTarget::NoteDelivered()
+{
+	const uint8* bits;
+	size_t length;
+	fDeliveredValid = false;
+	if (fFinishClean && MemorySource(&bits, &length) && length <= INT32_MAX) {
+		fDeliveredHash = bitmap_hash(bits, (int32)length);
+		fDeliveredValid = true;
+	}
 }
 
 
@@ -929,14 +947,12 @@ SkiaTarget::SetUploadPending(bool delivered)
 {
 	fUploadPending = true;
 	fKnownValid = false;
-	const uint8* bits;
-	size_t length;
-	if (delivered && fFinishClean && MemorySource(&bits, &length)
-		&& length <= INT32_MAX) {
-		fKnownHash = bitmap_hash(bits, (int32)length);
+	if (delivered && fFinishClean && fDeliveredValid) {
+		fKnownHash = fDeliveredHash;
 		fKnownValid = true;
 	}
 	fFinishClean = false;
+	fDeliveredValid = false;
 }
 // SPDX-SnippetEnd
 

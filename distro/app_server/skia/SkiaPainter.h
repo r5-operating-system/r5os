@@ -104,7 +104,10 @@ public:
 	// holds. NoteFinishStart() before the read point's Finish() looks
 	// whether the program wrote the memory since the image last matched
 	// it; SetUploadPending(true) after a Finish() that delivered all.
+	// NoteDelivered(), from Deliver() right after it wrote the memory:
+	// the hash of those bytes, taken before the read point returns.
 			void				NoteFinishStart();
+			void				NoteDelivered();
 			void				SetUploadPending(bool delivered = false);
 	virtual	bool				MemorySource(const uint8** _bits,
 									size_t* _length) { return false; }
@@ -325,6 +328,8 @@ protected:
 			uint64				fKnownHash = 0;
 			bool				fKnownValid = false;
 			bool				fFinishClean = false;
+			uint64				fDeliveredHash = 0;
+			bool				fDeliveredValid = false;
 	// SPDX-SnippetEnd
 	volatile bool				fOpaque;
 			// 7 Dec 2026 (Skia CPU)

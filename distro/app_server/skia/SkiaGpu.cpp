@@ -1985,13 +1985,18 @@ SkiaGpu::RunWork(const char** _reason)
 	// GPU perf round 1, A9: with two runs, the run of this slot is the
 	// one two before; the one just before stays on the GPU
 	uint32 runSlot = fTwoRuns ? fRunSlot : 0;
+	// A9: this run overlaps only when the run before it (the other
+	// slot) is still on the GPU
+	if (fTwoRuns && fRunBusy[runSlot ^ 1] && fRunFences[runSlot ^ 1] != 0) {
+		VkFence other = (VkFence)fRunFences[runSlot ^ 1];
+		if (sWaitForFences(sDevice, 1, &other, VK_TRUE, 0) == VK_TIMEOUT)
+			Profile(kCountRunsOverlapped);
+	}
 	if (fTwoRuns ? fRunBusy[runSlot] : fRunInFlight) {
 		bigtime_t waitStart = system_time();
 		status_t waited = _WaitRunFence(fRunFences[runSlot]);
 		fRunInFlight = false;
 		fRunBusy[runSlot] = false;
-		if (fTwoRuns)
-			Profile(kCountRunsOverlapped);
 		if (waited == B_OK && !fRetiredSemaphores[runSlot].empty()) {
 			BAutolock queueLock(sQueueLock);
 			for (size_t i = 0; i < fRetiredSemaphores[runSlot].size(); i++) {
@@ -2335,9 +2340,25 @@ SkiaGpu::RunWork(const char** _reason)
 					}
 				}
 				fRunInFlight = false;
-				// A9: when it is done, nothing of it is left on the GPU
-				if (waited == B_OK)
+				// A9: when it is done, nothing of it is left on the GPU,
+				// nor of the run before it (one queue, in order): both
+				// slots' semaphores go
+				if (waited == B_OK) {
 					fRunBusy[runSlot] = false;
+					if (fTwoRuns) {
+						fRunBusy[runSlot ^ 1] = false;
+						BAutolock queueLock(sQueueLock);
+						for (uint32 s = 0; s < 2; s++) {
+							for (size_t i = 0;
+									i < fRetiredSemaphores[s].size(); i++) {
+								sDestroySemaphore(sDevice,
+									(VkSemaphore)fRetiredSemaphores[s][i],
+									NULL);
+							}
+							fRetiredSemaphores[s].clear();
+						}
+					}
+				}
 			}
 			if (atomic_get(&fAbandoned) != 0) {
 				// The recorder and its surfaces stay. Destroying them
