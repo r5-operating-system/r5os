@@ -138,12 +138,24 @@ class Tree:
         if magic != BPLUSTREE_MAGIC:
             raise SystemExit("node %d has no B+tree" % block)
 
+    def links(self, offset):
+        """The left and right link of any node, also a duplicate node, which
+        holds a duplicate array after them instead of keys."""
+        left, right = struct.unpack_from("<qq", self.bfs.read(
+            self.bfs.disk_offset(self.block, offset), 16))
+        return left, right
+
     def node(self, offset):
         data = self.bfs.read(self.bfs.disk_offset(self.block, offset),
                              self.node_size)
         left, right, overflow, count, key_length = struct.unpack_from(
             "<qqqHH", data)
         lengths_at = (28 + key_length + 7) & ~7
+        if lengths_at + 10 * count > self.node_size:
+            raise SystemExit("node %d of the tree of inode %d is no key node "
+                             "(%d keys, key length %d in %d bytes)"
+                             % (offset, self.block, count, key_length,
+                                self.node_size))
         lengths = struct.unpack_from("<%dH" % count, data, lengths_at)
         values_at = lengths_at + 2 * count
         values = struct.unpack_from("<%dq" % count, data, values_at)
@@ -364,10 +376,10 @@ def break_disk_b(disk):
     if (link >> 62) & 3 != 2:
         raise SystemExit("phase0_tag t0 is not a duplicate node chain")
     first = link & 0x3FFFFFFFFFFFFC00
-    second = tags.node(first)["right"]
+    second = tags.links(first)[1]
     if second == BPLUSTREE_NULL:
         raise SystemExit("phase0_tag t0 has one duplicate node")
-    tags.write_node_link(tags.node(second), "right", first)
+    tags.write_node_link({"offset": second}, "right", first)
     # The free list of deep starts at a live leaf.
     deep = Tree(bfs, lookup(bfs, "deep"))
     live = deep.leaves()[1]["offset"]
@@ -423,8 +435,8 @@ def break_disk_b(disk):
         if (dr_link >> 62) & 3 != 2:
             raise SystemExit("phase0_dr %s is not a duplicate node chain" % key)
         dr_first = dr_link & 0x3FFFFFFFFFFFFC00
-        dr_second = drs.node(dr_first)["right"]
-        if drs.node(dr_first)["left"] != BPLUSTREE_NULL \
+        dr_left, dr_second = drs.links(dr_first)
+        if dr_left != BPLUSTREE_NULL \
                 or dr_second == BPLUSTREE_NULL:
             raise SystemExit("phase0_dr %s is not a chain of two nodes" % key)
         bfs.write(bfs.disk_offset(drs.block, dr_first + 16),

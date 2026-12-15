@@ -2677,36 +2677,66 @@ BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
 	// The child at index i covers the keys up to key i; the overflow link is
 	// the child at NumKeys().
 	const uint16 count = parentNode->NumKeys();
-	if (count == 0 || parent.keyIndex > count)
+	const uint16 childIndex = parent.keyIndex;
+	if (count == 0 || childIndex > count)
 		return B_OK;
 
+	// The leaf is paired with the child after it first, then with the one
+	// before it. When files go away in key order, the next leaf is still
+	// full while this one runs empty, and only the one before it has run
+	// empty too: trying one side only would leave every leaf small.
 	Unaligned<off_t>* values = parentNode->Values();
-	uint16 leftIndex = parent.keyIndex < count
-		? parent.keyIndex : count - 1;
-	off_t leftOffset = BFS_ENDIAN_TO_HOST_INT64(values[leftIndex]);
-	off_t rightOffset = leftIndex + 1 < count
-		? BFS_ENDIAN_TO_HOST_INT64(values[leftIndex + 1])
-		: parentNode->OverflowLink();
-	if (leftOffset != leafOffset && rightOffset != leafOffset)
-		return B_OK;
-	// Two different leaves, neither of them the parent: a broken tree can
-	// name one node twice, and freeing it would leave a link to it behind.
-	if (leftOffset == rightOffset || leftOffset == parent.nodeOffset
-		|| rightOffset == parent.nodeOffset)
-		return B_OK;
-
 	CachedNode cachedLeft(this);
 	CachedNode cachedRight(this);
-	const bplustree_node* left = cachedLeft.SetTo(leftOffset);
-	const bplustree_node* right = cachedRight.SetTo(rightOffset);
-	if (left == NULL || right == NULL || !left->IsLeaf() || !right->IsLeaf()
-		|| !r5_node_is_sound(left, fNodeSize)
-		|| !r5_node_is_sound(right, fNodeSize)
-		|| !r5_keys_end_at_length(left) || !r5_keys_end_at_length(right)
-		|| left->RightLink() != rightOffset
-		|| right->LeftLink() != leftOffset) {
-		return B_OK;
+	const bplustree_node* left = NULL;
+	const bplustree_node* right = NULL;
+	uint16 leftIndex = 0;
+	off_t leftOffset = BPLUSTREE_NULL;
+	off_t rightOffset = BPLUSTREE_NULL;
+	bool paired = false;
+	for (int32 side = 0; side < 2 && !paired; side++) {
+		if (side == 0) {
+			if (childIndex >= count)
+				continue;
+			leftIndex = childIndex;
+		} else {
+			if (childIndex == 0)
+				continue;
+			leftIndex = childIndex - 1;
+		}
+		leftOffset = BFS_ENDIAN_TO_HOST_INT64(values[leftIndex]);
+		rightOffset = leftIndex + 1 < count
+			? BFS_ENDIAN_TO_HOST_INT64(values[leftIndex + 1])
+			: parentNode->OverflowLink();
+		if (leftOffset != leafOffset && rightOffset != leafOffset)
+			continue;
+		// Two different leaves, neither of them the parent: a broken tree
+		// can name one node twice, and freeing it would leave a link to it
+		// behind.
+		if (leftOffset == rightOffset || leftOffset == parent.nodeOffset
+			|| rightOffset == parent.nodeOffset)
+			continue;
+
+		left = cachedLeft.SetTo(leftOffset);
+		right = cachedRight.SetTo(rightOffset);
+		if (left == NULL || right == NULL || !left->IsLeaf()
+			|| !right->IsLeaf()
+			|| !r5_node_is_sound(left, fNodeSize)
+			|| !r5_node_is_sound(right, fNodeSize)
+			|| !r5_keys_end_at_length(left) || !r5_keys_end_at_length(right)
+			|| left->RightLink() != rightOffset
+			|| right->LeftLink() != leftOffset) {
+			continue;
+		}
+
+		const int32 used = key_align(sizeof(bplustree_node)
+				+ left->AllKeyLength() + right->AllKeyLength())
+			+ (left->NumKeys() + right->NumKeys())
+				* (sizeof(uint16) + sizeof(off_t));
+		paired = used <= (int32)fNodeSize / 2;
 	}
+	if (!paired)
+		return B_OK;
 
 	// A duplicate link stays valid when it moves: it points to its own
 	// node, not into the leaf.
@@ -2714,11 +2744,6 @@ BPlusTree::_MergeLeaf(Transaction& transaction, bplustree_node* leaf,
 	const uint16 rightKeys = right->NumKeys();
 	const uint16 leftLength = left->AllKeyLength();
 	const uint16 rightLength = right->AllKeyLength();
-	const int32 mergedUsed = key_align(sizeof(bplustree_node) + leftLength
-		+ rightLength) + (leftKeys + rightKeys) * (sizeof(uint16)
-			+ sizeof(off_t));
-	if (mergedUsed > (int32)fNodeSize / 2)
-		return B_OK;
 
 	uint8* buffer = (uint8*)malloc(fNodeSize);
 	if (buffer == NULL)
