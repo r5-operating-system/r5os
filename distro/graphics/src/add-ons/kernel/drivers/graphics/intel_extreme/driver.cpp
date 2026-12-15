@@ -491,19 +491,19 @@ init_driver(void)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// No render node unless the first device is in the GPU table and the
-	// settings say intel_kernel true and gpu_render true; "gpu false" is the
-	// opt-out, as on radeon_hd. Every Intel row is below release-supported,
-	// so both switches stay opt-in.
+	// No render node unless the first device is in the GPU table and
+	// intel_kernel and gpu_render are on; "gpu false" is the opt-out, as on
+	// radeon_hd. Both follow the device's row (r5_gpu_checks.h): on by
+	// default only for a release-supported row, and no Intel row is one
+	// yet, so both stay opt-in.
 	if (found > 0) {
 		const intel_gpu_device* device
 			= intel_gpu_find_device(gDeviceInfo[0]->pci->device_id);
 		void* settings = load_driver_settings("intel_extreme");
 		int optOut = settings != NULL
 			&& !get_driver_boolean_parameter(settings, "gpu", true, true);
-		bool kernel = settings != NULL
-			&& get_driver_boolean_parameter(settings, "intel_kernel", false,
-				true);
+		bool kernel = intel_gpu_switch(settings,
+			gDeviceInfo[0]->pci->device_id, "intel_kernel") != 0;
 		bool sensors = settings == NULL
 			|| get_driver_boolean_parameter(settings, "gpu_sensors", true,
 				true);
