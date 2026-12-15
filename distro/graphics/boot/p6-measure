@@ -12,7 +12,8 @@
 # (shadows and glass), a Terminal's output scrolling, the window resized
 # at its lower right corner, and resized from the left (the origin moves
 # every step: the spare image of #5570). With P6_EXTRA=1 (the X1) also
-# VulkanTeapot, GLTeapot and Godot G5, as stick 1's starts A and B. Then
+# Godot G5, as stick 1's starts A and B (VulkanTeapot and GLTeapot run in
+# the self-test there, which check judges before this). Then
 # the numbers of m13-measure (frame interval, compose and draw medians per
 # motion) and the checks of this start: which switches app_server read,
 # that their counters moved, the touch devices of #5577 and no I2C
@@ -377,13 +378,6 @@ while [ "$n" -lt 120 ] \
 	n=$((n + 2))
 done
 sleep 10
-
-if [ "${P6_EXTRA:-0}" = 1 ]; then
-	say "VulkanTeapot, 10 s"
-	timeout 60 VulkanTeapot --window --seconds 10 > "$dir/vulkanteapot.txt" 2>&1
-	say "GLTeapot window test"
-	timeout 180 r5-wsi-window-test.sh GLTeapot > "$dir/glteapot.txt" 2>&1
-fi
 
 open /boot/system/apps
 /boot/system/apps/Terminal /bin/sh -c \

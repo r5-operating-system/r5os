@@ -486,7 +486,7 @@ def check_perf1_boots(commit: str) -> None:
 # stick 2"): what "plant-m10-stick.sh p6" plants, and the starts boot-next
 # writes after it on each machine.
 P6_X1 = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
-         "gpu_present true", "gpu_opengl true", "intel_power true",
+         "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power true",
          "gpu_compositor true", "gpu_debug true"]
 P6_ON = ["gpu_debug true", "gpu_rect_compose true", "gpu_lean_barriers true",
          "gpu_draw_two_runs true", "gpu_share_wait_us 1000", "gpu_shadow_analytic true",
@@ -499,8 +499,8 @@ P6_STARTS = {
            P6_ON + ["gpu_page_flip false", "gpu_multi_scanout true", "gpu_p6_boot 3"],
            None],
     "x1": [P6_X1 + ["gpu_lock_split true", "gpu_sync_wake_exact true",
-                    "gpu_retire_priority 20", "gpu_compositor_scanout true",
-                    "gpu_p6_boot x1b"],
+                    "gpu_retire_priority 20", "gpu_app_server true",
+                    "gpu_compositor_scanout true", "gpu_p6_boot x1b"],
            None],
 }
 
@@ -512,8 +512,14 @@ def check_p6_boots(commit: str) -> None:
     data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
     (stage / "boot-next").write_bytes(data)
     plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
-    if "gpu_p6_boot 1" not in plant or "gpu_p6_boot\\ x1a" not in plant:
-        die("plant-m10-stick.sh p6 does not plant the starts 1 and x1a")
+    if "gpu_p6_boot 1" not in plant or "gpu_p6_boot\\ x1a" not in plant \
+            or '"$STAGE/intel_extreme"' not in plant:
+        die("plant-m10-stick.sh p6 does not plant the starts 1 and x1a "
+            "(radeon_hd and intel_extreme)")
+    # the X1's planted file holds every line of start x1a
+    for line in P6_PLANT["x1"]:
+        if line.replace(" ", "\\ ") not in plant:
+            die(f"plant-m10-stick.sh p6: intel_extreme has no '{line}'")
     for machine, starts in P6_STARTS.items():
         name = "intel_extreme" if machine == "x1" else "radeon_hd"
         script = ["#!/bin/sh", "set -u", f"T=/tmp/r5-pre-stick-p6-{machine}", "rm -rf $T",
@@ -526,10 +532,20 @@ def check_p6_boots(commit: str) -> None:
             script.append(f'sh "$D/boot-next" > /dev/null || echo "step {i} boot-next failed"')
             script.append(f'echo "== step {i}"')
             script.append(f"cat $T/us/kernel/drivers/{name} 2>/dev/null || echo '(none)'")
+        if machine == "hp":
+            # the HP's last boot-next writes the X1's first start
+            script.append('echo "== x1"')
+            script.append("cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'")
         run = stage / f"run-{machine}.sh"
         run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
         path = wsl(f"wslpath -u '{run}'").strip()
         out = wsl(f"sh '{path}'")
+        if machine == "hp":
+            out, x1 = out.split("== x1", 1)
+            got = [line for line in x1.strip().splitlines() if line]
+            if got != P6_PLANT["x1"]:
+                die(f"p6 hp: after the last start intel_extreme is {got}, "
+                    f"want {P6_PLANT['x1']}")
         blocks = out.split("== step ")[1:]
         if len(blocks) != len(starts) or "failed" in out:
             die(f"p6 boot-next sandbox ({machine}): {out}")

@@ -176,7 +176,10 @@ fi
 #   HP 3   as 2, with a scanout per screen (#5573, A3) instead of the page
 #          flip; boot-next asks for the second screen first. Then the
 #          file goes and boot-next powers off.
-#   X1 x1a the X1 desktop on ANV, the three core switches of #5578 off.
+#   X1 x1a the X1 desktop on ANV, the three core switches of #5578 off;
+#          written by the plant and again by the HP's last boot-next.
+#          boot-next first runs check (the self-test, Intel boot 8's
+#          checks), then p6-measure.
 #   X1 x1b the same with them on, and the compositor's scanout of #5567
 #          (A1, gpu_compositor_scanout). Both also run VulkanTeapot, GLTeapot and
 #          Godot G5 (as stick 1's A and B); use the touchpad before
@@ -227,6 +230,12 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 		if [ "$cur" = 1 ] && [ -f "$home/p6/1/hand-asked" ]; then
 			p6-measure hand "$home/p6/1"
 		elif [ ! -f "$home/p6/$cur/checks.txt" ]; then
+			if [ "$p6machine" = x1 ]; then
+				# the self-test, then Intel boot 8's checks (check)
+				echo "boot-next: start $cur: check waits for the self-test"
+				check > "$home/p6/$cur-check.txt" 2>&1
+				tail -n 3 "$home/p6/$cur-check.txt"
+			fi
 			echo "boot-next: start $cur: the load runs by itself, about"
 			echo "  $( [ "$p6machine" = x1 ] && echo 20 || echo 4) minutes; do not touch the mouse"
 			P6_EXTRA=$( [ "$p6machine" = x1 ] && echo 1 || echo 0 ) \
@@ -271,6 +280,7 @@ gpu_draw_spare_image true"
 intel_fence true
 intel_kernel true
 gpu_render true
+gpu_selftest true
 gpu_present true
 gpu_opengl true
 intel_power true
@@ -294,6 +304,7 @@ gpu_p6_boot x1a" ;;
 gpu_lock_split true
 gpu_sync_wake_exact true
 gpu_retire_priority 20
+gpu_app_server true
 gpu_compositor_scanout true
 gpu_p6_boot x1b" ;;
 	done) lines= ;;
@@ -309,6 +320,17 @@ gpu_p6_boot x1b" ;;
 		drv_rm "$p6file"
 		if [ -f "$p6file" ]; then
 			echo "FAIL p6: $p6file is still there"
+			exit 1
+		fi
+	fi
+	# The HP is done: the X1's first start is written now too, so the X1
+	# never starts without its settings file (stick 1's X1 start had none)
+	if [ "$p6machine" = hp ] && [ "$next" = done ]; then
+		x1file=$(dirname "$file")/intel_extreme
+		printf '%s\n' "$x1" "gpu_lock_split false" \
+			"gpu_sync_wake_exact false" "gpu_p6_boot x1a" | drv_put "$x1file"
+		if ! grep -q '^gpu_p6_boot x1a$' "$x1file" 2> /dev/null; then
+			echo "FAIL p6: $x1file does not hold the X1's start x1a"
 			exit 1
 		fi
 	fi
