@@ -49,9 +49,6 @@ int r5_drm_sync_file_check(int32_t syncFd);
  * no block, or it cannot be read now: then ask the kernel. */
 int r5_drm_fence_gone(int fd);
 
-/* 1 when this file's retired jobs passed sequence (no ioctl), else 0. */
-int r5_drm_fence_done(int fd, uint64_t sequence);
-
 /* The last sequence CS_SUBMIT returned on fd, for the sync files of
  * DMA_BUF_IOCTL_EXPORT_SYNC_FILE. Recorded by every front end. */
 void r5_drm_note_submit(int fd, uint64_t sequence);

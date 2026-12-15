@@ -1728,9 +1728,13 @@ r5_fence_try_wait(int fd, const uint32_t *handles, const uint64_t *points,
 }
 
 
-/* A WAIT_CS or a dependency on sequence: done when this file's own retired
- * jobs passed it. The ring retires in order, so that sequence is done for
- * every file. Not done yet: the kernel looks at the ring's fence. */
+/* A WAIT_CS or a dependency on sequence, both one of fd's own jobs: done
+ * when fd's retired jobs passed it. retired is the highest scheduler
+ * number of fd's own retired jobs, and fd's queue runs in order, so this
+ * holds only for fd's own numbers (K14). Another file's job can still be
+ * queued below it; such a number, from a syncobj, a sync file or a buffer's
+ * last job, always goes to the kernel (R5_GPU_FENCE_WAIT). Not done yet:
+ * the kernel looks as well. */
 static int
 r5_fence_sequence_done(int fd, uint64_t sequence)
 {
@@ -1741,13 +1745,6 @@ r5_fence_sequence_done(int fd, uint64_t sequence)
 		return 0;
 	R5_FENCE_FAST();
 	return 1;
-}
-
-
-int
-r5_drm_fence_done(int fd, uint64_t sequence)
-{
-	return r5_fence_sequence_done(fd, sequence);
 }
 
 
@@ -2180,10 +2177,11 @@ r5_ioctl_name(unsigned nr)
 
 /* Sync files (step I3a, reworked in step I3d). A sync file is a local fd
  * (as above) that stands for one ring sequence of one device: done when
- * the ring has retired it; 0 is done already. Ring sequences belong to
- * the device, not to one file, and the ring retires in order, so any file
- * of that device can wait for one (R5_GPU_FENCE_WAIT) or hang a syncobj
- * point on it (R5_GPU_SYNCOBJ_FENCE). device_key tells devices apart, so a
+ * its job has retired; 0 is done already. The numbers are the device's
+ * scheduler numbers, not one file's, so any file of that device can wait
+ * for one (R5_GPU_FENCE_WAIT) or hang a syncobj point on it
+ * (R5_GPU_SYNCOBJ_FENCE). The files' queues do not retire in one order
+ * (K14): only the kernel knows whether another file's number is done. device_key tells devices apart, so a
  * device fd number that was closed and reused for another device is seen.
  *
  * Both DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD and FD_TO_HANDLE (drm_syncobj.c of
@@ -2344,8 +2342,8 @@ r5_sync_file_wait(int deviceFd, uint64_t sequence, uint64_t key)
 	 * device: as EBADF below. */
 	if (key != 0 && r5_device_key(deviceFd) != key)
 		return 0;
-	if (r5_fence_sequence_done(deviceFd, sequence))
-		return 0;
+	/* The number may be another file's job (a syncobj point that file
+	 * set), so no shortcut through deviceFd's own retired jobs. */
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32_t)sizeof(fence);
 	fence.version = R5_GPU_SEQUENCE_VERSION;

@@ -968,11 +968,13 @@ test_device(int fd)
 		CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_WAIT, &wait) == 0);
 		CHECK(wait.timeout_ns >= 0 && wait.timeout_ns <= 1000000);
 		CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_BUSY, &busy) == 0 && busy.busy == 0);
-		/* Done now: the fence block answers without an ioctl. */
+		/* Done now: a buffer's last job may be another file's, which this
+		 * file's retired jobs say nothing about (K14), so the kernel
+		 * answers, not the fence block. */
 		mark = gLogCount;
 		wait.timeout_ns = 0;
 		CHECK(IOCTL(fd, DRM_IOCTL_I915_GEM_WAIT, &wait) == 0);
-		CHECK(count_ops(mark, fd, R5_GPU_FENCE_WAIT) == 0);
+		CHECK(count_ops(mark, fd, R5_GPU_FENCE_WAIT) == 1);
 
 		/* The same objects again: no new VA_MAP. A moved one is
 		 * mapped again at its new place. */

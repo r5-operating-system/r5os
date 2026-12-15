@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Graphics: a wait on another program's GPU work no longer ends early (review of K14 and P1)
+
+- **Problem 1 (#5565, K14):** the R5 DRM library answered a wait without the kernel when the number was at or below the file's own `retired`. Since K14 the numbers are the device's scheduler numbers and each file's queue runs on its own, so that shortcut is right only for the file's own jobs. A sync file can carry another file's job (a syncobj point that file set), and on Intel a buffer's last job can be another file's: `r5_sync_file_wait()` and `GEM_WAIT`, `GEM_BUSY` and `SET_DOMAIN` could report done while that job was still queued. Two comments still said the ring retires in order for every file.
+- **What changed:** the shortcut stays for `AMDGPU_WAIT_CS` and the dependency chunk of `CS`, which name the file's own jobs. The sync-file wait and the Intel buffer waits always ask the kernel (`R5_GPU_FENCE_WAIT`); `r5_drm_fence_done()` is gone. Both comments and `docs/GPU-ARCHITECTURE.md` ("Fence page") say which numbers the block can answer. The interface does not change. **libdrm-r5 changes: the package needs a rebuild.**
+- **Problem 2 (#5559, K13):** the framebuffer offset (`MC_VM_FB_OFFSET`) was cached in one static for every radeon_hd device. **What changed:** it is a field of the device (`radeon_info::r5FbOffset`), read on first use.
+- **Found by:** an independent review, confirmed by the lead.
+- **Tested:** `radeon_hd/r5_gpu.cpp`, `driver.cpp`, `device.cpp` and `gfx9_k12.cpp` compile with the cross compiler against the changed header; `r5_translate.c` and `r5_translate_i915.c` compile with the libdrm build flags (no new warnings). `test-r5-i915.sh`: PASS 4752 checks (the check that a finished buffer wait made no ioctl now expects one `FENCE_WAIT`). `test-r5-fence-page.sh`: ok. Not built, not booted.
+
 ## 2026-12-15 - Graphics: programs hand GPU work to a queue instead of waiting for the ring (performance round 1, K14)
 
 - **Problem:** `CS_SUBMIT` did all its waiting in the calling thread: up to 15 s for the job's dependencies and up to 100 ms for ring room, both with the GPU lock dropped and taken again. A program's render thread stopped there while the GPU still had work, and the sequence it returned was the vendor's ring number, given only at the ring write. Gemini's round 1 audit, row K14; the owner chose option B on 15 Dec 2026 (`docs/design/GPU-SUBMIT-QUEUE.md`, PR #5563).

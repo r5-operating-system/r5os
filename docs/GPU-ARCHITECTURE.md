@@ -211,7 +211,7 @@ A wait that is already decided needs no call. `R5_GPU_FENCE_PAGE` (`+ 34`, addit
 - `DRM_IOCTL_SYNCOBJ_QUERY` (the point).
 - `AMDGPU_WAIT_CS` and a dependency chunk of `CS` when the sequence is at or below the file's `retired`, the highest sequence of its own jobs that the kernel retired. A file's jobs reach the ring in order and the ring retires in order, so that sequence is done (interface 2: scheduler numbers of this file).
 
-Everything else goes to the kernel as before: a wait that would block, an error case (a handle that does not exist; without `FOR_SUBMIT` a point never submitted), a binary syncobj whose point caught up while a job that lists it is still live (the kernel decides that with the ring's fence), a WAIT_CS whose sequence is above `retired`, and every answer while the block says `GONE`.
+Everything else goes to the kernel as before: a wait that would block, an error case (a handle that does not exist; without `FOR_SUBMIT` a point never submitted), a binary syncobj whose point caught up while a job that lists it is still live (the kernel decides that with the ring's fence), a WAIT_CS whose sequence is above `retired`, every number that can be another file's job (a sync file's wait, and on Intel a buffer's last job for `GEM_WAIT`, `GEM_BUSY` and `SET_DOMAIN`: another file's queue can still hold a job below this file's `retired`), and every answer while the block says `GONE`.
 
 What the block holds, and who writes it:
 
