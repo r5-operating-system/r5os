@@ -97,7 +97,11 @@ jam -q -j"$jobs" -sHAIKU_REVISION="$rev" "$profile" "${extra[@]}"
 jam_exit=$?
 echo jam_exit=$jam_exit
 if [[ "$jam_exit" -eq 0 ]]; then
-	if ! "$WIN/scripts/install-mesa-packages.sh"; then
+	# The image this jam made: the profile names it. A jam with an extra
+	# target builds no image, so there is nothing to check.
+	if [[ ${#extra[@]} -ne 0 ]]; then
+		echo "mesa check skipped: jam target ${extra[*]}, no image built"
+	elif ! "$WIN/scripts/install-mesa-packages.sh" "$profile"; then
 		echo mesa_exit=1
 		exit 1
 	fi

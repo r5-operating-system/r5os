@@ -63,8 +63,8 @@ static void
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-read_settings(bool &hardwareCursor, bool &renderRing, bool &renderFence,
-	bool &renderKernel)
+read_settings(uint16 deviceID, bool& hardwareCursor, bool& renderRing,
+	bool& renderFence, bool& renderKernel)
 // SPDX-SnippetEnd
 {
 	hardwareCursor = false;
@@ -80,34 +80,35 @@ read_settings(bool &hardwareCursor, bool &renderRing, bool &renderFence,
 	if (settings != NULL) {
 		hardwareCursor = get_driver_boolean_parameter(settings,
 			"hardware_cursor", true, true);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		// intel_ring true keeps the render engine for the R5 GPU backend
-		// (docs/design/INTEL-GPU-PLAN.md, I1a): no legacy ring, so the
-		// accelerant offers no 2D and no overlay hooks. Off by default.
-		renderRing = get_driver_boolean_parameter(settings,
-			"intel_ring", false, true);
-		// intel_fence true (I1b) wakes the render engine and lands one
-		// fence (intel_gpu_fence.cpp); it needs the engine, so it turns
-		// intel_ring on with it. Off by default.
-		renderFence = get_driver_boolean_parameter(settings,
-			"intel_fence", false, true);
-		// intel_kernel true (I2b) keeps the engine running after that
-		// fence for the R5 GPU interface (intel_gpu_r5.cpp); it needs the
-		// fence, so it turns intel_fence on with it. The render node is
-		// published only when gpu_render is true as well (driver.cpp).
-		// Off by default.
-		renderKernel = get_driver_boolean_parameter(settings,
-			"intel_kernel", false, true);
-		if (renderKernel)
-			renderFence = true;
-		if (renderFence)
-			renderRing = true;
-// SPDX-SnippetEnd
 
 		unload_driver_settings(settings);
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The three switches follow the device's row (intel_gpu_switch,
+	// r5_gpu_checks.h): off unless named, as long as no Intel row is
+	// release-supported; "gpu false" turns them off.
+	// intel_ring true keeps the render engine for the R5 GPU backend
+	// (docs/design/INTEL-GPU-PLAN.md, I1a): no legacy ring, so the
+	// accelerant offers no 2D and no overlay hooks.
+	// intel_fence true (I1b) wakes the render engine and lands one fence
+	// (intel_gpu_fence.cpp); it needs the engine, so it turns intel_ring on
+	// with it. intel_kernel true (I2b) keeps the engine running after that
+	// fence for the R5 GPU interface (intel_gpu_r5.cpp); it needs the
+	// fence, so it turns intel_fence on with it. The render node is
+	// published only when gpu_render is true as well (driver.cpp).
+	settings = load_driver_settings("intel_extreme");
+	renderRing = intel_gpu_switch(settings, deviceID, "intel_ring") != 0;
+	renderFence = intel_gpu_switch(settings, deviceID, "intel_fence") != 0;
+	renderKernel = intel_gpu_switch(settings, deviceID, "intel_kernel") != 0;
+	if (settings != NULL)
+		unload_driver_settings(settings);
+	if (renderKernel)
+		renderFence = true;
+	if (renderFence)
+		renderRing = true;
+// SPDX-SnippetEnd
 }
 
 
@@ -759,7 +760,8 @@ intel_extreme_init(intel_info &info)
 	bool renderRing;
 	bool renderFence;
 	bool renderKernel;
-	read_settings(hardwareCursor, renderRing, renderFence, renderKernel);
+	read_settings(info.pci->device_id, hardwareCursor, renderRing,
+		renderFence, renderKernel);
 	info.legacy_ring = !renderRing;
 	info.render_gpu = NULL;
 // SPDX-SnippetEnd
