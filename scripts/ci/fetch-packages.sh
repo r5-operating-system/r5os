@@ -28,13 +28,23 @@ mkdir -p "$DL"
 # The HaikuPorts security updates pin-mesa-packages.sh fetches from
 # HaikuPorts "current" by hash (the pinned list names those versions, which
 # the build-packages repository does not have). Its fetch lines are read
-# from that script, so the list stays in one place.
+# from that script, so the list stays in one place. HaikuPorts drops an
+# old update when a newer one comes (openssl3 3.5.9-1 was gone on 15 Dec
+# 2026); the image's openssl build feature needs it, a compile without an
+# image profile does not, so a missing one is a warning here.
 fetch_haikuports_pkg() {
 	local name="$1" sha="$2"
-	if ! echo "$sha  $DL/$name" | sha256sum -c --status 2>/dev/null; then
-		curl -fsSL --retry 3 -o "$DL/$name" \
-			"https://eu.hpkg.haiku-os.org/haikuports/master/x86_64/current/packages/$name"
+	if echo "$sha  $DL/$name" | sha256sum -c --status 2>/dev/null; then
+		return 0
 	fi
+	if ! curl -fsSL --retry 3 -o "$DL/$name.tmp" \
+			"https://eu.hpkg.haiku-os.org/haikuports/master/x86_64/current/packages/$name"; then
+		rm -f "$DL/$name.tmp"
+		echo "::warning title=compile check::$name is no longer on HaikuPorts" \
+			"(pinned in scripts/pin-mesa-packages.sh); not fetched"
+		return 0
+	fi
+	mv -f "$DL/$name.tmp" "$DL/$name"
 	echo "$sha  $DL/$name" | sha256sum -c --status
 }
 while read -r _ name sha; do
