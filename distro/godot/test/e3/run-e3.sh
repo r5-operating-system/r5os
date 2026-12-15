@@ -31,6 +31,16 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 EDITOR="${EDITOR:-$HERE/../godot.r5.editor.x86_64}"
 TEMPLATE="${TEMPLATE:-$HERE/../godot.r5.template_debug.x86_64}"
 say() { echo "$1"; echo "$1" > /dev/dprintf; }
+# Where this script and the editor stand, and the folders the editor and
+# the game use, with owners and modes.
+state() { # <when>
+	local data
+	data="$(finddir B_USER_DATA_DIRECTORY 2>/dev/null)"
+	say "godot-e3: state $1: cwd $(pwd) $(ls -ld "$(pwd)" 2>&1)"
+	for d in "${TMPDIR:-/tmp}" "$data" "$data/godot" "$data/godot/app_userdata" "$data/godot/app_userdata/"*; do
+		[ -n "$d" ] && say "godot-e3: state $1: $(ls -ld "$d" 2>&1)"
+	done
+}
 say_lines() { while IFS= read -r line; do say "$line"; done <<<"$1"; }
 failed=0
 fail() { say "godot-e3: FAIL $1"; failed=1; }
@@ -229,6 +239,12 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 	open "$LINK"
 	if wait_for 'roster 2>/dev/null | grep -qF "$SIG"' 30; then
 		ok "$2 running as $SIG"
+		# Haiku's ps: team, id, threads, gid, uid. The game should run as
+		# the account that opened it.
+		ps 2>/dev/null | grep -F "E3 Game" | grep -v grep | while IFS= read -r line; do
+			say "godot-e3: $2 game ps: $line"
+		done
+		say "godot-e3: $2 this script's uid $(id -u)"
 	else
 		fail "$2 not in roster as $SIG"
 	fi
@@ -243,6 +259,7 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 		fail "$2 the game wrote no line"
 	fi
 	wait_for '! roster 2>/dev/null | grep -qF "$SIG"' 30 || fail "$2 game did not quit"
+	state "after the $2 game"
 
 	if pkgman_step "$2" uninstall e3_game; then
 		ok "$2 pkgman uninstall"
@@ -267,6 +284,29 @@ if [ -e "$APP" ]; then
 	pkgman_step leftover uninstall e3_game
 fi
 
+# Both exports first, before any installed game has run: the third run on
+# 15 Dec 2026 (8158c39) exported the embedded package after two games had
+# run, and the editor could not enter its folders (chdir() back to its
+# working folder failed, so every change_dir() failed). The late export at
+# the end repeats it after the games, with the state logged around it.
+exported_r5=0
+exported_embed=0
+state "before the exports"
+if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-r5.hpkg")"; then
+	say_lines "$out"
+	exported_r5=1
+else
+	say_lines "$out"
+	fail "r5 export"
+fi
+if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-embed.hpkg" embed)"; then
+	say_lines "$out"
+	exported_embed=1
+else
+	say_lines "$out"
+	fail "embed export"
+fi
+
 if [ -f "$HERE/e3-host.hpkg" ]; then
 	check_package "$HERE/e3-host.hpkg" host
 	install_and_run "$HERE/e3-host.hpkg" host beside
@@ -274,8 +314,7 @@ else
 	say "godot-e3: no e3-host.hpkg, host package skipped"
 fi
 
-if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-r5.hpkg")"; then
-	say_lines "$out"
+if [ "$exported_r5" = 1 ]; then
 	check_package "$OUT/e3-r5.hpkg" r5
 	if [ -f "$HERE/e3-host.hpkg" ]; then
 		# The same project gives the same files (times aside).
@@ -288,19 +327,23 @@ if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-r5.hpkg")"; t
 		fi
 	fi
 	install_and_run "$OUT/e3-r5.hpkg" r5 beside
-else
-	say_lines "$out"
-	fail "r5 export"
 fi
 
-if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-embed.hpkg" embed)"; then
-	say_lines "$out"
+if [ "$exported_embed" = 1 ]; then
 	check_package "$OUT/e3-embed.hpkg" embed
 	install_and_run "$OUT/e3-embed.hpkg" embed embedded
+fi
+
+# The same export again, after the games ran.
+state "before the late export"
+if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-late.hpkg" embed)"; then
+	say_lines "$out"
+	ok "late export after the games ran"
 else
 	say_lines "$out"
-	fail "embed export"
+	fail "late export after the games ran"
 fi
+state "after the late export"
 
 [ "$used_helper" = 1 ] && as_root quit -
 [ "$failed" = 0 ] && say "godot-e3: done ok" || say "godot-e3: done failed"

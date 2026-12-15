@@ -15,10 +15,25 @@ OUT="$3"
 EMBED=false
 [ "${4:-}" = embed ] && EMBED=true
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Absolute paths: the editor runs from the project copy.
+absolute() { case "$1" in /*) echo "$1" ;; *) echo "$(pwd)/$1" ;; esac; }
+EDITOR="$(absolute "$EDITOR")"
+TEMPLATE="$(absolute "$TEMPLATE")"
+OUT="$(absolute "$OUT")"
 
 WORK="${TMPDIR:-/tmp}/godot-e3-export-$$"
 rm -rf "$WORK"
-cp -r "$HERE/project" "$WORK"
+if ! cp -r "$HERE/project" "$WORK"; then
+	echo "godot-e3: export FAIL cannot copy the project to $WORK ($(ls -ld "$(dirname "$WORK")" 2>&1))"
+	exit 1
+fi
+# The editor goes back to its working folder after every change_dir()
+# (DirAccessUnix); one it cannot enter fails them all. Log it, and run the
+# editor from the project copy.
+if ! cd "$(pwd)" 2>/dev/null; then
+	echo "godot-e3: export note: the working folder $(pwd) cannot be entered"
+fi
+cd "$WORK" || exit 1
 sed -e "s|@TEMPLATE@|$TEMPLATE|g" -e "s|@EMBED@|$EMBED|g" \
 	"$HERE/export_presets.cfg.in" >"$WORK/export_presets.cfg"
 rm -f "$OUT"
