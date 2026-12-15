@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Graphics: the R5 DRM library is built as a release (libdrm 2.4.134-3, #5547)
+
+- **Problem:** GPU performance audit round 1, finding D1: `distro/mesa/build-libdrm.sh` ran `meson setup` without a build type, so meson's default made the R5 DRM library a debug build, at `-O0` with asserts. Every Vulkan and OpenGL call that reaches the kernel goes through it.
+- **What changed:** `-Dbuildtype=release -Db_ndebug=true`. libdrm goes to `2.4.134-3` in `build-gpu-packages.py`, `packages.sha256` (`SHA256-AFTER-BUILD`), `install-mesa-packages.sh`, `check-egl-vendor.py`, `pin-haikuports-list.sh` and `distro/gpu/COMPAT`; `pin-mesa-packages.sh` also removes `-2`. The checks after the build still hold: the i915 string is a log message in `r5_translate_i915.c`, not an assert, and `r5_drm_render_node` is an exported symbol.
+- **Tested:** `bash -n` and `py_compile` of the changed scripts. Not built: the lead rebuilds libdrm and the image.
+
 ## 2026-12-15 - GLTeapot: full frame rate by default (#5547)
 
 - **Problem:** GLTeapot showed 59 fps on both test laptops. Its "Limit FPS to refresh rate" was on by default and waits with `BScreen::WaitForRetrace()` after every frame; since radeon_hd got a real retrace semaphore (4d81d5b61d) that wait holds on AMD too, where it used to return at once (about 2000 fps).
