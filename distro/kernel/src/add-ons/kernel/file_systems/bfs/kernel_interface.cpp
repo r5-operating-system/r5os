@@ -646,15 +646,30 @@ bfs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* file,
 		RETURN_ERROR(B_BAD_VALUE);
 
 	status = tree->Find((uint8*)file, (uint16)strlen(file), _vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A removed directory that is still in use (someone's working directory,
+	// an open descriptor, a ".." walk of the VFS) can still be looked into,
+	// but what is found there is not cached: bfs_remove_dir() has already
+	// taken its entries out of the cache, and nothing would take them out
+	// again. Once its inode is freed, the next directory created in its
+	// block gets its ID, and would get the cached "..", the parent of the
+	// removed directory, and getcwd() would fail in it (#5539).
+	// Inode::Remove() marks the inode deleted while it is write locked, so
+	// with our read lock the flag can't change under us.
+	const bool cacheEntry = !directory->IsDeleted();
 	if (status != B_OK) {
 		//PRINT(("bfs_walk() could not find %lld:\"%s\": %s\n", directory->BlockNumber(), file, strerror(status)));
-		if (status == B_ENTRY_NOT_FOUND)
+		if (status == B_ENTRY_NOT_FOUND && cacheEntry)
 			entry_cache_add_missing(volume->ID(), directory->ID(), file);
 
 		return status;
 	}
 
-	entry_cache_add(volume->ID(), directory->ID(), file, *_vnodeID);
+	if (cacheEntry)
+		entry_cache_add(volume->ID(), directory->ID(), file, *_vnodeID);
+	// SPDX-SnippetEnd
 
 	locker.Unlock();
 
@@ -1371,6 +1386,13 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 			return status;
 
 		entry_cache_remove(volume->ID(), newDirectory->ID(), newName);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// as in bfs_remove_dir(): the replaced directory's ".." goes too
+		if (other->IsDirectory())
+			entry_cache_remove(volume->ID(), clobber, "..");
+		// SPDX-SnippetEnd
 
 		notify_entry_removed(volume->ID(), newDirectory->ID(), newName,
 			clobber);
@@ -1753,17 +1775,27 @@ bfs_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	off_t id;
 	status = Inode::Create(transaction, directory, name,
 		S_DIRECTORY | (mode & S_IUMSK), 0, 0, NULL, &id);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (status == B_OK) {
 		put_vnode(volume->FSVolume(), id);
 
 		entry_cache_add(volume->ID(), directory->ID(), name, id);
+		// The new directory's ID is the block of its inode, which may have
+		// been a removed directory's before. Whatever the cache still
+		// knows as that directory's ".." is replaced (#5539).
+		entry_cache_add(volume->ID(), id, "..", directory->ID());
 
 		status = transaction.Done();
 		if (status == B_OK)
 			notify_entry_created(volume->ID(), directory->ID(), name, id);
-		else
+		else {
 			entry_cache_remove(volume->ID(), directory->ID(), name);
+			entry_cache_remove(volume->ID(), id, "..");
+		}
 	}
+	// SPDX-SnippetEnd
 
 	return status;
 }
