@@ -1325,12 +1325,37 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	if (oldDirectory != newDirectory) {
 		ino_t parent = newDirectory->ID();
 		ino_t root = volume->RootNode()->ID();
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// Damaged parent fields can lead in a circle that never meets the
+		// root. A real way up never meets a folder twice: remember one
+		// folder and look for it again, moving it on after 1, 2, 4, ...
+		// steps (Brent), which finds any circle without extra reads.
+		ino_t r5Saved = -1;
+		off_t r5Steps = 0;
+		off_t r5Power = 1;
+		// SPDX-SnippetEnd
 
 		while (true) {
 			if (parent == id)
 				return B_BAD_VALUE;
 			else if (parent == root || parent == oldDirectory->ID())
 				break;
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			if (parent == r5Saved) {
+				FATAL(("rename: the parent folders above inode %" B_PRIdINO
+					" lead in a circle\n", newDirectory->ID()));
+				return B_BAD_DATA;
+			}
+			if (++r5Steps == r5Power) {
+				r5Saved = parent;
+				r5Power *= 2;
+				r5Steps = 0;
+			}
+			// SPDX-SnippetEnd
 
 			Vnode vnode(volume, parent);
 			Inode* parentNode;

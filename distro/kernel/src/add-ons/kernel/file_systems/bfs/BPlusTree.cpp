@@ -703,11 +703,19 @@ CachedNode::Allocate(Transaction& transaction, bplustree_node** _node,
 	// a list is never used: it is dropped (its nodes stay unused, which
 	// Validate() only logs), and the tree grows instead. The cost is a
 	// little disk space in a folder or index that BeOS may have written.
+	// A link outside the tree is dropped as well; a read that fails for
+	// another reason (memory, I/O) keeps the list for a later try.
 	off_t r5FreeNode = fTree->fHeader.FreeNode();
 	bool r5Unmarked = false;
 	if (r5FreeNode != BPLUSTREE_NULL) {
-		r5Unmarked = SetTo(r5FreeNode, false) == NULL
-			|| fNode->OverflowLink() != BPLUSTREE_FREE;
+		const bplustree_node* r5Node;
+		status = SetTo(r5FreeNode, &r5Node, false);
+		if (status == B_BAD_VALUE)
+			r5Unmarked = true;
+		else if (status != B_OK)
+			return status;
+		else
+			r5Unmarked = r5Node->OverflowLink() != BPLUSTREE_FREE;
 	}
 	Unset();
 	if (r5Unmarked) {
@@ -2242,6 +2250,8 @@ BPlusTree::_RemoveDuplicate(Transaction& transaction,
 		// its neighbours. Check them before anything changes: callers that
 		// ignore an index error (Inode::RemoveAttribute()) would otherwise
 		// commit a chain that is half changed.
+		// A neighbour must hold at least one value (an empty one would put
+		// a link to nothing into the leaf) and link back to this node.
 		if (arrayCount == 1 && array->ValueAt(0) == value) {
 			const off_t r5Links[2] = { duplicate->LeftLink(),
 				duplicate->RightLink() };
@@ -2250,12 +2260,15 @@ BPlusTree::_RemoveDuplicate(Transaction& transaction,
 					continue;
 				CachedNode r5Cached(this);
 				const bplustree_node* r5Node = r5Links[i] == duplicateOffset
+						|| r5Links[i] == r5Links[1 - i]
 					? NULL : r5Cached.SetTo(r5Links[i], false);
 				if (r5Node == NULL || r5_duplicate_count(r5Node,
 						bplustree_node::MakeLink(BPLUSTREE_DUPLICATE_NODE,
-							r5Links[i]), fNodeSize) < 0) {
-					FATAL(("_RemoveDuplicate: invalid duplicate node %"
-						B_PRIdOFF " next to %" B_PRIdOFF ", inode %" B_PRIdINO
+							r5Links[i]), fNodeSize) < 1
+					|| (i == 0 ? r5Node->RightLink() : r5Node->LeftLink())
+						!= duplicateOffset) {
+					FATAL(("_RemoveDuplicate: bad duplicate neighbour %"
+						B_PRIdOFF " of %" B_PRIdOFF ", inode %" B_PRIdINO
 						"\n", r5Links[i], duplicateOffset, fStream->ID()));
 					return B_BAD_DATA;
 				}

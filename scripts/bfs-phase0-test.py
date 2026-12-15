@@ -407,23 +407,35 @@ def break_disk_b(disk):
         bfs.write(bfs.disk_offset(thin.block, thin_leaf["offset"]
                                   + thin_leaf["values_at"] + 8 * i),
                   struct.pack("<q", thin.root))
-    # phase0_dr "x": a chain of two duplicate nodes. The first keeps one
-    # value, the second claims 0x100000001 (1 when cut to 32 bits).
+    # phase0_dr "x" and "y": chains of two duplicate nodes. The first keeps
+    # one value, the second claims 0x100000001 (1 when cut to 32 bits) or
+    # 0 (an empty neighbour).
     drs = index_tree(bfs, "phase0_dr")
-    dr_link = drs.value(b"x")
-    if (dr_link >> 62) & 3 != 2:
-        raise SystemExit("phase0_dr x is not a duplicate node chain")
-    dr_first = dr_link & 0x3FFFFFFFFFFFFC00
-    dr_second = drs.node(dr_first)["right"]
-    if drs.node(dr_first)["left"] != BPLUSTREE_NULL \
-            or dr_second == BPLUSTREE_NULL:
-        raise SystemExit("phase0_dr x is not a chain of two nodes")
-    bfs.write(bfs.disk_offset(drs.block, dr_first + 16), struct.pack("<q", 1))
-    dr_value = struct.unpack("<q", bfs.read(
-        bfs.disk_offset(drs.block, dr_first + 24), 8))[0]
-    bfs.write(bfs.disk_offset(drs.block, dr_second + 16),
-              struct.pack("<q", 0x100000001))
-    dr_name = inode_name(bfs, dr_value)
+    dr_names = []
+    dr_nodes = {}
+    for key, bad_count in ((b"x", 0x100000001), (b"y", 0)):
+        dr_link = drs.value(key)
+        if (dr_link >> 62) & 3 != 2:
+            raise SystemExit("phase0_dr %s is not a duplicate node chain" % key)
+        dr_first = dr_link & 0x3FFFFFFFFFFFFC00
+        dr_second = drs.node(dr_first)["right"]
+        if drs.node(dr_first)["left"] != BPLUSTREE_NULL \
+                or dr_second == BPLUSTREE_NULL:
+            raise SystemExit("phase0_dr %s is not a chain of two nodes" % key)
+        bfs.write(bfs.disk_offset(drs.block, dr_first + 16),
+                  struct.pack("<q", 1))
+        dr_value = struct.unpack("<q", bfs.read(
+            bfs.disk_offset(drs.block, dr_first + 24), 8))[0]
+        bfs.write(bfs.disk_offset(drs.block, dr_second + 16),
+                  struct.pack("<q", bad_count))
+        dr_names.append(inode_name(bfs, dr_value))
+        dr_nodes[key.decode()] = (dr_first, dr_second)
+    # pa and pb name each other as parent (bfs_inode.parent, offset 44).
+    pa, pb = lookup(bfs, "pa"), lookup(bfs, "pb")
+    mask = (1 << bfs.ag_shift) - 1
+    for block, other in ((pa, pb), (pb, pa)):
+        bfs.write((block << bfs.block_shift) + 44, struct.pack(
+            "<iHH", other >> bfs.ag_shift, other & mask, 1))
     # Not cleanly unmounted: the super block's flags say dirty.
     bfs.write(512 + 84, struct.pack("<I", 0x44495254))
     print("B: big leaf at %d links back to the second; phase0_n root's first "
@@ -431,16 +443,19 @@ def break_disk_b(disk):
           "at %d claims %d values; deep's free list starts at live leaf %d; "
           "badkey key %d of %d runs past its node; phase0_tag's free list "
           "starts at t0's duplicate node %d; thin's leaf %d leads back to "
-          "the root; phase0_dr x: %d holds one value (%s), %d claims "
-          "0x100000001"
+          "the root; phase0_dr x and y (first node, second node): %s, "
+          "values of %s; pa (%d) and pb (%d) name each other as parent"
           % (leaf["offset"], at, count, live, (badkey_count - 1) >> 1,
-             badkey_count, second, thin_leaf["offset"], dr_first, dr_name,
-             dr_second))
-    keep = {"t0's second duplicate node": node_bytes(tags, second),
-            "phase0_dr's first duplicate node": node_bytes(drs, dr_first),
-            "phase0_dr's second duplicate node": node_bytes(drs, dr_second)}
+             badkey_count, second, thin_leaf["offset"], dr_nodes, dr_names,
+             pa, pb))
+    keep = {"t0's second duplicate node": node_bytes(tags, second)}
+    for key, (first, second_node) in dr_nodes.items():
+        keep["phase0_dr %s's first duplicate node" % key] = node_bytes(
+            drs, first)
+        keep["phase0_dr %s's second duplicate node" % key] = node_bytes(
+            drs, second_node)
     bfs.file.close()
-    return {"keep": keep, "dupname": dr_name}
+    return {"keep": keep, "dupname": "\n".join(dr_names)}
 
 
 def rename_inode(bfs, block, old, new):
@@ -867,7 +882,7 @@ def main():
                             "%s name: %s" % (case, line))
     # unlinked-open (what a query finds while the file is open) is printed
     # only: a query may skip a node that has no path any more.
-    for line in ("dupr 140", "unlinked-check errors 0",
+    for line in ("dupr 140 140", "unlinked-check errors 0",
                  "unlinked-closed errors 0", "unlinked-query 0"):
         if line not in lines:
             failures.append("boot 1: no \"%s\"" % line)
@@ -958,9 +973,16 @@ def main():
             or not cycle[0][5].isdigit() or int(cycle[0][5]) < 1:
         failures.append("boot 2: moving thin did not fail at once on its "
                         "circle: %s" % cycle)
+    parents = [line.split() for line in lines
+               if line.startswith("b-parents-mv ")]
+    if not parents or len(parents[0]) != 6 or parents[0][1] == "0" \
+            or not parents[0][3].isdigit() or int(parents[0][3]) > 30 \
+            or not parents[0][5].isdigit() or int(parents[0][5]) < 1:
+        failures.append("boot 2: a move into a folder whose parents lead "
+                        "in a circle did not stop: %s" % parents)
     refused = [line.split()[1] for line in lines
                if line.startswith("b-dup-refused ")]
-    if not refused or not refused[0].isdigit() or int(refused[0]) < 1:
+    if not refused or not refused[0].isdigit() or int(refused[0]) < 2:
         failures.append("boot 2: the bad duplicate count was not refused: %s"
                         % refused)
     bfs = Bfs(disk_b)

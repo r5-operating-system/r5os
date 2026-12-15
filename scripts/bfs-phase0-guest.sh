@@ -104,18 +104,21 @@ if [ "$MODE" = fill ]; then
 	step mkindex-note $?
 	addattr -t string note hello $MA/phase0_small
 	step small-attr $?
-	# For disk B: 140 files with the same indexed value, a chain of two
-	# duplicate nodes whose counts the host breaks.
+	# For disk B: two values with 140 files each, two chains of two
+	# duplicate nodes whose counts the host breaks; and two folders whose
+	# parent fields the host points at each other.
 	mkindex -d $MA -t string phase0_dr
 	step mkindex-dr $?
-	mkdir $MA/dupr
+	mkdir $MA/dupr $MA/pa $MA/pb
 	i=0
 	while [ $i -lt 140 ]; do
 		: > $MA/dupr/r$i
 		addattr -t string phase0_dr x $MA/dupr/r$i
+		: > $MA/dupr/s$i
+		addattr -t string phase0_dr y $MA/dupr/s$i
 		i=$((i + 1))
 	done
-	say "dupr $(query $MA 'phase0_dr==x' | wc -l)"
+	say "dupr $(query $MA 'phase0_dr==x' | wc -l) $(query $MA 'phase0_dr==y' | wc -l)"
 
 	# 2000 files: a B+tree of several levels in big and in the indices.
 	i=0
@@ -437,15 +440,28 @@ if [ "$MODE" = broken ]; then
 	sleep 3
 	say "b-cycle-mv $result seconds $((t1 - t0)) circles $(( $(grep -c 'links in a circle' $SYSLOG) - circles ))"
 	say "b-cycle-stays $(ls -d $MB/thin 2> /dev/null | wc -l) $(ls $MB/cycdest | wc -l)"
-	# The host gave the first duplicate node of phase0_dr "x" one value and
-	# the second a count of 0x100000001. Removing that value empties the
-	# first node, which reads the second's count: refused, chain unchanged.
+	# The host gave the first duplicate node of phase0_dr "x" and "y" one
+	# value each, and the second a count of 0x100000001 ("x") or 0 ("y").
+	# Removing that value empties the first node, which reads the second:
+	# refused, both chains unchanged.
 	say "b-step dup-count"
-	bad=$(grep -c "invalid duplicate node" $SYSLOG)
-	rmattr phase0_dr "$MB/dupr/$(cat $HERE/bfs0-dupname)"
-	say "b-dup-rmattr $?"
+	bad=$(grep -c "bad duplicate neighbour" $SYSLOG)
+	while read -r name; do
+		rmattr phase0_dr "$MB/dupr/$name"
+	done < $HERE/bfs0-dupname
 	sleep 3
-	say "b-dup-refused $(( $(grep -c 'invalid duplicate node' $SYSLOG) - bad ))"
+	say "b-dup-refused $(( $(grep -c 'bad duplicate neighbour' $SYSLOG) - bad ))"
+	# pa and pb name each other as parent: moving a file into pa walks up
+	# from it and must stop.
+	say "b-step parents"
+	circles=$(grep -c "parent folders above inode" $SYSLOG)
+	: > $MB/parent-move
+	t0=$(date +%s)
+	mv $MB/parent-move $MB/pa/ > /dev/null 2>&1
+	result=$?
+	t1=$(date +%s)
+	sleep 3
+	say "b-parents-mv $result seconds $((t1 - t0)) circles $(( $(grep -c 'parent folders above inode' $SYSLOG) - circles ))"
 	say "b-step check"
 	check b-check -c $MB
 	unmount $MB
