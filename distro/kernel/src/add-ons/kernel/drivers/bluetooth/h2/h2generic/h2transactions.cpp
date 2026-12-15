@@ -105,13 +105,9 @@ event_complete(void* cookie, status_t status, void* data, size_t actual_len)
 		size_t size;
 		const uint8* events = h2_command_events(bdev, (const uint8*)data,
 			actual_len, &size);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// What Linux drops for a MediaTek radio (h2mediatek.h).
 		if (size != 0 && mediatek_filtered_event(bdev, events, size))
 			size = 0;
-		// SPDX-SnippetEnd
 		if (size != 0) {
 			// Step 7c: a voice link that comes or goes (only with bt_voice;
 			// it only reads the bytes).
