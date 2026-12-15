@@ -72,7 +72,7 @@ jobs:
       # Only the plan's own files first: a pull request that changes nothing
       # that is compiled is done after the next step.
       - name: Check out the compile check
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
@@ -149,7 +149,7 @@ jobs:
       - name: Restore the cross compiler
         id: toolchain
         if: steps.plan.outputs.kind != 'skip'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TC }}
           key: r5-toolchain-x86_64-${{ env.BUILDTOOLS_COMMIT }}-${{ hashFiles('haiku/build/scripts/build_cross_tools_gcc4') }}-ubuntu-24.04
@@ -163,7 +163,7 @@ jobs:
       # below fails.
       - name: Save the cross compiler
         if: steps.toolchain-build.outcome == 'success'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TC }}
           key: ${{ steps.toolchain.outputs.cache-primary-key }}
@@ -171,7 +171,7 @@ jobs:
       - name: Restore the downloaded packages
         id: downloads
         if: steps.plan.outputs.kind != 'skip'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             haiku/generated.x86_64/download
@@ -184,7 +184,7 @@ jobs:
       - name: Restore AMD Display Core
         id: dc
         if: steps.plan.outputs.kind != 'skip'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/src/linux-7.2.11
           key: r5-linux-dc-${{ hashFiles('distro/display/amd/fetch-dc.sh') }}
@@ -196,7 +196,7 @@ jobs:
 
       - name: Save AMD Display Core
         if: steps.dc-fetch.outcome == 'success'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/src/linux-7.2.11
           key: ${{ steps.dc.outputs.cache-primary-key }}
@@ -204,7 +204,7 @@ jobs:
       - name: Restore main's ccache
         id: ccache-main
         if: steps.plan.outputs.kind != 'skip'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
           key: r5-ccache-x86_64-main-${{ github.sha }}
@@ -217,7 +217,7 @@ jobs:
       - name: Restore this pull request's ccache entries
         id: ccache-pr
         if: steps.plan.outputs.kind != 'skip' && github.event_name == 'pull_request'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache-pr
           key: r5-ccache-x86_64-pr${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -306,14 +306,14 @@ jobs:
 
       - name: Save this pull request's ccache entries
         if: always() && steps.prepare.outcome == 'success' && github.event_name == 'pull_request'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache-pr-out
           key: ${{ steps.ccache-pr.outputs.cache-primary-key }}
 
       - name: Save main's ccache
         if: always() && steps.prepare.outcome == 'success' && github.event_name != 'pull_request'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache-main.outputs.cache-primary-key }}
@@ -325,7 +325,7 @@ jobs:
           always() && steps.prepare.outcome == 'success'
           && steps.downloads.outputs.cache-hit != 'true'
           && (github.event_name != 'pull_request' || steps.downloads.outputs.cache-matched-key == '')
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             haiku/generated.x86_64/download
