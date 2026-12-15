@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Build: the compile check also checks what pinned packages require
+
+- **Problem:** openssl3 3.5.10-1 (#5554) requires ca_root_certificates >= 2026_10_20, and the HaikuPorts list had 2026_07_16. Only the image build found it, in the package solver, after the merge (fixed by #5557). The compile check builds no image.
+- **What changed:** `scripts/check-package-requires.py` reads the requires of every package R5 pins by sha256: the `fetch_haikuports_pkg` lines of `pin-mesa-packages.sh`, the image lines of `distro/packages/packages.sha256`, and r5servo. It reads them from the package files, fetched by hash through `r5-packages.sh`. It checks them against the HaikuPorts list after `pin-haikuports-list.sh` (run on a copy), with the provides of Haiku's repository file for that list, and against R5's own haiku version. The compile check runs it after the compile; it needs no image and takes about 10 s with the packages cached. The `.hpkg` and `.hpkr` format comes from `haiku/docs/develop/packages/FileFormat.rst`.
+- **Limits:** a list package that R5 pins to another version than the repository file has (and does not pin by file) is known by name and version only. A `lib:` or `cmd:` requirement without a known provider is a note, not a failure (openssh's cmd:login and cmd:passwd come from Haiku). `provides.compatible` is not used, so the check can miss a too-new library but not report a false one. zstd_bin is pinned but not in the image; it needs lib:liblz4 and liblzma 5.8.4, which the list lacks, and that is a note.
+- **Tested:** on Windows with Git Bash, on main at 4ef1ac5b6e (with #5554, without #5557): fails with "openssl3-3.5.10-1-x86_64.hpkg needs ca_root_certificates >= 2026_10_20, and the list has ca_root_certificates 2026_07_16-1". With #5557's pin applied on top: "every requirement is met", exit 0. 31 pinned packages, 269 list packages. Not yet run in GitHub's compile check: this pull request's own run shows it, red until #5557 is merged.
+
 ## 2026-12-15 - Build: GitHub compiles every pull request (compile check, step 1)
 
 - **Problem:** sessions compiled on the owner's PC in the one shared WSL tree, under one lock; that lock was the bottleneck. A session could not learn whether its change builds without it.
