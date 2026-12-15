@@ -541,16 +541,17 @@ PowerPolicy::Tick()
 	bool held = _DisplayHeld();
 	{
 		BAutolock _(fLock);
-		// A display hold of the person on screen counts as input: the
-		// display stays on, comes on again if the timer had turned it
-		// off, and the display-off time starts again when the hold ends
-		// (docs/design/KEEP-SCREEN-ON.md). B_HOLD_SYSTEM_AWAKE is for the
-		// sleep timer, which comes with docs/POWER.md step 4.
+		// A display hold of the person on screen stops the display-off
+		// timer, which starts again when the hold ends. It does not turn
+		// a display that is already off on again: only input does (owner,
+		// 15 Dec 2026, docs/design/KEEP-SCREEN-ON.md). B_HOLD_SYSTEM_AWAKE
+		// is for the sleep timer, which comes with docs/POWER.md step 4.
 		bigtime_t now = system_time();
 		if (held)
 			fLastHeld = now;
-		if (fLastHeld > 0 && now - fLastHeld < idle)
-			idle = now - fLastHeld;
+		bigtime_t heldIdle = idle;
+		if (fLastHeld > 0 && now - fLastHeld < heldIdle)
+			heldIdle = now - fLastHeld;
 		int32 minutes = fSettings.GetInt32(
 			fOnAC ? R5_POWER_DISPLAY_AC : R5_POWER_DISPLAY_BATTERY, 0);
 		if (fDisplayOffByTimer) {
@@ -559,7 +560,7 @@ PowerPolicy::Tick()
 				turnOn = !fDisplayOffByLid;
 			}
 		} else if (minutes > 0 && !fDisplayOffByLid
-			&& idle >= (bigtime_t)minutes * 60000000LL) {
+			&& heldIdle >= (bigtime_t)minutes * 60000000LL) {
 			fDisplayOffByTimer = true;
 			turnOff = true;
 		}

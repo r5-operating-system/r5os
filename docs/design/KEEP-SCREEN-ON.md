@@ -196,6 +196,10 @@ Options for the owner (can be combined):
    in the Deskbar.
 3. `B_HOLD_SYSTEM_AWAKE` is in the first version.
 4. MediaPlayer holds while a video plays, in the same change.
+5. A hold taken while the display is already off does not turn it on; it
+   only stops the timer. The display comes back with input, as always (the
+   person pressing Play is input too). A screen saver that already runs
+   stays until input, too.
 
 ## How it is built
 
@@ -273,7 +277,9 @@ export them after the build (`scripts/catalogs.py export`).
 5. **Display off** (optional; QEMU's display may not turn off): with the lock
    open, set Power › "Turn off the display after" to 1 minute. Without a hold
    the syslog shows `power_daemon: idle, turning the display off` after a
-   minute without input; with `powerhold display 0 &` it does not.
+   minute without input; with `powerhold display 0 &` it does not. Start
+   `powerhold display 0 &` from an SSH shell while the display is off: it
+   stays off until a key or the mouse (decision 5).
 
 Not tested by this: fast user switching (the hold of a hidden person must not
 count; it follows from the session file and the uid on screen), and the
