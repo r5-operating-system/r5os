@@ -18,10 +18,11 @@ MESA_VERSION = "26.3.2"
 # (#5444, #5445, #5447). libdrm -2: the Intel front end of I3a and the
 # sync-file calls. libdrm -3: built as a release (-O2, no asserts;
 # GPU performance audit round 1, finding D1). libdrm -4: fewer kernel
-# calls (round 1, P4: D4, D6, D7).
+# calls (round 1, P4: D4, D6, D7). libdrm -5: GPU interface 2 (K14,
+# docs/design/GPU-SUBMIT-QUEUE.md).
 MESA_REVISION = "7"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "4"
+LIBDRM_REVISION = "5"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"
