@@ -34,6 +34,7 @@ the QEMU it started. Boots 1 and 2, then the crash boots:
 HAIKU_STOCK_BFS_SHELL (required) is a bfs_shell built from unmodified
 Haiku: it lists, queries and checks the disks after boot 1 and after the
 crash boots (a volume this driver wrote must stay readable by Haiku).
+scripts/build-stock-bfs-shell.sh builds one and prints its path.
 
 HAIKU_TREE is the Haiku tree (bfs_shell, the cross compiler and headers).
 
@@ -739,7 +740,7 @@ def main():
     stock = os.environ.get("HAIKU_STOCK_BFS_SHELL")
     if not stock or not os.path.exists(stock):
         print("set HAIKU_STOCK_BFS_SHELL to a bfs_shell built from "
-              "unmodified Haiku")
+              "unmodified Haiku (scripts/build-stock-bfs-shell.sh)")
         return 2
     os.makedirs(out, exist_ok=True)
     stage = os.path.join(out, "stage")
