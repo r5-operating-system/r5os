@@ -288,12 +288,12 @@ jobs:
             echo '```'
             ccache -s 2>/dev/null || true
             echo '```'
-            if [[ -s "$RUNNER_TEMP/jam.log" ]] && grep -q -E 'error:|^\.\.\.failed' "$RUNNER_TEMP/jam.log"; then
+            if [[ -s "$RUNNER_TEMP/jam.log" ]] && grep -q -E ': (fatal )?error: |^\.\.\.failed' "$RUNNER_TEMP/jam.log"; then
               echo
               echo "### First errors"
               echo
               echo '```'
-              grep -E 'error:|^\.\.\.failed|don.t know how to make' "$RUNNER_TEMP/jam.log" | head -n 40
+              grep -E ': (fatal )?error: |^\.\.\.failed|don.t know how to make' "$RUNNER_TEMP/jam.log" | head -n 40
               echo '```'
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
