@@ -291,8 +291,8 @@ skia_warm_up()
 	SkiaGpu* gpu = SkiaGpu::Current();
 	bool onCpu = gpu != NULL && gpu->OnCpu();
 	// X1 boot i7 (14 Dec 2026): a GPU other than AMD without a pipeline
-	// cache on disk (SkiaGpu::ColdStart()) warms up in parts too, so a window draw waits for one part at most
-	// (its compiles run on the draw thread, or on the executor's threads
+	// cache on disk (SkiaGpu::ColdStart()) warms up in parts too, so a
+	// window draw waits for one part at most (its compiles run on the draw thread, or on the executor's threads
 	// with gpu_draw_parallel_compile)
 	bool inParts = onCpu || (gpu != NULL && gpu->ColdStart());
 	// X1 boot i7d (14 Dec 2026): on such a first start the warm-up begins
