@@ -633,12 +633,14 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 	}
 	if (reused)
 		SkiaGpu::Profile(SkiaGpu::kCountImagesInPlace);
+	// the spare's surface is set up below as a new image is (cleared, the
+	// old pixels copied at the new place: the origin moved), so nothing
+	// is made for it
+	if (fromSpare)
+		reused = true;
 	// SPDX-SnippetEnd
 	if (reused) {
 		// the image's pixels stay where the window's origin stays
-	} else if (fromSpare) {
-		// A11: set up below as a new image (cleared, the old pixels
-		// copied at the new place)
 	} else if (UsesSharedImage()) {
 		// M13 step 2: an image the compositor samples. Graphite keeps a
 		// reference until its last work with it is done (the release
@@ -746,12 +748,12 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 	// A11: after a moved origin the VkImage before becomes the spare
 	// (the one taken from the spare is in use now); otherwise there is
 	// no spare to keep
-	if (moved && !reused && UsesSharedImage() && fImage.IsSet()
-		&& fSurface != nullptr && SkiaGpu::SpareImages()) {
+	if (moved && (!reused || fromSpare) && UsesSharedImage()
+		&& fImage.IsSet() && fSurface != nullptr && SkiaGpu::SpareImages()) {
 		fSpare.SetTo(fImage->Owner());
 		fSpareSurface = fSurface;
 		fSpareUsed = system_time();
-	} else if (fromSpare || !moved)
+	} else if (!moved)
 		_DropSpare();
 	// SPDX-SnippetEnd
 	fSurface = surface;
