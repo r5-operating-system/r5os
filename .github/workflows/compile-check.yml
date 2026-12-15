@@ -59,8 +59,10 @@ jobs:
     # set; a warm one takes minutes.
     timeout-minutes: 340
     env:
-      TC: ${{ github.workspace }}/../r5-toolchain
-      CCACHE_DIR: ${{ github.workspace }}/../r5-ccache
+      # Outside the checkout, at the same path in every run (ccache and the
+      # cache action want it so); the cache action takes no "..".
+      TC: /home/runner/r5-toolchain
+      CCACHE_DIR: /home/runner/r5-ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros
       CCACHE_NOHASHDIR: "1"
@@ -127,6 +129,9 @@ jobs:
           git sparse-checkout set --no-cone '/*' '!/*/' '/haiku/' \
             '!/haiku/docs/' '/distro/' '/scripts/' '/docs/r5book/' '/LICENSES/'
           echo "files on disk: $(git ls-files -t | grep -vc '^S')"
+          # On the WSL tree (/mnt/c) every file can be run; here only those
+          # git has as executable. The scripts call each other directly.
+          find scripts -maxdepth 1 \( -name '*.sh' -o -name '*.py' \) -exec chmod +x {} +
 
       - name: Install the build tools
         if: steps.plan.outputs.kind != 'skip'

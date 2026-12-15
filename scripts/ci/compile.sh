@@ -22,7 +22,7 @@ shift 3
 targets=("$@")
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GEN="$ROOT/haiku/generated.x86_64"
-rev="$("$ROOT/scripts/r5-version.sh" --revision)"
+rev="$(bash "$ROOT/scripts/r5-version.sh" --revision)"
 jobs="$(nproc)"
 : > "$LOG"
 

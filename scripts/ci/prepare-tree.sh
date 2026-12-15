@@ -53,12 +53,12 @@ mkdir -p "$GEN"
 
 export R5_BUILD_LOCK_HELD=1
 export R5_TREE_OWNER_DIR="${RUNNER_TEMP:-/tmp}/r5-tree-owner"
-"$ROOT/scripts/apply-overlay.sh"
+bash "$ROOT/scripts/apply-overlay.sh"
 
 # The rest of what scripts/jam-r5-raw.sh writes before jam.
-ver="$("$ROOT/scripts/r5-version.sh")"
-build="$("$ROOT/scripts/r5-version.sh" --build)"
-rev="$("$ROOT/scripts/r5-version.sh" --revision)"
+ver="$(bash "$ROOT/scripts/r5-version.sh")"
+build="$(bash "$ROOT/scripts/r5-version.sh" --build)"
+rev="$(bash "$ROOT/scripts/r5-version.sh" --revision)"
 printf '%s\n' "$rev" > "$GEN/build/haiku-revision"
 TZ=Europe/Amsterdam date '+%-d %b %Y, %H:%M' > "$GEN/build/r5-build-date"
 sed 's/\r$//' "$ROOT/distro/WHATSNEW" > "$HAIKU/src/apps/aboutsystem/r5_whatsnew.txt"
