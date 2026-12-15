@@ -2643,8 +2643,10 @@ BPlusTree::Remove(Transaction& transaction, const uint8* key, uint16 keyLength,
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 /*!	Merges two neighbouring leaves under \a parent into one when the leaf
-	at \a leafOffset has become small. The left leaf of the pair goes into
-	the right one, so that the parent's key for the left leaf can be removed
+	at \a leafOffset has become small. The pair is that leaf and the child
+	after it, or else the child before it, so the leaf itself may be either
+	node of the pair. The left leaf of the pair goes into the right one
+	(the right one stays, and the left one is freed), so that the parent's key for the left leaf can be removed
 	the same way as for a leaf that became empty: when it was, \a parent's
 	keyIndex is the key that was removed, and \a _merged is true.
 	Nothing is changed when the pair does not fit in half a node, so that the
