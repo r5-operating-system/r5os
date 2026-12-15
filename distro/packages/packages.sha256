@@ -17,7 +17,7 @@
 #
 # file	sha256	role
 libglvnd-1.7.0-1-x86_64.hpkg	c875fca92691ccf860a8eff57db71526b724c17a0be7882aa8d4d641119182d0	image
-libdrm-2.4.134-3-x86_64.hpkg	aeecd8e31e81c2177fe565df1cc998523097ba1923c0338a6111fc121ea80f20	image
+libdrm-2.4.134-4-x86_64.hpkg	SHA256-AFTER-BUILD	image
 mesa-26.3.2-7-x86_64.hpkg	7bfd5c1832ab2be9ccbe0acee3dd3f07fd630536aa17b2607ed7c91d2516608e	image
 mesa_devel-26.3.2-1-x86_64.hpkg	61f5edf6524ceba276a6c14c3240c8d3da031c8f3da3c4ab6d81577157fadc32	image
 mesa_lavapipe-26.3.2-7-x86_64.hpkg	fb397695a5a4e6f0e613350d41b342a44640a5aa3e3f86bb54e8b857e723862c	image
