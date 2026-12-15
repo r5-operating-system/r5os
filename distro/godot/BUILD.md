@@ -156,16 +156,26 @@ Each run ends with `godot-g6: <game> done ok` and `godot-g6: <game> exit 0`. Whe
 
 ## Step G4 test (hardware, a person with a controller)
 
-A game controller over USB and over Bluetooth, on the same stick as step G7. Copy the template and the `g4` folder to `~/godot` and run `~/godot/g4/run-g4.sh` in a Terminal. The window says what to do, in large text; A or Enter means yes, B or Escape no. Each step waits at most 15 seconds and is then `skipped`, not failed; a round with no controller within a minute is skipped. About 5 minutes per controller. Every line starts with `godot-g4:` and goes to the screen, the syslog and `~/godot-g4/g4.log`, which `scripts/read-stick-logs.py` copies.
+The command, in a Terminal on the desktop:
 
-Per round (`usb`, then `bluetooth`; pair the Bluetooth controller in Settings first):
+```
+sh ~/godot/g4/run-g4.sh
+```
 
-- `connect ok`: name, GUID, whether Godot knows its mapping (`known`), rumble and motion sensors;
-- `button <n> ok` for each button in SDL order (A, B, X, Y, Back, Guide, Start, both stick presses, both shoulders, the D-pad); `FAIL` when another button arrives; `<round> buttons <n> of 15`;
-- `axis <n> +|- ok` for both sticks four ways and both triggers, past 0.7; `FAIL` when another axis moves too;
+Have ready: the PS5 DualSense with its USB cable, paired in Settings (Bluetooth) before the test (hold Create and PS until the light blinks, then pair it), and optionally the 8BitDo M30 for the extra round, also paired before. It takes about 10 minutes: about 3 per controller, plus the waits between the rounds. After 30 minutes the run is stopped (`godot-g4: timeout`).
+
+A game controller over USB and over Bluetooth, on the same stick as step G7. Copy the template and the `g4` folder to `~/godot`. The window says what to do, in large text; A or Enter means yes, B or Escape no, Space skips a step (Start too, in the stick, trigger and motion steps). Each step waits at most 15 seconds and is then `skipped`, not failed. A round with no controller is skipped: USB and the extra round after a minute, Bluetooth after three. Every line starts with `godot-g4:` and goes to the screen, the syslog and `~/godot-g4/run-<n>/g4.log`; each run keeps its own folder, and `scripts/read-stick-logs.py` copies `~/godot-g4`.
+
+Per round (`usb`, `bluetooth`, then `extra` for another controller such as a pad without sticks):
+
+- `connect ok`: name, GUID, bus (the GUID's first byte, `03` USB, `05` Bluetooth; a controller on the wrong bus for the round is `FAIL`), whether R5 maps it to the standard layout (`known`), rumble and motion sensors;
+- `button <n> ok` for each button in SDL order (A, B, X, Y, Back, Guide, Start, both stick presses, both shoulders, the D-pad), with the PlayStation name (Cross, Circle, Square, Triangle, Create, PS, Options, L3, R3, L1, R1) and the M30 name (A, B, X, Y, Select, Home, Start, Z, C) on screen; `FAIL` when another button arrives; `<round> buttons <n> of 15`;
+- the person says whether the controller has sticks and triggers (the M30's L and R count as triggers); without them those steps are `skipped`, not failed. `axis <n> +|- ok` for both sticks four ways and both triggers: the step ends on the first axis that moves more than 0.7 from where it rested, and the wrong axis or way is `FAIL got axis <n>`. Every axis line logs the rest and end values and any other axis that moved;
 - `rumble ok` when the person felt a second of rumble (only when the controller reports rumble);
-- `motion ok` when tilting the controller turns gravity by more than 45 degrees (only with motion sensors);
-- `unplug ok` and `replug ok`.
+- `motion ok` when tilting the controller turns gravity by more than 45 degrees, after 1.5 seconds held flat (only with motion sensors); sensors that never send data are `FAIL no motion data`;
+- `unplug ok`, then `replug ok` only for a controller that comes after the unplug (with its name and GUID), and `replug button ok` when A arrives from it.
+
+A controller without a standard layout (`known false`) is logged once as unmapped; its SDL-order steps are `skipped (unmapped)` and one "any button" step checks that input arrives. A round with a controller but no button or axis ok is `FAIL controller connected but no button or axis arrived`.
 
 At the end a `summary` line, then `godot-g4: done ok`. A run in which no controller came is `done FAIL 1`.
 
