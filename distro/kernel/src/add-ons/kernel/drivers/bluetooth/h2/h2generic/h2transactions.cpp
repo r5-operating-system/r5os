@@ -108,6 +108,20 @@ event_complete(void* cookie, status_t status, void* data, size_t actual_len)
 		// What Linux drops for a MediaTek radio (h2mediatek.h).
 		if (size != 0 && mediatek_filtered_event(bdev, events, size))
 			size = 0;
+		// Whether the radio reports a device's page at all (#5549): on
+		// stick 1 of GPU round 1 a DualSense pressed back on reached
+		// bluetooth_server only once, and its log cannot tell a page the
+		// radio never heard from an event lost on the way up. Both events
+		// are rare and carry no address here.
+		if (size >= 12 && events[0] == HCI_EVENT_CONN_REQUEST
+			&& events[1] == 10) {
+			ERROR("%s: the radio reports a connection request (link type"
+				" %#x)\n", __func__, events[11]);
+		} else if (size >= 13 && events[0] == HCI_EVENT_CONN_COMPLETE
+			&& events[1] == 11) {
+			ERROR("%s: the radio reports a connection complete (status %#x,"
+				" link type %#x)\n", __func__, events[2], events[11]);
+		}
 		if (size != 0) {
 			// Step 7c: a voice link that comes or goes (only with bt_voice;
 			// it only reads the bytes).
