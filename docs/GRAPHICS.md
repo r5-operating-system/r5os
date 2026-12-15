@@ -91,7 +91,7 @@ This is the sequence in the code after the test scaffolding came out. The 08:11 
 3. RLC stop, clear-state buffer, F32 start. `gfx_v9_0_rlc_stop`, `gfx_v9_0_rlc_resume`. `RLC_CNTL` bit 0 is left set.
 4. MEC start. `CP_MEC_CNTL` (`0x008d`) is written 0 and the driver waits 50 µs, the same as `gfx_v9_0_cp_compute_enable(true)` inside `gfx_v9_0_kiq_resume` before `gfx_v9_0_cp_gfx_resume`. Both MEC PSP items have to return status 0. This step stays.
 5. `FB_LOCATION` is read and not written. The system aperture is widened only when it does not already cover the framebuffer. `MC_VM_MX_L1_TLB_CNTL` becomes `(read & ~0x00003879) | 0x00003859`. `VM_L2_CNTL` sets bits 0 and 1, clears bit 8 and bit 18, sets bits 19–20 to 1, and clears bits 21–25. `VM_L2_CNTL3` is `0x80130009`. The twelve golden rows are written, and the last is `GCEA_PROBE_MAP` `0x070c` = `0x0000cccc`.
-6. The ring is 914 dwords: the clear-state stream, then one `SET_UCONFIG` of scratch `0xDEADBEEF`. Doorbell qword byte `0x458`. Poll slot at the fence page plus 512. Writeback rptr at the fence page plus 256. `CP_RB0_CNTL` is the buffer-size encoding for that ring (4 KiB, value `0x709`). `GRBM_GFX_CNTL` is 0. `SH_MEM_CONFIG` is `0x1018`. `SH_MEM_BASES` is 0. `CP_RB0_VMID` is 0. Max context is 7. Device id is 1.
+6. The ring is 914 dwords: the clear-state stream, then one `SET_UCONFIG` of scratch `0xDEADBEEF`. Doorbell qword byte `0x458`. Poll slot at the fence page plus 512. Writeback rptr at the fence page plus 256. `CP_RB0_CNTL` is the buffer-size encoding for that ring: 8 KiB, value `0x80a` (RB_BUFSZ 10, RB_BLKSZ 8), Linux's GFX ring size, since the owner's decision of 15 Dec 2026 (GPU performance round 1, K6); 4 KiB and `0x709` before. The first fill and its 914 dwords are unchanged. `GRBM_GFX_CNTL` is 0. `SH_MEM_CONFIG` is `0x1018`. `SH_MEM_BASES` is 0. `CP_RB0_VMID` is 0. Max context is 7. Device id is 1.
 7. Before the ME is unhalted, the driver reads those registers back. Every mismatch is logged as `GFX9 ring contract:`. A mismatch restores the ring and does not ring the doorbell. `VM_L2_CNTL` is compared with mask `0x03fc0103` and expected `0x00080003`, which is the set of bits step 5 writes. `SH_MEM_BASES` is in that readback as well. The doorbell range upper is written `0x0ffffffc` and is not part of the readback mask.
 8. One doorbell of write pointer 914. Success leaves the CP and MEC running.
 
@@ -103,7 +103,7 @@ Tested: the 08:11 stick, the repeat boot, boot 1 on 5 Nov 2026 with `gfx9_ring t
 
 ## GFX9 workload on GC 9.3 (fixed)
 
-This runs only after the fence above is `0xDEADBEEF`. The first ring, its registers, the PSP load and the firmware blobs stay as they are. The next packets are written at the current write pointer, over the type-2 padding. A submission that passes the end of the 4 KiB ring wraps. The index and the space check are in `GFX9 kernel on GC 9.3 (fixed)`.
+This runs only after the fence above is `0xDEADBEEF`. The first ring, its registers, the PSP load and the firmware blobs stay as they are. The next packets are written at the current write pointer, over the type-2 padding. A submission that passes the end of the 8 KiB ring wraps. The index and the space check are in `GFX9 kernel on GC 9.3 (fixed)`.
 
 The same settings file has to contain `gfx9_workload true`. The image does not ship that file. With the ring on and this key absent, the log is `GFX9 workload off` and the first ring is unchanged. `gfx9_paint` is not a setting. Nothing is drawn into the firmware picture.
 
@@ -139,7 +139,7 @@ Tested on the Ryzen 5 5625U, 5 Nov 2026. The stick sha256 `2a5cb8dbc5cfcd52af5d7
 
 ## GFX9 compute on GC 9.3 (fixed)
 
-This is milestone M2. It runs only after the fence and the indirect-buffer check above. The first ring, its registers, the PSP load, the firmware blobs, and the workload packets stay as they are. The new packets are written at the current write pointer. A submission that passes the end of the 4 KiB ring wraps, as in `GFX9 kernel on GC 9.3 (fixed)`.
+This is milestone M2. It runs only after the fence and the indirect-buffer check above. The first ring, its registers, the PSP load, the firmware blobs, and the workload packets stay as they are. The new packets are written at the current write pointer. A submission that passes the end of the 8 KiB ring wraps, as in `GFX9 kernel on GC 9.3 (fixed)`.
 
 The same settings file has to contain `gfx9_compute true`. The image does not ship that file. With the ring on and this key absent, the log is `GFX9 compute off`. `gfx9_workload` is independent. This stick does not set it, so the DMA fill does not run. If both are set, the fill runs only after the four dispatches and uses sequences 6 and 7. The workload-only path still uses sequences 2 and 3.
 
@@ -161,7 +161,7 @@ This is milestone M3. The first ring, the workload packets and the compute packe
 
 The DMA packet and the check both use `kK2Pattern` (`0xA5A5A5A5`). The CPU first fills the 1 MiB buffer with `0xCAFEDEAD`. The log is the first four dwords, then the count equal to the pattern, the count still `0xCAFEDEAD`, and the count of anything else. The GART indirect buffer runs only when the submission landed and every dword matches. That buffer is five dwords of `WRITE_DATA` of `0xDEADBEEF`.
 
-The ring is 1024 dwords. The write pointer keeps counting. Dword `i` of a submission is stored at `(wptr + i) & (dwords - 1)`. The doorbell and the poll slot receive that continuing write pointer. Space is `ringDwords - (wptr - rptr) - 1`. The read pointer is the 64-bit writeback at the fence page plus 256 when that word is not zero, otherwise `CP_RB0_RPTR`. The first fill of 914 dwords is not rewritten. The host test checks the twelve indexes from 1022: 1022, 1023, then 0 through 9.
+The ring is 2048 dwords (1024 before 15 Dec 2026). The write pointer keeps counting. Dword `i` of a submission is stored at `(wptr + i) & (dwords - 1)`. The doorbell and the poll slot receive that continuing write pointer. Space is `ringDwords - (wptr - rptr) - 1`. The read pointer is `CP_RB0_RPTR`, since 20 Nov 2026: the 64-bit writeback at the fence page plus 256 stayed at the kernel-stage value on sticks 61 and 63 while the register moved, and a stale value masked into the ring can sit ahead of the real read pointer. The writeback is still programmed, and the `gpu_debug` room line prints it. The first fill of 914 dwords is not rewritten. The host test checks the twelve indexes from 1022: 1022, 1023, then 0 through 9.
 
 `radeon_hd_uninit` calls `r5_gfx9_kernel_stop` before any `delete_area`. Stop halts the command processor (ME, PFP and CE) and the MEC, writes the saved `VM_CONTEXT0_CNTL` when K2 stored one, issues the same TLB invalidate, clears `IH_RB_CNTL` and `CP_INT_CNTL_RING0`, removes the interrupt handler, turns MSI off, and then deletes the system area and the pool mapping. Linux v6.18 also stops the RLC, disables all 16 VM contexts, and asks the PSP to release the TMR and its ring. That comparison is `docs/GPU-M6.md`. The stop order here is unchanged.
 
