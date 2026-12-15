@@ -32,4 +32,6 @@ package/vendor="R5 Operating System Contributors"
 package/packager=""
 package/copyright="2026 R5 Operating System Contributors"
 package/license="MIT"
-package/requires="haiku >= r1~beta6_r5_10103"
+package/requires="haiku >= r1~beta6_r5_10103
+lib:libGL
+lib:libvulkan"

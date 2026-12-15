@@ -9,8 +9,8 @@
 #   PACKAGE   Haiku's package tool (default: the one in ~/r5os/haiku)
 # Writes <out-folder>/e3-host.hpkg (for run-e3.sh in the guest) and checks:
 # the package reads without errors, its info and files, the program file
-# is the template byte for byte, and the .pck is the one a plain export
-# writes.
+# is the template byte for byte, the .pck is beside it, and the root
+# helper's package checks (e3-root-helper.sh --check-package) take it.
 set -u
 EDITOR="$1"
 TEMPLATE="$2"
@@ -37,13 +37,13 @@ for want in "name: e3_game" "version: 1.2.3-1" "architecture: x86_64" \
 	"summary: The R5 export test of the Godot editor." "vendor: R5 Operating System Contributors" \
 	"copyright: 2026 R5 Operating System Contributors" "license: MIT" \
 	"provides: e3_game = 1.2.3-1" "provides: app:e3_game = 1.2.3-1" \
-	"requires: haiku>=r1~beta6_r5_10103"; do
+	"requires: haiku>=r1~beta6_r5_10103" "requires: lib:libgl" "requires: lib:libvulkan"; do
 	if grep -qF -- "$want" "$PKG.info"; then ok "info $want"; else fail "info $want"; fi
 done
 # The list is a tree, two spaces a level; the program's attributes are
 # the "<NAME size 'TYPE'>" lines under it.
 "$PACKAGE" list -a "$PKG" >"$PKG.attrs" 2>&1 || fail "package list -a"
-for want in "<BEOS:TYPE  *35  'MIMS'>" "<BEOS:APP_SIG  *32  'MIMS'>" \
+for want in "<BEOS:TYPE  *35  'MIMS'>" "<BEOS:APP_SIG  *59  'MIMS'>" \
 	"<BEOS:APP_FLAGS  *4  'APPF'>" "<BEOS:APP_VERSION  *340  'APPV'>"; do
 	if grep -q -- "$want" "$PKG.attrs"; then ok "attribute $want"; else fail "attribute $want"; fi
 done
@@ -64,6 +64,11 @@ if cmp -s "$X/apps/E3 Game/E3 Game" "$TEMPLATE"; then ok "program is the templat
 link="$(readlink "$X/data/deskbar/menu/Applications/E3 Game")"
 if [ "$link" = "../../../../apps/E3 Game/E3 Game" ]; then ok "deskbar link $link"; else fail "deskbar link '$link'"; fi
 grep -q "^name" "$X/.PackageInfo" && ok ".PackageInfo" || fail ".PackageInfo"
+if PACKAGE="$PACKAGE" bash "$HERE/e3-root-helper.sh" --check-package "$PKG"; then
+	ok "root helper takes the package"
+else
+	fail "root helper refuses the package"
+fi
 
 # With the .pck in the program: no .pck beside it, and the program is the
 # template with the pack appended.

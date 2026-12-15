@@ -19,12 +19,9 @@
 # sender_may_modify_location(); docs/MULTIUSER.md, "Packages and
 # Installer"), and in a Terminal the way is sudo, which asks a password.
 # So the test tries pkgman as the signed-in account first and logs the
-# refusal as "known", then hands install and uninstall to a helper that
-# runs as root:
-#   run-e3.sh root-helper [seconds]   as root (a launch_daemon job), first
-#   run-e3.sh                         as the signed-in account, in a Terminal
-# The helper takes only "install <file>.hpkg" and "uninstall e3_game" from
-# queue/ in this folder, and stops at "quit" or after [seconds] (3600).
+# refusal as "known", then asks e3-root-helper.sh, which runs as root, to
+# install or remove the package (QEMU only; see that script for how to
+# start it). The packages go to the helper through the folder "queue" here.
 #   EDITOR    the editor (default: godot.r5.editor.x86_64 next to this folder)
 #   TEMPLATE  the R5 template (default: godot.r5.template_debug.x86_64 there)
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -81,19 +78,18 @@ ok() { say "godot-e3: ok $1"; }
 chmod +x "$EDITOR" "$TEMPLATE" 2>/dev/null || true
 QUEUE="$HERE/queue"
 
-if [ "$1" = root-helper ]; then
-	OUT="$QUEUE/log"
-	mkdir -p "$OUT"
-else
-	OUT="${TMPDIR:-/tmp}/godot-e3"
-	rm -rf "$OUT"
-	mkdir -p "$OUT"
-fi
+# A new folder of this run's own for the logs and packages.
+OUT="$(mktemp -d "${TMPDIR:-/tmp}/godot-e3-XXXXXX")" || { say "godot-e3: FAIL no temporary folder"; exit 1; }
+# The queue for the root helper: this account's own folder, emptied (the
+# helper may already be waiting for it, so the folder itself stays).
+[ -d "$QUEUE" ] || mkdir -m 0755 "$QUEUE" || { say "godot-e3: FAIL cannot make $QUEUE"; exit 1; }
+rm -f "$QUEUE"/* "$QUEUE"/.[!.]* 2>/dev/null
+HELPER_STATE=/boot/system/var/e3-helper
 
 APP="/boot/system/apps/E3 Game/E3 Game"
 LINK="/boot/system/data/deskbar/menu/Applications/E3 Game"
-SIG="application/x-vnd.godot-e3-game"
-GAME_LINE="${TMPDIR:-/tmp}/godot-e3-game.txt"
+SIG="application/x-vnd.r5-operating-system-contributors-e3-game"
+GAME_LINE="$OUT/game.txt"
 
 # Wait up to $2 seconds for the test $1 to pass.
 wait_for() {
@@ -141,100 +137,50 @@ run_pkgman() { # <tag> pkgman arguments...
 	return "$rc"
 }
 
-# The helper (as root): one request at a time, request -> done.
-root_helper() { # [seconds]
-	if [ "$(id -u)" != 0 ]; then
-		say "godot-e3: FAIL root-helper must run as root, not $(id)"
-		exit 1
-	fi
-	local limit="${1:-3600}" start owner seen="" now
-	start=$(date +%s)
-	# queue/ belongs to the owner of this folder (the signed-in account),
-	# so that account writes its requests and removes the answers; root
-	# writes there anyway. Not 1777: in a sticky folder the account could
-	# not remove root's "done".
-	owner="$(stat -c %u:%g "$HERE" 2>&1)"
-	mkdir -p "$QUEUE" || say "godot-e3: root-helper cannot make $QUEUE"
-	chown "$owner" "$QUEUE" 2>&1 | while IFS= read -r line; do say "godot-e3: root-helper chown: $line"; done
-	chmod 0755 "$QUEUE"
-	rm -f "$QUEUE/request" "$QUEUE/done" "$QUEUE/request.new"
-	say "godot-e3: root-helper ready in $QUEUE for $limit s, folder $(ls -ld "$QUEUE" 2>&1), owner of $HERE $owner"
-	while [ $(($(date +%s) - start)) -lt "$limit" ]; do
-		# Every change in the folder, so a request that is never taken
-		# shows where it went.
-		now="$(ls -la "$QUEUE" 2>&1 | grep -v ' \.\.\?$' | grep -v ' log$' | grep -v '^total')"
-		if [ "$now" != "$seen" ]; then
-			seen="$now"
-			while IFS= read -r line; do say "godot-e3: root-helper sees $line"; done <<<"$now"
-		fi
-		if [ ! -f "$QUEUE/request" ]; then
-			sleep 1
-			continue
-		fi
-		local cmd="" arg="" rc=1
-		read -r cmd arg <"$QUEUE/request"
-		say "godot-e3: root-helper request: $cmd $arg"
-		rm -f "$QUEUE/request"
-		case "$cmd" in
-			install)
-				if [ ! -e "$arg" ]; then
-					say "godot-e3: root-helper refuses install: $arg does not exist"
-				elif [ -L "$arg" ]; then
-					say "godot-e3: root-helper refuses install: $arg is a link"
-				elif [ ! -f "$arg" ]; then
-					say "godot-e3: root-helper refuses install: $arg is not a file"
-				elif [ "${arg%.hpkg}" = "$arg" ]; then
-					say "godot-e3: root-helper refuses install: $arg does not end in .hpkg"
-				else
-					run_pkgman root-install install -y "$arg"
-					rc=$?
-				fi ;;
-			uninstall)
-				if [ "$arg" = e3_game ]; then
-					run_pkgman root-uninstall uninstall -y e3_game
-					rc=$?
-				else
-					say "godot-e3: root-helper refuses uninstall of '$arg' (only e3_game)"
-				fi ;;
-			quit)
-				say "godot-e3: root-helper quits"
-				echo 0 >"$QUEUE/done"
-				exit 0 ;;
-			*)
-				say "godot-e3: root-helper refuses '$cmd' (only install, uninstall, quit)" ;;
-		esac
-		if echo "$rc" >"$QUEUE/done"; then
-			chown "$owner" "$QUEUE/done" 2>/dev/null
-			say "godot-e3: root-helper answered $rc"
-		else
-			say "godot-e3: root-helper cannot write $QUEUE/done"
-		fi
-	done
-	say "godot-e3: root-helper stops after $limit s"
-	exit 0
-}
-
-# From the test (signed-in account): ask the helper, wait up to 120 s.
-as_root() { # <command> <argument>
-	local error
-	rm -f "$QUEUE/done"
-	if ! error="$( { echo "$1 $2" >"$QUEUE/request.new" && mv "$QUEUE/request.new" "$QUEUE/request"; } 2>&1)"; then
-		say "godot-e3: FAIL cannot write the request for the root helper: $error; $(ls -ld "$QUEUE" 2>&1)"
+# Asks e3-root-helper.sh (as root) and waits up to 180 s for its answer,
+# "<nonce> <exit code>" in a file named by the nonce of this request.
+helper_hello=0
+helper_ask() { # <verb> <argument>
+	local nonce answer error
+	nonce="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+	if ! error="$( { echo "$1 $2 $nonce" >"$QUEUE/request.new" && mv -f "$QUEUE/request.new" "$QUEUE/request"; } 2>&1)"; then
+		say "godot-e3: FAIL cannot write the request for the root helper: $error"
 		failed=1
 		return 1
 	fi
 	say "godot-e3: asked the root helper: $1 $2"
-	if ! wait_for '[ -f "$QUEUE/done" ]' 120; then
-		say "godot-e3: FAIL no answer from the root helper (run-e3.sh root-helper, as root); queue: $(ls -la "$QUEUE" 2>&1 | tr '\n' ' ')"
+	if ! wait_for '[ -f "$HELPER_STATE/$nonce" ]' 180; then
+		say "godot-e3: FAIL no answer from the root helper (e3-root-helper.sh, as root): $(ls -ld "$HELPER_STATE" 2>&1)"
 		rm -f "$QUEUE/request"
 		failed=1
 		return 1
 	fi
-	local rc
-	rc="$(cat "$QUEUE/done")"
-	rm -f "$QUEUE/done" || say "godot-e3: cannot remove $QUEUE/done"
+	read -r answer rc <"$HELPER_STATE/$nonce"
+	rm -f "$QUEUE/request"
+	if [ "$answer" != "$nonce" ]; then
+		say "godot-e3: FAIL the root helper's answer is for another request"
+		failed=1
+		return 1
+	fi
 	say "godot-e3: the root helper answered $rc"
 	return "$rc"
+}
+as_root() { # <install|uninstall> <file or package>
+	if [ "$helper_hello" = 0 ]; then
+		helper_ask hello "$$" || return 1
+		helper_hello=1
+	fi
+	if [ "$1" = install ]; then
+		# The helper takes the package from the queue, by name.
+		local name
+		name="$(basename "$2")"
+		cp "$2" "$QUEUE/$name" || { say "godot-e3: FAIL cannot copy $2 to the queue"; return 1; }
+		helper_ask install "$name"
+		local rc=$?
+		rm -f "$QUEUE/$name"
+		return "$rc"
+	fi
+	helper_ask "$1" "$2"
 }
 
 # Install or uninstall: as this account first; when that is the refusal
@@ -309,10 +255,6 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 	fi
 	wait_for '[ ! -e "$APP" ] && [ ! -e "$LINK" ]' 30 && ok "$2 removed" || fail "$2 still installed"
 }
-
-if [ "$1" = root-helper ]; then
-	root_helper "$2"
-fi
 
 say "godot-e3: id $(id)"
 grep -E '^(admin|users|wheel):' /etc/group 2>&1 | while IFS= read -r line; do
@@ -404,6 +346,8 @@ else
 fi
 rm -rf "$HOME_TMP"
 
-[ "$used_helper" = 1 ] && as_root quit -
+[ "$helper_hello" = 1 ] && helper_ask quit -
+rm -rf "$OUT"
+rm -f "$QUEUE"/* 2>/dev/null
 [ "$failed" = 0 ] && say "godot-e3: done ok" || say "godot-e3: done failed"
 exit "$failed"
