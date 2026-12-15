@@ -332,6 +332,8 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (fInputReady != NULL && report->Type() == HID_REPORT_TYPE_INPUT) {
 		// Read the input register only when the device has a report ready.
@@ -342,11 +344,7 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 				atomic_set(&fTransferScheduled, 0);
 				return B_DEV_NOT_READY;
 			}
-	// SPDX-SnippetEnd
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			// SPDX-License-Identifier: MIT
 			bigtime_t idleTime = system_time() - fTransferLastschedule;
 			bigtime_t interval = kInputReadyPollInterval;
 			if (idleTime > kInputIdleThreshold)
@@ -355,25 +353,13 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 				interval = kInputReadyWarmInterval;
 
 			status_t status = snooze_etc(interval,
-			// SPDX-SnippetEnd
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
-				// SPDX-License-Identifier: MIT
 				B_SYSTEM_TIMEBASE, B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT);
 			if (status == B_INTERRUPTED) {
 				atomic_set(&fTransferScheduled, 0);
 				return status;
 			}
 		}
-				// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		fTransferLastschedule = system_time();
-		// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
-	// SPDX-License-Identifier: MIT
 	}
 	// SPDX-SnippetEnd
 
