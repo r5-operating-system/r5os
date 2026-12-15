@@ -120,6 +120,23 @@ checks() {
 			ok "#5570 switches off"
 		fi
 	fi
+	if [ "$boot" = 4 ]; then
+		has 'page flip on:' && ok "page flip on" || badhw "no 'page flip on:' line"
+		has 'page flip off:' && bad "page flip turned itself off" || true
+		grep -q 'scanout buffer .*refused' "$log" \
+			&& bad "a scanout buffer was refused" || true
+		n=$(most 'page flip: 10 s flips')
+		[ "$n" -gt 0 ] && ok "page flips $n in a 10 s window" \
+			|| badhw "no page flip counted"
+		echo "INFO late flips (largest 10 s count) $(most ') late')"
+	fi
+	if [ "$boot" = 5 ]; then
+		if has 'scanout through vulkan on 2 screens'; then
+			ok "scanout through Vulkan on 2 screens"
+		else
+			badhw "no 'scanout through vulkan on 2 screens' (second screen plugged in?)"
+		fi
+	fi
 	n=$(grep -ci 'gpu hang\|gpu reset\|ring timeout' "$log")
 	[ "$n" -eq 0 ] && ok "no GPU hang or reset" \
 		|| bad "$n GPU hang or reset lines"

@@ -163,11 +163,13 @@ fi
 
 # GPU performance round 1, P6 (docs/design/GPU-PERF-ROUND-1.md, #5567 and
 # #5570): "boot-next p6" starts it, and a radeon_hd settings file with a
-# gpu_p6_boot line continues it: 1, 2, 3, then no settings file. Each boot
+# gpu_p6_boot line continues it: 1 to 5, then no settings file. Each boot
 # needs only boot-next and Sign in: p6-measure starts by itself after Sign
 # in, drives the windows, and writes its numbers and checks to
 # ~/p6/boot<k>. Boot 1 has every P6 switch off (the numbers to compare
 # with), boot 2 the switches of #5567, boot 3 those and the ones of #5570.
+# Boot 4 adds the page flip of #5573 (A2), boot 5 instead the scanout per
+# screen (A3), which needs a second screen plugged in before the start.
 # gpu_debug is on every boot for the 10 s report lines. Every other
 # switch keeps its default, so the release-supported GPU keeps its ring,
 # kernel stage, interrupt and GART.
@@ -182,7 +184,9 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$file" ] \
 		case $cur in
 		1) next=2 ;;
 		2) next=3 ;;
-		3) next=done ;;
+		3) next=4 ;;
+		4) next=5 ;;
+		5) next=done ;;
 		*)
 			echo "FAIL p6: unknown boot '$cur' in $file"
 			exit 1
@@ -206,6 +210,18 @@ gpu_p6_boot 2" ;;
 $p6a
 $p6b
 gpu_p6_boot 3" ;;
+	4) lines="gpu_debug true
+$p6a
+$p6b
+gpu_page_flip true
+gpu_multi_scanout false
+gpu_p6_boot 4" ;;
+	5) lines="gpu_debug true
+$p6a
+$p6b
+gpu_page_flip false
+gpu_multi_scanout true
+gpu_p6_boot 5" ;;
 	done) lines= ;;
 	esac
 	if [ -n "$lines" ]; then
@@ -227,6 +243,8 @@ gpu_p6_boot 3" ;;
 	1) echo "boot-next: next boot is p6 boot 1 (every P6 switch off)" ;;
 	2) echo "boot-next: next boot is p6 boot 2 (the switches of #5567)" ;;
 	3) echo "boot-next: next boot is p6 boot 3 (#5567 and #5570)" ;;
+	4) echo "boot-next: next boot is p6 boot 4 (boot 3 plus the page flip)" ;;
+	5) echo "boot-next: next boot is p6 boot 5 (boot 3 plus a scanout per screen; plug in the second screen now)" ;;
 	done) echo "boot-next: p6 stick done, settings file removed" ;;
 	esac
 	if [ "$next" != done ]; then
