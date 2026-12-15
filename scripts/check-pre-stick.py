@@ -441,9 +441,25 @@ def check_perf1_boots(commit: str) -> None:
         script.append(f'echo "== step {i} next $(cat $T/home/perf1/next)"')
         script.append("cat $T/us/kernel/drivers/radeon_hd 2>/dev/null || echo '(none)'")
         script.append('echo "check $(sh "$D/check" which 2>/dev/null | tail -n 1 | cut -d" " -f1-2)"')
+    # F, the cold start: the first boot-next names the Bluetooth steps, the
+    # second ends the stick; neither writes a settings file.
+    for i in ("F1", "F2"):
+        script.append(f'echo "== {i}"')
+        script.append('sh "$D/boot-next" 2>&1 | grep -E "Bluetooth|stick done|FAIL" | head -n 2')
+        script.append("cat $T/us/kernel/drivers/radeon_hd 2>/dev/null || echo '(none)'")
+        script.append('echo "note $(cat $T/home/perf1/next)"')
     (stage / "run.sh").write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
     path = wsl(f"wslpath -u '{stage / 'run.sh'}'").strip()
     out = wsl(f"sh '{path}'")
+    fpart = out.split("== F1", 1)
+    if len(fpart) != 2 or "== F2" not in fpart[1]:
+        die(f"perf1 boot-next sandbox, start F: {out}")
+    f1, f2 = fpart[1].split("== F2", 1)
+    if "Bluetooth" not in f1 or "(none)" not in f1 or "note finished" not in f1:
+        die(f"perf1 start F, first boot-next: {f1.strip()}")
+    if "stick done" not in f2 or "(none)" not in f2 or "FAIL" in f1 + f2:
+        die(f"perf1 start F, second boot-next: {f2.strip()}")
+    out = fpart[0]
     blocks = out.split("== step ")[1:]
     if len(blocks) != 4:
         die(f"perf1 boot-next sandbox: {out}")
@@ -461,6 +477,7 @@ def check_perf1_boots(commit: str) -> None:
         if boot in PERF1_CHECK and seen != [PERF1_CHECK[boot]]:
             die(f"perf1 boot {boot}: check says {seen}, want {PERF1_CHECK[boot]}")
         print(f"perf1 boot {boot} settings ok")
+    print("perf1 start F: Bluetooth steps, then stick done")
 
 
 def check_r3_boots(commit: str) -> None:

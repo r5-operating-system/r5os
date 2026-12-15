@@ -9,9 +9,12 @@ built by the lead as one image with libdrm `2.4.134-5` and Mesa `26.3.2-8`.
 P6 and A2/A3 go on stick 2. The rows are in `docs/design/GPU-PERF-ROUND-1.md`.
 
 Five starts: A, B, R2, R3 and F. A bisect start is added only when B regresses.
-Only `boot-next` changes the settings, and `check` runs only where the table says
-so. After F, `scripts/read-stick-logs.py` copies the syslog, `~/perf1`
-(the round 1 lines `boot-next` saved from each start) and `~/m10`.
+On every start the owner opens Terminal after Sign in and types only `boot-next`.
+It runs the load or `check` by itself, waits where a start needs it, saves the
+lines, writes the next start's settings and restarts, or powers off after R3. On F
+it names the one step by hand (Bluetooth) and ends with `stick done: unplug the
+stick and give it to the lead`. Afterwards `scripts/read-stick-logs.py` copies
+the syslog, `~/perf1` and `~/m10`.
 
 ## Before the stick (lead)
 
@@ -19,28 +22,35 @@ so. After F, `scripts/read-stick-logs.py` copies the syslog, `~/perf1`
    in WSL. It plants `gpu_debug true` and `r5_perf1_boot A` as the radeon_hd
    settings, plus the kernel syslog settings (time stamps, 4 MiB, 256 KiB buffer).
    The script reads both files back and stops on a difference.
-2. Run `py scripts/check-pre-stick.py <image>`. Its paper part runs the order
-   A, B, R2, R3, done in a sandbox, checks the settings of every step, and checks
-   that `check` sees R2, R3 and F as M10 boots 2, 3 and 1.
-3. Write the stick with `py scripts/write-stick.py <image>`.
+2. For the G5 bench, plant the Godot template and the `g1` and `g5` folders in
+   `~/godot`, as on stick 67. Without `~/godot/g5/run-g5.sh` the load leaves the
+   bench out and says so.
+3. Run `py scripts/check-pre-stick.py <image>`. Its paper part runs A, B, R2, R3,
+   done and both runs of F in a sandbox (`BOOT_NEXT_YES=0`: no program, no wait,
+   no restart). It checks the settings of every step and that `check` sees R2, R3
+   and F as M10 boots 2, 3 and 1.
+4. Write the stick with `py scripts/write-stick.py <image>`.
 
 ## The starts
 
-The same load runs on A and B; call it "the load":
-- VulkanTeapot `--window --seconds 10`;
-- the G5 bench for 60 s;
-- m13-measure: drag, resize and scroll;
-- a Zink window (GLTeapot) for 10 s;
+The load, on A, B and a bisect start, about 10 minutes, with no hands. Every
+program has a time limit, and its output goes to `~/perf1/<start>/`:
+- after the drawing's warm-up line (at most 120 s), VulkanTeapot `--window --seconds 10`;
+- `r5-wsi-window-test.sh GLTeapot`, a Zink window resized, minimised and closed;
+- a Tracker window moved, then resized, by `hey`, 30 s each, judged by
+  `m13-measure numbers` (frame interval, compose and draw; no input latency, since
+  `hey` moves no cursor);
+- the G5 bench, if planted;
 - 60 s of idle desktop.
 
-| Start | Name on the owner's card | Written by | radeon_hd settings | The owner does | Then |
+| Start | Name on the owner's card | Written by | radeon_hd settings | `boot-next` does | Then |
 |---|---|---|---|---|---|
-| A | 1 Old | planted | `gpu_debug true`, `r5_perf1_boot A` | the load | `boot-next` |
-| B | 2 New | `boot-next` | A plus `gfx9_vram_cached true`, `gfx9_flush_on_change true`, `gfx9_lean_submit true`, `gpu_lock_split true`, `gpu_sync_wake_exact true`, `gpu_retire_priority 20`; `r5_perf1_boot B` | the load | `boot-next` |
-| R2 | 3 GPU hang 1 | `boot-next` | `gpu_debug true`, `gpu_selftest true`, `gpu_hang_test 1`, `r5_perf1_boot R2`; `~/m10/next` 2 | wait for the self-test and the hang test, then `check` | `boot-next` |
-| R3 | 4 GPU hang 2 | `boot-next` | as R2 with `gpu_hang_test 2`; `~/m10/next` 3 | `check` | `boot-next`, answer `y` to "power off?" |
-| F | 5 Cold start | power button | no file (every switch at its default) | `check`, then the Bluetooth steps below | `read-stick-logs.py` |
-| bisect | (only if 2 New regressed) | `boot-next perf1 k1` (or `k3`, `k4`, `k5`, `k7`, `k12`) | A plus that one switch (`k5`: `gpu_retire_priority 20`) | the load | only when B regressed |
+| A | 1 Old | planted | `gpu_debug true`, `r5_perf1_boot A` | the load | restarts into B |
+| B | 2 New | `boot-next` | A plus `gfx9_vram_cached true`, `gfx9_flush_on_change true`, `gfx9_lean_submit true`, `gpu_lock_split true`, `gpu_sync_wake_exact true`, `gpu_retire_priority 20`; `r5_perf1_boot B` | the load | restarts into R2 |
+| R2 | 3 GPU hang 1 | `boot-next` | `gpu_debug true`, `gpu_selftest true`, `gpu_hang_test 1`, `r5_perf1_boot R2`; `~/m10/next` 2 | `check`, which waits for the self-test and the hang test; output in `~/perf1/R2-check.txt` | restarts into R3 |
+| R3 | 4 GPU hang 2 | `boot-next` | as R2 with `gpu_hang_test 2`; `~/m10/next` 3 | `check`; `~/perf1/R3-check.txt` | removes the file, powers off |
+| F | 5 Cold start | power button | no file (every switch at its default) | `check` (`~/perf1/F-check.txt`), then the Bluetooth steps by hand; a second `boot-next` saves the lines and prints `stick done` | the owner unplugs the stick |
+| bisect | (only if 2 New regressed) | `boot-next perf1 k1` (or `k3`, `k4`, `k5`, `k7`, `k12`) | A plus that one switch (`k5`: `gpu_retire_priority 20`) | the load | powers off |
 
 What runs with no switch, on every start:
 - K6: the 8 KiB ring.
@@ -101,18 +111,19 @@ FAIL: `check` FAIL.
 
 ## Bluetooth (#5550)
 
-No extra start: the `ready` line is in every start's syslog, and the steps run on F
-after `check`.
+No extra start: the `ready` line is in every start's syslog. On F, `boot-next`
+prints steps 1 to 4 below after `check`; the owner does them, then types `boot-next`
+once more.
 
 | Step | Start | The owner does | Proof |
 |---|---|---|---|
 | 7 | every start | nothing | `mediatek_setup: MT7961 ready in … ms with BT_RAM_CODE_MT7961_1…_hdr.bin (flavor …)`, no `low power setting`, `scan enable read back 0x2`, `page scan activity: interval …, window …`, no `the radio's firmware stopped` |
-| 1 to 3 | F | pair the DualSense in Settings › Bluetooth; Forget it and pair again; run the G4 Bluetooth round | `link key stored`, `br-edr hid ready`, `published joystick/bluetooth/0`, the second time with no `refused` line; `connect ok` with bus `05`; rumble felt |
+| 1, 2 | F | pair the DualSense in Settings › Bluetooth; Forget it and pair again | `link key stored`, `br-edr hid ready`, `published joystick/bluetooth/0`, the second time with no `refused` line |
 | 4 | F | let a phone browse the laptop's Bluetooth services | the phone lists the services |
 | 5 | F | Forget the DualSense while it is connected | `bluetooth_hid: device gone` right away |
 | 6 | F | pair again, turn the controller off (PS button about 10 s), press PS again | after `link down`: `scan enable 0x2 (page scan on, 0)` and `scan enable read back 0x2`, then `connection request from a paired device`, `link key request (paired before)`, and the controller works |
 
-The owner needs the DualSense and a phone with Bluetooth at the desk.
+The owner needs the DualSense and a phone with Bluetooth at the desk. The G4 Bluetooth round of the #5550 checklist (`connect ok` with bus `05`, rumble) is not on this stick: it needs a hand at the controller during a Godot run.
 
 Nothing else is on this stick (owner, 15 Dec 2026). Other open issues and merged pull
 requests wait for a later stick; stick 67 already showed the Skia desktop, sound and
