@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Graphics: the R5 DRM library asks the kernel less often (performance round 1, P4)
+
+- **Problem:** GPU performance audit round 1 (`docs/design/GPU-PERF-ROUND-1.md`, rows D1 to D7). RADV's context state query called `R5_GPU_GET_INFO` each time (D4); every GEM_CLOSE took the share lock and scanned two tables, also in a program that never shared a buffer (D6); a fence-block reader gave up after 4 back-to-back tries while the kernel rewrote the block and went to the kernel (D7).
+- **What changed:** D4: `AMDGPU_CTX_OP_QUERY_STATE2` answers NO_RESET from a fence block that reads (not GONE), as Intel's reset stats already did; only a lost file asks the kernel. D6: until the program exports or imports a buffer, GEM_CLOSE frees it without the share lock or the scans. D7: 32 tries with a CPU pause, like a Linux seqlock reader. In the host test, under a writer that never stops, the reads that went to the kernel fell from 4.48 to 1.31 million of 6 million.
+- **Not changed:** D1 was already on main (release build). D2: the Intel table lock covers only a table lookup; reading without it needs rules for a file that closes during the read, which the gain does not pay for. D3: a busy answer without an ioctl was dropped. The block's `retired` moves only with the kernel's retire pass, up to 1 s late without the GPU interrupt, while the ioctl looks at the ring. The "done" answer from the block was already on main. D5: RADV and ANV map through their own Mesa patches, not libdrm's `amdgpu_bo_cpu_map`, so it goes with the Mesa part (P5).
+- **Tested:** `scripts/test-r5-fence-page.sh` and `scripts/test-r5-i915.sh` (host, WSL) pass; `r5_translate.c` and `r5_translate_i915.c` compile with the Haiku cross compiler. Not built into a package, not booted.
+
 ## 2026-12-15 - Build: the compile check also checks what pinned packages require
 
 - **Problem:** openssl3 3.5.10-1 (#5554) requires ca_root_certificates >= 2026_10_20, and the image's HaikuPorts repository had 2026_07_16. Only the image build found it, in the package solver, after the merge. The fix (#5557) needed three lines, and each missing one showed up as another failed image build. The compile check builds no image.
