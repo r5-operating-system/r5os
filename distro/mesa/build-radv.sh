@@ -86,8 +86,17 @@ fi
 cp -f "$ROOT/distro/vulkan/include/vulkan/vk_icd.h" "$MESA/include/vulkan/vk_icd.h"
 cp -f "$ROOT/distro/vulkan/include/vulkan/vulkan_r5.h" "$MESA/include/vulkan/vulkan_r5.h"
 cp -f "$ROOT/distro/mesa/wsi/wsi_common_haiku.cpp" "$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
+# #5548: R5's own app_server codes (AS_R5_SHARE_WAKE), which the WSI and
+# the Zink patch of EGL include as <R5ServerProtocol.h>. The shared tree's
+# headers/private/app has it only after an image build applied distro/rest,
+# and this build runs before that (the image needs the package hashes).
+# Mesa's include/ is on the path of both (inc_include) and comes before the
+# tree's private/app (-idirafter), so this copy is the one they find.
+cp -f "$ROOT/distro/rest/headers/private/app/R5ServerProtocol.h" \
+	"$MESA/include/R5ServerProtocol.h"
 sed -i 's/\r$//' "$MESA/include/vulkan/vk_icd.h" \
 	"$MESA/include/vulkan/vulkan_r5.h" \
+	"$MESA/include/R5ServerProtocol.h" \
 	"$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
 
 # The RADV and libdrm build patches. Each guard is a line the patch adds.
