@@ -80,12 +80,22 @@ manifest() {
 check() {
 	label=$1
 	shift
+	# The kernel says "CheckVisitor didn't run through" when a run ended
+	# before it saw every file (CheckVisitor::StopChecking()).
+	stops=$(grep -c "didn't run through" $SYSLOG)
 	checkfs "$@" > /tmp/bfs0-check.txt 2>&1
 	result=$?
 	grep "inode =" /tmp/bfs0-check.txt > /tmp/bfs0-errors.txt
 	lines "$label:" /tmp/bfs0-errors.txt
 	step "$label" $result
 	say "$label errors $(wc -l < /tmp/bfs0-errors.txt)"
+	# The syslog daemon writes a moment later.
+	sleep 2
+	if [ "$(grep -c "didn't run through" $SYSLOG)" -gt "$stops" ]; then
+		say "$label through no"
+	else
+		say "$label through yes"
+	fi
 }
 
 if [ "$MODE" = fill ]; then

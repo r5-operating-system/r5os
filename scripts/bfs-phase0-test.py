@@ -1113,6 +1113,11 @@ def main():
             or not parents[0][5].isdigit() or int(parents[0][5]) < 1:
         failures.append("boot 2: a move into a folder whose parents lead "
                         "in a circle did not stop: %s" % parents)
+    # A broken folder must not end the check: badkey and big come after the
+    # broken indices, and a run that stops there never looks at them.
+    if "b-check through yes" not in lines:
+        failures.append("boot 2: checkfs -c on disk B stopped before it saw "
+                        "every file (\"CheckVisitor didn't run through\")")
     refused = [line.split()[1] for line in lines
                if line.startswith("b-dup-refused ")]
     if not refused or not refused[0].isdigit() or int(refused[0]) < 2:
