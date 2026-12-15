@@ -44,6 +44,21 @@ func wait_answer(name: String, seconds: float = 20.0) -> String:
 	return ""
 
 
+# Starts a program with OS.create_process() (fork and exec) and waits up to
+# 10 s for it: "exit N", "running" or "start failed".
+func run_child(path: String, args: Array) -> String:
+	var pid := OS.create_process(path, PackedStringArray(args))
+	if pid < 0:
+		return "start failed"
+	var waited := 0.0
+	while OS.is_process_running(pid) and waited < 10.0:
+		await get_tree().create_timer(0.1).timeout
+		waited += 0.1
+	if OS.is_process_running(pid):
+		return "running"
+	return "exit %d" % OS.get_process_exit_code(pid)
+
+
 func frames(count: int) -> void:
 	for i in count:
 		await get_tree().process_frame
@@ -156,15 +171,27 @@ func _run() -> void:
 	check("fonts", fonts.size() > 0 and FileAccess.file_exists(sans) and bold != sans and FileAccess.file_exists(bold),
 		"%d families, sans %s bold %s" % [fonts.size(), sans, bold])
 
-	# 5. Child processes. OS.execute() without output forks and execs (the
-	# way move_to_trash(), shell_open() and the editor's Play button in step
-	# E2 start a program); with output it goes through popen() and a shell.
-	var code := OS.execute("/bin/true", [])
-	check("execute fork", code == 0, "exit %d" % code)
+	# 5. Child processes. OS.execute() from a script always reads the
+	# output, so it goes through popen() and a shell. OS.create_process()
+	# forks and execs, as move_to_trash() and shell_open() do inside Godot
+	# (OS_Unix::execute() without output) and as the editor's Play button
+	# does in step E2.
+	say("PATH %s" % OS.get_environment("PATH"))
 	var output := []
-	code = OS.execute("/bin/echo", ["e1-child"], output)
+	var code := OS.execute("/bin/echo", ["e1-child"], output)
 	check("execute popen", code == 0 and output.size() > 0 and String(output[0]).strip_edges() == "e1-child",
 		"exit %d output %s" % [code, output])
+	var child: String = await run_child("/bin/true", [])
+	check("process fork", child == "exit 0", "/bin/true " + child)
+	child = await run_child("true", [])
+	check("process fork path", child == "exit 0", "true (through PATH) " + child)
+	for name in ["trash", "/bin/trash"]:
+		var victim := OS.get_user_data_dir().path_join("e1-fork-%s.txt" % name.get_file())
+		var victim_file := FileAccess.open(victim, FileAccess.WRITE)
+		victim_file.store_string("E1")
+		victim_file.close()
+		child = await run_child(name, [victim])
+		say("probe fork %s %s exists %s" % [name, child, FileAccess.file_exists(victim)])
 	# The two commands by hand, with their own words (stderr too).
 	var probe := OS.get_user_data_dir().path_join("e1-probe.txt")
 	var probe_file := FileAccess.open(probe, FileAccess.WRITE)

@@ -108,7 +108,11 @@ wait "$team"
 code=$?
 say "godot-e1: game exit $code"
 grep -q "godot-e1: done ok" "$LOG" || fail "game"
-grep -iE "ERROR|crash" "$LOG" | head -20
+# Every error, warning and child-process complaint, with the line after
+# it (Godot's "at: function (file:line)"), so the host sees them.
+grep -E -A1 "ERROR|WARNING|crash|Could not create child process" "$LOG" | grep -v '^--$' | while IFS= read -r line; do
+	say "godot-e1: game log $line"
+done
 
 # Part 2: the editor itself: the project manager, then the editor on a copy
 # of the test project. Each runs 40 s; the host takes a screendump. The
@@ -140,7 +144,7 @@ if [ "${E1_EDITOR:-1}" = 1 ]; then
 		wait "$team"
 		say "godot-e1: $part exit $?"
 		say "godot-e1: $part errors $(grep -c "ERROR" "$OUT/$part.log")"
-		grep -E -A1 "ERROR|crash|signal" "$OUT/$part.log" | head -40 | while IFS= read -r line; do
+		grep -E -A1 "ERROR|crash|signal" "$OUT/$part.log" | grep -v '^--$' | while IFS= read -r line; do
 			say "godot-e1: $part log $line"
 		done
 	done

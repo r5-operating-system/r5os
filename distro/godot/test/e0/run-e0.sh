@@ -88,7 +88,14 @@ wait_pid() {
 # "<thread>_<id>_stack" and is a little larger (guard and TLS). The main
 # thread (id = team id) is left out. listarea is read while the thread runs
 # (main.gd keeps it alive 8 s after it prints "threads started").
-"$TEMPLATE" --headless --main-pack "$WORK/e0.pck" -- --e0-threads >"$LOG-threads.log" 2>&1 &
+# A new pthread is named "<program file> pthread" (libroot's
+# pthread_create()), and the area name is cut at 31 characters: with
+# "godot.r5.template_debug.x86_64" the "_stack" falls off. So this step
+# runs a copy of the template with a short name.
+SHORT="$WORK/e0game"
+cp "$TEMPLATE" "$SHORT"
+chmod +x "$SHORT"
+"$SHORT" --headless --main-pack "$WORK/e0.pck" -- --e0-threads >"$LOG-threads.log" 2>&1 &
 shell_pid=$!
 team=$(wait_pid "$LOG-threads.log" 60 "godot-e0: threads started")
 say "godot-e0: threads team ${team:-none} (shell \$! $shell_pid)"
@@ -121,7 +128,7 @@ if [ -n "$team" ]; then
 		say "godot-e0: listarea $line"
 	done
 	# The game's threads, from the kernel's side (name, id, state).
-	ps -a "$(basename "$TEMPLATE")" 2>/dev/null | while IFS= read -r line; do
+	ps -a e0game 2>/dev/null | while IFS= read -r line; do
 		say "godot-e0: thread $line"
 	done
 fi

@@ -160,7 +160,7 @@ Build the editor and the debug template (`GODOT_TARGET=editor scripts/build-godo
 1. `godot.r5.editor.x86_64 --headless --import` imports the four files and exits 0; the `.godot/imported` file of each must exist.
 2. `--headless --export-pack "Linux"` writes `e0.pck` (a pack needs no export template).
 3. The template runs the pack (`--main-pack`): `main.gd` loads the four files and checks the PNG's and SVG's size and colours, the glTF's triangle (3 vertices) and the WAV's length (0.25 s).
-4. Thread stacks: the template starts a Godot `Thread`, and `listarea` shows its stack area while it runs; at least one must be 1 MiB or more (Haiku's default is 256 KiB). The main thread is left out.
+4. Thread stacks: a copy of the template named `e0game` starts a Godot `Thread`, and `listarea` shows its stack area while it runs (a new pthread is named "<program file> pthread", and Haiku cuts the area name `<thread>_<id>_stack` at 31 characters, so with the template's long file name the `_stack` falls off); at least one must be 1 MiB or more (Haiku's default is 256 KiB). The main thread is left out.
 5. Focus: the game in a window gets the focus, StyledEdit opens a window and takes it, then `hey` gives it back to the game; Godot must print `focus out` and then `focus in` (`NOTIFICATION_APPLICATION_FOCUS_OUT` and `_IN`). `E0_FOCUS=0` skips this step.
 
 Steps 4 and 5 wait (up to 60 s) until the game prints its own team id (`getpid()`) and use that one; `hey` finds the game by its file name. It does not matter which window started the script.
@@ -194,10 +194,12 @@ Part 1, the test game (`e1/project`, `embed_subwindows` off, window at 100,100):
 6. `windows closed`: after the windows are freed one window is left.
 7. `theme`: light or dark and the accent colour from the system colours.
 8. `fonts`: the system fonts are listed; `sans-serif` and Noto Sans bold are font files that exist, and not the same file.
-9. `execute fork`, `execute popen`: `OS.execute("/bin/true")` starts a child process with fork and exec (as `move_to_trash()`, `shell_open()` and, in step E2, the editor's Play button do), and `OS.execute("/bin/echo", ..., output)` through `popen()`. Then `probe trash` and `probe open` run the two commands themselves through `popen()` and print their exit code and words.
+9. Child processes: `execute popen` (`OS.execute()` from a script always reads the output, so it goes through `popen()` and a shell); `process fork` and `process fork path` (`OS.create_process()` forks and execs `/bin/true` and `true` through `PATH`, as `move_to_trash()`, `shell_open()` and, in step E2, the editor's Play button do). `probe trash` and `probe open` run the two commands through `popen()`, `probe fork trash` and `probe fork /bin/trash` through fork and exec; each prints its exit code and whether the file is still there. `PATH` is printed too.
 10. `trash`, `trash list`: a file goes to the Trash and `trash --list` shows it.
 11. `shell open`, `tracker window`: `shell_open()` on the game's data folder opens a Tracker window with that folder's name.
 
+
+Every `ERROR` and `WARNING` line of the game's log, with the `at:` line after it, is printed as `godot-e1: game log ...`.
 
 Part 2, the editor: the project manager, then the editor on a copy of the test project, each 40 s; the script prints how many windows each has, the host takes a screendump (`e1-manager`, `e1-editor`), `hey` quits it, and the `ERROR` lines of its log are listed. `E1_EDITOR=0` skips part 2.
 
