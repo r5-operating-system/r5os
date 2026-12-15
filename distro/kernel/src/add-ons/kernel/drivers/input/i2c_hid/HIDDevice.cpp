@@ -128,11 +128,11 @@ HIDDevice::HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
 		return;
 
 	// The device answers the reset with an empty input report. It must be
-	// read before the report descriptor.
-	fStatus = _Reset();
-	if (fStatus != B_OK) {
-		ERROR("failed to execute reset command\n");
-		return;
+	// read before the report descriptor. A device that does not take the
+	// reset is still used as it is, as before the reset was added.
+	if (_Reset() != B_OK) {
+		ERROR("%04x:%04x: reset failed, using the device as it is\n",
+			fDescriptor.wVendorID, fDescriptor.wProductID);
 	}
 	// SPDX-SnippetEnd
 
@@ -526,6 +526,11 @@ HIDDevice::_CheckDescriptor() const
 		|| fDescriptor.bcdVersion != kDescriptorVersion) {
 		ERROR("unexpected HID descriptor: length %u, version 0x%04x\n",
 			fDescriptor.wHIDDescLength, fDescriptor.bcdVersion);
+		return B_BAD_DATA;
+	}
+	if (fDescriptor.wMaxInputLength < kInputLengthSize) {
+		ERROR("max input length %u not valid\n",
+			fDescriptor.wMaxInputLength);
 		return B_BAD_DATA;
 	}
 	if (fDescriptor.wReportDescLength == 0

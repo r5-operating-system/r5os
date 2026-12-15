@@ -417,6 +417,10 @@ build_messages(pch_i2c_controller* controller, i2c_op op,
 	// The controller cannot send an address alone.
 	if (controller->messageCount == 0)
 		return B_BAD_VALUE;
+	// A block read needs room for the length byte and one more, which is
+	// read even when the length is not valid.
+	if (IS_READ_OP(op) && IS_BLOCK_OP(op) && dataLength < 2)
+		return B_BAD_VALUE;
 	return B_OK;
 }
 

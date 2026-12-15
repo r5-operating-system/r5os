@@ -391,6 +391,17 @@ pch_i2c_configure(pch_i2c_controller* controller)
 			controller->hsLow = low_count(clockKHz, kHighSpeedTimes.lowNs,
 				controller->clock.sclFallNs);
 		}
+
+		// Without counts the controller would run high speed on whatever
+		// the registers hold.
+		if (controller->hsHigh == 0 || controller->hsLow == 0) {
+			PCH_I2C_LOG("no high-speed counts, using %" B_PRIu32 " Hz\n",
+				kFastSpeed);
+			speed = kFastSpeed;
+			controller->busSpeed = speed;
+			controller->hsHigh = 0;
+			controller->hsLow = 0;
+		}
 	}
 
 	// The SDA hold comes from the method of the chosen speed, else from

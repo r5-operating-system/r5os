@@ -39,9 +39,6 @@ set_sim(i2c_bus_cookie cookie, i2c_bus sim)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 static status_t
 exec_command(i2c_bus_cookie cookie, i2c_op op, i2c_addr slaveAddress,
 	const void *cmdBuffer, size_t cmdLength, void* dataBuffer,
@@ -52,13 +49,17 @@ exec_command(i2c_bus_cookie cookie, i2c_op op, i2c_addr slaveAddress,
 	if (atomic_test_and_set(&bus->busy, 1, 0) != 0)
 		return B_BUSY;
 
-	status_t status = pch_i2c_transfer(&bus->r5, op, slaveAddress, cmdBuffer,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t err = pch_i2c_transfer(&bus->r5, op, slaveAddress, cmdBuffer,
 		cmdLength, dataBuffer, dataLength);
+	// SPDX-SnippetEnd
 
-	atomic_set(&bus->busy, 0);
-	return status;
+	bus->busy = 0;
+
+	return err;
 }
-// SPDX-SnippetEnd
 
 
 static acpi_status

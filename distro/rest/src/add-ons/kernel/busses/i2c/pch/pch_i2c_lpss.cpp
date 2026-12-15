@@ -20,6 +20,12 @@
 // capability header.
 static const uint8 kPowerControlOffset = 4;
 static const uint16 kPowerStateMask = 0x3;
+// Set: the function keeps its configuration across D3hot to D0.
+static const uint16 kPowerNoSoftReset = 1 << 3;
+// Write 1 to clear; written as 0 so a pending PME is not lost.
+static const uint16 kPowerPMEStatus = 1 << 15;
+// The two base address registers a 64-bit BAR0 uses.
+static const uint16 kBaseRegisters[] = { 0x10, 0x14 };
 static const bigtime_t kD3HotDelay = 10000;
 static const bigtime_t kD2Delay = 200;
 
@@ -243,15 +249,31 @@ pch_i2c_pci_power_up(pci_device_module_info* pci, pci_device* device,
 	}
 
 	const uint16 control = capability + kPowerControlOffset;
-	uint16 state = pci->read_pci_config(device, control, 2) & kPowerStateMask;
+	uint16 value = pci->read_pci_config(device, control, 2);
+	uint16 state = value & kPowerStateMask;
 	if (state == PCI_pm_state_d0)
 		return;
 
-	pci->write_pci_config(device, control, 2, 0);
+	// A function without No_Soft_Reset loses its configuration on the way
+	// from D3hot to D0: keep the base address registers to write back.
+	bool restore = state == PCI_pm_state_d3
+		&& (value & kPowerNoSoftReset) == 0;
+	uint32 bars[B_COUNT_OF(kBaseRegisters)];
+	for (size_t i = 0; i < B_COUNT_OF(kBaseRegisters); i++)
+		bars[i] = pci->read_pci_config(device, kBaseRegisters[i], 4);
+
+	// Only the power state changes; PME_En and the rest stay.
+	pci->write_pci_config(device, control, 2,
+		value & ~(kPowerStateMask | kPowerPMEStatus));
 	if (state == PCI_pm_state_d3)
 		snooze(kD3HotDelay);
 	else if (state == PCI_pm_state_d2)
 		snooze(kD2Delay);
+
+	if (restore) {
+		for (size_t i = 0; i < B_COUNT_OF(kBaseRegisters); i++)
+			pci->write_pci_config(device, kBaseRegisters[i], 4, bars[i]);
+	}
 
 	uint16 now = pci->read_pci_config(device, control, 2) & kPowerStateMask;
 	PCH_I2C_LOG("power state D%u -> D%u\n", state, now);
