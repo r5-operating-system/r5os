@@ -1,0 +1,28 @@
+diff --git a/src/video/haiku/SDL_bvideo.cc b/src/video/haiku/SDL_bvideo.cc
+--- a/src/video/haiku/SDL_bvideo.cc
++++ b/src/video/haiku/SDL_bvideo.cc
+@@ -43,6 +43,7 @@
+ #include "SDL_bframebuffer.h"
+ #include "SDL_bevents.h"
+ #include "SDL_bmessagebox.h"
++#include "SDL_bscreensaver.h"
+ #include "../../events/SDL_keyboard_c.h"
+ #include "../../events/SDL_mouse_c.h"
+ 
+@@ -116,6 +117,8 @@
+     device->GetClipboardText = HAIKU_GetClipboardText;
+     device->HasClipboardText = HAIKU_HasClipboardText;
+ 
++    device->SuspendScreenSaver = HAIKU_SuspendScreenSaver;
++
+     device->free = HAIKU_DeleteDevice;
+ 
+     return device;
+@@ -315,6 +318,7 @@
+ void HAIKU_VideoQuit(SDL_VideoDevice *_this)
+ {
+ 
++    HAIKU_QuitScreenSaver();
+     HAIKU_QuitModes(_this);
+ 
+     SDL_QuitBeApp();

@@ -63,7 +63,8 @@ enum {
 		// PML4, PDP, PD, PT, scratch page
 	INTEL_GPU_PPGTT_PAGES	= 5,
 	INTEL_GPU_PAGE_FENCES	= INTEL_GPU_PAGE_PPGTT + INTEL_GPU_PPGTT_PAGES,
-		// I2b: one 64-bit breadcrumb per address space (its slot)
+		// I2b: one 64-bit breadcrumb per address space (its slot); from
+		// INTEL_GPU_STARTED_OFFSET on, one "started" word per slot (Intel A)
 	INTEL_GPU_PAGE_COUNT	= INTEL_GPU_PAGE_FENCES + 1
 };
 
@@ -79,6 +80,9 @@ enum {
 	INTEL_GPU_CTX_RING_PAGES	= 8,
 	INTEL_GPU_CTX_PAGES	= INTEL_GPU_CTX_IMAGE_PAGES + INTEL_GPU_CTX_RING_PAGES,
 	INTEL_GPU_MAX_VMS			= 64,
+	// Intel A (13 Dec 2026): the initial breadcrumb of a request writes
+	// the low 32 bits of its sequence here, slot * 8 into the fences page
+	INTEL_GPU_STARTED_OFFSET	= 2048,
 };
 
 struct intel_gpu_pt_chunk {
@@ -100,6 +104,13 @@ struct intel_gpu_vm {
 	phys_addr_t		pml4;
 	phys_addr_t		scratch[4];		// page, PT, PD, PDP
 	uint64			scratch_entry[4];	// the entry that points at each
+	// Review of boot i7d: PTEs written since the last flush, all in one PT
+	// page (intel_gpu_vm_flush_pending()), and the last PT walked to, for
+	// va >> 21 + 1 (0: none); a PT is never freed before the space goes
+	uint64*			flush_start;
+	uint64*			flush_end;
+	uint64			walk_key;
+	uint64*			walk_table;
 
 	// Logical ring context
 	addr_t			ctx_base;	// aperture address, only to free it
@@ -143,6 +154,17 @@ struct intel_gpu {
 
 	bool			engine_started;
 	bool			kernel_on;	// I2b: the R5 GPU interface runs
+
+	// I3c: the default context image (engine->default_state in Linux),
+	// the kernel context's image after its first run, kept until the
+	// driver stops. NULL until recorded.
+	area_id			default_area;
+	uint32*			default_image;
+
+	// I6: the PM interrupt bits (GT bank 2) the handler saw since the
+	// backend last looked; intel_gpu_power_work() takes them
+	int32			pm_iir;
+	bool			power_on;	// intel_power: RPS and RC6 run
 };
 
 
@@ -180,6 +202,9 @@ intel_gpu_physical(intel_gpu& gpu, uint32 page)
 
 // intel_gpu_device.cpp
 const intel_gpu_device* intel_gpu_find_device(uint16 deviceID);
+// One GPU switch: named value, else on only for a release-supported row;
+// "gpu false" turns it off (r5_gpu_checks.h). settings may be NULL.
+int intel_gpu_switch(void* settings, uint16 deviceID, const char* name);
 
 // intel_gpu_forcewake.cpp
 status_t intel_gpu_forcewake_get(intel_gpu& gpu);
@@ -209,6 +234,10 @@ void intel_gpu_build_ppgtt(intel_gpu& gpu);
 
 // intel_gpu_execlists.cpp
 void intel_gpu_build_context(intel_gpu& gpu);
+void intel_gpu_record_default(intel_gpu& gpu);
+	// I3c: after the first passed fence, keeps the kernel context's saved
+	// image as the default image of every file context (Linux's
+	// __engines_record_defaults()). Once per boot; a reset keeps it.
 void intel_gpu_build_ring(intel_gpu& gpu);
 void intel_gpu_engine_start(intel_gpu& gpu);
 void intel_gpu_submit(intel_gpu& gpu);
@@ -219,8 +248,9 @@ uint32 intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries,
 
 // I2b, intel_gpu_execlists.cpp: the context and ring of one address space
 void intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm);
-	// a fresh register state (restore inhibited) with the vm's PML4 and an
-	// empty ring; the next submit forces the restore
+	// a fresh context with the vm's PML4 and an empty ring: a copy of the
+	// default image (I3c, lrc_init_state()), or restore inhibited while
+	// there is none; the next submit forces the restore
 uint32 intel_gpu_request_dwords(uint32 batches);
 void intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	const uint64* batches, uint32 count, uint64 sequence);
@@ -234,8 +264,13 @@ void intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm);
 status_t intel_gpu_vm_tables_init(intel_gpu_vm& vm);
 void intel_gpu_vm_tables_free(intel_gpu_vm& vm);
 bool intel_gpu_vm_set(intel_gpu_vm& vm, uint64 va, uint64 pte);
+void intel_gpu_vm_flush_pending(intel_gpu_vm& vm);
+	// the PTEs intel_gpu_vm_set() wrote out of the CPU cache; before the
+	// GPU may walk them (every submit, every TLB invalidate)
 	// pte 0 points va back at the scratch page; false: no table page left
 bool intel_gpu_vm_mapped(intel_gpu_vm& vm, uint64 va);
+bool intel_gpu_vm_walk(intel_gpu_vm& vm, uint64 va, uint64 entries[4]);
+	// Intel A: the PML4E, PDPE, PDE and PTE of va, for a hang dump
 uint64 intel_gpu_pte(phys_addr_t physical, bool writable);
 
 // intel_gpu_fence.cpp: called by intel_extreme.cpp. Start sets
@@ -256,10 +291,46 @@ bool intel_gpu_fence_run(intel_gpu& gpu, bool& allPassed);
 status_t intel_gpu_kernel_start(intel_info& info);
 void intel_gpu_kernel_stop(intel_info& info);
 void intel_gpu_kernel_interrupt();
+bool intel_gpu_kernel_shutdown_begin(intel_gpu& gpu, bigtime_t timeout);
+void intel_gpu_kernel_shutdown_end(intel_gpu& gpu, bool locked);
+	// the shutdown hook (intel_gpu_fence.cpp): the GPU lock and forcewake
+	// around the stop; begin's result goes to end
 	// from the interrupt handler: a breadcrumb or a context switch
 extern bool gIntelGpuNode;
 	// driver.cpp: /dev/gpu/intel_extreme/0 is published (intel_kernel and
 	// gpu_render true)
+
+// I6, intel_gpu_forcewake.cpp: forcewake again after a release, without
+// the domain reset of the first get (fw_domains_get_with_fallback()); logs
+// only a missing ack
+status_t intel_gpu_forcewake_wake(intel_gpu& gpu);
+
+// I6, intel_gpu_power.cpp: RPS and RC6 ("intel_power true"). Start and the
+// rest run with forcewake held.
+status_t intel_gpu_power_start(intel_gpu& gpu, uint64 timestampHz);
+	// the trace's order at load: RC6 off, the frequency limits, RPS, the
+	// PCODE frequency table, RC6; ends unparked (busy)
+void intel_gpu_power_unpark(intel_gpu& gpu);
+	// the GT gets work: RC6 timers off, RPS from the last frequency, the
+	// PM interrupts on
+void intel_gpu_power_park(intel_gpu& gpu);
+	// the GT is idle: PM interrupts off, the idle frequency, straight to
+	// RC6; forcewake can be released after it
+void intel_gpu_power_work(intel_gpu& gpu);
+	// unparked: the PM interrupts seen since the last call move the
+	// frequency (rps_work()); one log line a second at most
+void intel_gpu_power_boost(intel_gpu& gpu);
+	// unparked: a client waits for work that has not completed; the
+	// request goes to the highest frequency (intel_rps_boost(), the
+	// client boost of rps_work())
+bigtime_t intel_gpu_power_park_delay();
+	// how long the GT stays unparked when idle: one down evaluation
+	// interval (review of boot i7d)
+void intel_gpu_power_stop(intel_gpu& gpu);
+	// RPS and RC6 off, PM interrupts off (shutdown, driver stop)
+void intel_gpu_power_interrupt(intel_gpu& gpu, uint32 iir);
+	// from the interrupt handler: bank 2 bits; masks them until the work
+	// ran
 
 // Master interrupt bits of the GT banks (GEN8_MASTER_IRQ bits 0..6)
 #define INTEL_GPU_GT_MASTER_BITS	0x7f

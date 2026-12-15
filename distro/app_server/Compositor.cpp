@@ -14,6 +14,7 @@
 
 #include "CompositorPrivate.h"
 
+#include "GPUNode.h"
 #include "r5_span_avx.h"
 
 
@@ -44,6 +45,8 @@ struct settings {
 	bool	fail;
 	bool	forceTimeout;
 	bool	debug;
+	// #5548: gpu_debug_share
+	bool	debugShare;
 	// M11 step 3b, decision 4: the frame is the back buffer and one
 	// vkCmdCopyBuffer puts it on the scanout. M13 (stick 65): on by
 	// default on a release-supported GPU, otherwise opt-in.
@@ -99,8 +102,8 @@ settings_int(void* handle, const char* key, int32* _value)
 }
 
 
-/*!	Read the way GPUCopy reads gpu_app_server: the radeon_hd settings of
-	the account app_server runs as.
+/*!	Read the way GPUCopy reads gpu_app_server: the settings of the render
+	node's driver (radeon_hd, intel_extreme; I7, #5335).
 */
 static void
 load_settings(settings& out)
@@ -123,10 +126,11 @@ load_settings(settings& out)
 	// same directory (/boot/system/settings/kernel/drivers since the home
 	// layout of 9 Dec 2026). A value is a whole word: "gpu_draw
 	// false_extra" is not "false".
-	void* handle = load_driver_settings("radeon_hd");
+	const char* driver = GPUNode::Driver();
+	void* handle = load_driver_settings(driver);
 	if (handle == NULL) {
-		fprintf(stderr, "app_server: radeon_hd settings none\n");
-		syslog(LOG_INFO, "app_server: radeon_hd settings none\n");
+		fprintf(stderr, "app_server: %s settings none\n", driver);
+		syslog(LOG_INFO, "app_server: %s settings none\n", driver);
 		return;
 	}
 	out.want = get_driver_boolean_parameter(handle, "gpu_compositor",
@@ -139,6 +143,8 @@ load_settings(settings& out)
 		"gpu_compositor_timeout", false, false);
 	out.debug = get_driver_boolean_parameter(handle, "gpu_debug", false,
 		false);
+	out.debugShare = get_driver_boolean_parameter(handle, "gpu_debug_share",
+		false, true);
 	// M13 step 3: a test switch for the occlusion culling
 	out.noCull = !get_driver_boolean_parameter(handle, "gpu_compositor_cull",
 		true, true);
@@ -185,11 +191,13 @@ load_settings(settings& out)
 	unload_driver_settings(handle);
 	// load_driver_settings() reads the computer's file (home layout,
 	// 9 Dec 2026); the log names it, or says that there is none.
-	const char* path = "/boot/system/settings/kernel/drivers/radeon_hd";
+	char path[B_PATH_NAME_LENGTH];
+	snprintf(path, sizeof(path), "/boot/system/settings/kernel/drivers/%s",
+		driver);
 	if (access(path, F_OK) != 0)
-		path = "(none)";
-	fprintf(stderr, "app_server: radeon_hd settings %s\n", path);
-	syslog(LOG_INFO, "app_server: radeon_hd settings %s\n", path);
+		strlcpy(path, "(none)", sizeof(path));
+	fprintf(stderr, "app_server: %s settings %s\n", driver, path);
+	syslog(LOG_INFO, "app_server: %s settings %s\n", driver, path);
 }
 
 
@@ -207,11 +215,15 @@ team_cpu_time()
 
 /*!	Whether the GPU passed its checks at boot (R5_GPU_CAP_AVAILABLE) and
 	is not lost now. The bit decides RADV or Lavapipe, not the settings.
+	I7: on a GPU that renders but is not release-supported (Intel), a named
+	"gpu_compositor true" in its driver's settings is the development
+	override, as gpu_present and gpu_opengl are for the window system and
+	OpenGL (docs/GPU-ARCHITECTURE.md).
 */
 static bool
 gpu_available(uint64* _gttBytes, const char** _reason)
 {
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	int fd = open(GPUNode::Path(), O_RDWR);
 	if (fd < 0) {
 		*_reason = "no render node";
 		return false;
@@ -226,7 +238,9 @@ gpu_available(uint64* _gttBytes, const char** _reason)
 		*_reason = "no gpu info";
 		return false;
 	}
-	if ((info.capabilities & R5_GPU_CAP_AVAILABLE) == 0) {
+	if ((info.capabilities & R5_GPU_CAP_AVAILABLE) == 0
+		&& ((info.capabilities & R5_GPU_CAP_RENDER) == 0
+			|| !GPUNode::NamedTrue("gpu_compositor"))) {
 		*_reason = "gpu not available";
 		return false;
 	}
@@ -424,10 +438,9 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 				get_system_info(&info);
 				sShared.budget = (uint64)info.max_pages * B_PAGE_SIZE / 4;
 			}
-			log_line("gpu compositor on radv (%s)",
+			log_line("gpu compositor on %s (%s)", GPUNode::VulkanName(),
 				holder->fVulkan->deviceName);
-			sShared.fenceFd = open("/dev/gpu/radeon_hd/0",
-				O_RDWR | O_CLOEXEC);
+			sShared.fenceFd = open(GPUNode::Path(), O_RDWR | O_CLOEXEC);
 		} else {
 			reason = radvReason;
 			radv = false;
@@ -653,6 +666,7 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 	sShared.refCount++;
 	compositor->fHidden = startHidden;
 	compositor->fDebug = sShared.options.debug;
+	compositor->fDebugShare = sShared.options.debugShare;
 	compositor->fForceFail = sShared.options.fail;
 	compositor->fForceTimeout = sShared.options.forceTimeout;
 	compositor->fLavapipeMsaa = sShared.options.lavapipeMsaa;
@@ -929,6 +943,19 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fShareCounter(0),
 	fFenceFd(-1),
 	fShareRetiring(false),
+	fShareRetireNow(0),
+	fShareRetireWaited(0),
+	fShareRetireCompose(0),
+	fShareRetireMax(0),
+	fDebugShare(false),
+	fShareReportStart(0),
+	fRetireSem(-1),
+	fRetireThread(-1),
+	fShareNotReady(0),
+	fPacedRetrace(0),
+	fPacedClock(0),
+	fShareSampleCount(0),
+	fShareAsyncCount(0),
 	fLayerLock("compositor layers"),
 	fLayers(NULL),
 	fBackground(0xff000000),
@@ -1003,6 +1030,7 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fSplashStart(0),
 	fSplashChanged(0),
 	fFrameSplash(false),
+	fDesktopShown(false),
 	fSplashTextLeft(0),
 	fSplashPebbleLeft(0),
 	fSplashLogoTop(0),
@@ -1047,6 +1075,15 @@ Compositor::~Compositor()
 		status_t result;
 		wait_for_thread(fThread, &result);
 	}
+	// #5548: before the device and the fence file go
+	if (fRetireThread >= 0) {
+		fQuit = true;
+		release_sem(fRetireSem);
+		status_t result;
+		wait_for_thread(fRetireThread, &result);
+	}
+	if (fRetireSem >= 0)
+		delete_sem(fRetireSem);
 	if (!fSharedDevice) {
 		_StopDrawThread();
 		if (fDrawSem >= 0)
@@ -1173,6 +1210,8 @@ Compositor::_Init()
 	_UpdatePeriod();
 	fActive = true;
 	fReportStart = system_time();
+	// #5548: the first report has the shared-view lines too
+	fShareReportStart = fReportStart;
 	// M11 review: a mode change waits for the frame in the compose slot
 	AccelerantHWInterface* accelerant
 		= dynamic_cast<AccelerantHWInterface*>(fScreen);
@@ -1192,6 +1231,17 @@ Compositor::_Init()
 		return fThread;
 	}
 	resume_thread(fThread);
+	// #5548, fix 3: without it the compose loop still gives overtaken
+	// images back, once per refresh, as before
+	fRetireSem = create_sem(0, "compositor retire");
+	if (fRetireSem >= 0) {
+		fRetireThread = spawn_thread(_RetireThread, "compositor retire",
+			B_URGENT_DISPLAY_PRIORITY, this);
+		if (fRetireThread >= 0)
+			resume_thread(fRetireThread);
+		else
+			log_line("no retire thread: overtaken images go back per frame");
+	}
 	return B_OK;
 }
 
@@ -2134,6 +2184,10 @@ Compositor::_ComposeLoop()
 			// review of #4939, finding 4: when only this desktop's move
 			// onto the new device failed, that device stays for the others
 			bool ownFailure = false;
+			// Boot i7c (14 Dec 2026): the reason that starts the ladder;
+			// the restart lines alone did not say it
+			if (fSharedDevice && fSkia != NULL)
+				log_line("gpu draw failed: %s", failure);
 			if (fSharedDevice && fSkia != NULL
 				&& strcmp(failure, "window memory") != 0
 				&& _ClimbLadder(failure, &ownFailure)) {
@@ -2149,7 +2203,8 @@ Compositor::_ComposeLoop()
 		// An overtaken image goes back once the GPU is done with it; until
 		// then the thread looks again every refresh period, also without
 		// damage (a hidden window).
-		bigtime_t wait = fDebug ? kReportInterval : B_INFINITE_TIMEOUT;
+		bigtime_t wait = fDebug || fDebugShare
+			? kReportInterval : B_INFINITE_TIMEOUT;
 		// M11 step 4b: an animation composes every refresh period
 		if (fShareRetiring || fAnimationsRunning || fSplashHolding
 			|| fPendingFence) {
@@ -2170,8 +2225,12 @@ Compositor::_ComposeLoop()
 			return;
 		if (fDebug)
 			_Report();
-		else
+		else {
+			// #5548: the shared-view lines with the async scanout on
+			if (fDebugShare)
+				_ReportShare(system_time());
 			_ReadZeroCopySwitch();
+		}
 
 		// app_server ends: no switch, the desktop is going away
 		if (fQuit)
@@ -2291,8 +2350,16 @@ Compositor::_ComposeLoop()
 			if (gridSlot <= fGridSlot)
 				gridSlot = fGridSlot + 1;
 			bigtime_t next = fGridEpoch + gridSlot * fGridPeriod;
-			if (now < next && !_WaitRetrace(next))
-				snooze_until(next, B_SYSTEM_TIMEBASE);
+			// #5548, gpu_debug: which of the two paced the frame. An
+			// overtaken image no longer waits for this (the retire thread).
+			if (now < next) {
+				if (_WaitRetrace(next))
+					fPacedRetrace++;
+				else {
+					fPacedClock++;
+					snooze_until(next, B_SYSTEM_TIMEBASE);
+				}
+			}
 		}
 
 		// One frame, in the compose slot: a pause waits for it to end.
@@ -2510,6 +2577,19 @@ Compositor::_ComposeLoop()
 		}
 		// M13 step 0: this frame is on the screen
 		bigtime_t shown = system_time();
+		// X1 boot i7d (14 Dec 2026): the first frame with the windows,
+		// after the start splash or without one. A GPU's first start
+		// warms up only from here on (skia_warm_up()).
+		if (!fDesktopShown) {
+			fDesktopShown = true;
+			if (fSplashStart != 0) {
+				log_line("first desktop frame %" B_PRId64
+					" ms after the start splash began",
+					(shown - fSplashStart) / 1000);
+			} else
+				log_line("first desktop frame (no start splash)");
+			SkiaGpu::SetDesktopShown();
+		}
 		if (fLastFrame > 0 && shown - fLastFrame < kFrameGap
 			&& fFrameCount < (int32)(sizeof(fFrameSamples)
 				/ sizeof(fFrameSamples[0])))
@@ -2541,6 +2621,57 @@ Compositor::_WaitRetrace(bigtime_t next)
 	fRetraceOk = false;
 	log_line("compose paced by the clock: no retrace (%s)", strerror(status));
 	return false;
+}
+
+
+/*!	#5548: the shared-view lines, every kReportInterval (its own clock,
+	fShareReportStart, started with fReportStart in _Init(), so the first
+	report has them too), from _Report() (gpu_debug) or alone
+	(gpu_debug_share, which keeps the async scanout:
+	gpu_debug's timestamps and CPU compare wait for every frame). Overtaken
+	images given back by the retire thread on its first look ("at once"),
+	by it after the kernel's fence wait ("after wait", with the longest),
+	or by this thread once per refresh ("by compose"); the presents whose
+	mark had not passed at their frame, per second; what paced the frames;
+	the compose time of frames with a shared view, and how many of them
+	were not waited for (async). Compose thread.
+*/
+void
+Compositor::_ReportShare(bigtime_t now)
+{
+	if (fShareReportStart == 0)
+		fShareReportStart = now;
+	if (now - fShareReportStart < kReportInterval)
+		return;
+	{
+		BAutolock _(fShareLock);
+		bigtime_t seconds = max_c((now - fShareReportStart) / 1000000, 1);
+		log_line("shared overtaken back at once %" B_PRId64 " after wait %"
+			B_PRId64 " (max %" B_PRId64 " us) by compose %" B_PRId64
+			", not ready at a frame %" B_PRId64 " per s", fShareRetireNow,
+			fShareRetireWaited, fShareRetireMax, fShareRetireCompose,
+			fShareNotReady / seconds);
+		fShareRetireNow = 0;
+		fShareRetireWaited = 0;
+		fShareRetireCompose = 0;
+		fShareRetireMax = 0;
+		fShareNotReady = 0;
+	}
+	log_line("compose paced by retrace %" B_PRId64 " clock %" B_PRId64,
+		fPacedRetrace, fPacedClock);
+	fPacedRetrace = 0;
+	fPacedClock = 0;
+	if (fShareSampleCount > 0) {
+		sort_samples(fShareSamples, fShareSampleCount);
+		log_line("compose with shared views median %" B_PRId64 " us p95 %"
+			B_PRId64 " us frames %" B_PRId32 " async %" B_PRId32,
+			fShareSamples[fShareSampleCount / 2],
+			fShareSamples[fShareSampleCount * 95 / 100], fShareSampleCount,
+			fShareAsyncCount);
+		fShareSampleCount = 0;
+		fShareAsyncCount = 0;
+	}
+	fShareReportStart = now;
 }
 
 
@@ -2751,6 +2882,8 @@ Compositor::_FreeComposeSlot(CompositorVulkan* vk, uint32 slot)
 	if (!fComposeSlot.IsLocked())
 		log_line("compose slot %u freed outside the compose slot", slot);
 	vk->slotInFlight[slot] = false;
+	// #5548, fix 5: the shared images this slot's frame read
+	_ShareSlotDone(slot);
 	// 6 Dec 2026 (audit 1.6): the compare copies of a frame that went late
 	_FreeCompareCopies(fSlotCopies[slot]);
 	if (vk->scratchPools == NULL)
@@ -2777,6 +2910,8 @@ void
 Compositor::_KeepComposeSlot(CompositorVulkan* vk, uint32 slot)
 {
 	vk->slotInFlight[slot] = false;
+	// #5548, fix 5: the shared images it read stay held
+	_ShareSlotKept(slot);
 	fKeptCopies.insert(fKeptCopies.end(), fSlotCopies[slot].begin(),
 		fSlotCopies[slot].end());
 	fSlotCopies[slot].clear();
@@ -3489,16 +3624,23 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	// is reused on the next-but-one frame.
 	bool asyncScanout = result == VK_SUCCESS && fFrontByVulkan && !exclusive
 		&& !compare && !fOnLavapipe && vk->timestamps == VK_NULL_HANDLE
-		&& !fFrameAnimating && shares.CountItems() == 0;
+		&& !fFrameAnimating;
 	if (asyncScanout) {
 		uint32 slot = vk->frameSlot;
 		// 6 Dec 2026 (audit 1.8): with the shadow masks, the glass caches
 		// and the outline mask the frame reads
 		_HoldFrame(vk, slot, layers, signals);
+		// #5548, fix 5: and the shared images it reads, until its fence
+		_ShareMarkSlot(shares, slot);
 		atomic_set(&fAsyncInFlight, 1);
 		bigtime_t took = system_time() - started;
 		if (fSampleCount < (int32)(sizeof(fSamples) / sizeof(fSamples[0])))
 			fSamples[fSampleCount++] = took;
+		if (shares.CountItems() > 0 && fShareSampleCount
+				< (int32)(sizeof(fShareSamples) / sizeof(fShareSamples[0]))) {
+			fShareSamples[fShareSampleCount++] = took;
+			fShareAsyncCount++;
+		}
 		sComposeFrames++;
 		return true;
 	}
@@ -3535,6 +3677,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			// audit 1.8: the effect buffers too
 			size_t signalCount = signals.size();
 			_HoldFrame(vk, slot, layers, signals);
+			_ShareMarkSlot(shares, slot);
 			// audit 1.3: a screen read waits for a frame that writes the
 			// screen's memory, the late one too
 			if (fFrontByVulkan)
@@ -3585,6 +3728,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				_FreeCompareCopies(fSlotCopies[slot]);
 				fSlotCopies[slot].swap(copies);
 				_HoldFrame(vk, slot, layers, signals);
+				_ShareMarkSlot(shares, slot);
 				_KeepComposeSlot(vk, slot);
 				if (forced) {
 					atomic_set(&fGpuBusy, 1);
@@ -3607,6 +3751,9 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	bigtime_t took = system_time() - started;
 	if (fSampleCount < (int32)(sizeof(fSamples) / sizeof(fSamples[0])))
 		fSamples[fSampleCount++] = took;
+	if (shares.CountItems() > 0 && fShareSampleCount
+			< (int32)(sizeof(fShareSamples) / sizeof(fShareSamples[0])))
+		fShareSamples[fShareSampleCount++] = took;
 	if (!signals.empty())
 		fSkia->ReturnSignals(signals);
 	_TakeStamps();
@@ -4268,7 +4415,14 @@ Compositor::_MoveToShared(bool* _ownFailure)
 	fOnLavapipe = lavapipe;
 	fBudget = budget;
 	fSharedGeneration = generation;
-	ok = ok && back != NULL && _EnsureFrame(back->Width(), back->Height());
+	// Boot i7c: a screen without a back buffer at this moment is not a
+	// failure; the compose loop makes the frame when the buffer is there
+	// ("frame follows the screen"), as it does at the start. Only a frame
+	// that cannot be made is.
+	if (ok && back != NULL && !_EnsureFrame(back->Width(), back->Height())) {
+		ok = false;
+		initReason = "frame memory";
+	}
 	if (ok) {
 		fEntryLock.Lock();
 		for (int32 i = 0; i < fEntries.CountItems(); i++) {
@@ -4291,9 +4445,9 @@ Compositor::_MoveToShared(bool* _ownFailure)
 					fPaused ? (HWInterface*)fScreen : entry->iface);
 		}
 		fEntryLock.Unlock();
-		log_line("gpu draw restarted on %s", lavapipe
+		log_line("gpu draw restarted on %s%s", lavapipe
 			? (SkiaDrawingEngine::Raster() ? "skia cpu" : "lavapipe")
-			: "radv");
+			: "the same gpu", back == NULL ? " (frame at the next compose)" : "");
 	} else {
 		log_line("gpu draw restart of this desktop failed: %s",
 			initReason != NULL ? initReason : "frame");
@@ -4628,6 +4782,7 @@ Compositor::_Report()
 	log_line("window memory %" B_PRIu64 " MB, of which back buffers %"
 		B_PRIu64 " MB", fWindowBytes / (1024 * 1024),
 		(uint64)atomic_get64((int64*)&fBackBytes) / (1024 * 1024));
+	_ReportShare(now);
 
 	fSampleCount = 0;
 	fCpuAtReport = cpu;

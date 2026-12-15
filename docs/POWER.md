@@ -115,7 +115,8 @@ Nothing like it exists today: reading the battery is private to PowerStatus. The
   - `IsOnAC()`;
   - `Profile()`;
   - `CanSleep()`: the sleep state, and whether sleep works on this computer;
-  - `StartWatching(BMessenger)` and `StopWatching()`.
+  - `StartWatching(BMessenger)` and `StopWatching()`;
+  - since 15 Dec 2026, `BPowerKit::BPowerHold`: a program keeps the screen on or the computer awake while it runs, and the Power page shows "Kept on by:" (`docs/design/KEEP-SCREEN-ON.md`). The sleep timer of step 4 must skip while a `B_HOLD_SYSTEM_AWAKE` hold of the person on screen exists.
 - **Changes reach programs as `BMessage`s.** A watching program gets one message code (named as in `R5Bluetooth.h`) with a field that says what changed: the battery, AC, the profile, "will sleep" or "did wake". A program never polls.
 - **Who uses it.** PowerStatus and its Deskbar replicant read through the library. PowerStatus's private driver interface moves into the library instead of being written again. The Settings page and the service use it too.
 - **Setting the profile.** The library sets the profile through the service, as an admin request; it does not call the kernel directly. Reading needs no rights.
