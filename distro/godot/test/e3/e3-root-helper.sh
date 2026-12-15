@@ -28,10 +28,16 @@
 # A package is copied into root's own folder and checked there before it
 # is installed: the name e3_game, no scripts, users, groups, settings
 # files or other packages' places, and only these paths: apps/E3 Game/...,
-# data/deskbar/menu/Applications/E3 Game and .PackageInfo. pkgman runs only
-# while no repository is configured, so it cannot pull in other packages.
+# data/deskbar/menu/Applications/E3 Game and .PackageInfo; and every
+# package it requires must be provided by an installed package. The helper
+# does not use pkgman (the image has repositories, so pkgman could add
+# other packages): it moves the checked copy into /boot/system/packages,
+# where the package daemon activates it, and waits until the program is
+# there; uninstall removes that file (any e3_game-*.hpkg there whose name
+# is e3_game) and waits until the program is gone.
 # The answer "<nonce> <exit code>" goes to /boot/system/var/e3-helper/<nonce>
-# (folder mode 0711, file 0644); the log is in /boot/system/var/e3-helper/log.
+# (folder mode 0711, file 0644); the log is /boot/system/var/e3-helper/log/
+# helper.log (folder 0755, file 0644, so the account can read it).
 # The helper stops after [seconds] (default 1800), at "quit", or when the
 # test's process is gone.
 set -u
@@ -40,6 +46,11 @@ OWNER="${2:-}"
 LIMIT="${3:-1800}"
 STATE=/boot/system/var/e3-helper
 ALLOWED_PACKAGES=" e3-host.hpkg e3-r5.hpkg e3-embed.hpkg "
+PACKAGES=/boot/system/packages
+INSTALLED_FILE="$PACKAGES/e3_game-e3-test.hpkg"
+APP="/boot/system/apps/E3 Game/E3 Game"
+APP_DIR="/boot/system/apps/E3 Game"
+WAIT=90
 
 say() {
 	echo "$1"
@@ -100,7 +111,8 @@ if [ -e "$STATE" ] || [ -L "$STATE" ]; then
 		|| die "$STATE is not a folder of root"
 	rm -rf "$STATE"
 fi
-mkdir -m 0711 "$STATE" && mkdir -m 0700 "$STATE/log" "$STATE/work" \
+mkdir -m 0711 "$STATE" && mkdir -m 0755 "$STATE/log" && mkdir -m 0700 "$STATE/work" \
+	&& touch "$STATE/log/helper.log" && chmod 0644 "$STATE/log/helper.log" \
 	|| die "cannot make $STATE"
 
 # The queue: a folder of <uid>, not a link (run-e3.sh makes it; wait up
@@ -119,25 +131,72 @@ answer() { # <nonce> <code>
 	say "godot-e3: root-helper answered $2"
 }
 
-# pkgman with its output logged (see run_pkgman in run-e3.sh).
-pkgman_logged() { # <tag> pkgman arguments...
-	local tag="$1" rc
-	shift
-	pkgman "$@" >"$STATE/log/$tag.out" 2>"$STATE/log/$tag.err" </dev/null
-	rc=$?
-	say "godot-e3: root-helper pkgman $* exit $rc"
-	while IFS= read -r line; do say "godot-e3: root-helper $tag out: $line"; done <"$STATE/log/$tag.out"
-	while IFS= read -r line; do say "godot-e3: root-helper $tag err: $line"; done <"$STATE/log/$tag.err"
-	return "$rc"
+# The resolvable name of a "requires:" or "provides:" value, in lower case
+# (Haiku compares resolvable names without case): up to a space or an
+# operator.
+resolvable_name() { # <value>
+	printf '%s\n' "$1" | sed -e 's/[ <>=!].*//' | tr '[:upper:]' '[:lower:]'
 }
 
-# No repository: pkgman -y then installs only the file given.
-no_repositories() {
-	local repos
-	repos="$(pkgman list-repos 2>&1 </dev/null | grep -v '^\s*$')"
-	[ -z "$repos" ] && return 0
-	say "godot-e3: root-helper refuses: repositories are configured, pkgman could add other packages"
+# Every package the copy requires must be provided by an active package
+# (the files directly in /boot/system/packages). The version is not
+# compared: the image the test runs on is the one it was built for.
+requires_installed() { # <file>
+	local wants provided line name missing=0 p
+	wants="$("$PACKAGE" list -i "$1" 2>/dev/null | sed -n 's/^\trequires: //p')"
+	[ -z "$wants" ] && return 0
+	provided="$(for p in "$PACKAGES"/*.hpkg; do
+		[ -f "$p" ] && [ ! -L "$p" ] || continue
+		"$PACKAGE" list -i "$p" 2>/dev/null | sed -n 's/^\tprovides: //p'
+	done | while IFS= read -r line; do resolvable_name "$line"; done | sort -u)"
+	while IFS= read -r line; do
+		name="$(resolvable_name "$line")"
+		if ! printf '%s\n' "$provided" | grep -qxF "$name"; then
+			say "godot-e3: root-helper refuses install: no installed package provides $name"
+			missing=1
+		fi
+	done <<<"$wants"
+	[ "$missing" = 0 ]
+}
+
+# Waits up to $WAIT seconds for the program to appear (activated) or to
+# go away (deactivated).
+wait_for_app() { # present|gone
+	local i
+	for i in $(seq "$WAIT"); do
+		case "$1" in
+			present) [ -f "$APP" ] && { say "godot-e3: root-helper the package is active after $i s"; return 0; } ;;
+			gone) [ ! -e "$APP_DIR" ] && { say "godot-e3: root-helper the package is gone after $i s"; return 0; } ;;
+		esac
+		sleep 1
+	done
+	say "godot-e3: root-helper the package daemon did not finish in $WAIT s ($1)"
 	return 1
+}
+
+# The active files of package e3_game (from this helper or an earlier
+# pkgman install, whose file name starts with the package name).
+installed_files() {
+	local p
+	for p in "$PACKAGES"/e3_game-*.hpkg; do
+		[ -f "$p" ] && [ ! -L "$p" ] || continue
+		"$PACKAGE" list -i "$p" 2>/dev/null | grep -qx $'\tname: e3_game' && printf '%s\n' "$p"
+	done
+}
+
+uninstall_package() {
+	local files p
+	files="$(installed_files)"
+	if [ -z "$files" ]; then
+		say "godot-e3: root-helper uninstall: e3_game is not installed"
+		[ ! -e "$APP_DIR" ]
+		return
+	fi
+	while IFS= read -r p; do
+		say "godot-e3: root-helper removes $(basename "$p")"
+		rm -f "$p" || return 1
+	done <<<"$files"
+	wait_for_app gone
 }
 
 install_package() { # <name>
@@ -159,9 +218,18 @@ install_package() { # <name>
 		return 1
 	fi
 	local rc=1
-	if package_is_the_game "$copy" && no_repositories; then
-		pkgman_logged install install -y "$copy"
-		rc=$?
+	if package_is_the_game "$copy" && requires_installed "$copy"; then
+		if [ -n "$(installed_files)" ]; then
+			say "godot-e3: root-helper refuses install: e3_game is already installed"
+		else
+			# The same volume: the package daemon sees the whole file at once.
+			chmod 0444 "$copy" && mv -f "$copy" "$INSTALLED_FILE" && wait_for_app present
+			rc=$?
+			if [ "$rc" != 0 ] && [ -f "$INSTALLED_FILE" ]; then
+				rm -f "$INSTALLED_FILE"
+				wait_for_app gone
+			fi
+		fi
 	fi
 	rm -f "$copy"
 	return "$rc"
@@ -212,10 +280,8 @@ while [ $(($(date +%s) - start)) -lt "$LIMIT" ]; do
 		uninstall)
 			if [ "$arg" = e3_game ]; then
 				say "godot-e3: root-helper uninstall e3_game"
-				if no_repositories; then
-					pkgman_logged uninstall uninstall -y e3_game
-					rc=$?
-				fi
+				uninstall_package
+				rc=$?
 			else
 				say "godot-e3: root-helper refuses uninstall: only e3_game"
 			fi ;;
