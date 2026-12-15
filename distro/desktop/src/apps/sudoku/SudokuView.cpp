@@ -3,6 +3,12 @@
  * Distributed under the terms of the MIT License.
  */
 
+/*
+ * R5 modifications in this file are MIT, like the original work. They are
+ * wrapped in SPDX-Snippet markers. The copyright and license notice above
+ * still cover the original work.
+ */
+
 
 #include "SudokuView.h"
 
@@ -26,6 +32,15 @@
 #include <Path.h>
 #include <Picture.h>
 #include <String.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Window.h>
+
+#include <algorithm>
+
+#include "SudokuPlay.h"
+// SPDX-SnippetEnd
 
 
 static const uint32 kMsgCheckSolved = 'chks';
@@ -42,77 +57,27 @@ static const rgb_color kIdealHintValueHintBackgroundColor = {255, 235, 185};
 extern const char* kSignature;
 
 
-SudokuView::SudokuView(BRect frame, const char* name,
-		const BMessage& settings, uint32 resizingMode)
-	:
-	BView(frame, name, resizingMode,
-		B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE | B_FRAME_EVENTS)
-{
-	_InitObject(&settings);
-
-#if 0
-	BRect rect(Bounds());
-	rect.top = rect.bottom - 7;
-	rect.left = rect.right - 7;
-	BDragger* dragger = new BDragger(rect, this);
-	AddChild(dragger);
-#endif
-}
-
-
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 SudokuView::SudokuView(const char* name, const BMessage& settings)
 	:
-	BView(name,
-		B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE | B_FRAME_EVENTS)
+	GlassBoardView(name, "Sudoku")
 {
 	_InitObject(&settings);
 }
-
-
-SudokuView::SudokuView(BMessage* archive)
-	:
-	BView(archive)
-{
-	_InitObject(archive);
-}
+// SPDX-SnippetEnd
 
 
 SudokuView::~SudokuView()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The render thread must not build the scene while it goes.
+	StopAndJoin();
+// SPDX-SnippetEnd
 	delete fField;
-}
-
-
-status_t
-SudokuView::Archive(BMessage* into, bool deep) const
-{
-	status_t status;
-
-	status = BView::Archive(into, deep);
-	if (status < B_OK)
-		return status;
-
-	status = into->AddString("add_on", kSignature);
-	if (status < B_OK)
-		return status;
-
-	status = into->AddRect("bounds", Bounds());
-	if (status < B_OK)
-		return status;
-
-	status = SaveState(*into);
-	if (status < B_OK)
-		return status;
-	return B_OK;
-}
-
-
-BArchivable*
-SudokuView::Instantiate(BMessage* archive)
-{
-	if (!validate_instantiation(archive, "SudokuView"))
-		return NULL;
-	return new SudokuView(archive);
 }
 
 
@@ -375,10 +340,15 @@ SudokuView::SaveTo(BDataIO& stream, uint32 exportAs)
 			if (status < B_OK)
 				return status;
 
-			BBitmap* bitmap = new BBitmap(Bounds(), B_BITMAP_ACCEPTS_VIEWS,
-				B_RGB32);
-			BView* view = new BView(Bounds(), "bitmap", B_FOLLOW_NONE,
-				B_WILL_DRAW);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The board only, as Haiku drew it, without the number bar.
+			BBitmap* bitmap = new BBitmap(_ClassicBounds(),
+				B_BITMAP_ACCEPTS_VIEWS, B_RGB32);
+			BView* view = new BView(_ClassicBounds(), "bitmap",
+				B_FOLLOW_NONE, B_WILL_DRAW);
+// SPDX-SnippetEnd
 			bitmap->AddChild(view);
 
 			if (bitmap->Lock()) {
@@ -404,7 +374,11 @@ SudokuView::SaveTo(BDataIO& stream, uint32 exportAs)
 		{
 			BPicture picture;
 			BeginPicture(&picture);
-			Draw(Bounds());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			_DrawClassic(_ClassicBounds());
+// SPDX-SnippetEnd
 
 			status_t status = B_ERROR;
 			if (EndPicture())
@@ -553,6 +527,12 @@ SudokuView::Redo()
 void
 SudokuView::AttachedToWindow()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	GlassBoardView::AttachedToWindow();
+	_UpdateScene();
+// SPDX-SnippetEnd
 	MakeFocus(true);
 }
 
@@ -560,12 +540,26 @@ SudokuView::AttachedToWindow()
 void
 SudokuView::FrameResized(float /*width*/, float /*height*/)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The glass board takes the size of the view first; Haiku calls this
+	// with (0, 0) after a new field, too.
+	GlassBoardView::FrameResized(Bounds().Width(), Bounds().Height());
+// SPDX-SnippetEnd
+
 	// font for numbers
 
 	uint32 size = fField->Size();
-	fWidth = (Bounds().Width() + 2 - kStrongLineSize * (fBlockSize - 1)) / size;
-	fHeight = (Bounds().Height() + 2 - kStrongLineSize * (fBlockSize - 1))
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Haiku's grid, for export: a square as large as the glass board.
+	BRect bounds = _ClassicBounds();
+	fWidth = (bounds.Width() + 2 - kStrongLineSize * (fBlockSize - 1)) / size;
+	fHeight = (bounds.Height() + 2 - kStrongLineSize * (fBlockSize - 1))
 		/ size;
+// SPDX-SnippetEnd
 	_FitFont(fFieldFont, fWidth - 2, fHeight - 2);
 
 	font_height fontHeight;
@@ -590,176 +584,98 @@ SudokuView::FrameResized(float /*width*/, float /*height*/)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SudokuView::MouseDown(BPoint where)
 {
-	uint32 x, y;
-	if (!fEditable || !_GetFieldFor(where, x, y))
+	// A click picks a square; a click on the number bar puts that digit
+	// in it (docs/design/SUDOKU.md, choice 1). A finger on a touch screen
+	// comes as the same messages.
+	MakeFocus(true);
+	if (!fEditable)
 		return;
 
-	int32 buttons = B_PRIMARY_MOUSE_BUTTON;
-	int32 clicks = 1;
-	if (Looper() != NULL && Looper()->CurrentMessage() != NULL) {
-		Looper()->CurrentMessage()->FindInt32("buttons", &buttons);
-		Looper()->CurrentMessage()->FindInt32("clicks", &clicks);
-	}
-
-	if (buttons == B_PRIMARY_MOUSE_BUTTON && clicks == 1) {
-		uint32 value = fField->ValueAt(x, y);
-		if (value != 0) {
-			_SetValueHintValue(value);
-			return;
-		}
-	}
-
-	uint32 hintX, hintY;
-	if (!_GetHintFieldFor(where, x, y, hintX, hintY))
-		return;
-
-	uint32 value = hintX + hintY * fBlockSize;
-	uint32 field = x + y * fField->Size();
-	_PushUndo();
-	_SetValueHintValue(value + 1);
-
-	if ((clicks == 2 && fLastHintValue == value && fLastField == field)
-		|| (buttons & (B_SECONDARY_MOUSE_BUTTON
-				| B_TERTIARY_MOUSE_BUTTON)) != 0) {
-		// Double click or other buttons set or remove a value
-		if (!fField->IsInitialValue(x, y))
-			_SetValue(x, y, fField->ValueAt(x, y) == 0 ? value + 1 : 0);
-
-		return;
-	}
-
-	_ToggleHintValue(x, y, hintX, hintY, value, field);
-}
-
-
-void
-SudokuView::MouseMoved(BPoint where, uint32 transit,
-	const BMessage* dragMessage)
-{
-	if (transit == B_EXITED_VIEW || dragMessage != NULL) {
-		_RemoveHint();
-		return;
-	}
-
-	if (fShowKeyboardFocus) {
-		fShowKeyboardFocus = false;
-		_InvalidateKeyboardFocus(fKeyboardX, fKeyboardY);
-	}
-
-	uint32 x, y;
-	bool isField = _GetFieldFor(where, x, y);
-	if (isField) {
+	const SudokuPlay::Layout& layout = fScene.Layout();
+	uint32 x;
+	uint32 y;
+	if (layout.CellAt(where.x, where.y, x, y)) {
 		fKeyboardX = x;
 		fKeyboardY = y;
-	}
-
-	if (!isField
-		|| fField->IsInitialValue(x, y)
-		|| (!fShowCursor && fField->ValueAt(x, y) != 0)) {
-		_RemoveHint();
+		fShowKeyboardFocus = true;
+		Invalidate();
 		return;
 	}
 
-	if (fShowHintX == x && fShowHintY == y)
-		return;
-
-	int32 buttons = 0;
-	if (Looper() != NULL && Looper()->CurrentMessage() != NULL)
-		Looper()->CurrentMessage()->FindInt32("buttons", &buttons);
-
-	uint32 field = x + y * fField->Size();
-
-	if (buttons != 0 && field != fLastField) {
-		// if a button is pressed, we drag the last hint selection
-		// (either set or removal) to the field under the mouse
-		uint32 hintMask = fField->HintMaskAt(x, y);
-		uint32 valueMask = 1UL << fLastHintValue;
-		if (fLastHintValueSet)
-			hintMask |= valueMask;
-		else
-			hintMask &= ~valueMask;
-
-		fField->SetHintMaskAt(x, y, hintMask);
-	}
-
-	_RemoveHint();
-	fShowHintX = x;
-	fShowHintY = y;
-	_InvalidateField(x, y);
+	uint32 digit = layout.DigitAt(where.x, where.y);
+	if (digit != 0)
+		PlaceDigit(digit);
 }
 
 
 void
-SudokuView::KeyDown(const char *bytes, int32 /*numBytes*/)
+SudokuView::KeyDown(const char* bytes, int32 numBytes)
 {
+	// The arrows move the picked square, 1 to 9 put a digit in it (a note
+	// in notes mode), Backspace or Delete clear it, N switches notes mode
+	// and H gives a hint (docs/design/SUDOKU.md, choice 1). Shift with a
+	// digit adds a note and Option with a digit removes one, as in Haiku.
 	be_app->ObscureCursor();
-
-	uint32 x = fKeyboardX, y = fKeyboardY;
 
 	switch (bytes[0]) {
 		case B_UP_ARROW:
-			if (fKeyboardY == 0)
-				fKeyboardY = fField->Size() - 1;
-			else
-				fKeyboardY--;
-			break;
+			MoveSelection(0, -1);
+			return;
 		case B_DOWN_ARROW:
-			if (fKeyboardY == fField->Size() - 1)
-				fKeyboardY = 0;
-			else
-				fKeyboardY++;
-			break;
-
+			MoveSelection(0, 1);
+			return;
 		case B_LEFT_ARROW:
-			if (fKeyboardX == 0)
-				fKeyboardX = fField->Size() - 1;
-			else
-				fKeyboardX--;
-			break;
+			MoveSelection(-1, 0);
+			return;
 		case B_RIGHT_ARROW:
-			if (fKeyboardX == fField->Size() - 1)
-				fKeyboardX = 0;
-			else
-				fKeyboardX++;
-			break;
+			MoveSelection(1, 0);
+			return;
 
 		case B_BACKSPACE:
 		case B_DELETE:
 		case B_SPACE:
-			// clear value
-			_InsertKey(_BaseCharacter(), 0);
-			break;
+			if (fShowKeyboardFocus)
+				_InsertKey(_BaseCharacter(), 0);
+			return;
 
-		default:
-			int32 rawKey = bytes[0];
-			int32 modifiers = 0;
-			if (Looper() != NULL && Looper()->CurrentMessage() != NULL) {
-				Looper()->CurrentMessage()->FindInt32("raw_char", &rawKey);
-				Looper()->CurrentMessage()->FindInt32("modifiers", &modifiers);
-			}
+		case 'n':
+		case 'N':
+			SetNotesMode(!fNotesMode);
+			_Notify(kMsgSudokuNotesChanged);
+			return;
 
-			_InsertKey(rawKey, modifiers);
-			break;
+		case 'h':
+		case 'H':
+			Hint();
+			return;
 	}
 
-	if (!fShowKeyboardFocus && fShowHintX != UINT32_MAX) {
-		// always start at last mouse position, if any
-		fKeyboardX = fShowHintX;
-		fKeyboardY = fShowHintY;
+	int32 rawKey = bytes[0];
+	int32 modifiers = 0;
+	if (Looper() != NULL && Looper()->CurrentMessage() != NULL) {
+		Looper()->CurrentMessage()->FindInt32("raw_char", &rawKey);
+		Looper()->CurrentMessage()->FindInt32("modifiers", &modifiers);
 	}
-
-	_RemoveHint();
-
-	// remove old focus, if any
-	if (fShowKeyboardFocus && (x != fKeyboardX || y != fKeyboardY))
-		_InvalidateKeyboardFocus(x, y);
-
-	fShowKeyboardFocus = true;
-	_InvalidateKeyboardFocus(fKeyboardX, fKeyboardY);
+	if (!_ValidCharacter(rawKey)) {
+		GlassBoardView::KeyDown(bytes, numBytes);
+		return;
+	}
+	if (!fShowKeyboardFocus) {
+		// The first digit goes where the picked square is shown.
+		fShowKeyboardFocus = true;
+	}
+	if ((modifiers & (B_SHIFT_KEY | B_OPTION_KEY)) != 0)
+		_InsertKey(rawKey, modifiers);
+	else
+		PlaceDigit(rawKey - _BaseCharacter());
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -793,15 +709,23 @@ SudokuView::MessageReceived(BMessage* message)
 			_SolveSingle();
 			break;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		default:
-			BView::MessageReceived(message);
+			GlassBoardView::MessageReceived(message);
 			break;
+// SPDX-SnippetEnd
 	}
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
-SudokuView::Draw(BRect /*updateRect*/)
+SudokuView::_DrawClassic(BRect bounds)
+// SPDX-SnippetEnd
 {
 	// draw lines
 
@@ -818,10 +742,10 @@ SudokuView::Draw(BRect /*updateRect*/)
 	for (uint32 x = 1; x < size; x++) {
 		if (x % fBlockSize == 0) {
 			FillRect(BRect(width, 0, width + kStrongLineSize,
-				Bounds().Height()));
+				bounds.Height()));
 			width += kStrongLineSize;
 		} else {
-			StrokeLine(BPoint(width, 0), BPoint(width, Bounds().Height()));
+			StrokeLine(BPoint(width, 0), BPoint(width, bounds.Height()));
 		}
 		width += fWidth;
 	}
@@ -829,11 +753,11 @@ SudokuView::Draw(BRect /*updateRect*/)
 	float height = fHeight - 1;
 	for (uint32 y = 1; y < size; y++) {
 		if (y % fBlockSize == 0) {
-			FillRect(BRect(0, height, Bounds().Width(),
+			FillRect(BRect(0, height, bounds.Width(),
 				height + kStrongLineSize));
 			height += kStrongLineSize;
 		} else {
-			StrokeLine(BPoint(0, height), BPoint(Bounds().Width(), height));
+			StrokeLine(BPoint(0, height), BPoint(bounds.Width(), height));
 		}
 		height += fHeight;
 	}
@@ -922,6 +846,12 @@ SudokuView::_InitObject(const BMessage* archive)
 	fKeyboardY = 0;
 	fShowKeyboardFocus = false;
 	fEditable = true;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fNotesMode = false;
+	fPickedDigit = 0;
+// SPDX-SnippetEnd
 
 	BMessage field;
 	if (archive->FindMessage("field", &field) == B_OK) {
@@ -946,6 +876,11 @@ SudokuView::_InitObject(const BMessage* archive)
 		// to avoid flickering
 	SetLowUIColor(B_CONTROL_BACKGROUND_COLOR);
 	FrameResized(0, 0);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_UpdateScene();
+// SPDX-SnippetEnd
 }
 
 
@@ -1159,6 +1094,12 @@ SudokuView::_SetValue(uint32 x, uint32 y, uint32 value)
 		fLastHintValueSet = false;
 		fLastHintValue = value - 1;
 		fLastField = x + y * fField->Size();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+		_ValuePlaced(x, y, value);
+// SPDX-SnippetEnd
 	}
 
 	if (value != fValueHintValue && fValueHintValue != UINT32_MAX)
@@ -1258,6 +1199,12 @@ SudokuView::_Solve()
 		_PushUndo();
 		fField->SetTo(solver.SolutionAt(0));
 		Invalidate();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_Notify(kMsgSudokuHelped);
+		BMessenger(this).SendMessage(kMsgCheckSolved);
+// SPDX-SnippetEnd
 	} else
 		beep();
 }
@@ -1284,6 +1231,11 @@ SudokuView::_SolveSingle()
 
 		uint32 value = solver.SolutionAt(0)->ValueAt(x, y);
 		_SetValue(x, y, value);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_Notify(kMsgSudokuHelped);
+// SPDX-SnippetEnd
 	} else
 		beep();
 }
@@ -1436,3 +1388,315 @@ SudokuView::_DrawHints(uint32 x, uint32 y)
 		}
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// #pragma mark - R5: the glass board and the new way to play
+
+
+void
+SudokuView::Invalidate()
+{
+	_UpdateScene();
+	BView::Invalidate();
+}
+
+
+void
+SudokuView::Invalidate(BRect rect)
+{
+	_UpdateScene();
+	BView::Invalidate(rect);
+}
+
+
+BRect
+SudokuView::_ClassicBounds() const
+{
+	float side = floorf(fScene.Layout().BoardSide());
+	if (side < 100)
+		side = 400;
+	return BRect(0, 0, side - 1, side - 1);
+}
+
+
+void
+SudokuView::_UpdateScene()
+{
+	if (fField == NULL)
+		return;
+
+	SudokuSnapshot snapshot;
+	memset(&snapshot, 0, sizeof(snapshot));
+	uint32 size = std::min(fField->Size(), (uint32)SudokuPlay::kMaxSize);
+	snapshot.size = size;
+	snapshot.blockSize = fField->BlockSize();
+	for (uint32 y = 0; y < size; y++) {
+		for (uint32 x = 0; x < size; x++) {
+			uint32 cell = y * size + x;
+			uint32 value = fField->ValueAt(x, y);
+			snapshot.values[cell] = value;
+			snapshot.notes[cell] = fField->HintMaskAt(x, y);
+			snapshot.validMasks[cell] = fField->ValidMaskAt(x, y);
+			if (fField->IsInitialValue(x, y))
+				snapshot.flags[cell] |= kSquareGiven;
+			else if (value != 0 && (fHintFlags & kMarkInvalid) != 0
+				&& !fField->IsValid(x, y, value))
+				snapshot.flags[cell] |= kSquareWrong;
+		}
+	}
+	snapshot.selected = -1;
+	if (fShowKeyboardFocus && fKeyboardX < size && fKeyboardY < size) {
+		snapshot.selected = fKeyboardY * size + fKeyboardX;
+		snapshot.sameDigit = snapshot.values[snapshot.selected];
+	}
+	snapshot.pickedDigit = fPickedDigit;
+	snapshot.markValidNotes = (fHintFlags & kMarkValidHints) != 0;
+
+	LockScene();
+	fScene.SetSnapshot(snapshot);
+	UnlockScene();
+	WakeScene();
+}
+
+
+SceneState
+SudokuView::BuildScene(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads)
+{
+	return fScene.Build(now, atlas, quads);
+}
+
+
+void
+SudokuView::SceneSizeChanged(float width, float height)
+{
+	fScene.SetSize(width, height);
+}
+
+
+void
+SudokuView::SceneColorsChanged(bool dark, rgb_color /*panel*/)
+{
+	fScene.SetDark(dark);
+}
+
+
+void
+SudokuView::_ValuePlaced(uint32 x, uint32 y, uint32 value)
+{
+	// A wrong digit shakes on the red tile, only with "Mark invalid
+	// values"; a correct one swells, and a full and correct row, column
+	// or box gets a streak of light (docs/design/SUDOKU.md, choice 3).
+	uint32 size = fField->Size();
+	if (size > SudokuPlay::kMaxSize)
+		return;
+	int32 cell = y * size + x;
+	bool wrong = (fHintFlags & kMarkInvalid) != 0
+		&& !fField->IsValid(x, y, value);
+	uint32 groups = 0;
+	if (!wrong) {
+		uint32 values[SudokuPlay::kMaxCells];
+		for (uint32 i = 0; i < size * size; i++)
+			values[i] = fField->ValueAt(i % size, i / size);
+		groups = SudokuPlay::completed_groups(values, size,
+			fField->BlockSize(), x, y);
+	}
+
+	bigtime_t now = system_time();
+	LockScene();
+	if (wrong)
+		fScene.Shake(cell, now);
+	else {
+		fScene.Swell(cell, now);
+		if (groups != 0)
+			fScene.Streak(groups, x, y, now);
+	}
+	UnlockScene();
+	WakeScene();
+
+	if (Looper() != NULL) {
+		BMessage placed(kMsgSudokuPlaced);
+		placed.AddBool("correct", !wrong);
+		placed.AddInt32("groups", (int32)groups);
+		Looper()->PostMessage(&placed);
+	}
+}
+
+
+void
+SudokuView::_Notify(uint32 what)
+{
+	if (Looper() == NULL)
+		return;
+	BMessage message(what);
+	if (what == kMsgSudokuNotesChanged)
+		message.AddBool("notes", fNotesMode);
+	Looper()->PostMessage(&message);
+}
+
+
+void
+SudokuView::SetNotesMode(bool notes)
+{
+	fNotesMode = notes;
+}
+
+
+void
+SudokuView::PlaceDigit(uint32 value)
+{
+	if (!fEditable || !fShowKeyboardFocus || value > fField->Size()
+		|| fField->IsInitialValue(fKeyboardX, fKeyboardY))
+		return;
+
+	if (fNotesMode && value != 0) {
+		// A note goes on or off; a digit in the square makes way for it,
+		// as Shift with a digit does in Haiku.
+		_PushUndo();
+		uint32 hintMask = fField->HintMaskAt(fKeyboardX, fKeyboardY);
+		hintMask ^= 1UL << (value - 1);
+		fField->SetValueAt(fKeyboardX, fKeyboardY, 0);
+		fField->SetHintMaskAt(fKeyboardX, fKeyboardY, hintMask);
+		Invalidate();
+		return;
+	}
+
+	if (value != 0 && fField->ValueAt(fKeyboardX, fKeyboardY) == value)
+		return;
+	_PushUndo();
+	_SetValue(fKeyboardX, fKeyboardY, value);
+	Invalidate();
+}
+
+
+void
+SudokuView::MoveSelection(int32 dx, int32 dy)
+{
+	if (fShowKeyboardFocus) {
+		SudokuPlay::move_selection(fKeyboardX, fKeyboardY, dx, dy,
+			fField->Size());
+	}
+	fShowKeyboardFocus = true;
+	Invalidate();
+}
+
+
+void
+SudokuView::SetPickedDigit(uint32 digit)
+{
+	if (digit > fField->Size())
+		digit = 0;
+	fPickedDigit = digit;
+	_UpdateScene();
+}
+
+
+void
+SudokuView::Hint()
+{
+	// The solution comes from the given digits alone, so a wrong digit
+	// of the player's does not hide it.
+	if (!fEditable)
+		return;
+	uint32 size = fField->Size();
+	if (size > SudokuPlay::kMaxSize || fField->IsSolved()) {
+		beep();
+		return;
+	}
+	SudokuField puzzle(*fField);
+	for (uint32 y = 0; y < size; y++) {
+		for (uint32 x = 0; x < size; x++) {
+			if (!puzzle.IsInitialValue(x, y))
+				puzzle.SetValueAt(x, y, 0);
+		}
+	}
+	SudokuSolver solver;
+	solver.SetTo(&puzzle);
+	solver.ComputeSolutions();
+	if (solver.CountSolutions() == 0) {
+		beep();
+		return;
+	}
+
+	uint32 values[SudokuPlay::kMaxCells];
+	uint32 solution[SudokuPlay::kMaxCells];
+	bool initial[SudokuPlay::kMaxCells];
+	for (uint32 i = 0; i < size * size; i++) {
+		values[i] = fField->ValueAt(i % size, i / size);
+		solution[i] = solver.SolutionAt(0)->ValueAt(i % size, i / size);
+		initial[i] = fField->IsInitialValue(i % size, i / size);
+	}
+	int32 picked = fShowKeyboardFocus ? fKeyboardY * size + fKeyboardX : -1;
+	int32 cell = SudokuPlay::hint_square(values, solution, initial,
+		size * size, picked);
+	if (cell < 0) {
+		beep();
+		return;
+	}
+
+	fKeyboardX = cell % size;
+	fKeyboardY = cell / size;
+	fShowKeyboardFocus = true;
+	_PushUndo();
+	_SetValue(fKeyboardX, fKeyboardY, solution[cell]);
+	Invalidate();
+	_Notify(kMsgSudokuHelped);
+}
+
+
+void
+SudokuView::FadeBoard(bool out)
+{
+	LockScene();
+	fScene.FadeBoard(out, system_time());
+	UnlockScene();
+	WakeScene();
+}
+
+
+BSize
+SudokuView::MinSize()
+{
+	return BSize(299, SudokuPlay::Layout::HeightForWidth(300) - 1);
+}
+
+
+BSize
+SudokuView::MaxSize()
+{
+	return BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED);
+}
+
+
+BSize
+SudokuView::PreferredSize()
+{
+	// The board of the sketch, 440 at font size 12.
+	float side = roundf(be_plain_font->Size() / 12 * 440);
+	return BSize(side - 1, SudokuPlay::Layout::HeightForWidth(side) - 1);
+}
+
+
+bool
+SudokuView::HasHeightForWidth()
+{
+	return true;
+}
+
+
+void
+SudokuView::GetHeightForWidth(float width, float* min, float* max,
+	float* preferred)
+{
+	// The board stays square, with the number bar under it.
+	float height = SudokuPlay::Layout::HeightForWidth(width + 1) - 1;
+	if (min != NULL)
+		*min = height;
+	if (max != NULL)
+		*max = height;
+	if (preferred != NULL)
+		*preferred = height;
+}
+// SPDX-SnippetEnd

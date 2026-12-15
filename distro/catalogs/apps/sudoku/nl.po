@@ -1,0 +1,182 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Haiku-Sudoku\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "ProgressWindow"
+msgid "Progress monitor"
+msgstr "Voortgangsmonitor"
+
+msgctxt "ProgressWindow"
+msgid "Abort"
+msgstr "Afbreken"
+
+msgctxt "System name"
+msgid "Sudoku"
+msgstr "Sudoku"
+
+msgctxt "Sudoku"
+msgid "About R5"
+msgstr "Over R5"
+
+msgctxt "Sudoku"
+msgid "Fill the board so that every row, every column and every box holds each digit once.\n\nPart of R5 Operating System, from Haiku's Sudoku."
+msgstr "Vul het bord zo dat elke rij, elke kolom en elk blok elk cijfer één keer bevat.\n\nOnderdeel van R5 Operating System, naar de Sudoku van Haiku."
+
+msgctxt "Sudoku"
+msgid "Sudoku is free software under the MIT license."
+msgstr "Sudoku is vrije software onder de MIT-licentie."
+
+msgctxt "SudokuGenerator"
+msgid "Creating solvable field"
+msgstr "Een oplosbaar veld creëren"
+
+msgctxt "SudokuGenerator"
+msgid "Searching for removable values"
+msgstr "Zoeken naar verwijderbare waarden"
+
+#. In capitals A to Z only
+msgctxt "SudokuWindow"
+msgid "TIME"
+msgstr "TIJD"
+
+msgctxt "SudokuWindow"
+msgid "Undo (Alt+Z)"
+msgstr "Ongedaan maken (Alt+Z)"
+
+msgctxt "SudokuWindow"
+msgid "Notes (N)"
+msgstr "Notities (N)"
+
+msgctxt "SudokuWindow"
+msgid "Hint (H)"
+msgstr "Hint (H)"
+
+msgctxt "SudokuWindow"
+msgid "New game (Alt+N)"
+msgstr "Nieuw spel (Alt+N)"
+
+msgctxt "SudokuWindow"
+msgid "Best times (Alt+H)"
+msgstr "Beste tijden (Alt+H)"
+
+msgctxt "SudokuWindow"
+msgid "More"
+msgstr "Meer"
+
+msgctxt "SudokuWindow"
+msgid "Could not open \"%s\":\n%s\n"
+msgstr "\"%s\" kon niet geopend worden:\n%s\n"
+
+msgctxt "SudokuWindow"
+msgid "Could not set Sudoku:\n%s\n"
+msgstr "Sudoku kon niet ingesteld worden:\n%s\n"
+
+msgctxt "SudokuWindow"
+msgid "Sudoku request"
+msgstr "Sudokuverzoek"
+
+msgctxt "SudokuWindow"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "SudokuWindow"
+msgid "Undo"
+msgstr "Ongedaan maken"
+
+msgctxt "SudokuWindow"
+msgid "Redo"
+msgstr "Opnieuw uitvoeren"
+
+msgctxt "SudokuWindow"
+msgid "Start again"
+msgstr "Opnieuw beginnen"
+
+msgctxt "SudokuWindow"
+msgid "Snapshot current"
+msgstr "Momentopname opslaan"
+
+msgctxt "SudokuWindow"
+msgid "Restore snapshot"
+msgstr "Momentopname terugzetten"
+
+msgctxt "SudokuWindow"
+msgid "Open file…"
+msgstr "Bestand openen..."
+
+msgctxt "SudokuWindow"
+msgid "Export as…"
+msgstr "Exporteren als..."
+
+msgctxt "SudokuWindow"
+msgid "Text"
+msgstr "Tekst"
+
+msgctxt "SudokuWindow"
+msgid "HTML"
+msgstr "HTML"
+
+msgctxt "SudokuWindow"
+msgid "Copy"
+msgstr "Kopiëren"
+
+msgctxt "SudokuWindow"
+msgid "Mark invalid values"
+msgstr "Ongeldige waarden markeren"
+
+msgctxt "SudokuWindow"
+msgid "Mark valid hints"
+msgstr "Geldige hints markeren"
+
+msgctxt "SudokuWindow"
+msgid "Set all hints"
+msgstr "Stel alle hints in"
+
+msgctxt "SudokuWindow"
+msgid "Solve single field"
+msgstr "Één veld oplossen"
+
+msgctxt "SudokuWindow"
+msgid "Solve"
+msgstr "Oplossen"
+
+msgctxt "SudokuWindow"
+msgid "New game"
+msgstr "Nieuw spel"
+
+msgctxt "SudokuWindow"
+msgid "Easy"
+msgstr "Gemakkelijk"
+
+msgctxt "SudokuWindow"
+msgid "Advanced"
+msgstr "Geavanceerd"
+
+msgctxt "SudokuWindow"
+msgid "Hard"
+msgstr "Moeilijk"
+
+msgctxt "SudokuWindow"
+msgid "Blank"
+msgstr "Leeg"
+
+msgctxt "SudokuWindow"
+msgid "About Sudoku…"
+msgstr "Over Sudoku…"
+
+msgctxt "SudokuWindow"
+msgid "Time %time%, best time %best%"
+msgstr "Tijd %time%, beste tijd %best%"
+
+#. In capitals A to Z only
+msgctxt "SudokuWindow"
+msgid "BEST TIMES ADVANCED"
+msgstr "BESTE TIJDEN GEAVANCEERD"
+
+#. In capitals A to Z only
+msgctxt "SudokuWindow"
+msgid "BEST TIMES HARD"
+msgstr "BESTE TIJDEN MOEILIJK"
+
+#. In capitals A to Z only
+msgctxt "SudokuWindow"
+msgid "BEST TIMES EASY"
+msgstr "BESTE TIJDEN GEMAKKELIJK"
