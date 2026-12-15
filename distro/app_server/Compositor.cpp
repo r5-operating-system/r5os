@@ -2598,7 +2598,7 @@ Compositor::_WaitRetrace(bigtime_t next)
 
 
 /*!	#5548: the shared-view lines, every kReportInterval (its own clock,
-	fShareReportStart, started with fReportStart in Create(), so the first
+	fShareReportStart, started with fReportStart in _Init(), so the first
 	report has them too), from _Report() (gpu_debug) or alone
 	(gpu_debug_share, which keeps the async scanout:
 	gpu_debug's timestamps and CPU compare wait for every frame). Overtaken
