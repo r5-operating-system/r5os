@@ -49,6 +49,15 @@ public:
 			status_t			StartIndexPass();
 			status_t			StopChecking();
 
+			// SPDX-SnippetBegin
+			// SPDX-License-Identifier: MIT
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Hides FileSystemVisitor::Next() (not virtual): the ioctl and
+			// StartIndexPass() call it on a CheckVisitor. It hands out a
+			// folder that could not be read as a report of its own.
+			status_t			Next();
+			// SPDX-SnippetEnd
+
 	virtual status_t			VisitDirectoryEntry(Inode* inode,
 									Inode* parent, const char* treeName);
 	virtual status_t			VisitInode(Inode* inode, const char* treeName);
@@ -109,6 +118,17 @@ private:
 			Stack<ino_t>		fSmallDataRepaired;
 				// nodes whose attributes were repaired while an index was
 				// checked, before the node's own visit
+
+			struct unread_folder {
+				ino_t			id;
+				int32			mode;
+				char			name[B_FILE_NAME_LENGTH];
+			};
+			Stack<unread_folder> fUnreadFolders;
+				// folders not reported yet whose tree could not be read
+			int32				fUnreadCount = 0;
+				// folders of this run whose tree could not be read to its
+				// end: the walk did not see every file
 			// SPDX-SnippetEnd
 
 			uint32*				fCheckBitmap;

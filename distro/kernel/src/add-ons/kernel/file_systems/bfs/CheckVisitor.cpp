@@ -126,6 +126,8 @@ CheckVisitor::StartBitmapPass()
 	// StopChecking() clears the flags too, but only after the passes.
 	if (GetVolume()->IsReadOnly())
 		Control().flags = 0;
+	fUnreadFolders.MakeEmpty();
+	fUnreadCount = 0;
 	// SPDX-SnippetEnd
 
 	// Lock the volume's journal and block allocator
@@ -179,6 +181,20 @@ CheckVisitor::WriteBackCheckBitmap()
 {
 	if (GetVolume()->IsReadOnly())
 		return B_OK;
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The check bitmap lacks the blocks of every file behind a folder that
+	// could not be read: written back, it would free them.
+	if (fUnreadCount > 0) {
+		FATAL(("check: %" B_PRId32 " folders could not be read to their "
+			"end: the block bitmap is not repaired in this run\n",
+			fUnreadCount));
+		Control().stats.freed = 0;
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 
 	// calculate the number of used blocks in the check bitmap
 	size_t size = _BitmapSize();
@@ -258,6 +274,20 @@ CheckVisitor::StartIndexPass()
 	if (indices.IsEmpty())
 		return B_ENTRY_NOT_FOUND;
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// A rebuild empties the index and adds the files the walk sees: the
+	// files behind a folder that could not be read would drop out. Marking
+	// an index changed nothing on the disk yet.
+	if (fUnreadCount > 0) {
+		FATAL(("check: %" B_PRId32 " folders could not be read to their "
+			"end: %" B_PRId32 " indices are not rebuilt in this run\n",
+			fUnreadCount, indices.CountItems()));
+		return B_ENTRY_NOT_FOUND;
+	}
+	// SPDX-SnippetEnd
+
 	Control().pass = BFS_CHECK_PASS_INDEX;
 
 	status_t status = _PrepareIndices();
@@ -281,6 +311,15 @@ CheckVisitor::StopChecking()
 
 	if (Control().status != B_ENTRY_NOT_FOUND)
 		FATAL(("CheckVisitor didn't run through\n"));
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (Control().status == B_ENTRY_NOT_FOUND && fUnreadCount > 0) {
+		FATAL(("CheckVisitor ran through, but %" B_PRId32 " folders could "
+			"not be read to their end: the block bitmap and the indices "
+			"were left as they are\n", fUnreadCount));
+	}
+	// SPDX-SnippetEnd
 
 	_FreeIndices();
 	// SPDX-SnippetBegin
@@ -579,8 +618,66 @@ CheckVisitor::TreeIterationFailed(status_t reason, Inode* parent)
 	// access.
 	// TODO: maybe have a force parameter that actually does that.
 	// TODO: we also need to be able to repair broken B+trees!
-	return reason;
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// In the bitmap pass the folder is reported and the rest of it skipped,
+	// and the walk goes on: one broken folder no longer hides every other
+	// error. What needs a complete walk (writing the check bitmap back,
+	// rebuilding indices) is left out of this run, so nothing is deleted
+	// for files that could not be seen. The index pass still stops: it
+	// would rebuild an index without them.
+	if (Pass() != BFS_CHECK_PASS_BITMAP || parent == NULL)
+		return reason;
+
+	unread_folder folder;
+	folder.id = parent->ID();
+	folder.mode = parent->Mode();
+	if (parent->GetName(folder.name) != B_OK)
+		strcpy(folder.name, "(dir has no name)");
+	if (fUnreadFolders.Push(folder) != B_OK)
+		return reason;
+	fUnreadCount++;
+
+	FATAL(("check: the tree of folder %" B_PRIdINO " (\"%s\") could not be "
+		"read to its end: %s; the rest of it is skipped\n", folder.id,
+		folder.name, strerror(reason)));
+	return B_OK;
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	FileSystemVisitor::Next(), plus the folders that could not be read:
+	each one is its own report (BFS_INVALID_BPLUSTREE), handed out before
+	the walk goes on, as the visit that follows the failure in the same
+	call overwrites the control data.
+*/
+status_t
+CheckVisitor::Next()
+{
+	if (fUnreadFolders.IsEmpty()) {
+		status_t status = FileSystemVisitor::Next();
+		if (status == B_OK || fUnreadFolders.IsEmpty())
+			return status;
+		if (status != B_ENTRY_NOT_FOUND)
+			return status;
+		// The walk ended in the call that found the folder: report it
+		// first; the next call ends the walk again.
+	}
+
+	unread_folder folder;
+	fUnreadFolders.Pop(&folder);
+	Control().inode = folder.id;
+	Control().mode = folder.mode;
+	strlcpy(Control().name, folder.name, B_FILE_NAME_LENGTH);
+	Control().errors |= BFS_INVALID_BPLUSTREE;
+	Control().status = B_OK;
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 status_t

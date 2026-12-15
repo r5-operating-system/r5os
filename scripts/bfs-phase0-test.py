@@ -1048,9 +1048,18 @@ def main():
     # Boot 2: broken.
     write_text(os.path.join(stage, "bfs0-dupname"),
                b_broken["dupname"] + "\n")
+    # Where disk B's block bitmap lies, in 512-byte sectors (from block 1):
+    # the guest compares it before and after a repair run.
+    bfs = Bfs(disk_b)
+    bitmap_blocks = (bfs.num_blocks + 8 * bfs.block_size - 1) \
+        // (8 * bfs.block_size)
+    write_text(os.path.join(stage, "bfs0-bitmap"), "%d %d\n" % (
+        bfs.block_size // 512, bitmap_blocks * bfs.block_size // 512))
+    bfs.file.close()
     plant(bfs_path, image, stage, [
         ("bfs0-mode", os.path.join(stage, "mode-broken")),
-        ("bfs0-dupname", os.path.join(stage, "bfs0-dupname"))])
+        ("bfs0-dupname", os.path.join(stage, "bfs0-dupname")),
+        ("bfs0-bitmap", os.path.join(stage, "bfs0-bitmap"))])
     disk_d = os.path.join(out, "bfs0-d.img")
     shutil.copy(disk, disk_d)
     d_root = break_disk_d(disk_d)
@@ -1115,9 +1124,23 @@ def main():
                         "in a circle did not stop: %s" % parents)
     # A broken folder must not end the check: badkey and big come after the
     # broken indices, and a run that stops there never looks at them.
-    if "b-check through yes" not in lines:
-        failures.append("boot 2: checkfs -c on disk B stopped before it saw "
-                        "every file (\"CheckVisitor didn't run through\")")
+    for label in ("b-check", "b-repair"):
+        if "%s through yes" % label not in lines:
+            failures.append("boot 2: %s on disk B stopped before it saw "
+                            "every file (\"CheckVisitor didn't run "
+                            "through\")" % label)
+        # badkey's and big's trees cannot be walked to their end: both are
+        # reported, and the walk goes on past them.
+        for name in ("badkey", "big"):
+            if not any(line.startswith("%s: %s (inode = " % (label, name))
+                       and "invalid b+tree" in line for line in lines):
+                failures.append("boot 2: %s did not report %s's tree"
+                                % (label, name))
+    # A repair run that could not see every file must not write the block
+    # bitmap: it would free the blocks of the files it did not see.
+    if "b-bitmap-same ok" not in lines:
+        failures.append("boot 2: the repair run changed disk B's block "
+                        "bitmap although folders could not be read")
     refused = [line.split()[1] for line in lines
                if line.startswith("b-dup-refused ")]
     if not refused or not refused[0].isdigit() or int(refused[0]) < 2:

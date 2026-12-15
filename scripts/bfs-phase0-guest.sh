@@ -507,6 +507,23 @@ if [ "$MODE" = broken ]; then
 	say "at unmount MB"
 	unmount $MB
 	step b-unmount $?
+	# A repair run that cannot read badkey's and big's trees must leave the
+	# block bitmap alone: it is read from the device, unmounted, before and
+	# after.
+	say "b-step repair"
+	read -r skip count < $HERE/bfs0-bitmap
+	dd if=$B bs=512 skip=$skip count=$count 2> /dev/null | md5sum \
+		> /tmp/bfs0-bm1.txt
+	mount -t bfs $B $MB
+	step b-mount-repair $?
+	check b-repair $MB
+	unmount $MB
+	step b-unmount-repair $?
+	dd if=$B bs=512 skip=$skip count=$count 2> /dev/null | md5sum \
+		> /tmp/bfs0-bm2.txt
+	cmp -s /tmp/bfs0-bm1.txt /tmp/bfs0-bm2.txt
+	step b-bitmap-same $?
+	say "b-bitmap $count sectors $(cut -c1-12 /tmp/bfs0-bm1.txt) $(cut -c1-12 /tmp/bfs0-bm2.txt)"
 	say "b done"
 
 	# Read-only: checkfs (repair asked) reports, and writes nothing.
