@@ -969,8 +969,7 @@ bool
 SettingsWindow::QuitRequested()
 {
 	be_app->PostMessage(B_QUIT_REQUESTED);
-	const bool quit = true;
-	return quit;
+	return true;
 }
 
 
