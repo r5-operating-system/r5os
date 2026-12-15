@@ -102,6 +102,7 @@ LocalDeviceImpl::LocalDeviceImpl(HCIDelegate* hd) : LocalDeviceHandler(hd)
 	// SPDX-License-Identifier: MIT
 	memset(fFeatures, 0, sizeof(fFeatures));
 	fHasSSP = false;
+	fScanMode = 0;
 	memset(&fPasskeyAddress, 0, sizeof(fPasskeyAddress));
 	fPasskeyUsed = false;
 	memset(&fRemoteIOAddress, 0, sizeof(fRemoteIOAddress));
@@ -1392,6 +1393,14 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 				SetupController();
 			}
 			// The server's own setup step (Write Scan Enable) has no sender.
+			if ((uint16)opcodeExpected
+					== PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_SCAN_ENABLE)
+				&& request->HasBool("r5_setup")) {
+				syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " scan "
+					"enable %#x (page scan %s, %#x)", GetID(), fScanMode,
+					(fScanMode & 0x02) != 0 ? "on" : "off",
+					*(uint8*)(event + 1));
+			}
 			if (request->HasBool("r5_setup"))
 				delete request;
 			// SPDX-SnippetEnd
@@ -1436,15 +1445,8 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 			// controller or keyboard pages the computer to come back after
 			// sleep, so the radio answers pages (0x02), without being
 			// visible to a scan. Off by the radio switch stays 0x00.
-			if (((BluetoothServer*)be_app)->RadioEnabled()) {
-				size_t size;
-				void* command = buildWriteScan(0x02, &size);
-				if (command != NULL) {
-					_IssueSetupCommand(command, size, PACK_OPCODE(
-						OGF_CONTROL_BASEBAND, OCF_WRITE_SCAN_ENABLE));
-					free(command);
-				}
-			}
+			if (((BluetoothServer*)be_app)->RadioEnabled())
+				WriteScanEnable(0x02);
 
 			// Names and signal strength in the scan's answers: Extended
 			// Inquiry Result where the controller has it (LMP feature
@@ -1997,6 +1999,8 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 	// SPDX-License-Identifier: MIT
 	// The radio switch is off (BT_MSG_R5_SET_RADIO): turn the request down.
 	if (!((BluetoothServer*)be_app)->RadioEnabled()) {
+		syslog(LOG_INFO, "bluetooth_server: connection request refused, the "
+			"radio switch is off");
 		command = buildRejectConnectionRequest(event->bdaddr, &size);
 		if (command == NULL)
 			return;
@@ -2021,6 +2025,13 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 		// A known device was added to the list again at every connection
 		// it started itself, and Forget removed only one copy.
 		const bool newDevice = serverRd == NULL;
+		// Every page that reaches the server, without the address: whether a
+		// paired device came back at all (G4, #5549).
+		linkkey_t nullKey = LinkKeyUtils::NullKey();
+		syslog(LOG_INFO, "bluetooth_server: connection request from %s "
+			"device (link type %#x), accepted", newDevice ? "a new"
+				: !LinkKeyUtils::Compare(&serverRd->link_key, &nullKey)
+					? "a paired" : "a known", event->link_type);
 		// SPDX-SnippetEnd
 
 		if (serverRd == NULL) {
@@ -2503,6 +2514,15 @@ LocalDeviceImpl::DisconnectionComplete(hci_ev_disconnection_complete_reply* even
 		RemoveRemoteDevice(rd);
 		rd = NULL;
 	}
+	// A paired device that left pages the computer to come back (a
+	// DualSense turned on again, a keyboard after sleep): page scan is
+	// written again, as BlueZ does after every ACL disconnection
+	// (hci_disconn_complete_evt() calls hci_update_scan(),
+	// net/bluetooth/hci_event.c). It is on already unless something turned
+	// it off; the answer is logged either way.
+	if (rd != NULL && rd->conn_state == RemoteDevice::DISCONNECTED
+		&& ((BluetoothServer*)be_app)->RadioEnabled())
+		WriteScanEnable(0x02);
 	// SPDX-SnippetEnd
 
 
@@ -3089,9 +3109,15 @@ LocalDeviceImpl::WriteScanEnable(uint8 mode)
 	if (command == NULL)
 		return B_NO_MEMORY;
 
-	status_t status = fHCIDelegate->IssueCommand(command, size);
+	// Through a petition of the server's own, so the answer is logged (the
+	// Command Complete handler): on the X1 a DualSense that was turned off
+	// and on did not come back, and nothing showed whether the radio
+	// answered pages (G4, #5549).
+	fScanMode = mode;
+	_IssueSetupCommand(command, size,
+		PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_SCAN_ENABLE));
 	free(command);
-	return status == B_ERROR ? B_ERROR : B_OK;
+	return B_OK;
 }
 // SPDX-SnippetEnd
 

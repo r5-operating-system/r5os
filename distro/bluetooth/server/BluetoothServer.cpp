@@ -840,6 +840,27 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 		}
 	}
 
+	// While the switch is on, page scan stays on whatever a program writes:
+	// a paired controller or keyboard pages the computer to come back.
+	// Haiku's Bluetooth preferences write 0 or 1 for an invisible radio,
+	// which locked them out. BlueZ keeps page scan on while bonded devices
+	// may connect (hci_update_scan_sync(), net/bluetooth/hci_sync.c). The
+	// inquiry scan bit stays the program's choice (G4, #5549).
+	const size_t scanSize = sizeof(struct hci_command_header) + 1;
+	if (fRadioEnabled && rawOpcode
+			== PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_SCAN_ENABLE)
+		&& size >= (ssize_t)scanSize
+		&& (((const uint8*)data)[sizeof(struct hci_command_header)] & 0x02)
+			== 0) {
+		uint8 command[scanSize];
+		memcpy(command, data, scanSize);
+		command[sizeof(struct hci_command_header)] |= 0x02;
+		syslog(LOG_INFO, "bluetooth_server: scan enable %#x from a program, "
+			"page scan kept on", command[sizeof(struct hci_command_header)]
+				& ~0x02);
+		message->ReplaceData("raw command", B_ANY_TYPE, command, scanSize);
+	}
+
 	if (fRadioEnabled)
 		return true;
 

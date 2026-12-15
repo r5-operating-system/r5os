@@ -238,6 +238,9 @@ private:
 	// Controller setup after a reset (SetupController()).
 	uint8				fFeatures[8];
 	bool				fHasSSP;
+	// The Scan Enable last written by the server (WriteScanEnable()), for
+	// its log line.
+	uint8				fScanMode;
 	void				_IssueSetupCommand(const void* command, size_t size,
 							uint16 opcode);
 	void				_WriteSimplePairingMode();
