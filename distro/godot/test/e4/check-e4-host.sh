@@ -15,7 +15,7 @@ DIR="$(cd "$1" && pwd)" || exit 1
 HAIKU="${HAIKU:-$HOME/r5os/haiku}"
 PACKAGE="${PACKAGE:-$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package/package}"
 READELF="${READELF:-$HAIKU/generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-readelf}"
-export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-$HAIKU/generated.x86_64/objects/linux/lib}"
+export LD_LIBRARY_PATH="$HAIKU/generated.x86_64/objects/linux/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 failed=0
 fail() { echo "godot-e4: FAIL $1"; failed=1; }
 ok() { echo "godot-e4: ok $1"; }
@@ -40,7 +40,8 @@ else
 fi
 "$PACKAGE" list -i "$PKG" >"$WORK/info" 2>&1 || fail "package list -i"
 has info "$WORK/info" "name: godot_templates" "architecture: x86_64" "license: MIT" \
-	"provides: godot_templates = " "requires: haiku>=r1~beta6_r5_10103"
+	"provides: godot_templates = " "requires: haiku>=r1~beta6_r5_10103" \
+	"requires: lib:libgl" "requires: lib:libvulkan"
 has file "$WORK/list" "export_templates" "r5_debug.x86_64" "r5_release.x86_64" \
 	"LICENSE.txt" "COPYRIGHT.txt" ".PackageInfo"
 

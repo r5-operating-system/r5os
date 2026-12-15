@@ -3,9 +3,9 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 #
 # Step E4, engine part (docs/design/GODOT-EDITOR.md), in the guest, after
-# the package godot_templates is installed: both templates are there and
-# run a project, the debug one as a debug build, the release one as a
-# release build. Run it in a Terminal of the signed-in account:
+# the package godot_templates is installed: both templates are there, run
+# a game's pack, the debug one as a debug build and the release one as a
+# release build, and refuse --path. Run it in a Terminal of the signed-in account:
 #   ~/godot/e4/run-e4.sh
 # Every line starts with "godot-e4:" and also goes to /dev/dprintf; a good
 # run ends with "godot-e4: done ok".
@@ -46,26 +46,40 @@ for path in /boot/system/documentation/packages/godot_templates/LICENSE.txt \
 	if [ -f "$path" ]; then ok "file $path"; else fail "file $path"; fi
 done
 
-# The templates run a project folder with --path (scripts/build-godot.sh
-# builds them with disable_path_overrides=no). A copy in the home, not
+# A game as an export makes it: the template with the game's pack next to
+# it (e4.pck, from export-e4.sh on the host). A copy in the home, not
 # /tmp (#5541).
+PCK="$HERE/e4.pck"
+[ -s "$PCK" ] || { fail "no $PCK: run export-e4.sh on the host"; say "done FAIL"; exit 1; }
 WORK="$(mktemp -d "$HOME/godot-e4-XXXXXX")" || { fail "no folder in $HOME"; exit 1; }
-cp -r "$HERE/project/." "$WORK/" || { fail "copy the project to $WORK"; exit 1; }
 for kind in debug release; do
 	template="${FOLDER}r5_$kind.x86_64"
 	if [ ! -x "$template" ]; then
 		fail "template $template"
 		continue
 	fi
-	limited 60 "$template" --path "$WORK" >"$WORK/$kind.log" 2>&1
+	game="$WORK/e4-$kind"
+	cp "$template" "$game" && cp "$PCK" "$game.pck" || { fail "copy the $kind game"; continue; }
+	limited 60 "$game" >"$WORK/$kind.log" 2>&1
 	status=$?
 	want=true
 	[ "$kind" = release ] && want=false
 	if grep -q "godot-e4-game: hello debug $want" "$WORK/$kind.log"; then
-		ok "$kind template runs the project (exit $status)"
+		ok "$kind template runs its pack (exit $status)"
 	else
 		fail "$kind template: exit $status"
 		tail -20 "$WORK/$kind.log" | sed 's/^/godot-e4: log: /'
+	fi
+	# Built with Godot's default disable_path_overrides=yes: a game does not
+	# run another project given with --path.
+	mkdir -p "$WORK/other" && cp -r "$HERE/project/." "$WORK/other/"
+	limited 60 "$game" --path "$WORK/other" >"$WORK/$kind-path.log" 2>&1
+	if grep -q "without support for path overrides" "$WORK/$kind-path.log" \
+			&& ! grep -q "godot-e4-game: hello" "$WORK/$kind-path.log"; then
+		ok "$kind template refuses --path"
+	else
+		fail "$kind template took --path"
+		tail -10 "$WORK/$kind-path.log" | sed 's/^/godot-e4: log: /'
 	fi
 done
 

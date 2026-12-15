@@ -28,17 +28,27 @@ It checks out godot-r5 at `GODOT_R5_COMMIT` in `$GODOT_SRC/godot-r5` (default `/
 
 ## Templates package (step E4)
 
-Godot is not in the image (owner, 15 Dec 2026). The R5 export templates come as a package the person installs; the editor's package follows with the editor. Build both templates from the pinned commit, then pack them:
+Godot is not in the image (owner, 15 Dec 2026). The R5 export templates come as a package the person installs; the editor's package follows with the editor. Build both templates for the package from the pinned commit, then pack them:
 
 ```sh
-GODOT_TARGET=template_debug scripts/build-godot.sh
-GODOT_TARGET=template_release scripts/build-godot.sh
+GODOT_PACKAGE=yes GODOT_TARGET=template_debug scripts/build-godot.sh
+GODOT_PACKAGE=yes GODOT_TARGET=template_release scripts/build-godot.sh
 distro/godot/pack-godot.sh
 ```
 
-`pack-godot.sh` stops when `$GODOT_SRC/godot-r5` is not at the pinned commit (or give `GODOT_R5_DIR`), or when a template is missing or older than that checkout. It writes `distro/packages/x86_64/godot_templates-<version>-1-x86_64.hpkg`, with the version from Godot's `version.py` (`4.8-1`; a Godot that is not stable gets `~<status>`, as `4.9~beta1-1`). The package holds `r5_debug.x86_64` and `r5_release.x86_64`, stripped, in `data/godot/export_templates/<version>.<status>` (`4.8.stable`), the folder the R5 exporter looks in before the person's own templates (step E3), and Godot's `LICENSE.txt` and `COPYRIGHT.txt` in `documentation/packages/godot_templates`.
+`GODOT_PACKAGE=yes` builds with Godot's default `disable_path_overrides=yes` into `$GODOT_SRC/out/package`, so a game made with these templates runs only its own pack and ignores `--path`, `--main-pack` and `--script`. The test builds of the other steps keep `disable_path_overrides=no` in `$GODOT_SRC/out`. Switching between the two rebuilds everything, because the option is a define for every file. `build-godot.sh` writes the commit next to each binary (`<binary>.commit`, with `-dirty` when tracked files were changed).
 
-`bash distro/godot/test/e4/check-e4-host.sh distro/packages/x86_64` reads it back with Haiku's `package` tool. After the owner's OK, publish it with `scripts/publish-package.sh <file> app` from Windows and commit the line it writes in `distro/packages/packages.sha256`.
+`pack-godot.sh` stops in any of these cases:
+- `$GODOT_SRC/godot-r5` is not at the pinned commit (or give `GODOT_R5_DIR`);
+- the checkout has changed files;
+- a template is missing, or its commit is not the checkout's;
+- a template contains `$GODOT_SRC` or `$HOME`.
+
+It writes `distro/packages/x86_64/godot_templates-<version>-1-x86_64.hpkg`. The version comes from Godot's `version.py`: `4.8-1` now, and a Godot that is not stable would get `~<status>`, as in `4.9~beta1-1`. The package holds `r5_debug.x86_64` and `r5_release.x86_64`, stripped, in `data/godot/export_templates/<version>.<status>` (`4.8.stable`). That is the folder the R5 exporter of step E3 looks in before the person's own templates. Godot's `LICENSE.txt` and `COPYRIGHT.txt` go in `documentation/packages/godot_templates`. The package requires what an exported game requires: `haiku >= r1~beta6_r5_10103` (the R5 libraries, `libr5power.so` among them), `lib:libGL` and `lib:libvulkan`.
+
+`bash distro/godot/test/e4/check-e4-host.sh distro/packages/x86_64` reads the package back with Haiku's `package` tool. After the owner's OK, publish it with `scripts/publish-package.sh <file> app` from Windows and commit the line it writes in `distro/packages/packages.sha256`.
+
+The package is built at the pin of the time. When the pin moves (step E3 in the week of 21 Dec), it is packed again with a new version or revision.
 
 ## Step G0 test (QEMU)
 
@@ -325,11 +335,19 @@ Not in this test: the Play button clicked with the pointer (run 1 calls `play_ma
 
 ## Step E4 test (host, then QEMU on the desktop)
 
-On the host, after `pack-godot.sh`: `bash distro/godot/test/e4/check-e4-host.sh distro/packages/x86_64`. It checks the package info and files, that the two templates differ, are executable and stripped, and that both keep their `pck` section. The last line is `godot-e4: host done ok`.
+On the host, after `pack-godot.sh`: `bash distro/godot/test/e4/check-e4-host.sh distro/packages/x86_64`. It checks:
+- the package info, with the three requirements, and the files;
+- that the two templates differ, are executable and are stripped;
+- that both keep their `pck` section.
 
-In the guest, install the package as a system package is installed (uid 0, or a Yes in the administrator prompt; for example a double click on it in Tracker, or a copy into `/boot/system/packages` as root). Copy `$GODOT_SRC/out/e4` into the home as `~/godot/e4` and run `~/godot/e4/run-e4.sh` in a Terminal:
+The last line is `godot-e4: host done ok`.
+
+Then, after `scripts/build-godot.sh` (which copies `test/e4` into `out/e4`) and `scripts/godot-g6-export.sh` (which builds the headless Linux editor), run `distro/godot/test/e4/export-e4.sh`. It exports `e4/project` to `$GODOT_SRC/out/e4/e4.pck`, the way a developer on Linux would.
+
+In the guest, install the package the way a system package is installed: as uid 0, or with a Yes in the administrator prompt. For example, double-click it in Tracker, or copy it into `/boot/system/packages` as root. Then copy `$GODOT_SRC/out/e4`, with `e4.pck` in it, to `~/godot/e4`, and run `~/godot/e4/run-e4.sh` in a Terminal. It reports:
 
 1. `folder ...`, `file ...`: the templates' folder and the two texts.
-2. `debug template runs the project`, `release template runs the project`: each template runs `e4/project` with `--path`, and the project prints whether it is a debug build: `true` for `r5_debug.x86_64`, `false` for `r5_release.x86_64`.
+2. `debug template runs its pack`, `release template runs its pack`: each template, copied as a game with `e4.pck` beside it, runs that pack. The project prints whether it is a debug build: `true` for `r5_debug.x86_64`, `false` for `r5_release.x86_64`.
+3. `debug template refuses --path`, `release template refuses --path`: given another project with `--path`, each one stops with Godot's "compiled without support for path overrides" message.
 
 A good run ends with `godot-e4: done ok`.

@@ -18,6 +18,12 @@
 #             (to try a change before it is pinned).
 # GODOT_TARGET  template_debug (default), template_release or editor; the
 #             templates package needs both templates (distro/godot/pack-godot.sh).
+# GODOT_PACKAGE  yes: build the template for the package, with Godot's
+#             default disable_path_overrides=yes (a game runs only its own
+#             pack, not --path, --main-pack or --script), into
+#             $GODOT_SRC/out/package. Without it the build is the test build
+#             (overrides on) in $GODOT_SRC/out. Switching between the two
+#             rebuilds everything (the option is a define for all files).
 # GODOT_JOBS  parallel jobs (default: the number of CPUs).
 set -eu
 
@@ -25,6 +31,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GODOT_SRC="${GODOT_SRC:-/home/nickr/r5os/godot-build}"
 HAIKU="${HAIKU:-/home/nickr/r5os/haiku}"
 GODOT_TARGET="${GODOT_TARGET:-template_debug}"
+GODOT_PACKAGE="${GODOT_PACKAGE:-no}"
+case "$GODOT_PACKAGE" in
+	yes) PATH_OVERRIDES_OFF=yes ;;
+	no) PATH_OVERRIDES_OFF=no ;;
+	*) echo "GODOT_PACKAGE is yes or no" >&2; exit 2 ;;
+esac
+if [ "$GODOT_PACKAGE" = yes ] && [ "$GODOT_TARGET" = editor ]; then
+	echo "GODOT_PACKAGE=yes is for the templates; the editor always has path overrides" >&2
+	exit 2
+fi
 GODOT_JOBS="${GODOT_JOBS:-$(nproc)}"
 # shellcheck source=/dev/null
 . "$ROOT/distro/godot/godot-r5.ref"
@@ -110,8 +126,9 @@ if [ ! -x "$VENV/bin/scons" ]; then
 fi
 "$VENV/bin/scons" --version | grep -m1 "SCons:" || true
 
-# disable_path_overrides=no: the test template runs a project folder with
-# --path and --script (by default a template only runs its own pack).
+# disable_path_overrides=no (the test build): the test template runs a
+# project folder with --path and --script. The packaged templates keep
+# Godot's default, yes: a game runs only its own pack (GODOT_PACKAGE).
 # module_raycast_enabled=no: Embree does not know Haiku (platform/r5/README.md).
 cd "$SRC"
 build_start=$(date +%s)
@@ -121,7 +138,7 @@ build_start=$(date +%s)
 	r5_lib_path="$(dirname "$R5STORAGE"):$(dirname "$R5GAME"):$MESA/develop/lib" \
 	r5_include_path="$ROOT/distro/storage:$ROOT/distro/game/lib" \
 	r5_gl_include_path="$MESA/develop/headers/os/opengl" \
-	disable_path_overrides=no \
+	disable_path_overrides="$PATH_OVERRIDES_OFF" \
 	module_raycast_enabled=no \
 	2>&1 | tee "$GODOT_SRC/build-$GODOT_TARGET.log"
 status=${PIPESTATUS[0]}
@@ -133,8 +150,19 @@ fi
 echo "scons took $(( $(date +%s) - build_start )) s with -j$GODOT_JOBS"
 
 OUT="$GODOT_SRC/out"
-mkdir -p "$OUT"
-cp "$SRC/bin/godot.r5.$GODOT_TARGET.x86_64" "$OUT/"
+BINARY_OUT="$OUT"
+if [ "$GODOT_PACKAGE" = yes ]; then
+	BINARY_OUT="$OUT/package"
+fi
+mkdir -p "$BINARY_OUT"
+cp "$SRC/bin/godot.r5.$GODOT_TARGET.x86_64" "$BINARY_OUT/"
+# The commit the binary was built from, "-dirty" when tracked files of the
+# checkout were changed (pack-godot.sh takes only a clean, matching one).
+stamp="$(git -C "$SRC" rev-parse HEAD 2>/dev/null || echo unknown)"
+if [ -n "$(git -C "$SRC" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+	stamp="$stamp-dirty"
+fi
+echo "$stamp" >"$BINARY_OUT/godot.r5.$GODOT_TARGET.x86_64.commit"
 cp "$SRC/LICENSE.txt" "$SRC/COPYRIGHT.txt" "$OUT/"
 # g6 gets its games from scripts/godot-g6-export.sh, run after this script.
 rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3" "$OUT/g4" "$OUT/g5" "$OUT/g6" "$OUT/g7" "$OUT/e0" "$OUT/e1"
@@ -145,5 +173,5 @@ cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/go
 # E4: the templates package test; distro/godot/pack-godot.sh makes it.
 rm -rf "$OUT/e4"
 cp -r "$ROOT/distro/godot/test/e4" "$OUT/"
-echo "built: $OUT/godot.r5.$GODOT_TARGET.x86_64"
-ls -l "$OUT/godot.r5.$GODOT_TARGET.x86_64"
+echo "built: $BINARY_OUT/godot.r5.$GODOT_TARGET.x86_64 ($stamp)"
+ls -l "$BINARY_OUT/godot.r5.$GODOT_TARGET.x86_64"

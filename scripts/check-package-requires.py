@@ -330,6 +330,19 @@ def pinned_files(root):
 	return pins
 
 
+def app_files(root):
+	"""The files of the "app" lines of distro/packages/packages.sha256: their
+	requirements are checked, but they are not in the image, so they provide
+	nothing to the image's packages."""
+	text = (root / "distro/packages/packages.sha256").read_text(encoding="utf-8")
+	files = set()
+	for line in text.splitlines():
+		fields = line.strip().split("\t")
+		if not line.startswith("#") and len(fields) >= 3 and fields[2] == "app":
+			files.add(fields[0])
+	return files
+
+
 def bash():
 	"""bash from PATH by its full path (on Windows a bare "bash" can start
 	System32's WSL launcher)."""
@@ -434,8 +447,10 @@ def main():
 		for name, version in package.provides:
 			providers.setdefault(name, []).append((package.name, version))
 
-	for package in pinned:
-		add(package)
+	apps = app_files(root)
+	for package, (name, _, _) in zip(pinned, pins):
+		if name not in apps:
+			add(package)
 	snapshot = 0
 	for attributes in packages_in(repository_file(root, args.repo)):
 		package = Package(attributes, "snapshot")

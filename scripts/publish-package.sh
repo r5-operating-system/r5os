@@ -38,9 +38,16 @@ if gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
 	echo "release $tag exists; checking its asset"
 else
 	# A pre-release is never shown as Latest; the build fetches by tag.
+	case "$role" in
+		image) use="used by the image build" ;;
+		app) use="installed by the person, not part of the image" ;;
+		base) use="an input of a packing script" ;;
+		vbox) use="the VirtualBox Guest Additions of the image" ;;
+		*) use="used to build R5 ($role)" ;;
+	esac
 	gh release create "$tag" -R "$REPO" --prerelease --latest=false \
 		--title "$stem (x86_64)" \
-		--notes "R5-built package $file, used by the image build. sha256 $sha. Recipe and source offer: docs/LICENSING.md and distro/packages/README.md." \
+		--notes "R5-built package $file, $use. sha256 $sha. Recipe and source offer: docs/LICENSING.md and distro/packages/README.md." \
 		"$src"
 fi
 

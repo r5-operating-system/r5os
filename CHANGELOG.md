@@ -11,18 +11,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 <!-- changelog-archive: end -->
 ## 2026-12-15 - Godot: the R5 export templates as a package, debug and release (E4, engine part)
 
-- **Problem:** R5 built only Godot's debug export template, and nothing installed it. A game exported for R5 needs the release template, and step E3's exporter looks for both in the system's data folder first.
+- **Problem:** R5 built only Godot's debug export template, and nothing installed it. A game exported for R5 needs the release template too, and step E3's exporter looks for both in the system's data folder first.
 - **What changed:**
-  - `distro/godot/pack-godot.sh` packs `r5_debug.x86_64` and `r5_release.x86_64` (`GODOT_TARGET=template_debug` and `template_release` of `scripts/build-godot.sh`) as `godot_templates-4.8-1`. They go in `data/godot/export_templates/4.8.stable`, the folder and names the R5 exporter looks for, with Godot's `LICENSE.txt` and `COPYRIGHT.txt` in `documentation/packages/godot_templates`. The version comes from Godot's `version.py`. The script stops when the checkout is not at the pin, or when a template is missing or older than the checkout.
-  - The package is not in the image (owner, 15 Dec 2026). It gets the new role `app` in `distro/packages/packages.sha256`: published and pinned, but neither put in the image nor used by the build. `scripts/publish-package.sh` takes `app`, and `scripts/check-package-requires.py` checks `app` packages too.
-  - Godot is credited in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`.
-  - Test `distro/godot/test/e4`: `check-e4-host.sh` reads the package back with Haiku's `package` tool. `run-e4.sh` runs both installed templates on a project in the guest.
+  - `distro/godot/pack-godot.sh` packs `r5_debug.x86_64` and `r5_release.x86_64` as `godot_templates-4.8-1`, in `data/godot/export_templates/4.8.stable`, the folder and names the R5 exporter looks for. Godot's `LICENSE.txt` and `COPYRIGHT.txt` go in `documentation/packages/godot_templates`. The version comes from Godot's `version.py`.
+  - The package requires what an exported game requires: `haiku >= r1~beta6_r5_10103`, `lib:libGL` and `lib:libvulkan`. The `haiku` package provides no `lib:` names, so the R5 libraries (with #5591 `libr5power.so`, a hard `NEEDED`) can only be asked for by haiku version. The build number stayed 10103 when #5537 added the library, so an R5 built from 10103 before #5537 also passes; the requirement goes up with the next build number.
+  - The packaged templates are built with Godot's default `disable_path_overrides=yes` (`GODOT_PACKAGE=yes scripts/build-godot.sh`, into `out/package`). A game made with them then runs only its own pack. The test builds of the other steps keep `=no` in `out/`.
+  - `build-godot.sh` writes the commit next to each binary, with `-dirty` when tracked files were changed. `pack-godot.sh` packs only templates whose commit is the checkout's HEAD, and only from a clean checkout. It names that HEAD in the package description, and it stops if `$GODOT_SRC` or `$HOME` appears in a template.
+  - The package is not in the image (owner, 15 Dec 2026). It gets the new role `app` in `distro/packages/packages.sha256`: published and pinned, but neither put in the image nor used by the build.
+    - `scripts/publish-package.sh` takes `app`, and its release notes now say per role what a package is for.
+    - `scripts/check-package-requires.py` checks the requirements of `app` packages, but does not count what they provide for the image's packages.
+  - Godot is credited in `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md`, and listed as not on the image in `scripts/check-license-info.py`.
+  - Test `distro/godot/test/e4`:
+    - `check-e4-host.sh` reads the package back with Haiku's `package` tool.
+    - `export-e4.sh` makes a `.pck` with the headless Linux editor of `godot-g6-export.sh`.
+    - `run-e4.sh` runs both installed templates in the guest as games with that pack beside them, and checks that both refuse `--path`.
+- **Merge order:** #5591 first, then this one. The package is packed at #5591's pin (`2dacb22`). E3 (#5535) waits until the week of 21 Dec; when it lands, its pin moves and the templates are packed again.
 - **Not in this change:** the editor's package, with its Deskbar entry, icon and the `project.godot` type. The owner wants the engine first, and the editor comes later this week. That work is parked on the branch `claude/godot-e4-editor-parked` (godot-r5 `r5-4.8-e4-editor-parked`). The document icon is #5592.
-- **Limits:** the package requires `haiku >= r1~beta6_r5_10103`. The templates link `libr5power.so` (#5591), and the `haiku` package provides no `lib:` names. The build number stayed 10103 when #5537 added the library, so an R5 built from 10103 before #5537 also passes; the requirement goes up with the next build number. Until E3 (#5535) is in, no exporter looks in the package's folder, so the templates are there for that step and for people who copy them by hand.
+- **Limits:** until E3 is in, no exporter looks in the package's folder.
 - **Tested:**
-  - Both templates compile from godot-r5 `2dacb22` (the pin of #5591) with `scripts/build-godot.sh`, with no warnings: debug in 49 s, release in 348 s.
-  - `pack-godot.sh` made `godot_templates-4.8-1-x86_64.hpkg` (60 MB), and `check-e4-host.sh` ends with `godot-e4: host done ok`. The two templates differ, both are executable and stripped, and both keep the `pck` section.
-  - Not run on R5 yet.
+  - With `GODOT_PACKAGE=yes`, from a clean checkout at the pin `f8bff9a`, both templates build with no warnings (debug 650 s, release 665 s, full rebuilds). Both stamps say `f8bff9a`. Godot's "compiled without support for path overrides" message is in both of them and not in the test build.
+  - `check-e4-host.sh` ends with `godot-e4: host done ok`, with all three requirements. A wrong stamp makes `pack-godot.sh` stop.
+  - `export-e4.sh` wrote a 2184-byte `e4.pck`, using a Linux editor built at `a55355f` and stamped as the pin for that run only.
+  - At #5591's pin `2dacb22` the test builds also compile: debug 49 s, release 348 s.
+  - Not run on R5.
 
 ## 2026-12-15 - Graphics: programs hand GPU work to a queue instead of waiting for the ring (performance round 1, K14)
 

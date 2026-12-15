@@ -5,11 +5,15 @@
 # Pack Godot's R5 export templates, debug and release, as one hpkg (the
 # engine part of step E4 of docs/design/GODOT-EDITOR.md, G10 of
 # docs/design/GODOT.md), from what scripts/build-godot.sh left in
-# $GODOT_SRC/out:
+# $GODOT_SRC/out/package:
 #
-#   GODOT_TARGET=template_debug scripts/build-godot.sh
-#   GODOT_TARGET=template_release scripts/build-godot.sh
+#   GODOT_PACKAGE=yes GODOT_TARGET=template_debug scripts/build-godot.sh
+#   GODOT_PACKAGE=yes GODOT_TARGET=template_release scripts/build-godot.sh
 #   distro/godot/pack-godot.sh
+#
+# GODOT_PACKAGE=yes builds them with Godot's default
+# disable_path_overrides=yes, into $GODOT_SRC/out/package: a game made
+# with them runs only its own pack, not --path, --main-pack or --script.
 #
 # godot_templates-<version>-1-x86_64.hpkg holds r5_debug.x86_64 and
 # r5_release.x86_64 in data/godot/export_templates/<version>.<status>, the
@@ -35,6 +39,7 @@ HAIKU="${HAIKU:-/home/nickr/r5os/haiku}"
 REVISION=1
 
 OUT="$GODOT_SRC/out"
+BUILT="$OUT/package"
 STAGE="$GODOT_SRC/pkg"
 PACKAGES="$ROOT/distro/packages/x86_64"
 
@@ -59,18 +64,34 @@ else
 		exit 1
 	fi
 fi
+HEAD="$(git -C "$SRC" rev-parse HEAD 2>/dev/null || true)"
+if [ -z "$HEAD" ]; then
+	echo "$SRC is not a git checkout" >&2
+	exit 1
+fi
+if [ -n "$(git -C "$SRC" status --porcelain --untracked-files=no)" ]; then
+	echo "$SRC has changed files: pack only a clean checkout" >&2
+	git -C "$SRC" status --short --untracked-files=no | head -10 >&2
+	exit 1
+fi
 
-for file in godot.r5.template_debug.x86_64 godot.r5.template_release.x86_64 LICENSE.txt COPYRIGHT.txt; do
+for file in LICENSE.txt COPYRIGHT.txt; do
 	if [ ! -f "$OUT/$file" ]; then
-		echo "missing $OUT/$file: build both templates first" >&2
+		echo "missing $OUT/$file: run scripts/build-godot.sh first" >&2
 		exit 1
 	fi
 done
-# Both templates from the same checkout: neither older than the checkout's
-# version.py.
-for file in godot.r5.template_debug.x86_64 godot.r5.template_release.x86_64; do
-	if [ "$OUT/$file" -ot "$SRC/version.py" ]; then
-		echo "$OUT/$file is older than $SRC/version.py: build it again" >&2
+# Both templates built from this checkout, clean: build-godot.sh writes the
+# commit next to each binary.
+for target in template_debug template_release; do
+	file="$BUILT/godot.r5.$target.x86_64"
+	if [ ! -f "$file" ]; then
+		echo "missing $file: GODOT_PACKAGE=yes GODOT_TARGET=$target scripts/build-godot.sh" >&2
+		exit 1
+	fi
+	stamp="$(cat "$file.commit" 2>/dev/null || true)"
+	if [ "$stamp" != "$HEAD" ]; then
+		echo "$file was built from '${stamp:-unknown}', not from $HEAD: build it again" >&2
 		exit 1
 	fi
 done
@@ -103,7 +124,10 @@ else
 fi
 echo "Godot $number ($status): package $PKG_VERSION-$REVISION, templates in $FOLDER"
 
-# The templates link R5 libraries that live in the haiku package
+# What a game made with the templates needs, as the R5 exporter writes it
+# for exported games (step E3): OpenGL (libGL.so.1 is linked), the Vulkan
+# loader (loaded at run time), and the R5 libraries that live in the haiku
+# package
 # (libr5storage, libr5game, and with #5542 libr5power, a hard NEEDED). The
 # haiku package provides no "lib:" names, so the requirement is a haiku
 # version: the build of the Power Kit's BPowerHold (#5537). That build
@@ -114,24 +138,27 @@ HAIKU_REQUIRES='haiku >= r1~beta6_r5_10103'
 rm -rf "$STAGE"
 TEMPLATES="$STAGE/data/godot/export_templates/$FOLDER"
 mkdir -p "$TEMPLATES" "$STAGE/documentation/packages/godot_templates"
-cp "$OUT/godot.r5.template_debug.x86_64" "$TEMPLATES/r5_debug.x86_64"
-cp "$OUT/godot.r5.template_release.x86_64" "$TEMPLATES/r5_release.x86_64"
+cp "$BUILT/godot.r5.template_debug.x86_64" "$TEMPLATES/r5_debug.x86_64"
+cp "$BUILT/godot.r5.template_release.x86_64" "$TEMPLATES/r5_release.x86_64"
 # The exporter writes the .pck into the "pck" section (Embed PCK); strip
 # keeps allocated sections and the section table.
 "$STRIP" "$TEMPLATES/r5_debug.x86_64" "$TEMPLATES/r5_release.x86_64"
 cp "$OUT/LICENSE.txt" "$OUT/COPYRIGHT.txt" "$STAGE/documentation/packages/godot_templates/"
 
-if strings "$TEMPLATES/r5_debug.x86_64" "$TEMPLATES/r5_release.x86_64" | grep -q '/home/nickr'; then
-	echo "ERROR: a build path is in a template" >&2
-	exit 1
-fi
+# No path of the build machine in a template.
+for leak in "$GODOT_SRC" "$HOME"; do
+	if strings "$TEMPLATES/r5_debug.x86_64" "$TEMPLATES/r5_release.x86_64" | grep -qF -- "$leak"; then
+		echo "ERROR: $leak is in a template" >&2
+		exit 1
+	fi
+done
 
 cat > "$STAGE/.PackageInfo" <<EOF
 name		godot_templates
 version		$PKG_VERSION-$REVISION
 architecture	x86_64
 summary		"Godot Engine's export templates for R5 (debug and release)"
-description	"The programs the Godot editor puts a game in when it exports it for R5 Operating System, a debug and a release one. Built from $GODOT_R5_URL at $GODOT_R5_COMMIT."
+description	"The programs the Godot editor puts a game in when it exports it for R5 Operating System, a debug and a release one. Built from $GODOT_R5_URL at $HEAD."
 packager	"R5 Operating System Contributors"
 vendor		"R5 Operating System"
 licenses {
@@ -146,6 +173,8 @@ provides {
 }
 requires {
 	$HAIKU_REQUIRES
+	lib:libGL
+	lib:libvulkan
 }
 EOF
 
