@@ -1,0 +1,157 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+
+# GPU performance, round 1: verified findings and plan
+
+Source: Gemini's answer to the round 1 audit (15 Dec 2026). 44 findings: K1–K13, D1–D7,
+M1–M3, A1–A14, I1–I4, C1–C3, plus 6 open hardware items.
+
+Each finding below was checked against `origin/main` at `4ef1ac5b6e` and the open pull
+requests #5547 (Intel X1 on Mesa 26), #5552 (frame time, #5548) and #5550 (Bluetooth).
+Line numbers are on `4ef1ac5b6e` unless the row says #5547. Gemini read #5547's head for
+the GPU core and the compositor, so several of its line numbers are #5547 lines.
+
+The Linux reference is v6.18 (`drivers/gpu/drm/amd/amdgpu`, `drivers/gpu/drm/i915`) and
+Mesa 26.3. Where Gemini's Linux claim was wrong, the row says so.
+
+## Verdicts
+
+- **Confirmed**: the code does what Gemini says.
+- **Partly**: the problem is real, but part of the claim (the cost, the Linux comparison,
+  or a detail) is wrong. The row says which part.
+- **#5547 only**: the code is not on `main`; it is new in #5547.
+- **Wrong**: no finding of this kind was wrong in full. Two claims inside findings were
+  (K1's SNOOPED, K6's Linux ring size).
+
+## Overlap with open pull requests
+
+| PR | Files of this round it touches | Effect |
+|---|---|---|
+| #5547 | `r5gpu/r5_gpu_core.cpp` (39 hunks), `radeon_hd/r5_gpu.cpp` (2 hunks: `gpu_get_info`, the ops table), all of `intel_extreme/intel_gpu_*`, `libdrm-r5/r5_translate*.c`, `mesa/build-libdrm.sh` (new), `mesa/build-radv.sh`, `mesa/wsi/wsi_common_haiku.cpp`, `app_server/Compositor.cpp`, `CompositorVulkan.cpp`, `CompositorAnimations.cpp`, `GPUCopy.cpp`, `skia/SkiaGpu.cpp`, `skia/SkiaOffscreen.cpp` | Every finding in those files waits for #5547 to merge. |
+| #5552 | `Compositor.cpp`, `CompositorShare.cpp`, `CompositorPrivate.h`, `haiku-zink-zerocopy.patch`, `wsi_common_haiku.cpp` | I1, C1, C2, M1, M2 wait. #5552 already does M2's "any image" wake. |
+| #5550 | Bluetooth only | No overlap. |
+
+Free of open pull requests: `radeon_hd/common/gfx9_check.h`, `gfx9_start.cpp`,
+`radeon_hd/gfx9_k12.cpp`, `radeon_hd/r5_display_core.cpp`, `CompositorEffects.cpp`,
+`compositor/effects.comp`, `skia/SkiaPainter.cpp`, `AccelerantHWInterface.cpp`,
+`desktop/src/servers/app/Desktop.cpp` and `EventDispatcher.cpp`,
+`rest/src/servers/input/InputServer.cpp`, `haiku-zink-present.patch`.
+
+`radeon_hd/r5_gpu.cpp` is a special case: #5547 changes two places in it, far from
+`amd_as_bind` (K3) and `amd_vram_phys` (K13). The lead decides whether K3 and K13 may go
+in now (no hunk overlaps) or wait.
+
+## Settings for the A/B
+
+Every risky change gets a switch in `/boot/system/settings/kernel/drivers/radeon_hd` or
+`intel_extreme` (kernel) or the app_server GPU settings file (compositor). The release
+rule of AGENTS.md: a switch may default on only on a release-supported GPU (`0x15e7`),
+and only after a stick showed it. So the first stick of this round runs with every new
+switch **off by default**; the stick plan turns each one on in its own boot. After the
+stick passes, a follow-up commit makes the passed ones default on for `0x15e7` only.
+
+## The table
+
+Columns: ID · verdict · proof on `main` · Linux/Mesa reference · planned fix · the line
+or counter that proves it on a stick · A/B switch · pull request · fixed contract.
+
+PR names: **P1** AMD kernel · **P2** desktop drawing and input (app_server effects, Skia
+painter, input) · **P3** GPU core and Intel kernel (after #5547) · **P4** libdrm-r5
+(after #5547) · **P5** Mesa, WSI, Zink (after #5547 and #5552) · **P6** compositor
+(after #5547 and #5552).
+
+### Kernel, AMD
+
+| ID | Verdict | Proof on main | Linux reference | Planned fix | Stick proof | A/B switch | PR | Contract |
+|---|---|---|---|---|---|---|---|---|
+| K1 | **Partly.** VRAM UC is right: `kR5Gfx93Mtype` has `vram_live` 0 (`gfx9_check.h:74-77`), so `r5_gfx9_user_pte` sends every user VRAM page to `r5_gfx9_gart_pte` (MTYPE_UC) (`gfx9_check.h:88-92`). The SNOOPED claim is wrong: `amd_encode_pte` passes `writeCombined` 0 (`r5_gpu.cpp:1754-1757`), but Linux sets SNOOPED on every non-VRAM page in the GC 9.x default branch too. | `gmc_v9_0.c:gmc_v9_0_get_coherence_flags` default branch: MTYPE_NC unless `uncached`/`coherent`; `if (!is_vram) snoop = true` (WC included). | `vram_live` becomes a run-time choice: the header policy asks `r5_gfx9_vram_cached()` (defined in `gfx9_k12.cpp`, 0 in the accelerant and host tests), so `r5_gpu.cpp` is not touched. A BO created with `AMDGPU_GEM_CREATE_UNCACHED` or `COHERENT` keeps UC, as Linux. Check first that every R5 kernel job ends with a `RELEASE_MEM` that writes L2 back (`EOP_TC_WB_ACTION_EN`), so the display and CPU readers see the data. | `radeon_hd: vram mtype nc` once at boot, `k1 vram pte <pte>` for the first user VRAM page (bits 57–58 = 0); FPS of VulkanTeapot and G5 bench, compositor `compose median` off vs on; `r5-draw-compare` clean. | `gfx9_vram_cached` | P1 | No. VMID 1 (draft) says "user VRAM stays MTYPE_UC until its own boot": this is that boot. The K2 GART page stays UC. |
+| K3 | **Confirmed.** `amd_as_bind` throws `flush` away and always calls `amd_touch_root()`; `amd_as_unbind` touches again (`r5_gpu.cpp:2145-2170`). `r5_gfx9_vmid1_flush_due` is then always true (`gfx9_start.cpp:2709-2717`), so every user job writes the 26-dword VM switch with its pipeline sync (`gfx9_start.cpp:2894, 2983-2989`). Also `r5_gfx9_vm_map` touches the one global counter for every page of every file (`gfx9_k12.cpp:2309`). On `0x15e7` `gfx9_vmid_per_file` is on (all `gfx9_*` switches default on at the release level, `r5_gpu_checks.h:36-43`). | `amdgpu_ids.c:amdgpu_vmid_grab_used` (same owner, unchanged `tlb_seq` → no flush), `amdgpu_vm.c:amdgpu_vm_flush` (returns before any packet without flush, GDS switch or pipeline sync), `amdgpu_vm.c:amdgpu_vm_need_pipeline_sync`. | Per-VMID root and TLB sequence: `amd_as_bind` touches only when `r5_vmid_reserve` says flush (owner change, `tlbSeq` change, first use, after reset); `amd_as_unbind` no longer touches. A file tree's VA change already bumps its own `tlbSeq` (`r5_gpu_core.cpp:1808`); the global touch in `r5_gfx9_vm_map` stays only for the shared VMID 1 path. | `gpu_submit_log` already logs the flush prefix per job; add a `gpu_debug` counter `vm flush N skip M` every 10 s. Expected: skip ≫ flush during VulkanTeapot. FPS and `k2 fence`/no `vm fault`/no `gpu lost`. | `gfx9_flush_on_change` | P1 (if the lead allows the `r5_gpu.cpp` edit now) | No. The flush packet itself (J2, 26 dwords) is unchanged; it is only written less often. |
+| K4 | **Confirmed.** `r5_gfx9_user_submit` reads the whole ring (4 KiB) and the fence page (4 KiB) through `radeon_gfx9_flush_visible`, 128 uncached reads, then `sfence` (`gfx9_start.cpp:3053-3058`; the function at `1511-1516`). | `amdgpu_ring.c:amdgpu_ring_commit` → `mb()` and `set_wptr`; no read-back. HDP flush is skipped on an APU (`gfx_v9_0_ring_emit_hdp_flush`, see GRAPHICS.md "E2"). | In the user submit only: `sfence`, then one read of the last ring dword written and one of the poll slot, then the doorbell. The K0 `radeon_gfx9_submit()` and the ring start keep their reads. | `gpu_debug`: `submit us p50 p99` every 10 s (time from ring write to doorbell). | `gfx9_submit_readback` (on = today's 128 reads) | P1 | No (user submit is draft; K0 untouched). |
+| K6 | **Partly.** The ring is 4 KiB (`radeon_gfx9_ring_bytes`, `gfx9_start.cpp:236-246`) and every job is padded to 256 dwords (`r5_cs.h:173-179`), so 3 jobs fit. Gemini's Linux claim is wrong: the Linux GFX ring is `roundup_pow_of_two(1024 * 4 * amdgpu_sched_hw_submission)` = 8 KiB with 2 jobs on the hardware (`amdgpu_ring.c:345`, `amdgpu_drv.c:177`). The real gap is elsewhere: Linux queues the third job in `drm_sched` and returns from the ioctl; R5 blocks the caller in `gpu_wait_room` (`r5_gpu_core.cpp:2193, 2489`). Also: `r5_ring_rptr` reads `CP_RB0_RPTR` over MMIO (`gfx9_start.cpp:4297-4302`), while the fixed contract text says "the 64-bit writeback at the fence page plus 256 when that word is not zero". | `amdgpu_ring.c:amdgpu_ring_init`, `gfx_v9_0.c:gfx_v9_0_ring_get_rptr_gfx` (reads `ring->rptr_cpu_addr`, the writeback). | Own commit, off by default, **not in a PR until the owner says yes**: ring 8 KiB (Linux's size, `CP_RB0_CNTL` from the same encoding), and the read pointer from the writeback as the contract text says. The queue-instead-of-block part goes to P3 (core). | `R5_GPU_RING_FILL` (waits, max fill); `GFX9 scratch 0xdeadbeef` and `fence landed`; boots 2 and 3 of the M10 stick. | `gfx9_ring_8k` | P1, separate commit, held | **Yes**: "GFX9 ring on GC 9.3 (fixed)" step 6 and "GFX9 kernel" ring size. Needs the owner's OK, a 5625U boot with `0xDEADBEEF` and the K2 fence, CHANGELOG and GRAPHICS.md. |
+| K13 | **Confirmed.** `r5_gfx9_user_fence_mc` reads `MC_VM_FB_LOCATION_BASE` on every submit (`gfx9_start.cpp:2449`, also `2460`); `amd_vram_phys` reads `MC_VM_FB_OFFSET` (`0x096b`) for every VRAM page mapped (`r5_gpu.cpp:1733`). `CP_RB0_RPTR` is K6. | Linux reads `fb_start`/`vram_base_offset` once in `gmc_v9_0_vram_gtt_location` / `mmhub/gfxhub get_fb_location`. | Read both once after the ring start (the ring contract already reads `FB_LOCATION` there, step 5) and cache them; the reset path refreshes the cache. | Same FPS lines; `gpu_debug` `va_map us per MiB`. | none (no behaviour change) | P1 (`gfx9_start.cpp` now; `amd_vram_phys` with K3) | No. |
+| I4 | **Partly.** The retrace thread sleeps until about 1 ms before the blank and polls the scan line only then, in 50 µs steps (`r5_display_core.cpp:840-861`): about 20 wakes per frame, not a steady 50 µs loop. The thread runs at `B_URGENT_DISPLAY_PRIORITY`. | `amdgpu_dm/amdgpu_dm_irq.c`, `dm_crtc_high_irq` (OTG vertical interrupt through the IH ring, DCN client). | Step 1 (P1): `snooze_until` on the computed blank time minus a measured margin, one scan-line read after it, a jitter counter. Step 2 (later, own design): the DCN vertical interrupt. It comes through the same IH ring, so it needs an IH-contract review first; not in this round. | `gpu_debug`: `retrace jitter us p50 p99 wakes/frame` every 10 s. | `dcn_retrace_until` | P1 | No (step 1). Step 2 would touch the IH contract. |
+
+### Kernel, GPU core and Intel (all wait for #5547)
+
+| ID | Verdict | Proof | Linux reference | Planned fix | Stick proof | A/B switch | PR | Contract |
+|---|---|---|---|---|---|---|---|---|
+| K5 | **Confirmed.** "r5 gpu retire" is spawned at `B_NORMAL_PRIORITY` (`r5_gpu_core.cpp:815-816`) and takes the lock twice per loop (`760-779`). The ISRs wake it with `B_DO_NOT_RESCHEDULE` (`r5_gpu_core.cpp:793`). | `amdgpu_fence.c:amdgpu_fence_process` runs in the EOP interrupt; i915 runs execlists in a tasklet. | `B_REAL_TIME_DISPLAY_PRIORITY`; one lock per loop; the interrupt handlers return `B_INVOKE_SCHEDULER` after a wake. | `gpu_debug`: `eop to retire us p50 p99`. | `gpu_retire_priority` (number; default today's 10) | P3 | No. |
+| K7 | **Partly.** Read-only calls mark the fence block dirty: everything but the buffer calls sets `fenceDirty` (`r5_gpu_core.cpp:3745-3753`), so `FENCE_WAIT` and `SYNCOBJ_QUERY` republish 3 KiB per unlock. Clone and memory type are under the lock (`r5_gpu_core.cpp:1327, 4574-4587`). `sGttCreateUnlocked` is #5547 only. | Linux GEM create/mmap/free do not take a submission lock. | `fenceDirty` only for calls that change jobs or syncobjs; `vm_set_area_page_memory_type`, `vm_clone_area` and `delete_area` of a detached area outside the lock (as #5547 does for Intel GTT); AMD GTT create unlocked after #5547. | `gpu_debug`: `gpu lock hold us p99 wait us p99` every 10 s. | `gpu_lock_split` | P3 | No. |
+| K9 | **Confirmed.** Loops over all `kMaxBo` slots on create, free, release and every retire (`r5_gpu_core.cpp:954, 1072, 1189, 1219, 1263, 1278, 1426`). Intel's 8192 slots are #5547. | XArray / IDR in `drm_gem.c`. | Free lists for `sBo`/`sBacking`, running counters, a list of parked BOs. | `gpu_debug`: `bo_create us p99`, `release_parked us p99`. | none | P3 | No. |
+| K10 | **Confirmed.** AMD: per 4 KiB page, `gpu_hw_lookup` walks the tree in VRAM (`r5_gpu_core.cpp:1871-1876`), and `r5_gfx9_vm_map` does `sfence` and a global touch per page (`gfx9_k12.cpp:2301-2311`). Intel: per-page walk in `intel_gpu_ppgtt.cpp` (#5547 changes it). | `amdgpu_vm.c:amdgpu_vm_update_range` (one range, one fence/flush), i915 `gen8_ppgtt_insert`. | One overlap check from the BO's ranges, one `sfence` per call, cached leaf table while mapping a range; Intel: keep the walk key and use `clflushopt` + one `sfence`. | `gpu_debug`: `va_map us per MiB`. | none | P3 | No (PTE format unchanged). |
+| K11 | **#5547 only** (the core flushes every primary batch, `r5_gpu_core.cpp:2518` on main; Intel's LLC note is #5547). | i915 skips `clflush` with `HAS_LLC` (`i915_gem_object_set_cache_coherency`). | Backend flag "batches coherent"; Intel sets it, AMD does not. | `gpu_debug`: `cs_submit us p50`. | `intel_batch_flush` | P3 | No. |
+| K12 | **Confirmed.** `gpu_sync_wait_list` waits on the one `sEop` condition (`r5_gpu_core.cpp:2858, 2931`), and every EOP does `sEop.NotifyAll()` (`3005, 3029, 3078`). | `drm_syncobj.c` per-waiter callbacks. | Per-waiter entries (as `sFenceWaiters`), woken only when one of their syncobjs reached its point. | `gpu_debug`: `syncwait wakes N spurious M`. | none | P3 | No. |
+| K2 | **Confirmed (main and #5547).** Port 0 only, port 1 written 0 (`intel_gpu_execlists.cpp:533-536`); the engine must go idle before the next ELSP. | `i915/gt/intel_execlists_submission.c:execlists_dequeue` (lite restore, `WaIdleLiteRestore`, two ports). | Lite restore for the same context and port 1 for the next one, with the CSB state machine for `LITE_RESTORE`/`ELEMENT_SWITCH`/`PREEMPTED`. Full i915 path diff first (AGENTS hardware rule). | `R5_GPU_GET_ACTIVITY` busy %, `intel: lite restore N` every 10 s. | `intel_lite_restore` | P3 | Intel Gen 9 contract is draft. |
+| K8 | **#5547 only** (`intel_gpu_power.cpp` does not exist on main). | i915 `intel_rps.c`. | 1 Hz line under `gpu_debug`; wake only the forcewake domains used; RPS on in the stick plan. | `intel rps cagf MHz` (RPSTAT1) every 10 s under `gpu_debug`. | `intel_power` (exists in #5547) | P3 | No. |
+
+### libdrm-r5 (wait for #5547)
+
+| ID | Verdict | Proof | Reference | Planned fix | Stick proof | A/B | PR | Contract |
+|---|---|---|---|---|---|---|---|---|
+| D1 | **#5547 only.** `build-libdrm.sh` runs `meson setup` with no `-Dbuildtype`, so Meson's default `debug` (-O0) is used; `haiku-cross.txt` adds only `-march`. | HaikuPorts' libdrm recipe builds `--buildtype=release`. | `-Dbuildtype=release -Db_ndebug=true`. Best folded into #5547 before it merges (one line). | `strings` check unchanged; `gpu-profile` share of libdrm. | none | #5547 (proposed) or P4 | No. |
+| D2 | Not checked line by line: `r5_translate_i915.c` is rewritten by #5547 (24 hunks in `r5_translate.c` too). Re-checked on #5547's head when it merges. | — | Per-file lock, slab BO table, atomic `last_seq`. | `gpu-profile` mutex wait. | none | P4 | No. |
+| D3 | Same as D2 (Intel `gem_busy` is #5547). The AMD pattern (`r5_wait_cs`) is on main. | — | `r5_drm_fence_seq_status` (1 done, 0 busy, -1 no page); `timeout 0` + busy → `ETIME` without an ioctl. | `gpu_debug` kernel count of `FENCE_WAIT timeout 0`. | none | P4 | No. |
+| D4 | **Confirmed.** `AMDGPU_CTX_OP_QUERY_STATE2` calls `r5_info()` (`R5_GPU_GET_INFO`) (`r5_translate.c:1152-1175`). | Linux reads the context's reset counter, no device-wide work. | `r5_drm_fence_gone(fd) == 0` → `NO_RESET` with no ioctl, as Intel does. | `gpu_debug` count of `GET_INFO` per second. | none | P4 | No. |
+| D5 | Not checked on main (RADV/ANV map patches; ANV's is new in #5547). | `amdgpu_bo_cpu_map` keeps `cpu_ptr` until free. | Keep the mapped pointer until `GEM_CLOSE`. | `gpu_debug` count of `BO_MAP`. | none | P4/P5 | No. |
+| D6 | **Partly.** `r5_gem_close` does `BO_FREE` *before* taking `sShareLock` (Gemini said across); the two table scans under the lock are right (`r5_translate.c:1099-1128`). | — | Count of live entries, skip empty tables. | micro: none needed. | none | P4 | No. |
+| D7 | **Partly.** 4 tries, no pause (`r5_translate.c:1457, 1572-1599`). The cost depends on how long the kernel holds `seq` odd (`gpu_fence_publish`, a 3 KiB rewrite, which K7 makes rarer). | Linux seqlock readers spin with `cpu_relax()`. | 32 tries with `pause`. | count of fallbacks to the ioctl. | none | P4 | No. |
+
+### Mesa, WSI, Zink (wait for #5547 and #5552)
+
+| ID | Verdict | Proof | Reference | Planned fix | Stick proof | A/B | PR | Contract |
+|---|---|---|---|---|---|---|---|---|
+| M1 | **Confirmed.** FIFO waits for the retrace, then presents (`wsi_common_haiku.cpp:757-782, 817-818`); the compositor shows it at the next retrace. | Wayland FIFO: present at once, paced by `wl_surface.frame`/release. | No retrace wait on the shared path; app_server keeps one pending image per retrace for FIFO (after #5552's queue). Copy path keeps the wait. | `R5_WSI_TRACE`: present-to-scanout ms; m13-measure input latency. | `gpu_fifo_wait` (env `R5_FIFO_WAIT=1`) | P5 | No. |
+| M2 | **Partly.** #5552 adds the any-image wake. Left: `FlushWithReply` per frame (`haiku-zink-zerocopy.patch:158`), two flushes per swap, zero-copy off for good after one 100 ms timeout. | — | Async present, one flush, retry zero-copy after a timeout. | `R5_GL_TRACE=1` present µs. | `R5_ZINK_ASYNC` | P5 | No. |
+| M3 | **Partly (gain unproven).** No `-Db_lto` in `build-radv.sh:191, 202`. | — | Try LTO in a separate Mesa build; keep it only if `check-libdrm-symbols.py` passes and G5 bench CPU time drops. | G5 CPU-bound FPS. | two packages | P5 | Mesa update steps (GPU-ARCHITECTURE.md). |
+
+### app_server
+
+| ID | Verdict | Proof | Reference | Planned fix | Stick proof | A/B switch | PR | Contract |
+|---|---|---|---|---|---|---|---|---|
+| A4 | **Confirmed.** Software bilinear in the shader (`effects.comp:191-235`), glass cache in a host buffer (`CompositorEffects.cpp:351`, `_AllocateBuffer` → `compositor_allocate_host_buffer`, `CompositorVulkan.cpp:1061`), one barrier per level per rect (`CompositorEffects.cpp:614, 644`). | KWin/Mutter Kawase with sampled images. | Glass cache in a device buffer; levels as images with a linear sampler where the device has it (Lavapipe keeps the buffer path); one barrier per level for all rects. | `gpu_debug` `compose passes blur/glass us`. | `gpu_glass_images` | P2 | No. |
+| A5 | **Confirmed.** `_Composite` takes `makeImageSnapshot` of the destination (`SkiaPainter.cpp:1786`). How often it runs on glass windows is measured first. | — | Direct draw with hardware blend for the alpha modes that allow it; track the glass views so others keep the opaque path. Check with `r5-draw-compare`. | `gpu_debug` `draw composite N direct M`. | `gpu_draw_direct_alpha` | P2 | No. |
+| A7 | **Confirmed.** Six CPU box-blur passes on the compositor thread (`CompositorEffects.cpp:17-129, 137-210`); a new buffer per resize step while a frame is in flight (`:248-262`). | KWin/Mutter shadow textures (nine-slice). | Rounded-rectangle shadows computed in `effects.comp` from the shadow parameters; the CPU mask only for shaped windows; two buffers for the stretch. | `compose passes shadow us`, m13-measure resize p95. | `gpu_shadow_analytic` | P2 | No. |
+| A8 | **Confirmed.** Full hash of every client bitmap draw (`SkiaPainter.cpp:918, 999, 1058`). | — | After 3 changed hashes, a texture is "streaming": upload without hash and do not evict static icons. | `draw bitmap hash us`, `upload us`. | none | P2 | No. |
+| A11 | **Confirmed.** A moved origin makes a new VkImage (`SkiaPainter.cpp:575-586`); the scratch surfaces are reset even when reused (`:697-698`). | — | Keep scratch when reused; allow a moved origin on the kept VkImage by redrawing the overlap with a copy. | `draw alloc count` during a left-edge resize. | none | P2 | No. |
+| C3 | **Confirmed.** `RetraceSemaphore()` takes the write lock before it checks the cached semaphore (`AccelerantHWInterface.cpp:1074-1090`). Same in Haiku. | — | Atomic read first; lock only to fill it. | none needed. | none | P2 | No. |
+| A1 | **#5547 only** (the `IsAmd()` gate in `GPUCopy.cpp` is new there). | — | Vendor-neutral scanout export; `R5_GPU_SCANOUT_BO` in `intel_extreme` after open item 4. | `gpu_debug present median`. | `gpu_compositor_scanout` | P6 | No. |
+| A2 | **Confirmed.** One scanout buffer; compose writes it while it is shown. | KMS page flip. | New additive call for a second scanout buffer and a flip at the blank; then direct scanout of one full-screen share. Additive R5 GPU call. | tear test, `flip N late M`. | `gpu_page_flip` | P6 | New call, additive. |
+| A3 | **Confirmed.** `R5CountOutputs() > 0` drops the Vulkan scanout and the cursor (`CompositorVulkan.cpp:1360`, `AccelerantHWInterface.cpp:714, 1382`). | — | Scanout buffer per output, clipped copies. | `present median` with two screens. | `gpu_multi_scanout` | P6 | No. |
+| A6 | **Confirmed.** One `VkBufferCopy` per row for narrow rects (`Compositor.cpp:3398-3420`). | — | `compose.comp` for narrow rects on hardware; copies for full rows and on Lavapipe. | `compose regions per frame`. | `gpu_rect_compose` | P6 | No. |
+| A9 | **Confirmed** (fence wait before the next run, `SkiaGpu.cpp:1605`; semaphores recreated, `:1446`). | — | Two runs in flight on hardware; timeline semaphore where the device has it. | `draw runs/s, draw median`. | `gpu_draw_two_runs` | P6 | No. |
+| A10 | **Confirmed** (barriers after every layer). | — | Barrier only when a later read or write overlaps. | `compose median` with 10 windows. | `gpu_lean_barriers` | P6 | No. |
+| A12 | **Confirmed.** `asyncScanout` needs `!fFrameAnimating` and no timestamps (`Compositor.cpp:3490-3492`). | — | Hold the animation buffers per slot; query pool per slot. | animation frame p95. | none | P6 | No. |
+| A13 | **#5547 only** for the Intel parts; the missing warm-up shaders (LCD, gradients) are on main. | — | Profiling only under `fDebug`; warm-up list extended; i7b hang is open item 5. | `gpu draw warm up ms`. | `gpu_draw_parallel_compile` | P6 | No. |
+| A14 | **Confirmed** (`SetUploadPending()` after every finish, `SkiaOffscreen.cpp:574, 675`). | — | Skip the re-upload when the bytes still match. | offscreen Sync benchmark. | none | P6 | No. |
+| I1 | **Confirmed.** Fence poll with timeout 0 at compose (`CompositorShare.cpp:348-366`). | — | Wake the compose loop a little before the blank and wait at most a bounded slice for a share that is nearly done. | `share retry N` per 10 s. | `gpu_share_wait_us` | P6 | No. |
+| C1 | **Confirmed** (e.g. `Compositor.cpp:342, 387, 1906`); #5552 adds more. | — | No `B_DO_NOT_RESCHEDULE` on the wakes that start a frame. | m13-measure input latency. | none | P6 | No. |
+| C2 | **Confirmed.** | — | Scratch vectors and `ShareDraw` in the compositor scratch; pool layer lists. | `gpu-profile` malloc. | none | P6 | No. |
+
+### Input
+
+| ID | Verdict | Proof | Reference | Planned fix | Stick proof | A/B | PR | Contract |
+|---|---|---|---|---|---|---|---|---|
+| I2 | **Confirmed.** `MouseFilter::Filter` takes `LockAllWindows()` (write) per mouse move (`desktop/src/servers/app/Desktop.cpp:596`). Same in Haiku. | — | Read lock for a plain move; the write lock only on the paths that change windows (drag, focus follows mouse, resize). Every write path under `Window::MouseMoved` is listed first. | m13-measure input p95 while a window draws. | `mouse_read_lock` (app_server setting) | P2 | No. |
+| I3 | **Confirmed.** `new BMessage` per event (`InputServer.cpp:3287`), no coalescing of queued moves. | libinput accumulates relative motion per frame. | Reuse the buffer; merge queued moves with the same buttons and modifiers, adding the deltas; a view that asks for all points (`B_NO_POINTER_HISTORY` not set) keeps them. | input latency p95, team CPU. | `mouse_coalesce` | P2 | No. |
+
+## Open hardware items as stick steps
+
+Each step names the boot, the switches, and the line to read from
+`generated/boot-5625u-<n>/` or the X1 copy. The logging they need is part of the PR named.
+
+| # | Item | Step | Line to read | Logging added in |
+|---|---|---|---|---|
+| H1 | SMU clocks on the AMD laptop (GFXCLK under load, throttling) | Boot A, 60 s G5 bench with `gpu_debug true` | `smu gfxclk MHz min/avg/max temp C throttle 0x..` every 10 s (from `R5_GPU_GET_SENSORS`) | P1 |
+| H2 | Mesa shader cache on BFS | Any boot: start VulkanTeapot twice | `ls ~/config/cache/mesa_shader_cache` count after run 1 and 2; `MESA_SHADER_CACHE` line from `meson-log.txt` in the build (lead) | none (P5 if missing) |
+| H3 | MTYPE_NC coherence (K1) and the one-read submit (K4) | Boot B `gfx9_vram_cached true`; boot C `gfx9_submit_readback false` | no `vm fault`, no `gpu lost`, `r5-draw-compare` 0 diffs, `submit us p50` | P1 |
+| H4 | Intel plane tiling | X1 boot | `intel plane 0 ctl 0x.. tiling linear/X/Y stride N` once at mode set | P3 |
+| H5 | X1 parallel compile hang (i7b) | X1 boot with `gpu_draw_parallel_compile true` | `pipeline executor stack KiB N`, then either `warm up ms` or the KDL stack | P6 |
+| H6 | Per-pass compositor times and ioctl counts | Both machines, `gpu_debug true`, m13-measure + G5 | `compose passes copy/blur/shadow/glass/anim us`, `FENCE_WAIT t0 N/s`, `GET_INFO N/s`, `eop to retire us p99` | P1, P3, P6 |
+
+## Order
+
+1. P1 (AMD kernel, without K6) and P2 (desktop drawing and input): no open-PR files,
+   start now. K3 and K13's `r5_gpu.cpp` part only if the lead allows it now.
+2. K6: a held commit; the owner decides.
+3. P3, P4 after #5547 merges; P5, P6 after #5547 and #5552.
+4. Every PR builds after the currently open children are done.
