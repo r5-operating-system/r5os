@@ -112,6 +112,10 @@ bool r5_gfx9_vmid_per_file(void);
 /* The shared VMID 1 tree. A file tree is the r5_vm passed to map. */
 struct r5_vm* r5_gfx9_shared_vm(void);
 bool r5_gfx9_vm_map(struct r5_vm* vm, uint64 va, uint64 pte);
+/* GPU performance round 1, K10: between on and off, r5_gfx9_vm_map
+ * leaves out its sfence and TLB note; each off writes both once.
+ * Kernel driver only. */
+void r5_gfx9_vm_map_batch(int on);
 bool r5_gfx9_vm_lookup(struct r5_vm* vm, uint64 va);
 bool r5_gfx9_file_vm_init(struct r5_vm* vm, struct r5_vm_page* pages,
 	uint32 capacity);
