@@ -143,8 +143,8 @@ if [ "${E1_EDITOR:-1}" = 1 ]; then
 		fi
 		wait "$team"
 		say "godot-e1: $part exit $?"
-		say "godot-e1: $part errors $(grep -c "ERROR" "$OUT/$part.log")"
-		grep -E -A1 "ERROR|crash|signal" "$OUT/$part.log" | grep -v '^--$' | while IFS= read -r line; do
+		say "godot-e1: $part errors $(grep -c "ERROR" "$OUT/$part.log") warnings $(grep -c "WARNING" "$OUT/$part.log")"
+		grep -E -A1 "ERROR|WARNING|crash|signal" "$OUT/$part.log" | grep -v '^--$' | while IFS= read -r line; do
 			say "godot-e1: $part log $line"
 		done
 	done
