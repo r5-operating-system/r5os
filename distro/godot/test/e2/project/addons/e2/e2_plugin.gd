@@ -147,6 +147,17 @@ func output_log_has(text: String) -> bool:
 	return false
 
 
+# What Godot itself has in device memory (on Lavapipe that is the
+# program's own heap): textures, buffers, and all of it, in MiB.
+func say_video_memory(who: String) -> void:
+	var mib := 1024.0 * 1024.0
+	say("memory %s video %s %s, textures %.0f MiB, buffers %.0f MiB, all %.0f MiB" % [
+			who, RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_type(),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / mib,
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) / mib,
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / mib])
+
+
 func break_line() -> int:
 	var lines := FileAccess.get_file_as_string("res://main.gd").split("\n")
 	for i in lines.size():
@@ -177,6 +188,7 @@ func _run() -> void:
 			"debugger/auto_switch_to_remote_scene_tree", true)
 	# What the editor holds before Play (step E2, round 1: R5's
 	# out-of-memory handler closed a 2 GB editor when Play forked it).
+	say_video_memory("editor")
 	ask("memory editor %d" % OS.get_process_id())
 	await wait_answer("memoryeditor", 60.0)
 
@@ -212,6 +224,7 @@ func _run() -> void:
 		if run == 1:
 			ask("memory game %d" % pid)
 			await wait_answer("memorygame", 60.0)
+			say_video_memory("editor-playing")
 			ask("memory editor-playing %d" % OS.get_process_id())
 			await wait_answer("memoryeditor-playing", 60.0)
 		ask("teams %d" % run)

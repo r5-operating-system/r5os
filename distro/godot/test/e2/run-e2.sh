@@ -29,9 +29,23 @@ answer() { echo "$1 $2" >>"$E2_ANSWERS"; }
 EDITOR_NAME="$(basename "$EDITOR")"
 
 # The game is the editor's own binary, started again (OS::create_instance()):
-# count the programs with that name in ps.
+# count the programs with that name in ps. Haiku's ps prints a team's whole
+# command line (team_info.args), so the name is matched against the program
+# file of each line only, and handed to awk in the environment: in its
+# arguments awk (like grep) would count itself.
+editor_teams() {
+	ps 2>/dev/null | E2_NAME="$EDITOR_NAME" awk '
+		{ f = $1; sub(/.*\//, "", f) }
+		f == ENVIRON["E2_NAME"] { print }'
+}
 teams() {
-	ps 2>/dev/null | grep -cF "$EDITOR_NAME"
+	editor_teams | wc -l | tr -d ' '
+}
+# Every such program with its id and whole command line, for the log.
+log_teams() {
+	editor_teams | while IFS= read -r t; do
+		say "godot-e2: ps $1 $t"
+	done
 }
 
 # The areas of a team (listarea): the total, and every area of 8 MiB or
@@ -94,6 +108,7 @@ while :; do
 				;;
 			*"godot-e2: ask teams "*)
 				run="${line#*ask teams }"
+				log_teams "run $run"
 				answer "teams$run" "$(teams)"
 				;;
 			*"godot-e2: ask gone "*)
@@ -108,6 +123,7 @@ while :; do
 					fi
 					sleep 0.5
 				done
+				log_teams "after stop $1"
 				answer "gone$1" "$gone $(teams)"
 				;;
 			*"godot-e2: finished"*)
@@ -138,6 +154,7 @@ wait "$team"
 code=$?
 say "godot-e2: editor exit $code"
 [ "$code" = 0 ] || fail "editor exit $code"
+log_teams "at the end"
 say "godot-e2: programs left $(teams)"
 [ "$(teams)" = 0 ] || fail "programs left $(teams)"
 errors=$(grep -c "ERROR" "$LOG")
