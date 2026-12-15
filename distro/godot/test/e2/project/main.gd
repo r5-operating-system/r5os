@@ -19,6 +19,15 @@ func _ready() -> void:
 	if EngineDebugger.is_active():
 		EngineDebugger.send_message("e2:hello", [OS.get_process_id(), embedded,
 				DisplayServer.get_name()])
+	# What the game has in device memory once it draws (step E2, round 2:
+	# where the game's 450 MiB heap goes).
+	await get_tree().create_timer(2.0).timeout
+	var mib := 1024.0 * 1024.0
+	print("godot-e2-game: memory video %s, textures %.0f MiB, buffers %.0f MiB, all %.0f MiB" % [
+			RenderingServer.get_video_adapter_name(),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / mib,
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) / mib,
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / mib])
 
 
 func _process(_delta: float) -> void:
