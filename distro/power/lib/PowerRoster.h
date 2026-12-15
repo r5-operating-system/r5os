@@ -32,8 +32,11 @@ enum power_change {
 	B_POWER_SETTINGS_CHANGED	= 4,
 		// the machine's power settings were changed
 	B_POWER_WILL_SLEEP			= 5,
-	B_POWER_DID_WAKE			= 6
+	B_POWER_DID_WAKE			= 6,
 		// reserved for sleep (docs/POWER.md, step 4); not sent yet
+	B_POWER_HOLDS_CHANGED		= 7
+		// added 15 Dec 2026: a program took or dropped a hold
+		// (BPowerKit::BPowerHold); read GetHolds() again
 };
 
 enum power_profile {
@@ -112,6 +115,14 @@ public:
 	static	status_t			StartWatching(BMessenger target);
 	static	status_t			StopWatching(BMessenger target);
 
+	// Added 15 Dec 2026 (docs/design/KEEP-SCREEN-ON.md). The holds that
+	// keep the screen on or the computer awake, of the caller's own
+	// account (uid 0: every account), one BMessage "hold" each: string
+	// "name" (the program), string "reason", int32 "flags"
+	// (power_hold_flags), int32 "team", int32 "uid". B_NO_INIT without
+	// the power service.
+			status_t			GetHolds(BMessage* holds) const;
+
 private:
 								BPowerRoster(const BPowerRoster&);
 			BPowerRoster&		operator=(const BPowerRoster&);
@@ -119,6 +130,56 @@ private:
 			void*				fData;
 			uint32				_reserved[8];
 };
+
+
+// Added 15 Dec 2026 (docs/design/KEEP-SCREEN-ON.md): a program keeps the
+// screen on, or the computer awake, while it holds. Only the holds of the
+// person on screen count; the lock screen still locks.
+enum power_hold_flags {
+	B_HOLD_DISPLAY_ON			= 0x01,
+		// no screen saver and no display off
+	B_HOLD_SYSTEM_AWAKE			= 0x02
+		// no sleep; takes effect once sleep works (docs/POWER.md, step 4)
+};
+
+
+namespace BPowerKit {
+
+/*!	A hold, kept as long as the object lives, like a BAutolock. Dropped by
+	the destructor, or by the power service when the team quits or crashes.
+*/
+class BPowerHold {
+public:
+								BPowerHold(uint32 flags, const char* reason);
+									// reason: one short line the person
+									// sees on the Power page
+								~BPowerHold();
+
+			status_t			InitCheck() const;
+									// B_OK; B_NO_INIT without the power
+									// service (Safe mode); B_BAD_VALUE;
+									// B_BUSY over the limit
+			uint32				Flags() const;
+
+private:
+								BPowerHold(const BPowerHold&);
+			BPowerHold&			operator=(const BPowerHold&);
+
+			int32				fToken;
+			uint32				fFlags;
+			status_t			fStatus;
+			uint32				_reserved[4];
+};
+
+}	// namespace BPowerKit
+
+
+// The C calls under BPowerHold, for C code and ports (SDL). "_token" names
+// the hold for r5_power_release(); only the team that took it can drop it.
+extern "C" {
+status_t	r5_power_hold(uint32 flags, const char* reason, int32* _token);
+status_t	r5_power_release(int32 token);
+}
 
 
 #endif	// _R5_POWER_ROSTER_H

@@ -5,7 +5,8 @@ SPDX-License-Identifier: MIT
 
 # Keep the screen on (issue #5531)
 
-Status: design, waiting for the owner's choice. No code yet.
+Status: chosen by the owner on 15 Dec 2026 (option A, see "Decisions") and
+built in the same pull request. Not yet tested in QEMU.
 
 ## The problem
 
@@ -96,6 +97,8 @@ public:
 			uint32		Flags() const;
 private:
 			int32		fToken;
+			uint32		fFlags;
+			status_t	fStatus;
 			uint32		_reserved[4];
 };
 
@@ -104,6 +107,10 @@ private:
 // The quiet C call under it, for C code (SDL) and ports
 status_t	r5_power_hold(uint32 flags, const char* reason, int32* _token);
 status_t	r5_power_release(int32 token);
+
+// BPowerRoster, added at the end: the caller's own holds, for the Power page
+status_t	BPowerRoster::GetHolds(BMessage* holds) const;
+// kMsgPowerChanged gets B_POWER_HOLDS_CHANGED (7) when the list changes
 ```
 
 Usage, like a `BAutolock`:
@@ -122,9 +129,11 @@ for two calls is not worth it.
 
 | Port | Hookup |
 |---|---|
-| Godot (`DisplayServerR5::screen_set_keep_on(bool)`, godot-r5 fork) | `true`: `new BPowerHold(B_HOLD_DISPLAY_ON, "Running <project name>")`; `false`: delete it. `screen_is_kept_on()` returns whether the hold exists and `InitCheck()` was `B_OK`. The editor's own "keep screen on" setting maps to the same call. |
-| SDL 2 and 3 (`distro/sdl2`, `distro/sdl3`) | The Haiku video driver gets a `SuspendScreenSaver` hook: `SDL_DisableScreenSaver()` calls `r5_power_hold(B_HOLD_DISPLAY_ON, <app name>)`, `SDL_EnableScreenSaver()` calls `r5_power_release()`. SDL already turns the screen saver off by default while a game runs, so every SDL game is covered. |
-| MediaPlayer | Takes a hold while a video plays (not for music, not when paused). |
+| Godot (`DisplayServerR5::screen_set_keep_on(bool)`, godot-r5 fork) | Follow-up issue (the godot-r5 fork is being changed by the editor work): `true`: `new BPowerHold(B_HOLD_DISPLAY_ON, "Running <project name>")`; `false`: delete it. `screen_is_kept_on()` returns whether the hold exists and `InitCheck()` was `B_OK`. Link `r5power`. |
+| SDL 3 (`distro/sdl3`) | Done: `src/video/haiku/SDL_bscreensaver.cc` and `patches/r5-screensaver.patch` give the Haiku video driver a `SuspendScreenSaver` hook. `SDL_DisableScreenSaver()` calls `r5_power_hold(B_HOLD_DISPLAY_ON, <app name>)`, `SDL_EnableScreenSaver()` calls `r5_power_release()`. SDL turns the screen saver off by default while a program has its video open, so every SDL 3 game is covered. `libr5power.so` is loaded at run time. Needs the package rebuilt (`build-sdl3.sh`, now revision 2) before it is in the image. |
+| SDL 2 (`distro/sdl2`) | Follow-up issue: the same hook in SDL 2's Haiku driver. |
+| MediaPlayer | Done: holds while a video plays (not for sound alone, not when paused or stopped; dropped when the window closes). |
+| Terminal | `powerhold display|awake|both <seconds> [reason]` holds; `powerhold --list` shows the holds. |
 
 ## Options
 
@@ -178,21 +187,85 @@ Options for the owner (can be combined):
 3. **No override button.** To get the screen to sleep, the person quits the
    program or locks the screen. Windows and macOS do the same.
 
-## Questions for the owner
+## Decisions (owner, 15 Dec 2026)
 
-1. Option A, B or C? (Recommended: A.)
-2. Where should the person see it: the Power page, the Deskbar battery
-   tooltip, both, or nowhere? (Recommended: the Power page.)
-3. Keep "Keep the computer awake" in the first version, though it only
-   works once sleep exists? (Recommended: yes, so programs never change.)
-4. MediaPlayer takes a hold while a video plays, in the same change?
-   (Recommended: yes, it is the most common case and a good test.)
+1. Option A: the power service keeps the list and tells input_server which
+   accounts hold the screen on.
+2. The person sees it on the Power page: "Kept on by: <program> (<reason>)",
+   and "Kept awake by:" for a hold that only keeps the computer awake. Not
+   in the Deskbar.
+3. `B_HOLD_SYSTEM_AWAKE` is in the first version.
+4. MediaPlayer holds while a video plays, in the same change.
 
-## Test (after the choice)
+## How it is built
 
-A small command-line tool `powerhold` (`powerhold display 60` holds for 60 s)
-and a QEMU check: screen saver blank time 1 minute; with a hold no
-`screen_blanker` team starts in 90 s; after the tool quits or is killed it
-starts within the blank time; behind the lock the hold has no effect. The
-power service writes each hold and release to the syslog, so the lead can
-check it without looking at the screen.
+- `libr5power.so` (`distro/power/lib`): `BPowerHold`, `r5_power_hold()`,
+  `r5_power_release()`, `BPowerRoster::GetHolds()`. The requests
+  `kMsgPowerHold`, `kMsgPowerRelease` and `kMsgPowerGetHolds` go to the power
+  service's admin port (`<PowerProtocol.h>`).
+- The power service (`distro/power/server/power_holds.cpp`): the list, the
+  limits, the cleaned reason, the program name (the file name of the team's
+  program). On every tick (5 s) it drops the holds of dead teams; a display
+  hold of the account in Login's session file counts as input for "Turn off
+  the display after". Every change goes to the watchers
+  (`B_POWER_HOLDS_CHANGED`) and to input_server; while a hold exists it is
+  sent to input_server on every tick, so a restarted input_server hears it.
+  Each hold, release and drop is a syslog line `power_daemon: hold ...`.
+- input_server (`IS_R5_SET_SCREEN_SAVER_HOLD`, uid 0 only): keeps the set of
+  accounts. The screen saver filter asks `_r5_input_server_screen_saver_held()`
+  on its check (at most every 5 s); it is true only when the account on
+  screen is in the set and the screen is not Sign in, the lock or the
+  administrator prompt. Then the filter counts it as input. A screen saver
+  that already runs stays; the blank corner still starts it.
+- The Power page (`distro/settings/PowerModule.cpp`): the two lines in the
+  Sleep box, hidden while there is no hold, updated on
+  `B_POWER_HOLDS_CHANGED`. A long line is cut; its tooltip has the whole
+  line.
+
+## Test (QEMU)
+
+Build the image as usual (the change touches libr5power, the power service,
+input_server and its screen saver filter, Settings and MediaPlayer). The
+catalogs of Settings (Power) and MediaPlayer get two and one new strings;
+export them after the build (`scripts/catalogs.py export`).
+
+1. **Automatic, about 5 minutes.** Boot, sign in. In the Screen saver
+   preference turn the screen saver on with "Start screen saver after"
+   1 minute (any module). Copy `distro/power/tools/powerhold/test-powerhold.sh`
+   into the guest and run `sh test-powerhold.sh` in a Terminal. Do not touch
+   the mouse or the keyboard until it ends. A good run prints, and writes to
+   the serial log through `/dev/dprintf`:
+
+   ```
+   powerhold-test: list powerhold	team <n>	uid <n>	display 	QEMU test
+   powerhold-test: listed ok
+   powerhold-test: held ok
+   powerhold-test: dropped after kill ok
+   powerhold-test: list empty after kill ok
+   powerhold-test: released ok
+   powerhold-test: awake hold listed ok
+   powerhold-test: awake hold does not hold the screen saver ok
+   powerhold-test: syslog ... power_daemon: hold 1 by powerhold (team <n>, uid <n>), flags 0x1
+   powerhold-test: done ok
+   ```
+
+   "held" means no screen saver for 100 s with a blank time of 60 s;
+   "dropped after kill" means the service noticed the killed team.
+2. **Power page.** Run `powerhold display 0 "QEMU test" &`, open
+   Settings › Power: the Sleep box ends with "Kept on by: powerhold (QEMU
+   test)". `kill %1`: the line goes within 5 s. With `powerhold awake 0 &`
+   the line is "Kept awake by: powerhold (powerhold)".
+3. **MediaPlayer.** Play a video file: `powerhold --list` shows
+   `MediaPlayer ... display  Playing a video`. Pause: the list is empty.
+   Play a sound file: the list stays empty.
+4. **Lock.** With `powerhold display 0 &` running, lock the screen from the
+   Deskbar: the lock screen comes as always. Unlock; the hold still counts
+   (`powerhold --list`).
+5. **Display off** (optional; QEMU's display may not turn off): with the lock
+   open, set Power › "Turn off the display after" to 1 minute. Without a hold
+   the syslog shows `power_daemon: idle, turning the display off` after a
+   minute without input; with `powerhold display 0 &` it does not.
+
+Not tested by this: fast user switching (the hold of a hidden person must not
+count; it follows from the session file and the uid on screen), and the
+SDL 3 hook (needs the rebuilt package).

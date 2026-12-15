@@ -9,6 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Screen saver: programs can keep the screen on (#5531, not built yet)
+
+- **Problem:** no program could keep the screen on. The screen saver (input_server's filter) and "Turn off the display after" (the power service) counted only keyboard and mouse input, so a film or a slide show went dark, and Godot's `screen_set_keep_on()` and SDL's `SDL_DisableScreenSaver()` did nothing. Haiku has no such call.
+- **What changed:** the owner chose option A of `docs/design/KEEP-SCREEN-ON.md` (15 Dec 2026).
+  - Power Kit (`libr5power.so`, added at the end): `BPowerKit::BPowerHold(flags, reason)` with `B_HOLD_DISPLAY_ON` and `B_HOLD_SYSTEM_AWAKE`, the C calls `r5_power_hold()` and `r5_power_release()`, `BPowerRoster::GetHolds()` and the watch change `B_POWER_HOLDS_CHANGED`.
+  - The power service keeps the holds (`power_holds.cpp`): any program may hold through the admin port, where the kernel names its team and account; 8 per team, 64 in all; only the team that took a hold releases it; holds of a dead team go on the next tick (5 s). A display hold of the account in Login's session file counts as input for the display-off timer, and the display-off time starts again when it ends. The accounts that hold go to input_server (`IS_R5_SET_SCREEN_SAVER_HOLD`, uid 0 only), on every change and on every tick while one exists. Holds, releases and drops are syslog lines; the display-off line went from `printf()` to the syslog too.
+  - input_server and its screen saver filter: a hold of the account on screen counts as input; never on Sign in, the lock or the administrator prompt. A screen saver that already runs stays; the blank corner still works.
+  - Settings › Power: "Kept on by: <program> (<reason>)" and "Kept awake by:" in the Sleep box, only while a hold exists, only the person's own programs.
+  - MediaPlayer holds while a video plays (`MainWin.cpp`, `MainWin.h` and its `Jamfile` copied into `distro/rest`).
+  - New command `powerhold` (regular image) and its QEMU test `distro/power/tools/powerhold/test-powerhold.sh`.
+  - SDL 3: a `SuspendScreenSaver` hook in the Haiku video driver (`SDL_bscreensaver.cc`, `patches/r5-screensaver.patch`), loading `libr5power.so` at run time; `build-sdl3.sh` is at revision 2.
+- **Limits:** `B_HOLD_SYSTEM_AWAKE` is kept and shown but does nothing until sleep exists (POWER.md step 4). The SDL 3 package is not rebuilt yet, so the image still has revision 1 without the hook. Godot (`DisplayServerR5`, godot-r5 fork) and SDL 2 are follow-up issues. A hold of a hidden account (fast user switching) does not count; not tested. The page lines' strings are not in the catalogs until `catalogs.py export` runs after a build.
+- **Tested:** not built and not run yet; the lead builds and runs the QEMU test in the design doc ("Test (QEMU)").
+
 ## 2026-12-15 - Godot: Play and the debugger from the editor (step E2, passes in QEMU)
 
 - **Problem:** step E2 of `docs/design/GODOT-EDITOR.md`: Play in the editor must start the project as a second program with the debugger, a breakpoint must stop it and show the stack, and Stop must end it. Two gaps on R5. While the game stands at a breakpoint, the debugger calls `DisplayServer::force_process_and_drop_events()` on its main thread, which `DisplayServerR5` did not have, so the clicks and keys made meanwhile would all arrive at once when the game runs again. And Godot starts every child process with `fork()` (`drivers/unix/os_unix.cpp`; `popen()` forks too, glibc `iopopen.c`), but Haiku commits memory without overcommit, so a fork of the 2 GB editor asked for a second copy of all its memory until `exec()`: in QEMU with 4 GB, R5's out-of-memory handler closed the editor at Play (round 1).

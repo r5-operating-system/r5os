@@ -10,7 +10,10 @@ the Haiku tree:
   <PowerProtocol.h> and <PowerBattery.h> into headers/private/power, with
   its SubInclude and its line in the regular and the minimum image;
 - the power service (distro/power/server): Haiku's power_daemon as air/OS
-  changed it, with R5's policy and admin port, over src/servers/power.
+  changed it, with R5's policy and admin port, over src/servers/power;
+- powerhold (distro/power/tools/powerhold), the command that keeps the
+  screen on (docs/design/KEEP-SCREEN-ON.md), into src/bin/powerhold, with
+  its SubInclude and its line in the regular image.
 
 The kernel side (the profile syscalls and cpufreq version 2) is copied by
 apply-kernel-bugs.py, the Power page by apply-settings.py, PowerStatus by
@@ -40,7 +43,9 @@ SERVER_FILES = (
     "power_monitor.h",
     "power_policy.cpp", "power_policy.h",
     "sensor_watch.cpp", "sensor_watch.h",
+    "power_holds.cpp", "power_holds.h",
 )
+TOOL_FILES = ("Jamfile", "powerhold.cpp")
 
 
 def install(source: pathlib.Path, dest: pathlib.Path) -> bool:
@@ -99,6 +104,19 @@ def main() -> int:
     server = HAIKU / "src/servers/power"
     install_all([(POWER / "server" / name, server / name)
         for name in SERVER_FILES], "power service")
+
+    # powerhold
+    install_all([(POWER / "tools" / "powerhold" / name,
+        HAIKU / "src/bin/powerhold" / name) for name in TOOL_FILES],
+        "powerhold")
+    insert_once(HAIKU / "src/bin/Jamfile",
+        "SubInclude HAIKU_TOP src bin writembr ;\n",
+        "SubInclude HAIKU_TOP src bin powerhold ;\n",
+        "powerhold jam")
+    insert_once(HAIKU / "build/jam/images/definitions/regular",
+        "SYSTEM_BIN += userguide quicktour welcome ;\n",
+        "SYSTEM_BIN += powerhold ;\n",
+        "powerhold image")
     return 0
 
 

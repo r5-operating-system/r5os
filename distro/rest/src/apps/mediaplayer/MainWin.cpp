@@ -20,6 +20,11 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <new>
+// SPDX-SnippetEnd
 
 #include <Alert.h>
 #include <Application.h>
@@ -284,6 +289,11 @@ MainWin::MainWin(bool isFirstWindow, BMessage* message)
 	fInitialSeekPosition(0),
 	fAllowWinding(true)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fScreenHold = NULL;
+	// SPDX-SnippetEnd
 	// Handle window position and size depending on whether this is the
 	// first window or not. Use the window size from the window that was
 	// last resized by the user.
@@ -417,6 +427,12 @@ MainWin::~MainWin()
 	fController->PostMessage(B_QUIT_REQUESTED);
 	status_t exitValue;
 	wait_for_thread(controllerThread, &exitValue);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	delete fScreenHold;
+	// SPDX-SnippetEnd
 }
 
 
@@ -989,8 +1005,14 @@ MainWin::MessageReceived(BMessage* msg)
 		case MSG_CONTROLLER_PLAYBACK_STATE_CHANGED:
 		{
 			uint32 state;
-			if (msg->FindInt32("state", (int32*)&state) == B_OK)
+			if (msg->FindInt32("state", (int32*)&state) == B_OK) {
 				fControls->SetPlaybackState(state);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				_UpdateScreenHold(state);
+				// SPDX-SnippetEnd
+			}
 			break;
 		}
 		case MSG_CONTROLLER_POSITION_CHANGED:
@@ -1677,6 +1699,12 @@ MainWin::_PlaylistItemOpened(const PlaylistItemRef& item, status_t result)
 			fController->RestoreState();
 	}
 	_SetupWindow();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The next item of a playlist may be sound only while playing goes on.
+	_UpdateScreenHold(fController->PlaybackState());
+	// SPDX-SnippetEnd
 
 	if (result == B_OK)
 		_UpdatePlaylistItemFile();
@@ -2968,3 +2996,31 @@ MainWin::_AdoptGlobalSettings()
 	fLoopSounds = settings.loopSound;
 	fScaleFullscreenControls = settings.scaleFullscreenControls;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The screen stays on while a video plays: not for sound alone, not when
+	paused or stopped (docs/design/KEEP-SCREEN-ON.md). The hold goes when
+	the window closes, or with the program.
+*/
+void
+MainWin::_UpdateScreenHold(uint32 state)
+{
+	bool wanted = state == PLAYBACK_STATE_PLAYING && fHasVideo;
+	if (wanted == (fScreenHold != NULL))
+		return;
+	if (!wanted) {
+		delete fScreenHold;
+		fScreenHold = NULL;
+		return;
+	}
+	fScreenHold = new(std::nothrow) BPowerKit::BPowerHold(B_HOLD_DISPLAY_ON,
+		B_TRANSLATE("Playing a video"));
+	if (fScreenHold != NULL && fScreenHold->InitCheck() != B_OK) {
+		delete fScreenHold;
+		fScreenHold = NULL;
+	}
+}
+// SPDX-SnippetEnd

@@ -480,3 +480,113 @@ BPowerRoster::StopWatching(BMessenger target)
 		quit_watcher();
 	return removed ? B_OK : B_BAD_VALUE;
 }
+
+
+// #pragma mark - holds (added 15 Dec 2026)
+
+
+/*!	docs/design/KEEP-SCREEN-ON.md. Every program may ask: the request goes
+	to the power service's admin port, where the kernel names the team and
+	the account, so a program can only hold its own screen.
+*/
+status_t
+BPowerRoster::GetHolds(BMessage* holds) const
+{
+	if (holds == NULL)
+		return B_BAD_VALUE;
+	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
+	if (!service.IsValid())
+		return B_NO_INIT;
+	BMessage request(kMsgPowerGetHolds);
+	status_t status = r5_admin_send(service, &request, holds,
+		kServiceTimeout);
+	if (status != B_OK)
+		return status;
+	status = holds->GetInt32("status", B_ERROR);
+	holds->RemoveName("status");
+	return status;
+}
+
+
+extern "C" status_t
+r5_power_hold(uint32 flags, const char* reason, int32* _token)
+{
+	if (_token == NULL || reason == NULL || flags == 0
+		|| (flags & ~(uint32)(B_HOLD_DISPLAY_ON | B_HOLD_SYSTEM_AWAKE)) != 0)
+		return B_BAD_VALUE;
+	*_token = -1;
+	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
+	if (!service.IsValid())
+		return B_NO_INIT;
+	BMessage request(kMsgPowerHold);
+	request.AddInt32("flags", (int32)flags);
+	request.AddString("reason", reason);
+	BMessage reply;
+	status_t status = r5_admin_send(service, &request, &reply,
+		kServiceTimeout);
+	if (status != B_OK)
+		return status;
+	status = reply.GetInt32("status", B_ERROR);
+	if (status != B_OK)
+		return status;
+	int32 token = reply.GetInt32("token", -1);
+	if (token < 0)
+		return B_ERROR;
+	*_token = token;
+	return B_OK;
+}
+
+
+extern "C" status_t
+r5_power_release(int32 token)
+{
+	if (token < 0)
+		return B_BAD_VALUE;
+	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
+	if (!service.IsValid())
+		return B_NO_INIT;
+	BMessage request(kMsgPowerRelease);
+	request.AddInt32("token", token);
+	BMessage reply;
+	status_t status = r5_admin_send(service, &request, &reply,
+		kServiceTimeout);
+	if (status != B_OK)
+		return status;
+	return reply.GetInt32("status", B_ERROR);
+}
+
+
+namespace BPowerKit {
+
+
+BPowerHold::BPowerHold(uint32 flags, const char* reason)
+	:
+	fToken(-1),
+	fFlags(flags)
+{
+	fStatus = r5_power_hold(flags, reason, &fToken);
+}
+
+
+BPowerHold::~BPowerHold()
+{
+	if (fStatus == B_OK)
+		r5_power_release(fToken);
+}
+
+
+status_t
+BPowerHold::InitCheck() const
+{
+	return fStatus;
+}
+
+
+uint32
+BPowerHold::Flags() const
+{
+	return fFlags;
+}
+
+
+}	// namespace BPowerKit

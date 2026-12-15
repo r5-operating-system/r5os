@@ -21,6 +21,13 @@
 #include <Messenger.h>
 #include <vector>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <set>
+
+#include "power_holds.h"
+// SPDX-SnippetEnd
 #include <SupportDefs.h>
 
 
@@ -68,7 +75,20 @@ public:
 
 	static	status_t			SettingsPath(BPath& path);
 
+	// Added 15 Dec 2026 (docs/design/KEEP-SCREEN-ON.md): the holds that
+	// keep the screen on or the computer awake, from the admin port.
+			status_t			AddHold(const r5_admin_sender& sender,
+									uint32 flags, const char* reason,
+									int32* _token);
+			status_t			ReleaseHold(const r5_admin_sender& sender,
+									int32 token);
+			void				GetHolds(const r5_admin_sender& sender,
+									BMessage* reply);
+
 private:
+			void				_HoldsChanged();
+			bool				_DisplayHeld();
+			void				_TellInputServer(bool changed);
 			enum lid_action {
 				kLidNothing,
 				kLidDisplayOff,
@@ -95,6 +115,12 @@ private:
 			bool				fDisplayOffByTimer;
 			bool				fDisplayOffByLid;
 			std::vector<BMessenger>	fWatchers;
+
+			PowerHolds			fHolds;
+			bigtime_t			fLastHeld;
+				// when a display hold of the person on screen last counted;
+				// the display-off time starts again from there
+			std::set<uid_t>		fToldInputServer;
 };
 // SPDX-SnippetEnd
 
