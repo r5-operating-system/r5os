@@ -17,6 +17,7 @@ import importlib.util
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -740,8 +741,7 @@ class ReviewRules(unittest.TestCase):
 		self.assertFalse(policy.PR_TITLE_RE.match("fix usb sticks"))
 
 	def generated(self, text):
-		return bool(policy.GENERATED_LINE_RE.search(
-			policy.generated_line_text(text)))
+		return policy.has_generated_line(text)
 
 	def test_generated_line(self):
 		self.assertTrue(self.generated(
@@ -781,6 +781,80 @@ class ReviewRules(unittest.TestCase):
 		# A closing fence must have nothing after it.
 		self.assertFalse(self.generated(
 			"```\n``` not closed\nGenerated with Claude Code\n```"))
+
+	def test_generated_line_after_container_ends(self):
+		# Fenced code has no lazy continuation: a line outside the quote or
+		# list item ends the fence and shows as text.
+		self.assertTrue(self.generated("> ```\n\U0001f916 Generated with "
+			"[Claude Code](https://claude.com)\n> ```"))
+		self.assertTrue(self.generated("- ```\nGenerated with Claude Code"))
+		self.assertFalse(self.generated(
+			"> ```\n> Generated with Claude Code\n> ```\ntext"))
+
+	def test_generated_line_emphasis_and_links(self):
+		self.assertTrue(self.generated("_Generated with Claude Code_"))
+		self.assertTrue(self.generated("**Generated** with Claude Code"))
+		self.assertTrue(self.generated("[Generated](x) with Claude Code"))
+		self.assertTrue(self.generated("~~Generated~~ with ~Claude~ Code"))
+
+	def test_generated_line_line_endings(self):
+		self.assertTrue(self.generated("text\rGenerated with Claude Code"))
+		self.assertTrue(self.generated(
+			"```\r\ncode\r\n```\r\nGenerated with Claude Code\r\n"))
+
+	def test_generated_line_comments(self):
+		self.assertFalse(self.generated(
+			"<!--\nGenerated with Claude Code\n-->\ntext"))
+		self.assertFalse(self.generated(
+			"<!-- Generated with Claude Code -->"))
+		self.assertTrue(self.generated(
+			"<!-- note -->Generated with Claude Code"))
+		self.assertTrue(self.generated(
+			"<!--\nnote\n-->\nGenerated with Claude Code"))
+		# Inside fenced code a comment marker is code.
+		self.assertTrue(self.generated(
+			"```\n<!--\n```\nGenerated with Claude Code"))
+
+	def test_generated_line_prose_mention(self):
+		# The words as the start of a sentence are the line; a mention must
+		# be quoted or in code (docs/REVIEW-RULES.md, R4).
+		self.assertTrue(self.generated(
+			"Generated with Claude Code lines now fail the policy check."))
+		self.assertTrue(self.generated(
+			"- Generated with Claude Code lines now fail the policy check."))
+		self.assertFalse(self.generated(
+			'"Generated with Claude Code" lines now fail the policy check.'))
+		self.assertFalse(self.generated(
+			"`Generated with Claude Code` lines now fail the policy check."))
+
+	def test_generated_line_is_fast(self):
+		size = 65536
+		inputs = [
+			"\U0001f916" * size,
+			"\U0001f916" + "Claude " * (size // 7),
+			"<" * size,
+			"<!--" * (size // 4),
+			"<a" * (size // 2),
+			"[" * size,
+			"[a](" * (size // 4),
+			"- " * (size // 2) + "x",
+			"> " * (size // 2) + "x",
+			"1. " * (size // 3) + "x",
+			"```\n" * (size // 4),
+			"> ```\n" * (size // 6),
+			"&" * size,
+			"*_~" * (size // 3),
+			"Generated with " + " " * size,
+			"Generated with Claude Code(" + "x" * size,
+			"Generated " * (size // 10),
+			"\r" * size,
+			("Generated with Claude Code lines\n" * (size // 32)),
+		]
+		for text in inputs:
+			start = time.perf_counter()
+			policy.has_generated_line(text)
+			elapsed = time.perf_counter() - start
+			self.assertLess(elapsed, 1.0, repr(text[:20]))
 
 	def test_generated_line_disguised(self):
 		self.assertTrue(self.generated(
