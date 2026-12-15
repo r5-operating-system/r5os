@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+SubDir HAIKU_TOP src apps doubles ;
+
+# Doubles, a sliding number game (docs/design/DOUBLES.md).
+# scripts/apply-doubles.py copies this folder to src/apps/doubles; the
+# shaders are compiled into doubles_spv.h by make-shaders.sh, and the rules
+# have a host test (scripts/test-doubles-rules.sh).
+
+# R5Pebble.h (interface) and r5_os_version.h (system).
+UsePrivateHeaders interface system ;
+
+local sources =
+	Atlas.cpp
+	Board.cpp
+	BoardView.cpp
+	DoublesApp.cpp
+	DoublesWindow.cpp
+	Scene.cpp
+	ScoreView.cpp
+	VulkanRenderer.cpp
+	;
+
+Application Doubles :
+	$(sources)
+	:
+	be localestub libr5ui.so libr5icons.so libr5game.so
+	[ TargetLibstdc++ ]
+	:
+	Doubles.rdef
+	;
+
+# The Vulkan headers with VK_RFIVE_view_surface, as r5-wsi-test uses them;
+# libvulkan itself is opened at run time, so Doubles starts without it.
+ObjectC++Flags VulkanRenderer.cpp :
+	-DVK_USE_PLATFORM_VIEW_RFIVE
+	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
+	;
+
+DoCatalogs Doubles :
+	application/x-vnd.R5-Doubles
+	:
+	$(sources)
+	;
