@@ -971,6 +971,8 @@ void	compositor_level_images_to_general(CompositorVulkan* vk,
 			const VkImage* images, int32 count);
 void	compositor_destroy_level_images(CompositorVulkan* vk);
 void	compositor_destroy_blank_storage(CompositorVulkan* vk);
+// GPU perf round 1: the A7 and A4 switches, read at start
+void	compositor_read_effect_switches();
 bool	compositor_allocate_device_buffer(CompositorVulkan* vk, uint64 bytes,
 			VkBuffer* _buffer, VkDeviceMemory* _memory);
 

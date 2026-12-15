@@ -632,6 +632,9 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 			sShared.options.rectCompose ? 1 : 0,
 			sShared.options.leanBarriers ? 1 : 0,
 			sShared.options.drawTwoRuns ? 1 : 0, sShared.options.shareWaitUs);
+		// A7, A4 and A11: their "(setting)" lines at start
+		compositor_read_effect_switches();
+		SkiaGpu::SpareImages();
 		// M13 step 3: llvmpipe reads these when the driver starts; RADV does
 		// not look at them. Set once per process before Vulkan loads.
 		if (sShared.options.lavapipeThreads > 0) {

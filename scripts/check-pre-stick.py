@@ -499,7 +499,8 @@ P6_STARTS = {
            P6_ON + ["gpu_page_flip false", "gpu_multi_scanout true", "gpu_p6_boot 3"],
            None],
     "x1": [P6_X1 + ["gpu_lock_split true", "gpu_sync_wake_exact true",
-                    "gpu_retire_priority 20", "gpu_p6_boot x1b"],
+                    "gpu_retire_priority 20", "gpu_compositor_scanout true",
+                    "gpu_p6_boot x1b"],
            None],
 }
 

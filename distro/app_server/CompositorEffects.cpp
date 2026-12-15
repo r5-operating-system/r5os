@@ -49,6 +49,17 @@ glass_images()
 }
 
 
+/*!	GPU perf round 1: reads the switches of A7 and A4 at start, so their
+	"(setting)" lines are in the log even when no window needs them.
+*/
+void
+compositor_read_effect_switches()
+{
+	shadow_analytic();
+	glass_images();
+}
+
+
 // A4, gpu_debug: glass rectangles blurred per 10 s, in how many batches,
 // with how many barriers, and how many of them through images
 static int32 sBlurRects = 0;

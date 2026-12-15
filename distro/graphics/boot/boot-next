@@ -177,7 +177,8 @@ fi
 #          flip; boot-next asks for the second screen first. Then the
 #          file goes and boot-next powers off.
 #   X1 x1a the X1 desktop on ANV, the three core switches of #5578 off.
-#   X1 x1b the same with them on. Both also run VulkanTeapot, GLTeapot and
+#   X1 x1b the same with them on, and the compositor's scanout of #5567
+#          (A1, gpu_compositor_scanout). Both also run VulkanTeapot, GLTeapot and
 #          Godot G5 (as stick 1's A and B); use the touchpad before
 #          boot-next (#5577). Then the file goes.
 # Every switch not named keeps its default, so the release-supported GPU
@@ -205,6 +206,21 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	if [ "$1" != p6 ]; then
 		cur=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9a-z]*\).*/\1/p' \
 			"$p6file" | head -n 1)
+	fi
+	# A start that boot-next did not write (planted, or "boot-next p6")
+	# begins clean: what an earlier run left of it would skip its load.
+	# Only this machine's starts go; the other machine's stay for
+	# read-stick-logs.py.
+	if [ "$1" = p6 ]; then
+		if [ "$p6machine" = x1 ]; then
+			rm -rf "$home/p6/x1a" "$home/p6/x1b"
+		else
+			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3"
+		fi
+	elif [ -n "$cur" ] && [ "$(cat "$home/p6/next" 2> /dev/null)" != "$cur" ]
+	then
+		rm -rf "$home/p6/$cur"
+		echo "$cur" > "$home/p6/next"
 	fi
 	# This start's own work, before the next one is written.
 	if [ -n "$cur" ] && [ "$live" = 1 ]; then
@@ -278,6 +294,7 @@ gpu_p6_boot x1a" ;;
 gpu_lock_split true
 gpu_sync_wake_exact true
 gpu_retire_priority 20
+gpu_compositor_scanout true
 gpu_p6_boot x1b" ;;
 	done) lines= ;;
 	esac
