@@ -170,10 +170,10 @@ fi
 # come the M10 stick's reset boots for the 8 KiB ring (K6, owner 15 Dec
 # 2026): R2 is M10 boot 2 (gpu_selftest, gpu_hang_test 1), R3 is M10 boot 3
 # (gpu_hang_test 2), with gpu_debug and the round 1 switches off;
-# ~/m10/next gets 2 or 3, so check judges them as M10's boots. After R3
-# comes E, a restart into gfx9_wc_gtt false (#4547). A plain "boot-next"
-# after E removes the file and offers a power off instead of a restart:
-# the start after it runs with every GPU switch at its default.
+# ~/m10/next gets 2 or 3, so check judges them as M10's boots. A plain
+# "boot-next" after R3 removes the file and offers a power off instead of
+# a restart: the start after it (F) is a cold start with every GPU switch
+# at its default, M10 boot 1.
 # "boot-next perf1" starts at A on a stick that was not planted.
 # "boot-next perf1 k1", "k3", "k4", "k5", "k7" or "k12" writes a bisect
 # boot with only that switch on, used only when boot B regressed. Each step
@@ -189,7 +189,7 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	fi
 	if [ -n "$cur" ]; then
 		log=${R5_SYSLOG:-$(fd B_SYSTEM_LOG_DIRECTORY /boot/system/var/log)/syslog}
-		grep -E 'radeon_hd: 10 s|retrace: 10 s|perf round 1|k1 vram pte|vm fault|gpu lost|GFX9 scratch|fence landed|k2_ib|reset|ring waits|queued job|speaks interface|wc direct map|r5_wc_gtt|shutdown gpu stop' \
+		grep -E 'radeon_hd: 10 s|retrace: 10 s|perf round 1|k1 vram pte|vm fault|gpu lost|GFX9 scratch|fence landed|k2_ib|reset|ring waits|queued job|speaks interface' \
 			"$log" > "$home/perf1/$cur.txt" 2>/dev/null
 		echo "boot-next: saved $(wc -l < "$home/perf1/$cur.txt") lines of boot $cur in $home/perf1/$cur.txt"
 	fi
@@ -207,13 +207,11 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 		A) next=B ;;
 		B) next=R2 ;;
 		R2) next=R3 ;;
-		R3) next=E ;;
 		*) next=done ;;
 		esac
 	fi
 	on=
 	prio=
-	off=
 	case $next in
 	B)
 		on='gfx9_vram_cached gfx9_flush_on_change gfx9_lean_submit gpu_lock_split gpu_sync_wake_exact'
@@ -225,7 +223,6 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	k5) prio=20 ;;
 	k7) on=gpu_lock_split ;;
 	k12) on=gpu_sync_wake_exact ;;
-	E) off=gfx9_wc_gtt ;;
 	esac
 	hang=
 	case $next in
@@ -249,9 +246,6 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 			if [ -n "$prio" ]; then
 				echo "gpu_retire_priority $prio"
 			fi
-			for sw in $off; do
-				echo "$sw false"
-			done
 			if [ -n "$hang" ]; then
 				echo 'gpu_selftest true'
 				echo "gpu_hang_test $hang"
@@ -266,19 +260,13 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 			mkdir -p "$home/m10"
 			echo $((hang + 1)) > "$home/m10/next"
 		else
-			# E and the bisect boots are not M10 boots.
+			# The bisect boots are not M10 boots.
 			rm -f "$home/m10/next"
 		fi
 		# Read the file back: a typo here is a lost boot.
 		for sw in $on; do
 			if ! grep -q "^$sw true\$" "$file"; then
 				echo "FAIL perf1: $file does not say $sw true"
-				exit 1
-			fi
-		done
-		for sw in $off; do
-			if ! grep -q "^$sw false\$" "$file"; then
-				echo "FAIL perf1: $file does not say $sw false"
 				exit 1
 			fi
 		done
@@ -293,8 +281,8 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	fi
 	echo "$next" > "$home/perf1/next"
 	what=
-	if [ -n "$on$prio$off" ]; then
-		what=" ($(echo $on ${prio:+gpu_retire_priority $prio} ${off:+$off false}))"
+	if [ -n "$on$prio" ]; then
+		what=" ($(echo $on ${prio:+gpu_retire_priority $prio}))"
 	fi
 	echo "boot-next: next boot is perf1 $next$what${hang:+ (M10 boot $((hang + 1)), gpu_hang_test $hang)}"
 	echo "boot-next: settings file $file"
@@ -302,8 +290,8 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 		echo PASS
 		exit 0
 	fi
-	# The last step is the power off of the stop-at-shutdown check: the
-	# start after it has no settings file.
+	# perf1's last step is a power off: the start after it is a cold
+	# start with no settings file.
 	if [ "$next" = done ]; then
 		printf 'boot-next: power off? [y] '
 	else

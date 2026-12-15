@@ -415,7 +415,6 @@ PERF1_BOOTS = {
           "gpu_retire_priority 20", "r5_perf1_boot B"],
     "R2": ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 1", "r5_perf1_boot R2"],
     "R3": ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "r5_perf1_boot R3"],
-    "E": ["gpu_debug true", "gfx9_wc_gtt false", "r5_perf1_boot E"],
     "done": None,
 }
 # check judges R2 and R3 as M10 boots 2 and 3, and the start after done as
@@ -424,7 +423,7 @@ PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
 
 
 def check_perf1_boots(commit: str) -> None:
-    """The perf1 order from the planted boot A: B, R2, R3, E, done, in WSL."""
+    """The perf1 order from the planted boot A: B, R2, R3, done, in WSL."""
     stage = ROOT / "generated" / "_pre-stick-perf1"
     stage.mkdir(parents=True, exist_ok=True)
     for name in ("boot-next", "check"):
@@ -437,7 +436,7 @@ def check_perf1_boots(commit: str) -> None:
               "export R5_SYSLOG=$T/syslog R5_CACHE=$T/cache CHECK_WAIT=0 CHECK_LIVE=0",
               "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
               "printf 'gpu_debug true\\nr5_perf1_boot A\\n' > $T/us/kernel/drivers/radeon_hd"]
-    for i in range(5):
+    for i in range(4):
         script.append(f'sh "$D/boot-next" > /dev/null || echo "step {i} boot-next failed"')
         script.append(f'echo "== step {i} next $(cat $T/home/perf1/next)"')
         script.append("cat $T/us/kernel/drivers/radeon_hd 2>/dev/null || echo '(none)'")
@@ -446,7 +445,7 @@ def check_perf1_boots(commit: str) -> None:
     path = wsl(f"wslpath -u '{stage / 'run.sh'}'").strip()
     out = wsl(f"sh '{path}'")
     blocks = out.split("== step ")[1:]
-    if len(blocks) != 5:
+    if len(blocks) != 4:
         die(f"perf1 boot-next sandbox: {out}")
     for block in blocks:
         lines = [line for line in block.strip().splitlines() if line]
@@ -456,7 +455,7 @@ def check_perf1_boots(commit: str) -> None:
         want = PERF1_BOOTS.get(boot, "unknown")
         if want is None:
             if got != ["(none)"]:
-                die(f"perf1: after boot E a settings file stays: {got}")
+                die(f"perf1: after boot R3 a settings file stays: {got}")
         elif got != want:
             die(f"perf1 boot {boot}: boot-next wrote {got}, want {want}")
         if boot in PERF1_CHECK and seen != [PERF1_CHECK[boot]]:
