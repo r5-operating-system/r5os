@@ -332,8 +332,36 @@ typedef struct {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	The ACPI device of this controller (its companion), found by its PCI
-	address, as acpi_pci_find_companion() does in Linux.
+/*!	The _BBN of a host bridge: the first bus number under it, 0 without
+	the method.
+*/
+static uint32
+host_bridge_bus(device_node* hostBridge)
+{
+	acpi_device_module_info* acpi;
+	acpi_device device;
+	if (gDeviceManager->get_driver(hostBridge, (driver_module_info**)&acpi,
+			(void**)&device) != B_OK) {
+		return 0;
+	}
+
+	acpi_object_type object;
+	acpi_data buffer;
+	buffer.pointer = &object;
+	buffer.length = sizeof(object);
+	if (acpi->evaluate_method(device, "_BBN", NULL, &buffer) != B_OK
+		|| object.object_type != ACPI_TYPE_INTEGER) {
+		return 0;
+	}
+	return (uint32)object.integer.integer;
+}
+
+
+/*!	The ACPI device of this controller (its companion), as
+	acpi_pci_find_companion() in drivers/acpi/pci_root.c and
+	acpi_find_child_device() find it: a direct child, with this _ADR, of
+	the host bridge (PNP0A08 or PNP0A03) whose _BBN is the controller's bus.
+	The LPSS controllers sit on the root bus.
 */
 static void
 pci_find_acpi_companion(pch_i2c_pci_sim_info* bus)
@@ -343,24 +371,53 @@ pci_find_acpi_companion(pch_i2c_pci_sim_info* bus)
 	if (addr == 0)
 		return;
 
+	static const char* const kHostBridgeIDs[] = { "PNP0A08", "PNP0A03" };
+
 	device_node* deviceRoot = gDeviceManager->get_root_node();
-	device_attr acpiAttrs[] = {
-		{ B_DEVICE_BUS, B_STRING_TYPE, { .string = "acpi" }},
-		{ ACPI_DEVICE_ADDR_ITEM, B_UINT32_TYPE, {.ui32 = addr}},
-		{ NULL }
-	};
 	device_node* acpiNode = NULL;
-	if (gDeviceManager->find_child_node(deviceRoot, acpiAttrs, &acpiNode)
-			!= B_OK) {
+	for (size_t i = 0; i < B_COUNT_OF(kHostBridgeIDs) && acpiNode == NULL;
+			i++) {
+		device_attr hostAttrs[] = {
+			{ B_DEVICE_BUS, B_STRING_TYPE, { .string = "acpi" }},
+			{ ACPI_DEVICE_HID_ITEM, B_STRING_TYPE,
+				{ .string = kHostBridgeIDs[i] }},
+			{ NULL }
+		};
+		device_node* hostBridge = NULL;
+		while (acpiNode == NULL && gDeviceManager->find_child_node(deviceRoot,
+				hostAttrs, &hostBridge) == B_OK) {
+			if (host_bridge_bus(hostBridge) != pciInfo->bus)
+				continue;
+
+			device_attr childAttrs[] = {
+				{ B_DEVICE_BUS, B_STRING_TYPE, { .string = "acpi" }},
+				{ ACPI_DEVICE_ADDR_ITEM, B_UINT32_TYPE, {.ui32 = addr}},
+				{ NULL }
+			};
+			gDeviceManager->get_next_child_node(hostBridge, childAttrs,
+				&acpiNode);
+		}
+		// find_child_node() released the last one when it found no more.
+		if (acpiNode != NULL)
+			gDeviceManager->put_node(hostBridge);
+	}
+	gDeviceManager->put_node(deviceRoot);
+
+	if (acpiNode == NULL) {
 		ERROR("init_device() acpi device not found\n");
 		return;
 	}
 
+	const char* path;
 	if (gDeviceManager->get_driver(acpiNode,
 			(driver_module_info**)&bus->info.acpi,
-			(void**)&bus->info.acpi_cookie) != B_OK) {
+			(void**)&bus->info.acpi_cookie) != B_OK
+		|| gDeviceManager->get_attr_string(acpiNode, ACPI_DEVICE_PATH_ITEM,
+			&path, false) != B_OK
+		|| gACPI->get_handle(NULL, path, &bus->info.acpi_object) != B_OK) {
 		bus->info.acpi = NULL;
 		bus->info.acpi_cookie = NULL;
+		bus->info.acpi_object = NULL;
 		gDeviceManager->put_node(acpiNode);
 		return;
 	}

@@ -131,7 +131,7 @@ HIDDevice::HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
 	// descriptor is read, as Linux and Windows do. A device that the
 	// previous system left in SET_POWER SLEEP (a restart from Windows or
 	// Linux) only answers after this.
-	fStatus = _Reset();
+	fStatus = _HardwareReset();
 	if (fStatus != B_OK) {
 		ERROR("failed to reset the device: %s\n", strerror(fStatus));
 		return;
@@ -519,13 +519,44 @@ status_t
 HIDDevice::_Reset()
 {
 	CALLED();
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	// i2c_hid_parse(): start and finish the reset, up to four times
+	status_t status = _SetPower(I2C_HID_POWER_ON);
+	if (status != B_OK)
+		return status;
+
+	uint8 cmd[] = {
+		(uint8)(fDescriptor.wCommandRegister & 0xff),
+		(uint8)(fDescriptor.wCommandRegister >> 8),
+		0,
+		I2C_HID_CMD_RESET,
+	};
+
+	status = _ExecCommand(I2C_OP_WRITE_STOP, cmd, sizeof(cmd), NULL, 0);
+	if (status != B_OK) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		ERROR("failed to reset device: %s\n", strerror(status));
+		// SPDX-SnippetEnd
+		_SetPower(I2C_HID_POWER_OFF);
+		return status;
+	}
+
+	return B_OK;
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	i2c_hid_parse(): start the reset (_Reset(), as i2c_hid_start_hwreset())
+	and finish it, up to four times, with 1 s after a start that failed.
+*/
+status_t
+HIDDevice::_HardwareReset()
+{
 	status_t status = B_ERROR;
 	for (int32 tries = kResetTries; tries >= 0; tries--) {
-		status = _StartReset();
+		status = _Reset();
 		if (status == B_OK)
 			status = _FinishReset();
 		else
@@ -534,13 +565,9 @@ HIDDevice::_Reset()
 			break;
 	}
 	return status;
-	// SPDX-SnippetEnd
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 /*!	i2c_hid_probe_address(): a one-byte read. A device in deep sleep may
 	miss the first one.
 */
@@ -581,31 +608,6 @@ HIDDevice::_CheckDescriptor()
 		ERROR("weird maximum input length (%u)\n",
 			fDescriptor.wMaxInputLength);
 		return B_BAD_DATA;
-	}
-	return B_OK;
-}
-
-
-//!	i2c_hid_start_hwreset()
-status_t
-HIDDevice::_StartReset()
-{
-	status_t status = _SetPower(I2C_HID_POWER_ON);
-	if (status != B_OK)
-		return status;
-
-	uint8 cmd[] = {
-		(uint8)(fDescriptor.wCommandRegister & 0xff),
-		(uint8)(fDescriptor.wCommandRegister >> 8),
-		0,
-		I2C_HID_CMD_RESET,
-	};
-
-	status = _ExecCommand(I2C_OP_WRITE_STOP, cmd, sizeof(cmd), NULL, 0);
-	if (status != B_OK) {
-		ERROR("failed to reset device: %s\n", strerror(status));
-		_SetPower(I2C_HID_POWER_OFF);
-		return status;
 	}
 	return B_OK;
 }

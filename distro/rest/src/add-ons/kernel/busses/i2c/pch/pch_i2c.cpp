@@ -165,8 +165,13 @@ init_master(pch_i2c_sim_info* bus)
 	write32(bus->registers + PCH_IC_SS_SCL_LCNT, bus->ss_lcnt);
 	write32(bus->registers + PCH_IC_FS_SCL_HCNT, bus->fs_hcnt);
 	write32(bus->registers + PCH_IC_FS_SCL_LCNT, bus->fs_lcnt);
-	write32(bus->registers + PCH_IC_HS_SCL_HCNT, bus->hs_hcnt);
-	write32(bus->registers + PCH_IC_HS_SCL_LCNT, bus->hs_lcnt);
+	// Linux 7.3 writes the HS counts even when they are 0. R5 keeps Haiku's
+	// rule: only counts that were set, so the firmware's values stay on a
+	// bus that does not run in high speed.
+	if (bus->hs_hcnt != 0 && bus->hs_lcnt != 0) {
+		write32(bus->registers + PCH_IC_HS_SCL_HCNT, bus->hs_hcnt);
+		write32(bus->registers + PCH_IC_HS_SCL_LCNT, bus->hs_lcnt);
+	}
 
 	if (bus->sda_hold_time != 0)
 		write32(bus->registers + PCH_IC_SDA_HOLD, bus->sda_hold_time);
@@ -655,6 +660,10 @@ exec_command(i2c_bus_cookie cookie, i2c_op op, i2c_addr slaveAddress,
 	// I2C_AQ_NO_ZERO_LEN: the controller can not send an address alone.
 	if (cmdLength == 0 && dataLength == 0)
 		return B_NOT_SUPPORTED;
+	// A transfer ends at STOP_DET or TX_ABRT: one without a stop would
+	// only end at the timeout.
+	if (!IS_STOP_OP(op))
+		return B_NOT_SUPPORTED;
 	// A block read needs room for the length byte and one more.
 	if (IS_READ_OP(op) && IS_BLOCK_OP(op) && dataLength < 2)
 		return B_BAD_VALUE;
@@ -878,31 +887,119 @@ release_bus(i2c_bus_cookie cookie)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	i2c_acpi_lookup_speed(): the lowest connection speed of the I2C
-	devices on this bus.
+/*	i2c_acpi_find_bus_speed() and i2c_acpi_lookup_speed() in
+	drivers/i2c/i2c-core-acpi.c (Linux 7.3): the whole namespace is walked,
+	and a device counts when the ResourceSource of its I2cSerialBus names
+	this controller.
 */
+static const uint32 kAcpiMaxScanDepth = 32;
+	// I2C_ACPI_MAX_SCAN_DEPTH
+
+// i2c_acpi_force_400khz_device_ids and i2c_acpi_force_100khz_device_ids
+static const char* const kForceFastSpeedIDs[] = { "MSSL1680" };
+static const char* const kForceStandardSpeedIDs[] = {
+	"DLL0945", "ELAN0678", "ELAN06FA", "ELAN1300"
+};
+
+struct speed_lookup {
+	acpi_handle	adapter;
+	uint32		minimumSpeed;
+	uint32		forceSpeed;
+};
+
+struct speed_resource {
+	acpi_handle	device;
+	acpi_handle	adapter;
+	uint32		speed;
+	bool		found;
+};
+
+
+//!	i2c_acpi_fill_info(): the first I2cSerialBus of the device.
+static acpi_status
+pch_i2c_speed_resource_callback(ACPI_RESOURCE* res, void* context)
+{
+	speed_resource* resource = (speed_resource*)context;
+	if (resource->found || res->Type != ACPI_RESOURCE_TYPE_SERIAL_BUS
+		|| res->Data.CommonSerialBus.Type != ACPI_RESOURCE_SERIAL_TYPE_I2C) {
+		return AE_OK;
+	}
+
+	resource->found = true;
+	const char* source = res->Data.I2cSerialBus.ResourceSource.StringPtr;
+	if (source == NULL
+		|| gACPI->get_handle(resource->device, source, &resource->adapter)
+			!= B_OK) {
+		resource->adapter = NULL;
+	}
+	resource->speed = res->Data.I2cSerialBus.ConnectionSpeed;
+	return AE_OK;
+}
+
+
+static bool
+device_matches(const char* path, const char* const* ids, size_t count)
+{
+	char* hid = NULL;
+	char* cidList[9] = { NULL };
+	if (gACPI->get_device_info(path, &hid, cidList, 8, NULL, NULL) != B_OK)
+		return false;
+
+	bool match = false;
+	for (size_t i = 0; i < count && !match; i++) {
+		if (hid != NULL && strcmp(hid, ids[i]) == 0)
+			match = true;
+		for (int32 j = 0; cidList[j] != NULL && !match; j++) {
+			if (strcmp(cidList[j], ids[i]) == 0)
+				match = true;
+		}
+	}
+
+	free(hid);
+	for (int32 j = 0; cidList[j] != NULL; j++)
+		free(cidList[j]);
+	return match;
+}
+
+
 static acpi_status
 pch_i2c_speed_callback(acpi_handle object, uint32 nestingLevel,
 	void* context, void** returnValue)
 {
-	uint32* minimumSpeed = (uint32*)context;
+	speed_lookup* lookup = (speed_lookup*)context;
 
+	// acpi_dev_ready_for_enumeration(): present or functioning
 	int64 sta;
 	if (acpi_GetInteger(object, "_STA", &sta) == B_OK
-		&& (sta & ACPI_STA_DEVICE_PRESENT) == 0) {
-		return B_OK;
+		&& (sta & (ACPI_STA_DEVICE_PRESENT | ACPI_STA_DEVICE_FUNCTIONING))
+			== 0) {
+		return AE_OK;
 	}
 
-	struct pch_i2c_crs crs = { .i2c_addr = UINT16_MAX };
+	speed_resource resource = {};
+	resource.device = object;
 	if (gACPI->walk_resources(object, (ACPI_STRING)"_CRS",
-			pch_i2c_scan_parse_callback, &crs) != B_OK
-		|| crs.i2c_addr == UINT16_MAX || crs.bus_speed == 0) {
-		return B_OK;
+			pch_i2c_speed_resource_callback, &resource) != B_OK
+		|| !resource.found || resource.adapter != lookup->adapter) {
+		return AE_OK;
 	}
 
-	if (crs.bus_speed < *minimumSpeed)
-		*minimumSpeed = crs.bus_speed;
-	return B_OK;
+	if (resource.speed <= lookup->minimumSpeed)
+		lookup->minimumSpeed = resource.speed;
+
+	char path[256];
+	if (gACPI->get_name(object, ACPI_FULL_PATHNAME, path, sizeof(path))
+			== B_OK) {
+		if (device_matches(path, kForceFastSpeedIDs,
+				B_COUNT_OF(kForceFastSpeedIDs))) {
+			lookup->forceSpeed = kFastSpeed;
+		}
+		if (device_matches(path, kForceStandardSpeedIDs,
+				B_COUNT_OF(kForceStandardSpeedIDs))) {
+			lookup->forceSpeed = kStandardSpeed;
+		}
+	}
+	return AE_OK;
 }
 
 
@@ -913,13 +1010,26 @@ pch_i2c_speed_callback(acpi_handle object, uint32 nestingLevel,
 static uint32
 find_bus_speed(pch_i2c_sim_info* bus)
 {
-	if (bus->acpi == NULL)
+	if (bus->acpi_object == NULL)
 		return kFastSpeed;
 
-	uint32 speed = UINT32_MAX;
-	bus->acpi->walk_namespace(bus->acpi_cookie, ACPI_TYPE_DEVICE, 1,
-		pch_i2c_speed_callback, NULL, &speed, NULL);
-	if (speed == UINT32_MAX)
+	acpi_handle root;
+	if (gACPI->get_handle(NULL, "\\", &root) != B_OK)
+		return kFastSpeed;
+
+	speed_lookup lookup = { bus->acpi_object, UINT32_MAX, 0 };
+	gACPI->walk_namespace(root, ACPI_TYPE_DEVICE, kAcpiMaxScanDepth,
+		pch_i2c_speed_callback, NULL, &lookup, NULL);
+
+	uint32 speed = lookup.minimumSpeed;
+	if (lookup.forceSpeed != 0) {
+		if (lookup.forceSpeed != speed) {
+			ERROR("DSDT uses known not-working I2C bus speed %" B_PRIu32
+				", forcing it to %" B_PRIu32 "\n", speed, lookup.forceSpeed);
+		}
+		speed = lookup.forceSpeed;
+	}
+	if (speed == UINT32_MAX || speed == 0)
 		return kFastSpeed;
 
 	static const uint32 kSupportedSpeeds[] = {
@@ -959,6 +1069,10 @@ read_acpi_params(pch_i2c_sim_info* bus, const char* method, uint16* hcnt,
 	}
 
 	acpi_object_type* items = object->package.objects;
+	for (int32 i = 0; i < 3; i++) {
+		if (items[i].object_type != ACPI_TYPE_INTEGER)
+			return;
+	}
 	*hcnt = (uint16)items[0].integer.integer;
 	*lcnt = (uint16)items[1].integer.integer;
 	*sdaHold = (uint32)items[2].integer.integer;
@@ -1139,6 +1253,9 @@ configure_master(pch_i2c_sim_info* bus)
 }
 
 
+// SPDX-SnippetEnd
+
+
 static status_t
 init_bus(device_node* node, void** bus_cookie)
 {
@@ -1157,14 +1274,21 @@ init_bus(device_node* node, void** bus_cookie)
 	bus->wait_read.Init(bus, "pch_i2c bus");
 	bus->wait_write.Init(bus, "pch_i2c bus");
 	bus->wait_busy.Init(bus, "pch_i2c bus");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	bus->wait_done.Init(bus, "pch_i2c transfer");
 	B_INITIALIZE_SPINLOCK(&bus->xfer_lock);
+	// SPDX-SnippetEnd
 	mutex_init(&bus->lock, "pch_i2c");
 
 	bus->registersArea = map_physical_memory("PCHI2C memory mapped registers",
 		bus->base_addr, bus->map_size, B_ANY_KERNEL_ADDRESS,
 		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA,
 		(void **)&bus->registers);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (bus->registersArea < 0)
 		return bus->registersArea;
 
@@ -1172,13 +1296,20 @@ init_bus(device_node* node, void** bus_cookie)
 	// that the firmware left in reset read 0.
 	if (bus->clock_khz != 0 || bus->version >= PCH_SKYLAKE) {
 		status = init_lpss(bus);
-		if (status != B_OK)
-			goto err;
+		if (status != B_OK) {
+			delete_area(bus->registersArea);
+			return status;
+		}
 	}
+	// SPDX-SnippetEnd
 
-	TRACE_ALWAYS("version 0x%" B_PRIx32 "\n",
-		read32(bus->registers + PCH_IC_COMP_VERSION));
+	// init bus
+	uint32 version = read32(bus->registers + PCH_IC_COMP_VERSION);
+	TRACE_ALWAYS("version 0x%" B_PRIx32 "\n", version);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	configure_master(bus);
 	init_master(bus);
 
@@ -1188,8 +1319,10 @@ init_bus(device_node* node, void** bus_cookie)
 		"\n", bus->bus_speed, bus->clock_khz, bus->ss_hcnt, bus->ss_lcnt,
 		bus->fs_hcnt, bus->fs_lcnt, bus->sda_hold_time, bus->tx_fifo_depth,
 		bus->rx_fifo_depth, bus->masterConfig);
+	// SPDX-SnippetEnd
 
-	write_intr_mask(bus, 0);
+	write32(bus->registers + PCH_IC_INTR_MASK, 0);
+	read32(bus->registers + PCH_IC_CLR_INTR);
 
 	status = install_io_interrupt_handler(bus->irq,
 		(interrupt_handler)pch_i2c_interrupt_handler, bus, 0);
@@ -1206,7 +1339,6 @@ err:
 		delete_area(bus->registersArea);
 	return status;
 }
-// SPDX-SnippetEnd
 
 
 static void

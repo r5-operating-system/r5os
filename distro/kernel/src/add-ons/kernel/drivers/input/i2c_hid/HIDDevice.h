@@ -97,7 +97,7 @@ private:
 			// SPDX-License-Identifier: MIT
 			status_t			_ProbeAddress();
 			status_t			_CheckDescriptor();
-			status_t			_StartReset();
+			status_t			_HardwareReset();
 			status_t			_FinishReset();
 			status_t			_ReadInput(void* buffer, size_t length);
 			// SPDX-SnippetEnd

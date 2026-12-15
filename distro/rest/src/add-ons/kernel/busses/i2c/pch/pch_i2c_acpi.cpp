@@ -180,6 +180,16 @@ init_device(device_node* node, void** device_cookie)
 	// the bus speed of the children and SSCN/FMCN come from this device
 	bus->info.acpi = acpi;
 	bus->info.acpi_cookie = device;
+	{
+		device_node* acpiParent = gDeviceManager->get_parent_node(node);
+		const char* path;
+		if (gDeviceManager->get_attr_string(acpiParent, ACPI_DEVICE_PATH_ITEM,
+				&path, false) != B_OK
+			|| gACPI->get_handle(NULL, path, &bus->info.acpi_object) != B_OK) {
+			bus->info.acpi_object = NULL;
+		}
+		gDeviceManager->put_node(acpiParent);
+	}
 // SPDX-SnippetEnd
 
 	// Attach devices for I2C resources

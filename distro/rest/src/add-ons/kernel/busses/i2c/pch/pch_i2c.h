@@ -142,6 +142,8 @@ typedef struct {
 	// HSCN methods and the speeds of its children set the timings.
 	acpi_device_module_info* acpi;
 	acpi_device acpi_cookie;
+	// Its namespace handle: a child names its bus by this device.
+	acpi_handle acpi_object;
 
 	// Input clock of the controller in kHz, and the hold and fall times
 	// of the platform, as Linux intel-lpss-pci.c has them. A clock of 0
