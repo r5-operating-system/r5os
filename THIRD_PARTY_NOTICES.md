@@ -655,8 +655,9 @@ Location: `distro/firmware/mediatek`. Installed at `system/non-packaged/data/fir
 | Piece | Project | License |
 |---|---|---|
 | `WIFI_MT7961_patch_mcu_1_2_hdr.bin` (version 20260224110909a), `WIFI_RAM_CODE_MT7961_1.bin` (20260224110949), `BT_RAM_CODE_MT7961_1_2_hdr.bin` (20260224111243) | MediaTek Inc., via linux-firmware (git.kernel.org, 12 Nov 2026) | `LICENCE.mediatek` (`LicenseRef-LICENCE.mediatek`) |
+| `BT_RAM_CODE_MT7961_1a_2_hdr.bin` (20260224111231, the MT7920 "flavor" of the same release) | MediaTek Inc., via linux-firmware commit `546a25acc8e8a05d48821e3baefdb9fa2cd20730` (git.kernel.org, 15 Dec 2026) | `LICENCE.mediatek` (`LicenseRef-LICENCE.mediatek`) |
 
-The blobs are unmodified. sha256 starts: `WIFI_MT7961_patch_mcu_1_2_hdr.bin` `a276c06c2b772adb`, `WIFI_RAM_CODE_MT7961_1.bin` `b94217a951518a9c`, `BT_RAM_CODE_MT7961_1_2_hdr.bin` `7a440a0f7404c73a`. MediaTek allows use and redistribution with devices that contain MediaTek chipsets, but not in a form that would require the files themselves to be covered by the GPL or LGPL. R5 ships them as separate files that the drivers read at run time, the same way as the AMD firmware. This is not an open-source license. The text is `LICENSES/LICENCE.mediatek`. MediaTek does not endorse R5.
+The blobs are unmodified. sha256 starts: `WIFI_MT7961_patch_mcu_1_2_hdr.bin` `a276c06c2b772adb`, `WIFI_RAM_CODE_MT7961_1.bin` `b94217a951518a9c`, `BT_RAM_CODE_MT7961_1_2_hdr.bin` `7a440a0f7404c73a`, `BT_RAM_CODE_MT7961_1a_2_hdr.bin` `671d18fd594a73bc` (full: `671d18fd594a73bc4747c1922b17271878c8bb26fa8fd122238e797d52e337e9`). MediaTek allows use and redistribution with devices that contain MediaTek chipsets, but not in a form that would require the files themselves to be covered by the GPL or LGPL. R5 ships them as separate files that the drivers read at run time, the same way as the AMD firmware. This is not an open-source license. The text is `LICENSES/LICENCE.mediatek`. MediaTek does not endorse R5.
 
 ### Cirrus CS35L41 speaker firmware
 
