@@ -1,0 +1,25 @@
+1	english	x-vnd.R5-Patience	456639701
+Patience	System name		Patience
+About R5	PatienceApp		About R5
+The classic card game: build the four suits from ace to king. Turn one card or three at a time.\n\nPart of R5 Operating System.	PatienceApp		The classic card game: build the four suits from ace to king. Turn one card or three at a time.\n\nPart of R5 Operating System.
+Patience is free software under the MIT license.	PatienceApp		Patience is free software under the MIT license.
+Card faces: the English pattern playing cards by Dmitry Fomin, from Wikimedia Commons, under CC0 1.0 (public domain). The card back is R5's own.	PatienceApp		Card faces: the English pattern playing cards by Dmitry Fomin, from Wikimedia Commons, under CC0 1.0 (public domain). The card back is R5's own.
+TIME	PatienceWindow	Column head of the best times, in capitals A to Z only	TIME
+MOVES	PatienceWindow	Column head of the best times, in capitals A to Z only	MOVES
+Undo (Alt+Z)	PatienceWindow		Undo (Alt+Z)
+Hint (H)	PatienceWindow		Hint (H)
+New game (Alt+N)	PatienceWindow		New game (Alt+N)
+Best times (Alt+H)	PatienceWindow		Best times (Alt+H)
+More: draw one or three, redo, About	PatienceWindow		More: draw one or three, redo, About
+Start a new game that draws three cards at a time? The game in progress ends.	PatienceWindow		Start a new game that draws three cards at a time? The game in progress ends.
+Start a new game that draws one card at a time? The game in progress ends.	PatienceWindow		Start a new game that draws one card at a time? The game in progress ends.
+Draw	PatienceWindow		Draw
+Cancel	PatienceWindow		Cancel
+New game	PatienceWindow		New game
+BEST TIMES DRAW THREE	PatienceWindow	In capitals A to Z only	BEST TIMES DRAW THREE
+BEST TIMES DRAW ONE	PatienceWindow	In capitals A to Z only	BEST TIMES DRAW ONE
+Time %time%, best time %best%, %moves% moves	PatienceWindow		Time %time%, best time %best%, %moves% moves
+Draw one	PatienceWindow		Draw one
+Draw three	PatienceWindow		Draw three
+Redo	PatienceWindow		Redo
+About Patience…	PatienceWindow		About Patience…

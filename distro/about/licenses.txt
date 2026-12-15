@@ -101,6 +101,12 @@ Spelling for French in the R5 Spelling Kit: Grammalecte 7.7, all spellings, unmo
 License: MPL-2.0
 Source: https://grammalecte.net
 
+# Patience card faces
+The card faces of Patience: the English pattern playing cards by Dmitry Fomin, from Wikimedia Commons, cut from the deck picture and otherwise unmodified.
+
+License: CC0-1.0
+Source: https://commons.wikimedia.org/wiki/File:English_pattern_playing_cards_deck.svg
+
 # Game controllers
 The controller mapping database of SDL_GameControllerDB, unmodified, and the controller pictures of the Gamepad Line Art Pack by gidedin. Copyright 1997-2025 Sam Lantinga. Xbox, PlayStation, DualShock, DualSense, Nintendo Switch and Joy-Con are trademarks of their owners.
 

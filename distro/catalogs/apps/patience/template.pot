@@ -1,0 +1,102 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-Patience\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "System name"
+msgid "Patience"
+msgstr ""
+
+msgctxt "PatienceApp"
+msgid "About R5"
+msgstr ""
+
+msgctxt "PatienceApp"
+msgid "The classic card game: build the four suits from ace to king. Turn one card or three at a time.\n\nPart of R5 Operating System."
+msgstr ""
+
+msgctxt "PatienceApp"
+msgid "Patience is free software under the MIT license."
+msgstr ""
+
+msgctxt "PatienceApp"
+msgid "Card faces: the English pattern playing cards by Dmitry Fomin, from Wikimedia Commons, under CC0 1.0 (public domain). The card back is R5's own."
+msgstr ""
+
+#. Column head of the best times, in capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "TIME"
+msgstr ""
+
+#. Column head of the best times, in capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "MOVES"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Undo (Alt+Z)"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Hint (H)"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "New game (Alt+N)"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Best times (Alt+H)"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "More: draw one or three, redo, About"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Start a new game that draws three cards at a time? The game in progress ends."
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Start a new game that draws one card at a time? The game in progress ends."
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Draw"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "New game"
+msgstr ""
+
+#. In capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "BEST TIMES DRAW THREE"
+msgstr ""
+
+#. In capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "BEST TIMES DRAW ONE"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Time %time%, best time %best%, %moves% moves"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Draw one"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Draw three"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Redo"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "About Patience…"
+msgstr ""

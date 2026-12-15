@@ -65,6 +65,30 @@ ScoreView::SetTexts(const char* value, const char* best, const char* label)
 
 
 void
+ScoreView::SetExtra(const char* extra)
+{
+	BString text(extra != NULL ? extra : "");
+	if (fExtra == text)
+		return;
+	fExtra = text;
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+float
+ScoreView::_ExtraWidth(const BFont& best) const
+{
+	// A gap, the small card, a gap and the number.
+	if (fExtra.IsEmpty())
+		return 0;
+	float side = roundf(best.Size());
+	return roundf(side * 0.6f) + side * 0.6f + 3
+		+ best.StringWidth(fExtra.String());
+}
+
+
+void
 ScoreView::AttachedToWindow()
 {
 	BView::AttachedToWindow();
@@ -123,11 +147,28 @@ ScoreView::Draw(BRect updateRect)
 	float bestBaseline = baseline + ceilf(scoreHeight.descent) + 3
 		+ ceilf(bestHeight.ascent);
 	float bestWidth = bestFont.StringWidth(best.String());
-	DrawString(best.String(), BPoint(bounds.right - bestWidth, bestBaseline));
+	float extraWidth = _ExtraWidth(bestFont);
+	DrawString(best.String(), BPoint(bounds.right - extraWidth - bestWidth,
+		bestBaseline));
+	if (!fExtra.IsEmpty()) {
+		// Patience's moves: a small card outline, then the number, as soft
+		// as the best time (docs/design/PATIENCE.md, choice 5).
+		float side = roundf(bestFont.Size());
+		float textWidth = bestFont.StringWidth(fExtra.String());
+		float cardRight = bounds.right - textWidth - 3;
+		BRect card(cardRight - side * 0.6f,
+			bestBaseline - bestHeight.ascent + 2, cardRight,
+			bestBaseline - bestHeight.ascent + 2 + side * 0.85f);
+		SetPenSize(std::max(1.0f, roundf(side / 9)));
+		StrokeRoundRect(card, side / 9, side / 9);
+		SetPenSize(1);
+		DrawString(fExtra.String(), BPoint(bounds.right - textWidth,
+			bestBaseline));
+	}
 
 	// The gold crown before it, as tall as the digits.
 	float side = roundf(bestFont.Size());
-	float right = bounds.right - bestWidth - 4;
+	float right = bounds.right - extraWidth - bestWidth - 4;
 	float top = bestBaseline - bestHeight.ascent + 1;
 	float s = side / 24;
 	BPoint crown[] = {
@@ -184,7 +225,7 @@ ScoreView::PreferredSize()
 	float width = std::max(
 		scoreFont.StringWidth(fValue.String()),
 		bestFont.StringWidth(fBestText.String()) + bestFont.Size()
-			+ 4);
+			+ 4 + _ExtraWidth(bestFont));
 	float height = ceilf(scoreHeight.ascent) + ceilf(scoreHeight.descent) + 3
 		+ ceilf(bestHeight.ascent) + ceilf(bestHeight.descent);
 	return BSize(ceilf(width), height);

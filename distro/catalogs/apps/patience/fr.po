@@ -1,0 +1,102 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-Patience\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "System name"
+msgid "Patience"
+msgstr "Patience"
+
+msgctxt "PatienceApp"
+msgid "About R5"
+msgstr "À propos de R5"
+
+msgctxt "PatienceApp"
+msgid "The classic card game: build the four suits from ace to king. Turn one card or three at a time.\n\nPart of R5 Operating System."
+msgstr "Le jeu de cartes classique : montez les quatre couleurs de l'as au roi. Retournez une ou trois cartes à la fois.\n\nFait partie de R5 Operating System."
+
+msgctxt "PatienceApp"
+msgid "Patience is free software under the MIT license."
+msgstr "Patience est un logiciel libre sous licence MIT."
+
+msgctxt "PatienceApp"
+msgid "Card faces: the English pattern playing cards by Dmitry Fomin, from Wikimedia Commons, under CC0 1.0 (public domain). The card back is R5's own."
+msgstr "Faces des cartes : les cartes à jouer anglaises de Dmitry Fomin, de Wikimedia Commons, sous CC0 1.0 (domaine public). Le dos des cartes est propre à R5."
+
+#. Column head of the best times, in capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "TIME"
+msgstr "TEMPS"
+
+#. Column head of the best times, in capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "MOVES"
+msgstr "COUPS"
+
+msgctxt "PatienceWindow"
+msgid "Undo (Alt+Z)"
+msgstr "Annuler (Alt+Z)"
+
+msgctxt "PatienceWindow"
+msgid "Hint (H)"
+msgstr "Indice (H)"
+
+msgctxt "PatienceWindow"
+msgid "New game (Alt+N)"
+msgstr "Nouvelle partie (Alt+N)"
+
+msgctxt "PatienceWindow"
+msgid "Best times (Alt+H)"
+msgstr "Meilleurs temps (Alt+H)"
+
+msgctxt "PatienceWindow"
+msgid "More: draw one or three, redo, About"
+msgstr "Plus : tirer une ou trois, rétablir, À propos"
+
+msgctxt "PatienceWindow"
+msgid "Start a new game that draws three cards at a time? The game in progress ends."
+msgstr "Commencer une nouvelle partie où l'on tire trois cartes à la fois ? La partie en cours se termine."
+
+msgctxt "PatienceWindow"
+msgid "Start a new game that draws one card at a time? The game in progress ends."
+msgstr "Commencer une nouvelle partie où l'on tire une carte à la fois ? La partie en cours se termine."
+
+msgctxt "PatienceWindow"
+msgid "Draw"
+msgstr "Tirer"
+
+msgctxt "PatienceWindow"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "PatienceWindow"
+msgid "New game"
+msgstr "Nouvelle partie"
+
+#. In capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "BEST TIMES DRAW THREE"
+msgstr "MEILLEURS TEMPS TIRER TROIS"
+
+#. In capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "BEST TIMES DRAW ONE"
+msgstr "MEILLEURS TEMPS TIRER UNE"
+
+msgctxt "PatienceWindow"
+msgid "Time %time%, best time %best%, %moves% moves"
+msgstr "Temps %time%, meilleur temps %best%, %moves% coups"
+
+msgctxt "PatienceWindow"
+msgid "Draw one"
+msgstr "Tirer une"
+
+msgctxt "PatienceWindow"
+msgid "Draw three"
+msgstr "Tirer trois"
+
+msgctxt "PatienceWindow"
+msgid "Redo"
+msgstr "Rétablir"
+
+msgctxt "PatienceWindow"
+msgid "About Patience…"
+msgstr "À propos de Patience…"

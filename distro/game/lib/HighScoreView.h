@@ -71,6 +71,13 @@ public:
 			void				SetScoreFormat(high_score_detail format,
 									const char* label);
 
+			// Added 15 Dec 2026 for Patience. Ends the name entry with
+			// what was typed so far, as Enter does (the default name when
+			// nothing was typed), saves the list and sends
+			// B_HIGH_SCORE_NAME_ENTERED: for a window that closes while a
+			// name is typed.
+			void				FinishNameEntry();
+
 			// Makes the row `index` (from BHighScoreList::Add()) the new
 			// row: gold, blinking, filled in with `name`. Typing adds to
 			// it, Backspace erases, Enter saves what was typed, Escape

@@ -1,0 +1,102 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-Patience\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "System name"
+msgid "Patience"
+msgstr "Patience"
+
+msgctxt "PatienceApp"
+msgid "About R5"
+msgstr "Over R5"
+
+msgctxt "PatienceApp"
+msgid "The classic card game: build the four suits from ace to king. Turn one card or three at a time.\n\nPart of R5 Operating System."
+msgstr "Het klassieke kaartspel: leg de vier kleuren van aas tot koning. Draai één of drie kaarten tegelijk om.\n\nOnderdeel van R5 Operating System."
+
+msgctxt "PatienceApp"
+msgid "Patience is free software under the MIT license."
+msgstr "Patience is vrije software onder de MIT-licentie."
+
+msgctxt "PatienceApp"
+msgid "Card faces: the English pattern playing cards by Dmitry Fomin, from Wikimedia Commons, under CC0 1.0 (public domain). The card back is R5's own."
+msgstr "Kaarten: de Engelse speelkaarten van Dmitry Fomin, van Wikimedia Commons, onder CC0 1.0 (publiek domein). De achterkant is van R5 zelf."
+
+#. Column head of the best times, in capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "TIME"
+msgstr "TIJD"
+
+#. Column head of the best times, in capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "MOVES"
+msgstr "ZETTEN"
+
+msgctxt "PatienceWindow"
+msgid "Undo (Alt+Z)"
+msgstr "Ongedaan maken (Alt+Z)"
+
+msgctxt "PatienceWindow"
+msgid "Hint (H)"
+msgstr "Tip (H)"
+
+msgctxt "PatienceWindow"
+msgid "New game (Alt+N)"
+msgstr "Nieuw spel (Alt+N)"
+
+msgctxt "PatienceWindow"
+msgid "Best times (Alt+H)"
+msgstr "Beste tijden (Alt+H)"
+
+msgctxt "PatienceWindow"
+msgid "More: draw one or three, redo, About"
+msgstr "Meer: één of drie trekken, opnieuw, Over"
+
+msgctxt "PatienceWindow"
+msgid "Start a new game that draws three cards at a time? The game in progress ends."
+msgstr "Een nieuw spel beginnen waarin je drie kaarten tegelijk trekt? Het huidige spel stopt."
+
+msgctxt "PatienceWindow"
+msgid "Start a new game that draws one card at a time? The game in progress ends."
+msgstr "Een nieuw spel beginnen waarin je één kaart tegelijk trekt? Het huidige spel stopt."
+
+msgctxt "PatienceWindow"
+msgid "Draw"
+msgstr "Trekken"
+
+msgctxt "PatienceWindow"
+msgid "Cancel"
+msgstr "Annuleren"
+
+msgctxt "PatienceWindow"
+msgid "New game"
+msgstr "Nieuw spel"
+
+#. In capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "BEST TIMES DRAW THREE"
+msgstr "BESTE TIJDEN DRIE TREKKEN"
+
+#. In capitals A to Z only
+msgctxt "PatienceWindow"
+msgid "BEST TIMES DRAW ONE"
+msgstr "BESTE TIJDEN EEN TREKKEN"
+
+msgctxt "PatienceWindow"
+msgid "Time %time%, best time %best%, %moves% moves"
+msgstr "Tijd %time%, beste tijd %best%, %moves% zetten"
+
+msgctxt "PatienceWindow"
+msgid "Draw one"
+msgstr "Eén trekken"
+
+msgctxt "PatienceWindow"
+msgid "Draw three"
+msgstr "Drie trekken"
+
+msgctxt "PatienceWindow"
+msgid "Redo"
+msgstr "Opnieuw"
+
+msgctxt "PatienceWindow"
+msgid "About Patience…"
+msgstr "Over Patience…"

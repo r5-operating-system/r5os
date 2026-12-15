@@ -43,6 +43,7 @@
 				<li><a href="#high-scores">BHighScoreList and BHighScoreView</a> &mdash; Top 10 per person, with name entry.</li>
 				<li><a href="#pixel-font">BPixelFont</a> &mdash; A 5 x 7 pixel font for game text.</li>
 				<li><a href="#party">BPartyEffect</a> &mdash; Fireworks and confetti.</li>
+				<li><a href="#wave">BWaveEffect</a> &mdash; The pieces of a won game fly away in a wave.</li>
 				<li><a href="#rumble-player">BRumblePlayer</a> &mdash; Ready-made rumble patterns.</li>
 				<li><a href="#settings">Where users see it</a> &mdash; Game controllers page in Settings.</li>
 			</ul>
@@ -328,6 +329,22 @@ if (list-&gt;PlaceFor(score) &gt;= 0) {
 				<p>Add the bursts and the confetti, then start. Each delay counts from <code class="inline">Start()</code>.</p></div>
 			<div class="member"><div class="sig">int32 GetPieces(bigtime_t now, party_piece* pieces, int32 maxCount) const;<br>void Draw(BView* view, bigtime_t now) const;</div>
 				<p>Every frame, draw the pieces into a view, or ask for them and draw them yourself.</p></div>
+		</section>
+
+		<section class="entry" id="wave">
+			<div class="entry-header"><h2>BWaveEffect</h2><span class="kind">BGameKit</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;WaveEffect.h&gt;</td></tr>
+			</table>
+			<p>When a player wins, the game's own pieces leave their places one by one and fly over the window
+			in an R5 wave, turning, and fade out at the end. Patience sends its cards away like this, king first.
+			The effect only says where each piece is; the game draws it there.</p>
+			<div class="member"><div class="sig">void SetArea(BRect area);<br>void SetTiming(bigtime_t interval, bigtime_t flight);<br>int32 AddPiece(BPoint center);<br>void Start(bigtime_t now);<br>bool IsRunning(bigtime_t now) const;</div>
+				<p>Add the pieces in the order they should leave, then start. By default one leaves every 55 ms
+				and flies for 1.5 seconds.</p></div>
+			<div class="member"><div class="sig">status_t GetPiece(int32 index, bigtime_t now, wave_piece* piece) const;</div>
+				<p>Every frame: the centre, the angle in degrees and the alpha of a piece. Draw the pieces that
+				are <code class="inline">flying</code> over the rest.</p></div>
 		</section>
 
 		<section class="entry" id="rumble-player">

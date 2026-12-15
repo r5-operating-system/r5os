@@ -216,6 +216,14 @@ BHighScoreView::CancelNameEntry()
 
 
 void
+BHighScoreView::FinishNameEntry()
+{
+	if (IsEnteringName())
+		_FinishEntry(true);
+}
+
+
+void
 BHighScoreView::AttachedToWindow()
 {
 	BView::AttachedToWindow();
