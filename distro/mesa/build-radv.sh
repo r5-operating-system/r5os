@@ -112,6 +112,10 @@ fi
 if ! grep -q 'r5_bo_cpu_map' "$MESA/src/amd/common/ac_linux_drm.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-bo-cpu-map.patch"
 fi
+# GPU performance round 1, D5: a RADV buffer keeps its first map.
+if ! grep -q 'r5_map' "$MESA/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-radv-map-keep.patch"
+fi
 if ! grep -q 'ac_sqtt_init already ran' "$MESA/src/amd/vulkan/tools/radv_sqtt.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-sqtt-mutex.patch"
 fi
@@ -127,6 +131,10 @@ if ! grep -q 'which is positive on Haiku' "$MESA/src/intel/common/i915/intel_gem
 fi
 if ! grep -q 'r5_bo_cpu_map' "$MESA/src/intel/vulkan/i915/anv_kmd_backend.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-bo-cpu-map.patch"
+fi
+# GPU performance round 1, D5: an ANV buffer keeps its first map.
+if ! grep -q 'r5_map' "$MESA/src/intel/vulkan/anv_private.h"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-map-keep.patch"
 fi
 if ! grep -q 'BFS has no sparse files' "$MESA/src/intel/vulkan/anv_allocator.c"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-state-table.patch"
