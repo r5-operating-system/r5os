@@ -77,8 +77,20 @@ limited() {
 	return $code
 }
 
+# The template as an absolute path, so the G1 and G3 scripts find it from
+# their own folders too.
+case "$GODOT" in
+/*) ;;
+*) GODOT="$(cd "$(dirname "$GODOT")" && pwd)/$(basename "$GODOT")" ;;
+esac
+
 say "godot-g7: start, about 10 minutes, no keys needed"
+say "godot-g7: template $GODOT"
+say "godot-g7: folders in $(cd "$HERE/.." && pwd): $(ls "$HERE/.." | tr '\n' ' ')"
 say "godot-g7: version $("$GODOT" --headless --version 2>&1 | tail -1)"
+for script in g1/run-g1.sh g3/run-g3.sh g5/g5_bench.gd; do
+	[ -f "$HERE/../$script" ] || say "godot-g7: missing $HERE/../$script"
+done
 gpu_icd=yes
 cpu_icd=yes
 if [ ! -f "$ICD/radeon_icd.json" ]; then
@@ -106,7 +118,9 @@ if [ "$gpu_icd" = yes ]; then
 			want="godot-g1: 3d method gl_compatibility driver opengl3 adapter .*zink.*RADV"
 		fi
 		limited "$LIMIT_G1" env GODOT="$GODOT" OUT="$OUT/g1-$renderer" GODOT_ARGS="$args" \
-			sh "$HERE/../g1/run-g1.sh" >"$txt" 2>&1
+			/bin/sh "$HERE/../g1/run-g1.sh" >"$txt" 2>&1
+		# Its exit code is that of its last line (a say), so only logged.
+		g1_code=$?
 		why=""
 		[ "$timeout" = 1 ] && why="$why, run-g1.sh stopped after $LIMIT_G1 s"
 		bad=$(grep -c "FAIL" "$txt")
@@ -119,9 +133,9 @@ if [ "$gpu_icd" = yes ]; then
 			say "godot-g7: g1 $renderer ok"
 		else
 			say "godot-g7: g1 $renderer FAIL (${why#, }; see g1-$renderer.txt)"
-			grep "FAIL\|timeout" "$txt" | head -10 | while IFS= read -r line; do
-				say "godot-g7: g1 $line"
-			done
+			# The end of run-g1.sh's output, so the syslog shows why.
+			say "godot-g7: g1 $renderer run-g1.sh exit $g1_code, its last lines:"
+			tail_log "$txt"
 			fail
 		fi
 		grep -h "godot-g1: [23]d method" "$txt" | while IFS= read -r line; do
@@ -224,10 +238,16 @@ fi
 # then records from the microphone. It runs before the search for a lost
 # device, so its log is searched too.
 say "godot-g7: sound: listen now, a tone plays"
-limited "$LIMIT_G3" env GODOT="$GODOT" OUT="$OUT/g3" sh "$HERE/../g3/run-g3.sh" >"$OUT/g3.txt" 2>&1
+limited "$LIMIT_G3" env GODOT="$GODOT" OUT="$OUT/g3" /bin/sh "$HERE/../g3/run-g3.sh" >"$OUT/g3.txt" 2>&1
+g3_code=$?
 grep "godot-g3:" "$OUT/g3.txt" | while IFS= read -r line; do
 	say "godot-g7: $line"
 done
+if ! grep -q "godot-g3: exit" "$OUT/g3.txt"; then
+	# run-g3.sh did not get to its end: show why.
+	say "godot-g7: sound run-g3.sh exit $g3_code without its end line"
+	tail_log "$OUT/g3.txt"
+fi
 # Whether a microphone works depends on the machine's sound driver, and the
 # tone is judged by ear, so only a hang counts.
 if [ "$timeout" = 1 ] || grep -q "godot-g3: timeout" "$OUT/g3.txt"; then
