@@ -37,6 +37,8 @@
 #include "HFPGateway.h"
 #include "LEManager.h"
 #include "PairingNotice.h"
+#include "SDPRecords.h"
+#include <PowerRoster.h>
 
 // Write Inquiry Mode (Core 5.4, Vol 4, Part E, 7.3.50).
 static const uint16 kOpWriteInquiryMode = 0x0c45;
@@ -45,6 +47,9 @@ static const uint16 kOpWriteDefaultLinkPolicy = 0x080f;
 // Write Connection Accept Timeout (7.3.14), already a status-only answer.
 static const uint16 kOpWriteAcceptTimeout
 	= PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_CA_TIMEOUT);
+// Write Class of Device (7.3.26), also a status-only answer.
+static const uint16 kOpWriteClassOfDevice
+	= PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_CLASS_OF_DEV);
 // SPDX-SnippetEnd
 
 
@@ -1427,12 +1432,16 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 			}
 			if (request->HasBool("r5_setup")
 				&& ((uint16)opcodeExpected == kOpWriteDefaultLinkPolicy
-					|| (uint16)opcodeExpected == kOpWriteAcceptTimeout)) {
+					|| (uint16)opcodeExpected == kOpWriteAcceptTimeout
+					|| (uint16)opcodeExpected == kOpWriteClassOfDevice)) {
+				const char* what = "class of device";
+				if ((uint16)opcodeExpected == kOpWriteDefaultLinkPolicy)
+					what = "default link policy";
+				else if ((uint16)opcodeExpected == kOpWriteAcceptTimeout)
+					what = "connection accept timeout";
 				syslog(*(uint8*)(event + 1) == BT_OK ? LOG_INFO : LOG_WARNING,
 					"bluetooth_server: hci%" B_PRId32 " %s (%#x)", GetID(),
-					(uint16)opcodeExpected == kOpWriteDefaultLinkPolicy
-						? "default link policy" : "connection accept timeout",
-					*(uint8*)(event + 1));
+					what, *(uint8*)(event + 1));
 			}
 			if (request->HasBool("r5_setup"))
 				delete request;
@@ -1484,6 +1493,7 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 			_ReadScanState(true);
 			// What Linux writes at every setup and R5 did not (#5549).
 			_WriteLinkSettings();
+			_WriteClassOfDevice();
 
 			// Names and signal strength in the scan's answers: Extended
 			// Inquiry Result where the controller has it (LMP feature
@@ -3320,6 +3330,78 @@ LocalDeviceImpl::_WriteLinkSettings()
 		(uint8)(timeout >> 8) };
 	_IssueSetupCommand(acceptTimeout, sizeof(acceptTimeout),
 		kOpWriteAcceptTimeout);
+}
+
+
+void
+LocalDeviceImpl::_WriteClassOfDevice()
+{
+	// bluetooth_server has BlueZ's role. BlueZ takes the major and minor
+	// class from the chassis: systemd-hostnamed names it from the SMBIOS
+	// type (fallback_chassis_by_dmi(), src/hostname/hostnamed.c 611-674),
+	// and the hostname plugin's chassis_table (plugins/hostname.c 111-121)
+	// gives desktop 1/1, server 1/2, laptop 1/3, handset 1/4, tablet 1/7.
+	// A chassis that table does not list (convertible, embedded) or no
+	// chassis at all keeps Miscellaneous 0/0: update_class() (101-109)
+	// writes nothing, and the default Class in main.conf is 0
+	// (src/main.c 1497). btd_adapter_set_class() and set_dev_class()
+	// (src/adapter.c 496-548) pass the minor shifted by two. The service
+	// class bits come from the SDP records (get_uuid_mask(), adapter.c
+	// 1335-1386, r5sdp::service_classes()), and Linux writes
+	// {minor, major, services} (hci_update_class_sync(),
+	// net/bluetooth/hci_sync.c 971-998). After a reset the radio has 0.
+	uint8 chassis = 0;
+	const status_t chassisStatus = r5_get_chassis_type(&chassis);
+	uint8 major = 0x00;
+	uint8 minor = 0x00;
+	if (chassisStatus == B_OK) {
+		switch (chassis) {
+			case B_CHASSIS_DESKTOP:
+			case B_CHASSIS_LOW_PROFILE_DESKTOP:
+			case B_CHASSIS_MINI_TOWER:
+			case B_CHASSIS_TOWER:
+			case B_CHASSIS_ALL_IN_ONE:
+			case B_CHASSIS_MINI_PC:
+			case B_CHASSIS_STICK_PC:
+				major = 0x01;
+				minor = 0x01;
+				break;
+			case B_CHASSIS_PORTABLE:
+			case B_CHASSIS_LAPTOP:
+			case B_CHASSIS_NOTEBOOK:
+			case B_CHASSIS_SUB_NOTEBOOK:
+				major = 0x01;
+				minor = 0x03;
+				break;
+			case B_CHASSIS_HAND_HELD:
+				major = 0x01;
+				minor = 0x04;
+				break;
+			case B_CHASSIS_MAIN_SERVER:
+			case B_CHASSIS_BLADE:
+			case B_CHASSIS_BLADE_ENCLOSURE:
+				major = 0x01;
+				minor = 0x02;
+				break;
+			case B_CHASSIS_TABLET:
+				major = 0x01;
+				minor = 0x07;
+				break;
+			default:
+				break;
+		}
+	}
+	const uint8 services = r5sdp::service_classes();
+	uint8 command[6] = { (uint8)kOpWriteClassOfDevice,
+		(uint8)(kOpWriteClassOfDevice >> 8), 3, (uint8)(minor << 2), major,
+		services };
+	_IssueSetupCommand(command, sizeof(command), kOpWriteClassOfDevice);
+	syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " class of device"
+		" 0x%06x (chassis %#x%s, major %u, minor %u, services %#x)", GetID(),
+		(unsigned)((uint32)services << 16 | (uint32)major << 8
+			| (uint32)(minor << 2)),
+		chassisStatus == B_OK ? chassis : 0,
+		chassisStatus == B_OK ? "" : " not known", major, minor, services);
 }
 
 

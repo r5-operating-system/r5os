@@ -72,6 +72,58 @@ static const Record kRecords[] = {
 };
 static const int kRecordCount = sizeof(kRecords) / sizeof(kRecords[0]);
 
+// The Class of Device's service class bits (Assigned Numbers, 2.8.1, bits
+// 16 to 23, as one byte) of these records, as BlueZ adds them: each
+// record's first service class through get_uuid_mask() (src/adapter.c),
+// ORed (get_service_classes() in Linux's net/bluetooth/hci_sync.c).
+static inline uint8_t
+uuid_service_class(uint16_t uuid)
+{
+	switch (uuid) {
+		case 0x1103:	// Dial-up Networking
+		case 0x1128:	// Common ISDN Access
+			return 0x42;	// Telephony, Networking
+		case 0x1104:	// IrMC Sync
+		case 0x1105:	// OBEX Object Push
+		case 0x1106:	// OBEX File Transfer
+		case 0x1107:	// IrMC Sync Command
+		case 0x112f:	// Phonebook Access Server
+			return 0x10;	// Object Transfer
+		case 0x1108:	// Headset
+		case 0x111e:	// Handsfree
+			return 0x20;	// Audio
+		case 0x1109:	// Cordless Telephony
+		case 0x1110:	// Intercom
+		case 0x1111:	// Fax
+		case 0x112d:	// SIM Access
+		case 0x111f:	// Handsfree Audio Gateway
+			return 0x40;	// Telephony
+		case 0x110a:	// Audio Source
+		case 0x1303:	// Video Source
+			return 0x08;	// Capturing
+		case 0x1304:	// Video Sink
+			return 0x04;	// Rendering
+		case 0x110b:	// Audio Sink
+			return 0x24;	// Audio, Rendering
+		case 0x1115:	// PANU
+		case 0x1116:	// NAP
+		case 0x1117:	// GN
+			return 0x02;	// Networking
+		default:
+			return 0;
+	}
+}
+
+
+static inline uint8_t
+service_classes()
+{
+	uint8_t classes = 0;
+	for (int i = 0; i < kRecordCount; i++)
+		classes |= uuid_service_class(kRecords[i].classes[0]);
+	return classes;
+}
+
 static const uint16_t kUUIDL2CAP = 0x0100;
 static const uint16_t kUUIDPublicBrowse = 0x1002;
 

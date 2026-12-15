@@ -28,6 +28,11 @@
 #include <string.h>
 
 #include <cpufreq.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <drivers/smbios.h>
+// SPDX-SnippetEnd
 #include <cpuidle.h>
 
 #include <boot/kernel_args.h>
@@ -528,6 +533,30 @@ _user_r5_get_power_info(r5_power_info* userInfo, size_t size)
 		// R5_POWER_F_SLEEP_WORKS stays off until step 4
 
 	return user_memcpy(userInfo, &info, info.size);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int32
+_user_r5_get_chassis_type(void)
+{
+	// The System Enclosure's type from the smbios module (x86 only), read
+	// once; 0 is "the firmware does not say". No user memory is touched.
+	static int32 sChassisType = -1;
+	int32 type = atomic_get(&sChassisType);
+	if (type < 0) {
+		type = 0;
+		smbios_module_info* smbios;
+		if (get_module(SMBIOS_MODULE_NAME, (module_info**)&smbios) == B_OK) {
+			type = smbios->chassis_type();
+			put_module(SMBIOS_MODULE_NAME);
+		}
+		atomic_set(&sChassisType, type);
+	}
+	return type != 0 ? type : B_NOT_SUPPORTED;
 }
 // SPDX-SnippetEnd
 

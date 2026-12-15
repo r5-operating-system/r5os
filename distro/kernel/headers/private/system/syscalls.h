@@ -697,6 +697,14 @@ extern status_t		_kern_r5_futex_wait(int32* address, int32 value,
 extern int32		_kern_r5_futex_wake(int32* address, int32 count,
 						uint32 flags);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: the chassis type (r5_get_chassis_type() in <PowerRoster.h>,
+// docs/LIBR5.md, "Power Kit"). At the end of the table, so the syscall
+// numbers already in use do not move.
+extern int32		_kern_r5_get_chassis_type(void);
+// SPDX-SnippetEnd
 
 
 // The end mark for gensyscallinfos.
