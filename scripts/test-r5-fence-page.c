@@ -38,6 +38,7 @@
 	__FILE__, __LINE__, #x); exit(1); } } while (0)
 
 extern unsigned long r5_host_fence_fast;
+extern unsigned long r5_host_fence_slow;
 extern int r5_host_gpu_debug;
 extern int r5_host_gpu_trace;
 
@@ -600,9 +601,11 @@ test_seqlock(void)
 	 * seqlock it is a retry, or the kernel call (which sees point ==
 	 * submitted here). */
 	CHECK(gTorn == 0);
+	/* Round 1, D7: 32 tries with a pause; r5_host_fence_slow counts the
+	 * snapshots that gave up. */
 	printf("ok seqlock %lu reads under a writer, 0 torn, %lu went to the "
-		"kernel after %d tries\n", gReads, gIoctlWaits - ioctlsBefore,
-		4);
+		"kernel after 32 tries (%lu gave up)\n", gReads,
+		gIoctlWaits - ioctlsBefore, r5_host_fence_slow);
 }
 
 

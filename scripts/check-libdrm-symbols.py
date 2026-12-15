@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
 """Compare undefined libdrm symbols in a Mesa binary with the R5 libdrm exports."""
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path("/home/nickr/r5os")
+# The folders, as in distro/mesa/r5-build-paths.sh.
+SYSROOT = Path(os.environ.get("R5_SYSROOT", "/home/nickr/r5os/r5-sysroot"))
+BUILD = (Path(os.environ.get("R5_MESA_BUILD", "/home/nickr/r5os/mesa-build"))
+    / "mesa-26.3.2/build-radv")
 LIBS = [
-    ROOT / "r5-sysroot/lib/libdrm.so.2",
-    ROOT / "r5-sysroot/lib/libdrm_amdgpu.so.1",
+    SYSROOT / "lib/libdrm.so.2",
+    SYSROOT / "lib/libdrm_amdgpu.so.1",
 ]
 BINARIES = [
-    ROOT / "mesa-build/mesa-26.3.2/build-radv/src/amd/vulkan/libvulkan_radeon.so",
-    ROOT / "mesa-build/mesa-26.3.2/build-radv/src/gallium/targets/lavapipe/libvulkan_lvp.so",
+    BUILD / "src/amd/vulkan/libvulkan_radeon.so",
+    BUILD / "src/gallium/targets/lavapipe/libvulkan_lvp.so",
     # ANV (Intel, step I3b of docs/design/INTEL-GPU-PLAN.md). It has no
     # libdrm library of its own: every i915 request goes through drmIoctl.
-    ROOT / "mesa-build/mesa-26.3.2/build-radv/src/intel/vulkan/libvulkan_intel.so",
+    BUILD / "src/intel/vulkan/libvulkan_intel.so",
 ]
 
 # The R5 calls of the R5 DRM library (r5_translate.h, docs/LIBR5.md "The R5

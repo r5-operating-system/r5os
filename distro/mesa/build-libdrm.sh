@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 #
 # Cross build of the R5 libdrm 2.4.134 (the R5 DRM library, #5248) into
-# /home/nickr/r5os/r5-sysroot, where build-radv.sh and
+# /home/nickr/r5os/r5-sysroot (R5_SYSROOT), where build-radv.sh and
 # scripts/build-gpu-packages.py take it. Run it before build-radv.sh whenever
 # distro/graphics/libdrm-r5 or the R5 GPU interface header changed.
 #
@@ -14,18 +14,20 @@
 # 13 Dec 2026 plus a release build type (-O2, NDEBUG; libdrm -3, GPU
 # performance audit round 1, finding D1: without it meson's default is a
 # debug build at -O0 with asserts), ninja install. It then checks that the library has the Intel
-# front end (I3a). Takes the same build lock as build-radv.sh.
+# front end (I3a). Takes the same build lock as build-radv.sh, unless
+# R5_BUILD_LOCK=none (an own folder; the paths: r5-build-paths.sh).
 set -e
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 LIBDRM_VERSION=2.4.134
 LIBDRM_SHA256=ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95
-SRC_DIR=/home/nickr/r5os/src-third
+. "$ROOT/distro/mesa/r5-build-paths.sh"
+SRC_DIR=$R5_SRC_THIRD
 SRC=$SRC_DIR/libdrm-$LIBDRM_VERSION
-SYSROOT=/home/nickr/r5os/r5-sysroot
-MESON="python3 /home/nickr/r5os/mesa-build/meson-1.7.0/meson.py"
-export PATH=/home/nickr/r5os/mesa-build:/home/nickr/r5os/mesa-build/bin:/usr/bin:/bin
+SYSROOT=$R5_SYSROOT
+MESON="python3 $R5_MESA_TOOLS/meson-1.7.0/meson.py"
+export PATH=$R5_MESA_TOOLS:$R5_MESA_TOOLS/bin:/usr/bin:/bin
 
-if [ "${R5_BUILD_LOCK_HELD:-}" != 1 ]; then
+if [ "${R5_BUILD_LOCK:-}" != none ] && [ "${R5_BUILD_LOCK_HELD:-}" != 1 ]; then
 	R5_BUILD_LOCK_FILE=${R5_BUILD_LOCK_FILE:-/home/nickr/r5os/.r5-build.lock}
 	exec 9>>"$R5_BUILD_LOCK_FILE"
 	if ! flock -n 9; then
@@ -58,10 +60,15 @@ echo "$LIBDRM_SHA256  $tarball" | sha256sum -c -
 rm -rf "$SRC_DIR/libdrm-$LIBDRM_VERSION"
 tar -xf "$tarball" -C "$SRC_DIR"
 python3 "$ROOT/distro/graphics/libdrm-r5/haiku.py" "$SRC"
+r5_machine_file "$ROOT/distro/mesa/haiku-cross.txt" "$SRC/haiku-cross.txt"
+# The cross file forces r5/haiku_ioc.h; it and sys/sysmacros.h come from
+# distro/mesa/compat (COMPAT.md), so a new R5_SYSROOT has them too.
+mkdir -p "$SYSROOT/include"
+cp -R "$ROOT/distro/mesa/compat/include/." "$SYSROOT/include/"
 
 cd "$SRC"
 $MESON setup build-r5 \
-	--cross-file="$ROOT/distro/mesa/haiku-cross.txt" \
+	--cross-file="$SRC/haiku-cross.txt" \
 	-Damdgpu=enabled -Dintel=disabled -Dradeon=disabled -Dnouveau=disabled \
 	-Dvmwgfx=disabled -Dtests=false -Dman-pages=disabled -Dvalgrind=disabled \
 	-Dcairo-tests=disabled -Dbuildtype=release -Db_ndebug=true \
