@@ -54,6 +54,17 @@ static const uint16 kConnTimeout = 0x002a;
 static const uint16 kScanInterval = 0x0060;
 static const uint16 kScanWindow = 0x0030;
 static const uint16 kConnectScanWindow = 0x0060;
+// A paired device that is away comes back as with Linux: a passive scan
+// on the accept list at kScanInterval and kScanWindow (le_scan_interval
+// and le_scan_window, DISCOV_LE_SCAN_INT_FAST and _WIN_FAST in
+// include/net/bluetooth/hci_core.h; hci_passive_scan_sync() in
+// net/bluetooth/hci_sync.c), and a connection only once that device
+// advertises connectably (check_pending_le_conn() in hci_event.c), at
+// kScanInterval and kConnectScanWindow (DISCOV_LE_SCAN_INT_CONN and
+// _WIN_CONN), given up after HCI_LE_CONN_TIMEOUT, 20 s
+// (def_le_autoconnect_timeout). R5 used to keep a connection to the whole
+// accept list open at a 100 % window for as long as a device was away.
+static const bigtime_t kAutoConnectTimeout = 20000000;
 // How often a pairing connect is tried again after "Connection Failed to
 // be Established" (0x3E), which a device that is busy can cause.
 // None since the review of boot 3: one try, one line in the log.
@@ -77,7 +88,7 @@ LEManager::LEManager(LocalDeviceImpl* device)
 	fPrivacy(false),
 	fPending(0),
 	fScanning(false),
-	fScanOn(false),
+	fScanMode(kScanOff),
 	fInitiating(kIdle),
 	fWantDirect(false),
 	fDirectType(R5_BDADDR_LE_PUBLIC),
@@ -91,6 +102,7 @@ LEManager::LEManager(LocalDeviceImpl* device)
 	memset(&fLocalAddress, 0, sizeof(fLocalAddress));
 	memset(&fDirectAddress, 0, sizeof(fDirectAddress));
 	fDirectStarted = 0;
+	fAutoStarted = 0;
 	scan_log_reset(&fScanLog);
 	_LoadBonds();
 
@@ -144,7 +156,7 @@ LEManager::Setup(const uint8 lmpFeatures[8])
 	fQueue.clear();
 	fPending = 0;
 	fReady = false;
-	fScanOn = false;
+	fScanMode = kScanOff;
 	fInitiating = kIdle;
 	memcpy(fLMPFeatures, lmpFeatures, sizeof(fLMPFeatures));
 
@@ -222,8 +234,6 @@ LEManager::_SetupStep(int step)
 	_ResolvingListSetup();
 	_AcceptListSetup();
 	fReady = true;
-	if (fScanning)
-		_SetScan(true);
 	_Connect();
 }
 
@@ -437,6 +447,7 @@ LEManager::_CommandDone(uint16 opcode, uint8 status, const uint8* data,
 					_DirectResult(false);
 				}
 				fInitiating = kIdle;
+				_UpdateScan();
 			}
 			break;
 
@@ -646,6 +657,11 @@ LEManager::_AdvertisingReport(const uint8* data, size_t size, bool extended)
 		const uint32 classOfDevice = le_ad_class_of_device(&info);
 		if (classOfDevice != 0)
 			seen->classOfDevice = classOfDevice;
+
+		// ADV_IND or ADV_DIRECT_IND (an extended report's connectable
+		// bit), not a scan response: as check_pending_le_conn().
+		if (report.connectable && !report.scan_response)
+			_ConnectToAdvertiser(address, report.address_type);
 
 		// The scan list shows a device that can be connected to and has a
 		// name, at most once a second.
@@ -932,7 +948,7 @@ LEManager::StartScan(const BMessenger& target)
 	scan_log_reset(&fScanLog);
 	for (size_t i = 0; i < fSeen.size(); i++)
 		fSeen[i]->lastSent = 0;
-	_SetScan(true);
+	_UpdateScan();
 }
 
 
@@ -948,57 +964,122 @@ LEManager::StopScan()
 	}
 	fScanning = false;
 	fScanTarget = BMessenger();
-	_SetScan(false);
+	_UpdateScan();
 }
 
 
 void
-LEManager::_SetScan(bool enable)
+LEManager::_UpdateScan()
 {
-	if (enable && (!fReady || !fRadioEnabled))
-		return;
-	// While audio streams, a scan would take the radio's time from it; the
-	// scan comes back with AudioChanged(false). AudioStreaming() also ends
-	// when the audio team is gone without saying so.
-	if (enable && ((BluetoothServer*)be_app)->AudioStreaming())
-		return;
-	if (enable == fScanOn)
-		return;
-	fScanOn = enable;
+	int mode = kScanOff;
+	if (fReady && fRadioEnabled) {
+		// While audio streams, the person's scan would take the radio's
+		// time from it; it comes back with AudioChanged(false).
+		// AudioStreaming() also ends when the audio team is gone without
+		// saying so. Linux has no such pause, and the background scan
+		// does not take it either.
+		if (fScanning && !((BluetoothServer*)be_app)->AudioStreaming())
+			mode = kScanActive;
+		else if (fInitiating == kIdle && !fWantDirect && _BondAway())
+			mode = kScanPassive;
+	}
+	_ApplyScan(mode);
+}
 
-	if (fExtended) {
-		if (enable) {
-			// Own address public, accept all, 1M PHY: active, interval,
-			// window.
-			uint8 parameters[3 + 5];
-			parameters[0] = 0x00;
-			parameters[1] = 0x00;
-			parameters[2] = 0x01;
-			parameters[3] = 0x01;
-			le_put16(parameters + 4, kScanInterval);
-			le_put16(parameters + 6, kScanWindow);
-			_Issue(kOpLESetExtScanParameters, parameters, sizeof(parameters));
+
+void
+LEManager::_ApplyScan(int mode)
+{
+	if (mode == fScanMode)
+		return;
+
+	// Parameters cannot change while a scan runs (7.8.10, 7.8.64): off
+	// first.
+	if (fScanMode != kScanOff) {
+		const bool wasActive = fScanMode == kScanActive;
+		if (fExtended) {
+			const uint8 command[6] = { 0, 0, 0, 0, 0, 0 };
+			_Issue(kOpLESetExtScanEnable, command, sizeof(command));
+		} else {
+			const uint8 command[2] = { 0, 0 };
+			_Issue(kOpLESetScanEnable, command, sizeof(command));
 		}
-		// Enable, no duplicate filter (names come in scan responses),
-		// no duration or period.
-		const uint8 command[6] = { (uint8)(enable ? 1 : 0), 0, 0, 0, 0, 0 };
+		fScanMode = kScanOff;
+		syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " le %s off",
+			fDevice->GetID(), wasActive ? "scan" : "background scan");
+	}
+	if (mode == kScanOff)
+		return;
+
+	// The person's scan: active, every device, no duplicate filter (names
+	// come in scan responses). The background scan: passive, the accept
+	// list (filter policy 0x01), duplicates filtered, as
+	// hci_passive_scan_sync(). Own address public in both.
+	const bool active = mode == kScanActive;
+	const uint8 scanType = active ? 0x01 : 0x00;
+	const uint8 filterPolicy = active ? 0x00 : 0x01;
+	const uint8 filterDuplicates = active ? 0x00 : 0x01;
+	if (fExtended) {
+		// Own address, filter policy, PHYs (1M), then for 1M: type,
+		// interval, window.
+		uint8 parameters[3 + 5];
+		parameters[0] = 0x00;
+		parameters[1] = filterPolicy;
+		parameters[2] = 0x01;
+		parameters[3] = scanType;
+		le_put16(parameters + 4, kScanInterval);
+		le_put16(parameters + 6, kScanWindow);
+		_Issue(kOpLESetExtScanParameters, parameters, sizeof(parameters));
+		// Enable, duplicate filter, no duration or period.
+		const uint8 command[6] = { 1, filterDuplicates, 0, 0, 0, 0 };
 		_Issue(kOpLESetExtScanEnable, command, sizeof(command));
 	} else {
-		if (enable) {
-			// Active, interval, window, own address public, accept all.
-			uint8 parameters[7];
-			parameters[0] = 0x01;
-			le_put16(parameters + 1, kScanInterval);
-			le_put16(parameters + 3, kScanWindow);
-			parameters[5] = 0x00;
-			parameters[6] = 0x00;
-			_Issue(kOpLESetScanParameters, parameters, sizeof(parameters));
-		}
-		const uint8 command[2] = { (uint8)(enable ? 1 : 0), 0 };
+		// Type, interval, window, own address, filter policy.
+		uint8 parameters[7];
+		parameters[0] = scanType;
+		le_put16(parameters + 1, kScanInterval);
+		le_put16(parameters + 3, kScanWindow);
+		parameters[5] = 0x00;
+		parameters[6] = filterPolicy;
+		_Issue(kOpLESetScanParameters, parameters, sizeof(parameters));
+		const uint8 command[2] = { 1, filterDuplicates };
 		_Issue(kOpLESetScanEnable, command, sizeof(command));
 	}
-	syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " le scan %s",
-		fDevice->GetID(), enable ? "on" : "off");
+	fScanMode = mode;
+	syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " le %s on",
+		fDevice->GetID(), active ? "scan" : "background scan (a paired device"
+			" is away)");
+}
+
+
+//!	A paired device without a link.
+bool
+LEManager::_BondAway()
+{
+	for (size_t i = 0; i < fBonds.size(); i++) {
+		if (_FindLink(fBonds[i]->address) == NULL)
+			return true;
+	}
+	return false;
+}
+
+
+void
+LEManager::_ConnectToAdvertiser(const bdaddr_t& address, uint8 hciAddressType)
+{
+	if (!fReady || !fRadioEnabled || fInitiating != kIdle || fWantDirect)
+		return;
+	if (_FindBond(address) == NULL || _FindLink(address) != NULL)
+		return;
+	// The scan stops before the connection starts, as
+	// hci_le_create_conn_sync() does; the person's scan keeps running, as
+	// it did beside R5's connections before.
+	fInitiating = kAuto;
+	fAutoStarted = system_time();
+	_UpdateScan();
+	syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " le a paired device"
+		" advertises", fDevice->GetID());
+	_CreateConnection(&address, hciAddressType);
 }
 
 
@@ -1108,10 +1189,8 @@ void
 LEManager::AudioChanged(bool streaming)
 {
 	BAutolock _(fLock);
-	if (streaming)
-		_SetScan(false);
-	else if (fScanning)
-		_SetScan(true);
+	(void)streaming;
+	_UpdateScan();
 }
 
 
@@ -1121,12 +1200,10 @@ LEManager::RadioChanged(bool enabled)
 	BAutolock _(fLock);
 	fRadioEnabled = enabled;
 	if (enabled) {
-		if (fScanning)
-			_SetScan(true);
 		_Connect();
 		return;
 	}
-	_SetScan(false);
+	_UpdateScan();
 	fWantDirect = false;
 	if (fInitiating == kAuto || fInitiating == kDirect)
 		_CancelConnection();
@@ -1146,35 +1223,24 @@ LEManager::_Connect()
 	if (fAcceptListDirty) {
 		fAcceptListDirty = false;
 		// The controller refuses the resolving list while it scans
-		// (7.8.38, 7.8.44, 0x0C): a scan pauses around the rewrite.
-		const bool resume = fPrivacy && fScanOn;
-		if (resume)
-			_SetScan(false);
+		// (7.8.38, 7.8.44, 0x0C), and the accept list while a scan uses
+		// it (7.8.16): the scan pauses around the rewrite.
+		_ApplyScan(kScanOff);
 		_ResolvingListSetup();
 		_AcceptListSetup();
-		if (resume)
-			_SetScan(true);
 	}
 
 	if (fWantDirect) {
 		fInitiating = kDirect;
 		fDirectStarted = system_time();
+		_UpdateScan();
 		_CreateConnection(&fDirectAddress, fDirectType);
 		return;
 	}
 
 	// A paired device that is not connected comes back by itself: the
-	// controller connects to any device on the accept list that
-	// advertises.
-	bool wanted = false;
-	for (size_t i = 0; i < fBonds.size() && !wanted; i++) {
-		if (_FindLink(fBonds[i]->address) == NULL)
-			wanted = true;
-	}
-	if (!wanted)
-		return;
-	fInitiating = kAuto;
-	_CreateConnection(NULL, 0);
+	// background scan hears it advertise (_ConnectToAdvertiser()).
+	_UpdateScan();
 }
 
 
@@ -1237,7 +1303,8 @@ LEManager::_CreateConnection(const bdaddr_t* address, uint8 addressType)
 		_Issue(kOpLECreateConnection, command, sizeof(command));
 	}
 	syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " le connect started"
-		" (%s)", fDevice->GetID(), address != NULL ? "pairing" : "paired devices");
+		" (%s)", fDevice->GetID(), fInitiating == kDirect ? "pairing"
+			: "a paired device");
 }
 
 
@@ -1793,6 +1860,16 @@ LEManager::_Pulse()
 			" le pairing connect timed out", fDevice->GetID());
 		fWantDirect = false;
 		_DirectResult(false);
+		_CancelConnection();
+	}
+
+	// A paired device that advertised and then did not answer: back to
+	// the background scan, as Linux after def_le_autoconnect_timeout.
+	if (fInitiating == kAuto && fAutoStarted != 0
+		&& now - fAutoStarted > kAutoConnectTimeout) {
+		syslog(LOG_NOTICE, "bluetooth_server: hci%" B_PRId32
+			" le connect to a paired device timed out", fDevice->GetID());
+		fAutoStarted = 0;
 		_CancelConnection();
 	}
 
