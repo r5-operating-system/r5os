@@ -1,0 +1,333 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Compile check (docs/design/CI-COMPILE.md): GitHub compiles the jam
+# targets a pull request changes, for x86_64, so a session does not need
+# the shared WSL tree to know that its change builds. No image, no QEMU, no
+# package upload.
+#
+# - compile-plan.py maps the changed files to the jam targets that build
+#   them (a Tracker file builds libtracker.so, a Terminal file Terminal). A
+#   change it cannot map (a public header, a build rule, an apply script)
+#   builds the broad set: haiku.hpkg and haiku_loader.hpkg. A pull request
+#   with nothing that is compiled (documentation, tracker, CHANGELOG) stops
+#   after the plan, in seconds, and passes.
+# - Speed comes from three caches: the cross compiler and jam (built once
+#   per buildtools commit, about 10 minutes), the downloaded packages, and
+#   ccache (every compile runs through it; content-hashed, so a fresh
+#   checkout's new file times do not matter).
+# - Caches saved by a pull request are visible only to that pull request.
+#   The runs on main compile the broad set and keep main's caches, which
+#   every pull request reads; a pull request saves only the ccache entries
+#   main did not have.
+#
+# pull_request, not pull_request_target: read-only token, no secrets, also
+# for a pull request from a fork. Not a required check (owner decides).
+
+name: compile check
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  # GitHub drops a cache after 7 days without use; main is busy enough, this
+  # is the fallback.
+  schedule:
+    - cron: "41 2 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: compile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Haiku's buildtools at the commit the WSL tree's cross compiler came
+  # from: binutils 2.46.1, gcc 13.3.0 (docs/design/CI-COMPILE.md).
+  BUILDTOOLS_COMMIT: 33d46bf5c300bd34cd07c596431e4545c754ac03
+
+jobs:
+  compile:
+    name: compile (x86_64)
+    runs-on: ubuntu-24.04
+    # A cold run (no caches at all) builds the cross compiler and the broad
+    # set; a warm one takes minutes.
+    timeout-minutes: 340
+    env:
+      # Outside the checkout, at the same path in every run (ccache and the
+      # cache action want it so); the cache action takes no "..".
+      TC: /home/runner/r5-toolchain
+      CCACHE_DIR: /home/runner/r5-ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros
+      CCACHE_NOHASHDIR: "1"
+      CCACHE_MAXSIZE: 5G
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      # Only the plan's own files first: a pull request that changes nothing
+      # that is compiled is done after the next step.
+      - name: Check out the compile check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          start=$(date +%s)
+          echo "start=$start" >> "$GITHUB_OUTPUT"
+          # ccache knows the compiler by its buildtools commit (no hashing
+          # of gcc on every call).
+          echo "CCACHE_COMPILERCHECK=string:$BUILDTOOLS_COMMIT" >> "$GITHUB_ENV"
+          changed="$RUNNER_TEMP/changed.txt"
+          if [[ -n "$PR_NUMBER" ]]; then
+            gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
+              --jq '.[] | .filename, (.previous_filename // empty)' > "$changed"
+            # The API lists at most 3000 files: build the broad set.
+            if [[ $(wc -l < "$changed") -ge 3000 ]]; then
+              echo "haiku/build/jam/BuildSetup" >> "$changed"
+            fi
+            kind=$(python3 scripts/ci/compile-plan.py classify "$changed")
+          else
+            # main: the broad set, which keeps main's caches warm.
+            echo "haiku/build/jam/BuildSetup" > "$changed"
+            kind=build
+          fi
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "changed files: $(wc -l < "$changed"), plan: $kind"
+          if [[ "$kind" == skip ]]; then
+            echo "Nothing in this pull request is compiled (no source, header or build rule); the check passes without a build." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Free disk space
+        if: steps.plan.outputs.kind != 'skip'
+        run: |
+          df -h / | tail -1
+          # In the background: it takes a minute and nothing below needs it
+          # until the compile has filled the disk.
+          nohup sudo rm -rf /usr/local/lib/android /usr/share/dotnet \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            >/dev/null 2>&1 &
+
+      - name: Check out the source tree
+        if: steps.plan.outputs.kind != 'skip'
+        run: |
+          # Everything jam and the apply read (the apply copies the R5Book
+          # and icons from docs/, haiku.hpkg takes haiku/docs/apps); not
+          # generated/.
+          git sparse-checkout set --no-cone '/*' '!/*/' '/haiku/' \
+            '/distro/' '/scripts/' '/docs/' '/LICENSES/'
+          echo "files on disk: $(git ls-files -t | grep -vc '^S')"
+          # On the WSL tree (/mnt/c) every file can be run; here only those
+          # git has as executable. The scripts call each other directly.
+          find scripts -maxdepth 1 \( -name '*.sh' -o -name '*.py' \) -exec chmod +x {} +
+
+      - name: Install the build tools
+        if: steps.plan.outputs.kind != 'skip'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ccache nasm bc \
+            autoconf automake libtool texinfo flex bison gawk zlib1g-dev \
+            libzstd-dev libgmp-dev libmpfr-dev libmpc-dev
+          # apply-overlay.sh checks the artwork with this exact Pillow
+          # (scripts/generate-r5-artwork.py).
+          python3 -m pip install -q --user --break-system-packages pillow==13.0.0
+          ccache --version | head -1
+
+      - name: Restore the cross compiler
+        id: toolchain
+        if: steps.plan.outputs.kind != 'skip'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.TC }}
+          key: r5-toolchain-x86_64-${{ env.BUILDTOOLS_COMMIT }}-${{ hashFiles('haiku/build/scripts/build_cross_tools_gcc4') }}-ubuntu-24.04
+
+      - name: Build the cross compiler (only when not cached)
+        id: toolchain-build
+        if: steps.plan.outputs.kind != 'skip' && steps.toolchain.outputs.cache-hit != 'true'
+        run: scripts/ci/build-toolchain.sh . "$BUILDTOOLS_COMMIT" "$TC"
+
+      # Saved at once, so a built compiler is kept even when the compile
+      # below fails.
+      - name: Save the cross compiler
+        if: steps.toolchain-build.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.TC }}
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+
+      - name: Restore the downloaded packages
+        id: downloads
+        if: steps.plan.outputs.kind != 'skip'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            haiku/generated.x86_64/download
+            ~/r5os/package-cache
+          key: r5-download-x86_64-${{ hashFiles('haiku/build/jam/repositories/HaikuPorts/x86_64', 'distro/packages/packages.sha256', 'scripts/pin-mesa-packages.sh', 'scripts/pin-haikuports-list.sh') }}
+          restore-keys: r5-download-x86_64-
+
+      # AMD Display Core from the Linux stable tree, which apply-display.py
+      # copies (distro/display/amd/fetch-dc.sh; R5 keeps no copy of it).
+      - name: Restore AMD Display Core
+        id: dc
+        if: steps.plan.outputs.kind != 'skip'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/src/linux-7.2.11
+          key: r5-linux-dc-${{ hashFiles('distro/display/amd/fetch-dc.sh') }}
+
+      - name: Fetch AMD Display Core (only when not cached)
+        id: dc-fetch
+        if: steps.plan.outputs.kind != 'skip' && steps.dc.outputs.cache-hit != 'true'
+        run: bash distro/display/amd/fetch-dc.sh
+
+      - name: Save AMD Display Core
+        if: steps.dc-fetch.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/src/linux-7.2.11
+          key: ${{ steps.dc.outputs.cache-primary-key }}
+
+      - name: Restore main's ccache
+        id: ccache-main
+        if: steps.plan.outputs.kind != 'skip'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: r5-ccache-x86_64-main-${{ github.sha }}
+          restore-keys: r5-ccache-x86_64-main-
+
+      - name: Mark main's ccache entries
+        if: steps.plan.outputs.kind != 'skip' && github.event_name == 'pull_request'
+        run: scripts/ci/ccache-delta.sh mark "$CCACHE_DIR" "$RUNNER_TEMP/ccache-main.list"
+
+      - name: Restore this pull request's ccache entries
+        id: ccache-pr
+        if: steps.plan.outputs.kind != 'skip' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache-pr
+          key: r5-ccache-x86_64-pr${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: r5-ccache-x86_64-pr${{ github.event.pull_request.number }}-
+
+      - name: Prepare the tree (configure, apply distro/)
+        id: prepare
+        if: steps.plan.outputs.kind != 'skip'
+        run: |
+          if [[ -n "$PR_NUMBER" ]]; then
+            scripts/ci/ccache-delta.sh merge "$RUNNER_TEMP/ccache-pr" "$CCACHE_DIR"
+          fi
+          ccache -z >/dev/null
+          echo "$TC/bin" >> "$GITHUB_PATH"
+          export PATH="$TC/bin:$PATH"
+          scripts/ci/prepare-tree.sh . "$TC" "$RUNNER_TEMP/ccbin"
+          echo "prepared=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Map the changes to jam targets
+        id: targets
+        if: steps.prepare.outcome == 'success'
+        run: |
+          python3 scripts/ci/compile-plan.py targets "$RUNNER_TEMP/changed.txt" . \
+            "$RUNNER_TEMP/plan.json" > "$RUNNER_TEMP/targets.txt"
+          echo "targets: $(tr '\n' ' ' < "$RUNNER_TEMP/targets.txt")"
+          python3 - "$RUNNER_TEMP/plan.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          plan = json.load(open(sys.argv[1]))
+          print("### Compiled targets\n")
+          for t in plan["targets"]:
+              why = plan["reasons"].get(t, [])
+              print("- `%s`: %s" % (t, "; ".join(why[:5]) + (" …" if len(why) > 5 else "")))
+          PY
+
+      - name: Fetch R5's packages
+        if: steps.targets.outcome == 'success'
+        run: scripts/ci/fetch-packages.sh .
+
+      - name: Compile
+        id: compile
+        if: steps.targets.outcome == 'success'
+        run: |
+          mapfile -t targets < "$RUNNER_TEMP/targets.txt"
+          scripts/ci/compile.sh . "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/jam.log" "${targets[@]}"
+
+      - name: Summary
+        if: always() && steps.prepare.outcome != 'skipped'
+        env:
+          START: ${{ steps.plan.outputs.start }}
+          PREPARED: ${{ steps.prepare.outputs.prepared }}
+          TOOLCHAIN_HIT: ${{ steps.toolchain.outputs.cache-hit }}
+          DOWNLOADS_HIT: ${{ steps.downloads.outputs.cache-matched-key }}
+          CCACHE_MAIN: ${{ steps.ccache-main.outputs.cache-matched-key }}
+          CCACHE_PR: ${{ steps.ccache-pr.outputs.cache-matched-key }}
+        run: |
+          now=$(date +%s)
+          {
+            echo "### Time and caches"
+            echo
+            echo "- whole job until here: $(( (now - START) / 60 )) min $(( (now - START) % 60 )) s"
+            if [[ -n "$PREPARED" ]]; then
+              echo "- compile (jam, after configure and apply): $(( (now - PREPARED) / 60 )) min $(( (now - PREPARED) % 60 )) s"
+            fi
+            echo "- cross compiler from cache: ${TOOLCHAIN_HIT:-false}"
+            echo "- packages cache: ${DOWNLOADS_HIT:-none}"
+            echo "- ccache from main: ${CCACHE_MAIN:-none}; this pull request's own: ${CCACHE_PR:-none}"
+            echo
+            echo '```'
+            ccache -s 2>/dev/null || true
+            echo '```'
+            if [[ -s "$RUNNER_TEMP/jam.log" ]] && grep -q -E ': (fatal )?error: |^\.\.\.failed' "$RUNNER_TEMP/jam.log"; then
+              echo
+              echo "### First errors"
+              echo
+              echo '```'
+              grep -E ': (fatal )?error: |^\.\.\.failed|don.t know how to make' "$RUNNER_TEMP/jam.log" | head -n 40
+              echo '```'
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Main keeps the whole cache; a pull request only what main's did not
+      # have, so ten open pull requests do not hold ten copies of main's.
+      - name: Take this pull request's own ccache entries
+        if: always() && steps.prepare.outcome == 'success' && github.event_name == 'pull_request'
+        run: scripts/ci/ccache-delta.sh take "$CCACHE_DIR" "$RUNNER_TEMP/ccache-main.list" "$RUNNER_TEMP/ccache-pr"
+
+      - name: Save this pull request's ccache entries
+        if: always() && steps.prepare.outcome == 'success' && github.event_name == 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache-pr
+          key: ${{ steps.ccache-pr.outputs.cache-primary-key }}
+
+      - name: Save main's ccache
+        if: always() && steps.prepare.outcome == 'success' && github.event_name != 'pull_request'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.ccache-main.outputs.cache-primary-key }}
+
+      # A pull request saves the packages only when no cache existed at all,
+      # so it does not keep a second copy of main's.
+      - name: Save the downloaded packages
+        if: >-
+          always() && steps.prepare.outcome == 'success'
+          && steps.downloads.outputs.cache-hit != 'true'
+          && (github.event_name != 'pull_request' || steps.downloads.outputs.cache-matched-key == '')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            haiku/generated.x86_64/download
+            ~/r5os/package-cache
+          key: ${{ steps.downloads.outputs.cache-primary-key }}

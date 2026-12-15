@@ -250,6 +250,10 @@ if count != 1:
 text, count = re.subn(r"\topenssl3_devel-[^\n]+\n", "\topenssl3_devel-3.5.10-1\n", text, count=1)
 if count != 1:
     sys.exit("openssl3_devel pin not found")
+# openssl3 3.5.10-1 requires ca_root_certificates >= 2026_10_20.
+text, count = re.subn(r"\tca_root_certificates-[^\n]+\n", "\tca_root_certificates-2026_10_20-1\n", text, count=1)
+if count != 1:
+    sys.exit("ca_root_certificates pin not found")
 text, count = re.subn(r"\tzstd-[^\n]+\n", "\tzstd-1.5.7-1\n", text, count=1)
 if count != 1:
     sys.exit("zstd pin not found")
