@@ -173,12 +173,12 @@ checks() {
 		if [ "$boot" = x1b ]; then
 			grep -q '^gpu_lock_split true' "$dir/settings" \
 				&& ok "core switches on" || bad "core switches not on"
-			# A1 with #5584: the back buffer and the scanout for the
-			# compositor's Vulkan copy (check judges the scanout lines)
-			if has 'gpu copy on .*back buffer and scanout for the compositor, no packet copy'; then
-				ok "A1 back buffer and scanout for the compositor"
+			# A1: the back buffer on the GPU, exported to the scanout
+			# (check judges #5584's scanout lines)
+			if has 'gpu copy on .*back buffer and scanout export only'; then
+				ok "A1 back buffer and scanout export on"
 			else
-				bad "A1: no 'gpu copy on ...: back buffer and scanout for the compositor, no packet copy' line"
+				bad "A1: no 'gpu copy on ...: back buffer and scanout export only' line"
 			fi
 			if has 'gpu back buffer not on'; then
 				bad "A1: $(sed -n 's/.*gpu back buffer not on //p' "$log" | tail -n 1)"
