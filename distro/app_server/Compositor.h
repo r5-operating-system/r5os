@@ -174,6 +174,13 @@ public:
 			void				ShareRefused(team_id team, int32 viewToken,
 									int32 shareId, uint32 index,
 									sem_id refused);
+	// #5548: AS_R5_SHARE_WAKE. The program's wake semaphore (released
+	// after every image semaphore) and its changed semaphore (released
+	// when the view's size stops matching the images). B_OK when the
+	// share takes presents and both are the team's.
+			status_t			ShareWake(team_id team, int32 viewToken,
+									int32 shareId, sem_id wake,
+									sem_id changed);
 	// M11 fourth review: from a ServerWindow thread, window read-locked.
 			void				ShareViewsChanged(Window* window);
 	// M11 fourth review: from ~ServerWindow, all windows locked, before
@@ -349,12 +356,22 @@ private:
 									BRegion& retry);
 			void				_ShareFree(Share* share);
 			void				_ShareRetire();
-			void				_ShareGiveBack(Share* share);
+			void				_ShareGiveBack(Share* share, bool now = false);
 			Share*				_ShareFind(team_id team, int32 viewToken,
 									int32 shareId);
 			status_t			_ShareCheck(Share* share, uint32 index);
 			bool				_ShareReady(uint64 sequence);
-			void				_ShareRetireDone(bool atPresent = false);
+			void				_ShareGive(Share* share, uint32 index);
+			void				_ShareSizeSignal(Share* share);
+			bool				_ShareHeld(Share* share, uint32 index);
+			void				_ShareRetireDone(bool atPresent = false,
+									uint64* _next = NULL);
+			void				_ShareSlotDone(uint32 slot);
+			void				_ShareSlotKept(uint32 slot);
+			void				_ShareMarkSlot(const ShareDrawList& shares,
+									uint32 slot);
+	static	status_t			_RetireThread(void* data);
+			void				_RetireLoop();
 			void				_ScanoutFree(CompositorVulkan* vk);
 			bool				_ScanoutPrepare(RenderingBuffer* back);
 			// ownFailure: this desktop alone failed (its move onto a new
@@ -451,10 +468,23 @@ private:
 			// overtaken (fShareLock), and gpu_debug's counts per report:
 			// given back in the present, given back later by the compose
 			// thread, and the longest wait of those later ones.
-			bigtime_t			fShareRetireOldest;
 			int64				fShareRetireNow;
 			int64				fShareRetireLater;
 			bigtime_t			fShareRetireMax;
+			// #5548, fix 3: the thread that gives back an overtaken image
+			// once the kernel says its mark passed, woken by fRetireSem
+			// (SharePresent) instead of the compose loop's next refresh.
+			sem_id				fRetireSem;
+			thread_id			fRetireThread;
+			// #5548, gpu_debug per report: presents of a share whose mark
+			// had not passed at its frame (_ShareFrame retries), frames
+			// paced by the retrace and by the clock, and the compose time
+			// of frames with a shared view.
+			int64				fShareNotReady;
+			int64				fPacedRetrace;
+			int64				fPacedClock;
+			bigtime_t			fShareSamples[128];
+			int32				fShareSampleCount;
 
 			BLocker				fLayerLock;
 			LayerList*			fLayers;
