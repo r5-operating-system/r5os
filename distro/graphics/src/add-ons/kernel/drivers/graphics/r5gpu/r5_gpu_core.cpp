@@ -1420,6 +1420,37 @@ gpu_bo_stats(bigtime_t create, bigtime_t parkPass)
 }
 
 
+static bigtime_t sSubmitStatsStart = 0;
+static uint32 sSubmitStatsCount = 0;
+static bigtime_t sSubmitStatsSum = 0;
+static bigtime_t sSubmitStatsMax = 0;
+
+
+static void
+gpu_submit_stats(bigtime_t took)
+{
+	bigtime_t now = system_time();
+	sSubmitStatsCount++;
+	sSubmitStatsSum += took;
+	if (took > sSubmitStatsMax)
+		sSubmitStatsMax = took;
+	if (sSubmitStatsStart == 0)
+		sSubmitStatsStart = now;
+	if (now - sSubmitStatsStart < 10000000)
+		return;
+	gpu_dprintf("10 s cs_submit %lu us avg %lld max %lld batches %s\n",
+		(unsigned long)sSubmitStatsCount,
+		(long long)(sSubmitStatsSum / sSubmitStatsCount),
+		(long long)sSubmitStatsMax,
+		gR5GpuOps.batches_coherent != NULL
+			&& gR5GpuOps.batches_coherent() != 0 ? "coherent" : "flushed");
+	sSubmitStatsStart = now;
+	sSubmitStatsCount = 0;
+	sSubmitStatsSum = 0;
+	sSubmitStatsMax = 0;
+}
+
+
 /* M11 step 3b: a new backing with one reference, for the slot that
  * creates it. NULL when the table is full. */
 static gpu_backing*
@@ -3090,7 +3121,10 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 	 * clflush and mfence. The pointer is the kernel area, never the
 	 * user clone (SMAP). A second chain is not flushed.
 	 */
-	for (uint32 i = 0; i < in.ib_count; i++) {
+	/* K11: not on a vendor whose GPU snoops the CPU cache for them. */
+	bool coherent = gR5GpuOps.batches_coherent != NULL
+		&& gR5GpuOps.batches_coherent() != 0;
+	for (uint32 i = 0; !coherent && i < in.ib_count; i++) {
 		uint64 bytes = (uint64)ibs[i].dwords * 4;
 		uint8* cpu = gpu_ib_pointer(client, ibs[i].gpu_va, bytes);
 		if (cpu == NULL)
@@ -3098,6 +3132,8 @@ gpu_submit(gpu_client* client, void* buffer, size_t length)
 		gpu_flush_lines(cpu, bytes);
 		gpu_flush_chain(client, cpu, ibs[i].dwords);
 	}
+	/* The fence stays: the ring and doorbell writes below follow every
+	 * store to the buffers. */
 	if (gpu_clflushopt())
 		asm volatile("sfence" ::: "memory");
 	else
@@ -4617,6 +4653,11 @@ gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 			}
 			status = B_OK;
 		}
+	} else if (op == R5_GPU_CS_SUBMIT && sDebugOn > 0) {
+		/* K11: the time of a submit, every 10 s under gpu_debug. */
+		bigtime_t start = system_time();
+		status = gpu_submit(client, buffer, length);
+		gpu_submit_stats(system_time() - start);
 	} else if (op == R5_GPU_BO_CREATE) {
 		bigtime_t start = sDebugOn > 0 ? system_time() : 0;
 		status = gpu_bo_create(client, buffer, length);

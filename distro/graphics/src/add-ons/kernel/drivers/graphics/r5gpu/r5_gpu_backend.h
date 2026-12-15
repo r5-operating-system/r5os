@@ -184,6 +184,12 @@ typedef struct r5_gpu_backend_ops {
 	 * its per-page fence and write it once at the last off, which comes
 	 * before the GPU lock is released. Null: vm_map fences each page. */
 	void		(*vm_map_batch)(int on);
+	/* GPU performance round 1, K11: 1 when the GPU reads command buffers
+	 * through the CPU cache (a shared LLC), so the core leaves out the
+	 * clflush of each indirect buffer before the doorbell, as i915 does
+	 * for a cache-coherent object (i915_gem_object_set_cache_coherency(),
+	 * i915_gem_clflush_object()). Null or 0: every buffer is flushed. */
+	int			(*batches_coherent)(void);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;

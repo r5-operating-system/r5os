@@ -116,6 +116,10 @@ static int32 sParkTimerArmed = 0;
 // #pragma mark - settings
 
 
+// Performance round 1, K11: false when intel_batch_flush says so.
+static bool sBatchFlush = true;
+
+
 void
 gpu_cache_log_settings()
 {
@@ -125,6 +129,7 @@ gpu_cache_log_settings()
 	bool traceOn = false;
 	bool renderOn = false;
 	uint32 hangTest = 0;
+	bool batchFlush = true;
 	void* settings = load_driver_settings("intel_extreme");
 	r5_gpu_core_settings(settings);
 	if (settings != NULL) {
@@ -141,9 +146,14 @@ gpu_cache_log_settings()
 		submitLogOn = get_driver_boolean_parameter(settings, "gpu_submit_log",
 			false, true);
 		renderOn = r5_gpu_switch_named(settings, "gpu_render") != 0;
+		// Performance round 1, K11: "intel_batch_flush false" leaves out
+		// the clflush of each batch on a part with a shared LLC.
+		batchFlush = get_driver_boolean_parameter(settings,
+			"intel_batch_flush", true, true);
 		unload_driver_settings(settings);
 	} else
 		renderOn = r5_gpu_switch_named(NULL, "gpu_render") != 0;
+	sBatchFlush = batchFlush;
 	sDebugOn = debugOn ? 1 : 0;
 	sTraceOn = traceOn ? 1 : 0;
 	sSelftestOn = selftestOn ? 1 : 0;
@@ -1416,6 +1426,17 @@ intel_dump_awake(const char* why)
 }
 
 
+// K11: the GPU reads batches through a shared LLC (i915 marks such an
+// object cache coherent and does not clflush it).
+static int
+intel_batches_coherent()
+{
+	if (sBatchFlush || sIntelGpu == NULL)
+		return 0;
+	return sIntelGpu->device->has_llc ? 1 : 0;
+}
+
+
 static int
 intel_gtt_wc()
 {
@@ -1728,6 +1749,8 @@ r5_gpu_backend_ops gR5GpuOps = {
 	intel_read_activity,	// read_activity
 	intel_buffer_limits,	// buffer_limits (boot i7)
 	intel_wait_boost,		// wait_boost (boot i7d)
+	NULL,					// vm_map_batch: flushed per table page
+	intel_batches_coherent,	// batches_coherent (round 1, K11)
 };
 
 
