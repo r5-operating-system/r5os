@@ -128,6 +128,10 @@ r5_share_limits sBufferLimits = {
 	R5_SHARE_MAX_BO, R5_SHARE_MAX_FILE_BO, R5_SHARE_RESERVE, 0,
 	R5_SHARE_MAX_IMAGE_BYTES
 };
+/* Review of #5547: a GTT buffer is made without the GPU lock only on a
+ * vendor that sets its own buffer limits (Intel, boot i7d). AMD keeps
+ * the create under the lock, as before. Set once in gpu_tables_init(). */
+static bool sGttCreateUnlocked = false;
 /* M11 step 3b: the export counter. Only goes up; 0 is never handed out. */
 static uint64 sShareCounter = 0;
 gpu_job sJobs[kMaxJob];
@@ -854,6 +858,7 @@ gpu_tables_init()
 		return false;
 	}
 	sBufferLimits = limits;
+	sGttCreateUnlocked = gR5GpuOps.buffer_limits != NULL;
 	sBo = bo;
 	sBacking = backing;
 	sDefer = defer;
@@ -1415,10 +1420,14 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 		 * B_FULL_LOCK may wait for free pages, and every submit, fence
 		 * wait and retire pass waited with it (Linux makes a GEM object
 		 * without a device-wide lock). The slot stays reserved (live,
-		 * owner NULL, not parked); the limits are checked again after. */
-		bo->live = true;
-		bo->backing->domain = R5_GPU_DOMAIN_GTT;
-		gpu_unlock();
+		 * owner NULL, not parked); the limits are checked again after.
+		 * Only where sGttCreateUnlocked says so; AMD keeps the lock. */
+		bool unlocked = sGttCreateUnlocked;
+		if (unlocked) {
+			bo->live = true;
+			bo->backing->domain = R5_GPU_DOMAIN_GTT;
+			gpu_unlock();
+		}
 		area_id area = create_area("r5 gpu gtt", &kernel,
 			B_ANY_KERNEL_ADDRESS, areaBytes, B_FULL_LOCK,
 			B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
@@ -1429,9 +1438,11 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 				areaBytes, B_FULL_LOCK,
 				B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
 		}
-		gpu_lock();
-		gpu_wait_reset();
-		bo->live = false;
+		if (unlocked) {
+			gpu_lock();
+			gpu_wait_reset();
+			bo->live = false;
+		}
 		if (area < 0 || kernel == NULL) {
 			if (area >= 0)
 				delete_area(area);
@@ -1439,10 +1450,12 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 				0, in.domain, bytes, 0, 0, 0, in.flags);
 		}
 		/* Another file may have taken GTT meanwhile. */
-		room = gpu_gtt_room(client, in, bytes, bo->backing);
-		if (room != B_OK) {
-			delete_area(area);
-			return room;
+		if (unlocked) {
+			room = gpu_gtt_room(client, in, bytes, bo->backing);
+			if (room != B_OK) {
+				delete_area(area);
+				return room;
+			}
 		}
 		bo->backing->kernelArea = area;
 		bo->backing->kernel = kernel;
