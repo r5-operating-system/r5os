@@ -38,6 +38,7 @@ bar_parts(float side, float& gap, float& height, float& margin)
 	margin = std::max(4.0f, roundf(side * kSketchBarMargin / kSketchBoard));
 }
 
+
 }	// namespace
 
 
