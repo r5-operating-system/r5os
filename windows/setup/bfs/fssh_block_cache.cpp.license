@@ -1,0 +1,4 @@
+SPDX-FileCopyrightText: 2004-2020 Axel Dörfler, axeld@pinc-software.de
+SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+SPDX-License-Identifier: MIT
+Copied from Haiku src/tools/fs_shell/block_cache.cpp; the original header stays in the file. The R5 change is MIT, in SPDX snippets.

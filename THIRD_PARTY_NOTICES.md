@@ -765,6 +765,16 @@ Location: `distro/security/monocypher/monocypher.c`, `monocypher.h`, and the opt
 
 All four files are unmodified upstream sources. sha256: `monocypher.c` `02174117935699d418443c75a558a287deb06ef8cf7c1adced61d9047d2f323d`, `monocypher.h` `fcaf6ed771358bb4f40fba016f6518ae86ec02b1b877d2cc35ad92d3a26fd7b3`, `monocypher-ed25519.c` `97d581639dfa72be08a6d57deb7d79b736be001cb416819cab196d22559d242b`, `monocypher-ed25519.h` `3a3035181f991a158d0e1c7567258f0bae8ba0f1f23c5512b4a1db1b3c9730ce`. Source and version record: `distro/security/monocypher/SOURCE.md`. Credited here and in About R5 although CC0-1.0 does not require attribution. The R5 C++ Security Kit wrapper (`distro/security/*.cpp`, `*.h`) is MIT, copyright 2026 R5OS Contributors.
 
+### XZ Embedded (R5 Setup for Windows)
+
+Location: not in this repository. The Windows build of R5 Setup (`windows/setup/CMakeLists.txt`) fetches XZ Embedded from `https://github.com/tukaani-project/xz-embedded.git` at commit `ae63ae3a36ed01724674e8f3d750dc47bf125410` (tag `v2024-12-30`) and compiles its decoder (`xz_crc32.c`, `xz_crc64.c`, `xz_dec_stream.c`, `xz_dec_lzma2.c`) unmodified into `R5Setup.exe`, which unpacks the downloaded R5 image with it. Authors Lasse Collin and Igor Pavlov; 0BSD, as its `COPYING` says. Text: `LICENSES/xz-0BSD.txt`.
+
+| Piece | Project | License |
+|---|---|---|
+| XZ Embedded decoder | Lasse Collin, Igor Pavlov (tukaani-project/xz-embedded, `v2024-12-30`) | 0BSD |
+
+R5 Setup also compiles Monocypher's `monocypher-ed25519.c` (above) to check the release signature.
+
 ## Not included
 
 The Linux `amdgpu` driver is not imported. The clear-state table above is the only file taken from that tree.

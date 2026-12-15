@@ -24,16 +24,23 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <syslog.h>
 
+#include <CopyEngine.h>
+#include <Directory.h>
+#include <driver_settings.h>
 #include <Entry.h>
 #include <FindDirectory.h>
 #include <LocaleRoster.h>
 #include <MessageRunner.h>
+#include <MutableLocaleRoster.h>
 #include <Path.h>
 #include <Roster.h>
+#include <TimeZone.h>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -57,6 +64,49 @@ namespace BPrivate {
 static const bigtime_t kHandOverTimeout = 10000000;
 // How long Try R5 waits for the pill to quit before the sign in starts.
 static const int32 kPillQuitTries = 30;
+// What R5 Setup for Windows took from Windows: the time zone, the keymap,
+// the language and the account's login (R5_SETUP_CHOICES_PATH in
+// distro/installcore/R5InstallLayout.h, one copy after #5502). Root's
+// alone; _InstalledWithoutLocale() writes them and removes the file.
+static const char* kSetupChoicesPath = "/boot/system/settings/r5-setup-choices";
+// The files the installer's _CarrySettings() and _SetClock() write for
+// root and for the person.
+static const char* const kCarriedSettings[] = {
+	"Locale settings", "Time settings", "Key_map"
+};
+
+
+// The owner of \a folder gets \a name in it, so the person can change it
+// later (see _InstalledWithoutLocale()).
+static void
+own_settings_file(const char* folder, const char* name)
+{
+	struct stat st;
+	int fd = r5_admin_open_nofollow(folder, name, O_RDONLY);
+	if (fd < 0)
+		return;
+	if (stat(folder, &st) == 0)
+		r5_admin_set_owner(fd, st.st_uid, st.st_gid, 0644);
+	close(fd);
+}
+
+
+// A login as R5 Setup wrote it: one path component of letters, digits,
+// '_', '-' and '.' (r5_install_check_login_name() refused anything else).
+static bool
+setup_login_usable(const BString& login)
+{
+	if (login.IsEmpty() || login.Length() > 32 || login == "."
+		|| login == "..") {
+		return false;
+	}
+	for (int32 i = 0; i < login.Length(); i++) {
+		char c = login[i];
+		if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.')
+			return false;
+	}
+	return true;
+}
 // SPDX-SnippetEnd
 
 
@@ -305,8 +355,11 @@ BootPromptApp::_InstalledWithoutLocale()
 		return false;
 	}
 
-	BString language = BPrivate::FirstPreferredLanguage();
-	BPrivate::SetPreferredLanguage(language.String());
+	BString language;
+	if (!_ApplySetupChoices(language)) {
+		language = BPrivate::FirstPreferredLanguage();
+		BPrivate::SetPreferredLanguage(language.String());
+	}
 
 	// The roster wrote the file as uid 0. It belongs to whoever owns the
 	// settings folder, so Settings, Language can write it later: the
@@ -315,14 +368,8 @@ BootPromptApp::_InstalledWithoutLocale()
 	// (AccountAdmin.cpp, own_tree() of config/settings).
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK) {
-		struct stat folder;
-		int fd = r5_admin_open_nofollow(path.Path(), "Locale settings",
-			O_RDONLY);
-		if (fd >= 0) {
-			if (stat(path.Path(), &folder) == 0)
-				r5_admin_set_owner(fd, folder.st_uid, folder.st_gid, 0644);
-			close(fd);
-		}
+		for (size_t i = 0; i < B_COUNT_OF(kCarriedSettings); i++)
+			own_settings_file(path.Path(), kCarriedSettings[i]);
 	}
 
 	syslog(LOG_INFO, "FirstBootPrompt: installed system without Locale "
@@ -331,6 +378,96 @@ BootPromptApp::_InstalledWithoutLocale()
 	BLaunchRoster().Target("login");
 	sExitValue = 1;
 	PostMessage(B_QUIT_REQUESTED);
+	return true;
+}
+
+
+/*!	R5 Setup for Windows (docs/design/WINDOWS-SETUP.md, S10) cannot write
+	BMessages, so it leaves Windows' time zone, keymap and language in
+	kSetupChoicesPath. They are written here as the installer's
+	_CarrySettings() and _SetClock() write them: root's Locale settings,
+	Time settings and Key_map through the Locale Kit and the Keymap code,
+	then copied into the person's own settings. A value R5 does not know is
+	left out; a keymap that is not there becomes US-International. Returns
+	false when there is no such file; \a _language is the language written.
+*/
+bool
+BootPromptApp::_ApplySetupChoices(BString& _language)
+{
+	void* handle = load_driver_settings(kSetupChoicesPath);
+	if (handle == NULL)
+		return false;
+	BString language = get_driver_parameter(handle, "language", "", "");
+	BString zone = get_driver_parameter(handle, "timezone", "", "");
+	BString keymap = get_driver_parameter(handle, "keymap", "", "");
+	BString login = get_driver_parameter(handle, "login", "", "");
+	unload_driver_settings(handle);
+
+	if (language.IsEmpty())
+		language = BPrivate::FirstPreferredLanguage();
+	BPrivate::SetPreferredLanguage(language.String());
+	_language = language;
+
+	BTimeZone timeZone(zone.String());
+	if (!zone.IsEmpty() && timeZone.InitCheck() == B_OK) {
+		BPrivate::MutableLocaleRoster::Default()->SetDefaultTimeZone(
+			timeZone);
+		// InitRealTimeClockJob already ran without Time settings: this
+		// start gets the zone now, the next ones from the file.
+		_kern_set_timezone(timeZone.OffsetFromGMT(), zone.String(),
+			zone.Length());
+	} else
+		zone = "";
+
+	BPath keymaps;
+	entry_ref ref;
+	if (keymap.IsEmpty() || keymap.FindFirst('/') >= 0)
+		keymap = "US-International";
+	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &keymaps) == B_OK
+		&& keymaps.Append("Keymaps") == B_OK) {
+		BPath file(keymaps.Path(), keymap.String());
+		if (get_ref_for_path(file.Path(), &ref) != B_OK
+			|| !BEntry(&ref).Exists()) {
+			keymap = "US-International";
+			file.SetTo(keymaps.Path(), keymap.String());
+			get_ref_for_path(file.Path(), &ref);
+		}
+		BPrivate::UseKeymap(ref);
+	}
+
+	// The person's own copies, as _CarrySettings() makes them: the home
+	// R5 Setup renamed for this login (home/users/<login>).
+	BPath settings;
+	if (setup_login_usable(login)
+		&& find_directory(B_USER_SETTINGS_DIRECTORY, &settings) == B_OK) {
+		BPath home("/boot/home/users", login.String());
+		BPath personal(home.Path(), "config/settings");
+		struct stat st;
+		if (lstat(home.Path(), &st) == 0 && S_ISDIR(st.st_mode)
+			&& create_directory(personal.Path(), 0755) == B_OK) {
+			for (size_t i = 0; i < B_COUNT_OF(kCarriedSettings); i++) {
+				BPath source(settings.Path(), kCarriedSettings[i]);
+				BPath target(personal.Path(), kCarriedSettings[i]);
+				if (!BEntry(source.Path()).Exists())
+					continue;
+				status_t status = BPrivate::BCopyEngine(
+					BPrivate::BCopyEngine::UNLINK_DESTINATION)
+					.CopyEntry(source.Path(), target.Path());
+				if (status == B_OK)
+					own_settings_file(personal.Path(), kCarriedSettings[i]);
+				syslog(LOG_INFO, "FirstBootPrompt: %s to %s: %s\n",
+					kCarriedSettings[i], personal.Path(), strerror(status));
+			}
+		}
+	}
+
+	if (unlink(kSetupChoicesPath) != 0) {
+		syslog(LOG_ERR, "FirstBootPrompt: cannot remove %s: %s\n",
+			kSetupChoicesPath, strerror(errno));
+	}
+	syslog(LOG_INFO, "FirstBootPrompt: R5 Setup's choices: language %s, "
+		"time zone %s, keymap %s\n", language.String(),
+		zone.IsEmpty() ? "(none)" : zone.String(), keymap.String());
 	return true;
 }
 

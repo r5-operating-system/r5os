@@ -1,0 +1,603 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# R5 Setup for Windows (docs/design/WINDOWS-SETUP.md): built only here
+# (owner, 14 Dec 2026), with MinGW-w64 GCC from MSYS2 on a Windows runner.
+#
+# r5-bfs-copy runs on the newest R5 release: the BFS volume of the anyboot
+# image is mounted next to a new BFS volume, copied into it with
+# attributes, compared and checked; first into a file, then onto the R5
+# partition of a virtual disk between two NTFS volumes.
+
+name: windows setup
+
+on:
+  push:
+    paths:
+      - "windows/setup/**"
+      - "distro/installcore/**"
+      - "distro/artwork/brand-kit/**"
+      - ".github/workflows/windows-setup.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "windows/setup/**"
+      - "distro/installcore/**"
+      - "distro/artwork/brand-kit/**"
+      - ".github/workflows/windows-setup.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-setup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bfs:
+    name: BFS on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # Only what the build reads: the repository is large (haiku/ alone has
+      # 26,000 files).
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            windows/setup
+            distro/installcore
+            distro/kernel/headers/private/storage
+            distro/security/monocypher
+            distro/artwork/brand-kit
+            distro/release
+            haiku/src/tools/fs_shell
+            haiku/src/add-ons/kernel/file_systems/bfs
+            haiku/src/add-ons/kernel/file_systems/shared
+            haiku/src/system/kernel/fs
+            haiku/src/system/kernel/cache
+            haiku/src/build/libroot
+            haiku/headers
+          sparse-checkout-cone-mode: true
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gdb
+            mingw-w64-ucrt-x86_64-python
+            git
+            xz
+
+      - name: Build
+        run: |
+          cmake -S windows/setup -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            2>&1 | tail -20
+          cmake --build build 2>&1 | tee build.log | grep -E "error|Error" \
+            | head -80 || true
+          test -f build/r5-bfs-copy.exe
+          test -f build/r5-room.exe
+          test -f build/r5-start.exe
+          test -f build/r5-locale.exe
+          test -f build/r5-check.exe
+          test -f build/r5-state.exe
+          test -f build/R5Setup.exe
+
+      # The program's window, one PNG per screen (with R5's shadow), for
+      # the owner to compare with the approved mockup.
+      - name: Screens of the program
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force screens | Out-Null
+          foreach ($screen in "welcome", "check", "check-bitlocker", "room",
+              "account", "overview", "install-alert", "installing", "failed",
+              "done", "noentry", "resume", "remove", "remove-alert") {
+            $p = Start-Process -FilePath build\R5Setup.exe -Wait -PassThru `
+              -ArgumentList "--screenshot", $screen, "$PWD\screens\$screen.png"
+            if ($p.ExitCode -ne 0 -or -not (Test-Path "screens\$screen.png")) {
+              throw "The screen $screen was not drawn (exit $($p.ExitCode))"
+            }
+            $size = (Get-Item "screens\$screen.png").Length
+            Write-Output "$screen.png $size bytes"
+          }
+          # The tools inside R5Setup.exe answer as the tools themselves.
+          $p = Start-Process -FilePath build\R5Setup.exe -Wait -PassThru `
+            -ArgumentList "--tool", "locale" -RedirectStandardOutput tool.txt
+          $inside = (Get-Content tool.txt) -join "`n"
+          $alone = (& build\r5-locale.exe) -join "`n"
+          Write-Output $inside
+          if ($p.ExitCode -ne 0 -or $inside -ne $alone -or $inside -eq "") {
+            throw "R5Setup.exe --tool locale differs from r5-locale.exe"
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r5-setup-screens
+          path: screens
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r5-bfs-copy
+          path: |
+            build/r5-bfs-copy.exe
+            build/r5-room.exe
+            build/r5-start.exe
+            build/r5-locale.exe
+            build/r5-check.exe
+            build/r5-state.exe
+            build/R5Setup.exe
+            build.log
+          if-no-files-found: ignore
+
+      # R5 Setup gets R5 itself: the newest release from GitHub's
+      # releases/latest, SHA256SUMS checked with the R5 release key, the
+      # .xz and the unpacked image checked against it (design section 4).
+      - name: Get the newest R5 release with R5 Setup
+        run: |
+          ./build/R5Setup.exe --tool download release | tee release-info.txt
+          grep -q "^R5_IMAGE_BYTES=[1-9]" release-info.txt
+          code=0
+          ./build/R5Setup.exe --tool download get release > download.txt \
+            || code=$?
+          grep -v "^R5_PROGRESS" download.txt
+          grep "^R5_PROGRESS" download.txt | tail -3
+          test $code -eq 0
+          grep -q "^R5_IMAGE=release.r5-os-anyboot-x86_64.iso$" download.txt
+          ls -l release
+          # The same answer as the image's size in the .xz's index.
+          size=$(stat -c %s release/r5-os-anyboot-x86_64.iso)
+          grep -q "^R5_IMAGE_BYTES=$size$" release-info.txt
+          # And as sha256sum, on its own.
+          cd release && grep "r5-os-anyboot-x86_64.iso" SHA256SUMS | sha256sum -c -
+          # Started again, nothing is downloaded twice.
+          cd .. && ./build/R5Setup.exe --tool download get release > again.txt
+          ! grep -q "^R5_PROGRESS download" again.txt
+          # A damaged signature is refused.
+          cp release/SHA256SUMS.sig sig.keep
+          python -c "p='release/SHA256SUMS.sig'; b=bytearray(open(p,'rb').read()); b[5]^=1; open(p,'wb').write(b)"
+          if ./build/R5Setup.exe --tool download verify release \
+              release/r5-os-anyboot-x86_64.iso 2> refused.txt; then
+            echo "a damaged signature was accepted"; exit 1
+          fi
+          cat refused.txt
+          grep -q "not signed with the R5 release key" refused.txt
+          cp sig.keep release/SHA256SUMS.sig
+
+      - name: Copy the R5 volume into a new BFS volume and compare
+        run: |
+          set +e
+          ./build/r5-bfs-copy.exe release/r5-os-anyboot-x86_64.iso \
+            target.image 4096 2>&1 | grep -v " \.\.\.*$" | tail -60
+          result=${PIPESTATUS[0]}
+          if [ $result -ge 128 ]; then
+            # A crash: once more under gdb, to see where.
+            # _NO_DEBUG_HEAP: the same heap as without a debugger.
+            # Addresses above 4 GB as without a debugger (gdb turns address
+            # randomization off).
+            _NO_DEBUG_HEAP=1 gdb -q -batch \
+              -ex "set disable-randomization off" -ex run -ex bt \
+              -ex "info registers rip" -ex "x/6i \$pc-12" \
+              --args ./build/r5-bfs-copy.exe \
+              release/r5-os-anyboot-x86_64.iso target2.image 4096 2>&1 \
+              | grep -v "^\[New Thread\|^\[Thread\| \.\.\.*$" | tail -60
+          fi
+          exit $result
+
+      # An install as the installer does it: the copy with the installer's
+      # rules, the account (a test password on standard input) and the
+      # finish; the comparison expects exactly those differences.
+      - name: Install into a new BFS volume, with the rules, an account and Windows' location
+        run: |
+          # The runner's own time zone, keyboard and language.
+          ./build/r5-locale.exe | tr -d '\r' | tee locale.out
+          R5_TIMEZONE=$(grep '^R5_TIMEZONE=' locale.out | cut -d= -f2-)
+          R5_KEYMAP=$(grep '^R5_KEYMAP=' locale.out | cut -d= -f2-)
+          R5_LANGUAGE=$(grep '^R5_LANGUAGE=' locale.out | cut -d= -f2-)
+          test -n "$R5_TIMEZONE" && test -n "$R5_KEYMAP" && test -n "$R5_LANGUAGE"
+          set +e
+          printf 'r5-setup-test\n' | ./build/r5-bfs-copy.exe \
+            --install anna "Anna Test" \
+            --location "$R5_TIMEZONE" "$R5_KEYMAP" "$R5_LANGUAGE" \
+            release/r5-os-anyboot-x86_64.iso \
+            install.image 4096 > install.log 2>&1
+          result=$?
+          grep "^leaving out" install.log | head -80
+          echo "..."
+          grep -v " \.\.\.*$\|^leaving out" install.log | tail -40
+          exit $result
+
+      # The same copy onto a partition of a real (virtual) disk, through
+      # Windows' own Storage API, between two NTFS volumes that must come
+      # out unchanged.
+      - name: Make a test disk (NTFS, R5 partition, NTFS)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vhd = Join-Path $env:RUNNER_TEMP "r5-test.vhdx"
+          "create vdisk file=`"$vhd`" maximum=8192 type=expandable" |
+            Out-File -Encoding ascii dp.txt
+          diskpart /s dp.txt | Out-Null
+          Mount-DiskImage -ImagePath $vhd | Out-Null
+          $disk = Get-DiskImage -ImagePath $vhd | Get-Disk
+          Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+          $before = New-Partition -DiskNumber $disk.Number -Size 1GB `
+            -AssignDriveLetter
+          Format-Volume -Partition $before -FileSystem NTFS `
+            -NewFileSystemLabel BEFORE -Confirm:$false | Out-Null
+          $r5 = New-Partition -DiskNumber $disk.Number -Size 4GB `
+            -GptType "{42465331-3ba3-10f1-802a-4861696b7521}"
+          $after = New-Partition -DiskNumber $disk.Number -Size 1GB `
+            -AssignDriveLetter
+          Format-Volume -Partition $after -FileSystem NTFS `
+            -NewFileSystemLabel AFTER -Confirm:$false | Out-Null
+          foreach ($p in @($before, $after)) {
+            $file = "$($p.DriveLetter):\test.bin"
+            $bytes = New-Object byte[] (64MB)
+            (New-Object Random 5495).NextBytes($bytes)
+            [IO.File]::WriteAllBytes($file, $bytes)
+          }
+          Get-Partition -DiskNumber $disk.Number |
+            Select-Object PartitionNumber, Offset, Size, GptType |
+            Format-Table -AutoSize | Out-String -Width 200 |
+            Tee-Object partitions-before.txt
+          "R5_DISK=\\.\PhysicalDrive$($disk.Number)" >> $env:GITHUB_ENV
+          "R5_DISK_NUMBER=$($disk.Number)" >> $env:GITHUB_ENV
+          "R5_OFFSET=$($r5.Offset)" >> $env:GITHUB_ENV
+          "R5_SIZE=$($r5.Size)" >> $env:GITHUB_ENV
+          "R5_BEFORE=$($before.DriveLetter)" >> $env:GITHUB_ENV
+          "R5_AFTER=$($after.DriveLetter)" >> $env:GITHUB_ENV
+          (Get-FileHash "$($before.DriveLetter):\test.bin").Hash |
+            Out-File hashes-before.txt
+          (Get-FileHash "$($after.DriveLetter):\test.bin").Hash |
+            Out-File -Append hashes-before.txt
+
+      - name: Copy the R5 volume onto the R5 partition, compare and check
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
+        run: |
+          echo "R5 partition: $R5_DISK, offset $R5_OFFSET, size $R5_SIZE"
+          ./build/r5-bfs-copy.exe release/r5-os-anyboot-x86_64.iso \
+            "$R5_DISK" "$R5_OFFSET" "$R5_SIZE" 2>&1 | grep -v " \.\.\.*$" \
+            | tail -40
+          exit ${PIPESTATUS[0]}
+
+      - name: Windows' volumes and partition table are unchanged
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Get-Partition -DiskNumber $env:R5_DISK_NUMBER |
+            Select-Object PartitionNumber, Offset, Size, GptType |
+            Format-Table -AutoSize | Out-String -Width 200 |
+            Tee-Object partitions-after.txt
+          if ((Get-Content partitions-before.txt -Raw) -ne
+              (Get-Content partitions-after.txt -Raw)) {
+            throw "the partition table changed"
+          }
+          $hashes = @((Get-FileHash "$($env:R5_BEFORE):\test.bin").Hash,
+            (Get-FileHash "$($env:R5_AFTER):\test.bin").Hash)
+          $expected = @(Get-Content hashes-before.txt)
+          if ($hashes[0] -ne $expected[0] -or $hashes[1] -ne $expected[1]) {
+            throw "a file on an NTFS volume next to the R5 partition changed"
+          }
+          foreach ($letter in @($env:R5_BEFORE, $env:R5_AFTER)) {
+            $scan = Repair-Volume -DriveLetter $letter -Scan
+            "NTFS $($letter): $scan"
+            if ("$scan" -ne "NoErrorsFound") { throw "NTFS $letter has errors" }
+          }
+          "Both NTFS volumes and the partition table are unchanged."
+
+      # Making room as R5 Setup does it: Windows shrinks its own volume and
+      # makes R5's partition and the recovery partition, R5 is written into
+      # the first, and the undo gives everything back.
+      - name: Make a Windows-like disk (EFI partition, a full NTFS volume, a partition after it)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vhd = Join-Path $env:RUNNER_TEMP "r5-room.vhdx"
+          "create vdisk file=`"$vhd`" maximum=20480 type=expandable" |
+            Out-File -Encoding ascii dp2.txt
+          diskpart /s dp2.txt | Out-Null
+          Mount-DiskImage -ImagePath $vhd | Out-Null
+          $disk = Get-DiskImage -ImagePath $vhd | Get-Disk
+          Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+          # The EFI system partition with Windows' folder in it, as on a PC.
+          @("select disk $($disk.Number)", "create partition efi size=100",
+            "format quick fs=fat32 label=System", "assign letter=S") |
+            Out-File -Encoding ascii dp3.txt
+          diskpart /s dp3.txt | Out-Null
+          New-Item -ItemType Directory -Force S:\EFI\Microsoft\Boot | Out-Null
+          [IO.File]::WriteAllBytes("S:\EFI\Microsoft\Boot\bootmgfw.efi",
+            [byte[]](0x4d, 0x5a, 0, 0))
+          @("select disk $($disk.Number)", "select volume S",
+            "remove letter=S") | Out-File -Encoding ascii dp4.txt
+          diskpart /s dp4.txt | Out-Null
+          $free = (Get-Disk -Number $disk.Number).LargestFreeExtent
+          $win = New-Partition -DiskNumber $disk.Number `
+            -Size ($free - 512MB - 1MB) -AssignDriveLetter
+          Format-Volume -Partition $win -FileSystem NTFS `
+            -NewFileSystemLabel WINDOWS -Confirm:$false | Out-Null
+          # Like Windows' own recovery partition right after C:.
+          $tail = New-Partition -DiskNumber $disk.Number -UseMaximumSize `
+            -AssignDriveLetter
+          Format-Volume -Partition $tail -FileSystem NTFS `
+            -NewFileSystemLabel WINRE -Confirm:$false | Out-Null
+          foreach ($p in @($win, $tail)) {
+            $bytes = New-Object byte[] (64MB)
+            (New-Object Random 5501).NextBytes($bytes)
+            [IO.File]::WriteAllBytes("$($p.DriveLetter):\test.bin", $bytes)
+          }
+          Get-Partition -DiskNumber $disk.Number |
+            Select-Object PartitionNumber, Offset, Size, GptType |
+            Format-Table -AutoSize | Out-String -Width 200 |
+            Tee-Object room-before.txt
+          "ROOM_DISK_NUMBER=$($disk.Number)" >> $env:GITHUB_ENV
+          "ROOM_WIN=$($win.DriveLetter)" >> $env:GITHUB_ENV
+          "ROOM_TAIL=$($tail.DriveLetter)" >> $env:GITHUB_ENV
+          @((Get-FileHash "$($win.DriveLetter):\test.bin").Hash,
+            (Get-FileHash "$($tail.DriveLetter):\test.bin").Hash) |
+            Out-File room-hashes.txt
+
+      - name: The checks before anything is written
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
+        run: |
+          set -o pipefail
+          ./build/r5-bfs-copy.exe --used release/r5-os-anyboot-x86_64.iso \
+            | tr -d '\r' | tee used.out
+          USED=$(grep '^R5_MEDIUM_USED=' used.out | cut -d= -f2-)
+          test -n "$USED"
+          # The runner itself: whatever it is, every check answers (a stop
+          # is allowed here, its C: has no room after it).
+          set +e
+          ./build/r5-check.exe C "$USED" | tr -d '\r' | tee check-c.out
+          test ${PIPESTATUS[0]} -le 1 || exit 1
+          set -e
+          test "$(grep -c '^CHECK ' check-c.out)" -eq 9
+          # The Windows-like disk: GPT, internal, an EFI partition, room.
+          set +e
+          ./build/r5-check.exe "$ROOM_WIN" "$USED" | tr -d '\r' \
+            | tee check-room.out
+          test ${PIPESTATUS[0]} -le 1 || exit 1
+          set -e
+          test "$(grep -c '^CHECK ' check-room.out)" -eq 9
+          for name in disk bitlocker health space; do
+            grep -q "^CHECK $name ok " check-room.out \
+              || { echo "check $name did not pass"; exit 1; }
+          done
+          echo "The checks answer; the test disk passes disk, BitLocker, health and room."
+
+      - name: Make room and the two partitions, install R5 and fill recovery
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
+        run: |
+          set -e -o pipefail
+          # The journal first (step 3), with the RunOnce entry that would
+          # start R5 Setup again after a power cut.
+          ./build/r5-state.exe begin '"C:\Program Files\R5 Setup\R5Setup.exe" --resume'
+          ./build/r5-state.exe show | tr -d '\r' | tee state.out
+          ROOM_JOURNAL=$(grep '^R5_ROOM_JOURNAL=' state.out | cut -d= -f2-)
+          ./build/r5-room.exe plan "$ROOM_WIN" 4096
+          ./build/r5-state.exe step 4
+          ./build/r5-room.exe make "$ROOM_WIN" 4096 "$ROOM_JOURNAL" \
+            | tee room.out
+          ./build/r5-state.exe step 6
+          R5_DISK=$(grep '^R5_DISK=' room.out | cut -d= -f2-)
+          R5_OFFSET=$(grep '^R5_OFFSET=' room.out | cut -d= -f2-)
+          R5_SIZE=$(grep '^R5_SIZE=' room.out | cut -d= -f2-)
+          echo "R5 partition: $R5_DISK $R5_OFFSET $R5_SIZE"
+          set +e
+          # A keymap name with a space and brackets, as a Belgian Windows
+          # would give it.
+          printf 'r5-setup-test\n' | ./build/r5-bfs-copy.exe \
+            --install anna "Anna Test" \
+            --location "Europe/Brussels" "Belgian (point)" "nl_BE" \
+            release/r5-os-anyboot-x86_64.iso \
+            "$R5_DISK" "$R5_OFFSET" "$R5_SIZE" 2>&1 \
+            | grep -v " \.\.\.*$\|^leaving out" | tail -14
+          result=${PIPESTATUS[1]}
+          if [ $result -ne 0 ]; then exit $result; fi
+          # The recovery partition: the same system, the image's accounts,
+          # no network services, the marker.
+          RECOVERY_OFFSET=$(grep '^RECOVERY_OFFSET=' room.out | cut -d= -f2-)
+          RECOVERY_SIZE=$(grep '^RECOVERY_SIZE=' room.out | cut -d= -f2-)
+          ./build/r5-bfs-copy.exe --recovery \
+            release/r5-os-anyboot-x86_64.iso \
+            "$R5_DISK" "$RECOVERY_OFFSET" "$RECOVERY_SIZE" 2>&1 \
+            | grep -v " \.\.\.*$\|^leaving out" | tail -14
+          exit ${PIPESTATUS[0]}
+
+      # The loader on the EFI partition and the start entry, with the
+      # firmware's variables as files: a Windows Boot Manager entry first.
+      # Checked here from the bytes, not with r5-start's own code.
+      - name: Loader and start entry, checked, then taken back
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          ./build/r5-start.exe firmware
+          $startJournal = ((./build/r5-state.exe show) -match
+            '^R5_START_JOURNAL=') -replace '^R5_START_JOURNAL=', ''
+          ./build/r5-state.exe step 7
+          ./build/r5-start.exe loader release/r5-os-anyboot-x86_64.iso `
+            $env:ROOM_WIN $startJournal
+          if ($LASTEXITCODE -ne 0) { throw "loader failed" }
+          New-Item -ItemType Directory -Force vars | Out-Null
+          $windows = [Text.Encoding]::Unicode.GetBytes("Windows Boot Manager`0")
+          [IO.File]::WriteAllBytes("vars/Boot0000",
+            [byte[]](1, 0, 0, 0, 4, 0) + $windows + [byte[]](0x7f, 0xff, 4, 0))
+          [IO.File]::WriteAllBytes("vars/BootOrder", [byte[]](0, 0))
+          ./build/r5-state.exe step 8
+          ./build/r5-start.exe entry $env:ROOM_WIN $startJournal `
+            --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "entry failed" }
+
+          $order = [IO.File]::ReadAllBytes("vars/BootOrder")
+          if (($order -join ",") -ne "1,0,0,0") {
+            throw "BootOrder is $($order -join ',')"
+          }
+          $next = [IO.File]::ReadAllBytes("vars/BootNext")
+          if (($next -join ",") -ne "1,0") { throw "BootNext is wrong" }
+          $esp = Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
+            Where-Object GptType -eq "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}"
+          $sector = (Get-Disk -Number $env:ROOM_DISK_NUMBER).LogicalSectorSize
+          $description = [Text.Encoding]::Unicode.GetBytes(
+            "R5 Operating System`0")
+          $path = [Text.Encoding]::Unicode.GetBytes("\EFI\R5\R5X64.EFI`0")
+          $node = New-Object byte[] 42
+          $node[0] = 4; $node[1] = 1; $node[2] = 42
+          [BitConverter]::GetBytes([uint32]$esp.PartitionNumber).CopyTo($node, 4)
+          [BitConverter]::GetBytes([uint64]($esp.Offset / $sector)).CopyTo($node, 8)
+          [BitConverter]::GetBytes([uint64]($esp.Size / $sector)).CopyTo($node, 16)
+          ([Guid]$esp.Guid).ToByteArray().CopyTo($node, 24)
+          $node[40] = 2; $node[41] = 2
+          $file = [byte[]](4, 4) + [BitConverter]::GetBytes([uint16](4 + $path.Length)) + $path
+          $list = $node + $file + [byte[]](0x7f, 0xff, 4, 0)
+          $expected = [byte[]](1, 0, 0, 0) +
+            [BitConverter]::GetBytes([uint16]$list.Length) + $description + $list
+          $entry = [IO.File]::ReadAllBytes("vars/Boot0001")
+          if (($entry -join ",") -ne ($expected -join ",")) {
+            "written:  $(($entry | ForEach-Object { $_.ToString('x2') }) -join '')"
+            "expected: $(($expected | ForEach-Object { $_.ToString('x2') }) -join '')"
+            throw "Boot0001 is not the expected load option"
+          }
+          "Boot0001: the expected $($entry.Length) bytes (partition $($esp.PartitionNumber), $($esp.Guid))"
+
+          ./build/r5-start.exe undo $startJournal --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "undo failed" }
+          if ((([IO.File]::ReadAllBytes("vars/BootOrder")) -join ",") -ne "0,0") {
+            throw "BootOrder is not back"
+          }
+          if ((Test-Path vars/Boot0001) -or (Test-Path vars/BootNext)) {
+            throw "the entry or BootNext is still there"
+          }
+          "The variables are as before."
+
+          # The uninstall's part without a journal: loader and entry again,
+          # an R5BootMenu, then "remove" finds them on its own.
+          ./build/r5-start.exe loader release/r5-os-anyboot-x86_64.iso `
+            $env:ROOM_WIN $startJournal
+          if ($LASTEXITCODE -ne 0) { throw "loader failed (2)" }
+          ./build/r5-start.exe entry $env:ROOM_WIN $startJournal `
+            --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "entry failed (2)" }
+          [IO.File]::WriteAllBytes("vars/R5BootMenu", [byte[]](0x52, 0x35, 0x42, 0x4d))
+          ./build/r5-start.exe remove $env:ROOM_WIN --variables vars
+          if ($LASTEXITCODE -ne 0) { throw "remove failed" }
+          if ((([IO.File]::ReadAllBytes("vars/BootOrder")) -join ",") -ne "0,0") {
+            throw "BootOrder still lists R5"
+          }
+          foreach ($name in @("Boot0001", "BootNext", "R5BootMenu")) {
+            if (Test-Path "vars/$name") { throw "$name is still there" }
+          }
+          if (-not (Test-Path vars/Boot0000)) { throw "Windows' entry is gone" }
+          $espVolume = ($esp.AccessPaths | Where-Object { $_ -like "\\?\Volume*" })
+          if ([IO.Directory]::Exists("$($espVolume)EFI\R5")) {
+            throw "EFI\R5 is still there"
+          }
+          if (-not [IO.Directory]::Exists("$($espVolume)EFI\Microsoft")) {
+            throw "EFI\Microsoft is gone"
+          }
+          Remove-Item $startJournal -ErrorAction SilentlyContinue
+          "Remove: R5's entry, BootNext, R5BootMenu and EFI\R5 gone; Windows' entry and EFI\Microsoft kept."
+
+      - name: Windows' volumes are unchanged, then undo
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
+            Select-Object PartitionNumber, Offset, Size, GptType |
+            Format-Table -AutoSize | Out-String -Width 200
+          $expected = @(Get-Content room-hashes.txt)
+          $hashes = @((Get-FileHash "$($env:ROOM_WIN):\test.bin").Hash,
+            (Get-FileHash "$($env:ROOM_TAIL):\test.bin").Hash)
+          if ($hashes[0] -ne $expected[0] -or $hashes[1] -ne $expected[1]) {
+            throw "a file on an NTFS volume changed"
+          }
+          foreach ($letter in @($env:ROOM_WIN, $env:ROOM_TAIL)) {
+            $scan = Repair-Volume -DriveLetter $letter -Scan
+            "NTFS $($letter): $scan"
+            if ("$scan" -ne "NoErrorsFound") { throw "NTFS $letter has errors" }
+          }
+          # As after a power cut: the journal says step 8, RunOnce is there,
+          # and only SYSTEM and the administrators can open the folder.
+          $state = ./build/r5-state.exe show
+          $state
+          if (-not ($state -contains "R5_STATE_STEP=8") -or
+              -not ($state -contains "R5_STATE_RESUME=yes")) {
+            throw "the journal or the RunOnce entry is wrong"
+          }
+          $folder = ($state -match '^R5_STATE_FOLDER=') -replace '^R5_STATE_FOLDER=', ''
+          $acl = Get-Acl $folder
+          $acl.Access | Format-Table IdentityReference, FileSystemRights,
+            AccessControlType -AutoSize | Out-String -Width 200
+          $sids = $acl.Access | ForEach-Object {
+            $_.IdentityReference.Translate(
+              [Security.Principal.SecurityIdentifier]).Value }
+          if ($acl.AreAccessRulesProtected -eq $false -or
+              ($sids | Where-Object { $_ -ne "S-1-5-18" -and
+                $_ -ne "S-1-5-32-544" })) {
+            throw "someone else than SYSTEM and the administrators has rights"
+          }
+          "Owner: $($acl.Owner)"
+          # RunOnce runs an entry once; R5 Setup puts it back on resume.
+          Remove-ItemProperty `
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce" `
+            -Name "R5 Setup"
+          ./build/r5-state.exe resume
+          if (-not ((./build/r5-state.exe show) -contains "R5_STATE_RESUME=yes")) {
+            throw "resume did not put the RunOnce entry back"
+          }
+          $roomJournal = ($state -match '^R5_ROOM_JOURNAL=') -replace '^R5_ROOM_JOURNAL=', ''
+          ./build/r5-room.exe undo $roomJournal
+          if ($LASTEXITCODE -ne 0) { throw "undo failed" }
+          ./build/r5-state.exe done
+          if ((Test-Path $folder) -or ((./build/r5-state.exe show) -contains
+              "R5_STATE_RESUME=yes")) {
+            throw "the journal or the RunOnce entry is still there"
+          }
+
+          # The uninstall without a journal: the two partitions again, R5
+          # in Installed apps, then remove finds the pair, C: grows back.
+          ./build/r5-room.exe make $env:ROOM_WIN 4096 room2.journal
+          if ($LASTEXITCODE -ne 0) { throw "make (2) failed" }
+          Remove-Item room2.journal
+          ./build/r5-state.exe register build/r5-check.exe 10737418240
+          if ($LASTEXITCODE -ne 0) { throw "register failed" }
+          $entry = Get-ItemProperty `
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\R5OperatingSystem"
+          "$($entry.DisplayName) / $($entry.Publisher) / $($entry.EstimatedSize) KiB / $($entry.UninstallString)"
+          if ($entry.DisplayName -ne "R5 Operating System" -or
+              -not (Test-Path "$env:ProgramFiles\R5 Setup\R5Setup.exe")) {
+            throw "the uninstall entry or the copy is wrong"
+          }
+          ./build/r5-room.exe remove $env:ROOM_WIN
+          if ($LASTEXITCODE -ne 0) { throw "remove failed" }
+          ./build/r5-state.exe unregister
+          if ($LASTEXITCODE -ne 0) { throw "unregister failed" }
+          if ((Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\R5OperatingSystem") -or
+              (Test-Path "$env:ProgramFiles\R5 Setup")) {
+            throw "the uninstall entry or R5 Setup's folder is still there"
+          }
+          Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
+            Select-Object PartitionNumber, Offset, Size, GptType |
+            Format-Table -AutoSize | Out-String -Width 200 |
+            Tee-Object room-after.txt
+          if ((Get-Content room-before.txt -Raw) -ne
+              (Get-Content room-after.txt -Raw)) {
+            throw "the disk is not as it was before"
+          }
+          $hashes = @((Get-FileHash "$($env:ROOM_WIN):\test.bin").Hash,
+            (Get-FileHash "$($env:ROOM_TAIL):\test.bin").Hash)
+          if ($hashes[0] -ne $expected[0] -or $hashes[1] -ne $expected[1]) {
+            throw "a file on an NTFS volume changed after the undo"
+          }
+          "After the undo the disk is as it was, files unchanged."

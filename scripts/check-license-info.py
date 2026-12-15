@@ -161,6 +161,8 @@ EXCLUDED = {
         "scripts/check-pm4.py; not compiled into the image.",
     "Shader compiler (build tool)": "glslangValidator runs on the build "
         "host; only SPIR-V from R5's own MIT shaders is in the image.",
+    "XZ Embedded (R5 Setup for Windows)": "compiled only into R5Setup.exe, "
+        "the Windows program; not on the image.",
 }
 
 

@@ -13,6 +13,11 @@
 #define BOOT_PROMPT_APP_H
 
 #include <Application.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <String.h>
+// SPDX-SnippetEnd
 
 #include "BootPromptWindow.h"
 
@@ -53,6 +58,7 @@ public:
 // SPDX-License-Identifier: MIT
 private:
 			bool				_InstalledWithoutLocale();
+			bool				_ApplySetupChoices(BString& _language);
 			void				_StartPill(bool welcome = true);
 			void				_QuitPill();
 

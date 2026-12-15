@@ -1,0 +1,769 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+#include "Download.h"
+
+#include <windows.h>
+#include <bcrypt.h>
+#include <wincrypt.h>
+#include <winhttp.h>
+
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <map>
+#include <vector>
+
+extern "C" {
+#include "monocypher-ed25519.h"
+}
+#include "xz.h"
+
+#include "Resources.h"
+
+
+static const wchar_t* kLatestUrl
+	= L"https://github.com/r5-operating-system/r5os/releases/latest";
+static const char* kDownloadUrl
+	= "https://github.com/r5-operating-system/r5os/releases/download/";
+
+// An Ed25519 public key in a PEM file is this DER prefix and the 32 bytes
+// of the key (RFC 8410).
+static const uint8_t kEd25519Prefix[] = { 0x30, 0x2a, 0x30, 0x05, 0x06, 0x03,
+	0x2b, 0x65, 0x70, 0x03, 0x21, 0x00 };
+
+// The largest dictionary the unpacker accepts: xz -9 uses 64 MiB.
+static const uint32_t kXzDictionaryMax = 1u << 26;
+static const size_t kBufferSize = 1 << 20;
+
+
+static std::wstring
+wide(const std::string& text)
+{
+	if (text.empty())
+		return std::wstring();
+	int size = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), (int)text.size(),
+		NULL, 0);
+	std::wstring result(size, L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, text.c_str(), (int)text.size(), &result[0],
+		size);
+	return result;
+}
+
+
+static std::string
+narrow(const std::wstring& text)
+{
+	if (text.empty())
+		return std::string();
+	int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(),
+		NULL, 0, NULL, NULL);
+	std::string result(size, '\0');
+	WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(), &result[0],
+		size, NULL, NULL);
+	return result;
+}
+
+
+static std::string
+windows_error(const char* what, DWORD code)
+{
+	char text[160];
+	snprintf(text, sizeof(text), "%s (error %lu)", what, (unsigned long)code);
+	return text;
+}
+
+
+// #pragma mark - HTTP
+
+
+namespace {
+
+class Http {
+public:
+	Http()
+	{
+		// The proxy Windows uses, as the browser does.
+		fSession = WinHttpOpen(L"R5 Setup", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+			WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+		if (fSession == NULL) {
+			fSession = WinHttpOpen(L"R5 Setup",
+				WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+				WINHTTP_NO_PROXY_BYPASS, 0);
+		}
+		fConnection = NULL;
+		fRequest = NULL;
+	}
+
+	~Http()
+	{
+		Close();
+		if (fSession != NULL)
+			WinHttpCloseHandle(fSession);
+	}
+
+	void Close()
+	{
+		if (fRequest != NULL)
+			WinHttpCloseHandle(fRequest);
+		if (fConnection != NULL)
+			WinHttpCloseHandle(fConnection);
+		fRequest = NULL;
+		fConnection = NULL;
+	}
+
+	// Sends a GET; \a range is a Range header value or empty.
+	bool Get(const std::wstring& url, const std::string& range,
+		bool redirects, DWORD& status, std::string& error)
+	{
+		Close();
+		if (fSession == NULL) {
+			error = windows_error("Windows' HTTP service didn't start",
+				GetLastError());
+			return false;
+		}
+		URL_COMPONENTS parts = { sizeof(parts) };
+		wchar_t host[256];
+		wchar_t path[2048];
+		parts.lpszHostName = host;
+		parts.dwHostNameLength = 256;
+		parts.lpszUrlPath = path;
+		parts.dwUrlPathLength = 2048;
+		parts.dwSchemeLength = (DWORD)-1;
+		if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts)
+			|| parts.nScheme != INTERNET_SCHEME_HTTPS) {
+			error = "not an https address: " + narrow(url);
+			return false;
+		}
+		std::wstring fullPath = path;
+		if (parts.lpszExtraInfo != NULL)
+			fullPath += parts.lpszExtraInfo;
+		fConnection = WinHttpConnect(fSession, host, parts.nPort, 0);
+		fRequest = fConnection != NULL ? WinHttpOpenRequest(fConnection, L"GET",
+			fullPath.c_str(), NULL, WINHTTP_NO_REFERER,
+			WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : NULL;
+		if (fRequest == NULL) {
+			error = windows_error("Can't reach GitHub", GetLastError());
+			return false;
+		}
+		if (!redirects) {
+			DWORD option = WINHTTP_DISABLE_REDIRECTS;
+			WinHttpSetOption(fRequest, WINHTTP_OPTION_DISABLE_FEATURE, &option,
+				sizeof(option));
+		}
+		std::wstring headers;
+		if (!range.empty())
+			headers = L"Range: " + wide(range) + L"\r\n";
+		if (!WinHttpSendRequest(fRequest,
+				headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS
+					: headers.c_str(),
+				headers.empty() ? 0 : (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0,
+				0, 0)
+			|| !WinHttpReceiveResponse(fRequest, NULL)) {
+			error = windows_error("Can't reach GitHub. Check the internet "
+				"connection", GetLastError());
+			return false;
+		}
+		DWORD size = sizeof(status);
+		WinHttpQueryHeaders(fRequest,
+			WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+			WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
+			WINHTTP_NO_HEADER_INDEX);
+		return true;
+	}
+
+	std::string Header(DWORD which)
+	{
+		DWORD size = 0;
+		WinHttpQueryHeaders(fRequest, which, WINHTTP_HEADER_NAME_BY_INDEX,
+			NULL, &size, WINHTTP_NO_HEADER_INDEX);
+		if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || size == 0)
+			return std::string();
+		std::wstring value(size / sizeof(wchar_t), L'\0');
+		if (!WinHttpQueryHeaders(fRequest, which, WINHTTP_HEADER_NAME_BY_INDEX,
+				&value[0], &size, WINHTTP_NO_HEADER_INDEX))
+			return std::string();
+		value.resize(size / sizeof(wchar_t));
+		return narrow(value);
+	}
+
+	// Reads up to \a size bytes; 0 at the end, -1 on an error.
+	int64_t Read(void* buffer, DWORD size)
+	{
+		DWORD read = 0;
+		if (!WinHttpReadData(fRequest, buffer, size, &read))
+			return -1;
+		return read;
+	}
+
+	bool ReadAll(std::string& body, size_t limit)
+	{
+		char buffer[16384];
+		int64_t read;
+		while ((read = Read(buffer, sizeof(buffer))) > 0) {
+			body.append(buffer, (size_t)read);
+			if (body.size() > limit)
+				return false;
+		}
+		return read == 0;
+	}
+
+private:
+	HINTERNET	fSession;
+	HINTERNET	fConnection;
+	HINTERNET	fRequest;
+};
+
+}	// namespace
+
+
+// "bytes 0-11/851329876" gives 851329876.
+static int64_t
+content_range_total(const std::string& header)
+{
+	size_t slash = header.rfind('/');
+	if (slash == std::string::npos)
+		return -1;
+	return _strtoi64(header.c_str() + slash + 1, NULL, 10);
+}
+
+
+static bool
+read_varint(const uint8_t*& data, const uint8_t* end, uint64_t& value)
+{
+	value = 0;
+	for (int i = 0; i < 9 && data < end; i++) {
+		uint8_t byte = *data++;
+		value |= (uint64_t)(byte & 0x7f) << (7 * i);
+		if ((byte & 0x80) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+static std::string
+file_url(const std::string& tag, const char* name)
+{
+	return kDownloadUrl + tag + "/" + name;
+}
+
+
+int
+r5_release_latest(ReleaseInfo& info, std::string& error)
+{
+	Http http;
+	DWORD status = 0;
+	if (!http.Get(kLatestUrl, "", false, status, error))
+		return 1;
+	std::string location = http.Header(WINHTTP_QUERY_LOCATION);
+	size_t tagAt = location.rfind("/tag/");
+	if (status / 100 != 3 || tagAt == std::string::npos) {
+		error = "GitHub didn't name R5's newest release";
+		return 1;
+	}
+	info.tag = location.substr(tagAt + 5);
+	for (char c : info.tag) {
+		if (!isalnum((unsigned char)c) && c != '.' && c != '-' && c != '_') {
+			error = "GitHub named an odd release: " + info.tag;
+			return 1;
+		}
+	}
+	// "r5-2026.1-alpha1-build10102": the version after "r5-", the build
+	// after "build".
+	info.version.clear();
+	info.build.clear();
+	if (info.tag.compare(0, 3, "r5-") == 0) {
+		size_t end = info.tag.find('-', 3);
+		info.version = info.tag.substr(3, end == std::string::npos
+			? std::string::npos : end - 3);
+	}
+	size_t build = info.tag.rfind("build");
+	if (build != std::string::npos)
+		info.build = info.tag.substr(build + 5);
+
+	// The image's size: the .xz's stream footer (12 bytes) gives the size
+	// of its index, which lists each block's unpacked size. GitHub's file
+	// store refuses a range from the end ("bytes=-12", 501), so the first
+	// byte gives the file's size and the footer is asked for by offset.
+	std::wstring url = wide(file_url(info.tag, R5_IMAGE_XZ_NAME));
+	std::string first;
+	if (!http.Get(url, "bytes=0-0", true, status, error))
+		return 1;
+	if (status != 206 || !http.ReadAll(first, 1)) {
+		error = "The release has no image that R5 Setup can read";
+		return 1;
+	}
+	info.xzBytes = content_range_total(http.Header(WINHTTP_QUERY_CONTENT_RANGE));
+	if (info.xzBytes < 32) {
+		error = "The release has no image that R5 Setup can read";
+		return 1;
+	}
+	char footerRange[64];
+	snprintf(footerRange, sizeof(footerRange), "bytes=%lld-%lld",
+		(long long)(info.xzBytes - 12), (long long)(info.xzBytes - 1));
+	std::string footer;
+	if (!http.Get(url, footerRange, true, status, error))
+		return 1;
+	if (status != 206 || !http.ReadAll(footer, 12) || footer.size() != 12
+		|| footer[10] != 'Y' || footer[11] != 'Z') {
+		error = "The release has no image that R5 Setup can read";
+		return 1;
+	}
+	uint32_t backward;
+	memcpy(&backward, footer.data() + 4, 4);
+	int64_t indexSize = ((int64_t)backward + 1) * 4;
+	int64_t indexStart = info.xzBytes - 12 - indexSize;
+	if (info.xzBytes <= 0 || indexStart < 12 || indexSize > (1 << 20)) {
+		error = "The release's image has an index R5 Setup can't read";
+		return 1;
+	}
+	char range[64];
+	snprintf(range, sizeof(range), "bytes=%lld-%lld", (long long)indexStart,
+		(long long)(info.xzBytes - 13));
+	std::string index;
+	if (!http.Get(url, range, true, status, error))
+		return 1;
+	if (status != 206 || !http.ReadAll(index, (size_t)indexSize)
+		|| (int64_t)index.size() != indexSize || index[0] != 0) {
+		error = "The release's image has an index R5 Setup can't read";
+		return 1;
+	}
+	const uint8_t* data = (const uint8_t*)index.data() + 1;
+	const uint8_t* end = (const uint8_t*)index.data() + index.size();
+	uint64_t records;
+	if (!read_varint(data, end, records)) {
+		error = "The release's image has an index R5 Setup can't read";
+		return 1;
+	}
+	info.imageBytes = 0;
+	for (uint64_t i = 0; i < records; i++) {
+		uint64_t unpadded;
+		uint64_t unpacked;
+		if (!read_varint(data, end, unpadded)
+			|| !read_varint(data, end, unpacked)) {
+			error = "The release's image has an index R5 Setup can't read";
+			return 1;
+		}
+		info.imageBytes += (int64_t)unpacked;
+	}
+	return 0;
+}
+
+
+static int64_t
+file_size(const std::string& path)
+{
+	WIN32_FILE_ATTRIBUTE_DATA data;
+	if (!GetFileAttributesExW(wide(path).c_str(), GetFileExInfoStandard,
+			&data))
+		return -1;
+	return ((int64_t)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+}
+
+
+/*!	Downloads \a url to \a path, through \a path.part, which keeps what
+	an earlier attempt got.
+*/
+static int
+download_file(Http& http, const std::string& url, const std::string& path,
+	int64_t& done, int64_t total, const ProgressFunction& progress,
+	std::string& error)
+{
+	if (file_size(path) >= 0)
+		return 0;
+	std::string part = path + ".part";
+	int64_t have = file_size(part);
+	if (have < 0)
+		have = 0;
+	char range[48];
+	snprintf(range, sizeof(range), "bytes=%lld-", (long long)have);
+	DWORD status = 0;
+	if (!http.Get(wide(url), have > 0 ? range : "", true, status, error))
+		return 1;
+	if (status == 416) {
+		// Nothing after what we have: the part is the whole file.
+	} else if (status == 200 || status == 206) {
+		if (status == 200)
+			have = 0;
+		HANDLE file = CreateFileW(wide(part).c_str(), GENERIC_WRITE, 0, NULL,
+			have > 0 ? OPEN_EXISTING : CREATE_ALWAYS,
+			FILE_ATTRIBUTE_NORMAL, NULL);
+		if (file == INVALID_HANDLE_VALUE) {
+			error = windows_error(("Can't write " + part).c_str(),
+				GetLastError());
+			return 1;
+		}
+		LARGE_INTEGER position;
+		position.QuadPart = have;
+		SetFilePointerEx(file, position, NULL, FILE_BEGIN);
+		SetEndOfFile(file);
+		std::vector<char> buffer(kBufferSize);
+		done += have;
+		int64_t read;
+		while ((read = http.Read(buffer.data(), (DWORD)buffer.size())) > 0) {
+			DWORD written;
+			if (!WriteFile(file, buffer.data(), (DWORD)read, &written, NULL)
+				|| written != read) {
+				error = windows_error(("Can't write " + part).c_str(),
+					GetLastError());
+				CloseHandle(file);
+				return 1;
+			}
+			done += read;
+			if (progress)
+				progress("download", done, total);
+		}
+		FlushFileBuffers(file);
+		CloseHandle(file);
+		if (read < 0) {
+			error = windows_error("The download stopped. R5 Setup continues "
+				"where it stopped next time", GetLastError());
+			return 1;
+		}
+	} else {
+		char text[96];
+		snprintf(text, sizeof(text), "GitHub answered %lu for ",
+			(unsigned long)status);
+		error = text + url;
+		return 1;
+	}
+	if (!MoveFileExW(wide(part).c_str(), wide(path).c_str(),
+			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+		error = windows_error(("Can't rename " + part).c_str(),
+			GetLastError());
+		return 1;
+	}
+	return 0;
+}
+
+
+int
+r5_release_download(const ReleaseInfo& info, const std::string& folder,
+	const ProgressFunction& progress, std::string& error)
+{
+	CreateDirectoryW(wide(folder).c_str(), NULL);
+	Http http;
+	int64_t done = 0;
+	int64_t total = info.xzBytes;
+	const char* small[] = { R5_SUMS_NAME, R5_SUMS_SIG_NAME };
+	for (const char* name : small) {
+		int64_t ignored = 0;
+		if (download_file(http, file_url(info.tag, name),
+				folder + "\\" + name, ignored, 0, nullptr, error) != 0)
+			return 1;
+	}
+	return download_file(http, file_url(info.tag, R5_IMAGE_XZ_NAME),
+		folder + "\\" + R5_IMAGE_XZ_NAME, done, total, progress, error);
+}
+
+
+// #pragma mark - Checks
+
+
+namespace {
+
+class Sha256 {
+public:
+	Sha256()
+		:
+		fAlgorithm(NULL),
+		fHash(NULL)
+	{
+		if (BCryptOpenAlgorithmProvider(&fAlgorithm, BCRYPT_SHA256_ALGORITHM,
+				NULL, 0) == 0)
+			BCryptCreateHash(fAlgorithm, &fHash, NULL, 0, NULL, 0, 0);
+	}
+
+	~Sha256()
+	{
+		if (fHash != NULL)
+			BCryptDestroyHash(fHash);
+		if (fAlgorithm != NULL)
+			BCryptCloseAlgorithmProvider(fAlgorithm, 0);
+	}
+
+	bool InitCheck() const { return fHash != NULL; }
+
+	void Add(const void* data, size_t size)
+	{
+		BCryptHashData(fHash, (PUCHAR)data, (ULONG)size, 0);
+	}
+
+	std::string Hex()
+	{
+		uint8_t digest[32];
+		BCryptFinishHash(fHash, digest, sizeof(digest), 0);
+		char text[65];
+		for (int i = 0; i < 32; i++)
+			snprintf(text + 2 * i, 3, "%02x", digest[i]);
+		return std::string(text, 64);
+	}
+
+private:
+	BCRYPT_ALG_HANDLE	fAlgorithm;
+	BCRYPT_HASH_HANDLE	fHash;
+};
+
+}	// namespace
+
+
+static bool
+read_file(const std::string& path, std::string& data, size_t limit)
+{
+	HANDLE file = CreateFileW(wide(path).c_str(), GENERIC_READ,
+		FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return false;
+	char buffer[4096];
+	DWORD read;
+	bool ok = true;
+	data.clear();
+	while (ReadFile(file, buffer, sizeof(buffer), &read, NULL) && read > 0) {
+		data.append(buffer, read);
+		if (data.size() > limit) {
+			ok = false;
+			break;
+		}
+	}
+	CloseHandle(file);
+	return ok;
+}
+
+
+// The R5 release key, from distro/release/r5-release-key.pem, built into
+// the program as it is.
+static bool
+release_key(uint8_t key[32])
+{
+	HRSRC resource = FindResourceW(NULL, MAKEINTRESOURCEW(IDR_RELEASE_KEY),
+		MAKEINTRESOURCEW(10));
+	HGLOBAL data = resource != NULL ? LoadResource(NULL, resource) : NULL;
+	const char* text = data != NULL ? (const char*)LockResource(data) : NULL;
+	if (text == NULL)
+		return false;
+	std::string pem(text, SizeofResource(NULL, resource));
+	BYTE der[64];
+	DWORD size = sizeof(der);
+	if (!CryptStringToBinaryA(pem.c_str(), (DWORD)pem.size(),
+			CRYPT_STRING_BASE64HEADER, der, &size, NULL, NULL)
+		|| size != sizeof(kEd25519Prefix) + 32
+		|| memcmp(der, kEd25519Prefix, sizeof(kEd25519Prefix)) != 0)
+		return false;
+	memcpy(key, der + sizeof(kEd25519Prefix), 32);
+	return true;
+}
+
+
+// "<hex>  <name>" lines.
+static std::map<std::string, std::string>
+parse_sums(const std::string& text)
+{
+	std::map<std::string, std::string> sums;
+	size_t start = 0;
+	while (start < text.size()) {
+		size_t end = text.find('\n', start);
+		if (end == std::string::npos)
+			end = text.size();
+		std::string line = text.substr(start, end - start);
+		if (!line.empty() && line.back() == '\r')
+			line.pop_back();
+		if (line.size() > 66 && line[64] == ' ') {
+			size_t name = line.find_first_not_of(" *", 64);
+			if (name != std::string::npos)
+				sums[line.substr(name)] = line.substr(0, 64);
+		}
+		start = end + 1;
+	}
+	return sums;
+}
+
+
+static int
+hash_file(const std::string& path, std::string& hex,
+	const ProgressFunction& progress, std::string& error)
+{
+	Sha256 sha;
+	HANDLE file = CreateFileW(wide(path).c_str(), GENERIC_READ,
+		FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+	if (!sha.InitCheck() || file == INVALID_HANDLE_VALUE) {
+		error = windows_error(("Can't read " + path).c_str(), GetLastError());
+		if (file != INVALID_HANDLE_VALUE)
+			CloseHandle(file);
+		return 1;
+	}
+	int64_t total = file_size(path);
+	int64_t done = 0;
+	std::vector<char> buffer(kBufferSize);
+	DWORD read;
+	while (ReadFile(file, buffer.data(), (DWORD)buffer.size(), &read, NULL)
+		&& read > 0) {
+		sha.Add(buffer.data(), read);
+		done += read;
+		if (progress)
+			progress("check", done, total);
+	}
+	CloseHandle(file);
+	hex = sha.Hex();
+	return 0;
+}
+
+
+static int
+unpack(const std::string& xzPath, const std::string& imagePath,
+	std::string& hex, const ProgressFunction& progress, std::string& error)
+{
+	xz_crc32_init();
+	xz_crc64_init();
+	struct xz_dec* decoder = xz_dec_init(XZ_DYNALLOC, kXzDictionaryMax);
+	Sha256 sha;
+	std::string part = imagePath + ".part";
+	HANDLE in = CreateFileW(wide(xzPath).c_str(), GENERIC_READ,
+		FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+	HANDLE out = CreateFileW(wide(part).c_str(), GENERIC_WRITE, 0, NULL,
+		CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (decoder == NULL || !sha.InitCheck() || in == INVALID_HANDLE_VALUE
+		|| out == INVALID_HANDLE_VALUE) {
+		error = windows_error("Can't unpack the image", GetLastError());
+		if (decoder != NULL)
+			xz_dec_end(decoder);
+		if (in != INVALID_HANDLE_VALUE)
+			CloseHandle(in);
+		if (out != INVALID_HANDLE_VALUE)
+			CloseHandle(out);
+		return 1;
+	}
+	int64_t total = file_size(xzPath);
+	int64_t done = 0;
+	std::vector<uint8_t> input(kBufferSize);
+	std::vector<uint8_t> output(kBufferSize);
+	struct xz_buf buffer = {};
+	buffer.in = input.data();
+	buffer.out = output.data();
+	buffer.out_size = output.size();
+	enum xz_ret result = XZ_OK;
+	bool failed = false;
+	while (!failed) {
+		if (buffer.in_pos == buffer.in_size) {
+			DWORD read = 0;
+			ReadFile(in, input.data(), (DWORD)input.size(), &read, NULL);
+			buffer.in_size = read;
+			buffer.in_pos = 0;
+			done += read;
+			if (progress)
+				progress("unpack", done, total);
+		}
+		result = xz_dec_run(decoder, &buffer);
+		if (buffer.out_pos == buffer.out_size || result != XZ_OK) {
+			DWORD written;
+			sha.Add(output.data(), buffer.out_pos);
+			if (!WriteFile(out, output.data(), (DWORD)buffer.out_pos,
+					&written, NULL) || written != buffer.out_pos) {
+				error = windows_error("Can't write the image", GetLastError());
+				failed = true;
+				break;
+			}
+			buffer.out_pos = 0;
+		}
+		if (result == XZ_STREAM_END)
+			break;
+		if (result != XZ_OK) {
+			char text[64];
+			snprintf(text, sizeof(text), "The image is damaged (xz %d)",
+				(int)result);
+			error = text;
+			failed = true;
+		}
+	}
+	xz_dec_end(decoder);
+	CloseHandle(in);
+	FlushFileBuffers(out);
+	CloseHandle(out);
+	if (failed) {
+		DeleteFileW(wide(part).c_str());
+		return 1;
+	}
+	if (!MoveFileExW(wide(part).c_str(), wide(imagePath).c_str(),
+			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+		error = windows_error("Can't rename the image", GetLastError());
+		return 1;
+	}
+	hex = sha.Hex();
+	return 0;
+}
+
+
+static bool
+ends_with(const std::string& text, const char* end)
+{
+	size_t length = strlen(end);
+	return text.size() >= length
+		&& _stricmp(text.c_str() + text.size() - length, end) == 0;
+}
+
+
+int
+r5_release_verify(const std::string& folder, const std::string& xzPath,
+	std::string& imagePath, const ProgressFunction& progress,
+	std::string& error)
+{
+	std::string sums;
+	std::string signature;
+	if (!read_file(folder + "\\" + R5_SUMS_NAME, sums, 1 << 16)
+		|| !read_file(folder + "\\" + R5_SUMS_SIG_NAME, signature, 64)
+		|| signature.size() != 64) {
+		error = "SHA256SUMS and SHA256SUMS.sig are needed next to the file. "
+			"Download them from the same release.";
+		return 1;
+	}
+	uint8_t key[32];
+	if (!release_key(key)) {
+		error = "R5 Setup's release key is damaged";
+		return 1;
+	}
+	if (crypto_ed25519_check((const uint8_t*)signature.data(), key,
+			(const uint8_t*)sums.data(), sums.size()) != 0) {
+		error = "SHA256SUMS is not signed with the R5 release key";
+		return 1;
+	}
+	std::map<std::string, std::string> hashes = parse_sums(sums);
+	std::string xzHash = hashes[R5_IMAGE_XZ_NAME];
+	std::string imageHash = hashes[R5_IMAGE_NAME];
+	if (xzHash.empty() || imageHash.empty()) {
+		error = "SHA256SUMS doesn't list R5's image";
+		return 1;
+	}
+
+	std::string hex;
+	if (ends_with(xzPath, ".iso")) {
+		// Already unpacked: only the image is checked.
+		if (hash_file(xzPath, hex, progress, error) != 0)
+			return 1;
+		if (hex != imageHash) {
+			error = "This file is not the R5 image of that release";
+			return 1;
+		}
+		imagePath = xzPath;
+		return 0;
+	}
+
+	if (hash_file(xzPath, hex, progress, error) != 0)
+		return 1;
+	if (hex != xzHash) {
+		DeleteFileW(wide(xzPath).c_str());
+		error = "The download is damaged. R5 Setup deleted it; download it "
+			"again";
+		return 1;
+	}
+	imagePath = folder + "\\" + R5_IMAGE_NAME;
+	if (unpack(xzPath, imagePath, hex, progress, error) != 0)
+		return 1;
+	if (hex != imageHash) {
+		DeleteFileW(wide(imagePath).c_str());
+		error = "The unpacked image is damaged. R5 Setup deleted it";
+		return 1;
+	}
+	return 0;
+}

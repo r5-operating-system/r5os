@@ -14,6 +14,9 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
 # The welcome screen (docs/design/INSTALLER.md, section 1a) is drawn with
 # the installer's backdrop, panel, header and labels (InstallViews.cpp).
 UsePrivateHeaders tracker ;
+# R5 Setup's choices are copied into the person's settings with Haiku's
+# BCopyEngine, as the installer copies them.
+UsePrivateHeaders storage ;
 SubDirHdrs [ FDirName $(HAIKU_TOP) src apps installer ] ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps installer ] ;
 # SPDX-SnippetEnd

@@ -1,0 +1,4 @@
+SPDX-FileCopyrightText: 2001 Travis Geiselbrecht
+SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+SPDX-License-Identifier: MIT
+Copied from Haiku src/tools/fs_shell/hash.cpp, whose header says the NewOS License (the MIT terms); that header stays in the file. The R5 change is MIT, in SPDX snippets.
