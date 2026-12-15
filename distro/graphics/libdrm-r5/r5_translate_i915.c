@@ -283,7 +283,7 @@ r5_i915_wait_seq(int fd, uint64_t sequence, uint64_t timeoutUs)
 		return 0;
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32_t)sizeof(fence);
-	fence.version = 1;
+	fence.version = R5_GPU_SEQUENCE_VERSION;
 	fence.sequence = sequence;
 	fence.timeout_us = timeoutUs;
 	if (r5_drm_call(fd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0) {
@@ -1604,7 +1604,7 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 	ib.dwords = (uint32_t)(length / 4u);
 	memset(&call, 0, sizeof(call));
 	call.size = (uint32_t)sizeof(call);
-	call.version = 1;
+	call.version = R5_GPU_SEQUENCE_VERSION;
 	call.context = 1;
 	call.ring = ring;
 	call.ib_count = 1;
