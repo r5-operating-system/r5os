@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Build: the image builds again with OpenSSL 3.5.10 (ca_root_certificates pin)
+
+- **Problem:** after the openssl3 pin moved to 3.5.10-1 (#5554), the image build on main failed: the package solver found "nothing provides ca_root_certificates>=2026_10_20 needed by openssl3-3.5.10-1", because the HaikuPorts list still has ca_root_certificates 2026_07_16-1. The GitHub compile check did not catch it, because it builds no image.
+- **What changed:** `scripts/pin-haikuports-list.sh` pins ca_root_certificates-2026_10_20-1 next to the openssl3 lines, and stops when the line is not found. `pin-mesa-packages.sh` fetches no `any` package by hash, so it is unchanged.
+- **Limits:** only the requires of openssl3 were checked. The image is not built here.
+- **Tested:** read the requires from the openssl3 3.5.10-1 package itself: haiku >= hrev59866_53, lib:libz >= 1.3.2 (the list has zlib 1.3.2-1), lib:libzstd >= 1.5.7 (already pinned to zstd 1.5.7-1), ca_root_certificates >= 2026_10_20 (this pin). ca_root_certificates-2026_10_20-1-any.hpkg is served by HaikuPorts (HTTP 200) and requires nothing. Tested the new replacement on main's list: exactly one line. The lead builds the image.
+
 ## 2026-12-15 - Build: GitHub compiles every pull request (compile check, step 1)
 
 - **Problem:** sessions compiled on the owner's PC in the one shared WSL tree, under one lock; that lock was the bottleneck. A session could not learn whether its change builds without it.
