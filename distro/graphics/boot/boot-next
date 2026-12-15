@@ -161,7 +161,11 @@ fi
 # "boot-next perf1" writes boot A, gpu_debug true and every round 1 switch
 # at its default (off): the numbers before. A plain "boot-next" after A
 # writes boot B, the same plus gfx9_vram_cached, gfx9_flush_on_change and
-# gfx9_lean_submit true. A plain "boot-next" after B removes the file.
+# gfx9_lean_submit true. After B come the M10 stick's reset boots for
+# the 8 KiB ring (K6, owner 15 Dec 2026): R2 is M10 boot 2 (gpu_selftest,
+# gpu_hang_test 1), R3 is M10 boot 3 (gpu_hang_test 2), with gpu_debug and
+# the round 1 switches off; ~/m10/next gets 2 or 3, so check judges them
+# as M10's boots. A plain "boot-next" after R3 removes the file.
 # "boot-next perf1 k1", "k3" or "k4" writes a bisect boot with only that
 # switch on, used only when boot B regressed. Each step first saves the
 # round 1 lines of the boot that runs now in ~/perf1/<boot>.txt.
@@ -176,7 +180,7 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	fi
 	if [ -n "$cur" ]; then
 		log=$(fd B_SYSTEM_LOG_DIRECTORY /boot/system/var/log)/syslog
-		grep -E 'radeon_hd: 10 s|retrace: 10 s|perf round 1|k1 vram pte|vm fault|gpu lost|GFX9 scratch|fence landed' \
+		grep -E 'radeon_hd: 10 s|retrace: 10 s|perf round 1|k1 vram pte|vm fault|gpu lost|GFX9 scratch|fence landed|k2_ib|reset|ring waits' \
 			"$log" > "$home/perf1/$cur.txt" 2>/dev/null
 		echo "boot-next: saved $(wc -l < "$home/perf1/$cur.txt") lines of boot $cur in $home/perf1/$cur.txt"
 	fi
@@ -192,6 +196,8 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	else
 		case $cur in
 		A) next=B ;;
+		B) next=R2 ;;
+		R2) next=R3 ;;
 		*) next=done ;;
 		esac
 	fi
@@ -203,8 +209,17 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	k3) on=gfx9_flush_on_change ;;
 	k4) on=gfx9_lean_submit ;;
 	esac
+	hang=
+	case $next in
+	R2) hang=1 ;;
+	R3) hang=2 ;;
+	esac
 	if [ "$next" = done ]; then
 		drv_rm "$file"
+		# the M10 note that R2 and R3 wrote
+		case $cur in
+		R2|R3) rm -f "$home/m10/next" ;;
+		esac
 		if [ -f "$file" ]; then
 			echo "FAIL perf1: $file is still there"
 			exit 1
@@ -215,8 +230,20 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 			for sw in $on; do
 				echo "$sw true"
 			done
+			if [ -n "$hang" ]; then
+				echo 'gpu_selftest true'
+				echo "gpu_hang_test $hang"
+			fi
 			echo "r5_perf1_boot $next"
 		} | drv_put "$file"
+		if [ -n "$hang" ]; then
+			if ! grep -q "^gpu_hang_test $hang\$" "$file"; then
+				echo "FAIL perf1: $file does not say gpu_hang_test $hang"
+				exit 1
+			fi
+			mkdir -p "$home/m10"
+			echo $((hang + 1)) > "$home/m10/next"
+		fi
 		# Read the file back: a typo here is a lost boot.
 		for sw in $on; do
 			if ! grep -q "^$sw true\$" "$file"; then
@@ -230,7 +257,7 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 		fi
 	fi
 	echo "$next" > "$home/perf1/next"
-	echo "boot-next: next boot is perf1 $next${on:+ ($on)}"
+	echo "boot-next: next boot is perf1 $next${on:+ ($on)}${hang:+ (M10 boot $((hang + 1)), gpu_hang_test $hang)}"
 	echo "boot-next: settings file $file"
 	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
 		echo PASS

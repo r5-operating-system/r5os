@@ -240,11 +240,16 @@ radeon_gfx9_put(uint32* ring, uint32 capacity, uint32* n, uint32 value)
 }
 
 
+/* GPU performance round 1, K6 (owner, 15 Dec 2026): 8 KiB, Linux's GFX
+ * ring: amdgpu_ring_init() rounds 1024 * 4 * amdgpu_sched_hw_submission
+ * (2) up to a power of two (amdgpu_ring.c, amdgpu_drv.c). Every user job
+ * is padded to 256 dwords (r5_cs.h), so 7 fit instead of 3. CP_RB0_CNTL
+ * follows from radeon_gfx9_rb_cntl(): RB_BUFSZ 10, RB_BLKSZ 8. */
 static uint32
 radeon_gfx9_ring_bytes(uint32 dwords)
 {
 	uint64 need = (uint64)dwords * sizeof(uint32);
-	uint32 size = 4096;
+	uint32 size = 8192;
 	while ((uint64)size < need) {
 		if (size >= 64 * 1024)
 			return 0;
