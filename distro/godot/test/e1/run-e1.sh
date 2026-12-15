@@ -41,9 +41,16 @@ hey_count() {
 GAME="$(basename "$TEMPLATE")"
 EDITOR_NAME="$(basename "$EDITOR")"
 
-# Part 1: the test game in its own windows.
+# Part 1: the test game in its own windows. A copy of the project is
+# imported first, as an exported game would be: the editor writes
+# .godot/global_script_class_cache.cfg, which a template reads at start
+# ("Could not load global script cache" without it).
+GAME_PROJECT="$OUT/game-project"
+cp -r "$HERE/project" "$GAME_PROJECT"
+"$EDITOR" --headless --path "$GAME_PROJECT" --import >"$OUT/game-import.log" 2>&1
+say "godot-e1: game import exit $?"
 LOG="$OUT/game.log"
-"$TEMPLATE" --path "$HERE/project" >"$LOG" 2>&1 &
+"$TEMPLATE" --path "$GAME_PROJECT" >"$LOG" 2>&1 &
 team=$!
 seen=0
 start=$(date +%s)

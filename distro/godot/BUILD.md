@@ -199,7 +199,7 @@ Part 1, the test game (`e1/project`, `embed_subwindows` off, window at 100,100):
 11. `shell open`, `tracker window`: `shell_open()` on the game's data folder opens a Tracker window with that folder's name.
 
 
-Every `ERROR` and `WARNING` line of the game's log, with the `at:` line after it, is printed as `godot-e1: game log ...`.
+The game runs a copy of the test project that the editor imported first (`--headless --import`), so `.godot/global_script_class_cache.cfg` exists as in an exported game. Every `ERROR` and `WARNING` line of the game's log, with the `at:` line after it, is printed as `godot-e1: game log ...`.
 
 Part 2, the editor: the project manager, then the editor on a copy of the test project, each 40 s; the script prints how many windows each has, the host takes a screendump (`e1-manager`, `e1-editor`), `hey` quits it, and the `ERROR` lines of its log are listed. `E1_EDITOR=0` skips part 2.
 
