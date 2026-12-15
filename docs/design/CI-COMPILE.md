@@ -128,6 +128,19 @@ caches are visible to every pull request. So:
    Haiku file is a copy of one; the summary lists the targets with the
    reason for each, the time, the cache hits, the ccache statistics and the
    first error lines.
+7. `scripts/check-package-requires.py` reads the requires of every package
+   R5 pins by sha256 (`pin-mesa-packages.sh`, the image lines of
+   `distro/packages/packages.sha256`, r5servo) from the package files
+   themselves. It checks them against the image's repositories as
+   `pin-mesa-packages.sh` makes them: the build-packages snapshot without the
+   excluded files, plus the files fetched by hash, plus R5's own packages. A
+   requirement nobody meets fails the check, as does a hash-pinned
+   HaikuPorts package whose version is not the list's, or whose name the
+   excludes miss in either path. That is the error the image's package
+   solver or package_repo would give, found without an image (openssl3
+   3.5.10-1 and ca_root_certificates, #5557). It runs after the compile,
+   also when the compile failed, and takes seconds: the packages are
+   already in the cache.
 
 Permissions: `contents: read` and `pull-requests: read` (the file list).
 `pull_request`, not `pull_request_target`: no secrets, also for forks.
@@ -178,6 +191,12 @@ Examples (checked with the script): a Tracker source file builds
   into the image through `UserBuildConfig` (the stick boot tools,
   `installer-check`, `r5-machine-file`) are built when their own files
   change, not by the broad set.
+- The requires check models the repositories from the script text, not by
+  running `pin-mesa-packages.sh`. A `lib:` or `cmd:` requirement without a
+  known provider (Haiku's own commands, for one) is a note, not a failure.
+  It does not look at `provides.compatible`, so it can miss a too-new
+  library, never report a false one. `zstd_bin` is pinned but not in the
+  image; its problems are notes (`BUILD_ONLY` in the script).
 - The scripts in `scripts/ci/` copy a few lines of `jam-r5-raw.sh` (the files
   written before jam). A change there should be made in both; the security
   package list is read from `pin-mesa-packages.sh` itself.
