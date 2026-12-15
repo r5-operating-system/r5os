@@ -32,9 +32,9 @@ PKG = f"{GENERATED}/objects/linux/x86_64/release/tools/package/package"
 OFFSET = "6291456"
 
 PACKAGES = (
-    "mesa_lavapipe-26.3.2-7-x86_64.hpkg",
-    "mesa_radv-26.3.2-7-x86_64.hpkg",
-    "mesa_anv-26.3.2-7-x86_64.hpkg",
+    "mesa_lavapipe-26.3.2-8-x86_64.hpkg",
+    "mesa_radv-26.3.2-8-x86_64.hpkg",
+    "mesa_anv-26.3.2-8-x86_64.hpkg",
     "vulkan_loader-1.4.367-5-x86_64.hpkg",
     "vulkan_tools-1.4.367-2-x86_64.hpkg",
     "vulkanteapot-1.0.0-9-x86_64.hpkg",
@@ -405,6 +405,81 @@ def check_m13f_boots(commit: str) -> None:
         elif got != want:
             die(f"m13f boot {boot}: boot-next wrote {got}, want {want}")
         print(f"m13f boot {boot} settings ok")
+
+
+# GPU performance round 1, stick 1 (docs/design/GPU-ROUND1-STICK1.md):
+# the settings boot-next writes after the planted boot A.
+# What "plant-m10-stick.sh perf1" plants as boot A, byte for byte.
+PERF1_A = b"gpu_debug true\nr5_perf1_boot A\n"
+PERF1_BOOTS = {
+    "B": ["gpu_debug true", "gfx9_vram_cached true", "gfx9_flush_on_change true",
+          "gfx9_lean_submit true", "gpu_lock_split true", "gpu_sync_wake_exact true",
+          "gpu_retire_priority 20", "r5_perf1_boot B"],
+    "R2": ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 1", "r5_perf1_boot R2"],
+    "R3": ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "r5_perf1_boot R3"],
+    "done": None,
+}
+# check judges R2 and R3 as M10 boots 2 and 3, and the start after done as
+# M10 boot 1.
+PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
+
+
+def check_perf1_boots(commit: str) -> None:
+    """The perf1 order from the planted boot A: B, R2, R3, done, in WSL."""
+    stage = ROOT / "generated" / "_pre-stick-perf1"
+    stage.mkdir(parents=True, exist_ok=True)
+    for name in ("boot-next", "check"):
+        data = blob(commit, f"distro/graphics/boot/{name}").replace(b"\r\n", b"\n")
+        (stage / name).write_bytes(data)
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-perf1", "rm -rf $T",
+              "mkdir -p $T/home $T/us/kernel/drivers $T/ss $T/cache",
+              "echo x > $T/syslog",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_SYSTEM_SETTINGS=$T/ss",
+              "export R5_SYSLOG=$T/syslog R5_CACHE=$T/cache CHECK_WAIT=0 CHECK_LIVE=0",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              "printf 'gpu_debug true\\nr5_perf1_boot A\\n' > $T/us/kernel/drivers/radeon_hd"]
+    for i in range(4):
+        script.append(f'sh "$D/boot-next" > /dev/null || echo "step {i} boot-next failed"')
+        script.append(f'echo "== step {i} next $(cat $T/home/perf1/next)"')
+        script.append("cat $T/us/kernel/drivers/radeon_hd 2>/dev/null || echo '(none)'")
+        script.append('echo "check $(sh "$D/check" which 2>/dev/null | tail -n 1 | cut -d" " -f1-2)"')
+    # F, the cold start: the first boot-next names the Bluetooth steps, the
+    # second ends the stick; neither writes a settings file.
+    for i in ("F1", "F2"):
+        script.append(f'echo "== {i}"')
+        script.append('sh "$D/boot-next" 2>&1 | grep -E "Bluetooth|stick done|FAIL" | head -n 2')
+        script.append("cat $T/us/kernel/drivers/radeon_hd 2>/dev/null || echo '(none)'")
+        script.append('echo "note $(cat $T/home/perf1/next)"')
+    (stage / "run.sh").write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{stage / 'run.sh'}'").strip()
+    out = wsl(f"sh '{path}'")
+    fpart = out.split("== F1", 1)
+    if len(fpart) != 2 or "== F2" not in fpart[1]:
+        die(f"perf1 boot-next sandbox, start F: {out}")
+    f1, f2 = fpart[1].split("== F2", 1)
+    if "Bluetooth" not in f1 or "(none)" not in f1 or "note finished" not in f1:
+        die(f"perf1 start F, first boot-next: {f1.strip()}")
+    if "stick done" not in f2 or "(none)" not in f2 or "FAIL" in f1 + f2:
+        die(f"perf1 start F, second boot-next: {f2.strip()}")
+    out = fpart[0]
+    blocks = out.split("== step ")[1:]
+    if len(blocks) != 4:
+        die(f"perf1 boot-next sandbox: {out}")
+    for block in blocks:
+        lines = [line for line in block.strip().splitlines() if line]
+        boot = lines[0].split("next ", 1)[1]
+        got = [line for line in lines[1:] if not line.startswith("check ")]
+        seen = [line[6:] for line in lines if line.startswith("check ")]
+        want = PERF1_BOOTS.get(boot, "unknown")
+        if want is None:
+            if got != ["(none)"]:
+                die(f"perf1: after boot R3 a settings file stays: {got}")
+        elif got != want:
+            die(f"perf1 boot {boot}: boot-next wrote {got}, want {want}")
+        if boot in PERF1_CHECK and seen != [PERF1_CHECK[boot]]:
+            die(f"perf1 boot {boot}: check says {seen}, want {PERF1_CHECK[boot]}")
+        print(f"perf1 boot {boot} settings ok")
+    print("perf1 start F: Bluetooth steps, then stick done")
 
 
 def check_r3_boots(commit: str) -> None:
@@ -791,11 +866,15 @@ def check_image(commit: str, iso: str) -> None:
         print(f"home {name} {image_sha}")
     settings = file_sha_wsl(f"{out}/home/radeon_hd")
     wanted = sha256(blob(commit, "distro/graphics/boot/radeon_hd"))
-    if settings != wanted:
+    # A perf1 stick (plant-m10-stick.sh perf1) plants boot A instead.
+    if settings == sha256(PERF1_A):
+        print(f"home radeon_hd {settings} (perf1 boot A)")
+    elif settings != wanted:
         die(
-            f"boot 1 settings are not {commit}: "
-            f"image {settings} branch {wanted}")
-    print(f"home radeon_hd {settings}")
+            f"boot 1 settings are not {commit} or perf1 boot A: "
+            f"image {settings} branch {wanted} perf1 {sha256(PERF1_A)}")
+    else:
+        print(f"home radeon_hd {settings}")
     kernel = Path(wsl(f"wslpath -w '{out}/home/kernel'").strip()).read_text(
         encoding="utf-8", errors="replace").split()
     for key, value in (("syslog_time_stamps", "true"), ("syslog_max_size", "4M"),
@@ -843,6 +922,7 @@ def main() -> int:
     check_m13_boots(commit)
     check_m13f_boots(commit)
     check_r3_boots(commit)
+    check_perf1_boots(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")

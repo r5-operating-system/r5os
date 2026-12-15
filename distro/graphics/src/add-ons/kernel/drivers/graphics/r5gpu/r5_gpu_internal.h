@@ -233,6 +233,12 @@ extern int sSubmitLogOn;
 extern int sTraceOn;
 extern int sRenderOn;
 extern int sDeferred;
+/* GPU performance round 1, P3 (docs/design/GPU-PERF-ROUND-1.md). Read by
+ * r5_gpu_core_settings(), which each vendor calls with its settings file
+ * (NULL: none). gpu_retire_priority (K5): the retire thread's priority,
+ * B_NORMAL_PRIORITY unless the file names one. */
+extern int sRetirePriority;
+void r5_gpu_core_settings(void* settings);
 extern gpu_bo* sBo;
 extern gpu_backing* sBacking;
 extern gpu_job sJobs[kMaxJob];
