@@ -12,16 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 ## 2026-12-15 - Godot: games keep the screen on (#5542)
 
 - **Problem:** a Godot game on R5 could not stop the screen saver or the display from turning off. `screen_set_keep_on()` did nothing, because R5 had no call for it until the Power Kit's `BPowerHold` (#5531, #5537).
-- **What changed:** godot-r5 `e8b5157` (pinned):
+- **What changed:** godot-r5 `2dacb22` (pinned), on the earlier pin `f8bff9a`, so it brings no editor work in:
   - `screen_set_keep_on(true)` takes a `BPowerKit::BPowerHold` with `B_HOLD_DISPLAY_ON`, through `r5_platform_hold_screen_on()` in `platform/r5/r5_system.cpp`, so the Be headers stay out of Godot's files. The reason Settings › Power shows is the project's name, or "Godot".
   - `screen_set_keep_on(false)` and the display server's destructor end the hold.
   - The display server starts with the project setting `display/window/energy_saving/keep_screen_on`, which is on by default, as on Linux and Windows.
   - Without the power service (Safe mode) nothing is held, and `screen_is_kept_on()` stays false.
   - `detect.py` links `libr5power`. `scripts/build-godot.sh` finds `libr5power.so` in the Haiku tree and passes `distro/power/lib` for `<PowerRoster.h>`.
-  - The editor holds too while it runs: it is a Godot program, and the setting is on.
-- **Pin:** `e8b5157` sits on `0570a02` (#5545, pipelines on first use) and on E3's export commits (#5535), so this pin brings them in too.
+  - The editor and the project manager apply their own setting `interface/editor/display/keep_screen_on` (off by default) right after they start, so they let go of the hold, and only a running game keeps the screen on, as on Linux.
+  - A hold that cannot be allocated (`new (std::nothrow)`) is no hold.
 - **Limits:** the exported game package needs no new dependency, because `libr5power.so` is in the `haiku` package that it already requires.
-- **Tested:** the R5 editor and debug template compile with `scripts/build-godot.sh`, with no warnings, and both link `libr5power.so`. Not run on R5 yet.
+- **Tested:** the R5 debug and release templates compile with `scripts/build-godot.sh`, with no warnings, and both link `libr5power.so`. Not run on R5 yet.
 
 ## 2026-12-15 - Graphics: programs hand GPU work to a queue instead of waiting for the ring (performance round 1, K14)
 
