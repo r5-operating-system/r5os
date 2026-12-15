@@ -383,34 +383,48 @@ fi
 if [ "$MODE" = broken ]; then
 	# The host left disk B marked as not cleanly unmounted: the file
 	# system itself refuses the rename (without the Storage Kit's checks).
+	say "at HERE/bfs0-rename --kernel B dirty-name /tmp/bfs0"
 	$HERE/bfs0-rename --kernel $B dirty-name > /tmp/bfs0-rename.txt 2>&1
+	say "at say b-rename-dirty renamed"
 	say "b-rename-dirty $? $(renamed)"
 	# Disk B first: if reading it hangs, the host sees which step.
+	say "at mount -t bfs B MB"
 	mount -t bfs $B $MB
 	step b-mount $?
+	say "at HERE/bfs0-rename --kernel B mounted-name /tmp/bf"
 	$HERE/bfs0-rename --kernel $B mounted-name > /tmp/bfs0-rename.txt 2>&1
+	say "at say b-rename-mounted renamed"
 	say "b-rename-mounted $? $(renamed)"
 	# A key length in badkey runs past its node: a new file there fails,
 	# the volume stays writable.
+	say "at MB/badkey/new1 2 /dev/null"
 	: > $MB/badkey/new1 2> /dev/null
+	say "at say b-badkey-create"
 	say "b-badkey-create $?"
+	say "at ls MB/badkey /dev/null 21"
 	ls $MB/badkey > /dev/null 2>&1
 	# readdir returns the error for the whole batch (as Haiku): a listing
 	# that stops with an error, not one that looks complete.
+	say "at say b-badkey-ls"
 	say "b-badkey-ls $?"
+	say "at MB/badkey-other"
 	: > $MB/badkey-other
 	step b-other-create $?
 	say "b-step ls"
 	ls $MB/big > /tmp/bfs0-ls.txt 2>&1
+	say "at say b-ls wc -l /tmp/bfs0-ls.txt"
 	say "b-ls $? $(wc -l < /tmp/bfs0-ls.txt)"
 	say "b-step query"
 	query -v $MB 'name==same' > /tmp/bfs0-q.txt 2>&1
+	say "at say b-query wc -l /tmp/bfs0-q.txt"
 	say "b-query $? $(wc -l < /tmp/bfs0-q.txt)"
 	say "b-step query-root"
 	query -v $MB 'phase0_n==5' > /tmp/bfs0-q.txt 2>&1
+	say "at say b-query-root wc -l /tmp/bfs0-q.txt"
 	say "b-query-root $? $(wc -l < /tmp/bfs0-q.txt)"
 	say "b-step query-chain"
 	query -v $MB 'phase0_tag==t0' > /tmp/bfs0-q.txt 2>&1
+	say "at say b-query-chain wc -l /tmp/bfs0-q.txt"
 	say "b-query-chain $? $(wc -l < /tmp/bfs0-q.txt)"
 	say "b-step free"
 	ls $MB/deep > /tmp/bfs0-f1.txt
@@ -419,9 +433,12 @@ if [ "$MODE" = broken ]; then
 		: > $MB/deep/new$i
 		i=$((i + 1))
 	done
+	say "at ls MB/deep grep -v new /tmp/bfs0-f2.txt"
 	ls $MB/deep | grep -v '^new' > /tmp/bfs0-f2.txt
+	say "at cmp /tmp/bfs0-f1.txt /tmp/bfs0-f2.txt"
 	cmp /tmp/bfs0-f1.txt /tmp/bfs0-f2.txt
 	step b-free-keeps $?
+	say "at say b-free-new ls MB/deep grep -c new"
 	say "b-free-new $(ls $MB/deep | grep -c '^new')"
 	# The host pointed the free list of phase0_tag at a live duplicate node
 	# (the second of t0's chain). New values split its leaf: the new node
@@ -434,6 +451,7 @@ if [ "$MODE" = broken ]; then
 		addattr -t string phase0_tag u$i $MB/fl/u$i
 		i=$((i + 1))
 	done
+	say "at say b-free-dup query -v MB phase0_tagu 2 /dev/nu"
 	say "b-free-dup $(query -v $MB 'phase0_tag==u*' 2> /dev/null | wc -l)"
 	# A link in thin's tree leads back to its root: moving thin to another
 	# folder rewrites its ".." entry, which must fail at once rather than
@@ -442,11 +460,14 @@ if [ "$MODE" = broken ]; then
 	mkdir $MB/cycdest
 	circles=$(grep -c "links in a circle" $SYSLOG)
 	t0=$(date +%s)
+	say "at mv MB/thin MB/cycdest/ /dev/null 21"
 	mv $MB/thin $MB/cycdest/ > /dev/null 2>&1
 	result=$?
 	t1=$(date +%s)
 	sleep 3
+	say "at say b-cycle-mv result seconds t1 - t0 circles gr"
 	say "b-cycle-mv $result seconds $((t1 - t0)) circles $(( $(grep -c 'links in a circle' $SYSLOG) - circles ))"
+	say "at say b-cycle-stays ls -d MB/thin 2 /dev/null wc -"
 	say "b-cycle-stays $(ls -d $MB/thin 2> /dev/null | wc -l) $(ls $MB/cycdest | wc -l)"
 	# The host gave the first duplicate node of phase0_dr "x" and "y" one
 	# value each, and the second a count of 0x100000001 ("x") or 0 ("y").
@@ -458,67 +479,101 @@ if [ "$MODE" = broken ]; then
 		rmattr phase0_dr "$MB/dupr/$name"
 	done < $HERE/bfs0-dupname
 	sleep 3
+	say "at say b-dup-refused grep -c bad duplicate neighbou"
 	say "b-dup-refused $(( $(grep -c 'bad duplicate neighbour' $SYSLOG) - bad ))"
 	# pa and pb name each other as parent: moving a file into pa walks up
 	# from it and must stop.
 	say "b-step parents"
 	circles=$(grep -c "parent folders above inode" $SYSLOG)
+	say "at MB/parent-move"
 	: > $MB/parent-move
 	t0=$(date +%s)
+	say "at mv MB/parent-move MB/pa/ /dev/null 21"
 	mv $MB/parent-move $MB/pa/ > /dev/null 2>&1
 	result=$?
 	t1=$(date +%s)
 	sleep 3
+	say "at say b-parents-mv result seconds t1 - t0 circles"
 	say "b-parents-mv $result seconds $((t1 - t0)) circles $(( $(grep -c 'parent folders above inode' $SYSLOG) - circles ))"
 	say "b-step check"
 	check b-check -c $MB
+	say "at unmount MB"
 	unmount $MB
 	step b-unmount $?
 	say "b done"
 
 	# Read-only: checkfs (repair asked) reports, and writes nothing.
+	say "at md5sum A /tmp/bfs0-md5a.txt"
 	md5sum < $A > /tmp/bfs0-md5a.txt
+	say "at mount -ro -t bfs A MA"
 	mount -ro -t bfs $A $MA
 	step a-mount-ro $?
+	say "at check a-ro MA"
 	check a-ro $MA
+	say "at unmount MA"
 	unmount $MA
+	say "at md5sum A /tmp/bfs0-md5b.txt"
 	md5sum < $A > /tmp/bfs0-md5b.txt
+	say "at cmp /tmp/bfs0-md5a.txt /tmp/bfs0-md5b.txt"
 	cmp /tmp/bfs0-md5a.txt /tmp/bfs0-md5b.txt
 	step a-ro-unchanged $?
 
+	say "at mount -t bfs A MA"
 	mount -t bfs $A $MA
 	step a-mount $?
+	say "at query -v MA namephase0_m /tmp/bfs0-q.txt 21"
 	query -v $MA 'name==phase0_m' > /tmp/bfs0-q.txt 2>&1
+	say "at say a-query-before cat /tmp/bfs0-q.txt tr n"
 	say "a-query-before $? $(cat /tmp/bfs0-q.txt | tr '\n' ' ')"
+	say "at say a-note-before query -v MA notehello 2 /dev/n"
 	say "a-note-before $(query -v $MA 'note==hello' 2> /dev/null | wc -l)"
+	say "at listattr MA/phase0_small /tmp/bfs0-l.txt 21"
 	listattr $MA/phase0_small > /tmp/bfs0-l.txt 2>&1
+	say "at say a-listattr cat /tmp/bfs0-l.txt tr n"
 	say "a-listattr $? $(cat /tmp/bfs0-l.txt | tr '\n' ' ')"
+	say "at check a-check -c MA"
 	check a-check -c $MA
+	say "at check a-repair MA"
 	check a-repair $MA
+	say "at check a-check-after -c MA"
 	check a-check-after -c $MA
+	say "at query -v MA namephase0_m /tmp/bfs0-q.txt 21"
 	query -v $MA 'name==phase0_m' > /tmp/bfs0-q.txt 2>&1
+	say "at say a-query-after cat /tmp/bfs0-q.txt tr n"
 	say "a-query-after $? $(cat /tmp/bfs0-q.txt | tr '\n' ' ')"
+	say "at listattr MA/phase0_nul /tmp/bfs0-l.txt 21"
 	listattr $MA/phase0_nul > /tmp/bfs0-l.txt 2>&1
+	say "at say a-nul-listattr cat /tmp/bfs0-l.txt tr n"
 	say "a-nul-listattr $? $(cat /tmp/bfs0-l.txt | tr '\n' ' ')"
 	# phase0_n was rebuilt as a whole: 200 files in big and phase0_m.
+	say "at say a-n-after query -v MA phase0_n0 2 /dev/null"
 	say "a-n-after $(query -v $MA 'phase0_n>=0' 2> /dev/null | wc -l)"
+	say "at say a-note-after query -v MA notehello 2 /dev/nu"
 	say "a-note-after $(query -v $MA 'note==hello' 2> /dev/null | wc -l)"
+	say "at unmount MA"
 	unmount $MA
 	step a-unmount $?
 
 	# Disk D: phase0_mm has another name in its inode and its name index
 	# entry is stale; brokendir's stream is cut to nothing. The index check
 	# must take brokendir as damaged, not as a passing error.
+	say "at mount -t bfs D MD"
 	mount -t bfs $D $MD
 	step d-mount $?
+	say "at say d-mm-before query -v MD namephase0_mm 2 /dev"
 	say "d-mm-before $(query -v $MD 'name==phase0_mm' 2> /dev/null | wc -l)"
 	notrepaired=$(grep -c "not repaired in this run" $SYSLOG)
+	say "at check d-check -c MD"
 	check d-check -c $MD
+	say "at check d-repair MD"
 	check d-repair $MD
+	say "at check d-repair2 MD"
 	check d-repair2 $MD
+	say "at check d-check-after -c MD"
 	check d-check-after -c $MD
 	# The syslog daemon writes a moment later.
 	sleep 3
+	say "at say d-not-repaired grep -c not repaired in this"
 	say "d-not-repaired $(( $(grep -c 'not repaired in this run' $SYSLOG) - notrepaired ))"
 	# The host made the key length of big's root (an inner node) one byte
 	# shorter than its last key. Three of every four of the first 120
@@ -527,19 +582,28 @@ if [ "$MODE" = broken ]; then
 	# alone. A delete that would change the root (one that empties a leaf)
 	# is refused, which is allowed: the count says how many went through,
 	# and the host checks the root is unchanged and a thin leaf is left.
+	say "at ls MD/big head -120 awk NR 4 0 /tmp/bfs0-merge.t"
 	ls $MD/big | head -120 | awk 'NR % 4 != 0' > /tmp/bfs0-merge.txt
 	removed=0
 	while read -r name; do
 		rm "$MD/big/$name" 2> /dev/null && removed=$((removed + 1))
 	done < /tmp/bfs0-merge.txt
+	say "at say d-merge-removed removed"
 	say "d-merge-removed $removed"
+	say "at say d-merge-left ls MD/big wc -l"
 	say "d-merge-left $(ls $MD/big | wc -l)"
+	say "at check d-merge-check -c MD"
 	check d-merge-check -c $MD
+	say "at say d-mm-after query -v MD namephase0_mm 2 /dev/"
 	say "d-mm-after $(query -v $MD 'name==phase0_mm' 2> /dev/null | wc -l)"
+	say "at say d-xx-after query -v MD namephase0_xx 2 /dev/"
 	say "d-xx-after $(query -v $MD 'name==phase0_xx' 2> /dev/null | wc -l)"
+	say "at unmount MD"
 	unmount $MD
 	step d-unmount $?
+	say "at sync"
 	sync
+	say "at say done"
 	say done
 	exit 0
 fi

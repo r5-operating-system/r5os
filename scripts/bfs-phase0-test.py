@@ -636,6 +636,66 @@ KERNEL = "kernel:"
 STOPPED = ("PANIC", "Welcome to Kernel Debugging Land", "kdebug> ")
 
 
+def kdl_type(call, text):
+    """Types a line into the kernel debugger on the PS/2 keyboard."""
+    keys = {" ": "spc", "\n": "ret", "-": "minus", ".": "dot"}
+    for char in text + "\n":
+        call("send-key", keys=[{"type": "qcode",
+                                "data": keys.get(char, char)}],
+             **{"hold-time": 20})
+        time.sleep(0.03)
+
+
+def kdl_dump(call, serial, out, label):
+    """The guest hangs but the kernel runs: Alt+SysRq+D stops it in the
+    kernel debugger (ps2_keyboard.cpp, debug.cpp "Keyboard Requested
+    Halt."), which lists the threads; every thread that waits for a mutex
+    or a rwlock, every lock holder and every running thread that is not
+    an idle thread gets a backtrace. The text goes to kdl-<label>.log."""
+    import re
+    start = os.path.getsize(serial)
+    call("send-key", keys=[{"type": "qcode", "data": "alt"},
+                           {"type": "qcode", "data": "sysrq"},
+                           {"type": "qcode", "data": "d"}])
+    time.sleep(3)
+
+    def read():
+        with open(serial, errors="replace") as f:
+            f.seek(start)
+            return f.read()
+
+    if "Kernel Debugging Land" not in read():
+        return "the kernel debugger did not start (Alt+SysRq+D)"
+    kdl_type(call, "paging off")
+    mark = len(read())
+    kdl_type(call, "threads")
+    time.sleep(4)
+    listing = read()[mark:]
+    waiting = re.findall(r"^0x[0-9a-f]+\s+(\d+)\s+\S+\s+(mutex|rwlock)\s+"
+                         r"(0x[0-9a-f]+)", listing, re.M)
+    running = [m.group(1) for m in re.finditer(
+        r"^0x[0-9a-f]+\s+(\d+)\s+running\s.*$", listing, re.M)
+        if "idle thread" not in m.group(0)]
+    threads = [thread for thread, kind, lock in waiting] + running
+    for kind, lock in sorted({(kind, lock) for _, kind, lock in waiting}):
+        mark = len(read())
+        kdl_type(call, "%s %s" % (kind, lock))
+        time.sleep(1)
+        threads += re.findall(r"holder:\s+(\d+)", read()[mark:])
+    done = []
+    for thread in threads:
+        if thread in done or thread in ("0", "-1") or len(done) >= 16:
+            continue
+        done.append(thread)
+        kdl_type(call, "bt %s" % thread)
+        time.sleep(1)
+    path = os.path.join(out, "kdl-%s.log" % label)
+    with open(path, "w") as f:
+        f.write(read())
+    return "kernel debugger: %d threads wait for a lock, %d run; " \
+        "backtraces in %s" % (len(waiting), len(running), path)
+
+
 def last_serial_line(serial):
     """The last line of the serial log, for the report."""
     try:
@@ -727,6 +787,12 @@ def boot(image, disks, out, label, deadline_seconds, kill_on=None,
                 print("%s: QEMU killed %s" % (label, time.strftime("%X")))
                 finished = True
                 break
+        if qemu.poll() is None and started and not finished \
+                and not (reason or "").startswith("the kernel stopped"):
+            try:
+                print("%s: %s" % (label, kdl_dump(call, serial, out, label)))
+            except (OSError, ValueError) as error:
+                print("%s: no kernel debugger dump: %s" % (label, error))
         if qemu.poll() is None:
             call("quit")
     finally:
