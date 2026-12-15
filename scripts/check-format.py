@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Haiku formatting on the C and C++ lines a pull request changes.
 
-  check-format.py BASE [--binary haiku-format]
+  check-format.py BASE [--binary haiku-format] [--github]
 
 Runs Haiku's own formatter, haiku-format (a clang-format with the Haiku
 style, https://github.com/owenca/haiku-format), through git clang-format on
@@ -13,9 +13,9 @@ looked at, the files the haiku-style check of check-pr-policy.py looks at;
 someone else's code keeps its style.
 
 Every place where haiku-format would write the code differently is printed
-with the suggested text, as a GitHub warning with --github. It never fails:
-the suggestions are advice (docs/REVIEW-RULES.md, R11). Exit status 2 only
-when the formatter cannot be run.
+with the suggested text, as a GitHub warning with --github. The script always
+exits 0: the suggestions are advice (docs/REVIEW-RULES.md, R11), and a
+problem with the formatter or git is printed as a warning, not a failure.
 
 The working tree must be the pull request's head.
 """
@@ -37,6 +37,18 @@ policy = importlib.util.module_from_spec(SPEC)
 # Registered first: its dataclasses look their module up by name.
 sys.modules[SPEC.name] = policy
 SPEC.loader.exec_module(policy)
+
+HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def escape_data(text: str) -> str:
+	"""A GitHub workflow command's message."""
+	return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def escape_property(text: str) -> str:
+	"""A GitHub workflow command's property value, such as file=."""
+	return escape_data(text).replace(":", "%3A").replace(",", "%2C")
 
 
 def git(*args: str) -> str:
@@ -61,33 +73,72 @@ def checked_files(merge_base: str) -> list[str]:
 
 
 def suggestions(diff: str) -> list[tuple[str, int, int, str, str]]:
-	"""(file, line, count, current text, suggested text) per hunk."""
+	"""(file, line, count, current text, suggested text) per run of changed
+	lines in a unified diff (git clang-format --diff, with context).
+
+	A hunk is read by the line counts in its header, so a removed line that
+	starts with "-- " or an added line that starts with "++ " is a line of
+	the hunk, not a file header. line and count are on the current side; a
+	pure insertion has count 0 and goes before line."""
 	found = []
 	path = None
-	hunk = None
-	for line in diff.splitlines() + ["@@ end"]:
+	lines = diff.split("\n")
+	i = 0
+	while i < len(lines):
+		line = lines[i]
+		i += 1
 		if line.startswith("+++ "):
-			name = line[4:]
+			name = line[4:].split("\t")[0]
 			path = name[2:] if name.startswith("b/") else None
 			continue
-		if line.startswith("--- ") or line.startswith("diff --git"):
+		match = HUNK_RE.match(line)
+		if match is None or path is None:
 			continue
-		if line.startswith("@@"):
-			if hunk is not None and path is not None:
-				found.append((path, hunk[0], hunk[1], "\n".join(hunk[2]),
-					"\n".join(hunk[3])))
-			hunk = None
-			match = re.match(r"@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@", line)
-			if match:
-				hunk = [int(match.group(1)), int(match.group(2) or "1"), [], []]
-			continue
-		if hunk is None:
-			continue
-		if line.startswith("-"):
-			hunk[2].append(line[1:])
-		elif line.startswith("+"):
-			hunk[3].append(line[1:])
+		old_line = int(match.group(1))
+		old_left = int(match.group(2) or "1")
+		new_left = int(match.group(4) or "1")
+		if old_left == 0:
+			# "@@ -N,0" inserts after line N.
+			old_line += 1
+		block = None
+		while (old_left > 0 or new_left > 0) and i < len(lines):
+			line = lines[i]
+			i += 1
+			if line.startswith("\\"):
+				# "\ No newline at end of file"
+				continue
+			kind, text = line[:1], line[1:]
+			if kind == "-" and old_left > 0:
+				if block is None:
+					block = [old_line, [], []]
+				block[1].append(text)
+				old_line += 1
+				old_left -= 1
+			elif kind == "+" and new_left > 0:
+				if block is None:
+					block = [old_line, [], []]
+				block[2].append(text)
+				new_left -= 1
+			else:
+				# Context: " ", or "" for an empty context line.
+				if block is not None:
+					found.append((path, block[0], len(block[1]),
+						"\n".join(block[1]), "\n".join(block[2])))
+					block = None
+				old_line += 1
+				old_left -= 1
+				new_left -= 1
+		if block is not None:
+			found.append((path, block[0], len(block[1]),
+				"\n".join(block[1]), "\n".join(block[2])))
 	return found
+
+
+def warn(message: str, github: bool) -> int:
+	print(f"warning: {message}")
+	if github:
+		print(f"::warning title=format::{escape_data(message)}")
+	return 0
 
 
 def main() -> int:
@@ -99,25 +150,30 @@ def main() -> int:
 	args = parser.parse_args()
 
 	if shutil.which(args.binary) is None and not os.path.isfile(args.binary):
-		print(f"error: {args.binary} not found (docs/REVIEW-RULES.md, R11, says how to build it)")
-		return 2
+		return warn(f"{args.binary} not found, the format check did not run "
+			"(docs/REVIEW-RULES.md, R11, says how to build it)", args.github)
 	if shutil.which("git-clang-format") is None:
-		print("error: git-clang-format not found (apt install clang-format)")
-		return 2
+		return warn("git-clang-format not found, the format check did not run",
+			args.github)
 
-	merge_base = git("merge-base", args.base, "HEAD").strip()
-	files = checked_files(merge_base)
+	try:
+		merge_base = git("merge-base", args.base, "HEAD").strip()
+		files = checked_files(merge_base)
+	except subprocess.CalledProcessError as error:
+		return warn("git failed, the format check did not run: "
+			f"{' '.join(error.cmd)}: {(error.stderr or '').strip()[:200]}",
+			args.github)
 	if not files:
 		print("format: no R5 or Haiku C/C++ file under distro/ changed")
 		return 0
 	process = subprocess.run(["git", "clang-format", "--binary", args.binary,
-		"--diff", "--style", "Haiku", "--extensions", "c,cc,cpp,cxx,h,hh,hpp,hxx", merge_base,
-		"--", *files], cwd=ROOT, capture_output=True, text=True)
-	output = process.stdout
+		"--diff", "--style", "Haiku", "--extensions",
+		"c,cc,cpp,cxx,h,hh,hpp,hxx", merge_base, "--", *files], cwd=ROOT,
+		capture_output=True, text=True)
 	if process.returncode not in (0, 1) or "error:" in process.stderr:
-		print(process.stderr)
-		return 2
-	found = suggestions(output)
+		return warn("git clang-format failed, the format check did not run: "
+			+ process.stderr.strip()[:300], args.github)
+	found = suggestions(process.stdout)
 	for path, line, count, current, suggested in found:
 		where = f"{path}:{line}" + (f"-{line + count - 1}" if count > 1 else "")
 		print(f"WARN format {where}: haiku-format writes it as:")
@@ -126,11 +182,8 @@ def main() -> int:
 		if args.github:
 			message = "R11: haiku-format writes it as:\n" + (suggested or
 				"(these lines removed)")
-			message = message.replace("%", "%25").replace("\r", "%0D") \
-				.replace("\n", "%0A")
-			where = path.replace("%", "%25").replace(":", "%3A") \
-				.replace(",", "%2C")
-			print(f"::warning file={where},line={line},title=format::{message}")
+			print(f"::warning file={escape_property(path)},line={line},"
+				f"title=format::{escape_data(message)}")
 	print(f"format: {len(files)} files checked, {len(found)} suggestions "
 		"(warnings only; apply them with "
 		f"git clang-format --binary {args.binary} {args.base})")

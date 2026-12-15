@@ -4,7 +4,9 @@
 # Haiku formatting on the changed C and C++ lines of every pull request to
 # main, the way Haiku's Gerrit bot does it (docs/REVIEW-RULES.md, R11). The
 # logic is scripts/check-format.py. Its findings are warnings with the
-# suggested text; this check never fails on them and is not required.
+# suggested text. The job never fails: a problem with the formatter itself
+# (a failed build, a git error) is a warning too, and both steps continue
+# on error. It is not a required check.
 #
 # The formatter is haiku-format by Owen Pan and contributors
 # (https://github.com/owenca/haiku-format, Apache-2.0): a patch on LLVM's
@@ -28,7 +30,7 @@ on:
     branches: [main]
     paths: [.github/workflows/format-check.yml]
   schedule:
-    - cron: "17 3 * * 1"
+    - cron: "17 3 */3 * *"
   workflow_dispatch:
 
 permissions:
@@ -41,6 +43,11 @@ concurrency:
 env:
   HAIKU_FORMAT_COMMIT: 210fdb73a7cf0ff31fc662ed087d2817f389a201
   LLVM_VERSION: 22.1.0
+  # The downloads are checked before they are built: the binary goes into
+  # main's cache, which every pull request runs. The tarball's sum is the
+  # digest GitHub lists for the llvmorg-22.1.0 release asset.
+  LLVM_SHA256: 25d2e2adc4356d758405dd885fcfd6447bce82a90eb78b6b87ce0934bd077173
+  PATCH_SHA256: 31f56879a14106fb84c1690bc2213fb3d024c46877c51ba3c5ad997491100f10
 
 jobs:
   format:
@@ -61,6 +68,7 @@ jobs:
 
       - name: Fetch the base and the pull request down to their merge base
         if: github.event_name == 'pull_request'
+        continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -83,7 +91,9 @@ jobs:
           key: haiku-format-${{ env.HAIKU_FORMAT_COMMIT }}-ubuntu-24.04
 
       - name: Build haiku-format (only when not cached)
+        id: build
         if: steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q lld clang cmake ninja-build
@@ -95,6 +105,8 @@ jobs:
           src="llvm-project-$LLVM_VERSION.src"
           curl -fsSL -o "$src.tar.xz" \
             "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/$src.tar.xz"
+          echo "$PATCH_SHA256  hf.diff" | sha256sum -c -
+          echo "$LLVM_SHA256  $src.tar.xz" | sha256sum -c -
           mkdir llvm-project
           tar -xJf "$src.tar.xz" -C llvm-project --strip-components=1 \
             "$src/clang" "$src/cmake" "$src/llvm" "$src/third-party"
@@ -119,7 +131,7 @@ jobs:
           chmod +x ~/haiku-format/*
 
       - name: Save haiku-format to the cache
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && steps.build.outcome == 'success'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/haiku-format
@@ -127,8 +139,13 @@ jobs:
 
       - name: Run scripts/check-format.py
         if: github.event_name == 'pull_request'
+        continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          if [ ! -x "$HOME/haiku-format/haiku-format" ]; then
+            echo "::warning title=format::haiku-format could not be built; the format check did not run"
+            exit 0
+          fi
           export PATH="$HOME/haiku-format:$PATH"
           python3 scripts/check-format.py --github --binary haiku-format "$BASE_SHA"
