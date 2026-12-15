@@ -136,7 +136,7 @@ submit_write(int fd, uint64_t ibVa, uint32_t dwords)
 	ib.dwords = dwords;
 	memset(&cs, 0, sizeof(cs));
 	cs.size = (uint32_t)sizeof(cs);
-	cs.version = 1;
+	cs.version = R5_GPU_SEQUENCE_VERSION;
 	cs.context = 1;
 	cs.ib_count = 1;
 	cs.ibs = (uint64_t)(uintptr_t)&ib;
@@ -144,7 +144,7 @@ submit_write(int fd, uint64_t ibVa, uint32_t dwords)
 		return -1;
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32_t)sizeof(fence);
-	fence.version = 1;
+	fence.version = R5_GPU_SEQUENCE_VERSION;
 	fence.sequence = cs.sequence;
 	fence.timeout_us = 5000000;
 	return ioctl(fd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence));
