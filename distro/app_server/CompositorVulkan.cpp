@@ -243,9 +243,9 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	std::vector<const char*> deviceExtensions;
 	deviceExtensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
 	// X1 boot i7d (14 Dec 2026): the driver's own time per pipeline and
-	// stage, for the "gpu draw pipeline slow" line (SkiaGpu.cpp). On AMD
-	// only with gpu_debug (review of #5547).
-	if (creationFeedback && !fDebug && GPUNode::IsAmd())
+	// stage, for the "gpu draw pipeline slow" line (SkiaGpu.cpp). GPU perf
+	// round 1, A13: only with gpu_debug, on every GPU.
+	if (creationFeedback && !fDebug)
 		creationFeedback = false;
 	if (creationFeedback) {
 		deviceExtensions.push_back(
@@ -517,6 +517,7 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 	vk->scanout = VK_NULL_HANDLE;
 	vk->scanoutMemory = VK_NULL_HANDLE;
 	vk->scanPitch = 0;
+	vk->scanStorage = false;
 
 	// 6 Dec 2026 (audit 1.7): as in _InitVulkan()
 	fBufferFreeLock.Lock();
@@ -560,7 +561,8 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 		VkQueryPoolCreateInfo queryInfo = {};
 		queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
 		queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-		queryInfo.queryCount = kPassStamps;
+		// GPU perf round 1, A12: one range per compose slot
+		queryInfo.queryCount = 2 * kPassStamps;
 		if (vk->vkCreateQueryPool(vk->device, &queryInfo, NULL,
 				&vk->timestamps) != VK_SUCCESS)
 			vk->timestamps = VK_NULL_HANDLE;
@@ -655,11 +657,12 @@ Compositor::_InitImages(const char** _reason)
 
 	if (fDebug && vk->timestampPeriod > 0) {
 		// M13 step 2: the compose time per pass (gpu_debug only); without
-		// it the frame has no timestamps
+		// it the frame has no timestamps. GPU perf round 1, A12: one range
+		// per compose slot
 		VkQueryPoolCreateInfo queryInfo = {};
 		queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
 		queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-		queryInfo.queryCount = kPassStamps;
+		queryInfo.queryCount = 2 * kPassStamps;
 		if (vk->vkCreateQueryPool(vk->device, &queryInfo, NULL,
 				&vk->timestamps) != VK_SUCCESS)
 			vk->timestamps = VK_NULL_HANDLE;
@@ -1508,6 +1511,7 @@ Compositor::_ScanoutFree(CompositorVulkan* vk)
 	vk->scanout = VK_NULL_HANDLE;
 	vk->scanoutMemory = VK_NULL_HANDLE;
 	vk->scanActive = false;
+	vk->scanStorage = false;
 }
 
 
@@ -1619,6 +1623,9 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 	uint8 backToken[16];
 	uint8 scanToken[16];
 	uint32 scanPitch = 0;
+	// GPU perf round 1, A6: gpu_rect_compose writes narrow rectangles of
+	// the scanout with compose.comp, on a GPU (Lavapipe has no scanout)
+	bool rectCompose = fRectCompose;
 	uint32 generation = 0;
 	const char* reason = NULL;
 	if (!GPUCopy::ExportForCompositor(back, backToken, scanToken, &scanPitch,
@@ -1631,8 +1638,9 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 				| VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, &vk->back,
 			&vk->backMemory)
 		|| !import_own(vk, scanToken, (uint64)scanPitch * back->Height(),
-			VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, &vk->scanout,
-			&vk->scanoutMemory))
+			VK_BUFFER_USAGE_TRANSFER_DST_BIT
+				| (rectCompose ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0), true,
+			&vk->scanout, &vk->scanoutMemory))
 		reason = "import";
 	if (reason != NULL) {
 		_ScanoutFree(vk);
@@ -1645,6 +1653,7 @@ Compositor::_ScanoutPrepare(RenderingBuffer* back)
 	}
 	vk->backPitch = back->BytesPerRow();
 	vk->scanPitch = scanPitch;
+	vk->scanStorage = rectCompose && (scanPitch & 3u) == 0;
 	vk->scanGeneration = generation;
 	vk->scanActive = true;
 	log_line("scanout through vulkan %" B_PRIu32 "x%" B_PRIu32

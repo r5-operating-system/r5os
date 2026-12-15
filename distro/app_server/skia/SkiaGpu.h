@@ -331,6 +331,16 @@ public:
 		kCountRecorderBytes,
 		kCountScratchBytes,
 		kCountContextBytes,
+		// GPU perf round 1: the snapshots of the destination on a target
+		// that is not opaque (A5, a glass window: what a destination read
+		// would save), and the runs that started while the run before
+		// was still on the GPU (A9, gpu_draw_two_runs)
+		kCountSnapshotGlass,
+		kCountSnapshotOpaque,
+		kCountRunsOverlapped,
+		// A14: offscreen uploads after a read point, done and left out
+		kCountOffscreenUploads,
+		kCountOffscreenUploadsSkipped,
 		// GPU perf round 1, A11: window images made, resized in place,
 		// and taken from the spare after a moved origin
 		kCountImagesNew,
@@ -339,6 +349,9 @@ public:
 		kProfileCount
 	};
 	static	void				SetDebug(bool debug);
+	// GPU perf round 1, A9: gpu_draw_two_runs, a run may start while the
+	// one before it is still on the GPU (hardware only; off by default)
+	static	void				SetTwoRuns(bool twoRuns);
 	// GPU perf round 1, A11: gpu_draw_spare_image, read once
 	static	bool				SpareImages();
 	static	bool				Debug();
@@ -464,6 +477,15 @@ private:
 			uint64				fRunFence;
 			// one run on the GPU at a time
 			bool				fRunInFlight;
+			// GPU perf round 1, A9 (gpu_draw_two_runs): two runs on the
+			// GPU, each with its fence; a run waits for the one two before
+			// it. The semaphore of a run that no compose took is destroyed
+			// once that run's fence passed (under the queue lock).
+			bool				fTwoRuns;
+			uint32				fRunSlot;
+			uint64				fRunFences[2];
+			bool				fRunBusy[2];
+			std::vector<uint64>	fRetiredSemaphores[2];
 			// the run fence has been submitted at least once
 			bool				fRunSubmitted;
 			// M13 step 2: the pipeline cache's last store
