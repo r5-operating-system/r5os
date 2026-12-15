@@ -504,6 +504,24 @@ mediatek_setup(bt_usb_dev* bdev)
 	uint8* image = NULL;
 	size_t imageSize = 0;
 	status_t status = load_image(name, &image, &imageSize);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Linux has no fallback here. R5 does, so a missing "1a" file never
+	// leaves the radio dead: the "1" image is tried, and the hardware check
+	// below still refuses one that is not for this radio.
+	if (status != B_OK && flavored) {
+		char fallback[64];
+		snprintf(fallback, sizeof(fallback), "BT_RAM_CODE_MT%04" B_PRIx32
+			"_1_%" B_PRIx32 "_hdr.bin", chipId & 0xffff,
+			(firmwareVersion & 0xff) + 1);
+		ERROR("%s: a flavored MT%04" B_PRIx32 " (flavor %#" B_PRIx32 ") asks"
+			" for %s, which is not installed (%s); trying %s\n", __func__,
+			chipId & 0xffff, flavor, name, strerror(status), fallback);
+		memcpy(name, fallback, sizeof(name));
+		status = load_image(name, &image, &imageSize);
+	}
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		ERROR("%s: an MT%04" B_PRIx32 " needs %s, which is not installed."
 			" Bluetooth will not work without it.\n", __func__,
