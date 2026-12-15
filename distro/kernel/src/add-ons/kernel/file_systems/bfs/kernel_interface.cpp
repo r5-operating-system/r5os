@@ -646,6 +646,33 @@ bfs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* file,
 		RETURN_ERROR(B_BAD_VALUE);
 
 	status = tree->Find((uint8*)file, (uint16)strlen(file), _vnodeID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A removed directory that is still in use (someone's working
+	// directory, an open descriptor, a ".." walk of the VFS) can still
+	// be looked into, but nothing found there is cached:
+	// bfs_remove_dir() has already taken its entries out, and nothing
+	// would take them out again. Once its inode is freed, the next
+	// directory created in its block gets its ID and would get the
+	// cached "..", the parent of the removed directory (#5539).
+	// Inode::Remove() marks the inode deleted while it is write locked,
+	// so with our read lock the flag can't change under us.
+	if (directory->IsDeleted()) {
+		if (status != B_OK)
+			return status;
+
+		locker.Unlock();
+
+		Inode* inode;
+		status = get_vnode(volume->FSVolume(), *_vnodeID, (void**)&inode);
+		if (status != B_OK) {
+			REPORT_ERROR(status);
+			return B_ENTRY_NOT_FOUND;
+		}
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		//PRINT(("bfs_walk() could not find %lld:\"%s\": %s\n", directory->BlockNumber(), file, strerror(status)));
 		if (status == B_ENTRY_NOT_FOUND)
@@ -1371,6 +1398,13 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 			return status;
 
 		entry_cache_remove(volume->ID(), newDirectory->ID(), newName);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// as in bfs_remove_dir(): the replaced directory's ".." goes too
+		if (other->IsDirectory())
+			entry_cache_remove(volume->ID(), clobber, "..");
+		// SPDX-SnippetEnd
 
 		notify_entry_removed(volume->ID(), newDirectory->ID(), newName,
 			clobber);
@@ -1380,6 +1414,13 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	}
 	if (status != B_OK)
 		return status;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// set when the cache has the moved directory's new ".."
+	bool parentCached = false;
+	// SPDX-SnippetEnd
 
 	inode->WriteLockInTransaction(transaction);
 
@@ -1408,6 +1449,17 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 				status = movedTree->Replace(transaction, (const uint8*)"..",
 					2, newDirectory->ID());
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// The old entry goes first: if the new one can't be
+				// added (no memory), there is none rather than a wrong
+				// one (#5539).
+				if (status == B_OK) {
+					entry_cache_remove(volume->ID(), id, "..");
+					parentCached = true;
+				}
+				// SPDX-SnippetEnd
 				if (status == B_OK) {
 					// update/add the cache entry for the parent
 					entry_cache_add(volume->ID(), id, "..", newDirectory->ID());
@@ -1440,6 +1492,15 @@ bfs_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 			}
 		}
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The move was rolled back: the directory's ".." is the old one
+	// again, which the cache will learn on the next lookup (#5539).
+	if (status != B_OK && parentCached)
+		entry_cache_remove(volume->ID(), id, "..");
+	// SPDX-SnippetEnd
 
 	return status;
 }
@@ -1756,6 +1817,19 @@ bfs_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	if (status == B_OK) {
 		put_vnode(volume->FSVolume(), id);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The new directory's ID is the block of its inode, which may
+		// have been a removed directory's before: whatever the cache
+		// still knows as that directory's ".." goes, then the right one
+		// is added (if that fails for lack of memory, there is none
+		// rather than a wrong one). This happens before the name is
+		// cached, so no lookup through the cache can reach the new
+		// directory while it still has the old parent (#5539).
+		entry_cache_remove(volume->ID(), id, "..");
+		entry_cache_add(volume->ID(), id, "..", directory->ID());
+		// SPDX-SnippetEnd
 		entry_cache_add(volume->ID(), directory->ID(), name, id);
 
 		status = transaction.Done();
@@ -1763,6 +1837,12 @@ bfs_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 			notify_entry_created(volume->ID(), directory->ID(), name, id);
 		else
 			entry_cache_remove(volume->ID(), directory->ID(), name);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status != B_OK)
+			entry_cache_remove(volume->ID(), id, "..");
+		// SPDX-SnippetEnd
 	}
 
 	return status;
@@ -1792,7 +1872,13 @@ bfs_remove_dir(fs_volume* _volume, fs_vnode* _directory, const char* name)
 			notify_entry_removed(volume->ID(), directory->ID(), name, id);
 		else {
 			entry_cache_add(volume->ID(), directory->ID(), name, id);
-			entry_cache_add(volume->ID(), id, "..", id);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The directory stays: its parent is the one it is in, not
+			// itself (#5539).
+			entry_cache_add(volume->ID(), id, "..", directory->ID());
+			// SPDX-SnippetEnd
 		}
 	}
 
