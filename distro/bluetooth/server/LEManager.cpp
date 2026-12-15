@@ -65,6 +65,10 @@ static const uint16 kConnectScanWindow = 0x0060;
 // (def_le_autoconnect_timeout). R5 used to keep a connection to the whole
 // accept list open at a 100 % window for as long as a device was away.
 static const bigtime_t kAutoConnectTimeout = 20000000;
+// After the radio refuses a connection to a paired device, the next one
+// waits this long, so a radio that keeps refusing is not asked at every
+// advertisement. R5's own choice; Linux tries again at the next one.
+static const bigtime_t kAutoConnectBackoff = 5000000;
 // How often a pairing connect is tried again after "Connection Failed to
 // be Established" (0x3E), which a device that is busy can cause.
 // None since the review of boot 3: one try, one line in the log.
@@ -89,6 +93,7 @@ LEManager::LEManager(LocalDeviceImpl* device)
 	fPending(0),
 	fScanning(false),
 	fScanMode(kScanOff),
+	fScanRetry(false),
 	fInitiating(kIdle),
 	fWantDirect(false),
 	fDirectType(R5_BDADDR_LE_PUBLIC),
@@ -103,6 +108,7 @@ LEManager::LEManager(LocalDeviceImpl* device)
 	memset(&fDirectAddress, 0, sizeof(fDirectAddress));
 	fDirectStarted = 0;
 	fAutoStarted = 0;
+	fAutoBackoffUntil = 0;
 	scan_log_reset(&fScanLog);
 	_LoadBonds();
 
@@ -157,6 +163,8 @@ LEManager::Setup(const uint8 lmpFeatures[8])
 	fPending = 0;
 	fReady = false;
 	fScanMode = kScanOff;
+	fScanIfRefused.clear();
+	fScanRetry = false;
 	fInitiating = kIdle;
 	memcpy(fLMPFeatures, lmpFeatures, sizeof(fLMPFeatures));
 
@@ -446,6 +454,8 @@ LEManager::_CommandDone(uint16 opcode, uint8 status, const uint8* data,
 					fWantDirect = false;
 					_DirectResult(false);
 				}
+				if (fInitiating == kAuto)
+					fAutoBackoffUntil = system_time() + kAutoConnectBackoff;
 				fInitiating = kIdle;
 				_UpdateScan();
 			}
@@ -475,11 +485,25 @@ LEManager::_CommandDone(uint16 opcode, uint8 status, const uint8* data,
 
 		case kOpLESetScanEnable:
 		case kOpLESetExtScanEnable:
+		{
+			int ifRefused = kScanOff;
+			if (!fScanIfRefused.empty()) {
+				ifRefused = fScanIfRefused.front();
+				fScanIfRefused.pop_front();
+			}
 			if (status != BT_OK) {
 				syslog(LOG_WARNING, "bluetooth_server: hci%" B_PRId32
-					" le scan not changed (%#x)", fDevice->GetID(), status);
+					" le scan not changed (%#x), tried again in 5 s",
+					fDevice->GetID(), status);
+				// The first refusal says what the radio still runs; a later
+				// one in the same batch does not change it.
+				if (!fScanRetry) {
+					fScanMode = ifRefused;
+					fScanRetry = true;
+				}
 			}
 			break;
+		}
 
 		case kOpLEClearAcceptList:
 		case kOpLEAddAcceptList:
@@ -997,6 +1021,7 @@ LEManager::_ApplyScan(int mode)
 	// first.
 	if (fScanMode != kScanOff) {
 		const bool wasActive = fScanMode == kScanActive;
+		fScanIfRefused.push_back(fScanMode);
 		if (fExtended) {
 			const uint8 command[6] = { 0, 0, 0, 0, 0, 0 };
 			_Issue(kOpLESetExtScanEnable, command, sizeof(command));
@@ -1032,6 +1057,7 @@ LEManager::_ApplyScan(int mode)
 		_Issue(kOpLESetExtScanParameters, parameters, sizeof(parameters));
 		// Enable, duplicate filter, no duration or period.
 		const uint8 command[6] = { 1, filterDuplicates, 0, 0, 0, 0 };
+		fScanIfRefused.push_back(kScanOff);
 		_Issue(kOpLESetExtScanEnable, command, sizeof(command));
 	} else {
 		// Type, interval, window, own address, filter policy.
@@ -1043,6 +1069,7 @@ LEManager::_ApplyScan(int mode)
 		parameters[6] = filterPolicy;
 		_Issue(kOpLESetScanParameters, parameters, sizeof(parameters));
 		const uint8 command[2] = { 1, filterDuplicates };
+		fScanIfRefused.push_back(kScanOff);
 		_Issue(kOpLESetScanEnable, command, sizeof(command));
 	}
 	fScanMode = mode;
@@ -1057,7 +1084,7 @@ bool
 LEManager::_BondAway()
 {
 	for (size_t i = 0; i < fBonds.size(); i++) {
-		if (_FindLink(fBonds[i]->address) == NULL)
+		if (_FindBondLink(fBonds[i]->address) == NULL)
 			return true;
 	}
 	return false;
@@ -1069,7 +1096,9 @@ LEManager::_ConnectToAdvertiser(const bdaddr_t& address, uint8 hciAddressType)
 {
 	if (!fReady || !fRadioEnabled || fInitiating != kIdle || fWantDirect)
 		return;
-	if (_FindBond(address) == NULL || _FindLink(address) != NULL)
+	if (system_time() < fAutoBackoffUntil)
+		return;
+	if (_FindBond(address) == NULL || _FindBondLink(address) != NULL)
 		return;
 	// The scan stops before the connection starts, as
 	// hci_le_create_conn_sync() does; the person's scan keeps running, as
@@ -1412,6 +1441,20 @@ LEManager::_FindLink(const bdaddr_t& address)
 {
 	for (size_t i = 0; i < fLinks.size(); i++) {
 		if (bdaddrUtils::Compare(fLinks[i]->address, address))
+			return fLinks[i];
+	}
+	return NULL;
+}
+
+
+LEManager::Link*
+LEManager::_FindBondLink(const bdaddr_t& address)
+{
+	// As AddPaired() and Disconnect(): the address the link came up
+	// with, or the identity address the device gave when it paired.
+	for (size_t i = 0; i < fLinks.size(); i++) {
+		if (bdaddrUtils::Compare(fLinks[i]->address, address)
+			|| bdaddrUtils::Compare(fLinks[i]->bond.address, address))
 			return fLinks[i];
 	}
 	return NULL;
@@ -1871,6 +1914,12 @@ LEManager::_Pulse()
 			" le connect to a paired device timed out", fDevice->GetID());
 		fAutoStarted = 0;
 		_CancelConnection();
+	}
+
+	// A refused scan enable: the radio is asked again.
+	if (fScanRetry) {
+		fScanRetry = false;
+		_UpdateScan();
 	}
 
 	std::vector<Link*> expired;

@@ -955,9 +955,14 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 			team_info senderTeam;
 			if (get_team_info(sender.team, &senderTeam) != B_OK)
 				senderTeam.args[0] = '\0';
+			// Only the program's file name: the rest of the command line
+			// may hold what the person typed.
+			senderTeam.args[strcspn(senderTeam.args, " ")] = '\0';
+			const char* program = strrchr(senderTeam.args, '/');
+			program = program != NULL ? program + 1 : senderTeam.args;
 			syslog(LOG_INFO, "bluetooth_server: forget requested by uid %d,"
 				" team %" B_PRId32 " (%s)", (int)sender.uid, sender.team,
-				senderTeam.args);
+				program);
 			bool forgotten = false;
 			for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++) {
 				if (fLocalDevicesList.ItemAt(i)->R5Forget(

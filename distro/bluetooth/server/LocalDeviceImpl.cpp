@@ -38,7 +38,7 @@
 #include "LEManager.h"
 #include "PairingNotice.h"
 #include "SDPRecords.h"
-#include <PowerRoster.h>
+#include <R5Chassis.h>
 
 // Write Inquiry Mode (Core 5.4, Vol 4, Part E, 7.3.50).
 static const uint16 kOpWriteInquiryMode = 0x0c45;
@@ -3333,62 +3333,60 @@ LocalDeviceImpl::_WriteLinkSettings()
 }
 
 
+// The Computer minor class for an SMBIOS System Enclosure type (SMBIOS
+// 3.x, 7.4.1, "System Enclosure or Chassis Types"; the minor classes are
+// Bluetooth Assigned Numbers, "Class of Device", Computer Major Class:
+// 1 desktop workstation, 2 server-class computer, 3 laptop, 4 handheld,
+// 7 tablet). The behaviour matched is Linux's: systemd-hostnamed names
+// the chassis from the SMBIOS type and BlueZ's hostname plugin maps
+// desktop, server, laptop, handset and tablet to these classes. A type
+// not listed (a convertible, a detachable, an embedded PC) stays
+// Miscellaneous there, and here.
+struct ChassisClass {
+	uint8	chassis;
+	uint8	minor;
+};
+
+static const ChassisClass kChassisClasses[] = {
+	{ B_CHASSIS_DESKTOP, 1 },
+	{ B_CHASSIS_LOW_PROFILE_DESKTOP, 1 },
+	{ B_CHASSIS_MINI_TOWER, 1 },
+	{ B_CHASSIS_TOWER, 1 },
+	{ B_CHASSIS_PORTABLE, 3 },
+	{ B_CHASSIS_LAPTOP, 3 },
+	{ B_CHASSIS_NOTEBOOK, 3 },
+	{ B_CHASSIS_HAND_HELD, 4 },
+	{ B_CHASSIS_ALL_IN_ONE, 1 },
+	{ B_CHASSIS_SUB_NOTEBOOK, 3 },
+	{ B_CHASSIS_MAIN_SERVER, 2 },
+	{ B_CHASSIS_BLADE, 2 },
+	{ B_CHASSIS_BLADE_ENCLOSURE, 2 },
+	{ B_CHASSIS_TABLET, 7 },
+	{ B_CHASSIS_MINI_PC, 1 },
+	{ B_CHASSIS_STICK_PC, 1 },
+};
+
+
 void
 LocalDeviceImpl::_WriteClassOfDevice()
 {
-	// bluetooth_server has BlueZ's role. BlueZ takes the major and minor
-	// class from the chassis: systemd-hostnamed names it from the SMBIOS
-	// type (fallback_chassis_by_dmi(), src/hostname/hostnamed.c 611-674),
-	// and the hostname plugin's chassis_table (plugins/hostname.c 111-121)
-	// gives desktop 1/1, server 1/2, laptop 1/3, handset 1/4, tablet 1/7.
-	// A chassis that table does not list (convertible, embedded) or no
-	// chassis at all keeps Miscellaneous 0/0: update_class() (101-109)
-	// writes nothing, and the default Class in main.conf is 0
-	// (src/main.c 1497). btd_adapter_set_class() and set_dev_class()
-	// (src/adapter.c 496-548) pass the minor shifted by two. The service
-	// class bits come from the SDP records (get_uuid_mask(), adapter.c
-	// 1335-1386, r5sdp::service_classes()), and Linux writes
-	// {minor, major, services} (hci_update_class_sync(),
-	// net/bluetooth/hci_sync.c 971-998). After a reset the radio has 0.
+	// R5 never wrote a Class of Device, so the radio kept 0 after every
+	// reset (7.3.26). It now has one at every setup, as under Linux:
+	// Major Device Class Computer (1) with the chassis's minor class, or
+	// Miscellaneous (0), and the service bits of R5's SDP records. The
+	// bytes are the minor class shifted by two (format type 0), the
+	// major class, then the service bits (Assigned Numbers, "Class of
+	// Device").
 	uint8 chassis = 0;
 	const status_t chassisStatus = r5_get_chassis_type(&chassis);
 	uint8 major = 0x00;
 	uint8 minor = 0x00;
-	if (chassisStatus == B_OK) {
-		switch (chassis) {
-			case B_CHASSIS_DESKTOP:
-			case B_CHASSIS_LOW_PROFILE_DESKTOP:
-			case B_CHASSIS_MINI_TOWER:
-			case B_CHASSIS_TOWER:
-			case B_CHASSIS_ALL_IN_ONE:
-			case B_CHASSIS_MINI_PC:
-			case B_CHASSIS_STICK_PC:
-				major = 0x01;
-				minor = 0x01;
-				break;
-			case B_CHASSIS_PORTABLE:
-			case B_CHASSIS_LAPTOP:
-			case B_CHASSIS_NOTEBOOK:
-			case B_CHASSIS_SUB_NOTEBOOK:
-				major = 0x01;
-				minor = 0x03;
-				break;
-			case B_CHASSIS_HAND_HELD:
-				major = 0x01;
-				minor = 0x04;
-				break;
-			case B_CHASSIS_MAIN_SERVER:
-			case B_CHASSIS_BLADE:
-			case B_CHASSIS_BLADE_ENCLOSURE:
-				major = 0x01;
-				minor = 0x02;
-				break;
-			case B_CHASSIS_TABLET:
-				major = 0x01;
-				minor = 0x07;
-				break;
-			default:
-				break;
+	const size_t count = sizeof(kChassisClasses) / sizeof(kChassisClasses[0]);
+	for (size_t i = 0; chassisStatus == B_OK && i < count; i++) {
+		if (kChassisClasses[i].chassis == chassis) {
+			major = 0x01;
+			minor = kChassisClasses[i].minor;
+			break;
 		}
 	}
 	const uint8 services = r5sdp::service_classes();

@@ -148,6 +148,9 @@ private:
 
 			Link*				_FindLink(uint16 handle);
 			Link*				_FindLink(const bdaddr_t& address);
+			// Also a link whose device now uses another address than the
+			// bond's identity address (link->bond.address).
+			Link*				_FindBondLink(const bdaddr_t& address);
 			void				_CloseLink(Link* link, bool disconnect);
 			LEBond*				_FindBond(const bdaddr_t& address);
 			Seen*				_FindSeen(const bdaddr_t& address);
@@ -238,6 +241,10 @@ private:
 				kScanPassive
 			};
 			int					fScanMode;
+			// Per scan enable sent, the mode the radio keeps if it refuses
+			// it; a refusal is tried again at the next pulse.
+			std::deque<int>		fScanIfRefused;
+			bool				fScanRetry;
 			std::vector<Seen*>	fSeen;
 			// One line per device a scan heard (scan_log.h).
 			scan_log			fScanLog;
@@ -255,6 +262,7 @@ private:
 			bigtime_t			fDirectStarted;
 				// LE Create Connection has no timeout of its own
 			bigtime_t			fAutoStarted;
+			bigtime_t			fAutoBackoffUntil;
 
 			std::vector<Link*>	fLinks;
 			std::vector<LEBond*> fBonds;
