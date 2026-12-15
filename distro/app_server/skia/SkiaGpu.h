@@ -246,6 +246,10 @@ public:
 	// M13 step 4: the device is a CPU (Lavapipe); a run that drew a
 	// window has finished (the warm-up waits for that on Lavapipe).
 			bool				OnCpu() const { return fOnCpu; }
+			// X1 boot i7: a GPU (not the CPU device) started without a
+			// pipeline cache on disk; the warm-up runs in parts and the
+			// splash waits for it, as on Lavapipe
+			bool				ColdStart() const { return fColdStart; }
 	// 7 Dec 2026 (audit A3-1, A2-3): a window image of this size is within
 	// the device's maxImageDimension2D
 	static	bool				ImageFits(int32 width, int32 height);
@@ -257,6 +261,12 @@ public:
 										!= 0; }
 			void				SetWarmUpDone()
 									{ atomic_set(&fWarmUpDone, 1); }
+	// X1 boot i7d: the compositor showed its first frame with the
+	// windows; a GPU's cold warm-up waits for it
+	static	void				SetDesktopShown();
+	// X1 boot i7d: the device has VK_EXT_pipeline_creation_feedback on
+	static	void				SetCreationFeedback(bool on);
+	static	bool				DesktopShown();
 	// Shutdown(), then the Graphite context and its allocator go; before
 	// the Vulkan device is destroyed. The object itself stays, so engines
 	// of windows that close later can still remove their targets.
@@ -392,6 +402,7 @@ private:
 			void*				fInFlight;
 			bool				fWaitingUnlocked;
 			bool				fOnCpu;
+			bool				fColdStart;
 			int32				fWindowRunDone;
 			int32				fWarmUpDone;
 			void*				fContext;

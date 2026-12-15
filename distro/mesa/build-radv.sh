@@ -3,7 +3,7 @@
 # Mesa 26.3.2: https://archive.mesa3d.org/mesa-26.3.2.tar.xz, sha256
 # a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d.
 # libdrm 2.4.134 (Mesa 26 needs 2.4.133 or newer) is built with
-# distro/graphics/libdrm-r5/haiku.py and installed in
+# distro/mesa/build-libdrm.sh (distro/graphics/libdrm-r5/haiku.py) and installed in
 # /home/nickr/r5os/r5-sysroot first (sha256
 # ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95).
 # LLVM 23 comes from distro/mesa/setup-llvm.sh, which also installs the
@@ -53,18 +53,27 @@ if [ ! -f "$SYSROOT_HEADERS/posix/limits.h" ] || [ ! -f "$SYSROOT_HEADERS/posix/
 fi
 
 # The pinned source. A wrong hash stops here.
+# The patches below take their files from it on every run.
+tarball=/home/nickr/r5os/mesa-build/mesa-$MESA_VERSION.tar.xz
+if [ ! -f "$tarball" ]; then
+	curl -fsSL --retry 3 -o "$tarball.tmp" \
+		"https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz"
+	mv "$tarball.tmp" "$tarball"
+fi
+echo "$MESA_SHA256  $tarball" | sha256sum -c -
 if [ ! -d "$MESA" ]; then
-	tarball=/home/nickr/r5os/mesa-build/mesa-$MESA_VERSION.tar.xz
-	if [ ! -f "$tarball" ]; then
-		curl -fsSL --retry 3 -o "$tarball.tmp" \
-			"https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz"
-		mv "$tarball.tmp" "$tarball"
-	fi
-	echo "$MESA_SHA256  $tarball" | sha256sum -c -
 	tar -xf "$tarball" -C /home/nickr/r5os/mesa-build
 fi
 if [ "$(/home/nickr/r5os/mesa-build/bin/llvm-config --version)" != 23.1.6 ]; then
 	echo "llvm-config is not LLVM 23.1.6: run distro/mesa/setup-llvm.sh" >&2
+	exit 1
+fi
+
+# The WSI and EGL include <r5/r5_gpu_node.h>, which the R5 DRM library
+# installs (libdrm-r5 -2 and newer).
+if [ ! -f /home/nickr/r5os/r5-sysroot/include/r5/r5_gpu_node.h ]; then
+	echo "build-radv: no r5/r5_gpu_node.h in /home/nickr/r5os/r5-sysroot:" \
+		"run distro/mesa/build-libdrm.sh first" >&2
 	exit 1
 fi
 
@@ -78,92 +87,115 @@ fi
 cp -f "$ROOT/distro/vulkan/include/vulkan/vk_icd.h" "$MESA/include/vulkan/vk_icd.h"
 cp -f "$ROOT/distro/vulkan/include/vulkan/vulkan_r5.h" "$MESA/include/vulkan/vulkan_r5.h"
 cp -f "$ROOT/distro/mesa/wsi/wsi_common_haiku.cpp" "$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
+# #5548: R5's own app_server codes (AS_R5_SHARE_WAKE), which the WSI and
+# the Zink patch of EGL include as <R5ServerProtocol.h>. The shared tree's
+# headers/private/app has it only after an image build applied distro/rest,
+# and this build runs before that (the image needs the package hashes).
+# Mesa's include/ is on the path of both (inc_include) and comes before the
+# tree's private/app (-idirafter), so this copy is the one they find.
+cp -f "$ROOT/distro/rest/headers/private/app/R5ServerProtocol.h" \
+	"$MESA/include/R5ServerProtocol.h"
 sed -i 's/\r$//' "$MESA/include/vulkan/vk_icd.h" \
 	"$MESA/include/vulkan/vulkan_r5.h" \
+	"$MESA/include/R5ServerProtocol.h" \
 	"$MESA/src/vulkan/wsi/wsi_common_haiku.cpp"
 
-# The RADV and libdrm build patches. Each guard is a line the patch adds.
-if ! grep -q 'system_has_kms_drm or with_amd_vk' "$MESA/meson.build"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-libdrm-dep.patch"
-fi
-if ! grep -q 'libdrm translates the Linux request' "$MESA/src/util/os_drm.h"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-os-drm-ioctl.patch"
-fi
-if ! grep -q 'On Haiku that value is positive' "$MESA/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_winsys.c"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-errno-nonzero.patch"
-fi
-if ! grep -q 'r5_bo_cpu_map' "$MESA/src/amd/common/ac_linux_drm.c"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-bo-cpu-map.patch"
-fi
-if ! grep -q 'ac_sqtt_init already ran' "$MESA/src/amd/vulkan/tools/radv_sqtt.c"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-sqtt-mutex.patch"
-fi
+# The Mesa patches, in this order. Each run takes every file they touch fresh
+# from the pinned tarball and applies them all, so the tree always holds the
+# current revision of every patch. (Until 15 Dec 2026 a grep guard skipped a
+# patch whose line was already there, so a changed patch, such as #5548's
+# revision of haiku-zink-zerocopy.patch, never reached an existing tree.)
+# One patch per line; a line starting with # is a note. POSIX sh: the build
+# runs this script with sh (dash), which has no arrays.
+MESA_PATCHES=$(sed -e 's/^[[:space:]]*//' -e '/^#/d' -e '/^$/d' <<'EOF'
+haiku-libdrm-dep.patch
+haiku-os-drm-ioctl.patch
+haiku-errno-nonzero.patch
+haiku-bo-cpu-map.patch
+# GPU performance round 1, D5: a RADV buffer keeps its first map.
+haiku-radv-map-keep.patch
+haiku-sqtt-mutex.patch
 # ANV (step I3b). The libdrm one needs haiku-libdrm-dep.patch first.
-if ! grep -q 'or with_amd_vk or with_intel_vk' "$MESA/meson.build"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-libdrm-dep.patch"
-fi
-if ! grep -q 'libdrm translates the Linux i915 request' "$MESA/src/intel/common/intel_gem.h"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-intel-ioctl.patch"
-fi
-if ! grep -q 'which is positive on Haiku' "$MESA/src/intel/common/i915/intel_gem.h"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-errno-nonzero.patch"
-fi
-if ! grep -q 'r5_bo_cpu_map' "$MESA/src/intel/vulkan/i915/anv_kmd_backend.c"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-bo-cpu-map.patch"
-fi
-if ! grep -q 'BFS has no sparse files' "$MESA/src/intel/vulkan/anv_allocator.c"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-state-table.patch"
-fi
-if ! grep -q 'Haiku has no sys/syscall.h' "$MESA/src/intel/vulkan/anv_gem_stubs.c"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-anv-no-syscall-h.patch"
-fi
-if ! grep -q 'ANV reads drm_format_mod without a guard' "$MESA/src/vulkan/runtime/vk_image.h"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-vk-image-drm-modifier.patch"
-fi
+haiku-anv-libdrm-dep.patch
+haiku-anv-intel-ioctl.patch
+haiku-anv-errno-nonzero.patch
+haiku-anv-bo-cpu-map.patch
+# GPU performance round 1, D5: an ANV buffer keeps its first map.
+haiku-anv-map-keep.patch
+haiku-anv-state-table.patch
+haiku-anv-no-syscall-h.patch
+haiku-vk-image-drm-modifier.patch
 # R5's futex (<R5Futex.h>) for util/futex: simple_mtx, the util_queue fences
 # and ANV's pools wait on it. Needs a Haiku tree built with r5_futex_wait().
-if ! grep -q 'r5_futex_wait() and r5_futex_wake() in libroot' "$MESA/src/util/futex.c"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-futex.patch"
-fi
-if ! grep -q 'os_drm_neg_errno' "$MESA/src/util/os_drm.h"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-errno-sign.patch"
-fi
+haiku-futex.patch
+haiku-errno-sign.patch
 # The program name in thread names and driconf: Haiku's branch asked for
 # an image by team id and got stray bytes.
-if ! grep -q 'R5: get_image_info() takes an image id' "$MESA/src/util/u_process.c"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-process-name.patch"
-fi
-
-if ! grep -q 'VK_ICD_WSI_PLATFORM_VIEW_RFIVE + 1' "$MESA/src/vulkan/wsi/wsi_common.h"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-view-surface.patch"
-fi
-if ! grep -q 'wsi_view_r5_init_wsi' "$MESA/src/amd/vulkan/radv_wsi.c" \
-	|| ! grep -q 'defined(VK_USE_PLATFORM_VIEW_RFIVE)' "$MESA/src/amd/vulkan/radv_wsi.h" \
-	|| ! grep -q 'ifndef VK_USE_PLATFORM_VIEW_RFIVE' "$MESA/src/amd/vulkan/radv_wsi.c"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-radv-view-surface.patch"
-fi
+haiku-process-name.patch
+haiku-view-surface.patch
+haiku-radv-view-surface.patch
+# Step I3c: ANV gets the same view surface. Needs haiku-view-surface.patch.
+haiku-anv-view-surface.patch
+# ANV keeps the render node path in 20 bytes; /dev/gpu/intel_extreme/0 is 24
+# (X1, 13 Dec 2026: vkCreateDevice failed at the second open).
+haiku-anv-device-path.patch
+# X1 boot i7: ANV sized an imported buffer with lseek() on the R5 stand-in
+# fd (0), so app_server refused every zero-copy window on Intel.
+haiku-anv-import-size.patch
 # Haiku EGL links Zink. The M9 patch below needs this one first.
-if ! grep -q 'driver_zink, idep_xmlconfig' "$MESA/src/egl/meson.build"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-link.patch"
-fi
+haiku-zink-link.patch
 # M9: a Zink frame is read back into the window's bitmap, and the EGL driver
-# chooses Zink when the radeon_hd settings say gpu_opengl true. The last
-# grep is the newest hunk, so an older revision of the patch fails loudly.
-if ! grep -q 'present_data' "$MESA/src/gallium/frontends/hgl/hgl_context.h" \
-	|| ! grep -q 'r5_gl_create_screen' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp" \
-	|| ! grep -q 'another account' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-present.patch"
-fi
+# chooses Zink when the radeon_hd settings say gpu_opengl true.
+haiku-zink-present.patch
 # M10: Zink by default when the GPU's availability bit is set; the reason
 # "gpu not available" when it is not. Needs the M9 patch above.
-if ! grep -q 'r5_gl_gpu_available' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-available.patch"
-fi
+haiku-zink-available.patch
 # Phase 2: Zink zero-copy compositor sharing via AS_R5_SHARE_IMAGES (RADV),
 # keeping the CPU readback path as fallback and on Lavapipe.
-if ! grep -q 'r5_zink_share_setup' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
-	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-zerocopy.patch"
-fi
+haiku-zink-zerocopy.patch
+# #5335: EGL reads the settings of the driver whose render node it uses
+# (intel_extreme on Intel), and a named "gpu_opengl true" uses a GPU that
+# renders but is not release-supported. Needs the three patches above.
+haiku-egl-driver-settings.patch
+# #5335 review: EGL picks the render node by the one rule of r5_gpu_node.h
+# (radeon_hd first), shared with app_server and the Vulkan WSI. Needs the
+# patch above.
+haiku-egl-render-node.patch
+# GPU performance round 1, M2: Zink presents without a reply and with one
+# flush per frame (gpu_zink_async), and a zero-copy share that stopped is
+# tried again. Needs the patch above.
+haiku-zink-async.patch
+EOF
+)
+
+# All patches go onto fresh copies in a staging folder first. A patch that
+# needs fuzz or fails stops the build here, before the tree is touched.
+# Then only files whose bytes changed are copied, so ninja rebuilds only
+# what a patch changed.
+stage=$(mktemp -d /home/nickr/r5os/mesa-build/patch-stage.XXXXXX)
+trap 'rm -rf "${stage:?}"' EXIT
+for name in $MESA_PATCHES; do
+	sed -n 's#^+++ b/\([^	]*\).*#\1#p' "$ROOT/distro/mesa/patches/$name"
+done | sort -u > "$stage/files"
+sed "s#^#mesa-$MESA_VERSION/#" "$stage/files" > "$stage/members"
+tar -xf "$tarball" -C "$stage" -T "$stage/members"
+for name in $MESA_PATCHES; do
+	if ! patch -p1 -d "$stage/mesa-$MESA_VERSION" --fuzz=0 --forward --batch \
+			--no-backup-if-mismatch -r - \
+			< "$ROOT/distro/mesa/patches/$name" > "$stage/patch.log" 2>&1; then
+		cat "$stage/patch.log" >&2
+		echo "build-radv: $name does not apply to Mesa $MESA_VERSION;" \
+			"the tree is unchanged" >&2
+		exit 1
+	fi
+done
+while IFS= read -r file; do
+	rm -f "${MESA:?}/${file:?}.orig" "${MESA:?}/${file:?}.rej"
+	if ! cmp -s "$stage/mesa-$MESA_VERSION/$file" "$MESA/$file"; then
+		cp -f "$stage/mesa-$MESA_VERSION/$file" "$MESA/$file"
+		echo "build-radv: $file patched again"
+	fi
+done < "$stage/files"
 
 cd "$MESA"
 # meson keeps the machine files it read when build-radv was made, and

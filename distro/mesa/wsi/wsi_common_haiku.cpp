@@ -47,6 +47,11 @@
 #include "vk_instance.h"
 #include "vk_queue.h"
 #include "vulkan/vulkan_r5.h"
+// The render node rule for every vendor, installed by the R5 DRM library
+// (MIT; docs/GPU-ARCHITECTURE.md, "Finding the render node").
+#include <r5/r5_gpu_node.h>
+
+#include <driver_settings.h>
 
 #include <Application.h>
 #include <Bitmap.h>
@@ -59,6 +64,7 @@
 #include <AppMisc.h>
 #include <AppServerLink.h>
 #include <ServerProtocol.h>
+#include <R5ServerProtocol.h>
 
 #include <OS.h>
 #include <syslog.h>
@@ -67,6 +73,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <new>
 #include <pthread.h>
@@ -200,6 +207,24 @@ struct r5_swapchain {
 	bool async;
 	sem_id refused_sem;
 	bool refused;
+	/* #5548 (AS_R5_SHARE_WAKE): app_server releases wake_sem after every
+	 * image semaphore of this chain, so an acquire waits for whichever
+	 * image comes back first, and changed_sem once the view's size stops
+	 * matching the images, so a present needs no window lock. -1 with an
+	 * older app_server: the acquire waits on the oldest image and the
+	 * present reads the size under the window lock, as before. */
+	sem_id wake_sem;
+	sem_id changed_sem;
+	/* GPU performance round 1, M1 (AS_R5_SHARE_FIFO): app_server queues
+	 * this FIFO chain's presents and shows one per refresh, so a present
+	 * does not wait for the retrace first. False: r5_fifo_wait(). */
+	bool fifo_queue;
+	/* gpu_debug (#5548): acquires that had to wait, the longest and the
+	 * total wait, per report (syslog every 10 s). */
+	uint32_t acquire_waits;
+	bigtime_t acquire_wait_max;
+	bigtime_t acquire_wait_total;
+	bigtime_t acquire_report;
 	/* Acquires that wait outside chain->mu; destroy waits for them to
 	 * leave before it frees the chain (review, M11 step 3b). */
 	int32_t waiters;
@@ -287,6 +312,8 @@ r5_fill_capabilities(struct r5_surface *surface, VkSurfaceCapabilitiesKHR *caps)
 }
 
 static bool gSettingsReady;
+// The render node whose driver settings were read (r5_read_settings()).
+static char gNode[B_PATH_NAME_LENGTH] = "/dev/gpu/radeon_hd/0";
 // M10: -1 when the settings do not name gpu_present. The GPU's
 // availability bit then decides (r5_gpu_available).
 static int gGpuPresent = -1;
@@ -295,6 +322,13 @@ static bool gGpuPresentFail;
 /* 13 Dec 2026: "gpu_present_async false" keeps every shared swapchain on
  * the present with a reply (AS_R5_SHARE_PRESENT). */
 static bool gPresentAsync = true;
+/* GPU performance round 1, M1: gpu_fifo_queue in the driver's settings
+ * (off by default). */
+static bool gFifoQueue;
+/* #5548: gpu_debug or gpu_debug_share (the shared-view lines alone, with
+ * the async scanout on), as app_server reads them: the acquire's waits in
+ * the syslog every 10 s. */
+static bool gDebug;
 static bool gRefused;
 
 static void
@@ -303,69 +337,66 @@ r5_read_settings(void)
 	if (gSettingsReady)
 		return;
 	gSettingsReady = true;
+	// #5335: the settings of the driver whose render node programs use
+	// (intel_extreme on Intel), radeon_hd when there is none. The one rule
+	// of r5_gpu_node.h, shared with app_server, EGL and the R5 DRM library.
+	char driver[64];
+	r5_gpu_settings_driver(driver, sizeof(driver));
+	snprintf(gNode, sizeof(gNode), R5_GPU_NODE_DIR "/%s/0", driver);
 	// The computer's driver settings (home layout, 9 Dec 2026), the same
-	// file for every person; the old place in /boot/home until R5 2027.1.
-	FILE *file = fopen("/boot/system/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
-		file = fopen("/boot/home/config/settings/kernel/drivers/radeon_hd", "r");
-	if (file == NULL)
-		return;
-	char line[256];
-	while (fgets(line, sizeof(line), file) != NULL) {
-		char key[64];
-		char value[64];
-		// A key without a value means true, as in the kernel's reader.
-		int fields = sscanf(line, " %63s %63s", key, value);
-		if (fields < 1)
-			continue;
-		if (fields == 1)
-			strcpy(value, "true");
-		if (key[0] == '#')
-			continue;
-		bool on = strcmp(value, "true") == 0 || strcmp(value, "1") == 0;
-		if (strcmp(key, "gpu_present") == 0)
-			gGpuPresent = on ? 1 : 0;
-		else if (strcmp(key, "gpu") == 0)
-			gGpuPresentOff = !on;
-		else if (strcmp(key, "gpu_present_fail") == 0)
-			gGpuPresentFail = on;
-		else if (strcmp(key, "gpu_present_async") == 0)
-			gPresentAsync = on;
+	// file for every person, read with Haiku's own parser as the kernel
+	// driver reads it (reuse audit C3, supersedes #5134). A key without a
+	// value means true.
+	void *settings = load_driver_settings(driver);
+	if (settings == NULL) {
+		// The old place in /boot/home until R5 2027.1, read only when the
+		// computer has no file for this driver (review of #5547).
+		char old[B_PATH_NAME_LENGTH];
+		snprintf(old, sizeof(old),
+			"/boot/home/config/settings/kernel/drivers/%s", driver);
+		settings = load_driver_settings(old);
 	}
-	fclose(file);
+	if (settings == NULL)
+		return;
+	if (get_driver_parameter(settings, "gpu_present", NULL, "") != NULL)
+		gGpuPresent = get_driver_boolean_parameter(settings, "gpu_present",
+			false, true) ? 1 : 0;
+	gGpuPresentOff = !get_driver_boolean_parameter(settings, "gpu", true, true);
+	gGpuPresentFail = get_driver_boolean_parameter(settings, "gpu_present_fail",
+		false, true);
+	gPresentAsync = get_driver_boolean_parameter(settings, "gpu_present_async",
+		true, true);
+	gFifoQueue = get_driver_boolean_parameter(settings, "gpu_fifo_queue",
+		false, true);
+	gDebug = get_driver_boolean_parameter(settings, "gpu_debug", false, true)
+		|| get_driver_boolean_parameter(settings, "gpu_debug_share", false,
+			true);
+	unload_driver_settings(settings);
 }
 
 // R5 GPU interface (r5_gpu.h, MIT): the first 32 bytes of GET_INFO end
 // with the capabilities. R5_GPU_CAP_AVAILABLE (8) is set when the four
 // checks at boot passed and the GPU was not turned off since.
-static bool
+// noinline: scripts/check-libdrm-symbols.py allows its one ioctl only
+// in a function of this name.
+__attribute__((noinline)) static bool
 r5_gpu_available(void)
 {
 	static int available = -1;
 	if (available >= 0)
 		return available != 0;
 	available = 0;
-	DIR *gpu = opendir("/dev/gpu");
-	if (gpu == NULL)
+	// The node whose settings are in use, not any node (#5335).
+	r5_read_settings();
+	int fd = open(gNode, O_RDWR | O_CLOEXEC);
+	if (fd < 0)
 		return false;
-	struct dirent *driver;
-	while (available == 0 && (driver = readdir(gpu)) != NULL) {
-		if (driver->d_name[0] == '.')
-			continue;
-		char path[B_PATH_NAME_LENGTH];
-		snprintf(path, sizeof(path), "/dev/gpu/%s/0", driver->d_name);
-		int fd = open(path, O_RDWR | O_CLOEXEC);
-		if (fd < 0)
-			continue;
-		uint32_t info[8];
-		memset(info, 0, sizeof(info));
-		info[0] = sizeof(info);
-		if (ioctl(fd, 30479u, info, sizeof(info)) == 0
-			&& (info[7] & 8u) != 0)
-			available = 1;
-		close(fd);
-	}
-	closedir(gpu);
+	uint32_t info[8];
+	memset(info, 0, sizeof(info));
+	info[0] = sizeof(info);
+	if (ioctl(fd, 30479u, info, sizeof(info)) == 0 && (info[7] & 8u) != 0)
+		available = 1;
+	close(fd);
 	return available != 0;
 }
 
@@ -563,6 +594,33 @@ r5_check_refused(struct r5_swapchain *chain)
 	return true;
 }
 
+/* gpu_debug (#5548): an acquire that waited this long. chain->mu held. */
+static void
+r5_acquire_waited(struct r5_swapchain *chain, bigtime_t waited)
+{
+	chain->acquire_waits++;
+	chain->acquire_wait_total += waited;
+	if (waited > chain->acquire_wait_max)
+		chain->acquire_wait_max = waited;
+	bigtime_t now = system_time();
+	if (chain->acquire_report == 0)
+		chain->acquire_report = now;
+	if (now - chain->acquire_report < 10000000)
+		return;
+	syslog(LOG_INFO, "r5 wsi: acquire waits %u, average %lld us, max %lld us"
+		" (%s, wake %s, %u images)", chain->acquire_waits,
+		(long long)(chain->acquire_wait_total / chain->acquire_waits),
+		(long long)chain->acquire_wait_max,
+		chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR
+			? (chain->fifo_queue ? "fifo queued" : "fifo") : "no v-sync",
+		chain->wake_sem >= 0 ? "any" : "oldest",
+		chain->base.image_count);
+	chain->acquire_waits = 0;
+	chain->acquire_wait_total = 0;
+	chain->acquire_wait_max = 0;
+	chain->acquire_report = now;
+}
+
 /* A shared image is free when app_server released its semaphore. The
  * wait is the program's own timeout; nothing in that time is VK_TIMEOUT,
  * as the Vulkan specification says and as the copy path does (decided in
@@ -577,6 +635,7 @@ r5_acquire_shared(struct r5_swapchain *chain,
 		deadline = system_time() + (bigtime_t)(info->timeout / 1000);
 
 	pthread_mutex_lock(&chain->mu);
+	bigtime_t waitStart = 0;
 	for (;;) {
 		if (chain->lost) {
 			pthread_mutex_unlock(&chain->mu);
@@ -588,6 +647,14 @@ r5_acquire_shared(struct r5_swapchain *chain,
 			pthread_mutex_unlock(&chain->mu);
 			return VK_ERROR_OUT_OF_DATE_KHR;
 		}
+		/* #5548: what the wake semaphore counted so far is seen by the
+		 * look at every image below; app_server releases an image's own
+		 * semaphore before the wake semaphore. */
+		if (chain->wake_sem >= 0) {
+			int32 woken = 0;
+			if (get_sem_count(chain->wake_sem, &woken) == B_OK && woken > 0)
+				acquire_sem_etc(chain->wake_sem, woken, B_RELATIVE_TIMEOUT, 0);
+		}
 		uint32_t count = chain->base.image_count;
 		uint32_t start = chain->next_image;
 		for (uint32_t n = 0; n < count; n++) {
@@ -596,15 +663,18 @@ r5_acquire_shared(struct r5_swapchain *chain,
 				continue;
 			chain->images[i].held = true;
 			*image_index = i;
+			if (waitStart != 0 && gDebug)
+				r5_acquire_waited(chain, system_time() - waitStart);
 			pthread_mutex_unlock(&chain->mu);
 			return VK_SUCCESS;
 		}
 		/* app_server gives an image back when it leaves its current or
 		 * pending place, which is not always the oldest one (a pending
-		 * image that is overtaken goes back at once). So every image it
-		 * holds is tried without waiting first; only then is the oldest
-		 * waited on, for at most one refresh period, and all are tried
-		 * again. */
+		 * image that is overtaken goes back once its copy is done). So
+		 * every image it holds is tried without waiting first; only then
+		 * is the wake semaphore (#5548), or with an older app_server the
+		 * oldest image, waited on for at most one refresh period, and all
+		 * are tried again. */
 		struct r5_image *oldest = NULL;
 		bool freed = false;
 		for (uint32_t i = 0; i < count; i++) {
@@ -628,8 +698,11 @@ r5_acquire_shared(struct r5_swapchain *chain,
 			pthread_mutex_unlock(&chain->mu);
 			return VK_TIMEOUT;
 		}
-		sem_id sem = oldest->free_sem;
+		bool wake = chain->wake_sem >= 0;
+		sem_id sem = wake ? chain->wake_sem : oldest->free_sem;
 		bigtime_t slice = chain->refresh > 0 ? chain->refresh : 16667;
+		if (waitStart == 0)
+			waitStart = system_time();
 		if (!forever) {
 			bigtime_t left = deadline - system_time();
 			if (left <= 0) {
@@ -652,7 +725,9 @@ r5_acquire_shared(struct r5_swapchain *chain,
 		if (chain->lost)
 			continue;
 		if (got == B_OK) {
-			oldest->with_server = false;
+			/* the wake semaphore: look at every image again */
+			if (!wake)
+				oldest->with_server = false;
 			continue;
 		}
 		if (got == B_TIMED_OUT || got == B_WOULD_BLOCK
@@ -797,24 +872,40 @@ r5_present_shared(struct r5_swapchain *chain, uint32_t image_index)
 	}
 
 	BWindow *window = NULL;
-	if (!r5_lock_window(surface, chain->refresh, &window)) {
-		if (!surface->window.IsValid()) {
-			pthread_mutex_lock(&chain->mu);
-			chain->lost = true;
-			pthread_mutex_unlock(&chain->mu);
+	/* M1: a chain app_server queues for needs no retrace wait. */
+	bool fifo = chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR
+		&& !chain->fifo_queue;
+	bool mismatch = false;
+	/* #5548, fix 4: app_server tells a new view size on changed_sem, so
+	 * the window is locked only with an older app_server, or once for
+	 * FIFO to find the window's screen. queue_present checked that the
+	 * window is still there; a share that app_server ended is refused. */
+	if (chain->changed_sem >= 0
+		&& !(fifo && chain->screen == NULL && !chain->retrace_failed)) {
+		if (acquire_sem_etc(chain->changed_sem, 1, B_RELATIVE_TIMEOUT, 0)
+				== B_OK)
+			mismatch = true;
+	} else {
+		if (!r5_lock_window(surface, chain->refresh, &window)) {
+			if (!surface->window.IsValid()) {
+				pthread_mutex_lock(&chain->mu);
+				chain->lost = true;
+				pthread_mutex_unlock(&chain->mu);
+				r5_release_image(chain, image_index);
+				return VK_ERROR_SURFACE_LOST_KHR;
+			}
 			r5_release_image(chain, image_index);
-			return VK_ERROR_SURFACE_LOST_KHR;
+			return VK_SUCCESS;
 		}
-		r5_release_image(chain, image_index);
-		return VK_SUCCESS;
+		BRect bounds = surface->view->Bounds();
+		uint32_t live_w = (uint32_t)(bounds.IntegerWidth() + 1);
+		uint32_t live_h = (uint32_t)(bounds.IntegerHeight() + 1);
+		mismatch = live_w != chain->width || live_h != chain->height;
+		/* WaitForRetrace can need the window thread. Do not hold its
+		 * lock. */
+		window->Unlock();
 	}
-	BRect bounds = surface->view->Bounds();
-	uint32_t live_w = (uint32_t)(bounds.IntegerWidth() + 1);
-	uint32_t live_h = (uint32_t)(bounds.IntegerHeight() + 1);
-	bool mismatch = live_w != chain->width || live_h != chain->height;
-	/* WaitForRetrace can need the window thread. Do not hold its lock. */
-	window->Unlock();
-	if (chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR)
+	if (fifo)
 		r5_fifo_wait(chain, window);
 
 	status_t code = B_ERROR;
@@ -1053,6 +1144,14 @@ r5_swapchain_destroy(struct wsi_swapchain *wsi_chain,
 		delete_sem(chain->refused_sem);
 		chain->refused_sem = -1;
 	}
+	if (chain->shared && chain->wake_sem >= 0) {
+		delete_sem(chain->wake_sem);
+		chain->wake_sem = -1;
+	}
+	if (chain->shared && chain->changed_sem >= 0) {
+		delete_sem(chain->changed_sem);
+		chain->changed_sem = -1;
+	}
 	if (chain->shared) {
 		pthread_mutex_lock(&chain->mu);
 		while (chain->waiters > 0)
@@ -1170,6 +1269,8 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 	for (uint32_t i = 0; i < count; i++)
 		chain->images[i].free_sem = -1;
 	chain->refused_sem = -1;
+	chain->wake_sem = -1;
+	chain->changed_sem = -1;
 
 	chain->surface = surface;
 	chain->width = info->imageExtent.width;
@@ -1262,6 +1363,47 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 			delete_sem(chain->refused_sem);
 			chain->refused_sem = -1;
 		}
+	}
+	/* #5548: wake on any image that comes back, and the view's size
+	 * without the window lock. An older app_server answers B_ERROR. */
+	chain->wake_sem = create_sem(0, "r5 wsi wake");
+	chain->changed_sem = create_sem(0, "r5 wsi changed");
+	if (chain->wake_sem >= 0 && chain->changed_sem >= 0) {
+		BPrivate::AppServerLink link;
+		link.StartMessage(AS_R5_SHARE_WAKE);
+		link.Attach<int32>(chain->view_token);
+		link.Attach<int32>(chain->share_id);
+		link.Attach<int32>(chain->wake_sem);
+		link.Attach<int32>(chain->changed_sem);
+		int32 wakeCode = B_ERROR;
+		if (link.FlushWithReply(wakeCode) != B_OK)
+			wakeCode = B_ERROR;
+		if (wakeCode != B_OK) {
+			delete_sem(chain->wake_sem);
+			chain->wake_sem = -1;
+		}
+	}
+	if (chain->wake_sem < 0 && chain->changed_sem >= 0) {
+		delete_sem(chain->changed_sem);
+		chain->changed_sem = -1;
+	}
+	/* GPU performance round 1, M1: app_server paces a FIFO chain itself.
+	 * Only with the wake semaphore (the acquire then waits for whichever
+	 * image comes back) and only when app_server says yes; an older one
+	 * answers B_ERROR and the chain keeps its retrace wait. */
+	if (gFifoQueue && chain->wake_sem >= 0 && chain->changed_sem >= 0
+		&& info->presentMode == VK_PRESENT_MODE_FIFO_KHR) {
+		BPrivate::AppServerLink link;
+		link.StartMessage(AS_R5_SHARE_FIFO);
+		link.Attach<int32>(chain->view_token);
+		link.Attach<int32>(chain->share_id);
+		int32 fifoCode = B_ERROR;
+		if (link.FlushWithReply(fifoCode) == B_OK && fifoCode == B_OK)
+			chain->fifo_queue = true;
+	}
+	if (chain->wake_sem >= 0 && chain->changed_sem < 0) {
+		delete_sem(chain->wake_sem);
+		chain->wake_sem = -1;
 	}
 	*out = &chain->base;
 	return VK_SUCCESS;
@@ -1401,6 +1543,18 @@ static struct wsi_interface r5_interface = {
 
 extern "C" {
 
+/* The entry points of this back end. Their callers (radv_wsi.c, anv_wsi.c,
+ * lvp_wsi.c and wsi_common.c, through the R5 Mesa patches) declare them
+ * themselves; ANV builds this file with -Werror=missing-declarations, so they
+ * are declared here before they are defined. */
+void wsi_view_r5_init_wsi(struct wsi_device *wsi, uint64_t graphics_mask);
+void wsi_view_r5_finish_wsi(struct wsi_device *wsi);
+void wsi_view_r5_surface_destroy(VkIcdSurfaceBase *icd, VkInstance instance,
+	const VkAllocationCallbacks *allocator);
+VKAPI_ATTR VkResult VKAPI_CALL wsi_CreateViewSurfaceRFIVE(VkInstance _instance,
+	const VkViewSurfaceCreateInfoRFIVE *info,
+	const VkAllocationCallbacks *allocator, VkSurfaceKHR *out);
+
 void
 wsi_view_r5_init_wsi(struct wsi_device *wsi, uint64_t graphics_mask)
 {
@@ -1421,6 +1575,17 @@ wsi_view_r5_init_wsi(struct wsi_device *wsi, uint64_t graphics_mask)
 	}
 	pthread_mutex_unlock(&g_slot_mu);
 	wsi->wsi[VK_ICD_WSI_PLATFORM_VIEW_RFIVE] = &r5_interface;
+	/* Step I3d: no dma-buf implicit sync. R5 has none: the copy path and
+	 * the shared path sync on the present mark (r5_drm_mark_set). Since the
+	 * R5 DRM library answers the dma-buf sync-file calls (step I3a, which
+	 * ANV needs to start), Mesa's check would pass and every present would
+	 * export a sync file and import it into the image's dma-buf: a CPU wait
+	 * per frame on the shared path, a failed present on the copy path (its
+	 * images have no dma-buf). Mesa keeps the answer of that check in this
+	 * field as the result minus one; FEATURE_NOT_PRESENT is what it found
+	 * before step I3a, on every vendor. */
+	wsi->cached_sync_file_import_export_result
+		= (uint32_t)(VK_ERROR_FEATURE_NOT_PRESENT - 1);
 }
 
 void

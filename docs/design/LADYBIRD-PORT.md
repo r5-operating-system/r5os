@@ -48,7 +48,7 @@ From `vcpkg.json` (overrides, pinned versions) and the Linux build docs, matched
 | ICU | 78.3 | `icu79-79.1` (newer, likely fine) | Unicode-3.0 |
 | FFmpeg | 9.0.2 | `ffmpeg8-8.1.3` (older) | LGPL-2.1-or-later (GPL-2.0-or-later if GPL parts are on) |
 | curl | 8.23.0 | `curl-8.23.0` | curl |
-| OpenSSL | 3.6.5 | `openssl3-3.5.9` (older) | Apache-2.0 |
+| OpenSSL | 3.6.5 | `openssl3-3.5.10` (older) | Apache-2.0 |
 | nghttp2 | 1.71.0 | `nghttp2-1.63.0` (older) | MIT |
 | SQLite | 3.54.1 | `sqlite-3.53.4.0` | blessing (public domain) |
 | HarfBuzz | 10.2.0 (pinned for Qt) | `harfbuzz-15.0.0` (newer) | MIT-Modern-Variant |

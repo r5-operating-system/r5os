@@ -121,8 +121,14 @@ intel_gpu_handle_gt_interrupt(intel_gpu& gpu, uint32 master)
 	}
 	if ((master & (INTEL_GEN8_GT_PM_IRQ | INTEL_GEN8_GT_GUC_IRQ)) != 0) {
 		uint32 iir = intel_gpu_read(gpu, INTEL_GEN8_GT_IIR(2));
-		if (iir != 0)
+		if (iir != 0) {
 			intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), iir);
+			// I6: the RPS up and down events (gen6_rps_irq_handler())
+			if (gpu.power_on && gpu.kernel_on) {
+				intel_gpu_power_interrupt(gpu, iir);
+				handled = B_INVOKE_SCHEDULER;
+			}
+		}
 	}
 	if ((master & INTEL_GEN8_GT_VECS_IRQ) != 0) {
 		uint32 iir = intel_gpu_read(gpu, INTEL_GEN8_GT_IIR(3));

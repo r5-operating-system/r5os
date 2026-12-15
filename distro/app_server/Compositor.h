@@ -174,6 +174,17 @@ public:
 			void				ShareRefused(team_id team, int32 viewToken,
 									int32 shareId, uint32 index,
 									sem_id refused);
+	// #5548: AS_R5_SHARE_WAKE. The program's wake semaphore (released
+	// after every image semaphore) and its changed semaphore (released
+	// when the view's size stops matching the images). B_OK when the
+	// share takes presents and both are the team's.
+			status_t			ShareWake(team_id team, int32 viewToken,
+									int32 shareId, sem_id wake,
+									sem_id changed);
+	// GPU performance round 1, M1: AS_R5_SHARE_FIFO (R5ServerProtocol.h).
+	// From B_OK on, presents of this share queue instead of overtaking.
+			status_t			ShareFifo(team_id team, int32 viewToken,
+									int32 shareId);
 	// M11 fourth review: from a ServerWindow thread, window read-locked.
 			void				ShareViewsChanged(Window* window);
 	// M11 fourth review: from ~ServerWindow, all windows locked, before
@@ -349,12 +360,25 @@ private:
 									BRegion& retry);
 			void				_ShareFree(Share* share);
 			void				_ShareRetire();
-			void				_ShareGiveBack(Share* share);
+			void				_ShareGiveBack(Share* share, bool now = false);
 			Share*				_ShareFind(team_id team, int32 viewToken,
 									int32 shareId);
 			status_t			_ShareCheck(Share* share, uint32 index);
 			bool				_ShareReady(uint64 sequence);
-			void				_ShareRetireDone();
+			void				_ShareGive(Share* share, uint32 index);
+			void				_ShareSizeSignal(Share* share);
+			bool				_ShareHeld(Share* share, uint32 index);
+			bool				_ShareQueued(Share* share, uint32 index);
+			void				_ShareRetireDone(int32 by = 0,
+									uint64* _next = NULL);
+			void				_ShareSlotDone(uint32 slot);
+			void				_ShareSlotsPoll();
+			void				_ReportShare(bigtime_t now);
+			void				_ShareSlotKept(uint32 slot);
+			void				_ShareMarkSlot(const ShareDrawList& shares,
+									uint32 slot);
+	static	status_t			_RetireThread(void* data);
+			void				_RetireLoop();
 			void				_ScanoutFree(CompositorVulkan* vk);
 			bool				_ScanoutPrepare(RenderingBuffer* back);
 			// ownFailure: this desktop alone failed (its move onto a new
@@ -447,6 +471,34 @@ private:
 			// An overtaken image still waits for its mark (written under
 			// fShareLock, read by the compose thread without it).
 	volatile bool				fShareRetiring;
+			// #5548: when the oldest overtaken image that still waits was
+			// overtaken (fShareLock), and gpu_debug's counts per report:
+			// given back in the present, given back later by the compose
+			// thread, and the longest wait of those later ones.
+			int64				fShareRetireNow;
+			int64				fShareRetireWaited;
+			int64				fShareRetireCompose;
+			bigtime_t			fShareRetireMax;
+			// #5548: gpu_debug_share, the shared-view lines of gpu_debug
+			// without its timestamps and CPU compare, which keep every
+			// frame on the waited path (no async scanout).
+			bool				fDebugShare;
+			bigtime_t			fShareReportStart;
+			// #5548, fix 3: the thread that gives back an overtaken image
+			// once the kernel says its mark passed, woken by fRetireSem
+			// (SharePresent) instead of the compose loop's next refresh.
+			sem_id				fRetireSem;
+			thread_id			fRetireThread;
+			// #5548, gpu_debug per report: presents of a share whose mark
+			// had not passed at its frame (_ShareFrame retries), frames
+			// paced by the retrace and by the clock, and the compose time
+			// of frames with a shared view.
+			int64				fShareNotReady;
+			int64				fPacedRetrace;
+			int64				fPacedClock;
+			bigtime_t			fShareSamples[128];
+			int32				fShareSampleCount;
+			int32				fShareAsyncCount;
 
 			BLocker				fLayerLock;
 			LayerList*			fLayers;
@@ -580,6 +632,8 @@ private:
 			// the last frame in which a window changed (compose thread)
 			bigtime_t			fSplashChanged;
 			bool				fFrameSplash;
+			// X1 boot i7d: the first frame with the windows was shown
+			bool				fDesktopShown;
 			BRect				fSplashArea;
 			BReference<WindowBuffer>	fSplashText;
 			BReference<WindowBuffer>	fSplashPebble;

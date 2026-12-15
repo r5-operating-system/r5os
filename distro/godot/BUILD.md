@@ -154,6 +154,51 @@ Dodge the Creeps, on its own renderer (Compatibility, OpenGL from step G5): `~/g
 
 Each run ends with `godot-g6: <game> done ok` and `godot-g6: <game> exit 0`. When Godot ends another way, `run-g6.sh` prints the end of its output as `godot-g6: <game> log ...` lines.
 
+## Step G4 test (hardware, a person with a controller)
+
+The command, in a Terminal on the desktop:
+
+```
+sh ~/godot/g4/run-g4.sh
+```
+
+Have ready: the PS5 DualSense with its USB cable, paired in Settings (Bluetooth) before the test (hold Create and PS until the light blinks, then pair it), and optionally the 8BitDo M30 for the extra round, also paired before. It takes about 10 minutes: about 3 per controller, plus the waits between the rounds. After 30 minutes the run is stopped (`godot-g4: timeout`).
+
+A game controller over USB and over Bluetooth, on the same stick as step G7. Copy the template and the `g4` folder to `~/godot`. The window says what to do, in large text; A or Enter means yes, B or Escape no, Space skips a step (Start too, in the stick, trigger and motion steps). Each step waits at most 15 seconds and is then `skipped`, not failed. A round with no controller is skipped: USB and the extra round after a minute, Bluetooth after three. Every line starts with `godot-g4:` and goes to the screen, the syslog and `~/godot-g4/run-<n>/g4.log`; each run keeps its own folder, and `scripts/read-stick-logs.py` copies `~/godot-g4`.
+
+Per round (`usb`, `bluetooth`, then `extra` for another controller such as a pad without sticks):
+
+- `connect ok`: name, GUID, bus (the GUID's first byte, `03` USB, `05` Bluetooth; a controller on the wrong bus for the round is `FAIL`), whether R5 maps it to the standard layout (`known`), rumble and motion sensors;
+- `button <n> ok` for each button in SDL order (A, B, X, Y, Back, Guide, Start, both stick presses, both shoulders, the D-pad), with the PlayStation name (Cross, Circle, Square, Triangle, Create, PS, Options, L3, R3, L1, R1) and the M30 name (A, B, X, Y, Select, Home, Start, Z, C) on screen; `FAIL` when another button arrives; `<round> buttons <n> of 15`;
+- the person says whether the controller has sticks and triggers (the M30's L and R count as triggers); without them those steps are `skipped`, not failed. `axis <n> +|- ok` for both sticks four ways and both triggers: the step ends on the first axis that moves more than 0.7 from where it rested, and the wrong axis or way is `FAIL got axis <n>`. Every axis line logs the rest and end values and any other axis that moved;
+- `rumble ok` when the person felt a second of rumble (only when the controller reports rumble);
+- `motion ok` when tilting the controller turns gravity by more than 45 degrees, after 1.5 seconds held flat (only with motion sensors); sensors that never send data are `FAIL no motion data`;
+- `unplug ok`, then `replug ok` only for a controller that comes after the unplug (with its name and GUID), and `replug button ok` when A arrives from it.
+
+A controller without a standard layout (`known false`) is logged once as unmapped; its SDL-order steps are `skipped (unmapped)` and one "any button" step checks that input arrives. A round with a controller but no button or axis ok is `FAIL controller connected but no button or axis arrived`.
+
+At the end a `summary` line, then `godot-g4: done ok`. A run in which no controller came is `done FAIL 1`.
+
+## Step G7 test (hardware, on the desktop)
+
+The command, in a Terminal on the desktop (no keys after that):
+
+```
+sh ~/godot/g7/run-g7.sh
+```
+
+It takes about 10 minutes: G1 about 4 on the two renderers, the GPU frame times about 2, the CPU frame times about 4 (each at most 10 warm-up frames and 15 seconds of measuring, plus the start), and the tone a few seconds. A run that hangs is stopped and counts as a FAIL: a bench run after 2 minutes on the GPU and 4 on the CPU, each Godot run of G1 and G3 after 2 minutes, so the worst case stays within about an hour. The script says the time at its start.
+
+Godot on the GPU, on the AMD reference machine, from a stick. No host is attached, so the test needs no keys and no serial log: the template and the `g1`, `g3`, `g5` and `g7` folders go to `~/godot`. Every line starts with `godot-g7:` and goes to the screen, the syslog and `~/godot-g7/g7.log`; `scripts/read-stick-logs.py` copies `~/godot-g7` from the stick afterwards. Variables that pick a software driver (`GALLIUM_DRIVER`, `LIBGL_ALWAYS_SOFTWARE`, `VK_ICD_FILENAMES`, `VK_DRIVER_FILES`, `MESA_LOADER_DRIVER_OVERRIDE`) are cleared at the start; a missing `radeon_icd.json` or `lvp_icd.json` is a FAIL with that cause, and the GPU or CPU half is skipped.
+
+1. G1's scenes and window test on the GPU, with G1's pixel checks: `g1 vulkan ok` needs `3d method forward_plus driver vulkan adapter ...RADV...`, and `g1 opengl3 ok` needs `gl_compatibility driver opengl3 adapter zink ...RADV...` (Zink names its Vulkan driver in the adapter string, `MESA_RADV`), so a fallback to OpenGL or to llvmpipe fails. Both also need `window api done ok` and `window exit 0`. The last frames are kept as `g7-<renderer>-2d.png` and `-3d.png`.
+2. Frame times of G5's scene (`--script res://g5_bench.gd`): Forward+, Mobile and Compatibility at 640x360, 1280x720 and 1920x1080 without v-sync, on the GPU and on the CPU. The CPU runs choose Lavapipe and llvmpipe per program (`VK_ICD_FILENAMES`, `LIBGL_ALWAYS_SOFTWARE=1`, `docs/GPU-ARCHITECTURE.md`), so no extra boot with `gpu false` is needed. Each run checks its adapter: `RADV` on Vulkan and Zink on RADV on OpenGL on the GPU, `llvmpipe` on the CPU. The table goes to `~/godot-g7/g7-table.md` and to the `godot-g7: table` lines.
+3. Present modes, Forward+ at 1280x720: `present fifo ok` keeps between 90% and 105% of the screen's refresh rate; `present mailbox ok` means the driver offered MAILBOX and Godot ran with it. G5's bench prints the mode the swapchain got (`present fifo|mailbox|immediate`), read after its frames: when the driver does not offer the mode asked for, Godot's Vulkan driver falls back to FIFO and writes that back into the window's mode, so `present mailbox` is never an echo of the request.
+4. Sound: G3 plays its tone through the speakers, then records from the microphone. Listen for the tone. Its result is printed but not counted, because a microphone depends on the machine's sound driver; only a hang counts.
+5. `device lost none`: no log of the run, in any folder, mentions a lost device.
+
+The last line is `godot-g7: done ok`. A controller (step G4) is not part of this script; it needs a person pressing buttons and comes in a test of its own.
+
 ## Step E0 test (QEMU, on the desktop)
 
 Build the editor and the debug template (`GODOT_TARGET=editor scripts/build-godot.sh`, then the script again without `GODOT_TARGET`); `scons took ... s` and the file size at the end go into the changelog. Copy `$GODOT_SRC/out` into the guest's home as before and run `~/godot/e0/run-e0.sh` in a Terminal. Its `godot-e0:` lines go to `/dev/dprintf`. It works on a copy of `e0/project`, a project with a PNG, an SVG, a glTF and a WAV:

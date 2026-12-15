@@ -77,7 +77,7 @@ How M10 builds it (PR C):
 - Check 1 reads `r5Level` of the row in the radeon_hd device table. Only `0x15e7` (the 5625U, the one GC 9.3 machine tested) is `release-supported`. `0x1636` and `0x1638` stay opt-in until one is tested.
 - Check 2 hashes the five blobs the start loads (`rlc`, `pfp`, `ce`, `me`, `mec`) with SHA-256 against `r5_gfx9_firmware.h`, the table `scripts/apply-amdgpu-fw.py` also checks at build time. Before M10 only the build checked the hashes.
 - Check 3 is the fixed GFX9 start itself: the K0 fence with its readback, K1 and K2, each within its existing limit. It is the same test as after a reset. No new GPU work is added at boot.
-- The result is `R5_GPU_CAP_AVAILABLE` (8) in `GET_INFO`, cleared again when the GPU is turned off after a hang. A failed check on a release-supported GPU refuses contexts and submits for that boot, as after a second hang. OpenGL (Zink) and RADV presenting read the bit, not the settings file. app_server's GPU copy stayed opt-in in M10 (decision 1). Since M13 (stick 65, owner 20 Nov 2026) `GET_INFO` also has `R5_GPU_CAP_RELEASE` (16), set only with `R5_GPU_CAP_AVAILABLE` on a release-supported GPU without `gpu false`. app_server turns on its GPU copy (`gpu_app_server`) and the compositor's direct scanout (`gpu_compositor_scanout`) by default when both bits are set.
+- The result is `R5_GPU_CAP_AVAILABLE` (8) in `GET_INFO`, cleared again when the GPU is turned off after a hang. A failed check on a release-supported GPU refuses contexts and submits for that boot, as after a second hang. OpenGL (Zink) and RADV presenting read the bit, not the settings file. A named `gpu_present true` or `gpu_opengl true` in the settings of the render node's driver is the development override: presenting and Zink then use a GPU that renders without the bit, for a GPU that is not release-supported (`gpu_opengl` since I3c and #5335, 13 Dec 2026). A named `gpu_compositor true` does the same for the compositor and Skia (Intel I7, 13 Dec 2026). app_server's GPU copy stayed opt-in in M10 (decision 1). Since M13 (stick 65, owner 20 Nov 2026) `GET_INFO` also has `R5_GPU_CAP_RELEASE` (16), set only with `R5_GPU_CAP_AVAILABLE` on a release-supported GPU without `gpu false`. app_server turns on its GPU copy (`gpu_app_server`) and the compositor's direct scanout (`gpu_compositor_scanout`) by default when both bits are set.
 - On a release-supported GPU these switches default to on: `gfx9_ring`, `gfx9_kernel`, `gfx9_irq`, `gfx9_gart`, `gfx9_vmids`, `gfx9_vmid_per_file`, `gfx9_pasid_map`, `gpu_render`, and in userland `gpu_present` and `gpu_opengl` (while the bit is set), and `gpu_app_server` and `gpu_compositor_scanout` (while `R5_GPU_CAP_RELEASE` is set, M13), and `gfx9_wc_gtt` (the CPU mapping only; the GPU page stays snooped, and the AMD64 direct map follows, `docs/KERNEL.md`). `false` in the settings turns one off, for development. `gpu false` turns all of them off. `gfx9_workload`, `gfx9_compute`, `gpu_selftest`, `gpu_copy_debug` and the isolation test stay opt-in. `gpu_debug` (default off) counts submits, virtual-address maps, buffer creates and CU reads, keeps the first 20 of each in full, and prints one line every 10 seconds. `gpu_trace` (default off) prints every one of those lines. `gpu_debug` does not. Errors are logged either way.
 
 ### Opt-out and choice
@@ -96,13 +96,30 @@ How M10 builds it (PR C):
 
 Today the GFX9 ring is **opt-in** on every GPU that is not release-supported. The GPU becomes the default per GPU family, as soon as that family reaches `release-supported` for GPU rendering. Until then the opt-in stays. The first family is GC 9.3 (Renoir, Barcelo, Cezanne) on the reference machine. On a release-supported GPU the ring is already the default (`AGENTS.md`).
 
+**How a family becomes the default, for every vendor (13 Dec 2026).** Each vendor driver has one device table: `radeon_hd` in `driver.cpp`, `intel_extreme` in `intel_gpu_device.cpp`. Each row has a support level (`R5_GPU_LEVEL_*`, `r5_gpu_checks.h`). Only a row at `R5_GPU_LEVEL_RELEASE` gets the GPU by default: the driver gives the level to the core (`r5_gpu_set_level()`), and every GPU switch of that vendor follows one rule (`r5_gpu_switch()`): "gpu false" turns it off, a named value wins, otherwise it is on only for a release row. The four checks at boot (`r5_gpu_check_reason()`) and the release bit in `GET_INFO` (`R5_GPU_CAP_RELEASE`, which app_server's GPUCopy and the compositor's scanout read) come from the same level. So a family moves to the default by raising its row, in one change, after it has met the steps above on its hardware; nothing else changes. Today only AMD's `0x15e7` row is release-supported. Intel's switches (`intel_ring`, `intel_fence`, `intel_kernel`, `intel_power`, `gpu_render`) follow its row the same way (`intel_gpu_switch()`), and no Intel row is release-supported, so they stay opt-in. On Intel, "gpu false" now also turns off `intel_ring`, `intel_fence` and `intel_kernel`, as it does on AMD.
+
 Skia drawing is the default as of 19 Nov 2026 (M13 step 5): RADV when the GPU passed its checks, Lavapipe otherwise. `gpu_draw false` turns it off. Painter draws only in Safe mode.
 
 ## R5 GPU interface (kernel)
 
 ### Device node
 
-`/dev/gpu/<driver>/<n>`: `/dev/gpu/radeon_hd/<n>` for AMD (decided), and later `/dev/gpu/intel_extreme/<n>` for Intel. Deliberately **not** under `/dev/graphics/`. app_server opens every device in `/dev/graphics/` as a screen. The render node is for applications and libraries; the existing `/dev/graphics/radeon_hd_*` stays for app_server and the accelerant.
+`/dev/gpu/<driver>/<n>`: `/dev/gpu/radeon_hd/<n>` for AMD (decided), and `/dev/gpu/intel_extreme/<n>` for Intel (since step I2b, opt-in). Deliberately **not** under `/dev/graphics/`. app_server opens every device in `/dev/graphics/` as a screen. The render node is for applications and libraries; the existing `/dev/graphics/radeon_hd_*` stays for app_server and the accelerant.
+
+### Finding the render node
+
+One rule for every vendor, in one MIT header, `r5_gpu_node.h` (`distro/graphics/headers/private/r5gpu`; 13 Dec 2026, owner: "one shared platform for every vendor"): **`radeon_hd` first when `/dev/gpu/radeon_hd/0` exists, then every other driver under `/dev/gpu` that has a node 0, in directory order.** The first one is the render node programs use, and its driver's name is the name of its settings file (`/boot/system/settings/kernel/drivers/<driver>`, the old place in `/boot/home/config/settings/kernel/drivers` until R5 2027.1). With no render node the settings are `radeon_hd`'s, as before the second vendor. On AMD nothing changes: the same node, the same settings file, the same log lines.
+
+| Call | What it does |
+|---|---|
+| `r5_gpu_driver_at(index, driver, size)` | The `index`-th GPU driver in that order |
+| `r5_gpu_render_node(path, pathSize, driver, driverSize)` | `"/dev/gpu/<driver>/0"` and the driver's name (`driver` may be `NULL`) |
+| `r5_gpu_settings_driver(driver, size)` | The driver whose settings hold the GPU switches: the render node's, else `radeon_hd` |
+| `r5_drm_render_node(path, pathSize, driver, driverSize)` | The same as `r5_gpu_render_node`, exported by the R5 DRM library (`r5_translate.h`) for applications |
+
+They return 0, `ENOENT` (no such GPU), `ERANGE` (a buffer too small; 64 bytes for a driver name and `B_PATH_NAME_LENGTH` for a path always fit) or `EINVAL`. The header is plain C and header-only, because the Vulkan WSI is also built into Lavapipe, which does not load the R5 DRM library; the R5 DRM library installs it for Mesa as `<r5/r5_gpu_node.h>`. Users: the R5 DRM library (device list, `drmOpen`, its log switches), the Vulkan WSI, EGL (`haiku-egl-render-node.patch`), app_server (`GPUNode`, so the compositor, GPUCopy and Skia), Login (`gpu_selftest`), the Information page, `r5-gpu-selftest`, `r5-gpu-isolation`, `r5-share-check`, `r5gpuinfo`, `r5-gl-test` and `user_boundary_test`. Additive: a call that shipped does not change.
+
+What stays with `radeon_hd` on purpose: the `multi_screen` keys (where the Display page puts the screens) are read and written in `radeon_hd`'s file, because the extra screens are the `radeon_hd` accelerant's (Display Core), the only R5 display outputs so far. When a second vendor drives screens, the place and main screen, which belong to the computer and not to a GPU, move to a file of their own that first reads the old place. The accelerant device (`/dev/graphics/radeon_hd_*`), the AMD boot tools and the AMD steps of the boot checks stay AMD.
 
 ### Versioning
 
@@ -113,6 +130,7 @@ Skia drawing is the default as of 19 Nov 2026 (M13 step 5): RADV when the GPU pa
   - a call that has shipped does not change;
   - a new struct size goes along in a `size` field, so old callers keep working.
 - A breaking change raises `MAJOR`. The library refuses a `MAJOR` it does not know. RADV then reports no device, and Vulkan falls back to Lavapipe.
+- **Interface 2.0** (15 Dec 2026, the owner's choice before R5 1.0; design `docs/design/GPU-SUBMIT-QUEUE.md`): every sequence number a program sees is a **scheduler number** instead of a ring number (below, "Work queue"). That changes what `CS_SUBMIT`, `FENCE_WAIT`, syncobj points, sync files, `BO_PRESENT_MARK` and the fence page's `retired` mean, so `MAJOR` went to 2. `r5_gpu_cs` and `r5_gpu_fence` carry struct version 2 (`R5_GPU_SEQUENCE_VERSION`); the kernel refuses version 1 with `B_MISMATCHED_VALUES` and one log line per file (`r5 gpu: CS_SUBMIT version 1 from an older R5 DRM library refused`). The R5 DRM library (`2.4.134-5`) reads `api_major` in `GET_INFO`: a driver of another major is not listed as a device and every call on its file fails with `ENODEV` (`r5 libdrm: the GPU driver speaks interface <n>, this library 2; the GPU is not used`). app_server's GPU copy and compositor check it too and stay on the CPU path. Every caller in this repository changed in the same pull request.
 
 ### Calls in version 1
 
@@ -126,14 +144,15 @@ The three sensor calls (`+ 35` to `+ 37`, API minor 1, 13 Dec 2026) are answered
 | `BO_CREATE` / `BO_FREE` | Buffer in VRAM or GTT, flags for CPU access. Returns a handle and, for CPU access, an area | `amdgpu_bo_alloc`, `amdgpu_bo_free` |
 | `BO_MAP` | Area for the CPU mapping | `amdgpu_bo_cpu_map` |
 | `VA_MAP` / `VA_UNMAP` | Buffer at a GPU address in the context | `amdgpu_bo_va_op` |
-| `CS_SUBMIT` | IB list, buffer list, dependencies in and out. Returns a sequence number | `amdgpu_cs_submit_raw2` |
-| `FENCE_WAIT` | Wait for a sequence number, with a timeout | `amdgpu_cs_query_fence_status` |
+| `CS_SUBMIT` | IB list, buffer list, dependencies in and out. Returns a scheduler number at once; the job may still wait in its file's queue (interface 2, "Work queue") | `amdgpu_cs_submit_raw2` |
+| `FENCE_WAIT` | Wait for a scheduler number, with a timeout: done when that job retired or ended | `amdgpu_cs_query_fence_status` |
 | `SYNCOBJ_*` | Create, wait, signal, export and import of sync objects | `drmSyncobj*` |
 | `BO_EXPORT` / `BO_IMPORT` | Share a buffer with app_server for presentation | `amdgpu_bo_export` / `import` (dma-buf) |
 | `FENCE_PAGE` (`+ 34`) | Read-only block of the file's syncobj states and retired sequence, so a decided wait needs no call ("Fence page" below) | — (Linux reads its fences through `dma_fence` in the kernel) |
 | `GET_SENSORS` (`+ 35`, 13 Dec 2026) | Temperatures (edge, hot spot, memory, in milli-°C), the graphics and memory clock (kHz), the firmware's load (per mille), and the throttle reasons (thermal, power, current, other). A backend fills only what its card has; a count of 0 is "no sensor". `docs/design/GPU-SENSORS.md` | `amdgpu_query_sensor_info` (`AMDGPU_INFO_SENSOR`) |
 | `GET_ACTIVITY` (`+ 36`) | The capabilities (available, lost), vendor, device, name, dedicated and shared memory in use, and per engine the busy time R5's core measures itself (`MEASURED`) or the firmware's percent (`FIRMWARE`) | — (Linux: `gpu_busy_percent` in sysfs, fdinfo) |
 | `GET_CLIENTS` (`+ 37`) | One team with the GPU open per call: its files, its busy time per engine, the memory of the buffers it made. The cookie is the team to search from | — (Linux: `/proc/<pid>/fdinfo`, `drm-engine-*`) |
+| `SYNCOBJ_FENCE` (`+ 38`, 13 Dec 2026; moved from `+ 35`, which the sensor calls took first) | `GET`: the ring sequence after which a syncobj point is signalled (0: now). `SET`: a syncobj point that is signalled when the ring retires a sequence. The library's sync files are ring sequences (`docs/design/INTEL-GPU-PLAN.md`, step I3d); an older kernel answers `B_UNSUPPORTED` and the library waits on the CPU | `drmSyncobjExportSyncFile` / `ImportSyncFile` (`sync_file`) |
 
 ### What the kernel driver does
 
@@ -144,6 +163,19 @@ These tasks move from the accelerant into the kernel driver:
 - **GART:** with `gfx9_gart true`, the GPU reads and writes a 1 MiB buffer in system memory. The 5625U boot matched all 262144 dwords and then ran an indirect buffer from that window.
 - **Address space per context** (VMID 1–15, page tables). VMID 0 stays for the kernel.
 - **Simple scheduling** per ring: FIFO with time limits, plus hang detection and reset.
+
+### Work queue (interface 2, 15 Dec 2026)
+
+Design and the reasons: `docs/design/GPU-SUBMIT-QUEUE.md` (K14 of GPU performance round 1). Linux has the same split in `drm_sched`: the submit call queues, a scheduler writes the ring.
+
+- **`CS_SUBMIT` does not wait.** It checks the call, gives the job the next **scheduler number** (one 64-bit counter for the device, from 1) and puts it in its file's queue. When the queue is empty, its waits are met and the ring has room, the same thread writes it to the ring at once, as before. Otherwise the retire thread writes it later, each file's oldest job first, the files in turn. The only wait left in `CS_SUBMIT` is for a free job slot (64 live jobs, at most 16 queued per file).
+- **The ring write is the old code.** `gpu_job_write()` runs what `CS_SUBMIT` ran before, in the same order: the IB checks, the cache-line flushes, the debug and PASID, the VMID, the vendor's `user_submit`. Nothing in the vendor ops or below changes, so the GFX9 contracts in `GRAPHICS.md` (ring order, registers, PSP, firmware, ring contents, the reset and the stop at shutdown) do not change. Ring numbers stay inside the kernel and the vendor drivers.
+- **Done.** A scheduler number is done when it was handed out and no live job carries it: the job retired from the ring, or it ended without running. A file's queue goes to the ring in order and the ring retires in order, so a file's own numbers finish in order (the fence page's `retired`). Numbers of different files can finish out of order.
+- **Waits** of a queued job look only at jobs submitted before it, and a binary wait compares with the point the syncobj had at `CS_SUBMIT`. A job that waits for and signals the same syncobj (RADV's queue syncobj) does not wait for itself.
+- **A job that fails after `CS_SUBMIT` returned** (its waits not met in 15 s, no ring room or no VMID for 100 ms, an indirect buffer no longer mapped): it ends, its signal points are set so no waiter hangs, its file is lost as after a hang (`ECANCELED`, Vulkan reports device lost), and the rest of that file's queue ends with it. Log: `r5 gpu: queued job <n> failed: wait|room|vmid|mapped|flush|ring|lost`. Before the queue, the same cases refused the `CS_SUBMIT` itself.
+- **Hang, reset, close, stop.** A loss or a reset ends every job, queued ones too; every file that had a context is lost by the hang policy anyway. During a reset nothing is written. Closing a file ends its queued jobs. At driver stop the queues end before the vendor's stop hook.
+- **gpu_debug**, every 10 s while jobs went through: `10 s submit direct <n> queued <n> failed <n> queue depth max <n> queue to ring us avg <n> max <n>`.
+- **Host test:** `scripts/test-r5-sched.cpp` runs the decisions of `r5_sched.h` (done, next job, binary wait point, write, wait or fail) on a model ring.
 - **Memory accounting** per team, released when a team ends.
 
 ### GPU address space in M4 and M5
@@ -166,7 +198,7 @@ These tasks move from the accelerant into the kernel driver:
 Not built yet; the design is `docs/APP-SERVER-COMPOSITOR.md`, "Zero-copy design (step 3a)", with its open questions. In short:
 
 - `BO_EXPORT` (`+ 17`) and `BO_IMPORT` (`+ 18`) keep their numbers and start to work. Export returns an export number in an opaque 128-bit field: unique and never reused, like an `area_id` (a 64-bit counter mixed with `secure_random_value()`), not a secret. The safety boundary is the kernel's check at import: only `/system/servers/app_server` (the check of `R5_GPU_SCANOUT_BO`), only for the team pinned at export (app_server passes `ClientTeam()`), once, within 5 s. At most 32 pending exports per file.
-- One additive, vendor-neutral call at the first free number: `BO_PRESENT_MARK` (`+ 32`). The exporter records on its buffer the ring number of its file's last submit; the kernel takes the number itself. app_server reads it and asks `FENCE_WAIT` with timeout 0. No sync objects are shared between teams; "free again" is a Haiku semaphore per image, made by the program and released by app_server.
+- One additive, vendor-neutral call at the first free number: `BO_PRESENT_MARK` (`+ 32`). The exporter records on its buffer the number of its file's last submit (since interface 2 a scheduler number); the kernel takes the number itself. app_server reads it and asks `FENCE_WAIT` with timeout 0. No sync objects are shared between teams; "free again" is a Haiku semaphore per image, made by the program and released by app_server.
 - A buffer gets a reference count: each file's handle, each pending export, and a parked handle for GPU work in flight. The memory goes with the last reference.
 - Haiku has no dma-buf, and no area is used for sharing (the kernel area of a buffer is not cloneable).
 - Buffer slots: the system limit (`kMaxBo`, 256 today) goes up and the per-file limit (`kMaxClientBo`, also 256 today) goes to half of it, with a fixed reserve that only app_server can use, all as starting values. The real values follow from `bo_count` before and after VulkanTeapot in the self-test.
@@ -177,7 +209,7 @@ A wait that is already decided needs no call. `R5_GPU_FENCE_PAGE` (`+ 34`, addit
 
 - `DRM_IOCTL_SYNCOBJ_WAIT` and `SYNCOBJ_TIMELINE_WAIT` when every handle is decided: signalled (`0`), or not signalled with a timeout of 0 (`ETIME`). The rule is the kernel's (`gpu_list_ready`, `gpu_list_submitted`), as an inline function in `r5_gpu.h` (`r5_gpu_fence_wait_list`).
 - `DRM_IOCTL_SYNCOBJ_QUERY` (the point).
-- `AMDGPU_WAIT_CS` and a dependency chunk of `CS` when the sequence is at or below the file's `retired`, the highest sequence of its own jobs that the kernel retired. The ring retires in order, so that sequence is done.
+- `AMDGPU_WAIT_CS` and a dependency chunk of `CS` when the sequence is at or below the file's `retired`, the highest sequence of its own jobs that the kernel retired. A file's jobs reach the ring in order and the ring retires in order, so that sequence is done (interface 2: scheduler numbers of this file).
 
 Everything else goes to the kernel as before: a wait that would block, an error case (a handle that does not exist; without `FOR_SUBMIT` a point never submitted), a binary syncobj whose point caught up while a job that lists it is still live (the kernel decides that with the ring's fence), a WAIT_CS whose sequence is above `retired`, and every answer while the block says `GONE`.
 
@@ -199,7 +231,7 @@ The library also no longer prints a syncobj wait that timed out (`ETIME`) unless
   - **Intel (I3a, host-tested 11 Dec 2026):** ANV and iris do not use a libdrm library for Intel. They send the i915 ioctls directly, which the R5 Mesa patch routes through `drmIoctl`. The front end, `r5_translate_i915.c`, translates those ioctls (GEM create and mmap, execbuffer2, context and VM create, query, reset stats, register read) into R5 GPU interface calls. Which front end answers is decided per open file from `GET_INFO`'s vendor, because AMDGPU's and i915's private numbers overlap; the driver range is `0x40` to `0x9f`, and the core numbers above it (`SYNCOBJ_*`) stay with the common part. The mapping, row by row, and what the kernel (I2b) and Mesa (I3b) must match: `docs/design/INTEL-GPU-PLAN.md`, "What ANV needs from the kernel, and how R5 answers". Host test: `scripts/test-r5-i915.sh`.
 - Both front ends sit on the same R5 GPU interface. A new vendor adds a front end and a vendor block in `GET_INFO`. It does not change the common calls.
 - Only implements what Mesa (RADV, Zink and the winsys) actually calls. Everything else returns `-ENOSYS` and logs once.
-- **Symbol check.** A script lists which libdrm symbols the Mesa build imports (`nm -D` / `readelf --dyn-syms` on the RADV ICD, the ANV ICD and Lavapipe; `scripts/check-libdrm-symbols.py`). It checks that the library exports them all, and that no ICD calls `ioctl` directly except the allowed sync-file merge. For ANV it also checks that `drmIoctl` and `r5_bo_cpu_map` are imported, which proves that the two ANV patches reached the build. That runs at every Mesa update.
+- **Symbol check.** A script lists which libdrm symbols the Mesa build imports (`nm -D` / `readelf --dyn-syms` on the RADV ICD, the ANV ICD and Lavapipe; `scripts/check-libdrm-symbols.py`). It checks that the library exports them all, that every R5 call of the library (`R5_EXPORTS`: the sharing calls, `r5_bo_cpu_map`, `r5_bo_cpu_unmap` and, since libdrm-r5 -2, `r5_drm_render_node`) is still exported, and that no ICD calls `ioctl` directly except the allowed sync-file merge. For ANV it also checks that `drmIoctl` and `r5_bo_cpu_map` are imported, which proves that the two ANV patches reached the build. That runs at every Mesa update.
 - Talks only to the R5 GPU interface. It does not touch the hardware.
 - **Sharing (M11 step 3a, design):** `PRIME_HANDLE_TO_FD` / `PRIME_FD_TO_HANDLE` map to the export and import calls through a local fd that stands for an export number, so RADV keeps its ordinary `VK_KHR_external_memory_fd` path without a patch. Two new library calls, `r5_drm_fd_to_token` and `r5_drm_token_to_fd`, give the WSI and app_server the number. A fifth R5 libdrm patch makes `amdgpu_bo_import` take the size from the library instead of `lseek`. `GEM_OP` (real size and domain) and `GEM_METADATA` (neutral values for a linear image) are added, because RADV fails an import when they return `ENOSYS`.
 - **Sharing as built (M11 step 3b):** the calls are, all additive and MIT (`r5_translate.h`): `r5_drm_fd_to_token(fd, token, &export_id)` (the program: the number behind an fd of `PRIME_HANDLE_TO_FD`, and an id of that export), `r5_drm_mark_set(export_id)` (`BO_PRESENT_MARK` `SET` on RADV's fd and handle), `r5_drm_token_to_fd(device_fd, token, client_team, &fd, &import_id)` (app_server: a local fd for `VkImportMemoryFdInfoKHR`; `device_fd` is unused in version 1, pass -1), `r5_drm_mark_get(import_id, &sequence)`, `r5_drm_import_size(import_id, &bytes)` (the size from `BO_IMPORT`, for app_server's check), and `r5_drm_import_bytes(fd)` (libdrm's fifth patch). An id is kept by the library with RADV's device fd and handle, not by the fd number, and `GEM_CLOSE` of that handle ends it. The patch is `distro/graphics/libdrm-r5/patches/haiku-import-size.patch`.
@@ -212,7 +244,7 @@ The goal: a new Mesa is a small change and not a project, and a mismatch shows u
 
 | Component | Version kept in | Rule |
 |---|---|---|
-| R5 GPU interface | `R5_GPU_API_MAJOR.MINOR` in the kernel header | Additive. A breaking change raises `MAJOR` |
+| R5 GPU interface | `R5_GPU_API_MAJOR.MINOR` in the kernel header (2.0 since 15 Dec 2026) | Additive. A breaking change raises `MAJOR` |
 | R5 DRM library | Its own version, plus the lowest supported `R5_GPU_API` | Supports at least the current and the previous `MINOR` |
 | Mesa (RADV, Zink, llvmpipe, Lavapipe) | Pin with version and sha256 of the source tarball | One pin per R5 release |
 | Vulkan loader, libglvnd, LLVM | Pins in `distro/packages/packages.sha256`, packages as GitHub Release assets (now Mesa 26.3.2, libdrm 2.4.134, loader 1.4.367, libglvnd 1.7.0, LLVM 23.1.6 from HaikuPorts via `distro/mesa/setup-llvm.sh`) | Update together with Mesa when Mesa asks for it |
@@ -328,7 +360,7 @@ R5 provides everything around that.
 | # | Part | What it does |
 |---|---|---|
 | 1 | **The backend interface** | The table of vendor ops (`r5_gpu_backend.h`). Each op has a written contract: what it must do, what it may do, its error codes, and whether it is required or optional. Required ops are checked once at attach. The interface is additive, like the R5 GPU interface. |
-| 2 | **The common core** | Everything that is not hardware: clients, buffers, sync objects, jobs, which file owns which address space, limits, user-memory copies under SMAP, faults, the watchdog. A backend never touches user memory itself. |
+| 2 | **The common core** | Everything that is not hardware: clients, buffers, sync objects, jobs and their queues, which file owns which address space, limits, user-memory copies under SMAP, faults, the watchdog. A backend never touches user memory itself. Since interface 2 the core queues jobs and numbers them itself ("Work queue" above); a backend still gets one ring write at a time under the GPU lock and hands back its own ring number, so the vendor ops did not change. |
 | 3 | **The device passport from data** | Values come from the hardware or a handover (IP discovery, firmware headers, ATOM), not from code. A new chip of a known generation is one row in the device table. |
 | 4 | **A template backend** | A backend that emulates a GPU on the CPU and implements every op. It is the starting point for a new driver, and it lets the core and the conformance tests run without hardware, also in QEMU. |
 | 5 | **Conformance tests** | The self-test stages (buffers, the packet stage, the memory stage, isolation, the kill test, two programs at once), made vendor-neutral so that they run on any backend. Later a subset of the Vulkan conformance tests. A backend is "conformant" when these pass. |

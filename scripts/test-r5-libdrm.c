@@ -293,7 +293,7 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		memset(amd, 0, sizeof(*amd));
 		info->size = (uint32_t)sizeof(*info);
 		info->version = 1;
-		info->api_major = 1;
+		info->api_major = R5_GPU_API_MAJOR;
 		info->api_minor = 0;
 		info->vendor = 0x1002;
 		info->device = 0x15e7;

@@ -235,7 +235,8 @@ r5_share_sem_ok(int32_t semTeam, int32_t clientTeam)
 }
 
 
-/* The <n> of "radeon_hd: buffer limit <n> reached, team <id>". */
+/* The <n> of "<driver>: buffer limit <n> reached, team <id>" (the vendor
+ * driver's name, radeon_hd on AMD). */
 static inline uint32_t
 r5_share_limit_of(int reason)
 {
@@ -280,5 +281,86 @@ r5_share_size_ok(uint32_t width, uint32_t height, uint32_t pitch,
 		return 0;
 	return (uint64_t)pitch * (uint64_t)height <= bytes;
 }
+
+
+/* Intel boot i7 (14 Dec 2026): the buffer limits per vendor. The values
+ * above are AMD's: RADV keeps few kernel buffers, because it places most
+ * of its small objects inside larger ones. ANV makes one kernel buffer
+ * for most objects, as on Linux, where i915 has no buffer count per file
+ * (handles are an idr) and no size cap below the memory region. The
+ * vendor driver gives its own limits (r5_gpu_backend_ops.buffer_limits);
+ * a driver that gives none keeps AMD's. The app_server reserve stays.
+ * max_bo_bytes is the largest buffer the kernel makes; the share cap for
+ * app_server's imports stays R5_SHARE_MAX_IMAGE_BYTES. */
+typedef struct {
+	uint32_t	max_bo;			/* slots in the system */
+	uint32_t	max_file_bo;	/* handles of one open file */
+	uint32_t	reserve;		/* the last slots, only for app_server */
+	uint32_t	_pad;
+	uint64_t	max_bo_bytes;	/* the largest buffer */
+} r5_share_limits;
+
+/* The largest table any vendor may ask for: kernel memory for each slot
+ * is about 400 bytes, so this bounds it at about 6.5 MB. */
+#define R5_SHARE_MAX_BO_LIMIT 16384u
+
+
+static inline void
+r5_share_limits_default(r5_share_limits* limits)
+{
+	limits->max_bo = R5_SHARE_MAX_BO;
+	limits->max_file_bo = R5_SHARE_MAX_FILE_BO;
+	limits->reserve = R5_SHARE_RESERVE;
+	limits->_pad = 0;
+	limits->max_bo_bytes = R5_SHARE_MAX_IMAGE_BYTES;
+}
+
+
+/* 1 when a vendor's limits can be used: the reserve below the slots, a
+ * file below the slots minus the reserve, and a buffer of at least one
+ * page and at least the share cap (so every image app_server imports can
+ * be made). Otherwise the kernel keeps the defaults. */
+static inline int
+r5_share_limits_ok(const r5_share_limits* limits)
+{
+	if (limits->max_bo == 0 || limits->max_bo > R5_SHARE_MAX_BO_LIMIT)
+		return 0;
+	if (limits->reserve == 0 || limits->reserve >= limits->max_bo)
+		return 0;
+	if (limits->max_file_bo == 0
+		|| limits->max_file_bo > limits->max_bo - limits->reserve)
+		return 0;
+	if (limits->max_bo_bytes < R5_SHARE_MAX_IMAGE_BYTES)
+		return 0;
+	return 1;
+}
+
+
+/* r5_share_slot_check with a vendor's limits. */
+static inline int
+r5_share_slot_check_in(const r5_share_limits* limits, uint32_t live,
+	uint32_t handles, int callerIsAppServer)
+{
+	if (handles >= limits->max_file_bo)
+		return R5_SHARE_FILE;
+	if (live >= limits->max_bo)
+		return R5_SHARE_SYSTEM;
+	if (!callerIsAppServer && live >= limits->max_bo - limits->reserve)
+		return R5_SHARE_RESERVE_LEFT;
+	return R5_SHARE_OK;
+}
+
+
+/* r5_share_limit_of with a vendor's limits. */
+static inline uint32_t
+r5_share_limit_of_in(const r5_share_limits* limits, int reason)
+{
+	if (reason == R5_SHARE_FILE)
+		return limits->max_file_bo;
+	if (reason == R5_SHARE_RESERVE_LEFT)
+		return limits->max_bo - limits->reserve;
+	return limits->max_bo;
+}
+
 
 #endif

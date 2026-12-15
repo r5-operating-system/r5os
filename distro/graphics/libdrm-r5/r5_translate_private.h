@@ -25,6 +25,25 @@ void r5_drm_ioctl_named(const char *name);
  * PRIME_*. A front end passes those here after its own part. */
 int r5_drm_ioctl_common(int fd, unsigned long request, void *arg, size_t size);
 
+/* Step I3d: the failure of this call is the answer Linux gives on this
+ * hardware (a probe): printed only with gpu_trace, not on every start. */
+void r5_drm_quiet(void);
+
+/* Step I3d: sync files (r5_translate.c). A new one, done when the ring of
+ * fd's device retires sequence (0: done now), into *out; or a CPU wait
+ * until the sync file syncFd is done (EINVAL when it is none, ETIME after
+ * five seconds). */
+int r5_drm_sync_file_new(int fd, uint64_t sequence, int32_t *out);
+int r5_drm_sync_file_wait(int32_t syncFd);
+/* I915_EXEC_FENCE_OUT: a sync file taken before the submit (a signalled
+ * one until fill), its sequence after it, or given back when the submit
+ * failed (review of boot i7d). */
+int r5_drm_sync_file_reserve(int fd, int32_t *out);
+void r5_drm_sync_file_fill(int32_t syncFd, int fd, uint64_t sequence);
+void r5_drm_sync_file_drop(int32_t syncFd);
+/* 0 when syncFd is a sync file, else EINVAL (no wait). */
+int r5_drm_sync_file_check(int32_t syncFd);
+
 /* The fence block of fd (docs/GPU-ARCHITECTURE.md, "Fence page"): 0 when
  * it says this file is not lost (no ioctl), -1 when it says GONE, there is
  * no block, or it cannot be read now: then ask the kernel. */

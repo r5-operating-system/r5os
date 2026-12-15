@@ -17,6 +17,7 @@
 
 #include <Autolock.h>
 #include <FindDirectory.h>
+#include <driver_settings.h>
 
 #include <algorithm>
 #include <deque>
@@ -46,6 +47,8 @@
 #include "include/gpu/vk/VulkanPreferredFeatures.h"
 #include "src/gpu/vk/vulkanmemoryallocator/VulkanMemoryAllocatorPriv.h"
 
+#include "GPUNode.h"
+#include "PipelineDump.h"
 #include "SkiaPainter.h"
 
 
@@ -147,6 +150,35 @@ locked_queue_bind_sparse(VkQueue queue, uint32_t count,
 
 
 static bool sDebugProfile = false;
+// X1 boot i7d: SkiaGpu::SetDesktopShown()
+static int32 sDesktopShown = 0;
+// X1 boot i7d: VK_EXT_pipeline_creation_feedback is on for the device
+static int32 sCreationFeedback = 0;
+// Review of boot i7d: the time of a fixed chain of dependent integer steps
+// at the first slow pipeline, in microseconds (0: not measured yet)
+static int64 sCpuProbeFirst = 0;
+
+
+// The same work every time: a dependent multiply-add chain the compiler
+// cannot shorten. Its time follows the core's clock, unlike the TSC, so a
+// longer time than at the first slow pipeline means a slower CPU (a turbo
+// window that ran out), not a heavier shader. A 3-cycle multiply per
+// step: about 0.8 ms at 4 GHz.
+static bigtime_t
+cpu_speed_probe()
+{
+	uint64 value = 0x9e3779b97f4a7c15ull;
+	bigtime_t start = system_time();
+	for (uint32 i = 0; i < (1u << 20); i++)
+		value = value * 6364136223846793005ull + i;
+	bigtime_t took = system_time() - start;
+	// keeps the chain
+	if (value == 0)
+		took++;
+	return took;
+}
+
+
 static PFN_vkCreateGraphicsPipelines sRawCreateGraphicsPipelines;
 static PFN_vkCreateComputePipelines sRawCreateComputePipelines;
 static PFN_vkCreateShaderModule sRawCreateShaderModule;
@@ -159,11 +191,93 @@ profiled_create_graphics_pipelines(VkDevice device,
 	const VkGraphicsPipelineCreateInfo* pCreateInfos,
 	const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines)
 {
+	// X1 boot i7d: one pipeline gets the driver's feedback, unless the
+	// caller asked for it already
+	VkGraphicsPipelineCreateInfo info;
+	VkPipelineCreationFeedbackCreateInfo feedbackInfo = {};
+	VkPipelineCreationFeedback total = {};
+	VkPipelineCreationFeedback stageFeedback[8] = {};
+	bool feedback = false;
+	if (atomic_get(&sCreationFeedback) != 0 && createInfoCount == 1
+		&& pCreateInfos[0].stageCount <= 8) {
+		feedback = true;
+		for (const VkBaseInStructure* next
+				= (const VkBaseInStructure*)pCreateInfos[0].pNext;
+				next != NULL; next = next->pNext) {
+			if (next->sType
+					== VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO)
+				feedback = false;
+		}
+	}
+	if (feedback) {
+		info = pCreateInfos[0];
+		feedbackInfo.sType
+			= VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO;
+		feedbackInfo.pNext = info.pNext;
+		feedbackInfo.pPipelineCreationFeedback = &total;
+		feedbackInfo.pipelineStageCreationFeedbackCount = info.stageCount;
+		feedbackInfo.pPipelineStageCreationFeedbacks = stageFeedback;
+		info.pNext = &feedbackInfo;
+		pCreateInfos = &info;
+	}
+
 	bigtime_t start = system_time();
+	thread_info before;
+	bool cpuKnown = get_thread_info(find_thread(NULL), &before) == B_OK;
 	VkResult result = sRawCreateGraphicsPipelines(device, pipelineCache,
 		createInfoCount, pCreateInfos, pAllocator, pPipelines);
+	bigtime_t took = system_time() - start;
 	SkiaGpu::Profile(SkiaGpu::kCountPipelines, createInfoCount);
-	SkiaGpu::Profile(SkiaGpu::kTimePipelines, system_time() - start);
+	SkiaGpu::Profile(SkiaGpu::kTimePipelines, took);
+	// X1 boot i7d (14 Dec 2026): on ANV's first start one pipeline took
+	// 0.3 to 3 s (the profile's time is the wall clock). A slow one says
+	// whether the driver computed (thread CPU near the wall time) or
+	// waited (a lock, the disk), with its stages.
+	thread_info after;
+	if (took >= 250000 && cpuKnown
+		&& get_thread_info(find_thread(NULL), &after) == B_OK) {
+		bigtime_t cpu = (after.user_time + after.kernel_time)
+			- (before.user_time + before.kernel_time);
+		uint32 stages = createInfoCount > 0 ? pCreateInfos[0].stageCount : 0;
+		// Review of boot i7d: whether the CPU itself got slower
+		bigtime_t probe = cpu_speed_probe();
+		atomic_test_and_set64(&sCpuProbeFirst, probe, 0);
+		syslog(LOG_INFO, "app_server: gpu draw pipeline slow: %" B_PRId64
+			" ms, thread cpu %" B_PRId64 " ms (kernel %" B_PRId64 " ms), %"
+			B_PRIu32 " pipelines, %" B_PRIu32 " stages, cache %s, cpu probe %"
+			B_PRId64 " us (first %" B_PRId64 " us)\n",
+			took / 1000, cpu / 1000,
+			(after.kernel_time - before.kernel_time) / 1000,
+			createInfoCount, stages,
+			pipelineCache != VK_NULL_HANDLE ? "yes" : "no", probe,
+			atomic_get64(&sCpuProbeFirst));
+		// X1 boot 54: the pipeline itself, to compile it again on Linux
+		PipelineDump::Write(createInfoCount, pCreateInfos, took, cpu,
+			after.kernel_time - before.kernel_time);
+		if (feedback && (total.flags
+				& VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) != 0) {
+			// the driver's own clock: the whole pipeline, whether a cache
+			// had it, and each stage (on ANV the NIR and brw work of that
+			// stage); the rest of the wall time is outside the stages
+			char line[256];
+			const VkPipelineCreationFeedbackFlags kCacheHit
+				= VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
+			int length = snprintf(line, sizeof(line), "driver %" B_PRIu64
+				" ms%s, stages", total.duration / 1000000,
+				(total.flags & kCacheHit) != 0 ? " (cache hit)" : "");
+			for (uint32 s = 0; s < stages && length > 0
+					&& length < (int)sizeof(line); s++) {
+				length += snprintf(line + length, sizeof(line) - length,
+					" %#x:%" B_PRIu64 " ms",
+					(unsigned)pCreateInfos[0].pStages[s].stage,
+					(stageFeedback[s].flags
+						& VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) != 0
+						? stageFeedback[s].duration / 1000000 : 0);
+			}
+			syslog(LOG_INFO, "app_server: gpu draw pipeline slow: %s\n",
+				line);
+		}
+	}
 	return result;
 }
 
@@ -219,6 +333,8 @@ get_proc(const char* name, VkInstance instance, VkDevice device)
 	PFN_vkVoidFunction function = sGetDeviceProc(device, name);
 	if (function == NULL)
 		return NULL;
+	// X1 boot 54: with gpu_debug, what a slow pipeline was made of
+	function = PipelineDump::Wrap(name, function);
 	if (strcmp(name, "vkQueueSubmit") == 0) {
 		sQueueSubmit = (PFN_vkQueueSubmit)function;
 		return (PFN_vkVoidFunction)locked_queue_submit;
@@ -235,11 +351,16 @@ get_proc(const char* name, VkInstance instance, VkDevice device)
 		sQueueBindSparse = (PFN_vkQueueBindSparse)function;
 		return (PFN_vkVoidFunction)locked_queue_bind_sparse;
 	}
+	// X1 boot i7d (14 Dec 2026): for the "pipeline slow" line, on every
+	// GPU but AMD while Intel is brought up; on AMD only with gpu_debug,
+	// as before (review of #5547). The profile counters are read only
+	// with gpu_debug.
+	if ((sDebugProfile || !GPUNode::IsAmd())
+		&& strcmp(name, "vkCreateGraphicsPipelines") == 0) {
+		sRawCreateGraphicsPipelines = (PFN_vkCreateGraphicsPipelines)function;
+		return (PFN_vkVoidFunction)profiled_create_graphics_pipelines;
+	}
 	if (sDebugProfile) {
-		if (strcmp(name, "vkCreateGraphicsPipelines") == 0) {
-			sRawCreateGraphicsPipelines = (PFN_vkCreateGraphicsPipelines)function;
-			return (PFN_vkVoidFunction)profiled_create_graphics_pipelines;
-		}
 		if (strcmp(name, "vkCreateComputePipelines") == 0) {
 			sRawCreateComputePipelines = (PFN_vkCreateComputePipelines)function;
 			return (PFN_vkVoidFunction)profiled_create_compute_pipelines;
@@ -500,6 +621,31 @@ public:
 		}
 	}
 
+	/*!	X1 boot i7 (14 Dec 2026): true when no usable cache is on disk for
+		this device and driver, before the context reads it: the first
+		start of a GPU, or the first after a Mesa update. Only the header
+		and the file size are read here; load() still checks the checksum.
+	*/
+	bool Cold() const
+	{
+		if (fIsCpu || fPath[0] == '\0')
+			return false;
+		int fd = open(fPath, O_RDONLY);
+		if (fd < 0)
+			return true;
+		struct stat st;
+		Header header;
+		bool usable = fstat(fd, &st) == 0
+			&& st.st_size > (off_t)sizeof(Header)
+			&& st.st_size <= (off_t)(sizeof(Header) + kLargest)
+			&& read(fd, &header, sizeof(header)) == (ssize_t)sizeof(header)
+			&& memcmp(header.magic, kMagic, sizeof(header.magic)) == 0
+			&& strncmp(header.key, fKey, sizeof(header.key)) == 0
+			&& header.size == (uint64)st.st_size - sizeof(Header);
+		close(fd);
+		return !usable;
+	}
+
 	sk_sp<SkData> load() override
 	{
 		if (fIsCpu || fPath[0] == '\0')
@@ -682,10 +828,18 @@ public:
 		:
 		fLock("skia pipeline executor"),
 		fSem(create_sem(0, "skia pipeline work")),
-		fQuit(false)
+		fQuit(false),
+		fStarted(0)
 	{
+		for (int32 i = 0; i < kMaxWorkers; i++) {
+			fBusySince[i] = 0;
+			fDone[i] = 0;
+			fWorker[i] = -1;
+		}
 		if (fSem < 0)
 			return;
+		if (threadCount > kMaxWorkers)
+			threadCount = kMaxWorkers;
 		for (int32 i = 0; i < threadCount; i++) {
 			char name[32];
 			snprintf(name, sizeof(name), "skia compile %" B_PRId32, i);
@@ -716,6 +870,37 @@ public:
 
 	bool Ready() const { return fSem >= 0 && !fThreads.empty(); }
 	int32 ThreadCount() const { return (int32)fThreads.size(); }
+
+	/*!	X1 boot i7b (14 Dec 2026): every 10 s (SkiaGpu::TakeProfile()),
+		one line per worker whose compile has run longer than 5 s, and the
+		compiles done and still queued. Graphite's run thread waits for a
+		compile it needs without a timeout (PipelineManager::
+		potentiallyWaitOn()), so a compile that never ends stops every
+		run; this names the thread and how long it has been at it.
+	*/
+	void Report()
+	{
+		bigtime_t now = system_time();
+		int32 queued;
+		{
+			BAutolock _(fLock);
+			queued = (int32)fQueue.size();
+		}
+		int64 done = 0;
+		for (int32 i = 0; i < kMaxWorkers; i++) {
+			done += atomic_get_and_set64(&fDone[i], 0);
+			bigtime_t since = atomic_get64(&fBusySince[i]);
+			if (since != 0 && now - since > kLongCompile) {
+				syslog(LOG_INFO, "app_server: gpu draw compile thread %"
+					B_PRId32 " (%" B_PRId32 ") busy %" B_PRId64 " ms\n", i,
+					atomic_get(&fWorker[i]), (now - since) / 1000);
+			}
+		}
+		if (done > 0 || queued > 0) {
+			syslog(LOG_INFO, "app_server: gpu draw compiles %" B_PRId64
+				" done, %" B_PRId32 " queued\n", done, queued);
+		}
+	}
 
 	using SkExecutor::add;
 
@@ -755,6 +940,9 @@ private:
 
 	void _Run()
 	{
+		int32 index = atomic_add(&fStarted, 1);
+		if (index < kMaxWorkers)
+			atomic_set(&fWorker[index], find_thread(NULL));
 		while (true) {
 			status_t status = acquire_sem(fSem);
 			if (status == B_INTERRUPTED)
@@ -771,16 +959,30 @@ private:
 					break;
 				}
 			}
-			if (work)
+			if (work) {
+				if (index < kMaxWorkers)
+					atomic_set64(&fBusySince[index], system_time());
 				work();
+				if (index < kMaxWorkers) {
+					atomic_set64(&fBusySince[index], 0);
+					atomic_add64(&fDone[index], 1);
+				}
+			}
 		}
 	}
+
+	static const int32		kMaxWorkers = 8;
+	static const bigtime_t	kLongCompile = 5000000;
 
 	BLocker								fLock;
 	sem_id								fSem;
 	bool								fQuit;
 	std::deque<std::function<void()>>	fQueue;
 	std::vector<thread_id>				fThreads;
+	int32								fStarted;
+	int64								fBusySince[kMaxWorkers];
+	int64								fDone[kMaxWorkers];
+	int32								fWorker[kMaxWorkers];
 };
 
 
@@ -854,6 +1056,7 @@ SkiaGpu::SkiaGpu()
 	fInFlight(NULL),
 	fWaitingUnlocked(false),
 	fOnCpu(false),
+	fColdStart(false),
 	fWindowRunDone(0),
 	fWarmUpDone(0),
 	fContext(NULL),
@@ -937,6 +1140,27 @@ SkiaGpu::DestroyContext()
 SkiaGpu::Version()
 {
 	return R5_SKIA_VERSION;
+}
+
+
+/*static*/ void
+SkiaGpu::SetDesktopShown()
+{
+	atomic_set(&sDesktopShown, 1);
+}
+
+
+/*static*/ bool
+SkiaGpu::DesktopShown()
+{
+	return atomic_get(&sDesktopShown) != 0;
+}
+
+
+/*static*/ void
+SkiaGpu::SetCreationFeedback(bool on)
+{
+	atomic_set(&sCreationFeedback, on ? 1 : 0);
 }
 
 
@@ -1044,6 +1268,8 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 		? (const VkPhysicalDeviceFeatures2*)device.deviceFeatures2
 		: &backend->features;
 	context.fGetProc = get_proc;
+	PipelineDump::SetDevice(properties, device.deviceExtensionCount,
+		(const char* const*)device.deviceExtensions, context.fDeviceFeatures2);
 	// every window records on its own thread (part 2)
 	context.fMemoryAllocator = skgpu::VulkanMemoryAllocators::Make(context,
 		static_cast<skgpu::ThreadSafe>(true));
@@ -1095,12 +1321,41 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 				"%zu MB window %zu MB\n", options.fGpuBudgetInBytes >> 20,
 				gpu->fRecorderBudget >> 20);
 		}
-		if (gpu->fOnCpu) {
-			// Perf round 2 (Lavapipe only; RADV untouched):
-			// 1. RunWork() always inserts each Recorder's Recordings in strict
-			//    FIFO order, so Graphite can skip per-snap cache flushes.
-			options.fRequireOrderedRecordings = true;
-			// 2. Compile Skia pipelines in parallel across CPU cores so
+		// X1 boot i7 (14 Dec 2026): the first start of a GPU has no
+		// pipeline cache, and every pipeline is compiled on the CPU. On ANV
+		// that was 8 to 16 s per window and a warm-up of 29 s that timed
+		// out, with three long stops of the screen. Such a cold start
+		// warms up in parts after the first desktop frame
+		// (skia_warm_up()); a start with the cache on disk is as before.
+		// Review of #5547: not on AMD, which keeps its old warm-up timing
+		// even when a Mesa update leaves its cache stale.
+		gpu->fColdStart = !gpu->fOnCpu && !GPUNode::IsAmd()
+			&& backend->pipelines != nullptr && backend->pipelines->Cold();
+		// X1 boot i7b (14 Dec 2026): with the executor on ANV no run
+		// finished after the first 10 s, the warm-up never ended, one core
+		// stayed at 100 % and the screen stayed blue. Graphite's run thread
+		// waits for a compile on a worker without a timeout, so one compile
+		// that does not end stops the desktop. Boot i7, without the
+		// executor, reached the desktop. On a GPU the executor is opt-in
+		// ("gpu_draw_parallel_compile true" in the render node driver's
+		// settings) until a boot shows it safe; Lavapipe keeps it.
+		bool parallel = gpu->fOnCpu;
+		if (!gpu->fOnCpu && gpu->fColdStart) {
+			void* settings = load_driver_settings(GPUNode::Driver());
+			if (settings != NULL) {
+				parallel = get_driver_boolean_parameter(settings,
+					"gpu_draw_parallel_compile", false, true);
+				unload_driver_settings(settings);
+			}
+			if (!parallel) {
+				syslog(LOG_INFO, "app_server: gpu draw pipeline cache cold: "
+					"compiles on the draw thread\n");
+			}
+		}
+		if (parallel) {
+			// Perf round 2. The ordered recordings of that round are set
+			// for every device below (P9).
+			// Compile Skia pipelines in parallel across CPU cores so
 			//    SkSL->SPIR-V and Lavapipe SPIR-V->NIR->optimize do not
 			//    serialise on the draw thread.
 			system_info sysInfo;
@@ -1110,9 +1365,15 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 			backend->executor.reset(new(std::nothrow) PipelineExecutor(workers));
 			if (backend->executor && backend->executor->Ready()) {
 				options.fExecutor = backend->executor.get();
-				syslog(LOG_INFO, "app_server: lavapipe pipeline executor "
-					"%" B_PRId32 " threads (ordered recordings)\n",
-					backend->executor->ThreadCount());
+				if (gpu->fOnCpu) {
+					syslog(LOG_INFO, "app_server: lavapipe pipeline executor "
+						"%" B_PRId32 " threads (ordered recordings)\n",
+						backend->executor->ThreadCount());
+				} else {
+					syslog(LOG_INFO, "app_server: gpu draw pipeline cache "
+						"cold: executor %" B_PRId32 " threads\n",
+						backend->executor->ThreadCount());
+				}
 			}
 		}
 	}
@@ -1145,12 +1406,17 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 
 static SkiaGpu* sCurrent = NULL;
 static int64 sProfile[SkiaGpu::kProfileCount];
+// X1 boot 54: the same counts, never reset. TakeProfile() clears sProfile
+// every 10 s, and the warm-up's difference of two reads across such a
+// clear was negative ("snap -11768 ms").
+static int64 sProfileTotal[SkiaGpu::kProfileCount];
 
 
 /*static*/ void
 SkiaGpu::SetDebug(bool debug)
 {
 	sDebugProfile = debug;
+	PipelineDump::SetEnabled(debug);
 }
 
 
@@ -1164,8 +1430,10 @@ SkiaGpu::Debug()
 /*static*/ void
 SkiaGpu::Profile(int which, int64 value)
 {
-	if (which >= 0 && which < kProfileCount)
+	if (which >= 0 && which < kProfileCount) {
 		atomic_add64(&sProfile[which], value);
+		atomic_add64(&sProfileTotal[which], value);
+	}
 }
 
 
@@ -1174,6 +1442,10 @@ SkiaGpu::TakeProfile(int64 values[kProfileCount])
 {
 	for (int i = 0; i < kProfileCount; i++)
 		values[i] = atomic_get_and_set64(&sProfile[i], 0);
+	// X1 boot i7b: what the compile threads do, every 10 s
+	SkiaBackend* backend = (SkiaBackend*)fBackend;
+	if (backend != NULL && backend->executor)
+		backend->executor->Report();
 }
 
 
@@ -1181,7 +1453,7 @@ SkiaGpu::TakeProfile(int64 values[kProfileCount])
 SkiaGpu::PeekProfile(int64 values[kProfileCount])
 {
 	for (int i = 0; i < kProfileCount; i++)
-		values[i] = atomic_get64(&sProfile[i]);
+		values[i] = atomic_get64(&sProfileTotal[i]);
 }
 
 

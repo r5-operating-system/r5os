@@ -1483,9 +1483,16 @@ def haiku_style_findings(text: str, added: set[int],
 	"""Haiku checkstyle matches that start on an added line.
 
 	The rules run on the text with comments and strings hidden. With
-	crlf_ok (the file was CRLF already) a CR is not reported.
+	crlf_ok (the file was CRLF already) a CR is not reported, and the
+	other rules see the lines without it ("}\r" still ends a function).
 	"""
+	if crlf_ok:
+		text = text.replace("\r\n", "\n")
 	found = set()
+	if crlf_ok:
+		# The rules are written for LF: "}\r\n\r\n\r\n" would read as no
+		# blank line after a function. Line numbers stay the same.
+		text = text.replace("\r\n", "\n")
 	masked = mask_comments_and_strings(text)
 	for name, rule in haiku_style_rules().items():
 		for match in rule.finditer(masked):

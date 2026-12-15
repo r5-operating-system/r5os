@@ -13,6 +13,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "r5_share.h"
+
 typedef struct r5_gpu_backend_ops {
 	void*		(*device)(void);
 	int			(*read_reg)(void* info, uint32_t offset, uint32_t* value);
@@ -167,6 +169,27 @@ typedef struct r5_gpu_backend_ops {
 	 * and may add a firmware figure to an engine the core listed. Called
 	 * without the GPU lock. Null: the core's numbers only. */
 	int			(*read_activity)(void* info, void* activity);
+	/* Intel boot i7 (14 Dec 2026): the vendor's buffer limits, filled
+	 * over the defaults (AMD's, r5_share_limits_default) once in
+	 * r5_gpu_init(). Null, or limits r5_share_limits_ok() refuses, keep
+	 * the defaults. */
+	void		(*buffer_limits)(r5_share_limits* limits);
+	/* X1 boot i7d (14 Dec 2026): a client is about to sleep on GPU work
+	 * that is not done, as Linux i915's waitboost (i915_fence_wait() ->
+	 * i915_request_wait_timeout(I915_WAIT_PRIORITY) -> intel_rps_boost()).
+	 * With the GPU lock. Null: no boost. */
+	void		(*wait_boost)(void);
+	/* GPU performance round 1, K10: on (1) before a run of vm_map calls,
+	 * off (0) after it; calls nest. Between them the vendor may leave out
+	 * its per-page fence and write it once at the last off, which comes
+	 * before the GPU lock is released. Null: vm_map fences each page. */
+	void		(*vm_map_batch)(int on);
+	/* GPU performance round 1, K11: 1 when the GPU reads command buffers
+	 * through the CPU cache (a shared LLC), so the core leaves out the
+	 * clflush of each indirect buffer before the doorbell, as i915 does
+	 * for a cache-coherent object (i915_gem_object_set_cache_coherency(),
+	 * i915_gem_clflush_object()). Null or 0: every buffer is flushed. */
+	int			(*batches_coherent)(void);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;

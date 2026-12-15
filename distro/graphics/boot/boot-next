@@ -48,8 +48,12 @@
 #
 # Intel stick: "boot-next intel" writes intel_fence true (with intel_ring
 # true) for boot 2, a plain boot-next after it writes the R5 GPU interface
-# switches for boot 3, and a plain boot-next after boot 3 removes the
-# intel_extreme file (see below).
+# switches for boot 3, then Vulkan and OpenGL through ANV for boot 4
+# ("boot-next i3c" goes there straight away), and a plain boot-next after
+# boot 4 removes the intel_extreme file (see below). "boot-next i4" writes
+# the reset test instead: boot 5 (one hang), then boot 6 (two hangs).
+# "boot-next i6" writes boot 7 (power and speed), "boot-next i7" boot 8
+# (the desktop on ANV).
 #
 # "boot-next done" (or a plain boot-next after boot 4) removes the settings
 # file, so the boot after it runs with every GPU switch at its default.
@@ -157,6 +161,284 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 	exit 0
 fi
 
+# GPU performance round 1, stick 1 (docs/design/GPU-ROUND1-STICK1.md).
+# On every start the owner types only "boot-next"; it does the rest.
+# plant-m10-stick.sh perf1 plants start A ("1 Old"): gpu_debug true and
+# every round 1 switch at its default (off). B ("2 New") adds the P1
+# switches (gfx9_vram_cached, gfx9_flush_on_change, gfx9_lean_submit) and
+# the P3 switches (gpu_lock_split, gpu_sync_wake_exact,
+# gpu_retire_priority 20). On A and B boot-next runs the load (perf1_load
+# below), saves the round 1 lines and restarts into the next start. R2 and
+# R3 ("3 GPU hang 1", "4 GPU hang 2") are the M10 stick's reset boots for
+# the 8 KiB ring (K6, owner 15 Dec 2026): gpu_selftest and gpu_hang_test 1
+# or 2, with ~/m10/next 2 or 3, so check waits for the self-test and judges
+# them as M10 boots 2 and 3. After R3 the file goes and boot-next powers
+# off: F ("5 Cold start") starts with every GPU switch at its default.
+# On F boot-next runs check (M10 boot 1), then names the one step by hand
+# (Bluetooth, #5550) and ends the stick. ~/perf1/next says where the stick
+# is: "done" before F, "finished" after it.
+# "boot-next perf1" starts at A on a stick that was not planted.
+# "boot-next perf1 k1", "k3", "k4", "k5", "k7" or "k12" writes a bisect
+# start with only that switch on, used only when B regressed; it runs the
+# load and then powers off like R3. Every step first saves the round 1
+# lines of the start that runs now in ~/perf1/<start>.txt; r5_perf1_boot
+# is only the marker. BOOT_NEXT_YES=0 (the host tests) runs no program,
+# waits for nothing and restarts nothing.
+perf1note=$home/perf1/next
+if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
+		&& grep -q '^r5_perf1_boot' "$file"; } \
+		|| { [ -z "$1" ] && [ ! -f "$file" ] && [ -f "$perf1note" ] \
+		&& grep -Eqx 'done|finished' "$perf1note"; }; then
+	mkdir -p "$home/perf1" "$(dirname "$file")"
+	live=1
+	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
+		live=0
+	fi
+	log=${R5_SYSLOG:-$(fd B_SYSTEM_LOG_DIRECTORY /boot/system/var/log)/syslog}
+	say() {
+		echo "boot-next: $1"
+		echo "boot-next: $1" 2> /dev/null > /dev/dprintf
+	}
+	# This start's syslog: from the last boot loader line, over a rotation.
+	this_boot() {
+		{ cat "$log.1" 2> /dev/null; cat "$log" 2> /dev/null; } | awk '
+			/Welcome to the Haiku boot loader/ { n = 0 }
+			{ line[++n] = $0 }
+			END { for (i = 1; i <= n; i++) print line[i] }
+		'
+	}
+	save_lines() {
+		this_boot | grep -E 'radeon_hd: 10 s|retrace: 10 s|perf round 1|k1 vram pte|vm fault|gpu lost|GFX9 scratch|fence landed|k2_ib|reset|ring waits|queued job|speaks interface|app_server: (compose|draw|input latency|gpu draw)|mediatek_setup|scan enable|page scan' \
+			> "$home/perf1/$1.txt" 2> /dev/null
+		say "saved $(wc -l < "$home/perf1/$1.txt") lines of start $1 in $home/perf1/$1.txt"
+	}
+	# Drag and resize a Tracker window with hey, 30 s each, and judge the
+	# frames with m13-measure's numbers (frame interval, compose, draw).
+	perf1_motion() {
+		m=$1/measure
+		mkdir -p "$m"
+		sc=$m/scenario.txt
+		: > "$sc"
+		open /boot/system/apps
+		sleep 5
+		for what in drag resize; do
+			echo "step $what $(date '+%Y-%m-%d %H:%M:%S')" >> "$sc"
+			end=$(($(date +%s) + 30))
+			i=0
+			while [ "$(date +%s)" -lt "$end" ]; do
+				i=$(((i + 1) % 40))
+				if [ "$what" = drag ]; then
+					x=$((60 + i * 10))
+					r="BRect($x,80,$((x + 400)),380)"
+				else
+					w=$((300 + i * 10))
+					r="BRect(60,80,$((60 + w)),$((80 + w * 3 / 4)))"
+				fi
+				hey Tracker set Frame of Window apps to "$r" > /dev/null 2>&1
+			done
+			echo "stop $what $(date '+%Y-%m-%d %H:%M:%S')" >> "$sc"
+			sleep 5
+		done
+		hey Tracker quit Window apps > /dev/null 2>&1
+		# the last 10 s report
+		sleep 12
+		this_boot > "$m/syslog.txt"
+		m13-measure numbers "$m" > "$m/numbers.txt" 2>&1
+	}
+	# The load of A, B and a bisect start. Each program has a time limit, so
+	# a hang costs minutes, not the stick; its output is kept for the lead.
+	perf1_load() {
+		d=$home/perf1/$1
+		mkdir -p "$d"
+		say "start $1: the load runs by itself, about 10 minutes; do not touch the mouse"
+		n=0
+		while [ "$n" -lt 120 ] && ! this_boot | grep -Eq 'app_server: gpu draw warm up [0-9]+ ms'; do
+			sleep 2
+			n=$((n + 2))
+		done
+		sleep 10
+		say "load $1: VulkanTeapot, 10 s"
+		timeout 60 VulkanTeapot --window --seconds 10 > "$d/vulkanteapot.txt" 2>&1
+		say "load $1: GLTeapot window test"
+		timeout 180 r5-wsi-window-test.sh GLTeapot > "$d/glteapot.txt" 2>&1
+		say "load $1: a window moved and resized, 30 s each"
+		perf1_motion "$d"
+		g5=$home/godot/g5/run-g5.sh
+		if [ -f "$g5" ]; then
+			say "load $1: Godot G5 bench"
+			OUT=$d/g5 KEEP=$d/g5/shots timeout 900 sh "$g5" > "$d/g5.txt" 2>&1
+		else
+			say "load $1: no $g5 on this stick, the G5 bench is left out"
+		fi
+		say "load $1: 60 s of idle desktop"
+		sleep 60
+	}
+	cur=
+	if [ -f "$file" ]; then
+		cur=$(sed -n 's/^r5_perf1_boot[[:space:]]*\([A-Za-z0-9]*\).*/\1/p' \
+			"$file" | head -n 1)
+	fi
+	# F, the cold start: check as M10 boot 1, then the Bluetooth steps.
+	if [ -z "$1" ] && [ -z "$cur" ]; then
+		# The second boot-next on F, after the Bluetooth steps.
+		if [ -f "$home/perf1/F-bt-done" ]; then
+			if [ "$live" = 1 ]; then
+				save_lines F
+			fi
+			echo "boot-next: stick done: unplug the stick and give it to the lead"
+			exit 0
+		fi
+		if [ "$live" = 1 ]; then
+			say "start F: check, as M10 boot 1"
+			check > "$home/perf1/F-check.txt" 2>&1
+			tail -n 3 "$home/perf1/F-check.txt"
+			save_lines F
+		fi
+		echo finished > "$perf1note"
+		echo
+		echo "boot-next: one step by hand, Bluetooth (#5550):"
+		echo "  1. Settings > Bluetooth: pair the DualSense, Forget it, pair it again."
+		echo "  2. Let a phone look at this computer's Bluetooth services."
+		echo "  3. Forget the DualSense while it is connected, then pair it again."
+		echo "  4. Turn the DualSense off (hold PS about 10 s), press PS: it must come back."
+		echo "  Then type: boot-next"
+		touch "$home/perf1/F-bt-done"
+		exit 0
+	fi
+	if [ "$1" = perf1 ]; then
+		case $2 in
+		k1|k3|k4|k5|k7|k12) next=$2 ;;
+		'') next=A ;;
+		*)
+			echo "FAIL perf1: unknown step '$2' (k1, k3, k4, k5, k7 or k12)"
+			exit 1
+			;;
+		esac
+	else
+		case $cur in
+		A) next=B ;;
+		B) next=R2 ;;
+		R2) next=R3 ;;
+		*) next=done ;;
+		esac
+	fi
+	# This start's own work, before the next one is written.
+	if [ "$live" = 1 ] && [ -n "$cur" ]; then
+		case $cur in
+		R2|R3)
+			say "start $cur: check waits for the self-test and the hang test"
+			check > "$home/perf1/$cur-check.txt" 2>&1
+			tail -n 3 "$home/perf1/$cur-check.txt"
+			;;
+		*)
+			perf1_load "$cur"
+			;;
+		esac
+	fi
+	if [ -n "$cur" ]; then
+		save_lines "$cur"
+	fi
+	on=
+	prio=
+	case $next in
+	B)
+		on='gfx9_vram_cached gfx9_flush_on_change gfx9_lean_submit gpu_lock_split gpu_sync_wake_exact'
+		prio=20
+		;;
+	k1) on=gfx9_vram_cached ;;
+	k3) on=gfx9_flush_on_change ;;
+	k4) on=gfx9_lean_submit ;;
+	k5) prio=20 ;;
+	k7) on=gpu_lock_split ;;
+	k12) on=gpu_sync_wake_exact ;;
+	esac
+	hang=
+	case $next in
+	R2) hang=1 ;;
+	R3) hang=2 ;;
+	esac
+	if [ "$next" = done ]; then
+		drv_rm "$file"
+		# the M10 note that R2 and R3 wrote
+		rm -f "$home/m10/next" "$home/perf1/F-bt-done"
+		if [ -f "$file" ]; then
+			echo "FAIL perf1: $file is still there"
+			exit 1
+		fi
+	else
+		{
+			echo 'gpu_debug true'
+			for sw in $on; do
+				echo "$sw true"
+			done
+			if [ -n "$prio" ]; then
+				echo "gpu_retire_priority $prio"
+			fi
+			if [ -n "$hang" ]; then
+				echo 'gpu_selftest true'
+				echo "gpu_hang_test $hang"
+			fi
+			echo "r5_perf1_boot $next"
+		} | drv_put "$file"
+		if [ -n "$hang" ]; then
+			if ! grep -q "^gpu_hang_test $hang\$" "$file"; then
+				echo "FAIL perf1: $file does not say gpu_hang_test $hang"
+				exit 1
+			fi
+			mkdir -p "$home/m10"
+			echo $((hang + 1)) > "$home/m10/next"
+		else
+			# The bisect boots are not M10 boots.
+			rm -f "$home/m10/next"
+		fi
+		# Read the file back: a typo here is a lost boot.
+		for sw in $on; do
+			if ! grep -q "^$sw true\$" "$file"; then
+				echo "FAIL perf1: $file does not say $sw true"
+				exit 1
+			fi
+		done
+		if [ -n "$prio" ] && ! grep -q "^gpu_retire_priority $prio\$" "$file"; then
+			echo "FAIL perf1: $file does not say gpu_retire_priority $prio"
+			exit 1
+		fi
+		if ! grep -q "^r5_perf1_boot $next\$" "$file"; then
+			echo "FAIL perf1: $file has no marker for boot $next"
+			exit 1
+		fi
+	fi
+	echo "$next" > "$perf1note"
+	what=
+	if [ -n "$on$prio" ]; then
+		what=" ($(echo $on ${prio:+gpu_retire_priority $prio}))"
+	fi
+	echo "boot-next: next boot is perf1 $next$what${hang:+ (M10 boot $((hang + 1)), gpu_hang_test $hang)}"
+	echo "boot-next: settings file $file"
+	if [ "$live" = 0 ]; then
+		echo PASS
+		exit 0
+	fi
+	sync
+	# No question: the owner only types boot-next. The last step is a power
+	# off, so F is a cold start.
+	if [ "$next" = done ]; then
+		say "powering off in 10 s; then press the power button to start again"
+		sleep 10
+		if ! shutdown; then
+			echo "FAIL shutdown did not start"
+			exit 1
+		fi
+		exit 0
+	fi
+	say "restarting in 10 s; after Sign in, open Terminal and type: boot-next"
+	sleep 10
+	if ! shutdown -r; then
+		echo "FAIL shutdown -r did not start"
+		exit 1
+	fi
+	exit 0
+fi
+
 # Intel stick (docs/design/INTEL-GPU-PLAN.md, I1a #5288, I1b): boot 1 runs
 # with no intel_extreme settings file, so intel_ring and intel_fence are off
 # and hardware_cursor keeps its default (true). "boot-next intel" writes
@@ -170,21 +452,62 @@ fi
 # Gen 9"); gpu_selftest true runs the driver's stage P and has Login start
 # r5-gpu-selftest; gpu_isolation_test true adds its isolation, kill and pair
 # stages. The selftest reads that switch from this file on Intel. After
-# boot 3 a plain "boot-next" removes the file. intel_ring_boot is only the
+# boot 3 a plain "boot-next" writes boot 4 (I3c, "boot-next i3c" starts
+# there): boot 3's switches without the isolation test, plus gpu_present
+# and gpu_opengl true, so ANV draws in a window and Zink runs on ANV on a
+# GPU that is not release-supported. The self-test then runs vulkaninfo,
+# VulkanTeapot --window --seconds 10, the VulkanTeapot pixel stages and
+# GLTeapot; the window files go to the person's home (#5352). After
+# boot 4 a plain "boot-next" removes the file, so the boot after it is the
+# switches-off boot (Lavapipe as before). "boot-next i4" writes boot 5
+# (I4): boot 4's switches plus gpu_hang_test 1, so after the self-test one
+# job hangs, the GT is reset and the kernel fence lands again; a plain
+# "boot-next" after it writes boot 6 with gpu_hang_test 2, so the second
+# hang turns the GPU off until reboot (the M10 policy). After boot 6 a
+# plain "boot-next" removes the file. "boot-next i6" writes boot 7 (I6):
+# boot 4's switches plus intel_power true, so RPS moves the clock with the
+# load and the GT enters RC6 when idle. "boot-next i7" writes boot 8 (I7):
+# boot 7 plus gpu_compositor true, so the compositor and Skia run on ANV
+# (the named switch is the override on a GPU that is not
+# release-supported), and gpu_debug true, which app_server needs to run
+# the M12 compare set that check starts. "boot-next i7p" writes boot 9
+# (X1 boot 54): boot 8 plus intel_profile true, so the job gpu-profile
+# (gpu-profile.launch) runs Haiku's profile on every thread for the first
+# 90 s, while app_server compiles its first pipelines, and writes it to
+# /boot/system/var/log/r5-gpu/profile-<n>.txt. After boot 7, 8 or 9 a plain
+# "boot-next" removes the file. intel_ring_boot is only the
 # marker that this script and check read. The radeon_hd settings are not
 # touched. The note is ~/intel/next.
 intelfile=$(dirname "$file")/intel_extreme
-if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
+if [ "$1" = intel ] || [ "$1" = i3c ] || [ "$1" = i4 ] || [ "$1" = i6 ] \
+		|| [ "$1" = i7 ] || [ "$1" = i7p ] \
+		|| { [ -z "$1" ] && [ -f "$intelfile" ] \
 		&& grep -q '^intel_ring_boot' "$intelfile"; }; then
 	mkdir -p "$home/intel" "$(dirname "$intelfile")"
 	if [ "$1" = intel ]; then
 		next=2
+	elif [ "$1" = i3c ]; then
+		next=4
+	elif [ "$1" = i4 ]; then
+		next=5
+	elif [ "$1" = i6 ]; then
+		next=7
+	elif [ "$1" = i7 ]; then
+		next=8
+	elif [ "$1" = i7p ]; then
+		next=9
 	else
-		cur=$(sed -n 's/^intel_ring_boot[[:space:]]*\([23]\).*/\1/p' \
+		cur=$(sed -n 's/^intel_ring_boot[[:space:]]*\([2-9]\).*/\1/p' \
 			"$intelfile" | head -n 1)
 		case $cur in
 		2) next=3 ;;
-		3) next=done ;;
+		3) next=4 ;;
+		4) next=done ;;
+		5) next=6 ;;
+		6) next=done ;;
+		7) next=done ;;
+		8) next=done ;;
+		9) next=done ;;
 		*)
 			echo "FAIL intel: unknown boot '$cur' in $intelfile"
 			exit 1
@@ -196,12 +519,35 @@ if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 		| drv_put "$intelfile" ;;
 	3) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_isolation_test true\nintel_ring_boot 3\n' \
 		| drv_put "$intelfile" ;;
-	*) drv_rm "$intelfile" ;;
+	4) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_ring_boot 4\n' \
+		| drv_put "$intelfile" ;;
+	5|6) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\ngpu_hang_test %s\nintel_ring_boot %s\n' \
+		"$((next - 4))" "$next" | drv_put "$intelfile" ;;
+	7) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_power true\nintel_ring_boot 7\n' \
+		| drv_put "$intelfile" ;;
+	8) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_power true\ngpu_compositor true\ngpu_debug true\nintel_ring_boot 8\n' \
+		| drv_put "$intelfile" ;;
+	9) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_power true\ngpu_compositor true\ngpu_debug true\nintel_profile true\nintel_ring_boot 9\n' \
+		| drv_put "$intelfile" ;;
+	*)
+		# X1 stick 68: after boot 8 the file stayed and intel/next kept
+		# 8. Say why when the removal itself fails (r5-machine-file asks
+		# an administrator; a No or a closed prompt leaves the file).
+		if ! drv_rm "$intelfile"; then
+			echo "FAIL intel: $intelfile not removed (r5-machine-file:" \
+				"answer Yes to the administrator prompt, then run boot-next again)"
+			exit 1
+		fi
+		;;
 	esac
 	# Read the file back: a typo here is a lost boot.
 	case $next in
 	2) want='intel_ring intel_fence' ;;
 	3) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_isolation_test' ;;
+	4|5|6) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl' ;;
+	7) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl intel_power' ;;
+	8) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl intel_power gpu_compositor gpu_debug' ;;
+	9) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl intel_power gpu_compositor gpu_debug intel_profile' ;;
 	*) want= ;;
 	esac
 	if [ -n "$want" ]; then
@@ -223,6 +569,12 @@ if [ "$1" = intel ] || { [ -z "$1" ] && [ -f "$intelfile" ] \
 	case $next in
 	2) echo "boot-next: next boot is intel boot 2 (intel_fence true: first fence, no legacy ring)" ;;
 	3) echo "boot-next: next boot is intel boot 3 (intel_kernel and gpu_render true: render node, stage P, isolation, kill, pair)" ;;
+	4) echo "boot-next: next boot is intel boot 4 (gpu_present and gpu_opengl true: vulkaninfo, VulkanTeapot and GLTeapot through ANV)" ;;
+	5) echo "boot-next: next boot is intel boot 5 (boot 4 plus gpu_hang_test 1: one hang, GT reset, fence again)" ;;
+	6) echo "boot-next: next boot is intel boot 6 (boot 4 plus gpu_hang_test 2: the second hang turns the GPU off)" ;;
+	7) echo "boot-next: next boot is intel boot 7 (boot 4 plus intel_power true: RPS and RC6)" ;;
+	8) echo "boot-next: next boot is intel boot 8 (boot 7 plus gpu_compositor true: the desktop on ANV)" ;;
+	9) echo "boot-next: next boot is intel boot 9 (boot 8 plus intel_profile true: profile of the first 90 s)" ;;
 	done) echo "boot-next: intel stick done, settings file removed" ;;
 	esac
 	echo "boot-next: settings file $intelfile"
