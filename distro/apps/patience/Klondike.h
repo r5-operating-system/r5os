@@ -84,9 +84,11 @@ struct State {
 	std::vector<Slot>	waste;
 	std::vector<Slot>	foundations[kFoundationCount];
 	std::vector<Slot>	columns[kColumnCount];
-	int32_t				moves;
-	int32_t				passes;
+	int32_t				moves = 0;
+	int32_t				passes = 0;
 		// how often the waste went back to the stock
+	int32_t				idleTurns = 0;
+		// turns of the stock since the last move of a card
 };
 
 
@@ -132,9 +134,6 @@ public:
 
 			int32_t				Moves() const { return fState.moves; }
 			bool				IsWon() const;
-			// No card face down, the stock and waste empty: the rest can
-			// only go up.
-			bool				CanFinish() const;
 
 			// The cards of a pile, bottom first.
 			const std::vector<Slot>& PileCards(Pile pile) const;
@@ -167,9 +166,11 @@ public:
 
 			// A useful move: `from` and `index` lift, `to` takes it. To the
 			// foundation first, then a move that turns a card over or
-			// empties a column for a king, then the waste to a column.
-			// When there is none but the stock can turn, `from` is the
-			// stock and `to` kPileNone. False when nothing helps.
+			// empties a column for a king that waits for one, then the
+			// waste to a column. When there is none but the stock can
+			// turn, `from` is the stock and `to` kPileNone, until a whole
+			// pass through the stock went by without a move. False when
+			// nothing helps: there are no moves left.
 			bool				FindHint(Pile& from, int32_t& index,
 									Pile& to) const;
 
@@ -187,6 +188,8 @@ private:
 									int32_t count) const;
 			bool				_IsUseful(Pile from, int32_t index,
 									Pile to) const;
+			bool				_KingWaits(Pile except) const;
+			int32_t				_TurnsPerPass() const;
 
 			State				fState;
 			int32_t				fDrawCount;

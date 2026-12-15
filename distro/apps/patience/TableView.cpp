@@ -29,7 +29,8 @@ namespace {
 
 enum {
 	kMsgTableFrame = 'ptfr',
-	kMsgWaveDone = 'ptwd'
+	kMsgWaveDone = 'ptwd',
+	kMsgMakeArt = 'ptar'
 };
 
 const bigtime_t kFrame = 16000;
@@ -40,6 +41,10 @@ const bigtime_t kSwellLength = 240000;
 const bigtime_t kShakeLength = 260000;
 const bigtime_t kHintLength = 1200000;
 const bigtime_t kFadeLength = 190000;
+const bigtime_t kPebbleFade = 160000;
+	// the pebble of a back that comes to rest after a turn or a swell
+const bigtime_t kArtDelay = 120000;
+	// the card pictures follow a resize after it rests that long
 const float kDragDistance = 4;
 
 // The fan of a column, as a share of the card width (the sketch: .16 for
@@ -48,6 +53,13 @@ const float kFanDown = 0.16f;
 const float kFanUp = 0.36f;
 const float kWasteFan = 0.22f;
 	// draw three: the three top cards of the waste side by side
+const float kFanUpLeast = 0.12f;
+	// a face-up card of a squeezed column still shows its corner index
+const float kHeightShare = 1.5f + 1.5f + 12 * kFanUpLeast + 0.2f;
+	// the top row, a column card, and twelve squeezed face-up cards on
+	// it, in card widths: the least height for a card width
+const float kFanSpare = 12;
+	// six squeezed face-down cards of 2 pixels
 
 
 float
@@ -124,6 +136,7 @@ TableView::TableView(TableListener* listener)
 	fFadeTo(1),
 	fFadeStart(0),
 	fFrameRunner(NULL),
+	fArtRunner(NULL),
 	fBuffer(NULL)
 {
 	memset(&fGeometry, 0, sizeof(fGeometry));
@@ -135,6 +148,7 @@ TableView::TableView(TableListener* listener)
 		fSprites[i].flipStart = 0;
 		fSprites[i].swellStart = 0;
 		fSprites[i].shakeStart = 0;
+		fSprites[i].pebbleSince = 0;
 		fSprites[i].faceUp = false;
 		fSprites[i].z = 0;
 	}
@@ -145,6 +159,7 @@ TableView::TableView(TableListener* listener)
 TableView::~TableView()
 {
 	delete fFrameRunner;
+	delete fArtRunner;
 	delete fBuffer;
 }
 
@@ -185,7 +200,19 @@ TableView::FrameResized(float width, float height)
 	BView::FrameResized(width, height);
 	delete fBuffer;
 	fBuffer = NULL;
-	_Layout();
+	_Relayout(true);
+}
+
+
+void
+TableView::_Relayout(bool soon)
+{
+	// The cards jump to their new places; a wave in flight keeps going in
+	// the new area, and the cards it has not lifted yet lie on the new
+	// foundations.
+	_Layout(soon);
+	if (fWaving)
+		fWave.SetArea(Bounds());
 	Sync(false);
 }
 
@@ -194,8 +221,10 @@ BSize
 TableView::MinSize()
 {
 	float unit = be_plain_font->Size() / 12;
-	return BSize(roundf(7 * 52 * unit + 8 * 6 * unit),
-		roundf(52 * 5.4f * unit + 4 * 6 * unit));
+	float card = 52 * unit;
+	float gap = 6 * unit;
+	return BSize(roundf(7 * card + 8 * gap),
+		roundf(card * kHeightShare + 2.2f * gap + kFanSpare));
 }
 
 
@@ -206,7 +235,8 @@ TableView::PreferredSize()
 	float unit = be_plain_font->Size() / 12;
 	float card = 104 * unit;
 	float gap = roundf(card * 0.18f);
-	return BSize(roundf(7 * card + 8 * gap), roundf(card * 5.4f + 3.2f * gap));
+	return BSize(roundf(7 * card + 8 * gap),
+		roundf(card * kHeightShare + 2.2f * gap + kFanSpare));
 }
 
 
@@ -214,29 +244,49 @@ TableView::PreferredSize()
 
 
 void
-TableView::_Layout()
+TableView::_Layout(bool soon)
 {
 	BRect bounds = Bounds();
 	float width = bounds.Width() + 1;
 	float height = bounds.Height() + 1;
 	float unit = be_plain_font->Size() / 12;
 
+	// The card width comes from the window's width, as in the sketch:
+	// seven columns and eight gaps across, up to a card 150 wide at 12
+	// points. The height only limits it so the top row and the longest
+	// column still fit, squeezed (kHeightShare).
 	float gap = std::max(6 * unit, roundf(width * 0.018f));
 	float byWidth = (width - 8 * gap) / 7;
-	// The top row, a gap, and a column with room for about nine cards.
-	float byHeight = (height - 3.2f * gap) / 5.4f;
+	float byHeight = (height - 2.2f * gap - kFanSpare) / kHeightShare;
 	float card = floorf(std::min(std::min(byWidth, byHeight), 150 * unit));
-	card = std::max(24.0f, card);
-	fArt.SetWidth(card);
+	card = CardArt::WidthFor(std::max(24.0f, card));
 
-	fGeometry.cardWidth = fArt.Width();
-	fGeometry.cardHeight = fArt.Height();
+	if (card != fArt.Width()) {
+		delete fArtRunner;
+		fArtRunner = NULL;
+		if (soon && fArt.Width() > 0) {
+			// During a resize the old pictures are drawn scaled; the new
+			// ones are made once the size rests.
+			BMessage make(kMsgMakeArt);
+			fArtRunner = new BMessageRunner(BMessenger(this), &make,
+				kArtDelay, 1);
+			if (fArtRunner->InitCheck() != B_OK) {
+				delete fArtRunner;
+				fArtRunner = NULL;
+				fArt.SetWidth(card);
+			}
+		} else
+			fArt.SetWidth(card);
+	}
+
+	fGeometry.cardWidth = card;
+	fGeometry.cardHeight = CardArt::HeightFor(card);
 	fGeometry.gap = gap;
 	fGeometry.left = floorf((width - 7 * fGeometry.cardWidth - 6 * gap) / 2);
 	fGeometry.top = roundf(gap * 0.5f);
 	fGeometry.columnTop = roundf(fGeometry.top + fGeometry.cardHeight
 		+ gap * 1.2f);
-	fGeometry.radius = fArt.Radius();
+	fGeometry.radius = CardArt::RadiusFor(card);
 }
 
 
@@ -292,7 +342,7 @@ TableView::_ColumnOffsets(int32 column, float& down, float& up) const
 		// Squeeze the fan so the whole column fits.
 		float share = std::max(0.0f, room) / total;
 		down = std::max(2.0f, floorf(down * share));
-		up = std::max(roundf(fGeometry.cardWidth * 0.14f),
+		up = std::max(roundf(fGeometry.cardWidth * kFanUpLeast),
 			floorf(up * share));
 	}
 }
@@ -369,16 +419,20 @@ TableView::_CardFrame(int32 card) const
 }
 
 
+BRect
+TableView::_ShownFrame(int32 card, bigtime_t now) const
+{
+	BPoint where = _Shown(fSprites[card], now);
+	return BRect(where.x, where.y, where.x + fGeometry.cardWidth - 1,
+		where.y + fGeometry.cardHeight - 1);
+}
+
+
 void
 TableView::Sync(bool animate)
 {
 	if (fGame == NULL)
 		return;
-	if (!animate) {
-		fWaving = false;
-		fWaveCount = 0;
-		fParty.MakeEmpty();
-	}
 	BPoint targets[kCardCount];
 	int32 z[kCardCount];
 	Pile piles[kCardCount];
@@ -408,6 +462,7 @@ TableView::Sync(bool animate)
 			sprite.flipping = false;
 			sprite.swellStart = 0;
 			sprite.shakeStart = 0;
+			sprite.pebbleSince = 0;
 			sprite.placed = true;
 		} else {
 			if (sprite.to != targets[i]) {
@@ -503,6 +558,17 @@ TableView::StartWave()
 }
 
 
+void
+TableView::StopWave()
+{
+	fWaving = false;
+	fWaveCount = 0;
+	fWave.MakeEmpty();
+	fParty.MakeEmpty();
+	Invalidate();
+}
+
+
 bool
 TableView::IsWaving() const
 {
@@ -563,7 +629,9 @@ TableView::_IsAnimating(bigtime_t now) const
 			|| (sprite.swellStart != 0
 				&& now < sprite.swellStart + kSwellLength)
 			|| (sprite.shakeStart != 0
-				&& now < sprite.shakeStart + kShakeLength))
+				&& now < sprite.shakeStart + kShakeLength)
+			|| (sprite.pebbleSince != 0
+				&& now < sprite.pebbleSince + kPebbleFade))
 			return true;
 	}
 	return false;
@@ -804,6 +872,8 @@ TableView::_DrawSuit(BView* view, int32 suit, BRect frame)
 		shape.LineTo(BPoint(x + w * 0.54f, y + h * 0.6f));
 		shape.Close();
 	}
+	// A shape is drawn from the pen location, which DrawString() moved.
+	view->MovePenTo(B_ORIGIN);
 	view->FillShape(&shape);
 }
 
@@ -868,7 +938,8 @@ TableView::_DrawPlaces(BView* view)
 
 void
 TableView::_DrawCard(BView* view, int32 card, BPoint topLeft, bool faceUp,
-	float scaleX, float scale, float angle, float alpha, bool shadow)
+	float scaleX, float scale, float angle, float alpha, bool shadow,
+	float pebbleAlpha)
 {
 	float w = fGeometry.cardWidth;
 	float h = fGeometry.cardHeight;
@@ -897,10 +968,21 @@ TableView::_DrawCard(BView* view, int32 card, BPoint topLeft, bool faceUp,
 		_PaintQuads(view, quads);
 	}
 
-	uint32 options = turned ? B_FILTER_BITMAP_BILINEAR : 0;
-	if (!faceUp && fArt.Back() != NULL)
+	// Pictures of another width (a resize in progress) are scaled.
+	uint32 options = turned || fArt.Width() != w
+		? B_FILTER_BITMAP_BILINEAR : 0;
+	if (!faceUp && fArt.Back() != NULL) {
 		view->DrawBitmap(fArt.Back(), fArt.Back()->Bounds(), frame, options);
-	else if (faceUp && fArt.HasFaces())
+		// The pebble only on a back that lies still, 1:1 in the middle; it
+		// fades in after a turn (AGENTS.md, "The pebble").
+		const BBitmap* pebble = turned ? NULL : fArt.Pebble(pebbleAlpha);
+		if (pebble != NULL) {
+			BRect bounds = pebble->Bounds();
+			view->DrawBitmap(pebble, BPoint(
+				floorf(center.x - (bounds.Width() + 1) / 2),
+				floorf(center.y - (bounds.Height() + 1) / 2)));
+		}
+	} else if (faceUp && fArt.HasFaces())
 		view->DrawBitmap(fArt.Faces(), fArt.FaceFrame(card), frame, options);
 	else {
 		// Without the pictures: a plain card with its rank.
@@ -1005,7 +1087,7 @@ TableView::_DrawTable(BView* view, bigtime_t now)
 
 	for (int32 n = 0; n < kCardCount; n++) {
 		int32 card = order[n].card;
-		const Sprite& sprite = fSprites[card];
+		Sprite& sprite = fSprites[card];
 		BPoint where = _Shown(sprite, now);
 		float angle = 0;
 		float alpha = 1;
@@ -1055,8 +1137,20 @@ TableView::_DrawTable(BView* view, bigtime_t now)
 			shadow = fGame->TopCard(sprite.pile) == card || count < 2
 				|| sprite.moveStart != 0;
 		}
+		// The pebble of a back waits while the card turns or swells, then
+		// fades in.
+		float pebbleAlpha = 1;
+		bool still = scaleX == 1 && scale == 1 && angle == 0 && alpha >= 1;
+		if (!still)
+			sprite.pebbleSince = now;
+		else if (sprite.pebbleSince != 0) {
+			pebbleAlpha = GlassTiles::progress(now, sprite.pebbleSince,
+				kPebbleFade);
+			if (pebbleAlpha >= 1)
+				sprite.pebbleSince = 0;
+		}
 		_DrawCard(view, card, BPoint(roundf(where.x), roundf(where.y)),
-			faceUp, scaleX, scale, angle, alpha, shadow);
+			faceUp, scaleX, scale, angle, alpha, shadow, pebbleAlpha);
 	}
 
 	// The hint: Doubles' yellow ring for a moment.
@@ -1115,12 +1209,15 @@ TableView::_CardAt(BPoint where, Pile& pile, int32& index) const
 {
 	if (fGame == NULL)
 		return false;
+	// Where the cards show now: a card still on its way is found where it
+	// is seen.
+	bigtime_t now = system_time();
 	// The columns, from the top card down.
 	for (int32 c = 0; c < kColumnCount; c++) {
 		Pile column(kPileColumn, c);
 		const std::vector<Slot>& cards = fGame->PileCards(column);
 		for (int32 i = (int32)cards.size() - 1; i >= 0; i--) {
-			if (_CardFrame(cards[i].card).Contains(where)) {
+			if (_ShownFrame(cards[i].card, now).Contains(where)) {
 				pile = column;
 				index = i;
 				return true;
@@ -1133,7 +1230,8 @@ TableView::_CardAt(BPoint where, Pile& pile, int32& index) const
 		Pile(kPileFoundation, 2), Pile(kPileFoundation, 3) };
 	for (int32 i = 0; i < 1 + kFoundationCount; i++) {
 		int32 count = fGame->CountCards(tops[i]);
-		if (count > 0 && _CardFrame(fGame->TopCard(tops[i])).Contains(where)) {
+		if (count > 0
+			&& _ShownFrame(fGame->TopCard(tops[i]), now).Contains(where)) {
 			pile = tops[i];
 			index = count - 1;
 			return true;
@@ -1513,13 +1611,18 @@ TableView::MessageReceived(BMessage* message)
 		case kMsgWaveDone:
 			fListener->TableWaveDone();
 			break;
+		case kMsgMakeArt:
+			delete fArtRunner;
+			fArtRunner = NULL;
+			fArt.SetWidth(fGeometry.cardWidth);
+			Invalidate();
+			break;
 		case B_COLORS_UPDATED:
 			_UpdateColors();
 			BView::MessageReceived(message);
 			break;
 		case B_FONTS_UPDATED:
-			_Layout();
-			Sync(false);
+			_Relayout(false);
 			BView::MessageReceived(message);
 			break;
 		default:

@@ -21,6 +21,7 @@
 #include <MessageRunner.h>
 #include <Path.h>
 #include <PopUpMenu.h>
+#include <Screen.h>
 
 #include <GameController.h>
 #include <HighScoreList.h>
@@ -62,6 +63,8 @@ enum {
 		// "count": int32, 1 or 3
 	kMsgDrawCountAnswer = 'pdra',
 		// from the BAlert: "which", and "count"
+	kMsgNoMovesAnswer = 'pnma',
+		// from the BAlert: "which"
 	kMsgBestTimesFaded = 'pbtf',
 	kMsgClockTick = 'pclk',
 	kMsgPoll = 'ppol',
@@ -224,6 +227,11 @@ PatienceWindow::PatienceWindow()
 		// First start, or a frame too small to play in: the preferred
 		// size, in the middle of the screen.
 		ResizeToPreferred();
+		// Not larger than the screen, the tab and border included.
+		BRect screen = BScreen(this).Frame();
+		float width = std::min(Frame().Width(), screen.Width() - 40);
+		float height = std::min(Frame().Height(), screen.Height() - 80);
+		ResizeTo(width, height);
 		CenterOnScreen();
 	} else {
 		// A saved place on a screen that has since become smaller: back
@@ -277,6 +285,12 @@ PatienceWindow::QuitRequested()
 			fBestTimesView->FinishNameEntry();
 		delete fSaveRunner;
 		fSaveRunner = NULL;
+		// A game won while the cards still fly reaches the list now, with
+		// the name of the last entry.
+		if (fWon && !fListed && !fHinted) {
+			char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
+			_ListWin(name, sizeof(name));
+		}
 		_UpdateClock();
 		_SaveSettings();
 		fController.StopRumble();
@@ -317,7 +331,11 @@ PatienceWindow::Minimize(bool minimize)
 void
 PatienceWindow::TableTurnStock()
 {
-	if (fWon || fBestTimesShown || !fGame.TurnStock())
+	if (fWon || fBestTimesShown)
+		return;
+	// Lifted cards go back first: the game changes under them.
+	fTable->CancelPick();
+	if (!fGame.TurnStock())
 		return;
 	_AfterChange();
 }
@@ -352,7 +370,10 @@ void
 PatienceWindow::TableWaveDone()
 {
 	// The pixel list after the wave and the firework. A game won with a
-	// hint, or one that was already listed, does not get a new row.
+	// hint, or one that was already listed, does not get a new row. A
+	// message that was on its way when a new game was dealt is late.
+	if (!fWon || fBestTimesShown)
+		return;
 	BHighScoreList* list = _List();
 	bool entry = false;
 	if (list != NULL && !fHinted && !fListed) {
@@ -375,6 +396,8 @@ PatienceWindow::_NewGame()
 	fNewGameAfterList = false;
 	if (fBestTimesShown)
 		_CloseBestTimes();
+	fTable->CancelPick();
+	fTable->StopWave();
 	fGame.Deal((uint32)(system_time() ^ real_time_clock_usecs()),
 		fGame.DrawCount());
 	fStarted = false;
@@ -409,7 +432,10 @@ PatienceWindow::_Undo()
 {
 	// Not after the game is won: it may already be on the list, and the
 	// same game must not get there twice.
-	if (fWon || fBestTimesShown || !fGame.Undo())
+	if (fWon || fBestTimesShown)
+		return;
+	fTable->CancelPick();
+	if (!fGame.Undo())
 		return;
 	fTable->Sync(true);
 	_UpdateClock();
@@ -421,7 +447,10 @@ PatienceWindow::_Undo()
 void
 PatienceWindow::_Redo()
 {
-	if (fWon || fBestTimesShown || !fGame.Redo())
+	if (fWon || fBestTimesShown)
+		return;
+	fTable->CancelPick();
+	if (!fGame.Redo())
 		return;
 	_AfterChange();
 }
@@ -436,7 +465,9 @@ PatienceWindow::_Hint()
 	int32 index;
 	Pile to;
 	if (!fGame.FindHint(from, index, to)) {
+		// Not a hint: the game stays eligible for the list.
 		TableRefused();
+		_NoMoves();
 		return;
 	}
 	// A hinted game stays out of the best times (docs/design/PATIENCE.md,
@@ -444,6 +475,19 @@ PatienceWindow::_Hint()
 	fHinted = true;
 	fTable->ShowHint(from, index);
 	_SaveSoon();
+}
+
+
+void
+PatienceWindow::_NoMoves()
+{
+	BAlert* alert = new BAlert(B_TRANSLATE("No moves"),
+		B_TRANSLATE("There are no more moves. Every card of the stock was "
+			"seen without one."),
+		B_TRANSLATE("Keep playing"), B_TRANSLATE("New game"), NULL,
+		B_WIDTH_AS_USUAL, B_INFO_ALERT);
+	alert->SetShortcut(0, B_ESCAPE);
+	alert->Go(new BInvoker(new BMessage(kMsgNoMovesAnswer), this));
 }
 
 
@@ -530,13 +574,10 @@ PatienceWindow::_ShowBestTimes(bool newEntry)
 			"In capitals A to Z only"));
 
 	if (newEntry && !fListed) {
-		fListed = true;
 		char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
-		BHighScoreList::GetDefaultName(name, sizeof(name));
-		int32 index = list->Add(name, fNewTime, fGame.Moves());
+		int32 index = _ListWin(name, sizeof(name));
 		if (index >= 0)
 			fBestTimesView->StartNameEntry(index, name);
-		_SaveSettings();
 	}
 
 	// As in Doubles: the table fades out, then the pixels stand on the
@@ -546,6 +587,22 @@ PatienceWindow::_ShowBestTimes(bool newEntry)
 	BMessage faded(kMsgBestTimesFaded);
 	fDelayRunner = new BMessageRunner(BMessenger(this), &faded, kFadeLength,
 		1);
+}
+
+
+int32
+PatienceWindow::_ListWin(char* name, size_t size)
+{
+	// The won game on the list, once, with the name of the last entry.
+	BHighScoreList* list = _List();
+	if (list == NULL || fListed || fHinted || !fWon)
+		return -1;
+	fListed = true;
+	list->Load();
+	BHighScoreList::GetDefaultName(name, size);
+	int32 index = list->Add(name, fNewTime, fGame.Moves());
+	_SaveSettings();
+	return index;
 }
 
 
@@ -726,8 +783,12 @@ PatienceWindow::_LoadSettings()
 				complete = false;
 				break;
 			}
-			Slot slot = { (int8)(code & ~kFaceUpFlag),
-				(code & kFaceUpFlag) != 0 };
+			int32 card = code & ~kFaceUpFlag;
+			if (code < 0 || card >= kCardCount) {
+				complete = false;
+				break;
+			}
+			Slot slot = { (int8)card, (code & kFaceUpFlag) != 0 };
 			pile.push_back(slot);
 		}
 		total += count;
@@ -908,6 +969,13 @@ PatienceWindow::MessageReceived(BMessage* message)
 			if (message->FindInt32("which", &which) == B_OK && which == 1
 				&& message->FindInt32("count", &count) == B_OK)
 				_SetDrawCount(count);
+			break;
+		}
+		case kMsgNoMovesAnswer:
+		{
+			int32 which;
+			if (message->FindInt32("which", &which) == B_OK && which == 1)
+				_NewGame();
 			break;
 		}
 		case kMsgBestTimes:

@@ -37,6 +37,11 @@ const int32 kColumns = 13;
 const int32 kRows = 4;
 const float kCornerShare = 0.075f;
 	// as in the generator: the corner radius as a share of the width
+const int32 kSourceWidth = 240;
+const int32 kSourceHeight = 360;
+	// one card of the deck picture, as the generator cuts it
+const float kPebbleShare = 0.42f;
+	// the pebble on the back, as a share of the card width
 
 
 // An area average from one B_RGBA32 picture into another, with the alpha
@@ -168,11 +173,15 @@ add_wave(BShape& shape, float y, float width, float period)
 CardArt::CardArt()
 	:
 	fSource(NULL),
+	fHasSource(false),
 	fFaces(NULL),
 	fBack(NULL),
+	fPebble(NULL),
 	fWidth(0),
 	fHeight(0)
 {
+	for (int32 i = 0; i < 16; i++)
+		fFadedPebbles[i] = NULL;
 }
 
 
@@ -181,27 +190,38 @@ CardArt::~CardArt()
 	delete fSource;
 	delete fFaces;
 	delete fBack;
+	delete fPebble;
+	for (int32 i = 0; i < 16; i++)
+		delete fFadedPebbles[i];
 }
 
 
-status_t
-CardArt::Load()
+BBitmap*
+CardArt::_ReadSource() const
 {
-	if (fSource != NULL)
-		return B_OK;
 	BResources* resources = be_app != NULL ? be_app->AppResources() : NULL;
 	if (resources == NULL)
-		return B_NO_INIT;
+		return NULL;
 	size_t size = 0;
 	const void* data = resources->LoadResource(kFacesType, kFacesID, &size);
-	if (data == NULL || size == 0)
-		return B_ENTRY_NOT_FOUND;
+	if (data == NULL || size == 0) {
+		fprintf(stderr, "Patience: the card faces are missing\n");
+		return NULL;
+	}
 	BMemoryIO input(data, size);
 	BBitmap* bitmap = BTranslationUtils::GetBitmap(&input);
 	if (bitmap == NULL || bitmap->InitCheck() != B_OK) {
 		delete bitmap;
 		fprintf(stderr, "Patience: the card faces could not be read\n");
-		return B_ERROR;
+		return NULL;
+	}
+	BRect bounds = bitmap->Bounds();
+	if (bounds.IntegerWidth() + 1 != kColumns * kSourceWidth
+		|| bounds.IntegerHeight() + 1 != kRows * kSourceHeight) {
+		// Not the deck of scripts/generate-patience-cards.py.
+		fprintf(stderr, "Patience: the card faces have the wrong size\n");
+		delete bitmap;
+		return NULL;
 	}
 	if (bitmap->ColorSpace() != B_RGBA32) {
 		// The translator gives B_RGBA32 for a PNG with alpha; anything
@@ -212,16 +232,29 @@ CardArt::Load()
 			|| converted->ImportBits(bitmap) != B_OK) {
 			delete converted;
 			delete bitmap;
-			return B_ERROR;
+			return NULL;
 		}
 		delete bitmap;
 		bitmap = converted;
 	}
-	fSource = bitmap;
-	float width = fWidth;
-	fWidth = 0;
-	if (width > 0)
-		SetWidth(width);
+	return bitmap;
+}
+
+
+status_t
+CardArt::Load()
+{
+	if (fHasSource)
+		return B_OK;
+	fSource = _ReadSource();
+	if (fSource == NULL)
+		return B_ERROR;
+	fHasSource = true;
+	if (fWidth > 0) {
+		_MakeFaces();
+		delete fSource;
+		fSource = NULL;
+	}
 	return B_OK;
 }
 
@@ -236,20 +269,92 @@ CardArt::HasFaces() const
 float
 CardArt::Radius() const
 {
-	return roundf(fWidth * kCornerShare * 2) / 2;
+	return RadiusFor(fWidth);
+}
+
+
+/*static*/ float
+CardArt::WidthFor(float width)
+{
+	return floorf(std::max(16.0f, width));
+}
+
+
+/*static*/ float
+CardArt::HeightFor(float width)
+{
+	return roundf(WidthFor(width) * 1.5f);
+}
+
+
+/*static*/ float
+CardArt::RadiusFor(float width)
+{
+	return roundf(WidthFor(width) * kCornerShare * 2) / 2;
 }
 
 
 void
 CardArt::SetWidth(float width)
 {
-	width = floorf(std::max(16.0f, width));
+	width = WidthFor(width);
 	if (width == fWidth)
 		return;
 	fWidth = width;
-	fHeight = roundf(width * 1.5f);
+	fHeight = HeightFor(width);
 	_MakeFaces();
 	_MakeBack();
+	_MakePebble();
+}
+
+
+const BBitmap*
+CardArt::Pebble(float alpha)
+{
+	if (fPebble == NULL || alpha <= 0)
+		return NULL;
+	int32 level = (int32)roundf(std::min(1.0f, alpha) * 16);
+	if (level >= 16)
+		return fPebble;
+	if (level <= 0)
+		return NULL;
+	if (fFadedPebbles[level] == NULL) {
+		// A copy with its alpha scaled: BView draws a picture with its own
+		// alpha at full strength only.
+		BBitmap* faded = new(std::nothrow) BBitmap(fPebble->Bounds(), 0,
+			B_RGBA32);
+		if (faded == NULL || faded->InitCheck() != B_OK
+			|| faded->BitsLength() != fPebble->BitsLength()) {
+			delete faded;
+			return NULL;
+		}
+		const uint8* source = (const uint8*)fPebble->Bits();
+		uint8* target = (uint8*)faded->Bits();
+		int32 length = fPebble->BitsLength();
+		memcpy(target, source, length);
+		for (int32 i = 3; i < length; i += 4)
+			target[i] = (uint8)((source[i] * level + 8) / 16);
+		fFadedPebbles[level] = faded;
+	}
+	return fFadedPebbles[level];
+}
+
+
+void
+CardArt::_MakePebble()
+{
+	delete fPebble;
+	fPebble = NULL;
+	for (int32 i = 0; i < 16; i++) {
+		delete fFadedPebbles[i];
+		fFadedPebbles[i] = NULL;
+	}
+	BBitmap* pebble = r5_pebble_bitmap(roundf(fWidth * kPebbleShare));
+	if (pebble == NULL || pebble->ColorSpace() != B_RGBA32) {
+		delete pebble;
+		return;
+	}
+	fPebble = pebble;
 }
 
 
@@ -268,7 +373,14 @@ CardArt::_MakeFaces()
 {
 	delete fFaces;
 	fFaces = NULL;
-	if (fSource == NULL)
+	if (!fHasSource)
+		return;
+	// The decoded deck is 18 MB; it is read when needed and let go after.
+	BBitmap* deck = fSource;
+	fSource = NULL;
+	if (deck == NULL)
+		deck = _ReadSource();
+	if (deck == NULL)
 		return;
 	int32 width = (int32)fWidth * kColumns;
 	int32 height = (int32)fHeight * kRows;
@@ -276,12 +388,14 @@ CardArt::_MakeFaces()
 		BRect(0, 0, width - 1, height - 1), 0, B_RGBA32);
 	if (faces == NULL || faces->InitCheck() != B_OK) {
 		delete faces;
+		delete deck;
 		return;
 	}
-	BRect source = fSource->Bounds();
-	scale_area((const uint8*)fSource->Bits(), source.IntegerWidth() + 1,
-		source.IntegerHeight() + 1, fSource->BytesPerRow(),
+	BRect source = deck->Bounds();
+	scale_area((const uint8*)deck->Bits(), source.IntegerWidth() + 1,
+		source.IntegerHeight() + 1, deck->BytesPerRow(),
 		(uint8*)faces->Bits(), width, height, faces->BytesPerRow());
+	delete deck;
 	fFaces = faces;
 }
 
@@ -324,6 +438,8 @@ CardArt::_MakeBack()
 		add_wave(waves, y, w, period);
 	view->SetHighColor(255, 255, 255, 56);
 	view->SetPenSize(std::max(1.0f, w / 90));
+	// A shape is drawn from the pen location.
+	view->MovePenTo(B_ORIGIN);
 	view->StrokeShape(&waves);
 
 	// The light of the glass: brighter at the top left, a little darker
@@ -344,24 +460,14 @@ CardArt::_MakeBack()
 	view->StrokeRoundRect(inner, std::max(2.0f, radius - inset / 2),
 		std::max(2.0f, radius - inset / 2));
 
-	// The R5 wave pebble in the middle, at the size it is shown, on a
-	// white disc so its blue reads against the blue glass.
-	float side = roundf(w * 0.42f);
-	BPoint center(floorf(w / 2), floorf(h / 2));
+	// A white disc in the middle, so the pebble's blue reads against the
+	// blue glass. The pebble itself is not part of the back: TableView
+	// draws it 1:1 on a back that lies still (Pebble()).
+	float side = roundf(w * kPebbleShare);
+	BPoint center(w / 2, h / 2);
 	float disc = roundf(side * 0.68f);
 	view->SetHighColor(255, 255, 255, 235);
 	view->FillEllipse(center, disc, disc);
-	view->SetPenSize(std::max(1.0f, w / 100));
-	view->SetHighColor(0, 60, 150, 70);
-	view->StrokeEllipse(center, disc, disc);
-	BBitmap* pebble = r5_pebble_bitmap(side);
-	if (pebble != NULL) {
-		BRect frame = pebble->Bounds();
-		view->DrawBitmap(pebble, BPoint(
-			floorf(center.x - (frame.Width() + 1) / 2),
-			floorf(center.y - (frame.Height() + 1) / 2)));
-		delete pebble;
-	}
 	view->Sync();
 	back->RemoveChild(view);
 	delete view;

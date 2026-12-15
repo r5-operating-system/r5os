@@ -64,6 +64,18 @@ msgid "Draw"
 msgstr "Trekken"
 
 msgctxt "PatienceWindow"
+msgid "No moves"
+msgstr "Geen zetten"
+
+msgctxt "PatienceWindow"
+msgid "There are no more moves. Every card of the stock was seen without one."
+msgstr "Er zijn geen zetten meer. Elke kaart van de stapel is langsgekomen zonder dat er een kon."
+
+msgctxt "PatienceWindow"
+msgid "Keep playing"
+msgstr "Verder spelen"
+
+msgctxt "PatienceWindow"
 msgid "Cancel"
 msgstr "Annuleren"
 

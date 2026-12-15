@@ -9,6 +9,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-16 - Patience: the real card faces, bigger cards, and the review fixes
+
+- **Problem:** in QEMU (lead, build of `27df6fce44`) every card showed only its rank and one big suit, stray suit symbols floated under the table, the cards were small in a wide window, and the move count had an odd box before it. The review found more: a resize during the win wave lost the win, lifted cards survived undo and a new deal, the pebble was scaled during a turn, and the hint kept pointing at the stock forever.
+- **Mistakes and fixes:**
+  - The faces were never in the program. `AddFileDataResource` stood after `Application` in the Jamfile; the Application rule reads `RESFILES` when it is called, so the resource was left out (the built binary held no PNG) and Patience drew its plain stand-in cards. The rule now comes first, as in makebootable. The atlas itself was right: a host check cut 8 cards from it the way `CardArt` scales and cuts them, all pips and court figures in place.
+  - The stray symbols were the stand-in cards' suits: `FillShape()` draws from the pen location, which `DrawString()` had moved. `_DrawSuit()` and the back's waves now start from `B_ORIGIN`.
+- **What changed:**
+  - The card width comes from the window's width (seven columns and eight gaps, at most 150 at 12 points); the height only limits it so the top row and a column of twelve squeezed face-up cards fit. The first window is at most the screen's size.
+  - The moves show behind a new glyph, `R5_GLYPH_CARD` (57, at the end of `enum r5_glyph`, `docs/ICONS.md` and R5Book), on the crown's line.
+  - The win wave keeps going through a resize or a font change (only the layout changes); a new deal stops it (`TableView::StopWave()`). A game won while the cards still fly reaches the list on quit, with the last name.
+  - Undo, redo, a new deal and turning the stock put lifted or dragged cards back first. A click finds a card where it is shown, not where it is going.
+  - The pebble (AGENTS.md, "The pebble"): the back is drawn without it and the ring around the white disc is gone; the pebble is drawn 1:1 on a back that lies still and fades in after a turn or a swell.
+  - Hints: moving a whole column onto another is a hint only when a king waits for the empty column; after a whole pass through the stock without a move there is no stock hint, and Patience says there are no more moves (that is not a hint, the game stays eligible for the list). `Game::CanFinish()` is gone (nothing used it).
+  - A resize draws the old pictures scaled and makes new ones 120 ms after it rests; the decoded 18 MB deck is let go once the faces are made.
+  - A saved game is checked further: a column is cards face down then one run, the card codes are range-checked before they become a card. `wave_piece::_reserved` is zeroed. `SetScoreFormat()` and `FinishNameEntry()` moved to the end of `BHighScoreView`'s public calls.
+  - `generate-patience-cards.py`: the download is checked before it gets its name; `--check` without the SVG checks the icon and the form of the committed atlas and says the pixels were not compared. The palette keeps the faces fully opaque (the quantizer had made the white 254).
+- **The clock:** it starts with the first move, as in Windows (Sudoku starts on the deal); unchanged.
+- **Limits:** no build and no QEMU in this round; the resource fix, the layout, the glyph and the pebble fade are not seen on screen yet.
+- **Tested:** `scripts/test-patience-rules.sh` (host, ASan and UBSan, new cases for the king rule, the stock pass and the restore checks, and 40 deals played by the hints to the end): pass. The changed C++ files compile with the Haiku cross compiler (`-fsyntax-only -Wall`) without warnings. `generate-patience-cards.py --check` with and without the SVG: as described. `check-pr-policy.py`: pass.
+
 ## 2026-12-15 - Patience: Klondike on glass
 
 - **Problem:** after Doubles and Sudoku the Games folder had no card game. `docs/design/PATIENCE.md` (owner-approved) asks for Klondike as in Windows, with cards that lie straight on the window's glass.

@@ -8,8 +8,10 @@
 
 #include "ScoreView.h"
 
+#include <Bitmap.h>
 #include <Catalog.h>
 #include <Polygon.h>
+#include <R5Icons.h>
 
 #include <algorithm>
 #include <math.h>
@@ -79,12 +81,11 @@ ScoreView::SetExtra(const char* extra)
 float
 ScoreView::_ExtraWidth(const BFont& best) const
 {
-	// A gap, the small card, a gap and the number.
+	// A gap, the card glyph (as tall as the crown), and the number.
 	if (fExtra.IsEmpty())
 		return 0;
 	float side = roundf(best.Size());
-	return roundf(side * 0.6f) + side * 0.6f + 3
-		+ best.StringWidth(fExtra.String());
+	return roundf(side * 0.5f) + side + best.StringWidth(fExtra.String());
 }
 
 
@@ -150,26 +151,26 @@ ScoreView::Draw(BRect updateRect)
 	float extraWidth = _ExtraWidth(bestFont);
 	DrawString(best.String(), BPoint(bounds.right - extraWidth - bestWidth,
 		bestBaseline));
+	// The crown and the card glyph stand in the same square, as tall as
+	// the digits.
+	float side = roundf(bestFont.Size());
+	float top = bestBaseline - bestHeight.ascent + 1;
 	if (!fExtra.IsEmpty()) {
-		// Patience's moves: a small card outline, then the number, as soft
-		// as the best time (docs/design/PATIENCE.md, choice 5).
-		float side = roundf(bestFont.Size());
+		// Patience's moves: R5's card glyph, then the number, as soft as
+		// the best time (docs/design/PATIENCE.md, choice 5).
 		float textWidth = bestFont.StringWidth(fExtra.String());
-		float cardRight = bounds.right - textWidth - 3;
-		BRect card(cardRight - side * 0.6f,
-			bestBaseline - bestHeight.ascent + 2, cardRight,
-			bestBaseline - bestHeight.ascent + 2 + side * 0.85f);
-		SetPenSize(std::max(1.0f, roundf(side / 9)));
-		StrokeRoundRect(card, side / 9, side / 9);
-		SetPenSize(1);
+		BBitmap* card = r5_glyph_bitmap(R5_GLYPH_CARD, side, soft);
+		if (card != NULL) {
+			DrawBitmap(card, BPoint(roundf(bounds.right - textWidth - side),
+				roundf(top)));
+			delete card;
+		}
 		DrawString(fExtra.String(), BPoint(bounds.right - textWidth,
 			bestBaseline));
 	}
 
-	// The gold crown before it, as tall as the digits.
-	float side = roundf(bestFont.Size());
+	// The gold crown before the best.
 	float right = bounds.right - extraWidth - bestWidth - 4;
-	float top = bestBaseline - bestHeight.ascent + 1;
 	float s = side / 24;
 	BPoint crown[] = {
 		BPoint(right - side + 3 * s, top + 18 * s),

@@ -64,6 +64,18 @@ msgid "Draw"
 msgstr "Tirer"
 
 msgctxt "PatienceWindow"
+msgid "No moves"
+msgstr "Aucun coup"
+
+msgctxt "PatienceWindow"
+msgid "There are no more moves. Every card of the stock was seen without one."
+msgstr "Il n'y a plus de coups. Chaque carte de la pioche est passée sans qu'aucun ne soit possible."
+
+msgctxt "PatienceWindow"
+msgid "Keep playing"
+msgstr "Continuer"
+
+msgctxt "PatienceWindow"
 msgid "Cancel"
 msgstr "Annuler"
 

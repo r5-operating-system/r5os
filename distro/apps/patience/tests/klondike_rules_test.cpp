@@ -277,7 +277,6 @@ test_win()
 	Game game;
 	CHECK(game.Restore(partial, 1));
 	CHECK(!game.IsWon());
-	CHECK(game.CanFinish());
 	for (int32_t suit = 0; suit < 4; suit++) {
 		Pile column(kPileColumn, suit);
 		CHECK(game.FoundationTarget(column) == Pile(kPileFoundation, suit));
@@ -290,10 +289,6 @@ test_win()
 	int32_t index;
 	Pile to;
 	CHECK(!game.FindHint(from, index, to));
-
-	// A face-down card keeps CanFinish() false.
-	game.Deal(3, 1);
-	CHECK(!game.CanFinish());
 }
 
 
@@ -386,6 +381,73 @@ test_best_and_hint()
 	// Else the stock.
 	CHECK(game.FindHint(from, index, to));
 	CHECK(from == Pile(kPileStock) && to.kind == kPileNone);
+
+	// A whole pass through the stock without a move: no more hints, there
+	// are no moves left. A move starts the count again.
+	State idle = game.GetState();
+	int32_t perPass = (int32_t)(idle.stock.size() + idle.waste.size()) + 1;
+	idle.idleTurns = perPass - 1;
+	CHECK(game.Restore(idle, 1));
+	CHECK(game.FindHint(from, index, to));
+	CHECK(from == Pile(kPileStock));
+	idle.idleTurns = perPass;
+	CHECK(game.Restore(idle, 1));
+	CHECK(!game.FindHint(from, index, to) || from.kind != kPileStock);
+	CHECK(game.TurnStock());
+	CHECK(game.GetState().idleTurns == perPass + 1);
+	CHECK(game.Undo());
+	CHECK(game.GetState().idleTurns == perPass);
+	// A move of a card starts the count again.
+	partial = empty_state();
+	partial.columns[0].push_back(up(make_card(kHearts, 1)));
+	State moved = layout(partial);
+	moved.idleTurns = 100;
+	CHECK(game.Restore(moved, 1));
+	CHECK(game.Move(Pile(kPileColumn, 0), 0, Pile(kPileFoundation, kHearts)));
+	CHECK(game.GetState().idleTurns == 0);
+
+	// Following the hints always ends: in a won game, or with no hint.
+	for (uint32_t seed = 1; seed <= 40; seed++) {
+		Game play;
+		play.Deal(seed, seed % 2 == 0 ? 3 : 1);
+		int32_t steps = 0;
+		while (play.FindHint(from, index, to) && steps < 5000) {
+			steps++;
+			if (from.kind == kPileStock)
+				CHECK(play.TurnStock());
+			else
+				CHECK(play.Move(from, index, to));
+		}
+		CHECK(steps < 5000);
+		CHECK(play.IsWon() || !play.FindHint(from, index, to));
+	}
+
+	// A king that waits: moving a whole column (a queen at the bottom)
+	// onto another column is worth a hint only then.
+	partial = empty_state();
+	partial.columns[0].push_back(up(make_card(kHearts, 12)));
+	partial.columns[1].push_back(up(make_card(kSpades, 13)));
+	partial.columns[2].push_back(down(make_card(kClubs, 9)));
+	partial.columns[2].push_back(up(make_card(kClubs, 13)));
+	CHECK(game.Restore(layout(partial), 1));
+	CHECK(game.FindHint(from, index, to));
+	CHECK(from == Pile(kPileColumn, 0) && index == 0
+		&& to == Pile(kPileColumn, 1));
+	// Without the waiting king, the same move is no hint.
+	partial.columns[2].clear();
+	CHECK(game.Restore(layout(partial), 1));
+	CHECK(game.FindHint(from, index, to));
+	CHECK(from == Pile(kPileStock));
+
+	// A column that is not a run is refused.
+	partial = empty_state();
+	partial.columns[0].push_back(up(make_card(kHearts, 9)));
+	partial.columns[0].push_back(up(make_card(kDiamonds, 8)));
+	CHECK(!game.Restore(layout(partial), 1));
+	partial = empty_state();
+	partial.columns[0].push_back(up(make_card(kHearts, 9)));
+	partial.columns[0].push_back(down(make_card(kSpades, 8)));
+	CHECK(!game.Restore(layout(partial), 1));
 }
 
 

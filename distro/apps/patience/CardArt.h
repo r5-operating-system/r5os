@@ -31,26 +31,43 @@ public:
 			status_t			Load();
 			bool				HasFaces() const;
 
-			// Makes the faces and the back for cards `width` pixels wide
-			// (and one and a half times as high). Nothing happens when the
-			// width did not change.
+			// Makes the faces, the back and the pebble for cards `width`
+			// pixels wide (and one and a half times as high). Nothing
+			// happens when the width did not change. The decoded deck is
+			// let go after; a new width reads it again.
 			void				SetWidth(float width);
 			float				Width() const { return fWidth; }
 			float				Height() const { return fHeight; }
 			float				Radius() const;
+			// The size and corner of a card `width` wide, as SetWidth()
+			// makes it.
+	static	float				WidthFor(float width);
+	static	float				HeightFor(float width);
+	static	float				RadiusFor(float width);
 
 			// The scaled faces, and where a card is on them.
 			const BBitmap*		Faces() const { return fFaces; }
 			BRect				FaceFrame(int32 card) const;
+			// The back without the pebble: it may be drawn at any size.
 			const BBitmap*		Back() const { return fBack; }
+			// The pebble of the back, at the size it is shown, drawn 1:1
+			// over the middle of a back that lies still; `alpha` fades it
+			// in (AGENTS.md, "The pebble": it is never scaled, only faded).
+			const BBitmap*		Pebble(float alpha);
 
 private:
+			BBitmap*			_ReadSource() const;
 			void				_MakeFaces();
 			void				_MakeBack();
+			void				_MakePebble();
 
 			BBitmap*			fSource;
+			bool				fHasSource;
 			BBitmap*			fFaces;
 			BBitmap*			fBack;
+			BBitmap*			fPebble;
+			BBitmap*			fFadedPebbles[16];
+				// fPebble at alpha 1/16 to 16/16, made when first asked
 			float				fWidth;
 			float				fHeight;
 };

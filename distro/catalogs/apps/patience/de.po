@@ -64,6 +64,18 @@ msgid "Draw"
 msgstr "Ziehen"
 
 msgctxt "PatienceWindow"
+msgid "No moves"
+msgstr "Keine Züge"
+
+msgctxt "PatienceWindow"
+msgid "There are no more moves. Every card of the stock was seen without one."
+msgstr "Es gibt keine Züge mehr. Jede Karte des Stapels kam vorbei, ohne dass einer ging."
+
+msgctxt "PatienceWindow"
+msgid "Keep playing"
+msgstr "Weiterspielen"
+
+msgctxt "PatienceWindow"
 msgid "Cancel"
 msgstr "Abbrechen"
 

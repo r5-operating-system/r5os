@@ -17,8 +17,9 @@ against the SHA-1 Wikimedia lists for it. This script renders it with
 rsvg-convert at twice the size it keeps, cuts the 52 cards without the
 green ground and the black outline, rounds their corners with alpha, and
 writes one atlas, distro/apps/patience/cards.png (13 x 4 cards of
-CARD_WIDTH by CARD_HEIGHT, with a palette of 256 colours). Patience carries that PNG as a resource and
-scales it to the size a card is shown. Nothing is edited by hand.
+CARD_WIDTH by CARD_HEIGHT, with a palette of 256 colours). Patience
+carries that PNG as a resource and scales it to the size a card is shown.
+Nothing is edited by hand.
 
 It also writes the vector_icon of distro/apps/patience/Patience.rdef: two
 cards, an R5 blue back with its white inner edge behind a white face with
@@ -26,8 +27,12 @@ a red heart. R5's own drawing, MIT.
 
 --check compares instead of writing: the icon byte for byte, the atlas by
 its pixels (a newer rsvg may move an edge by a step of grey; up to 1 in
-1000 pixels may differ by up to 24). Exit 1 when either differs. Needs
-Pillow and rsvg-convert (run it in WSL).
+1000 pixels may differ by up to 24). Exit 1 when either differs. The pixel
+comparison needs the SVG in generated/patience/ (--fetch once). Without it
+--check still checks the icon and the form of the committed atlas (its
+size, the palette, a transparent corner and an opaque middle on every
+card) and says that the pixels were not compared. Needs Pillow, and
+rsvg-convert for the pixels (run it in WSL).
 """
 from __future__ import annotations
 
@@ -67,6 +72,8 @@ OUTLINE = 2.0
 # What the atlas keeps: twice the width a card usually has on screen.
 CARD_WIDTH = 240
 CARD_HEIGHT = 360
+OPAQUE_FROM = 240
+	# a palette entry this opaque is made fully opaque
 CORNER = 0.075
 	# the corner radius as a share of the width (Doubles' 6 on 80)
 SUPERSAMPLE = 2
@@ -82,10 +89,12 @@ def load_icons():
 
 # --- The card faces ----------------------------------------------------------
 
-def source_path(fetch: bool) -> pathlib.Path:
+def source_path(fetch: bool, required: bool = True) -> pathlib.Path | None:
 	path = CACHE / SOURCE_NAME
 	if not path.is_file():
 		if not fetch:
+			if not required:
+				return None
 			raise SystemExit(f"missing {path}; run with --fetch once")
 		CACHE.mkdir(parents=True, exist_ok=True)
 		# One request with a generic client name; Wikimedia limits fast
@@ -94,11 +103,46 @@ def source_path(fetch: bool) -> pathlib.Path:
 			headers={"User-Agent": "R5-card-generator/1.0 (build script)"})
 		with urllib.request.urlopen(request, timeout=120) as answer:
 			data = answer.read()
-		path.write_bytes(data)
+		# Checked before it gets its name: a broken download never stands
+		# where the next run would take it for the source.
+		digest = hashlib.sha1(data).hexdigest()
+		if digest != SOURCE_SHA1:
+			raise SystemExit(f"{SOURCE_URL}: SHA-1 {digest}, expected "
+				f"{SOURCE_SHA1}; nothing was kept")
+		with tempfile.NamedTemporaryFile(dir=CACHE, delete=False,
+				suffix=".part") as part:
+			part.write(data)
+		pathlib.Path(part.name).replace(path)
 	digest = hashlib.sha1(path.read_bytes()).hexdigest()
 	if digest != SOURCE_SHA1:
 		raise SystemExit(f"{path}: SHA-1 {digest}, expected {SOURCE_SHA1}")
 	return path
+
+
+def atlas_form_problems(path: pathlib.Path) -> list[str]:
+	"""What is wrong with the form of the committed atlas, without the SVG:
+	the size CardArt expects, a palette with transparency, and on every
+	card a transparent outer corner and an opaque middle."""
+	problems = []
+	image = Image.open(path)
+	if image.size != (13 * CARD_WIDTH, 4 * CARD_HEIGHT):
+		return [f"{path.name}: {image.size}, expected "
+			f"{(13 * CARD_WIDTH, 4 * CARD_HEIGHT)}"]
+	if image.mode != "P" or "transparency" not in image.info:
+		problems.append(f"{path.name}: not a palette PNG with transparency")
+	rgba = image.convert("RGBA")
+	for row in range(4):
+		for column in range(13):
+			left = column * CARD_WIDTH
+			top = row * CARD_HEIGHT
+			if rgba.getpixel((left, top))[3] != 0:
+				problems.append(f"{path.name}: card {row},{column} has no "
+					"round corner")
+			if rgba.getpixel((left + CARD_WIDTH // 2,
+					top + CARD_HEIGHT // 2))[3] != 255:
+				problems.append(f"{path.name}: card {row},{column} is not "
+					"opaque in the middle")
+	return problems
 
 
 def rounded_mask(width: int, height: int, radius: float) -> Image.Image:
@@ -137,8 +181,17 @@ def build_atlas(source: pathlib.Path) -> Image.Image:
 			atlas.paste(face, (column * CARD_WIDTH, row * CARD_HEIGHT))
 	# The faces are flat colours: 256 of them, without dithering, keep
 	# them as they are at a sixth of the size (350 KB instead of 2 MB).
-	return atlas.quantize(256, method=Image.Quantize.FASTOCTREE,
+	quantized = atlas.quantize(256, method=Image.Quantize.FASTOCTREE,
 		dither=Image.Dither.NONE)
+	# The quantizer shares a colour between the opaque face and the soft
+	# edge of a corner; a face stays fully opaque (only the corners and
+	# their edge are see-through).
+	palette = quantized.getpalette("RGBA")
+	for alpha in range(3, len(palette), 4):
+		if palette[alpha] >= OPAQUE_FROM:
+			palette[alpha] = 255
+	quantized.putpalette(palette, "RGBA")
+	return quantized
 
 
 def atlas_differs(new: Image.Image, path: pathlib.Path) -> bool:
@@ -249,17 +302,28 @@ def main() -> int:
 	new_rdef = icons.replace_block(rdef,
 		r"(//[^\n]*\n)*resource vector_icon \{.*?\};\n",
 		rdef_block(icons, icon))
-	atlas = build_atlas(source_path(fetch))
+	source = source_path(fetch, required=not check)
 	if check:
 		if new_rdef != rdef:
 			print(f"{APP_RDEF.name}: the icon differs")
 			status = 1
-		if atlas_differs(atlas, ATLAS):
+		problems = atlas_form_problems(ATLAS)
+		for problem in problems:
+			print(problem)
+			status = 1
+		if source is None:
+			print(f"{ATLAS.name}: pixels not compared, the SVG is not in "
+				f"{CACHE} (run with --fetch once)")
+		elif atlas_differs(build_atlas(source), ATLAS):
 			print(f"{ATLAS.name}: the card faces differ")
 			status = 1
-		if status == 0:
+		if status == 0 and source is None:
+			print("Patience: the icon is current, the card faces have the "
+				"right form")
+		elif status == 0:
 			print("Patience: the icon and the card faces are current")
 		return status
+	atlas = build_atlas(source)
 	APP_RDEF.write_text(new_rdef, encoding="utf-8", newline="\n")
 	atlas.save(ATLAS, optimize=True)
 	print(f"{APP_RDEF.name}: icon {len(icon)} bytes; {ATLAS.name}: "

@@ -159,8 +159,33 @@ Game::Restore(const State& state, int32_t drawCount)
 			count++;
 		}
 	}
-	if (count != kCardCount || state.moves < 0)
+	if (count != kCardCount || state.moves < 0 || state.passes < 0
+		|| state.idleTurns < 0)
 		return false;
+	// A column: cards face down, then one run face up, each card one lower
+	// than the one under it and of the other colour.
+	for (int32_t i = 0; i < kColumnCount; i++) {
+		const std::vector<Slot>& column = state.columns[i];
+		bool faceUp = false;
+		for (size_t j = 0; j < column.size(); j++) {
+			if (!column[j].faceUp) {
+				if (faceUp)
+					return false;
+				continue;
+			}
+			if (faceUp) {
+				int32_t under = column[j - 1].card;
+				int32_t card = column[j].card;
+				if (card_is_red(under) == card_is_red(card)
+					|| card_rank(under) != card_rank(card) + 1)
+					return false;
+			}
+			faceUp = true;
+		}
+		// The top card of a column always shows its face.
+		if (!column.empty() && !column.back().faceUp)
+			return false;
+	}
 	// A foundation holds one suit, from the ace up, face up.
 	for (int32_t i = 0; i < kFoundationCount; i++) {
 		for (size_t j = 0; j < state.foundations[i].size(); j++) {
@@ -197,21 +222,6 @@ Game::IsWon() const
 	for (int32_t i = 0; i < kFoundationCount; i++) {
 		if (fState.foundations[i].size() != 13)
 			return false;
-	}
-	return true;
-}
-
-
-bool
-Game::CanFinish() const
-{
-	if (!fState.stock.empty() || !fState.waste.empty())
-		return false;
-	for (int32_t i = 0; i < kColumnCount; i++) {
-		for (size_t j = 0; j < fState.columns[i].size(); j++) {
-			if (!fState.columns[i][j].faceUp)
-				return false;
-		}
 	}
 	return true;
 }
@@ -326,6 +336,7 @@ Game::TurnStock()
 		}
 		fState.passes++;
 	}
+	fState.idleTurns++;
 	fState.moves++;
 	return true;
 }
@@ -396,6 +407,7 @@ Game::Move(Pile from, int32_t index, Pile to)
 		source.back().faceUp = true;
 		fChange.turnedOver = true;
 	}
+	fState.idleTurns = 0;
 	fState.moves++;
 	return true;
 }
@@ -448,10 +460,45 @@ Game::_IsUseful(Pile from, int32_t index, Pile to) const
 	if (from.kind == kPileFoundation)
 		return false;
 	// A column run: useful when it turns a card over, or empties the
-	// column while a king waits for one.
+	// column while a king waits for one. A king that already lies at the
+	// bottom gains nothing from another place.
 	if (index > 0)
 		return !PileCards(from)[index - 1].faceUp;
+	if (to.kind == kPileColumn && PileCards(to).empty())
+		return false;
+	return card_rank(PileCards(from)[0].card) != 13 && _KingWaits(from);
+}
+
+
+bool
+Game::_KingWaits(Pile except) const
+{
+	// A king on top of the waste, or a king face up on face-down cards in
+	// another column: an empty column lets it go there.
+	int32_t waste = TopCard(Pile(kPileWaste));
+	if (waste >= 0 && card_rank(waste) == 13)
+		return true;
+	for (int32_t i = 0; i < kColumnCount; i++) {
+		if (except == Pile(kPileColumn, i))
+			continue;
+		const std::vector<Slot>& cards = fState.columns[i];
+		for (size_t j = 1; j < cards.size(); j++) {
+			if (cards[j].faceUp && !cards[j - 1].faceUp
+				&& card_rank(cards[j].card) == 13)
+				return true;
+		}
+	}
 	return false;
+}
+
+
+int32_t
+Game::_TurnsPerPass() const
+{
+	// Every card of the stock and the waste once on top of the waste: the
+	// draws of a whole stock, and the turn that puts the waste back.
+	int32_t cards = (int32_t)(fState.stock.size() + fState.waste.size());
+	return (cards + fDrawCount - 1) / fDrawCount + 1;
 }
 
 
@@ -506,7 +553,9 @@ Game::FindHint(Pile& from, int32_t& index, Pile& to) const
 		}
 	}
 
-	if (CanTurnStock()) {
+	// The stock, until a whole pass went by without a move: then turning
+	// it on shows nothing new.
+	if (CanTurnStock() && fState.idleTurns < _TurnsPerPass()) {
 		from = Pile(kPileStock);
 		index = CountCards(from) - 1;
 		to = Pile();

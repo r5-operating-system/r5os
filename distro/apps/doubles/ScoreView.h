@@ -26,7 +26,7 @@ public:
 			// ("4:12"), and what a screen reader says.
 			void				SetTexts(const char* value, const char* best,
 									const char* label);
-			// A number after the best, behind a small card (Patience's
+			// A number after the best, behind R5_GLYPH_CARD (Patience's
 			// moves); NULL or "" shows none.
 			void				SetExtra(const char* extra);
 

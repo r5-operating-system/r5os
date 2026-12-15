@@ -64,6 +64,18 @@ msgid "Draw"
 msgstr ""
 
 msgctxt "PatienceWindow"
+msgid "No moves"
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "There are no more moves. Every card of the stock was seen without one."
+msgstr ""
+
+msgctxt "PatienceWindow"
+msgid "Keep playing"
+msgstr ""
+
+msgctxt "PatienceWindow"
 msgid "Cancel"
 msgstr ""
 

@@ -66,8 +66,10 @@ public:
 			// A card that would not go anywhere shakes.
 			void				Nudge(Klondike::Pile from, int32 index);
 
-			// The card wave, then the firework; TableWaveDone() after.
+			// The card wave, then the firework; TableWaveDone() after. A
+			// new size keeps it going; StopWave() ends it (a new deal).
 			void				StartWave();
+			void				StopWave();
 			bool				IsWaving() const;
 			// The cards fade before the best times stand in their place.
 			void				FadeTable(bool out);
@@ -113,6 +115,8 @@ private:
 				bigtime_t		flipStart;
 				bigtime_t		swellStart;
 				bigtime_t		shakeStart;
+				bigtime_t		pebbleSince;
+					// the back lay still from then: its pebble fades in
 				bool			placed;
 			};
 
@@ -126,7 +130,11 @@ private:
 				float			radius;
 			};
 
-			void				_Layout();
+			// Places the piles for the view's size. With `soon`, a new card
+			// width makes its pictures a moment later (a resize in
+			// progress draws the old ones scaled).
+			void				_Layout(bool soon = false);
+			void				_Relayout(bool soon);
 			BPoint				_PileOrigin(Klondike::Pile pile) const;
 			BRect				_PileFrame(Klondike::Pile pile) const;
 			// The fan offsets of a column, squeezed so it fits.
@@ -141,7 +149,9 @@ private:
 									int32& index) const;
 			bool				_IsStockPlace(BPoint where) const;
 			Klondike::Pile		_DropTarget(BRect cardFrame) const;
+			// Where the card rests, and where it shows now.
 			BRect				_CardFrame(int32 card) const;
+			BRect				_ShownFrame(int32 card, bigtime_t now) const;
 
 			void				_Tap(Klondike::Pile pile, int32 index);
 			void				_EndDrag(BPoint where);
@@ -156,7 +166,8 @@ private:
 			void				_DrawCard(BView* view, int32 card,
 									BPoint topLeft, bool faceUp,
 									float scaleX, float scale, float angle,
-									float alpha, bool shadow);
+									float alpha, bool shadow,
+									float pebbleAlpha);
 			void				_DrawSuit(BView* view, int32 suit,
 									BRect frame);
 			void				_DrawRecycle(BView* view, BRect frame);
@@ -210,6 +221,7 @@ private:
 			bigtime_t			fFadeStart;
 
 			BMessageRunner*		fFrameRunner;
+			BMessageRunner*		fArtRunner;
 			BBitmap*			fBuffer;
 };
 

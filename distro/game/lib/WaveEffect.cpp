@@ -11,6 +11,7 @@
 
 #include <math.h>
 #include <new>
+#include <string.h>
 #include <vector>
 
 
@@ -134,6 +135,7 @@ BWaveEffect::GetPiece(int32 index, bigtime_t now, wave_piece* piece) const
 	piece->angle = 0;
 	piece->alpha = 1;
 	piece->flying = false;
+	memset(piece->_reserved, 0, sizeof(piece->_reserved));
 
 	bigtime_t leaves = fData->start + fData->interval * index;
 	if (now < leaves)

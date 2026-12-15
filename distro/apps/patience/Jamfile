@@ -22,6 +22,13 @@ local sources =
 	TableView.cpp
 	;
 
+# The card faces (English pattern deck by Dmitry Fomin, CC0 1.0), cut by
+# scripts/generate-patience-cards.py, as the raw resource 1 that CardArt
+# reads. Before Application: it sets RESFILES, which the Application rule
+# reads (as makebootable does); added after, the resource was left out.
+SEARCH on cards.png = $(SUBDIR) ;
+AddFileDataResource Patience : RAWT:1:cards : cards.png ;
+
 Application Patience :
 	$(sources)
 
@@ -35,12 +42,6 @@ Application Patience :
 	:
 	Patience.rdef
 	;
-
-# The card faces (English pattern deck by Dmitry Fomin, CC0 1.0), cut by
-# scripts/generate-patience-cards.py, as the raw resource 1 that CardArt
-# reads.
-SEARCH on cards.png = $(SUBDIR) ;
-AddFileDataResource Patience : RAWT:1:cards : cards.png ;
 
 DoCatalogs Patience :
 	application/x-vnd.R5-Patience

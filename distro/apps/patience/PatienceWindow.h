@@ -57,6 +57,8 @@ private:
 			void				_AskDrawCount(int32 count);
 			void				_SetDrawCount(int32 count);
 
+			void				_NoMoves();
+			int32				_ListWin(char* name, size_t size);
 			void				_ShowBestTimes(bool newEntry);
 			void				_CloseBestTimes();
 			BGameKit::BHighScoreList* _List() const;
