@@ -18,7 +18,7 @@ MESA_VERSION = "26.3.2"
 # (#5444, #5445, #5447). libdrm -2: the Intel front end of I3a and the
 # sync-file calls. libdrm -3: built as a release (-O2, no asserts;
 # GPU performance audit round 1, finding D1).
-MESA_REVISION = "7"
+MESA_REVISION = "8"
 LIBDRM_VERSION = "2.4.134"
 LIBDRM_REVISION = "3"
 LLVM_MAJOR = "23"
