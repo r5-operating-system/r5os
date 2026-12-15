@@ -44,6 +44,8 @@ struct settings {
 	bool	fail;
 	bool	forceTimeout;
 	bool	debug;
+	// #5548: gpu_debug_share
+	bool	debugShare;
 	// M11 step 3b, decision 4: the frame is the back buffer and one
 	// vkCmdCopyBuffer puts it on the scanout. M13 (stick 65): on by
 	// default on a release-supported GPU, otherwise opt-in.
@@ -139,6 +141,8 @@ load_settings(settings& out)
 		"gpu_compositor_timeout", false, false);
 	out.debug = get_driver_boolean_parameter(handle, "gpu_debug", false,
 		false);
+	out.debugShare = get_driver_boolean_parameter(handle, "gpu_debug_share",
+		false, true);
 	// M13 step 3: a test switch for the occlusion culling
 	out.noCull = !get_driver_boolean_parameter(handle, "gpu_compositor_cull",
 		true, true);
@@ -653,6 +657,7 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 	sShared.refCount++;
 	compositor->fHidden = startHidden;
 	compositor->fDebug = sShared.options.debug;
+	compositor->fDebugShare = sShared.options.debugShare;
 	compositor->fForceFail = sShared.options.fail;
 	compositor->fForceTimeout = sShared.options.forceTimeout;
 	compositor->fLavapipeMsaa = sShared.options.lavapipeMsaa;
@@ -930,14 +935,18 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fFenceFd(-1),
 	fShareRetiring(false),
 	fShareRetireNow(0),
-	fShareRetireLater(0),
+	fShareRetireWaited(0),
+	fShareRetireCompose(0),
 	fShareRetireMax(0),
+	fDebugShare(false),
+	fShareReportStart(0),
 	fRetireSem(-1),
 	fRetireThread(-1),
 	fShareNotReady(0),
 	fPacedRetrace(0),
 	fPacedClock(0),
 	fShareSampleCount(0),
+	fShareAsyncCount(0),
 	fLayerLock("compositor layers"),
 	fLayers(NULL),
 	fBackground(0xff000000),
@@ -2178,7 +2187,8 @@ Compositor::_ComposeLoop()
 		// An overtaken image goes back once the GPU is done with it; until
 		// then the thread looks again every refresh period, also without
 		// damage (a hidden window).
-		bigtime_t wait = fDebug ? kReportInterval : B_INFINITE_TIMEOUT;
+		bigtime_t wait = fDebug || fDebugShare
+			? kReportInterval : B_INFINITE_TIMEOUT;
 		// M11 step 4b: an animation composes every refresh period
 		if (fShareRetiring || fAnimationsRunning || fSplashHolding
 			|| fPendingFence) {
@@ -2199,8 +2209,12 @@ Compositor::_ComposeLoop()
 			return;
 		if (fDebug)
 			_Report();
-		else
+		else {
+			// #5548: the shared-view lines with the async scanout on
+			if (fDebugShare)
+				_ReportShare(system_time());
 			_ReadZeroCopySwitch();
+		}
 
 		// app_server ends: no switch, the desktop is going away
 		if (fQuit)
@@ -2578,6 +2592,55 @@ Compositor::_WaitRetrace(bigtime_t next)
 	fRetraceOk = false;
 	log_line("compose paced by the clock: no retrace (%s)", strerror(status));
 	return false;
+}
+
+
+/*!	#5548: the shared-view lines, every kReportInterval, from _Report()
+	(gpu_debug) or alone (gpu_debug_share, which keeps the async scanout:
+	gpu_debug's timestamps and CPU compare wait for every frame). Overtaken
+	images given back by the retire thread on its first look ("at once"),
+	by it after the kernel's fence wait ("after wait", with the longest),
+	or by this thread once per refresh ("by compose"); the presents whose
+	mark had not passed at their frame, per second; what paced the frames;
+	the compose time of frames with a shared view, and how many of them
+	were not waited for (async). Compose thread.
+*/
+void
+Compositor::_ReportShare(bigtime_t now)
+{
+	if (fShareReportStart == 0)
+		fShareReportStart = now;
+	if (now - fShareReportStart < kReportInterval)
+		return;
+	{
+		BAutolock _(fShareLock);
+		bigtime_t seconds = max_c((now - fShareReportStart) / 1000000, 1);
+		log_line("shared overtaken back at once %" B_PRId64 " after wait %"
+			B_PRId64 " (max %" B_PRId64 " us) by compose %" B_PRId64
+			", not ready at a frame %" B_PRId64 " per s", fShareRetireNow,
+			fShareRetireWaited, fShareRetireMax, fShareRetireCompose,
+			fShareNotReady / seconds);
+		fShareRetireNow = 0;
+		fShareRetireWaited = 0;
+		fShareRetireCompose = 0;
+		fShareRetireMax = 0;
+		fShareNotReady = 0;
+	}
+	log_line("compose paced by retrace %" B_PRId64 " clock %" B_PRId64,
+		fPacedRetrace, fPacedClock);
+	fPacedRetrace = 0;
+	fPacedClock = 0;
+	if (fShareSampleCount > 0) {
+		sort_samples(fShareSamples, fShareSampleCount);
+		log_line("compose with shared views median %" B_PRId64 " us p95 %"
+			B_PRId64 " us frames %" B_PRId32 " async %" B_PRId32,
+			fShareSamples[fShareSampleCount / 2],
+			fShareSamples[fShareSampleCount * 95 / 100], fShareSampleCount,
+			fShareAsyncCount);
+		fShareSampleCount = 0;
+		fShareAsyncCount = 0;
+	}
+	fShareReportStart = now;
 }
 
 
@@ -3543,8 +3606,10 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		if (fSampleCount < (int32)(sizeof(fSamples) / sizeof(fSamples[0])))
 			fSamples[fSampleCount++] = took;
 		if (shares.CountItems() > 0 && fShareSampleCount
-				< (int32)(sizeof(fShareSamples) / sizeof(fShareSamples[0])))
+				< (int32)(sizeof(fShareSamples) / sizeof(fShareSamples[0]))) {
 			fShareSamples[fShareSampleCount++] = took;
+			fShareAsyncCount++;
+		}
 		sComposeFrames++;
 		return true;
 	}
@@ -4679,37 +4744,7 @@ Compositor::_Report()
 	log_line("window memory %" B_PRIu64 " MB, of which back buffers %"
 		B_PRIu64 " MB", fWindowBytes / (1024 * 1024),
 		(uint64)atomic_get64((int64*)&fBackBytes) / (1024 * 1024));
-	// #5548: overtaken shared images (presents without v-sync), given back
-	// in the present or later by the retire thread, and the longest later
-	// wait; the presents whose mark had not passed at their frame (per
-	// second); what paced the frames; the compose time with a shared view
-	{
-		BAutolock _(fShareLock);
-		bigtime_t seconds = max_c((now - fReportStart) / 1000000, 1);
-		if (fShareRetireNow > 0 || fShareRetireLater > 0
-			|| fShareNotReady > 0) {
-			log_line("shared overtaken back at once %" B_PRId64 " later %"
-				B_PRId64 " max wait %" B_PRId64 " us, not ready at a frame %"
-				B_PRId64 " per s", fShareRetireNow, fShareRetireLater,
-				fShareRetireMax, fShareNotReady / seconds);
-		}
-		fShareRetireNow = 0;
-		fShareRetireLater = 0;
-		fShareRetireMax = 0;
-		fShareNotReady = 0;
-	}
-	log_line("compose paced by retrace %" B_PRId64 " clock %" B_PRId64,
-		fPacedRetrace, fPacedClock);
-	fPacedRetrace = 0;
-	fPacedClock = 0;
-	if (fShareSampleCount > 0) {
-		sort_samples(fShareSamples, fShareSampleCount);
-		log_line("compose with shared views median %" B_PRId64 " us p95 %"
-			B_PRId64 " us frames %" B_PRId32,
-			fShareSamples[fShareSampleCount / 2],
-			fShareSamples[fShareSampleCount * 95 / 100], fShareSampleCount);
-		fShareSampleCount = 0;
-	}
+	_ReportShare(now);
 
 	fSampleCount = 0;
 	fCpuAtReport = cpu;

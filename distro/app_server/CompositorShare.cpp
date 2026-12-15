@@ -8,8 +8,6 @@
 
 #include "CompositorPrivate.h"
 
-#include <errno.h>
-
 
 //	#pragma mark - direct access (M11 step 5, decision 9)
 
@@ -195,15 +193,16 @@ Compositor::_ReturnSharedImages()
 		Share* share = fShares.ItemAt(i);
 		share->broken = true;
 		// M11 review: app_server ended it, the program still waits.
-		// #5548: an image a slot still reads goes back too: the device is
-		// idle or going (its draining images, given back for good).
+		// #5548: an image a slot still reads goes back to its program too
+		// (it will not be shown again), but its slot bits stay: the device
+		// may still be live (_TurnOff("window memory"), a ladder step
+		// after a failed draw) with a frame in flight that reads it, and
+		// _ShareRetire() frees the buffer only once that slot is done.
 		if (!share->ended || share->giveBack)
 			_ShareGiveBack(share, true);
 		else {
-			for (uint32 n = 0; n < share->count; n++) {
+			for (uint32 n = 0; n < share->count; n++)
 				share->images[n].draining = false;
-				share->images[n].slotReads = 0;
-			}
 		}
 	}
 }
@@ -333,7 +332,9 @@ Compositor::_ShareFree(Share* share)
 	for all. Compose thread at the start of a frame, with fShareLock.
 	#5548, fix 5: a frame that was not waited for may still read the
 	current image; it stays (draining) until that slot's fence, unless
-	now (the device is idle or going).
+	now (_ReturnSharedImages(): it goes back to the program, which is
+	refused its next present, and keeps its slot bits, so the buffer is
+	not freed under a frame in flight).
 */
 void
 Compositor::_ShareGiveBack(Share* share, bool now)
@@ -349,7 +350,6 @@ Compositor::_ShareGiveBack(Share* share, bool now)
 			continue;
 		}
 		image.draining = false;
-		image.slotReads = 0;
 		_ShareGive(share, n);
 	}
 	share->current = -1;
@@ -454,6 +454,32 @@ Compositor::_ShareSlotDone(uint32 slot)
 }
 
 
+/*!	#5548, review of fix 5: a compose slot whose fence has signalled but
+	that no one waited for yet (async scanout waits only when the slot is
+	used again, two frames on). The shared images it read are done with
+	now; without this, app_server held current, draining and pending at
+	once, all three images of a swapchain. The rest of the slot (Skia
+	signals, buffers, compare copies) stays for _FreeComposeSlot(); a
+	second _ShareSlotDone() there finds no bits. In the compose slot
+	(fVulkan stays): the compose thread before it swaps images, and the
+	retire thread.
+*/
+void
+Compositor::_ShareSlotsPoll()
+{
+	CompositorVulkan* vk = fVulkan;
+	if (vk == NULL)
+		return;
+	for (uint32 slot = 0; slot < 2; slot++) {
+		if (!vk->slotInFlight[slot])
+			continue;
+		if (vk->vkWaitForFences(vk->device, 1, &vk->fences[slot], VK_TRUE, 0)
+				== VK_SUCCESS)
+			_ShareSlotDone(slot);
+	}
+}
+
+
 //!	Frees the shares that ended. Compose thread, between frames.
 void
 Compositor::_ShareRetire()
@@ -507,11 +533,12 @@ Compositor::_ShareReady(uint64 sequence)
 	passed: until then the copy into it may still run (review, M11 step
 	3b). Sets fShareRetiring while one still waits, and _next to the
 	lowest mark still waited for (0 for none). The compose thread, or
-	(#5548) a present or the retire thread holding the compose slot,
-	which keeps fVulkan from going meanwhile.
+	(#5548) the retire thread holding the compose slot, which keeps
+	fVulkan from going meanwhile; by says who, for the gpu_debug counts
+	(kRetireByCompose, kRetireAtOnce, kRetireAfterWait).
 */
 void
-Compositor::_ShareRetireDone(bool atPresent, uint64* _next)
+Compositor::_ShareRetireDone(int32 by, uint64* _next)
 {
 	if (_next != NULL)
 		*_next = 0;
@@ -550,11 +577,13 @@ Compositor::_ShareRetireDone(bool atPresent, uint64* _next)
 			}
 			image.retiring = false;
 			_ShareGive(share, n);
-			// gpu_debug (#5548): back in the present, or later
-			if (atPresent)
+			// gpu_debug (#5548): who gave it back
+			if (by == kRetireAtOnce)
 				fShareRetireNow++;
+			else if (by == kRetireByCompose)
+				fShareRetireCompose++;
 			else {
-				fShareRetireLater++;
+				fShareRetireWaited++;
 				if (now - image.retiringSince > fShareRetireMax)
 					fShareRetireMax = now - image.retiringSince;
 			}
@@ -574,11 +603,15 @@ Compositor::_RetireThread(void* data)
 }
 
 
-/*!	#5548, fix 3: woken by SharePresent() when an overtaken image's copy
-	was still running. Waits in the kernel (FENCE_WAIT, the ring's
-	interrupt) for the lowest mark still waited for and gives the image
-	back as soon as it passed, not at the compose thread's next refresh.
-	The compose slot is held only to read the marks (it keeps fVulkan).
+/*!	#5548, fix 3: woken by every SharePresent() that overtook an image.
+	Takes the compose slot (it keeps fVulkan; this thread may wait for it,
+	a present may not), gives back what is ready, then waits in the kernel
+	(FENCE_WAIT, the ring's interrupt) for the lowest mark still waited
+	for and gives the image back as soon as it passed, not at the compose
+	thread's next refresh. One wait of at most kShareRetireSlice: a wait
+	that times out or fails (a lost context, a reset; the kernel logs a
+	timed-out wait) leaves the rest to the compose thread's look once per
+	refresh, as before.
 */
 void
 Compositor::_RetireLoop()
@@ -586,13 +619,15 @@ Compositor::_RetireLoop()
 	while (!fQuit) {
 		if (acquire_sem(fRetireSem) != B_OK)
 			return;
+		int32 by = kRetireAtOnce;
 		while (!fQuit && fShareRetiring) {
 			uint64 next = 0;
 			{
 				BAutolock slot(fComposeSlot);
-				_ShareRetireDone(false, &next);
+				_ShareSlotsPoll();
+				_ShareRetireDone(by, &next);
 			}
-			if (next == 0 || fFenceFd < 0)
+			if (next == 0 || fFenceFd < 0 || by == kRetireAfterWait)
 				break;
 			r5_gpu_fence wait;
 			memset(&wait, 0, sizeof(wait));
@@ -600,12 +635,9 @@ Compositor::_RetireLoop()
 			wait.version = 1;
 			wait.sequence = next;
 			wait.timeout_us = kShareRetireSlice;
-			if (ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) != 0
-				&& errno != B_TIMED_OUT) {
-				// a lost context or a reset: the compose thread looks
-				// once per refresh, as before
+			if (ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) != 0)
 				break;
-			}
+			by = kRetireAfterWait;
 		}
 	}
 }
@@ -619,6 +651,10 @@ Compositor::_RetireLoop()
 void
 Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 {
+	// #5548, review of fix 5: a slot that is done gives its images back
+	// before the swap below, so the old current goes back now and not one
+	// frame later (app_server would hold all three images)
+	_ShareSlotsPoll();
 	BAutolock _(fShareLock);
 	_ShareRetire();
 	for (int32 i = 0; i < fShares.CountItems(); i++) {
@@ -988,10 +1024,10 @@ Compositor::ShareWake(team_id team, int32 viewToken, int32 shareId,
 /*!	A present: the image becomes pending. The compose shows it once its
 	mark has passed. An image that was pending is overtaken and never
 	shown, but the copy into it may still run: it goes back once its mark
-	has passed (_ShareRetireDone). #5548: that is looked at here at once,
+	has passed (_ShareRetireDone). #5548: the retire thread looks at once,
 	so without v-sync a program gets it back now and not at the next
-	refresh; one whose copy still runs goes back from the retire thread
-	as soon as the kernel says its mark passed.
+	refresh, and if its copy still runs, as soon as the kernel says its
+	mark passed. A present never waits for the compose slot (a frame).
 */
 status_t
 Compositor::SharePresent(team_id team, int32 viewToken, int32 shareId,
@@ -1018,15 +1054,10 @@ Compositor::SharePresent(team_id team, int32 viewToken, int32 shareId,
 		damage = share->shape;
 	}
 	Damage(damage);
-	// The compose slot keeps fVulkan (its mark read) from going. Only when
-	// it is free now: a frame in flight looks again as soon as it ends.
-	if (overtook && fComposeSlot.LockWithTimeout(0) == B_OK) {
-		_ShareRetireDone(true);
-		fComposeSlot.Unlock();
-	}
-	if (fShareRetiring) {
-		// the retire thread waits for its mark; without it, the compose
-		// thread looks once per refresh
+	// #5548 review: no try-lock of the compose slot here (a BLocker that
+	// is busy keeps the benaphore count raised); the retire thread takes
+	// it. Without that thread, the compose thread looks once per refresh.
+	if (overtook && fShareRetiring) {
 		if (fRetireThread >= 0)
 			release_sem_etc(fRetireSem, 1, B_DO_NOT_RESCHEDULE);
 		else

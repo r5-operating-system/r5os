@@ -80,6 +80,14 @@ static const bigtime_t kReportInterval = 10000000;
 // mark in slices this long (a timeout logs a GPU dump, so it is long: a
 // copy behind a frame of over a second is a hang, not a game).
 static const uint64 kShareRetireSlice = 1000000;
+// #5548: who gave an overtaken image back (gpu_debug counts):
+// the retire thread on its first look, the retire thread after the
+// kernel's fence wait, or the compose thread on its per-refresh look.
+enum {
+	kRetireByCompose = 0,
+	kRetireAtOnce = 1,
+	kRetireAfterWait = 2
+};
 // M13 step 0: a frame within this time of the one before counts as motion
 // (dragging, scrolling, resizing), and damage within this time of a mouse
 // move counts as its answer.

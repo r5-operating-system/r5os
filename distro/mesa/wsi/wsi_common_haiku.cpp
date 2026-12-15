@@ -310,8 +310,9 @@ static bool gGpuPresentFail;
 /* 13 Dec 2026: "gpu_present_async false" keeps every shared swapchain on
  * the present with a reply (AS_R5_SHARE_PRESENT). */
 static bool gPresentAsync = true;
-/* #5548: gpu_debug, as app_server reads it: the acquire's waits in the
- * syslog every 10 s. */
+/* #5548: gpu_debug or gpu_debug_share (the shared-view lines alone, with
+ * the async scanout on), as app_server reads them: the acquire's waits in
+ * the syslog every 10 s. */
 static bool gDebug;
 static bool gRefused;
 
@@ -349,8 +350,9 @@ r5_read_settings(void)
 			gGpuPresentFail = on;
 		else if (strcmp(key, "gpu_present_async") == 0)
 			gPresentAsync = on;
-		else if (strcmp(key, "gpu_debug") == 0)
-			gDebug = on;
+		else if (strcmp(key, "gpu_debug") == 0
+			|| strcmp(key, "gpu_debug_share") == 0)
+			gDebug = gDebug || on;
 	}
 	fclose(file);
 }

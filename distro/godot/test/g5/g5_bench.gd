@@ -159,7 +159,7 @@ func _at(sorted: Array, q: float) -> float:
 func _report_distribution(sorted: Array, size: Vector2, vsync: bool) -> void:
 	if sorted.is_empty():
 		return
-	var name := "%s %s %dx%d" % [
+	var label := "%s %s %dx%d" % [
 		RenderingServer.get_current_rendering_method(),
 		RenderingServer.get_current_rendering_driver_name(), size.x, size.y]
 	var edges := [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.0, 18.0,
@@ -179,10 +179,10 @@ func _report_distribution(sorted: Array, size: Vector2, vsync: bool) -> void:
 		hist.append("<=%d:%d" % [int(edges[i]), counts[i]])
 	hist.append(">%d:%d" % [int(edges[edges.size() - 1]), counts[edges.size()]])
 	print("godot-g5: frames %s vsync %s min %.2f p5 %.2f p25 %.2f p50 %.2f p75 %.2f p99 %.2f max %.2f hist %s" % [
-		name, "on" if vsync else "off", sorted[0], _at(sorted, 0.05),
+		label, "on" if vsync else "off", sorted[0], _at(sorted, 0.05),
 		_at(sorted, 0.25), _at(sorted, 0.5), _at(sorted, 0.75),
 		_at(sorted, 0.99), sorted[sorted.size() - 1], " ".join(hist)])
 	var first := PackedStringArray()
 	for i in range(min(120, _times.size())):
 		first.append("%.2f" % _times[i])
-	print("godot-g5: frame-times %s ms %s" % [name, ",".join(first)])
+	print("godot-g5: frame-times %s ms %s" % [label, ",".join(first)])
