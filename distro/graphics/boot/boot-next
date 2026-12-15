@@ -161,39 +161,87 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 	exit 0
 fi
 
-# GPU performance round 1, stick 2 (#5567, #5570, #5573): "boot-next p6"
-# starts it, and a radeon_hd settings file with a gpu_p6_boot line
-# continues it. On every start the owner types only "boot-next" (no
-# question); p6-measure starts by itself after Sign in, drives the windows
-# and writes ~/p6/boot<k> (numbers, checks, an alert with the result).
-# Three starts:
-#   1  cold start (boot-next powers off), every GPU switch at its default;
-#      only the marker is written (stick 1's start F)
-#   2  gpu_debug and every P6 switch: #5567, #5570 and the page flip of
-#      #5573 (A2)
-#   3  as 2, but the scanout per screen of #5573 (A3) instead of the page
-#      flip; plug in the second screen before this start
-# After 3 the file goes and boot-next powers off. Every switch not named
-# keeps its default, so the release-supported GPU keeps its ring, kernel
-# stage, interrupt and GART.
-if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$file" ] \
-		&& grep -q '^gpu_p6_boot' "$file"; }; then
-	mkdir -p "$home/p6" "$(dirname "$file")"
-	if [ "$1" = p6 ]; then
-		next=1
-	else
-		cur=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9]\).*/\1/p' "$file" \
-			| head -n 1)
-		case $cur in
-		1) next=2 ;;
-		2) next=3 ;;
-		3) next=done ;;
-		*)
-			echo "FAIL p6: unknown boot '$cur' in $file"
-			exit 1
-			;;
-		esac
+# GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, with
+# #5550 and #5577): one stick for the HP (radeon_hd) and the X1
+# (intel_extreme). "plant-m10-stick.sh p6" plants the first start of both
+# machines; each machine reads only its own driver's file. On every start
+# the owner signs in, opens Terminal and types only "boot-next": it runs
+# p6-measure for the start that runs now (load, numbers, checks in
+# ~/p6/<start>), writes the next start and restarts or powers off by
+# itself. "boot-next p6" starts it on a stick that was not planted.
+#   HP 1   every GPU switch at its default (a cold start, stick 1's F).
+#          After the load, steps by hand: the Bluetooth retest of #5550,
+#          touchpad, touchscreen and sound (#5577); then boot-next again.
+#   HP 2   gpu_debug and every P6 switch, with the page flip (#5573, A2).
+#   HP 3   as 2, with a scanout per screen (#5573, A3) instead of the page
+#          flip; boot-next asks for the second screen first. Then the
+#          file goes and boot-next powers off.
+#   X1 x1a the X1 desktop on ANV, the three core switches of #5578 off.
+#   X1 x1b the same with them on. Both also run VulkanTeapot, GLTeapot and
+#          Godot G5 (as stick 1's A and B); use the touchpad before
+#          boot-next (#5577). Then the file goes.
+# Every switch not named keeps its default, so the release-supported GPU
+# keeps its ring, kernel stage, interrupt and GART.
+if [ -n "${R5_P6_MACHINE:-}" ]; then
+	p6machine=$R5_P6_MACHINE
+elif ls /dev/graphics 2> /dev/null | grep -q intel_extreme; then
+	p6machine=x1
+else
+	p6machine=hp
+fi
+if [ "$p6machine" = x1 ]; then
+	p6file=$(dirname "$file")/intel_extreme
+else
+	p6file=$file
+fi
+if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
+		&& grep -q '^gpu_p6_boot' "$p6file"; }; then
+	mkdir -p "$home/p6" "$(dirname "$p6file")"
+	live=1
+	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
+		live=0
 	fi
+	cur=
+	if [ "$1" != p6 ]; then
+		cur=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9a-z]*\).*/\1/p' \
+			"$p6file" | head -n 1)
+	fi
+	# This start's own work, before the next one is written.
+	if [ -n "$cur" ] && [ "$live" = 1 ]; then
+		if [ "$cur" = 1 ] && [ -f "$home/p6/1/hand-asked" ]; then
+			p6-measure hand "$home/p6/1"
+		elif [ ! -f "$home/p6/$cur/checks.txt" ]; then
+			echo "boot-next: start $cur: the load runs by itself, about"
+			echo "  $( [ "$p6machine" = x1 ] && echo 20 || echo 4) minutes; do not touch the mouse"
+			P6_EXTRA=$( [ "$p6machine" = x1 ] && echo 1 || echo 0 ) \
+				p6-measure run "$cur"
+			tail -n 1 "$home/p6/$cur/checks.txt"
+		fi
+		if [ "$cur" = 1 ] && [ ! -f "$home/p6/1/hand-asked" ]; then
+			touch "$home/p6/1/hand-asked"
+			echo
+			echo "boot-next: steps by hand on this start:"
+			echo "  1. Bluetooth (#5550): pair the DualSense in Settings > Bluetooth."
+			echo "     Turn it off (hold PS about 10 s), then press PS: it must come"
+			echo "     back by itself. Do not Forget it in between."
+			echo "  2. Use the touchpad and the touchscreen for a few minutes."
+			echo "  3. Play a sound (Settings > Sound, or any sound file)."
+			echo "  Then type: boot-next"
+			exit 0
+		fi
+	fi
+	case $p6machine:$cur in
+	hp:) next=1 ;;
+	hp:1) next=2 ;;
+	hp:2) next=3 ;;
+	x1:) next=x1a ;;
+	x1:x1a) next=x1b ;;
+	hp:3|x1:x1b) next=done ;;
+	*)
+		echo "FAIL p6: unknown start '$cur' in $p6file"
+		exit 1
+		;;
+	esac
 	p6on="gpu_debug true
 gpu_rect_compose true
 gpu_lean_barriers true
@@ -202,6 +250,16 @@ gpu_share_wait_us 1000
 gpu_shadow_analytic true
 gpu_glass_images true
 gpu_draw_spare_image true"
+	# the X1 desktop on ANV (boot-next i7), every switch named
+	x1="intel_ring true
+intel_fence true
+intel_kernel true
+gpu_render true
+gpu_present true
+gpu_opengl true
+intel_power true
+gpu_compositor true
+gpu_debug true"
 	case $next in
 	1) lines="gpu_p6_boot 1" ;;
 	2) lines="$p6on
@@ -212,19 +270,28 @@ gpu_p6_boot 2" ;;
 gpu_page_flip false
 gpu_multi_scanout true
 gpu_p6_boot 3" ;;
+	x1a) lines="$x1
+gpu_lock_split false
+gpu_sync_wake_exact false
+gpu_p6_boot x1a" ;;
+	x1b) lines="$x1
+gpu_lock_split true
+gpu_sync_wake_exact true
+gpu_retire_priority 20
+gpu_p6_boot x1b" ;;
 	done) lines= ;;
 	esac
 	if [ -n "$lines" ]; then
-		printf '%s\n' "$lines" | drv_put "$file"
-		# Read the file back: a typo here is a lost boot.
-		if ! printf '%s\n' "$lines" | cmp -s - "$file"; then
-			echo "FAIL p6: $file does not hold the settings of boot $next"
+		printf '%s\n' "$lines" | drv_put "$p6file"
+		# Read the file back: a typo here is a lost start.
+		if ! printf '%s\n' "$lines" | cmp -s - "$p6file"; then
+			echo "FAIL p6: $p6file does not hold the settings of start $next"
 			exit 1
 		fi
 	else
-		drv_rm "$file"
-		if [ -f "$file" ]; then
-			echo "FAIL p6: $file is still there"
+		drv_rm "$p6file"
+		if [ -f "$p6file" ]; then
+			echo "FAIL p6: $p6file is still there"
 			exit 1
 		fi
 	fi
@@ -232,25 +299,35 @@ gpu_p6_boot 3" ;;
 	case $next in
 	1) echo "boot-next: next is p6 start 1 (cold start, every switch at its default)" ;;
 	2) echo "boot-next: next is p6 start 2 (every P6 switch, page flip)" ;;
-	3) echo "boot-next: next is p6 start 3 (every P6 switch, a scanout per screen): plug in the second screen now" ;;
-	done) echo "boot-next: p6 stick done, settings file removed" ;;
+	3) echo "boot-next: next is p6 start 3 (every P6 switch, a scanout per screen)"
+		echo "boot-next: plug in the second screen now" ;;
+	x1a) echo "boot-next: next is p6 start x1a (X1, core switches off)" ;;
+	x1b) echo "boot-next: next is p6 start x1b (X1, core switches on)" ;;
+	done)
+		if [ "$p6machine" = hp ]; then
+			echo "boot-next: HP done; start the X1 from this stick next"
+		else
+			echo "boot-next: stick done: unplug the stick and give it to the lead"
+		fi ;;
 	esac
-	if [ "$next" != done ]; then
-		echo "boot-next: after Sign in, p6-measure runs by itself (about 3 minutes, then an alert)"
-	fi
-	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
-		echo PASS
-		exit 0
+	if [ "$p6machine" = x1 ] && [ "$next" != done ]; then
+		echo "boot-next: after Sign in, use the touchpad for a few minutes, then type boot-next"
 	fi
 	echo PASS
+	if [ "$live" = 0 ]; then
+		exit 0
+	fi
 	sync
-	if [ "$next" = 1 ] || [ "$next" = done ]; then
+	if [ "$next" = 1 ] || { [ "$next" = done ] && [ "$p6machine" = hp ]; }; then
 		echo "boot-next: powering off in 10 s; then press the power button"
 		sleep 10
 		if ! shutdown; then
 			echo "FAIL shutdown did not start"
 			exit 1
 		fi
+		exit 0
+	fi
+	if [ "$next" = done ]; then
 		exit 0
 	fi
 	echo "boot-next: restarting in 10 s"

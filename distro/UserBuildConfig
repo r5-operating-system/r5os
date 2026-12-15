@@ -128,13 +128,6 @@ switch $(HAIKU_BUILD_PROFILE) {
 		r5BootJobs = $(r5BootJobs:G=r5-boot-tool) ;
 		SEARCH on $(r5BootJobs) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
 		AddFilesToHaikuImage system non-packaged data launch : $(r5BootJobs) ;
-		# GPU performance round 1, P6 stick: p6-measure after Sign in
-		# (boot-next p6); the user session reads non-packaged/data/user_launch
-		local r5BootUserJobs = p6-measure.launch ;
-		r5BootUserJobs = $(r5BootUserJobs:G=r5-boot-tool) ;
-		SEARCH on $(r5BootUserJobs) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
-		AddFilesToHaikuImage system non-packaged data user_launch
-			: $(r5BootUserJobs) ;
 
 		# The installer's "next to Windows" checks as a command, for the
 		# guest test (scripts/installer-next-to-guest.sh). It only reads.

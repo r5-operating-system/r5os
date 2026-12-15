@@ -2,36 +2,42 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 #
-# GPU performance round 1, P6 stick (#5567, #5570): the load and the checks
-# of one boot, with no hand on the machine. The launch job p6-measure.launch
-# starts it after Sign in; it does something only when the radeon_hd
-# settings have the marker gpu_p6_boot <k> that "boot-next p6" writes.
+# GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, with #5550
+# and #5577): the load and the checks of one start. boot-next runs it on
+# every start of "boot-next p6" (the HP's 1, 2, 3 and the X1's x1a, x1b);
+# the owner types only boot-next.
 #
-# Four motions of 30 s each, driven with hey (no mouse): the Tracker window
-# moved around the whole screen, over and under the Deskbar (shadows and
-# glass), the Terminal's output scrolling, the window resized at its lower
-# right corner, and resized from the left (the origin moves every step:
-# the spare image of #5570). Then the numbers of m13-measure (frame
-# interval and compose and draw medians per motion) and the P6 checks of
-# this boot: which switches app_server read, and that their counters
-# moved. Files: ~/p6/boot<k>/ (scenario.txt, syslog.txt, numbers.txt,
-# checks.txt). scripts/read-stick-logs.py copies ~/p6.
+# The load: four motions of 30 s each, driven with hey (no mouse): the
+# Tracker window moved around the whole screen, over and under the Deskbar
+# (shadows and glass), a Terminal's output scrolling, the window resized
+# at its lower right corner, and resized from the left (the origin moves
+# every step: the spare image of #5570). With P6_EXTRA=1 (the X1) also
+# VulkanTeapot, GLTeapot and Godot G5, as stick 1's starts A and B. Then
+# the numbers of m13-measure (frame interval, compose and draw medians per
+# motion) and the checks of this start: which switches app_server read,
+# that their counters moved, the touch devices of #5577 and no I2C
+# timeout. Files: ~/p6/<start>/ (settings, scenario.txt, syslog.txt,
+# numbers.txt, checks.txt, and for the X1 the program outputs).
+# scripts/read-stick-logs.py copies ~/p6.
 #
-#   p6-measure               the run (only with the marker)
-#   p6-measure checks <dir>  only the checks, from <dir>/syslog.txt and the
-#                            boot in <dir>/radeon_hd; runs on Linux too
+#   p6-measure run <start>   the load and the checks
+#   p6-measure checks <dir>  only the checks, from <dir>/syslog.txt and
+#                            <dir>/settings; runs on Linux too
+#   p6-measure hand <dir>    after the steps by hand of start 1: the
+#                            Bluetooth retest of #5550 and the I2C lines
+#                            again, in <dir>/hand.txt
 #
 # In QEMU (Lavapipe) a check of a hardware path is a note, not a failure.
-# Boot 1 is a cold start with every switch at its default (no gpu_debug,
-# so numbers.txt is mostly empty); boots 2 and 3 have every P6 switch.
-# QEMU guest test of boot 2: "BOOT_NEXT_YES=0 boot-next p6", then
-# "BOOT_NEXT_YES=0 boot-next", restart, Sign in, wait about 3 minutes for
-# the alert, then read ~/p6/boot2/checks.txt.
+# Start 1 is a cold start with every switch at its default (no gpu_debug,
+# so numbers.txt is mostly empty).
+# QEMU guest test of start 2: "BOOT_NEXT_YES=0 boot-next p6", then
+# "BOOT_NEXT_YES=0 boot-next", restart, Sign in, then
+# "p6-measure run 2" and read ~/p6/2/checks.txt.
 
 checks() {
 	dir=$1
-	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9]\).*/\1/p' \
-		"$dir/radeon_hd" 2> /dev/null | head -n 1)
+	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9a-z]*\).*/\1/p' \
+		"$dir/settings" 2> /dev/null | head -n 1)
 	log=$dir/syslog.txt
 	fail=0
 	ok() {
@@ -61,133 +67,226 @@ checks() {
 		echo "FAIL no syslog.txt or no gpu_p6_boot in $dir"
 		return 1
 	fi
-	echo "p6 boot $boot"
+	echo "p6 start $boot"
 	lavapipe=0
 	if has 'gpu compositor on lavapipe'; then
 		lavapipe=1
 		echo "INFO the compositor ran on Lavapipe: the hardware paths of A4, A6 and A7 are not used"
 	fi
-	if [ "$boot" -ge 2 ]; then
-		if has 'perf round 1 rect_compose 1 lean_barriers 1 draw_two_runs 1 share_wait_us 1000'
-		then
-			ok "#5567 switches read"
+	case $boot in
+	1|2|3)
+		if [ "$boot" -ge 2 ]; then
+			if has 'perf round 1 rect_compose 1 lean_barriers 1 draw_two_runs 1 share_wait_us 1000'
+			then
+				ok "#5567 switches read"
+			else
+				bad "#5567 switches not read (no 'perf round 1 rect_compose 1 ...' line)"
+			fi
+			if has 'per frame (rect 1 lean 1)'; then
+				ok "rect compose and lean barriers in the compose report"
+			else
+				badhw "no compose report with (rect 1 lean 1)"
+			fi
+			n=$(most 'layer barriers [0-9]* skipped')
+			echo "INFO layer barriers skipped per frame (largest) $n"
+			n=$(most 'runs overlapped')
+			[ "$n" -gt 0 ] && ok "draw runs overlapped $n" \
+				|| echo "INFO no draw run overlapped (a light load may never need two)"
+			n=$(most 'share wait landed')
+			echo "INFO share wait landed (largest 10 s count) $n"
 		else
-			bad "#5567 switches not read (no 'perf round 1 rect_compose 1 ...' line)"
+			if has 'perf round 1 rect_compose 1\|lean_barriers 1\|draw_two_runs 1'; then
+				bad "a #5567 switch is on in boot 1"
+			else
+				ok "#5567 switches off"
+			fi
 		fi
-		if has 'per frame (rect 1 lean 1)'; then
-			ok "rect compose and lean barriers in the compose report"
+		if [ "$boot" -ge 2 ]; then
+			for s in 'compose shadow analytic (setting)' \
+					'compose glass images (setting)' \
+					'gpu draw spare images (setting)'; do
+				has "$s" && ok "read: $s" || bad "not read: $s"
+			done
+			n=$(most 'compose shadows analytic')
+			[ "$n" -gt 0 ] && ok "analytic shadows $n" \
+				|| badhw "no analytic shadow drawn"
+			n=$(most 'compose glass blur rects [0-9]* batches')
+			[ "$n" -gt 0 ] && ok "glass blur batches $n" \
+				|| echo "INFO no glass blur batch (no glass window was over a change)"
+			n=$(most 'batches [0-9]* (images')
+			[ "$n" -gt 0 ] && ok "glass blur levels as images $n" \
+				|| echo "INFO glass blur levels in buffers (Lavapipe or no glass)"
+			if has 'glass images skipped: no image memory'; then
+				bad "glass images skipped: no image memory"
+			fi
+			n=$(most 'draw images new [0-9]* in place [0-9]* spare')
+			[ "$n" -gt 0 ] && ok "spare images used $n" \
+				|| badhw "no spare image used while resizing from the left"
 		else
-			badhw "no compose report with (rect 1 lean 1)"
+			if has '(setting)' && grep '(setting)' "$log" \
+					| grep -q 'shadow analytic\|glass images\|spare images'; then
+				bad "a #5570 switch is on in boot 1"
+			else
+				ok "#5570 switches off"
+			fi
 		fi
-		n=$(most 'layer barriers [0-9]* skipped')
-		echo "INFO layer barriers skipped per frame (largest) $n"
-		n=$(most 'runs overlapped')
-		[ "$n" -gt 0 ] && ok "draw runs overlapped $n" \
-			|| echo "INFO no draw run overlapped (a light load may never need two)"
-		n=$(most 'share wait landed')
-		echo "INFO share wait landed (largest 10 s count) $n"
-	else
-		if has 'perf round 1 rect_compose 1\|lean_barriers 1\|draw_two_runs 1'; then
-			bad "a #5567 switch is on in boot 1"
+		if [ "$boot" = 2 ]; then
+			has 'page flip on:' && ok "page flip on" || badhw "no 'page flip on:' line"
+			# "page flip off: scanout freed" is a mode or screen change, set up
+			# again after it; "software cursor" is a deliberate stop
+			grep 'page flip off:' "$log" | grep -v 'page flip off: scanout freed' \
+				| grep -v 'software cursor' | while read -r l; do
+				echo "FAIL page flip stopped: ${l#*page flip off: }"
+			done
+			if grep 'page flip off:' "$log" | grep -v 'scanout freed' \
+					| grep -qv 'software cursor'; then
+				fail=1
+			fi
+			if grep -q 'page flip off:.*software cursor' "$log"; then
+				echo "INFO page flip stopped for the software cursor"
+			fi
+			last=$(grep 'page flip on:\|page flip off:' "$log" | tail -n 1)
+			case $last in
+			*'page flip off:'*) bad "the page flip is off at the end: ${last#*page flip off: }" ;;
+			esac
+			grep -q 'scanout buffer .*refused' "$log" \
+				&& bad "a scanout buffer was refused" || true
+			n=$(most 'page flip: 10 s flips')
+			[ "$n" -gt 0 ] && ok "page flips $n in a 10 s window" \
+				|| badhw "no page flip counted"
+			echo "INFO late flips (largest 10 s count) $(most ') late')"
+		fi
+		if [ "$boot" = 3 ]; then
+			if has 'scanout through vulkan on 2 screens off:'; then
+				bad "scanout on 2 screens off: $(sed -n 's/.*scanout through vulkan on 2 screens off: //p' "$log" | tail -n 1)"
+			elif has 'scanout through vulkan on 2 screens, desktop'; then
+				ok "scanout through Vulkan on 2 screens"
+			else
+				badhw "no 'scanout through vulkan on 2 screens' (second screen plugged in?)"
+			fi
+		fi
+	;;
+	x1a|x1b)
+		# #5578: the three core switches; their effect is in the kernel's
+		# 10 s lines, which the lead compares between x1a and x1b
+		if [ "$boot" = x1b ]; then
+			grep -q '^gpu_lock_split true' "$dir/settings" \
+				&& ok "core switches on" || bad "core switches not on"
 		else
-			ok "#5567 switches off"
+			grep -q '^gpu_lock_split false' "$dir/settings" \
+				&& ok "core switches off" || bad "core switches not off"
 		fi
-	fi
-	if [ "$boot" -ge 2 ]; then
-		for s in 'compose shadow analytic (setting)' \
-				'compose glass images (setting)' \
-				'gpu draw spare images (setting)'; do
-			has "$s" && ok "read: $s" || bad "not read: $s"
+		n=$(grep -c '10 s gpu lock' "$log")
+		[ "$n" -gt 0 ] && ok "$n kernel '10 s gpu lock' lines" \
+			|| badhw "no kernel '10 s gpu lock' line"
+		has 'gpu compositor on' && ok "compositor: $(sed -n 's/.*gpu compositor on //p' "$log" | head -n 1)" \
+			|| bad "no 'gpu compositor on' line"
+		;;
+	esac
+	# #5577: the I2C engine and the touch devices
+	if [ "$boot" = x1a ] || [ "$boot" = x1b ]; then
+		for l in '06cb:cd8c: reset acknowledged' \
+				'input ready: using \\_SB.PCI0.GPI0 pin 100' \
+				'06cb:cd8c at 0x20: 1 handlers'; do
+			has "$l" && ok "i2c: $l" || badhw "i2c: no '$l'"
 		done
-		n=$(most 'compose shadows analytic')
-		[ "$n" -gt 0 ] && ok "analytic shadows $n" \
-			|| badhw "no analytic shadow drawn"
-		n=$(most 'compose glass blur rects [0-9]* batches')
-		[ "$n" -gt 0 ] && ok "glass blur batches $n" \
-			|| echo "INFO no glass blur batch (no glass window was over a change)"
-		n=$(most 'batches [0-9]* (images')
-		[ "$n" -gt 0 ] && ok "glass blur levels as images $n" \
-			|| echo "INFO glass blur levels in buffers (Lavapipe or no glass)"
-		if has 'glass images skipped: no image memory'; then
-			bad "glass images skipped: no image memory"
-		fi
-		n=$(most 'draw images new [0-9]* in place [0-9]* spare')
-		[ "$n" -gt 0 ] && ok "spare images used $n" \
-			|| badhw "no spare image used while resizing from the left"
 	else
-		if has '(setting)' && grep '(setting)' "$log" \
-				| grep -q 'shadow analytic\|glass images\|spare images'; then
-			bad "a #5570 switch is on in boot 1"
-		else
-			ok "#5570 switches off"
-		fi
-	fi
-	if [ "$boot" = 2 ]; then
-		has 'page flip on:' && ok "page flip on" || badhw "no 'page flip on:' line"
-		# "page flip off: scanout freed" is a mode or screen change, set up
-		# again after it; "software cursor" is a deliberate stop
-		grep 'page flip off:' "$log" | grep -v 'page flip off: scanout freed' \
-			| grep -v 'software cursor' | while read -r l; do
-			echo "FAIL page flip stopped: ${l#*page flip off: }"
+		for l in '04f3:2f96: reset acknowledged' \
+				'06cb:ce7d: reset acknowledged' \
+				'04f3:2f96 at 0x01: 4 handlers' \
+				'06cb:ce7d at 0x20: 1 handlers'; do
+			has "$l" && ok "i2c: $l" || badhw "i2c: no '$l'"
 		done
-		if grep 'page flip off:' "$log" | grep -v 'scanout freed' \
-				| grep -qv 'software cursor'; then
-			fail=1
-		fi
-		if grep -q 'page flip off:.*software cursor' "$log"; then
-			echo "INFO page flip stopped for the software cursor"
-		fi
-		last=$(grep 'page flip on:\|page flip off:' "$log" | tail -n 1)
-		case $last in
-		*'page flip off:'*) bad "the page flip is off at the end: ${last#*page flip off: }" ;;
-		esac
-		grep -q 'scanout buffer .*refused' "$log" \
-			&& bad "a scanout buffer was refused" || true
-		n=$(most 'page flip: 10 s flips')
-		[ "$n" -gt 0 ] && ok "page flips $n in a 10 s window" \
-			|| badhw "no page flip counted"
-		echo "INFO late flips (largest 10 s count) $(most ') late')"
 	fi
-	if [ "$boot" = 3 ]; then
-		if has 'scanout through vulkan on 2 screens off:'; then
-			bad "scanout on 2 screens off: $(sed -n 's/.*scanout through vulkan on 2 screens off: //p' "$log" | tail -n 1)"
-		elif has 'scanout through vulkan on 2 screens, desktop'; then
-			ok "scanout through Vulkan on 2 screens"
-		else
-			badhw "no 'scanout through vulkan on 2 screens' (second screen plugged in?)"
-		fi
-	fi
+	for l in 'controller timed out' 'failed to fetch HID report' \
+			'failed to reset the device' 'nothing answers at this address' \
+			'timeout in disabling adapter' 'device did not ack reset'; do
+		n=$(grep -c "$l" "$log")
+		[ "$n" -eq 0 ] || bad "i2c: $n lines '$l'"
+	done
 	n=$(grep -ci 'gpu hang\|gpu reset\|ring timeout' "$log")
 	[ "$n" -eq 0 ] && ok "no GPU hang or reset" \
 		|| bad "$n GPU hang or reset lines"
-	[ "$fail" = 0 ] && echo "p6 boot $boot: PASS" || echo "p6 boot $boot: FAIL"
+	[ "$fail" = 0 ] && echo "p6 start $boot: PASS" || echo "p6 start $boot: FAIL"
 	return $fail
 }
 
+# This start's syslog: from the last boot loader line, over a rotation.
+this_boot() {
+	syslog=$(finddir B_SYSTEM_LOG_DIRECTORY 2> /dev/null \
+		|| echo /boot/system/var/log)/syslog
+	{ cat "$syslog.1" 2> /dev/null; cat "$syslog"; } | awk '
+		/Welcome to the Haiku boot loader/ { n = 0 }
+		{ line[++n] = $0 }
+		END { for (i = 1; i <= n; i++) print line[i] }
+	'
+}
+
+hand() {
+	dir=$1
+	this_boot > "$dir/syslog-hand.txt"
+	log=$dir/syslog-hand.txt
+	{
+		fail=0
+		if grep -q 'link key request (paired before)' "$log"; then
+			echo "PASS bluetooth: link key request (paired before)"
+		else
+			echo "FAIL bluetooth: no 'link key request (paired before)' (the DualSense did not come back)"
+			fail=1
+		fi
+		grep 'link key request\|connection request from\|scan enable\|link down\|connection up' \
+			"$log" | tail -n 20 | sed 's/^/INFO /'
+		for l in 'controller timed out' 'failed to fetch HID report'; do
+			n=$(grep -c "$l" "$log")
+			if [ "$n" -gt 0 ]; then
+				echo "FAIL i2c after the touch use: $n lines '$l'"
+				fail=1
+			fi
+		done
+		echo "INFO sound: by ear, the owner says"
+		[ "$fail" = 0 ] && echo "p6 start 1 by hand: PASS" \
+			|| echo "p6 start 1 by hand: FAIL"
+	} > "$dir/hand.txt"
+	cat "$dir/hand.txt"
+}
+
 here=$(dirname "$0")
-if [ "${1:-}" = checks ]; then
+case ${1:-} in
+checks)
 	checks "${2:-.}"
 	exit $?
-fi
+	;;
+hand)
+	hand "${2:-.}"
+	exit 0
+	;;
+run)
+	start=${2:-}
+	;;
+*)
+	echo "usage: p6-measure run <start> | checks <dir> | hand <dir>"
+	exit 1
+	;;
+esac
+[ -n "$start" ] || { echo "p6-measure: FAIL no start"; exit 1; }
 
 home=${R5_HOME:-$(finddir B_USER_DIRECTORY 2> /dev/null || echo "$HOME")}
-radeon=${R5_SYSTEM_SETTINGS:-$(finddir B_SYSTEM_SETTINGS_DIRECTORY \
-	2> /dev/null || echo /boot/system/settings)/kernel/drivers/radeon_hd}
-boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9]\).*/\1/p' "$radeon" \
-	2> /dev/null | head -n 1)
-[ -n "$boot" ] || exit 0
-dir=$home/p6/boot$boot
-# one run per boot: a second Sign in does not measure again
-[ -f "$dir/checks.txt" ] && exit 0
+drivers=$(finddir B_SYSTEM_SETTINGS_DIRECTORY 2> /dev/null \
+	|| echo /boot/system/settings)/kernel/drivers
+dir=$home/p6/$start
 mkdir -p "$dir"
 log=$dir/scenario.txt
 : > "$log"
-cp "$radeon" "$dir/radeon_hd"
+for f in radeon_hd intel_extreme; do
+	if grep -q "^gpu_p6_boot $start\$" "$drivers/$f" 2> /dev/null; then
+		cp "$drivers/$f" "$dir/settings"
+	fi
+done
 syslog=$(finddir B_SYSTEM_LOG_DIRECTORY)/syslog
 
 say() {
 	echo "p6-measure: $1" > /dev/dprintf 2> /dev/null
-	echo "p6-measure: $1 $(date +%T)" >> "$dir/progress.txt"
+	echo "p6-measure: $1 $(date +%T)"
 }
 mark() {
 	echo "$1 $2 $(date '+%Y-%m-%d %H:%M:%S')" >> "$log"
@@ -259,7 +358,7 @@ resizeleft() {
 	done
 }
 
-say "start boot $boot"
+say "start $start"
 # The drawing warms up after Sign in; its numbers are not the motion's.
 # Wait for the warm-up line, at most 120 s, then for the desktop to settle.
 n=0
@@ -269,6 +368,13 @@ while [ "$n" -lt 120 ] \
 	n=$((n + 2))
 done
 sleep 10
+
+if [ "${P6_EXTRA:-0}" = 1 ]; then
+	say "VulkanTeapot, 10 s"
+	timeout 60 VulkanTeapot --window --seconds 10 > "$dir/vulkanteapot.txt" 2>&1
+	say "GLTeapot window test"
+	timeout 180 r5-wsi-window-test.sh GLTeapot > "$dir/glteapot.txt" 2>&1
+fi
 
 open /boot/system/apps
 /boot/system/apps/Terminal /bin/sh -c \
@@ -286,19 +392,23 @@ motion scroll idle
 motion resize resize
 motion resizeleft resizeleft
 kill "$term" 2> /dev/null
-frame 60 80 460 380
+hey Tracker quit Window apps > /dev/null 2>&1
+
+if [ "${P6_EXTRA:-0}" = 1 ]; then
+	g5=$home/godot/g5/run-g5.sh
+	if [ -f "$g5" ]; then
+		say "Godot G5 bench"
+		OUT=$dir/g5 KEEP=$dir/g5/shots timeout 900 sh "$g5" > "$dir/g5.txt" 2>&1
+	else
+		say "no $g5 on this stick, the G5 bench is left out"
+	fi
+	say "60 s of idle desktop"
+	sleep 60
+fi
 
 sleep 12
-# this boot's syslog: from the last boot loader line, over a rotation
-{ cat "$syslog.1" 2> /dev/null; cat "$syslog"; } | awk '
-	/Welcome to the Haiku boot loader/ { n = 0 }
-	{ line[++n] = $0 }
-	END { for (i = 1; i <= n; i++) print line[i] }
-' > "$dir/syslog.txt"
+this_boot > "$dir/syslog.txt"
 "$here/m13-measure" numbers "$dir" > "$dir/numbers.txt" 2>&1
 checks "$dir" > "$dir/checks.txt" 2>&1
 sync
 say "done: $(tail -n 1 "$dir/checks.txt")"
-# Tell the person: the run is over, and how it went.
-alert --info "P6 measurement done: $(tail -n 1 "$dir/checks.txt"). Run boot-next for the next boot." OK \
-	> /dev/null 2>&1 &

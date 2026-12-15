@@ -14,6 +14,10 @@
 # "plant-m10-stick.sh perf1" plants boot A of the GPU performance round 1
 # stick instead (docs/design/GPU-ROUND1-STICK1.md): gpu_debug true and the
 # marker r5_perf1_boot A, so a plain boot-next goes on with boot B.
+# "plant-m10-stick.sh p6" plants stick 2 of that round (boot-next, "GPU
+# performance round 1, stick 2"): the HP's start 1 in radeon_hd (only the
+# marker, every switch at its default) and the X1's start x1a in
+# intel_extreme; each machine reads only its own driver's file.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
@@ -26,9 +30,16 @@ GIT="/mnt/c/Program Files/Git/bin/git.exe"
 WINROOT=$(wslpath -w "$ROOT")
 case ${1:-} in
 perf1) printf 'gpu_debug true\nr5_perf1_boot A\n' > "$STAGE/radeon_hd" ;;
+p6)
+	printf 'gpu_p6_boot 1\n' > "$STAGE/radeon_hd"
+	printf '%s\n' intel_ring\ true intel_fence\ true intel_kernel\ true \
+		gpu_render\ true gpu_present\ true gpu_opengl\ true intel_power\ true \
+		gpu_compositor\ true gpu_debug\ true gpu_lock_split\ false \
+		gpu_sync_wake_exact\ false gpu_p6_boot\ x1a > "$STAGE/intel_extreme"
+	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none or perf1)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1 or p6)" >&2
 	exit 1
 	;;
 esac
@@ -50,9 +61,18 @@ cp :$STAGE/radeon_hd myfs/system/settings/kernel/drivers/radeon_hd
 cp :$STAGE/kernel myfs/system/settings/kernel/drivers/kernel
 quit
 EOT
+names="radeon_hd kernel"
+if [ -f "$STAGE/intel_extreme" ]; then
+	"$BFS" --start-offset 6291456 "$IMG" <<EOT
+rm myfs/system/settings/kernel/drivers/intel_extreme
+cp :$STAGE/intel_extreme myfs/system/settings/kernel/drivers/intel_extreme
+quit
+EOT
+	names="$names intel_extreme"
+fi
 # bfs_shell has no "put" (the old lines failed and still printed planted):
 # read both files back and stop when they differ.
-for name in radeon_hd kernel; do
+for name in $names; do
 	got=$("$BFS" --start-offset 6291456 "$IMG" <<EOT 2>/dev/null
 cat myfs/system/settings/kernel/drivers/$name
 quit

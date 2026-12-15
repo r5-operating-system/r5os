@@ -482,6 +482,66 @@ def check_perf1_boots(commit: str) -> None:
     print("perf1 start F: Bluetooth steps, then stick done")
 
 
+# GPU performance round 1, stick 2 (boot-next, "GPU performance round 1,
+# stick 2"): what "plant-m10-stick.sh p6" plants, and the starts boot-next
+# writes after it on each machine.
+P6_X1 = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
+         "gpu_present true", "gpu_opengl true", "intel_power true",
+         "gpu_compositor true", "gpu_debug true"]
+P6_ON = ["gpu_debug true", "gpu_rect_compose true", "gpu_lean_barriers true",
+         "gpu_draw_two_runs true", "gpu_share_wait_us 1000", "gpu_shadow_analytic true",
+         "gpu_glass_images true", "gpu_draw_spare_image true"]
+P6_PLANT = {"hp": ["gpu_p6_boot 1"],
+            "x1": P6_X1 + ["gpu_lock_split false", "gpu_sync_wake_exact false",
+                           "gpu_p6_boot x1a"]}
+P6_STARTS = {
+    "hp": [P6_ON + ["gpu_page_flip true", "gpu_multi_scanout false", "gpu_p6_boot 2"],
+           P6_ON + ["gpu_page_flip false", "gpu_multi_scanout true", "gpu_p6_boot 3"],
+           None],
+    "x1": [P6_X1 + ["gpu_lock_split true", "gpu_sync_wake_exact true",
+                    "gpu_retire_priority 20", "gpu_p6_boot x1b"],
+           None],
+}
+
+
+def check_p6_boots(commit: str) -> None:
+    """The p6 starts from the planted files, on the HP and on the X1."""
+    stage = ROOT / "generated" / "_pre-stick-p6"
+    stage.mkdir(parents=True, exist_ok=True)
+    data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
+    (stage / "boot-next").write_bytes(data)
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    if "gpu_p6_boot 1" not in plant or "gpu_p6_boot\\ x1a" not in plant:
+        die("plant-m10-stick.sh p6 does not plant the starts 1 and x1a")
+    for machine, starts in P6_STARTS.items():
+        name = "intel_extreme" if machine == "x1" else "radeon_hd"
+        script = ["#!/bin/sh", "set -u", f"T=/tmp/r5-pre-stick-p6-{machine}", "rm -rf $T",
+                  "mkdir -p $T/home $T/us/kernel/drivers",
+                  f"export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_P6_MACHINE={machine}",
+                  "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+                  "printf '" + "\\n".join(P6_PLANT[machine]) + "\\n' > "
+                  f"$T/us/kernel/drivers/{name}"]
+        for i in range(len(starts)):
+            script.append(f'sh "$D/boot-next" > /dev/null || echo "step {i} boot-next failed"')
+            script.append(f'echo "== step {i}"')
+            script.append(f"cat $T/us/kernel/drivers/{name} 2>/dev/null || echo '(none)'")
+        run = stage / f"run-{machine}.sh"
+        run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+        path = wsl(f"wslpath -u '{run}'").strip()
+        out = wsl(f"sh '{path}'")
+        blocks = out.split("== step ")[1:]
+        if len(blocks) != len(starts) or "failed" in out:
+            die(f"p6 boot-next sandbox ({machine}): {out}")
+        for i, (block, want) in enumerate(zip(blocks, starts)):
+            got = [line for line in block.strip().splitlines()[1:] if line]
+            if want is None:
+                if got != ["(none)"]:
+                    die(f"p6 {machine}: after the last start a settings file stays: {got}")
+            elif got != want:
+                die(f"p6 {machine} step {i}: boot-next wrote {got}, want {want}")
+        print(f"p6 {machine} starts ok")
+
+
 def check_r3_boots(commit: str) -> None:
     """Round 3 from the planted file: boot-next saves twice (5625U, then a
     second computer), keeps the file as it is and restarts nothing."""
@@ -923,6 +983,7 @@ def main() -> int:
     check_m13f_boots(commit)
     check_r3_boots(commit)
     check_perf1_boots(commit)
+    check_p6_boots(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")
