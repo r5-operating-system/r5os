@@ -281,7 +281,7 @@ r5_display_scanout_position(struct r5_display *display, uint32_t connector,
 
 
 int
-r5_display_flip_pending(struct r5_display *display, uint32_t connector)
+r5_display_flip_pending(struct r5_display* display, uint32_t connector)
 {
 	if (display == NULL || display->engine->flip_pending == NULL)
 		return -1;

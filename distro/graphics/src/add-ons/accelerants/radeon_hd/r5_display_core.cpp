@@ -815,7 +815,7 @@ flip_screen(uint32 index, uint32* connector, uint64* ownAddress,
 		*connector = sMain.connector;
 		*ownAddress = sMainOwnAddress;
 		*logged = &sMainFlipLogged;
-		return &sMain.buffer;
+		return &(sMain.buffer);
 	}
 	if (index >= sOutputCount || !sOutputs[index].connected
 		|| !sOutputs[index].active)
@@ -823,7 +823,7 @@ flip_screen(uint32 index, uint32* connector, uint64* ownAddress,
 	*connector = sOutputs[index].connector;
 	*ownAddress = sOutputs[index].ownAddress;
 	*logged = &sOutputs[index].flipLogged;
-	return &sOutputs[index].buffer;
+	return &(sOutputs[index].buffer);
 }
 
 

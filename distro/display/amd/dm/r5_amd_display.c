@@ -609,15 +609,15 @@ r5_amd_close(void *engine)
  * address asked for. Register reads only.
  */
 static int
-r5_amd_flip_pending(void *engine, uint32_t connector)
+r5_amd_flip_pending(void* engine, uint32_t connector)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	r5_amd_current = amd;
 	if (connector >= R5_AMD_MAX_LINKS || amd->plane[connector] == NULL)
 		return -1;
 	union dc_plane_status_update_flags flags = {0};
 	flags.bits.address = 1;
-	const struct dc_plane_status *status
+	const struct dc_plane_status* status
 		= dc_plane_get_status(amd->plane[connector], flags);
 	if (status == NULL)
 		return -1;
