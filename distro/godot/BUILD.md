@@ -10,6 +10,8 @@ R5's Godot is built from the public fork [godot-r5](https://github.com/r5-operat
 | `godot-r5.ref` | The godot-r5 URL and the commit R5 builds. |
 | `test/g0/` | The step G0 test: a GDScript-only project (`g0_test.gd`) and the guest script `run-g0.sh`. |
 | `test/g1/` | The step G1 test: a 2D scene, the Forward+ 3D scene, a pixel check for their frames, the window test, and the guest script `run-g1.sh`. |
+| `test/e0/` | The step E0 test of the editor (`docs/design/GODOT-EDITOR.md`): a project with a PNG, an SVG, a glTF and a WAV, and the guest script `run-e0.sh`. |
+| `test/e1/` | The step E1 test: a game that opens its own windows, a popup and a dialog, and checks the system calls the editor uses; the guest script `run-e1.sh` also starts the project manager and the editor. |
 
 ## Build
 
@@ -150,3 +152,76 @@ Dodge the Creeps, on its own renderer (Compatibility, OpenGL from step G5): `~/g
 - `game over seen` within 60 seconds (screendump `g6-dodge-game-over.png`) is reported but not required, because the mobs are random.
 
 Each run ends with `godot-g6: <game> done ok` and `godot-g6: <game> exit 0`. When Godot ends another way, `run-g6.sh` prints the end of its output as `godot-g6: <game> log ...` lines.
+
+## Step E0 test (QEMU, on the desktop)
+
+Build the editor and the debug template (`GODOT_TARGET=editor scripts/build-godot.sh`, then the script again without `GODOT_TARGET`); `scons took ... s` and the file size at the end go into the changelog. Copy `$GODOT_SRC/out` into the guest's home as before and run `~/godot/e0/run-e0.sh` in a Terminal. Its `godot-e0:` lines go to `/dev/dprintf`. It works on a copy of `e0/project`, a project with a PNG, an SVG, a glTF and a WAV:
+
+1. `godot.r5.editor.x86_64 --headless --import` imports the four files and exits 0; the `.godot/imported` file of each must exist.
+2. `--headless --export-pack "Linux"` writes `e0.pck` (a pack needs no export template).
+3. The template runs the pack (`--main-pack`): `main.gd` loads the four files and checks the PNG's and SVG's size and colours, the glTF's triangle (3 vertices) and the WAV's length (0.25 s).
+4. Thread stacks: a copy of the template named `e0game` starts a Godot `Thread`, and `listarea` shows its stack area while it runs (a new pthread is named "<program file> pthread", and Haiku cuts the area name `<thread>_<id>_stack` at 31 characters, so with the template's long file name the `_stack` falls off); at least one must be 1 MiB or more (Haiku's default is 256 KiB). The main thread is left out.
+5. Focus: the game in a window gets the focus, StyledEdit opens a window and takes it, then `hey` gives it back to the game while StyledEdit is still open; Godot must print `focus out` and then `focus in` before StyledEdit quits, so the focus in comes from `hey` (`NOTIFICATION_APPLICATION_FOCUS_OUT` and `_IN`). `E0_FOCUS=0` skips this step.
+
+Steps 4 and 5 wait (up to 60 s) until the game prints its own team id (`getpid()`) and use that one; `hey` finds the game by its file name. It does not matter which window started the script.
+
+A good run has, among the other lines:
+
+```
+godot-e0: import exit 0 in <n> s
+godot-e0: imported texture.png texture.png-<hash>.ctex ...
+godot-e0: export-pack exit 0 size <bytes>
+godot-e0: run done ok
+godot-e0: stacks 1 MiB or more <n>, smaller <n>
+godot-e0: focus out
+godot-e0: focus in
+godot-e0: done ok
+```
+
+The G0 to G3 tests must still pass with the new template (the thread change touches every Godot thread). Not in this test: a file dropped from Tracker; that comes with the editor's windows in step E1 (a PNG dropped on the FileSystem dock). OGG: there is no Vorbis encoder in the build tools to make the test file, so the sound file is a WAV.
+
+## Step E1 test (QEMU, on the desktop)
+
+Build the editor and the debug template as for E0 and copy `$GODOT_SRC/out` into the guest's home. QEMU runs with Vulkan (Lavapipe), `-serial file:<serial-log>`, a QMP socket, a `usb-tablet` and the US keyboard, as for G2. In the guest, run `~/godot/e1/run-e1.sh` in a Terminal; on the host, in WSL next to QEMU, `scripts/godot-g2-drive.py --prefix godot-e1 <serial-log> <qmp-socket> <shot-folder>` does the pointer, the keys and the screendumps for the lines `godot-e1: ask ...`. `run-e1.sh` answers the others with `hey`, `trash` and Tracker.
+
+Part 1, the test game (`e1/project`, `embed_subwindows` off, window at 100,100):
+
+1. `subwindows`: `FEATURE_SUBWINDOWS` is there (Vulkan) and the game does not embed its windows.
+2. `windows`: a transient window (screendump `e1-tool`) and an exclusive dialog are windows of their own (three in `get_window_list()`); `window place`: the tool window's frame as `hey` reads it from Haiku (`BWindow::Frame()`) is where the game asked for it; `hey` counts at least three Haiku windows in the game. Screendump `e1-windows`: the dialog. The tool window is not in it: Haiku shows a floating window only while a normal window of its subset is the front one, so it hides while a modal dialog is open (`Desktop::_UpdateFloating()`).
+3. `popup window`, `popup no focus`: a `PopupMenu` is a window of its own and the active popup, and the main window keeps the focus. Screendump `e1-popup`.
+4. `popup keys`: Down, Down, Enter from the host reach the popup (the main window has the focus) and pick the second item.
+5. `popup again`, `popup click outside`: the popup is shown again, and a click on the main window outside it closes it.
+6. `windows closed`: after the windows are freed one window is left.
+7. `theme` (information, not a check): light or dark, the base and the accent colour Godot reads from the system colours.
+8. `fonts`: the system fonts are listed; `sans-serif` and Noto Sans bold are font files that exist, and not the same file.
+9. Child processes: `execute popen` (`OS.execute()` from a script always reads the output, so it goes through `popen()` and a shell); `process fork` and `process fork path` (`OS.create_process()` forks and execs `/bin/true` and `true` through `PATH`, as `move_to_trash()`, `shell_open()` and, in step E2, the editor's Play button do). `probe trash` and `probe open` run the two commands through `popen()` (`tracker closed`: the Tracker window `probe open` left is gone again before step 11), `probe fork trash` and `probe fork /bin/trash` through fork and exec; each prints its exit code and whether the file is still there. `PATH` is printed too.
+10. `trash`, `trash list`: a file goes to the Trash and `trash --list` shows it.
+11. `shell open`, `tracker window`: `shell_open()` on the game's data folder opens a Tracker window with that folder's name.
+
+
+The game runs a copy of the test project that the editor imported first (`--headless --import`), so `.godot/global_script_class_cache.cfg` exists as in an exported game. Every `ERROR` and `WARNING` line of the game's log, with the `at:` line after it, is printed as `godot-e1: game log ...`.
+
+Part 2, the editor: the project manager, then the editor on a copy of the test project, each 40 s; the script prints how many windows each has, the host takes a screendump (`e1-manager`, `e1-editor`), `hey` quits it, and the `ERROR` lines of its log are listed. `E1_EDITOR=0` skips part 2.
+
+A good run has, among the other lines:
+
+```
+godot-e1: subwindows ok ...
+godot-e1: windows ok list [0, 1, 2] ...
+godot-e1: popup keys ok picked 2 visible false
+godot-e1: popup click outside ok visible false
+godot-e1: fonts ok <n> families, sans ... bold ...
+godot-e1: trash list ok yes
+godot-e1: tracker window ok yes ...
+godot-e1: done ok
+godot-e1: game exit 0
+godot-e1: manager running windows <n>
+godot-e1: editor running windows <n>
+godot-e1: done ok
+```
+
+Part 2 fails when the project manager or the editor exits with a code other than 0 or logs an `ERROR`; the game fails on an exit code other than 0.
+
+Look at the five screendumps by eye: the windows without a border where they should have none, the popup over the main window, the project manager and the editor drawn completely.
+
+Not in this round, left for the next E1 rounds (`docs/design/GODOT-EDITOR.md`, E1): a file dragged from Tracker onto the FileSystem dock (QMP has no drag between two programs; by hand in the guest), typing a script in the editor, a floating dock moved to another workspace, "Open in Terminal" and a help link in the web browser. With OpenGL (`--rendering-driver opengl3`) everything stays in one window; `--single-window` does the same with Vulkan.
