@@ -181,6 +181,10 @@ public:
 			status_t			ShareWake(team_id team, int32 viewToken,
 									int32 shareId, sem_id wake,
 									sem_id changed);
+	// GPU performance round 1, M1: AS_R5_SHARE_FIFO (R5ServerProtocol.h).
+	// From B_OK on, presents of this share queue instead of overtaking.
+			status_t			ShareFifo(team_id team, int32 viewToken,
+									int32 shareId);
 	// M11 fourth review: from a ServerWindow thread, window read-locked.
 			void				ShareViewsChanged(Window* window);
 	// M11 fourth review: from ~ServerWindow, all windows locked, before
@@ -364,6 +368,7 @@ private:
 			void				_ShareGive(Share* share, uint32 index);
 			void				_ShareSizeSignal(Share* share);
 			bool				_ShareHeld(Share* share, uint32 index);
+			bool				_ShareQueued(Share* share, uint32 index);
 			void				_ShareRetireDone(int32 by = 0,
 									uint64* _next = NULL);
 			void				_ShareSlotDone(uint32 slot);
