@@ -13,6 +13,18 @@
 # again. Packages: the one exported on the host (if there), one exported by
 # the editor here, and one with the .pck inside the program.
 # Every "godot-e3:" line also goes to /dev/dprintf (the serial log).
+#
+# Installing a system package needs uid 0 or a Yes in the administrator
+# prompt; group admin alone is not enough (package_daemon,
+# sender_may_modify_location(); docs/MULTIUSER.md, "Packages and
+# Installer"), and in a Terminal the way is sudo, which asks a password.
+# So the test tries pkgman as the signed-in account first and logs the
+# refusal as "known", then hands install and uninstall to a helper that
+# runs as root:
+#   run-e3.sh root-helper [seconds]   as root (a launch_daemon job), first
+#   run-e3.sh                         as the signed-in account, in a Terminal
+# The helper takes only "install <file>.hpkg" and "uninstall e3_game" from
+# queue/ in this folder, and stops at "quit" or after [seconds] (3600).
 #   EDITOR    the editor (default: godot.r5.editor.x86_64 next to this folder)
 #   TEMPLATE  the R5 template (default: godot.r5.template_debug.x86_64 there)
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -24,9 +36,16 @@ fail() { say "godot-e3: FAIL $1"; failed=1; }
 ok() { say "godot-e3: ok $1"; }
 
 chmod +x "$EDITOR" "$TEMPLATE" 2>/dev/null || true
-OUT="${TMPDIR:-/tmp}/godot-e3"
-rm -rf "$OUT"
-mkdir -p "$OUT"
+QUEUE="$HERE/queue"
+
+if [ "$1" = root-helper ]; then
+	OUT="$QUEUE/log"
+	mkdir -p "$OUT"
+else
+	OUT="${TMPDIR:-/tmp}/godot-e3"
+	rm -rf "$OUT"
+	mkdir -p "$OUT"
+fi
 
 APP="/boot/system/apps/E3 Game/E3 Game"
 LINK="/boot/system/data/deskbar/menu/Applications/E3 Game"
@@ -79,8 +98,89 @@ run_pkgman() { # <tag> pkgman arguments...
 	return "$rc"
 }
 
+# The helper (as root): one request at a time, request -> done.
+root_helper() { # [seconds]
+	if [ "$(id -u)" != 0 ]; then
+		say "godot-e3: FAIL root-helper must run as root, not $(id)"
+		exit 1
+	fi
+	local limit="${1:-3600}" start
+	start=$(date +%s)
+	mkdir -p "$QUEUE"
+	rm -f "$QUEUE/request" "$QUEUE/done" "$QUEUE/request.new"
+	say "godot-e3: root-helper ready in $QUEUE for $limit s"
+	while [ $(($(date +%s) - start)) -lt "$limit" ]; do
+		if [ ! -f "$QUEUE/request" ]; then
+			sleep 1
+			continue
+		fi
+		local cmd arg rc=1
+		read -r cmd arg <"$QUEUE/request"
+		rm -f "$QUEUE/request"
+		case "$cmd" in
+			install)
+				if [ -f "$arg" ] && [ ! -L "$arg" ] && [ "${arg%.hpkg}" != "$arg" ]; then
+					run_pkgman root-install install -y "$arg"
+					rc=$?
+				else
+					say "godot-e3: root-helper refuses install of $arg"
+				fi ;;
+			uninstall)
+				if [ "$arg" = e3_game ]; then
+					run_pkgman root-uninstall uninstall -y e3_game
+					rc=$?
+				else
+					say "godot-e3: root-helper refuses uninstall of $arg"
+				fi ;;
+			quit)
+				say "godot-e3: root-helper quits"
+				echo 0 >"$QUEUE/done"
+				exit 0 ;;
+			*)
+				say "godot-e3: root-helper refuses $cmd" ;;
+		esac
+		echo "$rc" >"$QUEUE/done"
+	done
+	say "godot-e3: root-helper stops after $limit s"
+	exit 0
+}
+
+# From the test (signed-in account): ask the helper, wait up to 120 s.
+as_root() { # <command> <argument>
+	rm -f "$QUEUE/done"
+	echo "$1 $2" >"$QUEUE/request.new" && mv "$QUEUE/request.new" "$QUEUE/request"
+	if ! wait_for '[ -f "$QUEUE/done" ]' 120; then
+		rm -f "$QUEUE/request"
+		say "godot-e3: FAIL no answer from the root helper (run-e3.sh root-helper, as root)"
+		failed=1
+		return 1
+	fi
+	local rc
+	rc="$(cat "$QUEUE/done")"
+	rm -f "$QUEUE/done"
+	return "$rc"
+}
+
+# Install or uninstall: as this account first; when that is the refusal
+# for a non-root account, log it as known and let the root helper do it.
+pkgman_step() { # <tag> <install|uninstall> <argument>
+	if run_pkgman "$1-$2" "$2" -y "$3"; then
+		return 0
+	fi
+	if [ "$(id -u)" != 0 ] \
+		&& grep -q "Only an administrator" "$OUT/$1-$2.err" "$OUT/$1-$2.out"; then
+		say "godot-e3: known $1 pkgman $2 as $(id -un) refused: system packages need uid 0 or the administrator prompt (sudo in a Terminal); $KNOWN_ISSUE"
+		used_helper=1
+		as_root "$2" "$3"
+		return $?
+	fi
+	return 1
+}
+used_helper=0
+KNOWN_ISSUE="by design, docs/MULTIUSER.md \"Packages and Installer\""
+
 install_and_run() { # <file> <tag> <pck: beside|embedded>
-	if run_pkgman "$2-install" install -y "$1"; then
+	if pkgman_step "$2" install "$1"; then
 		ok "$2 pkgman install"
 	else
 		fail "$2 pkgman install"
@@ -110,7 +210,7 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 	fi
 	wait_for '! roster 2>/dev/null | grep -qF "$SIG"' 30 || fail "$2 game did not quit"
 
-	if run_pkgman "$2-uninstall" uninstall -y e3_game; then
+	if pkgman_step "$2" uninstall e3_game; then
 		ok "$2 pkgman uninstall"
 	else
 		fail "$2 pkgman uninstall"
@@ -118,11 +218,20 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 	wait_for '[ ! -e "$APP" ] && [ ! -e "$LINK" ]' 30 && ok "$2 removed" || fail "$2 still installed"
 }
 
+if [ "$1" = root-helper ]; then
+	root_helper "$2"
+fi
+
 say "godot-e3: id $(id)"
+grep -E '^(admin|users|wheel):' /etc/group 2>&1 | while IFS= read -r line; do
+	say "godot-e3: group $line"
+done
 say "godot-e3: installed haiku $(package list -i /boot/system/packages/haiku-*.hpkg 2>/dev/null | grep -m1 'version:' | tr -d '\t')"
 
 # A package from an earlier run would make pkgman refuse.
-pkgman uninstall -y e3_game >/dev/null 2>&1 </dev/null
+if [ -e "$APP" ]; then
+	pkgman_step leftover uninstall e3_game
+fi
 
 if [ -f "$HERE/e3-host.hpkg" ]; then
 	check_package "$HERE/e3-host.hpkg" host
@@ -159,5 +268,6 @@ else
 	fail "embed export"
 fi
 
+[ "$used_helper" = 1 ] && as_root quit -
 [ "$failed" = 0 ] && say "godot-e3: done ok" || say "godot-e3: done failed"
 exit "$failed"
