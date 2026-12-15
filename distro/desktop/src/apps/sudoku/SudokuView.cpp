@@ -38,12 +38,20 @@
 #include <Window.h>
 
 #include <algorithm>
+#include <new>
 
 #include "SudokuPlay.h"
 // SPDX-SnippetEnd
 
 
 static const uint32 kMsgCheckSolved = 'chks';
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kMsgHintSolved = 'r5hs';
+	// from the hint thread: "solution", int32 for each square, none when
+	// there is no solution
+// SPDX-SnippetEnd
 
 static const uint32 kStrongLineSize = 2;
 
@@ -543,9 +551,14 @@ SudokuView::FrameResized(float /*width*/, float /*height*/)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// The glass board takes the size of the view first; Haiku calls this
-	// with (0, 0) after a new field, too.
-	GlassBoardView::FrameResized(Bounds().Width(), Bounds().Height());
+	// The glass board takes the size of the view first. Haiku calls this
+	// with (0, 0) after a new field, too: only a real change of size goes
+	// on, so a new game does not make the swapchain again.
+	BSize viewSize = Bounds().Size();
+	if (viewSize != fSceneSize) {
+		fSceneSize = viewSize;
+		GlassBoardView::FrameResized(viewSize.width, viewSize.height);
+	}
 // SPDX-SnippetEnd
 
 	// font for numbers
@@ -670,9 +683,11 @@ SudokuView::KeyDown(const char* bytes, int32 numBytes)
 		// The first digit goes where the picked square is shown.
 		fShowKeyboardFocus = true;
 	}
-	if ((modifiers & (B_SHIFT_KEY | B_OPTION_KEY)) != 0)
+	if ((modifiers & (B_SHIFT_KEY | B_OPTION_KEY)) != 0) {
+		// A note on or off; _InsertKey() itself does not redraw.
 		_InsertKey(rawKey, modifiers);
-	else
+		Invalidate();
+	} else
 		PlaceDigit(rawKey - _BaseCharacter());
 }
 // SPDX-SnippetEnd
@@ -712,6 +727,9 @@ SudokuView::MessageReceived(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		case kMsgHintSolved:
+			_HintSolved(message);
+			break;
 		default:
 			GlassBoardView::MessageReceived(message);
 			break;
@@ -723,9 +741,12 @@ SudokuView::MessageReceived(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+// Haiku's Draw(), kept for the picture and the bitmap that Copy and export
+// make: the whole function is here because it was renamed; only the grid
+// lines use `bounds` (Haiku's grid, not the view with the number bar)
+// instead of Bounds().
 void
 SudokuView::_DrawClassic(BRect bounds)
-// SPDX-SnippetEnd
 {
 	// draw lines
 
@@ -738,9 +759,6 @@ SudokuView::_DrawClassic(BRect bounds)
 	SetHighUIColor(B_CONTROL_BORDER_COLOR);
 
 	uint32 size = fField->Size();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	// The size of Haiku's grid, not of the view with the number bar.
 	float width = fWidth - 1;
 	for (uint32 x = 1; x < size; x++) {
@@ -765,7 +783,6 @@ SudokuView::_DrawClassic(BRect bounds)
 		}
 		height += fHeight;
 	}
-// SPDX-SnippetEnd
 
 	// draw text
 
@@ -834,6 +851,7 @@ SudokuView::_DrawClassic(BRect bounds)
 		}
 	}
 }
+// SPDX-SnippetEnd
 
 
 // #pragma mark - Private methods
@@ -856,6 +874,8 @@ SudokuView::_InitObject(const BMessage* archive)
 // SPDX-License-Identifier: MIT
 	fNotesMode = false;
 	fPickedDigit = 0;
+	fHintRunning = false;
+	fSceneSize = BSize(-1, -1);
 // SPDX-SnippetEnd
 
 	BMessage field;
@@ -1280,6 +1300,13 @@ SudokuView::_UndoRedo(BObjectList<BMessage>& undos,
 
 	SendNotices(kUndoRedoChanged);
 	Invalidate();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// An undo out of a solved board starts the clock again; a redo into
+	// one ends the game (the window follows kMsgSudokuSolved).
+	BMessenger(this).SendMessage(kMsgCheckSolved);
+// SPDX-SnippetEnd
 }
 
 
@@ -1598,41 +1625,127 @@ SudokuView::SetPickedDigit(uint32 digit)
 }
 
 
+namespace {
+
+// A hint searches the solution on a thread of its own: a sparse puzzle
+// from a file can take the brute-force solver a long time.
+struct HintJob {
+	SudokuField*	puzzle;
+	BMessenger		target;
+};
+
+}	// namespace
+
+
+/*static*/ status_t
+SudokuView::_HintThread(void* data)
+{
+	HintJob* job = static_cast<HintJob*>(data);
+	SudokuSolver solver;
+	solver.SetTo(job->puzzle);
+	solver.ComputeSolutions();
+
+	BMessage reply(kMsgHintSolved);
+	if (solver.CountSolutions() > 0) {
+		SudokuField* solution = solver.SolutionAt(0);
+		uint32 size = solution->Size();
+		for (uint32 i = 0; i < size * size; i++)
+			reply.AddInt32("solution", solution->ValueAt(i % size, i / size));
+	}
+	// The view may be gone; then the message goes nowhere.
+	job->target.SendMessage(&reply);
+	delete job->puzzle;
+	delete job;
+	return B_OK;
+}
+
+
 void
 SudokuView::Hint()
 {
-	// The solution comes from the given digits alone, so a wrong digit
-	// of the player's does not hide it.
-	if (!fEditable)
+	// The solution comes from the given digits alone, so a wrong digit of
+	// the player's does not hide it. A Blank game has no given digits:
+	// there the digits on the board are the puzzle.
+	if (!fEditable || fHintRunning)
 		return;
 	uint32 size = fField->Size();
 	if (size > SudokuPlay::kMaxSize || fField->IsSolved()) {
 		beep();
 		return;
 	}
-	SudokuField puzzle(*fField);
-	for (uint32 y = 0; y < size; y++) {
-		for (uint32 x = 0; x < size; x++) {
-			if (!puzzle.IsInitialValue(x, y))
-				puzzle.SetValueAt(x, y, 0);
+	bool blank = true;
+	for (uint32 i = 0; i < size * size && blank; i++) {
+		if (fField->IsInitialValue(i % size, i / size))
+			blank = false;
+	}
+
+	HintJob* job = new(std::nothrow) HintJob;
+	if (job == NULL)
+		return;
+	job->puzzle = new(std::nothrow) SudokuField(*fField);
+	job->target = BMessenger(this);
+	if (job->puzzle == NULL) {
+		delete job;
+		return;
+	}
+	if (!blank) {
+		for (uint32 y = 0; y < size; y++) {
+			for (uint32 x = 0; x < size; x++) {
+				if (!job->puzzle->IsInitialValue(x, y))
+					job->puzzle->SetValueAt(x, y, 0);
+			}
 		}
 	}
-	SudokuSolver solver;
-	solver.SetTo(&puzzle);
-	solver.ComputeSolutions();
-	if (solver.CountSolutions() == 0) {
+
+	thread_id thread = spawn_thread(_HintThread, "sudoku hint",
+		B_LOW_PRIORITY, job);
+	if (thread < B_OK) {
+		delete job->puzzle;
+		delete job;
 		beep();
 		return;
 	}
+	fHintRunning = true;
+	resume_thread(thread);
+}
+
+
+void
+SudokuView::_HintSolved(BMessage* message)
+{
+	fHintRunning = false;
+	uint32 size = fField->Size();
+	if (!fEditable || size > SudokuPlay::kMaxSize)
+		return;
 
 	uint32 values[SudokuPlay::kMaxCells];
 	uint32 solution[SudokuPlay::kMaxCells];
 	bool initial[SudokuPlay::kMaxCells];
+	bool blank = true;
 	for (uint32 i = 0; i < size * size; i++) {
-		values[i] = fField->ValueAt(i % size, i / size);
-		solution[i] = solver.SolutionAt(0)->ValueAt(i % size, i / size);
-		initial[i] = fField->IsInitialValue(i % size, i / size);
+		if (fField->IsInitialValue(i % size, i / size))
+			blank = false;
 	}
+	bool fits = true;
+	for (uint32 i = 0; i < size * size; i++) {
+		int32 value;
+		if (message->FindInt32("solution", i, &value) != B_OK) {
+			fits = false;
+			break;
+		}
+		solution[i] = value;
+		values[i] = fField->ValueAt(i % size, i / size);
+		initial[i] = blank ? values[i] != 0
+			: fField->IsInitialValue(i % size, i / size);
+		// A new game came while the solver ran.
+		if (initial[i] && values[i] != solution[i])
+			fits = false;
+	}
+	if (!fits) {
+		beep();
+		return;
+	}
+
 	int32 picked = fShowKeyboardFocus ? fKeyboardY * size + fKeyboardX : -1;
 	int32 cell = SudokuPlay::hint_square(values, solution, initial,
 		size * size, picked);
@@ -1648,6 +1761,15 @@ SudokuView::Hint()
 	_SetValue(fKeyboardX, fKeyboardY, solution[cell]);
 	Invalidate();
 	_Notify(kMsgSudokuHelped);
+}
+
+
+void
+SudokuView::ClearUndo()
+{
+	fUndos.MakeEmpty();
+	fRedos.MakeEmpty();
+	SendNotices(kUndoRedoChanged);
 }
 
 

@@ -92,6 +92,7 @@ private:
 
 			BGameKit::BHighScoreList* _List(int32 level) const;
 			void				_ShowBestTimes(bool newEntry);
+			void				_ListTimeQuietly();
 			void				_CloseBestTimes();
 
 			void				_PollController();
@@ -140,6 +141,8 @@ private:
 			bool				fMinimized;
 			bool				fBestTimesShown;
 			bool				fTimeListed;
+			bool				fListPending;
+				// solved; the best times open after kSolvedPause
 				// this game's time went on its list; an undo and a second
 				// solve do not add it again
 			bool				fClosing;

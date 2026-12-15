@@ -42,7 +42,7 @@ enum high_score_detail {
 	B_HIGH_SCORE_DETAIL_NUMBER	= 1,
 		// as a number, in the accent blue (Doubles: the highest tile)
 	B_HIGH_SCORE_DETAIL_TIME	= 2
-		// seconds, as minutes and seconds: M.SS (Sudoku's best times)
+		// seconds, as m:ss
 };
 
 

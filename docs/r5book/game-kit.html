@@ -286,7 +286,7 @@ game_controller_motion motion;
 			<div class="member"><div class="sig">void BHighScoreList::SetOrder(high_score_order order);<br>void BHighScoreView::SetScoreFormat(high_score_detail format, const char* label);</div>
 				<p>For a game that keeps its fastest times, such as Sudoku: <code class="inline">B_HIGH_SCORE_LOWER_FIRST</code>
 				puts the lowest score at the top, and <code class="inline">SetScoreFormat(B_HIGH_SCORE_DETAIL_TIME, "TIME")</code>
-				shows the score as minutes and seconds, <code class="inline">4.07</code>. Set the order before the list
+				shows the score as minutes and seconds, <code class="inline">4:07</code>. Set the order before the list
 				is shown or added to; it is not saved in the file.</p></div>
 <pre class="code">#include &lt;HighScoreList.h&gt;
 #include &lt;HighScoreView.h&gt;

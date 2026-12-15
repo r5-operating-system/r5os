@@ -15,17 +15,11 @@ UsePrivateHeaders interface system ;
 # SPDX-SnippetEnd
 UsePrivateHeaders shared ;
 
-Application Sudoku :
-	ProgressWindow.cpp
-	Sudoku.cpp
-	SudokuField.cpp
-	SudokuGenerator.cpp
-	SudokuSolver.cpp
-	SudokuView.cpp
-	SudokuWindow.cpp
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+# R5's own sources, and the pieces shared with Doubles.
+local r5Sources =
 	SudokuPlay.cpp
 	SudokuScene.cpp
 
@@ -36,12 +30,24 @@ Application Sudoku :
 	GlassTiles.cpp
 	ScoreView.cpp
 	VulkanRenderer.cpp
+	;
+local r5Libraries = libr5ui.so libr5icons.so libr5game.so ;
 
-	: be tracker localestub libr5ui.so libr5icons.so libr5game.so
-	[ TargetLibstdc++ ]
-# SPDX-SnippetEnd
+# Haiku's statement, whole, with R5's sources and libraries added.
+Application Sudoku :
+	ProgressWindow.cpp
+	Sudoku.cpp
+	SudokuField.cpp
+	SudokuGenerator.cpp
+	SudokuSolver.cpp
+	SudokuView.cpp
+	SudokuWindow.cpp
+	$(r5Sources)
+
+	: be tracker localestub $(r5Libraries) [ TargetLibstdc++ ]
 	: Sudoku.rdef
 	;
+# SPDX-SnippetEnd
 
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

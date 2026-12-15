@@ -53,8 +53,9 @@ enum {
 // constructor with a frame, the archive constructor, Archive() and
 // Instantiate() served the replicant, whose dragger was switched off).
 // R5 added notes mode, PlaceDigit() to SetPickedDigit(), Hint(),
-// FadeBoard(), the layout sizes, the scene hooks, _DrawClassic() to
-// _Notify() and the last three members; the rest is Haiku's.
+// ClearUndo(), FadeBoard(), the layout sizes, the scene hooks,
+// _DrawClassic() to _HintSolved() and the last five members; the rest is
+// Haiku's.
 class SudokuView : public GlassBoardView {
 public:
 								SudokuView(const char* name,
@@ -102,6 +103,8 @@ public:
 			uint32				PickedDigit() const { return fPickedDigit; }
 			// Fills one square with its digit of the solution.
 			void				Hint();
+			// Empties undo and redo, for a new game.
+			void				ClearUndo();
 			// The board and the number bar fade out for the best times.
 			void				FadeBoard(bool out);
 			bool				HasSelection() const
@@ -187,6 +190,8 @@ private:
 			void				_ValuePlaced(uint32 x, uint32 y,
 									uint32 value);
 			void				_Notify(uint32 what);
+	static	status_t			_HintThread(void* data);
+			void				_HintSolved(BMessage* message);
 
 private:
 			SudokuField*		fField;
@@ -216,6 +221,8 @@ private:
 			SudokuScene			fScene;
 			bool				fNotesMode;
 			uint32				fPickedDigit;
+			bool				fHintRunning;
+			BSize				fSceneSize;
 };
 // SPDX-SnippetEnd
 

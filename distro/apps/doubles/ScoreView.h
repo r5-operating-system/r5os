@@ -38,6 +38,7 @@ private:
 			void				_Fonts(BFont& score, BFont& best) const;
 			BString				fValue;
 			BString				fBestText;
+			BString				fLabel;
 };
 
 

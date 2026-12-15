@@ -245,6 +245,7 @@ SudokuWindow::SudokuWindow()
 	fMinimized(false),
 	fBestTimesShown(false),
 	fTimeListed(false),
+	fListPending(false),
 	fClosing(false),
 	fNewTime(0),
 	fControllerPlaced(false)
@@ -803,6 +804,12 @@ SudokuWindow::MessageReceived(BMessage* message)
 		case kMsgSolvedList:
 			delete fDelayRunner;
 			fDelayRunner = NULL;
+			fListPending = false;
+			// An undo or a hint during the pause takes the game back.
+			if (!fSolved || fHelped || fTimeListed)
+				break;
+			if (fBestTimesShown)
+				_CloseBestTimes();
 			_ShowBestTimes(true);
 			break;
 		case kMsgBestTimesFaded:
@@ -876,6 +883,11 @@ SudokuWindow::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 				fUndoButton->SetEnabled(fSudokuView->CanUndo());
+				// An undo out of a solved board: play on, the clock runs.
+				if (fSolved && !fSudokuView->Field()->IsSolved()) {
+					fSolved = false;
+					_UpdateClock();
+				}
 // SPDX-SnippetEnd
 			}
 			break;
@@ -901,6 +913,9 @@ SudokuWindow::QuitRequested()
 		// with, not lost.
 		if (fBestTimesView->IsEnteringName())
 			fBestTimesView->CancelNameEntry();
+		// Solved just before quitting: the time goes on the list anyway.
+		if (fListPending)
+			_ListTimeQuietly();
 		_SaveSettings();
 		fController.StopRumble();
 	}
@@ -1123,7 +1138,9 @@ SudokuWindow::_StartGame(int32 rankedLevel)
 	fHelped = false;
 	fSolved = false;
 	fTimeListed = false;
+	fListPending = false;
 	fControllerPlaced = false;
+	fSudokuView->ClearUndo();
 	fSudokuView->SetPickedDigit(0);
 	_UpdateClock();
 }
@@ -1177,8 +1194,10 @@ SudokuWindow::_UpdateClock()
 	if (list != NULL && list->GetEntry(0, &entry) == B_OK)
 		SudokuPlay::format_time(entry.score, ':', best, sizeof(best));
 
-	BString label(B_TRANSLATE("Time %time%, best time %best%"));
-	label.ReplaceFirst("%time%", time);
+	// The tooltip names the best time only, so it stays the same while
+	// the clock runs.
+	BString label(B_TRANSLATE("Your time; the best time of this level is "
+		"%best%"));
 	label.ReplaceFirst("%best%", best);
 	fClockView->SetTexts(time, best, label.String());
 }
@@ -1208,6 +1227,7 @@ SudokuWindow::_Solved()
 		list->Load();
 		fNewTime = std::max((int64)1, (int64)(_Elapsed() / 1000000));
 		if (list->PlaceFor(fNewTime) >= 0) {
+			fListPending = true;
 			delete fDelayRunner;
 			BMessage show(kMsgSolvedList);
 			fDelayRunner = new BMessageRunner(BMessenger(this), &show,
@@ -1276,6 +1296,22 @@ SudokuWindow::_ShowBestTimes(bool newEntry)
 	BMessage faded(kMsgBestTimesFaded);
 	fDelayRunner = new BMessageRunner(BMessenger(this), &faded, kFadeLength,
 		1);
+}
+
+
+void
+SudokuWindow::_ListTimeQuietly()
+{
+	fListPending = false;
+	BHighScoreList* list = _List(fRankedLevel);
+	if (list == NULL || !fSolved || fHelped || fTimeListed)
+		return;
+	fTimeListed = true;
+	list->Load();
+	char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
+	BHighScoreList::GetDefaultName(name, sizeof(name));
+	if (list->Add(name, fNewTime, 0) >= 0)
+		list->Save();
 }
 
 

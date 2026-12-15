@@ -163,8 +163,8 @@ msgid "About Sudoku…"
 msgstr "Over Sudoku…"
 
 msgctxt "SudokuWindow"
-msgid "Time %time%, best time %best%"
-msgstr "Tijd %time%, beste tijd %best%"
+msgid "Your time; the best time of this level is %best%"
+msgstr "Je tijd; de beste tijd op dit niveau is %best%"
 
 #. In capitals A to Z only
 msgctxt "SudokuWindow"
