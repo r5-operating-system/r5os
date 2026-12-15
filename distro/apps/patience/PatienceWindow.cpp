@@ -69,7 +69,8 @@ enum {
 	kMsgBestTimesFaded = 'pbtf',
 	kMsgClockTick = 'pclk',
 	kMsgPoll = 'ppol',
-	kMsgSave = 'psav'
+	kMsgSave = 'psav',
+	kMsgReportFrame = 'prep'
 };
 
 const char* kSettingsName = "Patience";
@@ -78,6 +79,11 @@ const char* kSettingsName = "Patience";
 const bigtime_t kClockTick = 250000;
 const bigtime_t kFadeLength = 190000;
 const bigtime_t kSaveDelay = 1000000;
+const bigtime_t kReportDelay = 500000;
+
+const float kInset = 14;
+const float kSpacing = 10;
+	// the window's layout: insets and the space between its rows
 
 const int32 kPileCount = 2 + kFoundationCount + kColumnCount;
 	// as the game in progress is saved: the stock, the waste, the
@@ -152,6 +158,11 @@ PatienceWindow::PatienceWindow()
 
 	fScoreView = new ScoreView();
 	fTable = new TableView(this);
+	// The table's sizes come from its card width, not from the layout.
+	fTable->SetExplicitMinSize(TableView::SizeForCard(
+		TableView::MinCardWidth()));
+	fTable->SetExplicitPreferredSize(TableView::SizeForCard(
+		TableView::PreferredCardWidth()));
 
 	fBestTimesView = new BHighScoreView("best times");
 	fBestTimesView->SetTarget(BMessenger(this));
@@ -193,14 +204,14 @@ PatienceWindow::PatienceWindow()
 	fGlyphButtons[3] = best;
 	fGlyphButtons[4] = more;
 
-	BLayoutBuilder::Group<>(this, B_VERTICAL, 10)
-		.SetInsets(14)
+	BLayoutBuilder::Group<>(this, B_VERTICAL, kSpacing)
+		.SetInsets(kInset)
 		.AddGroup(B_HORIZONTAL, 0)
 			.AddGlue()
 			.Add(fScoreView)
 			.End()
 		.Add(cards)
-		.AddGroup(B_HORIZONTAL, 10)
+		.AddGroup(B_HORIZONTAL, kSpacing)
 			.AddGlue()
 			.Add(undo)
 			.Add(hint)
@@ -239,14 +250,20 @@ PatienceWindow::PatienceWindow()
 	float maxHeight = usable.Height() - extraHeight;
 
 	if (!placed || frame.Width() < 400) {
-		// First start, or a frame too small to play in: the layout's
-		// preferred size, cards about 100 wide at 12 points. Not
-		// ResizeToPreferred(): it takes the height a height-for-width
-		// child gives for that width, which left the table 450 high.
-		BSize preferred = GetLayout()->PreferredSize();
-		ResizeTo(std::min(preferred.width, maxWidth),
-			std::min(preferred.height, maxHeight));
+		// First start, or a frame too small to play in: the size for
+		// cards 104 wide at 12 points, counted here from the table's own
+		// geometry and the rows around it. Neither ResizeToPreferred() nor
+		// the layout's PreferredSize() gave it: both opened the window
+		// about 450 high.
+		BSize size = _FirstSize();
+		ResizeTo(std::min(size.width, maxWidth),
+			std::min(size.height, maxHeight));
 		CenterIn(usable);
+		// For the log: what was asked, the room, and what the window got.
+		printf("Patience: first size %dx%d, room %dx%d, got %dx%d\n",
+			(int)size.width + 1, (int)size.height + 1, (int)maxWidth + 1,
+			(int)maxHeight + 1, (int)Frame().Width() + 1,
+			(int)Frame().Height() + 1);
 	} else {
 		// The size the person chose, smaller only when the screen became
 		// smaller; back on the screen, tab and border included.
@@ -257,6 +274,28 @@ PatienceWindow::PatienceWindow()
 		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 	}
 	fTable->MakeFocus(true);
+}
+
+
+BSize
+PatienceWindow::_FirstSize()
+{
+	// The insets, the clock row, the table, the glyph row and the space
+	// between them.
+	BSize table = TableView::SizeForCard(TableView::PreferredCardWidth());
+	BSize clock = fScoreView->PreferredSize();
+	float bar = 0;
+	float barWidth = 0;
+	for (int32 i = 0; i < 5; i++) {
+		BSize button = fGlyphButtons[i]->PreferredSize();
+		bar = std::max(bar, button.height);
+		barWidth += button.width + 1 + kSpacing;
+	}
+	float width = std::max(std::max(table.width, clock.width), barWidth)
+		+ 2 * kInset;
+	float height = clock.height + 1 + kSpacing + table.height + 1
+		+ kSpacing + bar + 1 + 2 * kInset;
+	return BSize(ceilf(width), ceilf(height));
 }
 
 
@@ -307,6 +346,11 @@ PatienceWindow::Show()
 	}
 	fController.Open(BMessenger(this), kMsgPoll);
 	BGameController::StartWatching(BMessenger(this));
+
+	// One line for the log, once the first layout has settled: the size
+	// the window opened at and the card width it gives.
+	BMessage report(kMsgReportFrame);
+	BMessageRunner::StartSending(BMessenger(this), &report, kReportDelay, 1);
 }
 
 
@@ -1050,6 +1094,15 @@ PatienceWindow::MessageReceived(BMessage* message)
 		case kMsgPoll:
 			_PollController();
 			break;
+		case kMsgReportFrame:
+		{
+			BRect frame = Frame();
+			printf("Patience: frame %dx%d card %d\n",
+				(int)frame.Width() + 1, (int)frame.Height() + 1,
+				(int)fTable->CardWidth());
+			fflush(stdout);
+			break;
+		}
 		case kMsgSave:
 			delete fSaveRunner;
 			fSaveRunner = NULL;

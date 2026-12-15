@@ -101,6 +101,18 @@ public:
 	virtual	BSize				MinSize();
 	virtual	BSize				PreferredSize();
 
+			// The size of a table whose cards are `cardWidth` wide, by the
+			// same geometry as the layout: seven columns and eight gaps
+			// across; the top row, a gap and a column of six squeezed
+			// face-down and twelve squeezed face-up cards down.
+	static	BSize				SizeForCard(float cardWidth);
+			// The card width at 12 points the window opens with, and the
+			// least one.
+	static	float				PreferredCardWidth();
+	static	float				MinCardWidth();
+			float				CardWidth() const
+									{ return fGeometry.cardWidth; }
+
 private:
 			struct Sprite {
 				BPoint			position;

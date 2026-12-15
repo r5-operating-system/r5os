@@ -9,6 +9,7 @@
 #include "TableView.h"
 
 #include <AffineTransform.h>
+#include <LayoutUtils.h>
 #include <Bitmap.h>
 #include <InterfaceDefs.h>
 #include <MessageRunner.h>
@@ -220,23 +221,50 @@ TableView::_Relayout(bool soon)
 BSize
 TableView::MinSize()
 {
-	float unit = be_plain_font->Size() / 12;
-	float card = 52 * unit;
-	float gap = 6 * unit;
-	return BSize(roundf(7 * card + 8 * gap),
-		roundf(card * kHeightShare + 2.2f * gap + kFanSpare));
+	return BLayoutUtils::ComposeSize(ExplicitMinSize(),
+		SizeForCard(MinCardWidth()));
 }
 
 
 BSize
 TableView::PreferredSize()
 {
+	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(),
+		SizeForCard(PreferredCardWidth()));
+}
+
+
+/*static*/ float
+TableView::PreferredCardWidth()
+{
 	// Wide (owner, 15 Dec 2026): cards 104 pixels wide at 12 points.
+	return roundf(104 * be_plain_font->Size() / 12);
+}
+
+
+/*static*/ float
+TableView::MinCardWidth()
+{
+	return roundf(52 * be_plain_font->Size() / 12);
+}
+
+
+/*static*/ BSize
+TableView::SizeForCard(float cardWidth)
+{
+	// The inverse of _Layout(): there the gap follows the width, so the
+	// width is found in two steps. One pixel more each way, so _Layout()
+	// does not round the card a pixel smaller.
 	float unit = be_plain_font->Size() / 12;
-	float card = 104 * unit;
-	float gap = roundf(card * 0.18f);
-	return BSize(roundf(7 * card + 8 * gap),
-		roundf(card * kHeightShare + 2.2f * gap + kFanSpare));
+	float card = CardArt::WidthFor(cardWidth);
+	float gap = 6 * unit;
+	float width = 7 * card + 8 * gap;
+	for (int32 step = 0; step < 2; step++) {
+		gap = std::max(6 * unit, roundf(width * 0.018f));
+		width = 7 * card + 8 * gap;
+	}
+	float height = card * kHeightShare + 2.2f * gap + kFanSpare;
+	return BSize(ceilf(width) + 1, ceilf(height) + 1);
 }
 
 
