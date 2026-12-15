@@ -16,7 +16,8 @@
 #             (default /home/nickr/r5os/haiku). This script does not write it.
 # GODOT_R5_DIR  a godot-r5 checkout to build instead of the pinned commit
 #             (to try a change before it is pinned).
-# GODOT_TARGET  template_debug (default), template_release or editor.
+# GODOT_TARGET  template_debug (default), template_release or editor; the
+#             packages need all three (distro/godot/pack-godot.sh).
 # GODOT_JOBS  parallel jobs (default: the number of CPUs).
 set -eu
 
@@ -45,6 +46,12 @@ fi
 R5GAME="$(find "$LIBS" -name libr5game.so -print -quit)"
 if [ -z "$R5GAME" ]; then
 	echo "libr5game.so not found under $LIBS (build the image first)" >&2
+	exit 1
+fi
+# R5's Power Kit (BPowerHold), to keep the screen on (#5542).
+R5POWER="$(find "$LIBS" -name libr5power.so -print -quit)"
+if [ -z "$R5POWER" ]; then
+	echo "libr5power.so not found under $LIBS (build the image first)" >&2
 	exit 1
 fi
 
@@ -117,8 +124,8 @@ build_start=$(date +%s)
 "$VENV/bin/scons" -j"$GODOT_JOBS" \
 	platform=r5 arch=x86_64 target="$GODOT_TARGET" \
 	r5_cross_tools="$CROSS" \
-	r5_lib_path="$(dirname "$R5STORAGE"):$(dirname "$R5GAME"):$MESA/develop/lib" \
-	r5_include_path="$ROOT/distro/storage:$ROOT/distro/game/lib" \
+	r5_lib_path="$(dirname "$R5STORAGE"):$(dirname "$R5GAME"):$(dirname "$R5POWER"):$MESA/develop/lib" \
+	r5_include_path="$ROOT/distro/storage:$ROOT/distro/game/lib:$ROOT/distro/power/lib" \
 	r5_gl_include_path="$MESA/develop/headers/os/opengl" \
 	disable_path_overrides=no \
 	module_raycast_enabled=no \
@@ -141,5 +148,8 @@ cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/go
 	"$ROOT/distro/godot/test/g3" "$ROOT/distro/godot/test/g4" "$ROOT/distro/godot/test/g5" \
 	"$ROOT/distro/godot/test/g6" "$ROOT/distro/godot/test/g7" "$ROOT/distro/godot/test/e0" \
 	"$ROOT/distro/godot/test/e1" "$OUT/"
+# E4: the package test; distro/godot/pack-godot.sh makes the packages.
+rm -rf "$OUT/e4"
+cp -r "$ROOT/distro/godot/test/e4" "$OUT/"
 echo "built: $OUT/godot.r5.$GODOT_TARGET.x86_64"
 ls -l "$OUT/godot.r5.$GODOT_TARGET.x86_64"

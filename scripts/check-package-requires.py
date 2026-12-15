@@ -19,7 +19,7 @@ pin-mesa-packages.sh (package_repo stops on a name it gets twice).
   check-package-requires.py <repo root> [--repo <HaikuPorts repository file>]
 
 Pinned packages: the fetch_haikuports_pkg lines of
-scripts/pin-mesa-packages.sh, the "image" lines of
+scripts/pin-mesa-packages.sh, the "image" and "app" lines of
 distro/packages/packages.sha256, and distro/servo/r5servo.sha256. They are
 fetched by hash with scripts/r5-packages.sh, into its cache
 (R5_PACKAGE_CACHE, default ~/r5os/package-cache). The snapshot is the
@@ -321,7 +321,7 @@ def pinned_files(root):
 	for line in text.splitlines():
 		fields = line.strip().split("\t")
 		if (not line.startswith("#") and len(fields) >= 3
-				and fields[2] == "image" and fields[0].endswith(".hpkg")):
+				and fields[2] in ("image", "app") and fields[0].endswith(".hpkg")):
 			pins.append((fields[0], fields[1], None))
 	text = (root / "distro/servo/r5servo.sha256").read_text(encoding="utf-8")
 	servo = dict(re.findall(r"^(R5SERVO_\w+)=(\S+)", text, re.M))
