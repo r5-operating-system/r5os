@@ -42,6 +42,7 @@
 
 #include <arp_control.h>
 #include <r5_gpu.h>
+#include <r5_gpu_node.h>
 
 
 extern "C" status_t _kern_generic_syscall(const char* subsystem,
@@ -130,12 +131,16 @@ test_arp()
 }
 
 
-// K1, K10: the R5 GPU render node. Only on a supported AMD GPU.
+// K1, K10: the R5 GPU render node of any vendor, by the rule every R5 GPU
+// program uses (r5_gpu_node.h). The syncobj calls and the open limit are
+// the common calls of the GPU core.
 static void
 test_gpu()
 {
-	const char* path = "/dev/gpu/radeon_hd/0";
-	int fd = open(path, O_RDWR);
+	char path[B_PATH_NAME_LENGTH];
+	int fd = -1;
+	if (r5_gpu_render_node(path, sizeof(path), NULL, 0) == 0)
+		fd = open(path, O_RDWR);
 	if (fd < 0) {
 		skip("K1 gpu", "no render node");
 		return;

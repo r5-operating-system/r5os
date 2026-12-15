@@ -1,0 +1,34 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# X1 boot 54 (14 Dec 2026): where app_server's draw thread spends the 4 to
+# 10 s of one cold pipeline on ANV: in Intel's compiler (which pass) or in
+# libroot (malloc). Started at boot by the launch job gpu-profile.launch;
+# it does something only when the intel_extreme settings say
+# "intel_profile true" (boot-next i7p). Haiku's profile then samples every
+# thread of every team for the first 90 s, once a millisecond, with the
+# whole call stack (-f: a function counts once per sample it is on the
+# stack, so a compiler pass shows with everything it calls), and writes the
+# hits per thread to /boot/system/var/log/r5-gpu/profile-<n>.txt; the
+# section of the thread "skia draw" is the one to read. The function names
+# come from the files: libvulkan_intel.so keeps its symbol table
+# (scripts/build-gpu-packages.py). scripts/read-stick-logs.py copies the
+# folder.
+#
+#   gpu-profile [seconds]
+settings=/boot/system/settings/kernel/drivers/intel_extreme
+grep -q '^intel_profile[[:space:]][[:space:]]*true' "$settings" 2>/dev/null \
+	|| exit 0
+seconds=${1:-90}
+out=/boot/system/var/log/r5-gpu
+mkdir -p "$out" || exit 1
+n=1
+while [ -e "$out/profile-$n.txt" ]; do
+	n=$((n + 1))
+done
+echo "gpu-profile: $seconds s from $(date '+%H:%M:%S'), to $out/profile-$n.txt" \
+	> "$out/profile-$n.err"
+profile -a -f -o "$out/profile-$n.txt" sleep "$seconds" \
+	>> "$out/profile-$n.err" 2>&1
+echo "gpu-profile: exit $? at $(date '+%H:%M:%S')" >> "$out/profile-$n.err"
