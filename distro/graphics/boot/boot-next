@@ -157,6 +157,100 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 	exit 0
 fi
 
+# GPU performance round 1 (docs/design/GPU-PERF-ROUND-1.md, "Stick plan"):
+# "boot-next perf1" writes boot A, gpu_debug true and every round 1 switch
+# at its default (off): the numbers before. A plain "boot-next" after A
+# writes boot B, the same plus gfx9_vram_cached, gfx9_flush_on_change and
+# gfx9_lean_submit true. A plain "boot-next" after B removes the file.
+# "boot-next perf1 k1", "k3" or "k4" writes a bisect boot with only that
+# switch on, used only when boot B regressed. Each step first saves the
+# round 1 lines of the boot that runs now in ~/perf1/<boot>.txt.
+# r5_perf1_boot is only the marker.
+if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
+		&& grep -q '^r5_perf1_boot' "$file"; }; then
+	mkdir -p "$home/perf1" "$(dirname "$file")"
+	cur=
+	if [ -f "$file" ]; then
+		cur=$(sed -n 's/^r5_perf1_boot[[:space:]]*\([A-Za-z0-9]*\).*/\1/p' \
+			"$file" | head -n 1)
+	fi
+	if [ -n "$cur" ]; then
+		log=$(fd B_SYSTEM_LOG_DIRECTORY /boot/system/var/log)/syslog
+		grep -E 'radeon_hd: 10 s|retrace: 10 s|perf round 1|k1 vram pte|vm fault|gpu lost|GFX9 scratch|fence landed' \
+			"$log" > "$home/perf1/$cur.txt" 2>/dev/null
+		echo "boot-next: saved $(wc -l < "$home/perf1/$cur.txt") lines of boot $cur in $home/perf1/$cur.txt"
+	fi
+	if [ "$1" = perf1 ]; then
+		case $2 in
+		k1|k3|k4) next=$2 ;;
+		'') next=A ;;
+		*)
+			echo "FAIL perf1: unknown step '$2' (k1, k3 or k4)"
+			exit 1
+			;;
+		esac
+	else
+		case $cur in
+		A) next=B ;;
+		*) next=done ;;
+		esac
+	fi
+	on=
+	case $next in
+	A) on= ;;
+	B) on='gfx9_vram_cached gfx9_flush_on_change gfx9_lean_submit' ;;
+	k1) on=gfx9_vram_cached ;;
+	k3) on=gfx9_flush_on_change ;;
+	k4) on=gfx9_lean_submit ;;
+	esac
+	if [ "$next" = done ]; then
+		drv_rm "$file"
+		if [ -f "$file" ]; then
+			echo "FAIL perf1: $file is still there"
+			exit 1
+		fi
+	else
+		{
+			echo 'gpu_debug true'
+			for sw in $on; do
+				echo "$sw true"
+			done
+			echo "r5_perf1_boot $next"
+		} | drv_put "$file"
+		# Read the file back: a typo here is a lost boot.
+		for sw in $on; do
+			if ! grep -q "^$sw true\$" "$file"; then
+				echo "FAIL perf1: $file does not say $sw true"
+				exit 1
+			fi
+		done
+		if ! grep -q "^r5_perf1_boot $next\$" "$file"; then
+			echo "FAIL perf1: $file has no marker for boot $next"
+			exit 1
+		fi
+	fi
+	echo "$next" > "$home/perf1/next"
+	echo "boot-next: next boot is perf1 $next${on:+ ($on)}"
+	echo "boot-next: settings file $file"
+	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
+		echo PASS
+		exit 0
+	fi
+	printf 'boot-next: restart? [y] '
+	read ans
+	if [ "$ans" != y ]; then
+		echo "FAIL not restarted (the settings are written)"
+		exit 1
+	fi
+	echo PASS
+	sync
+	if ! shutdown -r; then
+		echo "FAIL shutdown -r did not start"
+		exit 1
+	fi
+	exit 0
+fi
+
 # Intel stick (docs/design/INTEL-GPU-PLAN.md, I1a #5288, I1b): boot 1 runs
 # with no intel_extreme settings file, so intel_ring and intel_fence are off
 # and hardware_cursor keeps its default (true). "boot-next intel" writes
