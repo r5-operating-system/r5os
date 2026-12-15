@@ -14,6 +14,7 @@
 #include <CardLayout.h>
 #include <Catalog.h>
 #include <DataIO.h>
+#include <Deskbar.h>
 #include <File.h>
 #include <FindDirectory.h>
 #include <LayoutBuilder.h>
@@ -223,22 +224,57 @@ PatienceWindow::PatienceWindow()
 	_UpdateClock();
 	_UpdateButtons();
 
-	if (!placed || Frame().Width() < 400) {
-		// First start, or a frame too small to play in: the preferred
-		// size, in the middle of the screen.
-		ResizeToPreferred();
-		// Not larger than the screen, the tab and border included.
-		BRect screen = BScreen(this).Frame();
-		float width = std::min(Frame().Width(), screen.Width() - 40);
-		float height = std::min(Frame().Height(), screen.Height() - 80);
-		ResizeTo(width, height);
-		CenterOnScreen();
+	// The room for the window: the screen without a Deskbar across its
+	// top or bottom, less the tab and the border.
+	BRect usable = _UsableFrame();
+	BRect frame = Frame();
+	BRect decorator = DecoratorFrame();
+	float extraWidth = 0;
+	float extraHeight = 0;
+	if (decorator.IsValid() && decorator.Contains(frame)) {
+		extraWidth = decorator.Width() - frame.Width();
+		extraHeight = decorator.Height() - frame.Height();
+	}
+	float maxWidth = usable.Width() - extraWidth;
+	float maxHeight = usable.Height() - extraHeight;
+
+	if (!placed || frame.Width() < 400) {
+		// First start, or a frame too small to play in: the layout's
+		// preferred size, cards about 100 wide at 12 points. Not
+		// ResizeToPreferred(): it takes the height a height-for-width
+		// child gives for that width, which left the table 450 high.
+		BSize preferred = GetLayout()->PreferredSize();
+		ResizeTo(std::min(preferred.width, maxWidth),
+			std::min(preferred.height, maxHeight));
+		CenterIn(usable);
 	} else {
-		// A saved place on a screen that has since become smaller: back
-		// on the screen, tab and border included.
+		// The size the person chose, smaller only when the screen became
+		// smaller; back on the screen, tab and border included.
+		if (frame.Width() > maxWidth || frame.Height() > maxHeight) {
+			ResizeTo(std::min(frame.Width(), maxWidth),
+				std::min(frame.Height(), maxHeight));
+		}
 		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 	}
 	fTable->MakeFocus(true);
+}
+
+
+BRect
+PatienceWindow::_UsableFrame()
+{
+	BRect usable = BScreen(this).Frame();
+	// A Deskbar across the top or the bottom takes that strip; one in a
+	// corner leaves the width to the window.
+	BDeskbar deskbar;
+	BRect bar = deskbar.Frame();
+	if (bar.IsValid() && bar.Width() >= usable.Width() * 0.9f) {
+		if (deskbar.Location() == B_DESKBAR_TOP)
+			usable.top = std::max(usable.top, bar.bottom + 1);
+		else if (deskbar.Location() == B_DESKBAR_BOTTOM)
+			usable.bottom = std::min(usable.bottom, bar.top - 1);
+	}
+	return usable;
 }
 
 

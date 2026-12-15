@@ -68,6 +68,7 @@ private:
 			void				_UpdateClock();
 			void				_UpdateButtons();
 
+			BRect				_UsableFrame();
 			bool				_LoadSettings();
 				// true when a saved window place was used
 			void				_SaveSettings();
