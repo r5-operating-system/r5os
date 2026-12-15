@@ -1,0 +1,194 @@
+diff --git a/src/intel/vulkan/anv_api_version.h b/src/intel/vulkan/anv_api_version.h
+--- a/src/intel/vulkan/anv_api_version.h
++++ b/src/intel/vulkan/anv_api_version.h
+@@ -7,7 +7,8 @@
+ #if defined(VK_USE_PLATFORM_WAYLAND_KHR) ||     \
+     defined(VK_USE_PLATFORM_XCB_KHR) || \
+     defined(VK_USE_PLATFORM_XLIB_KHR) || \
+-    defined(VK_USE_PLATFORM_DISPLAY_KHR)
++    defined(VK_USE_PLATFORM_DISPLAY_KHR) || \
++    defined(VK_USE_PLATFORM_VIEW_RFIVE)
+ #define ANV_USE_WSI_PLATFORM
+ #endif
+ 
+diff --git a/src/intel/vulkan/anv_instance.c b/src/intel/vulkan/anv_instance.c
+--- a/src/intel/vulkan/anv_instance.c
++++ b/src/intel/vulkan/anv_instance.c
+@@ -4,6 +4,15 @@
+ 
+ #include "anv_private.h"
+ #include "anv_api_version.h"
++#ifdef VK_USE_PLATFORM_VIEW_RFIVE
++/* R5's view surface (VK_RFIVE_view_surface, src/vulkan/wsi/
++ * wsi_common_haiku.cpp), the same way RADV and Lavapipe offer it. */
++#include <string.h>
++#include "vulkan/vulkan_r5.h"
++VKAPI_ATTR VkResult VKAPI_CALL wsi_CreateViewSurfaceRFIVE(
++   VkInstance instance, const VkViewSurfaceCreateInfoRFIVE *pCreateInfo,
++   const VkAllocationCallbacks *pAllocator, VkSurfaceKHR *pSurface);
++#endif
+ 
+ static const struct debug_control debug_control[] = {
+    { "desc-dirty",                ANV_DEBUG_DESCRIPTOR_DIRTY},
+@@ -86,8 +95,30 @@
+    if (pLayerName)
+       return vk_error(NULL, VK_ERROR_LAYER_NOT_PRESENT);
+ 
++#ifdef VK_USE_PLATFORM_VIEW_RFIVE
++   uint32_t view_capacity = *pPropertyCount;
++   VkResult result = vk_enumerate_instance_extension_properties(
++      &instance_extensions, pPropertyCount, pProperties);
++   if (pProperties == NULL) {
++      *pPropertyCount += 1;
++      return VK_SUCCESS;
++   }
++   if (result != VK_SUCCESS && result != VK_INCOMPLETE)
++      return result;
++   if (*pPropertyCount < view_capacity) {
++      VkExtensionProperties *extra = &pProperties[*pPropertyCount];
++      memset(extra, 0, sizeof(*extra));
++      strncpy(extra->extensionName, VK_RFIVE_VIEW_SURFACE_EXTENSION_NAME,
++              sizeof(extra->extensionName) - 1);
++      extra->specVersion = VK_RFIVE_VIEW_SURFACE_SPEC_VERSION;
++      *pPropertyCount += 1;
++      return VK_SUCCESS;
++   }
++   return VK_INCOMPLETE;
++#else
+    return vk_enumerate_instance_extension_properties(
+       &instance_extensions, pPropertyCount, pProperties);
++#endif
+ }
+ 
+ VkResult anv_CreateInstance(
+@@ -114,12 +145,40 @@
+    vk_instance_dispatch_table_from_entrypoints(
+       &dispatch_table, &wsi_instance_entrypoints, false);
+ 
++#ifdef VK_USE_PLATFORM_VIEW_RFIVE
++   /* The common instance does not know VK_RFIVE_view_surface: it is taken
++    * out of the list here and remembered (as RADV does). */
++   const char *view_names[64];
++   uint32_t view_count = 0;
++   bool view_r5 = false;
++   uint32_t enabled = pCreateInfo->enabledExtensionCount;
++   if (enabled > 64) {
++      vk_free(pAllocator, instance);
++      return vk_error(NULL, VK_ERROR_OUT_OF_HOST_MEMORY);
++   }
++   for (uint32_t i = 0; i < enabled; i++) {
++      const char *name = pCreateInfo->ppEnabledExtensionNames[i];
++      if (strcmp(name, VK_RFIVE_VIEW_SURFACE_EXTENSION_NAME) == 0)
++         view_r5 = true;
++      else
++         view_names[view_count++] = name;
++   }
++   VkInstanceCreateInfo view_info = *pCreateInfo;
++   view_info.enabledExtensionCount = view_count;
++   view_info.ppEnabledExtensionNames = view_count ? view_names : NULL;
++   result = vk_instance_init(&instance->vk, &instance_extensions,
++                             &dispatch_table, &view_info, pAllocator);
++#else
+    result = vk_instance_init(&instance->vk, &instance_extensions,
+                              &dispatch_table, pCreateInfo, pAllocator);
++#endif
+    if (result != VK_SUCCESS) {
+       vk_free(pAllocator, instance);
+       return vk_error(NULL, result);
+    }
++#ifdef VK_USE_PLATFORM_VIEW_RFIVE
++   instance->view_r5 = view_r5;
++#endif
+ 
+    instance->vk.physical_devices.try_create_for_drm = anv_physical_device_try_create;
+    instance->vk.physical_devices.destroy = anv_physical_device_destroy;
+@@ -160,6 +219,13 @@
+     const char*                                 pName)
+ {
+    ANV_FROM_HANDLE(anv_instance, instance, _instance);
++#ifdef VK_USE_PLATFORM_VIEW_RFIVE
++   if (strcmp(pName, "vkCreateViewSurfaceRFIVE") == 0) {
++      if (instance != NULL && !instance->view_r5)
++         return NULL;
++      return (PFN_vkVoidFunction)wsi_CreateViewSurfaceRFIVE;
++   }
++#endif
+    return vk_instance_get_proc_addr(instance ? &instance->vk : NULL,
+                                     &anv_instance_entrypoints,
+                                     pName);
+diff --git a/src/intel/vulkan/anv_private.h b/src/intel/vulkan/anv_private.h
+--- a/src/intel/vulkan/anv_private.h
++++ b/src/intel/vulkan/anv_private.h
+@@ -1881,6 +1881,9 @@
+ 
+ struct anv_instance {
+     struct vk_instance                          vk;
++#ifdef VK_USE_PLATFORM_VIEW_RFIVE
++    bool                                        view_r5;
++#endif
+ };
+ 
+ VkResult anv_init_wsi(struct anv_physical_device *physical_device);
+diff --git a/src/intel/vulkan/anv_wsi.c b/src/intel/vulkan/anv_wsi.c
+--- a/src/intel/vulkan/anv_wsi.c
++++ b/src/intel/vulkan/anv_wsi.c
+@@ -31,6 +31,13 @@
+ 
+ #include "common/intel_debug_identifier.h"
+ 
++#ifdef VK_USE_PLATFORM_VIEW_RFIVE
++/* src/vulkan/wsi/wsi_common_haiku.cpp: R5's view surface, told which
++ * queue families can draw (as RADV does). */
++void wsi_view_r5_init_wsi(struct wsi_device *wsi, uint64_t graphics_mask);
++void wsi_view_r5_finish_wsi(struct wsi_device *wsi);
++#endif
++
+ static PFN_vkVoidFunction
+ anv_wsi_proc_addr(VkPhysicalDevice physicalDevice, const char *pName)
+ {
+@@ -69,12 +76,28 @@
+ 
+    wsi_device_setup_syncobj_fd(wsi_device, physical_device->local_fd);
+ 
++#ifdef VK_USE_PLATFORM_VIEW_RFIVE
++   {
++      uint64_t graphics = 0;
++      for (uint32_t i = 0; i < physical_device->queue.family_count && i < 64;
++           i++) {
++         if (physical_device->queue.families[i].queueFlags &
++             VK_QUEUE_GRAPHICS_BIT)
++            graphics |= (uint64_t)1 << i;
++      }
++      wsi_view_r5_init_wsi(wsi_device, graphics);
++   }
++#endif
++
+    return VK_SUCCESS;
+ }
+ 
+ void
+ anv_finish_wsi(struct anv_physical_device *physical_device)
+ {
++#ifdef VK_USE_PLATFORM_VIEW_RFIVE
++   wsi_view_r5_finish_wsi(&physical_device->wsi_device);
++#endif
+    physical_device->vk.wsi_device = NULL;
+    wsi_device_finish(&physical_device->wsi_device,
+                      &physical_device->instance->vk.alloc);
+diff --git a/src/intel/vulkan/meson.build b/src/intel/vulkan/meson.build
+--- a/src/intel/vulkan/meson.build
++++ b/src/intel/vulkan/meson.build
+@@ -289,6 +289,13 @@
+ 
+ anv_deps += idep_intel_driver_ds_headers
+ 
++# R5's view surface (VK_RFIVE_view_surface), as RADV and Lavapipe build it
++if host_machine.system() == 'haiku'
++  libanv_files += files('../../vulkan/wsi/wsi_common_haiku.cpp')
++  anv_deps += cpp.find_library('be')
++  anv_deps += cpp.find_library('stdc++')
++endif
++
+ libanv_common = static_library(
+   'anv_common',
+   [

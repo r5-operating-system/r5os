@@ -32,7 +32,11 @@
 
 
 // The computer's driver settings (home layout, 9 Dec 2026); app_server is
-// uid 0, and root's own settings are not these.
+// uid 0, and root's own settings are not these. The multi_screen keys stay
+// in radeon_hd's file, not the render node's driver: the extra screens are
+// the radeon_hd accelerant's (Display Core), the only R5 display outputs
+// so far. Where they go once a second vendor drives screens:
+// docs/GPU-ARCHITECTURE.md, "Finding the render node".
 static const char* kSettingsFile
 	= "/boot/system/settings/kernel/drivers/radeon_hd";
 static const uint32 kMinSize = 320;

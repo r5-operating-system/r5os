@@ -120,6 +120,7 @@
 				<tr><td><code>gpu_draw_classic</code></td><td>true, default off</td><td>Keeps the classic look in Skia drawing.</td><td>feature</td></tr>
 				<tr><td><code>gpu_draw_hardware_blend</code></td><td>false, default on</td><td><code>false</code> turns Skia hardware blending off.</td><td>tuning</td></tr>
 				<tr><td><code>gpu_draw_linear_edges</code></td><td>true, default off</td><td>Linear-light anti-aliased edges.</td><td>tuning</td></tr>
+				<tr><td><code>gpu_draw_parallel_compile</code></td><td>true, default off</td><td>On a GPU's first start without a pipeline cache, Skia compiles its pipelines on worker threads instead of the draw thread. Lavapipe always does.</td><td>test</td></tr>
 				<tr><td><code>gpu_draw_settle</code></td><td>true, default off</td><td>Waits 8 s before the first Skia warm-up.</td><td>tuning</td></tr>
 				<tr><td><code>gpu_lavapipe_threads</code></td><td>0&ndash;64; absent = 2; 0 = Mesa's own count</td><td>Lavapipe's thread count (<code>LP_NUM_THREADS</code>).</td><td>tuning</td></tr>
 				<tr><td><code>gpu_lavapipe_vector</code></td><td>128 or 256; absent = 256 with AVX2</td><td>Lavapipe's vector width (<code>LP_NATIVE_VECTOR_WIDTH</code>).</td><td>tuning</td></tr>
