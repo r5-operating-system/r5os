@@ -12,12 +12,12 @@
 #include <string.h>
 #include <syslog.h>
 
-#include <Autolock.h>
 #include <Message.h>
 #include <OS.h>
 #include <PowerRoster.h>
 #include <R5Admin.h>
 
+#include <AutoLocker.h>
 #include <PowerProtocol.h>
 
 
@@ -47,7 +47,7 @@ PowerHolds::Add(const r5_admin_sender& sender, uint32 flags,
 	BString name = _ProgramName(sender.team);
 	BString cleanReason = _CleanReason(reason);
 
-	BAutolock _(fLock);
+	AutoLocker<BLocker> _(fLock);
 	size_t sameTeam = 0;
 	for (size_t i = 0; i < fHolds.size(); i++) {
 		if (fHolds[i].team == sender.team)
@@ -79,7 +79,7 @@ PowerHolds::Add(const r5_admin_sender& sender, uint32 flags,
 status_t
 PowerHolds::Remove(const r5_admin_sender& sender, int32 token)
 {
-	BAutolock _(fLock);
+	AutoLocker<BLocker> _(fLock);
 	for (size_t i = 0; i < fHolds.size(); i++) {
 		if (fHolds[i].token != token)
 			continue;
@@ -98,7 +98,7 @@ PowerHolds::Remove(const r5_admin_sender& sender, int32 token)
 void
 PowerHolds::Get(const r5_admin_sender& sender, BMessage* reply)
 {
-	BAutolock _(fLock);
+	AutoLocker<BLocker> _(fLock);
 	for (size_t i = 0; i < fHolds.size(); i++) {
 		const Hold& hold = fHolds[i];
 		if (sender.uid != 0 && hold.uid != sender.uid)
@@ -120,7 +120,7 @@ PowerHolds::Get(const r5_admin_sender& sender, BMessage* reply)
 bool
 PowerHolds::DropGone()
 {
-	BAutolock _(fLock);
+	AutoLocker<BLocker> _(fLock);
 	bool dropped = false;
 	for (size_t i = 0; i < fHolds.size();) {
 		team_info info;
@@ -141,7 +141,7 @@ PowerHolds::DropGone()
 bool
 PowerHolds::Holds(uid_t uid, uint32 flag)
 {
-	BAutolock _(fLock);
+	AutoLocker<BLocker> _(fLock);
 	for (size_t i = 0; i < fHolds.size(); i++) {
 		if (fHolds[i].uid == uid && (fHolds[i].flags & flag) != 0)
 			return true;
@@ -154,7 +154,7 @@ std::set<uid_t>
 PowerHolds::Accounts(uint32 flag)
 {
 	std::set<uid_t> accounts;
-	BAutolock _(fLock);
+	AutoLocker<BLocker> _(fLock);
 	for (size_t i = 0; i < fHolds.size(); i++) {
 		if ((fHolds[i].flags & flag) != 0)
 			accounts.insert(fHolds[i].uid);

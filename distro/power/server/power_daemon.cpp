@@ -273,10 +273,6 @@ PowerManagementDaemon::_AdminRequest(BMessage* request,
 	const r5_admin_sender& sender, BMessage* reply, void* cookie)
 {
 	PowerManagementDaemon* self = (PowerManagementDaemon*)cookie;
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	// The holds (docs/design/KEEP-SCREEN-ON.md): every program may hold
 	// its own screen; the kernel named the team and the account.
 	switch (request->what) {
@@ -300,10 +296,6 @@ PowerManagementDaemon::_AdminRequest(BMessage* request,
 			reply->AddInt32("status", B_OK);
 			return;
 	}
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 	status_t status;
 	if (request->what != kMsgPowerSetSettings)
 		status = B_BAD_VALUE;

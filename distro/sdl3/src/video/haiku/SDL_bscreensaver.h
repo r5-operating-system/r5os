@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-extern bool HAIKU_SuspendScreenSaver(SDL_VideoDevice *_this);
+extern bool HAIKU_SuspendScreenSaver(SDL_VideoDevice* _this);
 extern void HAIKU_QuitScreenSaver(void);
 
 #ifdef __cplusplus

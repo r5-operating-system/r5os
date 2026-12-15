@@ -1005,14 +1005,14 @@ MainWin::MessageReceived(BMessage* msg)
 		case MSG_CONTROLLER_PLAYBACK_STATE_CHANGED:
 		{
 			uint32 state;
-			if (msg->FindInt32("state", (int32*)&state) == B_OK) {
+			if (msg->FindInt32("state", (int32*)&state) == B_OK)
 				fControls->SetPlaybackState(state);
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-				// SPDX-License-Identifier: MIT
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (msg->FindInt32("state", (int32*)&state) == B_OK)
 				_UpdateScreenHold(state);
-				// SPDX-SnippetEnd
-			}
+			// SPDX-SnippetEnd
 			break;
 		}
 		case MSG_CONTROLLER_POSITION_CHANGED:
