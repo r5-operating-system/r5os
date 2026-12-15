@@ -106,7 +106,8 @@ private:
 	// later r5-desktop call of that person (--env-fd).
 	void			_LoadSessionEnvironment(const char* login, uid_t uid);
 	void			_ForgetSessionEnvironment(uid_t uid);
-	int				_SessionEnvironmentPipe(const char* login);
+	int				_SessionEnvironmentPipe(const char* login,
+						bool& recorded);
 	BLocker			fSessionEnvironmentLock;
 	BMessage		fSessionEnvironments;
 // SPDX-SnippetEnd

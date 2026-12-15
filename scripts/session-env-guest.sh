@@ -19,6 +19,13 @@
 #   5530-tracker  session_env_check opened by Tracker (distro/tests/login/
 #                 session_env_check.cpp)
 #   5530-deskbar  the same, opened by Deskbar
+#   5530-login    the syslog: Login read the environment at this sign-in
+#                 ("switch-timing: first sign-in uid=N environment=... ms
+#                 read"), and no r5-desktop fell back to reading the script
+#                 itself or found Login's list unreadable. Without this the
+#                 three checks above could pass on a list that did not come
+#                 from Login's one run per sign-in.
+# All four must pass.
 # The full values, the team that was asked and the started copy's parent
 # team go to OUT/notes.txt, so a FAIL explains itself. Login's timing is in
 # the syslog: "switch-timing: first sign-in uid=N environment=..." and
@@ -85,5 +92,28 @@ for which in tracker deskbar; do
 		;;
 	esac
 done
+
+# After the Tracker and Deskbar launches, so their r5-desktop lines are in.
+uid=$(id -u)
+log=/var/log/syslog
+read_line=$(grep "switch-timing: first sign-in uid=$uid environment=[0-9]* ms read" \
+	$log 2> /dev/null | tail -1)
+fallback=$(grep -c "r5-desktop: environment /system/boot/SetupEnvironment: [0-9]* variables" \
+	$log 2> /dev/null)
+unreadable=$(grep -c "r5-desktop: the environment from Login is unreadable" \
+	$log 2> /dev/null)
+other=$(grep "r5-desktop: environment " $log 2> /dev/null | tail -3)
+note "5530-login: $read_line"
+note "5530-login: fallback lines $fallback, unreadable lines $unreadable"
+[ -n "$other" ] && note "5530-login: last r5-desktop lines: $other"
+if [ ! -r $log ]; then
+	result "5530-login FAIL $log is not readable for uid $uid"
+elif [ -z "$read_line" ]; then
+	result "5530-login FAIL no \"environment=... ms read\" line for uid $uid"
+elif [ "${fallback:-0}" != 0 ] || [ "${unreadable:-0}" != 0 ]; then
+	result "5530-login FAIL $fallback fallback and $unreadable unreadable lines"
+else
+	result "5530-login PASS Login read the environment once ($read_line)"
+fi
 
 say done

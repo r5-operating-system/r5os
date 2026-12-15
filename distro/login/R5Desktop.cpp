@@ -317,6 +317,8 @@ static const char* kSetupEnvironment = "/system/boot/SetupEnvironment";
 // (VFS_FIFO_BUFFER_CAPACITY).
 static const size_t kMaxEnvironmentSize = 48 * 1024;
 static const bigtime_t kEnvironmentTimeout = 5000000;
+// After the kill: how long to wait for the shell to be reaped.
+static const bigtime_t kEnvironmentReapTimeout = 500000;
 
 
 static bool
@@ -474,14 +476,27 @@ read_setup_environment(std::vector<char>& list)
 	}
 	close(pipes[0]);
 
+	// The output ended, but the shell may not have exited yet: it gets the
+	// rest of the time.
+	while (!exited && !timedOut && !tooLarge) {
+		if (waitpid(child, &exitStatus, WNOHANG) == child)
+			exited = true;
+		else if (system_time() >= deadline)
+			timedOut = true;
+		else
+			snooze(10000);
+	}
 	if (timedOut || tooLarge) {
 		// The shell is the leader of its own group (POSIX_SPAWN_SETPGROUP
 		// with 0): this stops it and everything it started.
 		kill(-child, SIGKILL);
-	}
-	if (!exited) {
-		while (waitpid(child, &exitStatus, 0) < 0 && errno == EINTR)
-			;
+		bigtime_t reapDeadline = system_time() + kEnvironmentReapTimeout;
+		while (!exited && system_time() < reapDeadline) {
+			if (waitpid(child, &exitStatus, WNOHANG) == child)
+				exited = true;
+			else
+				snooze(10000);
+		}
 	}
 
 	if (timedOut) {
@@ -498,7 +513,7 @@ read_setup_environment(std::vector<char>& list)
 		list.clear();
 		return false;
 	}
-	if (!WIFEXITED(exitStatus) || WEXITSTATUS(exitStatus) != 0
+	if (!exited || !WIFEXITED(exitStatus) || WEXITSTATUS(exitStatus) != 0
 		|| list.empty()) {
 		syslog(LOG_WARNING, "r5-desktop: environment %s: no result "
 			"(status %d); PATH=/bin", kSetupEnvironment, exitStatus);
@@ -590,27 +605,30 @@ print_session_environment(int fd)
 }
 
 
+// "--env-fd": the list Login read at sign-in (when that failed, it is only
+// PATH=/bin). "--no-setup-env": Login has a record but could not hand it
+// over. Neither runs the script again: a script that hung at sign-in would
+// hang every later start of the session. Only without either, when Login
+// has no record (it was restarted), is the script read here.
 static void
-apply_session_environment(int environmentFd)
+apply_session_environment(int environmentFd, bool noSetupEnvironment)
 {
 	std::vector<char> list;
-	bool fromLogin = false;
 	if (environmentFd >= 0) {
-		fromLogin = read_environment_fd(environmentFd, list);
+		bool readable = read_environment_fd(environmentFd, list);
 		close(environmentFd);
-		if (!fromLogin) {
+		if (readable)
+			apply_environment(list);
+		else {
 			syslog(LOG_WARNING, "r5-desktop: the environment from Login "
-				"is unreadable; reading %s", kSetupEnvironment);
+				"is unreadable; PATH=/bin");
 		}
-	}
-	if (fromLogin || read_setup_environment(list)) {
+	} else if (!noSetupEnvironment && read_setup_environment(list)) {
 		int32 count = apply_environment(list);
-		if (!fromLogin) {
-			const char* path = getenv("PATH");
-			syslog(LOG_INFO, "r5-desktop: environment %s: %d variables, "
-				"PATH=%s", kSetupEnvironment, (int)count,
-				path != NULL ? path : "");
-		}
+		const char* path = getenv("PATH");
+		syslog(LOG_INFO, "r5-desktop: environment %s: %d variables, "
+			"PATH=%s", kSetupEnvironment, (int)count,
+			path != NULL ? path : "");
 	}
 	if (getenv("PATH") == NULL)
 		setenv("PATH", "/bin", 1);
@@ -636,14 +654,22 @@ main(int argc, char** argv)
 	// Login's one run per sign-in that asks for it ("--print-env").
 	int environmentFd = -1;
 	int printEnvironmentFd = -1;
+	bool noSetupEnvironment = false;
 	while (argc >= cmdIndex + 2) {
-		if (strcmp(argv[cmdIndex], "--env-fd") == 0)
+		if (strcmp(argv[cmdIndex], "--env-fd") == 0) {
 			environmentFd = parse_fd(argv[cmdIndex + 1]);
-		else if (strcmp(argv[cmdIndex], "--print-env") == 0)
+			// An --env-fd that does not parse still means Login has a
+			// record: no second run of the script.
+			noSetupEnvironment = true;
+			cmdIndex += 2;
+		} else if (strcmp(argv[cmdIndex], "--print-env") == 0) {
 			printEnvironmentFd = parse_fd(argv[cmdIndex + 1]);
-		else
+			cmdIndex += 2;
+		} else if (strcmp(argv[cmdIndex], "--no-setup-env") == 0) {
+			noSetupEnvironment = true;
+			cmdIndex++;
+		} else
 			break;
-		cmdIndex += 2;
 	}
 	// Nothing started from here gets them.
 	if (environmentFd >= 0)
@@ -767,7 +793,7 @@ main(int argc, char** argv)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// Issue #5530: the desktop environment of a Haiku session.
-	apply_session_environment(environmentFd);
+	apply_session_environment(environmentFd, noSetupEnvironment);
 	// SPDX-SnippetEnd
 
 	r5_session_log("dropped uid=%d euid=%d, load_image %s", (int)getuid(),

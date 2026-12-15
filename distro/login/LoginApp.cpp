@@ -1289,6 +1289,8 @@ LoginApp::TryLogin(BMessage* message)
 						"stopping its teams", (int)targetUid, strerror(status));
 					if (wroteSession)
 						remove_signed_in_session(login);
+					// Issue #5530: nothing of this sign-in is kept.
+					_ForgetSessionEnvironment(targetUid);
 					// Show Sign in again first, so the screen never stays on
 					// a desktop whose programs are being stopped, and so the
 					// destroy below is not refused because it is shown.
@@ -1722,11 +1724,47 @@ LoginApp::_EnableDesktopJobs()
 // keeps them only as data, per uid, and never sets them itself: they hold the
 // person's LIBRARY_PATH. Every later r5-desktop call for that person gets
 // them on a pipe (--env-fd) and sets them after its uid drop. A new sign-in
-// reads the file again.
+// reads the file again. When the read fails, the record is only PATH=/bin:
+// the later calls of that sign-in must not run a script that hangs again.
+// r5-desktop runs the script itself only when Login has no record at all
+// (Login was restarted).
 static const size_t kMaxSessionEnvironment = 48 * 1024;
 	// as r5-desktop's kMaxEnvironmentSize; a pipe holds 64 KiB
-static const bigtime_t kSessionEnvironmentTimeout = 10000000;
+static const bigtime_t kSessionEnvironmentTimeout = 6000000;
 	// r5-desktop stops the script after 5 s
+static const bigtime_t kSessionEnvironmentExitTimeout = 1000000;
+static const char kFallbackEnvironment[] = "PATH=/bin";
+	// with its NUL: sizeof() counts it
+
+
+// A pipe end at 3 or above: with 0, 1 or 2 closed in Login, pipe() could give
+// one of those, and the child would see it as standard input or output.
+static int
+fd_above_standard(int fd)
+{
+	if (fd < 0 || fd > STDERR_FILENO)
+		return fd;
+	int moved = fcntl(fd, F_DUPFD, STDERR_FILENO + 1);
+	close(fd);
+	return moved;
+}
+
+
+static bool
+session_pipe(int fds[2])
+{
+	if (pipe(fds) != 0)
+		return false;
+	fds[0] = fd_above_standard(fds[0]);
+	fds[1] = fd_above_standard(fds[1]);
+	if (fds[0] >= 0 && fds[1] >= 0)
+		return true;
+	if (fds[0] >= 0)
+		close(fds[0]);
+	if (fds[1] >= 0)
+		close(fds[1]);
+	return false;
+}
 
 
 static BString
@@ -1754,71 +1792,94 @@ LoginApp::_LoadSessionEnvironment(const char* login, uid_t uid)
 		return;
 
 	bigtime_t start = system_time();
-	int fds[2];
-	if (pipe(fds) != 0)
-		return;
-	fcntl(fds[0], F_SETFD, FD_CLOEXEC);
-	char fdArg[16];
-	snprintf(fdArg, sizeof(fdArg), "%d", fds[1]);
-	const char* args[] = {
-		"/system/apps/r5-desktop", "--user", login, "--print-env", fdArg,
-		NULL
-	};
-	thread_id thread = load_image(5, args, (const char**)environ);
-	close(fds[1]);
-	if (thread < B_OK) {
-		close(fds[0]);
-		r5_session_log("load_image r5-desktop --print-env: %s",
-			strerror(thread));
-		return;
-	}
-	resume_thread(thread);
-
 	char* list = NULL;
 	size_t size = 0;
-	bool tooLarge = false;
-	bigtime_t deadline = system_time() + kSessionEnvironmentTimeout;
-	char buffer[4096];
-	while (true) {
-		bigtime_t left = deadline - system_time();
-		if (left <= 0)
-			break;
-		struct pollfd pollFd = { fds[0], POLLIN, 0 };
-		int ready = poll(&pollFd, 1, (int)(left / 1000) + 1);
-		if (ready < 0 && errno == EINTR)
-			continue;
-		if (ready <= 0)
-			break;
-		ssize_t bytesRead = read(fds[0], buffer, sizeof(buffer));
-		if (bytesRead < 0 && errno == EINTR)
-			continue;
-		if (bytesRead <= 0)
-			break;
-		if (size + bytesRead > kMaxSessionEnvironment) {
-			tooLarge = true;
-			break;
+	bool usable = false;
+	int fds[2];
+	thread_id thread = -1;
+	if (session_pipe(fds)) {
+		fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+		char fdArg[16];
+		snprintf(fdArg, sizeof(fdArg), "%d", fds[1]);
+		const char* args[] = {
+			"/system/apps/r5-desktop", "--user", login, "--print-env", fdArg,
+			NULL
+		};
+		thread = load_image(5, args, (const char**)environ);
+		close(fds[1]);
+		if (thread < B_OK) {
+			close(fds[0]);
+			r5_session_log("load_image r5-desktop --print-env: %s",
+				strerror(thread));
 		}
-		char* grown = (char*)realloc(list, size + bytesRead);
-		if (grown == NULL)
-			break;
-		list = grown;
-		memcpy(list + size, buffer, bytesRead);
-		size += bytesRead;
 	}
-	close(fds[0]);
 
-	status_t result = B_ERROR;
-	wait_for_thread(thread, &result);
-	bool usable = result == B_OK && !tooLarge && size > 0
-		&& list[size - 1] == '\0';
-	if (usable) {
+	if (thread >= B_OK) {
+		resume_thread(thread);
+
+		bool tooLarge = false;
+		bigtime_t deadline = start + kSessionEnvironmentTimeout;
+		char buffer[4096];
+		while (true) {
+			bigtime_t left = deadline - system_time();
+			if (left <= 0)
+				break;
+			struct pollfd pollFd = { fds[0], POLLIN, 0 };
+			int ready = poll(&pollFd, 1, (int)(left / 1000) + 1);
+			if (ready < 0 && errno == EINTR)
+				continue;
+			if (ready <= 0)
+				break;
+			ssize_t bytesRead = read(fds[0], buffer, sizeof(buffer));
+			if (bytesRead < 0 && errno == EINTR)
+				continue;
+			if (bytesRead <= 0)
+				break;
+			if (size + bytesRead > kMaxSessionEnvironment) {
+				tooLarge = true;
+				break;
+			}
+			char* grown = (char*)realloc(list, size + bytesRead);
+			if (grown == NULL)
+				break;
+			list = grown;
+			memcpy(list + size, buffer, bytesRead);
+			size += bytesRead;
+		}
+		close(fds[0]);
+
+		// Never longer than the time left plus a second: a r5-desktop that
+		// does not end is killed.
+		bigtime_t left = start + kSessionEnvironmentTimeout - system_time();
+		if (left < 0)
+			left = 0;
+		status_t result = B_ERROR;
+		status_t waited = wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT,
+			left + kSessionEnvironmentExitTimeout, &result);
+		if (waited != B_OK) {
+			kill_thread(thread);
+			wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT,
+				kSessionEnvironmentExitTimeout, &result);
+			result = B_TIMED_OUT;
+		}
+		usable = result == B_OK && !tooLarge && size > 0
+			&& list[size - 1] == '\0';
+	}
+
+	{
 		AutoLocker<BLocker> locker(fSessionEnvironmentLock);
-		fSessionEnvironments.AddData(session_environment_key(uid).String(),
-			B_RAW_TYPE, list, size);
+		if (usable) {
+			fSessionEnvironments.AddData(session_environment_key(uid)
+				.String(), B_RAW_TYPE, list, size);
+		} else {
+			fSessionEnvironments.AddData(session_environment_key(uid)
+				.String(), B_RAW_TYPE, kFallbackEnvironment,
+				sizeof(kFallbackEnvironment));
+		}
 	}
 	free(list);
 	r5_session_log("session environment of %s: %s, %d bytes", login,
-		usable ? "read" : "not read", (int)size);
+		usable ? "read" : "not read, PATH=/bin", (int)size);
 	syslog(LOG_DEBUG, "switch-timing: first sign-in uid=%d environment=%lld ms "
 		"%s", (int)uid, (long long)((system_time() - start) / 1000),
 		usable ? "read" : "not read");
@@ -1826,10 +1887,13 @@ LoginApp::_LoadSessionEnvironment(const char* login, uid_t uid)
 
 
 // A pipe that holds this person's session environment, for one r5-desktop
-// call; -1 when there is none (r5-desktop then reads the script itself).
+// call; -1 when there is none. "recorded" says whether Login has a record for
+// that person: without one r5-desktop reads the script itself, with one whose
+// pipe failed it gets --no-setup-env and keeps PATH=/bin.
 int
-LoginApp::_SessionEnvironmentPipe(const char* login)
+LoginApp::_SessionEnvironmentPipe(const char* login, bool& recorded)
 {
+	recorded = false;
 	if (login == NULL || login[0] == '\0')
 		return -1;
 	struct passwd* pwd = getpwnam(login);
@@ -1840,13 +1904,15 @@ LoginApp::_SessionEnvironmentPipe(const char* login)
 	const void* data;
 	ssize_t size;
 	if (fSessionEnvironments.FindData(session_environment_key(pwd->pw_uid)
-			.String(), B_RAW_TYPE, &data, &size) != B_OK
-		|| size <= 0 || (size_t)size > kMaxSessionEnvironment) {
+			.String(), B_RAW_TYPE, &data, &size) != B_OK) {
 		return -1;
 	}
+	recorded = true;
+	if (size <= 0 || (size_t)size > kMaxSessionEnvironment)
+		return -1;
 
 	int fds[2];
-	if (pipe(fds) != 0)
+	if (!session_pipe(fds))
 		return -1;
 	fcntl(fds[1], F_SETFD, FD_CLOEXEC);
 	// The pipe holds 64 KiB, so this never waits for the reader.
@@ -1891,13 +1957,15 @@ LoginApp::_LaunchSessionAppFor(const char* login, const char* program,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// Issue #5530: this session's environment, read at sign-in.
-	int environmentFd = _SessionEnvironmentPipe(login);
+	bool environmentRecorded;
+	int environmentFd = _SessionEnvironmentPipe(login, environmentRecorded);
 	char environmentArg[16];
 	if (environmentFd >= 0) {
 		snprintf(environmentArg, sizeof(environmentArg), "%d", environmentFd);
 		args[count++] = "--env-fd";
 		args[count++] = environmentArg;
-	}
+	} else if (environmentRecorded)
+		args[count++] = "--no-setup-env";
 	// SPDX-SnippetEnd
 	args[count++] = program;
 	if (argument != NULL && argument[0] != '\0')
@@ -1989,13 +2057,15 @@ LoginApp::_LaunchSessionAppGetTeamFor(const char* login, const char* program,
 		args[count++] = login;
 	}
 	// Issue #5530: this session's environment, read at sign-in.
-	int environmentFd = _SessionEnvironmentPipe(login);
+	bool environmentRecorded;
+	int environmentFd = _SessionEnvironmentPipe(login, environmentRecorded);
 	char environmentArg[16];
 	if (environmentFd >= 0) {
 		snprintf(environmentArg, sizeof(environmentArg), "%d", environmentFd);
 		args[count++] = "--env-fd";
 		args[count++] = environmentArg;
-	}
+	} else if (environmentRecorded)
+		args[count++] = "--no-setup-env";
 	args[count++] = program;
 	args[count] = NULL;
 	r5_session_log("launch %s (user %s)", program,
