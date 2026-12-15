@@ -1,0 +1,12 @@
+[gd_scene format=3]
+; SPDX-License-Identifier: MIT
+; SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+
+[node name="Main" type="Node2D"]
+
+[node name="Square" type="ColorRect" parent="."]
+offset_left = 280.0
+offset_top = 140.0
+offset_right = 360.0
+offset_bottom = 220.0
+color = Color(0.9, 0.7, 0.1, 1)
