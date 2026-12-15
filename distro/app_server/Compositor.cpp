@@ -240,8 +240,9 @@ gpu_available(uint64* _gttBytes, const char** _reason)
 		return false;
 	}
 	/* K14: the share marks and fence waits use the scheduler numbers of
-	 * interface 2. */
-	if (info.api_major != R5_GPU_API_MAJOR) {
+	 * interface 2. SCANOUT_BO has its one struct since 2.1. */
+	if (info.api_major != R5_GPU_API_MAJOR
+		|| info.api_minor < R5_GPU_API_MINOR) {
 		*_reason = "gpu interface version";
 		return false;
 	}

@@ -23,7 +23,7 @@
 // reads it (the flip is no longer pending) before it writes the other.
 struct compositor_flip {
 	bool						active;
-	// A refusal (an older kernel, another pitch) is not tried again
+	// A refusal (size, pitch or VRAM) is not tried again
 	// until the scanout is a new one.
 	uint32						failedGeneration;
 	GPUCopy::Scanout			scan;

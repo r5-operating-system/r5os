@@ -8,7 +8,7 @@
  * A2, gpu_page_flip: the compositor copied each frame into the buffer the
  * display was reading, so a frame could show half old, half new. With the
  * switch on, one screen and a hardware cursor, it gets a second buffer in
- * VRAM (R5_GPU_SCANOUT_BO version 2), writes the buffer that is not shown
+ * VRAM (R5_GPU_SCANOUT_BO, R5_GPU_SCANOUT_NEW), writes the buffer that is not shown
  * and shows it at the next vertical blank (the accelerant's R5_DISPLAY_FLIP,
  * Display Core's flip as Linux's amdgpu_dm_commit_planes() does it). The
  * next frame first waits until the display reads the new buffer

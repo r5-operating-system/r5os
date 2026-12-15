@@ -4581,7 +4581,7 @@ gpu_scanout_map(gpu_client* client, gpu_bo* bo, int slot, uint64 bytes,
 }
 
 
-/* The picture on screen (versions 1 and 2, R5_GPU_SCANOUT_MAIN): the
+/* The picture on screen (R5_GPU_SCANOUT_MAIN): the
  * framebuffer the driver already shows, borrowed, never freed here. */
 static status_t
 gpu_scanout_main(gpu_client* client, uint32* handle, uint32* width,
@@ -4618,14 +4618,14 @@ gpu_scanout_main(gpu_client* client, uint32* handle, uint32* width,
 }
 
 
-/* Version 2, R5_GPU_SCANOUT_NEW (A2/A3 of GPU performance round 1): a
+/* R5_GPU_SCANOUT_NEW (A2/A3 of GPU performance round 1): a
  * cleared VRAM buffer of this file, made as BO_CREATE makes one, that the
  * accelerant may show. Linux pins a scanout BO linear and page-aligned
  * (amdgpu_display_get_fb / amdgpu_bo_pin); the VRAM allocator here hands
  * out whole 4 KiB pages, and DCN reads a linear surface from any 256-byte
  * address (DCSURF_PRIMARY_SURFACE_ADDRESS). */
 static status_t
-gpu_scanout_new(gpu_client* client, r5_gpu_scanout2* in)
+gpu_scanout_new(gpu_client* client, r5_gpu_scanout* in)
 {
 	if (in->width == 0 || in->height == 0 || in->width > 16384
 		|| in->height > 16384 || in->bytes_per_row < in->width * 4u
@@ -4697,49 +4697,26 @@ gpu_scanout_drop(gpu_client* client, uint32 handle)
 static status_t
 gpu_scanout(gpu_client* client, void* buffer, size_t length)
 {
-	/* Version 1 and version 2 differ in size: read the header first. */
-	uint32 header[2];
-	if (buffer == NULL || length < sizeof(header))
-		return B_BAD_VALUE;
-	if (!is_user_address_range(buffer, sizeof(header))
-		|| user_memcpy(header, buffer, sizeof(header)) != B_OK)
-		return B_BAD_ADDRESS;
-	if (header[1] == 2) {
-		r5_gpu_scanout2 in;
-		status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
-		if (status != B_OK)
-			return status;
-		if (in.flags != 0
-			|| (in.which != R5_GPU_SCANOUT_MAIN
-				&& in.which != R5_GPU_SCANOUT_NEW))
-			return B_BAD_VALUE;
-		if (!gpu_caller_is_app_server())
-			return B_NOT_ALLOWED;
-		if (in.which == R5_GPU_SCANOUT_MAIN) {
-			status = gpu_scanout_main(client, &in.handle, &in.width,
-				&in.height, &in.bytes_per_row, &in.format, &in.gpu_va,
-				&in.bytes, &in.display_offset);
-		} else
-			status = gpu_scanout_new(client, &in);
-		if (status != B_OK)
-			return status;
-		status = gpu_copy_out(buffer, length, &in, sizeof(in));
-		if (status != B_OK)
-			gpu_scanout_drop(client, in.handle);
-		return status;
-	}
-
 	r5_gpu_scanout in;
 	status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
 	if (status != B_OK)
 		return status;
-	if (in.version != 1)
+	if (in.version != R5_GPU_SCANOUT_VERSION) {
+		dprintf("r5 gpu: SCANOUT_BO version %lu refused (this driver %u)\n",
+			(unsigned long)in.version, R5_GPU_SCANOUT_VERSION);
+		return B_MISMATCHED_VALUES;
+	}
+	if (in.flags != 0
+		|| (in.which != R5_GPU_SCANOUT_MAIN && in.which != R5_GPU_SCANOUT_NEW))
 		return B_BAD_VALUE;
 	if (!gpu_caller_is_app_server())
 		return B_NOT_ALLOWED;
-	uint64 offset = 0;
-	status = gpu_scanout_main(client, &in.handle, &in.width, &in.height,
-		&in.bytes_per_row, &in.format, &in.gpu_va, &in.bytes, &offset);
+	if (in.which == R5_GPU_SCANOUT_MAIN) {
+		status = gpu_scanout_main(client, &in.handle, &in.width, &in.height,
+			&in.bytes_per_row, &in.format, &in.gpu_va, &in.bytes,
+			&in.display_offset);
+	} else
+		status = gpu_scanout_new(client, &in);
 	if (status != B_OK)
 		return status;
 	status = gpu_copy_out(buffer, length, &in, sizeof(in));

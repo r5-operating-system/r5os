@@ -791,7 +791,8 @@ outputs_generation_hook()
 /*
  * GPU performance round 1, A2 and A3 (docs/GPU-ARCHITECTURE.md, "Scanout
  * buffers and page flip"): app_server shows a GPU buffer of its own
- * (R5_GPU_SCANOUT_BO version 2) on a screen, at the next vertical blank.
+ * (R5_GPU_SCANOUT_BO, R5_GPU_SCANOUT_NEW) on a screen, at the next
+ * vertical blank.
  * As Linux's amdgpu_dm_commit_planes() for a flip that is not async: only
  * the plane address changes (dc_update_planes_and_stream with flip_addr,
  * flip_immediate false, a fast update), so DCN latches it at the next

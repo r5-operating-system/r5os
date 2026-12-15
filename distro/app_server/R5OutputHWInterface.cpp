@@ -527,8 +527,9 @@ R5OutputHWInterface::SetMode(const display_mode& mode)
 		config.frame_buffer = buffer.bits;
 		config.bytes_per_row = buffer.bytesPerRow;
 		// GPU performance round 1, A3 (gpu_multi_scanout, off by default):
-		// the head shows a GPU buffer of app_server's (R5_GPU_SCANOUT_BO
-		// version 2) instead of the accelerant's, so the compositor copies
+		// the head shows a GPU buffer of app_server's (R5_GPU_SCANOUT_BO,
+		// R5_GPU_SCANOUT_NEW) instead of the accelerant's, so the compositor
+		// copies
 		// into it on the GPU. Its CPU mapping is this screen's front, so the
 		// software cursor and a CPU copy land on what is shown.
 		GPUCopy::Scanout scan;

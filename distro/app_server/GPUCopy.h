@@ -49,9 +49,10 @@ public:
 
 	// GPU performance round 1, A2 and A3 (docs/GPU-ARCHITECTURE.md,
 	// "Scanout buffers and page flip"): a new buffer the display can show
-	// (R5_GPU_SCANOUT_BO version 2) in this file, shown with the
+	// (R5_GPU_SCANOUT_BO, R5_GPU_SCANOUT_NEW) in this file, shown with the
 	// accelerant's R5_DISPLAY_FLIP hook. bits is its CPU mapping when cpu
-	// was asked for, else NULL. False on a kernel without version 2.
+	// was asked for, else NULL. False when the kernel refuses the size,
+	// the pitch or the VRAM.
 	struct Scanout {
 		uint32					handle;
 		uint32					width;

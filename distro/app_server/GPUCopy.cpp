@@ -301,7 +301,8 @@ ensure_scanout_sized(uint32 width, uint32 height, uint32 pitch,
 	memset(scan, 0, sizeof(*scan));
 	if (sScanHandle == 0) {
 		scan->size = (uint32)sizeof(*scan);
-		scan->version = 1;
+		scan->version = R5_GPU_SCANOUT_VERSION;
+		scan->which = R5_GPU_SCANOUT_MAIN;
 		if (ioctl(sFd, R5_GPU_SCANOUT_BO, scan, sizeof(*scan)) != 0) {
 			off("scanout refused");
 			return false;
@@ -360,13 +361,15 @@ open_node()
 		return false;
 	}
 	/* K14: the sequence numbers of interface 2 are scheduler numbers; a
-	 * driver of another major version reads them differently. */
+	 * driver of another major version reads them differently. SCANOUT_BO
+	 * has its one struct since 2.1. */
 	r5_gpu_info info;
 	memset(&info, 0, sizeof(info));
 	info.size = sizeof(info);
 	info.version = 1;
 	if (ioctl(sFd, R5_GPU_GET_INFO, &info, sizeof(info)) != 0
-		|| info.api_major != R5_GPU_API_MAJOR) {
+		|| info.api_major != R5_GPU_API_MAJOR
+		|| info.api_minor < R5_GPU_API_MINOR) {
 		off("gpu interface version");
 		close(sFd);
 		sFd = -1;
@@ -864,10 +867,10 @@ GPUCopy::NewScanout(uint32 width, uint32 height, uint32 bytesPerRow,
 		pthread_mutex_unlock(&sScanLock);
 		return false;
 	}
-	r5_gpu_scanout2 scan;
+	r5_gpu_scanout scan;
 	memset(&scan, 0, sizeof(scan));
 	scan.size = (uint32)sizeof(scan);
-	scan.version = 2;
+	scan.version = R5_GPU_SCANOUT_VERSION;
 	scan.which = R5_GPU_SCANOUT_NEW;
 	scan.width = width;
 	scan.height = height;
@@ -877,7 +880,7 @@ GPUCopy::NewScanout(uint32 width, uint32 height, uint32 bytesPerRow,
 	int error = errno;
 	pthread_mutex_unlock(&sScanLock);
 	if (result != 0) {
-		// Once: an older kernel (API 1.1) answers B_BAD_VALUE.
+		// Once: a size or pitch the kernel refuses, or a full VRAM.
 		static bool sLogged = false;
 		if (!sLogged) {
 			sLogged = true;

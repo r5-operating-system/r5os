@@ -86,8 +86,8 @@ typedef status_t (*r5_set_display_output_mode_hook)(uint32 index,
 typedef status_t (*r5_display_output_off_hook)(uint32 index);
 // Changes whenever an output was plugged in, unplugged, started or stopped.
 typedef uint32 (*r5_display_outputs_generation_hook)(void);
-// Shows the buffer at displayOffset (r5_gpu_scanout2.display_offset, a GPU
-// buffer from R5_GPU_SCANOUT_BO version 2) on the screen from its next
+// Shows the buffer at displayOffset (r5_gpu_scanout.display_offset, a GPU
+// buffer from R5_GPU_SCANOUT_BO) on the screen from its next
 // vertical blank on; R5_DISPLAY_FLIP_OWN puts the screen's own buffer back.
 // The buffer has the width, height and bytes per row of the screen's own
 // buffer (a flip changes only the address, as Linux's fast plane update):
