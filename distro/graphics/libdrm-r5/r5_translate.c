@@ -726,6 +726,10 @@ static pthread_mutex_t sShareLock = PTHREAD_MUTEX_INITIALIZER;
 static r5_share_fd sShareFds[R5_SHARE_FDS];
 static r5_share_import sShareImports[R5_SHARE_IMPORTS];
 static r5_share_export_id sShareExports[R5_SHARE_IMPORTS];
+/* GPU performance round 1, D6: set (never cleared) once this process
+ * exported or imported a buffer. Until then a GEM_CLOSE has no row to
+ * clear, needs no lock and no scan. */
+static int sShareUsed;
 static uint32_t sShareNextId = 1;
 
 
@@ -840,6 +844,7 @@ r5_prime_export(int fd, struct drm_prime_handle *prime)
 	pthread_mutex_lock(&sShareLock);
 	row = r5_share_fd_new(local);
 	if (row != NULL) {
+		__atomic_store_n(&sShareUsed, 1, __ATOMIC_RELEASE);
 		row->state = R5_FD_EXPORT;
 		memcpy(row->token, call.token, sizeof(row->token));
 		row->bytes = call.bytes;
@@ -899,6 +904,7 @@ r5_prime_import(int fd, struct drm_prime_handle *prime)
 		r5_call(fd, R5_GPU_BO_FREE, &bo, sizeof(bo));
 		return r5_fail(ENOMEM);
 	}
+	__atomic_store_n(&sShareUsed, 1, __ATOMIC_RELEASE);
 	import->id = row->id;
 	import->device_fd = fd;
 	import->handle = call.handle;
@@ -1150,6 +1156,11 @@ r5_gem_close(int fd, struct drm_gem_close *close)
 	bo.size = (uint32_t)sizeof(bo);
 	bo.version = 1;
 	bo.handle = close->handle;
+	/* D6: no buffer of this process was ever shared. A share that starts
+	 * on another thread meanwhile makes its own row after this free, so
+	 * nothing here can wipe it. */
+	if (!__atomic_load_n(&sShareUsed, __ATOMIC_ACQUIRE))
+		return r5_call(fd, R5_GPU_BO_FREE, &bo, sizeof(bo)) != 0 ? -1 : 0;
 	/* The id of an imported or exported handle ends with it.
 	 * Boot i7c: BO_FREE and the clear under one lock. The kernel hands the
 	 * freed number out again at once; an import on another thread that got
@@ -1205,6 +1216,16 @@ r5_ctx(int fd, union drm_amdgpu_ctx *ctx)
 		r5_gpu_amd_info amd;
 		if (ctx->in.ctx_id == 0)
 			return r5_fail(EINVAL);
+		/* GPU performance round 1, D4: a fence block that reads (not
+		 * GONE) means this file is not lost, so there is nothing to
+		 * report and no ioctl; Intel's reset stats do the same. Linux
+		 * reads only the context's own counter here. */
+		if (r5_drm_fence_gone(fd) == 0) {
+			ctx->out.state.flags = 0;
+			ctx->out.state.hangs = 0;
+			ctx->out.state.reset_status = AMDGPU_CTX_NO_RESET;
+			return 0;
+		}
 		if (r5_info(fd, &info, &amd) != 0)
 			return -1;
 		ctx->out.state.flags = 0;
@@ -1505,7 +1526,17 @@ r5_timeout_us(int64_t timeout_nsec)
  * which block the fd has now. Nothing else re-asks, so a syncobj create or
  * a new context costs no extra ioctl. */
 #define R5_FENCE_FDS 256
-#define R5_FENCE_TRIES 4
+/* GPU performance round 1, D7: the kernel holds seq odd while it rewrites
+ * a block. A reader retries with a pause, as a Linux seqlock reader spins
+ * with cpu_relax(), before it falls back to the ioctl. */
+#define R5_FENCE_TRIES 32
+#if defined(__x86_64__) || defined(__i386__)
+#define R5_FENCE_RELAX() __builtin_ia32_pause()
+#elif defined(__aarch64__)
+#define R5_FENCE_RELAX() __asm__ __volatile__("yield" ::: "memory")
+#else
+#define R5_FENCE_RELAX() ((void)0)
+#endif
 
 typedef struct {
 	const volatile r5_gpu_fence_page *page;	/* NULL: no fence page */
@@ -1524,8 +1555,12 @@ static int sFenceUnsupported;
 /* The host test counts the answers that needed no ioctl. */
 unsigned long r5_host_fence_fast;
 #define R5_FENCE_FAST() (r5_host_fence_fast++)
+/* D7: snapshots that gave up because the kernel kept writing. */
+unsigned long r5_host_fence_slow;
+#define R5_FENCE_SLOW() (r5_host_fence_slow++)
 #else
 #define R5_FENCE_FAST() ((void)0)
+#define R5_FENCE_SLOW() ((void)0)
 #endif
 
 
@@ -1625,8 +1660,10 @@ r5_fence_snapshot(int fd, const uint32_t *handles, uint32_t count,
 		uint32_t flags;
 		uint32_t generation;
 		uint32_t i;
-		if ((before & 1u) != 0)
+		if ((before & 1u) != 0) {
+			R5_FENCE_RELAX();
 			continue;
+		}
 		flags = page->flags;
 		generation = page->generation;
 		if (generation != bind->generation
@@ -1651,7 +1688,9 @@ r5_fence_snapshot(int fd, const uint32_t *handles, uint32_t count,
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		if (__atomic_load_n(&page->seq, __ATOMIC_RELAXED) == before)
 			return 1;
+		R5_FENCE_RELAX();
 	}
+	R5_FENCE_SLOW();
 	return 0;
 }
 
