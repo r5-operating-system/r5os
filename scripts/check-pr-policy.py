@@ -1486,6 +1486,10 @@ def haiku_style_findings(text: str, added: set[int],
 	crlf_ok (the file was CRLF already) a CR is not reported.
 	"""
 	found = set()
+	if crlf_ok:
+		# The rules are written for LF: "}\r\n\r\n\r\n" would read as no
+		# blank line after a function. Line numbers stay the same.
+		text = text.replace("\r\n", "\n")
 	masked = mask_comments_and_strings(text)
 	for name, rule in haiku_style_rules().items():
 		for match in rule.finditer(masked):
