@@ -241,8 +241,11 @@ private:
 	// The Scan Enable last written by the server (WriteScanEnable()), for
 	// its log line.
 	uint8				fScanMode;
-	void				_IssueSetupCommand(const void* command, size_t size,
+	status_t			_IssueSetupCommand(const void* command, size_t size,
 							uint16 opcode);
+	// Read Scan Enable, and Read Page Scan Activity when asked, through
+	// the server's own petitions; the answers are logged.
+	void				_ReadScanState(bool pageScanActivity);
 	void				_WriteSimplePairingMode();
 	void				_WriteEventMask();
 	// Answers a petition with this status and drops it (logged).

@@ -1293,6 +1293,24 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 				= JumpEventHeader<struct hci_read_scan_enable,
 				struct hci_ev_cmd_complete>(event);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The server's own read-back (_ReadScanState()): what the radio
+			// really has, not what was written.
+			if (request->HasBool("r5_setup")) {
+				syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " scan "
+					"enable read back %#x (page scan %s, inquiry scan %s, "
+					"status %#x)", GetID(), scanEnable->enable,
+					(scanEnable->enable & 0x02) != 0 ? "on" : "off",
+					(scanEnable->enable & 0x01) != 0 ? "on" : "off",
+					scanEnable->status);
+				ClearWantedEvent(request);
+				delete request;
+				break;
+			}
+			// SPDX-SnippetEnd
+
 			if (scanEnable->status == BT_OK) {
 				fProperties->AddInt8("scan_enable", scanEnable->enable);
 
@@ -1447,6 +1465,8 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 			// visible to a scan. Off by the radio switch stays 0x00.
 			if (((BluetoothServer*)be_app)->RadioEnabled())
 				WriteScanEnable(0x02);
+			// What the radio really has, once per setup.
+			_ReadScanState(true);
 
 			// Names and signal strength in the scan's answers: Extended
 			// Inquiry Result where the controller has it (LMP feature
@@ -1465,6 +1485,33 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 				syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " inquiry"
 					" mode %s", GetID(), mode == 2 ? "extended" : "rssi");
 			}
+			break;
+		}
+		// SPDX-SnippetEnd
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case PACK_OPCODE(OGF_CONTROL_BASEBAND,
+			R5_OCF_READ_PAGE_SCAN_ACTIVITY):
+		{
+			if (!request->HasBool("r5_setup")) {
+				_RefuseRequest(request, (uint16)opcodeExpected,
+					*(uint8*)(event + 1));
+				break;
+			}
+			// Status, interval and window, both in slots of 0.625 ms
+			// (Core 6.0, Vol 4, Part E, 7.3.19).
+			const uint8* answer = (const uint8*)(event + 1);
+			uint16 interval = answer[1] | (answer[2] << 8);
+			uint16 window = answer[3] | (answer[4] << 8);
+			syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " page scan "
+				"activity: interval %#x (%" B_PRIu32 " ms), window %#x (%"
+				B_PRIu32 " ms), status %#x", GetID(), interval,
+				(uint32)interval * 625 / 1000, window,
+				(uint32)window * 625 / 1000, answer[0]);
+			ClearWantedEvent(request);
+			delete request;
 			break;
 		}
 		// SPDX-SnippetEnd
@@ -2026,12 +2073,12 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 		// it started itself, and Forget removed only one copy.
 		const bool newDevice = serverRd == NULL;
 		// Every page that reaches the server, without the address: whether a
-		// paired device came back at all (G4, #5549).
+		// paired device came back at all (G4, #5549). Logged once the accept
+		// is sent, so "accepted" is only written when it was.
 		linkkey_t nullKey = LinkKeyUtils::NullKey();
-		syslog(LOG_INFO, "bluetooth_server: connection request from %s "
-			"device (link type %#x), accepted", newDevice ? "a new"
-				: !LinkKeyUtils::Compare(&serverRd->link_key, &nullKey)
-					? "a paired" : "a known", event->link_type);
+		const char* requestFrom = newDevice ? "a new"
+			: !LinkKeyUtils::Compare(&serverRd->link_key, &nullKey)
+				? "a paired" : "a known";
 		// SPDX-SnippetEnd
 
 		if (serverRd == NULL) {
@@ -2077,7 +2124,16 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 
 		AddWantedEvent(newrequest);
 
-		if ((fHCIDelegate)->IssueCommand(command, size) == B_ERROR) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t sent = fHCIDelegate->IssueCommand(command, size);
+		syslog(sent == B_ERROR ? LOG_WARNING : LOG_INFO,
+			"bluetooth_server: connection request from %s device (link type "
+			"%#x), %s", requestFrom, event->link_type,
+			sent == B_ERROR ? "the accept was not sent" : "accepted");
+		// SPDX-SnippetEnd
+		if (sent == B_ERROR) {
 			TRACE_BT("LocalDeviceImpl: Command issued error for Accepting connection\n");
 				// remove the request?
 		} else {
@@ -2521,8 +2577,11 @@ LocalDeviceImpl::DisconnectionComplete(hci_ev_disconnection_complete_reply* even
 	// net/bluetooth/hci_event.c). It is on already unless something turned
 	// it off; the answer is logged either way.
 	if (rd != NULL && rd->conn_state == RemoteDevice::DISCONNECTED
-		&& ((BluetoothServer*)be_app)->RadioEnabled())
+		&& ((BluetoothServer*)be_app)->RadioEnabled()) {
 		WriteScanEnable(0x02);
+		// What the radio really has after the write.
+		_ReadScanState(false);
+	}
 	// SPDX-SnippetEnd
 
 
@@ -3114,10 +3173,29 @@ LocalDeviceImpl::WriteScanEnable(uint8 mode)
 	// and on did not come back, and nothing showed whether the radio
 	// answered pages (G4, #5549).
 	fScanMode = mode;
-	_IssueSetupCommand(command, size,
+	// B_ERROR only when the command was not sent, as before: the answer
+	// comes later (all four callers ignore the result).
+	status_t status = _IssueSetupCommand(command, size,
 		PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_SCAN_ENABLE));
 	free(command);
-	return B_OK;
+	return status;
+}
+
+
+void
+LocalDeviceImpl::_ReadScanState(bool pageScanActivity)
+{
+	// Through petitions of the server's own: the Command Complete handler
+	// logs the answers (G4, #5549).
+	BluetoothCommand<> readScan(OGF_CONTROL_BASEBAND, OCF_READ_SCAN_ENABLE);
+	_IssueSetupCommand(readScan.Data(), readScan.Size(),
+		PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_READ_SCAN_ENABLE));
+	if (!pageScanActivity)
+		return;
+	BluetoothCommand<> readActivity(OGF_CONTROL_BASEBAND,
+		R5_OCF_READ_PAGE_SCAN_ACTIVITY);
+	_IssueSetupCommand(readActivity.Data(), readActivity.Size(),
+		PACK_OPCODE(OGF_CONTROL_BASEBAND, R5_OCF_READ_PAGE_SCAN_ACTIVITY));
 }
 // SPDX-SnippetEnd
 
@@ -3140,7 +3218,7 @@ LocalDeviceImpl::SetupController()
 }
 
 
-void
+status_t
 LocalDeviceImpl::_IssueSetupCommand(const void* command, size_t size,
 	uint16 opcode)
 {
@@ -3149,7 +3227,7 @@ LocalDeviceImpl::_IssueSetupCommand(const void* command, size_t size,
 	// Command Complete handler continues the setup instead of replying.
 	BMessage* request = new(std::nothrow) BMessage;
 	if (request == NULL)
-		return;
+		return B_NO_MEMORY;
 	request->AddInt32("hci_id", fHCIDelegate->Id());
 	request->AddInt16("eventExpected", HCI_EVENT_CMD_COMPLETE);
 	request->AddInt16("opcodeExpected", opcode);
@@ -3161,7 +3239,9 @@ LocalDeviceImpl::_IssueSetupCommand(const void* command, size_t size,
 			" setup command %#x not sent", GetID(), opcode);
 		ClearWantedEvent(request);
 		delete request;
+		return B_ERROR;
 	}
+	return B_OK;
 }
 
 
