@@ -1093,7 +1093,8 @@ intel_slow_pipelines() {
 }
 # I7 (boot 8): the compositor and Skia on ANV with the named
 # gpu_compositor true; app_server reads the intel_extreme settings (#5335).
-# The copy to the screen stays the CPU copy (the GPU copy is AMD only).
+# The copy to the screen is the CPU copy, unless gpu_app_server and
+# gpu_compositor_scanout are true: then the compositor's Vulkan copy (#5434).
 intel_desktop_boot() {
 	have 'app_server: intel_extreme settings /boot/system/settings/kernel/drivers/intel_extreme' \
 		"$slog" "app_server reads the intel_extreme settings"
