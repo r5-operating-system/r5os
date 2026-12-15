@@ -231,6 +231,9 @@ uint32 intel_gpu_rpcs(intel_gpu& gpu);
 
 // intel_gpu_ppgtt.cpp
 void intel_gpu_build_ppgtt(intel_gpu& gpu);
+// mfence, clflush of every 64-byte line, mfence (drm_clflush_virt_range());
+// for page tables and for a new frame buffer run (intel_extreme.cpp)
+void intel_gpu_flush_range(const void* cpu, size_t bytes);
 
 // intel_gpu_execlists.cpp
 void intel_gpu_build_context(intel_gpu& gpu);

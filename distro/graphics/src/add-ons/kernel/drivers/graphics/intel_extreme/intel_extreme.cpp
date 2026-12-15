@@ -740,12 +740,7 @@ intel_flush_new_run(phys_addr_t physical, size_t size)
 			strerror(area));
 		return;
 	}
-	uintptr_t start = (uintptr_t)cpu;
-	uintptr_t end = start + bytes;
-	asm volatile("mfence" ::: "memory");
-	for (uintptr_t line = start; line < end; line += 64)
-		asm volatile("clflush (%0)" :: "r"((void*)line) : "memory");
-	asm volatile("mfence" ::: "memory");
+	intel_gpu_flush_range(cpu, bytes);
 	delete_area(area);
 }
 // SPDX-SnippetEnd
