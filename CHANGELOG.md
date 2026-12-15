@@ -9,6 +9,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Bluetooth: a game controller works again after it is paired a second time (#5549)
+
+- **Problem:** in G4 of #5516 the PS5 DualSense paired again over Bluetooth after the USB round (pairing, authentication and encryption ok, report descriptor read), but `bluetooth_hid` refused PSM 0x11 and 0x13 with "the device is not paired", twice, so no joystick was published.
+- **Cause chain:**
+  1. The first pairing of the day worked only because R5 opened the HID channels itself (`HIDHost::_Connect()`, 1.5 s after the descriptor); channels R5 opens are not checked. In the later pairings the controller opened them first, about 3 s after encryption, so they came in through `accept()`.
+  2. For a Classic channel that the other side opens, the L2CAP module never filled in the child socket's peer (`L2capEndpoint::_HandleConnectionReq()`); it was copied from the listening socket, length 0. The air/OS fix in `Accept()` (#5459) set only its bdaddr. `socket_accept()` copies `peer.ss_len` bytes, so the program got no address at all: every channel a device opened itself reached `bluetooth_hid` (and the AVDTP listener of `bluetooth_audio`) as 00:00:00:00:00:00, and `_R5DevicePaired()` found no device by that address. The stored key was never looked at.
+  3. Found on the way, not a cause: Forget ends the link and removes the record before Disconnection Complete arrives, so that event found no record and never told Classic HID the link was gone; the descriptor and the joystick of the forgotten device stayed until its channels closed.
+  - The link end at 10:08:21 (reason 0x16, "this computer ended it") was sent by this computer. In R5 only Disconnect in Settings (`BT_MSG_R5_DISCONNECT`), Forget and a failed authentication send HCI Disconnect; the last two log a line of their own, so it was most likely Disconnect in Settings during the round. That path left no log line.
+  - USB does not change the Bluetooth pairing in R5: neither `usb_hid` nor libr5game writes the DualSense's pairing report (feature 0x0A, with which a PS5 console hands over its address and key); libr5game only reads features 0x05 and 0x20. Linux's `hid-playstation` does not write it either.
+- **What changed:**
+  - L2CAP: new `l2cap_peer.h` (`l2cap_set_peer()`). `_HandleConnectionReq()` gives the child the whole peer address (length, family, PSM, address), as the LE credit channels already did, and `Accept()` fills in the whole address for a channel opened before Connection Complete.
+  - `bluetooth_hid`: a channel without an address is refused with its own line ("the channel came without the device's address") instead of "not paired".
+  - `bluetooth_server`: `R5Forget()` tells Classic HID the link is down; new log lines "link key stored (type ...)" (never the key) and "a device was disconnected on request".
+- **Tested:** `scripts/test-l2cap-peer.sh` in WSL (ASan and UBSan): `l2cap_peer_test: ok`. It runs the copy rule of `socket_accept()` and the HID check on the old peer (no address seen) and on the new one. Not built, not run in QEMU and not on the stick yet: the lead builds, and QEMU has no Bluetooth radio.
+- **Limits:** that the controller now works when it opens its own channels needs the stick (pair the DualSense, forget it, pair it again; expect "link key stored" and "br-edr hid ready"). The same fix should let a headset that connects to R5 by itself open AVDTP; not tested.
+
 ## 2026-12-15 - Godot: steps G7 and G4 on the AMD reference machine (stick, boot 67)
 
 - **Problem:** G7 (Godot on the GPU) and G4 (game controllers) needed a run on real hardware.

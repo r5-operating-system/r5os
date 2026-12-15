@@ -449,6 +449,20 @@ HIDHost::_Listen(uint16 psm)
 			continue;
 		}
 
+		// A channel that came without the device's address cannot be
+		// checked; said apart from "not paired", which the L2CAP module
+		// once caused for every channel a device opened itself (G4 of
+		// #5516).
+		static const bdaddr_t kNoAddress = {{0, 0, 0, 0, 0, 0}};
+		if (length < (socklen_t)sizeof(peer)
+			|| peer.l2cap_family != AF_BLUETOOTH
+			|| bdaddrUtils::Compare(peer.l2cap_bdaddr, kNoAddress)) {
+			syslog(LOG_NOTICE, "bluetooth_hid: PSM %#x refused, the channel "
+				"came without the device's address", psm);
+			close(fd);
+			continue;
+		}
+
 		// Only a paired device may open a HID channel. Others were kept
 		// without a reader or timeout and filled all 64 sessions. The check
 		// takes the server's device lock, so not under fLock. A paired

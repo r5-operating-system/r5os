@@ -20,6 +20,11 @@
 // SPDX-License-Identifier: MIT
 #include <R5BluetoothLE.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "l2cap_peer.h"
+// SPDX-SnippetEnd
 
 
 static l2cap_qos sDefaultQOS = {
@@ -484,8 +489,12 @@ L2capEndpoint::Accept(net_socket** _acceptedSocket)
 		// connection is freed. Nothing takes a listening endpoint's lock
 		// while it holds a child's, so this order cannot deadlock.
 		MutexLocker acceptedLocker(accepted->fLock);
-		if (accepted->fConnection != NULL)
-			peer->l2cap_bdaddr = accepted->fConnection->destination;
+		// The whole address, with its length: accept() copies only
+		// peer.ss_len bytes.
+		if (accepted->fConnection != NULL) {
+			l2cap_set_peer(peer, accepted->fConnection->destination,
+				peer->l2cap_psm);
+		}
 	}
 	// SPDX-SnippetEnd
 
@@ -827,6 +836,20 @@ L2capEndpoint::_HandleConnectionReq(HciConnection* connection,
 
 	endpoint->fConnection = connection;
 	endpoint->fState = CONFIGURATION;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The child's peer is the device that opened the channel. Nothing set
+	// it, so its length stayed 0 and accept() handed out no address: every
+	// HID or AVDTP channel a device opened itself reached bluetooth_server
+	// and bluetooth_audio from 00:00:00:00:00:00 and was refused as "not
+	// paired" (a DualSense paired a second time, G4 of #5516). The LE
+	// credit channels already did this (_SpawnLECredit()). An address
+	// still unknown here is filled in by Accept().
+	l2cap_set_peer((sockaddr_l2cap*)&newSocket->peer, connection->destination,
+		psm);
+	// SPDX-SnippetEnd
 
 	endpoint->fDestinationChannelID = scid;
 

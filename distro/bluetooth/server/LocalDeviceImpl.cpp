@@ -2590,6 +2590,14 @@ LocalDeviceImpl::LinkKeyNotify(hci_ev_link_key_notify* event,
 	// every new pairing (review of #4291).
 	SaveRemoteDevices();
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The pairing is kept: the line that tells apart "no key was stored"
+	// from a refusal later on (G4 of #5516). The type only, never the key.
+	syslog(LOG_INFO, "bluetooth_server: link key stored (type %#x)",
+		event->key_type);
+	// SPDX-SnippetEnd
 }
 
 
@@ -3172,6 +3180,12 @@ LocalDeviceImpl::R5Forget(const bdaddr_t& address)
 		}
 		rd->link_key = LinkKeyUtils::NullKey();
 		rd->user_pairing = false;
+		// That disconnection finds no record, so it cannot tell Classic HID
+		// that the link went: done here, and the report descriptor and the
+		// joystick of the forgotten device go now (G4 of #5516).
+		HIDHost* hid = ((BluetoothServer*)be_app)->GetHIDHost();
+		if (hid != NULL)
+			hid->LinkDown(address);
 		// Out of the list and the saved file, and freed: a disconnection
 		// still on its way finds no record by its handle.
 		RemoveRemoteDevice(rd);
@@ -3259,6 +3273,12 @@ LocalDeviceImpl::R5Disconnect(const bdaddr_t& address)
 		disconnect.AddUInt8("reason", 0x13);
 		Disconnect(&disconnect);
 		disconnected = true;
+	}
+	// A link that Settings ended showed up only as "this computer ended
+	// it", like one the server ended itself (G4 of #5516).
+	if (disconnected) {
+		syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " a device was"
+			" disconnected on request", GetID());
 	}
 	return disconnected;
 }
