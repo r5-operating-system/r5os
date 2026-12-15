@@ -11,6 +11,9 @@
 # program stalled 10-25 s while it ran. check and check-user sync once at
 # the end instead.
 # Run in WSL after the anyboot jam, before write-stick.py.
+# "plant-m10-stick.sh perf1" plants boot A of the GPU performance round 1
+# stick instead (docs/design/GPU-ROUND1-STICK1.md): gpu_debug true and the
+# marker r5_perf1_boot A, so a plain boot-next goes on with boot B.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
@@ -21,7 +24,14 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 GIT="/mnt/c/Program Files/Git/bin/git.exe"
 WINROOT=$(wslpath -w "$ROOT")
-"$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd"
+case ${1:-} in
+perf1) printf 'gpu_debug true\nr5_perf1_boot A\n' > "$STAGE/radeon_hd" ;;
+'') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
+*)
+	echo "plant-m10-stick: unknown stick '$1' (none or perf1)" >&2
+	exit 1
+	;;
+esac
 # Haiku's own switches (kernel debug.cpp, syslog_daemon syslog_output.cpp):
 # a time on every syslog line, and room for a whole stick run (round 5 lost
 # boot 1 when the 512 KiB log rotated). "true" must be written out.

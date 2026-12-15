@@ -144,7 +144,8 @@ public:
 									int32 bytesPerRow, int32 space, bool raw,
 									uint32 generation, bool owned,
 									bool* _hasFullHash = NULL,
-									uint64* _fullHash = NULL);
+									uint64* _fullHash = NULL,
+									bool* _streaming = NULL);
 	// M13 step 1: the GPU image of a gradient's colours (the 256-entry
 	// ramp, or a vertical gradient's column), kept per target while the
 	// same colours come again; under the lock. NULL when it cannot be
@@ -156,7 +157,8 @@ public:
 									uint32 generation, bool owned,
 									const sk_sp<SkImage>& image,
 									bool hasFullHash = false,
-									uint64 fullHash = 0);
+									uint64 fullHash = 0,
+									bool streaming = false);
 			bool				HasSurface() const
 									{ return fSurface != nullptr; }
 	// Every pixel has alpha 255 (a window without glass views, an opaque
@@ -363,6 +365,16 @@ protected:
 				uint32				lookups;
 				sk_sp<SkImage>		image;
 				bigtime_t			used;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// GPU performance round 1, A8: draws in a row whose bytes
+				// changed, the draws uploaded since without a hash, and
+				// whether this image was kept without one.
+				uint32				changed;
+				uint32				skipped;
+				bool				hashless;
+				// SPDX-SnippetEnd
 			};
 			std::vector<Texture>	fTextures;
 

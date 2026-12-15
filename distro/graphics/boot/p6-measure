@@ -22,9 +22,11 @@
 #                            boot in <dir>/radeon_hd; runs on Linux too
 #
 # In QEMU (Lavapipe) a check of a hardware path is a note, not a failure.
-# QEMU guest test of boot 3: "BOOT_NEXT_YES=0 boot-next p6", twice
+# Boot 1 is a cold start with every switch at its default (no gpu_debug,
+# so numbers.txt is mostly empty); boots 2 and 3 have every P6 switch.
+# QEMU guest test of boot 2: "BOOT_NEXT_YES=0 boot-next p6", then
 # "BOOT_NEXT_YES=0 boot-next", restart, Sign in, wait about 3 minutes for
-# the alert, then read ~/p6/boot3/checks.txt.
+# the alert, then read ~/p6/boot2/checks.txt.
 
 checks() {
 	dir=$1
@@ -91,7 +93,7 @@ checks() {
 			ok "#5567 switches off"
 		fi
 	fi
-	if [ "$boot" -ge 3 ]; then
+	if [ "$boot" -ge 2 ]; then
 		for s in 'compose shadow analytic (setting)' \
 				'compose glass images (setting)' \
 				'gpu draw spare images (setting)'; do
@@ -115,12 +117,12 @@ checks() {
 	else
 		if has '(setting)' && grep '(setting)' "$log" \
 				| grep -q 'shadow analytic\|glass images\|spare images'; then
-			bad "a #5570 switch is on before boot 3"
+			bad "a #5570 switch is on in boot 1"
 		else
 			ok "#5570 switches off"
 		fi
 	fi
-	if [ "$boot" = 4 ]; then
+	if [ "$boot" = 2 ]; then
 		has 'page flip on:' && ok "page flip on" || badhw "no 'page flip on:' line"
 		# "page flip off: scanout freed" is a mode or screen change, set up
 		# again after it; "software cursor" is a deliberate stop
@@ -146,7 +148,7 @@ checks() {
 			|| badhw "no page flip counted"
 		echo "INFO late flips (largest 10 s count) $(most ') late')"
 	fi
-	if [ "$boot" = 5 ]; then
+	if [ "$boot" = 3 ]; then
 		if has 'scanout through vulkan on 2 screens off:'; then
 			bad "scanout on 2 screens off: $(sed -n 's/.*scanout through vulkan on 2 screens off: //p' "$log" | tail -n 1)"
 		elif has 'scanout through vulkan on 2 screens, desktop'; then

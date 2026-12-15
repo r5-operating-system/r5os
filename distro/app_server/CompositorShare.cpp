@@ -545,7 +545,7 @@ Compositor::_ShareReady(uint64 sequence, bigtime_t* _budget)
 	r5_gpu_fence wait;
 	memset(&wait, 0, sizeof(wait));
 	wait.size = sizeof(wait);
-	wait.version = 1;
+	wait.version = R5_GPU_SEQUENCE_VERSION;
 	wait.sequence = sequence;
 	wait.timeout_us = 0;
 	if (fFenceFd < 0)
@@ -673,7 +673,7 @@ Compositor::_RetireLoop()
 			r5_gpu_fence wait;
 			memset(&wait, 0, sizeof(wait));
 			wait.size = sizeof(wait);
-			wait.version = 1;
+			wait.version = R5_GPU_SEQUENCE_VERSION;
 			wait.sequence = next;
 			wait.timeout_us = kShareRetireSlice;
 			if (ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) != 0)
