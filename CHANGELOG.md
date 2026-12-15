@@ -64,7 +64,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
     - The helper installed and removed all three packages.
     - Each game started from its Deskbar entry under its own signature and wrote its line (program, `.pck`, name, version).
     - The late exports in `/tmp` and in the home passed, and every working-folder probe was ok.
-  - The second review's fixes (godot-r5 `0f73319`) are compiled and pass the host check. They are not yet run in QEMU.
+  - The second review's fixes (godot-r5 `0f73319`) are compiled and pass the host check. The first QEMU run of them (lead, r5os `e5e3170560`) passed the exports, but all three installs got no answer from the root helper. The helper read every request as 0 bytes through `timeout(1)` and then waited without a log line. The helper now limits a read in bash alone (`limited`), logs each step with its exit code, and `run-e3.sh` shows the helper's log when no answer comes. In WSL the new limit stops a read of a FIFO after its limit and the helper simulation passes; why `timeout(1)` gives nothing on R5 is not yet known. Not yet run in QEMU.
 - **Mistakes and findings:**
   - Earlier QEMU rounds failed on the test, not on the exporter: the `pkgman` output was missing from the log, the root helper's queue folder belonged to root, an export ran in a working folder the editor could not use, a helper that used `pkgman` only without repositories never installed, and the test waited for the game's line in a folder the game did not know about.
   - The `runtime_loader` lines for `libiconv` and `libcharset` come from Godot's own optional `dlopen()` (`drivers/unix/os_unix.cpp`), not from the game's libraries.
