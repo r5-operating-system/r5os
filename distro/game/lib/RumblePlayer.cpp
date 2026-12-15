@@ -10,7 +10,6 @@
 
 #include "RumblePlayer.h"
 
-#include <Autolock.h>
 #include <GameController.h>
 #include <Locker.h>
 
@@ -183,8 +182,10 @@ BRumblePlayer::IsPlaying() const
 {
 	if (InitCheck() != B_OK)
 		return false;
-	BAutolock _(fData->lock);
-	return fData->playing;
+	fData->lock.Lock();
+	bool playing = fData->playing;
+	fData->lock.Unlock();
+	return playing;
 }
 
 
