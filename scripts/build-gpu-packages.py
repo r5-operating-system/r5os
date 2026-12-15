@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Pack the R5 libdrm, RADV, ANV, Lavapipe, and the EGL library that contains Zink."""
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
-HAIKU = Path("/home/nickr/r5os/haiku")
+# The folders, as in distro/mesa/r5-build-paths.sh: each can be set from the
+# environment; the defaults are the shared WSL folders.
+HAIKU = Path(os.environ.get("R5_HAIKU", "/home/nickr/r5os/haiku"))
 PKG = HAIKU / "generated.x86_64/objects/linux/x86_64/release/tools/package/package"
 STRIP = HAIKU / "generated.x86_64/cross-tools-x86_64/bin/x86_64-unknown-haiku-strip"
 OUT = Path(__file__).resolve().parents[1] / "distro/packages/x86_64"
-SYS = Path("/home/nickr/r5os/r5-sysroot/lib")
+SYS = Path(os.environ.get("R5_SYSROOT", "/home/nickr/r5os/r5-sysroot")) / "lib"
 # Mesa 26.3.2, libdrm 2.4.134, LLVM 23 (#5248). The library version in the
 # file names is libdrm's third version number.
 MESA_VERSION = "26.3.2"
@@ -17,16 +20,24 @@ MESA_VERSION = "26.3.2"
 # node's driver (#5335), the ANV import size and the sync-file present
 # (#5444, #5445, #5447). libdrm -2: the Intel front end of I3a and the
 # sync-file calls. libdrm -3: built as a release (-O2, no asserts;
-# GPU performance audit round 1, finding D1).
+# GPU performance audit round 1, finding D1). libdrm -4: fewer kernel
+# calls (round 1, P4: D4, D6, D7).
 MESA_REVISION = "7"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "3"
+LIBDRM_REVISION = "4"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"
-RADV = Path(f"/home/nickr/r5os/mesa-build/mesa-{MESA_VERSION}/build-radv")
-IDS = Path(f"/home/nickr/r5os/src-third/libdrm-{LIBDRM_VERSION}/data/amdgpu.ids")
-STAGE = Path("/tmp/r5-gpu-pkg")
+RADV = (Path(os.environ.get("R5_MESA_BUILD", "/home/nickr/r5os/mesa-build"))
+    / f"mesa-{MESA_VERSION}/build-radv")
+IDS = (Path(os.environ.get("R5_SRC_THIRD", "/home/nickr/r5os/src-third"))
+    / f"libdrm-{LIBDRM_VERSION}/data/amdgpu.ids")
+STAGE = Path(os.environ.get("R5_PKG_STAGE", "/tmp/r5-gpu-pkg"))
+# The package tool's RUNPATH names the tree it was built in. A copy in an
+# own R5_HAIKU finds its libraries next to it; the shared tree is unchanged.
+PKG_ENV = dict(os.environ)
+if "R5_HAIKU" in os.environ:
+    PKG_ENV["LD_LIBRARY_PATH"] = str(HAIKU / "generated.x86_64/objects/linux/lib")
 
 
 def drop_build_path(path):
@@ -69,7 +80,8 @@ def create(root, dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():
         dest.unlink()
-    subprocess.check_call([str(PKG), "create", "-C", str(root), str(dest)])
+    subprocess.check_call([str(PKG), "create", "-C", str(root), str(dest)],
+        env=PKG_ENV)
     print("created", dest)
 
 
