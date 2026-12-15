@@ -37,3 +37,30 @@ fi
 
 export LD_LIBRARY_PATH="$GEN/objects/linux/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 bash "$ROOT/scripts/pin-mesa-packages.sh"
+
+# 4. OpenSSL for AirPlay and Bluetooth: apply-airplay.py unpacks it from
+#    the packages above into generated.x86_64/r5-openssl, but only when the
+#    package tool and the packages are there, which on a fresh tree they
+#    were not yet during the apply. The script copies only when needed.
+python3 "$ROOT/scripts/apply-airplay.py" "$ROOT/haiku" | grep -i openssl || true
+
+# 5. The R5 Vulkan headers app_server and r5-wsi-test compile with
+#    ($HOME/r5os/mesa-build/vulkan-headers-r5/install/include): Khronos
+#    Vulkan-Headers 1.4.367 plus R5's vk_icd.h and vulkan_r5.h, as
+#    distro/vulkan/build-loader.sh installs them.
+VK_URL=https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.367.tar.gz
+VK_SHA=0df7d58b5df617e0a6a17dec521af459206719f9c7cb12d05d09275597c16f70
+vk="$HOME/r5os/mesa-build/vulkan-headers-r5/install/include"
+if [[ ! -f "$vk/vulkan/vulkan_core.h" ]]; then
+	# shellcheck source=/dev/null
+	. "$ROOT/scripts/r5-packages.sh"
+	tarball="$(r5_pkg_fetch Vulkan-Headers-1.4.367.tar.gz "$VK_SHA" "$VK_URL")"
+	tmp="$(mktemp -d)"
+	tar -xzf "$tarball" -C "$tmp"
+	mkdir -p "$vk"
+	cp -a "$tmp"/Vulkan-Headers-1.4.367/include/. "$vk/"
+	rm -rf "$tmp"
+fi
+cp -a "$ROOT/distro/vulkan/include/vulkan/vk_icd.h" "$ROOT/distro/vulkan/include/vulkan/vulkan_r5.h" \
+	"$vk/vulkan/"
+echo "fetch-packages: Vulkan headers in $vk"

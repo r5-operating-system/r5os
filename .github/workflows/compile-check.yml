@@ -125,9 +125,10 @@ jobs:
         if: steps.plan.outputs.kind != 'skip'
         run: |
           # Everything jam and the apply read (the apply copies the R5Book
-          # and icons from docs/); not generated/ or haiku/docs/.
+          # and icons from docs/, haiku.hpkg takes haiku/docs/apps); not
+          # generated/.
           git sparse-checkout set --no-cone '/*' '!/*/' '/haiku/' \
-            '!/haiku/docs/' '/distro/' '/scripts/' '/docs/' '/LICENSES/'
+            '/distro/' '/scripts/' '/docs/' '/LICENSES/'
           echo "files on disk: $(git ls-files -t | grep -vc '^S')"
           # On the WSL tree (/mnt/c) every file can be run; here only those
           # git has as executable. The scripts call each other directly.
