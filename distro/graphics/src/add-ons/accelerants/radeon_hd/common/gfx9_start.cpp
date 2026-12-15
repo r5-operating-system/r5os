@@ -166,6 +166,13 @@ struct radeon_gfx9_ring_info {
 };
 
 static radeon_gfx9_ring_info sRadeonGfx9Ring;
+
+/* GPU performance round 1, K13: MC_VM_FB_LOCATION_BASE is read and not
+ * written (ring contract step 5), so the user submit and the K2 word use
+ * the value read once. The restore writes it, and the ring start
+ * reads it again. Linux reads it once too (gmc_v9_0_vram_gtt_location). */
+static uint32 sFbLocation = 0;
+static bool sFbLocationRead = false;
 static bool sGfx9Workload = false;
 static bool sGfx9Compute = false;
 
@@ -1652,12 +1659,8 @@ radeon_gfx9_restore_saved(uint32 rlcCntl, bool restoreRlc, uint32 rlcClock)
 }
 
 
-/* GPU performance round 1, K13: MC_VM_FB_LOCATION_BASE is read and not
- * written (ring contract step 5), so the user submit and the K2 word use
- * the value read once. The restore below writes it, and the ring start
- * reads it again. Linux reads it once too (gmc_v9_0_vram_gtt_location). */
-static uint32 sFbLocation = 0;
-static bool sFbLocationRead = false;
+/* GPU performance round 1, K13: MC_VM_FB_LOCATION_BASE is read once
+ * (radeon_gfx9_fb_location(), declared at the top). */
 
 
 static uint32
