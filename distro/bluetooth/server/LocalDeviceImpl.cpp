@@ -3110,7 +3110,7 @@ LocalDeviceImpl::WriteScanEnable(uint8 mode)
 		return B_NO_MEMORY;
 
 	// Through a petition of the server's own, so the answer is logged (the
-	// Command Complete handler): on the X1 a DualSense that was turned off
+	// Command Complete handler): on the 5625U (MT7922) a DualSense turned off
 	// and on did not come back, and nothing showed whether the radio
 	// answered pages (G4, #5549).
 	fScanMode = mode;
