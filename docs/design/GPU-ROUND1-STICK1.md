@@ -33,14 +33,14 @@ The same load runs on A and B; call it "the load":
 - a Zink window (GLTeapot) for 10 s;
 - 60 s of idle desktop.
 
-| Start | Written by | radeon_hd settings | The owner does | Then |
-|---|---|---|---|---|
-| A | planted | `gpu_debug true`, `r5_perf1_boot A` | the load | `boot-next` |
-| B | `boot-next` | A plus `gfx9_vram_cached true`, `gfx9_flush_on_change true`, `gfx9_lean_submit true`, `gpu_lock_split true`, `gpu_sync_wake_exact true`, `gpu_retire_priority 20`; `r5_perf1_boot B` | the load | `boot-next` |
-| R2 | `boot-next` | `gpu_debug true`, `gpu_selftest true`, `gpu_hang_test 1`, `r5_perf1_boot R2`; `~/m10/next` 2 | wait for the self-test and the hang test, then `check` | `boot-next` |
-| R3 | `boot-next` | as R2 with `gpu_hang_test 2`; `~/m10/next` 3 | `check` | `boot-next`, answer `y` to "power off?" |
-| F | power button | no file (every switch at its default) | `check`, then the Bluetooth steps below | `read-stick-logs.py` |
-| bisect | `boot-next perf1 k1` (or `k3`, `k4`, `k5`, `k7`, `k12`) | A plus that one switch (`k5`: `gpu_retire_priority 20`) | the load | only when B regressed |
+| Start | Name on the owner's card | Written by | radeon_hd settings | The owner does | Then |
+|---|---|---|---|---|---|
+| A | 1 Old | planted | `gpu_debug true`, `r5_perf1_boot A` | the load | `boot-next` |
+| B | 2 New | `boot-next` | A plus `gfx9_vram_cached true`, `gfx9_flush_on_change true`, `gfx9_lean_submit true`, `gpu_lock_split true`, `gpu_sync_wake_exact true`, `gpu_retire_priority 20`; `r5_perf1_boot B` | the load | `boot-next` |
+| R2 | 3 GPU hang 1 | `boot-next` | `gpu_debug true`, `gpu_selftest true`, `gpu_hang_test 1`, `r5_perf1_boot R2`; `~/m10/next` 2 | wait for the self-test and the hang test, then `check` | `boot-next` |
+| R3 | 4 GPU hang 2 | `boot-next` | as R2 with `gpu_hang_test 2`; `~/m10/next` 3 | `check` | `boot-next`, answer `y` to "power off?" |
+| F | 5 Cold start | power button | no file (every switch at its default) | `check`, then the Bluetooth steps below | `read-stick-logs.py` |
+| bisect | (only if 2 New regressed) | `boot-next perf1 k1` (or `k3`, `k4`, `k5`, `k7`, `k12`) | A plus that one switch (`k5`: `gpu_retire_priority 20`) | the load | only when B regressed |
 
 What runs with no switch, on every start:
 - K6: the 8 KiB ring.
