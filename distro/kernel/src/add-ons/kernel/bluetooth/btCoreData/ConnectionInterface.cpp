@@ -72,6 +72,16 @@ AddConnection(uint16 handle, int type, const bdaddr_t& dst, hci_id hid)
 	conn->currentRxExpectedLength = 0;
 update:
 	// fill values
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Under the connection's lock: a descriptor made for early ACL data is
+	// already in the list, and L2CAP copies the address of a channel the
+	// device opened under that lock (L2capEndpoint.cpp,
+	// l2cap_connection_destination()). No locker object: the goto to
+	// bail below must not cross its initialisation.
+	mutex_lock(&conn->fLock);
+	// SPDX-SnippetEnd
 	bdaddrUtils::Copy(conn->destination, dst);
 	{
 	sockaddr_l2cap* destination = (sockaddr_l2cap*)&conn->address_dest;
@@ -79,6 +89,11 @@ update:
 	destination->l2cap_family = AF_BLUETOOTH;
 	destination->l2cap_bdaddr = dst;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_unlock(&conn->fLock);
+	// SPDX-SnippetEnd
 	conn->type = type;
 	conn->handle = handle;
 	conn->status = HCI_CONN_OPEN;

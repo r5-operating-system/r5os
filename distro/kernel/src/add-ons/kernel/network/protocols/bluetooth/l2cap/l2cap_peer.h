@@ -19,8 +19,10 @@
 #include <bluetooth/L2CAP/btL2CAP.h>
 
 
-// psm in host byte order, as l2cap_signal.cpp hands it to the endpoint and
-// as the HCI debug lines compare it.
+// psm in the byte order of sockaddr_l2cap: little endian, as programs give
+// it to bind() and connect() (B_HOST_TO_LENDIAN_INT16() in HIDHost.cpp).
+// l2cap_signal.cpp hands the endpoint the host-order value; the caller
+// converts it with htole16().
 static inline void
 l2cap_set_peer(struct sockaddr_l2cap* peer, const bdaddr_t& address,
 	uint16 psm)

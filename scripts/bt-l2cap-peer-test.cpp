@@ -15,15 +15,29 @@
  * - a channel opened before Connection Complete (no address yet) gets it
  *   in Accept(), and keeps its PSM.
  *
+ * It checks l2cap_set_peer() and the copy rule only; that the kernel calls
+ * it for a channel a device opens is shown on hardware (QEMU has no radio).
+ *
  * Prints "l2cap_peer_test: ok" on success.
  */
 
 
+#include <endian.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 
 #include "l2cap_peer.h"
+
+
+// The copied btL2CAP.h has Haiku's layout (test-l2cap-peer.sh also compares
+// its fields with the real header when the Haiku tree is there).
+static_assert(sizeof(sockaddr_l2cap) == 10, "sockaddr_l2cap size");
+static_assert(offsetof(sockaddr_l2cap, l2cap_len) == 0, "l2cap_len");
+static_assert(offsetof(sockaddr_l2cap, l2cap_family) == 1, "l2cap_family");
+static_assert(offsetof(sockaddr_l2cap, l2cap_psm) == 2, "l2cap_psm");
+static_assert(offsetof(sockaddr_l2cap, l2cap_bdaddr) == 4, "l2cap_bdaddr");
 
 
 // The start of Haiku's struct sockaddr_storage: a length byte, then the
@@ -99,7 +113,7 @@ main()
 	{
 		haiku_storage child;
 		memset(&child, 0, sizeof(child));
-		l2cap_set_peer((sockaddr_l2cap*)&child, kDevice, 0x0011);
+		l2cap_set_peer((sockaddr_l2cap*)&child, kDevice, htole16(0x0011));
 
 		sockaddr_l2cap seen;
 		memset(&seen, 0, sizeof(seen));
@@ -107,7 +121,7 @@ main()
 		check(length == sizeof(sockaddr_l2cap), "new: length");
 		check(seen.l2cap_len == sizeof(sockaddr_l2cap), "new: l2cap_len");
 		check(seen.l2cap_family == AF_BLUETOOTH, "new: family");
-		check(seen.l2cap_psm == 0x0011, "new: PSM");
+		check(le16toh(seen.l2cap_psm) == 0x0011, "new: PSM, little endian");
 		check(memcmp(&seen.l2cap_bdaddr, &kDevice, sizeof(bdaddr_t)) == 0,
 			"new: address");
 		check(has_address(seen, length), "new: the program sees the device");
@@ -119,7 +133,7 @@ main()
 		haiku_storage child;
 		memset(&child, 0, sizeof(child));
 		sockaddr_l2cap* peer = (sockaddr_l2cap*)&child;
-		l2cap_set_peer(peer, kNoAddress, 0x0013);
+		l2cap_set_peer(peer, kNoAddress, htole16(0x0013));
 		check(memcmp(&peer->l2cap_bdaddr, &kNoAddress, sizeof(bdaddr_t)) == 0,
 			"early: no address yet");
 		l2cap_set_peer(peer, kDevice, peer->l2cap_psm);
@@ -127,7 +141,7 @@ main()
 		sockaddr_l2cap seen;
 		memset(&seen, 0, sizeof(seen));
 		socklen_t length = accept_copy(child, &seen);
-		check(seen.l2cap_psm == 0x0013, "early: PSM kept");
+		check(le16toh(seen.l2cap_psm) == 0x0013, "early: PSM kept");
 		check(has_address(seen, length), "early: the program sees the device");
 	}
 

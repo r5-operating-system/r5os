@@ -27,6 +27,22 @@
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The connection's address, copied under its lock: AddConnection() fills it
+// in when Connection Complete comes, which can be after the device's first
+// L2CAP request (early ACL data). A torn copy failed safe ("not paired"),
+// but it is read whole now.
+static bdaddr_t
+l2cap_connection_destination(HciConnection* connection)
+{
+	MutexLocker locker(&connection->fLock);
+	return connection->destination;
+}
+// SPDX-SnippetEnd
+
+
 static l2cap_qos sDefaultQOS = {
 	.flags = 0x0,
 	.service_type = 1,
@@ -492,7 +508,8 @@ L2capEndpoint::Accept(net_socket** _acceptedSocket)
 		// The whole address, with its length: accept() copies only
 		// peer.ss_len bytes.
 		if (accepted->fConnection != NULL) {
-			l2cap_set_peer(peer, accepted->fConnection->destination,
+			l2cap_set_peer(peer,
+				l2cap_connection_destination(accepted->fConnection),
 				peer->l2cap_psm);
 		}
 	}
@@ -847,8 +864,8 @@ L2capEndpoint::_HandleConnectionReq(HciConnection* connection,
 	// paired" (a DualSense paired a second time, G4 of #5516). The LE
 	// credit channels already did this (_SpawnLECredit()). An address
 	// still unknown here is filled in by Accept().
-	l2cap_set_peer((sockaddr_l2cap*)&newSocket->peer, connection->destination,
-		psm);
+	l2cap_set_peer((sockaddr_l2cap*)&newSocket->peer,
+		l2cap_connection_destination(connection), htole16(psm));
 	// SPDX-SnippetEnd
 
 	endpoint->fDestinationChannelID = scid;
