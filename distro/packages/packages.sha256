@@ -25,7 +25,7 @@ mesa_radv-26.3.2-6-x86_64.hpkg	SHA256-AFTER-BUILD	image
 mesa_anv-26.3.2-6-x86_64.hpkg	SHA256-AFTER-BUILD	image
 vulkan_loader-1.4.367-5-x86_64.hpkg	c374b030206e4e8a9c54525cabd32ce2e9a90a77063ad3ceb89aa41498f9b695	image
 vulkan_tools-1.4.367-2-x86_64.hpkg	1ff788b41f6682a44c6eda99af0a21dd8684b31d12e091562cd6e38ac9c1f7d7	image
-vulkanteapot-1.0.0-8-x86_64.hpkg	e8acf2b829f98fa2f1c823071bafdb2e4e4b6a4e4285824f6079e990b169bd2e	image
+vulkanteapot-1.0.0-9-x86_64.hpkg	SHA256-AFTER-BUILD	image
 wavepebble3d-1.0.0-1-x86_64.hpkg	436a0bf8dcba3ff8b6b6331b24f8016ca3bca44a662825f24e041fa957a05364	image
 vkquake2-1.5.10-3-x86_64.hpkg	3d6b1c55c885b7fe1e7e5538a1f7ac2a5a4430d17aa8630c0b6295ba5befcf9e	image
 libsdl3-3.4.22-1-x86_64.hpkg	2d97a1978aa2f4a7d2eb2adfbee2f49499833a541c8e241cbe11dc0fe4655f58	image

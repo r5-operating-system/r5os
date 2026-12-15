@@ -251,7 +251,16 @@ if [ "$1" = intel ] || [ "$1" = i3c ] || [ "$1" = i4 ] || [ "$1" = i6 ] \
 		| drv_put "$intelfile" ;;
 	9) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_power true\ngpu_compositor true\ngpu_debug true\nintel_profile true\nintel_ring_boot 9\n' \
 		| drv_put "$intelfile" ;;
-	*) drv_rm "$intelfile" ;;
+	*)
+		# X1 stick 68: after boot 8 the file stayed and intel/next kept
+		# 8. Say why when the removal itself fails (r5-machine-file asks
+		# an administrator; a No or a closed prompt leaves the file).
+		if ! drv_rm "$intelfile"; then
+			echo "FAIL intel: $intelfile not removed (r5-machine-file:" \
+				"answer Yes to the administrator prompt, then run boot-next again)"
+			exit 1
+		fi
+		;;
 	esac
 	# Read the file back: a typo here is a lost boot.
 	case $next in
