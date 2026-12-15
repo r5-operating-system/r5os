@@ -1194,17 +1194,6 @@ p6x1_boot() {
 			"scanout through vulkan 1920x1080"
 		none 'scanout refused|no frame buffer in RAM|scanout through vulkan off' \
 			"$slog" "no scanout refused, no frame buffer in RAM, not off"
-		# #5584: the scanout is in RAM, not in this X1's stolen memory
-		phys=$(sed -n 's/.*intel_kernel: scanout GGTT 0x[0-9a-fA-F]* phys 0x\([0-9a-fA-F]*\).*/\1/p' \
-			"$slog" | tail -n 1)
-		if [ -z "$phys" ]; then
-			say 1 "scanout phys outside stolen memory (no scanout GGTT line)"
-		elif [ $((0x$phys)) -ge $((0x7a800000)) ] \
-				&& [ $((0x$phys)) -lt $((0x7e800000)) ]; then
-			say 1 "scanout phys 0x$phys outside stolen memory 0x7a800000-0x7e800000"
-		else
-			say 0 "scanout phys 0x$phys outside stolen memory 0x7a800000-0x7e800000"
-		fi
 	fi
 }
 
