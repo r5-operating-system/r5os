@@ -3,13 +3,13 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 #
 # Step E3 in the guest (docs/design/GODOT-EDITOR.md): R5 packages exported
-# by Godot install with pkgman and start from the Deskbar menu. Copy
+# by Godot install and start from the Deskbar menu. Copy
 # scripts/build-godot.sh's out folder into the home (with e3-host.hpkg from
 # check-e3-host.sh in e3/), then run this script from a Terminal on the
 # desktop as an administrator. For each package: Haiku's package tool reads
-# it, pkgman installs it, the program has its signature, the Deskbar entry
-# is there, the game started through the roster (as the Deskbar does) runs
-# under its own signature from the installed folder, and pkgman removes it
+# it, it is installed, the program has its signature, the Deskbar entry is
+# there, the game started through the roster (as the Deskbar does) runs
+# under its own signature from the installed folder, and it is removed
 # again. Packages: the one exported on the host (if there), one exported by
 # the editor here, and one with the .pck inside the program.
 # Every "godot-e3:" line also goes to /dev/dprintf (the serial log).
@@ -88,7 +88,7 @@ HELPER_STATE=/boot/system/var/e3-helper
 
 APP="/boot/system/apps/E3 Game/E3 Game"
 LINK="/boot/system/data/deskbar/menu/Applications/E3 Game"
-SIG="application/x-vnd.r5-operating-system-contributors-e3-game"
+SIG="application/x-vnd.e3-test-game"
 # The game writes its line to user://godot-e3-game.txt (project/main.gd):
 # started through the roster it does not get this script's environment.
 # Godot also logs there, in logs/godot.log.
@@ -234,9 +234,9 @@ KNOWN_ISSUE="by design, docs/MULTIUSER.md \"Packages and Installer\""
 
 install_and_run() { # <file> <tag> <pck: beside|embedded>
 	if pkgman_step "$2" install "$1"; then
-		ok "$2 pkgman install"
+		ok "$2 installed"
 	else
-		fail "$2 pkgman install"
+		fail "$2 install"
 		return
 	fi
 	wait_for '[ -x "$APP" ]' 30 && ok "$2 installed program" || fail "$2 no $APP"
@@ -284,9 +284,9 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 	state "after the $2 game"
 
 	if pkgman_step "$2" uninstall e3_game; then
-		ok "$2 pkgman uninstall"
+		ok "$2 removal answered"
 	else
-		fail "$2 pkgman uninstall"
+		fail "$2 removal"
 	fi
 	wait_for '[ ! -e "$APP" ] && [ ! -e "$LINK" ]' 30 && ok "$2 removed" || fail "$2 still installed"
 }

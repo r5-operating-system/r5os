@@ -7,16 +7,21 @@
 # package needs uid 0 or the administrator prompt; docs/MULTIUSER.md,
 # "Packages and Installer"). Never on a computer someone uses.
 #
-#   e3-root-helper.sh <queue folder> <uid> [seconds]
+#   e3-root-helper.sh <queue folder> <uid> <template> [seconds]
 #
-#   e3-root-helper.sh --check-package <file>   only the package checks
+#   e3-root-helper.sh --check-package <file> <template>   only the package checks
 #
 # Run as root from a copy that root owns and only root can change (the
 # file and its folder), never from the account's folder: for example
 # /boot/system/non-packaged/e3-helper/e3-root-helper.sh, mode 0755, in a
 # folder of mode 0755, both owned by root. <queue folder> is run-e3.sh's
 # folder "queue" (it belongs to <uid>); the helper only reads there and
-# never writes or removes anything in it.
+# never writes or removes anything in it. <template> is the Godot debug
+# template the games were exported from (godot.r5.template_debug.x86_64),
+# a copy that root owns and only root can change, like this script: the
+# game's program must be that file byte for byte, or, with the .pck
+# embedded, that file with the .pck after it and only the section table
+# changed (fixup_embedded_pck()), which the loader does not read.
 #
 # Requests, one line in <queue>/request (a plain file of <uid>, not a
 # link): "<verb> <argument> <nonce>", the nonce 8 to 64 letters or digits.
@@ -27,8 +32,11 @@
 #   quit - <nonce>
 # A package is copied into root's own folder and checked there before it
 # is installed: the name e3_game, no scripts, users, groups, settings
-# files or other packages' places, and only these paths: apps/E3 Game/...,
-# data/deskbar/menu/Applications/E3 Game and .PackageInfo; and every
+# files or other packages' places, and only these paths: apps/E3 Game/
+# E3 Game (the template, see above), apps/E3 Game/E3 Game.pck,
+# data/deskbar/menu/Applications/E3 Game and .PackageInfo, with the modes
+# the exporter writes and no setuid or setgid bit (packagefs shows every
+# file as root's, so such a bit would make a root program); and every
 # package it requires must be provided by an installed package. The helper
 # does not use pkgman (the image has repositories, so pkgman could add
 # other packages): it moves the checked copy into /boot/system/packages,
@@ -39,11 +47,13 @@
 # (folder mode 0711, file 0644); the log is /boot/system/var/e3-helper/log/
 # helper.log (folder 0755, file 0644, so the account can read it).
 # The helper stops after [seconds] (default 1800), at "quit", or when the
-# test's process is gone.
+# test's process is gone. It reads the account's files only through a
+# time limit (timeout), so a FIFO put in place of one cannot stop it.
 set -u
 QUEUE="${1:-}"
 OWNER="${2:-}"
-LIMIT="${3:-1800}"
+TEMPLATE="${3:-}"
+LIMIT="${4:-1800}"
 STATE=/boot/system/var/e3-helper
 ALLOWED_PACKAGES=" e3-host.hpkg e3-r5.hpkg e3-embed.hpkg "
 PACKAGES=/boot/system/packages
@@ -77,19 +87,90 @@ package_is_the_game() { # <file>
 		case "$line" in
 			apps|"apps/E3 Game"|data|data/deskbar|data/deskbar/menu|data/deskbar/menu/Applications) ;;
 			"data/deskbar/menu/Applications/E3 Game"|.PackageInfo) ;;
-			"apps/E3 Game/"*/*) say "godot-e3: root-helper refuses: a path below apps/E3 Game/<file>"; return 1 ;;
-			"apps/E3 Game/"*) ;;
+			"apps/E3 Game/E3 Game"|"apps/E3 Game/E3 Game.pck") ;;
 			*) say "godot-e3: root-helper refuses: a path outside the game's places"; return 1 ;;
 		esac
 	done <<<"$paths"
+	# The modes, from the full listing (Haiku's "package list" prints them
+	# like ls, with s for a set-user or set-group bit on an executable).
+	# Only those the exporter writes: folders and the program 0755, other
+	# files 0644, links 0777. A set bit without x shows as "-", and then
+	# nobody can run the file.
+	modes="$("$PACKAGE" list "$1" 2>&1 | sed -n 's/.*  \([-dl?][-rwxsStT]\{9\}\)\( .*\)\{0,1\}$/\1/p')" \
+		|| { say "godot-e3: root-helper refuses: package list failed"; return 1; }
+	[ "$(printf '%s\n' "$modes" | grep -c .)" = "$(printf '%s\n' "$paths" | grep -c .)" ] \
+		|| { say "godot-e3: root-helper refuses: the listing's modes do not match its paths"; return 1; }
+	while IFS= read -r line; do
+		case "$line" in
+			drwxr-xr-x|-rwxr-xr-x|-rw-r--r--|lrwxrwxrwx) ;;
+			*) say "godot-e3: root-helper refuses: an entry of mode $line"; return 1 ;;
+		esac
+	done <<<"$modes"
 	return 0
+}
+
+# The program in root's copy of the package must be the template: the same
+# bytes, or (.pck embedded) the template's bytes followed by the .pck, with
+# changes only inside the ELF section header table, which the exporter
+# points at the .pck (fixup_embedded_pck()) and the loader does not read.
+program_is_the_template() { # <package copy>
+	local dir="$STATE/work/program" program size tsize shoff shnum shentsize first last
+	rm -rf "$dir" && mkdir -m 0700 "$dir" || return 1
+	if ! (cd "$dir" && "$PACKAGE" extract "$1" "apps/E3 Game/E3 Game" >/dev/null 2>&1); then
+		say "godot-e3: root-helper refuses: the program could not be extracted"
+		rm -rf "$dir"
+		return 1
+	fi
+	program="$dir/apps/E3 Game/E3 Game"
+	if [ -L "$program" ] || [ ! -f "$program" ] || [ $((8#$(stat -c %a "$program") & 8#7000)) != 0 ]; then
+		say "godot-e3: root-helper refuses: the program is not a plain file without special bits"
+		rm -rf "$dir"
+		return 1
+	fi
+	tsize=$(stat -c %s "$TEMPLATE")
+	size=$(stat -c %s "$program")
+	if cmp -s "$program" "$TEMPLATE"; then
+		say "godot-e3: root-helper the program is the template"
+		rm -rf "$dir"
+		return 0
+	fi
+	if [ "$size" -le "$tsize" ]; then
+		say "godot-e3: root-helper refuses: the program is not the template"
+		rm -rf "$dir"
+		return 1
+	fi
+	# ELF64 little-endian header: e_shoff at 40 (8 bytes), e_shentsize at
+	# 58 and e_shnum at 60 (2 bytes each).
+	shoff=$(od -An -t u8 -j 40 -N 8 "$TEMPLATE" | tr -d ' ')
+	shentsize=$(od -An -t u2 -j 58 -N 2 "$TEMPLATE" | tr -d ' ')
+	shnum=$(od -An -t u2 -j 60 -N 2 "$TEMPLATE" | tr -d ' ')
+	# cmp -l: one line per differing byte, its position counted from 1.
+	read -r first last <<<"$(cmp -l -n "$tsize" "$program" "$TEMPLATE" | awk 'NR == 1 { f = $1 } { l = $1 } END { print f + 0, l + 0 }')"
+	rm -rf "$dir"
+	if [ "$first" -ge 1 ] && [ $((first - 1)) -ge "$shoff" ] \
+		&& [ $((last - 1)) -lt $((shoff + shnum * shentsize)) ]; then
+		say "godot-e3: root-helper the program is the template with the .pck embedded"
+		return 0
+	fi
+	if [ "$first" = 0 ]; then
+		say "godot-e3: root-helper refuses: the program is the template with bytes after it that no section points at"
+	else
+		say "godot-e3: root-helper refuses: the program is not the template (bytes $first to $last differ)"
+	fi
+	return 1
 }
 
 # Only the package checks, as any account (check-e3-host.sh uses this):
 #   e3-root-helper.sh --check-package <file>
 if [ "$QUEUE" = --check-package ]; then
-	package_is_the_game "$OWNER"
-	exit $?
+	TEMPLATE="${3:-}"
+	[ -f "$TEMPLATE" ] || die "no template '$TEMPLATE'"
+	STATE="$(mktemp -d "${TMPDIR:-/tmp}/e3-check-XXXXXX")" || die "no temporary folder"
+	mkdir -m 0700 "$STATE/work"
+	package_is_the_game "$OWNER" && program_is_the_template "$OWNER"
+	rc=$?
+	rm -rf "$STATE"
+	exit "$rc"
 fi
 
 [ "$(id -u)" = 0 ] || die "must run as root, not $(id)"
@@ -97,9 +178,13 @@ case "$OWNER" in ''|*[!0-9]*) die "uid '$OWNER' is not a number" ;; esac
 [ "$OWNER" != 0 ] || die "the queue must belong to the signed-in account, not root"
 case "$LIMIT" in ''|*[!0-9]*) die "seconds '$LIMIT' is not a number" ;; esac
 
-# Root runs only a copy that nobody else can change.
+# Root runs only a copy that nobody else can change, and compares the
+# games with a template that nobody else can change.
 SELF="$(realpath "$0" 2>/dev/null)" || die "cannot find this script"
-for f in "$SELF" "$(dirname "$SELF")"; do
+[ -n "$TEMPLATE" ] || die "no template given"
+TEMPLATE="$(realpath "$TEMPLATE" 2>/dev/null)" || die "cannot find the template"
+[ -f "$TEMPLATE" ] && [ ! -L "$TEMPLATE" ] || die "$TEMPLATE is not a plain file"
+for f in "$SELF" "$(dirname "$SELF")" "$TEMPLATE" "$(dirname "$TEMPLATE")"; do
 	[ "$(stat -c %u "$f")" = 0 ] || die "$f does not belong to root; run a root-owned copy"
 	mode="$(stat -c %a "$f")"
 	[ $((8#$mode & 8#022)) = 0 ] || die "$f is writable by others (mode $mode); run a root-owned copy"
@@ -226,8 +311,9 @@ install_package() { # <name>
 	fi
 	copy="$STATE/work/$name"
 	rm -f "$copy"
-	# -P: a link stays a link, and the check below refuses it.
-	cp -P "$source" "$copy" || { say "godot-e3: root-helper refuses install: copy failed"; return 1; }
+	# -P: a link stays a link, and the check below refuses it. The time
+	# limit: a FIFO swapped in after the checks above would block cp.
+	timeout 60 cp -P "$source" "$copy" || { say "godot-e3: root-helper refuses install: copy failed"; rm -f "$copy"; return 1; }
 	if [ -L "$copy" ] || [ ! -f "$copy" ]; then
 		say "godot-e3: root-helper refuses install: the copy is not a plain file"
 		rm -f "$copy"
@@ -235,7 +321,7 @@ install_package() { # <name>
 	fi
 	local rc=1 t0
 	t0=$(date +%s)
-	if package_is_the_game "$copy" && requires_installed "$copy"; then
+	if package_is_the_game "$copy" && program_is_the_template "$copy" && requires_installed "$copy"; then
 		say "godot-e3: root-helper checked the package in $(($(date +%s) - t0)) s"
 		if [ -n "$(installed_files)" ]; then
 			say "godot-e3: root-helper refuses install: e3_game is already installed"
@@ -253,7 +339,7 @@ install_package() { # <name>
 	return "$rc"
 }
 
-say "godot-e3: root-helper ready: queue $QUEUE (uid $OWNER), answers in $STATE, for at most $LIMIT s"
+say "godot-e3: root-helper ready: queue $QUEUE (uid $OWNER), template $TEMPLATE, answers in $STATE, for at most $LIMIT s"
 start=$(date +%s)
 last=""
 test_pid=""
@@ -267,8 +353,13 @@ while [ $(($(date +%s) - start)) -lt "$LIMIT" ]; do
 		sleep 1
 		continue
 	fi
+	# Root's own copy of the first 512 bytes, read through a time limit (a
+	# FIFO swapped in after the check above would block a read); the copy
+	# is a plain file of root, read below.
 	verb="" arg="" nonce="" extra=""
-	read -r verb arg nonce extra <"$request"
+	rm -f "$STATE/work/request"
+	timeout 5 head -c 512 -- "$request" >"$STATE/work/request" 2>/dev/null || { sleep 1; continue; }
+	read -r verb arg nonce extra <"$STATE/work/request"
 	if ! [[ "$nonce" =~ ^[A-Za-z0-9]{8,64}$ ]] || [ -n "$extra" ]; then
 		# The request is not repeated in the log: it is the account's text.
 		[ "$last" = "bad" ] || say "godot-e3: root-helper refuses a request that is not \"<verb> <argument> <nonce>\""
