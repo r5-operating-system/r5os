@@ -12,6 +12,7 @@ R5's Godot is built from the public fork [godot-r5](https://github.com/r5-operat
 | `test/g1/` | The step G1 test: a 2D scene, the Forward+ 3D scene, a pixel check for their frames, the window test, and the guest script `run-g1.sh`. |
 | `test/e0/` | The step E0 test of the editor (`docs/design/GODOT-EDITOR.md`): a project with a PNG, an SVG, a glTF and a WAV, and the guest script `run-e0.sh`. |
 | `test/e1/` | The step E1 test: a game that opens its own windows, a popup and a dialog, and checks the system calls the editor uses; the guest script `run-e1.sh` also starts the project manager and the editor. |
+| `test/e2/` | The step E2 test: a project with an editor plug-in (`addons/e2`) that presses Play, sets a breakpoint, reads the stack, the remote scene tree and the output log, and presses Stop, twice; the guest script `run-e2.sh` opens the editor on it. |
 
 ## Build
 
@@ -225,3 +226,36 @@ Part 2 fails when the project manager or the editor exits with a code other than
 Look at the five screendumps by eye: the windows without a border where they should have none, the popup over the main window, the project manager and the editor drawn completely.
 
 Not in this round, left for the next E1 rounds (`docs/design/GODOT-EDITOR.md`, E1): a file dragged from Tracker onto the FileSystem dock (QMP has no drag between two programs; by hand in the guest), typing a script in the editor, a floating dock moved to another workspace, "Open in Terminal" and a help link in the web browser. With OpenGL (`--rendering-driver opengl3`) everything stays in one window; `--single-window` does the same with Vulkan.
+
+## Step E2 test (QEMU, on the desktop)
+
+Build the editor as for E0 and copy `$GODOT_SRC/out` into the guest's home. QEMU runs as for E1. In the guest, run `~/godot/e2/run-e2.sh` in a Terminal; on the host, `scripts/godot-g2-drive.py --prefix godot-e2 <serial-log> <qmp-socket> <shot-folder>` answers the lines `godot-e2: ask ...`. The script opens the editor on a copy of `e2/project`; the plug-in in `addons/e2` drives the editor from inside, through `EditorInterface` and an `EditorDebuggerPlugin`, and the host presses F5 for run 2 and takes the screendumps, and `run-e2.sh` answers how many programs with the editor's name are in `ps`.
+
+1. `game view`: the Game view says "Game embedding not available on your OS." (owner's choice 2; app_server cannot put another program's window inside the editor).
+2. Run 1: `run 1 started`: Play (`play_main_scene()`) starts the game, its debugger session starts and the game says hello over the debugger; `run 1 own program`: the game is another team than the editor and not embedded; `run 1 teams`: two programs with the editor's name in `ps`.
+3. `run 1 remote tree`: the remote scene tree in the Scene dock shows the game's root node `E2Main`; `run 1 output log`: the Output panel has the game's `print()`.
+4. `run 1 break`: a breakpoint set from the editor on `tick()` (the line marked `# E2 BREAK HERE` in `main.gd`) stops the game; `run 1 stack`: the debugger's stack shows `res://main.gd:<line> - at function: tick`. Screendump `e2-break`: the editor in front, with the Debugger panel.
+5. `run 1 stop`: Stop while the game stands at the breakpoint ends the session; `run 1 gone`: the game's team is gone and one program with the editor's name is left.
+6. Run 2, started with F5 from the host (the editor is brought to the front first), the same without a breakpoint: `run 2 no break`, screendump `e2-run2` (the game's moving square in its own window beside the editor), then Stop and `run 2 gone`.
+
+Then `hey` quits the editor. The run fails when the editor exits with a code other than 0, when a program with its name is left in `ps`, or when its log has an `ERROR` (the game's output lands in the same log).
+
+A good run has, among the other lines:
+
+```
+godot-e2: game view ok Game embedding not available on your OS.
+godot-e2: run 1 started ok hello [<pid>, false, "R5"] ...
+godot-e2: run 1 teams ok programs with the editor's name: 2
+godot-e2: run 1 remote tree ok E2Main
+godot-e2: run 1 break ok breaked true debuggable true
+godot-e2: run 1 stack ok 0 - res://main.gd:<line> - at function: tick
+godot-e2: run 1 gone ok yes 1
+godot-e2: run 2 no break ok breaked false
+godot-e2: run 2 gone ok yes 1
+godot-e2: done ok
+godot-e2: editor exit 0
+godot-e2: programs left 0
+godot-e2: script done ok
+```
+
+Not in this test: the Play button clicked with the pointer (run 1 calls `play_main_scene()`, run 2 uses F5; both go through `EditorRun`), Continue and stepping, and the profilers.
