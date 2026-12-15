@@ -407,6 +407,63 @@ def check_m13f_boots(commit: str) -> None:
         print(f"m13f boot {boot} settings ok")
 
 
+# GPU performance round 1, stick 1 (docs/design/GPU-ROUND1-STICK1.md):
+# the settings boot-next writes after the planted boot A.
+PERF1_BOOTS = {
+    "B": ["gpu_debug true", "gfx9_vram_cached true", "gfx9_flush_on_change true",
+          "gfx9_lean_submit true", "gpu_lock_split true", "gpu_sync_wake_exact true",
+          "gpu_retire_priority 20", "r5_perf1_boot B"],
+    "R2": ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 1", "r5_perf1_boot R2"],
+    "R3": ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "r5_perf1_boot R3"],
+    "E": ["gpu_debug true", "gfx9_wc_gtt false", "r5_perf1_boot E"],
+    "done": None,
+}
+# check judges R2 and R3 as M10 boots 2 and 3, and the start after done as
+# M10 boot 1.
+PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
+
+
+def check_perf1_boots(commit: str) -> None:
+    """The perf1 order from the planted boot A: B, R2, R3, E, done, in WSL."""
+    stage = ROOT / "generated" / "_pre-stick-perf1"
+    stage.mkdir(parents=True, exist_ok=True)
+    for name in ("boot-next", "check"):
+        data = blob(commit, f"distro/graphics/boot/{name}").replace(b"\r\n", b"\n")
+        (stage / name).write_bytes(data)
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-perf1", "rm -rf $T",
+              "mkdir -p $T/home $T/us/kernel/drivers $T/ss $T/cache",
+              "echo x > $T/syslog",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_SYSTEM_SETTINGS=$T/ss",
+              "export R5_SYSLOG=$T/syslog R5_CACHE=$T/cache CHECK_WAIT=0 CHECK_LIVE=0",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              "printf 'gpu_debug true\\nr5_perf1_boot A\\n' > $T/us/kernel/drivers/radeon_hd"]
+    for i in range(5):
+        script.append(f'sh "$D/boot-next" > /dev/null || echo "step {i} boot-next failed"')
+        script.append(f'echo "== step {i} next $(cat $T/home/perf1/next)"')
+        script.append("cat $T/us/kernel/drivers/radeon_hd 2>/dev/null || echo '(none)'")
+        script.append('echo "check $(sh "$D/check" which 2>/dev/null | cut -d" " -f1-2)"')
+    (stage / "run.sh").write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{stage / 'run.sh'}'").strip()
+    out = wsl(f"sh '{path}'")
+    blocks = out.split("== step ")[1:]
+    if len(blocks) != 5:
+        die(f"perf1 boot-next sandbox: {out}")
+    for block in blocks:
+        lines = [line for line in block.strip().splitlines() if line]
+        boot = lines[0].split("next ", 1)[1]
+        got = [line for line in lines[1:] if not line.startswith("check ")]
+        seen = [line[6:] for line in lines if line.startswith("check ")]
+        want = PERF1_BOOTS.get(boot, "unknown")
+        if want is None:
+            if got != ["(none)"]:
+                die(f"perf1: after boot E a settings file stays: {got}")
+        elif got != want:
+            die(f"perf1 boot {boot}: boot-next wrote {got}, want {want}")
+        if boot in PERF1_CHECK and seen != [PERF1_CHECK[boot]]:
+            die(f"perf1 boot {boot}: check says {seen}, want {PERF1_CHECK[boot]}")
+        print(f"perf1 boot {boot} settings ok")
+
+
 def check_r3_boots(commit: str) -> None:
     """Round 3 from the planted file: boot-next saves twice (5625U, then a
     second computer), keeps the file as it is and restarts nothing."""
@@ -843,6 +900,7 @@ def main() -> int:
     check_m13_boots(commit)
     check_m13f_boots(commit)
     check_r3_boots(commit)
+    check_perf1_boots(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")

@@ -161,19 +161,24 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 	exit 0
 fi
 
-# GPU performance round 1 (docs/design/GPU-PERF-ROUND-1.md, "Stick plan"):
-# "boot-next perf1" writes boot A, gpu_debug true and every round 1 switch
-# at its default (off): the numbers before. A plain "boot-next" after A
-# writes boot B, the same plus gfx9_vram_cached, gfx9_flush_on_change and
-# gfx9_lean_submit true. After B come the M10 stick's reset boots for
-# the 8 KiB ring (K6, owner 15 Dec 2026): R2 is M10 boot 2 (gpu_selftest,
-# gpu_hang_test 1), R3 is M10 boot 3 (gpu_hang_test 2), with gpu_debug and
-# the round 1 switches off; ~/m10/next gets 2 or 3, so check judges them
-# as M10's boots. A plain "boot-next" after R3 removes the file.
-# "boot-next perf1 k1", "k3" or "k4" writes a bisect boot with only that
-# switch on, used only when boot B regressed. Each step first saves the
-# round 1 lines of the boot that runs now in ~/perf1/<boot>.txt.
-# r5_perf1_boot is only the marker.
+# GPU performance round 1, stick 1 (docs/design/GPU-ROUND1-STICK1.md):
+# plant-m10-stick.sh perf1 plants boot A, gpu_debug true and every round 1
+# switch at its default (off): the numbers before. A plain "boot-next"
+# after A writes boot B, the same plus the P1 switches (gfx9_vram_cached,
+# gfx9_flush_on_change, gfx9_lean_submit) and the P3 switches
+# (gpu_lock_split, gpu_sync_wake_exact, gpu_retire_priority 20). After B
+# come the M10 stick's reset boots for the 8 KiB ring (K6, owner 15 Dec
+# 2026): R2 is M10 boot 2 (gpu_selftest, gpu_hang_test 1), R3 is M10 boot 3
+# (gpu_hang_test 2), with gpu_debug and the round 1 switches off;
+# ~/m10/next gets 2 or 3, so check judges them as M10's boots. After R3
+# comes E, a restart into gfx9_wc_gtt false (#4547). A plain "boot-next"
+# after E removes the file and offers a power off instead of a restart:
+# the start after it runs with every GPU switch at its default.
+# "boot-next perf1" starts at A on a stick that was not planted.
+# "boot-next perf1 k1", "k3", "k4", "k5", "k7" or "k12" writes a bisect
+# boot with only that switch on, used only when boot B regressed. Each step
+# first saves the round 1 lines of the boot that runs now in
+# ~/perf1/<boot>.txt. r5_perf1_boot is only the marker.
 if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 		&& grep -q '^r5_perf1_boot' "$file"; }; then
 	mkdir -p "$home/perf1" "$(dirname "$file")"
@@ -183,17 +188,17 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 			"$file" | head -n 1)
 	fi
 	if [ -n "$cur" ]; then
-		log=$(fd B_SYSTEM_LOG_DIRECTORY /boot/system/var/log)/syslog
-		grep -E 'radeon_hd: 10 s|retrace: 10 s|perf round 1|k1 vram pte|vm fault|gpu lost|GFX9 scratch|fence landed|k2_ib|reset|ring waits' \
+		log=${R5_SYSLOG:-$(fd B_SYSTEM_LOG_DIRECTORY /boot/system/var/log)/syslog}
+		grep -E 'radeon_hd: 10 s|retrace: 10 s|perf round 1|k1 vram pte|vm fault|gpu lost|GFX9 scratch|fence landed|k2_ib|reset|ring waits|queued job|speaks interface|wc direct map|r5_wc_gtt|shutdown gpu stop' \
 			"$log" > "$home/perf1/$cur.txt" 2>/dev/null
 		echo "boot-next: saved $(wc -l < "$home/perf1/$cur.txt") lines of boot $cur in $home/perf1/$cur.txt"
 	fi
 	if [ "$1" = perf1 ]; then
 		case $2 in
-		k1|k3|k4) next=$2 ;;
+		k1|k3|k4|k5|k7|k12) next=$2 ;;
 		'') next=A ;;
 		*)
-			echo "FAIL perf1: unknown step '$2' (k1, k3 or k4)"
+			echo "FAIL perf1: unknown step '$2' (k1, k3, k4, k5, k7 or k12)"
 			exit 1
 			;;
 		esac
@@ -202,16 +207,25 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 		A) next=B ;;
 		B) next=R2 ;;
 		R2) next=R3 ;;
+		R3) next=E ;;
 		*) next=done ;;
 		esac
 	fi
 	on=
+	prio=
+	off=
 	case $next in
-	A) on= ;;
-	B) on='gfx9_vram_cached gfx9_flush_on_change gfx9_lean_submit' ;;
+	B)
+		on='gfx9_vram_cached gfx9_flush_on_change gfx9_lean_submit gpu_lock_split gpu_sync_wake_exact'
+		prio=20
+		;;
 	k1) on=gfx9_vram_cached ;;
 	k3) on=gfx9_flush_on_change ;;
 	k4) on=gfx9_lean_submit ;;
+	k5) prio=20 ;;
+	k7) on=gpu_lock_split ;;
+	k12) on=gpu_sync_wake_exact ;;
+	E) off=gfx9_wc_gtt ;;
 	esac
 	hang=
 	case $next in
@@ -221,9 +235,7 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	if [ "$next" = done ]; then
 		drv_rm "$file"
 		# the M10 note that R2 and R3 wrote
-		case $cur in
-		R2|R3) rm -f "$home/m10/next" ;;
-		esac
+		rm -f "$home/m10/next"
 		if [ -f "$file" ]; then
 			echo "FAIL perf1: $file is still there"
 			exit 1
@@ -233,6 +245,12 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 			echo 'gpu_debug true'
 			for sw in $on; do
 				echo "$sw true"
+			done
+			if [ -n "$prio" ]; then
+				echo "gpu_retire_priority $prio"
+			fi
+			for sw in $off; do
+				echo "$sw false"
 			done
 			if [ -n "$hang" ]; then
 				echo 'gpu_selftest true'
@@ -247,6 +265,9 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 			fi
 			mkdir -p "$home/m10"
 			echo $((hang + 1)) > "$home/m10/next"
+		else
+			# E and the bisect boots are not M10 boots.
+			rm -f "$home/m10/next"
 		fi
 		# Read the file back: a typo here is a lost boot.
 		for sw in $on; do
@@ -255,19 +276,39 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 				exit 1
 			fi
 		done
+		for sw in $off; do
+			if ! grep -q "^$sw false\$" "$file"; then
+				echo "FAIL perf1: $file does not say $sw false"
+				exit 1
+			fi
+		done
+		if [ -n "$prio" ] && ! grep -q "^gpu_retire_priority $prio\$" "$file"; then
+			echo "FAIL perf1: $file does not say gpu_retire_priority $prio"
+			exit 1
+		fi
 		if ! grep -q "^r5_perf1_boot $next\$" "$file"; then
 			echo "FAIL perf1: $file has no marker for boot $next"
 			exit 1
 		fi
 	fi
 	echo "$next" > "$home/perf1/next"
-	echo "boot-next: next boot is perf1 $next${on:+ ($on)}${hang:+ (M10 boot $((hang + 1)), gpu_hang_test $hang)}"
+	what=
+	if [ -n "$on$prio$off" ]; then
+		what=" ($(echo $on ${prio:+gpu_retire_priority $prio} ${off:+$off false}))"
+	fi
+	echo "boot-next: next boot is perf1 $next$what${hang:+ (M10 boot $((hang + 1)), gpu_hang_test $hang)}"
 	echo "boot-next: settings file $file"
 	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
 		echo PASS
 		exit 0
 	fi
-	printf 'boot-next: restart? [y] '
+	# The last step is the power off of the stop-at-shutdown check: the
+	# start after it has no settings file.
+	if [ "$next" = done ]; then
+		printf 'boot-next: power off? [y] '
+	else
+		printf 'boot-next: restart? [y] '
+	fi
 	read ans
 	if [ "$ans" != y ]; then
 		echo "FAIL not restarted (the settings are written)"
@@ -275,6 +316,13 @@ if [ "$1" = perf1 ] || { [ -z "$1" ] && [ -f "$file" ] \
 	fi
 	echo PASS
 	sync
+	if [ "$next" = done ]; then
+		if ! shutdown; then
+			echo "FAIL shutdown did not start"
+			exit 1
+		fi
+		exit 0
+	fi
 	if ! shutdown -r; then
 		echo "FAIL shutdown -r did not start"
 		exit 1
