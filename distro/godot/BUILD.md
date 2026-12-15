@@ -13,6 +13,7 @@ R5's Godot is built from the public fork [godot-r5](https://github.com/r5-operat
 | `test/e0/` | The step E0 test of the editor (`docs/design/GODOT-EDITOR.md`): a project with a PNG, an SVG, a glTF and a WAV, and the guest script `run-e0.sh`. |
 | `test/e1/` | The step E1 test: a game that opens its own windows, a popup and a dialog, and checks the system calls the editor uses; the guest script `run-e1.sh` also starts the project manager and the editor. |
 | `test/e2/` | The step E2 test: a project with an editor plug-in (`addons/e2`) that presses Play, sets a breakpoint, reads the stack, the remote scene tree and the output log, and presses Stop, twice; the guest script `run-e2.sh` opens the editor on it. |
+| `test/e3/` | The step E3 test: a small game with an R5 export preset (`export_presets.cfg.in`); `export-e3.sh` exports it as an R5 package with a given editor, `check-e3-host.sh` does that with a Linux editor and reads the package back with Haiku's `package` tool, and the guest script `run-e3.sh` installs, starts and removes the packages. |
 
 ## Build
 
@@ -261,3 +262,36 @@ godot-e2: script done ok
 ```
 
 Not in this test: the Play button clicked with the pointer (run 1 calls `play_main_scene()`, run 2 uses F5; both go through `EditorRun`), Continue and stepping, and the profilers.
+
+## Step E3 test (host, then QEMU on the desktop)
+
+The editor's R5 export preset writes the package itself (`platform/r5/export` in godot-r5), so a package from the editor on Linux and one from the editor on R5 must both be what Haiku's package kit takes.
+
+On the host (WSL), with a headless Linux editor built from the same godot-r5 commit (`scons platform=linuxbsd target=editor x11=no wayland=no alsa=no pulseaudio=no dbus=no speechd=no fontconfig=no udev=no accesskit=no`, as `scripts/godot-g6-export.sh` does) and the R5 debug template from `$GODOT_SRC/out`:
+
+```sh
+bash distro/godot/test/e3/check-e3-host.sh <linux-editor> $GODOT_SRC/out/godot.r5.template_debug.x86_64 $GODOT_SRC/out/e3
+```
+
+It exports `e3/project` to `e3-host.hpkg`, and Haiku's own `package` tool (built for Linux in the Haiku tree) reads it: `package list` without errors, the package info (`e3_game`, `1.2.3-1`, x86_64, the vendor, copyright and licence of the preset, `provides e3_game = 1.2.3-1` and `app:e3_game`, `requires haiku>=r1~beta6_r5_10103`), the files (`apps/E3 Game/E3 Game` and its `.pck`, the Deskbar link, `.PackageInfo`) and the program's attributes (`BEOS:APP_SIG`, `BEOS:TYPE`, `BEOS:APP_FLAGS`, `BEOS:APP_VERSION`); `package extract` unpacks it, the program is the template byte for byte and the link points at `../../../../apps/E3 Game/E3 Game`. The last line is `godot-e3: host done ok`.
+
+In the guest (QEMU only), copy `$GODOT_SRC/out` (with `e3/e3-host.hpkg`) into the home. Installing a system package needs uid 0 or a Yes in the administrator prompt; group `admin` alone is not enough (`docs/MULTIUSER.md`, "Packages and Installer"), and in a Terminal the way is `sudo`, which asks a password. So the test tries every `pkgman` as the signed-in account first and logs the refusal as `godot-e3: known ...`, and `e3/e3-root-helper.sh` installs or removes the package as root. Root runs only a copy that root owns and nobody else can change: copy `e3-root-helper.sh` to, for example, `/boot/system/non-packaged/e3-helper/e3-root-helper.sh` (file and folder owned by root, mode 0755), and start it as root (a launch_daemon job) with `e3-root-helper.sh /boot/home/users/<account>/godot/e3/queue <uid> [seconds]` before `~/godot/e3/run-e3.sh` runs in a Terminal as the signed-in account. The helper refuses to run from a file or folder that is not root's or that others can write. It only reads the queue folder: a request is one line `<verb> <argument> <nonce>` in `queue/request`, a plain file of that uid; it takes `hello <pid>`, `install e3-host.hpkg|e3-r5.hpkg|e3-embed.hpkg` (copied by the test into `queue/`), `uninstall e3_game` and `quit`. It copies the package into root's own folder `/boot/system/var/e3-helper` and checks the copy before it installs it: the name `e3_game`, no scripts, users, groups or settings files, and only the paths `apps/E3 Game/<file>`, the Deskbar entry and `.PackageInfo`; and it runs `pkgman` only while no repository is configured. Its answers are `/boot/system/var/e3-helper/<nonce>`, its log `/boot/system/var/e3-helper/log/helper.log`. It stops at `quit`, when the test's process is gone, or after the seconds (1800). For three packages, the host one, one exported by the editor in the guest (`export-e3.sh`, headless) and one with the `.pck` in the program ("Embed PCK"): `package list` reads it; `pkgman install -y` installs it; `/boot/system/apps/E3 Game/E3 Game` is there with the signature `application/x-vnd.godot-e3-game`, and so is the Deskbar entry; `open` on the Deskbar entry starts the game through the roster, as a click in the Deskbar menu does; `roster` lists it under its own signature; the game writes where it runs from and which `.pck` it loaded to `$TMPDIR/godot-e3-game.txt` and quits after 5 seconds; `pkgman uninstall -y e3_game` removes it. The guest package must list the same files as the host one. Both exports run before the first game; after the games the embedded export runs again in `/tmp` and once more with `TMPDIR` in the home. `/tmp` is a link to `/boot/system/cache/tmp`, a shine-through folder of packagefs, and the home is plain BFS. Before the exports, after every `pkgman` change and around the late export, a probe makes a new folder in `/tmp`, `/boot/system/cache/tmp` and the home, and does the round trip the editor makes there (`cd` in, `getcwd()` with `/bin/pwd -P`, `cd` back to what that gave); each prints `godot-e3: probe <when> <folder>: ok ...` or `BROKEN <step>`.
+
+A good run has, among the other lines:
+
+```
+godot-e3: ok host package list
+godot-e3: ok host pkgman install
+godot-e3: ok host signature
+godot-e3: ok host running as application/x-vnd.r5-operating-system-contributors-e3-game
+godot-e3: host godot-e3-game: hello exe /boot/system/apps/E3 Game/E3 Game pck beside name E3 Game version 1.2.3
+godot-e3: ok host removed
+godot-e3: export ok .../e3-r5.hpkg ... embed false
+godot-e3: ok r5 same files as host
+godot-e3: ok r5 game line
+godot-e3: export ok .../e3-embed.hpkg ... embed true
+godot-e3: embed godot-e3-game: hello exe /boot/system/apps/E3 Game/E3 Game pck embedded name E3 Game version 1.2.3
+godot-e3: done ok
+```
+
+Not in this test: a click in the Deskbar menu itself (`open` takes the same way through the roster), the export dialog of the editor (the exports are headless, `--export-debug`), "Run on this computer", and the game's icon (not made yet: the package uses the system's program icon).
