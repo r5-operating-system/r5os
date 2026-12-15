@@ -140,7 +140,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends ccache nasm bc \
             autoconf automake libtool texinfo flex bison gawk zlib1g-dev \
-            libzstd-dev libgmp-dev libmpfr-dev libmpc-dev
+            libzstd-dev libgmp-dev libmpfr-dev libmpc-dev zstd
           # apply-overlay.sh checks the artwork with this exact Pillow
           # (scripts/generate-r5-artwork.py).
           python3 -m pip install -q --user --break-system-packages pillow==13.0.0
@@ -253,6 +253,7 @@ jobs:
           PY
 
       - name: Fetch R5's packages
+        id: fetch
         if: steps.targets.outcome == 'success'
         run: scripts/ci/fetch-packages.sh .
 
@@ -262,6 +263,14 @@ jobs:
         run: |
           mapfile -t targets < "$RUNNER_TEMP/targets.txt"
           scripts/ci/compile.sh . "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/jam.log" "${targets[@]}"
+
+      # The image's package solver needs every requirement of a package R5
+      # pins by hash; this finds a missing one without building the image.
+      - name: Check what the pinned packages require
+        if: always() && steps.fetch.outcome == 'success'
+        run: >-
+          python3 scripts/check-package-requires.py .
+          --repo haiku/generated.x86_64/objects/haiku/x86_64/packaging/repositories/HaikuPorts
 
       - name: Summary
         if: always() && steps.prepare.outcome != 'skipped'

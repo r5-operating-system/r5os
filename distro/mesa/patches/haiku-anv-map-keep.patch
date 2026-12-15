@@ -1,0 +1,45 @@
+R5 (GPU performance round 1, D5, MIT): the area r5_bo_cpu_map() returns
+belongs to the kernel and stays until the buffer is freed (anv_device_unmap_bo
+leaves it on Haiku). The real buffer keeps the address of its first map, so
+the next map of it, or of a slab inside it, needs no BO_MAP call and no area
+lookup. Needs haiku-anv-bo-cpu-map.patch first.
+
+diff --git a/src/intel/vulkan/anv_private.h b/src/intel/vulkan/anv_private.h
+--- a/src/intel/vulkan/anv_private.h
++++ b/src/intel/vulkan/anv_private.h
+@@ -421,6 +421,13 @@ enum anv_bo_alloc_flags {
+ struct anv_bo {
+    const char *name;
+ 
++#if defined(__HAIKU__)
++   /* GPU performance round 1, D5: the kernel's BO_MAP area of this real
++    * buffer. It stays until the buffer is freed, so a later map of it or
++    * of a slab inside it needs no BO_MAP. */
++   void *r5_map;
++#endif
++
+    /* The VMA heap in anv_device from which this BO takes its offset.
+     *
+     * This can only be NULL when has_fixed_address is true.
+diff --git a/src/intel/vulkan/i915/anv_kmd_backend.c b/src/intel/vulkan/i915/anv_kmd_backend.c
+--- a/src/intel/vulkan/i915/anv_kmd_backend.c
++++ b/src/intel/vulkan/i915/anv_kmd_backend.c
+@@ -299,10 +299,17 @@ i915_gem_mmap(struct anv_device *device, struct anv_bo *bo, uint64_t offset,
+    (void)flags;
+    if (placed_addr != NULL)
+       return MAP_FAILED;
+-   void *cpu = NULL;
++   /* GPU performance round 1, D5: the area stays until the buffer is
++    * freed; maps of slabs of one parent may race, and both store the same
++    * address. */
++   struct anv_bo *real = anv_bo_get_real(bo);
++   void *cpu = __atomic_load_n(&real->r5_map, __ATOMIC_RELAXED);
++   if (cpu != NULL)
++      return (char *)cpu + offset;
+    int area = -1;
+    if (r5_bo_cpu_map(device->fd, bo->gem_handle, &cpu, &area) != 0)
+       return MAP_FAILED;
++   __atomic_store_n(&real->r5_map, cpu, __ATOMIC_RELAXED);
+    return (char *)cpu + offset;
+ #endif
+ 

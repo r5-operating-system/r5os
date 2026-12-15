@@ -2297,6 +2297,31 @@ r5_gfx9_shared_vm(void)
 }
 
 
+/* GPU performance round 1, K10: one sfence and one TLB note per map call
+ * of the core instead of one per 4 KiB page, as amdgpu_vm_update_range()
+ * writes a whole range and then flushes once. With the GPU lock. */
+static int32 sMapBatchDepth = 0;
+static bool sMapBatchPending = false;
+
+
+void
+r5_gfx9_vm_map_batch(int on)
+{
+	if (on) {
+		sMapBatchDepth++;
+		return;
+	}
+	if (sMapBatchDepth > 0)
+		sMapBatchDepth--;
+	/* At every end, also a nested one: a flush may follow it. */
+	if (sMapBatchPending) {
+		sMapBatchPending = false;
+		asm volatile("sfence" ::: "memory");
+		r5_gfx9_vmid1_touch();
+	}
+}
+
+
 bool
 r5_gfx9_vm_map(r5_vm* vm, uint64 va, uint64 pte)
 {
@@ -2304,6 +2329,10 @@ r5_gfx9_vm_map(r5_vm* vm, uint64 va, uint64 pte)
 		return false;
 	if (!r5_vm_map_page(vm, va, pte))
 		return false;
+	if (sMapBatchDepth > 0) {
+		sMapBatchPending = true;
+		return true;
+	}
 	asm volatile("sfence" ::: "memory");
 	/* A cleared PTE is an unmap. The next user job flushes that. With
 	 * gfx9_flush_on_change a file's own tree is not counted here: its
