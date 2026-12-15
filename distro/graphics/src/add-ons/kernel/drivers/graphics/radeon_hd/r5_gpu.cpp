@@ -82,6 +82,7 @@ gpu_cache_log_settings()
 	bool renderOn = false;
 	uint32 hangTest = 0;
 	void* settings = load_driver_settings("radeon_hd");
+	r5_gpu_core_settings(settings);
 	if (settings != NULL) {
 		/* gpu_hang_test <n>: a test switch, off by default. */
 		const char* hang = get_driver_parameter(settings, "gpu_hang_test",

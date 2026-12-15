@@ -95,6 +95,7 @@ int sSubmitLogOn = -1;
 int sTraceOn = -1;
 int sRenderOn = -1;
 int sDeferred = 0;
+int sRetirePriority = B_NORMAL_PRIORITY;
 /* One deferred VRAM free per backing at most (M11 step 3b: sMaxBo).
  * Overflow entries beyond sMaxBo are chained on the heap so no VRAM
  * offset is ever dropped from the allocator. */
@@ -117,6 +118,23 @@ struct gpu_fence_waiter {
 };
 static gpu_fence_waiter* sFenceWaiters = NULL;
 static int32 sEopWaiters = 0;
+/* GPU performance round 1, K12: a sync-object list wait has its own
+ * condition variable. With gpu_sync_wake_exact the waker checks the
+ * waiter's condition first (Linux drm_syncobj wakes per callback), so an
+ * end of pipe that ends nothing a waiter needs does not wake it. A reset,
+ * a loss, and the switch off wake every waiter, as sEop did. */
+struct gpu_sync_waiter {
+	ConditionVariable		cv;
+	gpu_client*				client;
+	gpu_sync* const*		syncs;
+	const uint64*			points;
+	uint32					count;
+	uint32					flags;
+	gpu_sync_waiter*		next;
+};
+static gpu_sync_waiter* sSyncWaiters = NULL;
+static int sSyncWakeExact = 0;
+static void gpu_wake_sync_waiters(bool all);
 static void gpu_wake_fence_waiters(uint64 seen);
 
 /* Intel boot i7 (14 Dec 2026): sized by the vendor's limits in
@@ -637,6 +655,34 @@ r5_gpu_switch_named(void* settings, const char* name)
 }
 
 
+/* GPU performance round 1, P3: the core's own switches. A vendor calls
+ * this from gpu_cache_log_settings() with its settings file, or NULL. */
+void
+r5_gpu_core_settings(void* settings)
+{
+	int priority = B_NORMAL_PRIORITY;
+	bool syncWakeExact = false;
+	if (settings != NULL) {
+		/* K12: wake a sync-object list wait only when its condition holds
+		 * (off: every end of pipe wakes every waiter, as before). */
+		syncWakeExact = get_driver_boolean_parameter(settings,
+			"gpu_sync_wake_exact", false, true);
+		/* K5: Linux retires in the end-of-pipe interrupt
+		 * (amdgpu_fence_process); here a thread does, at the priority
+		 * named, from 1 to B_REAL_TIME_DISPLAY_PRIORITY. */
+		const char* value = get_driver_parameter(settings,
+			"gpu_retire_priority", NULL, NULL);
+		if (value != NULL) {
+			long asked = strtol(value, NULL, 10);
+			if (asked >= 1 && asked <= B_REAL_TIME_DISPLAY_PRIORITY)
+				priority = (int)asked;
+		}
+	}
+	sRetirePriority = priority;
+	sSyncWakeExact = syncWakeExact ? 1 : 0;
+}
+
+
 extern "C" void
 r5_gpu_report_checks(int switchedOff, int firmwareOk, int selftestOk)
 {
@@ -699,6 +745,7 @@ gpu_lost(void* info, const char* why)
 		sJobs[i].live = false;
 	gpu_wake_fence_waiters(gpu_hw_seen());
 	sEop.NotifyAll();
+	gpu_wake_sync_waiters(true);
 	gpu_hw_dump(why);
 }
 
@@ -777,14 +824,55 @@ gpu_retire_has_work()
 }
 
 
+/* GPU performance round 1, K5: the time from a wake (the end-of-pipe
+ * interrupt) to the retire pass, every 10 s under gpu_debug. */
+static int64 sRetireWakeAt = 0;
+static bigtime_t sRetireStatsStart = 0;
+static uint32 sRetireStatsCount = 0;
+static bigtime_t sRetireStatsSum = 0;
+static bigtime_t sRetireStatsMax = 0;
+
+
+static void
+gpu_retire_note(status_t got)
+{
+	if (sDebugOn <= 0)
+		return;
+	bigtime_t now = system_time();
+	int64 at = atomic_get_and_set64(&sRetireWakeAt, 0);
+	if (got == B_OK && at > 0 && now >= at) {
+		bigtime_t late = now - at;
+		sRetireStatsCount++;
+		sRetireStatsSum += late;
+		if (late > sRetireStatsMax)
+			sRetireStatsMax = late;
+	}
+	if (sRetireStatsStart == 0)
+		sRetireStatsStart = now;
+	if (now - sRetireStatsStart < 10000000)
+		return;
+	gpu_dprintf("10 s retire wakes %lu late us avg %lld max %lld "
+		"priority %d\n", (unsigned long)sRetireStatsCount,
+		sRetireStatsCount != 0
+			? (long long)(sRetireStatsSum / sRetireStatsCount) : 0LL,
+		(long long)sRetireStatsMax, sRetirePriority);
+	sRetireStatsStart = now;
+	sRetireStatsCount = 0;
+	sRetireStatsSum = 0;
+	sRetireStatsMax = 0;
+}
+
+
 static status_t
 gpu_retire_thread(void* data)
 {
 	(void)data;
+	/* GPU performance round 1, K5: the lock once per pass. Whether jobs are
+	 * still in flight is read at the end of the pass, under that lock. */
+	gpu_lock();
+	bool busy = gpu_retire_has_work();
+	gpu_unlock();
 	while (sReady) {
-		gpu_lock();
-		bool busy = gpu_retire_has_work();
-		gpu_unlock();
 		status_t got = busy
 			? acquire_sem_etc(sRetireSem, 1, B_RELATIVE_TIMEOUT, 1000000)
 			: acquire_sem(sRetireSem);
@@ -792,6 +880,7 @@ gpu_retire_thread(void* data)
 			break;
 		if (got != B_OK && got != B_TIMED_OUT)
 			break;
+		gpu_retire_note(got);
 		gpu_lock();
 		/* The one-second timeout is active only while jobs are in flight.
 		 * Retire from the user fence first, then look at what is left. */
@@ -801,6 +890,7 @@ gpu_retire_thread(void* data)
 		gpu_hw_dump(NULL);
 		gpu_watchdog();
 		gpu_hang_test_step();
+		busy = gpu_retire_has_work();
 		gpu_unlock();
 	}
 	return B_OK;
@@ -814,6 +904,8 @@ extern "C" void
 r5_gpu_retire_wake()
 {
 	atomic_add(&sRetireWakes, 1);
+	if (sDebugOn > 0)
+		atomic_test_and_set64(&sRetireWakeAt, system_time(), 0);
 	if (sRetireSem >= 0)
 		release_sem_etc(sRetireSem, 1, B_DO_NOT_RESCHEDULE);
 }
@@ -889,7 +981,7 @@ r5_gpu_init()
 	sReady = true;
 	if (sRetireSem >= 0) {
 		sRetireThread = spawn_kernel_thread(gpu_retire_thread,
-			"r5 gpu retire", B_NORMAL_PRIORITY, NULL);
+			"r5 gpu retire", sRetirePriority, NULL);
 		if (sRetireThread >= 0)
 			resume_thread(sRetireThread);
 	}
@@ -1649,6 +1741,7 @@ gpu_hang_run(uint32 actions)
 				r5_hang_why(sHang.why));
 			gpu_wake_fence_waiters(gpu_hw_seen());
 			sEop.NotifyAll();
+			gpu_wake_sync_waiters(true);
 		} else if ((actions & R5_HANG_ACT_REOPEN) != 0) {
 			/* Owners stay, so a lost file that frees its tree later
 			 * releases only its own slots; every slot flushes on its
@@ -1661,6 +1754,7 @@ gpu_hang_run(uint32 actions)
 			sResetting = false;
 			gpu_wake_fence_waiters(gpu_hw_seen());
 			sEop.NotifyAll();
+			gpu_wake_sync_waiters(true);
 		}
 		actions = next;
 	}
@@ -2929,6 +3023,67 @@ gpu_list_submitted(const gpu_sync* sync, uint64 target, uint32 flags)
 }
 
 
+/* K12: true when the waiter's own loop would return now: the condition
+ * holds, a sync object went away, or the file is gone. */
+static bool
+gpu_sync_waiter_due(const gpu_sync_waiter* waiter)
+{
+	if (gpu_gone(waiter->client))
+		return true;
+	uint32 met = 0;
+	for (uint32 i = 0; i < waiter->count; i++) {
+		if (!waiter->syncs[i]->live)
+			return true;
+		if (!gpu_list_ready(waiter->syncs[i], waiter->points[i],
+				waiter->flags))
+			continue;
+		if ((waiter->flags & R5_GPU_WAIT_ALL) == 0)
+			return true;
+		met++;
+	}
+	return (waiter->flags & R5_GPU_WAIT_ALL) != 0 && met == waiter->count;
+}
+
+
+static void
+gpu_wake_sync_waiters(bool all)
+{
+	for (gpu_sync_waiter* w = sSyncWaiters; w != NULL; w = w->next) {
+		if (all || sSyncWakeExact <= 0 || gpu_sync_waiter_due(w))
+			w->cv.NotifyOne();
+	}
+}
+
+
+static bigtime_t sSyncWakeStart = 0;
+static uint32 sSyncWakes = 0;
+static uint32 sSyncSpurious = 0;
+
+
+/* K12: every 10 s under gpu_debug, the wakes of list waits and how many
+ * found nothing to return. */
+static void
+gpu_sync_wake_note(bool spurious)
+{
+	if (sDebugOn <= 0)
+		return;
+	bigtime_t now = system_time();
+	sSyncWakes++;
+	if (spurious)
+		sSyncSpurious++;
+	if (sSyncWakeStart == 0)
+		sSyncWakeStart = now;
+	if (now - sSyncWakeStart < 10000000)
+		return;
+	gpu_dprintf("10 s syncwait wakes %lu spurious %lu exact %d\n",
+		(unsigned long)sSyncWakes, (unsigned long)sSyncSpurious,
+		sSyncWakeExact > 0 ? 1 : 0);
+	sSyncWakeStart = now;
+	sSyncWakes = 0;
+	sSyncSpurious = 0;
+}
+
+
 static bigtime_t sSyncListTimeoutStart = 0;
 static bigtime_t sSyncListLastLog = 0;
 static bool sSyncListDumped = false;
@@ -3038,6 +3193,14 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 	}
 	bigtime_t deadline = system_time() + (bigtime_t)in.timeout_us;
 	bool boosted = false;
+	gpu_sync_waiter waiter;
+	waiter.cv.Init(&waiter, "r5 gpu syncwait");
+	waiter.client = client;
+	waiter.syncs = syncs;
+	waiter.points = points;
+	waiter.count = in.count;
+	waiter.flags = in.flags;
+	waiter.next = NULL;
 	while (true) {
 		int32 first = -1;
 		uint32 met = 0;
@@ -3080,14 +3243,22 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 			boosted = true;
 		}
 		ConditionVariableEntry entry;
-		sEop.Add(&entry);
-		sEopWaiters++;
+		waiter.cv.Add(&entry);
+		waiter.next = sSyncWaiters;
+		sSyncWaiters = &waiter;
 		gpu_unlock();
 		status_t waited = entry.Wait(B_CAN_INTERRUPT | B_RELATIVE_TIMEOUT,
 			deadline - now);
 		gpu_lock();
-		sEopWaiters--;
+		gpu_sync_waiter** link = &sSyncWaiters;
+		while (*link != NULL && *link != &waiter)
+			link = &(*link)->next;
+		if (*link == &waiter)
+			*link = waiter.next;
+		waiter.next = NULL;
 		gpu_wait_reset();
+		if (waited == B_OK)
+			gpu_sync_wake_note(!gpu_sync_waiter_due(&waiter));
 		if (waited == B_INTERRUPTED || waited == B_WOULD_BLOCK)
 			return waited;
 	}
@@ -3158,6 +3329,7 @@ gpu_sync_batch(gpu_client* client, void* buffer, size_t length)
 		}
 		if (sEopWaiters > 0)
 			sEop.NotifyAll();
+		gpu_wake_sync_waiters(false);
 		return B_OK;
 	}
 	if (in.op == R5_GPU_SYNCOBJ_OP_QUERY) {
@@ -3182,6 +3354,7 @@ gpu_sync_set(gpu_sync* sync, uint64 point)
 	}
 	if (sEopWaiters > 0)
 		sEop.NotifyAll();
+	gpu_wake_sync_waiters(false);
 }
 
 
@@ -3231,6 +3404,7 @@ gpu_sync_host(gpu_sync* sync)
 	}
 	if (sEopWaiters > 0)
 		sEop.NotifyAll();
+	gpu_wake_sync_waiters(false);
 }
 
 
@@ -4674,6 +4848,7 @@ r5_gpu_eop()
 	gpu_wake_fence_waiters(seen);
 	if (sEopWaiters > 0)
 		sEop.NotifyAll();
+	gpu_wake_sync_waiters(false);
 }
 
 
