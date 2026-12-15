@@ -867,19 +867,15 @@ SkiaTarget::UploadIfPending()
 		return;
 	}
 	fKnownValid = false;
-	// SPDX-SnippetEnd
 	const uint8* bits;
 	uint32 bytesPerRow;
 	if (UploadSource(&bits, &bytesPerRow) && Upload(bits, bytesPerRow)) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// A14: the image holds these bytes now
+		// the image holds these bytes now
 		SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploads);
 		fKnownValid = hashed;
 		fKnownHash = hash;
-		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 }
 
 
