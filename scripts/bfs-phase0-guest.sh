@@ -28,8 +28,16 @@ step() { if [ "$2" -eq 0 ]; then say "$1 ok"; else say "$1 fail $2"; fi; }
 # Every line of a file, one serial line each, with a prefix.
 lines() { while IFS= read -r line; do say "$1 $line"; done < "$2"; }
 
+# A launch job may start with a short PATH; xargs runs rm and touch
+# through it.
+PATH=/bin:/boot/system/bin:/boot/system/non-packaged/bin:/boot/system/apps
+export PATH
+# The rename tool's own line (the disk job also prints to stdout).
+renamed() { grep '^rename ' /tmp/bfs0-rename.txt | tail -1; }
+
 MODE=$(cat $HERE/bfs0-mode 2> /dev/null)
 say "start $MODE"
+say "tools $(command -v xargs rm touch query | tr '\n' ' ')"
 sleep 20
 
 A=/dev/disk/ata/0/slave/raw
@@ -118,7 +126,7 @@ if [ "$MODE" = fill ]; then
 		addattr -t string phase0_dr y $MA/dupr/s$i
 		i=$((i + 1))
 	done
-	say "dupr $(query $MA 'phase0_dr==x' | wc -l) $(query $MA 'phase0_dr==y' | wc -l)"
+	say "dupr $(query -v $MA 'phase0_dr==x' | wc -l) $(query -v $MA 'phase0_dr==y' | wc -l)"
 
 	# 2000 files: a B+tree of several levels in big and in the indices.
 	i=0
@@ -297,12 +305,12 @@ if [ "$MODE" = fill ]; then
 	addattr -t int32 phase0_n 99999 $MA/unlinked
 	exec 3< $MA/unlinked
 	rm $MA/unlinked
-	say "unlinked-open $(query $MA 'phase0_n==99999' | wc -l)"
+	say "unlinked-open $(query -v $MA 'phase0_n==99999' | wc -l)"
 	check unlinked-check -c $MA
 	exec 3<&-
 	sync
 	check unlinked-closed -c $MA
-	say "unlinked-query $(query $MA 'phase0_n==99999' | wc -l)"
+	say "unlinked-query $(query -v $MA 'phase0_n==99999' | wc -l)"
 
 	check check-mounted -c $MA
 	manifest $MA > /tmp/bfs0-m1.txt
@@ -319,7 +327,7 @@ if [ "$MODE" = fill ]; then
 	# A mounted volume keeps its super block in memory: the disk job must
 	# refuse it.
 	$HERE/bfs0-rename $A phase0-mounted > /tmp/bfs0-rename.txt 2>&1
-	say "rename-mounted $? $(cat /tmp/bfs0-rename.txt)"
+	say "rename-mounted $? $(renamed)"
 
 	unmount $MA
 	step unmount-2 $?
@@ -333,22 +341,22 @@ if [ "$MODE" = fill ]; then
 			"overlong:a$(printf '\340\200\257')b" \
 			"surrogate:a$(printf '\355\240\200')b"; do
 		$HERE/bfs0-rename --kernel $A "${case#*:}" > /tmp/bfs0-rename.txt 2>&1
-		say "rename-k-${case%%:*} $? $(cat /tmp/bfs0-rename.txt)"
+		say "rename-k-${case%%:*} $? $(renamed)"
 	done
 	# The disk system cuts a long name at a character, turns '/' into '-'
 	# and refuses an empty name.
 	$HERE/bfs0-rename $A "" > /tmp/bfs0-rename.txt 2>&1
-	say "rename-empty $? $(cat /tmp/bfs0-rename.txt)"
+	say "rename-empty $? $(renamed)"
 	$HERE/bfs0-rename $A "€€€€€€€€€€€€€€" > /tmp/bfs0-rename.txt 2>&1
-	say "rename-utf8 $? $(cat /tmp/bfs0-rename.txt)"
+	say "rename-utf8 $? $(renamed)"
 	$HERE/bfs0-rename $A "a/b" > /tmp/bfs0-rename.txt 2>&1
-	say "rename-slash $? $(cat /tmp/bfs0-rename.txt)"
+	say "rename-slash $? $(renamed)"
 	# Without the validation: a name that does not fit must be refused,
 	# never cut inside a character.
 	$HERE/bfs0-rename --raw $A "€€€€€€€€€€€€€€" > /tmp/bfs0-rename.txt 2>&1
-	say "rename-raw $? $(cat /tmp/bfs0-rename.txt)"
+	say "rename-raw $? $(renamed)"
 	$HERE/bfs0-rename $A phase0-renamed > /tmp/bfs0-rename.txt 2>&1
-	say "rename-unmounted $? $(cat /tmp/bfs0-rename.txt)"
+	say "rename-unmounted $? $(renamed)"
 	mount -t bfs $A $MA
 	step mount-renamed $?
 	unmount $MA
@@ -376,12 +384,12 @@ if [ "$MODE" = broken ]; then
 	# The host left disk B marked as not cleanly unmounted: the file
 	# system itself refuses the rename (without the Storage Kit's checks).
 	$HERE/bfs0-rename --kernel $B dirty-name > /tmp/bfs0-rename.txt 2>&1
-	say "b-rename-dirty $? $(cat /tmp/bfs0-rename.txt)"
+	say "b-rename-dirty $? $(renamed)"
 	# Disk B first: if reading it hangs, the host sees which step.
 	mount -t bfs $B $MB
 	step b-mount $?
 	$HERE/bfs0-rename --kernel $B mounted-name > /tmp/bfs0-rename.txt 2>&1
-	say "b-rename-mounted $? $(cat /tmp/bfs0-rename.txt)"
+	say "b-rename-mounted $? $(renamed)"
 	# A key length in badkey runs past its node: a new file there fails,
 	# the volume stays writable.
 	: > $MB/badkey/new1 2> /dev/null
@@ -426,7 +434,7 @@ if [ "$MODE" = broken ]; then
 		addattr -t string phase0_tag u$i $MB/fl/u$i
 		i=$((i + 1))
 	done
-	say "b-free-dup $(query $MB 'phase0_tag==u*' 2> /dev/null | wc -l)"
+	say "b-free-dup $(query -v $MB 'phase0_tag==u*' 2> /dev/null | wc -l)"
 	# A link in thin's tree leads back to its root: moving thin to another
 	# folder rewrites its ".." entry, which must fail at once rather than
 	# hang with the folder locked.

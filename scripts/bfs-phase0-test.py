@@ -65,6 +65,8 @@ INODE_SMALL_DATA = 232
 
 # Parts of the test that could not be set up; printed again at the end.
 WARNINGS = []
+# What failed so far; printed at the end, also when the set-up breaks.
+FAILURES = []
 
 
 class Bfs:
@@ -173,9 +175,11 @@ class Tree:
             node = self.node(node["right"])
 
     def find(self, key):
+        # A string attribute keeps its trailing null byte in the index
+        # (addattr writes it, Index::Update() takes the length as it is).
         for node in self.leaves():
             for index, found in enumerate(node["keys"]):
-                if found == key:
+                if found == key or found == key + b"\0":
                     return node, index
         raise SystemExit("key %r is not in node %d" % (key, self.block))
 
@@ -783,7 +787,7 @@ def main():
     os.makedirs(stage, exist_ok=True)
     image = os.path.join(out, "r5.image")
     disk = os.path.join(out, "bfs0.img")
-    failures = []
+    failures = FAILURES
 
     print("copy", image_src)
     shutil.copy(image_src, image)
@@ -1182,19 +1186,37 @@ def main():
                             "files: %s" % (label, counts))
     failures += stock_shell(stock, disk_c, "after the crash boots")
 
+    for warning in WARNINGS:
+        print("WARN", warning)
+    if failures:
+        # The disks stay in OUT for a look at what went wrong.
+        for failure in failures:
+            print("FAIL", failure)
+        return 1
     os.remove(image)
     for path in (disk, disk_a, disk_b, disk_c, disk_d,
                  disk_e):
         os.remove(path)
-    for warning in WARNINGS:
-        print("WARN", warning)
-    if failures:
-        for failure in failures:
-            print("FAIL", failure)
-        return 1
     print("bfs-phase0-test: passed")
     return 0
 
 
+def run():
+    """main(), but a set-up step that cannot find what it expects on a disk
+    (SystemExit with a text) is reported as BROKEN, with the failures
+    found before it; the disks stay in OUT."""
+    try:
+        return main()
+    except SystemExit as error:
+        if not isinstance(error.code, str):
+            raise
+        for warning in WARNINGS:
+            print("WARN", warning)
+        for failure in FAILURES:
+            print("FAIL", failure)
+        print("BROKEN set-up: %s" % error.code)
+        return 1
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())
