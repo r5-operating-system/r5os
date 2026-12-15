@@ -77,6 +77,11 @@
 // "saver_flags" int32, "saver_blank_time" int64, "saver_blank_corner" and
 // "saver_never_corner" int32.
 #define IS_R5_START_SCREEN_SAVER		'Irss'
+// From the power service (uid 0, admin port): the accounts that hold the
+// screen on, an int32 "uid" for each (none: nobody holds). The screen saver
+// filter waits while the person on screen is one of them
+// (docs/design/KEEP-SCREEN-ON.md).
+#define IS_R5_SET_SCREEN_SAVER_HOLD		'Irsh'
 // Sent to the input agent of the person on screen when a key event matches
 // one of their shortcuts: the event, plus "be:r5_shortcut" int32 (the index),
 // "be:r5_serial" int32, and the pointer as "be:r5_where" and
