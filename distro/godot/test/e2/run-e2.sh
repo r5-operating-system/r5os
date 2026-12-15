@@ -34,6 +34,36 @@ teams() {
 	ps 2>/dev/null | grep -cF "$EDITOR_NAME"
 }
 
+# The areas of a team (listarea): the total, and every area of 8 MiB or
+# more, biggest first, in MiB: size, in RAM, name. listarea's last seven
+# columns are size, alloc., #-cow, #-in, #-out, lock, prot (hex for the
+# first two); the name, which may have spaces, comes before the address.
+# Thread stacks (names ending in _stack) do not count against the commit
+# limit (Haiku's vm.cpp: a stack may overcommit).
+memory_report() {
+	local who="$1" team_id="$2"
+	listarea "$team_id" 2>/dev/null | awk -v who="$who" '
+		function hex(s,   i, v) {
+			v = 0; s = tolower(s); sub(/^0x/, "", s)
+			for (i = 1; i <= length(s); i++)
+				v = v * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1
+			return v
+		}
+		NF >= 10 && $1 ~ /^[0-9]+$/ {
+			size = hex($(NF - 6)); ram = hex($(NF - 5))
+			name = $2
+			for (i = 3; i <= NF - 8; i++) name = name " " $i
+			total += size; in_ram += ram; n++
+			if (name ~ /_stack$/) stacks += size
+			if (size >= 8 * 1048576)
+				printf "%d godot-e2: memory %s area %d MiB (%d MiB in RAM) %s\n", size, who, size / 1048576, ram / 1048576, name
+		}
+		END {
+			printf "999999999999 godot-e2: memory %s total %d MiB in %d areas, %d MiB in RAM, stacks %d MiB\n", who, total / 1048576, n, in_ram / 1048576, stacks / 1048576
+		}' | sort -rn | cut -d' ' -f2- | head -26
+	listarea 2>/dev/null | head -1 | sed "s/^/godot-e2: memory $who system /"
+}
+
 WORK="$OUT/project"
 cp -r "$HERE/project" "$WORK"
 LOG="$OUT/editor.log"
@@ -56,6 +86,12 @@ while :; do
 			*"godot-e2"*|*"SCRIPT ERROR"*|*"Parse Error"*) say "$line" ;;
 			esac
 			case "$line" in
+			*"godot-e2: ask memory "*)
+				# "memory <tag> <team>": the editor (tag editor) or the game.
+				set -- ${line#*ask memory }
+				memory_report "$1" "$2" | while IFS= read -r m; do say "$m"; done
+				answer "memory$1" done
+				;;
 			*"godot-e2: ask teams "*)
 				run="${line#*ask teams }"
 				answer "teams$run" "$(teams)"
