@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - GLTeapot: full frame rate by default (#5547)
+
+- **Problem:** GLTeapot showed 59 fps on both test laptops. Its "Limit FPS to refresh rate" was on by default and waits with `BScreen::WaitForRetrace()` after every frame; since radeon_hd got a real retrace semaphore (4d81d5b61d) that wait holds on AMD too, where it used to return at once (about 2000 fps).
+- **What changed:** owner's choice (15 Dec 2026): GLTeapot draws as fast as it can by default. `ObjectView.cpp` and `TeapotWindow.cpp` are copied from Haiku into `distro/desktop/src/apps/glteapot` (copied over the tree by `apply-desktop-native.py`) with the Haiku and Be headers kept. `fLimitFps` starts false, and the menu item's checkmark now follows `LimitFps()` instead of a fixed `true`, so it starts unchecked and still turns the cap on.
+- **Tested:** syntax-only compile of both files and of `VulkanWindow.cpp` with the Haiku cross compiler in WSL, no warnings. Not built with jam, not run.
+
 ## 2026-12-15 - Build: a fresh machine can fetch OpenSSL again (openssl3 pin 3.5.10-1)
 
 - **Problem:** `scripts/pin-mesa-packages.sh` pins openssl3 and openssl3_devel 3.5.9-1 by sha256, and HaikuPorts no longer serves 3.5.9-1 (404). The WSL tree still has the files in its download cache, so only a fresh machine fails; the GitHub compile check (#5540) found it.
