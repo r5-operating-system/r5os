@@ -89,7 +89,27 @@ HELPER_STATE=/boot/system/var/e3-helper
 APP="/boot/system/apps/E3 Game/E3 Game"
 LINK="/boot/system/data/deskbar/menu/Applications/E3 Game"
 SIG="application/x-vnd.r5-operating-system-contributors-e3-game"
+# The game writes its line to $GODOT_E3_LINE (project/main.gd); open and
+# the roster pass this script's environment on to it.
 GAME_LINE="$OUT/game.txt"
+export GODOT_E3_LINE="$GAME_LINE"
+SYSLOG=/boot/system/var/log/syslog
+
+# The runtime_loader lines the syslog got since line $1. A library the
+# game needs and cannot load stops it before main(). Godot itself tries
+# libiconv and libcharset with dlopen() (drivers/unix/os_unix.cpp) and
+# goes on without them, so those are only logged.
+loader_errors() { # <syslog line count before the start> <tag>
+	local line bad=1
+	tail -n +"$(($1 + 1))" "$SYSLOG" 2>/dev/null | grep -F runtime_loader >"$OUT/loader.txt"
+	while IFS= read -r line; do
+		case "$line" in
+			*"open file libiconv"*|*"open file libcharset"*) say "godot-e3: $2 loader (Godot's optional dlopen): $line" ;;
+			*) say "godot-e3: $2 loader error: $line"; bad=0 ;;
+		esac
+	done <"$OUT/loader.txt"
+	return "$bad"
+}
 
 # Wait up to $2 seconds for the test $1 to pass.
 wait_for() {
@@ -223,6 +243,8 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 
 	# Through the roster, by the Deskbar entry, as a click in the menu does.
 	rm -f "$GAME_LINE"
+	local before
+	before="$(wc -l <"$SYSLOG" 2>/dev/null || echo 0)"
 	open "$LINK"
 	if wait_for 'roster 2>/dev/null | grep -qF "$SIG"' 30; then
 		ok "$2 running as $SIG"
@@ -235,7 +257,12 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 	else
 		fail "$2 not in roster as $SIG"
 	fi
-	if wait_for '[ -s "$GAME_LINE" ]' 30; then
+	# Stop waiting at once when the loader could not start the game.
+	wait_for '[ -s "$GAME_LINE" ] || [ -n "$(tail -n +"$((before + 1))" "$SYSLOG" 2>/dev/null | grep -F runtime_loader | grep -v -E "open file lib(iconv|charset)")" ]' 30
+	if loader_errors "$before" "$2"; then
+		fail "$2 the loader could not start the game"
+	fi
+	if [ -s "$GAME_LINE" ]; then
 		line="$(cat "$GAME_LINE")"
 		say "godot-e3: $2 $line"
 		case "$line" in

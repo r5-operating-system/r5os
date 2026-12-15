@@ -138,20 +138,36 @@ resolvable_name() { # <value>
 	printf '%s\n' "$1" | sed -e 's/[ <>=!].*//' | tr '[:upper:]' '[:lower:]'
 }
 
-# Every package the copy requires must be provided by an active package
-# (the files directly in /boot/system/packages). The version is not
-# compared: the image the test runs on is the one it was built for.
+# What the active packages (the files directly in /boot/system/packages)
+# provide, read once per run and kept in work/provides: the test only
+# adds and removes e3_game, which provides nothing another package needs.
+PROVIDED=""
+read_provides() {
+	local p t0 count=0
+	[ -n "$PROVIDED" ] && return 0
+	t0=$(date +%s)
+	for p in "$PACKAGES"/*.hpkg; do
+		[ -f "$p" ] && [ ! -L "$p" ] || continue
+		case "$(basename "$p")" in e3_game-*) continue ;; esac
+		count=$((count + 1))
+		"$PACKAGE" list -i "$p" 2>/dev/null | sed -n 's/^\tprovides: //p' \
+			| sed -e 's/[ <>=!].*//' | tr '[:upper:]' '[:lower:]'
+	done | sort -u >"$STATE/work/provides"
+	PROVIDED="$STATE/work/provides"
+	say "godot-e3: root-helper read what the packages provide in $(($(date +%s) - t0)) s"
+}
+
+# Every package the copy requires must be provided by an active package.
+# The version is not compared: the image the test runs on is the one it
+# was built for.
 requires_installed() { # <file>
-	local wants provided line name missing=0 p
+	local wants line name missing=0
 	wants="$("$PACKAGE" list -i "$1" 2>/dev/null | sed -n 's/^\trequires: //p')"
 	[ -z "$wants" ] && return 0
-	provided="$(for p in "$PACKAGES"/*.hpkg; do
-		[ -f "$p" ] && [ ! -L "$p" ] || continue
-		"$PACKAGE" list -i "$p" 2>/dev/null | sed -n 's/^\tprovides: //p'
-	done | while IFS= read -r line; do resolvable_name "$line"; done | sort -u)"
+	read_provides
 	while IFS= read -r line; do
 		name="$(resolvable_name "$line")"
-		if ! printf '%s\n' "$provided" | grep -qxF "$name"; then
+		if ! grep -qxF "$name" "$PROVIDED"; then
 			say "godot-e3: root-helper refuses install: no installed package provides $name"
 			missing=1
 		fi
@@ -165,8 +181,8 @@ wait_for_app() { # present|gone
 	local i
 	for i in $(seq "$WAIT"); do
 		case "$1" in
-			present) [ -f "$APP" ] && { say "godot-e3: root-helper the package is active after $i s"; return 0; } ;;
-			gone) [ ! -e "$APP_DIR" ] && { say "godot-e3: root-helper the package is gone after $i s"; return 0; } ;;
+			present) [ -f "$APP" ] && { say "godot-e3: root-helper the package daemon made it active in $i s"; return 0; } ;;
+			gone) [ ! -e "$APP_DIR" ] && { say "godot-e3: root-helper the package daemon removed it in $i s"; return 0; } ;;
 		esac
 		sleep 1
 	done
@@ -217,8 +233,10 @@ install_package() { # <name>
 		rm -f "$copy"
 		return 1
 	fi
-	local rc=1
+	local rc=1 t0
+	t0=$(date +%s)
 	if package_is_the_game "$copy" && requires_installed "$copy"; then
+		say "godot-e3: root-helper checked the package in $(($(date +%s) - t0)) s"
 		if [ -n "$(installed_files)" ]; then
 			say "godot-e3: root-helper refuses install: e3_game is already installed"
 		else
