@@ -40,10 +40,11 @@
 
 // Write Inquiry Mode (Core 5.4, Vol 4, Part E, 7.3.50).
 static const uint16 kOpWriteInquiryMode = 0x0c45;
-// Write Default Link Policy Settings (7.2.12) and Write Connection Accept
-// Timeout (7.3.14).
+// Write Default Link Policy Settings (7.2.12).
 static const uint16 kOpWriteDefaultLinkPolicy = 0x080f;
-static const uint16 kOpWriteAcceptTimeout = 0x0c16;
+// Write Connection Accept Timeout (7.3.14), already a status-only answer.
+static const uint16 kOpWriteAcceptTimeout
+	= PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_CA_TIMEOUT);
 // SPDX-SnippetEnd
 
 
@@ -1388,7 +1389,6 @@ LocalDeviceImpl::CommandComplete(struct hci_ev_cmd_complete* event,
 		case PACK_OPCODE(OGF_LINK_CONTROL, R5_OCF_USER_PASSKEY_NEG_REPLY):
 		case kOpWriteInquiryMode:
 		case kOpWriteDefaultLinkPolicy:
-		case kOpWriteAcceptTimeout:
 		// SPDX-SnippetEnd
 		{
 			reply.AddUInt8("status", *(uint8*)(event + 1));
