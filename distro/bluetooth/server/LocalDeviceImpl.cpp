@@ -2132,13 +2132,13 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 			"bluetooth_server: connection request from %s device (link type "
 			"%#x), %s", requestFrom, event->link_type,
 			sent == B_ERROR ? "the accept was not sent" : "accepted");
-		// SPDX-SnippetEnd
 		if (sent == B_ERROR) {
 			TRACE_BT("LocalDeviceImpl: Command issued error for Accepting connection\n");
 				// remove the request?
 		} else {
 			TRACE_BT("LocalDeviceImpl: Command issued for Accepting connection\n");
 		}
+		// SPDX-SnippetEnd
 	}
 }
 
