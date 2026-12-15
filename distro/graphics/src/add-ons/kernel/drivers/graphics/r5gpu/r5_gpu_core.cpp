@@ -4249,51 +4249,20 @@ gpu_caller_is_selftest()
 }
 
 
+/* Maps a scanout buffer (bo, live and owned by client) read and write in
+ * context 1, at the first free 64 MiB step from 4 GiB, and counts its
+ * handle. On a refusal the buffer goes again. */
 static status_t
-gpu_scanout(gpu_client* client, void* buffer, size_t length)
+gpu_scanout_map(gpu_client* client, gpu_bo* bo, int slot, uint64 bytes,
+	uint64* _va)
 {
-	r5_gpu_scanout in;
-	status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
-	if (status != B_OK)
-		return status;
-	if (in.version != 1)
-		return B_BAD_VALUE;
-	if (!gpu_caller_is_app_server())
-		return B_NOT_ALLOWED;
-	if (gR5GpuOps.scanout == NULL)
-		return B_NOT_SUPPORTED;
-	uint32 width = 0;
-	uint32 height = 0;
-	uint32 pitch = 0;
-	uint32 format = 0;
-	uint64 offset = 0;
-	uint64 bytes = 0;
-	if (gR5GpuOps.scanout(client->info, &width, &height, &pitch, &format,
-			&offset, &bytes) != B_OK)
-		return B_ERROR;
-	int reason = R5_SHARE_OK;
-	int slot = gpu_slot_take(client, &reason);
-	if (slot < 0)
-		return B_NO_MEMORY;
-	gpu_backing* backing = gpu_backing_take();
-	if (backing == NULL)
-		return B_NO_MEMORY;
-	gpu_bo* bo = &sBo[slot];
-	memset(bo, 0, sizeof(*bo));
-	bo->area = -1;
-	bo->mapTeam = -1;
-	bo->backing = backing;
-	backing->domain = R5_GPU_DOMAIN_VRAM;
-	backing->bytes = bytes;
-	backing->vramOffset = offset;
-	backing->borrowed = true;
-	gpu_bo_set_live(bo, true);
-	bo->owner = client;
-
 	uint64 va = 0x100000000ull;
 	bool freeVa = false;
 	for (int n = 0; n < 16; n++) {
-		if (gpu_va_fits(va, bytes) && !gpu_hw_lookup(gpu_vm(client), va)) {
+		/* Version 2 hands out several buffers: the last page must be
+		 * free as well as the first. */
+		if (gpu_va_fits(va, bytes) && !gpu_hw_lookup(gpu_vm(client), va)
+			&& !gpu_hw_lookup(gpu_vm(client), va + bytes - 4096)) {
 			freeVa = true;
 			break;
 		}
@@ -4312,24 +4281,181 @@ gpu_scanout(gpu_client* client, void* buffer, size_t length)
 	map.gpu_va = va;
 	map.map_bytes = bytes;
 	map.flags = R5_GPU_VA_READ | R5_GPU_VA_WRITE;
-	status = gpu_va_map_copied(client, &map);
+	status_t status = gpu_va_map_copied(client, &map);
 	if (status != B_OK) {
 		gpu_bo_release(bo);
 		return status;
 	}
 	client->handles[client->handleCount++] = map.handle;
-	in.handle = map.handle;
-	in.width = width;
-	in.height = height;
-	in.bytes_per_row = pitch;
-	in.format = format;
-	in.gpu_va = va;
-	in.bytes = bytes;
-	status = gpu_copy_out(buffer, length, &in, sizeof(in));
+	*_va = va;
+	return B_OK;
+}
+
+
+/* The picture on screen (versions 1 and 2, R5_GPU_SCANOUT_MAIN): the
+ * framebuffer the driver already shows, borrowed, never freed here. */
+static status_t
+gpu_scanout_main(gpu_client* client, uint32* handle, uint32* width,
+	uint32* height, uint32* pitch, uint32* format, uint64* va, uint64* bytes,
+	uint64* offset)
+{
+	if (gR5GpuOps.scanout == NULL)
+		return B_NOT_SUPPORTED;
+	if (gR5GpuOps.scanout(client->info, width, height, pitch, format,
+			offset, bytes) != B_OK)
+		return B_ERROR;
+	int reason = R5_SHARE_OK;
+	int slot = gpu_slot_take(client, &reason);
+	if (slot < 0)
+		return B_NO_MEMORY;
+	gpu_backing* backing = gpu_backing_take();
+	if (backing == NULL)
+		return B_NO_MEMORY;
+	gpu_bo* bo = &sBo[slot];
+	memset(bo, 0, sizeof(*bo));
+	bo->area = -1;
+	bo->mapTeam = -1;
+	bo->backing = backing;
+	backing->domain = R5_GPU_DOMAIN_VRAM;
+	backing->bytes = *bytes;
+	backing->vramOffset = *offset;
+	backing->borrowed = true;
+	gpu_bo_set_live(bo, true);
+	bo->owner = client;
+	status_t status = gpu_scanout_map(client, bo, slot, *bytes, va);
+	if (status == B_OK)
+		*handle = (uint32)slot + 1u;
+	return status;
+}
+
+
+/* Version 2, R5_GPU_SCANOUT_NEW (A2/A3 of GPU performance round 1): a
+ * cleared VRAM buffer of this file, made as BO_CREATE makes one, that the
+ * accelerant may show. Linux pins a scanout BO linear and page-aligned
+ * (amdgpu_display_get_fb / amdgpu_bo_pin); the VRAM allocator here hands
+ * out whole 4 KiB pages, and DCN reads a linear surface from any 256-byte
+ * address (DCSURF_PRIMARY_SURFACE_ADDRESS). */
+static status_t
+gpu_scanout_new(gpu_client* client, r5_gpu_scanout2* in)
+{
+	if (in->width == 0 || in->height == 0 || in->width > 16384
+		|| in->height > 16384 || in->bytes_per_row < in->width * 4u
+		|| (in->bytes_per_row % R5_GPU_SCANOUT_PITCH_ALIGN) != 0)
+		return B_BAD_VALUE;
+	uint64 picture = (uint64)in->bytes_per_row * in->height;
+	if (picture > R5_GPU_SCANOUT_MAX_BYTES)
+		return B_BAD_VALUE;
+	uint64 bytes = (picture + 4095ull) & ~4095ull;
+	r5_gpu_bo request;
+	memset(&request, 0, sizeof(request));
+	request.size = sizeof(request);
+	request.version = 1;
+	request.domain = R5_GPU_DOMAIN_VRAM;
+	request.bytes = bytes;
+	int reason = R5_SHARE_OK;
+	int slot = gpu_slot_take(client, &reason);
+	if (slot < 0)
+		return B_NO_MEMORY;
+	gpu_backing* backing = gpu_backing_take();
+	if (backing == NULL)
+		return B_NO_MEMORY;
+	backing->creator = client;
+	gpu_bo* bo = &sBo[slot];
+	memset(bo, 0, sizeof(*bo));
+	bo->area = -1;
+	bo->mapTeam = -1;
+	bo->backing = backing;
+	backing->bytes = bytes;
+	client->handlesPending++;
+	status_t status = gpu_bo_fill(client, bo, &request, bytes);
+	client->handlesPending--;
 	if (status != B_OK) {
-		client->handleCount--;
-		gpu_bo_release(bo);
+		bo->backing = NULL;
+		gpu_backing_drop(backing);
+		return status;
 	}
+	backing->domain = R5_GPU_DOMAIN_VRAM;
+	backing->flags = request.flags;
+	gpu_bo_set_live(bo, true);
+	bo->owner = client;
+	uint64 va = 0;
+	status = gpu_scanout_map(client, bo, slot, bytes, &va);
+	if (status != B_OK)
+		return status;
+	in->handle = (uint32)slot + 1u;
+	in->gpu_va = va;
+	in->bytes = bytes;
+	in->display_offset = backing->vramOffset;
+	gpu_dprintf("scanout new %lu x %lu pitch %lu vram+0x%llx\n",
+		(unsigned long)in->width, (unsigned long)in->height,
+		(unsigned long)in->bytes_per_row,
+		(unsigned long long)backing->vramOffset);
+	return B_OK;
+}
+
+
+/* Gives back a scanout buffer the program never learned of (the copy out
+ * failed), as BO_CREATE does. */
+static void
+gpu_scanout_drop(gpu_client* client, uint32 handle)
+{
+	gpu_bo* bo = gpu_bo_get(client, handle);
+	if (bo != NULL)
+		gpu_bo_detach(client, bo, handle);
+}
+
+
+static status_t
+gpu_scanout(gpu_client* client, void* buffer, size_t length)
+{
+	/* Version 1 and version 2 differ in size: read the header first. */
+	uint32 header[2];
+	if (buffer == NULL || length < sizeof(header))
+		return B_BAD_VALUE;
+	if (!is_user_address_range(buffer, sizeof(header))
+		|| user_memcpy(header, buffer, sizeof(header)) != B_OK)
+		return B_BAD_ADDRESS;
+	if (header[1] == 2) {
+		r5_gpu_scanout2 in;
+		status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
+		if (status != B_OK)
+			return status;
+		if (in.flags != 0
+			|| (in.which != R5_GPU_SCANOUT_MAIN
+				&& in.which != R5_GPU_SCANOUT_NEW))
+			return B_BAD_VALUE;
+		if (!gpu_caller_is_app_server())
+			return B_NOT_ALLOWED;
+		if (in.which == R5_GPU_SCANOUT_MAIN) {
+			status = gpu_scanout_main(client, &in.handle, &in.width,
+				&in.height, &in.bytes_per_row, &in.format, &in.gpu_va,
+				&in.bytes, &in.display_offset);
+		} else
+			status = gpu_scanout_new(client, &in);
+		if (status != B_OK)
+			return status;
+		status = gpu_copy_out(buffer, length, &in, sizeof(in));
+		if (status != B_OK)
+			gpu_scanout_drop(client, in.handle);
+		return status;
+	}
+
+	r5_gpu_scanout in;
+	status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
+	if (status != B_OK)
+		return status;
+	if (in.version != 1)
+		return B_BAD_VALUE;
+	if (!gpu_caller_is_app_server())
+		return B_NOT_ALLOWED;
+	uint64 offset = 0;
+	status = gpu_scanout_main(client, &in.handle, &in.width, &in.height,
+		&in.bytes_per_row, &in.format, &in.gpu_va, &in.bytes, &offset);
+	if (status != B_OK)
+		return status;
+	status = gpu_copy_out(buffer, length, &in, sizeof(in));
+	if (status != B_OK)
+		gpu_scanout_drop(client, in.handle);
 	return status;
 }
 

@@ -210,6 +210,30 @@ What the block holds, and who writes it:
 
 The library also no longer prints a syncobj wait that timed out (`ETIME`) unless `gpu_trace` is set: a poll is an answer, not a failure, and the print was a write to stderr per poll.
 
+### Scanout buffers and page flip (`SCANOUT_BO` version 2, API 1.2, 15 Dec 2026)
+
+GPU performance round 1, findings A2 and A3. Before this, app_server had one scanout buffer per screen. The compositor copied each frame into the buffer the display was reading, so a frame could show half old and half new (A2). With a second screen the Vulkan copy went off entirely, and the CPU copied the desktop to every screen (A3).
+
+**What changed in the interface.** `R5_GPU_SCANOUT_BO` (`+ 31`) gets a second struct, `r5_gpu_scanout2`, with `version` 2. Version 1 keeps its layout and its meaning. `R5_GPU_API_MINOR` goes from 1 to 2, the major stays 1. The kernel reads `size` and `version` first, then the struct of that version. The caller check is the same as version 1: only app_server.
+
+- `which = R5_GPU_SCANOUT_MAIN` is version 1's buffer, the boot frame buffer on screen, now also with its `display_offset`.
+- `which = R5_GPU_SCANOUT_NEW` makes a new VRAM buffer of the caller's width, height and pitch. It is made the way `BO_CREATE` makes VRAM: cleared, owned by the calling file, counted in the file's VRAM and freed with `BO_FREE`. The pitch is at least `width * 4` and a multiple of 256 bytes (64 pixels of linear rows). The buffer is at most 64 MiB. Out: the handle, a GPU address in context 1 (as version 1), the size, and `display_offset`, the VRAM offset the display engine reads.
+
+The kernel only hands out the buffer. Putting it on screen is the accelerant's job, because Display Core runs in the accelerant (`docs/DISPLAY-CORE.md`). On a GPU without VRAM (Intel today) `NEW` fails like a full VRAM, and app_server keeps one buffer.
+
+**Version check.** Nothing in the R5 DRM library changes. app_server is the only caller. An older kernel answers version 2 with `B_BAD_VALUE`, and app_server logs `scanout buffer … refused` once and keeps one buffer. A newer app_server on an older kernel, or the reverse, never mixes layouts: the struct carries its `size` and `version`, and the kernel refuses a size that does not match.
+
+**The accelerant hooks** (`r5_display_outputs.h`): `R5_DISPLAY_FLIP` shows a buffer, given by its `display_offset`, on a screen from its next vertical blank on. `R5_DISPLAY_FLIP_OWN` puts the screen's own buffer back. `R5_DISPLAY_FLIP_PENDING` says whether the display still reads the old buffer. Screen `R5_DISPLAY_MAIN_SCREEN` is the main screen; any other number is a further output. A flip changes only the address: the buffer has the width, height and pitch of the screen's own buffer, or the hook answers `B_BAD_VALUE`. A mode change of the screen puts its own buffer back. A commit for another screen (hot plug) keeps the flipped one. libr5display gets `r5_display_flip_pending()` with an engine entry at the end of `r5_display_engine` (private, `docs/DISPLAY-CORE.md`).
+
+**Linux reference (v7.2.11).** `amdgpu_dm_commit_planes()` (`amdgpu_dm.c`) flips with `dc_update_planes_and_stream()` and only `flip_addr` set, a fast update. `flip_immediate` is false unless the flip is async, so DCN writes `DCSURF_FLIP_CONTROL.SURFACE_FLIP_TYPE` 0 (`hubp21_program_surface_flip_and_addr`, `dcn21_hubp.c`), and the new address latches at the next blank. R5's `r5_amd_flip()` makes the same call. Linux learns that the flip happened from the flip interrupt (`dm_pflip_high_irq`). R5 has no display interrupt, so the caller polls `dc_plane_get_status()` (`dc_surface.c`). On DCN 2.1 that is `dcn10_update_pending_status()` → `hubp2_is_flip_pending()`, which reads `DCSURF_FLIP_CONTROL.SURFACE_FLIP_PENDING` and compares `DCSURF_SURFACE_EARLIEST_INUSE` with the address asked for. Linux also waits out the blank before its target vblank, because a flip carries a target count. R5 flips only after the frame's fence, so the first blank that latches it is the right one. Linux pins a scanout BO linear and page-aligned (`amdgpu_display_get_fb`, `amdgpu_bo_pin`). R5's VRAM blocks are whole 4 KiB pages, and DCN reads a linear surface from any 256-byte address.
+
+**app_server** (both switches off by default, in the settings of the render node's driver):
+
+- `gpu_page_flip` (A2): with one screen, a hardware cursor and the compositor's Vulkan scanout, the compositor makes a second buffer. Each frame writes the buffer that is not shown. That buffer is two frames old, so the frame copies its own damage and the frame before's. After the frame's fence the buffer is shown with `R5_DISPLAY_FLIP`. Before the next frame writes the other buffer, it waits until `R5_DISPLAY_FLIP_PENDING` says 0, at most two refreshes. A flip still pending then counts as late, and the frame goes on. A frame with a flip waits for its fence, so the asynchronous scanout (two frames in flight) is off while the flip is on. A software cursor, a refusal or a mode change ends the flip: the boot frame buffer is written and shown again, then the second buffer goes. `gpu_debug` prints `page flip: 10 s flips N waited W (max M us) late L`.
+- `gpu_multi_scanout` (A3): with more than one screen the desktop back buffer is a GPU buffer (at most 64 MiB). Each further screen shows a GPU buffer of its own (`NEW`, flipped once at the mode change). Its CPU mapping is that screen's front buffer, so the software cursor and a CPU copy land on what is shown. The compositor copies each screen's part of the damage into that screen's buffer. The cursor stays software with more than one screen, as before. The page flip is for one screen only in this round.
+
+The direct scanout of one full-screen shared window, the other half of A2, is not in this change.
+
 ## R5 DRM library (userland)
 
 - Provides **`libdrm.so.2`** (the common part: device enumeration, versions, sync objects, `drmIoctl`) and **one front end per vendor**, with the same names and function signatures as the **upstream libdrm headers**. That way Mesa builds against the ordinary headers and runs unchanged.

@@ -36,6 +36,18 @@
 #define R5_SET_DISPLAY_OUTPUT_MODE		0x52356f03
 #define R5_DISPLAY_OUTPUT_OFF			0x52356f04
 #define R5_DISPLAY_OUTPUTS_GENERATION	0x52356f05
+// 15 Dec 2026 (GPU performance round 1, A2 and A3): show another buffer on
+// a screen at its next vertical blank, and ask whether that happened.
+#define R5_DISPLAY_FLIP					0x52356f06
+#define R5_DISPLAY_FLIP_PENDING			0x52356f07
+
+// The screen index of the main screen in the two flip hooks; any other
+// index is an output index as above (the output must be started).
+#define R5_DISPLAY_MAIN_SCREEN			0xffffffffu
+// The display offset that puts the screen's own buffer back: the boot frame
+// buffer of the main screen, the buffer R5_SET_DISPLAY_OUTPUT_MODE returned
+// for an output.
+#define R5_DISPLAY_FLIP_OWN				0xffffffffffffffffull
 
 #define R5_DISPLAY_OUTPUT_MAX_MODES		8
 
@@ -74,6 +86,20 @@ typedef status_t (*r5_set_display_output_mode_hook)(uint32 index,
 typedef status_t (*r5_display_output_off_hook)(uint32 index);
 // Changes whenever an output was plugged in, unplugged, started or stopped.
 typedef uint32 (*r5_display_outputs_generation_hook)(void);
+// Shows the buffer at displayOffset (r5_gpu_scanout2.display_offset, a GPU
+// buffer from R5_GPU_SCANOUT_BO version 2) on the screen from its next
+// vertical blank on; R5_DISPLAY_FLIP_OWN puts the screen's own buffer back.
+// The buffer has the width, height and bytes per row of the screen's own
+// buffer (a flip changes only the address, as Linux's fast plane update):
+// another size is B_BAD_VALUE. A mode change of the screen puts its own
+// buffer back; a commit for another screen (hot plug) keeps the shown one.
+// The caller keeps the buffer until another one is shown and the flip is no
+// longer pending.
+typedef status_t (*r5_display_flip_hook)(uint32 index, uint64 displayOffset,
+	uint32 width, uint32 height, uint32 bytesPerRow);
+// 1 while the screen still shows the buffer before the last flip, 0 once it
+// shows the new one, a negative error when the screen shows nothing.
+typedef int32 (*r5_display_flip_pending_hook)(uint32 index);
 
 
 #endif	// R5_DISPLAY_OUTPUTS_H

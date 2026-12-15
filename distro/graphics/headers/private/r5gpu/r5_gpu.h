@@ -14,8 +14,11 @@
 
 #define R5_GPU_API_MAJOR 1u
 /* 1: GET_SENSORS, GET_ACTIVITY and GET_CLIENTS (13 Dec 2026). A reader
- * still tries the call and treats an error as "not there". */
-#define R5_GPU_API_MINOR 1u
+ * still tries the call and treats an error as "not there".
+ * 2: SCANOUT_BO version 2, r5_gpu_scanout2 below (15 Dec 2026, page flip
+ * and one scanout buffer per screen). An older kernel answers version 2
+ * with B_BAD_VALUE; app_server then keeps one buffer. */
+#define R5_GPU_API_MINOR 2u
 
 /* Haiku Drivers.h: B_DEVICE_OP_CODES_END is 9999. The numbers below are
  * that value plus 0x5000, then one fixed number per call. Never reuse one. */
@@ -573,6 +576,46 @@ typedef struct {
 	uint64_t	gpu_va;
 	uint64_t	bytes;
 } r5_gpu_scanout;
+
+/* R5_GPU_SCANOUT_BO, version 2 (API 1.2, 15 Dec 2026): the same opcode
+ * and the same caller check as version 1, which keeps its layout and its
+ * meaning. which picks the buffer:
+ *
+ * R5_GPU_SCANOUT_MAIN: the picture on screen, as version 1. width,
+ * height, bytes_per_row and format are out.
+ * R5_GPU_SCANOUT_NEW: a new buffer in VRAM that the display can show,
+ * cleared, owned by the calling file like a BO_CREATE buffer (BO_FREE
+ * gives it back) and counted in the file's VRAM. width, height,
+ * bytes_per_row and format are in; bytes_per_row is at least width * 4
+ * and a multiple of R5_GPU_SCANOUT_PITCH_ALIGN, and the buffer is at most
+ * R5_GPU_SCANOUT_MAX_BYTES.
+ *
+ * Out for both: handle, gpu_va (mapped read and write in context 1, as
+ * version 1), bytes, and display_offset, the offset in the VRAM window
+ * that the graphics driver's display engine reads (the accelerant adds
+ * its frame buffer base). The kernel only hands out the buffer; showing
+ * it (a page flip at the next vertical blank) is the accelerant's. A
+ * buffer that is on screen must be replaced on screen before BO_FREE.
+ * flags is 0. */
+#define R5_GPU_SCANOUT_MAIN 0u
+#define R5_GPU_SCANOUT_NEW 1u
+#define R5_GPU_SCANOUT_PITCH_ALIGN 256u	/* 64 pixels of linear rows */
+#define R5_GPU_SCANOUT_MAX_BYTES (64u * 1024u * 1024u)
+typedef struct {
+	uint32_t	size;
+	uint32_t	version;	/* 2 */
+	uint32_t	which;		/* in: R5_GPU_SCANOUT_MAIN or _NEW */
+	uint32_t	handle;		/* out */
+	uint32_t	width;		/* in (NEW) or out (MAIN) */
+	uint32_t	height;
+	uint32_t	bytes_per_row;
+	uint32_t	format;		/* B_RGB32 */
+	uint64_t	gpu_va;		/* out */
+	uint64_t	bytes;		/* out */
+	uint64_t	display_offset;	/* out */
+	uint32_t	flags;		/* in: 0 */
+	uint32_t	_pad;
+} r5_gpu_scanout2;
 
 /* M11 step 3b: sharing a buffer with app_server (docs/APP-SERVER-
  * COMPOSITOR.md, "Zero-copy design"). The token is an export number,

@@ -13,6 +13,7 @@
 
 
 #include "CompositorPrivate.h"
+#include "CompositorScanout.h"
 
 #include "GPUNode.h"
 #include "r5_span_avx.h"
@@ -930,6 +931,7 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fPendingSite("sync"),
 	fWantScanout(false),
 	fScanoutLogged(false),
+	fScanExtra(NULL),
 	fFrontByVulkan(false),
 	fAsyncInFlight(0),
 	fPresentCount(0),
@@ -1098,6 +1100,9 @@ Compositor::~Compositor()
 	fOutlineMask.Unset();
 	_EndSplash();
 	_ExitVulkan();
+	// GPU performance round 1, A2 and A3: its imports went with the device
+	delete fScanExtra;
+	fScanExtra = NULL;
 	free(fScratch);
 	if (!fSharedDevice && fFenceFd >= 0)
 		close(fFenceFd);
@@ -2745,6 +2750,8 @@ Compositor::_PollPendingFence()
 		}
 		_FreeComposeSlot(vk, slot);
 		_UpdateAsyncInFlight(vk);
+		// GPU performance round 1, A2: a late frame's flip
+		_FlipAfterFence();
 		if (fPendingNeedPresent) {
 			if (!fPaused && !fHidden) {
 				_TakeStamps();
@@ -3009,9 +3016,11 @@ Compositor::_DrainComposeSlots()
 		return;
 	if (!fComposeSlot.IsLocked())
 		log_line("compose slots drained outside the compose slot");
+	bool allDone = true;
 	for (uint32 i = 0; i < 2; i++) {
 		const char* failure = NULL;
 		if (!_WaitComposeSlot(i, &failure) && failure != NULL) {
+			allDone = false;
 			if (strcmp(failure, "fence timeout") == 0) {
 				atomic_set(&fGpuBusy, 1);
 				SkiaGpu::KeepImageMemory();
@@ -3025,6 +3034,12 @@ Compositor::_DrainComposeSlots()
 				release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
 		}
 	}
+	// GPU performance round 1, A2: a frame that was waited for here is in
+	// its buffer; show it. One that failed is not shown (the GPU mode ends).
+	if (allDone)
+		_FlipAfterFence();
+	else if (fScanExtra != NULL)
+		_FlipDropQueued();
 	// A late frame that was never put on the screen is composed again,
 	// not dropped: nothing else damages its area (2 Dec 2026).
 	BRegion unshown;
@@ -3525,6 +3540,12 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		BRegion copy(damage);
 		if (hasSoftwareCursor)
 			copy.Exclude(cursor);
+		// GPU performance round 1, A2 (gpu_page_flip): the copy writes the
+		// buffer that is not shown and shows it after the fence; a software
+		// cursor draws into the boot frame buffer, so it ends the flip.
+		int32 flipTarget = _FlipTarget(vk, copy,
+			hasSoftwareCursor ? "software cursor" : NULL);
+		VkBuffer copyTarget = (VkBuffer)_FlipBuffer(vk, flipTarget);
 		VkMemoryBarrier toCopy = {};
 		toCopy.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 		toCopy.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -3534,6 +3555,12 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &toCopy, 0, NULL, 0, NULL);
 		std::vector<VkBufferCopy>& regions = vk->scratchPools->bufferCopies;
 		regions.clear();
+		// GPU performance round 1, A3 (gpu_multi_scanout): each screen's
+		// part into its own buffer
+		if (_MultiScanActive()) {
+			_MultiScanRecord(vk, copy);
+			copy.MakeEmpty();
+		}
 		for (int32 i = 0; i < copy.CountRects(); i++) {
 			clipping_rect r = copy.RectAtInt(i);
 			uint32 widthBytes = (uint32)(r.right - r.left + 1) * 4;
@@ -3557,7 +3584,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			}
 		}
 		if (!regions.empty()) {
-			vk->vkCmdCopyBuffer(vk->commands, vk->back, vk->scanout,
+			vk->vkCmdCopyBuffer(vk->commands, vk->back, copyTarget,
 				(uint32)regions.size(), regions.data());
 		}
 		fFrontByVulkan = true;
@@ -3622,9 +3649,10 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	// !fOnLavapipe, !fDebug timestamps), keep this compose slot in flight
 	// (2 frames in flight) and hold its signals/buffers/images until the slot
 	// is reused on the next-but-one frame.
+	// GPU performance round 1, A2: a flip waits for its frame's fence.
 	bool asyncScanout = result == VK_SUCCESS && fFrontByVulkan && !exclusive
 		&& !compare && !fOnLavapipe && vk->timestamps == VK_NULL_HANDLE
-		&& !fFrameAnimating;
+		&& !fFrameAnimating && !_FlipActive();
 	if (asyncScanout) {
 		uint32 slot = vk->frameSlot;
 		// 6 Dec 2026 (audit 1.8): with the shadow masks, the glass caches
@@ -3748,6 +3776,8 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		return false;
 	}
 
+	// GPU performance round 1, A2: the frame is in its buffer; show it
+	_FlipAfterFence();
 	bigtime_t took = system_time() - started;
 	if (fSampleCount < (int32)(sizeof(fSamples) / sizeof(fSamples[0])))
 		fSamples[fSampleCount++] = took;
