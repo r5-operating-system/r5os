@@ -11,7 +11,9 @@
 #
 # Every run starts from the pinned tarball: a fresh tree, haiku.py (the R5
 # files and patches), meson with the options of the libdrm-2.4.134-2 build of
-# 13 Dec 2026, ninja install. It then checks that the library has the Intel
+# 13 Dec 2026 plus a release build type (-O2, NDEBUG; libdrm -3, GPU
+# performance audit round 1, finding D1: without it meson's default is a
+# debug build at -O0 with asserts), ninja install. It then checks that the library has the Intel
 # front end (I3a). Takes the same build lock as build-radv.sh.
 set -e
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
@@ -62,7 +64,8 @@ $MESON setup build-r5 \
 	--cross-file="$ROOT/distro/mesa/haiku-cross.txt" \
 	-Damdgpu=enabled -Dintel=disabled -Dradeon=disabled -Dnouveau=disabled \
 	-Dvmwgfx=disabled -Dtests=false -Dman-pages=disabled -Dvalgrind=disabled \
-	-Dcairo-tests=disabled -Dprefix="$SYSROOT" -Dlibdir=lib
+	-Dcairo-tests=disabled -Dbuildtype=release -Db_ndebug=true \
+	-Dprefix="$SYSROOT" -Dlibdir=lib
 ninja -C build-r5 install
 
 # The Intel front end (r5_translate_i915.c) must be in the library.

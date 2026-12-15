@@ -35,7 +35,7 @@ MESA26 = (
     (r"\tmesa_lavapipe-[0-9][0-9.]*-[0-9]+\n", "mesa_lavapipe-26.3.2-6"),
     (r"\tmesa_radv-[0-9][0-9.]*-[0-9]+\n", "mesa_radv-26.3.2-6"),
     (r"\tmesa_anv-[0-9][0-9.]*-[0-9]+\n", "mesa_anv-26.3.2-6"),
-    (r"\tlibdrm-[0-9][0-9.]*-[0-9]+\n", "libdrm-2.4.134-2"),
+    (r"\tlibdrm-[0-9][0-9.]*-[0-9]+\n", "libdrm-2.4.134-3"),
     (r"\tllvm[0-9]+_runtime-[0-9][0-9.]*-[0-9]+\n", "llvm23_runtime-23.1.6-1"),
 )
 def pin_mesa26(text):
@@ -51,7 +51,7 @@ old = (
 new = (
     "\tlibglvnd-1.7.0-1\n"
     "\tllvm23_runtime-23.1.6-1\n"
-    "\tlibdrm-2.4.134-2\n"
+    "\tlibdrm-2.4.134-3\n"
     "\tmesa-26.3.2-6\n"
     "\tmesa_devel-26.3.2-1\n"
     "\tmesa_lavapipe-26.3.2-6\n"
@@ -132,7 +132,7 @@ if "\tmesa_anv-26.3.2-6\n" not in text:
     text = text.replace("\tmesa_radv-26.3.2-6\n",
         "\tmesa_radv-26.3.2-6\n\tmesa_anv-26.3.2-6\n", 1)
 for pinned in ("mesa-26.3.2-6", "mesa_anv-26.3.2-6", "mesa_devel-26.3.2-1", "mesa_lavapipe-26.3.2-6",
-        "mesa_radv-26.3.2-6", "libdrm-2.4.134-2", "llvm23_runtime-23.1.6-1"):
+        "mesa_radv-26.3.2-6", "libdrm-2.4.134-3", "llvm23_runtime-23.1.6-1"):
     if "\t%s\n" % pinned not in text:
         sys.exit("%s missing from the pin" % pinned)
 text = text.replace("\tvulkan_loader-1.4.367-1\n", "\tvulkan_loader-1.4.367-5\n")

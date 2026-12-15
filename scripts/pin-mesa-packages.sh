@@ -140,7 +140,7 @@ rm -f "$DL/mesa-25.3.6-1-x86_64.hpkg" "$DL/mesa-25.3.6-2-x86_64.hpkg" "$DL/mesa-
 	"$DL/mesa-26.3.2-3-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-3-x86_64.hpkg" "$DL/mesa_radv-26.3.2-3-x86_64.hpkg" "$DL/mesa_anv-26.3.2-3-x86_64.hpkg" \
 	"$DL/mesa-26.3.2-4-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-4-x86_64.hpkg" "$DL/mesa_radv-26.3.2-4-x86_64.hpkg" "$DL/mesa_anv-26.3.2-4-x86_64.hpkg" \
 	"$DL/mesa-26.3.2-5-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-5-x86_64.hpkg" "$DL/mesa_radv-26.3.2-5-x86_64.hpkg" "$DL/mesa_anv-26.3.2-5-x86_64.hpkg" \
-	"$DL/libdrm-2.4.134-1-x86_64.hpkg" \
+	"$DL/libdrm-2.4.134-1-x86_64.hpkg" "$DL/libdrm-2.4.134-2-x86_64.hpkg" \
 	"$DL/vulkan_loader-1.4.367-2-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-3-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-4-x86_64.hpkg" \
 	"$DL/vulkan_tools-1.4.367-1-x86_64.hpkg" \
 	"$DL/vulkanteapot-1.0.0-1-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-2-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-3-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-4-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-5-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-6-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-7-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-8-x86_64.hpkg"
