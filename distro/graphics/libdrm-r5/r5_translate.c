@@ -1732,9 +1732,9 @@ r5_fence_try_wait(int fd, const uint32_t *handles, const uint64_t *points,
  * when fd's retired jobs passed it. retired is the highest scheduler
  * number of fd's own retired jobs, and fd's queue runs in order, so this
  * holds only for fd's own numbers (K14). Another file's job can still be
- * queued below it; such a number, from a syncobj, a sync file or a buffer's
- * last job, always goes to the kernel (R5_GPU_FENCE_WAIT). Not done yet:
- * the kernel looks as well. */
+ * queued below it; such a number, from a syncobj or a sync file, always
+ * goes to the kernel (R5_GPU_FENCE_WAIT). Not done yet: the kernel looks
+ * as well. */
 static int
 r5_fence_sequence_done(int fd, uint64_t sequence)
 {
@@ -1745,6 +1745,14 @@ r5_fence_sequence_done(int fd, uint64_t sequence)
 		return 0;
 	R5_FENCE_FAST();
 	return 1;
+}
+
+
+/* For a front end: the same, only for fd's own numbers (see above). */
+int
+r5_drm_fence_done(int fd, uint64_t sequence)
+{
+	return r5_fence_sequence_done(fd, sequence);
 }
 
 
@@ -2181,8 +2189,9 @@ r5_ioctl_name(unsigned nr)
  * scheduler numbers, not one file's, so any file of that device can wait
  * for one (R5_GPU_FENCE_WAIT) or hang a syncobj point on it
  * (R5_GPU_SYNCOBJ_FENCE). The files' queues do not retire in one order
- * (K14): only the kernel knows whether another file's number is done. device_key tells devices apart, so a
- * device fd number that was closed and reused for another device is seen.
+ * (K14): only the kernel knows whether another file's number is done.
+ * device_key tells devices apart, so a device fd number that was closed
+ * and reused for another device is seen.
  *
  * Both DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD and FD_TO_HANDLE (drm_syncobj.c of
  * Linux 6.18) and the dma-buf calls (Linux uapi dma-buf.h: type 'b',
