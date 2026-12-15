@@ -1,0 +1,252 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# GPU performance round 1, P6 stick (#5567, #5570): the load and the checks
+# of one boot, with no hand on the machine. The launch job p6-measure.launch
+# starts it after Sign in; it does something only when the radeon_hd
+# settings have the marker gpu_p6_boot <k> that "boot-next p6" writes.
+#
+# Four motions of 30 s each, driven with hey (no mouse): the Tracker window
+# moved around the whole screen, over and under the Deskbar (shadows and
+# glass), the Terminal's output scrolling, the window resized at its lower
+# right corner, and resized from the left (the origin moves every step:
+# the spare image of #5570). Then the numbers of m13-measure (frame
+# interval and compose and draw medians per motion) and the P6 checks of
+# this boot: which switches app_server read, and that their counters
+# moved. Files: ~/p6/boot<k>/ (scenario.txt, syslog.txt, numbers.txt,
+# checks.txt). scripts/read-stick-logs.py copies ~/p6.
+#
+#   p6-measure               the run (only with the marker)
+#   p6-measure checks <dir>  only the checks, from <dir>/syslog.txt and the
+#                            boot in <dir>/radeon_hd; runs on Linux too
+
+checks() {
+	dir=$1
+	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9]\).*/\1/p' \
+		"$dir/radeon_hd" 2> /dev/null | head -n 1)
+	log=$dir/syslog.txt
+	fail=0
+	ok() {
+		echo "PASS $1"
+	}
+	bad() {
+		echo "FAIL $1"
+		fail=1
+	}
+	has() {
+		grep -q "$1" "$log"
+	}
+	# the largest N after <key> in the 10 s lines, 0 when none
+	most() {
+		sed -n "s/.*$1 \([0-9][0-9]*\).*/\1/p" "$log" | sort -n | tail -n 1 \
+			| grep . || echo 0
+	}
+	if [ ! -f "$log" ] || [ -z "$boot" ]; then
+		echo "FAIL no syslog.txt or no gpu_p6_boot in $dir"
+		return 1
+	fi
+	echo "p6 boot $boot"
+	if has 'gpu compositor on lavapipe'; then
+		echo "INFO the compositor ran on Lavapipe: the hardware paths of A4, A6 and A7 are not used"
+	fi
+	if [ "$boot" -ge 2 ]; then
+		if has 'perf round 1 rect_compose 1 lean_barriers 1 draw_two_runs 1 share_wait_us 1000'
+		then
+			ok "#5567 switches read"
+		else
+			bad "#5567 switches not read (no 'perf round 1 rect_compose 1 ...' line)"
+		fi
+		if has 'per frame (rect 1 lean 1)'; then
+			ok "rect compose and lean barriers in the compose report"
+		else
+			bad "no compose report with (rect 1 lean 1)"
+		fi
+		n=$(most 'layer barriers [0-9]* skipped')
+		echo "INFO layer barriers skipped per frame (largest) $n"
+		n=$(most 'runs overlapped')
+		[ "$n" -gt 0 ] && ok "draw runs overlapped $n" \
+			|| echo "INFO no draw run overlapped (a light load may never need two)"
+		n=$(most 'share wait landed')
+		echo "INFO share wait landed (largest 10 s count) $n"
+	else
+		if has 'perf round 1 rect_compose 1\|lean_barriers 1\|draw_two_runs 1'; then
+			bad "a #5567 switch is on in boot 1"
+		else
+			ok "#5567 switches off"
+		fi
+	fi
+	if [ "$boot" -ge 3 ]; then
+		for s in 'compose shadow analytic (setting)' \
+				'compose glass images (setting)' \
+				'gpu draw spare images (setting)'; do
+			has "$s" && ok "read: $s" || bad "not read: $s"
+		done
+		n=$(most 'compose shadows analytic')
+		[ "$n" -gt 0 ] && ok "analytic shadows $n" \
+			|| bad "no analytic shadow drawn"
+		n=$(most 'compose glass blur rects [0-9]* batches')
+		[ "$n" -gt 0 ] && ok "glass blur batches $n" \
+			|| echo "INFO no glass blur batch (no glass window was over a change)"
+		n=$(most 'batches [0-9]* (images')
+		[ "$n" -gt 0 ] && ok "glass blur levels as images $n" \
+			|| echo "INFO glass blur levels in buffers (Lavapipe or no glass)"
+		if has 'glass images skipped: no image memory'; then
+			bad "glass images skipped: no image memory"
+		fi
+		n=$(most 'draw images new [0-9]* in place [0-9]* spare')
+		[ "$n" -gt 0 ] && ok "spare images used $n" \
+			|| bad "no spare image used while resizing from the left"
+	else
+		if has '(setting)' && grep '(setting)' "$log" \
+				| grep -q 'shadow analytic\|glass images\|spare images'; then
+			bad "a #5570 switch is on before boot 3"
+		else
+			ok "#5570 switches off"
+		fi
+	fi
+	n=$(grep -ci 'gpu hang\|gpu reset\|ring timeout' "$log")
+	[ "$n" -eq 0 ] && ok "no GPU hang or reset" \
+		|| bad "$n GPU hang or reset lines"
+	[ "$fail" = 0 ] && echo "p6 boot $boot: PASS" || echo "p6 boot $boot: FAIL"
+	return $fail
+}
+
+here=$(dirname "$0")
+if [ "${1:-}" = checks ]; then
+	checks "${2:-.}"
+	exit $?
+fi
+
+home=${R5_HOME:-$(finddir B_USER_DIRECTORY 2> /dev/null || echo "$HOME")}
+radeon=${R5_SYSTEM_SETTINGS:-$(finddir B_SYSTEM_SETTINGS_DIRECTORY \
+	2> /dev/null || echo /boot/system/settings)/kernel/drivers/radeon_hd}
+boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9]\).*/\1/p' "$radeon" \
+	2> /dev/null | head -n 1)
+[ -n "$boot" ] || exit 0
+dir=$home/p6/boot$boot
+# one run per boot: a second Sign in does not measure again
+[ -f "$dir/checks.txt" ] && exit 0
+mkdir -p "$dir"
+log=$dir/scenario.txt
+: > "$log"
+cp "$radeon" "$dir/radeon_hd"
+syslog=$(finddir B_SYSTEM_LOG_DIRECTORY)/syslog
+
+say() {
+	echo "p6-measure: $1" > /dev/dprintf 2> /dev/null
+	echo "p6-measure: $1 $(date +%T)" >> "$dir/progress.txt"
+}
+mark() {
+	echo "$1 $2 $(date '+%Y-%m-%d %H:%M:%S')" >> "$log"
+}
+frame() {
+	hey Tracker set Frame of Window apps to "BRect($1,$2,$3,$4)" \
+		> /dev/null 2>&1
+}
+# runs its body (a shell function) again and again for 30 s
+motion() {
+	say "step $1"
+	mark step "$1"
+	end=$(($(date +%s) + 30))
+	while [ "$(date +%s)" -lt "$end" ]; do
+		$2
+	done
+	mark stop "$1"
+	say "stop $1"
+	sleep 5
+}
+
+# around the whole screen: x 0 to 1600, y 0 to 1000 (a window partly
+# off the screen is fine), so it passes over and under the Deskbar
+drag() {
+	x=0
+	while [ "$x" -le 1600 ] && [ "$(date +%s)" -lt "$end" ]; do
+		frame $x 10 $((x + 400)) 310
+		x=$((x + 40))
+	done
+	y=10
+	while [ "$y" -le 1000 ] && [ "$(date +%s)" -lt "$end" ]; do
+		frame 1600 $y 2000 $((y + 300))
+		y=$((y + 40))
+	done
+	while [ "$x" -ge 0 ] && [ "$(date +%s)" -lt "$end" ]; do
+		frame $x 1000 $((x + 400)) 1300
+		x=$((x - 40))
+	done
+	while [ "$y" -ge 10 ] && [ "$(date +%s)" -lt "$end" ]; do
+		frame 0 $y 400 $((y + 300))
+		y=$((y - 40))
+	done
+}
+idle() {
+	sleep 1
+}
+# the lower right corner in and out
+resize() {
+	w=200
+	while [ "$w" -le 800 ]; do
+		frame 100 100 $((100 + w)) $((100 + w * 3 / 4))
+		w=$((w + 20))
+	done
+	while [ "$w" -ge 200 ]; do
+		frame 100 100 $((100 + w)) $((100 + w * 3 / 4))
+		w=$((w - 20))
+	done
+}
+# the left edge in and out, the right edge stays at 900
+resizeleft() {
+	l=700
+	while [ "$l" -ge 100 ]; do
+		frame $l 100 900 500
+		l=$((l - 20))
+	done
+	while [ "$l" -le 700 ]; do
+		frame $l 100 900 500
+		l=$((l + 20))
+	done
+}
+
+say "start boot $boot"
+# The drawing warms up after Sign in; its numbers are not the motion's.
+# Wait for the warm-up line, at most 120 s, then for the desktop to settle.
+n=0
+while [ "$n" -lt 120 ] \
+	&& ! grep -Eq 'app_server: gpu draw warm up [0-9]+ ms' "$syslog"; do
+	sleep 2
+	n=$((n + 2))
+done
+sleep 10
+
+open /boot/system/apps
+/boot/system/apps/Terminal /bin/sh -c \
+	"while :; do find /boot/system -print 2> /dev/null; done" \
+	> /dev/null 2>&1 &
+term=$!
+sleep 5
+frame 60 80 460 380
+hey Terminal set Frame of Window 0 to "BRect(520,80,980,600)" \
+	> /dev/null 2>&1
+sleep 2
+
+motion drag drag
+motion scroll idle
+motion resize resize
+motion resizeleft resizeleft
+kill "$term" 2> /dev/null
+frame 60 80 460 380
+
+sleep 12
+# this boot's syslog: from the last boot loader line, over a rotation
+{ cat "$syslog.1" 2> /dev/null; cat "$syslog"; } | awk '
+	/Welcome to the Haiku boot loader/ { n = 0 }
+	{ line[++n] = $0 }
+	END { for (i = 1; i <= n; i++) print line[i] }
+' > "$dir/syslog.txt"
+"$here/m13-measure" numbers "$dir" > "$dir/numbers.txt" 2>&1
+checks "$dir" > "$dir/checks.txt" 2>&1
+sync
+say "done: $(tail -n 1 "$dir/checks.txt")"
+# Tell the person: the run is over, and how it went.
+alert --info "P6 measurement done: $(tail -n 1 "$dir/checks.txt"). Run boot-next for the next boot." OK \
+	> /dev/null 2>&1 &

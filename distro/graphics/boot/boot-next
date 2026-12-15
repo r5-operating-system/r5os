@@ -161,6 +161,96 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 	exit 0
 fi
 
+# GPU performance round 1, P6 (docs/design/GPU-PERF-ROUND-1.md, #5567 and
+# #5570): "boot-next p6" starts it, and a radeon_hd settings file with a
+# gpu_p6_boot line continues it: 1, 2, 3, then no settings file. Each boot
+# needs only boot-next and Sign in: p6-measure starts by itself after Sign
+# in, drives the windows, and writes its numbers and checks to
+# ~/p6/boot<k>. Boot 1 has every P6 switch off (the numbers to compare
+# with), boot 2 the switches of #5567, boot 3 those and the ones of #5570.
+# gpu_debug is on every boot for the 10 s report lines. Every other
+# switch keeps its default, so the release-supported GPU keeps its ring,
+# kernel stage, interrupt and GART.
+if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$file" ] \
+		&& grep -q '^gpu_p6_boot' "$file"; }; then
+	mkdir -p "$home/p6" "$(dirname "$file")"
+	if [ "$1" = p6 ]; then
+		next=1
+	else
+		cur=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9]\).*/\1/p' "$file" \
+			| head -n 1)
+		case $cur in
+		1) next=2 ;;
+		2) next=3 ;;
+		3) next=done ;;
+		*)
+			echo "FAIL p6: unknown boot '$cur' in $file"
+			exit 1
+			;;
+		esac
+	fi
+	p6a="gpu_rect_compose true
+gpu_lean_barriers true
+gpu_draw_two_runs true
+gpu_share_wait_us 1000"
+	p6b="gpu_shadow_analytic true
+gpu_glass_images true
+gpu_draw_spare_image true"
+	case $next in
+	1) lines="gpu_debug true
+gpu_p6_boot 1" ;;
+	2) lines="gpu_debug true
+$p6a
+gpu_p6_boot 2" ;;
+	3) lines="gpu_debug true
+$p6a
+$p6b
+gpu_p6_boot 3" ;;
+	done) lines= ;;
+	esac
+	if [ -n "$lines" ]; then
+		printf '%s\n' "$lines" | drv_put "$file"
+		# Read the file back: a typo here is a lost boot.
+		if ! printf '%s\n' "$lines" | cmp -s - "$file"; then
+			echo "FAIL p6: $file does not hold the settings of boot $next"
+			exit 1
+		fi
+	else
+		drv_rm "$file"
+		if [ -f "$file" ]; then
+			echo "FAIL p6: $file is still there"
+			exit 1
+		fi
+	fi
+	echo "$next" > "$home/p6/next"
+	case $next in
+	1) echo "boot-next: next boot is p6 boot 1 (every P6 switch off)" ;;
+	2) echo "boot-next: next boot is p6 boot 2 (the switches of #5567)" ;;
+	3) echo "boot-next: next boot is p6 boot 3 (#5567 and #5570)" ;;
+	done) echo "boot-next: p6 stick done, settings file removed" ;;
+	esac
+	if [ "$next" != done ]; then
+		echo "boot-next: after Sign in, p6-measure runs by itself (about 4 minutes)"
+	fi
+	if [ "${BOOT_NEXT_YES:-1}" = 0 ]; then
+		echo PASS
+		exit 0
+	fi
+	printf 'boot-next: restart? [y] '
+	read ans
+	if [ "$ans" != y ]; then
+		echo "FAIL not restarted (the settings are written)"
+		exit 1
+	fi
+	echo PASS
+	sync
+	if ! shutdown -r; then
+		echo "FAIL shutdown -r did not start"
+		exit 1
+	fi
+	exit 0
+fi
+
 # Intel stick (docs/design/INTEL-GPU-PLAN.md, I1a #5288, I1b): boot 1 runs
 # with no intel_extreme settings file, so intel_ring and intel_fence are off
 # and hardware_cursor keeps its default (true). "boot-next intel" writes
