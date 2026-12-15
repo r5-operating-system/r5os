@@ -89,10 +89,12 @@ HELPER_STATE=/boot/system/var/e3-helper
 APP="/boot/system/apps/E3 Game/E3 Game"
 LINK="/boot/system/data/deskbar/menu/Applications/E3 Game"
 SIG="application/x-vnd.r5-operating-system-contributors-e3-game"
-# The game writes its line to $GODOT_E3_LINE (project/main.gd); open and
-# the roster pass this script's environment on to it.
-GAME_LINE="$OUT/game.txt"
-export GODOT_E3_LINE="$GAME_LINE"
+# The game writes its line to user://godot-e3-game.txt (project/main.gd):
+# started through the roster it does not get this script's environment.
+# Godot also logs there, in logs/godot.log.
+GAME_DATA="$(finddir B_USER_DATA_DIRECTORY 2>/dev/null)/godot/app_userdata/E3 Game"
+GAME_LINE="$GAME_DATA/godot-e3-game.txt"
+GAME_LOG="$GAME_DATA/logs/godot.log"
 SYSLOG=/boot/system/var/log/syslog
 
 # The runtime_loader lines the syslog got since line $1. A library the
@@ -242,7 +244,7 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 	catattr BEOS:APP_SIG "$APP" 2>&1 | grep -qF "$SIG" && ok "$2 signature" || fail "$2 signature: $(catattr BEOS:APP_SIG "$APP" 2>&1)"
 
 	# Through the roster, by the Deskbar entry, as a click in the menu does.
-	rm -f "$GAME_LINE"
+	rm -f "$GAME_LINE" "$GAME_LOG"
 	local before
 	before="$(wc -l <"$SYSLOG" 2>/dev/null || echo 0)"
 	open "$LINK"
@@ -271,6 +273,12 @@ install_and_run() { # <file> <tag> <pck: beside|embedded>
 		esac
 	else
 		fail "$2 the game wrote no line"
+		say "godot-e3: $2 game folder: $(ls -la "$GAME_DATA" 2>&1 | tr '\n' ' ')"
+		if [ -f "$GAME_LOG" ]; then
+			tail -40 "$GAME_LOG" | while IFS= read -r line; do say "godot-e3: $2 game log: $line"; done
+		else
+			say "godot-e3: $2 no game log at $GAME_LOG"
+		fi
 	fi
 	wait_for '! roster 2>/dev/null | grep -qF "$SIG"' 30 || fail "$2 game did not quit"
 	state "after the $2 game"
