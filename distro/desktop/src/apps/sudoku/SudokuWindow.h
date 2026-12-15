@@ -120,6 +120,7 @@ private:
 			BAppearanceKit::BToolButton* fUndoButton;
 			BAppearanceKit::BToolButton* fNotesButton;
 			BAppearanceKit::BToolButton* fMoreButton;
+			BView*				fGlyphButtons[6];
 			BPopUpMenu*			fMoreMenu;
 			BMenuItem*			fMarkInvalidItem;
 			BMenuItem*			fMarkValidHintsItem;
@@ -138,6 +139,9 @@ private:
 			bool				fActive;
 			bool				fMinimized;
 			bool				fBestTimesShown;
+			bool				fTimeListed;
+				// this game's time went on its list; an undo and a second
+				// solve do not add it again
 			bool				fClosing;
 			int64				fNewTime;
 

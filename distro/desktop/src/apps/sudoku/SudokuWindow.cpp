@@ -33,14 +33,15 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <CardLayout.h>
+#include <DataIO.h>
 #include <MessageRunner.h>
 #include <PopUpMenu.h>
-#include <Screen.h>
 
 #include <GameController.h>
 #include <HighScoreList.h>
 #include <HighScoreView.h>
 #include <R5Icons.h>
+#include <R5UI.h>
 #include <RumblePlayer.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
@@ -243,6 +244,7 @@ SudokuWindow::SudokuWindow()
 	fActive(false),
 	fMinimized(false),
 	fBestTimesShown(false),
+	fTimeListed(false),
 	fClosing(false),
 	fNewTime(0),
 	fControllerPlaced(false)
@@ -276,6 +278,7 @@ SudokuWindow::SudokuWindow()
 		fRankedLevel = -1;
 	settings.FindBool("r5 helped", &fHelped);
 	settings.FindBool("r5 solved", &fSolved);
+	settings.FindBool("r5 listed", &fTimeListed);
 
 	// Doubles' window: glass, the clock at the top right, the board with
 	// the number bar, and the glyph row under it (docs/design/SUDOKU.md).
@@ -292,6 +295,7 @@ SudokuWindow::SudokuWindow()
 	fBestTimesView->SetDetail(BGameKit::B_HIGH_SCORE_DETAIL_NONE, NULL);
 
 	BView* cards = new BView("cards", 0);
+	cards->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	fCards = new BCardLayout();
 	cards->SetLayout(fCards);
 	fCards->AddView(fSudokuView);
@@ -317,6 +321,12 @@ SudokuWindow::SudokuWindow()
 	fMoreButton = new BToolButton("more", R5_GLYPH_MORE,
 		new BMessage(kMsgMore));
 	fMoreButton->SetToolTip(B_TRANSLATE("More"));
+	fGlyphButtons[0] = fUndoButton;
+	fGlyphButtons[1] = fNotesButton;
+	fGlyphButtons[2] = hint;
+	fGlyphButtons[3] = newGame;
+	fGlyphButtons[4] = bestTimes;
+	fGlyphButtons[5] = fMoreButton;
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 10)
 		.SetInsets(14)
@@ -367,15 +377,22 @@ SudokuWindow::SudokuWindow()
 
 	// A frame that Haiku's Sudoku saved is too small for the new window.
 	BRect frame;
-	if (settings.HasInt64("r5 time")
-		&& settings.FindRect("window frame", &frame) == B_OK) {
+	bool placed = settings.HasInt64("r5 time")
+		&& settings.FindRect("window frame", &frame) == B_OK
+		&& frame.IsValid();
+	if (placed) {
 		MoveTo(frame.LeftTop());
 		ResizeTo(frame.Width(), frame.Height());
 	}
-	if (!settings.HasInt64("r5 time")
-		|| !BScreen(this).Frame().Contains(Frame())) {
+	if (!placed || Frame().Width() < 300) {
+		// First start, or a frame too small to play in: the preferred
+		// size, in the middle of the screen, as Doubles.
 		ResizeToPreferred();
 		CenterOnScreen();
+	} else {
+		// A saved place on a screen that has since become smaller: back
+		// on the screen, tab and border included.
+		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 	}
 
 	_UpdateUndo();
@@ -443,9 +460,10 @@ SudokuWindow::_SaveSettings()
 	BMessage previous;
 	_LoadSettings(previous);
 
-	BFile file;
-	status_t status = _OpenSettings(file, B_WRITE_ONLY | B_CREATE_FILE
-		| B_ERASE_FILE);
+	BPath path;
+	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
+	if (status == B_OK)
+		status = path.Append("Sudoku settings");
 	if (status != B_OK)
 		return status;
 
@@ -465,6 +483,8 @@ SudokuWindow::_SaveSettings()
 		status = settings.AddBool("r5 helped", fHelped);
 	if (status == B_OK)
 		status = settings.AddBool("r5 solved", fSolved);
+	if (status == B_OK)
+		status = settings.AddBool("r5 listed", fTimeListed);
 
 	char* name;
 	type_code type;
@@ -478,8 +498,14 @@ SudokuWindow::_SaveSettings()
 			status = settings.AddMessage(name, &list);
 	}
 
+	// A new file beside it, renamed over it (libr5ui), so a crash never
+	// leaves half a file.
+	BMallocIO data;
 	if (status == B_OK)
-		status = settings.Flatten(&file);
+		status = settings.Flatten(&data);
+	if (status == B_OK)
+		status = r5_replace_file(path.Path(), data.Buffer(),
+			data.BufferLength());
 
 	return status;
 }
@@ -829,8 +855,11 @@ SudokuWindow::MessageReceived(BMessage* message)
 
 		case kMsgRendererStopped:
 			fSudokuView->JoinRenderThread();
+			// The surface is let go: now the application may quit, which
+			// asks this window again, as in Doubles. This also finishes a
+			// quit that came from the application (Alt+Q, shut down).
 			if (fClosing)
-				PostMessage(B_QUIT_REQUESTED);
+				be_app->PostMessage(B_QUIT_REQUESTED);
 			break;
 // SPDX-SnippetEnd
 
@@ -868,15 +897,16 @@ SudokuWindow::QuitRequested()
 	if (!fClosing) {
 		fClosing = true;
 		BGameController::StopWatching(BMessenger(this));
+		// A name being typed: the row is saved under the name it started
+		// with, not lost.
+		if (fBestTimesView->IsEnteringName())
+			fBestTimesView->CancelNameEntry();
 		_SaveSettings();
 		fController.StopRumble();
 	}
 	// The render thread lets go of the window surface first, as in
 	// Doubles; it sends kMsgRendererStopped, and that closes the window.
-	if (!fSudokuView->StopRendering())
-		return false;
-	be_app->PostMessage(B_QUIT_REQUESTED);
-	return true;
+	return fSudokuView->StopRendering();
 }
 // SPDX-SnippetEnd
 
@@ -924,13 +954,14 @@ SudokuWindow::Show()
 	BWindow::Show();
 	if (Lock()) {
 		// Every view but the board lets the window's glass show through.
-		BView* glass[] = { fCards->Owner(), fBestTimesView, fUndoButton,
-			fNotesButton, FindView("hint"), FindView("new game"),
-			FindView("best times button"), fMoreButton };
-		for (size_t i = 0; i < sizeof(glass) / sizeof(glass[0]); i++) {
-			if (glass[i] != NULL)
-				BAppearanceKit::set_view_glass(glass[i], true);
-		}
+		// Each keeps the panel colour as its view colour, so it is erased
+		// (at alpha 0) before it draws again; the buttons are named by
+		// pointer, as in Doubles.
+		BView* glass[] = { fCards->Owner(), fBestTimesView, fClockView,
+			fGlyphButtons[0], fGlyphButtons[1], fGlyphButtons[2],
+			fGlyphButtons[3], fGlyphButtons[4], fGlyphButtons[5] };
+		for (size_t i = 0; i < sizeof(glass) / sizeof(glass[0]); i++)
+			BAppearanceKit::set_view_glass(glass[i], true);
 		fSudokuView->StartRendering();
 		Unlock();
 	}
@@ -1091,6 +1122,7 @@ SudokuWindow::_StartGame(int32 rankedLevel)
 	fRankedLevel = level_index(rankedLevel) >= 0 ? rankedLevel : -1;
 	fHelped = false;
 	fSolved = false;
+	fTimeListed = false;
 	fControllerPlaced = false;
 	fSudokuView->SetPickedDigit(0);
 	_UpdateClock();
@@ -1172,7 +1204,7 @@ SudokuWindow::_Solved()
 
 	// Only a generated game played without help counts.
 	BHighScoreList* list = _List(fRankedLevel);
-	if (list != NULL && !fHelped) {
+	if (list != NULL && !fHelped && !fTimeListed) {
 		list->Load();
 		fNewTime = std::max((int64)1, (int64)(_Elapsed() / 1000000));
 		if (list->PlaceFor(fNewTime) >= 0) {
@@ -1228,7 +1260,8 @@ SudokuWindow::_ShowBestTimes(bool newEntry)
 	}
 	fBestTimesView->SetTitle(title);
 
-	if (newEntry) {
+	if (newEntry && !fTimeListed) {
+		fTimeListed = true;
 		char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
 		BHighScoreList::GetDefaultName(name, sizeof(name));
 		int32 index = list->Add(name, fNewTime, 0);
