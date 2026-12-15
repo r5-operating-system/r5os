@@ -26,11 +26,13 @@
  * intel_extreme, so the core needs neither driver's header. */
 #include <benaphore.h>
 
-/* M11 step 3b (docs/APP-SERVER-COMPOSITOR.md, "Limits on buffer slots"):
- * starting values. The last R5_SHARE_RESERVE slots are only for
- * app_server (r5_share_slot_check). */
-static const uint32 kMaxBo = R5_SHARE_MAX_BO;
-static const uint32 kMaxClientBo = R5_SHARE_MAX_FILE_BO;
+/* M11 step 3b (docs/APP-SERVER-COMPOSITOR.md, "Limits on buffer slots").
+ * Intel boot i7 (14 Dec 2026): the limits come from the vendor driver
+ * (r5_gpu_backend_ops.buffer_limits, r5_share_limits); without one they
+ * are AMD's, R5_SHARE_MAX_BO and R5_SHARE_MAX_FILE_BO. sMaxBo is the
+ * number of slots in sBo and sBacking, set by r5_gpu_init(); 0 before. */
+extern uint32 sMaxBo;
+extern r5_share_limits sBufferLimits;
 static const uint32 kMaxSync = 128;
 static const uint32 kMaxRange = 8;
 static const uint32 kMaxJob = 64;
@@ -43,8 +45,6 @@ static const uint32 kMaxPrt = 32;
  * two. Root (app_server, Sign in) has no limit. */
 static const uint32 kMaxTeamFiles = 16;
 static const uint32 kMaxUserFiles = 64;
-// The same as R5_SHARE_MAX_IMAGE_BYTES (r5_share.h), app_server's cap.
-static const uint64 kMaxBoBytes = R5_SHARE_MAX_IMAGE_BYTES;
 static const uint64 kRoomWaitUs = 100000;
 /* The same 15 s as the RADV compose fence (Compositor.cpp kFenceLimit).
  * A shorter wait here made vkQueueSubmit fail and turned GPU drawing off
@@ -177,7 +177,8 @@ static const uint32 kMaxIbCache = 32;
 
 struct gpu_client {
 	void*			info;
-	uint32			handles[kMaxClientBo];
+	/* sBufferLimits.max_file_bo entries, allocated at open. */
+	uint32*			handles;
 	uint32			handleCount;
 	/* Kernel audit K2: BO_CREATE drops the GPU lock while it clears VRAM.
 	 * A handle it will add is counted here until then, so a second
@@ -232,8 +233,8 @@ extern int sSubmitLogOn;
 extern int sTraceOn;
 extern int sRenderOn;
 extern int sDeferred;
-extern gpu_bo sBo[kMaxBo];
-extern gpu_backing sBacking[kMaxBo];
+extern gpu_bo* sBo;
+extern gpu_backing* sBacking;
 extern gpu_job sJobs[kMaxJob];
 extern uint64 sHighestSequence;
 extern uint64 sLastIbVa;
@@ -283,6 +284,10 @@ bool gpu_render_enabled();
 bool gpu_selftest_enabled();
 void gpu_lock();
 void gpu_unlock();
+// For a shutdown hook: the lock only when it is free, tried every 10 ms
+// until timeout. It never waits on the semaphore, so giving up leaves the
+// benaphore as it was. Release with gpu_unlock().
+bool gpu_try_lock(bigtime_t timeout);
 void gpu_lost(void* info, const char* why);
 status_t gpu_refuse(const char* op, const char* why, status_t status,
 	uint32 handle, uint32 domain, uint64 bytes, uint64 va, uint64 offset,

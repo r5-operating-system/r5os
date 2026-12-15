@@ -11,8 +11,9 @@
 
 #include <stdint.h>
 
-/* AGENTS.md support levels. Only a row of the radeon_hd device table
- * marked R5_GPU_LEVEL_RELEASE gets the GPU by default. 0 is a row that
+/* AGENTS.md support levels. Only a row of a vendor driver's device table
+ * (radeon_hd, intel_extreme) marked R5_GPU_LEVEL_RELEASE gets the GPU by
+ * default. 0 is a row that
  * was never given a level: every switch stays opt-in. */
 #define R5_GPU_LEVEL_NONE 0u
 #define R5_GPU_LEVEL_BUILDABLE 1u
@@ -43,8 +44,9 @@ r5_gpu_switch(uint32_t level, int optOut, int named)
 }
 
 /* The four checks, computed once per boot in the kernel. NULL means
- * "radeon_hd: gpu available"; anything else is the reason after
- * "radeon_hd: gpu not available: ". The opt-out comes first: with
+ * "<driver>: gpu available"; anything else is the reason after
+ * "<driver>: gpu not available: " (the vendor driver's name, radeon_hd on
+ * AMD). The opt-out comes first: with
  * "gpu false" nothing is started, so the other checks do not run.
  * switchedOff is a release-supported GPU whose ring or kernel stage the
  * settings turned off. selftestOk is the fixed GFX9 start: the K0 fence

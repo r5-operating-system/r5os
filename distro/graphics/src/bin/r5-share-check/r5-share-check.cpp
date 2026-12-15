@@ -16,6 +16,7 @@
  */
 
 #include "r5_gpu.h"
+#include "r5_gpu_node.h"
 
 #include <AppMisc.h>
 #include <AppServerLink.h>
@@ -43,7 +44,12 @@ static const uint32 kPitch = kWidth * 4;
 static int
 open_node()
 {
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
+	// The render node by the rule every R5 GPU program uses
+	// (r5_gpu_node.h); sharing uses only common calls of the interface.
+	char node[256];
+	if (r5_gpu_render_node(node, sizeof(node), NULL, 0) != 0)
+		return -1;
+	int fd = open(node, O_RDWR);
 	if (fd < 0)
 		return -1;
 	r5_gpu_ctx ctx;

@@ -13,6 +13,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "r5_share.h"
+
 typedef struct r5_gpu_backend_ops {
 	void*		(*device)(void);
 	int			(*read_reg)(void* info, uint32_t offset, uint32_t* value);
@@ -167,6 +169,16 @@ typedef struct r5_gpu_backend_ops {
 	 * and may add a firmware figure to an engine the core listed. Called
 	 * without the GPU lock. Null: the core's numbers only. */
 	int			(*read_activity)(void* info, void* activity);
+	/* Intel boot i7 (14 Dec 2026): the vendor's buffer limits, filled
+	 * over the defaults (AMD's, r5_share_limits_default) once in
+	 * r5_gpu_init(). Null, or limits r5_share_limits_ok() refuses, keep
+	 * the defaults. */
+	void		(*buffer_limits)(r5_share_limits* limits);
+	/* X1 boot i7d (14 Dec 2026): a client is about to sleep on GPU work
+	 * that is not done, as Linux i915's waitboost (i915_fence_wait() ->
+	 * i915_request_wait_timeout(I915_WAIT_PRIORITY) -> intel_rps_boost()).
+	 * With the GPU lock. Null: no boost. */
+	void		(*wait_boost)(void);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;
