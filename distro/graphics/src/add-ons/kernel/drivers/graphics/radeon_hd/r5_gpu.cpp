@@ -82,6 +82,7 @@ gpu_cache_log_settings()
 	bool renderOn = false;
 	uint32 hangTest = 0;
 	void* settings = load_driver_settings("radeon_hd");
+	r5_gpu_core_settings(settings);
 	if (settings != NULL) {
 		/* gpu_hang_test <n>: a test switch, off by default. */
 		const char* hang = get_driver_parameter(settings, "gpu_hang_test",
@@ -266,7 +267,7 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 	}
 	/* M11 step 3b: the memory, not the handles. A shared buffer has a
 	 * slot in each file that holds it and is counted once. */
-	for (uint32 i = 0; i < kMaxBo; i++) {
+	for (uint32 i = 0; i < sMaxBo; i++) {
 		if (!sBacking[i].live)
 			continue;
 		if (sBacking[i].domain == R5_GPU_DOMAIN_VRAM)
@@ -1765,6 +1766,13 @@ amd_vm_map(void* vm, uint64 va, uint64 pte)
 }
 
 
+static void
+amd_vm_map_batch(int on)
+{
+	r5_gfx9_vm_map_batch(on);
+}
+
+
 static int
 amd_vm_lookup(void* vm, uint64 va)
 {
@@ -2796,7 +2804,10 @@ r5_gpu_backend_ops gR5GpuOps = {
 	amd_ih_counts,
 	amd_vm_capacity,
 	amd_read_sensors,
-	amd_read_activity
+	amd_read_activity,
+	NULL,	// buffer_limits: the defaults (r5_share.h) are AMD's
+	NULL,	// wait_boost
+	amd_vm_map_batch
 };
 
 

@@ -53,6 +53,9 @@ extern "C" _EXPORT BInputServerFilter* instantiate_input_filter();
 extern "C" bool _r5_input_server_screen_saver(int32* flags,
 	bigtime_t* blankTime, int32* blankCorner, int32* neverBlankCorner);
 extern "C" status_t _r5_input_server_start_screen_saver();
+// True while the person on screen has a program that holds the screen on
+// (docs/design/KEEP-SCREEN-ON.md).
+extern "C" bool _r5_input_server_screen_saver_held();
 
 // How often the filter asks again: the person on screen, or their
 // settings, may have changed.
@@ -301,6 +304,15 @@ ScreenSaverFilter::CheckTime()
 // SPDX-SnippetEnd
 
 	bigtime_t now = system_time();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A program of the person on screen holds the screen on: that counts
+	// as input, so the blank time starts again when the hold ends. A
+	// screen saver that already runs stays; the blank corner still works.
+	if (!fIsRunning && _r5_input_server_screen_saver_held())
+		fLastEventTime = now;
+// SPDX-SnippetEnd
 	if (now >= fLastEventTime + fBlankTime)
 		_Invoke();
 

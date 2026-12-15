@@ -50,13 +50,11 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <SensorRoster.h>
 #include <StringForSize.h>
-#include <r5_gpu.h>
 #include <system/r5_os_version.h>
 #if defined(__i386__) || defined(__x86_64__)
 #include <r5_x86_cpu.h>
@@ -351,24 +349,6 @@ graphics_name()
 }
 
 
-//! The old way, for a driver without a sensor node: the render node.
-static bool
-graphics_accelerated_render_node()
-{
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
-	if (fd < 0)
-		return false;
-	r5_gpu_info info;
-	memset(&info, 0, sizeof(info));
-	info.size = sizeof(info);
-	info.version = 1;
-	bool ok = ioctl(fd, R5_GPU_GET_INFO, &info, sizeof(info)) == 0;
-	close(fd);
-	return ok && (info.capabilities & R5_GPU_CAP_AVAILABLE) != 0
-		&& (info.capabilities & R5_GPU_CAP_LOST) == 0;
-}
-
-
 /*!	"Hardware accelerated · 48 °C". The sensor node is read-only and costs
 	no GPU address space, so reading it at every refresh is cheap
 	(docs/design/GPU-SENSORS.md, decision 6). Without a GPU temperature
@@ -377,13 +357,9 @@ graphics_accelerated_render_node()
 static BString
 graphics_detail()
 {
+	// The Power Kit holds the rule, the same as app_server's (X1 boot 54).
+	bool accelerated = r5_is_gpu_accelerated();
 	BSensorRoster roster;
-	bool accelerated;
-	r5_gpu_activity_info activity;
-	if (roster.GetGPUActivity(0, &activity) == B_OK)
-		accelerated = (activity.flags & B_GPU_ACCELERATED) != 0;
-	else
-		accelerated = graphics_accelerated_render_node();
 
 	BString detail = accelerated ? B_TRANSLATE("Hardware accelerated")
 		: B_TRANSLATE("Drawn by the processor (software)");

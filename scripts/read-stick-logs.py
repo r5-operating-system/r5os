@@ -350,13 +350,18 @@ def copy_m10(bfs, dest):
     account's in its own home (check-user). The M11 stick uses ~/m11,
     the M12 stick ~/m12, the M13 stick ~/m13 and the compare images in
     ~/draw-compare, the Wi-Fi stick ~/wifi-stick, the IOMMU stick
-    ~/iommu-stick. Since the home layout of 9 Dec 2026 every home,
+    ~/iommu-stick, Godot's steps G4 ~/godot-g4 and G7 ~/godot-g7, the
+    Intel X1 stick ~/intel. Since the home layout of 9 Dec 2026 every home,
     the administrator's too, is in /boot/home/users; a stick from before
     has the administrator's in /boot/home. Both land in the same folder:
-    check-user writes in ~/<stick>/user-<account>, so nothing collides."""
+    check-user writes in ~/<stick>/user-<account>, so nothing collides.
+    Desktop (13 Dec 2026): debug_server writes a crashed program's core
+    file or report there (X1 boot 64: vkcube in the window tests); root's
+    own Desktop is in /boot/system/var/root."""
     users = bfs.walk("home/users")
     for stick in ("m10", "m11", "m12", "m13", "m13f", "cs35l41", "round2", "round3",
-                  "draw-compare", "wifi-stick", "iommu-stick", "Documents"):
+                  "draw-compare", "wifi-stick", "iommu-stick", "Documents",
+                  "Desktop", "godot-g4", "godot-g7", "intel"):
         total = copy_tree(bfs, "home/%s" % stick, dest / stick)
         if users is not None and (bfs.mode(users) & 0o170000) == 0o040000:
             for name, _block in bfs.list_dir(users):
@@ -364,6 +369,8 @@ def copy_m10(bfs, dest):
                     continue
                 total += copy_tree(bfs, "home/users/%s/%s" % (name, stick),
                                    dest / stick)
+        if stick == "Desktop":
+            total += copy_tree(bfs, "system/var/root/Desktop", dest / stick)
         if total:
             print("copied %u files from ~/%s into %s"
                   % (total, stick, dest / stick))
@@ -391,6 +398,12 @@ def copy_logs(bfs, dest, list_root):
         written[name] = path
         print("copied %s (%u bytes) from %s" % (name, len(data), path))
     copy_m10(bfs, dest)
+    # X1 boot 54: the slow pipelines app_server wrote (gpu_debug) for
+    # scripts/anv-replay-wsl.sh, and gpu-profile's profile (boot-next i7p)
+    total = copy_tree(bfs, "system/var/log/r5-gpu", dest / "r5-gpu")
+    if total:
+        print("copied %u files from /boot/system/var/log/r5-gpu into %s"
+              % (total, dest / "r5-gpu"))
     # Screenshots the owner took on the stick (Haiku saves them in ~): the
     # old home and every home under home/users (home layout, 9 Dec 2026).
     homes = ["home"]

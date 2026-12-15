@@ -32,11 +32,12 @@ PKG = f"{GENERATED}/objects/linux/x86_64/release/tools/package/package"
 OFFSET = "6291456"
 
 PACKAGES = (
-    "mesa_lavapipe-26.3.2-5-x86_64.hpkg",
-    "mesa_radv-26.3.2-5-x86_64.hpkg",
+    "mesa_lavapipe-26.3.2-8-x86_64.hpkg",
+    "mesa_radv-26.3.2-8-x86_64.hpkg",
+    "mesa_anv-26.3.2-8-x86_64.hpkg",
     "vulkan_loader-1.4.367-5-x86_64.hpkg",
     "vulkan_tools-1.4.367-2-x86_64.hpkg",
-    "vulkanteapot-1.0.0-8-x86_64.hpkg",
+    "vulkanteapot-1.0.0-9-x86_64.hpkg",
 )
 
 def _first_line(path: Path) -> str:
@@ -111,6 +112,7 @@ SCRIPTS = {
     "m12-measure": "distro/graphics/boot/m12-measure",
     "m12-scenario": "distro/graphics/boot/m12-scenario",
     "m13-measure": "distro/graphics/boot/m13-measure",
+    "gpu-profile": "distro/graphics/boot/gpu-profile",
 }
 
 # Files planted in /boot/home (plant-m8-stick.sh, M8). The M10 stick runs
@@ -145,7 +147,8 @@ M11_LINES = (
     ("gpu off until reboot", "gpu off until reboot", KERNEL),
     ("gpu lost", "gpu lost", KERNEL),
     ("gpu lost watchdog", '"gpu lost watchdog"', KERNEL),
-    ("app_server: gpu compositor on radv", "gpu compositor on radv (%s)", COMPOSITOR),
+    ("app_server: gpu compositor on radv", "gpu compositor on %s (%s)", COMPOSITOR),
+    ("app_server: gpu compositor on radv", 'return "radv";', "distro/app_server/GPUNode.cpp"),
     ("app_server: gpu compositor on lavapipe: forced", "gpu compositor on lavapipe: %s",
      COMPOSITOR),
     ("app_server: gpu compositor off", "gpu compositor off: %s", COMPOSITOR),
@@ -621,10 +624,17 @@ def pinned_sha(package: str) -> str:
     return pinned
 
 
+# The host tools (package, bfs_shell) need libroot_build.so; jam sets this
+# path itself, a plain WSL shell does not, and an elevated write-stick.py
+# starts with a fresh environment (13 Dec 2026).
+HOST_LIBS = f"export LD_LIBRARY_PATH={GENERATED}/objects/linux/lib; "
+
+
 def wsl(script: str) -> str:
     try:
         out = subprocess.check_output(
-            ["wsl", "-e", "bash", "-lc", script], text=True, stderr=subprocess.STDOUT)
+            ["wsl", "-e", "bash", "-lc", HOST_LIBS + script], text=True,
+            stderr=subprocess.STDOUT)
     except subprocess.CalledProcessError as error:
         die(error.stdout or str(error))
     return out
@@ -697,7 +707,7 @@ def extract(iso_wsl: str, out: str) -> None:
         f"'{BFS}' --start-offset {OFFSET} '{iso_wsl}' <<EOF\n"
         + "\n".join(gets) + "\nquit\nEOF\n"
         f"'{PKG}' extract -C {out}/haiku {out}/{HAIKU_PKG}\n"
-        f"'{PKG}' extract -C {out}/teapot {out}/vulkanteapot-1.0.0-8-x86_64.hpkg\n"
+        f"'{PKG}' extract -C {out}/teapot {out}/vulkanteapot-1.0.0-9-x86_64.hpkg\n"
         f"'{PKG}' extract -C {out}/tools {out}/vulkan_tools-1.4.367-2-x86_64.hpkg\n"
         f"test -s {out}/haiku/bin/r5-gpu-selftest\n"
         f"test -s {out}/haiku/servers/app_server\n"
