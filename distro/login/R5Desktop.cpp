@@ -17,12 +17,16 @@
 #include <grp.h>
 #include <image.h>
 #include <pwd.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <syslog.h>
 #include <unistd.h>
+
+#include <vector>
 
 #include <driver_settings.h>
 #include <File.h>
@@ -280,6 +284,145 @@ ensure_user_non_packaged(const struct passwd* pwd)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Issue #5530: Haiku gives the desktop PATH, LIBRARY_PATH, ADDON_PATH, the
+// locale and the XDG folders with "env /system/boot/SetupEnvironment" in
+// target desktop (data/launch/user). On R5, Login starts the desktop through
+// this helper instead, with launch_daemon's environment, which has none of
+// them. Tracker and Deskbar pass their own environment on to every program
+// they start (BRoster::Launch() uses environ), so a program started from
+// them had no PATH, and execvp() of a bare name failed. This reads the
+// script the way launch_daemon does (BaseJob::_GetSourceFileEnvironment()),
+// after the uid drop: HOME is the person's, finddir gives the person's
+// folders, and the person's own UserSetupEnvironment is read as that person.
+// "env -0" lists the result, so no value needs unquoting.
+static const char* kSetupEnvironment = "/system/boot/SetupEnvironment";
+static const size_t kMaxEnvironmentSize = 256 * 1024;
+
+
+static bool
+is_variable_name(const char* entry, size_t length)
+{
+	if (length == 0 || (entry[0] >= '0' && entry[0] <= '9'))
+		return false;
+	for (size_t i = 0; i < length; i++) {
+		char c = entry[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+				|| (c >= '0' && c <= '9') || c == '_')) {
+			return false;
+		}
+	}
+	return true;
+}
+
+
+// The shell's own variables, and the ones this helper took from the account.
+static bool
+is_kept_variable(const char* name)
+{
+	static const char* const kKept[] = {
+		"_", "PWD", "OLDPWD", "SHLVL", "HOME", "USER", "LOGNAME", "SHELL",
+		"R5_REPORT_TEAM_FD", NULL
+	};
+	for (int i = 0; kKept[i] != NULL; i++) {
+		if (strcmp(name, kKept[i]) == 0)
+			return true;
+	}
+	return false;
+}
+
+
+static void
+apply_session_environment()
+{
+	// Only for the commands of the script itself (id, uname, locale,
+	// finddir); the script sets the real PATH.
+	if (getenv("PATH") == NULL)
+		setenv("PATH", "/bin", 1);
+
+	int pipes[2];
+	if (pipe2(pipes, O_CLOEXEC) != 0) {
+		r5_session_log("environment pipe: %s", strerror(errno));
+		return;
+	}
+
+	posix_spawn_file_actions_t actions;
+	if (posix_spawn_file_actions_init(&actions) != 0) {
+		close(pipes[0]);
+		close(pipes[1]);
+		return;
+	}
+	posix_spawn_file_actions_adddup2(&actions, pipes[1], STDOUT_FILENO);
+	posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null",
+		O_WRONLY, 0);
+
+	const char* argv[] = {
+		"/bin/sh", "-c", ". \"$0\"; exec /bin/env -0", kSetupEnvironment,
+		NULL
+	};
+	pid_t child;
+	int spawnStatus = posix_spawn(&child, argv[0], &actions, NULL,
+		(char* const*)argv, environ);
+	posix_spawn_file_actions_destroy(&actions);
+	close(pipes[1]);
+	if (spawnStatus != 0) {
+		close(pipes[0]);
+		r5_session_log("environment %s: %s", kSetupEnvironment,
+			strerror(spawnStatus));
+		return;
+	}
+
+	std::vector<char> output;
+	char buffer[4096];
+	while (true) {
+		ssize_t bytesRead = read(pipes[0], buffer, sizeof(buffer));
+		if (bytesRead < 0 && errno == EINTR)
+			continue;
+		if (bytesRead <= 0)
+			break;
+		if (output.size() + bytesRead > kMaxEnvironmentSize)
+			break;
+		output.insert(output.end(), buffer, buffer + bytesRead);
+	}
+	close(pipes[0]);
+
+	int exitStatus = 0;
+	while (waitpid(child, &exitStatus, 0) < 0 && errno == EINTR)
+		;
+	if (!WIFEXITED(exitStatus) || WEXITSTATUS(exitStatus) != 0
+		|| output.empty()) {
+		r5_session_log("environment %s: no result (status %d)",
+			kSetupEnvironment, exitStatus);
+		return;
+	}
+	// The last entry ends with a NUL; anything after it was cut off.
+	while (!output.empty() && output.back() != '\0')
+		output.pop_back();
+
+	int32 count = 0;
+	size_t start = 0;
+	while (start < output.size()) {
+		const char* entry = &output[start];
+		size_t length = strlen(entry);
+		start += length + 1;
+		const char* equals = strchr(entry, '=');
+		if (equals == NULL || !is_variable_name(entry, equals - entry))
+			continue;
+		BString name(entry, equals - entry);
+		if (is_kept_variable(name.String()))
+			continue;
+		if (setenv(name.String(), equals + 1, 1) == 0)
+			count++;
+	}
+	const char* path = getenv("PATH");
+	r5_session_log("environment %s: %d variables, PATH=%s", kSetupEnvironment,
+		(int)count, path != NULL ? path : "");
+}
+// SPDX-SnippetEnd
+
+
 int
 main(int argc, char** argv)
 {
@@ -386,6 +529,13 @@ main(int argc, char** argv)
 	}
 	if (reportTeamFd >= 0)
 		fcntl(reportTeamFd, F_SETFD, FD_CLOEXEC);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Issue #5530: the desktop environment of a Haiku session.
+	apply_session_environment();
+	// SPDX-SnippetEnd
 
 	r5_session_log("dropped uid=%d euid=%d, load_image %s", (int)getuid(),
 		(int)geteuid(), argv[cmdIndex]);
