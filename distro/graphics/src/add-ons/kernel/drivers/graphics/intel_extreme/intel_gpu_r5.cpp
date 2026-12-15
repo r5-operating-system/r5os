@@ -1751,7 +1751,7 @@ intel_scanout_read(const intel_shared_info& shared, intel_scanout_mode& mode)
  * stolen memory: i915 binds its own front buffers (shmem) through the GGTT
  * for the plane and the PPGTT for the engines, and nothing in Linux 6.18
  * or the X1 trace shows the render engine writing stolen memory through a
- * PPGTT. With gpu_app_server true the accelerant allocates the frame
+ * PPGTT. With gpu_compositor_scanout true the accelerant allocates the frame
  * buffer outside stolen memory, in one physical run (mode.cpp). intel_gart
  * maps stolen memory at the start of the aperture (reserved_size), so an
  * offset below that is refused.
@@ -1790,8 +1790,8 @@ intel_scanout(void* cookie, uint32_t* width, uint32_t* height,
 		return B_ERROR;
 	if (mode.offset < aperture.reserved_size) {
 		INTEL_KERNEL_LOG("scanout refused: GGTT 0x%" B_PRIx64 " is in stolen "
-			"memory (the first 0x%" B_PRIxSIZE "); gpu_app_server true puts "
-			"the frame buffer in RAM at the next mode change\n", mode.offset,
+			"memory (the first 0x%" B_PRIxSIZE "); gpu_compositor_scanout true "
+			"puts the frame buffer in RAM at the next mode change\n", mode.offset,
 			aperture.reserved_size);
 		return B_ERROR;
 	}

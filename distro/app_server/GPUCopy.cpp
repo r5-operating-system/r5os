@@ -55,11 +55,12 @@ bool sLoaded = false;
 bool sWant = false;
 bool sForceFail = false;
 bool sDebug = false;
+// GPU perf round 1, A1: the copy is an AMD packet (PM4 DMA_DATA); the back
+// buffer on the GPU and its export to the compositor's scanout are not.
+// False on another GPU: the back buffer is still a GPU buffer when the
+// compositor's scanout is asked for, and the copy stays on the CPU.
+bool sPacket = true;
 bool sOff = false;
-// The copy itself is an AMD packet (PM4 DMA_DATA). On another GPU the back
-// buffer and the scanout stay for the compositor's Vulkan copy (#5434), and
-// Copy() leaves each frame to the CPU copy.
-bool sPm4 = false;
 bool sTookOff = false;
 const char* sOffReason = NULL;
 char sCompareDetail[192];
@@ -149,7 +150,6 @@ load_settings()
 	if (sLoaded)
 		return;
 	sLoaded = true;
-	sPm4 = GPUNode::IsAmd();
 	// M13: on by default on a release-supported GPU (the back buffer for
 	// the compositor's scanout). gpu_app_server false turns it off.
 	sWant = release_default();
@@ -168,16 +168,28 @@ load_settings()
 	sDebug = get_driver_boolean_parameter(handle, "gpu_copy_debug", false,
 		false);
 	unload_driver_settings(handle);
-	// I7: the copy is an AMD packet (PM4 DMA_DATA). #5434: on another GPU
-	// the back buffer and the scanout stay, so the compositor puts each
-	// frame on the screen with its own Vulkan copy (scanout through
-	// vulkan); a frame the compositor did not copy goes by the CPU.
-	if (sWant && !sPm4) {
-		fprintf(stderr, "app_server: gpu copy on %s: back buffer and scanout "
-			"for the compositor, no packet copy\n", GPUNode::Driver());
-		syslog(LOG_INFO, "app_server: gpu copy on %s: back buffer and "
-			"scanout for the compositor, no packet copy\n",
-			GPUNode::Driver());
+	// I7: the copy is an AMD packet (PM4 DMA_DATA), so on another GPU the
+	// CPU copy stays, and the compositor's scanout with it, which imports
+	// this back buffer (docs/design/INTEL-GPU-PLAN.md, I7).
+	// GPU perf round 1, A1: on another GPU the back buffer goes on the GPU
+	// only for the compositor's scanout, which is vendor-neutral
+	// (R5_GPU_SCANOUT_BO answers B_NOT_SUPPORTED where the driver has no
+	// scanout, and BackBuffer() asks it first). gpu_compositor_scanout is
+	// that scanout's own switch, off by default there.
+	if (sWant && !GPUNode::IsAmd()) {
+		sPacket = false;
+		sWant = GPUNode::NamedTrue("gpu_compositor_scanout");
+		if (sWant) {
+			fprintf(stderr, "app_server: gpu copy on %s: back buffer and "
+				"scanout export only, CPU copy\n", GPUNode::Driver());
+			syslog(LOG_INFO, "app_server: gpu copy on %s: back buffer and "
+				"scanout export only, CPU copy\n", GPUNode::Driver());
+		} else {
+			fprintf(stderr, "app_server: gpu copy not on %s: AMD only, CPU "
+				"copy\n", GPUNode::Driver());
+			syslog(LOG_INFO, "app_server: gpu copy not on %s: AMD only, "
+				"CPU copy\n", GPUNode::Driver());
+		}
 	}
 }
 
@@ -640,6 +652,45 @@ GPUCopy::BackBuffer(uint32 width, uint32 height, uint32 bytesPerRow)
 	}
 	if (!open_node())
 		return NULL;
+	// GPU perf round 1, A1: without the packet the GPU back buffer is only
+	// worth it when the driver gives a scanout of this size; otherwise the
+	// back buffer stays in memory, as before.
+	if (!sPacket) {
+		pthread_mutex_lock(&sScanLock);
+		bool scanOk = sScanHandle != 0 && sScanWidth == width
+			&& sScanHeight == height && sScanPitch == bytesPerRow;
+		if (!scanOk) {
+			if (sScanHandle != 0) {
+				r5_gpu_bo gone;
+				memset(&gone, 0, sizeof(gone));
+				gone.size = (uint32)sizeof(gone);
+				gone.version = 1;
+				gone.handle = sScanHandle;
+				ioctl(sFd, R5_GPU_BO_FREE, &gone, sizeof(gone));
+				sScanHandle = 0;
+			}
+			r5_gpu_scanout scan;
+			memset(&scan, 0, sizeof(scan));
+			scan.size = (uint32)sizeof(scan);
+			scan.version = 1;
+			if (ioctl(sFd, R5_GPU_SCANOUT_BO, &scan, sizeof(scan)) == 0) {
+				sScanHandle = scan.handle;
+				sScanVa = scan.gpu_va;
+				sScanWidth = scan.width;
+				sScanHeight = scan.height;
+				sScanPitch = scan.bytes_per_row;
+				scanOk = scan.width == width && scan.height == height
+					&& scan.bytes_per_row == bytesPerRow;
+			}
+		}
+		pthread_mutex_unlock(&sScanLock);
+		if (!scanOk) {
+			syslog(LOG_INFO, "app_server: gpu back buffer not on %s: no "
+				"scanout of %" B_PRIu32 "x%" B_PRIu32 "\n", GPUNode::Driver(),
+				width, height);
+			return NULL;
+		}
+	}
 	void* bits = NULL;
 	if (!map_bo(&sBackHandle, 0x200000000ull, bytes,
 			R5_GPU_VA_READ | R5_GPU_VA_WRITE, &bits)) {
@@ -675,9 +726,12 @@ GPUCopy::Copy(const BRegion& region, RenderingBuffer* back,
 		bandBounds->bottom = -1;
 	}
 	load_settings();
-	if (!sWant || sOff || !sPm4 || back == NULL || front == NULL)
+	if (!sWant || sOff || back == NULL || front == NULL)
 		return false;
 	if (back->Bits() != sBits || sFd < 0)
+		return false;
+	// GPU perf round 1, A1: no packet on this GPU; the CPU copies
+	if (!sPacket)
 		return false;
 	color_space space = front->ColorSpace();
 	if (space != B_RGB32 && space != B_RGBA32) {

@@ -50,7 +50,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	#5434: with "gpu_app_server true" named in the intel_extreme settings,
+/*!	#5434: with "gpu_compositor_scanout true" named in the intel_extreme settings,
 	the compositor writes the frame buffer with the render engine through
 	its own page tables. That buffer then comes from ordinary memory in one
 	physical run, mapped through the GGTT for the plane, as i915 does with
@@ -67,9 +67,9 @@ r5_ram_frame_buffer()
 	sRam = 0;
 	void* handle = load_driver_settings("intel_extreme");
 	if (handle != NULL) {
-		if (get_driver_parameter(handle, "gpu_app_server", NULL, "") != NULL
-			&& get_driver_boolean_parameter(handle, "gpu_app_server", false,
-				true)) {
+		if (get_driver_parameter(handle, "gpu_compositor_scanout", NULL, "") != NULL
+			&& get_driver_boolean_parameter(handle, "gpu_compositor_scanout",
+				false, true)) {
 			sRam = 1;
 		}
 		unload_driver_settings(handle);
