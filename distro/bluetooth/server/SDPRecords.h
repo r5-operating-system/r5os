@@ -124,6 +124,7 @@ service_classes()
 	return classes;
 }
 
+
 static const uint16_t kUUIDL2CAP = 0x0100;
 static const uint16_t kUUIDPublicBrowse = 0x1002;
 
