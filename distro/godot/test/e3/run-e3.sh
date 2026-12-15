@@ -104,42 +104,68 @@ root_helper() { # [seconds]
 		say "godot-e3: FAIL root-helper must run as root, not $(id)"
 		exit 1
 	fi
-	local limit="${1:-3600}" start
+	local limit="${1:-3600}" start owner seen="" now
 	start=$(date +%s)
-	mkdir -p "$QUEUE"
+	# queue/ belongs to the owner of this folder (the signed-in account),
+	# so that account writes its requests and removes the answers; root
+	# writes there anyway. Not 1777: in a sticky folder the account could
+	# not remove root's "done".
+	owner="$(stat -c %u:%g "$HERE" 2>&1)"
+	mkdir -p "$QUEUE" || say "godot-e3: root-helper cannot make $QUEUE"
+	chown "$owner" "$QUEUE" 2>&1 | while IFS= read -r line; do say "godot-e3: root-helper chown: $line"; done
+	chmod 0755 "$QUEUE"
 	rm -f "$QUEUE/request" "$QUEUE/done" "$QUEUE/request.new"
-	say "godot-e3: root-helper ready in $QUEUE for $limit s"
+	say "godot-e3: root-helper ready in $QUEUE for $limit s, folder $(ls -ld "$QUEUE" 2>&1), owner of $HERE $owner"
 	while [ $(($(date +%s) - start)) -lt "$limit" ]; do
+		# Every change in the folder, so a request that is never taken
+		# shows where it went.
+		now="$(ls -la "$QUEUE" 2>&1 | grep -v ' \.\.\?$' | grep -v ' log$' | grep -v '^total')"
+		if [ "$now" != "$seen" ]; then
+			seen="$now"
+			while IFS= read -r line; do say "godot-e3: root-helper sees $line"; done <<<"$now"
+		fi
 		if [ ! -f "$QUEUE/request" ]; then
 			sleep 1
 			continue
 		fi
-		local cmd arg rc=1
+		local cmd="" arg="" rc=1
 		read -r cmd arg <"$QUEUE/request"
+		say "godot-e3: root-helper request: $cmd $arg"
 		rm -f "$QUEUE/request"
 		case "$cmd" in
 			install)
-				if [ -f "$arg" ] && [ ! -L "$arg" ] && [ "${arg%.hpkg}" != "$arg" ]; then
+				if [ ! -e "$arg" ]; then
+					say "godot-e3: root-helper refuses install: $arg does not exist"
+				elif [ -L "$arg" ]; then
+					say "godot-e3: root-helper refuses install: $arg is a link"
+				elif [ ! -f "$arg" ]; then
+					say "godot-e3: root-helper refuses install: $arg is not a file"
+				elif [ "${arg%.hpkg}" = "$arg" ]; then
+					say "godot-e3: root-helper refuses install: $arg does not end in .hpkg"
+				else
 					run_pkgman root-install install -y "$arg"
 					rc=$?
-				else
-					say "godot-e3: root-helper refuses install of $arg"
 				fi ;;
 			uninstall)
 				if [ "$arg" = e3_game ]; then
 					run_pkgman root-uninstall uninstall -y e3_game
 					rc=$?
 				else
-					say "godot-e3: root-helper refuses uninstall of $arg"
+					say "godot-e3: root-helper refuses uninstall of '$arg' (only e3_game)"
 				fi ;;
 			quit)
 				say "godot-e3: root-helper quits"
 				echo 0 >"$QUEUE/done"
 				exit 0 ;;
 			*)
-				say "godot-e3: root-helper refuses $cmd" ;;
+				say "godot-e3: root-helper refuses '$cmd' (only install, uninstall, quit)" ;;
 		esac
-		echo "$rc" >"$QUEUE/done"
+		if echo "$rc" >"$QUEUE/done"; then
+			chown "$owner" "$QUEUE/done" 2>/dev/null
+			say "godot-e3: root-helper answered $rc"
+		else
+			say "godot-e3: root-helper cannot write $QUEUE/done"
+		fi
 	done
 	say "godot-e3: root-helper stops after $limit s"
 	exit 0
@@ -147,17 +173,24 @@ root_helper() { # [seconds]
 
 # From the test (signed-in account): ask the helper, wait up to 120 s.
 as_root() { # <command> <argument>
+	local error
 	rm -f "$QUEUE/done"
-	echo "$1 $2" >"$QUEUE/request.new" && mv "$QUEUE/request.new" "$QUEUE/request"
+	if ! error="$( { echo "$1 $2" >"$QUEUE/request.new" && mv "$QUEUE/request.new" "$QUEUE/request"; } 2>&1)"; then
+		say "godot-e3: FAIL cannot write the request for the root helper: $error; $(ls -ld "$QUEUE" 2>&1)"
+		failed=1
+		return 1
+	fi
+	say "godot-e3: asked the root helper: $1 $2"
 	if ! wait_for '[ -f "$QUEUE/done" ]' 120; then
+		say "godot-e3: FAIL no answer from the root helper (run-e3.sh root-helper, as root); queue: $(ls -la "$QUEUE" 2>&1 | tr '\n' ' ')"
 		rm -f "$QUEUE/request"
-		say "godot-e3: FAIL no answer from the root helper (run-e3.sh root-helper, as root)"
 		failed=1
 		return 1
 	fi
 	local rc
 	rc="$(cat "$QUEUE/done")"
-	rm -f "$QUEUE/done"
+	rm -f "$QUEUE/done" || say "godot-e3: cannot remove $QUEUE/done"
+	say "godot-e3: the root helper answered $rc"
 	return "$rc"
 }
 
