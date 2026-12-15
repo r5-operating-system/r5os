@@ -237,8 +237,30 @@ r5_drm_quiet(void)
  * there (the same rule as the fence page below). */
 #define R5_VENDOR_FDS 1024
 #define R5_VENDOR_NONE 0xffffffffu
+/* K14: the kernel speaks another major version of the R5 GPU interface.
+ * Every call on that file fails with ENODEV, so Mesa does not use the
+ * device and renders in software. */
+#define R5_VENDOR_OTHER_API 0xfffffffeu
 
 static uint32_t sFdVendor[R5_VENDOR_FDS];
+
+
+/* K14 (docs/design/GPU-SUBMIT-QUEUE.md): the sequence numbers of
+ * interface 2 are scheduler numbers. A kernel of another major version
+ * reads them differently, so this library does not use it. Said once. */
+static int
+r5_api_mismatch(const r5_gpu_info *info)
+{
+	static int sSaid = 0;
+	if (info->api_major == R5_GPU_API_MAJOR)
+		return 0;
+	if (!__atomic_exchange_n(&sSaid, 1, __ATOMIC_RELAXED)) {
+		fprintf(stderr, "r5 libdrm: the GPU driver speaks interface %u, "
+			"this library %u; the GPU is not used\n",
+			(unsigned)info->api_major, (unsigned)R5_GPU_API_MAJOR);
+	}
+	return 1;
+}
 
 
 static uint32_t
@@ -253,6 +275,8 @@ r5_vendor_ask(int fd)
 		errno = saved;
 		return R5_VENDOR_NONE;
 	}
+	if (r5_api_mismatch(&info))
+		return R5_VENDOR_OTHER_API;
 	return info.vendor != 0 ? info.vendor : R5_VENDOR_NONE;
 }
 
@@ -1959,6 +1983,8 @@ r5_device_from_fd(int fd, const char *path)
 			strerror(errno));
 		return NULL;
 	}
+	if (r5_api_mismatch(&info))
+		return NULL;
 	return r5_device_new(path, &info);
 }
 
@@ -2771,6 +2797,8 @@ r5_drm_ioctl_body(int fd, unsigned long request, void *arg, size_t size)
 	}
 	if (nr == R5_IOC_NR(DRM_IOCTL_VERSION))
 		r5_fd_vendor_forget(fd);
+	if (r5_fd_vendor(fd) == R5_VENDOR_OTHER_API)
+		return r5_fail(ENODEV);
 	if (r5_fd_vendor(fd) == R5_GPU_VENDOR_INTEL) {
 		int ret;
 		/* The AMDGPU names of r5_ioctl_name() are wrong here; the front

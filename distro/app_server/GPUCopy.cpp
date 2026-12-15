@@ -359,6 +359,19 @@ open_node()
 		off("no render node");
 		return false;
 	}
+	/* K14: the sequence numbers of interface 2 are scheduler numbers; a
+	 * driver of another major version reads them differently. */
+	r5_gpu_info info;
+	memset(&info, 0, sizeof(info));
+	info.size = sizeof(info);
+	info.version = 1;
+	if (ioctl(sFd, R5_GPU_GET_INFO, &info, sizeof(info)) != 0
+		|| info.api_major != R5_GPU_API_MAJOR) {
+		off("gpu interface version");
+		close(sFd);
+		sFd = -1;
+		return false;
+	}
 	r5_gpu_ctx ctx;
 	memset(&ctx, 0, sizeof(ctx));
 	ctx.size = (uint32)sizeof(ctx);

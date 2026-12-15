@@ -7,8 +7,7 @@
  * A new call is added at the end. Until the first release candidate a
  * call changes whenever that is the right fix, together with every caller
  * in this repository (docs/GPU-ARCHITECTURE.md); from then on, a shipped
- * call does not change. api_major and api_minor in GET_INFO are
- * information: no caller refuses a driver because of them.
+ * call does not change.
  */
 
 #ifndef R5_GPU_H
@@ -21,7 +20,8 @@
  * sees (CS_SUBMIT, FENCE_WAIT, syncobj points, sync files, BO marks, the
  * fence page) is a scheduler number, no longer a ring number. r5_gpu_cs
  * and r5_gpu_fence carry version 2; the kernel refuses version 1 with
- * B_MISMATCHED_VALUES. */
+ * B_MISMATCHED_VALUES. A library that reads another api_major in GET_INFO does
+ * not use the device. */
 #define R5_GPU_API_MAJOR 2u
 /* 0: the calls of 1.1 (GET_SENSORS, GET_ACTIVITY, GET_CLIENTS). A reader
  * still tries those and treats an error as "not there". */
