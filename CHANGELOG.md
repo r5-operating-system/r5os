@@ -9,6 +9,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Intel graphics: X1 stick 68 follow-up (#5547)
+
+- **Problem:** X1 stick 68 (boot A, 4, 8, 8b; `generated/boot-5625u-68`): boot 4 passed except two lines, "VulkanTeapot on Intel(R) UHD Graphics" and "VulkanTeapot compared ANV, not Lavapipe twice"; the self-test's VulkanTeapot compared llvmpipe with llvmpipe while the window run used ANV. `check` at boot A seemed to do nothing, `~/intel` has no boot 8 folder, and after the last plain `boot-next` the intel_extreme file still held the boot 8 settings with `intel/next` at 8.
+- **Cause (VulkanTeapot):** the compare of "any GPU, not only RADV" is in `VulkanTeapot.cpp` since #5359 (ae0cab0dee, 13 Dec 23:02), but the package on the stick is `vulkanteapot-1.0.0-8`, built on main from c3b074fba6 (13 Dec 13:30), before it. That binary still picks RADV or Lavapipe only.
+- **Changed:** `vulkanteapot-1.0.0-9` (`build-vkcube.sh`, with `TEAPOT_ONLY=1` enough), in `packages.sha256` (`SHA256-AFTER-BUILD`), `install-mesa-packages.sh`, `pin-haikuports-list.sh`, `check-pre-stick.py`; `pin-mesa-packages.sh` removes `-8`.
+- **Cause (check at boot A):** Login starts the self-test only when a GPU driver's settings say `gpu_selftest true`. Boot A has none, so `check` waited its 900 s for a "selftest done" that never came.
+- **Changed:** `check` waits only when the radeon_hd or intel_extreme file says `gpu_selftest true`; otherwise it checks the logs at once and says "no self-test on this boot". It writes its first report line and syncs right after making the boot folder, so a stopped check or a switched-off computer still leaves a trace. `boot-next` says plainly when removing the intel_extreme file fails (the administrator prompt of `r5-machine-file`).
+- **Not settled:** why boot 8 and 8b left no folder and why the last `boot-next` did not remove the file. `check` handles boot 8 (`intel_vulkan_boot`, `intel_power_boot`, `intel_desktop_boot`), and Login allows removing `kernel/drivers/intel_extreme`. With no boot 8 folder at all, `check` either did not run there or its folder was never written to the stick; the new early sync tells these apart on the next stick.
+- **Tested:** `bash -n` of `check`, `boot-next` and the four package scripts. Not built, not booted.
+
 ## 2026-12-15 - Intel graphics: the X1 driver work on Mesa 26.3.2-6 (one branch for the next X1 stick)
 
 - **Problem:** #5444 (Intel kernel path against Linux), #5445 (sync-file calls, Vulkan windows without frames) and #5447 (ANV on the desktop: buffer slots, import size, Deskbar crash), with #5359 (I3c) under them, all conflicted with `main`, which moved to Mesa 26.3.2-5 (the Vulkan window wait, G5) in the meantime.

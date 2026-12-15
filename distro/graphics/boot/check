@@ -169,6 +169,20 @@ if [ "$1" = which ]; then
 	exit 0
 fi
 
+# X1 stick 68 (15 Dec 2026): Login starts the self-test only when a GPU
+# driver's settings say gpu_selftest true (gpu_selftest_requested() in
+# LoginApp.cpp). Without it nothing writes "selftest done", and check
+# waited 15 minutes and looked as if it did nothing (boot A).
+selftest_on=0
+for f in "$settings" "$intelfile"; do
+	if [ -f "$f" ] && grep -Eq '^gpu_selftest([[:space:]]+(true|on|yes|1))?[[:space:]]*$' "$f"; then
+		selftest_on=1
+	fi
+done
+if [ "$selftest_on" = 0 ]; then
+	wait_s=0
+fi
+
 # This boot's syslog lines: after the last boot loader line.
 this_boot() {
 	for part in "$syslog.1" "$syslog.old" "$syslog"; do
@@ -183,6 +197,10 @@ this_boot() {
 
 # check wait: the self-test, and in M11 where the scenario starts.
 if [ "$1" = wait ]; then
+	if [ "$selftest_on" = 0 ]; then
+		echo "check: no self-test on this boot (no gpu_selftest true); start the scenario now (boot $boot)"
+		exit 0
+	fi
 	# M11 fourth review: a boot 1 that froze during check's copy-path run
 	# (no trap runs on a reset) left the zero-copy switch off. It goes
 	# before the scenario, or three checks fail that it did not cause.
@@ -249,7 +267,11 @@ while [ -f "$keep/check.txt" ]; do
 done
 mkdir -p "$keep"
 report=$keep/check.txt
-: > "$report"
+# X1 stick 68: the folder and a first line at once, on the stick, so a
+# check that is stopped or a computer that is switched off still leaves
+# a trace of this boot.
+echo "check started $(date '+%Y-%m-%d %H:%M:%S'): $stick boot $boot" > "$report"
+sync
 
 emit() {
 	printf '%s\n' "$1" | tee -a "$report"
@@ -408,7 +430,9 @@ else
 fi
 
 have 'Welcome to the Haiku boot loader!' "$slog" "boot marker"
-if [ "$stick$boot" != intel2 ]; then
+if [ "$selftest_on" = 0 ]; then
+	emit "INFO no self-test on this boot (no gpu_selftest true): the logs only"
+elif [ "$stick$boot" != intel2 ]; then
 	have '^selftest done' "$selftest" "self-test finished"
 fi
 
