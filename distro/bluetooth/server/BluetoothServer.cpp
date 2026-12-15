@@ -949,6 +949,15 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 				status = B_BAD_VALUE;
 				break;
 			}
+			// Who asked: on stick 1 of GPU round 1 a forget came 1 s before
+			// a DualSense came back, and the log could not say from where
+			// (#5549). Only Forget in Settings › Bluetooth sends this.
+			team_info senderTeam;
+			if (get_team_info(sender.team, &senderTeam) != B_OK)
+				senderTeam.args[0] = '\0';
+			syslog(LOG_INFO, "bluetooth_server: forget requested by uid %d,"
+				" team %" B_PRId32 " (%s)", (int)sender.uid, sender.team,
+				senderTeam.args);
 			bool forgotten = false;
 			for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++) {
 				if (fLocalDevicesList.ItemAt(i)->R5Forget(
