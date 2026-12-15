@@ -212,6 +212,10 @@ struct CompositorScratch {
 };
 
 
+// GPU perf round 1, A4: down levels 1 to 4, up levels 1 to 3
+static const int32 kLevelImages = 8;
+
+
 struct CompositorVulkan {
 	void*						library;
 	PFN_vkGetInstanceProcAddr	vkGetInstanceProcAddr;
@@ -259,6 +263,22 @@ struct CompositorVulkan {
 	VkBuffer					scratch;
 	VkDeviceMemory				scratchMemory;
 	uint64						scratchBytes;
+	// GPU perf round 1, A4 (gpu_glass_images): the levels as images
+	// (R8G8B8A8_UNORM, GENERAL layout), read through the sampler: down 1
+	// to 4 (index k - 1), then up 1 to 3 (index 3 + k), each the size of
+	// the frame's level k with two pixels to spare. levelFresh: made since
+	// the last blur, still to be moved to GENERAL. Own objects, as scratch.
+	VkImage						levelImages[kLevelImages];
+	VkDeviceMemory				levelMemory[kLevelImages];
+	VkImageView					levelViews[kLevelImages];
+	uint32						levelFrameWidth;
+	uint32						levelFrameHeight;
+	bool						levelFresh;
+	// A4: a 1x1 storage image for binding 4 when a pass writes no level;
+	// the device's, as blankImage
+	VkImage						blankStorage;
+	VkDeviceMemory				blankStorageMemory;
+	VkImageView					blankStorageView;
 
 	// M11 step 4b: the workspace slide, the old picture and the new one
 	VkBuffer					slideOld;
@@ -334,7 +354,11 @@ enum {
 	kEffectGlass = 3,
 	kEffectWindow = 4,
 	kEffectSlide = 5,
-	kEffectCorner = 6
+	kEffectCorner = 6,
+	// GPU perf round 1, A7 (gpu_shadow_analytic): the shadow of up to
+	// four rectangles computed in the shader (shape[0..3], screen
+	// coordinates, auxStride of them; offset: the box width 2r + 1)
+	kEffectShadowAnalytic = 7
 };
 
 static const uint32 kEffectFixedGlass = 0x100;
@@ -357,6 +381,10 @@ struct compose_rect {
 static const uint32 kComposeFromImage = 2;
 // M13 step 2: effects.comp reads the window from its image
 static const uint32 kEffectFromImage = 0x10;
+// GPU perf round 1, A4: modes 1 and 2 read their source level through the
+// sampler (binding 3), and write their target level to binding 4
+static const uint32 kEffectLevelSource = 0x20;
+static const uint32 kEffectLevelTarget = 0x40;
 
 
 //!	Pushes the two buffers of compose.comp and the image (M13 step 2; the
@@ -395,10 +423,13 @@ push_compose_buffers(CompositorVulkan* vk, VkBuffer source, VkBuffer frame,
 
 
 //!	Pushes the three buffers of effects.comp, and the image (M13 step 2;
-//!	the blank one when \a image is VK_NULL_HANDLE).
+//!	the blank one when \a image is VK_NULL_HANDLE). GPU perf round 1, A4:
+//!	and the storage image of binding 4 (the blank one when \a level is
+//!	VK_NULL_HANDLE); \a levelSource: \a image is a blur level (GENERAL).
 static inline void
 push_effect_buffers(CompositorVulkan* vk, VkBuffer source, VkBuffer target,
-	VkBuffer aux, VkImageView image = VK_NULL_HANDLE)
+	VkBuffer aux, VkImageView image = VK_NULL_HANDLE,
+	VkImageView level = VK_NULL_HANDLE, bool levelSource = false)
 {
 	VkDescriptorBufferInfo infos[3] = {};
 	infos[0].buffer = source;
@@ -407,9 +438,14 @@ push_effect_buffers(CompositorVulkan* vk, VkBuffer source, VkBuffer target,
 	VkDescriptorImageInfo imageInfo = {};
 	imageInfo.sampler = vk->sampler;
 	imageInfo.imageView = image != VK_NULL_HANDLE ? image : vk->blankView;
-	imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-	VkWriteDescriptorSet writes[4] = {};
-	for (int i = 0; i < 4; i++) {
+	imageInfo.imageLayout = levelSource ? VK_IMAGE_LAYOUT_GENERAL
+		: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	VkDescriptorImageInfo storageInfo = {};
+	storageInfo.imageView = level != VK_NULL_HANDLE ? level
+		: vk->blankStorageView;
+	storageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+	VkWriteDescriptorSet writes[5] = {};
+	for (int i = 0; i < 5; i++) {
 		writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		writes[i].dstBinding = i;
 		writes[i].descriptorCount = 1;
@@ -417,14 +453,17 @@ push_effect_buffers(CompositorVulkan* vk, VkBuffer source, VkBuffer target,
 			infos[i].range = VK_WHOLE_SIZE;
 			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 			writes[i].pBufferInfo = &infos[i];
-		} else {
+		} else if (i == 3) {
 			writes[i].descriptorType
 				= VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 			writes[i].pImageInfo = &imageInfo;
+		} else {
+			writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+			writes[i].pImageInfo = &storageInfo;
 		}
 	}
 	vk->vkCmdPushDescriptorSetKHR(vk->commands,
-		VK_PIPELINE_BIND_POINT_COMPUTE, vk->effectsPipelineLayout, 0, 4,
+		VK_PIPELINE_BIND_POINT_COMPUTE, vk->effectsPipelineLayout, 0, 5,
 		writes);
 }
 
@@ -552,6 +591,9 @@ struct Compositor::Entry : public BReferenceable {
 	// when maskShape last changed
 	bool				maskStretched;
 	bigtime_t			maskChanged;
+	// GPU perf round 1, A7: the mask before a stretch, written by the
+	// next one when no frame in flight holds it any more
+	BReference<WindowBuffer> maskSpare;
 
 	// The kept blur behind the glass: one full-size pixel per glass pixel,
 	// the rectangles of glassShape one after another.
@@ -754,6 +796,7 @@ struct Compositor::Layer {
 		shadow(false),
 		shadowSmall(false),
 		shadowFlat(false),
+		shadowAnalytic(false),
 		belowHash(0),
 		animatable(false),
 		visible(-1),
@@ -782,6 +825,7 @@ struct Compositor::Layer {
 		shadow = source.shadow;
 		shadowSmall = source.shadowSmall;
 		shadowFlat = source.shadowFlat;
+		shadowAnalytic = source.shadowAnalytic;
 		shadowArea = source.shadowArea;
 		outline = source.outline;
 		glassFixed = source.glassFixed;
@@ -837,6 +881,9 @@ struct Compositor::Layer {
 	// Deskbar styles: set_window_shadow() kind 2, the shadow without its
 	// offset, for a window against a screen edge
 	bool						shadowFlat;
+	// GPU perf round 1, A7: the shadow is computed in the shader; the
+	// window has no mask
+	bool						shadowAnalytic;
 	BRegion						shadowArea;
 	// M13 step 4: the outline of a resize on Lavapipe (screen coordinates),
 	// drawn over the window by _RecordOutline(); not part of shape
@@ -908,6 +955,14 @@ bool	compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 			VkBuffer* _buffer, VkDeviceMemory* _memory, void** _bits);
 // 14 Dec 2026 (performance audit P7): the scratch and slide buffers,
 // in the GPU's own memory where it has some; never mapped.
+// GPU perf round 1, A4: the blur levels as images (CompositorVulkan.cpp)
+bool	compositor_create_level_image(CompositorVulkan* vk, uint32 width,
+			uint32 height, VkImage* _image, VkDeviceMemory* _memory,
+			VkImageView* _view);
+void	compositor_level_images_to_general(CompositorVulkan* vk,
+			const VkImage* images, int32 count);
+void	compositor_destroy_level_images(CompositorVulkan* vk);
+void	compositor_destroy_blank_storage(CompositorVulkan* vk);
 bool	compositor_allocate_device_buffer(CompositorVulkan* vk, uint64 bytes,
 			VkBuffer* _buffer, VkDeviceMemory* _memory);
 

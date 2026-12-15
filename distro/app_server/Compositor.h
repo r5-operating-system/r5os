@@ -306,8 +306,17 @@ private:
 			bool				_EnsureScratch();
 			void				_RecordBlur(Layer* layer, uint64 frame,
 									uint32 frameStride);
+	// GPU perf round 1, A4 (gpu_glass_images)
+			bool				_EnsureLevelImages();
+			void				_RecordBlurBatched(Layer* layer,
+									uint64 frame, uint32 frameStride);
+			WindowBuffer*		_AllocateDeviceBuffer(uint32 pixels);
 			void				_RecordShadow(Layer* layer,
 									const BRegion& damage, uint64 frame,
+									uint32 frameStride);
+	// GPU perf round 1, A7 (gpu_shadow_analytic)
+			void				_RecordShadowAnalytic(Layer* layer,
+									const BRegion& part, uint64 frame,
 									uint32 frameStride);
 			void				_RecordGlass(Layer* layer,
 									const BRegion& damage, uint64 frame,

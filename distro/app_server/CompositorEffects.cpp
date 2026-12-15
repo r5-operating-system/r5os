@@ -9,6 +9,64 @@
 
 #include "CompositorPrivate.h"
 
+#include "GPUNode.h"
+
+
+/*!	GPU perf round 1, A7: gpu_shadow_analytic, read once. A window whose
+	footprint is at most four rectangles gets its shadow from the shader
+	(mode 7) instead of a mask blurred on the CPU.
+*/
+static bool
+shadow_analytic()
+{
+	static int32 sAnalytic = -1;
+	int32 value = atomic_get(&sAnalytic);
+	if (value < 0) {
+		value = GPUNode::NamedTrue("gpu_shadow_analytic") ? 1 : 0;
+		if (atomic_test_and_set(&sAnalytic, value, -1) < 0 && value == 1)
+			log_line("compose shadow analytic (setting)");
+	}
+	return value == 1;
+}
+
+
+/*!	GPU perf round 1, A4: gpu_glass_images, read once. The blur's levels
+	are dispatched for all glass rectangles of a window at once, one
+	barrier per level; on hardware the levels are images the sampler
+	filters, and the kept blur is in the GPU's own memory.
+*/
+static bool
+glass_images()
+{
+	static int32 sImages = -1;
+	int32 value = atomic_get(&sImages);
+	if (value < 0) {
+		value = GPUNode::NamedTrue("gpu_glass_images") ? 1 : 0;
+		if (atomic_test_and_set(&sImages, value, -1) < 0 && value == 1)
+			log_line("compose glass images (setting)");
+	}
+	return value == 1;
+}
+
+
+// A4, gpu_debug: glass rectangles blurred per 10 s, in how many batches,
+// with how many barriers, and how many of them through images
+static int32 sBlurRects = 0;
+static int32 sBlurBatches = 0;
+static int32 sBlurBarriers = 0;
+static int32 sBlurImageBatches = 0;
+
+
+// A7, gpu_debug: shadows recorded per 10 s, computed and from a mask; masks
+// blurred, stretched in place, into the spare, and into a new buffer
+static int32 sShadowAnalytic = 0;
+static int32 sShadowMask = 0;
+static int32 sMaskBlurred = 0;
+static int32 sMaskStretchInPlace = 0;
+static int32 sMaskStretchSpare = 0;
+static int32 sMaskStretchNew = 0;
+static bigtime_t sShadowReport = 0;
+
 
 //	#pragma mark - effects (M11 step 4, decision 16)
 
@@ -196,6 +254,9 @@ Compositor::_EnsureShadowMask(Layer* layer)
 	free(line);
 
 	entry->mask.SetTo(buffer, true);
+	// A7: blurred again; the spare of the stretches goes
+	entry->maskSpare.Unset();
+	sMaskBlurred++;
 	entry->maskWidth = width;
 	entry->maskHeight = height;
 	entry->maskReach = shadow.reach;
@@ -252,6 +313,14 @@ Compositor::_StretchShadowMask(Layer* layer, const BRegion& local)
 			return false;
 		memcpy(copy, source, oldBytes);
 		source = copy;
+	} else if (entry->maskSpare.IsSet()
+		&& entry->maskSpare->Generation() == fGeneration
+		&& entry->maskSpare->Bytes() >= bytes
+		&& entry->maskSpare->CountReferences() == 1) {
+		// GPU perf round 1, A7: the mask before the last stretch, which no
+		// frame in flight holds any more (_HoldFrame() takes a reference)
+		target = entry->maskSpare;
+		sMaskStretchSpare++;
 	} else {
 		uint64 room = bytes + bytes / 4;
 		if (room > UINT32_MAX)
@@ -260,7 +329,10 @@ Compositor::_StretchShadowMask(Layer* layer, const BRegion& local)
 		if (buffer == NULL)
 			return false;
 		target.SetTo(buffer, true);
+		sMaskStretchNew++;
 	}
+	if (copy != NULL)
+		sMaskStretchInPlace++;
 	uint8* bits = (uint8*)target->Bits();
 
 	int32 keepX = oldWidth - band;
@@ -279,6 +351,9 @@ Compositor::_StretchShadowMask(Layer* layer, const BRegion& local)
 	}
 	free(copy);
 
+	// A7: the mask before is the next stretch's spare
+	if (target.Get() != entry->mask.Get())
+		entry->maskSpare = entry->mask;
 	entry->mask = target;
 	entry->maskWidth = width;
 	entry->maskHeight = height;
@@ -348,7 +423,10 @@ Compositor::_EnsureGlassCache(Layer* layer, const BRegion& glass)
 	if (!entry->glass.IsSet() || entry->glass->Generation() != fGeneration
 		|| entry->glass->Width() < pixels) {
 		entry->glass.Unset();
-		WindowBuffer* buffer = _AllocateBuffer((uint32)pixels, 1);
+		// GPU perf round 1, A4: only the GPU reads and writes the kept blur
+		WindowBuffer* buffer = glass_images() && !fOnLavapipe
+			? _AllocateDeviceBuffer((uint32)pixels)
+			: _AllocateBuffer((uint32)pixels, 1);
 		if (buffer == NULL) {
 			entry->glassValid = false;
 			if (!fEffectsLogged) {
@@ -455,7 +533,18 @@ Compositor::_PrepareEffects(BRegion& damage, const LayerList& layers,
 		layer->belowHash = belowHash;
 		layer->blurRegion.MakeEmpty();
 
-		if (layer->shadow && !_EnsureShadowMask(layer))
+		// GPU perf round 1, A7: a footprint of at most four rectangles gets
+		// its shadow from the shader; on hardware only (on Lavapipe the
+		// shader runs on the CPU every frame, the mask once per shape)
+		layer->shadowAnalytic = layer->shadow && shadow_analytic()
+			&& !fOnLavapipe && layer->shape.CountRects() > 0
+			&& layer->shape.CountRects() <= 4;
+		if (layer->shadowAnalytic) {
+			// a frame in flight holds its own reference to the mask
+			entry->mask.Unset();
+			entry->maskSpare.Unset();
+			entry->maskStretched = false;
+		} else if (layer->shadow && !_EnsureShadowMask(layer))
 			layer->shadow = false;
 		// M13 step 4: when the stretched mask is blurred again
 		if (layer->shadow && entry->maskStretched) {
@@ -538,6 +627,11 @@ Compositor::_PrepareEffects(BRegion& damage, const LayerList& layers,
 void
 Compositor::_RecordBlur(Layer* layer, uint64 frame, uint32 frameStride)
 {
+	// GPU perf round 1, A4
+	if (glass_images()) {
+		_RecordBlurBatched(layer, frame, frameStride);
+		return;
+	}
 	CompositorVulkan* vk = fVulkan;
 	Entry* entry = layer->entry.Get();
 	window_glass_geometry geometry = window_glass_for(entry->glassStrength);
@@ -648,6 +742,324 @@ Compositor::_RecordBlur(Layer* layer, uint64 frame, uint32 frameStride)
 }
 
 
+/*!	GPU perf round 1, A4: the level images for a frame of the current size
+	(CompositorVulkan::levelImages). Made again when the size changes, as
+	the scratch is; false when they cannot be made (the buffer path then).
+*/
+bool
+Compositor::_EnsureLevelImages()
+{
+	CompositorVulkan* vk = fVulkan;
+	if (vk->levelImages[0] != VK_NULL_HANDLE
+		&& vk->levelFrameWidth == fFrameWidth
+		&& vk->levelFrameHeight == fFrameHeight)
+		return true;
+	if (vk->levelImages[0] != VK_NULL_HANDLE) {
+		// a frame in flight may still use them, as with the scratch
+		if (_AnySlotInFlight())
+			_DrainComposeSlots();
+		if (atomic_get(&fGpuBusy) != 0)
+			return false;
+		compositor_destroy_level_images(vk);
+	}
+	for (int32 i = 0; i < kLevelImages; i++) {
+		// down 1..4 at 0..3, up 1..3 at 4..6 (7 stays empty)
+		int32 k = i < 4 ? i + 1 : i - 3;
+		if (i == 7)
+			break;
+		uint32 width = (fFrameWidth >> k) + 2;
+		uint32 height = (fFrameHeight >> k) + 2;
+		if (!compositor_create_level_image(vk, width, height,
+				&vk->levelImages[i], &vk->levelMemory[i],
+				&vk->levelViews[i])) {
+			compositor_destroy_level_images(vk);
+			if (!fEffectsLogged) {
+				fEffectsLogged = true;
+				log_line("glass images skipped: no image memory");
+			}
+			return false;
+		}
+	}
+	vk->levelFrameWidth = fFrameWidth;
+	vk->levelFrameHeight = fFrameHeight;
+	vk->levelFresh = true;
+	return true;
+}
+
+
+namespace {
+
+// GPU perf round 1, A4: one glass rectangle's part of a batched blur
+struct blur_job {
+	clipping_rect	area;
+	clipping_rect	box;
+	clipping_rect	input;
+	uint32			cacheOffset;
+	uint32			areaWidth;
+	uint32			width[5];
+	uint32			height[5];
+	// level k's place: in the scratch (x: the word offset, y 0) or in the
+	// level images (down and up share it)
+	uint32			downX[5];
+	uint32			downY[5];
+	uint32			upX[5];
+	uint32			upY[5];
+};
+
+
+// A shelf of each level image: where the next level of a batch goes.
+struct level_shelves {
+	uint32			x[5];
+	uint32			y[5];
+	uint32			shelf[5];
+};
+
+}	// namespace
+
+
+/*!	GPU perf round 1, A4 (gpu_glass_images): _RecordBlur() for all glass
+	rectangles of \a layer together: each level of every rectangle, then
+	one barrier, instead of a barrier per level and rectangle. The levels of
+	a batch lie side by side, in the scratch or (on hardware) in the level
+	images, which the sampler filters. A batch that does not fit is
+	recorded, and the next one starts.
+*/
+void
+Compositor::_RecordBlurBatched(Layer* layer, uint64 frame, uint32 frameStride)
+{
+	CompositorVulkan* vk = fVulkan;
+	Entry* entry = layer->entry.Get();
+	window_glass_geometry geometry = window_glass_for(entry->glassStrength);
+	int32 levels = geometry.levels;
+	VkBuffer frameBuffer = (VkBuffer)frame;
+	VkBuffer cache = (VkBuffer)entry->glass->VulkanBuffer();
+	bool images = !fOnLavapipe && _EnsureLevelImages();
+	if (images && vk->levelFresh) {
+		compositor_level_images_to_general(vk, vk->levelImages,
+			kLevelImages);
+		vk->levelFresh = false;
+	}
+	vk->vkCmdBindPipeline(vk->commands, VK_PIPELINE_BIND_POINT_COMPUTE,
+		vk->effectsPipeline);
+
+	uint32 levelWidth[5];
+	uint32 levelHeight[5];
+	for (int32 k = 1; k <= 4; k++) {
+		levelWidth[k] = (fFrameWidth >> k) + 2;
+		levelHeight[k] = (fFrameHeight >> k) + 2;
+	}
+	uint64 scratchWords = vk->scratchBytes / 4;
+
+	std::vector<blur_job> jobs;
+	uint64 next = 0;
+	level_shelves shelves = {};
+
+	// records the batch in jobs, level by level
+	auto record = [&]() {
+		if (jobs.empty())
+			return;
+		sBlurBatches++;
+		if (images)
+			sBlurImageBatches++;
+		effect_rect effect;
+		memset(&effect, 0, sizeof(effect));
+		effect.offset = geometry.offset;
+		for (int32 k = 1; k <= levels; k++) {
+			effect.mode = kEffectDown;
+			if (images) {
+				effect.mode |= kEffectLevelTarget;
+				if (k == 1) {
+					push_effect_buffers(vk, frameBuffer, frameBuffer,
+						frameBuffer, VK_NULL_HANDLE, vk->levelViews[0]);
+				} else {
+					effect.mode |= kEffectLevelSource;
+					push_effect_buffers(vk, frameBuffer, frameBuffer,
+						frameBuffer, vk->levelViews[k - 2],
+						vk->levelViews[k - 1], true);
+				}
+			} else if (k == 1)
+				push_effect_buffers(vk, frameBuffer, vk->scratch, frameBuffer);
+			else
+				push_effect_buffers(vk, vk->scratch, vk->scratch, frameBuffer);
+			for (size_t j = 0; j < jobs.size(); j++) {
+				const blur_job& job = jobs[j];
+				effect.width = job.width[k];
+				effect.height = job.height[k];
+				effect.targetX = job.downX[k];
+				effect.targetY = job.downY[k];
+				effect.targetStride = job.width[k];
+				if (k == 1) {
+					effect.sourceX = job.input.left;
+					effect.sourceY = job.input.top;
+					effect.sourceStride = frameStride;
+				} else {
+					effect.sourceX = job.downX[k - 1];
+					effect.sourceY = job.downY[k - 1];
+					effect.sourceStride = job.width[k - 1];
+				}
+				effect.sourceWidth = job.width[k - 1];
+				effect.sourceHeight = job.height[k - 1];
+				effect.auxX = 0;
+				effect.auxY = 0;
+				dispatch_effect(vk, effect);
+			}
+			effect_barrier(vk);
+			sBlurBarriers++;
+		}
+		for (int32 k = levels; k >= 1; k--) {
+			// the level read: the last one down, or the one up before
+			bool fromDown = k == levels;
+			effect.mode = kEffectUp;
+			if (images) {
+				effect.mode |= kEffectLevelSource;
+				VkImageView source = fromDown ? vk->levelViews[k - 1]
+					: vk->levelViews[3 + k];
+				if (k > 1) {
+					effect.mode |= kEffectLevelTarget;
+					push_effect_buffers(vk, frameBuffer, frameBuffer,
+						frameBuffer, source, vk->levelViews[3 + k - 1], true);
+				} else {
+					push_effect_buffers(vk, frameBuffer, cache, frameBuffer,
+						source, VK_NULL_HANDLE, true);
+				}
+			} else if (k > 1)
+				push_effect_buffers(vk, vk->scratch, vk->scratch, frameBuffer);
+			else
+				push_effect_buffers(vk, vk->scratch, cache, frameBuffer);
+			for (size_t j = 0; j < jobs.size(); j++) {
+				const blur_job& job = jobs[j];
+				effect.sourceX = fromDown ? job.downX[k] : job.upX[k];
+				effect.sourceY = fromDown ? job.downY[k] : job.upY[k];
+				effect.sourceStride = job.width[k];
+				effect.sourceWidth = job.width[k];
+				effect.sourceHeight = job.height[k];
+				if (k > 1) {
+					effect.width = job.width[k - 1];
+					effect.height = job.height[k - 1];
+					effect.targetX = job.upX[k - 1];
+					effect.targetY = job.upY[k - 1];
+					effect.targetStride = job.width[k - 1];
+					effect.auxX = 0;
+					effect.auxY = 0;
+				} else {
+					// the last level writes only the box, into the kept blur
+					effect.width = job.box.right - job.box.left + 1;
+					effect.height = job.box.bottom - job.box.top + 1;
+					effect.targetX = job.cacheOffset
+						+ (job.box.left - job.area.left);
+					effect.targetY = job.box.top - job.area.top;
+					effect.targetStride = job.areaWidth;
+					effect.auxX = job.box.left - job.input.left;
+					effect.auxY = job.box.top - job.input.top;
+				}
+				dispatch_effect(vk, effect);
+			}
+			effect_barrier(vk);
+			sBlurBarriers++;
+		}
+		jobs.clear();
+		next = 0;
+		memset(&shelves, 0, sizeof(shelves));
+	};
+
+	// places level 1 to levels of job in the level images; false when a
+	// level does not fit next to the batch's
+	auto placeImages = [&](blur_job& job, level_shelves& place) {
+		for (int32 k = 1; k <= levels; k++) {
+			uint32 w = job.width[k];
+			uint32 h = job.height[k];
+			if (place.x[k] + w > levelWidth[k]) {
+				place.y[k] += place.shelf[k];
+				place.x[k] = 0;
+				place.shelf[k] = 0;
+			}
+			if (w > levelWidth[k] || place.y[k] + h > levelHeight[k])
+				return false;
+			job.downX[k] = job.upX[k] = place.x[k];
+			job.downY[k] = job.upY[k] = place.y[k];
+			place.x[k] += w;
+			if (h > place.shelf[k])
+				place.shelf[k] = h;
+		}
+		return true;
+	};
+
+	uint32 cacheOffset = 0;
+	const BRegion& glass = entry->glassShape;
+	for (int32 g = 0; g < glass.CountRects(); g++) {
+		blur_job job;
+		job.area = glass.RectAtInt(g);
+		job.areaWidth = job.area.right - job.area.left + 1;
+		uint32 areaPixels = job.areaWidth
+			* (job.area.bottom - job.area.top + 1);
+		job.cacheOffset = cacheOffset;
+		cacheOffset += areaPixels;
+		BRegion part(layer->blurRegion);
+		BRegion rectangle;
+		rectangle.Set(job.area);
+		part.IntersectWith(&rectangle);
+		if (part.CountRects() == 0)
+			continue;
+		sBlurRects++;
+		job.box = part.FrameInt();
+		job.input.left = max_c(job.box.left - geometry.reach, 0);
+		job.input.top = max_c(job.box.top - geometry.reach, 0);
+		job.input.right = min_c(job.box.right + geometry.reach,
+			(int32)fFrameWidth - 1);
+		job.input.bottom = min_c(job.box.bottom + geometry.reach,
+			(int32)fFrameHeight - 1);
+		job.width[0] = job.input.right - job.input.left + 1;
+		job.height[0] = job.input.bottom - job.input.top + 1;
+		uint64 needed = 0;
+		for (int32 k = 1; k <= levels; k++) {
+			job.width[k] = (job.width[k - 1] + 1) / 2;
+			job.height[k] = (job.height[k - 1] + 1) / 2;
+			needed += 2 * (uint64)job.width[k] * job.height[k];
+		}
+		if (images) {
+			level_shelves place = shelves;
+			if (!placeImages(job, place)) {
+				record();
+				place = shelves;
+				if (!placeImages(job, place))
+					continue;
+			}
+			shelves = place;
+		} else {
+			if (next + needed > scratchWords) {
+				record();
+				if (needed > scratchWords)
+					continue;
+			}
+			for (int32 k = 1; k <= levels; k++) {
+				job.downX[k] = (uint32)next;
+				job.downY[k] = 0;
+				next += (uint64)job.width[k] * job.height[k];
+				job.upX[k] = (uint32)next;
+				job.upY[k] = 0;
+				next += (uint64)job.width[k] * job.height[k];
+			}
+		}
+		jobs.push_back(job);
+	}
+	record();
+
+	if (fDebug) {
+		static bigtime_t sReport = 0;
+		bigtime_t now = system_time();
+		if (sReport == 0)
+			sReport = now;
+		else if (now - sReport >= 10000000) {
+			log_line("compose glass blur rects %" B_PRId32 " batches %"
+				B_PRId32 " (images %" B_PRId32 ") barriers %" B_PRId32,
+				sBlurRects, sBlurBatches, sBlurImageBatches, sBlurBarriers);
+			sBlurRects = sBlurBatches = sBlurImageBatches = sBlurBarriers = 0;
+			sReport = now;
+		}
+	}
+}
+
+
 //!	The shadow under the window, where the damage touches it.
 void
 Compositor::_RecordShadow(Layer* layer, const BRegion& damage, uint64 frame,
@@ -657,8 +1069,29 @@ Compositor::_RecordShadow(Layer* layer, const BRegion& damage, uint64 frame,
 	Entry* entry = layer->entry.Get();
 	BRegion part(damage);
 	part.IntersectWith(&layer->shadowArea);
+	// GPU perf round 1, A7
+	if (fDebug) {
+		bigtime_t now = system_time();
+		if (sShadowReport == 0)
+			sShadowReport = now;
+		else if (now - sShadowReport >= 10000000) {
+			log_line("compose shadows analytic %" B_PRId32 " mask %" B_PRId32
+				", masks blurred %" B_PRId32 " stretched in place %" B_PRId32
+				" spare %" B_PRId32 " new %" B_PRId32, sShadowAnalytic,
+				sShadowMask, sMaskBlurred, sMaskStretchInPlace,
+				sMaskStretchSpare, sMaskStretchNew);
+			sShadowAnalytic = sShadowMask = sMaskBlurred = 0;
+			sMaskStretchInPlace = sMaskStretchSpare = sMaskStretchNew = 0;
+			sShadowReport = now;
+		}
+	}
+	if (part.CountRects() > 0 && layer->shadowAnalytic) {
+		_RecordShadowAnalytic(layer, part, frame, frameStride);
+		return;
+	}
 	if (part.CountRects() == 0 || !entry->mask.IsSet())
 		return;
+	sShadowMask++;
 	window_shadow_geometry shadow = window_shadow_for(entry->maskStrength,
 		entry->maskSmall);
 	// Deskbar styles: a window against a screen edge, no offset
@@ -690,6 +1123,56 @@ Compositor::_RecordShadow(Layer* layer, const BRegion& damage, uint64 frame,
 		effect.targetY = r.top;
 		effect.sourceX = r.left - maskLeft;
 		effect.sourceY = r.top - maskTop;
+		dispatch_effect(vk, effect);
+	}
+	effect_barrier(vk);
+}
+
+
+/*!	GPU perf round 1, A7: the shadow of \a layer in \a part (screen
+	coordinates, inside its shadow area) from the shader: the footprint's
+	rectangles, moved down by the offset, blurred as the mask is (a box of
+	2r + 1 three times, here its continuous form).
+*/
+void
+Compositor::_RecordShadowAnalytic(Layer* layer, const BRegion& part,
+	uint64 frame, uint32 frameStride)
+{
+	CompositorVulkan* vk = fVulkan;
+	window_shadow_geometry shadow = window_shadow_for(fStrength,
+		layer->shadowSmall);
+	if (layer->shadowFlat)
+		shadow.offset = 0;
+	int32 count = layer->shape.CountRects();
+	if (count <= 0 || count > 4)
+		return;
+	sShadowAnalytic++;
+
+	vk->vkCmdBindPipeline(vk->commands, VK_PIPELINE_BIND_POINT_COMPUTE,
+		vk->effectsPipeline);
+	// no mask: every binding the frame
+	push_effect_buffers(vk, (VkBuffer)frame, (VkBuffer)frame,
+		(VkBuffer)frame);
+	effect_rect effect;
+	memset(&effect, 0, sizeof(effect));
+	effect.mode = kEffectShadowAnalytic;
+	effect.targetStride = frameStride;
+	effect.amount = shadow.strength;
+	effect.offset = (float)(2 * shadow.radius + 1);
+	effect.auxStride = count;
+	for (int32 i = 0; i < count; i++) {
+		clipping_rect r = layer->shape.RectAtInt(i);
+		effect.shape[i * 4 + 0] = r.left;
+		effect.shape[i * 4 + 1] = r.top + shadow.offset;
+		effect.shape[i * 4 + 2] = r.right;
+		effect.shape[i * 4 + 3] = r.bottom + shadow.offset;
+	}
+	for (int32 i = 0; i < part.CountRects(); i++) {
+		clipping_rect r = part.RectAtInt(i);
+		effect.width = r.right - r.left + 1;
+		effect.height = r.bottom - r.top + 1;
+		effect.targetX = r.left;
+		effect.targetY = r.top;
 		dispatch_effect(vk, effect);
 	}
 	effect_barrier(vk);
@@ -991,6 +1474,7 @@ Compositor::_DropEffects()
 	for (int32 i = 0; i < fEntries.CountItems(); i++) {
 		Entry* entry = fEntries.ItemAt(i);
 		entry->mask.Unset();
+		entry->maskSpare.Unset();
 		entry->glass.Unset();
 		entry->glassValid = false;
 	}

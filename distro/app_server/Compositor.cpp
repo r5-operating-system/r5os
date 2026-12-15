@@ -1166,6 +1166,7 @@ Compositor::~Compositor()
 					vk->vkDestroyImage(vk->device, vk->blankImage, NULL);
 				if (vk->blankMemory != VK_NULL_HANDLE)
 					vk->vkFreeMemory(vk->device, vk->blankMemory, NULL);
+				compositor_destroy_blank_storage(vk);
 				if (vk->sampler != VK_NULL_HANDLE)
 					vk->vkDestroySampler(vk->device, vk->sampler, NULL);
 				if (vk->pipeline != VK_NULL_HANDLE)
@@ -2475,6 +2476,7 @@ Compositor::_ComposeLoop()
 				if (entry->iface != NULL && entry->iface->Buffer() == NULL
 					&& (entry->mask.IsSet() || entry->glass.IsSet())) {
 					entry->mask.Unset();
+					entry->maskSpare.Unset();
 					entry->glass.Unset();
 					entry->glassValid = false;
 				}
