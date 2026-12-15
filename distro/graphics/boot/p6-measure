@@ -20,6 +20,11 @@
 #   p6-measure               the run (only with the marker)
 #   p6-measure checks <dir>  only the checks, from <dir>/syslog.txt and the
 #                            boot in <dir>/radeon_hd; runs on Linux too
+#
+# In QEMU (Lavapipe) a check of a hardware path is a note, not a failure.
+# QEMU guest test of boot 3: "BOOT_NEXT_YES=0 boot-next p6", twice
+# "BOOT_NEXT_YES=0 boot-next", restart, Sign in, wait about 3 minutes for
+# the alert, then read ~/p6/boot3/checks.txt.
 
 checks() {
 	dir=$1
@@ -34,6 +39,14 @@ checks() {
 		echo "FAIL $1"
 		fail=1
 	}
+	# a check of a hardware path: on Lavapipe (QEMU) only a note
+	badhw() {
+		if [ "$lavapipe" = 1 ]; then
+			echo "INFO (Lavapipe) $1"
+		else
+			bad "$1"
+		fi
+	}
 	has() {
 		grep -q "$1" "$log"
 	}
@@ -47,7 +60,9 @@ checks() {
 		return 1
 	fi
 	echo "p6 boot $boot"
+	lavapipe=0
 	if has 'gpu compositor on lavapipe'; then
+		lavapipe=1
 		echo "INFO the compositor ran on Lavapipe: the hardware paths of A4, A6 and A7 are not used"
 	fi
 	if [ "$boot" -ge 2 ]; then
@@ -60,7 +75,7 @@ checks() {
 		if has 'per frame (rect 1 lean 1)'; then
 			ok "rect compose and lean barriers in the compose report"
 		else
-			bad "no compose report with (rect 1 lean 1)"
+			badhw "no compose report with (rect 1 lean 1)"
 		fi
 		n=$(most 'layer barriers [0-9]* skipped')
 		echo "INFO layer barriers skipped per frame (largest) $n"
@@ -84,7 +99,7 @@ checks() {
 		done
 		n=$(most 'compose shadows analytic')
 		[ "$n" -gt 0 ] && ok "analytic shadows $n" \
-			|| bad "no analytic shadow drawn"
+			|| badhw "no analytic shadow drawn"
 		n=$(most 'compose glass blur rects [0-9]* batches')
 		[ "$n" -gt 0 ] && ok "glass blur batches $n" \
 			|| echo "INFO no glass blur batch (no glass window was over a change)"
@@ -96,7 +111,7 @@ checks() {
 		fi
 		n=$(most 'draw images new [0-9]* in place [0-9]* spare')
 		[ "$n" -gt 0 ] && ok "spare images used $n" \
-			|| bad "no spare image used while resizing from the left"
+			|| badhw "no spare image used while resizing from the left"
 	else
 		if has '(setting)' && grep '(setting)' "$log" \
 				| grep -q 'shadow analytic\|glass images\|spare images'; then
