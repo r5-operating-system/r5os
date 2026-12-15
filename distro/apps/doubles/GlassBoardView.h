@@ -24,6 +24,7 @@
 #include "GlassTiles.h"
 
 
+class BBitmap;
 class BMessageRunner;
 class VulkanRenderer;
 
@@ -107,6 +108,8 @@ private:
 			std::atomic<uint32>	fResized;
 
 			BMessageRunner*		fFrameRunner;
+			BBitmap*			fBuffer;
+				// the BView fallback draws a frame here first
 			std::vector<Quad>	fSoftwareQuads;
 };
 

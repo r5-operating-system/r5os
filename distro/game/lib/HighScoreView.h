@@ -4,7 +4,8 @@
  *
  * BGameKit::BHighScoreView: a BHighScoreList shown like an arcade machine
  * of the past, in BPixelFont squares straight on the window (no card, no
- * box: the window's glass shows through), with the name entry of a new
+ * box; made glass with set_view_glass(), the window's glass shows
+ * through), with the name entry of a new
  * row (docs/LIBR5.md, "Game Kit"; R5Book game-kit.html). libr5game.so.
  */
 #ifndef _GAME_HIGH_SCORE_VIEW_H

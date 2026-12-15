@@ -15,6 +15,7 @@
 #include <Message.h>
 #include <MessageRunner.h>
 #include <String.h>
+#include <UnicodeChar.h>
 #include <Window.h>
 
 #include <algorithm>
@@ -88,8 +89,7 @@ format_detail(high_score_detail detail, int64 value)
 
 BHighScoreView::BHighScoreView(const char* name)
 	:
-	BView(name, B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE
-		| B_TRANSPARENT_BACKGROUND),
+	BView(name, B_WILL_DRAW | B_FRAME_EVENTS | B_NAVIGABLE),
 	fData(new(std::nothrow) Data)
 {
 	memset(_reserved, 0, sizeof(_reserved));
@@ -102,8 +102,11 @@ BHighScoreView::BHighScoreView(const char* name)
 		fData->cursorOn = true;
 		fData->blinkRunner = NULL;
 	}
-	// No background of its own: the window's glass shows through.
-	SetViewColor(B_TRANSPARENT_COLOR);
+	// The panel colour, so app_server erases the view before each draw:
+	// at alpha 0 once the program makes it glass (set_view_glass()), so
+	// the glass shows through. B_TRANSPARENT_COLOR would mean "do not
+	// erase", and a blinking row or a new list would draw over the old one.
+	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 }
 
 
@@ -216,7 +219,8 @@ void
 BHighScoreView::AttachedToWindow()
 {
 	BView::AttachedToWindow();
-	SetViewColor(B_TRANSPARENT_COLOR);
+	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
 	_UpdateBlink();
 }
 
@@ -389,18 +393,23 @@ BHighScoreView::KeyDown(const char* bytes, int32 numBytes)
 			_FinishEntry(false);
 			return;
 		case B_BACKSPACE:
-			if (fData->entryName.Length() > 0)
-				fData->entryName.Truncate(fData->entryName.Length() - 1);
+			if (fData->entryName.CountChars() > 0) {
+				fData->entryName.TruncateChars(
+					fData->entryName.CountChars() - 1);
+			}
 			break;
 		default:
 		{
-			if (numBytes != 1 || !BHighScoreList::IsNameCharacter(
-					(uint8)bytes[0])) {
+			// One character, in UTF-8: a name is kept as it was typed.
+			const char* next = bytes;
+			uint32 character = BUnicodeChar::FromUTF8(&next);
+			if (next - bytes != numBytes
+				|| !BHighScoreList::IsNameCharacter(character)) {
 				// Tab and the arrows do nothing while a name is typed.
 				return;
 			}
 			if (fData->entryName.CountChars() < B_HIGH_SCORE_NAME_LENGTH)
-				fData->entryName << bytes[0];
+				fData->entryName.Append(bytes, numBytes);
 			break;
 		}
 	}

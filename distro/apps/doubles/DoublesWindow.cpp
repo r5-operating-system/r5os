@@ -13,6 +13,7 @@
 #include <Application.h>
 #include <CardLayout.h>
 #include <Catalog.h>
+#include <DataIO.h>
 #include <File.h>
 #include <FindDirectory.h>
 #include <GroupLayout.h>
@@ -21,12 +22,12 @@
 #include <MessageRunner.h>
 #include <Path.h>
 #include <PopUpMenu.h>
-#include <Screen.h>
 
 #include <GameController.h>
 #include <HighScoreList.h>
 #include <HighScoreView.h>
 #include <R5Icons.h>
+#include <R5UI.h>
 #include <RumblePlayer.h>
 #include <ToolButton.h>
 #include <WindowEffects.h>
@@ -67,7 +68,8 @@ enum {
 	kMsgGameOverCard = 'dlos',
 	kMsgGameOverList = 'dgol',
 	kMsgHighScoresFaded = 'dhsf',
-	kMsgPoll = 'dpol'
+	kMsgPoll = 'dpol',
+	kMsgSave = 'dsav'
 };
 
 const char* kSettingsName = "Doubles";
@@ -77,6 +79,7 @@ const bigtime_t kPartyLength = 2650000;
 	// the 2048 party, then the "You won" card
 const bigtime_t kGameOverPause = 500000;
 const bigtime_t kFadeLength = 190000;
+const bigtime_t kSaveDelay = 1000000;
 
 
 int32
@@ -103,9 +106,12 @@ DoublesWindow::DoublesWindow()
 	fBoard(4, (uint32)(system_time() ^ real_time_clock_usecs())),
 	fOver(false),
 	fHighScoresShown(false),
+	fScoreListed(false),
+	fNewGameAfterList(false),
 	fClosing(false),
 	fPendingSize(0),
 	fDelayRunner(NULL),
+	fSaveRunner(NULL),
 	fActive(false)
 {
 	fBest[0] = 0;
@@ -129,6 +135,7 @@ DoublesWindow::DoublesWindow()
 			"The highest tile of a game, in capitals A to Z only"));
 
 	BView* cards = new BView("cards", 0);
+	cards->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	fCards = new BCardLayout();
 	cards->SetLayout(fCards);
 	fCards->AddView(fBoardView);
@@ -154,6 +161,11 @@ DoublesWindow::DoublesWindow()
 	more->SetToolTip(B_TRANSLATE("More"));
 	fUndoButton = undo;
 	fMoreButton = more;
+	fGlyphButtons[0] = undo;
+	fGlyphButtons[1] = newGame;
+	fGlyphButtons[2] = size;
+	fGlyphButtons[3] = scores;
+	fGlyphButtons[4] = more;
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 10)
 		.SetInsets(14)
@@ -186,14 +198,20 @@ DoublesWindow::DoublesWindow()
 	AddShortcut('/', B_COMMAND_KEY | B_SHIFT_KEY,
 		new BMessage(B_ABOUT_REQUESTED));
 
-	_LoadSettings();
+	bool placed = _LoadSettings();
 	fBoardView->ShowBoard(fBoard);
 	_UpdateScores();
 	_UpdateButtons();
 
-	if (Frame().Width() < 300 || !BScreen(this).Frame().Contains(Frame())) {
+	if (!placed || Frame().Width() < 300) {
+		// First start, or a frame too small to play in: the preferred
+		// size, in the middle of the screen.
 		ResizeToPreferred();
 		CenterOnScreen();
+	} else {
+		// A saved place on a screen that has since become smaller: back
+		// on the screen, tab and border included.
+		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
 	}
 	fBoardView->MakeFocus(true);
 }
@@ -202,6 +220,7 @@ DoublesWindow::DoublesWindow()
 DoublesWindow::~DoublesWindow()
 {
 	delete fDelayRunner;
+	delete fSaveRunner;
 	_CloseController();
 	delete fLists[0];
 	delete fLists[1];
@@ -214,13 +233,15 @@ DoublesWindow::Show()
 	BWindow::Show();
 	if (Lock()) {
 		// Every view but the board lets the window's glass show through.
-		BView* glass[] = { fCards->Owner(), fHighScoreView, fUndoButton,
-			FindView("new game"), FindView("board size"),
-			FindView("high scores"), fMoreButton };
-		for (size_t i = 0; i < sizeof(glass) / sizeof(glass[0]); i++) {
-			if (glass[i] != NULL)
-				BAppearanceKit::set_view_glass(glass[i], true);
-		}
+		// Each keeps the panel colour as its view colour, so it is erased
+		// (at alpha 0) before it draws again. The buttons are named by
+		// pointer: FindView("high scores") found the high score view, not
+		// the trophy button, which then stayed an opaque square.
+		BView* glass[] = { fCards->Owner(), fHighScoreView, fScoreView,
+			fGlyphButtons[0], fGlyphButtons[1], fGlyphButtons[2],
+			fGlyphButtons[3], fGlyphButtons[4] };
+		for (size_t i = 0; i < sizeof(glass) / sizeof(glass[0]); i++)
+			BAppearanceKit::set_view_glass(glass[i], true);
 		fBoardView->StartRendering();
 		Unlock();
 	}
@@ -235,6 +256,12 @@ DoublesWindow::QuitRequested()
 	if (!fClosing) {
 		fClosing = true;
 		BGameController::StopWatching(BMessenger(this));
+		// A name being typed: the row is saved under the name it started
+		// with, not lost.
+		if (fHighScoreView->IsEnteringName())
+			fHighScoreView->CancelNameEntry();
+		delete fSaveRunner;
+		fSaveRunner = NULL;
 		_SaveSettings();
 		fController.StopRumble();
 	}
@@ -273,8 +300,10 @@ DoublesWindow::_NewGame(int32 size)
 {
 	delete fDelayRunner;
 	fDelayRunner = NULL;
+	fNewGameAfterList = false;
 	if (fHighScoresShown)
 		_CloseHighScores();
+	fScoreListed = false;
 	fBoard.SetSeed((uint32)(system_time() ^ real_time_clock_usecs()));
 	fBoard.NewGame(size);
 	fOver = false;
@@ -329,6 +358,7 @@ DoublesWindow::_Move(Direction direction, bool controller)
 
 	_UpdateScores();
 	_UpdateButtons();
+	_SaveSoon();
 
 	if (result.reachedWin) {
 		int32 x = 0;
@@ -373,8 +403,8 @@ DoublesWindow::_GameOver()
 {
 	// A score that makes the list opens it with a new row; otherwise the
 	// "No moves left" card.
-	BHighScoreList* list = _List(fBoard.Size());
-	bool makesList = list != NULL && list->PlaceFor(fBoard.Score()) >= 0;
+	bool makesList = _MakesList();
+	_UpdateButtons();
 	delete fDelayRunner;
 	BMessage next(makesList ? kMsgGameOverList : kMsgGameOverCard);
 	fDelayRunner = new BMessageRunner(BMessenger(this), &next,
@@ -386,7 +416,10 @@ DoublesWindow::_GameOver()
 void
 DoublesWindow::_Undo()
 {
-	if (fHighScoresShown || fBoardView->IsPartying() || !fBoard.CanUndo())
+	// Not after the game is over: the score may already be on the high
+	// score list, and the same game must not get there twice.
+	if (fOver || fHighScoresShown || fBoardView->IsPartying()
+		|| !fBoard.CanUndo())
 		return;
 	delete fDelayRunner;
 	fDelayRunner = NULL;
@@ -420,7 +453,8 @@ DoublesWindow::_ShowHighScores(bool newEntry)
 	title.ReplaceFirst("%size%", size_variant(fBoard.Size()));
 	fHighScoreView->SetTitle(title.String());
 
-	if (newEntry) {
+	if (newEntry && !fScoreListed) {
+		fScoreListed = true;
 		char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
 		BHighScoreList::GetDefaultName(name, sizeof(name));
 		int32 index = list->Add(name, fBoard.Score(), fBoard.HighestTile());
@@ -449,8 +483,23 @@ DoublesWindow::_CloseHighScores()
 	fCards->SetVisibleItem((int32)0);
 	fBoardView->FadeBoard(false);
 	fBoardView->MakeFocus(true);
+	if (fNewGameAfterList) {
+		// The list was shown for a won game the player ended.
+		fNewGameAfterList = false;
+		_NewGame(fBoard.Size());
+		return;
+	}
 	if (fOver)
 		fBoardView->ShowCard(kCardLost);
+}
+
+
+bool
+DoublesWindow::_MakesList() const
+{
+	BHighScoreList* list = _List(fBoard.Size());
+	return !fScoreListed && list != NULL
+		&& list->PlaceFor(fBoard.Score()) >= 0;
 }
 
 
@@ -499,7 +548,7 @@ DoublesWindow::_UpdateButtons()
 {
 	BControl* undo = dynamic_cast<BControl*>(fUndoButton);
 	if (undo != NULL)
-		undo->SetEnabled(fBoard.CanUndo());
+		undo->SetEnabled(fBoard.CanUndo() && !fOver);
 }
 
 
@@ -521,22 +570,24 @@ DoublesWindow::_ShowMoreMenu()
 // #pragma mark - settings
 
 
-void
+bool
 DoublesWindow::_LoadSettings()
 {
 	BPath path;
 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
 		|| path.Append(kSettingsName) != B_OK)
-		return;
+		return false;
 	BFile file(path.Path(), B_READ_ONLY);
 	BMessage settings;
 	if (file.InitCheck() != B_OK || settings.Unflatten(&file) != B_OK)
-		return;
+		return false;
 
 	settings.FindInt64("best 4x4", &fBest[0]);
 	settings.FindInt64("best 5x5", &fBest[1]);
 	BRect frame;
-	if (settings.FindRect("window frame", &frame) == B_OK) {
+	bool placed = settings.FindRect("window frame", &frame) == B_OK
+		&& frame.IsValid();
+	if (placed) {
 		MoveTo(frame.LeftTop());
 		ResizeTo(frame.Width(), frame.Height());
 	}
@@ -562,13 +613,14 @@ DoublesWindow::_LoadSettings()
 			fOver = !fBoard.CanMove();
 			if (fOver)
 				fBoardView->ShowCard(kCardLost);
-			return;
+			return placed;
 		}
 	}
 	int32 lastSize;
 	if (settings.FindInt32("size", &lastSize) == B_OK
 		&& (lastSize == 4 || lastSize == 5))
 		fBoard.NewGame(lastSize);
+	return placed;
 }
 
 
@@ -612,9 +664,28 @@ DoublesWindow::_SaveSettings()
 		settings.AddBool("game keep going", fBoard.KeepsGoing());
 	}
 
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
-	if (file.InitCheck() == B_OK)
-		settings.Flatten(&file);
+	// A new file beside it, renamed over it (libr5ui), so a crash never
+	// leaves half a file.
+	BMallocIO data;
+	if (settings.Flatten(&data) == B_OK)
+		r5_replace_file(path.Path(), data.Buffer(), data.BufferLength());
+}
+
+
+void
+DoublesWindow::_SaveSoon()
+{
+	// The game in progress is saved a second after the last move, so a
+	// crash or a power cut loses at most that.
+	if (fSaveRunner != NULL)
+		return;
+	BMessage save(kMsgSave);
+	fSaveRunner = new BMessageRunner(BMessenger(this), &save, kSaveDelay, 1);
+	if (fSaveRunner->InitCheck() != B_OK) {
+		delete fSaveRunner;
+		fSaveRunner = NULL;
+		_SaveSettings();
+	}
 }
 
 
@@ -760,6 +831,14 @@ DoublesWindow::MessageReceived(BMessage* message)
 					_GameOver();
 				} else
 					_SaveSettings();
+			} else if (fBoardView->Card() == kCardWon && _MakesList()) {
+				// A won game ends here: its score goes on the list first,
+				// then the new game starts.
+				fOver = true;
+				fNewGameAfterList = true;
+				fBoardView->ShowCard(kCardNone);
+				_UpdateButtons();
+				_ShowHighScores(true);
 			} else
 				_NewGame(fBoard.Size());
 			break;
@@ -801,6 +880,11 @@ DoublesWindow::MessageReceived(BMessage* message)
 		case kMsgPoll:
 			_PollController();
 			break;
+		case kMsgSave:
+			delete fSaveRunner;
+			fSaveRunner = NULL;
+			_SaveSettings();
+			break;
 		case B_GAME_CONTROLLER_ADDED:
 			_OpenController();
 			break;
@@ -818,8 +902,12 @@ DoublesWindow::MessageReceived(BMessage* message)
 
 		case kMsgRendererStopped:
 			fBoardView->JoinRenderThread();
+			// The surface is let go: now the application may quit, which
+			// asks this window again (as WavePebble 3D does). This also
+			// finishes a quit that came from the application (Alt+Q, shut
+			// down), which this window had to refuse the first time.
 			if (fClosing)
-				PostMessage(B_QUIT_REQUESTED);
+				be_app->PostMessage(B_QUIT_REQUESTED);
 			break;
 
 		default:

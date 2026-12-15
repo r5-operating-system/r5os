@@ -50,9 +50,12 @@ private:
 			void				_UpdateScores();
 			void				_UpdateButtons();
 			BGameKit::BHighScoreList* _List(int32 size) const;
+			bool				_MakesList() const;
 
-			void				_LoadSettings();
+			bool				_LoadSettings();
+				// true when a saved window place was used
 			void				_SaveSettings();
+			void				_SaveSoon();
 
 			void				_OpenController();
 			void				_CloseController();
@@ -66,6 +69,9 @@ private:
 				// 4 x 4, 5 x 5
 			bool				fOver;
 			bool				fHighScoresShown;
+			bool				fScoreListed;
+				// this game's score went on the high score list
+			bool				fNewGameAfterList;
 			bool				fClosing;
 			int32				fPendingSize;
 
@@ -75,10 +81,12 @@ private:
 			BCardLayout*		fCards;
 			BView*				fUndoButton;
 			BView*				fMoreButton;
+			BView*				fGlyphButtons[5];
 
 			BGameKit::BHighScoreList* fLists[2];
 
 			BMessageRunner*		fDelayRunner;
+			BMessageRunner*		fSaveRunner;
 
 			ControllerInput		fController;
 			bool				fActive;

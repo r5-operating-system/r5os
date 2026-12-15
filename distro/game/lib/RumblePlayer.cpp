@@ -11,6 +11,7 @@
 #include "RumblePlayer.h"
 
 #include <GameController.h>
+#include <Locker.h>
 
 #include <math.h>
 #include <new>
@@ -28,15 +29,18 @@ struct BRumblePlayer::Data {
 
 	// Under lock: the pattern to play, and a number that grows with every
 	// Play(), Stop() and the end of the player.
-	sem_id				lock;
+	BLocker				lock;
 	rumble_step			steps[B_RUMBLE_MAX_STEPS];
 	int32				count;
 	uint32				generation;
 	bool				quit;
 	bool				playing;
 
-	void Lock() { while (acquire_sem(lock) == B_INTERRUPTED) ; }
-	void Unlock() { release_sem(lock); }
+	Data()
+		:
+		lock("rumble player")
+	{
+	}
 };
 
 
@@ -74,9 +78,8 @@ BRumblePlayer::BRumblePlayer(BGameController* controller)
 	fData->playing = false;
 	fData->thread = -1;
 	fData->wake = create_sem(0, "rumble wake");
-	fData->lock = create_sem(1, "rumble lock");
 	fData->status = controller == NULL ? B_BAD_VALUE : B_OK;
-	if (fData->wake < 0 || fData->lock < 0) {
+	if (fData->wake < 0 || fData->lock.InitCheck() != B_OK) {
 		fData->status = B_NO_MORE_SEMS;
 		return;
 	}
@@ -97,10 +100,10 @@ BRumblePlayer::~BRumblePlayer()
 	if (fData == NULL)
 		return;
 	if (fData->thread >= 0) {
-		fData->Lock();
+		fData->lock.Lock();
 		fData->quit = true;
 		fData->generation++;
-		fData->Unlock();
+		fData->lock.Unlock();
 		release_sem(fData->wake);
 		status_t result;
 		wait_for_thread(fData->thread, &result);
@@ -109,8 +112,6 @@ BRumblePlayer::~BRumblePlayer()
 		fData->controller->StopRumble();
 	if (fData->wake >= 0)
 		delete_sem(fData->wake);
-	if (fData->lock >= 0)
-		delete_sem(fData->lock);
 	delete fData;
 }
 
@@ -144,7 +145,7 @@ BRumblePlayer::Play(const rumble_step* steps, int32 count)
 	if (!fData->controller->CanRumble())
 		return B_NOT_SUPPORTED;
 
-	fData->Lock();
+	fData->lock.Lock();
 	for (int32 i = 0; i < count; i++) {
 		fData->steps[i].strong = clamp_unit(steps[i].strong);
 		fData->steps[i].weak = clamp_unit(steps[i].weak);
@@ -154,7 +155,7 @@ BRumblePlayer::Play(const rumble_step* steps, int32 count)
 	fData->count = count;
 	fData->generation++;
 	fData->playing = true;
-	fData->Unlock();
+	fData->lock.Unlock();
 	release_sem(fData->wake);
 	return B_OK;
 }
@@ -166,11 +167,11 @@ BRumblePlayer::Stop()
 	status_t status = InitCheck();
 	if (status != B_OK)
 		return status;
-	fData->Lock();
+	fData->lock.Lock();
 	fData->count = 0;
 	fData->generation++;
 	fData->playing = false;
-	fData->Unlock();
+	fData->lock.Unlock();
 	release_sem(fData->wake);
 	return fData->controller->StopRumble();
 }
@@ -181,9 +182,9 @@ BRumblePlayer::IsPlaying() const
 {
 	if (InitCheck() != B_OK)
 		return false;
-	fData->Lock();
+	fData->lock.Lock();
 	bool playing = fData->playing;
-	fData->Unlock();
+	fData->lock.Unlock();
 	return playing;
 }
 
@@ -207,16 +208,16 @@ BRumblePlayer::_Run()
 		if (get_sem_count(fData->wake, &extra) == B_OK && extra > 0)
 			acquire_sem_etc(fData->wake, extra, 0, 0);
 
-		fData->Lock();
+		fData->lock.Lock();
 		if (fData->quit) {
-			fData->Unlock();
+			fData->lock.Unlock();
 			return;
 		}
 		rumble_step steps[B_RUMBLE_MAX_STEPS];
 		int32 count = fData->count;
 		memcpy(steps, fData->steps, sizeof(rumble_step) * count);
 		uint32 generation = fData->generation;
-		fData->Unlock();
+		fData->lock.Unlock();
 
 		if (count == 0) {
 			// Stopped: Stop() turned the motors off, but a step that was
@@ -240,13 +241,13 @@ BRumblePlayer::_Run()
 		if (replaced)
 			continue;
 
-		fData->Lock();
+		fData->lock.Lock();
 		bool current = fData->generation == generation;
 		if (current) {
 			fData->playing = false;
 			fData->count = 0;
 		}
-		fData->Unlock();
+		fData->lock.Unlock();
 		if (current)
 			fData->controller->StopRumble();
 	}

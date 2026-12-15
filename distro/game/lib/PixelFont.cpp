@@ -10,6 +10,7 @@
 
 #include "PixelFont.h"
 
+#include <UnicodeChar.h>
 #include <View.h>
 
 #include <ctype.h>
@@ -123,40 +124,11 @@ glyph_for(uint32 character)
 }
 
 
-// The next character of a UTF-8 string; a broken sequence is one "?".
+// The next character of a UTF-8 string (the Support Kit's decoder).
 uint32
 next_character(const char*& string)
 {
-	const uint8* bytes = (const uint8*)string;
-	uint32 first = bytes[0];
-	if (first < 0x80) {
-		string++;
-		return first;
-	}
-	int32 length = 0;
-	uint32 value = 0;
-	if ((first & 0xe0) == 0xc0) {
-		length = 2;
-		value = first & 0x1f;
-	} else if ((first & 0xf0) == 0xe0) {
-		length = 3;
-		value = first & 0x0f;
-	} else if ((first & 0xf8) == 0xf0) {
-		length = 4;
-		value = first & 0x07;
-	} else {
-		string++;
-		return '?';
-	}
-	for (int32 i = 1; i < length; i++) {
-		if ((bytes[i] & 0xc0) != 0x80) {
-			string += i;
-			return '?';
-		}
-		value = (value << 6) | (bytes[i] & 0x3f);
-	}
-	string += length;
-	return value;
+	return BUnicodeChar::FromUTF8(&string);
 }
 
 
