@@ -146,9 +146,8 @@ PowerHolds::DropGone()
 	std::set<uid_t> accounts;
 	AutoLocker<BLocker> _(fLock);
 	for (size_t i = 0; i < fHolds.size();) {
-		image_info info;
-		if (get_image_info(fHolds[i].image, &info) != B_OK
-			|| info.team != fHolds[i].team || info.type != B_APP_IMAGE) {
+		BString name;
+		if (_ProgramImage(fHolds[i].team, &name) != fHolds[i].image) {
 			_Log("power_daemon: hold %" B_PRId32 " dropped, the program "
 				"of team %" B_PRId32 " is gone\n", fHolds[i].token,
 				fHolds[i].team);

@@ -9,6 +9,7 @@
 #define _POWER_HOLDS_H
 
 
+#include <image.h>
 #include <Locker.h>
 #include <OS.h>
 #include <String.h>
