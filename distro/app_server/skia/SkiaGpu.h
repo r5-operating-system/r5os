@@ -52,6 +52,11 @@ public:
 									{ return fAllocatedWidth; }
 			int32				AllocatedHeight() const
 									{ return fAllocatedHeight; }
+	// GPU perf round 1, A11: the image that owns the VkImage (this one,
+	// or the one ShareImage() was given)
+			SkiaImage*			Owner()
+									{ return fBacking != NULL
+										? fBacking : this; }
 
 protected:
 	virtual						~SkiaImage();
@@ -326,9 +331,16 @@ public:
 		kCountRecorderBytes,
 		kCountScratchBytes,
 		kCountContextBytes,
+		// GPU perf round 1, A11: window images made, resized in place,
+		// and taken from the spare after a moved origin
+		kCountImagesNew,
+		kCountImagesInPlace,
+		kCountImagesSpare,
 		kProfileCount
 	};
 	static	void				SetDebug(bool debug);
+	// GPU perf round 1, A11: gpu_draw_spare_image, read once
+	static	bool				SpareImages();
 	static	bool				Debug();
 	static	void				Profile(int which, int64 value = 1);
 			void				TakeProfile(int64 values[kProfileCount]);

@@ -2580,3 +2580,22 @@ SkiaGpu::TakeDrawMedian(bigtime_t* _median, int32* _count)
 	fSampleCount = 0;
 	return true;
 }
+
+
+/*!	GPU perf round 1, A11: a window whose origin moves (a resize from the
+	left or the top) keeps its last VkImage as a spare and draws the next
+	size into it, when nothing else reads it any more. Off by default: the
+	spare is window memory the compositor does not count.
+*/
+/*static*/ bool
+SkiaGpu::SpareImages()
+{
+	static int32 sSpareImages = -1;
+	int32 value = atomic_get(&sSpareImages);
+	if (value < 0) {
+		value = GPUNode::NamedTrue("gpu_draw_spare_image") ? 1 : 0;
+		if (atomic_test_and_set(&sSpareImages, value, -1) < 0 && value == 1)
+			syslog(LOG_INFO, "app_server: gpu draw spare images (setting)\n");
+	}
+	return value == 1;
+}

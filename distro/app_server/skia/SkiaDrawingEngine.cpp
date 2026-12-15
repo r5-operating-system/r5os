@@ -256,8 +256,10 @@ public:
 		fShowNow(false)
 	{
 		const BRegion* clip = engine->fSkia->ClippingRegion();
-		if (fLocked)
+		if (fLocked) {
 			engine->fTarget->UploadIfPending();
+			engine->fTarget->DropStaleSpare();
+		}
 		if (fLocked && clip != NULL) {
 			fDirty.Set(bounds);
 			fDirty.IntersectWith(clip);
@@ -271,8 +273,10 @@ public:
 		fShowNow(false)
 	{
 		const BRegion* clip = engine->fSkia->ClippingRegion();
-		if (fLocked)
+		if (fLocked) {
 			engine->fTarget->UploadIfPending();
+			engine->fTarget->DropStaleSpare();
+		}
 		if (fLocked && clip != NULL)
 			fDirty = *clip;
 	}
@@ -291,6 +295,7 @@ public:
 	{
 		if (fLocked) {
 			engine->fTarget->UploadIfPending();
+			engine->fTarget->DropStaleSpare();
 			fDirty = region;
 		}
 	}

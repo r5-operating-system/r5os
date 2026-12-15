@@ -4729,6 +4729,11 @@ Compositor::_Report()
 			p[SkiaGpu::kCountRecorderBytes] / runs >> 20,
 			p[SkiaGpu::kCountScratchBytes] / runs >> 20,
 			p[SkiaGpu::kCountContextBytes] / runs >> 20);
+		// GPU perf round 1, A11: window images per 10 s; with
+		// gpu_draw_spare_image a resize from the left takes the spare
+		log_line("draw images new %" B_PRId64 " in place %" B_PRId64
+			" spare %" B_PRId64, p[SkiaGpu::kCountImagesNew],
+			p[SkiaGpu::kCountImagesInPlace], p[SkiaGpu::kCountImagesSpare]);
 	} else {
 		bigtime_t drawMedian = 0;
 		int32 drawCount = 0;
