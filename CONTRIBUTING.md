@@ -205,6 +205,14 @@ pull request page). They take seconds and catch what is easy to miss by hand:
   system call's pointer, instead of `user_memcpy()` and friends, crashes under
   SMAP. `scripts/check-smap.py` finds that; a reviewed exception gets a line
   with its reason in `scripts/check-smap-allow.tsv`.
+- **Review rules, as warnings.** The rules a script can check from
+  `docs/REVIEW-RULES.md` (pull request size and title, dead code, assignments in
+  conditions, big arrays on the kernel stack and a few more) show up as
+  warnings with their rule number. A separate "format check" shows where
+  haiku-format, the formatter Haiku's own review bot uses, would write your
+  lines differently. Warnings don't fail the pull request; the
+  "Generated with Claude Code" line does. Reviewers also walk through the
+  checklist in that file.
 
 Each problem is shown on its file and line. Run the same script before you push:
 
@@ -220,5 +228,10 @@ so commit first. Two labels change what is allowed; only the owner sets them:
 (a library update keeps upstream's lines and headers). Files under
 `distro/third_party/` and `distro/fonts/` are always taken as upstream wrote
 them.
+
+A second workflow, "quality checks", looks for bugs. It builds BFS and the
+other code that compiles on Linux with AddressSanitizer and UBSan and runs
+its tests, and runs cppcheck and clang-tidy on the C and C++ lines you add or
+change. How to run it yourself: `scripts/quality/README.md`.
 
 That's it. If something here is unclear, ask in your pull request.
