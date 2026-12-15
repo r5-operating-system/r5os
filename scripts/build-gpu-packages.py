@@ -22,7 +22,7 @@ MESA_VERSION = "26.3.2"
 # sync-file calls. libdrm -3: built as a release (-O2, no asserts;
 # GPU performance audit round 1, finding D1). libdrm -4: fewer kernel
 # calls (round 1, P4: D4, D6, D7).
-MESA_REVISION = "7"
+MESA_REVISION = "8"
 LIBDRM_VERSION = "2.4.134"
 LIBDRM_REVISION = "4"
 LLVM_MAJOR = "23"

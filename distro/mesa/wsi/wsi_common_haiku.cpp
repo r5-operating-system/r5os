@@ -215,6 +215,10 @@ struct r5_swapchain {
 	 * present reads the size under the window lock, as before. */
 	sem_id wake_sem;
 	sem_id changed_sem;
+	/* GPU performance round 1, M1 (AS_R5_SHARE_FIFO): app_server queues
+	 * this FIFO chain's presents and shows one per refresh, so a present
+	 * does not wait for the retrace first. False: r5_fifo_wait(). */
+	bool fifo_queue;
 	/* gpu_debug (#5548): acquires that had to wait, the longest and the
 	 * total wait, per report (syslog every 10 s). */
 	uint32_t acquire_waits;
@@ -318,6 +322,9 @@ static bool gGpuPresentFail;
 /* 13 Dec 2026: "gpu_present_async false" keeps every shared swapchain on
  * the present with a reply (AS_R5_SHARE_PRESENT). */
 static bool gPresentAsync = true;
+/* GPU performance round 1, M1: gpu_fifo_queue in the driver's settings
+ * (off by default). */
+static bool gFifoQueue;
 /* #5548: gpu_debug or gpu_debug_share (the shared-view lines alone, with
  * the async scanout on), as app_server reads them: the acquire's waits in
  * the syslog every 10 s. */
@@ -359,6 +366,8 @@ r5_read_settings(void)
 		false, true);
 	gPresentAsync = get_driver_boolean_parameter(settings, "gpu_present_async",
 		true, true);
+	gFifoQueue = get_driver_boolean_parameter(settings, "gpu_fifo_queue",
+		false, true);
 	gDebug = get_driver_boolean_parameter(settings, "gpu_debug", false, true)
 		|| get_driver_boolean_parameter(settings, "gpu_debug_share", false,
 			true);
@@ -603,7 +612,8 @@ r5_acquire_waited(struct r5_swapchain *chain, bigtime_t waited)
 		(long long)(chain->acquire_wait_total / chain->acquire_waits),
 		(long long)chain->acquire_wait_max,
 		chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR
-			? "fifo" : "no v-sync", chain->wake_sem >= 0 ? "any" : "oldest",
+			? (chain->fifo_queue ? "fifo queued" : "fifo") : "no v-sync",
+		chain->wake_sem >= 0 ? "any" : "oldest",
 		chain->base.image_count);
 	chain->acquire_waits = 0;
 	chain->acquire_wait_total = 0;
@@ -862,7 +872,9 @@ r5_present_shared(struct r5_swapchain *chain, uint32_t image_index)
 	}
 
 	BWindow *window = NULL;
-	bool fifo = chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR;
+	/* M1: a chain app_server queues for needs no retrace wait. */
+	bool fifo = chain->base.present_mode == VK_PRESENT_MODE_FIFO_KHR
+		&& !chain->fifo_queue;
 	bool mismatch = false;
 	/* #5548, fix 4: app_server tells a new view size on changed_sem, so
 	 * the window is locked only with an older app_server, or once for
@@ -1374,6 +1386,20 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 	if (chain->wake_sem < 0 && chain->changed_sem >= 0) {
 		delete_sem(chain->changed_sem);
 		chain->changed_sem = -1;
+	}
+	/* GPU performance round 1, M1: app_server paces a FIFO chain itself.
+	 * Only with the wake semaphore (the acquire then waits for whichever
+	 * image comes back) and only when app_server says yes; an older one
+	 * answers B_ERROR and the chain keeps its retrace wait. */
+	if (gFifoQueue && chain->wake_sem >= 0 && chain->changed_sem >= 0
+		&& info->presentMode == VK_PRESENT_MODE_FIFO_KHR) {
+		BPrivate::AppServerLink link;
+		link.StartMessage(AS_R5_SHARE_FIFO);
+		link.Attach<int32>(chain->view_token);
+		link.Attach<int32>(chain->share_id);
+		int32 fifoCode = B_ERROR;
+		if (link.FlushWithReply(fifoCode) == B_OK && fifoCode == B_OK)
+			chain->fifo_queue = true;
 	}
 	if (chain->wake_sem >= 0 && chain->changed_sem < 0) {
 		delete_sem(chain->wake_sem);

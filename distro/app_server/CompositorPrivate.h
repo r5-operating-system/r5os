@@ -687,6 +687,12 @@ struct Compositor::Share {
 	Image				images[kMaxShareImages];
 	int32				current;
 	int32				pending;
+	// GPU performance round 1, M1 (AS_R5_SHARE_FIFO): presents that came
+	// while an image was pending, oldest first. Each becomes pending in
+	// turn, one per compose frame; app_server holds them.
+	bool				fifo;
+	int32				queued[kMaxShareImages];
+	uint32				queuedCount;
 	// No more semaphores released, no more presents taken; freed by the
 	// compose thread at the start of its next frame.
 	bool				ended;

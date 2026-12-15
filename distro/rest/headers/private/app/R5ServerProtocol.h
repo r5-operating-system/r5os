@@ -29,7 +29,15 @@ enum {
 	// share. The value is 'r5Sw', written as a number: Mesa's build
 	// finds this header in its own include/ (build-radv.sh), not as a
 	// system header, and would warn on a multi-character constant.
-	AS_R5_SHARE_WAKE = 0x72355377
+	AS_R5_SHARE_WAKE = 0x72355377,
+	// GPU performance round 1, M1: once per shared FIFO swapchain, after
+	// AS_R5_SHARE_IMAGES, with a reply. Program -> app_server: int32 view
+	// token, int32 share id. From B_OK on, a present while an image is
+	// still pending waits in a queue instead of overtaking it, and the
+	// compose shows one image per frame in present order, so the program
+	// needs no retrace wait of its own (Wayland's FIFO is paced the same
+	// way). B_BAD_VALUE: no such share. 'r5Sf' as a number.
+	AS_R5_SHARE_FIFO = 0x72355366
 };
 
 
