@@ -31,6 +31,7 @@ The same load runs on A and B; call it "the load":
 - the G5 bench for 60 s;
 - m13-measure: drag, resize and scroll;
 - a Zink window (GLTeapot) for 10 s;
+- VulkanTeapot `--mailbox --seconds 10` and `--immediate --seconds 10` (no v-sync, #5552);
 - 60 s of idle desktop.
 
 | Start | Written by | radeon_hd settings | The owner does | Then |
@@ -40,7 +41,7 @@ The same load runs on A and B; call it "the load":
 | R2 | `boot-next` | `gpu_debug true`, `gpu_selftest true`, `gpu_hang_test 1`, `r5_perf1_boot R2`; `~/m10/next` 2 | wait for the self-test and the hang test, then `check` | `boot-next` |
 | R3 | `boot-next` | as R2 with `gpu_hang_test 2`; `~/m10/next` 3 | `check` | `boot-next` (a restart) |
 | E | `boot-next` | `gpu_debug true`, `gfx9_wc_gtt false`, `r5_perf1_boot E` | `r5_wc_gtt` in Terminal, then 60 s of desktop | `boot-next`, answer `y` to "power off?" |
-| F | power button | no file (every switch at its default) | `check`, then the hardware issues below | `read-stick-logs.py` |
+| F | power button | no file (every switch at its default) | `check`, then the hardware checks below | `read-stick-logs.py` |
 | bisect | `boot-next perf1 k1` (or `k3`, `k4`, `k5`, `k7`, `k12`) | A plus that one switch (`k5`: `gpu_retire_priority 20`) | the load | only when B regressed |
 
 What runs with no switch, on every start:
@@ -114,29 +115,48 @@ scratch 0xdeadbeef` and `fence landed` on E.
 
 FAIL: caps lock blinking after the restart or the power off, or `check` FAIL.
 
-## Hardware issues in the same starts
+## Hardware checks in the same starts
 
-All of these are on F, after `check`, unless the table says otherwise. No extra start.
+These are the checks for merged pull requests and open issues that this machine can show,
+in the starts above, with no extra start. Stick 67 (`generated/boot-5625u-67`, main
+`a3b366e6bd`, 15 Dec) already showed some of them, and those stay out:
+- the Skia desktop of #5485, through a 10-minute G7 run, with `r5-draw-compare` on B
+  as the drawing check here;
+- sound (the G3 tone played);
+- USB in and out (the DualSense was unplugged and plugged in again: `port 1: device
+  removed`, `new device connected`);
+- `acpi_video`, `wmi_hp` and `osd_server` starting.
 
-| Issue | Start | The owner does | Proof line or result |
+Stick 67 had no Wi-Fi link, no key press, no lid or charger event and no restart.
+
+| Check | Start | The owner does | Proof |
 |---|---|---|---|
-| #4547 write-combined GTT off | E | `r5_wc_gtt` in Terminal | See E above |
+| #5466 restart | R3 to E | answers `y` to `boot-next` | in the syslog before E: `shutdown: reboot requested by thread …`, `shutdown: syncing`, a `shutdown: hook N (…)` line per hook, `shutdown: resetting`; no `did not finish` line; no caps lock blinking; scratch and fence on E |
+| #5466 power off | E to F | answers `y` to "power off?" | before F: `shutdown: power off requested by thread …` … `shutdown: powering off`; the machine is off with no caps lock blinking; F starts with scratch and fence |
+| #4547 write-combined GTT off | E | `r5_wc_gtt` in Terminal | see E above |
+| #5552, #5547 frame time without v-sync | A and B, in the load | `VulkanTeapot --mailbox --seconds 10` and `--immediate --seconds 10` | the window title shows more than 120 fps (stick 67: mailbox held at 120); `app_server: shared overtaken back at once <n> after wait <n> …` with `at once` the largest; `r5 wsi: acquire waits … (no v-sync, wake any, 3 images)` with an average well under 16 ms; FIFO (`--window`) still 60 fps |
+| #5497 keys and the level on screen | F | brightness down and up, the microphone key, the keyboard light key, volume down, up and mute | each key shows the level at the bottom of the screen; the brightness and the keyboard light change; the level follows R5 and Dark mode. The keys log nothing, so this is what the owner sees |
+| #5460 charger and lid events | F | pull the charger, plug it back, close the lid for 5 s and open it | `acpi_ac: status 0`, then `acpi_ac: status 1`; after the lid the desktop still answers and a second charger pull still logs. The lid itself logs nothing |
+| #5459, #5475 USB mouse | F | plug in a USB mouse, move it, unplug it, plug it back | `usb hub …: port …: new device connected`, `device removed`, connected again; the pointer moves both times |
+| #5458, #5478 Wi-Fi | F | join the phone's hotspot in Settings › Network, open a page in WebPositive, start a large `wget`, turn the hotspot off, wait 1 min, turn it on | `/dev/net/mt7922wifi/0: link up`, an address from DHCP, the page loads; after the hotspot goes away `link down`, and `wget` ends with an error instead of hanging; after it comes back R5 joins again without retyping the password |
+| #5505, #5451, #5456 exFAT | F | on an exFAT USB stick: `cp -a` a folder of a few files (one over 100 MB) to it, unmount, mount, `cmp` each file with the original; then pull the stick while it is mounted | `cmp` prints nothing (the files are equal, not zeros); after the pull the stick can be unmounted, and there is no hang or KDL |
 | #5550 Bluetooth, step 7 | every start | nothing | `mediatek_setup: MT7961 ready in … ms with BT_RAM_CODE_MT7961_1…_hdr.bin (flavor …)`, no `low power setting`, `scan enable read back 0x2`, `page scan activity: interval …, window …`, no `the radio's firmware stopped` |
 | #5550 steps 1 to 3 | F | pair the DualSense in Settings › Bluetooth; Forget it and pair again; run the G4 Bluetooth round | `link key stored`, `br-edr hid ready`, `published joystick/bluetooth/0`, the second time with no `refused` line; `connect ok` with bus `05`; rumble felt |
 | #5550 step 4 | F | let a phone browse the laptop's Bluetooth services | the phone lists the services |
 | #5550 step 5 | F | Forget the DualSense while it is connected | `bluetooth_hid: device gone` right away |
 | #5550 step 6 | F | pair again, turn the controller off (PS button about 10 s), press PS again | after `link down`: `scan enable 0x2 (page scan on, 0)` and `scan enable read back 0x2`, then `connection request from a paired device`, `link key request (paired before)`, and the controller works |
-| #4535 BLE mouse (and #5550 LE) | F | pair a BLE mouse and move it | `bluetooth_server` pairing lines with no failure at the first link step; the pointer moves |
-| #4537 LE features | F (any start with Bluetooth on) | nothing | `bluetooth_server: hci0 le features 0x…: 2M …, coded …, extended adv …, periodic adv …, CIS central …, CIS peripheral …, ISO broadcaster …, synchronized receiver …` |
-| #4583 About R5 tab strip | F | open About R5 in R5 Modern Light, then in Dark; switch between What's new, Credits and Licenses | frosted glass behind the tabs, no white or grey bar, no ghosting (screenshots) |
-| #4775 touch screen | F | tap the screen five times, then drag a finger | no fix is on main, so this only records the controller: the `i2c_hid` lines and `publish device: … input/tablet/i2c/…`, and whether the pointer moves |
+| #5550 LE | F | pair a BLE mouse and move it | the pairing ends without a failure, and the pointer moves |
 
-Left out:
-- #4523 is closed.
-- #5450 needs the X1 touchpad. The reference machine's touchpad is noted only as working or not on each start.
-- #4665 (HDMI audio) has no code yet and needs a screen with speakers.
-- #5246 (lock hint) has no fix to check.
-- The Safe mode part of #4583 needs a start from the boot menu, which this stick doesn't have.
+Not on this stick:
+- #4537 and #4535 are closed and already shown.
+- #4775, #4583, #4665, #5246 and #4523 have no fix in this build, or are not hardware checks.
+- #5450 is the X1.
+- The QEMU-only steps of these pull requests are the lead's QEMU run.
+
+What the owner needs at the desk:
+- the DualSense, a phone with Bluetooth and a hotspot, a BLE mouse;
+- a USB mouse;
+- an exFAT USB stick. The folder to copy is made on the R5 disk first, with one file over 100 MB, so `cmp` has the original.
 
 ## Afterwards
 
