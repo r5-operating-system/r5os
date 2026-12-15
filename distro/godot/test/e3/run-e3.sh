@@ -31,6 +31,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 EDITOR="${EDITOR:-$HERE/../godot.r5.editor.x86_64}"
 TEMPLATE="${TEMPLATE:-$HERE/../godot.r5.template_debug.x86_64}"
 say() { echo "$1"; echo "$1" > /dev/dprintf; }
+say_lines() { while IFS= read -r line; do say "$line"; done <<<"$1"; }
 failed=0
 fail() { say "godot-e3: FAIL $1"; failed=1; }
 ok() { say "godot-e3: ok $1"; }
@@ -274,7 +275,7 @@ else
 fi
 
 if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-r5.hpkg")"; then
-	say "$out"
+	say_lines "$out"
 	check_package "$OUT/e3-r5.hpkg" r5
 	if [ -f "$HERE/e3-host.hpkg" ]; then
 		# The same project gives the same files (times aside).
@@ -288,16 +289,16 @@ if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-r5.hpkg")"; t
 	fi
 	install_and_run "$OUT/e3-r5.hpkg" r5 beside
 else
-	say "$out"
+	say_lines "$out"
 	fail "r5 export"
 fi
 
 if out="$(bash "$HERE/export-e3.sh" "$EDITOR" "$TEMPLATE" "$OUT/e3-embed.hpkg" embed)"; then
-	say "$out"
+	say_lines "$out"
 	check_package "$OUT/e3-embed.hpkg" embed
 	install_and_run "$OUT/e3-embed.hpkg" embed embedded
 else
-	say "$out"
+	say_lines "$out"
 	fail "embed export"
 fi
 

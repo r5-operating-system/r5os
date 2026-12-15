@@ -25,12 +25,21 @@ rm -f "$OUT"
 
 LOG="$OUT.log"
 "$EDITOR" --headless --path "$WORK" --import >"$LOG" 2>&1
+import_status=$?
+echo "--- import exit $import_status; export:" >>"$LOG"
 "$EDITOR" --headless --path "$WORK" --export-debug "R5" "$OUT" >>"$LOG" 2>&1
 status=$?
-rm -rf "$WORK"
+echo "--- export exit $status" >>"$LOG"
 if [ "$status" != 0 ] || [ ! -s "$OUT" ]; then
-	echo "godot-e3: export FAIL exit $status, log $LOG"
-	grep -iE "error|fail" "$LOG" | head -10
+	echo "godot-e3: export FAIL exit $status (import exit $import_status), log $LOG"
+	tail -30 "$LOG" | sed 's/^/godot-e3: export log: /'
+	# What else was going on: other Godot programs (a game still running,
+	# an editor left over), free memory, the project copy and its cache.
+	ps 2>/dev/null | grep -iE "godot|E3 Game" | grep -v grep | sed 's/^/godot-e3: export ps: /'
+	{ sysinfo -mem 2>/dev/null || free 2>/dev/null; } | head -6 | sed 's/^/godot-e3: export memory: /'
+	ls -la "$WORK" "$WORK/.godot" 2>&1 | head -20 | sed 's/^/godot-e3: export work: /'
+	rm -rf "$WORK"
 	exit 1
 fi
+rm -rf "$WORK"
 echo "godot-e3: export ok $OUT $(wc -c <"$OUT") bytes embed $EMBED"
