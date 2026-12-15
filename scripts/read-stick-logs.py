@@ -350,13 +350,14 @@ def copy_m10(bfs, dest):
     account's in its own home (check-user). The M11 stick uses ~/m11,
     the M12 stick ~/m12, the M13 stick ~/m13 and the compare images in
     ~/draw-compare, the Wi-Fi stick ~/wifi-stick, the IOMMU stick
-    ~/iommu-stick. Since the home layout of 9 Dec 2026 every home,
+    ~/iommu-stick, Godot's step G7 ~/godot-g7. Since the home layout of 9 Dec 2026 every home,
     the administrator's too, is in /boot/home/users; a stick from before
     has the administrator's in /boot/home. Both land in the same folder:
     check-user writes in ~/<stick>/user-<account>, so nothing collides."""
     users = bfs.walk("home/users")
     for stick in ("m10", "m11", "m12", "m13", "m13f", "cs35l41", "round2", "round3",
-                  "draw-compare", "wifi-stick", "iommu-stick", "Documents"):
+                  "draw-compare", "wifi-stick", "iommu-stick", "Documents",
+                  "godot-g7"):
         total = copy_tree(bfs, "home/%s" % stick, dest / stick)
         if users is not None and (bfs.mode(users) & 0o170000) == 0o040000:
             for name, _block in bfs.list_dir(users):

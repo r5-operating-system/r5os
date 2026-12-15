@@ -9,12 +9,46 @@
 #   OUT    where frames and logs go (default: $TMPDIR/godot-g1)
 #   GODOT_ARGS  more arguments for the windowed runs, e.g. the OpenGL renderer
 #          (step G5: --rendering-method gl_compatibility --rendering-driver opengl3)
+#   LIMIT  seconds one Godot run may take before it is stopped (default 120);
+#          a stopped run prints "godot-g1: <run> timeout FAIL"
 # The frames (g1_2d*.png, g1_3d*.png) stay in OUT for a look by eye.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GODOT="${GODOT:-$HERE/../godot.r5.template_debug.x86_64}"
 OUT="${OUT:-${TMPDIR:-/tmp}/godot-g1}"
 GODOT_ARGS="${GODOT_ARGS:-}"
+LIMIT="${LIMIT:-120}"
 say() { echo "$1"; echo "$1" > /dev/dprintf; }
+# stop <pid>: TERM, then KILL when it is still there 5 seconds later.
+stop() {
+	kill "$1" 2>/dev/null
+	n=0
+	while [ $n -lt 5 ] && kill -0 "$1" 2>/dev/null; do
+		sleep 1
+		n=$((n + 1))
+	done
+	kill -9 "$1" 2>/dev/null
+}
+# limited <run> <command...>: runs the command for at most LIMIT seconds.
+# A watchdog stops it after that and leaves a mark, so the timeout is told
+# apart from an ordinary exit code.
+limited() {
+	mark="$OUT/timeout-$1"
+	shift
+	rm -f "$mark"
+	"$@" &
+	pid=$!
+	( sleep "$LIMIT"; touch "$mark"; stop "$pid" ) &
+	dog=$!
+	wait "$pid"
+	code=$?
+	kill "$dog" 2>/dev/null
+	return $code
+}
+timed_out() {
+	if [ -f "$OUT/timeout-$1" ]; then
+		say "godot-g1: $1 timeout FAIL after $LIMIT s"
+	fi
+}
 pass() {
 	# The godot-g1 lines of a log, to the screen and the serial log.
 	grep "godot-g1:" "$1" | while IFS= read -r line; do
@@ -34,11 +68,12 @@ say "godot-g1: version $("$GODOT" --headless --version 2>&1 | tail -1)"
 for kind in 2d 3d; do
 	points=""
 	[ "$kind" = 3d ] && points="--points $OUT/g1_3d.json"
-	"$GODOT" $GODOT_ARGS --path "$HERE" --script "res://g1_$kind.gd" \
+	limited "$kind" "$GODOT" $GODOT_ARGS --path "$HERE" --script "res://g1_$kind.gd" \
 		--write-movie "$OUT/g1_$kind.png" --fixed-fps 30 --quit-after 30 \
 		-- $points >"$OUT/$kind.log" 2>&1
 	code=$?
 	pass "$OUT/$kind.log"
+	timed_out "$kind"
 	say "godot-g1: $kind exit $code frames $(ls "$OUT"/g1_"$kind"[0-9]*.png 2>/dev/null | wc -l)"
 	frame="$(last_frame "g1_$kind")"
 	if [ -z "$frame" ]; then
@@ -46,11 +81,12 @@ for kind in 2d 3d; do
 		continue
 	fi
 	if [ "$kind" = 3d ]; then
-		"$GODOT" --headless --path "$HERE" --script res://g1_check.gd -- 3d "$frame" "$OUT/g1_3d.json" >"$OUT/check-$kind.log" 2>&1
+		limited "check-$kind" "$GODOT" --headless --path "$HERE" --script res://g1_check.gd -- 3d "$frame" "$OUT/g1_3d.json" >"$OUT/check-$kind.log" 2>&1
 	else
-		"$GODOT" --headless --path "$HERE" --script res://g1_check.gd -- 2d "$frame" >"$OUT/check-$kind.log" 2>&1
+		limited "check-$kind" "$GODOT" --headless --path "$HERE" --script res://g1_check.gd -- 2d "$frame" >"$OUT/check-$kind.log" 2>&1
 	fi
 	pass "$OUT/check-$kind.log"
+	timed_out "check-$kind"
 done
 
 # 2. The window: the game's own calls first, then from outside with hey,
@@ -80,7 +116,20 @@ sleep 2
 say "godot-g1: hey workspace 2 and back"
 # Quit from outside: the same request as the close button.
 hey "$team" quit >/dev/null 2>&1
+# The quit must end the program within 30 seconds; otherwise it is stopped.
+n=0
+while [ $n -lt 30 ] && kill -0 "$team" 2>/dev/null; do
+	sleep 1
+	n=$((n + 1))
+done
+if kill -0 "$team" 2>/dev/null; then
+	stop "$team"
+	touch "$OUT/timeout-window"
+fi
 wait "$team"
 code=$?
 pass "$OUT/window.log"
+if [ -f "$OUT/timeout-window" ]; then
+	say "godot-g1: window timeout FAIL, still running 30 s after the quit"
+fi
 say "godot-g1: window exit $code"
