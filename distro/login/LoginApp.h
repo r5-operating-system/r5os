@@ -8,6 +8,12 @@
 
 #include <Application.h>
 #include <List.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Locker.h>
+#include <Message.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -91,6 +97,23 @@ private:
 // SPDX-License-Identifier: MIT
 	status_t		_LaunchSessionAppGetTeamFor(const char* login,
 						const char* program, team_id* _outTeam);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Issue #5530: the desktop environment of a session, read once per
+	// sign-in as the person (r5-desktop --print-env) and handed to every
+	// later r5-desktop call of that person (--env-fd).
+	void			_LoadSessionEnvironment(const char* login, uid_t uid);
+	void			_ForgetSessionEnvironment(uid_t uid);
+	int				_SessionEnvironmentPipe(const char* login,
+						bool& recorded);
+	BLocker			fSessionEnvironmentLock;
+	BMessage		fSessionEnvironments;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 	void			_StartAndUnlockKeyStore(const char* login,
 						const char* password);
 	void			_StopKeyStoreOfUid(uid_t uid);
