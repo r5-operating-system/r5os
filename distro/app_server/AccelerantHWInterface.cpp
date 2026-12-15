@@ -1076,6 +1076,17 @@ AccelerantHWInterface::GetMonitorInfo(monitor_info* info)
 sem_id
 AccelerantHWInterface::RetraceSemaphore()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU performance round 1, C3: WaitForRetrace() asks every frame; once
+	// the semaphore is known it is read without the write lock, which
+	// MoveCursorTo() and the readers would otherwise wait for.
+	sem_id known = atomic_get(&fRetraceSemaphore);
+	if (known != -1)
+		return known;
+	// SPDX-SnippetEnd
+
 	AutoWriteLocker _(this);
 
 	if (fRetraceSemaphore != -1)
@@ -1084,12 +1095,18 @@ AccelerantHWInterface::RetraceSemaphore()
 	accelerant_retrace_semaphore AccelerantRetraceSemaphore =
 		(accelerant_retrace_semaphore)fAccelerantHook(
 			B_ACCELERANT_RETRACE_SEMAPHORE, NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sem_id semaphore;
 	if (!AccelerantRetraceSemaphore)
-		fRetraceSemaphore = B_UNSUPPORTED;
+		semaphore = B_UNSUPPORTED;
 	else
-		fRetraceSemaphore = AccelerantRetraceSemaphore();
+		semaphore = AccelerantRetraceSemaphore();
+	atomic_set(&fRetraceSemaphore, semaphore);
 
-	return fRetraceSemaphore;
+	return semaphore;
+	// SPDX-SnippetEnd
 }
 
 

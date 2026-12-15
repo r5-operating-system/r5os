@@ -918,6 +918,10 @@ static sem_id sRetraceSem = -1;
 static thread_id sRetraceThread = -1;
 static uint32 sRetraceConnector;
 static bigtime_t sRetraceFallback = 16667;
+// GPU performance round 1, I4: with gpu_debug, how late the wake comes after
+// the blank starts and how often the thread runs per frame, every 10 s. It
+// decides whether the display interrupt is worth its own design.
+static bool sRetraceStats = false;
 
 
 static void
@@ -934,6 +938,12 @@ retrace_thread(void*)
 {
 	bigtime_t lastWake = 0;
 	bool reported = false;
+	bigtime_t statSince = system_time();
+	uint32 statFrames = 0;
+	uint32 statLoops = 0;
+	uint32 statMissed = 0;
+	bigtime_t statLate = 0;
+	bigtime_t statLateMax = 0;
 	while (true) {
 		r5_display_scanout where;
 		pthread_mutex_lock(&sOutputLock);
@@ -968,10 +978,36 @@ retrace_thread(void*)
 			: line >= where.vBlankStart && line < where.vBlankEnd;
 		// Once per blank. A wake that came too late for the blank still
 		// counts once a frame has passed, so no refresh is left out.
+		statLoops++;
 		if ((inBlank && now - lastWake > frameUs / 2)
 			|| now - lastWake > frameUs + frameUs / 4) {
 			lastWake = now;
 			retrace_wake_waiters();
+			if (sRetraceStats) {
+				// lines already scanned in the blank, as time
+				uint32 into = inBlank
+					? (line + where.vTotal - where.vBlankStart) % where.vTotal
+					: 0;
+				bigtime_t late = inBlank ? (bigtime_t)(into * lineUs) : frameUs;
+				statFrames++;
+				statLate += late;
+				if (late > statLateMax)
+					statLateMax = late;
+				if (!inBlank)
+					statMissed++;
+			}
+		}
+		if (sRetraceStats && now - statSince >= 10000000) {
+			if (statFrames > 0) {
+				report("retrace: 10 s frames %" B_PRIu32 " loops/frame %"
+					B_PRIu32 ".%" B_PRIu32 " late us avg %" B_PRId64 " max %"
+					B_PRId64 " by clock %" B_PRIu32, statFrames,
+					statLoops / statFrames, (statLoops * 10 / statFrames) % 10,
+					statLate / statFrames, statLateMax, statMissed);
+			}
+			statSince = now;
+			statFrames = statLoops = statMissed = 0;
+			statLate = statLateMax = 0;
 		}
 		uint32 lines = (where.vBlankStart + where.vTotal - line)
 			% where.vTotal;
@@ -1003,6 +1039,8 @@ retrace_start(const r5_display_output* shown, uint32 count)
 	if (settings != NULL) {
 		wanted = get_driver_boolean_parameter(settings, "display_retrace",
 			true, true);
+		sRetraceStats = get_driver_boolean_parameter(settings, "gpu_debug",
+			false, true);
 		unload_driver_settings(settings);
 	}
 	if (!wanted || count == 0) {

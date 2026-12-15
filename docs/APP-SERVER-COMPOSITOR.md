@@ -153,7 +153,7 @@ Paper only: nothing below is built yet. It works decision 15 of the brief out, a
 ### What the source has today
 
 - **Kernel** (`distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/`): `R5_GPU_BO_EXPORT` (`+ 17`) and `R5_GPU_BO_IMPORT` (`+ 18`) return `B_UNSUPPORTED` (`r5_gpu_core.cpp`, before the GPU lock). There is no structure for them in `r5_gpu.h`. A buffer is one slot in the global table `sBo[kMaxBo]`; `kMaxBo` and the per-file `kMaxClientBo` are both 256 (`r5_gpu_internal.h`), so one program can take every slot. The handle is the slot number plus one. A slot has exactly one `owner` (the open file), one user area (`area`, `mapTeam`) and the memory itself (`kernelArea`, `vramOffset`). `gpu_bo_get` refuses a handle of another file. A file that closes while its GPU work runs **parks** its buffers (`parked`, `parkSequence`), and the retire thread frees them after that fence (`gpu_release_parked`). There is no reference count. `borrowed` marks the framebuffer from `R5_GPU_SCANOUT_BO`: release unmaps it and does not free it.
-- **Submits:** the kernel gets no buffer list (`r5_translate.c` skips `AMDGPU_CHUNK_ID_BO_HANDLES`); a submit is IBs, waits and signals, and sets `client->lastSequence`, a number on the one GFX ring. `FENCE_WAIT` takes any sequence and a timeout (`gpu_fence_wait`), so timeout 0 asks without waiting.
+- **Submits:** the kernel gets no buffer list (`r5_translate.c` skips `AMDGPU_CHUNK_ID_BO_HANDLES`); a submit is IBs, waits and signals, and sets `client->lastSequence`, a number on the one GFX ring (since interface 2, 15 Dec 2026, a scheduler number of the device; `docs/GPU-ARCHITECTURE.md`, "Work queue"). `FENCE_WAIT` takes any sequence and a timeout (`gpu_fence_wait`), so timeout 0 asks without waiting.
 - **The app_server check:** `gpu_caller_is_app_server()` compares the path that `load_image` stored in `team_info.args` with `/system/servers/app_server` and `/boot/system/servers/app_server`. `R5_GPU_SCANOUT_BO` uses it.
 - **Areas:** a GTT buffer is a kernel area (`create_area`, deliberately not `B_CLONEABLE_AREA`) plus a clone into the one team that maps it (`vm_clone_area`, `BO_MAP`). Areas are used for the CPU mapping, but no other team can clone one. Sharing does not go through areas.
 - **Randomness in the Haiku kernel:** `secure_random_value()` (`src/system/kernel/util/Random.cpp`) is a hash of a counter, the time, the thread, the CPU and the last values. The random bus manager (`src/add-ons/kernel/bus_managers/random/driver.cpp`) offers other kernel code only `queue_randomness` (module `bus_managers/random/controller/driver_v1`, used by the `ccp` and `virtio_rng` drivers to put entropy in); reading is only through `/dev/random` and the user-only `RANDOM_GET_ENTROPY` generic syscall. The design below does not need it.
@@ -216,7 +216,7 @@ typedef struct {
 	uint32_t	version;
 	uint32_t	handle;		/* in: the caller's own handle */
 	uint32_t	op;		/* in: SET or GET */
-	uint64_t	sequence;	/* out: the ring number recorded */
+	uint64_t	sequence;	/* out: the scheduler number recorded */
 } r5_gpu_bo_mark;
 ```
 

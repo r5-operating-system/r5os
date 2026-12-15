@@ -2334,8 +2334,12 @@ r5_gfx9_vm_map(r5_vm* vm, uint64 va, uint64 pte)
 		return true;
 	}
 	asm volatile("sfence" ::: "memory");
-	/* A cleared PTE is an unmap. The next user job flushes that. */
-	r5_gfx9_vmid1_touch();
+	/* A cleared PTE is an unmap. The next user job flushes that. With
+	 * gfx9_flush_on_change a file's own tree is not counted here: its
+	 * tlbSeq changed, so r5_vmid_reserve asks for that VMID's flush
+	 * (GPU performance round 1, K3). The shared tree still is. */
+	if (!r5_gfx9_flush_on_change() || vm == &sVm)
+		r5_gfx9_vmid1_touch();
 	return true;
 }
 
