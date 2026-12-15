@@ -207,6 +207,12 @@ fi
 if ! grep -q "the one rule of r5_gpu_node.h" "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
 	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-egl-render-node.patch"
 fi
+# GPU performance round 1, M2: Zink presents without a reply and with one
+# flush per frame (gpu_zink_async), and a zero-copy share that stopped is
+# tried again. Needs the patch above.
+if ! grep -q 'gpu_zink_async' "$MESA/src/egl/drivers/haiku/egl_haiku.cpp"; then
+	patch -p1 -d "$MESA" < "$ROOT/distro/mesa/patches/haiku-zink-async.patch"
+fi
 
 cd "$MESA"
 # meson keeps the machine files it read when build-radv was made, and
