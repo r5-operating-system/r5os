@@ -296,7 +296,6 @@ ensure_user_non_packaged(const struct passwd* pwd)
 // them. Tracker and Deskbar pass their own environment on to every program
 // they start (BRoster::Launch() uses environ), so a program started from
 // them had no PATH, and execvp() of a bare name failed.
-//
 // The script is read the way launch_daemon reads it
 // (BaseJob::_GetSourceFileEnvironment()), after the uid drop: HOME is the
 // person's, finddir gives the person's folders, and the person's own
@@ -306,13 +305,11 @@ ensure_user_non_packaged(const struct passwd* pwd)
 // session ("--env-fd <fd>"). The list is set only after the uid drop: it
 // holds the person's LIBRARY_PATH and ADDON_PATH, which must never reach
 // this helper while it is still root.
-//
 // The script runs in its own process group with no input and has
 // kEnvironmentTimeout in all: a person's UserSetupEnvironment that loops,
 // waits, or leaves a program behind that holds the pipe, must not hold up
 // Login, which waits for this helper. After the time the group is killed
 // and the program starts with PATH=/bin.
-//
 // This runs as the person, so r5_session_log() (root only) writes nothing;
 // these lines go to the syslog.
 static const char* kSetupEnvironment = "/system/boot/SetupEnvironment";

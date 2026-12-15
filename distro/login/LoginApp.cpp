@@ -40,7 +40,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include <Autolock.h>
+#include <AutoLocker.h>
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -1200,18 +1200,10 @@ LoginApp::TryLogin(BMessage* message)
 					status = add_signed_in_session(login);
 					wroteSession = (status == B_OK);
 				}
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 				// Issue #5530: once per sign-in, before the first program
 				// of the session (the keystore server).
 				if (status == B_OK)
 					_LoadSessionEnvironment(login, targetUid);
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
 				if (status == B_OK) {
 					r5_session_log("sign-in %s (uid %d)", login,
 						(int)targetUid);
@@ -1749,7 +1741,7 @@ session_environment_key(uid_t uid)
 void
 LoginApp::_ForgetSessionEnvironment(uid_t uid)
 {
-	BAutolock locker(fSessionEnvironmentLock);
+	AutoLocker<BLocker> locker(fSessionEnvironmentLock);
 	fSessionEnvironments.RemoveName(session_environment_key(uid).String());
 }
 
@@ -1820,7 +1812,7 @@ LoginApp::_LoadSessionEnvironment(const char* login, uid_t uid)
 	bool usable = result == B_OK && !tooLarge && size > 0
 		&& list[size - 1] == '\0';
 	if (usable) {
-		BAutolock locker(fSessionEnvironmentLock);
+		AutoLocker<BLocker> locker(fSessionEnvironmentLock);
 		fSessionEnvironments.AddData(session_environment_key(uid).String(),
 			B_RAW_TYPE, list, size);
 	}
@@ -1844,7 +1836,7 @@ LoginApp::_SessionEnvironmentPipe(const char* login)
 	if (pwd == NULL)
 		return -1;
 
-	BAutolock locker(fSessionEnvironmentLock);
+	AutoLocker<BLocker> locker(fSessionEnvironmentLock);
 	const void* data;
 	ssize_t size;
 	if (fSessionEnvironments.FindData(session_environment_key(pwd->pw_uid)
@@ -1883,7 +1875,12 @@ LoginApp::_LaunchSessionAppFor(const char* login, const char* program,
 	const char* argument, const char* argument2, const char* argument3,
 	const char* argument4)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Issue #5530: two more for --env-fd.
 	const char* args[12];
+// SPDX-SnippetEnd
 	int32 count = 0;
 	args[count++] = "/system/apps/r5-desktop";
 	if (login != NULL && login[0] != '\0') {
