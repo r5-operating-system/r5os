@@ -123,15 +123,15 @@ What stays with `radeon_hd` on purpose: the `multi_screen` keys (where the Displ
 
 ### Versioning
 
-- `R5_GPU_API_MAJOR` and `R5_GPU_API_MINOR`, plus a capability bit field.
+- `R5_GPU_API_MAJOR` and `R5_GPU_API_MINOR`, plus a capability bit field. The two numbers are information (`r5gpuinfo` and the self-test print them); no caller refuses a driver because of them.
 - `R5_GPU_GET_INFO` is call 0 and never changes.
-- Additive only, as with LibR5 in `AGENTS.md`:
+- Until the first release candidate (alpha, beta, then RC; the owner's choice, 15 Dec 2026) a call changes whenever that is the right fix. Every caller in this repository changes in the same pull request, and this document says what changed. The kernel, app_server and the R5 DRM library ship together, so there is no version check and no path for an older kernel or library.
+- From the first release candidate on, additive only, as with LibR5 in `AGENTS.md`:
   - a new call or field is added at the end;
   - a call that has shipped does not change;
   - a new struct size goes along in a `size` field, so old callers keep working.
-- A breaking change raises `MAJOR`. The library refuses a `MAJOR` it does not know. RADV then reports no device, and Vulkan falls back to Lavapipe.
-- **Interface 2.0** (15 Dec 2026, the owner's choice before R5 1.0; design `docs/design/GPU-SUBMIT-QUEUE.md`): every sequence number a program sees is a **scheduler number** instead of a ring number (below, "Work queue"). That changes what `CS_SUBMIT`, `FENCE_WAIT`, syncobj points, sync files, `BO_PRESENT_MARK` and the fence page's `retired` mean, so `MAJOR` went to 2. `r5_gpu_cs` and `r5_gpu_fence` carry struct version 2 (`R5_GPU_SEQUENCE_VERSION`); the kernel refuses version 1 with `B_MISMATCHED_VALUES` and one log line per file (`r5 gpu: CS_SUBMIT version 1 from an older R5 DRM library refused`). The R5 DRM library (`2.4.134-5`) reads `api_major` in `GET_INFO`: a driver of another major is not listed as a device and every call on its file fails with `ENODEV` (`r5 libdrm: the GPU driver speaks interface <n>, this library 2; the GPU is not used`). app_server's GPU copy and compositor check it too and stay on the CPU path. Every caller in this repository changed in the same pull request.
-- **Interface 2.1** (15 Dec 2026): `SCANOUT_BO` has one struct with `which` and `display_offset`, for page flip and a scanout buffer per screen (below, "Scanout buffers and page flip"). The old struct is gone, with no fallback: the owner chose the clean change before R5 1.0, as for 2.0. Its only caller, app_server, ships in the same image and refuses a driver below 2.1 at open.
+- **Interface 2.0** (15 Dec 2026, the owner's choice before R5 1.0; design `docs/design/GPU-SUBMIT-QUEUE.md`): every sequence number a program sees is a **scheduler number** instead of a ring number (below, "Work queue"). That changes what `CS_SUBMIT`, `FENCE_WAIT`, syncobj points, sync files, `BO_PRESENT_MARK` and the fence page's `retired` mean, so `MAJOR` went to 2. `r5_gpu_cs` and `r5_gpu_fence` carry struct version 2 (`R5_GPU_SEQUENCE_VERSION`); the kernel refuses version 1 with `B_MISMATCHED_VALUES` and one log line per file (`r5 gpu: CS_SUBMIT version 1 from an older R5 DRM library refused`). Every caller in this repository changed in the same pull request. (The R5 DRM library `2.4.134-5` and app_server refused a driver of another major at first; that check went with the owner's choice of 15 Dec 2026 above.)
+- **`SCANOUT_BO`, one struct** (15 Dec 2026): the struct has `which` and `display_offset`, for page flip and a scanout buffer per screen (below, "Scanout buffers and page flip"). The old struct is gone. The version numbers stay 2.0.
 
 ### Calls in version 1
 
@@ -225,18 +225,18 @@ What the block holds, and who writes it:
 
 The library also no longer prints a syncobj wait that timed out (`ETIME`) unless `gpu_trace` is set: a poll is an answer, not a failure, and the print was a write to stderr per poll.
 
-### Scanout buffers and page flip (`SCANOUT_BO`, API 2.1, 15 Dec 2026)
+### Scanout buffers and page flip (`SCANOUT_BO`, 15 Dec 2026)
 
 GPU performance round 1, findings A2 and A3. Before this, app_server had one scanout buffer per screen. The compositor copied each frame into the buffer the display was reading, so a frame could show half old and half new (A2). With a second screen the Vulkan copy went off entirely, and the CPU copied the desktop to every screen (A3).
 
-**What changed in the interface.** `R5_GPU_SCANOUT_BO` (`+ 31`) keeps its number and gets one new struct, `r5_gpu_scanout`, with `version` `R5_GPU_SCANOUT_VERSION` (2) and the new fields `which`, `display_offset` and `flags`. The struct of 2.0 is gone. `R5_GPU_API_MINOR` goes from 0 to 1, the major stays 2 (the work queue's major, above). The caller check is unchanged: only app_server.
+**What changed in the interface.** `R5_GPU_SCANOUT_BO` (`+ 31`) keeps its number and gets one new struct, `r5_gpu_scanout`, with the new fields `which`, `display_offset` and `flags` and no `version` field. The old struct is gone, and the interface numbers stay 2.0 (Versioning, above). The caller check is unchanged: only app_server.
 
 - `which = R5_GPU_SCANOUT_MAIN` is the buffer the call always returned, the boot frame buffer on screen, now also with its `display_offset`.
 - `which = R5_GPU_SCANOUT_NEW` makes a new VRAM buffer of the caller's width, height and pitch. It is made the way `BO_CREATE` makes VRAM: cleared, owned by the calling file, counted in the file's VRAM and freed with `BO_FREE`. The pitch is at least `width * 4` and a multiple of 256 bytes (64 pixels of linear rows). The buffer is at most 64 MiB. Out: the handle, a GPU address in context 1 (as for `MAIN`), the size, and `display_offset`, the VRAM offset the display engine reads.
 
 The kernel only hands out the buffer. Putting it on screen is the accelerant's job, because Display Core runs in the accelerant (`docs/DISPLAY-CORE.md`). On a GPU without VRAM (Intel today) `NEW` is refused, and app_server keeps one buffer.
 
-**Version check.** Before R5 1.0 the kernel and app_server always ship in the same image, so there is no path for an older kernel (the owner's choice, 15 Dec 2026, as for 2.0). app_server's GPU copy and compositor refuse a driver of another major or below 2.1 at open, and stay on the CPU path. The kernel refuses another struct version with `B_MISMATCHED_VALUES` (`r5 gpu: SCANOUT_BO version <n> refused`), and a struct of another size with `B_BAD_VALUE`. Nothing in the R5 DRM library changes: it never calls `SCANOUT_BO`. One buffer stays where it is real: with the switches off, on the software path, or when the kernel refuses a new buffer for its size, its pitch or a full VRAM (`scanout buffer … refused`, once).
+**No version check.** The kernel and app_server ship in the same image, so there is no path for an older kernel (Versioning, above). The kernel answers `B_BAD_VALUE` when the call's length is shorter than the struct, which keeps the copy-in inside the caller's memory, and when `size` is not `sizeof(r5_gpu_scanout)`, the layout check every call shares in `gpu_copy_in()`. The R5 DRM library never calls `SCANOUT_BO`. One buffer stays where it is real: with the switches off, on the software path, or when the kernel refuses a new buffer for its size, its pitch or a full VRAM (`scanout buffer … refused`, once).
 
 **The accelerant hooks** (`r5_display_outputs.h`): `R5_DISPLAY_FLIP` shows a buffer, given by its `display_offset`, on a screen from its next vertical blank on. `R5_DISPLAY_FLIP_OWN` puts the screen's own buffer back. `R5_DISPLAY_FLIP_PENDING` says whether the display still reads the old buffer. Screen `R5_DISPLAY_MAIN_SCREEN` is the main screen; any other number is a further output. A flip changes only the address: the buffer has the width, height and pitch of the screen's own buffer, or the hook answers `B_BAD_VALUE`. A mode change of the screen puts its own buffer back. A commit for another screen (hot plug) keeps the flipped one. libr5display gets `r5_display_flip_pending()` with an engine entry at the end of `r5_display_engine` (private, `docs/DISPLAY-CORE.md`).
 

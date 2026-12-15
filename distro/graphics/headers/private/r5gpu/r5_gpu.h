@@ -4,9 +4,11 @@
  *
  * R5 GPU interface, version 2.0. The calls are vendor-neutral.
  * AMD data lives only in the vendor block and in the command stream.
- * A new call is added at the end. Before R5 1.0 a call may change, with a
- * new major version that the kernel and the R5 DRM library check
- * (docs/GPU-ARCHITECTURE.md); from 1.0 on, a shipped call does not change.
+ * A new call is added at the end. Until the first release candidate a
+ * call changes whenever that is the right fix, together with every caller
+ * in this repository (docs/GPU-ARCHITECTURE.md); from then on, a shipped
+ * call does not change. api_major and api_minor in GET_INFO are
+ * information: no caller refuses a driver because of them.
  */
 
 #ifndef R5_GPU_H
@@ -19,16 +21,11 @@
  * sees (CS_SUBMIT, FENCE_WAIT, syncobj points, sync files, BO marks, the
  * fence page) is a scheduler number, no longer a ring number. r5_gpu_cs
  * and r5_gpu_fence carry version 2; the kernel refuses version 1 with
- * B_MISMATCHED_VALUES. A library that reads another api_major in GET_INFO does
- * not use the device. */
+ * B_MISMATCHED_VALUES. */
 #define R5_GPU_API_MAJOR 2u
 /* 0: the calls of 1.1 (GET_SENSORS, GET_ACTIVITY, GET_CLIENTS). A reader
- * still tries those and treats an error as "not there".
- * 1: SCANOUT_BO has one struct with which and display_offset (struct
- * version R5_GPU_SCANOUT_VERSION, 15 Dec 2026, page flip and one scanout
- * buffer per screen). Its only caller is app_server, which ships with the
- * kernel and refuses a driver older than this minor at open. */
-#define R5_GPU_API_MINOR 1u
+ * still tries those and treats an error as "not there". */
+#define R5_GPU_API_MINOR 0u
 /* The struct version of r5_gpu_cs and r5_gpu_fence since API 2. */
 #define R5_GPU_SEQUENCE_VERSION 2u
 
@@ -582,10 +579,9 @@ typedef struct {
 /* R5_GPU_SCANOUT_BO: a buffer the display can show, mapped read and write
  * into the caller's context 1. The kernel allows the call only when the
  * calling team's executable, from the team info, is app_server. Anyone
- * else gets B_NOT_ALLOWED. version is R5_GPU_SCANOUT_VERSION; the kernel
- * refuses another version with B_MISMATCHED_VALUES (API 2.1, 15 Dec 2026:
- * one struct for the picture on screen and a new buffer; app_server and
- * the kernel ship together). which picks the buffer:
+ * else gets B_NOT_ALLOWED. One struct for the picture on screen and a new
+ * buffer (15 Dec 2026, page flip and one scanout buffer per screen); size
+ * is sizeof(r5_gpu_scanout). which picks the buffer:
  *
  * R5_GPU_SCANOUT_MAIN: the picture on screen, the frame buffer the driver
  * already shows, borrowed. width, height, bytes_per_row and format are
@@ -603,25 +599,22 @@ typedef struct {
  * buffer; showing it (a page flip at the next vertical blank) is the
  * accelerant's. A buffer that is on screen must be replaced on screen
  * before BO_FREE. flags is 0. */
-#define R5_GPU_SCANOUT_VERSION 2u
 #define R5_GPU_SCANOUT_MAIN 0u
 #define R5_GPU_SCANOUT_NEW 1u
 #define R5_GPU_SCANOUT_PITCH_ALIGN 256u	/* 64 pixels of linear rows */
 #define R5_GPU_SCANOUT_MAX_BYTES (64u * 1024u * 1024u)
 typedef struct {
 	uint32_t	size;
-	uint32_t	version;	/* R5_GPU_SCANOUT_VERSION */
 	uint32_t	which;		/* in: R5_GPU_SCANOUT_MAIN or _NEW */
 	uint32_t	handle;		/* out */
 	uint32_t	width;		/* in (NEW) or out (MAIN) */
 	uint32_t	height;
 	uint32_t	bytes_per_row;
 	uint32_t	format;		/* B_RGB32 */
+	uint32_t	flags;		/* in: 0 */
 	uint64_t	gpu_va;		/* out */
 	uint64_t	bytes;		/* out */
 	uint64_t	display_offset;	/* out */
-	uint32_t	flags;		/* in: 0 */
-	uint32_t	_pad;
 } r5_gpu_scanout;
 
 /* M11 step 3b: sharing a buffer with app_server (docs/APP-SERVER-

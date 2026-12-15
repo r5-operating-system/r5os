@@ -4701,11 +4701,6 @@ gpu_scanout(gpu_client* client, void* buffer, size_t length)
 	status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
 	if (status != B_OK)
 		return status;
-	if (in.version != R5_GPU_SCANOUT_VERSION) {
-		dprintf("r5 gpu: SCANOUT_BO version %lu refused (this driver %u)\n",
-			(unsigned long)in.version, R5_GPU_SCANOUT_VERSION);
-		return B_MISMATCHED_VALUES;
-	}
 	if (in.flags != 0
 		|| (in.which != R5_GPU_SCANOUT_MAIN && in.which != R5_GPU_SCANOUT_NEW))
 		return B_BAD_VALUE;

@@ -239,13 +239,6 @@ gpu_available(uint64* _gttBytes, const char** _reason)
 		*_reason = "no gpu info";
 		return false;
 	}
-	/* K14: the share marks and fence waits use the scheduler numbers of
-	 * interface 2. SCANOUT_BO has its one struct since 2.1. */
-	if (info.api_major != R5_GPU_API_MAJOR
-		|| info.api_minor < R5_GPU_API_MINOR) {
-		*_reason = "gpu interface version";
-		return false;
-	}
 	if ((info.capabilities & R5_GPU_CAP_AVAILABLE) == 0
 		&& ((info.capabilities & R5_GPU_CAP_RENDER) == 0
 			|| !GPUNode::NamedTrue("gpu_compositor"))) {
