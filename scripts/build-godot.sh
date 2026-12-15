@@ -140,5 +140,8 @@ rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3" "$OUT/g5" "$OUT/g6" "$OUT/e0" "$O
 cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/godot/test/g2" \
 	"$ROOT/distro/godot/test/g3" "$ROOT/distro/godot/test/g5" "$ROOT/distro/godot/test/g6" \
 	"$ROOT/distro/godot/test/e0" "$ROOT/distro/godot/test/e1" "$OUT/"
+# The editor memory test (#5534), run by mem/run-mem.sh beside the editor.
+rm -rf "$OUT/mem"
+cp -r "$ROOT/distro/godot/test/mem" "$OUT/"
 echo "built: $OUT/godot.r5.$GODOT_TARGET.x86_64"
 ls -l "$OUT/godot.r5.$GODOT_TARGET.x86_64"
