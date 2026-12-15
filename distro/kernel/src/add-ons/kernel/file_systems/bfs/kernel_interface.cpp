@@ -1817,7 +1817,6 @@ bfs_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	if (status == B_OK) {
 		put_vnode(volume->FSVolume(), id);
 
-		entry_cache_add(volume->ID(), directory->ID(), name, id);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
@@ -1825,10 +1824,13 @@ bfs_create_dir(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		// have been a removed directory's before: whatever the cache
 		// still knows as that directory's ".." goes, then the right one
 		// is added (if that fails for lack of memory, there is none
-		// rather than a wrong one) (#5539).
+		// rather than a wrong one). This happens before the name is
+		// cached, so no lookup through the cache can reach the new
+		// directory while it still has the old parent (#5539).
 		entry_cache_remove(volume->ID(), id, "..");
 		entry_cache_add(volume->ID(), id, "..", directory->ID());
 		// SPDX-SnippetEnd
+		entry_cache_add(volume->ID(), directory->ID(), name, id);
 
 		status = transaction.Done();
 		if (status == B_OK)
