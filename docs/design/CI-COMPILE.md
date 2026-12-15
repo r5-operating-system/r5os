@@ -199,8 +199,39 @@ whole image, about an hour warm):
 
 ## 7. Measured
 
-Filled in from the runs of the pull request (section to be updated by the
-pull request itself): cold, warm, one changed file, and a broken file.
+Runs of the pull request on 15 Dec 2026, `ubuntu-24.04`, 4 vCPU. The pull
+request changes the pin scripts, so every run built the broad set
+(`haiku.hpkg`, `haiku_loader.hpkg`; about 15,800 jam targets, 7,500
+compiles).
+
+| Run | Whole job | jam | ccache |
+|---|---|---|---|
+| Cross compiler built (cache miss) | +9 min 22 s | | |
+| AMD Display Core fetched (cache miss) | +57 s | | |
+| Broad set, empty ccache, compiler from cache | 12 min 45 s (one run on a slower runner: 17 min 53 s) | 11 min 19 s | 218 of 7,502 hits |
+| Broad set, warm, one changed file in `distro/settings` | 4 min 34 s | 3 min 36 s | 7,501 of 7,502 hits |
+| The same file with a missing `;` | 3 min 17 s, red | | the error on `distro/settings/SettingsWindow.cpp:973` in the diff and the summary |
+
+So a completely cold run (no cache at all) is about 23 minutes; that
+happens once per buildtools commit. Before the job compiles, the checkout,
+apt, the caches, configure, the apply and the packages take about a minute
+and a half together (checkout 20 s, apt and Pillow 20 to 30 s, apply 12 s,
+packages 50 to 70 s).
+
+Not measured yet:
+
+- A pull request whose files map to their own targets (no broad set): every
+  run of this pull request was broad. It skips the system and loader
+  packages, so it should be well under the warm broad run; the number comes
+  from the first such pull request after the merge.
+- A pull request with only documentation: the plan stage took 8 s in these
+  runs (job set-up, the small checkout, the plan); a whole skip run was not
+  seen.
+- A run on main (only after the merge).
+
+Cache sizes: cross compiler 99 MB, packages 252 MB, AMD Display Core
+290 MB, the whole ccache of the broad set 108 MB (74 MB compressed). Together
+under 1 GB of the 10 GB.
 
 ## 8. How a session uses it (proposed text)
 
