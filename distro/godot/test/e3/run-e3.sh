@@ -173,6 +173,9 @@ helper_ask() { # <verb> <argument>
 	say "godot-e3: asked the root helper: $1 $2"
 	if ! wait_for '[ -f "$HELPER_STATE/$nonce" ]' 180; then
 		say "godot-e3: FAIL no answer from the root helper (e3-root-helper.sh, as root): $(ls -ld "$HELPER_STATE" 2>&1)"
+		tail -15 "$HELPER_STATE/log/helper.log" 2>&1 | while IFS= read -r line; do
+			say "godot-e3: helper.log: $line"
+		done
 		rm -f "$QUEUE/request"
 		failed=1
 		return 1

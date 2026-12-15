@@ -48,7 +48,7 @@
 # helper.log (folder 0755, file 0644, so the account can read it).
 # The helper stops after [seconds] (default 1800), at "quit", or when the
 # test's process is gone. It reads the account's files only through a
-# time limit (timeout), so a FIFO put in place of one cannot stop it.
+# time limit (limited, bash alone), so a FIFO put in place of one cannot stop it.
 set -u
 QUEUE="${1:-}"
 OWNER="${2:-}"
@@ -68,6 +68,28 @@ say() {
 	[ -d "$STATE/log" ] && echo "$1" >>"$STATE/log/helper.log"
 }
 die() { say "godot-e3: root-helper FAIL $1"; exit 1; }
+
+# Runs a command with a time limit, in bash alone: timeout(1) gave no output
+# and no answer on R5 (E3 QEMU run of 15 Dec). Returns the command's exit
+# code, or 124 when it was stopped after <seconds>.
+limited() { # <seconds> <command>...
+	local tenths=$(($1 * 10)) pid rc
+	shift
+	"$@" &
+	pid=$!
+	while kill -0 "$pid" 2>/dev/null; do
+		if [ "$tenths" -le 0 ]; then
+			kill -KILL "$pid" 2>/dev/null
+			wait "$pid" 2>/dev/null
+			rc=$?
+			[ "$rc" -ge 128 ] && return 124
+			return "$rc"
+		fi
+		sleep 0.1
+		tenths=$((tenths - 1))
+	done
+	wait "$pid"
+}
 
 PACKAGE="${PACKAGE:-package}"
 # The checks on root's copy of the package.
@@ -313,7 +335,15 @@ install_package() { # <name>
 	rm -f "$copy"
 	# -P: a link stays a link, and the check below refuses it. The time
 	# limit: a FIFO swapped in after the checks above would block cp.
-	timeout 60 cp -P "$source" "$copy" || { say "godot-e3: root-helper refuses install: copy failed"; rm -f "$copy"; return 1; }
+	local copied
+	limited 60 cp -P "$source" "$copy"
+	copied=$?
+	say "godot-e3: root-helper copied the package: exit $copied"
+	if [ "$copied" != 0 ]; then
+		say "godot-e3: root-helper refuses install: copy failed (exit $copied, 124 is the time limit)"
+		rm -f "$copy"
+		return 1
+	fi
 	if [ -L "$copy" ] || [ ! -f "$copy" ]; then
 		say "godot-e3: root-helper refuses install: the copy is not a plain file"
 		rm -f "$copy"
@@ -342,6 +372,7 @@ install_package() { # <name>
 say "godot-e3: root-helper ready: queue $QUEUE (uid $OWNER), template $TEMPLATE, answers in $STATE, for at most $LIMIT s"
 start=$(date +%s)
 last=""
+seen=""
 test_pid=""
 while [ $(($(date +%s) - start)) -lt "$LIMIT" ]; do
 	if [ -n "$test_pid" ] && ! kill -0 "$test_pid" 2>/dev/null; then
@@ -356,17 +387,31 @@ while [ $(($(date +%s) - start)) -lt "$LIMIT" ]; do
 	# Root's own copy of the first 512 bytes, read through a time limit (a
 	# FIFO swapped in after the check above would block a read); the copy
 	# is a plain file of root, read below.
+	# Each step is logged once per new request (its size and time), with
+	# its exit code. A request that cannot be read has no nonce to answer
+	# to: run-e3.sh shows this log when no answer comes.
 	verb="" arg="" nonce="" extra=""
+	key="$(stat -c '%s %Y %i' "$request" 2>/dev/null)"
+	[ "$key" = "$seen" ] || say "godot-e3: root-helper sees a request ($(stat -c %s "$request" 2>/dev/null) bytes)"
 	rm -f "$STATE/work/request"
-	timeout 5 head -c 512 -- "$request" >"$STATE/work/request" 2>/dev/null || { sleep 1; continue; }
-	read -r verb arg nonce extra <"$STATE/work/request"
-	if ! [[ "$nonce" =~ ^[A-Za-z0-9]{8,64}$ ]] || [ -n "$extra" ]; then
-		# The request is not repeated in the log: it is the account's text.
-		[ "$last" = "bad" ] || say "godot-e3: root-helper refuses a request that is not \"<verb> <argument> <nonce>\""
-		last="bad"
+	limited 5 head -c 512 -- "$request" >"$STATE/work/request" 2>"$STATE/work/request.err"
+	got=$?
+	[ "$key" = "$seen" ] || say "godot-e3: root-helper read the request: exit $got, $(stat -c %s "$STATE/work/request" 2>/dev/null) bytes$( [ -s "$STATE/work/request.err" ] && printf ', %s' "$(head -c 200 "$STATE/work/request.err" | tr '\n' ' ')")"
+	if [ "$got" != 0 ]; then
+		[ "$key" = "$seen" ] || say "godot-e3: root-helper cannot read the request (124 is the time limit); it waits for a new one"
+		seen="$key"
 		sleep 1
 		continue
 	fi
+	read -r verb arg nonce extra <"$STATE/work/request"
+	if ! [[ "$nonce" =~ ^[A-Za-z0-9]{8,64}$ ]] || [ -n "$extra" ]; then
+		# The request is not repeated in the log: it is the account's text.
+		[ "$key" = "$seen" ] || say "godot-e3: root-helper refuses a request that is not \"<verb> <argument> <nonce>\""
+		seen="$key"
+		sleep 1
+		continue
+	fi
+	seen="$key"
 	if [ "$nonce" = "$last" ] || [ -e "$STATE/$nonce" ]; then
 		sleep 1
 		continue
