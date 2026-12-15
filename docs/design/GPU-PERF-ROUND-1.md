@@ -185,7 +185,7 @@ Logs: `generated/boot-5625u-68/perf1` (lead's checkout). Start B against start A
 
 R2: `check` PASS. R3: the second hang gave `gpu off until reboot: second hang`, and the desktop kept running; `check` timed out waiting for it, since the second hang job goes out only with a GPU submit and the desktop draws on the CPU after the first reset. `check` now starts a short GPU program while it waits on M10 boot 3. K6: `GFX9 scratch 0xdeadbeef` and the K2 fence on every start.
 
-All six switches of start B (`gfx9_vram_cached`, `gfx9_flush_on_change`, `gfx9_lean_submit`, `gpu_lock_split`, `gpu_sync_wake_exact`, `gpu_retire_priority 20`) are default on for a release-supported GPU (`0x15e7`) since then; `false`, or another priority, in the radeon_hd settings still wins. Every other GPU, Intel included, keeps them off until its own stick. A later A/B stick must write the six switches as `false` on its start A.
+All six switches of start B (`gfx9_vram_cached`, `gfx9_flush_on_change`, `gfx9_lean_submit`, `gpu_lock_split`, `gpu_sync_wake_exact`, `gpu_retire_priority 20`) are default on for a release-supported GPU (`0x15e7`) since then; `false`, or another priority, in the radeon_hd settings still wins. Every other GPU, Intel included, keeps them off until its own stick; the X1 A/B for the three core switches is #5578. A later A/B stick must write the six switches as `false` on its start A.
 
 ## Outcome of P3 and P4 (15 Dec 2026)
 
