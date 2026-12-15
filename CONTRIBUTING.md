@@ -234,4 +234,14 @@ other code that compiles on Linux with AddressSanitizer and UBSan and runs
 its tests, and runs cppcheck and clang-tidy on the C and C++ lines you add or
 change. How to run it yourself: `scripts/quality/README.md`.
 
+A third, "compile check", compiles your change for x86_64 the way the real
+build does (`@r5-raw`, the same cross compiler and packages). It builds the jam
+targets of the files you changed: a Tracker file builds `libtracker.so`, a
+Terminal file `Terminal`. A shared header or a build rule builds the whole
+system package (`haiku.hpkg`) and the boot loader package. A pull request
+with only documentation passes in seconds. Compiler errors show on your diff
+and in the run's summary; push a fix and it runs again. It's a compile, not a
+test: we still build the image and boot it. How it works:
+`docs/design/CI-COMPILE.md`.
+
 That's it. If something here is unclear, ask in your pull request.
