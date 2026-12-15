@@ -8,8 +8,9 @@
 #
 # All cores, -q (stop at the first failed target, like jam-r5-raw.sh). The
 # output goes to the log and, through annotate.py, to the job log with the
-# errors marked on the pull request. No build profile: a profile turns the
-# targets into image actions; this builds the targets themselves.
+# errors marked on the pull request. The @r5-raw profile with the action
+# "build" builds only the named targets, under the profile, as the WSL
+# build does (Haiku's MiscRules, ProcessBuildProfile).
 #
 # A name compile-plan.py read from a Jamfile that jam does not know (a
 # rule the plan cannot see through) is dropped and the broad set is built
@@ -27,8 +28,8 @@ jobs="$(nproc)"
 : > "$LOG"
 
 run_jam() {
-	echo "jam -q -j$jobs $*"
-	(cd "$GEN" && jam -q -j"$jobs" -sHAIKU_REVISION="$rev" "$@") 2>&1 \
+	echo "jam -q -j$jobs @r5-raw build $*"
+	(cd "$GEN" && jam -q -j"$jobs" -sHAIKU_REVISION="$rev" @r5-raw build "$@") 2>&1 \
 		| tee -a "$LOG" | python3 "$HERE/annotate.py" "$ROOT" "$PLAN"
 }
 

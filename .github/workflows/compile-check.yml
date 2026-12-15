@@ -253,9 +253,7 @@ jobs:
 
       - name: Fetch R5's packages
         if: steps.targets.outcome == 'success'
-        run: |
-          (cd haiku/generated.x86_64 && jam -q -j"$(nproc)" '<build>package')
-          scripts/ci/fetch-packages.sh .
+        run: scripts/ci/fetch-packages.sh .
 
       - name: Compile
         id: compile
