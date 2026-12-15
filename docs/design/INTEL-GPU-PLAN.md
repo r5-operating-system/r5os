@@ -511,13 +511,17 @@ Not verified: nothing is built or booted. The Mesa package revision has to go up
 
 | What | Linux / trace | R5 now |
 |---|---|---|
-| Where the plane reads | `PLANE_SURF` `0x7019c` = 0 (seven writes): GGTT offset 0 | `frame_buffer_offset` of the accelerant, checked against the GGTT size |
-| The pages | GGTT entry 0 `0x7a800001`: stolen memory from `0x7a800000` (dmesg `stolen-system`) | Each page read from the GGTT (BAR 0 upper half, `gen8_gmch_probe()`), present, one physical run; otherwise refused with a log line |
+| Where the plane reads | `PLANE_SURF` `0x7019c` = 0 (seven writes): GGTT offset 0 | `frame_buffer_offset` of the accelerant, checked against the GGTT size; read twice around the GGTT walk and refused if it changed in between (the accelerant writes it, and the kernel cannot take its lock) |
+| The pages | GGTT entry 0 `0x7a800001`: the firmware's frame buffer in stolen memory from `0x7a800000` (dmesg `stolen-system`). A frame buffer i915 makes itself is a normal GEM object in RAM, bound into the GGTT | With `gpu_app_server true` the accelerant allocates the frame buffer in RAM, one physical run below 4 GB (`B_APERTURE_NON_RESERVED \| B_APERTURE_NEED_PHYSICAL`), and falls back to stolen memory as before if that fails. The kernel reads each page from the GGTT (BAR 0 upper half, `gen8_gmch_probe()`, BAR size per device), wants them present and one physical run, and refuses a range in stolen memory; each refusal is a log line |
 | The GPU's mapping | An object pinned for display is `I915_CACHE_NONE`; `gen8_pte_encode()` makes that `PPAT_UNCACHED` | `PPAT_UNCACHED` for the scanout range (the core's VRAM path, `system` 0); ANV writes an imported buffer with the PTE's MOCS (`mocs.external`, index 1) |
 | After a GPU write | `intel_frontbuffer_flush()`: PSR and FBC | Nothing: PSR (`0x6f800` read `0x100001`) and FBC (`0x43208` read 0) are off at hand-over, and R5 enables neither |
 | The copy | — | The compositor's Vulkan copy (scanout through Vulkan, M11 step 3b); the PM4 copy stays AMD-only, a frame the compositor does not copy goes by the CPU |
 
-Still different on purpose: Linux pins a frame buffer object per mode set; R5 maps the accelerant's frame buffer and asks again when the size changes, as on AMD. Switches (intel_extreme settings, off on Intel): `gpu_app_server true`, `gpu_compositor_scanout true`, with `gpu_compositor true`.
+**Why not stolen memory (review of #5584, point 4).** Nothing in Linux 6.18 or the public record shows the render engine writing stolen memory through a per-process page table (PPGTT). i915 reaches stolen memory only through the GGTT: the firmware frame buffer it takes over (`initial_plane`), and objects it makes there itself (`i915_gem_stolen.c`), which the display and the CPU use through GGTT offsets. The only PPGTT bind of stolen memory in the i915 tree is a selftest that pins and does not touch it (`selftests/i915_gem_gtt.c`, `misaligned_case()`). The 2016 series that let user space create stolen objects also used them through the GGTT, and a later patch for virtual machines says a GPU access to stolen memory needs its own IOMMU mapping, which tells that it is not ordinary memory for the GPU. Sources: https://blog.ffwll.ch/2012/10/i915gem-crashcourse.html, https://patchwork.kernel.org/project/intel-gfx/patch/1491358106-26329-1-git-send-email-xiong.y.zhang@intel.com/, https://www.mail-archive.com/intel-gfx@lists.freedesktop.org/msg332869.html. So R5 does what i915 does with a frame buffer it makes: ordinary memory, mapped into the GGTT for the plane, and the same pages mapped into the file's PPGTT for ANV. The kernel refuses a stolen range rather than guess.
+
+**Mode changes.** The Intel accelerant frees and allocates the frame buffer on every mode set, also for the same mode, so its place can move. app_server lets go of the scanout before each mode set (`GPUCopy::FrameBufferGone()`, after the compositor has finished its frame): the buffer is freed and the generation moves on, so the compositor asks again and gets the new place. AMD does the same, which costs one more `R5_GPU_SCANOUT_BO` after a real mode change; a set of the mode already shown returns before it.
+
+Still different on purpose: Linux pins a frame buffer object per mode set and keeps it in its own GEM handle; R5 maps the accelerant's frame buffer and asks again after each mode set. Switches (intel_extreme settings, off on Intel): `gpu_app_server true`, `gpu_compositor_scanout true`, with `gpu_compositor true`.
 
 Points 2 and 3 of #5434 were already in: the waitboost (`wait_boost`, above) and Settings › Information on any vendor (`r5_is_gpu_accelerated()`).
 
@@ -532,7 +536,7 @@ Points 2 and 3 of #5434 were already in: the waitboost (`wait_boost`, above) and
 | VulkanTeapot draws through ANV | stage VulkanTeapot: `Intel(R) UHD Graphics` and `pixels ok max 2` |
 | The compositor is on ANV | `app_server: gpu compositor on anv (Intel(R) UHD Graphics` |
 | No Lavapipe fallback | none of `gpu compositor on lavapipe`, `gpu draw off:`, `gpu hang ring`, `intel_kernel: (fault 0x|GT reset|restart )` |
-| x1b: the screen through the GPU | `intel_kernel: scanout GGTT 0x… phys 0x…` and `scanout through vulkan 1920x1080`, no `scanout refused` and no `scanout through vulkan off` |
+| x1b: the screen through the GPU | `intel_kernel: scanout GGTT 0x… phys 0x…` with a `phys` that is not in stolen memory (not `0x7a800000` to `0x7e800000`), and `scanout through vulkan 1920x1080`; no `scanout refused`, no `no frame buffer in RAM` and no `scanout through vulkan off` |
 
 ## Testing, and the estimate
 

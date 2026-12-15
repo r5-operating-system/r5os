@@ -629,6 +629,16 @@ AccelerantHWInterface::SetMode(const display_mode& mode)
 		_CopyBootPicture();
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #5434: the mode change may move the frame buffer. No compose runs
+	// now (this write lock), the last one has finished (the drain), and
+	// the scanout the GPU copy held is given back, so no GPU copy writes
+	// the old pages.
+	_DrainCompose();
+	GPUCopy::FrameBufferGone();
+// SPDX-SnippetEnd
 	status_t status = B_ERROR;
 	if (!use_fail_safe_video_mode() || !fInitialModeSwitch)
 		status = fAccSetDisplayMode(&newMode);

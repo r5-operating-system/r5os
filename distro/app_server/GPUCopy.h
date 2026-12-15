@@ -36,6 +36,12 @@ public:
 									uint8 backToken[16], uint8 scanToken[16],
 									uint32* scanPitch, uint32* generation);
 	static	uint32				Generation();
+	// #5434: the accelerant may move the frame buffer at a mode change
+	// (intel_extreme frees and allocates it on every set_display_mode),
+	// and the scanout's GPU mapping holds the old pages. Called before the
+	// mode change, with the compositor drained: the held scanout goes, and
+	// a new generation makes the compositor import the new one.
+	static	void				FrameBufferGone();
 	// The calling thread has put this frame on the front itself: its next
 	// CopyBackToFront only draws the cursor. Per thread, so a cursor move
 	// on another thread still copies.

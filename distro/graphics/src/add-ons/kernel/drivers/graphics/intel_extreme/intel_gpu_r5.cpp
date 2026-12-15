@@ -1698,21 +1698,21 @@ intel_room_debug()
  * 6.18 gt/intel_ggtt.c gen8_gmch_probe(): "phys_addr = BAR0 + len / 2"),
  * 8-byte entries, bit 0 present (gen8_ggtt_pte_encode()); intel_gart
  * writes them (X1: "Gen 8 GTT at 0xe9800000"). The register mapping of
- * intel_extreme_init() covers the whole BAR. */
+ * intel_extreme_init() covers the whole BAR; its size is read from that
+ * device's own area, so two devices never share it. */
 static bool
 intel_ggtt_page(intel_info& info, uint64 offset, uint64* phys)
 {
-	static uint64 sBarBytes = 0;
-	if (sBarBytes == 0) {
-		area_info area;
-		if (get_area_info(info.registers_area, &area) != B_OK)
-			return false;
-		sBarBytes = area.size;
-	}
-	uint64 index = offset >> 12;
-	if (offset >= sGgttBytes || (index + 1) * 8 > sBarBytes / 2)
+	if (info.device_type.Generation() < 8)
 		return false;
-	uint64 pte = *(volatile uint64*)(info.registers + sBarBytes / 2
+	area_info area;
+	if (get_area_info(info.registers_area, &area) != B_OK)
+		return false;
+	uint64 barBytes = area.size;
+	uint64 index = offset >> 12;
+	if (offset >= sGgttBytes || (index + 1) * 8 > barBytes / 2)
+		return false;
+	uint64 pte = *(volatile uint64*)(info.registers + barBytes / 2
 		+ index * 8);
 	if ((pte & INTEL_GEN8_PAGE_PRESENT) == 0)
 		return false;
@@ -1721,16 +1721,48 @@ intel_ggtt_page(intel_info& info, uint64 offset, uint64* phys)
 }
 
 
-/* R5_GPU_SCANOUT_BO on Intel: the picture the display plane shows, so
+/* What the plane shows, as the accelerant left it in shared_info. */
+struct intel_scanout_mode {
+	uint32	width;
+	uint32	height;
+	uint32	pitch;
+	uint32	space;
+	uint64	offset;
+};
+
+
+static void
+intel_scanout_read(const intel_shared_info& shared, intel_scanout_mode& mode)
+{
+	mode.width = shared.current_mode.virtual_width;
+	mode.height = shared.current_mode.virtual_height;
+	mode.pitch = shared.bytes_per_row;
+	mode.space = shared.current_mode.space;
+	mode.offset = shared.frame_buffer_offset;
+}
+
+
+/* R5_GPU_SCANOUT_BO on Intel: the frame buffer the display plane shows, so
  * that app_server's compositor can write it with a Vulkan copy (the
  * scanout of M11 step 3b; on AMD it follows a PM4 copy). The plane reads
- * frame_buffer_offset in the GGTT (the trace: PLANE_SURF 0, GGTT entry 0
- * 0x7a800001, the start of stolen memory). The core maps a "VRAM" range as
- * one physical run, so every page is checked to follow the one before it;
- * stolen memory is one run. vramOffset is the GGTT offset, which
- * intel_vram_phys() turns back into a physical address. The core lets
- * only app_server ask; shared_info is the accelerant's, so the range is
- * checked against the GGTT, never trusted. */
+ * frame_buffer_offset in the GGTT.
+ *
+ * Only a frame buffer in ordinary memory is handed out, never one in
+ * stolen memory: i915 binds its own front buffers (shmem) through the GGTT
+ * for the plane and the PPGTT for the engines, and nothing in Linux 6.18
+ * or the X1 trace shows the render engine writing stolen memory through a
+ * PPGTT. With gpu_app_server true the accelerant allocates the frame
+ * buffer outside stolen memory, in one physical run (mode.cpp). intel_gart
+ * maps stolen memory at the start of the aperture (reserved_size), so an
+ * offset below that is refused.
+ *
+ * The core maps the range as one physical run, so every page is checked to
+ * follow the one before it. vramOffset is the GGTT offset, which
+ * intel_vram_phys() turns back into a physical address. The core lets only
+ * app_server ask. shared_info is the accelerant's and its accelerant_lock
+ * is a userland lock the kernel cannot take, so the values are read, the
+ * GGTT walked, and the values read again: a set_display_mode() in between
+ * is refused (app_server asks again after its next mode change). */
 static int
 intel_scanout(void* cookie, uint32_t* width, uint32_t* height,
 	uint32_t* bytesPerRow, uint32_t* format, uint64_t* vramOffset,
@@ -1741,47 +1773,64 @@ intel_scanout(void* cookie, uint32_t* width, uint32_t* height,
 		|| height == NULL || bytesPerRow == NULL || format == NULL
 		|| vramOffset == NULL || bytes == NULL)
 		return B_ERROR;
-	intel_shared_info* shared = info->shared_info;
-	uint32 w = shared->current_mode.virtual_width;
-	uint32 h = shared->current_mode.virtual_height;
-	uint32 pitch = shared->bytes_per_row;
-	uint32 space = shared->current_mode.space;
-	uint64 offset = shared->frame_buffer_offset;
-	if (w == 0 || h == 0 || pitch < w * 4u || (pitch & 63u) != 0
-		|| (space != B_RGB32 && space != B_RGBA32)
-		|| (offset & 4095u) != 0) {
+	intel_scanout_mode mode;
+	intel_scanout_read(*info->shared_info, mode);
+	if (mode.width == 0 || mode.height == 0 || mode.pitch < mode.width * 4u
+		|| (mode.pitch & 63u) != 0
+		|| (mode.space != B_RGB32 && mode.space != B_RGBA32)
+		|| (mode.offset & 4095u) != 0) {
 		INTEL_KERNEL_LOG("scanout refused: mode %" B_PRIu32 " x %" B_PRIu32
 			" pitch %" B_PRIu32 " space 0x%" B_PRIx32 " offset 0x%" B_PRIx64
-			"\n", w, h, pitch, space, offset);
+			"\n", mode.width, mode.height, mode.pitch, mode.space,
+			mode.offset);
 		return B_ERROR;
 	}
-	uint64 mapped = ((uint64)pitch * h + 4095u) & ~(uint64)4095u;
-	if (offset + mapped > sGgttBytes) {
+	aperture_info aperture;
+	if (gGART->get_aperture_info(info->aperture, &aperture) != B_OK)
+		return B_ERROR;
+	if (mode.offset < aperture.reserved_size) {
+		INTEL_KERNEL_LOG("scanout refused: GGTT 0x%" B_PRIx64 " is in stolen "
+			"memory (the first 0x%" B_PRIxSIZE "); gpu_app_server true puts "
+			"the frame buffer in RAM at the next mode change\n", mode.offset,
+			aperture.reserved_size);
+		return B_ERROR;
+	}
+	uint64 mapped = ((uint64)mode.pitch * mode.height + 4095u)
+		& ~(uint64)4095u;
+	if (mode.offset + mapped > sGgttBytes) {
 		INTEL_KERNEL_LOG("scanout refused: 0x%" B_PRIx64 " + 0x%" B_PRIx64
-			" past the GGTT\n", offset, mapped);
+			" past the GGTT\n", mode.offset, mapped);
 		return B_ERROR;
 	}
 	uint64 first = 0;
 	for (uint64 page = 0; page < mapped; page += 4096) {
 		uint64 phys = 0;
-		bool present = intel_ggtt_page(*info, offset + page, &phys);
+		bool present = intel_ggtt_page(*info, mode.offset + page, &phys);
 		if (present && page == 0)
 			first = phys;
 		if (!present || phys != first + page) {
 			INTEL_KERNEL_LOG("scanout refused: GGTT 0x%" B_PRIx64 " is not "
-				"one physical run (page 0x%" B_PRIx64 ")\n", offset, page);
+				"one physical run (page 0x%" B_PRIx64 ")\n", mode.offset,
+				page);
 			return B_ERROR;
 		}
 	}
-	*width = w;
-	*height = h;
-	*bytesPerRow = pitch;
-	*format = space;
-	*vramOffset = offset;
+	intel_scanout_mode again;
+	intel_scanout_read(*info->shared_info, again);
+	if (memcmp(&mode, &again, sizeof(mode)) != 0) {
+		INTEL_KERNEL_LOG("scanout refused: the mode changed while it was "
+			"read\n");
+		return B_ERROR;
+	}
+	*width = mode.width;
+	*height = mode.height;
+	*bytesPerRow = mode.pitch;
+	*format = mode.space;
+	*vramOffset = mode.offset;
 	*bytes = mapped;
 	INTEL_KERNEL_LOG("scanout GGTT 0x%" B_PRIx64 " phys 0x%" B_PRIx64 " %"
-		B_PRIu32 " x %" B_PRIu32 " pitch %" B_PRIu32 "\n", offset, first, w,
-		h, pitch);
+		B_PRIu32 " x %" B_PRIu32 " pitch %" B_PRIu32 "\n", mode.offset, first,
+		mode.width, mode.height, mode.pitch);
 	return B_OK;
 }
 

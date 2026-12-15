@@ -27,6 +27,12 @@
 #include "pll.h"
 #include "Ports.h"
 #include "utility.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <AGP.h>
+#include <driver_settings.h>
+// SPDX-SnippetEnd
 
 
 #undef TRACE
@@ -39,6 +45,38 @@
 
 #define ERROR(x...) _sPrintf("intel_extreme: " x)
 #define CALLED(x...) TRACE("CALLED %s\n", __PRETTY_FUNCTION__)
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	#5434: with "gpu_app_server true" named in the intel_extreme settings,
+	the compositor writes the frame buffer with the render engine through
+	its own page tables. That buffer then comes from ordinary memory in one
+	physical run, mapped through the GGTT for the plane, as i915 does with
+	its front buffers, not from stolen memory: nothing in Linux shows the
+	render engine writing stolen memory through a per-process page table.
+	Read once per accelerant.
+*/
+static bool
+r5_ram_frame_buffer()
+{
+	static int sRam = -1;
+	if (sRam >= 0)
+		return sRam != 0;
+	sRam = 0;
+	void* handle = load_driver_settings("intel_extreme");
+	if (handle != NULL) {
+		if (get_driver_parameter(handle, "gpu_app_server", NULL, "") != NULL
+			&& get_driver_boolean_parameter(handle, "gpu_app_server", false,
+				true)) {
+			sRam = 1;
+		}
+		unload_driver_settings(handle);
+	}
+	return sRam != 0;
+}
+// SPDX-SnippetEnd
 
 
 static void
@@ -370,8 +408,25 @@ intel_set_display_mode(display_mode* mode)
 	intel_free_memory(sharedInfo.frame_buffer);
 
 	addr_t base;
-	if (intel_allocate_memory(bytesPerRow * target.virtual_height, 0,
-			base) < B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #5434: in RAM for the GPU scanout when asked; stolen memory as before
+	// otherwise, or when no such run is free.
+	status_t r5Status = B_ERROR;
+	if (r5_ram_frame_buffer()) {
+		r5Status = intel_allocate_memory(bytesPerRow * target.virtual_height,
+			B_APERTURE_NON_RESERVED | B_APERTURE_NEED_PHYSICAL, base);
+		if (r5Status < B_OK) {
+			ERROR("%s: no frame buffer in RAM for the GPU scanout, stolen "
+				"memory as before\n", __func__);
+		}
+	}
+	if (r5Status < B_OK) {
+		r5Status = intel_allocate_memory(bytesPerRow * target.virtual_height,
+			0, base);
+	}
+	if (r5Status < B_OK) {
 		// oh, how did that happen? Unfortunately, there is no really good way
 		// back. Try to restore a framebuffer for the previous mode, at least.
 		if (intel_allocate_memory(sharedInfo.current_mode.virtual_height
@@ -385,6 +440,7 @@ intel_set_display_mode(display_mode* mode)
 		ERROR("%s: Failed to allocate framebuffer !\n", __func__);
 		return B_NO_MEMORY;
 	}
+// SPDX-SnippetEnd
 
 	// clear frame buffer before using it
 	memset((uint8*)base, 0, bytesPerRow * target.virtual_height);
