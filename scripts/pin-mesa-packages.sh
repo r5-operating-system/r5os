@@ -55,8 +55,8 @@ fetch_haikuports_pkg() {
 	hpinned+=("$name")
 }
 
-fetch_haikuports_pkg openssl3-3.5.9-1-x86_64.hpkg 04691139473bf16b19f762c390f214c1f4a91d20f39b8ef6ce91d9b9d55377db
-fetch_haikuports_pkg openssl3_devel-3.5.9-1-x86_64.hpkg db0eb15d0d8a5aa5eef32a4ff3b83dbe4a9dc9ac3b9dcd5e2b867270f505a04b
+fetch_haikuports_pkg openssl3-3.5.10-1-x86_64.hpkg af8efda874888f60c889467733e4b09c543f09a62e6b984914f506cb96a9530d
+fetch_haikuports_pkg openssl3_devel-3.5.10-1-x86_64.hpkg ac760f85ac421603ca10575f0ca7a1225e946a2e8d5b5413addbf667a32edbb5
 fetch_haikuports_pkg zstd-1.5.7-1-x86_64.hpkg f20c71bce2961502d021e2ae5b95c994d343346b5b89bdc6eb6da0ed1df032ea
 fetch_haikuports_pkg zstd_bin-1.5.7-1-x86_64.hpkg ffb0c6a40f0dafdfb1505062db6c5d77abcfc2e87917003f8f12a469d3b7a70d
 fetch_haikuports_pkg zstd_devel-1.5.7-1-x86_64.hpkg e3c76f26b7e97333c50af470deb61b2e14eaf6032dd63b547c4f3c672fc86782
