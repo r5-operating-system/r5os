@@ -9,7 +9,9 @@
  * --window keeps FIFO, which waits for the screen. --mailbox and
  * --immediate ask for those present modes when the surface offers them,
  * so the count shows how fast frames can be made. Two frames are in
- * flight in every mode.
+ * flight in every mode. The title shows the device and the frames per
+ * second, as the default mode's does (X1 stick 68: --window on ANV showed
+ * only "VulkanTeapot").
  */
 
 #ifndef VK_USE_PLATFORM_VIEW_RFIVE
@@ -51,6 +53,7 @@ uint32_t memory_type(VkPhysicalDevice gpu, uint32_t bits, VkMemoryPropertyFlags 
 static int gDeviceLost = 0;
 static int gSeconds = 0;
 static VkPresentModeKHR gPresentMode = VK_PRESENT_MODE_FIFO_KHR;
+static char gDeviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
 
 /* Frames the CPU may record while the GPU still draws earlier ones. */
 static const uint32_t kInFlight = 2;
@@ -467,6 +470,7 @@ run_window(int cube, int seconds, int presentMode)
 	VkPhysicalDeviceProperties picked;
 	vkGetPhysicalDeviceProperties(gpu, &picked);
 	printf("window driver %s\n", picked.deviceName);
+	snprintf(gDeviceName, sizeof(gDeviceName), "%s", picked.deviceName);
 
 	/* FIFO is always there. Another mode only when the surface offers it. */
 	gPresentMode = VK_PRESENT_MODE_FIFO_KHR;
@@ -713,7 +717,9 @@ window_draw(void* data)
 	VkSurfaceKHR surface = loop->surface;
 	Swap* swap = loop->swap;
 	bigtime_t started = system_time();
+	bigtime_t mark = started;
 	int frames = 0;
+	int markFrames = 0;
 	uint32_t slot = 0;
 	for (;;) {
 		if (gSeconds > 0 && system_time() - started >= (bigtime_t)gSeconds * 1000000)
@@ -844,6 +850,18 @@ window_draw(void* data)
 			break;
 		else
 			frames++;
+		bigtime_t now = system_time();
+		if (now - mark >= 1000000) {
+			char title[160];
+			snprintf(title, sizeof(title), "%s  %s  %d fps", gDeviceName,
+				present_name(gPresentMode), frames - markFrames);
+			if (!host->Lock())
+				break;
+			host->SetTitle(title);
+			host->Unlock();
+			markFrames = frames;
+			mark = now;
+		}
 	}
 	if (gSeconds > 0) {
 		double took = (double)(system_time() - started) / 1000000.0;
