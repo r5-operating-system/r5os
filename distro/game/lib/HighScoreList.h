@@ -4,8 +4,9 @@
  *
  * BGameKit::BHighScoreList: a game's top 10 for one variant (a board size,
  * a level), kept in the person's own settings (docs/LIBR5.md, "Game Kit";
- * R5Book game-kit.html). libr5game.so. A higher score is better. First
- * user: Doubles; Haiku's Sudoku is the next.
+ * R5Book game-kit.html). libr5game.so. A higher score is better, unless
+ * the list is set to B_HIGH_SCORE_LOWER_FIRST (a time: the fastest first).
+ * First user: Doubles; Haiku's Sudoku keeps its best times in it.
  */
 #ifndef _GAME_HIGH_SCORE_LIST_H
 #define _GAME_HIGH_SCORE_LIST_H
@@ -22,6 +23,15 @@ enum {
 		// places in one list
 	B_HIGH_SCORE_NAME_LENGTH	= 10
 		// characters of a name
+};
+
+
+// Which score comes first (SetOrder()). Added 15 Dec 2026 for Sudoku.
+enum high_score_order {
+	B_HIGH_SCORE_HIGHER_FIRST	= 0,
+		// points: the highest first (the default)
+	B_HIGH_SCORE_LOWER_FIRST	= 1
+		// a time in seconds: the fastest first
 };
 
 
@@ -79,6 +89,13 @@ public:
 			// Drops what is not allowed and cuts to the length.
 	static	void				CleanName(const char* name, char* clean,
 									size_t size);
+
+			// Added 15 Dec 2026. The order of the list; the rows are
+			// sorted again. A list made by the constructor is
+			// B_HIGH_SCORE_HIGHER_FIRST; a time list sets
+			// B_HIGH_SCORE_LOWER_FIRST before it is shown or added to.
+			void				SetOrder(high_score_order order);
+			high_score_order	Order() const;
 
 private:
 			struct Data;

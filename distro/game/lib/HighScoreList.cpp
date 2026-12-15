@@ -30,6 +30,29 @@ struct BHighScoreList::Data {
 	high_score_entry	entries[B_HIGH_SCORE_COUNT];
 	int32				count;
 	status_t			status;
+	high_score_order	order;
+
+	// Whether `score` belongs above `other`.
+	bool Beats(int64 score, int64 other) const
+	{
+		return order == B_HIGH_SCORE_LOWER_FIRST ? score < other
+			: score > other;
+	}
+
+	// Sorts the rows; an older row keeps its place among equal scores.
+	void Sort()
+	{
+		for (int32 i = 1; i < count; i++) {
+			int32 at = i;
+			while (at > 0 && Beats(entries[at].score,
+					entries[at - 1].score)) {
+				high_score_entry swap = entries[at - 1];
+				entries[at - 1] = entries[at];
+				entries[at] = swap;
+				at--;
+			}
+		}
+	}
 
 	BString FieldName() const
 	{
@@ -71,6 +94,7 @@ BHighScoreList::BHighScoreList(const char* settingsName, const char* variant)
 		return;
 	fData->count = 0;
 	fData->status = B_OK;
+	fData->order = B_HIGH_SCORE_HIGHER_FIRST;
 	if (settingsName == NULL || settingsName[0] == '\0'
 		|| strchr(settingsName, '/') != NULL || variant == NULL) {
 		fData->status = B_BAD_VALUE;
@@ -129,16 +153,10 @@ BHighScoreList::Load()
 		entry.score = score;
 		entry.detail = list.GetInt64("detail", i, 0);
 		entry.when = list.GetInt64("when", i, 0);
-		// Keep the order even if the file was edited by hand.
-		int32 at = fData->count;
-		while (at > 0 && fData->entries[at - 1].score < entry.score) {
-			high_score_entry swap = fData->entries[at - 1];
-			fData->entries[at - 1] = fData->entries[at];
-			fData->entries[at] = swap;
-			at--;
-		}
 		fData->count++;
 	}
+	// Keep the order even if the file was edited by hand.
+	fData->Sort();
 	return B_OK;
 }
 
@@ -202,9 +220,9 @@ BHighScoreList::PlaceFor(int64 score) const
 {
 	if (fData == NULL || score <= 0)
 		return -1;
-	// After the scores that are as high: an older row keeps its place.
+	// After the scores that are as good: an older row keeps its place.
 	for (int32 i = 0; i < fData->count; i++) {
-		if (score > fData->entries[i].score)
+		if (fData->Beats(score, fData->entries[i].score))
 			return i;
 	}
 	return fData->count < B_HIGH_SCORE_COUNT ? fData->count : -1;
@@ -251,6 +269,23 @@ BHighScoreList::MakeEmpty()
 {
 	if (fData != NULL)
 		fData->count = 0;
+}
+
+
+void
+BHighScoreList::SetOrder(high_score_order order)
+{
+	if (fData == NULL)
+		return;
+	fData->order = order;
+	fData->Sort();
+}
+
+
+high_score_order
+BHighScoreList::Order() const
+{
+	return fData != NULL ? fData->order : B_HIGH_SCORE_HIGHER_FIRST;
 }
 
 

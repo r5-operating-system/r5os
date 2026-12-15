@@ -6,7 +6,10 @@ SubDir HAIKU_TOP src apps doubles ;
 # Doubles, a sliding number game (docs/design/DOUBLES.md).
 # scripts/apply-doubles.py copies this folder to src/apps/doubles; the
 # shaders are compiled into doubles_spv.h by make-shaders.sh, and the rules
-# have a host test (scripts/test-doubles-rules.sh).
+# have a host test (scripts/test-doubles-rules.sh). Sudoku builds the
+# shared pieces (GlassTiles, GlassBoardView, Atlas, VulkanRenderer,
+# ControllerInput, ScoreView, GameAbout) from this folder too
+# (docs/design/SUDOKU.md).
 
 # R5Pebble.h (interface) and r5_os_version.h (system).
 UsePrivateHeaders interface system ;
@@ -15,8 +18,12 @@ local sources =
 	Atlas.cpp
 	Board.cpp
 	BoardView.cpp
+	ControllerInput.cpp
 	DoublesApp.cpp
 	DoublesWindow.cpp
+	GameAbout.cpp
+	GlassBoardView.cpp
+	GlassTiles.cpp
 	Scene.cpp
 	ScoreView.cpp
 	VulkanRenderer.cpp
