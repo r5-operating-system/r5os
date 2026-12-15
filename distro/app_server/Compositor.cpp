@@ -1200,6 +1200,8 @@ Compositor::_Init()
 	_UpdatePeriod();
 	fActive = true;
 	fReportStart = system_time();
+	// #5548: the first report has the shared-view lines too
+	fShareReportStart = fReportStart;
 	// M11 review: a mode change waits for the frame in the compose slot
 	AccelerantHWInterface* accelerant
 		= dynamic_cast<AccelerantHWInterface*>(fScreen);
@@ -2595,8 +2597,10 @@ Compositor::_WaitRetrace(bigtime_t next)
 }
 
 
-/*!	#5548: the shared-view lines, every kReportInterval, from _Report()
-	(gpu_debug) or alone (gpu_debug_share, which keeps the async scanout:
+/*!	#5548: the shared-view lines, every kReportInterval (its own clock,
+	fShareReportStart, started with fReportStart in Create(), so the first
+	report has them too), from _Report() (gpu_debug) or alone
+	(gpu_debug_share, which keeps the async scanout:
 	gpu_debug's timestamps and CPU compare wait for every frame). Overtaken
 	images given back by the retire thread on its first look ("at once"),
 	by it after the kernel's fence wait ("after wait", with the longest),
