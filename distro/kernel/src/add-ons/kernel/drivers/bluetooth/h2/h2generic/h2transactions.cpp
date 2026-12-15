@@ -22,6 +22,11 @@
 #include "h2command.h"
 #include "h2voice.h"
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "h2mediatek.h"
+// SPDX-SnippetEnd
 #include "h2debug.h"
 #include "h2generic.h"
 #include "h2upper.h"
@@ -100,6 +105,13 @@ event_complete(void* cookie, status_t status, void* data, size_t actual_len)
 		size_t size;
 		const uint8* events = h2_command_events(bdev, (const uint8*)data,
 			actual_len, &size);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// What Linux drops for a MediaTek radio (h2mediatek.h).
+		if (size != 0 && mediatek_filtered_event(bdev, events, size))
+			size = 0;
+		// SPDX-SnippetEnd
 		if (size != 0) {
 			// Step 7c: a voice link that comes or goes (only with bt_voice;
 			// it only reads the bytes).
@@ -164,6 +176,15 @@ acl_rx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 
 	if (status != B_OK || actual_len == 0)
 		goto resubmit;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// MediaTek firmware logs and dumps are no link's data (h2mediatek.h).
+	// Passed on, an unknown handle makes the stack add a connection for it.
+	if (mediatek_diagnostic_acl(bdev, (const uint8*)data, actual_len))
+		goto resubmit;
+	// SPDX-SnippetEnd
 
 	if (assembly_rx(bdev, BT_ACL, data, actual_len) == B_OK) {
 		bdev->stat.successfulRX++;
