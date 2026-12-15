@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Build: a fresh machine can fetch OpenSSL again (openssl3 pin 3.5.10-1)
+
+- **Problem:** `scripts/pin-mesa-packages.sh` pins openssl3 and openssl3_devel 3.5.9-1 by sha256, and HaikuPorts no longer serves 3.5.9-1 (404). The WSL tree still has the files in its download cache, so only a fresh machine fails; the GitHub compile check (#5540) found it.
+- **What changed:** the pin is 3.5.10-1, the version HaikuPorts serves now: the two hashes in `pin-mesa-packages.sh`, the two package names in `pin-haikuports-list.sh`, and the version line in `docs/design/LADYBIRD-PORT.md`.
+- **Limits:** a new patch release of the same OpenSSL 3.5 series; R5's own programs that link it are not retested here. The next image takes 3.5.10-1 in place of 3.5.9-1.
+- **Tested:** downloaded both packages from `eu.hpkg.haiku-os.org/haikuports/master/x86_64/current/packages/` and compared their sha256 with the pins (equal); 3.5.9-1 at the same place gives 404. The compile check of #5540 compiled the broad set with these pins. No image, QEMU or hardware here.
+
 ## 2026-12-15 - Godot: steps G7 and G4 on the AMD reference machine (stick, boot 67)
 
 - **Problem:** G7 (Godot on the GPU) and G4 (game controllers) needed a run on real hardware.
