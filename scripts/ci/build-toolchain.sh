@@ -5,7 +5,7 @@
 # Build the x86_64 cross compiler (binutils + gcc from Haiku's buildtools)
 # and Haiku's jam into one folder, for the compile check
 # (docs/design/CI-COMPILE.md). Only runs when the Actions cache has no copy
-# for this buildtools commit; it takes about half an hour.
+# for this buildtools commit; it takes about 10 minutes.
 #
 #   build-toolchain.sh <repo root> <buildtools commit> <out dir>
 #

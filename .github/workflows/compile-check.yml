@@ -13,7 +13,7 @@
 #   with nothing that is compiled (documentation, tracker, CHANGELOG) stops
 #   after the plan, in seconds, and passes.
 # - Speed comes from three caches: the cross compiler and jam (built once
-#   per buildtools commit, about 30 minutes), the downloaded packages, and
+#   per buildtools commit, about 10 minutes), the downloaded packages, and
 #   ccache (every compile runs through it; content-hashed, so a fresh
 #   checkout's new file times do not matter).
 # - Caches saved by a pull request are visible only to that pull request.
@@ -296,7 +296,7 @@ jobs:
               grep -E 'error:|^\.\.\.failed|don.t know how to make' "$RUNNER_TEMP/jam.log" | head -n 40
               echo '```'
             fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Main keeps the whole cache; a pull request only what main's did not
       # have, so ten open pull requests do not hold ten copies of main's.
