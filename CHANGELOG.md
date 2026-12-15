@@ -9,6 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-15 - Godot: games keep the screen on (#5542)
+
+- **Problem:** a Godot game on R5 could not stop the screen saver or the display from turning off. `screen_set_keep_on()` did nothing, because R5 had no call for it until the Power Kit's `BPowerHold` (#5531, #5537).
+- **What changed:** godot-r5 `2dacb22` (pinned), on the earlier pin `f8bff9a`, so it brings no editor work in:
+  - `screen_set_keep_on(true)` takes a `BPowerKit::BPowerHold` with `B_HOLD_DISPLAY_ON`, through `r5_platform_hold_screen_on()` in `platform/r5/r5_system.cpp`, so the Be headers stay out of Godot's files. The reason Settings › Power shows is the project's name, or "Godot".
+  - `screen_set_keep_on(false)` and the display server's destructor end the hold.
+  - The display server starts with the project setting `display/window/energy_saving/keep_screen_on`, which is on by default, as on Linux and Windows.
+  - Without the power service (Safe mode) nothing is held, and `screen_is_kept_on()` stays false.
+  - `detect.py` links `libr5power`. `scripts/build-godot.sh` finds `libr5power.so` in the Haiku tree and passes `distro/power/lib` for `<PowerRoster.h>`.
+  - The editor and the project manager apply their own setting `interface/editor/display/keep_screen_on` (off by default) right after they start, so they let go of the hold, and only a running game keeps the screen on, as on Linux.
+  - A hold that cannot be allocated (`new (std::nothrow)`) is no hold.
+- **Limits:** the templates now need `libr5power.so` (a hard `NEEDED`), so a game made with them does not start on an R5 built before the Power Kit's `BPowerHold` (#5537). The library is in the `haiku` package, which provides no `lib:` names, and the build number did not change with #5537 (10103), so a package cannot yet ask for an R5 that has it. The pin is on the branch `r5-4.8-keep-on`; `r5-4.8` has the same change as `eaa4d9b`.
+- **Tested:** the R5 debug and release templates compile with `scripts/build-godot.sh`, with no warnings, and both link `libr5power.so`. Not run on R5 yet.
+
 ## 2026-12-15 - Graphics: programs hand GPU work to a queue instead of waiting for the ring (performance round 1, K14)
 
 - **Problem:** `CS_SUBMIT` did all its waiting in the calling thread: up to 15 s for the job's dependencies and up to 100 ms for ring room, both with the GPU lock dropped and taken again. A program's render thread stopped there while the GPU still had work, and the sequence it returned was the vendor's ring number, given only at the ring write. Gemini's round 1 audit, row K14; the owner chose option B on 15 Dec 2026 (`docs/design/GPU-SUBMIT-QUEUE.md`, PR #5563).

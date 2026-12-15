@@ -47,6 +47,12 @@ if [ -z "$R5GAME" ]; then
 	echo "libr5game.so not found under $LIBS (build the image first)" >&2
 	exit 1
 fi
+# R5's Power Kit (BPowerHold), to keep the screen on (#5542).
+R5POWER="$(find "$LIBS" -name libr5power.so -print -quit)"
+if [ -z "$R5POWER" ]; then
+	echo "libr5power.so not found under $LIBS (build the image first)" >&2
+	exit 1
+fi
 
 # OpenGL for the Compatibility renderer (step G5): BGLView's header and
 # libGL (libglvnd, which holds BGLView) from the Mesa package the image
@@ -117,8 +123,8 @@ build_start=$(date +%s)
 "$VENV/bin/scons" -j"$GODOT_JOBS" \
 	platform=r5 arch=x86_64 target="$GODOT_TARGET" \
 	r5_cross_tools="$CROSS" \
-	r5_lib_path="$(dirname "$R5STORAGE"):$(dirname "$R5GAME"):$MESA/develop/lib" \
-	r5_include_path="$ROOT/distro/storage:$ROOT/distro/game/lib" \
+	r5_lib_path="$(dirname "$R5STORAGE"):$(dirname "$R5GAME"):$(dirname "$R5POWER"):$MESA/develop/lib" \
+	r5_include_path="$ROOT/distro/storage:$ROOT/distro/game/lib:$ROOT/distro/power/lib" \
 	r5_gl_include_path="$MESA/develop/headers/os/opengl" \
 	disable_path_overrides=no \
 	module_raycast_enabled=no \
