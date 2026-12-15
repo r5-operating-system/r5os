@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - `detect.py` links `libr5power`. `scripts/build-godot.sh` finds `libr5power.so` in the Haiku tree and passes `distro/power/lib` for `<PowerRoster.h>`.
   - The editor and the project manager apply their own setting `interface/editor/display/keep_screen_on` (off by default) right after they start, so they let go of the hold, and only a running game keeps the screen on, as on Linux.
   - A hold that cannot be allocated (`new (std::nothrow)`) is no hold.
-- **Limits:** the exported game package needs no new dependency, because `libr5power.so` is in the `haiku` package that it already requires.
+- **Limits:** the templates now need `libr5power.so` (a hard `NEEDED`), so a game made with them does not start on an R5 built before the Power Kit's `BPowerHold` (#5537). The library is in the `haiku` package, which provides no `lib:` names, and the build number did not change with #5537 (10103), so a package cannot yet ask for an R5 that has it. The pin is on the branch `r5-4.8-keep-on`; `r5-4.8` has the same change as `eaa4d9b`.
 - **Tested:** the R5 debug and release templates compile with `scripts/build-godot.sh`, with no warnings, and both link `libr5power.so`. Not run on R5 yet.
 
 ## 2026-12-15 - Graphics: programs hand GPU work to a queue instead of waiting for the ring (performance round 1, K14)
