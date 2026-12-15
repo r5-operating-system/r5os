@@ -364,9 +364,11 @@ private:
 			void				_ShareGive(Share* share, uint32 index);
 			void				_ShareSizeSignal(Share* share);
 			bool				_ShareHeld(Share* share, uint32 index);
-			void				_ShareRetireDone(bool atPresent = false,
+			void				_ShareRetireDone(int32 by = 0,
 									uint64* _next = NULL);
 			void				_ShareSlotDone(uint32 slot);
+			void				_ShareSlotsPoll();
+			void				_ReportShare(bigtime_t now);
 			void				_ShareSlotKept(uint32 slot);
 			void				_ShareMarkSlot(const ShareDrawList& shares,
 									uint32 slot);
@@ -469,8 +471,14 @@ private:
 			// given back in the present, given back later by the compose
 			// thread, and the longest wait of those later ones.
 			int64				fShareRetireNow;
-			int64				fShareRetireLater;
+			int64				fShareRetireWaited;
+			int64				fShareRetireCompose;
 			bigtime_t			fShareRetireMax;
+			// #5548: gpu_debug_share, the shared-view lines of gpu_debug
+			// without its timestamps and CPU compare, which keep every
+			// frame on the waited path (no async scanout).
+			bool				fDebugShare;
+			bigtime_t			fShareReportStart;
 			// #5548, fix 3: the thread that gives back an overtaken image
 			// once the kernel says its mark passed, woken by fRetireSem
 			// (SharePresent) instead of the compose loop's next refresh.
@@ -485,6 +493,7 @@ private:
 			int64				fPacedClock;
 			bigtime_t			fShareSamples[128];
 			int32				fShareSampleCount;
+			int32				fShareAsyncCount;
 
 			BLocker				fLayerLock;
 			LayerList*			fLayers;
