@@ -228,6 +228,74 @@ slots()
 }
 
 
+/* Intel boot i7: the limits per vendor. The defaults are AMD's and give
+ * exactly what r5_share_slot_check gives; a vendor's own limits move the
+ * edges and keep the app_server reserve. */
+static int
+vendor_slots()
+{
+	int failed = 0;
+	r5_share_limits amd;
+	r5_share_limits_default(&amd);
+	failed |= check(amd.max_bo == 1024 && amd.max_file_bo == 512
+		&& amd.reserve == 64 && amd.max_bo_bytes == 64ull * 1024 * 1024,
+		"default limits are AMD's");
+	failed |= check(r5_share_limits_ok(&amd) == 1, "AMD limits usable");
+	int same = 1;
+	for (uint32_t live = 0; live <= R5_SHARE_MAX_BO + 1; live += 7) {
+		for (uint32_t handles = 0; handles <= R5_SHARE_MAX_FILE_BO + 1;
+				handles += 13) {
+			for (int app = 0; app < 2; app++) {
+				if (r5_share_slot_check_in(&amd, live, handles, app)
+						!= r5_share_slot_check(live, handles, app))
+					same = 0;
+			}
+		}
+	}
+	for (int reason = R5_SHARE_OK; reason <= R5_SHARE_RESERVE_LEFT; reason++) {
+		if (r5_share_limit_of_in(&amd, reason) != r5_share_limit_of(reason))
+			same = 0;
+	}
+	failed |= check(same, "AMD defaults match the old checks");
+
+	r5_share_limits intel = amd;
+	intel.max_bo = 8192;
+	intel.max_file_bo = 4096;
+	intel.max_bo_bytes = 2048ull * 1024 * 1024;
+	failed |= check(r5_share_limits_ok(&intel) == 1, "Intel limits usable");
+	failed |= check(r5_share_slot_check_in(&intel, 600, 512, 0) == R5_SHARE_OK,
+		"Intel file passes AMD's 512");
+	failed |= check(r5_share_slot_check_in(&intel, 600, 4096, 1)
+		== R5_SHARE_FILE, "Intel per-file limit");
+	failed |= check(r5_share_slot_check_in(&intel, 8128, 0, 0)
+		== R5_SHARE_RESERVE_LEFT, "Intel reserve kept for app_server");
+	failed |= check(r5_share_slot_check_in(&intel, 8128, 0, 1) == R5_SHARE_OK,
+		"app_server takes the Intel reserve");
+	failed |= check(r5_share_slot_check_in(&intel, 8192, 0, 1)
+		== R5_SHARE_SYSTEM, "Intel system full");
+	failed |= check(r5_share_limit_of_in(&intel, R5_SHARE_FILE) == 4096
+		&& r5_share_limit_of_in(&intel, R5_SHARE_RESERVE_LEFT) == 8128
+		&& r5_share_limit_of_in(&intel, R5_SHARE_SYSTEM) == 8192,
+		"Intel limit line values");
+
+	r5_share_limits bad = intel;
+	bad.max_file_bo = 8190;
+	failed |= check(r5_share_limits_ok(&bad) == 0,
+		"one file may not reach the reserve");
+	bad = intel;
+	bad.reserve = 0;
+	failed |= check(r5_share_limits_ok(&bad) == 0, "no reserve refused");
+	bad = intel;
+	bad.max_bo = R5_SHARE_MAX_BO_LIMIT + 1;
+	failed |= check(r5_share_limits_ok(&bad) == 0, "too many slots refused");
+	bad = intel;
+	bad.max_bo_bytes = 4096;
+	failed |= check(r5_share_limits_ok(&bad) == 0,
+		"a buffer cap below the share cap refused");
+	return failed;
+}
+
+
 static int
 references()
 {
@@ -344,6 +412,7 @@ main()
 	failed |= imports();
 	failed |= exports();
 	failed |= slots();
+	failed |= vendor_slots();
 	failed |= references();
 	failed |= sizes();
 	if (failed != 0)

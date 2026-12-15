@@ -29,6 +29,9 @@ def main() -> int:
     copy("GPUCopy.cpp", local / "GPUCopy.cpp")
     copy("GPUCopy.h", local / "GPUCopy.h")
     copy("GPUCopyBands.h", local / "GPUCopyBands.h")
+    # Intel I7 (#5335): the render node and the settings of its driver
+    copy("GPUNode.cpp", local / "GPUNode.cpp")
+    copy("GPUNode.h", local / "GPUNode.h")
     copy("r5_span_avx.h", local / "r5_span_avx.h")
     copy("local-Jamfile", local / "Jamfile")
     for name in ("Compositor.cpp", "Compositor.h", "CompositorPrivate.h",
@@ -43,7 +46,8 @@ def main() -> int:
     for name in ("SkiaGpu.cpp", "SkiaGpu.h", "SkiaPainter.cpp",
             "SkiaPainter.h", "SkiaShaders.h", "SkiaText.cpp", "SkiaDrawingEngine.cpp",
             "SkiaDrawingEngine.h", "DrawCompare.cpp", "DrawCompare.h",
-            "SkiaOffscreen.cpp", "SkiaRasterBlend.cpp", "SkiaRasterBlend.h"):
+            "SkiaOffscreen.cpp", "SkiaRasterBlend.cpp", "SkiaRasterBlend.h",
+            "PipelineDump.cpp", "PipelineDump.h"):
         copy("skia/" + name, local / name)
     app = HAIKU / "src" / "servers" / "app"
     copy("app_server-Jamfile", app / "Jamfile")

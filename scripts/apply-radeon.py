@@ -80,6 +80,8 @@ FILES = (
     "headers/private/r5gpu/r5_log.h",
     "headers/private/r5gpu/r5_pasid.h",
     "headers/private/r5gpu/r5_defer.h",
+    # One rule for the render node, every vendor (r5_gpu_node.h).
+    "headers/private/r5gpu/r5_gpu_node.h",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/Jamfile",
     "src/add-ons/kernel/drivers/graphics/radeon_hd/radeon_hd_private.h",
     "headers/private/graphics/radeon_hd/radeon_hd.h",

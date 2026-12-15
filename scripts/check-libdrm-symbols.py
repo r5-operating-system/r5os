@@ -18,6 +18,17 @@ BINARIES = [
     ROOT / "mesa-build/mesa-26.3.2/build-radv/src/intel/vulkan/libvulkan_intel.so",
 ]
 
+# The R5 calls of the R5 DRM library (r5_translate.h, docs/LIBR5.md "The R5
+# DRM library"). They are additive: one that shipped is never removed, so
+# each must still be exported. app_server, the WSI and Zink load the
+# sharing calls with dlsym, which nm -u does not show. r5_drm_render_node
+# (the render node rule for every vendor, r5_gpu_node.h) since libdrm-r5 -2.
+R5_EXPORTS = (
+    "r5_drm_fd_to_token", "r5_drm_mark_set", "r5_drm_token_to_fd",
+    "r5_drm_import_bytes", "r5_drm_mark_get", "r5_drm_import_size",
+    "r5_bo_cpu_map", "r5_bo_cpu_unmap", "r5_drm_render_node",
+)
+
 
 def dynamic(path):
     text = subprocess.check_output(["nm", "-D", "--defined-only", str(path)], text=True)
@@ -51,7 +62,7 @@ ALLOWED_IOCTL = {0xC0303E03}
 # reads the R5_GPU_CAP_AVAILABLE bit to decide whether RADV may present.
 # That is R5 code reading the R5 GPU interface directly, which is allowed.
 # It is not a Linux DRM request, so drmIoctl has nothing to translate. The
-# Lavapipe build carries the same WSI. The same number in any other
+# Lavapipe and ANV (I3c) builds carry the same WSI. The same number in any other
 # function, and any other request, still fails.
 ALLOWED_IOCTL_IN = {(30479, "_ZL16r5_gpu_availablev")}
 REG_ALIAS = {
@@ -105,13 +116,14 @@ def main():
     exports = set()
     for lib in LIBS:
         exports |= dynamic(lib)
-    missing = []
+    missing = [f"libdrm.so.2 {name}" for name in R5_EXPORTS if name not in exports]
     for binary in BINARIES:
         if not binary.exists():
             print(f"absent {binary}")
             continue
         for name in undefined(binary):
-            if name.startswith("drm") or name.startswith("amdgpu_"):
+            if (name.startswith("drm") or name.startswith("amdgpu_")
+                    or name.startswith("r5_drm_") or name.startswith("r5_bo_")):
                 if name not in exports:
                     missing.append(f"{binary.name} {name}")
     ioctl_hits = []

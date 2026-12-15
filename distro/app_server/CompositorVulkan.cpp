@@ -8,6 +8,7 @@
 
 
 #include "CompositorPrivate.h"
+#include "GPUNode.h"
 
 #include "compositor_shaders.h"
 #include "r5_span_avx.h"
@@ -152,6 +153,7 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	VkExtensionProperties* extensions
 		= new(std::nothrow) VkExtensionProperties[extensionCount + 1];
 	bool pushDescriptor = false;
+	bool creationFeedback = false;
 	bool memoryFd = false;
 	bool dmaBuf = false;
 	std::vector<VkExtensionProperties> available;
@@ -165,6 +167,9 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 			if (strcmp(extensions[i].extensionName,
 					VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME) == 0)
 				memoryFd = true;
+			if (strcmp(extensions[i].extensionName,
+					VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME) == 0)
+				creationFeedback = true;
 			if (strcmp(extensions[i].extensionName,
 					VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME) == 0)
 				dmaBuf = true;
@@ -237,6 +242,15 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	queueInfo.pQueuePriorities = &priority;
 	std::vector<const char*> deviceExtensions;
 	deviceExtensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
+	// X1 boot i7d (14 Dec 2026): the driver's own time per pipeline and
+	// stage, for the "gpu draw pipeline slow" line (SkiaGpu.cpp). On AMD
+	// only with gpu_debug (review of #5547).
+	if (creationFeedback && !fDebug && GPUNode::IsAmd())
+		creationFeedback = false;
+	if (creationFeedback) {
+		deviceExtensions.push_back(
+			VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME);
+	}
 	if (vk->canImport) {
 		deviceExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
 		deviceExtensions.push_back(
@@ -282,6 +296,7 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	}
 	log_line("vulkan device extensions %" B_PRIu32 " (skia features %s)",
 		vk->extensionCount, features2 != NULL ? "on" : "off");
+	SkiaGpu::SetCreationFeedback(creationFeedback);
 
 #define VK_LOAD_DEVICE(name) \
 	vk->name = (PFN_##name)vk->vkGetDeviceProcAddr(vk->device, #name); \
@@ -707,10 +722,13 @@ Compositor::_ExitVulkan()
 			// objects on it go once its frames ended; frames that do not
 			// end in kFenceLimit keep them with the device.
 			bool idle = vk->device != VK_NULL_HANDLE;
+			VkResult waited = VK_SUCCESS;
 			for (int i = 0; i < 2 && idle; i++) {
-				if (vk->fences[i] != VK_NULL_HANDLE
-					&& vk->vkWaitForFences(vk->device, 1, &vk->fences[i],
-						VK_TRUE, kFenceLimit * 1000) != VK_SUCCESS)
+				if (vk->fences[i] == VK_NULL_HANDLE)
+					continue;
+				waited = vk->vkWaitForFences(vk->device, 1, &vk->fences[i],
+					VK_TRUE, kFenceLimit * 1000);
+				if (waited != VK_SUCCESS)
 					idle = false;
 			}
 			if (idle) {
@@ -727,8 +745,13 @@ Compositor::_ExitVulkan()
 					fVulkan = NULL;
 				}
 				_DestroyOwnObjects(vk);
-			} else
+			} else if (waited == VK_TIMEOUT)
 				log_line("compositor objects kept: the gpu is still busy");
+			else {
+				// Boot i7c: a lost device answers at once; "busy" was wrong
+				log_line("compositor objects kept: fence wait %d (device"
+					" left)", (int)waited);
+			}
 		}
 		// the window buffers and images the slots hold go back (their
 		// memory stays with the abandoned device: fVulkan is NULL)
@@ -1241,8 +1264,13 @@ Compositor::_EnsureFrame(uint32 width, uint32 height)
 
 	void* bits;
 	if (!compositor_allocate_host_buffer(vk, (uint64)width * height * 4, &vk->frame,
-			&vk->frameMemory, &bits))
+			&vk->frameMemory, &bits)) {
+		// Boot i7c: the log said only "frame"
+		log_line("frame %" B_PRIu32 "x%" B_PRIu32 " not made: no host memory"
+			" of type %" B_PRIu32 " on this device", width, height,
+			vk->memoryType);
 		return false;
+	}
 	vk->frameBits = (uint32*)bits;
 	fFrameWidth = width;
 	fFrameHeight = height;

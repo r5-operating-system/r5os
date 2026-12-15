@@ -72,10 +72,12 @@ static const uint32 kVmCapacity = INTEL_GPU_VM_CHUNKS
 static const bigtime_t kStageWait = 500000;
 
 static_assert(kMaxList <= kMaxBatches, "batches per request");
-static_assert((uint64)(kMaxJob + 1) * 4 * (12 + 6 * kMaxBatches + 22)
+static_assert((uint64)(kMaxJob + 1) * 4 * (12 + 6 + 6 * kMaxBatches + 22)
 	< (uint64)INTEL_GPU_CTX_RING_PAGES * B_PAGE_SIZE,
 	"a context ring holds every job the core can have in flight");
-static_assert(INTEL_GPU_MAX_VMS * 8 <= B_PAGE_SIZE, "fence slots");
+static_assert(INTEL_GPU_MAX_VMS * 8 <= INTEL_GPU_STARTED_OFFSET
+	&& INTEL_GPU_STARTED_OFFSET + INTEL_GPU_MAX_VMS * 8 <= B_PAGE_SIZE,
+	"fence and started slots");
 
 
 struct pending_request {
@@ -101,6 +103,14 @@ static int sSubmitDebug = 0;
 static uint64 sTimestampHz = 0;
 static uint64 sGgttBytes = 0;
 static r5_gpu_intel_info sIntelBlock;
+// I6 (intel_power): forcewake only while the GT has work
+static bool sPowerOn = false;
+static bool sAwake = true;
+// Review of boot i7d (14 Dec 2026): the GT parks once it was idle this
+// long (intel_rest()); 0 while it has work or is parked
+static bigtime_t sIdleSince = 0;
+static timer sParkTimer;
+static int32 sParkTimerArmed = 0;
 
 
 // #pragma mark - settings
@@ -139,11 +149,8 @@ gpu_cache_log_settings()
 	sSubmitLogOn = submitLogOn ? 1 : 0;
 	sRenderOn = renderOn ? 1 : 0;
 	sDeferred = 0;
-	// No hang job on Intel yet (hang_job is null): the test switch is
-	// reported and stays off.
-	if (hangTest != 0)
-		dprintf("intel_extreme: gpu_hang_test is not supported on Intel\n");
-	sHangTest = 0;
+	// I4: gpu_hang_test <n> as on AMD; intel_hang_job() is the job.
+	sHangTest = hangTest;
 }
 
 
@@ -191,6 +198,100 @@ vm_free(intel_gpu_vm* vm)
 }
 
 
+// I6: with intel_power the backend holds forcewake only while the GT has
+// work, as Linux's GT wakeref (gt/intel_gt_pm.c): the first work or
+// register read unparks it, an empty queue on an idle engine parks it and
+// lets the GT enter RC6. Without intel_power forcewake stays held from the
+// start on, as before. With the GPU lock.
+static void
+intel_wake()
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (!sPowerOn || sAwake || gpu == NULL)
+		return;
+	intel_gpu_forcewake_wake(*gpu);
+	sAwake = true;
+	intel_gpu_power_unpark(*gpu);
+}
+
+
+// Parks now when nothing runs. With the GPU lock.
+static void
+intel_park()
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (!sPowerOn || !sAwake || gpu == NULL || sActive != NULL
+		|| sPendingCount != 0)
+		return;
+	// A fault of the last work is read by the next retire pass
+	// (intel_fault_take()); the GT stays awake until then.
+	if ((intel_gpu_read(*gpu, INTEL_GEN8_RING_FAULT_REG)
+			& INTEL_RING_FAULT_VALID) != 0)
+		return;
+	intel_gpu_power_park(*gpu);
+	intel_gpu_forcewake_put(*gpu);
+	sAwake = false;
+	sIdleSince = 0;
+}
+
+
+// The timer only wakes the retire thread, whose pass parks (intel_rest()
+// through intel_progress()). Interrupt context, no GPU lock.
+static int32
+intel_park_timer(timer* /*event*/)
+{
+	atomic_set(&sParkTimerArmed, 0);
+	intel_gpu_kernel_interrupt();
+	return B_HANDLED_INTERRUPT;
+}
+
+
+static void
+intel_park_timer_cancel()
+{
+	if (atomic_get_and_set(&sParkTimerArmed, 0) != 0)
+		cancel_timer(&sParkTimer);
+}
+
+
+// Review of boot i7d (14 Dec 2026): the GT parked as soon as the queue was
+// empty, after every batch, and each park took 2 bins off the frequency
+// (intel_rps_park()), so the up events of the work in between never added
+// up: boot 53 had 12 and 14 up events a second, no down event, and the
+// clock stayed at 300 MHz, with a forcewake put and get around every
+// batch. Linux parks only after the engine's switch to the kernel context
+// has run and retired, and puts the engine wakeref with a delay
+// (i915_active.c, intel_engine_pm_put_delay(engine, 2)). R5 has no kernel
+// context switch; it parks after the GT was idle for one down evaluation
+// interval (intel_gpu_power_park_delay(), 32 ms). A park counts as a down
+// event, so it does not come more often than the hardware's own, and
+// work that keeps coming, a frame at 60 Hz too, never parks. With the GPU
+// lock.
+static void
+intel_rest()
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (!sPowerOn || !sAwake || gpu == NULL)
+		return;
+	if (sActive != NULL || sPendingCount != 0) {
+		sIdleSince = 0;
+		return;
+	}
+	bigtime_t now = system_time();
+	if (sIdleSince == 0)
+		sIdleSince = now;
+	bigtime_t delay = intel_gpu_power_park_delay();
+	if (now - sIdleSince < delay) {
+		if (atomic_get_and_set(&sParkTimerArmed, 1) == 0) {
+			add_timer(&sParkTimer, intel_park_timer,
+				sIdleSince + delay - now, B_ONE_SHOT_RELATIVE_TIMER);
+		}
+		return;
+	}
+	intel_park();
+}
+
+
 // Reads the CSB, retires finished requests from the head of the queue and
 // puts the next context into the engine when it is idle. With the GPU lock.
 static void
@@ -199,6 +300,9 @@ intel_progress()
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL || !gpu->kernel_on)
 		return;
+	// I6: the RPS events since the last look move the frequency
+	if (sAwake)
+		intel_gpu_power_work(*gpu);
 
 	if (sActive != NULL) {
 		uint32 last = 0;
@@ -223,7 +327,11 @@ intel_progress()
 		sPendingCount--;
 	}
 
-	if (sActive != NULL || sPendingCount == 0)
+	if (sActive == NULL && sPendingCount == 0) {
+		intel_rest();
+		return;
+	}
+	if (sActive != NULL)
 		return;
 	// The oldest unfinished request whose context has work the engine has
 	// not been given yet. A context whose last submit is done but whose
@@ -234,11 +342,29 @@ intel_progress()
 			continue;
 		if (vm_fence(vm) >= vm->last_seq || sHwTail[vm->slot] == vm->tail)
 			continue;
+		intel_wake();
 		intel_gpu_vm_submit(*gpu, *vm);
 		sHwTail[vm->slot] = vm->tail;
 		sActive = vm;
 		return;
 	}
+}
+
+
+// X1 boot i7d (14 Dec 2026): Linux's waitboost, intel_rps_boost(): a
+// client waits for a request that has not completed. The core calls this
+// only when the client is about to sleep on an unfinished point, so any
+// unfinished request is the one it waits for or one before it. Review of
+// boot i7d: this asked for a request the engine had not taken yet, so a
+// wait for the one batch that runs never boosted. With the GPU lock.
+static void
+intel_wait_boost()
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (!sPowerOn || !sAwake || gpu == NULL)
+		return;
+	if (sPendingCount > 0)
+		intel_gpu_power_boost(*gpu);
 }
 
 
@@ -289,6 +415,7 @@ intel_queue(intel_gpu_vm* vm, const uint64* batches, uint32 count,
 		|| sPendingCount >= kMaxPending)
 		return false;
 	uint64 sequence = ++sSequence;
+	sIdleSince = 0;
 	intel_gpu_vm_request(*sIntelGpu, *vm, batches, count, sequence);
 	vm->pasid = pasid;
 	pending_request& request
@@ -492,6 +619,12 @@ intel_get_info(void* clientCookie, void* buffer, size_t length)
 		out.capabilities |= R5_GPU_CAP_GUILTY;
 	if (sAvailable && !sGpuOff)
 		out.capabilities |= R5_GPU_CAP_AVAILABLE;
+	/* The same release bit as radeon_hd: the default of a switch, on only
+	 * on a release-supported row without "gpu false" (r5_gpu_checks.h).
+	 * No Intel row is one yet, so it stays clear. */
+	if (sAvailable && !sGpuOff
+		&& r5_gpu_switch_named(NULL, "gpu_release") != 0)
+		out.capabilities |= R5_GPU_CAP_RELEASE;
 	// No VRAM; the whole per-file PPGTT, page 0 left out (I3a's VA_MAP
 	// range, ANV's heaps start at 4 KiB)
 	out.va_offset = kVaStart;
@@ -505,7 +638,7 @@ intel_get_info(void* clientCookie, void* buffer, size_t length)
 	out.subsystem_vendor = info->pci->u.h0.subsystem_vendor_id;
 	out.subsystem_device = info->pci->u.h0.subsystem_id;
 	out.gtt_bytes = gpu_gtt_limit();
-	for (uint32 i = 0; i < kMaxBo; i++) {
+	for (uint32 i = 0; i < sMaxBo; i++) {
 		if (sBacking[i].live && sBacking[i].domain == R5_GPU_DOMAIN_GTT)
 			out.gtt_usage += sBacking[i].bytes;
 	}
@@ -552,6 +685,15 @@ struct stage_space {
 	uint32*			data;
 	phys_addr_t		physical;
 };
+
+// The spaces of a stage P step that timed out: the engine may still reach
+// their pages until the GT reset (intel_stage_left_close())
+static stage_space sStageLeft[2] = {
+	{ NULL, -1, NULL, NULL, 0 },
+	{ NULL, -1, NULL, NULL, 0 }
+};
+
+static void intel_stage_left_close();
 
 
 static bool
@@ -783,15 +925,22 @@ intel_stage_p(void* /*info*/, void* result)
 			timedOut = true;
 	}
 	if (timedOut) {
+		intel_wake();
 		intel_gpu_dump_engine(*sIntelGpu, "stage p timeout");
 		gpu_lost(sIntelInfo, "stage p timeout");
 	}
 	if (!timedOut) {
 		stage_space_close(b);
 		stage_space_close(a);
+	} else {
+		// After a timeout the pages stay: the engine may still reach them
+		// until the reset of the hang policy, after which
+		// intel_stage_left_close() gives them back. Review of boot i7d:
+		// they were never given back (2 of the 64 spaces each time).
+		intel_stage_left_close();
+		sStageLeft[0] = a;
+		sStageLeft[1] = b;
 	}
-	// After a timeout the pages stay: the engine may still reach them
-	// until the reset of the hang policy.
 	return out->first_fail == 0 ? B_OK : B_ERROR;
 }
 
@@ -802,6 +951,96 @@ intel_stage_u(void* info)
 	r5_gpu_stage_p result;
 	memset(&result, 0, sizeof(result));
 	return intel_stage_p(info, &result);
+}
+
+
+// #pragma mark - hang test (I4)
+
+
+// gpu_hang_test: one batch whose MI_SEMAPHORE_WAIT polls a word that stays
+// 0, the Intel form of AMD's WAIT_REG_MEM job (r5_hang_ib.h). It is a
+// kernel job in the core's job list, so the watchdog sees it, and the hang
+// policy resets the GT as for any hang. Writing 1 to the word lets the
+// engine finish it, which hang_release does when the GPU is turned off.
+static stage_space sHangSpace = { NULL, -1, NULL, NULL, 0 };
+
+
+// The spaces of a stage P step that timed out, once the GT was reset (or
+// the interface stops). With the GPU lock.
+static void
+intel_stage_left_close()
+{
+	for (uint32 i = 0; i < 2; i++) {
+		if (sStageLeft[i].area >= B_OK || sStageLeft[i].vm != NULL)
+			stage_space_close(sStageLeft[i]);
+	}
+}
+
+
+static void
+intel_hang_close()
+{
+	if (sHangSpace.area >= B_OK || sHangSpace.vm != NULL)
+		stage_space_close(sHangSpace);
+	sHangSpace.batch = NULL;
+	sHangSpace.data = NULL;
+}
+
+
+static int
+intel_hang_job(void* /*info*/, uint64_t* sequence)
+{
+	if (sequence == NULL)
+		return B_BAD_VALUE;
+	*sequence = 0;
+	if (sIntelGpu == NULL || !sIntelGpu->kernel_on)
+		return B_NO_INIT;
+	intel_hang_close();
+	int slot = -1;
+	for (uint32 i = 0; i < kMaxJob && slot < 0; i++) {
+		if (!sJobs[i].live)
+			slot = (int)i;
+	}
+	if (slot < 0)
+		return B_BUSY;
+	if (!stage_space_open(sHangSpace)) {
+		intel_hang_close();
+		return B_NO_MEMORY;
+	}
+	uint32* cs = sHangSpace.batch;
+	*cs++ = INTEL_MI_ARB_CHECK;
+	// PPGTT address (no GLOBAL_GTT): the word in the space's data page
+	*cs++ = INTEL_MI_SEMAPHORE_WAIT | INTEL_MI_SEMAPHORE_POLL
+		| INTEL_MI_SEMAPHORE_SAD_EQ_SDD;
+	*cs++ = 1;
+	*cs++ = (uint32)kStageDataVa;
+	*cs++ = (uint32)(kStageDataVa >> 32);
+	stage_end(cs);
+	uint64 assigned = 0;
+	if (!stage_run(sHangSpace, &assigned)) {
+		intel_hang_close();
+		return B_BUSY;
+	}
+	memset(&sJobs[slot], 0, sizeof(sJobs[slot]));
+	sJobs[slot].live = true;
+	sJobs[slot].sequence = assigned;
+	sJobs[slot].submitted = system_time();
+	*sequence = assigned;
+	return B_OK;
+}
+
+
+// GPU off, with the GPU lock: if the engine still polls, the word lets it
+// end the batch before the pages go.
+static void
+intel_hang_release()
+{
+	if (sHangSpace.data != NULL) {
+		((volatile uint32*)sHangSpace.data)[0] = 1;
+		__sync_synchronize();
+		snooze(1000);
+	}
+	intel_hang_close();
 }
 
 
@@ -828,6 +1067,7 @@ intel_reset(void* /*info*/)
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL)
 		return B_ERROR;
+	intel_wake();
 	intel_gpu_dump_engine(*gpu, "hang");
 	// The GT reset with the engine stop, as I1b's timeout path; the display
 	// is not in GDRST's render domains.
@@ -846,6 +1086,16 @@ intel_restart(void* /*info*/)
 		return B_ERROR;
 	bool allPassed = true;
 	intel_gpu_bring_up(*gpu, allPassed);
+	// I6: the start took forcewake and set the GT interrupts again, bank 2
+	// (RPS) off; park and unpark put RPS back as it was. The RPS and RC6
+	// registers are not in GDRST's domains (Linux does not set them
+	// again after a reset either).
+	sAwake = true;
+	sIdleSince = 0;
+	if (sPowerOn) {
+		intel_gpu_power_park(*gpu);
+		intel_gpu_power_unpark(*gpu);
+	}
 	// Every context gets a fresh image with its PPGTT kept; what was in
 	// flight is gone, so every breadcrumb reads the last sequence.
 	intel_clear_queue(sSequence);
@@ -869,6 +1119,10 @@ intel_selftest(void* /*info*/)
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL)
 		return B_ERROR;
+	// After the GT reset no engine runs the hang job any more (I4), nor a
+	// stage P step that timed out.
+	intel_hang_close();
+	intel_stage_left_close();
 	bool allPassed = true;
 	bool landed = intel_gpu_fence_run(*gpu, allPassed);
 	// The fence context's CSB entries are read here, so that intel_progress
@@ -903,7 +1157,10 @@ intel_read_reg(void* /*info*/, uint32_t offset, uint32_t* value)
 		|| (offset != R5_GPU_INTEL_REG_TIMESTAMP
 			&& offset != R5_GPU_INTEL_REG_TIMESTAMP_HI))
 		return B_NOT_ALLOWED;
+	// I6: the timestamp needs the render well awake
+	intel_wake();
 	*value = intel_gpu_read(*sIntelGpu, offset);
+	intel_rest();
 	return B_OK;
 }
 
@@ -937,7 +1194,34 @@ static int
 intel_vm_flush()
 {
 	// Every request starts with the PIPE_CONTROL that invalidates the TLB
-	// (emit_flush_rcs(EMIT_INVALIDATE)), as on Linux; nothing else to do.
+	// (emit_flush_rcs(EMIT_INVALIDATE)), as on Linux. Intel A (13 Dec
+	// 2026): an unmap also invalidates at once through the MMIO register,
+	// as Linux does when it unbinds (gt/intel_tlb.c mmio_invalidate_full():
+	// GEN8_RTCR = 1, wait for bit 0 to clear, 4 ms), so a page that left an
+	// address space is not read through a stale TLB entry by work that is
+	// already running. A parked GT has no TLB to clear
+	// (with_intel_gt_pm_if_awake()). The trace writes RTCR and BTCR = 1.
+	// With the GPU lock.
+	// Review of boot i7d: first the PTEs of every space out of the CPU
+	// cache (intel_gpu_vm_set() flushes once per PT page)
+	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
+		if (sVms[i] != NULL)
+			intel_gpu_vm_flush_pending(*sVms[i]);
+	}
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL || !gpu->kernel_on || !sAwake)
+		return 1;
+	intel_gpu_write(*gpu, INTEL_GEN8_RTCR, INTEL_GEN8_RTCR_INVALIDATE);
+	bigtime_t deadline = system_time() + 4000;
+	while ((intel_gpu_read(*gpu, INTEL_GEN8_RTCR)
+			& INTEL_GEN8_RTCR_INVALIDATE) != 0) {
+		if (system_time() > deadline) {
+			INTEL_GPU_LOG("rcs0 TLB invalidate timed out (RTCR 0x%08"
+				B_PRIx32 ")\n", intel_gpu_read(*gpu, INTEL_GEN8_RTCR));
+			break;
+		}
+		spin(10);
+	}
 	return 1;
 }
 
@@ -1030,6 +1314,7 @@ intel_log_state(const char* why, char* line, uint32_t bytes)
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL || line == NULL || bytes == 0)
 		return B_ERROR;
+	intel_wake();
 	const uint32 base = INTEL_RENDER_RING_BASE;
 	snprintf(line, bytes, "intel %s: ACTHD 0x%08" B_PRIx32 " HEAD 0x%08"
 		B_PRIx32 " TAIL 0x%08" B_PRIx32 " EXECLIST 0x%08" B_PRIx32 "_%08"
@@ -1040,8 +1325,14 @@ intel_log_state(const char* why, char* line, uint32_t bytes)
 		intel_gpu_read(*gpu, INTEL_RING_EXECLIST_STATUS_HI(base)),
 		intel_gpu_read(*gpu, INTEL_RING_EXECLIST_STATUS_LO(base)),
 		sPendingCount, sSequence);
+	// review of boot i7d: the GT parks again when idle, as after
+	// intel_read_reg()
+	intel_rest();
 	return B_OK;
 }
+
+
+static int intel_dump_awake(const char* why);
 
 
 static int
@@ -1051,10 +1342,75 @@ intel_dump(const char* why)
 	// is a request to dump.
 	if (why == NULL || sIntelGpu == NULL)
 		return B_OK;
+	intel_wake();
+	int result = intel_dump_awake(why);
+	// review of boot i7d: the GT parks again when idle
+	intel_rest();
+	return result;
+}
+
+
+static int
+intel_dump_awake(const char* why)
+{
 	intel_gpu_dump_engine(*sIntelGpu, why);
 	INTEL_KERNEL_LOG("%s: %" B_PRIu32 " requests pending, active slot %d, "
 		"last sequence %" B_PRIu64 "\n", why, sPendingCount,
 		sActive != NULL ? (int)sActive->slot : -1, sSequence);
+
+	// Intel A (13 Dec 2026): which request the engine is in, and what the
+	// GPU reads at the batch and at ACTHD through the context's PPGTT, so
+	// a dump tells a missing mapping (scratch: zeros) from a real batch.
+	intel_gpu_vm* vm = sActive;
+	if (vm == NULL && sPendingCount > 0)
+		vm = sPending[sPendingHead].vm;
+	if (vm == NULL)
+		return B_OK;
+	intel_gpu& gpu = *sIntelGpu;
+	volatile uint32* started = (volatile uint32*)((uint8*)intel_gpu_page(gpu,
+		INTEL_GPU_PAGE_FENCES) + INTEL_GPU_STARTED_OFFSET + vm->slot * 8);
+	INTEL_KERNEL_LOG("%s: slot %" B_PRIu32 " fence %" B_PRIu64 ", started %"
+		B_PRIu32 ", last request %" B_PRIu64 ", ring emit 0x%" B_PRIx32
+		" tail 0x%" B_PRIx32 "\n", why, vm->slot, vm_fence(vm), *started,
+		vm->last_seq, vm->emit, vm->tail);
+	const uint32 base = INTEL_RENDER_RING_BASE;
+	struct { const char* name; uint64 va; } points[] = {
+		{ "BBADDR", (uint64)intel_gpu_read(gpu, INTEL_RING_BBADDR_UDW(base))
+			<< 32 | intel_gpu_read(gpu, INTEL_RING_BBADDR(base)) },
+		{ "ACTHD", (uint64)intel_gpu_read(gpu, INTEL_RING_ACTHD_UDW(base))
+			<< 32 | intel_gpu_read(gpu, INTEL_RING_ACTHD(base)) },
+	};
+	for (size_t i = 0; i < B_COUNT_OF(points); i++) {
+		uint64 va = points[i].va & ~(uint64)3;
+		uint64 entries[4];
+		if (!intel_gpu_vm_walk(*vm, va, entries)) {
+			INTEL_KERNEL_LOG("%s: %s 0x%" B_PRIx64 " not in the tables\n",
+				why, points[i].name, va);
+			continue;
+		}
+		bool scratch = entries[3] == vm->scratch_entry[0];
+		INTEL_KERNEL_LOG("%s: %s 0x%" B_PRIx64 ": PML4E 0x%" B_PRIx64
+			" PDPE 0x%" B_PRIx64 " PDE 0x%" B_PRIx64 " PTE 0x%" B_PRIx64
+			"%s\n", why, points[i].name, va, entries[0], entries[1],
+			entries[2], entries[3], scratch ? " (scratch: reads zeros)" : "");
+		if (scratch || (entries[3] & INTEL_GEN8_PAGE_PRESENT) == 0)
+			continue;
+		void* cpu = NULL;
+		area_id area = map_physical_memory("intel gpu hang dump",
+			entries[3] & INTEL_GEN8_PTE_ADDRESS_MASK, B_PAGE_SIZE,
+			B_ANY_KERNEL_ADDRESS, B_KERNEL_READ_AREA, &cpu);
+		if (area < B_OK)
+			continue;
+		// eight dwords from the address, within the page
+		uint32 offset = (uint32)(va & (B_PAGE_SIZE - 1)) & ~31u;
+		const uint32* words = (const uint32*)((uint8*)cpu + offset);
+		INTEL_KERNEL_LOG("%s: %s +0x%03" B_PRIx32 ": %08" B_PRIx32 " %08"
+			B_PRIx32 " %08" B_PRIx32 " %08" B_PRIx32 " %08" B_PRIx32 " %08"
+			B_PRIx32 " %08" B_PRIx32 " %08" B_PRIx32 "\n", why,
+			points[i].name, offset, words[0], words[1], words[2], words[3],
+			words[4], words[5], words[6], words[7]);
+		delete_area(area);
+	}
 	return B_OK;
 }
 
@@ -1078,6 +1434,10 @@ intel_fault_take(uint32_t* pasid, uint32_t* vmid, uint64_t* addr)
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL || !gpu->kernel_on)
 		return 0;
+	// I6: parked means no work since the pass that read the last fault
+	// (intel_rest() does not park on a valid fault)
+	if (!sAwake)
+		return 0;
 	uint32 fault = intel_gpu_read(*gpu, INTEL_GEN8_RING_FAULT_REG);
 	if ((fault & INTEL_RING_FAULT_VALID) == 0)
 		return 0;
@@ -1097,8 +1457,12 @@ intel_fault_take(uint32_t* pasid, uint32_t* vmid, uint64_t* addr)
 static int
 intel_fault_status(uint32_t* status)
 {
+	intel_wake();
 	*status = sIntelGpu != NULL
 		? intel_gpu_read(*sIntelGpu, INTEL_GEN8_RING_FAULT_REG) : 0;
+	// review of boot i7d: the GT parks again when idle (not on a valid
+	// fault, which intel_park() leaves for the retire pass)
+	intel_rest();
 	return B_OK;
 }
 
@@ -1203,12 +1567,38 @@ intel_read_activity(void* info, void* buffer)
 	r5_gpu_activity* out = (r5_gpu_activity*)buffer;
 	if (device == NULL || out == NULL || device->pci == NULL)
 		return B_BAD_VALUE;
-	out->vendor = 0x8086;
+	out->vendor = R5_GPU_VENDOR_INTEL;
 	out->device = device->pci->device_id;
 	const intel_gpu_device* row = intel_gpu_find_device(device->pci->device_id);
 	if (row != NULL && row->name != NULL)
 		strlcpy(out->name, row->name, sizeof(out->name));
 	return B_OK;
+}
+
+
+/* Intel boot i7 (14 Dec 2026): ANV makes a kernel buffer for most Vulkan
+ * objects (state pools, batches, queries, every VkDeviceMemory), where
+ * RADV places small objects inside larger buffers. app_server on ANV
+ * reached AMD's 512 handles per file after two minutes on the desktop.
+ * Linux i915 has no handle count per file (an idr per drm_file) and no
+ * buffer size cap below the memory region; the limit is the memory.
+ * R5 keeps finite tables: 8192 slots, 4096 per file, the app_server
+ * reserve of R5_SHARE_RESERVE, and a buffer as large as the GTT a file
+ * may hold (gpu_gtt_limit(), a quarter of RAM; the per-file and total
+ * GTT checks of BO_CREATE stay the memory limit, as on Linux). */
+static const uint32 kIntelMaxBo = 8192;
+static const uint32 kIntelMaxFileBo = 4096;
+
+
+static void
+intel_buffer_limits(r5_share_limits* limits)
+{
+	limits->max_bo = kIntelMaxBo;
+	limits->max_file_bo = kIntelMaxFileBo;
+	limits->reserve = R5_SHARE_RESERVE;
+	uint64 gtt = gpu_gtt_limit();
+	limits->max_bo_bytes = gtt > R5_SHARE_MAX_IMAGE_BYTES
+		? gtt : R5_SHARE_MAX_IMAGE_BYTES;
 }
 
 
@@ -1310,9 +1700,9 @@ r5_gpu_backend_ops gR5GpuOps = {
 	intel_reset,			// reset_mode2: the GT reset on Intel
 	intel_restart,			// restart
 	intel_selftest,			// selftest
-	NULL,					// hang_job
+	intel_hang_job,			// hang_job (I4)
 	intel_fault_status,		// fault_status
-	NULL,					// hang_release
+	intel_hang_release,		// hang_release (I4)
 	NULL,					// drop_copies: VRAM only
 	NULL,					// file_vm_free
 	NULL,					// vram_alloc_raw
@@ -1335,6 +1725,8 @@ r5_gpu_backend_ops gR5GpuOps = {
 	intel_vm_capacity,		// vm_capacity
 	NULL,					// read_sensors: no GPU thermometer (above)
 	intel_read_activity,	// read_activity
+	intel_buffer_limits,	// buffer_limits (boot i7)
+	intel_wait_boost,		// wait_boost (boot i7d)
 };
 
 
@@ -1376,6 +1768,17 @@ intel_gpu_kernel_start(intel_info& info)
 	sIntelBlock.engine[0].ring = R5_GPU_INTEL_RING_RENDER;
 	sTimestampHz = intel_read_timestamp_hz(*gpu);
 
+	// I6: intel_power true (off by default) turns RPS and RC6 on; the
+	// backend then holds forcewake only while the GT has work
+	// The switch follows the device's row like the others (r5_gpu_checks.h).
+	void* settings = load_driver_settings("intel_extreme");
+	bool powerWanted = r5_gpu_switch_named(settings, "intel_power") != 0;
+	if (settings != NULL)
+		unload_driver_settings(settings);
+	sAwake = true;
+	sPowerOn = powerWanted && intel_gpu_power_start(*gpu, sTimestampHz)
+		== B_OK;
+
 	gpu_lock();
 	// The I1b fence context's CSB entries are not a file's (see
 	// intel_progress).
@@ -1388,6 +1791,10 @@ intel_gpu_kernel_start(intel_info& info)
 	gpu->kernel_on = true;
 	gpu_unlock();
 	intel_gpu_arm_user_interrupt(*gpu, true);
+	// I6: nothing runs yet, so the GT parks at once
+	gpu_lock();
+	intel_park();
+	gpu_unlock();
 
 	INTEL_KERNEL_LOG("R5 GPU interface on: /dev/gpu/intel_extreme/0, "
 		"%" B_PRIu32 " address spaces, GGTT %" B_PRIu64 " MiB\n",
@@ -1399,6 +1806,46 @@ intel_gpu_kernel_start(intel_info& info)
 }
 
 
+// The shutdown hook runs on the shutting-down thread while the backend may
+// be in intel_progress() on another. It takes the GPU lock, waiting at most
+// timeout so a holder stuck at shutdown does not stop the restart. With the
+// interface off (fence boots) nothing else touches the GPU and forcewake
+// is taken as at the first get, with the domain reset. With it on, the
+// backend may hold forcewake (sAwake, or always without intel_power), so
+// only an asleep GT is woken, without the reset (fw_domains_get: the reset
+// is for the first get only).
+bool
+intel_gpu_kernel_shutdown_begin(intel_gpu& gpu, bigtime_t timeout)
+{
+	if (!gpu.kernel_on) {
+		intel_gpu_forcewake_get(gpu);
+		return false;
+	}
+	bool locked = gpu_try_lock(timeout);
+	if (sPowerOn && !sAwake) {
+		intel_gpu_forcewake_wake(gpu);
+		sAwake = true;
+	}
+	return locked;
+}
+
+
+// After the stop and forcewake_put: the backend sees the interface off, so
+// a retire pass that waited for the lock touches nothing.
+void
+intel_gpu_kernel_shutdown_end(intel_gpu& gpu, bool locked)
+{
+	if (!gpu.kernel_on)
+		return;
+	gpu.kernel_on = false;
+	sAwake = false;
+	sIdleSince = 0;
+	intel_park_timer_cancel();
+	if (locked)
+		gpu_unlock();
+}
+
+
 void
 intel_gpu_kernel_stop(intel_info& info)
 {
@@ -1406,13 +1853,22 @@ intel_gpu_kernel_stop(intel_info& info)
 	if (gpu == NULL || sIntelGpu != gpu)
 		return;
 	gpu_lock();
+	// I6: awake for the stop, then RPS and RC6 off
+	intel_wake();
 	gpu->kernel_on = false;
 	// Every file is lost; the engine stops before the context memory goes,
 	// as the GGTT is unmapped next (intel_extreme_uninit()).
 	gpu_lost(sIntelInfo, "intel_extreme uninit");
 	intel_gpu_arm_user_interrupt(*gpu, false);
+	if (sPowerOn)
+		intel_gpu_power_stop(*gpu);
+	sPowerOn = false;
+	intel_park_timer_cancel();
+	sIdleSince = 0;
 	intel_gpu_reset(*gpu, true);
 	sActive = NULL;
+	// after the reset no engine reaches a timed-out stage P space
+	intel_stage_left_close();
 	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
 		intel_gpu_vm* vm = sVms[i];
 		if (vm == NULL)

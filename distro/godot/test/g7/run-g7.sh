@@ -185,6 +185,11 @@ bench() {
 		return
 	fi
 	say "godot-g7: $where ${line#godot-g5: }"
+	# #5548: the distribution of the frame times, and the first frames
+	frames="$(grep -h "godot-g5: frames $method $driver " "$log" | tail -1)"
+	[ -n "$frames" ] && say "godot-g7: $where ${frames#godot-g5: }"
+	times="$(grep -h "godot-g5: frame-times $method $driver " "$log" | tail -1)"
+	[ -n "$times" ] && say "godot-g7: $where ${times#godot-g5: }"
 	adapter="${line##* adapter }"
 	case "$where:$driver:$adapter" in
 	gpu:vulkan:*RADV*|gpu:opengl3:*zink*RADV*|cpu:*:*llvmpipe*) ;;

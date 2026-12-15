@@ -1,0 +1,45 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The R5 Power Kit, libr5power.so: the plain C part of the screen holds
+ * (docs/design/KEEP-SCREEN-ON.md; docs/LIBR5.md, "Power Kit"). C code and
+ * ports include this header; C++ programs get it with <PowerRoster.h>,
+ * which also declares BPowerKit::BPowerHold.
+ *
+ * A function that shipped does not change. New ones go at the end.
+ */
+#ifndef _R5_POWER_HOLD_H
+#define _R5_POWER_HOLD_H
+
+
+#include <SupportDefs.h>
+
+
+// Added 15 Dec 2026: a program keeps the screen on, or the computer awake,
+// while it holds. Only the holds of the person on screen count; the lock
+// screen still locks.
+enum power_hold_flags {
+	B_HOLD_DISPLAY_ON			= 0x01,
+		// no screen saver and no display off
+	B_HOLD_SYSTEM_AWAKE			= 0x02
+		// no sleep; takes effect once sleep works (docs/POWER.md, step 4)
+};
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// "_token" names the hold for r5_power_release(); only the team that took
+// it can drop it. B_OK; B_NO_INIT without the power service (Safe mode);
+// B_BAD_VALUE; B_BUSY over a limit.
+status_t	r5_power_hold(uint32 flags, const char* reason, int32* _token);
+status_t	r5_power_release(int32 token);
+
+#ifdef __cplusplus
+}
+#endif
+
+
+#endif	// _R5_POWER_HOLD_H
