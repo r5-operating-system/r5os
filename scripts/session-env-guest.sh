@@ -19,7 +19,13 @@
 #   5530-tracker  session_env_check opened by Tracker (distro/tests/login/
 #                 session_env_check.cpp)
 #   5530-deskbar  the same, opened by Deskbar
-# The full values go to OUT/notes.txt.
+# The full values, the team that was asked and the started copy's parent
+# team go to OUT/notes.txt, so a FAIL explains itself. Login's timing is in
+# the syslog: "switch-timing: first sign-in uid=N environment=..." and
+# "... tracker+deskbar=...".
+#
+# The harness signs in as the image's administrator "user"; a standard
+# account is not covered here.
 
 # Read before this script sets anything: what r5-desktop gave it.
 boot_path=$(/bin/env | /bin/sed -n 's/^PATH=//p')
@@ -40,16 +46,21 @@ say start
 note "start $(date)"
 note "5530-boot: PATH=$boot_path"
 note "5530-boot: LIBRARY_PATH=$boot_library"
+# /boot/system/apps is only in SetupEnvironment's PATH, not in the PATH=/bin
+# that r5-desktop keeps when the script fails.
 case ":$boot_path:" in
-*:/bin:*)
-	if [ -n "$boot_library" ]; then
-		result "5530-boot PASS PATH and LIBRARY_PATH exported by r5-desktop"
-	else
-		result "5530-boot FAIL LIBRARY_PATH not exported"
-	fi
+*:/boot/system/apps:*)
+	case ":$boot_library:" in
+	*:$HOME/config/non-packaged/lib:*)
+		result "5530-boot PASS PATH and LIBRARY_PATH from SetupEnvironment"
+		;;
+	*)
+		result "5530-boot FAIL LIBRARY_PATH (\"$boot_library\")"
+		;;
+	esac
 	;;
 *)
-	result "5530-boot FAIL PATH not exported (\"$boot_path\")"
+	result "5530-boot FAIL PATH not from SetupEnvironment (\"$boot_path\")"
 	;;
 esac
 

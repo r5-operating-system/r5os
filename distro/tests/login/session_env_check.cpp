@@ -13,16 +13,23 @@
  *                               RefsReceived(), TrackerLaunch() in
  *                               Deskbar's team)
  *   session_env_check           (no argument) the started copy: writes its
- *                               launcher, uid, PATH, LIBRARY_PATH,
- *                               ADDON_PATH, HOME, LC_MESSAGES and whether
- *                               execvp("true") finds /bin/true, to
- *                               /tmp/session_env_check.<uid>, and quits
+ *                               parent team and its name, uid, the
+ *                               account's home, PATH, LIBRARY_PATH,
+ *                               ADDON_PATH, HOME, LC_MESSAGES,
+ *                               XDG_CONFIG_HOME, finddir's settings folder
+ *                               and whether execvp("true") finds /bin/true,
+ *                               to /tmp/session_env_check.<uid>, and quits
  *
  * Both launches end in BRoster::Launch(), which hands the launcher's own
  * environ to the new team (Roster.cpp, _LaunchApp()), the same call as a
- * launch by signature. The asking copy waits up to 30 s for the file,
- * prints it and one line "PASS" or "FAIL <why>"; the exit status is 0 on
- * PASS.
+ * launch by signature. The asking copy prints the team it asked, waits up
+ * to 30 s for the file, prints it and one line "PASS" or "FAIL <why>"; the
+ * exit status is 0 on PASS. PASS needs the values of SetupEnvironment, not
+ * only some PATH: PATH holds /boot/system/apps and
+ * <home>/config/non-packaged/bin, LIBRARY_PATH holds
+ * <home>/config/non-packaged/lib (<home> is the account's own, from
+ * getpwuid()), XDG_CONFIG_HOME is finddir's settings folder, and the parent
+ * team is the one asked. When no copy wrote, it lists the running copies.
  *
  * Build (scripts/build-stability-tests.sh):
  *   g++ -o session_env_check session_env_check.cpp -lbe
@@ -31,13 +38,16 @@
 
 
 #include <Entry.h>
+#include <FindDirectory.h>
 #include <Message.h>
 #include <Messenger.h>
 #include <OS.h>
+#include <Path.h>
 #include <String.h>
 #include <image.h>
 
 #include <errno.h>
+#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +78,13 @@ report()
 	team_info info;
 	if (get_team_info(getppid(), &info) == B_OK)
 		launcher = info.args;
+	struct passwd* pwd = getpwuid(getuid());
+	BString accountHome(pwd != NULL && pwd->pw_dir != NULL
+		? pwd->pw_dir : "(unknown)");
+	BPath settings;
+	BString settingsFolder("(unknown)");
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &settings) == B_OK)
+		settingsFolder = settings.Path();
 
 	// The failure of #5530: a bare name needs PATH.
 	BString lookup;
@@ -94,13 +111,17 @@ report()
 	FILE* file = fopen(temporary.String(), "w");
 	if (file == NULL)
 		return 1;
+	fprintf(file, "parent_team=%d\n", (int)getppid());
 	fprintf(file, "launcher=%s\n", launcher.String());
 	fprintf(file, "uid=%d\n", (int)getuid());
+	fprintf(file, "account_home=%s\n", accountHome.String());
 	fprintf(file, "HOME=%s\n", value_of("HOME"));
 	fprintf(file, "PATH=%s\n", value_of("PATH"));
 	fprintf(file, "LIBRARY_PATH=%s\n", value_of("LIBRARY_PATH"));
 	fprintf(file, "ADDON_PATH=%s\n", value_of("ADDON_PATH"));
 	fprintf(file, "LC_MESSAGES=%s\n", value_of("LC_MESSAGES"));
+	fprintf(file, "XDG_CONFIG_HOME=%s\n", value_of("XDG_CONFIG_HOME"));
+	fprintf(file, "finddir_settings=%s\n", settingsFolder.String());
 	fprintf(file, "execvp_true=%s\n", lookup.String());
 	fclose(file);
 	return rename(temporary.String(), path) == 0 ? 0 : 1;
@@ -123,6 +144,34 @@ read_field(const BString& text, const char* name, BString& value)
 		end = text.Length();
 	text.CopyInto(value, start, end - start);
 	return true;
+}
+
+
+static bool
+has_component(const BString& list, const BString& component)
+{
+	BString padded(":");
+	padded << list << ":";
+	BString needle(":");
+	needle << component << ":";
+	return padded.FindFirst(needle) >= 0;
+}
+
+
+static void
+list_running_copies()
+{
+	int32 cookie = 0;
+	team_info info;
+	int count = 0;
+	while (get_next_team_info(&cookie, &info) == B_OK) {
+		if (strstr(info.args, "session_env_check") != NULL) {
+			printf("running: team %d uid %d: %s\n", (int)info.team,
+				(int)info.uid, info.args);
+			count++;
+		}
+	}
+	printf("running copies of session_env_check: %d\n", count);
 }
 
 
@@ -166,6 +215,13 @@ ask(const char* which)
 		printf("FAIL %s: %s is not running\n", which, expected);
 		return 1;
 	}
+	team_id asked = messenger.Team();
+	team_info askedInfo;
+	if (get_team_info(asked, &askedInfo) == B_OK) {
+		printf("asked: team %d uid %d: %s\n", (int)asked, (int)askedInfo.uid,
+			askedInfo.args);
+	}
+	printf("program: %s\n", image.name);
 	BMessage refs(B_REFS_RECEIVED);
 	refs.AddRef("refs", &ref);
 	status_t status = messenger.SendMessage(&refs);
@@ -187,27 +243,53 @@ ask(const char* which)
 		snooze(200000);
 	}
 	if (text.IsEmpty()) {
-		printf("FAIL %s: the started copy wrote nothing in 30 s\n", which);
+		list_running_copies();
+		printf("FAIL %s: the started copy wrote nothing in 30 s (%s did not "
+			"start it, or it could not write %s)\n", which, expected, path);
 		return 1;
 	}
 	printf("%s", text.String());
 
-	BString launcher, pathValue, libraryPath, addonPath, lookup;
+	BString parentTeam, launcher, accountHome, pathValue, libraryPath,
+		addonPath, lookup, xdgConfig, settingsFolder;
+	read_field(text, "parent_team", parentTeam);
 	read_field(text, "launcher", launcher);
+	read_field(text, "account_home", accountHome);
+	read_field(text, "XDG_CONFIG_HOME", xdgConfig);
+	read_field(text, "finddir_settings", settingsFolder);
 	read_field(text, "PATH", pathValue);
 	read_field(text, "LIBRARY_PATH", libraryPath);
 	read_field(text, "ADDON_PATH", addonPath);
 	read_field(text, "execvp_true", lookup);
 
 	BString why;
+	BString askedTeam;
+	askedTeam << (int32)asked;
+	if (parentTeam != askedTeam) {
+		why << " parent team " << parentTeam << " is not " << expected
+			<< " (team " << askedTeam << ");";
+	}
 	if (launcher.FindFirst(expected) < 0)
 		why << " launcher is not " << expected << ";";
-	if (pathValue == "(unset)" || pathValue.FindFirst("/bin") < 0)
-		why << " PATH has no /bin;";
-	if (libraryPath == "(unset)")
-		why << " LIBRARY_PATH unset;";
+	struct passwd* pwd = getpwuid(getuid());
+	if (pwd == NULL || accountHome != pwd->pw_dir)
+		why << " account home " << accountHome << " is not this account's;";
+	BString personBin(accountHome);
+	personBin << "/config/non-packaged/bin";
+	BString personLib(accountHome);
+	personLib << "/config/non-packaged/lib";
+	if (!has_component(pathValue, "/boot/system/apps"))
+		why << " PATH has no /boot/system/apps;";
+	if (!has_component(pathValue, personBin))
+		why << " PATH has no " << personBin << ";";
+	if (!has_component(libraryPath, personLib))
+		why << " LIBRARY_PATH has no " << personLib << ";";
 	if (addonPath == "(unset)")
 		why << " ADDON_PATH unset;";
+	if (xdgConfig != settingsFolder) {
+		why << " XDG_CONFIG_HOME " << xdgConfig << " is not "
+			<< settingsFolder << ";";
+	}
 	if (lookup != "ok")
 		why << " execvp(\"true\") " << lookup << ";";
 	if (why.IsEmpty()) {

@@ -15,8 +15,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <poll.h>
 #include <image.h>
 #include <pwd.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -293,13 +295,31 @@ ensure_user_non_packaged(const struct passwd* pwd)
 // this helper instead, with launch_daemon's environment, which has none of
 // them. Tracker and Deskbar pass their own environment on to every program
 // they start (BRoster::Launch() uses environ), so a program started from
-// them had no PATH, and execvp() of a bare name failed. This reads the
-// script the way launch_daemon does (BaseJob::_GetSourceFileEnvironment()),
-// after the uid drop: HOME is the person's, finddir gives the person's
-// folders, and the person's own UserSetupEnvironment is read as that person.
-// "env -0" lists the result, so no value needs unquoting.
+// them had no PATH, and execvp() of a bare name failed.
+//
+// The script is read the way launch_daemon reads it
+// (BaseJob::_GetSourceFileEnvironment()), after the uid drop: HOME is the
+// person's, finddir gives the person's folders, and the person's own
+// UserSetupEnvironment is read as that person. "env -0" lists the result, so
+// no value needs unquoting. Login runs it once per sign-in
+// ("--print-env <fd>") and hands the list to the later calls of that
+// session ("--env-fd <fd>"). The list is set only after the uid drop: it
+// holds the person's LIBRARY_PATH and ADDON_PATH, which must never reach
+// this helper while it is still root.
+//
+// The script runs in its own process group with no input and has
+// kEnvironmentTimeout in all: a person's UserSetupEnvironment that loops,
+// waits, or leaves a program behind that holds the pipe, must not hold up
+// Login, which waits for this helper. After the time the group is killed
+// and the program starts with PATH=/bin.
+//
+// This runs as the person, so r5_session_log() (root only) writes nothing;
+// these lines go to the syslog.
 static const char* kSetupEnvironment = "/system/boot/SetupEnvironment";
-static const size_t kMaxEnvironmentSize = 256 * 1024;
+// Login hands the list over in one pipe, which holds 64 KiB
+// (VFS_FIFO_BUFFER_CAPACITY).
+static const size_t kMaxEnvironmentSize = 48 * 1024;
+static const bigtime_t kEnvironmentTimeout = 5000000;
 
 
 static bool
@@ -318,7 +338,8 @@ is_variable_name(const char* entry, size_t length)
 }
 
 
-// The shell's own variables, and the ones this helper took from the account.
+// The shell's own variables, the ones this helper took from the account, and
+// the ones only Login and this helper use.
 static bool
 is_kept_variable(const char* name)
 {
@@ -334,80 +355,203 @@ is_kept_variable(const char* name)
 }
 
 
-static void
-apply_session_environment()
+static int
+parse_fd(const char* text)
 {
+	if (text == NULL || text[0] == '\0')
+		return -1;
+	char* end = NULL;
+	long parsed = strtol(text, &end, 10);
+	if (*end != '\0' || parsed < 3 || parsed >= 1024)
+		return -1;
+	return (int)parsed;
+}
+
+
+// Runs the script and fills "list" with its variables, each ending in a NUL.
+static bool
+read_setup_environment(std::vector<char>& list)
+{
+	list.clear();
+
 	// Only for the commands of the script itself (id, uname, locale,
-	// finddir); the script sets the real PATH.
+	// finddir); the script sets the real PATH. It is also what stays when
+	// the script fails.
 	if (getenv("PATH") == NULL)
 		setenv("PATH", "/bin", 1);
 
 	int pipes[2];
 	if (pipe2(pipes, O_CLOEXEC) != 0) {
-		r5_session_log("environment pipe: %s", strerror(errno));
-		return;
+		syslog(LOG_WARNING, "r5-desktop: environment pipe: %s",
+			strerror(errno));
+		return false;
 	}
 
 	posix_spawn_file_actions_t actions;
-	if (posix_spawn_file_actions_init(&actions) != 0) {
-		close(pipes[0]);
-		close(pipes[1]);
-		return;
+	posix_spawnattr_t attributes;
+	bool actionsReady = false;
+	bool attributesReady = false;
+	int error = posix_spawn_file_actions_init(&actions);
+	if (error == 0) {
+		actionsReady = true;
+		error = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO,
+			"/dev/null", O_RDONLY, 0);
 	}
-	posix_spawn_file_actions_adddup2(&actions, pipes[1], STDOUT_FILENO);
-	posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null",
-		O_WRONLY, 0);
+	if (error == 0) {
+		error = posix_spawn_file_actions_adddup2(&actions, pipes[1],
+			STDOUT_FILENO);
+	}
+	if (error == 0) {
+		error = posix_spawn_file_actions_addopen(&actions, STDERR_FILENO,
+			"/dev/null", O_WRONLY, 0);
+	}
+	if (error == 0)
+		error = posix_spawnattr_init(&attributes);
+	if (error == 0) {
+		attributesReady = true;
+		error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+	}
+	if (error == 0)
+		error = posix_spawnattr_setpgroup(&attributes, 0);
 
-	const char* argv[] = {
-		"/bin/sh", "-c", ". \"$0\"; exec /bin/env -0", kSetupEnvironment,
-		NULL
-	};
-	pid_t child;
-	int spawnStatus = posix_spawn(&child, argv[0], &actions, NULL,
-		(char* const*)argv, environ);
-	posix_spawn_file_actions_destroy(&actions);
+	pid_t child = -1;
+	if (error == 0) {
+		const char* argv[] = {
+			"/bin/sh", "-c", ". \"$0\"; exec /bin/env -0", kSetupEnvironment,
+			NULL
+		};
+		error = posix_spawn(&child, argv[0], &actions, &attributes,
+			(char* const*)argv, environ);
+	}
+	if (actionsReady)
+		posix_spawn_file_actions_destroy(&actions);
+	if (attributesReady)
+		posix_spawnattr_destroy(&attributes);
 	close(pipes[1]);
-	if (spawnStatus != 0) {
+	if (error != 0) {
 		close(pipes[0]);
-		r5_session_log("environment %s: %s", kSetupEnvironment,
-			strerror(spawnStatus));
-		return;
+		syslog(LOG_WARNING, "r5-desktop: environment %s: %s",
+			kSetupEnvironment, strerror(error));
+		return false;
 	}
 
-	std::vector<char> output;
+	// Read until the end of the output, or until the shell has exited and
+	// nothing more comes (a program it left behind may still hold the
+	// pipe), or until the time is up.
+	bigtime_t deadline = system_time() + kEnvironmentTimeout;
+	bool exited = false;
+	bool timedOut = false;
+	bool tooLarge = false;
+	int exitStatus = 0;
 	char buffer[4096];
 	while (true) {
-		ssize_t bytesRead = read(pipes[0], buffer, sizeof(buffer));
-		if (bytesRead < 0 && errno == EINTR)
-			continue;
-		if (bytesRead <= 0)
+		bigtime_t left = deadline - system_time();
+		if (left <= 0) {
+			timedOut = true;
 			break;
-		if (output.size() + bytesRead > kMaxEnvironmentSize)
+		}
+		struct pollfd pollFd = { pipes[0], POLLIN, 0 };
+		int timeout = left > 100000 ? 100 : (int)(left / 1000) + 1;
+		int ready = poll(&pollFd, 1, timeout);
+		if (ready < 0 && errno != EINTR)
 			break;
-		output.insert(output.end(), buffer, buffer + bytesRead);
+		bool readSomething = false;
+		if (ready > 0) {
+			ssize_t bytesRead = read(pipes[0], buffer, sizeof(buffer));
+			if (bytesRead == 0)
+				break;
+			if (bytesRead > 0) {
+				if (list.size() + bytesRead > kMaxEnvironmentSize) {
+					tooLarge = true;
+					break;
+				}
+				list.insert(list.end(), buffer, buffer + bytesRead);
+				readSomething = true;
+			} else if (errno != EINTR && errno != EAGAIN)
+				break;
+		}
+		if (!exited && waitpid(child, &exitStatus, WNOHANG) == child)
+			exited = true;
+		else if (exited && !readSomething)
+			break;
 	}
 	close(pipes[0]);
 
-	int exitStatus = 0;
-	while (waitpid(child, &exitStatus, 0) < 0 && errno == EINTR)
-		;
+	if (timedOut || tooLarge) {
+		// The shell is the leader of its own group (POSIX_SPAWN_SETPGROUP
+		// with 0): this stops it and everything it started.
+		kill(-child, SIGKILL);
+	}
+	if (!exited) {
+		while (waitpid(child, &exitStatus, 0) < 0 && errno == EINTR)
+			;
+	}
+
+	if (timedOut) {
+		syslog(LOG_WARNING, "r5-desktop: environment %s: no answer in %d s, "
+			"stopped; PATH=/bin", kSetupEnvironment,
+			(int)(kEnvironmentTimeout / 1000000));
+		list.clear();
+		return false;
+	}
+	if (tooLarge) {
+		syslog(LOG_WARNING, "r5-desktop: environment %s: more than %d KiB, "
+			"not used; PATH=/bin", kSetupEnvironment,
+			(int)(kMaxEnvironmentSize / 1024));
+		list.clear();
+		return false;
+	}
 	if (!WIFEXITED(exitStatus) || WEXITSTATUS(exitStatus) != 0
-		|| output.empty()) {
-		r5_session_log("environment %s: no result (status %d)",
-			kSetupEnvironment, exitStatus);
-		return;
+		|| list.empty()) {
+		syslog(LOG_WARNING, "r5-desktop: environment %s: no result "
+			"(status %d); PATH=/bin", kSetupEnvironment, exitStatus);
+		list.clear();
+		return false;
 	}
 	// The last entry ends with a NUL; anything after it was cut off.
-	while (!output.empty() && output.back() != '\0')
-		output.pop_back();
+	while (!list.empty() && list.back() != '\0')
+		list.pop_back();
+	return !list.empty();
+}
 
+
+// Reads the list Login took from an earlier "--print-env" of this session.
+// Login wrote all of it and closed its end before it started this helper.
+static bool
+read_environment_fd(int fd, std::vector<char>& list)
+{
+	list.clear();
+	char buffer[4096];
+	while (true) {
+		ssize_t bytesRead = read(fd, buffer, sizeof(buffer));
+		if (bytesRead < 0 && errno == EINTR)
+			continue;
+		if (bytesRead < 0) {
+			list.clear();
+			return false;
+		}
+		if (bytesRead == 0)
+			break;
+		if (list.size() + bytesRead > kMaxEnvironmentSize) {
+			list.clear();
+			return false;
+		}
+		list.insert(list.end(), buffer, buffer + bytesRead);
+	}
+	return !list.empty() && list.back() == '\0';
+}
+
+
+static int32
+apply_environment(const std::vector<char>& list)
+{
 	int32 count = 0;
 	size_t start = 0;
-	while (start < output.size()) {
-		const char* entry = &output[start];
-		size_t length = strlen(entry);
+	while (start < list.size()) {
+		const char* entry = &list[start];
+		size_t length = strnlen(entry, list.size() - start);
 		start += length + 1;
-		const char* equals = strchr(entry, '=');
+		const char* equals = (const char*)memchr(entry, '=', length);
 		if (equals == NULL || !is_variable_name(entry, equals - entry))
 			continue;
 		BString name(entry, equals - entry);
@@ -416,9 +560,63 @@ apply_session_environment()
 		if (setenv(name.String(), equals + 1, 1) == 0)
 			count++;
 	}
-	const char* path = getenv("PATH");
-	r5_session_log("environment %s: %d variables, PATH=%s", kSetupEnvironment,
-		(int)count, path != NULL ? path : "");
+	return count;
+}
+
+
+// "--print-env <fd>": Login's one run per sign-in.
+static int
+print_session_environment(int fd)
+{
+	std::vector<char> list;
+	if (!read_setup_environment(list)) {
+		close(fd);
+		return 1;
+	}
+	size_t written = 0;
+	while (written < list.size()) {
+		ssize_t bytes = write(fd, &list[written], list.size() - written);
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0) {
+			syslog(LOG_WARNING, "r5-desktop: environment to Login: %s",
+				strerror(errno));
+			close(fd);
+			return 1;
+		}
+		written += bytes;
+	}
+	close(fd);
+	syslog(LOG_INFO, "r5-desktop: session environment of uid %d: %d bytes",
+		(int)getuid(), (int)list.size());
+	return 0;
+}
+
+
+static void
+apply_session_environment(int environmentFd)
+{
+	std::vector<char> list;
+	bool fromLogin = false;
+	if (environmentFd >= 0) {
+		fromLogin = read_environment_fd(environmentFd, list);
+		close(environmentFd);
+		if (!fromLogin) {
+			syslog(LOG_WARNING, "r5-desktop: the environment from Login "
+				"is unreadable; reading %s", kSetupEnvironment);
+		}
+	}
+	if (fromLogin || read_setup_environment(list)) {
+		int32 count = apply_environment(list);
+		if (!fromLogin) {
+			const char* path = getenv("PATH");
+			syslog(LOG_INFO, "r5-desktop: environment %s: %d variables, "
+				"PATH=%s", kSetupEnvironment, (int)count,
+				path != NULL ? path : "");
+		}
+	}
+	if (getenv("PATH") == NULL)
+		setenv("PATH", "/bin", 1);
 }
 // SPDX-SnippetEnd
 
@@ -434,6 +632,28 @@ main(int argc, char** argv)
 		strlcpy(name, argv[2], sizeof(name));
 		cmdIndex = 3;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Issue #5530: the session environment from Login ("--env-fd"), or
+	// Login's one run per sign-in that asks for it ("--print-env").
+	int environmentFd = -1;
+	int printEnvironmentFd = -1;
+	while (argc >= cmdIndex + 2) {
+		if (strcmp(argv[cmdIndex], "--env-fd") == 0)
+			environmentFd = parse_fd(argv[cmdIndex + 1]);
+		else if (strcmp(argv[cmdIndex], "--print-env") == 0)
+			printEnvironmentFd = parse_fd(argv[cmdIndex + 1]);
+		else
+			break;
+		cmdIndex += 2;
+	}
+	// Nothing started from here gets them.
+	if (environmentFd >= 0)
+		fcntl(environmentFd, F_SETFD, FD_CLOEXEC);
+	if (printEnvironmentFd >= 0)
+		fcntl(printEnvironmentFd, F_SETFD, FD_CLOEXEC);
+	// SPDX-SnippetEnd
 	const char* settingFile = NULL;
 	const char* settingField = NULL;
 	if (argc >= cmdIndex + 4 && strcmp(argv[cmdIndex], "--if-setting") == 0) {
@@ -441,16 +661,22 @@ main(int argc, char** argv)
 		settingField = argv[cmdIndex + 2];
 		cmdIndex += 3;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const char* command = printEnvironmentFd >= 0
+		? "--print-env" : argv[cmdIndex];
+	// SPDX-SnippetEnd
 
-	if (argc <= cmdIndex || argv[cmdIndex] == NULL
-		|| argv[cmdIndex][0] == '\0') {
+	if (printEnvironmentFd < 0 && (argc <= cmdIndex || argv[cmdIndex] == NULL
+		|| argv[cmdIndex][0] == '\0')) {
 		r5_session_log("missing command");
 		syslog(LOG_ERR, "r5-desktop: missing command");
 		return 1;
 	}
 
 	if (name[0] == '\0' && !read_session_name(name, sizeof(name))) {
-		r5_session_log("no session file for %s", argv[cmdIndex]);
+		r5_session_log("no session file for %s", command);
 		syslog(LOG_ERR, "r5-desktop: no session file");
 		return 1;
 	}
@@ -464,7 +690,7 @@ main(int argc, char** argv)
 	}
 
 	r5_session_log("session %s uid=%d gid=%d cmd=%s", name, (int)pwd->pw_uid,
-		(int)pwd->pw_gid, argv[cmdIndex]);
+		(int)pwd->pw_gid, command);
 
 	if (pwd->pw_dir != NULL && pwd->pw_dir[0] != '\0')
 		setenv("HOME", pwd->pw_dir, 1);
@@ -512,6 +738,16 @@ main(int argc, char** argv)
 		}
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (printEnvironmentFd >= 0) {
+		if (environmentFd >= 0)
+			close(environmentFd);
+		return print_session_environment(printEnvironmentFd);
+	}
+	// SPDX-SnippetEnd
+
 	if (settingFile != NULL && !setting_is_on(settingFile, settingField)) {
 		r5_session_log("%s: %s %s is off, not started", argv[cmdIndex],
 			settingFile, settingField);
@@ -534,7 +770,7 @@ main(int argc, char** argv)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// Issue #5530: the desktop environment of a Haiku session.
-	apply_session_environment();
+	apply_session_environment(environmentFd);
 	// SPDX-SnippetEnd
 
 	r5_session_log("dropped uid=%d euid=%d, load_image %s", (int)getuid(),

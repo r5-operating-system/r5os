@@ -38,6 +38,11 @@
 
 #include <Alert.h>
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <Catalog.h>
@@ -75,6 +80,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <image.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <poll.h>
+// SPDX-SnippetEnd
 #include <new>
 #include <pwd.h>
 #include <shadow.h>
@@ -1190,6 +1200,18 @@ LoginApp::TryLogin(BMessage* message)
 					status = add_signed_in_session(login);
 					wroteSession = (status == B_OK);
 				}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// Issue #5530: once per sign-in, before the first program
+				// of the session (the keystore server).
+				if (status == B_OK)
+					_LoadSessionEnvironment(login, targetUid);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 				if (status == B_OK) {
 					r5_session_log("sign-in %s (uid %d)", login,
 						(int)targetUid);
@@ -1580,6 +1602,9 @@ LoginApp::Logout(uid_t targetUid)
 		_CancelElevations(loggedOutUid);
 	if (loggedOutName.Length() > 0)
 		remove_signed_in_session(loggedOutName.String());
+	// Issue #5530: a new sign-in reads the environment again.
+	if (loggedOutUid >= kMinPersonUid)
+		_ForgetSessionEnvironment(loggedOutUid);
 
 	// Ask apps to quit while the person's desktop is still visible (if active)
 	// so any "Save changes?" alert can be seen before the 3 s stop.
@@ -1697,18 +1722,186 @@ LoginApp::_EnableDesktopJobs()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Issue #5530: r5-desktop reads /system/boot/SetupEnvironment as the person
+// once per sign-in and gives Login the variables, each ending in a NUL. Login
+// keeps them only as data, per uid, and never sets them itself: they hold the
+// person's LIBRARY_PATH. Every later r5-desktop call for that person gets
+// them on a pipe (--env-fd) and sets them after its uid drop. A new sign-in
+// reads the file again.
+static const size_t kMaxSessionEnvironment = 48 * 1024;
+	// as r5-desktop's kMaxEnvironmentSize; a pipe holds 64 KiB
+static const bigtime_t kSessionEnvironmentTimeout = 10000000;
+	// r5-desktop stops the script after 5 s
+
+
+static BString
+session_environment_key(uid_t uid)
+{
+	BString key;
+	key << "uid:" << (int32)uid;
+	return key;
+}
+
+
+void
+LoginApp::_ForgetSessionEnvironment(uid_t uid)
+{
+	BAutolock locker(fSessionEnvironmentLock);
+	fSessionEnvironments.RemoveName(session_environment_key(uid).String());
+}
+
+
+void
+LoginApp::_LoadSessionEnvironment(const char* login, uid_t uid)
+{
+	_ForgetSessionEnvironment(uid);
+	if (login == NULL || login[0] == '\0')
+		return;
+
+	bigtime_t start = system_time();
+	int fds[2];
+	if (pipe(fds) != 0)
+		return;
+	fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+	char fdArg[16];
+	snprintf(fdArg, sizeof(fdArg), "%d", fds[1]);
+	const char* args[] = {
+		"/system/apps/r5-desktop", "--user", login, "--print-env", fdArg,
+		NULL
+	};
+	thread_id thread = load_image(5, args, (const char**)environ);
+	close(fds[1]);
+	if (thread < B_OK) {
+		close(fds[0]);
+		r5_session_log("load_image r5-desktop --print-env: %s",
+			strerror(thread));
+		return;
+	}
+	resume_thread(thread);
+
+	char* list = NULL;
+	size_t size = 0;
+	bool tooLarge = false;
+	bigtime_t deadline = system_time() + kSessionEnvironmentTimeout;
+	char buffer[4096];
+	while (true) {
+		bigtime_t left = deadline - system_time();
+		if (left <= 0)
+			break;
+		struct pollfd pollFd = { fds[0], POLLIN, 0 };
+		int ready = poll(&pollFd, 1, (int)(left / 1000) + 1);
+		if (ready < 0 && errno == EINTR)
+			continue;
+		if (ready <= 0)
+			break;
+		ssize_t bytesRead = read(fds[0], buffer, sizeof(buffer));
+		if (bytesRead < 0 && errno == EINTR)
+			continue;
+		if (bytesRead <= 0)
+			break;
+		if (size + bytesRead > kMaxSessionEnvironment) {
+			tooLarge = true;
+			break;
+		}
+		char* grown = (char*)realloc(list, size + bytesRead);
+		if (grown == NULL)
+			break;
+		list = grown;
+		memcpy(list + size, buffer, bytesRead);
+		size += bytesRead;
+	}
+	close(fds[0]);
+
+	status_t result = B_ERROR;
+	wait_for_thread(thread, &result);
+	bool usable = result == B_OK && !tooLarge && size > 0
+		&& list[size - 1] == '\0';
+	if (usable) {
+		BAutolock locker(fSessionEnvironmentLock);
+		fSessionEnvironments.AddData(session_environment_key(uid).String(),
+			B_RAW_TYPE, list, size);
+	}
+	free(list);
+	r5_session_log("session environment of %s: %s, %d bytes", login,
+		usable ? "read" : "not read", (int)size);
+	syslog(LOG_DEBUG, "switch-timing: first sign-in uid=%d environment=%lld ms "
+		"%s", (int)uid, (long long)((system_time() - start) / 1000),
+		usable ? "read" : "not read");
+}
+
+
+// A pipe that holds this person's session environment, for one r5-desktop
+// call; -1 when there is none (r5-desktop then reads the script itself).
+int
+LoginApp::_SessionEnvironmentPipe(const char* login)
+{
+	if (login == NULL || login[0] == '\0')
+		return -1;
+	struct passwd* pwd = getpwnam(login);
+	if (pwd == NULL)
+		return -1;
+
+	BAutolock locker(fSessionEnvironmentLock);
+	const void* data;
+	ssize_t size;
+	if (fSessionEnvironments.FindData(session_environment_key(pwd->pw_uid)
+			.String(), B_RAW_TYPE, &data, &size) != B_OK
+		|| size <= 0 || (size_t)size > kMaxSessionEnvironment) {
+		return -1;
+	}
+
+	int fds[2];
+	if (pipe(fds) != 0)
+		return -1;
+	fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	// The pipe holds 64 KiB, so this never waits for the reader.
+	ssize_t written = 0;
+	while (written < size) {
+		ssize_t bytes = write(fds[1], (const char*)data + written,
+			size - written);
+		if (bytes < 0 && errno == EINTR)
+			continue;
+		if (bytes <= 0)
+			break;
+		written += bytes;
+	}
+	close(fds[1]);
+	if (written != size) {
+		close(fds[0]);
+		return -1;
+	}
+	return fds[0];
+}
+// SPDX-SnippetEnd
+
+
 status_t
 LoginApp::_LaunchSessionAppFor(const char* login, const char* program,
 	const char* argument, const char* argument2, const char* argument3,
 	const char* argument4)
 {
-	const char* args[10];
+	const char* args[12];
 	int32 count = 0;
 	args[count++] = "/system/apps/r5-desktop";
 	if (login != NULL && login[0] != '\0') {
 		args[count++] = "--user";
 		args[count++] = login;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Issue #5530: this session's environment, read at sign-in.
+	int environmentFd = _SessionEnvironmentPipe(login);
+	char environmentArg[16];
+	if (environmentFd >= 0) {
+		snprintf(environmentArg, sizeof(environmentArg), "%d", environmentFd);
+		args[count++] = "--env-fd";
+		args[count++] = environmentArg;
+	}
+	// SPDX-SnippetEnd
 	args[count++] = program;
 	if (argument != NULL && argument[0] != '\0')
 		args[count++] = argument;
@@ -1723,6 +1916,12 @@ LoginApp::_LaunchSessionAppFor(const char* login, const char* program,
 	r5_session_log("launch %s (user %s)", program,
 		login != NULL ? login : "?");
 	thread_id thread = load_image(count, args, (const char**)environ);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (environmentFd >= 0)
+		close(environmentFd);
+	// SPDX-SnippetEnd
 	if (thread < B_OK) {
 		r5_session_log("load_image r5-desktop %s: %s", program,
 			strerror(thread));
@@ -1785,12 +1984,20 @@ LoginApp::_LaunchSessionAppGetTeamFor(const char* login, const char* program,
 	childEnv[outIdx++] = envEntry;
 	childEnv[outIdx] = NULL;
 
-	const char* args[5];
+	const char* args[7];
 	int32 count = 0;
 	args[count++] = "/system/apps/r5-desktop";
 	if (login != NULL && login[0] != '\0') {
 		args[count++] = "--user";
 		args[count++] = login;
+	}
+	// Issue #5530: this session's environment, read at sign-in.
+	int environmentFd = _SessionEnvironmentPipe(login);
+	char environmentArg[16];
+	if (environmentFd >= 0) {
+		snprintf(environmentArg, sizeof(environmentArg), "%d", environmentFd);
+		args[count++] = "--env-fd";
+		args[count++] = environmentArg;
 	}
 	args[count++] = program;
 	args[count] = NULL;
@@ -1799,6 +2006,8 @@ LoginApp::_LaunchSessionAppGetTeamFor(const char* login, const char* program,
 	thread_id thread = load_image(count, args, childEnv);
 	free(childEnv);
 	close(fds[1]);
+	if (environmentFd >= 0)
+		close(environmentFd);
 	if (thread < B_OK) {
 		close(fds[0]);
 		r5_session_log("load_image r5-desktop %s: %s", program,
