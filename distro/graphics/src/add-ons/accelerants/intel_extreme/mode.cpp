@@ -50,14 +50,25 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	#5434: with "gpu_compositor_scanout true" named in the intel_extreme settings,
-	the compositor writes the frame buffer with the render engine through
-	its own page tables. That buffer then comes from ordinary memory in one
-	physical run, mapped through the GGTT for the plane, as i915 does with
-	its front buffers, not from stolen memory: nothing in Linux shows the
-	render engine writing stolen memory through a per-process page table.
-	Read once per accelerant.
+/*!	#5434: with "gpu_app_server true" and "gpu_compositor_scanout true"
+	named in the intel_extreme settings (app_server's GPU back buffer and
+	the compositor's scanout, GPUCopy.cpp), the compositor writes the frame
+	buffer with the render engine through its own page tables. That buffer
+	then comes from ordinary memory in one physical run, mapped through the
+	GGTT for the plane, as i915 does with its front buffers, not from
+	stolen memory: nothing in Linux shows the render engine writing stolen
+	memory through a per-process page table. Only on graphics version 9,
+	the only one where the kernel driver starts the R5 GPU interface
+	(intel_extreme_init()); every other GPU keeps stolen memory. Read once per accelerant.
 */
+static bool
+r5_named_true(void* handle, const char* name)
+{
+	return get_driver_parameter(handle, name, NULL, "") != NULL
+		&& get_driver_boolean_parameter(handle, name, false, true);
+}
+
+
 static bool
 r5_ram_frame_buffer()
 {
@@ -65,11 +76,12 @@ r5_ram_frame_buffer()
 	if (sRam >= 0)
 		return sRam != 0;
 	sRam = 0;
+	if (gInfo->shared_info->device_type.Generation() != 9)
+		return false;
 	void* handle = load_driver_settings("intel_extreme");
 	if (handle != NULL) {
-		if (get_driver_parameter(handle, "gpu_compositor_scanout", NULL, "") != NULL
-			&& get_driver_boolean_parameter(handle, "gpu_compositor_scanout",
-				false, true)) {
+		if (r5_named_true(handle, "gpu_app_server")
+			&& r5_named_true(handle, "gpu_compositor_scanout")) {
 			sRam = 1;
 		}
 		unload_driver_settings(handle);
@@ -408,25 +420,8 @@ intel_set_display_mode(display_mode* mode)
 	intel_free_memory(sharedInfo.frame_buffer);
 
 	addr_t base;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// #5434: in RAM for the GPU scanout when asked; stolen memory as before
-	// otherwise, or when no such run is free.
-	status_t r5Status = B_ERROR;
-	if (r5_ram_frame_buffer()) {
-		r5Status = intel_allocate_memory(bytesPerRow * target.virtual_height,
-			B_APERTURE_NON_RESERVED | B_APERTURE_NEED_PHYSICAL, base);
-		if (r5Status < B_OK) {
-			ERROR("%s: no frame buffer in RAM for the GPU scanout, stolen "
-				"memory as before\n", __func__);
-		}
-	}
-	if (r5Status < B_OK) {
-		r5Status = intel_allocate_memory(bytesPerRow * target.virtual_height,
-			0, base);
-	}
-	if (r5Status < B_OK) {
+	if (intel_allocate_memory(bytesPerRow * target.virtual_height, 0,
+			base) < B_OK) {
 		// oh, how did that happen? Unfortunately, there is no really good way
 		// back. Try to restore a framebuffer for the previous mode, at least.
 		if (intel_allocate_memory(sharedInfo.current_mode.virtual_height
@@ -439,6 +434,23 @@ intel_set_display_mode(display_mode* mode)
 
 		ERROR("%s: Failed to allocate framebuffer !\n", __func__);
 		return B_NO_MEMORY;
+	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #5434: in RAM for the GPU scanout when asked; the stolen one above
+	// stays when no such run is free.
+	if (r5_ram_frame_buffer()) {
+		addr_t ramBase;
+		if (intel_allocate_memory(bytesPerRow * target.virtual_height,
+				B_APERTURE_NON_RESERVED | B_APERTURE_NEED_PHYSICAL,
+				ramBase) == B_OK) {
+			intel_free_memory(base);
+			base = ramBase;
+		} else {
+			ERROR("%s: no frame buffer in RAM for the GPU scanout, stolen "
+				"memory as before\n", __func__);
+		}
 	}
 // SPDX-SnippetEnd
 

@@ -711,10 +711,64 @@ intel_free_memory(intel_info &info, addr_t base)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/* Review of #5584: intel_gart clears a B_APERTURE_NEED_PHYSICAL run with
+ * vm_page_allocate_page_run(VM_PAGE_ALLOC_CLEAR), through the kernel's
+ * write-back map of RAM. The display plane, the CPU's write-combined
+ * aperture and the GPU's uncached scanout mapping do not snoop the CPU
+ * caches, so a dirty line written back later puts old zeros over a frame
+ * (black 64-byte specks). i915 flushes an object when it pins it for the
+ * display (i915_gem_object_pin_to_display_plane() -> flush_if_display(),
+ * Linux 6.18 display/intel_fb_pin.c and gem/i915_gem_domain.c). R5 flushes
+ * the whole run once, before the accelerant writes it through the aperture
+ * and before the plane or the GPU use it. clflush acts on the physical line
+ * whatever the mapping, but the aperture address is the BAR, not this RAM,
+ * so the run is mapped write-back (the type of the kernel's own map, no
+ * alias of another type) only for the flush. */
+static void
+intel_flush_new_run(phys_addr_t physical, size_t size)
+{
+	size_t bytes = (size + B_PAGE_SIZE - 1) & ~(size_t)(B_PAGE_SIZE - 1);
+	void* cpu = NULL;
+	area_id area = map_physical_memory("intel frame buffer flush", physical,
+		bytes, B_ANY_KERNEL_ADDRESS | B_WRITE_BACK_MEMORY,
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA, &cpu);
+	if (area < B_OK) {
+		ERROR("intel_gpu: no mapping to flush the new run (%s)\n",
+			strerror(area));
+		return;
+	}
+	uintptr_t start = (uintptr_t)cpu;
+	uintptr_t end = start + bytes;
+	asm volatile("mfence" ::: "memory");
+	for (uintptr_t line = start; line < end; line += 64)
+		asm volatile("clflush (%0)" :: "r"((void*)line) : "memory");
+	asm volatile("mfence" ::: "memory");
+	delete_area(area);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 intel_allocate_memory(intel_info &info, size_t size, size_t alignment,
 	uint32 flags, addr_t* _base, phys_addr_t* _physicalBase)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if ((flags & B_APERTURE_NEED_PHYSICAL) != 0) {
+		phys_addr_t physical = 0;
+		status_t status = gGART->allocate_memory(info.aperture, size,
+			alignment, flags, _base, &physical);
+		if (status == B_OK)
+			intel_flush_new_run(physical, size);
+		if (_physicalBase != NULL)
+			*_physicalBase = physical;
+		return status;
+	}
+// SPDX-SnippetEnd
 	return gGART->allocate_memory(info.aperture, size, alignment,
 		flags, _base, _physicalBase);
 }

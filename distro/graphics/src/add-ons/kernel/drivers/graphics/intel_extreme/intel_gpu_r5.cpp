@@ -101,7 +101,6 @@ static uint64 sSequence = 0;
 static uint32 sJobPasid = 0;
 static int sSubmitDebug = 0;
 static uint64 sTimestampHz = 0;
-static uint64 sGgttBytes = 0;
 static r5_gpu_intel_info sIntelBlock;
 // I6 (intel_power): forcewake only while the GT has work
 static bool sPowerOn = false;
@@ -1698,19 +1697,33 @@ intel_room_debug()
  * 6.18 gt/intel_ggtt.c gen8_gmch_probe(): "phys_addr = BAR0 + len / 2"),
  * 8-byte entries, bit 0 present (gen8_ggtt_pte_encode()); intel_gart
  * writes them (X1: "Gen 8 GTT at 0xe9800000"). The register mapping of
- * intel_extreme_init() covers the whole BAR; its size is read from that
- * device's own area, so two devices never share it. */
+ * intel_extreme_init() covers the whole BAR. The caller reads its size from
+ * that device's own area and the GGTT size from that device's aperture,
+ * once per walk, so two devices never share them. */
 static bool
-intel_ggtt_page(intel_info& info, uint64 offset, uint64* phys)
+intel_ggtt_sizes(intel_info& info, uint64* barBytes, uint64* ggttBytes)
 {
 	if (info.device_type.Generation() < 8)
 		return false;
-	area_info area;
-	if (get_area_info(info.registers_area, &area) != B_OK)
+	area_info registers;
+	aperture_info aperture;
+	if (get_area_info(info.registers_area, &registers) != B_OK
+		|| gGART->get_aperture_info(info.aperture, &aperture) != B_OK)
 		return false;
-	uint64 barBytes = area.size;
+	*barBytes = registers.size;
+	*ggttBytes = aperture.size;
+	return true;
+}
+
+
+static bool
+intel_ggtt_page(intel_info& info, uint64 barBytes, uint64 ggttBytes,
+	uint64 offset, uint64* phys)
+{
+	if (info.device_type.Generation() < 8)
+		return false;
 	uint64 index = offset >> 12;
-	if (offset >= sGgttBytes || (index + 1) * 8 > barBytes / 2)
+	if (offset >= ggttBytes || (index + 1) * 8 > barBytes / 2)
 		return false;
 	uint64 pte = *(volatile uint64*)(info.registers + barBytes / 2
 		+ index * 8);
@@ -1795,9 +1808,13 @@ intel_scanout(void* cookie, uint32_t* width, uint32_t* height,
 			aperture.reserved_size);
 		return B_ERROR;
 	}
+	uint64 barBytes = 0;
+	uint64 ggttBytes = 0;
+	if (!intel_ggtt_sizes(*info, &barBytes, &ggttBytes))
+		return B_ERROR;
 	uint64 mapped = ((uint64)mode.pitch * mode.height + 4095u)
 		& ~(uint64)4095u;
-	if (mode.offset + mapped > sGgttBytes) {
+	if (mode.offset + mapped > ggttBytes) {
 		INTEL_KERNEL_LOG("scanout refused: 0x%" B_PRIx64 " + 0x%" B_PRIx64
 			" past the GGTT\n", mode.offset, mapped);
 		return B_ERROR;
@@ -1805,7 +1822,8 @@ intel_scanout(void* cookie, uint32_t* width, uint32_t* height,
 	uint64 first = 0;
 	for (uint64 page = 0; page < mapped; page += 4096) {
 		uint64 phys = 0;
-		bool present = intel_ggtt_page(*info, mode.offset + page, &phys);
+		bool present = intel_ggtt_page(*info, barBytes, ggttBytes,
+			mode.offset + page, &phys);
 		if (present && page == 0)
 			first = phys;
 		if (!present || phys != first + page) {
@@ -1842,8 +1860,12 @@ intel_vram_phys(void* cookie, uint64_t byteOffset, uint64_t* phys)
 {
 	intel_info* info = (intel_info*)cookie;
 	uint64 page = 0;
+	uint64 barBytes = 0;
+	uint64 ggttBytes = 0;
 	if (info == NULL || phys == NULL
-		|| !intel_ggtt_page(*info, byteOffset & ~(uint64)4095u, &page))
+		|| !intel_ggtt_sizes(*info, &barBytes, &ggttBytes)
+		|| !intel_ggtt_page(*info, barBytes, ggttBytes,
+			byteOffset & ~(uint64)4095u, &page))
 		return B_ERROR;
 	*phys = page | (byteOffset & 4095u);
 	return B_OK;
@@ -1953,8 +1975,7 @@ intel_gpu_kernel_start(intel_info& info)
 	sIntelBlock.ppgtt_bytes = kVaEnd;
 	// What intel_gart maps of the GGTT (intel_extreme_init() hands the
 	// same number to the accelerant)
-	sGgttBytes = info.shared_info->graphics_memory_size;
-	sIntelBlock.ggtt_bytes = sGgttBytes;
+	sIntelBlock.ggtt_bytes = info.shared_info->graphics_memory_size;
 	sIntelBlock.engine_count = 1;
 	sIntelBlock.engine[0].engine_class = R5_GPU_INTEL_ENGINE_RENDER;
 	sIntelBlock.engine[0].engine_instance = 0;
@@ -1991,7 +2012,7 @@ intel_gpu_kernel_start(intel_info& info)
 
 	INTEL_KERNEL_LOG("R5 GPU interface on: /dev/gpu/intel_extreme/0, "
 		"%" B_PRIu32 " address spaces, GGTT %" B_PRIu64 " MiB\n",
-		(uint32)INTEL_GPU_MAX_VMS, sGgttBytes >> 20);
+		(uint32)INTEL_GPU_MAX_VMS, sIntelBlock.ggtt_bytes >> 20);
 	// Not release-supported: "gpu not available: not release-supported",
 	// and every switch stays opt-in.
 	r5_gpu_report_checks(0, 1, 1);
