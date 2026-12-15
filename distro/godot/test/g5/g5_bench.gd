@@ -8,8 +8,12 @@
 # has some work. After the warm-up (the shaders are compiled then) it
 # measures until it has the frames or the time is up, and prints one line:
 #   godot-g5: bench <method> <driver> <w>x<h> vsync <on|off> refresh <hz>
-#     frames <n> median <ms> p95 <ms> fps <n> adapter <name>
+#     frames <n> median <ms> p95 <ms> fps <n>
+#     present <mode> adapter <name>
 # User arguments: -- [--frames N] [--warmup N] [--seconds S]
+#   [--vsync-mode fifo|mailbox|off]   (step G7: the present mode; "present"
+#   prints the mode Godot got, which falls back to fifo when the driver
+#   does not offer the one asked for)
 extends SceneTree
 
 var _frames := 300
@@ -44,6 +48,14 @@ func _initialize() -> void:
 				_warmup = int(args[i + 1])
 			"--seconds":
 				_seconds = float(args[i + 1])
+			"--vsync-mode":
+				var modes := {
+					"fifo": DisplayServer.VSYNC_ENABLED,
+					"mailbox": DisplayServer.VSYNC_MAILBOX,
+					"off": DisplayServer.VSYNC_DISABLED,
+				}
+				if modes.has(args[i + 1]):
+					DisplayServer.window_set_vsync_mode(modes[args[i + 1]])
 
 	var world := Node3D.new()
 	root.add_child(world)
@@ -114,11 +126,18 @@ func _report() -> void:
 			total += t
 	var size := root.get_visible_rect().size
 	var vsync := DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED
-	print("godot-g5: bench %s %s %dx%d vsync %s refresh %.1f frames %d median %.2f p95 %.2f fps %.1f adapter %s" % [
+	var present := {
+		DisplayServer.VSYNC_ENABLED: "fifo",
+		DisplayServer.VSYNC_MAILBOX: "mailbox",
+		DisplayServer.VSYNC_ADAPTIVE: "fifo-relaxed",
+		DisplayServer.VSYNC_DISABLED: "immediate",
+	}
+	print("godot-g5: bench %s %s %dx%d vsync %s refresh %.1f frames %d median %.2f p95 %.2f fps %.1f present %s adapter %s" % [
 		RenderingServer.get_current_rendering_method(),
 		RenderingServer.get_current_rendering_driver_name(),
 		size.x, size.y, "on" if vsync else "off",
 		DisplayServer.screen_get_refresh_rate(),
 		sorted.size(), median, p95,
 		sorted.size() * 1000.0 / total if total > 0 else 0.0,
+		present.get(DisplayServer.window_get_vsync_mode(), "unknown"),
 		RenderingServer.get_video_adapter_name()])
