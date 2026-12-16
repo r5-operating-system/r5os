@@ -226,18 +226,41 @@ private:
 			bool				_RecordBufferCopy(const Layer* layer,
 									const BRegion& region,
 									struct VkBuffer_T* frame,
-									uint32 frameStride);
+									uint32 frameStride, bool lean = false);
 			// M13 step 3: gpu_lavapipe_msaa (0: the default, 4)
 			int32				fLavapipeMsaa = 0;
 			// gpu_compositor_cull false: no occlusion culling (test switch)
 			bool				fNoCull = false;
+			// GPU perf round 1, I1: gpu_share_wait_us, the most a frame
+			// waits for shared views whose mark has not passed yet (0: off,
+			// the poll as before); the clock-paced loop wakes that much
+			// earlier. Per report (gpu_debug): waits that landed, that ran
+			// out, and the longest.
+			// GPU perf round 1, C2: the shared-view draws of a frame,
+			// reused (their regions keep their memory); compose thread
+			std::vector<ShareDraw*>	fShareDrawPool;
+			bigtime_t			fShareWaitUs = 0;
+			int64				fShareWaitLanded = 0;
+			int64				fShareWaitMissed = 0;
+			bigtime_t			fShareWaitMax = 0;
+			// GPU perf round 1, A6: gpu_rect_compose, narrow rectangles
+			// with compose.comp instead of one copy per row (off by
+			// default); A10: gpu_lean_barriers, a barrier between layers
+			// only where a later one touches what an earlier one wrote
+			bool				fRectCompose = false;
+			bool				fLeanBarriers = false;
 			bool				_RecordImageCopy(const Layer* layer,
 									const BRegion& region,
 									struct VkBuffer_T* frame,
-									uint32 frameStride);
-			void				_TakeStamps();
+									uint32 frameStride, bool lean = false);
+			void				_TakeStamps(uint32 slot);
 			int32				fStampCount = 0;
 			int32				fStampPass[kPassStamps];
+			// GPU perf round 1, A12: the timestamps of each compose slot
+			// (queries slot * kPassStamps on), read once its fence passed,
+			// so a gpu_debug frame may stay in flight too
+			int32				fSlotStampCount[2] = { 0, 0 };
+			int32				fSlotStampPass[2][kPassStamps];
 			bigtime_t			fPassTime[kPassCount] = {};
 			int32				fPassFrames = 0;
 			// M12
@@ -307,8 +330,17 @@ private:
 			bool				_EnsureScratch();
 			void				_RecordBlur(Layer* layer, uint64 frame,
 									uint32 frameStride);
+	// GPU perf round 1, A4 (gpu_glass_images)
+			bool				_EnsureLevelImages();
+			void				_RecordBlurBatched(Layer* layer,
+									uint64 frame, uint32 frameStride);
+			WindowBuffer*		_AllocateDeviceBuffer(uint32 pixels);
 			void				_RecordShadow(Layer* layer,
 									const BRegion& damage, uint64 frame,
+									uint32 frameStride);
+	// GPU perf round 1, A7 (gpu_shadow_analytic)
+			void				_RecordShadowAnalytic(Layer* layer,
+									const BRegion& part, uint64 frame,
 									uint32 frameStride);
 			void				_RecordGlass(Layer* layer,
 									const BRegion& damage, uint64 frame,
@@ -365,7 +397,8 @@ private:
 			Share*				_ShareFind(team_id team, int32 viewToken,
 									int32 shareId);
 			status_t			_ShareCheck(Share* share, uint32 index);
-			bool				_ShareReady(uint64 sequence);
+			bool				_ShareReady(uint64 sequence,
+									bigtime_t* _budget = NULL);
 			void				_ShareGive(Share* share, uint32 index);
 			void				_ShareSizeSignal(Share* share);
 			bool				_ShareHeld(Share* share, uint32 index);

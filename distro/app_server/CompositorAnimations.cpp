@@ -56,8 +56,9 @@ Compositor::WindowDrawn()
 	// makes it wait for that drawing too
 	if (atomic_get_and_set(&fSplashAsked, 1) != 0)
 		atomic_set(&fSplashRenew, 1);
+	// GPU perf round 1, C1: a wake that starts a frame reschedules
 	if (fWakeSem >= 0)
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(fWakeSem);
 }
 
 
@@ -560,7 +561,10 @@ Compositor::_EnsureSlideBuffers(uint32 frameStride)
 	if (vk->slideOld != VK_NULL_HANDLE && vk->slideBytes == bytes)
 		return true;
 	if (vk->slideOld != VK_NULL_HANDLE) {
-		// between two composes the GPU is idle
+		// GPU perf round 1, A12: an animation frame may still be in flight
+		// (the async scanout); in the compose slot, as _Compose()
+		if (_AnySlotInFlight())
+			_DrainComposeSlots();
 		vk->vkDestroyBuffer(vk->device, vk->slideOld, NULL);
 		vk->vkFreeMemory(vk->device, vk->slideOldMemory, NULL);
 		vk->vkDestroyBuffer(vk->device, vk->slideNew, NULL);
