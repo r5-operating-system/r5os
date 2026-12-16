@@ -13,6 +13,7 @@
 
 #include <Messenger.h>
 #include <PowerHold.h>
+#include <R5Chassis.h>
 #include <SupportDefs.h>
 
 

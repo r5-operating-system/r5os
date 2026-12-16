@@ -304,6 +304,7 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_command.cpp",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_command.h",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_internal.h",
+        "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_peer.h",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_parse.h",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.cpp",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.h",

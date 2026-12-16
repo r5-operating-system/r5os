@@ -178,6 +178,12 @@ struct r5_power_info;
 status_t _user_r5_set_power_profile(int32 profile);
 status_t _user_r5_get_power_info(struct r5_power_info* info, size_t size);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The System Enclosure's type (SMBIOS 3.x, 7.4.1), or B_NOT_SUPPORTED.
+int32 _user_r5_get_chassis_type(void);
+// SPDX-SnippetEnd
 
 #ifdef __cplusplus
 }
