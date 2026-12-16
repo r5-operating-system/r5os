@@ -262,3 +262,7 @@ msgstr "Datum & Zeit Einstellungen …"
 msgctxt "DeskbarMenu"
 msgid "Lock screen"
 msgstr ""
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Games"
+msgid "Games"
+msgstr "Spiele"

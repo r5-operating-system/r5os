@@ -16,13 +16,14 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `preferences/settings/Settings` | the Settings window: the list, Home, search and the bottom row | `x-vnd.R5OS-Settings` |
 | `preferences/settings/settings_<page>` | one Settings page add-on each (19), for example `settings_display` | `x-vnd.R5OS-settings_<page>` |
 | `preferences/r5ui` | `libr5ui.so`: the admin lock, the password field, the account cards, the accent names | `x-vnd.R5OS-libr5ui` |
-| `preferences/r5game` | `libr5game.so`, the Game Kit views | `x-vnd.R5OS-libr5game` |
+| `preferences/r5game` | `libr5game.so`, the Game Kit views and the high score list | `x-vnd.R5OS-libr5game` |
 | `libs/r5online` | `libr5online.so`: the page the browser shows after signing in | `x-vnd.R5OS-libr5online` |
 | `apps/login/Login` | Sign in and the lock screen | `x-vnd.Haiku-Login` |
 | `preferences/bluetooth` | the Bluetooth program | `x-vnd.Haiku-BluetoothPrefs` |
 | `preferences/wifi` | the Wi-Fi program | `x-vnd.Haiku-WiFi` |
 | `apps/cpuinfo` | CPU Info | `x-vnd.R5-CPUInfo` |
 | `apps/devicemanager` | Device Manager | `x-vnd.R5-DeviceManager` |
+| `apps/doubles` | Doubles, the sliding number game | `x-vnd.R5-Doubles` |
 | `servers/airplay/airplay_deskbar` | the AirPlay item in the Deskbar | `x-vnd.R5OS-airplay-tray` |
 | `apps/deskbar` | the Deskbar: its menu, window list and preferences (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Be-TSKB` |
 | `kits/tracker` | Tracker and its preferences, the mount menu, the network shares (`libtracker.so`; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-libtracker` |

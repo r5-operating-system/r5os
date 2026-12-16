@@ -190,7 +190,14 @@ enum r5_glyph {
 	// The marks of a message in Sendan's list (docs/design/MAIL.md): a
 	// paperclip for an attachment, a flag for a flagged message.
 	R5_GLYPH_PAPERCLIP = 50,
-	R5_GLYPH_FLAG = 51
+	R5_GLYPH_FLAG = 51,
+	// The glyph row of the game Doubles (docs/design/DOUBLES.md), for any
+	// game: a square board of 3 x 3 cells (the board size), a cup (the
+	// high scores), and three dots in a row (more). Undo and new game are
+	// R5_GLYPH_UNDO and R5_GLYPH_RELOAD.
+	R5_GLYPH_GRID = 52,
+	R5_GLYPH_TROPHY = 53,
+	R5_GLYPH_MORE = 54
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

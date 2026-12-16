@@ -960,6 +960,38 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			break;
 		}
 
+		// The glyph row of Doubles (docs/design/DOUBLES.md), on the 24
+		// grid of docs/design/doubles-mockup/demo.html.
+		case R5_GLYPH_GRID:
+			glyph_box(view, space, 3, 3, 21, 21);
+			glyph_line(view, space, 9, 3, 9, 21);
+			glyph_line(view, space, 15, 3, 15, 21);
+			glyph_line(view, space, 3, 9, 21, 9);
+			glyph_line(view, space, 3, 15, 21, 15);
+			break;
+
+		case R5_GLYPH_TROPHY:
+			// The bowl, the two handles, the stem and the foot.
+			glyph_line(view, space, 7, 4, 17, 4);
+			glyph_line(view, space, 7, 4, 7, 9);
+			glyph_arc(view, space, 12, 9, 5, 180, 180);
+			glyph_line(view, space, 17, 9, 17, 4);
+			glyph_line(view, space, 7, 6, 4, 6);
+			glyph_arc(view, space, 7, 7, 3, 160, 110);
+			glyph_line(view, space, 17, 6, 20, 6);
+			glyph_arc(view, space, 17, 7, 3, 20, -110);
+			glyph_line(view, space, 12, 14, 12, 18);
+			glyph_line(view, space, 8, 21, 16, 21);
+			break;
+
+		case R5_GLYPH_MORE:
+		{
+			float radius = space.Size(1.6f);
+			for (int32 dot = 0; dot < 3; dot++)
+				view->FillEllipse(space.Map(5 + dot * 7.0f, 12), radius, radius);
+			break;
+		}
+
 		default:
 			break;
 	}
@@ -1016,7 +1048,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_FLAG)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_MORE)
 		return NULL;
 
 	int32 width = bounds.IntegerWidth() + 1;
