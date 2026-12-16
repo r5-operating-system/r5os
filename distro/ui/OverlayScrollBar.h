@@ -42,14 +42,14 @@ namespace BAppearanceKit {
 // (light) or white (dark) with a 1 pixel contrasting edge; it fades 0.3 s
 // long, 0.8 s after the last scroll, and stays while pointed at or dragged.
 // A click beside the knob moves a page, Shift and a click jumps there.
-//
+
 // It is not a view: Haiku has no child views one can see through, so the
 // view it floats over (the target) draws it. The target calls Draw() at the
 // end of its own Draw(), and passes MouseDown(), MouseMoved() and MouseUp()
 // on first; a call that returns true was for the bar. The values are those
 // of BScrollBar: the range is 0 to the content size less the visible size,
 // the proportion the visible part. With no range the bar is not drawn.
-//
+
 // It is a BHandler for its fade timer and adds itself to the target's
 // looper; create and use it in the target's thread, after the target is
 // attached to a window.
