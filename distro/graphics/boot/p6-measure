@@ -724,11 +724,17 @@ restarted() {
 	l=$(this_boot | grep -a 'r5 previous shutdown:' | tail -n 1)
 	case $l in
 	*'reboot=1'*hooks_done*)
-		echo "PASS r3: the restart of start 3 finished: ${l#*previous shutdown: }" ;;
+		echo "PASS r3: the restart of start 3 finished: ${l#*previous shutdown: }"
+		return 0
+		;;
 	'')
-		echo "FAIL r3: no 'r5 previous shutdown' line (start 3 did not shut down cleanly)" ;;
+		echo "FAIL r3: no 'r5 previous shutdown' line (start 3 did not shut down cleanly)"
+		return 1
+		;;
 	*)
-		echo "FAIL r3: start 3's shutdown: ${l#*previous shutdown: }" ;;
+		echo "FAIL r3: start 3's shutdown: ${l#*previous shutdown: }"
+		return 1
+		;;
 	esac
 }
 
@@ -744,7 +750,7 @@ hand)
 	;;
 restarted)
 	restarted
-	exit 0
+	exit $?
 	;;
 run)
 	start=${2:-}
@@ -862,7 +868,7 @@ esac
 # Wait for the warm-up line, at most 120 s, then for the desktop to settle.
 n=0
 while [ "$n" -lt 120 ] \
-	&& ! grep -aEq 'app_server: gpu draw warm up [0-9]+ ms' "$syslog"; do
+	&& ! this_boot | grep -aEq 'app_server: gpu draw (warm up [0-9]+ ms|raster, no draw warm up)'; do
 	sleep 2
 	n=$((n + 2))
 done
@@ -908,6 +914,8 @@ sleep 12
 this_boot > "$dir/syslog.txt"
 "$here/m13-measure" numbers "$dir" > "$dir/numbers.txt" 2>&1
 checks "$dir" > "$dir/checks.txt" 2>&1
+rc=$?
 [ -n "$syncer" ] && kill "$syncer" 2> /dev/null
 sync
 say "done: $(tail -n 1 "$dir/checks.txt")"
+exit "$rc"

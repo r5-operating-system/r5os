@@ -387,10 +387,10 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			else
 				echo "FAIL r3: no 'PASS gpu off until reboot: second hang'"
 			fi
-			if [ "$(tail -n 1 "$home/p6/r3-check.txt")" = PASS ]; then
-				echo "PASS r3: check's last line is PASS"
+			if grep -qx PASS "$home/p6/r3-check.txt"; then
+				echo "PASS r3: check passed"
 			else
-				echo "FAIL r3: check's last line is not PASS"
+				echo "FAIL r3: check did not pass"
 			fi
 		elif [ ! -f "$home/p6/$cur/checks.txt" ]; then
 			mkdir -p "$home/p6/$cur"

@@ -361,7 +361,7 @@ r5_fill_capabilities(struct r5_surface *surface, VkSurfaceCapabilitiesKHR *caps)
 		| VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 }
 
-static bool gSettingsReady;
+static pthread_once_t gSettingsOnce = PTHREAD_ONCE_INIT;
 // The render node whose driver settings were read (r5_read_settings()).
 static char gNode[B_PATH_NAME_LENGTH] = "/dev/gpu/radeon_hd/0";
 // M10: -1 when the settings do not name gpu_present. The GPU's
@@ -382,11 +382,8 @@ static bool gDebug;
 static bool gRefused;
 
 static void
-r5_read_settings(void)
+r5_read_settings_once(void)
 {
-	if (gSettingsReady)
-		return;
-	gSettingsReady = true;
 	// #5335: the settings of the driver whose render node programs use
 	// (intel_extreme on Intel), radeon_hd when there is none. The one rule
 	// of r5_gpu_node.h, shared with app_server, EGL and the R5 DRM library.
@@ -424,6 +421,12 @@ r5_read_settings(void)
 	unload_driver_settings(settings);
 }
 
+static void
+r5_read_settings(void)
+{
+	pthread_once(&gSettingsOnce, r5_read_settings_once);
+}
+
 // R5 GPU interface (r5_gpu.h, MIT): the first 32 bytes of GET_INFO end
 // with the capabilities. R5_GPU_CAP_AVAILABLE (8) is set when the four
 // checks at boot passed and the GPU was not turned off since.
@@ -432,22 +435,32 @@ r5_read_settings(void)
 __attribute__((noinline)) static bool
 r5_gpu_available(void)
 {
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	static int available = -1;
-	if (available >= 0)
-		return available != 0;
-	available = 0;
+	int cached = __atomic_load_n(&available, __ATOMIC_ACQUIRE);
+	if (cached >= 0)
+		return cached != 0;
+	pthread_mutex_lock(&lock);
+	cached = __atomic_load_n(&available, __ATOMIC_RELAXED);
+	if (cached >= 0) {
+		pthread_mutex_unlock(&lock);
+		return cached != 0;
+	}
+	int value = 0;
 	// The node whose settings are in use, not any node (#5335).
 	r5_read_settings();
 	int fd = open(gNode, O_RDWR | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	uint32_t info[8];
-	memset(info, 0, sizeof(info));
-	info[0] = sizeof(info);
-	if (ioctl(fd, 30479u, info, sizeof(info)) == 0 && (info[7] & 8u) != 0)
-		available = 1;
-	close(fd);
-	return available != 0;
+	if (fd >= 0) {
+		uint32_t info[8];
+		memset(info, 0, sizeof(info));
+		info[0] = sizeof(info);
+		if (ioctl(fd, 30479u, info, sizeof(info)) == 0 && (info[7] & 8u) != 0)
+			value = 1;
+		close(fd);
+	}
+	__atomic_store_n(&available, value, __ATOMIC_RELEASE);
+	pthread_mutex_unlock(&lock);
+	return value != 0;
 }
 
 static bool
@@ -462,9 +475,8 @@ r5_radv_may_present(void)
 static void
 r5_log_refuse_once(void)
 {
-	if (gRefused)
+	if (__atomic_exchange_n(&gRefused, true, __ATOMIC_ACQ_REL))
 		return;
-	gRefused = true;
 	syslog(LOG_INFO, "RADV view surface: no, window through Lavapipe");
 }
 
@@ -744,9 +756,43 @@ r5_acquire_shared(struct r5_swapchain *chain,
 		}
 		if (freed || chain->lost)
 			continue;
-		if (oldest == NULL || info->timeout == 0) {
+		if (info->timeout == 0) {
 			pthread_mutex_unlock(&chain->mu);
 			return VK_TIMEOUT;
+		}
+		if (oldest == NULL) {
+			/* Every image is held by the program (none with app_server).
+			 * Wait on chain->cv until another thread presents or releases
+			 * an image, or the swapchain ends (#5634). */
+			if (waitStart == 0)
+				waitStart = system_time();
+			struct timespec ts;
+			if (!forever) {
+				bigtime_t left = deadline - system_time();
+				if (left <= 0) {
+					pthread_mutex_unlock(&chain->mu);
+					return VK_TIMEOUT;
+				}
+				clock_gettime(CLOCK_REALTIME, &ts);
+				ts.tv_sec += left / 1000000;
+				ts.tv_nsec += (left % 1000000) * 1000;
+				if (ts.tv_nsec >= 1000000000L) {
+					ts.tv_sec++;
+					ts.tv_nsec -= 1000000000L;
+				}
+			}
+			chain->waiters++;
+			int wait = forever
+				? pthread_cond_wait(&chain->cv, &chain->mu)
+				: pthread_cond_timedwait(&chain->cv, &chain->mu, &ts);
+			chain->waiters--;
+			pthread_cond_broadcast(&chain->cv);
+			if (wait == ETIMEDOUT && !forever && !chain->lost
+				&& !chain->refused) {
+				pthread_mutex_unlock(&chain->mu);
+				return VK_TIMEOUT;
+			}
+			continue;
 		}
 		bool wake = chain->wake_sem >= 0;
 		sem_id sem = wake ? chain->wake_sem : oldest->free_sem;
@@ -1202,10 +1248,12 @@ r5_swapchain_destroy(struct wsi_swapchain *wsi_chain,
 
 	if (chain->shared) {
 		/* An acquire still waiting on one of the semaphores wakes when
-		 * they are deleted and sees the chain lost; the chain is freed
-		 * only after it has left. */
+		 * they are deleted and sees the chain lost; one waiting on
+		 * chain->cv (all images held) wakes on broadcast. The chain is
+		 * freed only after it has left. */
 		pthread_mutex_lock(&chain->mu);
 		chain->lost = true;
+		pthread_cond_broadcast(&chain->cv);
 		pthread_mutex_unlock(&chain->mu);
 	}
 	if (chain->shared && chain->share_id > 0) {

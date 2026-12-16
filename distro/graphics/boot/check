@@ -214,6 +214,25 @@ this_boot() {
 	'
 }
 
+# M11 third review: the file of an earlier boot also ends in
+# "selftest done" until this boot's self-test renames it, about 5 s
+# after Deskbar. Only a file written after this boot's first dated
+# syslog line counts (syslog_time_stamps true). After 60 s of waiting
+# any finished file counts: by then this boot's self-test has renamed
+# the old one (so a clock that differs only costs that minute).
+since=$(this_boot | awk '
+	/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] / {
+		print substr($0, 1, 19); exit
+	}')
+selftest_ready() {
+	grep -q '^selftest done' "$selftest" 2>/dev/null || return 1
+	[ -n "$since" ] && [ "$i" -lt 60 ] || return 0
+	# Review after M11: without a file date only the 60 s rule counts.
+	written=$(date -r "$selftest" '+%Y-%m-%d %H:%M:%S' 2>/dev/null) \
+		|| return 1
+	[ ! "$written" \< "$since" ]
+}
+
 # check wait: the self-test, and in M11 where the scenario starts.
 if [ "$1" = wait ]; then
 	if [ "$selftest_on" = 0 ]; then
@@ -232,24 +251,6 @@ if [ "$1" = wait ]; then
 		# app_server reads the switch at its 10 s report
 		sleep 12
 	fi
-	# M11 third review: the file of an earlier boot also ends in
-	# "selftest done" until this boot's self-test renames it, about 5 s
-	# after Deskbar. Only a file written after this boot's first dated
-	# syslog line counts (syslog_time_stamps true). After 60 s of waiting
-	# any finished file counts: by then this boot's self-test has renamed
-	# the old one (so a clock that differs only costs that minute).
-	since=$(this_boot | awk '
-		/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] / {
-			print substr($0, 1, 19); exit
-		}')
-	selftest_ready() {
-		grep -q '^selftest done' "$selftest" 2>/dev/null || return 1
-		[ -n "$since" ] && [ "$i" -lt 60 ] || return 0
-		# Review after M11: without a file date only the 60 s rule counts.
-		written=$(date -r "$selftest" '+%Y-%m-%d %H:%M:%S' 2>/dev/null) \
-			|| return 1
-		[ ! "$written" \< "$since" ]
-	}
 	i=0
 	while [ "$i" -lt "$wait_s" ] && ! selftest_ready; do
 		if [ $((i % 30)) -eq 0 ]; then
@@ -350,7 +351,7 @@ manual() {
 # Wait for the self-test. It writes "selftest done" last.
 if [ "$wait_s" -gt 0 ]; then
 	i=0
-	while [ "$i" -lt "$wait_s" ] && ! grep -q '^selftest done' "$selftest" 2>/dev/null; do
+	while [ "$i" -lt "$wait_s" ] && ! selftest_ready; do
 		if [ $((i % 30)) -eq 0 ]; then
 			stage=$(grep '^stage ' "$selftest" 2>/dev/null | tail -n 1 | cut -d' ' -f2-3)
 			echo "check: waiting for the self-test, $i of $wait_s s (${stage:-not started})"
