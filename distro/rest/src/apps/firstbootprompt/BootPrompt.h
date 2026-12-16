@@ -19,17 +19,20 @@
 enum {
 	MSG_BOOT_DESKTOP	= 'dktp',
 	MSG_RUN_INSTALLER	= 'inst',
-	MSG_REBOOT_REQUESTED	= 'rebt',
+	MSG_REBOOT_REQUESTED	= 'rebt'
+};
+
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+enum {
 	// The installer showed no window within 10 seconds of "Install R5"
 	// (docs/design/INSTALLER.md, section 1a).
 	MSG_HAND_OVER_TIMEOUT	= 'r5ho',
 	// Looks again whether the installer that was closed has gone.
 	MSG_OLD_INSTALLER_TICK	= 'r5oi'
-// SPDX-SnippetEnd
 };
+// SPDX-SnippetEnd
 
 extern const char* kAppSignature;
 
