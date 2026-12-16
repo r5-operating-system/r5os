@@ -44,6 +44,15 @@ static const uint8 kVirtualCableUnplug = 0x15;	// HID_CONTROL | unplug
 // comes up; wait this long before opening them from here.
 static const bigtime_t kConnectDelay = 1500000;
 
+// A device that paged us and reconnects by itself (HIDReconnectInitiate)
+// opens both channels; BlueZ never opens them for it (RECONNECT_DEVICE in
+// hid_reconnection_mode(), profiles/input/device.c). Opening the control
+// channel from here at the same time went unanswered by a DualSense on a
+// reconnect (stick 5 of #5550), so the host waits this long first and only
+// then opens them itself, for a device that does not.
+static const bigtime_t kDeviceOpenWait = 10000000;
+static const bigtime_t kDeviceOpenPoll = 100000;
+
 
 struct HIDHost::Session {
 	bdaddr_t	address;
@@ -53,6 +62,7 @@ struct HIDHost::Session {
 	size_t		descriptorLength;
 	int32		kernelID;
 	bool		connecting;
+	bool		deviceOpens;		// wait for the device's own channels
 	r5_bthid_info info;			// id unused here; vendor 0: none known
 
 	Session(const bdaddr_t& _address)
@@ -61,7 +71,8 @@ struct HIDHost::Session {
 		descriptor(NULL),
 		descriptorLength(0),
 		kernelID(-1),
-		connecting(false)
+		connecting(false),
+		deviceOpens(false)
 	{
 		memset(&info, 0, sizeof(info));
 		for (int i = 0; i < 2; i++) {
@@ -245,7 +256,7 @@ HIDHost::SetDeviceInfo(const bdaddr_t& address, uint16 vendorID,
 
 void
 HIDHost::DeviceReady(const bdaddr_t& address, const uint8* descriptor,
-	size_t length)
+	size_t length, bool deviceOpens)
 {
 	if (fControlNode < 0 || length == 0 || length > R5_BTHID_MAX_DESCRIPTOR)
 		return;
@@ -262,6 +273,7 @@ HIDHost::DeviceReady(const bdaddr_t& address, const uint8* descriptor,
 	free(session->descriptor);
 	session->descriptor = copy;
 	session->descriptorLength = length;
+	session->deviceOpens = deviceOpens;
 
 	if (session->channel[0] >= 0 && session->channel[1] >= 0) {
 		_TryStartLocked(session);
@@ -513,6 +525,41 @@ void
 HIDHost::_Connect(Session* session)
 {
 	snooze(kConnectDelay);
+
+	bool waitForDevice;
+	{
+		BAutolock locker(fLock);
+		waitForDevice = session->deviceOpens;
+	}
+	if (waitForDevice) {
+		syslog(LOG_INFO, "bluetooth_hid: the device started the link and "
+			"reconnects by itself; waiting for its HID channels");
+		bigtime_t deadline = system_time() + kDeviceOpenWait;
+		bool done = false;
+		while (!fQuitting && system_time() < deadline) {
+			{
+				BAutolock locker(fLock);
+				if (session->descriptor == NULL
+					|| (session->channel[0] >= 0
+						&& session->channel[1] >= 0)) {
+					done = true;
+					break;
+				}
+			}
+			snooze(kDeviceOpenPoll);
+		}
+		if (!done && !fQuitting) {
+			BAutolock locker(fLock);
+			if (session->descriptor != NULL) {
+				syslog(LOG_NOTICE, "bluetooth_hid: the device opened no "
+					"HID channel in %d s (control %s, interrupt %s); "
+					"opening them from here",
+					(int)(kDeviceOpenWait / 1000000),
+					session->channel[0] >= 0 ? "open" : "closed",
+					session->channel[1] >= 0 ? "open" : "closed");
+			}
+		}
+	}
 
 	static const uint16 psms[2] = { kPSMControl, kPSMInterrupt };
 	for (int i = 0; i < 2 && !fQuitting; i++) {

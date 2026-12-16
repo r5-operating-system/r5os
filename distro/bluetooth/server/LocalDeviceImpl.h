@@ -64,6 +64,14 @@ struct ServerRemoteDevice
 	// while it does, that thread tells the profiles, not Encryption Change.
 	bool				sdp_running = false;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The device paged us for the current link (Connection Request), as
+	// a HID device that reconnects by itself does. Its HID channels are
+	// then its own to open (HIDHost::DeviceReady()).
+	bool				device_started = false;
+	// SPDX-SnippetEnd
 	BMessage			services;
 };
 

@@ -850,6 +850,16 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 		// A handler clears this when more answers with this identifier
 		// follow (a pending connection, a configuration continuation).
 		bool releaseIdent = true;
+
+		// Every signal of a BR/EDR link, a few per channel: whether the
+		// device answered a request at all, and with which identifier
+		// (#5550). Not on LE, where credits come often.
+		if (!le) {
+			dprintf("l2cap: link %#x signal code %#x ident %u length %u%s\n",
+				connection->handle, code, ident, length,
+				l2cap_parse_is_response(code) && endpoint == NULL
+					? " (no request waits for it)" : "");
+		}
 			// SPDX-SnippetEnd
 
 		switch (code) {

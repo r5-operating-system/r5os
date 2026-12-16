@@ -491,6 +491,13 @@ l2cap_error_received(net_error error, net_error_data* errorData, net_buffer* dat
 			return ENOTCONN;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// That the old link was taken out before the next one came (#5550).
+		dprintf("l2cap: link %#x gone, its channels close\n",
+			connection->handle);
+		// SPDX-SnippetEnd
 		// Disconnect all connections with this HciConnection.
 		gL2capEndpointManager.Disconnected(connection);
 

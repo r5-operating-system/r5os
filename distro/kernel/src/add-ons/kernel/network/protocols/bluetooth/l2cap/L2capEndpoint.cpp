@@ -463,6 +463,15 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 	}
 
 	fState = WAIT_FOR_CONNECTION_RSP;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Whether a request was sent at all, on which link and with which
+	// identifier (a DualSense gave no answer on a reconnect, #5550).
+	dprintf("l2cap: PSM %#x connection request ident %u local cid %u link"
+		" %#x\n", le16toh(address->l2cap_psm), ident, fChannelID,
+		fConnection->handle);
+	// SPDX-SnippetEnd
 
 	while (fState != CLOSED && fState != OPEN) {
 		status = _WaitForStateChange(timeout);
@@ -473,6 +482,9 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 		// reference back unless an answer took them first, and close, so
 		// a late answer is ignored (review of #4291).
 		if (status != B_OK) {
+			dprintf("l2cap: PSM %#x local cid %u: given up waiting (state %d,"
+				" ident %u): %s\n", le16toh(address->l2cap_psm), fChannelID,
+				fState, ident, strerror(status));
 			if (fConnection != NULL
 				&& l2cap_claim_command_ident(fConnection, ident, this))
 				gSocketModule->release_socket(socket);
@@ -945,8 +957,8 @@ L2capEndpoint::_HandleConnectionReq(HciConnection* connection,
 	// Core Spec Vol 3, Part A, 6.1 and Linux net/bluetooth/l2cap_core.c
 	// l2cap_connect_req(): send our Configuration Request immediately on
 	// entering CONFIG state instead of waiting for the peer's request first.
-	dprintf("l2cap: incoming PSM %#x local cid %u remote cid %u -> CONFIG\n",
-		psm, endpoint->fChannelID, scid);
+	dprintf("l2cap: incoming PSM %#x local cid %u remote cid %u link %#x"
+		" -> CONFIG\n", psm, endpoint->fChannelID, scid, connection->handle);
 	endpoint->_SendChannelConfig();
 	// SPDX-SnippetEnd
 }

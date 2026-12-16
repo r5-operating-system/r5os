@@ -2176,6 +2176,11 @@ LocalDeviceImpl::ConnectionRequest(struct hci_ev_conn_request* event,
 
 		serverRd->link_type = event->link_type;
 		serverRd->conn_state = RemoteDevice::CONNECTING;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		serverRd->device_started = true;
+		// SPDX-SnippetEnd
 		memcpy(serverRd->classOfDevice, event->dev_class, 3 * sizeof(uint8));
 
 		BMessage notice(BT_MSG_NEW_REMOTE_DEVICE);
@@ -2303,6 +2308,11 @@ LocalDeviceImpl::CreateConnection(BMessage* message)
 	// device that asks to pair again is refused as one started elsewhere.
 	rdConn->user_pairing = !reconnect;
 	rdConn->pair_reply = message->ReturnAddress();
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	rdConn->device_started = false;
 	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
@@ -2634,6 +2644,7 @@ LocalDeviceImpl::DisconnectionComplete(hci_ev_disconnection_complete_reply* even
 		rd->conn_state = RemoteDevice::DISCONNECTED;
 		rd->handle = ServerRemoteDevice::kNoHandle;
 		rd->encryption_enabled = 0;
+		rd->device_started = false;
 		// Classic HID forgets the report descriptor of this link, so a
 		// device that takes the address later starts nothing (N4 of the
 		// network audit, Dec 2026). Before the next link is accepted:

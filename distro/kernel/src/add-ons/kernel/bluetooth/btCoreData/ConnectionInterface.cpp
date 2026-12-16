@@ -311,6 +311,17 @@ allocate_command_ident(HciConnection* conn, void* pointer)
 	while (ident != conn->fNextIdent) {
 		if (conn->fInUseIdents.Find(ident) == conn->fInUseIdents.End()) {
 			conn->fInUseIdents.Insert(ident, pointer);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The search starts after the last identifier handed out. It
+			// was never moved on, so every request whose answer had come
+			// got the same identifier again (65 for all of them), while
+			// "a different Identifier shall be used for each successive
+			// command" (Core 6.0, Vol 3, Part A, 4). Linux takes the next
+			// one each time (l2cap_get_ident(), net/bluetooth/l2cap_core.c).
+			conn->fNextIdent = ident;
+			// SPDX-SnippetEnd
 			return ident;
 		}
 

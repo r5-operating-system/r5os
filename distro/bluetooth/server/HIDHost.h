@@ -27,8 +27,11 @@ public:
 
 	// From SDPClient, after encryption is on: the device is paired and
 	// its SDP record has this report descriptor (attribute 0x0206).
+	// deviceOpens: the device paged us and reconnects by itself
+	// (HIDReconnectInitiate); its own channels are waited for first.
 			void				DeviceReady(const bdaddr_t& address,
-									const uint8* descriptor, size_t length);
+									const uint8* descriptor, size_t length,
+									bool deviceOpens);
 
 	// Whether a Classic device is paired (has a link key). The server's
 	// check takes its device lock, so HIDHost calls it without fLock.
