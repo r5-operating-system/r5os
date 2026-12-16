@@ -10,6 +10,7 @@
 #ifndef GPU_COPY_H
 #define GPU_COPY_H
 
+#include <OS.h>
 #include <Region.h>
 #include <SupportDefs.h>
 
@@ -45,6 +46,41 @@ public:
 	// (R5_GPU_CAP_AVAILABLE and R5_GPU_CAP_RELEASE). The default of the
 	// GPU paths that were tested on that GPU.
 	static	bool				ReleaseDefault();
+
+	// GPU performance round 1, A2 and A3 (docs/GPU-ARCHITECTURE.md,
+	// "Scanout buffers and page flip"): a new buffer the display can show
+	// (R5_GPU_SCANOUT_BO, R5_GPU_SCANOUT_NEW) in this file, shown with the
+	// accelerant's R5_DISPLAY_FLIP hook. bits is its CPU mapping when cpu
+	// was asked for, else NULL. False when the kernel refuses the size,
+	// the pitch or the VRAM.
+	struct Scanout {
+		uint32					handle;
+		uint32					width;
+		uint32					height;
+		uint32					bytesPerRow;
+		uint64					displayOffset;
+		uint64					bytes;
+		void*					bits;
+		area_id					area;
+	};
+	static	bool				NewScanout(uint32 width, uint32 height,
+									uint32 bytesPerRow, bool cpu,
+									Scanout* scanout);
+	static	void				FreeScanout(Scanout* scanout);
+	static	bool				ExportScanout(const Scanout& scanout,
+									uint8 token[16]);
+	// A3: as ExportForCompositor, for a back buffer that is the whole
+	// desktop of several screens: the main screen (mainWidth x mainHeight)
+	// may be smaller than it.
+	static	bool				ExportDesktopForCompositor(
+									RenderingBuffer* back, uint32 mainWidth,
+									uint32 mainHeight, uint8 backToken[16],
+									uint8 scanToken[16], uint32* scanPitch,
+									uint32* generation);
+	// The switches gpu_page_flip (A2) and gpu_multi_scanout (A3) in the
+	// render node's driver settings. Off by default.
+	static	bool				PageFlipWanted();
+	static	bool				MultiScanoutWanted();
 };
 
 #endif
