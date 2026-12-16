@@ -92,7 +92,7 @@ private:
 
 			void				_Listen(uint16 psm);
 			void				_Connect(Session* session);
-			void				_Read(Session* session, bool interrupt);
+			void				_Read(Session* session, bool interrupt, int fd);
 			void				_Output();
 
 			Session*			_FindLocked(const bdaddr_t& address);

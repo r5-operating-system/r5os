@@ -126,6 +126,12 @@ private:
 			void		_SendChannelConfig();
 			status_t	_MarkEstablished();
 			void		_MarkClosed();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t	_EnsureReceiveQueue();
+			void		_WakeReceiveQueue();
+			// SPDX-SnippetEnd
 
 private:
 	friend class L2capEndpointManager;

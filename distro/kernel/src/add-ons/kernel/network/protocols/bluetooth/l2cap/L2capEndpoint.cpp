@@ -216,8 +216,14 @@ L2capEndpoint::Shutdown()
 		return B_OK;
 
 	uint8 ident = btCoreData->allocate_command_ident(fConnection, this);
-	if (ident == L2CAP_NULL_IDENT)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (ident == L2CAP_NULL_IDENT) {
+		_MarkClosed();
 		return ENOBUFS;
+	}
+	// SPDX-SnippetEnd
 	gSocketModule->acquire_socket(socket);
 
 	status = send_l2cap_disconnection_req(fConnection, ident,
@@ -225,6 +231,11 @@ L2capEndpoint::Shutdown()
 	if (status != B_OK) {
 		btCoreData->free_command_ident(fConnection, ident);
 		gSocketModule->release_socket(socket);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		_MarkClosed();
+		// SPDX-SnippetEnd
 		return status;
 	}
 
@@ -296,6 +307,14 @@ L2capEndpoint::Bind(const struct sockaddr* _address)
 	if (fState != CLOSED)
 		return EISCONN;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t queueStatus = _EnsureReceiveQueue();
+	if (queueStatus != B_OK)
+		return queueStatus;
+	// SPDX-SnippetEnd
+
 	status_t status = gL2capEndpointManager.Bind(this, *address);
 	if (status != B_OK)
 		return status;
@@ -324,8 +343,14 @@ L2capEndpoint::Unbind()
 	if (status != B_OK)
 		return status;
 
-	if (fState == BOUND)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fState == BOUND) {
 		fState = CLOSED;
+		_WakeReceiveQueue();
+	}
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -393,6 +418,14 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 		return EISCONN;
 	if (fState != CLOSED)
 		return EALREADY;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = _EnsureReceiveQueue();
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
 
 	// Set up route.
 	hci_id hid = btCoreData->RouteConnection(address->l2cap_bdaddr);
@@ -540,8 +573,15 @@ L2capEndpoint::ReadData(size_t numBytes, uint32 flags, net_buffer** _buffer)
 
 	locker.Unlock();
 	ssize_t bytes = gStackModule->fifo_dequeue_buffer(&fReceiveQueue, flags, timeout, _buffer);
-	if (bytes == B_WOULD_BLOCK && fState == CLOSED)
-		return ENOTCONN;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (bytes == B_WOULD_BLOCK || bytes == B_BAD_SEM_ID) {
+		locker.Lock();
+		if (fState == CLOSED)
+			return ENOTCONN;
+	}
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
@@ -1235,6 +1275,16 @@ L2capEndpoint::_MarkClosed()
 	gSocketModule->notify(socket, B_SELECT_ERROR, ENOTCONN);
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Wake any thread blocked in ReadData() (fifo_dequeue_buffer() waits on
+	// fReceiveQueue.notify until it is deleted; without this, HIDHost's
+	// reader threads stayed blocked after LinkDown() and kept the old
+	// channels open across a reconnect, #5549).
+	_WakeReceiveQueue();
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	// Only a bound channel: an LE connect() that failed before it got
@@ -1243,3 +1293,40 @@ L2capEndpoint::_MarkClosed()
 	// SPDX-SnippetEnd
 	gL2capEndpointManager.UnbindFromChannel(this);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t
+L2capEndpoint::_EnsureReceiveQueue()
+{
+	ASSERT_LOCKED_MUTEX(&fLock);
+
+	MutexLocker fifoLocker(fReceiveQueue.lock);
+	if (fReceiveQueue.notify >= 0)
+		return B_OK;
+
+	fReceiveQueue.notify = create_sem(0, "l2cap recv");
+	if (fReceiveQueue.notify < 0)
+		return ENOBUFS;
+	fReceiveQueue.waiting = 0;
+	return B_OK;
+}
+
+
+void
+L2capEndpoint::_WakeReceiveQueue()
+{
+	ASSERT_LOCKED_MUTEX(&fLock);
+
+	sem_id notify;
+	{
+		MutexLocker fifoLocker(fReceiveQueue.lock);
+		notify = fReceiveQueue.notify;
+		fReceiveQueue.notify = -1;
+	}
+	if (notify >= 0)
+		delete_sem(notify);
+}
+// SPDX-SnippetEnd

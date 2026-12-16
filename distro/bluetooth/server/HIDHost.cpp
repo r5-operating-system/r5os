@@ -82,6 +82,7 @@ struct reader_args {
 	HIDHost*			host;
 	void*				session;
 	bool				interrupt;
+	int					fd;
 };
 
 
@@ -185,17 +186,8 @@ HIDHost::Stop()
 
 	{
 		BAutolock locker(fLock);
-		for (int32 i = 0; i < fSessions.CountItems(); i++) {
-			Session* session = fSessions.ItemAt(i);
-			_CloseLocked(session);
-			// The server quits: no new descriptor can take these numbers,
-			// so closing here is safe, and it ends a recv() that shutdown()
-			// did not wake.
-			for (int j = 0; j < 2; j++) {
-				if (session->reading[j] && session->channel[j] >= 0)
-					close(session->channel[j]);
-			}
-		}
+		for (int32 i = 0; i < fSessions.CountItems(); i++)
+			_CloseLocked(fSessions.ItemAt(i));
 	}
 
 	status_t result;
@@ -275,6 +267,7 @@ HIDHost::DeviceReady(const bdaddr_t& address, const uint8* descriptor,
 	args->host = this;
 	args->session = session;
 	args->interrupt = false;
+	args->fd = -1;
 	thread_id thread = spawn_thread(_ConnectThread, "bt hid connect",
 		B_NORMAL_PRIORITY, args);
 	if (thread < 0) {
@@ -418,8 +411,9 @@ HIDHost::_ReadThread(void* data)
 	HIDHost* host = args->host;
 	Session* session = (Session*)args->session;
 	bool interrupt = args->interrupt;
+	int fd = args->fd;
 	delete args;
-	host->_Read(session, interrupt);
+	host->_Read(session, interrupt, fd);
 	return 0;
 }
 
@@ -486,10 +480,16 @@ HIDHost::_Listen(uint16 psm)
 		BAutolock locker(fLock);
 		Session* session = _FindOrAddLocked(peer.l2cap_bdaddr);
 		if (session == NULL || session->channel[index] >= 0 || fQuitting) {
+			if (!fQuitting) {
+				syslog(LOG_NOTICE, "bluetooth_hid: device opened PSM %#x, "
+					"ignored (%s)", psm, session == NULL
+						? "session table full" : "channel already open");
+			}
 			close(fd);
 			continue;
 		}
 		session->channel[index] = fd;
+		syslog(LOG_INFO, "bluetooth_hid: device opened PSM %#x", psm);
 		TRACE_BT("HIDHost: %s opened PSM %#x\n",
 			bdaddrUtils::ToString(peer.l2cap_bdaddr).String(), psm);
 		_TryStartLocked(session);
@@ -507,6 +507,8 @@ HIDHost::_Connect(Session* session)
 		bdaddr_t address;
 		{
 			BAutolock locker(fLock);
+			if (session->descriptor == NULL)
+				break;
 			if (session->channel[i] >= 0)
 				continue;
 			address = session->address;
@@ -530,29 +532,35 @@ HIDHost::_Connect(Session* session)
 		}
 
 		BAutolock locker(fLock);
-		if (session->channel[i] >= 0) {
-			// The device opened it meanwhile.
+		if (fQuitting || session->descriptor == NULL
+			|| session->channel[i] >= 0) {
+			// The link went down or the device opened it meanwhile.
 			close(fd);
+			if (fQuitting || session->descriptor == NULL)
+				break;
 			continue;
 		}
 		session->channel[i] = fd;
+		syslog(LOG_INFO, "bluetooth_hid: host opened PSM %#x", psms[i]);
 	}
 
 	BAutolock locker(fLock);
 	session->connecting = false;
 	_TryStartLocked(session);
+	if (!fQuitting && session->kernelID < 0 && session->descriptor != NULL) {
+		syslog(LOG_NOTICE, "bluetooth_hid: not published (control %s, "
+			"interrupt %s, readers %d/%d)",
+			session->channel[0] >= 0 ? "open" : "closed",
+			session->channel[1] >= 0 ? "open" : "closed",
+			session->reading[0] ? 1 : 0, session->reading[1] ? 1 : 0);
+	}
 }
 
 
 void
-HIDHost::_Read(Session* session, bool interrupt)
+HIDHost::_Read(Session* session, bool interrupt, int fd)
 {
 	int index = interrupt ? 1 : 0;
-	int fd;
-	{
-		BAutolock locker(fLock);
-		fd = session->channel[index];
-	}
 
 	uint8 buffer[R5_BTHID_MAX_REPORT + 1];
 	while (true) {
@@ -573,7 +581,7 @@ HIDHost::_Read(Session* session, bool interrupt)
 		int32 id;
 		{
 			BAutolock locker(fLock);
-			id = session->kernelID;
+			id = session->channel[index] == fd ? session->kernelID : -1;
 		}
 		if (id < 0)
 			break;
@@ -586,12 +594,15 @@ HIDHost::_Read(Session* session, bool interrupt)
 	}
 
 	// This reader owns its descriptor: only it closes it, so the number
-	// cannot be reused while it still reads.
+	// cannot be reused while it still reads. If _CloseLocked() already
+	// detached this descriptor for a reconnect, leave the new channels alone.
 	BAutolock locker(fLock);
 	close(fd);
-	session->channel[index] = -1;
-	session->reading[index] = false;
-	_CloseLocked(session);
+	if (session->channel[index] == fd) {
+		session->channel[index] = -1;
+		session->reading[index] = false;
+		_CloseLocked(session);
+	}
 }
 
 
@@ -699,10 +710,20 @@ HIDHost::_FindOrAddLocked(const bdaddr_t& address)
 void
 HIDHost::_TryStartLocked(Session* session)
 {
-	if (fQuitting || session->kernelID >= 0 || session->descriptor == NULL
-		|| session->channel[0] < 0 || session->channel[1] < 0
-		|| session->reading[0] || session->reading[1])
+	if (fQuitting || session->kernelID >= 0
+		|| session->channel[0] < 0 || session->channel[1] < 0)
 		return;
+	if (session->descriptor == NULL) {
+		syslog(LOG_INFO, "bluetooth_hid: channels open, waiting for report "
+			"descriptor");
+		return;
+	}
+	if (session->reading[0] || session->reading[1]) {
+		syslog(LOG_NOTICE, "bluetooth_hid: not published (previous readers "
+			"still active %d/%d)", session->reading[0] ? 1 : 0,
+			session->reading[1] ? 1 : 0);
+		return;
+	}
 
 	r5_bthid_create create;
 	memset(&create, 0, sizeof(create));
@@ -728,6 +749,7 @@ HIDHost::_TryStartLocked(Session* session)
 		args->host = this;
 		args->session = session;
 		args->interrupt = i == 1;
+		args->fd = session->channel[i];
 		thread_id thread = spawn_thread(_ReadThread,
 			i == 0 ? "bt hid control" : "bt hid interrupt",
 			B_URGENT_DISPLAY_PRIORITY, args);
@@ -740,6 +762,8 @@ HIDHost::_TryStartLocked(Session* session)
 		resume_thread(thread);
 	}
 	if (!session->reading[0] || !session->reading[1]) {
+		syslog(LOG_WARNING, "bluetooth_hid: not published (reader thread "
+			"failed)");
 		_CloseLocked(session);
 		return;
 	}
@@ -762,12 +786,15 @@ HIDHost::_CloseLocked(Session* session)
 	for (int i = 0; i < 2; i++) {
 		if (session->channel[i] < 0)
 			continue;
+		int fd = session->channel[i];
+		session->channel[i] = -1;
 		if (session->reading[i]) {
-			// Wakes the reader, which closes the descriptor itself.
-			shutdown(session->channel[i], SHUT_RDWR);
+			// Detach from the session so a quick reconnect is not dropped,
+			// and wake the reader, which closes the descriptor itself.
+			session->reading[i] = false;
+			shutdown(fd, SHUT_RDWR);
 		} else {
-			close(session->channel[i]);
-			session->channel[i] = -1;
+			close(fd);
 		}
 	}
 }
