@@ -526,7 +526,24 @@ SDPClient::_NotifyHIDProfile(BMessage* attrList)
 			version, name);
 	}
 
-	host->DeviceReady(fRemoteDevice->bdaddr, descriptor, length);
+	// A device that paged us and says in its HID record that it reconnects
+	// by itself (HIDReconnectInitiate, attribute 0x0205) opens its own HID
+	// channels; BlueZ then only listens (hid_reconnection_mode() and
+	// input_device_set_channel() in profiles/input/device.c). A record
+	// without the attribute counts as true, as in BlueZ's
+	// extract_hid_props().
+	// BMessage::FindBool() clears the value before the lookup, so a
+	// missing attribute is set back to true here.
+	bool reconnectInitiate = true;
+	const bool hasAttribute
+		= attrList->FindBool("0x0205", &reconnectInitiate) == B_OK;
+	if (!hasAttribute)
+		reconnectInitiate = true;
+	syslog(LOG_INFO, "bluetooth_hid: link started by the %s, reconnect "
+		"initiate %s", fRemoteDevice->device_started ? "device" : "host",
+		!hasAttribute ? "not in the record" : reconnectInitiate ? "yes" : "no");
+	host->DeviceReady(fRemoteDevice->bdaddr, descriptor, length,
+		fRemoteDevice->device_started && reconnectInitiate);
 	return B_OK;
 	// SPDX-SnippetEnd
 }

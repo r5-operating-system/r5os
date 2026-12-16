@@ -16,6 +16,7 @@
 // Controller and baseband commands (OGF 0x03).
 #define R5_OCF_SET_EVENT_MASK				0x0001	// 7.3.1
 #define R5_OCF_WRITE_SIMPLE_PAIRING_MODE	0x0056	// 7.3.59
+#define R5_OCF_READ_PAGE_SCAN_ACTIVITY		0x001B	// 7.3.19
 
 // Link control commands (OGF 0x01).
 #define R5_OCF_USER_PASSKEY_REPLY			0x002E	// 7.1.32
