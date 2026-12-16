@@ -44,6 +44,8 @@ public:
 			const uint8*		IconData(int32 index, size_t* size) const;
 
 private:
+	static	bool				_CanDraw(const uint8* data, size_t size);
+
 			struct Icon {
 				uint8*			data;
 				size_t			size;

@@ -139,6 +139,10 @@ public:
 								Layout();
 
 			void				Set(float width, float height, uint32_t side);
+			// The texture the icons are kept in: `size` pixels square,
+			// `padding` pixels around each icon. IconSide() stays small
+			// enough that the icons of a whole board fit in it at once.
+			void				SetAtlas(int32_t size, int32_t padding);
 
 			uint32_t			Side() const { return fSide; }
 			Frame				Board() const;
@@ -147,7 +151,8 @@ public:
 			float				CardRadius() const;
 			float				BoardRadius() const;
 			// The icon on a face: a whole number of pixels, so it is drawn
-			// 1:1 and sharp.
+			// 1:1 and sharp; 72 % of the card, or less when the board's
+			// icons would not fit in the atlas.
 			float				IconSide() const;
 			Frame				Card(uint32_t card) const;
 			// The card at a point (a gap counts to its nearest card), or
@@ -162,7 +167,16 @@ private:
 			float				fEdge;
 			float				fGap;
 			float				fCard;
+			int32_t				fAtlasSize;
+			int32_t				fAtlasPadding;
 };
+
+
+// The largest side at which `count` square icons fit at once in a square
+// atlas of `atlasSize` pixels, with `padding` pixels around each, on rows
+// as the atlas fills them. At least 1.
+float					max_icon_side(uint32_t count, int32_t atlasSize,
+							int32_t padding);
 
 
 // Moves the ring from `card` by (dx, dy) and comes back on the other

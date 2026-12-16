@@ -13,13 +13,9 @@
 #include <Application.h>
 #include <CardLayout.h>
 #include <Catalog.h>
-#include <DataIO.h>
-#include <File.h>
-#include <FindDirectory.h>
 #include <LayoutBuilder.h>
 #include <MenuItem.h>
 #include <MessageRunner.h>
-#include <Path.h>
 #include <PopUpMenu.h>
 
 #include <GameController.h>
@@ -35,7 +31,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "GameClock.h"
+#include "BestTimesCard.h"
+#include "GameSettings.h"
 #include "MemoryIcons.h"
 #include "ScoreView.h"
 
@@ -71,15 +68,14 @@ enum {
 
 const char* kSettingsName = "Memory";
 	// ~/config/settings/Memory, shared with BHighScoreList
+const char* const kOwnedSettings[] = { "window frame", "size" };
+	// Memory's own fields in it
 
-const bigtime_t kClockTick = 250000;
 const bigtime_t kMissTime = 900000;
 	// a miss stays open this long, then turns back (the sketch's 900 ms)
 const bigtime_t kWonPause = 1800000;
 	// the party plays before the best times come (the sketch's 1.6 s,
 	// after the last card has turned over)
-const bigtime_t kFadeLength = 190000;
-	// as Doubles' board fade
 
 const uint32 kSides[] = { kBeginnerSide, kIntermediateSide, kExpertSide };
 
@@ -118,18 +114,16 @@ MemoryWindow::MemoryWindow(const MemoryIcons* icons)
 	fStarted(false),
 	fWon(false),
 	fListed(false),
-	fBestTimesShown(false),
 	fNewGameAfterList(false),
 	fClosing(false),
 	fActive(false),
 	fMinimized(false),
 	fNewTime(0),
-	fElapsed(0),
-	fRunningSince(0),
-	fClockRunner(NULL),
-	fDelayRunner(NULL),
+	fBestTimes(NULL),
+	fWonRunner(NULL),
 	fMissRunner(NULL)
 {
+	fClock.SetTarget(BMessenger(this), kMsgClockTick);
 	for (int32 i = 0; i < 3; i++) {
 		fLists[i] = new BHighScoreList(kSettingsName, side_variant(i));
 		// The fastest first; of two equal times, fewer moves first
@@ -161,6 +155,8 @@ MemoryWindow::MemoryWindow(const MemoryIcons* icons)
 	fCards->AddView(fBoard);
 	fCards->AddView(fBestTimesView);
 	fCards->SetVisibleItem((int32)0);
+	fBestTimes = new BestTimesCard(fCards, fBestTimesView, BMessenger(this),
+		kMsgBestTimesFaded);
 
 	// The glyph row under the board: no words, a tooltip with the name and
 	// the key. Memory has no undo and no hint.
@@ -204,22 +200,26 @@ MemoryWindow::MemoryWindow(const MemoryIcons* icons)
 
 	if (!placed || Frame().Width() < 300) {
 		// First start, or a frame too small to play in: the preferred
-		// size, in the middle of the screen, as Doubles.
+		// size, in the middle of the room on the screen, as Doubles.
 		ResizeToPreferred();
-		CenterOnScreen();
+		BSize maxSize;
+		BRect room = game_window_room(this, maxSize);
+		ResizeTo(std::min(Frame().Width(), maxSize.width),
+			std::min(Frame().Height(), maxSize.height));
+		CenterIn(room);
 	} else {
-		// A saved place on a screen that has since become smaller: back
-		// on the screen, tab and border included.
-		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
+		// The saved size, smaller only when the screen became smaller;
+		// back on the screen, tab and border included.
+		keep_game_window_on_screen(this);
 	}
 }
 
 
 MemoryWindow::~MemoryWindow()
 {
-	delete fClockRunner;
-	delete fDelayRunner;
+	delete fWonRunner;
 	delete fMissRunner;
+	delete fBestTimes;
 	fController.Close();
 	for (int32 i = 0; i < 3; i++)
 		delete fLists[i];
@@ -258,11 +258,7 @@ MemoryWindow::QuitRequested()
 			fBestTimesView->FinishNameEntry();
 		// A game won while the party still plays reaches the list now,
 		// with the name of the last entry.
-		if (fWon && !fListed) {
-			char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
-			if (_ListWin(name, sizeof(name)) >= 0)
-				_List(fGame.Side())->Save();
-		}
+		_ListWinQuietly();
 		_UpdateClock();
 		_SaveSettings();
 		fController.StopRumble();
@@ -303,7 +299,7 @@ MemoryWindow::Minimize(bool minimize)
 void
 MemoryWindow::BoardChoose(int32 card)
 {
-	if (fWon || fBestTimesShown || card < 0)
+	if (fWon || fBestTimes->IsShown() || card < 0)
 		return;
 	TurnResult result = fGame.Turn(card);
 	if (result.closed[0] >= 0) {
@@ -356,13 +352,15 @@ MemoryWindow::_CloseMiss(uint32 moves)
 void
 MemoryWindow::_NewGame()
 {
-	delete fDelayRunner;
-	fDelayRunner = NULL;
+	// A won game whose list did not open yet (a new game during the
+	// party) still gets its place, with the name of the last entry.
+	_ListWinQuietly();
+	delete fWonRunner;
+	fWonRunner = NULL;
 	delete fMissRunner;
 	fMissRunner = NULL;
 	fNewGameAfterList = false;
-	if (fBestTimesShown)
-		_CloseBestTimes();
+	_CloseBestTimes();
 
 	// New pictures out of the installed icons, as Haiku's Pairs chooses
 	// them, on new places.
@@ -380,8 +378,7 @@ MemoryWindow::_NewGame()
 	fStarted = false;
 	fWon = false;
 	fListed = false;
-	fElapsed = 0;
-	fRunningSince = 0;
+	fClock.Reset();
 	fBoard->SetGame(&fGame);
 	fBoard->MakeFocus(true);
 	_UpdateClock();
@@ -393,7 +390,7 @@ MemoryWindow::_Won(int32 lastCard)
 {
 	fWon = true;
 	_UpdateClock();
-	fNewTime = std::max((int64)1, (int64)(_Elapsed() / 1000000));
+	fNewTime = std::max((int64)1, (int64)(fClock.Elapsed() / 1000000));
 	fBoard->StartParty(lastCard);
 	if (fActive) {
 		// Doubles' win pattern.
@@ -408,9 +405,11 @@ MemoryWindow::_Won(int32 lastCard)
 	if (list != NULL) {
 		list->Load();
 		if (list->PlaceFor(fNewTime, fGame.Moves()) >= 0) {
-			delete fDelayRunner;
+			// Its own runner: the fade of the best times must not take it
+			// away.
+			delete fWonRunner;
 			BMessage show(kMsgWonList);
-			fDelayRunner = new BMessageRunner(BMessenger(this), &show,
+			fWonRunner = new BMessageRunner(BMessenger(this), &show,
 				kWonPause, 1);
 		}
 	}
@@ -456,23 +455,29 @@ MemoryWindow::_List(uint32 side) const
 
 
 void
-MemoryWindow::_ShowBestTimes(bool newEntry)
+MemoryWindow::_ShowBestTimes()
 {
-	if (fBestTimesShown)
+	if (fBestTimes->IsShown())
 		return;
 	BHighScoreList* list = _List(fGame.Side());
 	if (list == NULL)
 		return;
-	fBestTimesShown = true;
-	_UpdateClock();
-	list->Load();
-	fBestTimesView->SetList(list);
+	// A won game that is not on the list yet: this is its list, whether
+	// the party is over or the cup was pressed during it. The next deal
+	// follows when it closes.
+	bool won = fWon && !fListed;
+	if (won) {
+		delete fWonRunner;
+		fWonRunner = NULL;
+		fNewGameAfterList = true;
+	}
 	BString title(B_TRANSLATE_COMMENT("BEST TIMES %size%",
 		"In capitals A to Z only; %size% is 4x4, 6x6 or 8x8"));
 	title.ReplaceFirst("%size%", side_variant(side_index(fGame.Side())));
-	fBestTimesView->SetTitle(title.String());
+	fBestTimes->Show(list, title.String());
+	_UpdateClock();
 
-	if (newEntry && !fListed) {
+	if (won) {
 		char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
 		int32 index = _ListWin(name, sizeof(name));
 		if (index >= 0)
@@ -482,10 +487,6 @@ MemoryWindow::_ShowBestTimes(bool newEntry)
 	// As in Doubles: the board fades out, then the pixels stand on the
 	// window's glass in its place.
 	fBoard->FadeBoard(true);
-	delete fDelayRunner;
-	BMessage faded(kMsgBestTimesFaded);
-	fDelayRunner = new BMessageRunner(BMessenger(this), &faded, kFadeLength,
-		1);
 }
 
 
@@ -493,25 +494,29 @@ int32
 MemoryWindow::_ListWin(char* name, size_t size)
 {
 	// The won game on the list, once, with the name of the last entry.
-	BHighScoreList* list = _List(fGame.Side());
-	if (list == NULL || fListed || !fWon)
+	if (fListed || !fWon)
 		return -1;
 	fListed = true;
-	list->Load();
-	BHighScoreList::GetDefaultName(name, size);
-	return list->Add(name, fNewTime, fGame.Moves());
+	return BestTimesCard::ListWin(_List(fGame.Side()), fNewTime,
+		fGame.Moves(), name, size);
+}
+
+
+void
+MemoryWindow::_ListWinQuietly()
+{
+	// Without the list on the screen: saved at once.
+	char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
+	if (_ListWin(name, sizeof(name)) >= 0)
+		_List(fGame.Side())->Save();
 }
 
 
 void
 MemoryWindow::_CloseBestTimes()
 {
-	if (!fBestTimesShown)
+	if (!fBestTimes->Close())
 		return;
-	if (fBestTimesView->IsEnteringName())
-		fBestTimesView->FinishNameEntry();
-	fBestTimesShown = false;
-	fCards->SetVisibleItem((int32)0);
 	fBoard->FadeBoard(false);
 	fBoard->MakeFocus(true);
 	if (fNewGameAfterList) {
@@ -533,58 +538,21 @@ MemoryWindow::_ClockShouldRun() const
 	// It starts with the first card and stops while the window is in the
 	// background or minimized, while the best times are shown, and when
 	// the game is won.
-	return fStarted && !fWon && fActive && !fMinimized && !fBestTimesShown
-		&& !fClosing;
-}
-
-
-bigtime_t
-MemoryWindow::_Elapsed() const
-{
-	if (fRunningSince == 0)
-		return fElapsed;
-	return fElapsed + system_time() - fRunningSince;
+	return fStarted && !fWon && fActive && !fMinimized
+		&& !fBestTimes->IsShown() && !fClosing;
 }
 
 
 void
 MemoryWindow::_UpdateClock()
 {
-	bool run = _ClockShouldRun();
-	if (run && fRunningSince == 0) {
-		fRunningSince = system_time();
-		delete fClockRunner;
-		BMessage tick(kMsgClockTick);
-		fClockRunner = new BMessageRunner(BMessenger(this), &tick,
-			kClockTick);
-	} else if (!run && fRunningSince != 0) {
-		fElapsed += system_time() - fRunningSince;
-		fRunningSince = 0;
-		delete fClockRunner;
-		fClockRunner = NULL;
-	}
-
+	fClock.Run(_ClockShouldRun());
 	// The time at the top right; under it the best time of this size
 	// behind the crown, and the moves behind the card glyph
 	// (docs/design/PAIRS.md, choice 3).
-	char time[32];
-	format_game_time(_Elapsed() / 1000000, time, sizeof(time));
-	char best[32];
-	strlcpy(best, "-", sizeof(best));
-	BHighScoreList* list = _List(fGame.Side());
-	BGameKit::high_score_entry entry;
-	if (list != NULL && list->GetEntry(0, &entry) == B_OK)
-		format_game_time(entry.score, best, sizeof(best));
-	BString moves;
-	moves << fGame.Moves();
-
-	BString label(B_TRANSLATE("Time %time%, best time %best%, "
-		"%moves% moves"));
-	label.ReplaceFirst("%time%", time);
-	label.ReplaceFirst("%best%", best);
-	label.ReplaceFirst("%moves%", moves.String());
-	fScoreView->SetTexts(time, best, label.String());
-	fScoreView->SetExtra(moves.String());
+	show_game_clock(fScoreView, fClock.Elapsed(), _List(fGame.Side()),
+		fGame.Moves(), B_TRANSLATE("Time %time%, best time %best%, "
+			"%moves% moves"));
 }
 
 
@@ -626,13 +594,8 @@ MemoryWindow::_ShowMoreMenu()
 bool
 MemoryWindow::_LoadSettings()
 {
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
-		|| path.Append(kSettingsName) != B_OK)
-		return false;
-	BFile file(path.Path(), B_READ_ONLY);
 	BMessage settings;
-	if (file.InitCheck() != B_OK || settings.Unflatten(&file) != B_OK)
+	if (load_game_settings(kSettingsName, settings) != B_OK)
 		return false;
 
 	int32 side = settings.GetInt32("size", kBeginnerSide);
@@ -653,28 +616,11 @@ MemoryWindow::_LoadSettings()
 void
 MemoryWindow::_SaveSettings()
 {
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path, true) != B_OK
-		|| path.Append(kSettingsName) != B_OK)
-		return;
-
-	// The best times live in the same file: keep their fields.
-	BMessage settings;
-	{
-		BFile file(path.Path(), B_READ_ONLY);
-		if (file.InitCheck() == B_OK)
-			settings.Unflatten(&file);
-	}
-	settings.RemoveName("window frame");
-	settings.RemoveName("size");
-	settings.AddRect("window frame", Frame());
-	settings.AddInt32("size", (int32)fSide);
-
-	// A new file beside it, renamed over it (libr5ui), so a crash never
-	// leaves half a file.
-	BMallocIO data;
-	if (settings.Flatten(&data) == B_OK)
-		r5_replace_file(path.Path(), data.Buffer(), data.BufferLength());
+	BMessage values;
+	values.AddRect("window frame", Frame());
+	values.AddInt32("size", (int32)fSide);
+	save_game_settings(kSettingsName, values, kOwnedSettings,
+		sizeof(kOwnedSettings) / sizeof(kOwnedSettings[0]));
 }
 
 
@@ -704,7 +650,7 @@ MemoryWindow::_PollController()
 	bool buttonA = (pressed & (1u << B_CONTROLLER_BUTTON_A)) != 0;
 	bool buttonB = (pressed & (1u << B_CONTROLLER_BUTTON_B)) != 0;
 
-	if (fBestTimesShown) {
+	if (fBestTimes->IsShown()) {
 		if (fBestTimesView->IsEnteringName())
 			return;
 		if (buttonA)
@@ -718,22 +664,20 @@ MemoryWindow::_PollController()
 
 	// The d-pad or the left stick move the yellow ring, A turns the card
 	// (docs/design/PAIRS.md, "Controls").
-	int32 dx = 0;
-	int32 dy = 0;
-	if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_LEFT)) != 0
-		|| stick == kStickLeft)
-		dx = -1;
-	else if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_RIGHT)) != 0
-		|| stick == kStickRight)
-		dx = 1;
-	else if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_UP)) != 0
-		|| stick == kStickUp)
-		dy = -1;
-	else if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_DOWN)) != 0
-		|| stick == kStickDown)
-		dy = 1;
-	if (dx != 0 || dy != 0)
-		fBoard->MoveRing(dx, dy);
+	switch (ControllerInput::Direction(pressed, stick)) {
+		case kStickLeft:
+			fBoard->MoveRing(-1, 0);
+			break;
+		case kStickRight:
+			fBoard->MoveRing(1, 0);
+			break;
+		case kStickUp:
+			fBoard->MoveRing(0, -1);
+			break;
+		case kStickDown:
+			fBoard->MoveRing(0, 1);
+			break;
+	}
 	if (buttonA)
 		fBoard->ChooseRing();
 }
@@ -777,36 +721,25 @@ MemoryWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case kMsgWonList:
-			delete fDelayRunner;
-			fDelayRunner = NULL;
-			// A message that was on its way when a new game was dealt is
-			// late.
-			if (!fWon || fListed)
-				break;
-			// Best times opened by hand during the party close first,
-			// without a new deal.
-			if (fBestTimesShown)
-				_CloseBestTimes();
-			fNewGameAfterList = true;
-			_ShowBestTimes(true);
+			delete fWonRunner;
+			fWonRunner = NULL;
+			// A message that was on its way when a new game was dealt, or
+			// a win that reached the list already, is late.
+			if (fWon && !fListed)
+				_ShowBestTimes();
 			break;
 		case kMsgBestTimes:
-			if (fBestTimesShown) {
+			if (fBestTimes->IsShown()) {
 				if (!fBestTimesView->IsEnteringName())
 					_CloseBestTimes();
 			} else
-				_ShowBestTimes(false);
+				_ShowBestTimes();
 			break;
 		case kMsgMore:
 			_ShowMoreMenu();
 			break;
 		case kMsgBestTimesFaded:
-			delete fDelayRunner;
-			fDelayRunner = NULL;
-			if (fBestTimesShown) {
-				fCards->SetVisibleItem((int32)1);
-				fBestTimesView->MakeFocus(true);
-			}
+			fBestTimes->Faded();
 			break;
 		case kMsgClockTick:
 			_UpdateClock();

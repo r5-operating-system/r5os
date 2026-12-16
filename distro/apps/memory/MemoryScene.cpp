@@ -76,6 +76,7 @@ MemoryScene::MemoryScene()
 	fSnapshot.ring = -1;
 	memset(fFlipStart, 0, sizeof(fFlipStart));
 	fLayout.Set(0, 0, fSnapshot.side);
+	fLayout.SetAtlas(Atlas::kSize, Atlas::kPadding);
 }
 
 
@@ -174,11 +175,15 @@ SceneState
 MemoryScene::Build(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads)
 {
 	SceneState state = kSceneStill;
-	if (!_BuildAll(now, atlas, quads, state)) {
-		// The atlas was full: start it again with what this frame needs.
+	if (!_BuildAll(now, atlas, quads, state, false)) {
+		// The atlas was full: start it again with what this frame needs
+		// (after a resize, the icons of the old size). IconSide() keeps a
+		// whole board's icons small enough to fit, so the last try draws
+		// every card; should one still not fit, it stays without its
+		// icon and the rest of the board is drawn.
 		atlas.Reset();
 		state = kSceneStill;
-		_BuildAll(now, atlas, quads, state);
+		_BuildAll(now, atlas, quads, state, true);
 	}
 	return state;
 }
@@ -204,7 +209,7 @@ MemoryScene::_EffectProgress(const std::vector<Effect>& effects, uint32 card,
 
 bool
 MemoryScene::_BuildAll(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
-	SceneState& state)
+	SceneState& state, bool lastTry)
 {
 	quads.clear();
 	if (fWidth < 1 || fHeight < 1)
@@ -226,7 +231,7 @@ MemoryScene::_BuildAll(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 			fLayout.BoardRadius());
 		uint32 count = fSnapshot.side * fSnapshot.side;
 		for (uint32 card = 0; card < count; card++) {
-			if (!_AddCard(card, now, alpha, atlas, quads, state))
+			if (!_AddCard(card, now, alpha, atlas, quads, state, lastTry))
 				return false;
 		}
 
@@ -286,7 +291,7 @@ MemoryScene::_BuildAll(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 
 bool
 MemoryScene::_AddCard(uint32 card, bigtime_t now, float boardAlpha,
-	Atlas& atlas, std::vector<Quad>& quads, SceneState& state)
+	Atlas& atlas, std::vector<Quad>& quads, SceneState& state, bool lastTry)
 {
 	Frame frame = fLayout.Card(card);
 	float side = fLayout.CardSide();
@@ -349,7 +354,7 @@ MemoryScene::_AddCard(uint32 card, bigtime_t now, float boardAlpha,
 		return true;
 	BRect source;
 	status_t status = _IconSource(fSnapshot.faces[card], atlas, source);
-	if (status == B_NO_MEMORY)
+	if (status == B_NO_MEMORY && !lastTry)
 		return false;
 	if (status != B_OK)
 		return true;

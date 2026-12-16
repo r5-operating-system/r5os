@@ -9,9 +9,10 @@
  */
 
 
-#include "GameClock.h"
+#include "GameTime.h"
 #include "MemoryPlay.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -278,6 +279,32 @@ test_layout()
 	layout.Set(300, 300, kExpertSide);
 	CHECK(layout.CardAt(299, 299) == 63);
 	CHECK(layout.IconSide() >= 1);
+
+	// The icons of a whole board fit in the 1024 pixel atlas at once,
+	// with 1 pixel around each: 6, 5 and 3 to a row.
+	CHECK(max_icon_side(32, 1024, 1) == 168);
+	CHECK(max_icon_side(18, 1024, 1) == 202);
+	CHECK(max_icon_side(8, 1024, 1) == 339);
+	CHECK(max_icon_side(0, 1024, 1) == 1022);
+	static const uint32_t kSides[] = { kBeginnerSide, kIntermediateSide,
+		kExpertSide };
+	for (uint32_t i = 0; i < 3; i++) {
+		// A window on a very large screen.
+		Layout big;
+		big.SetAtlas(1024, 1);
+		big.Set(3800, 3800, kSides[i]);
+		uint32_t pairs = kSides[i] * kSides[i] / 2;
+		int32_t cell = (int32_t)big.IconSide() + 2;
+		int32_t perRow = 1024 / cell;
+		int32_t rows = ((int32_t)pairs + perRow - 1) / perRow;
+		CHECK(big.IconSide() < floorf(big.CardSide() * 0.72f));
+		CHECK(rows * cell <= 1024);
+	}
+	// Without the atlas, or on a normal window, 72 % of the card.
+	layout.Set(480, 600, kBeginnerSide);
+	CHECK(layout.IconSide() == 81);
+	layout.SetAtlas(1024, 1);
+	CHECK(layout.IconSide() == 81);
 }
 
 
@@ -299,14 +326,17 @@ static void
 test_time()
 {
 	char text[32];
-	format_game_time(0, text, sizeof(text));
+	BGameKit::format_game_time(0, text, sizeof(text));
 	CHECK(strcmp(text, "0:00") == 0);
-	format_game_time(72, text, sizeof(text));
+	BGameKit::format_game_time(72, text, sizeof(text));
 	CHECK(strcmp(text, "1:12") == 0);
-	format_game_time(3723, text, sizeof(text));
+	BGameKit::format_game_time(3723, text, sizeof(text));
 	CHECK(strcmp(text, "1:02:03") == 0);
-	format_game_time(-5, text, sizeof(text));
+	BGameKit::format_game_time(-5, text, sizeof(text));
 	CHECK(strcmp(text, "0:00") == 0);
+	// Cut to fit, and still ended (Sudoku's old check).
+	BGameKit::format_game_time(252, text, 3);
+	CHECK(strlen(text) == 2);
 }
 
 

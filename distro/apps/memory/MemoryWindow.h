@@ -14,12 +14,14 @@
 #include <Window.h>
 
 #include "ControllerInput.h"
+#include "GameClock.h"
 #include "MemoryPlay.h"
 #include "MemoryView.h"
 
 
 class BCardLayout;
 class BMessageRunner;
+class BestTimesCard;
 class MemoryIcons;
 class ScoreView;
 
@@ -50,12 +52,12 @@ private:
 			void				_AskSize(uint32 side);
 
 			BGameKit::BHighScoreList* _List(uint32 side) const;
-			void				_ShowBestTimes(bool newEntry);
+			void				_ShowBestTimes();
 			int32				_ListWin(char* name, size_t size);
+			void				_ListWinQuietly();
 			void				_CloseBestTimes();
 
 			bool				_ClockShouldRun() const;
-			bigtime_t			_Elapsed() const;
 			void				_UpdateClock();
 
 			bool				_LoadSettings();
@@ -79,27 +81,26 @@ private:
 			bool				fWon;
 			bool				fListed;
 				// this game reached the list
-			bool				fBestTimesShown;
 			bool				fNewGameAfterList;
 			bool				fClosing;
 			bool				fActive;
 			bool				fMinimized;
 			int64				fNewTime;
 
-			bigtime_t			fElapsed;
-			bigtime_t			fRunningSince;
+			GameClock			fClock;
 
 			ScoreView*			fScoreView;
 			MemoryView*			fBoard;
 			BGameKit::BHighScoreView* fBestTimesView;
 			BCardLayout*		fCards;
+			BestTimesCard*		fBestTimes;
 			BView*				fGlyphButtons[3];
 
 			BGameKit::BHighScoreList* fLists[3];
 				// 4 x 4, 6 x 6, 8 x 8
 
-			BMessageRunner*		fClockRunner;
-			BMessageRunner*		fDelayRunner;
+			BMessageRunner*		fWonRunner;
+				// the best times after the party of a won game
 			BMessageRunner*		fMissRunner;
 
 			ControllerInput		fController;

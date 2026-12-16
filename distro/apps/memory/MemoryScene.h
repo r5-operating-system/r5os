@@ -83,13 +83,15 @@ private:
 				bigtime_t		start;
 			};
 
+			// False when the atlas was full and `lastTry` is false; on
+			// the last try a face without room is drawn empty.
 			bool				_BuildAll(bigtime_t now, Atlas& atlas,
 									std::vector<Quad>& quads,
-									SceneState& state);
+									SceneState& state, bool lastTry);
 			bool				_AddCard(uint32 card, bigtime_t now,
 									float boardAlpha, Atlas& atlas,
 									std::vector<Quad>& quads,
-									SceneState& state);
+									SceneState& state, bool lastTry);
 			// B_OK with the icon's place in the atlas; B_NO_MEMORY when
 			// the atlas is full; another error when the icon cannot be
 			// drawn (the face stays empty).

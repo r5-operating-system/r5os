@@ -13,10 +13,11 @@
 /*
  * R5 modifications in this file are MIT, like the original work. They are
  * wrapped in SPDX-Snippet markers. The copyright and license notice above
- * still cover the original work. The class is R5's, in one snippet;
- * the loop of Load() up to the hash is Haiku's Pairs::_GetVectorIcons()
- * as it is. R5 keeps the icons in a vector of their own and asks for as
- * many as the largest board needs.
+ * still cover the original work. MemoryIcons::Load() is Haiku's
+ * Pairs::_GetVectorIcons() (src/apps/pairs/Pairs.cpp), renamed and
+ * returning a status; the lines outside the snippets are Haiku's as they
+ * are. R5 keeps the icons in a vector of its own, drops an icon that
+ * cannot be drawn, and asks for as many as the largest board needs.
  */
 
 
@@ -28,6 +29,10 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <Bitmap.h>
+
+#include <R5Icons.h>
+
 #include <set>
 
 #include "MemoryPlay.h"
@@ -37,6 +42,8 @@ static const size_t kMinIconCount = MemoryPlay::kMaxPairs;
 	// Expert, 8 x 8, needs 32 different pictures (Haiku asked for 64)
 static const size_t kMaxIconCount = 384;
 	// Haiku's limit: enough to choose from
+static const float kTrySide = 32;
+	// an icon is drawn once at this size to see that it can be drawn
 
 
 MemoryIcons::MemoryIcons()
@@ -72,19 +79,39 @@ MemoryIcons::IconData(int32 index, size_t* size) const
 }
 
 
+/*static*/ bool
+MemoryIcons::_CanDraw(const uint8* data, size_t size)
+{
+	// The cards draw each icon with r5_vector_icon_bitmap() at their own
+	// size; data that it cannot read would leave a face empty.
+	BBitmap* bitmap = r5_vector_icon_bitmap(data, size, kTrySide);
+	bool drawn = bitmap != NULL && bitmap->InitCheck() == B_OK;
+	delete bitmap;
+	return drawn;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 MemoryIcons::Load()
 {
-	// From here to the hash, Haiku's Pairs::_GetVectorIcons(), as it is;
-	// R5 keeps the icons in fIcons and the hashes in a set.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	std::set<size_t> hashes;
+		// the hashes of the icons taken, where Haiku had its map's keys
+	// SPDX-SnippetEnd
 
 	// Load vector icons from the MIME type database and add a pointer to them
 	// into a std::map keyed by a generated hash.
 
 	BMessage types;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (BMimeType::GetInstalledTypes("application", &types) != B_OK)
 		return B_ERROR;
+	// SPDX-SnippetEnd
 
 	const char* type;
 	for (int32 i = 0; types.FindString("types", i, &type) == B_OK; i++) {
@@ -104,18 +131,28 @@ MemoryIcons::Load()
 		for (size_t i = 0; i < size; i++)
 			hash = 31 * hash + data[i];
 
-		// The same picture under two types is used once.
-		if (!hashes.insert(hash).second) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The same picture under two types is used once, and a picture
+		// that cannot be drawn is not used at all: it is not counted
+		// toward the icons the largest board needs.
+		if (hashes.find(hash) != hashes.end() || !_CanDraw(data, size)) {
 			delete[] data;
 			continue;
 		}
+		hashes.insert(hash);
 
 		Icon icon = { data, size };
 		fIcons.push_back(icon);
 		if (fIcons.size() >= kMaxIconCount)
 			break;
+		// SPDX-SnippetEnd
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	return fIcons.size() >= kMinIconCount ? B_OK : B_ENTRY_NOT_FOUND;
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd

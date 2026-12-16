@@ -45,8 +45,11 @@ What was missing was added to the shared code, not to Memory:
 
 - `Atlas::AddPicture()` and `Atlas::Find()`: a picture made by the program (here an icon from `r5_vector_icon_bitmap()`) goes into the board's texture, as the pebble does.
 - `start_party()` and `add_party()` in `GlassTiles`: Doubles' party, now also used by Doubles itself.
-- `format_game_time()` (`GameClock`): the clock text "m:ss".
+- In the Game Kit, `BGameKit::format_game_time()` (`<GameTime.h>`): the clock text "4:07". Patience, Sudoku and the best times list each had a copy of their own; they use this one now.
 - In the Game Kit, `B_HIGH_SCORE_FASTEST_FEWEST` and `BHighScoreList::PlaceFor(score, detail)`: fastest first, and on the same time fewer moves first. Patience uses it too.
+- In the shared Doubles folder, for Memory and Patience: `GameClock` (the clock that stops in the background and shows the time, the best time and the moves), `BestTimesCard` (the list in the board's place after the fade), `GameSettings` (the settings file shared with the best times, and the window's place on the screen) and `ControllerInput::Direction()` (the d-pad or the stick, also used by Doubles and Sudoku).
+
+The icons are drawn at 72 % of the card, but never larger than what lets every icon of the board fit in the board's 1024 pixel texture at once (168 pixels at 8 x 8), so a large window on a large screen still draws the whole board sharp. An icon that `r5_vector_icon_bitmap()` cannot draw is left out when Memory starts and does not count toward the 32 it needs.
 
 ## Name and where it goes
 

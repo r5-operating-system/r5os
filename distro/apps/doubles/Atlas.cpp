@@ -19,7 +19,6 @@
 
 // One pixel of empty space around every picture, so the linear filter of
 // the GPU does not pick up its neighbour.
-static const int32 kPadding = 1;
 
 
 Atlas::Atlas()

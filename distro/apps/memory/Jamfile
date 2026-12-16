@@ -7,8 +7,9 @@ SubDir HAIKU_TOP src apps memory ;
 # (docs/design/PAIRS.md). scripts/apply-doubles.py copies this folder to
 # src/apps/memory. The glass board and the other shared pieces
 # (GlassTiles, GlassBoardView, Atlas, VulkanRenderer, ControllerInput,
-# ScoreView, GameAbout, GameClock) are built from src/apps/doubles, as
-# Sudoku and Patience do. The rules have a host test
+# ScoreView, GameAbout; with Patience GameClock, BestTimesCard and
+# GameSettings) are built from src/apps/doubles, as Sudoku and Patience
+# do. The rules have a host test
 # (scripts/test-memory-rules.sh).
 SubDirHdrs $(HAIKU_TOP) src apps doubles ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps doubles ] ;
@@ -29,9 +30,11 @@ Application Memory :
 	$(sources)
 
 	Atlas.cpp
+	BestTimesCard.cpp
 	ControllerInput.cpp
 	GameAbout.cpp
 	GameClock.cpp
+	GameSettings.cpp
 	GlassBoardView.cpp
 	GlassTiles.cpp
 	ScoreView.cpp

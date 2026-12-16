@@ -29,7 +29,9 @@ class BView;
 class Atlas {
 public:
 	enum {
-		kSize = 1024
+		kSize = 1024,
+		kPadding = 1
+			// empty pixels around each entry
 	};
 
 								Atlas();
