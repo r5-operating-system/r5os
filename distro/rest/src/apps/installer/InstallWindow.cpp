@@ -147,6 +147,25 @@ struct install_check_job {
 };
 
 
+/*!	Sends the check thread's answer to the window. The window waits for
+	this thread in _StopSystemChecks(), also in its destructor, while it
+	reads no messages; a send without a time-out would wait for ever when
+	the window's queue is full (disk and roster notices come in while a
+	check mounts). So it tries in steps and gives up once the window asked
+	it to stop: the answer is not needed then.
+*/
+static void
+install_check_send(install_check_job* job, BMessage* message)
+{
+	static const bigtime_t kStep = 250000;
+	while (job->target.SendMessage(message, (BHandler*)NULL, kStep)
+			== B_TIMED_OUT) {
+		if (atomic_get(job->stop) != 0)
+			return;
+	}
+}
+
+
 // #pragma mark - Small helpers
 
 
@@ -1502,11 +1521,11 @@ InstallWindow::_CheckSystemsThread(void* data)
 		install_log("SystemCheck: disk %" B_PRId32 " took %" B_PRIdBIGTIME
 			" ms, %s: %s", disk, took, strerror(check.InitCheck()),
 			names.Length() > 0 ? names.String() : "no other system");
-		job->target.SendMessage(&reply);
+		install_check_send(job, &reply);
 	}
 	BMessage done(kMsgChecksDone);
 	done.AddInt32("thread", find_thread(NULL));
-	job->target.SendMessage(&done);
+	install_check_send(job, &done);
 	delete job;
 	return B_OK;
 }

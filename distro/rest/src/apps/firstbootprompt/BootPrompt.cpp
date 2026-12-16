@@ -24,6 +24,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <new>
 #include <stdio.h>
 #include <string.h>
 #include <syslog.h>
@@ -57,6 +58,14 @@ namespace BPrivate {
 static const bigtime_t kHandOverTimeout = 10000000;
 // How long Try R5 waits for the pill to quit before the sign in starts.
 static const int32 kPillQuitTries = 30;
+// The installer that was closed (Cancel) brought the welcome screen back
+// before its team ended. "Install R5" waits for that team this long, then
+// ends it: it has no window and writes nothing any more.
+static const bigtime_t kOldInstallerWait = 3000000;
+// How long it may take to end after that, before the welcome screen gives
+// up and can be used again.
+static const bigtime_t kOldInstallerKillWait = 3000000;
+static const bigtime_t kOldInstallerTick = 250000;
 // SPDX-SnippetEnd
 
 
@@ -87,7 +96,12 @@ BootPromptApp::BootPromptApp()
 	,
 	fBackdrop(NULL),
 	fWindow(NULL),
-	fHandOver(NULL)
+	fHandOver(NULL),
+	fOldInstaller(-1),
+	fOldInstallerSince(0),
+	fOldInstallerKilled(false),
+	fOldInstallerGone(false),
+	fOldInstallerTick(NULL)
 // SPDX-SnippetEnd
 {
 }
@@ -137,6 +151,16 @@ BootPromptApp::MessageReceived(BMessage* message)
 			// The installer is already on its way (W4).
 			if (fHandOver != NULL)
 				break;
+			// The installer that was closed has not ended yet (X1, 16 Dec
+			// 2026): launch_daemon still held its job for that team and
+			// started nothing, that installer never showed a window again,
+			// and after 10 seconds the welcome screen went too. A new one
+			// starts once it is gone.
+			if (fOldInstaller >= 0
+				|| (install_full_screen() && fWindow != NULL
+					&& _WaitForOldInstaller())) {
+				break;
+			}
 // SPDX-SnippetEnd
 			BLaunchRoster().Target("installer");
 			sExitValue = 0;
@@ -188,6 +212,50 @@ BootPromptApp::MessageReceived(BMessage* message)
 				fWindow->Activate();
 			break;
 
+		case MSG_OLD_INSTALLER_TICK:
+		{
+			if (fOldInstaller < 0)
+				break;
+			team_info info;
+			if (get_team_info(fOldInstaller, &info) != B_OK) {
+				// One more tick after it ended, so launch_daemon has
+				// heard that its job's team is gone before the target
+				// starts it again.
+				if (!fOldInstallerGone) {
+					fOldInstallerGone = true;
+					break;
+				}
+				syslog(LOG_INFO, "FirstBootPrompt: the installer that was "
+					"closed (team %" B_PRId32 ") has ended, starting a new "
+					"one\n", fOldInstaller);
+				_StopWaitingForOldInstaller();
+				PostMessage(MSG_RUN_INSTALLER);
+				break;
+			}
+			bigtime_t waited = system_time() - fOldInstallerSince;
+			if (!fOldInstallerKilled && waited >= kOldInstallerWait) {
+				// Closed, so not writing (InstallWindow::QuitRequested()),
+				// and without a window: only its team is left.
+				syslog(LOG_WARNING, "FirstBootPrompt: the installer that "
+					"was closed (team %" B_PRId32 ") still runs after %d "
+					"seconds without a window, ending it\n", fOldInstaller,
+					(int)(kOldInstallerWait / 1000000));
+				fOldInstallerKilled = true;
+				kill_team(fOldInstaller);
+			} else if (fOldInstallerKilled
+				&& waited >= kOldInstallerWait + kOldInstallerKillWait) {
+				syslog(LOG_ERR, "FirstBootPrompt: the installer that was "
+					"closed (team %" B_PRId32 ") did not end, the welcome "
+					"screen stays\n", fOldInstaller);
+				_StopWaitingForOldInstaller();
+				if (fWindow != NULL) {
+					fWindow->PostMessage(MSG_HAND_OVER_ENDED);
+					fWindow->Activate();
+				}
+			}
+			break;
+		}
+
 		case MSG_HAND_OVER_TIMEOUT:
 		{
 			delete fHandOver;
@@ -235,6 +303,8 @@ BootPromptApp::MessageReceived(BMessage* message)
 				syslog(LOG_INFO, "FirstBootPrompt: Try R5 from the pill "
 					"while the installer starts, stopped the installer\n");
 			}
+			// Or while it waits for the installer that was closed.
+			_StopWaitingForOldInstaller();
 			// Then Try R5 as the welcome screen's own card does it.
 			PostMessage(MSG_BOOT_DESKTOP);
 			break;
@@ -357,6 +427,52 @@ BootPromptApp::_StartPill(bool welcome)
 		syslog(LOG_ERR, "FirstBootPrompt: the pill did not start: %s\n",
 			strerror(status));
 	}
+}
+
+
+/*!	"Install R5" while the installer that was closed is still there
+	(InstallerApp::Quit() starts the welcome screen before that team ends).
+	Returns true and waits for it when it runs: MSG_OLD_INSTALLER_TICK starts
+	the installer once it ended, and ends it after kOldInstallerWait. The
+	cards are gray meanwhile, as during the hand-over.
+*/
+bool
+BootPromptApp::_WaitForOldInstaller()
+{
+	app_info info;
+	team_info teamInfo;
+	if (be_roster->GetAppInfo(R5_INSTALLER_SIGNATURE, &info) != B_OK
+		|| get_team_info(info.team, &teamInfo) != B_OK) {
+		return false;
+	}
+	BMessage tick(MSG_OLD_INSTALLER_TICK);
+	fOldInstallerTick = new(std::nothrow) BMessageRunner(BMessenger(this),
+		&tick, kOldInstallerTick);
+	if (fOldInstallerTick == NULL
+		|| fOldInstallerTick->InitCheck() != B_OK) {
+		delete fOldInstallerTick;
+		fOldInstallerTick = NULL;
+		return false;
+	}
+	fOldInstaller = info.team;
+	fOldInstallerSince = system_time();
+	fOldInstallerKilled = false;
+	fOldInstallerGone = false;
+	fWindow->PostMessage(MSG_HAND_OVER_STARTED);
+	syslog(LOG_INFO, "FirstBootPrompt: the installer that was closed (team %"
+		B_PRId32 ") still runs, waiting for it to end\n", fOldInstaller);
+	return true;
+}
+
+
+void
+BootPromptApp::_StopWaitingForOldInstaller()
+{
+	delete fOldInstallerTick;
+	fOldInstallerTick = NULL;
+	fOldInstaller = -1;
+	fOldInstallerKilled = false;
+	fOldInstallerGone = false;
 }
 
 

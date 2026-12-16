@@ -25,7 +25,9 @@ enum {
 // SPDX-License-Identifier: MIT
 	// The installer showed no window within 10 seconds of "Install R5"
 	// (docs/design/INSTALLER.md, section 1a).
-	MSG_HAND_OVER_TIMEOUT	= 'r5ho'
+	MSG_HAND_OVER_TIMEOUT	= 'r5ho',
+	// Looks again whether the installer that was closed has gone.
+	MSG_OLD_INSTALLER_TICK	= 'r5oi'
 // SPDX-SnippetEnd
 };
 
@@ -55,10 +57,17 @@ private:
 			bool				_InstalledWithoutLocale();
 			void				_StartPill(bool welcome = true);
 			void				_QuitPill();
+			bool				_WaitForOldInstaller();
+			void				_StopWaitingForOldInstaller();
 
 			BWindow*			fBackdrop;
 			BootPromptWindow*	fWindow;
 			BMessageRunner*		fHandOver;
+			team_id				fOldInstaller;
+			bigtime_t			fOldInstallerSince;
+			bool				fOldInstallerKilled;
+			bool				fOldInstallerGone;
+			BMessageRunner*		fOldInstallerTick;
 // SPDX-SnippetEnd
 };
 
