@@ -84,6 +84,7 @@ public:
 
 private:
 			struct Session;
+			struct ActiveReader;
 
 	static	int32				_ListenThread(void* data);
 	static	int32				_ConnectThread(void* data);
@@ -103,6 +104,7 @@ private:
 
 			BLocker				fLock;
 			BObjectList<Session, true> fSessions;
+			BObjectList<ActiveReader, true> fActiveReaders;
 			int					fControlNode;
 			int					fListenSockets[2];
 			thread_id			fListenThreads[2];

@@ -48,7 +48,6 @@ struct HIDHost::Session {
 	bdaddr_t	address;
 	int			channel[2];		// control, interrupt
 	bool		reading[2];
-	thread_id	readers[2];
 	uint8*		descriptor;
 	size_t		descriptorLength;
 	int32		kernelID;
@@ -67,7 +66,6 @@ struct HIDHost::Session {
 		for (int i = 0; i < 2; i++) {
 			channel[i] = -1;
 			reading[i] = false;
-			readers[i] = -1;
 		}
 	}
 
@@ -75,6 +73,12 @@ struct HIDHost::Session {
 	{
 		free(descriptor);
 	}
+};
+
+
+struct HIDHost::ActiveReader {
+	thread_id	thread;
+	int			fd;
 };
 
 
@@ -188,6 +192,9 @@ HIDHost::Stop()
 		BAutolock locker(fLock);
 		for (int32 i = 0; i < fSessions.CountItems(); i++)
 			_CloseLocked(fSessions.ItemAt(i));
+		// Also wake any reader already detached by an earlier _CloseLocked().
+		for (int32 i = 0; i < fActiveReaders.CountItems(); i++)
+			shutdown(fActiveReaders.ItemAt(i)->fd, SHUT_RDWR);
 	}
 
 	status_t result;
@@ -198,13 +205,17 @@ HIDHost::Stop()
 	if (fOutputThread >= 0)
 		wait_for_thread(fOutputThread, &result);
 
-	// The readers end once their channels are shut down.
-	for (int32 i = 0; i < fSessions.CountItems(); i++) {
-		Session* session = fSessions.ItemAt(i);
-		for (int j = 0; j < 2; j++) {
-			if (session->readers[j] >= 0)
-				wait_for_thread(session->readers[j], &result);
+	// Wait for every running reader, including detached ones from earlier
+	// links, so none can touch fLock or a session after Stop() returns.
+	while (true) {
+		thread_id reader = -1;
+		{
+			BAutolock locker(fLock);
+			if (fActiveReaders.CountItems() == 0)
+				break;
+			reader = fActiveReaders.ItemAt(0)->thread;
 		}
+		wait_for_thread(reader, &result);
 	}
 
 	close(fControlNode);
@@ -603,6 +614,13 @@ HIDHost::_Read(Session* session, bool interrupt, int fd)
 		session->reading[index] = false;
 		_CloseLocked(session);
 	}
+	thread_id self = find_thread(NULL);
+	for (int32 i = 0; i < fActiveReaders.CountItems(); i++) {
+		if (fActiveReaders.ItemAt(i)->thread == self) {
+			delete fActiveReaders.RemoveItemAt(i);
+			break;
+		}
+	}
 }
 
 
@@ -744,8 +762,12 @@ HIDHost::_TryStartLocked(Session* session)
 
 	for (int i = 0; i < 2; i++) {
 		reader_args* args = new(std::nothrow) reader_args;
-		if (args == NULL)
+		ActiveReader* entry = new(std::nothrow) ActiveReader;
+		if (args == NULL || entry == NULL) {
+			delete args;
+			delete entry;
 			break;
+		}
 		args->host = this;
 		args->session = session;
 		args->interrupt = i == 1;
@@ -755,10 +777,18 @@ HIDHost::_TryStartLocked(Session* session)
 			B_URGENT_DISPLAY_PRIORITY, args);
 		if (thread < 0) {
 			delete args;
+			delete entry;
+			break;
+		}
+		entry->thread = thread;
+		entry->fd = session->channel[i];
+		if (!fActiveReaders.AddItem(entry)) {
+			kill_thread(thread);
+			delete args;
+			delete entry;
 			break;
 		}
 		session->reading[i] = true;
-		session->readers[i] = thread;
 		resume_thread(thread);
 	}
 	if (!session->reading[0] || !session->reading[1]) {

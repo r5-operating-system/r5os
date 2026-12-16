@@ -1310,7 +1310,9 @@ L2capEndpoint::_EnsureReceiveQueue()
 	fReceiveQueue.notify = create_sem(0, "l2cap recv");
 	if (fReceiveQueue.notify < 0)
 		return ENOBUFS;
-	fReceiveQueue.waiting = 0;
+	// Leave fReceiveQueue.waiting alone: a reader that already incremented
+	// it before releasing the fifo lock may still block on the new semaphore
+	// and must still be woken by base_fifo_enqueue_buffer().
 	return B_OK;
 }
 
