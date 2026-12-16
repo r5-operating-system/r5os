@@ -95,11 +95,13 @@ if [ "${R5_P6_MACHINE:-}" = x1 ] || { [ -z "${R5_P6_MACHINE:-}" ] \
 		&& ls /dev/graphics 2> /dev/null | grep -q intel_extreme; }; then
 	p6x1=1
 fi
+# Every X1 start counts (x1e, x1f, x1g and x1h too): sticks 8 and 9 judged
+# the HP's radeon_hd file on x1f and x1g ("settings match no boot").
 if [ "$p6x1" = 1 ] && [ -f "$intelfile" ] \
-		&& grep -Eq '^gpu_p6_boot[[:space:]]+x1[apcb]' "$intelfile"; then
+		&& grep -Eq '^gpu_p6_boot[[:space:]]+x1[a-z0-9]*' "$intelfile"; then
 	# GPU performance round 1, stick 2 (boot-next p6): the X1's starts
 	stick=p6x1
-	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\(x1[apcb]\).*/\1/p' "$intelfile" \
+	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\(x1[a-z0-9]*\).*/\1/p' "$intelfile" \
 		| head -n 1)
 elif [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[2-9]' "$intelfile"; then
 	stick=intel
