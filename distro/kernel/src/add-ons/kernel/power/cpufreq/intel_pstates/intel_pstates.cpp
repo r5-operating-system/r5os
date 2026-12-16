@@ -36,6 +36,8 @@
 // SPDX-License-Identifier: MIT
 // MSR access that survives a #GP (issue #5259)
 #include <arch/x86/r5_msr.h>
+// the ACPI processor handshake (#5614)
+#include <arch/x86/r5_acpi_processor.h>
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -89,7 +91,9 @@ static bool sHWPPackage;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-// Set by set_normal_pstate() when a CPU refused one of the P-state MSRs.
+// Counts the P-state and HWP MSR writes a CPU refused. A caller compares
+// it before and after its own call to the CPUs, so one refusal does not
+// fail every later call (#5614).
 static int32 sMSRRefused;
 // IA32_MISC_PWR_MGMT and IA32_POWER_CTL, as Linux names them
 // (arch/x86/include/asm/msr-index.h)
@@ -232,7 +236,7 @@ measure_pstate(CPUEntry* entry)
 	uint64 aperf;
 	if (x86_read_msr_safe(IA32_MSR_MPERF, &mperf) != B_OK
 		|| x86_read_msr_safe(IA32_MSR_APERF, &aperf) != B_OK) {
-		atomic_set(&sMSRRefused, 1);
+		atomic_add(&sMSRRefused, 1);
 		return sMinPState;
 	}
 	// SPDX-SnippetEnd
@@ -266,7 +270,7 @@ set_pstate(uint16 pstate)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (x86_write_msr_safe(IA32_MSR_PERF_CTL, pstate << 8) != B_OK)
-			atomic_set(&sMSRRefused, 1);
+			atomic_add(&sMSRRefused, 1);
 		// SPDX-SnippetEnd
 	}
 }
@@ -374,7 +378,7 @@ write_hwp_request(CPUEntry* entry)
 	uint64 caps = entry->fHWPCaps;
 	uint64 hwpRequest;
 	if (x86_read_msr_safe(IA32_MSR_HWP_REQUEST, &hwpRequest) != B_OK) {
-		atomic_set(&sMSRRefused, 1);
+		atomic_add(&sMSRRefused, 1);
 		return;
 	}
 
@@ -424,7 +428,7 @@ write_hwp_request(CPUEntry* entry)
 	} else
 		written = x86_write_msr_safe(IA32_MSR_HWP_REQUEST, hwpRequest);
 	if (written != B_OK) {
-		atomic_set(&sMSRRefused, 1);
+		atomic_add(&sMSRRefused, 1);
 		return;
 	}
 
@@ -459,17 +463,17 @@ enable_hwp(void* /* dummy */, int cpu)
 	x86_read_msr_safe(IA32_MSR_PM_ENABLE, &entry->fPMEnableBefore);
 
 	if (notify && x86_write_msr_safe(IA32_MSR_HWP_INTERRUPT, 0) != B_OK) {
-		atomic_set(&sMSRRefused, 1);
+		atomic_add(&sMSRRefused, 1);
 		return;
 	}
 	if (x86_write_msr_safe(IA32_MSR_PM_ENABLE, 1) != B_OK) {
-		atomic_set(&sMSRRefused, 1);
+		atomic_add(&sMSRRefused, 1);
 		return;
 	}
 	if (notify) {
 		x86_read_msr_safe(IA32_MSR_HWP_STATUS, &entry->fHWPStatusBefore);
 		if (x86_write_msr_safe(IA32_MSR_HWP_STATUS, 0) != B_OK) {
-			atomic_set(&sMSRRefused, 1);
+			atomic_add(&sMSRRefused, 1);
 			return;
 		}
 	}
@@ -477,7 +481,7 @@ enable_hwp(void* /* dummy */, int cpu)
 	if (x86_read_msr_safe(IA32_MSR_HWP_CAPABILITIES, &entry->fHWPCaps) != B_OK
 		|| x86_read_msr_safe(IA32_MSR_HWP_REQUEST, &entry->fHWPRequestBefore)
 			!= B_OK) {
-		atomic_set(&sMSRRefused, 1);
+		atomic_add(&sMSRRefused, 1);
 		return;
 	}
 
@@ -676,12 +680,23 @@ init_pstates()
 		x86_read_msr_safe(kMSRPowerControl, &powerControl);
 		bool forced = (pmEnable & 1) != 0;
 		bool dec = (powerControl & kPowerControlDECEnable) != 0;
-		sHWPActive = forced || ((sHWPEPP || dec) && !noHWP);
+		// #5614: firmware that left HWP off and was not told that the OS
+		// handles it (the ACPI processor handshake, r5_acpi_processor.cpp)
+		// may hang in SMM once HWP is on, so HWP stays off then
+		int32 handshake = r5_acpi_processor_result(NULL);
+		bool told = handshake == R5_ACPI_PROCESSOR_OSC
+			|| handshake == R5_ACPI_PROCESSOR_PDC;
+		sHWPActive = forced || ((sHWPEPP || dec) && !noHWP && told);
 		if (forced) {
 			dprintf("intel_pstates: HWP enabled by the firmware%s\n",
 				noHWP ? ", r5_intel_no_hwp has no effect" : "");
 		} else if (noHWP)
 			dprintf("intel_pstates: HWP not enabled (r5_intel_no_hwp)\n");
+		else if (!told) {
+			dprintf("intel_pstates: HWP not enabled: the ACPI processor "
+				"handshake did not reach every processor (result %" B_PRId32
+				")\n", handshake);
+		}
 	}
 	sMinPState = (platformInfo >> 40) & 0xff;
 	sMaxPState = (platformInfo >> 8) & 0xff;
@@ -748,6 +763,7 @@ pstates_set_profile(int32 profile)
 		return B_BAD_VALUE;
 
 	atomic_set(&sProfile, profile);
+	int32 refused = atomic_get(&sMSRRefused);
 	// Without HWP the scheduler moves the P-state between the minimum and
 	// the boost; Power saver keeps it below the boost.
 	sAvoidBoost = profile == R5_POWER_PROFILE_SAVER;
@@ -758,7 +774,7 @@ pstates_set_profile(int32 profile)
 		log_hwp("profile");
 	} else
 		call_all_cpus_sync(set_normal_pstate, NULL);
-	if (atomic_get(&sMSRRefused) != 0)
+	if (atomic_get(&sMSRRefused) != refused)
 		return B_ERROR;
 	return B_OK;
 }

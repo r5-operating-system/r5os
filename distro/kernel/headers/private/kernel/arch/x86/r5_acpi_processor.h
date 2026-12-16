@@ -45,7 +45,10 @@ enum {
 	R5_ACPI_PROCESSOR_OSC,
 		// every processor accepted the _OSC
 	R5_ACPI_PROCESSOR_PDC,
-		// an _OSC failed, so every processor got _PDC
+		// an _OSC failed, so every processor got _PDC, and took it
+	R5_ACPI_PROCESSOR_NOT_TOLD,
+		// a CPU's processor took neither _OSC nor _PDC, or no processor
+		// was found: firmware that left HWP off must keep it off (#5614)
 };
 
 
@@ -59,7 +62,8 @@ extern "C" {
 void r5_acpi_processor_handshake(void);
 
 /*!	How the handshake went (R5_ACPI_PROCESSOR_*), and the capability word
-	it sent. For the cpuidle and cpufreq modules, which must not evaluate
+	it sent. Only R5_ACPI_PROCESSOR_OSC and R5_ACPI_PROCESSOR_PDC mean that
+	the firmware was told about every CPU. For the cpuidle and cpufreq modules, which must not evaluate
 	_OSC or _PDC themselves.
 */
 int32 r5_acpi_processor_result(uint32* capabilities);

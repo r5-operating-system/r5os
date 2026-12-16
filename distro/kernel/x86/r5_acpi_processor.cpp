@@ -38,8 +38,12 @@
 #include <KernelExport.h>
 
 #include <arch/x86/arch_cpu.h>
+#include <arch/x86/arch_smp.h>
 #include <cpu.h>
 #include <smp.h>
+
+// ACPICA's MADT types, as ioapic.cpp uses them
+#include "acpi.h"
 
 
 // _OSC capabilities DWORD 1 (include/linux/acpi.h)
@@ -239,9 +243,53 @@ processor_capabilities()
 }
 
 
-/*!	processor_physically_present(): the CPU whose MADT entry has this
-	processor's ACPI id (a Processor object's id, or a processor device's
-	_UID), or -1.
+/*!	map_lapic_id() and map_x2apic_id() of drivers/acpi/processor_core.c
+	over the subtables from \a start to \a end: the APIC ID of the enabled
+	entry for this ACPI processor id, or -1. A local x2APIC entry counts
+	only for a processor device, as in Linux.
+*/
+static int64
+map_apic_id(const uint8* start, const uint8* end, int64 acpiID,
+	bool isDevice)
+{
+	const uint8* entry = start;
+	while (entry + sizeof(acpi_subtable_header) <= end) {
+		const acpi_subtable_header* header
+			= (const acpi_subtable_header*)entry;
+		if (header->Length < sizeof(acpi_subtable_header)
+			|| entry + header->Length > end) {
+			break;
+		}
+
+		if (header->Type == ACPI_MADT_TYPE_LOCAL_APIC
+			&& header->Length >= sizeof(acpi_madt_local_apic)) {
+			const acpi_madt_local_apic* lapic
+				= (const acpi_madt_local_apic*)entry;
+			if ((lapic->LapicFlags & ACPI_MADT_ENABLED) != 0
+				&& lapic->ProcessorId == acpiID) {
+				return lapic->Id;
+			}
+		} else if (header->Type == ACPI_MADT_TYPE_LOCAL_X2APIC
+			&& header->Length >= sizeof(acpi_madt_local_x2apic)) {
+			const acpi_madt_local_x2apic* x2apic
+				= (const acpi_madt_local_x2apic*)entry;
+			if ((x2apic->LapicFlags & ACPI_MADT_ENABLED) != 0 && isDevice
+				&& x2apic->Uid == acpiID) {
+				return x2apic->LocalApicId;
+			}
+		}
+		entry += header->Length;
+	}
+	return -1;
+}
+
+
+/*!	acpi_get_cpuid() of drivers/acpi/processor_core.c: the CPU of this
+	processor, or -1 when it is not present. The ACPI processor id (a
+	Processor object's id, or a processor device's _UID) gives the APIC ID,
+	from the processor's own _MAT first, then from the MADT. The kernel's
+	own copy of that id (ioapic.cpp) is not used: it is only there when the
+	I/O APIC is used.
 */
 static int32
 processor_cpu(acpi_module_info* acpi, acpi_handle handle, bool isDevice)
@@ -261,32 +309,85 @@ processor_cpu(acpi_module_info* acpi, acpi_handle handle, bool isDevice)
 	else if (isDevice && object->object_type == ACPI_TYPE_INTEGER)
 		id = object->integer.integer;
 	free(buffer.pointer);
-
 	if (id < 0)
 		return -1;
-	for (int32 i = 0; i < smp_get_num_cpus(); i++) {
-		if (gCPU[i].arch.acpi_processor_id >= 0
-			&& gCPU[i].arch.acpi_processor_id == id) {
-			return i;
+
+	// map_mat_entry()
+	int64 apicID = -1;
+	buffer.pointer = NULL;
+	buffer.length = ACPI_ALLOCATE_BUFFER;
+	if (acpi->evaluate_method(handle, "_MAT", NULL, &buffer) == B_OK
+		&& buffer.pointer != NULL) {
+		object = (acpi_object_type*)buffer.pointer;
+		if (object->object_type == ACPI_TYPE_BUFFER
+			&& object->buffer.buffer != NULL) {
+			const uint8* start = (const uint8*)object->buffer.buffer;
+			apicID = map_apic_id(start, start + object->buffer.length, id,
+				isDevice);
 		}
+	}
+	free(buffer.pointer);
+
+	// map_madt_entry()
+	if (apicID < 0) {
+		acpi_table_madt* madt = NULL;
+		if (acpi->get_table(ACPI_SIG_MADT, 0, (void**)&madt) == B_OK
+			&& madt != NULL) {
+			const uint8* start = (const uint8*)madt + sizeof(acpi_table_madt);
+			apicID = map_apic_id(start,
+				(const uint8*)madt + madt->Header.Length, id, isDevice);
+		}
+	}
+	if (apicID < 0) {
+		// acpi_map_cpuid(): one CPU without _MAT and MADT is the processor
+		// with ACPI id 0
+		return smp_get_num_cpus() == 1 && id == 0 ? 0 : -1;
+	}
+
+	for (int32 i = 0; i < smp_get_num_cpus(); i++) {
+		if (x86_get_cpu_apic_id(i) == (uint32)apicID)
+			return i;
 	}
 	return -1;
 }
 
 
 struct walk_context {
-	processor*	processors;
-	int32		count;
+	acpi_module_info*	acpi;
+	processor*			processors;
+	int32				count;
 };
+
+
+/*!	Keeps only the processors that are present, as Linux, so stub entries
+	(firmware that declares a Processor object for every possible CPU) do
+	not use up the room before the real ones.
+*/
+static void
+add_processor(walk_context& context, acpi_handle handle, bool isDevice)
+{
+	if (context.count >= kMaxProcessors)
+		return;
+	int32 cpu = processor_cpu(context.acpi, handle, isDevice);
+	if (cpu < 0)
+		return;
+
+	processor& entry = context.processors[context.count++];
+	entry.handle = handle;
+	entry.cpu = cpu;
+	if (context.acpi->get_name(handle, 0, entry.name, sizeof(entry.name))
+			!= B_OK) {
+		// 0 is ACPI_FULL_PATHNAME
+		strlcpy(entry.name, "?", sizeof(entry.name));
+	}
+}
 
 
 static acpi_status
 collect_processor_object(acpi_handle object, uint32 level, void* _context,
 	void** _returnValue)
 {
-	walk_context* context = (walk_context*)_context;
-	if (context->count < kMaxProcessors)
-		context->processors[context->count++].handle = object;
+	add_processor(*(walk_context*)_context, object, false);
 	return 0;
 		// AE_OK
 }
@@ -295,14 +396,13 @@ collect_processor_object(acpi_handle object, uint32 level, void* _context,
 static int32
 collect_processors(acpi_module_info* acpi, processor* processors)
 {
-	walk_context context = { processors, 0 };
+	walk_context context = { acpi, processors, 0 };
 
 	acpi_handle root;
 	if (acpi->get_handle(NULL, "\\", &root) == B_OK) {
 		acpi->walk_namespace(root, ACPI_TYPE_PROCESSOR, UINT32_MAX,
 			&collect_processor_object, NULL, &context, NULL);
 	}
-	int32 objects = context.count;
 
 	for (uint32 index = 0; context.count < kMaxProcessors; index++) {
 		char path[256];
@@ -310,26 +410,9 @@ collect_processors(acpi_module_info* acpi, processor* processors)
 		if (acpi->get_device("ACPI0007", index, path, sizeof(path)) != B_OK)
 			break;
 		if (acpi->get_handle(NULL, path, &handle) == B_OK)
-			processors[context.count++].handle = handle;
+			add_processor(context, handle, true);
 	}
-
-	// only the processors that are present, as Linux
-	int32 count = 0;
-	for (int32 i = 0; i < context.count; i++) {
-		int32 cpu = processor_cpu(acpi, processors[i].handle, i >= objects);
-		if (cpu < 0)
-			continue;
-
-		processor& entry = processors[count++];
-		entry.handle = processors[i].handle;
-		entry.cpu = cpu;
-		if (acpi->get_name(entry.handle, 0, entry.name, sizeof(entry.name))
-				!= B_OK) {
-			// 0 is ACPI_FULL_PATHNAME
-			strlcpy(entry.name, "?", sizeof(entry.name));
-		}
-	}
-	return count;
+	return context.count;
 }
 
 
@@ -351,6 +434,24 @@ evaluate_pdc(acpi_module_info* acpi, acpi_handle handle, uint32 capabilities)
 }
 
 
+/*!	\a result when every CPU's processor took the capabilities, otherwise
+	R5_ACPI_PROCESSOR_NOT_TOLD, with one line that names the first CPU left.
+*/
+static void
+finish_result(int32 result, const bool* told, int32 cpuCount)
+{
+	for (int32 i = 0; i < cpuCount; i++) {
+		if (!told[i]) {
+			dprintf("R5 ACPI: processor _OSC and _PDC: cpu %" B_PRId32
+				" was not told; firmware that left HWP off keeps it off\n", i);
+			result = R5_ACPI_PROCESSOR_NOT_TOLD;
+			break;
+		}
+	}
+	atomic_set(&sResult, result);
+}
+
+
 static void
 negotiate_processors(acpi_module_info* acpi, uint32 capabilities)
 {
@@ -362,8 +463,17 @@ negotiate_processors(acpi_module_info* acpi, uint32 capabilities)
 	}
 
 	int32 count = collect_processors(acpi, processors);
-	if (count == 0)
+	if (count == 0) {
 		dprintf("R5 ACPI: processor _OSC: no processor present\n");
+		atomic_set(&sResult, R5_ACPI_PROCESSOR_NOT_TOLD);
+		free(processors);
+		return;
+	}
+
+	// Which CPUs the firmware was told about: when one is left, intel_pstates
+	// keeps HWP off (r5_acpi_processor_result())
+	int32 cpuCount = smp_get_num_cpus();
+	bool told[SMP_MAX_CPUS] = {};
 
 	// acpi_early_processor_osc(): stops at the first one that fails
 	bool oscWorked = count > 0;
@@ -388,13 +498,16 @@ negotiate_processors(acpi_module_info* acpi, uint32 capabilities)
 			"0x%08" B_PRIx32 ", returned 0x%08" B_PRIx32 "/0x%08" B_PRIx32
 			"\n", processors[i].name, processors[i].cpu, capabilities,
 			returned[0], returned[1]);
+		told[processors[i].cpu] = true;
 	}
 
 	if (oscWorked) {
-		atomic_set(&sResult, R5_ACPI_PROCESSOR_OSC);
+		finish_result(R5_ACPI_PROCESSOR_OSC, told, cpuCount);
 		free(processors);
 		return;
 	}
+
+	memset(told, 0, sizeof(told));
 
 	// acpi_early_processor_set_pdc(), only on Intel and Centaur
 	// (arch_has_acpi_pdc())
@@ -407,9 +520,11 @@ negotiate_processors(acpi_module_info* acpi, uint32 capabilities)
 				"0x%08" B_PRIx32 ", %s\n", processors[i].name,
 				processors[i].cpu, capabilities,
 				status == B_OK ? "evaluated" : "not evaluated");
+			if (status == B_OK)
+				told[processors[i].cpu] = true;
 		}
 	}
-	atomic_set(&sResult, R5_ACPI_PROCESSOR_PDC);
+	finish_result(R5_ACPI_PROCESSOR_PDC, told, cpuCount);
 	free(processors);
 }
 
