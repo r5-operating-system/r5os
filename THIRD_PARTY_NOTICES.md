@@ -115,6 +115,12 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 
 Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych) and Michael Spanier. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
 
+### Deep idle, I2C and scheduler fixes from RenkuOS
+
+Location: `distro/kernel/src/system/kernel/cpu.cpp`, `distro/kernel/headers/private/kernel/cpu.h`, the cpuidle modules `x86_cstates.cpp` and `acpi_cpuidle.cpp`, `distro/kernel/src/system/kernel/scheduler/scheduler.cpp`, `locks/lock.cpp`, `thread.cpp`, `distro/kernel/headers/private/kernel/thread_types.h`, `distro/rest/src/add-ons/kernel/busses/i2c/pch/` (`pch_i2c.cpp`, `pch_i2c.h`, `pch_i2c_acpi.cpp`, `pch_i2c_transfer.cpp`) and `distro/rest/src/add-ons/kernel/drivers/nvmm/nvmm_haiku.cpp`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) commits `a432cb2650`, `3fc13fe606`, `72cee9ae21`, `0aed7ba4c7` (keeping the CPUs out of deep idle), `97066a1940` (the P-Unit semaphore), `3b17b584a2` (disabled controllers), `75322b3ca0` and `3478475dfe` (preemption count per thread, rw_lock waiters), copyright Akakor (GitHub `12akakor`). Those lines are in SPDX snippets with that copyright, MIT. The stuck-bus recovery in `pch_i2c_transfer.cpp` follows the idea of `b7f0b646e1` by Alan Shearer, written for R5's own transfer code (R5 snippet).
+
 ### PCI segments
 
 The x86 PCI host files are Haiku's. Copyright 2022 Haiku, Inc., and the earlier authors named in `pci.cpp`. License: MIT. The code that keeps a firmware segment other than segment 0 is copyright 2026 R5OS Contributors. Those snippets are MIT. The Haiku headers stay.
