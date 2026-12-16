@@ -1073,9 +1073,9 @@ LEManager::_ApplyScan(int mode)
 		_Issue(kOpLESetScanEnable, command, sizeof(command));
 	}
 	fScanMode = mode;
-	syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " le %s on",
-		fDevice->GetID(), active ? "scan" : "background scan (a paired device"
-			" is away)");
+	syslog(LOG_INFO, "bluetooth_server: hci%" B_PRId32 " le %s",
+		fDevice->GetID(), active ? "scan on" : "background scan on (a paired "
+			"device is away)");
 }
 
 

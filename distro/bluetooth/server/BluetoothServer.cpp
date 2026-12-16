@@ -1294,11 +1294,13 @@ struct r5_sdp_args {
 	bdaddr_t	address;
 	BString		name;
 	uint8		deviceClass[3];
+	bigtime_t	delay;
 };
 
 
 void
-BluetoothServer::R5DiscoverServices(hci_id hid, ServerRemoteDevice* rd)
+BluetoothServer::R5DiscoverServices(hci_id hid, ServerRemoteDevice* rd,
+	bigtime_t delay)
 {
 	r5_sdp_args* args = new(std::nothrow) r5_sdp_args;
 	if (args == NULL)
@@ -1310,6 +1312,7 @@ BluetoothServer::R5DiscoverServices(hci_id hid, ServerRemoteDevice* rd)
 	// for the 8BitDo M30), and SDP could not tell a headset by its class.
 	args->name = rd->friendly_name;
 	memcpy(args->deviceClass, rd->classOfDevice, sizeof(args->deviceClass));
+	args->delay = delay;
 	thread_id thread = spawn_thread(_SDPThread, "bluetooth sdp",
 		B_NORMAL_PRIORITY, args);
 	if (thread < 0) {
@@ -1325,6 +1328,8 @@ status_t
 BluetoothServer::_SDPThread(void* data)
 {
 	r5_sdp_args* args = (r5_sdp_args*)data;
+	if (args->delay > 0)
+		snooze(args->delay);
 
 	// SDP into a record of its own: the real one may be gone (Forget, an
 	// unpaired device that left) by the time the device answered.
@@ -1364,7 +1369,7 @@ BluetoothServer::_SDPThread(void* data)
 	if (rd != NULL) {
 		rd->sdp_running = false;
 		if (read)
-			rd->services = probe.services;
+			radio->R5SetServices(rd, probe.services);
 		// Encryption came first: it left the profiles to this thread.
 		if (rd->encryption_enabled != 0
 			&& rd->conn_state == RemoteDevice::CONNECTED)

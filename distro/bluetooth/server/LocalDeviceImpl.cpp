@@ -181,6 +181,20 @@ LocalDeviceImpl::SaveRemoteDevices()
 			sizeof(rd->classOfDevice));
 		device.AddData("link key", B_ANY_TYPE, &link_key, sizeof(linkkey_t));
 		device.AddUInt8("link type", rd->link_type);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A paired device keeps its service records, as BlueZ keeps them in
+		// the "ServiceRecords" group of its cache file (src/device.c,
+		// store_sdp_record()). A reconnect uses them instead of a new SDP
+		// query: the DualSense opened its HID channels at once and did not
+		// answer SDP in time, so the second link got no report descriptor
+		// (stick 2, #5549).
+		linkkey_t nullKey = LinkKeyUtils::NullKey();
+		if (!LinkKeyUtils::Compare(&rd->link_key, &nullKey)
+			&& rd->services.HasMessage("service"))
+			device.AddMessage("services", &rd->services);
+		// SPDX-SnippetEnd
 
 		devices.AddMessage("remote", &device);
 	}
@@ -271,11 +285,39 @@ LocalDeviceImpl::LoadRemoteDevices()
 			rd->link_key = LinkKeyUtils::NullKey();
 		// SPDX-SnippetEnd
 		device.FindUInt8("link type", &rd->link_type);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The records SaveRemoteDevices() kept, as BlueZ restores them from
+		// its cache file and marks the services resolved (src/device.c,
+		// load_info()). Only with a link key: without one they are not
+		// kept.
+		linkkey_t nullKey = LinkKeyUtils::NullKey();
+		if (!LinkKeyUtils::Compare(&rd->link_key, &nullKey)
+			&& device.FindMessage("services", &rd->services) != B_OK)
+			rd->services.MakeEmpty();
+		// SPDX-SnippetEnd
 		rd->conn_state = RemoteDevice::DISCONNECTED;
 
 		fRemoteDevicesList.AddItem(rd);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+LocalDeviceImpl::R5SetServices(ServerRemoteDevice* rd,
+	const BMessage& services)
+{
+	rd->services = services;
+	// A paired device keeps them for its next link (SaveRemoteDevices()).
+	linkkey_t nullKey = LinkKeyUtils::NullKey();
+	if (!LinkKeyUtils::Compare(&rd->link_key, &nullKey))
+		SaveRemoteDevices();
+}
+// SPDX-SnippetEnd
 
 
 ServerRemoteDevice*
@@ -3050,6 +3092,7 @@ LocalDeviceImpl::AuthComplete(struct hci_ev_auth_complete* eventData, BMessage* 
 			// authenticated it, and no Simple Pairing Complete follows, so
 			// this is where that pairing ends well (stick 5 said "did not
 			// work" for it).
+			const bool pairedHere = rd->user_pairing;
 			if (rd->user_pairing) {
 				rd->user_pairing = false;
 				r5_pairing_result(true, rd->friendly_name, &rd->pair_reply,
@@ -3058,9 +3101,22 @@ LocalDeviceImpl::AuthComplete(struct hci_ev_auth_complete* eventData, BMessage* 
 			SetConnEncryption(rd->handle, true);
 			// On its own thread: SDP waits for the device, up to seconds
 			// per answer, and held up every HCI event meanwhile.
-			if (!rd->sdp_running) {
+			// Records kept from an earlier link are used as they are, as
+			// BlueZ does once a device's services are resolved
+			// (device_bonding_complete() in src/device.c browses only
+			// when they are not, and the HID profile takes the stored
+			// record: input_device_update_rec() and
+			// input_device_connected() in profiles/input/device.c).
+			// Encryption Change then hands them to the profiles. When the
+			// device started the link, the query waits a second, as
+			// BlueZ's reverse discovery (DISCOVERY_TIMER), so both sides
+			// do not run SDP at once.
+			if (rd->services.HasMessage("service")) {
+				syslog(LOG_INFO, "bluetooth_server: sdp: the records kept "
+					"from the pairing are used");
+			} else if (!rd->sdp_running) {
 				((BluetoothServer*)be_app)->R5DiscoverServices(GetID(),
-					rd);
+					rd, pairedHere ? 0 : 1000000);
 			}
 		}
 		// SPDX-SnippetEnd

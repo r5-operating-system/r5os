@@ -160,6 +160,10 @@ public:
 	// not been answered in time is cancelled (every 5 s, from the server's
 	// pulse).
 	void				R5NamePulse();
+	// SDP ended for a device (BluetoothServer::_SDPThread()): its records,
+	// kept in the saved file while it is paired.
+	void				R5SetServices(ServerRemoteDevice* rd,
+							const BMessage& services);
 private:
 	// Device names (LocalDeviceNames.cpp). A Classic device that sends no
 	// name in its inquiry answer, or connects without a known name, is
