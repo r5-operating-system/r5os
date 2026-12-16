@@ -59,9 +59,20 @@ p6x1e)
 		gpu_compositor\ true gpu_debug\ true gpu_lock_split\ false \
 		gpu_sync_wake_exact\ false gpu_p6_boot\ x1e1 > "$STAGE/intel_extreme"
 	;;
+p6x1f)
+	# #5614 round 6: an X1-only stick that starts at x1f1 (every Intel GPU
+	# switch on, as x1e1, on one processor core: disable_smp below);
+	# boot-next blocks the drivers of x1f2 and x1f3
+	printf 'gpu_debug true\ngpu_p6_boot 1\n' > "$STAGE/radeon_hd"
+	printf '%s\n' intel_ring\ true intel_fence\ true intel_kernel\ true \
+		gpu_render\ true gpu_selftest\ true gpu_present\ true gpu_opengl\ true \
+		intel_power\ true \
+		gpu_compositor\ true gpu_debug\ true gpu_lock_split\ false \
+		gpu_sync_wake_exact\ false gpu_p6_boot\ x1f1 > "$STAGE/intel_extreme"
+	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d or p6x1e)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e or p6x1f)" >&2
 	exit 1
 	;;
 esac
@@ -74,6 +85,11 @@ printf 'syslog_time_stamps true
 syslog_max_size 4M
 syslog_buffer_size 262144
 ' > "$STAGE/kernel"
+# x1f1 starts on one core (Haiku's safe mode switch, read by the boot
+# loader from this file); boot-next takes it out for x1f2
+if [ "${1:-}" = p6x1f ]; then
+	echo 'disable_smp true' >> "$STAGE/kernel"
+fi
 "$BFS" --start-offset 6291456 "$IMG" <<EOT
 mkdir myfs/system/settings/kernel
 mkdir myfs/system/settings/kernel/drivers

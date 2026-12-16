@@ -221,6 +221,16 @@ fi
 #          (r5_cstate_stats true) and the log synced every 1 s. If one
 #          freezes before checks.txt, the next boot-next goes on with the
 #          next one; after x1e3 the stick is done.
+#   X1 x1f1, x1f2, x1f3 (#5614 round 6, planted by "plant-m10-stick.sh
+#          p6x1f"): every Intel GPU switch on, as x1e1. Stick 7 froze with
+#          only C1 too, so these turn off what only the X1 has, one at a
+#          time. x1f1: one processor core (disable_smp true in the kernel
+#          settings); x1f2: the Wi-Fi and Bluetooth drivers blocked
+#          (iaxwifi200, h2generic, bluetooth_hid); x1f3: the Intel speed
+#          driver blocked (intel_pstates, so HWP stays as the firmware left
+#          it). Blocking goes through Login (r5-machine-file --block) into
+#          /boot/system/settings/packages; after x1f3 every driver is on
+#          again. A frozen start goes on with the next one.
 #   X1 x1b the same as x1a with the core switches on, and the compositor's
 #          scanout of #5567 (A1, gpu_compositor_scanout). All X1 starts
 #          also run Godot G5 (the self-test runs VulkanTeapot and GLTeapot).
@@ -257,7 +267,8 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	# straight to the next bisection step instead of re-running it.
 	skip_run=0
 	if { [ "$cur" = x1a ] || [ "$cur" = x1p ] || [ "$cur" = x1d ] \
-			|| [ "$cur" = x1e1 ] || [ "$cur" = x1e2 ] || [ "$cur" = x1e3 ]; } \
+			|| [ "$cur" = x1e1 ] || [ "$cur" = x1e2 ] || [ "$cur" = x1e3 ] \
+			|| [ "$cur" = x1f1 ] || [ "$cur" = x1f2 ] || [ "$cur" = x1f3 ]; } \
 			&& [ ! -f "$home/p6/$cur/checks.txt" ] \
 			&& [ ! -f "$home/p6/$cur/hand-asked" ] \
 			&& { [ -f "$home/p6/$cur/started" ] \
@@ -271,6 +282,12 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			echo "boot-next: start x1e2 did not finish (no checks.txt): it froze with only C1; going on with x1e3 (C-state log)"
 		elif [ "$cur" = x1e3 ]; then
 			echo "boot-next: start x1e3 did not finish (no checks.txt): it froze with the C-state log on; the stick is done"
+		elif [ "$cur" = x1f1 ]; then
+			echo "boot-next: start x1f1 did not finish (no checks.txt): it froze on one core; going on with x1f2 (Wi-Fi and Bluetooth off)"
+		elif [ "$cur" = x1f2 ]; then
+			echo "boot-next: start x1f2 did not finish (no checks.txt): it froze without Wi-Fi and Bluetooth; going on with x1f3 (Intel speed driver off)"
+		elif [ "$cur" = x1f3 ]; then
+			echo "boot-next: start x1f3 did not finish (no checks.txt): it froze without the Intel speed driver; the stick is done"
 		elif [ "$cur" = x1p ]; then
 			echo "boot-next: start x1p did not finish (no checks.txt): advancing to x1c (Bluetooth step moves to x1c)"
 		else
@@ -285,7 +302,8 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	if [ "$1" = p6 ]; then
 		if [ "$p6machine" = x1 ]; then
 			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1c" "$home/p6/x1d" "$home/p6/x1e1" \
-				"$home/p6/x1e2" "$home/p6/x1e3" \
+				"$home/p6/x1e2" "$home/p6/x1e3" "$home/p6/x1f1" "$home/p6/x1f2" \
+				"$home/p6/x1f3" \
 				"$home/p6/x1b"
 		else
 			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" \
@@ -430,6 +448,9 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	x1:x1e1) next=x1e2 ;;
 	x1:x1e2) next=x1e3 ;;
 	x1:x1e3) next=done ;;
+	x1:x1f1) next=x1f2 ;;
+	x1:x1f2) next=x1f3 ;;
+	x1:x1f3) next=done ;;
 	hp:r3|x1:x1b) next=done ;;
 	*)
 		echo "FAIL p6: unknown start '$cur' in $p6file"
@@ -517,7 +538,7 @@ gpu_lock_split false
 gpu_sync_wake_exact false
 gpu_p6_boot x1c" ;;
 	x1d) lines="$x1d" ;;
-	x1e1|x1e2|x1e3) lines="$x1
+	x1e1|x1e2|x1e3|x1f1|x1f2|x1f3) lines="$x1
 gpu_lock_split false
 gpu_sync_wake_exact false
 gpu_p6_boot $next" ;;
@@ -559,14 +580,44 @@ gpu_p6_boot x1b" ;;
 		case $next in
 		x1e2) kextra="r5_max_cstate 1" ;;
 		x1e3) kextra="r5_cstate_stats true" ;;
+		x1f1) kextra="disable_smp true" ;;
 		*) kextra= ;;
 		esac
-		klines=$(grep -v '^r5_max_cstate \|^r5_cstate_stats ' "$kfile" 2> /dev/null)
+		klines=$(grep -v '^r5_max_cstate \|^r5_cstate_stats \|^disable_smp ' \
+			"$kfile" 2> /dev/null)
 		if [ -n "$kextra" ] || [ "$klines" != "$(cat "$kfile" 2> /dev/null)" ]; then
 			printf '%s\n' "$klines" ${kextra:+"$kextra"} \
 				| grep -v '^$' | drv_put "$kfile"
 			if [ -n "$kextra" ] && ! grep -qx "$kextra" "$kfile" 2> /dev/null; then
 				echo "FAIL p6: $kfile does not hold '$kextra' for start $next"
+				exit 1
+			fi
+		fi
+		# #5614 round 6: drivers off per start, through Login into
+		# /boot/system/settings/packages (packagefs hides them from the
+		# next start on). A blocked driver is already hidden, so only a
+		# file that is there is blocked; unblocking works either way.
+		# (both paths can be set for check-pre-stick.py)
+		kaddons=${R5_KERNEL_ADDONS:-/boot/system/add-ons/kernel}
+		pkgsettings=${R5_PACKAGES_SETTINGS:-/boot/system/settings/packages}
+		radios="$kaddons/drivers/bin/iaxwifi200 $kaddons/drivers/bin/h2generic
+			$kaddons/drivers/bin/bluetooth_hid"
+		speed=$kaddons/power/cpufreq/intel_pstates
+		case $next in
+		x1f2) off="$radios"; on="$speed" ;;
+		x1f3) off="$speed"; on="$radios" ;;
+		*) off=; on="$radios $speed" ;;
+		esac
+		if [ -n "$off" ] || grep -qs 'BlockedEntries' "$pkgsettings"; then
+			# one administrator Yes for each list
+			r5-machine-file --unblock $on > /dev/null 2>&1 \
+				|| echo "WARN p6: could not turn every one of $on on again"
+			present=
+			for drv in $off; do
+				[ -e "$drv" ] && present="$present $drv"
+			done
+			if [ -n "$present" ] && ! r5-machine-file --block $present; then
+				echo "FAIL p6: could not turn$present off for start $next"
 				exit 1
 			fi
 		fi
@@ -598,6 +649,9 @@ gpu_p6_boot x1b" ;;
 	x1e1) echo "boot-next: next is p6 start x1e1 (X1, every Intel GPU switch on, C-states as they are)" ;;
 	x1e2) echo "boot-next: next is p6 start x1e2 (X1, every Intel GPU switch on, only C1)" ;;
 	x1e3) echo "boot-next: next is p6 start x1e3 (X1, every Intel GPU switch on, C-state log every 10 s)" ;;
+	x1f1) echo "boot-next: next is p6 start x1f1 (X1, every Intel GPU switch on, one processor core)" ;;
+	x1f2) echo "boot-next: next is p6 start x1f2 (X1, every Intel GPU switch on, Wi-Fi and Bluetooth off)" ;;
+	x1f3) echo "boot-next: next is p6 start x1f3 (X1, every Intel GPU switch on, Intel speed driver off)" ;;
 	x1b) echo "boot-next: next is p6 start x1b (X1, core switches on)" ;;
 	done)
 		if [ "$p6machine" = hp ]; then

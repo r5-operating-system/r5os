@@ -88,6 +88,28 @@ checks() {
 		[ "$n" -gt 0 ] && ok "$n C-state lines" \
 			|| bad "no 'R5 C-states (mwait):' line: the C-state log was off"
 		;;
+	# #5614 round 6: what each X1 start turned off
+	x1f1)
+		if grep -aq 'CPU 1: vendor' "$log"; then
+			bad "a second processor core started: disable_smp was not read"
+		else
+			ok "one processor core"
+		fi
+		;;
+	x1f2)
+		if grep -aq 'iaxwifi200: init_driver\|loaded driver .*/h2generic' "$log"; then
+			bad "the Wi-Fi or Bluetooth driver loaded: it was not blocked"
+		else
+			ok "Wi-Fi and Bluetooth drivers off"
+		fi
+		;;
+	x1f3)
+		if grep -aq 'using Intel P-States' "$log"; then
+			bad "the Intel speed driver started: it was not blocked"
+		else
+			ok "Intel speed driver off"
+		fi
+		;;
 	esac
 	if [ "$boot" = x1c ]; then
 		echo "INFO x1c: gpu_compositor false (bisecting desktop compositor vs Intel ring)"
@@ -222,7 +244,7 @@ checks() {
 			fi
 		fi
 	;;
-	x1a|x1p|x1c|x1b|x1e1|x1e2|x1e3)
+	x1a|x1p|x1c|x1b|x1e1|x1e2|x1e3|x1f1|x1f2|x1f3)
 		# #5578: the three core switches; their effect is in the kernel's
 		# 10 s lines, which the lead compares between x1a and x1b
 		if [ "$boot" = x1b ]; then
@@ -356,7 +378,8 @@ checks() {
 	}
 	if [ "$boot" = x1a ] || [ "$boot" = x1p ] || [ "$boot" = x1c ] \
 			|| [ "$boot" = x1d ] || [ "$boot" = x1e1 ] || [ "$boot" = x1e2 ] \
-			|| [ "$boot" = x1e3 ] || [ "$boot" = x1b ]; then
+			|| [ "$boot" = x1e3 ] || [ "$boot" = x1f1 ] || [ "$boot" = x1f2 ] \
+			|| [ "$boot" = x1f3 ] || [ "$boot" = x1b ]; then
 		touchline '8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz' \
 			"8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz"
 		touchline 'LPSS out of reset' "LPSS out of reset"
@@ -692,7 +715,7 @@ case "$start" in
 		sync
 		# x1e3 (#5614 round 5): every 1 s, for the last C-state line
 		every=2
-		[ "$start" = x1e3 ] && every=1
+		case $start in x1e3|x1f*) every=1 ;; esac
 		( while :; do sleep $every; sync; done ) &
 		syncer=$!
 		;;
