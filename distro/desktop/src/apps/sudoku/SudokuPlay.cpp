@@ -26,6 +26,10 @@ const float kSketchBarHeight = 44;
 const float kSketchCellGap = 3;
 const float kSketchBarSpacing = 5;
 const float kSketchBarMargin = 6;
+// Room at the left and right of the bar for the tiles' shadow, round
+// corners and the blue ring of the picked digit: the board fills the
+// view's width, so a bar as wide as the board was cut off at both ends.
+const float kBarSideRoom = 3;
 	// under the bar, for the tiles' shadow and round corners
 
 
@@ -153,8 +157,8 @@ Frame
 Layout::Bar() const
 {
 	Frame frame;
-	frame.left = fLeft;
-	frame.right = fLeft + fBoardSide;
+	frame.left = fLeft + kBarSideRoom;
+	frame.right = fLeft + fBoardSide - kBarSideRoom;
 	frame.top = fTop + fBoardSide + fBarGap;
 	frame.bottom = frame.top + fBarHeight;
 	return frame;
@@ -165,7 +169,7 @@ Frame
 Layout::DigitTile(uint32_t digit) const
 {
 	Frame bar = Bar();
-	float tile = (fBoardSide - (fSize - 1) * fBarSpacing) / fSize;
+	float tile = (bar.right - bar.left - (fSize - 1) * fBarSpacing) / fSize;
 	uint32_t index = digit >= 1 ? std::min(digit, fSize) - 1 : 0;
 	Frame frame;
 	frame.left = bar.left + index * (tile + fBarSpacing);
