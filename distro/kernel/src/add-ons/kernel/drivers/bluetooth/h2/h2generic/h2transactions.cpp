@@ -612,7 +612,7 @@ acl_tx_state_of(bt_usb_dev* bdev)
 {
 	if (bdev->num < 0 || bdev->num >= MAX_BT_GENERIC_USB_DEVICES)
 		return NULL;
-	return &sACLTx[bdev->num];
+	return sACLTx + bdev->num;
 }
 
 
@@ -699,7 +699,7 @@ acl_tx_halt_cleared(void* cookie, status_t status, void* data,
 	if (index >= MAX_BT_GENERIC_USB_DEVICES)
 		return;
 	MutexLocker locker(sACLTxLock);
-	acl_tx_state* state = &sACLTx[index];
+	acl_tx_state* state = sACLTx + index;
 	state->clearing = false;
 	bt_usb_dev* bdev = state->bdev;
 	if (status == B_CANCELED || bdev == NULL
