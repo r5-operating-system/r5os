@@ -551,6 +551,46 @@ gpu_compositor_scanout true
 gpu_p6_boot x1b" ;;
 	done) lines= ;;
 	esac
+	# #5614 round 6: the drivers come first, so a refused administrator
+	# Yes leaves the settings file at this start and boot-next can be run
+	# again.
+	if [ "$p6machine" = x1 ]; then
+		# #5614 round 6: drivers off per start, through Login into
+		# /boot/system/settings/packages (packagefs hides them from the
+		# next start on). A blocked driver is already hidden, so only a
+		# file that is there is blocked; unblocking works either way.
+		# (both paths can be set for check-pre-stick.py)
+		kaddons=${R5_KERNEL_ADDONS:-/boot/system/add-ons/kernel}
+		pkgsettings=${R5_PACKAGES_SETTINGS:-/boot/system/settings/packages}
+		radios="$kaddons/drivers/bin/iaxwifi200 $kaddons/drivers/bin/h2generic
+			$kaddons/drivers/bin/bluetooth_hid"
+		speed=$kaddons/power/cpufreq/intel_pstates
+		case $next in
+		x1f2) off="$radios"; on="$speed" ;;
+		x1f3) off="$speed"; on="$radios" ;;
+		*) off=; on="$radios $speed" ;;
+		esac
+		if [ -n "$off" ] || grep -qs 'BlockedEntries' "$pkgsettings"; then
+			# one administrator Yes for each list; nothing to turn on while
+			# nothing is blocked
+			if grep -qs 'BlockedEntries' "$pkgsettings"; then
+				r5-machine-file --unblock $on > /dev/null 2>&1 \
+					|| echo "WARN p6: could not turn every driver of the last start on again"
+			fi
+			present=
+			for drv in $off; do
+				if [ -e "$drv" ]; then
+					present="$present $drv"
+				elif ! grep -qs "$(basename "$drv")" "$pkgsettings"; then
+					echo "WARN p6: $drv is neither there nor blocked"
+				fi
+			done
+			if [ -n "$present" ] && ! r5-machine-file --block $present; then
+				echo "FAIL p6: could not turn$present off for start $next"
+				exit 1
+			fi
+		fi
+	fi
 	# r3 is judged by check as M10 boot 3 (its note says 3)
 	if [ "$next" = r3 ]; then
 		mkdir -p "$home/m10"
@@ -590,34 +630,6 @@ gpu_p6_boot x1b" ;;
 				| grep -v '^$' | drv_put "$kfile"
 			if [ -n "$kextra" ] && ! grep -qx "$kextra" "$kfile" 2> /dev/null; then
 				echo "FAIL p6: $kfile does not hold '$kextra' for start $next"
-				exit 1
-			fi
-		fi
-		# #5614 round 6: drivers off per start, through Login into
-		# /boot/system/settings/packages (packagefs hides them from the
-		# next start on). A blocked driver is already hidden, so only a
-		# file that is there is blocked; unblocking works either way.
-		# (both paths can be set for check-pre-stick.py)
-		kaddons=${R5_KERNEL_ADDONS:-/boot/system/add-ons/kernel}
-		pkgsettings=${R5_PACKAGES_SETTINGS:-/boot/system/settings/packages}
-		radios="$kaddons/drivers/bin/iaxwifi200 $kaddons/drivers/bin/h2generic
-			$kaddons/drivers/bin/bluetooth_hid"
-		speed=$kaddons/power/cpufreq/intel_pstates
-		case $next in
-		x1f2) off="$radios"; on="$speed" ;;
-		x1f3) off="$speed"; on="$radios" ;;
-		*) off=; on="$radios $speed" ;;
-		esac
-		if [ -n "$off" ] || grep -qs 'BlockedEntries' "$pkgsettings"; then
-			# one administrator Yes for each list
-			r5-machine-file --unblock $on > /dev/null 2>&1 \
-				|| echo "WARN p6: could not turn every one of $on on again"
-			present=
-			for drv in $off; do
-				[ -e "$drv" ] && present="$present $drv"
-			done
-			if [ -n "$present" ] && ! r5-machine-file --block $present; then
-				echo "FAIL p6: could not turn$present off for start $next"
 				exit 1
 			fi
 		fi

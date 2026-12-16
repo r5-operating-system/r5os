@@ -90,14 +90,15 @@ checks() {
 		;;
 	# #5614 round 6: what each X1 start turned off
 	x1f1)
-		if grep -aq 'CPU 1: vendor' "$log"; then
-			bad "a second processor core started: disable_smp was not read"
-		else
+		if grep -aq 'R5 scheduler topology: 1 CPUs' "$log" \
+				&& ! grep -aq 'CPU 1: vendor' "$log"; then
 			ok "one processor core"
+		else
+			bad "not 'R5 scheduler topology: 1 CPUs': disable_smp was not read"
 		fi
 		;;
 	x1f2)
-		if grep -aq 'iaxwifi200: init_driver\|loaded driver .*/h2generic' "$log"; then
+		if grep -aq 'iaxwifi200: init_driver\|loaded driver .*/h2generic\|loaded driver .*/bluetooth_hid' "$log"; then
 			bad "the Wi-Fi or Bluetooth driver loaded: it was not blocked"
 		else
 			ok "Wi-Fi and Bluetooth drivers off"

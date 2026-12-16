@@ -808,7 +808,8 @@ def check_p6_x1f(commit: str, stage: Path) -> None:
     radios = ["/drivers/bin/iaxwifi200", "/drivers/bin/h2generic",
               "/drivers/bin/bluetooth_hid"]
     speed = ["/power/cpufreq/intel_pstates"]
-    want = {"x1f1": ("gpu_p6_boot x1f2", radios, speed),
+    # x1f1 -> x1f2: nothing is blocked yet, so nothing is turned on
+    want = {"x1f1": ("gpu_p6_boot x1f2", radios, []),
             "x1f2": ("gpu_p6_boot x1f3", speed, radios),
             "x1f3": (None, [], radios + speed)}
     for cur, (intel, off, on) in want.items():
@@ -832,7 +833,9 @@ def check_p6_x1f(commit: str, stage: Path) -> None:
             die(f"p6 {cur} freeze: blocked {blocked}, want {off}")
         if not off and blocked:
             die(f"p6 {cur} freeze: blocked {blocked}, want none")
-        if len(unblocked) != 1 or any(d not in unblocked[0] for d in on):
+        if not on and unblocked:
+            die(f"p6 {cur} freeze: unblocked {unblocked}, want none")
+        if on and (len(unblocked) != 1 or any(d not in unblocked[0] for d in on)):
             die(f"p6 {cur} freeze: unblocked {unblocked}, want {on}")
     print("p6 x1f starts ok")
 
