@@ -476,6 +476,18 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 			if (fConnection != NULL
 				&& l2cap_claim_command_ident(fConnection, ident, this))
 				gSocketModule->release_socket(socket);
+			// If Connection Response already succeeded, tear down the
+			// half-open channel on the remote so it does not block the
+			// next open.
+			if (fConnection != NULL
+				&& fDestinationChannelID != L2CAP_NULL_CID) {
+				uint8 closeIdent = btCoreData->allocate_command_ident(
+					fConnection, NULL);
+				if (closeIdent != L2CAP_NULL_IDENT) {
+					send_l2cap_disconnection_req(fConnection, closeIdent,
+						fDestinationChannelID, fChannelID);
+				}
+			}
 			_MarkClosed();
 		// SPDX-SnippetEnd
 			return status;
@@ -531,24 +543,27 @@ L2capEndpoint::Accept(net_socket** _acceptedSocket)
 	L2capEndpoint* accepted = (L2capEndpoint*)(*_acceptedSocket)->first_protocol;
 	sockaddr_l2cap* peer = (sockaddr_l2cap*)&(*_acceptedSocket)->peer;
 	static const bdaddr_t kNullAddress = {{0, 0, 0, 0, 0, 0}};
-	if (accepted != NULL
-		&& memcmp(&peer->l2cap_bdaddr, &kNullAddress, sizeof(bdaddr_t)) == 0) {
+	if (accepted != NULL) {
 		// Under the accepted endpoint's lock: a lost link clears its
 		// connection under that lock (_HandleLinkLost()) before the
 		// connection is freed. Nothing takes a listening endpoint's lock
 		// while it holds a child's, so this order cannot deadlock.
-		MutexLocker acceptedLocker(accepted->fLock);
-		// The whole address, with its length: accept() copies only
-		// peer.ss_len bytes.
-		if (accepted->fConnection != NULL) {
-			l2cap_set_peer(peer,
-				l2cap_connection_destination(accepted->fConnection),
-				peer->l2cap_psm);
+		uint16 channelID;
+		{
+			MutexLocker acceptedLocker(accepted->fLock);
+			// The whole address, with its length: accept() copies only
+			// peer.ss_len bytes.
+			if (memcmp(&peer->l2cap_bdaddr, &kNullAddress,
+					sizeof(bdaddr_t)) == 0
+				&& accepted->fConnection != NULL) {
+				l2cap_set_peer(peer,
+					l2cap_connection_destination(accepted->fConnection),
+					peer->l2cap_psm);
+			}
+			channelID = accepted->ChannelID();
 		}
-	}
-	if (accepted != NULL) {
 		dprintf("l2cap: accepted PSM %#x local cid %u\n",
-			le16toh(peer->l2cap_psm), accepted->ChannelID());
+			le16toh(peer->l2cap_psm), channelID);
 	}
 	// SPDX-SnippetEnd
 
@@ -846,17 +861,16 @@ L2capEndpoint::_HandleLinkLost()
 	// The channel leaves the table with the link: a zombie at its CID let
 	// any device's Disconnection or Configuration Request reach this
 	// endpoint and answer on a NULL connection (kernel panic).
-	// If this was an incoming child that never reached _MarkEstablished(),
-	// abort it after releasing fLock so it does not leak a backlog slot.
-	bool abortPending = fAcceptSemaphore >= 0
-		&& gSocketModule->has_parent(socket);
-	if (abortPending)
-		fAcceptSemaphore = -1;
+	// If this is an incoming child (pending or already queued for accept),
+	// abort it after releasing fLock so accept() does not hand out a dead
+	// socket or leak a backlog slot, matching TCP.
+	bool abortChild = gSocketModule->has_parent(socket);
+	fAcceptSemaphore = -1;
 	fConnection = NULL;
 	_MarkClosed();
 	fCommandWait.NotifyAll();
 	locker.Unlock();
-	if (abortPending)
+	if (abortChild)
 		gSocketModule->set_aborted(socket);
 }
 // SPDX-SnippetEnd
@@ -1205,7 +1219,7 @@ L2capEndpoint::_MarkEstablished()
 	fState = OPEN;
 	fCommandWait.NotifyAll();
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	uint16 psm = 0;
 	if (socket != NULL)

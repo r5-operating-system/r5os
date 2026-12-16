@@ -535,7 +535,11 @@ HIDHost::_Connect(Session* session)
 		struct timeval timeout;
 		timeout.tv_sec = 5;
 		timeout.tv_usec = 0;
-		setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+		if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout,
+				sizeof(timeout)) < 0) {
+			syslog(LOG_WARNING, "bluetooth_hid: cannot set connect timeout "
+				"on PSM %#x: %s", psms[i], strerror(errno));
+		}
 		struct sockaddr_l2cap remote;
 		memset(&remote, 0, sizeof(remote));
 		remote.l2cap_len = sizeof(remote);
@@ -548,6 +552,14 @@ HIDHost::_Connect(Session* session)
 				psms[i], strerror(errno));
 			close(fd);
 			break;
+		}
+		// Clear the connect-only timeout so later send() calls wait normally.
+		timeout.tv_sec = 0;
+		timeout.tv_usec = 0;
+		if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout,
+				sizeof(timeout)) < 0) {
+			syslog(LOG_WARNING, "bluetooth_hid: cannot clear connect timeout "
+				"on PSM %#x: %s", psms[i], strerror(errno));
 		}
 
 		BAutolock locker(fLock);
