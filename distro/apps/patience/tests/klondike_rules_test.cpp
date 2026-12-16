@@ -456,21 +456,6 @@ test_best_and_hint()
 }
 
 
-static void
-test_time()
-{
-	char text[32];
-	format_time(0, text, sizeof(text));
-	CHECK(strcmp(text, "0:00") == 0);
-	format_time(245, text, sizeof(text));
-	CHECK(strcmp(text, "4:05") == 0);
-	format_time(3723, text, sizeof(text));
-	CHECK(strcmp(text, "1:02:03") == 0);
-	format_time(-5, text, sizeof(text));
-	CHECK(strcmp(text, "0:00") == 0);
-}
-
-
 int
 main()
 {
@@ -480,7 +465,6 @@ main()
 	test_win();
 	test_undo();
 	test_best_and_hint();
-	test_time();
 	if (sFailures != 0) {
 		fprintf(stderr, "klondike_rules_test: %d failed\n", sFailures);
 		return 1;

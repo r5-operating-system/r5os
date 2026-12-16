@@ -204,10 +204,6 @@ private:
 // with its own generator, the same on every machine.
 void					shuffle_deck(uint32_t seed, int8_t deck[kCardCount]);
 
-// "4:05", "1:02:03": a time in seconds as the clock shows it.
-void					format_time(int64_t seconds, char* text,
-							size_t size);
-
 
 }	// namespace Klondike
 

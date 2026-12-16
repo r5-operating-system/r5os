@@ -35,20 +35,27 @@ struct BHighScoreList::Data {
 	status_t			status;
 	high_score_order	order;
 
-	// Whether `score` belongs above `other`.
-	bool Beats(int64 score, int64 other) const
+	// Whether `score` belongs above `other`. With
+	// B_HIGH_SCORE_FASTEST_FEWEST and `useDetail`, an equal score goes
+	// above when its detail is lower (fewer moves).
+	bool Beats(int64 score, int64 detail, int64 other, int64 otherDetail,
+		bool useDetail) const
 	{
-		return order == B_HIGH_SCORE_LOWER_FIRST ? score < other
-			: score > other;
+		if (order == B_HIGH_SCORE_HIGHER_FIRST)
+			return score > other;
+		if (score != other || order != B_HIGH_SCORE_FASTEST_FEWEST
+			|| !useDetail)
+			return score < other;
+		return detail < otherDetail;
 	}
 
-	// Sorts the rows; an older row keeps its place among equal scores.
+	// Sorts the rows; an older row keeps its place among equal ones.
 	void Sort()
 	{
 		for (int32 i = 1; i < count; i++) {
 			int32 at = i;
-			while (at > 0 && Beats(entries[at].score,
-					entries[at - 1].score)) {
+			while (at > 0 && Beats(entries[at].score, entries[at].detail,
+					entries[at - 1].score, entries[at - 1].detail, true)) {
 				high_score_entry swap = entries[at - 1];
 				entries[at - 1] = entries[at];
 				entries[at] = swap;
@@ -223,11 +230,26 @@ BHighScoreList::GetEntry(int32 index, high_score_entry* entry) const
 int32
 BHighScoreList::PlaceFor(int64 score) const
 {
+	return _PlaceFor(score, 0, false);
+}
+
+
+int32
+BHighScoreList::PlaceFor(int64 score, int64 detail) const
+{
+	return _PlaceFor(score, detail, true);
+}
+
+
+int32
+BHighScoreList::_PlaceFor(int64 score, int64 detail, bool useDetail) const
+{
 	if (fData == NULL || score <= 0)
 		return -1;
-	// After the scores that are as good: an older row keeps its place.
+	// After the rows that are as good: an older row keeps its place.
 	for (int32 i = 0; i < fData->count; i++) {
-		if (fData->Beats(score, fData->entries[i].score))
+		if (fData->Beats(score, detail, fData->entries[i].score,
+				fData->entries[i].detail, useDetail))
 			return i;
 	}
 	return fData->count < B_HIGH_SCORE_COUNT ? fData->count : -1;
@@ -237,7 +259,7 @@ BHighScoreList::PlaceFor(int64 score) const
 int32
 BHighScoreList::Add(const char* name, int64 score, int64 detail)
 {
-	int32 place = PlaceFor(score);
+	int32 place = _PlaceFor(score, detail, true);
 	if (place < 0)
 		return -1;
 	int32 last = fData->count < B_HIGH_SCORE_COUNT

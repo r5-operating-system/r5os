@@ -23,7 +23,6 @@
 
 
 using BGameKit::BPixelFont;
-using BGameKit::party_piece;
 using namespace GlassTiles;
 
 
@@ -298,17 +297,8 @@ BoardScene::StartParty(int32 x, int32 y, int32 value, bigtime_t now)
 	float boardSide = std::min(fWidth, fHeight);
 	BRect board(_CellLeft(0) - _Gap(), _CellTop(0) - _Gap(),
 		_CellLeft(0) - _Gap() + boardSide, _CellTop(0) - _Gap() + boardSide);
-	fPartyEffect.MakeEmpty();
-	fPartyEffect.SetSeed((uint32)now | 1);
-	float speed = boardSide * 0.5f;
-	fPartyEffect.AddBurst(hero, 90, 120000, speed);
-	fPartyEffect.AddBurst(BPoint(board.left + board.Width() * 0.25f,
-		board.top + board.Height() * 0.3f), 60, 650000, speed * 0.8f);
-	fPartyEffect.AddBurst(BPoint(board.left + board.Width() * 0.75f,
-		board.top + board.Height() * 0.35f), 60, 950000, speed * 0.8f);
-	fPartyEffect.AddConfetti(BRect(0, 0, fWidth, fHeight), 70, 500000,
-		1200000);
-	fPartyEffect.Start(now);
+	start_party(fPartyEffect, hero, board, BRect(0, 0, fWidth, fHeight),
+		now);
 }
 
 
@@ -596,18 +586,7 @@ BoardScene::_BuildAll(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 				boardSide * 0.25f));
 		}
 
-		int32 count = fPartyEffect.GetPieces(now, NULL, 0);
-		std::vector<party_piece> pieces(count);
-		count = std::min(count,
-			fPartyEffect.GetPieces(now, pieces.data(), count));
-		for (int32 i = 0; i < count; i++) {
-			const party_piece& piece = pieces[i];
-			Quad quad = make_quad(kQuadFill, centered(piece.center.x,
-				piece.center.y, piece.size, piece.size), piece.color,
-				piece.color.alpha / 255.0f);
-			quad.shape[2] = piece.angle * M_PI / 180;
-			quads.push_back(quad);
-		}
+		add_party(quads, fPartyEffect, now);
 
 		t = progress(now, fPartyStart + 250000, 2400000);
 		if (now >= fPartyStart + 250000 && t < 1) {

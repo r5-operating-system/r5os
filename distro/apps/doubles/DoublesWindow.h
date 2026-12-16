@@ -51,6 +51,7 @@ private:
 			void				_UpdateButtons();
 			BGameKit::BHighScoreList* _List(int32 size) const;
 			bool				_MakesList() const;
+			void				_ListScoreQuietly();
 
 			bool				_LoadSettings();
 				// true when a saved window place was used

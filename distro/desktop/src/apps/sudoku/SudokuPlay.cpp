@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <math.h>
-#include <stdio.h>
 
 
 namespace SudokuPlay {
@@ -323,18 +322,6 @@ hint_square(const uint32_t* values, const uint32_t* solution,
 			return (int32_t)i;
 	}
 	return -1;
-}
-
-
-void
-format_time(int64_t seconds, char separator, char* buffer, size_t size)
-{
-	if (buffer == NULL || size == 0)
-		return;
-	if (seconds < 0)
-		seconds = 0;
-	snprintf(buffer, size, "%lld%c%02d", (long long)(seconds / 60),
-		separator, (int)(seconds % 60));
 }
 
 

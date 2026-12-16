@@ -13,16 +13,10 @@
 #include <Application.h>
 #include <CardLayout.h>
 #include <Catalog.h>
-#include <DataIO.h>
-#include <Deskbar.h>
-#include <File.h>
-#include <FindDirectory.h>
 #include <LayoutBuilder.h>
 #include <MenuItem.h>
 #include <MessageRunner.h>
-#include <Path.h>
 #include <PopUpMenu.h>
-#include <Screen.h>
 
 #include <GameController.h>
 #include <HighScoreList.h>
@@ -37,6 +31,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "BestTimesCard.h"
+#include "GameSettings.h"
 #include "ScoreView.h"
 
 
@@ -75,9 +71,11 @@ enum {
 
 const char* kSettingsName = "Patience";
 	// ~/config/settings/Patience, shared with BHighScoreList
+const char* const kOwnedSettings[] = { "window frame", "draw count",
+	"game moves", "game passes", "game pile sizes", "game cards",
+	"game started", "game hinted", "game time" };
+	// Patience's own fields in it
 
-const bigtime_t kClockTick = 250000;
-const bigtime_t kFadeLength = 190000;
 const bigtime_t kSaveDelay = 1000000;
 const bigtime_t kReportDelay = 500000;
 
@@ -135,22 +133,20 @@ PatienceWindow::PatienceWindow()
 	fWon(false),
 	fHinted(false),
 	fListed(false),
-	fBestTimesShown(false),
 	fNewGameAfterList(false),
 	fClosing(false),
 	fActive(false),
 	fMinimized(false),
 	fNewTime(0),
-	fElapsed(0),
-	fRunningSince(0),
-	fClockRunner(NULL),
-	fDelayRunner(NULL),
+	fBestTimes(NULL),
 	fSaveRunner(NULL)
 {
+	fClock.SetTarget(BMessenger(this), kMsgClockTick);
 	for (int32 i = 0; i < 2; i++) {
 		fLists[i] = new BHighScoreList(kSettingsName,
 			draw_variant(i == 0 ? 1 : 3));
-		fLists[i]->SetOrder(BGameKit::B_HIGH_SCORE_LOWER_FIRST);
+		// The fastest first; of two equal times, fewer moves first.
+		fLists[i]->SetOrder(BGameKit::B_HIGH_SCORE_FASTEST_FEWEST);
 	}
 	fGame.Deal((uint32)(system_time() ^ real_time_clock_usecs()), 1);
 
@@ -180,6 +176,8 @@ PatienceWindow::PatienceWindow()
 	fCards->AddView(fTable);
 	fCards->AddView(fBestTimesView);
 	fCards->SetVisibleItem((int32)0);
+	fBestTimes = new BestTimesCard(fCards, fBestTimesView, BMessenger(this),
+		kMsgBestTimesFaded);
 
 	// The glyph row under the table: no words, a tooltip with the name
 	// and the key (docs/design/PATIENCE.md, "Look").
@@ -237,19 +235,12 @@ PatienceWindow::PatienceWindow()
 
 	// The room for the window: the screen without a Deskbar across its
 	// top or bottom, less the tab and the border.
-	BRect usable = _UsableFrame();
-	BRect frame = Frame();
-	BRect decorator = DecoratorFrame();
-	float extraWidth = 0;
-	float extraHeight = 0;
-	if (decorator.IsValid() && decorator.Contains(frame)) {
-		extraWidth = decorator.Width() - frame.Width();
-		extraHeight = decorator.Height() - frame.Height();
-	}
-	float maxWidth = usable.Width() - extraWidth;
-	float maxHeight = usable.Height() - extraHeight;
+	BSize maxSize;
+	BRect usable = game_window_room(this, maxSize);
+	float maxWidth = maxSize.width;
+	float maxHeight = maxSize.height;
 
-	if (!placed || frame.Width() < 400) {
+	if (!placed || Frame().Width() < 400) {
 		// First start, or a frame too small to play in: the size for
 		// cards 104 wide at 12 points, counted here from the table's own
 		// geometry and the rows around it. Neither ResizeToPreferred() nor
@@ -267,11 +258,7 @@ PatienceWindow::PatienceWindow()
 	} else {
 		// The size the person chose, smaller only when the screen became
 		// smaller; back on the screen, tab and border included.
-		if (frame.Width() > maxWidth || frame.Height() > maxHeight) {
-			ResizeTo(std::min(frame.Width(), maxWidth),
-				std::min(frame.Height(), maxHeight));
-		}
-		MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
+		keep_game_window_on_screen(this);
 	}
 	fTable->MakeFocus(true);
 }
@@ -299,29 +286,10 @@ PatienceWindow::_FirstSize()
 }
 
 
-BRect
-PatienceWindow::_UsableFrame()
-{
-	BRect usable = BScreen(this).Frame();
-	// A Deskbar across the top or the bottom takes that strip; one in a
-	// corner leaves the width to the window.
-	BDeskbar deskbar;
-	BRect bar = deskbar.Frame();
-	if (bar.IsValid() && bar.Width() >= usable.Width() * 0.9f) {
-		if (deskbar.Location() == B_DESKBAR_TOP)
-			usable.top = std::max(usable.top, bar.bottom + 1);
-		else if (deskbar.Location() == B_DESKBAR_BOTTOM)
-			usable.bottom = std::min(usable.bottom, bar.top - 1);
-	}
-	return usable;
-}
-
-
 PatienceWindow::~PatienceWindow()
 {
-	delete fClockRunner;
-	delete fDelayRunner;
 	delete fSaveRunner;
+	delete fBestTimes;
 	fController.Close();
 	delete fLists[0];
 	delete fLists[1];
@@ -365,12 +333,8 @@ PatienceWindow::QuitRequested()
 			fBestTimesView->FinishNameEntry();
 		delete fSaveRunner;
 		fSaveRunner = NULL;
-		// A game won while the cards still fly reaches the list now, with
-		// the name of the last entry.
-		if (fWon && !fListed && !fHinted) {
-			char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
-			_ListWin(name, sizeof(name));
-		}
+		// A game won while the cards still fly reaches the list now.
+		_ListWinQuietly();
 		_UpdateClock();
 		_SaveSettings();
 		fController.StopRumble();
@@ -411,7 +375,7 @@ PatienceWindow::Minimize(bool minimize)
 void
 PatienceWindow::TableTurnStock()
 {
-	if (fWon || fBestTimesShown)
+	if (fWon || fBestTimes->IsShown())
 		return;
 	// Lifted cards go back first: the game changes under them.
 	fTable->CancelPick();
@@ -424,7 +388,7 @@ PatienceWindow::TableTurnStock()
 void
 PatienceWindow::TableMove(Pile from, int32 index, Pile to)
 {
-	if (fWon || fBestTimesShown || !fGame.Move(from, index, to))
+	if (fWon || fBestTimes->IsShown() || !fGame.Move(from, index, to))
 		return;
 	if (to.kind == kPileFoundation)
 		_Rumble(BGameKit::B_RUMBLE_TICK, 0.5f);
@@ -452,13 +416,13 @@ PatienceWindow::TableWaveDone()
 	// The pixel list after the wave and the firework. A game won with a
 	// hint, or one that was already listed, does not get a new row. A
 	// message that was on its way when a new game was dealt is late.
-	if (!fWon || fBestTimesShown)
+	if (!fWon || fBestTimes->IsShown())
 		return;
 	BHighScoreList* list = _List();
 	bool entry = false;
 	if (list != NULL && !fHinted && !fListed) {
 		list->Load();
-		entry = list->PlaceFor(fNewTime) >= 0;
+		entry = list->PlaceFor(fNewTime, fGame.Moves()) >= 0;
 	}
 	fNewGameAfterList = true;
 	_ShowBestTimes(entry);
@@ -471,11 +435,11 @@ PatienceWindow::TableWaveDone()
 void
 PatienceWindow::_NewGame()
 {
-	delete fDelayRunner;
-	fDelayRunner = NULL;
+	// A game won while the cards still fly (a new game before its list)
+	// still gets its place.
+	_ListWinQuietly();
 	fNewGameAfterList = false;
-	if (fBestTimesShown)
-		_CloseBestTimes();
+	_CloseBestTimes();
 	fTable->CancelPick();
 	fTable->StopWave();
 	fGame.Deal((uint32)(system_time() ^ real_time_clock_usecs()),
@@ -484,8 +448,7 @@ PatienceWindow::_NewGame()
 	fWon = false;
 	fHinted = false;
 	fListed = false;
-	fElapsed = 0;
-	fRunningSince = 0;
+	fClock.Reset();
 	fTable->Sync(false);
 	fTable->MakeFocus(true);
 	_UpdateClock();
@@ -512,7 +475,7 @@ PatienceWindow::_Undo()
 {
 	// Not after the game is won: it may already be on the list, and the
 	// same game must not get there twice.
-	if (fWon || fBestTimesShown)
+	if (fWon || fBestTimes->IsShown())
 		return;
 	fTable->CancelPick();
 	if (!fGame.Undo())
@@ -527,7 +490,7 @@ PatienceWindow::_Undo()
 void
 PatienceWindow::_Redo()
 {
-	if (fWon || fBestTimesShown)
+	if (fWon || fBestTimes->IsShown())
 		return;
 	fTable->CancelPick();
 	if (!fGame.Redo())
@@ -539,7 +502,7 @@ PatienceWindow::_Redo()
 void
 PatienceWindow::_Hint()
 {
-	if (fWon || fBestTimesShown)
+	if (fWon || fBestTimes->IsShown())
 		return;
 	Pile from;
 	int32 index;
@@ -576,7 +539,7 @@ PatienceWindow::_Won()
 {
 	fWon = true;
 	_UpdateClock();
-	fNewTime = std::max((int64)1, (int64)(_Elapsed() / 1000000));
+	fNewTime = std::max((int64)1, (int64)(fClock.Elapsed() / 1000000));
 	_UpdateButtons();
 	fTable->StartWave();
 	if (fActive) {
@@ -622,6 +585,9 @@ PatienceWindow::_AskDrawCount(int32 count)
 void
 PatienceWindow::_SetDrawCount(int32 count)
 {
+	// Before the mode changes: a win during the wave goes on the list of
+	// the mode it was played in.
+	_ListWinQuietly();
 	fGame.SetDrawCount(count);
 	_NewGame();
 }
@@ -640,18 +606,14 @@ PatienceWindow::_List() const
 void
 PatienceWindow::_ShowBestTimes(bool newEntry)
 {
-	if (fBestTimesShown)
+	if (fBestTimes->IsShown())
 		return;
-	BHighScoreList* list = _List();
-	fBestTimesShown = true;
-	_UpdateClock();
-	list->Load();
-	fBestTimesView->SetList(list);
-	fBestTimesView->SetTitle(fGame.DrawCount() == 3
+	fBestTimes->Show(_List(), fGame.DrawCount() == 3
 		? B_TRANSLATE_COMMENT("BEST TIMES DRAW THREE",
 			"In capitals A to Z only")
 		: B_TRANSLATE_COMMENT("BEST TIMES DRAW ONE",
 			"In capitals A to Z only"));
+	_UpdateClock();
 
 	if (newEntry && !fListed) {
 		char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
@@ -663,10 +625,6 @@ PatienceWindow::_ShowBestTimes(bool newEntry)
 	// As in Doubles: the table fades out, then the pixels stand on the
 	// window's glass in its place.
 	fTable->FadeTable(true);
-	delete fDelayRunner;
-	BMessage faded(kMsgBestTimesFaded);
-	fDelayRunner = new BMessageRunner(BMessenger(this), &faded, kFadeLength,
-		1);
 }
 
 
@@ -674,27 +632,32 @@ int32
 PatienceWindow::_ListWin(char* name, size_t size)
 {
 	// The won game on the list, once, with the name of the last entry.
-	BHighScoreList* list = _List();
-	if (list == NULL || fListed || fHinted || !fWon)
+	if (fListed || fHinted || !fWon)
 		return -1;
 	fListed = true;
-	list->Load();
-	BHighScoreList::GetDefaultName(name, size);
-	int32 index = list->Add(name, fNewTime, fGame.Moves());
+	int32 index = BestTimesCard::ListWin(_List(), fNewTime, fGame.Moves(),
+		name, size);
 	_SaveSettings();
 	return index;
 }
 
 
 void
+PatienceWindow::_ListWinQuietly()
+{
+	// Without the list on the screen, with the name of the last entry,
+	// saved at once: Add() alone keeps it only until Patience ends.
+	char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
+	if (_ListWin(name, sizeof(name)) >= 0)
+		_List()->Save();
+}
+
+
+void
 PatienceWindow::_CloseBestTimes()
 {
-	if (!fBestTimesShown)
+	if (!fBestTimes->Close())
 		return;
-	if (fBestTimesView->IsEnteringName())
-		fBestTimesView->FinishNameEntry();
-	fBestTimesShown = false;
-	fCards->SetVisibleItem((int32)0);
 	fTable->FadeTable(false);
 	fTable->MakeFocus(true);
 	if (fNewGameAfterList) {
@@ -716,58 +679,20 @@ PatienceWindow::_ClockShouldRun() const
 	// It starts with the first move and stops while the window is in the
 	// background or minimized, while the best times are shown, and when
 	// the game is won.
-	return fStarted && !fWon && fActive && !fMinimized && !fBestTimesShown
-		&& !fClosing;
-}
-
-
-bigtime_t
-PatienceWindow::_Elapsed() const
-{
-	if (fRunningSince == 0)
-		return fElapsed;
-	return fElapsed + system_time() - fRunningSince;
+	return fStarted && !fWon && fActive && !fMinimized
+		&& !fBestTimes->IsShown() && !fClosing;
 }
 
 
 void
 PatienceWindow::_UpdateClock()
 {
-	bool run = _ClockShouldRun();
-	if (run && fRunningSince == 0) {
-		fRunningSince = system_time();
-		delete fClockRunner;
-		BMessage tick(kMsgClockTick);
-		fClockRunner = new BMessageRunner(BMessenger(this), &tick,
-			kClockTick);
-	} else if (!run && fRunningSince != 0) {
-		fElapsed += system_time() - fRunningSince;
-		fRunningSince = 0;
-		delete fClockRunner;
-		fClockRunner = NULL;
-	}
-
+	fClock.Run(_ClockShouldRun());
 	// The time at the top right; under it the best time of this mode
 	// behind the crown, and the moves behind a small card (docs/design/
 	// PATIENCE.md, choice 5).
-	char time[32];
-	format_time(_Elapsed() / 1000000, time, sizeof(time));
-	char best[32];
-	strlcpy(best, "-", sizeof(best));
-	BHighScoreList* list = _List();
-	BGameKit::high_score_entry entry;
-	if (list != NULL && list->GetEntry(0, &entry) == B_OK)
-		format_time(entry.score, best, sizeof(best));
-	BString moves;
-	moves << fGame.Moves();
-
-	BString label(B_TRANSLATE("Time %time%, best time %best%, "
-		"%moves% moves"));
-	label.ReplaceFirst("%time%", time);
-	label.ReplaceFirst("%best%", best);
-	label.ReplaceFirst("%moves%", moves.String());
-	fScoreView->SetTexts(time, best, label.String());
-	fScoreView->SetExtra(moves.String());
+	show_game_clock(fScoreView, fClock.Elapsed(), _List(), fGame.Moves(),
+		B_TRANSLATE("Time %time%, best time %best%, %moves% moves"));
 }
 
 
@@ -823,13 +748,8 @@ PatienceWindow::_ShowMoreMenu()
 bool
 PatienceWindow::_LoadSettings()
 {
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
-		|| path.Append(kSettingsName) != B_OK)
-		return false;
-	BFile file(path.Path(), B_READ_ONLY);
 	BMessage settings;
-	if (file.InitCheck() != B_OK || settings.Unflatten(&file) != B_OK)
+	if (load_game_settings(kSettingsName, settings) != B_OK)
 		return false;
 
 	BRect frame;
@@ -876,7 +796,7 @@ PatienceWindow::_LoadSettings()
 	if (complete && fGame.Restore(state, drawCount) && !fGame.IsWon()) {
 		fStarted = settings.GetBool("game started", state.moves > 0);
 		fHinted = settings.GetBool("game hinted", false);
-		fElapsed = std::max((int64)0, settings.GetInt64("game time", 0));
+		fClock.Reset(settings.GetInt64("game time", 0));
 	} else
 		fGame.Deal((uint32)(system_time() ^ real_time_clock_usecs()),
 			drawCount);
@@ -887,24 +807,7 @@ PatienceWindow::_LoadSettings()
 void
 PatienceWindow::_SaveSettings()
 {
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path, true) != B_OK
-		|| path.Append(kSettingsName) != B_OK)
-		return;
-
-	// The best times live in the same file: keep their fields.
 	BMessage settings;
-	{
-		BFile file(path.Path(), B_READ_ONLY);
-		if (file.InitCheck() == B_OK)
-			settings.Unflatten(&file);
-	}
-	const char* names[] = { "window frame", "draw count", "game moves",
-		"game passes", "game pile sizes", "game cards", "game started",
-		"game hinted", "game time" };
-	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
-		settings.RemoveName(names[i]);
-
 	settings.AddRect("window frame", Frame());
 	settings.AddInt32("draw count", fGame.DrawCount());
 	if (!fWon) {
@@ -921,14 +824,11 @@ PatienceWindow::_SaveSettings()
 		}
 		settings.AddBool("game started", fStarted);
 		settings.AddBool("game hinted", fHinted);
-		settings.AddInt64("game time", _Elapsed());
+		settings.AddInt64("game time", fClock.Elapsed());
 	}
-
-	// A new file beside it, renamed over it (libr5ui), so a crash never
-	// leaves half a file.
-	BMallocIO data;
-	if (settings.Flatten(&data) == B_OK)
-		r5_replace_file(path.Path(), data.Buffer(), data.BufferLength());
+	// The best times in the same file stay.
+	save_game_settings(kSettingsName, settings, kOwnedSettings,
+		sizeof(kOwnedSettings) / sizeof(kOwnedSettings[0]));
 }
 
 
@@ -971,24 +871,26 @@ PatienceWindow::_PollController()
 		return;
 
 	int32 direction = -1;
-	if (stick == kStickLeft
-		|| (pressed & (1u << B_CONTROLLER_BUTTON_DPAD_LEFT)) != 0)
-		direction = TableView::kLeft;
-	else if (stick == kStickRight
-		|| (pressed & (1u << B_CONTROLLER_BUTTON_DPAD_RIGHT)) != 0)
-		direction = TableView::kRight;
-	else if (stick == kStickUp
-		|| (pressed & (1u << B_CONTROLLER_BUTTON_DPAD_UP)) != 0)
-		direction = TableView::kUp;
-	else if (stick == kStickDown
-		|| (pressed & (1u << B_CONTROLLER_BUTTON_DPAD_DOWN)) != 0)
-		direction = TableView::kDown;
+	switch (ControllerInput::Direction(pressed, stick)) {
+		case kStickLeft:
+			direction = TableView::kLeft;
+			break;
+		case kStickRight:
+			direction = TableView::kRight;
+			break;
+		case kStickUp:
+			direction = TableView::kUp;
+			break;
+		case kStickDown:
+			direction = TableView::kDown;
+			break;
+	}
 	bool buttonA = (pressed & (1u << B_CONTROLLER_BUTTON_A)) != 0;
 	bool buttonB = (pressed & (1u << B_CONTROLLER_BUTTON_B)) != 0;
 	bool buttonX = (pressed & (1u << B_CONTROLLER_BUTTON_X)) != 0;
 	bool buttonY = (pressed & (1u << B_CONTROLLER_BUTTON_Y)) != 0;
 
-	if (fBestTimesShown) {
+	if (fBestTimes->IsShown()) {
 		if (fBestTimesView->IsEnteringName())
 			return;
 		if (buttonA)
@@ -1059,7 +961,7 @@ PatienceWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case kMsgBestTimes:
-			if (fBestTimesShown) {
+			if (fBestTimes->IsShown()) {
 				if (!fBestTimesView->IsEnteringName())
 					_CloseBestTimes();
 			} else if (!fTable->IsWaving())
@@ -1069,12 +971,7 @@ PatienceWindow::MessageReceived(BMessage* message)
 			_ShowMoreMenu();
 			break;
 		case kMsgBestTimesFaded:
-			delete fDelayRunner;
-			fDelayRunner = NULL;
-			if (fBestTimesShown) {
-				fCards->SetVisibleItem((int32)1);
-				fBestTimesView->MakeFocus(true);
-			}
+			fBestTimes->Faded();
 			break;
 		case kMsgClockTick:
 			_UpdateClock();

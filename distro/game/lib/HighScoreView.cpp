@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "GameTime.h"
 #include "HighScoreList.h"
 #include "PixelFont.h"
 
@@ -78,10 +79,10 @@ format_detail(high_score_detail detail, int64 value)
 	if (detail == B_HIGH_SCORE_DETAIL_NUMBER)
 		text << value;
 	else if (detail == B_HIGH_SCORE_DETAIL_TIME) {
-		if (value < 0)
-			value = 0;
-		text.SetToFormat("%" B_PRId64 ":%02d", value / 60,
-			(int)(value % 60));
+		// The same text as the game's clock (<GameTime.h>).
+		char time[32];
+		format_game_time(value, time, sizeof(time));
+		text = time;
 	}
 	return text;
 }

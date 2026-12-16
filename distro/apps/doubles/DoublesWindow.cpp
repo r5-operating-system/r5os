@@ -262,6 +262,9 @@ DoublesWindow::QuitRequested()
 			fHighScoreView->CancelNameEntry();
 		delete fSaveRunner;
 		fSaveRunner = NULL;
+		// A game that ended just before: the score goes on the list
+		// anyway.
+		_ListScoreQuietly();
 		_SaveSettings();
 		fController.StopRumble();
 	}
@@ -298,6 +301,9 @@ DoublesWindow::Minimize(bool minimize)
 void
 DoublesWindow::_NewGame(int32 size)
 {
+	// A game that ended just before (a new game during the pause before
+	// its list) still gets its place.
+	_ListScoreQuietly();
 	delete fDelayRunner;
 	fDelayRunner = NULL;
 	fNewGameAfterList = false;
@@ -444,6 +450,10 @@ DoublesWindow::_ShowHighScores(bool newEntry)
 {
 	if (fHighScoresShown)
 		return;
+	// The cup pressed during the pause before an ended game's list: this
+	// is that list, with its new row.
+	if (fOver && _MakesList())
+		newEntry = true;
 	fHighScoresShown = true;
 	BHighScoreList* list = _List(fBoard.Size());
 	list->Load();
@@ -491,6 +501,22 @@ DoublesWindow::_CloseHighScores()
 	}
 	if (fOver)
 		fBoardView->ShowCard(kCardLost);
+}
+
+
+void
+DoublesWindow::_ListScoreQuietly()
+{
+	// Without the list on the screen: saved at once.
+	if (!fOver || !_MakesList())
+		return;
+	fScoreListed = true;
+	BHighScoreList* list = _List(fBoard.Size());
+	list->Load();
+	char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
+	BHighScoreList::GetDefaultName(name, sizeof(name));
+	if (list->Add(name, fBoard.Score(), fBoard.HighestTile()) >= 0)
+		list->Save();
 }
 
 
@@ -724,15 +750,8 @@ DoublesWindow::_PollController()
 	if (!fController.Poll(pressed, stickPushed))
 		return;
 
-	int32 direction = stickPushed;
-	if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_LEFT)) != 0)
-		direction = kDirectionLeft;
-	else if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_RIGHT)) != 0)
-		direction = kDirectionRight;
-	else if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_UP)) != 0)
-		direction = kDirectionUp;
-	else if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_DOWN)) != 0)
-		direction = kDirectionDown;
+	// kStickLeft ... are in the order of Doubles' directions.
+	int32 direction = ControllerInput::Direction(pressed, stickPushed);
 	bool buttonA = (pressed & (1u << B_CONTROLLER_BUTTON_A)) != 0;
 	bool buttonB = (pressed & (1u << B_CONTROLLER_BUTTON_B)) != 0;
 

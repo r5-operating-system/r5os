@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Doubles, the sliding number game (docs/design/DOUBLES.md), and Patience,
-the card game that builds Doubles' shared pieces (docs/design/
-PATIENCE.md). Idempotent copy of distro/apps/doubles and distro/apps/
-patience into the Haiku tree, their Jam SubIncludes, and their lines in
-the regular image's app list. The Games folder of the Deskbar menu is in
+"""Doubles, the sliding number game (docs/design/DOUBLES.md), and Patience
+and Memory, the games that build Doubles' shared pieces (docs/design/
+PATIENCE.md, docs/design/PAIRS.md). Idempotent copy of distro/apps/
+doubles, distro/apps/patience and distro/apps/memory into the Haiku
+tree, their Jam SubIncludes, and their lines in the regular image's app
+list. The Games folder of the Deskbar menu is in
 distro/desktop/build/jam/packages/Haiku."""
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "apps" / "doubles"
 PATIENCE = ROOT / "distro" / "apps" / "patience"
+MEMORY = ROOT / "distro" / "apps" / "memory"
 
 
 def line_once(path: pathlib.Path, line: str, anchor: str, tag: str,
@@ -82,6 +84,11 @@ def patch_jams() -> None:
         "patience jam")
     line_once(regular, "\tPatience\n", "\tDoubles\n",
         "Patience SYSTEM_APPS", end="] ;")
+    line_once(HAIKU / "src" / "apps" / "Jamfile",
+        "HaikuSubInclude memory ;\n", "HaikuSubInclude patience ;\n",
+        "memory jam")
+    line_once(regular, "\tMemory\n", "\tPatience\n",
+        "Memory SYSTEM_APPS", end="] ;")
 
 
 def main() -> int:
@@ -89,6 +96,7 @@ def main() -> int:
         raise SystemExit(f"missing {HAIKU}")
     copy_sources(SRC, "doubles")
     copy_sources(PATIENCE, "patience", (".png",))
+    copy_sources(MEMORY, "memory")
     patch_jams()
     return 0
 

@@ -30,8 +30,11 @@ enum {
 enum high_score_order {
 	B_HIGH_SCORE_HIGHER_FIRST	= 0,
 		// points: the highest first (the default)
-	B_HIGH_SCORE_LOWER_FIRST	= 1
+	B_HIGH_SCORE_LOWER_FIRST	= 1,
 		// a time in seconds: the fastest first
+	B_HIGH_SCORE_FASTEST_FEWEST	= 2
+		// added 16 Dec 2026 for Memory: a time in seconds, the fastest
+		// first; with the same time, the lower detail (fewer moves) first
 };
 
 
@@ -98,8 +101,17 @@ public:
 			void				SetOrder(high_score_order order);
 			high_score_order	Order() const;
 
+			// Added 16 Dec 2026 for Memory. The place for a score with its
+			// detail: with B_HIGH_SCORE_FASTEST_FEWEST an equal time with
+			// fewer moves goes above. In the other orders the same as
+			// PlaceFor(score). Add() places a row this way.
+			int32				PlaceFor(int64 score, int64 detail) const;
+
 private:
 			struct Data;
+
+			int32				_PlaceFor(int64 score, int64 detail,
+									bool useDetail) const;
 
 								BHighScoreList(const BHighScoreList&);
 			BHighScoreList&		operator=(const BHighScoreList&);

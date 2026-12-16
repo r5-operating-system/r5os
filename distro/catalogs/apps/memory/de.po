@@ -1,0 +1,85 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-Memory\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "System name"
+msgid "Memory"
+msgstr "Memory"
+
+msgctxt "MemoryApp"
+msgid "Memory did not find enough program icons to start: it needs %needed%, and found %found%."
+msgstr "Memory hat nicht genug Programmsymbole zum Starten gefunden: es braucht %needed% und hat %found% gefunden."
+
+msgctxt "MemoryApp"
+msgid "OK"
+msgstr "OK"
+
+msgctxt "MemoryApp"
+msgid "About R5"
+msgstr "Über R5"
+
+msgctxt "MemoryApp"
+msgid "Turn over two cards at a time and find the pairs with the same picture, in as little time and as few moves as you can.\n\nPart of R5 Operating System, from Haiku's Pairs."
+msgstr "Decke immer zwei Karten auf und finde die Paare mit demselben Bild, in so wenig Zeit und mit so wenigen Zügen wie möglich.\n\nTeil von R5 Operating System, nach Pairs von Haiku."
+
+msgctxt "MemoryApp"
+msgid "Memory is free software under the MIT license."
+msgstr "Memory ist freie Software unter der MIT-Lizenz."
+
+#. Column head of the best times, in capitals A to Z only
+msgctxt "MemoryWindow"
+msgid "TIME"
+msgstr "ZEIT"
+
+#. Column head of the best times, in capitals A to Z only
+msgctxt "MemoryWindow"
+msgid "MOVES"
+msgstr "ZUEGE"
+
+msgctxt "MemoryWindow"
+msgid "New game (Alt+N)"
+msgstr "Neues Spiel (Alt+N)"
+
+msgctxt "MemoryWindow"
+msgid "Best times (Alt+H)"
+msgstr "Bestzeiten (Alt+H)"
+
+msgctxt "MemoryWindow"
+msgid "More: size of a new game, About Memory"
+msgstr "Mehr: Größe eines neuen Spiels, Über Memory"
+
+msgctxt "MemoryWindow"
+msgid "New game"
+msgstr "Neues Spiel"
+
+msgctxt "MemoryWindow"
+msgid "Start a new game of this size? The game in progress ends."
+msgstr "Ein neues Spiel in dieser Größe beginnen? Das laufende Spiel endet."
+
+msgctxt "MemoryWindow"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#. In capitals A to Z only; %size% is 4x4, 6x6 or 8x8
+msgctxt "MemoryWindow"
+msgid "BEST TIMES %size%"
+msgstr "BESTZEITEN %size%"
+
+msgctxt "MemoryWindow"
+msgid "Time %time%, best time %best%, %moves% moves"
+msgstr "Zeit %time%, Bestzeit %best%, %moves% Züge"
+
+msgctxt "MemoryWindow"
+msgid "Beginner (4x4)"
+msgstr "Anfänger (4x4)"
+
+msgctxt "MemoryWindow"
+msgid "Intermediate (6x6)"
+msgstr "Fortgeschritten (6x6)"
+
+msgctxt "MemoryWindow"
+msgid "Expert (8x8)"
+msgstr "Experte (8x8)"
+
+msgctxt "MemoryWindow"
+msgid "About Memory…"
+msgstr "Über Memory…"
