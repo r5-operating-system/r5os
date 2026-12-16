@@ -56,6 +56,12 @@ typedef struct CACHE_LINE_ALIGN cpu_ent {
 	// used to force a reschedule at quantum expiration time
 	bool			preempted;
 	uint8			reschedule_disabled;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Akakor
+		// SPDX-License-Identifier: MIT
+		// > 0 while interrupt handlers run (io_interrupt_handler()); the
+		// preemption count of NVMM is Thread::preemption_disabled
+		// SPDX-SnippetEnd
 	timer			quantum_timer;
 
 	// keeping track of CPU activity
@@ -145,6 +151,13 @@ status_t decrease_cpu_performance(int delta);
 
 void cpu_idle(void);
 void cpu_wait(int32* variable, int32 test);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Akakor
+// SPDX-License-Identifier: MIT
+void cpu_block_deep_idle(void);
+void cpu_unblock_deep_idle(void);
+bool cpu_deep_idle_blocked(void);
+// SPDX-SnippetEnd
 
 
 static inline void
