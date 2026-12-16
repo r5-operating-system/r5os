@@ -469,6 +469,21 @@ run_transfer(pch_i2c_controller* controller, i2c_addr address)
 	while ((pch_i2c_read(controller, PCH_IC_STATUS)
 			& PCH_IC_STATUS_ACTIVITY) != 0) {
 		if (waited >= kBusIdleTimeout) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A transfer left on hold keeps the activity bit set, and every
+			// later transfer would give up here until a restart: end it
+			// (abort, then disable) and look again. The idea is RenkuOS
+			// b7f0b646e1 by Alan Shearer.
+			PCH_I2C_LOG("bus stays busy (raw 0x%08" B_PRIx32 "), recovering\n",
+				pch_i2c_read(controller, PCH_IC_RAW_INTR_STAT));
+			pch_i2c_setup(controller);
+			if ((pch_i2c_read(controller, PCH_IC_STATUS)
+					& PCH_IC_STATUS_ACTIVITY) == 0) {
+				break;
+			}
+			// SPDX-SnippetEnd
 			PCH_I2C_LOG("bus stays busy\n");
 			return B_BUSY;
 		}
