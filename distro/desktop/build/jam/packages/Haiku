@@ -728,10 +728,48 @@ for linkTarget in $(DESKBAR_PREFERENCES) {
 # "Demo" links
 AddDirectoryToPackage data deskbar menu Demos
 	: deskbar-demos.rdef ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Sudoku and Pairs are games: their links are in Games (below).
 for linkTarget in $(SYSTEM_DEMOS) {
-	AddSymlinkToPackage data deskbar menu Demos
-		: ../../../../demos/$(linkTarget) : $(linkTarget) ;
+	if $(linkTarget) != Sudoku && $(linkTarget) != Pairs {
+		AddSymlinkToPackage data deskbar menu Demos
+			: ../../../../demos/$(linkTarget) : $(linkTarget) ;
+	}
 }
+# SPDX-SnippetEnd
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# "Games" links (owner, 15 Dec 2026; docs/design/DOUBLES.md, "Where it
+# goes"): Doubles, Patience (docs/design/PATIENCE.md), and Haiku's Sudoku
+# and Pairs from Demos (Pairs: owner, 16 Dec 2026). vkQuake2's package adds its own link here (distro/vkquake2/
+# build-vkquake2.sh). Only what the image has, so the minimum image has no
+# dangling link.
+if Doubles in $(SYSTEM_APPS) || Patience in $(SYSTEM_APPS)
+	|| Sudoku in $(SYSTEM_DEMOS) || Pairs in $(SYSTEM_DEMOS) {
+	AddDirectoryToPackage data deskbar menu Games
+		: deskbar-games.rdef ;
+}
+if Doubles in $(SYSTEM_APPS) {
+	AddSymlinkToPackage data deskbar menu Games
+		: ../../../../apps/Doubles : Doubles ;
+}
+if Patience in $(SYSTEM_APPS) {
+	AddSymlinkToPackage data deskbar menu Games
+		: ../../../../apps/Patience : Patience ;
+}
+if Sudoku in $(SYSTEM_DEMOS) {
+	AddSymlinkToPackage data deskbar menu Games
+		: ../../../../demos/Sudoku : Sudoku ;
+}
+if Pairs in $(SYSTEM_DEMOS) {
+	AddSymlinkToPackage data deskbar menu Games
+		: ../../../../demos/Pairs : Pairs ;
+}
+# SPDX-SnippetEnd
 
 # Deskbar menu entries file
 AddFilesToPackage data deskbar : <deskbar>menu_entries ;
