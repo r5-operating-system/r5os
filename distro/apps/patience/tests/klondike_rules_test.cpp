@@ -112,8 +112,13 @@ test_deal()
 	CHECK(memcmp(a, b, sizeof(a)) != 0);
 	bool seen[kCardCount] = {};
 	for (int32_t i = 0; i < kCardCount; i++) {
-		CHECK(a[i] >= 0 && a[i] < kCardCount && !seen[a[i]]);
-		seen[a[i]] = true;
+		int32_t card = a[i];
+		bool inDeck = card >= 0 && card < kCardCount;
+		CHECK(inDeck);
+		if (!inDeck)
+			continue;
+		CHECK(!seen[card]);
+		seen[card] = true;
 	}
 }
 

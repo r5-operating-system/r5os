@@ -140,7 +140,7 @@ TableView::TableView(TableListener* listener)
 	fArtRunner(NULL),
 	fBuffer(NULL)
 {
-	memset(&fGeometry, 0, sizeof(fGeometry));
+	fGeometry = Geometry();
 	for (int32 i = 0; i < kCardCount; i++) {
 		fSprites[i] = Sprite();
 		fSprites[i].placed = false;
