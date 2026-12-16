@@ -1206,6 +1206,16 @@ TBarApp::MessageReceived(BMessage* message)
 			status_t error = rosterPrivate.ShutDown(reboot, confirm, false);
 			if (error != B_OK)
 				fprintf(stderr, "Shutdown failed: %s\n", strerror(error));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Deskbar's stderr is not kept: the installer's pill shut down
+			// "did nothing" without a trace (X1, 16 Dec 2026).
+			if (error != B_OK) {
+				syslog(LOG_WARNING, "Deskbar: %s failed: %s\n",
+					reboot ? "restart" : "shut down", strerror(error));
+			}
+// SPDX-SnippetEnd
 
 			break;
 		}
