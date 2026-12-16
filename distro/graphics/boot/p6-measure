@@ -79,6 +79,11 @@ checks() {
 	first=$(grep -a 'gpu compositor on ' "$log" | head -n 1)
 	if [ "$boot" = x1c ]; then
 		echo "INFO x1c: gpu_compositor false (bisecting desktop compositor vs Intel ring)"
+	elif [ "$boot" = x1d ]; then
+		# #5614 round 4: every Intel GPU switch off, the desktop on the CPU
+		echo "INFO x1d: every Intel GPU switch off (no compositor, no render node)"
+		has 'intel_kernel:' && bad "intel_kernel ran on x1d" \
+			|| ok "no intel_kernel line on x1d"
 	else
 		case $first in
 		*'gpu compositor on lavapipe'*)
@@ -337,7 +342,8 @@ checks() {
 			badhw "touch: no '$2'"
 		fi
 	}
-	if [ "$boot" = x1a ] || [ "$boot" = x1p ] || [ "$boot" = x1c ] || [ "$boot" = x1b ]; then
+	if [ "$boot" = x1a ] || [ "$boot" = x1p ] || [ "$boot" = x1c ] \
+			|| [ "$boot" = x1d ] || [ "$boot" = x1b ]; then
 		touchline '8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz' \
 			"8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz"
 		touchline 'LPSS out of reset' "LPSS out of reset"

@@ -268,7 +268,8 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	# read-stick-logs.py.
 	if [ "$1" = p6 ]; then
 		if [ "$p6machine" = x1 ]; then
-			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1c" "$home/p6/x1b"
+			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1c" "$home/p6/x1d" \
+				"$home/p6/x1b"
 		else
 			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" \
 				"$home/p6/r3-check.txt" "$home/p6/r3-restart.txt"

@@ -1246,14 +1246,18 @@ intel_extreme_init(intel_info &info)
 	// programs panel self refresh or the display DC states, which Linux
 	// i915 manages (display/intel_psr.c, intel_display_power_well.c) and
 	// which are the usual suspects for Gen 9 laptop freezes. Log what the
-	// firmware left on: DC_STATE_EN (0x45504), EDP_PSR_CTL (0x64800) and
-	// EDP_PSR_STATUS (0x64840), and the first DMC program dword (0x80000;
-	// zero means no DMC firmware loaded). Reads only.
+	// firmware left on: DC_STATE_EN (0x45504), and PSR control and status
+	// of the eDP transcoder, which the X1's panel uses. Linux
+	// display/intel_psr_regs.h: EDP_PSR_CTL and EDP_PSR_STATUS are
+	// _SRD_CTL_A 0x60800 and _SRD_STATUS_A 0x60840 per transcoder from
+	// Broadwell on, so 0x6f800 and 0x6f840 for TRANSCODER_EDP (0x64800 is
+	// Haswell's HSW_SRD_CTL). Also the first DMC program dword (0x80000;
+	// zero suggests no DMC firmware loaded). Reads only.
 	if (info.device_type.Generation() == 9) {
 		ERROR("intel_extreme: firmware display state DC_STATE_EN 0x%08"
 			B_PRIx32 " EDP_PSR_CTL 0x%08" B_PRIx32 " EDP_PSR_STATUS 0x%08"
-			B_PRIx32 " DMC 0x%08" B_PRIx32 "\n", read32(info, 0x45504),
-			read32(info, 0x64800), read32(info, 0x64840),
+			B_PRIx32 " DMC word0 0x%08" B_PRIx32 "\n", read32(info, 0x45504),
+			read32(info, 0x6f800), read32(info, 0x6f840),
 			read32(info, 0x80000));
 	}
 // SPDX-SnippetEnd
