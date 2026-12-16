@@ -84,13 +84,15 @@ class Qmp:
             {"type": "abs", "data": {"axis": "y",
                                      "value": int(y * 32767 / self.height)}}])
 
-    def click(self, x, y):
+    def click(self, x, y, hold=0.1):
+        # "click X Y [MS]": MS is how long the button stays down (100 ms
+        # if not given; the spinner check #3698 holds it 250 ms)
         self.move(x, y)
         time.sleep(0.4)
         for down in (True, False):
             self.call("input-send-event", events=[
                 {"type": "btn", "data": {"button": "left", "down": down}}])
-            time.sleep(0.1)
+            time.sleep(hold if down else 0.1)
 
     def rclick(self, x, y):
         self.move(x, y)
@@ -147,6 +149,16 @@ class Qmp:
                     {"type": "btn", "data": {"button": button,
                                              "down": down}}])
             time.sleep(0.15)
+
+    def double_click(self, x, y):
+        # "dclick X Y": two clicks well inside the click speed (0.5 s);
+        # two "click" lines are too far apart for a double-click
+        self.move(x, y)
+        time.sleep(0.4)
+        for down in (True, False, True, False):
+            self.call("input-send-event", events=[
+                {"type": "btn", "data": {"button": "left", "down": down}}])
+            time.sleep(0.08)
 
     def dump(self, path):
         self.call("screendump", filename=path)
@@ -254,6 +266,14 @@ def main():
     disks = []
     for disk in filter(None, os.environ.get("TRTEST_DISKS", "").split(":")):
         disks += ["-drive", "file=%s,format=raw,if=virtio" % disk]
+    # TRTEST_CDROM: an ISO image in an IDE CD-ROM drive, there from the
+    # start, as a disc in a drive (#5433). The guest takes it out with
+    # "trtest: eject" and puts it back with "trtest: insert", as a person
+    # does after Sign in.
+    cdrom = os.environ.get("TRTEST_CDROM")
+    if cdrom:
+        disks += ["-drive", "id=cd0,file=%s,format=raw,if=ide,index=1,"
+                  "media=cdrom,readonly=on" % cdrom]
 
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-tracker",
@@ -300,7 +320,9 @@ def main():
                     qmp.dump(path)
                     to_png(path)
                 elif kind == "click" and len(words) >= 3:
-                    qmp.click(float(words[1]), float(words[2]))
+                    qmp.click(float(words[1]), float(words[2]),
+                              float(words[3]) / 1000 if len(words) >= 4
+                              else 0.1)
                 elif kind == "move" and len(words) >= 3:
                     qmp.move(float(words[1]), float(words[2]))
                 elif kind == "rclick" and len(words) >= 3:
@@ -324,6 +346,15 @@ def main():
                     # "hold QCODE down|up": a key held while the guest
                     # sends "move" or "click" lines (Command over a link)
                     qmp.hold(words[1], words[2] == "down")
+                elif kind == "dclick" and len(words) >= 3:
+                    qmp.double_click(float(words[1]), float(words[2]))
+                elif kind == "eject" and cdrom:
+                    print(" ", qmp.call("eject", device="cd0", force=True))
+                elif kind == "insert" and cdrom:
+                    print(" ", qmp.call("blockdev-change-medium",
+                                        device="cd0", filename=cdrom,
+                                        format="raw",
+                                        **{"read-only-mode": "read-only"}))
                 elif kind == "done":
                     result = 0
                     deadline = 0

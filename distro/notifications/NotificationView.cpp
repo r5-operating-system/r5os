@@ -1121,26 +1121,8 @@ NotificationView::_DrawR5(BRect updateRect)
 
 	// the progress bar: track and fill, the theme's corners
 	if (fBarRect.IsValid()) {
-		float radius = std::min(look.tileRadius,
-			floorf((fBarRect.Height() + 1) / 2));
-		SetHighColor(faded(look.track, alpha));
-		if (radius > 0)
-			FillRoundRect(fBarRect, radius, radius);
-		else
-			FillRect(fBarRect);
-		float progress = std::max(0.0f, std::min(1.0f,
-			fNotification->Progress()));
-		if (progress > 0) {
-			BRect fill = fBarRect;
-			fill.right = fill.left + std::max(radius * 2,
-				floorf((fBarRect.Width() + 1) * progress)) - 1;
-			fill.right = std::min(fill.right, fBarRect.right);
-			SetHighColor(faded(look.fill, alpha));
-			if (radius > 0)
-				FillRoundRect(fill, radius, radius);
-			else
-				FillRect(fill);
-		}
+		draw_level_bar(this, fBarRect, fNotification->Progress(),
+			faded(look.track, alpha), faded(look.fill, alpha));
 	}
 	PopState();
 }

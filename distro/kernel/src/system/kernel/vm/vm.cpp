@@ -14,7 +14,9 @@
  * The R5 change in this file is the SPDX snippet. It is haiku-pi
  * 6f810ed2d7, 6e517bb52c, and 894c4abe7f (star row 21), copyright 2026 Witold Bołt. The Haiku copyright and the
  * licenses above still cover the original work. The snippet is
- * MIT.
+ * MIT. The check of 894c4abe7f is now air/OS's
+ * area_needs_copy_on_write() (ddef47f, jmgasper), which covers its
+ * file-cache case; the air/OS snippets are marked "2026 jmgasper".
  */
 // SPDX-SnippetEnd
 
@@ -739,6 +741,17 @@ compute_area_page_commitment(VMArea* area)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// The bits of VMArea::protection that say what an area is, not who may
+// access it. Changing the access rights leaves them alone. (air/OS also
+// keeps its B_LARGE_PAGES_AREA here; R5 has no such flag.)
+static const uint32 kPersistentAreaFlags = B_OVERCOMMITTING_AREA
+	| B_SHARED_AREA | B_KERNEL_AREA;
+// SPDX-SnippetEnd
+
+
 static bool
 is_area_only_cache_user(VMArea* area)
 {
@@ -747,6 +760,27 @@ is_area_only_cache_user(VMArea* area)
 		&& area->cache->areas.GetNext(area) == NULL
 		&& area->cache->consumers.IsEmpty();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Whether \a area has to move onto a cache of its own before it becomes
+	writable: its cache has consumers, which must not see what is written.
+	That is so for private anonymous memory only (the parent's side of a
+	fork() that found the area read-only). What is written to shared memory
+	or to a shared file mapping is meant for the cache, even when someone
+	has a private copy on top of it, and a device's cache has no pages to
+	copy.
+*/
+static bool
+area_needs_copy_on_write(VMArea* area, VMCache* cache)
+{
+	return !cache->consumers.IsEmpty()
+		&& (area->protection & B_SHARED_AREA) == 0
+		&& cache->type == CACHE_TYPE_RAM;
+}
+// SPDX-SnippetEnd
 
 
 /*!	The caller must have reserved enough pages the translation map
@@ -1083,6 +1117,11 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 		secondCache->Lock();
 		secondCacheLocker.SetTo(secondCache, true);
 		secondCache->temporary = cache->temporary;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		secondCache->source_end = cache->source_end;
+		// SPDX-SnippetEnd
 		secondCache->virtual_base = secondCacheOffset;
 
 		size_t commitmentStolen = 0;
@@ -1202,6 +1241,19 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 		// We don't need this anymore.
 		free_etc(areaOldProtections, allocationFlags);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Wired ranges of the end section (the cut range has none) belong to the
+	// second area now: they are unwired by address, which leads there. A
+	// driver may keep user memory wired while the program frees other memory
+	// of the same area, as malloc's page areas do (a GPU driver's user
+	// pointer objects: libroot's allocator cutting a freed chunk out of the
+	// middle of the area that also holds the object's pages). The wired
+	// pages themselves stay wired, if no longer mapped until touched again.
+	area->TransferWiredRanges(secondArea, secondBase);
+	// SPDX-SnippetEnd
 
 	if (_secondArea != NULL)
 		*_secondArea = secondArea;
@@ -2898,6 +2950,18 @@ vm_clone_area(team_id team, const char* name, void** address,
 		if (!kernel && (sourceArea->protection & B_KERNEL_AREA) != 0)
 			return B_NOT_ALLOWED;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// A clone another team may not make must not leave the area shared
+		// either: the next fork() would no longer copy it (the flag stays
+		// through set_area_protection() and mprotect()).
+		if (!kernel && sourceArea->address_space->ID() != team
+			&& (sourceArea->protection & B_CLONEABLE_AREA) == 0) {
+			return B_NOT_ALLOWED;
+		}
+		// SPDX-SnippetEnd
+
 		sourceArea->protection |= B_SHARED_AREA;
 		protection |= B_SHARED_AREA;
 		// SPDX-SnippetBegin
@@ -3742,23 +3806,6 @@ vm_copy_area(team_id team, const char* name, void** _address,
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 Witold Bołt
-/*!	Whether making an area of \a cache writable, or changing the protection of
-	one, has to insert a copy-on-write cache above \a cache.
-	A file cache is never made copy-on-write here: its areas are shared
-	mappings of the file, and vm_copy_on_write_area() would move all of them
-	onto an anonymous cache.
-*/
-static bool
-protection_change_needs_copy_on_write(VMCache* cache)
-{
-	return !cache->consumers.IsEmpty() && cache->type != CACHE_TYPE_VNODE;
-}
-// SPDX-SnippetEnd
-
-
 status_t
 vm_set_area_protection(area_id areaID, uint32 newProtection,
 	bool kernel)
@@ -3766,7 +3813,6 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 	TRACE(("vm_set_area_protection(team = %#" B_PRIx32 ", area = %#" B_PRIx32
 		", protection = %#" B_PRIx32 ")\n", team_get_current_team_id(), areaID, newProtection));
 
-	const uint32 nonPageProtectionMask = B_OVERCOMMITTING_AREA | B_SHARED_AREA | B_KERNEL_AREA;
 	bool becomesWritable
 		= (newProtection & (B_WRITE_AREA | B_KERNEL_WRITE_AREA)) != 0;
 
@@ -3823,9 +3869,15 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 			return B_NOT_ALLOWED;
 		}
 
-		// keep non-page-protection area flags
-		newProtection &= ~nonPageProtectionMask;
-		newProtection |= area->protection & nonPageProtectionMask;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// What the area is stays: only its access rights (and whether it
+		// may be cloned) are set here. Without B_SHARED_AREA the next
+		// fork() would give the child a copy of shared memory.
+		newProtection |= area->protection & kPersistentAreaFlags;
+		// SPDX-SnippetEnd
+
 		if (area->protection == newProtection)
 			return B_OK;
 
@@ -3836,11 +3888,10 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 		// vm_copy_on_write_area(), all areas of the cache) doesn't have any
 		// wired ranges.
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
 		if (!isWritable && becomesWritable
-			&& protection_change_needs_copy_on_write(cache)) {
-		// SPDX-SnippetEnd
+			&& area_needs_copy_on_write(area, cache)) {
 			for (VMArea* otherArea = cache->areas.First(); otherArea != NULL;
 					otherArea = cache->areas.GetNext(otherArea)) {
 				if (wait_if_area_is_wired(otherArea, &locker, &cacheLocker)) {
@@ -3852,6 +3903,7 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 			if (wait_if_area_is_wired(area, &locker, &cacheLocker))
 				restart = true;
 		}
+		// SPDX-SnippetEnd
 	} while (restart);
 
 	if (area->page_protections != NULL) {
@@ -3899,9 +3951,9 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 		// !writable -> writable
 
 		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
-		if (protection_change_needs_copy_on_write(cache)) {
+		if (area_needs_copy_on_write(area, cache)) {
 		// SPDX-SnippetEnd
 			// There are consumers -- we have to insert a new cache. Fortunately
 			// vm_copy_on_write_area() does everything that's needed.
@@ -3909,9 +3961,10 @@ vm_set_area_protection(area_id areaID, uint32 newProtection,
 			status = vm_copy_on_write_area(cache, NULL);
 		} else {
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT
-			// No consumers (or a file's cache), so we don't need to insert a new one.
+			// No consumers (or none that what is written has to be kept
+			// from), so we don't need to insert a new one.
 			// SPDX-SnippetEnd
 			if (cache->temporary) {
 				// the cache's commitment must contain all possible pages
@@ -5393,6 +5446,12 @@ fault_get_page(PageFaultContext& context)
 			return B_OK;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (context.cacheOffset >= cache->source_end)
+			break;
+		// SPDX-SnippetEnd
 		cache = context.cacheChainLocker.LockSourceCache();
 	}
 
@@ -7123,6 +7182,28 @@ lock_memory(void* address, size_t numBytes, uint32 flags)
 	Note that a call to this function must balance a previous lock_memory_etc()
 	call with exactly the same parameters.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	The wired page of \a area at \a address, found in the area's cache chain
+	(when it is not mapped). The cache chain must be locked.
+*/
+static vm_page*
+lookup_wired_cache_page(VMArea* area, addr_t address)
+{
+	off_t offset = area->cache_offset + (address - area->Base());
+	for (VMCache* cache = area->cache; cache != NULL; cache = cache->source) {
+		vm_page* page = cache->LookupPage(offset);
+		if (page != NULL)
+			return page->WiredCount() > 0 ? page : NULL;
+		if (offset >= cache->source_end)
+			break;
+	}
+	return NULL;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 {
@@ -7205,13 +7286,21 @@ unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 			phys_addr_t physicalAddress;
 			uint32 flags;
 
-			vm_page* page;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			vm_page* page = NULL;
 			if (map->Query(nextAddress, &physicalAddress, &flags) == B_OK
-				&& (flags & PAGE_PRESENT) != 0
-				&& (page = vm_lookup_page(physicalAddress / B_PAGE_SIZE))
-					!= NULL) {
-				// Already mapped with the correct permissions -- just increment
-				// the page's wired count.
+				&& (flags & PAGE_PRESENT) != 0) {
+				page = vm_lookup_page(physicalAddress / B_PAGE_SIZE);
+			} else {
+				// No longer mapped: the area was split since it was wired
+				// (cut_area() unmaps the part that becomes an area of its
+				// own). The wired page is in the cache still.
+				page = lookup_wired_cache_page(area, nextAddress);
+			}
+			if (page != NULL) {
+			// SPDX-SnippetEnd
 				decrement_page_wired_count(page);
 			} else {
 				panic("unlock_memory_etc(): Failed to unwire page: address "
@@ -7499,7 +7588,19 @@ transfer_area(area_id id, void** _address, uint32 addressSpec, team_id target,
 	// Now we can reset the protection to whatever it was before.
 	vm_set_area_protection(clonedArea, info.protection, kernel);
 
-	// TODO: The clonedArea is B_SHARED_AREA, which is not really desired.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// vm_clone_area() made the clone B_SHARED_AREA, which
+	// vm_set_area_protection() keeps. The clone is the only user of the
+	// memory now, and no more shared than the area was: fork() copies it.
+	if ((info.protection & B_SHARED_AREA) == 0) {
+		AddressSpaceWriteLocker locker;
+		VMArea* area;
+		if (locker.SetFromArea(clonedArea, area) == B_OK)
+			area->protection &= ~B_SHARED_AREA;
+	}
+	// SPDX-SnippetEnd
 
 	return clonedArea;
 }
@@ -7959,9 +8060,9 @@ _user_set_memory_protection(void* _address, size_t size, uint32 protection)
 			VMCache* cache = cacheLocker.Get();
 
 			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Witold Bołt
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT
-			if (protection_change_needs_copy_on_write(cache)) {
+			if (area_needs_copy_on_write(area, cache)) {
 			// SPDX-SnippetEnd
 				// We need to make the area copy-on-write.
 				// Unlock, then reacquire locks using MultiLocker.

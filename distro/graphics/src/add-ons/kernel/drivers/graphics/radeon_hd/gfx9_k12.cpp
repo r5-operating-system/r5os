@@ -74,6 +74,13 @@ static uint32 sLastRing = 0;
 static uint8 sFirstRaw[4][32];
 static area_id sSystemArea = -1;
 static bool sGfx9Started = false;
+/* GPU sensors design (docs/design/GPU-SENSORS.md): the SMU driver table,
+ * 4 KiB of VRAM taken once after a start that landed its fence (Linux
+ * puts it in VRAM, renoir_ppt.c SMU_TABLE_INIT). sSensorsStopped is set
+ * first thing at shutdown, so no SMU message follows the stop. */
+static uint64 sSensorTableOffset = 0;
+static uint8* sSensorTable = NULL;
+static volatile bool sSensorsStopped = false;
 static bool sShutdownHooked = false;
 /* The boot choices, so a restart after a reset runs the same stages. */
 static struct {
@@ -1035,6 +1042,8 @@ static void
 gfx9_shutdown_hook(bool reboot, void* cookie)
 {
 	(void)cookie;
+	/* No register: the sensors stop asking the SMU (GPU sensors design). */
+	sSensorsStopped = true;
 	if (sInfo == NULL || !sGfx9Started || sInfo->registers_area < 0
 		|| sInfo->registers == 0)
 		return;
@@ -1089,6 +1098,8 @@ gfx9_shutdown_hook(bool reboot, void* cookie)
 void
 r5_gfx9_kernel_stop()
 {
+	/* GPU sensors design: the table's window goes away below. */
+	sSensorTable = NULL;
 	if (sShutdownHooked) {
 		r5_unregister_shutdown_hook(gfx9_shutdown_hook, NULL);
 		sShutdownHooked = false;
@@ -2286,6 +2297,31 @@ r5_gfx9_shared_vm(void)
 }
 
 
+/* GPU performance round 1, K10: one sfence and one TLB note per map call
+ * of the core instead of one per 4 KiB page, as amdgpu_vm_update_range()
+ * writes a whole range and then flushes once. With the GPU lock. */
+static int32 sMapBatchDepth = 0;
+static bool sMapBatchPending = false;
+
+
+void
+r5_gfx9_vm_map_batch(int on)
+{
+	if (on) {
+		sMapBatchDepth++;
+		return;
+	}
+	if (sMapBatchDepth > 0)
+		sMapBatchDepth--;
+	/* At every end, also a nested one: a flush may follow it. */
+	if (sMapBatchPending) {
+		sMapBatchPending = false;
+		asm volatile("sfence" ::: "memory");
+		r5_gfx9_vmid1_touch();
+	}
+}
+
+
 bool
 r5_gfx9_vm_map(r5_vm* vm, uint64 va, uint64 pte)
 {
@@ -2293,9 +2329,17 @@ r5_gfx9_vm_map(r5_vm* vm, uint64 va, uint64 pte)
 		return false;
 	if (!r5_vm_map_page(vm, va, pte))
 		return false;
+	if (sMapBatchDepth > 0) {
+		sMapBatchPending = true;
+		return true;
+	}
 	asm volatile("sfence" ::: "memory");
-	/* A cleared PTE is an unmap. The next user job flushes that. */
-	r5_gfx9_vmid1_touch();
+	/* A cleared PTE is an unmap. The next user job flushes that. With
+	 * gfx9_flush_on_change a file's own tree is not counted here: its
+	 * tlbSeq changed, so r5_vmid_reserve asks for that VMID's flush
+	 * (GPU performance round 1, K3). The shared tree still is. */
+	if (!r5_gfx9_flush_on_change() || vm == &sVm)
+		r5_gfx9_vmid1_touch();
 	return true;
 }
 
@@ -2732,6 +2776,56 @@ r5_gfx9_kernel_start(radeon_info& info)
 	 * (the K0 fence and its readback, K1, K2), the same test as after a
 	 * reset (r5_gfx9_kernel_restart). */
 	report_checks(switchedOff, 1, ok && k1 && k2);
+	/* GPU sensors design: after everything above, so the start is
+	 * unchanged. The bump pool only grows, also across a restart. */
+	if (ok && sSensorTable == NULL) {
+		uint64 offset = 0;
+		uint8* cpu = NULL;
+		status_t status = r5_gfx9_alloc_vram(4096, 4096, &offset, &cpu);
+		if (status == B_OK && cpu != NULL) {
+			memset(cpu, 0, 4096);
+			sSensorTableOffset = offset;
+			sSensorTable = cpu;
+			dprintf("radeon_hd: sensors: SMU table at vram 0x%" B_PRIx64 "\n",
+				offset);
+		} else {
+			dprintf("radeon_hd: sensors: no SMU table, vram %s\n",
+				status == B_OK ? "without a CPU view" : strerror(status));
+		}
+	} else if (!ok)
+		dprintf("radeon_hd: sensors: no SMU table, the start failed\n");
+}
+
+
+/* GPU sensors design: the SMU driver table's MC address and CPU view, or
+ * false before the start, after the shutdown hook, and on a GPU without
+ * the kernel start. The caller holds the driver's lock with the device
+ * open, so the registers stay mapped. */
+extern "C" bool
+r5_gfx9_sensor_table(uint64* mc, const volatile uint8** cpu,
+	const char** why)
+{
+	const char* reason = NULL;
+	if (mc == NULL || cpu == NULL)
+		reason = "bad call";
+	else if (sSensorsStopped)
+		reason = "shutting down";
+	else if (!sGfx9Started)
+		reason = "no GFX9 kernel start";
+	else if (sSensorTable == NULL)
+		reason = "no SMU table";
+	else if (sInfo == NULL || sInfo->registers == 0
+		|| sInfo->registers_area < 0)
+		reason = "registers not mapped";
+	if (reason != NULL) {
+		if (why != NULL)
+			*why = reason;
+		return false;
+	}
+	uint32 location = kread(sInfo, gc_byte(mmMC_VM_FB_LOCATION_BASE));
+	*mc = r5_gfx9_fb_start(location) + sSensorTableOffset;
+	*cpu = sSensorTable;
+	return true;
 }
 
 

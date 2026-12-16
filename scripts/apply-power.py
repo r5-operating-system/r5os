@@ -5,11 +5,16 @@
 the Haiku tree:
 
 - libr5power.so (distro/power/lib) into src/preferences/r5power, its
-  public header <PowerRoster.h> into headers/os/app, the private
+  public headers <PowerRoster.h>, <SensorRoster.h> and <PowerHold.h> into
+  headers/os/app,
+  the private
   <PowerProtocol.h> and <PowerBattery.h> into headers/private/power, with
   its SubInclude and its line in the regular and the minimum image;
 - the power service (distro/power/server): Haiku's power_daemon as air/OS
-  changed it, with R5's policy and admin port, over src/servers/power.
+  changed it, with R5's policy and admin port, over src/servers/power;
+- powerhold (distro/power/tools/powerhold), the command that keeps the
+  screen on (docs/design/KEEP-SCREEN-ON.md), into src/bin/powerhold, with
+  its SubInclude and its line in the regular image.
 
 The kernel side (the profile syscalls and cpufreq version 2) is copied by
 apply-kernel-bugs.py, the Power page by apply-settings.py, PowerStatus by
@@ -26,7 +31,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "haiku")
 POWER = ROOT / "distro" / "power"
 
-LIB_FILES = ("PowerBattery.cpp", "PowerRoster.cpp", "Jamfile")
+LIB_FILES = ("PowerBattery.cpp", "PowerRoster.cpp", "SensorRoster.cpp",
+    "Jamfile")
+PUBLIC_HEADERS = ("PowerRoster.h", "SensorRoster.h", "PowerHold.h",
+    "R5Chassis.h")
 PRIVATE_HEADERS = ("PowerProtocol.h", "PowerBattery.h")
 SERVER_FILES = (
     "Jamfile",
@@ -36,7 +44,10 @@ SERVER_FILES = (
     "power_daemon.cpp", "power_daemon.rdef",
     "power_monitor.h",
     "power_policy.cpp", "power_policy.h",
+    "sensor_watch.cpp", "sensor_watch.h",
+    "power_holds.cpp", "power_holds.h",
 )
+TOOL_FILES = ("Jamfile", "powerhold.cpp")
 
 
 def install(source: pathlib.Path, dest: pathlib.Path) -> bool:
@@ -77,8 +88,8 @@ def main() -> int:
     lib = HAIKU / "src/preferences/r5power"
     install_all([(POWER / "lib" / name, lib / name) for name in LIB_FILES],
         "libr5power")
-    install_all([(POWER / "lib/PowerRoster.h",
-        HAIKU / "headers/os/app/PowerRoster.h")], "libr5power header")
+    install_all([(POWER / "lib" / name, HAIKU / "headers/os/app" / name)
+        for name in PUBLIC_HEADERS], "libr5power header")
     install_all([(POWER / "lib" / name, HAIKU / "headers/private/power" / name)
         for name in PRIVATE_HEADERS], "libr5power private header")
     insert_once(HAIKU / "src/preferences/Jamfile",
@@ -95,6 +106,19 @@ def main() -> int:
     server = HAIKU / "src/servers/power"
     install_all([(POWER / "server" / name, server / name)
         for name in SERVER_FILES], "power service")
+
+    # powerhold
+    install_all([(POWER / "tools" / "powerhold" / name,
+        HAIKU / "src/bin/powerhold" / name) for name in TOOL_FILES],
+        "powerhold")
+    insert_once(HAIKU / "src/bin/Jamfile",
+        "SubInclude HAIKU_TOP src bin writembr ;\n",
+        "SubInclude HAIKU_TOP src bin powerhold ;\n",
+        "powerhold jam")
+    insert_once(HAIKU / "build/jam/images/definitions/regular",
+        "SYSTEM_BIN += userguide quicktour welcome ;\n",
+        "SYSTEM_BIN += powerhold ;\n",
+        "powerhold image")
     return 0
 
 

@@ -13,6 +13,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "r5_share.h"
+
 typedef struct r5_gpu_backend_ops {
 	void*		(*device)(void);
 	int			(*read_reg)(void* info, uint32_t offset, uint32_t* value);
@@ -158,6 +160,43 @@ typedef struct r5_gpu_backend_ops {
 	/* Page-table pages an address space can hold at most, for the
 	 * "page table pool full" line next to vm_pages. */
 	uint32_t	(*vm_capacity)(void* vm);
+	/* GPU sensors design (docs/design/GPU-SENSORS.md, 13 Dec 2026).
+	 * read_sensors fills an r5_gpu_sensors (count, sensor[], throttle)
+	 * that the core checked; it may sleep (a firmware mailbox), and is
+	 * called without the GPU lock. Null: no sensors. */
+	int			(*read_sensors)(void* info, void* sensors);
+	/* Fills the card's name, PCI vendor and device in an r5_gpu_activity,
+	 * and may add a firmware figure to an engine the core listed. Called
+	 * without the GPU lock. Null: the core's numbers only. */
+	int			(*read_activity)(void* info, void* activity);
+	/* Intel boot i7 (14 Dec 2026): the vendor's buffer limits, filled
+	 * over the defaults (AMD's, r5_share_limits_default) once in
+	 * r5_gpu_init(). Null, or limits r5_share_limits_ok() refuses, keep
+	 * the defaults. */
+	void		(*buffer_limits)(r5_share_limits* limits);
+	/* X1 boot i7d (14 Dec 2026): a client is about to sleep on GPU work
+	 * that is not done, as Linux i915's waitboost (i915_fence_wait() ->
+	 * i915_request_wait_timeout(I915_WAIT_PRIORITY) -> intel_rps_boost()).
+	 * Returns non-zero if the wait was counted and must be paired with
+	 * wait_boost_end(), 0 otherwise. With the GPU lock. Null: no boost. */
+	int			(*wait_boost)(void);
+	/* GPU performance round 1, K10: on (1) before a run of vm_map calls,
+	 * off (0) after it; calls nest. Between them the vendor may leave out
+	 * its per-page fence and write it once at the last off, which comes
+	 * before the GPU lock is released. Null: vm_map fences each page. */
+	void		(*vm_map_batch)(int on);
+	/* GPU performance round 1, K11: 1 when the GPU reads command buffers
+	 * through the CPU cache (a shared LLC), so the core leaves out the
+	 * clflush of each indirect buffer before the doorbell, as i915 does
+	 * for a cache-coherent object (i915_gem_object_set_cache_coherency(),
+	 * i915_gem_clflush_object()). Null or 0: every buffer is flushed. */
+	int			(*batches_coherent)(void);
+	/* #5614 review: paired with wait_boost() when a counted client wait ends
+	 * (Linux's intel_rps_dec_waiters()), so the vendor keeps a live waiter
+	 * count and blocks DOWN while any client is waiting on submitted work.
+	 * Called only when wait_boost() returned non-zero. With the GPU lock.
+	 * Null: no waiter count. */
+	void		(*wait_boost_end)(void);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;
@@ -175,5 +214,13 @@ extern "C" void r5_gpu_set_level(uint32_t level, int optOut);
 extern "C" int r5_gpu_switch_named(void* settings, const char* name);
 extern "C" void r5_gpu_report_checks(int switchedOff, int firmwareOk,
 	int selftestOk);
+
+/* GPU sensors design (docs/design/GPU-SENSORS.md, 13 Dec 2026). The vendor
+ * driver publishes /dev/sensors/gpu/<driver>/<n> with the core's
+ * gR5GpuSensorHooks (declared by the driver, like gR5GpuHooks) after
+ * r5_gpu_init(), unless the settings say "gpu_sensors false"; then it
+ * calls r5_gpu_set_sensors(0), and GET_SENSORS, GET_ACTIVITY and
+ * GET_CLIENTS answer B_NOT_ALLOWED on the render node too. */
+extern "C" void r5_gpu_set_sensors(int on);
 
 #endif

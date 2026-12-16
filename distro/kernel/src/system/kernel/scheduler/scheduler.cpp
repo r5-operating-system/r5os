@@ -86,7 +86,12 @@ static int32* sCPUToCore;
 static int32* sCPUToPackage;
 
 
-static void enqueue(Thread* thread, bool newOne);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static void enqueue(Thread* thread, bool newOne,
+	bool rescheduleHere = true);
+// SPDX-SnippetEnd
 
 
 void
@@ -103,8 +108,19 @@ scheduler_dump_thread_data(Thread* thread)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	\a rescheduleHere false: the caller is reschedule(), which has chosen the
+	thread this CPU runs next already, among them \a thread. A reschedule
+	requested of this CPU now would only be acted on at its next interrupt,
+	and until then other CPUs that enqueue a thread for it send no ICI (they
+	see invoke_scheduler set): a thread woken up for it then waited for the
+	end of the quantum of whatever ran there (#135).
+*/
 static void
-enqueue(Thread* thread, bool newOne)
+enqueue(Thread* thread, bool newOne, bool rescheduleHere)
+// SPDX-SnippetEnd
 {
 	SCHEDULER_ENTER_FUNCTION();
 
@@ -158,7 +174,12 @@ enqueue(Thread* thread, bool newOne)
 
 	if (reschedule) {
 		if (targetCPU->ID() == smp_get_current_cpu()) {
-			gCPU[targetCPU->ID()].invoke_scheduler = true;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (rescheduleHere)
+				gCPU[targetCPU->ID()].invoke_scheduler = true;
+			// SPDX-SnippetEnd
 		} else if (atomic_get_and_set(&gCPU[targetCPU->ID()].invoke_scheduler, true) != true) {
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -405,6 +426,11 @@ switch_thread(Thread* fromThread, Thread* toThread)
 	toThread->previous_cpu = toThread->cpu = cpu;
 	fromThread->cpu = NULL;
 	cpu->running_thread = toThread;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	cpu->running_thread_id = toThread->id;
+	// SPDX-SnippetEnd
 	cpu->previous_thread = fromThread;
 
 	arch_thread_set_current_thread(toThread);
@@ -433,7 +459,11 @@ reschedule(int32 nextState)
 	ThreadData* oldThreadData = oldThread->scheduler_data;
 
 	CPUSet oldThreadMask;
-	bool useOldThreadMask, fetchedOldThreadMask = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	bool useOldThreadMask = false;
+	// SPDX-SnippetEnd
 
 	oldThreadData->StopCPUTime();
 
@@ -456,7 +486,6 @@ reschedule(int32 nextState)
 
 			oldThreadMask = oldThreadData->GetCPUMask();
 			useOldThreadMask = !oldThreadMask.IsEmpty();
-			fetchedOldThreadMask = true;
 
 			if (!oldThreadData->IsIdle() && (!useOldThreadMask || oldThreadMask.GetBit(thisCPU))) {
 				oldThreadData->Continues();
@@ -506,15 +535,18 @@ reschedule(int32 nextState)
 	} else {
 		ThreadData* oldThreadForNext = enqueueOldThread ? oldThreadData : NULL;
 
-		if (!fetchedOldThreadMask) {
-			oldThreadMask = oldThreadData->GetCPUMask();
-			useOldThreadMask = !oldThreadMask.IsEmpty();
-			fetchedOldThreadMask = true;
-		}
-		bool oldThreadShouldMigrate = useOldThreadMask && !oldThreadMask.GetBit(thisCPU);
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
+		// A thread that runs outside its CPU mask moves to a CPU of the mask,
+		// if it stays ready. One that is going to wait (or die) must not be
+		// put into a run queue: it would be run again before anything woke
+		// it up, and return from thread_block() with its wait still pending
+		// (#137). It is placed according to its mask when it wakes up.
+		// (A core's threads run on any of its CPUs, so with SMT a thread
+		// that may only use one of them runs on the others, too.)
+		bool oldThreadShouldMigrate = enqueueOldThread && useOldThreadMask
+			&& !oldThreadMask.GetBit(thisCPU);
 		// Low latency: a thread that never waits is placed only when it wakes
 		// up, so it would stay wherever it started. It moves to a core that
 		// has nothing to do
@@ -595,11 +627,11 @@ reschedule(int32 nextState)
 
 	if (nextThread != oldThread) {
 		if (enqueueOldThread) {
-			if (putOldThreadAtBack)
-				enqueue(oldThread, false);
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT
+			if (putOldThreadAtBack)
+				enqueue(oldThread, false, false);
 			else if (gCurrentMode == &gSchedulerLowLatencyMode
 				&& oldThread->pinned_to_cpu == 0
 				&& FastestIdleCore(oldThreadData, core->Capacity()) != NULL) {
@@ -607,7 +639,7 @@ reschedule(int32 nextState)
 				// fast idle. (Not a slower one: a busy thread that a short
 				// wake-up sent to a little core ran there at a third of the
 				// speed until its quantum ended.)
-				enqueue(oldThread, true);
+				enqueue(oldThread, true, false);
 			} else
 			// SPDX-SnippetEnd
 				oldThreadData->PutBack();
@@ -671,6 +703,27 @@ scheduler_reschedule(int32 nextState)
 		ASSERT(nextState == B_THREAD_READY);
 		return;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// Interrupt handlers run with rescheduling disabled on their CPU
+	// (io_interrupt_handler()), which the check above keeps. A thread that has preemption
+	// disabled (NVMM) is not preempted, but it is still switched out when
+	// it blocks or exits: returning for those too made the thread go on as
+	// if it had been woken up.
+	if (thread->preemption_disabled > 0) {
+		if (nextState == B_THREAD_READY)
+			return;
+
+		static int32 sReported = 0;
+		if (atomic_add(&sReported, 1) < 8) {
+			dprintf("scheduler: thread %" B_PRId32 " (%s) leaves its CPU "
+				"(state %" B_PRId32 ") with preemption disabled\n",
+				thread->id, thread->name, nextState);
+		}
+	}
+	// SPDX-SnippetEnd
 
 	reschedule(nextState);
 }
@@ -801,6 +854,24 @@ scheduler_set_cpu_enabled(int32 cpuID, bool enabled)
 	if (enabled) {
 		gCPU[cpuID].disabled = false;
 		cpu->Start();
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// A thread pinned to the CPU can have become ready while it
+		// was disabled. Its reschedule request left the idle thread
+		// running then. Ask again now that the CPU can run it.
+		ThreadData* pinned = cpu->PeekThread();
+		if (pinned != NULL && !pinned->IsIdle()) {
+			// The interrupt handler looks at invoke_scheduler. The reschedule
+			// message alone need not cause a switch.
+			atomic_set(&gCPU[cpuID].invoke_scheduler, true);
+			if (smp_get_current_cpu() != cpuID) {
+				smp_send_ici(cpuID, SMP_MSG_RESCHEDULE, 0, 0, 0, NULL,
+					SMP_MSG_FLAG_ASYNC);
+			}
+		}
+		// SPDX-SnippetEnd
 	} else {
 		cpu->UpdatePriority(B_IDLE_PRIORITY);
 
@@ -1014,8 +1085,8 @@ init()
 					/ gMaxCoreCapacity));
 		}
 		dprintf(" %% of the fastest\n");
-	// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	packageEntriesDeleter.Detach();
 	coreEntriesDeleter.Detach();

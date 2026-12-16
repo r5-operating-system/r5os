@@ -1,0 +1,66 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * R5's own app_server link codes, kept out of Haiku's ServerProtocol.h
+ * enum. Each value is fixed (a four-character code, as ServerApp's
+ * kMsgAppQuit is), so it never moves when either list grows, and it is far
+ * above AS_LAST_CODE: an app_server that does not know a code answers
+ * B_ERROR (ServerApp::_DispatchMessage, default:), which is how a program
+ * learns that it runs on an older app_server. Add a code at the end; a
+ * code that shipped keeps its value and its meaning.
+ * docs/APP-SERVER-COMPOSITOR.md, "The link message".
+ */
+#ifndef _R5_SERVER_PROTOCOL_H
+#define _R5_SERVER_PROTOCOL_H
+
+
+#include <SupportDefs.h>
+
+
+enum {
+	// #5548, once per shared swapchain, after AS_R5_SHARE_IMAGES, with a
+	// reply. Program -> app_server: int32 view token, int32 share id,
+	// sem_id wake, sem_id changed. From B_OK on, app_server releases wake
+	// after every image semaphore it releases for this share (the image's
+	// own first), and changed once when the view's size stops matching
+	// the images (changed may be -1: none). B_NOT_ALLOWED: a semaphore of
+	// another team, or they were already given; B_BAD_VALUE: no such
+	// share. The value is 'r5Sw', written as a number: Mesa's build
+	// finds this header in its own include/ (build-radv.sh), not as a
+	// system header, and would warn on a multi-character constant.
+	AS_R5_SHARE_WAKE = 0x72355377,
+	// GPU performance round 1, M1: once per shared FIFO swapchain, after
+	// AS_R5_SHARE_IMAGES, with a reply. Program -> app_server: int32 view
+	// token, int32 share id. From B_OK on, a present while an image is
+	// still pending waits in a queue instead of overtaking it, and the
+	// compose shows one image per frame in present order, so the program
+	// needs no retrace wait of its own (Wayland's FIFO is paced the same
+	// way). B_BAD_VALUE: no such share. 'r5Sf' as a number.
+	AS_R5_SHARE_FIFO = 0x72355366,
+	// #5613: once per shared swapchain made with
+	// VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, after AS_R5_SHARE_IMAGES
+	// and before the first present, with a reply. Program -> app_server:
+	// int32 view token, int32 share id. From B_OK on, the compose draws the
+	// share's images premultiplied over the window's own pixels and glass
+	// under the view, instead of copying them. B_BAD_VALUE: no such share;
+	// B_NOT_ALLOWED: no compositor. The WSI also sends it with view token
+	// and share id -1 to learn whether app_server knows it: an older one
+	// answers B_ERROR, and the WSI then offers only the opaque swapchain.
+	// 'r5Sa' as a number.
+	AS_R5_SHARE_ALPHA = 0x72355361
+};
+
+
+enum {
+	// #5613: a bit of the options of BView::SetViewBitmap(), above every
+	// Haiku option: the bitmap (B_RGBA32) has straight alpha. app_server
+	// fills the view's colour first (alpha 0 on a glass view, as for any
+	// glass view) and blends the bitmap over it with B_ALPHA_COMPOSITE,
+	// instead of copying it. The WSI's copy path sets it for a
+	// premultiplied swapchain, after it made the pixels straight.
+	R5_VIEW_BITMAP_STRAIGHT_ALPHA = 0x40000000
+};
+
+
+#endif	// _R5_SERVER_PROTOCOL_H

@@ -58,6 +58,11 @@
 #include <agg_trans_affine.h>
 
 #include "AlphaMask.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "ColorConversion.h"
+// SPDX-SnippetEnd
 #include "DrawState.h"
 #include "ServerBitmap.h"
 #include "GlobalSubpixelSettings.h"
@@ -154,20 +159,102 @@ upload_texture(SkiaTarget* target, sk_sp<SkImage> image)
 // SPDX-SnippetEnd
 
 
-static sk_sp<SkRuntimeEffect>
-blend_effect()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	14 Dec 2026 (performance audit P1): the R5 shader in four sizes, put
+	together from the pieces in SkiaShaders.h. blend_variant() picks the
+	smallest one that reaches every branch the uniforms of a draw take.
+*/
+enum {
+	kBlendFill		= 0,	// no special, no Painter sampling, no compOp
+	kBlendBitmap	= 1,	// specials and Painter's sampling, no compOp
+	kBlendLcd		= 2,	// subpixel text in the solid high colour
+	kBlendAll		= 3,	// everything (compOps, the rest)
+	kBlendCount
+};
+
+
+static SkString
+blend_text(int variant)
 {
-	static const sk_sp<SkRuntimeEffect> sEffect = []() {
-		SkRuntimeEffect::Result result
-			= SkRuntimeEffect::MakeForShader(SkString(kR5BlendSkSL));
-		if (!result.effect) {
-			fprintf(stderr, "app_server: r5 blend shader: %s\n",
-				result.errorText.c_str());
-		}
-		return result.effect;
-	}();
-	return sEffect;
+	SkString text(kR5BlendHead);
+	if (variant == kBlendLcd) {
+		text.append(kR5BlendLcdSolid);
+		text.append(kR5BlendMainOpen);
+		text.append(kR5BlendMainLcd);
+		text.append(kR5BlendMainLcdOnly);
+		return text;
+	}
+	text.append(variant == kBlendAll ? kR5BlendCompOp : kR5BlendCompOpNone);
+	text.append(kR5BlendPattern);
+	text.append(variant == kBlendFill
+		? kR5BlendSamplingNone : kR5BlendSampling);
+	text.append(variant == kBlendFill ? kR5BlendSpecialNone : kR5BlendSpecial);
+	text.append(variant == kBlendBitmap
+		? kR5BlendPatternPixelNone : kR5BlendPatternPixel);
+	text.append(kR5BlendColorsPixel);
+	text.append(kR5BlendPixel);
+	if (variant == kBlendAll)
+		text.append(kR5BlendLcdAny);
+	text.append(kR5BlendMainOpen);
+	if (variant == kBlendAll)
+		text.append(kR5BlendMainLcd);
+	text.append(kR5BlendMainGrey);
+	return text;
 }
+
+
+static sk_sp<SkRuntimeEffect>
+blend_effect(int variant)
+{
+	struct Effects {
+		sk_sp<SkRuntimeEffect> effect[kBlendCount];
+	};
+	// SkSL is only parsed here (no pipeline is compiled), so all four at once
+	static const Effects sEffects = []() {
+		static const char* const kNames[kBlendCount]
+			= { "fill", "bitmap", "subpixel text", "all" };
+		Effects effects;
+		for (int i = 0; i < kBlendCount; i++) {
+			SkRuntimeEffect::Result result
+				= SkRuntimeEffect::MakeForShader(blend_text(i));
+			if (!result.effect) {
+				fprintf(stderr, "app_server: r5 blend shader (%s): %s\n",
+					kNames[i], result.errorText.c_str());
+			}
+			effects.effect[i] = result.effect;
+		}
+		return effects;
+	}();
+	if (variant < 0 || variant >= kBlendCount)
+		variant = kBlendAll;
+	return sEffects.effect[variant];
+}
+
+
+/*!	The shader of blend_effect() for these uniforms (_Composite()): every
+	branch blendPixel() takes with them is in it.
+*/
+static int
+blend_variant(int mode, int alphaKind, int hasCover, int special,
+	int sampling, bool useColors, bool solid, bool solidLow)
+{
+	if (hasCover == 2) {
+		if (special == 0 && !useColors && solid && !solidLow
+			&& (mode == B_OP_COPY || mode == B_OP_OVER))
+			return kBlendLcd;
+		return kBlendAll;
+	}
+	if (mode == B_OP_ALPHA && alphaKind >= 4)
+		return kBlendAll;
+	if (special == 0 && sampling == 0)
+		return kBlendFill;
+	if (special != 0 || useColors)
+		return kBlendBitmap;
+	return kBlendAll;
+}
+// SPDX-SnippetEnd
 
 
 /*!	A colour written as it is: an SkPaint colour is premultiplied by Skia,
@@ -354,6 +441,7 @@ SkiaTarget::MakeRaster()
 {
 	if (fRaster)
 		return;
+	_DropSpare();
 	fSurface.reset();
 	fImage.Unset();
 	fScratch.reset();
@@ -415,6 +503,13 @@ SkiaTarget::LeakGpu()
 	// SPDX-SnippetEnd
 	// release() drops the pointer and does not unref. The device may
 	// already be gone, or about to be left in place.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A11: the spare leaks with the rest
+	(void)fSpareSurface.release();
+	fSpare.Detach();
+	// SPDX-SnippetEnd
 	(void)fSurface.release();
 	(void)fScratch.release();
 	(void)fScratchLcd.release();
@@ -447,6 +542,11 @@ SkiaTarget::~SkiaTarget()
 	fTextures.clear();
 	fTextureBytes = 0;
 	fGradients.clear();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_DropSpare();
+	// SPDX-SnippetEnd
 	fSurface.reset();
 	fScratch.reset();
 	fScratchLcd.reset();
@@ -507,6 +607,38 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 			reused = true;
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A11: a moved origin cannot shift the pixels in
+	// the VkImage the compositor still shows at the old place; it draws
+	// into the spare instead, the VkImage of the size before, when no
+	// window buffer and no compose frame holds it any more (only the
+	// spare's reference and Graphite's, through the surface)
+	bool moved = left != fLeft || top != fTop;
+	bool fromSpare = false;
+	if (!reused && moved && fSpare.IsSet() && UsesSharedImage()
+		&& fGpu != NULL && fSpareSurface != nullptr
+		&& fSpare->CountReferences() == 2
+		&& width <= fSpare->AllocatedWidth()
+		&& height <= fSpare->AllocatedHeight()
+		&& fSpare->AllocatedWidth() - width < 2 * kImageStep
+		&& fSpare->AllocatedHeight() - height < 2 * kImageStep) {
+		image.SetTo(fGpu->ShareImage(fSpare.Get(), width, height), true);
+		if (image.IsSet()) {
+			surface = fSpareSurface;
+			fromSpare = true;
+			SkiaGpu::Profile(SkiaGpu::kCountImagesSpare);
+		}
+	}
+	if (reused)
+		SkiaGpu::Profile(SkiaGpu::kCountImagesInPlace);
+	// the spare's surface is set up below as a new image is (cleared, the
+	// old pixels copied at the new place: the origin moved), so nothing
+	// is made for it
+	if (fromSpare)
+		reused = true;
+	// SPDX-SnippetEnd
 	if (reused) {
 		// the image's pixels stay where the window's origin stays
 	} else if (UsesSharedImage()) {
@@ -536,6 +668,11 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 		}
 		if (!image.IsSet())
 			return false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		SkiaGpu::Profile(SkiaGpu::kCountImagesNew);
+		// SPDX-SnippetEnd
 		image->AcquireReference();
 		surface = SkSurfaces::WrapBackendTexture(fRecorder,
 			*(const skgpu::graphite::BackendTexture*)image->Texture(),
@@ -605,10 +742,34 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 				SkSamplingOptions(), &copy);
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A11: after a moved origin the VkImage before becomes the spare
+	// (the one taken from the spare is in use now); otherwise there is
+	// no spare to keep
+	if (moved && (!reused || fromSpare) && UsesSharedImage()
+		&& fImage.IsSet() && fSurface != nullptr && SkiaGpu::SpareImages()) {
+		fSpare.SetTo(fImage->Owner());
+		fSpareSurface = fSurface;
+		fSpareUsed = system_time();
+	} else if (!moved)
+		_DropSpare();
+	// SPDX-SnippetEnd
 	fSurface = surface;
 	fImage = image;
-	fScratch.reset();
-	fScratchLcd.reset();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU performance round 1, A11: the scratch surfaces are sized by the
+	// area drawn, not the window (Scratch()), so a resize that keeps the
+	// VkImage keeps them as well instead of making them again on the next
+	// antialiased draw.
+	if (!reused) {
+		fScratch.reset();
+		fScratchLcd.reset();
+	}
+	// SPDX-SnippetEnd
 	fWidth = width;
 	fHeight = height;
 	fLeft = left;
@@ -617,6 +778,27 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 	canvas->translate((float)-fLeft, (float)-fTop);
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaTarget::_DropSpare()
+{
+	// the surface first: its release gives Graphite's reference back
+	fSpareSurface.reset();
+	fSpare.Unset();
+}
+
+
+void
+SkiaTarget::DropStaleSpare()
+{
+	if (fSpare.IsSet() && system_time() - fSpareUsed > 1000000)
+		_DropSpare();
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -717,16 +899,94 @@ SkiaTarget::Upload(const uint8* bits, uint32 bytesPerRow)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static uint64 bitmap_hash(const uint8* bits, int32 length);
+
+
+/*!	GPU perf round 1, A14: under the lock, before a read point's Finish().
+	The program may have written the memory since the image last matched
+	it; then the upload after the read point stays.
+*/
+void
+SkiaTarget::NoteFinishStart()
+{
+	fFinishClean = false;
+	fDeliveredValid = false;
+	const uint8* bits;
+	size_t length;
+	if (fKnownValid && MemorySource(&bits, &length) && length <= INT32_MAX)
+		fFinishClean = bitmap_hash(bits, (int32)length) == fKnownHash;
+}
+
+
+/*!	From Deliver(), right after the read point's copy into the memory:
+	the hash of the bytes it wrote, so that a write of the program after
+	the copy is never taken for the image (#4684).
+*/
+void
+SkiaTarget::NoteDelivered()
+{
+	const uint8* bits;
+	size_t length;
+	fDeliveredValid = false;
+	if (fFinishClean && MemorySource(&bits, &length) && length <= INT32_MAX) {
+		fDeliveredHash = bitmap_hash(bits, (int32)length);
+		fDeliveredValid = true;
+	}
+}
+
+
+/*!	Under the lock, after a read point. \a delivered: its Finish()
+	copied all that was drawn into the memory, so with a clean start
+	(NoteFinishStart()) the memory is the image now.
+*/
+void
+SkiaTarget::SetUploadPending(bool delivered)
+{
+	fUploadPending = true;
+	fKnownValid = false;
+	if (delivered && fFinishClean && fDeliveredValid) {
+		fKnownHash = fDeliveredHash;
+		fKnownValid = true;
+	}
+	fFinishClean = false;
+	fDeliveredValid = false;
+}
+// SPDX-SnippetEnd
+
+
 void
 SkiaTarget::UploadIfPending()
 {
 	if (!fUploadPending)
 		return;
 	fUploadPending = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A14: the memory is still what the image holds.
+	// The hash is taken before the upload reads the memory: a write in
+	// between makes the next look upload again, never skip.
+	const uint8* memory;
+	size_t length;
+	bool hashed = MemorySource(&memory, &length) && length <= INT32_MAX;
+	uint64 hash = hashed ? bitmap_hash(memory, (int32)length) : 0;
+	if (hashed && fKnownValid && hash == fKnownHash) {
+		SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploadsSkipped);
+		return;
+	}
+	fKnownValid = false;
 	const uint8* bits;
 	uint32 bytesPerRow;
-	if (UploadSource(&bits, &bytesPerRow))
-		Upload(bits, bytesPerRow);
+	if (UploadSource(&bits, &bytesPerRow) && Upload(bits, bytesPerRow)) {
+		// the image holds these bytes now
+		SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploads);
+		fKnownValid = hashed;
+		fKnownHash = hash;
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -763,6 +1023,7 @@ SkiaTarget::ReleaseSurface()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fRasterBits = NULL;
+	_DropSpare();
 	// SPDX-SnippetEnd
 	fSurface.reset();
 	fImage.Unset();
@@ -794,6 +1055,8 @@ SkiaTarget::DropGpu()
 		fRecorder = NULL;
 		return;
 	}
+	// A11: the spare goes with the device
+	_DropSpare();
 	// SPDX-SnippetEnd
 	fSurface.reset();
 	fImage.Unset();
@@ -818,6 +1081,18 @@ SkiaTarget::DropGpu()
 static const size_t kTextureCount = 64;
 static const size_t kTextureBytes = 96 * 1024 * 1024;
 static const int32 kTextureLargest = 64 * 1024 * 1024;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// GPU performance round 1, A8: a client bitmap whose bytes changed on this
+// many draws in a row is "streaming" (a video, a browser page): it is
+// uploaded without the hash, which only said "changed" again. Every
+// kStreamProbe-th draw is hashed, and the draw after it too, so a bitmap
+// that stopped changing is found and cached again. Every upload reads the
+// current bytes, so no old picture is shown (#4684).
+static const uint32 kStreamAfter = 3;
+static const uint32 kStreamProbe = 16;
+// SPDX-SnippetEnd
 
 
 /*!	M13 step 1: a fast 64-bit hash of a bitmap's bytes, so a cached texture
@@ -887,13 +1162,19 @@ bitmap_hash(const uint8* bits, int32 length)
 */
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 sk_sp<SkImage>
 SkiaTarget::FindTexture(const void* id, const uint8* bits, int32 length,
 	int32 width, int32 height, int32 bytesPerRow, int32 space, bool raw,
-	uint32 generation, bool owned, bool* _hasFullHash, uint64* _fullHash)
+	uint32 generation, bool owned, bool* _hasFullHash, uint64* _fullHash,
+	bool* _streaming)
 {
 	if (_hasFullHash != NULL)
 		*_hasFullHash = false;
+	if (_streaming != NULL)
+		*_streaming = false;
 	for (Texture& texture : fTextures) {
 		if (texture.id != id || texture.width != width
 			|| texture.height != height || texture.bytesPerRow != bytesPerRow
@@ -906,23 +1187,28 @@ SkiaTarget::FindTexture(const void* id, const uint8* bits, int32 length,
 			if (generation == 0)
 				return nullptr;
 		} else {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
+			if (texture.changed >= kStreamAfter
+				&& texture.skipped < kStreamProbe - 1) {
+				texture.skipped++;
+				if (_streaming != NULL)
+					*_streaming = true;
+				return nullptr;
+			}
 			uint64 hash = bitmap_hash(bits, length);
 			if (_hasFullHash != NULL && _fullHash != NULL) {
 				*_hasFullHash = true;
 				*_fullHash = hash;
 			}
-			if (texture.hash != hash)
-			// SPDX-SnippetEnd
+			if (texture.hashless || texture.hash != hash)
 				return nullptr;
+			texture.changed = 0;
 		}
 		texture.used = system_time();
 		return texture.image;
 	}
 	return nullptr;
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1013,16 +1299,27 @@ SkiaTarget::GradientImage(const SkBitmap& colors)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 void
 SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 	int32 width, int32 height, int32 bytesPerRow, int32 space, bool raw,
 	uint32 generation, bool owned, const sk_sp<SkImage>& image,
-	bool hasFullHash, uint64 fullHash)
+	bool hasFullHash, uint64 fullHash, bool streaming)
 {
 	if (length <= 0 || length > kTextureLargest || image == nullptr)
 		return;
+	bool before = false;
+	uint32 beforeChanged = 0;
+	uint32 beforeSkipped = 0;
+	bool beforeHashless = false;
 	for (size_t i = 0; i < fTextures.size(); i++) {
 		if (fTextures[i].id == id && fTextures[i].raw == raw) {
+			before = !fTextures[i].owned && !owned;
+			beforeChanged = fTextures[i].changed;
+			beforeSkipped = fTextures[i].skipped;
+			beforeHashless = fTextures[i].hashless;
 			fTextureBytes -= fTextures[i].length;
 			fTextures.erase(fTextures.begin() + i);
 			break;
@@ -1052,14 +1349,26 @@ SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 		if (owned) {
 			texture.sample = 0;
 			texture.hash = 0;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		} else {
-		// SPDX-SnippetEnd
-			uint64 hash = hasFullHash ? fullHash : bitmap_hash(bits, length);
+			uint64 hash = 0;
+			if (!streaming)
+				hash = hasFullHash ? fullHash : bitmap_hash(bits, length);
 			texture.sample = hash;
 			texture.hash = hash;
+		}
+		texture.hashless = !owned && streaming;
+		if (owned || !before) {
+			texture.changed = 0;
+			texture.skipped = 0;
+		} else if (streaming) {
+			texture.changed = beforeChanged;
+			texture.skipped = beforeSkipped;
+		} else {
+			// A hash after hashless uploads compared with nothing: the
+			// next draw is hashed too, to see whether the bytes still
+			// change.
+			texture.changed = beforeChanged + 1;
+			texture.skipped = beforeHashless ? kStreamProbe - 1 : 0;
 		}
 		texture.lookups = 0;
 		texture.image = image;
@@ -1069,6 +1378,7 @@ SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 	} catch (...) {
 	}
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -1083,8 +1393,12 @@ SkiaTarget::KeepTexture(const void* id, const uint8* bits, int32 length,
 SkSurface*
 SkiaTarget::Scratch(bool lcd, const SkIRect& area)
 {
-	if (!fRaster)
-		return Scratch(lcd);
+	// 14 Dec 2026 (performance audit P15): a GPU scratch was a full-window
+	// render target (8 MB at 1080p, each) for the first antialiased shape or
+	// line of text; it now covers the area drawn too, grown in steps of 128
+	// pixels so a few sizes cover most draws without a new texture each time
+	if (!fRaster && fRecorder == NULL)
+		return NULL;
 	if (lcd && fScratchLcd != nullptr
 		&& fScratchLcdRGB != gSubpixelOrderingRGB)
 		fScratchLcd.reset();
@@ -1101,10 +1415,19 @@ SkiaTarget::Scratch(bool lcd, const SkIRect& area)
 			width = max_c(width, scratch->width());
 			height = max_c(height, scratch->height());
 		}
+		if (!fRaster) {
+			width = min_c((width + 127) & ~127, max_c(fWidth, need.width()));
+			height = min_c((height + 127) & ~127, max_c(fHeight, need.height()));
+		}
 		SkSurfaceProps props = text_props();
 		// the old one goes first, so both are never in memory at once
 		scratch.reset();
-		scratch = SkSurfaces::Raster(target_info(width, height), 0, &props);
+		if (fRaster) {
+			scratch = SkSurfaces::Raster(target_info(width, height), 0, &props);
+		} else {
+			scratch = SkSurfaces::RenderTarget(fRecorder,
+				target_info(width, height), skgpu::Mipmapped::kNo, &props);
+		}
 		if (scratch == nullptr)
 			return NULL;
 		if (lcd)
@@ -1122,7 +1445,7 @@ SkiaTarget::Scratch(bool lcd, const SkIRect& area)
 SkIRect
 SkiaTarget::ScratchRect(const SkSurface* scratch, const SkIRect& screen) const
 {
-	if (fRaster && scratch != NULL) {
+	if (scratch != NULL) {
 		const SkIPoint& origin = scratch == fScratchLcd.get()
 			? fScratchLcdOrigin : fScratchOrigin;
 		return screen.makeOffset(-origin.fX, -origin.fY);
@@ -1130,66 +1453,6 @@ SkiaTarget::ScratchRect(const SkSurface* scratch, const SkIRect& screen) const
 	return screen.makeOffset(-fLeft, -fTop);
 }
 // SPDX-SnippetEnd
-
-
-SkSurface*
-SkiaTarget::Scratch(bool lcd)
-{
-	if (lcd) {
-		if (fScratchLcd != nullptr && fScratchLcdRGB != gSubpixelOrderingRGB)
-			fScratchLcd.reset();
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (fScratchLcd == nullptr && (fRecorder != NULL || fRaster)
-			&& fWidth > 0 && fHeight > 0) {
-		// SPDX-SnippetEnd
-			fScratchLcdRGB = gSubpixelOrderingRGB;
-			SkSurfaceProps props = text_props();
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			if (fRaster) {
-				fScratchLcd = SkSurfaces::Raster(target_info(fWidth, fHeight),
-					0, &props);
-			} else {
-				fScratchLcd = SkSurfaces::RenderTarget(fRecorder,
-					target_info(fWidth, fHeight), skgpu::Mipmapped::kNo,
-					&props);
-			}
-			// SPDX-SnippetEnd
-			if (fScratchLcd != nullptr) {
-				SkCanvas* canvas = fScratchLcd->getCanvas();
-				canvas->translate((float)-fLeft, (float)-fTop);
-			}
-		}
-		return fScratchLcd.get();
-	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (fScratch == nullptr && (fRecorder != NULL || fRaster) && fWidth > 0
-		&& fHeight > 0) {
-	// SPDX-SnippetEnd
-		SkSurfaceProps props = text_props();
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (fRaster) {
-			fScratch = SkSurfaces::Raster(target_info(fWidth, fHeight), 0,
-				&props);
-		} else {
-			fScratch = SkSurfaces::RenderTarget(fRecorder,
-				target_info(fWidth, fHeight), skgpu::Mipmapped::kNo, &props);
-		}
-		// SPDX-SnippetEnd
-		if (fScratch != nullptr) {
-			SkCanvas* canvas = fScratch->getCanvas();
-			canvas->translate((float)-fLeft, (float)-fTop);
-		}
-	}
-	return fScratch.get();
-}
 
 
 void
@@ -1679,7 +1942,21 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 {
 	if (fTarget == NULL || !fTarget->HasSurface())
 		return false;
-	sk_sp<SkRuntimeEffect> effect = blend_effect();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// 14 Dec 2026 (performance audit P1): the smallest of the four shaders
+	// that has every branch these uniforms take
+	bool solidHigh = source.forceSolidHigh || same_pattern(fPattern,
+		kR5SolidHigh);
+	bool solidLow = !source.forceSolidHigh && same_pattern(fPattern,
+		kR5SolidLow);
+	int alphaKind = _AlphaKind();
+	int hasCover = coverage == nullptr ? 0 : source.lcd ? 2 : 1;
+	sk_sp<SkRuntimeEffect> effect = blend_effect(blend_variant(
+		(int)fDrawingMode, alphaKind, hasCover, source.special,
+		source.sampling, source.useColors, solidHigh || solidLow, solidLow));
+	// SPDX-SnippetEnd
 	if (effect == nullptr)
 		return false;
 
@@ -1733,6 +2010,10 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 			-fTarget->Left(), -fTarget->Top()));
 		if (dst == nullptr)
 			return false;
+		// GPU perf round 1, A5: how many of these copies a destination
+		// read would save, on glass (not opaque) and opaque targets
+		SkiaGpu::Profile(fTarget->IsOpaque() ? SkiaGpu::kCountSnapshotOpaque
+			: SkiaGpu::kCountSnapshotGlass);
 		fTarget->AddPendingBytes(bounds.width(), bounds.height());
 		builder.child("dstImage") = dst->makeShader(SkTileMode::kClamp,
 			SkTileMode::kClamp, nearest, &at);
@@ -1770,19 +2051,16 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	// SPDX-SnippetEnd
 	builder.child("maskImage") = mask != nullptr ? mask : none;
 
-	bool solidHigh = source.forceSolidHigh || same_pattern(fPattern,
-		kR5SolidHigh);
-	bool solidLow = !source.forceSolidHigh && same_pattern(fPattern,
-		kR5SolidLow);
-	int alphaKind = _AlphaKind();
-
 	builder.uniform("mode") = (int)fDrawingMode;
 	builder.uniform("alphaKind") = alphaKind;
 	builder.uniform("solid") = (solidHigh || solidLow) ? 1 : 0;
 	builder.uniform("solidLow") = solidLow ? 1 : 0;
 	builder.uniform("useColors") = source.useColors ? 1 : 0;
-	builder.uniform("hasCover") = coverage == nullptr ? 0
-		: source.lcd ? 2 : 1;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	builder.uniform("hasCover") = hasCover;
+	// SPDX-SnippetEnd
 	builder.uniform("hasMask") = mask != nullptr ? 1 : 0;
 	builder.uniform("special") = source.special;
 	builder.uniform("blendAlpha") = source.blendAlpha;
@@ -1826,28 +2104,28 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 	if (coverage != nullptr)
 		SkiaGpu::Profile(SkiaGpu::kCountCoverage);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	SkCanvas* canvas = fTarget->Canvas();
 	for (int32 i = 0; i < rects.CountRects(); i++) {
 		clipping_rect r = rects.RectAtInt(i);
 		canvas->drawIRect(SkIRect::MakeLTRB(r.left, r.top, r.right + 1,
 			r.bottom + 1), paint);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		// 6 Dec 2026 (audit A4-5): work for the next run, not memory
 		fTarget->AddPendingPixels(r.right - r.left + 1, r.bottom - r.top + 1);
 	}
 	fTarget->AddDamage(rects);
 	return true;
+	// SPDX-SnippetEnd
 }
-// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	6 Dec 2026: whether the R5 shader reads the destination for this
-	source at full coverage without a mask (kR5BlendSkSL, blendPixel()).
+	source at full coverage without a mask (the R5 shader, blendPixel()).
 	B_OP_COPY writes the pattern's colour, the gradient's or the bitmap's
 	colour with alpha 255 (or the colour as it is), whatever was there.
 	B_OP_OVER does the same for the solid high colour and for colours that
@@ -2898,6 +3176,28 @@ SkiaPainter::FillRect(const BRect& r, const BGradient* gradient)
 			BRect rect(a, b);
 			SkIRect bounds = SkIRect::MakeLTRB((int32)rect.left,
 				(int32)rect.top, (int32)rect.right + 1, (int32)rect.bottom + 1);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// 14 Dec 2026 (performance audit, P16): a translucent solid
+			// rectangle (selections, hover, overlays) took a copy of the
+			// destination and the R5 shader. On an opaque image in the new
+			// look it is the hardware's own blend, by the rule of M13
+			// option E for bitmaps above (a step of 1 at most, alpha 255
+			// stays 255). The classic look, where the compare set runs,
+			// keeps blend_line32().
+			if (sHardwareBlend && fTarget->IsOpaque() && !sClassic) {
+				SkPaint paint;
+				paint.setColor(SkColorSetARGB(c.alpha, c.red, c.green,
+					c.blue));
+				paint.setBlendMode(SkBlendMode::kSrcOver);
+				SkRect fill = SkRect::Make(bounds);
+				_DirectDraw(bounds, SkMatrix::I(), [&](SkCanvas* canvas) {
+					canvas->drawRect(fill, paint);
+				});
+				return _Clipped(rect);
+			}
+			// SPDX-SnippetEnd
 			Source source;
 			source.special = kSpecialBlendLine32;
 			source.blendAlpha = c.alpha;
@@ -3390,6 +3690,11 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	bool streaming = false;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	// 7 Dec 2026 (audit 1.15): a bitmap an offscreen window draws into on
 	// the same GPU is read from that window's image, in the order RunWork
 	// inserts the recordings: no wait for its pixels in memory. The
@@ -3426,7 +3731,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		image = fTarget->FindTexture(textureId, bitmap->Bits(),
 			bitmap->BitsLength(), width, height, bitmap->BytesPerRow(),
 			textureSpace, raw, bitmap->Generation(), owned, &hasFullHash,
-			&fullHash);
+			&fullHash, &streaming);
 	}
 	// SPDX-SnippetEnd
 	if (image == nullptr) {
@@ -3449,23 +3754,23 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 		SkBitmap pixels;
 		if (!pixels.tryAllocPixels(target_info(width, height)))
 			return touched;
-		BBitmap converted(BRect(0, 0, width - 1, height - 1),
-			B_BITMAP_NO_SERVER_LINK, B_RGBA32);
-		if (converted.InitCheck() != B_OK
-			|| converted.ImportBits(bitmap->Bits(), bitmap->BitsLength(),
-				bitmap->BytesPerRow(), 0, space) < B_OK)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// 14 Dec 2026 (performance audit P13): converted straight into the
+		// SkBitmap, as BBitmap::ImportBits() does, instead of into a BBitmap
+		// first (its own allocation) and a row copy after
+		if (BPrivate::ConvertBits(bitmap->Bits(), pixels.getPixels(),
+				bitmap->BitsLength(), (int32)pixels.computeByteSize(),
+				bitmap->BytesPerRow(), (int32)pixels.rowBytes(), space,
+				B_RGBA32, width, height) < B_OK)
 			return touched;
-		for (int32 y = 0; y < height; y++) {
-			memcpy((uint8*)pixels.getAddr32(0, y),
-				(const uint8*)converted.Bits() + y * converted.BytesPerRow(),
-				width * 4);
-		}
+		// SPDX-SnippetEnd
 		// BitmapPainter::_TransparentMagicToAlpha()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		if (!opaqueCopy && (space == B_RGB32 || space == B_RGB15)) {
-		// SPDX-SnippetEnd
 			for (int32 y = 0; y < height; y++) {
 				const uint8* row = bitmap->Bits() + y * bitmap->BytesPerRow();
 				uint32* out = pixels.getAddr32(0, y);
@@ -3478,6 +3783,7 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 				}
 			}
 		}
+		// SPDX-SnippetEnd
 		pixels.setImmutable();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -3487,13 +3793,13 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 	}
 	if (image == nullptr)
 		return touched;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	fTarget->KeepTexture(textureId, bitmap->Bits(), bitmap->BitsLength(), width,
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		height, bitmap->BytesPerRow(), textureSpace, raw, bitmap->Generation(),
-		// SPDX-SnippetEnd
-		owned, image, hasFullHash, fullHash);
+		owned, image, hasFullHash, fullHash, streaming);
+	// SPDX-SnippetEnd
 	}
 
 	// bitmap pixel (sx, sy) covers screen [offset + s * scale, ...)
@@ -3567,6 +3873,18 @@ SkiaPainter::DrawBitmap(const ServerBitmap* bitmap, BRect bitmapRect,
 				}
 			}
 			if (source.special != kSpecialNone) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// audit P13: nearest sampling at a whole-pixel offset reads
+				// the bitmap's own pixels
+				if (fTarget->IsRaster() && offsetX == floorf(offsetX)
+					&& offsetY == floorf(offsetY)) {
+					source.rasterImage = image;
+					source.rasterLeft = (int32)offsetX;
+					source.rasterTop = (int32)offsetY;
+				}
+				// SPDX-SnippetEnd
 				_Composite(bounds, nullptr, source);
 				return touched;
 			}
@@ -3927,9 +4245,22 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 		} catch (...) {
 		}
 	}
+	// 14 Dec 2026 (performance audit, P19): two stops in the new look on
+	// the GPU make no ramp image (twoStops below), so their entries go into
+	// memory on the stack instead of a new SkBitmap; they are still
+	// computed, for "opaque"
+	int32 stops = gradient.CountColorStops();
+	if (stops <= 0)
+		return nullptr;
+	bool twoStops = !sClassic && stops == 2
+		&& isfinite(gradient.ColorStopAtFast(0)->offset)
+		&& isfinite(gradient.ColorStopAtFast(1)->offset);
+	uint32 stackRamp[256];
 	uint32* colors;
 	if (cpu != nullptr)
 		colors = cpu->ramp;
+	else if (twoStops)
+		colors = stackRamp;
 	else {
 		// allocPixels() aborts app_server when there is no memory
 		if (!ramp.tryAllocPixels(target_info(256, 1)))
@@ -3938,9 +4269,6 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	}
 	// SPDX-SnippetEnd
 	memset(colors, 0, 256 * 4);
-	int32 stops = gradient.CountColorStops();
-	if (stops <= 0)
-		return nullptr;
 	for (int32 i = 0; i < stops - 1; i++) {
 		BGradient::ColorStop* from = gradient.ColorStopAtFast(i);
 		BGradient::ColorStop* to = gradient.ColorStopAtFast(i + 1);
@@ -4013,8 +4341,7 @@ SkiaPainter::_GradientShader(const BGradient& gradient, bool* _ok,
 	// from the stops. The classic look keeps the image: its entries are
 	// Painter's to the bit, where the GPU's division may round a step
 	// differently at an exact half.
-	bool twoStops = !sClassic && stops == 2 && isfinite(first->offset)
-		&& isfinite(last->offset);
+	// (twoStops is set above, before the ramp's memory is chosen)
 	sk_sp<SkImage> image;
 	if (!twoStops && cpu == nullptr) {
 		ramp.setImmutable();
@@ -4160,7 +4487,7 @@ render_shader(const sk_sp<SkShader>& shader, const SkIRect& bounds,
 
 
 /*!	7 Dec 2026 (Skia CPU): _Composite() on a raster target. The R5 shader
-	(kR5BlendSkSL) in C++ (SkiaRasterBlend.cpp), on the target's memory:
+	(SkiaShaders.h) in C++ (SkiaRasterBlend.cpp), on the target's memory:
 	no copy of the destination, and the gradient computed per row instead
 	of interpreted per pixel. Returns false when it cannot read a plane;
 	the shader draws it then.
@@ -4202,7 +4529,25 @@ SkiaPainter::_RasterComposite(const SkIRect& bounds,
 		blend.hasMask = 1;
 	}
 	SkBitmap colorBits;
-	if ((source.colors != nullptr || source.cpuGradient != nullptr)
+	// 14 Dec 2026 (performance audit P13): an unscaled bitmap in the
+	// target's own format is read where it is; drawing it with kSrc into
+	// colorBits gave the same bytes (target_info(): Skia never converts)
+	SkPixmap imagePixels;
+	bool direct = source.rasterImage != nullptr
+		&& source.rasterImage->peekPixels(&imagePixels)
+		&& imagePixels.colorType() == kBGRA_8888_SkColorType
+		&& imagePixels.alphaType() == kPremul_SkAlphaType
+		&& imagePixels.colorSpace() == nullptr
+		&& SkIRect::MakeXYWH(source.rasterLeft, source.rasterTop,
+			imagePixels.width(), imagePixels.height()).contains(bounds);
+	if (direct) {
+		blend.colors.bits = (const uint8*)imagePixels.addr();
+		blend.colors.bytesPerRow = (int32)imagePixels.rowBytes();
+		blend.colors.left = source.rasterLeft;
+		blend.colors.top = source.rasterTop;
+		blend.colors.width = imagePixels.width();
+		blend.colors.height = imagePixels.height();
+	} else if ((source.colors != nullptr || source.cpuGradient != nullptr)
 		&& (source.useColors || source.special != 0)) {
 		if (source.cpuGradient != nullptr)
 			blend.gradient = source.cpuGradient.get();

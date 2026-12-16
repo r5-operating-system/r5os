@@ -50,12 +50,11 @@
 #include <new>
 #include <stdio.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <SensorRoster.h>
 #include <StringForSize.h>
-#include <r5_gpu.h>
 #include <system/r5_os_version.h>
 #if defined(__i386__) || defined(__x86_64__)
 #include <r5_x86_cpu.h>
@@ -350,23 +349,38 @@ graphics_name()
 }
 
 
-static const char*
+/*!	"Hardware accelerated · 48 °C". The sensor node is read-only and costs
+	no GPU address space, so reading it at every refresh is cheap
+	(docs/design/GPU-SENSORS.md, decision 6). Without a GPU temperature
+	the detail stays as it was.
+*/
+static BString
 graphics_detail()
 {
-	int fd = open("/dev/gpu/radeon_hd/0", O_RDWR);
-	if (fd < 0)
-		return B_TRANSLATE("Drawn by the processor (software)");
-	r5_gpu_info info;
-	memset(&info, 0, sizeof(info));
-	info.size = sizeof(info);
-	info.version = 1;
-	bool ok = ioctl(fd, R5_GPU_GET_INFO, &info, sizeof(info)) == 0;
-	close(fd);
-	if (ok && (info.capabilities & R5_GPU_CAP_AVAILABLE) != 0
-		&& (info.capabilities & R5_GPU_CAP_LOST) == 0) {
-		return B_TRANSLATE("Hardware accelerated");
+	// The Power Kit holds the rule, the same as app_server's (X1 boot 54).
+	bool accelerated = r5_is_gpu_accelerated();
+	BSensorRoster roster;
+
+	BString detail = accelerated ? B_TRANSLATE("Hardware accelerated")
+		: B_TRANSLATE("Drawn by the processor (software)");
+
+	// GPUs come first in the roster's list.
+	for (int32 i = 0; i < roster.CountSensors(); i++) {
+		r5_sensor_info sensor;
+		if (roster.GetSensorInfo(i, &sensor) != B_OK)
+			continue;
+		if (sensor.source != B_SENSOR_SOURCE_GPU)
+			break;
+		if (sensor.index != 0 || sensor.kind != B_SENSOR_TEMPERATURE)
+			continue;
+		BString temperature;
+		temperature.SetToFormat("%" B_PRId64 " °C",
+			(sensor.value + 500) / 1000);
+		detail << " · " << temperature;
+		break;
 	}
-	return B_TRANSLATE("Drawn by the processor (software)");
+
+	return detail;
 }
 
 
@@ -1227,7 +1241,7 @@ InformationView::InformationView(SettingsContext* context)
 		storageBar);
 
 	fGraphics->SetLines(graphics_name().String(),
-		graphics_detail(), -1.0f);
+		graphics_detail().String(), -1.0f);
 	fDisplay->SetLines(display_value().String(), display_detail().String(),
 		-1.0f);
 	fRunningValue = running_value();
@@ -1495,7 +1509,7 @@ InformationView::_CopyText() const
 	add_copy_line(text, B_TRANSLATE("Graphics: %value%"),
 		graphics_name().String());
 	add_copy_line(text, B_TRANSLATE("Graphics detail: %value%"),
-		graphics_detail());
+		graphics_detail().String());
 	add_copy_line(text, B_TRANSLATE("Display: %value%"),
 		display_value().String());
 	add_copy_line(text, B_TRANSLATE("Display detail: %value%"),

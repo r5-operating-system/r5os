@@ -28,9 +28,38 @@ const uint32 kMsgPowerUnwatch		= 'r5pu';
 	// messenger "target": gets kMsgPowerChanged for the profile and the
 	// settings
 
+const uint32 kMsgSensorWatch		= 'r5sw';
+const uint32 kMsgSensorUnwatch		= 'r5sx';
+	// messenger "target": gets kMsgSensorChanged (<SensorRoster.h>) when a
+	// GPU starts or stops throttling, or a sensor comes or goes
+
 // To the service's admin port (r5_admin_send(), administrator or grant)
 const uint32 kMsgPowerSetSettings	= 'r5ps';
 	// the settings fields; reply: int32 "status"
+
+// To the service's admin port, from any program (added 15 Dec 2026,
+// docs/design/KEEP-SCREEN-ON.md). The kernel names the team and uid.
+const uint32 kMsgPowerHold			= 'r5ph';
+	// int32 "flags" (power_hold_flags), string "reason"; reply: int32
+	// "status", int32 "token"
+const uint32 kMsgPowerRelease		= 'r5pr';
+	// int32 "token"; reply: int32 "status"
+const uint32 kMsgPowerGetHolds		= 'r5pl';
+	// reply: int32 "status", a BMessage "hold" for each hold of the
+	// sender's account (every account for uid 0)
+
+static const size_t kPowerHoldReasonMax = 128;
+	// bytes; a longer reason is cut at a character boundary
+static const size_t kPowerHoldsPerTeam = 8;
+static const size_t kPowerHoldsPerAccount = 16;
+	// so one person's programs cannot fill the list for everyone
+static const size_t kPowerHoldsMax = 64;
+
+// The power service to itself, through its own looper (r5_admin_mark_local):
+// the holds of an account changed. Watchers and input_server are told here,
+// never on the admin thread.
+const uint32 kMsgPowerHoldsChanged	= 'r5pc';
+	// int32 "uid"
 
 // The settings fields; the same names as the lines of the file.
 #define R5_POWER_PROFILE_BATTERY	"profile_on_battery"

@@ -98,6 +98,11 @@ r5_screen_change_allowed(team_id team, bool makeDefault)
 #include <PrivateScreen.h>
 #include <RosterPrivate.h>
 #include <ServerProtocol.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5ServerProtocol.h>
+// SPDX-SnippetEnd
 #include <WindowPrivate.h>
 
 #include "AppFontManager.h"
@@ -165,6 +170,35 @@ log_window_effects(uint32 before, uint32 after, int32 strengthBefore,
 		fprintf(stderr, "app_server: effect strength %s\n", name);
 		syslog(LOG_INFO, "app_server: effect strength %s\n", name);
 	}
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	#5613: the shared view \a viewToken of this team starts or stops being
+	see-through (View::SetSeeThrough()). A view with B_TRANSPARENT_COLOR is
+	drawn again, so the window's pixels under it get the colour it lies over.
+*/
+static void
+set_view_see_through(Desktop* desktop, BPrivate::BTokenSpace& viewTokens,
+	int32 viewToken, bool seeThrough)
+{
+	if (!desktop->LockAllWindows())
+		return;
+	View* view = NULL;
+	if (viewTokens.GetToken(viewToken, B_HANDLER_TOKEN, (void**)&view) == B_OK
+		&& view != NULL && view->Window() != NULL
+		&& view->IsSeeThrough() != seeThrough) {
+		view->SetSeeThrough(seeThrough);
+		if (view->ViewColor() == B_TRANSPARENT_COLOR) {
+			BRegion area;
+			area.Set((clipping_rect)view->Bounds());
+			view->Window()->InvalidateView(view, area);
+		}
+	}
+	desktop->UnlockAllWindows();
 }
 // SPDX-SnippetEnd
 
@@ -4270,6 +4304,9 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			Compositor* compositor = fDesktop->GetCompositor();
 			if (status == B_OK && compositor != NULL)
 				compositor->ShareEnd(fClientTeam, viewToken, shareId);
+			// #5613: the view is no longer see-through
+			if (status == B_OK)
+				set_view_see_through(fDesktop, fViewTokens, viewToken, false);
 			fLink.StartMessage(B_OK);
 			fLink.Flush();
 			break;
@@ -4335,6 +4372,73 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				status = compositor != NULL
 					? compositor->ShareStatus(fClientTeam, viewToken, shareId)
 					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #5548: the share's wake and changed semaphores
+		// (R5ServerProtocol.h, Compositor::ShareWake)
+		case AS_R5_SHARE_WAKE:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			sem_id wake = -1;
+			sem_id changed = -1;
+			link.Read<int32>(&viewToken);
+			link.Read<int32>(&shareId);
+			link.Read<sem_id>(&wake);
+			status_t status = link.Read<sem_id>(&changed);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareWake(fClientTeam, viewToken, shareId,
+						wake, changed)
+					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		// GPU performance round 1, M1: a FIFO share queues its presents
+		// (R5ServerProtocol.h, Compositor::ShareFifo)
+		case AS_R5_SHARE_FIFO:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			link.Read<int32>(&viewToken);
+			status_t status = link.Read<int32>(&shareId);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareFifo(fClientTeam, viewToken, shareId)
+					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		// #5613: a see-through shared view (R5ServerProtocol.h,
+		// Compositor::ShareAlpha)
+		case AS_R5_SHARE_ALPHA:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			link.Read<int32>(&viewToken);
+			status_t status = link.Read<int32>(&shareId);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareAlpha(fClientTeam, viewToken, shareId)
+					: B_NOT_ALLOWED;
+			// the window's pixels under the view are its colour, or its
+			// parent's (View::IsSeeThrough())
+			if (status == B_OK)
+				set_view_see_through(fDesktop, fViewTokens, viewToken, true);
 			fLink.StartMessage(status);
 			fLink.Flush();
 			break;

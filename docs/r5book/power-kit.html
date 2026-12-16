@@ -38,6 +38,8 @@
 				<li><a href="#roster">BPowerRoster</a> &mdash; Batteries, power source, profile, sleep, settings.</li>
 				<li><a href="#watching">Watching</a> &mdash; The kMsgPowerChanged message and its fields.</li>
 				<li><a href="#example">Example</a> &mdash; A program that follows the battery and the profile.</li>
+				<li><a href="#hold">BPowerHold</a> &mdash; Keep the screen on, or the computer awake, while a program needs it.</li>
+				<li><a href="#sensors">BSensorRoster</a> &mdash; Temperatures, GPU clocks and load, GPU activity per engine and per program.</li>
 				<li><a href="#brightness">Brightness</a> &mdash; Haiku's BScreen call.</li>
 				<li><a href="#cases">Without a battery, in Safe mode, and sleep</a> &mdash; What a program gets.</li>
 				<li><a href="#settings">Where users see it</a> &mdash; The Power page in Settings.</li>
@@ -112,6 +114,7 @@
 				<tr><td><code>B_POWER_PROFILE_CHANGED</code></td><td>int32 "profile"</td><td>The power service set another profile.</td></tr>
 				<tr><td><code>B_POWER_SETTINGS_CHANGED</code></td><td>&mdash;</td><td>Someone changed the machine's power settings.</td></tr>
 				<tr><td><code>B_POWER_WILL_SLEEP</code>, <code>B_POWER_DID_WAKE</code></td><td>&mdash;</td><td>Reserved for sleep. R5 does not send them.</td></tr>
+				<tr><td><code>B_POWER_HOLDS_CHANGED</code></td><td>&mdash;</td><td>A program took or dropped a <a href="#hold">hold</a>. Read <code>GetHolds()</code> again.</td></tr>
 			</table>
 		</section>
 
@@ -165,6 +168,125 @@ private:
 			<p>Link <code class="inline">be libr5power.so</code>.</p>
 		</section>
 
+		<section class="entry" id="hold">
+			<div class="entry-header"><h2>BPowerHold</h2><span class="kind">class</span></div>
+			<p>A video player, a slide show or a game keeps the screen on with a <code class="inline">BPowerHold</code>.
+			The hold lasts as long as the object, like a <code class="inline">BAutolock</code>: delete it and the
+			screen saver and the display-off timer count again from that moment. When the program quits or
+			crashes, the power service drops its holds within five seconds. Any program may hold its own screen;
+			it needs no administrator. Declared in <code class="inline">&lt;PowerRoster.h&gt;</code>, namespace
+			<code class="inline">BPowerKit</code>. Added 15 Dec 2026.</p>
+			<div class="member"><div class="sig">BPowerHold(uint32 flags, const char* reason);<br>~BPowerHold();</div>
+				<p><code class="inline">flags</code> is <code class="inline">B_HOLD_DISPLAY_ON</code> (no screen saver,
+				no display off), <code class="inline">B_HOLD_SYSTEM_AWAKE</code> (no sleep), or both.
+				<code class="inline">reason</code> is one short line in the program's words, such as "Playing a
+				video"; the person sees it on the Power page. A longer reason is cut at 128 bytes.</p></div>
+			<div class="member"><div class="sig">status_t InitCheck() const;<br>uint32 Flags() const;</div>
+				<p><code class="inline">B_OK</code> while the hold counts. <code class="inline">B_NO_INIT</code>
+				without the power service (Safe mode), <code class="inline">B_BAD_VALUE</code> for unknown flags,
+				<code class="inline">B_BUSY</code> when the program already has eight holds, the person 16, or
+				the computer 64. A hold ends when the program quits, crashes or starts another program
+				(<code class="inline">exec()</code>). When the power service restarts after a crash, every hold is
+				gone while <code class="inline">InitCheck()</code> still says <code class="inline">B_OK</code>; the
+				program does not take it again by itself.</p></div>
+			<div class="member"><div class="sig">status_t r5_power_hold(uint32 flags, const char* reason, int32* _token);<br>status_t r5_power_release(int32 token);</div>
+				<p>The same as plain calls, for C code and ports, in <code class="inline">&lt;PowerHold.h&gt;</code>
+				with the flags. Only the program that took a hold can release it.</p></div>
+			<div class="member"><div class="sig">status_t BPowerRoster::GetHolds(BMessage* holds) const;</div>
+				<p>The holds of the person who asks, one <code class="inline">BMessage</code> "hold" each: string
+				"name" (the program), string "reason", int32 "flags", int32 "team", int32 "uid". A program never
+				sees another person's holds.</p></div>
+			<table class="spec">
+				<tr><th>Situation</th><th>What the hold does</th></tr>
+				<tr><td>The person who holds is on screen</td><td>No screen saver and no display off. A display that is already off stays off until the person uses the keyboard or the mouse.</td></tr>
+				<tr><td>The screen is locked, or Sign in is shown</td><td>Nothing: the display goes off on its normal timer.</td></tr>
+				<tr><td>Another person is on screen (fast user switching)</td><td>Nothing until the holder is back on screen.</td></tr>
+				<tr><td>The person locks the screen by hand</td><td>The lock works as always.</td></tr>
+				<tr><td><code>B_HOLD_SYSTEM_AWAKE</code></td><td>Kept, and shown on the Power page; it takes effect when R5 can sleep.</td></tr>
+			</table>
+<pre><code>#include &lt;PowerRoster.h&gt;
+
+// Playing: keep the screen on.
+fScreenHold = new BPowerKit::BPowerHold(B_HOLD_DISPLAY_ON,
+	B_TRANSLATE("Playing a video"));
+if (fScreenHold-&gt;InitCheck() != B_OK) {
+	delete fScreenHold;
+	fScreenHold = NULL;
+}
+
+// Paused, stopped or closed: let it go.
+delete fScreenHold;
+fScreenHold = NULL;</code></pre>
+			<p>MediaPlayer holds while a video plays, and SDL 3 holds while a program keeps the screen saver off
+			(<code class="inline">SDL_DisableScreenSaver()</code>). As on other systems that is SDL's default
+			while its video is open, even in the background, so a game also delays the automatic lock; a
+			program that does not need it sets <code class="inline">SDL_HINT_VIDEO_ALLOW_SCREENSAVER</code> to 1.
+			The command
+			<code class="inline">powerhold display 60</code> holds for a minute from a Terminal;
+			<code class="inline">powerhold --list</code> shows the holds.</p>
+		</section>
+
+		<section class="entry" id="sensors">
+			<div class="entry-header"><h2>BSensorRoster</h2><span class="kind">class</span></div>
+			<table class="facts">
+				<tr><th>Declared in</th><td>&lt;SensorRoster.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5power.so</td></tr>
+			</table>
+			<p>Every temperature the computer reports, in one form: the graphics chip, the processor and the
+			board's ACPI zones. For a GPU it also gives the clocks, the firmware's load, why it slows down, how
+			busy each engine is, how much memory it uses, and which programs use it. Reading needs no service and
+			no rights, and works in Safe mode. A sensor that is not there is not in the list, so a program shows
+			no line for it instead of a 0. A temperature below -40 °C or above 150 °C counts as no
+			reading.</p>
+			<div class="member"><div class="sig">BSensorRoster();<br>status_t InitCheck() const;</div>
+				<p>The roster takes the list of sensors and GPUs when it is made and keeps their devices open, so a
+				graph that reads every second does not search again. Make it once per window.</p></div>
+			<div class="member"><div class="sig">int32 CountSensors() const;<br>status_t GetSensorInfo(int32 index, r5_sensor_info* info) const;</div>
+				<p>GPUs come first, then the processor, then the zones. Every call reads the value again.
+				<code class="inline">kind</code> says what the value means: <code class="inline">B_SENSOR_TEMPERATURE</code>,
+				<code class="inline">_TEMPERATURE_HOT_SPOT</code> and <code class="inline">_TEMPERATURE_MEMORY</code>
+				in milli-degrees Celsius, <code class="inline">B_SENSOR_CLOCK</code> and
+				<code class="inline">B_SENSOR_MEMORY_CLOCK</code> in kHz, <code class="inline">B_SENSOR_LOAD</code> in
+				per mille. <code class="inline">label</code> is fixed English ("GPU", "CPU", or an ACPI zone's name);
+				translate it from <code class="inline">source</code> and <code class="inline">kind</code>.
+				<code class="inline">throttle</code> says why a GPU runs slower: <code class="inline">B_SENSOR_THROTTLE_THERMAL</code>,
+				<code class="inline">_POWER</code>, <code class="inline">_CURRENT</code> or <code class="inline">_OTHER</code>.</p></div>
+			<div class="member"><div class="sig">int32 CountGPUs() const;<br>status_t GetGPUActivity(int32 gpu, r5_gpu_activity_info* info) const;</div>
+				<p><code class="inline">flags</code> has <code class="inline">B_GPU_ACCELERATED</code> when the GPU
+				passed its checks and draws; without it the processor draws. The struct has the card's name, its
+				dedicated and shared memory in use, and its engines. An engine with
+				<code class="inline">B_GPU_ENGINE_MEASURED</code> has a <code class="inline">busy_ns</code> that only
+				rises: the load is its rise between two readings, divided by the time between them, as for a CPU's
+				active time.</p></div>
+			<div class="member"><div class="sig">status_t GetNextGPUClient(int32 gpu, int32* cookie, r5_gpu_client_info* info) const;</div>
+				<p>One program that has the GPU open per call, starting with <code class="inline">*cookie</code> 0,
+				like <code class="inline">get_next_team_info()</code>. Its <code class="inline">busy_ns</code> per
+				engine counts only its own jobs; the memory counts the buffers it made.</p></div>
+			<div class="member"><div class="sig">static status_t StartWatching(BMessenger target);<br>static status_t StopWatching(BMessenger target);</div>
+				<p><code class="inline">kMsgSensorChanged</code> arrives when a GPU starts or stops slowing down
+				(<code class="inline">B_SENSOR_THROTTLE_CHANGED</code>, with int32 "index" and uint32 "throttle"), or a
+				sensor comes or goes (<code class="inline">B_SENSOR_LIST_CHANGED</code>). There is no message for a new
+				temperature: read the value. <code class="inline">B_NO_INIT</code> in Safe mode, where the power
+				service does not run.</p></div>
+			<p>The same reads exist as C calls, <code class="inline">r5_get_next_sensor_info()</code>,
+			<code class="inline">r5_get_gpu_activity()</code> and <code class="inline">r5_get_next_gpu_client_info()</code>,
+			for a program that reads once. Each one looks up the devices again.</p>
+<pre><code>#include &lt;SensorRoster.h&gt;
+
+BSensorRoster roster;
+for (int32 i = 0; i &lt; roster.CountSensors(); i++) {
+	r5_sensor_info sensor;
+	if (roster.GetSensorInfo(i, &amp;sensor) == B_OK
+		&amp;&amp; sensor.kind == B_SENSOR_TEMPERATURE)
+		printf("%s: %" B_PRId64 " °C\n", sensor.label, sensor.value / 1000);
+}</code></pre>
+			<div class="note"><strong>Limits.</strong> The GPU temperature, clocks and load come from AMD
+			graphics on Ryzen processors (Renoir and Cezanne) while R5 drives the GPU. Older Radeon HD cards
+			report a temperature through the same call, but that path has not been tried on a card yet. Intel
+			graphics reports its activity but no temperature yet. R5 measures only the 3D engine's busy time
+			itself.</div>
+		</section>
+
 		<section class="entry" id="brightness">
 			<div class="entry-header"><h2 class="plain">Brightness</h2></div>
 			<p>For brightness, use Haiku's own <code class="inline">BScreen::SetBrightness()</code> and
@@ -195,6 +317,8 @@ private:
 			Performance and Wake on the right. The battery and brightness can be used by anyone. The profiles for
 			battery and for plugged in, "Turn off the display after", and what the lid and the power button do
 			all wait for the administrator lock. Sleep and Wake are gray, because R5 does not sleep.</p>
+			<p>While a program of the person holds the screen on, the Sleep box says "Kept on by:" with the
+			program and its reason, and "Kept awake by:" for a hold that only keeps the computer awake.</p>
 			<p>PowerStatus and its Deskbar item read the battery through this library. CPU Info shows the
 			profile and how the processor's speed is set.</p>
 			<div class="note"><strong>Limits.</strong> R5 does not dim the display on battery, warn about a low

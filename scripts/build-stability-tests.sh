@@ -24,6 +24,10 @@
 #                                  phase 3, scripts/perf3-guest.sh)
 #   account_fixture                a standard account or guest through
 #                                  Login (root; scripts/qemu-mount-owner.py)
+#   session_env_check              PATH and the other SetupEnvironment
+#                                  values of a program that Tracker or
+#                                  Deskbar starts (GitHub #5530,
+#                                  scripts/session-env-guest.sh)
 #   ether_ioctl_test               ethernet ioctls with user buffers (SMAP,
 #                                  scripts/ether-ioctl-guest.sh)
 #   user_boundary_test             the kernel/user boundary audit fixes
@@ -36,6 +40,10 @@
 #                                  scripts/admin-trust-guest.sh)
 #   boot_try_test                  the boot counter R5BootTry (root;
 #                                  docs/BOOT-TRY.md, "Test")
+#   file_panel_frame_test          a Save panel with a saved frame larger
+#                                  than the screen; where it opens
+#                                  (GitHub #4012,
+#                                  scripts/file-panel-frame-guest.sh)
 #   secret-test                    folders by reference: another
 #                                  person's folder stays closed through
 #                                  entry_refs, node_refs, queries, live
@@ -48,13 +56,32 @@
 #   utime_ctime_test               utime() and friends mark the status
 #                                  change time (GitHub #3375,
 #                                  scripts/utime-ctime-guest.sh)
+#   sigprof_threads_test           ITIMER_PROF and ITIMER_VIRTUAL signal
+#                                  the busy threads (GitHub #3706,
+#                                  scripts/sigprof-threads-guest.sh)
+#   strtod_l_test                  strtod_l(), strtof_l() and strtold_l()
+#                                  in a given locale (GitHub #3235,
+#                                  scripts/strtod-l-guest.sh)
 #   wcstoimax_test                 wcstoimax() and wcstoumax() (GitHub
 #                                  #3025, scripts/wcstoimax-guest.sh)
 #   sudo_shell_test                sudo -s in a pseudo terminal (#5200;
 #                                  root; scripts/sudo-shell-guest.sh)
+#   roundeven_test                 roundeven() and its float and long
+#                                  double forms (GitHub #3382,
+#                                  scripts/roundeven-guest.sh)
+#   calendar_invoke_test           one BCalendarView; where a day is and
+#                                  whether the button is still down when
+#                                  it is invoked (GitHub #3726,
+#                                  scripts/calendar-invoke-guest.sh)
 #   pread_espipe_test              pread and pwrite on a socket or pipe
 #                                  fail with ESPIPE (GitHub #3293,
 #                                  scripts/pread-espipe-guest.sh)
+#   ui_probe                       modifiers() and the windows on screen
+#                                  of an application, menus included
+#                                  (GitHub #3270, #3402, #3801)
+#   spinner_click_test             one BSpinner; where its + button is
+#                                  and every value (GitHub #3698,
+#                                  scripts/spinner-click-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -112,6 +139,9 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/login/account_fixture.cpp" \
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-lbe -lr5admin
+"$CXX" -O2 -Wall -o "$OUT/session_env_check" \
+	"$WIN/distro/tests/login/session_env_check.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/efi_boot_test" \
 	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/drivers" \
 	-I"$HAIKU/headers/os/drivers" -I"$HAIKU/headers/private/storage" \
@@ -128,6 +158,9 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/fcntl_lock_test" \
 	"$WIN/distro/tests/kernel/fcntl_lock_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/strtod_l_test" \
+	"$WIN/distro/tests/kernel/strtod_l_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
 "$CXX" -O2 -Wall -o "$OUT/utime_ctime_test" \
 	"$WIN/distro/tests/kernel/utime_ctime_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/wcstoimax_test" \
@@ -136,13 +169,34 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/secret-test" \
 	"$WIN/distro/tests/kernel/secret_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/file_panel_frame_test" \
+	"$WIN/distro/tests/interface/file_panel_frame_test.cpp" \
+	-L"$LIBS/kits" -L"$LIBS/kits/tracker" -lbe -ltracker
 "$CXX" -O2 -Wall -o "$OUT/sudo_shell_test" \
 	-I"$WIN/distro/admin" -I"$WIN/distro/security" \
 	"$WIN/distro/tests/sudo/sudo_shell_test.cpp" \
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-L"$(dirname "$(find "$LIBS" -name libr5security.so | head -1)")" \
 	-lbe -lr5admin -lr5security
+"$CXX" -O2 -Wall -o "$OUT/roundeven_test" \
+	"$WIN/distro/tests/kernel/roundeven_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -o "$OUT/calendar_invoke_test" \
+	-I"$HAIKU/headers/private/shared" \
+	"$WIN/distro/tests/interface/calendar_invoke_test.cpp" \
+	"$LIBS/kits/shared/libshared.a" -L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/pread_espipe_test" \
 	"$WIN/distro/tests/kernel/pread_espipe_test.cpp" \
 	-L"$LIBS/system/libnetwork" -lnetwork
+"$CXX" -O2 -Wall -o "$OUT/sigprof_threads_test" \
+	"$WIN/distro/tests/kernel/sigprof_threads_test.cpp" \
+	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -o "$OUT/ui_probe" \
+	-I"$HAIKU/headers/private/interface" \
+	"$WIN/distro/tests/app_server/ui_probe.cpp" \
+	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/spinner_click_test" \
+	-I"$HAIKU/headers/private/interface" \
+	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
+	-L"$LIBS/kits" -lbe
 ls -l "$OUT"

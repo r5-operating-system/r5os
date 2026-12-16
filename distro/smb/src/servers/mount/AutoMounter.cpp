@@ -62,6 +62,7 @@
 #include <R5RecoveryPartition.h>
 
 #include "ArchiveMounts.h"
+#include "DiskImages.h"
 // SPDX-SnippetEnd
 #include "MountServer.h"
 #include "NetworkShares.h"
@@ -139,9 +140,22 @@ r5_signed_in_people(uid_t* uids, int32 maxCount)
 }
 
 
-// True for a FAT or exFAT volume on a USB stick, a memory card or other
-// removable media, but never one on the disk R5 started from (an install
-// stick's own EFI partition stays root's).
+// True for an ISO 9660 or UDF volume: a CD, DVD or Blu-ray. Such a volume
+// is read-only and cannot change owner, so it is mounted again to give it
+// to another person (#5433).
+static bool
+r5_is_disc_volume(BPartition* partition)
+{
+	const char* type = partition->ContentType();
+	return type != NULL && (strcasecmp(type, kPartitionTypeISO9660) == 0
+		|| strcasecmp(type, kPartitionTypeUDF) == 0);
+}
+
+
+// True for a FAT, exFAT, ISO 9660 or UDF volume on a USB stick, a memory
+// card, a disc in a drive or other removable media, but never one on the
+// disk R5 started from (an install stick's own EFI partition stays root's,
+// and so does the DVD R5 started from).
 static bool
 r5_is_personal_volume(BPartition* partition)
 {
@@ -153,7 +167,8 @@ r5_is_personal_volume(BPartition* partition)
 		|| (strcasecmp(type, kPartitionTypeFAT12) != 0
 			&& strcasecmp(type, kPartitionTypeFAT16) != 0
 			&& strcasecmp(type, kPartitionTypeFAT32) != 0
-			&& strcasecmp(type, kPartitionTypeEXFAT) != 0)) {
+			&& strcasecmp(type, kPartitionTypeEXFAT) != 0
+			&& !r5_is_disc_volume(partition))) {
 		return false;
 	}
 
@@ -164,14 +179,23 @@ r5_is_personal_volume(BPartition* partition)
 
 
 // Mount parameters that give a personal volume to the person on screen.
+// A disc while nobody is shown (Sign in) goes to root, so it never keeps
+// the owners, modes and setuid bits written on it (#5433); it is mounted
+// again for the person who signs in.
 static void
 r5_owner_parameters(BPartition* partition, BString& parameters)
 {
 	parameters.Truncate(0);
+	if (!r5_is_personal_volume(partition))
+		return;
 	uid_t uid;
 	gid_t gid;
-	if (!r5_is_personal_volume(partition) || !r5_shown_person(&uid, &gid))
-		return;
+	if (!r5_shown_person(&uid, &gid)) {
+		if (!r5_is_disc_volume(partition))
+			return;
+		uid = 0;
+		gid = 0;
+	}
 	parameters.SetToFormat("uid %" B_PRIu32 " gid %" B_PRIu32,
 		(uint32)uid, (uint32)gid);
 }
@@ -206,6 +230,16 @@ r5_mount_partition(BPartition* partition, uint32 mountFlags)
 		|| (r5_is_recovery_system()
 			&& !r5_is_external_disk(partition->Device()))) {
 		syslog(LOG_INFO, "mount_server: %s is not mounted here",
+			partition->ContentName().String());
+		return B_NOT_ALLOWED;
+	}
+	// A disk image a person opened is mounted only for that person, by
+	// DiskImages (#4977): not by Mount all, a restore or the Mount menu,
+	// which would mount it without its owner.
+	DiskImages* images = DiskImages::Default();
+	if (images != NULL && partition->Device() != NULL
+		&& images->IsImageDevice(partition->Device()->ID())) {
+		syslog(LOG_INFO, "mount_server: %s is a disk image of a person",
 			partition->ContentName().String());
 		return B_NOT_ALLOWED;
 	}
@@ -288,7 +322,8 @@ public:
 		fUid(uid),
 		fGid(gid),
 		fSignedIn(signedIn),
-		fSignedInCount(signedInCount)
+		fSignedInCount(signedInCount),
+		fDiscCount(0)
 	{
 	}
 
@@ -317,6 +352,14 @@ public:
 			}
 		}
 
+		// A disc cannot change owner: it is mounted again afterwards, out
+		// of this visit (#5433).
+		if (r5_is_disc_volume(partition)) {
+			if (fDiscCount < kMaxDiscs)
+				fDiscs[fDiscCount++] = partition->ID();
+			return false;
+		}
+
 		if (chown(mountPoint.Path(), fUid, fGid) == 0) {
 			syslog(LOG_INFO, "mount_server: %s now belongs to uid %" B_PRIu32,
 				mountPoint.Path(), (uint32)fUid);
@@ -328,11 +371,25 @@ public:
 		return false;
 	}
 
+	int32 CountDiscs() const
+	{
+		return fDiscCount;
+	}
+
+	partition_id DiscAt(int32 index) const
+	{
+		return fDiscs[index];
+	}
+
 private:
+	static const int32 kMaxDiscs = 16;
+
 	uid_t			fUid;
 	gid_t			fGid;
 	const uid_t*	fSignedIn;
 	int32			fSignedInCount;
+	partition_id	fDiscs[kMaxDiscs];
+	int32			fDiscCount;
 };
 // SPDX-SnippetEnd
 
@@ -711,6 +768,7 @@ AutoMounter::AutoMounter()
 	// SPDX-License-Identifier: MIT
 	,
 	fArchiveMounts(NULL),
+	fDiskImages(NULL),
 	fAdminPort(-1)
 	// SPDX-SnippetEnd
 {
@@ -750,6 +808,7 @@ AutoMounter::~AutoMounter()
 	if (fAdminPort >= 0)
 		r5_admin_port_stop(fAdminPort);
 	delete fArchiveMounts;
+	delete fDiskImages;
 	// SPDX-SnippetEnd
 }
 
@@ -779,6 +838,8 @@ AutoMounter::ReadyToRun()
 	// mount, unmount and network share request (root services audit R11):
 	// they come on the admin port, where the kernel names who asks.
 	fArchiveMounts = new(std::nothrow) ArchiveMounts;
+	// Disk images (.iso) a person opens, as a USB stick of theirs (#4977).
+	fDiskImages = new(std::nothrow) DiskImages;
 	if (r5_admin_port_start("mount_server admin", &_AdminRequest, this,
 			&fAdminPort) != B_OK) {
 		fAdminPort = -1;
@@ -1129,16 +1190,56 @@ AutoMounter::_WatchSessions()
 void
 AutoMounter::_UpdateVolumeOwners()
 {
+	uid_t signedIn[kR5MaxSignedIn + 1];
+	int32 count = r5_signed_in_people(signedIn, kR5MaxSignedIn);
 	uid_t uid;
 	gid_t gid;
-	if (!r5_shown_person(&uid, &gid))
+	bool shown = r5_shown_person(&uid, &gid);
+
+	// A disk image whose volume was unmounted elsewhere (DriveSetup, a
+	// script) is unregistered, and one whose owner logged out is unmounted
+	// and unregistered (#4977), also when nobody is shown (Sign in). The
+	// person shown is always signed in; nobody signed in while someone is
+	// shown is a list that could not be read, and then nothing is done.
+	if (fDiskImages != NULL) {
+		fDiskImages->CleanUp();
+		if (count > 0 || !shown) {
+			int32 people = count;
+			if (shown)
+				signedIn[people++] = uid;
+			fDiskImages->KeepSignedIn(signedIn, people);
+		}
+	}
+
+	if (!shown)
 		return;
 
-	uid_t signedIn[kR5MaxSignedIn];
-	int32 count = r5_signed_in_people(signedIn, kR5MaxSignedIn);
-
 	R5OwnerVisitor visitor(uid, gid, signedIn, count);
-	BDiskDeviceRoster().VisitEachMountedPartition(&visitor);
+	BDiskDeviceRoster roster;
+	roster.VisitEachMountedPartition(&visitor);
+
+	// A disc of root (mounted at Sign in) or of someone who logged out is
+	// mounted again for the person shown (#5433). A disc still in use stays
+	// as it is.
+	for (int32 i = 0; i < visitor.CountDiscs(); i++) {
+		BDiskDevice device;
+		BPartition* partition;
+		if (roster.GetPartitionWithID(visitor.DiscAt(i), &device,
+				&partition) != B_OK || !partition->IsMounted()) {
+			continue;
+		}
+		BString name(partition->ContentName());
+		status_t status = partition->Unmount();
+		if (status == B_OK)
+			status = r5_mount_partition(partition, B_MOUNT_READ_ONLY);
+		if (status == B_OK) {
+			syslog(LOG_INFO, "mount_server: disc %s now belongs to uid %"
+				B_PRIu32, name.String(), (uint32)uid);
+		} else {
+			syslog(LOG_WARNING, "mount_server: could not hand disc %s to uid %"
+				B_PRIu32 ": %s", name.String(), (uint32)uid, strerror(status));
+		}
+	}
 }
 // SPDX-SnippetEnd
 
@@ -1200,6 +1301,14 @@ AutoMounter::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 			}
 			self->fNetworkShares->HandleRequest(request, sender, reply);
 			return;
+	}
+
+	if (request->what == kMountDiskImage) {
+		if (self->fDiskImages == NULL)
+			reply->AddInt32("error", B_NO_INIT);
+		else
+			self->fDiskImages->HandleRequest(request, sender, reply);
+		return;
 	}
 
 	if (self->fArchiveMounts == NULL) {
@@ -1298,7 +1407,18 @@ AutoMounter::_UnmountAndEjectVolume(BPartition* partition, BPath& mountPoint,
 		return;
 	}
 
-	if (fEjectWhenUnmounting && partition != NULL) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A disk image a person opened (#4977) is not ejected: it is
+	// unregistered below, once its mount point is gone.
+	partition_id imageDevice = -1;
+	if (fDiskImages != NULL && partition != NULL && device != NULL
+		&& fDiskImages->IsImageDevice(device->ID())) {
+		imageDevice = device->ID();
+	}
+	if (fEjectWhenUnmounting && partition != NULL && imageDevice < 0) {
+	// SPDX-SnippetEnd
 		// eject device if it doesn't have any mounted partitions left
 		class IsMountedVisitor : public BDiskDeviceVisitor {
 		public:
@@ -1341,6 +1461,12 @@ AutoMounter::_UnmountAndEjectVolume(BPartition* partition, BPath& mountPoint,
 	// remove the directory if it's a directory in rootfs
 	if (dev_for_path(mountPoint.Path()) == dev_for_path("/"))
 		rmdir(mountPoint.Path());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (imageDevice >= 0)
+		fDiskImages->Unmounted(imageDevice);
+	// SPDX-SnippetEnd
 }
 
 

@@ -8,6 +8,17 @@ UsePrivateHeaders app interface kernel storage ;
 # <r5_power_profile.h>; libr5power.so and libr5admin.so. air/OS's
 # thermal_trip_monitor.cpp is step 3, and its bnetapi was for the sleep.
 UsePrivateHeaders power ;
+# SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# <InputServerTypes.h>: the screen saver holds for input_server;
+# <AutoLocker.h> for the hold list
+UsePrivateHeaders input shared ;
+# SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+# SPDX-License-Identifier: MIT
 UsePrivateSystemHeaders ;
 # SPDX-SnippetEnd
 
@@ -19,6 +30,17 @@ Application power_daemon :
 	power_daemon.cpp
 	power_button_monitor.cpp
 	power_policy.cpp
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	sensor_watch.cpp
+	# SPDX-SnippetEnd
+	# SPDX-SnippetBegin
+	# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	# SPDX-License-Identifier: MIT
+	# the holds (docs/design/KEEP-SCREEN-ON.md)
+	power_holds.cpp
+	# SPDX-SnippetEnd
 	;
 
 # SPDX-SnippetBegin

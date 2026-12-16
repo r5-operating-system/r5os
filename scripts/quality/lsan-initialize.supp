@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Known leaks of BFS's initialize (mkfs) path, read by
+# scripts/quality/host-tests.py only for the "bfs_shell --initialize" run.
+# The mount sessions and every other test run with lsan.supp, without these.
+#
+# LeakSanitizer matches a line against every frame of the leak's stack, not
+# only the top one, so each line names the function that makes the
+# allocation itself, never a caller.
+
+# Volume::Initialize() allocates the Journal itself and never deletes it; the
+# root and index inodes and their trees hang off it (Haiku code): #5524
+leak:Volume::Initialize
+# Attribute::Create() allocates the attr_cookie that Volume::CreateVolumeID()
+# does not free (Haiku code): #5524
+leak:Attribute::Create

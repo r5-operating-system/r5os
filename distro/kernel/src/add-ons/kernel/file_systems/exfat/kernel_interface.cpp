@@ -121,13 +121,13 @@ exfat_identify_partition(int fd, partition_data* partition, void** _cookie)
 	uint32 blockSize = 1u << superBlock.BlockShift();
 	// SPDX-SnippetEnd
 	uint32 clusterSize = blockSize << superBlock.BlocksPerClusterShift();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	uint64 rootDirectoryOffset = EXFAT_SUPER_BLOCK_OFFSET
 		+ (uint64)superBlock.FirstDataBlock() * blockSize
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		+ (uint64)(rootDirCluster - 2) * clusterSize;
-		// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 	struct exfat_entry entry;
 	size_t entrySize = sizeof(struct exfat_entry);
 	// SPDX-SnippetBegin
@@ -141,7 +141,6 @@ exfat_identify_partition(int fd, partition_data* partition, void** _cookie)
 				&entry, entrySize) == (ssize_t)entrySize; i++) {
 		if (entry.type == 0)
 			break;
-	// SPDX-SnippetEnd
 		if (entry.type == EXFAT_ENTRY_TYPE_NOT_IN_USE
 			|| entry.type == EXFAT_ENTRY_TYPE_LABEL) {
 			if (get_volume_name(&entry, cookie->name, sizeof(cookie->name))
@@ -152,6 +151,7 @@ exfat_identify_partition(int fd, partition_data* partition, void** _cookie)
 			break;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	if (cookie->name[0] == '\0') {
 		off_t fileSystemSize = (off_t)superBlock.NumBlocks()
@@ -433,12 +433,12 @@ exfat_get_file_map(fs_volume* _volume, fs_vnode* _node, off_t offset,
 			size -= (size_t)blockLength;
 
 		if (size == 0 || offset >= inode->Size()) {
-		// SPDX-SnippetEnd
 			// We're done!
 			*_count = index;
 			TRACE("exfat_get_file_map for inode %" B_PRIdINO"\n", inode->ID());
 			return B_OK;
 		}
+		// SPDX-SnippetEnd
 	}
 
 	// can never get here
@@ -562,7 +562,7 @@ exfat_open(fs_volume* /*_volume*/, fs_vnode* _node, int openMode,
 	// SPDX-License-Identifier: MIT
 	if ((openMode & O_TRUNC) != 0 && inode->IsFile() && inode->Size() != 0) {
 		if ((openMode & O_ACCMODE) == O_RDONLY
-			|| (inode->Attributes() & 0x01) != 0)
+			|| (inode->Attributes() & EXFAT_ENTRY_ATTRIB_READ_ONLY) != 0)
 			return B_NOT_ALLOWED;
 		inode->WriteLock();
 		status = exfat_set_file_size(inode, 0);
@@ -710,28 +710,20 @@ exfat_read_dir(fs_volume *_volume, fs_vnode *_node, void *_cookie,
 		if (status == B_ENTRY_NOT_FOUND)
 			break;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (status == B_BUFFER_OVERFLOW) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			if (count == 0) {
 				directory->ReadUnlock();
-			// SPDX-SnippetEnd
 				return B_BUFFER_OVERFLOW;
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			}
 			break;
 		}
 
 		if (status != B_OK) {
 			directory->ReadUnlock();
-			// SPDX-SnippetEnd
 			return status;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		}
 		// SPDX-SnippetEnd
 
@@ -777,38 +769,33 @@ exfat_free_dir_cookie(fs_volume *_volume, fs_vnode *_node, void *_cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 fs_volume_ops gExfatVolumeOps = {
 	&exfat_unmount,
 	&exfat_read_fs_info,
 	NULL,	// write_fs_info()
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	&exfat_sync_volume,
-	// SPDX-SnippetEnd
 	&exfat_get_vnode,
 };
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 fs_vnode_ops gExfatVnodeOps = {
 	/* vnode operations */
 	&exfat_lookup,
 	NULL,
 	&exfat_put_vnode,
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	&exfat_remove_vnode,
-	// SPDX-SnippetEnd
 
 	/* VM file access */
 	&exfat_can_page,
 	&exfat_read_pages,
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	&exfat_write_pages,
-	// SPDX-SnippetEnd
 
 	NULL,	// io()
 	NULL,	// cancel_io()
@@ -819,55 +806,31 @@ fs_vnode_ops gExfatVnodeOps = {
 	NULL,
 	NULL,	// fs_select
 	NULL,	// fs_deselect
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	&exfat_fsync,
-	// SPDX-SnippetEnd
 
 	&exfat_read_link,
 	NULL,	// fs_create_symlink,
 
 	NULL,	// fs_link,
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	&exfat_unlink,
 	&exfat_rename_vnode,
-	// SPDX-SnippetEnd
 
 	&exfat_access,
 	&exfat_read_stat,
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	&exfat_write_stat,
-	// SPDX-SnippetEnd
 	NULL,	// fs_preallocate
 
 	/* file operations */
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	&exfat_create_file,
-	// SPDX-SnippetEnd
 	&exfat_open,
 	&exfat_close,
 	&exfat_free_cookie,
 	&exfat_read,
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	&exfat_write,
-	// SPDX-SnippetEnd
 
 	/* directory operations */
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-	// SPDX-License-Identifier: MIT
 	&exfat_create_dir,
 	&exfat_remove_dir,
-	// SPDX-SnippetEnd
 	&exfat_open_dir,
 	&exfat_close_dir,
 	&exfat_free_dir_cookie,
@@ -893,6 +856,7 @@ fs_vnode_ops gExfatVnodeOps = {
 	NULL,	// fs_rename_attr,
 	NULL,	// fs_remove_attr,
 };
+// SPDX-SnippetEnd
 
 
 static file_system_module_info sExfatFileSystem = {

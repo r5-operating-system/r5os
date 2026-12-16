@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Bug checks on every pull request to main (scripts/quality/README.md):
+# R5 code that builds on Linux is built with AddressSanitizer and UBSan and
+# its tests run (BFS through bfs_shell, distro/installcore, the host tests in
+# scripts/), and cppcheck and clang-tidy look at the C and C++ lines the pull
+# request adds or changes. Style is the policy checks' job, not this one's.
+#
+# Not a required check yet (owner, 14 Dec 2026: decided after a week of
+# results). pull_request, not pull_request_target: read-only token, no
+# secrets, also for a pull request from a fork.
+
+name: quality checks
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: quality checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # The pull request's own commit, not the merge with main, so the line
+      # numbers are the ones in its diff. Only what the checks read is put on
+      # disk: haiku/ alone has 26,000 files.
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            distro
+            windows
+            haiku/headers
+            haiku/src/tools/fs_shell
+            haiku/src/tools/bfs_shell
+            haiku/src/add-ons/kernel/file_systems/bfs
+            haiku/src/add-ons/kernel/file_systems/shared
+            haiku/src/system/kernel/fs
+            haiku/src/system/kernel/cache
+            haiku/src/build/libroot
+
+      - name: Fetch the base down to the merge base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --filter=blob:none --depth=50 origin "$BASE_SHA" "$HEAD_SHA"
+          for depth in 200 1000 5000; do
+            git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
+            git fetch --no-tags --filter=blob:none --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA"
+          done
+          git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
+          git fetch --no-tags --filter=blob:none --unshallow origin "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Install cppcheck and clang-tidy
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends cppcheck clang-tidy
+          g++ --version | head -1
+          cppcheck --version
+          clang-tidy --version | grep -i version
+
+      - name: Host tests with AddressSanitizer and UBSan
+        run: python3 scripts/quality/host-tests.py
+
+      # Also when the host tests failed: the two report different bugs.
+      - name: Static analysis of the changed lines
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/quality/static-check.py "$BASE_SHA" "$HEAD_SHA"

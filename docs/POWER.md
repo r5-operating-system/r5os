@@ -115,10 +115,12 @@ Nothing like it exists today: reading the battery is private to PowerStatus. The
   - `IsOnAC()`;
   - `Profile()`;
   - `CanSleep()`: the sleep state, and whether sleep works on this computer;
-  - `StartWatching(BMessenger)` and `StopWatching()`.
+  - `StartWatching(BMessenger)` and `StopWatching()`;
+  - since 15 Dec 2026, `BPowerKit::BPowerHold`: a program keeps the screen on or the computer awake while it runs, and the Power page shows "Kept on by:" (`docs/design/KEEP-SCREEN-ON.md`). The sleep timer of step 4 must skip while a `B_HOLD_SYSTEM_AWAKE` hold of the person on screen exists.
 - **Changes reach programs as `BMessage`s.** A watching program gets one message code (named as in `R5Bluetooth.h`) with a field that says what changed: the battery, AC, the profile, "will sleep" or "did wake". A program never polls.
 - **Who uses it.** PowerStatus and its Deskbar replicant read through the library. PowerStatus's private driver interface moves into the library instead of being written again. The Settings page and the service use it too.
 - **Setting the profile.** The library sets the profile through the service, as an admin request; it does not call the kernel directly. Reading needs no rights.
+- **Sensors (13 Dec 2026).** The same library reads every temperature, the GPU's clocks and load, and the GPU's activity per engine and per team: `<SensorRoster.h>`, `BSensorRoster` (`docs/LIBR5.md`, "Sensors and GPU activity"; `docs/design/GPU-SENSORS.md`). The power service reads the sensors once a second only while a program watches, and tells it when a GPU starts or stops slowing down.
 
 ### Low battery
 
@@ -148,6 +150,29 @@ The values come from the processor's own capability registers or ACPI tables, ne
 
 The constants for EPP are the ones the vendor's documentation names, as `amd_pstates` and `intel_pstates` already use them. Each profile write logs one line per CPU, as `R5 CPPC:` does today.
 
+### ACPI processor handshake
+
+Before any cpufreq or cpuidle module is loaded, the kernel tells the firmware what it handles itself (issue #5614). `r5_acpi_processor_handshake()` (`distro/kernel/x86/r5_acpi_processor.cpp`) runs once from `arch_cpu_init_post_modules()`, in the order of Linux's `acpi_bus_init()`:
+
+1. The platform `_OSC` of `\_SB` (UUID `0811B06E-4A27-44F9-8D60-3CBBC22E7B48`): a query, then the request with the acknowledged bits. R5 asks for the `_CPC` bits it uses: CPC (0x20), CPC v2 (0x40) and the flexible address space for the CPC registers (0x4000).
+2. The processor `_OSC` (Intel UUID `4077A616-290C-47BE-9EBD-D87058713953`) of every processor that is present (its ACPI id mapped to a CPU through its `_MAT`, then the MADT, as Linux's `acpi_get_cpuid()`; not through the I/O APIC code, which a safe-mode start can turn off), with the capability word of Linux's `arch_acpi_set_proc_cap_bits()`. Bit 12 (0x1000) is set when the CPU has HWP: Linux calls it collaborative processor performance control, FreeBSD native handling of CPPC notifications. Without it, the SMM code of some ThinkPads handles those notifications itself and hangs once HWP is on.
+3. When one processor `_OSC` fails, every processor gets `_PDC` with the same word (Intel and Centaur only).
+
+On AMD the processor word has no HWP bit and no EST bits, as in Linux, and no `_PDC` is sent. The `_CPC` path of `amd_pstates` (`amd_cppc_acpi.cpp`, processors without the CPPC MSR) uses what step 1 granted, as Linux's `acpi_cppc_processor_probe()`: without CPPC v2 it reads `_CPC` only on the Zen 2 and early Zen 3 models that Linux's `cpc_supported_by_cpu()` names, and a register in system memory also needs the flexible address space bit (`r5_acpi_platform_control()`). The CPPC MSR path does not depend on `_OSC`.
+
+When a CPU's processor took neither `_OSC` nor `_PDC`, or no processor was found, one `R5 ACPI: processor _OSC and _PDC: cpu N was not told` line says so, and `intel_pstates` leaves HWP off if the firmware left it off (`intel_pstates: HWP not enabled: the ACPI processor handshake did not reach every processor`); the legacy P-states are used, as with `r5_intel_no_hwp`.
+
+The syslog has one `R5 ACPI: platform _OSC:` line and one `R5 ACPI: processor` line per processor, with the bits sent and the bits returned. `x86_acpi_cstates` no longer evaluates `_OSC` or `_PDC` itself; `r5_acpi_processor_result()` tells a module what happened.
+
+### Intel HWP
+
+`intel_pstates` enables HWP once per CPU at load, in Linux's order (notification interrupt off, `IA32_PM_ENABLE` on, `IA32_HWP_STATUS` cleared). A profile or scheduler mode change writes only `IA32_HWP_REQUEST`, from the CPU's own capabilities, with package control and the bits 59 to 63 cleared. When `IA32_MISC_ENABLE` says the turbo is off, the maximum stays at the guaranteed level. Kernel settings (`/boot/system/settings/kernel/drivers/kernel`):
+
+- `r5_intel_no_hwp true`: HWP stays off when the firmware left it off, and the P-state path is used (Linux `intel_pstate=no_hwp`). It has no effect when the firmware already enabled HWP.
+- `r5_thermal_stats true`: every 10 s, one `R5 thermal: package` line and one `R5 thermal: cpu` line per CPU with `IA32_THERM_STATUS`, `IA32_PACKAGE_THERM_STATUS`, `IA32_HWP_STATUS` and the current `IA32_HWP_REQUEST`.
+
+The thermal LVT stays masked, as Linux leaves it without a thermal interrupt handler; when the firmware routes it to SMI, every CPU gets the boot CPU's value back. The processor's own throttling (TM1 in `IA32_MISC_ENABLE`) is turned on when it is off, as Linux does (`apic.cpp`, `apic_thermal_per_cpu_init()`). One `R5 thermal: LVT` line at start shows the firmware's value and what R5 left.
+
 ## 5. Where each value comes from
 
 A value has one source order. The first source that works is used. When none works, the control is hidden or gray, never a guess.
@@ -157,7 +182,7 @@ A value has one source order. The first source that works is used. When none wor
 | Battery charge, state, time, health | ACPI `_BST`, `_BIX` (or `_BIF`) | — | Battery box hidden |
 | AC | ACPI `ACPI0003` | — | "On battery" column hidden |
 | Lid, power button | ACPI lid and button devices | — | lid row hidden |
-| Temperatures and trips | ACPI thermal zones, `amd_thermal`, `pch_thermal` | — | no thermal shutdown |
+| Temperatures and trips | ACPI thermal zones, `amd_thermal`, `pch_thermal`; the GPU from its sensor node (`docs/design/GPU-SENSORS.md`) | — | no thermal shutdown; a program shows no line for a sensor that is not there |
 | Brightness | `BScreen::SetBrightness()`, through the accelerant's `B_SET_BRIGHTNESS` hook (radeon_hd, intel_extreme) | ACPI `_BCL`/`_BCM` | slider hidden |
 | Sleep states | ACPI FADT low-power-S0 flag and LPS0 `_DSM`; `_S3_` | — | "This computer cannot sleep" |
 | Wake at a set time (later) | UEFI `SetWakeupTime` through `generic/efi/v1` | the ACPI RTC alarm | not offered |

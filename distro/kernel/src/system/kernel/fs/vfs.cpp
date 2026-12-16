@@ -384,6 +384,14 @@ static status_t file_select(struct file_descriptor* descriptor, uint8 event,
 	struct selectsync* sync);
 static status_t file_deselect(struct file_descriptor* descriptor, uint8 event,
 	struct selectsync* sync);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static status_t file_select_events(struct file_descriptor* descriptor,
+	uint16 events, struct selectsync* sync, uint16* _selected);
+static status_t file_deselect_events(struct file_descriptor* descriptor,
+	uint16 events, struct selectsync* sync);
+// SPDX-SnippetEnd
 static status_t dir_read(struct io_context* context,
 	struct file_descriptor* descriptor, struct dirent* buffer,
 	size_t bufferSize, uint32* _count);
@@ -449,6 +457,9 @@ static status_t fs_sync(dev_t device);
 static int open_vnode(struct vnode* vnode, int openMode, bool kernel);
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static struct fd_ops sFileOps = {
 	file_close,
 	file_free_fd,
@@ -465,7 +476,10 @@ static struct fd_ops sFileOps = {
 	NULL,		// rewind_dir()
 	common_read_stat,
 	common_write_stat,
+	file_select_events,
+	file_deselect_events,
 };
+// SPDX-SnippetEnd
 
 static struct fd_ops sDirectoryOps = {
 	dir_close,
@@ -1003,8 +1017,43 @@ free_vnode(struct vnode* vnode, bool reenter)
 	// if the vnode won't be deleted, in which case the changes
 	// will be discarded
 
-	if (!vnode->IsRemoved() && HAS_FS_CALL(vnode, fsync))
-		FS_CALL(vnode, fsync, false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (!vnode->IsRemoved() && HAS_FS_CALL(vnode, fsync)) {
+		// The file system's io hook takes a reference of its own for each
+		// request (acquire_vnode()), which it may only do while there is
+		// one: give the vnode one for the time. Usually there is nothing
+		// left to write here, but a page whose write failed is tried again,
+		// for example when the device is gone (airos-works/haiku#222).
+		// Nobody else gets a reference: the vnode is busy, and once we have
+		// had sVnodeLock write locked, anyone who looked at it before it
+		// became busy (get_vnode()) is done.
+		rw_lock_write_lock(&sVnodeLock);
+		vnode->ref_count = 1;
+		rw_lock_write_unlock(&sVnodeLock);
+
+		// only the data needs to go back, this is no request to make it
+		// durable (that would cost a journal commit for every unlink, whose
+		// parent directory is freed here)
+		FS_CALL(vnode, fsync, true);
+
+		// An io hook's reference can be put after the request's waiter was
+		// woken: wait for the last one.
+		bigtime_t start = system_time();
+		bool reported = false;
+		while (atomic_test_and_set(&vnode->ref_count, 0, 1) != 1) {
+			if (!reported && system_time() - start > 10 * 1000 * 1000) {
+				dprintf("free_vnode(): vnode %p (%" B_PRIdDEV ":%" B_PRIdINO
+					") still has %" B_PRId32 " references after its "
+					"write-back\n", vnode, vnode->device, vnode->id,
+					atomic_get(&vnode->ref_count) - 1);
+				reported = true;
+			}
+			snooze(1000);
+		}
+	}
+	// SPDX-SnippetEnd
 
 	// Note: If this vnode has a cache attached, there will still be two
 	// references to that cache at this point. The last one belongs to the vnode
@@ -1402,6 +1451,76 @@ free_unused_vnodes(int32 level)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*!	Frees unused vnodes that nobody has used for kUnusedVnodeIdleTime, as
+	long as more than kMaxUnusedVnodes are unused. Unlike free_unused_vnodes(),
+	this does not wait for memory to run low: one walk over a large tree would
+	otherwise keep a vnode (and the file system's node and file cache objects)
+	for each entry it looked at until then, which on a machine with lots of
+	memory is never (airos-works/haiku#284).
+	A vnode whose file cache still holds pages is kept: freeing it would throw
+	those pages away too, and they are left to the page daemon. It goes to the
+	end of the list to be looked at again later.
+*/
+static void
+free_idle_unused_vnodes()
+{
+	static const uint32 kMaxExaminedPerRun = 4096;
+
+	const uint32 now = unused_vnode_clock();
+
+	for (uint32 i = 0; i < kMaxExaminedPerRun; i++) {
+		ReadLocker vnodesReadLocker(sVnodeLock);
+
+		// get the first (least recently used) node, if it has been unused
+		// long enough
+		rw_lock_read_lock(&sHotVnodesLock);
+		InterruptsSpinLocker unusedVnodesLocker(sUnusedVnodesLock);
+		struct vnode* vnode = NULL;
+		if (sUnusedVnodes > kMaxUnusedVnodes) {
+			vnode = sUnusedVnodeList.First();
+			if (vnode != NULL && now - vnode->unused_since < kUnusedVnodeIdleTime)
+				vnode = NULL;
+		}
+		unusedVnodesLocker.Unlock();
+		rw_lock_read_unlock(&sHotVnodesLock);
+
+		if (vnode == NULL)
+			break;
+
+		AutoLocker<Vnode> nodeLocker(vnode);
+
+		// still unused and not touched since (see free_unused_vnodes())
+		if (vnode != sUnusedVnodeList.First())
+			continue;
+
+		ASSERT(!vnode->IsBusy() && vnode->ref_count == 0);
+
+		if (vnode->cache != NULL && vnode->cache->page_count > 0) {
+			ReadLocker hotReadLocker(sHotVnodesLock);
+			InterruptsSpinLocker unusedLocker(sUnusedVnodesLock);
+			sUnusedVnodeList.Remove(vnode);
+			vnode->unused_since = now;
+			sUnusedVnodeList.Add(vnode);
+			continue;
+		}
+
+		// grab a reference
+		inc_vnode_ref_count(vnode);
+		vnode_used(vnode);
+
+		nodeLocker.Unlock();
+		vnodesReadLocker.Unlock();
+
+		dec_vnode_ref_count(vnode, true, false);
+			// this frees the vnode when it is still unused
+	}
+}
+// SPDX-SnippetEnd
+
+
 /*!	\brief Thread that frees vnodes.
 
 	Freeing vnodes usually requires acquiring filesystem locks and sometimes doing
@@ -1412,12 +1531,26 @@ free_unused_vnodes(int32 level)
 static status_t
 vnode_undertaker(void*)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	static const bigtime_t kIdleCheckInterval = 10000000;
+	bigtime_t nextIdleCheck = system_time() + kIdleCheckInterval;
+	// SPDX-SnippetEnd
+
 	while (true) {
 		{
 			ConditionVariableEntry entry;
 			sVnodeUndertakerCondition.Add(&entry);
-			if (sToBeFreedVnodes.IsEmpty() && atomic_get(&sFreeUnusedVnodes) == 0)
-				entry.Wait();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			bigtime_t timeout = nextIdleCheck - system_time();
+			if (sToBeFreedVnodes.IsEmpty() && atomic_get(&sFreeUnusedVnodes) == 0
+				&& timeout > 0) {
+				entry.Wait(B_RELATIVE_TIMEOUT, timeout);
+			}
+			// SPDX-SnippetEnd
 		}
 
 		while (true) {
@@ -1432,6 +1565,15 @@ vnode_undertaker(void*)
 
 		if (atomic_get_and_set(&sFreeUnusedVnodes, 0) != 0)
 			free_unused_vnodes();
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (system_time() >= nextIdleCheck) {
+			free_idle_unused_vnodes();
+			nextIdleCheck = system_time() + kIdleCheckInterval;
+		}
+		// SPDX-SnippetEnd
 	}
 }
 
@@ -5419,6 +5561,11 @@ vfs_new_io_context(const io_context* parentContext, bool purgeCloseOnExec)
 	memset(context, 0, sizeof(io_context));
 	context->ref_count = 1;
 	rw_lock_init(&context->lock, "I/O context");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	B_INITIALIZE_SPINLOCK(&context->select_infos_lock);
+	// SPDX-SnippetEnd
 
 	WriteLocker contextLocker(context->lock);
 	ReadLocker parentLocker;
@@ -6446,6 +6593,9 @@ file_select(struct file_descriptor* descriptor, uint8 event,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 static status_t
 file_deselect(struct file_descriptor* descriptor, uint8 event,
 	struct selectsync* sync)
@@ -6457,6 +6607,44 @@ file_deselect(struct file_descriptor* descriptor, uint8 event,
 
 	return FS_CALL(vnode, deselect, descriptor->cookie, event, sync);
 }
+
+
+/*!	All of \a events at once where that is possible: for FIFOs and pipes,
+	and for a file system without a select() hook, which file_select() would
+	report ready event by event. Other nodes are selected per event through
+	the file system's hook (airos-works/haiku#227).
+*/
+static status_t
+file_select_events(struct file_descriptor* descriptor, uint16 events,
+	struct selectsync* sync, uint16* _selected)
+{
+	struct vnode* vnode = descriptor->u.vnode;
+
+	if (!HAS_FS_CALL(vnode, select)) {
+		events &= ~SELECT_OUTPUT_ONLY_FLAGS;
+		if (events != 0)
+			notify_select_events((select_info*)sync, events);
+		*_selected = 0;
+		return B_OK;
+	}
+
+	return fifo_select_events(vnode, descriptor->cookie, events, sync,
+		_selected);
+}
+
+
+static status_t
+file_deselect_events(struct file_descriptor* descriptor, uint16 events,
+	struct selectsync* sync)
+{
+	struct vnode* vnode = descriptor->u.vnode;
+
+	if (!HAS_FS_CALL(vnode, deselect))
+		return B_OK;
+
+	return fifo_deselect_events(vnode, descriptor->cookie, events, sync);
+}
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -8402,7 +8590,13 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 			return B_ENTRY_NOT_FOUND;
 	}
 
-	// sync() first, so there's less to write during teardown
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// sync() first, so there's less to write during teardown. A forced
+	// unmount goes on when that fails: the device may be gone, and then
+	// nothing will ever be written (airos-works/haiku#222).
+	// SPDX-SnippetEnd
 	err = fs_sync(path != NULL ? pathVnode->device : mountID);
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -8653,6 +8847,11 @@ fs_sync(dev_t device)
 	marker.SetRemoved(true);
 
 	// First, synchronize all file caches
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	status_t pagesStatus = B_OK;
+	// SPDX-SnippetEnd
 
 	while (true) {
 		WriteLocker locker(sVnodeLock);
@@ -8703,8 +8902,17 @@ fs_sync(dev_t device)
 
 		locker.Unlock();
 
-		if (vnode->cache != NULL && !vnode->IsRemoved())
-			vnode->cache->WriteModified();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (vnode->cache != NULL && !vnode->IsRemoved()) {
+			// (a page that cannot be written makes it an error: an unmount
+			// then fails unless it is forced, its vnode would lose it)
+			status_t writeStatus = vnode->cache->WriteModified();
+			if (writeStatus != B_OK && pagesStatus == B_OK)
+				pagesStatus = writeStatus;
+		}
+		// SPDX-SnippetEnd
 
 		put_vnode(vnode);
 	}
@@ -8712,6 +8920,12 @@ fs_sync(dev_t device)
 	// Let the file systems do their synchronizing work
 	if (HAS_FS_MOUNT_CALL(mount, sync))
 		status = FS_MOUNT_CALL_NO_PARAMS(mount, sync);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK)
+		status = pagesStatus;
+	// SPDX-SnippetEnd
 
 	// Finally, flush the underlying device's write cache (if possible.)
 	if (mount->partition != NULL && mount->partition->Device() != NULL)

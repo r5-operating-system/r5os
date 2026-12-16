@@ -23,6 +23,11 @@
 #include <KernelExport.h>
 
 #include <condition_variable.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <kernel.h>
+// SPDX-SnippetEnd
 #include <net_buffer.h>
 #include <syscall_restart.h>
 #include <util/AutoLock.h>
@@ -668,11 +673,31 @@ uninit_timers(void)
 //	#pragma mark - Syscall restart
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 bool
 is_syscall(void)
 {
 	return is_called_via_syscall();
 }
+
+
+/*!	Checks a buffer that a request structure points to. A request that came
+	from user space may only point into user space: user_memcpy() accepts any
+	range that does not cross into the kernel, so without this check a program
+	could make the kernel write to or read from a kernel address of its
+	choosing (airos-works/haiku#130).
+*/
+status_t
+check_request_buffer(const void* buffer, size_t size)
+{
+	if (is_syscall() && !is_user_address_range(buffer, size))
+		return B_BAD_ADDRESS;
+
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 bool

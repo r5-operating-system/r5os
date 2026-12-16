@@ -244,7 +244,12 @@ char* gDeviceNames[MAX_CARDS + 1];
 extern "C" void r5_gpu_init();
 extern "C" void r5_gpu_uninit();
 extern device_hooks gR5GpuHooks;
-static const char* sR5Published[MAX_CARDS + 2];
+// GPU sensors design: the read-only sensor node next to the render node.
+extern device_hooks gR5GpuSensorHooks;
+extern "C" void r5_gpu_set_sensors(int on);
+static const char* const kR5SensorName = "sensors/gpu/intel_extreme/0";
+static bool sR5SensorNode = false;
+static const char* sR5Published[MAX_CARDS + 3];
 static char* sR5GpuName = NULL;
 bool gIntelGpuNode = false;
 // SPDX-SnippetEnd
@@ -486,18 +491,21 @@ init_driver(void)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// No render node unless the first device is in the GPU table and the
-	// settings say intel_kernel true and gpu_render true; "gpu false" is the
-	// opt-out, as on radeon_hd. Every Intel row is below release-supported,
-	// so both switches stay opt-in.
+	// No render node unless the first device is in the GPU table and
+	// intel_kernel and gpu_render are on; "gpu false" is the opt-out, as on
+	// radeon_hd. Both follow the device's row (r5_gpu_checks.h): on by
+	// default only for a release-supported row, and no Intel row is one
+	// yet, so both stay opt-in.
 	if (found > 0) {
 		const intel_gpu_device* device
 			= intel_gpu_find_device(gDeviceInfo[0]->pci->device_id);
 		void* settings = load_driver_settings("intel_extreme");
 		int optOut = settings != NULL
 			&& !get_driver_boolean_parameter(settings, "gpu", true, true);
-		bool kernel = settings != NULL
-			&& get_driver_boolean_parameter(settings, "intel_kernel", false,
+		bool kernel = intel_gpu_switch(settings,
+			gDeviceInfo[0]->pci->device_id, "intel_kernel") != 0;
+		bool sensors = settings == NULL
+			|| get_driver_boolean_parameter(settings, "gpu_sensors", true,
 				true);
 		if (device != NULL) {
 			r5_gpu_set_level(device->r5_level, optOut);
@@ -512,6 +520,14 @@ init_driver(void)
 					sR5Published[n] = sR5GpuName;
 					sR5Published[n + 1] = NULL;
 					gIntelGpuNode = true;
+					// The core counts the busy time only when it runs,
+					// so the sensor node comes with the render node.
+					r5_gpu_set_sensors(sensors ? 1 : 0);
+					if (sensors) {
+						sR5Published[n + 1] = kR5SensorName;
+						sR5Published[n + 2] = NULL;
+						sR5SensorNode = true;
+					}
 				}
 			}
 		}
@@ -547,6 +563,7 @@ uninit_driver(void)
 	if (gIntelGpuNode)
 		r5_gpu_uninit();
 	gIntelGpuNode = false;
+	sR5SensorNode = false;
 	free(sR5GpuName);
 	sR5GpuName = NULL;
 	sR5Published[0] = NULL;
@@ -582,6 +599,8 @@ find_device(const char* name)
 // SPDX-License-Identifier: MIT
 	if (sR5GpuName != NULL && !strcmp(name, sR5GpuName))
 		return &gR5GpuHooks;
+	if (sR5SensorNode && !strcmp(name, kR5SensorName))
+		return &gR5GpuSensorHooks;
 // SPDX-SnippetEnd
 
 	return NULL;

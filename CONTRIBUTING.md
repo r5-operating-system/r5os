@@ -176,6 +176,26 @@ pull request page). They take seconds and catch what is easy to miss by hand:
   sits between `SPDX-SnippetBegin` and `SPDX-SnippetEnd`. When you copy a file
   from `haiku/` into `distro/`, only the lines that differ from the Haiku file
   count. Comments and blank lines don't.
+- **A snippet wraps whole statements.** An `SPDX-SnippetBegin` or
+  `SPDX-SnippetEnd` line you add or move in C or C++ sits between whole
+  statements, declarations or `#if` blocks, not inside a function call's
+  arguments, an initializer list, a condition or between an `if` and its body.
+- **Haiku style on your C and C++ lines.** In R5's and Haiku's C and C++
+  under `distro/`, the lines you add pass Haiku's own style checker
+  (`scripts/haiku-checkstyle`, a copy of Haiku's `src/tools/checkstyle`) and
+  are indented with tabs. Someone else's code (Mesa, libdrm, Skia,
+  wpa_supplicant, NTFS-3G, anything under `third_party`) keeps its own style.
+  `.editorconfig` sets tabs for your editor.
+- **Short commit subjects.** At most 72 characters; merge commits don't count.
+- **Code from another project names its source and licence.** A commit that
+  takes code from RenkuOS, air/OS, another fork or a Linux reference has both
+  `Ported-from:` (project, file, commit) and `Ported-from-license:` (SPDX
+  licence) as trailers, next to the SPDX snippet and the
+  `THIRD_PARTY_NOTICES.md` entry. One without the other fails.
+- **The pull request says how it was tested.** The description has a section
+  headed "How this was tested" (a heading or a bold line). Editing the
+  description runs the checks again. Locally, without `PR_BODY`, this check is
+  skipped.
 - **Nothing changes under `haiku/`.**
 - **Line endings stay as they were.** A file rewritten from CRLF to LF (or back)
   fails, and so do trailing spaces and other `git diff --check` errors in your
@@ -185,6 +205,14 @@ pull request page). They take seconds and catch what is easy to miss by hand:
   system call's pointer, instead of `user_memcpy()` and friends, crashes under
   SMAP. `scripts/check-smap.py` finds that; a reviewed exception gets a line
   with its reason in `scripts/check-smap-allow.tsv`.
+- **Review rules, as warnings.** The rules a script can check from
+  `docs/REVIEW-RULES.md` (pull request size and title, dead code, assignments in
+  conditions, big arrays on the kernel stack and a few more) show up as
+  warnings with their rule number. A separate "format check" shows where
+  haiku-format, the formatter Haiku's own review bot uses, would write your
+  lines differently. Warnings don't fail the pull request; the
+  "Generated with Claude Code" line does. Reviewers also walk through the
+  checklist in that file.
 
 Each problem is shown on its file and line. Run the same script before you push:
 
@@ -200,5 +228,20 @@ so commit first. Two labels change what is allowed; only the owner sets them:
 (a library update keeps upstream's lines and headers). Files under
 `distro/third_party/` and `distro/fonts/` are always taken as upstream wrote
 them.
+
+A second workflow, "quality checks", looks for bugs. It builds BFS and the
+other code that compiles on Linux with AddressSanitizer and UBSan and runs
+its tests, and runs cppcheck and clang-tidy on the C and C++ lines you add or
+change. How to run it yourself: `scripts/quality/README.md`.
+
+A third, "compile check", compiles your change for x86_64 the way the real
+build does (`@r5-raw`, the same cross compiler and packages). It builds the jam
+targets of the files you changed: a Tracker file builds `libtracker.so`, a
+Terminal file `Terminal`. A shared header or a build rule builds the whole
+system package (`haiku.hpkg`) and the boot loader package. A pull request
+with only documentation passes in seconds. Compiler errors show on your diff
+and in the run's summary; push a fix and it runs again. It's a compile, not a
+test: we still build the image and boot it. How it works:
+`docs/design/CI-COMPILE.md`.
 
 That's it. If something here is unclear, ask in your pull request.

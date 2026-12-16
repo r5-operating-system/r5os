@@ -53,4 +53,11 @@ int r5_drm_mark_get(uint32_t id, uint64_t *sequence);
  * that handle, and for an id that never imported. */
 int r5_drm_import_size(uint32_t id, uint64_t *bytes);
 
+/* The render node programs use, for every vendor: "/dev/gpu/<driver>/0"
+ * and the driver's name (driver may be NULL), by the rule of r5_gpu_node.h
+ * (radeon_hd first, then the first other driver with a node 0). 0, or
+ * ENOENT without a GPU, or EINVAL. */
+int r5_drm_render_node(char *path, size_t path_size, char *driver,
+	size_t driver_size);
+
 #endif

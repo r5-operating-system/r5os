@@ -42,6 +42,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <unistd.h>
+// SPDX-SnippetEnd
 #include <utility>
 
 
@@ -707,6 +712,15 @@ send_fragments(ipv6_protocol* protocol, struct net_route* route,
 	uint32 fragmentOffset = 0;
 	status_t status = B_OK;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	// Reject before allocating anything: the fragment offset granularity
+	// requires the MTU to fit at least one 8-byte fragment besides the header.
+	if (mtu < (uint32)headersLength + sizeof(ip6_frag) + 8)
+		return EMSGSIZE;
+	// SPDX-SnippetEnd
+
 	// TODO: this is rather inefficient
 	net_buffer* headerBuffer = gBufferModule->clone(buffer, false);
 	if (headerBuffer == NULL)
@@ -1070,6 +1084,14 @@ status_t
 ipv6_open(net_protocol* _protocol)
 {
 	ipv6_protocol* protocol = (ipv6_protocol*)_protocol;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Only root may open raw sockets, as for IPv4 (airos-works/haiku#128)
+	if (geteuid() != 0)
+		return B_NOT_ALLOWED;
+	// SPDX-SnippetEnd
 
 	RawSocket* raw = new (std::nothrow) RawSocket(protocol->socket);
 	if (raw == NULL)

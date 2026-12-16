@@ -24,6 +24,12 @@
 #include <net_protocol.h>
 #include <net_stack.h>
 #include <NetBufferUtilities.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <NetSecret.h>
+#include <net_stat.h>
+// SPDX-SnippetEnd
 #include <ProtocolUtilities.h>
 
 #include <KernelExport.h>
@@ -226,7 +232,20 @@ net_buffer_module_info* gBufferModule;
 static struct net_domain* sDomain;
 static net_datalink_module_info* sDatalinkModule;
 static net_socket_module_info* sSocketModule;
-static int32 sPacketID;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// IP IDs come from one of kPacketIDBuckets counters, picked by a keyed hash
+// of the addresses and the protocol, and offset by that hash: a host only
+// sees the counter its own packets use, shared with a few others at most,
+// instead of one counter that told it how many packets we sent to everybody
+// (RFC 7739; airos-works/haiku#127)
+static const uint32 kPacketIDBuckets = 2048;
+static int32 sPacketIDs[kPacketIDBuckets];
+static net_secret sPacketIDSecret;
+
+// SPDX-SnippetEnd
 static RawSocketList sRawSockets;
 static mutex sRawSocketsLock;
 static mutex sFragmentLock;
@@ -259,6 +278,21 @@ RawSocket::RawSocket(net_socket* socket)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+static uint16
+next_packet_id(in_addr_t source, in_addr_t destination, uint8 protocol)
+{
+	uint32 data[3] = { source, destination, protocol };
+	uint64 hash = net_secret_hash(sPacketIDSecret, data, sizeof(data));
+
+	return (uint16)(atomic_add(&sPacketIDs[hash % kPacketIDBuckets], 1)
+		+ (uint32)(hash >> 32));
+}
+
+
+// SPDX-SnippetEnd
 //	#pragma mark -
 
 
@@ -472,13 +506,31 @@ FragmentPacket::Reassemble(net_buffer* to)
 	while ((fragment = fFragments.RemoveHead()) != NULL) {
 		if (buffer != NULL) {
 			status_t status;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+			// SPDX-License-Identifier: MIT
 			if (to == fragment) {
 				status = gBufferModule->merge(fragment, buffer, false);
-				buffer = fragment;
+				if (status == B_OK)
+					buffer = fragment;
 			} else
 				status = gBufferModule->merge(buffer, fragment, true);
-			if (status != B_OK)
+
+			if (status != B_OK) {
+				// merge() frees neither buffer on failure. Put the ones we
+				// took back on the list, so that deleting the packet frees
+				// them, except for "to", which the caller frees. If "to"
+				// has not been taken yet, take it off the list for the
+				// same reason.
+				if (buffer != to)
+					fFragments.Add(buffer);
+				if (fragment != to)
+					fFragments.Add(fragment);
+				if (buffer != to && fragment != to)
+					fFragments.Remove(to);
 				return status;
+			}
+				// SPDX-SnippetEnd
 		} else
 			buffer = fragment;
 	}
@@ -618,6 +670,24 @@ reassemble_fragments(const ipv4_header &header, net_buffer** _buffer)
 	net_buffer* buffer = *_buffer;
 	status_t status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	uint16 fragmentOffset = header.FragmentOffset();
+	// Computed in 32 bits: in 16 bits, start + length wraps for an offset
+	// near the end of the 64 KiB range. Checked before a packet is created,
+	// as a new packet only gets its timeout with its first fragment.
+	uint32 start = (uint32)(fragmentOffset & IP_FRAGMENT_OFFSET_MASK) << 3;
+	uint32 headerLength = header.HeaderLength();
+	uint32 totalLength = header.TotalLength();
+	if (totalLength < headerLength)
+		return B_BAD_DATA;
+	uint32 end = start + (totalLength - headerLength);
+	if (start >= end || end > IP_MAXPACKET)
+		return B_BAD_DATA;
+	bool lastFragment = (fragmentOffset & IP_MORE_FRAGMENTS) == 0;
+	// SPDX-SnippetEnd
+
 	struct ipv4_packet_key key;
 	key.source = (in_addr_t)header.source;
 	key.destination = (in_addr_t)header.destination;
@@ -645,19 +715,19 @@ reassemble_fragments(const ipv4_header &header, net_buffer** _buffer)
 		}
 	}
 
-	uint16 fragmentOffset = header.FragmentOffset();
-	uint16 start = (fragmentOffset & IP_FRAGMENT_OFFSET_MASK) << 3;
-	uint16 end = start + header.TotalLength() - header.HeaderLength();
-	bool lastFragment = (fragmentOffset & IP_MORE_FRAGMENTS) == 0;
-
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
 	TRACE("   Received IPv4 %sfragment of size %d, offset %d.",
-		lastFragment ? "last ": "", end - start, start);
+		lastFragment ? "last ": "", (int)(end - start), (int)start);
 
 	// Remove header unless this is the first fragment
 	if (start != 0)
 		gBufferModule->remove_header(buffer, header.HeaderLength());
 
-	status = packet->AddFragment(start, end, buffer, lastFragment);
+	status = packet->AddFragment((uint16)start, (uint16)end, buffer,
+		lastFragment);
+		// SPDX-SnippetEnd
 	if (status != B_OK)
 		return status;
 
@@ -701,6 +771,15 @@ send_fragments(ipv4_protocol* protocol, struct net_route* route,
 	uint32 bytesLeft = buffer->size - headerLength;
 	uint32 fragmentOffset = 0;
 	status_t status = B_OK;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	// Reject before allocating anything: the fragment offset granularity
+	// requires the MTU to fit at least one 8-byte fragment besides the header.
+	if (mtu < (uint32)headerLength + 8)
+		return EMSGSIZE;
+	// SPDX-SnippetEnd
 
 	net_buffer* headerBuffer = gBufferModule->split(buffer, headerLength);
 	if (headerBuffer == NULL)
@@ -883,7 +962,12 @@ raw_receive_data(net_buffer* buffer)
 		RawSocket* raw = iterator.Next();
 
 		if (raw->Socket()->protocol == buffer->protocol) {
-			raw->EnqueueClone(buffer);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (raw->EnqueueClone(buffer) == ENOBUFS)
+				NET_STAT_INC(gStackModule, raw_receive_buffer_errors);
+			// SPDX-SnippetEnd
 			count++;
 		}
 	}
@@ -1666,7 +1750,13 @@ ipv4_send_routed_data(net_protocol* _protocol, struct net_route* route,
 		header->header_length = sizeof(ipv4_header) / 4;
 		header->service_type = protocol ? protocol->service_type : 0;
 		header->total_length = htons(buffer->size);
-		header->id = htons(atomic_add(&sPacketID, 1));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		header->id = htons(next_packet_id(source.sin_addr.s_addr,
+			destination.sin_addr.s_addr,
+			protocol ? protocol->socket->protocol : buffer->protocol));
+		// SPDX-SnippetEnd
 		header->fragment_offset = 0;
 		if (protocol != NULL) {
 			if ((protocol->flags & IP_FLAG_DONT_FRAGMENT) != 0)
@@ -1758,7 +1848,14 @@ ipv4_send_routed_data(net_protocol* _protocol, struct net_route* route,
 		return send_fragments(protocol, route, buffer, mtu);
 	}
 
-	return sDatalinkModule->send_routed_data(route, buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	status_t status = sDatalinkModule->send_routed_data(route, buffer);
+	if (status == B_OK)
+		NET_STAT_INC(gStackModule, ip_sent);
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1879,6 +1976,12 @@ ipv4_receive_data(net_buffer* buffer)
 {
 	TRACE("ipv4_receive_data(%p [%" B_PRIu32 " bytes])", buffer, buffer->size);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	NET_STAT_INC(gStackModule, ip_received);
+
+	// SPDX-SnippetEnd
 	uint16 headerLength = 0;
 	{
 	NetBufferHeaderReader<ipv4_header> bufferHeader(buffer);
@@ -1888,19 +1991,37 @@ ipv4_receive_data(net_buffer* buffer)
 	ipv4_header& header = bufferHeader.Data();
 	TRACE_ONLY(dump_ipv4_header(header));
 
-	if (header.version != IPV4_VERSION)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (header.version != IPV4_VERSION) {
+		NET_STAT_INC(gStackModule, ip_header_errors);
 		return B_BAD_TYPE;
+	}
+	// SPDX-SnippetEnd
 
 	uint16 packetLength = header.TotalLength();
 	headerLength = header.HeaderLength();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	if (packetLength > buffer->size
-			|| headerLength < sizeof(ipv4_header)
-			|| packetLength < headerLength)
+		|| headerLength < sizeof(ipv4_header)
+		|| packetLength < headerLength) {
+		NET_STAT_INC(gStackModule, ip_header_errors);
 		return B_BAD_DATA;
+	}
+	// SPDX-SnippetEnd
 
 	if ((buffer->buffer_flags & NET_BUFFER_L3_CHECKSUM_VALID) == 0) {
-		if (gBufferModule->checksum(buffer, 0, headerLength, true) != 0)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		if (gBufferModule->checksum(buffer, 0, headerLength, true) != 0) {
+			NET_STAT_INC(gStackModule, ip_header_errors);
 			return B_BAD_DATA;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	// lower layers notion of broadcast or multicast have no relevance to us
@@ -1971,6 +2092,11 @@ ipv4_receive_data(net_buffer* buffer)
 		|| (fragmentOffset & IP_FRAGMENT_OFFSET_MASK) != 0) {
 		// this is a fragment
 		TRACE("  ipv4_receive_data(): Found a Fragment!");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		NET_STAT_INC(gStackModule, ip_fragments_received);
+		// SPDX-SnippetEnd
 		status = reassemble_fragments(header, &buffer);
 		TRACE("  ipv4_receive_data():  -> %s", strerror(status));
 		if (status != B_OK)
@@ -1981,6 +2107,11 @@ ipv4_receive_data(net_buffer* buffer)
 			TRACE("  ipv4_receive_data(): Not yet assembled.");
 			return B_OK;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		NET_STAT_INC(gStackModule, ip_reassembled);
+		// SPDX-SnippetEnd
 	}
 
 	// Since the buffer might have been changed (reassembled fragment)
@@ -1999,6 +2130,11 @@ ipv4_receive_data(net_buffer* buffer)
 	net_protocol_module_info* module = receiving_protocol(buffer->protocol);
 	if (module == NULL) {
 		// no handler for this packet
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		NET_STAT_INC(gStackModule, ip_no_protocol);
+		// SPDX-SnippetEnd
 		if (!rawDelivered) {
 			sDomain->module->error_reply(NULL, buffer,
 				B_NET_ERROR_UNREACH_PROTOCOL, NULL);
@@ -2140,7 +2276,11 @@ ipv4_process_ancillary_data_no_container(net_protocol* protocol,
 status_t
 init_ipv4()
 {
-	sPacketID = (int32)system_time();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	net_secret_init(sPacketIDSecret);
+	// SPDX-SnippetEnd
 
 	mutex_init(&sRawSocketsLock, "raw sockets");
 	mutex_init(&sFragmentLock, "IPv4 Fragments");

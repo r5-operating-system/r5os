@@ -46,6 +46,7 @@ class Window;
 class WindowBuffer;
 class WindowHWInterface;
 struct CompositorVulkan;
+struct compositor_scan_extra;
 
 
 class Compositor {
@@ -174,6 +175,21 @@ public:
 			void				ShareRefused(team_id team, int32 viewToken,
 									int32 shareId, uint32 index,
 									sem_id refused);
+	// #5548: AS_R5_SHARE_WAKE. The program's wake semaphore (released
+	// after every image semaphore) and its changed semaphore (released
+	// when the view's size stops matching the images). B_OK when the
+	// share takes presents and both are the team's.
+			status_t			ShareWake(team_id team, int32 viewToken,
+									int32 shareId, sem_id wake,
+									sem_id changed);
+	// GPU performance round 1, M1: AS_R5_SHARE_FIFO (R5ServerProtocol.h).
+	// From B_OK on, presents of this share queue instead of overtaking.
+			status_t			ShareFifo(team_id team, int32 viewToken,
+									int32 shareId);
+	// #5613: AS_R5_SHARE_ALPHA (R5ServerProtocol.h). From B_OK on, the
+	// share's images are premultiplied and drawn over what lies below.
+			status_t			ShareAlpha(team_id team, int32 viewToken,
+									int32 shareId);
 	// M11 fourth review: from a ServerWindow thread, window read-locked.
 			void				ShareViewsChanged(Window* window);
 	// M11 fourth review: from ~ServerWindow, all windows locked, before
@@ -214,18 +230,41 @@ private:
 			bool				_RecordBufferCopy(const Layer* layer,
 									const BRegion& region,
 									struct VkBuffer_T* frame,
-									uint32 frameStride);
+									uint32 frameStride, bool lean = false);
 			// M13 step 3: gpu_lavapipe_msaa (0: the default, 4)
 			int32				fLavapipeMsaa = 0;
 			// gpu_compositor_cull false: no occlusion culling (test switch)
 			bool				fNoCull = false;
+			// GPU perf round 1, I1: gpu_share_wait_us, the most a frame
+			// waits for shared views whose mark has not passed yet (0: off,
+			// the poll as before); the clock-paced loop wakes that much
+			// earlier. Per report (gpu_debug): waits that landed, that ran
+			// out, and the longest.
+			// GPU perf round 1, C2: the shared-view draws of a frame,
+			// reused (their regions keep their memory); compose thread
+			std::vector<ShareDraw*>	fShareDrawPool;
+			bigtime_t			fShareWaitUs = 0;
+			int64				fShareWaitLanded = 0;
+			int64				fShareWaitMissed = 0;
+			bigtime_t			fShareWaitMax = 0;
+			// GPU perf round 1, A6: gpu_rect_compose, narrow rectangles
+			// with compose.comp instead of one copy per row (off by
+			// default); A10: gpu_lean_barriers, a barrier between layers
+			// only where a later one touches what an earlier one wrote
+			bool				fRectCompose = false;
+			bool				fLeanBarriers = false;
 			bool				_RecordImageCopy(const Layer* layer,
 									const BRegion& region,
 									struct VkBuffer_T* frame,
-									uint32 frameStride);
-			void				_TakeStamps();
+									uint32 frameStride, bool lean = false);
+			void				_TakeStamps(uint32 slot);
 			int32				fStampCount = 0;
 			int32				fStampPass[kPassStamps];
+			// GPU perf round 1, A12: the timestamps of each compose slot
+			// (queries slot * kPassStamps on), read once its fence passed,
+			// so a gpu_debug frame may stay in flight too
+			int32				fSlotStampCount[2] = { 0, 0 };
+			int32				fSlotStampPass[2][kPassStamps];
 			bigtime_t			fPassTime[kPassCount] = {};
 			int32				fPassFrames = 0;
 			// M12
@@ -295,8 +334,17 @@ private:
 			bool				_EnsureScratch();
 			void				_RecordBlur(Layer* layer, uint64 frame,
 									uint32 frameStride);
+	// GPU perf round 1, A4 (gpu_glass_images)
+			bool				_EnsureLevelImages();
+			void				_RecordBlurBatched(Layer* layer,
+									uint64 frame, uint32 frameStride);
+			WindowBuffer*		_AllocateDeviceBuffer(uint32 pixels);
 			void				_RecordShadow(Layer* layer,
 									const BRegion& damage, uint64 frame,
+									uint32 frameStride);
+	// GPU perf round 1, A7 (gpu_shadow_analytic)
+			void				_RecordShadowAnalytic(Layer* layer,
+									const BRegion& part, uint64 frame,
 									uint32 frameStride);
 			void				_RecordGlass(Layer* layer,
 									const BRegion& damage, uint64 frame,
@@ -308,6 +356,11 @@ private:
 			void				_RecordShareCorners(const Layer* layer,
 									const ShareDraw* draw, const BRegion& part,
 									uint64 frame, uint32 frameStride);
+			// #5613: a see-through shared view (AS_R5_SHARE_ALPHA),
+			// premultiplied, over what is composed below
+			void				_RecordShareOver(const ShareDraw* draw,
+									const BRegion& part, uint64 frame,
+									uint32 frameStride);
 			// M13 step 4: the outline of a resize on Lavapipe
 			bool				_RecordOutline(Layer* layer,
 									const BRegion& damage, uint64 frame,
@@ -349,14 +402,51 @@ private:
 									BRegion& retry);
 			void				_ShareFree(Share* share);
 			void				_ShareRetire();
-			void				_ShareGiveBack(Share* share);
+			void				_ShareGiveBack(Share* share, bool now = false);
 			Share*				_ShareFind(team_id team, int32 viewToken,
 									int32 shareId);
 			status_t			_ShareCheck(Share* share, uint32 index);
-			bool				_ShareReady(uint64 sequence);
-			void				_ShareRetireDone();
+			bool				_ShareReady(uint64 sequence,
+									bigtime_t* _budget = NULL);
+			void				_ShareGive(Share* share, uint32 index);
+			void				_ShareSizeSignal(Share* share);
+			bool				_ShareHeld(Share* share, uint32 index);
+			bool				_ShareQueued(Share* share, uint32 index);
+			void				_ShareRetireDone(int32 by = 0,
+									uint64* _next = NULL);
+			void				_ShareSlotDone(uint32 slot);
+			void				_ShareSlotsPoll();
+			void				_ReportShare(bigtime_t now);
+			void				_ShareSlotKept(uint32 slot);
+			void				_ShareMarkSlot(const ShareDrawList& shares,
+									uint32 slot);
+	static	status_t			_RetireThread(void* data);
+			void				_RetireLoop();
 			void				_ScanoutFree(CompositorVulkan* vk);
 			bool				_ScanoutPrepare(RenderingBuffer* back);
+			// GPU performance round 1, A2 and A3 (CompositorScanout.cpp)
+			compositor_scan_extra* _ScanExtra();
+			void				_ScanExtraFree(CompositorVulkan* vk);
+			void				_ScanExtraForget(const char* why);
+			bool				_FlipFreeParked(bigtime_t wait);
+			void				_FlipCpuOff();
+			bool				_FlipActive() const;
+			void				_FlipStart(CompositorVulkan* vk,
+									RenderingBuffer* back);
+			void				_FlipWaitShown(CompositorVulkan* vk);
+			int32				_FlipTarget(CompositorVulkan* vk,
+									BRegion& copy, const char* stopWhy);
+			void*				_FlipBuffer(CompositorVulkan* vk,
+									int32 target) const;
+			void				_FlipAfterFence();
+			void				_FlipDropQueued();
+			void				_FlipFree(CompositorVulkan* vk,
+									const char* why);
+			bool				_MultiScanActive() const;
+			bool				_MultiScanPrepare(RenderingBuffer* back);
+			void				_MultiScanFree(CompositorVulkan* vk);
+			void				_MultiScanRecord(CompositorVulkan* vk,
+									const BRegion& copy);
 			// ownFailure: this desktop alone failed (its move onto a new
 			// shared device), never the device shared by the others
 			void				_TurnOff(const char* reason,
@@ -412,6 +502,9 @@ private:
 			// M11 step 3b, decision 4: gpu_compositor_scanout.
 			bool				fWantScanout;
 			bool				fScanoutLogged;
+			// GPU performance round 1, A2 and A3: gpu_page_flip and
+			// gpu_multi_scanout (CompositorScanout.h); NULL until used
+			compositor_scan_extra* fScanExtra;
 			// This frame's front was written by the Vulkan copy.
 			bool				fFrontByVulkan;
 			int32				fAsyncInFlight;
@@ -447,6 +540,34 @@ private:
 			// An overtaken image still waits for its mark (written under
 			// fShareLock, read by the compose thread without it).
 	volatile bool				fShareRetiring;
+			// #5548: when the oldest overtaken image that still waits was
+			// overtaken (fShareLock), and gpu_debug's counts per report:
+			// given back in the present, given back later by the compose
+			// thread, and the longest wait of those later ones.
+			int64				fShareRetireNow;
+			int64				fShareRetireWaited;
+			int64				fShareRetireCompose;
+			bigtime_t			fShareRetireMax;
+			// #5548: gpu_debug_share, the shared-view lines of gpu_debug
+			// without its timestamps and CPU compare, which keep every
+			// frame on the waited path (no async scanout).
+			bool				fDebugShare;
+			bigtime_t			fShareReportStart;
+			// #5548, fix 3: the thread that gives back an overtaken image
+			// once the kernel says its mark passed, woken by fRetireSem
+			// (SharePresent) instead of the compose loop's next refresh.
+			sem_id				fRetireSem;
+			thread_id			fRetireThread;
+			// #5548, gpu_debug per report: presents of a share whose mark
+			// had not passed at its frame (_ShareFrame retries), frames
+			// paced by the retrace and by the clock, and the compose time
+			// of frames with a shared view.
+			int64				fShareNotReady;
+			int64				fPacedRetrace;
+			int64				fPacedClock;
+			bigtime_t			fShareSamples[128];
+			int32				fShareSampleCount;
+			int32				fShareAsyncCount;
 
 			BLocker				fLayerLock;
 			LayerList*			fLayers;
@@ -580,6 +701,8 @@ private:
 			// the last frame in which a window changed (compose thread)
 			bigtime_t			fSplashChanged;
 			bool				fFrameSplash;
+			// X1 boot i7d: the first frame with the windows was shown
+			bool				fDesktopShown;
 			BRect				fSplashArea;
 			BReference<WindowBuffer>	fSplashText;
 			BReference<WindowBuffer>	fSplashPebble;

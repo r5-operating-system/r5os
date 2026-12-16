@@ -187,6 +187,12 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_LINK` | 49 | Two links of a chain on the diagonal (the link button of Sendan's formatting bar, 9 Dec 2026) |
 | `R5_GLYPH_PAPERCLIP` | 50 | An upright paperclip (a message with an attachment in Sendan's list, 9 Dec 2026) |
 | `R5_GLYPH_FLAG` | 51 | A pole with a notched pennant (a flagged message in Sendan's list, 9 Dec 2026) |
+| `R5_GLYPH_GRID` | 52 | A square of 3 x 3 cells (the board size in Doubles, 15 Dec 2026) |
+| `R5_GLYPH_TROPHY` | 53 | A cup with two handles on a stem and a foot (the high scores in Doubles, 15 Dec 2026) |
+| `R5_GLYPH_MORE` | 54 | Three dots in a row (more, such as About, in Doubles, 15 Dec 2026) |
+| `R5_GLYPH_PENCIL` | 55 | A pencil on the slant, point at the lower left (notes in Sudoku, 15 Dec 2026) |
+| `R5_GLYPH_LIGHT_BULB` | 56 | A light bulb with its screw base (a hint in Sudoku and Patience, 15 Dec 2026) |
+| `R5_GLYPH_CARD` | 57 | An upright playing card with a diamond pip (the moves in Patience, 16 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 
@@ -231,6 +237,12 @@ r5_level_glyph_draw(this, R5_LEVEL_BATTERY, frame, 3,
 	ui_color(B_LIST_ITEM_TEXT_COLOR), ui_color(B_LIST_BACKGROUND_COLOR),
 	R5_LEVEL_STYLE_NORMAL);
 ```
+
+## On-screen level icons
+
+The level window of `osd_server` (the volume, brightness, microphone and keyboard light keys) shows one icon left of its bar. They are HVIF resources in `distro/rest/src/servers/osd/osd_server.rdef`, named `volume`, `volume-muted`, `brightness`, `brightness-off`, `microphone-on`, `microphone-off` and `keyboard-light-0` to `keyboard-light-2`, drawn with `r5_vector_icon_bitmap()` at the size they are shown.
+
+`scripts/generate-level-icons.py` writes them between its two markers in the rdef; `--check` fails when the rdef differs. Do not edit those lines by hand. The volume icon is Haiku's round Speaker (`icons/haiku-speaker.svg`, the export of Haiku's `Speaker` icon), unchanged, with Haiku's red cross from Speaker Box Muted when muted; `microphone-off` has the same cross, the same size and place (every level icon has one cross); the bar next to it shows how loud, as the bar next to the sun shows how bright (owner, 14 Dec 2026). The others are drawn in the same style: a yellow body with a dark outline. A change of shape goes through the script and the owner.
 
 ## Tray symbols
 

@@ -147,6 +147,25 @@ struct install_check_job {
 };
 
 
+/*!	Sends the check thread's answer to the window. The window waits for
+	this thread in _StopSystemChecks(), also in its destructor, while it
+	reads no messages; a send without a time-out would wait for ever when
+	the window's queue is full (disk and roster notices come in while a
+	check mounts). So it tries in steps and gives up once the window asked
+	it to stop: the answer is not needed then.
+*/
+static void
+install_check_send(install_check_job* job, BMessage* message)
+{
+	static const bigtime_t kStep = 250000;
+	while (job->target.SendMessage(message, (BHandler*)NULL, kStep)
+			== B_TIMED_OUT) {
+		if (atomic_get(job->stop) != 0)
+			return;
+	}
+}
+
+
 // #pragma mark - Small helpers
 
 
@@ -242,12 +261,14 @@ InstallWindow::InstallWindow(const BMessage* state)
 	fZoneID(kDefaultZone),
 	fDoneText(NULL),
 	fDoneStartMenu(NULL),
+	fDoneCommand(NULL),
 	fCountdownRunner(NULL),
 	fCountdown(0),
 	fChosenDisk(-1),
 	fChosenPartition(-1),
 	fChosenOffset(-1),
 	fMode(R5_INSTALL_ERASE_DISK),
+	fNextToWindows(false),
 	fCheckThread(-1),
 	fStopChecks(0),
 	fWorker(NULL),
@@ -368,7 +389,8 @@ InstallWindow::~InstallWindow()
 BView*
 InstallWindow::_BuildHow()
 {
-	// T2-T4, P1-P4. "Next to Windows" is gray in the first version.
+	// T2-T4, P1-P4. "Next to Windows" shows when another system is found;
+	// it works next to Windows, in free space (_UpdateNextToCard()).
 	fNextToCard = new BChoiceCard("nextTo",
 		B_TRANSLATE("Install next to Windows"),
 		B_TRANSLATE("Keeps Windows and its files, and makes room for R5. "
@@ -744,10 +766,19 @@ InstallWindow::_BuildOverview()
 		B_TRANSLATE("Other programs are open. Save your work first: the "
 			"computer restarts after the installation."));
 
+	// Next to Windows (owner, 14 Dec 2026). R5 never writes to a BitLocker
+	// volume, but Windows may ask for its key when it is started from R5's
+	// menu or after Secure Boot was turned off.
+	fBitLockerNote = new BNote(B_TRANSLATE("If Windows uses BitLocker, have "
+		"your recovery key ready. R5 doesn't change Windows, but Windows may "
+		"ask for the key the first time it starts from R5's menu."));
+	fBitLockerNote->Hide();
+
 	BView* view = new BView("overview", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
 		// Weight 0, as on "Choose how to install".
 		.Add(listCard, 0.0f)
+		.Add(fBitLockerNote, 0.0f)
 		.Add(tickCard, 0.0f)
 		.Add(fOpenPrograms, 0.0f)
 		.AddGlue();
@@ -812,6 +843,8 @@ InstallWindow::_BuildDone()
 		B_TRANSLATE("If R5 doesn't start, choose the disk in your "
 			"computer's start menu."), 12.5f, false, 196);
 	fDoneStartMenu->Hide();
+	fDoneCommand = new BNote("");
+	fDoneCommand->Hide();
 
 	BCard* card = install_card("doneCard", 18, 18);
 	BGroupLayout* cardLayout = dynamic_cast<BGroupLayout*>(card->GetLayout());
@@ -831,6 +864,7 @@ InstallWindow::_BuildDone()
 	BView* view = new BView("done", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
 		.Add(card)
+		.Add(fDoneCommand)
 		.AddGlue();
 	return view;
 }
@@ -1022,7 +1056,9 @@ InstallWindow::_UpdateNextButton()
 	switch (fScreen) {
 		case kScreenHow:
 			enabled = enabled && (fEraseCard->Value() == B_CONTROL_ON
-				|| fMyselfCard->Value() == B_CONTROL_ON);
+				|| fMyselfCard->Value() == B_CONTROL_ON
+				|| (fNextToCard->IsEnabled()
+					&& fNextToCard->Value() == B_CONTROL_ON));
 			break;
 		case kScreenDisk:
 		{
@@ -1070,11 +1106,14 @@ InstallWindow::_Next()
 			break;
 		case kScreenHow:
 		{
-			int32 mode = fMyselfCard->Value() == B_CONTROL_ON
+			bool nextTo = fNextToCard->IsEnabled()
+				&& fNextToCard->Value() == B_CONTROL_ON;
+			int32 mode = fMyselfCard->Value() == B_CONTROL_ON || nextTo
 				? R5_INSTALL_PARTITION : R5_INSTALL_ERASE_DISK;
-			if (mode != fMode)
+			if (mode != fMode || nextTo != fNextToWindows)
 				_ClearBackupTick();
 			fMode = mode;
+			fNextToWindows = nextTo;
 			_Show(kScreenDisk);
 			break;
 		}
@@ -1254,33 +1293,52 @@ InstallWindow::_ApplySystemNames()
 			continue;
 		disk->systems = entry->names;
 		disk->contents = install_system_list(entry->names);
+		bool onlyWindows = true;
+		for (int32 j = 0; j < entry->names.CountStrings(); j++) {
+			if (entry->names.StringAt(j) != "Windows")
+				onlyWindows = false;
+		}
 		if (entry->names.HasString("Windows"))
 			disk->hasWindows = true;
-		if (!disk->otherSystem) {
+		// Next to Windows, as DiskList::Scan() decides: Windows alone, and
+		// the scan found no other system either (a Windows the scan did not
+		// see makes otherSystem true only here).
+		disk->nextToWindows = onlyWindows && disk->hasWindows
+			&& disk->hasESP && (disk->nextToWindows || !disk->otherSystem);
+		if (!disk->otherSystem || !disk->nextToWindows) {
 			// "Choose a partition myself" stays gray on a disk with another
-			// system (owner, 7 Dec 2026), as DiskList::Scan() decides.
+			// system (owner, 7 Dec 2026), as DiskList::Scan() decides; next
+			// to Windows its free space can still be used (owner, 14 Dec
+			// 2026).
 			disk->otherSystem = true;
 			for (int32 j = 0; j < disk->partitions.CountItems(); j++) {
-				disk->partitions.ItemAt(j)->selectable = false;
-				disk->partitions.ItemAt(j)->tooSmall = false;
+				InstallPartition* card = disk->partitions.ItemAt(j);
+				bool usable = card->freeSpace && disk->nextToWindows;
+				card->selectable = usable && card->fits;
+				card->tooSmall = usable && !card->fits;
 			}
 		}
 	}
 }
 
 
-/*!	"Install next to ..." (T4, P3, P22): gray, "Not available yet", and
-	shown only when another system was found on a disk. It names them all.
+/*!	"Install next to ..." (T4, P3, P22): shown only when another system was
+	found on a disk. Next to Windows it can be chosen: R5 goes into free
+	space on that disk, with its own start menu (owner, 14 Dec 2026).
+	Otherwise it is gray, "Not available yet", and names every system.
 */
 void
 InstallWindow::_UpdateNextToCard()
 {
 	BStringList names;
 	bool windows = false;
+	bool nextToWindows = false;
 	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
 		InstallDisk* disk = fDisks.DiskAt(i);
 		if (disk->hasWindows)
 			windows = true;
+		if (disk->nextToWindows)
+			nextToWindows = true;
 		for (int32 j = 0; j < disk->systems.CountStrings(); j++) {
 			if (!names.HasString(disk->systems.StringAt(j)))
 				names.Add(disk->systems.StringAt(j));
@@ -1292,11 +1350,38 @@ InstallWindow::_UpdateNextToCard()
 		names.Add("Windows", 0);
 	}
 
-	if (names.IsEmpty()) {
+	if (names.IsEmpty() && !nextToWindows) {
+		if (fNextToCard->Value() == B_CONTROL_ON)
+			fEraseCard->SetValue(B_CONTROL_ON);
+		fNextToCard->SetEnabled(false);
 		if (!fNextToCard->IsHidden(fNextToCard))
 			fNextToCard->Hide();
 		return;
 	}
+	if (nextToWindows) {
+		// No shrinking yet: the free space the person made in Windows.
+		fNextToCard->SetLabel(B_TRANSLATE("Install next to Windows"));
+		fNextToCard->SetSummary(B_TRANSLATE("Uses free space on the disk "
+			"and keeps Windows and its files. Choose which one to start "
+			"each time the computer starts."));
+		fNextToCard->SetTag(NULL);
+		// Chosen in advance when it becomes possible, as screen 1 of the
+		// design has it ("selected when Windows is found"), unless the
+		// person chose something other than the default already.
+		if (!fNextToCard->IsEnabled() && fEraseCard->Value() == B_CONTROL_ON
+			&& (fScreen < 0 || fScreen == kScreenBefore
+				|| fScreen == kScreenHow)) {
+			fNextToCard->SetValue(B_CONTROL_ON);
+		}
+		fNextToCard->SetEnabled(true);
+		if (fNextToCard->IsHidden(fNextToCard))
+			fNextToCard->Show();
+		return;
+	}
+	if (fNextToCard->Value() == B_CONTROL_ON)
+		fEraseCard->SetValue(B_CONTROL_ON);
+	fNextToCard->SetTag(B_TRANSLATE("Not available yet"));
+	fNextToCard->SetEnabled(false);
 	BString list = install_system_list(names);
 	BString label;
 	BString summary;
@@ -1384,7 +1469,7 @@ InstallWindow::_CheckSystems()
 		return;
 	}
 	atomic_set(&fStopChecks, 0);
-	fCheckThread = spawn_thread(&_CheckSystemsThread, "r5 system check",
+	fCheckThread = spawn_thread(&_CheckSystemsThread, R5_INSTALLER_CHECK_THREAD,
 		B_LOW_PRIORITY, job);
 	if (fCheckThread < 0 || resume_thread(fCheckThread) != B_OK) {
 		install_log("SystemCheck: could not start: %s",
@@ -1436,11 +1521,11 @@ InstallWindow::_CheckSystemsThread(void* data)
 		install_log("SystemCheck: disk %" B_PRId32 " took %" B_PRIdBIGTIME
 			" ms, %s: %s", disk, took, strerror(check.InitCheck()),
 			names.Length() > 0 ? names.String() : "no other system");
-		job->target.SendMessage(&reply);
+		install_check_send(job, &reply);
 	}
 	BMessage done(kMsgChecksDone);
 	done.AddInt32("thread", find_thread(NULL));
-	job->target.SendMessage(&done);
+	install_check_send(job, &done);
 	delete job;
 	return B_OK;
 }
@@ -1533,13 +1618,17 @@ InstallWindow::_FillDiskCards()
 
 	InstallDisk* chosen = _ChosenDisk();
 	bool chosenUsable = chosen != NULL
-		&& (erase ? chosen->selectable : disk_has_choice(chosen));
+		&& (erase ? chosen->selectable : disk_has_choice(chosen))
+		&& (!fNextToWindows || chosen->nextToWindows);
 	if (!chosenUsable)
 		fChosenDisk = -1;
 
 	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
 		InstallDisk* disk = fDisks.DiskAt(i);
 		bool usable = erase ? disk->selectable : disk_has_choice(disk);
+		// "Install next to Windows": only a disk with Windows on it.
+		if (fNextToWindows && !disk->nextToWindows)
+			usable = false;
 
 		// P7: "512 GB · Windows"; "Empty" when nothing is on it. The
 		// device's model name first when it gives one (owner, 7 Dec 2026).
@@ -1553,7 +1642,8 @@ InstallWindow::_FillDiskCards()
 		// another system or no EFI partition is in the note below.
 		if (!usable && erase)
 			append_too_small(summary, disk->neededSize);
-		else if (!usable && !disk->otherSystem && disk->hasESP) {
+		else if (!usable && ((!disk->otherSystem && disk->hasESP)
+				|| disk->nextToWindows)) {
 			BString reason;
 			reason.SetToFormat(B_TRANSLATE("No room: R5 needs a partition or "
 				"free space of at least %s"),
@@ -1608,16 +1698,26 @@ InstallWindow::_FillDiskCards()
 	// In partition mode a disk with another system on it, or without an EFI
 	// partition, is gray (owner, 7 Dec 2026); the note says why.
 	bool grayForSystem = false;
+	bool windowsWithoutRoom = false;
 	if (!erase) {
 		for (int32 i = 0; i < fDisks.CountDisks(); i++) {
 			InstallDisk* disk = fDisks.DiskAt(i);
-			if (disk->selectable && (disk->otherSystem || !disk->hasESP))
+			if (disk->nextToWindows && !disk_has_choice(disk))
+				windowsWithoutRoom = true;
+			if (disk->selectable && !disk->nextToWindows
+				&& (disk->otherSystem || !disk->hasESP)) {
 				grayForSystem = true;
+			}
 		}
 	}
 	if (fDisks.CountDisks() == 0) {
 		fDiskNote->SetText(B_TRANSLATE("No disk was found to install R5 "
 			"on. The installation media is not shown."));
+	} else if (windowsWithoutRoom) {
+		// R5 does not shrink Windows yet (owner, 14 Dec 2026).
+		fDiskNote->SetText(B_TRANSLATE("To make room for R5, start Windows, "
+			"open Disk Management, and shrink the Windows volume. Then start "
+			"the installer again."));
 	} else if (grayForSystem) {
 		fDiskNote->SetText(B_TRANSLATE("A disk with another system on it, "
 			"or without an EFI partition, can only be erased for now. The "
@@ -1935,7 +2035,8 @@ void
 InstallWindow::_FillOverview()
 {
 	fOverviewValue[0]->SetText(fMode == R5_INSTALL_ERASE_DISK
-		? fEraseCard->Label() : fMyselfCard->Label());
+		? fEraseCard->Label()
+		: fNextToWindows ? fNextToCard->Label() : fMyselfCard->Label());
 
 	// P21: the same as the disk card.
 	InstallDisk* disk = _ChosenDisk();
@@ -1968,6 +2069,14 @@ InstallWindow::_FillOverview()
 	fOverviewValue[3]->SetText(_LocationLine().String());
 	fOverviewValue[4]->SetText(keymap_display_name().String());
 	fOverviewValue[5]->SetText(_SettingsLine().String());
+
+	// Next to Windows, also through "Choose a partition myself".
+	bool windows = disk != NULL && disk->hasWindows
+		&& fMode != R5_INSTALL_ERASE_DISK;
+	if (windows && fBitLockerNote->IsHidden(fBitLockerNote))
+		fBitLockerNote->Show();
+	else if (!windows && !fBitLockerNote->IsHidden(fBitLockerNote))
+		fBitLockerNote->Hide();
 
 	bool others = _OtherProgramsOpen();
 	if (others && fOpenPrograms->IsHidden(fOpenPrograms))
@@ -2288,8 +2397,9 @@ InstallWindow::_StartInstall(const BMessage* confirmed)
 	choices.AddString("timezone", fZoneID.String());
 	choices.AddBool("time automatically",
 		fAutoTime->Value() == B_CONTROL_ON);
-	choices.AddBool("hardware clock local",
-		fNextToCard->Value() == B_CONTROL_ON);
+	InstallDisk* clockDisk = _ChosenDisk();
+	choices.AddBool("hardware clock local", fMode != R5_INSTALL_ERASE_DISK
+		&& clockDisk != NULL && clockDisk->hasWindows);
 
 	// SystemCheck mounts read-only; the worker mounts and writes. They
 	// never run at the same time.
@@ -2471,8 +2581,41 @@ InstallWindow::_InstallFinished(const BMessage* message)
 	// Without an entry in the firmware's start menu, or when BootNext
 	// failed, the next start may go to the stick again: Done says where to
 	// choose the disk (WorkerThread::_AddBootEntry(), section 7).
-	if (message->GetInt32("boot entry", B_NOT_SUPPORTED) != B_OK)
+	bool ownFolder = message->GetBool("own folder", false);
+	status_t bootEntry = message->GetInt32("boot entry", B_NOT_SUPPORTED);
+	bool noEntry = message->GetInt32("boot entry number", -1) < 0;
+	if (ownFolder && noEntry) {
+		// Next to Windows nothing else starts R5: Windows' start files
+		// are not touched (owner, 14 Dec 2026). One command in Windows
+		// adds the entry; the time to write it down is the person's, so
+		// nothing restarts by itself.
+		BString command;
+		command.SetToFormat("$id = [regex]::Match((bcdedit /copy "
+			"'{bootmgr}' /d 'R5 Operating System'), '(?i)\\{[0-9a-f-]{36}"
+			"\\}').Value; bcdedit /set $id path %s; bcdedit /set "
+			"'{fwbootmgr}' displayorder $id /addfirst",
+			message->GetString("loader", "\\EFI\\R5\\R5X64.EFI"));
+		BString text(B_TRANSLATE("R5 couldn't add itself to your computer's "
+			"start menu, so Windows still starts by itself. To start R5, "
+			"write down this command, start Windows, open PowerShell as "
+			"administrator, and type it once:"));
+		text << "\n\n" << command;
+		fDoneCommand->SetText(text.String());
+		fDoneCommand->Show();
+		fDoneText->SetText(B_TRANSLATE("Then restart: R5's menu shows "
+			"Windows and R5."));
+		install_log("Done: no firmware entry next to Windows, the command "
+			"for Windows is shown");
+		_Show(kScreenDone);
+		return;
+	}
+	if (bootEntry != B_OK) {
+		if (ownFolder) {
+			fDoneStartMenu->SetText(B_TRANSLATE("If R5 doesn't start, choose "
+				"\"R5 Operating System\" in your computer's start menu."));
+		}
 		fDoneStartMenu->Show();
+	}
 	// Ten seconds, then the restart (owner, 8 Dec 2026); Restart now does
 	// not wait.
 	fCountdown = 10;
@@ -2596,6 +2739,7 @@ InstallWindow::_SaveState(BMessage& state) const
 	state.AddInt32("screen", fScreen);
 	state.AddInt32("mode", fMode);
 	state.AddBool("myself", fMyselfCard->Value() == B_CONTROL_ON);
+	state.AddBool("nextTo", fNextToWindows);
 	state.AddInt32("disk", fChosenDisk);
 	state.AddInt32("partition", fChosenPartition);
 	state.AddInt64("offset", fChosenOffset);
@@ -2617,6 +2761,9 @@ InstallWindow::_RestoreState(const BMessage& state)
 	fMode = state.GetInt32("mode", R5_INSTALL_ERASE_DISK);
 	if (state.GetBool("myself", false))
 		fMyselfCard->SetValue(B_CONTROL_ON);
+	fNextToWindows = state.GetBool("nextTo", false);
+	if (fNextToWindows)
+		fNextToCard->SetValue(B_CONTROL_ON);
 	fChosenDisk = state.GetInt32("disk", -1);
 	fChosenPartition = state.GetInt32("partition", -1);
 	fChosenOffset = state.GetInt64("offset", -1);
@@ -2773,6 +2920,9 @@ InstallWindow::_TestInstall()
 
 	// Parsed in place; the buffer is wiped after.
 	off_t diskBytes = -1;
+	// "mode=next-to-windows" (14 Dec 2026): the largest free space on the
+	// disk with Windows, as "Install next to Windows" would choose it.
+	bool nextToWindows = false;
 	BString login;
 	BString name;
 	BString password;
@@ -2781,6 +2931,8 @@ InstallWindow::_TestInstall()
 			line = strtok_r(NULL, "\n", &next)) {
 		if (strncmp(line, "disk-bytes=", 11) == 0)
 			diskBytes = strtoll(line + 11, NULL, 10);
+		else if (strcmp(line, "mode=next-to-windows") == 0)
+			nextToWindows = true;
 		else if (strncmp(line, "login=", 6) == 0)
 			login.SetTo(line + 6);
 		else if (strncmp(line, "name=", 5) == 0)
@@ -2794,7 +2946,9 @@ InstallWindow::_TestInstall()
 	InstallDisk* disk = NULL;
 	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
 		InstallDisk* candidate = fDisks.DiskAt(i);
-		if (candidate->size == diskBytes && candidate->selectable) {
+		bool usable = nextToWindows
+			? candidate->nextToWindows : candidate->selectable;
+		if (candidate->size == diskBytes && usable) {
 			if (disk != NULL) {
 				disk = NULL;
 				break;
@@ -2811,10 +2965,28 @@ InstallWindow::_TestInstall()
 		return;
 	}
 
-	fMode = R5_INSTALL_ERASE_DISK;
+	InstallPartition* space = NULL;
+	for (int32 i = 0; nextToWindows && i < disk->partitions.CountItems();
+			i++) {
+		InstallPartition* card = disk->partitions.ItemAt(i);
+		if (card->freeSpace && card->selectable
+			&& (space == NULL || card->size > space->size)) {
+			space = card;
+		}
+	}
+	if (nextToWindows && space == NULL) {
+		install_log("Install: test switch, no free space next to Windows");
+		BSecurityKit::BSecureBuffer::WipeMemory(password.LockBuffer(0),
+			password.Length());
+		password.UnlockBuffer();
+		return;
+	}
+
+	fMode = nextToWindows ? R5_INSTALL_PARTITION : R5_INSTALL_ERASE_DISK;
+	fNextToWindows = nextToWindows;
 	fChosenDisk = disk->id;
 	fChosenPartition = -1;
-	fChosenOffset = -1;
+	fChosenOffset = space != NULL ? space->offset : -1;
 	fNameField->SetText(name.String());
 	fUsernameField->SetText(login.String());
 	fUsernameEdited = true;

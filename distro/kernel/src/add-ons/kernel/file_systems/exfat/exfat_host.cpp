@@ -24,6 +24,7 @@ struct image {
 	int		writes_left;
 };
 
+
 static status_t
 image_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
 {
@@ -43,6 +44,7 @@ image_read(void* cookie, uint64 block, void* buffer, uint32 blocks)
 	}
 	return B_OK;
 }
+
 
 static status_t
 image_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
@@ -68,6 +70,7 @@ image_write(void* cookie, uint64 block, const void* buffer, uint32 blocks)
 	return B_OK;
 }
 
+
 static status_t
 image_flush(void* cookie, uint64 block, uint32 blocks)
 {
@@ -78,6 +81,7 @@ image_flush(void* cookie, uint64 block, uint32 blocks)
 		return B_IO_ERROR;
 	return B_OK;
 }
+
 
 static exfat_time
 now_time(void)
@@ -90,12 +94,14 @@ now_time(void)
 	return time;
 }
 
+
 static int
 fail(const char* what, status_t status)
 {
 	fprintf(stderr, "fail: %s (%d)\n", what, status);
 	return 1;
 }
+
 
 static int
 run(const char* path, bool large)
@@ -484,6 +490,7 @@ run(const char* path, bool large)
 	return 0;
 }
 
+
 static int
 cut_power(const char* path)
 {
@@ -548,6 +555,7 @@ cut_power(const char* path)
 	return 0;
 }
 
+
 static uint16
 seed_name_hash(const char* ascii)
 {
@@ -562,6 +570,7 @@ seed_name_hash(const char* ascii)
 	return hash;
 }
 
+
 static uint16
 seed_entry_checksum(const uint8* bytes, uint32 entries)
 {
@@ -574,6 +583,7 @@ seed_entry_checksum(const uint8* bytes, uint32 entries)
 	}
 	return sum;
 }
+
 
 static int
 seed(const char* path)
@@ -703,6 +713,7 @@ seed(const char* path)
 	return 0;
 }
 
+
 static int
 expect_mark(exfat_store* store, exfat_disk* disk, exfat_node* root,
 	const char* name, unsigned char mark, uint64 length)
@@ -736,6 +747,7 @@ expect_mark(exfat_store* store, exfat_disk* disk, exfat_node* root,
 		printf("%s is contiguous\n", name);
 	return 0;
 }
+
 
 static int
 pull(const char* path)
@@ -787,12 +799,30 @@ pull(const char* path)
 	if (result == 0)
 		result = expect_mark(&store, &disk, &root, "frag.bin", 'F',
 			3u * 32768u);
+	// Written by scripts/exfat-guest.sh: a times or mode change while the
+	// data was still in the file cache kept its valid length.
+	static const struct {
+		const char*		name;
+		unsigned char	mark;
+	} kChanged[] = {
+		{ "vdl-touch-open", 'O' },
+		{ "vdl-chmod-open", 'M' },
+		{ "vdl-touch-closed", 'C' },
+		{ "vdl-chmod-closed", 'D' },
+		{ "vdl-mv-moved", 'V' }
+	};
+	for (size_t i = 0; result == 0
+			&& i < sizeof(kChanged) / sizeof(kChanged[0]); i++) {
+		result = expect_mark(&store, &disk, &root, kChanged[i].name,
+			kChanged[i].mark, 5000);
+	}
 	exfat_disk_close(&disk);
 	close(fd);
 	if (result == 0)
 		printf("pull %s\n", path);
 	return result;
 }
+
 
 static int
 test_bitmap_next_free_edge(void)
@@ -872,6 +902,7 @@ test_bitmap_next_free_edge(void)
 	free(mem);
 	return result;
 }
+
 
 static int
 test_unknown_critical_secondary(void)
@@ -1002,6 +1033,93 @@ test_unknown_critical_secondary(void)
 	return 0;
 }
 
+
+static int
+test_chain_loops(void)
+{
+	// exfat_chain_loops() on a FAT in memory: 512-byte clusters, FAT in
+	// block 4. Each case writes a chain and asks about a file length.
+	const uint32 blockSize = 512;
+	const uint32 totalBlocks = 64;
+	uint8* mem = (uint8*)calloc(totalBlocks, blockSize);
+	if (mem == NULL)
+		return fail("chain loops alloc", B_NO_MEMORY);
+
+	struct mem_store {
+		uint8*	data;
+		uint32	block_size;
+		uint32	blocks;
+	} state = { mem, blockSize, totalBlocks };
+
+	exfat_store store;
+	memset(&store, 0, sizeof(store));
+	store.cookie = &state;
+	store.read = [](void* cookie, uint64 block, void* buf, uint32 blocks) -> status_t {
+		mem_store* s = (mem_store*)cookie;
+		if (block + blocks > s->blocks)
+			return B_IO_ERROR;
+		memcpy(buf, s->data + block * s->block_size, (size_t)blocks * s->block_size);
+		return B_OK;
+	};
+	store.write = [](void*, uint64, const void*, uint32) -> status_t {
+		return B_IO_ERROR;
+	};
+	store.flush = [](void*, uint64, uint32) -> status_t { return B_OK; };
+
+	exfat_disk disk;
+	memset(&disk, 0, sizeof(disk));
+	disk.block_size = blockSize;
+	disk.blocks_per_cluster_shift = 0;
+	disk.cluster_count = 16; /* clusters 2..17 */
+	disk.fat_block = 4;
+	disk.data_block = 8;
+	disk.root_cluster = 3;
+
+	static const struct {
+		const char*	what;
+		uint32		chain[8];	/* next of cluster 2, 3, ... 9; 0 = free */
+		uint32		clusters;	/* file length in clusters */
+		uint8		flags;
+		bool		loops;
+	} kCases[] = {
+		{ "good chain", { 3, 4, 0xffffffff }, 3, 0x01, false },
+		{ "self loop", { 2 }, 2, 0x01, true },
+		{ "self loop, one cluster", { 2 }, 1, 0x01, false },
+		{ "loop inside the file", { 3, 4, 3 }, 4, 0x01, true },
+		{ "loop after the file", { 3, 4, 5, 3 }, 3, 0x01, false },
+		{ "loop at the last cluster", { 3, 4, 5, 3 }, 5, 0x01, true },
+		{ "long tail loop", { 3, 4, 5, 6, 7, 8, 9, 5 }, 8, 0x01, false },
+		{ "long tail loop, longer file", { 3, 4, 5, 6, 7, 8, 9, 5 }, 9, 0x01,
+			true },
+		{ "short chain", { 0xffffffff }, 3, 0x01, false },
+		{ "chain into a free cluster", { 3, 0 }, 4, 0x01, false },
+		{ "no FAT chain", { 2 }, 4, 0x03, false }
+	};
+	int result = 0;
+	for (size_t i = 0; result == 0 && i < sizeof(kCases) / sizeof(kCases[0]);
+			i++) {
+		uint8* fat = mem + disk.fat_block * blockSize;
+		memset(fat, 0, blockSize);
+		for (uint32 c = 0; c < 8; c++) {
+			uint32 next = kCases[i].chain[c];
+			uint8* entry = fat + (2 + c) * 4;
+			entry[0] = (uint8)next;
+			entry[1] = (uint8)(next >> 8);
+			entry[2] = (uint8)(next >> 16);
+			entry[3] = (uint8)(next >> 24);
+		}
+		bool loops = !kCases[i].loops;
+		status_t status = exfat_chain_loops(&store, &disk, 2,
+			(uint64)kCases[i].clusters * blockSize - 7, kCases[i].flags,
+			&loops);
+		if (status != B_OK || loops != kCases[i].loops)
+			result = fail(kCases[i].what, status == B_OK ? B_BAD_DATA : status);
+	}
+	free(mem);
+	return result;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -1018,6 +1136,8 @@ main(int argc, char** argv)
 	if (test_bitmap_next_free_edge() != 0)
 		return 1;
 	if (test_unknown_critical_secondary() != 0)
+		return 1;
+	if (test_chain_loops() != 0)
 		return 1;
 	bool large = argc > 2 && strcmp(argv[2], "large") == 0;
 	return run(argv[1], large);

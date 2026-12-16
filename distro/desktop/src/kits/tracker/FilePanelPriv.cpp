@@ -972,6 +972,14 @@ TFilePanel::RestoreWindowState(AttributeStreamNode* node)
 	if (node->Read(rectAttributeName, 0, B_RECT_TYPE, sizeof(BRect), &frame) == sizeof(BRect)) {
 		MoveTo(frame.LeftTop());
 		ResizeTo(frame.Width(), frame.Height());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The saved frame may come from a larger screen or another
+		// resolution. Shrink and move the panel so its title bar and its
+		// buttons are on the screen. Haiku #20412
+		MoveOnScreen();
+		// SPDX-SnippetEnd
 	}
 	fStateNeedsSaving = false;
 }

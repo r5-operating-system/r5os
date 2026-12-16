@@ -27,6 +27,12 @@
 #include "pll.h"
 #include "Ports.h"
 #include "utility.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <AGP.h>
+#include <driver_settings.h>
+// SPDX-SnippetEnd
 
 
 #undef TRACE
@@ -39,6 +45,50 @@
 
 #define ERROR(x...) _sPrintf("intel_extreme: " x)
 #define CALLED(x...) TRACE("CALLED %s\n", __PRETTY_FUNCTION__)
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	#5434: with "gpu_app_server true" and "gpu_compositor_scanout true"
+	named in the intel_extreme settings (app_server's GPU back buffer and
+	the compositor's scanout, GPUCopy.cpp), the compositor writes the frame
+	buffer with the render engine through its own page tables. That buffer
+	then comes from ordinary memory in one physical run, mapped through the
+	GGTT for the plane, as i915 does with its front buffers, not from
+	stolen memory: nothing in Linux shows the render engine writing stolen
+	memory through a per-process page table. Only on graphics version 9,
+	the only one where the kernel driver starts the R5 GPU interface
+	(intel_extreme_init()); every other GPU keeps stolen memory. Read once per accelerant.
+*/
+static bool
+r5_named_true(void* handle, const char* name)
+{
+	return get_driver_parameter(handle, name, NULL, "") != NULL
+		&& get_driver_boolean_parameter(handle, name, false, true);
+}
+
+
+static bool
+r5_ram_frame_buffer()
+{
+	static int sRam = -1;
+	if (sRam >= 0)
+		return sRam != 0;
+	sRam = 0;
+	if (gInfo->shared_info->device_type.Generation() != 9)
+		return false;
+	void* handle = load_driver_settings("intel_extreme");
+	if (handle != NULL) {
+		if (r5_named_true(handle, "gpu_app_server")
+			&& r5_named_true(handle, "gpu_compositor_scanout")) {
+			sRam = 1;
+		}
+		unload_driver_settings(handle);
+	}
+	return sRam != 0;
+}
+// SPDX-SnippetEnd
 
 
 static void
@@ -385,6 +435,24 @@ intel_set_display_mode(display_mode* mode)
 		ERROR("%s: Failed to allocate framebuffer !\n", __func__);
 		return B_NO_MEMORY;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #5434: in RAM for the GPU scanout when asked; the stolen one above
+	// stays when no such run is free.
+	if (r5_ram_frame_buffer()) {
+		addr_t ramBase;
+		if (intel_allocate_memory(bytesPerRow * target.virtual_height,
+				B_APERTURE_NON_RESERVED | B_APERTURE_NEED_PHYSICAL,
+				ramBase) == B_OK) {
+			intel_free_memory(base);
+			base = ramBase;
+		} else {
+			ERROR("%s: no frame buffer in RAM for the GPU scanout, stolen "
+				"memory as before\n", __func__);
+		}
+	}
+// SPDX-SnippetEnd
 
 	// clear frame buffer before using it
 	memset((uint8*)base, 0, bytesPerRow * target.virtual_height);
@@ -525,12 +593,82 @@ intel_set_display_mode(display_mode* mode)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The plane the firmware (EFI GOP) left on, before the first mode set:
+	a linear 32-bit plane on a generation 9 to 12 display engine, as
+	Linux's skl_get_initial_plane_config() reads it (PLANE_CTL, PLANE_SURF,
+	PLANE_STRIDE, PLANE_SIZE, PLANE_OFFSET). Its surface is in stolen
+	memory, which intel_gart leaves as the firmware mapped it, and nothing
+	is allocated there before the first mode set. app_server copies the
+	boot splash from it (AccelerantHWInterface::_CopyBootPicture()); before
+	this, the mode was all zero and the X1 never had a start splash.
+	False when no such plane is on, or a mode was set.
+*/
+static bool
+boot_plane(display_mode* _mode, uint32* _offset, uint32* _bytesPerRow)
+{
+	intel_shared_info& sharedInfo = *gInfo->shared_info;
+	int generation = sharedInfo.device_type.Generation();
+	if (sharedInfo.current_mode.virtual_width != 0
+		|| generation < 9 || generation > 12)
+		return false;
+	uint32 formatMask = generation >= 11 ? (0x1fU << 23) : (0xfU << 24);
+	for (uint32 pipe = 0; pipe < 3; pipe++) {
+		uint32 offset = pipe * INTEL_DISPLAY_OFFSET;
+		uint32 control = read32(INTEL_DISPLAY_A_CONTROL + offset);
+		// enabled; XRGB 8888 (format 4); BGRX order (bit 20 clear);
+		// linear (bits 12:10 clear)
+		if ((control & DISPLAY_CONTROL_ENABLED) == 0
+			|| (control & formatMask) != (0x4U << 24)
+			|| (control & (1U << 20)) != 0
+			|| (control & (0x7U << 10)) != 0)
+			continue;
+		uint32 surface = read32(INTEL_DISPLAY_A_SURFACE + offset) & ~0xfffU;
+		uint32 bytesPerRow
+			= (read32(INTEL_DISPLAY_A_BYTES_PER_ROW + offset) & 0xfff) * 64;
+		uint32 size = read32(INTEL_DISPLAY_A_IMAGE_SIZE + offset);
+		uint32 width = (size & 0xffff) + 1;
+		uint32 height = ((size >> 16) & 0xffff) + 1;
+		if (read32(INTEL_DISPLAY_A_OFFSET_HAS + offset) != 0
+			|| width > 8192 || height > 8192 || bytesPerRow < width * 4
+			|| (uint64)surface + (uint64)bytesPerRow * height
+				> sharedInfo.graphics_memory_size)
+			continue;
+		display_mode mode;
+		memset(&mode, 0, sizeof(mode));
+		mode.timing.h_display = width;
+		mode.timing.v_display = height;
+		mode.space = B_RGB32;
+		mode.virtual_width = width;
+		mode.virtual_height = height;
+		if (_mode != NULL)
+			*_mode = mode;
+		if (_offset != NULL)
+			*_offset = surface;
+		if (_bytesPerRow != NULL)
+			*_bytesPerRow = bytesPerRow;
+		return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 intel_get_display_mode(display_mode* _currentMode)
 {
 	CALLED();
 
 	*_currentMode = gInfo->shared_info->current_mode;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// before the first mode set: the firmware's plane, as radeon_hd
+	// answers with the firmware's mode
+	boot_plane(_currentMode, NULL, NULL);
+// SPDX-SnippetEnd
 
 	// This seems unreliable. We should always know the current_mode
 	//retrieve_current_mode(*_currentMode, INTEL_DISPLAY_A_PLL);
@@ -755,6 +893,18 @@ intel_get_frame_buffer_config(frame_buffer_config* config)
 	config->frame_buffer_dma
 		= (uint8*)gInfo->shared_info->physical_graphics_memory + offset;
 	config->bytes_per_row = gInfo->shared_info->bytes_per_row;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uint32 bootOffset;
+	uint32 bootBytesPerRow;
+	if (boot_plane(NULL, &bootOffset, &bootBytesPerRow)) {
+		config->frame_buffer = gInfo->shared_info->graphics_memory + bootOffset;
+		config->frame_buffer_dma
+			= (uint8*)gInfo->shared_info->physical_graphics_memory + bootOffset;
+		config->bytes_per_row = bootBytesPerRow;
+	}
+// SPDX-SnippetEnd
 
 	return B_OK;
 }

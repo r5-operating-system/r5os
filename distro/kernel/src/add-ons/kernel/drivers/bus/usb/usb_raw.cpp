@@ -139,18 +139,34 @@ usb_raw_device_removed(void *cookie)
 	usb_raw_stream_stop(device);
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 	// cancel all pending transfers to make sure no one keeps waiting forever
-	// in syscalls.
+	// in syscalls. This has to happen here: once the device is freed, the
+	// stack cancels what is left by force, without calling the callbacks, and
+	// an ioctl waiting for one would never return while holding the device
+	// lock. That includes control requests on the default pipe.
+	gUSBModule->cancel_queued_requests(device->device);
+
 	const usb_configuration_info *configurationInfo =
 		gUSBModule->get_configuration(device->device);
-	if (configurationInfo != NULL && configurationInfo->interface_count > 0) {
-		struct usb_interface_info* interface
-			= configurationInfo->interface->active;
-		if (interface != NULL) {
-			for (unsigned int i = 0; i < interface->endpoint_count; i++)
-				gUSBModule->cancel_queued_transfers(interface->endpoint[i].handle);
+	if (configurationInfo != NULL) {
+		for (size_t i = 0; i < configurationInfo->interface_count; i++) {
+			// An interface the device described no alternate for has no
+			// active one.
+			struct usb_interface_info* interface
+				= configurationInfo->interface[i].active;
+			if (interface == NULL)
+				continue;
+
+			for (size_t j = 0; j < interface->endpoint_count; j++) {
+				gUSBModule->cancel_queued_transfers(
+					interface->endpoint[j].handle);
+			}
 		}
 	}
+	// SPDX-SnippetEnd
 
 	mutex_lock(&gDeviceListLock);
 	if (gDeviceList == device) {
@@ -1181,18 +1197,32 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
 			if (length < sizeof(command.control))
 				return B_BUFFER_OVERFLOW;
 
-			void *controlData = malloc(command.control.length);
-			if (controlData == NULL)
-				return B_NO_MEMORY;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 atomozero
+			// SPDX-License-Identifier: MIT
+			// requests without a data stage may come without a buffer
+			void* controlData = NULL;
+			if (command.control.length > 0) {
+				controlData = malloc(command.control.length);
+				if (controlData == NULL)
+					return B_NO_MEMORY;
+			}
+			// SPDX-SnippetEnd
 			MemoryDeleter dataDeleter(controlData);
 
 			bool inTransfer = (command.control.request_type
 				& USB_ENDPOINT_ADDR_DIR_IN) != 0;
-			if (!IS_USER_ADDRESS(command.control.data)
-				|| (!inTransfer && user_memcpy(controlData,
-					command.control.data, command.control.length) != B_OK)) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 atomozero
+			// SPDX-License-Identifier: MIT
+			if (command.control.length > 0
+				&& (!IS_USER_ADDRESS(command.control.data)
+					|| (!inTransfer && user_memcpy(controlData,
+						command.control.data, command.control.length)
+							!= B_OK))) {
 				return B_BAD_ADDRESS;
 			}
+			// SPDX-SnippetEnd
 
 			MutexLocker deviceLocker(device->lock);
 			if (gUSBModule->queue_request(device->device,
@@ -1218,19 +1248,45 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
 
 			if (command.control.status == B_OK)
 				status = B_OK;
-			if (inTransfer && user_memcpy(command.control.data, controlData,
-				command.control.length) != B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 atomozero
+			// SPDX-License-Identifier: MIT
+			if (inTransfer && command.control.length > 0
+				&& user_memcpy(command.control.data, controlData,
+					command.control.length) != B_OK) {
 				status = B_BAD_ADDRESS;
 			}
+			// SPDX-SnippetEnd
 			break;
 		}
 
 		case B_USB_RAW_COMMAND_INTERRUPT_TRANSFER:
 		case B_USB_RAW_COMMAND_BULK_TRANSFER:
 		case B_USB_RAW_COMMAND_ISOCHRONOUS_TRANSFER:
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		case B_USB_RAW_COMMAND_INTERRUPT_TRANSFER_ETC:
+		case B_USB_RAW_COMMAND_BULK_TRANSFER_ETC:
+		// SPDX-SnippetEnd
 		{
 			if (length < sizeof(command.transfer))
 				return B_BUFFER_OVERFLOW;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			bigtime_t timeout = B_INFINITE_TIMEOUT;
+			if (op == B_USB_RAW_COMMAND_INTERRUPT_TRANSFER_ETC
+				|| op == B_USB_RAW_COMMAND_BULK_TRANSFER_ETC) {
+				if (length < sizeof(command.transfer_etc))
+					return B_BUFFER_OVERFLOW;
+				if (command.transfer_etc.timeout >= 0)
+					timeout = command.transfer_etc.timeout;
+				op = op == B_USB_RAW_COMMAND_INTERRUPT_TRANSFER_ETC
+					? B_USB_RAW_COMMAND_INTERRUPT_TRANSFER
+					: B_USB_RAW_COMMAND_BULK_TRANSFER;
+			}
+			// SPDX-SnippetEnd
 
 			status = B_OK;
 			const usb_configuration_info *configurationInfo =
@@ -1333,7 +1389,18 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
 				break;
 			}
 
-			status = acquire_sem_etc(device->notify, 1, B_KILL_CAN_INTERRUPT, 0);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			// A transfer that has not completed after the timeout is
+			// cancelled like one whose wait was interrupted; the callback may
+			// still report it complete if it finished in the meantime.
+			uint32 waitFlags = B_KILL_CAN_INTERRUPT;
+			if (timeout != B_INFINITE_TIMEOUT)
+				waitFlags |= B_RELATIVE_TIMEOUT;
+			status = acquire_sem_etc(device->notify, 1, waitFlags, timeout);
+			bool timedOut = status == B_TIMED_OUT || status == B_WOULD_BLOCK;
+			// SPDX-SnippetEnd
 			if (status != B_OK) {
 				gUSBModule->cancel_queued_transfers(endpointInfo->handle);
 				acquire_sem(device->notify);
@@ -1341,6 +1408,12 @@ usb_raw_ioctl(void *cookie, uint32 op, void *buffer, size_t length)
 
 			command.transfer.status = device->status;
 			command.transfer.length = device->actual_length;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			if (timedOut && device->status == B_USB_RAW_STATUS_ABORTED)
+				command.transfer.status = B_USB_RAW_STATUS_TIMEOUT;
+			// SPDX-SnippetEnd
 			deviceLocker.Unlock();
 
 			if (command.transfer.status == B_OK)

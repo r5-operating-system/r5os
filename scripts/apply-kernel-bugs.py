@@ -16,6 +16,7 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/network/stack/utility.cpp",
         "src/system/kernel/arch/x86/arch_timer.cpp",
         "src/system/kernel/arch/x86/timers/x86_apic.cpp",
+        "headers/private/kernel/arch/x86/arch_cpu.h",
         "src/system/kernel/arch/x86/arch_cpu.cpp",
         "src/system/kernel/arch/x86/arch_vm.cpp",
         "src/system/kernel/arch/x86/r5_direct_map.cpp",
@@ -36,6 +37,9 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/64/arch.S",
         # R5: MSR reads and writes that survive a #GP (issue #5259)
         "headers/private/kernel/arch/x86/r5_msr.h",
+        # R5: the ACPI processor handshake, once before the cpufreq and
+        # cpuidle modules (issue #5614, distro/kernel/x86/r5_acpi_processor.cpp)
+        "headers/private/kernel/arch/x86/r5_acpi_processor.h",
         "src/system/kernel/arch/x86/64/stubs.S",
         "src/system/kernel/arch/x86/64/thread.cpp",
         # R5: a #GP under user_memcpy()'s fault handler (a non-canonical
@@ -50,6 +54,10 @@ def install_kernel_sources() -> None:
         "src/system/kernel/signal.cpp",
         "src/system/kernel/team.cpp",
         "src/system/kernel/thread.cpp",
+        # R5: the CPU-time timers (ITIMER_PROF, ITIMER_VIRTUAL) stay listed
+        # while set, so the scheduler arms them again (issue #3706)
+        "src/system/kernel/UserTimer.cpp",
+        "headers/private/kernel/UserTimer.h",
         "src/system/kernel/vm/vm.cpp",
         "headers/private/kernel/vm/vm.h",
         # R5: out-of-memory handling (docs/KERNEL.md, "Out of memory")
@@ -64,6 +72,9 @@ def install_kernel_sources() -> None:
         # (audit R1, R4, R8; the TLS snippet was in the copy before, but the
         # file was not in this list)
         "src/system/runtime_loader/elf_load_image.cpp",
+        # air/OS b0afd6c: PT_GNU_RELRO read-only after relocation
+        "src/system/runtime_loader/images.cpp",
+        "src/system/runtime_loader/images.h",
         "headers/private/runtime_loader/runtime_loader.h",
         "src/system/libroot/os/thread.c",
         "src/system/libroot/posix/pthread/pthread.cpp",
@@ -141,6 +152,9 @@ def install_kernel_sources() -> None:
         # R5: shutdown hooks, so radeon_hd stops the GPU before a restart
         "headers/private/kernel/r5_shutdown.h",
         "src/system/kernel/shutdown.cpp",
+        # air/OS c6b9a44: the ICI watch ("ici_watch true", off by default)
+        "headers/private/kernel/smp.h",
+        "src/system/kernel/smp.cpp",
         # R5: va_copy in syslog() LOG_CONS fallback (fixes app_server crash at
         # shutdown after syslog_daemon exits) and EFI previous_syslog recovery
         "src/system/libroot/posix/syslog.cpp",
@@ -290,6 +304,7 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_command.cpp",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_command.h",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_internal.h",
+        "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_peer.h",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_parse.h",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.cpp",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.h",
@@ -298,6 +313,12 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
+        # R5: a disk image a person opens belongs to that person (#4977)
+        "headers/private/kernel/fs/r5_fs_owner.h",
+        "src/add-ons/kernel/file_systems/iso9660/iso9660.h",
+        "src/add-ons/kernel/file_systems/iso9660/kernel_interface.cpp",
+        "src/add-ons/kernel/file_systems/udf/Volume.h",
+        "src/add-ons/kernel/file_systems/udf/kernel_interface.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/Driver.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/HIDDevice.cpp",
         "src/add-ons/kernel/drivers/input/i2c_hid/HIDDevice.h",
@@ -391,6 +412,11 @@ def install_pstate() -> None:
         "cpu readout",
     )
     install_file(
+        root / "distro/kernel/x86/r5_acpi_processor.cpp",
+        HAIKU / "src/system/kernel/arch/x86/r5_acpi_processor.cpp",
+        "ACPI processor handshake",
+    )
+    install_file(
         root / "distro/cpu/r5_pstate_log.cpp",
         HAIKU / "src/bin/r5_pstate_log.cpp",
         "cpu log",
@@ -436,6 +462,13 @@ def install_pstate() -> None:
         "\tr5_pstate.cpp\n\tr5_direct_map.cpp\n",
         "\tr5_direct_map.cpp\n",
         "kernel Jamfile direct map",
+    )
+    insert_once(
+        HAIKU / "src/system/kernel/arch/x86/Jamfile",
+        "\tr5_direct_map.cpp\n",
+        "\tr5_direct_map.cpp\n\tr5_acpi_processor.cpp\n",
+        "\tr5_acpi_processor.cpp\n",
+        "kernel Jamfile ACPI processor",
     )
     insert_once(
         HAIKU / "src/bin/Jamfile",
@@ -678,6 +711,8 @@ def install_efi_runtime() -> None:
         # the boot counter R5BootTry (docs/BOOT-TRY.md): loader, efi_vars,
         # sudo_server
         "headers/private/drivers/r5_boot_try.h",
+        # the boot menu settings R5BootMenu (docs/design/INSTALLER.md, 18)
+        "headers/private/drivers/r5_boot_menu.h",
         "headers/private/kernel/boot/r5_efi_runtime.h",
         "src/system/boot/platform/efi/Jamfile",
         "src/system/boot/platform/efi/cpu.cpp",
@@ -881,6 +916,45 @@ def install_iommu() -> None:
         raise SystemExit(f"{jam}: iommu SubInclude is not there exactly once")
 
 
+def install_airos_storage() -> None:
+    """Storage fixes from air/OS (airos-works/haiku, jmgasper, MIT) in
+    Haiku files R5 had no copy of yet. THIRD_PARTY_NOTICES.md, "Storage
+    fixes from air/OS", names the commits. Journal.cpp and
+    IOSchedulerSimple.cpp carry these fixes too; install_renku_driver_fixes()
+    copies them."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    files = (
+        "src/add-ons/kernel/file_systems/layers/write_overlay/write_overlay.cpp",
+        "headers/private/fs_shell/fssh_api_wrapper.h",
+        "src/add-ons/kernel/file_systems/bfs/Inode.h",
+        "src/add-ons/kernel/file_systems/bfs/Journal.h",
+        "src/add-ons/kernel/file_systems/fat/bsd/fs/msdosfs/msdosfs_fat.c",
+        "src/add-ons/kernel/partitioning_systems/gpt/Header.cpp",
+        "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
+        "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
+        "src/tools/fs_shell/block_cache.cpp",
+        "src/add-ons/kernel/file_systems/packagefs/indices/LastModifiedIndex.cpp",
+        "src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp",
+        "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",
+        "src/add-ons/kernel/file_systems/packagefs/volume/Volume.cpp",
+        "src/add-ons/kernel/file_systems/ramfs/LastModifiedIndex.cpp",
+        "src/system/kernel/device_manager/IOSchedulerSimple.h",
+        # AIROS-STORAGE-FILES
+    )
+    for relative in files:
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "air/OS storage")
+
+
+def install_fs_shell_unmount() -> None:
+    """fs_shell's unmount frees the volume fs_mount() allocated (#5526).
+    fs_shell is only in the host tools (bfs_shell, the image build)."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    relative = "src/tools/fs_shell/vfs.cpp"
+    install_file(root / "distro/kernel" / relative, HAIKU / relative,
+        "fs_shell unmount")
+
+
 def install_port_rights_test() -> None:
     """port_rights_test (accounts audit P2, docs/KERNEL.md "Ports"): the
     lead's check of the port rules, in /bin of the regular image like the
@@ -906,6 +980,38 @@ def install_port_rights_test() -> None:
         if count != 1:
             raise SystemExit(f"{path}: {line.strip()!r} appears {count} "
                 "times")
+
+
+def install_airos_kernel() -> None:
+    """Kernel and VM fixes from air/OS (airos-works/haiku, jmgasper, MIT) in
+    Haiku files R5 had no copy of yet. THIRD_PARTY_NOTICES.md, "Kernel and
+    VM fixes from air/OS", names the commits."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    files = (
+        "headers/private/kernel/arch/arm64/arm_registers.h",
+        "headers/private/kernel/arch/x86/arch_thread.h",
+        "headers/private/kernel/vm/VMArea.h",
+        "headers/private/kernel/vm/VMCache.h",
+        "src/system/boot/platform/efi/arch/x86/arch_smp.cpp",
+        "src/system/boot/platform/efi/arch/x86/smp_trampoline.S",
+        "src/system/boot/platform/efi/arch/x86_64/long_smp_trampoline.S",
+        "src/system/kernel/arch/arm64/arch_int.cpp",
+        "src/system/kernel/arch/arm64/arch_thread.cpp",
+        "src/system/kernel/arch/riscv64/arch_thread.cpp",
+        "src/system/kernel/arch/x86/arch_user_debugger.cpp",
+        "src/system/kernel/device_manager/legacy_drivers.cpp",
+        "src/system/kernel/events/event_queue.cpp",
+        "src/system/kernel/events/wait_for_objects.cpp",
+        "src/system/kernel/fs/fifo.cpp",
+        "src/system/kernel/locks/lock.cpp",
+        "src/system/kernel/sem.cpp",
+        "src/system/kernel/vm/VMAnonymousCache.cpp",
+        "src/system/kernel/vm/VMArea.cpp",
+        "src/system/kernel/vm/VMCache.cpp",
+    )
+    for relative in files:
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "air/OS kernel")
 
 
 def install_futex_test() -> None:
@@ -934,6 +1040,68 @@ def install_futex_test() -> None:
                 "times")
 
 
+def install_renku_driver_fixes() -> None:
+    """Haiku files that only carry driver and storage fixes ported from
+    RenkuOS (RenkuOS/Source, MIT), 14 Dec 2026. The fixed lines are SPDX
+    snippets with the author's copyright; THIRD_PARTY_NOTICES.md lists the
+    commits."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for relative in (
+        "src/add-ons/kernel/bus_managers/usb/Transfer.cpp",
+        "src/add-ons/kernel/busses/usb/xhci_isochronous.h",
+        "src/add-ons/kernel/bus_managers/virtio/VirtioQueue.cpp",
+        "src/add-ons/kernel/busses/virtio/virtio_pci/virtio_pci.cpp",
+        "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_internal.h",
+        "src/add-ons/kernel/drivers/disk/nvme/libnvme/nvme_quirks.c",
+        "src/add-ons/kernel/file_systems/bfs/Journal.cpp",
+        "src/add-ons/kernel/file_systems/shared/QueryParserUtils.cpp",
+        "src/add-ons/kernel/file_systems/udf/Recognition.cpp",
+        "src/add-ons/kernel/file_systems/udf/Volume.cpp",
+        "src/system/kernel/device_manager/IOSchedulerSimple.cpp",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "RenkuOS driver fixes")
+
+
+def install_hotkeys() -> None:
+    """Keys the firmware reports instead of the keyboard (air/OS group 6,
+    docs/design/AIROS-G6-KEYS.md): acpi_video in drivers/display (ported
+    from air/OS), acpi_thinkpad in drivers/power, and the HP part of the wmi
+    driver, with the shared r5_hotkeys.h. The package lines are in
+    distro/desktop/build/jam/packages/Haiku."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for folder in ("src/add-ons/kernel/drivers/display/acpi_video",
+            "src/add-ons/kernel/drivers/power/acpi_thinkpad"):
+        (HAIKU / folder).mkdir(exist_ok=True)
+    for relative in (
+        "headers/private/drivers/r5_hotkeys.h",
+        "headers/private/drivers/r5_keyboard_light.h",
+        "src/add-ons/kernel/drivers/display/acpi_video/Jamfile",
+        "src/add-ons/kernel/drivers/display/acpi_video/acpi_video.cpp",
+        "src/add-ons/kernel/drivers/power/acpi_thinkpad/Jamfile",
+        "src/add-ons/kernel/drivers/power/acpi_thinkpad/acpi_thinkpad.cpp",
+        "src/add-ons/kernel/drivers/wmi/Jamfile",
+        "src/add-ons/kernel/drivers/wmi/WMIACPI.cpp",
+        "src/add-ons/kernel/drivers/wmi/WMIHP.cpp",
+        "src/add-ons/kernel/drivers/wmi/WMIPrivate.h",
+    ):
+        install_file(root / "distro/kernel" / relative, HAIKU / relative,
+            "hotkeys")
+    for jam, anchor, line in (
+        (HAIKU / "src/add-ons/kernel/drivers/display/Jamfile",
+            "#Depends display_adapter : acpi ;\n",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers display "
+                "acpi_video ;\n"),
+        (HAIKU / "src/add-ons/kernel/drivers/power/Jamfile",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers power acpi_lid ;\n",
+            "SubInclude HAIKU_TOP src add-ons kernel drivers power "
+                "acpi_thinkpad ;\n"),
+    ):
+        insert_once(jam, anchor, anchor + line, line, "hotkeys jam")
+        if jam.read_text(encoding="utf-8").count(line) != 1:
+            raise SystemExit(f"{jam}: hotkeys SubInclude is not there exactly once")
+
+
 def main() -> int:
     install_smp_boot()
     install_kernel_sources()
@@ -950,8 +1118,13 @@ def main() -> int:
     install_fat()
     install_exfat()
     install_iommu()
+    install_airos_storage()
+    install_fs_shell_unmount()
     install_port_rights_test()
     install_futex_test()
+    install_airos_kernel()
+    install_renku_driver_fixes()
+    install_hotkeys()
     # i2c_hid (RenkuOS b37a078925) and x86_acpi_cstates (air/OS 2c48d1ae0)
     # are listed in the native build/jam/packages/Haiku in distro/desktop.
     return 0

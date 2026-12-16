@@ -1,9 +1,10 @@
-1	english	x-vnd.R5OS-settings_discovery	550159927
-Rename	Settings: Discovery		Rename
+1	english	x-vnd.R5OS-settings_discovery	2380895667
+Open Printers	Settings: Discovery		Open Printers
 AirPlay speaker	Settings: Discovery		AirPlay speaker
-Cancel	Settings: Discovery		Cancel
 Disable	ServiceView		Disable
+Name:	Settings: Rename		Name:
 Discovery	Settings: Discovery		Discovery
+Cancel	Settings: Rename		Cancel
 Refresh	Settings: Discovery		Refresh
 Printer	Settings: Discovery		Printer
 On this network:	Settings: Discovery		On this network:
@@ -13,8 +14,9 @@ Name:	Settings: Discovery		Name:
 This computer	Settings: Discovery		This computer
 Nothing found	Settings: Discovery		Nothing found
 An item that is on is also announced, so other devices list it.	Settings: Discovery		An item that is on is also announced, so other devices list it.
-OK	Settings: Discovery		OK
 on	ServiceListItem		on
+OK	Settings: Discovery		OK
+Rename	Settings: Rename		Rename
 Shared from this computer	Settings: Discovery		Shared from this computer
 Rename…	Settings: Discovery		Rename…
 File sharing	Settings: Discovery		File sharing

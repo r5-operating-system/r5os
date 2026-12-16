@@ -6,13 +6,6 @@
  * Distributed under the terms of the MIT License.
  */
 
-/*
- * Janos Szenfner's modifications in this file are MIT, like the original work. They are
- * wrapped in SPDX-Snippet markers. The copyright and license notice above still
- * cover the original work. The hardening changes were ported from RenkuOS.
- */
-
-
 
 /*! \file kernel_interface.cpp */
 
@@ -20,6 +13,11 @@
 #include <Drivers.h>
 #include <ctype.h>
 #include <errno.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <fcntl.h>
+// SPDX-SnippetEnd
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,20 +94,23 @@ udf_identify_partition(int fd, partition_data *partition, void **_cookie)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
 	// SPDX-License-Identifier: MIT
-	// Ported from RenkuOS 5a348a5291.
+	// udf_recognize() takes byte offsets relative to the partition (fd is
+	// the partition's device). Ported from RenkuOS 5a348a5291: when the
+	// partition's block size is not a usable hint, try the standard sizes.
 	uint32 blockSize = partition->block_size;
 	status_t error = B_BAD_VALUE;
-	bool validBlockSizeHint = blockSize != 0 && (blockSize & (blockSize - 1)) == 0;
+	bool validBlockSizeHint = blockSize != 0
+		&& (blockSize & (blockSize - 1)) == 0;
 	if (validBlockSizeHint) {
-		error = udf_recognize(fd, partition->offset, partition->size,
-			blockSize, blockShift, primaryVolumeDescriptor,
-			logicalVolumeDescriptor, partitionDescriptors, descriptorCount);
+		error = udf_recognize(fd, 0, partition->size, blockSize, blockShift,
+			primaryVolumeDescriptor, logicalVolumeDescriptor,
+			partitionDescriptors, descriptorCount);
 	}
 
 	if (!validBlockSizeHint) {
 		// The partition block size is not always meaningful for raw optical
 		// images, and another filesystem probe may have replaced it with a
-		// filesystem-specific value.  Try the standard sector sizes rather
+		// filesystem-specific value. Try the standard sector sizes rather
 		// than rejecting the volume merely because that hint is unusable.
 		static const uint32 kFallbackBlockSizes[] = { 2048, 512, 1024, 4096 };
 		for (uint32 i = 0; i < sizeof(kFallbackBlockSizes)
@@ -118,9 +119,9 @@ udf_identify_partition(int fd, partition_data *partition, void **_cookie)
 			if (blockSize == partition->block_size)
 				continue;
 			descriptorCount = kMaxPartitionDescriptors;
-			error = udf_recognize(fd, partition->offset, partition->size,
-				blockSize, blockShift, primaryVolumeDescriptor,
-				logicalVolumeDescriptor, partitionDescriptors, descriptorCount);
+			error = udf_recognize(fd, 0, partition->size, blockSize,
+				blockShift, primaryVolumeDescriptor, logicalVolumeDescriptor,
+				partitionDescriptors, descriptorCount);
 			if (error == B_OK)
 				break;
 		}
@@ -254,6 +255,13 @@ udf_lookup(fs_volume *_volume, fs_vnode *_directory, const char *file,
 	Icb *node = NULL;
 
 	status_t status = B_OK;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status = r5_fs_owner_check(volume->R5Owner(), dir->Mode(), X_OK);
+	if (status != B_OK)
+		return status;
+// SPDX-SnippetEnd
 
 	if (strcmp(file, ".") == 0) {
 		TRACE(("udf_lookup: file = ./\n"));
@@ -339,6 +347,11 @@ udf_read_stat(fs_volume *_volume, fs_vnode *node, struct stat *stat)
 	icb->GetModificationTime(stat->st_crtim);
 	//icb->GetChangeTime(stat->st_ctim);
 	//icb->GetCreationTime(stat->st_crtim);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_fs_owner_apply(volume->R5Owner(), stat);
+// SPDX-SnippetEnd
 
 	TRACE(("udf_read_stat: mode = 0x%x, st_ino: %lld\n", stat->st_mode,
 		stat->st_ino));
@@ -347,12 +360,23 @@ udf_read_stat(fs_volume *_volume, fs_vnode *node, struct stat *stat)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
 udf_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 {
 	TRACE(("udf_open: _volume = %p, _node = %p\n", _volume, _node));
-	return B_OK;
+	Volume* volume = (Volume*)_volume->private_volume;
+	Icb* icb = (Icb*)_node->private_node;
+	// The volume is read-only (Volume::IsReadOnly()).
+	if ((openMode & O_RWMASK) != O_RDONLY || (openMode & O_TRUNC) != 0
+		|| (openMode & O_CREAT) != 0) {
+		return volume->R5Owner().set ? B_READ_ONLY_DEVICE : B_OK;
+	}
+	return r5_fs_owner_check(volume->R5Owner(), icb->Mode(), R_OK);
 }
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -371,12 +395,18 @@ udf_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
 udf_access(fs_volume* _volume, fs_vnode* _node, int accessMode)
 {
 	TRACE(("udf_access: _volume = %p, _node = %p\n", _volume, _node));
-	return B_OK;
+	Volume* volume = (Volume*)_volume->private_volume;
+	Icb* icb = (Icb*)_node->private_node;
+	return r5_fs_owner_check(volume->R5Owner(), icb->Mode(), accessMode);
 }
+// SPDX-SnippetEnd
 
 
 static status_t
@@ -446,6 +476,14 @@ udf_open_dir(fs_volume *volume, fs_vnode *vnode, void **cookie)
 			dir->Type()));
 		return B_NOT_A_DIRECTORY;
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t access = r5_fs_owner_check(
+		((Volume*)volume->private_volume)->R5Owner(), dir->Mode(), R_OK);
+	if (access != B_OK)
+		return access;
+// SPDX-SnippetEnd
 
 	DirectoryIterator *iterator = NULL;
 	status_t status = dir->GetDirectoryIterator(&iterator);
@@ -609,16 +647,25 @@ udf_mount(fs_volume *_volume, const char *_device, uint32 flags,
 			TRACE(("\tpartition:          %ld\n", info.partition));
 			TRACE(("\tdevice:             `%s'\n", info.device));
 			_device = info.device;
-			deviceOffset = info.offset / info.logical_block_size;
-			numBlock = deviceOffset + info.size / info.logical_block_size;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
+			deviceOffset = info.offset;
+			numBlock = info.size;
+			// SPDX-SnippetEnd
 		} else if (ioctl(device, B_GET_GEOMETRY, &geometry, sizeof(device_geometry)) == 0) {
 			TRACE(("geometry_info:\n"));
 			TRACE(("\tsectors_per_track: %ld\n", geometry.sectors_per_track));
 			TRACE(("\tcylinder_count:    %ld\n", geometry.cylinder_count));
 			TRACE(("\thead_count:        %ld\n", geometry.head_count));
 			deviceOffset = 0;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+			// SPDX-License-Identifier: MIT
 			numBlock = (off_t)geometry.sectors_per_track
-				* geometry.cylinder_count * geometry.head_count;
+				* geometry.cylinder_count * geometry.head_count
+				* geometry.bytes_per_physical_sector;
+			// SPDX-SnippetEnd
 		} else {
 			struct stat stat;
 			status = fstat(device, &stat) < 0 ? B_ERROR : B_OK;
@@ -626,7 +673,11 @@ udf_mount(fs_volume *_volume, const char *_device, uint32 flags,
 				TRACE(("stat_info:\n"));
 				TRACE(("\tst_size: %lld\n", stat.st_size));
 				deviceOffset = 0;
-				numBlock = stat.st_size / 2048;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+				// SPDX-License-Identifier: MIT
+				numBlock = stat.st_size;
+				// SPDX-SnippetEnd
 			}
 		}
 		// Close the device
@@ -644,6 +695,13 @@ udf_mount(fs_volume *_volume, const char *_device, uint32 flags,
 	_volume->private_volume = volume;
 	_volume->ops = &gUDFVolumeOps;
 	*_rootVnodeID = volume->RootIcb()->Id();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// "uid <n> gid <n>" from the mount_server: a disk image a person
+	// opened belongs to that person (#4977).
+	r5_fs_owner_from_args(args, &volume->R5Owner());
+// SPDX-SnippetEnd
 
 	TRACE(("udf_mount: succefully mounted the partition\n"));
 	return B_OK;

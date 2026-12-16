@@ -114,13 +114,13 @@ Order: the code for this screen comes after #5000 is merged, the owner says go, 
 | 10, 13, 14 | Pill | The Deskbar pill (the Compact layout), top right, floating, with language, keyboard, Wi-Fi, battery, clock and power |
 | 15, 17 | Pebble menu | The wave pebble with three items: Try R5, Terminal, DriveSetup; gray while the disk is written; Try R5 asks first |
 | 16 | Failure | What went wrong in plain words and whether files are safe, **Try again**, **Save the log to the USB stick** |
-| 18 | Next to Windows in version 1 | Shown gray, "Coming soon" |
+| 18 | Next to Windows in version 1 | Shown gray, "Coming soon". Since 14 Dec 2026 it works in free space the person made in Windows (section 18) |
 | R2.1 | While installing | The window turns into the progress |
 | R2.2, 19 | Before erasing | The backup tick, then an alert that names the disk; Cancel is the default button, **Erase and install** is red |
 | R2.3, 21 | Start after installing | A firmware boot entry "R5 Operating System" first in the boot order, the fallback `EFI/BOOT/BOOTX64.EFI`, and `BootNext` set to the installed R5 |
 | R2.4 | Carry over | Language, keyboard and Wi-Fi with its password, in version 1 |
 | 20 | Done | Restarts by itself after 10 seconds, also with the stick still in; Restart now restarts at once (owner, 8 Dec 2026) |
-| 22 | Boot menu, R5 alone | Not shown; hold Space or Esc. With Windows on the disk it shows for 5 seconds (23 Nov) |
+| 22 | Boot menu, R5 alone | Not shown; hold Space or Esc. With Windows on the disk it shows for 5 seconds (23 Nov); since 14 Dec 2026 for 10 seconds, then Windows (section 18) |
 | 23 | Between screens | A short slide (about 0.25 s) with the GPU and Animations on; instant without |
 | 24 | Choose a partition myself | A card per partition, **Change partitions…** opens DriveSetup, the cards are read again when it quits |
 
@@ -328,7 +328,7 @@ Haiku's own loader says "Welcome to the / Haiku Boot Loader" with a copyright li
 |---|---|---|
 | B1 | Top | "Choose an operating system" (no product name, no copyright line) |
 | B2 | Help line | "Use the arrow keys to choose, then press Enter." |
-| B3 | Countdown (another system on the disk) | "<default> starts in 5 seconds", with the name of the default system (B7) |
+| B3 | Countdown (another system on the disk) | "<default> starts in 10 seconds" (5 until 14 Dec 2026), with the name of the default system (B7); the wait comes from `R5BootMenu` (section 18) |
 | B4 | Main menu | Three lines: "R5 Operating System", one line per other system found (B8), in their place "Windows" in the mockup, "Advanced options…". Haiku today has two separate submenus, "Select boot volume/state" and "Select safe mode options" (`haiku/src/system/boot/loader/menu.cpp:1630-1634`); R5 puts them under one entry, as Ubuntu's GRUB puts older versions and recovery mode under "Advanced options" |
 | B5 | Advanced options | "R5 Operating System, previous state…", "Safe mode", "Safe mode options…", "Debug options…", "Back". Safe mode starts at once; the options submenu keeps Haiku's safe mode and debug items |
 | B6 | Choosing the default | Its own step after Disk, only when R5 is installed next to another system: one card per system found, R5 included; you pick which starts by default. Title: "Choose a default operating system", as on the page of the same name in Windows' boot menu |
@@ -357,7 +357,7 @@ Not only Windows (owner, 7 Dec 2026): the boot menu and the default work for eve
 | "Install next to Windows" | The gray card shows only when another system is found on a disk; otherwise screen 1 has two cards. It names every system found (P22: "Install next to Windows and Ubuntu", with three or more "Install next to the other operating systems"), and the disk card and the overview row name them too ("512 GB · Windows and Ubuntu"). The names come from SystemCheck, which the window runs on a thread of its own once per disk layout: it mounts the NTFS and EFI partitions read-only, unmounts them again, and writes nothing. Until it has looked, the card says what the scan found without mounting ("Windows", "Files", "Empty") |
 | Texts not in this design | Listed in the pull request of step 1 for the owner to approve before the merge |
 | EULA in the mockup | Screen n0 "Before you install" (mockup, approved 7 Dec 2026) is the first screen of the installer window and replaces Haiku's README window: three short paragraphs (in development and keep a backup, the licenses in Settings, What's new), Quit and Continue, no step line |
-| Partition mode, safety | "Choose a partition myself" works only on a GPT disk with an EFI partition and no other system on it (Windows, Linux, macOS, ChromeOS, the BSDs and others, by their GPT type, and by what SystemCheck finds when it mounts the NTFS and EFI partitions read-only). Other disks are gray in that mode and the note says they can only be erased for now; the start files of another system are never touched ("gray until step 3"). A partition whose contents cannot be read shows "Unknown contents" and always gets the erase alert. An empty partition gets the BFS type before it is formatted. New partitions start and end on a 1 MiB boundary. The worker checks the same rules and the minimum size again before it writes |
+| Partition mode, safety | "Choose a partition myself" works only on a GPT disk with an EFI partition and no other system on it (Windows, Linux, macOS, ChromeOS, the BSDs and others, by their GPT type, and by what SystemCheck finds when it mounts the NTFS and EFI partitions read-only). Other disks are gray in that mode and the note says they can only be erased for now; the start files of another system are never touched ("gray until step 3"). A partition whose contents cannot be read shows "Unknown contents" and always gets the erase alert. An empty partition gets the BFS type before it is formatted. New partitions start and end on a 1 MiB boundary. The worker checks the same rules and the minimum size again before it writes. Since 14 Dec 2026 the free space of a disk whose only other system is Windows can be used too (section 18) |
 | Progress bar (owner, 7 Dec 2026) | Haiku's `BStatusBar`: the step ("Copying files", "Setting up recovery") and the time left stand above the bar, not under it as in mockup pictures n5 and n5r. No amount of gigabytes: it means nothing to the user installing (owner, 8 Dec 2026) |
 | One install path (lead review, 7 Dec 2026) | Haiku's own path is gone from the build: `_PerformInstall()`, `InstallEFILoader()`, `ScanDisksPartitions()` and its visitors, `PartitionMenuItem`, `PackageViews` (optional packages) and the boot sector message. `_CopySystem()` is the one copy of the medium and `_WriteLoaderTo()` the one EFI loader path. `sudo_server` no longer answers `kMsgSudoFinishInstall` (only that path used it); the number stays reserved |
 | Time left | Through Haiku's `BDurationFormat` in whole minutes ("About 5 minutes left"), as Tracker's copy window, so every language has its own plural; "Less than a minute left" under a minute |
@@ -472,7 +472,7 @@ The last question before "Check and install": screen `n3t` of the mockup ("Choos
 | Location | The time zone list of the Time preference (regions, countries, and the zones of a country with more than one), with a search field: a city, country or region typed keeps only what matches. The chosen zone's name stands under the list ("Netherlands (Amsterdam)"), without a clock: the computer's clock may not be right before the installation |
 | First choice | UTC (`Etc/GMT`, under `<Other>`); no guess from the language |
 | Set the time automatically | A tick, on. Off writes `system/settings/networktime settings` with "synchronize at boot" off; on leaves the file away (the system job `update-time`, `data/launch/r5-time`, runs when it is missing) or turns it on in a file the copy brought along |
-| Hardware clock | Local time only when R5 is installed next to Windows (that way is still gray, so for now always UTC); `RTC_time_settings` says `gmt` or `local` |
+| Hardware clock | Local time only when R5 is installed next to Windows (since 14 Dec 2026: free space on a disk with Windows, through either card); `RTC_time_settings` says `gmt` or `local` |
 | Keyboard | The pill's keymap list, with the keymap in use chosen (the language's, else US-International). A choice is used at once, as in the pill; the pill and the step follow each other (`B_KEY_MAP_LOADED`). The installation copies it to Sign in, and new accounts start with Sign in's |
 | Check and install | Two rows with Change: Location ("Netherlands (Amsterdam) · set automatically") and Keyboard. The Settings row keeps the language and Wi-Fi |
 | Try R5 | Unchanged: it asks nothing and keeps GMT |
@@ -483,3 +483,26 @@ How it is built:
 - `TimeZoneList.cpp` in R5's copy of the Time preference holds the list that `TimeZoneView::_BuildZoneMenu()` built, moved as it was, plus the filter (`BPrivate::FillTimeZoneList()`). Time and the installer both call it; the installer compiles it with `TimeZoneListItem.cpp` and `TimeZoneListView.cpp`, as the pill compiles the Keymap preference's `Keymap.cpp`.
 - The keymap list moved from Deskbar's `InstallerItems.cpp` into `LanguageKeymap.cpp` (`GetKeymaps()`, `CurrentKeymapName()`), so the pill and the step show one list.
 - The zone is not set on the running system: it is written to the new disk by `WorkerThread::_SetClock()` in the settings stage: `Time settings` (the Locale Kit's file, `"timezone"`) and `RTC_time_settings` in root's settings, which launch_daemon's `InitRealTimeClockJob` reads at start, and the same two files in the person's settings, which Time reads. Recovery's "install again" sends no zone and writes none of these.
+
+## 18. Next to Windows in free space (owner, 14 Dec 2026, #4577)
+
+Roadmap Near term 9, step 4 without shrinking and step 5. Windows Boot Manager cannot start another system, so the menu is R5's.
+
+| Topic | Decision |
+|---|---|
+| Which card | "Install next to Windows" can be chosen when a disk has Windows as its only other system and an EFI partition. It lists only that disk, and on it only the free space; Windows' partitions stay gray. "Choose a partition myself" may use the same free space. Without room, the disk note says to shrink Windows in Disk Management and start the installer again. No NTFS shrinking in this round. Erasing a Windows disk stays as it was |
+| Windows' files | Never changed: not `EFI/Microsoft`, and not `EFI/BOOT/BOOTX64.EFI`, which is Windows' copy. R5's loader is `EFI/R5/R5X64.EFI` (`R5AA64.EFI`, `R5RISCV64.EFI` on the other targets), as Linux uses `EFI/ubuntu` or `EFI/systemd`. On a disk with R5 alone the fallback path stays as before |
+| Start entry | The existing `r5_efi_add_boot_entry()` (`docs/EFI-RUNTIME.md`) with `\EFI\R5\R5X64.EFI`: "R5 Operating System" first in `BootOrder`, Windows' entry kept, `BootNext` once. F12 (the firmware's menu) still lists Windows Boot Manager |
+| No entry | When the variables cannot be written (Safe mode, firmware without `SetVariable` after boot), Done shows one PowerShell line to type once in Windows as administrator: `bcdedit /copy '{bootmgr}' /d 'R5 Operating System'`, then `/set <id> path \EFI\R5\R5X64.EFI` and `/set '{fwbootmgr}' displayorder <id> /addfirst`. Done does not restart by itself then |
+| Before Install | The backup tick, and a note: "If Windows uses BitLocker, have your recovery key ready. R5 doesn't change Windows, but Windows may ask for the key the first time it starts from R5's menu." R5 never writes to a BitLocker volume |
+| Menu | As built on 7 Dec (B4, B5): "R5 Operating System", "Windows", "Advanced options…" with the previous state, recovery and Safe mode. The "Windows" line only when `\EFI\Microsoft\Boot\bootmgfw.efi` is on an EFI partition; it is started with `LoadImage()`/`StartImage()`, and a failure goes back to the menu |
+| Default and wait | Windows after 10 seconds. Stored in the EFI variable `R5BootMenu` under R5's vendor GUID (`83004fc5-24e6-4807-a24b-1f64ea99fee0`), 16 bytes (`<drivers/r5_boot_menu.h>`): magic "R5BM", version 1, size 16, default (0 the other system, 1 R5), wait 1 to 60 seconds, the rest 0; attributes non-volatile, boot service and runtime access. A missing or wrong variable means Windows, 10 seconds. The loader reads it; Settings writes it later (B9, #4992), which needs the name in the `efi_vars` driver's list and a sudo_server request |
+| Update service | Updates `EFI/R5/R5X64.EFI` when it exists, otherwise the fallback only when it is a loader of Haiku's family (`r5_is_haiku_loader()`); another system's loader is never replaced |
+
+Compared with Linux and the UEFI specification:
+
+- Entry: the short form `efibootmgr -c` writes (hard drive node and file path, `LOAD_OPTION_ACTIVE`), first in `BootOrder`, as Ubuntu's `grub-install` does.
+- Chain-loading Windows: a device path to `LoadImage()` so the firmware reads and checks the file, a 5-minute watchdog before `StartImage()` (UEFI 2.x, section 3.1.2), as systemd-boot does. GRUB's `chainloader` reads the file into a buffer and checks it through shim.
+- Not built: shim's `fallback.efi` with `BOOT*.CSV`, which recreates a lost entry from the fallback path; R5 cannot use the fallback path next to Windows. systemd-boot's "Reboot into firmware" (`OsIndications`).
+- Windows, or a firmware update, may put Windows Boot Manager first again. Then the firmware's menu (F12 on most computers) reaches R5; R5 does not put its entry back yet.
+- BitLocker with Secure Boot off seals to PCR 0, 2, 4 and 11; R5's loader in the chain changes PCR 4, so Windows may ask for the recovery key when started from R5's menu. Reasoning from the TPM profile, not tested.

@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2026 Haiku, Inc.
+SPDX-License-Identifier: MIT
+From air/OS (airos-works/haiku) src/add-ons/kernel/drivers/display/acpi_video/acpi_video.cpp, commit fb3d9aa, by jmgasper; the MIT notice stays in the file. The R5 changes are SPDX snippets, MIT.

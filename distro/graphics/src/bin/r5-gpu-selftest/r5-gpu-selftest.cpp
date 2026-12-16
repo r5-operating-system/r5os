@@ -14,6 +14,7 @@
 
 
 #include "r5_gpu.h"
+#include "r5_gpu_node.h"
 #include "r5_selftest_ib.h"
 
 #include <FindDirectory.h>
@@ -37,10 +38,11 @@
 #include <sys/wait.h>
 
 
-/* The render node the stages use: radeon_hd, or the Intel one (I2b), and
- * the driver settings file that goes with it. */
-static const char* sNode = "/dev/gpu/radeon_hd/0";
-static const char* sSettings = "radeon_hd";
+/* The render node the stages use and the driver settings file that goes
+ * with it, by the rule every R5 GPU program uses (r5_gpu_node.h):
+ * radeon_hd, or the Intel one (I2b). */
+static char sNode[256] = R5_GPU_NODE_DIR "/" R5_GPU_FIRST_DRIVER "/0";
+static char sSettings[64] = R5_GPU_FIRST_DRIVER;
 
 
 struct r5_bo_alloc {
@@ -722,6 +724,20 @@ run_gl_stages(FILE* out)
 }
 
 
+/* The window stages write into the person's own home (#5352): since the
+ * home layout of 9 Dec 2026 /boot/home belongs to root, and the self-test
+ * runs as the signed-in person. boot2.sh, check and the log collectors
+ * read the same folder. */
+static void
+run_window_stage(FILE* out, const char* title, const char* command,
+	const char* home, const char* file)
+{
+	char line[1024];
+	snprintf(line, sizeof(line), "%s > '%s/%s'", command, home, file);
+	run_stage(out, title, line, 180);
+}
+
+
 static void
 run_window_tests(FILE* out)
 {
@@ -730,20 +746,25 @@ run_window_tests(FILE* out)
 		return;
 	done = true;
 	syslog(LOG_INFO, "r5 window tests");
-	run_stage(out, "wsi",
-		"/bin/r5-wsi-test > /boot/home/wsi.txt", 180);
-	run_stage(out, "window VulkanTeapot",
-		"/bin/r5-wsi-window-test.sh VulkanTeapot > /boot/home/win-teapot.txt",
-		180);
-	run_stage(out, "window vkcube",
-		"/bin/r5-wsi-window-test.sh vkcube > /boot/home/win-vkcube.txt", 180);
-	run_stage(out, "window GLTeapot",
-		"/bin/r5-wsi-window-test.sh GLTeapot > /boot/home/win-glteapot.txt",
-		180);
+	BPath home;
+	if (find_directory(B_USER_DIRECTORY, &home) != B_OK) {
+		stage_at(out, "window");
+		fprintf(out, "not available, no home folder\n");
+		return;
+	}
+	run_window_stage(out, "wsi", "/bin/r5-wsi-test", home.Path(), "wsi.txt");
+	run_window_stage(out, "window VulkanTeapot",
+		"/bin/r5-wsi-window-test.sh VulkanTeapot", home.Path(),
+		"win-teapot.txt");
+	run_window_stage(out, "window vkcube",
+		"/bin/r5-wsi-window-test.sh vkcube", home.Path(), "win-vkcube.txt");
+	run_window_stage(out, "window GLTeapot",
+		"/bin/r5-wsi-window-test.sh GLTeapot", home.Path(),
+		"win-glteapot.txt");
 	if (sNoRenderNode) {
-		run_stage(out, "window GLTeapot zink-cpu",
-			"/bin/r5-wsi-window-test.sh GLTeapot-zink-cpu"
-			" > /boot/home/win-glteapot-zink-cpu.txt", 180);
+		run_window_stage(out, "window GLTeapot zink-cpu",
+			"/bin/r5-wsi-window-test.sh GLTeapot-zink-cpu", home.Path(),
+			"win-glteapot-zink-cpu.txt");
 	}
 }
 
@@ -819,9 +840,6 @@ run_isolation_stages(FILE* out)
 }
 
 
-static const char* kIntelNode = "/dev/gpu/intel_extreme/0";
-
-
 /* I2b: the stages of an Intel render node. fd is open; this closes it. */
 static void
 run_intel_stages(FILE* out, int fd)
@@ -890,16 +908,34 @@ main()
 	if (out == NULL)
 		return 1;
 
-	int fd = open(sNode, O_RDWR);
-	int intelFd = fd < 0 ? open(kIntelNode, O_RDWR) : -1;
+	/* The AMD stages on radeon_hd's node, the Intel stages on
+	 * intel_extreme's (I2b). Another driver has no stages yet. */
+	char node[256];
+	char driver[64];
+	bool haveNode = r5_gpu_render_node(node, sizeof(node), driver,
+		sizeof(driver)) == 0;
+	int fd = haveNode && strcmp(driver, R5_GPU_FIRST_DRIVER) == 0
+		? open(node, O_RDWR) : -1;
+	int intelFd = fd < 0 && haveNode && strcmp(driver, "intel_extreme") == 0
+		? open(node, O_RDWR) : -1;
 	if (fd < 0) {
 		sNoRenderNode = true;
 		if (intelFd >= 0) {
-			sNode = kIntelNode;
-			sSettings = "intel_extreme";
+			strlcpy(sNode, node, sizeof(sNode));
+			strlcpy(sSettings, driver, sizeof(sSettings));
 			run_intel_stages(out, intelFd);
-			fprintf(out, "stage vulkaninfo t %lld: not available, no Vulkan "
-				"driver for this GPU yet\n", (long long)system_time());
+			/* I3c: ANV. vulkaninfo names the GPU; VulkanTeapot draws in a
+			 * window for 10 s through ANV (gpu_present true), then the
+			 * stages below compare its pixels and run GLTeapot. */
+			if (device_lost()) {
+				skip_lost(out, "vulkaninfo");
+				skip_lost(out, "VulkanTeapot window");
+			} else {
+				run_stage(out, "vulkaninfo",
+					"/bin/vulkaninfo --summary 2>&1", 120);
+				run_stage(out, "VulkanTeapot window",
+					"/bin/VulkanTeapot --window --seconds 10 2>&1", 60);
+			}
 		} else {
 			fprintf(out, "stage render node t %lld: not available, no "
 				"supported GPU\n", (long long)system_time());
