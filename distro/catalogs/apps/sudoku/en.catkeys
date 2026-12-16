@@ -1,4 +1,4 @@
-1	english	x-vnd.Haiku-Sudoku	1495998952
+1	english	x-vnd.Haiku-Sudoku	2406521595
 Progress monitor	ProgressWindow		Progress monitor
 Abort	ProgressWindow		Abort
 Sudoku	System name		Sudoku
@@ -39,7 +39,7 @@ Advanced	SudokuWindow		Advanced
 Hard	SudokuWindow		Hard
 Blank	SudokuWindow		Blank
 About Sudoku…	SudokuWindow		About Sudoku…
-Time %time%, best time %best%	SudokuWindow		Time %time%, best time %best%
+Your time; the best time of this level is %best%	SudokuWindow		Your time; the best time of this level is %best%
 BEST TIMES ADVANCED	SudokuWindow	In capitals A to Z only	BEST TIMES ADVANCED
 BEST TIMES HARD	SudokuWindow	In capitals A to Z only	BEST TIMES HARD
 BEST TIMES EASY	SudokuWindow	In capitals A to Z only	BEST TIMES EASY

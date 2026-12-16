@@ -53,7 +53,7 @@ test_layout()
 {
 	Layout layout;
 	float height = Layout::HeightForWidth(440);
-	CHECK(fabsf(height - 494) < 0.5f);
+	CHECK(fabsf(height - 500) < 0.5f);
 	layout.Set(440, height, 3);
 	CHECK(layout.Size() == 9);
 	CHECK(layout.BoardSide() == 440);
@@ -103,6 +103,36 @@ test_layout()
 	CHECK(layout.Cell(15, 15).right <= layout.Board().right);
 	layout.Set(0, 0, 3);
 	CHECK(layout.CellSide() >= 1);
+}
+
+
+// The whole bar, with room for its shadow, fits in the view at every size
+// from the smallest window to four times the default (a board of 1760),
+// at the height the view asks for and at heights a little off from it.
+static void
+test_bar_fits()
+{
+	Layout layout;
+	for (float width = 299; width <= 1800; width += 1) {
+		float wanted = Layout::HeightForWidth(width);
+		for (float height = wanted - 7; height <= wanted + 7; height += 1) {
+			layout.Set(width, height, 3);
+			Frame bar = layout.Bar();
+			if (bar.bottom + 4 > height || layout.Board().right > width) {
+				printf("sudoku_play_test: bar cut off at %g x %g\n", width,
+					height);
+				sFailures++;
+				return;
+			}
+		}
+		layout.Set(width, wanted, 3);
+		if (layout.BoardSide() != floorf(width)) {
+			printf("sudoku_play_test: board %g for width %g\n",
+				layout.BoardSide(), width);
+			sFailures++;
+			return;
+		}
+	}
 }
 
 
@@ -202,6 +232,7 @@ int
 main()
 {
 	test_layout();
+	test_bar_fits();
 	test_counts();
 	test_groups();
 	test_hint();

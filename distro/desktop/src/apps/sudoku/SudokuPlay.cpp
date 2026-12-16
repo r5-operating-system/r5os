@@ -25,6 +25,19 @@ const float kSketchBarGap = 10;
 const float kSketchBarHeight = 44;
 const float kSketchCellGap = 3;
 const float kSketchBarSpacing = 5;
+const float kSketchBarMargin = 6;
+	// under the bar, for the tiles' shadow and round corners
+
+
+// The parts under a board of `side`: the gap, the bar and its margin.
+void
+bar_parts(float side, float& gap, float& height, float& margin)
+{
+	gap = std::max(6.0f, roundf(side * kSketchBarGap / kSketchBoard));
+	height = std::max(16.0f, roundf(side * kSketchBarHeight / kSketchBoard));
+	margin = std::max(4.0f, roundf(side * kSketchBarMargin / kSketchBoard));
+}
+
 
 }	// namespace
 
@@ -57,15 +70,21 @@ Layout::Set(float width, float height, uint32_t blockSize)
 	fBlockSize = blockSize;
 	fSize = blockSize * blockSize;
 
-	float ratio = (kSketchBoard + kSketchBarGap + kSketchBarHeight)
-		/ kSketchBoard;
-	float side = floorf(std::min(width, height / ratio));
+	// The largest board whose bar, rounded as it is drawn, still fits.
+	float ratio = (kSketchBoard + kSketchBarGap + kSketchBarHeight
+		+ kSketchBarMargin) / kSketchBoard;
+	// The ratio is only a first guess: the parts are rounded on their own.
+	float side = floorf(std::min(width, height / ratio + 2));
+	float margin;
+	while (true) {
+		bar_parts(side, fBarGap, fBarHeight, margin);
+		if (side <= 1 || side + fBarGap + fBarHeight + margin <= height)
+			break;
+		side--;
+	}
 	if (side < 1)
 		side = 1;
 	fBoardSide = side;
-	fBarGap = std::max(6.0f, roundf(side * kSketchBarGap / kSketchBoard));
-	fBarHeight = std::max(16.0f,
-		roundf(side * kSketchBarHeight / kSketchBoard));
 	fBarSpacing = std::max(2.0f,
 		roundf(side * kSketchBarSpacing / kSketchBoard));
 
@@ -79,7 +98,7 @@ Layout::Set(float width, float height, uint32_t blockSize)
 		fCell = 1;
 
 	fLeft = roundf((width - side) / 2);
-	float total = side + fBarGap + fBarHeight;
+	float total = side + fBarGap + fBarHeight + margin;
 	fTop = std::max(0.0f, roundf((height - total) / 2));
 }
 
@@ -210,8 +229,12 @@ Layout::DigitAt(float x, float y) const
 /*static*/ float
 Layout::HeightForWidth(float width)
 {
-	return ceilf(width * (kSketchBoard + kSketchBarGap + kSketchBarHeight)
-		/ kSketchBoard);
+	float side = floorf(width);
+	float gap;
+	float height;
+	float margin;
+	bar_parts(side, gap, height, margin);
+	return side + gap + height + margin;
 }
 
 

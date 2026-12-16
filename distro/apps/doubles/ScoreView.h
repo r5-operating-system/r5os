@@ -44,6 +44,7 @@ private:
 			BString				fValue;
 			BString				fBestText;
 			BString				fExtra;
+			BString				fLabel;
 };
 
 

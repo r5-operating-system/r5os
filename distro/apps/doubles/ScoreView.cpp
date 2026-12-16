@@ -56,12 +56,20 @@ ScoreView::SetScores(int64 score, int64 best)
 void
 ScoreView::SetTexts(const char* value, const char* best, const char* label)
 {
-	SetToolTip(label);
+	// The clock calls this four times a second: only what changed is set
+	// again, so an open tooltip is not made anew each time.
+	if (fLabel != label) {
+		fLabel = label;
+		SetToolTip(label);
+	}
 	if (fValue == value && fBestText == best)
 		return;
+	bool wider = fValue.Length() != BString(value).Length()
+		|| fBestText != best;
 	fValue = value;
 	fBestText = best;
-	InvalidateLayout();
+	if (wider)
+		InvalidateLayout();
 	Invalidate();
 }
 

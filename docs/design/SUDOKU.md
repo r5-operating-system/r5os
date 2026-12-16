@@ -45,7 +45,7 @@ Sudoku must look exactly like Doubles. The board glass, the 8 px board edge and 
 
 - From Doubles: the undo, new game, cup and more glyphs (libr5icons), and from the Game Kit the high score list with name entry, the pixel font, the light streak and the rumble patterns.
 - New in libr5icons: the **pencil** and the **light bulb** glyphs, at the end of the enum, in the same thin line style.
-- The high score list must also hold a time, shown as `M.SS`, with the fastest first. If Doubles' list only holds points, the Game Kit class gets that as an addition.
+- The high score list must also hold a time, shown as `M:SS` like the clock (4:12), with the fastest first. If Doubles' list only holds points, the Game Kit class gets that as an addition.
 
 ## Rumble
 
