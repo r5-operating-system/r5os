@@ -72,6 +72,7 @@ SECTIONS = {
     "USB, input and Bluetooth fixes from air/OS": ["air/OS", "Haiku"],
     "Driver, storage, network and virtio fixes from RenkuOS": ["RenkuOS",
         "Haiku"],
+    "Kernel inter-processor message fix from RenkuOS": ["RenkuOS", "Haiku"],
     "PCI segments": ["Haiku", "R5 Operating System"],
     "PCI bridges the firmware left without bus numbers": [
         "air/OS", "Haiku", "R5 Operating System"],

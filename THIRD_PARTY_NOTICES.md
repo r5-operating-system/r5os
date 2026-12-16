@@ -102,6 +102,12 @@ Location: `distro/kernel/src/add-ons/kernel/bus_managers/usb/Hub.cpp` and `usb_p
 
 The files are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: USB hubs `435607f`, `eda9a8f`; HID `0520170`, `9b1d845`; USB Ethernet and audio `94c99e5`, `b63d986`, `13ee48b`; Bluetooth `9b3a2d5`, `82a98c6` (in part). The snippets are MIT. `scripts/apply-kernel-bugs.py`, `apply-media.py`, `apply-bluetooth.py` and `apply-rest-native.py` copy the files as before.
 
+### Kernel inter-processor message fix from RenkuOS
+
+Location: `distro/kernel/src/system/kernel/smp.cpp`.
+
+The file stays Haiku's, MIT, copyright the authors named in it. `find_free_message()` processes this CPU's own pending inter-processor messages while it waits with interrupts already off, ported from RenkuOS (RenkuOS/Source, MIT) commit `c0f681f521`, copyright 2026 Alan Shearer. R5 declares the existing `find_free_message_interrupts_disabled()` before it instead of moving that function. The lines are in SPDX snippets with that copyright, MIT. `scripts/apply-kernel-bugs.py` copies the file as before.
+
 ### Driver, storage, network and virtio fixes from RenkuOS
 
 Location: `distro/kernel/src/add-ons/kernel` (USB host controllers `xhci`, `ehci`, `ohci`, the USB stack `Transfer.cpp`, `usb_raw`, `usb_disk`, `device_manager/IOSchedulerSimple.cpp`, `virtio`, `virtio_pci`, `nvme_disk` and `libnvme`, and the file systems `bfs/Journal.cpp`, `shared/QueryParserUtils.cpp`, `udf`, `fat`), `distro/rest` (the network stack, `arp`, `tcp`, `ipv4`, `ipv6`, the frame and tunnel modules, `dns_resolver` and `getaddrinfo.c`), and `distro/network` (`HttpRequest.cpp`).
