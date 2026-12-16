@@ -45,6 +45,7 @@
 				<li><a href="#party">BPartyEffect</a> &mdash; Fireworks and confetti.</li>
 				<li><a href="#wave">BWaveEffect</a> &mdash; The pieces of a won game fly away in a wave.</li>
 				<li><a href="#rumble-player">BRumblePlayer</a> &mdash; Ready-made rumble patterns.</li>
+				<li><a href="#game-time">format_game_time()</a> &mdash; The clock text of a game.</li>
 				<li><a href="#settings">Where users see it</a> &mdash; Game controllers page in Settings.</li>
 			</ul>
 		</nav>
@@ -289,6 +290,11 @@ game_controller_motion motion;
 				puts the lowest score at the top, and <code class="inline">SetScoreFormat(B_HIGH_SCORE_DETAIL_TIME, "TIME")</code>
 				shows the score as minutes and seconds, <code class="inline">4:07</code>. Set the order before the list
 				is shown or added to; it is not saved in the file.</p></div>
+			<div class="member"><div class="sig">int32 BHighScoreList::PlaceFor(int64 score, int64 detail) const;</div>
+				<p>For a time with a second number beside it, such as the moves of Memory and Patience:
+				<code class="inline">B_HIGH_SCORE_FASTEST_FEWEST</code> puts the fastest time first, and of two equal
+				times the one with the lower detail. Ask with <code class="inline">PlaceFor(time, moves)</code>;
+				<code class="inline">Add()</code> places the row the same way.</p></div>
 <pre class="code">#include &lt;HighScoreList.h&gt;
 #include &lt;HighScoreView.h&gt;
 
@@ -362,6 +368,23 @@ if (list-&gt;PlaceFor(score) &gt;= 0) {
 				replaces one that plays. Delete the player before you close the controller.</p></div>
 			<div class="member"><div class="sig">static int32 GetPattern(rumble_pattern pattern, float strength, rumble_step* steps, int32 maxCount);</div>
 				<p>The steps of a pattern, to join two patterns or to play them yourself.</p></div>
+		</section>
+
+		<section class="entry" id="game-time">
+			<div class="entry-header"><h2 class="plain">format_game_time()</h2><span class="kind">BGameKit</span></div>
+			<table class="info">
+				<tr><th>Declared in</th><td>&lt;GameTime.h&gt;</td></tr>
+				<tr><th>Library</th><td>libr5game.so</td></tr>
+			</table>
+			<div class="member"><div class="sig">void format_game_time(int64_t seconds, char* buffer, size_t size);</div>
+				<p>Seconds as a clock shows them: <code class="inline">4:07</code>, and from an hour on
+				<code class="inline">1:02:07</code>. A negative time is <code class="inline">0:00</code>, and the text is
+				cut to fit the buffer. The best times list uses the same text for its time column, so a time reads the
+				same under the clock and in the list.</p></div>
+<pre class="code">#include &lt;GameTime.h&gt;
+
+char text[32];
+BGameKit::format_game_time(elapsed / 1000000, text, sizeof(text));</pre>
 		</section>
 
 		<section class="entry" id="settings">
