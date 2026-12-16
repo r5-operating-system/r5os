@@ -833,6 +833,24 @@ scheduler_set_cpu_enabled(int32 cpuID, bool enabled)
 	if (enabled) {
 		gCPU[cpuID].disabled = false;
 		cpu->Start();
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// A thread pinned to the CPU can have become ready while it
+		// was disabled. Its reschedule request left the idle thread
+		// running then. Ask again now that the CPU can run it.
+		ThreadData* pinned = cpu->PeekThread();
+		if (pinned != NULL && !pinned->IsIdle()) {
+			// The interrupt handler looks at invoke_scheduler. The reschedule
+			// message alone need not cause a switch.
+			atomic_set(&gCPU[cpuID].invoke_scheduler, true);
+			if (smp_get_current_cpu() != cpuID) {
+				smp_send_ici(cpuID, SMP_MSG_RESCHEDULE, 0, 0, 0, NULL,
+					SMP_MSG_FLAG_ASYNC);
+			}
+		}
+		// SPDX-SnippetEnd
 	} else {
 		cpu->UpdatePriority(B_IDLE_PRIORITY);
 
