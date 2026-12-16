@@ -4389,6 +4389,24 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			fLink.Flush();
 			break;
 		}
+
+		// #5613: a see-through shared view (R5ServerProtocol.h,
+		// Compositor::ShareAlpha)
+		case AS_R5_SHARE_ALPHA:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			link.Read<int32>(&viewToken);
+			status_t status = link.Read<int32>(&shareId);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareAlpha(fClientTeam, viewToken, shareId)
+					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
 // SPDX-SnippetEnd
 
 // SPDX-SnippetBegin

@@ -219,6 +219,11 @@ struct r5_swapchain {
 	 * this FIFO chain's presents and shows one per refresh, so a present
 	 * does not wait for the retrace first. False: r5_fifo_wait(). */
 	bool fifo_queue;
+	/* #5613: made with VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR. A shared
+	 * chain told app_server (AS_R5_SHARE_ALPHA); the copy path makes the
+	 * pixels straight and sets R5_VIEW_BITMAP_STRAIGHT_ALPHA. False: the
+	 * chain is opaque and every byte goes on as before. */
+	bool premultiplied;
 	/* gpu_debug (#5548): acquires that had to wait, the longest and the
 	 * total wait, per report (syslog every 10 s). */
 	uint32_t acquire_waits;
@@ -291,6 +296,46 @@ r5_read_extent(struct r5_surface *surface)
 	window->Unlock();
 }
 
+/* #5613: whether app_server knows AS_R5_SHARE_ALPHA and
+ * R5_VIEW_BITMAP_STRAIGHT_ALPHA. Asked once per program with view token and
+ * share id -1: an app_server that knows the code answers B_BAD_VALUE (no
+ * such share) or B_NOT_ALLOWED (no compositor), an older one B_ERROR. Only
+ * then does a surface offer the premultiplied swapchain; otherwise it offers
+ * the opaque one alone, as before. */
+static pthread_once_t gAlphaOnce = PTHREAD_ONCE_INIT;
+static bool gAlphaKnown;
+
+static void
+r5_ask_alpha(void)
+{
+	if (be_app == NULL)
+		return;
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_SHARE_ALPHA);
+	link.Attach<int32>(-1);
+	link.Attach<int32>(-1);
+	int32 code = B_ERROR;
+	if (link.FlushWithReply(code) == B_OK && code != B_ERROR)
+		gAlphaKnown = true;
+}
+
+static bool
+r5_alpha_known(void)
+{
+	pthread_once(&gAlphaOnce, r5_ask_alpha);
+	return gAlphaKnown;
+}
+
+/* #5613: a chain is premultiplied only when it asks for it and the
+ * capabilities offered it. Every other value is shown opaque, as every
+ * value was before (the WSI never refused one). */
+static bool
+r5_wants_premultiplied(const VkSwapchainCreateInfoKHR *info)
+{
+	return info->compositeAlpha == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR
+		&& r5_alpha_known();
+}
+
 static void
 r5_fill_capabilities(struct r5_surface *surface, VkSurfaceCapabilitiesKHR *caps)
 {
@@ -305,7 +350,12 @@ r5_fill_capabilities(struct r5_surface *surface, VkSurfaceCapabilitiesKHR *caps)
 	caps->maxImageArrayLayers = 1;
 	caps->supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 	caps->currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+	/* #5613: opaque first and always; premultiplied for a program that
+	 * asks for it (the glass games), when app_server can show it */
 	caps->supportedCompositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+	if (r5_alpha_known())
+		caps->supportedCompositeAlpha
+			|= VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
 	caps->supportedUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
 		| VK_IMAGE_USAGE_TRANSFER_DST_BIT
 		| VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -809,9 +859,33 @@ r5_release_images(struct wsi_swapchain *wsi_chain, uint32_t count,
 	return VK_SUCCESS;
 }
 
+/* #5613: one row of premultiplied B, G, R, A words made straight, as
+ * app_server's B_ALPHA_COMPOSITE reads a B_RGBA32 bitmap. A pixel with
+ * alpha 0 shows nothing; one with alpha 255 is copied. */
+static void
+r5_straight_row(const uint8_t *src, uint8_t *dst, uint32_t width)
+{
+	for (uint32_t x = 0; x < width; x++, src += 4, dst += 4) {
+		uint32_t alpha = src[3];
+		if (alpha == 255) {
+			memcpy(dst, src, 4);
+			continue;
+		}
+		if (alpha == 0) {
+			memset(dst, 0, 4);
+			continue;
+		}
+		for (int c = 0; c < 3; c++) {
+			uint32_t value = (src[c] * 255u + alpha / 2) / alpha;
+			dst[c] = (uint8_t)(value > 255 ? 255 : value);
+		}
+		dst[3] = (uint8_t)alpha;
+	}
+}
+
 static void
 r5_copy_rows(struct wsi_image *image, BBitmap *bitmap, uint32_t width,
-	uint32_t height)
+	uint32_t height, bool premultiplied)
 {
 	uint8_t *src = (uint8_t *)image->cpu_map;
 	uint8_t *dst = (uint8_t *)bitmap->Bits();
@@ -820,6 +894,11 @@ r5_copy_rows(struct wsi_image *image, BBitmap *bitmap, uint32_t width,
 	uint32_t row = width * 4;
 	if (src_pitch == 0)
 		src_pitch = row;
+	if (premultiplied) {
+		for (uint32_t y = 0; y < height; y++)
+			r5_straight_row(src + y * src_pitch, dst + y * dst_pitch, width);
+		return;
+	}
 	if (src_pitch == row && dst_pitch == row) {
 		memcpy(dst, src, (size_t)row * height);
 		return;
@@ -1045,7 +1124,8 @@ r5_queue_present(struct wsi_swapchain *wsi_chain, uint32_t image_index,
 		}
 	}
 
-	r5_copy_rows(&image->base, image->bitmap, chain->width, chain->height);
+	r5_copy_rows(&image->base, image->bitmap, chain->width, chain->height,
+		chain->premultiplied);
 
 	/* For FIFO, wait for retrace before locking the window so we only lock
 	 * BWindow once per present. */
@@ -1088,7 +1168,10 @@ r5_queue_present(struct wsi_swapchain *wsi_chain, uint32_t image_index,
 
 	BRect src = image->bitmap->Bounds();
 	BRect dst = bounds;
-	surface->view->SetViewBitmap(image->bitmap, src, dst, B_FOLLOW_ALL, 0);
+	/* #5613: a premultiplied chain's pixels, now straight, lie over the
+	 * view's colour (its glass on a glass view) */
+	surface->view->SetViewBitmap(image->bitmap, src, dst, B_FOLLOW_ALL,
+		chain->premultiplied ? (uint32)R5_VIEW_BITMAP_STRAIGHT_ALPHA : 0);
 	surface->view->Invalidate();
 	r5_set_view_bitmap(surface, image->bitmap);
 	chain->next_image = (image_index + 1) % chain->base.image_count;
@@ -1337,6 +1420,19 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 		if (code != B_OK)
 			reason = "refused";
 	}
+	/* #5613: a premultiplied chain is drawn over what lies below; without
+	 * app_server's yes it would show opaque, so it takes the copy path */
+	if (reason == NULL && r5_wants_premultiplied(info)) {
+		BPrivate::AppServerLink link;
+		link.StartMessage(AS_R5_SHARE_ALPHA);
+		link.Attach<int32>(chain->view_token);
+		link.Attach<int32>(chain->share_id);
+		int32 alphaCode = B_ERROR;
+		if (link.FlushWithReply(alphaCode) != B_OK || alphaCode != B_OK)
+			reason = "alpha refused";
+		else
+			chain->premultiplied = true;
+	}
 	if (reason != NULL) {
 		r5_share_off_once(surface, reason);
 		r5_swapchain_destroy(&chain->base, allocator);
@@ -1496,6 +1592,7 @@ r5_create_swapchain(VkIcdSurfaceBase *icd, VkDevice device,
 	chain->width = info->imageExtent.width;
 	chain->height = info->imageExtent.height;
 	chain->refresh = surface->refresh;
+	chain->premultiplied = r5_wants_premultiplied(info);
 	pthread_mutex_init(&chain->mu, NULL);
 	pthread_cond_init(&chain->cv, NULL);
 	pthread_mutex_init(&chain->present_mu, NULL);

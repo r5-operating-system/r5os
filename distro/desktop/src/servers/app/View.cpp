@@ -43,6 +43,11 @@
 #include <PortLink.h>
 #include <View.h> // for resize modes
 #include <WindowPrivate.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5ServerProtocol.h>
+// SPDX-SnippetEnd
 
 #include <GradientLinear.h>
 #include <GradientRadial.h>
@@ -1084,6 +1089,21 @@ View::Draw(DrawingEngine* drawingEngine, const BRegion* effectiveClipping,
 
 		Overlay* overlayCookie = _Overlay();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #5613: a view bitmap with straight alpha (the WSI's copy path of a
+		// see-through swapchain) lies over the view colour. It draws the
+		// whole view here; the code below then draws nothing more, its
+		// clipping is empty.
+		if (fViewBitmap != NULL && overlayCookie == NULL
+			&& (fBitmapOptions & R5_VIEW_BITMAP_STRAIGHT_ALPHA) != 0
+			&& fViewColor != B_TRANSPARENT_COLOR) {
+			_DrawStraightAlphaBitmap(drawingEngine, *redraw);
+			redraw->MakeEmpty();
+		}
+// SPDX-SnippetEnd
+
 		if (fViewBitmap != NULL && overlayCookie == NULL) {
 			// draw view bitmap
 			// TODO: support other options!
@@ -1191,30 +1211,9 @@ View::Draw(DrawingEngine* drawingEngine, const BRegion* effectiveClipping,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-			// M11 step 4: a glass view keeps its colour in the pixel and
-			// says "glass" with alpha 0; Painter's B_ALPHA_COMPOSITE modes
-			// draw over it with correct alpha, every other mode opaque.
-			rgb_color fill = overlayCookie != NULL
-				? overlayCookie->Color() : fViewColor;
-			bool glassFill = false;
-			if (fGlass && overlayCookie == NULL && fWindow != NULL
-				&& fWindow->Desktop() != NULL
-				&& fWindow->Desktop()->GetCompositor() != NULL
-				&& fWindow->Desktop()->GetCompositor()->GlassActive()) {
-				fill.alpha = 0;
-				glassFill = true;
-			}
-			drawingEngine->FillRegion(*redraw, fill);
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-			// 9 Dec 2026: a glass view with a new colour; the compositor
-			// takes the colours of the window's glass views again
-			// (AddGlassTints()). A move or a resize goes through
-			// Compositor::ClippingChanged().
-			if (glassFill && GlassTintSent(fViewColor))
-				fWindow->Desktop()->GetCompositor()->GlassTintsChanged(fWindow);
+			// M11 step 4: the view colour, alpha 0 on a glass view
+			// (_FillBackground(), #5613)
+			_FillBackground(drawingEngine, *redraw, overlayCookie);
 // SPDX-SnippetEnd
 
 		}
@@ -1619,6 +1618,67 @@ View::AddGlassRegion(BRegion* region,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	The background of Draw(): \a region filled with the view colour (or the
+	overlay's colour key). M11 step 4: a glass view keeps its colour in the
+	pixel and says "glass" with alpha 0; Painter's B_ALPHA_COMPOSITE modes
+	draw over it with correct alpha, every other mode opaque. 9 Dec 2026: a
+	glass view with a new colour; the compositor takes the colours of the
+	window's glass views again (AddGlassTints()). A move or a resize goes
+	through Compositor::ClippingChanged(). #5613: moved here from Draw(),
+	so _DrawStraightAlphaBitmap() fills the same way.
+*/
+void
+View::_FillBackground(DrawingEngine* drawingEngine, BRegion& region,
+	::Overlay* overlayCookie)
+{
+	rgb_color fill = overlayCookie != NULL
+		? overlayCookie->Color() : fViewColor;
+	bool glassFill = false;
+	if (fGlass && overlayCookie == NULL && fWindow != NULL
+		&& fWindow->Desktop() != NULL
+		&& fWindow->Desktop()->GetCompositor() != NULL
+		&& fWindow->Desktop()->GetCompositor()->GlassActive()) {
+		fill.alpha = 0;
+		glassFill = true;
+	}
+	drawingEngine->FillRegion(region, fill);
+	if (glassFill && GlassTintSent(fViewColor))
+		fWindow->Desktop()->GetCompositor()->GlassTintsChanged(fWindow);
+}
+
+
+/*!	#5613: the view bitmap of R5_VIEW_BITMAP_STRAIGHT_ALPHA (a B_RGBA32
+	bitmap with straight alpha, R5ServerProtocol.h) over the view colour in
+	\a region: the colour first, as _FillBackground() fills it (alpha 0 on a
+	glass view), then the bitmap with B_ALPHA_COMPOSITE, which keeps the
+	alpha on a transparent target. On a glass view the compositor shows
+	the result over the glass, as it shows a glass view's own drawing; on
+	any other view, and in the CPU mode, it lies over the view colour.
+	Without tiling, as the WSI sets it.
+*/
+void
+View::_DrawStraightAlphaBitmap(DrawingEngine* drawingEngine, BRegion& region)
+{
+	_FillBackground(drawingEngine, region, NULL);
+
+	BRect rect = fBitmapDestination;
+	PenToScreenTransform().Apply(&rect);
+	align_rect_to_pixels(&rect);
+	if (!rect.IsValid())
+		return;
+
+	drawingEngine->ConstrainClippingRegion(&region);
+	drawing_mode oldMode;
+	drawingEngine->SetDrawingMode(B_OP_ALPHA, oldMode);
+	drawingEngine->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+	drawingEngine->DrawBitmap(fViewBitmap, fBitmapSource, rect,
+		fBitmapOptions & ~(uint32)R5_VIEW_BITMAP_STRAIGHT_ALPHA);
+	drawingEngine->SetBlendingMode(fDrawState->AlphaSrcMode(),
+		fDrawState->AlphaFncMode());
+	drawingEngine->SetDrawingMode(oldMode);
+}
+
+
 /*!	9 Dec 2026: the screen area and the colour of every visible glass view
 	of this subtree that fills its background with alpha 0 (Draw()), in
 	drawing order: a parent before its children, so a later entry is on

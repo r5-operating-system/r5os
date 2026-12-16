@@ -231,12 +231,12 @@ MemoryWindow::Show()
 {
 	BWindow::Show();
 	if (Lock()) {
-		// Every view but the board lets the window's glass show through.
-		// Each keeps the panel colour as its view colour, so it is erased
-		// (at alpha 0) before it draws again; the buttons are named by
-		// pointer, as in Doubles.
+		// Every view lets the window's glass show through, the board too
+		// (#5613: its corners). Each keeps the panel colour as its view
+		// colour, so it is erased (at alpha 0) before it draws again; the
+		// buttons are named by pointer, as in Doubles.
 		BView* glass[] = { fCards->Owner(), fBestTimesView, fScoreView,
-			fGlyphButtons[0], fGlyphButtons[1], fGlyphButtons[2] };
+			fGlyphButtons[0], fGlyphButtons[1], fGlyphButtons[2], fBoard };
 		for (size_t i = 0; i < sizeof(glass) / sizeof(glass[0]); i++)
 			BAppearanceKit::set_view_glass(glass[i], true);
 		fBoard->StartRendering();

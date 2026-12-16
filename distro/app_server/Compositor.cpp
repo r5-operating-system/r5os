@@ -3646,7 +3646,14 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				shareCorners.IntersectWith(&layer->round.area);
 				view.Exclude(&shareCorners);
 			}
-			if (view.CountRects() > 0) {
+			if (view.CountRects() > 0 && draw->premultiplied) {
+				// #5613: a see-through view (AS_R5_SHARE_ALPHA) over the
+				// window's pixels and glass composed below
+				_RecordShareOver(draw, view, (uint64)frameInfo.buffer,
+					rect.frameStride);
+				vk->vkCmdBindPipeline(vk->commands,
+					VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
+			} else if (view.CountRects() > 0) {
 				push_compose_buffers(vk, draw->buffer, frameInfo.buffer);
 				rect.fill = 0;
 				rect.sourceStride = draw->pitch / 4;

@@ -976,13 +976,15 @@ SudokuWindow::Show()
 {
 	BWindow::Show();
 	if (Lock()) {
-		// Every view but the board lets the window's glass show through.
-		// Each keeps the panel colour as its view colour, so it is erased
-		// (at alpha 0) before it draws again; the buttons are named by
-		// pointer, as in Doubles.
+		// Every view lets the window's glass show through, the board too
+		// (#5613: its corners and the strip of the number bar). Each keeps
+		// the panel colour as its view colour, so it is erased (at alpha
+		// 0) before it draws again; the buttons are named by pointer, as
+		// in Doubles.
 		BView* glass[] = { fCards->Owner(), fBestTimesView, fClockView,
 			fGlyphButtons[0], fGlyphButtons[1], fGlyphButtons[2],
-			fGlyphButtons[3], fGlyphButtons[4], fGlyphButtons[5] };
+			fGlyphButtons[3], fGlyphButtons[4], fGlyphButtons[5],
+			fSudokuView };
 		for (size_t i = 0; i < sizeof(glass) / sizeof(glass[0]); i++)
 			BAppearanceKit::set_view_glass(glass[i], true);
 		fSudokuView->StartRendering();

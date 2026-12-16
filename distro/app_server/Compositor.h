@@ -186,6 +186,10 @@ public:
 	// From B_OK on, presents of this share queue instead of overtaking.
 			status_t			ShareFifo(team_id team, int32 viewToken,
 									int32 shareId);
+	// #5613: AS_R5_SHARE_ALPHA (R5ServerProtocol.h). From B_OK on, the
+	// share's images are premultiplied and drawn over what lies below.
+			status_t			ShareAlpha(team_id team, int32 viewToken,
+									int32 shareId);
 	// M11 fourth review: from a ServerWindow thread, window read-locked.
 			void				ShareViewsChanged(Window* window);
 	// M11 fourth review: from ~ServerWindow, all windows locked, before
@@ -352,6 +356,11 @@ private:
 			void				_RecordShareCorners(const Layer* layer,
 									const ShareDraw* draw, const BRegion& part,
 									uint64 frame, uint32 frameStride);
+			// #5613: a see-through shared view (AS_R5_SHARE_ALPHA),
+			// premultiplied, over what is composed below
+			void				_RecordShareOver(const ShareDraw* draw,
+									const BRegion& part, uint64 frame,
+									uint32 frameStride);
 			// M13 step 4: the outline of a resize on Lavapipe
 			bool				_RecordOutline(Layer* layer,
 									const BRegion& damage, uint64 frame,

@@ -201,6 +201,9 @@ struct VulkanRenderer::Private {
 	bool						atlasReady;
 
 	VkSwapchainKHR				chain;
+	// #5613: the swapchain is premultiplied: what the board does not
+	// cover is clear, and the window's glass shows there
+	bool						seeThrough;
 	uint32_t					width;
 	uint32_t					height;
 	uint32_t					imageCount;
@@ -784,8 +787,15 @@ VulkanRenderer::Private::MakeSwapchain()
 	info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 	info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-	// The R5 surface is opaque (wsi_common_haiku.cpp offers only that).
-	info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+	// #5613: premultiplied when the R5 surface offers it (an app_server
+	// that blends a see-through view over the window's glass), so the
+	// board's corners and the space around it show the glass; opaque, as
+	// before, otherwise. The fragment shader writes premultiplied colour.
+	seeThrough = (caps.supportedCompositeAlpha
+		& VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) != 0;
+	info.compositeAlpha = seeThrough
+		? VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR
+		: VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 	info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
 	info.clipped = VK_TRUE;
 	info.oldSwapchain = old;
@@ -1132,11 +1142,15 @@ VulkanRenderer::Draw(const std::vector<Quad>& quads, const Atlas& atlas,
 
 	d.UploadAtlas(commands, atlas);
 
+	// #5613: a see-through swapchain starts clear (premultiplied 0), an
+	// opaque one with the panel colour
 	VkClearValue clearValue = {};
-	clearValue.color.float32[0] = clear.red / 255.0f;
-	clearValue.color.float32[1] = clear.green / 255.0f;
-	clearValue.color.float32[2] = clear.blue / 255.0f;
-	clearValue.color.float32[3] = 1.0f;
+	if (!d.seeThrough) {
+		clearValue.color.float32[0] = clear.red / 255.0f;
+		clearValue.color.float32[1] = clear.green / 255.0f;
+		clearValue.color.float32[2] = clear.blue / 255.0f;
+		clearValue.color.float32[3] = 1.0f;
+	}
 	VkRenderPassBeginInfo passInfo = {};
 	passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
 	passInfo.renderPass = d.pass;

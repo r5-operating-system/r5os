@@ -267,6 +267,17 @@ protected:
 								bool deep);
 			Overlay*		_Overlay() const;
 			void			_UpdateOverlayView() const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// #5613: the background of Draw(), and a view bitmap with
+			// straight alpha over it (R5_VIEW_BITMAP_STRAIGHT_ALPHA)
+			void			_FillBackground(DrawingEngine* drawingEngine,
+								BRegion& region, ::Overlay* overlayCookie);
+			void			_DrawStraightAlphaBitmap(
+								DrawingEngine* drawingEngine,
+								BRegion& region);
+// SPDX-SnippetEnd
 
 			BString			fName;
 			int32			fToken;
