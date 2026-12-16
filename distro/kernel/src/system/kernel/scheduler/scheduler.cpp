@@ -704,6 +704,27 @@ scheduler_reschedule(int32 nextState)
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// Interrupt handlers run with rescheduling disabled on their CPU
+	// (io_interrupt_handler()), which the check above keeps. A thread that has preemption
+	// disabled (NVMM) is not preempted, but it is still switched out when
+	// it blocks or exits: returning for those too made the thread go on as
+	// if it had been woken up.
+	if (thread->preemption_disabled > 0) {
+		if (nextState == B_THREAD_READY)
+			return;
+
+		static int32 sReported = 0;
+		if (atomic_add(&sReported, 1) < 8) {
+			dprintf("scheduler: thread %" B_PRId32 " (%s) leaves its CPU "
+				"(state %" B_PRId32 ") with preemption disabled\n",
+				thread->id, thread->name, nextState);
+		}
+	}
+	// SPDX-SnippetEnd
+
 	reschedule(nextState);
 }
 
