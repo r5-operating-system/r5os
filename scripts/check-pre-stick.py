@@ -426,6 +426,8 @@ PERF1_BOOTS = {
 PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
 # What plant-m10-stick.sh p6 plants as the HP's first start.
 P6_HP1 = b"gpu_debug true\ngpu_p6_boot 1\n"
+# What plant-m10-stick.sh p6x1h plants as the HP's start h1 (stick 10).
+P6_HP_H1 = b"gpu_debug true\ngpu_p6_boot h1\n"
 
 
 def check_perf1_boots(commit: str) -> None:
@@ -1450,6 +1452,8 @@ def check_image(commit: str, iso: str) -> None:
         print(f"home radeon_hd {settings} (perf1 boot A)")
     elif settings == sha256(P6_HP1):
         print(f"home radeon_hd {settings} (p6 start HP 1)")
+    elif settings == sha256(P6_HP_H1):
+        print(f"home radeon_hd {settings} (p6 start HP h1)")
     elif settings != wanted:
         die(
             f"boot 1 settings are not {commit} or perf1 boot A: "
