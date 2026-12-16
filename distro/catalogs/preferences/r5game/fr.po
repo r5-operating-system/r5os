@@ -30,3 +30,23 @@ msgstr "Roulis"
 msgctxt "libr5game: BGameControllerMotionView"
 msgid "Turn"
 msgstr "Rotation"
+
+#. Column heads of the high score list, in capitals A to Z only
+msgctxt "libr5game: BHighScoreView"
+msgid "No. Name"
+msgstr "No Nom"
+
+#. Column head of the high score list, in capitals A to Z only
+msgctxt "libr5game: BHighScoreView"
+msgid "Score"
+msgstr "Score"
+
+#. Under the high score list, in capitals A to Z only
+msgctxt "libr5game: BHighScoreView"
+msgid "Type your name  Enter = OK"
+msgstr "Tapez votre nom  Entree = OK"
+
+#. Under the high score list, in capitals A to Z only
+msgctxt "libr5game: BHighScoreView"
+msgid "Enter = new game   Esc = close"
+msgstr "Entree = nouvelle partie   Echap = fermer"

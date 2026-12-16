@@ -115,6 +115,7 @@ SECTIONS = {
     "TCP and stack fixes from air/OS": ["air/OS", "Haiku"],
     "USB devices from air/OS": ["air/OS", "Haiku"],
     "Game controllers": ["Game controllers", "RenkuOS"],
+    "Patience card faces": ["Patience card faces"],
     "Device Manager": ["Hardware ID lists", "Haiku"],
     "Power service": ["air/OS", "Haiku"],
     "Skia (in app_server)": ["Skia"],
@@ -161,6 +162,8 @@ EXCLUDED = {
         "scripts/check-pm4.py; not compiled into the image.",
     "Shader compiler (build tool)": "glslangValidator runs on the build "
         "host; only SPIR-V from R5's own MIT shaders is in the image.",
+    "Godot Engine (export templates)": "not on the image; the godot_templates "
+        "package carries Godot's LICENSE.txt and COPYRIGHT.txt itself.",
 }
 
 
