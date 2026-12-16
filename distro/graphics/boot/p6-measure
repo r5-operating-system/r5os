@@ -4,8 +4,9 @@
 #
 # GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, #5580, with
 # #5550 and #5594): the load and the checks of one start. boot-next runs it on
-# every start of "boot-next p6" (the HP's 1, 2, 3 and the X1's x1a, x1b);
-# the owner types only boot-next.
+# every start of "boot-next p6" (the HP's 1, 2, 3 and the X1's x1a, x1p, x1c,
+# x1b; on stick 10 the HP's h1 and the X1's x1h); the owner types only
+# boot-next.
 #
 # The load: four motions of 30 s each, driven with hey (no mouse): the
 # Tracker window moved around the whole screen, over and under the Deskbar
@@ -77,22 +78,136 @@ checks() {
 	# only where the start began on it (QEMU). Leaving it is a failure.
 	lavapipe=0
 	first=$(grep -a 'gpu compositor on ' "$log" | head -n 1)
-	case $first in
-	*'gpu compositor on lavapipe'*)
-		lavapipe=1
-		echo "INFO the compositor ran on Lavapipe: the hardware paths of A4, A6 and A7 are not used"
+	# #5614 round 5: the processor's C-state switch of x1e2 and x1e3
+	case $boot in
+	x1e2)
+		has 'r5_max_cstate 1: only C1' && ok "deep C-states off (only C1)" \
+			|| bad "no 'r5_max_cstate 1: only C1' line: the deep C-states stayed on"
 		;;
-	'')
-		bad "no 'gpu compositor on' line: the compositor did not start on a GPU"
+	x1e3)
+		n=$(grep -ac 'R5 C-states (mwait):' "$log")
+		[ "$n" -gt 0 ] && ok "$n C-state lines" \
+			|| bad "no 'R5 C-states (mwait):' line: the C-state log was off"
 		;;
-	*)
-		ok "compositor on ${first#*gpu compositor on }"
-		if has 'gpu compositor on lavapipe'; then
-			l=$(grep -a 'gpu compositor on lavapipe' "$log" | head -n 1)
-			bad "the compositor left the GPU: ${l#*gpu compositor on }"
+	esac
+	# #5614 round 6: what each X1 start turned off (x1g2 turns off all
+	# three, so these are three case statements)
+	case $boot in
+	x1f1|x1g2)
+		if grep -aq 'R5 scheduler topology: 1 CPUs' "$log" \
+				&& ! grep -aq 'CPU 1: vendor' "$log"; then
+			ok "one processor core"
+		else
+			bad "not 'R5 scheduler topology: 1 CPUs': disable_smp was not read"
 		fi
 		;;
 	esac
+	case $boot in
+	x1f2|x1g2)
+		if grep -aq 'iaxwifi200: init_driver\|loaded driver .*/h2generic\|loaded driver .*/bluetooth_hid' "$log"; then
+			bad "the Wi-Fi or Bluetooth driver loaded: it was not blocked"
+		else
+			ok "Wi-Fi and Bluetooth drivers off"
+		fi
+		;;
+	esac
+	case $boot in
+	x1f3|x1g2)
+		if grep -aq 'using Intel P-States' "$log"; then
+			bad "the Intel speed driver started: it was not blocked"
+		else
+			ok "Intel speed driver off"
+		fi
+		;;
+	esac
+	# #5614 stick 10 (#5626): the ACPI processor handshake, run once by the
+	# kernel before the speed driver, on both machines. The X1 sends bit 12
+	# (0x1000, the OS handles the CPPC notifications) in every processor
+	# word, turns HWP on once per CPU and logs the thermal and HWP status
+	# every 10 s; on the HP the CPPC lines are kept for a comparison by
+	# hand with the last AMD stick.
+	case $boot in
+	x1h|h1)
+		l=$(grep -a 'R5 ACPI: platform _OSC:' "$log" | head -n 1)
+		if [ -n "$l" ]; then
+			ok "ACPI ${l#*R5 ACPI: }"
+		else
+			bad "no 'R5 ACPI: platform _OSC:' line: the handshake did not run"
+		fi
+		words=$(sed -n 's/.*R5 ACPI: processor .* sent 0x\([0-9a-fA-F]*\).*/\1/p' "$log")
+		n=$(printf '%s\n' "$words" | grep -c .)
+		if [ "$n" -gt 0 ]; then
+			ok "ACPI: $n processor lines, sent $(printf '%s\n' "$words" | sort -u | tr '\n' ' ')"
+			grep -a 'R5 ACPI: processor' "$log" | head -n 2 | sed 's/.*R5 ACPI: /INFO ACPI: /'
+		else
+			bad "no 'R5 ACPI: processor ... sent 0x' line: no processor handshake"
+		fi
+		if grep -aq 'R5 ACPI: processor .* failed (' "$log"; then
+			echo "INFO ACPI: a processor _OSC failed, so every processor got _PDC"
+		fi
+		;;
+	esac
+	case $boot in
+	x1h)
+		if [ -n "$words" ]; then
+			miss=0
+			for w in $words; do
+				[ $((0x$w & 0x1000)) -ne 0 ] || miss=1
+			done
+			[ "$miss" = 0 ] && ok "ACPI: HWP bit 0x1000 sent to every processor" \
+				|| bad "ACPI: a processor word without the HWP bit 0x1000: $words"
+		fi
+		n=$(grep -ac 'R5 HWP enabled:' "$log")
+		[ "$n" -gt 0 ] && ok "$n 'R5 HWP enabled:' lines (HWP on, once per CPU)" \
+			|| bad "no 'R5 HWP enabled:' line: HWP did not go on"
+		# the 10 s line during the load: after p6-measure's first step
+		# (its "step drag" line goes to the syslog too)
+		n=$(awk '/p6-measure: step drag/ { on = 1 }
+			on && /R5 thermal: package/ { c++ } END { print c + 0 }' "$log")
+		m=$(grep -ac 'R5 thermal: package' "$log")
+		if [ "$n" -gt 0 ]; then
+			ok "$n 'R5 thermal: package' lines during the load ($m in all)"
+		else
+			bad "no 'R5 thermal: package' line during the load ($m in all): r5_thermal_stats was off"
+		fi
+		grep -a 'R5 thermal: package' "$log" | tail -n 1 | sed 's/.*R5 thermal: /INFO last thermal: /'
+		;;
+	h1)
+		n=$(grep -ac 'R5 CPPC: cpu [0-9]* profile .* cap1 .* epp .* min .* max [0-9]' "$log")
+		if [ "$n" -gt 0 ]; then
+			ok "$n 'R5 CPPC: cpu N' lines (caps, min, max, EPP)"
+			grep -a 'R5 CPPC: cpu [0-9]* profile' "$log" | sed 's/.*R5 CPPC: /INFO CPPC: /' \
+				| sort -u | head -n 16
+		else
+			bad "no 'R5 CPPC: cpu N ... cap1 ... epp ... min ... max' line"
+		fi
+		;;
+	esac
+	if [ "$boot" = x1c ]; then
+		echo "INFO x1c: gpu_compositor false (bisecting desktop compositor vs Intel ring)"
+	elif [ "$boot" = x1d ]; then
+		# #5614 round 4: every Intel GPU switch off, the desktop on the CPU
+		echo "INFO x1d: every Intel GPU switch off (no compositor, no render node)"
+		has 'intel_kernel:' && bad "intel_kernel ran on x1d" \
+			|| ok "no intel_kernel line on x1d"
+	else
+		case $first in
+		*'gpu compositor on lavapipe'*)
+			lavapipe=1
+			echo "INFO the compositor ran on Lavapipe: the hardware paths of A4, A6 and A7 are not used"
+			;;
+		'')
+			bad "no 'gpu compositor on' line: the compositor did not start on a GPU"
+			;;
+		*)
+			ok "compositor on ${first#*gpu compositor on }"
+			if has 'gpu compositor on lavapipe'; then
+				l=$(grep -a 'gpu compositor on lavapipe' "$log" | head -n 1)
+				bad "the compositor left the GPU: ${l#*gpu compositor on }"
+			fi
+			;;
+		esac
+	fi
 	if has 'gpu draw failed:'; then
 		l=$(grep -a 'gpu draw failed:' "$log" | head -n 1)
 		bad "the GPU drawing failed: ${l#*gpu draw failed: }"
@@ -201,7 +316,7 @@ checks() {
 			fi
 		fi
 	;;
-	x1a|x1b)
+	x1a|x1p|x1c|x1b|x1e1|x1e2|x1e3|x1f1|x1f2|x1f3|x1g1|x1g2|x1h)
 		# #5578: the three core switches; their effect is in the kernel's
 		# 10 s lines, which the lead compares between x1a and x1b
 		if [ "$boot" = x1b ]; then
@@ -221,20 +336,46 @@ checks() {
 			grep -q '^gpu_lock_split false' "$dir/settings" \
 				&& ok "core switches off" || bad "core switches not off"
 		fi
+		# #5614: x1p and x1c run with intel_power false; x1a and x1b with true
+		if [ "$boot" = x1p ] || [ "$boot" = x1c ]; then
+			grep -q '^intel_power false' "$dir/settings" \
+				&& ok "intel_power false" || bad "intel_power not false"
+			if has 'intel_kernel: power: on'; then
+				bad "intel_power ran on $boot"
+			else
+				ok "intel_power off (no 'intel_kernel: power: on' line)"
+			fi
+		else
+			grep -q '^intel_power true' "$dir/settings" \
+				&& ok "intel_power true" || bad "intel_power not true"
+			has 'intel_kernel: power: on' && ok "intel_power on" \
+				|| badhw "no 'intel_kernel: power: on' line"
+		fi
+		if [ "$boot" = x1c ]; then
+			grep -q '^gpu_compositor false' "$dir/settings" \
+				&& ok "gpu_compositor false" || bad "gpu_compositor not false"
+			if has 'gpu compositor on anv'; then
+				bad "gpu_compositor ran on ANV during x1c"
+			else
+				ok "gpu_compositor off on x1c"
+			fi
+		fi
 		n=$(grep -ac '10 s gpu lock' "$log")
 		[ "$n" -gt 0 ] && ok "$n kernel '10 s gpu lock' lines" \
 			|| badhw "no kernel '10 s gpu lock' line"
 		# #5584 (stick 3): the park as Linux's, after the switch to the
 		# kernel context. The power line (once a second at most while the
 		# GT has work) counts the parks and unparks since the line before.
-		n=$(grep -ac 'intel_kernel: power: .* parks, [0-9]* unparks' "$log")
-		if [ "$n" -gt 0 ]; then
-			ok "#5584: $n power lines with parks"
-			echo "INFO #5584: parks and unparks, largest in one line:" \
-				"$(sed -n 's/.* \([0-9][0-9]*\) parks, [0-9]* unparks.*/\1/p' "$log" | sort -n | tail -n 1)" \
-				"and $(sed -n 's/.* parks, \([0-9][0-9]*\) unparks.*/\1/p' "$log" | sort -n | tail -n 1)"
-		else
-			badhw "#5584: no power line with parks and unparks"
+		if [ "$boot" != x1p ] && [ "$boot" != x1c ]; then
+			n=$(grep -ac 'intel_kernel: power: .* parks, [0-9]* unparks' "$log")
+			if [ "$n" -gt 0 ]; then
+				ok "#5584: $n power lines with parks"
+				echo "INFO #5584: parks and unparks, largest in one line:" \
+					"$(sed -n 's/.* \([0-9][0-9]*\) parks, [0-9]* unparks.*/\1/p' "$log" | sort -n | tail -n 1)" \
+					"and $(sed -n 's/.* parks, \([0-9][0-9]*\) unparks.*/\1/p' "$log" | sort -n | tail -n 1)"
+			else
+				badhw "#5584: no power line with parks and unparks"
+			fi
 		fi
 		if has 'kernel context switch did not finish in 1 s'; then
 			bad "#5584: kernel context switch did not finish in 1 s (engine stuck)"
@@ -246,8 +387,10 @@ checks() {
 		if has 'power: RC6 context corruption'; then
 			echo "INFO #5584: $(sed -n 's/.*power: RC6 context corruption/RC6 context corruption/p' "$log" | head -n 1)"
 		fi
-		has 'gpu compositor on' && ok "compositor: $(sed -n 's/.*gpu compositor on //p' "$log" | head -n 1)" \
-			|| bad "no 'gpu compositor on' line"
+		if [ "$boot" != x1c ]; then
+			has 'gpu compositor on' && ok "compositor: $(sed -n 's/.*gpu compositor on //p' "$log" | head -n 1)" \
+				|| bad "no 'gpu compositor on' line"
+		fi
 		;;
 	esac
 	# #5580: round 1's kernel speed-ups are on by default on the HP. D
@@ -261,7 +404,7 @@ checks() {
 		fi
 	}
 	case $boot in
-	1|3)
+	1|3|h1)
 		ere 'radeon_hd: perf round 1 vram mtype nc, vm flush on change'
 		ere 'radeon_hd: k1 vram pte [0-9a-f]+ mtype'
 		ere 'radeon_hd: 10 s gpu lock .* split 1$'
@@ -269,7 +412,7 @@ checks() {
 		;;
 	esac
 	case $boot in
-	1|3)
+	1|3|h1)
 		ere 'radeon_hd: 10 s user jobs .* lean 1 on_change 1$'
 		ere 'radeon_hd: 10 s retire wakes .* priority 20$'
 		;;
@@ -284,7 +427,7 @@ checks() {
 			fps=$(grep -a "godot-g5: table | $name | vulkan | 640x360 |" \
 				"$dir/g5.txt" | head -n 1 | awk -F'|' '{ gsub(/ /, "", $7); print $7 }')
 			fps=${fps%%.*}
-			if [ "$boot" != 1 ]; then
+			if [ "$boot" != 1 ] && [ "$boot" != h1 ]; then
 				continue
 			elif [ -z "$fps" ]; then
 				bad "G5 $name 640x360: no number"
@@ -294,7 +437,7 @@ checks() {
 				bad "G5 $name 640x360 $fps fps (want at least $floor)"
 			fi
 		done
-	elif [ "$boot" = 1 ]; then
+	elif [ "$boot" = 1 ] || [ "$boot" = h1 ] || [ "$boot" = x1h ]; then
 		bad "G5: no g5.txt (is ~/godot/g5/run-g5.sh on the stick?)"
 	fi
 	# #5594: the I2C engine and the touch devices (TOUCHPAD-BOOT-NEXT.md)
@@ -305,7 +448,11 @@ checks() {
 			badhw "touch: no '$2'"
 		fi
 	}
-	if [ "$boot" = x1a ] || [ "$boot" = x1b ]; then
+	if [ "$boot" = x1a ] || [ "$boot" = x1p ] || [ "$boot" = x1c ] \
+			|| [ "$boot" = x1d ] || [ "$boot" = x1e1 ] || [ "$boot" = x1e2 ] \
+			|| [ "$boot" = x1e3 ] || [ "$boot" = x1f1 ] || [ "$boot" = x1f2 ] \
+			|| [ "$boot" = x1f3 ] || [ "$boot" = x1g1 ] || [ "$boot" = x1g2 ] \
+			|| [ "$boot" = x1h ] || [ "$boot" = x1b ]; then
 		touchline '8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz' \
 			"8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz"
 		touchline 'LPSS out of reset' "LPSS out of reset"
@@ -423,8 +570,8 @@ checks() {
 
 # This start's syslog: from the last boot loader line, over a rotation.
 this_boot() {
-	syslog=$(finddir B_SYSTEM_LOG_DIRECTORY 2> /dev/null \
-		|| echo /boot/system/var/log)/syslog
+	syslog=${R5_SYSLOG:-$(finddir B_SYSTEM_LOG_DIRECTORY 2> /dev/null \
+		|| echo /boot/system/var/log)/syslog}
 	{ cat "$syslog.1" 2> /dev/null; cat "$syslog"; } | awk '
 		/Welcome to the Haiku boot loader/ { n = 0 }
 		{ line[++n] = $0 }
@@ -434,10 +581,13 @@ this_boot() {
 
 hand() {
 	dir=$1
+	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9a-z]*\).*/\1/p' \
+		"$dir/settings" 2> /dev/null | head -n 1)
+	[ -n "$boot" ] || boot=$(basename "$dir")
 	this_boot > "$dir/syslog-hand.txt"
 	log=$dir/syslog-hand.txt
+	fail=0
 	{
-		fail=0
 		# #5550: the game controller (classic) and a BLE mouse come back;
 		# the LE lines only when the owner has a BLE mouse (bt.txt)
 		le=1
@@ -457,10 +607,10 @@ hand() {
 				fail=1
 			fi
 		done
-		# stick 3: the pairing, and the controller back with its kept
-		# records (#5550, 454f0a2921)
-		for l in 'link key stored' 'br-edr hid ready' \
-				'sdp: the records kept from the pairing are used'; do
+		# #5550: the pairing and the reconnect with kept records
+		for l in 'link key stored' \
+				'sdp: the records kept from the pairing are used' \
+				'device opened PSM'; do
 			if grep -aqF -- "$l" "$log"; then
 				echo "PASS bluetooth: $l"
 			else
@@ -468,10 +618,24 @@ hand() {
 				fail=1
 			fi
 		done
-		n=$(grep -acF 'br-edr hid ready' "$log")
-		echo "INFO bluetooth: 'br-edr hid ready' $n times (pairing and reconnect: 2)"
+		for l in 'br-edr hid ready' 'published joystick'; do
+			n=$(grep -acF -- "$l" "$log")
+			if [ "$n" -ge 2 ]; then
+				echo "PASS bluetooth: '$l' $n times (pairing and reconnect)"
+			else
+				echo "FAIL bluetooth: '$l' $n times (want at least 2)"
+				fail=1
+			fi
+		done
 		if [ -f "$dir/bt.txt" ]; then
 			while read -r what ans; do
+				if [ "$what" = radio ]; then
+					case $ans in
+					builtin|dongle) echo "INFO owner: radio $ans" ;;
+					*) echo "INFO owner: radio $ans (unknown)" ;;
+					esac
+					continue
+				fi
 				case $ans in
 				y) echo "PASS owner: the $what came back" ;;
 				-) echo "INFO owner: no $what" ;;
@@ -479,12 +643,13 @@ hand() {
 				esac
 			done < "$dir/bt.txt"
 		fi
-		grep -a 'link key request\|connection request from\|scan enable\|link down\|connection up\|le link\|link key stored\|records kept\|hid ready' \
+		grep -a 'link key request\|connection request from\|scan enable\|link down\|connection up\|le link\|link key stored\|records kept\|hid ready\|published joystick\|device opened PSM' \
 			"$log" | tail -n 20 | sed 's/^/INFO /'
-		[ "$fail" = 0 ] && echo "p6 start 1 by hand: PASS" \
-			|| echo "p6 start 1 by hand: FAIL"
+		[ "$fail" = 0 ] && echo "p6 start $boot by hand: PASS" \
+			|| echo "p6 start $boot by hand: FAIL"
 	} > "$dir/hand.txt"
 	cat "$dir/hand.txt"
+	return "$fail"
 }
 
 # Stick 3, start r3: HP 3 (the second screen) restarted to the end. The
@@ -510,7 +675,7 @@ checks)
 	;;
 hand)
 	hand "${2:-.}"
-	exit 0
+	exit $?
 	;;
 restarted)
 	restarted
@@ -615,6 +780,19 @@ resizeleft() {
 }
 
 say "start $start"
+# On the X1 starts the file cache goes to the disk every 2 s, so a freeze
+# keeps the log up to about 2 s before.
+syncer=
+case "$start" in
+	x1*)
+		sync
+		# x1e3 (#5614 round 5): every 1 s, for the last C-state line
+		every=2
+		case $start in x1e3|x1f*|x1g*|x1h) every=1 ;; esac
+		( while :; do sleep $every; sync; done ) &
+		syncer=$!
+		;;
+esac
 # The drawing warms up after Sign in; its numbers are not the motion's.
 # Wait for the warm-up line, at most 120 s, then for the desktop to settle.
 n=0
@@ -665,5 +843,6 @@ sleep 12
 this_boot > "$dir/syslog.txt"
 "$here/m13-measure" numbers "$dir" > "$dir/numbers.txt" 2>&1
 checks "$dir" > "$dir/checks.txt" 2>&1
+[ -n "$syncer" ] && kill "$syncer" 2> /dev/null
 sync
 say "done: $(tail -n 1 "$dir/checks.txt")"

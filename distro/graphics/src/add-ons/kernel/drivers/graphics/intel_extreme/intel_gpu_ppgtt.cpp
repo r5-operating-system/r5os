@@ -28,8 +28,8 @@
  * clflush per 64-byte line, a fence (drm_clflush_virt_range()). Plain
  * clflush is on every x86_64 CPU; clflushopt would only be faster.
  */
-static void
-intel_gpu_flush_table(const void* cpu, size_t bytes)
+void
+intel_gpu_flush_range(const void* cpu, size_t bytes)
 {
 	uintptr_t start = (uintptr_t)cpu & ~(uintptr_t)63;
 	uintptr_t end = ((uintptr_t)cpu + bytes + 63) & ~(uintptr_t)63;
@@ -49,14 +49,14 @@ intel_gpu_build_ppgtt(intel_gpu& gpu)
 		if (level == INTEL_GPU_PPGTT_PAGES - 1) {
 			// the scratch page itself
 			memset(entries, 0, B_PAGE_SIZE);
-			intel_gpu_flush_table(entries, B_PAGE_SIZE);
+			intel_gpu_flush_range(entries, B_PAGE_SIZE);
 			continue;
 		}
 		uint64 next = (uint64)intel_gpu_physical(gpu, page + 1)
 			| INTEL_GEN8_PAGE_PRESENT | INTEL_GEN8_PAGE_RW;
 		for (uint32 i = 0; i < INTEL_GEN8_PTES_PER_PAGE; i++)
 			entries[i] = next;
-		intel_gpu_flush_table(entries, B_PAGE_SIZE);
+		intel_gpu_flush_range(entries, B_PAGE_SIZE);
 	}
 }
 
@@ -82,7 +82,7 @@ intel_gpu_build_ppgtt(intel_gpu& gpu)
  * The table pages come from kernel-only chunks of 16 contiguous pages,
  * write-back like the kernel's own map of that RAM. Every write to a table
  * is flushed out of the CPU cache, as Linux does even with HAS_LLC
- * (intel_gpu_flush_table()). Tables are not freed before the address space
+ * (intel_gpu_flush_range()). Tables are not freed before the address space
  * goes, as on AMD.
  */
 
@@ -160,7 +160,7 @@ vm_fill(uint64* table, uint64 entry)
 	// fill_page_dma(): memset64() then drm_clflush_virt_range()
 	for (uint32 i = 0; i < INTEL_GEN8_PTES_PER_PAGE; i++)
 		table[i] = entry;
-	intel_gpu_flush_table(table, B_PAGE_SIZE);
+	intel_gpu_flush_range(table, B_PAGE_SIZE);
 }
 
 
@@ -184,7 +184,7 @@ intel_gpu_vm_tables_init(intel_gpu_vm& vm)
 		}
 	}
 	memset(cpu[0], 0, B_PAGE_SIZE);
-	intel_gpu_flush_table(cpu[0], B_PAGE_SIZE);
+	intel_gpu_flush_range(cpu[0], B_PAGE_SIZE);
 	vm.scratch[0] = physical[0];
 	vm.scratch_entry[0] = ((uint64)physical[0] & INTEL_GEN8_PTE_ADDRESS_MASK)
 		| INTEL_GEN8_PAGE_PRESENT | INTEL_PPAT_UNCACHED;
@@ -222,7 +222,7 @@ intel_gpu_vm_flush_pending(intel_gpu_vm& vm)
 {
 	if (vm.flush_start == NULL)
 		return;
-	intel_gpu_flush_table(vm.flush_start,
+	intel_gpu_flush_range(vm.flush_start,
 		(vm.flush_end - vm.flush_start) * sizeof(uint64));
 	vm.flush_start = NULL;
 	vm.flush_end = NULL;
@@ -253,7 +253,7 @@ intel_gpu_vm_set(intel_gpu_vm& vm, uint64 va, uint64 pte)
 			entry = intel_gpu_pde(physical, false);
 			table[index] = entry;
 			// write_dma_entry()
-			intel_gpu_flush_table(&table[index], sizeof(uint64));
+			intel_gpu_flush_range(&table[index], sizeof(uint64));
 		}
 		table = vm_page_cpu(vm, entry);
 	}

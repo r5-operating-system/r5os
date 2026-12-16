@@ -375,6 +375,8 @@ def check_m13f_boots(commit: str) -> None:
     stage.mkdir(parents=True, exist_ok=True)
     data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
     (stage / "boot-next").write_bytes(data)
+    p6m = blob(commit, "distro/graphics/boot/p6-measure").replace(b"\r\n", b"\n")
+    (stage / "p6-measure").write_bytes(p6m)
     first = "\\n".join(M13F_BOOTS["1"])
     script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-m13f", "rm -rf $T",
               "mkdir -p $T/home $T/us/kernel/drivers $T/ss $T/cache",
@@ -424,6 +426,8 @@ PERF1_BOOTS = {
 PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
 # What plant-m10-stick.sh p6 plants as the HP's first start.
 P6_HP1 = b"gpu_debug true\ngpu_p6_boot 1\n"
+# What plant-m10-stick.sh p6x1h plants as the HP's start h1 (stick 10).
+P6_HP_H1 = b"gpu_debug true\ngpu_p6_boot h1\n"
 
 
 def check_perf1_boots(commit: str) -> None:
@@ -490,6 +494,12 @@ def check_perf1_boots(commit: str) -> None:
 P6_X1 = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
          "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power true",
          "gpu_compositor true", "gpu_debug true"]
+P6_X1_NOPOWER = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
+                 "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power false",
+                 "gpu_compositor true", "gpu_debug true"]
+P6_X1_NOCOMP = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
+                "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power false",
+                "gpu_compositor false", "gpu_debug true"]
 P6_ON = ["gpu_debug true", "gpu_rect_compose true", "gpu_lean_barriers true",
          "gpu_draw_two_runs true", "gpu_share_wait_us 1000", "gpu_shadow_analytic true",
          "gpu_glass_images true", "gpu_draw_spare_image true"]
@@ -503,7 +513,11 @@ P6_STARTS = {
                     "hardware_cursor true", "gpu_p6_boot 3"],
            ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "gpu_p6_boot r3"],
            None],
-    "x1": [P6_X1 + ["gpu_lock_split true", "gpu_sync_wake_exact true",
+    "x1": [P6_X1_NOPOWER + ["gpu_lock_split false", "gpu_sync_wake_exact false",
+                            "gpu_p6_boot x1p"],
+           P6_X1_NOCOMP + ["gpu_lock_split false", "gpu_sync_wake_exact false",
+                           "gpu_p6_boot x1c"],
+           P6_X1 + ["gpu_lock_split true", "gpu_sync_wake_exact true",
                     "gpu_retire_priority 20", "gpu_app_server true",
                     "gpu_compositor_scanout true", "gpu_p6_boot x1b"],
            None],
@@ -516,6 +530,8 @@ def check_p6_boots(commit: str) -> None:
     stage.mkdir(parents=True, exist_ok=True)
     data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
     (stage / "boot-next").write_bytes(data)
+    p6m = blob(commit, "distro/graphics/boot/p6-measure").replace(b"\r\n", b"\n")
+    (stage / "p6-measure").write_bytes(p6m)
     plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
     if "gpu_debug true\\ngpu_p6_boot 1" not in plant or "gpu_p6_boot\\ x1a" not in plant \
             or '"$STAGE/intel_extreme"' not in plant:
@@ -541,6 +557,66 @@ def check_p6_boots(commit: str) -> None:
             # the HP's last boot-next writes the X1's first start
             script.append('echo "== x1"')
             script.append("cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'")
+        if machine == "x1":
+            # #5614: if x1a froze before checks.txt (touch.txt present without
+            # checks.txt), the next boot-next advances straight to x1p.
+            script.append("rm -rf $T/home/p6")
+            script.append("mkdir -p $T/home/p6/x1a")
+            script.append("printf 'x1a\\n' > $T/home/p6/x1a/touch.txt")
+            script.append("printf '" + "\\n".join(P6_PLANT["x1"]) + "\\n' > "
+                          "$T/us/kernel/drivers/intel_extreme")
+            script.append('sh "$D/boot-next" > /dev/null || echo "x1a-freeze boot-next failed"')
+            script.append('echo "== x1a-freeze"')
+            script.append("cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'")
+            # #5614 round 3: if x1p froze before checks.txt (started without
+            # checks.txt), the next boot-next advances straight to x1c.
+            script.append("rm -rf $T/home/p6")
+            script.append("mkdir -p $T/home/p6/x1p")
+            script.append(": > $T/home/p6/x1p/started")
+            script.append("printf '" + "\\n".join(P6_STARTS["x1"][0]) + "\\n' > "
+                          "$T/us/kernel/drivers/intel_extreme")
+            script.append('sh "$D/boot-next" > /dev/null || echo "x1p-freeze boot-next failed"')
+            script.append('echo "== x1p-freeze"')
+            script.append("cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'")
+            # #5550: x1p asks the Bluetooth DualSense step by hand after checks.txt
+            script.append("rm -rf $T/home/p6")
+            script.append("mkdir -p $T/home/p6/x1p")
+            script.append("printf 'x1p\\n' > $T/home/p6/next")
+            script.append("printf 'p6 start x1p: PASS\\n' > $T/home/p6/x1p/checks.txt")
+            script.append("printf '" + "\\n".join(P6_STARTS["x1"][0]) + "\\n' > "
+                          "$T/us/kernel/drivers/intel_extreme")
+            script.append('echo "== x1p-hand-ask"')
+            script.append('BOOT_NEXT_YES=1 sh "$D/boot-next" || echo "x1p-hand-ask failed"')
+            script.append('test -f $T/home/p6/x1p/hand-asked && echo "hand-asked ok" || echo "no hand-asked"')
+            # #5550: if x1p froze before asking Bluetooth, x1c asks it instead
+            script.append("rm -rf $T/home/p6")
+            script.append("mkdir -p $T/home/p6/x1c")
+            script.append("printf 'x1c\\n' > $T/home/p6/next")
+            script.append("printf 'p6 start x1c: PASS\\n' > $T/home/p6/x1c/checks.txt")
+            script.append("printf '" + "\\n".join(P6_STARTS["x1"][1]) + "\\n' > "
+                          "$T/us/kernel/drivers/intel_extreme")
+            script.append('echo "== x1c-hand-ask"')
+            script.append('BOOT_NEXT_YES=1 sh "$D/boot-next" || echo "x1c-hand-ask failed"')
+            script.append('test -f $T/home/p6/x1c/hand-asked && echo "x1c hand-asked ok" || echo "no x1c hand-asked"')
+            # #5550: p6-measure hand fails with 1 published joystick and passes with 2
+            script.append("mkdir -p $T/hand/x1p")
+            script.append("printf '" + "\\n".join(P6_STARTS["x1"][0]) + "\\n' > $T/hand/x1p/settings")
+            script.append("printf 'radio builtin\\ncontroller y\\nmouse -\\n' > $T/hand/x1p/bt.txt")
+            script.append("cat > $T/hand/syslog1 << 'EOF'\n"
+                          "class of device 0x080000 (chassis 0x1f)\n"
+                          "link key stored\n"
+                          "sdp: the records kept from the pairing are used\n"
+                          "device opened PSM 0x11\n"
+                          "br-edr hid ready\n"
+                          "br-edr hid ready\n"
+                          "published joystick\n"
+                          "EOF")
+            script.append("cp $T/hand/syslog1 $T/hand/syslog2")
+            script.append("printf 'published joystick\\n' >> $T/hand/syslog2")
+            script.append('echo "== x1p-hand-1"')
+            script.append('R5_SYSLOG=$T/hand/syslog1 sh "$D/p6-measure" hand "$T/hand/x1p" || true')
+            script.append('echo "== x1p-hand-2"')
+            script.append('R5_SYSLOG=$T/hand/syslog2 sh "$D/p6-measure" hand "$T/hand/x1p" || echo "x1p-hand-2 failed"')
         run = stage / f"run-{machine}.sh"
         run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
         path = wsl(f"wslpath -u '{run}'").strip()
@@ -551,6 +627,32 @@ def check_p6_boots(commit: str) -> None:
             if got != P6_PLANT["x1"]:
                 die(f"p6 hp: after the last start intel_extreme is {got}, "
                     f"want {P6_PLANT['x1']}")
+        if machine == "x1":
+            out, extra = out.split("== x1a-freeze", 1)
+            frozen, extra = extra.split("== x1p-freeze", 1)
+            frozen_p, extra = extra.split("== x1p-hand-ask", 1)
+            hand_ask, extra = extra.split("== x1c-hand-ask", 1)
+            hand_ask_c, extra = extra.split("== x1p-hand-1", 1)
+            hand1, hand2 = extra.split("== x1p-hand-2", 1)
+            got = [line for line in frozen.strip().splitlines() if line]
+            if got != P6_STARTS["x1"][0]:
+                die(f"p6 x1 freeze advance: boot-next wrote {got}, "
+                    f"want {P6_STARTS['x1'][0]}")
+            got_p = [line for line in frozen_p.strip().splitlines() if line]
+            if got_p != P6_STARTS["x1"][1]:
+                die(f"p6 x1p freeze advance: boot-next wrote {got_p}, "
+                    f"want {P6_STARTS['x1'][1]}")
+            if "hand-asked ok" not in hand_ask or "DualSense" not in hand_ask \
+                    or "USB-BT600" not in hand_ask:
+                die(f"p6 x1p hand ask missing expected prompt: {hand_ask}")
+            if "x1c hand-asked ok" not in hand_ask_c or "DualSense" not in hand_ask_c:
+                die(f"p6 x1c hand fallback missing expected prompt: {hand_ask_c}")
+            if "p6 start x1p by hand: FAIL" not in hand1 \
+                    or "FAIL bluetooth: 'published joystick' 1 times" not in hand1:
+                die(f"p6 x1p hand(1 joystick) should FAIL: {hand1}")
+            if "p6 start x1p by hand: PASS" not in hand2 \
+                    or "PASS bluetooth: 'published joystick' 2 times" not in hand2:
+                die(f"p6 x1p hand(2 joysticks) should PASS: {hand2}")
         blocks = out.split("== step ")[1:]
         if len(blocks) != len(starts) or "failed" in out:
             die(f"p6 boot-next sandbox ({machine}): {out}")
@@ -562,6 +664,400 @@ def check_p6_boots(commit: str) -> None:
             elif got != want:
                 die(f"p6 {machine} step {i}: boot-next wrote {got}, want {want}")
         print(f"p6 {machine} starts ok")
+    check_p6_x1d(commit, stage)
+    check_p6_x1e(commit, stage)
+    check_p6_x1f(commit, stage)
+    check_p6_x1g(commit, stage)
+    check_p6_x1h(commit, stage)
+
+
+P6_X1D = ["intel_ring false", "intel_fence false", "intel_kernel false",
+          "gpu_render false", "gpu_selftest false", "gpu_present false",
+          "gpu_opengl false", "intel_power false", "gpu_compositor false",
+          "gpu_debug true", "gpu_p6_boot x1d"]
+
+
+def check_p6_x1d(commit: str, stage: Path) -> None:
+    """#5614 round 4: "plant-m10-stick.sh p6x1d" plants start x1d (every
+    Intel GPU switch off); after it, and after an x1d freeze, the stick is
+    done (the settings file goes)."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    if "p6x1d)" not in plant:
+        die("plant-m10-stick.sh has no p6x1d stick")
+    for line in P6_X1D:
+        if line.replace(" ", "\\ ") not in plant:
+            die(f"plant-m10-stick.sh p6x1d: intel_extreme has no '{line}'")
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-p6-x1d", "rm -rf $T",
+              "mkdir -p $T/home $T/us/kernel/drivers",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_P6_MACHINE=x1",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              "printf '" + "\\n".join(P6_X1D) + "\\n' > $T/us/kernel/drivers/intel_extreme",
+              'sh "$D/boot-next" || echo "x1d boot-next failed"',
+              'echo "== after"',
+              "cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'",
+              "printf '" + "\\n".join(P6_X1D) + "\\n' > $T/us/kernel/drivers/intel_extreme",
+              "printf 'x1d\\n' > $T/home/p6/next",
+              "mkdir -p $T/home/p6/x1d", ": > $T/home/p6/x1d/started",
+              'sh "$D/boot-next" || echo "x1d-freeze boot-next failed"',
+              'echo "== frozen"',
+              "cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'"]
+    run = stage / "run-x1d.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+    first, rest = out.split("== after", 1)
+    after, frozen = rest.split("== frozen", 1)
+    # "after" holds the file after x1d, then the frozen run's own output
+    after_lines = after.strip().splitlines()
+    if "failed" in out or not after_lines or after_lines[0] != "(none)" \
+            or frozen.strip() != "(none)":
+        die(f"p6 x1d: the stick should be done after x1d and after a frozen x1d: {out}")
+    if "stick done" not in first:
+        die(f"p6 x1d: boot-next after x1d did not end the stick: {first}")
+    if "froze with the Intel GPU unused" not in after:
+        die(f"p6 x1d: a frozen x1d is not reported: {after}")
+    print("p6 x1d start ok")
+
+
+def check_p6_x1e(commit: str, stage: Path) -> None:
+    """#5614 round 5: "plant-m10-stick.sh p6x1e" plants x1e1 (every Intel
+    GPU switch on, as x1a). A frozen x1e1 goes on with x1e2 (only C1:
+    r5_max_cstate 1 in the kernel settings), a frozen x1e2 with x1e3
+    (r5_cstate_stats true), a frozen x1e3 ends the stick and takes both
+    lines out again. The kernel file's other lines stay."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    if "p6x1e)" not in plant or "gpu_p6_boot\\ x1e1" not in plant:
+        die("plant-m10-stick.sh has no p6x1e stick starting at x1e1")
+    k = "$T/us/kernel/drivers/kernel"
+    i = "$T/us/kernel/drivers/intel_extreme"
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-p6-x1e", "rm -rf $T",
+              "mkdir -p $T/home/p6 $T/us/kernel/drivers",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_P6_MACHINE=x1",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              f"printf 'syslog_time_stamps true\\n' > {k}"]
+    for cur in ("x1e1", "x1e2", "x1e3"):
+        script += [f"printf 'gpu_p6_boot {cur}\\n' > {i}",
+                   f"printf '{cur}\\n' > $T/home/p6/next",
+                   f"mkdir -p $T/home/p6/{cur}", f": > $T/home/p6/{cur}/scenario.txt",
+                   f'sh "$D/boot-next" || echo "{cur} boot-next failed"',
+                   f'echo "== {cur} kernel"', f"cat {k}",
+                   f'echo "== {cur} intel"', f"cat {i} 2>/dev/null || echo '(none)'"]
+    run = stage / "run-x1e.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+    if "failed" in out:
+        die(f"p6 x1e: boot-next failed: {out}")
+    want = {"x1e1": (["syslog_time_stamps true", "r5_max_cstate 1"], "gpu_p6_boot x1e2"),
+            "x1e2": (["syslog_time_stamps true", "r5_cstate_stats true"], "gpu_p6_boot x1e3"),
+            "x1e3": (["syslog_time_stamps true"], None)}
+    for cur, (kern, intel) in want.items():
+        part = out.split(f"== {cur} kernel", 1)[1]
+        kpart, rest = part.split(f"== {cur} intel", 1)
+        ipart = rest.split("== ", 1)[0]
+        klines = [l for l in kpart.strip().splitlines() if l]
+        ilines = [l for l in ipart.strip().splitlines() if l]
+        if klines != kern:
+            die(f"p6 {cur} freeze: kernel settings {klines}, want {kern}")
+        if intel is None:
+            if ilines != ["(none)"]:
+                die(f"p6 x1e3 freeze: intel_extreme stays: {ilines}")
+        elif intel not in ilines or "intel_ring true" not in ilines:
+            die(f"p6 {cur} freeze: intel_extreme {ilines}, want every switch on and '{intel}'")
+    print("p6 x1e starts ok")
+
+
+def check_p6_x1f(commit: str, stage: Path) -> None:
+    """#5614 round 6: "plant-m10-stick.sh p6x1f" plants x1f1 (every Intel
+    GPU switch on, disable_smp true in the kernel settings). A frozen x1f1
+    goes on with x1f2 (disable_smp out; the Wi-Fi and Bluetooth drivers
+    blocked through r5-machine-file), a frozen x1f2 with x1f3 (those on
+    again, intel_pstates blocked), a frozen x1f3 ends the stick with every
+    driver on again. r5-machine-file is a stub that logs its calls."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    if "p6x1f)" not in plant or "gpu_p6_boot\\ x1f1" not in plant \
+            or "disable_smp true" not in plant:
+        die("plant-m10-stick.sh has no p6x1f stick starting at x1f1 on one core")
+    k = "$T/us/kernel/drivers/kernel"
+    i = "$T/us/kernel/drivers/intel_extreme"
+    a = "$T/addons"
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-p6-x1f", "rm -rf $T",
+              "mkdir -p $T/home/p6 $T/us/kernel/drivers $T/bin "
+              f"{a}/drivers/bin {a}/power/cpufreq",
+              f"touch {a}/drivers/bin/iaxwifi200 {a}/drivers/bin/h2generic "
+              f"{a}/drivers/bin/bluetooth_hid {a}/power/cpufreq/intel_pstates",
+              "printf '#!/bin/sh\\necho \"MF $*\" >> %s/mf.log\\n"
+              "[ \"$1\" = --block ] && echo BlockedEntries > %s/packages\\nexit 0\\n'"
+              " $T $T > $T/bin/r5-machine-file", "chmod +x $T/bin/r5-machine-file",
+              "export PATH=$T/bin:$PATH",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_P6_MACHINE=x1",
+              f"export R5_KERNEL_ADDONS={a} R5_PACKAGES_SETTINGS=$T/packages",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              f"printf 'syslog_time_stamps true\\ndisable_smp true\\n' > {k}"]
+    for cur in ("x1f1", "x1f2", "x1f3"):
+        script += [f"printf 'gpu_p6_boot {cur}\\n' > {i}",
+                   f"printf '{cur}\\n' > $T/home/p6/next",
+                   f"mkdir -p $T/home/p6/{cur}", f": > $T/home/p6/{cur}/scenario.txt",
+                   ": > $T/mf.log",
+                   f'sh "$D/boot-next" || echo "{cur} boot-next failed"',
+                   f'echo "== {cur} kernel"', f"cat {k}",
+                   f'echo "== {cur} intel"', f"cat {i} 2>/dev/null || echo '(none)'",
+                   f'echo "== {cur} mf"', "cat $T/mf.log"]
+    run = stage / "run-x1f.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+    if "failed" in out:
+        die(f"p6 x1f: boot-next failed: {out}")
+    radios = ["/drivers/bin/iaxwifi200", "/drivers/bin/h2generic",
+              "/drivers/bin/bluetooth_hid"]
+    speed = ["/power/cpufreq/intel_pstates"]
+    # x1f1 -> x1f2: nothing is blocked yet, so nothing is turned on
+    want = {"x1f1": ("gpu_p6_boot x1f2", radios, []),
+            "x1f2": ("gpu_p6_boot x1f3", speed, radios),
+            "x1f3": (None, [], radios + speed)}
+    for cur, (intel, off, on) in want.items():
+        part = out.split(f"== {cur} kernel", 1)[1]
+        kpart, rest = part.split(f"== {cur} intel", 1)
+        ipart, mpart = rest.split(f"== {cur} mf", 1)
+        mpart = mpart.split("== ", 1)[0]
+        klines = [l for l in kpart.strip().splitlines() if l]
+        ilines = [l for l in ipart.strip().splitlines() if l]
+        if klines != ["syslog_time_stamps true"]:
+            die(f"p6 {cur} freeze: kernel settings {klines}, want disable_smp out")
+        if intel is None:
+            if ilines != ["(none)"]:
+                die(f"p6 x1f3 freeze: intel_extreme stays: {ilines}")
+        elif intel not in ilines or "intel_ring true" not in ilines:
+            die(f"p6 {cur} freeze: intel_extreme {ilines}, want every switch on and '{intel}'")
+        blocked = [l for l in mpart.splitlines() if l.startswith("MF --block ")]
+        unblocked = [l for l in mpart.splitlines() if l.startswith("MF --unblock ")]
+        if off and (len(blocked) != 1 or any(d not in blocked[0] for d in off)
+                    or any(d in blocked[0] for d in on)):
+            die(f"p6 {cur} freeze: blocked {blocked}, want {off}")
+        if not off and blocked:
+            die(f"p6 {cur} freeze: blocked {blocked}, want none")
+        if not on and unblocked:
+            die(f"p6 {cur} freeze: unblocked {unblocked}, want none")
+        if on and (len(unblocked) != 1 or any(d not in unblocked[0] for d in on)):
+            die(f"p6 {cur} freeze: unblocked {unblocked}, want {on}")
+    print("p6 x1f starts ok")
+
+
+def check_p6_x1g(commit: str, stage: Path) -> None:
+    """#5614 round 6, debug kernel: "plant-m10-stick.sh p6x1g" plants x1g1
+    (every Intel GPU switch on). A frozen x1g1 goes on with x1g2
+    (disable_smp true; the Wi-Fi, Bluetooth and Intel speed drivers
+    blocked in one call), a frozen x1g2 ends the stick with disable_smp out
+    and every driver on again. r5-machine-file is a stub."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    if "p6x1g)" not in plant or "gpu_p6_boot\\ x1g1" not in plant:
+        die("plant-m10-stick.sh has no p6x1g stick starting at x1g1")
+    k = "$T/us/kernel/drivers/kernel"
+    i = "$T/us/kernel/drivers/intel_extreme"
+    a = "$T/addons"
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-p6-x1g", "rm -rf $T",
+              "mkdir -p $T/home/p6 $T/us/kernel/drivers $T/bin "
+              f"{a}/drivers/bin {a}/power/cpufreq",
+              f"touch {a}/drivers/bin/iaxwifi200 {a}/drivers/bin/h2generic "
+              f"{a}/drivers/bin/bluetooth_hid {a}/power/cpufreq/intel_pstates",
+              "printf '#!/bin/sh\\necho \"MF $*\" >> %s/mf.log\\n"
+              "[ \"$1\" = --block ] && echo BlockedEntries > %s/packages\\nexit 0\\n'"
+              " $T $T > $T/bin/r5-machine-file", "chmod +x $T/bin/r5-machine-file",
+              "export PATH=$T/bin:$PATH",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_P6_MACHINE=x1",
+              f"export R5_KERNEL_ADDONS={a} R5_PACKAGES_SETTINGS=$T/packages",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              f"printf 'syslog_time_stamps true\\n' > {k}"]
+    for cur in ("x1g1", "x1g2"):
+        script += [f"printf 'gpu_p6_boot {cur}\\n' > {i}",
+                   f"printf '{cur}\\n' > $T/home/p6/next",
+                   f"mkdir -p $T/home/p6/{cur}", f": > $T/home/p6/{cur}/scenario.txt",
+                   ": > $T/mf.log",
+                   f'sh "$D/boot-next" || echo "{cur} boot-next failed"',
+                   f'echo "== {cur} kernel"', f"cat {k}",
+                   f'echo "== {cur} intel"', f"cat {i} 2>/dev/null || echo '(none)'",
+                   f'echo "== {cur} mf"', "cat $T/mf.log"]
+    run = stage / "run-x1g.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+    if "failed" in out:
+        die(f"p6 x1g: boot-next failed: {out}")
+    radios = ["/drivers/bin/iaxwifi200", "/drivers/bin/h2generic",
+              "/drivers/bin/bluetooth_hid"]
+    speed = ["/power/cpufreq/intel_pstates"]
+    want = {"x1g1": ("gpu_p6_boot x1g2", radios + speed, [],
+                     ["syslog_time_stamps true", "disable_smp true"]),
+            "x1g2": (None, [], radios + speed, ["syslog_time_stamps true"])}
+    for cur, (intel, off, on, kern) in want.items():
+        part = out.split(f"== {cur} kernel", 1)[1]
+        kpart, rest = part.split(f"== {cur} intel", 1)
+        ipart, mpart = rest.split(f"== {cur} mf", 1)
+        mpart = mpart.split("== ", 1)[0]
+        klines = [l for l in kpart.strip().splitlines() if l]
+        ilines = [l for l in ipart.strip().splitlines() if l]
+        if klines != kern:
+            die(f"p6 {cur} freeze: kernel settings {klines}, want {kern}")
+        if intel is None:
+            if ilines != ["(none)"]:
+                die(f"p6 x1g2 freeze: intel_extreme stays: {ilines}")
+        elif intel not in ilines or "intel_ring true" not in ilines:
+            die(f"p6 {cur} freeze: intel_extreme {ilines}, want every switch on and '{intel}'")
+        blocked = [l for l in mpart.splitlines() if l.startswith("MF --block ")]
+        unblocked = [l for l in mpart.splitlines() if l.startswith("MF --unblock ")]
+        if off and (len(blocked) != 1 or any(d not in blocked[0] for d in off)
+                    or any(d in blocked[0] for d in on)):
+            die(f"p6 {cur} freeze: blocked {blocked}, want {off}")
+        if not off and blocked:
+            die(f"p6 {cur} freeze: blocked {blocked}, want none")
+        if not on and unblocked:
+            die(f"p6 {cur} freeze: unblocked {unblocked}, want none")
+        if on and (len(unblocked) != 1 or any(d not in unblocked[0] for d in on)):
+            die(f"p6 {cur} freeze: unblocked {unblocked}, want {on}")
+    print("p6 x1g starts ok")
+
+
+def check_p6_x1h(commit: str, stage: Path) -> None:
+    """#5614 stick 10 (#5626 with #5625): "plant-m10-stick.sh p6x1h" plants
+    one start per machine with everything on. The HP's h1 (its defaults and
+    gpu_debug) ends the HP and writes x1h for the X1, unless the X1 already
+    ran it. x1h (every Intel GPU switch on, r5_thermal_stats true in the
+    kernel settings) ends the stick, also when it froze, with
+    r5_thermal_stats out and nothing blocked. check reads every X1 start
+    from intel_extreme, not the HP's radeon_hd file (sticks 8 and 9).
+    p6-measure checks the ACPI handshake lines on both, the HWP bit, HWP on
+    and the 10 s thermal line on the X1, and the CPPC lines on the HP."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    block = plant.split("p6x1h)", 1)[1].split(";;", 1)[0] if "p6x1h)" in plant else ""
+    if "gpu_debug true\\ngpu_p6_boot h1" not in block \
+            or "gpu_p6_boot\\ x1h" not in block:
+        die("plant-m10-stick.sh has no p6x1h stick with h1 and x1h")
+    for line in P6_X1 + ["gpu_lock_split false", "gpu_sync_wake_exact false"]:
+        if line.replace(" ", "\\ ") not in block:
+            die(f"plant-m10-stick.sh p6x1h: intel_extreme has no '{line}'")
+    if "= p6x1h ]" not in plant or "r5_thermal_stats true" not in plant:
+        die("plant-m10-stick.sh p6x1h: no r5_thermal_stats true in the kernel file")
+    check_src = blob(commit, "distro/graphics/boot/check").replace(b"\r\n", b"\n")
+    (stage / "check").write_bytes(check_src)
+    x1h = P6_X1 + ["gpu_lock_split false", "gpu_sync_wake_exact false", "gpu_p6_boot x1h"]
+    k = "$T/us/kernel/drivers/kernel"
+    i = "$T/us/kernel/drivers/intel_extreme"
+    r = "$T/us/kernel/drivers/radeon_hd"
+    a = "$T/addons"
+    x1h_file = "printf '" + "\\n".join(x1h) + "\\n' > " + i
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-p6-x1h", "rm -rf $T",
+              "mkdir -p $T/home/p6 $T/us/kernel/drivers $T/bin "
+              f"{a}/drivers/bin {a}/power/cpufreq",
+              f"touch {a}/drivers/bin/iaxwifi200 {a}/drivers/bin/h2generic "
+              f"{a}/drivers/bin/bluetooth_hid {a}/power/cpufreq/intel_pstates",
+              "printf '#!/bin/sh\\necho \"MF $*\" >> %s/mf.log\\nexit 0\\n'"
+              " $T > $T/bin/r5-machine-file", "chmod +x $T/bin/r5-machine-file",
+              "export PATH=$T/bin:$PATH",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us",
+              f"export R5_KERNEL_ADDONS={a} R5_PACKAGES_SETTINGS=$T/packages",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              # the HP's h1, then the X1's x1h
+              "printf 'gpu_debug true\\ngpu_p6_boot h1\\n' > " + r,
+              'R5_P6_MACHINE=hp sh "$D/boot-next" > $T/o1 || echo "h1 boot-next failed"',
+              'echo "== h1 radeon"', f"cat {r} 2>/dev/null || echo '(none)'",
+              'echo "== h1 intel"', f"cat {i} 2>/dev/null || echo '(none)'",
+              "printf 'syslog_time_stamps true\\nr5_thermal_stats true\\n' > " + k,
+              ": > $T/mf.log",
+              'R5_P6_MACHINE=x1 sh "$D/boot-next" > $T/o2 || echo "x1h boot-next failed"',
+              'echo "== x1h kernel"', f"cat {k}",
+              'echo "== x1h intel"', f"cat {i} 2>/dev/null || echo '(none)'",
+              'echo "== x1h mf"', "cat $T/mf.log",
+              # a frozen x1h ends the stick too
+              x1h_file, "printf 'syslog_time_stamps true\\nr5_thermal_stats true\\n' > " + k,
+              "printf 'x1h\\n' > $T/home/p6/next", "mkdir -p $T/home/p6/x1h",
+              ": > $T/home/p6/x1h/scenario.txt",
+              'R5_P6_MACHINE=x1 sh "$D/boot-next" > $T/o3 || echo "x1h-freeze boot-next failed"',
+              'echo "== x1hf out"', "cat $T/o3",
+              'echo "== x1hf kernel"', f"cat {k}",
+              'echo "== x1hf intel"', f"cat {i} 2>/dev/null || echo '(none)'",
+              # the HP after the X1: x1h is not written again
+              "printf 'gpu_debug true\\ngpu_p6_boot h1\\n' > " + r,
+              'R5_P6_MACHINE=hp sh "$D/boot-next" > $T/o4 || echo "h1-after boot-next failed"',
+              'echo "== h1after out"', "cat $T/o4",
+              'echo "== h1after intel"', f"cat {i} 2>/dev/null || echo '(none)'",
+              # check on the X1 reads intel_extreme, whatever radeon_hd holds
+              'echo "== which"',
+              "printf 'gpu_debug true\\ngpu_p6_boot 1\\n' > " + r]
+    for cur in ("x1f3", "x1g2", "x1h"):
+        script += [f"printf 'gpu_p6_boot {cur}\\n' > {i}",
+                   'R5_P6_MACHINE=x1 CHECK_WAIT=0 CHECK_LIVE=0 '
+                   'R5_SYSLOG=$T/none R5_CACHE=$T/cache sh "$D/check" which 2>&1 | tail -n 1']
+    # p6-measure's checks of the new lines
+    good = ["KERN: [2.10] R5 ACPI: platform _OSC: support 0x00004060, query "
+            "returned 0x00000000/0x00004060, request 0x00004060 returned "
+            "0x00000000/0x00004060, control 0x00004060",
+            "KERN: [2.11] R5 ACPI: processor PR00 (cpu 0): _OSC sent "
+            "0x00001bbf, returned 0x00000000/0x00001bbf",
+            "KERN: [2.11] R5 ACPI: processor PR01 (cpu 1): _OSC sent "
+            "0x00001bbf, returned 0x00000000/0x00001bbf",
+            "KERN: [3.20] R5 HWP enabled: cpu 0 profile 1 caps 0x0",
+            "KERN: [60.0] p6-measure: step drag",
+            "KERN: [70.0] R5 thermal: package 0x0000000088270000 (61 C), x",
+            "KERN: [2.9] R5 CPPC: cpu 0 profile 2 cap1 0xba572a10 request "
+            "0x00002aba epp 0 min 42 max 186"]
+    bad = [l.replace("0x00001bbf", "0x00000bbf") for l in good
+           if "R5 thermal" not in l]
+    for name, boot, lines in (("x1h-good", "x1h", good), ("x1h-bad", "x1h", bad),
+                              ("h1-good", "h1", good)):
+        script += [f"mkdir -p $T/m/{name}",
+                   f"printf 'gpu_p6_boot {boot}\\n' > $T/m/{name}/settings",
+                   "printf '%s\\n' " + " ".join(f"'{l}'" for l in lines)
+                   + f" > $T/m/{name}/syslog.txt",
+                   f'echo "== m {name}"',
+                   f'sh "$D/p6-measure" checks $T/m/{name} || true']
+    run = stage / "run-x1h.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+    if "failed" in out:
+        die(f"p6 x1h: boot-next failed: {out}")
+
+    def part(name: str) -> list[str]:
+        text = out.split(f"== {name}\n", 1)[1].split("\n== ", 1)[0]
+        return [l for l in text.strip().splitlines() if l]
+
+    if part("h1 radeon") != ["(none)"]:
+        die(f"p6 h1: radeon_hd stays: {part('h1 radeon')}")
+    if part("h1 intel") != x1h:
+        die(f"p6 h1: intel_extreme {part('h1 intel')}, want {x1h}")
+    for tag in ("x1h", "x1hf"):
+        if part(f"{tag} kernel") != ["syslog_time_stamps true"]:
+            die(f"p6 {tag}: kernel settings {part(f'{tag} kernel')}, "
+                "want r5_thermal_stats out")
+        if part(f"{tag} intel") != ["(none)"]:
+            die(f"p6 {tag}: intel_extreme stays: {part(f'{tag} intel')}")
+    if [l for l in part("x1h mf") if l.startswith("MF --block")]:
+        die(f"p6 x1h: a driver was blocked: {part('x1h mf')}")
+    if "froze with the ACPI processor handshake" not in "\n".join(part("x1hf out")):
+        die(f"p6 x1h: a frozen x1h is not reported: {out}")
+    if "the X1 already ran x1h" not in "\n".join(part("h1after out")):
+        die(f"p6 h1 after x1h: not reported: {part('h1after out')}")
+    if part("h1after intel") != ["(none)"]:
+        die(f"p6 h1 after x1h: intel_extreme written again: {part('h1after intel')}")
+    which = [w.split(" ")[:2] for w in part("which")]
+    if which != [["p6x1", "x1f3"], ["p6x1", "x1g2"], ["p6x1", "x1h"]]:
+        die(f"p6 x1h: check does not read the X1's start: {part('which')}")
+    m = {n: "\n".join(part(f"m {n}")) for n in ("x1h-good", "x1h-bad", "h1-good")}
+    for n, want in (("x1h-good", ["PASS ACPI platform _OSC: support 0x00004060",
+                                  "PASS ACPI: 2 processor lines, sent 00001bbf",
+                                  "PASS ACPI: HWP bit 0x1000 sent to every processor",
+                                  "PASS 1 'R5 HWP enabled:' lines",
+                                  "PASS 1 'R5 thermal: package' lines during the load"]),
+                    ("x1h-bad", ["FAIL ACPI: a processor word without the HWP bit 0x1000",
+                                 "FAIL no 'R5 thermal: package' line during the load"]),
+                    ("h1-good", ["PASS ACPI: 2 processor lines",
+                                 "PASS 1 'R5 CPPC: cpu N' lines",
+                                 "INFO CPPC: cpu 0 profile 2 cap1 0xba572a10"])):
+        for w in want:
+            if w not in m[n]:
+                die(f"p6 {n}: p6-measure has no '{w}': {m[n]}")
+    print("p6 x1h and h1 starts ok")
 
 
 def check_r3_boots(commit: str) -> None:
@@ -571,6 +1067,8 @@ def check_r3_boots(commit: str) -> None:
     stage.mkdir(parents=True, exist_ok=True)
     data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
     (stage / "boot-next").write_bytes(data)
+    p6m = blob(commit, "distro/graphics/boot/p6-measure").replace(b"\r\n", b"\n")
+    (stage / "p6-measure").write_bytes(p6m)
     script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-r3", "rm -rf $T",
               "mkdir -p $T/home $T/us/kernel/drivers $T/ss",
               "printf 'KERN: CPU 0: updated from revision 0x1 to 0x2\\n' > $T/syslog",
@@ -954,6 +1452,8 @@ def check_image(commit: str, iso: str) -> None:
         print(f"home radeon_hd {settings} (perf1 boot A)")
     elif settings == sha256(P6_HP1):
         print(f"home radeon_hd {settings} (p6 start HP 1)")
+    elif settings == sha256(P6_HP_H1):
+        print(f"home radeon_hd {settings} (p6 start HP h1)")
     elif settings != wanted:
         die(
             f"boot 1 settings are not {commit} or perf1 boot A: "

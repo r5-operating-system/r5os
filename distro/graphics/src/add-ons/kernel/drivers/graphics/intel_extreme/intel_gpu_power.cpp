@@ -106,7 +106,8 @@ struct rps_state {
 	int32		power;		// rps_power
 	uint64		timestamp_hz;
 	bool		active;		// unparked, PM interrupts on
-	bool		boost_wanted;	// a waitboost for the next work pass
+	uint32		waiters;	// live clients sleeping on GPU work (num_waiters)
+	uint32		pm_imr;		// shadow of GEN8_GT_IMR(2), under sIrqLock
 
 	bigtime_t	log_at;
 	uint32		requests;	// RPNSWREQ writes since the last line
@@ -122,9 +123,20 @@ struct rps_state {
 	// (Linux has the same limit).
 	uint32		rc6_raw;
 	uint64		rc6_units;	// since power on
+
+	// X1 stick 2 (16 Dec 2026): RC6 off for good after a corrupt power
+	// context (pctx_corrupted()), and the parks and unparks since the last
+	// line
+	bool		rc6_off;
+	uint32		parks;
+	uint32		unparks;
+	uint32		irq_sync_timeouts;
 };
 
 static rps_state sRps;
+// Serialises gpu.pm_iir and GEN8_GT_IMR(2) between gen8_interrupt_handler()
+// and thread context, as Linux's gt->irq_lock (gt/intel_rps.c)
+static spinlock sIrqLock = B_SPINLOCK_INITIALIZER;
 
 
 static void
@@ -305,17 +317,52 @@ rps_request(intel_gpu& gpu, uint32 value)
 
 
 static void
+rps_pm_imr_mask(intel_gpu& gpu, uint32 events)
+{
+	// gen6_gt_pm_mask_irq(): mask only the requested PM events, preserving
+	// the other bits (GuC) in GEN8_GT_IMR(2). Caller holds sIrqLock.
+	sRps.pm_imr |= events;
+	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), sRps.pm_imr);
+}
+
+
+static void
+rps_pm_imr_unmask(intel_gpu& gpu, uint32 events)
+{
+	// gen6_gt_pm_unmask_irq(): unmask only the requested PM events.
+	// Caller holds sIrqLock.
+	sRps.pm_imr &= ~events;
+	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), sRps.pm_imr);
+}
+
+
+static void
 rps_interrupts_off(intel_gpu& gpu)
 {
-	// rps_disable_interrupts(): PMINTRMSK all masked, the events masked
-	// and disabled in bank 2, then the IIR cleared
+	// rps_disable_interrupts() (gt/intel_rps.c): mask PMINTRMSK and bank 2
+	// IMR/IER, then intel_synchronize_irq(), then clear IIR and pm_iir
+	// (no separate workqueue to cancel_work_sync: power_work runs under
+	// sGpuLock).
 	intel_gpu_write(gpu, INTEL_GEN6_PMINTRMSK,
 		~0u & ~INTEL_GEN8_PMINTR_DISABLE_REDIRECT_TO_GUC);
-	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~0u);
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sIrqLock);
+	rps_pm_imr_mask(gpu, kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IER(2), 0);
+	intel_gpu_read(gpu, INTEL_GEN8_GT_IMR(2));
+	release_spinlock(&sIrqLock);
+	restore_interrupts(state);
+
+	intel_gpu_power_sync_irq(gpu, "rps off");
+
+	state = disable_interrupts();
+	acquire_spinlock(&sIrqLock);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_read(gpu, INTEL_GEN8_GT_IIR(2));
+	atomic_set(&gpu.pm_iir, 0);
+	release_spinlock(&sIrqLock);
+	restore_interrupts(state);
 }
 
 
@@ -324,12 +371,50 @@ rps_interrupts_on(intel_gpu& gpu)
 {
 	// rps_enable_interrupts(): IIR cleared, then enabled and unmasked
 	// (gen6_gt_pm_reset_iir(), gen6_gt_pm_enable_irq()), then PMINTRMSK
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sIrqLock);
+	atomic_set(&gpu.pm_iir, 0);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IER(2), kRpsEvents);
-	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~kRpsEvents);
+	rps_pm_imr_unmask(gpu, kRpsEvents);
 	intel_gpu_read(gpu, INTEL_GEN8_GT_IMR(2));
+	release_spinlock(&sIrqLock);
+	restore_interrupts(state);
 	intel_gpu_write(gpu, INTEL_GEN6_PMINTRMSK, rps_pm_mask(sRps.last));
+}
+
+
+void
+intel_gpu_power_sync_irq(intel_gpu& gpu, const char* where)
+{
+	for (int32 i = 0; i < 1000 && atomic_get(&gpu.irq_busy) != 0; i++)
+		spin(1);
+	if (atomic_get(&gpu.irq_busy) != 0) {
+		sRps.irq_sync_timeouts++;
+		INTEL_KERNEL_LOG("power: %s irq sync timed out (irq_busy %" B_PRId32
+			")\n", where, atomic_get(&gpu.irq_busy));
+	}
+}
+
+
+// X1 stick 2 (16 Dec 2026): Linux checks the RC6 power context at RC6
+// enable and at every park on a GPU with NEEDS_RC6_CTX_CORRUPTION_WA
+// (graphics version 9, gt/intel_rc6.c pctx_corrupted(), CVE-2019-0154);
+// GEN8_RC6_CTX_INFO 0 means the context is corrupt, and RC6 goes off until
+// the next start ("RC6 context corruption, disabling runtime power
+// management"). R5 parked into RC6 without the check.
+static bool
+rc6_context_ok(intel_gpu& gpu, const char* where)
+{
+	if (sRps.rc6_off)
+		return false;
+	if (intel_gpu_read(gpu, INTEL_GEN8_RC6_CTX_INFO) != 0)
+		return true;
+	sRps.rc6_off = true;
+	intel_gpu_write(gpu, INTEL_GEN6_RC_CONTROL, 0);
+	INTEL_KERNEL_LOG("power: RC6 context corruption (%s), RC6 off\n", where);
+	return false;
 }
 
 
@@ -342,6 +427,7 @@ intel_gpu_power_start(intel_gpu& gpu, uint64 timestampHz)
 	memset(&sRps, 0, sizeof(sRps));
 	sRps.timestamp_hz = timestampHz;
 	sRps.last = ~0u;
+	sRps.pm_imr = ~0u;
 	sRps.power = RPS_POWER_UNKNOWN;
 	if (timestampHz == 0) {
 		INTEL_KERNEL_LOG("power: no CS timestamp frequency, off\n");
@@ -443,6 +529,12 @@ intel_gpu_power_start(intel_gpu& gpu, uint64 timestampHz)
 	intel_gpu_write(gpu, INTEL_GEN9_PG_ENABLE,
 		INTEL_GEN9_RENDER_PG_ENABLE | INTEL_GEN9_MEDIA_PG_ENABLE);
 
+	// intel_rc6_enable(): the power context check (0x0fc004c3 on the X1,
+	// trace 133.548380)
+	uint32 contextInfo = intel_gpu_read(gpu, INTEL_GEN8_RC6_CTX_INFO);
+	rc6_context_ok(gpu, "enable");
+
+	INTEL_KERNEL_LOG("power: RC6_CTX_INFO 0x%08" B_PRIx32 "\n", contextInfo);
 	INTEL_KERNEL_LOG("power: RP0 %" B_PRIu32 " MHz, RP1 %" B_PRIu32
 		" MHz, RPn %" B_PRIu32 " MHz, efficient %" B_PRIu32 " MHz, "
 		"frequency table %" B_PRIu32 " entries%s, EI up %" B_PRIu32 "\n",
@@ -454,6 +546,7 @@ intel_gpu_power_start(intel_gpu& gpu, uint64 timestampHz)
 	gpu.pm_iir = 0;
 	sRps.rc6_raw = intel_gpu_read(gpu, INTEL_GEN6_GT_GFX_RC6);
 	sRps.rc6_units = 0;
+	sRps.rc6_off = contextInfo == 0;
 	gpu.power_on = true;
 	intel_gpu_power_unpark(gpu);
 	INTEL_KERNEL_LOG("power: on\n");
@@ -473,6 +566,7 @@ intel_gpu_power_unpark(intel_gpu& gpu)
 	rc6_update(gpu);
 	intel_gpu_write(gpu, INTEL_GEN6_RC_CONTROL, kRc6Busy);
 	sRps.active = true;
+	sRps.unparks++;
 	uint32 value = sRps.cur;
 	if (value < sRps.min)
 		value = sRps.min;
@@ -492,6 +586,7 @@ intel_gpu_power_park(intel_gpu& gpu)
 	// __gt_park(): intel_rps_park(), then intel_rc6_park()
 	rc6_update(gpu);
 	sRps.active = false;
+	sRps.parks++;
 	rps_interrupts_off(gpu);
 	if (sRps.last > sRps.idle) {
 		// the idle frequency, thresholds unchanged
@@ -508,6 +603,9 @@ intel_gpu_power_park(intel_gpu& gpu)
 			sRps.adj = 0;
 		}
 	}
+	// intel_rc6_park(): RC6 only with a sound power context
+	if (!rc6_context_ok(gpu, "park"))
+		return;
 	intel_gpu_write(gpu, INTEL_GEN6_RC_CONTROL, kRc6Park);
 	intel_gpu_write(gpu, INTEL_GEN6_RC_STATE, kRc6ParkTarget);
 }
@@ -519,13 +617,16 @@ intel_gpu_power_park(intel_gpu& gpu)
 void
 intel_gpu_power_interrupt(intel_gpu& gpu, uint32 iir)
 {
-	// gen6_rps_irq_handler(): keep the events, mask them until the work
-	// ran (bank 2 IMR needs no forcewake)
+	// gen6_rps_irq_handler(): keep the events, mask only those PM events
+	// until the work ran (bank 2 IMR needs no forcewake); serialised with
+	// thread context by sIrqLock (interrupts are already disabled in ISR)
 	uint32 events = iir & kRpsEvents;
 	if (events == 0)
 		return;
+	acquire_spinlock(&sIrqLock);
 	atomic_or(&gpu.pm_iir, (int32)events);
-	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~0u);
+	rps_pm_imr_mask(gpu, events);
+	release_spinlock(&sIrqLock);
 	intel_gpu_kernel_interrupt();
 }
 
@@ -535,41 +636,53 @@ intel_gpu_power_work(intel_gpu& gpu)
 {
 	if (!gpu.power_on || !sRps.active)
 		return;
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sIrqLock);
 	uint32 iir = (uint32)atomic_get_and_set(&gpu.pm_iir, 0);
-	if ((iir & kRpsEvents) != 0) {
-		// rps_work(), without the client boost
+	release_spinlock(&sIrqLock);
+	restore_interrupts(state);
+
+	// rps_work(): client_boost stays true while any client is waiting
+	// (sRps.waiters > 0), so DOWN is blocked across passes while a waiter
+	// sleeps, preventing max / max-1 oscillation.
+	bool boost = sRps.waiters > 0;
+
+	if ((iir & kRpsEvents) != 0 || (boost && sRps.cur < sRps.max)) {
 		int32 adj = sRps.adj;
 		int32 value = (int32)sRps.cur;
-		if ((iir & INTEL_GEN6_PM_RP_UP_THRESHOLD) != 0) {
+		if (boost && sRps.cur < sRps.max) {
+			value = (int32)sRps.max;
+			adj = 0;
+		} else if ((iir & INTEL_GEN6_PM_RP_UP_THRESHOLD) != 0) {
 			adj = adj > 0 ? adj * 2 : 1;
 			if (sRps.cur >= sRps.max)
 				adj = 0;
+			value += adj;
 			sRps.ups++;
+		} else if (boost) {
+			adj = 0;
 		} else if ((iir & INTEL_GEN6_PM_RP_DOWN_THRESHOLD) != 0) {
 			adj = adj < 0 ? adj * 2 : -1;
 			if (sRps.cur <= sRps.min)
 				adj = 0;
+			value += adj;
 			sRps.downs++;
 		} else
 			adj = 0;
-		value += adj;
 		if (value < (int32)sRps.min)
 			value = (int32)sRps.min;
 		if (value > (int32)sRps.max)
 			value = (int32)sRps.max;
 		rps_request(gpu, (uint32)value);
 		sRps.adj = adj;
-		// the events were masked by the interrupt handler
-		intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~kRpsEvents);
-	}
-
-	if (sRps.boost_wanted) {
-		// rps_work() with client_boost: straight to the boost frequency
-		// (rps->boost_freq = max_freq), adj 0
-		sRps.boost_wanted = false;
-		if (sRps.cur < sRps.max) {
-			rps_request(gpu, sRps.max);
-			sRps.adj = 0;
+		if ((iir & kRpsEvents) != 0) {
+			// the events were masked by the interrupt handler
+			state = disable_interrupts();
+			acquire_spinlock(&sIrqLock);
+			if (gpu.power_on && sRps.active)
+				rps_pm_imr_unmask(gpu, kRpsEvents);
+			release_spinlock(&sIrqLock);
+			restore_interrupts(state);
 		}
 	}
 
@@ -585,13 +698,24 @@ intel_gpu_power_work(intel_gpu& gpu)
 	INTEL_KERNEL_LOG("power: request %" B_PRIu32 " MHz, actual %" B_PRIu32
 		" MHz, %" B_PRIu32 " up and %" B_PRIu32 " down events, %" B_PRIu32
 		" boosts, %" B_PRIu32 " requests, RC6 %" B_PRIu64
-		" ms since power on\n", mhz(sRps.cur), mhz(actual), sRps.ups,
-		sRps.downs, sRps.boosts, sRps.requests,
-		sRps.rc6_units * kRc6UnitNs / 1000000);
+		" ms since power on%s, %" B_PRIu32 " parks, %" B_PRIu32
+		" unparks, waiters %" B_PRIu32 ", kswitch %" B_PRIu32 ", rtcr %"
+		B_PRIu32 ", fw_to %" B_PRIu32 ", irq_to %" B_PRIu32 "\n",
+		mhz(sRps.cur), mhz(actual), sRps.ups, sRps.downs, sRps.boosts,
+		sRps.requests, sRps.rc6_units * kRc6UnitNs / 1000000,
+		sRps.rc6_off ? " (RC6 off)" : "", sRps.parks, sRps.unparks,
+		sRps.waiters, gpu.diag_kswitch, gpu.diag_rtcr,
+		gpu.diag_fw_timeouts, sRps.irq_sync_timeouts);
+	sRps.parks = 0;
+	sRps.unparks = 0;
 	sRps.ups = 0;
 	sRps.boosts = 0;
 	sRps.downs = 0;
 	sRps.requests = 0;
+	gpu.diag_kswitch = 0;
+	gpu.diag_rtcr = 0;
+	gpu.diag_fw_timeouts = 0;
+	sRps.irq_sync_timeouts = 0;
 }
 
 
@@ -606,16 +730,28 @@ intel_gpu_power_park_delay()
 }
 
 
-void
-intel_gpu_power_boost(intel_gpu& gpu)
+bool
+intel_gpu_power_boost(intel_gpu& gpu, bool hasWork)
 {
-	// intel_rps_boost(): once per wait, only while active, and only when
-	// below the boost frequency; rps_work() then sets it
-	if (!gpu.power_on || !sRps.active || sRps.cur >= sRps.max)
-		return;
-	sRps.boosts++;
-	sRps.boost_wanted = true;
-	intel_gpu_power_work(gpu);
+	// intel_rps_boost(): count only a wait on submitted, unfinished work
+	// while unparked; kick rps_work() only when below max frequency.
+	if (!gpu.power_on || !sRps.active || !hasWork)
+		return false;
+	sRps.waiters++;
+	if (sRps.cur < sRps.max) {
+		sRps.boosts++;
+		intel_gpu_power_work(gpu);
+	}
+	return true;
+}
+
+
+void
+intel_gpu_power_boost_end(intel_gpu& /*gpu*/)
+{
+	// intel_rps_dec_waiters()
+	if (sRps.waiters > 0)
+		sRps.waiters--;
 }
 
 
