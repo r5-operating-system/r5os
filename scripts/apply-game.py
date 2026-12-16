@@ -118,11 +118,16 @@ def main() -> int:
         "GameControllerView.cpp", "Jamfile", "libr5game.rdef",
         "GameControllerReports.cpp", "GameControllerReports.h",
         "GameControllerMotionView.cpp", "GameControllerFeel.cpp",
-        "GameControllerFeel.h")],
+        "GameControllerFeel.h",
+        # The pieces a game needs (namespace BGameKit, 15 Dec 2026).
+        "HighScoreList.cpp", "HighScoreView.cpp", "PartyEffect.cpp",
+        "PixelFont.cpp", "RumblePlayer.cpp")],
         "libr5game")
     install_all([(GAME / "lib" / name, HAIKU / "headers/os/device" / name)
         for name in ("GameController.h", "GameControllerView.h",
-            "GameControllerMotionView.h")],
+            "GameControllerMotionView.h", "HighScoreList.h",
+            "HighScoreView.h", "PartyEffect.h", "PixelFont.h",
+            "RumblePlayer.h")],
         "libr5game header")
     insert_once(HAIKU / "src/preferences/Jamfile",
         "SubInclude HAIKU_TOP src preferences r5ui ;\n",
