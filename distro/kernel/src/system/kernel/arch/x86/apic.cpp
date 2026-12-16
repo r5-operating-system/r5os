@@ -43,6 +43,16 @@ static const uint64 kMiscEnableTM1 = 1ULL << 3;
 // bits 10:8 of an LVT entry, the delivery mode
 static const uint32 kLVTDeliveryModeMask = 0x700;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// A WRMSR to the x2APIC registers is not serializing on Intel: the ICR
+// write can pass earlier stores, so the target CPU may take the
+// interrupt before the message it is about is visible. Linux puts
+// "mfence; lfence" before it (weak_wrmsr_fence(), on CPUs with
+// X86_FEATURE_APIC_MSRS_FENCE: not on AMD and Hygon).
+static bool sX2APICFence = false;
+// SPDX-SnippetEnd
 
 
 bool
@@ -256,6 +266,12 @@ apic_set_interrupt_command(uint32 destination, uint32 mode)
 		uint64 command = 0;
 		command |= (uint64)destination << 32;
 		command |= mode;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (sX2APICFence)
+			asm volatile("mfence; lfence" : : : "memory");
+		// SPDX-SnippetEnd
 		x86_write_msr(IA32_MSR_APIC_INTR_COMMAND, command);
 	} else {
 		uint32 command2 = 0;
@@ -394,6 +410,12 @@ apic_init(kernel_args *args)
 			TRACE("x2apic disabled per safemode setting\n");
 		} else {
 			sX2APIC = true;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint8 vendor = gCPU[0].arch.vendor;
+			sX2APICFence = vendor != VENDOR_AMD && vendor != VENDOR_HYGON;
+			// SPDX-SnippetEnd
 			return B_OK;
 		}
 	}
