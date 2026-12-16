@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- Sudoku redesign sketch for R5 (issue 5602). A browser sketch; the real game is Haiku's Sudoku with R5 changes. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sudoku for R5 - sketch</title>
+<meta name="claude:search" content="A playable sketch of a redesigned Sudoku for R5 Operating System: a glass 9 by 9 board, a number bar under it, pencil notes, hints, a timer and a pixel-art high score list with name entry. Light and dark, R5 and R5 Modern window looks.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#b8d2f2,#0f1a2c);--win:light-dark(rgba(246,249,253,.66),rgba(26,31,40,.78));--ink:light-dark(#1c2430,#e8edf5);--board:light-dark(rgba(40,70,120,.14),rgba(0,0,0,.3));--cell:light-dark(rgba(255,255,255,.3),rgba(255,255,255,.05));--btn:light-dark(rgba(255,255,255,.75),rgba(255,255,255,.09))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.4 Manrope,"Noto Sans",sans-serif;overflow-x:clip;display:flex;justify-content:center;align-items:flex-start;padding:24px 10px;
+background:radial-gradient(ellipse 900px 320px at 20% 108%,#4f86c9 0 60%,transparent 61%),radial-gradient(ellipse 1100px 380px at 85% 112%,#6b9fdc 0 60%,transparent 61%),linear-gradient(light-dark(#dce9fa,#1b2c48),var(--bg));touch-action:none}
+.win{width:100%}
+.tab{display:inline-flex;align-items:center;gap:8px;height:26px;padding:0 14px 0 8px;background:#ffd633;border:1px solid #b8960f;border-bottom:0;border-radius:4px 4px 0 0;font-size:13px;font-weight:600;color:#1d1d1d}
+.tab i{width:12px;height:12px;border:1px solid #8a700b;border-radius:2px;background:linear-gradient(#fff3b0,#f2c516)}
+.body{background:var(--win);backdrop-filter:blur(18px) saturate(140%);border:1px solid rgba(80,100,130,.5);border-radius:0 8px 8px 8px;padding:14px;box-shadow:0 18px 40px rgba(20,40,80,.35)}
+.top{display:flex;justify-content:flex-end;margin-bottom:10px}
+.bar{display:flex;justify-content:center;gap:10px;margin-top:10px}
+h1{font-size:26px;line-height:1.05;margin:0 auto 0 0;font-weight:800}
+.card{min-width:76px;padding:4px 10px;border-radius:8px;text-align:center;background:var(--btn);border:1px solid rgba(120,140,170,.3)}
+.card small{display:block;font-size:10px;font-weight:700;opacity:.6}.card b{font-size:18px}
+.score{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.score b{font-size:30px;font-weight:800;letter-spacing:-1px;line-height:1}
+.best{display:inline-flex;align-items:center;gap:4px;font-size:15px;font-weight:700;opacity:.75}
+button.g{width:36px;height:36px;min-height:0;padding:0;display:inline-grid;place-items:center;background:transparent;border-color:transparent}
+button.g:hover{background:var(--btn);border-color:rgba(110,130,160,.35)}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+button{font:600 13px inherit;font-family:inherit;min-height:36px;padding:0 12px;border-radius:6px;border:1px solid rgba(110,130,160,.45);background:var(--btn);color:var(--ink);cursor:pointer}
+button.accent{background:#3296ff;border-color:#1f7be0;color:#fff}
+button:focus-visible{outline:2px solid #3296ff;outline-offset:2px}
+
+/* The board, the cells and the tiles are Doubles' own (docs/design/DOUBLES.md): same board glass, gap, radius, tile glass, edge and shadow. */
+#board{position:relative;aspect-ratio:1;border-radius:8px;background:var(--board);padding:8px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.box{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+.c{position:relative;border-radius:5px;background:var(--cell);display:grid;place-items:center;font-weight:800;letter-spacing:-.5px;font-size:clamp(16px,5.2vw,26px);cursor:pointer;aspect-ratio:1;transition:background .12s,box-shadow .12s;border:1px solid transparent}
+.c.given,.c.mine,.c.err{border-color:rgba(255,255,255,.35);box-shadow:0 1px 2px rgba(15,23,42,.18),inset 0 1px 0 rgba(255,255,255,.45)}
+.c.given{background:rgba(220,235,255,.85);color:#334155}
+.c.mine{background:rgba(56,152,255,.92);color:#fff}
+.c.err{background:rgba(229,72,77,.9);color:#fff}
+:root[data-theme=dark] .c.given{background:rgba(203,213,225,.22);color:#e2e8f0}
+.c.zone:not(.given):not(.mine):not(.err){background:light-dark(rgba(255,255,255,.55),rgba(255,255,255,.12))}
+.c.same{box-shadow:0 0 0 2px #ffd633,0 0 12px rgba(255,214,51,.7)}
+.c.sel{box-shadow:0 0 0 2px #0084ff,0 1px 2px rgba(15,23,42,.18)}
+.c.shake{animation:shake .32s}
+@keyframes shake{20%{transform:translateX(-4px)}40%{transform:translateX(4px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
+.c.pop{animation:pop .2s ease-out}
+@keyframes pop{50%{transform:scale(1.08)}}
+.notes{position:absolute;inset:2px;display:grid;grid-template-columns:repeat(3,1fr);font-size:clamp(7px,1.9vw,10px);font-weight:600;opacity:.7;place-items:center}
+.streak{position:absolute;pointer-events:none;border-radius:6px;z-index:5;background:linear-gradient(var(--d),transparent 0%,rgba(255,255,255,.6) 50%,transparent 100%) no-repeat;background-size:40% 100%;animation:sweep .42s ease-out forwards}
+.streak.v{background-size:100% 40%}
+@keyframes sweep{from{background-position:var(--a)}to{background-position:var(--b)}}
+.nums{display:grid;grid-template-columns:repeat(9,1fr);gap:5px;margin-top:10px}
+.nums button{padding:0;min-height:44px;font-size:20px;font-weight:800;border-radius:6px;background:rgba(184,216,255,.88);color:#334155;border:1px solid rgba(255,255,255,.35);box-shadow:0 1px 2px rgba(15,23,42,.18),inset 0 1px 0 rgba(255,255,255,.45);position:relative}
+:root[data-theme=dark] .nums button{background:rgba(148,163,184,.32);color:#f1f5f9}
+.nums button small{position:absolute;right:3px;bottom:1px;font-size:9px;font-weight:700;opacity:.5}
+.nums button:disabled{opacity:.3}
+button.g.on{background:#3296ff;color:#fff}
+#hsc{position:absolute;inset:0;width:100%;height:100%;z-index:30;display:none;image-rendering:pixelated}
+#nm{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0}
+#board.hs{background:transparent}#board.hs .box{opacity:0}
+.box{transition:opacity .18s}
+/* R5 Modern (docs/design/R5-MODERN-DECORATOR.md): round yellow tab, round window, rounder controls */
+.modern .tab{height:32px;min-width:250px;padding:0 10px;justify-content:space-between;border:0;border-radius:18px 18px 0 0;background:linear-gradient(#ffe066,#ffd633);margin-bottom:-14px;padding-bottom:14px;box-sizing:content-box}
+.modern .tab i{order:2;width:12px;height:12px;border:1px solid rgba(138,112,11,.35);border-radius:0;background:rgba(255,255,255,.55);box-shadow:-4px -4px 0 -1px rgba(255,255,255,.55)}
+.modern .body{position:relative;border-radius:18px;border:1px solid rgba(255,255,255,.75);padding:18px}
+:root[data-theme=dark] .modern .body{border-color:rgba(255,255,255,.14)}
+.modern button{border-radius:7px}.modern .card{border-radius:8px}
+.modern #board{border-radius:10px}
+.pick{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:0 0 14px}
+.seg{display:inline-flex;border:1px solid rgba(110,130,160,.45);border-radius:8px;overflow:hidden;background:var(--btn)}
+.seg button{border:0;border-radius:0;background:transparent;min-height:34px}
+.seg button[aria-pressed=true]{background:#3296ff;color:#fff}
+
+</style>
+</head>
+<body>
+<div style="width:min(100%,500px)">
+<div class="pick">
+	<button id="almost">Almost solved</button>
+	<span class="seg" id="look"><button data-v="r5">R5</button><button data-v="modern">R5 Modern</button></span>
+	<span class="seg" id="mode"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+</div>
+<div class="win modern" id="win">
+	<div class="tab"><i></i>Sudoku</div>
+	<div class="body">
+		<div class="top"><div class="score"><b id="time">0:00</b><span class="best" title="Best time, Easy"><svg viewBox="0 0 24 24" width="15" height="15" fill="#ffb800"><path d="M3 18 2 7l5.5 4L12 4l4.5 7L22 7l-1 11z"/></svg><span id="best">3:05</span></span></div></div>
+		<div id="board"><canvas id="hsc"></canvas><input id="nm" maxlength="10" autocomplete="off" aria-label="Your name"></div>
+		<div class="nums" id="nums"></div>
+		<div class="bar">
+			<button class="g" id="undo" title="Undo (Alt+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+			<button class="g" id="pen" title="Notes (N)" aria-label="Notes"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg></button>
+			<button class="g" id="hint" title="Hint (H)" aria-label="Hint"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button>
+			<button class="g" id="new" title="New game (Alt+N): Easy, Advanced, Hard, Blank" aria-label="New game"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
+			<button class="g" id="hs" title="Best times (Alt+H)" aria-label="Best times"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 21h8"/></svg></button>
+			<button class="g" id="more" title="More: redo, snapshots, export, check, solve, About" aria-label="More"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg></button>
+		</div>
+	</div>
+</div>
+</div>
+<script>
+{
+const P = "530070000600195000098000060800060003400803001700020006060000280000419005000080079";
+const S = "534678912672195348198342567859761423426853791713924856961537284287419635345286179";
+let val, notes, sel = -1, pen = false, hist = [], t0 = Date.now(), done = false, hinted = false;
+const board = document.getElementById("board"), cells = [];
+for (let b = 0; b < 9; b++) { const box = document.createElement("div"); box.className = "box"; board.append(box);
+	for (let k = 0; k < 9; k++) { const r = (b / 3 | 0) * 3 + (k / 3 | 0), c = (b % 3) * 3 + k % 3, i = r * 9 + c, e = document.createElement("div"); e.className = "c"; e.onclick = () => { sel = i; draw(); }; box.append(e); cells[i] = e; } }
+const nums = document.getElementById("nums");
+for (let n = 1; n <= 9; n++) { const b = document.createElement("button"); b.innerHTML = n + "<small></small>"; b.onclick = () => put(n); nums.append(b); }
+function reset(p) { val = [...p].map(Number); notes = Array.from({ length: 81 }, () => new Set()); hist = []; sel = -1; done = false; hinted = false; t0 = Date.now(); draw(); }
+const given = i => P[i] != "0";
+const peers = i => { const r = i / 9 | 0, c = i % 9, br = r - r % 3, bc = c - c % 3; return [...Array(81).keys()].filter(j => (j / 9 | 0) == r || j % 9 == c || ((j / 9 | 0) - (j / 9 | 0) % 3 == br && (j % 9) - (j % 9) % 3 == bc)); };
+function draw() {
+	const z = sel >= 0 ? new Set(peers(sel)) : new Set(), sv = sel >= 0 ? val[sel] : 0;
+	cells.forEach((e, i) => {
+		e.className = "c" + (given(i) ? " given" : val[i] ? " mine" : "") + (z.has(i) ? " zone" : "") + (sv && val[i] == sv ? " same" : "") + (i == sel ? " sel" : "") + (val[i] && !given(i) && val[i] != +S[i] ? " err" : "");
+		if (val[i]) e.textContent = val[i];
+		else { e.innerHTML = notes[i].size ? '<div class="notes">' + [1,2,3,4,5,6,7,8,9].map(n => `<span>${notes[i].has(n) ? n : ""}</span>`).join("") + "</div>" : ""; }
+	});
+	[...nums.children].forEach((b, k) => { const left = 9 - val.filter(v => v == k + 1).length; b.disabled = left <= 0; b.querySelector("small").textContent = left > 0 ? left : ""; });
+	document.getElementById("pen").classList.toggle("on", pen);
+}
+function put(n) {
+	if (sel < 0 || given(sel) || done) return;
+	hist.push({ v: [...val], n: notes.map(s => new Set(s)) });
+	if (pen) { notes[sel].has(n) ? notes[sel].delete(n) : notes[sel].add(n); draw(); return; }
+	val[sel] = val[sel] == n ? 0 : n;
+	if (val[sel]) peers(sel).forEach(j => notes[j].delete(n));
+	draw();
+	if (val[sel] && val[sel] != +S[sel]) { const e = cells[sel]; e.classList.remove("shake"); void e.offsetWidth; e.classList.add("shake"); return; }
+	if (val[sel]) { const e = cells[sel]; e.classList.remove("pop"); void e.offsetWidth; e.classList.add("pop"); checkLines(sel); }
+	if (val.every((v, i) => v == +S[i])) solved();
+}
+function streakOver(i0, i1, dir) {
+	const br = board.getBoundingClientRect(), a = cells[i0].getBoundingClientRect(), b = cells[i1].getBoundingClientRect(), s = document.createElement("div"), h = dir == "h";
+	s.className = "streak" + (h ? "" : " v");
+	Object.assign(s.style, { left: a.left - br.left + "px", top: a.top - br.top + "px", width: b.right - a.left + "px", height: b.bottom - a.top + "px" });
+	s.style.setProperty("--d", h ? "90deg" : "180deg"); s.style.setProperty("--a", h ? "-60% 0" : "0 -60%"); s.style.setProperty("--b", h ? "160% 0" : "0 160%");
+	board.append(s); setTimeout(() => s.remove(), 460);
+}
+function checkLines(i) {
+	const r = i / 9 | 0, c = i % 9, ok = js => js.every(j => val[j] == +S[j]);
+	const row = [...Array(9)].map((_, k) => r * 9 + k), col = [...Array(9)].map((_, k) => k * 9 + c);
+	const br = r - r % 3, bc = c - c % 3, box = [...Array(9)].map((_, k) => (br + (k / 3 | 0)) * 9 + bc + k % 3);
+	if (ok(row)) streakOver(row[0], row[8], "h");
+	if (ok(col)) streakOver(col[0], col[8], "v");
+	if (ok(box)) streakOver(box[0], box[8], "h");
+}
+const fmt = s => (s / 60 | 0) + ":" + String(s % 60).padStart(2, "0");
+setInterval(() => { if (!done) document.getElementById("time").textContent = fmt((Date.now() - t0) / 1000 | 0); }, 250);
+document.getElementById("undo").onclick = () => { const h = hist.pop(); if (!h) return; val = h.v; notes = h.n; draw(); };
+document.getElementById("pen").onclick = () => { pen = !pen; draw(); };
+document.getElementById("hint").onclick = () => { const e = [...Array(81).keys()].filter(i => val[i] != +S[i]); if (!e.length) return; const i = sel >= 0 && val[sel] != +S[sel] ? sel : e[0]; hinted = true; sel = i; const p = pen; pen = false; put(+S[i]); pen = p; };
+document.getElementById("new").onclick = () => reset(P);
+document.getElementById("almost").onclick = () => { reset(P); val = [...S].map(Number); [40, 41].forEach(i => val[i] = 0); sel = 40; draw(); };
+addEventListener("keydown", e => {
+	if (hsOpen) return;
+	if (e.key >= "1" && e.key <= "9") { put(+e.key); return; }
+	if (e.key == "Backspace" || e.key == "Delete" || e.key == "0") { if (sel >= 0 && !given(sel)) { hist.push({ v: [...val], n: notes.map(s => new Set(s)) }); val[sel] = 0; draw(); } return; }
+	if (e.key == "n") { pen = !pen; draw(); return; }
+	const m = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -9, ArrowDown: 9 }[e.key];
+	if (m) { e.preventDefault(); sel = sel < 0 ? 0 : Math.min(80, Math.max(0, sel + m)); draw(); }
+});
+const PF = {
+"A":[".###.","#...#","#...#","#####","#...#","#...#","#...#"],
+"B":["####.","#...#","#...#","####.","#...#","#...#","####."],
+"C":[".###.","#...#","#....","#....","#....","#...#",".###."],
+"D":["####.","#...#","#...#","#...#","#...#","#...#","####."],
+"E":["#####","#....","#....","####.","#....","#....","#####"],
+"G":[".###.","#...#","#....","#.###","#...#","#...#",".###."],
+"H":["#...#","#...#","#...#","#####","#...#","#...#","#...#"],
+"I":[".###.","..#..","..#..","..#..","..#..","..#..",".###."],
+"J":["..###","...#.","...#.","...#.","#..#.","#..#.",".##.."],
+"K":["#...#","#..#.","#.#..","##...","#.#..","#..#.","#...#"],
+"L":["#....","#....","#....","#....","#....","#....","#####"],
+"M":["#...#","##.##","#.#.#","#.#.#","#...#","#...#","#...#"],
+"N":["#...#","##..#","#.#.#","#..##","#...#","#...#","#...#"],
+"O":[".###.","#...#","#...#","#...#","#...#","#...#",".###."],
+"P":["####.","#...#","#...#","####.","#....","#....","#...."],
+"R":["####.","#...#","#...#","####.","#.#..","#..#.","#...#"],
+"S":[".####","#....","#....",".###.","....#","....#","####."],
+"T":["#####","..#..","..#..","..#..","..#..","..#..","..#.."],
+"U":["#...#","#...#","#...#","#...#","#...#","#...#",".###."],
+"W":["#...#","#...#","#...#","#.#.#","#.#.#","#.#.#",".#.#."],
+"X":["#...#","#...#",".#.#.","..#..",".#.#.","#...#","#...#"],
+"Y":["#...#","#...#",".#.#.","..#..","..#..","..#..","..#.."],
+"0":[".###.","#...#","#..##","#.#.#","##..#","#...#",".###."],
+"1":["..#..",".##..","..#..","..#..","..#..","..#..",".###."],
+"2":[".###.","#...#","....#","...#.","..#..",".#...","#####"],
+"3":["####.","....#","....#",".###.","....#","....#","####."],
+"4":["...#.","..##.",".#.#.","#..#.","#####","...#.","...#."],
+"5":["#####","#....","####.","....#","....#","#...#",".###."],
+"6":[".###.","#....","#....","####.","#...#","#...#",".###."],
+"7":["#####","....#","...#.","..#..",".#...",".#...",".#..."],
+"8":[".###.","#...#","#...#",".###.","#...#","#...#",".###."],
+"9":[".###.","#...#","#...#",".####","....#","....#",".###."],
+".":[".....",".....",".....",".....",".....",".##..",".##.."],
+"x":[".....",".....","#...#",".#.#.","..#..",".#.#.","#...#"],
+"=":[".....",".....","#####",".....","#####",".....","....."],
+"_":[".....",".....",".....",".....",".....",".....","#####"],
+"?":[".###.","#...#","....#","...#.","..#..",".....","..#.."],
+"!":["..#..","..#..","..#..","..#..","..#..",".....","..#.."],
+" ":[".....",".....",".....",".....",".....",".....","....."],
+"F":["#####","#....","#....","####.","#....","#....","#...."],"Q":[".###.","#...#","#...#","#...#","#.#.#","#..#.",".##.#"],"V":["#...#","#...#","#...#","#...#","#...#",".#.#.","..#.."],"Z":["#####","....#","...#.","..#..",".#...","#....","#####"],"-":[".....",".....",".....",".###.",".....",".....","....."],"+":[".....","..#..","..#..","#####","..#..","..#..","....."]};
+let hsOpen = false, entry = null;
+let list = [["ANNA", 185, "EASY"], ["BOB", 212, "EASY"], ["R5 USER", 247, "EASY"], ["MARIT", 301, "EASY"], ["JOOST", 344, "EASY"], ["SAM", 402, "EASY"], ["ANNA", 455, "EASY"], ["BOB", 520, "EASY"], ["SAM", 611, "EASY"], ["R5 USER", 733, "EASY"]];
+function drawHS() {
+	const c = document.getElementById("hsc"), r = board.getBoundingClientRect(), W = Math.round(r.width), H = Math.round(r.height);
+	c.width = W; c.height = H; const g = c.getContext("2d"), dark = document.documentElement.dataset.theme == "dark";
+	const gold = dark ? "#ffb800" : "#d98e00", ink = dark ? "#e2e8f0" : "#1e293b", blue = dark ? "#3898ff" : "#0084ff", sh = dark ? "rgba(0,0,0,.45)" : "rgba(255,255,255,.9)";
+	const put = (str, px, x, y, col) => { for (const ch of str) { const f = PF[ch] || PF["?"]; for (let rr = 0; rr < 7; rr++) for (let k = 0; k < 5; k++) if (f[rr][k] == "#") { g.fillStyle = sh; g.fillRect(x + k * px + 1, y + rr * px + 1, px, px); g.fillStyle = col; g.fillRect(x + k * px, y + rr * px, px, px); } x += 6 * px; } };
+	const wd = (s, px) => s.length * 6 * px - px, u = Math.max(2, Math.floor(W / 150)), big = u + 1, sm = u - 1 || 1, title = "BEST TIMES EASY";
+	let y = Math.round(H * .06);
+	put(title, big, Math.round((W - wd(title, big)) / 2), y, dark ? "#ffb800" : "#0f172a"); y += 7 * big + Math.round(H * .05);
+	const L = Math.round(W * .06), R = W - L;
+	put("NO. NAME", sm, L, y, blue); put("TIME", sm, R - wd("TIME", sm), y, blue); y += 7 * sm + Math.round(H * .03);
+	const rowH = Math.round((H * .72) / 10);
+	list.forEach((row, i) => {
+		const mine = entry && entry.row == i, col = mine ? gold : ink;
+		if (mine) { g.fillStyle = "rgba(255,184,0,.18)"; g.fillRect(L - 6, y - 4, R - L + 12, 7 * u + 8); }
+		put(String(i + 1).padStart(2, " ") + ".", u, L, y, col);
+		put(mine ? entry.text + (Math.floor(performance.now() / 400) % 2 ? "_" : " ") : row[0], u, L + 4 * 6 * u, y, col);
+		const t = fmt(row[1]).replace(":", "."); put(t, u, R - wd(t, u), y, mine ? gold : blue);
+		y += rowH;
+	});
+	const foot = entry ? "TYPE YOUR NAME  ENTER = OK" : "ESC OR TAP = CLOSE";
+	put(foot, sm, Math.round((W - wd(foot, sm)) / 2), H - 7 * sm - Math.round(H * .04), blue);
+}
+function openHS() { hsOpen = true; board.classList.add("hs"); document.getElementById("hsc").style.display = "block"; drawHS(); }
+function closeHS() { hsOpen = false; entry = null; board.classList.remove("hs"); document.getElementById("hsc").style.display = "none"; document.getElementById("nm").blur(); }
+(function blink() { if (hsOpen && entry) drawHS(); setTimeout(blink, 400); })();
+function solved() {
+	done = true; const secs = (Date.now() - t0) / 1000 | 0;
+	if (hinted) return;
+	let row = list.findIndex(r => secs < r[1]); if (row < 0) return;
+	setTimeout(() => { list.splice(row, 0, ["", secs, "EASY"]); list.length = 10; entry = { row, text: "" }; const nm = document.getElementById("nm"); nm.value = ""; openHS(); nm.focus(); }, 700);
+}
+document.getElementById("hs").onclick = openHS;
+document.getElementById("hsc").onclick = () => { if (entry) document.getElementById("nm").focus(); else closeHS(); };
+document.getElementById("nm").addEventListener("input", e => { if (!entry) return; entry.text = e.target.value.toUpperCase().replace(/[^A-Z0-9 .\-_]/g, "").slice(0, 10); drawHS(); });
+addEventListener("keydown", e => {
+	if (!hsOpen) return;
+	if (e.key == "Escape" || (e.key == "Enter" && entry)) { if (entry) list[entry.row][0] = entry.text || "R5 USER"; if (e.key == "Escape") closeHS(); else { entry = null; document.getElementById("nm").blur(); drawHS(); } e.stopImmediatePropagation(); }
+}, true);
+function pick(id, cb) { const seg = document.getElementById(id); seg.onclick = e => { const v = e.target.dataset.v; if (!v) return; seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v == v)); cb(v); }; }
+pick("look", v => document.getElementById("win").classList.toggle("modern", v == "modern"));
+pick("mode", v => { document.documentElement.dataset.theme = v; if (hsOpen) drawHS(); });
+document.querySelector('#look [data-v=modern]').click(); document.querySelector('#mode [data-v=light]').click();
+reset(P);
+}
+</script>
+</body>
+</html>

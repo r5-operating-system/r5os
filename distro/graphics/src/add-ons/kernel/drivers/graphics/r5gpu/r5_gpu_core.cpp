@@ -176,10 +176,6 @@ r5_share_limits sBufferLimits = {
 	R5_SHARE_MAX_BO, R5_SHARE_MAX_FILE_BO, R5_SHARE_RESERVE, 0,
 	R5_SHARE_MAX_IMAGE_BYTES
 };
-/* Review of #5547: a GTT buffer is made without the GPU lock only on a
- * vendor that sets its own buffer limits (Intel, boot i7d). AMD keeps
- * the create under the lock, as before. Set once in gpu_tables_init(). */
-static bool sGttCreateUnlocked = false;
 /* M11 step 3b: the export counter. Only goes up; 0 is never handed out. */
 static uint64 sShareCounter = 0;
 gpu_job sJobs[kMaxJob];
@@ -709,6 +705,9 @@ gpu_render_enabled()
 
 
 static uint32 sLevel = R5_GPU_LEVEL_NONE;
+/* K5's retire thread priority on a release-supported GPU (stick 1 of
+ * GPU performance round 1, 15 Dec 2026). */
+static const int kRetirePriorityDefault = 20;
 static int sOptOut = 0;
 bool sAvailable = false;
 
@@ -739,35 +738,47 @@ r5_gpu_switch_named(void* settings, const char* name)
 
 
 /* GPU performance round 1, P3: the core's own switches. A vendor calls
- * this from gpu_cache_log_settings() with its settings file, or NULL. */
+ * this from gpu_cache_log_settings() with its settings file, or NULL.
+ * Stick 1 of round 1 (15 Dec 2026) made all three default on for a
+ * release-supported GPU, like the ring switches (r5_gpu_switch_named());
+ * "false", or a priority, in the settings still wins. Every other GPU
+ * keeps them off until the settings name them. r5_gpu_set_level() calls
+ * the vendor's gpu_cache_log_settings() again once the level is known. */
 void
 r5_gpu_core_settings(void* settings)
 {
 	int priority = B_NORMAL_PRIORITY;
-	bool syncWakeExact = false;
-	bool lockSplit = false;
+	/* K5: Linux retires in the end-of-pipe interrupt
+	 * (amdgpu_fence_process); here a thread does, at the priority
+	 * named, from 1 to B_REAL_TIME_DISPLAY_PRIORITY. Stick 1 ran 20. */
+	if (r5_gpu_switch(sLevel, sOptOut, -1))
+		priority = kRetirePriorityDefault;
 	if (settings != NULL) {
-		/* K7: area work outside the GPU lock, a clean block on reads. */
-		lockSplit = get_driver_boolean_parameter(settings,
-			"gpu_lock_split", false, true);
-		/* K12: wake a sync-object list wait only when its condition holds
-		 * (off: every end of pipe wakes every waiter, as before). */
-		syncWakeExact = get_driver_boolean_parameter(settings,
-			"gpu_sync_wake_exact", false, true);
-		/* K5: Linux retires in the end-of-pipe interrupt
-		 * (amdgpu_fence_process); here a thread does, at the priority
-		 * named, from 1 to B_REAL_TIME_DISPLAY_PRIORITY. */
 		const char* value = get_driver_parameter(settings,
 			"gpu_retire_priority", NULL, NULL);
 		if (value != NULL) {
-			long asked = strtol(value, NULL, 10);
-			if (asked >= 1 && asked <= B_REAL_TIME_DISPLAY_PRIORITY)
-				priority = (int)asked;
+			/* "false" (or off, no, 0) is the opt-out, as for the other
+			 * switches: back to B_NORMAL_PRIORITY. */
+			if (!get_driver_boolean_parameter(settings,
+					"gpu_retire_priority", true, true))
+				priority = B_NORMAL_PRIORITY;
+			else {
+				long asked = strtol(value, NULL, 10);
+				if (asked >= 1 && asked <= B_REAL_TIME_DISPLAY_PRIORITY)
+					priority = (int)asked;
+			}
 		}
 	}
 	sRetirePriority = priority;
-	sSyncWakeExact = syncWakeExact ? 1 : 0;
-	sLockSplit = lockSplit ? 1 : 0;
+	/* r5_gpu_init() starts the retire thread before the vendor knows the
+	 * level; the second read, from r5_gpu_set_level(), moves it. */
+	if (sRetireThread >= 0)
+		set_thread_priority(sRetireThread, priority);
+	/* K12: wake a sync-object list wait only when its condition holds
+	 * (off: every end of pipe wakes every waiter, as before). */
+	sSyncWakeExact = r5_gpu_switch_named(settings, "gpu_sync_wake_exact");
+	/* K7: area work outside the GPU lock, a clean block on reads. */
+	sLockSplit = r5_gpu_switch_named(settings, "gpu_lock_split");
 }
 
 
@@ -1120,6 +1131,19 @@ gpu_tables_init()
 		return true;
 	r5_share_limits limits;
 	r5_share_limits_default(&limits);
+	/* 5625U stick 69 (16 Dec 2026): docs/GPU-ARCHITECTURE.md ("Memory
+	 * limits per address space") has the largest buffer go up from M4's
+	 * 64 MiB to the memory limits, as Linux checks a buffer only against
+	 * the size of its domain (v6.18 amdgpu_object.c,
+	 * amdgpu_bo_validate_size()); AMD still had 64 MiB. With a second
+	 * screen app_server's Skia asked 102 MiB for a window as wide as the
+	 * desktop, the refusal was a bad size (no GTT fallback in the R5 DRM
+	 * library) and the drawing stopped. A buffer is now as large as the
+	 * GTT a file may hold (gpu_gtt_limit()), as on Intel; the per-file
+	 * and total GTT checks and the VRAM pool stay the memory limit. */
+	uint64 gttLimit = gpu_gtt_limit();
+	if (gttLimit > limits.max_bo_bytes)
+		limits.max_bo_bytes = gttLimit;
 	if (gR5GpuOps.buffer_limits != NULL) {
 		r5_share_limits asked = limits;
 		gR5GpuOps.buffer_limits(&asked);
@@ -1143,7 +1167,6 @@ gpu_tables_init()
 		return false;
 	}
 	sBufferLimits = limits;
-	sGttCreateUnlocked = gR5GpuOps.buffer_limits != NULL;
 	sBo = bo;
 	sBacking = backing;
 	sDefer = defer;
@@ -1884,8 +1907,12 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 		 * wait and retire pass waited with it (Linux makes a GEM object
 		 * without a device-wide lock). The slot stays reserved (live,
 		 * owner NULL, not parked); the limits are checked again after.
-		 * Only where sGttCreateUnlocked says so; AMD keeps the lock. */
-		bool unlocked = sGttCreateUnlocked || sLockSplit > 0;
+		 * Review of #5570 (16 Dec 2026): on every vendor. Before, AMD kept
+		 * the lock unless gpu_lock_split was on; with a buffer as large as
+		 * a file's GTT (gpu_tables_init()) one create could clear
+		 * gigabytes while every submit, fence wait and retire waited.
+		 * This path already ran on AMD with gpu_lock_split (#5580). */
+		const bool unlocked = true;
 		if (unlocked) {
 			gpu_bo_set_live(bo, true);
 			bo->backing->domain = R5_GPU_DOMAIN_GTT;
@@ -1902,7 +1929,7 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 				B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
 		}
 		/* K7: the memory type is set here too, while the lock is free. */
-		if (unlocked && area >= 0 && kernel != NULL && sLockSplit > 0
+		if (unlocked && area >= 0 && kernel != NULL
 			&& (in.flags & R5_GPU_BO_WC) != 0) {
 			wcTried = true;
 			wcDone = gR5GpuOps.gtt_wc != NULL && gR5GpuOps.gtt_wc() != 0
@@ -3816,6 +3843,31 @@ gpu_log_sync_list_timeout(const uint32* handles, gpu_sync* const* syncs,
 }
 
 
+class GpuWaitBoostGuard {
+public:
+	GpuWaitBoostGuard()
+		:
+		fActive(false)
+	{
+	}
+
+	void Start()
+	{
+		if (!fActive && gR5GpuOps.wait_boost != NULL)
+			fActive = gR5GpuOps.wait_boost() != 0;
+	}
+
+	~GpuWaitBoostGuard()
+	{
+		if (fActive && gR5GpuOps.wait_boost_end != NULL)
+			gR5GpuOps.wait_boost_end();
+	}
+
+private:
+	bool	fActive;
+};
+
+
 static status_t
 gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 {
@@ -3854,7 +3906,7 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 		}
 	}
 	bigtime_t deadline = system_time() + (bigtime_t)in.timeout_us;
-	bool boosted = false;
+	GpuWaitBoostGuard boostGuard;
 	gpu_sync_waiter waiter;
 	waiter.cv.Init(&waiter, "r5 gpu syncwait");
 	waiter.client = client;
@@ -3866,11 +3918,15 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 	while (true) {
 		int32 first = -1;
 		uint32 met = 0;
+		bool hasSubmitted = false;
 		for (uint32 i = 0; i < in.count; i++) {
 			if (!syncs[i]->live)
 				return B_BAD_VALUE;
-			if (!gpu_list_ready(syncs[i], points[i], in.flags))
+			if (!gpu_list_ready(syncs[i], points[i], in.flags)) {
+				if (gpu_list_submitted(syncs[i], points[i], in.flags))
+					hasSubmitted = true;
 				continue;
+			}
 			met++;
 			if (first < 0)
 				first = (int32)i;
@@ -3899,11 +3955,10 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 		 * wait, before the client sleeps (gpu_wait_value() does the same).
 		 * Linux boosts in i915_request_wait() (GEM_WAIT, the display's
 		 * flip), not in a drm_syncobj wait; on R5 the compositor's frame
-		 * and ANV's fences are sync object waits, so they boost here. */
-		if (!boosted && gR5GpuOps.wait_boost != NULL) {
-			gR5GpuOps.wait_boost();
-			boosted = true;
-		}
+		 * and ANV's fences are sync object waits, so they boost here,
+		 * only when at least one unready point has been submitted. */
+		if (hasSubmitted)
+			boostGuard.Start();
 		ConditionVariableEntry entry;
 		waiter.cv.Add(&entry);
 		waiter.next = sSyncWaiters;
@@ -4538,51 +4593,20 @@ gpu_caller_is_selftest()
 }
 
 
+/* Maps a scanout buffer (bo, live and owned by client) read and write in
+ * context 1, at the first free 64 MiB step from 4 GiB, and counts its
+ * handle. On a refusal the buffer goes again. */
 static status_t
-gpu_scanout(gpu_client* client, void* buffer, size_t length)
+gpu_scanout_map(gpu_client* client, gpu_bo* bo, int slot, uint64 bytes,
+	uint64* _va)
 {
-	r5_gpu_scanout in;
-	status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
-	if (status != B_OK)
-		return status;
-	if (in.version != 1)
-		return B_BAD_VALUE;
-	if (!gpu_caller_is_app_server())
-		return B_NOT_ALLOWED;
-	if (gR5GpuOps.scanout == NULL)
-		return B_NOT_SUPPORTED;
-	uint32 width = 0;
-	uint32 height = 0;
-	uint32 pitch = 0;
-	uint32 format = 0;
-	uint64 offset = 0;
-	uint64 bytes = 0;
-	if (gR5GpuOps.scanout(client->info, &width, &height, &pitch, &format,
-			&offset, &bytes) != B_OK)
-		return B_ERROR;
-	int reason = R5_SHARE_OK;
-	int slot = gpu_slot_take(client, &reason);
-	if (slot < 0)
-		return B_NO_MEMORY;
-	gpu_backing* backing = gpu_backing_take();
-	if (backing == NULL)
-		return B_NO_MEMORY;
-	gpu_bo* bo = &sBo[slot];
-	memset(bo, 0, sizeof(*bo));
-	bo->area = -1;
-	bo->mapTeam = -1;
-	bo->backing = backing;
-	backing->domain = R5_GPU_DOMAIN_VRAM;
-	backing->bytes = bytes;
-	backing->vramOffset = offset;
-	backing->borrowed = true;
-	gpu_bo_set_live(bo, true);
-	bo->owner = client;
-
 	uint64 va = 0x100000000ull;
 	bool freeVa = false;
 	for (int n = 0; n < 16; n++) {
-		if (gpu_va_fits(va, bytes) && !gpu_hw_lookup(gpu_vm(client), va)) {
+		/* Version 2 hands out several buffers: the last page must be
+		 * free as well as the first. */
+		if (gpu_va_fits(va, bytes) && !gpu_hw_lookup(gpu_vm(client), va)
+			&& !gpu_hw_lookup(gpu_vm(client), va + bytes - 4096)) {
 			freeVa = true;
 			break;
 		}
@@ -4601,24 +4625,153 @@ gpu_scanout(gpu_client* client, void* buffer, size_t length)
 	map.gpu_va = va;
 	map.map_bytes = bytes;
 	map.flags = R5_GPU_VA_READ | R5_GPU_VA_WRITE;
-	status = gpu_va_map_copied(client, &map);
+	status_t status = gpu_va_map_copied(client, &map);
 	if (status != B_OK) {
 		gpu_bo_release(bo);
 		return status;
 	}
 	client->handles[client->handleCount++] = map.handle;
-	in.handle = map.handle;
-	in.width = width;
-	in.height = height;
-	in.bytes_per_row = pitch;
-	in.format = format;
-	in.gpu_va = va;
-	in.bytes = bytes;
-	status = gpu_copy_out(buffer, length, &in, sizeof(in));
+	*_va = va;
+	return B_OK;
+}
+
+
+/* The picture on screen (R5_GPU_SCANOUT_MAIN): the
+ * framebuffer the driver already shows, borrowed, never freed here. */
+static status_t
+gpu_scanout_main(gpu_client* client, uint32* handle, uint32* width,
+	uint32* height, uint32* pitch, uint32* format, uint64* va, uint64* bytes,
+	uint64* offset)
+{
+	if (gR5GpuOps.scanout == NULL)
+		return B_NOT_SUPPORTED;
+	if (gR5GpuOps.scanout(client->info, width, height, pitch, format,
+			offset, bytes) != B_OK)
+		return B_ERROR;
+	int reason = R5_SHARE_OK;
+	int slot = gpu_slot_take(client, &reason);
+	if (slot < 0)
+		return B_NO_MEMORY;
+	gpu_backing* backing = gpu_backing_take();
+	if (backing == NULL)
+		return B_NO_MEMORY;
+	gpu_bo* bo = &sBo[slot];
+	memset(bo, 0, sizeof(*bo));
+	bo->area = -1;
+	bo->mapTeam = -1;
+	bo->backing = backing;
+	backing->domain = R5_GPU_DOMAIN_VRAM;
+	backing->bytes = *bytes;
+	backing->vramOffset = *offset;
+	backing->borrowed = true;
+	gpu_bo_set_live(bo, true);
+	bo->owner = client;
+	status_t status = gpu_scanout_map(client, bo, slot, *bytes, va);
+	if (status == B_OK)
+		*handle = (uint32)slot + 1u;
+	return status;
+}
+
+
+/* R5_GPU_SCANOUT_NEW (A2/A3 of GPU performance round 1): a
+ * cleared VRAM buffer of this file, made as BO_CREATE makes one, that the
+ * accelerant may show. Linux pins a scanout BO linear and page-aligned
+ * (amdgpu_display_get_fb / amdgpu_bo_pin); the VRAM allocator here hands
+ * out whole 4 KiB pages, and DCN reads a linear surface from any 256-byte
+ * address (DCSURF_PRIMARY_SURFACE_ADDRESS). */
+static status_t
+gpu_scanout_new(gpu_client* client, r5_gpu_scanout* in)
+{
+	if (in->width == 0 || in->height == 0 || in->width > 16384
+		|| in->height > 16384 || in->bytes_per_row < in->width * 4u
+		|| (in->bytes_per_row % R5_GPU_SCANOUT_PITCH_ALIGN) != 0)
+		return B_BAD_VALUE;
+	uint64 picture = (uint64)in->bytes_per_row * in->height;
+	if (picture > R5_GPU_SCANOUT_MAX_BYTES)
+		return B_BAD_VALUE;
+	uint64 bytes = (picture + 4095ull) & ~4095ull;
+	r5_gpu_bo request;
+	memset(&request, 0, sizeof(request));
+	request.size = sizeof(request);
+	request.version = 1;
+	request.domain = R5_GPU_DOMAIN_VRAM;
+	request.bytes = bytes;
+	int reason = R5_SHARE_OK;
+	int slot = gpu_slot_take(client, &reason);
+	if (slot < 0)
+		return B_NO_MEMORY;
+	gpu_backing* backing = gpu_backing_take();
+	if (backing == NULL)
+		return B_NO_MEMORY;
+	backing->creator = client;
+	gpu_bo* bo = &sBo[slot];
+	memset(bo, 0, sizeof(*bo));
+	bo->area = -1;
+	bo->mapTeam = -1;
+	bo->backing = backing;
+	backing->bytes = bytes;
+	client->handlesPending++;
+	status_t status = gpu_bo_fill(client, bo, &request, bytes);
+	client->handlesPending--;
 	if (status != B_OK) {
-		client->handleCount--;
-		gpu_bo_release(bo);
+		bo->backing = NULL;
+		gpu_backing_drop(backing);
+		return status;
 	}
+	backing->domain = R5_GPU_DOMAIN_VRAM;
+	backing->flags = request.flags;
+	gpu_bo_set_live(bo, true);
+	bo->owner = client;
+	uint64 va = 0;
+	status = gpu_scanout_map(client, bo, slot, bytes, &va);
+	if (status != B_OK)
+		return status;
+	in->handle = (uint32)slot + 1u;
+	in->gpu_va = va;
+	in->bytes = bytes;
+	in->display_offset = backing->vramOffset;
+	gpu_dprintf("scanout new %lu x %lu pitch %lu vram+0x%llx\n",
+		(unsigned long)in->width, (unsigned long)in->height,
+		(unsigned long)in->bytes_per_row,
+		(unsigned long long)backing->vramOffset);
+	return B_OK;
+}
+
+
+/* Gives back a scanout buffer the program never learned of (the copy out
+ * failed), as BO_CREATE does. */
+static void
+gpu_scanout_drop(gpu_client* client, uint32 handle)
+{
+	gpu_bo* bo = gpu_bo_get(client, handle);
+	if (bo != NULL)
+		gpu_bo_detach(client, bo, handle);
+}
+
+
+static status_t
+gpu_scanout(gpu_client* client, void* buffer, size_t length)
+{
+	r5_gpu_scanout in;
+	status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
+	if (status != B_OK)
+		return status;
+	if (in.flags != 0
+		|| (in.which != R5_GPU_SCANOUT_MAIN && in.which != R5_GPU_SCANOUT_NEW))
+		return B_BAD_VALUE;
+	if (!gpu_caller_is_app_server())
+		return B_NOT_ALLOWED;
+	if (in.which == R5_GPU_SCANOUT_MAIN) {
+		status = gpu_scanout_main(client, &in.handle, &in.width, &in.height,
+			&in.bytes_per_row, &in.format, &in.gpu_va, &in.bytes,
+			&in.display_offset);
+	} else
+		status = gpu_scanout_new(client, &in);
+	if (status != B_OK)
+		return status;
+	status = gpu_copy_out(buffer, length, &in, sizeof(in));
+	if (status != B_OK)
+		gpu_scanout_drop(client, in.handle);
 	return status;
 }
 
@@ -5564,8 +5717,8 @@ gpu_wait_value(gpu_client* client, volatile uint64* value, uint64 target,
 		return B_TIMED_OUT;
 	/* X1 boot i7d: the vendor may raise the clock before the client
 	 * sleeps, as Linux's waitboost */
-	if (gR5GpuOps.wait_boost != NULL)
-		gR5GpuOps.wait_boost();
+	GpuWaitBoostGuard boostGuard;
+	boostGuard.Start();
 	gpu_fence_waiter waiter;
 	waiter.cv.Init(&waiter, "r5 gpu fence");
 	waiter.value = value;

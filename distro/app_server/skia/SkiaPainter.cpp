@@ -441,6 +441,7 @@ SkiaTarget::MakeRaster()
 {
 	if (fRaster)
 		return;
+	_DropSpare();
 	fSurface.reset();
 	fImage.Unset();
 	fScratch.reset();
@@ -502,6 +503,13 @@ SkiaTarget::LeakGpu()
 	// SPDX-SnippetEnd
 	// release() drops the pointer and does not unref. The device may
 	// already be gone, or about to be left in place.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A11: the spare leaks with the rest
+	(void)fSpareSurface.release();
+	fSpare.Detach();
+	// SPDX-SnippetEnd
 	(void)fSurface.release();
 	(void)fScratch.release();
 	(void)fScratchLcd.release();
@@ -534,6 +542,11 @@ SkiaTarget::~SkiaTarget()
 	fTextures.clear();
 	fTextureBytes = 0;
 	fGradients.clear();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_DropSpare();
+	// SPDX-SnippetEnd
 	fSurface.reset();
 	fScratch.reset();
 	fScratchLcd.reset();
@@ -594,6 +607,38 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 			reused = true;
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A11: a moved origin cannot shift the pixels in
+	// the VkImage the compositor still shows at the old place; it draws
+	// into the spare instead, the VkImage of the size before, when no
+	// window buffer and no compose frame holds it any more (only the
+	// spare's reference and Graphite's, through the surface)
+	bool moved = left != fLeft || top != fTop;
+	bool fromSpare = false;
+	if (!reused && moved && fSpare.IsSet() && UsesSharedImage()
+		&& fGpu != NULL && fSpareSurface != nullptr
+		&& fSpare->CountReferences() == 2
+		&& width <= fSpare->AllocatedWidth()
+		&& height <= fSpare->AllocatedHeight()
+		&& fSpare->AllocatedWidth() - width < 2 * kImageStep
+		&& fSpare->AllocatedHeight() - height < 2 * kImageStep) {
+		image.SetTo(fGpu->ShareImage(fSpare.Get(), width, height), true);
+		if (image.IsSet()) {
+			surface = fSpareSurface;
+			fromSpare = true;
+			SkiaGpu::Profile(SkiaGpu::kCountImagesSpare);
+		}
+	}
+	if (reused)
+		SkiaGpu::Profile(SkiaGpu::kCountImagesInPlace);
+	// the spare's surface is set up below as a new image is (cleared, the
+	// old pixels copied at the new place: the origin moved), so nothing
+	// is made for it
+	if (fromSpare)
+		reused = true;
+	// SPDX-SnippetEnd
 	if (reused) {
 		// the image's pixels stay where the window's origin stays
 	} else if (UsesSharedImage()) {
@@ -623,6 +668,11 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 		}
 		if (!image.IsSet())
 			return false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		SkiaGpu::Profile(SkiaGpu::kCountImagesNew);
+		// SPDX-SnippetEnd
 		image->AcquireReference();
 		surface = SkSurfaces::WrapBackendTexture(fRecorder,
 			*(const skgpu::graphite::BackendTexture*)image->Texture(),
@@ -692,6 +742,20 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 				SkSamplingOptions(), &copy);
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A11: after a moved origin the VkImage before becomes the spare
+	// (the one taken from the spare is in use now); otherwise there is
+	// no spare to keep
+	if (moved && (!reused || fromSpare) && UsesSharedImage()
+		&& fImage.IsSet() && fSurface != nullptr && SkiaGpu::SpareImages()) {
+		fSpare.SetTo(fImage->Owner());
+		fSpareSurface = fSurface;
+		fSpareUsed = system_time();
+	} else if (!moved)
+		_DropSpare();
+	// SPDX-SnippetEnd
 	fSurface = surface;
 	fImage = image;
 	// SPDX-SnippetBegin
@@ -714,6 +778,27 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 	canvas->translate((float)-fLeft, (float)-fTop);
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaTarget::_DropSpare()
+{
+	// the surface first: its release gives Graphite's reference back
+	fSpareSurface.reset();
+	fSpare.Unset();
+}
+
+
+void
+SkiaTarget::DropStaleSpare()
+{
+	if (fSpare.IsSet() && system_time() - fSpareUsed > 1000000)
+		_DropSpare();
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -938,6 +1023,7 @@ SkiaTarget::ReleaseSurface()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fRasterBits = NULL;
+	_DropSpare();
 	// SPDX-SnippetEnd
 	fSurface.reset();
 	fImage.Unset();
@@ -969,6 +1055,8 @@ SkiaTarget::DropGpu()
 		fRecorder = NULL;
 		return;
 	}
+	// A11: the spare goes with the device
+	_DropSpare();
 	// SPDX-SnippetEnd
 	fSurface.reset();
 	fImage.Unset();
