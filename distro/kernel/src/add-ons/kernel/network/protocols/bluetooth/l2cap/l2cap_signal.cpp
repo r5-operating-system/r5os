@@ -63,6 +63,12 @@ l2cap_handle_connection_req(HciConnection* conn, uint8 ident, net_buffer* buffer
 
 	L2capEndpoint* endpoint = gL2capEndpointManager.GetForPSM(psm);
 	if (endpoint == NULL) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		dprintf("l2cap: incoming PSM %#x scid %u refused (no listener)\n",
+			psm, scid);
+		// SPDX-SnippetEnd
 		// Refuse connection.
 		send_l2cap_connection_rsp(conn, ident, 0, scid,
 			l2cap_connection_rsp::RESULT_PSM_NOT_SUPPORTED, 0);

@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <syslog.h>
 #include <unistd.h>
 
@@ -529,12 +530,19 @@ HIDHost::_Connect(Session* session)
 		int fd = socket(PF_BLUETOOTH, SOCK_SEQPACKET, BLUETOOTH_PROTO_L2CAP);
 		if (fd < 0)
 			break;
+		// Do not block forever if the device ignores a duplicate open while
+		// opening the same PSM itself.
+		struct timeval timeout;
+		timeout.tv_sec = 5;
+		timeout.tv_usec = 0;
+		setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
 		struct sockaddr_l2cap remote;
 		memset(&remote, 0, sizeof(remote));
 		remote.l2cap_len = sizeof(remote);
 		remote.l2cap_family = AF_BLUETOOTH;
 		remote.l2cap_bdaddr = address;
 		remote.l2cap_psm = B_HOST_TO_LENDIAN_INT16(psms[i]);
+		syslog(LOG_INFO, "bluetooth_hid: opening PSM %#x", psms[i]);
 		if (connect(fd, (struct sockaddr*)&remote, sizeof(remote)) < 0) {
 			syslog(LOG_NOTICE, "bluetooth_hid: cannot open PSM %#x: %s",
 				psms[i], strerror(errno));

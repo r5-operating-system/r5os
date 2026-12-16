@@ -546,6 +546,10 @@ L2capEndpoint::Accept(net_socket** _acceptedSocket)
 				peer->l2cap_psm);
 		}
 	}
+	if (accepted != NULL) {
+		dprintf("l2cap: accepted PSM %#x local cid %u\n",
+			le16toh(peer->l2cap_psm), accepted->ChannelID());
+	}
 	// SPDX-SnippetEnd
 
 	return status;
@@ -842,9 +846,18 @@ L2capEndpoint::_HandleLinkLost()
 	// The channel leaves the table with the link: a zombie at its CID let
 	// any device's Disconnection or Configuration Request reach this
 	// endpoint and answer on a NULL connection (kernel panic).
+	// If this was an incoming child that never reached _MarkEstablished(),
+	// abort it after releasing fLock so it does not leak a backlog slot.
+	bool abortPending = fAcceptSemaphore >= 0
+		&& gSocketModule->has_parent(socket);
+	if (abortPending)
+		fAcceptSemaphore = -1;
 	fConnection = NULL;
 	_MarkClosed();
 	fCommandWait.NotifyAll();
+	locker.Unlock();
+	if (abortPending)
+		gSocketModule->set_aborted(socket);
 }
 // SPDX-SnippetEnd
 
@@ -912,6 +925,16 @@ L2capEndpoint::_HandleConnectionReq(HciConnection* connection,
 
 	send_l2cap_connection_rsp(connection, ident, endpoint->fChannelID, scid,
 		l2cap_connection_rsp::RESULT_SUCCESS, 0);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Core Spec Vol 3, Part A, 6.1 and Linux net/bluetooth/l2cap_core.c
+	// l2cap_connect_req(): send our Configuration Request immediately on
+	// entering CONFIG state instead of waiting for the peer's request first.
+	dprintf("l2cap: incoming PSM %#x local cid %u remote cid %u -> CONFIG\n",
+		psm, endpoint->fChannelID, scid);
+	endpoint->_SendChannelConfig();
+	// SPDX-SnippetEnd
 }
 
 
@@ -1011,8 +1034,14 @@ L2capEndpoint::_SendChannelConfig()
 	}
 	gSocketModule->acquire_socket(socket);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// send_l2cap_configuration_req() takes (mtu, flush_timeout, flow); they
+	// were swapped here.
 	status_t status = send_l2cap_configuration_req(fConnection, ident,
-		fDestinationChannelID, 0, flush_timeout, mtu, flow);
+		fDestinationChannelID, 0, mtu, flush_timeout, flow);
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		btCoreData->free_command_ident(fConnection, ident);
 		gSocketModule->release_socket(socket);
@@ -1065,6 +1094,12 @@ L2capEndpoint::_HandleConfigurationReq(uint8 ident, uint16 flags,
 
 	// We now have all options.
 	fConfigState.in = ConfigState::DONE;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	dprintf("l2cap: config req cid %u flags %#x (in %u out %u)\n",
+		fChannelID, flags, fConfigState.in, fConfigState.out);
+	// SPDX-SnippetEnd
 
 	if (fConfigState.out < ConfigState::SENT)
 		_SendChannelConfig();
@@ -1117,6 +1152,12 @@ L2capEndpoint::_HandleConfigurationRsp(uint8 ident, uint16 scid, uint16 flags,
 			" flags %#x\n", result, scid, flags);
 	}
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	dprintf("l2cap: config rsp cid %u result %u flags %#x (in %u out %u)\n",
+		fChannelID, result, flags, fConfigState.in, fConfigState.out);
+	// SPDX-SnippetEnd
 	// TODO: Validate parameters!
 	if (result == l2cap_configuration_rsp::RESULT_PENDING) {
 		// We will receive another CONFIGURATION_RSP later.
@@ -1164,21 +1205,26 @@ L2capEndpoint::_MarkEstablished()
 	fState = OPEN;
 	fCommandWait.NotifyAll();
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (socket != NULL) {
-		uint16 psm = reinterpret_cast<sockaddr_l2cap*>(&socket->peer)->l2cap_psm;
-		if (psm == 0x0019) {
-			dprintf("l2cap: PSM 0x19 open, local cid %u remote cid %u\n",
-				fChannelID, fDestinationChannelID);
-		}
-	}
+	uint16 psm = 0;
+	if (socket != NULL)
+		psm = le16toh(reinterpret_cast<sockaddr_l2cap*>(&socket->peer)->l2cap_psm);
+	dprintf("l2cap: open PSM %#x local cid %u remote cid %u (parent %d)\n",
+		psm, fChannelID, fDestinationChannelID,
+		gSocketModule->has_parent(socket) ? 1 : 0);
 	// SPDX-SnippetEnd
 
 	status_t error = B_OK;
 	if (gSocketModule->has_parent(socket)) {
 		error = gSocketModule->set_connected(socket);
 		if (error == B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			dprintf("l2cap: queued PSM %#x local cid %u for accept\n",
+				psm, fChannelID);
+			// SPDX-SnippetEnd
 			release_sem(fAcceptSemaphore);
 			fAcceptSemaphore = -1;
 		} else {
