@@ -150,6 +150,16 @@ public:
 		return true;
 	}
 
+	// GPU perf round 1, A14: the program's own bytes, as it writes them
+	virtual bool MemorySource(const uint8** _bits, size_t* _length)
+	{
+		if (fBitmap.Get() == NULL || fBitmap->Bits() == NULL)
+			return false;
+		*_bits = fBitmap->Bits();
+		*_length = fBitmap->BitsLength();
+		return true;
+	}
+
 	ServerBitmap* Bitmap() const { return fBitmap.Get(); }
 
 	// 7 Dec 2026 (Skia CPU): raster draws into the bitmap's memory, or
@@ -194,6 +204,8 @@ public:
 					r.left - Left(), r.top - Top(), r.right - Left(),
 					r.bottom - Top());
 			}
+			// GPU perf round 1, A14: the bytes just written
+			NoteDelivered();
 			return;
 		}
 		uint8* to = bitmap->Bits();
@@ -207,6 +219,8 @@ public:
 					(r.right - r.left + 1) * 4);
 			}
 		}
+		// GPU perf round 1, A14: the bytes just written
+		NoteDelivered();
 	}
 
 	virtual void DeliveryFailed(void* cookie) {}
@@ -399,6 +413,11 @@ skia_warm_up()
 			engine->DrawPolygon(points, 3, BRect(2, 2, 60, 60), true, true);
 			engine->DrawString("Aa", 2, BPoint(4, 40));
 			engine->FillRect(BRect(0, 0, 63, 63), gradient);
+			// GPU perf round 1, A13: a gradient in an antialiased shape is
+			// another pipeline than in a rectangle (decorator tabs, buttons,
+			// the Deskbar); every gradient type is the same shader
+			engine->DrawEllipse(BRect(3, 3, 40, 30), true, gradient);
+			engine->DrawRoundRect(BRect(4, 4, 50, 40), 6, 6, true, gradient);
 			if (image != NULL) {
 				engine->DrawBitmap(image, image->Bounds(), BRect(8, 8, 15, 15));
 				engine->DrawBitmap(image, image->Bounds(), BRect(8, 8, 31, 31),
@@ -597,10 +616,15 @@ skia_offscreen_sync(const ServerBitmap* bitmap)
 		return;
 	// 7 Dec 2026 (Skia CPU): a converted bitmap gets its pixels, and the
 	// next drawing starts from its memory
-	found->second->Finish();
 	SkiaTarget* target = found->second->Target();
+	// GPU perf round 1, A14: whether the program wrote the memory first
 	if (target->Lock()) {
-		target->SetUploadPending();
+		target->NoteFinishStart();
+		target->Unlock();
+	}
+	status_t status = found->second->Finish();
+	if (target->Lock()) {
+		target->SetUploadPending(status == B_OK);
 		target->Unlock();
 	}
 }
@@ -698,10 +722,15 @@ skia_offscreen_finish(DrawingEngine* _engine)
 		return B_OK;
 	// what was drawn is copied out (each drawing call added its damage);
 	// afterwards the next drawing starts from the memory again (point 2)
-	status_t status = engine->Finish();
 	SkiaTarget* target = engine->Target();
+	// GPU perf round 1, A14: unless the memory is still the image then
+	if (target->Lock()) {
+		target->NoteFinishStart();
+		target->Unlock();
+	}
+	status_t status = engine->Finish();
 	if (status == B_OK && target->Lock()) {
-		target->SetUploadPending();
+		target->SetUploadPending(true);
 		target->Unlock();
 	}
 	return status;

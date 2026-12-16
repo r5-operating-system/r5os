@@ -118,7 +118,7 @@ switch $(HAIKU_BUILD_PROFILE) {
 		# (docs/STICK-BOOT-TOOLS.md).
 		local r5BootTools = boot2.sh check.sh check boot-next check-user
 			m8-run m8-boot2 m8-show m11-vulkan m11-scroll m12-measure
-			m12-scenario m13-measure gpu-profile ;
+			m12-scenario m13-measure gpu-profile p6-measure ;
 		r5BootTools = $(r5BootTools:G=r5-boot-tool) ;
 		SEARCH on $(r5BootTools) = [ FDirName $(HAIKU_TOP) data r5_boot_tools ] ;
 		AddFilesToHaikuImage system non-packaged bin : $(r5BootTools) ;

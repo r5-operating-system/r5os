@@ -150,6 +150,8 @@ locked_queue_bind_sparse(VkQueue queue, uint32_t count,
 
 
 static bool sDebugProfile = false;
+// GPU perf round 1, A9: SkiaGpu::SetTwoRuns()
+static bool sTwoRuns = false;
 // X1 boot i7d: SkiaGpu::SetDesktopShown()
 static int32 sDesktopShown = 0;
 // X1 boot i7d: VK_EXT_pipeline_creation_feedback is on for the device
@@ -351,11 +353,10 @@ get_proc(const char* name, VkInstance instance, VkDevice device)
 		sQueueBindSparse = (PFN_vkQueueBindSparse)function;
 		return (PFN_vkVoidFunction)locked_queue_bind_sparse;
 	}
-	// X1 boot i7d (14 Dec 2026): for the "pipeline slow" line, on every
-	// GPU but AMD while Intel is brought up; on AMD only with gpu_debug,
-	// as before (review of #5547). The profile counters are read only
-	// with gpu_debug.
-	if ((sDebugProfile || !GPUNode::IsAmd())
+	// X1 boot i7d (14 Dec 2026): for the "pipeline slow" line. GPU perf
+	// round 1, A13: only with gpu_debug on every GPU, as the profile
+	// counters (the wrapper timed every pipeline on Intel too)
+	if (sDebugProfile
 		&& strcmp(name, "vkCreateGraphicsPipelines") == 0) {
 		sRawCreateGraphicsPipelines = (PFN_vkCreateGraphicsPipelines)function;
 		return (PFN_vkVoidFunction)profiled_create_graphics_pipelines;
@@ -869,6 +870,18 @@ public:
 	}
 
 	bool Ready() const { return fSem >= 0 && !fThreads.empty(); }
+
+	// GPU perf round 1, H5 (A13): the stack of a compile worker, in KiB
+	// (0 when unknown), for the line that tells a deep compile from a
+	// hang on the boot that turns the executor on
+	int32 StackKiB() const
+	{
+		thread_info info;
+		if (fThreads.empty() || get_thread_info(fThreads[0], &info) != B_OK)
+			return 0;
+		return (int32)(((addr_t)info.stack_end - (addr_t)info.stack_base)
+			/ 1024);
+	}
 	int32 ThreadCount() const { return (int32)fThreads.size(); }
 
 	/*!	X1 boot i7b (14 Dec 2026): every 10 s (SkiaGpu::TakeProfile()),
@@ -1080,9 +1093,16 @@ SkiaGpu::SkiaGpu()
 	fQueueFamily(0),
 	fRunFence(0),
 	fRunInFlight(false),
+	fTwoRuns(false),
+	fRunSlot(0),
 	fRunSubmitted(false),
 	fPipelinesSynced(0)
 {
+	// GPU perf round 1, A9
+	for (int i = 0; i < 2; i++) {
+		fRunFences[i] = 0;
+		fRunBusy[i] = false;
+	}
 }
 
 
@@ -1240,6 +1260,10 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 		return NULL;
 	}
 	gpu->fRunFence = (uint64)runFence;
+	gpu->fRunFences[0] = (uint64)runFence;
+	gpu->fRunFences[1] = 0;
+	gpu->fRunBusy[0] = false;
+	gpu->fRunBusy[1] = false;
 	getMemory(physical, &sMemoryProperties);
 	VkPhysicalDeviceProperties properties;
 	getProperties(physical, &properties);
@@ -1305,6 +1329,17 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 		// M13 step 4: Lavapipe is the CPU device (as the compositor's
 		// device choice)
 		gpu->fOnCpu = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+		// GPU perf round 1, A9: a second run fence on a GPU; Lavapipe
+		// waits for every run (a long software run, below)
+		VkFence secondFence = VK_NULL_HANDLE;
+		if (sTwoRuns && !gpu->fOnCpu
+			&& sCreateFence(sDevice, &fenceInfo, NULL, &secondFence)
+				== VK_SUCCESS) {
+			gpu->fRunFences[1] = (uint64)secondFence;
+			gpu->fTwoRuns = true;
+			syslog(LOG_INFO, "app_server: gpu draw two runs in flight "
+				"(setting)\n");
+		}
 		backend->pipelines.reset(new(std::nothrow) PipelineStorage(
 			properties));
 		options.fPersistentPipelineStorage = backend->pipelines.get();
@@ -1373,6 +1408,9 @@ SkiaGpu::Create(const skia_vulkan_device& device, bool forceFail,
 					syslog(LOG_INFO, "app_server: gpu draw pipeline cache "
 						"cold: executor %" B_PRId32 " threads\n",
 						backend->executor->ThreadCount());
+					// GPU perf round 1, H5
+					syslog(LOG_INFO, "app_server: pipeline executor stack KiB "
+						"%" B_PRId32 "\n", backend->executor->StackKiB());
 				}
 			}
 		}
@@ -1417,6 +1455,13 @@ SkiaGpu::SetDebug(bool debug)
 {
 	sDebugProfile = debug;
 	PipelineDump::SetEnabled(debug);
+}
+
+
+/*static*/ void
+SkiaGpu::SetTwoRuns(bool twoRuns)
+{
+	sTwoRuns = twoRuns;
 }
 
 
@@ -1721,8 +1766,23 @@ SkiaGpu::_DestroySemaphores()
 	}
 	fFreeSemaphores.clear();
 	fSignalled.clear();
-	if (fRunFence != 0 && sDestroyFence != NULL)
-		sDestroyFence(sDevice, (VkFence)fRunFence, NULL);
+	// GPU perf round 1, A9: the device is idle or gone
+	for (int i = 0; i < 2; i++) {
+		if (sDestroySemaphore != NULL) {
+			for (size_t j = 0; j < fRetiredSemaphores[i].size(); j++) {
+				sDestroySemaphore(sDevice,
+					(VkSemaphore)fRetiredSemaphores[i][j], NULL);
+			}
+		}
+		fRetiredSemaphores[i].clear();
+		fRunBusy[i] = false;
+	}
+	// fRunFence is one of the two (the newest run's)
+	for (int i = 0; i < 2; i++) {
+		if (fRunFences[i] != 0 && sDestroyFence != NULL)
+			sDestroyFence(sDevice, (VkFence)fRunFences[i], NULL);
+		fRunFences[i] = 0;
+	}
 	fRunFence = 0;
 }
 
@@ -1922,10 +1982,29 @@ SkiaGpu::RunWork(const char** _reason)
 	// against 138 ms). Waiting here, before the snap, lets the windows'
 	// drawing gather into the next run while the GPU works, as before;
 	// the compose itself never waits on the CPU.
-	if (fRunInFlight) {
+	// GPU perf round 1, A9: with two runs, the run of this slot is the
+	// one two before; the one just before stays on the GPU
+	uint32 runSlot = fTwoRuns ? fRunSlot : 0;
+	// A9: this run overlaps only when the run before it (the other
+	// slot) is still on the GPU
+	if (fTwoRuns && fRunBusy[runSlot ^ 1] && fRunFences[runSlot ^ 1] != 0) {
+		VkFence other = (VkFence)fRunFences[runSlot ^ 1];
+		if (sWaitForFences(sDevice, 1, &other, VK_TRUE, 0) == VK_TIMEOUT)
+			Profile(kCountRunsOverlapped);
+	}
+	if (fTwoRuns ? fRunBusy[runSlot] : fRunInFlight) {
 		bigtime_t waitStart = system_time();
-		status_t waited = _WaitRunFence(fRunFence);
+		status_t waited = _WaitRunFence(fRunFences[runSlot]);
 		fRunInFlight = false;
+		fRunBusy[runSlot] = false;
+		if (waited == B_OK && !fRetiredSemaphores[runSlot].empty()) {
+			BAutolock queueLock(sQueueLock);
+			for (size_t i = 0; i < fRetiredSemaphores[runSlot].size(); i++) {
+				sDestroySemaphore(sDevice,
+					(VkSemaphore)fRetiredSemaphores[runSlot][i], NULL);
+			}
+			fRetiredSemaphores[runSlot].clear();
+		}
 		Profile(kTimeDeliver, system_time() - waitStart);
 		if (waited != B_OK) {
 			*_reason = waited == B_TIMED_OUT ? "fence timeout" : "device lost";
@@ -2156,7 +2235,8 @@ SkiaGpu::RunWork(const char** _reason)
 		submit.fSync = SyncToCpu::kNo;
 		bigtime_t submitStart = system_time();
 		// the fence: the next run waits for it, a read-back right now
-		VkFence fence = (VkFence)fRunFence;
+		// (A9: with two runs, this slot's)
+		VkFence fence = (VkFence)fRunFences[runSlot];
 		bool submitted;
 		const char* failure = NULL;
 		{
@@ -2178,8 +2258,20 @@ SkiaGpu::RunWork(const char** _reason)
 				// for its fence below), so its semaphore is signalled and
 				// no submit waits for it: it is destroyed here, under the
 				// queue lock that TakeSignals() takes too.
-				for (size_t i = 0; i < fSignalled.size(); i++)
-					sDestroySemaphore(sDevice, (VkSemaphore)fSignalled[i], NULL);
+				// GPU perf round 1, A9: with two runs the run before may
+				// still be on the GPU; its semaphore goes once its fence
+				// passed (the other slot's wait above)
+				if (fTwoRuns) {
+					std::vector<uint64>& retired
+						= fRetiredSemaphores[runSlot ^ 1];
+					retired.insert(retired.end(), fSignalled.begin(),
+						fSignalled.end());
+				} else {
+					for (size_t i = 0; i < fSignalled.size(); i++) {
+						sDestroySemaphore(sDevice,
+							(VkSemaphore)fSignalled[i], NULL);
+					}
+				}
 				fSignalled.clear();
 				bool signal = shared;
 				VkSemaphore semaphore = signal
@@ -2209,6 +2301,12 @@ SkiaGpu::RunWork(const char** _reason)
 				} else {
 					fRunInFlight = true;
 					fRunSubmitted = true;
+					// A9: this slot's run is on the GPU; the next run uses
+					// the other slot
+					fRunBusy[runSlot] = true;
+					fRunFence = (uint64)fence;
+					if (fTwoRuns)
+						fRunSlot = runSlot ^ 1;
 					if (semaphore != VK_NULL_HANDLE)
 						fSignalled.push_back((uint64)semaphore);
 				}
@@ -2242,6 +2340,25 @@ SkiaGpu::RunWork(const char** _reason)
 					}
 				}
 				fRunInFlight = false;
+				// A9: when it is done, nothing of it is left on the GPU,
+				// nor of the run before it (one queue, in order): both
+				// slots' semaphores go
+				if (waited == B_OK) {
+					fRunBusy[runSlot] = false;
+					if (fTwoRuns) {
+						fRunBusy[runSlot ^ 1] = false;
+						BAutolock queueLock(sQueueLock);
+						for (uint32 s = 0; s < 2; s++) {
+							for (size_t i = 0;
+									i < fRetiredSemaphores[s].size(); i++) {
+								sDestroySemaphore(sDevice,
+									(VkSemaphore)fRetiredSemaphores[s][i],
+									NULL);
+							}
+							fRetiredSemaphores[s].clear();
+						}
+					}
+				}
 			}
 			if (atomic_get(&fAbandoned) != 0) {
 				// The recorder and its surfaces stay. Destroying them
@@ -2579,4 +2696,23 @@ SkiaGpu::TakeDrawMedian(bigtime_t* _median, int32* _count)
 	*_median = fSamples[count / 2];
 	fSampleCount = 0;
 	return true;
+}
+
+
+/*!	GPU perf round 1, A11: a window whose origin moves (a resize from the
+	left or the top) keeps its last VkImage as a spare and draws the next
+	size into it, when nothing else reads it any more. Off by default: the
+	spare is window memory the compositor does not count.
+*/
+/*static*/ bool
+SkiaGpu::SpareImages()
+{
+	static int32 sSpareImages = -1;
+	int32 value = atomic_get(&sSpareImages);
+	if (value < 0) {
+		value = GPUNode::NamedTrue("gpu_draw_spare_image") ? 1 : 0;
+		if (atomic_test_and_set(&sSpareImages, value, -1) < 0 && value == 1)
+			syslog(LOG_INFO, "app_server: gpu draw spare images (setting)\n");
+	}
+	return value == 1;
 }
