@@ -3581,6 +3581,11 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				if (draw->window == NULL
 					|| draw->window != layer->entry->window)
 					continue;
+				// #5613: a see-through view goes over the window's own
+				// corner, so that corner is composed first (without glass
+				// the view's clear pixels showed the desktop)
+				if (draw->premultiplied)
+					continue;
 				BRegion shareArea(draw->shape);
 				BRegion shareImage(BRect((float)draw->left, (float)draw->top,
 					(float)draw->left + draw->width - 1,

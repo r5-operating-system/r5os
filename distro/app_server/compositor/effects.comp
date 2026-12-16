@@ -32,8 +32,11 @@
 // #5613: mode 8, over: a see-through zero-copy view (AS_R5_SHARE_ALPHA),
 // its words premultiplied as VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR gives
 // them, over what is composed below (the window's own pixels and its
-// glass): below * (1 - alpha) + pixel. Mode 6 does the same before the
-// corner's coverage when 0x400 is in amount.
+// glass): below * (1 - alpha) + pixel. Mode 6 does the same in a round
+// corner when 0x400 is in amount: the window's own corner is already
+// composed below with its coverage, so the view's pixel, with the edge line
+// where the view covers it, goes over that once, scaled by the coverage:
+// below * (1 - alpha * coverage) + pixel * coverage.
 //
 // M13 step 2: with 0x10 in the mode, modes 3 and 4 read the window from its
 // image (binding 3) instead of the source buffer: a window that Skia draws.
@@ -438,12 +441,19 @@ main()
 		vec4 pixel = windowPixel(ivec2(effect.sourceX + at.x,
 			effect.sourceY + at.y));
 		vec4 below = unpack(target.pixels[index]);
-		// #5613: a see-through shared view lies over what is below first
-		if ((effect.amount & 0x400u) != 0u)
-			pixel.rgb += below.rgb * (1.0 - pixel.a);
+		float coverage = clamp(0.5 - distance, 0.0, 1.0);
+		if ((effect.amount & 0x400u) != 0u) {
+			// #5613: a see-through shared view over the window's corner,
+			// composed below with its coverage: the coverage once, and the
+			// edge line only where the view covers the line drawn below
+			vec3 over = mix(pixel.rgb, edgeLineColor() * pixel.a,
+				edgeLineMix(distance));
+			target.pixels[index] = pack(vec4(over * coverage
+				+ below.rgb * (1.0 - pixel.a * coverage), 1.0));
+			return;
+		}
 		vec3 color = blendLinear(pixel.rgb, edgeLineColor(),
 			edgeLineMix(distance));
-		float coverage = clamp(0.5 - distance, 0.0, 1.0);
 		target.pixels[index] = pack(vec4(blendLinear(below.rgb, color,
 			coverage), 1.0));
 		return;

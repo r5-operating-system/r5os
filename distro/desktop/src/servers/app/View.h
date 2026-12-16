@@ -233,6 +233,16 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			// #5613: a see-through shared view (AS_R5_SHARE_ALPHA) lies over
+			// its view colour, or with B_TRANSPARENT_COLOR over the colour
+			// of the nearest parent that has one (_BackgroundColor())
+			void			SetSeeThrough(bool seeThrough)
+								{ fSeeThrough = seeThrough; }
+			bool			IsSeeThrough() const;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 			// 9 Dec 2026: the screen area and the colour of every visible
 			// glass view of this subtree, parents before children
 			void			AddGlassTints(BObjectList<view_glass_tint, true>&
@@ -274,9 +284,10 @@ protected:
 			// straight alpha over it (R5_VIEW_BITMAP_STRAIGHT_ALPHA)
 			void			_FillBackground(DrawingEngine* drawingEngine,
 								BRegion& region, ::Overlay* overlayCookie);
-			void			_DrawStraightAlphaBitmap(
+			bool			_DrawStraightAlphaBitmap(
 								DrawingEngine* drawingEngine,
 								BRegion& region);
+			bool			_BackgroundColor(rgb_color* color) const;
 // SPDX-SnippetEnd
 
 			BString			fName;
@@ -340,6 +351,12 @@ protected:
 			// 9 Dec 2026: the colour Draw() last reported (GlassTintSent())
 			rgb_color		fGlassTintSent;
 			bool			fGlassTintKnown;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// #5613: SetSeeThrough()
+			bool			fSeeThrough = false;
 // SPDX-SnippetEnd
 };
 
