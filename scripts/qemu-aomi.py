@@ -10,6 +10,10 @@ Environment:
   AOMI_LINK_OFF  1: the network cable is out from the start
   AOMI_HOLD      1: keep QEMU running after "aomi: done" (stop it with
                  scripts/qmp-aomi.py <out-dir> quit)
+  AOMI_SMP       number of processors (default 4)
+  AOMI_MEM       memory in MiB (default 3072)
+  AOMI_TIMEOUT   seconds before the run is stopped (default 1800)
+  AOMI_DISPLAY   QEMU display, e.g. gtk for a window (default none)
 
 The guest asks the host for what it cannot do itself, one line on the
 serial port each:
@@ -173,8 +177,10 @@ def main():
     print("planted")
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-aomi",
-        "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "3072",
-        "-smp", "4", "-display", "none",
+        "-machine", "pc,accel=kvm", "-cpu", "host",
+        "-m", os.environ.get("AOMI_MEM", "3072"),
+        "-smp", os.environ.get("AOMI_SMP", "4"),
+        "-display", os.environ.get("AOMI_DISPLAY", "none"),
         "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
         "-vga", "std", "-usb", "-device", "usb-tablet",
         "-object", "rng-random,id=rng0,filename=/dev/urandom",
@@ -203,7 +209,7 @@ def main():
         seen = 0
         started = False
         next_enter = time.time() + 25
-        deadline = time.time() + 1800
+        deadline = time.time() + int(os.environ.get("AOMI_TIMEOUT", "1800"))
         while time.time() < deadline:
             time.sleep(0.4)
             if not started and time.time() >= next_enter:

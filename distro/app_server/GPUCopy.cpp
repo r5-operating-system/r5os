@@ -885,6 +885,24 @@ GPUCopy::ExportForCompositor(RenderingBuffer* back, uint8 backToken[16],
 }
 
 
+void
+GPUCopy::FrameBufferGone()
+{
+	pthread_mutex_lock(&sScanLock);
+	if (sScanHandle != 0 && sFd >= 0) {
+		r5_gpu_bo gone;
+		memset(&gone, 0, sizeof(gone));
+		gone.size = (uint32)sizeof(gone);
+		gone.version = 1;
+		gone.handle = sScanHandle;
+		ioctl(sFd, R5_GPU_BO_FREE, &gone, sizeof(gone));
+	}
+	sScanHandle = 0;
+	sGeneration++;
+	pthread_mutex_unlock(&sScanLock);
+}
+
+
 bool
 GPUCopy::ExportDesktopForCompositor(RenderingBuffer* back, uint32 mainWidth,
 	uint32 mainHeight, uint8 backToken[16], uint8 scanToken[16],
