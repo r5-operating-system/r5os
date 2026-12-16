@@ -241,6 +241,12 @@ License: GPL-2.0-or-later
 Source: https://github.com/tuxera/ntfs-3g
 Source code: https://github.com/r5-operating-system/r5os/tree/main/distro/rest/src/add-ons/kernel/file_systems/ntfs
 
+# Patience card faces
+The card faces of Patience: the English pattern playing cards by Dmitry Fomin, from Wikimedia Commons, cut from the deck picture and otherwise unmodified.
+
+License: CC0-1.0
+Source: https://commons.wikimedia.org/wiki/File:English_pattern_playing_cards_deck.svg
+
 # PDF Writer
 The Save as PDF printer. Copyright 2001-2009 Haiku, Inc. and the OpenBeOS authors (Philippe Houdoin, Simon Gauvin, Michael Pfeiffer); RegExp 1991-2000 Be Incorporated.
 
