@@ -885,15 +885,17 @@ acpi_cpuidle_init()
 		status = B_NOT_SUPPORTED;
 	}
 
-	for (int32 i = 0; status == B_OK && i < smp_get_num_cpus(); i++) {
+	for (int32 i = 0; status == B_OK && i < smp_get_num_cpus(); i++)
 		status = acpi_cpuidle_setup(sAcpiProcessor[i]);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		if (status == B_OK && sAcpiProcessor[i]->state_count > maxCState)
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (int32 i = 0; status == B_OK && i < smp_get_num_cpus(); i++) {
+		if (sAcpiProcessor[i]->state_count > maxCState)
 			sAcpiProcessor[i]->state_count = maxCState;
-		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 	if (status == B_OK) {
 		acpi_cstate_set_scheduler_mode(SCHEDULER_MODE_LOW_LATENCY);
