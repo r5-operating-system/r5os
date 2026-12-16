@@ -161,79 +161,16 @@ static int32 sBusMasterDemoted;
 // SPDX-SnippetEnd
 
 
-static status_t
-acpi_eval_pdc(acpi_cpuidle_driver_info *device)
-{
-	acpi_objects arg;
-	acpi_object_type obj;
-	uint32 cap[3];
-
-	arg.count = 1;
-	arg.pointer = &obj;
-	cap[0] = 1;
-	cap[1] = 1;
-	cap[2] = ACPI_PDC_C_C1_HALT | ACPI_PDC_SMP_C1PT | ACPI_PDC_SMP_C2C3;
-	cap[2] |= ACPI_PDC_SMP_P_SW | ACPI_PDC_SMP_C_SW | ACPI_PDC_SMP_T_SW;
-	cap[2] |= ACPI_PDC_C_C1_FFH | ACPI_PDC_C_C2C3_FFH;
-	cap[2] |= ACPI_PDC_SMP_T_SW | ACPI_PDC_P_FFH | ACPI_PDC_P_HWCOORD
-		| ACPI_PDC_T_FFH;
-	obj.object_type = ACPI_TYPE_BUFFER;
-	obj.buffer.length = sizeof(cap);
-	obj.buffer.buffer = cap;
-	status_t status = device->acpi->evaluate_method(device->acpi_cookie, "_PDC",
-		&arg, NULL);
-	return status;
-}
-
-
-static status_t
-acpi_eval_osc(acpi_cpuidle_driver_info *device)
-{
-	// guid for intel platform
-	dprintf("%s@%p\n", __func__, device->acpi_cookie);
-	static uint8 uuid[] = {
-		0x16, 0xA6, 0x77, 0x40, 0x0C, 0x29, 0xBE, 0x47,
-		0x9E, 0xBD, 0xD8, 0x70, 0x58, 0x71, 0x39, 0x53
-	};
-	uint32 cap[2];
-	cap[0] = 0;
-	cap[1] = ACPI_PDC_C_C1_HALT | ACPI_PDC_SMP_C1PT | ACPI_PDC_SMP_C2C3;
-	cap[1] |= ACPI_PDC_SMP_P_SW | ACPI_PDC_SMP_C_SW | ACPI_PDC_SMP_T_SW;
-	cap[1] |= ACPI_PDC_C_C1_FFH | ACPI_PDC_C_C2C3_FFH;
-	cap[1] |= ACPI_PDC_SMP_T_SW | ACPI_PDC_P_FFH | ACPI_PDC_P_HWCOORD
-		| ACPI_PDC_T_FFH;
-
-	acpi_objects arg;
-	acpi_object_type obj[4];
-
-	arg.count = 4;
-	arg.pointer = obj;
-
-	obj[0].object_type = ACPI_TYPE_BUFFER;
-	obj[0].buffer.length = sizeof(uuid);
-	obj[0].buffer.buffer = uuid;
-	obj[1].object_type = ACPI_TYPE_INTEGER;
-	obj[1].integer.integer = ACPI_PDC_REVID;
-	obj[2].object_type = ACPI_TYPE_INTEGER;
-	obj[2].integer.integer = sizeof(cap)/sizeof(cap[0]);
-	obj[3].object_type = ACPI_TYPE_BUFFER;
-	obj[3].buffer.length = sizeof(cap);
-	obj[3].buffer.buffer = (void *)cap;
-
-	acpi_data buf;
-	buf.pointer = NULL;
-	buf.length = ACPI_ALLOCATE_LOCAL_BUFFER;
-	status_t status = device->acpi->evaluate_method(device->acpi_cookie, "_OSC",
-		&arg, &buf);
-	if (status != B_OK)
-		return status;
-	acpi_object_type *osc = (acpi_object_type *)buf.pointer;
-	if (osc->object_type != ACPI_TYPE_BUFFER)
-		return B_BAD_TYPE;
-	if (osc->buffer.length != sizeof(cap))
-		return B_BUFFER_OVERFLOW;
-	return status;
-}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The processor _OSC and _PDC are no longer evaluated here: the kernel does
+// that once for every processor before any cpufreq or cpuidle module is
+// loaded, with the full capability word (issue #5614,
+// r5_acpi_processor_handshake() in arch_cpu_init_post_modules()). Doing it
+// here came after the cpufreq module had enabled HWP, and only when this
+// module was loaded.
+// SPDX-SnippetEnd
 
 
 static inline bool
@@ -577,23 +514,12 @@ acpi_cstate_quirks(acpi_cpuidle_driver_info *device)
 static status_t
 acpi_cpuidle_setup(acpi_cpuidle_driver_info *device)
 {
-	// _PDC is deprecated in the ACPI 3.0, we will try _OSC firstly
-	// and fall back to _PDC if _OSC fail
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// (Firmware that does not want to know, like the processor devices of
-	// AMD's Phoenix, has neither: like Linux, go on without.)
+	// _OSC or _PDC already ran (r5_acpi_processor_handshake(), #5614)
+	status_t status;
 	// SPDX-SnippetEnd
-	status_t status = acpi_eval_osc(device);
-	if (status != B_OK)
-		status = acpi_eval_pdc(device);
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (status != B_OK)
-	// SPDX-SnippetEnd
-		dprintf("failed to eval _OSC and _PDC\n");
 
 	acpi_data buffer;
 	buffer.pointer = NULL;

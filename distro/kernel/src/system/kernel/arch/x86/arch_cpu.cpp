@@ -55,6 +55,11 @@
 // SPDX-License-Identifier: MIT
 #include "r5_pstate.h"
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <arch/x86/r5_acpi_processor.h>
+// SPDX-SnippetEnd
 #include <boot/kernel_args.h>
 
 #include "paging/X86PagingStructures.h"
@@ -2198,6 +2203,14 @@ arch_cpu_init_post_modules(kernel_args* args)
 		sCpuRendezvous = sCpuRendezvous2 = 0;
 		call_all_cpus(&init_mtrrs, NULL);
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The ACPI processor handshake (#5614): once, before cpu.cpp loads the
+	// cpufreq module (which may enable HWP) and the cpuidle module.
+	r5_acpi_processor_handshake();
+	// SPDX-SnippetEnd
 
 	size_t threadExitLen = (addr_t)x86_end_userspace_thread_exit
 		- (addr_t)x86_userspace_thread_exit;

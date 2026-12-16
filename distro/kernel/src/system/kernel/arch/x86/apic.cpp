@@ -31,6 +31,18 @@
 
 static void *sLocalAPIC = NULL;
 static bool sX2APIC = false;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The thermal LVT as the firmware left it on the boot CPU (#5614; Linux:
+// lvtthmr_init in drivers/thermal/intel/therm_throt.c)
+static uint32 sLVTThermalBoot;
+// IA32_MISC_ENABLE bit 3: automatic thermal control (TM1)
+static const uint32 kMSRMiscEnable = 0x1a0;
+static const uint64 kMiscEnableTM1 = 1ULL << 3;
+// bits 10:8 of an LVT entry, the delivery mode
+static const uint32 kLVTDeliveryModeMask = 0x700;
+// SPDX-SnippetEnd
 
 
 bool
@@ -79,6 +91,88 @@ apic_version()
 	else
 		return apic_read(APIC_VERSION);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static uint32
+apic_lvt_thermal()
+{
+	if (sX2APIC)
+		return x86_read_msr(IA32_MSR_APIC_LVT_THERMAL_SENSOR);
+	else
+		return apic_read(APIC_LVT_THERMAL_SENSOR);
+}
+
+
+static void
+apic_set_lvt_thermal(uint32 config)
+{
+	if (sX2APIC)
+		x86_write_msr(IA32_MSR_APIC_LVT_THERMAL_SENSOR, config);
+	else
+		apic_write(APIC_LVT_THERMAL_SENSOR, config);
+}
+
+
+/*!	The thermal LVT and TM1, as intel_init_thermal() in Linux leaves them
+	(drivers/thermal/intel/therm_throt.c), issue #5614.
+	An application processor comes out of INIT with its thermal LVT masked.
+	When the firmware routes the boot CPU's thermal interrupt to SMI, every
+	CPU gets that value back, so the firmware's own thermal handling sees
+	all cores. When it is an SMI and TM1 is on, the firmware handles it and
+	there is nothing more to do.
+	Otherwise the entry stays masked. Linux writes its thermal vector masked
+	here and unmasks it when its handler is ready; R5 has no thermal
+	interrupt handler (the HWP notification interrupt stays off too,
+	intel_pstates.cpp), so masked is the state Linux has without one. The
+	interrupt thresholds in IA32_THERM_INTERRUPT are left as they are, for
+	the same reason.
+	TM1, the processor's own throttling when it is too hot, is turned on.
+*/
+static void
+apic_thermal_per_cpu_init(int32 cpu)
+{
+	if (gCPU[cpu].arch.vendor != VENDOR_INTEL
+		|| x86_check_feature(IA32_FEATURE_EXT_HYPERVISOR, FEATURE_EXT)
+		|| !x86_check_feature(IA32_FEATURE_ACPI, FEATURE_COMMON)
+		|| !x86_check_feature(IA32_FEATURE_TM, FEATURE_COMMON)) {
+		return;
+	}
+	// the thermal LVT is entry 5 (lapic_get_maxlvt() >= 5)
+	if (((apic_version() >> 16) & 0xff) < 5)
+		return;
+
+	if (cpu == 0)
+		sLVTThermalBoot = apic_lvt_thermal();
+	uint32 boot = sLVTThermalBoot;
+
+	if ((boot & kLVTDeliveryModeMask) != APIC_DELIVERY_MODE_FIXED)
+		apic_set_lvt_thermal(boot);
+
+	uint64 miscEnable = x86_read_msr(kMSRMiscEnable);
+	bool smi = (boot & APIC_DELIVERY_MODE_SMI) != 0;
+	if ((miscEnable & kMiscEnableTM1) != 0 && smi) {
+		if (cpu == 0) {
+			dprintf("R5 thermal: LVT 0x%08" B_PRIx32 " handled by SMI, "
+				"TM1 on\n", boot);
+		}
+		return;
+	}
+
+	apic_set_lvt_thermal((apic_lvt_thermal() & 0xff)
+		| APIC_DELIVERY_MODE_FIXED | APIC_LVT_MASKED);
+	if ((miscEnable & kMiscEnableTM1) == 0)
+		x86_write_msr(kMSRMiscEnable, miscEnable | kMiscEnableTM1);
+
+	if (cpu == 0) {
+		dprintf("R5 thermal: LVT 0x%08" B_PRIx32 " now 0x%08" B_PRIx32
+			" (masked, no handler), TM1 %s\n", boot, apic_lvt_thermal(),
+			(miscEnable & kMiscEnableTM1) != 0 ? "was on" : "turned on");
+	}
+}
+// SPDX-SnippetEnd
 
 
 uint32
@@ -385,6 +479,12 @@ apic_per_cpu_init(kernel_args *args, int32 cpu)
 #endif
 
 	apic_timer_per_cpu_init(args, cpu);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	apic_thermal_per_cpu_init(cpu);
+	// SPDX-SnippetEnd
 
 	/* setup error vector to 0xfe */
 	config = (apic_lvt_error() & 0xffffff00) | 0xfe;

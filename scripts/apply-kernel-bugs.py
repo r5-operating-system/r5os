@@ -36,6 +36,9 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/64/arch.S",
         # R5: MSR reads and writes that survive a #GP (issue #5259)
         "headers/private/kernel/arch/x86/r5_msr.h",
+        # R5: the ACPI processor handshake, once before the cpufreq and
+        # cpuidle modules (issue #5614, distro/kernel/x86/r5_acpi_processor.cpp)
+        "headers/private/kernel/arch/x86/r5_acpi_processor.h",
         "src/system/kernel/arch/x86/64/stubs.S",
         "src/system/kernel/arch/x86/64/thread.cpp",
         # R5: a #GP under user_memcpy()'s fault handler (a non-canonical
@@ -407,6 +410,11 @@ def install_pstate() -> None:
         "cpu readout",
     )
     install_file(
+        root / "distro/kernel/x86/r5_acpi_processor.cpp",
+        HAIKU / "src/system/kernel/arch/x86/r5_acpi_processor.cpp",
+        "ACPI processor handshake",
+    )
+    install_file(
         root / "distro/cpu/r5_pstate_log.cpp",
         HAIKU / "src/bin/r5_pstate_log.cpp",
         "cpu log",
@@ -452,6 +460,13 @@ def install_pstate() -> None:
         "\tr5_pstate.cpp\n\tr5_direct_map.cpp\n",
         "\tr5_direct_map.cpp\n",
         "kernel Jamfile direct map",
+    )
+    insert_once(
+        HAIKU / "src/system/kernel/arch/x86/Jamfile",
+        "\tr5_direct_map.cpp\n",
+        "\tr5_direct_map.cpp\n\tr5_acpi_processor.cpp\n",
+        "\tr5_acpi_processor.cpp\n",
+        "kernel Jamfile ACPI processor",
     )
     insert_once(
         HAIKU / "src/bin/Jamfile",
