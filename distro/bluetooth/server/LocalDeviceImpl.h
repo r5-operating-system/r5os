@@ -155,6 +155,9 @@ private:
 public:
 	// HCI Reset, then SetupController() from its Command Complete.
 	void				ResetController();
+	// HCI Reset with no setup after it: the server quits (air/OS
+	// 244d0f223e).
+	void				ResetOnQuit();
 	// Forget a paired device (Classic and LE) and end its link.
 	bool				R5Forget(const bdaddr_t& address);
 	// BT_MSG_R5_GET_PAIRED and BT_MSG_R5_DISCONNECT (Classic and LE).
@@ -255,6 +258,8 @@ private:
 	uint8				fScanMode;
 	status_t			_IssueSetupCommand(const void* command, size_t size,
 							uint16 opcode);
+	// The setup step after Read Buffer Size (SetupController()).
+	void				_ReadLocalFeaturesForSetup();
 	// Read Scan Enable, and Read Page Scan Activity when asked, through
 	// the server's own petitions; the answers are logged.
 	void				_ReadScanState(bool pageScanActivity);

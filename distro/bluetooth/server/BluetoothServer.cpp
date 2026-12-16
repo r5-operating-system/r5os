@@ -187,8 +187,10 @@ bool BluetoothServer::QuitRequested(void)
 	fHFPGateway->Stop();
 	fDevicesLock.Lock();
 	while ((lDeviceImpl = (LocalDeviceImpl*)
-		fLocalDevicesList.RemoveItemAt(0)) != NULL)
+		fLocalDevicesList.RemoveItemAt(0)) != NULL) {
+		lDeviceImpl->ResetOnQuit();
 		delete lDeviceImpl;
+	}
 	fDevicesLock.Unlock();
 
 	fDeviceManager->Lock();
