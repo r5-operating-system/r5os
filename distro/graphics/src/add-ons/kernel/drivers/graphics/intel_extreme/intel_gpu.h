@@ -83,6 +83,10 @@ enum {
 	// Intel A (13 Dec 2026): the initial breadcrumb of a request writes
 	// the low 32 bits of its sequence here, slot * 8 into the fences page
 	INTEL_GPU_STARTED_OFFSET	= 2048,
+	// Execlists context IDs (ccid): kernel context is 0x20 (trace), file
+	// context in slot n is 0x21 + n
+	INTEL_GPU_KERNEL_CTX_ID		= 0x20,
+	INTEL_GPU_FIRST_FILE_CTX_ID	= 0x21,
 };
 
 struct intel_gpu_pt_chunk {
@@ -337,10 +341,12 @@ void intel_gpu_power_park(intel_gpu& gpu);
 void intel_gpu_power_work(intel_gpu& gpu);
 	// unparked: the PM interrupts seen since the last call move the
 	// frequency (rps_work()); one log line a second at most
-void intel_gpu_power_boost(intel_gpu& gpu);
-	// unparked: a client waits for work that has not completed; the
-	// request goes to the highest frequency (intel_rps_boost(), the
-	// client boost of rps_work())
+void intel_gpu_power_boost(intel_gpu& gpu, bool hasWork);
+	// increments the live waiter count; while unparked with work in flight,
+	// raises the request to the highest frequency (intel_rps_boost())
+void intel_gpu_power_boost_end(intel_gpu& gpu);
+	// decrements the live waiter count when a wait ends
+	// (intel_rps_dec_waiters())
 bigtime_t intel_gpu_power_park_delay();
 	// how long the GT stays unparked when idle: one down evaluation
 	// interval (review of boot i7d)

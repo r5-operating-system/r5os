@@ -190,6 +190,11 @@ typedef struct r5_gpu_backend_ops {
 	 * for a cache-coherent object (i915_gem_object_set_cache_coherency(),
 	 * i915_gem_clflush_object()). Null or 0: every buffer is flushed. */
 	int			(*batches_coherent)(void);
+	/* #5614 review: paired with wait_boost() when a client wait ends
+	 * (Linux's intel_rps_dec_waiters()), so the vendor keeps a live waiter
+	 * count and blocks DOWN while any client is waiting. With the GPU lock.
+	 * Null: no waiter count. */
+	void		(*wait_boost_end)(void);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;

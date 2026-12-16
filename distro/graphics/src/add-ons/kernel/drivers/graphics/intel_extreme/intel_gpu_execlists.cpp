@@ -103,9 +103,9 @@ static const uint32 kContextWorkarounds[][2] = {
 };
 
 static const uint32 kSeqno = 1;
-static const uint32 kContextId = 0x20;
+static const uint32 kContextId = INTEL_GPU_KERNEL_CTX_ID;
 	// execlists ccid of the first context, port 0 upper dword in the trace
-static const uint32 kFirstFileContextId = 0x21;
+static const uint32 kFirstFileContextId = INTEL_GPU_FIRST_FILE_CTX_ID;
 	// I2b: the ccid of the file context in slot 0; slot n is 0x21 + n
 
 // gen9_init_indirectctx_bb()'s size, for every context image
@@ -688,6 +688,15 @@ intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries, bool log,
 			head = (head + 1) % INTEL_GEN8_CSB_ENTRIES;
 			uint32 status = hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2];
 			uint32 id = hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2 + 1];
+			// csb_read() (gt/intel_execlists_submission.c): mark the entry
+			// consumed so a stale reuse can be spotted. Gen 9 BC has LLC
+			// (HWSP is WB coherent), so no cache-line clflush is needed.
+			hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2] = 0xffffffff;
+			hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2 + 1] = 0xffffffff;
+			if (status == 0xffffffff && id == 0xffffffff) {
+				INTEL_GPU_LOG("CSB[%" B_PRIu32 "]: stale entry (0xffffffff)\n",
+					head);
+			}
 			if (log) {
 				INTEL_GPU_LOG("CSB[%" B_PRIu32 "]: status 0x%08" B_PRIx32
 					" context 0x%08" B_PRIx32 "\n", head, status, id);

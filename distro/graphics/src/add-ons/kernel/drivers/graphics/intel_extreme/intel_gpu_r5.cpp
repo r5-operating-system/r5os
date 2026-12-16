@@ -287,8 +287,9 @@ intel_park()
 			& INTEL_RING_FAULT_VALID) != 0)
 		return;
 	intel_gpu_power_park(*gpu);
-	// __gt_park() ends with intel_synchronize_irq() before releasing
-	// forcewake
+	// __gt_park() calls intel_synchronize_irq() before dropping its
+	// POWER_DOMAIN_GT_IRQ reference (Linux holds no forcewake across the GT
+	// wakeref); R5 syncs here before releasing its held forcewake
 	intel_gpu_power_sync_irq(*gpu, "park");
 	intel_gpu_forcewake_put(*gpu);
 	sAwake = false;
@@ -399,8 +400,8 @@ intel_progress()
 		intel_gpu_csb_events(*gpu, &entries, sSubmitDebug != 0, &last,
 			&lastId);
 		if (entries != 0 && (last & INTEL_CTX_STATUS_ACTIVE_IDLE) != 0) {
-			uint32 expected = sKernelSwitch ? 0x20u
-				: (0x21u + sActive->slot);
+			uint32 expected = sKernelSwitch ? INTEL_GPU_KERNEL_CTX_ID
+				: (INTEL_GPU_FIRST_FILE_CTX_ID + sActive->slot);
 			static bool sCsbMismatchLogged = false;
 			if (lastId != expected && !sCsbMismatchLogged) {
 				sCsbMismatchLogged = true;
@@ -494,10 +495,19 @@ static void
 intel_wait_boost()
 {
 	intel_gpu* gpu = sIntelGpu;
-	if (!sPowerOn || !sAwake || gpu == NULL)
+	if (gpu == NULL)
 		return;
-	if (sPendingCount > 0)
-		intel_gpu_power_boost(*gpu);
+	intel_gpu_power_boost(*gpu, sPowerOn && sAwake && sPendingCount > 0);
+}
+
+
+static void
+intel_wait_boost_end()
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL)
+		return;
+	intel_gpu_power_boost_end(*gpu);
 }
 
 
@@ -2067,6 +2077,7 @@ r5_gpu_backend_ops gR5GpuOps = {
 	intel_wait_boost,		// wait_boost (boot i7d)
 	NULL,					// vm_map_batch: flushed per table page
 	intel_batches_coherent,	// batches_coherent (round 1, K11)
+	intel_wait_boost_end,	// wait_boost_end (#5614 review)
 };
 
 

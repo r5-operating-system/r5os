@@ -106,7 +106,8 @@ struct rps_state {
 	int32		power;		// rps_power
 	uint64		timestamp_hz;
 	bool		active;		// unparked, PM interrupts on
-	bool		boost_wanted;	// a waitboost for the next work pass
+	uint32		waiters;	// live clients sleeping on GPU work (num_waiters)
+	uint32		pm_imr;		// shadow of GEN8_GT_IMR(2), under sIrqLock
 
 	bigtime_t	log_at;
 	uint32		requests;	// RPNSWREQ writes since the last line
@@ -316,16 +317,46 @@ rps_request(intel_gpu& gpu, uint32 value)
 
 
 static void
+rps_pm_imr_mask(intel_gpu& gpu, uint32 events)
+{
+	// gen6_gt_pm_mask_irq(): mask only the requested PM events, preserving
+	// the other bits (GuC) in GEN8_GT_IMR(2). Caller holds sIrqLock.
+	sRps.pm_imr |= events;
+	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), sRps.pm_imr);
+}
+
+
+static void
+rps_pm_imr_unmask(intel_gpu& gpu, uint32 events)
+{
+	// gen6_gt_pm_unmask_irq(): unmask only the requested PM events.
+	// Caller holds sIrqLock.
+	sRps.pm_imr &= ~events;
+	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), sRps.pm_imr);
+}
+
+
+static void
 rps_interrupts_off(intel_gpu& gpu)
 {
-	// rps_disable_interrupts(): PMINTRMSK all masked, the events masked
-	// and disabled in bank 2, then the IIR cleared
+	// rps_disable_interrupts() (gt/intel_rps.c): mask PMINTRMSK and bank 2
+	// IMR/IER, then intel_synchronize_irq(), then clear IIR and pm_iir
+	// (no separate workqueue to cancel_work_sync: power_work runs under
+	// sGpuLock).
 	intel_gpu_write(gpu, INTEL_GEN6_PMINTRMSK,
 		~0u & ~INTEL_GEN8_PMINTR_DISABLE_REDIRECT_TO_GUC);
 	cpu_status state = disable_interrupts();
 	acquire_spinlock(&sIrqLock);
-	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~0u);
+	rps_pm_imr_mask(gpu, kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IER(2), 0);
+	intel_gpu_read(gpu, INTEL_GEN8_GT_IMR(2));
+	release_spinlock(&sIrqLock);
+	restore_interrupts(state);
+
+	intel_gpu_power_sync_irq(gpu, "rps off");
+
+	state = disable_interrupts();
+	acquire_spinlock(&sIrqLock);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_read(gpu, INTEL_GEN8_GT_IIR(2));
@@ -346,7 +377,7 @@ rps_interrupts_on(intel_gpu& gpu)
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IER(2), kRpsEvents);
-	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~kRpsEvents);
+	rps_pm_imr_unmask(gpu, kRpsEvents);
 	intel_gpu_read(gpu, INTEL_GEN8_GT_IMR(2));
 	release_spinlock(&sIrqLock);
 	restore_interrupts(state);
@@ -396,6 +427,7 @@ intel_gpu_power_start(intel_gpu& gpu, uint64 timestampHz)
 	memset(&sRps, 0, sizeof(sRps));
 	sRps.timestamp_hz = timestampHz;
 	sRps.last = ~0u;
+	sRps.pm_imr = ~0u;
 	sRps.power = RPS_POWER_UNKNOWN;
 	if (timestampHz == 0) {
 		INTEL_KERNEL_LOG("power: no CS timestamp frequency, off\n");
@@ -556,9 +588,6 @@ intel_gpu_power_park(intel_gpu& gpu)
 	sRps.active = false;
 	sRps.parks++;
 	rps_interrupts_off(gpu);
-	// rps_disable_interrupts() ends with intel_synchronize_irq() before
-	// intel_rc6_park() enables RC6
-	intel_gpu_power_sync_irq(gpu, "rps off");
 	if (sRps.last > sRps.idle) {
 		// the idle frequency, thresholds unchanged
 		rps_set(gpu, sRps.idle, false);
@@ -588,15 +617,15 @@ intel_gpu_power_park(intel_gpu& gpu)
 void
 intel_gpu_power_interrupt(intel_gpu& gpu, uint32 iir)
 {
-	// gen6_rps_irq_handler(): keep the events, mask them until the work
-	// ran (bank 2 IMR needs no forcewake); serialised with thread context
-	// by sIrqLock (interrupts are already disabled in the ISR)
+	// gen6_rps_irq_handler(): keep the events, mask only those PM events
+	// until the work ran (bank 2 IMR needs no forcewake); serialised with
+	// thread context by sIrqLock (interrupts are already disabled in ISR)
 	uint32 events = iir & kRpsEvents;
 	if (events == 0)
 		return;
 	acquire_spinlock(&sIrqLock);
 	atomic_or(&gpu.pm_iir, (int32)events);
-	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~0u);
+	rps_pm_imr_mask(gpu, events);
 	release_spinlock(&sIrqLock);
 	intel_gpu_kernel_interrupt();
 }
@@ -613,12 +642,12 @@ intel_gpu_power_work(intel_gpu& gpu)
 	release_spinlock(&sIrqLock);
 	restore_interrupts(state);
 
-	bool boost = sRps.boost_wanted;
-	sRps.boost_wanted = false;
+	// rps_work(): client_boost stays true while any client is waiting
+	// (sRps.waiters > 0), so DOWN is blocked across passes while a waiter
+	// sleeps, preventing max / max-1 oscillation.
+	bool boost = sRps.waiters > 0;
 
-	if (boost || (iir & kRpsEvents) != 0) {
-		// rps_work(): client boost takes precedence over DOWN so a waiting
-		// client does not oscillate between max and max - 1
+	if ((iir & kRpsEvents) != 0 || (boost && sRps.cur < sRps.max)) {
 		int32 adj = sRps.adj;
 		int32 value = (int32)sRps.cur;
 		if (boost && sRps.cur < sRps.max) {
@@ -651,7 +680,7 @@ intel_gpu_power_work(intel_gpu& gpu)
 			state = disable_interrupts();
 			acquire_spinlock(&sIrqLock);
 			if (gpu.power_on && sRps.active)
-				intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~kRpsEvents);
+				rps_pm_imr_unmask(gpu, kRpsEvents);
 			release_spinlock(&sIrqLock);
 			restore_interrupts(state);
 		}
@@ -670,13 +699,13 @@ intel_gpu_power_work(intel_gpu& gpu)
 		" MHz, %" B_PRIu32 " up and %" B_PRIu32 " down events, %" B_PRIu32
 		" boosts, %" B_PRIu32 " requests, RC6 %" B_PRIu64
 		" ms since power on%s, %" B_PRIu32 " parks, %" B_PRIu32
-		" unparks, kswitch %" B_PRIu32 ", rtcr %" B_PRIu32 ", fw_to %"
-		B_PRIu32 ", irq_to %" B_PRIu32 "\n", mhz(sRps.cur), mhz(actual),
-		sRps.ups, sRps.downs, sRps.boosts, sRps.requests,
-		sRps.rc6_units * kRc6UnitNs / 1000000,
+		" unparks, waiters %" B_PRIu32 ", kswitch %" B_PRIu32 ", rtcr %"
+		B_PRIu32 ", fw_to %" B_PRIu32 ", irq_to %" B_PRIu32 "\n",
+		mhz(sRps.cur), mhz(actual), sRps.ups, sRps.downs, sRps.boosts,
+		sRps.requests, sRps.rc6_units * kRc6UnitNs / 1000000,
 		sRps.rc6_off ? " (RC6 off)" : "", sRps.parks, sRps.unparks,
-		gpu.diag_kswitch, gpu.diag_rtcr, gpu.diag_fw_timeouts,
-		sRps.irq_sync_timeouts);
+		sRps.waiters, gpu.diag_kswitch, gpu.diag_rtcr,
+		gpu.diag_fw_timeouts, sRps.irq_sync_timeouts);
 	sRps.parks = 0;
 	sRps.unparks = 0;
 	sRps.ups = 0;
@@ -702,15 +731,28 @@ intel_gpu_power_park_delay()
 
 
 void
-intel_gpu_power_boost(intel_gpu& gpu)
+intel_gpu_power_boost(intel_gpu& gpu, bool hasWork)
 {
-	// intel_rps_boost(): once per wait, only while active, and only when
-	// below the boost frequency; rps_work() then sets it
-	if (!gpu.power_on || !sRps.active || sRps.cur >= sRps.max)
+	// intel_rps_boost(): always increment the live waiter count so it stays
+	// balanced with intel_gpu_power_boost_end(); kick rps_work() when
+	// unparked with unfinished work and below max frequency.
+	bool first = sRps.waiters++ == 0;
+	if (!gpu.power_on || !sRps.active || !hasWork)
 		return;
-	sRps.boosts++;
-	sRps.boost_wanted = true;
-	intel_gpu_power_work(gpu);
+	if (first || sRps.cur < sRps.max) {
+		if (sRps.cur < sRps.max)
+			sRps.boosts++;
+		intel_gpu_power_work(gpu);
+	}
+}
+
+
+void
+intel_gpu_power_boost_end(intel_gpu& /*gpu*/)
+{
+	// intel_rps_dec_waiters()
+	if (sRps.waiters > 0)
+		sRps.waiters--;
 }
 
 
