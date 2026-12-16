@@ -98,7 +98,6 @@ status_t HciPacketHandler(void* data, int32 code, size_t size);
 // SPDX-License-Identifier: MIT
 // From air/OS 59969a7993, 341e51c799 and 1fa2d28f58 by jmgasper, fitted to
 // R5's PostACL() and kept per radio here instead of in bluetooth_device.
-//
 // The receive port, written without waiting, and the packets dropped
 // because it was full.
 static port_id sRXPort = -1;

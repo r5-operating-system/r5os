@@ -222,10 +222,11 @@ event_complete(void* cookie, status_t status, void* data, size_t actual_len)
 		goto resubmit;
 	}
 	receive_errors(bdev, true) = 0;
-	// SPDX-SnippetEnd
 
+	// An empty answer ends nothing: queue the transfer again.
 	if (actual_len == 0)
 		goto resubmit;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -309,10 +310,11 @@ acl_rx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 		goto resubmit;
 	}
 	receive_errors(bdev, false) = 0;
-	// SPDX-SnippetEnd
 
+	// An empty answer ends nothing: queue the transfer again.
 	if (actual_len == 0)
 		goto resubmit;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
