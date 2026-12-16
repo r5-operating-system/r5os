@@ -181,8 +181,8 @@ fi
 #          boot-next first runs check (the self-test, Intel boot 8's
 #          checks), then p6-measure.
 #   X1 x1b the same with them on, and the compositor's scanout of #5567
-#          (A1, gpu_compositor_scanout). Both also run VulkanTeapot, GLTeapot and
-#          Godot G5 (as stick 1's A and B); use the touchpad before
+#          (A1, gpu_compositor_scanout). Both also run Godot G5 (the
+#          self-test runs VulkanTeapot and GLTeapot); use the touchpad before
 #          boot-next (#5577). Then the file goes.
 # Every switch not named keeps its default, so the release-supported GPU
 # keeps its ring, kernel stage, interrupt and GART.
