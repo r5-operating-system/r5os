@@ -4,6 +4,8 @@
 
 Design, 15 Dec 2026, for finding K14 of GPU performance round 1 (`docs/design/GPU-PERF-ROUND-1.md`). On 15 Dec the owner chose to change what the submit and fence calls mean, as Linux's `drm_sched` does, and to build it in round 1. The conditions: a version check between the kernel and the R5 DRM library, so that a mismatched pair fails cleanly, and the GFX9 contracts stay exactly as they are (section "What does not change"). The other option, a new call next to the old one with the old path unchanged, was not chosen: R5 has no 1.0 release and nothing outside R5 uses the interface yet, so two paths would be cost without a user.
 
+**Status (16 Dec 2026): built.** K14a to K14e landed in one pull request, #5565 (libdrm `2.4.134-5`), and the review fix for waits on another program's work in #5585 (libdrm `-6`). This note is kept as the design record; where it and the code differ, the code and `CHANGELOG.md` are right, and the differences found so far are corrected below. Not yet proven on hardware: the stick checks at the end of "The work, in parts".
+
 ## In plain words
 
 Today a program that hands the GPU work waits inside that call until the GPU can take it. It waits for two things: the work it depends on (another frame, another program's buffer) and room in the ring. Linux doesn't make the program wait. It puts the work in a queue and returns at once, and a scheduler writes the work to the ring later. The program's thread can then prepare the next frame in the meantime.
@@ -83,7 +85,7 @@ Before the stop hook runs, the queue is frozen and every queued job fails with `
 
 - `R5_GPU_API_MAJOR` goes to 2 and `R5_GPU_API_MINOR` to 0. `r5_gpu_cs` and `r5_gpu_fence` go to struct version 2. The fields keep their places; only the meaning of `sequence` changes.
 - **The kernel** refuses `CS_SUBMIT` and `FENCE_WAIT` with struct version 1. It answers `B_MISMATCHED_VALUES` (Haiku has no `B_BAD_VERSION`) and logs one line per file: `r5 gpu: CS_SUBMIT version 1 from an older R5 DRM library refused`. So an older library cannot misread numbers: its first submit fails, Mesa reports the device lost, and the program can start again on the software path.
-- **The R5 DRM library** reads `api_major` from `GET_INFO` when the device is opened (it already reads `GET_INFO` there). If the major is not 2, the open fails with one syslog line (`r5 libdrm: kernel GPU interface 1.1, this library needs 2.x`). Mesa then finds no GPU device and uses Lavapipe and llvmpipe, which always stay installed.
+- **The R5 DRM library** reads `api_major` from `GET_INFO` when the device is opened (it already reads `GET_INFO` there). If the major is not 2, it does not list that driver and fails every call on its file, with one line on standard error, once per program (`r5 libdrm: the GPU driver speaks interface 1, this library 2; the GPU is not used`). Mesa then finds no GPU device and uses Lavapipe and llvmpipe, which always stay installed.
 - **app_server** reads `api_major` when it opens the render node for GPU copy and the compositor. If the major is not 2, it uses the software path, with one line in its log.
 - **Shipping:** the kernel driver, libdrm-r5 (a new package revision), app_server and the tool come from the same image. A mismatch can only come from a partial update, and the checks above turn that into the software path, not a misread number.
 
@@ -123,13 +125,9 @@ The round 1 stick checks these anyway, on the release-supported GPU: boot A writ
   - the retire thread instead of a workqueue;
   - a lost file instead of a per-fence error code. Mesa already turns a lost file into `VK_ERROR_DEVICE_LOST`.
 
-## AGENTS.md: proposed wording
+## AGENTS.md: the rule that was decided
 
-Today: "The R5 GPU interface is additive: a call that shipped does not change."
-
-Proposed: "The R5 GPU interface is additive from R5 1.0 on: from then, a call that shipped does not change. Before 1.0 a call may change when that is the right fix, if the kernel and the R5 DRM library check each other's version so that a mismatched pair fails cleanly, every caller in this repository changes in the same pull request, and `docs/GPU-ARCHITECTURE.md` says what changed."
-
-The comment at the top of `r5_gpu.h` follows that wording. Nothing in AGENTS.md changes until the owner approves the text.
+This note proposed "additive from R5 1.0 on". The owner later fixed a different point in time, and that is the rule in `AGENTS.md` today: the R5 GPU interface is fixed from the first release candidate on; from then, a call that shipped does not change. Until then a call changes whenever that is the right fix, every caller in this repository changes in the same pull request, and `docs/GPU-ARCHITECTURE.md` says what changed. The version check of this design stays, because it turns a partial update into the software path instead of misread numbers, but the rule itself no longer asks for one. The comment at the top of `r5_gpu.h` follows `AGENTS.md`.
 
 ## The work, in parts
 
