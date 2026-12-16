@@ -48,6 +48,25 @@ static const bigtime_t kInputReadyIdleInterval = 16000;
 static const bigtime_t kInputWarmThreshold = 200000;
 static const bigtime_t kInputIdleThreshold = 1000000;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Start-up of an I2C HID device (HID over I2C protocol, section 7).
+static const uint16 kDescriptorLength = 30;
+static const uint16 kDescriptorVersion = 0x0100;
+static const uint16 kMaxReportDescriptorLength = 4096;
+static const uint16 kVendorELAN = 0x04f3;
+static const uint16 kNoInputData = 0xffff;
+static const uint16 kInputLengthSize = 2;
+static const bigtime_t kCommandRetryDelay = 450;
+static const bigtime_t kPowerOnDelay = 60000;
+static const bigtime_t kResetAckTimeout = 1000000;
+static const bigtime_t kResetAckPoll = 1000;
+static const bigtime_t kResetFixedWait = 100000;
+static const bigtime_t kResetRetryDelay = 1000000;
+static const int32 kResetAttempts = 4;
+static const int32 kMaxLoggedDrops = 20;
+// SPDX-SnippetEnd
 
 
 HIDDevice::HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
@@ -80,6 +99,19 @@ HIDDevice::HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
 		fI2C(i2c),
 		fI2CCookie(i2cCookie)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fLoggedDrops = 0;
+
+	// Is anything at this address?
+	fStatus = _Probe();
+	if (fStatus != B_OK) {
+		ERROR("no device answers at 0x%02x\n", fDescriptorAddress);
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	// fetch HID descriptor
 	fStatus = _FetchBuffer((uint8*)&fDescriptorAddress,
 		sizeof(fDescriptorAddress), &fDescriptor, sizeof(fDescriptor));
@@ -88,18 +120,21 @@ HIDDevice::HIDDevice(uint16 descriptorAddress, i2c_device_interface* i2c,
 		return;
 	}
 
-#if 0
-	// _Reset needs fDescriptor to be able to send a reset command to the device, so we can do it
-	// only now after fetching the HID descriptor.
-	// But resetting here does not work: the HID report cannot be fetched after a report.
-	// For now, let's assume the BIOS has set up the device in a reasonable state and we don't need
-	// to do a reset.
-	fStatus = _Reset();
-	if (fStatus != B_OK) {
-		ERROR("failed to execute reset command\n");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fStatus = _CheckDescriptor();
+	if (fStatus != B_OK)
 		return;
+
+	// The device answers the reset with an empty input report. It must be
+	// read before the report descriptor. A device that does not take the
+	// reset is still used as it is, as before the reset was added.
+	if (_Reset() != B_OK) {
+		ERROR("%04x:%04x: reset failed, using the device as it is\n",
+			fDescriptor.wVendorID, fDescriptor.wProductID);
 	}
-#endif
+	// SPDX-SnippetEnd
 
 	// fetch HID Report descriptor
 
@@ -297,6 +332,8 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
+	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (fInputReady != NULL && report->Type() == HID_REPORT_TYPE_INPUT) {
 		// Read the input register only when the device has a report ready.
@@ -307,11 +344,7 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 				atomic_set(&fTransferScheduled, 0);
 				return B_DEV_NOT_READY;
 			}
-	// SPDX-SnippetEnd
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-			// SPDX-License-Identifier: MIT
 			bigtime_t idleTime = system_time() - fTransferLastschedule;
 			bigtime_t interval = kInputReadyPollInterval;
 			if (idleTime > kInputIdleThreshold)
@@ -320,42 +353,54 @@ HIDDevice::MaybeScheduleTransfer(HIDReport *report)
 				interval = kInputReadyWarmInterval;
 
 			status_t status = snooze_etc(interval,
-			// SPDX-SnippetEnd
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
-				// SPDX-License-Identifier: MIT
 				B_SYSTEM_TIMEBASE, B_RELATIVE_TIMEOUT | B_CAN_INTERRUPT);
 			if (status == B_INTERRUPTED) {
 				atomic_set(&fTransferScheduled, 0);
 				return status;
 			}
 		}
-				// SPDX-SnippetEnd
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		fTransferLastschedule = system_time();
-		// SPDX-SnippetEnd
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 duncanmcqueen
-	// SPDX-License-Identifier: MIT
 	}
 	// SPDX-SnippetEnd
 
-	status_t status = _FetchBuffer((uint8*)&fDescriptor.wInputRegister,
-		sizeof(fDescriptor.wInputRegister), fTransferBuffer, fDescriptor.wMaxInputLength);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// With a ready line the report is a plain read, as the HID over I2C
+	// specification asks. Without one the input register is read on each
+	// poll.
+	status_t status;
+	if (fInputReady != NULL && report->Type() == HID_REPORT_TYPE_INPUT) {
+		status = _ExecCommand(I2C_OP_READ_STOP, NULL, 0, fTransferBuffer,
+			fDescriptor.wMaxInputLength);
+	} else {
+		status = _FetchBuffer((uint8*)&fDescriptor.wInputRegister,
+			sizeof(fDescriptor.wInputRegister), fTransferBuffer,
+			fDescriptor.wMaxInputLength);
+	}
 	if (status != B_OK) {
 		atomic_set(&fTransferScheduled, 0);
 		ERROR("failed to fetch HID report\n");
 		return status;
 	}
 
-	uint16 actualLength = fTransferBuffer[0] | (fTransferBuffer[1] << 8);
-
-	if (actualLength <= 2 || actualLength == 0xffff)
-		actualLength = 0;
-	else
-		actualLength -= 2;
+	uint16 length = fTransferBuffer[0] | (fTransferBuffer[1] << 8);
+	uint16 actualLength = 0;
+	if (length == 0) {
+		// A reset completed; there is no report.
+	} else if (length == kNoInputData
+		&& fDescriptor.wVendorID == kVendorELAN) {
+		// An interrupt without data.
+	} else if (length > fDescriptor.wMaxInputLength
+		|| length < kInputLengthSize) {
+		if (atomic_add(&fLoggedDrops, 1) < kMaxLoggedDrops) {
+			TRACE_ALWAYS("%04x:%04x: incomplete report (length %u), "
+				"dropped\n", fDescriptor.wVendorID, fDescriptor.wProductID,
+				length);
+		}
+	} else
+		actualLength = length - kInputLengthSize;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -453,32 +498,173 @@ HIDDevice::_TransferCallback(void *cookie, status_t status, void *data,
 #endif
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Reads one byte. A second try follows a short wait: a device can still
+	be waking up.
+*/
+status_t
+HIDDevice::_Probe()
+{
+	uint8 byte;
+	status_t status = _ExecCommand(I2C_OP_READ_STOP, NULL, 0, &byte,
+		sizeof(byte));
+	if (status != B_OK) {
+		snooze(kCommandRetryDelay);
+		status = _ExecCommand(I2C_OP_READ_STOP, NULL, 0, &byte,
+			sizeof(byte));
+	}
+	return status;
+}
+
+
+status_t
+HIDDevice::_CheckDescriptor() const
+{
+	if (fDescriptor.wHIDDescLength != kDescriptorLength
+		|| fDescriptor.bcdVersion != kDescriptorVersion) {
+		ERROR("unexpected HID descriptor: length %u, version 0x%04x\n",
+			fDescriptor.wHIDDescLength, fDescriptor.bcdVersion);
+		return B_BAD_DATA;
+	}
+	if (fDescriptor.wMaxInputLength < kInputLengthSize) {
+		ERROR("max input length %u not valid\n",
+			fDescriptor.wMaxInputLength);
+		return B_BAD_DATA;
+	}
+	if (fDescriptor.wReportDescLength == 0
+		|| fDescriptor.wReportDescLength > kMaxReportDescriptorLength) {
+		ERROR("report descriptor length %u not valid\n",
+			fDescriptor.wReportDescLength);
+		return B_BAD_DATA;
+	}
+	return B_OK;
+}
+
+
+//!	SET_POWER ON, sent twice if needed, then the wait the device needs.
+status_t
+HIDDevice::_PowerOn()
+{
+	status_t status = _SetPower(I2C_HID_POWER_ON);
+	if (status != B_OK) {
+		snooze(kCommandRetryDelay);
+		status = _SetPower(I2C_HID_POWER_ON);
+	}
+	if (status != B_OK) {
+		ERROR("%04x:%04x: failed to change power setting\n",
+			fDescriptor.wVendorID, fDescriptor.wProductID);
+		return status;
+	}
+
+	snooze(kPowerOnDelay);
+	return B_OK;
+}
+
+
+/*!	Waits until the device answers the reset: an input report of length
+	0, read when the ready line is asserted. Without a ready line there is
+	no way to see it, and a fixed time is waited.
+*/
+bool
+HIDDevice::_WaitForResetAck()
+{
+	if (fInputReady == NULL) {
+		snooze(kResetFixedWait);
+		TRACE_ALWAYS("%04x:%04x: no input ready line, waited %" B_PRIdBIGTIME
+			" ms after the reset\n", fDescriptor.wVendorID,
+			fDescriptor.wProductID, kResetFixedWait / 1000);
+		return false;
+	}
+
+	uint16 readLength = fDescriptor.wMaxInputLength;
+	if (readLength < kInputLengthSize)
+		readLength = kInputLengthSize;
+	uint8* buffer = (uint8*)malloc(readLength);
+	if (buffer == NULL)
+		return false;
+
+	bigtime_t start = system_time();
+	bool acknowledged = false;
+	while (system_time() - start < kResetAckTimeout) {
+		if (!fInputReady->IsAsserted()) {
+			snooze(kResetAckPoll);
+			continue;
+		}
+		if (_ExecCommand(I2C_OP_READ_STOP, NULL, 0, buffer, readLength)
+				!= B_OK) {
+			snooze(kResetAckPoll);
+			continue;
+		}
+		if ((buffer[0] | (buffer[1] << 8)) == 0) {
+			acknowledged = true;
+			break;
+		}
+	}
+	free(buffer);
+
+	if (acknowledged) {
+		TRACE_ALWAYS("%04x:%04x: reset acknowledged after %" B_PRIdBIGTIME
+			" ms\n", fDescriptor.wVendorID, fDescriptor.wProductID,
+			(system_time() - start) / 1000);
+	} else {
+		TRACE_ALWAYS("%04x:%04x: device did not ack reset within %"
+			B_PRIdBIGTIME " ms\n", fDescriptor.wVendorID,
+			fDescriptor.wProductID, kResetAckTimeout / 1000);
+	}
+	return acknowledged;
+}
+
+
+/*!	Powers the device on and resets it, the way the HID over I2C
+	specification describes. Up to four attempts.
+*/
 status_t
 HIDDevice::_Reset()
 {
 	CALLED();
-	status_t status = _SetPower(I2C_HID_POWER_ON);
-	if (status != B_OK)
-		return status;
+	status_t status = B_ERROR;
+	for (int32 attempt = 0; attempt < kResetAttempts; attempt++) {
+		if (attempt > 0)
+			snooze(kResetRetryDelay);
 
-	snooze(10000);
+		status = _PowerOn();
+		if (status != B_OK)
+			continue;
 
-	uint8 cmd[] = {
-		(uint8)(fDescriptor.wCommandRegister & 0xff),
-		(uint8)(fDescriptor.wCommandRegister >> 8),
-		0,
-		I2C_HID_CMD_RESET,
-	};
+		uint8 cmd[] = {
+			(uint8)(fDescriptor.wCommandRegister & 0xff),
+			(uint8)(fDescriptor.wCommandRegister >> 8),
+			0,
+			I2C_HID_CMD_RESET,
+		};
+		status = _ExecCommand(I2C_OP_WRITE_STOP, cmd, sizeof(cmd), NULL, 0);
+		if (status != B_OK) {
+			ERROR("%04x:%04x: reset command failed: %s\n",
+				fDescriptor.wVendorID, fDescriptor.wProductID,
+				strerror(status));
+			_SetPower(I2C_HID_POWER_OFF);
+			continue;
+		}
 
-	status = _ExecCommand(I2C_OP_WRITE_STOP, cmd, sizeof(cmd), NULL, 0);
-	if (status != B_OK) {
-		_SetPower(I2C_HID_POWER_OFF);
-		return status;
+		_WaitForResetAck();
+
+		// A second power on breaks ELAN touch screens.
+		if (fDescriptor.wVendorID != kVendorELAN) {
+			status = _PowerOn();
+			if (status != B_OK)
+				continue;
+		}
+
+		TRACE_ALWAYS("%04x:%04x: reset done (attempt %" B_PRId32 ")\n",
+			fDescriptor.wVendorID, fDescriptor.wProductID, attempt + 1);
+		return B_OK;
 	}
 
-	snooze(10000);
-	return B_OK;
+	return status;
 }
+// SPDX-SnippetEnd
 
 
 status_t
