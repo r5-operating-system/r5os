@@ -171,6 +171,10 @@ struct intel_gpu {
 	// so a park waits for them as Linux's intel_synchronize_irq()
 	uint32			kernel_emit;
 	int32			irq_busy;
+	// Stick 3 (#5614): per-second counters folded into the 1/s power line
+	uint32			diag_kswitch;
+	uint32			diag_rtcr;
+	uint32			diag_fw_timeouts;
 };
 
 
@@ -251,9 +255,9 @@ void intel_gpu_build_ring(intel_gpu& gpu);
 void intel_gpu_engine_start(intel_gpu& gpu);
 void intel_gpu_submit(intel_gpu& gpu);
 uint32 intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries,
-	bool log = true, uint32* _lastStatus = NULL);
+	bool log = true, uint32* _lastStatus = NULL, uint32* _lastId = NULL);
 	// the CSB entries from gpu.csb_head to the write pointer, OR-ed;
-	// csb_head moves past them. _lastStatus: the newest entry's status.
+	// csb_head moves past them. _lastStatus/_lastId: the newest entry.
 
 // I2b, intel_gpu_execlists.cpp: the context and ring of one address space
 void intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm);
@@ -345,6 +349,9 @@ void intel_gpu_power_stop(intel_gpu& gpu);
 void intel_gpu_power_interrupt(intel_gpu& gpu, uint32 iir);
 	// from the interrupt handler: bank 2 bits; masks them until the work
 	// ran
+void intel_gpu_power_sync_irq(intel_gpu& gpu, const char* where);
+	// bounded wait until gen8_interrupt_handler() is not running; logs on
+	// timeout (Linux's intel_synchronize_irq() around park)
 
 // Master interrupt bits of the GT banks (GEN8_MASTER_IRQ bits 0..6)
 #define INTEL_GPU_GT_MASTER_BITS	0x7f

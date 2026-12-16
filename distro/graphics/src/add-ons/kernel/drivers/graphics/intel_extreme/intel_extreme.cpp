@@ -190,6 +190,12 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 			write32(info, regIdentity, identity | PCH_INTERRUPT_VBLANK_BDW);
 		} else {
 			dprintf("gen8_handle_interrupts unhandled interrupt on pipe A\n");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (identity != 0)
+				write32(info, regIdentity, identity);
+// SPDX-SnippetEnd
 		}
 		interrupt &= ~PCH_MASTER_INT_CTL_PIPE_PENDING_BDW(INTEL_PIPE_A);
 	}
@@ -201,6 +207,12 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 			write32(info, regIdentity, identity | PCH_INTERRUPT_VBLANK_BDW);
 		} else {
 			dprintf("gen8_handle_interrupts unhandled interrupt on pipe B\n");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (identity != 0)
+				write32(info, regIdentity, identity);
+// SPDX-SnippetEnd
 		}
 		interrupt &= ~PCH_MASTER_INT_CTL_PIPE_PENDING_BDW(INTEL_PIPE_B);
 	}
@@ -212,6 +224,12 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 			write32(info, regIdentity, identity | PCH_INTERRUPT_VBLANK_BDW);
 		} else {
 			dprintf("gen8_handle_interrupts unhandled interrupt on pipe C\n");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (identity != 0)
+				write32(info, regIdentity, identity);
+// SPDX-SnippetEnd
 		}
 		interrupt &= ~PCH_MASTER_INT_CTL_PIPE_PENDING_BDW(INTEL_PIPE_C);
 	}
@@ -404,10 +422,23 @@ static int32
 gen8_interrupt_handler(void* data)
 {
 	intel_info& info = *(intel_info*)data;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	intel_gpu* gpu = info.render_gpu;
+	if (gpu != NULL)
+		atomic_add(&gpu->irq_busy, 1);
+// SPDX-SnippetEnd
 
 	uint32 interrupt = gen8_enable_global_interrupts(info, false);
 	if (interrupt == 0) {
 		gen8_enable_global_interrupts(info, true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (gpu != NULL)
+			atomic_add(&gpu->irq_busy, -1);
+// SPDX-SnippetEnd
 		return B_UNHANDLED_INTERRUPT;
 	}
 
@@ -416,10 +447,9 @@ gen8_interrupt_handler(void* data)
 // SPDX-License-Identifier: MIT
 	// GT banks: the render backend's, when it runs (intel_fence)
 	int32 gtHandled = B_HANDLED_INTERRUPT;
-	if (info.render_gpu != NULL
+	if (gpu != NULL
 		&& (interrupt & INTEL_GPU_GT_MASTER_BITS) != 0) {
-		gtHandled = intel_gpu_handle_gt_interrupt(*info.render_gpu,
-			interrupt);
+		gtHandled = intel_gpu_handle_gt_interrupt(*gpu, interrupt);
 		interrupt &= ~INTEL_GPU_GT_MASTER_BITS;
 	}
 // SPDX-SnippetEnd
@@ -433,6 +463,12 @@ gen8_interrupt_handler(void* data)
 // SPDX-SnippetEnd
 
 	gen8_enable_global_interrupts(info, true);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (gpu != NULL)
+		atomic_add(&gpu->irq_busy, -1);
+// SPDX-SnippetEnd
 	return handled;
 }
 

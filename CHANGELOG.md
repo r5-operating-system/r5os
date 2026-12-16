@@ -9,6 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-16 - Graphics: Intel Gen 9 freeze audit, IRQ/RPS/CSB/GTT fixes and diagnostics (#5614, #5584)
+
+Problem: on stick 3, start `x1a` still froze hard during the Godot window test (`g1_window.gd`, `1920x1080`, 466.966 s), with 0 parks and 0 unparks in the last 4 s and 31 RPS down events + 31 waitboosts per second (62 `RPNSWREQ` writes/s). The whole Intel kernel path was audited against Linux 6.18 and the reference trace (`docs/design/INTEL-GPU-PLAN.md`, "The X1 freeze on stick 3").
+
+What changed:
+- RPS IRQ locking and order (`intel_gpu_irq.cpp`, `intel_gpu_power.cpp`): `sIrqLock` (spinlock with interrupts disabled in thread context) now serialises `gpu.pm_iir` and `GEN8_GT_IMR(2)` between the ISR and thread context, and `intel_gpu_power_interrupt()` masks `IMR(2)` before `GEN8_GT_IIR(2)` is cleared (matching Linux `gen8_gt_irq_handler()` / `gen6_rps_irq_handler()` / `rps_work()`).
+- RPS waitboost precedence (`intel_gpu_power.cpp`): `intel_gpu_power_work()` now handles `boost_wanted` before `DOWN`, eliminating the 62 writes/s oscillation between `RP0` and `RP0 - 1`.
+- Park IRQ synchronisation (`intel_extreme.cpp`, `intel_gpu_irq.cpp`, `intel_gpu_power.cpp`, `intel_gpu_r5.cpp`): `irq_busy` now spans the whole `gen8_interrupt_handler()`, and park waits for `irq_busy == 0` right after `rps_interrupts_off()` (before enabling RC6) and again before releasing forcewake, logging any timeout.
+- Execlists CSB (`intel_gpu_execlists.cpp`, `intel_gpu_r5.cpp`): added an `lfence` between reading `CSB_WRITE_INDEX` and reading `CSB[]` (Linux `process_csb()` `rmb()`), and verify the CSB context ID on `ACTIVE_IDLE` (logging once on mismatch).
+- Gen 8+ clock gating and GGTT flush (`power.cpp`, `intel_gart.cpp`): `intel_en_gating()` no longer falls into the Gen 4 i965 quirk on Gen 8+ (which wrote `0x6204` and `0x7408` without forcewake), and `intel_flush_tlbs()` no longer executes `wbinvd` on Gen 8+ (posting read of `GFX_FLSH_CNTL_GEN6` instead, as Linux `gen8_ggtt_invalidate()`).
+- Display pipe IRQ (`intel_extreme.cpp`): `gen8_handle_interrupts()` now clears unexpected Pipe A/B/C IIR bits so they cannot storm.
+- Diagnostics: the existing 1/s `intel_kernel: power:` line now also reports `kswitch`, `rtcr`, `fw_to` and `irq_to`.
+
+Limits: none of these differences alone is yet proven to be the exact cause of all three hard freezes; if the next `x1a` boot still freezes, a follow-up boot with `intel_power false` will isolate the power path. Compiled only (changed files, cross compiler, `-Werror`), not built or booted.
 ## 2026-12-16 - Graphics: the X1 freeze on stick 2, park like Linux (Intel, #5584)
 
 Problem: on stick 2 the X1 froze hard twice on start `x1a`. The mouse stopped and the owner powered it off. The first time was in the 60 s of idle desktop after G5, with the syslog ending at 342.8 s. The second was at about 80 s, before any load, with the last line `intel_kernel: power: request 1050 MHz, actual 300 MHz`. Neither boot has a hang, reset or fault line. The scanout of #5584 was off on that start, so the freeze is in the shared Intel path. Both times the GT was parking and unparking many times a second.

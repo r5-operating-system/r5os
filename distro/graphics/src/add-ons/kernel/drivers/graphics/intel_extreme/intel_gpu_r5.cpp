@@ -262,7 +262,8 @@ intel_wake()
 	intel_gpu* gpu = sIntelGpu;
 	if (!sPowerOn || sAwake || gpu == NULL)
 		return;
-	intel_gpu_forcewake_wake(*gpu);
+	if (intel_gpu_forcewake_wake(*gpu) != B_OK)
+		gpu->diag_fw_timeouts++;
 	sAwake = true;
 	intel_gpu_power_unpark(*gpu);
 }
@@ -286,11 +287,9 @@ intel_park()
 			& INTEL_RING_FAULT_VALID) != 0)
 		return;
 	intel_gpu_power_park(*gpu);
-	// X1 stick 2: rps_disable_interrupts() ends with
-	// intel_synchronize_irq(): no GT interrupt handler may still read or
-	// write a GT register when forcewake goes. Bounded, as every wait here.
-	for (int32 i = 0; i < 1000 && atomic_get(&gpu->irq_busy) != 0; i++)
-		spin(1);
+	// __gt_park() ends with intel_synchronize_irq() before releasing
+	// forcewake
+	intel_gpu_power_sync_irq(*gpu, "park");
 	intel_gpu_forcewake_put(*gpu);
 	sAwake = false;
 	sIdleSince = 0;
@@ -367,6 +366,7 @@ intel_rest()
 		// breadcrumb's interrupt brings the retire pass back here, or the
 		// timer for the timeout check
 		intel_gpu_kernel_switch(*gpu);
+		gpu->diag_kswitch++;
 		sOutgoing = sLastLoaded;
 		sKernelSwitch = true;
 		sKernelSwitchAt = now;
@@ -394,9 +394,20 @@ intel_progress()
 
 	if (sActive != NULL || sKernelSwitch) {
 		uint32 last = 0;
+		uint32 lastId = 0;
 		uint32 entries = 0;
-		intel_gpu_csb_events(*gpu, &entries, sSubmitDebug != 0, &last);
+		intel_gpu_csb_events(*gpu, &entries, sSubmitDebug != 0, &last,
+			&lastId);
 		if (entries != 0 && (last & INTEL_CTX_STATUS_ACTIVE_IDLE) != 0) {
+			uint32 expected = sKernelSwitch ? 0x20u
+				: (0x21u + sActive->slot);
+			static bool sCsbMismatchLogged = false;
+			if (lastId != expected && !sCsbMismatchLogged) {
+				sCsbMismatchLogged = true;
+				INTEL_KERNEL_LOG("CSB ACTIVE_IDLE context 0x%08" B_PRIx32
+					", expected 0x%08" B_PRIx32 " (status 0x%08" B_PRIx32
+					")\n", lastId, expected, last);
+			}
 			// The context of the last submit ran to idle, so the engine
 			// switched away from the one before and saved it
 			sActive = NULL;
@@ -1343,6 +1354,7 @@ intel_vm_flush()
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL || !gpu->kernel_on || !sAwake)
 		return 1;
+	gpu->diag_rtcr++;
 	intel_gpu_write(*gpu, INTEL_GEN8_RTCR, INTEL_GEN8_RTCR_INVALIDATE);
 	bigtime_t deadline = system_time() + 4000;
 	while ((intel_gpu_read(*gpu, INTEL_GEN8_RTCR)

@@ -129,9 +129,13 @@ struct rps_state {
 	bool		rc6_off;
 	uint32		parks;
 	uint32		unparks;
+	uint32		irq_sync_timeouts;
 };
 
 static rps_state sRps;
+// Serialises gpu.pm_iir and GEN8_GT_IMR(2) between gen8_interrupt_handler()
+// and thread context, as Linux's gt->irq_lock (gt/intel_rps.c)
+static spinlock sIrqLock = B_SPINLOCK_INITIALIZER;
 
 
 static void
@@ -318,11 +322,16 @@ rps_interrupts_off(intel_gpu& gpu)
 	// and disabled in bank 2, then the IIR cleared
 	intel_gpu_write(gpu, INTEL_GEN6_PMINTRMSK,
 		~0u & ~INTEL_GEN8_PMINTR_DISABLE_REDIRECT_TO_GUC);
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sIrqLock);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~0u);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IER(2), 0);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_read(gpu, INTEL_GEN8_GT_IIR(2));
+	atomic_set(&gpu.pm_iir, 0);
+	release_spinlock(&sIrqLock);
+	restore_interrupts(state);
 }
 
 
@@ -331,12 +340,30 @@ rps_interrupts_on(intel_gpu& gpu)
 {
 	// rps_enable_interrupts(): IIR cleared, then enabled and unmasked
 	// (gen6_gt_pm_reset_iir(), gen6_gt_pm_enable_irq()), then PMINTRMSK
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sIrqLock);
+	atomic_set(&gpu.pm_iir, 0);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(2), kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IER(2), kRpsEvents);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~kRpsEvents);
 	intel_gpu_read(gpu, INTEL_GEN8_GT_IMR(2));
+	release_spinlock(&sIrqLock);
+	restore_interrupts(state);
 	intel_gpu_write(gpu, INTEL_GEN6_PMINTRMSK, rps_pm_mask(sRps.last));
+}
+
+
+void
+intel_gpu_power_sync_irq(intel_gpu& gpu, const char* where)
+{
+	for (int32 i = 0; i < 1000 && atomic_get(&gpu.irq_busy) != 0; i++)
+		spin(1);
+	if (atomic_get(&gpu.irq_busy) != 0) {
+		sRps.irq_sync_timeouts++;
+		INTEL_KERNEL_LOG("power: %s irq sync timed out (irq_busy %" B_PRId32
+			")\n", where, atomic_get(&gpu.irq_busy));
+	}
 }
 
 
@@ -529,6 +556,9 @@ intel_gpu_power_park(intel_gpu& gpu)
 	sRps.active = false;
 	sRps.parks++;
 	rps_interrupts_off(gpu);
+	// rps_disable_interrupts() ends with intel_synchronize_irq() before
+	// intel_rc6_park() enables RC6
+	intel_gpu_power_sync_irq(gpu, "rps off");
 	if (sRps.last > sRps.idle) {
 		// the idle frequency, thresholds unchanged
 		rps_set(gpu, sRps.idle, false);
@@ -559,12 +589,15 @@ void
 intel_gpu_power_interrupt(intel_gpu& gpu, uint32 iir)
 {
 	// gen6_rps_irq_handler(): keep the events, mask them until the work
-	// ran (bank 2 IMR needs no forcewake)
+	// ran (bank 2 IMR needs no forcewake); serialised with thread context
+	// by sIrqLock (interrupts are already disabled in the ISR)
 	uint32 events = iir & kRpsEvents;
 	if (events == 0)
 		return;
+	acquire_spinlock(&sIrqLock);
 	atomic_or(&gpu.pm_iir, (int32)events);
 	intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~0u);
+	release_spinlock(&sIrqLock);
 	intel_gpu_kernel_interrupt();
 }
 
@@ -574,41 +607,53 @@ intel_gpu_power_work(intel_gpu& gpu)
 {
 	if (!gpu.power_on || !sRps.active)
 		return;
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sIrqLock);
 	uint32 iir = (uint32)atomic_get_and_set(&gpu.pm_iir, 0);
-	if ((iir & kRpsEvents) != 0) {
-		// rps_work(), without the client boost
+	release_spinlock(&sIrqLock);
+	restore_interrupts(state);
+
+	bool boost = sRps.boost_wanted;
+	sRps.boost_wanted = false;
+
+	if (boost || (iir & kRpsEvents) != 0) {
+		// rps_work(): client boost takes precedence over DOWN so a waiting
+		// client does not oscillate between max and max - 1
 		int32 adj = sRps.adj;
 		int32 value = (int32)sRps.cur;
-		if ((iir & INTEL_GEN6_PM_RP_UP_THRESHOLD) != 0) {
+		if (boost && sRps.cur < sRps.max) {
+			value = (int32)sRps.max;
+			adj = 0;
+		} else if ((iir & INTEL_GEN6_PM_RP_UP_THRESHOLD) != 0) {
 			adj = adj > 0 ? adj * 2 : 1;
 			if (sRps.cur >= sRps.max)
 				adj = 0;
+			value += adj;
 			sRps.ups++;
+		} else if (boost) {
+			adj = 0;
 		} else if ((iir & INTEL_GEN6_PM_RP_DOWN_THRESHOLD) != 0) {
 			adj = adj < 0 ? adj * 2 : -1;
 			if (sRps.cur <= sRps.min)
 				adj = 0;
+			value += adj;
 			sRps.downs++;
 		} else
 			adj = 0;
-		value += adj;
 		if (value < (int32)sRps.min)
 			value = (int32)sRps.min;
 		if (value > (int32)sRps.max)
 			value = (int32)sRps.max;
 		rps_request(gpu, (uint32)value);
 		sRps.adj = adj;
-		// the events were masked by the interrupt handler
-		intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~kRpsEvents);
-	}
-
-	if (sRps.boost_wanted) {
-		// rps_work() with client_boost: straight to the boost frequency
-		// (rps->boost_freq = max_freq), adj 0
-		sRps.boost_wanted = false;
-		if (sRps.cur < sRps.max) {
-			rps_request(gpu, sRps.max);
-			sRps.adj = 0;
+		if ((iir & kRpsEvents) != 0) {
+			// the events were masked by the interrupt handler
+			state = disable_interrupts();
+			acquire_spinlock(&sIrqLock);
+			if (gpu.power_on && sRps.active)
+				intel_gpu_write(gpu, INTEL_GEN8_GT_IMR(2), ~kRpsEvents);
+			release_spinlock(&sIrqLock);
+			restore_interrupts(state);
 		}
 	}
 
@@ -625,16 +670,23 @@ intel_gpu_power_work(intel_gpu& gpu)
 		" MHz, %" B_PRIu32 " up and %" B_PRIu32 " down events, %" B_PRIu32
 		" boosts, %" B_PRIu32 " requests, RC6 %" B_PRIu64
 		" ms since power on%s, %" B_PRIu32 " parks, %" B_PRIu32
-		" unparks\n", mhz(sRps.cur), mhz(actual), sRps.ups,
-		sRps.downs, sRps.boosts, sRps.requests,
+		" unparks, kswitch %" B_PRIu32 ", rtcr %" B_PRIu32 ", fw_to %"
+		B_PRIu32 ", irq_to %" B_PRIu32 "\n", mhz(sRps.cur), mhz(actual),
+		sRps.ups, sRps.downs, sRps.boosts, sRps.requests,
 		sRps.rc6_units * kRc6UnitNs / 1000000,
-		sRps.rc6_off ? " (RC6 off)" : "", sRps.parks, sRps.unparks);
+		sRps.rc6_off ? " (RC6 off)" : "", sRps.parks, sRps.unparks,
+		gpu.diag_kswitch, gpu.diag_rtcr, gpu.diag_fw_timeouts,
+		sRps.irq_sync_timeouts);
 	sRps.parks = 0;
 	sRps.unparks = 0;
 	sRps.ups = 0;
 	sRps.boosts = 0;
 	sRps.downs = 0;
 	sRps.requests = 0;
+	gpu.diag_kswitch = 0;
+	gpu.diag_rtcr = 0;
+	gpu.diag_fw_timeouts = 0;
+	sRps.irq_sync_timeouts = 0;
 }
 
 

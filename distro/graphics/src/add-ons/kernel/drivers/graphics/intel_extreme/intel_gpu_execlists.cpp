@@ -669,17 +669,20 @@ intel_gpu_kernel_switch(intel_gpu& gpu)
 
 uint32
 intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries, bool log,
-	uint32* _lastStatus)
+	uint32* _lastStatus, uint32* _lastId)
 {
 	// process_csb(): from the last read entry to the write pointer. Like
 	// Linux 7.3 on the X1 (the trace), the read pointer register is only
 	// written by the reset, never here.
 	volatile uint32* hwsp = intel_gpu_page(gpu, INTEL_GPU_PAGE_HWSP);
 	uint32 write = hwsp[INTEL_HWS_CSB_WRITE_INDEX] & 0x7;
+	// process_csb(): rmb() so speculative CSB[] reads cannot precede csb_write
+	asm volatile("lfence" ::: "memory");
 	uint32 head = gpu.csb_head;
 	uint32 events = 0;
 	uint32 entries = 0;
 	uint32 last = 0;
+	uint32 lastId = 0;
 	if (write < INTEL_GEN8_CSB_ENTRIES && head < INTEL_GEN8_CSB_ENTRIES) {
 		while (head != write && entries < INTEL_GEN8_CSB_ENTRIES) {
 			head = (head + 1) % INTEL_GEN8_CSB_ENTRIES;
@@ -691,6 +694,7 @@ intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries, bool log,
 			}
 			events |= status;
 			last = status;
+			lastId = id;
 			entries++;
 		}
 		gpu.csb_head = head;
@@ -699,6 +703,8 @@ intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries, bool log,
 		*_entries = entries;
 	if (_lastStatus != NULL)
 		*_lastStatus = last;
+	if (_lastId != NULL)
+		*_lastId = lastId;
 	return events;
 }
 
