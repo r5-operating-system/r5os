@@ -43,12 +43,12 @@ struct BRumblePlayer::Data {
 		thread(-1),
 		status(B_NO_INIT),
 		lock("rumble player"),
+		steps(),
 		count(0),
 		generation(0),
 		quit(false),
 		playing(false)
 	{
-		memset(steps, 0, sizeof(steps));
 	}
 };
 
