@@ -102,4 +102,24 @@ typedef status_t (*r5_display_flip_hook)(uint32 index, uint64 displayOffset,
 typedef int32 (*r5_display_flip_pending_hook)(uint32 index);
 
 
+// The hardware pointer (#5609, "hardware_cursor true" in the radeon_hd
+// settings): B_MOVE_CURSOR gets a point on the desktop, and this hook says
+// where each screen sits on it, so the accelerant shows the pointer on every
+// screen it is over. The main screen's top left is (mainLeft, mainTop);
+// every output app_server started is listed by its index with its top left.
+// An output that is not listed shows no pointer; an output that still
+// mirrors the main screen shows it where the main screen does. NULL when
+// the accelerant has no hardware pointer; app_server then draws it.
+#define R5_DISPLAY_CURSOR_PLACES		0x52356f08
+
+typedef struct r5_display_cursor_place {
+	uint32			index;
+	int32			left;
+	int32			top;
+} r5_display_cursor_place;
+
+typedef status_t (*r5_display_cursor_places_hook)(int32 mainLeft,
+	int32 mainTop, const r5_display_cursor_place* places, uint32 count);
+
+
 #endif	// R5_DISPLAY_OUTPUTS_H

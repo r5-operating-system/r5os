@@ -146,6 +146,27 @@ ControllerInput::Poll(uint32& pressed, int32& stick)
 }
 
 
+/*static*/ int32
+ControllerInput::Direction(uint32 pressed, int32 stick)
+{
+	static const struct {
+		int32	direction;
+		int32	button;
+	} kPad[] = {
+		{ kStickLeft, B_CONTROLLER_BUTTON_DPAD_LEFT },
+		{ kStickRight, B_CONTROLLER_BUTTON_DPAD_RIGHT },
+		{ kStickUp, B_CONTROLLER_BUTTON_DPAD_UP },
+		{ kStickDown, B_CONTROLLER_BUTTON_DPAD_DOWN }
+	};
+	for (size_t i = 0; i < sizeof(kPad) / sizeof(kPad[0]); i++) {
+		if ((pressed & (1u << kPad[i].button)) != 0
+			|| stick == kPad[i].direction)
+			return kPad[i].direction;
+	}
+	return -1;
+}
+
+
 void
 ControllerInput::Rumble(BGameKit::rumble_pattern pattern, float strength)
 {

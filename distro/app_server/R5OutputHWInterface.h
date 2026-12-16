@@ -82,6 +82,9 @@ public:
 									uint32 index);
 	virtual	bool				R5IsConnected() const;
 	virtual	void				R5MonitorKey(char* key, size_t size) const;
+	// #5609: for the hardware pointer's place on this screen
+	virtual	int32				R5HeadIndex() const
+									{ return fHardware ? (int32)fIndex : -1; }
 			bool				IsHardware() const { return fHardware; }
 	// GPU performance round 1, A3 (gpu_multi_scanout): the GPU buffer this
 	// head shows and app_server draws into, and a number that changes with
