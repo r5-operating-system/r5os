@@ -70,10 +70,34 @@ checks() {
 		return 1
 	fi
 	echo "p6 start $boot"
+	# stick 2, start 3 (16 Dec 2026): the start fell to Lavapipe after a
+	# GPU failure and still passed. The device the start expects is the
+	# first compositor's: a hardware GPU on the HP and the X1, Lavapipe
+	# only where the start began on it (QEMU). Leaving it is a failure.
 	lavapipe=0
-	if has 'gpu compositor on lavapipe'; then
+	first=$(grep 'gpu compositor on ' "$log" | head -n 1)
+	case $first in
+	*'gpu compositor on lavapipe'*)
 		lavapipe=1
 		echo "INFO the compositor ran on Lavapipe: the hardware paths of A4, A6 and A7 are not used"
+		;;
+	'')
+		bad "no 'gpu compositor on' line: the compositor did not start on a GPU"
+		;;
+	*)
+		ok "compositor on ${first#*gpu compositor on }"
+		if has 'gpu compositor on lavapipe'; then
+			l=$(grep 'gpu compositor on lavapipe' "$log" | head -n 1)
+			bad "the compositor left the GPU: ${l#*gpu compositor on }"
+		fi
+		;;
+	esac
+	if has 'gpu draw failed:'; then
+		l=$(grep 'gpu draw failed:' "$log" | head -n 1)
+		bad "the GPU drawing failed: ${l#*gpu draw failed: }"
+	fi
+	if has 'gpu draw restarted on skia cpu\|gpu draw restart [0-9]*: skia cpu'; then
+		bad "the drawing went to Skia on the CPU"
 	fi
 	case $boot in
 	1|2|3)

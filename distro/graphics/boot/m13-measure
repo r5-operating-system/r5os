@@ -25,6 +25,11 @@
 # scroll repaint is not an input latency.
 # Targets, against the refresh period P from the syslog (16667 us when
 # not seen): frame median <= 1.02 P; p95 <= 1.5 P for drag and resize.
+# Scroll is not judged by its frame interval (GPU round 1, stick 2): the
+# compositor makes a frame only when something changes, so there it is
+# the rate at which the Terminal prints (about 85 ms), not the drawing.
+# Scroll is met when its compose and draw medians are <= P and no frame
+# was late for the retrace ("compose late").
 # The frame count is shown, not judged: the compositor makes no frame
 # while the mouse pauses inside the motion (stick 4: 487 to 565 frames in
 # the window with a 16.7 ms median). On Lavapipe about 8 ms per full
@@ -157,6 +162,8 @@ numbers() {
 					", " frames[k] " frames)"
 			else
 				line = line " frame none"
+			if (name[k] == "scroll" && (k in fmed))
+				line = line " (output rate)"
 			if (name[k] == "scroll")
 				line = line "  input -"
 			else if (k in imed)
@@ -173,13 +180,28 @@ numbers() {
 		p = (period != "" ? period + 0 : 16667)
 		for (k = 1; k <= n; k++) {
 			why = ""
-			if (k in fmed) {
+			if (name[k] == "scroll") {
+				if (!(k in cmed))
+					why = why ", no compose median"
+				else if (cmed[k] + 0 > p)
+					why = why ", compose " ms(cmed[k])
+				if ((k in dmed) && dmed[k] + 0 > p)
+					why = why ", draw " ms(dmed[k])
+				if (late[k] > 0)
+					why = why ", compose late x" late[k]
+				if (why != "")
+					fr = fr " scroll not met (" substr(why, 3) ");"
+				else
+					fr = fr " scroll met (compose and draw);"
+			} else if (k in fmed) {
 				if (fmed[k] + 0 > 1.02 * p)
 					why = why ", median " ms(fmed[k])
 				if (name[k] != "scroll" && fp95[k] + 0 > 1.5 * p)
 					why = why ", p95 " ms(fp95[k])
 			}
-			if (!(k in fmed))
+			if (name[k] == "scroll")
+				;
+			else if (!(k in fmed))
 				fr = fr " " name[k] " no window of 20 frames;"
 			else if (why != "")
 				fr = fr " " name[k] " not met (" substr(why, 3) ");"
@@ -194,7 +216,8 @@ numbers() {
 		}
 		print "m13-measure: target frame median <= " ms(1.02 * p) \
 			" ms, p95 <= " ms(1.5 * p) \
-			" ms (drag, resize)" (radv ? " (RADV):" : ":") fr
+			" ms (drag, resize); scroll compose and draw <= " ms(p) \
+			" ms, none late" (radv ? " (RADV):" : ":") fr
 		if (!radv)
 			print "m13-measure: target compose <= 8 ms (Lavapipe):" co
 	}
