@@ -95,8 +95,9 @@ private:
 			// drawn (the face stays empty).
 			status_t			_IconSource(uint32 face, Atlas& atlas,
 									BRect& source);
-			float				_EffectProgress(const std::vector<Effect>&
-									effects, uint32 card, bigtime_t now,
+			float				_EffectProgress(
+									const std::vector<Effect>& effects,
+									uint32 card, bigtime_t now,
 									bigtime_t length) const;
 
 			const MemoryIcons*	fIcons;

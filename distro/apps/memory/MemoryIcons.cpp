@@ -3,6 +3,7 @@
  * Copyright 2014 Haiku, Inc. All rights reserved.
  *
  * Distributed under the terms of the MIT License.
+ * SPDX-License-Identifier: MIT
  *
  * Authors:
  *		Ralf Schülke, ralf.schuelke@googlemail.com
