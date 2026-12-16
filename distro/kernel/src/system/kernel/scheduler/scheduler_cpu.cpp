@@ -652,9 +652,15 @@ CoreEntry::AddCPU(CPUEntry* cpu)
 
 	fIdleCPUCount++;
 	if (fCPUCount++ == 0) {
-		// core has been reenabled
-		fLoad = 0;
-		fCurrentLoad = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// Threads pinned to the CPU can still be ready when it comes
+		// back. Their load will be subtracted when they run and block.
+		// Start a new measurement with the load of those left here.
+		fLoad = fCurrentLoad;
+		fLoadMeasurementEpoch++;
+		// SPDX-SnippetEnd
 		fHighLoad = false;
 		gCoreLoadHeap.Insert(this, 0);
 
