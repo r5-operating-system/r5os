@@ -16,9 +16,11 @@
 #include <util/AutoLock.h>
 
 #include <cpuidle.h>
+#include <driver_settings.h>
 #include <KernelExport.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 
 
 #define CPUIDLE_CSTATE_MAX			8
@@ -45,6 +47,18 @@ static int sTimeStep = BASE_TIME_STEP;
 static bool sEnableWait = false;
 
 static bigtime_t* sIdleTime;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// r5_cstate_stats true in the kernel settings: how often each C-state was
+// entered and how long the CPUs stayed in it, a line every 10 s from CPU 0
+// (#5614; the same counters as x86_acpi_cstates, which counts per 30 s)
+static bool sCStateStats = false;
+static int64 sCStateEntries[CPUIDLE_CSTATE_MAX];
+static int64 sCStateResidencyUs[CPUIDLE_CSTATE_MAX];
+static bigtime_t sCStateLastReport = 0;
+// SPDX-SnippetEnd
 
 
 static inline void
@@ -113,6 +127,18 @@ cstates_idle(void)
 	// SPDX-License-Identifier: MIT
 	cpu_ent* cpuEnt = &gCPU[cpu];
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// With interrupts disabled no call of cpu_block_deep_idle() can slip in
+	// between this check and the MWAIT: its interrupt breaks the MWAIT.
+	uint32 hint = sCStates[state].fCode | subState;
+	if (cpu_deep_idle_blocked()) {
+		hint = sCStates[0].fCode;
+		state = 0;
+			// the statistics count the state that is entered
+	}
+	// SPDX-SnippetEnd
 	bigtime_t start = system_time();
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -120,7 +146,7 @@ cstates_idle(void)
 	__atomic_store_n(&cpuEnt->mwait_polling, 1, __ATOMIC_SEQ_CST);
 	x86_monitor((void*)&cpuEnt->invoke_scheduler, 0, 0);
 	if (__atomic_load_n(&cpuEnt->invoke_scheduler, __ATOMIC_SEQ_CST) == 0)
-		x86_mwait(sCStates[state].fCode | subState, MWAIT_INTERRUPTS_BREAK);
+		x86_mwait(hint, MWAIT_INTERRUPTS_BREAK);
 	__atomic_store_n(&cpuEnt->mwait_polling, 0, __ATOMIC_RELEASE);
 	// SPDX-SnippetEnd
 	bigtime_t delta = system_time() - start;
@@ -129,6 +155,30 @@ cstates_idle(void)
 	// Negative delta shouldn't happen, but apparently it does...
 	if (delta >= 0)
 		sIdleTime[cpu] = (idleTime + delta) / 2;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (sCStateStats) {
+		atomic_add64(&sCStateEntries[state], 1);
+		if (delta > 0)
+			atomic_add64(&sCStateResidencyUs[state], delta);
+		bigtime_t now = system_time();
+		if (cpu == 0 && now - sCStateLastReport >= 10000000LL) {
+			sCStateLastReport = now;
+			char buf[256];
+			int pos = snprintf(buf, sizeof(buf), "R5 C-states (mwait):");
+			for (int32 i = 0; i < sCStateCount && pos > 0
+					&& (size_t)pos < sizeof(buf) - 1; i++) {
+				pos += snprintf(buf + pos, sizeof(buf) - pos,
+					" %#" B_PRIx32 "=%" B_PRId64 " (%" B_PRId64 " ms)",
+					sCStates[i].fCode, atomic_get64(&sCStateEntries[i]),
+					atomic_get64(&sCStateResidencyUs[i]) / 1000);
+			}
+			dprintf("%s\n", buf);
+		}
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -194,13 +244,55 @@ init_cstates()
 			mwaitSubStates &= 0xf00fffff;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// r5_max_cstate N in the kernel settings: use MWAIT C-states 1 to N
+	// only (1 = C1, like Linux intel_idle.max_cstate=1), for bisecting
+	// hangs that need a deep idle state (#5614). Not set: all of them.
+	int32 maxCState = CPUIDLE_CSTATE_MAX - 1;
+	void* settings = load_driver_settings("kernel");
+	if (settings != NULL) {
+		const char* value = get_driver_parameter(settings, "r5_max_cstate",
+			NULL, NULL);
+		if (value != NULL) {
+			int32 wanted = strtol(value, NULL, 10);
+			if (wanted >= 1 && wanted < CPUIDLE_CSTATE_MAX) {
+				maxCState = wanted;
+				dprintf("x86 C-States: r5_max_cstate %" B_PRId32 ": only C1%s\n",
+					wanted, wanted > 1 ? " and deeper up to that" : "");
+			}
+		}
+		sCStateStats = get_driver_boolean_parameter(settings,
+			"r5_cstate_stats", false, false);
+		if (sCStateStats) {
+			sCStateLastReport = system_time();
+			dprintf("x86 C-States: residency stats every 10 s\n");
+		}
+		unload_driver_settings(settings);
+	}
+	// SPDX-SnippetEnd
+
 	char cStates[64];
 	unsigned int offset = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// air/OS fd995ea4ea: start from an empty list when the module is
+	// initialised again
+	sCStateCount = 0;
+	// SPDX-SnippetEnd
 	for (int32 i = 1; i < CPUIDLE_CSTATE_MAX; i++) {
 		int32 subStates = (mwaitSubStates >> (i * 4)) & 0xf;
 		// no sub-states means the state is not available
 		if (subStates == 0)
 			continue;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (i > maxCState)
+			continue;
+		// SPDX-SnippetEnd
 
 		if (offset < sizeof(cStates)) {
 			offset += snprintf(cStates + offset, sizeof(cStates) - offset,
@@ -231,7 +323,14 @@ init_cstates()
 
 	cstates_set_scheduler_mode(SCHEDULER_MODE_LOW_LATENCY);
 
-	dprintf("using x86 C-States: C0%s\n", cStates);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// air/OS f6026564c8: also log the deepest MWAIT hint in use
+	dprintf("using x86 C-States: C0%s, deepest MWAIT %#" B_PRIx32 "\n",
+		cStates, sCStates[sCStateCount - 1].fCode
+			| (sCStates[sCStateCount - 1].fSubStatesCount - 1));
+	// SPDX-SnippetEnd
 	return B_OK;
 }
 

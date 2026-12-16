@@ -381,6 +381,31 @@ acpi_cstate_idle()
 			return;
 		}
 	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// Also while a driver blocks deep idle. Interrupts are disabled: the
+	// interrupt that cpu_block_deep_idle() sends after its increment either
+	// came before this check, which then sees the block, or breaks the
+	// state entered below.
+	if (stateIndex > 0 && cpu_deep_idle_blocked()) {
+		stateIndex = 0;
+		ci = &pi->states[0];
+		if (ci->method == ACPI_CSTATE_HALT) {
+			locker.Unlock();
+			bigtime_t start = system_time();
+			acpi_cstate_halt();
+			sIdleTime[cpu].time = (expected + system_time() - start) / 2;
+			return;
+		}
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
 #ifdef ACPI_CPUIDLE_STATS
 	atomic_add(&sStateEntered[stateIndex], 1);
 #endif
