@@ -957,12 +957,12 @@ def check_p6_x1h(commit: str, stage: Path) -> None:
               "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
               # the HP's h1, then the X1's x1h
               "printf 'gpu_debug true\\ngpu_p6_boot h1\\n' > " + r,
-              'R5_P6_MACHINE=hp sh "$D/boot-next" || echo "h1 boot-next failed"',
+              'R5_P6_MACHINE=hp sh "$D/boot-next" > $T/o1 || echo "h1 boot-next failed"',
               'echo "== h1 radeon"', f"cat {r} 2>/dev/null || echo '(none)'",
               'echo "== h1 intel"', f"cat {i} 2>/dev/null || echo '(none)'",
               "printf 'syslog_time_stamps true\\nr5_thermal_stats true\\n' > " + k,
               ": > $T/mf.log",
-              'R5_P6_MACHINE=x1 sh "$D/boot-next" || echo "x1h boot-next failed"',
+              'R5_P6_MACHINE=x1 sh "$D/boot-next" > $T/o2 || echo "x1h boot-next failed"',
               'echo "== x1h kernel"', f"cat {k}",
               'echo "== x1h intel"', f"cat {i} 2>/dev/null || echo '(none)'",
               'echo "== x1h mf"', "cat $T/mf.log",
@@ -970,12 +970,14 @@ def check_p6_x1h(commit: str, stage: Path) -> None:
               x1h_file, "printf 'syslog_time_stamps true\\nr5_thermal_stats true\\n' > " + k,
               "printf 'x1h\\n' > $T/home/p6/next", "mkdir -p $T/home/p6/x1h",
               ": > $T/home/p6/x1h/scenario.txt",
-              'R5_P6_MACHINE=x1 sh "$D/boot-next" || echo "x1h-freeze boot-next failed"',
+              'R5_P6_MACHINE=x1 sh "$D/boot-next" > $T/o3 || echo "x1h-freeze boot-next failed"',
+              'echo "== x1hf out"', "cat $T/o3",
               'echo "== x1hf kernel"', f"cat {k}",
               'echo "== x1hf intel"', f"cat {i} 2>/dev/null || echo '(none)'",
               # the HP after the X1: x1h is not written again
               "printf 'gpu_debug true\\ngpu_p6_boot h1\\n' > " + r,
-              'R5_P6_MACHINE=hp sh "$D/boot-next" || echo "h1-after boot-next failed"',
+              'R5_P6_MACHINE=hp sh "$D/boot-next" > $T/o4 || echo "h1-after boot-next failed"',
+              'echo "== h1after out"', "cat $T/o4",
               'echo "== h1after intel"', f"cat {i} 2>/dev/null || echo '(none)'",
               # check on the X1 reads intel_extreme, whatever radeon_hd holds
               'echo "== which"',
@@ -1030,8 +1032,10 @@ def check_p6_x1h(commit: str, stage: Path) -> None:
             die(f"p6 {tag}: intel_extreme stays: {part(f'{tag} intel')}")
     if [l for l in part("x1h mf") if l.startswith("MF --block")]:
         die(f"p6 x1h: a driver was blocked: {part('x1h mf')}")
-    if "froze with the ACPI processor handshake" not in out:
+    if "froze with the ACPI processor handshake" not in "\n".join(part("x1hf out")):
         die(f"p6 x1h: a frozen x1h is not reported: {out}")
+    if "the X1 already ran x1h" not in "\n".join(part("h1after out")):
+        die(f"p6 h1 after x1h: not reported: {part('h1after out')}")
     if part("h1after intel") != ["(none)"]:
         die(f"p6 h1 after x1h: intel_extreme written again: {part('h1after intel')}")
     which = [w.split(" ")[:2] for w in part("which")]
