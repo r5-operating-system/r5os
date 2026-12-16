@@ -319,6 +319,12 @@ Thread::Thread(const char* name, thread_id threadID, struct cpu_ent* cpu)
 	post_interrupt_callback(NULL),
 	post_interrupt_data(NULL)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	preemption_disabled = 0;
+	// SPDX-SnippetEnd
+
 	id = threadID >= 0 ? threadID : allocate_thread_id();
 	visible = false;
 

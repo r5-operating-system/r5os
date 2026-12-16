@@ -17,6 +17,11 @@
 // SPDX-License-Identifier: MIT
 #include <AutoDeleter.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Akakor
+// SPDX-License-Identifier: MIT
+#include <cpu.h>
+// SPDX-SnippetEnd
 
 
 #include "pch_i2c.h"
@@ -25,6 +30,110 @@
 device_manager_info* gDeviceManager;
 i2c_for_controller_interface* gI2c;
 acpi_module_info* gACPI;
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Akakor
+// SPDX-License-Identifier: MIT
+//	#pragma mark - P-Unit semaphore (Intel Bay Trail)
+
+
+// The SoC message bus, reached through the configuration space of the host
+// bridge (Atom Z36xxx/Z37xxx datasheet volume 2, 329518, "MCR Description":
+// MCR D0h, MDR D4h, MCRX D8h, typically opcode 10h to read and 11h to
+// write). The P-Unit is port 04h.
+#define MBI_MCR					0xd0
+#define MBI_MDR					0xd4
+#define MBI_MCRX				0xd8
+#define MBI_REG_READ			0x10
+#define MBI_REG_WRITE			0x11
+#define MBI_UNIT_PUNIT			0x04
+
+// The semaphore that arbitrates the PMIC bus between the host and the
+// P-Unit. Bit 0 reads back as "owned by the host", writing bit 1 requests it.
+#define PUNIT_SEMAPHORE			0x07
+#define PUNIT_SEMAPHORE_OWNED	(1 << 0)
+#define PUNIT_SEMAPHORE_REQUEST	(1 << 1)
+#define PUNIT_SEMAPHORE_TIMEOUT	500000
+
+static spinlock sMessageBusLock = B_SPINLOCK_INITIALIZER;
+
+
+static uint32
+mbi_command(uint8 opcode, uint8 unit, uint32 offset)
+{
+	return ((uint32)opcode << 24) | ((uint32)unit << 16)
+		| ((offset & 0xff) << 8) | 0xf0;
+}
+
+
+static uint32
+mbi_read(pci_module_info* pci, uint8 unit, uint32 offset)
+{
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sMessageBusLock);
+	pci->write_pci_config(0, 0, 0, MBI_MCRX, 4, offset & 0xffffff00);
+	pci->write_pci_config(0, 0, 0, MBI_MCR, 4,
+		mbi_command(MBI_REG_READ, unit, offset));
+	uint32 value = pci->read_pci_config(0, 0, 0, MBI_MDR, 4);
+	release_spinlock(&sMessageBusLock);
+	restore_interrupts(state);
+	return value;
+}
+
+
+static void
+mbi_write(pci_module_info* pci, uint8 unit, uint32 offset, uint32 value)
+{
+	cpu_status state = disable_interrupts();
+	acquire_spinlock(&sMessageBusLock);
+	pci->write_pci_config(0, 0, 0, MBI_MDR, 4, value);
+	pci->write_pci_config(0, 0, 0, MBI_MCRX, 4, offset & 0xffffff00);
+	pci->write_pci_config(0, 0, 0, MBI_MCR, 4,
+		mbi_command(MBI_REG_WRITE, unit, offset));
+	release_spinlock(&sMessageBusLock);
+	restore_interrupts(state);
+}
+
+
+static void
+release_punit_semaphore(pci_module_info* pci)
+{
+	uint32 value = mbi_read(pci, MBI_UNIT_PUNIT, PUNIT_SEMAPHORE);
+	mbi_write(pci, MBI_UNIT_PUNIT, PUNIT_SEMAPHORE,
+		value & ~(uint32)PUNIT_SEMAPHORE_OWNED);
+	cpu_unblock_deep_idle();
+}
+
+
+static status_t
+acquire_punit_semaphore(pci_module_info* pci)
+{
+	if (pci == NULL)
+		return B_NO_INIT;
+
+	// The P-Unit needs this bus to enter C6 and C7; a CPU entering them
+	// while the host owns the semaphore hangs the SoC.
+	cpu_block_deep_idle();
+
+	mbi_write(pci, MBI_UNIT_PUNIT, PUNIT_SEMAPHORE, PUNIT_SEMAPHORE_REQUEST);
+
+	bigtime_t timeout = system_time() + PUNIT_SEMAPHORE_TIMEOUT;
+	while (true) {
+		if ((mbi_read(pci, MBI_UNIT_PUNIT, PUNIT_SEMAPHORE)
+				& PUNIT_SEMAPHORE_OWNED) != 0) {
+			return B_OK;
+		}
+		if (system_time() > timeout)
+			break;
+		snooze(1000);
+	}
+
+	ERROR("PMIC bus: timed out waiting for the P-Unit semaphore\n");
+	release_punit_semaphore(pci);
+	return B_TIMED_OUT;
+}
+// SPDX-SnippetEnd
 
 
 //	#pragma mark -
@@ -50,10 +159,31 @@ exec_command(i2c_bus_cookie cookie, i2c_op op, i2c_addr slaveAddress,
 		return B_BUSY;
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	bool holdsSemaphore = false;
+	if (bus->punit_semaphore) {
+		status_t status = acquire_punit_semaphore(bus->punit_pci);
+		if (status != B_OK) {
+			bus->busy = 0;
+			return status;
+		}
+		holdsSemaphore = true;
+	}
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status_t err = pch_i2c_transfer(&bus->r5, op, slaveAddress, cmdBuffer,
 		cmdLength, dataBuffer, dataLength);
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	if (holdsSemaphore)
+		release_punit_semaphore(bus->punit_pci);
 	// SPDX-SnippetEnd
 
 	bus->busy = 0;
@@ -253,6 +383,14 @@ init_bus(device_node* node, void** bus_cookie)
 		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA,
 		(void **)&bus->registers);
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	if (bus->registersArea < 0) {
+		ERROR("init_bus() cannot map the registers\n");
+		return bus->registersArea;
+	}
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	bus->r5.registers = bus->registers;
@@ -262,6 +400,18 @@ init_bus(device_node* node, void** bus_cookie)
 	// init bus
 	uint32 version = read32(bus->registers + PCH_IC_COMP_VERSION);
 	TRACE_ALWAYS("version 0x%" B_PRIx32 "\n", version);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	if (version == 0xffffffff) {
+		// Nothing decodes this address: the controller is off, hidden, or
+		// the firmware gave a stale address. Do not program it.
+		status = B_DEVICE_NOT_FOUND;
+		ERROR("init_bus() no controller at 0x%" B_PRIxPHYSADDR "\n",
+			bus->base_addr);
+		goto err;
+	}
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

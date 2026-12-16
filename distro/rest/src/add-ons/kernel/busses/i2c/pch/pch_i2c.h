@@ -21,6 +21,11 @@ extern "C" {
 #include <condition_variable.h>
 #include <i2c.h>
 #include <lock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Akakor
+// SPDX-License-Identifier: MIT
+#include <bus/PCI.h>
+// SPDX-SnippetEnd
 
 
 //#define TRACE_PCH_I2C
@@ -135,6 +140,15 @@ typedef struct {
 	// SPDX-License-Identifier: MIT
 	// Timings and the transfer engine (pch_i2c_r5.h).
 	pch_i2c_controller r5;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// The bus is shared with the P-Unit (ACPI _SEM returns 1): every
+	// transfer has to hold the P-Unit semaphore. punit_pci is the PCI
+	// module that reaches the SoC message bus, held while it is set.
+	bool	punit_semaphore;
+	pci_module_info* punit_pci;
 	// SPDX-SnippetEnd
 } pch_i2c_sim_info;
 
