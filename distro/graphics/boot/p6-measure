@@ -239,8 +239,9 @@ checks() {
 		if has 'kernel context switch did not finish in 1 s'; then
 			bad "#5584: kernel context switch did not finish in 1 s (engine stuck)"
 		fi
+		# the switch came after the 1 s line: logged, not a FAIL (lead)
 		if has 'kernel context switch finished late'; then
-			bad "#5584: kernel context switch finished late"
+			echo "INFO #5584: kernel context switch finished late"
 		fi
 		if has 'power: RC6 context corruption'; then
 			echo "INFO #5584: $(sed -n 's/.*power: RC6 context corruption/RC6 context corruption/p' "$log" | head -n 1)"
