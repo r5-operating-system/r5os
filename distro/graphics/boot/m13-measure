@@ -68,6 +68,15 @@ numbers() {
 		}
 		return ""
 	}
+	# the step a line written at t belongs to (a "compose late" line is
+	# written when it happens, not with the 10 s report), or ""
+	function stepin(t,    k) {
+		for (k = 1; k <= n; k++) {
+			if (t >= start[k] && t <= stop[k])
+				return k
+		}
+		return ""
+	}
 	function worst(arr, k, v) {
 		if (!(k in arr) || v + 0 > arr[k] + 0)
 			arr[k] = v
@@ -111,6 +120,12 @@ numbers() {
 			split(v, w, " ")
 			period = w[1]
 		}
+		if (index($0, "app_server: compose late ") > 0) {
+			k = stepin(t)
+			if (k != "")
+				late[k]++
+			next
+		}
 		k = stepof(t)
 		if (k == "")
 			next
@@ -139,8 +154,6 @@ numbers() {
 			split(v, w, " ")
 			worst(dmed, k, w[1])
 			cpu = 1
-		} else if (index($0, "app_server: compose late ") > 0) {
-			late[k]++
 		}
 	}
 	END {

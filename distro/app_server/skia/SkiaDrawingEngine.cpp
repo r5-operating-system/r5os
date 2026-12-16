@@ -941,13 +941,24 @@ SkiaDrawingEngine::SetScale(float scale)
 	to Painter and wrote there; app_server's window thread stopped in the
 	debugger (Painter::FillRectNoClipping()).
 	Without pixels Painter has no buffer now, so Painter draws nothing
-	there: its bounds are empty and its clipping is not valid.
+	there: its bounds are empty and its clipping is not valid. This is
+	DrawingEngine::FrameBufferChanged() with that case added; the buffer is
+	looked at and Painter attached or let go under the same exclusive lock
+	(review of #5570: no drawing into the old buffer in between).
 */
 void
-DrawingEngine::DetachPainter()
+DrawingEngine::AttachPainter()
 {
-	if (LockExclusiveAccess()) {
+	if (fGraphicsCard == NULL) {
 		fPainter->DetachFromBuffer();
+		return;
+	}
+	if (LockExclusiveAccess()) {
+		RenderingBuffer* drawing = fGraphicsCard->DrawingBuffer();
+		if (drawing != NULL && drawing->InitCheck() == B_OK)
+			fPainter->AttachToBuffer(drawing);
+		else
+			fPainter->DetachFromBuffer();
 		UnlockExclusiveAccess();
 	}
 }
@@ -956,14 +967,8 @@ DrawingEngine::DetachPainter()
 void
 SkiaDrawingEngine::FrameBufferChanged()
 {
-	DrawingEngine::FrameBufferChanged();
-	HWInterface* drawingCard = GraphicsCard();
-	RenderingBuffer* drawing = drawingCard != NULL
-		? drawingCard->DrawingBuffer() : NULL;
-	if (drawingCard != NULL
-		&& (drawing == NULL || drawing->InitCheck() != B_OK)) {
-		DetachPainter();
-	}
+	// in place of DrawingEngine::FrameBufferChanged() (see AttachPainter())
+	AttachPainter();
 	if (fSkia == NULL || fTarget == NULL)
 		return;
 	if (fWindowInterface == NULL) {

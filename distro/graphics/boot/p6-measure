@@ -58,7 +58,7 @@ checks() {
 		fi
 	}
 	has() {
-		grep -q "$1" "$log"
+		grep -aq "$1" "$log"
 	}
 	# the largest N after <key> in the 10 s lines, 0 when none
 	most() {
@@ -75,7 +75,7 @@ checks() {
 	# first compositor's: a hardware GPU on the HP and the X1, Lavapipe
 	# only where the start began on it (QEMU). Leaving it is a failure.
 	lavapipe=0
-	first=$(grep 'gpu compositor on ' "$log" | head -n 1)
+	first=$(grep -a 'gpu compositor on ' "$log" | head -n 1)
 	case $first in
 	*'gpu compositor on lavapipe'*)
 		lavapipe=1
@@ -87,13 +87,13 @@ checks() {
 	*)
 		ok "compositor on ${first#*gpu compositor on }"
 		if has 'gpu compositor on lavapipe'; then
-			l=$(grep 'gpu compositor on lavapipe' "$log" | head -n 1)
+			l=$(grep -a 'gpu compositor on lavapipe' "$log" | head -n 1)
 			bad "the compositor left the GPU: ${l#*gpu compositor on }"
 		fi
 		;;
 	esac
 	if has 'gpu draw failed:'; then
-		l=$(grep 'gpu draw failed:' "$log" | head -n 1)
+		l=$(grep -a 'gpu draw failed:' "$log" | head -n 1)
 		bad "the GPU drawing failed: ${l#*gpu draw failed: }"
 	fi
 	if has 'gpu draw restarted on skia cpu\|gpu draw restart [0-9]*: skia cpu'; then
@@ -157,7 +157,7 @@ checks() {
 			[ "$n" -gt 0 ] && ok "images resized in place $n" \
 				|| badhw "no image resized in place while resizing"
 		else
-			if has '(setting)' && grep '(setting)' "$log" \
+			if has '(setting)' && grep -a '(setting)' "$log" \
 					| grep -q 'shadow analytic\|glass images\|spare images'; then
 				bad "a #5570 switch is on in boot 1"
 			else
@@ -168,22 +168,22 @@ checks() {
 			has 'page flip on:' && ok "page flip on" || badhw "no 'page flip on:' line"
 			# "page flip off: scanout freed" is a mode or screen change, set up
 			# again after it; "software cursor" is a deliberate stop
-			grep 'page flip off:' "$log" | grep -v 'page flip off: scanout freed' \
+			grep -a 'page flip off:' "$log" | grep -av 'page flip off: scanout freed' \
 				| grep -v 'software cursor' | while read -r l; do
 				echo "FAIL page flip stopped: ${l#*page flip off: }"
 			done
-			if grep 'page flip off:' "$log" | grep -v 'scanout freed' \
+			if grep -a 'page flip off:' "$log" | grep -av 'scanout freed' \
 					| grep -qv 'software cursor'; then
 				fail=1
 			fi
-			if grep -q 'page flip off:.*software cursor' "$log"; then
+			if grep -aq 'page flip off:.*software cursor' "$log"; then
 				echo "INFO page flip stopped for the software cursor"
 			fi
-			last=$(grep 'page flip on:\|page flip off:' "$log" | tail -n 1)
+			last=$(grep -a 'page flip on:\|page flip off:' "$log" | tail -n 1)
 			case $last in
 			*'page flip off:'*) bad "the page flip is off at the end: ${last#*page flip off: }" ;;
 			esac
-			grep -q 'scanout buffer .*refused' "$log" \
+			grep -aq 'scanout buffer .*refused' "$log" \
 				&& bad "a scanout buffer was refused" || true
 			n=$(most 'page flip: 10 s flips')
 			[ "$n" -gt 0 ] && ok "page flips $n in a 10 s window" \
@@ -220,7 +220,7 @@ checks() {
 			grep -q '^gpu_lock_split false' "$dir/settings" \
 				&& ok "core switches off" || bad "core switches not off"
 		fi
-		n=$(grep -c '10 s gpu lock' "$log")
+		n=$(grep -ac '10 s gpu lock' "$log")
 		[ "$n" -gt 0 ] && ok "$n kernel '10 s gpu lock' lines" \
 			|| badhw "no kernel '10 s gpu lock' line"
 		has 'gpu compositor on' && ok "compositor: $(sed -n 's/.*gpu compositor on //p' "$log" | head -n 1)" \
@@ -231,7 +231,7 @@ checks() {
 	# (start 1): every one of them; O (start 3): retire priority and lean
 	# submit turned off, the others still on.
 	ere() {
-		if grep -Eq -- "$1" "$log"; then
+		if grep -aEq -- "$1" "$log"; then
 			ok "#5580: $1"
 		else
 			badhw "#5580: no '$1'"
@@ -348,7 +348,7 @@ checks() {
 				|| bad "owner: $what did not move"
 		done < "$dir/touch.txt"
 	fi
-	n=$(grep -ci 'gpu hang\|gpu reset\|ring timeout' "$log")
+	n=$(grep -aci 'gpu hang\|gpu reset\|ring timeout' "$log")
 	[ "$n" -eq 0 ] && ok "no GPU hang or reset" \
 		|| bad "$n GPU hang or reset lines"
 	[ "$fail" = 0 ] && echo "p6 start $boot: PASS" || echo "p6 start $boot: FAIL"
@@ -506,7 +506,7 @@ say "start $start"
 # Wait for the warm-up line, at most 120 s, then for the desktop to settle.
 n=0
 while [ "$n" -lt 120 ] \
-	&& ! grep -Eq 'app_server: gpu draw warm up [0-9]+ ms' "$syslog"; do
+	&& ! grep -aEq 'app_server: gpu draw warm up [0-9]+ ms' "$syslog"; do
 	sleep 2
 	n=$((n + 2))
 done
