@@ -527,6 +527,14 @@ CPUEntry::_RescheduleEvent(timer* /* unused */)
 /* static */ int32
 CPUEntry::_UpdateLoadEvent(timer* /* unused */)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// The idle timer can move a core between load heaps too. Like
+	// reschedule(), exclude the addition or removal of a CPU while doing
+	// so. A CPU can still take timer interrupts as it is being disabled.
+	SchedulerModeLocker locker;
+	// SPDX-SnippetEnd
 	CoreEntry::GetCore(smp_get_current_cpu())->ChangeLoad(0);
 	CPUEntry::GetCPU(smp_get_current_cpu())->fUpdateLoadEvent = false;
 	return B_HANDLED_INTERRUPT;
@@ -644,9 +652,15 @@ CoreEntry::AddCPU(CPUEntry* cpu)
 
 	fIdleCPUCount++;
 	if (fCPUCount++ == 0) {
-		// core has been reenabled
-		fLoad = 0;
-		fCurrentLoad = 0;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// Threads pinned to the CPU can still be ready when it comes
+		// back. Their load will be subtracted when they run and block.
+		// Start a new measurement with the load of those left here.
+		fLoad = fCurrentLoad;
+		fLoadMeasurementEpoch++;
+		// SPDX-SnippetEnd
 		fHighLoad = false;
 		gCoreLoadHeap.Insert(this, 0);
 
@@ -715,8 +729,15 @@ CoreEntry::_UpdateLoad(bool forceUpdate)
 {
 	SCHEDULER_ENTER_FUNCTION();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Returning early here when fCPUCount <= 0 keeps RemoveLoad(force) (called
+	// from RemoveCPU() via UnassignCore() while gCoreHeapsLock is held) from
+	// taking gCoreHeapsLock a second time.
 	if (fCPUCount <= 0)
 		return;
+	// SPDX-SnippetEnd
 
 	bigtime_t now = system_time();
 	bool intervalEnded = now >= kLoadMeasureInterval + fLastLoadUpdate;
