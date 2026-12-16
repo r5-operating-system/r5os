@@ -170,7 +170,10 @@ static int32 sMappingCount;
 static mutex sLock = MUTEX_INITIALIZER("amd cppc acpi");
 static acpi_module_info* sACPI;
 static device_manager_info* sDeviceManager;
-static bool sSystemMemoryAllowed;
+// cpc_supported_by_cpu() or the flexible address space bit of the platform
+// _OSC: without either, a _CPC register in system memory or system I/O
+// makes that CPU's whole _CPC unusable, as acpi_cppc_processor_probe()
+static bool sFlexibleSpaceAllowed;
 
 
 //	#pragma mark - system memory
@@ -553,8 +556,6 @@ register_usable(const generic_register& reg)
 		return false;
 	if (reg.address == 0)
 		return false;
-	if (reg.space == kSpaceSystemMemory && !sSystemMemoryAllowed)
-		return false;
 	return reg.space == kSpacePCC || register_address(reg,
 		register_bytes(reg)) != NULL;
 }
@@ -707,6 +708,16 @@ read_cpc(acpi_device_module_info* acpi, acpi_device cookie, cpc_info& info)
 				continue;
 			ok = parse_entry(package->package.objects[i], info.entries[i])
 				&& note_subspace(info.entries[i]);
+			const generic_register& reg = info.entries[i];
+			if (ok && reg.present && !reg.isInteger && !sFlexibleSpaceAllowed
+				&& (reg.space == kSpaceSystemMemory
+					|| reg.space == kSpaceSystemIO)) {
+				dprintf("R5 CPPC: _CPC entry %" B_PRIu32 " in system %s "
+					"without the flexible address space of the platform "
+					"_OSC\n", i,
+					reg.space == kSpaceSystemMemory ? "memory" : "I/O");
+				ok = false;
+			}
 		}
 		if (ok) {
 			info.valid = true;
@@ -824,7 +835,7 @@ amd_cppc_acpi_init()
 			"(control 0x%08" B_PRIx32 "), no _CPC\n", control);
 		return B_NOT_SUPPORTED;
 	}
-	sSystemMemoryAllowed = cpuSupported
+	sFlexibleSpaceAllowed = cpuSupported
 		|| (control & R5_OSC_SB_CPC_FLEXIBLE_ADR_SPACE) != 0;
 	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&sACPI) != B_OK) {
 		dprintf("R5 CPPC: no ACPI module, no _CPC\n");
