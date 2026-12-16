@@ -515,6 +515,8 @@ intel_gpu_build_ring(intel_gpu& gpu)
 	*cs++ = INTEL_MI_NOOP;
 
 	gpu.seqno = kSeqno;
+	// the requests of intel_gpu_kernel_switch() follow the wa tail
+	gpu.kernel_emit = (cs - ring) * 4;
 
 	// lrc_update_regs()
 	uint32* regs = intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT + 1);
@@ -599,6 +601,69 @@ intel_gpu_submit(intel_gpu& gpu)
 	intel_gpu_write(gpu, INTEL_RING_ELSP(base), 0);
 	intel_gpu_write(gpu, INTEL_RING_ELSP(base), kContextId);
 	intel_gpu_write(gpu, INTEL_RING_ELSP(base), descriptor);
+}
+
+
+// X1 stick 2 (16 Dec 2026): Linux parks the GT only after every engine ran
+// a request on the kernel context (gt/intel_engine_pm.c
+// switch_to_kernel_context(); in the X1 trace the ELSP writes with ccid
+// 0x20 at 133.548085 to .548375, then RC6 at .548382). The engine's last
+// context is then one the kernel never frees, and RC6 saves no file
+// context. The request is an empty one, as Linux's: the invalidate of
+// execlists_request_alloc(), then the breadcrumb (gen8_emit_fini_
+// breadcrumb_rcs()) into the status page's seqno, then the wa tail. It
+// goes after the fence request in the kernel context's ring and wraps as a
+// file context's ring does.
+uint32
+intel_gpu_kernel_switch(intel_gpu& gpu)
+{
+	const uint32 base = INTEL_RENDER_RING_BASE;
+	const uint32 ringBytes = INTEL_GPU_RING_PAGES * B_PAGE_SIZE;
+	uint32* ring = intel_gpu_page(gpu, INTEL_GPU_PAGE_RING);
+	// invalidate (12), breadcrumb (20), wa tail (2)
+	const uint32 bytes = (12 + 20 + 2) * 4;
+	if (gpu.kernel_emit + bytes > ringBytes) {
+		for (uint32 at = gpu.kernel_emit; at < ringBytes; at += 4)
+			ring[at / 4] = INTEL_MI_NOOP;
+		gpu.kernel_emit = 0;
+	}
+
+	uint32* start = ring + gpu.kernel_emit / 4;
+	uint32* cs = start;
+	cs = emit_flush_rcs(cs, false, true);
+	const uint32 hwsp = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_HWSP);
+	const uint32 seqno = ++gpu.seqno;
+	cs = emit_fini_breadcrumb(cs, hwsp + INTEL_GEM_HWS_SEQNO * 4, seqno,
+		hwsp + INTEL_GEM_HWS_PREEMPT * 4);
+	const uint32 tail = gpu.kernel_emit + (cs - start) * 4;
+	// gen8_emit_wa_tail()
+	*cs++ = INTEL_MI_ARB_CHECK;
+	*cs++ = INTEL_MI_NOOP;
+	gpu.kernel_emit += (cs - start) * 4;
+	if (gpu.kernel_emit == ringBytes)
+		gpu.kernel_emit = 0;
+
+	// execlists_update_context(): the tail into the image
+	uint32* regs = intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT + 1);
+	regs[INTEL_CTX_RING_TAIL] = tail;
+
+	// As intel_gpu_submit(): high priority, and a full restore, because the
+	// engine holds a file context (the trace's descriptor ..._fffe651d)
+	uint32 descriptor = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_CONTEXT)
+		| INTEL_GEN8_CTX_VALID
+		| INTEL_LEGACY_64B_CONTEXT << INTEL_GEN8_CTX_ADDRESSING_MODE_SHIFT
+		| INTEL_GEN8_CTX_PRIVILEGE
+		| INTEL_GEN8_CTX_FORCE_RESTORE
+		| INTEL_GEN12_CTX_PRIORITY_HIGH;
+
+	__sync_synchronize();
+	intel_gpu_read(gpu, INTEL_RING_HWS_PGA(base));
+
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), 0);
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), 0);
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), kContextId);
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), descriptor);
+	return seqno;
 }
 
 

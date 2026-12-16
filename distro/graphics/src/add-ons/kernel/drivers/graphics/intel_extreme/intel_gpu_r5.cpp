@@ -110,6 +110,18 @@ static bool sAwake = true;
 static bigtime_t sIdleSince = 0;
 static timer sParkTimer;
 static int32 sParkTimerArmed = 0;
+// X1 stick 2 (16 Dec 2026): the engine keeps the last context it ran
+// loaded after it went idle, and saves it into that context's image at
+// the next switch. sLastLoaded is that file context (NULL: the kernel
+// context, or none after a reset); it is not freed before the engine has
+// switched away from it, as Linux keeps ce->state pinned until the switch
+// to the kernel context retired. sKernelSwitch: that switch runs
+// (intel_gpu_kernel_switch()), since sKernelSwitchAt.
+static intel_gpu_vm* sLastLoaded = NULL;
+static bool sKernelSwitch = false;
+static bigtime_t sKernelSwitchAt = 0;
+static bool sKernelSwitchFailed = false;
+static const bigtime_t kKernelSwitchTimeout = 1000000;
 
 
 // #pragma mark - settings
@@ -199,6 +211,8 @@ vm_free(intel_gpu_vm* vm)
 	}
 	if (sActive == vm)
 		sActive = NULL;
+	if (sLastLoaded == vm)
+		sLastLoaded = NULL;
 	if (vm->ctx_area >= B_OK)
 		delete_area(vm->ctx_area);
 	if (vm->ctx_base != 0 && sIntelInfo != NULL)
@@ -231,7 +245,11 @@ intel_park()
 {
 	intel_gpu* gpu = sIntelGpu;
 	if (!sPowerOn || !sAwake || gpu == NULL || sActive != NULL
-		|| sPendingCount != 0)
+		|| sPendingCount != 0 || sKernelSwitch)
+		return;
+	// X1 stick 2: only with the kernel context in the engine, as Linux
+	// parks only after switch_to_kernel_context() retired
+	if (sLastLoaded != NULL && !sKernelSwitchFailed)
 		return;
 	// A fault of the last work is read by the next retire pass
 	// (intel_fault_take()); the GT stays awake until then.
@@ -239,6 +257,11 @@ intel_park()
 			& INTEL_RING_FAULT_VALID) != 0)
 		return;
 	intel_gpu_power_park(*gpu);
+	// X1 stick 2: rps_disable_interrupts() ends with
+	// intel_synchronize_irq(): no GT interrupt handler may still read or
+	// write a GT register when forcewake goes. Bounded, as every wait here.
+	for (int32 i = 0; i < 1000 && atomic_get(&gpu->irq_busy) != 0; i++)
+		spin(1);
 	intel_gpu_forcewake_put(*gpu);
 	sAwake = false;
 	sIdleSince = 0;
@@ -271,12 +294,13 @@ intel_park_timer_cancel()
 // clock stayed at 300 MHz, with a forcewake put and get around every
 // batch. Linux parks only after the engine's switch to the kernel context
 // has run and retired, and puts the engine wakeref with a delay
-// (i915_active.c, intel_engine_pm_put_delay(engine, 2)). R5 has no kernel
-// context switch; it parks after the GT was idle for one down evaluation
+// (i915_active.c, intel_engine_pm_put_delay(engine, 2)). R5 parks after
+// the GT was idle for one down evaluation
 // interval (intel_gpu_power_park_delay(), 32 ms). A park counts as a down
 // event, so it does not come more often than the hardware's own, and
-// work that keeps coming, a frame at 60 Hz too, never parks. With the GPU
-// lock.
+// work that keeps coming, a frame at 60 Hz too, never parks. X1 stick 2
+// (16 Dec 2026): then the switch to the kernel context, as Linux's, and
+// the park once that has run. With the GPU lock.
 static void
 intel_rest()
 {
@@ -287,6 +311,8 @@ intel_rest()
 		sIdleSince = 0;
 		return;
 	}
+	if (sKernelSwitch)
+		return;
 	bigtime_t now = system_time();
 	if (sIdleSince == 0)
 		sIdleSince = now;
@@ -296,6 +322,14 @@ intel_rest()
 			add_timer(&sParkTimer, intel_park_timer,
 				sIdleSince + delay - now, B_ONE_SHOT_RELATIVE_TIMER);
 		}
+		return;
+	}
+	if (sLastLoaded != NULL && !sKernelSwitchFailed) {
+		// X1 stick 2: first the switch to the kernel context; its
+		// breadcrumb's interrupt brings the retire pass back here
+		intel_gpu_kernel_switch(*gpu);
+		sKernelSwitch = true;
+		sKernelSwitchAt = now;
 		return;
 	}
 	intel_park();
@@ -314,18 +348,38 @@ intel_progress()
 	if (sAwake)
 		intel_gpu_power_work(*gpu);
 
-	if (sActive != NULL) {
+	if (sActive != NULL || sKernelSwitch) {
 		uint32 last = 0;
 		uint32 entries = 0;
 		intel_gpu_csb_events(*gpu, &entries, sSubmitDebug != 0, &last);
-		if (entries != 0 && (last & INTEL_CTX_STATUS_ACTIVE_IDLE) != 0)
+		if (entries != 0 && (last & INTEL_CTX_STATUS_ACTIVE_IDLE) != 0) {
 			sActive = NULL;
+			if (sKernelSwitch) {
+				// the engine saved the file context and holds the kernel's
+				sKernelSwitch = false;
+				sLastLoaded = NULL;
+			}
+		}
+	}
+	if (sKernelSwitch && system_time() - sKernelSwitchAt
+			> kKernelSwitchTimeout) {
+		// The empty request did not finish in a second: the engine is
+		// stuck. Say so once; from now on the GT parks as before this
+		// switch existed, and a dead space still waits for a switch away.
+		INTEL_KERNEL_LOG("kernel context switch did not finish in 1 s, "
+			"parking without it from now on\n");
+		intel_gpu_dump_engine(*gpu, "kernel switch");
+		sKernelSwitch = false;
+		sKernelSwitchFailed = true;
 	}
 
-	// a destroyed address space goes once the engine has let go of it
+	// A destroyed address space goes once the engine has let go of it:
+	// X1 stick 2, not while its context is still the one the engine holds
+	// (sLastLoaded), even idle, because the engine saves it at the next
+	// switch
 	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
 		intel_gpu_vm* vm = sVms[i];
-		if (vm != NULL && vm->dead && vm != sActive)
+		if (vm != NULL && vm->dead && vm != sActive && vm != sLastLoaded)
 			vm_free(vm);
 	}
 
@@ -341,7 +395,7 @@ intel_progress()
 		intel_rest();
 		return;
 	}
-	if (sActive != NULL)
+	if (sActive != NULL || sKernelSwitch)
 		return;
 	// The oldest unfinished request whose context has work the engine has
 	// not been given yet. A context whose last submit is done but whose
@@ -356,6 +410,7 @@ intel_progress()
 		intel_gpu_vm_submit(*gpu, *vm);
 		sHwTail[vm->slot] = vm->tail;
 		sActive = vm;
+		sLastLoaded = vm;
 		return;
 	}
 }
@@ -738,7 +793,7 @@ static void
 stage_space_close(stage_space& space)
 {
 	if (space.vm != NULL) {
-		if (space.vm == sActive)
+		if (space.vm == sActive || space.vm == sLastLoaded)
 			space.vm->dead = true;
 		else
 			vm_free(space.vm);
@@ -1068,6 +1123,9 @@ intel_clear_queue(uint64 value)
 	sPendingHead = 0;
 	sPendingCount = 0;
 	sActive = NULL;
+	// after a reset (or at the start) the engine holds no file context
+	sLastLoaded = NULL;
+	sKernelSwitch = false;
 }
 
 
@@ -1083,6 +1141,8 @@ intel_reset(void* /*info*/)
 	// is not in GDRST's render domains.
 	status_t status = intel_gpu_reset(*gpu, true);
 	sActive = NULL;
+	sLastLoaded = NULL;
+	sKernelSwitch = false;
 	INTEL_KERNEL_LOG("GT reset %s\n", status == B_OK ? "ok" : "failed");
 	return status == B_OK ? B_OK : B_ERROR;
 }
@@ -1139,6 +1199,8 @@ intel_selftest(void* /*info*/)
 	// never takes its active-to-idle for a file context's.
 	intel_gpu_csb_events(*gpu, NULL, false);
 	sActive = NULL;
+	sLastLoaded = NULL;
+	sKernelSwitch = false;
 	intel_gpu_arm_user_interrupt(*gpu, true);
 	INTEL_KERNEL_LOG("fence after reset %s\n",
 		landed && allPassed ? "PASS" : "FAIL");
@@ -1562,7 +1624,7 @@ intel_file_vm_destroy(void* cookie)
 	if (vm == NULL)
 		return;
 	intel_progress();
-	if (vm == sActive) {
+	if (vm == sActive || vm == sLastLoaded) {
 		// The engine still holds its context image; it goes at the next
 		// progress after the switch out (intel_progress).
 		vm->dead = true;
@@ -2081,6 +2143,8 @@ intel_gpu_kernel_stop(intel_info& info)
 	sIdleSince = 0;
 	intel_gpu_reset(*gpu, true);
 	sActive = NULL;
+	sLastLoaded = NULL;
+	sKernelSwitch = false;
 	// after the reset no engine reaches a timed-out stage P space
 	intel_stage_left_close();
 	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {

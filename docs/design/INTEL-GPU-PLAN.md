@@ -538,6 +538,24 @@ Points 2 and 3 of #5434 were already in: the waitboost (`wait_boost`, above) and
 | No Lavapipe fallback | none of `gpu compositor on lavapipe`, `gpu draw off:`, `gpu hang ring`, `intel_kernel: (fault 0x|GT reset|restart )` |
 | x1b: the screen through the GPU | `intel_kernel: scanout GGTT 0x… phys 0x…` with a `phys` that is not in stolen memory (not `0x7a800000` to `0x7e800000`), and `scanout through vulkan 1920x1080`; no `scanout refused`, no `no frame buffer in RAM` and no `scanout through vulkan off` |
 
+### The X1 freeze on stick 2 (16 Dec 2026, not built yet)
+
+**What happened.** The X1 froze hard twice on start `x1a` of stick 2: no mouse, nothing moved, and the owner had to power it off. That start has no `gpu_app_server` and no `gpu_compositor_scanout`, so the RAM frame buffer and the scanout of this branch were off; the freeze is in the shared path. The first time it froze in the 60 s of idle desktop after G5. The syslog stops at 342.766 s with no error, and the load had ended at about 315 s. The second time it froze at about 80 s, right after `p6-measure: start x1a`, while the script was still only waiting for the warm-up line. The last line is the power line at 82.982 s. Neither boot has a hang, reset or fault line. In both, the GT went idle and woke up many times a second: about 216 submits per 10 s on the idle desktop, each followed by a park after 32 ms. In boot 2 a file's address space was freed at 68.6 s and a new one got the same context GGTT address (`0x04081000`) with another PML4.
+
+**The whole path against Linux 6.18** (`gt/intel_engine_pm.c`, `gt/intel_gt_pm.c`, `gt/intel_rc6.c`, `gt/intel_rps.c`, and the X1 trace `generated/trace-x1-gpu-1`):
+
+| # | Area | Linux | R5 before | Now |
+|---|---|---|---|---|
+| 1 | Park | `switch_to_kernel_context()`: before the engine's wakeref is put, an empty request on the kernel context. Every park leaves the engine holding the kernel context. The trace submits ccid `0x20` on every engine (133.548085 to .548375), then reads `GEN8_RC6_CTX_INFO`, then parks into RC6 (.548382) | Parked with the last file context loaded | **Changed:** `intel_gpu_kernel_switch()`, an empty request (invalidate, breadcrumb into the status page, wa tail) on the kernel context with a forced restore. `intel_rest()` sends it after the 32 ms of idle time and parks only once its `ACTIVE_IDLE` is in the CSB. If it does not finish within 1 s, the engine state is dumped once and parks go on without the switch |
+| 2 | A freed context the engine still holds | `ce->state` stays pinned until the switch away from it has retired (the kernel context's barrier) | A destroyed address space was freed when it was not `sActive`, and `sActive` is cleared at `ACTIVE_IDLE`. The engine still held that context and saves it into its image at the next switch, into freed GGTT and system memory. In boot 2 that address went to a new context | **Changed:** `sLastLoaded` is the last file context the engine got. It is not freed before the switch away (to another file or to the kernel context). That covers file close, stage spaces and `intel_progress()`. A reset, the selftest, the restart and the stop clear it |
+| 3 | RC6 power context | `NEEDS_RC6_CTX_CORRUPTION_WA` (graphics version 9): `pctx_corrupted()` reads `GEN8_RC6_CTX_INFO` at enable and at every park. If it reads 0, RC6 goes off (CVE-2019-0154). The X1 reads `0x0fc004c3` | Not checked | **Changed:** checked at the start (logged) and at every park; on 0, `RC_CONTROL` 0, RC6 off until the next start, one log line |
+| 4 | Interrupts at park | `rps_disable_interrupts()` ends with `intel_synchronize_irq()` before the wakeref goes | Forcewake was put while a GT interrupt handler could still be reading GT registers on another CPU | **Changed:** the handler counts itself in `irq_busy`. The park waits until that count is 0, at most 1 ms, before the forcewake put |
+| 5 | DC states | Not used on this machine (`DC_STATE_EN` 0, "Setting DC state from 00 to 00") | Not touched | Same |
+
+**Logging that survives the freeze.** On the X1 starts (`x1*`), `p6-measure` writes the file cache to disk every 2 s while it runs. The kernel's power line once a second now also gives the parks and unparks since the last line, and `(RC6 off)` when the check of row 3 turned RC6 off.
+
+**What the next X1 boot shows.** If the freeze is gone, the parks keep coming without a stop. If it stays, the log goes up to about 2 s before the freeze, and the park count says whether the GT was parking. That points at the power path or away from it.
+
 ## Testing, and the estimate
 
 QEMU cannot test any of this: it has no Intel GPU. QEMU and the 5625U only show that nothing else broke. Every Intel claim needs the X1. Per `AGENTS.md`, a hardware step is compared with the whole trace before the boot, and all differences are fixed in one round.

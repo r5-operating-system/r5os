@@ -87,6 +87,9 @@ intel_gpu_irq_on(intel_gpu& gpu)
 int32
 intel_gpu_handle_gt_interrupt(intel_gpu& gpu, uint32 master)
 {
+	// X1 stick 2 (16 Dec 2026): a park waits until no handler runs
+	// (intel_synchronize_irq() in Linux's rps_disable_interrupts())
+	atomic_add(&gpu.irq_busy, 1);
 	int32 handled = B_HANDLED_INTERRUPT;
 
 	// gen8_gt_irq_handler(): read each pending bank's IIR and write it back
@@ -136,6 +139,7 @@ intel_gpu_handle_gt_interrupt(intel_gpu& gpu, uint32 master)
 			intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(3), iir);
 	}
 
+	atomic_add(&gpu.irq_busy, -1);
 	return handled;
 }
 

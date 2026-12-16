@@ -9,6 +9,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-16 - Graphics: the X1 freeze on stick 2, park like Linux (Intel, #5584)
+
+Problem: on stick 2 the X1 froze hard twice on start `x1a`. The mouse stopped and the owner powered it off. The first time was in the 60 s of idle desktop after G5, with the syslog ending at 342.8 s. The second was at about 80 s, before any load, with the last line `intel_kernel: power: request 1050 MHz, actual 300 MHz`. Neither boot has a hang, reset or fault line. The scanout of #5584 was off on that start, so the freeze is in the shared Intel path. Both times the GT was parking and unparking many times a second.
+
+What changed, after comparing the whole park path with Linux 6.18 and the X1 trace (`docs/design/INTEL-GPU-PLAN.md`, "The X1 freeze on stick 2"):
+- Before a park the engine runs an empty request on the kernel context, as Linux's `switch_to_kernel_context()`. The trace submits ccid `0x20` right before its RC6 park. R5 used to park with the last file context still loaded.
+- A destroyed address space whose context the engine still holds is no longer freed while idle. The engine saves that context into its image at the next switch, and before this change that image could already be freed memory. In boot 2 the same GGTT address went to a new context 14 s before the freeze.
+- The RC6 power context check of `NEEDS_RC6_CTX_CORRUPTION_WA` (`GEN8_RC6_CTX_INFO`, CVE-2019-0154) now runs at the start and at every park. If it reads 0, RC6 goes off with one log line.
+- A park waits until no GT interrupt handler is running before forcewake goes, as Linux's `intel_synchronize_irq()`.
+- Logging: on the X1 starts, `p6-measure` writes the file cache to disk every 2 s. The power line also gives the parks and unparks and `(RC6 off)`.
+
+Limits: the cause is not proven, because the log has no line from the freeze itself. These are the differences from Linux on the path that ran just before both freezes. Compiled only (the changed driver files, cross compiler, `-Werror`), not built or booted. The next X1 start shows whether the freeze is gone.
+
 ## 2026-12-16 - Patience: the real card faces, bigger cards, and the review fixes
 
 - **Problem:** in QEMU (lead, build of `27df6fce44`) every card showed only its rank and one big suit, stray suit symbols floated under the table, the cards were small in a wide window, and the move count had an odd box before it. The review found more: a resize during the win wave lost the win, lifted cards survived undo and a new deal, the pebble was scaled during a turn, and the hint kept pointing at the stock forever.

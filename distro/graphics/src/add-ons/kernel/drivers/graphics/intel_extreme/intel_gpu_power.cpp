@@ -122,6 +122,13 @@ struct rps_state {
 	// (Linux has the same limit).
 	uint32		rc6_raw;
 	uint64		rc6_units;	// since power on
+
+	// X1 stick 2 (16 Dec 2026): RC6 off for good after a corrupt power
+	// context (pctx_corrupted()), and the parks and unparks since the last
+	// line
+	bool		rc6_off;
+	uint32		parks;
+	uint32		unparks;
 };
 
 static rps_state sRps;
@@ -333,6 +340,26 @@ rps_interrupts_on(intel_gpu& gpu)
 }
 
 
+// X1 stick 2 (16 Dec 2026): Linux checks the RC6 power context at RC6
+// enable and at every park on a GPU with NEEDS_RC6_CTX_CORRUPTION_WA
+// (graphics version 9, gt/intel_rc6.c pctx_corrupted(), CVE-2019-0154);
+// GEN8_RC6_CTX_INFO 0 means the context is corrupt, and RC6 goes off until
+// the next start ("RC6 context corruption, disabling runtime power
+// management"). R5 parked into RC6 without the check.
+static bool
+rc6_context_ok(intel_gpu& gpu, const char* where)
+{
+	if (sRps.rc6_off)
+		return false;
+	if (intel_gpu_read(gpu, INTEL_GEN8_RC6_CTX_INFO) != 0)
+		return true;
+	sRps.rc6_off = true;
+	intel_gpu_write(gpu, INTEL_GEN6_RC_CONTROL, 0);
+	INTEL_KERNEL_LOG("power: RC6 context corruption (%s), RC6 off\n", where);
+	return false;
+}
+
+
 // #pragma mark - start
 
 
@@ -443,6 +470,12 @@ intel_gpu_power_start(intel_gpu& gpu, uint64 timestampHz)
 	intel_gpu_write(gpu, INTEL_GEN9_PG_ENABLE,
 		INTEL_GEN9_RENDER_PG_ENABLE | INTEL_GEN9_MEDIA_PG_ENABLE);
 
+	// intel_rc6_enable(): the power context check (0x0fc004c3 on the X1,
+	// trace 133.548380)
+	uint32 contextInfo = intel_gpu_read(gpu, INTEL_GEN8_RC6_CTX_INFO);
+	rc6_context_ok(gpu, "enable");
+
+	INTEL_KERNEL_LOG("power: RC6_CTX_INFO 0x%08" B_PRIx32 "\n", contextInfo);
 	INTEL_KERNEL_LOG("power: RP0 %" B_PRIu32 " MHz, RP1 %" B_PRIu32
 		" MHz, RPn %" B_PRIu32 " MHz, efficient %" B_PRIu32 " MHz, "
 		"frequency table %" B_PRIu32 " entries%s, EI up %" B_PRIu32 "\n",
@@ -454,6 +487,7 @@ intel_gpu_power_start(intel_gpu& gpu, uint64 timestampHz)
 	gpu.pm_iir = 0;
 	sRps.rc6_raw = intel_gpu_read(gpu, INTEL_GEN6_GT_GFX_RC6);
 	sRps.rc6_units = 0;
+	sRps.rc6_off = contextInfo == 0;
 	gpu.power_on = true;
 	intel_gpu_power_unpark(gpu);
 	INTEL_KERNEL_LOG("power: on\n");
@@ -473,6 +507,7 @@ intel_gpu_power_unpark(intel_gpu& gpu)
 	rc6_update(gpu);
 	intel_gpu_write(gpu, INTEL_GEN6_RC_CONTROL, kRc6Busy);
 	sRps.active = true;
+	sRps.unparks++;
 	uint32 value = sRps.cur;
 	if (value < sRps.min)
 		value = sRps.min;
@@ -492,6 +527,7 @@ intel_gpu_power_park(intel_gpu& gpu)
 	// __gt_park(): intel_rps_park(), then intel_rc6_park()
 	rc6_update(gpu);
 	sRps.active = false;
+	sRps.parks++;
 	rps_interrupts_off(gpu);
 	if (sRps.last > sRps.idle) {
 		// the idle frequency, thresholds unchanged
@@ -508,6 +544,9 @@ intel_gpu_power_park(intel_gpu& gpu)
 			sRps.adj = 0;
 		}
 	}
+	// intel_rc6_park(): RC6 only with a sound power context
+	if (!rc6_context_ok(gpu, "park"))
+		return;
 	intel_gpu_write(gpu, INTEL_GEN6_RC_CONTROL, kRc6Park);
 	intel_gpu_write(gpu, INTEL_GEN6_RC_STATE, kRc6ParkTarget);
 }
@@ -585,9 +624,13 @@ intel_gpu_power_work(intel_gpu& gpu)
 	INTEL_KERNEL_LOG("power: request %" B_PRIu32 " MHz, actual %" B_PRIu32
 		" MHz, %" B_PRIu32 " up and %" B_PRIu32 " down events, %" B_PRIu32
 		" boosts, %" B_PRIu32 " requests, RC6 %" B_PRIu64
-		" ms since power on\n", mhz(sRps.cur), mhz(actual), sRps.ups,
+		" ms since power on%s, %" B_PRIu32 " parks, %" B_PRIu32
+		" unparks\n", mhz(sRps.cur), mhz(actual), sRps.ups,
 		sRps.downs, sRps.boosts, sRps.requests,
-		sRps.rc6_units * kRc6UnitNs / 1000000);
+		sRps.rc6_units * kRc6UnitNs / 1000000,
+		sRps.rc6_off ? " (RC6 off)" : "", sRps.parks, sRps.unparks);
+	sRps.parks = 0;
+	sRps.unparks = 0;
 	sRps.ups = 0;
 	sRps.boosts = 0;
 	sRps.downs = 0;

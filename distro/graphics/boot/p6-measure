@@ -469,6 +469,17 @@ resizeleft() {
 }
 
 say "start $start"
+# X1 stick 2 (16 Dec 2026): the X1 froze hard twice, and the syslog lost
+# its last seconds to the power-off. On the X1 starts the file cache goes
+# to the disk every 2 s, so a freeze keeps the log up to about 2 s before.
+syncer=
+case "$start" in
+	x1*)
+		sync
+		( while :; do sleep 2; sync; done ) &
+		syncer=$!
+		;;
+esac
 # The drawing warms up after Sign in; its numbers are not the motion's.
 # Wait for the warm-up line, at most 120 s, then for the desktop to settle.
 n=0
@@ -519,5 +530,6 @@ sleep 12
 this_boot > "$dir/syslog.txt"
 "$here/m13-measure" numbers "$dir" > "$dir/numbers.txt" 2>&1
 checks "$dir" > "$dir/checks.txt" 2>&1
+[ -n "$syncer" ] && kill "$syncer" 2> /dev/null
 sync
 say "done: $(tail -n 1 "$dir/checks.txt")"

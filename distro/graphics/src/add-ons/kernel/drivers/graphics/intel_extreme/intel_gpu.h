@@ -165,6 +165,12 @@ struct intel_gpu {
 	// backend last looked; intel_gpu_power_work() takes them
 	int32			pm_iir;
 	bool			power_on;	// intel_power: RPS and RC6 run
+	// X1 stick 2 (16 Dec 2026): the next write into the kernel context's
+	// ring after the fence request (intel_gpu_kernel_switch()), set by
+	// intel_gpu_build_ring(); and the GT interrupt handlers running now,
+	// so a park waits for them as Linux's intel_synchronize_irq()
+	uint32			kernel_emit;
+	int32			irq_busy;
 };
 
 
@@ -262,6 +268,11 @@ void intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	// interrupt
 void intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm);
 	// ELSP port 0: the vm's context up to its tail. Only on an idle engine.
+uint32 intel_gpu_kernel_switch(intel_gpu& gpu);
+	// X1 stick 2: an empty request on the kernel context (ccid 0x20), so
+	// the engine's last context is the kernel's before the GT parks, as
+	// Linux's switch_to_kernel_context(). Only on an idle engine. Returns
+	// the sequence its breadcrumb writes to the status page.
 
 // I2b, intel_gpu_ppgtt.cpp: the per-file PPGTT (gt/gen8_ppgtt.c)
 status_t intel_gpu_vm_tables_init(intel_gpu_vm& vm);
