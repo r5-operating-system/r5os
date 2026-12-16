@@ -3631,6 +3631,11 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				sLayerBarriersSkipped++;
 		}
 
+		// A10: what this layer's shared views wrote, so a view that
+		// overlaps an earlier one (and the outline below) waits for it, as
+		// the barrier after each view does without the switch
+		BRegion sharesWritten;
+
 		// M11 step 3b: the window's shared views, over its own pixels and
 		// under the next window.
 		for (int32 s = 0; layer != NULL && s < shares.CountItems(); s++) {
@@ -3645,6 +3650,19 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			view.IntersectWith(&image);
 			if (view.CountRects() == 0)
 				continue;
+			if (fLeanBarriers && sharesWritten.Intersects(view.Frame())) {
+				BRegion overlap(sharesWritten);
+				overlap.IntersectWith(&view);
+				if (overlap.CountRects() > 0) {
+					// #5613's see-through view also reads what is below it
+					BRegion kept(leanPending);
+					leanBarrier();
+					leanPending = kept;
+					sharesWritten.MakeEmpty();
+				}
+			}
+			if (fLeanBarriers)
+				sharesWritten.Include(&view);
 			BRegion shareCorners;
 			if (layer->round.IsRound()) {
 				shareCorners = view;
@@ -3698,6 +3716,12 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 
 		// M13 step 4: the outline of a resize on Lavapipe, over the window
 		// and its shared views, under the next window
+		if (fLeanBarriers && layer != NULL && layer->outline.CountRects() > 0
+			&& sharesWritten.Intersects(layer->outline.Frame())) {
+			BRegion kept(leanPending);
+			leanBarrier();
+			leanPending = kept;
+		}
 		if (layer != NULL && layer->outline.CountRects() > 0
 			&& _RecordOutline(layer, damage, (uint64)frameInfo.buffer,
 				rect.frameStride)) {

@@ -5,7 +5,9 @@
 # GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, #5580, with
 # #5550 and #5594): the load and the checks of one start. boot-next runs it on
 # every start of "boot-next p6" (the HP's 1, 2, 3 and the X1's x1a, x1p, x1c,
-# x1b; on stick 10 the HP's h1 and the X1's x1h); the owner types only
+# x1b; on stick 10 the HP's h1 and the X1's x1h; on stick p7 the HP's p7h
+# and the X1's p7x, which are h1 and x1h with every P6 switch); the owner
+# types only
 # boot-next.
 #
 # The load: four motions of 30 s each, driven with hey (no mouse): the
@@ -127,7 +129,7 @@ checks() {
 	# every 10 s; on the HP the CPPC lines are kept for a comparison by
 	# hand with the last AMD stick.
 	case $boot in
-	x1h|h1)
+	x1h|h1|p7x|p7h)
 		l=$(grep -a 'R5 ACPI: platform _OSC:' "$log" | head -n 1)
 		if [ -n "$l" ]; then
 			ok "ACPI ${l#*R5 ACPI: }"
@@ -148,7 +150,7 @@ checks() {
 		;;
 	esac
 	case $boot in
-	x1h)
+	x1h|p7x)
 		if [ -n "$words" ]; then
 			miss=0
 			for w in $words; do
@@ -172,7 +174,7 @@ checks() {
 		fi
 		grep -a 'R5 thermal: package' "$log" | tail -n 1 | sed 's/.*R5 thermal: /INFO last thermal: /'
 		;;
-	h1)
+	h1|p7h)
 		n=$(grep -ac 'R5 CPPC: cpu [0-9]* profile .* cap1 .* epp .* min .* max [0-9]' "$log")
 		if [ "$n" -gt 0 ]; then
 			ok "$n 'R5 CPPC: cpu N' lines (caps, min, max, EPP)"
@@ -215,6 +217,67 @@ checks() {
 	if has 'gpu draw restarted on skia cpu\|gpu draw restart [0-9]*: skia cpu'; then
 		bad "the drawing went to Skia on the CPU"
 	fi
+	# #5567 (stick p7): every P6 switch on, with gpu_debug. Each line
+	# below is the proof that one switch ran (docs/design/GPU-PERF-ROUND-1.md).
+	case $boot in
+	p7h|p7x)
+		if has 'perf round 1 rect_compose 1 lean_barriers 1 draw_two_runs 1 share_wait_us 1000'
+		then
+			ok "#5567 switches read"
+		else
+			bad "#5567 switches not read (no 'perf round 1 rect_compose 1 lean_barriers 1 draw_two_runs 1 share_wait_us 1000' line)"
+		fi
+		# A6 and A10: the 10 s compose report
+		if has 'compose scanout regions [0-9]* rects [0-9]* layer barriers [0-9]* skipped [0-9]* per frame (rect 1 lean 1)'; then
+			ok "A6 and A10: compose scanout regions ... (rect 1 lean 1)"
+		else
+			badhw "A6 and A10: no 'compose scanout regions ... per frame (rect 1 lean 1)' line"
+		fi
+		echo "INFO A6 rects per frame (largest) $(most 'compose scanout regions [0-9]* rects')"
+		echo "INFO A10 layer barriers skipped per frame (largest) $(most 'layer barriers [0-9]* skipped')"
+		# A12: the async scanout, also while animating
+		if has 'compose async frames [0-9]* animating [0-9]* of [0-9]*'; then
+			ok "A12: compose async frames ... animating ..."
+			echo "INFO A12 async frames (largest 10 s count) $(most 'compose async frames') animating $(most 'compose async frames [0-9]* animating')"
+		else
+			badhw "A12: no 'compose async frames ... animating' line"
+		fi
+		# I1: written only in a 10 s window with a shared Vulkan view
+		# (VulkanTeapot and Godot G5 are the load's)
+		if has 'share wait landed [0-9]* missed [0-9]* max [0-9]* us of 1000'; then
+			ok "I1: share wait landed $(most 'share wait landed') missed $(most 'share wait landed [0-9]* missed') (largest 10 s counts)"
+		else
+			badhw "I1: no 'share wait landed ... us of 1000' line"
+		fi
+		# A9 and A14, with the A5 counter
+		if has 'gpu draw two runs in flight (setting)'; then
+			ok "A9: gpu draw two runs in flight (setting)"
+		else
+			badhw "A9: no 'gpu draw two runs in flight (setting)' line"
+		fi
+		if has 'draw snapshots glass [0-9]* opaque [0-9]* runs overlapped [0-9]* offscreen uploads [0-9]* skipped [0-9]*'; then
+			ok "A5, A9, A14: draw snapshots ... runs overlapped ... offscreen uploads ... skipped ..."
+			n=$(most 'runs overlapped')
+			[ "$n" -gt 0 ] && echo "INFO A9 draw runs overlapped $n" \
+				|| echo "INFO A9 no draw run overlapped (a light load may never need two)"
+			echo "INFO A14 offscreen uploads skipped (largest 10 s count) $(most 'offscreen uploads [0-9]* skipped')"
+		else
+			bad "no 'draw snapshots glass ... offscreen uploads ... skipped' line"
+		fi
+		# A1 on the X1: the back buffer on the GPU, exported to the
+		# compositor's scanout (check judges #5584's scanout lines)
+		if [ "$boot" = p7x ]; then
+			if has 'gpu copy on .*back buffer and scanout export only'; then
+				ok "A1 back buffer and scanout export on"
+			else
+				bad "A1: no 'gpu copy on ...: back buffer and scanout export only' line"
+			fi
+		fi
+		if has 'gpu back buffer not on'; then
+			bad "A1: $(sed -n 's/.*gpu back buffer not on //p' "$log" | tail -n 1)"
+		fi
+		;;
+	esac
 	case $boot in
 	1|2|3)
 		if [ "$boot" -ge 2 ]; then
@@ -316,7 +379,7 @@ checks() {
 			fi
 		fi
 	;;
-	x1a|x1p|x1c|x1b|x1e1|x1e2|x1e3|x1f1|x1f2|x1f3|x1g1|x1g2|x1h)
+	x1a|x1p|x1c|x1b|x1e1|x1e2|x1e3|x1f1|x1f2|x1f3|x1g1|x1g2|x1h|p7x)
 		# #5578: the three core switches; their effect is in the kernel's
 		# 10 s lines, which the lead compares between x1a and x1b
 		if [ "$boot" = x1b ]; then
@@ -404,7 +467,7 @@ checks() {
 		fi
 	}
 	case $boot in
-	1|3|h1)
+	1|3|h1|p7h)
 		ere 'radeon_hd: perf round 1 vram mtype nc, vm flush on change'
 		ere 'radeon_hd: k1 vram pte [0-9a-f]+ mtype'
 		ere 'radeon_hd: 10 s gpu lock .* split 1$'
@@ -412,7 +475,7 @@ checks() {
 		;;
 	esac
 	case $boot in
-	1|3|h1)
+	1|3|h1|p7h)
 		ere 'radeon_hd: 10 s user jobs .* lean 1 on_change 1$'
 		ere 'radeon_hd: 10 s retire wakes .* priority 20$'
 		;;
@@ -427,7 +490,7 @@ checks() {
 			fps=$(grep -a "godot-g5: table | $name | vulkan | 640x360 |" \
 				"$dir/g5.txt" | head -n 1 | awk -F'|' '{ gsub(/ /, "", $7); print $7 }')
 			fps=${fps%%.*}
-			if [ "$boot" != 1 ] && [ "$boot" != h1 ]; then
+			if [ "$boot" != 1 ] && [ "$boot" != h1 ] && [ "$boot" != p7h ]; then
 				continue
 			elif [ -z "$fps" ]; then
 				bad "G5 $name 640x360: no number"
@@ -437,7 +500,8 @@ checks() {
 				bad "G5 $name 640x360 $fps fps (want at least $floor)"
 			fi
 		done
-	elif [ "$boot" = 1 ] || [ "$boot" = h1 ] || [ "$boot" = x1h ]; then
+	elif [ "$boot" = 1 ] || [ "$boot" = h1 ] || [ "$boot" = x1h ] \
+			|| [ "$boot" = p7h ] || [ "$boot" = p7x ]; then
 		bad "G5: no g5.txt (is ~/godot/g5/run-g5.sh on the stick?)"
 	fi
 	# #5594: the I2C engine and the touch devices (TOUCHPAD-BOOT-NEXT.md)
@@ -452,7 +516,7 @@ checks() {
 			|| [ "$boot" = x1d ] || [ "$boot" = x1e1 ] || [ "$boot" = x1e2 ] \
 			|| [ "$boot" = x1e3 ] || [ "$boot" = x1f1 ] || [ "$boot" = x1f2 ] \
 			|| [ "$boot" = x1f3 ] || [ "$boot" = x1g1 ] || [ "$boot" = x1g2 ] \
-			|| [ "$boot" = x1h ] || [ "$boot" = x1b ]; then
+			|| [ "$boot" = x1h ] || [ "$boot" = x1b ] || [ "$boot" = p7x ]; then
 		touchline '8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz' \
 			"8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz"
 		touchline 'LPSS out of reset' "LPSS out of reset"
@@ -784,11 +848,11 @@ say "start $start"
 # keeps the log up to about 2 s before.
 syncer=
 case "$start" in
-	x1*)
+	x1*|p7x)
 		sync
 		# x1e3 (#5614 round 5): every 1 s, for the last C-state line
 		every=2
-		case $start in x1e3|x1f*|x1g*|x1h) every=1 ;; esac
+		case $start in x1e3|x1f*|x1g*|x1h|p7x) every=1 ;; esac
 		( while :; do sleep $every; sync; done ) &
 		syncer=$!
 		;;
