@@ -16,11 +16,19 @@
 #include <util/AutoLock.h>
 
 #include <cpuidle.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <driver_settings.h>
+// SPDX-SnippetEnd
 #include <KernelExport.h>
 
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <stdlib.h>
+// SPDX-SnippetEnd
 
 
 #define CPUIDLE_CSTATE_MAX			8
