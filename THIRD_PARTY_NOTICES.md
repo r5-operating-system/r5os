@@ -102,6 +102,12 @@ Location: `distro/kernel/src/add-ons/kernel/bus_managers/usb/Hub.cpp` and `usb_p
 
 The files are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: USB hubs `435607f`, `eda9a8f`; HID `0520170`, `9b1d845`; USB Ethernet and audio `94c99e5`, `b63d986`, `13ee48b`; Bluetooth `9b3a2d5`, `82a98c6` (in part), and for #5550 round 5 `59969a7`, `341e51c`, `1fa2d28`, `244d0f2`, `23a9cfe`, `8ea458f`, `11dbba6`, `2ae5092`, `2de146d` (in `bluetooth.cpp`, `BTCoreData.cpp`, `h2transactions.cpp`, `snet_buffer.cpp`, `L2capEndpoint.cpp`, `LocalDeviceImpl.cpp` and `BluetoothServer.cpp`). The acknowledgement of an ACL packet the radio refused (`h2transactions.cpp`) and a listening L2CAP socket that is readable (`L2capEndpoint.cpp`) follow RenkuOS (RenkuOS/Source, MIT) commits `ef86c20`, `b95df95` and `1bdaf62` by atomozero, marked `2026 atomozero (RenkuOS)`. The snippets are MIT. `scripts/apply-kernel-bugs.py`, `apply-media.py`, `apply-bluetooth.py` and `apply-rest-native.py` copy the files as before.
 
+### Kernel inter-processor message fix from RenkuOS
+
+Location: `distro/kernel/src/system/kernel/smp.cpp`.
+
+The file stays Haiku's, MIT, copyright the authors named in it. `find_free_message()` processes this CPU's own pending inter-processor messages while it waits with interrupts already off, ported from RenkuOS (RenkuOS/Source, MIT) commit `c0f681f521`, copyright 2026 Alan Shearer. R5 declares the existing `find_free_message_interrupts_disabled()` before it instead of moving that function. The lines are in SPDX snippets with that copyright, MIT. `scripts/apply-kernel-bugs.py` copies the file as before.
+
 ### Driver, storage, network and virtio fixes from RenkuOS
 
 Location: `distro/kernel/src/add-ons/kernel` (USB host controllers `xhci`, `ehci`, `ohci`, the USB stack `Transfer.cpp`, `usb_raw`, `usb_disk`, `device_manager/IOSchedulerSimple.cpp`, `virtio`, `virtio_pci`, `nvme_disk` and `libnvme`, and the file systems `bfs/Journal.cpp`, `shared/QueryParserUtils.cpp`, `udf`, `fat`), `distro/rest` (the network stack, `arp`, `tcp`, `ipv4`, `ipv6`, the frame and tunnel modules, `dns_resolver` and `getaddrinfo.c`), and `distro/network` (`HttpRequest.cpp`).
@@ -112,8 +118,10 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 - Storage: `f6e18c647c`, `6f2ecb2909`, `29fad9d87c`, `414c36d11b`, `fac533c64f`, `6a49147411`, `5a348a5291` (UDF block-size fallback).
 - Virtio: `b2ab3f6a02`, `5ab36413dd`, `b277828cf7`.
 - Network: `c661e7e8e8`, `b381984d56`, `db14653c97`, `6ef458411a`, `a30bcf446e`, `6ca99e503c`, `49198d35c8`, `40b4de98f5`, `7e33c614ae`, `aa77dace05`, `dbc37bfa94`, `89c02f568d`, `6acfbd175d`, `ca6f9600ae`, `8d791fb501`, `3a9e209c1a`, `6e438c2fa1`.
+- Idle, I2C and scheduler (`cpu.cpp`, `cpu.h`, `x86_cstates.cpp`, `acpi_cpuidle.cpp`, `scheduler.cpp`, `locks/lock.cpp`, `thread.cpp`, `thread_types.h`, `busses/i2c/pch`, and an R5 copy of `drivers/nvmm/nvmm_haiku.cpp` in `distro/rest`): single commits `a432cb2650`, `3fc13fe606`, `72cee9ae21`, `0aed7ba4c7`, `97066a1940`, `3b17b584a2`, `75322b3ca0`, `3478475dfe` by Akakor (GitHub `12akakor`). The stuck-bus recovery in `pch_i2c_transfer.cpp` follows the idea of `b7f0b646e1` by Alan Shearer, written for R5's own transfer code (R5 snippet).
+- x86_64 debug exception IST stack (`headers/private/kernel/arch/x86/arch_cpu.h`, `arch_cpu.cpp`, `64/descriptors.cpp`, `64/interrupts.S`): commit `ff544186d2` (GHSA-vvvj-mwr9-grf5), copyright 2026 David Beckman, MIT.
 
-Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych) and Michael Spanier. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
+Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych), Michael Spanier and Akakor. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
 
 ### PCI segments
 
@@ -437,6 +445,7 @@ air/OS (airos-works/haiku), copyright jmgasper:
 - `2c48d1ae0ca03c267b2bd278aef39567f8d80ce2`, `32a4200329c6e4b9fc8830e9af63e5f5b212fb8f`, and `e24004dc25f370061be94abbc1009a88e0a71433` let the ACPI C-state module run on AMD and newer firmware, and choose the state by how long a CPU stays idle.
 - `3683cfbe47` (air/OS, jmgasper) chooses the cpuidle and cpufreq module before installing it (`cpu.cpp`).
 - `30da1eeda2b5e7d5d49d28b7ebcd95305b54e5df` takes the ACPI processor ids only from enabled MADT entries (`apic.cpp`, `ioapic.cpp`), so the ACPI C-state module can match every CPU.
+- `557b04d2b2`, `8a4a43fa74`, `f2e1981be0`, and `d10c133b83` reschedule returning CPUs with pinned threads waiting (`scheduler.cpp`), keep both load heaps locked during power-saving placement (`power_saving.cpp`), exclude CPU hotplug from the idle load timer (`scheduler_cpu.cpp`), and preserve pinned-thread load across CPU parking (`scheduler_cpu.cpp`, `scheduler_thread.cpp`).
 
 The line that prints the raw CPUID words of the topology is R5's own, MIT, in SPDX-Snippet tags.
 
@@ -461,6 +470,12 @@ The files are Haiku's, MIT. Copyright the Haiku authors named in each file; the 
 Location: `distro/rest/src/libs/compat/openbsd_wlan/net80211/ieee80211_haiku.cpp` and `ieee80211_input.c`; `distro/network/netapi/NetworkDevice.cpp`; `distro/rest/src/add-ons/kernel/drivers/network/ether/rtl8125/dev/pci/if_rge.c`; `distro/kernel/src/add-ons/kernel/drivers/network/ether/virtio/virtio_net.cpp`; `distro/rest/src/add-ons/kernel/network/stack/net_socket.cpp`; `distro/rest/src/servers/net/DHCPClient.cpp`.
 
 `ieee80211_haiku.cpp`, `NetworkDevice.cpp`, `virtio_net.cpp`, `net_socket.cpp` and `DHCPClient.cpp` are Haiku's (MIT). `ieee80211_input.c` is OpenBSD's net80211 and `if_rge.c` OpenBSD's RTL8125 driver, both ISC under their own headers. Copyright the authors named in each file; the headers stay. The changes are air/OS (airos-works/haiku) commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: Wi-Fi `a071f23`, `cf957fa`, `37f5314`, `d4e48a1`, `54db0e0`, and the join request's minimum length from `61b7642d`; Ethernet `6122e2d`, `25d0b57` (merged with RenkuOS's receive length check by Janos Szenfner, both copyrights on that snippet); network stack and DHCP `c8cec8d`, `d56e13c` (in part). The snippets are MIT. `scripts/apply-rest-native.py` copies the `distro/rest` files; `scripts/apply-kernel-bugs.py` copies `virtio_net.cpp`.
+
+### Intel Wi-Fi fixes from air/OS and RenkuOS
+
+Location: `distro/rest/src/add-ons/kernel/drivers/network/wlan/iaxwifi200/dev/pci/` (`if_iwx.c`, `if_iwxreg.h`, `if_iwxvar.h`); `distro/rest/src/libs/compat/openbsd_wlan/net80211/` and `crypto/aes.c`; `distro/rest/src/libs/compat/openbsd_network/compat/machine/bus.h`.
+
+`if_iwx.c` and the net80211 files are OpenBSD's (ISC, under their own headers); `ieee80211_haiku.cpp`, `bus.h` and the Jamfile are Haiku's (MIT). Copyright the authors named in each file; the headers stay. The changes are marked in SPDX snippets with their author, MIT, in the R5 commit that names them with `Ported-from:`. From air/OS (airos-works/haiku) by jmgasper: the Intel Wi-Fi part of `4ba582512b` (802.11ax association, the transmit rate ioctl and the net80211 HE parsing; its Bluetooth part was already taken), `81fa994567`, the `ieee80211_haiku.cpp` part of `1cdbaccb21`, `63a4d8130b`, `4057d184ed`, `d0672092d6` and `4ae535c9e2`. From RenkuOS (RenkuOS/Source): `a9d0b81e21` and `9062ad2823` by Dru Satori; `cc2016f117`, `dfc1400e88` and the net80211 part of `8bc7f7c4cc` by Michael Spanier; the `openbsd_wlan` user pointer check of `dd4c1fd9c7` by Kevin Adams. `ieee80211_roam_logic.c` and `ieee80211_roam_logic.h` are new RenkuOS files, copyright 2026 Michael Spanier, MIT, under their own header. Where both projects changed the scan request, the snippet names both and R5 Operating System Contributors, MIT. `scripts/apply-rest-native.py` copies the files.
 
 ### TCP and stack fixes from air/OS
 

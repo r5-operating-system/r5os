@@ -88,7 +88,22 @@ fi
 # M11 next: its boot 4 also has gpu_hang_test 1.
 stick=m10
 m12note=$home/m12/next
-if [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[2-9]' "$intelfile"; then
+# GPU performance round 1, stick 2 (boot-next p6): the stick carries the
+# X1's file on the HP too, so the X1's starts count only on Intel graphics
+p6x1=0
+if [ "${R5_P6_MACHINE:-}" = x1 ] || { [ -z "${R5_P6_MACHINE:-}" ] \
+		&& ls /dev/graphics 2> /dev/null | grep -q intel_extreme; }; then
+	p6x1=1
+fi
+# Every X1 start counts (x1e, x1f, x1g and x1h too): sticks 8 and 9 judged
+# the HP's radeon_hd file on x1f and x1g ("settings match no boot").
+if [ "$p6x1" = 1 ] && [ -f "$intelfile" ] \
+		&& grep -Eq '^gpu_p6_boot[[:space:]]+x1[a-z0-9]*' "$intelfile"; then
+	# GPU performance round 1, stick 2 (boot-next p6): the X1's starts
+	stick=p6x1
+	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\(x1[a-z0-9]*\).*/\1/p' "$intelfile" \
+		| head -n 1)
+elif [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[2-9]' "$intelfile"; then
 	stick=intel
 	boot=$(sed -n 's/^intel_ring_boot[[:space:]]*\([2-9]\).*/\1/p' "$intelfile" \
 		| head -n 1)
@@ -162,6 +177,10 @@ if [ "$stick" = m13 ]; then
 fi
 if [ "$stick" = intel ]; then
 	m10=$home/intel
+	mkdir -p "$m10"
+fi
+if [ "$stick" = p6x1 ]; then
+	m10=$home/p6
 	mkdir -p "$m10"
 fi
 if [ "$1" = which ]; then
@@ -402,7 +421,7 @@ if [ -f "$settings" ]; then
 else
 	echo "(no settings file)" > "$keep/radeon_hd"
 fi
-if [ "$stick" = intel ]; then
+if [ "$stick" = intel ] || [ "$stick" = p6x1 ]; then
 	cp "$intelfile" "$keep/intel_extreme"
 fi
 for f in "$selftest" "$cache/r5-gpu-selftest.old.txt" "$home/r5-session.log" \
@@ -432,7 +451,7 @@ if [ -f "$settings" ]; then
 else
 	emit "settings: none (the default)"
 fi
-if [ "$stick" = intel ]; then
+if [ "$stick" = intel ] || [ "$stick" = p6x1 ]; then
 	emit "intel_extreme: $(tr '\n' ' ' < "$intelfile")"
 fi
 
@@ -1185,7 +1204,39 @@ intel_boot() {
 	none 'skipped, gpu lost' "$selftest" "no skipped, gpu lost in the self-test"
 }
 
-if [ "$stick" = intel ]; then
+# GPU performance round 1, stick 2, X1 starts x1a and x1b (boot-next p6):
+# the desktop on ANV as Intel boot 8, with the switches read from the file
+# and, on x1b, the Intel scanout (#5584).
+p6x1_boot() {
+	have 'intel_extreme: intel_gpu: switches ring 1 fence 1 kernel 1 \(intel_extreme settings\)|intel_ring: legacy ring off' \
+		"$slog" "intel_extreme switches read from the settings file"
+	have 'intel_fence: result PASS' "$slog" "intel_fence: result PASS"
+	none 'intel_fence: .*: FAIL' "$slog" "no intel_fence FAIL line"
+	intel_vulkan_boot
+	if [ "$boot" != x1c ]; then
+		intel_desktop_boot
+	fi
+	none 'gpu draw off:' "$slog" "no gpu draw off"
+	none 'gpu hang ring' "$slog" "no gpu hang"
+	if [ "$boot" = x1p ] || [ "$boot" = x1c ]; then
+		none 'intel_kernel: power: on' "$slog" "no intel_kernel: power: on on $boot"
+	fi
+	if [ "$boot" = x1c ]; then
+		none 'app_server: gpu compositor on anv' "$slog" \
+			"no app_server gpu compositor on anv on x1c"
+	fi
+	if [ "$boot" = x1b ]; then
+		have 'intel_kernel: scanout GGTT 0x' "$slog" "intel_kernel: scanout GGTT"
+		have 'scanout through vulkan 1920x1080' "$slog" \
+			"scanout through vulkan 1920x1080"
+		none 'scanout refused|no frame buffer in RAM|scanout through vulkan off' \
+			"$slog" "no scanout refused, no frame buffer in RAM, not off"
+	fi
+}
+
+if [ "$stick" = p6x1 ]; then
+	p6x1_boot
+elif [ "$stick" = intel ]; then
 	intel_boot
 elif [ "$stick" = m13 ]; then
 	m13_boot

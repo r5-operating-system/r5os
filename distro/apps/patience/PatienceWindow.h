@@ -14,12 +14,14 @@
 #include <Window.h>
 
 #include "ControllerInput.h"
+#include "GameClock.h"
 #include "Klondike.h"
 #include "TableView.h"
 
 
 class BCardLayout;
 class BMessageRunner;
+class BestTimesCard;
 class ScoreView;
 
 namespace BGameKit {
@@ -59,17 +61,16 @@ private:
 
 			void				_NoMoves();
 			int32				_ListWin(char* name, size_t size);
+			void				_ListWinQuietly();
 			void				_ShowBestTimes(bool newEntry);
 			void				_CloseBestTimes();
 			BGameKit::BHighScoreList* _List() const;
 
 			bool				_ClockShouldRun() const;
-			bigtime_t			_Elapsed() const;
 			void				_UpdateClock();
 			void				_UpdateButtons();
 
 			BSize				_FirstSize();
-			BRect				_UsableFrame();
 			bool				_LoadSettings();
 				// true when a saved window place was used
 			void				_SaveSettings();
@@ -88,27 +89,24 @@ private:
 				// a hint was used: this game stays out of the list
 			bool				fListed;
 				// this game reached the list
-			bool				fBestTimesShown;
 			bool				fNewGameAfterList;
 			bool				fClosing;
 			bool				fActive;
 			bool				fMinimized;
 			int64				fNewTime;
 
-			bigtime_t			fElapsed;
-			bigtime_t			fRunningSince;
+			GameClock			fClock;
 
 			ScoreView*			fScoreView;
 			TableView*			fTable;
 			BGameKit::BHighScoreView* fBestTimesView;
 			BCardLayout*		fCards;
+			BestTimesCard*		fBestTimes;
 			BView*				fGlyphButtons[5];
 
 			BGameKit::BHighScoreList* fLists[2];
 				// draw one, draw three
 
-			BMessageRunner*		fClockRunner;
-			BMessageRunner*		fDelayRunner;
 			BMessageRunner*		fSaveRunner;
 
 			ControllerInput		fController;

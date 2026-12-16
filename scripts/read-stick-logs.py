@@ -361,7 +361,7 @@ def copy_m10(bfs, dest):
     users = bfs.walk("home/users")
     for stick in ("m10", "m11", "m12", "m13", "m13f", "cs35l41", "round2", "round3", "perf1",
                   "draw-compare", "wifi-stick", "iommu-stick", "Documents",
-                  "Desktop", "godot-g4", "godot-g7", "intel"):
+                  "Desktop", "godot-g4", "godot-g7", "intel", "p6"):
         total = copy_tree(bfs, "home/%s" % stick, dest / stick)
         if users is not None and (bfs.mode(users) & 0o170000) == 0o040000:
             for name, _block in bfs.list_dir(users):

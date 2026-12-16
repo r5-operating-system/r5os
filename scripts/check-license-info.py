@@ -72,6 +72,7 @@ SECTIONS = {
     "USB, input and Bluetooth fixes from air/OS": ["air/OS", "Haiku"],
     "Driver, storage, network and virtio fixes from RenkuOS": ["RenkuOS",
         "Haiku"],
+    "Kernel inter-processor message fix from RenkuOS": ["RenkuOS", "Haiku"],
     "PCI segments": ["Haiku", "R5 Operating System"],
     "PCI bridges the firmware left without bus numbers": [
         "air/OS", "Haiku", "R5 Operating System"],
@@ -112,6 +113,7 @@ SECTIONS = {
     "CPU topology, scheduler and deep idle": ["air/OS", "Haiku"],
     "Wi-Fi, Bluetooth and the Wi-Fi Kit": ["air/OS", "Haiku"],
     "Network fixes from air/OS": ["air/OS", "Haiku"],
+    "Intel Wi-Fi fixes from air/OS and RenkuOS": ["air/OS", "RenkuOS", "Haiku"],
     "TCP and stack fixes from air/OS": ["air/OS", "Haiku"],
     "USB devices from air/OS": ["air/OS", "Haiku"],
     "Game controllers": ["Game controllers", "RenkuOS"],

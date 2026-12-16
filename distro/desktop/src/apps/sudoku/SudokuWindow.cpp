@@ -34,6 +34,7 @@
 // SPDX-License-Identifier: MIT
 #include <CardLayout.h>
 #include <DataIO.h>
+#include <GameTime.h>
 #include <MessageRunner.h>
 #include <PopUpMenu.h>
 
@@ -703,6 +704,7 @@ SudokuWindow::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			fSolved = false;
+			fListPending = false;
 			_UpdateClock();
 // SPDX-SnippetEnd
 			break;
@@ -743,6 +745,7 @@ SudokuWindow::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			fSolved = false;
+			fListPending = false;
 			_UpdateClock();
 // SPDX-SnippetEnd
 			break;
@@ -774,7 +777,10 @@ SudokuWindow::MessageReceived(BMessage* message)
 			fSudokuView->MakeFocus(true);
 			break;
 		case kMsgSudokuHelped:
+			// A helped game does not count, also when it was solved just
+			// before and its list still waits.
 			fHelped = true;
+			fListPending = false;
 			break;
 		case kMsgSudokuPlaced:
 		{
@@ -789,6 +795,7 @@ SudokuWindow::MessageReceived(BMessage* message)
 			if (fSolved && !fSudokuView->Field()->IsSolved()) {
 				// A digit was taken back after the end: play on.
 				fSolved = false;
+				fListPending = false;
 				_UpdateClock();
 			}
 			break;
@@ -886,6 +893,7 @@ SudokuWindow::MessageReceived(BMessage* message)
 				// An undo out of a solved board: play on, the clock runs.
 				if (fSolved && !fSudokuView->Field()->IsSolved()) {
 					fSolved = false;
+					fListPending = false;
 					_UpdateClock();
 				}
 // SPDX-SnippetEnd
@@ -1132,6 +1140,10 @@ SudokuWindow::_UpdateUndo()
 void
 SudokuWindow::_StartGame(int32 rankedLevel)
 {
+	// A time solved just before (a new game during the pause before its
+	// list) still gets its place.
+	if (fListPending)
+		_ListTimeQuietly();
 	fElapsed = 0;
 	fRunningSince = 0;
 	fRankedLevel = level_index(rankedLevel) >= 0 ? rankedLevel : -1;
@@ -1185,14 +1197,14 @@ SudokuWindow::_UpdateClock()
 	// The time at the top right, and the best time of this level behind
 	// the crown (docs/design/SUDOKU.md, "Look").
 	char time[32];
-	SudokuPlay::format_time(_Elapsed() / 1000000, ':', time, sizeof(time));
+	BGameKit::format_game_time(_Elapsed() / 1000000, time, sizeof(time));
 	char best[32];
 	strlcpy(best, "-", sizeof(best));
 	int32 level = fRankedLevel >= 0 ? fRankedLevel : _Level();
 	BHighScoreList* list = _List(level);
 	BGameKit::high_score_entry entry;
 	if (list != NULL && list->GetEntry(0, &entry) == B_OK)
-		SudokuPlay::format_time(entry.score, ':', best, sizeof(best));
+		BGameKit::format_game_time(entry.score, best, sizeof(best));
 
 	// The tooltip names the best time only, so it stays the same while
 	// the clock runs.
@@ -1258,6 +1270,15 @@ SudokuWindow::_ShowBestTimes(bool newEntry)
 	BHighScoreList* list = _List(level);
 	if (list == NULL)
 		return;
+	// The cup pressed during the pause before a solved game's list: this
+	// is that list, with its new row, if the game still counts (not taken
+	// back, not helped, not listed). Its delayed message is taken away
+	// below by the fade.
+	if (fListPending) {
+		fListPending = false;
+		if (fSolved && !fHelped && !fTimeListed)
+			newEntry = true;
+	}
 	fBestTimesShown = true;
 	_UpdateClock();
 
@@ -1371,22 +1392,20 @@ SudokuWindow::_PollController()
 	// puts it in, B undoes, X switches notes and Y gives a hint
 	// (docs/design/SUDOKU.md, choice 1).
 	fControllerPlaced = true;
-	int32 dx = 0;
-	int32 dy = 0;
-	if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_LEFT)) != 0
-		|| stick == kStickLeft)
-		dx = -1;
-	else if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_RIGHT)) != 0
-		|| stick == kStickRight)
-		dx = 1;
-	else if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_UP)) != 0
-		|| stick == kStickUp)
-		dy = -1;
-	else if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_DOWN)) != 0
-		|| stick == kStickDown)
-		dy = 1;
-	if (dx != 0 || dy != 0)
-		fSudokuView->MoveSelection(dx, dy);
+	switch (ControllerInput::Direction(pressed, stick)) {
+		case kStickLeft:
+			fSudokuView->MoveSelection(-1, 0);
+			break;
+		case kStickRight:
+			fSudokuView->MoveSelection(1, 0);
+			break;
+		case kStickUp:
+			fSudokuView->MoveSelection(0, -1);
+			break;
+		case kStickDown:
+			fSudokuView->MoveSelection(0, 1);
+			break;
+	}
 
 	uint32 size = fSudokuView->Field()->Size();
 	uint32 digit = fSudokuView->PickedDigit();

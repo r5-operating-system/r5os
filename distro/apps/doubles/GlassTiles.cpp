@@ -11,6 +11,7 @@
 
 #include "GlassTiles.h"
 
+#include <PartyEffect.h>
 #include <PixelFont.h>
 
 #include <algorithm>
@@ -19,7 +20,9 @@
 #include "Atlas.h"
 
 
+using BGameKit::BPartyEffect;
 using BGameKit::BPixelFont;
+using BGameKit::party_piece;
 
 
 namespace GlassTiles {
@@ -327,6 +330,46 @@ add_pixels(std::vector<Quad>& quads, const char* text, BPoint center,
 		square.right += 1;
 		square.bottom += 1;
 		quads.push_back(make_quad(kQuadFill, square, color, alpha));
+	}
+}
+
+
+void
+start_party(BPartyEffect& effect, BPoint hero, BRect board, BRect area,
+	bigtime_t now)
+{
+	// Doubles' 2048 party (docs/design/doubles-mockup/demo.html, steps 3
+	// and 4): the first burst from the tile, two beside it, confetti over
+	// the window.
+	effect.MakeEmpty();
+	effect.SetSeed((uint32)now | 1);
+	float speed = board.Width() * 0.5f;
+	effect.AddBurst(hero, 90, 120000, speed);
+	effect.AddBurst(BPoint(board.left + board.Width() * 0.25f,
+		board.top + board.Height() * 0.3f), 60, 650000, speed * 0.8f);
+	effect.AddBurst(BPoint(board.left + board.Width() * 0.75f,
+		board.top + board.Height() * 0.35f), 60, 950000, speed * 0.8f);
+	effect.AddConfetti(area, 70, 500000, 1200000);
+	effect.Start(now);
+}
+
+
+void
+add_party(std::vector<Quad>& quads, const BPartyEffect& effect,
+	bigtime_t now)
+{
+	int32 count = effect.GetPieces(now, NULL, 0);
+	if (count <= 0)
+		return;
+	std::vector<party_piece> pieces(count);
+	count = std::min(count, effect.GetPieces(now, pieces.data(), count));
+	for (int32 i = 0; i < count; i++) {
+		const party_piece& piece = pieces[i];
+		Quad quad = make_quad(kQuadFill, centered(piece.center.x,
+			piece.center.y, piece.size, piece.size), piece.color,
+			piece.color.alpha / 255.0f);
+		quad.shape[2] = piece.angle * M_PI / 180;
+		quads.push_back(quad);
 	}
 }
 
