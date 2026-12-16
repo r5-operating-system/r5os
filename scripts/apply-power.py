@@ -33,7 +33,8 @@ POWER = ROOT / "distro" / "power"
 
 LIB_FILES = ("PowerBattery.cpp", "PowerRoster.cpp", "SensorRoster.cpp",
     "Jamfile")
-PUBLIC_HEADERS = ("PowerRoster.h", "SensorRoster.h", "PowerHold.h")
+PUBLIC_HEADERS = ("PowerRoster.h", "SensorRoster.h", "PowerHold.h",
+    "R5Chassis.h")
 PRIVATE_HEADERS = ("PowerProtocol.h", "PowerBattery.h")
 SERVER_FILES = (
     "Jamfile",

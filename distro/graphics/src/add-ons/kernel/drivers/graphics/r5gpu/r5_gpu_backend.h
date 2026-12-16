@@ -177,8 +177,26 @@ typedef struct r5_gpu_backend_ops {
 	/* X1 boot i7d (14 Dec 2026): a client is about to sleep on GPU work
 	 * that is not done, as Linux i915's waitboost (i915_fence_wait() ->
 	 * i915_request_wait_timeout(I915_WAIT_PRIORITY) -> intel_rps_boost()).
-	 * With the GPU lock. Null: no boost. */
-	void		(*wait_boost)(void);
+	 * Returns non-zero if the wait was counted and must be paired with
+	 * wait_boost_end(), 0 otherwise. With the GPU lock. Null: no boost. */
+	int			(*wait_boost)(void);
+	/* GPU performance round 1, K10: on (1) before a run of vm_map calls,
+	 * off (0) after it; calls nest. Between them the vendor may leave out
+	 * its per-page fence and write it once at the last off, which comes
+	 * before the GPU lock is released. Null: vm_map fences each page. */
+	void		(*vm_map_batch)(int on);
+	/* GPU performance round 1, K11: 1 when the GPU reads command buffers
+	 * through the CPU cache (a shared LLC), so the core leaves out the
+	 * clflush of each indirect buffer before the doorbell, as i915 does
+	 * for a cache-coherent object (i915_gem_object_set_cache_coherency(),
+	 * i915_gem_clflush_object()). Null or 0: every buffer is flushed. */
+	int			(*batches_coherent)(void);
+	/* #5614 review: paired with wait_boost() when a counted client wait ends
+	 * (Linux's intel_rps_dec_waiters()), so the vendor keeps a live waiter
+	 * count and blocks DOWN while any client is waiting on submitted work.
+	 * Called only when wait_boost() returned non-zero. With the GPU lock.
+	 * Null: no waiter count. */
+	void		(*wait_boost_end)(void);
 } r5_gpu_backend_ops;
 
 extern r5_gpu_backend_ops gR5GpuOps;

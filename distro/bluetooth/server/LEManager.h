@@ -129,7 +129,14 @@ private:
 			void				_EncryptionChanged(uint16 handle, uint8 status,
 									bool enabled);
 
-			void				_SetScan(bool enable);
+			// The scan the radio should run now (kScan*), and turning it
+			// into commands.
+			void				_UpdateScan();
+			void				_ApplyScan(int mode);
+			bool				_BondAway();
+			// A paired device that is away advertised: connect to it.
+			void				_ConnectToAdvertiser(const bdaddr_t& address,
+									uint8 hciAddressType);
 			void				_Connect();
 			void				_CreateConnection(const bdaddr_t* address,
 									uint8 addressType);
@@ -141,6 +148,9 @@ private:
 
 			Link*				_FindLink(uint16 handle);
 			Link*				_FindLink(const bdaddr_t& address);
+			// Also a link whose device now uses another address than the
+			// bond's identity address (link->bond.address).
+			Link*				_FindBondLink(const bdaddr_t& address);
 			void				_CloseLink(Link* link, bool disconnect);
 			LEBond*				_FindBond(const bdaddr_t& address);
 			Seen*				_FindSeen(const bdaddr_t& address);
@@ -222,7 +232,19 @@ private:
 
 			BMessenger			fScanTarget;
 			bool				fScanning;
-			bool				fScanOn;			// as the radio has it
+			// What the radio runs: off, the person's scan (active, every
+			// device) or the background scan for paired devices that are
+			// away (passive, the accept list), as Linux does.
+			enum {
+				kScanOff,
+				kScanActive,
+				kScanPassive
+			};
+			int					fScanMode;
+			// Per scan enable sent, the mode the radio keeps if it refuses
+			// it; a refusal is tried again at the next pulse.
+			std::deque<int>		fScanIfRefused;
+			bool				fScanRetry;
 			std::vector<Seen*>	fSeen;
 			// One line per device a scan heard (scan_log.h).
 			scan_log			fScanLog;
@@ -230,7 +252,7 @@ private:
 			// Initiating: at most one LE Create Connection runs.
 			enum {
 				kIdle,
-				kAuto,			// to the accept list (paired devices)
+				kAuto,			// to a paired device that advertised
 				kDirect,		// to the device being paired
 				kCancelling
 			}					fInitiating;
@@ -239,6 +261,8 @@ private:
 			uint8				fDirectType;
 			bigtime_t			fDirectStarted;
 				// LE Create Connection has no timeout of its own
+			bigtime_t			fAutoStarted;
+			bigtime_t			fAutoBackoffUntil;
 
 			std::vector<Link*>	fLinks;
 			std::vector<LEBond*> fBonds;

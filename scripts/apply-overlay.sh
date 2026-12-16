@@ -139,6 +139,9 @@ python3 "$ROOT/scripts/apply-writan.py" "$ROOT/haiku"
 # Sendan, the mail app (docs/design/MAIL.md); after apply-r5ui.py and
 # apply-writan.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-sendan.py" "$ROOT/haiku"
+# Doubles, the sliding number game (docs/design/DOUBLES.md); links
+# libr5game.so from apply-game.py.
+python3 "$ROOT/scripts/apply-doubles.py" "$ROOT/haiku"
 # Quick Preview (docs/design/TRACKER-2027.md); after Aomi and Writan, whose
 # lines it follows.
 python3 "$ROOT/scripts/apply-quickpreview.py" "$ROOT/haiku"

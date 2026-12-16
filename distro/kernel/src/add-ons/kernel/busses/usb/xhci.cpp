@@ -4475,6 +4475,25 @@ XHCI::FinishTransfers()
 				_RecoverHaltedEndpoint(endpoint, td);
 			}
 			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// A transaction error or babble halts a bulk or interrupt
+			// endpoint too (xHCI 1.2, 4.10.2.3 and 4.10.2.4). Linux resets it
+			// (xhci-ring.c, xhci_handle_halted_endpoint() for
+			// COMP_USB_TRANSACTION_ERROR and COMP_BABBLE_DETECTED_ERROR).
+			// Left halted, a receive transfer queued again behind it never
+			// completed: a Bluetooth radio's events stopped without a word.
+			// _RecoverHaltedEndpoint() acts only on an endpoint that is
+			// halted.
+			if (endpoint != NULL && endpoint->id != 0
+				&& transfer->IsochronousData() == NULL
+				&& (completionCode == COMP_USB_TRANSACTION
+					|| completionCode == COMP_BABBLE
+					|| completionCode == COMP_SPLIT_TRANSACTION)) {
+				_RecoverHaltedEndpoint(endpoint, td);
+			}
+			// SPDX-SnippetEnd
 
 			FreeDescriptor(td);
 
@@ -4496,9 +4515,9 @@ XHCI::FinishTransfers()
 				// Leave it halted and every later transfer on this controller
 				// stops (Haiku #20149). Reset the ring before the callback
 				// queues the next packet.
-				// Isochronous audio keeps the earlier reset. A stall on any
-				// other pipe was already handled above. Transaction errors on
-				// those pipes are left for the transfer's own timeout.
+				// Isochronous audio keeps the earlier reset. A stall, a
+				// transaction error or babble on any other pipe was already
+				// handled above.
 				if (transfer->IsochronousData() != NULL
 					&& (completionCode == COMP_BABBLE || completionCode == COMP_STALL
 						|| completionCode == COMP_USB_TRANSACTION

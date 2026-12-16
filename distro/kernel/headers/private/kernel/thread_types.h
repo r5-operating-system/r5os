@@ -521,6 +521,17 @@ private:
 			UserTimerList		fUserTimers;			// protected by fLock
 			ThreadTimeUserTimerList fCPUTimeUserTimers;
 									// protected by time_lock
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+public:
+	int32			preemption_disabled;
+		// > 0: the thread is not preempted (it stays on its CPU); only the
+		// thread itself changes it (NVMM's os_preempt_disable()). It must
+		// not block or exit meanwhile. (At the end, so that the other
+		// members keep their offsets.)
+	// SPDX-SnippetEnd
 };
 
 

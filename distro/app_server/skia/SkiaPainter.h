@@ -97,7 +97,21 @@ public:
 	// bitmap the program wrote itself, part 6 point 2).
 			bool				Upload(const uint8* bits, uint32 bytesPerRow);
 	// After a read point: the next drawing uploads UploadSource() first.
-			void				SetUploadPending() { fUploadPending = true; }
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A14: unless the memory is still what the image
+	// holds. NoteFinishStart() before the read point's Finish() looks
+	// whether the program wrote the memory since the image last matched
+	// it; SetUploadPending(true) after a Finish() that delivered all.
+	// NoteDelivered(), from Deliver() right after it wrote the memory:
+	// the hash of those bytes, taken before the read point returns.
+			void				NoteFinishStart();
+			void				NoteDelivered();
+			void				SetUploadPending(bool delivered = false);
+	virtual	bool				MemorySource(const uint8** _bits,
+									size_t* _length) { return false; }
+	// SPDX-SnippetEnd
 			void				UploadIfPending();
 	virtual	bool				UploadSource(const uint8** _bits,
 									uint32* _bytesPerRow) { return false; }
@@ -109,6 +123,13 @@ public:
 	// back (an off-screen window): the image goes too, so its memory is
 	// freed; the next SetSurface() makes a new one.
 			void				ReleaseSurface();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A11: under the lock, at the start of a draw: a
+	// spare image not used for a second goes (gpu_draw_spare_image)
+			void				DropStaleSpare();
+	// SPDX-SnippetEnd
 
 	// M13 step 2: a window's target draws into an image of its own that
 	// the compositor samples (SkiaGpu::NewImage()); the others into one
@@ -126,7 +147,8 @@ public:
 									int32 bytesPerRow, int32 space, bool raw,
 									uint32 generation, bool owned,
 									bool* _hasFullHash = NULL,
-									uint64* _fullHash = NULL);
+									uint64* _fullHash = NULL,
+									bool* _streaming = NULL);
 	// M13 step 1: the GPU image of a gradient's colours (the 256-entry
 	// ramp, or a vertical gradient's column), kept per target while the
 	// same colours come again; under the lock. NULL when it cannot be
@@ -138,7 +160,8 @@ public:
 									uint32 generation, bool owned,
 									const sk_sp<SkImage>& image,
 									bool hasFullHash = false,
-									uint64 fullHash = 0);
+									uint64 fullHash = 0,
+									bool streaming = false);
 			bool				HasSurface() const
 									{ return fSurface != nullptr; }
 	// Every pixel has alpha 255 (a window without glass views, an opaque
@@ -296,10 +319,32 @@ protected:
 			bigtime_t			fFirstDraw;
 			bigtime_t			fHeldSince;
 			bool				fUploadPending;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A14: the memory's hash when the image last held
+	// the same bytes, and whether the program left the memory alone
+	// before this read point
+			uint64				fKnownHash = 0;
+			bool				fKnownValid = false;
+			bool				fFinishClean = false;
+			uint64				fDeliveredHash = 0;
+			bool				fDeliveredValid = false;
+	// SPDX-SnippetEnd
 	volatile bool				fOpaque;
 			// 7 Dec 2026 (Skia CPU)
 			bool				fRaster;
 			const uint8*		fRasterBits;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A11: the window's last VkImage (its owner) and
+	// the surface that wraps it, kept after a moved origin
+			BReference<SkiaImage> fSpare;
+			sk_sp<SkSurface>	fSpareSurface;
+			bigtime_t			fSpareUsed = 0;
+			void				_DropSpare();
+	// SPDX-SnippetEnd
 
 			bool				_SetRasterSurface(int32 width, int32 height,
 									int32 left, int32 top,
@@ -325,6 +370,16 @@ protected:
 				uint32				lookups;
 				sk_sp<SkImage>		image;
 				bigtime_t			used;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// GPU performance round 1, A8: draws in a row whose bytes
+				// changed, the draws uploaded since without a hash, and
+				// whether this image was kept without one.
+				uint32				changed;
+				uint32				skipped;
+				bool				hashless;
+				// SPDX-SnippetEnd
 			};
 			std::vector<Texture>	fTextures;
 

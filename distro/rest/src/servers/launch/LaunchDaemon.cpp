@@ -2552,6 +2552,27 @@ LaunchDaemon::_InitSystem()
 	_AddInitJob(new InitTemporaryDirectoryJob());
 #endif
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifndef TEST_MODE
+	// Nobody is signed in at the start, and every job, service and target
+	// runs after this. Login's session files outlived the last start when
+	// it ended without Sign in's log out (the welcome screen of the
+	// installation media, the recovery partition, a power cut), and uid 0
+	// programs then took that person for shown: cddb_lookup and the
+	// Debugger ran as an account without a desktop, mount_server gave it
+	// the volumes and the CD drives (X1, 16 Dec 2026, build 10104). A
+	// read-only start volume holds none.
+	status_t sessionStatus = fReadOnlyBootVolume
+		? B_OK : r5_admin_forget_sessions();
+	if (sessionStatus != B_OK) {
+		syslog(LOG_ERR, "launch_daemon: the session files of the last "
+			"start stay: %s\n", strerror(sessionStatus));
+	}
+#endif
+// SPDX-SnippetEnd
+
 	fJobQueue.AddJob(fInitTarget);
 }
 

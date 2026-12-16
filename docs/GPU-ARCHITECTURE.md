@@ -125,11 +125,14 @@ What stays with `radeon_hd` on purpose: the `multi_screen` keys (where the Displ
 
 - `R5_GPU_API_MAJOR` and `R5_GPU_API_MINOR`, plus a capability bit field.
 - `R5_GPU_GET_INFO` is call 0 and never changes.
-- Additive only, as with LibR5 in `AGENTS.md`:
+- Until the first release candidate (alpha, beta, then RC; the owner's choice, 15 Dec 2026) a call changes whenever that is the right fix. Every caller in this repository changes in the same pull request, and this document says what changed. The kernel, app_server and the R5 DRM library ship together, so a change carries no compatibility code for an older kernel or library.
+- From the first release candidate on, additive only, as with LibR5 in `AGENTS.md`:
   - a new call or field is added at the end;
   - a call that has shipped does not change;
   - a new struct size goes along in a `size` field, so old callers keep working.
 - A breaking change raises `MAJOR`. The library refuses a `MAJOR` it does not know. RADV then reports no device, and Vulkan falls back to Lavapipe.
+- **Interface 2.0** (15 Dec 2026, the owner's choice before R5 1.0; design `docs/design/GPU-SUBMIT-QUEUE.md`): every sequence number a program sees is a **scheduler number** instead of a ring number (below, "Work queue"). That changes what `CS_SUBMIT`, `FENCE_WAIT`, syncobj points, sync files, `BO_PRESENT_MARK` and the fence page's `retired` mean, so `MAJOR` went to 2. `r5_gpu_cs` and `r5_gpu_fence` carry struct version 2 (`R5_GPU_SEQUENCE_VERSION`); the kernel refuses version 1 with `B_MISMATCHED_VALUES` and one log line per file (`r5 gpu: CS_SUBMIT version 1 from an older R5 DRM library refused`). The R5 DRM library (`2.4.134-5`) reads `api_major` in `GET_INFO`: a driver of another major is not listed as a device and every call on its file fails with `ENODEV` (`r5 libdrm: the GPU driver speaks interface <n>, this library 2; the GPU is not used`). app_server's GPU copy and compositor check it too and stay on the CPU path. Every caller in this repository changed in the same pull request.
+- **`SCANOUT_BO`, one struct** (15 Dec 2026): the struct has `which` and `display_offset`, for page flip and a scanout buffer per screen (below, "Scanout buffers and page flip"). The old struct is gone, the call has no version field, and the interface numbers stay 2.0.
 
 ### Calls in version 1
 
@@ -143,8 +146,8 @@ The three sensor calls (`+ 35` to `+ 37`, API minor 1, 13 Dec 2026) are answered
 | `BO_CREATE` / `BO_FREE` | Buffer in VRAM or GTT, flags for CPU access. Returns a handle and, for CPU access, an area | `amdgpu_bo_alloc`, `amdgpu_bo_free` |
 | `BO_MAP` | Area for the CPU mapping | `amdgpu_bo_cpu_map` |
 | `VA_MAP` / `VA_UNMAP` | Buffer at a GPU address in the context | `amdgpu_bo_va_op` |
-| `CS_SUBMIT` | IB list, buffer list, dependencies in and out. Returns a sequence number | `amdgpu_cs_submit_raw2` |
-| `FENCE_WAIT` | Wait for a sequence number, with a timeout | `amdgpu_cs_query_fence_status` |
+| `CS_SUBMIT` | IB list, buffer list, dependencies in and out. Returns a scheduler number at once; the job may still wait in its file's queue (interface 2, "Work queue") | `amdgpu_cs_submit_raw2` |
+| `FENCE_WAIT` | Wait for a scheduler number, with a timeout: done when that job retired or ended | `amdgpu_cs_query_fence_status` |
 | `SYNCOBJ_*` | Create, wait, signal, export and import of sync objects | `drmSyncobj*` |
 | `BO_EXPORT` / `BO_IMPORT` | Share a buffer with app_server for presentation | `amdgpu_bo_export` / `import` (dma-buf) |
 | `FENCE_PAGE` (`+ 34`) | Read-only block of the file's syncobj states and retired sequence, so a decided wait needs no call ("Fence page" below) | — (Linux reads its fences through `dma_fence` in the kernel) |
@@ -162,6 +165,19 @@ These tasks move from the accelerant into the kernel driver:
 - **GART:** with `gfx9_gart true`, the GPU reads and writes a 1 MiB buffer in system memory. The 5625U boot matched all 262144 dwords and then ran an indirect buffer from that window.
 - **Address space per context** (VMID 1–15, page tables). VMID 0 stays for the kernel.
 - **Simple scheduling** per ring: FIFO with time limits, plus hang detection and reset.
+
+### Work queue (interface 2, 15 Dec 2026)
+
+Design and the reasons: `docs/design/GPU-SUBMIT-QUEUE.md` (K14 of GPU performance round 1). Linux has the same split in `drm_sched`: the submit call queues, a scheduler writes the ring.
+
+- **`CS_SUBMIT` does not wait.** It checks the call, gives the job the next **scheduler number** (one 64-bit counter for the device, from 1) and puts it in its file's queue. When the queue is empty, its waits are met and the ring has room, the same thread writes it to the ring at once, as before. Otherwise the retire thread writes it later, each file's oldest job first, the files in turn. The only wait left in `CS_SUBMIT` is for a free job slot (64 live jobs, at most 16 queued per file).
+- **The ring write is the old code.** `gpu_job_write()` runs what `CS_SUBMIT` ran before, in the same order: the IB checks, the cache-line flushes, the debug and PASID, the VMID, the vendor's `user_submit`. Nothing in the vendor ops or below changes, so the GFX9 contracts in `GRAPHICS.md` (ring order, registers, PSP, firmware, ring contents, the reset and the stop at shutdown) do not change. Ring numbers stay inside the kernel and the vendor drivers.
+- **Done.** A scheduler number is done when it was handed out and no live job carries it: the job retired from the ring, or it ended without running. A file's queue goes to the ring in order and the ring retires in order, so a file's own numbers finish in order (the fence page's `retired`). Numbers of different files can finish out of order.
+- **Waits** of a queued job look only at jobs submitted before it, and a binary wait compares with the point the syncobj had at `CS_SUBMIT`. A job that waits for and signals the same syncobj (RADV's queue syncobj) does not wait for itself.
+- **A job that fails after `CS_SUBMIT` returned** (its waits not met in 15 s, no ring room or no VMID for 100 ms, an indirect buffer no longer mapped): it ends, its signal points are set so no waiter hangs, its file is lost as after a hang (`ECANCELED`, Vulkan reports device lost), and the rest of that file's queue ends with it. Log: `r5 gpu: queued job <n> failed: wait|room|vmid|mapped|flush|ring|lost`. Before the queue, the same cases refused the `CS_SUBMIT` itself.
+- **Hang, reset, close, stop.** A loss or a reset ends every job, queued ones too; every file that had a context is lost by the hang policy anyway. During a reset nothing is written. Closing a file ends its queued jobs. At driver stop the queues end before the vendor's stop hook.
+- **gpu_debug**, every 10 s while jobs went through: `10 s submit direct <n> queued <n> failed <n> queue depth max <n> queue to ring us avg <n> max <n>`.
+- **Host test:** `scripts/test-r5-sched.cpp` runs the decisions of `r5_sched.h` (done, next job, binary wait point, write, wait or fail) on a model ring.
 - **Memory accounting** per team, released when a team ends.
 
 ### GPU address space in M4 and M5
@@ -184,7 +200,7 @@ These tasks move from the accelerant into the kernel driver:
 Not built yet; the design is `docs/APP-SERVER-COMPOSITOR.md`, "Zero-copy design (step 3a)", with its open questions. In short:
 
 - `BO_EXPORT` (`+ 17`) and `BO_IMPORT` (`+ 18`) keep their numbers and start to work. Export returns an export number in an opaque 128-bit field: unique and never reused, like an `area_id` (a 64-bit counter mixed with `secure_random_value()`), not a secret. The safety boundary is the kernel's check at import: only `/system/servers/app_server` (the check of `R5_GPU_SCANOUT_BO`), only for the team pinned at export (app_server passes `ClientTeam()`), once, within 5 s. At most 32 pending exports per file.
-- One additive, vendor-neutral call at the first free number: `BO_PRESENT_MARK` (`+ 32`). The exporter records on its buffer the ring number of its file's last submit; the kernel takes the number itself. app_server reads it and asks `FENCE_WAIT` with timeout 0. No sync objects are shared between teams; "free again" is a Haiku semaphore per image, made by the program and released by app_server.
+- One additive, vendor-neutral call at the first free number: `BO_PRESENT_MARK` (`+ 32`). The exporter records on its buffer the number of its file's last submit (since interface 2 a scheduler number); the kernel takes the number itself. app_server reads it and asks `FENCE_WAIT` with timeout 0. No sync objects are shared between teams; "free again" is a Haiku semaphore per image, made by the program and released by app_server.
 - A buffer gets a reference count: each file's handle, each pending export, and a parked handle for GPU work in flight. The memory goes with the last reference.
 - Haiku has no dma-buf, and no area is used for sharing (the kernel area of a buffer is not cloneable).
 - Buffer slots: the system limit (`kMaxBo`, 256 today) goes up and the per-file limit (`kMaxClientBo`, also 256 today) goes to half of it, with a fixed reserve that only app_server can use, all as starting values. The real values follow from `bo_count` before and after VulkanTeapot in the self-test.
@@ -195,9 +211,9 @@ A wait that is already decided needs no call. `R5_GPU_FENCE_PAGE` (`+ 34`, addit
 
 - `DRM_IOCTL_SYNCOBJ_WAIT` and `SYNCOBJ_TIMELINE_WAIT` when every handle is decided: signalled (`0`), or not signalled with a timeout of 0 (`ETIME`). The rule is the kernel's (`gpu_list_ready`, `gpu_list_submitted`), as an inline function in `r5_gpu.h` (`r5_gpu_fence_wait_list`).
 - `DRM_IOCTL_SYNCOBJ_QUERY` (the point).
-- `AMDGPU_WAIT_CS` and a dependency chunk of `CS` when the sequence is at or below the file's `retired`, the highest sequence of its own jobs that the kernel retired. The ring retires in order, so that sequence is done.
+- `AMDGPU_WAIT_CS` and a dependency chunk of `CS` when the sequence is at or below the file's `retired`, the highest sequence of its own jobs that the kernel retired. A file's jobs reach the ring in order and the ring retires in order, so that sequence is done (interface 2: scheduler numbers of this file).
 
-Everything else goes to the kernel as before: a wait that would block, an error case (a handle that does not exist; without `FOR_SUBMIT` a point never submitted), a binary syncobj whose point caught up while a job that lists it is still live (the kernel decides that with the ring's fence), a WAIT_CS whose sequence is above `retired`, and every answer while the block says `GONE`.
+Everything else goes to the kernel as before: a wait that would block, an error case (a handle that does not exist; without `FOR_SUBMIT` a point never submitted), a binary syncobj whose point caught up while a job that lists it is still live (the kernel decides that with the ring's fence), a WAIT_CS whose sequence is above `retired`, every number that can be another file's job (a sync file's wait: another file's queue can still hold a job below this file's `retired`), and every answer while the block says `GONE`.
 
 What the block holds, and who writes it:
 
@@ -209,6 +225,30 @@ What the block holds, and who writes it:
 - **The library's binding** is per fd number (below 256). `DRM_IOCTL_VERSION`, the first call of every libdrm device, makes the next use ask the kernel which block the fd has now; a binding whose block says `CLOSED` or has another generation asks too. Nothing else re-asks, so creating a syncobj or a context costs no extra call (libdrm 2.4.124-7). Limit: a program that keeps a file open through a second fd, closes the first fd, gets that number back for another file of the same team without `DRM_IOCTL_VERSION`, and waits there on handles it never created, gets the answer of its earlier file. That is the program's own data, never another team's.
 
 The library also no longer prints a syncobj wait that timed out (`ETIME`) unless `gpu_trace` is set: a poll is an answer, not a failure, and the print was a write to stderr per poll.
+
+### Scanout buffers and page flip (`SCANOUT_BO`, 15 Dec 2026)
+
+GPU performance round 1, findings A2 and A3. Before this, app_server had one scanout buffer per screen. The compositor copied each frame into the buffer the display was reading, so a frame could show half old and half new (A2). With a second screen the Vulkan copy went off entirely, and the CPU copied the desktop to every screen (A3).
+
+**What changed in the interface.** `R5_GPU_SCANOUT_BO` (`+ 31`) keeps its number and gets one new struct, `r5_gpu_scanout`, with the new fields `which`, `display_offset` and `flags` and no `version` field. The old struct is gone, and the interface numbers stay 2.0 (Versioning, above). The caller check is unchanged: only app_server.
+
+- `which = R5_GPU_SCANOUT_MAIN` is the buffer the call always returned, the boot frame buffer on screen, now also with its `display_offset`.
+- `which = R5_GPU_SCANOUT_NEW` makes a new VRAM buffer of the caller's width, height and pitch. It is made the way `BO_CREATE` makes VRAM: cleared, owned by the calling file, counted in the file's VRAM and freed with `BO_FREE`. The pitch is at least `width * 4` and a multiple of 256 bytes (64 pixels of linear rows). The buffer is at most 64 MiB. Out: the handle, a GPU address in context 1 (as for `MAIN`), the size, and `display_offset`, the VRAM offset the display engine reads.
+
+The kernel only hands out the buffer. Putting it on screen is the accelerant's job, because Display Core runs in the accelerant (`docs/DISPLAY-CORE.md`). On a GPU without VRAM (Intel today) `NEW` is refused, and app_server keeps one buffer.
+
+**No version field.** The kernel and app_server ship in the same image, so the call has no version field and no path for an older kernel (Versioning, above). The kernel answers `B_BAD_VALUE` when the call's length is shorter than the struct, which keeps the copy-in inside the caller's memory, and when `size` is not `sizeof(r5_gpu_scanout)`, the layout check every call shares in `gpu_copy_in()`. The R5 DRM library never calls `SCANOUT_BO`. One buffer stays where it is real: with the switches off, on the software path, or when the kernel refuses a new buffer for its size, its pitch or a full VRAM (`scanout buffer … refused`, once).
+
+**The accelerant hooks** (`r5_display_outputs.h`): `R5_DISPLAY_FLIP` shows a buffer, given by its `display_offset`, on a screen from its next vertical blank on. `R5_DISPLAY_FLIP_OWN` puts the screen's own buffer back. `R5_DISPLAY_FLIP_PENDING` says whether the display still reads the old buffer. Screen `R5_DISPLAY_MAIN_SCREEN` is the main screen; any other number is a further output. A flip changes only the address: the buffer has the width, height and pitch of the screen's own buffer, or the hook answers `B_BAD_VALUE`. A mode change of the screen puts its own buffer back. A commit for another screen (hot plug) keeps the flipped one. libr5display gets `r5_display_flip_pending()` with an engine entry at the end of `r5_display_engine` (private, `docs/DISPLAY-CORE.md`).
+
+**Linux reference (v7.2.11).** `amdgpu_dm_commit_planes()` (`amdgpu_dm.c`) flips with `dc_update_planes_and_stream()` and only `flip_addr` set, a fast update. `flip_immediate` is false unless the flip is async, so DCN writes `DCSURF_FLIP_CONTROL.SURFACE_FLIP_TYPE` 0 (`hubp21_program_surface_flip_and_addr`, `dcn21_hubp.c`), and the new address latches at the next blank. R5's `r5_amd_flip()` makes the same call. Linux learns that the flip happened from the flip interrupt (`dm_pflip_high_irq`). R5 has no display interrupt, so the caller polls `dc_plane_get_status()` (`dc_surface.c`). On DCN 2.1 that is `dcn10_update_pending_status()` → `hubp2_is_flip_pending()`, which reads `DCSURF_FLIP_CONTROL.SURFACE_FLIP_PENDING` and compares `DCSURF_SURFACE_EARLIEST_INUSE` with the address asked for. Linux also waits out the blank before its target vblank, because a flip carries a target count. R5 flips only after the frame's fence, so the first blank that latches it is the right one. Linux pins a scanout BO linear and page-aligned (`amdgpu_display_get_fb`, `amdgpu_bo_pin`). R5's VRAM blocks are whole 4 KiB pages, and DCN reads a linear surface from any 256-byte address.
+
+**app_server** (both switches off by default, in the settings of the render node's driver):
+
+- `gpu_page_flip` (A2): with one screen, a hardware cursor and the compositor's Vulkan scanout, the compositor makes a second buffer. Each frame writes the buffer that is not shown. That buffer is two frames old, so the frame copies its own damage and the frame before's. After the frame's fence the buffer is shown with `R5_DISPLAY_FLIP`. Before the next frame writes the other buffer, it waits until `R5_DISPLAY_FLIP_PENDING` says 0, at most two refreshes. A flip still pending then counts as late, and the frame goes on. A frame with a flip waits for its fence, so the asynchronous scanout (two frames in flight) is off while the flip is on. A software cursor, a refusal or a mode change ends the flip: the boot frame buffer is written and shown again, then the second buffer goes. Its kernel handle goes only once the display reads the boot frame buffer again; a flip back that fails or is still pending after 100 ms parks it until then; the next start, the end of the scanout and the compositor's end free a parked buffer once the display reads the boot frame buffer. The accelerant refuses the flip while another screen mirrors the main screen (it reads the boot frame buffer too). When the compositor falls back to the CPU (`_TurnOff()`), the boot frame buffer is shown at once and no frame that still ends shows the second buffer. When it leaves a busy or abandoned device in place, the boot frame buffer is shown and the Vulkan imports of both features are forgotten with that device, not destroyed. `gpu_debug` prints `page flip: 10 s flips N waited W (max M us) late L`.
+- `gpu_multi_scanout` (A3): with more than one screen the desktop back buffer is a GPU buffer (at most 64 MiB). Each further screen shows a GPU buffer of its own (`NEW`, flipped once at the mode change). Its CPU mapping is that screen's front buffer, so the software cursor and a CPU copy land on what is shown. The compositor copies each screen's part of the damage into that screen's buffer. The cursor stays software with more than one screen, as before. The page flip is for one screen only in this round.
+
+The direct scanout of one full-screen shared window, the other half of A2, is not in this change (#5582).
 
 ## R5 DRM library (userland)
 
@@ -230,7 +270,7 @@ The goal: a new Mesa is a small change and not a project, and a mismatch shows u
 
 | Component | Version kept in | Rule |
 |---|---|---|
-| R5 GPU interface | `R5_GPU_API_MAJOR.MINOR` in the kernel header | Additive. A breaking change raises `MAJOR` |
+| R5 GPU interface | `R5_GPU_API_MAJOR.MINOR` in the kernel header (2.0 since 15 Dec 2026) | Additive. A breaking change raises `MAJOR` |
 | R5 DRM library | Its own version, plus the lowest supported `R5_GPU_API` | Supports at least the current and the previous `MINOR` |
 | Mesa (RADV, Zink, llvmpipe, Lavapipe) | Pin with version and sha256 of the source tarball | One pin per R5 release |
 | Vulkan loader, libglvnd, LLVM | Pins in `distro/packages/packages.sha256`, packages as GitHub Release assets (now Mesa 26.3.2, libdrm 2.4.134, loader 1.4.367, libglvnd 1.7.0, LLVM 23.1.6 from HaikuPorts via `distro/mesa/setup-llvm.sh`) | Update together with Mesa when Mesa asks for it |
@@ -346,7 +386,7 @@ R5 provides everything around that.
 | # | Part | What it does |
 |---|---|---|
 | 1 | **The backend interface** | The table of vendor ops (`r5_gpu_backend.h`). Each op has a written contract: what it must do, what it may do, its error codes, and whether it is required or optional. Required ops are checked once at attach. The interface is additive, like the R5 GPU interface. |
-| 2 | **The common core** | Everything that is not hardware: clients, buffers, sync objects, jobs, which file owns which address space, limits, user-memory copies under SMAP, faults, the watchdog. A backend never touches user memory itself. |
+| 2 | **The common core** | Everything that is not hardware: clients, buffers, sync objects, jobs and their queues, which file owns which address space, limits, user-memory copies under SMAP, faults, the watchdog. A backend never touches user memory itself. Since interface 2 the core queues jobs and numbers them itself ("Work queue" above); a backend still gets one ring write at a time under the GPU lock and hands back its own ring number, so the vendor ops did not change. |
 | 3 | **The device passport from data** | Values come from the hardware or a handover (IP discovery, firmware headers, ATOM), not from code. A new chip of a known generation is one row in the device table. |
 | 4 | **A template backend** | A backend that emulates a GPU on the CPU and implements every op. It is the starting point for a new driver, and it lets the core and the conformance tests run without hardware, also in QEMU. |
 | 5 | **Conformance tests** | The self-test stages (buffers, the packet stage, the memory stage, isolation, the kill test, two programs at once), made vendor-neutral so that they run on any backend. Later a subset of the Vulkan conformance tests. A backend is "conformant" when these pass. |

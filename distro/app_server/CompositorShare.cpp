@@ -45,7 +45,7 @@ Compositor::DirectAccessStarting()
 
 	fPauseRedraw = true;
 	fModePending = true;
-	release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+	release_sem(fWakeSem);
 }
 
 
@@ -66,7 +66,7 @@ Compositor::DirectAccessChanged(Window* window, bool accessing)
 	if (fDirectWindows.RemoveItem(window) && fDirectWindows.IsEmpty()
 		&& fPaused) {
 		fModePending = true;
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(fWakeSem);
 	}
 }
 
@@ -103,7 +103,7 @@ Compositor::DirectScreenChanged(bool locked)
 	if (wanted > 1 || !fActive)
 		return;
 	fModePending = true;
-	release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+	release_sem(fWakeSem);
 }
 
 
@@ -354,6 +354,7 @@ Compositor::_ShareGiveBack(Share* share, bool now)
 	}
 	share->current = -1;
 	share->pending = -1;
+	share->queuedCount = 0;
 }
 
 
@@ -365,7 +366,19 @@ Compositor::_ShareHeld(Share* share, uint32 index)
 {
 	const Share::Image& image = share->images[index];
 	return (int32)index == share->current || (int32)index == share->pending
-		|| image.retiring || image.draining;
+		|| image.retiring || image.draining || _ShareQueued(share, index);
+}
+
+
+//!	GPU performance round 1, M1: whether this image waits in the FIFO queue.
+bool
+Compositor::_ShareQueued(Share* share, uint32 index)
+{
+	for (uint32 i = 0; i < share->queuedCount; i++) {
+		if (share->queued[i] == (int32)index)
+			return true;
+	}
+	return false;
 }
 
 
@@ -516,10 +529,13 @@ Compositor::_ShareRetire()
 
 /*!	Whether the ring has passed an image's present mark (from
 	r5_drm_mark_get). FENCE_WAIT with timeout 0: the compose never waits
-	for a program.
+	for a program. GPU perf round 1, I1: with _budget (gpu_share_wait_us),
+	a mark that has not passed is waited for at most what is left of the
+	frame's budget, which the wait uses up; fShareLock is held, so a
+	present of that view waits as long.
 */
 bool
-Compositor::_ShareReady(uint64 sequence)
+Compositor::_ShareReady(uint64 sequence, bigtime_t* _budget)
 {
 	// 0: no submit was ever marked on this image (a new buffer, or a mark
 	// set before the file's first submit). It is not shown; the WSI marks
@@ -529,11 +545,28 @@ Compositor::_ShareReady(uint64 sequence)
 	r5_gpu_fence wait;
 	memset(&wait, 0, sizeof(wait));
 	wait.size = sizeof(wait);
-	wait.version = 1;
+	wait.version = R5_GPU_SEQUENCE_VERSION;
 	wait.sequence = sequence;
 	wait.timeout_us = 0;
-	return fFenceFd >= 0
-		&& ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) == 0;
+	if (fFenceFd < 0)
+		return false;
+	if (ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) == 0)
+		return true;
+	if (_budget == NULL || *_budget <= 0)
+		return false;
+	bigtime_t started = system_time();
+	wait.timeout_us = (uint64)*_budget;
+	bool landed = ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait))
+		== 0;
+	bigtime_t waited = system_time() - started;
+	*_budget -= waited;
+	if (landed)
+		fShareWaitLanded++;
+	else
+		fShareWaitMissed++;
+	if (waited > fShareWaitMax)
+		fShareWaitMax = waited;
+	return landed;
 }
 
 
@@ -640,7 +673,7 @@ Compositor::_RetireLoop()
 			r5_gpu_fence wait;
 			memset(&wait, 0, sizeof(wait));
 			wait.size = sizeof(wait);
-			wait.version = 1;
+			wait.version = R5_GPU_SEQUENCE_VERSION;
 			wait.sequence = next;
 			wait.timeout_us = kShareRetireSlice;
 			if (ioctl(fFenceFd, R5_GPU_FENCE_WAIT, &wait, sizeof(wait)) != 0)
@@ -665,6 +698,8 @@ Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 	_ShareSlotsPoll();
 	BAutolock _(fShareLock);
 	_ShareRetire();
+	// GPU perf round 1, I1: what this frame may still wait, all views
+	bigtime_t budget = fShareWaitUs;
 	for (int32 i = 0; i < fShares.CountItems(); i++) {
 		Share* share = fShares.ItemAt(i);
 		if (share->broken || share->generation != fGeneration)
@@ -682,10 +717,19 @@ Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 				_ShareGiveBack(share);
 				continue;
 			}
-			if (_ShareReady(sequence)) {
+			if (_ShareReady(sequence, &budget)) {
 				int32 old = share->current;
 				share->current = share->pending;
 				share->pending = -1;
+				// M1: the next queued present waits for the next frame,
+				// so a FIFO program sees one image per refresh.
+				if (share->queuedCount > 0) {
+					share->pending = share->queued[0];
+					share->queuedCount--;
+					for (uint32 q = 0; q < share->queuedCount; q++)
+						share->queued[q] = share->queued[q + 1];
+					retry.Include(&share->shape);
+				}
 				// the last frame that read it is done (its fence); #5548,
 				// fix 5: unless that frame was not waited for
 				if (old >= 0) {
@@ -702,7 +746,13 @@ Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 		if (share->current < 0 || share->shape.CountRects() == 0)
 			continue;
 		Share::Image& image = share->images[share->current];
-		ShareDraw* draw = new(std::nothrow) ShareDraw;
+		// GPU perf round 1, C2: from the pool the frame gives them back to
+		ShareDraw* draw = NULL;
+		if (!fShareDrawPool.empty()) {
+			draw = fShareDrawPool.back();
+			fShareDrawPool.pop_back();
+		} else
+			draw = new(std::nothrow) ShareDraw;
 		if (draw == NULL)
 			continue;
 		draw->share = share;
@@ -715,6 +765,7 @@ Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 		draw->shape = share->shape;
 		draw->left = share->left;
 		draw->top = share->top;
+		draw->premultiplied = share->premultiplied;
 		if (!draws.AddItem(draw))
 			delete draw;
 	}
@@ -786,6 +837,9 @@ Compositor::ShareImages(Window* window, int32 viewToken, team_id team,
 	share->generation = fGeneration;
 	share->current = -1;
 	share->pending = -1;
+	share->fifo = false;
+	share->premultiplied = false;
+	share->queuedCount = 0;
 	share->ended = false;
 	share->broken = false;
 	share->giveBack = false;
@@ -891,7 +945,7 @@ Compositor::ShareImages(Window* window, int32 viewToken, team_id team,
 			}
 		}
 		if (endedOld)
-			release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+			release_sem(fWakeSem);
 		share->id = ++fShareCounter;
 		if (!fShares.AddItem(share)) {
 			_ShareFree(share);
@@ -963,6 +1017,43 @@ Compositor::ShareAsync(team_id team, int32 viewToken, int32 shareId,
 }
 
 
+/*!	GPU performance round 1, M1: AS_R5_SHARE_FIFO. From now on a present
+	while an image is pending is queued (SharePresent) and shown one per
+	frame (_ShareFrame), so a FIFO swapchain needs no retrace wait in the
+	program. Set once; it cannot be turned off.
+*/
+status_t
+Compositor::ShareFifo(team_id team, int32 viewToken, int32 shareId)
+{
+	BAutolock _(fShareLock);
+	Share* share = _ShareFind(team, viewToken, shareId);
+	status_t status = _ShareCheck(share, 0);
+	if (status != B_OK)
+		return status;
+	share->fifo = true;
+	return B_OK;
+}
+
+
+/*!	#5613: AS_R5_SHARE_ALPHA. The images of this share are premultiplied
+	(VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR): from now on the compose
+	draws them over the window's own pixels and glass below (kEffectOver)
+	instead of copying them. Set once, before the first present; it cannot
+	be turned off. A share without it stays opaque, as before.
+*/
+status_t
+Compositor::ShareAlpha(team_id team, int32 viewToken, int32 shareId)
+{
+	BAutolock _(fShareLock);
+	Share* share = _ShareFind(team, viewToken, shareId);
+	status_t status = _ShareCheck(share, 0);
+	if (status != B_OK)
+		return status;
+	share->premultiplied = true;
+	return B_OK;
+}
+
+
 //!	AS_R5_SHARE_STATUS: what a present would get now.
 status_t
 Compositor::ShareStatus(team_id team, int32 viewToken, int32 shareId)
@@ -992,7 +1083,8 @@ Compositor::ShareRefused(team_id team, int32 viewToken, int32 shareId,
 			&& (int32)index != share->current
 			&& (int32)index != share->pending
 			&& !share->images[index].retiring
-			&& !share->images[index].draining)
+			&& !share->images[index].draining
+			&& !_ShareQueued(share, index))
 			_ShareGive(share, index);
 	}
 	// After the image: the program looks once it sees this one.
@@ -1049,7 +1141,15 @@ Compositor::SharePresent(team_id team, int32 viewToken, int32 shareId,
 		status_t status = _ShareCheck(share, index);
 		if (status != B_OK)
 			return status;
-		if ((int32)index != share->current && (int32)index != share->pending) {
+		if (share->fifo && share->pending >= 0
+			&& (int32)index != share->current
+			&& (int32)index != share->pending
+			&& !_ShareQueued(share, index)
+			&& share->queuedCount < share->count) {
+			// M1: FIFO, nothing is overtaken
+			share->queued[share->queuedCount++] = (int32)index;
+		} else if ((int32)index != share->current
+			&& (int32)index != share->pending) {
 			if (share->pending >= 0) {
 				Share::Image& old = share->images[share->pending];
 				old.retiring = true;
@@ -1067,9 +1167,9 @@ Compositor::SharePresent(team_id team, int32 viewToken, int32 shareId,
 	// it. Without that thread, the compose thread looks once per refresh.
 	if (overtook && fShareRetiring) {
 		if (fRetireThread >= 0)
-			release_sem_etc(fRetireSem, 1, B_DO_NOT_RESCHEDULE);
+			release_sem(fRetireSem);
 		else
-			release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+			release_sem(fWakeSem);
 	}
 	return B_OK;
 }
@@ -1098,7 +1198,7 @@ Compositor::ShareWindowGone(Window* window)
 		}
 	}
 	if (ended)
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(fWakeSem);
 }
 
 
@@ -1160,6 +1260,6 @@ Compositor::ShareEnd(team_id team, int32 viewToken, int32 shareId)
 	}
 	Damage(damage);
 	// M11 review: a hidden view has no damage; the frame frees the imports
-	release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+	release_sem(fWakeSem);
 }
 

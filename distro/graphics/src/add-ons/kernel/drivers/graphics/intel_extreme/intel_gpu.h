@@ -83,6 +83,10 @@ enum {
 	// Intel A (13 Dec 2026): the initial breadcrumb of a request writes
 	// the low 32 bits of its sequence here, slot * 8 into the fences page
 	INTEL_GPU_STARTED_OFFSET	= 2048,
+	// Execlists context IDs (ccid): kernel context is 0x20 (trace), file
+	// context in slot n is 0x21 + n
+	INTEL_GPU_KERNEL_CTX_ID		= 0x20,
+	INTEL_GPU_FIRST_FILE_CTX_ID	= 0x21,
 };
 
 struct intel_gpu_pt_chunk {
@@ -121,6 +125,8 @@ struct intel_gpu_vm {
 	uint32			emit;		// next ring write, in bytes
 	uint32			tail;		// end of the last request, in bytes
 	uint64			last_seq;
+	uint64			submitted_seq;	// highest sequence written to ELSP
+	uint32			pending_bytes;	// ring bytes occupied by unretired work
 	bool			force_restore;
 };
 
@@ -165,6 +171,21 @@ struct intel_gpu {
 	// backend last looked; intel_gpu_power_work() takes them
 	int32			pm_iir;
 	bool			power_on;	// intel_power: RPS and RC6 run
+	// X1 stick 2 (16 Dec 2026): the next write into the kernel context's
+	// ring after the fence request (intel_gpu_kernel_switch()), set by
+	// intel_gpu_build_ring(); and the GT interrupt handlers running now,
+	// so a park waits for them as Linux's intel_synchronize_irq()
+	uint32			kernel_emit;
+	int32			irq_busy;
+	// Stick 3 & 4 (#5614): diagnostic counters folded into 1/s power & trace
+	uint32			diag_kswitch;
+	uint32			diag_rtcr;			// reset every 1 s by power line
+	uint32			diag_rtcr_total;	// cumulative across the whole boot
+	uint32			diag_rtcr_timeouts;
+	uint32			diag_fw_timeouts;
+	uint32			diag_csb_mismatch;
+	int32			diag_disp_unhandled;	// per-second unhandled DE/PCH/PCU IRQs
+	int32			diag_disp_last_iir;		// last unhandled DE/PCH/PCU/master bits
 };
 
 
@@ -231,6 +252,9 @@ uint32 intel_gpu_rpcs(intel_gpu& gpu);
 
 // intel_gpu_ppgtt.cpp
 void intel_gpu_build_ppgtt(intel_gpu& gpu);
+// mfence, clflush of every 64-byte line, mfence (drm_clflush_virt_range());
+// for page tables and for a new frame buffer run (intel_extreme.cpp)
+void intel_gpu_flush_range(const void* cpu, size_t bytes);
 
 // intel_gpu_execlists.cpp
 void intel_gpu_build_context(intel_gpu& gpu);
@@ -242,9 +266,9 @@ void intel_gpu_build_ring(intel_gpu& gpu);
 void intel_gpu_engine_start(intel_gpu& gpu);
 void intel_gpu_submit(intel_gpu& gpu);
 uint32 intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries,
-	bool log = true, uint32* _lastStatus = NULL);
+	bool log = true, uint32* _lastStatus = NULL, uint32* _lastId = NULL);
 	// the CSB entries from gpu.csb_head to the write pointer, OR-ed;
-	// csb_head moves past them. _lastStatus: the newest entry's status.
+	// csb_head moves past them. _lastStatus/_lastId: the newest entry.
 
 // I2b, intel_gpu_execlists.cpp: the context and ring of one address space
 void intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm);
@@ -252,13 +276,18 @@ void intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm);
 	// default image (I3c, lrc_init_state()), or restore inhibited while
 	// there is none; the next submit forces the restore
 uint32 intel_gpu_request_dwords(uint32 batches);
-void intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
+uint32 intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	const uint64* batches, uint32 count, uint64 sequence);
 	// one request: invalidate, the batches through the PPGTT, unprivileged,
 	// then the breadcrumb (sequence into the vm's fence slot) and the user
-	// interrupt
+	// interrupt; returns the ring bytes consumed (including wrap padding)
 void intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm);
 	// ELSP port 0: the vm's context up to its tail. Only on an idle engine.
+uint32 intel_gpu_kernel_switch(intel_gpu& gpu);
+	// X1 stick 2: an empty request on the kernel context (ccid 0x20), so
+	// the engine's last context is the kernel's before the GT parks, as
+	// Linux's switch_to_kernel_context(). Only on an idle engine. Returns
+	// the sequence its breadcrumb writes to the status page.
 
 // I2b, intel_gpu_ppgtt.cpp: the per-file PPGTT (gt/gen8_ppgtt.c)
 status_t intel_gpu_vm_tables_init(intel_gpu_vm& vm);
@@ -319,10 +348,13 @@ void intel_gpu_power_park(intel_gpu& gpu);
 void intel_gpu_power_work(intel_gpu& gpu);
 	// unparked: the PM interrupts seen since the last call move the
 	// frequency (rps_work()); one log line a second at most
-void intel_gpu_power_boost(intel_gpu& gpu);
-	// unparked: a client waits for work that has not completed; the
-	// request goes to the highest frequency (intel_rps_boost(), the
-	// client boost of rps_work())
+bool intel_gpu_power_boost(intel_gpu& gpu, bool hasWork);
+	// while unparked with work in flight, increments the live waiter count,
+	// raises the request to the highest frequency (intel_rps_boost()), and
+	// returns true; returns false without counting otherwise
+void intel_gpu_power_boost_end(intel_gpu& gpu);
+	// decrements the live waiter count when a counted wait ends
+	// (intel_rps_dec_waiters())
 bigtime_t intel_gpu_power_park_delay();
 	// how long the GT stays unparked when idle: one down evaluation
 	// interval (review of boot i7d)
@@ -331,6 +363,9 @@ void intel_gpu_power_stop(intel_gpu& gpu);
 void intel_gpu_power_interrupt(intel_gpu& gpu, uint32 iir);
 	// from the interrupt handler: bank 2 bits; masks them until the work
 	// ran
+void intel_gpu_power_sync_irq(intel_gpu& gpu, const char* where);
+	// bounded wait until gen8_interrupt_handler() is not running; logs on
+	// timeout (Linux's intel_synchronize_irq() around park)
 
 // Master interrupt bits of the GT banks (GEN8_MASTER_IRQ bits 0..6)
 #define INTEL_GPU_GT_MASTER_BITS	0x7f

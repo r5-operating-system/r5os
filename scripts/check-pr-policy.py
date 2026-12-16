@@ -1336,6 +1336,11 @@ STYLE_SKIP_PREFIXES = (
 	"distro/rest/src/add-ons/kernel/file_systems/ntfs/libntfs/",
 	"distro/rest/src/add-ons/kernel/file_systems/ntfs/utils/",
 )
+# Headers a script writes (AGENTS.md: never edited by hand).
+GENERATED_HEADERS = {
+	"distro/app_server/compositor/compositor_shaders.h",
+	"distro/graphics/src/add-ons/accelerants/radeon_hd/gfx9_compute_shader.h",
+}
 HAIKU_MIT_RE = re.compile(r"Distributed under the terms of the MIT License",
 	re.IGNORECASE)
 CHECKSTYLE_DIR = pathlib.Path(__file__).resolve().parent / "haiku-checkstyle"
@@ -1379,6 +1384,12 @@ def style_checked(path: str, lines: list[str], haiku_copy: bool) -> bool:
 		return False
 	if path.startswith(THIRD_PARTY_DIRS + STYLE_SKIP_PREFIXES) \
 			or "/third_party/" in path:
+		return False
+	# A header a script writes is never written by hand, so it has no hand
+	# style to check. Only the listed ones, and only while they still say
+	# so: a file cannot opt out by the words alone.
+	if path in GENERATED_HEADERS \
+			and "Do not edit by hand" in "\n".join(lines[:HEADER_LINES]):
 		return False
 	if haiku_copy or foreign_owner(lines) is None:
 		return True
@@ -1483,9 +1494,16 @@ def haiku_style_findings(text: str, added: set[int],
 	"""Haiku checkstyle matches that start on an added line.
 
 	The rules run on the text with comments and strings hidden. With
-	crlf_ok (the file was CRLF already) a CR is not reported.
+	crlf_ok (the file was CRLF already) a CR is not reported, and the
+	other rules see the lines without it ("}\r" still ends a function).
 	"""
+	if crlf_ok:
+		text = text.replace("\r\n", "\n")
 	found = set()
+	if crlf_ok:
+		# The rules are written for LF: "}\r\n\r\n\r\n" would read as no
+		# blank line after a function. Line numbers stay the same.
+		text = text.replace("\r\n", "\n")
 	masked = mask_comments_and_strings(text)
 	for name, rule in haiku_style_rules().items():
 		for match in rule.finditer(masked):

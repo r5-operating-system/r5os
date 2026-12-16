@@ -237,8 +237,30 @@ r5_drm_quiet(void)
  * there (the same rule as the fence page below). */
 #define R5_VENDOR_FDS 1024
 #define R5_VENDOR_NONE 0xffffffffu
+/* K14: the kernel speaks another major version of the R5 GPU interface.
+ * Every call on that file fails with ENODEV, so Mesa does not use the
+ * device and renders in software. */
+#define R5_VENDOR_OTHER_API 0xfffffffeu
 
 static uint32_t sFdVendor[R5_VENDOR_FDS];
+
+
+/* K14 (docs/design/GPU-SUBMIT-QUEUE.md): the sequence numbers of
+ * interface 2 are scheduler numbers. A kernel of another major version
+ * reads them differently, so this library does not use it. Said once. */
+static int
+r5_api_mismatch(const r5_gpu_info *info)
+{
+	static int sSaid = 0;
+	if (info->api_major == R5_GPU_API_MAJOR)
+		return 0;
+	if (!__atomic_exchange_n(&sSaid, 1, __ATOMIC_RELAXED)) {
+		fprintf(stderr, "r5 libdrm: the GPU driver speaks interface %u, "
+			"this library %u; the GPU is not used\n",
+			(unsigned)info->api_major, (unsigned)R5_GPU_API_MAJOR);
+	}
+	return 1;
+}
 
 
 static uint32_t
@@ -253,6 +275,8 @@ r5_vendor_ask(int fd)
 		errno = saved;
 		return R5_VENDOR_NONE;
 	}
+	if (r5_api_mismatch(&info))
+		return R5_VENDOR_OTHER_API;
 	return info.vendor != 0 ? info.vendor : R5_VENDOR_NONE;
 }
 
@@ -702,6 +726,10 @@ static pthread_mutex_t sShareLock = PTHREAD_MUTEX_INITIALIZER;
 static r5_share_fd sShareFds[R5_SHARE_FDS];
 static r5_share_import sShareImports[R5_SHARE_IMPORTS];
 static r5_share_export_id sShareExports[R5_SHARE_IMPORTS];
+/* GPU performance round 1, D6: set (never cleared) once this process
+ * exported or imported a buffer. Until then a GEM_CLOSE has no row to
+ * clear, needs no lock and no scan. */
+static int sShareUsed;
 static uint32_t sShareNextId = 1;
 
 
@@ -816,6 +844,7 @@ r5_prime_export(int fd, struct drm_prime_handle *prime)
 	pthread_mutex_lock(&sShareLock);
 	row = r5_share_fd_new(local);
 	if (row != NULL) {
+		__atomic_store_n(&sShareUsed, 1, __ATOMIC_RELEASE);
 		row->state = R5_FD_EXPORT;
 		memcpy(row->token, call.token, sizeof(row->token));
 		row->bytes = call.bytes;
@@ -875,6 +904,7 @@ r5_prime_import(int fd, struct drm_prime_handle *prime)
 		r5_call(fd, R5_GPU_BO_FREE, &bo, sizeof(bo));
 		return r5_fail(ENOMEM);
 	}
+	__atomic_store_n(&sShareUsed, 1, __ATOMIC_RELEASE);
 	import->id = row->id;
 	import->device_fd = fd;
 	import->handle = call.handle;
@@ -1126,6 +1156,11 @@ r5_gem_close(int fd, struct drm_gem_close *close)
 	bo.size = (uint32_t)sizeof(bo);
 	bo.version = 1;
 	bo.handle = close->handle;
+	/* D6: no buffer of this process was ever shared. A share that starts
+	 * on another thread meanwhile makes its own row after this free, so
+	 * nothing here can wipe it. */
+	if (!__atomic_load_n(&sShareUsed, __ATOMIC_ACQUIRE))
+		return r5_call(fd, R5_GPU_BO_FREE, &bo, sizeof(bo)) != 0 ? -1 : 0;
 	/* The id of an imported or exported handle ends with it.
 	 * Boot i7c: BO_FREE and the clear under one lock. The kernel hands the
 	 * freed number out again at once; an import on another thread that got
@@ -1181,6 +1216,16 @@ r5_ctx(int fd, union drm_amdgpu_ctx *ctx)
 		r5_gpu_amd_info amd;
 		if (ctx->in.ctx_id == 0)
 			return r5_fail(EINVAL);
+		/* GPU performance round 1, D4: a fence block that reads (not
+		 * GONE) means this file is not lost, so there is nothing to
+		 * report and no ioctl; Intel's reset stats do the same. Linux
+		 * reads only the context's own counter here. */
+		if (r5_drm_fence_gone(fd) == 0) {
+			ctx->out.state.flags = 0;
+			ctx->out.state.hangs = 0;
+			ctx->out.state.reset_status = AMDGPU_CTX_NO_RESET;
+			return 0;
+		}
 		if (r5_info(fd, &info, &amd) != 0)
 			return -1;
 		ctx->out.state.flags = 0;
@@ -1410,7 +1455,7 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 					continue;
 				memset(&fence, 0, sizeof(fence));
 				fence.size = (uint32_t)sizeof(fence);
-				fence.version = 1;
+				fence.version = R5_GPU_SEQUENCE_VERSION;
 				fence.sequence = list[n].handle;
 				fence.timeout_us = 5000000;
 				if (r5_call(fd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0)
@@ -1427,7 +1472,7 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 	r5_gpu_cs call;
 	memset(&call, 0, sizeof(call));
 	call.size = (uint32_t)sizeof(call);
-	call.version = 1;
+	call.version = R5_GPU_SEQUENCE_VERSION;
 	call.context = cs->in.ctx_id;
 	call.ring = 0;
 	call.ib_count = ibCount;
@@ -1481,7 +1526,17 @@ r5_timeout_us(int64_t timeout_nsec)
  * which block the fd has now. Nothing else re-asks, so a syncobj create or
  * a new context costs no extra ioctl. */
 #define R5_FENCE_FDS 256
-#define R5_FENCE_TRIES 4
+/* GPU performance round 1, D7: the kernel holds seq odd while it rewrites
+ * a block. A reader retries with a pause, as a Linux seqlock reader spins
+ * with cpu_relax(), before it falls back to the ioctl. */
+#define R5_FENCE_TRIES 32
+#if defined(__x86_64__) || defined(__i386__)
+#define R5_FENCE_RELAX() __builtin_ia32_pause()
+#elif defined(__aarch64__)
+#define R5_FENCE_RELAX() __asm__ __volatile__("yield" ::: "memory")
+#else
+#define R5_FENCE_RELAX() ((void)0)
+#endif
 
 typedef struct {
 	const volatile r5_gpu_fence_page *page;	/* NULL: no fence page */
@@ -1500,8 +1555,12 @@ static int sFenceUnsupported;
 /* The host test counts the answers that needed no ioctl. */
 unsigned long r5_host_fence_fast;
 #define R5_FENCE_FAST() (r5_host_fence_fast++)
+/* D7: snapshots that gave up because the kernel kept writing. */
+unsigned long r5_host_fence_slow;
+#define R5_FENCE_SLOW() (r5_host_fence_slow++)
 #else
 #define R5_FENCE_FAST() ((void)0)
+#define R5_FENCE_SLOW() ((void)0)
 #endif
 
 
@@ -1601,8 +1660,10 @@ r5_fence_snapshot(int fd, const uint32_t *handles, uint32_t count,
 		uint32_t flags;
 		uint32_t generation;
 		uint32_t i;
-		if ((before & 1u) != 0)
+		if ((before & 1u) != 0) {
+			R5_FENCE_RELAX();
 			continue;
+		}
 		flags = page->flags;
 		generation = page->generation;
 		if (generation != bind->generation
@@ -1627,7 +1688,9 @@ r5_fence_snapshot(int fd, const uint32_t *handles, uint32_t count,
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		if (__atomic_load_n(&page->seq, __ATOMIC_RELAXED) == before)
 			return 1;
+		R5_FENCE_RELAX();
 	}
+	R5_FENCE_SLOW();
 	return 0;
 }
 
@@ -1665,9 +1728,13 @@ r5_fence_try_wait(int fd, const uint32_t *handles, const uint64_t *points,
 }
 
 
-/* A WAIT_CS or a dependency on sequence: done when this file's own retired
- * jobs passed it. The ring retires in order, so that sequence is done for
- * every file. Not done yet: the kernel looks at the ring's fence. */
+/* A WAIT_CS or a dependency on sequence, both one of fd's own jobs: done
+ * when fd's retired jobs passed it. retired is the highest scheduler
+ * number of fd's own retired jobs, and fd's queue runs in order, so this
+ * holds only for fd's own numbers (K14). Another file's job can still be
+ * queued below it; such a number, from a syncobj or a sync file, always
+ * goes to the kernel (R5_GPU_FENCE_WAIT). Not done yet: the kernel looks
+ * as well. */
 static int
 r5_fence_sequence_done(int fd, uint64_t sequence)
 {
@@ -1681,6 +1748,7 @@ r5_fence_sequence_done(int fd, uint64_t sequence)
 }
 
 
+/* For a front end: the same, only for fd's own numbers (see above). */
 int
 r5_drm_fence_done(int fd, uint64_t sequence)
 {
@@ -1823,7 +1891,7 @@ r5_wait_cs(int fd, union drm_amdgpu_wait_cs *wait)
 	r5_gpu_fence fence;
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32_t)sizeof(fence);
-	fence.version = 1;
+	fence.version = R5_GPU_SEQUENCE_VERSION;
 	fence.sequence = wait->in.handle;
 	if (r5_fence_sequence_done(fd, fence.sequence)) {
 		wait->out.status = 0;
@@ -1920,6 +1988,8 @@ r5_device_from_fd(int fd, const char *path)
 			strerror(errno));
 		return NULL;
 	}
+	if (r5_api_mismatch(&info))
+		return NULL;
 	return r5_device_new(path, &info);
 }
 
@@ -2115,11 +2185,13 @@ r5_ioctl_name(unsigned nr)
 
 /* Sync files (step I3a, reworked in step I3d). A sync file is a local fd
  * (as above) that stands for one ring sequence of one device: done when
- * the ring has retired it; 0 is done already. Ring sequences belong to
- * the device, not to one file, and the ring retires in order, so any file
- * of that device can wait for one (R5_GPU_FENCE_WAIT) or hang a syncobj
- * point on it (R5_GPU_SYNCOBJ_FENCE). device_key tells devices apart, so a
- * device fd number that was closed and reused for another device is seen.
+ * its job has retired; 0 is done already. The numbers are the device's
+ * scheduler numbers, not one file's, so any file of that device can wait
+ * for one (R5_GPU_FENCE_WAIT) or hang a syncobj point on it
+ * (R5_GPU_SYNCOBJ_FENCE). The files' queues do not retire in one order
+ * (K14): only the kernel knows whether another file's number is done.
+ * device_key tells devices apart, so a device fd number that was closed
+ * and reused for another device is seen.
  *
  * Both DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD and FD_TO_HANDLE (drm_syncobj.c of
  * Linux 6.18) and the dma-buf calls (Linux uapi dma-buf.h: type 'b',
@@ -2279,11 +2351,11 @@ r5_sync_file_wait(int deviceFd, uint64_t sequence, uint64_t key)
 	 * device: as EBADF below. */
 	if (key != 0 && r5_device_key(deviceFd) != key)
 		return 0;
-	if (r5_fence_sequence_done(deviceFd, sequence))
-		return 0;
+	/* The number may be another file's job (a syncobj point that file
+	 * set), so no shortcut through deviceFd's own retired jobs. */
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32_t)sizeof(fence);
-	fence.version = 1;
+	fence.version = R5_GPU_SEQUENCE_VERSION;
 	fence.sequence = sequence;
 	fence.timeout_us = R5_SYNC_FILE_WAIT_US;
 	if (r5_call(deviceFd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0) {
@@ -2732,6 +2804,8 @@ r5_drm_ioctl_body(int fd, unsigned long request, void *arg, size_t size)
 	}
 	if (nr == R5_IOC_NR(DRM_IOCTL_VERSION))
 		r5_fd_vendor_forget(fd);
+	if (r5_fd_vendor(fd) == R5_VENDOR_OTHER_API)
+		return r5_fail(ENODEV);
 	if (r5_fd_vendor(fd) == R5_GPU_VENDOR_INTEL) {
 		int ret;
 		/* The AMDGPU names of r5_ioctl_name() are wrong here; the front
