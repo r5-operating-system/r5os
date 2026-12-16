@@ -1239,6 +1239,25 @@ intel_extreme_init(intel_info &info)
 		memcpy(&info.shared_info->vesa_edid_info, edidInfo, sizeof(edid1_info));
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #5614 round 4: the X1 freezes with the render engine idle. R5 never
+	// programs panel self refresh or the display DC states, which Linux
+	// i915 manages (display/intel_psr.c, intel_display_power_well.c) and
+	// which are the usual suspects for Gen 9 laptop freezes. Log what the
+	// firmware left on: DC_STATE_EN (0x45504), EDP_PSR_CTL (0x64800) and
+	// EDP_PSR_STATUS (0x64840), and the first DMC program dword (0x80000;
+	// zero means no DMC firmware loaded). Reads only.
+	if (info.device_type.Generation() == 9) {
+		ERROR("intel_extreme: firmware display state DC_STATE_EN 0x%08"
+			B_PRIx32 " EDP_PSR_CTL 0x%08" B_PRIx32 " EDP_PSR_STATUS 0x%08"
+			B_PRIx32 " DMC 0x%08" B_PRIx32 "\n", read32(info, 0x45504),
+			read32(info, 0x64800), read32(info, 0x64840),
+			read32(info, 0x80000));
+	}
+// SPDX-SnippetEnd
+
 	init_interrupt_handler(info);
 
 // SPDX-SnippetBegin

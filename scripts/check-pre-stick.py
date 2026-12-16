@@ -662,6 +662,53 @@ def check_p6_boots(commit: str) -> None:
             elif got != want:
                 die(f"p6 {machine} step {i}: boot-next wrote {got}, want {want}")
         print(f"p6 {machine} starts ok")
+    check_p6_x1d(commit, stage)
+
+
+P6_X1D = ["intel_ring false", "intel_fence false", "intel_kernel false",
+          "gpu_render false", "gpu_selftest false", "gpu_present false",
+          "gpu_opengl false", "intel_power false", "gpu_compositor false",
+          "gpu_debug true", "gpu_p6_boot x1d"]
+
+
+def check_p6_x1d(commit: str, stage: Path) -> None:
+    """#5614 round 4: "plant-m10-stick.sh p6x1d" plants start x1d (every
+    Intel GPU switch off); after it, and after an x1d freeze, the stick is
+    done (the settings file goes)."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    if "p6x1d)" not in plant:
+        die("plant-m10-stick.sh has no p6x1d stick")
+    for line in P6_X1D:
+        if line.replace(" ", "\\ ") not in plant:
+            die(f"plant-m10-stick.sh p6x1d: intel_extreme has no '{line}'")
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-p6-x1d", "rm -rf $T",
+              "mkdir -p $T/home $T/us/kernel/drivers",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_P6_MACHINE=x1",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              "printf '" + "\\n".join(P6_X1D) + "\\n' > $T/us/kernel/drivers/intel_extreme",
+              'sh "$D/boot-next" || echo "x1d boot-next failed"',
+              'echo "== after"',
+              "cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'",
+              "printf '" + "\\n".join(P6_X1D) + "\\n' > $T/us/kernel/drivers/intel_extreme",
+              "printf 'x1d\\n' > $T/home/p6/next",
+              "mkdir -p $T/home/p6/x1d", ": > $T/home/p6/x1d/started",
+              'sh "$D/boot-next" || echo "x1d-freeze boot-next failed"',
+              'echo "== frozen"',
+              "cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'"]
+    run = stage / "run-x1d.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+    first, rest = out.split("== after", 1)
+    after, frozen = rest.split("== frozen", 1)
+    if "failed" in out or after.strip() != "(none)" or frozen.strip() != "(none)":
+        die(f"p6 x1d: the stick should be done after x1d and after a frozen x1d: {out}")
+    if "next is p6 start x1d" in first or "stick done" not in first:
+        die(f"p6 x1d: boot-next after x1d did not end the stick: {first}")
+    if "froze with the Intel GPU unused" not in frozen.split("== frozen")[0] \
+            and "froze with the Intel GPU unused" not in rest:
+        die(f"p6 x1d: a frozen x1d is not reported: {rest}")
+    print("p6 x1d start ok")
 
 
 def check_r3_boots(commit: str) -> None:
