@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 #
-# GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, with #5550
-# and #5577): the load and the checks of one start. boot-next runs it on
+# GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, #5580, with
+# #5550 and #5594): the load and the checks of one start. boot-next runs it on
 # every start of "boot-next p6" (the HP's 1, 2, 3 and the X1's x1a, x1b);
 # the owner types only boot-next.
 #
@@ -13,20 +13,20 @@
 # at its lower right corner, and resized from the left (the origin moves
 # every step: the spare image of #5570). With P6_EXTRA=1 (the X1) also
 # Godot G5, as stick 1's starts A and B (VulkanTeapot and GLTeapot run in
-# the self-test there, which check judges before this). Then
+# the self-test there, which check judges before this); start 1 runs G5
+# too (P6_EXTRA=1), beside stick 1's start B. Then
 # the numbers of m13-measure (frame interval, compose and draw medians per
 # motion) and the checks of this start: which switches app_server read,
-# that their counters moved, the touch devices of #5577 and no I2C
-# timeout. Files: ~/p6/<start>/ (settings, scenario.txt, syslog.txt,
+# that their counters moved, #5580's defaults on the HP, and the touch
+# devices of #5594 with the owner's answers (touch.txt). Files: ~/p6/<start>/ (settings, scenario.txt, syslog.txt,
 # numbers.txt, checks.txt, and for the X1 the program outputs).
 # scripts/read-stick-logs.py copies ~/p6.
 #
 #   p6-measure run <start>   the load and the checks
 #   p6-measure checks <dir>  only the checks, from <dir>/syslog.txt and
 #                            <dir>/settings; runs on Linux too
-#   p6-measure hand <dir>    after the steps by hand of start 1: the
-#                            Bluetooth retest of #5550 and the I2C lines
-#                            again, in <dir>/hand.txt
+#   p6-measure hand <dir>    after the step by hand of start 1: the
+#                            Bluetooth retest of #5550, in <dir>/hand.txt
 #
 # In QEMU (Lavapipe) a check of a hardware path is a note, not a failure.
 # Start 1 is a cold start with every switch at its default (no gpu_debug,
@@ -194,27 +194,92 @@ checks() {
 			|| bad "no 'gpu compositor on' line"
 		;;
 	esac
-	# #5577: the I2C engine and the touch devices
-	if [ "$boot" = x1a ] || [ "$boot" = x1b ]; then
-		for l in '06cb:cd8c: reset acknowledged' \
-				'input ready: using \\_SB.PCI0.GPI0 pin 100' \
-				'06cb:cd8c at 0x20: 1 handlers'; do
-			has "$l" && ok "i2c: $l" || badhw "i2c: no '$l'"
-		done
-	else
-		for l in '04f3:2f96: reset acknowledged' \
-				'06cb:ce7d: reset acknowledged' \
-				'04f3:2f96 at 0x01: 4 handlers' \
-				'06cb:ce7d at 0x20: 1 handlers'; do
-			has "$l" && ok "i2c: $l" || badhw "i2c: no '$l'"
-		done
+	# #5580: round 1's kernel speed-ups are on by default on the HP
+	case $boot in
+	1|2|3)
+		has 'radeon_hd: perf round 1 vram mtype nc, vm flush on change' \
+			&& ok "#5580: perf round 1 vram mtype nc, vm flush on change" \
+			|| badhw "#5580: no 'radeon_hd: perf round 1 vram mtype nc, vm flush on change'"
+		has 'radeon_hd: k1 vram pte [0-9a-f]* mtype 0' \
+			&& ok "#5580: k1 vram pte mtype 0" \
+			|| badhw "#5580: no 'radeon_hd: k1 vram pte ... mtype 0'"
+		;;
+	esac
+	# Godot G5 (start 1 and the X1): the numbers, beside stick 1's start B
+	if [ -f "$dir/g5.txt" ]; then
+		grep -a '^| ' "$dir/g5.txt" | sed 's/^/INFO G5 /'
+		echo "INFO G5 on the HP, stick 1 start B: 1558 and 1898 fps"
 	fi
-	for l in 'controller timed out' 'failed to fetch HID report' \
-			'failed to reset the device' 'nothing answers at this address' \
-			'timeout in disabling adapter' 'device did not ack reset'; do
-		n=$(grep -c "$l" "$log")
-		[ "$n" -eq 0 ] || bad "i2c: $n lines '$l'"
+	# #5594: the I2C engine and the touch devices (TOUCHPAD-BOOT-NEXT.md)
+	touchline() {
+		if grep -aq -- "$1" "$log"; then
+			ok "touch: $2"
+		else
+			badhw "touch: no '$2'"
+		fi
+	}
+	if [ "$boot" = x1a ] || [ "$boot" = x1b ]; then
+		touchline '8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz' \
+			"8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz"
+		touchline 'LPSS out of reset' "LPSS out of reset"
+		touchline 'clock 216000 kHz, bus 400000 Hz, SS 926/1079, FS 191/345, HS 0/0, hold 0x00010032, IC_CON 0x65' \
+			"clock 216000 kHz, bus 400000 Hz, SS 926/1079, FS 191/345, HS 0/0, hold 0x00010032, IC_CON 0x65"
+		touchline 'input ready: using .*GPIO 100: .*pad 72' \
+			"input ready: using ... GPIO 100 ... pad 72"
+		pads="06cb:cd8c"
+		touchline '06cb:cd8c at 0x2c: [1-9][0-9]* handlers' \
+			"06cb:cd8c at 0x2c: N handlers"
+	else
+		touchline 'clock 0 kHz, bus' "clock 0 kHz (the firmware's counts)"
+		touchline 'input ready: using .* pin 17$' "input ready: using ... pin 17"
+		touchline 'input ready: using .* pin 12$' "input ready: using ... pin 12"
+		pads="06cb:ce7d 04f3:2f96"
+		touchline '06cb:ce7d at 0x[0-9a-f]*: 1 handlers' \
+			"06cb:ce7d at ...: 1 handlers"
+		touchline '04f3:2f96 at 0x[0-9a-f]*: 4 handlers' \
+			"04f3:2f96 at ...: 4 handlers"
+	fi
+	for d in $pads; do
+		touchline "$d: input of [0-9]* bytes" "$d: input of N bytes (after the touch)"
 	done
+	d=${pads%% *}
+	touchline "$d: reset acknowledged after [0-9]* ms" "$d: reset acknowledged"
+	if grep -aq "$d: reset done (attempt 1)" "$log"; then
+		ok "touch: $d: reset done (attempt 1)"
+	elif grep -aq "$d: reset done (attempt [23])" "$log"; then
+		echo "WARN touch: $d: $(grep -ao "reset done (attempt [23])" "$log" | tail -n 1)"
+	else
+		badhw "touch: no '$d: reset done'"
+	fi
+	if grep -aq 'did not ack reset' "$log"; then
+		if grep -aq 'reset done (attempt' "$log"; then
+			echo "WARN touch: a device did not ack its reset, then reset done"
+		else
+			bad "touch: a device did not ack its reset"
+		fi
+	fi
+	for l in 'no device answers at 0x' 'reset command failed' \
+			'reset failed, using the device as it is' 'no input ready line' \
+			'unexpected HID descriptor' 'max input length .* not valid' \
+			'report descriptor length .* not valid' \
+			'failed to change power setting' 'is in no pad group' \
+			'outside its community' 'is not a GPIO input' \
+			'controller timed out' 'bus stays busy' 'abort did not finish' \
+			'controller did not disable' 'master stays active after the transfer' \
+			'transfer ended early' 'spurious stop' 'block length .* not valid' \
+			'PCI IRQ not assigned' 'PCI BAR not assigned' \
+			'acpi device not found'; do
+		n=$(grep -ac -- "$l" "$log")
+		[ "$n" -eq 0 ] || bad "touch: $n lines '$l'"
+	done
+	grep -a 'transfer aborted' "$log" | tail -n 5 | sed 's/^/INFO touch: /'
+	# what the owner saw (boot-next asks before the load)
+	if [ -f "$dir/touch.txt" ]; then
+		while read -r what ans; do
+			[ "$ans" = y ] && ok "owner: $what moved" \
+				|| bad "owner: $what did not move"
+		done < "$dir/touch.txt"
+	fi
 	n=$(grep -ci 'gpu hang\|gpu reset\|ring timeout' "$log")
 	[ "$n" -eq 0 ] && ok "no GPU hang or reset" \
 		|| bad "$n GPU hang or reset lines"
@@ -247,14 +312,6 @@ hand() {
 		fi
 		grep 'link key request\|connection request from\|scan enable\|link down\|connection up' \
 			"$log" | tail -n 20 | sed 's/^/INFO /'
-		for l in 'controller timed out' 'failed to fetch HID report'; do
-			n=$(grep -c "$l" "$log")
-			if [ "$n" -gt 0 ]; then
-				echo "FAIL i2c after the touch use: $n lines '$l'"
-				fail=1
-			fi
-		done
-		echo "INFO sound: by ear, the owner says"
 		[ "$fail" = 0 ] && echo "p6 start 1 by hand: PASS" \
 			|| echo "p6 start 1 by hand: FAIL"
 	} > "$dir/hand.txt"

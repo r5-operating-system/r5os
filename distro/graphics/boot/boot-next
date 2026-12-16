@@ -161,17 +161,20 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 	exit 0
 fi
 
-# GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, with
-# #5550 and #5577): one stick for the HP (radeon_hd) and the X1
+# GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, #5580,
+# with #5550 and #5594): one stick for the HP (radeon_hd) and the X1
 # (intel_extreme). "plant-m10-stick.sh p6" plants the first start of both
 # machines; each machine reads only its own driver's file. On every start
 # the owner signs in, opens Terminal and types only "boot-next": it runs
 # p6-measure for the start that runs now (load, numbers, checks in
 # ~/p6/<start>), writes the next start and restarts or powers off by
 # itself. "boot-next p6" starts it on a stick that was not planted.
-#   HP 1   every GPU switch at its default (a cold start, stick 1's F).
-#          After the load, steps by hand: the Bluetooth retest of #5550,
-#          touchpad, touchscreen and sound (#5577); then boot-next again.
+#   HP 1   every GPU switch at its default, with #5580 round 1's kernel
+#          speed-ups on by default (a cold start), and Godot G5. After
+#          the load, the Bluetooth retest of #5550; then boot-next again.
+#   Every start first asks about the touchpad (and on the HP the
+#   touchscreen) of #5594: cold starts HP 1 and x1a, restarts HP 2, HP 3
+#   and x1b.
 #   HP 2   gpu_debug and every P6 switch, with the page flip (#5573, A2).
 #   HP 3   as 2, with a scanout per screen (#5573, A3) instead of the page
 #          flip; boot-next asks for the second screen first. Then the
@@ -182,8 +185,7 @@ fi
 #          checks), then p6-measure.
 #   X1 x1b the same with them on, and the compositor's scanout of #5567
 #          (A1, gpu_compositor_scanout). Both also run Godot G5 (the
-#          self-test runs VulkanTeapot and GLTeapot); use the touchpad before
-#          boot-next (#5577). Then the file goes.
+#          self-test runs VulkanTeapot and GLTeapot). Then the file goes.
 # Every switch not named keeps its default, so the release-supported GPU
 # keeps its ring, kernel stage, interrupt and GART.
 if [ -n "${R5_P6_MACHINE:-}" ]; then
@@ -230,6 +232,18 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 		if [ "$cur" = 1 ] && [ -f "$home/p6/1/hand-asked" ]; then
 			p6-measure hand "$home/p6/1"
 		elif [ ! -f "$home/p6/$cur/checks.txt" ]; then
+			# #5594: the touchpad on every start (cold and restarted)
+			mkdir -p "$home/p6/$cur"
+			echo "boot-next: move one finger over the touchpad for about 3 s,"
+			echo "  then tap once."
+			printf 'Did the pointer move? (y/n) '
+			read ans
+			echo "touchpad $ans" > "$home/p6/$cur/touch.txt"
+			if [ "$p6machine" = hp ]; then
+				printf 'Touch the screen once. Did the pointer jump there? (y/n) '
+				read ans
+				echo "touchscreen $ans" >> "$home/p6/$cur/touch.txt"
+			fi
 			if [ "$p6machine" = x1 ]; then
 				# the self-test, then Intel boot 8's checks (check)
 				echo "boot-next: start $cur: check waits for the self-test"
@@ -237,20 +251,19 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 				tail -n 3 "$home/p6/$cur-check.txt"
 			fi
 			echo "boot-next: start $cur: the load runs by itself, about"
-			echo "  $( [ "$p6machine" = x1 ] && echo 20 || echo 4) minutes; do not touch the mouse"
-			P6_EXTRA=$( [ "$p6machine" = x1 ] && echo 1 || echo 0 ) \
+			echo "  $( [ "$p6machine" = x1 ] && echo 20 || { [ "$cur" = 1 ] && echo 15 || echo 4; }) minutes; do not touch the mouse"
+			P6_EXTRA=$( { [ "$p6machine" = x1 ] || [ "$cur" = 1 ]; } \
+				&& echo 1 || echo 0 ) \
 				p6-measure run "$cur"
 			tail -n 1 "$home/p6/$cur/checks.txt"
 		fi
 		if [ "$cur" = 1 ] && [ ! -f "$home/p6/1/hand-asked" ]; then
 			touch "$home/p6/1/hand-asked"
 			echo
-			echo "boot-next: steps by hand on this start:"
-			echo "  1. Bluetooth (#5550): pair the DualSense in Settings > Bluetooth."
-			echo "     Turn it off (hold PS about 10 s), then press PS: it must come"
-			echo "     back by itself. Do not Forget it in between."
-			echo "  2. Use the touchpad and the touchscreen for a few minutes."
-			echo "  3. Play a sound (Settings > Sound, or any sound file)."
+			echo "boot-next: one step by hand on this start:"
+			echo "  Bluetooth (#5550): pair the DualSense in Settings > Bluetooth."
+			echo "  Turn it off (hold PS about 10 s), then press PS: it must come"
+			echo "  back by itself. Do not Forget it in between."
 			echo "  Then type: boot-next"
 			exit 0
 		fi
@@ -349,9 +362,6 @@ gpu_p6_boot x1b" ;;
 			echo "boot-next: stick done: unplug the stick and give it to the lead"
 		fi ;;
 	esac
-	if [ "$p6machine" = x1 ] && [ "$next" != done ]; then
-		echo "boot-next: after Sign in, use the touchpad for a few minutes, then type boot-next"
-	fi
 	echo PASS
 	if [ "$live" = 0 ]; then
 		exit 0
