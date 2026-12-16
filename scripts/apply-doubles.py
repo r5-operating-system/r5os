@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Doubles, the sliding number game (docs/design/DOUBLES.md). Idempotent
-copy of distro/apps/doubles into the Haiku tree, its Jam SubInclude, and
-its line in the regular image's app list. The Games folder of the Deskbar
-menu is in distro/desktop/build/jam/packages/Haiku."""
+"""Doubles, the sliding number game (docs/design/DOUBLES.md), and Patience,
+the card game that builds Doubles' shared pieces (docs/design/
+PATIENCE.md). Idempotent copy of distro/apps/doubles and distro/apps/
+patience into the Haiku tree, their Jam SubIncludes, and their lines in
+the regular image's app list. The Games folder of the Deskbar menu is in
+distro/desktop/build/jam/packages/Haiku."""
 from __future__ import annotations
 
 import pathlib
@@ -13,6 +15,7 @@ import sys
 HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[1] / "haiku")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / "distro" / "apps" / "doubles"
+PATIENCE = ROOT / "distro" / "apps" / "patience"
 
 
 def line_once(path: pathlib.Path, line: str, anchor: str, tag: str,
@@ -42,22 +45,28 @@ def line_once(path: pathlib.Path, line: str, anchor: str, tag: str,
     path.write_text(text[:start] + part + text[stop:], encoding="utf-8")
 
 
-def copy_sources() -> None:
+def copy_sources(source: pathlib.Path, name: str, binary: tuple = ()) -> None:
     # Only the files the build needs: not shaders/ (make-shaders.sh turns
-    # them into doubles_spv.h) and not tests/ (a host test).
-    dest = HAIKU / "src" / "apps" / "doubles"
+    # them into doubles_spv.h) and not tests/ (a host test). `binary` are
+    # suffixes copied as they are (Patience's cards.png).
+    dest = HAIKU / "src" / "apps" / name
     dest.mkdir(parents=True, exist_ok=True)
     count = 0
-    for path in sorted(SRC.iterdir()):
-        if not path.is_file() or path.suffix not in (".cpp", ".h", ".rdef", ""):
+    for path in sorted(source.iterdir()):
+        if not path.is_file():
             continue
-        data = path.read_bytes().replace(b"\r\n", b"\n")
+        if path.suffix in binary:
+            data = path.read_bytes()
+        elif path.suffix in (".cpp", ".h", ".rdef", ""):
+            data = path.read_bytes().replace(b"\r\n", b"\n")
+        else:
+            continue
         target = dest / path.name
         if target.is_file() and target.read_bytes() == data:
             continue
         target.write_bytes(data)
         count += 1
-    print(f"copied {count} Doubles files")
+    print(f"copied {count} {name} files")
 
 
 def patch_jams() -> None:
@@ -68,12 +77,18 @@ def patch_jams() -> None:
     line_once(regular, "\tDoubles\n",
         "SYSTEM_APPS += [ FFilterByBuildFeatures\n\tActivityMonitor\n\tAutoRaise\n",
         "Doubles SYSTEM_APPS", end="] ;")
+    line_once(HAIKU / "src" / "apps" / "Jamfile",
+        "HaikuSubInclude patience ;\n", "HaikuSubInclude doubles ;\n",
+        "patience jam")
+    line_once(regular, "\tPatience\n", "\tDoubles\n",
+        "Patience SYSTEM_APPS", end="] ;")
 
 
 def main() -> int:
     if not HAIKU.is_dir():
         raise SystemExit(f"missing {HAIKU}")
-    copy_sources()
+    copy_sources(SRC, "doubles")
+    copy_sources(PATIENCE, "patience", (".png",))
     patch_jams()
     return 0
 
