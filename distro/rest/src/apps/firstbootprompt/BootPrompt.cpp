@@ -507,8 +507,9 @@ bool
 BootPromptApp::_InstallerJobHolds(team_id team, bool* known)
 {
 	BMessage job;
-	*known = BLaunchRoster().GetJobInfo(R5_INSTALLER_JOB, job) == B_OK;
-	return *known && job.GetBool("running", false)
+	bool answered = BLaunchRoster().GetJobInfo(R5_INSTALLER_JOB, job) == B_OK;
+	*known = answered;
+	return answered && job.GetBool("running", false)
 		&& job.GetInt32("team", -1) == team;
 }
 
