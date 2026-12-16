@@ -25,6 +25,7 @@
 
 #include "Compositor.h"
 #include "DrawState.h"
+#include "Painter.h"
 #include "ServerBitmap.h"
 #include "WindowBuffer.h"
 #include "WindowHWInterface.h"
@@ -930,10 +931,39 @@ SkiaDrawingEngine::SetScale(float scale)
 }
 
 
+/*!	5625U stick 69 (16 Dec 2026): Painter::AttachToBuffer() ignores a
+	buffer without pixels and keeps the one it had. A window that Skia
+	draws has a buffer without pixels, so its Painter still pointed at the
+	last buffer with pixels it was given, such as the screen's back buffer
+	while the engine was parked on the screen (Compositor::_MoveToShared()),
+	which a second screen replaces with a wider one. When the GPU drawing
+	went off, the window's background (DrawingEngine::FillRegion()) went
+	to Painter and wrote there; app_server's window thread stopped in the
+	debugger (Painter::FillRectNoClipping()).
+	Without pixels Painter has no buffer now, so Painter draws nothing
+	there: its bounds are empty and its clipping is not valid.
+*/
+void
+DrawingEngine::DetachPainter()
+{
+	if (LockExclusiveAccess()) {
+		fPainter->DetachFromBuffer();
+		UnlockExclusiveAccess();
+	}
+}
+
+
 void
 SkiaDrawingEngine::FrameBufferChanged()
 {
 	DrawingEngine::FrameBufferChanged();
+	HWInterface* drawingCard = GraphicsCard();
+	RenderingBuffer* drawing = drawingCard != NULL
+		? drawingCard->DrawingBuffer() : NULL;
+	if (drawingCard != NULL
+		&& (drawing == NULL || drawing->InitCheck() != B_OK)) {
+		DetachPainter();
+	}
 	if (fSkia == NULL || fTarget == NULL)
 		return;
 	if (fWindowInterface == NULL) {

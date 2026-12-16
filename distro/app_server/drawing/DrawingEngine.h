@@ -216,6 +216,10 @@ public:
 // (Painter) while it is bound to the screen. It needs to know which.
 protected:
 			HWInterface*	GraphicsCard() const { return fGraphicsCard; }
+	// 5625U stick 69 (16 Dec 2026): Painter::AttachToBuffer() keeps the
+	// buffer it had when the new one has no pixels (a window that Skia
+	// draws); this lets go of it (defined in SkiaDrawingEngine.cpp)
+			void			DetachPainter();
 // SPDX-SnippetEnd
 
 private:

@@ -1120,6 +1120,19 @@ gpu_tables_init()
 		return true;
 	r5_share_limits limits;
 	r5_share_limits_default(&limits);
+	/* 5625U stick 69 (16 Dec 2026): docs/GPU-ARCHITECTURE.md ("Memory
+	 * limits per address space") has the largest buffer go up from M4's
+	 * 64 MiB to the memory limits, as Linux checks a buffer only against
+	 * the size of its domain (v6.18 amdgpu_object.c,
+	 * amdgpu_bo_validate_size()); AMD still had 64 MiB. With a second
+	 * screen app_server's Skia asked 102 MiB for a window as wide as the
+	 * desktop, the refusal was a bad size (no GTT fallback in the R5 DRM
+	 * library) and the drawing stopped. A buffer is now as large as the
+	 * GTT a file may hold (gpu_gtt_limit()), as on Intel; the per-file
+	 * and total GTT checks and the VRAM pool stay the memory limit. */
+	uint64 gttLimit = gpu_gtt_limit();
+	if (gttLimit > limits.max_bo_bytes)
+		limits.max_bo_bytes = gttLimit;
 	if (gR5GpuOps.buffer_limits != NULL) {
 		r5_share_limits asked = limits;
 		gR5GpuOps.buffer_limits(&asked);

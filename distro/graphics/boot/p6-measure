@@ -10,8 +10,9 @@
 # The load: four motions of 30 s each, driven with hey (no mouse): the
 # Tracker window moved around the whole screen, over and under the Deskbar
 # (shadows and glass), a Terminal's output scrolling, the window resized
-# at its lower right corner, and resized from the left (the origin moves
-# every step: the spare image of #5570). With P6_EXTRA=1 (the X1) also
+# at its lower right corner, and resized from the left (stick 2, start 2:
+# that reaches the window as a resize and then a move, and both keep the
+# image, so #5570's spare image is rarely needed). With P6_EXTRA=1 (the X1) also
 # Godot G5, as stick 1's starts A and B (VulkanTeapot and GLTeapot run in
 # the self-test there, which check judges before this); start 1 runs G5
 # too (P6_EXTRA=1), beside stick 1's start B. Then
@@ -120,9 +121,17 @@ checks() {
 			if has 'glass images skipped: no image memory'; then
 				bad "glass images skipped: no image memory"
 			fi
+			# stick 2, start 2 (16 Dec 2026): a resize from the left comes
+			# as a resize at the old place and then a move (hey's Frame,
+			# the window border), so the image is resized in place and
+			# then moved; the spare is only for an origin and a size that
+			# change at once
 			n=$(most 'draw images new [0-9]* in place [0-9]* spare')
 			[ "$n" -gt 0 ] && ok "spare images used $n" \
-				|| badhw "no spare image used while resizing from the left"
+				|| echo "INFO no spare image used (the resizes kept their image)"
+			n=$(most 'draw images new [0-9]* in place')
+			[ "$n" -gt 0 ] && ok "images resized in place $n" \
+				|| badhw "no image resized in place while resizing"
 		else
 			if has '(setting)' && grep '(setting)' "$log" \
 					| grep -q 'shadow analytic\|glass images\|spare images'; then
