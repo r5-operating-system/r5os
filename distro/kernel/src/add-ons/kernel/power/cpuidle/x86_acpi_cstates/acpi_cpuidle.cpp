@@ -773,6 +773,40 @@ acpi_cpuidle_init()
 	if (x86_check_feature(IA32_FEATURE_EXT_HYPERVISOR, FEATURE_EXT))
 		return B_ERROR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// r5_max_cstate N in kernel settings: 0 declines x86_acpi_cstates as well
+	// as x86_cstates so cpu_idle() falls back to arch_cpu_idle() (HLT only);
+	// 1 to 7 cap state_count (#5614).
+	int32 maxCState = MAX_CSTATES - 1;
+	void* earlySettings = load_driver_settings("kernel");
+	if (earlySettings != NULL) {
+		const char* value = get_driver_parameter(earlySettings,
+			"r5_max_cstate", NULL, NULL);
+		if (value != NULL) {
+			char* end = NULL;
+			long wanted = strtol(value, &end, 10);
+			if (value[0] == '\0' || *end != '\0'
+				|| wanted < 0 || wanted >= MAX_CSTATES) {
+				dprintf("x86 ACPI idle: r5_max_cstate '%s' ignored "
+					"(0 to %d)\n", value, MAX_CSTATES - 1);
+			} else if (wanted == 0) {
+				dprintf("x86 ACPI idle: r5_max_cstate 0: declining "
+					"x86_acpi_cstates (HLT only)\n");
+				unload_driver_settings(earlySettings);
+				return B_ERROR;
+			} else {
+				maxCState = (int32)wanted;
+				dprintf("x86 ACPI idle: r5_max_cstate %" B_PRId32
+					": capping C-states to %" B_PRId32 "\n",
+					maxCState, maxCState);
+			}
+		}
+		unload_driver_settings(earlySettings);
+	}
+	// SPDX-SnippetEnd
+
 	device_node* root = sDeviceManager->get_root_node();
 
 	status_t status = B_OK;
@@ -851,8 +885,15 @@ acpi_cpuidle_init()
 		status = B_NOT_SUPPORTED;
 	}
 
-	for (int32 i = 0; status == B_OK && i < smp_get_num_cpus(); i++)
+	for (int32 i = 0; status == B_OK && i < smp_get_num_cpus(); i++) {
 		status = acpi_cpuidle_setup(sAcpiProcessor[i]);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (status == B_OK && sAcpiProcessor[i]->state_count > maxCState)
+			sAcpiProcessor[i]->state_count = maxCState;
+		// SPDX-SnippetEnd
+	}
 
 	if (status == B_OK) {
 		acpi_cstate_set_scheduler_mode(SCHEDULER_MODE_LOW_LATENCY);

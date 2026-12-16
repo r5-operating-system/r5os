@@ -259,19 +259,27 @@ init_cstates()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// r5_max_cstate N in the kernel settings: use MWAIT C-states 1 to N
-	// only (1 = C1, like Linux intel_idle.max_cstate=1), for bisecting
-	// hangs that need a deep idle state (#5614). Not set: all of them.
+	// r5_max_cstate N in the kernel settings: 0 declines both cpuidle modules
+	// so cpu_idle() falls back to arch_cpu_idle() (HLT only); 1 to 7 use
+	// MWAIT C-states C1 up to CN (1 = C1, like Linux intel_idle.max_cstate=1),
+	// for bisecting hangs that need a deep idle state (#5614). Not set: all.
 	int32 maxCState = CPUIDLE_CSTATE_MAX - 1;
 	void* settings = load_driver_settings("kernel");
 	if (settings != NULL) {
 		const char* value = get_driver_parameter(settings, "r5_max_cstate",
 			NULL, NULL);
 		if (value != NULL) {
-			long wanted = strtol(value, NULL, 10);
-			if (wanted < 1 || wanted >= CPUIDLE_CSTATE_MAX) {
-				dprintf("x86 C-States: r5_max_cstate '%s' ignored (1 to %d)\n",
+			char* end = NULL;
+			long wanted = strtol(value, &end, 10);
+			if (value[0] == '\0' || *end != '\0'
+				|| wanted < 0 || wanted >= CPUIDLE_CSTATE_MAX) {
+				dprintf("x86 C-States: r5_max_cstate '%s' ignored (0 to %d)\n",
 					value, CPUIDLE_CSTATE_MAX - 1);
+			} else if (wanted == 0) {
+				dprintf("x86 C-States: r5_max_cstate 0: declining "
+					"x86_cstates (HLT only)\n");
+				unload_driver_settings(settings);
+				return B_ERROR;
 			} else {
 				maxCState = (int32)wanted;
 				dprintf("x86 C-States: r5_max_cstate %" B_PRId32 ": only C1%s\n",
