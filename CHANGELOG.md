@@ -9,6 +9,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-16 - Graphics: the mouse pointer drawn by the AMD display hardware, behind a test switch (#5609)
+
+- **Problem:** on AMD, app_server always drew the pointer in software. radeon_hd had no cursor hooks; only intel_extreme has them. So the compositor took the exclusive screen lock on every frame, and the page flip of #5573 (GPU performance round 1, A2) stopped on its first frame. Stick 2, start 2 (`boot-5625u-69/p6/2/syslog.txt` lines 2107-2108 and 2896-2897): `page flip on: 1920x1080 ...`, then at once `page flip off: software cursor`. The compositor's comment said the 5625U had a hardware cursor; it did not. The page flip was designed for a hardware cursor without checking that radeon_hd has one; that was the mistake. The owner chose a hardware cursor in radeon_hd (16 Dec 2026).
+- **Reference:** Linux 7.2.11. `amdgpu_dm_plane_get_cursor_position()`, `amdgpu_dm_plane_handle_cursor_update()`, `dm_check_cursor_fb()`, `dc_stream_program_cursor_attributes()`/`_position()`, `hubp2_cursor_set_attributes()`, `dcn10_set_cursor_position()`. The whole comparison is in #5609 (11 differences); all are fixed here.
+- **What changed:**
+  - `libr5display`: `r5_display_cursor()` and `r5_display_cursor_max()`, plus the engine calls `cursor` and `cursor_max` at the end of `struct r5_display_engine`.
+  - The AMD engine sets them as amdgpu_dm does: premultiplied ARGB8888, pitch 64, 128 or 256 and equal to the width, at most 256, the overhang left of or above the screen in the hot spot, `translate_by_source`, and no degamma (`gamma_corr` 0 on DCN 2.1).
+  - radeon_hd (`r5_display_core.cpp`): with `hardware_cursor true` it exports `B_SET_CURSOR_BITMAP`, `B_SET_CURSOR_SHAPE`, `B_MOVE_CURSOR`, `B_SHOW_CURSOR` and the new private `R5_DISPLAY_CURSOR_PLACES` (`r5_display_outputs.h`, `0x52356f08`).
+  - Two 256 by 256 VRAM buffers take turns. The image is premultiplied. The pointer is set on the main screen, on every placed screen, and on a screen that mirrors the boot frame buffer at the main screen's place, and set again after every commit. DC calls hold the outputs' lock.
+  - app_server (`AccelerantHWInterface`): with several screens the hardware cursor stays when the accelerant took every screen's place (`R5HeadIndex()` names the output of a further screen). During a drag the hardware gets the cursor with the drag picture; one that is too large goes back to the software cursor.
+  - The compositor's comment is corrected.
+- **Limits:** off by default until the stick passes. A BeOS cursor with an inverted pixel stays in software. No Linux mmiotrace of a cursor update was taken; the register writes are Display Core's own. A further screen without an accelerant output keeps the software cursor everywhere. The drag picture also reaches intel_extreme's hardware cursor, which had the same gap; not tested on the X1.
+- **Tested:** compile only, with the Haiku cross compiler: `r5_display_core.cpp`, `r5_amd_display.c`, `r5_display.c`, `AccelerantHWInterface.cpp`, `R5OutputHWInterface.cpp` and `Compositor.cpp`, no warnings. `check-pr-policy.py` and `sh -n`/`dash -n` of `boot-next`. Not built into an image, not run in QEMU, not booted.
+
 ## 2026-12-16 - Patience: the real card faces, bigger cards, and the review fixes
 
 - **Problem:** in QEMU (lead, build of `27df6fce44`) every card showed only its rank and one big suit, stray suit symbols floated under the table, the cards were small in a wide window, and the move count had an odd box before it. The review found more: a resize during the win wave lost the win, lifted cards survived undo and a new deal, the pebble was scaled during a turn, and the hint kept pointing at the stock forever.

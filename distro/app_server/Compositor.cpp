@@ -3509,9 +3509,11 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	bool hasSoftwareCursor = false;
 	if (vk->scanActive) {
 		// Only take exclusive screen access when a software cursor is active:
-		// a hardware cursor (5625U/RADV) updates CRTC registers independently
+		// a hardware cursor updates the display's cursor registers on its own
 		// and never touches vk->back or vk->scanout, so leaving exclusive
 		// unlocked lets the cursor keep moving smoothly during GPU rendering.
+		// radeon_hd has one only with "hardware_cursor true" (#5609); without
+		// it every AMD screen has a software cursor.
 		clipping_rect cursor;
 		hasSoftwareCursor = static_cast<AccelerantHWInterface*>(fScreen)
 			->SoftwareCursorFrame(&cursor);

@@ -278,3 +278,23 @@ r5_display_scanout_position(struct r5_display *display, uint32_t connector,
 		return -1;
 	return display->engine->scanout_position(display->state, connector, where);
 }
+
+
+int
+r5_display_cursor(struct r5_display *display, uint32_t connector,
+	const struct r5_display_cursor_state *cursor)
+{
+	if (display == NULL || cursor == NULL || display->engine->cursor == NULL)
+		return -1;
+	return display->engine->cursor(display->state, connector, cursor);
+}
+
+
+uint32_t
+r5_display_cursor_max(struct r5_display *display)
+{
+	if (display == NULL || display->engine->cursor_max == NULL
+		|| display->engine->cursor == NULL)
+		return 0;
+	return display->engine->cursor_max(display->state);
+}

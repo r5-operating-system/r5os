@@ -60,6 +60,7 @@ static const uint32 kHubp0SurfacePitch = 0x0eb1c;
 static struct r5_display* sDisplay;
 static bool sDebug;
 static bool sUseDmub;
+static bool sHardwareCursor;
 
 // The report, the marker and the one-shot switch are written in place.
 // BFS keeps creating, renaming and removing a file in its journal, which a
@@ -321,6 +322,10 @@ display_core_wanted()
 			false, true);
 		sUseDmub = get_driver_boolean_parameter(settings, "display_core_dmub",
 			false, true);
+		// #5609: the pointer drawn by the display hardware. Off by default
+		// until a stick passes.
+		sHardwareCursor = get_driver_boolean_parameter(settings,
+			"hardware_cursor", false, true);
 		// M10: "gpu false" turns off every GPU path, this one too.
 		if (!get_driver_boolean_parameter(settings, "gpu", true, true)) {
 			unload_driver_settings(settings);
@@ -372,6 +377,11 @@ struct core_output {
 	uint8*				cpu;
 	uint64				bufferBytes;
 	r5_display_buffer	buffer;
+	// Where app_server put this output on the desktop (the hardware
+	// pointer, R5_DISPLAY_CURSOR_PLACES); placed false: no pointer on it
+	bool				placed;
+	int32				left;
+	int32				top;
 };
 
 static const uint32 kMaxOutputs = 4;
@@ -386,6 +396,8 @@ static bool sOutputsReady;
 static pthread_mutex_t sOutputLock = PTHREAD_MUTEX_INITIALIZER;
 static int32 sOutputGeneration = 1;
 static thread_id sOutputPollThread = -1;
+
+static void cursor_program_locked();
 
 
 static void
@@ -480,6 +492,9 @@ outputs_commit()
 	output_marker(false);
 	report("commit of %" B_PRIu32 " screens: %s", count,
 		status == 0 ? "done" : "FAILED");
+	// A commit makes new streams without a pointer; Linux sets the cursor
+	// of every CRTC again after a modeset (amdgpu_dm_atomic_commit_tail()).
+	cursor_program_locked();
 	return status;
 }
 
@@ -775,6 +790,272 @@ outputs_generation_hook()
 }
 
 
+// #pragma mark - Hardware pointer
+
+
+/*
+ * The mouse pointer drawn by the display hardware (#5609), on with
+ * "hardware_cursor true" in the radeon_hd settings. Linux 7.2.11 is the
+ * reference: amdgpu_dm_plane_handle_cursor_update() gives Display Core a
+ * VRAM buffer of linear ARGB8888 with premultiplied alpha, its pitch equal
+ * to its width and 64, 128 or 256 pixels (dm_check_cursor_fb()), at most
+ * max_cursor_size (256 on DCN 2.1), a new buffer for every new image, and
+ * the image's top left in the screen's own pixels. Here two buffers of the
+ * largest size take turns, so the image the display reads is never written.
+ * Haiku hands over the pointer's point and its hot spot; the top left is
+ * the point less the hot spot less the screen's place on the desktop. The
+ * pointer is set on the main screen and on every output app_server placed
+ * (R5_DISPLAY_CURSOR_PLACES); an output that mirrors the boot frame buffer
+ * shows it where the main screen does. Every DC call holds sOutputLock, as
+ * Linux holds dc_lock.
+ */
+static const uint32 kCursorMaxSide = 256;
+static uint8* sCursorCpu[2];
+static uint64 sCursorGpu[2];
+static int32 sCursorShown = -1;		// the buffer of the image, -1: none
+static uint32 sCursorSide;			// that image's width, height and pitch
+static int32 sCursorHotX;
+static int32 sCursorHotY;
+static int32 sCursorX;				// the pointer's point on the desktop
+static int32 sCursorY;
+static bool sCursorVisible;
+static int32 sMainLeft;
+static int32 sMainTop;
+static uint32 sCursorRefused;		// one report per refusal, not per move
+
+
+/*!	Sets the pointer on every screen that shows something; sOutputLock is
+	held. False when a screen refused the image.
+*/
+static bool
+cursor_program_on(uint32 connector, int32 left, int32 top, bool visible)
+{
+	r5_display_cursor_state cursor;
+	memset(&cursor, 0, sizeof(cursor));
+	if (sCursorShown >= 0) {
+		cursor.gpuAddress = sCursorGpu[sCursorShown];
+		cursor.width = sCursorSide;
+		cursor.height = sCursorSide;
+		cursor.bytesPerRow = sCursorSide * 4;
+	}
+	cursor.x = sCursorX - sCursorHotX - left;
+	cursor.y = sCursorY - sCursorHotY - top;
+	cursor.visible = visible && sCursorVisible && sCursorShown >= 0;
+	return r5_display_cursor(sDisplay, connector, &cursor) == 0;
+}
+
+
+static void
+cursor_program_locked()
+{
+	if (!sHardwareCursor || sDisplay == NULL || !sHaveMain
+		|| sCursorShown < 0)
+		return;
+	bool ok = cursor_program_on(sMain.connector, sMainLeft, sMainTop, true);
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		const core_output& output = sOutputs[i];
+		if (!output.connected || (!output.active && !output.mirrored))
+			continue;
+		if (output.mirrored) {
+			ok &= cursor_program_on(output.connector, sMainLeft, sMainTop,
+				true);
+		} else {
+			ok &= cursor_program_on(output.connector, output.left, output.top,
+				output.placed);
+		}
+	}
+	if (!ok && sCursorRefused++ == 0)
+		report("cursor: a screen refused the hardware pointer");
+}
+
+
+static status_t
+cursor_buffers_locked()
+{
+	if (sCursorCpu[0] != NULL)
+		return B_OK;
+	// A page, as amdgpu's buffers; the display reads it through the frame
+	// buffer window (sFbStart), like the outputs' buffers.
+	uint64 bytes = kCursorMaxSide * kCursorMaxSide * 4;
+	for (int32 i = 0; i < 2; i++) {
+		uint64 offset = 0;
+		uint8* cpu = NULL;
+		if (radeon_vram_alloc(bytes, 4096, &offset, &cpu) != B_OK
+			|| cpu == NULL) {
+			report("cursor: no VRAM for the pointer (%" B_PRIu64 " bytes)",
+				bytes);
+			return B_NO_MEMORY;
+		}
+		sCursorCpu[i] = cpu;
+		sCursorGpu[i] = sFbStart + offset;
+	}
+	report("cursor: hardware pointer, buffers at 0x%" B_PRIx64 " and 0x%"
+		B_PRIx64 ", at most %" B_PRIu32 " pixels", sCursorGpu[0],
+		sCursorGpu[1], r5_display_cursor_max(sDisplay));
+	return B_OK;
+}
+
+
+/*!	Shows an image of width x height 32-bit pixels. alpha false: every pixel
+	is opaque (B_RGB32).
+*/
+static status_t
+cursor_set_image(uint16 width, uint16 height, uint16 hotX, uint16 hotY,
+	const uint8* bits, uint32 bytesPerRow, bool alpha)
+{
+	uint32 max = r5_display_cursor_max(sDisplay);
+	if (max > kCursorMaxSide)
+		max = kCursorMaxSide;
+	if (width == 0 || height == 0 || width > max || height > max
+		|| bits == NULL)
+		return B_BAD_VALUE;
+	uint32 side = 64;
+	while (side < width || side < height)
+		side *= 2;
+
+	pthread_mutex_lock(&sOutputLock);
+	status_t status = cursor_buffers_locked();
+	if (status != B_OK) {
+		pthread_mutex_unlock(&sOutputLock);
+		return status;
+	}
+	int32 next = sCursorShown == 0 ? 1 : 0;
+	uint32* target = (uint32*)sCursorCpu[next];
+	memset(target, 0, (size_t)side * side * 4);
+	for (uint32 y = 0; y < height; y++) {
+		const uint8* source = bits + (size_t)y * bytesPerRow;
+		uint32* row = target + (size_t)y * side;
+		for (uint32 x = 0; x < width; x++) {
+			// B_RGBA32 is B, G, R, A in memory with straight alpha; the
+			// display wants ARGB8888 premultiplied (the same byte order)
+			uint32 b = source[x * 4 + 0];
+			uint32 g = source[x * 4 + 1];
+			uint32 r = source[x * 4 + 2];
+			uint32 a = alpha ? source[x * 4 + 3] : 255;
+			if (a != 255) {
+				b = (b * a + 127) / 255;
+				g = (g * a + 127) / 255;
+				r = (r * a + 127) / 255;
+			}
+			row[x] = (a << 24) | (r << 16) | (g << 8) | b;
+		}
+	}
+	sCursorShown = next;
+	sCursorSide = side;
+	sCursorHotX = hotX;
+	sCursorHotY = hotY;
+	sCursorRefused = 0;
+	cursor_program_locked();
+	if (sCursorRefused != 0) {
+		// The pointer goes off on every screen; app_server draws it then.
+		bool visible = sCursorVisible;
+		sCursorVisible = false;
+		cursor_program_locked();
+		sCursorVisible = visible;
+		sCursorShown = -1;
+		status = B_ERROR;
+	}
+	pthread_mutex_unlock(&sOutputLock);
+	return status;
+}
+
+
+static status_t
+set_cursor_bitmap_hook(uint16 width, uint16 height, uint16 hotX, uint16 hotY,
+	color_space space, uint16 bytesPerRow, const uint8* bits)
+{
+	if (space != B_RGBA32 && space != B_RGB32)
+		return B_BAD_VALUE;
+	if (bytesPerRow < (uint32)width * 4)
+		return B_BAD_VALUE;
+	return cursor_set_image(width, height, hotX, hotY, bits, bytesPerRow,
+		space == B_RGBA32);
+}
+
+
+/*!	A BeOS cursor: two masks of one bit per pixel. AND 0 XOR 0 is white,
+	0 1 black, 1 0 transparent, 1 1 the inverse of the screen, which an
+	ARGB image cannot show: such a cursor stays with app_server.
+*/
+static status_t
+set_cursor_shape_hook(uint16 width, uint16 height, uint16 hotX, uint16 hotY,
+	const uint8* andMask, const uint8* xorMask)
+{
+	if (width == 0 || height == 0 || width > 64 || height > 64
+		|| andMask == NULL || xorMask == NULL)
+		return B_BAD_VALUE;
+	uint32 maskBytesPerRow = (width + 7) / 8;
+	uint32 image[64 * 64];
+	for (uint32 y = 0; y < height; y++) {
+		for (uint32 x = 0; x < width; x++) {
+			uint32 byte = y * maskBytesPerRow + x / 8;
+			uint8 bit = 0x80 >> (x % 8);
+			bool andBit = (andMask[byte] & bit) != 0;
+			bool xorBit = (xorMask[byte] & bit) != 0;
+			if (andBit && xorBit)
+				return B_NOT_SUPPORTED;
+			uint32 pixel = 0;
+			if (!andBit)
+				pixel = xorBit ? 0xff000000 : 0xffffffff;
+			image[y * width + x] = pixel;
+		}
+	}
+	return cursor_set_image(width, height, hotX, hotY, (const uint8*)image,
+		(uint32)width * 4, true);
+}
+
+
+static void
+move_cursor_hook(uint16 x, uint16 y)
+{
+	pthread_mutex_lock(&sOutputLock);
+	sCursorX = x;
+	sCursorY = y;
+	cursor_program_locked();
+	pthread_mutex_unlock(&sOutputLock);
+}
+
+
+static void
+show_cursor_hook(bool visible)
+{
+	pthread_mutex_lock(&sOutputLock);
+	sCursorVisible = visible;
+	cursor_program_locked();
+	pthread_mutex_unlock(&sOutputLock);
+}
+
+
+static status_t
+cursor_places_hook(int32 mainLeft, int32 mainTop,
+	const r5_display_cursor_place* places, uint32 count)
+{
+	if (count > 0 && places == NULL)
+		return B_BAD_VALUE;
+	pthread_mutex_lock(&sOutputLock);
+	sMainLeft = mainLeft;
+	sMainTop = mainTop;
+	for (uint32 i = 0; i < sOutputCount; i++)
+		sOutputs[i].placed = false;
+	status_t status = B_OK;
+	for (uint32 i = 0; i < count; i++) {
+		if (places[i].index >= sOutputCount) {
+			status = B_BAD_INDEX;
+			continue;
+		}
+		core_output& output = sOutputs[places[i].index];
+		output.placed = true;
+		output.left = places[i].left;
+		output.top = places[i].top;
+	}
+	report("cursor: main screen at %" B_PRId32 ",%" B_PRId32 ", %" B_PRIu32
+		" further screens placed", mainLeft, mainTop, count);
+	cursor_program_locked();
+	pthread_mutex_unlock(&sOutputLock);
+	return status;
+}
+
+
 // #pragma mark - Retrace
 
 
@@ -966,6 +1247,22 @@ r5_display_core_output_hook(uint32 feature)
 	// further outputs and app_server keeps one screen.
 	if (!sOutputsReady)
 		return NULL;
+	// #5609: the hardware pointer needs the VRAM check too (its buffers are
+	// read through the frame buffer window) and an engine that has one.
+	if (sHardwareCursor && sHaveMain && r5_display_cursor_max(sDisplay) > 0) {
+		switch (feature) {
+			case B_SET_CURSOR_SHAPE:
+				return (void*)set_cursor_shape_hook;
+			case B_SET_CURSOR_BITMAP:
+				return (void*)set_cursor_bitmap_hook;
+			case B_MOVE_CURSOR:
+				return (void*)move_cursor_hook;
+			case B_SHOW_CURSOR:
+				return (void*)show_cursor_hook;
+			case R5_DISPLAY_CURSOR_PLACES:
+				return (void*)cursor_places_hook;
+		}
+	}
 	switch (feature) {
 		case R5_DISPLAY_OUTPUT_COUNT:
 			return (void*)output_count_hook;

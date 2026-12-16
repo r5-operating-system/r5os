@@ -194,6 +194,9 @@ public:
 	// further screens it drives (r5_display_outputs.h); NULL elsewhere.
 	virtual	void*				R5AccelerantHook(uint32 feature) const
 									{ return NULL; }
+	// #5609: the accelerant output this further screen drives (its index
+	// for the R5 output hooks), -1 for a screen without one.
+	virtual	int32				R5HeadIndex() const { return -1; }
 // SPDX-SnippetEnd
 
 protected:

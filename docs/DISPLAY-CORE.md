@@ -131,6 +131,23 @@ make -C distro/display/amd/host                    # in WSL
 - `display_retrace false` in the radeon_hd settings turns it off; `WaitForRetrace()` then answers `B_UNSUPPORTED` as before.
 - With further screens on, the compositor still paces by the clock (`R5CountOutputs() > 0`); the semaphore follows the main screen only.
 
+**Hardware pointer (16 Dec 2026, #5609):** with `hardware_cursor true` in the radeon_hd settings the display hardware draws the mouse pointer, as Linux does on this chip. It is off by default until a stick passes.
+- The reference is Linux 7.2.11. `amdgpu_dm_plane_handle_cursor_update()` hands Display Core the image with `dc_stream_program_cursor_attributes()` and the place with `dc_stream_program_cursor_position()`. Display Core then writes the pipe's cursor registers itself (HUBP `CURSOR_SURFACE_ADDRESS`, `CURSOR_SIZE`, `CURSOR_CONTROL`, `CURSOR_POSITION`, `CURSOR_HOT_SPOT`, and the DPP cursor control inside `cursor_lock`). R5 compiles that code unchanged, so `r5_display_cursor()` gives Display Core what amdgpu_dm gives it:
+  - linear ARGB8888 with premultiplied alpha;
+  - a pitch equal to the width, 64, 128 or 256 pixels, at most `max_cursor_size` (256 on DCN 2.1);
+  - the image's top left in the screen's own pixels. A part left of or above the screen moves the hot spot, at most 255; a pointer at -256 or further is off;
+  - `translate_by_source` set, as below DCE IP 4.0.1;
+  - no cursor degamma, because `gamma_corr` is 0 on DCN 2.1.
+- While the pointer shows, every update sets the image and the place, as Linux does.
+- The accelerant keeps two 256 by 256 buffers in VRAM (one page aligned, read through the frame buffer window like the outputs' buffers) and writes a new image into the one the display does not read. Haiku's cursor has straight alpha, so the accelerant premultiplies it. A BeOS cursor with an inverted pixel cannot be shown in ARGB; app_server draws that one, as before.
+- Haiku gives the pointer's point and its hot spot. The image's top left is that point, less the hot spot, less the screen's place on the desktop.
+- More than one screen: app_server tells the accelerant where the main screen and every further screen sit (`R5_DISPLAY_CURSOR_PLACES`, `r5_display_outputs.h`), and the pointer is set on every screen it is over. A screen that mirrors the boot frame buffer shows it where the main screen does. A further screen without an accelerant output (the test screen in memory) keeps the software cursor on every screen.
+- After each commit Display Core has new streams, so the accelerant sets the pointer again, as Linux does after a modeset.
+- During a drag, app_server hands the hardware the cursor together with the drag picture. A picture larger than 256 pixels goes back to the software cursor until the drag ends.
+- Every Display Core call holds the outputs' lock, as Linux holds `dc_lock`.
+- No Linux mmiotrace of a cursor update was taken. The register writes are Display Core's own; only the inputs above were compared.
+- With the hardware pointer on, the compositor no longer takes the exclusive screen lock for the cursor, and the page flip (#5573) no longer stops with "software cursor".
+
 **No GART for scanout:** the frame buffer is in VRAM, reached through the system aperture as the firmware does. So `gpu_vm_support` is off. Linux turns it on and adds host VM to the bandwidth model.
 
 **Safety:**
