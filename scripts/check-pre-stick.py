@@ -484,9 +484,9 @@ def check_perf1_boots(commit: str) -> None:
     print("perf1 start F: Bluetooth steps, then stick done")
 
 
-# GPU performance round 1, stick 2 (boot-next, "GPU performance round 1,
-# stick 2"): what "plant-m10-stick.sh p6" plants, and the starts boot-next
-# writes after it on each machine.
+# GPU performance round 1, sticks 2 and 3 (boot-next, "GPU performance
+# round 1, stick 3"): what "plant-m10-stick.sh p6" plants, and the starts
+# boot-next writes after it on each machine (stick 3's since 16 Dec 2026).
 P6_X1 = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
          "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power true",
          "gpu_compositor true", "gpu_debug true"]
@@ -500,7 +500,6 @@ P6_STARTS = {
     "hp": [P6_ON + ["gpu_page_flip true", "gpu_multi_scanout false",
                     "hardware_cursor true", "gpu_p6_boot 2"],
            P6_ON + ["gpu_page_flip false", "gpu_multi_scanout true",
-                    "gpu_retire_priority false", "gfx9_lean_submit false",
                     "hardware_cursor true", "gpu_p6_boot 3"],
            ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "gpu_p6_boot r3"],
            None],

@@ -224,13 +224,34 @@ checks() {
 		n=$(grep -ac '10 s gpu lock' "$log")
 		[ "$n" -gt 0 ] && ok "$n kernel '10 s gpu lock' lines" \
 			|| badhw "no kernel '10 s gpu lock' line"
+		# #5584 (stick 3): the park as Linux's, after the switch to the
+		# kernel context. The power line (once a second at most while the
+		# GT has work) counts the parks and unparks since the line before.
+		n=$(grep -ac 'intel_kernel: power: .* parks, [0-9]* unparks' "$log")
+		if [ "$n" -gt 0 ]; then
+			ok "#5584: $n power lines with parks"
+			echo "INFO #5584: parks and unparks, largest in one line:" \
+				"$(sed -n 's/.* \([0-9][0-9]*\) parks, [0-9]* unparks.*/\1/p' "$log" | sort -n | tail -n 1)" \
+				"and $(sed -n 's/.* parks, \([0-9][0-9]*\) unparks.*/\1/p' "$log" | sort -n | tail -n 1)"
+		else
+			badhw "#5584: no power line with parks and unparks"
+		fi
+		if has 'kernel context switch did not finish in 1 s'; then
+			bad "#5584: kernel context switch did not finish in 1 s (engine stuck)"
+		fi
+		if has 'kernel context switch finished late'; then
+			bad "#5584: kernel context switch finished late"
+		fi
+		if has 'power: RC6 context corruption'; then
+			echo "INFO #5584: $(sed -n 's/.*power: RC6 context corruption/RC6 context corruption/p' "$log" | head -n 1)"
+		fi
 		has 'gpu compositor on' && ok "compositor: $(sed -n 's/.*gpu compositor on //p' "$log" | head -n 1)" \
 			|| bad "no 'gpu compositor on' line"
 		;;
 	esac
 	# #5580: round 1's kernel speed-ups are on by default on the HP. D
-	# (start 1): every one of them; O (start 3): retire priority and lean
-	# submit turned off, the others still on.
+	# (starts 1 and 3): every one of them. Stick 2's O (start 3 with
+	# retire priority and lean submit off) passed and is not on stick 3.
 	ere() {
 		if grep -aEq -- "$1" "$log"; then
 			ok "#5580: $1"
@@ -247,13 +268,9 @@ checks() {
 		;;
 	esac
 	case $boot in
-	1)
+	1|3)
 		ere 'radeon_hd: 10 s user jobs .* lean 1 on_change 1$'
 		ere 'radeon_hd: 10 s retire wakes .* priority 20$'
-		;;
-	3)
-		ere 'radeon_hd: 10 s user jobs .* lean 0 on_change 1$'
-		ere 'radeon_hd: 10 s retire wakes .* priority 10$'
 		;;
 	esac
 	# Godot G5 (start 1 and the X1): the 640x360 numbers; on the HP's
@@ -365,6 +382,12 @@ checks() {
 			bad "page flip off: software cursor (with the hardware pointer)"
 		fi
 		if [ "$boot" = 3 ]; then
+			# #5570: the buffer of a second screen is made (stick 2: refused)
+			if has 'refuse BO_CREATE size'; then
+				bad "refuse BO_CREATE size: $(sed -n 's/.*refuse BO_CREATE size.* bytes \([0-9]*\).*/\1/p' "$log" | head -n 1) bytes"
+			else
+				ok "no 'refuse BO_CREATE size'"
+			fi
 			n=$(sed -n 's/.*cursor: main screen at [-0-9]*,[-0-9]*, \([0-9][0-9]*\) further screens placed.*/\1/p' \
 				"$log" | tail -n 1)
 			if [ -z "$n" ]; then
@@ -378,6 +401,8 @@ checks() {
 		if [ -f "$dir/pointer.txt" ]; then
 			while read -r what ans; do
 				case $what in
+				desktop) [ "$ans" = y ] && ok "owner: the desktop ran on with the second screen" \
+					|| bad "owner: white screen, debugger or a stopped desktop with the second screen" ;;
 				both) [ "$ans" = y ] && ok "owner: pointer on both screens" \
 					|| bad "owner: pointer not on both screens" ;;
 				drag) [ "$ans" = y ] && ok "owner: the drag picture followed" \
@@ -412,12 +437,18 @@ hand() {
 	log=$dir/syslog-hand.txt
 	{
 		fail=0
-		# #5550: the game controller (classic) and a BLE mouse come back
+		# #5550: the game controller (classic) and a BLE mouse come back;
+		# the LE lines only when the owner has a BLE mouse (bt.txt)
+		le=1
+		grep -q '^mouse -' "$dir/bt.txt" 2> /dev/null && le=0
 		for l in 'class of device 0x080000 (chassis 0x1f' \
 				'le background scan on (a paired device is away)' \
 				'le a paired device advertises' \
 				'le connect started (a paired device)' \
 				'le link up'; do
+			if [ "$le" = 0 ] && [ "${l#le }" != "$l" ]; then
+				continue
+			fi
 			if grep -aqF -- "$l" "$log"; then
 				echo "PASS bluetooth: $l"
 			else
@@ -425,12 +456,49 @@ hand() {
 				fail=1
 			fi
 		done
-		grep -a 'link key request\|connection request from\|scan enable\|link down\|connection up\|le link' \
+		# stick 3: the pairing, and the controller back with its kept
+		# records (#5550, 454f0a2921)
+		for l in 'link key stored' 'br-edr hid ready' \
+				'sdp: the records kept from the pairing are used'; do
+			if grep -aqF -- "$l" "$log"; then
+				echo "PASS bluetooth: $l"
+			else
+				echo "FAIL bluetooth: no '$l'"
+				fail=1
+			fi
+		done
+		n=$(grep -acF 'br-edr hid ready' "$log")
+		echo "INFO bluetooth: 'br-edr hid ready' $n times (pairing and reconnect: 2)"
+		if [ -f "$dir/bt.txt" ]; then
+			while read -r what ans; do
+				case $ans in
+				y) echo "PASS owner: the $what came back" ;;
+				-) echo "INFO owner: no $what" ;;
+				*) echo "FAIL owner: the $what did not come back"; fail=1 ;;
+				esac
+			done < "$dir/bt.txt"
+		fi
+		grep -a 'link key request\|connection request from\|scan enable\|link down\|connection up\|le link\|link key stored\|records kept\|hid ready' \
 			"$log" | tail -n 20 | sed 's/^/INFO /'
 		[ "$fail" = 0 ] && echo "p6 start 1 by hand: PASS" \
 			|| echo "p6 start 1 by hand: FAIL"
 	} > "$dir/hand.txt"
 	cat "$dir/hand.txt"
+}
+
+# Stick 3, start r3: HP 3 (the second screen) restarted to the end. The
+# kernel writes "r5 previous shutdown" at the next start when the last one
+# ran its shutdown hooks (shutdown.cpp).
+restarted() {
+	l=$(this_boot | grep -a 'r5 previous shutdown:' | tail -n 1)
+	case $l in
+	*'reboot=1'*hooks_done*)
+		echo "PASS r3: the restart of start 3 finished: ${l#*previous shutdown: }" ;;
+	'')
+		echo "FAIL r3: no 'r5 previous shutdown' line (start 3 did not shut down cleanly)" ;;
+	*)
+		echo "FAIL r3: start 3's shutdown: ${l#*previous shutdown: }" ;;
+	esac
 }
 
 here=$(dirname "$0")
@@ -443,11 +511,15 @@ hand)
 	hand "${2:-.}"
 	exit 0
 	;;
+restarted)
+	restarted
+	exit 0
+	;;
 run)
 	start=${2:-}
 	;;
 *)
-	echo "usage: p6-measure run <start> | checks <dir> | hand <dir>"
+	echo "usage: p6-measure run <start> | checks <dir> | hand <dir> | restarted"
 	exit 1
 	;;
 esac
