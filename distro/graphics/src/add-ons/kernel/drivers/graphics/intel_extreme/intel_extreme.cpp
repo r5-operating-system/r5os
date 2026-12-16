@@ -182,6 +182,14 @@ static int32
 gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 {
 	int32 handled = B_HANDLED_INTERRUPT;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #5614: rate-limit dprintf() inside the ISR so unexpected display/PCH
+	// interrupts cannot stall a CPU with interrupts disabled.
+	static int32 sUnhandledLogs = 0;
+	const bool logUnhandled = sUnhandledLogs < 8;
+// SPDX-SnippetEnd
 	if ((interrupt & PCH_MASTER_INT_CTL_PIPE_PENDING_BDW(INTEL_PIPE_A)) != 0) {
 		const uint32 regIdentity = PCH_INTERRUPT_PIPE_IDENTITY_BDW(INTEL_PIPE_A);
 		uint32 identity = read32(info, regIdentity);
@@ -189,10 +197,11 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 			handled = release_vblank_sem(info);
 			write32(info, regIdentity, identity | PCH_INTERRUPT_VBLANK_BDW);
 		} else {
-			dprintf("gen8_handle_interrupts unhandled interrupt on pipe A\n");
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			if (logUnhandled && atomic_add(&sUnhandledLogs, 1) < 8)
+				dprintf("gen8_handle_interrupts unhandled interrupt on pipe A\n");
 			if (identity != 0)
 				write32(info, regIdentity, identity);
 // SPDX-SnippetEnd
@@ -206,10 +215,11 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 			handled = release_vblank_sem(info);
 			write32(info, regIdentity, identity | PCH_INTERRUPT_VBLANK_BDW);
 		} else {
-			dprintf("gen8_handle_interrupts unhandled interrupt on pipe B\n");
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			if (logUnhandled && atomic_add(&sUnhandledLogs, 1) < 8)
+				dprintf("gen8_handle_interrupts unhandled interrupt on pipe B\n");
 			if (identity != 0)
 				write32(info, regIdentity, identity);
 // SPDX-SnippetEnd
@@ -223,10 +233,11 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 			handled = release_vblank_sem(info);
 			write32(info, regIdentity, identity | PCH_INTERRUPT_VBLANK_BDW);
 		} else {
-			dprintf("gen8_handle_interrupts unhandled interrupt on pipe C\n");
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			if (logUnhandled && atomic_add(&sUnhandledLogs, 1) < 8)
+				dprintf("gen8_handle_interrupts unhandled interrupt on pipe C\n");
 			if (identity != 0)
 				write32(info, regIdentity, identity);
 // SPDX-SnippetEnd
@@ -276,8 +287,12 @@ gen8_handle_interrupts(intel_info& info, uint32 interrupt)
 	}
 
 	interrupt &= ~PCH_MASTER_INT_CTL_GLOBAL_BDW;
-	if (interrupt != 0)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (interrupt != 0 && logUnhandled && atomic_add(&sUnhandledLogs, 1) < 8)
 		dprintf("gen8_handle_interrupts unhandled %" B_PRIx32 "\n", interrupt);
+// SPDX-SnippetEnd
 	return handled;
 }
 

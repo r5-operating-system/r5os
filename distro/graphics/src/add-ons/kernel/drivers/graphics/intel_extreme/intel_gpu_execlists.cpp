@@ -766,6 +766,8 @@ intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm)
 
 	vm.emit = 0;
 	vm.tail = 0;
+	vm.submitted_seq = 0;
+	vm.pending_bytes = 0;
 	vm.force_restore = true;
 }
 
@@ -779,7 +781,7 @@ intel_gpu_request_dwords(uint32 batches)
 }
 
 
-void
+uint32
 intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	const uint64* batches, uint32 count, uint64 sequence)
 {
@@ -787,10 +789,12 @@ intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	uint32* ring = (uint32*)(vm.ctx_cpu
 		+ INTEL_GPU_CTX_IMAGE_PAGES * B_PAGE_SIZE);
 	const uint32 bytes = intel_gpu_request_dwords(count) * 4;
+	uint32 pad = 0;
 
 	// intel_ring_begin(): a request does not wrap; the rest of the ring
 	// becomes MI_NOOP and the request starts at 0
 	if (vm.emit + bytes > ringBytes) {
+		pad = ringBytes - vm.emit;
 		for (uint32 at = vm.emit; at < ringBytes; at += 4)
 			ring[at / 4] = INTEL_MI_NOOP;
 		vm.emit = 0;
@@ -813,10 +817,12 @@ intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	// the tail at the head
 	*cs++ = INTEL_MI_ARB_CHECK;
 	*cs++ = INTEL_MI_NOOP;
-	vm.emit += (cs - start) * 4;
+	uint32 written = (uint32)(cs - start) * 4;
+	vm.emit += written;
 	if (vm.emit == ringBytes)
 		vm.emit = 0;
 	vm.last_seq = sequence;
+	return pad + written;
 }
 
 

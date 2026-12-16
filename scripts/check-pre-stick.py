@@ -495,6 +495,9 @@ P6_X1 = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render
 P6_X1_NOPOWER = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
                  "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power false",
                  "gpu_compositor true", "gpu_debug true"]
+P6_X1_NOCOMP = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
+                "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power false",
+                "gpu_compositor false", "gpu_debug true"]
 P6_ON = ["gpu_debug true", "gpu_rect_compose true", "gpu_lean_barriers true",
          "gpu_draw_two_runs true", "gpu_share_wait_us 1000", "gpu_shadow_analytic true",
          "gpu_glass_images true", "gpu_draw_spare_image true"]
@@ -510,6 +513,8 @@ P6_STARTS = {
            None],
     "x1": [P6_X1_NOPOWER + ["gpu_lock_split false", "gpu_sync_wake_exact false",
                             "gpu_p6_boot x1p"],
+           P6_X1_NOCOMP + ["gpu_lock_split false", "gpu_sync_wake_exact false",
+                           "gpu_p6_boot x1c"],
            P6_X1 + ["gpu_lock_split true", "gpu_sync_wake_exact true",
                     "gpu_retire_priority 20", "gpu_app_server true",
                     "gpu_compositor_scanout true", "gpu_p6_boot x1b"],
@@ -561,6 +566,16 @@ def check_p6_boots(commit: str) -> None:
             script.append('sh "$D/boot-next" > /dev/null || echo "x1a-freeze boot-next failed"')
             script.append('echo "== x1a-freeze"')
             script.append("cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'")
+            # #5614 round 3: if x1p froze before checks.txt (started without
+            # checks.txt), the next boot-next advances straight to x1c.
+            script.append("rm -rf $T/home/p6")
+            script.append("mkdir -p $T/home/p6/x1p")
+            script.append(": > $T/home/p6/x1p/started")
+            script.append("printf '" + "\\n".join(P6_STARTS["x1"][0]) + "\\n' > "
+                          "$T/us/kernel/drivers/intel_extreme")
+            script.append('sh "$D/boot-next" > /dev/null || echo "x1p-freeze boot-next failed"')
+            script.append('echo "== x1p-freeze"')
+            script.append("cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'")
             # #5550: x1p asks the Bluetooth DualSense step by hand after checks.txt
             script.append("rm -rf $T/home/p6")
             script.append("mkdir -p $T/home/p6/x1p")
@@ -602,13 +617,18 @@ def check_p6_boots(commit: str) -> None:
                     f"want {P6_PLANT['x1']}")
         if machine == "x1":
             out, extra = out.split("== x1a-freeze", 1)
-            frozen, extra = extra.split("== x1p-hand-ask", 1)
+            frozen, extra = extra.split("== x1p-freeze", 1)
+            frozen_p, extra = extra.split("== x1p-hand-ask", 1)
             hand_ask, extra = extra.split("== x1p-hand-1", 1)
             hand1, hand2 = extra.split("== x1p-hand-2", 1)
             got = [line for line in frozen.strip().splitlines() if line]
             if got != P6_STARTS["x1"][0]:
                 die(f"p6 x1 freeze advance: boot-next wrote {got}, "
                     f"want {P6_STARTS['x1'][0]}")
+            got_p = [line for line in frozen_p.strip().splitlines() if line]
+            if got_p != P6_STARTS["x1"][1]:
+                die(f"p6 x1p freeze advance: boot-next wrote {got_p}, "
+                    f"want {P6_STARTS['x1'][1]}")
             if "hand-asked ok" not in hand_ask or "DualSense" not in hand_ask \
                     or "USB-BT600" not in hand_ask:
                 die(f"p6 x1p hand ask missing expected prompt: {hand_ask}")

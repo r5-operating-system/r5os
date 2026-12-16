@@ -4,8 +4,8 @@
 #
 # GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, #5580, with
 # #5550 and #5594): the load and the checks of one start. boot-next runs it on
-# every start of "boot-next p6" (the HP's 1, 2, 3 and the X1's x1a, x1p, x1b);
-# the owner types only boot-next.
+# every start of "boot-next p6" (the HP's 1, 2, 3 and the X1's x1a, x1p, x1c,
+# x1b); the owner types only boot-next.
 #
 # The load: four motions of 30 s each, driven with hey (no mouse): the
 # Tracker window moved around the whole screen, over and under the Deskbar
@@ -77,22 +77,26 @@ checks() {
 	# only where the start began on it (QEMU). Leaving it is a failure.
 	lavapipe=0
 	first=$(grep -a 'gpu compositor on ' "$log" | head -n 1)
-	case $first in
-	*'gpu compositor on lavapipe'*)
-		lavapipe=1
-		echo "INFO the compositor ran on Lavapipe: the hardware paths of A4, A6 and A7 are not used"
-		;;
-	'')
-		bad "no 'gpu compositor on' line: the compositor did not start on a GPU"
-		;;
-	*)
-		ok "compositor on ${first#*gpu compositor on }"
-		if has 'gpu compositor on lavapipe'; then
-			l=$(grep -a 'gpu compositor on lavapipe' "$log" | head -n 1)
-			bad "the compositor left the GPU: ${l#*gpu compositor on }"
-		fi
-		;;
-	esac
+	if [ "$boot" = x1c ]; then
+		echo "INFO x1c: gpu_compositor false (bisecting desktop compositor vs Intel ring)"
+	else
+		case $first in
+		*'gpu compositor on lavapipe'*)
+			lavapipe=1
+			echo "INFO the compositor ran on Lavapipe: the hardware paths of A4, A6 and A7 are not used"
+			;;
+		'')
+			bad "no 'gpu compositor on' line: the compositor did not start on a GPU"
+			;;
+		*)
+			ok "compositor on ${first#*gpu compositor on }"
+			if has 'gpu compositor on lavapipe'; then
+				l=$(grep -a 'gpu compositor on lavapipe' "$log" | head -n 1)
+				bad "the compositor left the GPU: ${l#*gpu compositor on }"
+			fi
+			;;
+		esac
+	fi
 	if has 'gpu draw failed:'; then
 		l=$(grep -a 'gpu draw failed:' "$log" | head -n 1)
 		bad "the GPU drawing failed: ${l#*gpu draw failed: }"
@@ -201,7 +205,7 @@ checks() {
 			fi
 		fi
 	;;
-	x1a|x1p|x1b)
+	x1a|x1p|x1c|x1b)
 		# #5578: the three core switches; their effect is in the kernel's
 		# 10 s lines, which the lead compares between x1a and x1b
 		if [ "$boot" = x1b ]; then
@@ -221,12 +225,12 @@ checks() {
 			grep -q '^gpu_lock_split false' "$dir/settings" \
 				&& ok "core switches off" || bad "core switches not off"
 		fi
-		# #5614: x1p runs with intel_power false; x1a and x1b with true
-		if [ "$boot" = x1p ]; then
+		# #5614: x1p and x1c run with intel_power false; x1a and x1b with true
+		if [ "$boot" = x1p ] || [ "$boot" = x1c ]; then
 			grep -q '^intel_power false' "$dir/settings" \
 				&& ok "intel_power false" || bad "intel_power not false"
 			if has 'intel_kernel: power: on'; then
-				bad "intel_power ran on x1p"
+				bad "intel_power ran on $boot"
 			else
 				ok "intel_power off (no 'intel_kernel: power: on' line)"
 			fi
@@ -236,13 +240,22 @@ checks() {
 			has 'intel_kernel: power: on' && ok "intel_power on" \
 				|| badhw "no 'intel_kernel: power: on' line"
 		fi
+		if [ "$boot" = x1c ]; then
+			grep -q '^gpu_compositor false' "$dir/settings" \
+				&& ok "gpu_compositor false" || bad "gpu_compositor not false"
+			if has 'gpu compositor on anv'; then
+				bad "gpu_compositor ran on ANV during x1c"
+			else
+				ok "gpu_compositor off on x1c"
+			fi
+		fi
 		n=$(grep -ac '10 s gpu lock' "$log")
 		[ "$n" -gt 0 ] && ok "$n kernel '10 s gpu lock' lines" \
 			|| badhw "no kernel '10 s gpu lock' line"
 		# #5584 (stick 3): the park as Linux's, after the switch to the
 		# kernel context. The power line (once a second at most while the
 		# GT has work) counts the parks and unparks since the line before.
-		if [ "$boot" != x1p ]; then
+		if [ "$boot" != x1p ] && [ "$boot" != x1c ]; then
 			n=$(grep -ac 'intel_kernel: power: .* parks, [0-9]* unparks' "$log")
 			if [ "$n" -gt 0 ]; then
 				ok "#5584: $n power lines with parks"
@@ -263,8 +276,10 @@ checks() {
 		if has 'power: RC6 context corruption'; then
 			echo "INFO #5584: $(sed -n 's/.*power: RC6 context corruption/RC6 context corruption/p' "$log" | head -n 1)"
 		fi
-		has 'gpu compositor on' && ok "compositor: $(sed -n 's/.*gpu compositor on //p' "$log" | head -n 1)" \
-			|| bad "no 'gpu compositor on' line"
+		if [ "$boot" != x1c ]; then
+			has 'gpu compositor on' && ok "compositor: $(sed -n 's/.*gpu compositor on //p' "$log" | head -n 1)" \
+				|| bad "no 'gpu compositor on' line"
+		fi
 		;;
 	esac
 	# #5580: round 1's kernel speed-ups are on by default on the HP. D
@@ -322,7 +337,7 @@ checks() {
 			badhw "touch: no '$2'"
 		fi
 	}
-	if [ "$boot" = x1a ] || [ "$boot" = x1p ] || [ "$boot" = x1b ]; then
+	if [ "$boot" = x1a ] || [ "$boot" = x1p ] || [ "$boot" = x1c ] || [ "$boot" = x1b ]; then
 		touchline '8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz' \
 			"8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz"
 		touchline 'LPSS out of reset' "LPSS out of reset"

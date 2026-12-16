@@ -125,6 +125,8 @@ struct intel_gpu_vm {
 	uint32			emit;		// next ring write, in bytes
 	uint32			tail;		// end of the last request, in bytes
 	uint64			last_seq;
+	uint64			submitted_seq;	// highest sequence written to ELSP
+	uint32			pending_bytes;	// ring bytes occupied by unretired work
 	bool			force_restore;
 };
 
@@ -175,10 +177,12 @@ struct intel_gpu {
 	// so a park waits for them as Linux's intel_synchronize_irq()
 	uint32			kernel_emit;
 	int32			irq_busy;
-	// Stick 3 (#5614): per-second counters folded into the 1/s power line
+	// Stick 3 & 4 (#5614): diagnostic counters folded into 1/s power & trace
 	uint32			diag_kswitch;
 	uint32			diag_rtcr;
+	uint32			diag_rtcr_timeouts;
 	uint32			diag_fw_timeouts;
+	uint32			diag_csb_mismatch;
 };
 
 
@@ -269,11 +273,11 @@ void intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm);
 	// default image (I3c, lrc_init_state()), or restore inhibited while
 	// there is none; the next submit forces the restore
 uint32 intel_gpu_request_dwords(uint32 batches);
-void intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
+uint32 intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	const uint64* batches, uint32 count, uint64 sequence);
 	// one request: invalidate, the batches through the PPGTT, unprivileged,
 	// then the breadcrumb (sequence into the vm's fence slot) and the user
-	// interrupt
+	// interrupt; returns the ring bytes consumed (including wrap padding)
 void intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm);
 	// ELSP port 0: the vm's context up to its tail. Only on an idle engine.
 uint32 intel_gpu_kernel_switch(intel_gpu& gpu);

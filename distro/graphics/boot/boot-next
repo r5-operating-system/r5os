@@ -202,8 +202,12 @@ fi
 #          whether or not x1a froze. After the load, the Bluetooth DualSense
 #          reconnect step of #5550 by hand (built-in radio, or USB dongle if
 #          pairing fails), then boot-next again, which asks what came back.
+#          If x1p freezes before checks.txt is written, the next boot-next
+#          advances straight to x1c.
+#   X1 x1c the same as x1p with gpu_compositor false (#5614 round 3
+#          bisection: desktop in software, Intel ring + Vulkan/Godot on ANV).
 #   X1 x1b the same as x1a with the core switches on, and the compositor's
-#          scanout of #5567 (A1, gpu_compositor_scanout). All three X1 starts
+#          scanout of #5567 (A1, gpu_compositor_scanout). All X1 starts
 #          also run Godot G5 (the self-test runs VulkanTeapot and GLTeapot).
 #          Then the file goes. Stick 3: #5584's park fix (p6-measure checks
 #          the parks and the kernel context switch on x1a and x1b).
@@ -233,15 +237,17 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 		cur=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9a-z]*\).*/\1/p' \
 			"$p6file" | head -n 1)
 	fi
-	# #5614: if x1a froze before p6-measure wrote checks.txt (started,
+	# #5614: if x1a or x1p froze before p6-measure wrote checks.txt (started,
 	# scenario.txt or touch.txt present without checks.txt), advance
-	# straight to x1p instead of re-running x1a.
+	# straight to the next bisection step instead of re-running it.
 	skip_run=0
-	if [ "$cur" = x1a ] && [ ! -f "$home/p6/x1a/checks.txt" ] \
-			&& { [ -f "$home/p6/x1a/started" ] \
-				|| [ -f "$home/p6/x1a/scenario.txt" ] \
-				|| [ -f "$home/p6/x1a/touch.txt" ]; }; then
-		echo "boot-next: start x1a did not finish (no checks.txt): advancing to x1p"
+	if { [ "$cur" = x1a ] || [ "$cur" = x1p ]; } \
+			&& [ ! -f "$home/p6/$cur/checks.txt" ] \
+			&& [ ! -f "$home/p6/$cur/hand-asked" ] \
+			&& { [ -f "$home/p6/$cur/started" ] \
+				|| [ -f "$home/p6/$cur/scenario.txt" ] \
+				|| [ -f "$home/p6/$cur/touch.txt" ]; }; then
+		echo "boot-next: start $cur did not finish (no checks.txt): advancing to next start"
 		skip_run=1
 	fi
 	# A start that boot-next did not write (planted, or "boot-next p6")
@@ -250,7 +256,7 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	# read-stick-logs.py.
 	if [ "$1" = p6 ]; then
 		if [ "$p6machine" = x1 ]; then
-			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1b"
+			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1c" "$home/p6/x1b"
 		else
 			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" \
 				"$home/p6/r3-check.txt" "$home/p6/r3-restart.txt"
@@ -304,8 +310,8 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			fi
 		elif [ ! -f "$home/p6/$cur/checks.txt" ]; then
 			mkdir -p "$home/p6/$cur"
-			if [ "$cur" = x1a ]; then
-				: > "$home/p6/x1a/started"
+			if [ "$cur" = x1a ] || [ "$cur" = x1p ]; then
+				: > "$home/p6/$cur/started"
 				sync
 			fi
 			# #5611: the hardware pointer, on one screen (start 2) and
@@ -383,7 +389,8 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	hp:3) next=r3 ;;
 	x1:) next=x1a ;;
 	x1:x1a) next=x1p ;;
-	x1:x1p) next=x1b ;;
+	x1:x1p) next=x1c ;;
+	x1:x1c) next=x1b ;;
 	hp:r3|x1:x1b) next=done ;;
 	*)
 		echo "FAIL p6: unknown start '$cur' in $p6file"
@@ -419,6 +426,16 @@ gpu_opengl true
 intel_power false
 gpu_compositor true
 gpu_debug true"
+	x1nocomp="intel_ring true
+intel_fence true
+intel_kernel true
+gpu_render true
+gpu_selftest true
+gpu_present true
+gpu_opengl true
+intel_power false
+gpu_compositor false
+gpu_debug true"
 	case $next in
 	1) lines="gpu_debug true
 gpu_p6_boot 1" ;;
@@ -444,6 +461,10 @@ gpu_p6_boot x1a" ;;
 gpu_lock_split false
 gpu_sync_wake_exact false
 gpu_p6_boot x1p" ;;
+	x1c) lines="$x1nocomp
+gpu_lock_split false
+gpu_sync_wake_exact false
+gpu_p6_boot x1c" ;;
 	x1b) lines="$x1
 gpu_lock_split true
 gpu_sync_wake_exact true
@@ -496,6 +517,7 @@ gpu_p6_boot x1b" ;;
 		echo "  reboot, the desktop stays; then the HP powers off)" ;;
 	x1a) echo "boot-next: next is p6 start x1a (X1, core switches off)" ;;
 	x1p) echo "boot-next: next is p6 start x1p (X1, intel_power false, Bluetooth step)" ;;
+	x1c) echo "boot-next: next is p6 start x1c (X1, intel_power false, gpu_compositor false)" ;;
 	x1b) echo "boot-next: next is p6 start x1b (X1, core switches on)" ;;
 	done)
 		if [ "$p6machine" = hp ]; then

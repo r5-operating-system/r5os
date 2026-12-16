@@ -83,7 +83,70 @@ static_assert(INTEL_GPU_MAX_VMS * 8 <= INTEL_GPU_STARTED_OFFSET
 struct pending_request {
 	uint64			sequence;
 	intel_gpu_vm*	vm;
+	uint32			bytes;
 };
+
+
+// #5614 (stick 4): compact ring buffer of recent submits, ELSP writes and
+// CSB events, dumped on hang/mismatch and summarised at 1/s under gpu_debug.
+enum {
+	kTraceSubmit = 1,
+	kTraceElsp = 2,
+	kTraceCsb = 3,
+	kTraceRingSize = 16,
+};
+
+struct intel_trace_entry {
+	bigtime_t		at;
+	uint8			kind;
+	int8			slot;
+	uint64			seq;
+	uint32			a;
+	uint32			b;
+};
+
+static intel_trace_entry sTraceRing[kTraceRingSize];
+static uint32 sTraceHead = 0;
+static uint32 sTraceCount = 0;
+static bigtime_t sTraceLogAt = 0;
+static uint32 sTraceLastCsbStatus = 0;
+static uint32 sTraceLastCsbId = 0;
+static uint32 sTraceCsbTotal = 0;
+
+
+static void
+trace_record(uint8 kind, int8 slot, uint64 seq, uint32 a, uint32 b)
+{
+	intel_trace_entry& e = sTraceRing[sTraceHead];
+	e.at = system_time();
+	e.kind = kind;
+	e.slot = slot;
+	e.seq = seq;
+	e.a = a;
+	e.b = b;
+	sTraceHead = (sTraceHead + 1) % kTraceRingSize;
+	if (sTraceCount < kTraceRingSize)
+		sTraceCount++;
+}
+
+
+static void
+trace_dump(const char* why)
+{
+	if (sTraceCount == 0)
+		return;
+	uint32 start = (sTraceHead + kTraceRingSize - sTraceCount) % kTraceRingSize;
+	INTEL_KERNEL_LOG("trace ring (%s, %" B_PRIu32 " entries):\n", why,
+		sTraceCount);
+	for (uint32 i = 0; i < sTraceCount; i++) {
+		const intel_trace_entry& e = sTraceRing[(start + i) % kTraceRingSize];
+		const char* name = e.kind == kTraceSubmit ? "SUBMIT"
+			: (e.kind == kTraceElsp ? "ELSP" : "CSB");
+		INTEL_KERNEL_LOG("  [%" B_PRId64 "] %s slot %d seq %" B_PRIu64
+			" a 0x%08" B_PRIx32 " b 0x%08" B_PRIx32 "\n", e.at, name,
+			(int)e.slot, e.seq, e.a, e.b);
+	}
+}
 
 
 static intel_info* sIntelInfo = NULL;
@@ -92,8 +155,6 @@ static intel_gpu* sIntelGpu = NULL;
 static intel_gpu_vm* sVms[INTEL_GPU_MAX_VMS];
 static intel_gpu_vm* sActive = NULL;
 	// the context in ELSP port 0; NULL when the engine is idle
-static uint32 sHwTail[INTEL_GPU_MAX_VMS];
-	// per slot: the tail of the last ELSP submit
 static pending_request sPending[kMaxPending];
 static uint32 sPendingHead = 0;
 static uint32 sPendingCount = 0;
@@ -399,28 +460,55 @@ intel_progress()
 		uint32 entries = 0;
 		intel_gpu_csb_events(*gpu, &entries, sSubmitDebug != 0, &last,
 			&lastId);
+		if (entries != 0) {
+			sTraceLastCsbStatus = last;
+			sTraceLastCsbId = lastId;
+			sTraceCsbTotal += entries;
+			trace_record(kTraceCsb, sActive != NULL ? (int8)sActive->slot : -1,
+				sSequence, last, lastId);
+		}
 		if (entries != 0 && (last & INTEL_CTX_STATUS_ACTIVE_IDLE) != 0) {
 			uint32 expected = sKernelSwitch ? INTEL_GPU_KERNEL_CTX_ID
 				: (INTEL_GPU_FIRST_FILE_CTX_ID + sActive->slot);
-			static bool sCsbMismatchLogged = false;
-			if (lastId != expected && !sCsbMismatchLogged) {
-				sCsbMismatchLogged = true;
-				INTEL_KERNEL_LOG("CSB ACTIVE_IDLE context 0x%08" B_PRIx32
-					", expected 0x%08" B_PRIx32 " (status 0x%08" B_PRIx32
-					")\n", lastId, expected, last);
+			if (lastId != expected) {
+				gpu->diag_csb_mismatch++;
+				static bool sCsbMismatchLogged = false;
+				if (!sCsbMismatchLogged) {
+					sCsbMismatchLogged = true;
+					INTEL_KERNEL_LOG("CSB ACTIVE_IDLE context 0x%08" B_PRIx32
+						", expected 0x%08" B_PRIx32 " (status 0x%08" B_PRIx32
+						"), keeping active\n", lastId, expected, last);
+					trace_dump("csb mismatch");
+				}
+			} else {
+				// The context of the last submit ran to idle, so the engine
+				// switched away from the one before and saved it
+				sActive = NULL;
+				sOutgoing = NULL;
+				if (sKernelSwitch) {
+					// the engine saved the file context and holds the kernel's
+					if (sKernelSwitchStuck) {
+						INTEL_KERNEL_LOG(
+							"kernel context switch finished late\n");
+					}
+					sKernelSwitch = false;
+					sKernelSwitchStuck = false;
+					sLastLoaded = NULL;
+				}
 			}
-			// The context of the last submit ran to idle, so the engine
-			// switched away from the one before and saved it
-			sActive = NULL;
-			sOutgoing = NULL;
-			if (sKernelSwitch) {
-				// the engine saved the file context and holds the kernel's
-				if (sKernelSwitchStuck)
-					INTEL_KERNEL_LOG("kernel context switch finished late\n");
-				sKernelSwitch = false;
-				sKernelSwitchStuck = false;
-				sLastLoaded = NULL;
-			}
+		}
+	} else {
+		// Always drain any stray CSB entries while idle so a stale
+		// ACTIVE_IDLE can never be mistaken for the next submit's completion.
+		uint32 last = 0;
+		uint32 lastId = 0;
+		uint32 entries = 0;
+		intel_gpu_csb_events(*gpu, &entries, false, &last, &lastId);
+		if (entries != 0) {
+			sTraceLastCsbStatus = last;
+			sTraceLastCsbId = lastId;
+			sTraceCsbTotal += entries;
+			trace_record(kTraceCsb, -1, sSequence, last, lastId);
 		}
 	}
 	if (sKernelSwitch && !sKernelSwitchStuck
@@ -453,8 +541,33 @@ intel_progress()
 		const pending_request& head = sPending[sPendingHead];
 		if (head.vm != NULL && vm_fence(head.vm) < head.sequence)
 			break;
+		if (head.vm != NULL) {
+			if (head.vm->pending_bytes >= head.bytes)
+				head.vm->pending_bytes -= head.bytes;
+			else
+				head.vm->pending_bytes = 0;
+		}
 		sPendingHead = (sPendingHead + 1) % kMaxPending;
 		sPendingCount--;
+	}
+
+	// #5614 (stick 4): 1/s compact trace line behind gpu_debug so starts
+	// without intel_power still record submits, CSB, IRQs and RTCR up to ~2 s
+	// before a freeze.
+	if (gpu_debug_enabled()) {
+		bigtime_t now = system_time();
+		if (now - sTraceLogAt >= 1000000) {
+			sTraceLogAt = now;
+			INTEL_KERNEL_LOG("trace: seq %" B_PRIu64 " active %d pend %"
+				B_PRIu32 " last_csb 0x%08" B_PRIx32 "/0x%08" B_PRIx32
+				" csb_n %" B_PRIu32 " gt_irq %" B_PRId32 " usr_irq %" B_PRId32
+				" rtcr %" B_PRIu32 " rtcr_to %" B_PRIu32 " csb_mis %" B_PRIu32
+				"\n", sSequence, sActive != NULL ? (int)sActive->slot : -1,
+				sPendingCount, sTraceLastCsbStatus, sTraceLastCsbId,
+				sTraceCsbTotal, gpu->gt_interrupts, gpu->user_interrupts,
+				gpu->diag_rtcr, gpu->diag_rtcr_timeouts,
+				gpu->diag_csb_mismatch);
+		}
 	}
 
 	if (sActive == NULL && sPendingCount == 0) {
@@ -470,11 +583,13 @@ intel_progress()
 		intel_gpu_vm* vm = sPending[(sPendingHead + n) % kMaxPending].vm;
 		if (vm == NULL || vm->dead || vm->ctx_cpu == 0)
 			continue;
-		if (vm_fence(vm) >= vm->last_seq || sHwTail[vm->slot] == vm->tail)
+		if (vm_fence(vm) >= vm->last_seq || vm->submitted_seq >= vm->last_seq)
 			continue;
 		intel_wake();
 		intel_gpu_vm_submit(*gpu, *vm);
-		sHwTail[vm->slot] = vm->tail;
+		vm->submitted_seq = vm->last_seq;
+		trace_record(kTraceElsp, (int8)vm->slot, vm->last_seq, vm->tail,
+			vm->pending_bytes);
 		sActive = vm;
 		// the old context stays held until this one ran (the CSB above)
 		if (sLastLoaded != vm)
@@ -551,22 +666,41 @@ vm_by_id(uint32 id)
 
 
 static bool
+intel_vm_ring_has_room(const intel_gpu_vm* vm, uint32 batches)
+{
+	if (vm == NULL)
+		return false;
+	const uint32 ringBytes = INTEL_GPU_CTX_RING_PAGES * B_PAGE_SIZE;
+	const uint32 needBytes = intel_gpu_request_dwords(batches) * 4;
+	// Worst-case wrap padding is needBytes - 4; keep at least 2 * needBytes
+	// free so vm.emit can never overwrite unretired commands in this ring.
+	return vm->pending_bytes + needBytes * 2 < ringBytes;
+}
+
+
+static bool
 intel_queue(intel_gpu_vm* vm, const uint64* batches, uint32 count,
 	uint32 pasid, uint64* _sequence)
 {
 	if (sIntelGpu == NULL || !sIntelGpu->kernel_on || vm == NULL
 		|| vm->ctx_cpu == 0 || count == 0 || count > kMaxBatches
-		|| sPendingCount >= kMaxPending)
+		|| sPendingCount >= kMaxPending
+		|| !intel_vm_ring_has_room(vm, count))
 		return false;
 	uint64 sequence = ++sSequence;
 	sIdleSince = 0;
-	intel_gpu_vm_request(*sIntelGpu, *vm, batches, count, sequence);
+	uint32 consumed = intel_gpu_vm_request(*sIntelGpu, *vm, batches, count,
+		sequence);
+	vm->pending_bytes += consumed;
 	vm->pasid = pasid;
 	pending_request& request
 		= sPending[(sPendingHead + sPendingCount) % kMaxPending];
 	request.sequence = sequence;
 	request.vm = vm;
+	request.bytes = consumed;
 	sPendingCount++;
+	trace_record(kTraceSubmit, (int8)vm->slot, sequence, vm->tail,
+		vm->pending_bytes);
 	if (sSubmitDebug != 0) {
 		INTEL_KERNEL_LOG("submit seq %" B_PRIu64 " slot %" B_PRIu32 " %"
 			B_PRIu32 " batches, first 0x%016" B_PRIx64 ", tail 0x%" B_PRIx32
@@ -641,7 +775,6 @@ vm_create()
 
 	sVms[slot] = vm;
 	vm_fence_set(vm, 0);
-	sHwTail[slot] = 0;
 	intel_gpu_vm_context(*sIntelGpu, *vm);
 	if (gpu_debug_enabled()) {
 		INTEL_KERNEL_LOG("address space %" B_PRIu32 ": PML4 0x%" B_PRIxPHYSADDR
@@ -1195,9 +1328,11 @@ static void
 intel_clear_queue(uint64 value)
 {
 	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
-		if (sVms[i] != NULL)
+		if (sVms[i] != NULL) {
 			vm_fence_set(sVms[i], value);
-		sHwTail[i] = 0;
+			sVms[i]->pending_bytes = 0;
+			sVms[i]->submitted_seq = sVms[i]->last_seq;
+		}
 	}
 	sPendingHead = 0;
 	sPendingCount = 0;
@@ -1371,8 +1506,11 @@ intel_vm_flush()
 	while ((intel_gpu_read(*gpu, INTEL_GEN8_RTCR)
 			& INTEL_GEN8_RTCR_INVALIDATE) != 0) {
 		if (system_time() > deadline) {
+			gpu->diag_rtcr_timeouts++;
 			INTEL_GPU_LOG("rcs0 TLB invalidate timed out (RTCR 0x%08"
-				B_PRIx32 ")\n", intel_gpu_read(*gpu, INTEL_GEN8_RTCR));
+				B_PRIx32 ", active %d)\n",
+				intel_gpu_read(*gpu, INTEL_GEN8_RTCR),
+				sActive != NULL ? (int)sActive->slot : -1);
 			break;
 		}
 		spin(10);
@@ -1509,6 +1647,7 @@ static int
 intel_dump_awake(const char* why)
 {
 	intel_gpu_dump_engine(*sIntelGpu, why);
+	trace_dump(why);
 	INTEL_KERNEL_LOG("%s: %" B_PRIu32 " requests pending, active slot %d, "
 		"last sequence %" B_PRIu64 "\n", why, sPendingCount,
 		sActive != NULL ? (int)sActive->slot : -1, sSequence);
@@ -1781,6 +1920,10 @@ intel_as_bind(void* cookie, uint32_t owner, uint64_t /*retired*/,
 {
 	intel_gpu_vm* vm = (intel_gpu_vm*)cookie;
 	if (vm == NULL || vm->dead || vm->ctx_cpu == 0)
+		return 0;
+	// Linux intel_ring_begin(): wait (B_WOULD_BLOCK in gpu_job_write) when
+	// this context's ring does not have room for a max-size request + wrap.
+	if (!intel_vm_ring_has_room(vm, kMaxBatches))
 		return 0;
 	vm->owner = owner;
 	return vm->slot + 1;
