@@ -391,6 +391,18 @@ rw_lock_wait(rw_lock* lock, bool writer, InterruptsSpinLocker& locker)
 			lock);
 		locker.Unlock();
 		result = thread_block();
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// rw_lock_destroy() may also wake us here; as after the first
+		// block, its memory may be gone, so leave without the lock.
+		if (waiter.destroyed)
+			return B_ERROR;
+		// SPDX-SnippetEnd
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Akakor
+		// SPDX-License-Identifier: MIT
 		locker.Lock();
 	}
 	// SPDX-SnippetEnd

@@ -264,11 +264,14 @@ init_cstates()
 		const char* value = get_driver_parameter(settings, "r5_max_cstate",
 			NULL, NULL);
 		if (value != NULL) {
-			int32 wanted = strtol(value, NULL, 10);
-			if (wanted >= 1 && wanted < CPUIDLE_CSTATE_MAX) {
-				maxCState = wanted;
+			long wanted = strtol(value, NULL, 10);
+			if (wanted < 1 || wanted >= CPUIDLE_CSTATE_MAX) {
+				dprintf("x86 C-States: r5_max_cstate '%s' ignored (1 to %d)\n",
+					value, CPUIDLE_CSTATE_MAX - 1);
+			} else {
+				maxCState = (int32)wanted;
 				dprintf("x86 C-States: r5_max_cstate %" B_PRId32 ": only C1%s\n",
-					wanted, wanted > 1 ? " and deeper up to that" : "");
+					maxCState, maxCState > 1 ? " and deeper up to that" : "");
 			}
 		}
 		sCStateStats = get_driver_boolean_parameter(settings,
