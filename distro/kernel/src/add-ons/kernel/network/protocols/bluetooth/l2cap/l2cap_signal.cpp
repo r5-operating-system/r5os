@@ -139,6 +139,19 @@ l2cap_handle_connection_rsp(HciConnection* conn, L2capEndpoint* endpoint,
 	if (target == NULL) {
 		ERROR("l2cap: unexpected connection response: ident %d scid %d unknown\n",
 			ident, response.scid);
+		// A success that came after we gave up (L2capEndpoint::Connect()'s
+		// deadline, or a close before the answer): the device opened a
+		// channel nobody uses. Close it on its side, as Linux does
+		// (l2cap_core.c, l2cap_connect_create_rsp()).
+		if (response.result == l2cap_connection_rsp::RESULT_SUCCESS
+			&& response.dcid != L2CAP_NULL_CID) {
+			uint8 closeIdent = btCoreData->allocate_command_ident(conn,
+				NULL);
+			if (closeIdent != L2CAP_NULL_IDENT) {
+				send_l2cap_disconnection_req(conn, closeIdent, response.dcid,
+					response.scid);
+			}
+		}
 		return;
 	}
 	// SPDX-SnippetEnd
