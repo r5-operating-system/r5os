@@ -33,7 +33,7 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		static void         _LogRequest(const uint8* request,
+		static void			_LogRequest(const uint8* request,
 								size_t requestSize, const uint8* answer,
 								size_t answerSize);
 // SPDX-SnippetEnd

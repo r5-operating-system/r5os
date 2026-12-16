@@ -834,7 +834,11 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 			// SPDX-License-Identifier: MIT
 			result = EMSGSIZE;
 			break;
+			// SPDX-SnippetEnd
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+		// SPDX-License-Identifier: MIT
 		if (check == L2CAP_PARSE_REJECT) {
 			ERROR("%s: L2CAP command %#x too short (%d bytes)\n", __func__,
 				code, length);
