@@ -665,6 +665,7 @@ def check_p6_boots(commit: str) -> None:
     check_p6_x1d(commit, stage)
     check_p6_x1e(commit, stage)
     check_p6_x1f(commit, stage)
+    check_p6_x1g(commit, stage)
 
 
 P6_X1D = ["intel_ring false", "intel_fence false", "intel_kernel false",
@@ -838,6 +839,80 @@ def check_p6_x1f(commit: str, stage: Path) -> None:
         if on and (len(unblocked) != 1 or any(d not in unblocked[0] for d in on)):
             die(f"p6 {cur} freeze: unblocked {unblocked}, want {on}")
     print("p6 x1f starts ok")
+
+
+def check_p6_x1g(commit: str, stage: Path) -> None:
+    """#5614 round 6, debug kernel: "plant-m10-stick.sh p6x1g" plants x1g1
+    (every Intel GPU switch on). A frozen x1g1 goes on with x1g2
+    (disable_smp true; the Wi-Fi, Bluetooth and Intel speed drivers
+    blocked in one call), a frozen x1g2 ends the stick with disable_smp out
+    and every driver on again. r5-machine-file is a stub."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    if "p6x1g)" not in plant or "gpu_p6_boot\\ x1g1" not in plant:
+        die("plant-m10-stick.sh has no p6x1g stick starting at x1g1")
+    k = "$T/us/kernel/drivers/kernel"
+    i = "$T/us/kernel/drivers/intel_extreme"
+    a = "$T/addons"
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-p6-x1g", "rm -rf $T",
+              "mkdir -p $T/home/p6 $T/us/kernel/drivers $T/bin "
+              f"{a}/drivers/bin {a}/power/cpufreq",
+              f"touch {a}/drivers/bin/iaxwifi200 {a}/drivers/bin/h2generic "
+              f"{a}/drivers/bin/bluetooth_hid {a}/power/cpufreq/intel_pstates",
+              "printf '#!/bin/sh\\necho \"MF $*\" >> %s/mf.log\\n"
+              "[ \"$1\" = --block ] && echo BlockedEntries > %s/packages\\nexit 0\\n'"
+              " $T $T > $T/bin/r5-machine-file", "chmod +x $T/bin/r5-machine-file",
+              "export PATH=$T/bin:$PATH",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_P6_MACHINE=x1",
+              f"export R5_KERNEL_ADDONS={a} R5_PACKAGES_SETTINGS=$T/packages",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              f"printf 'syslog_time_stamps true\\n' > {k}"]
+    for cur in ("x1g1", "x1g2"):
+        script += [f"printf 'gpu_p6_boot {cur}\\n' > {i}",
+                   f"printf '{cur}\\n' > $T/home/p6/next",
+                   f"mkdir -p $T/home/p6/{cur}", f": > $T/home/p6/{cur}/scenario.txt",
+                   ": > $T/mf.log",
+                   f'sh "$D/boot-next" || echo "{cur} boot-next failed"',
+                   f'echo "== {cur} kernel"', f"cat {k}",
+                   f'echo "== {cur} intel"', f"cat {i} 2>/dev/null || echo '(none)'",
+                   f'echo "== {cur} mf"', "cat $T/mf.log"]
+    run = stage / "run-x1g.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+    if "failed" in out:
+        die(f"p6 x1g: boot-next failed: {out}")
+    radios = ["/drivers/bin/iaxwifi200", "/drivers/bin/h2generic",
+              "/drivers/bin/bluetooth_hid"]
+    speed = ["/power/cpufreq/intel_pstates"]
+    want = {"x1g1": ("gpu_p6_boot x1g2", radios + speed, [],
+                     ["syslog_time_stamps true", "disable_smp true"]),
+            "x1g2": (None, [], radios + speed, ["syslog_time_stamps true"])}
+    for cur, (intel, off, on, kern) in want.items():
+        part = out.split(f"== {cur} kernel", 1)[1]
+        kpart, rest = part.split(f"== {cur} intel", 1)
+        ipart, mpart = rest.split(f"== {cur} mf", 1)
+        mpart = mpart.split("== ", 1)[0]
+        klines = [l for l in kpart.strip().splitlines() if l]
+        ilines = [l for l in ipart.strip().splitlines() if l]
+        if klines != kern:
+            die(f"p6 {cur} freeze: kernel settings {klines}, want {kern}")
+        if intel is None:
+            if ilines != ["(none)"]:
+                die(f"p6 x1g2 freeze: intel_extreme stays: {ilines}")
+        elif intel not in ilines or "intel_ring true" not in ilines:
+            die(f"p6 {cur} freeze: intel_extreme {ilines}, want every switch on and '{intel}'")
+        blocked = [l for l in mpart.splitlines() if l.startswith("MF --block ")]
+        unblocked = [l for l in mpart.splitlines() if l.startswith("MF --unblock ")]
+        if off and (len(blocked) != 1 or any(d not in blocked[0] for d in off)
+                    or any(d in blocked[0] for d in on)):
+            die(f"p6 {cur} freeze: blocked {blocked}, want {off}")
+        if not off and blocked:
+            die(f"p6 {cur} freeze: blocked {blocked}, want none")
+        if not on and unblocked:
+            die(f"p6 {cur} freeze: unblocked {unblocked}, want none")
+        if on and (len(unblocked) != 1 or any(d not in unblocked[0] for d in on)):
+            die(f"p6 {cur} freeze: unblocked {unblocked}, want {on}")
+    print("p6 x1g starts ok")
 
 
 def check_r3_boots(commit: str) -> None:
