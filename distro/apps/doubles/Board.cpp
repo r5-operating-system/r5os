@@ -133,7 +133,7 @@ Board::Move(Direction direction, MoveResult* result)
 	State before;
 	_Save(before);
 
-	MoveResult local;
+	MoveResult local = MoveResult();
 	MoveResult& out = result != NULL ? *result : local;
 	memset(&out, 0, sizeof(out));
 
