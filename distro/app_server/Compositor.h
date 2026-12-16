@@ -46,6 +46,7 @@ class Window;
 class WindowBuffer;
 class WindowHWInterface;
 struct CompositorVulkan;
+struct compositor_scan_extra;
 
 
 class Compositor {
@@ -329,8 +330,17 @@ private:
 			bool				_EnsureScratch();
 			void				_RecordBlur(Layer* layer, uint64 frame,
 									uint32 frameStride);
+	// GPU perf round 1, A4 (gpu_glass_images)
+			bool				_EnsureLevelImages();
+			void				_RecordBlurBatched(Layer* layer,
+									uint64 frame, uint32 frameStride);
+			WindowBuffer*		_AllocateDeviceBuffer(uint32 pixels);
 			void				_RecordShadow(Layer* layer,
 									const BRegion& damage, uint64 frame,
+									uint32 frameStride);
+	// GPU perf round 1, A7 (gpu_shadow_analytic)
+			void				_RecordShadowAnalytic(Layer* layer,
+									const BRegion& part, uint64 frame,
 									uint32 frameStride);
 			void				_RecordGlass(Layer* layer,
 									const BRegion& damage, uint64 frame,
@@ -405,6 +415,29 @@ private:
 			void				_RetireLoop();
 			void				_ScanoutFree(CompositorVulkan* vk);
 			bool				_ScanoutPrepare(RenderingBuffer* back);
+			// GPU performance round 1, A2 and A3 (CompositorScanout.cpp)
+			compositor_scan_extra* _ScanExtra();
+			void				_ScanExtraFree(CompositorVulkan* vk);
+			void				_ScanExtraForget(const char* why);
+			bool				_FlipFreeParked(bigtime_t wait);
+			void				_FlipCpuOff();
+			bool				_FlipActive() const;
+			void				_FlipStart(CompositorVulkan* vk,
+									RenderingBuffer* back);
+			void				_FlipWaitShown(CompositorVulkan* vk);
+			int32				_FlipTarget(CompositorVulkan* vk,
+									BRegion& copy, const char* stopWhy);
+			void*				_FlipBuffer(CompositorVulkan* vk,
+									int32 target) const;
+			void				_FlipAfterFence();
+			void				_FlipDropQueued();
+			void				_FlipFree(CompositorVulkan* vk,
+									const char* why);
+			bool				_MultiScanActive() const;
+			bool				_MultiScanPrepare(RenderingBuffer* back);
+			void				_MultiScanFree(CompositorVulkan* vk);
+			void				_MultiScanRecord(CompositorVulkan* vk,
+									const BRegion& copy);
 			// ownFailure: this desktop alone failed (its move onto a new
 			// shared device), never the device shared by the others
 			void				_TurnOff(const char* reason,
@@ -460,6 +493,9 @@ private:
 			// M11 step 3b, decision 4: gpu_compositor_scanout.
 			bool				fWantScanout;
 			bool				fScanoutLogged;
+			// GPU performance round 1, A2 and A3: gpu_page_flip and
+			// gpu_multi_scanout (CompositorScanout.h); NULL until used
+			compositor_scan_extra* fScanExtra;
 			// This frame's front was written by the Vulkan copy.
 			bool				fFrontByVulkan;
 			int32				fAsyncInFlight;

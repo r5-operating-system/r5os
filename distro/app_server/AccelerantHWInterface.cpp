@@ -746,8 +746,11 @@ AccelerantHWInterface::SetMode(const display_mode& mode)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		// The GPU back buffer has the front buffer's size; a desktop of more
-		// than one screen gets memory.
-		RenderingBuffer* gpuBack = R5CountOutputs() > 0 ? NULL
+		// than one screen gets memory, or with gpu_multi_scanout (GPU
+		// performance round 1, A3) a GPU buffer of its own pitch.
+		RenderingBuffer* gpuBack = R5CountOutputs() > 0
+			? (GPUCopy::MultiScanoutWanted() ? GPUCopy::BackBuffer(
+				r5BackWidth, r5BackHeight, r5BackWidth * 4) : NULL)
 			: GPUCopy::BackBuffer(fFrontBuffer->Width(),
 				fFrontBuffer->Height(), fFrontBuffer->BytesPerRow());
 		if (gpuBack != NULL)
@@ -1612,6 +1615,11 @@ AccelerantHWInterface::_CopyBackToFront(/*const*/ BRegion& region)
 	// on the front already; HWInterface::Invalidate draws the cursor.
 	// Step 4: more than one screen; HWInterface splits the copy per screen.
 	if (R5CountOutputs() > 0) {
+		// GPU performance round 1, A3: the compositor's Vulkan copy put
+		// this frame on every screen (gpu_multi_scanout); the cursor is
+		// drawn by HWInterface::CopyBackToFront() after this.
+		if (GPUCopy::FrontCurrent())
+			return;
 		_DrainCompose();
 		HWInterface::_CopyBackToFront(region);
 		return;
@@ -1682,7 +1690,10 @@ AccelerantHWInterface::R5SetOutputs(const r5_output* outputs, int32 count,
 				|| fBackBuffer->Height() != height)) {
 			_DrainCompose();
 			fBackBuffer.Unset();
-			RenderingBuffer* gpuBack = count > 0 ? NULL
+			// A3: gpu_multi_scanout gives the desktop a GPU buffer too.
+			RenderingBuffer* gpuBack = count > 0
+				? (GPUCopy::MultiScanoutWanted()
+					? GPUCopy::BackBuffer(width, height, width * 4) : NULL)
 				: GPUCopy::BackBuffer(width, height,
 					fFrontBuffer->BytesPerRow());
 			if (gpuBack != NULL)

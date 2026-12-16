@@ -123,6 +123,13 @@ public:
 	// back (an off-screen window): the image goes too, so its memory is
 	// freed; the next SetSurface() makes a new one.
 			void				ReleaseSurface();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A11: under the lock, at the start of a draw: a
+	// spare image not used for a second goes (gpu_draw_spare_image)
+			void				DropStaleSpare();
+	// SPDX-SnippetEnd
 
 	// M13 step 2: a window's target draws into an image of its own that
 	// the compositor samples (SkiaGpu::NewImage()); the others into one
@@ -328,6 +335,16 @@ protected:
 			// 7 Dec 2026 (Skia CPU)
 			bool				fRaster;
 			const uint8*		fRasterBits;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A11: the window's last VkImage (its owner) and
+	// the surface that wraps it, kept after a moved origin
+			BReference<SkiaImage> fSpare;
+			sk_sp<SkSurface>	fSpareSurface;
+			bigtime_t			fSpareUsed = 0;
+			void				_DropSpare();
+	// SPDX-SnippetEnd
 
 			bool				_SetRasterSurface(int32 width, int32 height,
 									int32 left, int32 top,
