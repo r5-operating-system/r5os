@@ -206,7 +206,10 @@ struct ServoTab {
 		visible(false),
 		framePending(0),
 		parent(NULL),
-		adopted(true)
+		adopted(true),
+		scrollPending(0),
+		scrollX(0),
+		scrollY(0)
 	{
 	}
 
@@ -232,6 +235,11 @@ struct ServoTab {
 	// the tab that opened it. Destroyed with that tab if never adopted.
 	ServoTab*	parent;
 	bool		adopted;
+	// A scroll bar drag: one r5_servo_scroll_to() call waits at a time, and
+	// it takes the newest place (scrollX, scrollY under lock) when it runs.
+	int32		scrollPending;
+	int32		scrollX;
+	int32		scrollY;
 };
 
 
@@ -296,6 +304,9 @@ enum {
 // Messages from the engine thread to a view.
 static const uint32 kViewEvent = 'svEv';
 static const uint32 kViewFrame = 'svFr';
+// The largest scroll position or page size, in CSS pixels, taken from
+// R5_EV_SCROLL: far beyond any real page, and safe to round to int32.
+static const float kMaxScrollPixels = 1e8f;
 
 static const bigtime_t kFrameTime = 16000;
 static const bigtime_t kTickTime = 250000;
@@ -618,11 +629,18 @@ private:
 					sApi.set_scale(engine, message->GetFloat("value", 1.0f));
 				break;
 			case kOpScrollTo:
-				if (sApi.scroll_to != NULL) {
-					sApi.scroll_to(engine, message->GetInt32("width", 0),
-						message->GetInt32("height", 0));
-				}
+			{
+				// The newest place the bar was moved to; a later move sends
+				// a new call only after this one.
+				tab->lock.Lock();
+				int32 x = tab->scrollX;
+				int32 y = tab->scrollY;
+				atomic_set(&tab->scrollPending, 0);
+				tab->lock.Unlock();
+				if (sApi.scroll_to != NULL)
+					sApi.scroll_to(engine, x, y);
 				break;
+			}
 			case kOpScreen:
 			{
 				if (sApi.set_screen == NULL)
@@ -1575,6 +1593,7 @@ void
 BServoContentView::Show()
 {
 	BWebContentView::Show();
+	_EndScrollBarDrag();
 	// Shown only when no parent is hidden either. The window itself does
 	// not count: a tab shown before its window appears is the visible one.
 	if (!hidden_in_window(this))
@@ -1588,7 +1607,17 @@ void
 BServoContentView::Hide()
 {
 	BWebContentView::Hide();
+	_EndScrollBarDrag();
 	_Call(kOpVisible, NULL, 0, false);
+}
+
+
+void
+BServoContentView::WindowActivated(bool active)
+{
+	BWebContentView::WindowActivated(active);
+	if (!active)
+		_EndScrollBarDrag();
 }
 
 
@@ -1756,14 +1785,30 @@ BServoContentView::_OnScroll(const char* text)
 	float viewHeight = 0;
 	if (text == NULL || sscanf(text, "%f %f %f %f %f %f", &x, &y, &width,
 			&height, &viewWidth, &viewHeight) != 6
+		|| !isfinite(x) || !isfinite(y) || !isfinite(width)
+		|| !isfinite(height) || !isfinite(viewWidth) || !isfinite(viewHeight)
 		|| viewWidth < 1 || viewHeight < 1) {
+		// Nothing to scroll, or a page's own script answered nonsense
+		// ("NaN", "Infinity").
 		x = y = 0;
 		width = viewWidth = 1;
 		height = viewHeight = 1;
 	}
+	// Every value stays well inside int32, for _ScrollBarMoved().
+	x = std::max(0.0f, std::min(x, kMaxScrollPixels));
+	y = std::max(0.0f, std::min(y, kMaxScrollPixels));
+	width = std::max(0.0f, std::min(width, kMaxScrollPixels));
+	height = std::max(0.0f, std::min(height, kMaxScrollPixels));
+	viewWidth = std::min(viewWidth, kMaxScrollPixels);
+	viewHeight = std::min(viewHeight, kMaxScrollPixels);
 	// An arrow key moves about three lines; a click beside the knob a page
-	// less one such line, as Page Down does.
+	// less one such line, as Page Down does. The line is in view pixels,
+	// the bars in CSS pixels: the page's innerWidth against the view's
+	// width gives the ratio (zoom and scale included).
 	float line = ceilf(be_plain_font->Size() * 4.0f);
+	float viewPixels = Bounds().Width() + 1;
+	if (viewWidth > 1 && viewPixels >= 1)
+		line = std::max(1.0f, roundf(line * viewWidth / viewPixels));
 	struct {
 		PageOverlayBar*	bar;
 		float			value;
@@ -1798,8 +1843,25 @@ BServoContentView::_ScrollBarMoved()
 {
 	if (fTab == NULL)
 		return;
-	_Call(kOpScrollTo, NULL, 0, false, (int32)roundf(fHScroll->Value()),
-		(int32)roundf(fVScroll->Value()));
+	// The values are within the range _OnScroll() set, which is clamped
+	// to kMaxScrollPixels. While a call waits, only the place is updated.
+	fTab->lock.Lock();
+	fTab->scrollX = (int32)roundf(fHScroll->Value());
+	fTab->scrollY = (int32)roundf(fVScroll->Value());
+	bool send = atomic_get_and_set(&fTab->scrollPending, 1) == 0;
+	fTab->lock.Unlock();
+	if (send)
+		_Call(kOpScrollTo);
+}
+
+
+// A drag of a scroll bar ends when the page goes away or the view is no
+// longer the one the person points at.
+void
+BServoContentView::_EndScrollBarDrag()
+{
+	fVScroll->CancelTracking();
+	fHScroll->CancelTracking();
 }
 
 
@@ -1967,6 +2029,7 @@ BServoContentView::_OnEvent(BMessage* event)
 		case R5_EV_LOAD_STARTED:
 		{
 			fLoading = true;
+			_EndScrollBarDrag();
 			// A new page starts with an empty console.
 			fConsole.MakeEmpty();
 			fConsoleCount = 0;

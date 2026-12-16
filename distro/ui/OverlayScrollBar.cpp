@@ -156,6 +156,9 @@ BOverlayScrollBar::SetRange(float min, float max)
 		fValue = fMin;
 	if (fValue > fMax)
 		fValue = fMax;
+	// Nothing left to scroll: a drag cannot go on.
+	if (fMax <= fMin)
+		CancelTracking();
 	_Invalidate();
 }
 
@@ -255,6 +258,19 @@ BOverlayScrollBar::IsTracking() const
 }
 
 
+void
+BOverlayScrollBar::CancelTracking()
+{
+	if (!fTracking && !fHover)
+		return;
+	fTracking = false;
+	fHover = false;
+	fLastActivity = system_time();
+	_Invalidate();
+	_Schedule();
+}
+
+
 BRect
 BOverlayScrollBar::Frame() const
 {
@@ -346,9 +362,9 @@ BOverlayScrollBar::MouseDown(BPoint where)
 	} else if ((modifiers() & B_SHIFT_KEY) != 0) {
 		// Shift and a click: the knob's middle jumps to the pointer.
 		BRect frame = Frame();
-		float length = end - start;
+		float length = end - start + 1;
 		float trackStart = vertical ? frame.top : frame.left;
-		float trackLength = (vertical ? frame.Height() : frame.Width())
+		float trackLength = (vertical ? frame.Height() : frame.Width()) + 1
 			- length;
 		float position = at - length / 2 - trackStart;
 		_SetValueFromPerson(trackLength > 0
@@ -374,9 +390,9 @@ BOverlayScrollBar::MouseMoved(BPoint where, uint32 transit)
 		BRect frame = Frame();
 		BRect knob = _KnobFrame(true);
 		bool vertical = fOrientation == B_VERTICAL;
-		float length = vertical ? knob.Height() : knob.Width();
+		float length = (vertical ? knob.Height() : knob.Width()) + 1;
 		float trackStart = vertical ? frame.top : frame.left;
-		float trackLength = (vertical ? frame.Height() : frame.Width())
+		float trackLength = (vertical ? frame.Height() : frame.Width()) + 1
 			- length;
 		float position = (vertical ? where.y : where.x) - fGrabOffset
 			- trackStart;
@@ -469,7 +485,7 @@ BOverlayScrollBar::_KnobFrame(bool wide) const
 	float width = roundf((wide ? kWideWidth : kThinWidth) * s);
 	float gap = roundf(kEdgeGap * s);
 	bool vertical = fOrientation == B_VERTICAL;
-	float trackLength = vertical ? frame.Height() : frame.Width();
+	float trackLength = (vertical ? frame.Height() : frame.Width()) + 1;
 	float length = std::max(roundf(kMinKnobLength * s),
 		roundf(trackLength * fProportion));
 	if (length > trackLength)

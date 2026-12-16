@@ -83,6 +83,10 @@ public:
 			void				Flash();
 			bool				IsShown() const;
 			bool				IsTracking() const;
+			// Ends a drag and forgets the pointer (the target was hidden,
+			// its window deactivated, or its content replaced); the bar then
+			// fades as after a scroll. No ValueChanged().
+			void				CancelTracking();
 
 			// The area the bar may draw in, at the target's edge, in the
 			// target's coordinates. Pointing there makes the bar wide.

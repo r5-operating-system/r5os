@@ -64,6 +64,7 @@ public:
 	virtual	void				AttachedToWindow();
 	virtual	void				Show();
 	virtual	void				Hide();
+	virtual	void				WindowActivated(bool active);
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				FrameResized(float width, float height);
 	virtual	void				MakeFocus(bool focused);
@@ -112,6 +113,7 @@ private:
 			void				_Input(const BMessage* event, BPoint where);
 			void				_OnScroll(const char* text);
 			void				_ScrollBarMoved();
+			void				_EndScrollBarDrag();
 			void				_OnEvent(BMessage* event);
 			void				_AskControl(int32 kind, const char* text,
 									BPoint where, int64 control);
