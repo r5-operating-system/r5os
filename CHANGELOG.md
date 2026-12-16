@@ -9,6 +9,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-16 - Games: Sudoku's number bar is no longer cut off at its ends
+
+- **Problem:** the owner saw the first and last tile of Sudoku's number bar cut off on the left and right (QEMU screenshot of #5604 shows it too). The board fills the view's width (`HeightForWidth()`), and the bar was exactly as wide as the board, so the tiles' shadow (blur 2), round corners and the picked digit's ring (1 px out, 2 wide) fell outside the view.
+- **What changed:** `Layout::Bar()` keeps 3 px (`kBarSideRoom`) at both ends; `DigitTile()` divides the bar's own width. The board and the vertical room (`kSketchBarMargin`) stay as they were.
+- **Tested:** `scripts/test-sudoku-play.sh` (host, AddressSanitizer): ok, with a new check that the bar keeps 3 px from the board's edges. Not built or run in QEMU yet; the lead builds it with the next image.
 ## 2026-12-16 - Memory: find the pairs on glass
 
 - **Problem:** Haiku's Pairs sat in Demos with its own old window. `docs/design/PAIRS.md` (owner-approved, 16 Dec 2026) asks for it as **Memory**, in the look of Doubles, in Games ([#5606](https://github.com/r5-operating-system/r5os/issues/5606)).
