@@ -857,8 +857,11 @@ l2cap_handle_signaling_command(HciConnection* connection, net_buffer* buffer)
 
 		// Every signal of a BR/EDR link, a few per channel: whether the
 		// device answered a request at all, and with which identifier
-		// (#5550). Not on LE, where credits come often.
-		if (!le) {
+		// (#5550). Not on LE, where credits come often. At most 256 lines
+		// per boot, so a device that floods Echo or Information Requests
+		// cannot flood the kernel log.
+		static int32 sSignalLines = 0;
+		if (!le && atomic_add(&sSignalLines, 1) < 256) {
 			dprintf("l2cap: link %#x signal code %#x ident %u length %u%s\n",
 				connection->handle, code, ident, length,
 				l2cap_parse_is_response(code) && endpoint == NULL
