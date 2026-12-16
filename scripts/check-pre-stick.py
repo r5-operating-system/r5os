@@ -491,12 +491,15 @@ P6_X1 = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render
 P6_ON = ["gpu_debug true", "gpu_rect_compose true", "gpu_lean_barriers true",
          "gpu_draw_two_runs true", "gpu_share_wait_us 1000", "gpu_shadow_analytic true",
          "gpu_glass_images true", "gpu_draw_spare_image true"]
-P6_PLANT = {"hp": ["gpu_p6_boot 1"],
+P6_PLANT = {"hp": ["gpu_debug true", "gpu_p6_boot 1"],
             "x1": P6_X1 + ["gpu_lock_split false", "gpu_sync_wake_exact false",
                            "gpu_p6_boot x1a"]}
 P6_STARTS = {
     "hp": [P6_ON + ["gpu_page_flip true", "gpu_multi_scanout false", "gpu_p6_boot 2"],
-           P6_ON + ["gpu_page_flip false", "gpu_multi_scanout true", "gpu_p6_boot 3"],
+           P6_ON + ["gpu_page_flip false", "gpu_multi_scanout true",
+                    "gpu_retire_priority false", "gfx9_lean_submit false",
+                    "gpu_p6_boot 3"],
+           ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "gpu_p6_boot r3"],
            None],
     "x1": [P6_X1 + ["gpu_lock_split true", "gpu_sync_wake_exact true",
                     "gpu_retire_priority 20", "gpu_app_server true",
@@ -512,7 +515,7 @@ def check_p6_boots(commit: str) -> None:
     data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
     (stage / "boot-next").write_bytes(data)
     plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
-    if "gpu_p6_boot 1" not in plant or "gpu_p6_boot\\ x1a" not in plant \
+    if "gpu_debug true\\ngpu_p6_boot 1" not in plant or "gpu_p6_boot\\ x1a" not in plant \
             or '"$STAGE/intel_extreme"' not in plant:
         die("plant-m10-stick.sh p6 does not plant the starts 1 and x1a "
             "(radeon_hd and intel_extreme)")

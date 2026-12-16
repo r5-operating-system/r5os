@@ -194,21 +194,56 @@ checks() {
 			|| bad "no 'gpu compositor on' line"
 		;;
 	esac
-	# #5580: round 1's kernel speed-ups are on by default on the HP
+	# #5580: round 1's kernel speed-ups are on by default on the HP. D
+	# (start 1): every one of them; O (start 3): retire priority and lean
+	# submit turned off, the others still on.
+	ere() {
+		if grep -Eq -- "$1" "$log"; then
+			ok "#5580: $1"
+		else
+			badhw "#5580: no '$1'"
+		fi
+	}
 	case $boot in
-	1|2|3)
-		has 'radeon_hd: perf round 1 vram mtype nc, vm flush on change' \
-			&& ok "#5580: perf round 1 vram mtype nc, vm flush on change" \
-			|| badhw "#5580: no 'radeon_hd: perf round 1 vram mtype nc, vm flush on change'"
-		has 'radeon_hd: k1 vram pte [0-9a-f]* mtype 0' \
-			&& ok "#5580: k1 vram pte mtype 0" \
-			|| badhw "#5580: no 'radeon_hd: k1 vram pte ... mtype 0'"
+	1|3)
+		ere 'radeon_hd: perf round 1 vram mtype nc, vm flush on change'
+		ere 'radeon_hd: k1 vram pte [0-9a-f]+ mtype'
+		ere 'radeon_hd: 10 s gpu lock .* split 1$'
+		ere 'radeon_hd: 10 s syncwait wakes .* exact 1$'
 		;;
 	esac
-	# Godot G5 (start 1 and the X1): the numbers, beside stick 1's start B
+	case $boot in
+	1)
+		ere 'radeon_hd: 10 s user jobs .* lean 1 on_change 1$'
+		ere 'radeon_hd: 10 s retire wakes .* priority 20$'
+		;;
+	3)
+		ere 'radeon_hd: 10 s user jobs .* lean 0 on_change 1$'
+		ere 'radeon_hd: 10 s retire wakes .* priority 10$'
+		;;
+	esac
+	# Godot G5 (start 1 and the X1): the 640x360 numbers; on the HP's
+	# start 1 against #5580's floor (stick 1's start B: 1558 and 1898 fps)
 	if [ -f "$dir/g5.txt" ]; then
-		grep -a '^| ' "$dir/g5.txt" | sed 's/^/INFO G5 /'
-		echo "INFO G5 on the HP, stick 1 start B: 1558 and 1898 fps"
+		grep -a 'godot-g5: table | ' "$dir/g5.txt" | sed 's/^/INFO /'
+		for r in forward_plus:1400 mobile:1700; do
+			name=${r%%:*}
+			floor=${r#*:}
+			fps=$(grep -a "godot-g5: table | $name | vulkan | 640x360 |" \
+				"$dir/g5.txt" | head -n 1 | awk -F'|' '{ gsub(/ /, "", $7); print $7 }')
+			fps=${fps%%.*}
+			if [ "$boot" != 1 ]; then
+				continue
+			elif [ -z "$fps" ]; then
+				bad "G5 $name 640x360: no number"
+			elif [ "$fps" -ge "$floor" ]; then
+				ok "G5 $name 640x360 $fps fps (at least $floor)"
+			else
+				bad "G5 $name 640x360 $fps fps (want at least $floor)"
+			fi
+		done
+	elif [ "$boot" = 1 ]; then
+		bad "G5: no g5.txt (is ~/godot/g5/run-g5.sh on the stick?)"
 	fi
 	# #5594: the I2C engine and the touch devices (TOUCHPAD-BOOT-NEXT.md)
 	touchline() {
@@ -304,13 +339,20 @@ hand() {
 	log=$dir/syslog-hand.txt
 	{
 		fail=0
-		if grep -q 'link key request (paired before)' "$log"; then
-			echo "PASS bluetooth: link key request (paired before)"
-		else
-			echo "FAIL bluetooth: no 'link key request (paired before)' (the DualSense did not come back)"
-			fail=1
-		fi
-		grep 'link key request\|connection request from\|scan enable\|link down\|connection up' \
+		# #5550: the game controller (classic) and a BLE mouse come back
+		for l in 'class of device 0x080000 (chassis 0x1f' \
+				'le background scan on (a paired device is away)' \
+				'le a paired device advertises' \
+				'le connect started (a paired device)' \
+				'le link up'; do
+			if grep -aqF -- "$l" "$log"; then
+				echo "PASS bluetooth: $l"
+			else
+				echo "FAIL bluetooth: no '$l'"
+				fail=1
+			fi
+		done
+		grep -a 'link key request\|connection request from\|scan enable\|link down\|connection up\|le link' \
 			"$log" | tail -n 20 | sed 's/^/INFO /'
 		[ "$fail" = 0 ] && echo "p6 start 1 by hand: PASS" \
 			|| echo "p6 start 1 by hand: FAIL"
@@ -455,6 +497,12 @@ motion resizeleft resizeleft
 kill "$term" 2> /dev/null
 hey Tracker quit Window apps > /dev/null 2>&1
 
+# #5580 (starts 1 and 3): VulkanTeapot for 30 s, so the kernel's 10 s
+# lines count real GPU jobs
+if [ "${P6_TEAPOT:-0}" = 1 ]; then
+	say "VulkanTeapot, 30 s"
+	timeout 60 VulkanTeapot --window --seconds 30 > "$dir/vulkanteapot.txt" 2>&1
+fi
 if [ "${P6_EXTRA:-0}" = 1 ]; then
 	g5=$home/godot/g5/run-g5.sh
 	if [ -f "$g5" ]; then

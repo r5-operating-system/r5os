@@ -31,7 +31,7 @@ WINROOT=$(wslpath -w "$ROOT")
 case ${1:-} in
 perf1) printf 'gpu_debug true\nr5_perf1_boot A\n' > "$STAGE/radeon_hd" ;;
 p6)
-	printf 'gpu_p6_boot 1\n' > "$STAGE/radeon_hd"
+	printf 'gpu_debug true\ngpu_p6_boot 1\n' > "$STAGE/radeon_hd"
 	printf '%s\n' intel_ring\ true intel_fence\ true intel_kernel\ true \
 		gpu_render\ true gpu_selftest\ true gpu_present\ true gpu_opengl\ true \
 		intel_power\ true \

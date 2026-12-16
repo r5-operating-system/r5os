@@ -88,7 +88,15 @@ fi
 # M11 next: its boot 4 also has gpu_hang_test 1.
 stick=m10
 m12note=$home/m12/next
-if [ -f "$intelfile" ] && grep -Eq '^gpu_p6_boot[[:space:]]+x1[ab]' "$intelfile"; then
+# GPU performance round 1, stick 2 (boot-next p6): the stick carries the
+# X1's file on the HP too, so the X1's starts count only on Intel graphics
+p6x1=0
+if [ "${R5_P6_MACHINE:-}" = x1 ] || { [ -z "${R5_P6_MACHINE:-}" ] \
+		&& ls /dev/graphics 2> /dev/null | grep -q intel_extreme; }; then
+	p6x1=1
+fi
+if [ "$p6x1" = 1 ] && [ -f "$intelfile" ] \
+		&& grep -Eq '^gpu_p6_boot[[:space:]]+x1[ab]' "$intelfile"; then
 	# GPU performance round 1, stick 2 (boot-next p6): the X1's starts
 	stick=p6x1
 	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\(x1[ab]\).*/\1/p' "$intelfile" \
