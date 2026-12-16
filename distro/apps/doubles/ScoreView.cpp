@@ -8,8 +8,10 @@
 
 #include "ScoreView.h"
 
+#include <Bitmap.h>
 #include <Catalog.h>
 #include <Polygon.h>
+#include <R5Icons.h>
 
 #include <algorithm>
 #include <math.h>
@@ -73,6 +75,29 @@ ScoreView::SetTexts(const char* value, const char* best, const char* label)
 
 
 void
+ScoreView::SetExtra(const char* extra)
+{
+	BString text(extra != NULL ? extra : "");
+	if (fExtra == text)
+		return;
+	fExtra = text;
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+float
+ScoreView::_ExtraWidth(const BFont& best) const
+{
+	// A gap, the card glyph (as tall as the crown), and the number.
+	if (fExtra.IsEmpty())
+		return 0;
+	float side = roundf(best.Size());
+	return roundf(side * 0.5f) + side + best.StringWidth(fExtra.String());
+}
+
+
+void
 ScoreView::AttachedToWindow()
 {
 	BView::AttachedToWindow();
@@ -131,12 +156,29 @@ ScoreView::Draw(BRect updateRect)
 	float bestBaseline = baseline + ceilf(scoreHeight.descent) + 3
 		+ ceilf(bestHeight.ascent);
 	float bestWidth = bestFont.StringWidth(best.String());
-	DrawString(best.String(), BPoint(bounds.right - bestWidth, bestBaseline));
-
-	// The gold crown before it, as tall as the digits.
+	float extraWidth = _ExtraWidth(bestFont);
+	DrawString(best.String(), BPoint(bounds.right - extraWidth - bestWidth,
+		bestBaseline));
+	// The crown and the card glyph stand in the same square, as tall as
+	// the digits.
 	float side = roundf(bestFont.Size());
-	float right = bounds.right - bestWidth - 4;
 	float top = bestBaseline - bestHeight.ascent + 1;
+	if (!fExtra.IsEmpty()) {
+		// Patience's moves: R5's card glyph, then the number, as soft as
+		// the best time (docs/design/PATIENCE.md, choice 5).
+		float textWidth = bestFont.StringWidth(fExtra.String());
+		BBitmap* card = r5_glyph_bitmap(R5_GLYPH_CARD, side, soft);
+		if (card != NULL) {
+			DrawBitmap(card, BPoint(roundf(bounds.right - textWidth - side),
+				roundf(top)));
+			delete card;
+		}
+		DrawString(fExtra.String(), BPoint(bounds.right - textWidth,
+			bestBaseline));
+	}
+
+	// The gold crown before the best.
+	float right = bounds.right - extraWidth - bestWidth - 4;
 	float s = side / 24;
 	BPoint crown[] = {
 		BPoint(right - side + 3 * s, top + 18 * s),
@@ -192,7 +234,7 @@ ScoreView::PreferredSize()
 	float width = std::max(
 		scoreFont.StringWidth(fValue.String()),
 		bestFont.StringWidth(fBestText.String()) + bestFont.Size()
-			+ 4);
+			+ 4 + _ExtraWidth(bestFont));
 	float height = ceilf(scoreHeight.ascent) + ceilf(scoreHeight.descent) + 3
 		+ ceilf(bestHeight.ascent) + ceilf(bestHeight.descent);
 	return BSize(ceilf(width), height);

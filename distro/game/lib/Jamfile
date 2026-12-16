@@ -6,7 +6,8 @@
 # BGameController on top of BJoystick. docs/GAME-CONTROLLERS.md and
 # docs/LIBR5.md, "Game Kit". Since 15 Dec 2026 also the pieces a game
 # needs (namespace BGameKit): <HighScoreList.h>, <HighScoreView.h>,
-# <PixelFont.h>, <PartyEffect.h> and <RumblePlayer.h>.
+# <PixelFont.h>, <PartyEffect.h> and <RumblePlayer.h>; <WaveEffect.h> for
+# Patience.
 
 SubDir HAIKU_TOP src preferences r5game ;
 
@@ -29,6 +30,7 @@ SharedLibrary [ MultiArchDefaultGristFiles libr5game.so ] :
 	PartyEffect.cpp
 	PixelFont.cpp
 	RumblePlayer.cpp
+	WaveEffect.cpp
 	: be device libr5icons.so libr5ui.so localestub [ TargetLibstdc++ ]
 	;
 

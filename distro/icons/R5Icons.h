@@ -202,7 +202,10 @@ enum r5_glyph {
 	// pencil on the slant (notes) and a light bulb (a hint; Patience
 	// uses it too).
 	R5_GLYPH_PENCIL = 55,
-	R5_GLYPH_LIGHT_BULB = 56
+	R5_GLYPH_LIGHT_BULB = 56,
+	// An upright playing card with a diamond pip (the moves in Patience,
+	// docs/design/PATIENCE.md).
+	R5_GLYPH_CARD = 57
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

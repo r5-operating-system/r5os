@@ -1017,6 +1017,15 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			break;
 		}
 
+		// Patience (docs/design/PATIENCE.md): the card of the moves.
+		case R5_GLYPH_CARD:
+		{
+			glyph_box(view, space, 6, 3, 18, 21);
+			const float pip[8] = { 12, 8, 15, 12, 12, 16, 9, 12 };
+			glyph_polygon(view, space, pip, 4, true);
+			break;
+		}
+
 		default:
 			break;
 	}
@@ -1073,7 +1082,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_LIGHT_BULB)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_CARD)
 		return NULL;
 
 	int32 width = bounds.IntegerWidth() + 1;

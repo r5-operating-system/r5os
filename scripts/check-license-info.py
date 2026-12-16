@@ -115,6 +115,7 @@ SECTIONS = {
     "TCP and stack fixes from air/OS": ["air/OS", "Haiku"],
     "USB devices from air/OS": ["air/OS", "Haiku"],
     "Game controllers": ["Game controllers", "RenkuOS"],
+    "Patience card faces": ["Patience card faces"],
     "Device Manager": ["Hardware ID lists", "Haiku"],
     "Power service": ["air/OS", "Haiku"],
     "Skia (in app_server)": ["Skia"],

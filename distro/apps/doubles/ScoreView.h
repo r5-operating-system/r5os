@@ -6,7 +6,8 @@
  * score small under it behind a gold crown (docs/design/DOUBLES.md,
  * "Look"). It draws straight on the window's glass. Sudoku shows its
  * clock and best time in it (docs/design/SUDOKU.md, "Time and best
- * times").
+ * times"); Patience its clock, best time and moves (docs/design/
+ * PATIENCE.md, choice 5).
  */
 #ifndef DOUBLES_SCORE_VIEW_H
 #define DOUBLES_SCORE_VIEW_H
@@ -25,6 +26,9 @@ public:
 			// ("4:12"), and what a screen reader says.
 			void				SetTexts(const char* value, const char* best,
 									const char* label);
+			// A number after the best, behind R5_GLYPH_CARD (Patience's
+			// moves); NULL or "" shows none.
+			void				SetExtra(const char* extra);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);
@@ -36,8 +40,10 @@ public:
 
 private:
 			void				_Fonts(BFont& score, BFont& best) const;
+			float				_ExtraWidth(const BFont& best) const;
 			BString				fValue;
 			BString				fBestText;
+			BString				fExtra;
 			BString				fLabel;
 };
 
