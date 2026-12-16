@@ -120,12 +120,14 @@ gpu_cache_log_settings()
 			"gfx9_gds_switch", false, true) ? 1 : 0);
 		sDeferred = get_driver_boolean_parameter(settings,
 			"gfx9_deferred_free", false, true) ? 1 : 0;
-		sVramCached = get_driver_boolean_parameter(settings,
-			"gfx9_vram_cached", false, true) ? 1 : 0;
-		sFlushOnChange = get_driver_boolean_parameter(settings,
-			"gfx9_flush_on_change", false, true) ? 1 : 0;
-		r5_gfx9_set_lean_submit(get_driver_boolean_parameter(settings,
-			"gfx9_lean_submit", false, true) ? 1 : 0);
+		/* GPU performance round 1 (K1, K3, K4): default on for a
+		 * release-supported GPU since stick 1 (15 Dec 2026); "false"
+		 * turns one off. */
+		sVramCached = r5_gpu_switch_named(settings, "gfx9_vram_cached");
+		sFlushOnChange = r5_gpu_switch_named(settings,
+			"gfx9_flush_on_change");
+		r5_gfx9_set_lean_submit(r5_gpu_switch_named(settings,
+			"gfx9_lean_submit"));
 		unload_driver_settings(settings);
 	} else {
 		renderOn = r5_gpu_switch_named(NULL, "gpu_render") != 0;
@@ -135,9 +137,10 @@ gpu_cache_log_settings()
 		r5_gfx9_set_cond_exec(0);
 		r5_gfx9_set_gds_switch(0);
 		sDeferred = 0;
-		sVramCached = 0;
-		sFlushOnChange = 0;
-		r5_gfx9_set_lean_submit(0);
+		sVramCached = r5_gpu_switch_named(NULL, "gfx9_vram_cached");
+		sFlushOnChange = r5_gpu_switch_named(NULL, "gfx9_flush_on_change");
+		r5_gfx9_set_lean_submit(r5_gpu_switch_named(NULL,
+			"gfx9_lean_submit"));
 	}
 	r5_gfx9_set_flush_on_change(sFlushOnChange);
 	r5_gfx9_set_perf_log(debugOn ? 1 : 0);
@@ -1753,20 +1756,18 @@ amd_vram_bytes(void* info, uint64* bytes)
 
 
 /* GPU performance round 1, K13: MC_VM_FB_OFFSET is set by the firmware
- * and not written by this driver, so it is read once instead of once per
- * mapped page. */
-static uint32 sFbOffset = 0;
-
-
+ * and not written by this driver, so it is read once per device instead of
+ * once per mapped page. */
 static int
 amd_vram_phys(void* info, uint64 byteOffset, uint64* phys)
 {
-	if (phys == NULL)
+	radeon_info* device = (radeon_info*)info;
+	if (phys == NULL || device == NULL)
 		return B_BAD_VALUE;
-	uint32 fb = sFbOffset;
+	uint32 fb = device->r5FbOffset;
 	if (fb == 0) {
-		fb = gpu_mmio((radeon_info*)info, kGcSegment, 0x096b) & 0x00ffffffu;
-		sFbOffset = fb;
+		fb = gpu_mmio(device, kGcSegment, 0x096b) & 0x00ffffffu;
+		device->r5FbOffset = fb;
 	}
 	*phys = ((uint64)fb << 24) + byteOffset;
 	return B_OK;

@@ -288,7 +288,53 @@ Compositor::_EnsureShadowMask(Layer* layer)
 	larger window repeats the last column and row before them, which lie
 	inside the old window, away from its edges. Right for a rectangle; for
 	the tab and a small window close enough until the blur is made again.
+	Stick 2 of GPU round 1, X1 (16 Dec 2026): a window resized from the
+	left down to its tab's width and back showed a gray block beside the
+	tab, as wide as the window. Its mask had been blurred while the tab
+	reached the right edge, and the repeated column then carried the
+	tab's shadow over the whole new width. A stretch is made now only
+	when each rectangle keeps its place and the ones that end at the
+	right or bottom edge are the same ones before and after, with the
+	others away from the edge by more than the blur's band; otherwise
+	the mask is blurred again (shadow_stretch_fits()).
 */
+/*!	Whether \a after can be made from the mask of \a before by
+	_StretchShadowMask(): the same rectangles at the same left and top; a
+	rectangle that ends at the right (bottom) edge of its footprint does so
+	in both and moves with it, any other keeps its right (bottom) and lies
+	more than \a band from that edge in both, where the stretch repeats a
+	column (row) or moves the band.
+*/
+static bool
+shadow_stretch_fits(const BRegion& before, const BRegion& after, int32 band)
+{
+	int32 count = before.CountRects();
+	if (count == 0 || count != after.CountRects())
+		return false;
+	clipping_rect oldFrame = before.FrameInt();
+	clipping_rect newFrame = after.FrameInt();
+	int32 rightLimit = min_c(oldFrame.right, newFrame.right) - band;
+	int32 bottomLimit = min_c(oldFrame.bottom, newFrame.bottom) - band;
+	for (int32 i = 0; i < count; i++) {
+		clipping_rect o = before.RectAtInt(i);
+		clipping_rect n = after.RectAtInt(i);
+		if (o.left != n.left || o.top != n.top)
+			return false;
+		bool oldRight = o.right == oldFrame.right;
+		if (oldRight != (n.right == newFrame.right))
+			return false;
+		if (!oldRight && (o.right != n.right || o.right >= rightLimit))
+			return false;
+		bool oldBottom = o.bottom == oldFrame.bottom;
+		if (oldBottom != (n.bottom == newFrame.bottom))
+			return false;
+		if (!oldBottom && (o.bottom != n.bottom || o.bottom >= bottomLimit))
+			return false;
+	}
+	return true;
+}
+
+
 bool
 Compositor::_StretchShadowMask(Layer* layer, const BRegion& local)
 {
@@ -302,6 +348,8 @@ Compositor::_StretchShadowMask(Layer* layer, const BRegion& local)
 	if (frame.left < 0 || frame.top < 0)
 		return false;
 	int32 band = 2 * shadow.reach;
+	if (!shadow_stretch_fits(entry->maskShape, local, band))
+		return false;
 	int32 width = frame.right + 1 + band;
 	int32 height = frame.bottom + 1 + band;
 	int32 oldWidth = entry->maskWidth;

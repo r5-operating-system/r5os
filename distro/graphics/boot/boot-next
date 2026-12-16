@@ -161,9 +161,10 @@ if [ "$1" = cs35l41 ] || { [ -z "$1" ] && [ -f "$ampfile" ] \
 	exit 0
 fi
 
-# GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, #5580,
-# with #5550 and #5594): one stick for the HP (radeon_hd) and the X1
-# (intel_extreme). "plant-m10-stick.sh p6" plants the first start of both
+# GPU performance round 1, stick 3 (#5570, #5573, #5611, #5550, #5584;
+# stick 2 had #5567, #5578, #5580 and #5594 too): one stick for the HP
+# (radeon_hd) and the X1 (intel_extreme). Only what is new and needs the
+# hardware; the touch questions of #5594 passed on stick 2 and are gone. "plant-m10-stick.sh p6" plants the first start of both
 # machines; each machine reads only its own driver's file. On every start
 # the owner signs in, opens Terminal and types only "boot-next": it runs
 # p6-measure for the start that runs now (load, numbers, checks in
@@ -171,29 +172,41 @@ fi
 # itself. "boot-next p6" starts it on a stick that was not planted.
 #   HP 1   every GPU switch at its default, with #5580 round 1's kernel
 #          speed-ups on by default (a cold start), and Godot G5. After
-#          the load, the Bluetooth retest of #5550; then boot-next again.
-#   Every start first asks about the touchpad (and on the HP the
-#   touchscreen) of #5594: cold starts HP 1 and x1a, restarts HP 2, HP 3
-#   and x1b (r3 asks nothing).
-#   HP 2   gpu_debug and every P6 switch, with the page flip (#5573, A2).
+#          the load, the Bluetooth retest of #5550 (pair the controller
+#          once, then off and on; a BLE mouse off and on); then boot-next
+#          again, which asks what came back.
+#   HP 2   gpu_debug and every P6 switch, with the page flip (#5573, A2)
+#          and the hardware pointer (#5611, hardware_cursor; stick 2 had
+#          the flip stop on its first frame for the software cursor). The
+#          owner moves the pointer for about 20 s before the load.
 #   HP 3   as 2, with a scanout per screen (#5573, A3) instead of the page
 #          flip, and #5580's O: gpu_retire_priority false and
 #          gfx9_lean_submit false (A3 uses neither); boot-next asks for the
-#          second screen first.
+#          second screen during the start (stick 2 stopped there: #5570's
+#          fix). The hardware pointer on both screens (#5611): questions
+#          to the owner before the load. Stick 3: without #5580's O (it
+#          passed on stick 2). r3 has no hardware_cursor, so the switch
+#          goes again.
 #   HP r3  #5580's R3, M10 boot 3: gpu_selftest and gpu_hang_test 2, ~/m10/next
 #          3; boot-next runs only check. Then the file goes and boot-next
-#          powers off. HP 1 also checks #5580's defaults (D).
+#          powers off. HP 1 also checks #5580's defaults (D). Stick 3: again,
+#          because #5573 changes the scanout buffer the desktop keeps
+#          through the reset; it also checks that HP 3's restart finished
+#          (the kernel's "r5 previous shutdown" line).
 #   X1 x1a the X1 desktop on ANV, the three core switches of #5578 off;
 #          written by the plant and again by the HP's last boot-next.
 #          boot-next first runs check (the self-test, Intel boot 8's
-#          checks), then p6-measure.
-#   X1 x1p the same as x1a with only intel_power false (#5614), to isolate
-#          the power path (RC6, RPS, park/unpark) if x1a freezes; if x1a
-#          froze before checks.txt, the next boot-next advances here at
-#          once without re-running x1a.
-#   X1 x1b the same with them on, and the compositor's scanout of #5567
-#          (A1, gpu_compositor_scanout). Both also run Godot G5 (the
-#          self-test runs VulkanTeapot and GLTeapot). Then the file goes.
+#          checks), then p6-measure. If x1a freezes before checks.txt is
+#          written, the next boot-next advances straight to x1p.
+#   X1 x1p the same as x1a with intel_power false (#5614 bisection); runs
+#          whether or not x1a froze. After the load, the Bluetooth DualSense
+#          reconnect step of #5550 by hand (built-in radio, or USB dongle if
+#          pairing fails), then boot-next again, which asks what came back.
+#   X1 x1b the same as x1a with the core switches on, and the compositor's
+#          scanout of #5567 (A1, gpu_compositor_scanout). All three X1 starts
+#          also run Godot G5 (the self-test runs VulkanTeapot and GLTeapot).
+#          Then the file goes. Stick 3: #5584's park fix (p6-measure checks
+#          the parks and the kernel context switch on x1a and x1b).
 # Every switch not named keeps its default, so the release-supported GPU
 # keeps its ring, kernel stage, interrupt and GART.
 if [ -n "${R5_P6_MACHINE:-}" ]; then
@@ -220,6 +233,17 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 		cur=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9a-z]*\).*/\1/p' \
 			"$p6file" | head -n 1)
 	fi
+	# #5614: if x1a froze before p6-measure wrote checks.txt (started,
+	# scenario.txt or touch.txt present without checks.txt), advance
+	# straight to x1p instead of re-running x1a.
+	skip_run=0
+	if [ "$cur" = x1a ] && [ ! -f "$home/p6/x1a/checks.txt" ] \
+			&& { [ -f "$home/p6/x1a/started" ] \
+				|| [ -f "$home/p6/x1a/scenario.txt" ] \
+				|| [ -f "$home/p6/x1a/touch.txt" ]; }; then
+		echo "boot-next: start x1a did not finish (no checks.txt): advancing to x1p"
+		skip_run=1
+	fi
 	# A start that boot-next did not write (planted, or "boot-next p6")
 	# begins clean: what an earlier run left of it would skip its load.
 	# Only this machine's starts go; the other machine's stay for
@@ -229,22 +253,45 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1b"
 		else
 			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" \
-				"$home/p6/r3-check.txt"
+				"$home/p6/r3-check.txt" "$home/p6/r3-restart.txt"
 		fi
-	elif [ -n "$cur" ] && [ "$(cat "$home/p6/next" 2> /dev/null)" != "$cur" ]
-	then
+	elif [ "$skip_run" = 0 ] && [ -n "$cur" ] \
+			&& [ "$(cat "$home/p6/next" 2> /dev/null)" != "$cur" ]; then
 		rm -rf "$home/p6/$cur"
 		echo "$cur" > "$home/p6/next"
 	fi
 	# This start's own work, before the next one is written.
-	if [ -n "$cur" ] && [ "$live" = 1 ]; then
+	if [ -n "$cur" ] && [ "$live" = 1 ] && [ "$skip_run" = 0 ]; then
 		if [ "$cur" = 1 ] && [ -f "$home/p6/1/hand-asked" ]; then
+			# #5550: what the owner saw (p6-measure hand judges it)
+			printf 'Did the controller come back in Game controllers without pairing? (y/n) '
+			read ans
+			echo "controller $ans" > "$home/p6/1/bt.txt"
+			printf 'Did the BLE mouse come back by itself? (y/n, or - if there is none) '
+			read ans
+			echo "mouse $ans" >> "$home/p6/1/bt.txt"
 			p6-measure hand "$home/p6/1"
+		elif [ "$cur" = x1p ] && [ -f "$home/p6/x1p/hand-asked" ]; then
+			# #5550: what the owner saw on x1p (p6-measure hand judges it)
+			printf 'Which Bluetooth radio was used? (builtin/dongle) '
+			read ans
+			case $ans in
+			b*|builtin) ans=builtin ;;
+			d*|dongle) ans=dongle ;;
+			esac
+			echo "radio $ans" > "$home/p6/x1p/bt.txt"
+			printf 'Did the controller come back in Game controllers without pairing? (y/n) '
+			read ans
+			echo "controller $ans" >> "$home/p6/x1p/bt.txt"
+			echo "mouse -" >> "$home/p6/x1p/bt.txt"
+			p6-measure hand "$home/p6/x1p"
 		elif [ "$cur" = r3 ]; then
 			# #5580's R3: M10 boot 3 (two hangs, the GPU off until reboot)
 			echo "boot-next: start r3: check waits for the self-test and the hang test"
 			check > "$home/p6/r3-check.txt" 2>&1
 			tail -n 3 "$home/p6/r3-check.txt"
+			# stick 3: HP 3 (the second screen) restarted to the end
+			p6-measure restarted | tee "$home/p6/r3-restart.txt"
 			if grep -q '^PASS gpu off until reboot: second hang' "$home/p6/r3-check.txt"; then
 				echo "PASS r3: gpu off until reboot: second hang"
 			else
@@ -255,26 +302,36 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			else
 				echo "FAIL r3: check's last line is not PASS"
 			fi
-		elif [ "$cur" = x1a ] && [ -f "$home/p6/x1a/touch.txt" ] \
-				&& [ ! -f "$home/p6/x1a/checks.txt" ]; then
-			# #5614: x1a froze before finishing; advance to x1p
-			# (intel_power false) instead of repeating x1a
-			echo "boot-next: start x1a did not finish on the previous boot; moving to x1p (intel_power false)"
 		elif [ ! -f "$home/p6/$cur/checks.txt" ]; then
-			# #5594: the touchpad on every start (cold and restarted)
 			mkdir -p "$home/p6/$cur"
-			echo "boot-next: move one finger over the touchpad for about 3 s,"
-			echo "  then tap once."
-			printf 'Did the pointer move? (y/n) '
-			read ans
-			echo "touchpad $ans" > "$home/p6/$cur/touch.txt"
-			if [ "$p6machine" = x1 ]; then
+			if [ "$cur" = x1a ]; then
+				: > "$home/p6/x1a/started"
 				sync
 			fi
-			if [ "$p6machine" = hp ]; then
-				printf 'Touch the screen once. Did the pointer jump there? (y/n) '
+			# #5611: the hardware pointer, on one screen (start 2) and
+			# on two (start 3)
+			if [ "$p6machine" = hp ] && [ "$cur" = 2 ]; then
+				echo "boot-next: move the pointer around the screen for about"
+				echo "  20 s (touchpad or mouse), then press Enter."
 				read ans
-				echo "touchscreen $ans" >> "$home/p6/$cur/touch.txt"
+				echo "pointer moved" > "$home/p6/$cur/pointer.txt"
+			elif [ "$p6machine" = hp ] && [ "$cur" = 3 ]; then
+				# #5570: plugging in a second screen stopped stick 2's desktop
+				echo "boot-next: plug in the second screen now, then press Enter."
+				read ans
+				sleep 15
+				printf 'Does the desktop still run, on both screens, with no white screen and no debugger? (y/n) '
+				read ans
+				echo "desktop $ans" > "$home/p6/$cur/pointer.txt"
+				echo "boot-next: move the pointer onto the second screen and back."
+				printf 'Is the pointer visible on both screens? (y/n) '
+				read ans
+				echo "both $ans" >> "$home/p6/$cur/pointer.txt"
+				echo "boot-next: in a Tracker window, drag a file icon onto the"
+				echo "  second screen (keep the button down), then drop it back."
+				printf 'Did the dragged picture follow the pointer across? (y/n) '
+				read ans
+				echo "drag $ans" >> "$home/p6/$cur/pointer.txt"
 			fi
 			if [ "$p6machine" = x1 ]; then
 				# the self-test, then Intel boot 8's checks (check)
@@ -295,14 +352,27 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			touch "$home/p6/1/hand-asked"
 			echo
 			echo "boot-next: steps by hand on this start (Bluetooth, #5550):"
-			echo "  1. Turn on the DualSense or DualShock that was paired before."
-			echo "     If it does not come back by itself, press Forget in"
-			echo "     Settings > Bluetooth and pair it again (hold PS + Create)."
-			echo "     It must work then, and again after you turn it off (hold PS"
-			echo "     about 10 s) and on (press PS)."
-			echo "  2. If a Bluetooth (BLE) mouse is paired: turn it off for a few"
+			echo "  1. Pair the DualSense once: in Settings > Bluetooth press Forget"
+			echo "     if it is listed, then pair it (hold PS + Create). Check that"
+			echo "     it works."
+			echo "  2. Turn it off (hold PS about 10 s), then on (press PS). Look in"
+			echo "     Settings > Game controllers: it should be back without pairing."
+			echo "  3. If a Bluetooth (BLE) mouse is paired: turn it off for a few"
 			echo "     seconds, then on. It should come back by itself in about 5 s."
-			echo "  Then type: boot-next"
+			echo "  Then type: boot-next (it asks what came back)"
+			exit 0
+		fi
+		if [ "$cur" = x1p ] && [ ! -f "$home/p6/x1p/hand-asked" ]; then
+			touch "$home/p6/x1p/hand-asked"
+			echo
+			echo "boot-next: steps by hand on this start (Bluetooth, #5550):"
+			echo "  1. Pair the DualSense in Settings > Bluetooth (hold PS + Create)"
+			echo "     and check that it works."
+			echo "  2. Turn it off (hold PS about 10 s), then on (press PS). Check"
+			echo "     that it comes back as a controller without pairing."
+			echo "  3. If pairing on the built-in radio fails, plug in the ASUS"
+			echo "     USB-BT600 dongle and do steps 1 and 2 once more."
+			echo "  Then type: boot-next (it asks which radio was used and what came back)"
 			exit 0
 		fi
 	fi
@@ -339,18 +409,28 @@ gpu_opengl true
 intel_power true
 gpu_compositor true
 gpu_debug true"
+	x1nopower="intel_ring true
+intel_fence true
+intel_kernel true
+gpu_render true
+gpu_selftest true
+gpu_present true
+gpu_opengl true
+intel_power false
+gpu_compositor true
+gpu_debug true"
 	case $next in
 	1) lines="gpu_debug true
 gpu_p6_boot 1" ;;
 	2) lines="$p6on
 gpu_page_flip true
 gpu_multi_scanout false
+hardware_cursor true
 gpu_p6_boot 2" ;;
 	3) lines="$p6on
 gpu_page_flip false
 gpu_multi_scanout true
-gpu_retire_priority false
-gfx9_lean_submit false
+hardware_cursor true
 gpu_p6_boot 3" ;;
 	r3) lines="gpu_debug true
 gpu_selftest true
@@ -360,16 +440,7 @@ gpu_p6_boot r3" ;;
 gpu_lock_split false
 gpu_sync_wake_exact false
 gpu_p6_boot x1a" ;;
-	x1p) lines="intel_ring true
-intel_fence true
-intel_kernel true
-gpu_render true
-gpu_selftest true
-gpu_present true
-gpu_opengl true
-intel_power false
-gpu_compositor true
-gpu_debug true
+	x1p) lines="$x1nopower
 gpu_lock_split false
 gpu_sync_wake_exact false
 gpu_p6_boot x1p" ;;
@@ -417,14 +488,14 @@ gpu_p6_boot x1b" ;;
 	echo "$next" > "$home/p6/next"
 	case $next in
 	1) echo "boot-next: next is p6 start 1 (cold start, every switch at its default)" ;;
-	2) echo "boot-next: next is p6 start 2 (every P6 switch, page flip)" ;;
+	2) echo "boot-next: next is p6 start 2 (every P6 switch, page flip,"
+		echo "  hardware pointer)" ;;
 	3) echo "boot-next: next is p6 start 3 (every P6 switch, a scanout per screen,"
-		echo "  retire priority and lean submit off)"
-		echo "boot-next: plug in the second screen now" ;;
+		echo "  hardware pointer); keep the second screen unplugged until asked" ;;
 	r3) echo "boot-next: next is p6 start r3 (two GPU hangs: the GPU goes off until"
 		echo "  reboot, the desktop stays; then the HP powers off)" ;;
 	x1a) echo "boot-next: next is p6 start x1a (X1, core switches off)" ;;
-	x1p) echo "boot-next: next is p6 start x1p (X1, intel_power false)" ;;
+	x1p) echo "boot-next: next is p6 start x1p (X1, intel_power false, Bluetooth step)" ;;
 	x1b) echo "boot-next: next is p6 start x1b (X1, core switches on)" ;;
 	done)
 		if [ "$p6machine" = hp ]; then

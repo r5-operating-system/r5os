@@ -8,7 +8,6 @@
 
 #include "Klondike.h"
 
-#include <stdio.h>
 #include <string.h>
 
 
@@ -74,21 +73,6 @@ shuffle_deck(uint32_t seed, int8_t deck[kCardCount])
 		int8_t swap = deck[i];
 		deck[i] = deck[j];
 		deck[j] = swap;
-	}
-}
-
-
-void
-format_time(int64_t seconds, char* text, size_t size)
-{
-	if (seconds < 0)
-		seconds = 0;
-	if (seconds >= 3600) {
-		snprintf(text, size, "%d:%02d:%02d", (int)(seconds / 3600),
-			(int)(seconds / 60 % 60), (int)(seconds % 60));
-	} else {
-		snprintf(text, size, "%d:%02d", (int)(seconds / 60),
-			(int)(seconds % 60));
 	}
 }
 

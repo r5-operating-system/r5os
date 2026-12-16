@@ -141,6 +141,7 @@
 				<tr><td><code>multi_screen_main</code> <i>key</i></td><td>written by the Display page</td><td>The main screen: where the Deskbar and the desktop icons are, and what <code>BScreen()</code> means.</td><td>feature</td></tr>
 				<tr><td><code>multi_screen_test_output</code> <i>w</i><code>x</code><i>h</i></td><td>off</td><td>A further screen in memory, for QEMU. It writes <code>/tmp/r5-screen-&lt;id&gt;.ppm</code>.</td><td>test</td></tr>
 				<tr><td><code>display_core_debug</code></td><td>default false, bare true</td><td>Also puts Display Core's debug lines in the syslog.</td><td>debug</td></tr>
+				<tr><td><code>hardware_cursor</code></td><td>default false, bare true</td><td>The display hardware draws the mouse pointer, on every screen, instead of app_server.</td><td>test</td></tr>
 				<tr><td><code>display_core_dmub</code></td><td>default false, bare true</td><td>Lets Display Core use the DMUB firmware service.</td><td>test</td></tr>
 				<tr><td><code>dcn_psp_dmub_first</code></td><td>default true On Selected Hardware (<code>0x15e7</code>), false elsewhere</td><td>Kernel: the PSP loads the DMCUB firmware before the GFX firmware.</td><td>feature</td></tr>
 			</table>

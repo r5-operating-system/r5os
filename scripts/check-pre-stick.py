@@ -375,6 +375,8 @@ def check_m13f_boots(commit: str) -> None:
     stage.mkdir(parents=True, exist_ok=True)
     data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
     (stage / "boot-next").write_bytes(data)
+    p6m = blob(commit, "distro/graphics/boot/p6-measure").replace(b"\r\n", b"\n")
+    (stage / "p6-measure").write_bytes(p6m)
     first = "\\n".join(M13F_BOOTS["1"])
     script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-m13f", "rm -rf $T",
               "mkdir -p $T/home $T/us/kernel/drivers $T/ss $T/cache",
@@ -422,6 +424,8 @@ PERF1_BOOTS = {
 # check judges R2 and R3 as M10 boots 2 and 3, and the start after done as
 # M10 boot 1.
 PERF1_CHECK = {"R2": "m10 2", "R3": "m10 3", "done": "m10 1"}
+# What plant-m10-stick.sh p6 plants as the HP's first start.
+P6_HP1 = b"gpu_debug true\ngpu_p6_boot 1\n"
 
 
 def check_perf1_boots(commit: str) -> None:
@@ -482,9 +486,9 @@ def check_perf1_boots(commit: str) -> None:
     print("perf1 start F: Bluetooth steps, then stick done")
 
 
-# GPU performance round 1, stick 2 (boot-next, "GPU performance round 1,
-# stick 2"): what "plant-m10-stick.sh p6" plants, and the starts boot-next
-# writes after it on each machine.
+# GPU performance round 1, sticks 2 and 3 (boot-next, "GPU performance
+# round 1, stick 3"): what "plant-m10-stick.sh p6" plants, and the starts
+# boot-next writes after it on each machine (stick 3's since 16 Dec 2026).
 P6_X1 = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
          "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power true",
          "gpu_compositor true", "gpu_debug true"]
@@ -498,10 +502,10 @@ P6_PLANT = {"hp": ["gpu_debug true", "gpu_p6_boot 1"],
             "x1": P6_X1 + ["gpu_lock_split false", "gpu_sync_wake_exact false",
                            "gpu_p6_boot x1a"]}
 P6_STARTS = {
-    "hp": [P6_ON + ["gpu_page_flip true", "gpu_multi_scanout false", "gpu_p6_boot 2"],
+    "hp": [P6_ON + ["gpu_page_flip true", "gpu_multi_scanout false",
+                    "hardware_cursor true", "gpu_p6_boot 2"],
            P6_ON + ["gpu_page_flip false", "gpu_multi_scanout true",
-                    "gpu_retire_priority false", "gfx9_lean_submit false",
-                    "gpu_p6_boot 3"],
+                    "hardware_cursor true", "gpu_p6_boot 3"],
            ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "gpu_p6_boot r3"],
            None],
     "x1": [P6_X1_NOPOWER + ["gpu_lock_split false", "gpu_sync_wake_exact false",
@@ -519,6 +523,8 @@ def check_p6_boots(commit: str) -> None:
     stage.mkdir(parents=True, exist_ok=True)
     data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
     (stage / "boot-next").write_bytes(data)
+    p6m = blob(commit, "distro/graphics/boot/p6-measure").replace(b"\r\n", b"\n")
+    (stage / "p6-measure").write_bytes(p6m)
     plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
     if "gpu_debug true\\ngpu_p6_boot 1" not in plant or "gpu_p6_boot\\ x1a" not in plant \
             or '"$STAGE/intel_extreme"' not in plant:
@@ -545,7 +551,7 @@ def check_p6_boots(commit: str) -> None:
             script.append('echo "== x1"')
             script.append("cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'")
         if machine == "x1":
-            # #5614: if x1a froze after p6-measure wrote touch.txt (no
+            # #5614: if x1a froze before checks.txt (touch.txt present without
             # checks.txt), the next boot-next advances straight to x1p.
             script.append("rm -rf $T/home/p6")
             script.append("mkdir -p $T/home/p6/x1a")
@@ -555,6 +561,35 @@ def check_p6_boots(commit: str) -> None:
             script.append('sh "$D/boot-next" > /dev/null || echo "x1a-freeze boot-next failed"')
             script.append('echo "== x1a-freeze"')
             script.append("cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'")
+            # #5550: x1p asks the Bluetooth DualSense step by hand after checks.txt
+            script.append("rm -rf $T/home/p6")
+            script.append("mkdir -p $T/home/p6/x1p")
+            script.append("printf 'x1p\\n' > $T/home/p6/next")
+            script.append("printf 'p6 start x1p: PASS\\n' > $T/home/p6/x1p/checks.txt")
+            script.append("printf '" + "\\n".join(P6_STARTS["x1"][0]) + "\\n' > "
+                          "$T/us/kernel/drivers/intel_extreme")
+            script.append('echo "== x1p-hand-ask"')
+            script.append('BOOT_NEXT_YES=1 sh "$D/boot-next" || echo "x1p-hand-ask failed"')
+            script.append('test -f $T/home/p6/x1p/hand-asked && echo "hand-asked ok" || echo "no hand-asked"')
+            # #5550: p6-measure hand fails with 1 published joystick and passes with 2
+            script.append("mkdir -p $T/hand/x1p")
+            script.append("printf '" + "\\n".join(P6_STARTS["x1"][0]) + "\\n' > $T/hand/x1p/settings")
+            script.append("printf 'radio builtin\\ncontroller y\\nmouse -\\n' > $T/hand/x1p/bt.txt")
+            script.append("cat > $T/hand/syslog1 << 'EOF'\n"
+                          "class of device 0x080000 (chassis 0x1f)\n"
+                          "link key stored\n"
+                          "sdp: the records kept from the pairing are used\n"
+                          "device opened PSM 0x11\n"
+                          "br-edr hid ready\n"
+                          "br-edr hid ready\n"
+                          "published joystick\n"
+                          "EOF")
+            script.append("cp $T/hand/syslog1 $T/hand/syslog2")
+            script.append("printf 'published joystick\\n' >> $T/hand/syslog2")
+            script.append('echo "== x1p-hand-1"')
+            script.append('R5_SYSLOG=$T/hand/syslog1 sh "$D/p6-measure" hand "$T/hand/x1p" || true')
+            script.append('echo "== x1p-hand-2"')
+            script.append('R5_SYSLOG=$T/hand/syslog2 sh "$D/p6-measure" hand "$T/hand/x1p" || echo "x1p-hand-2 failed"')
         run = stage / f"run-{machine}.sh"
         run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
         path = wsl(f"wslpath -u '{run}'").strip()
@@ -566,11 +601,23 @@ def check_p6_boots(commit: str) -> None:
                 die(f"p6 hp: after the last start intel_extreme is {got}, "
                     f"want {P6_PLANT['x1']}")
         if machine == "x1":
-            out, frozen = out.split("== x1a-freeze", 1)
+            out, extra = out.split("== x1a-freeze", 1)
+            frozen, extra = extra.split("== x1p-hand-ask", 1)
+            hand_ask, extra = extra.split("== x1p-hand-1", 1)
+            hand1, hand2 = extra.split("== x1p-hand-2", 1)
             got = [line for line in frozen.strip().splitlines() if line]
             if got != P6_STARTS["x1"][0]:
                 die(f"p6 x1 freeze advance: boot-next wrote {got}, "
                     f"want {P6_STARTS['x1'][0]}")
+            if "hand-asked ok" not in hand_ask or "DualSense" not in hand_ask \
+                    or "USB-BT600" not in hand_ask:
+                die(f"p6 x1p hand ask missing expected prompt: {hand_ask}")
+            if "p6 start x1p by hand: FAIL" not in hand1 \
+                    or "FAIL bluetooth: 'published joystick' 1 times" not in hand1:
+                die(f"p6 x1p hand(1 joystick) should FAIL: {hand1}")
+            if "p6 start x1p by hand: PASS" not in hand2 \
+                    or "PASS bluetooth: 'published joystick' 2 times" not in hand2:
+                die(f"p6 x1p hand(2 joysticks) should PASS: {hand2}")
         blocks = out.split("== step ")[1:]
         if len(blocks) != len(starts) or "failed" in out:
             die(f"p6 boot-next sandbox ({machine}): {out}")
@@ -591,6 +638,8 @@ def check_r3_boots(commit: str) -> None:
     stage.mkdir(parents=True, exist_ok=True)
     data = blob(commit, "distro/graphics/boot/boot-next").replace(b"\r\n", b"\n")
     (stage / "boot-next").write_bytes(data)
+    p6m = blob(commit, "distro/graphics/boot/p6-measure").replace(b"\r\n", b"\n")
+    (stage / "p6-measure").write_bytes(p6m)
     script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-r3", "rm -rf $T",
               "mkdir -p $T/home $T/us/kernel/drivers $T/ss",
               "printf 'KERN: CPU 0: updated from revision 0x1 to 0x2\\n' > $T/syslog",
@@ -968,9 +1017,12 @@ def check_image(commit: str, iso: str) -> None:
         print(f"home {name} {image_sha}")
     settings = file_sha_wsl(f"{out}/home/radeon_hd")
     wanted = sha256(blob(commit, "distro/graphics/boot/radeon_hd"))
-    # A perf1 stick (plant-m10-stick.sh perf1) plants boot A instead.
+    # A perf1 stick (plant-m10-stick.sh perf1) plants boot A instead, a p6
+    # stick (plant-m10-stick.sh p6) its start HP 1.
     if settings == sha256(PERF1_A):
         print(f"home radeon_hd {settings} (perf1 boot A)")
+    elif settings == sha256(P6_HP1):
+        print(f"home radeon_hd {settings} (p6 start HP 1)")
     elif settings != wanted:
         die(
             f"boot 1 settings are not {commit} or perf1 boot A: "

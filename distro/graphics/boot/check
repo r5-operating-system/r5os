@@ -96,10 +96,10 @@ if [ "${R5_P6_MACHINE:-}" = x1 ] || { [ -z "${R5_P6_MACHINE:-}" ] \
 	p6x1=1
 fi
 if [ "$p6x1" = 1 ] && [ -f "$intelfile" ] \
-		&& grep -Eq '^gpu_p6_boot[[:space:]]+x1[abp]' "$intelfile"; then
+		&& grep -Eq '^gpu_p6_boot[[:space:]]+x1[apb]' "$intelfile"; then
 	# GPU performance round 1, stick 2 (boot-next p6): the X1's starts
 	stick=p6x1
-	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\(x1[abp]\).*/\1/p' "$intelfile" \
+	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\(x1[apb]\).*/\1/p' "$intelfile" \
 		| head -n 1)
 elif [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[2-9]' "$intelfile"; then
 	stick=intel
@@ -388,11 +388,29 @@ intel6) until_pat='intel_extreme: gpu off until reboot' ;;
 esac
 if [ "$wait_s" -gt 0 ] && [ -n "$until_pat" ]; then
 	i=0
+	kick=
 	while [ "$i" -lt 180 ] && ! grep -Eq "$until_pat" "$slog"; do
+		# M10 boot 3: the second hang job goes out only from the retire
+		# thread, which runs while GPU jobs are in flight. After the first
+		# reset the desktop draws on the CPU, so nothing submits (stick 1
+		# of GPU round 1, 15 Dec 2026): a short GPU program every 30 s
+		# gives it the submit.
+		if [ "$stick$boot" = m103 ] && [ "$live" -eq 1 ] \
+				&& [ $((i % 30)) -eq 0 ]; then
+			timeout 25 "$bin"/VulkanTeapot --window --seconds 5 \
+				>> "$keep/hang2-submit.txt" 2>&1 &
+			kick=$!
+		fi
 		sleep 5
 		i=$((i + 5))
 		extract_syslog
 	done
+	# The last one ends before the stages below, so it does not run into
+	# their numbers.
+	if [ -n "$kick" ]; then
+		kill "$kick" 2> /dev/null
+		wait "$kick" 2> /dev/null
+	fi
 fi
 
 # Copy the boot's files.
@@ -1110,8 +1128,7 @@ intel_slow_pipelines() {
 }
 # I7 (boot 8): the compositor and Skia on ANV with the named
 # gpu_compositor true; app_server reads the intel_extreme settings (#5335).
-# The copy to the screen is the CPU copy, unless gpu_app_server and
-# gpu_compositor_scanout are true: then the compositor's Vulkan copy (#5434).
+# The copy to the screen stays the CPU copy (the GPU copy is AMD only).
 intel_desktop_boot() {
 	have 'app_server: intel_extreme settings /boot/system/settings/kernel/drivers/intel_extreme' \
 		"$slog" "app_server reads the intel_extreme settings"
@@ -1198,8 +1215,7 @@ p6x1_boot() {
 	none 'gpu draw off:' "$slog" "no gpu draw off"
 	none 'gpu hang ring' "$slog" "no gpu hang"
 	if [ "$boot" = x1p ]; then
-		none 'intel_kernel: power: on' "$slog" \
-			"no intel_kernel: power: on (intel_power false)"
+		none 'intel_kernel: power: on' "$slog" "no intel_kernel: power: on on x1p"
 	fi
 	if [ "$boot" = x1b ]; then
 		have 'intel_kernel: scanout GGTT 0x' "$slog" "intel_kernel: scanout GGTT"

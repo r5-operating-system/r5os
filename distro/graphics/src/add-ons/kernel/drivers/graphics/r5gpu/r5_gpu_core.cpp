@@ -176,10 +176,6 @@ r5_share_limits sBufferLimits = {
 	R5_SHARE_MAX_BO, R5_SHARE_MAX_FILE_BO, R5_SHARE_RESERVE, 0,
 	R5_SHARE_MAX_IMAGE_BYTES
 };
-/* Review of #5547: a GTT buffer is made without the GPU lock only on a
- * vendor that sets its own buffer limits (Intel, boot i7d). AMD keeps
- * the create under the lock, as before. Set once in gpu_tables_init(). */
-static bool sGttCreateUnlocked = false;
 /* M11 step 3b: the export counter. Only goes up; 0 is never handed out. */
 static uint64 sShareCounter = 0;
 gpu_job sJobs[kMaxJob];
@@ -709,6 +705,9 @@ gpu_render_enabled()
 
 
 static uint32 sLevel = R5_GPU_LEVEL_NONE;
+/* K5's retire thread priority on a release-supported GPU (stick 1 of
+ * GPU performance round 1, 15 Dec 2026). */
+static const int kRetirePriorityDefault = 20;
 static int sOptOut = 0;
 bool sAvailable = false;
 
@@ -739,35 +738,47 @@ r5_gpu_switch_named(void* settings, const char* name)
 
 
 /* GPU performance round 1, P3: the core's own switches. A vendor calls
- * this from gpu_cache_log_settings() with its settings file, or NULL. */
+ * this from gpu_cache_log_settings() with its settings file, or NULL.
+ * Stick 1 of round 1 (15 Dec 2026) made all three default on for a
+ * release-supported GPU, like the ring switches (r5_gpu_switch_named());
+ * "false", or a priority, in the settings still wins. Every other GPU
+ * keeps them off until the settings name them. r5_gpu_set_level() calls
+ * the vendor's gpu_cache_log_settings() again once the level is known. */
 void
 r5_gpu_core_settings(void* settings)
 {
 	int priority = B_NORMAL_PRIORITY;
-	bool syncWakeExact = false;
-	bool lockSplit = false;
+	/* K5: Linux retires in the end-of-pipe interrupt
+	 * (amdgpu_fence_process); here a thread does, at the priority
+	 * named, from 1 to B_REAL_TIME_DISPLAY_PRIORITY. Stick 1 ran 20. */
+	if (r5_gpu_switch(sLevel, sOptOut, -1))
+		priority = kRetirePriorityDefault;
 	if (settings != NULL) {
-		/* K7: area work outside the GPU lock, a clean block on reads. */
-		lockSplit = get_driver_boolean_parameter(settings,
-			"gpu_lock_split", false, true);
-		/* K12: wake a sync-object list wait only when its condition holds
-		 * (off: every end of pipe wakes every waiter, as before). */
-		syncWakeExact = get_driver_boolean_parameter(settings,
-			"gpu_sync_wake_exact", false, true);
-		/* K5: Linux retires in the end-of-pipe interrupt
-		 * (amdgpu_fence_process); here a thread does, at the priority
-		 * named, from 1 to B_REAL_TIME_DISPLAY_PRIORITY. */
 		const char* value = get_driver_parameter(settings,
 			"gpu_retire_priority", NULL, NULL);
 		if (value != NULL) {
-			long asked = strtol(value, NULL, 10);
-			if (asked >= 1 && asked <= B_REAL_TIME_DISPLAY_PRIORITY)
-				priority = (int)asked;
+			/* "false" (or off, no, 0) is the opt-out, as for the other
+			 * switches: back to B_NORMAL_PRIORITY. */
+			if (!get_driver_boolean_parameter(settings,
+					"gpu_retire_priority", true, true))
+				priority = B_NORMAL_PRIORITY;
+			else {
+				long asked = strtol(value, NULL, 10);
+				if (asked >= 1 && asked <= B_REAL_TIME_DISPLAY_PRIORITY)
+					priority = (int)asked;
+			}
 		}
 	}
 	sRetirePriority = priority;
-	sSyncWakeExact = syncWakeExact ? 1 : 0;
-	sLockSplit = lockSplit ? 1 : 0;
+	/* r5_gpu_init() starts the retire thread before the vendor knows the
+	 * level; the second read, from r5_gpu_set_level(), moves it. */
+	if (sRetireThread >= 0)
+		set_thread_priority(sRetireThread, priority);
+	/* K12: wake a sync-object list wait only when its condition holds
+	 * (off: every end of pipe wakes every waiter, as before). */
+	sSyncWakeExact = r5_gpu_switch_named(settings, "gpu_sync_wake_exact");
+	/* K7: area work outside the GPU lock, a clean block on reads. */
+	sLockSplit = r5_gpu_switch_named(settings, "gpu_lock_split");
 }
 
 
@@ -1120,6 +1131,19 @@ gpu_tables_init()
 		return true;
 	r5_share_limits limits;
 	r5_share_limits_default(&limits);
+	/* 5625U stick 69 (16 Dec 2026): docs/GPU-ARCHITECTURE.md ("Memory
+	 * limits per address space") has the largest buffer go up from M4's
+	 * 64 MiB to the memory limits, as Linux checks a buffer only against
+	 * the size of its domain (v6.18 amdgpu_object.c,
+	 * amdgpu_bo_validate_size()); AMD still had 64 MiB. With a second
+	 * screen app_server's Skia asked 102 MiB for a window as wide as the
+	 * desktop, the refusal was a bad size (no GTT fallback in the R5 DRM
+	 * library) and the drawing stopped. A buffer is now as large as the
+	 * GTT a file may hold (gpu_gtt_limit()), as on Intel; the per-file
+	 * and total GTT checks and the VRAM pool stay the memory limit. */
+	uint64 gttLimit = gpu_gtt_limit();
+	if (gttLimit > limits.max_bo_bytes)
+		limits.max_bo_bytes = gttLimit;
 	if (gR5GpuOps.buffer_limits != NULL) {
 		r5_share_limits asked = limits;
 		gR5GpuOps.buffer_limits(&asked);
@@ -1143,7 +1167,6 @@ gpu_tables_init()
 		return false;
 	}
 	sBufferLimits = limits;
-	sGttCreateUnlocked = gR5GpuOps.buffer_limits != NULL;
 	sBo = bo;
 	sBacking = backing;
 	sDefer = defer;
@@ -1884,8 +1907,12 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 		 * wait and retire pass waited with it (Linux makes a GEM object
 		 * without a device-wide lock). The slot stays reserved (live,
 		 * owner NULL, not parked); the limits are checked again after.
-		 * Only where sGttCreateUnlocked says so; AMD keeps the lock. */
-		bool unlocked = sGttCreateUnlocked || sLockSplit > 0;
+		 * Review of #5570 (16 Dec 2026): on every vendor. Before, AMD kept
+		 * the lock unless gpu_lock_split was on; with a buffer as large as
+		 * a file's GTT (gpu_tables_init()) one create could clear
+		 * gigabytes while every submit, fence wait and retire waited.
+		 * This path already ran on AMD with gpu_lock_split (#5580). */
+		const bool unlocked = true;
 		if (unlocked) {
 			gpu_bo_set_live(bo, true);
 			bo->backing->domain = R5_GPU_DOMAIN_GTT;
@@ -1902,7 +1929,7 @@ gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, uint64 bytes)
 				B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
 		}
 		/* K7: the memory type is set here too, while the lock is free. */
-		if (unlocked && area >= 0 && kernel != NULL && sLockSplit > 0
+		if (unlocked && area >= 0 && kernel != NULL
 			&& (in.flags & R5_GPU_BO_WC) != 0) {
 			wcTried = true;
 			wcDone = gR5GpuOps.gtt_wc != NULL && gR5GpuOps.gtt_wc() != 0

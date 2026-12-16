@@ -21,6 +21,7 @@
 // SPDX-License-Identifier: MIT
 #include "GPUCopy.h"
 #include <OS.h>
+#include <r5_display_outputs.h>
 // SPDX-SnippetEnd
 
 #include <new>
@@ -429,6 +430,11 @@ AccelerantHWInterface::_SetupDefaultHooks()
 		= (set_cursor_bitmap)fAccelerantHook(B_SET_CURSOR_BITMAP, NULL);
 	fAccMoveCursor = (move_cursor)fAccelerantHook(B_MOVE_CURSOR, NULL);
 	fAccShowCursor = (show_cursor)fAccelerantHook(B_SHOW_CURSOR, NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fR5CursorPlaces = fAccelerantHook(R5_DISPLAY_CURSOR_PLACES, NULL);
+// SPDX-SnippetEnd
 
 	// dpms
 	fAccDPMSCapabilities
@@ -1407,9 +1413,37 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// Step 4: a hardware cursor lives on one head; with more than one
-	// screen the cursor is drawn in software on every screen.
-	bool r5HardwareAllowed = R5CountOutputs() == 0;
+	// Step 4: with more than one screen the hardware cursor needs an
+	// accelerant that knows where each screen sits (#5609,
+	// R5_DISPLAY_CURSOR_PLACES); otherwise the cursor is drawn in software
+	// on every screen.
+	bool r5HardwareAllowed = R5CountOutputs() == 0 || fR5CursorPlaced;
+	// #5609: during a drag a bitmap hardware cursor shows the cursor with
+	// the drag picture (fCursorAndDragBitmap, made by _AdoptDragBitmap()); a
+	// cursor that is not the current one yet gets it after
+	// HWInterface::SetCursor. An accelerant with only the BeOS shape
+	// (intel_extreme) is not touched.
+	ServerCursorReference r5Shown;
+	if (fAccSetCursorBitmap != NULL && fFloatingOverlaysLock.Lock()) {
+		if (fDragBitmap.IsSet() && fCursor.Get() == cursor
+			&& fCursorAndDragBitmap.IsSet())
+			r5Shown = fCursorAndDragBitmap;
+		fFloatingOverlaysLock.Unlock();
+	}
+	if (r5Shown.IsSet()) {
+		// The paths below would show the cursor without the picture. The
+		// combined image has the drag bitmap's colour space, but its alpha
+		// is always set (premultiplied, the cleared part 0): it is
+		// B_RGBA32 even when the drag bitmap is B_RGB32.
+		ServerCursor* image = r5Shown.Get();
+		if (r5HardwareAllowed) {
+			cursorSet = fAccSetCursorBitmap((uint16)image->Width(),
+				(uint16)image->Height(), (uint16)image->GetHotSpot().x,
+				(uint16)image->GetHotSpot().y, B_RGBA32,
+				(uint16)image->BytesPerRow(), image->Bits()) == B_OK;
+		}
+		r5HardwareAllowed = false;
+	}
 // SPDX-SnippetEnd
 	if (r5HardwareAllowed && fAccSetCursorBitmap != NULL) {
 		// Bitmap cursor
@@ -1481,6 +1515,17 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
 				(uint16)fCursorLocation.y);
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #5609: a drag picture too large for the hardware ends the hardware
+	// cursor; the software cursor draws cursor and picture again.
+	if (!cursorSet && fHardwareCursorEnabled && fFloatingOverlaysLock.Lock()) {
+		fHardwareCursorEnabled = false;
+		Invalidate(_CursorFrame());
+		fFloatingOverlaysLock.Unlock();
+	}
+// SPDX-SnippetEnd
 	if (fAccShowCursor != NULL)
 		fAccShowCursor(cursorSet);
 
@@ -1490,7 +1535,72 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
 
 	HWInterface::SetCursor(cursor);
 		// HWInterface claims ownership of cursor.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// #5609: a new cursor during a drag: now with the drag picture
+	if (cursorSet && !r5Shown.IsSet() && fAccSetCursorBitmap != NULL) {
+		bool dragging = false;
+		if (fFloatingOverlaysLock.Lock()) {
+			// the same test as above, so the second call takes r5Shown
+			dragging = fDragBitmap.IsSet() && fCursor.Get() == cursor
+				&& fCursorAndDragBitmap.IsSet();
+			fFloatingOverlaysLock.Unlock();
+		}
+		if (dragging)
+			SetCursor(cursor);
+	}
+// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+AccelerantHWInterface::SetDragBitmap(const ServerBitmap* bitmap,
+	const BPoint& offsetFromCursor)
+{
+	HWInterface::SetDragBitmap(bitmap, offsetFromCursor);
+	// #5609: the hardware cursor shows the drag picture too (or no longer)
+	if (fAccSetCursorBitmap == NULL)
+		return;
+	ServerCursorReference cursor = Cursor();
+	if (cursor.IsSet())
+		SetCursor(cursor.Get());
+}
+
+
+/*!	#5609: tells the accelerant where the main screen and every further
+	screen sit, so its hardware cursor shows on each. False when a screen
+	has no accelerant output or the accelerant has no such hook; then the
+	cursor is drawn in software as before. The caller holds the write lock.
+*/
+bool
+AccelerantHWInterface::_R5PlaceCursor(const r5_output* outputs, int32 count)
+{
+	r5_display_cursor_places_hook hook
+		= (r5_display_cursor_places_hook)fR5CursorPlaces;
+	if (hook == NULL)
+		return false;
+	r5_display_cursor_place places[kR5MaxOutputs];
+	uint32 placed = 0;
+	for (int32 i = 0; i < count && i < kR5MaxOutputs; i++) {
+		int32 head = outputs[i].iface != NULL
+			? outputs[i].iface->R5HeadIndex() : -1;
+		if (head < 0)
+			return false;
+		places[placed].index = (uint32)head;
+		places[placed].left = outputs[i].left;
+		places[placed].top = outputs[i].top;
+		placed++;
+	}
+	// One screen draws at (0, 0) whatever its place was (_CopyToFront()).
+	if (count == 0)
+		return hook(0, 0, NULL, 0) == B_OK;
+	return hook(fR5MainLeft, fR5MainTop, places, placed) == B_OK;
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -1674,7 +1784,11 @@ AccelerantHWInterface::R5SetOutputs(const r5_output* outputs, int32 count,
 		}
 		status = HWInterface::R5SetOutputs(outputs, count, desktopWidth,
 			desktopHeight);
-		if (status == B_OK && fHardwareCursorEnabled && count > 0) {
+		// #5609: the hardware cursor stays when the accelerant knows where
+		// every screen sits; otherwise the cursor is drawn in software.
+		fR5CursorPlaced = status == B_OK && _R5PlaceCursor(outputs, count);
+		if (status == B_OK && fHardwareCursorEnabled && count > 0
+			&& !fR5CursorPlaced) {
 			if (fAccShowCursor != NULL)
 				fAccShowCursor(false);
 			fHardwareCursorEnabled = false;
@@ -1704,6 +1818,8 @@ AccelerantHWInterface::R5SetOutputs(const r5_output* outputs, int32 count,
 				// Without a buffer for the desktop, go back to one screen.
 				fBackBuffer.Unset();
 				HWInterface::R5SetOutputs(NULL, 0, 0, 0);
+				// #5609: and the hardware cursor to the main screen alone
+				fR5CursorPlaced = _R5PlaceCursor(NULL, 0);
 				fBackBuffer.SetTo(new(nothrow) MallocBuffer(
 					fFrontBuffer->Width(), fFrontBuffer->Height()));
 				status = B_NO_MEMORY;
@@ -1720,6 +1836,13 @@ AccelerantHWInterface::R5SetOutputs(const r5_output* outputs, int32 count,
 	}
 	if (guard != NULL)
 		guard->Unlock();
+	// #5609: back to the hardware cursor once every screen is placed
+	if (fR5CursorPlaced && !fHardwareCursorEnabled
+		&& fAccSetCursorBitmap != NULL) {
+		ServerCursorReference cursor = Cursor();
+		if (cursor.IsSet())
+			SetCursor(cursor.Get());
+	}
 	return status;
 }
 

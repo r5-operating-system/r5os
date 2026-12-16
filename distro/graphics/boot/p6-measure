@@ -10,15 +10,17 @@
 # The load: four motions of 30 s each, driven with hey (no mouse): the
 # Tracker window moved around the whole screen, over and under the Deskbar
 # (shadows and glass), a Terminal's output scrolling, the window resized
-# at its lower right corner, and resized from the left (the origin moves
-# every step: the spare image of #5570). With P6_EXTRA=1 (the X1) also
+# at its lower right corner, and resized from the left (stick 2, start 2:
+# that reaches the window as a resize and then a move, and both keep the
+# image, so #5570's spare image is rarely needed). With P6_EXTRA=1 (the X1) also
 # Godot G5, as stick 1's starts A and B (VulkanTeapot and GLTeapot run in
 # the self-test there, which check judges before this); start 1 runs G5
 # too (P6_EXTRA=1), beside stick 1's start B. Then
 # the numbers of m13-measure (frame interval, compose and draw medians per
 # motion) and the checks of this start: which switches app_server read,
 # that their counters moved, #5580's defaults on the HP, and the touch
-# devices of #5594 with the owner's answers (touch.txt). Files: ~/p6/<start>/ (settings, scenario.txt, syslog.txt,
+# devices of #5594 with the owner's answers (touch.txt), and on HP 2 and 3
+# the hardware pointer of #5611 (pointer.txt). Files: ~/p6/<start>/ (settings, scenario.txt, syslog.txt,
 # numbers.txt, checks.txt, and for the X1 the program outputs).
 # scripts/read-stick-logs.py copies ~/p6.
 #
@@ -57,7 +59,7 @@ checks() {
 		fi
 	}
 	has() {
-		grep -q "$1" "$log"
+		grep -aq "$1" "$log"
 	}
 	# the largest N after <key> in the 10 s lines, 0 when none
 	most() {
@@ -69,10 +71,34 @@ checks() {
 		return 1
 	fi
 	echo "p6 start $boot"
+	# stick 2, start 3 (16 Dec 2026): the start fell to Lavapipe after a
+	# GPU failure and still passed. The device the start expects is the
+	# first compositor's: a hardware GPU on the HP and the X1, Lavapipe
+	# only where the start began on it (QEMU). Leaving it is a failure.
 	lavapipe=0
-	if has 'gpu compositor on lavapipe'; then
+	first=$(grep -a 'gpu compositor on ' "$log" | head -n 1)
+	case $first in
+	*'gpu compositor on lavapipe'*)
 		lavapipe=1
 		echo "INFO the compositor ran on Lavapipe: the hardware paths of A4, A6 and A7 are not used"
+		;;
+	'')
+		bad "no 'gpu compositor on' line: the compositor did not start on a GPU"
+		;;
+	*)
+		ok "compositor on ${first#*gpu compositor on }"
+		if has 'gpu compositor on lavapipe'; then
+			l=$(grep -a 'gpu compositor on lavapipe' "$log" | head -n 1)
+			bad "the compositor left the GPU: ${l#*gpu compositor on }"
+		fi
+		;;
+	esac
+	if has 'gpu draw failed:'; then
+		l=$(grep -a 'gpu draw failed:' "$log" | head -n 1)
+		bad "the GPU drawing failed: ${l#*gpu draw failed: }"
+	fi
+	if has 'gpu draw restarted on skia cpu\|gpu draw restart [0-9]*: skia cpu'; then
+		bad "the drawing went to Skia on the CPU"
 	fi
 	case $boot in
 	1|2|3)
@@ -120,11 +146,19 @@ checks() {
 			if has 'glass images skipped: no image memory'; then
 				bad "glass images skipped: no image memory"
 			fi
+			# stick 2, start 2 (16 Dec 2026): a resize from the left comes
+			# as a resize at the old place and then a move (hey's Frame,
+			# the window border), so the image is resized in place and
+			# then moved; the spare is only for an origin and a size that
+			# change at once
 			n=$(most 'draw images new [0-9]* in place [0-9]* spare')
 			[ "$n" -gt 0 ] && ok "spare images used $n" \
-				|| badhw "no spare image used while resizing from the left"
+				|| echo "INFO no spare image used (the resizes kept their image)"
+			n=$(most 'draw images new [0-9]* in place')
+			[ "$n" -gt 0 ] && ok "images resized in place $n" \
+				|| badhw "no image resized in place while resizing"
 		else
-			if has '(setting)' && grep '(setting)' "$log" \
+			if has '(setting)' && grep -a '(setting)' "$log" \
 					| grep -q 'shadow analytic\|glass images\|spare images'; then
 				bad "a #5570 switch is on in boot 1"
 			else
@@ -135,22 +169,22 @@ checks() {
 			has 'page flip on:' && ok "page flip on" || badhw "no 'page flip on:' line"
 			# "page flip off: scanout freed" is a mode or screen change, set up
 			# again after it; "software cursor" is a deliberate stop
-			grep 'page flip off:' "$log" | grep -v 'page flip off: scanout freed' \
+			grep -a 'page flip off:' "$log" | grep -av 'page flip off: scanout freed' \
 				| grep -v 'software cursor' | while read -r l; do
 				echo "FAIL page flip stopped: ${l#*page flip off: }"
 			done
-			if grep 'page flip off:' "$log" | grep -v 'scanout freed' \
+			if grep -a 'page flip off:' "$log" | grep -av 'scanout freed' \
 					| grep -qv 'software cursor'; then
 				fail=1
 			fi
-			if grep -q 'page flip off:.*software cursor' "$log"; then
+			if grep -aq 'page flip off:.*software cursor' "$log"; then
 				echo "INFO page flip stopped for the software cursor"
 			fi
-			last=$(grep 'page flip on:\|page flip off:' "$log" | tail -n 1)
+			last=$(grep -a 'page flip on:\|page flip off:' "$log" | tail -n 1)
 			case $last in
 			*'page flip off:'*) bad "the page flip is off at the end: ${last#*page flip off: }" ;;
 			esac
-			grep -q 'scanout buffer .*refused' "$log" \
+			grep -aq 'scanout buffer .*refused' "$log" \
 				&& bad "a scanout buffer was refused" || true
 			n=$(most 'page flip: 10 s flips')
 			[ "$n" -gt 0 ] && ok "page flips $n in a 10 s window" \
@@ -202,18 +236,42 @@ checks() {
 			has 'intel_kernel: power: on' && ok "intel_power on" \
 				|| badhw "no 'intel_kernel: power: on' line"
 		fi
-		n=$(grep -c '10 s gpu lock' "$log")
+		n=$(grep -ac '10 s gpu lock' "$log")
 		[ "$n" -gt 0 ] && ok "$n kernel '10 s gpu lock' lines" \
 			|| badhw "no kernel '10 s gpu lock' line"
+		# #5584 (stick 3): the park as Linux's, after the switch to the
+		# kernel context. The power line (once a second at most while the
+		# GT has work) counts the parks and unparks since the line before.
+		if [ "$boot" != x1p ]; then
+			n=$(grep -ac 'intel_kernel: power: .* parks, [0-9]* unparks' "$log")
+			if [ "$n" -gt 0 ]; then
+				ok "#5584: $n power lines with parks"
+				echo "INFO #5584: parks and unparks, largest in one line:" \
+					"$(sed -n 's/.* \([0-9][0-9]*\) parks, [0-9]* unparks.*/\1/p' "$log" | sort -n | tail -n 1)" \
+					"and $(sed -n 's/.* parks, \([0-9][0-9]*\) unparks.*/\1/p' "$log" | sort -n | tail -n 1)"
+			else
+				badhw "#5584: no power line with parks and unparks"
+			fi
+		fi
+		if has 'kernel context switch did not finish in 1 s'; then
+			bad "#5584: kernel context switch did not finish in 1 s (engine stuck)"
+		fi
+		# the switch came after the 1 s line: logged, not a FAIL (lead)
+		if has 'kernel context switch finished late'; then
+			echo "INFO #5584: kernel context switch finished late"
+		fi
+		if has 'power: RC6 context corruption'; then
+			echo "INFO #5584: $(sed -n 's/.*power: RC6 context corruption/RC6 context corruption/p' "$log" | head -n 1)"
+		fi
 		has 'gpu compositor on' && ok "compositor: $(sed -n 's/.*gpu compositor on //p' "$log" | head -n 1)" \
 			|| bad "no 'gpu compositor on' line"
 		;;
 	esac
 	# #5580: round 1's kernel speed-ups are on by default on the HP. D
-	# (start 1): every one of them; O (start 3): retire priority and lean
-	# submit turned off, the others still on.
+	# (starts 1 and 3): every one of them. Stick 2's O (start 3 with
+	# retire priority and lean submit off) passed and is not on stick 3.
 	ere() {
-		if grep -Eq -- "$1" "$log"; then
+		if grep -aEq -- "$1" "$log"; then
 			ok "#5580: $1"
 		else
 			badhw "#5580: no '$1'"
@@ -228,13 +286,9 @@ checks() {
 		;;
 	esac
 	case $boot in
-	1)
+	1|3)
 		ere 'radeon_hd: 10 s user jobs .* lean 1 on_change 1$'
 		ere 'radeon_hd: 10 s retire wakes .* priority 20$'
-		;;
-	3)
-		ere 'radeon_hd: 10 s user jobs .* lean 0 on_change 1$'
-		ere 'radeon_hd: 10 s retire wakes .* priority 10$'
 		;;
 	esac
 	# Godot G5 (start 1 and the X1): the 640x360 numbers; on the HP's
@@ -330,7 +384,54 @@ checks() {
 				|| bad "owner: $what did not move"
 		done < "$dir/touch.txt"
 	fi
-	n=$(grep -ci 'gpu hang\|gpu reset\|ring timeout' "$log")
+	# #5611: the hardware pointer (hardware_cursor true on HP 2 and 3).
+	# Start 2, one screen: the pointer's buffers are made, no screen
+	# refuses it, and the page flip no longer stops for a software cursor
+	# (its other checks are above). Start 3, two screens: the further
+	# screen is placed, and the owner saw the pointer and a drag on both.
+	if grep -aq '^hardware_cursor true' "$dir/settings" 2> /dev/null; then
+		has 'display core: cursor: hardware pointer, buffers at' \
+			&& ok "cursor: hardware pointer, buffers made" \
+			|| bad "no 'cursor: hardware pointer, buffers at' line"
+		if has 'cursor: a screen refused the hardware pointer'; then
+			bad "cursor: a screen refused the hardware pointer"
+		fi
+		if [ "$boot" = 2 ] && has 'page flip off: software cursor'; then
+			bad "page flip off: software cursor (with the hardware pointer)"
+		fi
+		if [ "$boot" = 3 ]; then
+			# #5570: the buffer of a second screen is made (stick 2: refused)
+			if has 'refuse BO_CREATE size'; then
+				bad "refuse BO_CREATE size: $(sed -n 's/.*refuse BO_CREATE size.* bytes \([0-9]*\).*/\1/p' "$log" | head -n 1) bytes"
+			else
+				ok "no 'refuse BO_CREATE size'"
+			fi
+			n=$(sed -n 's/.*cursor: main screen at [-0-9]*,[-0-9]*, \([0-9][0-9]*\) further screens placed.*/\1/p' \
+				"$log" | tail -n 1)
+			if [ -z "$n" ]; then
+				bad "no 'cursor: main screen at ... further screens placed' line"
+			elif [ "$n" -ge 1 ]; then
+				ok "cursor: $n further screen(s) placed"
+			else
+				bad "cursor: no further screen placed (second screen plugged in?)"
+			fi
+		fi
+		if [ -f "$dir/pointer.txt" ]; then
+			while read -r what ans; do
+				case $what in
+				desktop) [ "$ans" = y ] && ok "owner: the desktop ran on with the second screen" \
+					|| bad "owner: white screen, debugger or a stopped desktop with the second screen" ;;
+				both) [ "$ans" = y ] && ok "owner: pointer on both screens" \
+					|| bad "owner: pointer not on both screens" ;;
+				drag) [ "$ans" = y ] && ok "owner: the drag picture followed" \
+					|| bad "owner: the drag picture did not follow" ;;
+				esac
+			done < "$dir/pointer.txt"
+		elif [ "$boot" = 3 ]; then
+			bad "no pointer.txt (the owner's answers about the pointer)"
+		fi
+	fi
+	n=$(grep -aci 'gpu hang\|gpu reset\|ring timeout' "$log")
 	[ "$n" -eq 0 ] && ok "no GPU hang or reset" \
 		|| bad "$n GPU hang or reset lines"
 	[ "$fail" = 0 ] && echo "p6 start $boot: PASS" || echo "p6 start $boot: FAIL"
@@ -339,8 +440,8 @@ checks() {
 
 # This start's syslog: from the last boot loader line, over a rotation.
 this_boot() {
-	syslog=$(finddir B_SYSTEM_LOG_DIRECTORY 2> /dev/null \
-		|| echo /boot/system/var/log)/syslog
+	syslog=${R5_SYSLOG:-$(finddir B_SYSTEM_LOG_DIRECTORY 2> /dev/null \
+		|| echo /boot/system/var/log)/syslog}
 	{ cat "$syslog.1" 2> /dev/null; cat "$syslog"; } | awk '
 		/Welcome to the Haiku boot loader/ { n = 0 }
 		{ line[++n] = $0 }
@@ -350,16 +451,25 @@ this_boot() {
 
 hand() {
 	dir=$1
+	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\([0-9a-z]*\).*/\1/p' \
+		"$dir/settings" 2> /dev/null | head -n 1)
+	[ -n "$boot" ] || boot=$(basename "$dir")
 	this_boot > "$dir/syslog-hand.txt"
 	log=$dir/syslog-hand.txt
+	fail=0
 	{
-		fail=0
-		# #5550: the game controller (classic) and a BLE mouse come back
+		# #5550: the game controller (classic) and a BLE mouse come back;
+		# the LE lines only when the owner has a BLE mouse (bt.txt)
+		le=1
+		grep -q '^mouse -' "$dir/bt.txt" 2> /dev/null && le=0
 		for l in 'class of device 0x080000 (chassis 0x1f' \
 				'le background scan on (a paired device is away)' \
 				'le a paired device advertises' \
 				'le connect started (a paired device)' \
 				'le link up'; do
+			if [ "$le" = 0 ] && [ "${l#le }" != "$l" ]; then
+				continue
+			fi
 			if grep -aqF -- "$l" "$log"; then
 				echo "PASS bluetooth: $l"
 			else
@@ -367,12 +477,64 @@ hand() {
 				fail=1
 			fi
 		done
-		grep -a 'link key request\|connection request from\|scan enable\|link down\|connection up\|le link' \
+		# #5550: the pairing and the reconnect with kept records
+		for l in 'link key stored' \
+				'sdp: the records kept from the pairing are used' \
+				'device opened PSM'; do
+			if grep -aqF -- "$l" "$log"; then
+				echo "PASS bluetooth: $l"
+			else
+				echo "FAIL bluetooth: no '$l'"
+				fail=1
+			fi
+		done
+		for l in 'br-edr hid ready' 'published joystick'; do
+			n=$(grep -acF -- "$l" "$log")
+			if [ "$n" -ge 2 ]; then
+				echo "PASS bluetooth: '$l' $n times (pairing and reconnect)"
+			else
+				echo "FAIL bluetooth: '$l' $n times (want at least 2)"
+				fail=1
+			fi
+		done
+		if [ -f "$dir/bt.txt" ]; then
+			while read -r what ans; do
+				if [ "$what" = radio ]; then
+					case $ans in
+					builtin|dongle) echo "INFO owner: radio $ans" ;;
+					*) echo "INFO owner: radio $ans (unknown)" ;;
+					esac
+					continue
+				fi
+				case $ans in
+				y) echo "PASS owner: the $what came back" ;;
+				-) echo "INFO owner: no $what" ;;
+				*) echo "FAIL owner: the $what did not come back"; fail=1 ;;
+				esac
+			done < "$dir/bt.txt"
+		fi
+		grep -a 'link key request\|connection request from\|scan enable\|link down\|connection up\|le link\|link key stored\|records kept\|hid ready\|published joystick\|device opened PSM' \
 			"$log" | tail -n 20 | sed 's/^/INFO /'
-		[ "$fail" = 0 ] && echo "p6 start 1 by hand: PASS" \
-			|| echo "p6 start 1 by hand: FAIL"
+		[ "$fail" = 0 ] && echo "p6 start $boot by hand: PASS" \
+			|| echo "p6 start $boot by hand: FAIL"
 	} > "$dir/hand.txt"
 	cat "$dir/hand.txt"
+	return "$fail"
+}
+
+# Stick 3, start r3: HP 3 (the second screen) restarted to the end. The
+# kernel writes "r5 previous shutdown" at the next start when the last one
+# ran its shutdown hooks (shutdown.cpp).
+restarted() {
+	l=$(this_boot | grep -a 'r5 previous shutdown:' | tail -n 1)
+	case $l in
+	*'reboot=1'*hooks_done*)
+		echo "PASS r3: the restart of start 3 finished: ${l#*previous shutdown: }" ;;
+	'')
+		echo "FAIL r3: no 'r5 previous shutdown' line (start 3 did not shut down cleanly)" ;;
+	*)
+		echo "FAIL r3: start 3's shutdown: ${l#*previous shutdown: }" ;;
+	esac
 }
 
 here=$(dirname "$0")
@@ -383,13 +545,17 @@ checks)
 	;;
 hand)
 	hand "${2:-.}"
+	exit $?
+	;;
+restarted)
+	restarted
 	exit 0
 	;;
 run)
 	start=${2:-}
 	;;
 *)
-	echo "usage: p6-measure run <start> | checks <dir> | hand <dir>"
+	echo "usage: p6-measure run <start> | checks <dir> | hand <dir> | restarted"
 	exit 1
 	;;
 esac
@@ -484,9 +650,8 @@ resizeleft() {
 }
 
 say "start $start"
-# X1 stick 2 (16 Dec 2026): the X1 froze hard twice, and the syslog lost
-# its last seconds to the power-off. On the X1 starts the file cache goes
-# to the disk every 2 s, so a freeze keeps the log up to about 2 s before.
+# On the X1 starts the file cache goes to the disk every 2 s, so a freeze
+# keeps the log up to about 2 s before.
 syncer=
 case "$start" in
 	x1*)
@@ -499,7 +664,7 @@ esac
 # Wait for the warm-up line, at most 120 s, then for the desktop to settle.
 n=0
 while [ "$n" -lt 120 ] \
-	&& ! grep -Eq 'app_server: gpu draw warm up [0-9]+ ms' "$syslog"; do
+	&& ! grep -aEq 'app_server: gpu draw warm up [0-9]+ ms' "$syslog"; do
 	sleep 2
 	n=$((n + 2))
 done
