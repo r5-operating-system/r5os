@@ -333,14 +333,8 @@ PatienceWindow::QuitRequested()
 			fBestTimesView->FinishNameEntry();
 		delete fSaveRunner;
 		fSaveRunner = NULL;
-		// A game won while the cards still fly reaches the list now, with
-		// the name of the last entry, and is saved: Add() alone kept it
-		// only until Patience ended.
-		if (fWon && !fListed && !fHinted) {
-			char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
-			if (_ListWin(name, sizeof(name)) >= 0)
-				_List()->Save();
-		}
+		// A game won while the cards still fly reaches the list now.
+		_ListWinQuietly();
 		_UpdateClock();
 		_SaveSettings();
 		fController.StopRumble();
@@ -441,6 +435,9 @@ PatienceWindow::TableWaveDone()
 void
 PatienceWindow::_NewGame()
 {
+	// A game won while the cards still fly (a new game before its list)
+	// still gets its place.
+	_ListWinQuietly();
 	fNewGameAfterList = false;
 	_CloseBestTimes();
 	fTable->CancelPick();
@@ -588,6 +585,9 @@ PatienceWindow::_AskDrawCount(int32 count)
 void
 PatienceWindow::_SetDrawCount(int32 count)
 {
+	// Before the mode changes: a win during the wave goes on the list of
+	// the mode it was played in.
+	_ListWinQuietly();
 	fGame.SetDrawCount(count);
 	_NewGame();
 }
@@ -639,6 +639,17 @@ PatienceWindow::_ListWin(char* name, size_t size)
 		name, size);
 	_SaveSettings();
 	return index;
+}
+
+
+void
+PatienceWindow::_ListWinQuietly()
+{
+	// Without the list on the screen, with the name of the last entry,
+	// saved at once: Add() alone keeps it only until Patience ends.
+	char name[BGameKit::B_HIGH_SCORE_NAME_LENGTH * 4 + 1];
+	if (_ListWin(name, sizeof(name)) >= 0)
+		_List()->Save();
 }
 
 

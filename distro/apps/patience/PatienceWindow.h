@@ -61,6 +61,7 @@ private:
 
 			void				_NoMoves();
 			int32				_ListWin(char* name, size_t size);
+			void				_ListWinQuietly();
 			void				_ShowBestTimes(bool newEntry);
 			void				_CloseBestTimes();
 			BGameKit::BHighScoreList* _List() const;

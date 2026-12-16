@@ -704,6 +704,7 @@ SudokuWindow::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			fSolved = false;
+			fListPending = false;
 			_UpdateClock();
 // SPDX-SnippetEnd
 			break;
@@ -744,6 +745,7 @@ SudokuWindow::MessageReceived(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			fSolved = false;
+			fListPending = false;
 			_UpdateClock();
 // SPDX-SnippetEnd
 			break;
@@ -775,7 +777,10 @@ SudokuWindow::MessageReceived(BMessage* message)
 			fSudokuView->MakeFocus(true);
 			break;
 		case kMsgSudokuHelped:
+			// A helped game does not count, also when it was solved just
+			// before and its list still waits.
 			fHelped = true;
+			fListPending = false;
 			break;
 		case kMsgSudokuPlaced:
 		{
@@ -790,6 +795,7 @@ SudokuWindow::MessageReceived(BMessage* message)
 			if (fSolved && !fSudokuView->Field()->IsSolved()) {
 				// A digit was taken back after the end: play on.
 				fSolved = false;
+				fListPending = false;
 				_UpdateClock();
 			}
 			break;
@@ -887,6 +893,7 @@ SudokuWindow::MessageReceived(BMessage* message)
 				// An undo out of a solved board: play on, the clock runs.
 				if (fSolved && !fSudokuView->Field()->IsSolved()) {
 					fSolved = false;
+					fListPending = false;
 					_UpdateClock();
 				}
 // SPDX-SnippetEnd
@@ -1264,11 +1271,13 @@ SudokuWindow::_ShowBestTimes(bool newEntry)
 	if (list == NULL)
 		return;
 	// The cup pressed during the pause before a solved game's list: this
-	// is that list, with its new row. Its delayed message is taken away
+	// is that list, with its new row, if the game still counts (not taken
+	// back, not helped, not listed). Its delayed message is taken away
 	// below by the fade.
 	if (fListPending) {
 		fListPending = false;
-		newEntry = true;
+		if (fSolved && !fHelped && !fTimeListed)
+			newEntry = true;
 	}
 	fBestTimesShown = true;
 	_UpdateClock();
