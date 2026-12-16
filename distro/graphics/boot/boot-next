@@ -247,7 +247,11 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			&& { [ -f "$home/p6/$cur/started" ] \
 				|| [ -f "$home/p6/$cur/scenario.txt" ] \
 				|| [ -f "$home/p6/$cur/touch.txt" ]; }; then
-		echo "boot-next: start $cur did not finish (no checks.txt): advancing to next start"
+		if [ "$cur" = x1p ]; then
+			echo "boot-next: start x1p did not finish (no checks.txt): advancing to x1c (Bluetooth step moves to x1c)"
+		else
+			echo "boot-next: start x1a did not finish (no checks.txt): advancing to x1p"
+		fi
 		skip_run=1
 	fi
 	# A start that boot-next did not write (planted, or "boot-next p6")
@@ -277,20 +281,22 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			read ans
 			echo "mouse $ans" >> "$home/p6/1/bt.txt"
 			p6-measure hand "$home/p6/1"
-		elif [ "$cur" = x1p ] && [ -f "$home/p6/x1p/hand-asked" ]; then
-			# #5550: what the owner saw on x1p (p6-measure hand judges it)
+		elif { [ "$cur" = x1p ] || [ "$cur" = x1c ]; } \
+				&& [ -f "$home/p6/$cur/hand-asked" ]; then
+			# #5550: what the owner saw on x1p (or x1c if x1p froze before
+			# asking; p6-measure hand judges it)
 			printf 'Which Bluetooth radio was used? (builtin/dongle) '
 			read ans
 			case $ans in
 			b*|builtin) ans=builtin ;;
 			d*|dongle) ans=dongle ;;
 			esac
-			echo "radio $ans" > "$home/p6/x1p/bt.txt"
+			echo "radio $ans" > "$home/p6/$cur/bt.txt"
 			printf 'Did the controller come back in Game controllers without pairing? (y/n) '
 			read ans
-			echo "controller $ans" >> "$home/p6/x1p/bt.txt"
-			echo "mouse -" >> "$home/p6/x1p/bt.txt"
-			p6-measure hand "$home/p6/x1p"
+			echo "controller $ans" >> "$home/p6/$cur/bt.txt"
+			echo "mouse -" >> "$home/p6/$cur/bt.txt"
+			p6-measure hand "$home/p6/$cur"
 		elif [ "$cur" = r3 ]; then
 			# #5580's R3: M10 boot 3 (two hangs, the GPU off until reboot)
 			echo "boot-next: start r3: check waits for the self-test and the hang test"
@@ -368,8 +374,10 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			echo "  Then type: boot-next (it asks what came back)"
 			exit 0
 		fi
-		if [ "$cur" = x1p ] && [ ! -f "$home/p6/x1p/hand-asked" ]; then
-			touch "$home/p6/x1p/hand-asked"
+		if { [ "$cur" = x1p ] || { [ "$cur" = x1c ] \
+				&& [ ! -f "$home/p6/x1p/hand-asked" ]; }; } \
+				&& [ ! -f "$home/p6/$cur/hand-asked" ]; then
+			touch "$home/p6/$cur/hand-asked"
 			echo
 			echo "boot-next: steps by hand on this start (Bluetooth, #5550):"
 			echo "  1. Pair the DualSense in Settings > Bluetooth (hold PS + Create)"

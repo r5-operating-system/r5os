@@ -179,10 +179,13 @@ struct intel_gpu {
 	int32			irq_busy;
 	// Stick 3 & 4 (#5614): diagnostic counters folded into 1/s power & trace
 	uint32			diag_kswitch;
-	uint32			diag_rtcr;
+	uint32			diag_rtcr;			// reset every 1 s by power line
+	uint32			diag_rtcr_total;	// cumulative across the whole boot
 	uint32			diag_rtcr_timeouts;
 	uint32			diag_fw_timeouts;
 	uint32			diag_csb_mismatch;
+	int32			diag_disp_unhandled;	// per-second unhandled DE/PCH/PCU IRQs
+	int32			diag_disp_last_iir;		// last unhandled DE/PCH/PCU/master bits
 };
 
 

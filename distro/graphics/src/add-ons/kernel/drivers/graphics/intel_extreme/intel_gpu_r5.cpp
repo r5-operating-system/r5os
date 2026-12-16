@@ -108,10 +108,12 @@ struct intel_trace_entry {
 static intel_trace_entry sTraceRing[kTraceRingSize];
 static uint32 sTraceHead = 0;
 static uint32 sTraceCount = 0;
-static bigtime_t sTraceLogAt = 0;
 static uint32 sTraceLastCsbStatus = 0;
 static uint32 sTraceLastCsbId = 0;
 static uint32 sTraceCsbTotal = 0;
+static int32 sActiveSlot = -1;
+static timer sTraceTimer;
+static int32 sTraceTimerArmed = 0;
 
 
 static void
@@ -205,10 +207,51 @@ static void
 engine_forget()
 {
 	sActive = NULL;
+	atomic_set(&sActiveSlot, -1);
 	sLastLoaded = NULL;
 	sOutgoing = NULL;
 	sKernelSwitch = false;
 	sKernelSwitchStuck = false;
+}
+
+
+// #5614 (round 3 review): 1/s repeating timer under gpu_debug so the trace
+// line prints even when the GPU is idle or the retire thread is asleep, with
+// no lock and no MMIO reads.
+static int32
+intel_trace_timer(timer* /*event*/)
+{
+	intel_gpu* gpu = sIntelGpu;
+	if (gpu == NULL || !gpu->kernel_on)
+		return B_HANDLED_INTERRUPT;
+	int32 dispUnh = atomic_get_and_set(&gpu->diag_disp_unhandled, 0);
+	uint32 dispIir = (uint32)atomic_get(&gpu->diag_disp_last_iir);
+	INTEL_KERNEL_LOG("trace: seq %" B_PRIu64 " active %" B_PRId32 " pend %"
+		B_PRIu32 " last_csb 0x%08" B_PRIx32 "/0x%08" B_PRIx32 " csb_n %"
+		B_PRIu32 " gt_irq %" B_PRId32 " usr_irq %" B_PRId32 " rtcr %" B_PRIu32
+		" rtcr_to %" B_PRIu32 " csb_mis %" B_PRIu32 " disp_unh %" B_PRId32
+		" disp_iir 0x%08" B_PRIx32 "\n", sSequence, atomic_get(&sActiveSlot),
+		sPendingCount, sTraceLastCsbStatus, sTraceLastCsbId, sTraceCsbTotal,
+		gpu->gt_interrupts, gpu->user_interrupts, gpu->diag_rtcr_total,
+		gpu->diag_rtcr_timeouts, gpu->diag_csb_mismatch, dispUnh, dispIir);
+	return B_HANDLED_INTERRUPT;
+}
+
+
+static void
+intel_trace_timer_start()
+{
+	if (gpu_debug_enabled() && atomic_get_and_set(&sTraceTimerArmed, 1) == 0) {
+		add_timer(&sTraceTimer, intel_trace_timer, 1000000, B_PERIODIC_TIMER);
+	}
+}
+
+
+static void
+intel_trace_timer_stop()
+{
+	if (atomic_get_and_set(&sTraceTimerArmed, 0) != 0)
+		cancel_timer(&sTraceTimer);
 }
 
 
@@ -297,8 +340,10 @@ vm_free(intel_gpu_vm* vm)
 		if (request.vm == vm)
 			request.vm = NULL;
 	}
-	if (sActive == vm)
+	if (sActive == vm) {
 		sActive = NULL;
+		atomic_set(&sActiveSlot, -1);
+	}
 	if (sLastLoaded == vm)
 		sLastLoaded = NULL;
 	if (sOutgoing == vm)
@@ -477,24 +522,25 @@ intel_progress()
 					sCsbMismatchLogged = true;
 					INTEL_KERNEL_LOG("CSB ACTIVE_IDLE context 0x%08" B_PRIx32
 						", expected 0x%08" B_PRIx32 " (status 0x%08" B_PRIx32
-						"), keeping active\n", lastId, expected, last);
+						")\n", lastId, expected, last);
 					trace_dump("csb mismatch");
 				}
-			} else {
-				// The context of the last submit ran to idle, so the engine
-				// switched away from the one before and saved it
-				sActive = NULL;
-				sOutgoing = NULL;
-				if (sKernelSwitch) {
-					// the engine saved the file context and holds the kernel's
-					if (sKernelSwitchStuck) {
-						INTEL_KERNEL_LOG(
-							"kernel context switch finished late\n");
-					}
-					sKernelSwitch = false;
-					sKernelSwitchStuck = false;
-					sLastLoaded = NULL;
+			}
+			// Linux gen8_csb_parse() does not gate completion on the context
+			// ID (that is gen12+); the engine is idle on ACTIVE_IDLE, so
+			// always release sActive/sKernelSwitch to avoid stalling for 10 s.
+			sActive = NULL;
+			atomic_set(&sActiveSlot, -1);
+			sOutgoing = NULL;
+			if (sKernelSwitch) {
+				// the engine saved the file context and holds the kernel's
+				if (sKernelSwitchStuck) {
+					INTEL_KERNEL_LOG(
+						"kernel context switch finished late\n");
 				}
+				sKernelSwitch = false;
+				sKernelSwitchStuck = false;
+				sLastLoaded = NULL;
 			}
 		}
 	} else {
@@ -551,25 +597,6 @@ intel_progress()
 		sPendingCount--;
 	}
 
-	// #5614 (stick 4): 1/s compact trace line behind gpu_debug so starts
-	// without intel_power still record submits, CSB, IRQs and RTCR up to ~2 s
-	// before a freeze.
-	if (gpu_debug_enabled()) {
-		bigtime_t now = system_time();
-		if (now - sTraceLogAt >= 1000000) {
-			sTraceLogAt = now;
-			INTEL_KERNEL_LOG("trace: seq %" B_PRIu64 " active %d pend %"
-				B_PRIu32 " last_csb 0x%08" B_PRIx32 "/0x%08" B_PRIx32
-				" csb_n %" B_PRIu32 " gt_irq %" B_PRId32 " usr_irq %" B_PRId32
-				" rtcr %" B_PRIu32 " rtcr_to %" B_PRIu32 " csb_mis %" B_PRIu32
-				"\n", sSequence, sActive != NULL ? (int)sActive->slot : -1,
-				sPendingCount, sTraceLastCsbStatus, sTraceLastCsbId,
-				sTraceCsbTotal, gpu->gt_interrupts, gpu->user_interrupts,
-				gpu->diag_rtcr, gpu->diag_rtcr_timeouts,
-				gpu->diag_csb_mismatch);
-		}
-	}
-
 	if (sActive == NULL && sPendingCount == 0) {
 		intel_rest();
 		return;
@@ -591,6 +618,7 @@ intel_progress()
 		trace_record(kTraceElsp, (int8)vm->slot, vm->last_seq, vm->tail,
 			vm->pending_bytes);
 		sActive = vm;
+		atomic_set(&sActiveSlot, (int32)vm->slot);
 		// the old context stays held until this one ran (the CSB above)
 		if (sLastLoaded != vm)
 			sOutgoing = sLastLoaded;
@@ -1501,6 +1529,7 @@ intel_vm_flush()
 	if (gpu == NULL || !gpu->kernel_on || !sAwake)
 		return 1;
 	gpu->diag_rtcr++;
+	gpu->diag_rtcr_total++;
 	intel_gpu_write(*gpu, INTEL_GEN8_RTCR, INTEL_GEN8_RTCR_INVALIDATE);
 	bigtime_t deadline = system_time() + 4000;
 	while ((intel_gpu_read(*gpu, INTEL_GEN8_RTCR)
@@ -2289,6 +2318,7 @@ intel_gpu_kernel_start(intel_info& info)
 	gpu_lock();
 	intel_park();
 	gpu_unlock();
+	intel_trace_timer_start();
 
 	INTEL_KERNEL_LOG("R5 GPU interface on: /dev/gpu/intel_extreme/0, "
 		"%" B_PRIu32 " address spaces, GGTT %" B_PRIu64 " MiB\n",
@@ -2335,6 +2365,7 @@ intel_gpu_kernel_shutdown_end(intel_gpu& gpu, bool locked)
 	sAwake = false;
 	sIdleSince = 0;
 	intel_park_timer_cancel();
+	intel_trace_timer_stop();
 	if (locked)
 		gpu_unlock();
 }
@@ -2358,6 +2389,7 @@ intel_gpu_kernel_stop(intel_info& info)
 		intel_gpu_power_stop(*gpu);
 	sPowerOn = false;
 	intel_park_timer_cancel();
+	intel_trace_timer_stop();
 	sIdleSince = 0;
 	intel_gpu_reset(*gpu, true);
 	engine_forget();

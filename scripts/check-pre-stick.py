@@ -586,6 +586,16 @@ def check_p6_boots(commit: str) -> None:
             script.append('echo "== x1p-hand-ask"')
             script.append('BOOT_NEXT_YES=1 sh "$D/boot-next" || echo "x1p-hand-ask failed"')
             script.append('test -f $T/home/p6/x1p/hand-asked && echo "hand-asked ok" || echo "no hand-asked"')
+            # #5550: if x1p froze before asking Bluetooth, x1c asks it instead
+            script.append("rm -rf $T/home/p6")
+            script.append("mkdir -p $T/home/p6/x1c")
+            script.append("printf 'x1c\\n' > $T/home/p6/next")
+            script.append("printf 'p6 start x1c: PASS\\n' > $T/home/p6/x1c/checks.txt")
+            script.append("printf '" + "\\n".join(P6_STARTS["x1"][1]) + "\\n' > "
+                          "$T/us/kernel/drivers/intel_extreme")
+            script.append('echo "== x1c-hand-ask"')
+            script.append('BOOT_NEXT_YES=1 sh "$D/boot-next" || echo "x1c-hand-ask failed"')
+            script.append('test -f $T/home/p6/x1c/hand-asked && echo "x1c hand-asked ok" || echo "no x1c hand-asked"')
             # #5550: p6-measure hand fails with 1 published joystick and passes with 2
             script.append("mkdir -p $T/hand/x1p")
             script.append("printf '" + "\\n".join(P6_STARTS["x1"][0]) + "\\n' > $T/hand/x1p/settings")
@@ -619,7 +629,8 @@ def check_p6_boots(commit: str) -> None:
             out, extra = out.split("== x1a-freeze", 1)
             frozen, extra = extra.split("== x1p-freeze", 1)
             frozen_p, extra = extra.split("== x1p-hand-ask", 1)
-            hand_ask, extra = extra.split("== x1p-hand-1", 1)
+            hand_ask, extra = extra.split("== x1c-hand-ask", 1)
+            hand_ask_c, extra = extra.split("== x1p-hand-1", 1)
             hand1, hand2 = extra.split("== x1p-hand-2", 1)
             got = [line for line in frozen.strip().splitlines() if line]
             if got != P6_STARTS["x1"][0]:
@@ -632,6 +643,8 @@ def check_p6_boots(commit: str) -> None:
             if "hand-asked ok" not in hand_ask or "DualSense" not in hand_ask \
                     or "USB-BT600" not in hand_ask:
                 die(f"p6 x1p hand ask missing expected prompt: {hand_ask}")
+            if "x1c hand-asked ok" not in hand_ask_c or "DualSense" not in hand_ask_c:
+                die(f"p6 x1c hand fallback missing expected prompt: {hand_ask_c}")
             if "p6 start x1p by hand: FAIL" not in hand1 \
                     or "FAIL bluetooth: 'published joystick' 1 times" not in hand1:
                 die(f"p6 x1p hand(1 joystick) should FAIL: {hand1}")
