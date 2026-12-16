@@ -119,10 +119,6 @@ int32_t					hint_square(const uint32_t* values,
 							const uint32_t* solution, const bool* initial,
 							uint32_t count, int32_t picked);
 
-// "4:12" with ':', or "4.12" with '.' (the pixel list), from seconds.
-void					format_time(int64_t seconds, char separator,
-							char* buffer, size_t size);
-
 // The next digit from 1 to size, `step` on, round the ends (a shoulder
 // of the controller).
 uint32_t				next_digit(uint32_t digit, int32_t step,

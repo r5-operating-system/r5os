@@ -19,7 +19,6 @@
 
 // One pixel of empty space around every picture, so the linear filter of
 // the GPU does not pick up its neighbour.
-static const int32 kPadding = 1;
 
 
 Atlas::Atlas()
@@ -144,25 +143,48 @@ Atlas::Pebble(float side)
 	int32 pixels = (int32)floorf(side + 0.5f);
 	BString key;
 	key.SetToFormat("P|%d", (int)pixels);
-	std::map<BString, BRect>::iterator found = fEntries.find(key);
-	if (found != fEntries.end())
-		return found->second;
+	BRect frame = Find(key.String());
+	if (frame.IsValid())
+		return frame;
 
 	// At the size it is shown, 1:1 (docs/ICONS.md, "The pebble").
 	BBitmap* pebble = r5_pebble_bitmap(pixels);
 	if (pebble == NULL)
 		return BRect();
-	int32 width = pebble->Bounds().IntegerWidth() + 1;
-	int32 height = pebble->Bounds().IntegerHeight() + 1;
-	BRect frame;
-	if (!_Place(width, height, frame)) {
-		delete pebble;
+	frame = AddPicture(key.String(), pebble);
+	delete pebble;
+	return frame;
+}
+
+
+BRect
+Atlas::Find(const char* key) const
+{
+	std::map<BString, BRect>::const_iterator found = fEntries.find(key);
+	if (found == fEntries.end())
 		return BRect();
-	}
-	if (pebble->ColorSpace() == B_RGBA32 || pebble->ColorSpace() == B_RGB32) {
-		const uint8* source = (const uint8*)pebble->Bits();
+	return found->second;
+}
+
+
+BRect
+Atlas::AddPicture(const char* key, const BBitmap* picture)
+{
+	if (fBitmap == NULL || picture == NULL)
+		return BRect();
+	BRect frame = Find(key);
+	if (frame.IsValid())
+		return frame;
+	int32 width = picture->Bounds().IntegerWidth() + 1;
+	int32 height = picture->Bounds().IntegerHeight() + 1;
+	if (!_Place(width, height, frame))
+		return BRect();
+	// Another colour space keeps its place, empty, as the pebble did.
+	if (picture->ColorSpace() == B_RGBA32
+		|| picture->ColorSpace() == B_RGB32) {
+		const uint8* source = (const uint8*)picture->Bits();
 		uint8* target = (uint8*)fBitmap->Bits();
-		int32 sourceRow = pebble->BytesPerRow();
+		int32 sourceRow = picture->BytesPerRow();
 		int32 targetRow = fBitmap->BytesPerRow();
 		for (int32 y = 0; y < height; y++) {
 			memcpy(target + ((int32)frame.top + y) * targetRow
@@ -170,7 +192,6 @@ Atlas::Pebble(float side)
 				source + y * sourceRow, width * 4);
 		}
 	}
-	delete pebble;
 	fEntries[key] = frame;
 	fGeneration++;
 	return frame;

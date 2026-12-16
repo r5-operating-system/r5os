@@ -7,8 +7,9 @@
  * a list of quads; the Vulkan renderer and the BView fallback of
  * GlassBoardView draw the same list. The colours, the board glass, the
  * empty squares, the tile glass with its thin light edge and low shadow,
- * the merge ring, the streak of light and the pixel text are made here
- * once, so both games look the same from the same code.
+ * the merge ring, the streak of light, the party and the pixel text are
+ * made here once, so the games look the same from the same code. Memory
+ * uses them too (docs/design/PAIRS.md).
  */
 #ifndef GLASS_TILES_H
 #define GLASS_TILES_H
@@ -21,6 +22,11 @@
 #include <Rect.h>
 
 #include <vector>
+
+
+namespace BGameKit {
+	class BPartyEffect;
+}
 
 
 enum QuadKind {
@@ -152,6 +158,18 @@ void					add_streak(std::vector<Quad>& quads, BRect frame,
 void					add_pixels(std::vector<Quad>& quads,
 							const char* text, BPoint center, float pixel,
 							rgb_color color, float alpha, bool shadow);
+
+// Doubles' party, shared with Memory (docs/design/DOUBLES.md, "2048";
+// docs/design/PAIRS.md, "Effects"): three bursts in the R5 wave colours,
+// one from `hero` and two over `board`, and confetti over `area`, from
+// `now`.
+void					start_party(BGameKit::BPartyEffect& effect,
+							BPoint hero, BRect board, BRect area,
+							bigtime_t now);
+// The pieces of a party that show at `now`: squares, confetti turned.
+void					add_party(std::vector<Quad>& quads,
+							const BGameKit::BPartyEffect& effect,
+							bigtime_t now);
 
 
 }	// namespace GlassTiles
