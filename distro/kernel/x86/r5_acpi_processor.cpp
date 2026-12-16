@@ -76,6 +76,7 @@ struct processor {
 
 static int32 sResult = R5_ACPI_PROCESSOR_NOT_RUN;
 static uint32 sCapabilities;
+static uint32 sPlatformControl;
 
 
 /*!	Evaluates _OSC with \a count capability words. On B_OK, \a returned
@@ -197,6 +198,7 @@ negotiate_platform(acpi_module_info* acpi)
 	// The acknowledged bits are what the OS now controls. Linux complains
 	// about the error bits here, but keeps the acknowledged bits.
 	uint32 control = capabilities[1] & returned[1];
+	sPlatformControl = control;
 	dprintf("R5 ACPI: platform _OSC: support 0x%08" B_PRIx32 ", query "
 		"returned 0x%08" B_PRIx32 "/0x%08" B_PRIx32 ", request 0x%08"
 		B_PRIx32 " returned 0x%08" B_PRIx32 "/0x%08" B_PRIx32 ", control "
@@ -441,4 +443,11 @@ r5_acpi_processor_result(uint32* capabilities)
 	if (capabilities != NULL)
 		*capabilities = sCapabilities;
 	return atomic_get(&sResult);
+}
+
+
+uint32
+r5_acpi_platform_control(void)
+{
+	return sPlatformControl;
 }

@@ -27,6 +27,7 @@
 #include <KernelExport.h>
 
 #include <arch_cpu.h>
+#include <arch/x86/r5_acpi_processor.h>
 #include <cpu.h>
 #include <kernel.h>
 #include <lock.h>
@@ -169,6 +170,7 @@ static int32 sMappingCount;
 static mutex sLock = MUTEX_INITIALIZER("amd cppc acpi");
 static acpi_module_info* sACPI;
 static device_manager_info* sDeviceManager;
+static bool sSystemMemoryAllowed;
 
 
 //	#pragma mark - system memory
@@ -551,6 +553,8 @@ register_usable(const generic_register& reg)
 		return false;
 	if (reg.address == 0)
 		return false;
+	if (reg.space == kSpaceSystemMemory && !sSystemMemoryAllowed)
+		return false;
 	return reg.space == kSpacePCC || register_address(reg,
 		register_bytes(reg)) != NULL;
 }
@@ -769,6 +773,28 @@ find_processors()
 }
 
 
+/*!	cpc_supported_by_cpu() of arch/x86/kernel/acpi/cppc.c in Linux: the AMD
+	processors whose _CPC Linux reads even when the firmware did not grant
+	CPPC v2 in the platform _OSC. Its last case, the CPPC MSR, never
+	reaches this file.
+*/
+static bool
+cpc_supported_by_cpu()
+{
+	const cpu_ent& cpu = gCPU[0];
+	uint32 family = cpu.arch.family;
+	if (family == 0xf)
+		family += cpu.arch.extended_family;
+	uint32 model = (cpu.arch.extended_model << 4) + cpu.arch.model;
+
+	if (family == 0x19)
+		return model <= 0x0f || (model >= 0x20 && model <= 0x2f);
+	if (family == 0x17)
+		return model >= 0x30 && model <= 0x7f;
+	return false;
+}
+
+
 //	#pragma mark - interface
 
 
@@ -786,6 +812,20 @@ amd_cppc_acpi_init()
 	// One line when this path gives up, so a boot log says why a computer
 	// without the CPPC MSR has no profiles.
 	dprintf("R5 CPPC: no CPPC MSR, trying the ACPI _CPC registers\n");
+
+	// acpi_cppc_processor_probe() in drivers/acpi/cppc_acpi.c: without CPPC
+	// v2 granted in the platform _OSC, _CPC is read only on the processors
+	// cpc_supported_by_cpu() names, and a register in system memory also
+	// needs the flexible address space bit, or that same exception.
+	uint32 control = r5_acpi_platform_control();
+	bool cpuSupported = cpc_supported_by_cpu();
+	if ((control & R5_OSC_SB_CPCV2_SUPPORT) == 0 && !cpuSupported) {
+		dprintf("R5 CPPC: the platform _OSC did not grant CPPC v2 "
+			"(control 0x%08" B_PRIx32 "), no _CPC\n", control);
+		return B_NOT_SUPPORTED;
+	}
+	sSystemMemoryAllowed = cpuSupported
+		|| (control & R5_OSC_SB_CPC_FLEXIBLE_ADR_SPACE) != 0;
 	if (get_module(B_ACPI_MODULE_NAME, (module_info**)&sACPI) != B_OK) {
 		dprintf("R5 CPPC: no ACPI module, no _CPC\n");
 		sACPI = NULL;

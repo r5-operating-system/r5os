@@ -158,6 +158,8 @@ Before any cpufreq or cpuidle module is loaded, the kernel tells the firmware wh
 2. The processor `_OSC` (Intel UUID `4077A616-290C-47BE-9EBD-D87058713953`) of every processor that is present, with the capability word of Linux's `arch_acpi_set_proc_cap_bits()`. Bit 12 (0x1000) is set when the CPU has HWP: Linux calls it collaborative processor performance control, FreeBSD native handling of CPPC notifications. Without it, the SMM code of some ThinkPads handles those notifications itself and hangs once HWP is on.
 3. When one processor `_OSC` fails, every processor gets `_PDC` with the same word (Intel and Centaur only).
 
+On AMD the processor word has no HWP bit and no EST bits, as in Linux, and no `_PDC` is sent. The `_CPC` path of `amd_pstates` (`amd_cppc_acpi.cpp`, processors without the CPPC MSR) uses what step 1 granted, as Linux's `acpi_cppc_processor_probe()`: without CPPC v2 it reads `_CPC` only on the Zen 2 and early Zen 3 models that Linux's `cpc_supported_by_cpu()` names, and a register in system memory also needs the flexible address space bit (`r5_acpi_platform_control()`). The CPPC MSR path does not depend on `_OSC`.
+
 The syslog has one `R5 ACPI: platform _OSC:` line and one `R5 ACPI: processor` line per processor, with the bits sent and the bits returned. `x86_acpi_cstates` no longer evaluates `_OSC` or `_PDC` itself; `r5_acpi_processor_result()` tells a module what happened.
 
 ### Intel HWP

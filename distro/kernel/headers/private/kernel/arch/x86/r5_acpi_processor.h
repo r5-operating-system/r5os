@@ -64,6 +64,13 @@ void r5_acpi_processor_handshake(void);
 */
 int32 r5_acpi_processor_result(uint32* capabilities);
 
+/*!	The R5_OSC_SB_* bits the firmware granted in the platform _OSC of \_SB,
+	0 when it granted none or has no such _OSC. Linux keeps the same as
+	osc_sb_cppc2_support_acked and osc_cpc_flexible_adr_space_confirmed;
+	amd_cppc_acpi.cpp gates the _CPC registers on it as cppc_acpi.c does.
+*/
+uint32 r5_acpi_platform_control(void);
+
 #ifdef __cplusplus
 }
 #endif
