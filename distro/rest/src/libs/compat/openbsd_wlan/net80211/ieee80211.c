@@ -1215,8 +1215,8 @@ ieee80211_setmode(struct ieee80211com *ic, enum ieee80211_phymode mode)
 		} else if (c->ic_flags != 0 &&
 		    (c->ic_flags & modeflags) == modeflags &&
 		    (c->ic_xflags & modexflags) == modexflags)
-		// SPDX-SnippetEnd
 			break;
+		// SPDX-SnippetEnd
 	}
 	if (i > IEEE80211_CHAN_MAX) {
 		DPRINTF(("no channels found for mode %u\n", mode));
@@ -1238,8 +1238,8 @@ ieee80211_setmode(struct ieee80211com *ic, enum ieee80211_phymode mode)
 		} else if (c->ic_flags != 0 &&
 		    (c->ic_flags & modeflags) == modeflags &&
 		    (c->ic_xflags & modexflags) == modexflags)
-		// SPDX-SnippetEnd
 			setbit(ic->ic_chan_active, i);
+		// SPDX-SnippetEnd
 	}
 	/*
 	 * If no current/default channel is setup or the current
@@ -1316,8 +1316,8 @@ ieee80211_next_mode(struct ifnet *ifp)
 		// SPDX-License-Identifier: MIT
 		if (mode == IEEE80211_MODE_11AC ||
 		    mode == IEEE80211_MODE_11AX)
-		// SPDX-SnippetEnd
 			continue;
+		// SPDX-SnippetEnd
 
 		/* Start over if we have already tried all modes. */
 		if (mode == IEEE80211_MODE_MAX) {

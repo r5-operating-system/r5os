@@ -295,10 +295,10 @@ ieee80211_mgmt_output(struct ifnet *ifp, struct ieee80211_node *ni,
  * 11G		15*	1023	(*) aCWmin(1)
  * 11N		15	1023
  */
-const struct ieee80211_edca_ac_params
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
+const struct ieee80211_edca_ac_params
     ieee80211_edca_table[IEEE80211_MODE_MAX][EDCA_NUM_AC] = {
 	[IEEE80211_MODE_11B] = {
 		[EDCA_AC_BK] = { 5, 10, 7,   0 },
@@ -340,10 +340,10 @@ const struct ieee80211_edca_ac_params
 // SPDX-SnippetEnd
 
 #ifndef IEEE80211_STA_ONLY
-const struct ieee80211_edca_ac_params
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
+const struct ieee80211_edca_ac_params
     ieee80211_qap_edca_table[IEEE80211_MODE_MAX][EDCA_NUM_AC] = {
 	[IEEE80211_MODE_11B] = {
 		[EDCA_AC_BK] = { 5, 10, 7,   0 },

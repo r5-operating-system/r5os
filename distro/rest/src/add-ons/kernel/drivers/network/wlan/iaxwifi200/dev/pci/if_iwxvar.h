@@ -776,6 +776,12 @@ struct iwx_softc {
 	int sc_hw_err_restarts;
 	time_t sc_hw_err_window;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	/* Restarts after a Tx queue timeout, see iwx_watchdog(). */
+	int sc_tx_timeout_restarts;
+	// SPDX-SnippetEnd
 
 	struct rwlock ioctl_rwl;
 

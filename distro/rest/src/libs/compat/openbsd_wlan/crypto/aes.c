@@ -36,6 +36,16 @@
 #include <stdint.h>
 #include <string.h>
 #endif
+
+static unsigned	aes_ct_keysched(uint32_t *comp_skey, const void *key,
+	    size_t key_len);
+static void	aes_ct_skey_expand(uint32_t *skey, unsigned num_rounds,
+	    const uint32_t *comp_skey);
+static void	aes_ct_bitslice_encrypt(unsigned num_rounds, const uint32_t *skey,
+	    uint32_t *q);
+static void	aes_ct_bitslice_invSbox(uint32_t *q);
+static void	aes_ct_bitslice_decrypt(unsigned num_rounds, const uint32_t *skey,
+	    uint32_t *q);
 // SPDX-SnippetEnd
 
 #include "aes.h"
@@ -389,11 +399,7 @@ aes_keysched_base(uint32_t *skey, const void *key, size_t key_len)
  * on key size). The number of rounds is returned. If the key size is
  * invalid (not 16, 24 or 32), then 0 is returned.
  */
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
-static unsigned
-// SPDX-SnippetEnd
+unsigned
 aes_ct_keysched(uint32_t *comp_skey, const void *key, size_t key_len)
 {
 	uint32_t skey[60];
@@ -425,11 +431,7 @@ aes_ct_keysched(uint32_t *comp_skey, const void *key, size_t key_len)
  * a larger array suitable for aes_ct_bitslice_encrypt() and
  * aes_ct_bitslice_decrypt().
  */
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
-static void
-// SPDX-SnippetEnd
+void
 aes_ct_skey_expand(uint32_t *skey,
 	unsigned num_rounds, const uint32_t *comp_skey)
 {
@@ -520,11 +522,7 @@ mix_columns(uint32_t *q)
  * eight 32-bit words, two block encryptions are actually performed
  * in parallel.
  */
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
-static void
-// SPDX-SnippetEnd
+void
 aes_ct_bitslice_encrypt(unsigned num_rounds,
 	const uint32_t *skey, uint32_t *q)
 {
@@ -545,11 +543,7 @@ aes_ct_bitslice_encrypt(unsigned num_rounds,
 /*
  * Like aes_ct_bitslice_Sbox(), but for the inverse S-box.
  */
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
-static void
-// SPDX-SnippetEnd
+void
 aes_ct_bitslice_invSbox(uint32_t *q)
 {
 	/*
@@ -663,11 +657,7 @@ inv_mix_columns(uint32_t *q)
  * eight 32-bit words, two block decryptions are actually performed
  * in parallel.
  */
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
-static void
-// SPDX-SnippetEnd
+void
 aes_ct_bitslice_decrypt(unsigned num_rounds,
 	const uint32_t *skey, uint32_t *q)
 {

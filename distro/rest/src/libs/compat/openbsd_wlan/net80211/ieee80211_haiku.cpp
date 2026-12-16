@@ -283,18 +283,18 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 			struct ieee80211_nodereq nodereq;
 			struct ieee80211_nodereq_all nodereq_all = {};
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-SnippetCopyrightText: 2026 Dru Satori
+			// SPDX-License-Identifier: MIT
 			// We need a scan_result of maximum possible size to work with.
 			struct ieee80211req_scan_result* sr = (struct ieee80211req_scan_result*)
-				// SPDX-SnippetBegin
-				// SPDX-SnippetCopyrightText: 2026 jmgasper
-				// SPDX-SnippetCopyrightText: 2026 Dru Satori
-				// SPDX-License-Identifier: MIT
 				alloca(sizeof(struct ieee80211req_scan_result) + IEEE80211_NWID_LEN
 					+ 257 + IEEE80211_HE_CAPS_IE_MAX_LEN);
 
 			uint16 remaining = ireq.i_len, offset = 0;
 			bool sawBss = false;
-				// SPDX-SnippetEnd
+			// SPDX-SnippetEnd
 			for (int i = 0; remaining > 0; i++) {
 				nodereq_all.na_node = &nodereq;
 				nodereq_all.na_size = sizeof(struct ieee80211_nodereq);

@@ -145,7 +145,15 @@
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 /* Keep HE association switchable while the firmware rate path is tested. */
-#define IWX_ENABLE_HE_ASSOCIATION 1
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*
+ * R5: off until an X1 test turns it on. The #5614 freeze test must not
+ * also change association (HE station context, 11AX filter, HE rate control).
+ */
+#define IWX_ENABLE_HE_ASSOCIATION 0
 // SPDX-SnippetEnd
 
 #define le16_to_cpup(_a_) (le16toh(*(const uint16_t *)(_a_)))
@@ -3194,9 +3202,6 @@ iwx_setup_ht_rates(struct iwx_softc *sc)
 
 void
 iwx_setup_vht_rates(struct iwx_softc *sc)
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 jmgasper
-// SPDX-License-Identifier: MIT
 {
 	struct ieee80211com *ic = &sc->sc_ic;
 	uint8_t rx_ant = iwx_fw_valid_rx_ant(sc);
@@ -3223,6 +3228,9 @@ iwx_setup_vht_rates(struct iwx_softc *sc)
 	ic->ic_vht_txmcs = ic->ic_vht_rxmcs;
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
 void
 iwx_setup_he_rates(struct iwx_softc *sc)
 {
@@ -6927,9 +6935,15 @@ iwx_add_sta_cmd(struct iwx_softc *sc, struct iwx_node *in, int update)
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT
+			/*
+			 * The width is one two-bit value (80 MHz is 2, 160 MHz
+			 * is 3), not a set of flags: 40 "or" 80 reads 160.
+			 */
 			if (in->in_phyctxt &&
 			    in->in_phyctxt->vht_chan_width ==
 			    IEEE80211_VHTOP0_CHAN_WIDTH_80) {
+				add_sta_cmd.station_flags &= htole32(
+				    ~IWX_STA_FLG_FAT_EN_MSK);
 				add_sta_cmd.station_flags |= htole32(
 				    IWX_STA_FLG_FAT_EN_80MHZ);
 			}
@@ -6968,16 +6982,6 @@ iwx_add_sta_cmd(struct iwx_softc *sc, struct iwx_node *in, int update)
 			break;
 		}
 	}
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (update && (in->in_ni.ni_flags & IEEE80211_NODE_HE))
-		printf("%s: HE STA flags=0x%x node=0x%x HE rxmcs=0x%x HT ss2=0x%x VHT rxmcs=0x%x AID=%u\n",
-		    DEVNAME(sc), le32toh(add_sta_cmd.station_flags),
-		    in->in_ni.ni_flags, in->in_ni.ni_he_rxmcs_80,
-		    in->in_ni.ni_rxmcs[1], in->in_ni.ni_vht_rxmcs,
-		    le16toh(add_sta_cmd.assoc_id));
-	// SPDX-SnippetEnd
 
 	status = IWX_ADD_STA_SUCCESS;
 	err = iwx_send_cmd_pdu_status(sc, IWX_ADD_STA, sizeof(add_sta_cmd),
@@ -8450,13 +8454,6 @@ iwx_rs_init_v3(struct iwx_softc *sc, struct iwx_node *in)
 	    (ni->ni_flags & IEEE80211_NODE_HE) == 0 &&
 	    ieee80211_node_supports_vht_sgi80(ni))
 		cfg_cmd.sgi_ch_width_supp |= (1 << IWX_TLC_MNG_CH_WIDTH_80MHZ);
-	if (ni->ni_flags & IEEE80211_NODE_HE)
-		printf("%s: HE TLC v3 width=%u sgi=%u flags=0x%x rates=%x/%x mpdu=%u\n",
-		    DEVNAME(sc), cfg_cmd.max_ch_width, cfg_cmd.sgi_ch_width_supp,
-		    le16toh(cfg_cmd.flags),
-		    le16toh(cfg_cmd.ht_rates[0][0]),
-		    le16toh(cfg_cmd.ht_rates[1][0]),
-		    le16toh(cfg_cmd.max_mpdu_len));
 	// SPDX-SnippetEnd
 
 	cmd_id = iwx_cmd_id(IWX_TLC_MNG_CONFIG_CMD, IWX_DATA_PATH_GROUP, 0);
@@ -8549,13 +8546,6 @@ iwx_rs_init_v4(struct iwx_softc *sc, struct iwx_node *in)
 	    (ni->ni_flags & IEEE80211_NODE_HE) == 0 &&
 	    ieee80211_node_supports_vht_sgi80(ni))
 		cfg_cmd.sgi_ch_width_supp |= (1 << IWX_TLC_MNG_CH_WIDTH_80MHZ);
-	if (ni->ni_flags & IEEE80211_NODE_HE)
-		printf("%s: HE TLC v4 width=%u sgi=%u flags=0x%x rates=%x/%x mpdu=%u\n",
-		    DEVNAME(sc), cfg_cmd.max_ch_width, cfg_cmd.sgi_ch_width_supp,
-		    le16toh(cfg_cmd.flags),
-		    le16toh(cfg_cmd.ht_rates[0][0]),
-		    le16toh(cfg_cmd.ht_rates[1][0]),
-		    le16toh(cfg_cmd.max_mpdu_len));
 	// SPDX-SnippetEnd
 
 	cmd_id = iwx_cmd_id(IWX_TLC_MNG_CONFIG_CMD, IWX_DATA_PATH_GROUP, 0);
@@ -8682,9 +8672,6 @@ iwx_rs_update(struct iwx_softc *sc, struct iwx_tlc_update_notif *notif)
 			ni->ni_txmcs = rate_n_flags & IWX_RATE_MCS_CODE_MSK;
 			ni->ni_he_ss = ((rate_n_flags & IWX_RATE_MCS_NSS_MSK) >>
 			    IWX_RATE_MCS_NSS_POS) + 1;
-			printf("%s: firmware HE rate MCS %d NSS %d flags 0x%x\n",
-			    DEVNAME(sc), ni->ni_txmcs, ni->ni_he_ss,
-			    rate_n_flags);
 			return;
 		} else if (mod_type == IWX_RATE_MCS_VHT_MSK) {
 			ni->ni_txmcs = (rate_n_flags &
@@ -9069,9 +9056,10 @@ iwx_cfg_he_sta(struct iwx_softc *sc, struct iwx_node *in)
 	cmd3.bss_color = (he_op >> 24) & 0x3f;
 	cmd3.htc_trig_based_pkt_ext = he_op & 0x7;
 	cmd3.frame_time_rts_th = htole16((he_op >> 4) & 0x3ff);
-	if (ni->ni_he_oper_params[3] & 0x40)
-		flags |= (1U << 5); /* STA_CTXT_HE_BSS_COLOR_DIS */
+	/* BSS Color Information: bit 6 is partial colour, bit 7 disabled. */
 	if (ni->ni_he_oper_params[3] & 0x80)
+		flags |= (1U << 5); /* STA_CTXT_HE_BSS_COLOR_DIS */
+	if (ni->ni_he_oper_params[3] & 0x40)
 		flags |= (1U << 6); /* STA_CTXT_HE_PARTIAL_BSS_COLOR */
 	if (ni->ni_he_mac_cap[0] & 0x01)
 		htc_flags |= 1; /* IWL_HE_HTC_SUPPORT */
@@ -9101,14 +9089,48 @@ iwx_cfg_he_sta(struct iwx_softc *sc, struct iwx_node *in)
 		cmd = &cmd2;
 		size = ver == 1 ? sizeof(cmd2) - 8 : sizeof(cmd2);
 	}
-	printf("%s: configuring HE station context v%u color %u PE %u RTS %u PPE len %u first %u/%u\n",
-	    DEVNAME(sc), ver, cmd3.bss_color, cmd3.htc_trig_based_pkt_ext,
-	    le16toh(cmd3.frame_time_rts_th), ni->ni_he_ppe_len,
-	    cmd3.pkt_ext.pkt_ext_qam_th[0][0][0],
-	    cmd3.pkt_ext.pkt_ext_qam_th[0][0][1]);
 	return iwx_send_cmd_pdu(sc,
 	    IWX_WIDE_ID(IWX_DATA_PATH_GROUP, IWX_STA_HE_CTXT_CMD),
 	    0, size, cmd);
+}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+/*
+ * Says once per association what was negotiated, instead of a line per
+ * rate change: the syslog is the only place that shows the width in use.
+ */
+static void
+iwx_log_association(struct iwx_softc *sc, struct iwx_node *in)
+{
+	struct ieee80211com *ic = &sc->sc_ic;
+	struct ieee80211_node *ni = &in->in_ni;
+	const char *mode = "legacy";
+	int width = 20;
+
+	if (ni->ni_flags & IEEE80211_NODE_HE)
+		mode = "HE (802.11ax)";
+	else if (ni->ni_flags & IEEE80211_NODE_VHT)
+		mode = "VHT (802.11ac)";
+	else if (ni->ni_flags & IEEE80211_NODE_HT)
+		mode = "HT (802.11n)";
+
+	if (in->in_phyctxt != NULL) {
+		if (in->in_phyctxt->vht_chan_width ==
+		    IEEE80211_VHTOP0_CHAN_WIDTH_80)
+			width = 80;
+		else if (in->in_phyctxt->sco == IEEE80211_HTOP0_SCO_SCA ||
+		    in->in_phyctxt->sco == IEEE80211_HTOP0_SCO_SCB)
+			width = 40;
+	}
+
+	printf("%s: associated on channel %u, %s, %d MHz%s%s\n",
+	    DEVNAME(sc), ieee80211_chan2ieee(ic, ni->ni_chan), mode, width,
+	    sc->sc_use_mld_api ? ", MLD commands" : "",
+	    (ni->ni_flags & IEEE80211_NODE_HECAP) != 0
+	    && (ni->ni_flags & IEEE80211_NODE_HE) == 0 ? " (AP has HE)" : "");
 }
 // SPDX-SnippetEnd
 
@@ -9242,6 +9264,12 @@ iwx_run(struct iwx_softc *sc)
 		    DEVNAME(sc), err);
 		return err;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	iwx_log_association(sc, in);
+	// SPDX-SnippetEnd
 
 	return 0;
 }
@@ -10450,6 +10478,12 @@ iwx_stop(struct ifnet *ifp)
 	splx(s);
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define IWX_TX_TIMEOUT_MAX_RESTARTS	3
+// SPDX-SnippetEnd
+
 void
 iwx_watchdog(struct ifnet *ifp)
 {
@@ -10466,7 +10500,33 @@ iwx_watchdog(struct ifnet *ifp)
 	for (i = 0; i < nitems(sc->sc_tx_timer); i++) {
 		if (sc->sc_tx_timer[i] > 0) {
 			if (--sc->sc_tx_timer[i] == 0) {
-				printf("%s: device timeout\n", DEVNAME(sc));
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				/*
+				 * The watchdog now runs, so a queue that stays stuck
+				 * would restart the device every 15 seconds. Allow a
+				 * few restarts per attach, then only count the error.
+				 */
+				if (sc->sc_tx_timeout_restarts >=
+				    IWX_TX_TIMEOUT_MAX_RESTARTS) {
+					if (sc->sc_tx_timeout_restarts ==
+					    IWX_TX_TIMEOUT_MAX_RESTARTS) {
+						sc->sc_tx_timeout_restarts++;
+						printf("%s: device timeout on Tx queue %d; "
+						    "%d restarts already, not restarting "
+						    "again\n", DEVNAME(sc), i,
+						    IWX_TX_TIMEOUT_MAX_RESTARTS);
+					}
+					ifp->if_oerrors++;
+					return;
+				}
+				sc->sc_tx_timeout_restarts++;
+				printf("%s: device timeout on Tx queue %d, "
+				    "restarting (%d of %d)\n", DEVNAME(sc), i,
+				    sc->sc_tx_timeout_restarts,
+				    IWX_TX_TIMEOUT_MAX_RESTARTS);
+				// SPDX-SnippetEnd
 				if (ifp->if_flags & IFF_DEBUG) {
 					iwx_nic_error(sc);
 					iwx_dump_driver_status(sc);

@@ -1689,10 +1689,10 @@ ieee80211_end_scan(struct ifnet *ifp)
 			return;
 		}
 #endif
-		/*
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-License-Identifier: MIT
+		/*
 		 * Haiku: nobody asked us to join a network, so one pass over
 		 * the channels is enough for the list the network menu shows.
 		 * Scanning on and on keeps the radio off its channel, which on
@@ -1707,9 +1707,9 @@ ieee80211_end_scan(struct ifnet *ifp)
 			ic->ic_xflags |= IEEE80211_F_SCAN_PAUSED;
 			return;
 		}
+		// SPDX-SnippetEnd
 
 		/*
-		// SPDX-SnippetEnd
 		 * Reset the list of channels to scan and scan the next mode
 		 * if nothing has been found.
 		 * If the device scans all bands in one fell swoop, return
@@ -3528,8 +3528,8 @@ ieee80211_node_leave(struct ieee80211com *ic, struct ieee80211_node *ni)
 	    ((ic->ic_curmode == IEEE80211_MODE_11N ||
 	    ic->ic_curmode == IEEE80211_MODE_11AX) &&
 	    IEEE80211_IS_CHAN_2GHZ(ic->ic_bss->ni_chan)))
-	// SPDX-SnippetEnd
 		ieee80211_node_leave_11g(ic, ni);
+	// SPDX-SnippetEnd
 
 	if (ni->ni_flags & IEEE80211_NODE_HT)
 		ieee80211_node_leave_ht(ic, ni);
