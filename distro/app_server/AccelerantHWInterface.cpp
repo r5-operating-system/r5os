@@ -1405,23 +1405,28 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
 	// R5_DISPLAY_CURSOR_PLACES); otherwise the cursor is drawn in software
 	// on every screen.
 	bool r5HardwareAllowed = R5CountOutputs() == 0 || fR5CursorPlaced;
-	// #5609: during a drag the hardware shows the cursor with the drag
-	// picture (fCursorAndDragBitmap, made by _AdoptDragBitmap()); a cursor
-	// that is not the current one yet gets it after HWInterface::SetCursor.
+	// #5609: during a drag a bitmap hardware cursor shows the cursor with
+	// the drag picture (fCursorAndDragBitmap, made by _AdoptDragBitmap()); a
+	// cursor that is not the current one yet gets it after
+	// HWInterface::SetCursor. An accelerant with only the BeOS shape
+	// (intel_extreme) is not touched.
 	ServerCursorReference r5Shown;
-	if (fFloatingOverlaysLock.Lock()) {
+	if (fAccSetCursorBitmap != NULL && fFloatingOverlaysLock.Lock()) {
 		if (fDragBitmap.IsSet() && fCursor.Get() == cursor
 			&& fCursorAndDragBitmap.IsSet())
 			r5Shown = fCursorAndDragBitmap;
 		fFloatingOverlaysLock.Unlock();
 	}
 	if (r5Shown.IsSet()) {
-		// The paths below would show the cursor without the picture.
+		// The paths below would show the cursor without the picture. The
+		// combined image has the drag bitmap's colour space, but its alpha
+		// is always set (premultiplied, the cleared part 0): it is
+		// B_RGBA32 even when the drag bitmap is B_RGB32.
 		ServerCursor* image = r5Shown.Get();
-		if (r5HardwareAllowed && fAccSetCursorBitmap != NULL) {
+		if (r5HardwareAllowed) {
 			cursorSet = fAccSetCursorBitmap((uint16)image->Width(),
 				(uint16)image->Height(), (uint16)image->GetHotSpot().x,
-				(uint16)image->GetHotSpot().y, image->ColorSpace(),
+				(uint16)image->GetHotSpot().y, B_RGBA32,
 				(uint16)image->BytesPerRow(), image->Bits()) == B_OK;
 		}
 		r5HardwareAllowed = false;
@@ -1521,7 +1526,7 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	// #5609: a new cursor during a drag: now with the drag picture
-	if (cursorSet && !r5Shown.IsSet()) {
+	if (cursorSet && !r5Shown.IsSet() && fAccSetCursorBitmap != NULL) {
 		bool dragging = false;
 		if (fFloatingOverlaysLock.Lock()) {
 			// the same test as above, so the second call takes r5Shown
@@ -1577,6 +1582,9 @@ AccelerantHWInterface::_R5PlaceCursor(const r5_output* outputs, int32 count)
 		places[placed].top = outputs[i].top;
 		placed++;
 	}
+	// One screen draws at (0, 0) whatever its place was (_CopyToFront()).
+	if (count == 0)
+		return hook(0, 0, NULL, 0) == B_OK;
 	return hook(fR5MainLeft, fR5MainTop, places, placed) == B_OK;
 }
 // SPDX-SnippetEnd
@@ -1789,6 +1797,8 @@ AccelerantHWInterface::R5SetOutputs(const r5_output* outputs, int32 count,
 				// Without a buffer for the desktop, go back to one screen.
 				fBackBuffer.Unset();
 				HWInterface::R5SetOutputs(NULL, 0, 0, 0);
+				// #5609: and the hardware cursor to the main screen alone
+				fR5CursorPlaced = _R5PlaceCursor(NULL, 0);
 				fBackBuffer.SetTo(new(nothrow) MallocBuffer(
 					fFrontBuffer->Width(), fFrontBuffer->Height()));
 				status = B_NO_MEMORY;

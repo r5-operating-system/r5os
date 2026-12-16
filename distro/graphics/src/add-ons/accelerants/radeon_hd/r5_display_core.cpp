@@ -398,6 +398,7 @@ static int32 sOutputGeneration = 1;
 static thread_id sOutputPollThread = -1;
 
 static void cursor_program_locked();
+static void outputs_unlock();
 
 
 static void
@@ -535,7 +536,7 @@ outputs_poll_thread(void*)
 			output.hpdTries = 0;
 			atomic_add(&sOutputGeneration, 1);
 		}
-		pthread_mutex_unlock(&sOutputLock);
+		outputs_unlock();
 	}
 	return B_OK;
 }
@@ -634,7 +635,7 @@ get_output_hook(uint32 index, r5_display_output_info* info)
 		return B_BAD_VALUE;
 	pthread_mutex_lock(&sOutputLock);
 	if (index >= sOutputCount) {
-		pthread_mutex_unlock(&sOutputLock);
+		outputs_unlock();
 		return B_BAD_INDEX;
 	}
 	const core_output& output = sOutputs[index];
@@ -664,7 +665,7 @@ get_output_hook(uint32 index, r5_display_output_info* info)
 	for (uint32 i = 0; i < output.modeCount; i++)
 		output_display_mode(output.modes[i], &info->modes[i]);
 	info->modeCount = output.modeCount;
-	pthread_mutex_unlock(&sOutputLock);
+	outputs_unlock();
 	return B_OK;
 }
 
@@ -690,7 +691,7 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 		return B_BAD_VALUE;
 	pthread_mutex_lock(&sOutputLock);
 	if (index >= sOutputCount || !sOutputs[index].connected) {
-		pthread_mutex_unlock(&sOutputLock);
+		outputs_unlock();
 		return B_NOT_ALLOWED;
 	}
 	core_output& output = sOutputs[index];
@@ -702,7 +703,7 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 			wanted = &output.modes[i];
 	}
 	if (wanted == NULL) {
-		pthread_mutex_unlock(&sOutputLock);
+		outputs_unlock();
 		return B_BAD_VALUE;
 	}
 
@@ -720,7 +721,7 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 		if (status != B_OK || cpu == NULL) {
 			report("output %" B_PRIu32 ": no VRAM for %" B_PRIu64 " bytes",
 				index, bytes);
-			pthread_mutex_unlock(&sOutputLock);
+			outputs_unlock();
 			return B_NO_MEMORY;
 		}
 		output.cpu = cpu;
@@ -757,7 +758,7 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 		buffer->space = B_RGB32;
 	}
 	atomic_add(&sOutputGeneration, 1);
-	pthread_mutex_unlock(&sOutputLock);
+	outputs_unlock();
 	return status;
 }
 
@@ -767,7 +768,7 @@ output_off_hook(uint32 index)
 {
 	pthread_mutex_lock(&sOutputLock);
 	if (index >= sOutputCount) {
-		pthread_mutex_unlock(&sOutputLock);
+		outputs_unlock();
 		return B_BAD_INDEX;
 	}
 	core_output& output = sOutputs[index];
@@ -778,7 +779,7 @@ output_off_hook(uint32 index)
 		outputs_commit();
 		atomic_add(&sOutputGeneration, 1);
 	}
-	pthread_mutex_unlock(&sOutputLock);
+	outputs_unlock();
 	return B_OK;
 }
 
@@ -799,33 +800,47 @@ outputs_generation_hook()
  * reference: amdgpu_dm_plane_handle_cursor_update() gives Display Core a
  * VRAM buffer of linear ARGB8888 with premultiplied alpha, its pitch equal
  * to its width and 64, 128 or 256 pixels (dm_check_cursor_fb()), at most
- * max_cursor_size (256 on DCN 2.1), a new buffer for every new image, and
- * the image's top left in the screen's own pixels. Here two buffers of the
- * largest size take turns, so the image the display reads is never written.
+ * max_cursor_size (256 on DCN 2.1), and the image's top left in the
+ * screen's own pixels. Linux gives every new image a new buffer and lets
+ * the old one go only after the display has moved off it; here three
+ * buffers of the largest size take turns, and a buffer is written again
+ * only a full frame after the display stopped reading it.
+ *
+ * app_server's cursor pixels are already premultiplied (CursorManager and
+ * _AdoptDragBitmap() premultiply, and its software cursor blends them that
+ * way), so they go to the display as they are; B_RGB32 is opaque.
+ *
  * Haiku hands over the pointer's point and its hot spot; the top left is
  * the point less the hot spot less the screen's place on the desktop. The
  * pointer is set on the main screen and on every output app_server placed
  * (R5_DISPLAY_CURSOR_PLACES); an output that mirrors the boot frame buffer
- * shows it where the main screen does. Every DC call holds sOutputLock, as
- * Linux holds dc_lock.
+ * shows it where the main screen does.
+ *
+ * Every DC call holds sOutputLock, as Linux holds dc_lock. A move or a
+ * show never waits for it: a commit (link training on a hot plug) can hold
+ * it for long while app_server holds its screen lock. The move is kept and
+ * set by whoever lets go of the lock next (outputs_unlock()).
  */
 static const uint32 kCursorMaxSide = 256;
-static uint8* sCursorCpu[2];
-static uint64 sCursorGpu[2];
+static const int32 kCursorBuffers = 3;
+static uint8* sCursorCpu[kCursorBuffers];
+static uint64 sCursorGpu[kCursorBuffers];
+static bigtime_t sCursorLeft[kCursorBuffers];	// when the display left it
 static int32 sCursorShown = -1;		// the buffer of the image, -1: none
 static uint32 sCursorSide;			// that image's width, height and pitch
 static int32 sCursorHotX;
 static int32 sCursorHotY;
 static int32 sCursorX;				// the pointer's point on the desktop
 static int32 sCursorY;
-static bool sCursorVisible;
+static int32 sCursorVisible;
+static int32 sCursorPending;		// a move or show waits for the lock
 static int32 sMainLeft;
 static int32 sMainTop;
 static uint32 sCursorRefused;		// one report per refusal, not per move
 
 
-/*!	Sets the pointer on every screen that shows something; sOutputLock is
-	held. False when a screen refused the image.
+/*!	Sets the pointer on one screen; sOutputLock is held. False when the
+	screen refused the image.
 */
 static bool
 cursor_program_on(uint32 connector, int32 left, int32 top, bool visible)
@@ -838,16 +853,19 @@ cursor_program_on(uint32 connector, int32 left, int32 top, bool visible)
 		cursor.height = sCursorSide;
 		cursor.bytesPerRow = sCursorSide * 4;
 	}
-	cursor.x = sCursorX - sCursorHotX - left;
-	cursor.y = sCursorY - sCursorHotY - top;
-	cursor.visible = visible && sCursorVisible && sCursorShown >= 0;
+	cursor.x = atomic_get(&sCursorX) - sCursorHotX - left;
+	cursor.y = atomic_get(&sCursorY) - sCursorHotY - top;
+	cursor.visible = visible && atomic_get(&sCursorVisible) != 0
+		&& sCursorShown >= 0;
 	return r5_display_cursor(sDisplay, connector, &cursor) == 0;
 }
 
 
+//!	Sets the pointer on every screen that shows something; sOutputLock held.
 static void
 cursor_program_locked()
 {
+	atomic_set(&sCursorPending, 0);
 	if (!sHardwareCursor || sDisplay == NULL || !sHaveMain
 		|| sCursorShown < 0)
 		return;
@@ -869,35 +887,84 @@ cursor_program_locked()
 }
 
 
+/*!	Lets go of sOutputLock, after setting a move or a show that came while
+	it was held. A move that comes between the check and the unlock is set
+	here too, unless another thread holds the lock by then; that one sets it.
+*/
+static void
+outputs_unlock()
+{
+	while (true) {
+		if (atomic_get(&sCursorPending) != 0)
+			cursor_program_locked();
+		pthread_mutex_unlock(&sOutputLock);
+		if (atomic_get(&sCursorPending) == 0
+			|| pthread_mutex_trylock(&sOutputLock) != 0)
+			return;
+	}
+}
+
+
+//!	The longest frame of the screens that show something; sOutputLock held.
+static bigtime_t
+cursor_frame_locked()
+{
+	bigtime_t longest = 16667;
+	const r5_display_mode* modes[1 + kMaxOutputs];
+	uint32 count = 0;
+	if (sHaveMain)
+		modes[count++] = &sMain.mode;
+	for (uint32 i = 0; i < sOutputCount; i++) {
+		if (sOutputs[i].connected
+			&& (sOutputs[i].active || sOutputs[i].mirrored))
+			modes[count++] = &sOutputs[i].mode;
+	}
+	for (uint32 i = 0; i < count; i++) {
+		const r5_display_mode& mode = *modes[i];
+		if (mode.pixelClockKHz == 0)
+			continue;
+		bigtime_t frame = (bigtime_t)mode.hTotal * mode.vTotal * 1000
+			/ mode.pixelClockKHz;
+		if (frame > longest)
+			longest = frame;
+	}
+	return longest;
+}
+
+
 static status_t
 cursor_buffers_locked()
 {
 	if (sCursorCpu[0] != NULL)
 		return B_OK;
-	// A page, as amdgpu's buffers; the display reads it through the frame
+	// A page, as amdgpu's buffers; the display reads them through the frame
 	// buffer window (sFbStart), like the outputs' buffers.
 	uint64 bytes = kCursorMaxSide * kCursorMaxSide * 4;
-	for (int32 i = 0; i < 2; i++) {
+	for (int32 i = 0; i < kCursorBuffers; i++) {
 		uint64 offset = 0;
 		uint8* cpu = NULL;
 		if (radeon_vram_alloc(bytes, 4096, &offset, &cpu) != B_OK
 			|| cpu == NULL) {
 			report("cursor: no VRAM for the pointer (%" B_PRIu64 " bytes)",
 				bytes);
+			for (int32 j = 0; j < kCursorBuffers; j++)
+				sCursorCpu[j] = NULL;
 			return B_NO_MEMORY;
 		}
 		sCursorCpu[i] = cpu;
 		sCursorGpu[i] = sFbStart + offset;
+		sCursorLeft[i] = 0;
 	}
-	report("cursor: hardware pointer, buffers at 0x%" B_PRIx64 " and 0x%"
-		B_PRIx64 ", at most %" B_PRIu32 " pixels", sCursorGpu[0],
-		sCursorGpu[1], r5_display_cursor_max(sDisplay));
+	report("cursor: hardware pointer, buffers at 0x%" B_PRIx64 ", 0x%"
+		B_PRIx64 " and 0x%" B_PRIx64 ", at most %" B_PRIu32 " pixels",
+		sCursorGpu[0], sCursorGpu[1], sCursorGpu[2],
+		r5_display_cursor_max(sDisplay));
 	return B_OK;
 }
 
 
-/*!	Shows an image of width x height 32-bit pixels. alpha false: every pixel
-	is opaque (B_RGB32).
+/*!	Shows an image of width x height 32-bit premultiplied pixels. alpha
+	false: every pixel is opaque (B_RGB32).
 */
 static status_t
 cursor_set_image(uint16 width, uint16 height, uint16 hotX, uint16 hotY,
@@ -916,46 +983,50 @@ cursor_set_image(uint16 width, uint16 height, uint16 hotX, uint16 hotY,
 	pthread_mutex_lock(&sOutputLock);
 	status_t status = cursor_buffers_locked();
 	if (status != B_OK) {
-		pthread_mutex_unlock(&sOutputLock);
+		outputs_unlock();
 		return status;
 	}
-	int32 next = sCursorShown == 0 ? 1 : 0;
+	// The buffer the display left longest ago; it is written only a whole
+	// frame after that, so the display reads no half-written image.
+	int32 next = -1;
+	for (int32 i = 0; i < kCursorBuffers; i++) {
+		if (i != sCursorShown && (next < 0 || sCursorLeft[i] < sCursorLeft[next]))
+			next = i;
+	}
+	bigtime_t ready = sCursorLeft[next] + cursor_frame_locked() + 1000;
+	bigtime_t now = system_time();
+	if (sCursorLeft[next] != 0 && now < ready)
+		snooze(ready - now);
+
 	uint32* target = (uint32*)sCursorCpu[next];
 	memset(target, 0, (size_t)side * side * 4);
 	for (uint32 y = 0; y < height; y++) {
-		const uint8* source = bits + (size_t)y * bytesPerRow;
+		const uint32* source = (const uint32*)(bits + (size_t)y * bytesPerRow);
 		uint32* row = target + (size_t)y * side;
-		for (uint32 x = 0; x < width; x++) {
-			// B_RGBA32 is B, G, R, A in memory with straight alpha; the
-			// display wants ARGB8888 premultiplied (the same byte order)
-			uint32 b = source[x * 4 + 0];
-			uint32 g = source[x * 4 + 1];
-			uint32 r = source[x * 4 + 2];
-			uint32 a = alpha ? source[x * 4 + 3] : 255;
-			if (a != 255) {
-				b = (b * a + 127) / 255;
-				g = (g * a + 127) / 255;
-				r = (r * a + 127) / 255;
-			}
-			row[x] = (a << 24) | (r << 16) | (g << 8) | b;
-		}
+		// B_RGBA32 is B, G, R, A in memory, as ARGB8888
+		for (uint32 x = 0; x < width; x++)
+			row[x] = alpha ? source[x] : (source[x] | 0xff000000);
 	}
+	int32 previous = sCursorShown;
 	sCursorShown = next;
 	sCursorSide = side;
 	sCursorHotX = hotX;
 	sCursorHotY = hotY;
 	sCursorRefused = 0;
 	cursor_program_locked();
+	if (previous >= 0)
+		sCursorLeft[previous] = system_time();
 	if (sCursorRefused != 0) {
 		// The pointer goes off on every screen; app_server draws it then.
-		bool visible = sCursorVisible;
-		sCursorVisible = false;
+		int32 visible = atomic_get(&sCursorVisible);
+		atomic_set(&sCursorVisible, 0);
 		cursor_program_locked();
-		sCursorVisible = visible;
+		atomic_set(&sCursorVisible, visible);
+		sCursorLeft[next] = system_time();
 		sCursorShown = -1;
 		status = B_ERROR;
 	}
-	pthread_mutex_unlock(&sOutputLock);
+	outputs_unlock();
 	return status;
 }
 
@@ -973,9 +1044,10 @@ set_cursor_bitmap_hook(uint16 width, uint16 height, uint16 hotX, uint16 hotY,
 }
 
 
-/*!	A BeOS cursor: two masks of one bit per pixel. AND 0 XOR 0 is white,
-	0 1 black, 1 0 transparent, 1 1 the inverse of the screen, which an
-	ARGB image cannot show: such a cursor stays with app_server.
+/*!	A BeOS cursor as two masks of one bit per pixel (AccelerantHWInterface
+	makes them from the BeOS data: XOR is the colour bit, AND the inverse of
+	the mask bit). AND 0 XOR 0 is white, 0 1 black; with AND 1 the BeOS mask
+	bit is 0, which the Be Book calls transparent, whatever the colour bit.
 */
 static status_t
 set_cursor_shape_hook(uint16 width, uint16 height, uint16 hotX, uint16 hotY,
@@ -992,8 +1064,6 @@ set_cursor_shape_hook(uint16 width, uint16 height, uint16 hotX, uint16 hotY,
 			uint8 bit = 0x80 >> (x % 8);
 			bool andBit = (andMask[byte] & bit) != 0;
 			bool xorBit = (xorMask[byte] & bit) != 0;
-			if (andBit && xorBit)
-				return B_NOT_SUPPORTED;
 			uint32 pixel = 0;
 			if (!andBit)
 				pixel = xorBit ? 0xff000000 : 0xffffffff;
@@ -1008,21 +1078,21 @@ set_cursor_shape_hook(uint16 width, uint16 height, uint16 hotX, uint16 hotY,
 static void
 move_cursor_hook(uint16 x, uint16 y)
 {
-	pthread_mutex_lock(&sOutputLock);
-	sCursorX = x;
-	sCursorY = y;
-	cursor_program_locked();
-	pthread_mutex_unlock(&sOutputLock);
+	atomic_set(&sCursorX, x);
+	atomic_set(&sCursorY, y);
+	atomic_set(&sCursorPending, 1);
+	if (pthread_mutex_trylock(&sOutputLock) == 0)
+		outputs_unlock();
 }
 
 
 static void
 show_cursor_hook(bool visible)
 {
-	pthread_mutex_lock(&sOutputLock);
-	sCursorVisible = visible;
-	cursor_program_locked();
-	pthread_mutex_unlock(&sOutputLock);
+	atomic_set(&sCursorVisible, visible ? 1 : 0);
+	atomic_set(&sCursorPending, 1);
+	if (pthread_mutex_trylock(&sOutputLock) == 0)
+		outputs_unlock();
 }
 
 
@@ -1051,7 +1121,7 @@ cursor_places_hook(int32 mainLeft, int32 mainTop,
 	report("cursor: main screen at %" B_PRId32 ",%" B_PRId32 ", %" B_PRIu32
 		" further screens placed", mainLeft, mainTop, count);
 	cursor_program_locked();
-	pthread_mutex_unlock(&sOutputLock);
+	outputs_unlock();
 	return status;
 }
 
@@ -1106,7 +1176,7 @@ retrace_thread(void*)
 		pthread_mutex_lock(&sOutputLock);
 		int status = r5_display_scanout_position(sDisplay, sRetraceConnector,
 			&where);
-		pthread_mutex_unlock(&sOutputLock);
+		outputs_unlock();
 		bigtime_t now = system_time();
 		if (status != 0 || where.vTotal == 0 || where.hTotal == 0
 			|| where.pixelClockKHz == 0 || where.vBlankStart >= where.vTotal) {

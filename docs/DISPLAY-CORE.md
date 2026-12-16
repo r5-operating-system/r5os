@@ -139,12 +139,15 @@ make -C distro/display/amd/host                    # in WSL
   - `translate_by_source` set, as below DCE IP 4.0.1;
   - no cursor degamma, because `gamma_corr` is 0 on DCN 2.1.
 - While the pointer shows, every update sets the image and the place, as Linux does.
-- The accelerant keeps two 256 by 256 buffers in VRAM (one page aligned, read through the frame buffer window like the outputs' buffers) and writes a new image into the one the display does not read. Haiku's cursor has straight alpha, so the accelerant premultiplies it. A BeOS cursor with an inverted pixel cannot be shown in ARGB; app_server draws that one, as before.
+- The accelerant keeps three 256 by 256 buffers in VRAM (one page aligned, read through the frame buffer window like the outputs' buffers). A new image goes into the buffer the display left longest ago, and only a whole frame after the display left it, so the display never reads a half-written image. Linux too lets an old cursor buffer go only after the display has moved off it.
+- app_server's cursor pixels are already premultiplied (CursorManager and `_AdoptDragBitmap()` premultiply them, and the software cursor blends them that way), so they go to the display unchanged; a `B_RGB32` image is opaque.
+- The BeOS shape (`B_SET_CURSOR_SHAPE`, two one-bit masks) becomes ARGB too: AND 0 XOR 0 is white, AND 0 XOR 1 black, and AND 1 is transparent. app_server makes AND 1 from a BeOS mask bit of 0, which the Be Book calls transparent whatever the colour bit.
 - Haiku gives the pointer's point and its hot spot. The image's top left is that point, less the hot spot, less the screen's place on the desktop.
 - More than one screen: app_server tells the accelerant where the main screen and every further screen sit (`R5_DISPLAY_CURSOR_PLACES`, `r5_display_outputs.h`), and the pointer is set on every screen it is over. A screen that mirrors the boot frame buffer shows it where the main screen does. A further screen without an accelerant output (the test screen in memory) keeps the software cursor on every screen.
 - After each commit Display Core has new streams, so the accelerant sets the pointer again, as Linux does after a modeset.
 - During a drag, app_server hands the hardware the cursor together with the drag picture. A picture larger than 256 pixels goes back to the software cursor until the drag ends.
-- Every Display Core call holds the outputs' lock, as Linux holds `dc_lock`.
+- Every Display Core call holds the outputs' lock, as Linux holds `dc_lock`. A move or a show never waits for it: a commit after a hot plug (with link training) can hold it for long while app_server holds its screen lock. The accelerant keeps the newest place, and whoever lets go of the lock next sets it.
+- When app_server cannot allocate the desktop's back buffer and falls back to one screen, it tells the accelerant that only the main screen is left, at (0, 0).
 - No Linux mmiotrace of a cursor update was taken. The register writes are Display Core's own; only the inputs above were compared.
 - With the hardware pointer on, the compositor no longer takes the exclusive screen lock for the cursor, and the page flip (#5573) no longer stops with "software cursor".
 
