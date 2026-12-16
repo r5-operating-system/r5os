@@ -38,7 +38,15 @@ struct BRumblePlayer::Data {
 
 	Data()
 		:
-		lock("rumble player")
+		controller(NULL),
+		wake(-1),
+		thread(-1),
+		status(B_NO_INIT),
+		lock("rumble player"),
+		count(0),
+		generation(0),
+		quit(false),
+		playing(false)
 	{
 	}
 };
