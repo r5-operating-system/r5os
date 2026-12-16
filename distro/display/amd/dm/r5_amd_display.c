@@ -599,6 +599,32 @@ r5_amd_close(void *engine)
 }
 
 
+/*
+ * Whether the last flip of the connector waits for its blank. Linux learns
+ * it from the flip interrupt (amdgpu_dm.c, dm_pflip_high_irq); without one
+ * this asks Display Core with dc_plane_get_status() (dc_surface.c, Linux
+ * v7.2.11): dcn10_update_pending_status() -> hubp2_is_flip_pending() on
+ * DCN 2.1, which reads DCSURF_FLIP_CONTROL
+ * SURFACE_FLIP_PENDING and compares DCSURF_SURFACE_EARLIEST_INUSE with the
+ * address asked for. Register reads only.
+ */
+static int
+r5_amd_flip_pending(void* engine, uint32_t connector)
+{
+	struct r5_amd* amd = engine;
+	r5_amd_current = amd;
+	if (connector >= R5_AMD_MAX_LINKS || amd->plane[connector] == NULL)
+		return -1;
+	union dc_plane_status_update_flags flags = {0};
+	flags.bits.address = 1;
+	const struct dc_plane_status* status
+		= dc_plane_get_status(amd->plane[connector], flags);
+	if (status == NULL)
+		return -1;
+	return status->is_flip_pending ? 1 : 0;
+}
+
+
 static const char *
 r5_amd_engine_name(void *engine)
 {
@@ -619,4 +645,5 @@ const struct r5_display_engine r5_display_engine_amd = {
 	.engine_name = r5_amd_engine_name,
 	.hpd = r5_amd_hpd,
 	.scanout_position = r5_amd_scanout_position,
+	.flip_pending = r5_amd_flip_pending,
 };
