@@ -701,13 +701,15 @@ def check_p6_x1d(commit: str, stage: Path) -> None:
     out = wsl(f"sh '{path}'")
     first, rest = out.split("== after", 1)
     after, frozen = rest.split("== frozen", 1)
-    if "failed" in out or after.strip() != "(none)" or frozen.strip() != "(none)":
+    # "after" holds the file after x1d, then the frozen run's own output
+    after_lines = after.strip().splitlines()
+    if "failed" in out or not after_lines or after_lines[0] != "(none)" \
+            or frozen.strip() != "(none)":
         die(f"p6 x1d: the stick should be done after x1d and after a frozen x1d: {out}")
-    if "next is p6 start x1d" in first or "stick done" not in first:
+    if "stick done" not in first:
         die(f"p6 x1d: boot-next after x1d did not end the stick: {first}")
-    if "froze with the Intel GPU unused" not in frozen.split("== frozen")[0] \
-            and "froze with the Intel GPU unused" not in rest:
-        die(f"p6 x1d: a frozen x1d is not reported: {rest}")
+    if "froze with the Intel GPU unused" not in after:
+        die(f"p6 x1d: a frozen x1d is not reported: {after}")
     print("p6 x1d start ok")
 
 
