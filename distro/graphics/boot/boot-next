@@ -394,7 +394,10 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			fi
 		elif [ ! -f "$home/p6/$cur/checks.txt" ]; then
 			mkdir -p "$home/p6/$cur"
-			if [ "$cur" = x1a ] || [ "$cur" = x1p ]; then
+			# x1h and p7x too: a freeze while check waits for the
+			# self-test, before p6-measure, still ends the stick
+			if [ "$cur" = x1a ] || [ "$cur" = x1p ] || [ "$cur" = x1h ] \
+					|| [ "$cur" = p7x ]; then
 				: > "$home/p6/$cur/started"
 				sync
 			fi

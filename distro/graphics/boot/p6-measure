@@ -235,6 +235,7 @@ checks() {
 		fi
 		echo "INFO A6 rects per frame (largest) $(most 'compose scanout regions [0-9]* rects')"
 		echo "INFO A10 layer barriers skipped per frame (largest) $(most 'layer barriers [0-9]* skipped')"
+		echo "INFO A10 barriers inside a layer per frame (largest) $(most 'lean 1) in layer')"
 		# A12: the async scanout, also while animating
 		if has 'compose async frames [0-9]* animating [0-9]* of [0-9]*'; then
 			ok "A12: compose async frames ... animating ..."

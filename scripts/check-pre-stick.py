@@ -1087,8 +1087,9 @@ def check_p7(commit: str, stage: Path) -> None:
             die(f"plant-m10-stick.sh p7: no '{line}'")
     if '"$STAGE/radeon_hd"' not in block or '"$STAGE/intel_extreme"' not in block:
         die("plant-m10-stick.sh p7 does not plant radeon_hd and intel_extreme")
-    # the plant writes the lines in this order; boot-next compares files
-    # line by line, so the HP's copy of p7x must be the same
+    # the plant writes the lines in this order. boot-next checks only the
+    # gpu_p6_boot line of the p7x it writes after p7h, so the order is
+    # held here, and the sandbox below compares that copy with p7x
     hp_part, x1_part = block.split('"$STAGE/radeon_hd"', 1)
     def order(text: str, lines: list[str]) -> list[str]:
         return sorted(lines, key=lambda l: text.index(l.replace(" ", "\\ ")))
@@ -1096,8 +1097,18 @@ def check_p7(commit: str, stage: Path) -> None:
         die(f"plant-m10-stick.sh p7: radeon_hd order is not {P7_HP}")
     if order(x1_part, p7x) != p7x:
         die(f"plant-m10-stick.sh p7: intel_extreme order is not {p7x}")
-    if '= p7 ]' not in plant:
-        die("plant-m10-stick.sh p7: no r5_thermal_stats true in the kernel file")
+    # the kernel file of p7 gets r5_thermal_stats true (as p6x1h)
+    thermal = [b.split("\nfi", 1)[0] for b in plant.split("\nif ")[1:]]
+    thermal = [b for b in thermal if '= p7 ]' in b]
+    if len(thermal) != 1 or "echo 'r5_thermal_stats true' >> \"$STAGE/kernel\"" \
+            not in thermal[0]:
+        die("plant-m10-stick.sh p7: no r5_thermal_stats true appended to the kernel file")
+    # boot-next writes the started marker for p7x and x1h before check
+    # waits for the self-test, so a freeze there ends the stick too
+    bn = blob(commit, "distro/graphics/boot/boot-next").decode()
+    marker = bn.split(': > "$home/p6/$cur/started"', 1)[0].rsplit("\n\t\t\tif ", 1)[-1]
+    if '"$cur" = p7x' not in marker or '"$cur" = x1h' not in marker:
+        die(f"boot-next: no started marker for p7x and x1h: {marker}")
     k = "$T/us/kernel/drivers/kernel"
     i = "$T/us/kernel/drivers/intel_extreme"
     r = "$T/us/kernel/drivers/radeon_hd"
@@ -1128,7 +1139,10 @@ def check_p7(commit: str, stage: Path) -> None:
               'echo "== p7x kernel"', f"cat {k}",
               'echo "== p7x intel"', f"cat {i} 2>/dev/null || echo '(none)'",
               'echo "== p7x mf"', "cat $T/mf.log",
-              # a frozen p7x ends the stick too
+              # a frozen p7x ends the stick too: after p6-measure began
+              # (scenario.txt), and while check waited for the self-test
+              # (only the started marker)
+              "rm -rf $T/home/p6", "mkdir -p $T/home/p6",
               x1_file, kern,
               "printf 'p7x\\n' > $T/home/p6/next", "mkdir -p $T/home/p6/p7x",
               ": > $T/home/p6/p7x/scenario.txt",
@@ -1136,7 +1150,18 @@ def check_p7(commit: str, stage: Path) -> None:
               'echo "== p7xf out"', "cat $T/o3",
               'echo "== p7xf kernel"', f"cat {k}",
               'echo "== p7xf intel"', f"cat {i} 2>/dev/null || echo '(none)'",
-              # the HP after the X1: p7x is not written again
+              "rm -rf $T/home/p6", "mkdir -p $T/home/p6",
+              x1_file, kern,
+              "printf 'p7x\\n' > $T/home/p6/next", "mkdir -p $T/home/p6/p7x",
+              ": > $T/home/p6/p7x/started",
+              'R5_P6_MACHINE=x1 sh "$D/boot-next" > $T/o5 || echo "p7x-started boot-next failed"',
+              'echo "== p7xs out"', "cat $T/o5",
+              'echo "== p7xs kernel"', f"cat {k}",
+              'echo "== p7xs intel"', f"cat {i} 2>/dev/null || echo '(none)'",
+              # the HP after the X1 ran p7x (its folder is there): p7x is
+              # not written again; set up on its own
+              "rm -rf $T/home/p6", "mkdir -p $T/home/p6/p7x",
+              ": > $T/home/p6/p7x/checks.txt", f"rm -f {i}",
               hp_file,
               'R5_P6_MACHINE=hp sh "$D/boot-next" > $T/o4 || echo "p7h-after boot-next failed"',
               'echo "== p7hafter out"', "cat $T/o4",
@@ -1153,7 +1178,7 @@ def check_p7(commit: str, stage: Path) -> None:
             "and scanout export only, CPU copy",
             "KERN: [9.3] app_server: gpu draw two runs in flight (setting)",
             "KERN: [20.0] app_server: compositor: compose scanout regions 3 "
-            "rects 2 layer barriers 4 skipped 5 per frame (rect 1 lean 1)",
+            "rects 2 layer barriers 4 skipped 5 per frame (rect 1 lean 1) in layer 3",
             "KERN: [20.0] app_server: compositor: compose async frames 40 "
             "animating 7 of 600",
             "KERN: [20.0] app_server: compositor: share wait landed 6 missed 1 "
@@ -1190,7 +1215,7 @@ def check_p7(commit: str, stage: Path) -> None:
         die(f"p7h: intel_extreme {part('p7h intel')}, want {p7x}")
     if "HP done; start the X1 from this stick next" not in "\n".join(part("p7h out")):
         die(f"p7h: the HP is not done: {part('p7h out')}")
-    for tag in ("p7x", "p7xf"):
+    for tag in ("p7x", "p7xf", "p7xs"):
         if part(f"{tag} kernel") != ["syslog_time_stamps true"]:
             die(f"p7 {tag}: kernel settings {part(f'{tag} kernel')}, "
                 "want r5_thermal_stats out")
@@ -1200,8 +1225,9 @@ def check_p7(commit: str, stage: Path) -> None:
         die(f"p7x: the stick is not done: {part('p7x out')}")
     if [l for l in part("p7x mf") if l.startswith("MF --block")]:
         die(f"p7x: a driver was blocked: {part('p7x mf')}")
-    if "froze with every P6 switch on" not in "\n".join(part("p7xf out")):
-        die(f"p7x: a frozen p7x is not reported: {part('p7xf out')}")
+    for tag in ("p7xf", "p7xs"):
+        if "froze with every P6 switch on" not in "\n".join(part(f"{tag} out")):
+            die(f"p7x: a frozen p7x ({tag}) is not reported: {part(f'{tag} out')}")
     if "the X1 already ran p7x" not in "\n".join(part("p7hafter out")):
         die(f"p7h after p7x: not reported: {part('p7hafter out')}")
     if part("p7hafter intel") != ["(none)"]:
@@ -1217,6 +1243,7 @@ def check_p7(commit: str, stage: Path) -> None:
               "PASS A9: gpu draw two runs in flight (setting)",
               "PASS A5, A9, A14: draw snapshots",
               "INFO A9 draw runs overlapped 9",
+              "INFO A10 barriers inside a layer per frame (largest) 3",
               "INFO A14 offscreen uploads skipped (largest 10 s count) 2"]
     for n, want in (("p7h-good", proofs),
                     ("p7x-good", proofs + ["PASS A1 back buffer and scanout export on"]),
