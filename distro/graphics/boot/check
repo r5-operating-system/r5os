@@ -96,10 +96,10 @@ if [ "${R5_P6_MACHINE:-}" = x1 ] || { [ -z "${R5_P6_MACHINE:-}" ] \
 	p6x1=1
 fi
 if [ "$p6x1" = 1 ] && [ -f "$intelfile" ] \
-		&& grep -Eq '^gpu_p6_boot[[:space:]]+x1[ab]' "$intelfile"; then
+		&& grep -Eq '^gpu_p6_boot[[:space:]]+x1[abp]' "$intelfile"; then
 	# GPU performance round 1, stick 2 (boot-next p6): the X1's starts
 	stick=p6x1
-	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\(x1[ab]\).*/\1/p' "$intelfile" \
+	boot=$(sed -n 's/^gpu_p6_boot[[:space:]]*\(x1[abp]\).*/\1/p' "$intelfile" \
 		| head -n 1)
 elif [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[2-9]' "$intelfile"; then
 	stick=intel
@@ -1197,6 +1197,10 @@ p6x1_boot() {
 	intel_desktop_boot
 	none 'gpu draw off:' "$slog" "no gpu draw off"
 	none 'gpu hang ring' "$slog" "no gpu hang"
+	if [ "$boot" = x1p ]; then
+		none 'intel_kernel: power: on' "$slog" \
+			"no intel_kernel: power: on (intel_power false)"
+	fi
 	if [ "$boot" = x1b ]; then
 		have 'intel_kernel: scanout GGTT 0x' "$slog" "intel_kernel: scanout GGTT"
 		have 'scanout through vulkan 1920x1080' "$slog" \

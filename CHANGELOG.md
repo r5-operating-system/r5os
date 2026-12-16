@@ -22,7 +22,9 @@ What changed:
 - Display pipe IRQ (`intel_extreme.cpp`): `gen8_handle_interrupts()` now clears unexpected Pipe A/B/C IIR bits so they cannot storm.
 - Diagnostics: the existing 1/s `intel_kernel: power:` line now also reports `kswitch`, `rtcr`, `fw_to` and `irq_to`.
 
-Limits: none of these differences alone is yet proven to be the exact cause of all three hard freezes; if the next `x1a` boot still freezes, a follow-up boot with `intel_power false` will isolate the power path. Compiled only (changed files, cross compiler, `-Werror`), not built or booted.
+- `p6` Intel `boot-next` order (`boot-next`, `p6-measure`, `check`, `check-pre-stick.py`): added start `x1p` (`intel_power false`, all other switches identical to `x1a`) between `x1a` and `x1b`; if `x1a` froze before `checks.txt`, the next `boot-next` detects `touch.txt` without `checks.txt` and advances straight to `x1p`. `p6-measure` and `check` verify `intel_power false` and no `intel_kernel: power: on` line on `x1p`.
+
+Limits: no earlier Intel boot (11–15 Dec) ever ran with `intel_power` active, which narrows the suspects to the power path and the composed ANV desktop without proving the exact cause yet. Compiled only (changed C++ files with `-Werror`; shell scripts checked with `sh -n` / `dash -n`), not built or booted.
 ## 2026-12-16 - Graphics: the X1 freeze on stick 2, park like Linux (Intel, #5584)
 
 Problem: on stick 2 the X1 froze hard twice on start `x1a`. The mouse stopped and the owner powered it off. The first time was in the 60 s of idle desktop after G5, with the syslog ending at 342.8 s. The second was at about 80 s, before any load, with the last line `intel_kernel: power: request 1050 MHz, actual 300 MHz`. Neither boot has a hang, reset or fault line. The scanout of #5584 was off on that start, so the freeze is in the shared Intel path. Both times the GT was parking and unparking many times a second.

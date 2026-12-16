@@ -187,6 +187,10 @@ fi
 #          written by the plant and again by the HP's last boot-next.
 #          boot-next first runs check (the self-test, Intel boot 8's
 #          checks), then p6-measure.
+#   X1 x1p the same as x1a with only intel_power false (#5614), to isolate
+#          the power path (RC6, RPS, park/unpark) if x1a freezes; if x1a
+#          froze before checks.txt, the next boot-next advances here at
+#          once without re-running x1a.
 #   X1 x1b the same with them on, and the compositor's scanout of #5567
 #          (A1, gpu_compositor_scanout). Both also run Godot G5 (the
 #          self-test runs VulkanTeapot and GLTeapot). Then the file goes.
@@ -222,7 +226,7 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	# read-stick-logs.py.
 	if [ "$1" = p6 ]; then
 		if [ "$p6machine" = x1 ]; then
-			rm -rf "$home/p6/x1a" "$home/p6/x1b"
+			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1b"
 		else
 			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" \
 				"$home/p6/r3-check.txt"
@@ -251,6 +255,11 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			else
 				echo "FAIL r3: check's last line is not PASS"
 			fi
+		elif [ "$cur" = x1a ] && [ -f "$home/p6/x1a/touch.txt" ] \
+				&& [ ! -f "$home/p6/x1a/checks.txt" ]; then
+			# #5614: x1a froze before finishing; advance to x1p
+			# (intel_power false) instead of repeating x1a
+			echo "boot-next: start x1a did not finish on the previous boot; moving to x1p (intel_power false)"
 		elif [ ! -f "$home/p6/$cur/checks.txt" ]; then
 			# #5594: the touchpad on every start (cold and restarted)
 			mkdir -p "$home/p6/$cur"
@@ -259,6 +268,9 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			printf 'Did the pointer move? (y/n) '
 			read ans
 			echo "touchpad $ans" > "$home/p6/$cur/touch.txt"
+			if [ "$p6machine" = x1 ]; then
+				sync
+			fi
 			if [ "$p6machine" = hp ]; then
 				printf 'Touch the screen once. Did the pointer jump there? (y/n) '
 				read ans
@@ -300,7 +312,8 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	hp:2) next=3 ;;
 	hp:3) next=r3 ;;
 	x1:) next=x1a ;;
-	x1:x1a) next=x1b ;;
+	x1:x1a) next=x1p ;;
+	x1:x1p) next=x1b ;;
 	hp:r3|x1:x1b) next=done ;;
 	*)
 		echo "FAIL p6: unknown start '$cur' in $p6file"
@@ -347,6 +360,19 @@ gpu_p6_boot r3" ;;
 gpu_lock_split false
 gpu_sync_wake_exact false
 gpu_p6_boot x1a" ;;
+	x1p) lines="intel_ring true
+intel_fence true
+intel_kernel true
+gpu_render true
+gpu_selftest true
+gpu_present true
+gpu_opengl true
+intel_power false
+gpu_compositor true
+gpu_debug true
+gpu_lock_split false
+gpu_sync_wake_exact false
+gpu_p6_boot x1p" ;;
 	x1b) lines="$x1
 gpu_lock_split true
 gpu_sync_wake_exact true
@@ -398,6 +424,7 @@ gpu_p6_boot x1b" ;;
 	r3) echo "boot-next: next is p6 start r3 (two GPU hangs: the GPU goes off until"
 		echo "  reboot, the desktop stays; then the HP powers off)" ;;
 	x1a) echo "boot-next: next is p6 start x1a (X1, core switches off)" ;;
+	x1p) echo "boot-next: next is p6 start x1p (X1, intel_power false)" ;;
 	x1b) echo "boot-next: next is p6 start x1b (X1, core switches on)" ;;
 	done)
 		if [ "$p6machine" = hp ]; then

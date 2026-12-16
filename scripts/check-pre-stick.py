@@ -488,6 +488,9 @@ def check_perf1_boots(commit: str) -> None:
 P6_X1 = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
          "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power true",
          "gpu_compositor true", "gpu_debug true"]
+P6_X1_NOPOWER = ["intel_ring true", "intel_fence true", "intel_kernel true", "gpu_render true",
+                 "gpu_selftest true", "gpu_present true", "gpu_opengl true", "intel_power false",
+                 "gpu_compositor true", "gpu_debug true"]
 P6_ON = ["gpu_debug true", "gpu_rect_compose true", "gpu_lean_barriers true",
          "gpu_draw_two_runs true", "gpu_share_wait_us 1000", "gpu_shadow_analytic true",
          "gpu_glass_images true", "gpu_draw_spare_image true"]
@@ -501,7 +504,9 @@ P6_STARTS = {
                     "gpu_p6_boot 3"],
            ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "gpu_p6_boot r3"],
            None],
-    "x1": [P6_X1 + ["gpu_lock_split true", "gpu_sync_wake_exact true",
+    "x1": [P6_X1_NOPOWER + ["gpu_lock_split false", "gpu_sync_wake_exact false",
+                            "gpu_p6_boot x1p"],
+           P6_X1 + ["gpu_lock_split true", "gpu_sync_wake_exact true",
                     "gpu_retire_priority 20", "gpu_app_server true",
                     "gpu_compositor_scanout true", "gpu_p6_boot x1b"],
            None],

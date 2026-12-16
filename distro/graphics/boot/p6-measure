@@ -4,7 +4,7 @@
 #
 # GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, #5580, with
 # #5550 and #5594): the load and the checks of one start. boot-next runs it on
-# every start of "boot-next p6" (the HP's 1, 2, 3 and the X1's x1a, x1b);
+# every start of "boot-next p6" (the HP's 1, 2, 3 and the X1's x1a, x1p, x1b);
 # the owner types only boot-next.
 #
 # The load: four motions of 30 s each, driven with hey (no mouse): the
@@ -167,7 +167,7 @@ checks() {
 			fi
 		fi
 	;;
-	x1a|x1b)
+	x1a|x1p|x1b)
 		# #5578: the three core switches; their effect is in the kernel's
 		# 10 s lines, which the lead compares between x1a and x1b
 		if [ "$boot" = x1b ]; then
@@ -186,6 +186,21 @@ checks() {
 		else
 			grep -q '^gpu_lock_split false' "$dir/settings" \
 				&& ok "core switches off" || bad "core switches not off"
+		fi
+		# #5614: x1p runs with intel_power false; x1a and x1b with true
+		if [ "$boot" = x1p ]; then
+			grep -q '^intel_power false' "$dir/settings" \
+				&& ok "intel_power false" || bad "intel_power not false"
+			if has 'intel_kernel: power: on'; then
+				bad "intel_power ran on x1p"
+			else
+				ok "intel_power off (no 'intel_kernel: power: on' line)"
+			fi
+		else
+			grep -q '^intel_power true' "$dir/settings" \
+				&& ok "intel_power true" || bad "intel_power not true"
+			has 'intel_kernel: power: on' && ok "intel_power on" \
+				|| badhw "no 'intel_kernel: power: on' line"
 		fi
 		n=$(grep -c '10 s gpu lock' "$log")
 		[ "$n" -gt 0 ] && ok "$n kernel '10 s gpu lock' lines" \
@@ -253,7 +268,7 @@ checks() {
 			badhw "touch: no '$2'"
 		fi
 	}
-	if [ "$boot" = x1a ] || [ "$boot" = x1b ]; then
+	if [ "$boot" = x1a ] || [ "$boot" = x1p ] || [ "$boot" = x1b ]; then
 		touchline '8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz' \
 			"8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz"
 		touchline 'LPSS out of reset' "LPSS out of reset"
