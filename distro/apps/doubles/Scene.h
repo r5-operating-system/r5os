@@ -23,56 +23,16 @@
 #include <vector>
 
 #include "Board.h"
+#include "GlassTiles.h"
 
 
 class Atlas;
-
-
-enum QuadKind {
-	kQuadFill = 0,
-		// a rounded rectangle in one colour
-	kQuadGlass = 1,
-		// a tile of tinted glass: highlight over the upper half and a thin
-		// light edge; param is the strength of the edge
-	kQuadShadow = 2,
-		// a soft shadow; param is the blur in pixels
-	kQuadRing = 3,
-		// a ring with a glow outside it; param is the width
-	kQuadGlow = 4,
-		// a soft glow that fades outside the rectangle; param is the spread
-	kQuadStreak = 5,
-		// a band of light across the rectangle; uv: position 0 to 1, 0
-		// along x or 1 along y, the band's width as a share
-	kQuadImage = 6
-		// a picture of the atlas; uv: its rectangle, 0 to 1
-};
-
-
-// As the shaders read it: four vec4 per instance.
-struct Quad {
-	float				rect[4];
-		// left, top, width, height in pixels of the board
-	float				color[4];
-		// red, green, blue, alpha, 0 to 1, not premultiplied
-	float				shape[4];
-		// corner radius, kind, turn in radians, param
-	float				uv[4];
-};
 
 
 enum CardKind {
 	kCardNone = 0,
 	kCardWon,
 	kCardLost
-};
-
-
-enum SceneState {
-	kSceneStill = 0,
-		// nothing moves: draw once and wait
-	kScenePulsing,
-		// only the slow light of a 2048 tile: a lower frame rate will do
-	kSceneMoving
 };
 
 
@@ -169,10 +129,6 @@ private:
 									bigtime_t now, Atlas& atlas,
 									std::vector<Quad>& quads,
 									SceneState& state, bool& atlasFull);
-			void				_AddPixels(const char* text, BPoint center,
-									float pixel, rgb_color color,
-									float alpha, bool shadow,
-									std::vector<Quad>& quads);
 			void				_AddCard(bigtime_t now, Atlas& atlas,
 									std::vector<Quad>& quads,
 									bool& atlasFull);

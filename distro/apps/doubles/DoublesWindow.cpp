@@ -79,10 +79,7 @@ const bigtime_t kPartyLength = 2650000;
 	// the 2048 party, then the "You won" card
 const bigtime_t kGameOverPause = 500000;
 const bigtime_t kFadeLength = 190000;
-const bigtime_t kPollInterval = 16000;
 const bigtime_t kSaveDelay = 1000000;
-const int16 kStickOn = 20000;
-const int16 kStickOff = 12000;
 
 
 int32
@@ -115,11 +112,6 @@ DoublesWindow::DoublesWindow()
 	fPendingSize(0),
 	fDelayRunner(NULL),
 	fSaveRunner(NULL),
-	fController(NULL),
-	fRumble(NULL),
-	fPollRunner(NULL),
-	fControllerButtons(0),
-	fStickDirection(-1),
 	fActive(false)
 {
 	fBest[0] = 0;
@@ -271,8 +263,7 @@ DoublesWindow::QuitRequested()
 		delete fSaveRunner;
 		fSaveRunner = NULL;
 		_SaveSettings();
-		if (fRumble != NULL)
-			fRumble->Stop();
+		fController.StopRumble();
 	}
 	// The render thread lets go of the window surface first, as WavePebble
 	// 3D does; it sends kMsgRendererStopped, and that closes the window.
@@ -286,10 +277,8 @@ DoublesWindow::WindowActivated(bool active)
 	fActive = active;
 	if (!active) {
 		// The rumble stops when the window loses the focus.
-		if (fRumble != NULL)
-			fRumble->Stop();
-		fControllerButtons = 0;
-		fStickDirection = -1;
+		fController.StopRumble();
+		fController.Reset();
 	}
 	BWindow::WindowActivated(active);
 }
@@ -357,10 +346,11 @@ DoublesWindow::_Move(Direction direction, bool controller)
 			_Rumble(BGameKit::B_RUMBLE_TICK, strength);
 		}
 		// Xbox controllers: a light tap in the trigger on that side.
-		if (fController != NULL && fController->HasTriggerRumble()
+		BGameController* device = fController.Controller();
+		if (device != NULL && device->HasTriggerRumble()
 			&& (direction == kDirectionLeft
 				|| direction == kDirectionRight)) {
-			fController->SetTriggerRumble(
+			device->SetTriggerRumble(
 				direction == kDirectionLeft ? 0.35f : 0,
 				direction == kDirectionRight ? 0.35f : 0, 50000);
 		}
@@ -390,8 +380,7 @@ DoublesWindow::_Move(Direction direction, bool controller)
 				1, steps, BRumblePlayer::B_RUMBLE_MAX_STEPS);
 			count += BRumblePlayer::GetPattern(BGameKit::B_RUMBLE_WAVE, 1,
 				steps + count, BRumblePlayer::B_RUMBLE_MAX_STEPS - count);
-			if (fRumble != NULL)
-				fRumble->Play(steps, count);
+			fController.Rumble(steps, count);
 		}
 		delete fDelayRunner;
 		BMessage card(kMsgWinCard);
@@ -706,85 +695,34 @@ DoublesWindow::_SaveSoon()
 void
 DoublesWindow::_OpenController()
 {
-	if (fController != NULL)
-		return;
-	BGameController* controller = new BGameController();
-	if (controller->CountDevices() == 0)
-		controller->RescanDevices();
-	char name[B_OS_NAME_LENGTH];
-	bool opened = false;
-	for (int32 i = 0; i < controller->CountDevices() && !opened; i++) {
-		if (controller->GetDeviceName(i, name, sizeof(name)) == B_OK
-			&& controller->Open(name) == B_OK)
-			opened = true;
-	}
-	if (!opened) {
-		delete controller;
-		return;
-	}
-	fController = controller;
-	fControllerButtons = 0;
-	fStickDirection = -1;
-	if (fController->CanRumble())
-		fRumble = new BRumblePlayer(fController);
-	BMessage poll(kMsgPoll);
-	fPollRunner = new BMessageRunner(BMessenger(this), &poll, kPollInterval);
+	fController.Open(BMessenger(this), kMsgPoll);
 }
 
 
 void
 DoublesWindow::_CloseController()
 {
-	delete fPollRunner;
-	fPollRunner = NULL;
-	// The player goes before the controller (RumblePlayer.h).
-	delete fRumble;
-	fRumble = NULL;
-	if (fController != NULL)
-		fController->Close();
-	delete fController;
-	fController = NULL;
+	fController.Close();
 }
 
 
 void
 DoublesWindow::_Rumble(int32 pattern, float strength)
 {
-	if (fRumble != NULL && fActive)
-		fRumble->Play((BGameKit::rumble_pattern)pattern, strength);
+	if (fActive)
+		fController.Rumble((BGameKit::rumble_pattern)pattern, strength);
 }
 
 
 void
 DoublesWindow::_PollController()
 {
-	if (fController == NULL || !fActive)
+	if (!fController.IsOpen() || !fActive)
 		return;
-	if (fController->Update() != B_OK) {
-		_CloseController();
+	uint32 pressed;
+	int32 stickPushed;
+	if (!fController.Poll(pressed, stickPushed))
 		return;
-	}
-	uint32 buttons = fController->ButtonValues();
-	uint32 pressed = buttons & ~fControllerButtons;
-	fControllerButtons = buttons;
-
-	// The left stick works like the d-pad: one move per push.
-	int16 stickX = fController->AxisValue(B_CONTROLLER_AXIS_LEFT_X);
-	int16 stickY = fController->AxisValue(B_CONTROLLER_AXIS_LEFT_Y);
-	int32 stick = -1;
-	if (std::max(abs(stickX), abs(stickY)) >= kStickOn) {
-		if (abs(stickX) > abs(stickY))
-			stick = stickX < 0 ? kDirectionLeft : kDirectionRight;
-		else
-			stick = stickY < 0 ? kDirectionUp : kDirectionDown;
-	}
-	int32 stickPushed = -1;
-	if (stick >= 0 && fStickDirection < 0)
-		stickPushed = stick;
-	if (stick >= 0)
-		fStickDirection = stick;
-	else if (std::max(abs(stickX), abs(stickY)) < kStickOff)
-		fStickDirection = -1;
 
 	int32 direction = stickPushed;
 	if ((pressed & (1u << B_CONTROLLER_BUTTON_DPAD_LEFT)) != 0)
@@ -953,9 +891,9 @@ DoublesWindow::MessageReceived(BMessage* message)
 		case B_GAME_CONTROLLER_REMOVED:
 		{
 			const char* device;
-			if (fController != NULL
+			if (fController.IsOpen()
 				&& message->FindString("device", &device) == B_OK
-				&& strcmp(device, fController->DeviceName()) == 0) {
+				&& strcmp(device, fController.DeviceName()) == 0) {
 				_CloseController();
 				_OpenController();
 			}

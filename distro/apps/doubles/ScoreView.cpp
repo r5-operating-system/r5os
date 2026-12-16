@@ -33,35 +33,42 @@ number_text(int64 value)
 
 ScoreView::ScoreView()
 	:
-	BView("score", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
-	fScore(0),
-	fBest(0)
+	BView("score", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE)
 {
-	_UpdateLabel();
+	SetScores(0, 0);
 }
 
 
 void
 ScoreView::SetScores(int64 score, int64 best)
 {
-	if (score == fScore && best == fBest)
-		return;
-	fScore = score;
-	fBest = best;
-	_UpdateLabel();
-	InvalidateLayout();
-	Invalidate();
+	// What a screen reader would say; the view itself shows only numbers.
+	BString tip(B_TRANSLATE("Score %score%, best %best%"));
+	tip.ReplaceFirst("%score%", number_text(score));
+	tip.ReplaceFirst("%best%", number_text(best));
+	SetTexts(number_text(score).String(), number_text(best).String(),
+		tip.String());
 }
 
 
 void
-ScoreView::_UpdateLabel()
+ScoreView::SetTexts(const char* value, const char* best, const char* label)
 {
-	// What a screen reader would say; the view itself shows only numbers.
-	BString tip(B_TRANSLATE("Score %score%, best %best%"));
-	tip.ReplaceFirst("%score%", number_text(fScore));
-	tip.ReplaceFirst("%best%", number_text(fBest));
-	SetToolTip(tip.String());
+	// The clock calls this four times a second: only what changed is set
+	// again, so an open tooltip is not made anew each time.
+	if (fLabel != label) {
+		fLabel = label;
+		SetToolTip(label);
+	}
+	if (fValue == value && fBestText == best)
+		return;
+	bool wider = fValue.Length() != BString(value).Length()
+		|| fBestText != best;
+	fValue = value;
+	fBestText = best;
+	if (wider)
+		InvalidateLayout();
+	Invalidate();
 }
 
 
@@ -106,7 +113,7 @@ ScoreView::Draw(BRect updateRect)
 
 	font_height scoreHeight;
 	scoreFont.GetHeight(&scoreHeight);
-	BString score = number_text(fScore);
+	const BString& score = fValue;
 	SetFont(&scoreFont);
 	SetHighColor(ink);
 	float baseline = ceilf(scoreHeight.ascent);
@@ -115,7 +122,7 @@ ScoreView::Draw(BRect updateRect)
 
 	font_height bestHeight;
 	bestFont.GetHeight(&bestHeight);
-	BString best = number_text(fBest);
+	const BString& best = fBestText;
 	SetFont(&bestFont);
 	rgb_color soft = ink;
 	soft.alpha = 191;
@@ -183,8 +190,8 @@ ScoreView::PreferredSize()
 	scoreFont.GetHeight(&scoreHeight);
 	bestFont.GetHeight(&bestHeight);
 	float width = std::max(
-		scoreFont.StringWidth(number_text(fScore).String()),
-		bestFont.StringWidth(number_text(fBest).String()) + bestFont.Size()
+		scoreFont.StringWidth(fValue.String()),
+		bestFont.StringWidth(fBestText.String()) + bestFont.Size()
 			+ 4);
 	float height = ceilf(scoreHeight.ascent) + ceilf(scoreHeight.descent) + 3
 		+ ceilf(bestHeight.ascent) + ceilf(bestHeight.descent);
