@@ -113,6 +113,7 @@ SECTIONS = {
     "CPU topology, scheduler and deep idle": ["air/OS", "Haiku"],
     "Wi-Fi, Bluetooth and the Wi-Fi Kit": ["air/OS", "Haiku"],
     "Network fixes from air/OS": ["air/OS", "Haiku"],
+    "Intel Wi-Fi fixes from air/OS and RenkuOS": ["air/OS", "RenkuOS", "Haiku"],
     "TCP and stack fixes from air/OS": ["air/OS", "Haiku"],
     "USB devices from air/OS": ["air/OS", "Haiku"],
     "Game controllers": ["Game controllers", "RenkuOS"],
