@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-16 - Graphics: X1 freeze, stick 5 results and start x1d (Intel, #5614, #5584)
+
+- **Problem:** on stick 5 (8aa301e78e with #5550) the X1 froze on x1a (Godot G5, about 311 s), on x1p (just after the drag step) and on x1c (just after `stop drag`, `gpu_compositor false`). A rerun of x1c with the X1 joined to a network froze during resize at about 183 s.
+- **What the trace line showed:** `disp_unh 0`, `rtcr_to 0`, `csb_mis 0` before every freeze, so no display interrupt storm. On both x1c runs the render engine was idle for at least 5 s before the freeze (`seq` unchanged, no GT interrupt). On the networked rerun the last Wi-Fi scan was at 53 s, 130 s before the freeze, so Wi-Fi scanning is ruled out. Switching Wi-Fi off did not work on the X1 (#5619).
+- **Changed:** start x1d runs the same load as x1c with every Intel GPU switch off (no ring, kernel stage, render node or self-test, as on X1 stick 1); `plant-m10-stick.sh p6x1d` plants it, and after x1d or a frozen x1d the stick is done. On Gen 9 the driver logs once what the firmware left on for panel self refresh (`EDP_PSR_CTL`, `EDP_PSR_STATUS`), the display DC states (`DC_STATE_EN`) and the DMC firmware (reads only): Linux i915 manages these and R5 never does.
+- **Limits:** a bisection step, not a fix. If x1d also freezes, the cause is outside the render side (display, PSR or DC states, or the platform). Not built yet; `check_p6_boots` passes including the new x1d test.
+
 ## 2026-12-16 - Graphics: Intel Gen 9 freeze audit, IRQ/RPS/CSB/GTT fixes and diagnostics (#5614, #5584)
 
 Problem: on stick 3, start `x1a` still froze hard during the Godot window test (`g1_window.gd`, `1920x1080`, 466.966 s), with 0 parks and 0 unparks in the last 4 s and 31 RPS down events + 31 waitboosts per second (62 `RPNSWREQ` writes/s). The whole Intel kernel path was audited against Linux 6.18 and the reference trace (`docs/design/INTEL-GPU-PLAN.md`, "The X1 freeze on stick 3").
