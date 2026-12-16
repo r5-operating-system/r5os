@@ -3720,8 +3720,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			if (fLeanBarriers) {
 				if (!viewWaited)
 					sLayerBarriersSkipped++;
-			}
-			else {
+			} else {
 				vk->vkCmdPipelineBarrier(vk->commands,
 					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &between, 0,
