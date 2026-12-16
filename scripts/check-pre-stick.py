@@ -663,6 +663,7 @@ def check_p6_boots(commit: str) -> None:
                 die(f"p6 {machine} step {i}: boot-next wrote {got}, want {want}")
         print(f"p6 {machine} starts ok")
     check_p6_x1d(commit, stage)
+    check_p6_x1e(commit, stage)
 
 
 P6_X1D = ["intel_ring false", "intel_fence false", "intel_kernel false",
@@ -711,6 +712,54 @@ def check_p6_x1d(commit: str, stage: Path) -> None:
     if "froze with the Intel GPU unused" not in after:
         die(f"p6 x1d: a frozen x1d is not reported: {after}")
     print("p6 x1d start ok")
+
+
+def check_p6_x1e(commit: str, stage: Path) -> None:
+    """#5614 round 5: "plant-m10-stick.sh p6x1e" plants x1e1 (every Intel
+    GPU switch on, as x1a). A frozen x1e1 goes on with x1e2 (only C1:
+    r5_max_cstate 1 in the kernel settings), a frozen x1e2 with x1e3
+    (r5_cstate_stats true), a frozen x1e3 ends the stick and takes both
+    lines out again. The kernel file's other lines stay."""
+    plant = blob(commit, "scripts/plant-m10-stick.sh").decode()
+    if "p6x1e)" not in plant or "gpu_p6_boot\\ x1e1" not in plant:
+        die("plant-m10-stick.sh has no p6x1e stick starting at x1e1")
+    k = "$T/us/kernel/drivers/kernel"
+    i = "$T/us/kernel/drivers/intel_extreme"
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-p6-x1e", "rm -rf $T",
+              "mkdir -p $T/home/p6 $T/us/kernel/drivers",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_P6_MACHINE=x1",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              f"printf 'syslog_time_stamps true\\n' > {k}"]
+    for cur in ("x1e1", "x1e2", "x1e3"):
+        script += [f"printf 'gpu_p6_boot {cur}\\n' > {i}",
+                   f"printf '{cur}\\n' > $T/home/p6/next",
+                   f"mkdir -p $T/home/p6/{cur}", f": > $T/home/p6/{cur}/scenario.txt",
+                   f'sh "$D/boot-next" || echo "{cur} boot-next failed"',
+                   f'echo "== {cur} kernel"', f"cat {k}",
+                   f'echo "== {cur} intel"', f"cat {i} 2>/dev/null || echo '(none)'"]
+    run = stage / "run-x1e.sh"
+    run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{run}'").strip()
+    out = wsl(f"sh '{path}'")
+    if "failed" in out:
+        die(f"p6 x1e: boot-next failed: {out}")
+    want = {"x1e1": (["syslog_time_stamps true", "r5_max_cstate 1"], "gpu_p6_boot x1e2"),
+            "x1e2": (["syslog_time_stamps true", "r5_cstate_stats true"], "gpu_p6_boot x1e3"),
+            "x1e3": (["syslog_time_stamps true"], None)}
+    for cur, (kern, intel) in want.items():
+        part = out.split(f"== {cur} kernel", 1)[1]
+        kpart, rest = part.split(f"== {cur} intel", 1)
+        ipart = rest.split("== ", 1)[0]
+        klines = [l for l in kpart.strip().splitlines() if l]
+        ilines = [l for l in ipart.strip().splitlines() if l]
+        if klines != kern:
+            die(f"p6 {cur} freeze: kernel settings {klines}, want {kern}")
+        if intel is None:
+            if ilines != ["(none)"]:
+                die(f"p6 x1e3 freeze: intel_extreme stays: {ilines}")
+        elif intel not in ilines or "intel_ring true" not in ilines:
+            die(f"p6 {cur} freeze: intel_extreme {ilines}, want every switch on and '{intel}'")
+    print("p6 x1e starts ok")
 
 
 def check_r3_boots(commit: str) -> None:

@@ -212,6 +212,15 @@ fi
 #          load as x1c, to see whether the freeze needs the Intel GPU
 #          driver's render side at all. If it freezes before checks.txt,
 #          the next boot-next records that and ends the stick.
+#   X1 x1e1, x1e2, x1e3 (#5614 round 5, planted by "plant-m10-stick.sh
+#          p6x1e"): every Intel GPU switch on, as x1a. Stick 6 froze on x1d
+#          with the Intel GPU unused, so these ask whether the freeze needs
+#          the processor's deep C-states. x1e1: C-states as they are;
+#          x1e2: only C1 (r5_max_cstate 1 in the kernel settings); x1e3:
+#          C-states as they are, with a C-state line every 10 s
+#          (r5_cstate_stats true) and the log synced every 1 s. If one
+#          freezes before checks.txt, the next boot-next goes on with the
+#          next one; after x1e3 the stick is done.
 #   X1 x1b the same as x1a with the core switches on, and the compositor's
 #          scanout of #5567 (A1, gpu_compositor_scanout). All X1 starts
 #          also run Godot G5 (the self-test runs VulkanTeapot and GLTeapot).
@@ -247,7 +256,8 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	# scenario.txt or touch.txt present without checks.txt), advance
 	# straight to the next bisection step instead of re-running it.
 	skip_run=0
-	if { [ "$cur" = x1a ] || [ "$cur" = x1p ] || [ "$cur" = x1d ]; } \
+	if { [ "$cur" = x1a ] || [ "$cur" = x1p ] || [ "$cur" = x1d ] \
+			|| [ "$cur" = x1e1 ] || [ "$cur" = x1e2 ] || [ "$cur" = x1e3 ]; } \
 			&& [ ! -f "$home/p6/$cur/checks.txt" ] \
 			&& [ ! -f "$home/p6/$cur/hand-asked" ] \
 			&& { [ -f "$home/p6/$cur/started" ] \
@@ -255,6 +265,12 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 				|| [ -f "$home/p6/$cur/touch.txt" ]; }; then
 		if [ "$cur" = x1d ]; then
 			echo "boot-next: start x1d did not finish (no checks.txt): it froze with the Intel GPU unused; the stick is done"
+		elif [ "$cur" = x1e1 ]; then
+			echo "boot-next: start x1e1 did not finish (no checks.txt): it froze with the C-states as they are; going on with x1e2 (only C1)"
+		elif [ "$cur" = x1e2 ]; then
+			echo "boot-next: start x1e2 did not finish (no checks.txt): it froze with only C1; going on with x1e3 (C-state log)"
+		elif [ "$cur" = x1e3 ]; then
+			echo "boot-next: start x1e3 did not finish (no checks.txt): it froze with the C-state log on; the stick is done"
 		elif [ "$cur" = x1p ]; then
 			echo "boot-next: start x1p did not finish (no checks.txt): advancing to x1c (Bluetooth step moves to x1c)"
 		else
@@ -268,7 +284,8 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	# read-stick-logs.py.
 	if [ "$1" = p6 ]; then
 		if [ "$p6machine" = x1 ]; then
-			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1c" "$home/p6/x1d" \
+			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1c" "$home/p6/x1d" "$home/p6/x1e1" \
+				"$home/p6/x1e2" "$home/p6/x1e3" \
 				"$home/p6/x1b"
 		else
 			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" \
@@ -410,6 +427,9 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	x1:x1p) next=x1c ;;
 	x1:x1c) next=x1b ;;
 	x1:x1d) next=done ;;
+	x1:x1e1) next=x1e2 ;;
+	x1:x1e2) next=x1e3 ;;
+	x1:x1e3) next=done ;;
 	hp:r3|x1:x1b) next=done ;;
 	*)
 		echo "FAIL p6: unknown start '$cur' in $p6file"
@@ -497,6 +517,10 @@ gpu_lock_split false
 gpu_sync_wake_exact false
 gpu_p6_boot x1c" ;;
 	x1d) lines="$x1d" ;;
+	x1e1|x1e2|x1e3) lines="$x1
+gpu_lock_split false
+gpu_sync_wake_exact false
+gpu_p6_boot $next" ;;
 	x1b) lines="$x1
 gpu_lock_split true
 gpu_sync_wake_exact true
@@ -527,6 +551,26 @@ gpu_p6_boot x1b" ;;
 			exit 1
 		fi
 	fi
+	# #5614 round 5: the X1's C-state switches live in the kernel's own
+	# settings file (x86_cstates reads r5_max_cstate and r5_cstate_stats);
+	# every other line of that file stays.
+	if [ "$p6machine" = x1 ]; then
+		kfile=$(dirname "$p6file")/kernel
+		case $next in
+		x1e2) kextra="r5_max_cstate 1" ;;
+		x1e3) kextra="r5_cstate_stats true" ;;
+		*) kextra= ;;
+		esac
+		klines=$(grep -v '^r5_max_cstate \|^r5_cstate_stats ' "$kfile" 2> /dev/null)
+		if [ -n "$kextra" ] || [ "$klines" != "$(cat "$kfile" 2> /dev/null)" ]; then
+			printf '%s\n' "$klines" ${kextra:+"$kextra"} \
+				| grep -v '^$' | drv_put "$kfile"
+			if [ -n "$kextra" ] && ! grep -qx "$kextra" "$kfile" 2> /dev/null; then
+				echo "FAIL p6: $kfile does not hold '$kextra' for start $next"
+				exit 1
+			fi
+		fi
+	fi
 	# The HP is done: the X1's first start is written now too, so the X1
 	# never starts without its settings file (stick 1's X1 start had none)
 	if [ "$p6machine" = hp ] && [ "$next" = done ]; then
@@ -551,6 +595,9 @@ gpu_p6_boot x1b" ;;
 	x1p) echo "boot-next: next is p6 start x1p (X1, intel_power false, Bluetooth step)" ;;
 	x1c) echo "boot-next: next is p6 start x1c (X1, intel_power false, gpu_compositor false)" ;;
 	x1d) echo "boot-next: next is p6 start x1d (X1, every Intel GPU switch off)" ;;
+	x1e1) echo "boot-next: next is p6 start x1e1 (X1, every Intel GPU switch on, C-states as they are)" ;;
+	x1e2) echo "boot-next: next is p6 start x1e2 (X1, every Intel GPU switch on, only C1)" ;;
+	x1e3) echo "boot-next: next is p6 start x1e3 (X1, every Intel GPU switch on, C-state log every 10 s)" ;;
 	x1b) echo "boot-next: next is p6 start x1b (X1, core switches on)" ;;
 	done)
 		if [ "$p6machine" = hp ]; then

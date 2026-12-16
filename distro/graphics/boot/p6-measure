@@ -77,6 +77,18 @@ checks() {
 	# only where the start began on it (QEMU). Leaving it is a failure.
 	lavapipe=0
 	first=$(grep -a 'gpu compositor on ' "$log" | head -n 1)
+	# #5614 round 5: the processor's C-state switch of x1e2 and x1e3
+	case $boot in
+	x1e2)
+		has 'r5_max_cstate 1: only C1' && ok "deep C-states off (only C1)" \
+			|| bad "no 'r5_max_cstate 1: only C1' line: the deep C-states stayed on"
+		;;
+	x1e3)
+		n=$(grep -ac 'R5 C-states (mwait):' "$log")
+		[ "$n" -gt 0 ] && ok "$n C-state lines" \
+			|| bad "no 'R5 C-states (mwait):' line: the C-state log was off"
+		;;
+	esac
 	if [ "$boot" = x1c ]; then
 		echo "INFO x1c: gpu_compositor false (bisecting desktop compositor vs Intel ring)"
 	elif [ "$boot" = x1d ]; then
@@ -210,7 +222,7 @@ checks() {
 			fi
 		fi
 	;;
-	x1a|x1p|x1c|x1b)
+	x1a|x1p|x1c|x1b|x1e1|x1e2|x1e3)
 		# #5578: the three core switches; their effect is in the kernel's
 		# 10 s lines, which the lead compares between x1a and x1b
 		if [ "$boot" = x1b ]; then
@@ -343,7 +355,8 @@ checks() {
 		fi
 	}
 	if [ "$boot" = x1a ] || [ "$boot" = x1p ] || [ "$boot" = x1c ] \
-			|| [ "$boot" = x1d ] || [ "$boot" = x1b ]; then
+			|| [ "$boot" = x1d ] || [ "$boot" = x1e1 ] || [ "$boot" = x1e2 ] \
+			|| [ "$boot" = x1e3 ] || [ "$boot" = x1b ]; then
 		touchline '8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz' \
 			"8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz"
 		touchline 'LPSS out of reset' "LPSS out of reset"
@@ -677,7 +690,10 @@ syncer=
 case "$start" in
 	x1*)
 		sync
-		( while :; do sleep 2; sync; done ) &
+		# x1e3 (#5614 round 5): every 1 s, for the last C-state line
+		every=2
+		[ "$start" = x1e3 ] && every=1
+		( while :; do sleep $every; sync; done ) &
 		syncer=$!
 		;;
 esac

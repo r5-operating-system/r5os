@@ -48,9 +48,20 @@ p6x1d)
 		gpu_opengl\ false intel_power\ false gpu_compositor\ false \
 		gpu_debug\ true gpu_p6_boot\ x1d > "$STAGE/intel_extreme"
 	;;
+p6x1e)
+	# #5614 round 5: an X1-only stick that starts at x1e1 (every Intel GPU
+	# switch on, as x1a, the C-states as they are); boot-next writes the
+	# C-state switches of x1e2 and x1e3 into the kernel settings
+	printf 'gpu_debug true\ngpu_p6_boot 1\n' > "$STAGE/radeon_hd"
+	printf '%s\n' intel_ring\ true intel_fence\ true intel_kernel\ true \
+		gpu_render\ true gpu_selftest\ true gpu_present\ true gpu_opengl\ true \
+		intel_power\ true \
+		gpu_compositor\ true gpu_debug\ true gpu_lock_split\ false \
+		gpu_sync_wake_exact\ false gpu_p6_boot\ x1e1 > "$STAGE/intel_extreme"
+	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6 or p6x1d)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d or p6x1e)" >&2
 	exit 1
 	;;
 esac
