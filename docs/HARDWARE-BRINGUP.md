@@ -46,11 +46,11 @@ For USB on Thunderbolt 3 ports (#5261) `scripts/hw-trace/capture-usb-tb.sh` save
 For the processor handshake and HWP on the X1 Carbon Gen 8 (#5614), `scripts/hw-trace/capture-x1-power.sh` saves the ACPI tables (`acpidump` when the live system has it, the raw tables from `/sys/firmware/acpi/tables` always), the `_OSC` and `_PDC` lines of dmesg, the CPU flags that make Linux's capability word, the `intel_pstate` state, and the MSRs `0xce`, `0x19b`, `0x19c`, `0x1a0`, `0x1a2`, `0x1aa`, `0x1b0` to `0x1b2`, `0x1fc` and `0x770` to `0x777` of every CPU: idle, every 10 s under a load of one busy loop per CPU (`LOAD_SECONDS`, default 120), and idle again. It uses `rdmsr` when msr-tools is installed and `/dev/cpu/N/msr` otherwise, and writes nothing to the hardware. Linux logs the processor `_OSC` only at debug level, so add to the kernel line:
 
 ```
-dyndbg="file drivers/acpi/acpi_processor.c +p; file drivers/acpi/processor_pdc.c +p; file drivers/acpi/bus.c +p" log_buf_len=16M modprobe.blacklist=iwlwifi,btusb
+dyndbg="file drivers/acpi/acpi_processor.c +p; file drivers/acpi/processor_pdc.c +p; file drivers/acpi/bus.c +p" log_buf_len=16M modprobe.blacklist=iwlwifi,btusb,e1000e,r8152,cdc_ether
 mount -L R5TRACE /mnt && bash /mnt/capture-x1-power.sh
 ```
 
-The output is in `out-x1-power/` on the stick. Compare it with R5's `R5 ACPI:`, `R5 HWP` and `R5 thermal:` lines (`docs/POWER.md`, "ACPI processor handshake").
+The blacklist keeps Wi-Fi, Bluetooth and Ethernet off. The script still takes MAC addresses, IPv6 addresses and lines that name an SSID out of every dmesg copy, and leaves the MSDM table (the Windows product key) and SLIC out of the ACPI tables. The load loops stop when the script ends, also on Ctrl+C. The output is in `out-x1-power/` on the stick. Compare it with R5's `R5 ACPI:`, `R5 HWP` and `R5 thermal:` lines (`docs/POWER.md`, "ACPI processor handshake").
 
 ## Decode
 
