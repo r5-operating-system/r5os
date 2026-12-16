@@ -92,6 +92,11 @@ settle() {
 
 say start
 sleep 5
+# Which r5servo the image has: R5_EV_SCROLL needs 0.9.0-5 or later. On
+# 16 Dec 2026 a test image still had 0.9.0-4 (the old pin) and the bars
+# were blamed on the engine.
+servo_pkg=$(ls /boot/system/packages 2> /dev/null | grep '^r5servo-' | head -1)
+info "engine package: ${servo_pkg:-none}"
 
 # --- A real site (aomi-scroll-url) -------------------------------------
 # lastscroll FIELD: from the last "r5-servo scroll PTR sx sy sw sh iw ih"
@@ -149,7 +154,7 @@ if [ -f "$h/aomi-scroll-url" ]; then
 	note "site $url; window $w at $wl,$wt; page $pl,$pt to $pr_,$pb"
 	shot site-top
 	if [ "$(lastscroll 2)" = none ]; then
-		info "the engine sends no scroll position (r5servo older than 0.9.0-5): only the shots tell"
+		info "the engine sends no scroll position (${servo_pkg:-no r5servo}; it needs 0.9.0-5): only the shots tell"
 	else
 		info "document $(lastscroll 3)x$(lastscroll 4), window $(lastscroll 5)x$(lastscroll 6)"
 		if [ "$(lastscroll 4)" -le "$(lastscroll 6)" ]; then
@@ -311,7 +316,7 @@ fi
 # click jumps. It needs r5servo 0.9.0-5 (R5_EV_SCROLL); with an older
 # library there is no bar and these are INFO.
 if ! grep -q 'r5-servo scroll ' "$out/aomi.txt"; then
-	info "the engine sends no scroll position (r5servo older than 0.9.0-5): no scroll bar to check"
+	info "the engine sends no scroll position (${servo_pkg:-no r5servo}; it needs 0.9.0-5): no scroll bar to check"
 else
 	ex=$((pr_ - 5))
 	# shown after the wheel, faded two seconds later (look at the shots)
