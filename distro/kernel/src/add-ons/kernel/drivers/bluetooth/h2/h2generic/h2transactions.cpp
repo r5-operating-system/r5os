@@ -14,6 +14,12 @@
 #include <ByteOrder.h>
 #include <kernel.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
+// SPDX-License-Identifier: MIT
+#include <lock.h>
+#include <util/AutoLock.h>
+// SPDX-SnippetEnd
 
 #include "Errors.h"
 // SPDX-SnippetBegin
@@ -132,7 +138,9 @@ halt_cleared(void* cookie, status_t status, void* data, size_t actualLength)
 	}
 
 	if ((bdev->state & RUNNING) == 0) {
-		reuse_room(events ? &bdev->eventRoom : &bdev->aclRoom, buffer);
+		// Closed meanwhile: its rooms were emptied, and a buffer given back
+		// now would be listed twice after the next open.
+		free(buffer);
 		return;
 	}
 
@@ -162,8 +170,16 @@ receive_failed(bt_usb_dev* bdev, bool events, void* buffer, status_t status)
 		return false;
 	}
 
-	if (status != B_DEV_STALLED)
+	if (status != B_DEV_STALLED) {
+		// A CRC error or babble: the host controller recovers the endpoint
+		// (xhci.cpp), so the transfer is queued again. Said once per run of
+		// errors, so a receive path that stops is never silent.
+		if (errors == 1) {
+			ERROR("%s: a %s transfer failed (%s); receiving again\n",
+				__func__, events ? "event" : "ACL", strerror(status));
+		}
 		return true;
+	}
 
 	// The device halted the endpoint, and it stays halted until the host
 	// clears that: receiving again at once would only stall again. Clear
@@ -451,6 +467,13 @@ submit_rx_event(bt_usb_dev* bdev)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
+// SPDX-License-Identifier: MIT
+static void acl_tx_reset(bt_usb_dev* bdev);
+// SPDX-SnippetEnd
+
+
 status_t
 submit_rx_acl(bt_usb_dev* bdev)
 {
@@ -465,6 +488,11 @@ submit_rx_acl(bt_usb_dev* bdev)
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
 	receive_errors(bdev, false) = 0;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	acl_tx_reset(bdev);
 	// SPDX-SnippetEnd
 
 	status = usb->queue_bulk(bdev->bulk_in_ep->handle, buf, size,
@@ -554,99 +582,178 @@ command_complete(void* cookie, status_t status, void* data, size_t actual_len)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
 // SPDX-License-Identifier: MIT
-// An ACL packet the controller refused with a stall, on its way back out
-// (acl_tx_complete()).
-struct acl_tx_retry {
+// After RenkuOS ef86c203f6 and b95df95386 by atomozero. An ACL packet the
+// radio refused with a stall is not lost, and neither is the order of what
+// follows it: the packets already queued behind it stall too (the device's
+// endpoint stays halted until the host clears it), and are held in the order
+// they were sent. So is every packet sent meanwhile. Once nothing is in
+// flight any more the halt is cleared, and the held packets go out again in
+// that order. After three rounds of stalls in a row they are dropped. All
+// of it asynchronous: the completions run on the USB completion thread.
+static const int32 kMaxACLStallRounds = 3;
+static const int32 kMaxHeldACL = 64;
+
+struct acl_tx_state {
 	bt_usb_dev*	bdev;
-	net_buffer*	nbuf;
-	int32		retries;
+	net_buffer*	held[kMaxHeldACL];
+	int32		heldCount;
+	int32		inFlight;
+	int32		stallRounds;
+	bool		holding;
+	bool		clearing;
 };
 
-static const int32 kMaxACLResends = 3;
+static acl_tx_state sACLTx[MAX_BT_GENERIC_USB_DEVICES];
+static mutex sACLTxLock = MUTEX_INITIALIZER("h2generic acl tx");
 
-static void acl_tx_retry_complete(void* cookie, status_t status, void* data,
+
+static acl_tx_state*
+acl_tx_state_of(bt_usb_dev* bdev)
+{
+	if (bdev->num < 0 || bdev->num >= MAX_BT_GENERIC_USB_DEVICES)
+		return NULL;
+	return &sACLTx[bdev->num];
+}
+
+
+// Called with sACLTxLock held.
+static void
+acl_tx_drop_held(acl_tx_state* state, const char* why)
+{
+	if (state->heldCount > 0) {
+		ERROR("%s: %" B_PRId32 " ACL packets dropped (%s)\n", __func__,
+			state->heldCount, why);
+	}
+	for (int32 i = 0; i < state->heldCount; i++)
+		nb_destroy(state->held[i]);
+	state->heldCount = 0;
+	state->holding = false;
+}
+
+
+// Called with sACLTxLock held. Takes nbuf.
+static void
+acl_tx_hold(acl_tx_state* state, net_buffer* nbuf)
+{
+	if (state->heldCount >= kMaxHeldACL) {
+		ERROR("%s: ACL packet of %" B_PRIu32 " bytes lost: %" B_PRId32
+			" already wait for the halt to be cleared\n", __func__,
+			nbuf->size, state->heldCount);
+		nb_destroy(nbuf);
+		return;
+	}
+	state->held[state->heldCount++] = nbuf;
+}
+
+
+static void acl_tx_halt_cleared(void* cookie, status_t status, void* data,
 	size_t actualLength);
+void acl_tx_complete(void* cookie, status_t status, void* data,
+	size_t actual_len);
+
+
+// Called with sACLTxLock held: clear the halt once nothing is in flight.
+static void
+acl_tx_clear_when_idle(acl_tx_state* state)
+{
+	bt_usb_dev* bdev = state->bdev;
+	if (!state->holding || state->clearing || state->inFlight > 0)
+		return;
+	if (bdev == NULL || (bdev->state & RUNNING) == 0) {
+		acl_tx_drop_held(state, "the radio is closing");
+		return;
+	}
+	state->clearing = true;
+	status_t error = usb->queue_request(bdev->dev,
+		USB_REQTYPE_STANDARD | USB_REQTYPE_ENDPOINT_OUT,
+		USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
+		bdev->bulk_out_ep->descr->endpoint_address, 0, NULL,
+		acl_tx_halt_cleared, (void*)(addr_t)bdev->num);
+	if (error != B_OK) {
+		state->clearing = false;
+		ERROR("%s: clearing the ACL out endpoint's halt failed: %s\n",
+			__func__, strerror(error));
+		acl_tx_drop_held(state, "the halt stays");
+	}
+}
+
+
+// Called with sACLTxLock held. Takes nbuf, also when it fails.
+static status_t
+acl_tx_queue(acl_tx_state* state, bt_usb_dev* bdev, net_buffer* nbuf)
+{
+	state->inFlight++;
+	status_t error = usb->queue_bulk(bdev->bulk_out_ep->handle,
+		nb_get_whole_buffer(nbuf), nbuf->size, acl_tx_complete, nbuf);
+	if (error != B_OK)
+		state->inFlight--;
+	return error;
+}
 
 
 static void
 acl_tx_halt_cleared(void* cookie, status_t status, void* data,
 	size_t actualLength)
 {
-	acl_tx_retry* retry = (acl_tx_retry*)cookie;
-	bt_usb_dev* bdev = retry->bdev;
-	if (status == B_CANCELED || (bdev->state & RUNNING) == 0) {
-		nb_destroy(retry->nbuf);
-		free(retry);
+	const addr_t index = (addr_t)cookie;
+	if (index >= MAX_BT_GENERIC_USB_DEVICES)
+		return;
+	MutexLocker locker(sACLTxLock);
+	acl_tx_state* state = &sACLTx[index];
+	state->clearing = false;
+	bt_usb_dev* bdev = state->bdev;
+	if (status == B_CANCELED || bdev == NULL
+		|| (bdev->state & RUNNING) == 0) {
+		acl_tx_drop_held(state, "the radio is closing");
 		return;
 	}
 	if (status != B_OK) {
 		ERROR("%s: the ACL out endpoint could not be cleared: %s\n",
 			__func__, strerror(status));
 	}
-	status_t error = usb->queue_bulk(bdev->bulk_out_ep->handle,
-		nb_get_whole_buffer(retry->nbuf), retry->nbuf->size,
-		acl_tx_retry_complete, retry);
-	if (error != B_OK) {
-		ERROR("%s: ACL packet of %" B_PRIu32 " bytes lost: %s\n", __func__,
-			retry->nbuf->size, strerror(error));
-		nb_destroy(retry->nbuf);
-		free(retry);
+	if (++state->stallRounds > kMaxACLStallRounds) {
+		acl_tx_drop_held(state, "refused three times");
+		state->stallRounds = 0;
+		return;
+	}
+
+	// In the order they were sent. A packet that stalls again starts the
+	// next round; the ones queued after it follow it into the hold.
+	const int32 count = state->heldCount;
+	state->heldCount = 0;
+	state->holding = false;
+	ERROR("%s: the ACL out halt is cleared; sending %" B_PRId32 " held"
+		" packets again (round %" B_PRId32 ")\n", __func__, count,
+		state->stallRounds);
+	for (int32 i = 0; i < count; i++) {
+		net_buffer* nbuf = state->held[i];
+		if (state->holding) {
+			acl_tx_hold(state, nbuf);
+			continue;
+		}
+		status_t error = acl_tx_queue(state, bdev, nbuf);
+		if (error != B_OK) {
+			ERROR("%s: ACL packet of %" B_PRIu32 " bytes lost: %s\n",
+				__func__, nbuf->size, strerror(error));
+			nb_destroy(nbuf);
+		}
 	}
 }
 
 
-// Clears the bulk out endpoint's halt in the device, then sends nbuf again.
-// False when that could not be started; nbuf is then still the caller's.
-static bool
-acl_tx_resend(bt_usb_dev* bdev, net_buffer* nbuf, int32 retries)
-{
-	if (retries >= kMaxACLResends)
-		return false;
-	acl_tx_retry* retry = (acl_tx_retry*)malloc(sizeof(acl_tx_retry));
-	if (retry == NULL)
-		return false;
-	retry->bdev = bdev;
-	retry->nbuf = nbuf;
-	retry->retries = retries + 1;
-	status_t error = usb->queue_request(bdev->dev,
-		USB_REQTYPE_STANDARD | USB_REQTYPE_ENDPOINT_OUT,
-		USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
-		bdev->bulk_out_ep->descr->endpoint_address, 0, NULL,
-		acl_tx_halt_cleared, retry);
-	if (error != B_OK) {
-		free(retry);
-		return false;
-	}
-	ERROR("%s: the radio refused an ACL packet of %" B_PRIu32 " bytes;"
-		" clearing the halt and sending it again (%" B_PRId32 ")\n",
-		__func__, nbuf->size, retries + 1);
-	return true;
-}
-
-
+// A new session of the radio: nothing held, nothing in flight.
 static void
-acl_tx_retry_complete(void* cookie, status_t status, void* data,
-	size_t actualLength)
+acl_tx_reset(bt_usb_dev* bdev)
 {
-	acl_tx_retry* retry = (acl_tx_retry*)cookie;
-	bt_usb_dev* bdev = retry->bdev;
-	net_buffer* nbuf = retry->nbuf;
-	const int32 retries = retry->retries;
-	free(retry);
-
-	if (status == B_OK) {
-		bdev->stat.successfulTX++;
-		bdev->stat.bytesTX += actualLength;
-		nb_destroy(nbuf);
+	acl_tx_state* state = acl_tx_state_of(bdev);
+	if (state == NULL)
 		return;
-	}
-	bdev->stat.errorTX++;
-	if (status == B_DEV_STALLED
-		&& (bdev->state & RUNNING) != 0 && acl_tx_resend(bdev, nbuf, retries))
-		return;
-	ERROR("%s: ACL packet of %" B_PRIu32 " bytes lost: %s\n", __func__,
-		nbuf->size, strerror(status));
-	nb_destroy(nbuf);
+	MutexLocker locker(sACLTxLock);
+	acl_tx_drop_held(state, "the radio was opened again");
+	state->bdev = bdev;
+	state->inFlight = 0;
+	state->stallRounds = 0;
+	state->clearing = false;
 }
 // SPDX-SnippetEnd
 
@@ -659,6 +766,34 @@ acl_tx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 
 	//debugf("fetched=%p type %lx %p\n", bdev, nbuf->type, data);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// A refused packet is held, with everything behind it, until the halt
+	// is cleared (acl_tx_halt_cleared()).
+	acl_tx_state* state = acl_tx_state_of(bdev);
+	if (state != NULL) {
+		MutexLocker locker(sACLTxLock);
+		if (state->inFlight > 0)
+			state->inFlight--;
+		if (status == B_OK) {
+			state->stallRounds = 0;
+		} else if (status == B_DEV_STALLED && (bdev->state & RUNNING) != 0) {
+			bdev->stat.errorTX++;
+			if (!state->holding) {
+				ERROR("%s: the radio refused an ACL packet of %" B_PRIu32
+					" bytes; holding the ACL data until its halt is"
+					" cleared\n", __func__, nbuf->size);
+			}
+			state->holding = true;
+			acl_tx_hold(state, nbuf);
+			acl_tx_clear_when_idle(state);
+			return;
+		}
+		acl_tx_clear_when_idle(state);
+	}
+	// SPDX-SnippetEnd
+
 	if (status == B_OK) {
 		bdev->stat.successfulTX++;
 		bdev->stat.bytesTX += actual_len;
@@ -667,16 +802,6 @@ acl_tx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
 		// SPDX-License-Identifier: MIT
-		// From RenkuOS ef86c203f6 by atomozero: a halted bulk endpoint
-		// refuses every packet after the refused one, so the links went
-		// quiet without a word (a controller does that with data sent while
-		// it starts the encryption of a link, just when an HID device opens
-		// its channels). Clear the halt and send the packet again, at most
-		// three times. Asynchronously, as air/OS clears a receive halt: this
-		// is the USB completion thread.
-		if (status == B_DEV_STALLED && (bdev->state & RUNNING) != 0
-			&& acl_tx_resend(bdev, nbuf, 0))
-			return;
 		ERROR("%s: ACL packet of %" B_PRIu32 " bytes lost: %s\n", __func__,
 			nbuf->size, strerror(status));
 		// SPDX-SnippetEnd
@@ -768,8 +893,26 @@ submit_tx_acl(bt_usb_dev* bdev, net_buffer* nbuf)
 	}
 	*/
 
-	error = usb->queue_bulk(bdev->bulk_out_ep->handle, nb_get_whole_buffer(nbuf),
-		nbuf->size, acl_tx_complete, (void*)nbuf);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// While a refused packet waits for its halt to be cleared, this one
+	// waits behind it, so the radio gets them in order.
+	acl_tx_state* state = acl_tx_state_of(bdev);
+	if (state != NULL) {
+		MutexLocker locker(sACLTxLock);
+		if (state->holding) {
+			acl_tx_hold(state, nbuf);
+			bdev->stat.acceptedTX++;
+			return B_OK;
+		}
+		error = acl_tx_queue(state, bdev, nbuf);
+	} else {
+		error = usb->queue_bulk(bdev->bulk_out_ep->handle,
+			nb_get_whole_buffer(nbuf), nbuf->size, acl_tx_complete,
+			(void*)nbuf);
+	}
+	// SPDX-SnippetEnd
 
 	if (error != B_OK) {
 		bdev->stat.rejectedTX++;

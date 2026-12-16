@@ -376,13 +376,16 @@ r5_acl_snoop_event(bluetooth_device* device, const uint8* event, size_t size)
 			int32 completed = pair[2] | (pair[3] << 8);
 			const int32 slot = r5_acl_outstanding_slot(flow, handle, false,
 				false);
-			bool le = false;
-			if (slot >= 0) {
-				completed = min_c(completed, flow->outstanding[slot].count);
-				flow->outstanding[slot].count -= completed;
-				le = flow->outstanding[slot].le;
-			}
-			r5_acl_return_credits(flow, le, completed);
+			// Packets of a link this does not track went out before the
+			// buffer counts were known, outside the pools: giving them
+			// back to the BR/EDR pool would count an LE link's packets
+			// there.
+			if (slot < 0)
+				continue;
+			completed = min_c(completed, flow->outstanding[slot].count);
+			flow->outstanding[slot].count -= completed;
+			r5_acl_return_credits(flow, flow->outstanding[slot].le,
+				completed);
 		}
 		r5_acl_drain(device, flow);
 		return;
@@ -463,6 +466,41 @@ r5_acl_snoop_event(bluetooth_device* device, const uint8* event, size_t size)
 			r5_acl_drain(device, flow);
 		}
 	}
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Once a second, the queue of every radio that holds fragments is drained
+// again, so the 10 s rescue in r5_acl_drain() also runs when no event
+// comes: a lost Number Of Completed Packets event on an input-only link,
+// where nothing else is sent, kept its queued L2CAP configuration until
+// connect() gave up.
+static sem_id sACLWatchdogSem = -1;
+static thread_id sACLWatchdogThread = -1;
+
+
+static status_t
+r5_acl_watchdog(void*)
+{
+	while (acquire_sem_etc(sACLWatchdogSem, 1, B_RELATIVE_TIMEOUT, 1000000)
+			== B_TIMED_OUT) {
+		RecursiveLocker locker(&sListLock);
+		DoublyLinkedList<bluetooth_device>::Iterator iterator
+			= sDeviceList.GetIterator();
+		while (iterator.HasNext()) {
+			bluetooth_device* device = iterator.Next();
+			r5_acl_flow* flow = r5_acl_flow_of(device->index);
+			if (flow == NULL)
+				continue;
+			MutexLocker flowLocker(flow->lock);
+			if (flow->queued > 0)
+				r5_acl_drain(device, flow);
+		}
+	}
+	return B_OK;
 }
 // SPDX-SnippetEnd
 
@@ -1059,6 +1097,10 @@ bluetooth_std_ops(int32 op, ...)
 			// SPDX-License-Identifier: MIT
 			// PostTransportPacket() writes to it without waiting.
 			sRXPort = find_port(BT_RX_PORT_NAME);
+			if (sRXPort < 0) {
+				ERROR("%s: no receive port (%s): nothing from the radios"
+					" reaches the stack\n", __func__, strerror(sRXPort));
+			}
 			// SPDX-SnippetEnd
 
 			sLinkChangeSemaphore = create_sem(0, "bt sem");
@@ -1079,6 +1121,21 @@ bluetooth_std_ops(int32 op, ...)
 			// SPDX-License-Identifier: MIT
 			recursive_lock_init(&sListLock, "bluetooth devices");
 			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			sACLWatchdogSem = create_sem(0, "bluetooth acl watchdog");
+			if (sACLWatchdogSem >= 0) {
+				sACLWatchdogThread = spawn_kernel_thread(r5_acl_watchdog,
+					"bluetooth acl watchdog", B_LOW_PRIORITY, NULL);
+				if (sACLWatchdogThread >= 0)
+					resume_thread(sACLWatchdogThread);
+			}
+			if (sACLWatchdogSem < 0 || sACLWatchdogThread < 0) {
+				ERROR("%s: no ACL watchdog; a lost buffer report is only"
+					" noticed with the next event\n", __func__);
+			}
+			// SPDX-SnippetEnd
 
 			// status = InitializeAclConnectionThread();
 			// SPDX-SnippetBegin
@@ -1097,6 +1154,19 @@ bluetooth_std_ops(int32 op, ...)
 		case B_MODULE_UNINIT:
 		{
 			delete_sem(sLinkChangeSemaphore);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The watchdog uses the list lock and the flows: it ends first.
+			if (sACLWatchdogSem >= 0)
+				delete_sem(sACLWatchdogSem);
+			if (sACLWatchdogThread >= 0) {
+				status_t exitValue;
+				wait_for_thread(sACLWatchdogThread, &exitValue);
+			}
+			sACLWatchdogSem = -1;
+			sACLWatchdogThread = -1;
+			// SPDX-SnippetEnd
 
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
