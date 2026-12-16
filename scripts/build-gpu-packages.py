@@ -24,7 +24,9 @@ MESA_VERSION = "26.3.2"
 # calls (round 1, P4: D4, D6, D7). libdrm -5: GPU interface 2 (K14,
 # docs/design/GPU-SUBMIT-QUEUE.md).
 # libdrm -6: sync-file waits always ask the kernel (#5585).
-MESA_REVISION = "8"
+# Mesa -9: the WSI offers premultiplied alpha, so a Vulkan view on glass
+# lets the window's glass show through (#5613).
+MESA_REVISION = "9"
 LIBDRM_VERSION = "2.4.134"
 LIBDRM_REVISION = "6"
 LLVM_MAJOR = "23"
