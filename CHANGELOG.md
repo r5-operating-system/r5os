@@ -9,6 +9,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-16 - Memory: find the pairs on glass
+
+- **Problem:** Haiku's Pairs sat in Demos with its own old window. `docs/design/PAIRS.md` (owner-approved, 16 Dec 2026) asks for it as **Memory**, in the look of Doubles, in Games ([#5606](https://github.com/r5-operating-system/r5os/issues/5606)).
+- **What changed:**
+  - New program `distro/apps/memory` (MIT), shaped like Doubles and Patience: `MemoryPlay` (the deal, a turn, match and miss, the layout and the keyboard ring; pure C++), `MemoryIcons` (the program icons, collected the way Haiku's Pairs does it; that file keeps Haiku's copyright, the R5 class around it is a snippet), `MemoryScene` (the cards on Doubles' board glass: the flip of 160 ms, the swell and light streak of a pair, the shake of a miss, the party), `MemoryView`, `MemoryWindow` and `MemoryApp`. Sizes 4x4, 6x6 and 8x8; the clock with the best time and the moves (card glyph); a top 10 per size; rumble for a pair, a miss and a win. Signature `application/x-vnd.R5-Memory`, binary `/system/apps/Memory`. Haiku's `src/apps/pairs` is not changed.
+  - Shared, not copied: `Atlas::AddPicture()` and `Atlas::Find()` (a picture made at run time goes into the board texture; the pebble uses it now too), `start_party()` and `add_party()` in `GlassTiles` (Doubles' party, which Doubles now calls as well), `format_game_time()` in the new `GameClock`.
+  - Game Kit: `B_HIGH_SCORE_FASTEST_FEWEST` and `BHighScoreList::PlaceFor(score, detail)`, so on an equal time fewer moves comes first (`docs/LIBR5.md`, R5Book). Patience had the same gap (two equal times kept the order of arrival) and uses it too.
+  - `scripts/apply-doubles.py` copies `distro/apps/memory` and adds Memory to the Jamfile and the regular image. The package leaves Pairs out (as Haiku3d) once Memory is in the image; Games gets the Memory link. Catalog `distro/catalogs/apps/memory` (nl, de, fr); the fingerprint of `en.catkeys` was counted the way `HashMapCatalog::ComputeFingerprint()` does it (checked against Patience's), because nothing was built here.
+- **Limits:** a game in progress is not saved when Memory quits (Pairs did not either). The R5 Modern board radius of 10 is not there, as in Doubles and Sudoku. Memory needs 32 different program icons for 8x8; with fewer it says so and quits.
+- **Tested:** `scripts/test-memory-rules.sh` (host, ASan and UBSan: deal, match, miss, the third card, a win, the faces, the layout, the ring, the clock text): pass. Not built and not run in QEMU yet (the lead builds).
+
 ## 2026-12-16 - Patience: the real card faces, bigger cards, and the review fixes
 
 - **Problem:** in QEMU (lead, build of `27df6fce44`) every card showed only its rank and one big suit, stray suit symbols floated under the table, the cards were small in a wide window, and the move count had an odd box before it. The review found more: a resize during the win wave lost the win, lifted cards survived undo and a new deal, the pebble was scaled during a turn, and the hint kept pointing at the stock forever.

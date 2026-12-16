@@ -150,7 +150,8 @@ PatienceWindow::PatienceWindow()
 	for (int32 i = 0; i < 2; i++) {
 		fLists[i] = new BHighScoreList(kSettingsName,
 			draw_variant(i == 0 ? 1 : 3));
-		fLists[i]->SetOrder(BGameKit::B_HIGH_SCORE_LOWER_FIRST);
+		// The fastest first; of two equal times, fewer moves first.
+		fLists[i]->SetOrder(BGameKit::B_HIGH_SCORE_FASTEST_FEWEST);
 	}
 	fGame.Deal((uint32)(system_time() ^ real_time_clock_usecs()), 1);
 
@@ -458,7 +459,7 @@ PatienceWindow::TableWaveDone()
 	bool entry = false;
 	if (list != NULL && !fHinted && !fListed) {
 		list->Load();
-		entry = list->PlaceFor(fNewTime) >= 0;
+		entry = list->PlaceFor(fNewTime, fGame.Moves()) >= 0;
 	}
 	fNewGameAfterList = true;
 	_ShowBestTimes(entry);

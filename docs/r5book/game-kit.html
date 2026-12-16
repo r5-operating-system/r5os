@@ -289,6 +289,11 @@ game_controller_motion motion;
 				puts the lowest score at the top, and <code class="inline">SetScoreFormat(B_HIGH_SCORE_DETAIL_TIME, "TIME")</code>
 				shows the score as minutes and seconds, <code class="inline">4:07</code>. Set the order before the list
 				is shown or added to; it is not saved in the file.</p></div>
+			<div class="member"><div class="sig">int32 BHighScoreList::PlaceFor(int64 score, int64 detail) const;</div>
+				<p>For a time with a second number beside it, such as the moves of Memory and Patience:
+				<code class="inline">B_HIGH_SCORE_FASTEST_FEWEST</code> puts the fastest time first, and of two equal
+				times the one with the lower detail. Ask with <code class="inline">PlaceFor(time, moves)</code>;
+				<code class="inline">Add()</code> places the row the same way.</p></div>
 <pre class="code">#include &lt;HighScoreList.h&gt;
 #include &lt;HighScoreView.h&gt;
 

@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+SubDir HAIKU_TOP src apps memory ;
+
+# Memory, find the pairs: Haiku's Pairs with the look of Doubles
+# (docs/design/PAIRS.md). scripts/apply-doubles.py copies this folder to
+# src/apps/memory. The glass board and the other shared pieces
+# (GlassTiles, GlassBoardView, Atlas, VulkanRenderer, ControllerInput,
+# ScoreView, GameAbout, GameClock) are built from src/apps/doubles, as
+# Sudoku and Patience do. The rules have a host test
+# (scripts/test-memory-rules.sh).
+SubDirHdrs $(HAIKU_TOP) src apps doubles ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps doubles ] ;
+
+# R5Pebble.h (interface) and r5_os_version.h (system).
+UsePrivateHeaders interface system ;
+
+local sources =
+	MemoryApp.cpp
+	MemoryIcons.cpp
+	MemoryPlay.cpp
+	MemoryScene.cpp
+	MemoryView.cpp
+	MemoryWindow.cpp
+	;
+
+Application Memory :
+	$(sources)
+
+	Atlas.cpp
+	ControllerInput.cpp
+	GameAbout.cpp
+	GameClock.cpp
+	GlassBoardView.cpp
+	GlassTiles.cpp
+	ScoreView.cpp
+	VulkanRenderer.cpp
+	:
+	be localestub libr5ui.so libr5icons.so libr5game.so
+	[ TargetLibstdc++ ]
+	:
+	Memory.rdef
+	;
+
+# The Vulkan headers with VK_RFIVE_view_surface, as in Doubles; libvulkan
+# itself is opened at run time.
+ObjectC++Flags VulkanRenderer.cpp :
+	-DVK_USE_PLATFORM_VIEW_RFIVE
+	-I$(HOME)/r5os/mesa-build/vulkan-headers-r5/install/include
+	;
+
+DoCatalogs Memory :
+	application/x-vnd.R5-Memory
+	:
+	$(sources)
+	;
