@@ -269,9 +269,27 @@ LocalDeviceImpl::LoadRemoteDevices()
 		device.FindString("name", &rd->friendly_name);
 		device.FindUInt16("clock_offset", &rd->clock_offset);
 		device.FindUInt8("pscan_rep_mode", &rd->pscan_rep_mode);
-		device.FindUInt8("class_of_device", 0, &rd->classOfDevice[0]);
-		device.FindUInt8("class_of_device", 1, &rd->classOfDevice[1]);
-		device.FindUInt8("class_of_device", 2, &rd->classOfDevice[2]);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// SaveRemoteDevices() writes the class as three raw bytes, which
+		// FindUInt8() never found: after a restart every class was 0, and
+		// the SDP thread's headset check saw an unknown class. A file with
+		// three uint8 fields is still read.
+		const void* deviceClass;
+		ssize_t classSize;
+		if (device.FindData("class_of_device", B_RAW_TYPE, &deviceClass,
+				&classSize) == B_OK
+			&& classSize == (ssize_t)sizeof(rd->classOfDevice)) {
+			memcpy(rd->classOfDevice, deviceClass, sizeof(rd->classOfDevice));
+		} else {
+			for (int32 i = 0; i < 3; i++) {
+				if (device.FindUInt8("class_of_device", i,
+						&rd->classOfDevice[i]) != B_OK)
+					rd->classOfDevice[i] = 0;
+			}
+		}
+		// SPDX-SnippetEnd
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 		// SPDX-License-Identifier: MIT
@@ -2730,6 +2748,13 @@ LocalDeviceImpl::LinkKeyNotify(hci_ev_link_key_notify* event,
 
 	rd->link_key = event->link_key;
 	rd->link_type = event->key_type;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A new key is a new bonding: the records kept from the old one are
+	// dropped, and Authentication Complete reads them again.
+	rd->services.MakeEmpty();
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -3101,17 +3126,18 @@ LocalDeviceImpl::AuthComplete(struct hci_ev_auth_complete* eventData, BMessage* 
 			SetConnEncryption(rd->handle, true);
 			// On its own thread: SDP waits for the device, up to seconds
 			// per answer, and held up every HCI event meanwhile.
-			// Records kept from an earlier link are used as they are, as
-			// BlueZ does once a device's services are resolved
-			// (device_bonding_complete() in src/device.c browses only
-			// when they are not, and the HID profile takes the stored
-			// record: input_device_update_rec() and
-			// input_device_connected() in profiles/input/device.c).
+			// Records kept from an earlier link are used only for a
+			// reconnect with the key that was already stored, as BlueZ's
+			// HID profile takes the stored record (input_device_update_rec()
+			// and input_device_connected() in profiles/input/device.c).
+			// A pairing asked for here, or a new key (LinkKeyNotify()
+			// clears them), reads them again, so a changed HID record or a
+			// first answer that lacked it is not kept for ever.
 			// Encryption Change then hands them to the profiles. When the
 			// device started the link, the query waits a second, as
 			// BlueZ's reverse discovery (DISCOVERY_TIMER), so both sides
 			// do not run SDP at once.
-			if (rd->services.HasMessage("service")) {
+			if (!pairedHere && rd->services.HasMessage("service")) {
 				syslog(LOG_INFO, "bluetooth_server: sdp: the records kept "
 					"from the pairing are used");
 			} else if (!rd->sdp_running) {
@@ -3199,8 +3225,8 @@ LocalDeviceImpl::EncryptChange(struct hci_ev_encrypt_change* event)
 	// SPDX-License-Identifier: MIT
 	// While SDP still runs, its thread tells the profiles when it ends.
 	if (rd->encryption_enabled != 0 && !rd->sdp_running)
-	// SPDX-SnippetEnd
 		((BluetoothServer*)be_app)->NotifyServices(rd);
+	// SPDX-SnippetEnd
 }
 
 
