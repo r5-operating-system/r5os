@@ -18,6 +18,11 @@ extern "C" {
 #include <sys/endian.h>
 #include <sys/errno.h>
 #include <sys/task.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+#include <sys/timeout.h>
+// SPDX-SnippetEnd
 
 #include <net/if.h>
 #include <net/if_dl.h>
@@ -33,11 +38,23 @@ extern "C" {
 #undef _NET80211_IEEE80211_IOCTL_H_
 #define IEEE80211_IOCTLS_ABBREVIATED
 #include "../../freebsd_wlan/net80211/ieee80211_ioctl.h"
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Dru Satori
+// SPDX-License-Identifier: MIT
+void ieee80211_node2req(struct ieee80211com*, const struct ieee80211_node*,
+	struct ieee80211_nodereq*);
+// SPDX-SnippetEnd
 }
 
 #include <shared.h>
 
 #include <ether_driver.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Kevin Adams
+// SPDX-License-Identifier: MIT
+#include <kernel.h>
+// SPDX-SnippetEnd
 #include <NetworkDevice.h>
 #include <net_notifications.h>
 
@@ -51,6 +68,33 @@ extern "C" {
 
 
 static net_notifications_module_info* sNotificationModule;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// OpenBSD's if_slowtimo(): each interface's if_timer counts down once a
+// second, and its if_watchdog runs when it reaches zero. The drivers rely on
+// it for their transmit timeouts, and net80211 (ieee80211_watchdog()) for its
+// management timer, which gives up an authentication or association that
+// gets no answer and scans again.
+static struct timeout sWatchdogs[MAX_DEVICES];
+static bool sWatchdogStopped[MAX_DEVICES];
+
+
+static void
+wlan_watchdog(void* arg)
+{
+	int i = (int)(addr_t)arg;
+	struct ifnet* ifp = gDevices[i];
+
+	// (called with Giant held, as OpenBSD calls it with the kernel lock)
+	if (sWatchdogStopped[i] || ifp == NULL)
+		return;
+	if (ifp->if_watchdog != NULL && ifp->if_timer > 0 && --ifp->if_timer == 0)
+		ifp->if_watchdog(ifp);
+	timeout_add_sec(&sWatchdogs[i], 1);
+}
+// SPDX-SnippetEnd
 
 
 static struct ifnet*
@@ -106,6 +150,20 @@ start_wlan(device_t device)
 	ifp->if_flags |= IFF_NEEDSGIANT;
 
 	if_initname(ifp, device_get_name(device), i);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// if_initname() looks the root device up by unit number, which fails
+	// for PCI drivers: their init_hardware() probe used up a unit for a root
+	// of its own. Without the right root, unloading the driver detaches
+	// nothing, and its interrupt handler stays installed after its code is
+	// gone.
+	ifp->root_device = device->root;
+
+	sWatchdogStopped[i] = false;
+	timeout_set(&sWatchdogs[i], wlan_watchdog, (void*)(addr_t)i);
+	timeout_add_sec(&sWatchdogs[i], 1);
+	// SPDX-SnippetEnd
 
 	TRACE("%s: wlan started.\n", __func__);
 	return B_OK;
@@ -120,7 +178,14 @@ stop_wlan(device_t device)
 	if (ifp == NULL)
 		return B_BAD_VALUE;
 
-	struct ieee80211com* ic = (ieee80211com*)ifp;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	mtx_lock(&Giant);
+	sWatchdogStopped[i] = true;
+	mtx_unlock(&Giant);
+	callout_drain(&sWatchdogs[i].c);
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -180,21 +245,35 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 	if (user_memcpy(&ireq, arg, sizeof(struct ieee80211req)) != B_OK)
 		return B_BAD_ADDRESS;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Kevin Adams
+	// SPDX-License-Identifier: MIT
+	// i_data is chosen by the caller and must point to userland, as
+	// user_memcpy() alone would also accept kernel addresses. The requests
+	// below only access its first i_len bytes.
+	if (ireq.i_len != 0 && !is_user_address_range(ireq.i_data, ireq.i_len))
+		return B_BAD_ADDRESS;
+	// SPDX-SnippetEnd
+
 	switch (ireq.i_type) {
 		case IEEE80211_IOC_SCAN_REQ: {
 			if (op != SIOCS80211)
 				return B_BAD_VALUE;
 
-			status_t status = EBUSY;
-
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Michael Spanier
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Go through the driver, for its lock against a concurrent stop.
 			IFF_LOCKGIANT(ifp);
-			if (ic->ic_state == IEEE80211_S_SCAN || (ic->ic_flags & IEEE80211_F_BGSCAN) != 0)
-				status = EINPROGRESS;
-			else
-				status = ifp->if_ioctl(ifp, SIOCS80211SCAN, 0);
+			status_t status = ifp->if_ioctl(ifp, SIOCS80211SCAN, NULL);
 			IFF_UNLOCKGIANT(ifp);
 
-			return status;
+			// The driver was restarted meanwhile. BNetworkDevice::Scan() would
+			// take ENXIO for a missing VAP.
+			return status == ENXIO ? EBUSY : status;
+			// SPDX-SnippetEnd
 		}
 
 		case IEEE80211_IOC_SCAN_RESULTS: {
@@ -206,9 +285,16 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 
 			// We need a scan_result of maximum possible size to work with.
 			struct ieee80211req_scan_result* sr = (struct ieee80211req_scan_result*)
-				alloca(sizeof(struct ieee80211req_scan_result) + IEEE80211_NWID_LEN + 257);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-SnippetCopyrightText: 2026 Dru Satori
+				// SPDX-License-Identifier: MIT
+				alloca(sizeof(struct ieee80211req_scan_result) + IEEE80211_NWID_LEN
+					+ 257 + IEEE80211_HE_CAPS_IE_MAX_LEN);
 
 			uint16 remaining = ireq.i_len, offset = 0;
+			bool sawBss = false;
+				// SPDX-SnippetEnd
 			for (int i = 0; remaining > 0; i++) {
 				nodereq_all.na_node = &nodereq;
 				nodereq_all.na_size = sizeof(struct ieee80211_nodereq);
@@ -216,6 +302,35 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 
 				IFF_LOCKGIANT(ifp);
 				status_t status = ifp->if_ioctl(ifp, SIOCG80211ALLNODES, (caddr_t)&nodereq_all);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Dru Satori
+				// SPDX-SnippetCopyrightText: 2026 Michael Spanier
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				const bool associated = ic->ic_opmode == IEEE80211_M_STA
+					&& ic->ic_state == IEEE80211_S_RUN;
+				if (status == B_OK && nodereq_all.na_nodes != 0 && associated
+						&& IEEE80211_ADDR_EQ(nodereq.nr_bssid, ic->ic_bss->ni_bssid)) {
+					// A beacon received outside of a scan creates the node
+					// again, but without its security settings. Take those
+					// from ic_bss, and the signal of the beacon, as for the
+					// other APs.
+					const int8_t rssi = nodereq.nr_rssi;
+					ieee80211_node2req(ic, ic->ic_bss, &nodereq);
+					nodereq.nr_rssi = rssi;
+					sawBss = true;
+				}
+				if (status == B_OK && nodereq_all.na_nodes == 0 && associated
+						&& !sawBss) {
+					// ic_bss is not in the node table, and a background scan
+					// flushes that table (ieee80211_begin_bgscan), so the
+					// current AP can be missing; always report it.
+					ieee80211_node2req(ic, ic->ic_bss, &nodereq);
+					nodereq_all.na_nodes = 1;
+					sawBss = true;
+				}
+				// SPDX-SnippetEnd
 				IFF_UNLOCKGIANT(ifp);
 				if (status != B_OK)
 					return status;
@@ -226,8 +341,16 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 				uint16_t ieLen = 0;
 				if (nodereq.nr_rsnie[1] != 0) {
 					ieLen = 2 + nodereq.nr_rsnie[1];
-					size += ieLen;
 				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				const uint8_t heLen
+					= nodereq.nr_hecaps_ie_len <= IEEE80211_HE_CAPS_IE_MAX_LEN
+						? nodereq.nr_hecaps_ie_len : 0;
+				ieLen += heLen;
+				size += ieLen;
+				// SPDX-SnippetEnd
 				const int32 roundedSize = roundup(size, 4);
 				if (remaining < roundedSize)
 					break;
@@ -238,6 +361,18 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 				sr->isr_flags = 0; /* not actually used by userland */
 				sr->isr_noise = 0; /* unknown */
 				sr->isr_rssi = nodereq.nr_rssi;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				if (nodereq.nr_max_rssi == 0) {
+					// OpenBSD reports signed dBm when no relative maximum is
+					// supplied. Export FreeBSD's half-dB units above a noise
+					// floor, not a negative value wrapped into an unsigned RSSI.
+					sr->isr_noise = -100;
+					sr->isr_rssi = 2 * max_c(0, min_c(100,
+						(int)nodereq.nr_rssi + 100));
+				}
+				// SPDX-SnippetEnd
 				sr->isr_intval = nodereq.nr_intval;
 				sr->isr_capinfo = fbsd_capinfo_from_obsd(nodereq.nr_capinfo);
 				sr->isr_erp = nodereq.nr_erp;
@@ -247,7 +382,16 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 				sr->isr_ssid_len = nodereq.nr_nwid_len;
 				sr->isr_meshid_len = 0;
 				memcpy((uint8*)sr + sr->isr_ie_off, nodereq.nr_nwid, sr->isr_ssid_len);
-				memcpy((uint8*)sr + sr->isr_ie_off + sr->isr_ssid_len, nodereq.nr_rsnie, ieLen);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 jmgasper
+				// SPDX-License-Identifier: MIT
+				const uint8_t rsnLen = nodereq.nr_rsnie[1] != 0
+					? 2 + nodereq.nr_rsnie[1] : 0;
+				memcpy((uint8*)sr + sr->isr_ie_off + sr->isr_ssid_len,
+					nodereq.nr_rsnie, rsnLen);
+				memcpy((uint8*)sr + sr->isr_ie_off + sr->isr_ssid_len + rsnLen,
+					nodereq.nr_hecaps_ie, heLen);
+				// SPDX-SnippetEnd
 
 				sr->isr_len = roundedSize;
 				if (user_memcpy((uint8*)ireq.i_data + offset, sr, size) != B_OK)
@@ -442,14 +586,50 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 			break;
 		}
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		case IEEE80211_IOC_HAIKU_TX_RATE: {
+			if (op != SIOCG80211)
+				return B_BAD_VALUE;
+			if (ireq.i_len < (int)sizeof(struct ieee80211_haiku_tx_rate))
+				return EINVAL;
+
+			struct ieee80211_haiku_tx_rate rate = {};
+			IFF_LOCKGIANT(ifp);
+			struct ieee80211_node* ni = ic->ic_bss;
+			if (ic->ic_state != IEEE80211_S_RUN || ni == NULL) {
+				IFF_UNLOCKGIANT(ifp);
+				return ENOTCONN;
+			}
+			rate.i_kbps = ni->ni_haiku_tx_kbps;
+			rate.i_mode = ni->ni_haiku_tx_mode;
+			rate.i_mcs = ni->ni_haiku_tx_mcs;
+			rate.i_nss = ni->ni_haiku_tx_nss;
+			rate.i_guard_interval = ni->ni_haiku_tx_gi;
+			rate.i_width = ni->ni_haiku_tx_width;
+			if (rate.i_kbps == 0 && (ni->ni_flags & IEEE80211_NODE_HT) == 0
+				&& ni->ni_txrate < ni->ni_rates.rs_nrates) {
+				// Drivers that do not report a rate still keep the
+				// legacy rate index net80211 rate control uses.
+				rate.i_mode = IEEE80211_HAIKU_TX_MODE_LEGACY;
+				rate.i_nss = 1;
+				rate.i_width = 20;
+				rate.i_kbps = (ni->ni_rates.rs_rates[ni->ni_txrate]
+					& IEEE80211_RATE_VAL) * 500;
+			}
+			IFF_UNLOCKGIANT(ifp);
+
+			ireq.i_len = sizeof(rate);
+			if (user_memcpy(ireq.i_data, &rate, sizeof(rate)) != B_OK)
+				return B_BAD_ADDRESS;
+			break;
+		}
+
 		case IEEE80211_IOC_HAIKU_JOIN: {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 jmgasper
-			// SPDX-License-Identifier: MIT
 			if (op != SIOCS80211
 				|| ireq.i_len < (int)sizeof(struct ieee80211_haiku_join_req))
 				return B_BAD_VALUE;
-			// SPDX-SnippetEnd
 
 			struct ieee80211_haiku_join_req* haiku_join =
 				(struct ieee80211_haiku_join_req*)calloc(1, ireq.i_len);
@@ -464,7 +644,7 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 				return B_BAD_VALUE;
 
 			struct ifreq ifr;
-			struct ieee80211_nwid nwid;
+			struct ieee80211_nwid nwid = {};
 			struct ieee80211_wpaparams wpaparams;
 			struct ieee80211_wpapsk wpapsk;
 			memset(&wpaparams, 0, sizeof(wpaparams));
@@ -500,15 +680,11 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 					if ((haiku_join->i_key_mode & B_KEY_MODE_PSK_SHA256) != 0)
 						wpaparams.i_akms |= IEEE80211_WPA_AKM_SHA256_PSK;
 
-					// SPDX-SnippetBegin
-					// SPDX-SnippetCopyrightText: 2026 jmgasper
-					// SPDX-License-Identifier: MIT
 					if (haiku_join->i_key_len > IEEE80211_PMK_LEN
 						|| haiku_join->i_key_len > sizeof(wpapsk.i_psk)
 						|| haiku_join->i_key_len
 							> ireq.i_len - sizeof(*haiku_join))
 						return B_BAD_VALUE;
-					// SPDX-SnippetEnd
 					if (haiku_join->i_key_len != 0) {
 						if (haiku_join->i_key_len > sizeof(wpapsk.i_psk))
 							return B_BAD_VALUE;
@@ -526,14 +702,20 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 			}
 
 			IFF_LOCKGIANT(ifp);
-			status_t status = ifp->if_ioctl(ifp, SIOCS80211NWID, (caddr_t)&ifr);
-			if (status != B_OK) {
+			// Install the complete WPA configuration before asking the driver
+			// to restart. Each of these net80211 setters requests ENETRESET;
+			// restarting after each one starts scans with incomplete key/RSN
+			// parameters and needlessly resets the radio three times.
+			status_t status = wpaparams.i_enabled
+				? ieee80211_ioctl(ifp, SIOCS80211NWID, (caddr_t)&ifr)
+				: ifp->if_ioctl(ifp, SIOCS80211NWID, (caddr_t)&ifr);
+			if (status != B_OK && !(wpaparams.i_enabled && status == ENETRESET)) {
 				IFF_UNLOCKGIANT(ifp);
 				return status;
 			}
 			if (wpapsk.i_enabled) {
-				status = ifp->if_ioctl(ifp, SIOCS80211WPAPSK, (caddr_t)&wpapsk);
-				if (status != B_OK) {
+				status = ieee80211_ioctl(ifp, SIOCS80211WPAPSK, (caddr_t)&wpapsk);
+				if (status != B_OK && status != ENETRESET) {
 					IFF_UNLOCKGIANT(ifp);
 					return status;
 				}
@@ -551,6 +733,7 @@ wlan_control(void* cookie, uint32 op, void* arg, size_t length)
 
 			break;
 		}
+		// SPDX-SnippetEnd
 
 		default:
 			TRACE("openbsd wlan_control: %" B_PRIu32 ", %d (not supported)\n", op, ireq.i_type);
