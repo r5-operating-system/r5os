@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: MIT -->
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
-<!-- Pairs redesign sketch for R5 (docs/design/PAIRS.md). A browser sketch; the faces are stand-ins for the R5 program icons. -->
+<!-- Memory (Haiku's Pairs) redesign sketch for R5 (docs/design/PAIRS.md). A browser sketch; the faces are stand-ins for the R5 program icons. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pairs for R5 - sketch</title>
-<meta name="claude:search" content="A playable sketch of a redesigned Pairs memory game for R5 Operating System: glass cards that flip, icons on the faces, time and moves, a swell for a pair, a shake for a miss and a party on a win. Light and dark, R5 and R5 Modern window looks.">
+<title>Memory for R5 - sketch</title>
+<meta name="claude:search" content="A playable sketch of Memory, a redesigned memory game for R5 Operating System: glass cards that flip, icons on the faces, time and moves, a swell for a pair, a shake for a miss and a party on a win. Light and dark, R5 and R5 Modern window looks.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#b8d2f2,#0f1a2c);--win:light-dark(rgba(246,249,253,.66),rgba(26,31,40,.78));--ink:light-dark(#1c2430,#e8edf5);--board:light-dark(rgba(40,70,120,.14),rgba(0,0,0,.3));--btn:light-dark(rgba(255,255,255,.75),rgba(255,255,255,.09))}
@@ -42,9 +42,10 @@ button:focus-visible{outline:2px solid #3296ff;outline-offset:2px}
 .c.pop::after{content:"";position:absolute;inset:0;border-radius:5px;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.75) 50%,transparent 70%) no-repeat;background-size:200% 100%;animation:sweep .42s ease-out forwards}
 @keyframes sweep{from{background-position:150% 0}to{background-position:-50% 0}}
 #party{position:absolute;inset:0;pointer-events:none;z-index:20}
-#hsc{position:absolute;inset:8px;display:none;z-index:15;border-radius:6px;font:700 13px/1.9 ui-monospace,monospace;padding:14px 18px;color:var(--ink)}
-#hsc h3{margin:0 0 6px;font:800 14px Manrope;letter-spacing:2px;text-align:center}
-#hsc .r{display:flex;gap:12px}#hsc .r span:nth-child(2){flex:1}
+#hsc{position:absolute;inset:0;width:100%;height:100%;z-index:15;display:none;image-rendering:pixelated;cursor:pointer}
+#nm{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0}
+/* The best times sit straight on the window glass: no board glass behind them (owner, 16 Dec 2026). */
+#board.hs{background:transparent}#board.hs .c{visibility:hidden}
 .modern .tab{height:32px;min-width:250px;padding:0 10px;justify-content:space-between;border:0;border-radius:18px 18px 0 0;background:linear-gradient(#ffe066,#ffd633);margin-bottom:-14px;padding-bottom:14px;box-sizing:content-box}
 .modern .tab i{order:2;width:12px;height:12px;border:1px solid rgba(138,112,11,.35);border-radius:0;background:rgba(255,255,255,.55)}
 .modern .body{border-radius:18px;border:1px solid rgba(255,255,255,.75);padding:18px}
@@ -66,19 +67,19 @@ button:focus-visible{outline:2px solid #3296ff;outline-offset:2px}
 	<span class="seg" id="mode"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
 </div>
 <div class="win modern" id="win">
-	<div class="tab"><i></i>Pairs</div>
+	<div class="tab"><i></i>Memory</div>
 	<div class="body">
 		<div class="top"><div class="score"><b id="time">0:00</b><span class="best"><svg viewBox="0 0 24 24" width="15" height="15" fill="#ffb800"><path d="M3 18 2 7l5.5 4L12 4l4.5 7L22 7l-1 11z"/></svg><span id="best">1:12</span>&nbsp;<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="2"/></svg><span id="moves">0</span></span></div></div>
-		<div id="board"><div id="hsc"></div></div>
+		<div id="board"><canvas id="hsc"></canvas><input id="nm" maxlength="10" autocomplete="off" aria-label="Your name"></div>
 		<div class="bar">
 			<button class="g" id="new" title="New game (Alt+N)" aria-label="New game"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
 			<button class="g" id="hs" title="Best times (Alt+H)" aria-label="Best times"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 21h8"/></svg></button>
-			<button class="g" title="More: size of a new game, About Pairs" aria-label="More"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg></button>
+			<button class="g" title="More: size of a new game, About Memory" aria-label="More"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="19" cy="12" r="1.2" fill="currentColor"/></svg></button>
 		</div>
 		<canvas id="party"></canvas>
 	</div>
 </div>
-<div class="note">The faces here are stand-ins. In R5 they are the icons of the programs on the system.</div>
+<div class="note">The faces here are stand-ins. In R5 they are the icons of the programs on the system, as in Haiku's Pairs.</div>
 </div>
 <script>
 {
@@ -97,7 +98,49 @@ const icon = k => { const [a, b] = colors[k % 4]; return `<svg viewBox="0 0 32 3
 let n = 4, deck, open = [], found, moves, t0, timer, done;
 const board = document.getElementById("board"), time = document.getElementById("time"), movesEl = document.getElementById("moves"), hsc = document.getElementById("hsc");
 const fmt = s => (s / 60 | 0) + ":" + String(s % 60).padStart(2, "0");
-const best = { 4: [["Ada", 38, 9], ["Bo", 52, 12]], 6: [["Ada", 112, 31]], 8: [] };
+const best = { 4: [["ADA", 38, 9], ["BO", 52, 12], ["R5 USER", 61, 14]], 6: [["ADA", 112, 31], ["BO", 140, 36], ["SAM", 171, 40], ["R5 USER", 205, 44]], 8: [["ADA", 290, 70]] };
+let hsOpen = false, entry = null;
+const PF = {
+"A":[".###.","#...#","#...#","#####","#...#","#...#","#...#"],
+"B":["####.","#...#","#...#","####.","#...#","#...#","####."],
+"C":[".###.","#...#","#....","#....","#....","#...#",".###."],
+"D":["####.","#...#","#...#","#...#","#...#","#...#","####."],
+"E":["#####","#....","#....","####.","#....","#....","#####"],
+"G":[".###.","#...#","#....","#.###","#...#","#...#",".###."],
+"H":["#...#","#...#","#...#","#####","#...#","#...#","#...#"],
+"I":[".###.","..#..","..#..","..#..","..#..","..#..",".###."],
+"J":["..###","...#.","...#.","...#.","#..#.","#..#.",".##.."],
+"K":["#...#","#..#.","#.#..","##...","#.#..","#..#.","#...#"],
+"L":["#....","#....","#....","#....","#....","#....","#####"],
+"M":["#...#","##.##","#.#.#","#.#.#","#...#","#...#","#...#"],
+"N":["#...#","##..#","#.#.#","#..##","#...#","#...#","#...#"],
+"O":[".###.","#...#","#...#","#...#","#...#","#...#",".###."],
+"P":["####.","#...#","#...#","####.","#....","#....","#...."],
+"R":["####.","#...#","#...#","####.","#.#..","#..#.","#...#"],
+"S":[".####","#....","#....",".###.","....#","....#","####."],
+"T":["#####","..#..","..#..","..#..","..#..","..#..","..#.."],
+"U":["#...#","#...#","#...#","#...#","#...#","#...#",".###."],
+"W":["#...#","#...#","#...#","#.#.#","#.#.#","#.#.#",".#.#."],
+"X":["#...#","#...#",".#.#.","..#..",".#.#.","#...#","#...#"],
+"Y":["#...#","#...#",".#.#.","..#..","..#..","..#..","..#.."],
+"0":[".###.","#...#","#..##","#.#.#","##..#","#...#",".###."],
+"1":["..#..",".##..","..#..","..#..","..#..","..#..",".###."],
+"2":[".###.","#...#","....#","...#.","..#..",".#...","#####"],
+"3":["####.","....#","....#",".###.","....#","....#","####."],
+"4":["...#.","..##.",".#.#.","#..#.","#####","...#.","...#."],
+"5":["#####","#....","####.","....#","....#","#...#",".###."],
+"6":[".###.","#....","#....","####.","#...#","#...#",".###."],
+"7":["#####","....#","...#.","..#..",".#...",".#...",".#..."],
+"8":[".###.","#...#","#...#",".###.","#...#","#...#",".###."],
+"9":[".###.","#...#","#...#",".####","....#","....#",".###."],
+".":[".....",".....",".....",".....",".....",".##..",".##.."],
+"x":[".....",".....","#...#",".#.#.","..#..",".#.#.","#...#"],
+"=":[".....",".....","#####",".....","#####",".....","....."],
+"_":[".....",".....",".....",".....",".....",".....","#####"],
+"?":[".###.","#...#","....#","...#.","..#..",".....","..#.."],
+"!":["..#..","..#..","..#..","..#..","..#..",".....","..#.."],
+" ":[".....",".....",".....",".....",".....",".....","....."],
+"F":["#####","#....","#....","####.","#....","#....","#...."],"Q":[".###.","#...#","#...#","#...#","#.#.#","#..#.",".##.#"],"V":["#...#","#...#","#...#","#...#","#...#",".#.#.","..#.."],"Z":["#####","....#","...#.","..#..",".#...","#....","#####"],"-":[".....",".....",".....",".###.",".....",".....","....."],"+":[".....","..#..","..#..","#####","..#..","..#..","....."]};
 function deal() {
 	const pairs = n * n / 2, ids = [...Array(32).keys()].sort(() => Math.random() - .5).slice(0, pairs);
 	deck = [...ids, ...ids].sort(() => Math.random() - .5);
@@ -105,7 +148,7 @@ function deal() {
 	board.style.gridTemplateColumns = `repeat(${n},1fr)`;
 	board.querySelectorAll(".c").forEach(e => e.remove());
 	deck.forEach((id, i) => { const e = document.createElement("div"); e.className = "c"; e.tabIndex = 0; e.setAttribute("role", "button"); e.setAttribute("aria-label", "Card " + (i + 1)); e.onclick = () => tap(i); e.onkeydown = ev => { if (ev.key == " " || ev.key == "Enter") { ev.preventDefault(); tap(i); } }; board.append(e); });
-	movesEl.textContent = 0; showBest(); hsc.style.display = "none";
+	movesEl.textContent = 0; showBest(); closeHS();
 }
 const cell = i => board.querySelectorAll(".c")[i];
 function flip(i, face) {
@@ -131,27 +174,56 @@ function tap(i) {
 }
 function win() {
 	done = true; clearInterval(timer);
-	const s = (Date.now() - t0) / 1000 | 0; best[n].push(["You", s, moves]); best[n].sort((x, y) => x[1] - y[1] || x[2] - y[2]);
-	showBest(); party(); setTimeout(() => showList(), 1600);
+	const secs = (Date.now() - t0) / 1000 | 0, l = best[n];
+	party();
+	let row = l.findIndex(r => secs < r[1] || (secs == r[1] && moves < r[2])); if (row < 0) row = l.length; if (row >= 10) return;
+	setTimeout(() => { l.splice(row, 0, ["", secs, moves]); l.length = Math.min(l.length, 10); entry = { row, text: "" }; const nm = document.getElementById("nm"); nm.value = ""; openHS(); nm.focus(); }, 1600);
 }
 function showBest() { const b = best[n][0]; document.getElementById("best").textContent = b ? fmt(b[1]) : "-"; }
-function showList() {
-	const rows = best[n].slice(0, 10).map((r, k) => `<div class="r"><span>${k + 1}</span><span>${r[0]}</span><span>${fmt(r[1])}</span><span>${r[2]}</span></div>`).join("");
-	hsc.innerHTML = `<h3>BEST TIMES ${n} X ${n}</h3>` + (rows || "<div style='text-align:center'>No games yet</div>");
-	const on = hsc.style.display != "block"; hsc.style.display = on ? "block" : "none";
-	board.querySelectorAll(".c").forEach(e => e.style.visibility = on ? "hidden" : "");
+function drawHS() {
+	const c = hsc, r = board.getBoundingClientRect(), W = Math.round(r.width), H = Math.round(r.height);
+	c.width = W; c.height = H; const g = c.getContext("2d"), dark = document.documentElement.dataset.theme == "dark";
+	const gold = dark ? "#ffb800" : "#d98e00", ink = dark ? "#e2e8f0" : "#1e293b", blue = dark ? "#3898ff" : "#0084ff", sh = dark ? "rgba(0,0,0,.45)" : "rgba(255,255,255,.9)";
+	const put = (str, px, x, y, col) => { for (const ch of str) { const f = PF[ch] || PF["?"]; for (let rr = 0; rr < 7; rr++) for (let k = 0; k < 5; k++) if (f[rr][k] == "#") { g.fillStyle = sh; g.fillRect(x + k * px + 1, y + rr * px + 1, px, px); g.fillStyle = col; g.fillRect(x + k * px, y + rr * px, px, px); } x += 6 * px; } };
+	const wd = (s, px) => s.length * 6 * px - px, u = Math.max(2, Math.floor(W / 150)), big = u + 1, sm = u - 1 || 1, title = "BEST TIMES " + n + "X" + n;
+	let y = Math.round(H * .06);
+	put(title, big, Math.round((W - wd(title, big)) / 2), y, dark ? "#ffb800" : "#0f172a"); y += 7 * big + Math.round(H * .05);
+	const L = Math.round(W * .06), R = W - L, mX = R - wd("MOVES", sm);
+	put("NO. NAME", sm, L, y, blue); put("TIME", sm, mX - 4 * 6 * u - wd("TIME", sm), y, blue); put("MOVES", sm, mX, y, blue); y += 7 * sm + Math.round(H * .03);
+	const rowH = Math.round((H * .72) / 10), l = best[n];
+	if (!l.length) put("NO GAMES YET", u, Math.round((W - wd("NO GAMES YET", u)) / 2), y + rowH * 3, ink);
+	l.forEach((row, i) => {
+		const mine = entry && entry.row == i, col = mine ? gold : ink;
+		if (mine) { g.fillStyle = "rgba(255,184,0,.18)"; g.fillRect(L - 6, y - 4, R - L + 12, 7 * u + 8); }
+		put(String(i + 1).padStart(2, " ") + ".", u, L, y, col);
+		put(mine ? entry.text + (Math.floor(performance.now() / 400) % 2 ? "_" : " ") : row[0], u, L + 4 * 6 * u, y, col);
+		const t = fmt(row[1]).replace(":", "."); put(t, u, mX - 4 * 6 * u - wd(t, u), y, mine ? gold : blue);
+		const m = String(row[2]); put(m, u, R - wd(m, u), y, mine ? gold : blue);
+		y += rowH;
+	});
+	const foot = entry ? "TYPE YOUR NAME  ENTER = OK" : "ESC OR TAP = CLOSE";
+	put(foot, sm, Math.round((W - wd(foot, sm)) / 2), H - 7 * sm - Math.round(H * .04), blue);
 }
+function openHS() { hsOpen = true; board.classList.add("hs"); hsc.style.display = "block"; drawHS(); }
+function closeHS() { hsOpen = false; entry = null; board.classList.remove("hs"); hsc.style.display = "none"; document.getElementById("nm").blur(); }
+(function blink() { if (hsOpen && entry) drawHS(); setTimeout(blink, 400); })();
+hsc.onclick = () => { if (entry) document.getElementById("nm").focus(); else closeHS(); };
+document.getElementById("nm").addEventListener("input", e => { if (!entry) return; entry.text = e.target.value.toUpperCase().replace(/[^A-Z0-9 .\-_]/g, "").slice(0, 10); drawHS(); });
+addEventListener("keydown", e => {
+	if (!hsOpen) return;
+	if (e.key == "Escape" || (e.key == "Enter" && entry)) { if (entry) best[n][entry.row][0] = entry.text || "R5 USER"; if (e.key == "Escape") closeHS(); else { entry = null; document.getElementById("nm").blur(); drawHS(); showBest(); } e.stopImmediatePropagation(); }
+}, true);
 function party() {
 	const c = document.getElementById("party"), r = c.getBoundingClientRect(); c.width = r.width; c.height = r.height;
 	const x = c.getContext("2d"), bits = Array.from({ length: 120 }, () => ({ x: r.width / 2, y: r.height * .45, vx: (Math.random() - .5) * 9, vy: -Math.random() * 9 - 3, c: ["#ffd633", "#3898ff", "#e5484d", "#37a33a"][Math.random() * 4 | 0] }));
 	let f = 0; (function step() { x.clearRect(0, 0, c.width, c.height); bits.forEach(b => { b.vy += .3; b.x += b.vx; b.y += b.vy; x.fillStyle = b.c; x.fillRect(b.x, b.y, 6, 4); }); if (++f < 90) requestAnimationFrame(step); else x.clearRect(0, 0, c.width, c.height); })();
 }
 document.getElementById("new").onclick = deal;
-document.getElementById("hs").onclick = showList;
+document.getElementById("hs").onclick = () => hsOpen ? closeHS() : openHS();
 document.getElementById("almost").onclick = () => { deal(); const left = deck[0]; deck.forEach((id, i) => { if (id != left) { found.add(i); const e = cell(i); e.innerHTML = icon(id); e.classList.add("found"); } }); t0 = Date.now() - 40000; timer = setInterval(() => time.textContent = fmt((Date.now() - t0) / 1000 | 0), 250); moves = n * n / 2 - 1 + 4; movesEl.textContent = moves; };
 const seg = (id, f) => { const s = document.getElementById(id); s.querySelectorAll("button").forEach(b => b.onclick = () => { s.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x == b)); f(b.dataset.v); }); s.querySelector("button").click(); };
 seg("look", v => document.getElementById("win").classList.toggle("modern", v == "modern"));
-seg("mode", v => document.documentElement.dataset.theme = v);
+seg("mode", v => { document.documentElement.dataset.theme = v; if (hsOpen) drawHS(); });
 seg("size", v => { n = +v; deal(); });
 }
 </script>
