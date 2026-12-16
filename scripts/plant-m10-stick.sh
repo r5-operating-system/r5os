@@ -81,9 +81,21 @@ p6x1g)
 		gpu_compositor\ true gpu_debug\ true gpu_lock_split\ false \
 		gpu_sync_wake_exact\ false gpu_p6_boot\ x1g1 > "$STAGE/intel_extreme"
 	;;
+p6x1h)
+	# #5614 stick 10 (#5626 with #5625, release kernel): one start per
+	# machine with everything on. The HP's h1: every switch at its default
+	# with gpu_debug; the X1's x1h: every Intel GPU switch on, as x1g1,
+	# with the thermal and HWP line every 10 s (r5_thermal_stats below)
+	printf 'gpu_debug true\ngpu_p6_boot h1\n' > "$STAGE/radeon_hd"
+	printf '%s\n' intel_ring\ true intel_fence\ true intel_kernel\ true \
+		gpu_render\ true gpu_selftest\ true gpu_present\ true gpu_opengl\ true \
+		intel_power\ true \
+		gpu_compositor\ true gpu_debug\ true gpu_lock_split\ false \
+		gpu_sync_wake_exact\ false gpu_p6_boot\ x1h > "$STAGE/intel_extreme"
+	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f or p6x1g)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1, p6, p6x1d, p6x1e, p6x1f, p6x1g or p6x1h)" >&2
 	exit 1
 	;;
 esac
@@ -100,6 +112,11 @@ syslog_buffer_size 262144
 # loader from this file); boot-next takes it out for x1f2
 if [ "${1:-}" = p6x1f ]; then
 	echo 'disable_smp true' >> "$STAGE/kernel"
+fi
+# x1h: intel_pstates logs THERM_STATUS, PACKAGE_THERM_STATUS, HWP_STATUS
+# and the HWP request every 10 s (#5614); boot-next takes it out after x1h
+if [ "${1:-}" = p6x1h ]; then
+	echo 'r5_thermal_stats true' >> "$STAGE/kernel"
 fi
 "$BFS" --start-offset 6291456 "$IMG" <<EOT
 mkdir myfs/system/settings/kernel

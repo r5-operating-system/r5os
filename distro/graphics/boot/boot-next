@@ -236,6 +236,15 @@ fi
 #          x1g2 the same with everything only the X1 has off at once: one
 #          core and the Wi-Fi, Bluetooth and Intel speed drivers blocked.
 #          After x1g2 every driver is on again.
+#   HP h1, X1 x1h (#5614 stick 10, #5626 with #5625 on the release
+#          kernel, planted by "plant-m10-stick.sh p6x1h"): one start per
+#          machine with everything on and the full load with Godot G5. h1
+#          is the HP's start 1 without the Bluetooth step (every switch at
+#          its default, gpu_debug); its last boot-next writes x1h for the
+#          X1. x1h is x1g1 with r5_thermal_stats true in the kernel
+#          settings (the thermal and HWP line every 10 s), which goes after
+#          it. p6-measure checks the new ACPI processor handshake lines on
+#          both and the CPPC lines on the HP. Nothing is blocked.
 #   X1 x1b the same as x1a with the core switches on, and the compositor's
 #          scanout of #5567 (A1, gpu_compositor_scanout). All X1 starts
 #          also run Godot G5 (the self-test runs VulkanTeapot and GLTeapot).
@@ -274,7 +283,7 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	if { [ "$cur" = x1a ] || [ "$cur" = x1p ] || [ "$cur" = x1d ] \
 			|| [ "$cur" = x1e1 ] || [ "$cur" = x1e2 ] || [ "$cur" = x1e3 ] \
 			|| [ "$cur" = x1f1 ] || [ "$cur" = x1f2 ] || [ "$cur" = x1f3 ] \
-			|| [ "$cur" = x1g1 ] || [ "$cur" = x1g2 ]; } \
+			|| [ "$cur" = x1g1 ] || [ "$cur" = x1g2 ] || [ "$cur" = x1h ]; } \
 			&& [ ! -f "$home/p6/$cur/checks.txt" ] \
 			&& [ ! -f "$home/p6/$cur/hand-asked" ] \
 			&& { [ -f "$home/p6/$cur/started" ] \
@@ -298,6 +307,8 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			echo "boot-next: start x1g1 did not finish (no checks.txt): it froze with everything on; going on with x1g2 (everything only the X1 has off)"
 		elif [ "$cur" = x1g2 ]; then
 			echo "boot-next: start x1g2 did not finish (no checks.txt): it froze with everything only the X1 has off; the stick is done"
+		elif [ "$cur" = x1h ]; then
+			echo "boot-next: start x1h did not finish (no checks.txt): it froze with the ACPI processor handshake and everything on; the stick is done"
 		elif [ "$cur" = x1p ]; then
 			echo "boot-next: start x1p did not finish (no checks.txt): advancing to x1c (Bluetooth step moves to x1c)"
 		else
@@ -314,9 +325,9 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1c" "$home/p6/x1d" "$home/p6/x1e1" \
 				"$home/p6/x1e2" "$home/p6/x1e3" "$home/p6/x1f1" "$home/p6/x1f2" \
 				"$home/p6/x1f3" "$home/p6/x1g1" "$home/p6/x1g2" \
-				"$home/p6/x1b"
+				"$home/p6/x1h" "$home/p6/x1b"
 		else
-			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" \
+			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" "$home/p6/h1" \
 				"$home/p6/r3-check.txt" "$home/p6/r3-restart.txt"
 		fi
 	elif [ "$skip_run" = 0 ] && [ -n "$cur" ] \
@@ -407,10 +418,11 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 				tail -n 3 "$home/p6/$cur-check.txt"
 			fi
 			echo "boot-next: start $cur: the load runs by itself, about"
-			echo "  $( [ "$p6machine" = x1 ] && echo 20 || { [ "$cur" = 1 ] && echo 15 || echo 4; }) minutes; do not touch the mouse"
-			P6_TEAPOT=$( { [ "$cur" = 1 ] || [ "$cur" = 3 ]; } \
+			echo "  $( [ "$p6machine" = x1 ] && echo 20 || { { [ "$cur" = 1 ] || [ "$cur" = h1 ]; } && echo 15 || echo 4; }) minutes; do not touch the mouse"
+			P6_TEAPOT=$( { [ "$cur" = 1 ] || [ "$cur" = 3 ] || [ "$cur" = h1 ]; } \
 				&& echo 1 || echo 0 ) \
-			P6_EXTRA=$( { [ "$p6machine" = x1 ] || [ "$cur" = 1 ]; } \
+			P6_EXTRA=$( { [ "$p6machine" = x1 ] || [ "$cur" = 1 ] \
+					|| [ "$cur" = h1 ]; } \
 				&& echo 1 || echo 0 ) \
 				p6-measure run "$cur"
 			tail -n 1 "$home/p6/$cur/checks.txt"
@@ -463,6 +475,7 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	x1:x1f3) next=done ;;
 	x1:x1g1) next=x1g2 ;;
 	x1:x1g2) next=done ;;
+	hp:h1|x1:x1h) next=done ;;
 	hp:r3|x1:x1b) next=done ;;
 	*)
 		echo "FAIL p6: unknown start '$cur' in $p6file"
@@ -550,7 +563,7 @@ gpu_lock_split false
 gpu_sync_wake_exact false
 gpu_p6_boot x1c" ;;
 	x1d) lines="$x1d" ;;
-	x1e1|x1e2|x1e3|x1f1|x1f2|x1f3|x1g1|x1g2) lines="$x1
+	x1e1|x1e2|x1e3|x1f1|x1f2|x1f3|x1g1|x1g2|x1h) lines="$x1
 gpu_lock_split false
 gpu_sync_wake_exact false
 gpu_p6_boot $next" ;;
@@ -634,9 +647,10 @@ gpu_p6_boot x1b" ;;
 		x1e2) kextra="r5_max_cstate 1" ;;
 		x1e3) kextra="r5_cstate_stats true" ;;
 		x1f1|x1g2) kextra="disable_smp true" ;;
+		x1h) kextra="r5_thermal_stats true" ;;
 		*) kextra= ;;
 		esac
-		klines=$(grep -v '^r5_max_cstate \|^r5_cstate_stats \|^disable_smp ' \
+		klines=$(grep -v '^r5_max_cstate \|^r5_cstate_stats \|^disable_smp \|^r5_thermal_stats ' \
 			"$kfile" 2> /dev/null)
 		if [ -n "$kextra" ] || [ "$klines" != "$(cat "$kfile" 2> /dev/null)" ]; then
 			printf '%s\n' "$klines" ${kextra:+"$kextra"} \
@@ -649,12 +663,20 @@ gpu_p6_boot x1b" ;;
 	fi
 	# The HP is done: the X1's first start is written now too, so the X1
 	# never starts without its settings file (stick 1's X1 start had none)
-	if [ "$p6machine" = hp ] && [ "$next" = done ]; then
+	# (stick 10: after h1 the X1 starts at x1h, unless the X1 already ran
+	# it from this stick)
+	x1ran=0
+	if [ "$cur" = h1 ] && [ -d "$home/p6/x1h" ]; then
+		x1ran=1
+	fi
+	if [ "$p6machine" = hp ] && [ "$next" = done ] && [ "$x1ran" = 0 ]; then
 		x1file=$(dirname "$file")/intel_extreme
+		x1first=x1a
+		[ "$cur" = h1 ] && x1first=x1h
 		printf '%s\n' "$x1" "gpu_lock_split false" \
-			"gpu_sync_wake_exact false" "gpu_p6_boot x1a" | drv_put "$x1file"
-		if ! grep -q '^gpu_p6_boot x1a$' "$x1file" 2> /dev/null; then
-			echo "FAIL p6: $x1file does not hold the X1's start x1a"
+			"gpu_sync_wake_exact false" "gpu_p6_boot $x1first" | drv_put "$x1file"
+		if ! grep -q "^gpu_p6_boot $x1first\$" "$x1file" 2> /dev/null; then
+			echo "FAIL p6: $x1file does not hold the X1's start $x1first"
 			exit 1
 		fi
 	fi
@@ -679,9 +701,13 @@ gpu_p6_boot x1b" ;;
 	x1f3) echo "boot-next: next is p6 start x1f3 (X1, every Intel GPU switch on, Intel speed driver off)" ;;
 	x1g1) echo "boot-next: next is p6 start x1g1 (X1, every Intel GPU switch on, everything on)" ;;
 	x1g2) echo "boot-next: next is p6 start x1g2 (X1, one core, Wi-Fi, Bluetooth and Intel speed driver off)" ;;
+	x1h) echo "boot-next: next is p6 start x1h (X1, everything on, thermal and HWP line every 10 s)" ;;
+	h1) echo "boot-next: next is p6 start h1 (HP, everything at its default, one start)" ;;
 	x1b) echo "boot-next: next is p6 start x1b (X1, core switches on)" ;;
 	done)
-		if [ "$p6machine" = hp ]; then
+		if [ "$p6machine" = hp ] && [ "$x1ran" = 1 ]; then
+			echo "boot-next: HP done, and the X1 already ran x1h: unplug the stick and give it to the lead"
+		elif [ "$p6machine" = hp ]; then
 			echo "boot-next: HP done; start the X1 from this stick next"
 		else
 			echo "boot-next: stick done: unplug the stick and give it to the lead"
