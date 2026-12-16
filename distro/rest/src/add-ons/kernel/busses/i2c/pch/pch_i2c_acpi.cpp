@@ -127,6 +127,50 @@ register_child_devices(void* cookie)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Akakor
+// SPDX-License-Identifier: MIT
+// Whether the firmware reports the controller as present and enabled.
+// Firmware often keeps the ACPI mode controller nodes in the namespace while
+// the controllers run in PCI mode, where the PCI variant of this driver
+// handles them. Such nodes should report themselves absent in _STA; their
+// fixed _CRS address decodes to nothing.
+static bool
+pch_i2c_acpi_is_enabled(acpi_device_module_info* acpi, acpi_device device)
+{
+	acpi_object_type object;
+	acpi_data buffer;
+	buffer.pointer = &object;
+	buffer.length = sizeof(object);
+
+	if (acpi->evaluate_method(device, "_STA", NULL, &buffer) != B_OK
+		|| object.object_type != ACPI_TYPE_INTEGER) {
+		// no _STA: the device is present and enabled (ACPI 6.5, 6.3.7)
+		return true;
+	}
+
+	const uint64 mask = ACPI_STA_DEVICE_PRESENT | ACPI_STA_DEVICE_ENABLED;
+	return (object.integer.integer & mask) == mask;
+}
+
+
+/*!	Bay Trail and Cherry Trail: the bus to the PMIC is shared with the
+	P-Unit, which ACPI marks with a _SEM method returning 1.
+*/
+static bool
+pch_i2c_acpi_shares_punit(acpi_device_module_info* acpi, acpi_device device)
+{
+	acpi_object_type object;
+	acpi_data buffer;
+	buffer.pointer = &object;
+	buffer.length = sizeof(object);
+	return acpi->evaluate_method(device, "_SEM", NULL, &buffer) == B_OK
+		&& object.object_type == ACPI_TYPE_INTEGER
+		&& object.integer.integer == 1;
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 init_device(device_node* node, void** device_cookie)
 {
@@ -180,6 +224,16 @@ init_device(device_node* node, void** device_cookie)
 		gDeviceManager->put_node(acpiParent);
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	if (!pch_i2c_acpi_is_enabled(acpi, device)) {
+		TRACE("skipping disabled I2C controller\n");
+		free(bus);
+		return B_DEVICE_NOT_FOUND;
+	}
+	// SPDX-SnippetEnd
+
 	bus->acpi = acpi;
 	bus->device = device;
 	bus->info.driver_node = node;
@@ -200,6 +254,20 @@ init_device(device_node* node, void** device_cookie)
 		return B_BAD_VALUE;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// The semaphore is reached through PCI configuration space, so the
+	// PCI module is held for as long as the bus uses it.
+	if (pch_i2c_acpi_shares_punit(acpi, device)
+		&& get_module(B_PCI_MODULE_NAME,
+			(module_info**)&bus->info.punit_pci) == B_OK) {
+		dprintf("pch_i2c: bus at %#" B_PRIx32 " is shared with the "
+			"P-Unit (PMIC bus), using its semaphore\n", crs.addr_bas);
+		bus->info.punit_semaphore = true;
+	}
+	// SPDX-SnippetEnd
+
 	bus->info.base_addr = crs.addr_bas;
 	bus->info.map_size = crs.addr_len;
 	bus->info.irq = crs.irq;
@@ -215,6 +283,12 @@ static void
 uninit_device(void* device_cookie)
 {
 	pch_i2c_acpi_sim_info* bus = (pch_i2c_acpi_sim_info*)device_cookie;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	if (bus->info.punit_semaphore)
+		put_module(B_PCI_MODULE_NAME);
+	// SPDX-SnippetEnd
 	free(bus);
 }
 
