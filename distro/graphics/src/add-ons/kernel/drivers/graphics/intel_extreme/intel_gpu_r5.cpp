@@ -491,13 +491,14 @@ intel_progress()
 // unfinished request is the one it waits for or one before it. Review of
 // boot i7d: this asked for a request the engine had not taken yet, so a
 // wait for the one batch that runs never boosted. With the GPU lock.
-static void
+static int
 intel_wait_boost()
 {
 	intel_gpu* gpu = sIntelGpu;
 	if (gpu == NULL)
-		return;
-	intel_gpu_power_boost(*gpu, sPowerOn && sAwake && sPendingCount > 0);
+		return 0;
+	return intel_gpu_power_boost(*gpu, sPowerOn && sAwake && sPendingCount > 0)
+		? 1 : 0;
 }
 
 

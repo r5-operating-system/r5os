@@ -107,6 +107,8 @@ static const uint32 kContextId = INTEL_GPU_KERNEL_CTX_ID;
 	// execlists ccid of the first context, port 0 upper dword in the trace
 static const uint32 kFirstFileContextId = INTEL_GPU_FIRST_FILE_CTX_ID;
 	// I2b: the ccid of the file context in slot 0; slot n is 0x21 + n
+static const uint32 kCsbInvalid = 0xffffffff;
+	// reset_csb_pointers() / csb_read() sentinel for unread or consumed CSB
 
 // gen9_init_indirectctx_bb()'s size, for every context image
 static uint32 sIndirectSize = 0;
@@ -541,7 +543,7 @@ intel_gpu_engine_start(intel_gpu& gpu)
 	// preemption semaphore released.
 	memset(hwsp, 0, B_PAGE_SIZE);
 	for (uint32 i = 0; i < INTEL_GEN8_CSB_ENTRIES * 2; i++)
-		hwsp[INTEL_HWS_CSB_BUF0_INDEX + i] = 0xffffffff;
+		hwsp[INTEL_HWS_CSB_BUF0_INDEX + i] = kCsbInvalid;
 	hwsp[INTEL_HWS_CSB_WRITE_INDEX] = INTEL_GEN8_CSB_ENTRIES - 1;
 	gpu.csb_head = INTEL_GEN8_CSB_ENTRIES - 1;
 	hwsp[INTEL_GEM_HWS_SEQNO] = 0xffffffff;
@@ -684,19 +686,40 @@ intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries, bool log,
 	uint32 last = 0;
 	uint32 lastId = 0;
 	if (write < INTEL_GEN8_CSB_ENTRIES && head < INTEL_GEN8_CSB_ENTRIES) {
-		while (head != write && entries < INTEL_GEN8_CSB_ENTRIES) {
+		static bool sLoggedStaleCsb = false;
+		uint32 steps = 0;
+		while (head != write && steps < INTEL_GEN8_CSB_ENTRIES) {
+			steps++;
 			head = (head + 1) % INTEL_GEN8_CSB_ENTRIES;
-			uint32 status = hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2];
-			uint32 id = hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2 + 1];
-			// csb_read() (gt/intel_execlists_submission.c): mark the entry
-			// consumed so a stale reuse can be spotted. Gen 9 BC has LLC
-			// (HWSP is WB coherent), so no cache-line clflush is needed.
-			hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2] = 0xffffffff;
-			hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2 + 1] = 0xffffffff;
-			if (status == 0xffffffff && id == 0xffffffff) {
-				INTEL_GPU_LOG("CSB[%" B_PRIu32 "]: stale entry (0xffffffff)\n",
-					head);
+			uint32 index = INTEL_HWS_CSB_BUF0_INDEX + head * 2;
+			uint32 status = hwsp[index];
+			uint32 id = hwsp[index + 1];
+			if (status == kCsbInvalid && id == kCsbInvalid) {
+				// csb_read() (gt/intel_execlists_submission.c): re-read for
+				// up to 10 us in case the GPU write is not visible yet.
+				bigtime_t deadline = system_time() + 10;
+				do {
+					asm volatile("lfence" ::: "memory");
+					status = hwsp[index];
+					id = hwsp[index + 1];
+					if (status != kCsbInvalid || id != kCsbInvalid)
+						break;
+					spin(1);
+				} while (system_time() < deadline);
 			}
+			if (status == kCsbInvalid && id == kCsbInvalid) {
+				if (!sLoggedStaleCsb) {
+					sLoggedStaleCsb = true;
+					INTEL_GPU_LOG("CSB[%" B_PRIu32 "]: stale entry (0x%08"
+						B_PRIx32 ")\n", head, kCsbInvalid);
+				}
+				continue;
+			}
+			// csb_read(): mark the entry consumed so a stale reuse can be
+			// spotted. Gen 9 BC has LLC (HWSP is WB coherent), so no
+			// cache-line clflush is needed.
+			hwsp[index] = kCsbInvalid;
+			hwsp[index + 1] = kCsbInvalid;
 			if (log) {
 				INTEL_GPU_LOG("CSB[%" B_PRIu32 "]: status 0x%08" B_PRIx32
 					" context 0x%08" B_PRIx32 "\n", head, status, id);

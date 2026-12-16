@@ -730,20 +730,19 @@ intel_gpu_power_park_delay()
 }
 
 
-void
+bool
 intel_gpu_power_boost(intel_gpu& gpu, bool hasWork)
 {
-	// intel_rps_boost(): always increment the live waiter count so it stays
-	// balanced with intel_gpu_power_boost_end(); kick rps_work() when
-	// unparked with unfinished work and below max frequency.
-	bool first = sRps.waiters++ == 0;
+	// intel_rps_boost(): count only a wait on submitted, unfinished work
+	// while unparked; kick rps_work() only when below max frequency.
 	if (!gpu.power_on || !sRps.active || !hasWork)
-		return;
-	if (first || sRps.cur < sRps.max) {
-		if (sRps.cur < sRps.max)
-			sRps.boosts++;
+		return false;
+	sRps.waiters++;
+	if (sRps.cur < sRps.max) {
+		sRps.boosts++;
 		intel_gpu_power_work(gpu);
 	}
+	return true;
 }
 
 

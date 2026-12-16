@@ -341,11 +341,12 @@ void intel_gpu_power_park(intel_gpu& gpu);
 void intel_gpu_power_work(intel_gpu& gpu);
 	// unparked: the PM interrupts seen since the last call move the
 	// frequency (rps_work()); one log line a second at most
-void intel_gpu_power_boost(intel_gpu& gpu, bool hasWork);
-	// increments the live waiter count; while unparked with work in flight,
-	// raises the request to the highest frequency (intel_rps_boost())
+bool intel_gpu_power_boost(intel_gpu& gpu, bool hasWork);
+	// while unparked with work in flight, increments the live waiter count,
+	// raises the request to the highest frequency (intel_rps_boost()), and
+	// returns true; returns false without counting otherwise
 void intel_gpu_power_boost_end(intel_gpu& gpu);
-	// decrements the live waiter count when a wait ends
+	// decrements the live waiter count when a counted wait ends
 	// (intel_rps_dec_waiters())
 bigtime_t intel_gpu_power_park_delay();
 	// how long the GT stays unparked when idle: one down evaluation

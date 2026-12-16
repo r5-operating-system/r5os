@@ -544,6 +544,17 @@ def check_p6_boots(commit: str) -> None:
             # the HP's last boot-next writes the X1's first start
             script.append('echo "== x1"')
             script.append("cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'")
+        if machine == "x1":
+            # #5614: if x1a froze after p6-measure wrote touch.txt (no
+            # checks.txt), the next boot-next advances straight to x1p.
+            script.append("rm -rf $T/home/p6")
+            script.append("mkdir -p $T/home/p6/x1a")
+            script.append("printf 'x1a\\n' > $T/home/p6/x1a/touch.txt")
+            script.append("printf '" + "\\n".join(P6_PLANT["x1"]) + "\\n' > "
+                          "$T/us/kernel/drivers/intel_extreme")
+            script.append('sh "$D/boot-next" > /dev/null || echo "x1a-freeze boot-next failed"')
+            script.append('echo "== x1a-freeze"')
+            script.append("cat $T/us/kernel/drivers/intel_extreme 2>/dev/null || echo '(none)'")
         run = stage / f"run-{machine}.sh"
         run.write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
         path = wsl(f"wslpath -u '{run}'").strip()
@@ -554,6 +565,12 @@ def check_p6_boots(commit: str) -> None:
             if got != P6_PLANT["x1"]:
                 die(f"p6 hp: after the last start intel_extreme is {got}, "
                     f"want {P6_PLANT['x1']}")
+        if machine == "x1":
+            out, frozen = out.split("== x1a-freeze", 1)
+            got = [line for line in frozen.strip().splitlines() if line]
+            if got != P6_STARTS["x1"][0]:
+                die(f"p6 x1 freeze advance: boot-next wrote {got}, "
+                    f"want {P6_STARTS['x1'][0]}")
         blocks = out.split("== step ")[1:]
         if len(blocks) != len(starts) or "failed" in out:
             die(f"p6 boot-next sandbox ({machine}): {out}")
