@@ -299,15 +299,15 @@ struct r5_display_cursor_state {
 	bool visible;
 };
 
-int r5_display_cursor(struct r5_display *display, uint32_t connector,
-	const struct r5_display_cursor_state *cursor);
+int r5_display_cursor(struct r5_display* display, uint32_t connector,
+	const struct r5_display_cursor_state* cursor);
 
 /*
  * The widest and highest pointer image r5_display_cursor() takes (AMD:
  * Display Core's max_cursor_size, 256 on DCN 2.1); 0 when the engine has no
  * hardware pointer.
  */
-uint32_t r5_display_cursor_max(struct r5_display *display);
+uint32_t r5_display_cursor_max(struct r5_display* display);
 
 /* --- For engines ---------------------------------------------------------- */
 
@@ -333,9 +333,9 @@ struct r5_display_engine {
 	int (*scanout_position)(void *engine, uint32_t connector,
 		struct r5_display_scanout *where);
 	/* may be NULL (16 Dec 2026); both or neither */
-	int (*cursor)(void *engine, uint32_t connector,
-		const struct r5_display_cursor_state *cursor);
-	uint32_t (*cursor_max)(void *engine);
+	int (*cursor)(void* engine, uint32_t connector,
+		const struct r5_display_cursor_state* cursor);
+	uint32_t (*cursor_max)(void* engine);
 };
 
 #ifdef __cplusplus

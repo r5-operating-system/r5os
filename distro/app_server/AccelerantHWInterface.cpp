@@ -176,8 +176,6 @@ AccelerantHWInterface::AccelerantHWInterface()
 	fBootPicture(NULL),
 	fBootWidth(0),
 	fBootHeight(0),
-	fR5CursorPlaces(NULL),
-	fR5CursorPlaced(false),
 // SPDX-SnippetEnd
 
 	fRectParams(new (nothrow) fill_rect_params[kDefaultParamsCount]),
@@ -1417,25 +1415,35 @@ AccelerantHWInterface::SetCursor(ServerCursor* cursor)
 			r5Shown = fCursorAndDragBitmap;
 		fFloatingOverlaysLock.Unlock();
 	}
-	ServerCursor* r5Image = r5Shown.IsSet() ? r5Shown.Get() : cursor;
+	if (r5Shown.IsSet()) {
+		// The paths below would show the cursor without the picture.
+		ServerCursor* image = r5Shown.Get();
+		if (r5HardwareAllowed && fAccSetCursorBitmap != NULL) {
+			cursorSet = fAccSetCursorBitmap((uint16)image->Width(),
+				(uint16)image->Height(), (uint16)image->GetHotSpot().x,
+				(uint16)image->GetHotSpot().y, image->ColorSpace(),
+				(uint16)image->BytesPerRow(), image->Bits()) == B_OK;
+		}
+		r5HardwareAllowed = false;
+	}
 // SPDX-SnippetEnd
 	if (r5HardwareAllowed && fAccSetCursorBitmap != NULL) {
 		// Bitmap cursor
 		// TODO are x and y switched for this, too?
-		uint16 xHotSpot = (uint16)r5Image->GetHotSpot().x;
-		uint16 yHotSpot = (uint16)r5Image->GetHotSpot().y;
+		uint16 xHotSpot = (uint16)cursor->GetHotSpot().x;
+		uint16 yHotSpot = (uint16)cursor->GetHotSpot().y;
 
-		uint16 width = (uint16)r5Image->Width();
-		uint16 height = (uint16)r5Image->Height();
+		uint16 width = (uint16)cursor->Width();
+		uint16 height = (uint16)cursor->Height();
 
 		// Time to talk to the accelerant!
 		cursorSet = fAccSetCursorBitmap(width, height, xHotSpot,
-			yHotSpot, r5Image->ColorSpace(), (uint16)r5Image->BytesPerRow(),
-			r5Image->Bits()) == B_OK;
+			yHotSpot, cursor->ColorSpace(), (uint16)cursor->BytesPerRow(),
+			cursor->Bits()) == B_OK;
 	}
 
-	if (r5HardwareAllowed && !cursorSet && !r5Shown.IsSet()
-		&& cursor->CursorData() != NULL && fAccSetCursorShape != NULL) {
+	if (r5HardwareAllowed && !cursorSet && cursor->CursorData() != NULL
+		&& fAccSetCursorShape != NULL) {
 		// BeOS BCursor, 16x16 monochrome
 		uint8 size = cursor->CursorData()[0];
 		// CursorData()[1] is color depth (always monochrome)

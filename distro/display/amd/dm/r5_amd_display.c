@@ -221,7 +221,7 @@ r5_amd_open(const struct r5_display_host *host,
 static int
 r5_amd_start(void *engine)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	r5_amd_current = amd;
 
 	if (amd->dmub != NULL) {
@@ -279,7 +279,7 @@ r5_amd_start(void *engine)
 static uint32_t
 r5_amd_connector_count(void *engine)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	return amd->dc->link_count;
 }
 
@@ -310,7 +310,7 @@ static int
 r5_amd_detect(void *engine, uint32_t connector,
 	struct r5_display_connector_info *info)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	r5_amd_current = amd;
 	struct dc_link *link = dc_get_link_at_index(amd->dc, connector);
 	if (link == NULL)
@@ -346,7 +346,7 @@ r5_amd_detect(void *engine, uint32_t connector,
 static int
 r5_amd_hpd(void *engine, uint32_t connector)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	r5_amd_current = amd;
 	struct dc_link *link = dc_get_link_at_index(amd->dc, connector);
 	if (link == NULL)
@@ -423,7 +423,7 @@ static int
 r5_amd_commit(void *engine, const struct r5_display_output *outputs,
 	uint32_t count)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	r5_amd_current = amd;
 	struct dc_stream_state *streams[R5_AMD_MAX_LINKS] = {0};
 	struct dc_plane_state *planes[R5_AMD_MAX_LINKS] = {0};
@@ -529,7 +529,7 @@ static int
 r5_amd_flip(void *engine, uint32_t connector,
 	const struct r5_display_buffer *buffer)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	r5_amd_current = amd;
 	if (connector >= R5_AMD_MAX_LINKS || amd->plane[connector] == NULL)
 		return -ENOENT;
@@ -555,11 +555,11 @@ static int
 r5_amd_scanout_position(void *engine, uint32_t connector,
 	struct r5_display_scanout *where)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	r5_amd_current = amd;
 	if (connector >= R5_AMD_MAX_LINKS || amd->stream[connector] == NULL)
 		return -1;
-	struct dc_stream_state *stream = amd->stream[connector];
+	struct dc_stream_state* stream = amd->stream[connector];
 	uint32_t vBlankStart = 0;
 	uint32_t vBlankEnd = 0;
 	uint32_t h = 0;
@@ -587,14 +587,14 @@ r5_amd_scanout_position(void *engine, uint32_t connector,
  * image and the place; an update that hides it sets only the place.
  */
 static int
-r5_amd_cursor(void *engine, uint32_t connector,
-	const struct r5_display_cursor_state *cursor)
+r5_amd_cursor(void* engine, uint32_t connector,
+	const struct r5_display_cursor_state* cursor)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	r5_amd_current = amd;
 	if (connector >= R5_AMD_MAX_LINKS || amd->stream[connector] == NULL)
 		return -1;
-	struct dc_stream_state *stream = amd->stream[connector];
+	struct dc_stream_state* stream = amd->stream[connector];
 	int max = (int)amd->dc->caps.max_cursor_size;
 
 	/* amdgpu_dm_plane_get_cursor_position(): off when the image is wholly
@@ -669,9 +669,9 @@ r5_amd_cursor(void *engine, uint32_t connector,
 
 
 static uint32_t
-r5_amd_cursor_max(void *engine)
+r5_amd_cursor_max(void* engine)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	return amd->dc != NULL ? amd->dc->caps.max_cursor_size : 0;
 }
 
@@ -679,7 +679,7 @@ r5_amd_cursor_max(void *engine)
 static void
 r5_amd_close(void *engine)
 {
-	struct r5_amd *amd = engine;
+	struct r5_amd* amd = engine;
 	if (amd == NULL)
 		return;
 	r5_amd_current = amd;

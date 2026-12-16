@@ -235,8 +235,8 @@ private:
 	// #5609: the hardware pointer on more than one screen. The accelerant's
 	// R5_DISPLAY_CURSOR_PLACES hook (r5_display_outputs.h) and whether it
 	// knows where every screen sits now.
-			void*				fR5CursorPlaces;
-			bool				fR5CursorPlaced;
+			void*				fR5CursorPlaces = NULL;
+			bool				fR5CursorPlaced = false;
 			bool				_R5PlaceCursor(const r5_output* outputs,
 									int32 count);
 // SPDX-SnippetEnd
