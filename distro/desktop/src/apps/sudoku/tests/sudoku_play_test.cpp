@@ -86,6 +86,10 @@ test_layout()
 	// The bar is under the board; each tile gives its digit.
 	Frame bar = layout.Bar();
 	CHECK(bar.top > board.bottom);
+	// Room for the tiles' shadow and ring at both ends of the bar.
+	CHECK(bar.left >= board.left + 3 && bar.right <= board.right - 3);
+	CHECK(layout.DigitTile(1).left >= bar.left
+		&& layout.DigitTile(9).right <= bar.right + 0.01f);
 	CHECK(bar.bottom <= height + 0.5f);
 	for (uint32_t digit = 1; digit <= 9; digit++) {
 		Frame tile = layout.DigitTile(digit);
