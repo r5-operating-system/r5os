@@ -525,8 +525,6 @@ Still different on purpose: Linux pins a frame buffer object per mode set and ke
 
 Points 2 and 3 of #5434 were already in: the waitboost (`wait_boost`, above) and Settings › Information on any vendor (`r5_is_gpu_accelerated()`).
 
-**Stick step `boot-next i8` (Intel boot 10, 16 Dec 2026).** Boot 8's switches (`boot-next i7`) plus `gpu_app_server true` and `gpu_compositor_scanout true`. `check` wants the switches line, `intel_kernel: scanout GGTT`, `app_server: scanout through vulkan` and the `gpu copy on intel_extreme` line, and none of `scanout refused`, `no frame buffer in RAM`, `scanout through vulkan off` or `gpu draw off`. On the X1 the scanout line's `phys` must lie outside stolen memory (`0x7a800000` to `0x7e800000`); the kernel refuses stolen memory itself.
-
 **Stick 2 (`boot-next p6`, #5570), the X1 starts x1a and x1b.** Each start plants the `intel_extreme` file itself (`intel_ring`, `intel_fence`, `intel_kernel`, `gpu_render`, `gpu_selftest`, `gpu_present`, `gpu_opengl`, `intel_power`, `gpu_compositor`, `gpu_debug`; x1b also `gpu_app_server` and `gpu_compositor_scanout`), and `check-pre-stick.py` fails a plant without it. The checks, from the syslog and the self-test:
 
 | Proves | Line |

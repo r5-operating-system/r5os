@@ -53,8 +53,7 @@
 # boot 4 removes the intel_extreme file (see below). "boot-next i4" writes
 # the reset test instead: boot 5 (one hang), then boot 6 (two hangs).
 # "boot-next i6" writes boot 7 (power and speed), "boot-next i7" boot 8
-# (the desktop on ANV), "boot-next i8" boot 10 (boot 8 with the
-# compositor's copy to the screen on the GPU, #5434).
+# (the desktop on ANV).
 #
 # "boot-next done" (or a plain boot-next after boot 4) removes the settings
 # file, so the boot after it runs with every GPU switch at its default.
@@ -475,16 +474,13 @@ fi
 # (X1 boot 54): boot 8 plus intel_profile true, so the job gpu-profile
 # (gpu-profile.launch) runs Haiku's profile on every thread for the first
 # 90 s, while app_server compiles its first pipelines, and writes it to
-# /boot/system/var/log/r5-gpu/profile-<n>.txt. "boot-next i8" writes
-# boot 10 (#5434): boot 8 plus gpu_app_server true and
-# gpu_compositor_scanout true, so the frame buffer is in RAM and the
-# compositor copies to the screen through Vulkan on ANV. After boot 7, 8,
-# 9 or 10 a plain "boot-next" removes the file. intel_ring_boot is only the
+# /boot/system/var/log/r5-gpu/profile-<n>.txt. After boot 7, 8 or 9 a plain
+# "boot-next" removes the file. intel_ring_boot is only the
 # marker that this script and check read. The radeon_hd settings are not
 # touched. The note is ~/intel/next.
 intelfile=$(dirname "$file")/intel_extreme
 if [ "$1" = intel ] || [ "$1" = i3c ] || [ "$1" = i4 ] || [ "$1" = i6 ] \
-		|| [ "$1" = i7 ] || [ "$1" = i7p ] || [ "$1" = i8 ] \
+		|| [ "$1" = i7 ] || [ "$1" = i7p ] \
 		|| { [ -z "$1" ] && [ -f "$intelfile" ] \
 		&& grep -q '^intel_ring_boot' "$intelfile"; }; then
 	mkdir -p "$home/intel" "$(dirname "$intelfile")"
@@ -500,10 +496,8 @@ if [ "$1" = intel ] || [ "$1" = i3c ] || [ "$1" = i4 ] || [ "$1" = i6 ] \
 		next=8
 	elif [ "$1" = i7p ]; then
 		next=9
-	elif [ "$1" = i8 ]; then
-		next=10
 	else
-		cur=$(sed -n 's/^intel_ring_boot[[:space:]]*\([0-9][0-9]*\).*/\1/p' \
+		cur=$(sed -n 's/^intel_ring_boot[[:space:]]*\([2-9]\).*/\1/p' \
 			"$intelfile" | head -n 1)
 		case $cur in
 		2) next=3 ;;
@@ -514,7 +508,6 @@ if [ "$1" = intel ] || [ "$1" = i3c ] || [ "$1" = i4 ] || [ "$1" = i6 ] \
 		7) next=done ;;
 		8) next=done ;;
 		9) next=done ;;
-		10) next=done ;;
 		*)
 			echo "FAIL intel: unknown boot '$cur' in $intelfile"
 			exit 1
@@ -536,8 +529,6 @@ if [ "$1" = intel ] || [ "$1" = i3c ] || [ "$1" = i4 ] || [ "$1" = i6 ] \
 		| drv_put "$intelfile" ;;
 	9) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_power true\ngpu_compositor true\ngpu_debug true\nintel_profile true\nintel_ring_boot 9\n' \
 		| drv_put "$intelfile" ;;
-	10) printf 'intel_ring true\nintel_fence true\nintel_kernel true\ngpu_render true\ngpu_selftest true\ngpu_present true\ngpu_opengl true\nintel_power true\ngpu_compositor true\ngpu_debug true\ngpu_app_server true\ngpu_compositor_scanout true\nintel_ring_boot 10\n' \
-		| drv_put "$intelfile" ;;
 	*)
 		# X1 stick 68: after boot 8 the file stayed and intel/next kept
 		# 8. Say why when the removal itself fails (r5-machine-file asks
@@ -557,7 +548,6 @@ if [ "$1" = intel ] || [ "$1" = i3c ] || [ "$1" = i4 ] || [ "$1" = i6 ] \
 	7) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl intel_power' ;;
 	8) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl intel_power gpu_compositor gpu_debug' ;;
 	9) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl intel_power gpu_compositor gpu_debug intel_profile' ;;
-	10) want='intel_ring intel_fence intel_kernel gpu_render gpu_selftest gpu_present gpu_opengl intel_power gpu_compositor gpu_debug gpu_app_server gpu_compositor_scanout' ;;
 	*) want= ;;
 	esac
 	if [ -n "$want" ]; then
@@ -585,7 +575,6 @@ if [ "$1" = intel ] || [ "$1" = i3c ] || [ "$1" = i4 ] || [ "$1" = i6 ] \
 	7) echo "boot-next: next boot is intel boot 7 (boot 4 plus intel_power true: RPS and RC6)" ;;
 	8) echo "boot-next: next boot is intel boot 8 (boot 7 plus gpu_compositor true: the desktop on ANV)" ;;
 	9) echo "boot-next: next boot is intel boot 9 (boot 8 plus intel_profile true: profile of the first 90 s)" ;;
-	10) echo "boot-next: next boot is intel boot 10 (boot 8 plus gpu_app_server and gpu_compositor_scanout true: frame buffer in RAM, copy to the screen on the GPU)" ;;
 	done) echo "boot-next: intel stick done, settings file removed" ;;
 	esac
 	echo "boot-next: settings file $intelfile"
