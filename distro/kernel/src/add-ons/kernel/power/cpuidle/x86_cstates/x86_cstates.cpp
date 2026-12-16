@@ -16,9 +16,19 @@
 #include <util/AutoLock.h>
 
 #include <cpuidle.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <driver_settings.h>
+// SPDX-SnippetEnd
 #include <KernelExport.h>
 
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+// SPDX-SnippetEnd
 
 
 #define CPUIDLE_CSTATE_MAX			8
@@ -142,8 +152,12 @@ cstates_wait(int32* variable, int32 test)
 
 	InterruptsLocker _;
 	x86_monitor(variable, 0, 0);
-	if (*variable != test)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (__atomic_load_n(variable, __ATOMIC_SEQ_CST) != test)
 		x86_mwait(sCStates[0].fCode, MWAIT_INTERRUPTS_BREAK);
+	// SPDX-SnippetEnd
 }
 
 
@@ -194,6 +208,37 @@ init_cstates()
 			mwaitSubStates &= 0xf00fffff;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// r5_max_cstate N in kernel settings: 0 = HLT only (no MWAIT, module
+	// declines to load so cpu_idle() falls back to arch_cpu_idle()); 1..7 =
+	// MWAIT C-states C1 up to CN (#5614).
+	int32 maxCState = CPUIDLE_CSTATE_MAX - 1;
+	void* settings = load_driver_settings("kernel");
+	if (settings != NULL) {
+		const char* value = get_driver_parameter(settings, "r5_max_cstate",
+			NULL, NULL);
+		if (value != NULL) {
+			long wanted = strtol(value, NULL, 10);
+			if (wanted < 0 || wanted >= CPUIDLE_CSTATE_MAX) {
+				dprintf("x86 C-States: r5_max_cstate '%s' ignored (0 to %d)\n",
+					value, CPUIDLE_CSTATE_MAX - 1);
+			} else if (wanted == 0) {
+				dprintf("x86 C-States: r5_max_cstate 0: HLT only (no MWAIT)\n");
+				unload_driver_settings(settings);
+				return B_ERROR;
+			} else {
+				maxCState = (int32)wanted;
+				dprintf("x86 C-States: r5_max_cstate %" B_PRId32
+					": only C1%s\n", maxCState,
+					maxCState > 1 ? " and deeper up to that" : "");
+			}
+		}
+		unload_driver_settings(settings);
+	}
+	// SPDX-SnippetEnd
+
 	char cStates[64];
 	unsigned int offset = 0;
 	for (int32 i = 1; i < CPUIDLE_CSTATE_MAX; i++) {
@@ -201,6 +246,12 @@ init_cstates()
 		// no sub-states means the state is not available
 		if (subStates == 0)
 			continue;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (i > maxCState)
+			continue;
+		// SPDX-SnippetEnd
 
 		if (offset < sizeof(cStates)) {
 			offset += snprintf(cStates + offset, sizeof(cStates) - offset,
