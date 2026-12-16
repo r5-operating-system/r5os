@@ -729,8 +729,15 @@ CoreEntry::_UpdateLoad(bool forceUpdate)
 {
 	SCHEDULER_ENTER_FUNCTION();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Returning early here when fCPUCount <= 0 keeps RemoveLoad(force) (called
+	// from RemoveCPU() via UnassignCore() while gCoreHeapsLock is held) from
+	// taking gCoreHeapsLock a second time.
 	if (fCPUCount <= 0)
 		return;
+	// SPDX-SnippetEnd
 
 	bigtime_t now = system_time();
 	bool intervalEnded = now >= kLoadMeasureInterval + fLastLoadUpdate;
