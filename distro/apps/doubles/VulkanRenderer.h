@@ -47,6 +47,10 @@ public:
 									const Atlas& atlas, rgb_color clear);
 
 private:
+								VulkanRenderer(const VulkanRenderer&);
+			VulkanRenderer&		operator=(const VulkanRenderer&);
+				// not implemented: one renderer owns one swapchain
+
 			struct Private;
 			Private*			fPrivate;
 };
