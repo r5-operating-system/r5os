@@ -992,6 +992,31 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			break;
 		}
 
+		// The glyph row of Sudoku (docs/design/SUDOKU.md), on the 24 grid
+		// of docs/design/sudoku-mockup/demo.html.
+		case R5_GLYPH_PENCIL:
+		{
+			// The body from the point at the lower left to the end at the
+			// upper right, and the line where the end begins.
+			const float body[10] = { 4, 20, 8, 20, 19, 9, 15, 5, 4, 16 };
+			glyph_polygon(view, space, body, 5, true);
+			glyph_line(view, space, 13, 7, 17, 11);
+			break;
+		}
+
+		case R5_GLYPH_LIGHT_BULB:
+		{
+			// The glass, round over the top, its neck, and the two lines
+			// of the screw base.
+			glyph_arc(view, space, 12, 9, 6, -54.5f, 289);
+			const float neck[8] = { 8.5f, 13.9f, 9.5f, 16, 14.5f, 16,
+				15.5f, 13.9f };
+			glyph_polygon(view, space, neck, 4, false);
+			glyph_line(view, space, 9, 18, 15, 18);
+			glyph_line(view, space, 10, 21, 14, 21);
+			break;
+		}
+
 		default:
 			break;
 	}
@@ -1048,7 +1073,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_MORE)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_LIGHT_BULB)
 		return NULL;
 
 	int32 width = bounds.IntegerWidth() + 1;

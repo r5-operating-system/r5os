@@ -18,7 +18,7 @@
 
 #include <vector>
 
-#include "Scene.h"
+#include "GlassTiles.h"
 
 
 class Atlas;

@@ -19,10 +19,12 @@
 #include <stdio.h>
 
 #include "Atlas.h"
+#include "GlassTiles.h"
 
 
 using BGameKit::BPixelFont;
 using BGameKit::party_piece;
+using namespace GlassTiles;
 
 
 namespace {
@@ -47,218 +49,8 @@ const bigtime_t kCardFade = 200000;
 const bigtime_t kBoardFade = 180000;
 const bigtime_t kPartyTime = 2650000;
 
-const float kStretch = 0.06f;
-	// at most 6 % longer while sliding
 const float kNudgeDistance = 4;
 const float kFloatRise = 46;
-
-const float kTileAlphaShadow = 0.18f;
-
-// The R5 wave colours.
-const rgb_color kGold = { 0xff, 0xb8, 0x00, 255 };
-const rgb_color kTabYellow = { 0xff, 0xd6, 0x33, 255 };
-const rgb_color kR5Blue = { 0x00, 0x84, 0xff, 255 };
-const rgb_color kSlate = { 0x33, 0x41, 0x55, 255 };
-const rgb_color kDarkSlate = { 0x0f, 0x17, 0x2a, 255 };
-const rgb_color kWhite = { 0xff, 0xff, 0xff, 255 };
-
-
-struct TileLook {
-	rgb_color	fill;
-	float		alpha;
-	rgb_color	text;
-};
-
-
-// docs/design/DOUBLES.md, choice 3: light tints of #0084FF, then sky blue,
-// R5 blue, seafoam and the tab gold; slate text on light tiles and on gold;
-// 2048 and above slate with gold numbers. In the dark theme the 2 and the 4
-// are translucent slate.
-TileLook
-tile_look(int32 value, bool dark)
-{
-	TileLook look;
-	look.text = kWhite;
-	switch (value) {
-		case 2:
-			if (dark) {
-				look.fill = make_color(203, 213, 225);
-				look.alpha = 0.22f;
-				look.text = make_color(0xe2, 0xe8, 0xf0);
-			} else {
-				look.fill = make_color(220, 235, 255);
-				look.alpha = 0.85f;
-				look.text = kSlate;
-			}
-			break;
-		case 4:
-			if (dark) {
-				look.fill = make_color(148, 163, 184);
-				look.alpha = 0.32f;
-				look.text = make_color(0xf1, 0xf5, 0xf9);
-			} else {
-				look.fill = make_color(184, 216, 255);
-				look.alpha = 0.88f;
-				look.text = kSlate;
-			}
-			break;
-		case 8:
-			look.fill = make_color(120, 182, 255);
-			look.alpha = 0.9f;
-			break;
-		case 16:
-			look.fill = make_color(56, 152, 255);
-			look.alpha = 0.92f;
-			break;
-		case 32:
-			look.fill = make_color(0, 132, 255);
-			look.alpha = 0.94f;
-			break;
-		case 64:
-			look.fill = make_color(48, 150, 200);
-			look.alpha = 0.94f;
-			break;
-		case 128:
-			look.fill = make_color(101, 184, 145);
-			look.alpha = 0.95f;
-			break;
-		case 256:
-			look.fill = make_color(170, 184, 80);
-			look.alpha = 0.95f;
-			break;
-		case 512:
-			look.fill = kGold;
-			look.alpha = 0.96f;
-			look.text = kDarkSlate;
-			break;
-		case 1024:
-			look.fill = make_color(240, 150, 0);
-			look.alpha = 0.97f;
-			look.text = kDarkSlate;
-			break;
-		default:
-			look.fill = kDarkSlate;
-			look.alpha = 1;
-			look.text = kGold;
-			break;
-	}
-	return look;
-}
-
-
-float
-ease_out(float t)
-{
-	t = std::min(1.0f, std::max(0.0f, t));
-	return 1 - (1 - t) * (1 - t) * (1 - t);
-}
-
-
-float
-progress(bigtime_t now, bigtime_t start, bigtime_t length)
-{
-	if (length <= 0)
-		return 1;
-	return std::min(1.0f, std::max(0.0f, (float)(now - start) / length));
-}
-
-
-// Keyframes: pairs of (time 0 to 1, value), linear in between.
-float
-keyframes(const float* frames, int32 count, float t)
-{
-	if (t <= frames[0])
-		return frames[1];
-	for (int32 i = 1; i < count; i++) {
-		if (t <= frames[i * 2]) {
-			float t0 = frames[(i - 1) * 2];
-			float t1 = frames[i * 2];
-			float share = t1 > t0 ? (t - t0) / (t1 - t0) : 1;
-			// smooth between two keys
-			share = share * share * (3 - 2 * share);
-			return frames[(i - 1) * 2 + 1]
-				+ (frames[i * 2 + 1] - frames[(i - 1) * 2 + 1]) * share;
-		}
-	}
-	return frames[(count - 1) * 2 + 1];
-}
-
-
-void
-set_color(Quad& quad, rgb_color color, float alpha)
-{
-	quad.color[0] = color.red / 255.0f;
-	quad.color[1] = color.green / 255.0f;
-	quad.color[2] = color.blue / 255.0f;
-	quad.color[3] = std::min(1.0f, std::max(0.0f, alpha));
-}
-
-
-Quad
-make_quad(QuadKind kind, BRect frame, rgb_color color, float alpha,
-	float radius = 0, float param = 0)
-{
-	Quad quad = {};
-	quad.rect[0] = frame.left;
-	quad.rect[1] = frame.top;
-	quad.rect[2] = frame.Width();
-	quad.rect[3] = frame.Height();
-	set_color(quad, color, alpha);
-	quad.shape[0] = radius;
-	quad.shape[1] = kind;
-	quad.shape[2] = 0;
-	quad.shape[3] = param;
-	return quad;
-}
-
-
-// A frame of `width` by `height` around a centre.
-BRect
-centered(float cx, float cy, float width, float height)
-{
-	return BRect(cx - width / 2, cy - height / 2, cx + width / 2,
-		cy + height / 2);
-}
-
-
-void
-offset_quads(std::vector<Quad>& quads, size_t first, float dx, float dy)
-{
-	for (size_t i = first; i < quads.size(); i++) {
-		quads[i].rect[0] += dx;
-		quads[i].rect[1] += dy;
-	}
-}
-
-
-// An atlas picture as a quad, centred, scaled by `scale`.
-Quad
-image_quad(BRect source, float cx, float cy, float scale, float alpha)
-{
-	float width = (source.Width() + 1) * scale;
-	float height = (source.Height() + 1) * scale;
-	Quad quad = make_quad(kQuadImage, centered(cx, cy, width, height), kWhite,
-		alpha);
-	quad.uv[0] = source.left / Atlas::kSize;
-	quad.uv[1] = source.top / Atlas::kSize;
-	quad.uv[2] = (source.right + 1) / Atlas::kSize;
-	quad.uv[3] = (source.bottom + 1) / Atlas::kSize;
-	return quad;
-}
-
-
-BFont
-number_font(float size)
-{
-	// The tile numbers are Manrope ExtraBold, R5's system font; the bold
-	// system font when that face is not there.
-	BFont font(be_bold_font);
-	if (font.SetFamilyAndStyle("Manrope", "ExtraBold") != B_OK)
-		font = *be_bold_font;
-	font.SetSize(roundf(size));
-	return font;
-}
-
 
 }	// namespace
 
@@ -696,16 +488,12 @@ BoardScene::_BuildAll(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 	// The board and its empty squares.
 	BRect boardFrame(_CellLeft(0) - gap, _CellTop(0) - gap,
 		_CellLeft(0) - gap + boardSide - 1, _CellTop(0) - gap + boardSide - 1);
-	rgb_color boardColor = fDark ? make_color(0, 0, 0)
-		: make_color(40, 70, 120);
-	quads.push_back(make_quad(kQuadFill, boardFrame, boardColor,
-		(fDark ? 0.3f : 0.14f) * boardAlpha, radius + 2));
+	add_board(quads, boardFrame, fDark, boardAlpha, radius + 2);
 	for (int32 y = 0; y < fSize; y++) {
 		for (int32 x = 0; x < fSize; x++) {
 			BRect cell(_CellLeft(x), _CellTop(y), _CellLeft(x) + side,
 				_CellTop(y) + side);
-			quads.push_back(make_quad(kQuadFill, cell, kWhite,
-				(fDark ? 0.05f : 0.3f) * boardAlpha, radius));
+			add_empty_cell(quads, cell, fDark, boardAlpha, radius);
 		}
 	}
 
@@ -734,12 +522,8 @@ BoardScene::_BuildAll(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 			from = -0.6f;
 			to = 1.6f;
 		}
-		Quad quad = make_quad(kQuadStreak, frame, kWhite,
-			0.55f * boardAlpha, radius);
-		quad.uv[0] = from + (to - from) * ease_out(t);
-		quad.uv[1] = horizontal ? 0 : 1;
-		quad.uv[2] = 0.4f;
-		quads.push_back(quad);
+		add_streak(quads, frame, horizontal, from + (to - from) * ease_out(t),
+			boardAlpha, radius);
 	}
 
 	// The tiles: those that do not move first, so a sliding tile is on top.
@@ -773,9 +557,9 @@ BoardScene::_BuildAll(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 		float scale = 1 + kStretch * sinf(M_PI * t);
 		float cx = _CellLeft(ring.x) + side / 2;
 		float cy = _CellTop(ring.y) + side / 2;
-		quads.push_back(make_quad(kQuadRing,
-			centered(cx, cy, side * scale + 2, side * scale + 2), kTabYellow,
-			sinf(M_PI * t) * boardAlpha, radius + 1, 3));
+		add_merge_ring(quads,
+			centered(cx, cy, side * scale + 2, side * scale + 2),
+			sinf(M_PI * t) * boardAlpha, radius + 1);
 	}
 	float pixel = std::max(2.0f, roundf(side / 33));
 	for (size_t i = 0; i < fFloaters.size(); i++) {
@@ -791,8 +575,8 @@ BoardScene::_BuildAll(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 		float cx = _CellLeft(floater.x) + side / 2;
 		float cy = _CellTop(floater.y) + 4 + pixel * 3.5f
 			- kFloatRise * ease_out(t);
-		_AddPixels(floater.text.String(), BPoint(cx, cy), pixel, kTabYellow,
-			(1 - t) * boardAlpha, true, quads);
+		add_pixels(quads, floater.text.String(), BPoint(cx, cy), pixel,
+			kTabYellow, (1 - t) * boardAlpha, true);
 	}
 
 	// The 2048 party (demo.html): the gold light from the tile, the
@@ -841,8 +625,8 @@ BoardScene::_BuildAll(bigtime_t now, Atlas& atlas, std::vector<Quad>& quads,
 			float centerY = boardFrame.top + boardSide / 2;
 			quads.push_back(make_quad(kQuadGlow, centered(centerX, centerY,
 				width, font.Height()), kGold, 0.55f * alpha, 4, 14));
-			_AddPixels(text.String(), BPoint(centerX, centerY), big, kGold,
-				alpha, false, quads);
+			add_pixels(quads, text.String(), BPoint(centerX, centerY), big,
+				kGold, alpha, false);
 		}
 		if (elapsed >= kPartyTime && !fPartyEffect.IsRunning(now))
 			fParty = false;
@@ -984,11 +768,7 @@ BoardScene::_AddTile(const TileVisual& tile, bigtime_t now, Atlas& atlas,
 	float height = side * scaleY;
 	BRect frame = centered(cx, cy, width, height);
 
-	// A low, soft shadow under the glass.
-	Quad shadow = make_quad(kQuadShadow, frame.OffsetByCopy(0, 1.5f),
-		kDarkSlate, kTileAlphaShadow * alpha, radius, 2);
-	shadow.shape[2] = turn;
-	quads.push_back(shadow);
+	add_tile_shadow(quads, frame, alpha, radius, turn);
 
 	// 2048 and above glow gold and pulse slowly with light.
 	if (tile.value >= Board::kWinValue) {
@@ -1008,10 +788,7 @@ BoardScene::_AddTile(const TileVisual& tile, bigtime_t now, Atlas& atlas,
 		quads.push_back(halo);
 	}
 
-	Quad glass = make_quad(kQuadGlass, frame, look.fill, look.alpha * alpha,
-		radius, 1);
-	glass.shape[2] = turn;
-	quads.push_back(glass);
+	add_tile_glass(quads, frame, look, alpha, radius, turn);
 	if (tile.value >= Board::kWinValue) {
 		Quad edge = make_quad(kQuadRing, frame, kGold, 0.8f * alpha, radius,
 			1);
@@ -1034,36 +811,6 @@ BoardScene::_AddTile(const TileVisual& tile, bigtime_t now, Atlas& atlas,
 	Quad number = image_quad(source, cx, cy, scale, alpha);
 	number.shape[2] = turn;
 	quads.push_back(number);
-}
-
-
-void
-BoardScene::_AddPixels(const char* text, BPoint center, float pixel,
-	rgb_color color, float alpha, bool shadow, std::vector<Quad>& quads)
-{
-	BPixelFont font(pixel);
-	BPoint topLeft(roundf(center.x - font.StringWidth(text) / 2),
-		roundf(center.y - font.Height() / 2));
-	int32 count = font.GetSquares(text, topLeft, NULL, 0);
-	std::vector<BRect> squares(count);
-	count = std::min(count, font.GetSquares(text, topLeft, squares.data(),
-		count));
-	if (shadow) {
-		for (int32 i = 0; i < count; i++) {
-			BRect square = squares[i].OffsetByCopy(1, 1);
-			square.right += 1;
-			square.bottom += 1;
-			quads.push_back(make_quad(kQuadFill, square, make_color(0, 0, 0),
-				0.4f * alpha));
-		}
-	}
-	for (int32 i = 0; i < count; i++) {
-		// GetSquares() gives the last pixel; a quad takes the full width.
-		BRect square = squares[i];
-		square.right += 1;
-		square.bottom += 1;
-		quads.push_back(make_quad(kQuadFill, square, color, alpha));
-	}
 }
 
 

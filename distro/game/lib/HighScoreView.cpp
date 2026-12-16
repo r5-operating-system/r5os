@@ -45,6 +45,8 @@ struct BHighScoreView::Data {
 	BString				title;
 	BString				detailLabel;
 	high_score_detail	detail;
+	high_score_detail	scoreFormat;
+	BString				scoreLabel;
 	BMessenger			target;
 
 	int32				entryIndex;
@@ -95,6 +97,7 @@ BHighScoreView::BHighScoreView(const char* name)
 		fData->list = NULL;
 		fData->detail = B_HIGH_SCORE_DETAIL_NUMBER;
 		fData->detailLabel = "";
+		fData->scoreFormat = B_HIGH_SCORE_DETAIL_NUMBER;
 		fData->entryIndex = -1;
 		fData->cursorOn = true;
 		fData->blinkRunner = NULL;
@@ -160,6 +163,18 @@ BHighScoreView::SetTarget(BMessenger target)
 {
 	if (fData != NULL)
 		fData->target = target;
+}
+
+
+void
+BHighScoreView::SetScoreFormat(high_score_detail format, const char* label)
+{
+	if (fData == NULL)
+		return;
+	fData->scoreFormat = format == B_HIGH_SCORE_DETAIL_TIME
+		? B_HIGH_SCORE_DETAIL_TIME : B_HIGH_SCORE_DETAIL_NUMBER;
+	fData->scoreLabel = label != NULL ? label : "";
+	Invalidate();
 }
 
 
@@ -279,6 +294,8 @@ BHighScoreView::Draw(BRect updateRect)
 	font.DrawString(this, head.String(), BPoint(left, y), blue);
 	BString scoreHead = upper_ascii(B_TRANSLATE_COMMENT("Score",
 		"Column head of the high score list, in capitals A to Z only"));
+	if (!fData->scoreLabel.IsEmpty())
+		scoreHead = upper_ascii(fData->scoreLabel.String());
 	if (fData->detail != B_HIGH_SCORE_DETAIL_NONE) {
 		scoreHead << "  " << upper_ascii(fData->detailLabel.String());
 	}
@@ -327,8 +344,7 @@ BHighScoreView::Draw(BRect updateRect)
 				mine ? gold : blue);
 			scoreRight -= 5 * BPixelFont::B_PIXEL_GLYPH_ADVANCE * unit;
 		}
-		BString score;
-		score << entry.score;
+		BString score = format_detail(fData->scoreFormat, entry.score);
 		font.DrawString(this, score.String(),
 			BPoint(scoreRight - font.StringWidth(score.String()), y), color);
 		y += rowHeight;

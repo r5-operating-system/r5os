@@ -24,6 +24,7 @@ R5's own programs keep their translations in `distro/catalogs/<folder>/<language
 | `apps/cpuinfo` | CPU Info | `x-vnd.R5-CPUInfo` |
 | `apps/devicemanager` | Device Manager | `x-vnd.R5-DeviceManager` |
 | `apps/doubles` | Doubles, the sliding number game | `x-vnd.R5-Doubles` |
+| `apps/sudoku` | Sudoku (Haiku's program, R5's window and code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-Sudoku` |
 | `servers/airplay/airplay_deskbar` | the AirPlay item in the Deskbar | `x-vnd.R5OS-airplay-tray` |
 | `apps/deskbar` | the Deskbar: its menu, window list and preferences (Haiku's program, R5's code; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Be-TSKB` |
 | `kits/tracker` | Tracker and its preferences, the mount menu, the network shares (`libtracker.so`; nl, de and fr only, the other languages stay Haiku's catalogs) | `x-vnd.Haiku-libtracker` |

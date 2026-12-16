@@ -190,6 +190,8 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_GRID` | 52 | A square of 3 x 3 cells (the board size in Doubles, 15 Dec 2026) |
 | `R5_GLYPH_TROPHY` | 53 | A cup with two handles on a stem and a foot (the high scores in Doubles, 15 Dec 2026) |
 | `R5_GLYPH_MORE` | 54 | Three dots in a row (more, such as About, in Doubles, 15 Dec 2026) |
+| `R5_GLYPH_PENCIL` | 55 | A pencil on the slant, point at the lower left (notes in Sudoku, 15 Dec 2026) |
+| `R5_GLYPH_LIGHT_BULB` | 56 | A light bulb with its screw base (a hint in Sudoku and Patience, 15 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 

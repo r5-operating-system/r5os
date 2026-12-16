@@ -14,10 +14,10 @@
 #include <Window.h>
 
 #include "Board.h"
+#include "ControllerInput.h"
 
 
 class BCardLayout;
-class BGameController;
 class BMessageRunner;
 class BoardView;
 class ScoreView;
@@ -25,7 +25,6 @@ class ScoreView;
 namespace BGameKit {
 	class BHighScoreList;
 	class BHighScoreView;
-	class BRumblePlayer;
 }
 
 
@@ -89,11 +88,7 @@ private:
 			BMessageRunner*		fDelayRunner;
 			BMessageRunner*		fSaveRunner;
 
-			BGameController*	fController;
-			BGameKit::BRumblePlayer* fRumble;
-			BMessageRunner*		fPollRunner;
-			uint32				fControllerButtons;
-			int32				fStickDirection;
+			ControllerInput		fController;
 			bool				fActive;
 };
 

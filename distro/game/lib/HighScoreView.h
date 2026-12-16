@@ -35,7 +35,8 @@ enum {
 		// Enter while no name is typed
 };
 
-// How the column beside the score shows high_score_entry::detail.
+// How the column beside the score shows high_score_entry::detail, and
+// (SetScoreFormat()) how the score itself is shown.
 enum high_score_detail {
 	B_HIGH_SCORE_DETAIL_NONE	= 0,
 	B_HIGH_SCORE_DETAIL_NUMBER	= 1,
@@ -62,6 +63,13 @@ public:
 									const char* label);
 
 			void				SetTarget(BMessenger target);
+
+			// Added 15 Dec 2026. How the score column shows
+			// high_score_entry::score (B_HIGH_SCORE_DETAIL_NUMBER, the
+			// default, or B_HIGH_SCORE_DETAIL_TIME), and its head, such
+			// as "TIME"; NULL keeps "SCORE".
+			void				SetScoreFormat(high_score_detail format,
+									const char* label);
 
 			// Makes the row `index` (from BHighScoreList::Add()) the new
 			// row: gold, blinking, filled in with `name`. Typing adds to
