@@ -482,6 +482,69 @@ def check_perf1_boots(commit: str) -> None:
     print("perf1 start F: Bluetooth steps, then stick done")
 
 
+# The round 1 defaults check (#5580, boot-next "r1def"): what
+# "plant-m10-stick.sh r1def" plants as start D, and what boot-next writes
+# after each start. check judges R3 as M10 boot 3.
+R1DEF_D = b"gpu_debug true\nr5_r1def_boot D\n"
+R1DEF_BOOTS = {
+    "O": ["gpu_debug true", "gpu_retire_priority false", "gfx9_lean_submit false",
+          "r5_r1def_boot O"],
+    "R3": ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "r5_r1def_boot R3"],
+    "done": None,
+}
+R1DEF_CHECK = {"R3": "m10 3", "done": "m10 1"}
+
+
+def check_r1def_boots(commit: str) -> None:
+    """The r1def order from the planted start D: O, R3, done, in WSL. Each
+    start prints PASS or FAIL lines; the fake syslog here has none of the
+    driver's lines, so D and O must FAIL, which shows they judge."""
+    stage = ROOT / "generated" / "_pre-stick-r1def"
+    stage.mkdir(parents=True, exist_ok=True)
+    for name in ("boot-next", "check"):
+        data = blob(commit, f"distro/graphics/boot/{name}").replace(b"\r\n", b"\n")
+        (stage / name).write_bytes(data)
+    script = ["#!/bin/sh", "set -u", "T=/tmp/r5-pre-stick-r1def", "rm -rf $T",
+              "mkdir -p $T/home $T/us/kernel/drivers $T/ss $T/cache",
+              "echo x > $T/syslog",
+              "export R5_HOME=$T/home R5_USER_SETTINGS=$T/us R5_SYSTEM_SETTINGS=$T/ss",
+              "export R5_SYSLOG=$T/syslog R5_CACHE=$T/cache CHECK_WAIT=0 CHECK_LIVE=0",
+              "export BOOT_NEXT_YES=0", 'D="$(dirname "$0")"',
+              "printf 'gpu_debug true\\nr5_r1def_boot D\\n' > $T/us/kernel/drivers/radeon_hd"]
+    for i in range(3):
+        script.append(f'sh "$D/boot-next" > $T/out{i} 2>&1')
+        script.append(f'echo "== step {i} next $(cat $T/home/r1def/next)"')
+        script.append("cat $T/us/kernel/drivers/radeon_hd 2>/dev/null || echo '(none)'")
+        script.append(f'echo "verdicts $(grep -c "^FAIL" $T/out{i}) $(grep -c "^PASS [A-Z]" $T/out{i})"')
+        script.append('echo "check $(sh "$D/check" which 2>/dev/null | tail -n 1 | cut -d" " -f1-2)"')
+    (stage / "run.sh").write_text("\n".join(script) + "\n", encoding="utf-8", newline="\n")
+    path = wsl(f"wslpath -u '{stage / 'run.sh'}'").strip()
+    out = wsl(f"sh '{path}'")
+    blocks = out.split("== step ")[1:]
+    if len(blocks) != 3:
+        die(f"r1def boot-next sandbox: {out}")
+    for i, block in enumerate(blocks):
+        lines = [line for line in block.strip().splitlines() if line]
+        boot = lines[0].split("next ", 1)[1]
+        got = [line for line in lines[1:]
+               if not line.startswith(("check ", "verdicts "))]
+        seen = [line[6:] for line in lines if line.startswith("check ")]
+        fails = [line for line in lines if line.startswith("verdicts ")]
+        want = R1DEF_BOOTS.get(boot, "unknown")
+        if want is None:
+            if got != ["(none)"]:
+                die(f"r1def: after start R3 a settings file stays: {got}")
+        elif got != want:
+            die(f"r1def start {boot}: boot-next wrote {got}, want {want}")
+        if boot in R1DEF_CHECK and seen != [R1DEF_CHECK[boot]]:
+            die(f"r1def start {boot}: check says {seen}, want {R1DEF_CHECK[boot]}")
+        # D and O (steps 0 and 1) judge an empty syslog: every check FAILs.
+        if i < 2 and (not fails or fails[0].split()[1] == "0"
+                      or fails[0].split()[2] != "0"):
+            die(f"r1def step {i}: no FAIL on an empty syslog: {fails}")
+        print(f"r1def start {boot} settings ok")
+
+
 def check_r3_boots(commit: str) -> None:
     """Round 3 from the planted file: boot-next saves twice (5625U, then a
     second computer), keeps the file as it is and restarts nothing."""
@@ -869,10 +932,13 @@ def check_image(commit: str, iso: str) -> None:
     # A perf1 stick (plant-m10-stick.sh perf1) plants boot A instead.
     if settings == sha256(PERF1_A):
         print(f"home radeon_hd {settings} (perf1 boot A)")
+    elif settings == sha256(R1DEF_D):
+        print(f"home radeon_hd {settings} (r1def start D)")
     elif settings != wanted:
         die(
-            f"boot 1 settings are not {commit} or perf1 boot A: "
-            f"image {settings} branch {wanted} perf1 {sha256(PERF1_A)}")
+            f"boot 1 settings are not {commit}, perf1 boot A or r1def start D: "
+            f"image {settings} branch {wanted} perf1 {sha256(PERF1_A)} "
+            f"r1def {sha256(R1DEF_D)}")
     else:
         print(f"home radeon_hd {settings}")
     kernel = Path(wsl(f"wslpath -w '{out}/home/kernel'").strip()).read_text(
@@ -923,6 +989,7 @@ def main() -> int:
     check_m13f_boots(commit)
     check_r3_boots(commit)
     check_perf1_boots(commit)
+    check_r1def_boots(commit)
     if sys.argv[1] == "--paper":
         # M11: the lines and the settings per boot, before an image exists.
         print(f"pre-stick paper ok {commit}")

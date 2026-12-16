@@ -14,6 +14,9 @@
 # "plant-m10-stick.sh perf1" plants boot A of the GPU performance round 1
 # stick instead (docs/design/GPU-ROUND1-STICK1.md): gpu_debug true and the
 # marker r5_perf1_boot A, so a plain boot-next goes on with boot B.
+# "plant-m10-stick.sh r1def" plants start D of the round 1 defaults check
+# (#5580, boot-next "r1def"): gpu_debug true and the marker
+# r5_r1def_boot D, so a plain boot-next judges D and goes on with O.
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
@@ -26,9 +29,10 @@ GIT="/mnt/c/Program Files/Git/bin/git.exe"
 WINROOT=$(wslpath -w "$ROOT")
 case ${1:-} in
 perf1) printf 'gpu_debug true\nr5_perf1_boot A\n' > "$STAGE/radeon_hd" ;;
+r1def) printf 'gpu_debug true\nr5_r1def_boot D\n' > "$STAGE/radeon_hd" ;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
-	echo "plant-m10-stick: unknown stick '$1' (none or perf1)" >&2
+	echo "plant-m10-stick: unknown stick '$1' (none, perf1 or r1def)" >&2
 	exit 1
 	;;
 esac
