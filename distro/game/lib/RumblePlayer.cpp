@@ -48,6 +48,7 @@ struct BRumblePlayer::Data {
 		quit(false),
 		playing(false)
 	{
+		memset(steps, 0, sizeof(steps));
 	}
 };
 
