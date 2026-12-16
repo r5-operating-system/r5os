@@ -765,6 +765,7 @@ Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 		draw->shape = share->shape;
 		draw->left = share->left;
 		draw->top = share->top;
+		draw->premultiplied = share->premultiplied;
 		if (!draws.AddItem(draw))
 			delete draw;
 	}
@@ -837,6 +838,7 @@ Compositor::ShareImages(Window* window, int32 viewToken, team_id team,
 	share->current = -1;
 	share->pending = -1;
 	share->fifo = false;
+	share->premultiplied = false;
 	share->queuedCount = 0;
 	share->ended = false;
 	share->broken = false;
@@ -1029,6 +1031,25 @@ Compositor::ShareFifo(team_id team, int32 viewToken, int32 shareId)
 	if (status != B_OK)
 		return status;
 	share->fifo = true;
+	return B_OK;
+}
+
+
+/*!	#5613: AS_R5_SHARE_ALPHA. The images of this share are premultiplied
+	(VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR): from now on the compose
+	draws them over the window's own pixels and glass below (kEffectOver)
+	instead of copying them. Set once, before the first present; it cannot
+	be turned off. A share without it stays opaque, as before.
+*/
+status_t
+Compositor::ShareAlpha(team_id team, int32 viewToken, int32 shareId)
+{
+	BAutolock _(fShareLock);
+	Share* share = _ShareFind(team, viewToken, shareId);
+	status_t status = _ShareCheck(share, 0);
+	if (status != B_OK)
+		return status;
+	share->premultiplied = true;
 	return B_OK;
 }
 

@@ -232,14 +232,15 @@ DoublesWindow::Show()
 {
 	BWindow::Show();
 	if (Lock()) {
-		// Every view but the board lets the window's glass show through.
-		// Each keeps the panel colour as its view colour, so it is erased
-		// (at alpha 0) before it draws again. The buttons are named by
-		// pointer: FindView("high scores") found the high score view, not
-		// the trophy button, which then stayed an opaque square.
+		// Every view lets the window's glass show through, the board too
+		// (#5613: its corners and what it does not cover). Each keeps the
+		// panel colour as its view colour, so it is erased (at alpha 0)
+		// before it draws again. The buttons are named by pointer:
+		// FindView("high scores") found the high score view, not the
+		// trophy button, which then stayed an opaque square.
 		BView* glass[] = { fCards->Owner(), fHighScoreView, fScoreView,
 			fGlyphButtons[0], fGlyphButtons[1], fGlyphButtons[2],
-			fGlyphButtons[3], fGlyphButtons[4] };
+			fGlyphButtons[3], fGlyphButtons[4], fBoardView };
 		for (size_t i = 0; i < sizeof(glass) / sizeof(glass[0]); i++)
 			BAppearanceKit::set_view_glass(glass[i], true);
 		fBoardView->StartRendering();

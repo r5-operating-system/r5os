@@ -19,6 +19,7 @@
 #include <math.h>
 #include <new>
 #include <stdio.h>
+#include <string.h>
 
 #include "VulkanRenderer.h"
 
@@ -178,9 +179,12 @@ GlassBoardView::_UpdateColors()
 	fPanel = panel;
 	SceneColorsChanged(panel.IsDark(), panel);
 	fSceneLock.Unlock();
-	// With Vulkan the surface covers the view; app_server must not paint
-	// over it. The fallback paints everything itself as well.
-	SetViewColor(B_TRANSPARENT_COLOR);
+	// #5613: the panel colour as the view colour, so the board is a glass
+	// view like the rest of the window (the window makes it one): app_server
+	// erases it at alpha 0, and what the board does not cover shows the
+	// window's glass. A see-through swapchain lies over it; the fallback
+	// draws over it with alpha.
+	SetViewColor(panel);
 	SetLowColor(panel);
 	WakeScene();
 }
@@ -291,18 +295,14 @@ void
 GlassBoardView::Draw(BRect updateRect)
 {
 	if (!fSoftware) {
-		// Vulkan draws, or is starting: only the panel colour until it
-		// shows its first frame. The atlas belongs to the render thread.
-		if (!fVulkan) {
-			SetHighColor(ui_color(B_PANEL_BACKGROUND_COLOR));
-			FillRect(updateRect);
-		}
+		// Vulkan draws, or is starting: app_server's erase (the window's
+		// glass) until it shows its first frame. The atlas belongs to the
+		// render thread.
 		return;
 	}
 
 	fSceneLock.Lock();
 	SceneState state = BuildScene(system_time(), fAtlas, fSoftwareQuads);
-	rgb_color clear = fPanel;
 	fSceneLock.Unlock();
 
 	// Into a bitmap first, so a frame never flickers. The bitmap is kept
@@ -323,19 +323,22 @@ GlassBoardView::Draw(BRect updateRect)
 			fBuffer = NULL;
 		}
 	}
+	// #5613: a transparent frame, drawn with alpha, then onto the view's
+	// erase (the window's glass), as Patience's table does: the board's
+	// corners and what it does not cover show the glass.
+	PushState();
+	SetDrawingMode(B_OP_ALPHA);
+	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 	if (fBuffer != NULL && fBuffer->Lock()) {
+		memset(fBuffer->Bits(), 0, fBuffer->BitsLength());
 		BView* view = fBuffer->ChildAt(0);
-		view->SetHighColor(clear);
-		view->FillRect(bounds);
 		_DrawSoftware(view, fSoftwareQuads);
 		view->Sync();
 		fBuffer->Unlock();
 		DrawBitmap(fBuffer, B_ORIGIN);
-	} else {
-		SetHighColor(clear);
-		FillRect(bounds);
+	} else
 		_DrawSoftware(this, fSoftwareQuads);
-	}
+	PopState();
 	_ScheduleFrame(state);
 }
 

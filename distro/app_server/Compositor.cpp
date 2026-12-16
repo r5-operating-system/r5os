@@ -3581,6 +3581,11 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				if (draw->window == NULL
 					|| draw->window != layer->entry->window)
 					continue;
+				// #5613: a see-through view goes over the window's own
+				// corner, so that corner is composed first (without glass
+				// the view's clear pixels showed the desktop)
+				if (draw->premultiplied)
+					continue;
 				BRegion shareArea(draw->shape);
 				BRegion shareImage(BRect((float)draw->left, (float)draw->top,
 					(float)draw->left + draw->width - 1,
@@ -3646,7 +3651,14 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				shareCorners.IntersectWith(&layer->round.area);
 				view.Exclude(&shareCorners);
 			}
-			if (view.CountRects() > 0) {
+			if (view.CountRects() > 0 && draw->premultiplied) {
+				// #5613: a see-through view (AS_R5_SHARE_ALPHA) over the
+				// window's pixels and glass composed below
+				_RecordShareOver(draw, view, (uint64)frameInfo.buffer,
+					rect.frameStride);
+				vk->vkCmdBindPipeline(vk->commands,
+					VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
+			} else if (view.CountRects() > 0) {
 				push_compose_buffers(vk, draw->buffer, frameInfo.buffer);
 				rect.fill = 0;
 				rect.sourceStride = draw->pitch / 4;
