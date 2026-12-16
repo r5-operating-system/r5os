@@ -497,10 +497,11 @@ P6_PLANT = {"hp": ["gpu_debug true", "gpu_p6_boot 1"],
             "x1": P6_X1 + ["gpu_lock_split false", "gpu_sync_wake_exact false",
                            "gpu_p6_boot x1a"]}
 P6_STARTS = {
-    "hp": [P6_ON + ["gpu_page_flip true", "gpu_multi_scanout false", "gpu_p6_boot 2"],
+    "hp": [P6_ON + ["gpu_page_flip true", "gpu_multi_scanout false",
+                    "hardware_cursor true", "gpu_p6_boot 2"],
            P6_ON + ["gpu_page_flip false", "gpu_multi_scanout true",
                     "gpu_retire_priority false", "gfx9_lean_submit false",
-                    "gpu_p6_boot 3"],
+                    "hardware_cursor true", "gpu_p6_boot 3"],
            ["gpu_debug true", "gpu_selftest true", "gpu_hang_test 2", "gpu_p6_boot r3"],
            None],
     "x1": [P6_X1 + ["gpu_lock_split true", "gpu_sync_wake_exact true",

@@ -19,7 +19,8 @@
 # the numbers of m13-measure (frame interval, compose and draw medians per
 # motion) and the checks of this start: which switches app_server read,
 # that their counters moved, #5580's defaults on the HP, and the touch
-# devices of #5594 with the owner's answers (touch.txt). Files: ~/p6/<start>/ (settings, scenario.txt, syslog.txt,
+# devices of #5594 with the owner's answers (touch.txt), and on HP 2 and 3
+# the hardware pointer of #5611 (pointer.txt). Files: ~/p6/<start>/ (settings, scenario.txt, syslog.txt,
 # numbers.txt, checks.txt, and for the X1 the program outputs).
 # scripts/read-stick-logs.py copies ~/p6.
 #
@@ -347,6 +348,45 @@ checks() {
 			[ "$ans" = y ] && ok "owner: $what moved" \
 				|| bad "owner: $what did not move"
 		done < "$dir/touch.txt"
+	fi
+	# #5611: the hardware pointer (hardware_cursor true on HP 2 and 3).
+	# Start 2, one screen: the pointer's buffers are made, no screen
+	# refuses it, and the page flip no longer stops for a software cursor
+	# (its other checks are above). Start 3, two screens: the further
+	# screen is placed, and the owner saw the pointer and a drag on both.
+	if grep -aq '^hardware_cursor true' "$dir/settings" 2> /dev/null; then
+		has 'display core: cursor: hardware pointer, buffers at' \
+			&& ok "cursor: hardware pointer, buffers made" \
+			|| bad "no 'cursor: hardware pointer, buffers at' line"
+		if has 'cursor: a screen refused the hardware pointer'; then
+			bad "cursor: a screen refused the hardware pointer"
+		fi
+		if [ "$boot" = 2 ] && has 'page flip off: software cursor'; then
+			bad "page flip off: software cursor (with the hardware pointer)"
+		fi
+		if [ "$boot" = 3 ]; then
+			n=$(sed -n 's/.*cursor: main screen at [-0-9]*,[-0-9]*, \([0-9][0-9]*\) further screens placed.*/\1/p' \
+				"$log" | tail -n 1)
+			if [ -z "$n" ]; then
+				bad "no 'cursor: main screen at ... further screens placed' line"
+			elif [ "$n" -ge 1 ]; then
+				ok "cursor: $n further screen(s) placed"
+			else
+				bad "cursor: no further screen placed (second screen plugged in?)"
+			fi
+		fi
+		if [ -f "$dir/pointer.txt" ]; then
+			while read -r what ans; do
+				case $what in
+				both) [ "$ans" = y ] && ok "owner: pointer on both screens" \
+					|| bad "owner: pointer not on both screens" ;;
+				drag) [ "$ans" = y ] && ok "owner: the drag picture followed" \
+					|| bad "owner: the drag picture did not follow" ;;
+				esac
+			done < "$dir/pointer.txt"
+		elif [ "$boot" = 3 ]; then
+			bad "no pointer.txt (the owner's answers about the pointer)"
+		fi
 	fi
 	n=$(grep -aci 'gpu hang\|gpu reset\|ring timeout' "$log")
 	[ "$n" -eq 0 ] && ok "no GPU hang or reset" \

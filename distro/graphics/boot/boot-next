@@ -175,11 +175,16 @@ fi
 #   Every start first asks about the touchpad (and on the HP the
 #   touchscreen) of #5594: cold starts HP 1 and x1a, restarts HP 2, HP 3
 #   and x1b (r3 asks nothing).
-#   HP 2   gpu_debug and every P6 switch, with the page flip (#5573, A2).
+#   HP 2   gpu_debug and every P6 switch, with the page flip (#5573, A2)
+#          and the hardware pointer (#5611, hardware_cursor; stick 2 had
+#          the flip stop on its first frame for the software cursor). The
+#          owner moves the pointer for about 20 s before the load.
 #   HP 3   as 2, with a scanout per screen (#5573, A3) instead of the page
 #          flip, and #5580's O: gpu_retire_priority false and
 #          gfx9_lean_submit false (A3 uses neither); boot-next asks for the
-#          second screen first.
+#          second screen first. The hardware pointer on both screens
+#          (#5611): two questions to the owner before the load. r3 has no
+#          hardware_cursor, so the switch goes again.
 #   HP r3  #5580's R3, M10 boot 3: gpu_selftest and gpu_hang_test 2, ~/m10/next
 #          3; boot-next runs only check. Then the file goes and boot-next
 #          powers off. HP 1 also checks #5580's defaults (D).
@@ -264,6 +269,24 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 				read ans
 				echo "touchscreen $ans" >> "$home/p6/$cur/touch.txt"
 			fi
+			# #5611: the hardware pointer, on one screen (start 2) and
+			# on two (start 3)
+			if [ "$p6machine" = hp ] && [ "$cur" = 2 ]; then
+				echo "boot-next: move the pointer around the screen for about"
+				echo "  20 s (touchpad or mouse), then press Enter."
+				read ans
+				echo "pointer moved" > "$home/p6/$cur/pointer.txt"
+			elif [ "$p6machine" = hp ] && [ "$cur" = 3 ]; then
+				echo "boot-next: move the pointer onto the second screen and back."
+				printf 'Is the pointer visible on both screens? (y/n) '
+				read ans
+				echo "both $ans" > "$home/p6/$cur/pointer.txt"
+				echo "boot-next: in a Tracker window, drag a file icon onto the"
+				echo "  second screen (keep the button down), then drop it back."
+				printf 'Did the dragged picture follow the pointer across? (y/n) '
+				read ans
+				echo "drag $ans" >> "$home/p6/$cur/pointer.txt"
+			fi
 			if [ "$p6machine" = x1 ]; then
 				# the self-test, then Intel boot 8's checks (check)
 				echo "boot-next: start $cur: check waits for the self-test"
@@ -332,12 +355,14 @@ gpu_p6_boot 1" ;;
 	2) lines="$p6on
 gpu_page_flip true
 gpu_multi_scanout false
+hardware_cursor true
 gpu_p6_boot 2" ;;
 	3) lines="$p6on
 gpu_page_flip false
 gpu_multi_scanout true
 gpu_retire_priority false
 gfx9_lean_submit false
+hardware_cursor true
 gpu_p6_boot 3" ;;
 	r3) lines="gpu_debug true
 gpu_selftest true
@@ -391,9 +416,10 @@ gpu_p6_boot x1b" ;;
 	echo "$next" > "$home/p6/next"
 	case $next in
 	1) echo "boot-next: next is p6 start 1 (cold start, every switch at its default)" ;;
-	2) echo "boot-next: next is p6 start 2 (every P6 switch, page flip)" ;;
+	2) echo "boot-next: next is p6 start 2 (every P6 switch, page flip,"
+		echo "  hardware pointer)" ;;
 	3) echo "boot-next: next is p6 start 3 (every P6 switch, a scanout per screen,"
-		echo "  retire priority and lean submit off)"
+		echo "  retire priority and lean submit off, hardware pointer)"
 		echo "boot-next: plug in the second screen now" ;;
 	r3) echo "boot-next: next is p6 start r3 (two GPU hangs: the GPU goes off until"
 		echo "  reboot, the desktop stays; then the HP powers off)" ;;
