@@ -267,8 +267,8 @@ event_complete(void* cookie, status_t status, void* data, size_t actual_len)
 				bdev->stat.errorRX++;
 			}
 		}
-	// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetEnd
 
 resubmit:
 
