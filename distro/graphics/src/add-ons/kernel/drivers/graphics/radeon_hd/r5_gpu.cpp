@@ -1753,20 +1753,18 @@ amd_vram_bytes(void* info, uint64* bytes)
 
 
 /* GPU performance round 1, K13: MC_VM_FB_OFFSET is set by the firmware
- * and not written by this driver, so it is read once instead of once per
- * mapped page. */
-static uint32 sFbOffset = 0;
-
-
+ * and not written by this driver, so it is read once per device instead of
+ * once per mapped page. */
 static int
 amd_vram_phys(void* info, uint64 byteOffset, uint64* phys)
 {
-	if (phys == NULL)
+	radeon_info* device = (radeon_info*)info;
+	if (phys == NULL || device == NULL)
 		return B_BAD_VALUE;
-	uint32 fb = sFbOffset;
+	uint32 fb = device->r5FbOffset;
 	if (fb == 0) {
-		fb = gpu_mmio((radeon_info*)info, kGcSegment, 0x096b) & 0x00ffffffu;
-		sFbOffset = fb;
+		fb = gpu_mmio(device, kGcSegment, 0x096b) & 0x00ffffffu;
+		device->r5FbOffset = fb;
 	}
 	*phys = ((uint64)fb << 24) + byteOffset;
 	return B_OK;

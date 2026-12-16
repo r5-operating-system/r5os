@@ -82,6 +82,9 @@ struct radeon_info {
 	uint8			aperturePlus;
 	/* R5 support level of the table row (r5_gpu_checks.h). */
 	uint8			r5Level;
+	/* MC_VM_FB_OFFSET of this device, read on first use (GPU performance
+	 * round 1, K13); 0 until then. */
+	uint32			r5FbOffset;
 // SPDX-SnippetEnd
 };
 
