@@ -9,6 +9,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-16 - Graphics: the mouse pointer drawn by the AMD display hardware, behind a test switch (#5609)
+
+- **Problem:** on AMD, app_server always drew the pointer in software. radeon_hd had no cursor hooks; only intel_extreme has them. So the compositor took the exclusive screen lock on every frame, and the page flip of #5573 (GPU performance round 1, A2) stopped on its first frame. Stick 2, start 2 (`boot-5625u-69/p6/2/syslog.txt` lines 2107-2108 and 2896-2897): `page flip on: 1920x1080 ...`, then at once `page flip off: software cursor`. The compositor's comment said the 5625U had a hardware cursor; it did not. The page flip was designed for a hardware cursor without checking that radeon_hd has one; that was the mistake. The owner chose a hardware cursor in radeon_hd (16 Dec 2026).
+- **Reference:** Linux 7.2.11. `amdgpu_dm_plane_get_cursor_position()`, `amdgpu_dm_plane_handle_cursor_update()`, `dm_check_cursor_fb()`, `dc_stream_program_cursor_attributes()`/`_position()`, `hubp2_cursor_set_attributes()`, `dcn10_set_cursor_position()`. The whole comparison is in #5609 (11 differences); all are fixed here.
+- **What changed:**
+  - `libr5display`: `r5_display_cursor()` and `r5_display_cursor_max()`, plus the engine calls `cursor` and `cursor_max` at the end of `struct r5_display_engine`.
+  - The AMD engine sets them as amdgpu_dm does: premultiplied ARGB8888, pitch 64, 128 or 256 and equal to the width, at most 256, the overhang left of or above the screen in the hot spot, `translate_by_source`, and no degamma (`gamma_corr` 0 on DCN 2.1).
+  - radeon_hd (`r5_display_core.cpp`): with `hardware_cursor true` it exports `B_SET_CURSOR_BITMAP`, `B_SET_CURSOR_SHAPE`, `B_MOVE_CURSOR`, `B_SHOW_CURSOR` and the new private `R5_DISPLAY_CURSOR_PLACES` (`r5_display_outputs.h`, `0x52356f08`).
+  - Three 256 by 256 VRAM buffers take turns. A buffer is written again only a frame after the display left it, as Linux lets an old cursor buffer go only after the flip. app_server's pixels are already premultiplied and go to the display unchanged. The pointer is set on the main screen, on every placed screen, and on a screen that mirrors the boot frame buffer at the main screen's place. It is set again after every commit. DC calls hold the outputs' lock, but a move or a show never waits for it: the newest place is set by whoever lets go of the lock next, so a hot-plug commit cannot freeze the pointer.
+  - app_server (`AccelerantHWInterface`): with several screens the hardware cursor stays when the accelerant took every screen's place (`R5HeadIndex()` names the output of a further screen). When the back buffer cannot be allocated and app_server falls back to one screen, the accelerant is told so. During a drag a bitmap hardware cursor gets the cursor with the drag picture, always as `B_RGBA32`, since the combined image has alpha even when the drag bitmap is `B_RGB32`. If the picture is too large, the software cursor takes over. intel_extreme has only the BeOS shape hook and is not touched.
+  - The compositor's comment is corrected.
+- **Limits:** off by default until the stick passes. No Linux mmiotrace of a cursor update was taken; the register writes are Display Core's own. A further screen without an accelerant output keeps the software cursor everywhere. A new cursor image (not a move) still waits for the lock during a hot-plug commit.
+- **Mistakes and fixes (review of `d0149209e5`):**
+  - The combined drag image went up in the drag bitmap's colour space; with `B_RGB32` the cleared area became an opaque black box.
+  - A move waited for the outputs' lock, so a hot-plug commit froze the pointer.
+  - Two image changes within one frame could write the buffer the display still read.
+  - The fallback to one screen kept the old places.
+  - The shape hook refused AND 1 XOR 1, which is a transparent BeOS pixel.
+  - The accelerant premultiplied pixels that app_server had already premultiplied (CursorManager, `_AdoptDragBitmap()`), which would have darkened the cursor's edges and shadow. Found while checking the first point.
+  - The CHANGELOG said the drag fix also reached intel_extreme; it has no bitmap hook, and its path is now left exactly as it was.
+  - The stick check was a `boot-next cursor` mode of its own. It goes as two plain steps to the owner of the boot-next sequence (#5570) instead.
+- **Tested:** compile only, with the Haiku cross compiler: `r5_display_core.cpp`, `r5_amd_display.c`, `r5_display.c`, `AccelerantHWInterface.cpp`, `R5OutputHWInterface.cpp` and `Compositor.cpp`, no warnings. `check-pr-policy.py`. Not built into an image, not run in QEMU, not booted.
 ## 2026-12-16 - Games: Sudoku's number bar is no longer cut off at its ends
 
 - **Problem:** the owner saw the first and last tile of Sudoku's number bar cut off on the left and right (QEMU screenshot of #5604 shows it too). The board fills the view's width (`HeightForWidth()`), and the bar was exactly as wide as the board, so the tiles' shadow (blur 2), round corners and the picked digit's ring (1 px out, 2 wide) fell outside the view.
