@@ -366,11 +366,17 @@ enum {
 	// GPU perf round 1, A7 (gpu_shadow_analytic): the shadow of up to
 	// four rectangles computed in the shader (shape[0..3], screen
 	// coordinates, auxStride of them; offset: the box width 2r + 1)
-	kEffectShadowAnalytic = 7
+	kEffectShadowAnalytic = 7,
+	// #5613: a see-through shared view (AS_R5_SHARE_ALPHA), premultiplied,
+	// over what is composed below
+	kEffectOver = 8
 };
 
 static const uint32 kEffectFixedGlass = 0x100;
 static const uint32 kEffectDarkGlass = 0x200;
+// #5613: in a corner (kEffectCorner), the shared view's pixel is
+// premultiplied and lies over what is below before the coverage
+static const uint32 kEffectPremultiplied = 0x400;
 
 
 struct compose_rect {
@@ -741,6 +747,10 @@ struct Compositor::Share {
 	// while an image was pending, oldest first. Each becomes pending in
 	// turn, one per compose frame; app_server holds them.
 	bool				fifo;
+	// #5613: AS_R5_SHARE_ALPHA (R5ServerProtocol.h). The images are
+	// premultiplied and drawn over the window's pixels and glass below
+	// (kEffectOver) instead of copied over them.
+	bool				premultiplied;
 	int32				queued[kMaxShareImages];
 	uint32				queuedCount;
 	// No more semaphores released, no more presents taken; freed by the
@@ -790,6 +800,8 @@ struct Compositor::ShareDraw {
 	BRegion				shape;
 	int32				left;
 	int32				top;
+	// #5613: Share::premultiplied when the frame was made
+	bool				premultiplied;
 };
 
 

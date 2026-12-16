@@ -1493,6 +1493,8 @@ Compositor::_RecordShareCorners(const Layer* layer, const ShareDraw* draw,
 	effect_rect effect;
 	memset(&effect, 0, sizeof(effect));
 	effect.mode = kEffectCorner;
+	// #5613: a see-through shared view lies over what is below
+	effect.amount = draw->premultiplied ? kEffectPremultiplied : 0;
 	effect.targetStride = frameStride;
 	effect.sourceStride = draw->pitch / 4;
 	effect.sourceWidth = draw->width;
@@ -1518,6 +1520,42 @@ Compositor::_RecordShareCorners(const Layer* layer, const ShareDraw* draw,
 			effect.sourceY = r.top - draw->top;
 			dispatch_effect(vk, effect);
 		}
+	}
+}
+
+
+/*!	#5613: \a part of a see-through shared view (AS_R5_SHARE_ALPHA), whose
+	words are premultiplied (VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR),
+	over what is composed below it: the window's own pixels under the view,
+	and their glass where the view is a glass view (mode 8 of effects.comp,
+	below * (1 - alpha) + pixel). An opaque share is copied as before.
+*/
+void
+Compositor::_RecordShareOver(const ShareDraw* draw, const BRegion& part,
+	uint64 frame, uint32 frameStride)
+{
+	CompositorVulkan* vk = fVulkan;
+	if (part.CountRects() == 0)
+		return;
+	vk->vkCmdBindPipeline(vk->commands, VK_PIPELINE_BIND_POINT_COMPUTE,
+		vk->effectsPipeline);
+	push_effect_buffers(vk, draw->buffer, (VkBuffer)frame, (VkBuffer)frame);
+	effect_rect effect;
+	memset(&effect, 0, sizeof(effect));
+	effect.mode = kEffectOver;
+	effect.targetStride = frameStride;
+	effect.sourceStride = draw->pitch / 4;
+	effect.sourceWidth = draw->width;
+	effect.sourceHeight = draw->height;
+	for (int32 i = 0; i < part.CountRects(); i++) {
+		clipping_rect r = part.RectAtInt(i);
+		effect.width = r.right - r.left + 1;
+		effect.height = r.bottom - r.top + 1;
+		effect.targetX = r.left;
+		effect.targetY = r.top;
+		effect.sourceX = r.left - draw->left;
+		effect.sourceY = r.top - draw->top;
+		dispatch_effect(vk, effect);
 	}
 }
 
