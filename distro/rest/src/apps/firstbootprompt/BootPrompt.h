@@ -60,16 +60,22 @@ private:
 			bool				_InstalledWithoutLocale();
 			void				_StartPill(bool welcome = true);
 			void				_QuitPill();
+			team_id				_InstallerTeam(bool* jobKnown = NULL);
+			bool				_InstallerJobHolds(team_id team, bool* known);
+			bool				_InstallerChecks(team_id team);
 			bool				_WaitForOldInstaller();
 			void				_StopWaitingForOldInstaller();
 
 			BWindow*			fBackdrop;
 			BootPromptWindow*	fWindow;
 			BMessageRunner*		fHandOver;
+			team_id				fClosedInstaller;
 			team_id				fOldInstaller;
 			bigtime_t			fOldInstallerSince;
-			bool				fOldInstallerKilled;
-			bool				fOldInstallerGone;
+			bigtime_t			fOldInstallerQuietSince;
+			bigtime_t			fOldInstallerKilledAt;
+			bigtime_t			fOldInstallerGoneSince;
+			bool				fOldInstallerChecking;
 			BMessageRunner*		fOldInstallerTick;
 // SPDX-SnippetEnd
 };

@@ -1469,7 +1469,7 @@ InstallWindow::_CheckSystems()
 		return;
 	}
 	atomic_set(&fStopChecks, 0);
-	fCheckThread = spawn_thread(&_CheckSystemsThread, "r5 system check",
+	fCheckThread = spawn_thread(&_CheckSystemsThread, R5_INSTALLER_CHECK_THREAD,
 		B_LOW_PRIORITY, job);
 	if (fCheckThread < 0 || resume_thread(fCheckThread) != B_OK) {
 		install_log("SystemCheck: could not start: %s",

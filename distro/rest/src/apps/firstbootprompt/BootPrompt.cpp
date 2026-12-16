@@ -59,12 +59,21 @@ static const bigtime_t kHandOverTimeout = 10000000;
 // How long Try R5 waits for the pill to quit before the sign in starts.
 static const int32 kPillQuitTries = 30;
 // The installer that was closed (Cancel) brought the welcome screen back
-// before its team ended. "Install R5" waits for that team this long, then
-// ends it: it has no window and writes nothing any more.
+// before its team ended. "Install R5" waits for that team, and ends it once
+// it has been this long without its disk check thread: it has no window
+// and writes nothing any more.
 static const bigtime_t kOldInstallerWait = 3000000;
-// How long it may take to end after that, before the welcome screen gives
-// up and can be used again.
+// The disk check thread may have another system's partition mounted; it is
+// never ended while that thread runs. After this long the welcome screen
+// stops waiting and can be used again; a later "Install R5" waits anew.
+static const bigtime_t kOldInstallerCheckWait = 60000000;
+// How long it may take to end after kill_team(), before the welcome screen
+// gives up and can be used again.
 static const bigtime_t kOldInstallerKillWait = 3000000;
+// After the team ended: how long launch_daemon may still hold the job for
+// it (Job::TeamDeleted()), and how long when launch_daemon does not answer.
+static const bigtime_t kOldInstallerJobWait = 3000000;
+static const bigtime_t kOldInstallerJobUnknownWait = 500000;
 static const bigtime_t kOldInstallerTick = 250000;
 // SPDX-SnippetEnd
 
@@ -97,10 +106,13 @@ BootPromptApp::BootPromptApp()
 	fBackdrop(NULL),
 	fWindow(NULL),
 	fHandOver(NULL),
+	fClosedInstaller(-1),
 	fOldInstaller(-1),
 	fOldInstallerSince(0),
-	fOldInstallerKilled(false),
-	fOldInstallerGone(false),
+	fOldInstallerQuietSince(0),
+	fOldInstallerKilledAt(0),
+	fOldInstallerGoneSince(0),
+	fOldInstallerChecking(false),
 	fOldInstallerTick(NULL)
 // SPDX-SnippetEnd
 {
@@ -216,34 +228,67 @@ BootPromptApp::MessageReceived(BMessage* message)
 		{
 			if (fOldInstaller < 0)
 				break;
+			bigtime_t now = system_time();
 			team_info info;
 			if (get_team_info(fOldInstaller, &info) != B_OK) {
-				// One more tick after it ended, so launch_daemon has
-				// heard that its job's team is gone before the target
-				// starts it again.
-				if (!fOldInstallerGone) {
-					fOldInstallerGone = true;
+				// Ended. launch_daemon frees the job only when it hears
+				// that (Job::TeamDeleted()); until then the target would
+				// start nothing, so ask it.
+				if (fOldInstallerGoneSince == 0)
+					fOldInstallerGoneSince = now;
+				bigtime_t gone = now - fOldInstallerGoneSince;
+				bool known;
+				bool held = _InstallerJobHolds(fOldInstaller, &known);
+				if (known ? held && gone < kOldInstallerJobWait
+						: gone < kOldInstallerJobUnknownWait) {
 					break;
 				}
 				syslog(LOG_INFO, "FirstBootPrompt: the installer that was "
 					"closed (team %" B_PRId32 ") has ended, starting a new "
 					"one\n", fOldInstaller);
+				fClosedInstaller = -1;
 				_StopWaitingForOldInstaller();
 				PostMessage(MSG_RUN_INSTALLER);
 				break;
 			}
-			bigtime_t waited = system_time() - fOldInstallerSince;
-			if (!fOldInstallerKilled && waited >= kOldInstallerWait) {
+			if (fOldInstallerKilledAt == 0 && _InstallerChecks(fOldInstaller)) {
+				// Still checking the disks: it may have another system's
+				// partition mounted read-only, and ending it now would
+				// leave that mounted (a disk that then cannot be shrunk or
+				// erased). It unmounts and ends by itself.
+				fOldInstallerQuietSince = now;
+				if (!fOldInstallerChecking) {
+					fOldInstallerChecking = true;
+					syslog(LOG_INFO, "FirstBootPrompt: the installer that "
+						"was closed (team %" B_PRId32 ") still checks the "
+						"disks, waiting\n", fOldInstaller);
+				}
+				if (now - fOldInstallerSince >= kOldInstallerCheckWait) {
+					syslog(LOG_ERR, "FirstBootPrompt: the installer that "
+						"was closed (team %" B_PRId32 ") still checks the "
+						"disks after %d seconds, the welcome screen stays\n",
+						fOldInstaller, (int)(kOldInstallerCheckWait / 1000000));
+					_StopWaitingForOldInstaller();
+					if (fWindow != NULL) {
+						fWindow->PostMessage(MSG_HAND_OVER_ENDED);
+						fWindow->Activate();
+					}
+				}
+				break;
+			}
+			if (fOldInstallerKilledAt == 0
+				&& now - fOldInstallerQuietSince >= kOldInstallerWait) {
 				// Closed, so not writing (InstallWindow::QuitRequested()),
-				// and without a window: only its team is left.
+				// without a window and without its disk check: only its
+				// team is left.
 				syslog(LOG_WARNING, "FirstBootPrompt: the installer that "
 					"was closed (team %" B_PRId32 ") still runs after %d "
 					"seconds without a window, ending it\n", fOldInstaller,
 					(int)(kOldInstallerWait / 1000000));
-				fOldInstallerKilled = true;
+				fOldInstallerKilledAt = now;
 				kill_team(fOldInstaller);
-			} else if (fOldInstallerKilled
-				&& waited >= kOldInstallerWait + kOldInstallerKillWait) {
+			} else if (fOldInstallerKilledAt != 0
+				&& now - fOldInstallerKilledAt >= kOldInstallerKillWait) {
 				syslog(LOG_ERR, "FirstBootPrompt: the installer that was "
 					"closed (team %" B_PRId32 ") did not end, the welcome "
 					"screen stays\n", fOldInstaller);
@@ -338,6 +383,11 @@ BootPromptApp::ReadyToRun()
 		fBackdrop = new InstallBackdrop();
 		fBackdrop->Show();
 		_StartPill();
+		// The installer that brought this welcome screen back with Cancel
+		// (InstallerApp::Quit()) may still end. Only that team is waited
+		// for, and maybe ended, at "Install R5"; one that starts later is
+		// a new installer.
+		fClosedInstaller = _InstallerTeam();
 	}
 	fWindow = new BootPromptWindow();
 // SPDX-SnippetEnd
@@ -430,19 +480,74 @@ BootPromptApp::_StartPill(bool welcome)
 }
 
 
+/*!	The installer's team: the one launch_daemon holds its job for, else the
+	one the roster knows. -1 when there is none. *jobKnown says whether
+	launch_daemon answered.
+*/
+team_id
+BootPromptApp::_InstallerTeam(bool* jobKnown)
+{
+	BMessage job;
+	bool known = BLaunchRoster().GetJobInfo(R5_INSTALLER_JOB, job) == B_OK;
+	if (jobKnown != NULL)
+		*jobKnown = known;
+	if (known && job.GetBool("running", false))
+		return job.GetInt32("team", -1);
+	app_info info;
+	if (be_roster->GetAppInfo(R5_INSTALLER_SIGNATURE, &info) == B_OK)
+		return info.team;
+	return -1;
+}
+
+
+/*!	Whether launch_daemon still holds the installer's job for \a team.
+	*known is false when launch_daemon did not answer.
+*/
+bool
+BootPromptApp::_InstallerJobHolds(team_id team, bool* known)
+{
+	BMessage job;
+	*known = BLaunchRoster().GetJobInfo(R5_INSTALLER_JOB, job) == B_OK;
+	return *known && job.GetBool("running", false)
+		&& job.GetInt32("team", -1) == team;
+}
+
+
+/*!	Whether \a team still runs the installer's disk check thread, which may
+	have another system's partition mounted read-only.
+*/
+bool
+BootPromptApp::_InstallerChecks(team_id team)
+{
+	thread_info info;
+	int32 cookie = 0;
+	while (get_next_thread_info(team, &cookie, &info) == B_OK) {
+		if (strcmp(info.name, R5_INSTALLER_CHECK_THREAD) == 0)
+			return true;
+	}
+	return false;
+}
+
+
 /*!	"Install R5" while the installer that was closed is still there
-	(InstallerApp::Quit() starts the welcome screen before that team ends).
-	Returns true and waits for it when it runs: MSG_OLD_INSTALLER_TICK starts
-	the installer once it ended, and ends it after kOldInstallerWait. The
-	cards are gray meanwhile, as during the hand-over.
+	(InstallerApp::Quit() starts the welcome screen before that team ends),
+	or launch_daemon still holds its job. Only that team, seen when the
+	welcome screen started, is waited for. Returns true and waits when it
+	is there: MSG_OLD_INSTALLER_TICK starts the installer once it ended and
+	launch_daemon let go of it, and ends it after kOldInstallerWait without
+	a disk check, never during one. The cards are gray meanwhile, as during
+	the hand-over.
 */
 bool
 BootPromptApp::_WaitForOldInstaller()
 {
-	app_info info;
+	if (fClosedInstaller < 0)
+		return false;
 	team_info teamInfo;
-	if (be_roster->GetAppInfo(R5_INSTALLER_SIGNATURE, &info) != B_OK
-		|| get_team_info(info.team, &teamInfo) != B_OK) {
+	bool known;
+	if (get_team_info(fClosedInstaller, &teamInfo) != B_OK
+		&& !_InstallerJobHolds(fClosedInstaller, &known)) {
+		fClosedInstaller = -1;
 		return false;
 	}
 	BMessage tick(MSG_OLD_INSTALLER_TICK);
@@ -454,10 +559,12 @@ BootPromptApp::_WaitForOldInstaller()
 		fOldInstallerTick = NULL;
 		return false;
 	}
-	fOldInstaller = info.team;
+	fOldInstaller = fClosedInstaller;
 	fOldInstallerSince = system_time();
-	fOldInstallerKilled = false;
-	fOldInstallerGone = false;
+	fOldInstallerQuietSince = fOldInstallerSince;
+	fOldInstallerKilledAt = 0;
+	fOldInstallerGoneSince = 0;
+	fOldInstallerChecking = false;
 	fWindow->PostMessage(MSG_HAND_OVER_STARTED);
 	syslog(LOG_INFO, "FirstBootPrompt: the installer that was closed (team %"
 		B_PRId32 ") still runs, waiting for it to end\n", fOldInstaller);
@@ -471,8 +578,9 @@ BootPromptApp::_StopWaitingForOldInstaller()
 	delete fOldInstallerTick;
 	fOldInstallerTick = NULL;
 	fOldInstaller = -1;
-	fOldInstallerKilled = false;
-	fOldInstallerGone = false;
+	fOldInstallerKilledAt = 0;
+	fOldInstallerGoneSince = 0;
+	fOldInstallerChecking = false;
 }
 
 
