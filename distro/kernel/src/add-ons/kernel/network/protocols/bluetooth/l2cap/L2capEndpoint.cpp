@@ -67,6 +67,19 @@ posix_error(status_t error)
 // #pragma mark - endpoint
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// From air/OS 23a9cfe4f1 by jmgasper. Signaling timeouts (Core 6.0, Vol 3,
+// Part A, 6.2): how long a request may go unanswered, and how long a peer
+// may keep a connection pending once it said so. Without them connect() and
+// close() on a channel whose peer went quiet waited for the socket's own
+// timeout, which SDP's connect() and every close() do not set: for ever.
+static const bigtime_t kResponseTimeout = 20000000;
+static const bigtime_t kPendingTimeout = 60000000;
+// SPDX-SnippetEnd
+
+
 L2capEndpoint::L2capEndpoint(net_socket* socket)
 	:
 	ProtocolSocket(socket),
@@ -88,7 +101,8 @@ L2capEndpoint::L2capEndpoint(net_socket* socket)
 	fLETxFirst(false),
 	fLETxSDULength(0),
 	fLERxCredits(0),
-	fLERxSDU(NULL)
+	fLERxSDU(NULL),
+	fCommandDeadline(B_INFINITE_TIMEOUT)
 	// SPDX-SnippetEnd
 {
 	CALLED();
@@ -149,8 +163,25 @@ L2capEndpoint::_WaitForStateChange(bigtime_t absoluteTimeout)
 {
 	channel_status state = fState;
 	while (fState == state) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// A request of ours is waiting for its answer: no longer than its
+		// deadline. The callers' error paths give the ident back and close.
+		const bool signaling = fState == WAIT_FOR_CONNECTION_RSP
+			|| fState == CONFIGURATION || fState == WAIT_FOR_DISCONNECTION_RSP;
+		bigtime_t until = absoluteTimeout;
+		if (signaling && fCommandDeadline < until)
+			until = fCommandDeadline;
 		status_t status = fCommandWait.Wait(&fLock,
-			B_ABSOLUTE_TIMEOUT | B_CAN_INTERRUPT, absoluteTimeout);
+			B_ABSOLUTE_TIMEOUT | B_CAN_INTERRUPT, until);
+		if (status == B_TIMED_OUT && signaling && fState == state
+			&& system_time() >= fCommandDeadline) {
+			dprintf("l2cap: local cid %u: no answer from the device in state"
+				" %d, giving up\n", fChannelID, fState);
+			return ETIMEDOUT;
+		}
+		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return posix_error(status);
 	}
@@ -214,6 +245,19 @@ L2capEndpoint::Shutdown()
 	}
 	if (fState == CLOSED)
 		return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// No answer to our connection request yet, so the device has not told
+	// its channel: there is nothing to disconnect. It sent a disconnection
+	// request for channel 0 and waited for an answer that never comes.
+	// Connect() gives the identifier back when it wakes.
+	if (fState == WAIT_FOR_CONNECTION_RSP) {
+		_MarkClosed();
+		fCommandWait.NotifyAll();
+		return B_OK;
+	}
+	// SPDX-SnippetEnd
 
 	uint8 ident = btCoreData->allocate_command_ident(fConnection, this);
 	// SPDX-SnippetBegin
@@ -240,6 +284,11 @@ L2capEndpoint::Shutdown()
 	}
 
 	fState = WAIT_FOR_DISCONNECTION_RSP;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fCommandDeadline = system_time() + kResponseTimeout;
+	// SPDX-SnippetEnd
 
 	while (fState != CLOSED) {
 		status = _WaitForStateChange(timeout);
@@ -464,6 +513,11 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 
 	fState = WAIT_FOR_CONNECTION_RSP;
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fCommandDeadline = system_time() + kResponseTimeout;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// Whether a request was sent at all, on which link and with which
@@ -509,6 +563,15 @@ L2capEndpoint::Connect(const struct sockaddr* _address)
 		}
 		// SPDX-SnippetEnd
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Closed by Shutdown() before any answer came: the identifier and its
+	// socket reference are still ours to give back.
+	if (fState != OPEN && fConnection != NULL
+		&& l2cap_claim_command_ident(fConnection, ident, this))
+		gSocketModule->release_socket(socket);
+	// SPDX-SnippetEnd
 	return (fState == OPEN) ? B_OK : ECONNREFUSED;
 }
 
@@ -787,6 +850,16 @@ L2capEndpoint::Receivable()
 	CALLED();
 	MutexLocker locker(fLock);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	// From RenkuOS 1bdaf62e8f by atomozero: a listening socket is readable
+	// while channels wait for accept(), as with TCP, so select() and poll()
+	// also see one that came before they were called.
+	if (fState == LISTEN)
+		return gSocketModule->count_connected(socket);
+	// SPDX-SnippetEnd
+
 	MutexLocker fifoLocker(fReceiveQueue.lock);
 	return fReceiveQueue.current_bytes;
 }
@@ -1007,7 +1080,11 @@ L2capEndpoint::_HandleConnectionRsp(uint8 ident, const l2cap_connection_rsp& res
 		// The connection is still pending on the remote end.
 		// We will receive another CONNECTION_RSP later.
 
-		// TODO: Increase/reset timeout? (We don't have any timeouts presently.)
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		fCommandDeadline = system_time() + kPendingTimeout;
+		// SPDX-SnippetEnd
 		return;
 	} else if (response.result != l2cap_connection_rsp::RESULT_SUCCESS) {
 		// Some error response.
@@ -1031,6 +1108,11 @@ L2capEndpoint::_HandleConnectionRsp(uint8 ident, const l2cap_connection_rsp& res
 	// Success: channel is now open for configuration.
 	fState = CONFIGURATION;
 	fDestinationChannelID = response.dcid;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	fCommandDeadline = system_time() + kResponseTimeout;
+	// SPDX-SnippetEnd
 
 	_SendChannelConfig();
 }

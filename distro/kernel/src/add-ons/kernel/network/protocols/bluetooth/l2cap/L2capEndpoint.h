@@ -194,6 +194,12 @@ private:
 	l2cap_coc_rx	fLERx;
 	net_buffer*		fLERxSDU;		// the SDU being received
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	bigtime_t		fCommandDeadline;
+		// when the request this channel waits on is given up
+	// SPDX-SnippetEnd
 };
 
 
