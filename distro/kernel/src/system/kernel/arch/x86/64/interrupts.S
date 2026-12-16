@@ -307,7 +307,17 @@ STATIC_FUNCTION(debug_exception_entry):
 	pop		%rax
 	push	$0
 	push	$1
-	jmp		intr_bottom
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	testl	$3, 24(%rsp)
+	jnz		intr_bottom_user
+	jmp		debug_kernel_bottom
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 David Beckman
+	// SPDX-License-Identifier: MIT
 
 .Ldebug_at_syscall_entry:
 	// SYSENTER keeps TF, so a single step would trap again at the next
@@ -320,6 +330,79 @@ STATIC_FUNCTION(debug_exception_entry):
 	pop		%rax
 	iretq
 FUNCTION_END(debug_exception_entry)
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Kernel-mode #DB handler with paranoid GS handling (after Linux
+// arch/x86/entry/entry_64.S paranoid_entry/paranoid_exit). A held #DB from
+// "mov (watched), %ss; int3" fires at the first instruction of isr_array[3]
+// with kernel CS on tss.sp0 but with the user GS base still active. Read
+// IA32_MSR_GS_BASE: if bit 63 is 0 (non-kernel address), swapgs into kernel
+// GS for the handler and swapgs back before iretq.
+STATIC_FUNCTION(debug_kernel_bottom):
+	PUSH_IFRAME_BOTTOM(IFRAME_TYPE_OTHER)
+	cld
+
+	// Frame pointer is the iframe.
+	movq	%rsp, %rbp
+
+	// Set the RF (resume flag) in RFLAGS.
+	orq		$X86_EFLAGS_RESUME, IFRAME_flags(%rbp)
+
+	// Paranoid GS entry: %ebx = 1 means GS was already kernel; 0 means we
+	// swapped and must swapgs back on exit. %rbx is callee-saved and saved
+	// in the iframe above.
+	movl	$1, %ebx
+	movl	$IA32_MSR_GS_BASE, %ecx
+	rdmsr
+	testl	%edx, %edx
+	js		1f
+	swapgs
+	xorl	%ebx, %ebx
+1:
+	lfence
+
+	andq	$~63, %rsp
+	movq	(gFPUSaveLength), %rcx
+	subq	%rcx, %rsp
+	cmpq	$576, %rcx
+	jb		2f
+	leaq	512(%rsp), %rdi
+	movq	$8, %rcx
+	xorl	%eax, %eax
+	rep stosq
+2:
+	movl	(gXsaveMask), %eax
+	movl	(gXsaveMask+4), %edx
+	movq	%rsp, %rdi
+	CODEPATCH_START
+	fxsaveq	(%rdi)
+	CODEPATCH_END(ALTCODEPATCH_TAG_XSAVE)
+
+	// Call the #DB handler.
+	movq	%rbp, %rdi
+	movq	IFRAME_vector(%rbp), %rax
+	call	*gInterruptHandlerTable(, %rax, 8)
+
+	movl	(gXsaveMask), %eax
+	movl	(gXsaveMask+4), %edx
+	movq	%rsp, %rdi
+	CODEPATCH_START
+	fxrstorq	(%rdi)
+	CODEPATCH_END(ALTCODEPATCH_TAG_XRSTOR)
+	movq	%rbp, %rsp
+
+	// Paranoid GS exit: restore user GS if we swapped on entry.
+	testl	%ebx, %ebx
+	jnz		3f
+	swapgs
+3:
+	RESTORE_IFRAME()
+	iretq
+FUNCTION_END(debug_kernel_bottom)
 // SPDX-SnippetEnd
 
 
