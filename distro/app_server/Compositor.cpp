@@ -2799,6 +2799,9 @@ static int64 sScanRegions = 0;
 static int64 sScanRects = 0;
 static int64 sLayerBarriers = 0;
 static int64 sLayerBarriersSkipped = 0;
+// A10: barriers inside one layer (between its overlapping shared views,
+// and before the resize outline), counted apart from the layer barriers
+static int64 sInLayerBarriers = 0;
 // A12: frames left in flight, and of those the animation frames
 static int64 sAsyncFrames = 0;
 static int64 sAsyncAnimationFrames = 0;
@@ -3393,6 +3396,16 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		leanPending.MakeEmpty();
 		sLayerBarriers++;
 	};
+	// A10: a barrier inside one layer; what is pending stays pending
+	auto innerBarrier = [&]() {
+		vk->vkCmdPipelineBarrier(vk->commands,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+				| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 1, &leanFull, 0, NULL, 0, NULL);
+		sInLayerBarriers++;
+	};
 	int32 leanReach = window_glass_for(fStrength).reach;
 
 	for (int32 layerIndex = -1; layerIndex < layers.CountItems();
@@ -3631,6 +3644,11 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				sLayerBarriersSkipped++;
 		}
 
+		// A10: what this layer's shared views wrote, so a view that
+		// overlaps an earlier one (and the outline below) waits for it, as
+		// the barrier after each view does without the switch
+		BRegion sharesWritten;
+
 		// M11 step 3b: the window's shared views, over its own pixels and
 		// under the next window.
 		for (int32 s = 0; layer != NULL && s < shares.CountItems(); s++) {
@@ -3645,6 +3663,19 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			view.IntersectWith(&image);
 			if (view.CountRects() == 0)
 				continue;
+			bool viewWaited = false;
+			if (fLeanBarriers && sharesWritten.Intersects(view.Frame())) {
+				BRegion overlap(sharesWritten);
+				overlap.IntersectWith(&view);
+				if (overlap.CountRects() > 0) {
+					// #5613's see-through view also reads what is below it
+					innerBarrier();
+					viewWaited = true;
+					sharesWritten.MakeEmpty();
+				}
+			}
+			if (fLeanBarriers)
+				sharesWritten.Include(&view);
 			BRegion shareCorners;
 			if (layer->round.IsRound()) {
 				shareCorners = view;
@@ -3684,10 +3715,12 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				vk->vkCmdBindPipeline(vk->commands,
 					VK_PIPELINE_BIND_POINT_COMPUTE, vk->pipeline);
 			}
-			// A10: its pixels are in the layer's shape, in leanPending
-			if (fLeanBarriers)
-				sLayerBarriersSkipped++;
-			else {
+			// A10: its pixels are in the layer's shape, in leanPending; a
+			// view that waited above is counted as an in-layer barrier
+			if (fLeanBarriers) {
+				if (!viewWaited)
+					sLayerBarriersSkipped++;
+			} else {
 				vk->vkCmdPipelineBarrier(vk->commands,
 					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &between, 0,
@@ -3698,6 +3731,19 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 
 		// M13 step 4: the outline of a resize on Lavapipe, over the window
 		// and its shared views, under the next window
+		// A10: it reads and writes pixels this layer's own compute writes
+		// may have written (copy, glass, corners, shadow, shared views),
+		// with no barrier since when the layer has no shared view
+		if (fLeanBarriers && layer != NULL
+			&& layer->outline.CountRects() > 0) {
+			BRect outline = layer->outline.Frame();
+			bool wrote = sharesWritten.Intersects(outline)
+				|| layer->shape.Intersects(outline)
+				|| layer->PixelRect().Intersects(outline)
+				|| (layer->shadow && layer->shadowArea.Intersects(outline));
+			if (wrote)
+				innerBarrier();
+		}
 		if (layer != NULL && layer->outline.CountRects() > 0
 			&& _RecordOutline(layer, damage, (uint64)frameInfo.buffer,
 				rect.frameStride)) {
@@ -5001,10 +5047,11 @@ Compositor::_Report()
 		// GPU perf round 1 (A6, A10)
 		log_line("compose scanout regions %" B_PRId64 " rects %" B_PRId64
 			" layer barriers %" B_PRId64 " skipped %" B_PRId64
-			" per frame (rect %d lean %d)", sScanRegions / sComposeFrames,
-			sScanRects / sComposeFrames, sLayerBarriers / sComposeFrames,
+			" per frame (rect %d lean %d) in layer %" B_PRId64,
+			sScanRegions / sComposeFrames, sScanRects / sComposeFrames,
+			sLayerBarriers / sComposeFrames,
 			sLayerBarriersSkipped / sComposeFrames, fRectCompose ? 1 : 0,
-			fLeanBarriers ? 1 : 0);
+			fLeanBarriers ? 1 : 0, sInLayerBarriers / sComposeFrames);
 		log_line("compose async frames %" B_PRId64 " animating %" B_PRId64
 			" of %" B_PRId64, sAsyncFrames, sAsyncAnimationFrames,
 			sComposeFrames);
@@ -5015,6 +5062,7 @@ Compositor::_Report()
 	sScanRects = 0;
 	sLayerBarriers = 0;
 	sLayerBarriersSkipped = 0;
+	sInLayerBarriers = 0;
 	sComposeDispatches = 0;
 	sComposeRegions = 0;
 	sComposeCopied = 0;
