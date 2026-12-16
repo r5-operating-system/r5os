@@ -1,0 +1,45 @@
+1	english	x-vnd.Haiku-Sudoku	2406521595
+Progress monitor	ProgressWindow		Progress monitor
+Abort	ProgressWindow		Abort
+Sudoku	System name		Sudoku
+About R5	Sudoku		About R5
+Fill the board so that every row, every column and every box holds each digit once.\n\nPart of R5 Operating System, from Haiku's Sudoku.	Sudoku		Fill the board so that every row, every column and every box holds each digit once.\n\nPart of R5 Operating System, from Haiku's Sudoku.
+Sudoku is free software under the MIT license.	Sudoku		Sudoku is free software under the MIT license.
+Creating solvable field	SudokuGenerator		Creating solvable field
+Searching for removable values	SudokuGenerator		Searching for removable values
+TIME	SudokuWindow	In capitals A to Z only	TIME
+Undo (Alt+Z)	SudokuWindow		Undo (Alt+Z)
+Notes (N)	SudokuWindow		Notes (N)
+Hint (H)	SudokuWindow		Hint (H)
+New game (Alt+N)	SudokuWindow		New game (Alt+N)
+Best times (Alt+H)	SudokuWindow		Best times (Alt+H)
+More	SudokuWindow		More
+Could not open \"%s\":\n%s\n	SudokuWindow		Could not open \"%s\":\n%s\n
+Could not set Sudoku:\n%s\n	SudokuWindow		Could not set Sudoku:\n%s\n
+Sudoku request	SudokuWindow		Sudoku request
+OK	SudokuWindow		OK
+Undo	SudokuWindow		Undo
+Redo	SudokuWindow		Redo
+Start again	SudokuWindow		Start again
+Snapshot current	SudokuWindow		Snapshot current
+Restore snapshot	SudokuWindow		Restore snapshot
+Open file…	SudokuWindow		Open file…
+Export as…	SudokuWindow		Export as…
+Text	SudokuWindow		Text
+HTML	SudokuWindow		HTML
+Copy	SudokuWindow		Copy
+Mark invalid values	SudokuWindow		Mark invalid values
+Mark valid hints	SudokuWindow		Mark valid hints
+Set all hints	SudokuWindow		Set all hints
+Solve single field	SudokuWindow		Solve single field
+Solve	SudokuWindow		Solve
+New game	SudokuWindow		New game
+Easy	SudokuWindow		Easy
+Advanced	SudokuWindow		Advanced
+Hard	SudokuWindow		Hard
+Blank	SudokuWindow		Blank
+About Sudoku…	SudokuWindow		About Sudoku…
+Your time; the best time of this level is %best%	SudokuWindow		Your time; the best time of this level is %best%
+BEST TIMES ADVANCED	SudokuWindow	In capitals A to Z only	BEST TIMES ADVANCED
+BEST TIMES HARD	SudokuWindow	In capitals A to Z only	BEST TIMES HARD
+BEST TIMES EASY	SudokuWindow	In capitals A to Z only	BEST TIMES EASY
