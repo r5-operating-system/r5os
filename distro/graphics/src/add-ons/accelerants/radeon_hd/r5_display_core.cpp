@@ -377,6 +377,10 @@ struct core_output {
 	uint8*				cpu;
 	uint64				bufferBytes;
 	r5_display_buffer	buffer;
+	// The address of this output's own buffer (cpu); buffer.gpuAddress
+	// differs from it while app_server shows a GPU buffer there (flip_hook)
+	uint64				ownAddress;
+	bool				flipLogged;
 	// Where app_server put this output on the desktop (the hardware
 	// pointer, R5_DISPLAY_CURSOR_PLACES); placed false: no pointer on it
 	bool				placed;
@@ -391,6 +395,8 @@ static r5_display_connector_info sBootConnectors[8];
 static uint32 sBootConnectorCount;
 static bool sHaveMain;
 static r5_display_output sMain;
+static uint64 sMainOwnAddress;
+static bool sMainFlipLogged;
 static uint64 sFbStart;
 static bool sOutputsReady;
 static pthread_mutex_t sOutputLock = PTHREAD_MUTEX_INITIALIZER;
@@ -571,6 +577,7 @@ outputs_after_boot(const r5_display_output* shown, uint32 count,
 		sMain = shown[0];
 		sHaveMain = true;
 	}
+	sMainOwnAddress = sMain.buffer.gpuAddress;
 
 	// The main screen's monitor is the one Display Core read, not the
 	// firmware's VESA EDID (which may be another screen's): app_server and
@@ -603,6 +610,7 @@ outputs_after_boot(const r5_display_output* shown, uint32 count,
 				output.mirrored = true;
 				output.mode = shown[i].mode;
 				output.buffer = shown[i].buffer;
+				output.ownAddress = shown[i].buffer.gpuAddress;
 			}
 		}
 		report("output %" B_PRIu32 ": connector %" B_PRIu32 " type %" B_PRIu32
@@ -726,9 +734,11 @@ set_output_mode_hook(uint32 index, const display_mode* mode,
 		}
 		output.cpu = cpu;
 		output.bufferBytes = bytes;
-		output.buffer.gpuAddress = sFbStart + offset;
+		output.ownAddress = sFbStart + offset;
 	}
 	memset(output.cpu, 0, bytes);
+	// A new mode shows the output's own buffer again (flip_hook).
+	output.buffer.gpuAddress = output.ownAddress;
 
 	core_output previous = output;
 	output.mode = *wanted;
@@ -788,6 +798,137 @@ static uint32
 outputs_generation_hook()
 {
 	return (uint32)atomic_get(&sOutputGeneration);
+}
+
+
+// #pragma mark - Page flip
+
+
+/*
+ * GPU performance round 1, A2 and A3 (docs/GPU-ARCHITECTURE.md, "Scanout
+ * buffers and page flip"): app_server shows a GPU buffer of its own
+ * (R5_GPU_SCANOUT_BO, R5_GPU_SCANOUT_NEW) on a screen, at the next
+ * vertical blank.
+ * As Linux's amdgpu_dm_commit_planes() for a flip that is not async: only
+ * the plane address changes (dc_update_planes_and_stream with flip_addr,
+ * flip_immediate false, a fast update), so DCN latches it at the next
+ * blank (DCSURF_FLIP_CONTROL SURFACE_FLIP_TYPE 0). Linux waits out the
+ * blank before its target vblank because a flip carries a target; here the
+ * caller flips only after the GPU finished the buffer, so the first blank
+ * that latches it is the right one. R5 has no flip interrupt: the caller
+ * polls flip_pending_hook (hubp_is_flip_pending).
+ *
+ * The flipped address is kept in the commit list, so a commit for another
+ * screen (hot plug) keeps showing it; a mode change of the screen puts its
+ * own buffer back.
+ */
+static r5_display_buffer*
+flip_screen(uint32 index, uint32* connector, uint64* ownAddress,
+	bool** logged)
+{
+	if (index == R5_DISPLAY_MAIN_SCREEN) {
+		if (!sHaveMain)
+			return NULL;
+		*connector = sMain.connector;
+		*ownAddress = sMainOwnAddress;
+		*logged = &sMainFlipLogged;
+		return &(sMain.buffer);
+	}
+	if (index >= sOutputCount || !sOutputs[index].connected
+		|| !sOutputs[index].active)
+		return NULL;
+	*connector = sOutputs[index].connector;
+	*ownAddress = sOutputs[index].ownAddress;
+	*logged = &sOutputs[index].flipLogged;
+	return &(sOutputs[index].buffer);
+}
+
+
+static status_t
+flip_hook(uint32 index, uint64 displayOffset, uint32 width, uint32 height,
+	uint32 bytesPerRow)
+{
+	radeon_shared_info& info = *gInfo->shared_info;
+	pthread_mutex_lock(&sOutputLock);
+	uint32 connector = 0;
+	uint64 ownAddress = 0;
+	bool* logged = NULL;
+	r5_display_buffer* shown = flip_screen(index, &connector, &ownAddress,
+		&logged);
+	if (shown == NULL) {
+		outputs_unlock();
+		return B_BAD_INDEX;
+	}
+	uint64 address = ownAddress;
+	if (displayOffset != R5_DISPLAY_FLIP_OWN
+		&& index == R5_DISPLAY_MAIN_SCREEN) {
+		// A screen that mirrors the main screen reads the boot frame buffer
+		// too; it would get every second frame.
+		for (uint32 i = 0; i < sOutputCount; i++) {
+			if (!sOutputs[i].mirrored)
+				continue;
+			if (!*logged) {
+				*logged = true;
+				report("flip: screen %" B_PRId32 " refused, output %" B_PRIu32
+					" mirrors it", (int32)index, i);
+			}
+			outputs_unlock();
+			return B_NOT_ALLOWED;
+		}
+	}
+	if (displayOffset != R5_DISPLAY_FLIP_OWN) {
+		// Only the address changes: the plane keeps its size and pitch.
+		uint64 bytes = (uint64)bytesPerRow * height;
+		if (width != shown->width || height != shown->height
+			|| bytesPerRow != shown->bytesPerRow || (displayOffset & 255) != 0
+			|| displayOffset > info.vram_window_bytes
+			|| bytes > info.vram_window_bytes - displayOffset) {
+			if (!*logged) {
+				*logged = true;
+				report("flip: screen %" B_PRId32 " refused %" B_PRIu32 "x%"
+					B_PRIu32 " pitch %" B_PRIu32 " at +0x%" B_PRIx64
+					", the screen is %" B_PRIu32 "x%" B_PRIu32 " pitch %"
+					B_PRIu32, (int32)index, width, height, bytesPerRow,
+					displayOffset, shown->width, shown->height,
+					shown->bytesPerRow);
+			}
+			outputs_unlock();
+			return B_BAD_VALUE;
+		}
+		address = sFbStart + displayOffset;
+	}
+	r5_display_buffer wanted = *shown;
+	wanted.gpuAddress = address;
+	int status = r5_display_flip(sDisplay, connector, &wanted);
+	if (status == 0)
+		shown->gpuAddress = address;
+	if (status != 0 || !*logged) {
+		*logged = true;
+		report("flip: screen %" B_PRId32 " connector %" B_PRIu32 " to 0x%"
+			B_PRIx64 "%s: %s", (int32)index, connector, address,
+			address == ownAddress ? " (own)" : "",
+			status == 0 ? "done" : "FAILED");
+	}
+	outputs_unlock();
+	return status == 0 ? B_OK : B_ERROR;
+}
+
+
+static int32
+flip_pending_hook(uint32 index)
+{
+	pthread_mutex_lock(&sOutputLock);
+	uint32 connector = 0;
+	uint64 ownAddress = 0;
+	bool* logged = NULL;
+	int32 pending = B_BAD_INDEX;
+	if (flip_screen(index, &connector, &ownAddress, &logged) != NULL) {
+		pending = r5_display_flip_pending(sDisplay, connector);
+		if (pending < 0)
+			pending = B_ERROR;
+	}
+	outputs_unlock();
+	return pending;
 }
 
 
@@ -1313,6 +1454,11 @@ r5_display_core_output_hook(uint32 feature)
 	// The retrace semaphore needs only the main screen's commit.
 	if (feature == B_ACCELERANT_RETRACE_SEMAPHORE)
 		return sRetraceSem >= 0 ? (void*)retrace_semaphore_hook : NULL;
+	// The flip of the main screen needs only that commit too.
+	if (feature == R5_DISPLAY_FLIP)
+		return sHaveMain ? (void*)flip_hook : NULL;
+	if (feature == R5_DISPLAY_FLIP_PENDING)
+		return sHaveMain ? (void*)flip_pending_hook : NULL;
 	// Without Display Core (or when the VRAM check failed) there are no
 	// further outputs and app_server keeps one screen.
 	if (!sOutputsReady)

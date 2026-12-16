@@ -24,6 +24,7 @@
 #define R5_OUTPUT_HW_INTERFACE_H
 
 
+#include "GPUCopy.h"
 #include "HWInterface.h"
 
 #include <r5_display_outputs.h>
@@ -85,6 +86,11 @@ public:
 	virtual	int32				R5HeadIndex() const
 									{ return fHardware ? (int32)fIndex : -1; }
 			bool				IsHardware() const { return fHardware; }
+	// GPU performance round 1, A3 (gpu_multi_scanout): the GPU buffer this
+	// head shows and app_server draws into, and a number that changes with
+	// it. False when the head shows the accelerant's own buffer.
+			bool				R5Scanout(GPUCopy::Scanout* scanout,
+									uint32* generation) const;
 
 private:
 	static	status_t			_DumpThread(void* data);
@@ -117,6 +123,12 @@ private:
 				// round 11: the front before the last mode change, freed one
 				// change later (the main interface may still hold it until
 				// VirtualScreen::UpdateFrame() runs)
+			// A3: the GPU buffers under fHardwareFront and fRetiredFront
+			// (handle 0: the accelerant's own buffer), retired the same way
+			GPUCopy::Scanout	fScanout;
+			GPUCopy::Scanout	fRetiredScanout;
+			uint32				fScanGeneration;
+			r5_display_flip_hook fFlip;
 			bool				fActive;
 			thread_id			fPollThread;
 };

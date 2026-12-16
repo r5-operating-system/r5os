@@ -277,6 +277,16 @@ int r5_display_scanout_position(struct r5_display *display, uint32_t connector,
 	struct r5_display_scanout *where);
 
 /*
+ * Whether the last r5_display_flip() of this connector is still waiting for
+ * its vertical blank: 1 while the display still reads the old buffer, 0 once
+ * it reads the new one, -1 when the connector shows nothing or the engine
+ * cannot tell. Register reads only; a caller polls it, since R5 has no
+ * display interrupt (AMD: hubp_is_flip_pending through dc_plane_get_status,
+ * as Linux's dm_pflip_high_irq learns it from the flip interrupt).
+ */
+int r5_display_flip_pending(struct r5_display* display, uint32_t connector);
+
+/*
  * The mouse pointer of one connector's output, drawn by the display
  * hardware over the picture (AMD: the cursor of the display pipe, as Linux's
  * amdgpu_dm_plane_handle_cursor_update() sets it). The image is a buffer the
@@ -332,6 +342,8 @@ struct r5_display_engine {
 	/* may be NULL */
 	int (*scanout_position)(void *engine, uint32_t connector,
 		struct r5_display_scanout *where);
+	/* may be NULL (15 Dec 2026) */
+	int (*flip_pending)(void* engine, uint32_t connector);
 	/* may be NULL (16 Dec 2026); both or neither */
 	int (*cursor)(void* engine, uint32_t connector,
 		const struct r5_display_cursor_state* cursor);
