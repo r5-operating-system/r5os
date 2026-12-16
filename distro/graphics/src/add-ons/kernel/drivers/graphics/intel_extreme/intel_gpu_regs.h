@@ -379,6 +379,10 @@
 // PM interrupts, GT bank 2 (GEN6_PM_RP_*)
 #define		INTEL_GEN6_PM_RP_DOWN_THRESHOLD	(1 << 4)
 #define		INTEL_GEN6_PM_RP_UP_THRESHOLD	(1 << 5)
+// X1 stick 2 (16 Dec 2026): the power context check of
+// NEEDS_RC6_CTX_CORRUPTION_WA (gt/intel_rc6.c pctx_corrupted()); 0 means
+// the RC6 power context is corrupt. 0x0fc004c3 on the X1 (trace, 133.548380)
+#define INTEL_GEN8_RC6_CTX_INFO			0x08504
 #define INTEL_GEN6_GT_GFX_RC6			0x138108
 #define INTEL_GEN6_PCODE_MAILBOX		0x138124
 #define		INTEL_GEN6_PCODE_READY			(1u << 31)

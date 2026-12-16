@@ -3843,6 +3843,31 @@ gpu_log_sync_list_timeout(const uint32* handles, gpu_sync* const* syncs,
 }
 
 
+class GpuWaitBoostGuard {
+public:
+	GpuWaitBoostGuard()
+		:
+		fActive(false)
+	{
+	}
+
+	void Start()
+	{
+		if (!fActive && gR5GpuOps.wait_boost != NULL)
+			fActive = gR5GpuOps.wait_boost() != 0;
+	}
+
+	~GpuWaitBoostGuard()
+	{
+		if (fActive && gR5GpuOps.wait_boost_end != NULL)
+			gR5GpuOps.wait_boost_end();
+	}
+
+private:
+	bool	fActive;
+};
+
+
 static status_t
 gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 {
@@ -3881,7 +3906,7 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 		}
 	}
 	bigtime_t deadline = system_time() + (bigtime_t)in.timeout_us;
-	bool boosted = false;
+	GpuWaitBoostGuard boostGuard;
 	gpu_sync_waiter waiter;
 	waiter.cv.Init(&waiter, "r5 gpu syncwait");
 	waiter.client = client;
@@ -3893,11 +3918,15 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 	while (true) {
 		int32 first = -1;
 		uint32 met = 0;
+		bool hasSubmitted = false;
 		for (uint32 i = 0; i < in.count; i++) {
 			if (!syncs[i]->live)
 				return B_BAD_VALUE;
-			if (!gpu_list_ready(syncs[i], points[i], in.flags))
+			if (!gpu_list_ready(syncs[i], points[i], in.flags)) {
+				if (gpu_list_submitted(syncs[i], points[i], in.flags))
+					hasSubmitted = true;
 				continue;
+			}
 			met++;
 			if (first < 0)
 				first = (int32)i;
@@ -3926,11 +3955,10 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 		 * wait, before the client sleeps (gpu_wait_value() does the same).
 		 * Linux boosts in i915_request_wait() (GEM_WAIT, the display's
 		 * flip), not in a drm_syncobj wait; on R5 the compositor's frame
-		 * and ANV's fences are sync object waits, so they boost here. */
-		if (!boosted && gR5GpuOps.wait_boost != NULL) {
-			gR5GpuOps.wait_boost();
-			boosted = true;
-		}
+		 * and ANV's fences are sync object waits, so they boost here,
+		 * only when at least one unready point has been submitted. */
+		if (hasSubmitted)
+			boostGuard.Start();
 		ConditionVariableEntry entry;
 		waiter.cv.Add(&entry);
 		waiter.next = sSyncWaiters;
@@ -5689,8 +5717,8 @@ gpu_wait_value(gpu_client* client, volatile uint64* value, uint64 target,
 		return B_TIMED_OUT;
 	/* X1 boot i7d: the vendor may raise the clock before the client
 	 * sleeps, as Linux's waitboost */
-	if (gR5GpuOps.wait_boost != NULL)
-		gR5GpuOps.wait_boost();
+	GpuWaitBoostGuard boostGuard;
+	boostGuard.Start();
 	gpu_fence_waiter waiter;
 	waiter.cv.Init(&waiter, "r5 gpu fence");
 	waiter.value = value;
