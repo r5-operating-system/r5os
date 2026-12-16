@@ -15,7 +15,7 @@ Problem: on stick 2 the X1 froze hard twice on start `x1a`. The mouse stopped an
 
 What changed, after comparing the whole park path with Linux 6.18 and the X1 trace (`docs/design/INTEL-GPU-PLAN.md`, "The X1 freeze on stick 2"):
 - Before a park the engine runs an empty request on the kernel context, as Linux's `switch_to_kernel_context()`. The trace submits ccid `0x20` right before its RC6 park. R5 used to park with the last file context still loaded.
-- A destroyed address space whose context the engine still holds is no longer freed while idle. The engine saves that context into its image at the next switch, and before this change that image could already be freed memory. In boot 2 the same GGTT address went to a new context 14 s before the freeze.
+- A destroyed address space whose context the engine still holds, or is switching away from, is no longer freed. It goes only after the CSB shows the next context ran, as Linux's schedule-out. A switch to the kernel context that does not finish within 1 s blocks further submits and parks, and the next job's watchdog resets the GPU. The engine saves that context into its image at the next switch, and before this change that image could already be freed memory. In boot 2 the same GGTT address went to a new context 14 s before the freeze.
 - The RC6 power context check of `NEEDS_RC6_CTX_CORRUPTION_WA` (`GEN8_RC6_CTX_INFO`, CVE-2019-0154) now runs at the start and at every park. If it reads 0, RC6 goes off with one log line.
 - A park waits until no GT interrupt handler is running before forcewake goes, as Linux's `intel_synchronize_irq()`.
 - Logging: on the X1 starts, `p6-measure` writes the file cache to disk every 2 s. The power line also gives the parks and unparks and `(RC6 off)`.
