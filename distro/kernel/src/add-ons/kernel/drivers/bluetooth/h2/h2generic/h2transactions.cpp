@@ -55,6 +55,143 @@ assembly_rx(bt_usb_dev* bdev, bt_packet_t type, void* data, int count)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-License-Identifier: MIT
+// From air/OS 59969a7993 by jmgasper. The driver keeps exactly one receive
+// transfer queued per endpoint. One that failed (a CRC error on a noisy bus,
+// a stall) was not queued again, so no events or ACL data came until the
+// radio was opened again. A failed transfer is queued again now; a stall is
+// cleared in the device first. After 16 failures in a row the endpoint is
+// given up, with a log line.
+static const int32 kMaxReceiveErrors = 16;
+static int32 sReceiveErrors[MAX_BT_GENERIC_USB_DEVICES][2];
+	// [device][0: events, 1: ACL], failures in a row
+
+
+struct halt_request {
+	bt_usb_dev*	bdev;
+	void*		buffer;
+	bool		events;
+};
+
+
+static int32&
+receive_errors(bt_usb_dev* bdev, bool events)
+{
+	static int32 sNoSlot;
+	if (bdev->num < 0 || bdev->num >= MAX_BT_GENERIC_USB_DEVICES)
+		return sNoSlot;
+	return sReceiveErrors[bdev->num][events ? 0 : 1];
+}
+
+
+static void
+resubmit_receive(bt_usb_dev* bdev, bool events, void* buffer)
+{
+	status_t error;
+	if (events) {
+		error = usb->queue_interrupt(bdev->intr_in_ep->handle, buffer,
+			max_c(HCI_MAX_EVENT_SIZE, bdev->max_packet_size_intr_in),
+			event_complete, bdev);
+	} else {
+		error = usb->queue_bulk(bdev->bulk_in_ep->handle, buffer,
+			max_c(HCI_MAX_FRAME_SIZE, bdev->max_packet_size_bulk_in),
+			acl_rx_complete, bdev);
+	}
+	if (error != B_OK) {
+		reuse_room(events ? &bdev->eventRoom : &bdev->aclRoom, buffer);
+		bdev->stat.rejectedRX++;
+		ERROR("%s: RX %s resubmittion failed %s\n", __func__,
+			events ? "event" : "acl", strerror(error));
+	} else {
+		bdev->stat.acceptedRX++;
+	}
+}
+
+
+static void
+halt_cleared(void* cookie, status_t status, void* data, size_t actualLength)
+{
+	halt_request* request = (halt_request*)cookie;
+	bt_usb_dev* bdev = request->bdev;
+	void* buffer = request->buffer;
+	bool events = request->events;
+	free(request);
+
+	if (status == B_CANCELED) {
+		// The device is going away and may be gone already. Nothing uses
+		// the buffer again.
+		free(buffer);
+		return;
+	}
+
+	if (status != B_OK) {
+		ERROR("%s: the %s endpoint could not be cleared: %s\n", __func__,
+			events ? "event" : "ACL", strerror(status));
+	}
+
+	if ((bdev->state & RUNNING) == 0) {
+		reuse_room(events ? &bdev->eventRoom : &bdev->aclRoom, buffer);
+		return;
+	}
+
+	// Even when clearing failed: the next failure counts too, and the count
+	// gives the endpoint up in the end.
+	resubmit_receive(bdev, events, buffer);
+}
+
+
+// A receive transfer failed. Returns whether to queue it again now; when not,
+// the buffer is taken care of: it waits for the endpoint's halt to be
+// cleared, or the endpoint is given up.
+static bool
+receive_failed(bt_usb_dev* bdev, bool events, void* buffer, status_t status)
+{
+	int32& errors = receive_errors(bdev, events);
+	const usb_endpoint_info* endpoint
+		= events ? bdev->intr_in_ep : bdev->bulk_in_ep;
+
+	bdev->stat.errorRX++;
+
+	if (++errors > kMaxReceiveErrors) {
+		ERROR("%s: %" B_PRId32 " %s transfers failed in a row (the last: "
+			"%s), no longer receiving\n", __func__, errors - 1,
+			events ? "event" : "ACL", strerror(status));
+		reuse_room(events ? &bdev->eventRoom : &bdev->aclRoom, buffer);
+		return false;
+	}
+
+	if (status != B_DEV_STALLED)
+		return true;
+
+	// The device halted the endpoint, and it stays halted until the host
+	// clears that: receiving again at once would only stall again. Clear
+	// it, and receive again once that is done. This runs on the host
+	// controller's completion thread, which must not wait.
+	halt_request* request = (halt_request*)malloc(sizeof(halt_request));
+	if (request == NULL)
+		return true;
+	request->bdev = bdev;
+	request->buffer = buffer;
+	request->events = events;
+
+	status_t error = usb->queue_request(bdev->dev,
+		USB_REQTYPE_STANDARD | USB_REQTYPE_ENDPOINT_OUT,
+		USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
+		endpoint->descr->endpoint_address, 0, NULL, halt_cleared, request);
+	if (error != B_OK) {
+		ERROR("%s: clearing the %s endpoint's halt failed: %s\n", __func__,
+			events ? "event" : "ACL", strerror(error));
+		free(request);
+		return true;
+	}
+
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 #if 0
 #pragma mark --- RX Complete ---
 #endif
@@ -75,24 +212,19 @@ event_complete(void* cookie, status_t status, void* data, size_t actual_len)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-	if (status == B_CANCELED || status == B_DEV_CRC_ERROR
-		|| (bdev->state & RUNNING) == 0)
-	// SPDX-SnippetEnd
+	if (status == B_CANCELED || (bdev->state & RUNNING) == 0)
 		return; // or not running anymore...
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (status == B_DEV_STALLED) {
-		// The endpoint is halted in the device, and nothing here clears
-		// that. Resubmitting would only stall again, at once: the
-		// controller resets its side of the endpoint on each stall.
-		ERROR("%s: endpoint stalled, no longer receiving\n", __func__);
-		return;
+	// A failed transfer is queued again too (receive_failed()).
+	if (status != B_OK) {
+		if (!receive_failed(bdev, true, data, status))
+			return;
+		goto resubmit;
 	}
+	receive_errors(bdev, true) = 0;
 	// SPDX-SnippetEnd
 
-	if (status != B_OK || actual_len == 0)
+	if (actual_len == 0)
 		goto resubmit;
 
 	// SPDX-SnippetBegin
@@ -167,24 +299,19 @@ acl_rx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
-	if (status == B_CANCELED || status == B_DEV_CRC_ERROR
-		|| (bdev->state & RUNNING) == 0)
-	// SPDX-SnippetEnd
+	if (status == B_CANCELED || (bdev->state & RUNNING) == 0)
 		return; // or not running anymore...
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	if (status == B_DEV_STALLED) {
-		// The endpoint is halted in the device, and nothing here clears
-		// that. Resubmitting would only stall again, at once: the
-		// controller resets its side of the endpoint on each stall.
-		ERROR("%s: endpoint stalled, no longer receiving\n", __func__);
-		return;
+	// A failed transfer is queued again too (receive_failed()).
+	if (status != B_OK) {
+		if (!receive_failed(bdev, false, data, status))
+			return;
+		goto resubmit;
 	}
+	receive_errors(bdev, false) = 0;
 	// SPDX-SnippetEnd
 
-	if (status != B_OK || actual_len == 0)
+	if (actual_len == 0)
 		goto resubmit;
 
 	// SPDX-SnippetBegin
@@ -301,6 +428,12 @@ submit_rx_event(bt_usb_dev* bdev)
 	if (buf == NULL)
 		return ENOMEM;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	receive_errors(bdev, true) = 0;
+	// SPDX-SnippetEnd
+
 	status = usb->queue_interrupt(bdev->intr_in_ep->handle,	buf, size,
 		event_complete, (void*)bdev);
 
@@ -325,6 +458,12 @@ submit_rx_acl(bt_usb_dev* bdev)
 
 	if (buf == NULL)
 		return ENOMEM;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	receive_errors(bdev, false) = 0;
+	// SPDX-SnippetEnd
 
 	status = usb->queue_bulk(bdev->bulk_in_ep->handle, buf, size,
 		acl_rx_complete, bdev);
@@ -410,6 +549,106 @@ command_complete(void* cookie, status_t status, void* data, size_t actual_len)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
+// SPDX-License-Identifier: MIT
+// An ACL packet the controller refused with a stall, on its way back out
+// (acl_tx_complete()).
+struct acl_tx_retry {
+	bt_usb_dev*	bdev;
+	net_buffer*	nbuf;
+	int32		retries;
+};
+
+static const int32 kMaxACLResends = 3;
+
+static void acl_tx_retry_complete(void* cookie, status_t status, void* data,
+	size_t actualLength);
+
+
+static void
+acl_tx_halt_cleared(void* cookie, status_t status, void* data,
+	size_t actualLength)
+{
+	acl_tx_retry* retry = (acl_tx_retry*)cookie;
+	bt_usb_dev* bdev = retry->bdev;
+	if (status == B_CANCELED || (bdev->state & RUNNING) == 0) {
+		nb_destroy(retry->nbuf);
+		free(retry);
+		return;
+	}
+	if (status != B_OK) {
+		ERROR("%s: the ACL out endpoint could not be cleared: %s\n",
+			__func__, strerror(status));
+	}
+	status_t error = usb->queue_bulk(bdev->bulk_out_ep->handle,
+		nb_get_whole_buffer(retry->nbuf), retry->nbuf->size,
+		acl_tx_retry_complete, retry);
+	if (error != B_OK) {
+		ERROR("%s: ACL packet of %" B_PRIu32 " bytes lost: %s\n", __func__,
+			retry->nbuf->size, strerror(error));
+		nb_destroy(retry->nbuf);
+		free(retry);
+	}
+}
+
+
+// Clears the bulk out endpoint's halt in the device, then sends nbuf again.
+// False when that could not be started; nbuf is then still the caller's.
+static bool
+acl_tx_resend(bt_usb_dev* bdev, net_buffer* nbuf, int32 retries)
+{
+	if (retries >= kMaxACLResends)
+		return false;
+	acl_tx_retry* retry = (acl_tx_retry*)malloc(sizeof(acl_tx_retry));
+	if (retry == NULL)
+		return false;
+	retry->bdev = bdev;
+	retry->nbuf = nbuf;
+	retry->retries = retries + 1;
+	status_t error = usb->queue_request(bdev->dev,
+		USB_REQTYPE_STANDARD | USB_REQTYPE_ENDPOINT_OUT,
+		USB_REQUEST_CLEAR_FEATURE, USB_FEATURE_ENDPOINT_HALT,
+		bdev->bulk_out_ep->descr->endpoint_address, 0, NULL,
+		acl_tx_halt_cleared, retry);
+	if (error != B_OK) {
+		free(retry);
+		return false;
+	}
+	ERROR("%s: the radio refused an ACL packet of %" B_PRIu32 " bytes;"
+		" clearing the halt and sending it again (%" B_PRId32 ")\n",
+		__func__, nbuf->size, retries + 1);
+	return true;
+}
+
+
+static void
+acl_tx_retry_complete(void* cookie, status_t status, void* data,
+	size_t actualLength)
+{
+	acl_tx_retry* retry = (acl_tx_retry*)cookie;
+	bt_usb_dev* bdev = retry->bdev;
+	net_buffer* nbuf = retry->nbuf;
+	const int32 retries = retry->retries;
+	free(retry);
+
+	if (status == B_OK) {
+		bdev->stat.successfulTX++;
+		bdev->stat.bytesTX += actualLength;
+		nb_destroy(nbuf);
+		return;
+	}
+	bdev->stat.errorTX++;
+	if (status == B_DEV_STALLED
+		&& (bdev->state & RUNNING) != 0 && acl_tx_resend(bdev, nbuf, retries))
+		return;
+	ERROR("%s: ACL packet of %" B_PRIu32 " bytes lost: %s\n", __func__,
+		nbuf->size, strerror(status));
+	nb_destroy(nbuf);
+}
+// SPDX-SnippetEnd
+
+
 void
 acl_tx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 {
@@ -423,7 +662,22 @@ acl_tx_complete(void* cookie, status_t status, void* data, size_t actual_len)
 		bdev->stat.bytesTX += actual_len;
 	} else {
 		bdev->stat.errorTX++;
-		// the packet has been lost, too late to requeue it
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 atomozero (RenkuOS)
+		// SPDX-License-Identifier: MIT
+		// From RenkuOS ef86c203f6 by atomozero: a halted bulk endpoint
+		// refuses every packet after the refused one, so the links went
+		// quiet without a word (a controller does that with data sent while
+		// it starts the encryption of a link, just when an HID device opens
+		// its channels). Clear the halt and send the packet again, at most
+		// three times. Asynchronously, as air/OS clears a receive halt: this
+		// is the USB completion thread.
+		if (status == B_DEV_STALLED && (bdev->state & RUNNING) != 0
+			&& acl_tx_resend(bdev, nbuf, 0))
+			return;
+		ERROR("%s: ACL packet of %" B_PRIu32 " bytes lost: %s\n", __func__,
+			nbuf->size, strerror(status));
+		// SPDX-SnippetEnd
 	}
 
 	nb_destroy(nbuf);
