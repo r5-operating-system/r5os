@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-16 - Kernel: scheduler, timer, C-state and x86_64 #DB fixes from the CPU audit (#5614)
+
+- **Problem:** the CPU code audit for the X1 Carbon Gen 8 freeze (#5614) turned up timer, C-state, MSR snapshot, x86_64 `#DB`, and scheduler hotplug/placement gaps alongside the HWP/ACPI/SMP fixes handled in a separate PR.
+- **What changed (R5):**
+  - `x86_apic.cpp`: `tsc_deadline_has_errata()` now checks Intel models `0x8E` and `0x9E` against Linux `deadline_match[]` (`arch/x86/kernel/apic/apic.c`, microcode `< 0x52`), and `apic_timer_init()` logs the boot CPU microcode level on the APIC timer mode line.
+  - `x86_cstates.cpp`: `cstates_wait()` now uses `__atomic_load_n(variable, __ATOMIC_SEQ_CST)` after `x86_monitor()`, and `r5_max_cstate 0` in kernel settings declines MWAIT so `cpu_idle()` falls back to HLT only (values `1` to `7` limit MWAIT states to C1..CN).
+  - `r5_pstate.cpp`: `format_report()` pins the calling thread to its current CPU while reading per-CPU MSRs.
+- **What changed (ported):**
+  - RenkuOS `ff544186d2` (MIT, David Beckman): x86_64 debug exception (`#DB`, vector 1) now uses its own IST 2 stack (`arch_cpu.h`, `arch_cpu.cpp`, `64/descriptors.cpp`, `64/interrupts.S`, GHSA-vvvj-mwr9-grf5).
+  - air/OS `557b04d2b2`, `8a4a43fa74`, `f2e1981be0`, `d10c133b83` (MIT, jmgasper): reschedule returning CPUs with ready pinned threads (`scheduler.cpp`), hold `gCoreHeapsLock` across both load heaps in power-saving placement (`power_saving.cpp`), take `SchedulerModeLocker` in `CPUEntry::_UpdateLoadEvent()` (`scheduler_cpu.cpp`), and preserve pinned-thread load across CPU parking (`scheduler_cpu.cpp`, `scheduler_thread.cpp`).
+- **Already in R5 / left out:** RenkuOS `c9696a8af4` (core CPU count division-by-zero guard), RenkuOS `cee91ce95b` (uncapped core load, covered by air/OS `GetRequestedLoad()`), and air/OS `30da1eeda2` (enabled MADT entries, PR #4212) were already in R5. RenkuOS `11d7a64023` (Westmere) and air/OS `1db94b093f` (frequency module after sleep) touch `intel_pstates.cpp` and are left out for the HWP PR (described in the PR body).
+- **Limits:** compile-checked only with the x86_64 cross compiler; no image build, no QEMU boot, and not tested on hardware.
 ## 2026-12-16 - Graphics: plugging in a second screen no longer stops the desktop, and no gray block beside the tab
 
 - **Problem (stick 2 of GPU round 1, start 2):** a second screen was plugged in while the desktop ran on the GPU. The main screen turned white, an app_server window thread stopped in the debugger, and the restart never finished, so the owner had to hold the power button. The syslog shows this order: the desktop became 3840x1080; the kernel refused a `BO_CREATE` of 107024384 bytes in VRAM twice as a bad size (`0x80000005`); then came the segment violation in `Painter::FillRectNoClipping()`, called from `SkiaDrawingEngine::FillRegion()`, `View::Draw()`, `Window::BeginUpdate()` and `ServerWindow::_MessageLooper()`; then twice `gpu draw failed: insert failed`; then the restart.

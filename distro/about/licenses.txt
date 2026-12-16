@@ -278,7 +278,7 @@ License: LICENCE.rtlwifi_firmware.txt
 Source: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
 
 # RenkuOS
-Code from RenkuOS: USB audio and MIDI, USB controller fixes, the I2C touchpad and TrackPoint fixes, two joystick fixes, an Intel display driver fix, desktop font and text fixes, and one ActivityMonitor temperature line per sensor, and fixes for USB, storage, network and virtio drivers. Copyright David Beckman, rations, atomozero, rainygirl, Bryan Irvine, Mas Ahmad Muhammad, duncanmcqueen, idumych, Felipe De Bene, Kevin Adams, wainohito, jmgasper, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell and Michael Spanier; InputReadyLine 2026 Haiku, Inc.
+Code from RenkuOS: USB audio and MIDI, USB controller fixes, the I2C touchpad and TrackPoint fixes, two joystick fixes, an Intel display driver fix, desktop font and text fixes, one ActivityMonitor temperature line per sensor, fixes for USB, storage, network and virtio drivers, and the x86_64 debug exception IST stack fix. Copyright David Beckman, rations, atomozero, rainygirl, Bryan Irvine, Mas Ahmad Muhammad, duncanmcqueen, idumych, Felipe De Bene, Kevin Adams, wainohito, jmgasper, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell and Michael Spanier; InputReadyLine 2026 Haiku, Inc.
 
 License: MIT
 Source: https://github.com/RenkuOS/Source
