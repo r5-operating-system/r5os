@@ -11,6 +11,7 @@
 #include "r5_translate.c"
 
 #include <poll.h>
+#include <sys/resource.h>
 
 
 static int gChecks;
@@ -23,6 +24,37 @@ static int gFailed;
 		gFailed++; \
 	} \
 } while (0)
+
+
+/* The fake kernel: a buffer export, a query of syncobj kSyncobj and a
+ * buffer free; every other call is ENOSYS (r5_device_key() is then 0). */
+enum { kSyncobj = 5, kExportBytes = 65536 };
+static int gExports;
+
+int
+r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
+{
+	(void)fd;
+	(void)bytes;
+	switch (op) {
+		case R5_GPU_BO_EXPORT: {
+			r5_gpu_bo_export *call = buf;
+			call->bytes = kExportBytes;
+			memset(call->token, 0x40 + ++gExports, sizeof(call->token));
+			return 0;
+		}
+		case R5_GPU_SYNCOBJ_QUERY: {
+			r5_gpu_syncobj *call = buf;
+			if (call->handle != kSyncobj)
+				return -EINVAL;
+			call->point = 0;
+			return 0;
+		}
+		case R5_GPU_BO_FREE:
+			return 0;
+	}
+	return -ENOSYS;
+}
 
 
 /* A stand-in with an import row, as app_server makes one. No device call. */
@@ -50,6 +82,18 @@ row_id(int fd)
 		id = row->id;
 	pthread_mutex_unlock(&sShareLock);
 	return id;
+}
+
+
+/* 1 when fd is a stand-in with a row (export rows have no id). */
+static int
+has_fd_row(int fd)
+{
+	int found;
+	pthread_mutex_lock(&sShareLock);
+	found = r5_share_fd_find(fd) != NULL;
+	pthread_mutex_unlock(&sShareLock);
+	return found;
 }
 
 
@@ -274,6 +318,136 @@ test_full(void)
 }
 
 
+/* The read end is close-on-exec only when the caller asks (DRM_CLOEXEC);
+ * the library's write end always is. */
+static void
+test_cloexec(void)
+{
+	r5_stand_in in;
+	CHECK(r5_share_local_fd(DRM_CLOEXEC, &in) == 0);
+	CHECK(fcntl(in.fd, F_GETFD) == FD_CLOEXEC);
+	CHECK(fcntl(in.writer, F_GETFD) == FD_CLOEXEC);
+	r5_share_local_close(&in);
+	CHECK(r5_share_local_fd(0, &in) == 0);
+	CHECK(fcntl(in.fd, F_GETFD) == 0);
+	CHECK(fcntl(in.writer, F_GETFD) == FD_CLOEXEC);
+	r5_share_local_close(&in);
+	printf("ok close-on-exec\n");
+}
+
+
+/* PRIME_HANDLE_TO_FD: a stand-in for the export, found by a dup() of it;
+ * the token is taken once. GEM_CLOSE of the handle ends a second export. */
+static void
+test_prime_export(void)
+{
+	struct drm_prime_handle prime;
+	struct drm_gem_close gem;
+	uint8_t token[R5_GPU_SHARE_TOKEN_BYTES];
+	uint8_t expect[R5_GPU_SHARE_TOKEN_BYTES];
+	uint32_t id = 0;
+	int copy;
+	memset(&prime, 0, sizeof(prime));
+	prime.handle = 3;
+	prime.flags = 0;
+	CHECK(r5_prime_export(9, &prime) == 0 && prime.fd >= 0);
+	CHECK(fcntl(prime.fd, F_GETFD) == 0);
+	copy = dup(prime.fd);
+	close(prime.fd);
+	memset(expect, 0x40 + gExports, sizeof(expect));
+	CHECK(r5_drm_fd_to_token(copy, token, &id) == 0 && id != 0);
+	CHECK(memcmp(token, expect, sizeof(token)) == 0);
+	/* One use. */
+	CHECK(r5_drm_fd_to_token(copy, token, &id) == r5_neg(EINVAL));
+	close(copy);
+
+	prime.flags = DRM_CLOEXEC;
+	CHECK(r5_prime_export(9, &prime) == 0 && prime.fd >= 0);
+	CHECK(fcntl(prime.fd, F_GETFD) == FD_CLOEXEC);
+	CHECK(has_fd_row(prime.fd) && used_rows() == 1);
+	memset(&gem, 0, sizeof(gem));
+	gem.handle = 3;
+	CHECK(r5_gem_close(9, &gem) == 0);
+	CHECK(r5_drm_fd_to_token(prime.fd, token, &id) == r5_neg(EINVAL));
+	CHECK(used_rows() == 0);
+	close(prime.fd);
+	printf("ok prime export\n");
+}
+
+
+/* An opaque syncobj fd comes back as its handle on the same file, also
+ * through a dup(); an unknown handle makes no stand-in and leaks no fd. */
+static void
+test_opaque_syncobj(void)
+{
+	int32_t out = -1;
+	uint32_t handle = 0;
+	int before;
+	int copy;
+	sweep();
+	before = open_fds();
+	CHECK(r5_sync_export_opaque(9, kSyncobj, &out) == 0 && out >= 0);
+	copy = dup(out);
+	close(out);
+	CHECK(r5_sync_import_opaque(9, copy, &handle) == 0 && handle == kSyncobj);
+	/* Another file is no match. */
+	CHECK(r5_sync_import_opaque(8, copy, &handle) != 0 && errno == EINVAL);
+	close(copy);
+	CHECK(r5_sync_export_opaque(9, 900, &out) != 0 && errno == EINVAL);
+	sweep();
+	CHECK(open_fds() == before);
+	printf("ok opaque syncobj\n");
+}
+
+
+/* At the fd limit a new stand-in first frees the closed ones, whose write
+ * ends still hold numbers, and tries again. */
+static void
+test_emfile(void)
+{
+	struct rlimit old;
+	struct rlimit low;
+	int fillers[64];
+	int filled = 0;
+	int fds[4];
+	int top = 0;
+	uint32_t id;
+	int fd;
+	int i;
+	sweep();
+	for (i = 0; i < 4; i++)
+		CHECK((fds[i] = stand_in(&id)) >= 0);
+	for (fd = 0; fd < 1024; fd++) {
+		if (fcntl(fd, F_GETFD) != -1)
+			top = fd;
+	}
+	for (i = 0; i < 4; i++)
+		close(fds[i]);
+	CHECK(used_rows() == 4);
+	CHECK(getrlimit(RLIMIT_NOFILE, &old) == 0);
+	low = old;
+	low.rlim_cur = (rlim_t)top + 1;
+	CHECK(setrlimit(RLIMIT_NOFILE, &low) == 0);
+	/* Every free number under the limit taken. */
+	while (filled < 64 && (fd = open("/dev/null", O_RDONLY)) >= 0)
+		fillers[filled++] = fd;
+	CHECK(errno == EMFILE);
+	/* Without the sweep there is no room for a pipe. */
+	{
+		int ends[2];
+		CHECK(pipe2(ends, O_CLOEXEC) != 0 && errno == EMFILE);
+	}
+	CHECK((fd = stand_in(&id)) >= 0 && row_id(fd) == id);
+	CHECK(used_rows() == 1);
+	close(fd);
+	for (i = 0; i < filled; i++)
+		close(fillers[i]);
+	CHECK(setrlimit(RLIMIT_NOFILE, &old) == 0);
+	sweep();
+	printf("ok fd limit\n");
+}
+
+
 int
 main(void)
 {
@@ -282,6 +456,10 @@ main(void)
 	test_last_close();
 	test_poll();
 	test_full();
+	test_cloexec();
+	test_prime_export();
+	test_opaque_syncobj();
+	test_emfile();
 	if (gFailed != 0) {
 		printf("FAIL %d of %d checks\n", gFailed, gChecks);
 		return 1;
