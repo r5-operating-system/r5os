@@ -873,7 +873,7 @@ public:
 	virtual	const char*			Identifier() const { return "shortcuts"; }
 	virtual	const char*			Name() const
 									{ return B_TRANSLATE("Keyboard shortcuts"); }
-	virtual	const char*			Category() const { return "devices"; }
+	virtual	const char*			Category() const { return "personalization"; }
 	virtual	const char*			Description() const;
 	virtual	const char*			Keywords() const;
 	virtual	BView*				CreateView(SettingsContext* context,
