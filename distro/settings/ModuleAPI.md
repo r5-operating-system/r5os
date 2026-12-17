@@ -33,6 +33,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_gamecontrollers` | Game controllers | `GameControllersModule.cpp`, `NetworkPage.cpp` |
 | `settings_information` | Information | `InformationModule.cpp` |
 | `settings_keyboard` | Keyboard (opens Keymap) | `LegacyKeyboard.cpp`, `LegacyPages.cpp` |
+| `settings_language` | Language and region | `LanguageModule.cpp` |
 | `settings_mouse` | Mouse (opens Input) | `LegacyMouse.cpp`, `LegacyPages.cpp` |
 | `settings_notifications` | Notifications | `NotificationsModule.cpp` |
 | `settings_online` | Online accounts (`docs/design/MAIL.md`; regular image only) | `OnlineModule.cpp`, `OnlinePage.cpp`, `ServerLookup.cpp` |

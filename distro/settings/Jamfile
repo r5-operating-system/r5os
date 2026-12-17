@@ -108,6 +108,15 @@ Addon settings_archives :
 	: $(r5SettingsLibs) libr5archive.so
 	;
 
+# Language and region (#5655): the Locale preferences, through the Locale
+# Kit's MutableLocaleRoster (<MutableLocaleRoster.h>, private headers locale).
+UsePrivateHeaders locale ;
+Addon settings_language :
+	LanguageModule.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs)
+	;
+
 # Data translations (#5651): the translators of the Translation Kit.
 Addon settings_datatranslations :
 	DataTranslationsModule.cpp
@@ -326,6 +335,7 @@ R5SettingsPageCatalog settings_notifications : NotificationsModule.cpp ;
 R5SettingsPageCatalog settings_virtualmemory : VirtualMemoryModule.cpp ;
 R5SettingsPageCatalog settings_archives : ArchivesModule.cpp ;
 R5SettingsPageCatalog settings_datatranslations : DataTranslationsModule.cpp ;
+R5SettingsPageCatalog settings_language : LanguageModule.cpp ;
 R5SettingsPageCatalog settings_power : PowerModule.cpp ;
 R5SettingsPageCatalog settings_information : InformationModule.cpp
 	RenameWindow.cpp ;
