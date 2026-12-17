@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-17 - Graphics: remove A1 and keep P6 switches off on Intel (#5629, #5649)
+
+- **Problem:** On 17 Dec 2026 the P6 switches of GPU performance round 1 (#5567) ran on the X1 (Intel UHD, ANV) and caused screen corruption on redraws plus slower resize latency (p95 26.7 ms vs 19.0 ms).
+- **What changed:** removed A1 completely (`gpu_compositor_scanout` switch, non-AMD back buffer export and `sPacket` in `GPUCopy.cpp`, RAM frame buffer path in `intel_extreme/mode.cpp`, and `intel_scanout()`/`intel_vram_phys()` in `intel_gpu_r5.cpp` so Intel answers `B_NOT_SUPPORTED` for `R5_GPU_SCANOUT_BO`); added `GPUNode::IsIntel()` so `Compositor::Create()` ignores `gpu_rect_compose`, `gpu_lean_barriers`, `gpu_draw_two_runs`, and `gpu_share_wait_us` on Intel with one syslog line (`app_server: P6 switches ignored on Intel (screen corruption, slower; see #5649)`) while leaving AMD defaults, paths, and log lines unchanged; removed `p7x` and A1 checks from `boot-next`, `p6-measure`, `check`, `plant-m10-stick.sh`, and `check-pre-stick.py` (`p7` now plants only HP `p7h`); updated `docs/GPU-ARCHITECTURE.md` and `docs/r5book/debug-flags.html`.
+- **Limits:** AMD behaviour is unchanged; a proper Intel scanout/performance path is tracked in #5649. Needs a lead build and a QEMU boot; no stick.
+- **How tested:** `check-pr-policy.py`, `check-smap.py`, Haiku x86_64 cross-compiler `-Wall -Werror -fsyntax-only` on every changed C++ file, `sh -n` on every changed shell script, `scripts/test-ac-drm.sh`, and `scripts/test-r5-sched.cpp`.
+
 ## 2026-12-17 - Graphics: Intel GPU reset synchronization, timer cancel and hang cleanup (#5632)
 
 - **Problem:** GPU stack review (#5632): `intel_gpu_kernel_stop()`, `intel_gpu_kernel_shutdown_begin()`, `intel_gpu_owns_ggtt()`, and `gpu_open()` did not wait for a running reset (`sResetting`); `intel_park_timer_cancel()` skipped `cancel_timer()` if `intel_park_timer()` had already cleared `sParkTimerArmed`; `intel_hang_release()` freed `sHangSpace` after a blind 1 ms sleep; `intel_wait_sequence()` dropped `sGpuLock` without calling `gpu_wait_reset()` or re-checking `sIntelGpu` on return and `intel_stage_p()` was not serialized; a `stage_p` timeout called `gpu_lost()` without triggering a GT reset; `intel_extreme_init()` ignored `intel_gpu_kernel_start()` failure leaving forcewake and GT interrupts on; and `intel_gpu_kernel_stop()` did not call `intel_hang_close()`.

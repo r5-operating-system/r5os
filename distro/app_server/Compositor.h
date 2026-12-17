@@ -499,7 +499,7 @@ private:
 			int32				fPendingSkipped;
 			const char*			fPendingSite;
 			BRegion				fPendingDamage;
-			// M11 step 3b, decision 4: gpu_compositor_scanout.
+			// M11 step 3b, decision 4: compositor direct scanout (AMD).
 			bool				fWantScanout;
 			bool				fScanoutLogged;
 			// GPU performance round 1, A2 and A3: gpu_page_flip and
