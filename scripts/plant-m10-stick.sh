@@ -19,8 +19,9 @@
 # start 1 in radeon_hd (only the
 # marker, every switch at its default) and the X1's start x1a in
 # intel_extreme; each machine reads only its own driver's file.
-# "plant-m10-stick.sh p7" plants the #5567 P6 stick: the HP's p7h and the
-# X1's p7x, one start each with every P6 switch on (boot-next, "HP p7h").
+# "plant-m10-stick.sh p7" plants the #5567 P6 stick: the HP's p7h,
+# one start with every P6 switch on (boot-next, "HP p7h"; P6 on Intel is
+# off, #5649).
 set -eu
 HAIKU=/home/nickr/r5os/haiku
 IMG="$HAIKU/generated.x86_64/r5-os-anyboot.iso"
@@ -96,22 +97,12 @@ p6x1h)
 		gpu_sync_wake_exact\ false gpu_p6_boot\ x1h > "$STAGE/intel_extreme"
 	;;
 p7)
-	# #5567 P6 stick: one start per machine with every P6 switch on and
-	# gpu_debug. The HP's p7h is h1 with the switches; the X1's p7x is x1h
-	# with the switches and gpu_app_server (A1's scanout on Intel needs it,
-	# #5584), with the thermal and HWP line every 10 s (below)
+	# #5567 P6 stick: HP-only (P6 on Intel is off, #5649). The HP's p7h is
+	# h1 with every P6 switch on and gpu_debug.
 	printf '%s\n' gpu_debug\ true gpu_compositor_scanout\ true \
 		gpu_rect_compose\ true gpu_draw_two_runs\ true \
 		gpu_lean_barriers\ true gpu_share_wait_us\ 1000 \
 		gpu_p6_boot\ p7h > "$STAGE/radeon_hd"
-	printf '%s\n' intel_ring\ true intel_fence\ true intel_kernel\ true \
-		gpu_render\ true gpu_selftest\ true gpu_present\ true gpu_opengl\ true \
-		intel_power\ true \
-		gpu_compositor\ true gpu_debug\ true gpu_lock_split\ false \
-		gpu_sync_wake_exact\ false gpu_compositor_scanout\ true \
-		gpu_rect_compose\ true gpu_draw_two_runs\ true \
-		gpu_lean_barriers\ true gpu_share_wait_us\ 1000 \
-		gpu_app_server\ true gpu_p6_boot\ p7x > "$STAGE/intel_extreme"
 	;;
 '') "$GIT" -C "$WINROOT" show "HEAD:distro/graphics/boot/radeon_hd" > "$STAGE/radeon_hd" ;;
 *)
@@ -135,7 +126,6 @@ if [ "${1:-}" = p6x1f ]; then
 fi
 # x1h: intel_pstates logs THERM_STATUS, PACKAGE_THERM_STATUS, HWP_STATUS
 # and the HWP request every 10 s (#5614); boot-next takes it out after x1h
-# (p7x as x1h)
 if [ "${1:-}" = p6x1h ] || [ "${1:-}" = p7 ]; then
 	echo 'r5_thermal_stats true' >> "$STAGE/kernel"
 fi

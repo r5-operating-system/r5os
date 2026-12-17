@@ -416,7 +416,7 @@ Correction (13 Dec 2026, while coding I7): the first version named `gpu_app_serv
 
 - `GPUNode` (app_server): the render node (`/dev/gpu/radeon_hd/0` when it is there, so AMD stays as it was, else the first `/dev/gpu/<driver>/0`) and its driver's settings, read by the compositor, the GPU copy and Skia.
 - A named `gpu_compositor true` in the settings of the render node's driver is the development override, as `gpu_present` and `gpu_opengl` are: the compositor and Skia then use a GPU that renders without `R5_GPU_CAP_AVAILABLE`. **Code in place (13 Dec 2026), not built.**
-- The GPU copy (a PM4 packet) stays AMD only. On 13 Dec the back buffer and the scanout went with it, so the screen got the CPU copy on Intel. Since #5434 and GPU performance round 1, A1 (#5567, 15 Dec 2026) the back buffer is exported from the driver's scanout on Intel with `gpu_compositor_scanout true`, and the compositor's Vulkan copy writes the screen (see "The screen on the Intel GPU, and X1 stick 1" below).
+- The GPU copy (a PM4 packet) stays AMD only. On 13 Dec the back buffer and the scanout went with it, so the screen got the CPU copy on Intel. Since #5434 and GPU performance round 1, A1 (#5567, 15 Dec 2026) the back buffer was exported from the driver's scanout on Intel with `gpu_compositor_scanout true`, and the compositor's Vulkan copy wrote the screen (see "The screen on the Intel GPU, and X1 stick 1" below). **Removed on 17 Dec 2026 (see #5649):** A1 and Intel scanout were removed after the X1 P6 stick showed screen corruption and slower resize latency; Intel stays on the plain CPU copy path.
 
 Stick: `boot-next i7` writes Intel boot 8 = boot 7 plus `gpu_compositor true` and `gpu_debug true` (app_server runs the compare set only with it). `check` wants the compositor and Skia on ANV, the compare set within the M12 tolerance and no GPU loss, and asks for a minute on the desktop.
 
@@ -507,7 +507,7 @@ Not verified: nothing is built or booted. The Mesa package revision has to go up
 
 **X1 stick 1.** The X1 start (`generated/boot-5625u-68/syslog` from line 19440) has no `intel_ring: legacy ring off` line: the driver read no switch, so it set up the legacy ring, the overlay and the status page and never started the render engine. The read of that stick found no `system/settings/kernel/drivers/intel_extreme`; the copy in that folder is from the read of stick 68 at 11:31. The stick was planted for the 5625U starts only. The settings path (`read_settings()`, `intel_gpu_switch()`, the kernel's `load_driver_settings()` from `/boot/system/settings/kernel/drivers`) was read and is right. New line: `intel_extreme: intel_gpu: switches ring N fence N kernel N (…)`, which names a missing file.
 
-**The scanout (#5434, point 1).** What Linux does, from the X1 trace and Linux 6.18, against R5:
+**The scanout (#5434, point 1; A1 removed 17 Dec 2026, see #5649).** What Linux does, from the X1 trace and Linux 6.18, against R5 (historical design of the removed A1 path):
 
 | What | Linux / trace | R5 now |
 |---|---|---|
@@ -521,7 +521,7 @@ Not verified: nothing is built or booted. The Mesa package revision has to go up
 
 **Mode changes.** The Intel accelerant frees and allocates the frame buffer on every mode set, also for the same mode, so its place can move. app_server lets go of the scanout before each mode set (`GPUCopy::FrameBufferGone()`, after the compositor has finished its frame): the buffer is freed and the generation moves on, so the compositor asks again and gets the new place. AMD does the same, which costs one more `R5_GPU_SCANOUT_BO` after a real mode change; a set of the mode already shown returns before it.
 
-Still different on purpose: Linux pins a frame buffer object per mode set and keeps it in its own GEM handle; R5 maps the accelerant's frame buffer and asks again after each mode set. Switches (intel_extreme settings, off on Intel): `gpu_app_server true`, `gpu_compositor_scanout true`, with `gpu_compositor true`. The app_server side is #5567's A1: on a non-AMD GPU, `BackBuffer()` asks `R5_GPU_SCANOUT_BO` first and puts the back buffer on the GPU only for a scanout of the same size; the copy stays on the CPU.
+Still different on purpose: Linux pins a frame buffer object per mode set and keeps it in its own GEM handle; R5 mapped the accelerant's frame buffer and asked again after each mode set. Switches (intel_extreme settings, off on Intel): `gpu_app_server true`, `gpu_compositor_scanout true`, with `gpu_compositor true`. The app_server side was #5567's A1: on a non-AMD GPU, `BackBuffer()` asked `R5_GPU_SCANOUT_BO` first and put the back buffer on the GPU only for a scanout of the same size; the copy stayed on the CPU. **Removed on 17 Dec 2026 (see #5649):** Intel now answers `B_NOT_SUPPORTED` to `R5_GPU_SCANOUT_BO` and ignores `gpu_compositor_scanout` and the P6 switches.
 
 Points 2 and 3 of #5434 were already in: the waitboost (`wait_boost`, above) and Settings › Information on any vendor (`r5_is_gpu_accelerated()`).
 
