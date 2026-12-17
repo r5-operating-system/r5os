@@ -60,6 +60,7 @@ What a launcher still needs:
 | VirtualMemory | `application/x-vnd.Haiku-VirtualMemory` | `virtualmemory` | Fully covered → launcher | Launcher (10 Dec 2026) |
 | Appearance | `application/x-vnd.Haiku-Appearance` | `fonts` (or `look`) | Fully covered → launcher | Launcher, opens `fonts` (10 Dec 2026) |
 | Backgrounds | `application/x-vnd.Haiku-Backgrounds` | `wallpaper` | Fully covered → launcher | Launcher (10 Dec 2026) |
+| DataTranslations | `application/x-vnd.Haiku-DataTranslations` | `datatranslations` | Fully covered → launcher (keeps drop install) | Launcher (17 Dec 2026, #5651) |
 | Bluetooth (R5) | `application/x-vnd.Haiku-BluetoothPrefs` | `bluetooth` | Fully covered → launcher (regular image only) | Launcher (10 Dec 2026) |
 | WiFi (R5) | `application/x-vnd.Haiku-WiFi` | `wifi` | Fully covered → launcher | Launcher (10 Dec 2026) |
 | Screen | `application/x-vnd.Haiku-Screen` | `display` | Not yet | Open |
@@ -351,6 +352,6 @@ real page first. Media (`application/x-vnd.Haiku-Media`) has no page.
 
 ## Programs without any page
 
-DataTranslations, E-mail, FileTypes, Locale, Media, Repositories,
+E-mail, FileTypes, Locale, Media, Repositories,
 ScreenSaver, Shortcuts, Time, Tracker preferences: no Settings page, so they
 stay as they are. Out of scope for this step.

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 SubDir HAIKU_TOP src preferences settings ;
 
-UsePrivateHeaders interface shared app net print r5gpu graphics ;
+UsePrivateHeaders interface shared app net print r5gpu graphics storage ;
 # The Power page: <PowerProtocol.h>, <syscalls.h> and <driver_settings.h>.
 UsePrivateHeaders power ;
 UsePrivateSystemHeaders ;
@@ -106,6 +106,13 @@ Addon settings_archives :
 	ArchivesModule.cpp
 	SettingsFont.cpp
 	: $(r5SettingsLibs) libr5archive.so
+	;
+
+# Data translations (#5651): the translators of the Translation Kit.
+Addon settings_datatranslations :
+	DataTranslationsModule.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) translation tracker
 	;
 
 Addon settings_power :
@@ -318,6 +325,7 @@ R5SettingsPageCatalog settings_theme : ThemeModule.cpp ColorsView.cpp Colors.cpp
 R5SettingsPageCatalog settings_notifications : NotificationsModule.cpp ;
 R5SettingsPageCatalog settings_virtualmemory : VirtualMemoryModule.cpp ;
 R5SettingsPageCatalog settings_archives : ArchivesModule.cpp ;
+R5SettingsPageCatalog settings_datatranslations : DataTranslationsModule.cpp ;
 R5SettingsPageCatalog settings_power : PowerModule.cpp ;
 R5SettingsPageCatalog settings_information : InformationModule.cpp
 	RenameWindow.cpp ;

@@ -25,6 +25,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_archives` | Archives | `ArchivesModule.cpp` |
 | `settings_bluetooth` | Bluetooth | `BluetoothModule.cpp` |
 | `settings_connections` | Connections | `ConnectionsModule.cpp`, `NetworkPage.cpp` |
+| `settings_datatranslations` | Data translations | `DataTranslationsModule.cpp` |
 | `settings_deskbar` | Desktop and Deskbar | `DeskbarModule.cpp` |
 | `settings_discovery` | Discovery | `DiscoveryModule.cpp`, `NetworkPage.cpp` |
 | `settings_display` | Display | `DisplayModule.cpp`, `DisplayScreens.cpp` |
