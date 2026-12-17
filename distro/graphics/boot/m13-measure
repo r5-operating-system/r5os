@@ -222,7 +222,7 @@ numbers() {
 				fr = fr " " name[k] " met;"
 			if (!(k in cmed))
 				co = co " " name[k] " none;"
-			else if (cmed[k] <= 8000)
+			else if (cmed[k] + 0 <= 8000)
 				co = co " " name[k] " met;"
 			else
 				co = co " " name[k] " not met (" ms(cmed[k]) ");"
@@ -273,6 +273,13 @@ if [ -f "$radeon" ]; then
 	cp "$radeon" "$dir/radeon_hd"
 fi
 syslog=$(finddir B_SYSTEM_LOG_DIRECTORY)/syslog
+this_boot() {
+	{ cat "$syslog.1" "$syslog.old" "$syslog" 2> /dev/null; } | awk '
+		/Welcome to the Haiku boot loader/ { n = 0 }
+		{ line[++n] = $0 }
+		END { for (i = 1; i <= n; i++) print line[i] }
+	'
+}
 
 say() {
 	echo "m13-measure: $1"
@@ -306,9 +313,10 @@ step() {
 say "start $(date +%T)"
 # The drawing warms up after Sign in (shaders, Skia pipelines); its
 # numbers are not the motion's. Wait for the warm-up line, at most 120 s.
-if grep -q 'app_server: gpu draw on' "$syslog"; then
+if this_boot | grep -aq 'app_server: gpu draw on'; then
 	n=0
-	while [ "$n" -lt 120 ] && ! grep -Eq 'app_server: gpu draw warm up [0-9]+ ms' "$syslog"
+	while [ "$n" -lt 120 ] \
+		&& ! this_boot | grep -aEq 'app_server: gpu draw (warm up [0-9]+ ms|raster, no draw warm up)'
 	do
 		sleep 2
 		n=$((n + 2))

@@ -26,9 +26,11 @@ MESA_VERSION = "26.3.2"
 # libdrm -6: sync-file waits always ask the kernel (#5585).
 # Mesa -9: the WSI offers premultiplied alpha, so a Vulkan view on glass
 # lets the window's glass show through (#5613).
-MESA_REVISION = "9"
+# Mesa -10 and libdrm -7: the WSI settings and acquire fixes and the
+# r5_translate.c fix of the GPU stack review, round 1 (#5634).
+MESA_REVISION = "10"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "6"
+LIBDRM_REVISION = "7"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"
