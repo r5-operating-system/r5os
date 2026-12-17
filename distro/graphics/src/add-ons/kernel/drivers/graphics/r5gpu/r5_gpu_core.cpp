@@ -1096,6 +1096,11 @@ gpu_retire_thread(void* data)
 			break;
 		gpu_retire_note(got);
 		gpu_lock();
+		gpu_wait_reset();
+		if (!sReady) {
+			gpu_unlock();
+			break;
+		}
 		/* The one-second timeout is active only while jobs are in flight.
 		 * Retire from the user fence first, then look at what is left. */
 		r5_gpu_eop();
@@ -2057,7 +2062,7 @@ gpu_defer_reclaim(uint64 seen)
 }
 
 
-/* Called with the GPU lock, from every path except the retire thread
+/* Called with the GPU lock, from every path except the thread
  * that runs the reset. Returns with the lock once no reset runs. The
  * end of a reset (REOPEN or OFF) notifies sEop. */
 void
@@ -2072,6 +2077,29 @@ gpu_wait_reset()
 		gpu_lock();
 		sEopWaiters--;
 	}
+}
+
+
+/* Bounded variant for shutdown hooks: called with the GPU lock. Returns
+ * true if no reset is running (still holding the lock), false if timeout
+ * expired while a reset is still in progress (still holding the lock). */
+bool
+gpu_wait_reset_timeout(bigtime_t timeout)
+{
+	bigtime_t deadline = system_time() + timeout;
+	while (sResetting) {
+		bigtime_t left = deadline - system_time();
+		if (left <= 0)
+			return false;
+		ConditionVariableEntry entry;
+		sEop.Add(&entry);
+		sEopWaiters++;
+		gpu_unlock();
+		entry.Wait(B_RELATIVE_TIMEOUT, left < 100000 ? left : 100000);
+		gpu_lock();
+		sEopWaiters--;
+	}
+	return true;
 }
 
 
@@ -2198,27 +2226,45 @@ gpu_hang_run(uint32 actions)
 
 
 static void
-gpu_hang(gpu_job* job, bigtime_t now)
+gpu_hang_start(gpu_client* guilty, const char* why)
 {
-	gpu_dprintf("gpu hang ring gfx seq %llu after %lld ms\n",
-		(unsigned long long)job->sequence,
-		(long long)((now - job->submitted) / 1000));
 	uint32 actions = r5_hang_step(&sHang, R5_HANG_EV_HANG, &sHang);
 	sCpStopped = false;
 	sFenceAllDirty = true;
 	if ((actions & R5_HANG_ACT_LOSE) != 0) {
 		if (sGuilty == NULL)
-			sGuilty = job->owner;
+			sGuilty = guilty;
 		/* Per file, so the file of a second hang is guilty as well. */
-		if (job->owner != NULL)
-			job->owner->guilty = true;
+		if (guilty != NULL)
+			guilty->guilty = true;
 		for (gpu_client* scan = sClientList; scan != NULL; scan = scan->next) {
 			if (scan->contexts > 0)
 				scan->lost = true;
 		}
-		gpu_lost(sInfo, "gpu lost watchdog");
+		gpu_lost(sInfo, why);
 	}
 	gpu_hang_run(actions & ~(R5_HANG_ACT_LOG | R5_HANG_ACT_LOSE));
+}
+
+
+static void
+gpu_hang(gpu_job* job, bigtime_t now)
+{
+	gpu_dprintf("gpu hang ring gfx seq %llu after %lld ms\n",
+		(unsigned long long)job->sequence,
+		(long long)((now - job->submitted) / 1000));
+	gpu_hang_start(job->owner, "gpu lost watchdog");
+}
+
+
+/* Trigger the hang-policy reset path from a backend (e.g. Intel stage P
+ * timeout) with the GPU lock held. */
+void
+gpu_hang_trigger(const char* why)
+{
+	if (sResetting || sGpuOff || sLost || sInfo == NULL)
+		return;
+	gpu_hang_start(NULL, why);
 }
 
 
@@ -4386,6 +4432,12 @@ gpu_open(const char* name, uint32 flags, void** cookie)
 	client->team = team_get_current_team_id();
 	client->uid = geteuid();
 	gpu_lock();
+	gpu_wait_reset();
+	if (!sReady || gR5GpuOps.device == NULL || gR5GpuOps.device() == NULL) {
+		gpu_unlock();
+		gpu_client_free(client);
+		return B_ERROR;
+	}
 	if (client->uid != 0) {
 		uint32 teamFiles = 0;
 		uint32 userFiles = 0;
