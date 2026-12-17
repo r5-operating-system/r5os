@@ -1,0 +1,140 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * What the Mouse and Touchpad pages share (#5670). See PointingDevices.h.
+ */
+
+
+#include "PointingDevices.h"
+
+#include <File.h>
+#include <FindDirectory.h>
+#include <Input.h>
+#include <List.h>
+#include <Message.h>
+#include <Path.h>
+
+#include <AppServerLink.h>
+#include <InputServerTypes.h>
+#include <ServerProtocol.h>
+#include <input_globals.h>
+
+
+static const char* kPointerScaleFile = "r5_cursor_scale";
+
+
+status_t
+r5_list_pointing_devices(pointing_kind kind, BStringList& names)
+{
+	names.MakeEmpty();
+
+	BList devices;
+	status_t status = get_input_devices(&devices);
+	if (status != B_OK)
+		return status;
+
+	for (int32 i = 0; i < devices.CountItems(); i++) {
+		BInputDevice* device = static_cast<BInputDevice*>(devices.ItemAt(i));
+		if (device == NULL)
+			continue;
+		if (device->Type() == B_POINTING_DEVICE && device->Name() != NULL) {
+			BMessage answer;
+			int32 subtype = B_UNKNOWN_POINTING_DEVICE;
+			if (device->Control(B_R5_GET_POINTING_DEVICE_SUBTYPE, &answer)
+					== B_OK) {
+				subtype = answer.GetInt32("be:device_subtype",
+					B_UNKNOWN_POINTING_DEVICE);
+			}
+			bool touchpad = subtype == B_TOUCHPAD_POINTING_DEVICE;
+			if (touchpad == (kind == kPointingTouchpad))
+				names.Add(device->Name());
+		}
+		delete device;
+	}
+	return B_OK;
+}
+
+
+status_t
+r5_get_mouse_wheel(const char* name, int32& speed, bool& reverse)
+{
+	speed = kR5DefaultWheelSpeed;
+	reverse = kR5DefaultWheelReverse;
+
+	BMessage command(IS_R5_GET_MOUSE_WHEEL);
+	BMessage reply;
+	if (name != NULL)
+		command.AddString("mouse_name", name);
+	status_t status = _control_input_server_(&command, &reply);
+	if (status != B_OK)
+		return status;
+
+	speed = reply.GetInt32("r5:wheel_speed", kR5DefaultWheelSpeed);
+	reverse = reply.GetBool("r5:wheel_reverse", kR5DefaultWheelReverse);
+	return B_OK;
+}
+
+
+status_t
+r5_set_mouse_wheel(const char* name, int32 speed, bool reverse)
+{
+	BMessage command(IS_R5_SET_MOUSE_WHEEL);
+	BMessage reply;
+	if (name != NULL)
+		command.AddString("mouse_name", name);
+	command.AddInt32("r5:wheel_speed", speed);
+	command.AddBool("r5:wheel_reverse", reverse);
+	return _control_input_server_(&command, &reply);
+}
+
+
+float
+r5_read_pointer_scale()
+{
+	float scale = 1.0f;
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK
+		&& path.Append(kPointerScaleFile) == B_OK) {
+		BFile file(path.Path(), B_READ_ONLY);
+		if (file.InitCheck() != B_OK
+			|| file.Read(&scale, sizeof(scale)) != (ssize_t)sizeof(scale)) {
+			scale = 1.0f;
+		}
+	}
+	// As Input's slider: 1 to 2 (app_server takes up to 3).
+	if (!(scale >= 1.0f))
+		scale = 1.0f;
+	if (scale > 2.0f)
+		scale = 2.0f;
+	return scale;
+}
+
+
+status_t
+r5_write_pointer_scale(float scale)
+{
+	if (!(scale >= 1.0f))
+		scale = 1.0f;
+	if (scale > 2.0f)
+		scale = 2.0f;
+
+	BPath path;
+	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
+	if (status == B_OK)
+		status = path.Append(kPointerScaleFile);
+	if (status != B_OK)
+		return status;
+
+	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	status = file.InitCheck();
+	if (status != B_OK)
+		return status;
+	if (file.Write(&scale, sizeof(scale)) != (ssize_t)sizeof(scale))
+		return B_IO_ERROR;
+
+	// app_server makes the cursors of this desktop again (#5670).
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_CURSOR_SCALE_CHANGED);
+	return link.Flush();
+}
