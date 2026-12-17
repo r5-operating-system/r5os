@@ -1,0 +1,100 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_language\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "Settings: Language and region"
+msgid "Display language:"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "If a program has no translation, use:"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "24 hour"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Number"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Formats like:"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Language"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Currency"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Later"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Time"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Move down"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Use month and day names from the display language"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "12 hour"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Add language…"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Translate application and folder names"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Language and region"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Move up"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+msgctxt "Settings: Language and region"
+msgid "language locale region country translation date time clock 24 hour number currency format"
+msgstr ""
+
+#. Fixed text (#5655): translate the meaning, keep it short
+msgctxt "Settings: Language and region"
+msgid "Choose your language and how dates and numbers look"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Remove"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Region"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Date"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Restart"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Deskbar and Tracker need to be restarted for this change to take effect. Would you like to restart them now?"
+msgstr ""
+
+msgctxt "Settings: Language and region"
+msgid "Clock:"
+msgstr ""
