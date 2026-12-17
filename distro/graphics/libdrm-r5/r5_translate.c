@@ -80,8 +80,9 @@ r5_trace_on(void)
 	return r5_host_gpu_trace;
 }
 #else
-static int sR5Debug = -1;
-static int sR5Trace = -1;
+static pthread_once_t sLogKeysOnce = PTHREAD_ONCE_INIT;
+static int sR5Debug = 0;
+static int sR5Trace = 0;
 /* The two log keys, read with Haiku's own parser (reuse audit C2,
    supersedes #5134): the settings of the driver whose render node is in
    use (r5_gpu_settings_driver(), r5_gpu_node.h: intel_extreme on Intel,
@@ -89,14 +90,12 @@ static int sR5Trace = -1;
    /boot/system/settings/kernel/drivers, as the kernel driver reads them.
    A key without a value means true, as in the kernel's reader. */
 static void
-r5_read_log_keys(void)
+r5_read_log_keys_once(void)
 {
 	char driver[64];
 	void *settings;
-	if (sR5Debug >= 0)
-		return;
-	sR5Debug = 0;
-	sR5Trace = 0;
+	int debug = 0;
+	int trace = 0;
 	r5_gpu_settings_driver(driver, sizeof(driver));
 	settings = load_driver_settings(driver);
 	if (settings == NULL) {
@@ -107,13 +106,20 @@ r5_read_log_keys(void)
 			"/boot/home/config/settings/kernel/drivers/%s", driver);
 		settings = load_driver_settings(old);
 	}
-	if (settings == NULL)
-		return;
-	sR5Debug = get_driver_boolean_parameter(settings, "gpu_debug", 0, 1)
-		? 1 : 0;
-	sR5Trace = get_driver_boolean_parameter(settings, "gpu_trace", 0, 1)
-		? 1 : 0;
-	unload_driver_settings(settings);
+	if (settings != NULL) {
+		debug = get_driver_boolean_parameter(settings, "gpu_debug", 0, 1)
+			? 1 : 0;
+		trace = get_driver_boolean_parameter(settings, "gpu_trace", 0, 1)
+			? 1 : 0;
+		unload_driver_settings(settings);
+	}
+	sR5Debug = debug;
+	sR5Trace = trace;
+}
+static void
+r5_read_log_keys(void)
+{
+	pthread_once(&sLogKeysOnce, r5_read_log_keys_once);
 }
 static int
 r5_debug_on(void)
