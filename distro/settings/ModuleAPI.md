@@ -39,6 +39,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_online` | Online accounts (`docs/design/MAIL.md`; regular image only) | `OnlineModule.cpp`, `OnlinePage.cpp`, `ServerLookup.cpp` |
 | `settings_power` | Power | `PowerModule.cpp` |
 | `settings_printers` | Printers (docs/PRINTERS.md) | `PrintersModule.cpp`, `PrintersPage.cpp`, `PrintersWindows.cpp` |
+| `settings_shortcuts` | Keyboard shortcuts | `ShortcutsModule.cpp` (with Haiku's `ShortcutsSpec.cpp`, `MetaKeyStateMap.cpp`) |
 | `settings_softwareupdate` | Software update (under About R5, 13 Dec 2026; links libr5update) | `SoftwareUpdateModule.cpp` |
 | `settings_sound` | Sound (opens Sounds) | `LegacySound.cpp`, `LegacyPages.cpp` |
 | `settings_theme` | Theme | `ThemeModule.cpp`, `ColorsView.cpp` |
