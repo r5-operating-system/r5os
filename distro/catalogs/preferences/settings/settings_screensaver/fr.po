@@ -1,0 +1,89 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_screensaver\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "screensaver blank idle lock corner preview"
+msgstr "économiseur écran vide inactif verrouiller coin aperçu"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "To turn the display off, see"
+msgstr "Pour éteindre l'écran, voir"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "No preview available"
+msgstr "Aucun aperçu disponible"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Start after:"
+msgstr "Démarrer après :"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Blackness"
+msgstr "Noir"
+
+#. Fixed text (#5662): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Show something on the screen while you are away"
+msgstr "Afficher quelque chose à l'écran pendant votre absence"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Click a corner: ▶ start now, ✕ never start"
+msgstr "Cliquez sur un coin : ▶ démarrer maintenant, ✕ ne jamais démarrer"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Could not load screen saver"
+msgstr "Impossible de charger l'économiseur d'écran"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Power"
+msgstr "Alimentation"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Test"
+msgstr "Tester"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Screen saver"
+msgstr "Économiseur d'écran"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "No options available"
+msgstr "Aucune option disponible"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Off"
+msgstr "Désactivé"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Lock the screen when the screen saver starts"
+msgstr "Verrouiller l'écran au démarrage de l'économiseur"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "When"
+msgstr "Quand"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "The screen saver does not start."
+msgstr "L'économiseur d'écran ne démarre pas."
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "None"
+msgstr "Aucun"
