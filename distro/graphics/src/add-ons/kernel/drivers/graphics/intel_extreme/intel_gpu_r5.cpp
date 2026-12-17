@@ -1259,21 +1259,28 @@ intel_stage_p(void* /*info*/, void* result)
 		if (out->status[i] == R5_GPU_P_TIMEOUT)
 			timedOut = true;
 	}
-	bool gone = sLost || sGpuOff || sIntelGpu == NULL || !sIntelGpu->kernel_on;
-	if (!timedOut || gone) {
+	bool stopped = sIntelGpu == NULL || !sIntelGpu->kernel_on;
+	bool gone = stopped || sLost || sGpuOff;
+	if (!timedOut || stopped) {
+		// Close directly when the step finished or intel_gpu_kernel_stop()
+		// already reset the GT.
 		stage_space_close(b);
 		stage_space_close(a);
 	} else {
-		// Save the timed-out spaces before triggering the hang-policy
-		// reset: if the GT reset succeeds, intel_selftest() closes them;
-		// if the reset fails (or GPU goes off), they stay pinned until
+		// The step timed out while the interface is still up: park the
+		// spaces in sStageLeft so the CS cannot DMA into freed pages.
+		// When the GPU is not already lost or off, dump and trigger the
+		// hang-policy reset (intel_selftest() closes sStageLeft after a
+		// successful reset); otherwise keep them parked until
 		// intel_gpu_kernel_stop() resets the GT or reboot.
 		intel_stage_left_close();
 		sStageLeft[0] = a;
 		sStageLeft[1] = b;
-		intel_wake();
-		intel_gpu_dump_engine(*sIntelGpu, "stage p timeout");
-		gpu_hang_trigger("stage p timeout");
+		if (!gone) {
+			intel_wake();
+			intel_gpu_dump_engine(*sIntelGpu, "stage p timeout");
+			gpu_hang_trigger("stage p timeout");
+		}
 	}
 	return out->first_fail == 0 ? B_OK : B_ERROR;
 }
@@ -1371,11 +1378,14 @@ intel_hang_job(void* /*info*/, uint64_t* sequence)
 }
 
 
-// GPU off, with the GPU lock (and sResetting true): if the engine still
+// GPU off, with the GPU lock (sResetting may be true after a failed reset,
+// or false on a second hang that went straight to OFF): if the engine still
 // polls the hang word, write 1 and wait for its breadcrumb on the fence
-// page without calling intel_progress() (no new submits, no park) and
-// without holding sGpuLock across the wait. If the GT is wedged and does
-// not finish within the deadline, keep sHangSpace pinned until GT stop.
+// page without calling intel_progress() (no new submits, no park). Drop
+// sGpuLock around the wait only while sResetting is true; when sResetting
+// is false, keep sGpuLock held so the retire thread cannot enter and run
+// intel_progress(). If the GT is wedged and does not finish within the
+// deadline, keep sHangSpace pinned until GT stop.
 static bool
 intel_hang_done()
 {
@@ -1403,14 +1413,21 @@ intel_hang_release()
 			bigtime_t left = deadline - system_time();
 			if (left <= 0)
 				break;
-			gpu_unlock();
-			if (sem >= B_OK) {
+			if (sResetting) {
+				gpu_unlock();
+				if (sem >= B_OK) {
+					acquire_sem_etc(sem, 1, B_RELATIVE_TIMEOUT,
+						left < 10000 ? left : 10000);
+				} else {
+					snooze(left < 1000 ? left : 1000);
+				}
+				gpu_lock();
+			} else if (sem >= B_OK) {
 				acquire_sem_etc(sem, 1, B_RELATIVE_TIMEOUT,
-					left < 10000 ? left : 10000);
+					left < 1000 ? left : 1000);
 			} else {
 				snooze(left < 1000 ? left : 1000);
 			}
-			gpu_lock();
 		}
 		atomic_add(&sIntelIrqWaiters, -1);
 	}
