@@ -609,6 +609,7 @@ AddFilesToPackage add-ons Settings :
 	settings_archives
 	settings_connections
 	settings_credits
+	settings_datatranslations
 	settings_deskbar
 	settings_discovery
 	settings_display
@@ -719,6 +720,7 @@ R5_SETTINGS_LAUNCHERS =
 	Appearance
 	Backgrounds
 	Bluetooth
+	DataTranslations
 	Deskbar
 	Network
 	Notifications
