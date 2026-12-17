@@ -131,6 +131,23 @@ Addon settings_screensaver :
 	: $(r5SettingsLibs) libscreensaver.so libr5admin.so
 	;
 
+# Keyboard shortcuts (#5658): the Shortcuts preferences. The page writes
+# shortcuts_settings through Haiku's ShortcutsSpec and MetaKeyStateMap
+# (src/preferences/shortcuts; ShortcutsSpec.cpp is R5's copy in distro/rest)
+# and libshortcuts_shared.a (key names, command parsing, the archived
+# testers and actions). input_agent reads that file.
+SubDirHdrs $(HAIKU_TOP) src preferences shortcuts ;
+SubDirHdrs $(HAIKU_TOP) src add-ons input_server filters shortcut_catcher ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences shortcuts ] ;
+Addon settings_shortcuts :
+	ShortcutsModule.cpp
+	ShortcutsSpec.cpp
+	MetaKeyStateMap.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) tracker
+		[ MultiArchDefaultGristFiles libshortcuts_shared.a ] libcolumnlistview.a
+	;
+
 # Data translations (#5651): the translators of the Translation Kit.
 Addon settings_datatranslations :
 	DataTranslationsModule.cpp
@@ -351,6 +368,7 @@ R5SettingsPageCatalog settings_archives : ArchivesModule.cpp ;
 R5SettingsPageCatalog settings_datatranslations : DataTranslationsModule.cpp ;
 R5SettingsPageCatalog settings_language : LanguageModule.cpp ;
 R5SettingsPageCatalog settings_screensaver : ScreenSaverModule.cpp ;
+R5SettingsPageCatalog settings_shortcuts : ShortcutsModule.cpp ;
 R5SettingsPageCatalog settings_power : PowerModule.cpp ;
 R5SettingsPageCatalog settings_information : InformationModule.cpp
 	RenameWindow.cpp ;

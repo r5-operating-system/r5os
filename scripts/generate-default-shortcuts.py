@@ -7,8 +7,9 @@
 The image puts data/settings/shortcuts_settings in the home of its account.
 Haiku's file has the three volume keys; R5's adds the two brightness keys and
 the microphone key. The list is the one in R5DefaultShortcuts.h, which the
-input agent runs for a person without the file and the Shortcuts preferences
-write when they make it: this script checks that the commands are the same.
+input agent runs for a person without the file and the Keyboard shortcuts page
+of Settings writes when it makes the file: this script checks that the
+commands are the same.
 
 The file is a flattened BMessage (Haiku's "HMF1" format, MessagePrivate.h)
 holding one archived ShortcutsSpec per key, as the Shortcuts preferences save
