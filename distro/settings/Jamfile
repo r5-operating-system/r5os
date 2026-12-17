@@ -117,6 +117,20 @@ Addon settings_language :
 	: $(r5SettingsLibs)
 	;
 
+# Screen saver (#5662): Haiku's ScreenSaver_settings through
+# ScreenSaverSettings and ScreenSaverRunner (libscreensaver.so, private
+# headers screen_saver; BScreenSaver from headers/os/add-ons/screen_saver).
+# LinkControl (the Power link) comes from NetworkPage.cpp; libr5admin.so
+# tells the guest account, which Login cannot lock.
+UseHeaders [ FDirName $(HAIKU_TOP) headers os add-ons screen_saver ] : true ;
+UsePrivateHeaders screen_saver ;
+Addon settings_screensaver :
+	ScreenSaverModule.cpp
+	NetworkPage.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libscreensaver.so libr5admin.so
+	;
+
 # Data translations (#5651): the translators of the Translation Kit.
 Addon settings_datatranslations :
 	DataTranslationsModule.cpp
@@ -336,6 +350,7 @@ R5SettingsPageCatalog settings_virtualmemory : VirtualMemoryModule.cpp ;
 R5SettingsPageCatalog settings_archives : ArchivesModule.cpp ;
 R5SettingsPageCatalog settings_datatranslations : DataTranslationsModule.cpp ;
 R5SettingsPageCatalog settings_language : LanguageModule.cpp ;
+R5SettingsPageCatalog settings_screensaver : ScreenSaverModule.cpp ;
 R5SettingsPageCatalog settings_power : PowerModule.cpp ;
 R5SettingsPageCatalog settings_information : InformationModule.cpp
 	RenameWindow.cpp ;
