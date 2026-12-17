@@ -48,7 +48,12 @@ enum {
 	// and share id -1 to learn whether app_server knows it: an older one
 	// answers B_ERROR, and the WSI then offers only the opaque swapchain.
 	// 'r5Sa' as a number.
-	AS_R5_SHARE_ALPHA = 0x72355361
+	AS_R5_SHARE_ALPHA = 0x72355361,
+	// #5670: the Mouse page of Settings wrote the pointer size of the
+	// desktop's person (r5_cursor_scale). Program -> app_server, no data,
+	// no reply; ServerApp passes it on to the Desktop, which makes its
+	// cursors again. 'r5Cs' as a number.
+	AS_R5_CURSOR_SCALE_CHANGED = 0x72354373
 };
 
 
