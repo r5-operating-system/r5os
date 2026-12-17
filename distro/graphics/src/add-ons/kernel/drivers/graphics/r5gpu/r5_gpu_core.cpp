@@ -2874,7 +2874,8 @@ gpu_wait_ready(const gpu_job* job, uint32 n)
 {
 	const r5_gpu_cs_sync* wait = &job->waits[n];
 	const gpu_sync* sync = &job->owner->syncs[wait->handle - 1u];
-	bool binary = (wait->flags & R5_GPU_CS_SYNC_BINARY) != 0;
+	bool binary = (wait->flags & R5_GPU_CS_SYNC_BINARY) != 0
+		|| wait->point == 0;
 	if (gpu_job_blocks(sync, wait->point, binary, job->sched))
 		return false;
 	if (binary)
@@ -3213,7 +3214,10 @@ gpu_sched_done(uint64 sched)
 
 /* K14: whether a buffer last used by job sched must stay parked. After a
  * loss the jobs are gone but the CP may still reach the buffer until a
- * reset stops it, so it stays, as the ring number kept it before. */
+ * reset stops it, so it stays, as the ring number kept it before. Keep
+ * the buffer parked while any job at or before sched is still live, so
+ * cancelling a newer queued job cannot free a buffer still in use by an
+ * earlier ring job (#5630). */
 static bool
 gpu_park_needed(uint64 sched)
 {
@@ -3221,7 +3225,7 @@ gpu_park_needed(uint64 sched)
 		return false;
 	if (sLost)
 		return true;
-	return !gpu_sched_done(sched);
+	return r5_sched_any_live_up_to(sJobs, kMaxJob, sched);
 }
 
 
@@ -3694,7 +3698,7 @@ gpu_job_blocks(const gpu_sync* sync, uint64 target, bool binary,
 static bool
 gpu_list_ready(const gpu_sync* sync, uint64 target, uint32 flags)
 {
-	bool binary = (flags & R5_GPU_WAIT_BINARY) != 0;
+	bool binary = (flags & R5_GPU_WAIT_BINARY) != 0 || target == 0;
 	bool available = (flags & R5_GPU_WAIT_AVAILABLE) != 0;
 	if (!available && gpu_job_blocks(sync, target, binary, 0))
 		return false;
@@ -3706,9 +3710,19 @@ gpu_list_ready(const gpu_sync* sync, uint64 target, uint32 flags)
 static bool
 gpu_list_submitted(const gpu_sync* sync, uint64 target, uint32 flags)
 {
-	if ((flags & R5_GPU_WAIT_BINARY) != 0)
+	if ((flags & R5_GPU_WAIT_BINARY) != 0 || target == 0)
 		return sync->submitted > 0;
 	return sync->submitted >= target;
+}
+
+
+static bigtime_t
+gpu_deadline(bigtime_t now, uint64 timeoutUs)
+{
+	if (timeoutUs >= (uint64)B_INFINITE_TIMEOUT
+		|| now >= B_INFINITE_TIMEOUT - (bigtime_t)timeoutUs)
+		return B_INFINITE_TIMEOUT;
+	return now + (bigtime_t)timeoutUs;
 }
 
 
@@ -3905,7 +3919,7 @@ gpu_sync_wait_list(gpu_client* client, void* buffer, size_t length)
 				return B_BAD_VALUE;
 		}
 	}
-	bigtime_t deadline = system_time() + (bigtime_t)in.timeout_us;
+	bigtime_t deadline = gpu_deadline(system_time(), in.timeout_us);
 	GpuWaitBoostGuard boostGuard;
 	gpu_sync_waiter waiter;
 	waiter.cv.Init(&waiter, "r5 gpu syncwait");
@@ -5726,7 +5740,7 @@ gpu_wait_value(gpu_client* client, volatile uint64* value, uint64 target,
 	waiter.client = client;
 	waiter.next = sFenceWaiters;
 	sFenceWaiters = &waiter;
-	bigtime_t deadline = system_time() + (bigtime_t)timeoutUs;
+	bigtime_t deadline = gpu_deadline(system_time(), timeoutUs);
 	status_t result = B_OK;
 	while (true) {
 		ConditionVariableEntry entry;

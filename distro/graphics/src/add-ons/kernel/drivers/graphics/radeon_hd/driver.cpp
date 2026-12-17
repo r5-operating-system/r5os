@@ -954,14 +954,19 @@ init_driver(void)
 		gDeviceInfo[found]->init_status = B_NO_INIT;
 		gDeviceInfo[found]->id = found;
 		gDeviceInfo[found]->pci = info;
-		gDeviceInfo[found]->registers = info->u.h0.base_registers[0];
 		gDeviceInfo[found]->pciID = kSupportedDevices[type].pciID;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 		if (gDeviceInfo[found]->pciID == 0)
 			gDeviceInfo[found]->pciID = info->device_id;
+		gDeviceInfo[found]->shared_area = -1;
+		gDeviceInfo[found]->registers_area = -1;
+		gDeviceInfo[found]->framebuffer_area = -1;
+		gDeviceInfo[found]->rom_area = -1;
 		gDeviceInfo[found]->doorbell_area = -1;
+		gDeviceInfo[found]->kernel_window_area = -1;
+		gDeviceInfo[found]->carveout_area = -1;
 // SPDX-SnippetEnd
 		gDeviceInfo[found]->deviceName = kSupportedDevices[type].deviceName;
 		gDeviceInfo[found]->chipsetID = kSupportedDevices[type].chipsetID;
