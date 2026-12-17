@@ -521,6 +521,7 @@ public:
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
 	virtual	void				MakeFocus(bool focus = true);
+	virtual	void				WindowActivated(bool active);
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
 
@@ -677,6 +678,17 @@ KeysField::MakeFocus(bool focus)
 	if (!focus)
 		StopRecording();
 	Invalidate();
+}
+
+
+void
+KeysField::WindowActivated(bool active)
+{
+	// Keys pressed in another window are not this field's; a field left
+	// waiting would show "Press the keys…" after the person comes back.
+	BView::WindowActivated(active);
+	if (!active)
+		StopRecording();
 }
 
 
@@ -917,6 +929,9 @@ ShortcutsView::ShortcutsView(ShortcutsModule* module)
 
 	fKeysLabel = new BStringView("keys label", B_TRANSLATE("Keys:"));
 	fKeysField = new KeysField("keys");
+	// Its slot is wider than its largest size; keep it under the action menu.
+	fKeysField->SetExplicitAlignment(
+		BAlignment(B_ALIGN_LEFT, B_ALIGN_VERTICAL_CENTER));
 	fKeysHint = new BStringView("keys hint",
 		B_TRANSLATE("Click and press the keys. Esc cancels."));
 	fKeysHint->SetHighUIColor(B_PANEL_TEXT_COLOR, B_DISABLED_LABEL_TINT);
@@ -1001,6 +1016,7 @@ ShortcutsView::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kMsgSelect:
 			if (!fUpdating) {
+				fKeysField->StopRecording();
 				// An action typed for the shortcut the box showed is kept;
 				// BTextControl sends its message only later.
 				_ActionTextChanged();
@@ -1085,6 +1101,8 @@ ShortcutsView::MessageReceived(BMessage* message)
 void
 ShortcutsView::ApplyList(const ShortcutList& list)
 {
+	// Revert and Defaults replace the list: stop waiting for keys first.
+	fKeysField->StopRecording();
 	int32 selected = _Selected();
 	fUpdating = true;
 	fList = list;
