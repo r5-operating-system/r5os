@@ -153,10 +153,10 @@ private:
 // SPDX-License-Identifier: MIT
 			// The wheel (#5670): percent of a step and natural
 			// scrolling, and what is left of a step between two events.
-			int32				fWheelSpeed;
-			bool				fWheelReverse;
-			float				fWheelRestX;
-			float				fWheelRestY;
+			int32				fWheelSpeed = kR5DefaultWheelSpeed;
+			bool				fWheelReverse = kR5DefaultWheelReverse;
+			float				fWheelRestX = 0.0f;
+			float				fWheelRestY = 0.0f;
 // SPDX-SnippetEnd
 };
 
@@ -182,11 +182,7 @@ MouseDevice::MouseDevice(MouseInputDevice& target, const char* driverPath)
 	fUpdateSettings(false),
 	fIsTouchpad(false),
 	fTouchpadSettingsMessage(NULL),
-	fTouchpadSettingsLock("Touchpad settings lock"),
-	fWheelSpeed(kR5DefaultWheelSpeed),
-	fWheelReverse(kR5DefaultWheelReverse),
-	fWheelRestX(0.0f),
-	fWheelRestY(0.0f)
+	fTouchpadSettingsLock("Touchpad settings lock")
 {
 	CALLED();
 

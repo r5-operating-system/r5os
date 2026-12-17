@@ -459,15 +459,6 @@ enum {
 	AS_R5_SHARE_STATUS,
 // SPDX-SnippetEnd
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// The pointer size of the desktop's person changed (#5670, the Mouse
-	// page of Settings): the Desktop reads r5_cursor_scale again. No data,
-	// no reply.
-	AS_R5_CURSOR_SCALE_CHANGED,
-// SPDX-SnippetEnd
-
 	AS_LAST_CODE
 };
 

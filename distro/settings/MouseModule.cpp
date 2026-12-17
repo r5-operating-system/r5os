@@ -1227,14 +1227,15 @@ MouseModule::_Wheel(const char* name)
 	if (name == NULL || name[0] == '\0')
 		return NULL;
 	std::map<BString, Wheel>::iterator it = fWheels.find(name);
-	if (it != fWheels.end())
-		return &it->second;
-	Wheel wheel;
-	r5_get_mouse_wheel(name, wheel.speed, wheel.reverse);
-	wheel.openedSpeed = wheel.speed;
-	wheel.openedReverse = wheel.reverse;
-	fWheels[name] = wheel;
-	return &fWheels[name];
+	if (it == fWheels.end()) {
+		Wheel wheel;
+		r5_get_mouse_wheel(name, wheel.speed, wheel.reverse);
+		wheel.openedSpeed = wheel.speed;
+		wheel.openedReverse = wheel.reverse;
+		it = fWheels.insert(std::make_pair(BString(name), wheel)).first;
+	}
+	Wheel* found = &it->second;
+	return found;
 }
 
 

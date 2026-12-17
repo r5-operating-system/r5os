@@ -17,7 +17,7 @@
 
 #include <AppServerLink.h>
 #include <InputServerTypes.h>
-#include <ServerProtocol.h>
+#include <R5ServerProtocol.h>
 #include <input_globals.h>
 
 

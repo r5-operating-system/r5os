@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2007-2026 Haiku, Inc.
+// SPDX-License-Identifier: MIT
 // Unmodified HVIF touchpad_icon of Haiku's Input preferences
 // (src/preferences/input/Input.rdef, Haiku commit
 // ed257f056fa6ee436d3eec8fd306cd4950fe5530). The icon of the Touchpad page

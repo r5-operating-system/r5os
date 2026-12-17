@@ -858,11 +858,7 @@ InputServer::MessageReceived(BMessage* message)
 			case IS_GET_CLICK_SPEED:
 			case IS_GET_KEY_REPEAT_RATE:
 			case IS_GET_KEY_MAP:
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 			case IS_R5_GET_MOUSE_WHEEL:
-// SPDX-SnippetEnd
 			{
 				// The Handle*() calls change a setting when its field is
 				// there, also for a question: a question keeps only the
@@ -903,11 +899,7 @@ InputServer::MessageReceived(BMessage* message)
 			case IS_RESTORE_KEY_MAP:
 			case IS_SET_METHOD:
 			case IS_FOCUS_IM_AWARE_VIEW:
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 			case IS_R5_SET_MOUSE_WHEEL:
-// SPDX-SnippetEnd
 			case IS_UNFOCUS_IM_AWARE_VIEW:
 			case IS_CONTROL_DEVICES:
 			case IS_METHOD_REGISTER:
@@ -1770,41 +1762,6 @@ InputServer::HandleGetSetMouseMap(BMessage* message, BMessage* reply)
 }
 
 
-status_t
-InputServer::HandleGetSetClickSpeed(BMessage* message, BMessage* reply)
-{
-	BString mouseName;
-	message->FindString("mouse_name", &mouseName);
-
-	MouseSettings* settings = _GetSettingsForMouse(mouseName);
-
-	bigtime_t clickSpeed;
-	if (message->FindInt64("speed", &clickSpeed) == B_OK) {
-		if (settings == NULL) {
-			BList allSettings;
-			_RunningMiceSettings(allSettings);
-			int count = allSettings.CountItems();
-			for (int i = 0; i < count; i++)
-				static_cast<MouseSettings*>(allSettings.ItemAt(i))->SetClickSpeed(clickSpeed);
-		} else {
-			settings->SetClickSpeed(clickSpeed);
-		}
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		_SaveLater(IS_SAVE_SETTINGS);
-// SPDX-SnippetEnd
-
-		return _PostMouseControlMessage(B_CLICK_SPEED_CHANGED, mouseName);
-	}
-
-	if (settings == NULL)
-		settings = _RunningMouseSettings();
-	return reply->AddInt64("speed", settings->ClickSpeed());
-}
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -1854,6 +1811,41 @@ InputServer::_HandleGetSetMouseWheel(BMessage* message, BMessage* reply)
 	return status;
 }
 // SPDX-SnippetEnd
+
+
+status_t
+InputServer::HandleGetSetClickSpeed(BMessage* message, BMessage* reply)
+{
+	BString mouseName;
+	message->FindString("mouse_name", &mouseName);
+
+	MouseSettings* settings = _GetSettingsForMouse(mouseName);
+
+	bigtime_t clickSpeed;
+	if (message->FindInt64("speed", &clickSpeed) == B_OK) {
+		if (settings == NULL) {
+			BList allSettings;
+			_RunningMiceSettings(allSettings);
+			int count = allSettings.CountItems();
+			for (int i = 0; i < count; i++)
+				static_cast<MouseSettings*>(allSettings.ItemAt(i))->SetClickSpeed(clickSpeed);
+		} else {
+			settings->SetClickSpeed(clickSpeed);
+		}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_SaveLater(IS_SAVE_SETTINGS);
+// SPDX-SnippetEnd
+
+		return _PostMouseControlMessage(B_CLICK_SPEED_CHANGED, mouseName);
+	}
+
+	if (settings == NULL)
+		settings = _RunningMouseSettings();
+	return reply->AddInt64("speed", settings->ClickSpeed());
+}
 
 
 // SPDX-SnippetBegin
@@ -2668,12 +2660,8 @@ InputServer::_IsClientRequest(uint32 what)
 		case IS_ACQUIRE_INPUT:
 		case IS_RELEASE_INPUT:
 		case IS_SCREEN_BOUNDS_UPDATED:
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 		case IS_R5_GET_MOUSE_WHEEL:
 		case IS_R5_SET_MOUSE_WHEEL:
-// SPDX-SnippetEnd
 			return true;
 	}
 	return false;

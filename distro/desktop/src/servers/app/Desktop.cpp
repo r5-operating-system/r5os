@@ -113,6 +113,7 @@
 #include <DataIO.h>
 #include <image.h>
 #include <R5Admin.h>
+#include <R5ServerProtocol.h>
 #include <String.h>
 // SPDX-SnippetEnd
 
