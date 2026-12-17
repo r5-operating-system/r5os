@@ -1,0 +1,89 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_screensaver\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "screensaver blank idle lock corner preview"
+msgstr "Bildschirmschoner leer Leerlauf sperren Ecke Vorschau"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "To turn the display off, see"
+msgstr "Zum Ausschalten des Bildschirms siehe"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "No preview available"
+msgstr "Keine Vorschau verfügbar"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Start after:"
+msgstr "Starten nach:"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Blackness"
+msgstr "Schwarz"
+
+#. Fixed text (#5662): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Show something on the screen while you are away"
+msgstr "Etwas auf dem Bildschirm zeigen, während Sie weg sind"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Click a corner: ▶ start now, ✕ never start"
+msgstr "Klicken Sie auf eine Ecke: ▶ jetzt starten, ✕ nie starten"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Could not load screen saver"
+msgstr "Bildschirmschoner konnte nicht geladen werden"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Power"
+msgstr "Energie"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Test"
+msgstr "Testen"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Screen saver"
+msgstr "Bildschirmschoner"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "No options available"
+msgstr "Keine Optionen verfügbar"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Off"
+msgstr "Aus"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Lock the screen when the screen saver starts"
+msgstr "Bildschirm sperren, wenn der Bildschirmschoner startet"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "When"
+msgstr "Wann"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "The screen saver does not start."
+msgstr "Der Bildschirmschoner startet nicht."
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "None"
+msgstr "Keiner"
