@@ -1,0 +1,124 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_language\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Display language:"
+msgstr "Weergavetaal:"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "If a program has no translation, use:"
+msgstr "Als een programma geen vertaling heeft, gebruik:"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "24 hour"
+msgstr "24 uur"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Number"
+msgstr "Getal"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Formats like:"
+msgstr "Notatie zoals:"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Language"
+msgstr "Taal"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Currency"
+msgstr "Valuta"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Later"
+msgstr "Later"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Time"
+msgstr "Tijd"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Move down"
+msgstr "Omlaag"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Use month and day names from the display language"
+msgstr "Namen van maanden en dagen uit de weergavetaal gebruiken"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "12 hour"
+msgstr "12 uur"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Add language…"
+msgstr "Taal toevoegen…"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Translate application and folder names"
+msgstr "Namen van programma's en mappen vertalen"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Language and region"
+msgstr "Taal en regio"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Move up"
+msgstr "Omhoog"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "language locale region country translation date time clock 24 hour number currency format"
+msgstr "language locale region country translation date time clock 24 hour number currency format taal regio land vertaling datum tijd klok uur getal valuta notatie"
+
+#. Fixed text (#5655): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Choose your language and how dates and numbers look"
+msgstr "Kies je taal en hoe datums en getallen eruitzien"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Remove"
+msgstr "Verwijderen"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Region"
+msgstr "Regio"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Date"
+msgstr "Datum"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Restart"
+msgstr "Opnieuw starten"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Deskbar and Tracker need to be restarted for this change to take effect. Would you like to restart them now?"
+msgstr "Deskbar en Tracker moeten opnieuw starten voordat deze wijziging werkt. Wil je ze nu opnieuw starten?"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Clock:"
+msgstr "Klok:"
