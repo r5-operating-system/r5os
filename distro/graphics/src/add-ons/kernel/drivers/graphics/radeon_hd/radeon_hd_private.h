@@ -91,6 +91,14 @@ struct radeon_info {
 
 extern status_t radeon_hd_init(radeon_info& info);
 extern void radeon_hd_uninit(radeon_info& info);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern void radeon_vram_pool_init();
+extern void radeon_vram_pool_uninit();
+extern status_t radeon_vram_pool_alloc(radeon_info& info, uint64 bytes,
+	uint64 alignment, bool claim, uint64* _offset);
+// SPDX-SnippetEnd
 
 
 #endif  /* RADEON_RD_PRIVATE_H */

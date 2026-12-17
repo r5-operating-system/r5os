@@ -402,6 +402,8 @@ static bool sOutputsReady;
 static pthread_mutex_t sOutputLock = PTHREAD_MUTEX_INITIALIZER;
 static int32 sOutputGeneration = 1;
 static thread_id sOutputPollThread = -1;
+static sem_id sOutputPollSem = -1;
+static int32 sDisplayStop = 0;
 
 static void cursor_program_locked();
 static void outputs_unlock();
@@ -509,8 +511,14 @@ outputs_commit()
 static status_t
 outputs_poll_thread(void*)
 {
-	while (true) {
-		snooze(500000);
+	while (atomic_get(&sDisplayStop) == 0) {
+		if (sOutputPollSem >= 0) {
+			acquire_sem_etc(sOutputPollSem, 1, B_RELATIVE_TIMEOUT, 500000);
+		} else {
+			snooze(500000);
+		}
+		if (atomic_get(&sDisplayStop) != 0)
+			break;
 		pthread_mutex_lock(&sOutputLock);
 		for (uint32 i = 0; i < sOutputCount; i++) {
 			core_output& output = sOutputs[i];
@@ -621,6 +629,8 @@ outputs_after_boot(const r5_display_output* shown, uint32 count,
 	sOutputsReady = true;
 
 	if (sOutputCount > 0) {
+		atomic_set(&sDisplayStop, 0);
+		sOutputPollSem = create_sem(0, "display core hot plug");
 		sOutputPollThread = spawn_thread(outputs_poll_thread,
 			"display core hot plug", B_LOW_PRIORITY, NULL);
 		if (sOutputPollThread >= 0)
@@ -1312,7 +1322,7 @@ retrace_thread(void*)
 	uint32 statMissed = 0;
 	bigtime_t statLate = 0;
 	bigtime_t statLateMax = 0;
-	while (true) {
+	while (atomic_get(&sDisplayStop) == 0) {
 		r5_display_scanout where;
 		pthread_mutex_lock(&sOutputLock);
 		int status = r5_display_scanout_position(sDisplay, sRetraceConnector,
@@ -1598,7 +1608,11 @@ r5_display_core_start()
 	device.device = info.pciID;
 	device.revision = info.pciRev;
 	device.videoBios = gInfo->rom;
-	device.videoBiosSize = gInfo->rom != NULL ? gInfo->rom[2] * 512 : 0;
+	uint32 biosSize = (gInfo->rom != NULL && info.rom_size >= 3)
+		? (uint32)gInfo->rom[2] * 512u : 0;
+	if (biosSize > info.rom_size)
+		biosSize = info.rom_size;
+	device.videoBiosSize = biosSize;
 	device.fbStart = fbStart;
 	device.fbEnd = fbEnd;
 	device.fbPhysical = fbPhysical;
@@ -1693,4 +1707,29 @@ r5_display_core_start()
 		close(marker);
 	}
 	return status == 0 ? B_OK : B_ERROR;
+}
+
+
+void
+r5_display_core_uninit()
+{
+	atomic_set(&sDisplayStop, 1);
+	if (sOutputPollSem >= 0) {
+		delete_sem(sOutputPollSem);
+		sOutputPollSem = -1;
+	}
+	status_t ignored = B_OK;
+	if (sOutputPollThread >= 0) {
+		wait_for_thread(sOutputPollThread, &ignored);
+		sOutputPollThread = -1;
+	}
+	if (sRetraceThread >= 0) {
+		wait_for_thread(sRetraceThread, &ignored);
+		sRetraceThread = -1;
+	}
+	if (sRetraceSem >= 0) {
+		delete_sem(sRetraceSem);
+		sRetraceSem = -1;
+	}
+	atomic_set(&sDisplayStop, 0);
 }

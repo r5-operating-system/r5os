@@ -2710,6 +2710,28 @@ amd_sensor_log_once(int32 bit)
 }
 
 
+extern "C" void
+r5_gpu_stop_begin(void* info)
+{
+	gpu_lock();
+	while (sResetting) {
+		ConditionVariableEntry entry;
+		sEop.Add(&entry);
+		gpu_unlock();
+		entry.Wait(B_RELATIVE_TIMEOUT, 100000);
+		gpu_lock();
+	}
+	gpu_lost(info, "radeon_hd uninit");
+}
+
+
+extern "C" void
+r5_gpu_stop_end()
+{
+	gpu_unlock();
+}
+
+
 static int
 amd_read_sensors(void* info, void* buffer)
 {
@@ -2731,14 +2753,12 @@ amd_read_sensors(void* info, void* buffer)
 	memset(&fresh, 0, sizeof(fresh));
 	int32 gfx = -1;
 	int32 video = -1;
-	/* No SMU message while a reset runs (it sends the mode-2 message and
-	 * restarts the GPU without the GPU lock). */
+	/* Lock order: sSensorLock -> gLock -> sGpuLock. Holding gLock keeps the
+	 * registers mapped across radeon_hd_uninit(); holding sGpuLock keeps a
+	 * mode-2 reset from starting while we talk to the SMU mailbox. */
+	mutex_lock(&gLock);
 	gpu_lock();
 	bool resetting = sResetting;
-	gpu_unlock();
-	/* The driver's lock keeps the registers mapped: radeon_hd_uninit runs
-	 * with it, on the last close. */
-	mutex_lock(&gLock);
 	bool open = device->open_count > 0 && device->init_status == B_OK
 		&& device->registers != 0 && device->registers_area >= 0;
 	uint64 tableMc = 0;
@@ -2809,7 +2829,16 @@ amd_read_sensors(void* info, void* buffer)
 		else if (amd_sensor_log_once(kSensorLogLegacy))
 			dprintf("radeon_hd: sensors: legacy temperature read failed\n");
 	}
+	gpu_unlock();
 	mutex_unlock(&gLock);
+	if (resetting && sSensorAt != 0) {
+		out->count = sSensorLast.count;
+		out->throttle = sSensorLast.throttle;
+		out->time = sSensorLast.time;
+		memcpy(out->sensor, sSensorLast.sensor, sizeof(out->sensor));
+		mutex_unlock(&sSensorLock);
+		return B_OK;
+	}
 	fresh.time = (uint64)now;
 	sSensorLast = fresh;
 	sSensorAt = now;

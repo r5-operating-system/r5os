@@ -301,8 +301,11 @@ r5_vm_new_page(r5_vm* vm, int leaf)
 }
 
 
-/* Four levels, root first. A missing table page is allocated. The leaf
- * stores the caller PTE. Returns 0 when the pool or the allocator is out. */
+/* Four levels, root first. A missing table page is allocated when mapping
+ * (pte != 0); unmapping (pte == 0) skips missing tables without allocating.
+ * The leaf stores the caller PTE, or kR5VmPteEmpty (AMDGPU_PTE_EXECUTABLE,
+ * clearing VALID and PRT) on unmap (Linux amdgpu_vm_clear_freed +
+ * amdgpu_vm_pte_update_flags). Returns 0 when the pool or allocator is out. */
 static inline int
 r5_vm_map_page(r5_vm* vm, uint64_t va, uint64_t pte)
 {
@@ -314,13 +317,19 @@ r5_vm_map_page(r5_vm* vm, uint64_t va, uint64_t pte)
 		&& vm->last_l1_va == l1_va) {
 		index = vm->last_leaf;
 	} else {
-		if (vm->used == 0 && !r5_vm_new_page(vm, 0))
-			return 0;
+		if (vm->used == 0) {
+			if (pte == 0)
+				return 1;
+			if (!r5_vm_new_page(vm, 0))
+				return 0;
+		}
 		index = 0;
 		for (int level = 3; level >= 1; level--) {
 			uint32_t slot = r5_vm_index(va, (uint32_t)level);
 			uint64_t entry = vm->pages[index].cpu[slot];
 			if (!r5_vm_is_table(entry)) {
+				if (pte == 0)
+					return 1;
 				if (!r5_vm_new_page(vm, level == 1))
 					return 0;
 				vm->pages[index].cpu[slot] = r5_vm_pde(
@@ -337,13 +346,7 @@ r5_vm_map_page(r5_vm* vm, uint64_t va, uint64_t pte)
 	}
 	uint32_t leaf = r5_vm_index(va, 0);
 	if (pte == 0) {
-		if (vm->has_prt) {
-			uint64_t current = vm->pages[index].cpu[leaf];
-			if ((current & kR5Gfx9PtePrt) == 0)
-				vm->pages[index].cpu[leaf] = kR5VmPteEmpty;
-		} else {
-			vm->pages[index].cpu[leaf] = kR5VmPteEmpty;
-		}
+		vm->pages[index].cpu[leaf] = kR5VmPteEmpty;
 	} else {
 		if ((pte & kR5Gfx9PtePrt) != 0)
 			vm->has_prt = 1;

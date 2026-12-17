@@ -39,6 +39,8 @@ extern "C" status_t vm_set_area_memory_type(area_id id,
 #include <stdarg.h>
 
 extern "C" void r5_gpu_retire_wake();
+extern "C" void r5_gpu_stop_begin(void* info);
+extern "C" void r5_gpu_stop_end();
 extern "C" int r5_gpu_switch_named(void* settings, const char* name);
 extern "C" void r5_gpu_report_checks(int switchedOff, int firmwareOk,
 	int selftestOk);
@@ -74,6 +76,7 @@ static uint32 sLastRing = 0;
 static uint8 sFirstRaw[4][32];
 static area_id sSystemArea = -1;
 static bool sGfx9Started = false;
+static bool sVmid1 = false;
 /* GPU sensors design (docs/design/GPU-SENSORS.md): the SMU driver table,
  * 4 KiB of VRAM taken once after a start that landed its fence (Linux
  * puts it in VRAM, renoir_ppt.c SMU_TABLE_INIT). sSensorsStopped is set
@@ -305,32 +308,18 @@ kvram(void* cookie, uint64 bytes, uint64 align, uint64* offset, uint8** address)
 {
 	radeon_info* info = (radeon_info*)cookie;
 	radeon_shared_info* shared = info->shared_info;
-	if (offset == NULL || bytes == 0 || shared == NULL)
+	if (offset == NULL || bytes == 0 || shared == NULL
+		|| info->kernel_window == NULL)
 		return B_BAD_VALUE;
-	if (align < 4096)
-		align = 4096;
-	uint64 start = shared->vram_pool_offset;
-	uint64 end = start + shared->vram_pool_bytes;
-	uint64 cursor = shared->vram_pool_cursor;
-	r5_vram_hole holes[R5_VRAM_HOLES];
 	uint64 placed = 0;
-	int i;
-	for (i = 0; i < R5_VRAM_HOLES; i++) {
-		holes[i].offset = shared->vram_hole_offset[i];
-		holes[i].bytes = shared->vram_hole_bytes[i];
-	}
-	if (!r5_vram_bump(cursor, start, end, bytes, align, holes,
-			R5_VRAM_HOLES, sTmrClaim, &placed))
-		return B_NO_MEMORY;
-	if (info->kernel_window == NULL || placed < shared->vram_pool_offset)
-		return B_NO_MEMORY;
+	status_t status = radeon_vram_pool_alloc(*info, bytes, align,
+		sTmrClaim != 0, &placed);
+	if (status != B_OK)
+		return status;
 	if (sTmrClaim) {
-		shared->vram_hole_offset[0] = placed;
-		shared->vram_hole_bytes[0] = bytes;
 		dprintf("radeon_hd: psp tmr claim 0x%llx+0x%llx\n",
 			(unsigned long long)placed, (unsigned long long)bytes);
 	}
-	shared->vram_pool_cursor = placed + bytes;
 	*offset = placed;
 	if (address != NULL) {
 		*address = info->kernel_window
@@ -1098,8 +1087,14 @@ gfx9_shutdown_hook(bool reboot, void* cookie)
 void
 r5_gfx9_kernel_stop()
 {
+	/* Wait for any running reset and mark render-node clients lost under
+	 * sGpuLock (lock order: gLock -> sGpuLock) before tearing down MMIO,
+	 * IH and kernel VRAM areas. */
+	r5_gpu_stop_begin(sInfo);
 	/* GPU sensors design: the table's window goes away below. */
 	sSensorTable = NULL;
+	sGfx9Started = false;
+	sVmid1 = false;
 	if (sShutdownHooked) {
 		r5_unregister_shutdown_hook(gfx9_shutdown_hook, NULL);
 		sShutdownHooked = false;
@@ -1154,6 +1149,8 @@ r5_gfx9_kernel_stop()
 		sInfo->carveout_base = 0;
 		sInfo->carveout_bytes = 0;
 	}
+	sInfo = NULL;
+	r5_gpu_stop_end();
 }
 
 
@@ -1768,7 +1765,6 @@ static r5_vm sVm;
 static r5_vm_page sVmPages[1024];
 static r5_vm_page sFreePtPages[4096];
 static r5_vm_page_pool sPtPool = { sFreePtPages, 4096, 0 };
-static bool sVmid1 = false;
 /* gfx9_vmid_per_file. The shared tree stays sVm. A file keeps its own. */
 static bool sVmidPerFile = false;
 static uint64 sSharedRoot = 0;
@@ -2302,6 +2298,7 @@ r5_gfx9_shared_vm(void)
  * writes a whole range and then flushes once. With the GPU lock. */
 static int32 sMapBatchDepth = 0;
 static bool sMapBatchPending = false;
+static bool sMapBatchTouchVmid1 = false;
 
 
 void
@@ -2315,9 +2312,12 @@ r5_gfx9_vm_map_batch(int on)
 		sMapBatchDepth--;
 	/* At every end, also a nested one: a flush may follow it. */
 	if (sMapBatchPending) {
+		bool touchVmid1 = sMapBatchTouchVmid1;
 		sMapBatchPending = false;
+		sMapBatchTouchVmid1 = false;
 		asm volatile("sfence" ::: "memory");
-		r5_gfx9_vmid1_touch();
+		if (touchVmid1)
+			r5_gfx9_vmid1_touch();
 	}
 }
 
@@ -2331,6 +2331,8 @@ r5_gfx9_vm_map(r5_vm* vm, uint64 va, uint64 pte)
 		return false;
 	if (sMapBatchDepth > 0) {
 		sMapBatchPending = true;
+		if (!r5_gfx9_flush_on_change() || vm == &sVm)
+			sMapBatchTouchVmid1 = true;
 		return true;
 	}
 	asm volatile("sfence" ::: "memory");
