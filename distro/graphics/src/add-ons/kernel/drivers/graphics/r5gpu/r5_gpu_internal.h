@@ -318,6 +318,7 @@ void gpu_unlock();
 // benaphore as it was. Release with gpu_unlock().
 bool gpu_try_lock(bigtime_t timeout);
 void gpu_wait_reset();
+void gpu_detach_clients();
 bool gpu_wait_reset_timeout(bigtime_t timeout);
 void gpu_hang_trigger(const char* why);
 void gpu_lost(void* info, const char* why);
