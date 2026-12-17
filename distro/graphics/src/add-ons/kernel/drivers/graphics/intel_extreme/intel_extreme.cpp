@@ -860,6 +860,19 @@ intel_free_memory(intel_info &info, addr_t base)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+status_t
+intel_free_user_memory(intel_info& info, addr_t base)
+{
+	if (intel_gpu_owns_ggtt(base))
+		return B_NOT_ALLOWED;
+	return intel_free_memory(info, base);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /* Review of #5584: intel_gart clears a B_APERTURE_NEED_PHYSICAL run with
  * vm_page_allocate_page_run(VM_PAGE_ALLOC_CLEAR), through the kernel's
  * write-back map of RAM. The display plane, the CPU's write-combined

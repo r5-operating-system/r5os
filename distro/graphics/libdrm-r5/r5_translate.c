@@ -1483,7 +1483,7 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 					slot = &waits[waitCount++];
 				}
 				slot->handle = list[n].handle;
-				slot->flags = 0;
+				slot->flags = list[n].point == 0 ? R5_GPU_CS_SYNC_BINARY : 0;
 				slot->point = list[n].point;
 			}
 		} else if (chunk->chunk_id == AMDGPU_CHUNK_ID_DEPENDENCIES) {
@@ -1534,6 +1534,18 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 
 
 static uint64_t
+r5_rel_timeout_us(uint64_t timeout_nsec)
+{
+	const uint64_t kMaxUs = 1ull << 40;
+	if (timeout_nsec == 0)
+		return 0;
+	if (timeout_nsec >= kMaxUs * 1000ull)
+		return kMaxUs;
+	return (timeout_nsec + 999ull) / 1000ull;
+}
+
+
+static uint64_t
 r5_timeout_us(int64_t timeout_nsec)
 {
 	struct timespec now;
@@ -1547,9 +1559,9 @@ r5_timeout_us(int64_t timeout_nsec)
 		else
 			left = 0;
 	}
-	if (left < 0)
-		left = 0;
-	return (uint64_t)(left / 1000);
+	if (left <= 0)
+		return 0;
+	return r5_rel_timeout_us((uint64_t)left);
 }
 
 
@@ -1941,7 +1953,7 @@ r5_wait_cs(int fd, union drm_amdgpu_wait_cs *wait)
 		wait->out.status = 0;
 		return 0;
 	}
-	fence.timeout_us = r5_timeout_us((int64_t)wait->in.timeout);
+	fence.timeout_us = r5_rel_timeout_us(wait->in.timeout);
 	if (r5_call(fd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0) {
 		if (errno == ETIMEDOUT
 #if defined(__HAIKU__)

@@ -772,7 +772,7 @@ r5_gpu_fence_wait_checked(const r5_gpu_fence_slot* slot, uint64_t target,
 		return 0;
 	if ((waitFlags & R5_GPU_WAIT_FOR_SUBMIT) != 0)
 		return 1;
-	if ((waitFlags & R5_GPU_WAIT_BINARY) != 0)
+	if ((waitFlags & R5_GPU_WAIT_BINARY) != 0 || target == 0)
 		submitted = slot->submitted > 0;
 	else
 		submitted = slot->submitted >= target;
@@ -784,7 +784,7 @@ static inline int
 r5_gpu_fence_wait_one(const r5_gpu_fence_slot* slot, uint64_t target,
 	uint32_t waitFlags)
 {
-	int binary = (waitFlags & R5_GPU_WAIT_BINARY) != 0;
+	int binary = (waitFlags & R5_GPU_WAIT_BINARY) != 0 || target == 0;
 	if ((waitFlags & R5_GPU_WAIT_AVAILABLE) != 0) {
 		/* The submitted point, never blocked by a job. */
 		if (binary)

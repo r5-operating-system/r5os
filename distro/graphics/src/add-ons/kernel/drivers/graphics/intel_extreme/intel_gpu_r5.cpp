@@ -1328,6 +1328,7 @@ intel_hang_job(void* /*info*/, uint64_t* sequence)
 	}
 	memset(&sJobs[slot], 0, sizeof(sJobs[slot]));
 	sJobs[slot].live = true;
+	sJobs[slot].written = true;
 	sJobs[slot].sequence = assigned;
 	sJobs[slot].submitted = system_time();
 	*sequence = assigned;
@@ -1346,6 +1347,24 @@ intel_hang_release()
 		snooze(1000);
 	}
 	intel_hang_close();
+}
+
+
+bool
+intel_gpu_owns_ggtt(addr_t base)
+{
+	if (base == 0 || !sReady)
+		return false;
+	gpu_lock();
+	bool owned = false;
+	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
+		if (sVms[i] != NULL && sVms[i]->ctx_base == base) {
+			owned = true;
+			break;
+		}
+	}
+	gpu_unlock();
+	return owned;
 }
 
 

@@ -4145,6 +4145,21 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		// pictures come as AS_CREATE_PICTURE data; they are not kept.
 		case AS_R5_DRAW_COMPARE:
 		{
+			Compositor* compositor = fDesktop->GetCompositor();
+			const char* refused = NULL;
+			if (compositor == NULL || !compositor->DebugEnabled())
+				refused = "gpu_debug off";
+			else if (compositor->Skia() == NULL)
+				refused = "gpu_draw off";
+			else if (!compositor->IsActive())
+				refused = "cpu mode";
+			if (refused != NULL) {
+				fLink.StartMessage(B_NOT_ALLOWED);
+				fLink.AttachString(refused);
+				fLink.Flush();
+				break;
+			}
+
 			draw_compare_request request;
 			int32 repeat = 1;
 			link.Read<int32>(&request.width);
@@ -4163,24 +4178,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (status == B_OK)
 				status = draw_compare_import(link, scaled);
 
-			Compositor* compositor = fDesktop->GetCompositor();
-			const char* refused = NULL;
-			if (compositor == NULL || !compositor->DebugEnabled())
-				refused = "gpu_debug off";
-			else if (compositor->Skia() == NULL)
-				refused = "gpu_draw off";
-			else if (!compositor->IsActive())
-				refused = "cpu mode";
 			draw_compare_result result;
 			memset(&result, 0, sizeof(result));
-			if (status == B_OK && refused == NULL) {
+			if (status == B_OK) {
 				status = draw_compare(compositor->Skia(), request,
 					picture.Get(), scaled.Get(), repeat, result);
 			}
-			if (refused != NULL) {
-				fLink.StartMessage(B_NOT_ALLOWED);
-				fLink.AttachString(refused);
-			} else if (status != B_OK) {
+			if (status != B_OK) {
 				fLink.StartMessage(status);
 				fLink.AttachString(result.gpuFailed ? "gpu failed"
 					: strerror(status));
