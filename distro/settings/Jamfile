@@ -130,8 +130,8 @@ Addon settings_shortcuts :
 	ShortcutsSpec.cpp
 	MetaKeyStateMap.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) [ MultiArchDefaultGristFiles libshortcuts_shared.a ]
-		libcolumnlistview.a
+	: $(r5SettingsLibs) tracker
+		[ MultiArchDefaultGristFiles libshortcuts_shared.a ] libcolumnlistview.a
 	;
 
 # Data translations (#5651): the translators of the Translation Kit.
