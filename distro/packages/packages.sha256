@@ -19,12 +19,12 @@
 #
 # file	sha256	role
 libglvnd-1.7.0-1-x86_64.hpkg	c875fca92691ccf860a8eff57db71526b724c17a0be7882aa8d4d641119182d0	image
-libdrm-2.4.134-8-x86_64.hpkg	SHA256-AFTER-BUILD	image
-mesa-26.3.2-11-x86_64.hpkg	SHA256-AFTER-BUILD	image
+libdrm-2.4.134-8-x86_64.hpkg	b53f134982b0a5cfc2828e1c5c26e56561d2fcd2c3b402289b3a233c60c65d45	image
+mesa-26.3.2-11-x86_64.hpkg	0048333fde9f48c0eb0db0f10e352f43ae4b920ef4fd7e774b9f7492fca569a5	image
 mesa_devel-26.3.2-1-x86_64.hpkg	61f5edf6524ceba276a6c14c3240c8d3da031c8f3da3c4ab6d81577157fadc32	image
-mesa_lavapipe-26.3.2-11-x86_64.hpkg	SHA256-AFTER-BUILD	image
-mesa_radv-26.3.2-11-x86_64.hpkg	SHA256-AFTER-BUILD	image
-mesa_anv-26.3.2-11-x86_64.hpkg	SHA256-AFTER-BUILD	image
+mesa_lavapipe-26.3.2-11-x86_64.hpkg	9f234c9c3d3c275b7fcf2e126edbda026f3ab4eea9ec34021deb4fcd8b21e348	image
+mesa_radv-26.3.2-11-x86_64.hpkg	9065296d8e20a97c64772782de6f4655e08ced6b70592a7849b6c1eb0baece9a	image
+mesa_anv-26.3.2-11-x86_64.hpkg	faad91e103abeaa88b12eec4732c05ff84a9c421c79193ed3d10f3a239f3a006	image
 vulkan_loader-1.4.367-5-x86_64.hpkg	c374b030206e4e8a9c54525cabd32ce2e9a90a77063ad3ceb89aa41498f9b695	image
 vulkan_tools-1.4.367-2-x86_64.hpkg	1ff788b41f6682a44c6eda99af0a21dd8684b31d12e091562cd6e38ac9c1f7d7	image
 vulkanteapot-1.0.0-9-x86_64.hpkg	b4025b0599b04d8990549ab753f1853d6fa8a8aa453a072de52103e73e2bbef2	image
