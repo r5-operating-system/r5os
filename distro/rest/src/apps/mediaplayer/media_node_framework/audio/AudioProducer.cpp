@@ -17,6 +17,11 @@
 
 #include <BufferGroup.h>
 #include <Buffer.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Autolock.h>
+// SPDX-SnippetEnd
 #include <MediaDefs.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -150,9 +155,7 @@ AudioProducer::AudioProducer(const char* name, AudioSupplier* supplier,
 	fOutputEnabled(true),
 	fFramesSent(0),
 	fStartTime(0),
-	fSupplier(supplier),
-
-	fPeakListener(NULL)
+	fSupplier(supplier)
 {
 	TRACE("%p->AudioProducer::AudioProducer(%s, %p, %d)\n", this, name,
 		supplier, lowLatency);
@@ -686,7 +689,15 @@ AudioProducer::HandleEvent(const media_timed_event* event, bigtime_t lateness,
 void
 AudioProducer::SetPeakListener(BHandler* handler)
 {
-	fPeakListener = handler;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Made here, on the window thread, while the view still exists. It is
+	// invalid when handler is NULL or not attached to a looper.
+	BMessenger listener(handler);
+	BAutolock locker(fPeakListenerLock);
+	fPeakListener = listener;
+// SPDX-SnippetEnd
 }
 
 
@@ -866,7 +877,18 @@ AudioProducer::_FillNextBuffer(bigtime_t eventTime)
 		track->WriteFrames(buffer->Data(), frameCount);
 #endif // DEBUG_TO_FILE
 
-	if (fPeakListener
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The window thread may change the listener at any time (MainWin's
+	// destructor sets NULL), so it is copied once, under the lock.
+	BMessenger peakListener;
+	{
+		BAutolock locker(fPeakListenerLock);
+		peakListener = fPeakListener;
+	}
+
+	if (peakListener.IsValid()
 		&& fOutput.format.u.raw_audio.format
 			== media_raw_audio_format::B_AUDIO_FLOAT) {
 		// TODO: extend the peak notifier for other sample formats
@@ -894,20 +916,17 @@ AudioProducer::_FillNextBuffer(bigtime_t eventTime)
 		}
 		bigtime_t realTime = TimeSource()->RealTimeFor(
 			fStartTime + startTime, 0);
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 		// The event runs up to the output latency later, on the event
 		// queue's thread. A BHandler pointer was used then even when its
 		// window had quit in between (Alt+Q while playing), and MediaPlayer
 		// crashed in BHandler::Looper() (#3647, Haiku #19680). A messenger
 		// just fails to deliver.
 		MessageEvent* event = new (std::nothrow) MessageEvent(realTime,
-			BMessenger(fPeakListener), message);
-// SPDX-SnippetEnd
+			peakListener, message);
 		if (event != NULL)
 			EventQueue::Default().AddEvent(event);
 	}
+// SPDX-SnippetEnd
 
 	return buffer;
 }
