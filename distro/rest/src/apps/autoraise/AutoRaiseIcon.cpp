@@ -522,7 +522,7 @@ PRINT(("if (!%s && (%li, %li)isin(%" B_PRId32 ")(%" B_PRId32 ", %" B_PRId32
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 						thread_id raiser = spawn_thread(fronter, "fronter",
-							B_NORMAL_PRIORITY, (void *)tv);
+							B_NORMAL_PRIORITY, (void*)tv);
 						tv->last_raiser_thread = raiser;
 						if (raiser >= 0)
 							tv->RememberFronter(raiser);

@@ -20,7 +20,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include <Autolock.h>
+#include <AutoLocker.h>
 // SPDX-SnippetEnd
 #include <MediaDefs.h>
 // SPDX-SnippetBegin
@@ -695,7 +695,7 @@ AudioProducer::SetPeakListener(BHandler* handler)
 	// Made here, on the window thread, while the view still exists. It is
 	// invalid when handler is NULL or not attached to a looper.
 	BMessenger listener(handler);
-	BAutolock locker(fPeakListenerLock);
+	AutoLocker<BLocker> locker(fPeakListenerLock);
 	fPeakListener = listener;
 // SPDX-SnippetEnd
 }
@@ -884,7 +884,7 @@ AudioProducer::_FillNextBuffer(bigtime_t eventTime)
 	// destructor sets NULL), so it is copied once, under the lock.
 	BMessenger peakListener;
 	{
-		BAutolock locker(fPeakListenerLock);
+		AutoLocker<BLocker> locker(fPeakListenerLock);
 		peakListener = fPeakListener;
 	}
 
