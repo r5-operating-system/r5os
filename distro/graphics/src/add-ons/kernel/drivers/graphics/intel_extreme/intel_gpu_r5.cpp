@@ -1242,11 +1242,16 @@ intel_stage_p(void* /*info*/, void* result)
 		stage_end(stage_store(b.batch, kStageDataVa + 12, 0xb1b1b1b1));
 		uint64 first = 0;
 		uint64 second = 0;
-		if (!stage_run(a, &first) || !stage_run(b, &second))
+		if (!stage_run(a, &first)) {
 			stage_result(out, "two spaces", R5_GPU_P_ROOM);
-		else if (!intel_wait_sequence(second, kStageWait))
+		} else if (!stage_run(b, &second)) {
+			if (!intel_wait_sequence(first, kStageWait))
+				stage_result(out, "two spaces", R5_GPU_P_TIMEOUT);
+			else
+				stage_result(out, "two spaces", R5_GPU_P_ROOM);
+		} else if (!intel_wait_sequence(second, kStageWait)) {
 			stage_result(out, "two spaces", R5_GPU_P_TIMEOUT);
-		else {
+		} else {
 			stage_result(out, "two spaces", a.data[3] == 0xa1a1a1a1
 				&& b.data[3] == 0xb1b1b1b1 ? R5_GPU_P_OK : R5_GPU_P_SKIP);
 		}
