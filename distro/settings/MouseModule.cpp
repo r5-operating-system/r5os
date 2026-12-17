@@ -227,7 +227,7 @@ BSize
 MousePicture::MinSize()
 {
 	float u = _Unit();
-	return BSize(roundf(u * 124.0f), roundf(u * 184.0f));
+	return BSize(roundf(u * 100.0f), roundf(u * 144.0f));
 }
 
 
@@ -249,8 +249,8 @@ BRect
 MousePicture::_Body() const
 {
 	float u = _Unit();
-	float width = roundf(u * 120.0f);
-	float height = roundf(u * 180.0f);
+	float width = roundf(u * 96.0f);
+	float height = roundf(u * 140.0f);
 	BRect bounds = Bounds();
 	float left = floorf(bounds.left + (bounds.Width() - width) / 2.0f);
 	float top = floorf(bounds.top + (bounds.Height() - height) / 2.0f);
@@ -329,14 +329,20 @@ MousePicture::Draw(BRect updateRect)
 	SetHighColor(line);
 	StrokeLine(BPoint(body.left + roundf(radius * 0.12f), buttonsArea.bottom),
 		BPoint(body.right - roundf(radius * 0.12f), buttonsArea.bottom));
-	for (int32 visual = 1; visual < fType; visual++) {
-		if (fType == 3) {
-			// the wheel has its own outline
-			continue;
+	if (fType == 3) {
+		// both buttons get an edge next to the wheel, the same on each side
+		BRect left = _ButtonRect(0);
+		BRect right = _ButtonRect(2);
+		StrokeLine(BPoint(left.right, left.top + 1),
+			BPoint(left.right, left.bottom));
+		StrokeLine(BPoint(right.left, right.top + 1),
+			BPoint(right.left, right.bottom));
+	} else {
+		for (int32 visual = 1; visual < fType; visual++) {
+			BRect rect = _ButtonRect(visual);
+			StrokeLine(BPoint(rect.left, rect.top + 1),
+				BPoint(rect.left, rect.bottom));
 		}
-		BRect rect = _ButtonRect(visual);
-		StrokeLine(BPoint(rect.left, rect.top + 1),
-			BPoint(rect.left, rect.bottom));
 	}
 	if (fType == 3) {
 		BRect wheel = _ButtonRect(1);
@@ -674,9 +680,6 @@ MouseView::MouseView(MouseModule* module)
 			.End()
 		.AddGlue();
 	buttonsBox->AddChild(buttonsGroup);
-	buttonsBox->SetExplicitMinSize(BSize(roundf(u * 260.0f), B_SIZE_UNSET));
-	buttonsBox->SetExplicitMaxSize(BSize(roundf(u * 300.0f),
-		B_SIZE_UNLIMITED));
 
 	// Moving and clicking: words at both ends, as the touchpad of Input.
 	fPointerSpeed = new BSlider("pointer speed", B_TRANSLATE("Pointer speed"),
@@ -761,21 +764,40 @@ MouseView::MouseView(MouseModule* module)
 		.Add(fScrollSpeed)
 		.Add(fClickSpeed)
 		.Add(testArea)
+		.AddGlue();
+	movingBox->AddChild(movingGroup);
+
+	// Scrolling and pointer: in the left column under Buttons, so the page
+	// fits the window without a scrollbar at font 12.
+	BBox* pointerBox = new BBox("pointer box");
+	pointerBox->SetLabel(r5_settings_box_title(
+		B_TRANSLATE("Scrolling and pointer")));
+	BGroupView* pointerGroup = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Group<>(pointerGroup)
+		.SetInsets(B_USE_DEFAULT_SPACING)
 		.Add(fNatural)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fSizeField)
 			.AddGlue()
 			.End()
 		.Add(fMoreSwitch)
-		.Add(fMoreGroup)
+		.Add(fMoreGroup);
+	pointerBox->AddChild(pointerGroup);
+
+	BGroupView* leftColumn = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
+	BLayoutBuilder::Group<>(leftColumn)
+		.Add(buttonsBox)
+		.Add(pointerBox)
 		.AddGlue();
-	movingBox->AddChild(movingGroup);
+	leftColumn->SetExplicitMinSize(BSize(roundf(u * 260.0f), B_SIZE_UNSET));
+	leftColumn->SetExplicitMaxSize(BSize(roundf(u * 340.0f),
+		B_SIZE_UNLIMITED));
 
 	fNoMouse = new BStringView("no mouse", B_TRANSLATE("No mouse found."));
 
 	fContent = new BGroupView(B_HORIZONTAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(fContent)
-		.Add(buttonsBox, 0)
+		.Add(leftColumn, 0)
 		.Add(movingBox, 1);
 
 	BLayoutBuilder::Group<>(this)
