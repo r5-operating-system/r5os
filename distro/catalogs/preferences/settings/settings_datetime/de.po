@@ -186,6 +186,10 @@ msgid "Set the time automatically"
 msgstr "Uhrzeit automatisch stellen"
 
 msgctxt "Time"
+msgid "Now:"
+msgstr ""
+
+msgctxt "Time"
 msgid "Antarctica"
 msgstr ""
 
@@ -207,10 +211,6 @@ msgstr ""
 msgctxt "Settings: Date and time"
 msgid "Show the clock in the Deskbar"
 msgstr "Uhr in der Deskbar anzeigen"
-
-msgctxt "Time"
-msgid "\nNow: "
-msgstr ""
 
 #, fuzzy
 msgctxt "Settings: Date and time"

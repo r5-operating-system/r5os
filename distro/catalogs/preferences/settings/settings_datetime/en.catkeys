@@ -1,4 +1,4 @@
-1	english	x-vnd.R5OS-settings_datetime	981890783
+1	english	x-vnd.R5OS-settings_datetime	3009794125
 Show the day of the week	Settings: Date and time		Show the day of the week
 OK	Time		OK
 Australia	Time		Australia
@@ -40,12 +40,12 @@ Time:	Settings: Date and time		Time:
 Asia	Time		Asia
 Set the date, the time and your time zone	Settings: Date and time		Set the date, the time and your time zone
 Set the time automatically	Settings: Date and time		Set the time automatically
+Now:	Time		Now:
 Antarctica	Time		Antarctica
 Deskbar clock	Settings: Date and time		Deskbar clock
 Date and time	Settings: Date and time		Date and time
 Africa	Time		Africa
 Show the clock in the Deskbar	Settings: Date and time		Show the clock in the Deskbar
-\nNow: 	Time		\nNow: 
 Clock	Settings: Date and time		Clock
 Could not create socket	Time		Could not create socket
 Time zone	Settings: Date and time		Time zone
