@@ -245,17 +245,14 @@ fi
 #          settings (the thermal and HWP line every 10 s), which goes after
 #          it. p6-measure checks the new ACPI processor handshake lines on
 #          both and the CPPC lines on the HP. Nothing is blocked.
-#   HP p7h, X1 p7x (#5567 P6 stick, planted by "plant-m10-stick.sh p7"):
-#          one start per machine as h1 and x1h, with every P6 switch on
+#   HP p7h (#5567 P6 stick, planted by "plant-m10-stick.sh p7"):
+#          one HP start as h1, with every P6 switch on
 #          (gpu_compositor_scanout, gpu_rect_compose, gpu_draw_two_runs,
 #          gpu_lean_barriers, gpu_share_wait_us 1000) and gpu_debug, so
 #          the "perf round 1", "compose scanout regions", "compose async
 #          frames", "share wait landed" and "draw snapshots" lines are
-#          logged. p7x also has gpu_app_server, which A1's scanout needs on
-#          Intel, and r5_thermal_stats as x1h. p7h's last boot-next writes
-#          p7x for the X1, unless the X1 already ran it.
-#   X1 x1b the same as x1a with the core switches on, and the compositor's
-#          scanout of #5567 (A1, gpu_compositor_scanout). All X1 starts
+#          logged. P6 on Intel is off (#5649), so p7 is HP-only.
+#   X1 x1b the same as x1a with the core switches on. All X1 starts
 #          also run Godot G5 (the self-test runs VulkanTeapot and GLTeapot).
 #          Then the file goes. Stick 3: #5584's park fix (p6-measure checks
 #          the parks and the kernel context switch on x1a and x1b).
@@ -292,8 +289,7 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	if { [ "$cur" = x1a ] || [ "$cur" = x1p ] || [ "$cur" = x1d ] \
 			|| [ "$cur" = x1e1 ] || [ "$cur" = x1e2 ] || [ "$cur" = x1e3 ] \
 			|| [ "$cur" = x1f1 ] || [ "$cur" = x1f2 ] || [ "$cur" = x1f3 ] \
-			|| [ "$cur" = x1g1 ] || [ "$cur" = x1g2 ] || [ "$cur" = x1h ] \
-			|| [ "$cur" = p7x ]; } \
+			|| [ "$cur" = x1g1 ] || [ "$cur" = x1g2 ] || [ "$cur" = x1h ]; } \
 			&& [ ! -f "$home/p6/$cur/checks.txt" ] \
 			&& [ ! -f "$home/p6/$cur/hand-asked" ] \
 			&& { [ -f "$home/p6/$cur/started" ] \
@@ -319,8 +315,6 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			echo "boot-next: start x1g2 did not finish (no checks.txt): it froze with everything only the X1 has off; the stick is done"
 		elif [ "$cur" = x1h ]; then
 			echo "boot-next: start x1h did not finish (no checks.txt): it froze with the ACPI processor handshake and everything on; the stick is done"
-		elif [ "$cur" = p7x ]; then
-			echo "boot-next: start p7x did not finish (no checks.txt): it froze with every P6 switch on; the stick is done"
 		elif [ "$cur" = x1p ]; then
 			echo "boot-next: start x1p did not finish (no checks.txt): advancing to x1c (Bluetooth step moves to x1c)"
 		else
@@ -337,7 +331,7 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			rm -rf "$home/p6/x1a" "$home/p6/x1p" "$home/p6/x1c" "$home/p6/x1d" "$home/p6/x1e1" \
 				"$home/p6/x1e2" "$home/p6/x1e3" "$home/p6/x1f1" "$home/p6/x1f2" \
 				"$home/p6/x1f3" "$home/p6/x1g1" "$home/p6/x1g2" \
-				"$home/p6/x1h" "$home/p6/x1b" "$home/p6/p7x"
+				"$home/p6/x1h" "$home/p6/x1b"
 		else
 			rm -rf "$home/p6/1" "$home/p6/2" "$home/p6/3" "$home/p6/r3" "$home/p6/h1" \
 				"$home/p6/p7h" \
@@ -394,10 +388,9 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 			fi
 		elif [ ! -f "$home/p6/$cur/checks.txt" ]; then
 			mkdir -p "$home/p6/$cur"
-			# x1h and p7x too: a freeze while check waits for the
+			# x1h too: a freeze while check waits for the
 			# self-test, before p6-measure, still ends the stick
-			if [ "$cur" = x1a ] || [ "$cur" = x1p ] || [ "$cur" = x1h ] \
-					|| [ "$cur" = p7x ]; then
+			if [ "$cur" = x1a ] || [ "$cur" = x1p ] || [ "$cur" = x1h ]; then
 				: > "$home/p6/$cur/started"
 				sync
 			fi
@@ -493,7 +486,7 @@ if [ "$1" = p6 ] || { [ -z "$1" ] && [ -f "$p6file" ] \
 	x1:x1g1) next=x1g2 ;;
 	x1:x1g2) next=done ;;
 	hp:h1|x1:x1h) next=done ;;
-	hp:p7h|x1:p7x) next=done ;;
+	hp:p7h) next=done ;;
 	hp:r3|x1:x1b) next=done ;;
 	*)
 		echo "FAIL p6: unknown start '$cur' in $p6file"
@@ -600,7 +593,6 @@ gpu_lock_split true
 gpu_sync_wake_exact true
 gpu_retire_priority 20
 gpu_app_server true
-gpu_compositor_scanout true
 gpu_p6_boot x1b" ;;
 	done) lines= ;;
 	esac
@@ -692,24 +684,18 @@ gpu_p6_boot x1b" ;;
 	# The HP is done: the X1's first start is written now too, so the X1
 	# never starts without its settings file (stick 1's X1 start had none)
 	# (stick 10: after h1 the X1 starts at x1h, unless the X1 already ran
-	# it from this stick)
-	# (stick p7: after p7h the X1 starts at p7x, with every P6 switch)
+	# it from this stick; stick p7 is HP-only, #5649)
 	x1ran=0
 	x1first=x1a
 	[ "$cur" = h1 ] && x1first=x1h
-	[ "$cur" = p7h ] && x1first=p7x
-	if { [ "$cur" = h1 ] || [ "$cur" = p7h ]; } \
-			&& [ -d "$home/p6/$x1first" ]; then
+	if [ "$cur" = h1 ] && [ -d "$home/p6/$x1first" ]; then
 		x1ran=1
 	fi
-	if [ "$p6machine" = hp ] && [ "$next" = done ] && [ "$x1ran" = 0 ]; then
+	if [ "$p6machine" = hp ] && [ "$next" = done ] && [ "$cur" != p7h ] \
+			&& [ "$x1ran" = 0 ]; then
 		x1file=$(dirname "$file")/intel_extreme
-		# A1 on Intel needs gpu_app_server too (#5584)
-		x1extra=
-		[ "$x1first" = p7x ] && x1extra="$p7sw
-gpu_app_server true"
 		printf '%s\n' "$x1" "gpu_lock_split false" \
-			"gpu_sync_wake_exact false" ${x1extra:+"$x1extra"} \
+			"gpu_sync_wake_exact false" \
 			"gpu_p6_boot $x1first" | drv_put "$x1file"
 		if ! grep -q "^gpu_p6_boot $x1first\$" "$x1file" 2> /dev/null; then
 			echo "FAIL p6: $x1file does not hold the X1's start $x1first"
@@ -742,7 +728,9 @@ gpu_app_server true"
 	p7h) echo "boot-next: next is p6 start p7h (HP, every P6 switch on, one start)" ;;
 	x1b) echo "boot-next: next is p6 start x1b (X1, core switches on)" ;;
 	done)
-		if [ "$p6machine" = hp ] && [ "$x1ran" = 1 ]; then
+		if [ "$p6machine" = hp ] && [ "$cur" = p7h ]; then
+			echo "boot-next: stick done: unplug the stick and give it to the lead"
+		elif [ "$p6machine" = hp ] && [ "$x1ran" = 1 ]; then
 			echo "boot-next: HP done, and the X1 already ran $x1first: unplug the stick and give it to the lead"
 		elif [ "$p6machine" = hp ]; then
 			echo "boot-next: HP done; start the X1 from this stick next"

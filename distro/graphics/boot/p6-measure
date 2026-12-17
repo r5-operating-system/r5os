@@ -5,8 +5,8 @@
 # GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578, #5580, with
 # #5550 and #5594): the load and the checks of one start. boot-next runs it on
 # every start of "boot-next p6" (the HP's 1, 2, 3 and the X1's x1a, x1p, x1c,
-# x1b; on stick 10 the HP's h1 and the X1's x1h; on stick p7 the HP's p7h
-# and the X1's p7x, which are h1 and x1h with every P6 switch); the owner
+# x1b; on stick 10 the HP's h1 and the X1's x1h; on stick p7 the HP's p7h,
+# which is h1 with every P6 switch); the owner
 # types only
 # boot-next.
 #
@@ -129,7 +129,7 @@ checks() {
 	# every 10 s; on the HP the CPPC lines are kept for a comparison by
 	# hand with the last AMD stick.
 	case $boot in
-	x1h|h1|p7x|p7h)
+	x1h|h1|p7h)
 		l=$(grep -a 'R5 ACPI: platform _OSC:' "$log" | head -n 1)
 		if [ -n "$l" ]; then
 			ok "ACPI ${l#*R5 ACPI: }"
@@ -150,7 +150,7 @@ checks() {
 		;;
 	esac
 	case $boot in
-	x1h|p7x)
+	x1h)
 		if [ -n "$words" ]; then
 			miss=0
 			for w in $words; do
@@ -220,7 +220,7 @@ checks() {
 	# #5567 (stick p7): every P6 switch on, with gpu_debug. Each line
 	# below is the proof that one switch ran (docs/design/GPU-PERF-ROUND-1.md).
 	case $boot in
-	p7h|p7x)
+	p7h)
 		if has 'perf round 1 rect_compose 1 lean_barriers 1 draw_two_runs 1 share_wait_us 1000'
 		then
 			ok "#5567 switches read"
@@ -264,18 +264,6 @@ checks() {
 			echo "INFO A14 offscreen uploads skipped (largest 10 s count) $(most 'offscreen uploads [0-9]* skipped')"
 		else
 			bad "no 'draw snapshots glass ... offscreen uploads ... skipped' line"
-		fi
-		# A1 on the X1: the back buffer on the GPU, exported to the
-		# compositor's scanout (check judges #5584's scanout lines)
-		if [ "$boot" = p7x ]; then
-			if has 'gpu copy on .*back buffer and scanout export only'; then
-				ok "A1 back buffer and scanout export on"
-			else
-				bad "A1: no 'gpu copy on ...: back buffer and scanout export only' line"
-			fi
-		fi
-		if has 'gpu back buffer not on'; then
-			bad "A1: $(sed -n 's/.*gpu back buffer not on //p' "$log" | tail -n 1)"
 		fi
 		;;
 	esac
@@ -380,7 +368,7 @@ checks() {
 			fi
 		fi
 	;;
-	x1a|x1p|x1c|x1b|x1e1|x1e2|x1e3|x1f1|x1f2|x1f3|x1g1|x1g2|x1h|p7x)
+	x1a|x1p|x1c|x1b|x1e1|x1e2|x1e3|x1f1|x1f2|x1f3|x1g1|x1g2|x1h)
 		# #5578: the three core switches; their effect is in the kernel's
 		# 10 s lines, which the lead compares between x1a and x1b
 		if [ "$boot" = x1b ]; then
@@ -502,7 +490,7 @@ checks() {
 			fi
 		done
 	elif [ "$boot" = 1 ] || [ "$boot" = h1 ] || [ "$boot" = x1h ] \
-			|| [ "$boot" = p7h ] || [ "$boot" = p7x ]; then
+			|| [ "$boot" = p7h ]; then
 		bad "G5: no g5.txt (is ~/godot/g5/run-g5.sh on the stick?)"
 	fi
 	# #5594: the I2C engine and the touch devices (TOUCHPAD-BOOT-NEXT.md)
@@ -517,7 +505,7 @@ checks() {
 			|| [ "$boot" = x1d ] || [ "$boot" = x1e1 ] || [ "$boot" = x1e2 ] \
 			|| [ "$boot" = x1e3 ] || [ "$boot" = x1f1 ] || [ "$boot" = x1f2 ] \
 			|| [ "$boot" = x1f3 ] || [ "$boot" = x1g1 ] || [ "$boot" = x1g2 ] \
-			|| [ "$boot" = x1h ] || [ "$boot" = x1b ] || [ "$boot" = p7x ]; then
+			|| [ "$boot" = x1h ] || [ "$boot" = x1b ]; then
 		touchline '8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz' \
 			"8086:02e9 at 0:21.1, ACPI device found, clock 216000000 Hz"
 		touchline 'LPSS out of reset' "LPSS out of reset"
@@ -855,11 +843,11 @@ say "start $start"
 # keeps the log up to about 2 s before.
 syncer=
 case "$start" in
-	x1*|p7x)
+	x1*)
 		sync
 		# x1e3 (#5614 round 5): every 1 s, for the last C-state line
 		every=2
-		case $start in x1e3|x1f*|x1g*|x1h|p7x) every=1 ;; esac
+		case $start in x1e3|x1f*|x1g*|x1h) every=1 ;; esac
 		( while :; do sleep $every; sync; done ) &
 		syncer=$!
 		;;

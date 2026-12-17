@@ -627,6 +627,21 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 
 		if (sShared.options.noCull)
 			log_line("compose culling off (setting)");
+		// #5629 / #5649: P6 switches stay off on Intel (screen corruption and
+		// slower on X1) even if set in intel_extreme settings.
+		if (GPUNode::IsIntel()) {
+			sShared.options.scanout = false;
+			if (sShared.options.rectCompose || sShared.options.leanBarriers
+				|| sShared.options.drawTwoRuns
+				|| sShared.options.shareWaitUs != 0) {
+				sShared.options.rectCompose = false;
+				sShared.options.leanBarriers = false;
+				sShared.options.drawTwoRuns = false;
+				sShared.options.shareWaitUs = 0;
+				log_line("P6 switches ignored on Intel (screen corruption,"
+					" slower; see #5649)");
+			}
+		}
 		// GPU perf round 1: the A/B switches of this round, in one line
 		log_line("perf round 1 rect_compose %d lean_barriers %d"
 			" draw_two_runs %d share_wait_us %d",
