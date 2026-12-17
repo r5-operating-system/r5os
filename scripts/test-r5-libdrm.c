@@ -2186,8 +2186,15 @@ radv_replay(int fd)
 		struct drm_syncobj_handle moved;
 		memset(&moved, 0, sizeof(moved));
 		moved.handle = handles[0];
+		/* Step I3d: an opaque syncobj fd, as drm_syncobj_handle_to_fd() of
+		 * Linux; an unknown handle is EINVAL there too. */
+		CHECK(drmIoctl(node, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &moved) == 0);
+		CHECK(moved.fd >= 0);
+		close(moved.fd);
+		moved.handle = 900;
+		moved.fd = -1;
 		CHECK(drmIoctl(node, DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD, &moved) != 0);
-		CHECK(errno == ENOSYS);
+		CHECK(errno == EINVAL);
 		/* M11 step 3b: PRIME is translated; handle 0 is refused. */
 		struct drm_prime_handle prime;
 		memset(&prime, 0, sizeof(prime));
