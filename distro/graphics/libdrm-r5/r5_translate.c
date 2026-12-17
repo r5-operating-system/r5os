@@ -877,7 +877,10 @@ r5_share_fd_new(const r5_stand_in *in)
  * next_vnode_id++), so (st_dev, st_ino) names the row for its whole life.
  * One byte in the pipe, so poll() on the stand-in says ready at once, as it
  * did on /dev/null. Costs per live row: two fds, and one FIFO buffer of
- * VFS_FIFO_BUFFER_CAPACITY (64 KB) in the kernel. */
+ * VFS_FIFO_BUFFER_CAPACITY (64 KB) in the kernel. A closed stand-in keeps
+ * its write end (one fd and the buffer) until the next sweep: a new
+ * stand-in, an export token, an import size, a GEM_CLOSE in a program that
+ * shared a buffer, or a dropped sync file. */
 static int
 r5_share_local_fd(uint32_t flags, r5_stand_in *in)
 {
@@ -1072,6 +1075,7 @@ r5_drm_fd_to_token(int fd, uint8_t token[R5_GPU_SHARE_TOKEN_BYTES],
 	if (token == NULL || id == NULL)
 		return ret;
 	pthread_mutex_lock(&sShareLock);
+	r5_share_sweep();
 	row = r5_share_fd_find(fd);
 	if (row != NULL && row->state == R5_FD_EXPORT) {
 		for (i = 0; i < R5_SHARE_IMPORTS && export == NULL; i++) {
@@ -1165,6 +1169,7 @@ r5_drm_import_bytes(int fd)
 	r5_share_fd *row;
 	int64_t bytes = -1;
 	pthread_mutex_lock(&sShareLock);
+	r5_share_sweep();
 	row = r5_share_fd_find(fd);
 	if (row != NULL && row->state == R5_FD_IMPORTED) {
 		/* libdrm asks once, right after PRIME_FD_TO_HANDLE. The id
@@ -1309,6 +1314,7 @@ r5_gem_close(int fd, struct drm_gem_close *close)
 				r5_share_row_free(&sShareFds[i]);
 		}
 	}
+	r5_share_sweep();
 	pthread_mutex_unlock(&sShareLock);
 	return 0;
 }
@@ -2558,6 +2564,7 @@ r5_drm_sync_file_drop(int32_t syncFd)
 	row = r5_share_fd_find(syncFd);
 	if (row != NULL && row->state == R5_FD_SYNC_FILE)
 		r5_share_row_free(row);
+	r5_share_sweep();
 	pthread_mutex_unlock(&sShareLock);
 	close(syncFd);
 }
