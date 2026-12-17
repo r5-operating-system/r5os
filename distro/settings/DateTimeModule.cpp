@@ -689,10 +689,6 @@ DateTimeView::_DateTimeTab()
 	fDateEdit = new DateEdit("date", 3, new BMessage(kMsgDateTimeEdited));
 	fTimeLabel = new BStringView("time label", B_TRANSLATE("Time:"));
 	fTimeEdit = new TimeEdit("time", 5, new BMessage(kMsgDateTimeEdited));
-	// Keep both fields at their own width, so they do not grow when the
-	// hint next to them is hidden.
-	fDateEdit->SetExplicitMaxSize(fDateEdit->PreferredSize());
-	fTimeEdit->SetExplicitMaxSize(fTimeEdit->PreferredSize());
 	fEditHint = hint_view("edit hint",
 		B_TRANSLATE("(turn off automatic to change)"));
 
@@ -839,6 +835,20 @@ DateTimeView::AttachedToWindow()
 	fOtherServer->SetTarget(this);
 	fDateEdit->SetTarget(this);
 	fTimeEdit->SetTarget(this);
+	// Give both fields one fixed width, so they do not grow when the hint
+	// next to them hides: Haiku's SectionEdit only knows its tightest size.
+	// Two digits of room per section keep the numbers off the arrows.
+	float digits = StringWidth("00");
+	fDateEdit->SetExplicitMinSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
+	BSize dateSize = fDateEdit->MinSize();
+	dateSize.width += 3 * digits;
+	fDateEdit->SetExplicitMinSize(dateSize);
+	fDateEdit->SetExplicitMaxSize(dateSize);
+	fTimeEdit->SetExplicitMinSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
+	BSize timeSize = fTimeEdit->MinSize();
+	timeSize.width += 4 * digits;
+	fTimeEdit->SetExplicitMinSize(timeSize);
+	fTimeEdit->SetExplicitMaxSize(timeSize);
 	fWindows->SetTarget(this);
 	fZoneSearch->SetTarget(this);
 	fZoneList->SetTarget(this);
