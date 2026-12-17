@@ -95,13 +95,13 @@ if [ "${R5_P6_MACHINE:-}" = x1 ] || { [ -z "${R5_P6_MACHINE:-}" ] \
 		&& ls /dev/graphics 2> /dev/null | grep -q intel_extreme; }; then
 	p6x1=1
 fi
-# Every X1 start counts (x1e, x1f, x1g, x1h and p7x too): sticks 8 and 9
+# Every X1 start counts (x1e, x1f, x1g and x1h too): sticks 8 and 9
 # judged the HP's radeon_hd file on x1f and x1g ("settings match no boot").
 if [ "$p6x1" = 1 ] && [ -f "$intelfile" ] \
-		&& grep -Eq '^gpu_p6_boot[[:space:]]+(x1[a-z0-9]*|p7x)' "$intelfile"; then
+		&& grep -Eq '^gpu_p6_boot[[:space:]]+x1[a-z0-9]*' "$intelfile"; then
 	# GPU performance round 1, stick 2 (boot-next p6): the X1's starts
 	stick=p6x1
-	boot=$(sed -En 's/^gpu_p6_boot[[:space:]]*(x1[a-z0-9]*|p7x).*/\1/p' "$intelfile" \
+	boot=$(sed -En 's/^gpu_p6_boot[[:space:]]*(x1[a-z0-9]*).*/\1/p' "$intelfile" \
 		| head -n 1)
 elif [ -f "$intelfile" ] && grep -Eq '^intel_ring_boot[[:space:]]+[2-9]' "$intelfile"; then
 	stick=intel
@@ -1225,14 +1225,6 @@ p6x1_boot() {
 	if [ "$boot" = x1c ]; then
 		none 'app_server: gpu compositor on anv' "$slog" \
 			"no app_server gpu compositor on anv on x1c"
-	fi
-	# x1b and p7x (#5567's A1 with gpu_app_server): the Intel scanout
-	if [ "$boot" = x1b ] || [ "$boot" = p7x ]; then
-		have 'intel_kernel: scanout GGTT 0x' "$slog" "intel_kernel: scanout GGTT"
-		have 'scanout through vulkan 1920x1080' "$slog" \
-			"scanout through vulkan 1920x1080"
-		none 'scanout refused|no frame buffer in RAM|scanout through vulkan off' \
-			"$slog" "no scanout refused, no frame buffer in RAM, not off"
 	fi
 }
 
