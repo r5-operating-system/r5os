@@ -54,6 +54,7 @@
 #include <TextView.h>
 
 #include "about_icons.inc"
+#include "touchpad_icon.inc"
 #include <R5Pebble.h>
 
 #include <math.h>
@@ -1249,7 +1250,14 @@ module_page_icon(const char* moduleId, float side)
 		}
 		return icon;
 	}
-	BBitmap* icon = r5_mime_icon_bitmap(module_icon(moduleId), side);
+	BBitmap* icon;
+	if (moduleId != NULL && strcmp(moduleId, "touchpad") == 0) {
+		// Input's touchpad picture is a resource of Input, not a MIME type
+		// (#5670).
+		icon = r5_vector_icon_bitmap(kTouchpadIcon, sizeof(kTouchpadIcon),
+			side);
+	} else
+		icon = r5_mime_icon_bitmap(module_icon(moduleId), side);
 	if (icon != NULL)
 		r5_settings_apply_prefs_overlay(icon);
 	return icon;
@@ -1769,6 +1777,8 @@ module_icon(const char* moduleId)
 		{ "sound", "application/x-vnd.Haiku-Sounds" },
 		{ "keyboard", "application/x-vnd.Haiku-Keymap" },
 		{ "mouse", "application/x-vnd.Haiku-Input" },
+		// drawn from Input's touchpad picture in module_page_icon()
+		{ "touchpad", "application/x-vnd.Haiku-Input" },
 		{ "bluetooth", "application/x-vnd.Haiku-BluetoothPrefs" },
 		{ "gamecontrollers", "application/x-vnd.Haiku-Devices" },
 		{ "printers", "application/x-vnd.Be-PRNT" },

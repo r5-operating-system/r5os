@@ -35,7 +35,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_information` | Information | `InformationModule.cpp` |
 | `settings_keyboard` | Keyboard (opens Keymap) | `LegacyKeyboard.cpp`, `LegacyPages.cpp` |
 | `settings_language` | Language and region | `LanguageModule.cpp` |
-| `settings_mouse` | Mouse (opens Input) | `LegacyMouse.cpp`, `LegacyPages.cpp` |
+| `settings_mouse` | Mouse (links libtracker for the fold) | `MouseModule.cpp`, `PointingDevices.cpp` (with Haiku's `MouseSettings.cpp` from Input) |
 | `settings_notifications` | Notifications | `NotificationsModule.cpp` |
 | `settings_online` | Online accounts (`docs/design/MAIL.md`; regular image only) | `OnlineModule.cpp`, `OnlinePage.cpp`, `ServerLookup.cpp` |
 | `settings_power` | Power | `PowerModule.cpp` |
@@ -45,6 +45,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_softwareupdate` | Software update (under About R5, 13 Dec 2026; links libr5update) | `SoftwareUpdateModule.cpp` |
 | `settings_sound` | Sound (opens Sounds) | `LegacySound.cpp`, `LegacyPages.cpp` |
 | `settings_theme` | Theme | `ThemeModule.cpp`, `ColorsView.cpp` |
+| `settings_touchpad` | Touchpad (only when a touchpad is present) | `TouchpadModule.cpp`, `PointingDevices.cpp` |
 | `settings_tracker` | Tracker (links libtracker for Disk mount and Network shares) | `TrackerModule.cpp` |
 | `settings_virtualmemory` | Virtual memory | `VirtualMemoryModule.cpp` |
 | `settings_wallpaper` | Wallpaper | `WallpaperModule.cpp` |

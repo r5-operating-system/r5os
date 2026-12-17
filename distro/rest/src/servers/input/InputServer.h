@@ -160,6 +160,11 @@ class InputServer : public BApplication {
 		status_t HandleGetSetKeyRepeatRate(BMessage* message, BMessage* reply);
 		status_t HandleGetSetKeyMap(BMessage* message, BMessage* reply);
 		status_t HandleFocusUnfocusIMAwareView(BMessage* message, BMessage* reply);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		status_t _HandleGetSetMouseWheel(BMessage* message, BMessage* reply);
+// SPDX-SnippetEnd
 
 		status_t EnqueueDeviceMessage(BMessage* message);
 		status_t EnqueueMethodMessage(BMessage* message);

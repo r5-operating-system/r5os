@@ -287,9 +287,27 @@ Addon settings_keyboard :
 	: $(r5SettingsLibs)
 	;
 
+# Mouse and Touchpad (#5670): the pages of Haiku's Input preferences. The
+# Mouse page uses Input's MouseSettings unchanged (src/preferences/input);
+# both pages ask input_server which pointing device is a touchpad and talk to
+# it with the private messages of <InputServerTypes.h>, and the pointer size
+# goes to app_server (AppServerLink). "More: window focus" folds with
+# Tracker's PaneSwitch, as the Printers page.
+UsePrivateHeaders input ;
+SubDirHdrs $(HAIKU_TOP) src preferences input ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences input ] ;
 Addon settings_mouse :
-	LegacyMouse.cpp
-	LegacyPages.cpp
+	MouseModule.cpp
+	MouseSettings.cpp
+	PointingDevices.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) tracker
+	;
+
+Addon settings_touchpad :
+	TouchpadModule.cpp
+	PointingDevices.cpp
+	SettingsFont.cpp
 	: $(r5SettingsLibs)
 	;
 
@@ -406,7 +424,8 @@ R5SettingsPageCatalog settings_discovery : DiscoveryModule.cpp NetworkPage.cpp
 R5SettingsPageCatalog settings_accounts : AccountsModule.cpp AccountDialogs.cpp ;
 R5SettingsPageCatalog settings_sound : LegacySound.cpp LegacyPages.cpp ;
 R5SettingsPageCatalog settings_keyboard : LegacyKeyboard.cpp LegacyPages.cpp ;
-R5SettingsPageCatalog settings_mouse : LegacyMouse.cpp LegacyPages.cpp ;
+R5SettingsPageCatalog settings_mouse : MouseModule.cpp ;
+R5SettingsPageCatalog settings_touchpad : TouchpadModule.cpp ;
 R5SettingsPageCatalog settings_printers : PrintersModule.cpp PrintersPage.cpp
 	PrintersWindows.cpp RenameWindow.cpp JobListView.cpp TestPageView.cpp ;
 R5SettingsPageCatalog settings_bluetooth : BluetoothModule.cpp ;

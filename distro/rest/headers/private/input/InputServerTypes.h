@@ -258,6 +258,32 @@ r5_shortcut_modifiers_for_index(uint32 index)
 }
 #endif
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The wheel of one mouse (#5670, the Mouse page of Settings): how far one
+// step scrolls and which way. "mouse_name" string as for IS_GET_MOUSE_SPEED
+// (none: every running mouse for a change, the first one for a question),
+// "r5:wheel_speed" int32 in percent (kR5WheelSpeedMin to kR5WheelSpeedMax,
+// 100 is Haiku's one step) and "r5:wheel_reverse" bool (natural scrolling:
+// the content follows the wheel). Kept per mouse in Mouse_settings next to
+// Haiku's values; a file without them gives the defaults. A touchpad has
+// its own (touchpad_settings) and ignores these.
+#define IS_R5_GET_MOUSE_WHEEL			'Irgw'
+#define IS_R5_SET_MOUSE_WHEEL			'Irsw'
+#define kR5WheelSpeedMin				25
+#define kR5WheelSpeedMax				400
+#define kR5DefaultWheelSpeed			100
+#define kR5DefaultWheelReverse			false
+// BInputDevice::Control() codes the mouse add-on answers. The first fills
+// the message with "be:device_subtype" (int32, input_pointing_device_subtype
+// of Input.h): B_TOUCHPAD_POINTING_DEVICE for a device that answers
+// MS_IS_TOUCHPAD, else B_MOUSE_POINTING_DEVICE. A device of another add-on
+// (a tablet, a touch screen) leaves the message empty. The second tells a
+// mouse that its wheel settings changed; only input_server sends it.
+#define B_R5_GET_POINTING_DEVICE_SUBTYPE	'R5ps'
+#define B_R5_MOUSE_WHEEL_CHANGED			'R5mw'
+// SPDX-SnippetEnd
 #define SYSTEM_SHUTTING_DOWN			'SSDn'
 
 #define IS_SAVE_SETTINGS			'Isst'

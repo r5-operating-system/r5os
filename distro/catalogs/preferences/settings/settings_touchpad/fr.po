@@ -1,0 +1,144 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_touchpad\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "The lit edge scrolls; the bottom strip is the buttons"
+msgstr "Le bord éclairé fait défiler ; la bande du bas sert de boutons"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "The bottom strip is the buttons"
+msgstr "La bande du bas sert de boutons"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "The whole pad moves the pointer"
+msgstr "Toute la surface déplace le pointeur"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Fast"
+msgstr "Rapide"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "High"
+msgstr "Élevée"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Low"
+msgstr "Faible"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Bottom strip works as buttons"
+msgstr "La bande du bas sert de boutons"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Tap sensitivity"
+msgstr "Sensibilité du tapotement"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Short"
+msgstr "Courte"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Touchpad"
+msgstr "Pavé tactile"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Slow"
+msgstr "Lent"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Applies to all touchpads"
+msgstr "S'applique à tous les pavés tactiles"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "touchpad trackpad tap click scroll two fingers edge natural speed typing"
+msgstr "pavé tactile trackpad tapoter clic défilement deux doigts bord naturel vitesse frappe"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Long"
+msgstr "Longue"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "The lit edge scrolls"
+msgstr "Le bord éclairé fait défiler"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Medium"
+msgstr "Moyenne"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Pointer speed"
+msgstr "Vitesse du pointeur"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Acceleration"
+msgstr "Accélération"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Scroll with two fingers"
+msgstr "Défiler avec deux doigts"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Also sideways"
+msgstr "Aussi horizontalement"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Tap to click"
+msgstr "Taper pour cliquer"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Scroll along the edge"
+msgstr "Défiler le long du bord"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Natural scrolling"
+msgstr "Défilement naturel"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Ignore the touchpad while typing:"
+msgstr "Ignorer le pavé pendant la frappe :"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Tapping and scrolling"
+msgstr "Tapotement et défilement"
+
+#. Fixed text (#5670): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Set tapping, scrolling and speed for your touchpad"
+msgstr "Régler le tapotement, le défilement et la vitesse du pavé tactile"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Your touchpad"
+msgstr "Votre pavé tactile"
+
+#, fuzzy
+msgctxt "Settings: Touchpad"
+msgid "Off"
+msgstr "Désactivé"
