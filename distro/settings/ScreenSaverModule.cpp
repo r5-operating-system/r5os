@@ -179,6 +179,10 @@ public:
 			screen_corner		NeverCorner() const { return fNever; }
 			void				SetEnabled(bool enabled);
 			void				SetCaption(const char* caption);
+			void				SetTarget(BHandler* target)
+									{ fTarget = target; }
+			bool				HasGeometry() const
+									{ return fLastInner.IsValid(); }
 
 private:
 			BRect				_PreviewFrame(BRect inner) const;
@@ -193,6 +197,7 @@ private:
 			bool				fEnabled;
 			BString				fCaption;
 			BRect				fLastInner;
+			BHandler*			fTarget;
 };
 
 
@@ -203,7 +208,8 @@ SaverScreen::SaverScreen()
 	fPreview(NULL),
 	fNow(NO_CORNER),
 	fNever(NO_CORNER),
-	fEnabled(true)
+	fEnabled(true),
+	fTarget(NULL)
 {
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
@@ -388,8 +394,8 @@ SaverScreen::MouseDown(BPoint where)
 	Invalidate();
 
 	BMessage changed(kMsgCornersChanged);
-	if (Parent() != NULL)
-		Looper()->PostMessage(&changed, Parent());
+	if (fTarget != NULL)
+		Looper()->PostMessage(&changed, fTarget);
 }
 
 
@@ -527,6 +533,7 @@ public:
 			void				ClearView(ScreenSaverView* view);
 			void				Changed();
 			void				OpenPower();
+			void				WriteNow() { _Write(); }
 
 private:
 			void				_Write();
@@ -676,6 +683,7 @@ ScreenSaverView::AttachedToWindow()
 	fStartAfterMenu->SetTargetForItems(this);
 	fLock->SetTarget(this);
 	fPowerLink->SetTarget(this);
+	fScreen->SetTarget(this);
 	_WatchFolders(true);
 	// The Settings window hides a page by its card; the page is not told.
 	// A page that is not shown runs no preview: look twice a second.
@@ -693,6 +701,8 @@ ScreenSaverView::DetachedFromWindow()
 	delete fVisibilityRunner;
 	fVisibilityRunner = NULL;
 	SaveModuleState();
+	if (fModule != NULL)
+		fModule->WriteNow();
 	_CloseSaver();
 	_WatchFolders(false);
 	if (fTestTeam >= 0) {
@@ -908,7 +918,9 @@ void
 ScreenSaverView::_OpenSaver()
 {
 	_CloseSaver();
-	if (Window() == NULL || IsHidden())
+	// The preview goes where the screen picture was drawn; before its first
+	// Draw() the next visibility tick opens it.
+	if (Window() == NULL || IsHidden() || !fScreen->HasGeometry())
 		return;
 	fSaverOpen = true;
 
@@ -990,7 +1002,7 @@ ScreenSaverView::MessageReceived(BMessage* message)
 				SaveModuleState();
 				_CloseSaver();
 				if (fModule != NULL)
-					fModule->Changed();
+					fModule->WriteNow();
 			} else if (!IsHidden() && !fSaverOpen && fTestTeam < 0)
 				_OpenSaver();
 			break;
@@ -1253,6 +1265,8 @@ status_t
 ScreenSaverModule::ApplyDefaults(SettingsContext* context)
 {
 	fContext = context;
+	if (fView != NULL)
+		fView->SaveModuleState();
 	// Haiku's Defaults() keeps the saved options of every saver (they are in
 	// the same message); only the choices on this page go back.
 	ScreenSaverSettings defaults;
