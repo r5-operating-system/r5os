@@ -1,4 +1,5 @@
 /*
+ * Copyright 2002-2010, Haiku, Inc.
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
@@ -7,6 +8,10 @@
  * from MakeConfigurationView(), lets the user install a translator via file
  * panel or drag-and-drop into B_USER_NONPACKAGED_ADDONS_DIRECTORY/Translators,
  * and lets the user move a user-installed translator to the Trash.
+ *
+ * The translator install flow and its error/overwrite alert strings
+ * (_ShowInstallError, _ShowNoTranslatorError, _InstallRefs) are adapted from
+ * Haiku's src/preferences/datatranslations/DataTranslations.cpp.
  */
 
 
@@ -21,7 +26,6 @@
 #include <Button.h>
 #include <Catalog.h>
 #include <ControlLook.h>
-#include <CopyEngine.h>
 #include <Directory.h>
 #include <Entry.h>
 #include <FilePanel.h>
@@ -30,6 +34,7 @@
 #include <LayoutBuilder.h>
 #include <ListItem.h>
 #include <ListView.h>
+#include <MessageFilter.h>
 #include <Messenger.h>
 #include <Path.h>
 #include <ScrollView.h>
@@ -37,8 +42,10 @@
 #include <StringView.h>
 #include <TranslationDefs.h>
 #include <TranslatorRoster.h>
+#include <Window.h>
 
 #include <R5Icons.h>
+#include <R5Storage.h>
 #include <R5UI.h>
 
 #include <math.h>
@@ -111,35 +118,6 @@ is_user_translator(const BPath& translatorPath)
 		return false;
 
 	return strcmp(parent.Path(), userDir.Path()) == 0;
-}
-
-
-static status_t
-install_translator_entry(BDirectory& target, const BPath& targetPath,
-	BEntry& entry, const char* leafName, BPath& installedPath)
-{
-	BPath destPath(targetPath);
-	status_t status = destPath.Append(leafName);
-	if (status != B_OK)
-		return status;
-
-	// Move when possible (same volume, writable source); copy otherwise.
-	status = entry.MoveTo(&target, leafName, true);
-	if (status == B_OK) {
-		installedPath = destPath;
-		return B_OK;
-	}
-
-	BPath sourcePath;
-	status = entry.GetPath(&sourcePath);
-	if (status != B_OK)
-		return status;
-
-	status = BPrivate::BCopyEngine(BPrivate::BCopyEngine::UNLINK_DESTINATION)
-		.CopyEntry(sourcePath.Path(), destPath.Path());
-	if (status == B_OK)
-		installedPath = destPath;
-	return status;
 }
 
 
@@ -424,6 +402,54 @@ TranslatorListView::SortByName()
 class DataTranslationsModule;
 
 
+// Redirects file drops (B_SIMPLE_DATA with "refs") over any view inside the
+// Data translations page—including the options box and the translator's own
+// configuration view—to the page handler.
+class PageDropFilter : public BMessageFilter {
+public:
+								PageDropFilter(BView* page)
+									:
+									BMessageFilter(B_SIMPLE_DATA),
+									fPage(page)
+								{
+								}
+
+	virtual	filter_result		Filter(BMessage* message, BHandler** target)
+								{
+									if (fPage == NULL || fPage->IsHidden()
+										|| target == NULL)
+										return B_DISPATCH_MESSAGE;
+
+									BView* view = dynamic_cast<BView*>(*target);
+									if (view == NULL)
+										return B_DISPATCH_MESSAGE;
+
+									bool inside = false;
+									for (BView* cur = view; cur != NULL;
+											cur = cur->Parent()) {
+										if (cur == fPage) {
+											inside = true;
+											break;
+										}
+									}
+									if (!inside)
+										return B_DISPATCH_MESSAGE;
+
+									uint32 type = 0;
+									int32 count = 0;
+									if (message->GetInfo("refs", &type, &count)
+											== B_OK
+										&& count > 0 && type == B_REF_TYPE) {
+										*target = fPage;
+									}
+									return B_DISPATCH_MESSAGE;
+								}
+
+private:
+			BView*				fPage;
+};
+
+
 class DataTranslationsView : public BGroupView {
 public:
 								DataTranslationsView(
@@ -465,6 +491,7 @@ private:
 			BStringView*			fDropHint;
 			BFilePanel*				fFilePanel;
 			BTranslatorReleaseDelegate*	fRelease;
+			PageDropFilter*			fDropFilter;
 			BString					fPendingSelectPath;
 			bool					fUpdating;
 			bool					fWatching;
@@ -518,6 +545,7 @@ DataTranslationsView::DataTranslationsView(DataTranslationsModule* module)
 	fDropHint(NULL),
 	fFilePanel(NULL),
 	fRelease(NULL),
+	fDropFilter(NULL),
 	fUpdating(false),
 	fWatching(false)
 {
@@ -576,6 +604,12 @@ DataTranslationsView::DataTranslationsView(DataTranslationsModule* module)
 
 DataTranslationsView::~DataTranslationsView()
 {
+	if (fDropFilter != NULL) {
+		if (Window() != NULL)
+			Window()->RemoveCommonFilter(fDropFilter);
+		delete fDropFilter;
+		fDropFilter = NULL;
+	}
 	if (fWatching) {
 		BTranslatorRoster* roster = BTranslatorRoster::Default();
 		if (roster != NULL)
@@ -603,12 +637,22 @@ DataTranslationsView::AttachedToWindow()
 		if (roster != NULL && roster->StartWatching(BMessenger(this)) == B_OK)
 			fWatching = true;
 	}
+	if (fDropFilter == NULL && Window() != NULL) {
+		fDropFilter = new PageDropFilter(this);
+		Window()->AddCommonFilter(fDropFilter);
+	}
 }
 
 
 void
 DataTranslationsView::DetachedFromWindow()
 {
+	if (fDropFilter != NULL) {
+		if (Window() != NULL)
+			Window()->RemoveCommonFilter(fDropFilter);
+		delete fDropFilter;
+		fDropFilter = NULL;
+	}
 	if (fWatching) {
 		BTranslatorRoster* roster = BTranslatorRoster::Default();
 		if (roster != NULL)
@@ -658,6 +702,8 @@ DataTranslationsView::_PopulateList()
 			entry_ref ref;
 			if (roster->GetRefFor(translators[i], &ref) == B_OK) {
 				BEntry entry(&ref);
+				if (!entry.Exists())
+					continue;
 				path.SetTo(&entry);
 			}
 			fListView->AddItem(new TranslatorItem(translators[i], name, path));
@@ -768,6 +814,9 @@ DataTranslationsView::_ShowSelected()
 	configView->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	fOptionsBox->AddChild(configView);
 	fConfigView = configView;
+	// Acquiring the translator after MakeConfigurationView() follows Haiku's
+	// DataTranslationsWindow::_ShowConfigView() order so the add-on image
+	// stays loaded while fConfigView is alive.
 	fRelease = roster->AcquireTranslator(item->ID());
 }
 
@@ -861,6 +910,8 @@ DataTranslationsView::SelectedName() const
 }
 
 
+// Adapted from Haiku's src/preferences/datatranslations/DataTranslations.cpp
+// (_InstallError, _NoTranslatorError, RefsReceived).
 void
 DataTranslationsView::_ShowInstallError(const char* name, status_t status)
 {
@@ -925,13 +976,21 @@ DataTranslationsView::_InstallRefs(const BMessage* message)
 		}
 
 		BPath sourcePath;
-		if (entry.GetPath(&sourcePath) == B_OK) {
-			BPath destCheck(targetPath);
-			destCheck.Append(ref.name);
-			if (strcmp(sourcePath.Path(), destCheck.Path()) == 0) {
-				lastInstalled = destCheck;
-				continue;
-			}
+		status = entry.GetPath(&sourcePath);
+		if (status != B_OK) {
+			_ShowInstallError(ref.name, status);
+			continue;
+		}
+
+		BPath destPath(targetPath);
+		status = destPath.Append(ref.name);
+		if (status != B_OK) {
+			_ShowInstallError(ref.name, status);
+			continue;
+		}
+		if (strcmp(sourcePath.Path(), destPath.Path()) == 0) {
+			lastInstalled = destPath;
+			continue;
 		}
 
 		if (target.Contains(ref.name)) {
@@ -948,26 +1007,29 @@ DataTranslationsView::_InstallRefs(const BMessage* message)
 				continue;
 		}
 
-		BPath installedPath;
-		status = install_translator_entry(target, targetPath, entry, ref.name,
-			installedPath);
+		status = r5_install_file(sourcePath.Path(), targetPath.Path(),
+			ref.name);
 		if (status != B_OK) {
 			_ShowInstallError(ref.name, status);
 			continue;
 		}
 
-		lastInstalled = installedPath;
+		lastInstalled = destPath;
 	}
 
 	if (lastInstalled.InitCheck() == B_OK) {
 		fPendingSelectPath = lastInstalled.Path();
+		// Load any newly added translator even if BTranslatorRoster::Default()
+		// was created before ReadyToRun() and is not node-monitoring.
 		roster->AddTranslators(targetPath.Path());
 		_PopulateList();
 		if (_IndexForPath(fPendingSelectPath.String()) >= 0) {
 			_SelectByPath(fPendingSelectPath.String());
 			fPendingSelectPath = "";
-		} else
-			SelectByName(fModule != NULL ? fModule->SelectedName().String() : "");
+		} else {
+			SelectByName(fModule != NULL
+				? fModule->SelectedName().String() : "");
+		}
 	}
 }
 
@@ -981,12 +1043,13 @@ DataTranslationsView::_RemoveSelected()
 		return;
 
 	BPath path(item->Path());
+	BString name(item->Name());
 	_ClearConfigView();
 
 	status_t status = move_entry_to_trash(path);
 	if (status != B_OK) {
 		BString text(B_TRANSLATE("Could not move %name% to the Trash:\n%error%"));
-		text.ReplaceFirst("%name%", item->Name());
+		text.ReplaceFirst("%name%", name.String());
 		text.ReplaceFirst("%error%", strerror(status));
 		BAlert* alert = new BAlert(B_TRANSLATE("Data translations"),
 			text.String(), B_TRANSLATE("OK"));
@@ -996,13 +1059,21 @@ DataTranslationsView::_RemoveSelected()
 		return;
 	}
 
-	// If the file is already gone (synchronous fallback when Tracker is not
-	// running), refresh immediately; otherwise B_TRANSLATOR_REMOVED updates us.
-	BEntry check(path.Path());
-	if (!check.Exists()) {
-		_PopulateList();
-		SelectByName("");
+	// Update the list immediately from our own state without waiting for
+	// B_TRANSLATOR_REMOVED (which never arrives if BTranslatorRoster::Default()
+	// was created before ReadyToRun() and is not node-monitoring).
+	delete fListView->RemoveItem(index);
+	int32 count = fListView->CountItems();
+	if (count > 0) {
+		int32 next = index >= count ? count - 1 : index;
+		fUpdating = true;
+		fListView->Select(next);
+		fListView->ScrollToSelection();
+		fUpdating = false;
 	}
+	_ShowSelected();
+	if (fModule != NULL)
+		fModule->SelectionChanged(SelectedName(), false);
 }
 
 
@@ -1190,8 +1261,11 @@ DataTranslationsModule::SelectionChanged(const char* name, bool userAction)
 {
 	BString next(name != NULL ? name : "");
 	if (!userAction) {
-		if (fOpenedName.Length() == 0)
-			fOpenedName = next;
+		// Initial load, fallback when a saved translator is no longer
+		// installed, Revert, or post-Remove neighbour selection: keep
+		// fOpenedName aligned so Revert is disabled until the user changes
+		// selection.
+		fOpenedName = next;
 		fSelectedName = next;
 		return;
 	}

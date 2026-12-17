@@ -9,11 +9,12 @@
 
 SubDir HAIKU_TOP src preferences datatranslations ;
 
-UsePrivateHeaders shared storage ;
+UsePrivateHeaders shared ;
 
 Application DataTranslations :
 	DataTranslations.cpp
-	: be translation libr5ui.so [ TargetLibstdc++ ] localestub shared
+	: be translation libr5storage.so libr5ui.so [ TargetLibstdc++ ] localestub
+		shared
 	: DataTranslations.rdef
 	;
 

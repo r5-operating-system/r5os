@@ -14,11 +14,6 @@
 
 #include <Alert.h>
 #include <Catalog.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-#include <CopyEngine.h>
-// SPDX-SnippetEnd
 #include <Directory.h>
 #include <Entry.h>
 #include <FindDirectory.h>
@@ -26,6 +21,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <Path.h>
+#include <R5Storage.h>
 #include <R5UI.h>
 // SPDX-SnippetEnd
 #include <String.h>
@@ -85,18 +81,11 @@ DataTranslationsApplication::_InstallError(const char* name, status_t status)
 status_t
 DataTranslationsApplication::_Install(BDirectory& target, BEntry& entry)
 {
-	// Find out whether we need to copy it
-	status_t status = entry.MoveTo(&target, NULL, true);
-	if (status == B_OK)
-		return B_OK;
-
-	// we need to copy the file
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	BPath sourcePath;
-	status = entry.GetPath(&sourcePath);
+	status_t status = entry.GetPath(&sourcePath);
 	if (status != B_OK)
 		return status;
 
@@ -105,17 +94,13 @@ DataTranslationsApplication::_Install(BDirectory& target, BEntry& entry)
 	if (status != B_OK)
 		return status;
 
-	BPath destPath;
-	status = targetEntry.GetPath(&destPath);
+	BPath targetPath;
+	status = targetEntry.GetPath(&targetPath);
 	if (status != B_OK)
 		return status;
 
-	status = destPath.Append(sourcePath.Leaf());
-	if (status != B_OK)
-		return status;
-
-	return BPrivate::BCopyEngine(BPrivate::BCopyEngine::UNLINK_DESTINATION)
-		.CopyEntry(sourcePath.Path(), destPath.Path());
+	return r5_install_file(sourcePath.Path(), targetPath.Path(),
+		sourcePath.Leaf());
 // SPDX-SnippetEnd
 }
 
