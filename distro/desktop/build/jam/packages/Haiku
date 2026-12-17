@@ -615,6 +615,7 @@ AddFilesToPackage add-ons Settings :
 	settings_display
 	settings_information
 	settings_keyboard
+	settings_language
 	settings_licenses
 	settings_mouse
 	settings_notifications
@@ -722,6 +723,7 @@ R5_SETTINGS_LAUNCHERS =
 	Bluetooth
 	DataTranslations
 	Deskbar
+	Locale
 	Network
 	Notifications
 	Printers
