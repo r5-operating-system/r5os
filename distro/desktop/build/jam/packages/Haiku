@@ -621,6 +621,7 @@ AddFilesToPackage add-ons Settings :
 	settings_notifications
 	settings_power
 	settings_printers
+	settings_shortcuts
 	settings_softwareupdate
 	settings_sound
 	settings_theme
@@ -727,6 +728,7 @@ R5_SETTINGS_LAUNCHERS =
 	Network
 	Notifications
 	Printers
+	Shortcuts
 	VirtualMemory
 	WiFi
 	;
