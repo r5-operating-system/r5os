@@ -1288,8 +1288,10 @@ intel_extreme_init(intel_info &info)
 	if (renderFence) {
 		if (info.device_type.Generation() == 9) {
 			if (intel_gpu_fence_start(info, renderKernel) == B_OK
-				&& renderKernel)
-				intel_gpu_kernel_start(info);
+				&& renderKernel
+				&& intel_gpu_kernel_start(info) != B_OK) {
+				intel_gpu_fence_release(info);
+			}
 		} else {
 			ERROR("intel_fence: graphics version %d is not supported\n",
 				info.device_type.Generation());

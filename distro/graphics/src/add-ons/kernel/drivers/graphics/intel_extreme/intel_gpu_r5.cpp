@@ -173,6 +173,10 @@ static bool sAwake = true;
 static bigtime_t sIdleSince = 0;
 static timer sParkTimer;
 static int32 sParkTimerArmed = 0;
+static bool sParkTimerUsed = false;
+static bool sTraceTimerUsed = false;
+static int32 sIntelIrqWaiters = 0;
+static bool sStagePBusy = false;
 // X1 stick 2 (16 Dec 2026): the engine keeps the last context it ran
 // loaded after it went idle, and saves it into that context's image at
 // the next switch. sLastLoaded is that file context (NULL: the kernel
@@ -242,6 +246,7 @@ static void
 intel_trace_timer_start()
 {
 	if (gpu_debug_enabled() && atomic_get_and_set(&sTraceTimerArmed, 1) == 0) {
+		sTraceTimerUsed = true;
 		add_timer(&sTraceTimer, intel_trace_timer, 1000000, B_PERIODIC_TIMER);
 	}
 }
@@ -250,7 +255,8 @@ intel_trace_timer_start()
 static void
 intel_trace_timer_stop()
 {
-	if (atomic_get_and_set(&sTraceTimerArmed, 0) != 0)
+	atomic_set(&sTraceTimerArmed, 0);
+	if (sTraceTimerUsed)
 		cancel_timer(&sTraceTimer);
 }
 
@@ -417,7 +423,8 @@ intel_park_timer(timer* /*event*/)
 static void
 intel_park_timer_cancel()
 {
-	if (atomic_get_and_set(&sParkTimerArmed, 0) != 0)
+	atomic_set(&sParkTimerArmed, 0);
+	if (sParkTimerUsed)
 		cancel_timer(&sParkTimer);
 }
 
@@ -453,6 +460,7 @@ intel_rest()
 		// timeout check of intel_progress()
 		bigtime_t left = sKernelSwitchAt + kKernelSwitchTimeout - now;
 		if (left > 0 && atomic_get_and_set(&sParkTimerArmed, 1) == 0) {
+			sParkTimerUsed = true;
 			add_timer(&sParkTimer, intel_park_timer, left,
 				B_ONE_SHOT_RELATIVE_TIMER);
 		}
@@ -463,6 +471,7 @@ intel_rest()
 	bigtime_t delay = intel_gpu_power_park_delay();
 	if (now - sIdleSince < delay) {
 		if (atomic_get_and_set(&sParkTimerArmed, 1) == 0) {
+			sParkTimerUsed = true;
 			add_timer(&sParkTimer, intel_park_timer,
 				sIdleSince + delay - now, B_ONE_SHOT_RELATIVE_TIMER);
 		}
@@ -478,6 +487,7 @@ intel_rest()
 		sKernelSwitch = true;
 		sKernelSwitchAt = now;
 		if (atomic_get_and_set(&sParkTimerArmed, 1) == 0) {
+			sParkTimerUsed = true;
 			add_timer(&sParkTimer, intel_park_timer, kKernelSwitchTimeout,
 				B_ONE_SHOT_RELATIVE_TIMER);
 		}
@@ -665,19 +675,33 @@ intel_seen()
 }
 
 
-// With the GPU lock; drops it while it sleeps, as AMD's stage P does.
+// With the GPU lock; drops it while waiting on fence_sem, then waits for
+// any concurrent reset and re-checks the interface state before touching HW.
 static bool
 intel_wait_sequence(uint64 sequence, bigtime_t timeout)
 {
 	bigtime_t deadline = system_time() + timeout;
-	while (intel_seen() < sequence) {
-		if (sLost || system_time() > deadline)
+	while (true) {
+		if (sLost || sGpuOff || sIntelGpu == NULL || !sIntelGpu->kernel_on)
 			return false;
+		if (intel_seen() >= sequence)
+			return true;
+		bigtime_t left = deadline - system_time();
+		if (left <= 0)
+			return false;
+		sem_id sem = sIntelGpu->fence_sem;
+		atomic_add(&sIntelIrqWaiters, 1);
 		gpu_unlock();
-		snooze(500);
+		if (sem >= B_OK) {
+			acquire_sem_etc(sem, 1, B_RELATIVE_TIMEOUT,
+				left < 5000 ? left : 5000);
+		} else {
+			snooze(left < 500 ? left : 500);
+		}
+		atomic_add(&sIntelIrqWaiters, -1);
 		gpu_lock();
+		gpu_wait_reset();
 	}
-	return true;
 }
 
 
@@ -1164,6 +1188,12 @@ intel_stage_p(void* /*info*/, void* result)
 		return B_NOT_ALLOWED;
 	if (sIntelGpu == NULL || !sIntelGpu->kernel_on || gpu_gone(NULL))
 		return ECANCELED;
+	if (sStagePBusy)
+		return B_BUSY;
+	sStagePBusy = true;
+	struct StagePGuard {
+		~StagePGuard() { sStagePBusy = false; }
+	} stageGuard;
 
 	stage_space a;
 	stage_space b;
@@ -1212,11 +1242,16 @@ intel_stage_p(void* /*info*/, void* result)
 		stage_end(stage_store(b.batch, kStageDataVa + 12, 0xb1b1b1b1));
 		uint64 first = 0;
 		uint64 second = 0;
-		if (!stage_run(a, &first) || !stage_run(b, &second))
+		if (!stage_run(a, &first)) {
 			stage_result(out, "two spaces", R5_GPU_P_ROOM);
-		else if (!intel_wait_sequence(second, kStageWait))
+		} else if (!stage_run(b, &second)) {
+			if (!intel_wait_sequence(first, kStageWait))
+				stage_result(out, "two spaces", R5_GPU_P_TIMEOUT);
+			else
+				stage_result(out, "two spaces", R5_GPU_P_ROOM);
+		} else if (!intel_wait_sequence(second, kStageWait)) {
 			stage_result(out, "two spaces", R5_GPU_P_TIMEOUT);
-		else {
+		} else {
 			stage_result(out, "two spaces", a.data[3] == 0xa1a1a1a1
 				&& b.data[3] == 0xb1b1b1b1 ? R5_GPU_P_OK : R5_GPU_P_SKIP);
 		}
@@ -1229,22 +1264,28 @@ intel_stage_p(void* /*info*/, void* result)
 		if (out->status[i] == R5_GPU_P_TIMEOUT)
 			timedOut = true;
 	}
-	if (timedOut) {
-		intel_wake();
-		intel_gpu_dump_engine(*sIntelGpu, "stage p timeout");
-		gpu_lost(sIntelInfo, "stage p timeout");
-	}
-	if (!timedOut) {
+	bool stopped = sIntelGpu == NULL || !sIntelGpu->kernel_on;
+	bool gone = stopped || sLost || sGpuOff;
+	if (!timedOut || stopped) {
+		// Close directly when the step finished or intel_gpu_kernel_stop()
+		// already reset the GT.
 		stage_space_close(b);
 		stage_space_close(a);
 	} else {
-		// After a timeout the pages stay: the engine may still reach them
-		// until the reset of the hang policy, after which
-		// intel_stage_left_close() gives them back. Review of boot i7d:
-		// they were never given back (2 of the 64 spaces each time).
+		// The step timed out while the interface is still up: park the
+		// spaces in sStageLeft so the CS cannot DMA into freed pages.
+		// When the GPU is not already lost or off, dump and trigger the
+		// hang-policy reset (intel_selftest() closes sStageLeft after a
+		// successful reset); otherwise keep them parked until
+		// intel_gpu_kernel_stop() resets the GT or reboot.
 		intel_stage_left_close();
 		sStageLeft[0] = a;
 		sStageLeft[1] = b;
+		if (!gone) {
+			intel_wake();
+			intel_gpu_dump_engine(*sIntelGpu, "stage p timeout");
+			gpu_hang_trigger("stage p timeout");
+		}
 	}
 	return out->first_fail == 0 ? B_OK : B_ERROR;
 }
@@ -1268,6 +1309,7 @@ intel_stage_u(void* info)
 // policy resets the GT as for any hang. Writing 1 to the word lets the
 // engine finish it, which hang_release does when the GPU is turned off.
 static stage_space sHangSpace = { NULL, -1, NULL, NULL, 0 };
+static uint64 sHangSequence = 0;
 
 
 // The spaces of a stage P step that timed out, once the GT was reset (or
@@ -1289,6 +1331,7 @@ intel_hang_close()
 		stage_space_close(sHangSpace);
 	sHangSpace.batch = NULL;
 	sHangSpace.data = NULL;
+	sHangSequence = 0;
 }
 
 
@@ -1300,6 +1343,9 @@ intel_hang_job(void* /*info*/, uint64_t* sequence)
 	*sequence = 0;
 	if (sIntelGpu == NULL || !sIntelGpu->kernel_on)
 		return B_NO_INIT;
+	if (sHangSequence != 0
+		&& (intel_seen() < sHangSequence || sActive == sHangSpace.vm))
+		return B_BUSY;
 	intel_hang_close();
 	int slot = -1;
 	for (uint32 i = 0; i < kMaxJob && slot < 0; i++) {
@@ -1331,22 +1377,69 @@ intel_hang_job(void* /*info*/, uint64_t* sequence)
 	sJobs[slot].written = true;
 	sJobs[slot].sequence = assigned;
 	sJobs[slot].submitted = system_time();
+	sHangSequence = assigned;
 	*sequence = assigned;
 	return B_OK;
 }
 
 
-// GPU off, with the GPU lock: if the engine still polls, the word lets it
-// end the batch before the pages go.
+// GPU off, with the GPU lock (sResetting may be true after a failed reset,
+// or false on a second hang that went straight to OFF): if the engine still
+// polls the hang word, write 1 and wait for its breadcrumb on the fence
+// page without calling intel_progress() (no new submits, no park). Drop
+// sGpuLock around the wait only while sResetting is true; when sResetting
+// is false, keep sGpuLock held so the retire thread cannot enter and run
+// intel_progress(). If the GT is wedged and does not finish within the
+// deadline, keep sHangSpace pinned until GT stop.
+static bool
+intel_hang_done()
+{
+	return sIntelGpu == NULL || sHangSpace.vm == NULL || sHangSequence == 0
+		|| vm_fence(sHangSpace.vm) >= sHangSequence;
+}
+
+
 static void
 intel_hang_release()
 {
+	if (sHangSpace.area < B_OK && sHangSpace.vm == NULL)
+		return;
+	if (intel_hang_done()) {
+		intel_hang_close();
+		return;
+	}
 	if (sHangSpace.data != NULL) {
 		((volatile uint32*)sHangSpace.data)[0] = 1;
 		__sync_synchronize();
-		snooze(1000);
+		bigtime_t deadline = system_time() + 200000;
+		sem_id sem = sIntelGpu->fence_sem;
+		atomic_add(&sIntelIrqWaiters, 1);
+		while (!intel_hang_done()) {
+			bigtime_t left = deadline - system_time();
+			if (left <= 0)
+				break;
+			if (sResetting) {
+				gpu_unlock();
+				if (sem >= B_OK) {
+					acquire_sem_etc(sem, 1, B_RELATIVE_TIMEOUT,
+						left < 10000 ? left : 10000);
+				} else {
+					snooze(left < 1000 ? left : 1000);
+				}
+				gpu_lock();
+			} else if (sem >= B_OK) {
+				acquire_sem_etc(sem, 1, B_RELATIVE_TIMEOUT,
+					left < 1000 ? left : 1000);
+			} else {
+				snooze(left < 1000 ? left : 1000);
+			}
+		}
+		atomic_add(&sIntelIrqWaiters, -1);
 	}
-	intel_hang_close();
+	if (intel_hang_done())
+		intel_hang_close();
+	else
+		INTEL_KERNEL_LOG("hang release: GT still busy, keeping hang space\n");
 }
 
 
@@ -1364,6 +1457,7 @@ intel_gpu_owns_ggtt(const intel_info& info, addr_t base)
 	if (!sReady)
 		return false;
 	gpu_lock();
+	gpu_wait_reset();
 	bool owned = false;
 	const addr_t ctxSize = (addr_t)INTEL_GPU_CTX_PAGES * B_PAGE_SIZE;
 	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
@@ -2376,7 +2470,15 @@ intel_gpu_kernel_shutdown_begin(intel_gpu& gpu, bigtime_t timeout)
 		intel_gpu_forcewake_get(gpu);
 		return false;
 	}
+	bigtime_t deadline = system_time() + timeout;
 	bool locked = gpu_try_lock(timeout);
+	if (locked && sResetting) {
+		bigtime_t left = deadline - system_time();
+		if (left <= 0 || !gpu_wait_reset_timeout(left)) {
+			dprintf("intel_extreme: shutdown timed out waiting for "
+				"GT reset\n");
+		}
+	}
 	if (sPowerOn && !sAwake) {
 		intel_gpu_forcewake_wake(gpu);
 		sAwake = true;
@@ -2406,9 +2508,14 @@ void
 intel_gpu_kernel_stop(intel_info& info)
 {
 	intel_gpu* gpu = info.render_gpu;
-	if (gpu == NULL || sIntelGpu != gpu)
+	if (gpu == NULL)
 		return;
 	gpu_lock();
+	gpu_wait_reset();
+	if (sIntelGpu != gpu) {
+		gpu_unlock();
+		return;
+	}
 	// I6: awake for the stop, then RPS and RC6 off
 	intel_wake();
 	gpu->kernel_on = false;
@@ -2424,8 +2531,9 @@ intel_gpu_kernel_stop(intel_info& info)
 	sIdleSince = 0;
 	intel_gpu_reset(*gpu, true);
 	engine_forget();
-	// after the reset no engine reaches a timed-out stage P space
+	// after the reset no engine reaches a timed-out stage P or hang space
 	intel_stage_left_close();
+	intel_hang_close();
 	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
 		intel_gpu_vm* vm = sVms[i];
 		if (vm == NULL)
@@ -2453,6 +2561,9 @@ void
 intel_gpu_kernel_interrupt()
 {
 	intel_gpu* gpu = sIntelGpu;
-	if (gpu != NULL && gpu->kernel_on)
+	if (gpu != NULL && gpu->kernel_on) {
 		r5_gpu_retire_wake();
+		if (atomic_get(&sIntelIrqWaiters) > 0 && gpu->fence_sem >= B_OK)
+			release_sem_etc(gpu->fence_sem, 1, B_DO_NOT_RESCHEDULE);
+	}
 }
