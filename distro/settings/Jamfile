@@ -155,6 +155,25 @@ Addon settings_datatranslations :
 	: $(r5SettingsLibs) libr5storage.so translation tracker
 	;
 
+# Date and time (#5666): the Time preferences. The page builds R5's copies
+# of Time's network time settings and NTP client (NetworkTimeView.cpp,
+# ntp.cpp, distro/rest) and the time zone list shared with the installer
+# (TimeZoneList.cpp, with Haiku's TimeZoneListItem.cpp and
+# TimeZoneListView.cpp); the date and time fields are libshared's.
+UsePrivateHeaders locale ;
+SubDirHdrs $(HAIKU_TOP) src preferences time ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences time ] ;
+Addon settings_datetime :
+	DateTimeModule.cpp
+	NetworkTimeView.cpp
+	ntp.cpp
+	TimeZoneList.cpp
+	TimeZoneListItem.cpp
+	TimeZoneListView.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libr5admin.so bnetapi network
+	;
+
 Addon settings_power :
 	PowerModule.cpp
 	SettingsFont.cpp
@@ -366,6 +385,8 @@ R5SettingsPageCatalog settings_notifications : NotificationsModule.cpp ;
 R5SettingsPageCatalog settings_virtualmemory : VirtualMemoryModule.cpp ;
 R5SettingsPageCatalog settings_archives : ArchivesModule.cpp ;
 R5SettingsPageCatalog settings_datatranslations : DataTranslationsModule.cpp ;
+R5SettingsPageCatalog settings_datetime : DateTimeModule.cpp
+	NetworkTimeView.cpp ntp.cpp TimeZoneList.cpp TimeZoneListView.cpp ;
 R5SettingsPageCatalog settings_language : LanguageModule.cpp ;
 R5SettingsPageCatalog settings_screensaver : ScreenSaverModule.cpp ;
 R5SettingsPageCatalog settings_shortcuts : ShortcutsModule.cpp ;

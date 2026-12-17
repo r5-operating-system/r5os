@@ -1,0 +1,227 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_datetime\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "Settings: Date and time"
+msgid "Show the day of the week"
+msgstr ""
+
+msgctxt "Time"
+msgid "OK"
+msgstr ""
+
+msgctxt "Time"
+msgid "Australia"
+msgstr ""
+
+msgctxt "Time"
+msgid "Reset to default server list"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Last set today at %time%"
+msgstr ""
+
+msgctxt "Time"
+msgid "Waiting for answer failed"
+msgstr ""
+
+msgctxt "Time"
+msgid "<Other>"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "(turn off automatic to change)"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "12 or 24 hour comes from Language and region."
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Date:"
+msgstr ""
+
+msgctxt "Time"
+msgid "Try all servers"
+msgstr ""
+
+msgctxt "Time"
+msgid "Time"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Windows is also on this computer (keep the hardware clock in local time)"
+msgstr ""
+
+msgctxt "Time"
+msgid "Europe"
+msgstr ""
+
+msgctxt "Time"
+msgid "Arctic"
+msgstr ""
+
+msgctxt "Time"
+msgid "The following error occurred while synchronizing:\n%s: %s"
+msgstr ""
+
+msgctxt "Time"
+msgid "Stop"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Last set on %date% at %time%"
+msgstr ""
+
+msgctxt "Time"
+msgid "Sending request failed"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Time server:"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Search for a city, country or region:"
+msgstr ""
+
+msgctxt "Time"
+msgid "Pacific"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Show the time zone"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Other…"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Set now"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Show seconds"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Could not set the time: %reason%"
+msgstr ""
+
+msgctxt "Time"
+msgid "Indian"
+msgstr ""
+
+msgctxt "Time"
+msgid "The following error occured while synchronizing:\n%s"
+msgstr ""
+
+msgctxt "Time"
+msgid "Message receiving failed"
+msgstr ""
+
+msgctxt "Time"
+msgid "America"
+msgstr ""
+
+msgctxt "Time"
+msgid "Could not resolve server address"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Setting the time…"
+msgstr ""
+
+msgctxt "Time"
+msgid "Received invalid time"
+msgstr ""
+
+msgctxt "Time"
+msgid "Remove"
+msgstr ""
+
+msgctxt "Time"
+msgid "Synchronize again"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+msgctxt "Settings: Date and time"
+msgid "date time clock zone timezone calendar ntp server synchronize automatic hardware rtc gmt utc deskbar"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Time:"
+msgstr ""
+
+msgctxt "Time"
+msgid "Asia"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Set the date, the time and your time zone"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Set the time automatically"
+msgstr ""
+
+msgctxt "Time"
+msgid "Now:"
+msgstr ""
+
+msgctxt "Time"
+msgid "Antarctica"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Deskbar clock"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Date and time"
+msgstr ""
+
+msgctxt "Time"
+msgid "Africa"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Show the clock in the Deskbar"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Clock"
+msgstr ""
+
+msgctxt "Time"
+msgid "Could not create socket"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Time zone"
+msgstr ""
+
+msgctxt "Time"
+msgid "Atlantic"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Changes here apply to everyone on this computer: open the lock first."
+msgstr ""
+
+msgctxt "Time"
+msgid "Synchronize at boot"
+msgstr ""
+
+msgctxt "Settings: Date and time"
+msgid "Other server:"
+msgstr ""
+
+msgctxt "Time"
+msgid "Synchronize"
+msgstr ""
+
+msgctxt "Time"
+msgid "Add"
+msgstr ""

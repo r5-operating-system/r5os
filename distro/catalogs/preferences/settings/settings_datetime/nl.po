@@ -1,0 +1,253 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_datetime\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Show the day of the week"
+msgstr "Toon de dag van de week"
+
+msgctxt "Time"
+msgid "OK"
+msgstr ""
+
+msgctxt "Time"
+msgid "Australia"
+msgstr ""
+
+msgctxt "Time"
+msgid "Reset to default server list"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Last set today at %time%"
+msgstr "Vandaag gezet om %time%"
+
+msgctxt "Time"
+msgid "Waiting for answer failed"
+msgstr ""
+
+msgctxt "Time"
+msgid "<Other>"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "(turn off automatic to change)"
+msgstr "(zet automatisch uit om te wijzigen)"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "12 or 24 hour comes from Language and region."
+msgstr "12 of 24 uur stel je in bij Taal en regio."
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Date:"
+msgstr "Datum:"
+
+msgctxt "Time"
+msgid "Try all servers"
+msgstr ""
+
+msgctxt "Time"
+msgid "Time"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Windows is also on this computer (keep the hardware clock in local time)"
+msgstr "Windows staat ook op deze computer (hardwareklok in lokale tijd)"
+
+msgctxt "Time"
+msgid "Europe"
+msgstr ""
+
+msgctxt "Time"
+msgid "Arctic"
+msgstr ""
+
+msgctxt "Time"
+msgid "The following error occurred while synchronizing:\n%s: %s"
+msgstr ""
+
+msgctxt "Time"
+msgid "Stop"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Last set on %date% at %time%"
+msgstr "Gezet op %date% om %time%"
+
+msgctxt "Time"
+msgid "Sending request failed"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Time server:"
+msgstr "Tijdserver:"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Search for a city, country or region:"
+msgstr "Zoek een stad, land of regio:"
+
+msgctxt "Time"
+msgid "Pacific"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Show the time zone"
+msgstr "Toon de tijdzone"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Other…"
+msgstr "Andere…"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Set now"
+msgstr "Nu instellen"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Show seconds"
+msgstr "Toon seconden"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Could not set the time: %reason%"
+msgstr "Kon de tijd niet instellen: %reason%"
+
+msgctxt "Time"
+msgid "Indian"
+msgstr ""
+
+msgctxt "Time"
+msgid "The following error occured while synchronizing:\n%s"
+msgstr ""
+
+msgctxt "Time"
+msgid "Message receiving failed"
+msgstr ""
+
+msgctxt "Time"
+msgid "America"
+msgstr ""
+
+msgctxt "Time"
+msgid "Could not resolve server address"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Setting the time…"
+msgstr "Tijd wordt ingesteld…"
+
+msgctxt "Time"
+msgid "Received invalid time"
+msgstr ""
+
+msgctxt "Time"
+msgid "Remove"
+msgstr ""
+
+msgctxt "Time"
+msgid "Synchronize again"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "date time clock zone timezone calendar ntp server synchronize automatic hardware rtc gmt utc deskbar"
+msgstr "datum tijd klok zone tijdzone kalender ntp server synchroniseren automatisch hardware rtc gmt utc deskbar"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Time:"
+msgstr "Tijd:"
+
+msgctxt "Time"
+msgid "Asia"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Set the date, the time and your time zone"
+msgstr "Stel de datum, de tijd en je tijdzone in"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Set the time automatically"
+msgstr "Tijd automatisch instellen"
+
+msgctxt "Time"
+msgid "Now:"
+msgstr ""
+
+msgctxt "Time"
+msgid "Antarctica"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Deskbar clock"
+msgstr "Deskbar-klok"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Date and time"
+msgstr "Datum en tijd"
+
+msgctxt "Time"
+msgid "Africa"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Show the clock in the Deskbar"
+msgstr "Toon de klok in de Deskbar"
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Clock"
+msgstr "Klok"
+
+msgctxt "Time"
+msgid "Could not create socket"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Time zone"
+msgstr "Tijdzone"
+
+msgctxt "Time"
+msgid "Atlantic"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Changes here apply to everyone on this computer: open the lock first."
+msgstr "Wijzigingen hier gelden voor iedereen op deze computer: open eerst het slot."
+
+msgctxt "Time"
+msgid "Synchronize at boot"
+msgstr ""
+
+#, fuzzy
+msgctxt "Settings: Date and time"
+msgid "Other server:"
+msgstr "Andere server:"
+
+msgctxt "Time"
+msgid "Synchronize"
+msgstr ""
+
+msgctxt "Time"
+msgid "Add"
+msgstr ""
