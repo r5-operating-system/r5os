@@ -1762,6 +1762,7 @@ module_icon(const char* moduleId)
 		{ "datatranslations", "application/x-vnd.Haiku-DataTranslations" },
 		{ "datetime", "application/x-vnd.Haiku-Time" },
 		{ "language", "application/x-vnd.Haiku-Locale" },
+		{ "screensaver", "application/x-vnd.Haiku-ScreenSaver" },
 		{ "shortcuts", "application/x-vnd.Haiku-Shortcuts" },
 		{ "power", "application/x-vnd.Haiku-PowerStatus" },
 		{ "display", "application/x-vnd.Haiku-Screen" },

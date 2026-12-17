@@ -63,6 +63,7 @@ What a launcher still needs:
 | DataTranslations | `application/x-vnd.Haiku-DataTranslations` | `datatranslations` | Fully covered → launcher (keeps drop install) | Launcher (17 Dec 2026, #5651) |
 | Time | `application/x-vnd.Haiku-Time` | `datetime` | Covered except the server list's Remove (lead) → launcher; keeps `Time --update` for the time sync at boot | Launcher (17 Dec 2026, #5666) |
 | Locale | `application/x-vnd.Haiku-Locale` | `language` | Fully covered → launcher | Launcher (17 Dec 2026, #5655) |
+| ScreenSaver | `application/x-vnd.Haiku-ScreenSaver` | `screensaver` | Fully covered → launcher (Turn off screen is on Power; no screen saver password) | Launcher (17 Dec 2026, #5662) |
 | Shortcuts | `application/x-vnd.Haiku-Shortcuts` | `shortcuts` | Covered except key sets (owner left them out) → launcher | Launcher (17 Dec 2026, #5658) |
 | Bluetooth (R5) | `application/x-vnd.Haiku-BluetoothPrefs` | `bluetooth` | Fully covered → launcher (regular image only) | Launcher (10 Dec 2026) |
 | WiFi (R5) | `application/x-vnd.Haiku-WiFi` | `wifi` | Fully covered → launcher | Launcher (10 Dec 2026) |
@@ -356,5 +357,5 @@ real page first. Media (`application/x-vnd.Haiku-Media`) has no page.
 ## Programs without any page
 
 E-mail, FileTypes, Media, Repositories,
-ScreenSaver, Tracker preferences: no Settings page, so they
+Tracker preferences: no Settings page, so they
 stay as they are. Out of scope for this step.

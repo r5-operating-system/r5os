@@ -117,6 +117,20 @@ Addon settings_language :
 	: $(r5SettingsLibs)
 	;
 
+# Screen saver (#5662): Haiku's ScreenSaver_settings through
+# ScreenSaverSettings and ScreenSaverRunner (libscreensaver.so, private
+# headers screen_saver; BScreenSaver from headers/os/add-ons/screen_saver).
+# LinkControl (the Power link) comes from NetworkPage.cpp; libr5admin.so
+# tells the guest account, which Login cannot lock.
+UseHeaders [ FDirName $(HAIKU_TOP) headers os add-ons screen_saver ] : true ;
+UsePrivateHeaders screen_saver ;
+Addon settings_screensaver :
+	ScreenSaverModule.cpp
+	NetworkPage.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libscreensaver.so libr5admin.so
+	;
+
 # Keyboard shortcuts (#5658): the Shortcuts preferences. The page writes
 # shortcuts_settings through Haiku's ShortcutsSpec and MetaKeyStateMap
 # (src/preferences/shortcuts; ShortcutsSpec.cpp is R5's copy in distro/rest)
@@ -374,6 +388,7 @@ R5SettingsPageCatalog settings_datatranslations : DataTranslationsModule.cpp ;
 R5SettingsPageCatalog settings_datetime : DateTimeModule.cpp
 	NetworkTimeView.cpp ntp.cpp TimeZoneList.cpp TimeZoneListView.cpp ;
 R5SettingsPageCatalog settings_language : LanguageModule.cpp ;
+R5SettingsPageCatalog settings_screensaver : ScreenSaverModule.cpp ;
 R5SettingsPageCatalog settings_shortcuts : ShortcutsModule.cpp ;
 R5SettingsPageCatalog settings_power : PowerModule.cpp ;
 R5SettingsPageCatalog settings_information : InformationModule.cpp
