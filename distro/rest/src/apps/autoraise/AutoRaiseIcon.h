@@ -67,7 +67,7 @@ class TrayView:public BView{
 		enum { kMaxFronters = 64 };
 		sem_id fFronterSem;
 		thread_id fFronterThreads[kMaxFronters];
-		int32 fFronterCount;
+		uint32 fFronterCount;
 // SPDX-SnippetEnd
 
 		TrayView(BRect frame);

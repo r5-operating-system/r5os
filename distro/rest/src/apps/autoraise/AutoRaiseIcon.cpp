@@ -435,11 +435,12 @@ int32 fronter(void *arg)
 // SPDX-License-Identifier: MIT
 	sem_id stopSem = tv->fFronterSem;
 
-	// The raise delay, cut short when the view is being removed.
-	if (acquire_sem_etc(stopSem, 1, B_RELATIVE_TIMEOUT, tv->raise_delay)
-			!= B_TIMED_OUT) {
+	// The raise delay, cut short when the view is being removed. A delay
+	// of 0 (possible from the settings file) gives B_WOULD_BLOCK.
+	status_t waited = acquire_sem_etc(stopSem, 1, B_RELATIVE_TIMEOUT,
+		tv->raise_delay);
+	if (waited != B_TIMED_OUT && waited != B_WOULD_BLOCK)
 		return B_OK;
-	}
 // SPDX-SnippetEnd
 
 	if (acquire_sem(sem) != B_OK)
@@ -629,7 +630,7 @@ void TrayView::MessageReceived(BMessage* message)
 // the oldest fronter, which is done within the raise delay.
 void TrayView::RememberFronter(thread_id thread)
 {
-	int32 slot = fFronterCount++ % kMaxFronters;
+	uint32 slot = fFronterCount++ % kMaxFronters;
 	if (fFronterThreads[slot] > 0) {
 		status_t ignored;
 		wait_for_thread(fFronterThreads[slot], &ignored);
