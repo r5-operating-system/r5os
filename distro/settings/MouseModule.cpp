@@ -33,6 +33,8 @@
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <ControlLook.h>
+#include <GridLayout.h>
+#include <GridView.h>
 #include <GroupView.h>
 #include <Input.h>
 #include <InterfaceDefs.h>
@@ -50,6 +52,7 @@
 
 #include <math.h>
 
+#include <algorithm>
 #include <map>
 
 #include <InputServerTypes.h>
@@ -439,8 +442,9 @@ DoubleClickArea::MinSize()
 	font_height height;
 	GetFontHeight(&height);
 	float line = ceilf(height.ascent + height.descent);
+	float u = be_plain_font->Size() / 12.0f;
 	return BSize(StringWidth(B_TRANSLATE("Double-click here to test"))
-		+ line * 2.0f, roundf(line * 3.0f));
+		+ line * 2.0f, std::max(roundf(u * 36.0f), line + 4.0f));
 }
 
 
@@ -681,28 +685,42 @@ MouseView::MouseView(MouseModule* module)
 		.AddGlue();
 	buttonsBox->AddChild(buttonsGroup);
 
-	// Moving and clicking: words at both ends, as the touchpad of Input.
-	fPointerSpeed = new BSlider("pointer speed", B_TRANSLATE("Pointer speed"),
+	// Moving and clicking: one row per slider, its name, then the words at
+	// both ends on the same line as the bar ("Slow [---o---] Fast"), so the
+	// page fits the window without a scrollbar at font 12.
+	fPointerSpeed = new BSlider("pointer speed", NULL,
 		new BMessage(kMsgPointerSpeed), 0, 1000, B_HORIZONTAL);
-	fPointerSpeed->SetLimitLabels(B_TRANSLATE("Slow"), B_TRANSLATE("Fast"));
-	fAcceleration = new BSlider("acceleration", B_TRANSLATE("Acceleration"),
+	fAcceleration = new BSlider("acceleration", NULL,
 		new BMessage(kMsgAcceleration), 0, 1000, B_HORIZONTAL);
-	fAcceleration->SetLimitLabels(B_TRANSLATE("Off"), B_TRANSLATE("High"));
-	fScrollSpeed = new BSlider("scroll speed", B_TRANSLATE("Scroll speed"),
+	fScrollSpeed = new BSlider("scroll speed", NULL,
 		new BMessage(kMsgScrollSpeed), 0, 100, B_HORIZONTAL);
-	fScrollSpeed->SetLimitLabels(B_TRANSLATE("Slow"), B_TRANSLATE("Fast"));
-	fClickSpeed = new BSlider("double-click speed",
-		B_TRANSLATE("Double-click speed"), new BMessage(kMsgClickSpeed), 0,
-		1000, B_HORIZONTAL);
-	fClickSpeed->SetLimitLabels(B_TRANSLATE("Slow"), B_TRANSLATE("Fast"));
+	fClickSpeed = new BSlider("double-click speed", NULL,
+		new BMessage(kMsgClickSpeed), 0, 1000, B_HORIZONTAL);
 	BSlider* sliders[] = { fPointerSpeed, fAcceleration, fScrollSpeed,
 		fClickSpeed };
+	const char* sliderNames[] = { B_TRANSLATE("Pointer speed"),
+		B_TRANSLATE("Acceleration"), B_TRANSLATE("Scroll speed"),
+		B_TRANSLATE("Double-click speed") };
+	const char* lowWords[] = { B_TRANSLATE("Slow"), B_TRANSLATE("Off"),
+		B_TRANSLATE("Slow"), B_TRANSLATE("Slow") };
+	const char* highWords[] = { B_TRANSLATE("Fast"), B_TRANSLATE("High"),
+		B_TRANSLATE("Fast"), B_TRANSLATE("Fast") };
+	BGridView* sliderGrid = new BGridView(B_USE_DEFAULT_SPACING,
+		B_USE_SMALL_SPACING);
 	for (size_t i = 0; i < B_COUNT_OF(sliders); i++) {
-		sliders[i]->SetHashMarks(B_HASH_MARKS_BOTTOM);
-		sliders[i]->SetHashMarkCount(5);
 		sliders[i]->SetModificationMessage(
 			new BMessage(sliders[i]->Message()->what));
+		sliders[i]->SetExplicitMinSize(BSize(roundf(u * 120.0f),
+			B_SIZE_UNSET));
+		BStringView* low = new BStringView(NULL, lowWords[i]);
+		low->SetAlignment(B_ALIGN_RIGHT);
+		BLayoutBuilder::Grid<>(sliderGrid)
+			.Add(new BStringView(NULL, sliderNames[i]), 0, i)
+			.Add(low, 1, i)
+			.Add(sliders[i], 2, i)
+			.Add(new BStringView(NULL, highWords[i]), 3, i);
 	}
+	sliderGrid->GridLayout()->SetColumnWeight(2, 1.0f);
 
 	DoubleClickArea* testArea = new DoubleClickArea();
 
@@ -759,16 +777,12 @@ MouseView::MouseView(MouseModule* module)
 	BGroupView* movingGroup = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
 	BLayoutBuilder::Group<>(movingGroup)
 		.SetInsets(B_USE_DEFAULT_SPACING)
-		.Add(fPointerSpeed)
-		.Add(fAcceleration)
-		.Add(fScrollSpeed)
-		.Add(fClickSpeed)
-		.Add(testArea)
-		.AddGlue();
+		.Add(sliderGrid)
+		.Add(testArea);
 	movingBox->AddChild(movingGroup);
 
-	// Scrolling and pointer: in the left column under Buttons, so the page
-	// fits the window without a scrollbar at font 12.
+	// Scrolling and pointer: in the right column under Moving and clicking,
+	// so the page fits the window without a scrollbar at font 12.
 	BBox* pointerBox = new BBox("pointer box");
 	pointerBox->SetLabel(r5_settings_box_title(
 		B_TRANSLATE("Scrolling and pointer")));
@@ -784,21 +798,25 @@ MouseView::MouseView(MouseModule* module)
 		.Add(fMoreGroup);
 	pointerBox->AddChild(pointerGroup);
 
+	// The left column is as wide as its labels need, never cut off.
 	BGroupView* leftColumn = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(leftColumn)
 		.Add(buttonsBox)
+		.AddGlue();
+
+	BGroupView* rightColumn = new BGroupView(B_VERTICAL,
+		B_USE_DEFAULT_SPACING);
+	BLayoutBuilder::Group<>(rightColumn)
+		.Add(movingBox)
 		.Add(pointerBox)
 		.AddGlue();
-	leftColumn->SetExplicitMinSize(BSize(roundf(u * 260.0f), B_SIZE_UNSET));
-	leftColumn->SetExplicitMaxSize(BSize(roundf(u * 340.0f),
-		B_SIZE_UNLIMITED));
 
 	fNoMouse = new BStringView("no mouse", B_TRANSLATE("No mouse found."));
 
 	fContent = new BGroupView(B_HORIZONTAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(fContent)
 		.Add(leftColumn, 0)
-		.Add(movingBox, 1);
+		.Add(rightColumn, 1);
 
 	BLayoutBuilder::Group<>(this)
 		.AddGroup(B_HORIZONTAL)
