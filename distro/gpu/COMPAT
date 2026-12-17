@@ -175,7 +175,7 @@ POSIX codes are negative. `return -errno` becomes positive. `r == -ETIME`, `-ECA
 | `r5_drm_get_devices2` missing directory returns 0 | `vk_instance.c:418` | `< 1` | no. A negated errno was a device count |
 | `r5_drm_get_device2` | device match | `!= 0` and `< 0` in the host test | yes. No `== -E` in Mesa |
 | `r5_drm_get_device_from_devid` | `radv_device.c` `radv_create_winsys`, `radv_physical_device.c` `radv_create_drm_device_locked` | `!= 0` | yes. No `== -E` in Mesa |
-| `r5_bo_cpu_map` / `unmap` | `amdgpu_bo_cpu_map` returns that value. `radv_amdgpu_bo.c:730` tests it with `if (ac_drm_bo_cpu_map(...))` | any non-zero | yes |
+| `r5_bo_cpu_map` / `unmap` | `amdgpu_bo_cpu_map` returns that value. RADV calls it directly: `radv_amdgpu_bo.c:732` (Mesa 26.3.2 with `haiku-bo-cpu-map.patch`) tests it with `if (r5_bo_cpu_map(...))` | any non-zero | yes |
 | `drmSyncobjWait` / `TimelineWait` `xf86drm.c:5042` and `:5109` | `vk_drm_syncobj.c` | `== -ETIME` and `errno == ETIME` | no. libdrm keeps `-errno` |
 | `amdgpu_cs.c` submit `== -ENOMEM`, `-ECANCELED`, `-ETIME` | `radv_amdgpu_cs.c:1966`–`:1984` | exact code | no |
 

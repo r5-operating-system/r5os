@@ -1,0 +1,291 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Host test of the stand-in fds of the R5 DRM library (#5642): a stand-in
+ * is the read end of a pipe of its own, and its row is found by the pipe's
+ * (st_dev, st_ino), not by the fd number. Built by test-r5-share-fd.sh
+ * with R5_HOST_TEST; includes r5_translate.c to reach the table.
+ */
+
+#include "r5_translate.c"
+
+#include <poll.h>
+
+
+static int gChecks;
+static int gFailed;
+
+#define CHECK(x) do { \
+	gChecks++; \
+	if (!(x)) { \
+		fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); \
+		gFailed++; \
+	} \
+} while (0)
+
+
+/* A stand-in with an import row, as app_server makes one. No device call. */
+static int
+stand_in(uint32_t *id)
+{
+	uint8_t token[R5_GPU_SHARE_TOKEN_BYTES];
+	int fd = -1;
+	memset(token, 0x5a, sizeof(token));
+	if (r5_drm_token_to_fd(-1, token, 1, &fd, id) != 0)
+		return -1;
+	return fd;
+}
+
+
+/* The id of fd's row, 0 for none. */
+static uint32_t
+row_id(int fd)
+{
+	r5_share_fd *row;
+	uint32_t id = 0;
+	pthread_mutex_lock(&sShareLock);
+	row = r5_share_fd_find(fd);
+	if (row != NULL)
+		id = row->id;
+	pthread_mutex_unlock(&sShareLock);
+	return id;
+}
+
+
+static int
+has_row(uint32_t id)
+{
+	int found = 0;
+	int i;
+	pthread_mutex_lock(&sShareLock);
+	for (i = 0; i < R5_SHARE_FDS; i++) {
+		if (sShareFds[i].state != R5_FD_FREE && sShareFds[i].id == id)
+			found = 1;
+	}
+	pthread_mutex_unlock(&sShareLock);
+	return found;
+}
+
+
+static int
+used_rows(void)
+{
+	int used = 0;
+	int i;
+	pthread_mutex_lock(&sShareLock);
+	for (i = 0; i < R5_SHARE_FDS; i++)
+		used += sShareFds[i].state != R5_FD_FREE;
+	pthread_mutex_unlock(&sShareLock);
+	return used;
+}
+
+
+static void
+sweep(void)
+{
+	pthread_mutex_lock(&sShareLock);
+	r5_share_sweep();
+	pthread_mutex_unlock(&sShareLock);
+}
+
+
+static int
+open_fds(void)
+{
+	int count = 0;
+	int fd;
+	for (fd = 0; fd < 1024; fd++)
+		count += fcntl(fd, F_GETFD) != -1;
+	return count;
+}
+
+
+/* The app closes a stand-in and gets the number back for /dev/null. */
+static void
+test_reopen_dev_null(void)
+{
+	uint32_t id;
+	int fd = stand_in(&id);
+	int null;
+	CHECK(fd >= 0 && row_id(fd) == id);
+	close(fd);
+	null = open("/dev/null", O_RDONLY);
+	CHECK(null >= 0);
+	if (null != fd) {
+		CHECK(dup2(null, fd) == fd);
+		close(null);
+	}
+	CHECK(row_id(fd) == 0);
+	close(fd);
+	/* So is a pipe of the program's own on that number. */
+	{
+		int ends[2];
+		CHECK(pipe(ends) == 0);
+		CHECK(dup2(ends[0], fd) == fd);
+		CHECK(row_id(fd) == 0);
+		close(fd);
+		close(ends[0]);
+		close(ends[1]);
+	}
+	sweep();
+	CHECK(!has_row(id));
+	printf("ok reopen /dev/null\n");
+}
+
+
+/* dup() of one stand-in onto the number of another that was closed: the
+ * lookup finds the row of the one it is a copy of. A plain dup() finds its
+ * row too. */
+static void
+test_dup(void)
+{
+	uint32_t idA;
+	uint32_t idB;
+	int a = stand_in(&idA);
+	int b = stand_in(&idB);
+	int c;
+	CHECK(a >= 0 && b >= 0 && idA != idB);
+	close(a);
+	CHECK(dup2(b, a) == a);
+	CHECK(row_id(a) == idB);
+	c = dup(b);
+	CHECK(c >= 0 && row_id(c) == idB);
+	/* Mesa's os_dupfd_cloexec(). */
+	{
+		int d = fcntl(b, F_DUPFD_CLOEXEC, 0);
+		CHECK(d >= 0 && row_id(d) == idB);
+		close(d);
+	}
+	/* A's row is gone once nothing holds its pipe. */
+	sweep();
+	CHECK(!has_row(idA) && has_row(idB));
+	close(a);
+	close(b);
+	close(c);
+	printf("ok dup\n");
+}
+
+
+/* The row lives while any read end is open, and goes with the last one,
+ * write end and all. */
+static void
+test_last_close(void)
+{
+	uint32_t id;
+	int before;
+	int fd;
+	int copy;
+	int writer = -1;
+	int i;
+	/* Rows of the tests above whose stand-ins are closed still hold their
+	 * write ends. */
+	sweep();
+	before = open_fds();
+	fd = stand_in(&id);
+	copy = dup(fd);
+	CHECK(fd >= 0 && copy >= 0);
+	pthread_mutex_lock(&sShareLock);
+	for (i = 0; i < R5_SHARE_FDS; i++) {
+		if (sShareFds[i].state != R5_FD_FREE && sShareFds[i].id == id)
+			writer = sShareFds[i].writer;
+	}
+	pthread_mutex_unlock(&sShareLock);
+	CHECK(writer >= 0 && fcntl(writer, F_GETFD) == FD_CLOEXEC);
+	/* The write end stands for nothing. */
+	CHECK(row_id(writer) == 0);
+	close(fd);
+	sweep();
+	CHECK(has_row(id) && row_id(copy) == id);
+	close(copy);
+	sweep();
+	CHECK(!has_row(id));
+	CHECK(fcntl(writer, F_GETFD) == -1 && errno == EBADF);
+	CHECK(open_fds() == before);
+	printf("ok last close\n");
+}
+
+
+/* poll() on a stand-in is ready at once, as on /dev/null, and stays so once
+ * the library has freed its row. */
+static void
+test_poll(void)
+{
+	uint32_t id;
+	int fd = stand_in(&id);
+	struct pollfd p;
+	p.fd = fd;
+	p.events = POLLIN;
+	p.revents = 0;
+	CHECK(poll(&p, 1, 0) == 1 && (p.revents & POLLIN) != 0);
+	/* A sync file, which Mesa polls. */
+	{
+		int32_t sync = -1;
+		CHECK(r5_drm_sync_file_new(-1, 0, &sync) == 0 && sync >= 0);
+		CHECK(r5_drm_sync_file_check(sync) == 0);
+		p.fd = sync;
+		p.revents = 0;
+		CHECK(poll(&p, 1, 0) == 1 && (p.revents & POLLIN) != 0);
+		/* The library drops its copy; a dup() the app kept finds nothing. */
+		{
+			int kept = dup(sync);
+			r5_drm_sync_file_drop(sync);
+			CHECK(r5_drm_sync_file_check(kept) != 0 && errno == EINVAL);
+			p.fd = kept;
+			p.revents = 0;
+			CHECK(poll(&p, 1, 0) == 1);
+			close(kept);
+		}
+	}
+	close(fd);
+	printf("ok poll\n");
+}
+
+
+/* A full table refuses a new stand-in without leaking an fd, and closed
+ * stand-ins make room again. */
+static void
+test_full(void)
+{
+	int fds[R5_SHARE_FDS];
+	uint32_t id;
+	int before;
+	int i;
+	sweep();
+	CHECK(used_rows() == 0);
+	before = open_fds();
+	for (i = 0; i < R5_SHARE_FDS; i++) {
+		fds[i] = stand_in(&id);
+		CHECK(fds[i] >= 0);
+	}
+	{
+		uint8_t token[R5_GPU_SHARE_TOKEN_BYTES] = { 0 };
+		int fd = -1;
+		CHECK(r5_drm_token_to_fd(-1, token, 1, &fd, &id) == r5_neg(ENOMEM));
+	}
+	CHECK(open_fds() == before + 2 * R5_SHARE_FDS);
+	close(fds[7]);
+	CHECK((fds[7] = stand_in(&id)) >= 0 && row_id(fds[7]) == id);
+	for (i = 0; i < R5_SHARE_FDS; i++)
+		close(fds[i]);
+	sweep();
+	CHECK(used_rows() == 0 && open_fds() == before);
+	printf("ok full table\n");
+}
+
+
+int
+main(void)
+{
+	test_reopen_dev_null();
+	test_dup();
+	test_last_close();
+	test_poll();
+	test_full();
+	if (gFailed != 0) {
+		printf("FAIL %d of %d checks\n", gFailed, gChecks);
+		return 1;
+	}
+	printf("PASS %d checks\n", gChecks);
+	return 0;
+}
