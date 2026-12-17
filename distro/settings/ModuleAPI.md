@@ -26,6 +26,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_bluetooth` | Bluetooth | `BluetoothModule.cpp` |
 | `settings_connections` | Connections | `ConnectionsModule.cpp`, `NetworkPage.cpp` |
 | `settings_datatranslations` | Data translations | `DataTranslationsModule.cpp` |
+| `settings_datetime` | Date and time | `DateTimeModule.cpp` (with R5's `NetworkTimeView.cpp`, `ntp.cpp`, `TimeZoneList.cpp` and Haiku's `TimeZoneListItem.cpp`, `TimeZoneListView.cpp`) |
 | `settings_deskbar` | Desktop and Deskbar | `DeskbarModule.cpp` |
 | `settings_discovery` | Discovery | `DiscoveryModule.cpp`, `NetworkPage.cpp` |
 | `settings_display` | Display | `DisplayModule.cpp`, `DisplayScreens.cpp` |

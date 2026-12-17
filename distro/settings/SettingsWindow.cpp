@@ -1760,6 +1760,7 @@ module_icon(const char* moduleId)
 		{ "virtualmemory", "application/x-vnd.Haiku-VirtualMemory" },
 		{ "archives", "application/zip" },
 		{ "datatranslations", "application/x-vnd.Haiku-DataTranslations" },
+		{ "datetime", "application/x-vnd.Haiku-Time" },
 		{ "language", "application/x-vnd.Haiku-Locale" },
 		{ "screensaver", "application/x-vnd.Haiku-ScreenSaver" },
 		{ "shortcuts", "application/x-vnd.Haiku-Shortcuts" },

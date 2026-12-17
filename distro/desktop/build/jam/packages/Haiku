@@ -610,6 +610,7 @@ AddFilesToPackage add-ons Settings :
 	settings_connections
 	settings_credits
 	settings_datatranslations
+	settings_datetime
 	settings_deskbar
 	settings_discovery
 	settings_display
@@ -731,6 +732,7 @@ R5_SETTINGS_LAUNCHERS =
 	Printers
 	ScreenSaver
 	Shortcuts
+	Time
 	VirtualMemory
 	WiFi
 	;
