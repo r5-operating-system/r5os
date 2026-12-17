@@ -559,12 +559,19 @@ DataTranslationsView::DataTranslationsView(DataTranslationsModule* module)
 		B_WILL_DRAW | B_FRAME_EVENTS, false, true, B_FANCY_BORDER);
 	fListScroll->SetExplicitMinSize(BSize(listWidth, 160));
 	fListScroll->SetExplicitMaxSize(BSize(listWidth, B_SIZE_UNLIMITED));
+	// The list sits at the left edge; the box beside it takes the rest.
+	fListScroll->SetExplicitAlignment(
+		BAlignment(B_ALIGN_LEFT, B_ALIGN_USE_FULL_HEIGHT));
 
 	fOptionsBox = new BBox("options box");
 	fBoxTitle = r5_settings_box_title("");
 	fOptionsBox->SetLabel(fBoxTitle);
 	fOptionsBox->SetExplicitAlignment(
 		BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_USE_FULL_HEIGHT));
+	// A translator's own view is not a layout view, so the box would take
+	// its size as the largest; let the box grow to fill the page.
+	fOptionsBox->SetExplicitMaxSize(
+		BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
 
 	fMetaLine = new BStringView("meta line", "");
 	fMetaLine->SetTruncation(B_TRUNCATE_MIDDLE);
