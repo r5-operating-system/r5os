@@ -414,8 +414,8 @@ intel_park()
 static int32
 intel_park_timer(timer* /*event*/)
 {
-	intel_gpu_kernel_interrupt();
 	atomic_set(&sParkTimerArmed, 0);
+	intel_gpu_kernel_interrupt();
 	return B_HANDLED_INTERRUPT;
 }
 
@@ -1259,7 +1259,8 @@ intel_stage_p(void* /*info*/, void* result)
 		if (out->status[i] == R5_GPU_P_TIMEOUT)
 			timedOut = true;
 	}
-	if (!timedOut) {
+	bool gone = sLost || sGpuOff || sIntelGpu == NULL || !sIntelGpu->kernel_on;
+	if (!timedOut || gone) {
 		stage_space_close(b);
 		stage_space_close(a);
 	} else {
@@ -1267,12 +1268,11 @@ intel_stage_p(void* /*info*/, void* result)
 		// reset: if the GT reset succeeds, intel_selftest() closes them;
 		// if the reset fails (or GPU goes off), they stay pinned until
 		// intel_gpu_kernel_stop() resets the GT or reboot.
+		intel_stage_left_close();
 		sStageLeft[0] = a;
 		sStageLeft[1] = b;
-		if (sIntelGpu != NULL && sIntelGpu->kernel_on) {
-			intel_wake();
-			intel_gpu_dump_engine(*sIntelGpu, "stage p timeout");
-		}
+		intel_wake();
+		intel_gpu_dump_engine(*sIntelGpu, "stage p timeout");
 		gpu_hang_trigger("stage p timeout");
 	}
 	return out->first_fail == 0 ? B_OK : B_ERROR;
@@ -1372,16 +1372,24 @@ intel_hang_job(void* /*info*/, uint64_t* sequence)
 
 
 // GPU off, with the GPU lock (and sResetting true): if the engine still
-// polls the hang word, write 1 and wait for the batch to retire and leave
-// the engine before freeing sHangSpace. If the GT is wedged and does not
-// finish within the deadline, keep sHangSpace pinned until GT reset/stop.
+// polls the hang word, write 1 and wait for its breadcrumb on the fence
+// page without calling intel_progress() (no new submits, no park) and
+// without holding sGpuLock across the wait. If the GT is wedged and does
+// not finish within the deadline, keep sHangSpace pinned until GT stop.
+static bool
+intel_hang_done()
+{
+	return sIntelGpu == NULL || sHangSpace.vm == NULL || sHangSequence == 0
+		|| vm_fence(sHangSpace.vm) >= sHangSequence;
+}
+
+
 static void
 intel_hang_release()
 {
 	if (sHangSpace.area < B_OK && sHangSpace.vm == NULL)
 		return;
-	if (sIntelGpu == NULL || sHangSequence == 0
-		|| (intel_seen() >= sHangSequence && sActive != sHangSpace.vm)) {
+	if (intel_hang_done()) {
 		intel_hang_close();
 		return;
 	}
@@ -1391,20 +1399,22 @@ intel_hang_release()
 		bigtime_t deadline = system_time() + 200000;
 		sem_id sem = sIntelGpu->fence_sem;
 		atomic_add(&sIntelIrqWaiters, 1);
-		while (intel_seen() < sHangSequence || sActive == sHangSpace.vm) {
+		while (!intel_hang_done()) {
 			bigtime_t left = deadline - system_time();
 			if (left <= 0)
 				break;
+			gpu_unlock();
 			if (sem >= B_OK) {
 				acquire_sem_etc(sem, 1, B_RELATIVE_TIMEOUT,
 					left < 10000 ? left : 10000);
 			} else {
 				snooze(left < 1000 ? left : 1000);
 			}
+			gpu_lock();
 		}
 		atomic_add(&sIntelIrqWaiters, -1);
 	}
-	if (intel_seen() >= sHangSequence && sActive != sHangSpace.vm)
+	if (intel_hang_done())
 		intel_hang_close();
 	else
 		INTEL_KERNEL_LOG("hang release: GT still busy, keeping hang space\n");
@@ -2442,8 +2452,10 @@ intel_gpu_kernel_shutdown_begin(intel_gpu& gpu, bigtime_t timeout)
 	bool locked = gpu_try_lock(timeout);
 	if (locked && sResetting) {
 		bigtime_t left = deadline - system_time();
-		if (left > 0)
-			gpu_wait_reset_timeout(left);
+		if (left <= 0 || !gpu_wait_reset_timeout(left)) {
+			dprintf("intel_extreme: shutdown timed out waiting for "
+				"GT reset\n");
+		}
 	}
 	if (sPowerOn && !sAwake) {
 		intel_gpu_forcewake_wake(gpu);

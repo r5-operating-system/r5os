@@ -2210,27 +2210,34 @@ gpu_hang_run(uint32 actions)
 
 
 static void
-gpu_hang(gpu_job* job, bigtime_t now)
+gpu_hang_start(gpu_client* guilty, const char* why)
 {
-	gpu_dprintf("gpu hang ring gfx seq %llu after %lld ms\n",
-		(unsigned long long)job->sequence,
-		(long long)((now - job->submitted) / 1000));
 	uint32 actions = r5_hang_step(&sHang, R5_HANG_EV_HANG, &sHang);
 	sCpStopped = false;
 	sFenceAllDirty = true;
 	if ((actions & R5_HANG_ACT_LOSE) != 0) {
 		if (sGuilty == NULL)
-			sGuilty = job->owner;
+			sGuilty = guilty;
 		/* Per file, so the file of a second hang is guilty as well. */
-		if (job->owner != NULL)
-			job->owner->guilty = true;
+		if (guilty != NULL)
+			guilty->guilty = true;
 		for (gpu_client* scan = sClientList; scan != NULL; scan = scan->next) {
 			if (scan->contexts > 0)
 				scan->lost = true;
 		}
-		gpu_lost(sInfo, "gpu lost watchdog");
+		gpu_lost(sInfo, why);
 	}
 	gpu_hang_run(actions & ~(R5_HANG_ACT_LOG | R5_HANG_ACT_LOSE));
+}
+
+
+static void
+gpu_hang(gpu_job* job, bigtime_t now)
+{
+	gpu_dprintf("gpu hang ring gfx seq %llu after %lld ms\n",
+		(unsigned long long)job->sequence,
+		(long long)((now - job->submitted) / 1000));
+	gpu_hang_start(job->owner, "gpu lost watchdog");
 }
 
 
@@ -2239,14 +2246,9 @@ gpu_hang(gpu_job* job, bigtime_t now)
 void
 gpu_hang_trigger(const char* why)
 {
-	if (sResetting || sGpuOff)
+	if (sResetting || sGpuOff || sLost || sInfo == NULL)
 		return;
-	uint32 actions = r5_hang_step(&sHang, R5_HANG_EV_HANG, &sHang);
-	sCpStopped = false;
-	sFenceAllDirty = true;
-	if ((actions & R5_HANG_ACT_LOSE) != 0)
-		gpu_lost(sInfo, why);
-	gpu_hang_run(actions & ~(R5_HANG_ACT_LOG | R5_HANG_ACT_LOSE));
+	gpu_hang_start(NULL, why);
 }
 
 
