@@ -45,6 +45,7 @@ area_id r5_gfx9_map_vram(uint64 offset, uint64 bytes, void** address);
 
 
 extern radeon_info* gDeviceInfo[];
+extern mutex gLock;
 
 
 static const uint32 kGcSegment = 0x2000;
@@ -163,7 +164,8 @@ static uint32
 gpu_mmio(radeon_info* info, uint32 segment, uint32 index)
 {
 	uint32 byte = (segment + index) * 4u;
-	if (info == NULL || info->registers_area < 0 || info->registers == 0)
+	if (info == NULL || info->open_count <= 0 || info->init_status != B_OK
+		|| info->registers_area < 0 || info->registers == 0)
 		return 0xffffffffu;
 	return *(volatile uint32*)(info->registers + byte);
 }
@@ -319,6 +321,13 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 	memset(&amd, 0, sizeof(amd));
 	amd.size = (uint32)sizeof(amd);
 	amd.version = 1;
+	mutex_lock(&gLock);
+	bool ready = info->open_count > 0 && info->init_status == B_OK
+		&& info->registers_area >= 0 && info->registers != 0;
+	if (!ready) {
+		mutex_unlock(&gLock);
+		return B_NO_INIT;
+	}
 	uint32 strap = gpu_strap_rev(info);
 	uint32 bitmap = 0;
 	amd.device.device_id = info->pci->device_id;
@@ -337,6 +346,11 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 		amd.device.num_rb_pipes = rbNum;
 		amd.device.enabled_rb_pipes_mask = rbMask;
 	}
+	for (uint32 i = 0; i < R5_AMDGPU_FW_COUNT && i < 32; i++) {
+		amd.firmware[i].ver = info->fw_version[i];
+		amd.firmware[i].feature = info->fw_feature[i];
+	}
+	mutex_unlock(&gLock);
 	/* Default VM fragment size 9. (1 << 9) * 4096. */
 	amd.device.pte_fragment_size = 2097152;
 	amd.device.virtual_address_offset = R5_GPU_VA_OFFSET;
@@ -354,10 +368,6 @@ gpu_get_info(gpu_client* client, void* buffer, size_t length)
 	amd.hw_ip[R5_AMDGPU_HW_IP_GFX].available_rings = 1;
 	amd.hw_ip[R5_AMDGPU_HW_IP_COMPUTE] = amd.hw_ip[R5_AMDGPU_HW_IP_GFX];
 	amd.hw_ip[R5_AMDGPU_HW_IP_COMPUTE].available_rings = 0;
-	for (uint32 i = 0; i < R5_AMDGPU_FW_COUNT && i < 32; i++) {
-		amd.firmware[i].ver = info->fw_version[i];
-		amd.firmware[i].feature = info->fw_feature[i];
-	}
 	if (user_memcpy((uint8*)buffer + sizeof(out), &amd, sizeof(amd)) != B_OK)
 		return B_BAD_ADDRESS;
 	return B_OK;
@@ -787,6 +797,7 @@ gpu_stage_slot(uint64 sequence)
 			continue;
 		memset(&sJobs[i], 0, sizeof(sJobs[i]));
 		sJobs[i].live = true;
+		sJobs[i].written = true;
 		sJobs[i].sequence = sequence;
 		sJobs[i].submitted = system_time();
 		return (int)i;
@@ -1735,11 +1746,16 @@ amd_device(void)
 static int
 amd_read_reg(void* info, uint32 offset, uint32* value)
 {
+	radeon_info* device = (radeon_info*)info;
 	if (value == NULL)
 		return B_BAD_VALUE;
 	if (offset != kGbAddrConfig)
 		return B_NOT_ALLOWED;
-	*value = gpu_mmio((radeon_info*)info, kGcSegment, offset);
+	if (device == NULL || device->open_count <= 0
+		|| device->init_status != B_OK || device->registers_area < 0
+		|| device->registers == 0)
+		return B_NO_INIT;
+	*value = gpu_mmio(device, kGcSegment, offset);
 	return B_OK;
 }
 
@@ -1766,7 +1782,10 @@ amd_vram_phys(void* info, uint64 byteOffset, uint64* phys)
 		return B_BAD_VALUE;
 	uint32 fb = device->r5FbOffset;
 	if (fb == 0) {
-		fb = gpu_mmio(device, kGcSegment, 0x096b) & 0x00ffffffu;
+		uint32 raw = gpu_mmio(device, kGcSegment, 0x096b);
+		if (raw == 0xffffffffu)
+			return B_NO_INIT;
+		fb = raw & 0x00ffffffu;
 		device->r5FbOffset = fb;
 	}
 	*phys = ((uint64)fb << 24) + byteOffset;
@@ -2433,6 +2452,7 @@ amd_hang_job(void* info, uint64* sequence)
 	}
 	memset(&sJobs[slot], 0, sizeof(sJobs[slot]));
 	sJobs[slot].live = true;
+	sJobs[slot].written = true;
 	sJobs[slot].sequence = seq;
 	sJobs[slot].submitted = system_time();
 	*sequence = seq;
@@ -2515,7 +2535,6 @@ amd_drop_copies(int32_t kernelArea)
 // #pragma mark - GPU sensors design (docs/design/GPU-SENSORS.md)
 
 
-extern mutex gLock;
 extern int32 radeon_thermal_query(radeon_info& info);
 extern "C" bool r5_gfx9_sensor_table(uint64* mc, const volatile uint8** cpu,
 	const char** why);

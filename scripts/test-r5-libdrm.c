@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 int ac_drm_replay(int fd);
@@ -43,6 +44,7 @@ static uint64_t gBoOffset;
 static uint64_t gMapBytes;
 static uint32_t gIbCount;
 static uint32_t gWaitCount;
+static uint64_t gLastFenceWaitTimeoutUs;
 static uint32_t gSignalCount;
 static uint64_t gIbVa;
 static uint32_t gIbDwords;
@@ -634,6 +636,7 @@ r5_host_ioctl(int fd, unsigned long op, void *buf, size_t bytes)
 		if (bytes < sizeof(r5_gpu_fence))
 			return host_err(EINVAL);
 		r5_gpu_fence *fence = buf;
+		gLastFenceWaitTimeoutUs = fence->timeout_us;
 		if (gLost)
 			return host_err(ECANCELED);
 		if (gJob.live && fence->sequence == gJob.sequence)
@@ -2137,9 +2140,40 @@ radv_replay(int fd)
 	wait.in.ctx_id = 1;
 	CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
 	CHECK(wait.out.status == 0);
+	memset(&wait, 0, sizeof(wait));
 	wait.in.handle = sequence + 10;
+	wait.in.timeout = 1ull;
+	wait.in.ip_type = AMDGPU_HW_IP_GFX;
+	wait.in.ctx_id = 1;
+	gLastFenceWaitTimeoutUs = 12345ull;
 	CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
 	CHECK(wait.out.status == 1);
+	CHECK(gLastFenceWaitTimeoutUs == 0);
+
+	memset(&wait, 0, sizeof(wait));
+	wait.in.handle = sequence + 10;
+	wait.in.timeout = AMDGPU_TIMEOUT_INFINITE;
+	wait.in.ip_type = AMDGPU_HW_IP_GFX;
+	wait.in.ctx_id = 1;
+	gLastFenceWaitTimeoutUs = 0;
+	CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
+	CHECK(wait.out.status == 1);
+	CHECK(gLastFenceWaitTimeoutUs == UINT64_MAX);
+
+	{
+		struct timespec now;
+		CHECK(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+		uint64_t nowNs = (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+		memset(&wait, 0, sizeof(wait));
+		wait.in.handle = sequence + 10;
+		wait.in.timeout = nowNs + 500000000ull;
+		wait.in.ip_type = AMDGPU_HW_IP_GFX;
+		wait.in.ctx_id = 1;
+		gLastFenceWaitTimeoutUs = 0;
+		CHECK(drmCommandWriteRead(node, DRM_AMDGPU_WAIT_CS, &wait, sizeof(wait)) == 0);
+		CHECK(wait.out.status == 1);
+		CHECK(gLastFenceWaitTimeoutUs >= 200000ull && gLastFenceWaitTimeoutUs <= 600000ull);
+	}
 
 	ib.ip_type = AMDGPU_HW_IP_COMPUTE;
 	chunks[0].chunk_data = (uint64_t)(uintptr_t)&ib;

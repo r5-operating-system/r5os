@@ -31,11 +31,12 @@ MESA_VERSION = "26.3.2"
 # Mesa -11 and libdrm -8: the libdrm-r5 device lookup and share fd
 # fixes and the Mesa CPU map patch of the GPU stack review, round 2
 # (#5634).
-# Mesa -12 and libdrm -9: libdrm-r5 stand-in fds are pipes, found by
-# inode (#5642).
+# libdrm -10: timeline syncobj point 0 is binary and WAIT_CS takes an
+# absolute timeout with ~0 as infinite (#5630). Mesa -12 and libdrm -9:
+# libdrm-r5 stand-in fds are pipes, found by inode (#5642).
 MESA_REVISION = "12"
 LIBDRM_VERSION = "2.4.134"
-LIBDRM_REVISION = "9"
+LIBDRM_REVISION = "10"
 LLVM_MAJOR = "23"
 # VK_HEADER_VERSION of Mesa 26.3.2 include/vulkan/vulkan_core.h.
 VULKAN_API = "1.4.363"
