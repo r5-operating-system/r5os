@@ -47,7 +47,7 @@ area_id r5_gfx9_map_vram(uint64 offset, uint64 bytes, void** address);
 extern radeon_info* gDeviceInfo[];
 extern mutex gLock;
 static bool sAmdDetached = false;
-static mutex sSmuLock = MUTEX_INITIALIZER("r5 gpu smu");
+extern "C" bool r5_gfx9_started(void);
 
 
 static const uint32 kGcSegment = 0x2000;
@@ -1897,6 +1897,8 @@ amd_vmid_per_file(void)
 static void*
 amd_shared_vm(void)
 {
+	if (sAmdDetached)
+		return NULL;
 	return r5_gfx9_shared_vm();
 }
 
@@ -1931,6 +1933,8 @@ amd_vram_alloc_raw(uint64 bytes, uint64* offset, uint8** cpuOut)
 static uint32
 amd_commit_dwords(uint32 count, int fileTree, uint32 pasid)
 {
+	if (sAmdDetached)
+		return 0;
 	uint32 dwords = r5_gfx9_user_commit_dwords(count);
 	/* The file's page-table base is written after the room wait, so the
 	 * count includes one VM flush that touch() will make due. */
@@ -2037,6 +2041,15 @@ amd_ring_waited(void)
 static void
 amd_ring_fill(uint32* waits, uint32* maxFill, uint32* dwords)
 {
+	if (sAmdDetached) {
+		if (waits != NULL)
+			*waits = 0;
+		if (maxFill != NULL)
+			*maxFill = 0;
+		if (dwords != NULL)
+			*dwords = 0;
+		return;
+	}
 	r5_gfx9_ring_fill(waits, maxFill, dwords);
 }
 
@@ -2313,6 +2326,8 @@ amd_as_busy_until(uint32 owner)
 static void
 amd_as_after_reset(void)
 {
+	if (sAmdDetached)
+		return;
 	if (sFileVmidsReady)
 		r5_vmid_after_reset(&sFileVmids);
 }
@@ -2351,10 +2366,7 @@ amd_reset_mode2(void* info)
 	(void)info;
 	if (sAmdDetached)
 		return B_ERROR;
-	mutex_lock(&sSmuLock);
-	bool ok = r5_gfx9_kernel_reset();
-	mutex_unlock(&sSmuLock);
-	return ok ? B_OK : B_ERROR;
+	return r5_gfx9_kernel_reset() ? B_OK : B_ERROR;
 }
 
 
@@ -2391,6 +2403,8 @@ gpu_hang_job_release()
 static void
 amd_hang_release()
 {
+	if (sAmdDetached)
+		return;
 	if (sHangWord.cpu != NULL) {
 		((volatile uint32*)sHangWord.cpu)[64 / 4] = 1;
 		r5_gfx9_stage_bytes(sHangWord.cpu, 4096);
@@ -2462,7 +2476,7 @@ amd_hang_job(void* info, uint64* sequence)
 	if (sequence == NULL)
 		return B_BAD_VALUE;
 	*sequence = 0;
-	if (!r5_gfx9_vmid1_setup())
+	if (sAmdDetached || !r5_gfx9_vmid1_setup())
 		return B_NO_INIT;
 	gpu_hang_job_release();
 	int slot = -1;
@@ -2518,6 +2532,8 @@ amd_hang_job(void* info, uint64* sequence)
 static int
 amd_fault_status(uint32* status)
 {
+	if (sAmdDetached)
+		return B_NO_INIT;
 	return r5_gfx9_fault_status(status) ? B_OK : B_ERROR;
 }
 
@@ -2594,7 +2610,8 @@ extern int32 radeon_thermal_query(radeon_info& info);
 extern "C" bool r5_gfx9_sensor_table(uint64* mc, const volatile uint8** cpu,
 	const char** why);
 extern "C" bool r5_smu12_read_metrics(radeon_info* info, uint64 tableMc,
-	const volatile uint8* table, void* out, size_t bytes);
+	const volatile uint8* table, void* out, size_t bytes,
+	const volatile bool* resetting);
 
 
 /* SmuMetrics_t, Linux v6.18 drivers/gpu/drm/amd/pm/swsmu/inc/pmfw_if/
@@ -2777,10 +2794,18 @@ r5_gpu_amd_detach()
 
 
 extern "C" void
-r5_gpu_amd_attach()
+r5_gpu_amd_attach(radeon_info& info)
 {
 	gpu_lock();
-	sAmdDetached = false;
+	if (r5_gfx9_started()
+		&& (info.kernel_window == NULL || info.kernel_window_area < 0)) {
+		sAmdDetached = true;
+		sGpuOff = true;
+		dprintf("radeon_hd: reopened after stop; GPU stays off until reboot"
+			" (software path)\n");
+	} else {
+		sAmdDetached = false;
+	}
 	gpu_unlock();
 }
 
@@ -2806,11 +2831,16 @@ amd_read_sensors(void* info, void* buffer)
 	memset(&fresh, 0, sizeof(fresh));
 	int32 gfx = -1;
 	int32 video = -1;
-	/* Lock order: sSensorLock -> gLock -> sSmuLock (no sGpuLock held across
-	 * SMU mailbox waits). Holding gLock keeps registers mapped across
-	 * radeon_hd_uninit(); holding sSmuLock excludes amd_reset_mode2(). */
+	/* Lock order: sSensorLock -> gLock -> r5_smu12.cpp sSmuLock (no sGpuLock
+	 * held across SMU mailbox waits). Holding gLock keeps registers mapped
+	 * across radeon_hd_uninit().
+	 * sResetting is read without sGpuLock here so sensor reads never take or
+	 * wait on sGpuLock; sResetting is a single bool updated under sGpuLock
+	 * on reset start/end, and r5_smu12_read_metrics() re-checks it under its
+	 * sensor SMU lock before each mailbox message. A read already inside a
+	 * mailbox can still overlap the start of a reset, as on main (the reset
+	 * path never waits for a sensor read). */
 	mutex_lock(&gLock);
-	mutex_lock(&sSmuLock);
 	bool resetting = sResetting;
 	bool open = !sAmdDetached && device->open_count > 0
 		&& device->init_status == B_OK && device->registers != 0
@@ -2839,8 +2869,11 @@ amd_read_sensors(void* info, void* buffer)
 		}
 		if (haveTable) {
 			smuOk = r5_smu12_read_metrics(device, tableMc, table, &metrics,
-				sizeof(metrics));
-			if (!smuOk && amd_sensor_log_once(kSensorLogSmu)) {
+				sizeof(metrics), &sResetting);
+			if (sResetting) {
+				resetting = true;
+				smuOk = false;
+			} else if (!smuOk && amd_sensor_log_once(kSensorLogSmu)) {
 				dprintf("radeon_hd: sensors: SMU metrics read failed (table"
 					" mc 0x%" B_PRIx64 ")\n", tableMc);
 			}
@@ -2883,7 +2916,6 @@ amd_read_sensors(void* info, void* buffer)
 		else if (amd_sensor_log_once(kSensorLogLegacy))
 			dprintf("radeon_hd: sensors: legacy temperature read failed\n");
 	}
-	mutex_unlock(&sSmuLock);
 	mutex_unlock(&gLock);
 	if (resetting && sSensorAt != 0) {
 		out->count = sSensorLast.count;

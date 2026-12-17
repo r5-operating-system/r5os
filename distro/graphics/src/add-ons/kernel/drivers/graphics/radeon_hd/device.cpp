@@ -261,7 +261,8 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 			if (req.magic != RADEON_PRIVATE_DATA_MAGIC)
 				return B_BAD_VALUE;
 			status_t status = radeon_vram_pool_alloc(*info, req.bytes,
-				req.alignment, req.claim != 0, false, &req.offset);
+				req.alignment, req.claim != 0 ? kVramPoolClaim : 0,
+				&req.offset);
 			if (status != B_OK)
 				return status;
 			if (user_memcpy(buffer, &req, sizeof(req)) < B_OK)

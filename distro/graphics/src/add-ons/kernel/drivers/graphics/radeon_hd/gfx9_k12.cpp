@@ -310,7 +310,7 @@ kvram(void* cookie, uint64 bytes, uint64 align, uint64* offset, uint8** address)
 		return B_BAD_VALUE;
 	uint64 placed = 0;
 	status_t status = radeon_vram_pool_alloc(*info, bytes, align,
-		sTmrClaim != 0, false, &placed);
+		kVramPoolKernel | (sTmrClaim != 0 ? kVramPoolClaim : 0), &placed);
 	if (status != B_OK)
 		return status;
 	if (sTmrClaim) {
@@ -1829,8 +1829,8 @@ r5_gfx9_alloc_user_vram_raw(uint64 bytes, uint64* offset, uint8** cpuOut)
 		|| sInfo->kernel_window == NULL)
 		return B_NO_MEMORY;
 	uint64 bumped = 0;
-	status_t status = radeon_vram_pool_alloc(*sInfo, bytes, 4096, false,
-		true, &bumped);
+	status_t status = radeon_vram_pool_alloc(*sInfo, bytes, 4096,
+		kVramPoolKernel | kVramPoolKeepTables, &bumped);
 	if (status != B_OK)
 		return status;
 	uint8* address = sInfo->kernel_window
@@ -2274,6 +2274,13 @@ bool
 r5_gfx9_vmid_per_file(void)
 {
 	return sVmidPerFile;
+}
+
+
+extern "C" bool
+r5_gfx9_started(void)
+{
+	return sGfx9Started;
 }
 
 

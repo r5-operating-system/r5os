@@ -850,15 +850,20 @@ radeon_vram_pool_uninit()
 
 status_t
 radeon_vram_pool_alloc(radeon_info& info, uint64 bytes, uint64 alignment,
-	bool claim, bool keepTables, uint64* _offset)
+	uint32 flags, uint64* _offset)
 {
 	radeon_shared_info* shared = info.shared_info;
 	if (_offset == NULL || bytes == 0 || shared == NULL)
 		return B_BAD_VALUE;
 	if (alignment < 4096)
 		alignment = 4096;
+	bool claim = (flags & kVramPoolClaim) != 0;
+	bool keepTables = (flags & kVramPoolKeepTables) != 0;
+	bool fromKernel = (flags & kVramPoolKernel) != 0;
 	mutex_lock(&sVramPoolLock);
-	if (claim && shared->vram_hole_bytes[0] != 0) {
+	/* User space (RADEON_ALLOC_VRAM_POOL) may not overwrite hole 0 once
+	 * claimed; the kernel restart path (kvram) reclaims TMR as on main. */
+	if (claim && !fromKernel && shared->vram_hole_bytes[0] != 0) {
 		mutex_unlock(&sVramPoolLock);
 		return B_NOT_ALLOWED;
 	}
@@ -1422,7 +1427,11 @@ radeon_hd_init(radeon_info &info)
 	}
 	void r5_gfx9_kernel_start(radeon_info& info);
 	r5_gfx9_kernel_start(info);
-	r5_gpu_amd_attach();
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_gpu_amd_attach(info);
 // SPDX-SnippetEnd
 	return B_OK;
 }
@@ -1468,10 +1477,17 @@ radeon_hd_uninit(radeon_info &info)
 		info.rom_area = -1;
 	}
 	info.atom_buffer = NULL;
-	if (info.doorbell_area >= 0) {
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
+	if (info.doorbell_area >= 0)
 		delete_area(info.doorbell_area);
-		info.doorbell_area = -1;
-	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	info.doorbell_area = -1;
 	info.doorbell = NULL;
 // SPDX-SnippetEnd
 }
