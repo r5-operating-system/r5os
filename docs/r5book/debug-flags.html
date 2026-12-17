@@ -114,6 +114,7 @@
 			<table class="spec">
 				<tr><th>Switch</th><th>Values and default</th><th>What it does</th><th>Kind</th></tr>
 				<tr><td><code>gpu_compositor</code></td><td>true/false, default true</td><td>The GPU compositor (RADV when the GPU passed its checks, otherwise Lavapipe).</td><td>feature</td></tr>
+				<tr><td><code>gpu_compositor_scanout</code></td><td>true/false; default on with a release-supported AMD GPU; ignored on Intel since 17 Dec 2026 (#5649)</td><td>Puts the frame on the scanout with one copy (AMD only).</td><td>feature</td></tr>
 				<tr><td><code>gpu_app_server</code></td><td>true/false; default on with a release-supported GPU</td><td>app_server's GPU copy, the back buffer the scanout needs.</td><td>feature</td></tr>
 				<tr><td><code>gpu_draw</code></td><td>true/false, default true</td><td>Skia draws the windows. <code>false</code> leaves Painter.</td><td>feature</td></tr>
 				<tr><td><code>gpu_draw_classic</code></td><td>true, default off</td><td>Keeps the classic look in Skia drawing.</td><td>feature</td></tr>

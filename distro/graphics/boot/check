@@ -982,7 +982,7 @@ m13_boot() {
 	fi
 	if [ "$boot" = 2 ]; then
 		have 'app_server: scanout through vulkan [0-9]' "$slog" \
-			"scanout through vulkan"
+			"scanout through vulkan (gpu_compositor_scanout)"
 		emit "INFO $(grep -Eo 'radeon_hd: bo domain 2 .*snooped 0' "$slog" \
 			| head -n 1)"
 	fi

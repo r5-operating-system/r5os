@@ -27,12 +27,6 @@
 #include "pll.h"
 #include "Ports.h"
 #include "utility.h"
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-#include <AGP.h>
-#include <driver_settings.h>
-// SPDX-SnippetEnd
 
 
 #undef TRACE

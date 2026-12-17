@@ -1592,7 +1592,7 @@ import_own(CompositorVulkan* vk, const uint8 token[16], uint64 size,
 
 
 /*!	Before a compose: imports GPUCopy's back buffer and the scanout when
-	direct scanout is on and they are new (the first frame, a mode
+	gpu_compositor_scanout is on and they are new (the first frame, a mode
 	change). True when the way changed, so the whole screen is damaged.
 	The GPU is idle here: the last compose waited for its fence.
 */

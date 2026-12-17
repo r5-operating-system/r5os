@@ -271,7 +271,7 @@ M13_LINES = (
 M13_BASE = ["gpu_draw true", "gpu_debug true", "gpu_selftest true"]
 M13_BOOTS = {
     "1": M13_BASE + ["gpu_m13_boot 1"],
-    "2": M13_BASE + ["gpu_app_server true",
+    "2": M13_BASE + ["gpu_app_server true", "gpu_compositor_scanout true",
                      "gfx9_wc_gtt true", "gpu_m13_boot 2"],
     "3": M13_BASE + ["gpu_compositor_lavapipe true", "gpu_lavapipe_vector 128",
                      "gpu_m13_boot 3"],
@@ -285,7 +285,7 @@ M13_BOOTS = {
 # scanout, write-combined GTT, gpu false, and the 8 s warm-up wait (#4475).
 M13F_BOOTS = {
     "1": ["gpu_debug true", "gpu_m13f_boot 1"],
-    "2": ["gpu_debug true", "gpu_app_server true",
+    "2": ["gpu_debug true", "gpu_app_server true", "gpu_compositor_scanout true",
           "gpu_m13f_boot 2"],
     "3": ["gpu_debug true", "gfx9_wc_gtt true", "gpu_m13f_boot 3"],
     "4": ["gpu_debug true", "gpu false", "gpu_m13f_boot 4"],
@@ -430,7 +430,7 @@ P6_HP1 = b"gpu_debug true\ngpu_p6_boot 1\n"
 P6_HP_H1 = b"gpu_debug true\ngpu_p6_boot h1\n"
 # What plant-m10-stick.sh p7 plants as the HP's start p7h (#5567 P6 stick):
 # every P6 switch on, with gpu_debug.
-P7_SWITCHES = ["gpu_rect_compose true",
+P7_SWITCHES = ["gpu_compositor_scanout true", "gpu_rect_compose true",
                "gpu_draw_two_runs true", "gpu_lean_barriers true",
                "gpu_share_wait_us 1000"]
 P7_HP = ["gpu_debug true"] + P7_SWITCHES + ["gpu_p6_boot p7h"]
@@ -1086,6 +1086,11 @@ def check_p7(commit: str, stage: Path) -> None:
         return sorted(lines, key=lambda l: text.index(l.replace(" ", "\\ ")))
     if order(block, P7_HP) != P7_HP:
         die(f"plant-m10-stick.sh p7: radeon_hd order is not {P7_HP}")
+    thermal = [b.split("\nfi", 1)[0] for b in plant.split("\nif ")[1:]]
+    thermal = [b for b in thermal if '= p7 ]' in b]
+    if len(thermal) != 1 or "echo 'r5_thermal_stats true' >> \"$STAGE/kernel\"" \
+            not in thermal[0]:
+        die("plant-m10-stick.sh p7: no r5_thermal_stats true appended to the kernel file")
     i = "$T/us/kernel/drivers/intel_extreme"
     r = "$T/us/kernel/drivers/radeon_hd"
     hp_file = "printf '" + "\\n".join(P7_HP) + "\\n' > " + r

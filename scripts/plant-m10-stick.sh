@@ -99,7 +99,7 @@ p6x1h)
 p7)
 	# #5567 P6 stick: HP-only (P6 on Intel is off, #5649). The HP's p7h is
 	# h1 with every P6 switch on and gpu_debug.
-	printf '%s\n' gpu_debug\ true \
+	printf '%s\n' gpu_debug\ true gpu_compositor_scanout\ true \
 		gpu_rect_compose\ true gpu_draw_two_runs\ true \
 		gpu_lean_barriers\ true gpu_share_wait_us\ 1000 \
 		gpu_p6_boot\ p7h > "$STAGE/radeon_hd"
@@ -126,7 +126,7 @@ if [ "${1:-}" = p6x1f ]; then
 fi
 # x1h: intel_pstates logs THERM_STATUS, PACKAGE_THERM_STATUS, HWP_STATUS
 # and the HWP request every 10 s (#5614); boot-next takes it out after x1h
-if [ "${1:-}" = p6x1h ]; then
+if [ "${1:-}" = p6x1h ] || [ "${1:-}" = p7 ]; then
 	echo 'r5_thermal_stats true' >> "$STAGE/kernel"
 fi
 "$BFS" --start-offset 6291456 "$IMG" <<EOT

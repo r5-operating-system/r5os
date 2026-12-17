@@ -1601,10 +1601,8 @@ intel_read_reg(void* /*info*/, uint32_t offset, uint32_t* value)
 static uint64_t
 intel_encode_pte(uint64_t physical, uint32_t flags, int system)
 {
-	uint64 pte = intel_gpu_pte(physical, (flags & R5_GPU_VA_WRITE) != 0);
-	if (!system)
-		pte = (pte & ~(uint64)INTEL_PPAT_CACHED) | INTEL_PPAT_UNCACHED;
-	return pte;
+	(void)system;
+	return intel_gpu_pte(physical, (flags & R5_GPU_VA_WRITE) != 0);
 }
 
 

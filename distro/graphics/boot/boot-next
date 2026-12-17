@@ -39,7 +39,7 @@
 # settings file. Every boot has gpu_draw, gpu_debug and gpu_selftest true.
 # Boot 1 is Skia on RADV with every other switch at its default (step 2 on
 # RADV, #4324), boot 2 adds the step 3 hardware switches
-# (gfx9_wc_gtt) and gpu_app_server, which direct scanout
+# (gpu_compositor_scanout, gfx9_wc_gtt) and gpu_app_server, which scanout
 # needs for a back buffer on the GPU; boot 3 is Skia on Lavapipe with a
 # 128-bit vector width. Boot 4 is boot 3 again: the second Lavapipe start,
 # which reuses Mesa's shader cache from boot 3. The note is ~/m13/next.
@@ -247,7 +247,7 @@ fi
 #          both and the CPPC lines on the HP. Nothing is blocked.
 #   HP p7h (#5567 P6 stick, planted by "plant-m10-stick.sh p7"):
 #          one HP start as h1, with every P6 switch on
-#          (gpu_rect_compose, gpu_draw_two_runs,
+#          (gpu_compositor_scanout, gpu_rect_compose, gpu_draw_two_runs,
 #          gpu_lean_barriers, gpu_share_wait_us 1000) and gpu_debug, so
 #          the "perf round 1", "compose scanout regions", "compose async
 #          frames", "share wait landed" and "draw snapshots" lines are
@@ -502,7 +502,8 @@ gpu_shadow_analytic true
 gpu_glass_images true
 gpu_draw_spare_image true"
 	# #5567 (stick p7): every P6 switch, with gpu_debug for its lines
-	p7sw="gpu_rect_compose true
+	p7sw="gpu_compositor_scanout true
+gpu_rect_compose true
 gpu_draw_two_runs true
 gpu_lean_barriers true
 gpu_share_wait_us 1000"
@@ -1307,8 +1308,9 @@ start11=0
 m12note=$home/m12/next
 # M13 follow-up (19 Nov 2026): "boot-next m13f" starts it, and a settings
 # file with gpu_m13f_boot continues it. One switch per boot. Boot 1 is the
-# defaults (Skia on, 2 MB areas). Boot 2 adds gpu_app_server for direct
-# scanout. Boot 3 adds gfx9_wc_gtt. Boot 4 is gpu false (Lavapipe and
+# defaults (Skia on, 2 MB areas). Boot 2 adds gpu_compositor_scanout, and
+# gpu_app_server because scanout copies that back buffer. Boot 3 turns
+# scanout off and adds gfx9_wc_gtt. Boot 4 is gpu false (Lavapipe and
 # Skia). Boot 5 is the defaults again, and the warm-up waits 8 s
 # (gpu_draw_settle) so it starts after the USB drivers. gpu_debug is on
 # every boot so m13-measure can read the 10 s lines.
@@ -1466,6 +1468,7 @@ if [ "$stick" = m13f ]; then
 gpu_m13f_boot 1" ;;
 	2) lines="$m13f
 gpu_app_server true
+gpu_compositor_scanout true
 gpu_m13f_boot 2" ;;
 	3) lines="$m13f
 gfx9_wc_gtt true
@@ -1488,6 +1491,7 @@ elif [ "$stick" = m13 ]; then
 gpu_m13_boot 1" ;;
 	2) lines="$m13
 gpu_app_server true
+gpu_compositor_scanout true
 gfx9_wc_gtt true
 gpu_m13_boot 2" ;;
 	3) lines="$m13
