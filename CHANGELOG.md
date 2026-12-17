@@ -84,6 +84,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Tested:** every changed `.cpp` compiled with the x86_64 cross g++, jam's own flags and `-fsyntax-only -Werror`, against the changed headers (`cpu.cpp`, `thread.cpp`, `scheduler.cpp`, `lock.cpp`, `x86_cstates.cpp`, `acpi_cpuidle.cpp`, `pch_i2c.cpp`, `pch_i2c_acpi.cpp`, `pch_i2c_transfer.cpp`, `pch_i2c_pci.cpp`, `nvmm_haiku.cpp`); a deliberate error in `cpu.cpp` failed as it should. `nvmm_haiku.cpp` keeps Haiku's own narrowing warning in `os_vmobj_map()` (jam builds it without `-Werror`). No build, no QEMU, no stick: the lead builds.
 
 <!-- changelog-archive: end -->
+- **Tested (lead, 17 Dec 2026):** libdrm `2.4.134-9` and Mesa `26.3.2-12` built and published on GitHub Releases (sha256 in `packages.sha256`, download hashes checked); raw image built from this branch; QEMU boot only: desktop reached, no panics in the serial log. QEMU runs Lavapipe, so the stand-in pipe path in RADV and ANV is compiled, not run.
 ## 2026-12-16 - Games: the glass board lets the window's glass show at its corners and around Sudoku's number bar (#5613)
 
 - **Problem:** Doubles, Sudoku and Memory draw their board with `GlassBoardView` (Vulkan, or a BView fallback). The board view was not a glass view and its swapchain was opaque, cleared to the panel colour, so the rounded corners of the board showed flat panel-coloured pixels (Memory in QEMU: 238, 241, 245), and in Sudoku the strip behind the number bar (part of the same Vulkan picture) was a lighter block next to the glass.
