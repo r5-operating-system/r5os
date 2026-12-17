@@ -34,7 +34,7 @@ diff --git a/src/intel/vulkan/anv_allocator.c b/src/intel/vulkan/anv_allocator.c
  
 +#if defined(__HAIKU__)
 +      /* Haiku has no dma-buf: the size is BO_IMPORT's, from the R5 DRM
-+       * library. lseek() on its stand-in fd (/dev/null) would say 0. */
++       * library. lseek() on its stand-in fd (a pipe) says nothing. */
 +      off_t size = (off_t)r5_drm_import_bytes(fd);
 +#else
        off_t size = lseek(fd, 0, SEEK_END);

@@ -26,6 +26,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -674,9 +675,13 @@ r5_gem_create(int fd, union drm_amdgpu_gem_create *gem)
  * process a local fd stands for it, so RADV and libdrm see their usual
  * PRIME calls.
  *
- * - A local fd is a descriptor of /dev/null: a number the caller can
- *   close. The table below says what it stands for. A new fd with a
- *   number that was closed and handed out again replaces the old row.
+ * - A local fd (a stand-in) is the read end of a pipe of its own: a
+ *   number the caller can close, dup() or poll(). The table below says
+ *   what it stands for, and finds the row by the pipe's (st_dev, st_ino),
+ *   never by the fd number (#5642): a dup() finds the same row, and a
+ *   number that was closed and came back for another file finds none.
+ *   The library keeps the write end; once no read end is open anywhere,
+ *   the write end reports POLLERR and the row is freed.
  * - An import is remembered by an id of its own, not by the fd number:
  *   RADV closes the fd after a successful import. The id names the
  *   device fd that imported and the new handle; GEM_CLOSE of that
@@ -695,7 +700,11 @@ enum {
 
 typedef struct {
 	int			state;
-	int			fd;
+	/* The stand-in's pipe, which names the row (r5_share_fd_find()), and
+	 * the library's write end of it. */
+	dev_t		dev;
+	ino_t		ino;
+	int			writer;
 	uint8_t		token[R5_GPU_SHARE_TOKEN_BYTES];
 	int32_t		client_team;
 	uint64_t	bytes;
@@ -751,91 +760,165 @@ r5_share_next_id(void)
 }
 
 
-static int sNullReady;
-static dev_t sNullDev;
-static ino_t sNullIno;
+/* A new stand-in, before it has a row. */
+typedef struct {
+	int			fd;			/* the read end, for the caller */
+	int			writer;		/* the write end, kept by the library */
+	dev_t		dev;
+	ino_t		ino;
+} r5_stand_in;
 
 
-/* Every local fd in sShareFds is an open("/dev/null", O_RDONLY). Checking
- * fstat() against /dev/null catches both closed fds (EBADF) and fds closed
- * with plain close() and reused by a regular file, pipe, socket or device.
- * Called with sShareLock held. */
+/* 1 while the row's writer number is still the write end of its pipe. A
+ * program that closed that number with plain close() may have it back for
+ * a file of its own. Called with sShareLock held. */
 static int
-r5_share_fd_alive(int fd)
+r5_share_writer_ours(const r5_share_fd *row)
 {
 	struct stat st;
-	if (fd < 0)
-		return 0;
-	if (!sNullReady) {
-		struct stat nullSt;
-		if (stat("/dev/null", &nullSt) == 0) {
-			sNullDev = nullSt.st_dev;
-			sNullIno = nullSt.st_ino;
-			sNullReady = 1;
-		}
-	}
-	if (fstat(fd, &st) != 0)
-		return 0;
-	if (sNullReady && (!S_ISCHR(st.st_mode) || st.st_dev != sNullDev
-			|| st.st_ino != sNullIno))
-		return 0;
-	return 1;
+	return fstat(row->writer, &st) == 0 && S_ISFIFO(st.st_mode)
+		&& st.st_dev == row->dev && st.st_ino == row->ino;
 }
 
 
+/* Frees a row and closes the library's write end, so the pipe goes with
+ * the caller's last read end. Called with sShareLock held. */
+static void
+r5_share_row_free(r5_share_fd *row)
+{
+	if (row->state != R5_FD_FREE && r5_share_writer_ours(row))
+		close(row->writer);
+	memset(row, 0, sizeof(*row));
+}
+
+
+/* Frees every row whose stand-in is closed everywhere (in this team and
+ * in any child that inherited it): with no reader left, the write end
+ * reports POLLERR (Haiku fifo.cpp Inode::Select and SelectEvents,
+ * B_SELECT_ERROR when fReaderCount is 0; Linux pipe_poll()). One poll() for
+ * the whole table. Called with sShareLock held. */
+static void
+r5_share_sweep(void)
+{
+	struct pollfd fds[R5_SHARE_FDS];
+	int rows[R5_SHARE_FDS];
+	int count = 0;
+	int i;
+	for (i = 0; i < R5_SHARE_FDS; i++) {
+		if (sShareFds[i].state == R5_FD_FREE)
+			continue;
+		fds[count].fd = sShareFds[i].writer;
+		fds[count].events = POLLOUT;
+		fds[count].revents = 0;
+		rows[count++] = i;
+	}
+	if (count == 0 || poll(fds, (nfds_t)count, 0) <= 0)
+		return;
+	for (i = 0; i < count; i++) {
+		if ((fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0)
+			r5_share_row_free(&sShareFds[rows[i]]);
+	}
+}
+
+
+/* The row of stand-in fd, by its pipe: a dup() of it finds the same row; a
+ * closed stand-in whose number came back for another file, /dev/null or a
+ * pipe of the program's own, finds none. Called with sShareLock held. */
 static r5_share_fd *
 r5_share_fd_find(int fd)
 {
+	struct stat st;
 	int i;
-	if (fd < 0)
+	if (fd < 0 || fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode))
+		return NULL;
+	/* The library's own write end stands for nothing. */
+	if ((fcntl(fd, F_GETFL) & O_ACCMODE) != O_RDONLY)
 		return NULL;
 	for (i = 0; i < R5_SHARE_FDS; i++) {
-		if (sShareFds[i].state != R5_FD_FREE && sShareFds[i].fd == fd) {
-			if (!r5_share_fd_alive(fd)) {
-				memset(&sShareFds[i], 0, sizeof(sShareFds[i]));
-				return NULL;
-			}
+		if (sShareFds[i].state != R5_FD_FREE && sShareFds[i].dev == st.st_dev
+			&& sShareFds[i].ino == st.st_ino)
 			return &sShareFds[i];
-		}
 	}
 	return NULL;
 }
 
 
-/* A row for a new local fd. A row with the same number is stale: that
- * fd was closed and the number came back. */
+/* A row for a new stand-in. Rows whose stand-ins are closed are freed
+ * first. Called with sShareLock held. */
 static r5_share_fd *
-r5_share_fd_new(int fd)
+r5_share_fd_new(const r5_stand_in *in)
 {
-	r5_share_fd *row = r5_share_fd_find(fd);
+	r5_share_fd *row = NULL;
 	int i;
-	if (row == NULL) {
-		for (i = 0; i < R5_SHARE_FDS && row == NULL; i++) {
-			if (sShareFds[i].state == R5_FD_FREE)
-				row = &sShareFds[i];
-		}
-	}
-	/* Full: a row whose fd is closed or reused by a non-/dev/null file is
-	 * stale. */
+	r5_share_sweep();
 	for (i = 0; i < R5_SHARE_FDS && row == NULL; i++) {
-		if (!r5_share_fd_alive(sShareFds[i].fd))
+		if (sShareFds[i].state == R5_FD_FREE)
+			row = &sShareFds[i];
+	}
+	/* Full: a row whose write end the program closed never reports its
+	 * last reader, so it is lost. */
+	for (i = 0; i < R5_SHARE_FDS && row == NULL; i++) {
+		if (!r5_share_writer_ours(&sShareFds[i]))
 			row = &sShareFds[i];
 	}
 	if (row == NULL)
 		return NULL;
 	memset(row, 0, sizeof(*row));
-	row->fd = fd;
+	row->dev = in->dev;
+	row->ino = in->ino;
+	row->writer = in->writer;
 	return row;
 }
 
 
+/* A new stand-in: the read end of a pipe of its own for the caller, the
+ * write end for the library, always close-on-exec. On Haiku every pipe is
+ * a new rootfs node and node ids are never used again (rootfs.cpp,
+ * next_vnode_id++), so (st_dev, st_ino) names the row for its whole life.
+ * One byte in the pipe, so poll() on the stand-in says ready at once, as it
+ * did on /dev/null. Costs per live row: two fds, and one FIFO buffer of
+ * VFS_FIFO_BUFFER_CAPACITY (64 KB) in the kernel. A closed stand-in keeps
+ * its write end (one fd and the buffer) until the next sweep: a new
+ * stand-in, an export token, an import size, a GEM_CLOSE in a program that
+ * shared a buffer, or a dropped sync file. */
 static int
-r5_share_local_fd(uint32_t flags)
+r5_share_local_fd(uint32_t flags, r5_stand_in *in)
 {
-	int mode = O_RDONLY;
-	if ((flags & DRM_CLOEXEC) != 0)
-		mode |= O_CLOEXEC;
-	return open("/dev/null", mode);
+	static const char kByte = 0;
+	struct stat st;
+	int ends[2];
+	if (pipe2(ends, O_CLOEXEC) != 0) {
+		if (errno != EMFILE && errno != ENFILE)
+			return -1;
+		/* Rows whose stand-ins are closed still hold their write ends. */
+		pthread_mutex_lock(&sShareLock);
+		r5_share_sweep();
+		pthread_mutex_unlock(&sShareLock);
+		if (pipe2(ends, O_CLOEXEC) != 0)
+			return -1;
+	}
+	if (((flags & DRM_CLOEXEC) == 0 && fcntl(ends[0], F_SETFD, 0) != 0)
+		|| write(ends[1], &kByte, 1) != 1 || fstat(ends[0], &st) != 0) {
+		int err = errno;
+		close(ends[0]);
+		close(ends[1]);
+		errno = err;
+		return -1;
+	}
+	in->fd = ends[0];
+	in->writer = ends[1];
+	in->dev = st.st_dev;
+	in->ino = st.st_ino;
+	return 0;
+}
+
+
+/* A stand-in that got no row. */
+static void
+r5_share_local_close(const r5_stand_in *in)
+{
+	close(in->fd);
+	close(in->writer);
 }
 
 
@@ -872,7 +955,7 @@ r5_prime_export(int fd, struct drm_prime_handle *prime)
 {
 	r5_gpu_bo_export call;
 	r5_share_fd *row;
-	int local;
+	r5_stand_in in;
 	memset(&call, 0, sizeof(call));
 	call.size = (uint32_t)sizeof(call);
 	call.version = 1;
@@ -882,11 +965,10 @@ r5_prime_export(int fd, struct drm_prime_handle *prime)
 		prime->handle);
 	if (r5_call(fd, R5_GPU_BO_EXPORT, &call, sizeof(call)) != 0)
 		return -1;
-	local = r5_share_local_fd(prime->flags);
-	if (local < 0)
+	if (r5_share_local_fd(prime->flags, &in) != 0)
 		return -1;
 	pthread_mutex_lock(&sShareLock);
-	row = r5_share_fd_new(local);
+	row = r5_share_fd_new(&in);
 	if (row != NULL) {
 		__atomic_store_n(&sShareUsed, 1, __ATOMIC_RELEASE);
 		row->state = R5_FD_EXPORT;
@@ -898,10 +980,10 @@ r5_prime_export(int fd, struct drm_prime_handle *prime)
 	pthread_mutex_unlock(&sShareLock);
 	if (row == NULL) {
 		/* The number expires in the kernel after five seconds. */
-		close(local);
+		r5_share_local_close(&in);
 		return r5_fail(ENOMEM);
 	}
-	prime->fd = local;
+	prime->fd = in.fd;
 	return 0;
 }
 
@@ -993,6 +1075,7 @@ r5_drm_fd_to_token(int fd, uint8_t token[R5_GPU_SHARE_TOKEN_BYTES],
 	if (token == NULL || id == NULL)
 		return ret;
 	pthread_mutex_lock(&sShareLock);
+	r5_share_sweep();
 	row = r5_share_fd_find(fd);
 	if (row != NULL && row->state == R5_FD_EXPORT) {
 		for (i = 0; i < R5_SHARE_IMPORTS && export == NULL; i++) {
@@ -1013,7 +1096,7 @@ r5_drm_fd_to_token(int fd, uint8_t token[R5_GPU_SHARE_TOKEN_BYTES],
 			/* One use, like the number: the row is free again. */
 			memcpy(token, row->token, R5_GPU_SHARE_TOKEN_BYTES);
 			*id = export->id;
-			memset(row, 0, sizeof(*row));
+			r5_share_row_free(row);
 			ret = 0;
 		} else
 			ret = r5_neg(ENOMEM);
@@ -1055,15 +1138,14 @@ r5_drm_token_to_fd(int device_fd, const uint8_t token[R5_GPU_SHARE_TOKEN_BYTES],
 	int32_t client_team, int *fd, uint32_t *id)
 {
 	r5_share_fd *row;
-	int local;
+	r5_stand_in in;
 	(void)device_fd;
 	if (token == NULL || fd == NULL || id == NULL)
 		return r5_neg(EINVAL);
-	local = r5_share_local_fd(DRM_CLOEXEC);
-	if (local < 0)
+	if (r5_share_local_fd(DRM_CLOEXEC, &in) != 0)
 		return r5_neg(errno);
 	pthread_mutex_lock(&sShareLock);
-	row = r5_share_fd_new(local);
+	row = r5_share_fd_new(&in);
 	if (row != NULL) {
 		row->state = R5_FD_IMPORT;
 		memcpy(row->token, token, sizeof(row->token));
@@ -1073,10 +1155,10 @@ r5_drm_token_to_fd(int device_fd, const uint8_t token[R5_GPU_SHARE_TOKEN_BYTES],
 	}
 	pthread_mutex_unlock(&sShareLock);
 	if (row == NULL) {
-		close(local);
+		r5_share_local_close(&in);
 		return r5_neg(ENOMEM);
 	}
-	*fd = local;
+	*fd = in.fd;
 	return 0;
 }
 
@@ -1087,12 +1169,13 @@ r5_drm_import_bytes(int fd)
 	r5_share_fd *row;
 	int64_t bytes = -1;
 	pthread_mutex_lock(&sShareLock);
+	r5_share_sweep();
 	row = r5_share_fd_find(fd);
 	if (row != NULL && row->state == R5_FD_IMPORTED) {
 		/* libdrm asks once, right after PRIME_FD_TO_HANDLE. The id
 		 * lives on in the import table. */
 		bytes = (int64_t)row->bytes;
-		memset(row, 0, sizeof(*row));
+		r5_share_row_free(row);
 	}
 	pthread_mutex_unlock(&sShareLock);
 	return bytes;
@@ -1228,9 +1311,10 @@ r5_gem_close(int fd, struct drm_gem_close *close)
 			if (sShareFds[i].state == R5_FD_EXPORT
 				&& sShareFds[i].device_fd == fd
 				&& sShareFds[i].handle == close->handle)
-				memset(&sShareFds[i], 0, sizeof(sShareFds[i]));
+				r5_share_row_free(&sShareFds[i]);
 		}
 	}
+	r5_share_sweep();
 	pthread_mutex_unlock(&sShareLock);
 	return 0;
 }
@@ -2335,17 +2419,16 @@ static int
 r5_sync_file_new(int deviceFd, uint64_t sequence, int32_t *out)
 {
 	r5_share_fd *row;
+	r5_stand_in in;
 	uint64_t key = 0;
-	int local;
 	if (sequence == 0)
 		deviceFd = -1;
 	else
 		key = r5_device_key(deviceFd);
-	local = r5_share_local_fd(DRM_CLOEXEC);
-	if (local < 0)
+	if (r5_share_local_fd(DRM_CLOEXEC, &in) != 0)
 		return -1;
 	pthread_mutex_lock(&sShareLock);
-	row = r5_share_fd_new(local);
+	row = r5_share_fd_new(&in);
 	if (row != NULL) {
 		row->state = R5_FD_SYNC_FILE;
 		row->device_fd = deviceFd;
@@ -2354,10 +2437,10 @@ r5_sync_file_new(int deviceFd, uint64_t sequence, int32_t *out)
 	}
 	pthread_mutex_unlock(&sShareLock);
 	if (row == NULL) {
-		close(local);
+		r5_share_local_close(&in);
 		return r5_fail(ENOMEM);
 	}
-	*out = local;
+	*out = in.fd;
 	return 0;
 }
 
@@ -2480,7 +2563,8 @@ r5_drm_sync_file_drop(int32_t syncFd)
 	pthread_mutex_lock(&sShareLock);
 	row = r5_share_fd_find(syncFd);
 	if (row != NULL && row->state == R5_FD_SYNC_FILE)
-		memset(row, 0, sizeof(*row));
+		r5_share_row_free(row);
+	r5_share_sweep();
 	pthread_mutex_unlock(&sShareLock);
 	close(syncFd);
 }
@@ -2611,12 +2695,11 @@ static int
 r5_sync_export_opaque(int fd, uint32_t handle, int32_t *out)
 {
 	r5_share_fd *row;
+	r5_stand_in in;
 	uint64_t key;
 	uint64_t point;
-	int local;
 	key = r5_device_key(fd);
-	local = r5_share_local_fd(DRM_CLOEXEC);
-	if (local < 0)
+	if (r5_share_local_fd(DRM_CLOEXEC, &in) != 0)
 		return -1;
 	/* Review of boot i7d: the check and the row under sShareLock, which
 	 * r5_sync_destroy() holds across SYNCOBJ_DESTROY, so the handle is not
@@ -2625,10 +2708,10 @@ r5_sync_export_opaque(int fd, uint32_t handle, int32_t *out)
 	pthread_mutex_lock(&sShareLock);
 	if (r5_sync_call(fd, R5_GPU_SYNCOBJ_QUERY, handle, 0, 0, 0, &point) != 0) {
 		pthread_mutex_unlock(&sShareLock);
-		close(local);
+		r5_share_local_close(&in);
 		return r5_fail(EINVAL);
 	}
-	row = r5_share_fd_new(local);
+	row = r5_share_fd_new(&in);
 	if (row != NULL) {
 		row->state = R5_FD_SYNCOBJ;
 		row->device_fd = fd;
@@ -2637,11 +2720,11 @@ r5_sync_export_opaque(int fd, uint32_t handle, int32_t *out)
 	}
 	pthread_mutex_unlock(&sShareLock);
 	if (row == NULL) {
-		close(local);
+		r5_share_local_close(&in);
 		return r5_fail(ENOMEM);
 	}
 	R5_DETAIL("export syncobj handle %u", handle);
-	*out = local;
+	*out = in.fd;
 	return 0;
 }
 
