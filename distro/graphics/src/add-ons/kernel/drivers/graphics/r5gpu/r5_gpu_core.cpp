@@ -929,6 +929,22 @@ gpu_unlock()
 
 
 void
+gpu_detach_clients()
+{
+	sFenceAllDirty = true;
+	for (gpu_client* client = sClientList; client != NULL;
+			client = client->next) {
+		client->lost = true;
+	}
+	for (uint32 i = 0; i < kMaxJob; i++)
+		sJobs[i].live = false;
+	gpu_wake_fence_waiters(0);
+	sEop.NotifyAll();
+	gpu_wake_sync_waiters(true);
+}
+
+
+void
 gpu_lost(void* info, const char* why)
 {
 	if (sLost)

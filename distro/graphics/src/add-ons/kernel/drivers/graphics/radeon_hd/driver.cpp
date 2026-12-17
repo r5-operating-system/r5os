@@ -913,6 +913,11 @@ init_driver(void)
 	}
 
 	mutex_init(&gLock, "radeon hd ksync");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	radeon_vram_pool_init();
+// SPDX-SnippetEnd
 	r5_gpu_init();
 
 	// find devices
@@ -1035,8 +1040,12 @@ init_driver(void)
 
 	if (found == 0) {
 		r5_gpu_uninit();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		radeon_vram_pool_uninit();
+// SPDX-SnippetEnd
 		mutex_destroy(&gLock);
-		put_module(B_AGP_GART_MODULE_NAME);
 		put_module(B_PCI_MODULE_NAME);
 		ERROR("%s: no supported devices found\n", __func__);
 		return ENODEV;
@@ -1052,6 +1061,11 @@ uninit_driver(void)
 	TRACE("%s\n", __func__);
 
 	r5_gpu_uninit();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	radeon_vram_pool_uninit();
+// SPDX-SnippetEnd
 	mutex_destroy(&gLock);
 
 	// free device related structures
