@@ -2089,6 +2089,24 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case AS_R5_CURSOR_SCALE_CHANGED:
+		{
+			// The Mouse page wrote the pointer size of this desktop's
+			// person (#5670): the Desktop makes its cursors again, once
+			// for a row of changes (a slider dragged).
+			DelayedMessage delayed(AS_R5_CURSOR_SCALE_CHANGED,
+				DM_LONG_DELAY);
+			delayed.AddTarget(fDesktop->MessagePort());
+			delayed.SetMerge(DM_MERGE_CANCEL);
+			delayed.Attach<bool>(true);
+			delayed.Flush();
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case AS_GET_SYSTEM_DEFAULT_FONT:
 		{
 			// input:
