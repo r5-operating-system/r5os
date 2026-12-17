@@ -1351,16 +1351,28 @@ intel_hang_release()
 
 
 bool
-intel_gpu_owns_ggtt(addr_t base)
+intel_gpu_owns_ggtt(const intel_info& info, addr_t base)
 {
-	if (base == 0 || !sReady)
+	if (base == 0)
+		return false;
+	if (info.render_gpu != NULL && info.render_gpu->base != 0) {
+		addr_t start = info.render_gpu->base;
+		addr_t size = (addr_t)INTEL_GPU_PAGE_COUNT * B_PAGE_SIZE;
+		if (base >= start && base - start < size)
+			return true;
+	}
+	if (!sReady)
 		return false;
 	gpu_lock();
 	bool owned = false;
+	const addr_t ctxSize = (addr_t)INTEL_GPU_CTX_PAGES * B_PAGE_SIZE;
 	for (uint32 i = 0; i < INTEL_GPU_MAX_VMS; i++) {
-		if (sVms[i] != NULL && sVms[i]->ctx_base == base) {
-			owned = true;
-			break;
+		if (sVms[i] != NULL && sVms[i]->ctx_base != 0) {
+			addr_t start = sVms[i]->ctx_base;
+			if (base >= start && base - start < ctxSize) {
+				owned = true;
+				break;
+			}
 		}
 	}
 	gpu_unlock();

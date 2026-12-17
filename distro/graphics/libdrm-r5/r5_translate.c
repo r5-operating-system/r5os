@@ -1534,18 +1534,6 @@ r5_cs(int fd, union drm_amdgpu_cs *cs)
 
 
 static uint64_t
-r5_rel_timeout_us(uint64_t timeout_nsec)
-{
-	const uint64_t kMaxUs = 1ull << 40;
-	if (timeout_nsec == 0)
-		return 0;
-	if (timeout_nsec >= kMaxUs * 1000ull)
-		return kMaxUs;
-	return (timeout_nsec + 999ull) / 1000ull;
-}
-
-
-static uint64_t
 r5_timeout_us(int64_t timeout_nsec)
 {
 	struct timespec now;
@@ -1561,7 +1549,7 @@ r5_timeout_us(int64_t timeout_nsec)
 	}
 	if (left <= 0)
 		return 0;
-	return r5_rel_timeout_us((uint64_t)left);
+	return (uint64_t)(left / 1000) + ((left % 1000) != 0 ? 1ull : 0ull);
 }
 
 
@@ -1953,7 +1941,8 @@ r5_wait_cs(int fd, union drm_amdgpu_wait_cs *wait)
 		wait->out.status = 0;
 		return 0;
 	}
-	fence.timeout_us = r5_rel_timeout_us(wait->in.timeout);
+	fence.timeout_us = (int64_t)wait->in.timeout < 0
+		? UINT64_MAX : r5_timeout_us((int64_t)wait->in.timeout);
 	if (r5_call(fd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0) {
 		if (errno == ETIMEDOUT
 #if defined(__HAIKU__)

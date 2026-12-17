@@ -863,7 +863,7 @@ intel_free_memory(intel_info &info, addr_t base)
 status_t
 intel_free_user_memory(intel_info& info, addr_t base)
 {
-	if (intel_gpu_owns_ggtt(base))
+	if (intel_gpu_owns_ggtt(info, base))
 		return B_NOT_ALLOWED;
 	return intel_free_memory(info, base);
 }

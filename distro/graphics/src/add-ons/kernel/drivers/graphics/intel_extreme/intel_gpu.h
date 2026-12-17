@@ -370,8 +370,8 @@ void intel_gpu_power_sync_irq(intel_gpu& gpu, const char* where);
 // Master interrupt bits of the GT banks (GEN8_MASTER_IRQ bits 0..6)
 #define INTEL_GPU_GT_MASTER_BITS	0x7f
 
-// True when base belongs to a live render backend context allocation.
-bool intel_gpu_owns_ggtt(addr_t base);
+// True when base falls inside an allocation owned by the render backend.
+bool intel_gpu_owns_ggtt(const intel_info& info, addr_t base);
 
 
 #endif	// INTEL_GPU_H

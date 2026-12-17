@@ -31,7 +31,7 @@ MESA_VERSION = "26.3.2"
 # Mesa -11 and libdrm -8: the libdrm-r5 device lookup and share fd
 # fixes and the Mesa CPU map patch of the GPU stack review, round 2
 # (#5634).
-# libdrm -9: timeline syncobj point 0 binary flag and relative WAIT_CS
+# libdrm -9: timeline syncobj point 0 binary flag and WAIT_CS infinite
 # timeout (#5630).
 MESA_REVISION = "11"
 LIBDRM_VERSION = "2.4.134"
