@@ -2468,6 +2468,14 @@ r5_gfx9_vram_cpu(uint64 offset)
 }
 
 
+void
+r5_gfx9_clear_ring_ptrs(void)
+{
+	sRadeonGfx9Ring.fenceAddress = NULL;
+	sRadeonGfx9Ring.ringAddress = NULL;
+}
+
+
 uint64
 r5_gfx9_user_seen()
 {

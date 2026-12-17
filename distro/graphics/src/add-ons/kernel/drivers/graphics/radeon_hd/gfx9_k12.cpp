@@ -39,8 +39,6 @@ extern "C" status_t vm_set_area_memory_type(area_id id,
 #include <stdarg.h>
 
 extern "C" void r5_gpu_retire_wake();
-extern "C" void r5_gpu_stop_begin(void* info);
-extern "C" void r5_gpu_stop_end();
 extern "C" int r5_gpu_switch_named(void* settings, const char* name);
 extern "C" void r5_gpu_report_checks(int switchedOff, int firmwareOk,
 	int selftestOk);
@@ -76,7 +74,6 @@ static uint32 sLastRing = 0;
 static uint8 sFirstRaw[4][32];
 static area_id sSystemArea = -1;
 static bool sGfx9Started = false;
-static bool sVmid1 = false;
 /* GPU sensors design (docs/design/GPU-SENSORS.md): the SMU driver table,
  * 4 KiB of VRAM taken once after a start that landed its fence (Linux
  * puts it in VRAM, renoir_ppt.c SMU_TABLE_INIT). sSensorsStopped is set
@@ -313,7 +310,7 @@ kvram(void* cookie, uint64 bytes, uint64 align, uint64* offset, uint8** address)
 		return B_BAD_VALUE;
 	uint64 placed = 0;
 	status_t status = radeon_vram_pool_alloc(*info, bytes, align,
-		sTmrClaim != 0, &placed);
+		sTmrClaim != 0, false, &placed);
 	if (status != B_OK)
 		return status;
 	if (sTmrClaim) {
@@ -1087,14 +1084,8 @@ gfx9_shutdown_hook(bool reboot, void* cookie)
 void
 r5_gfx9_kernel_stop()
 {
-	/* Wait for any running reset and mark render-node clients lost under
-	 * sGpuLock (lock order: gLock -> sGpuLock) before tearing down MMIO,
-	 * IH and kernel VRAM areas. */
-	r5_gpu_stop_begin(sInfo);
 	/* GPU sensors design: the table's window goes away below. */
 	sSensorTable = NULL;
-	sGfx9Started = false;
-	sVmid1 = false;
 	if (sShutdownHooked) {
 		r5_unregister_shutdown_hook(gfx9_shutdown_hook, NULL);
 		sShutdownHooked = false;
@@ -1149,8 +1140,6 @@ r5_gfx9_kernel_stop()
 		sInfo->carveout_base = 0;
 		sInfo->carveout_bytes = 0;
 	}
-	sInfo = NULL;
-	r5_gpu_stop_end();
 }
 
 
@@ -1765,6 +1754,7 @@ static r5_vm sVm;
 static r5_vm_page sVmPages[1024];
 static r5_vm_page sFreePtPages[4096];
 static r5_vm_page_pool sPtPool = { sFreePtPages, 4096, 0 };
+static bool sVmid1 = false;
 /* gfx9_vmid_per_file. The shared tree stays sVm. A file keeps its own. */
 static bool sVmidPerFile = false;
 static uint64 sSharedRoot = 0;
@@ -1833,17 +1823,18 @@ r5_gfx9_alloc_user_vram_raw(uint64 bytes, uint64* offset, uint8** cpuOut)
 	if (!r5_span_has_room(sUserSpans, kUserSpanCount))
 		return B_NO_MEMORY;
 	// Page tables are bumped from the same pool (vm_page_alloc); keep
-	// R5_VM_RESERVED_VRAM for them, as Linux does.
-	radeon_shared_info* shared = sInfo != NULL ? sInfo->shared_info : NULL;
-	if (shared == NULL
-		|| !r5_vram_keeps_tables(shared->vram_pool_cursor,
-			shared->vram_pool_offset + shared->vram_pool_bytes, bytes))
+	// R5_VM_RESERVED_VRAM for them, as Linux does. Check and allocate
+	// atomically under sVramPoolLock.
+	if (sInfo == NULL || sInfo->shared_info == NULL
+		|| sInfo->kernel_window == NULL)
 		return B_NO_MEMORY;
-	uint8* address = NULL;
 	uint64 bumped = 0;
-	status_t status = r5_gfx9_alloc_vram(bytes, 4096, &bumped, &address);
+	status_t status = radeon_vram_pool_alloc(*sInfo, bytes, 4096, false,
+		true, &bumped);
 	if (status != B_OK)
 		return status;
+	uint8* address = sInfo->kernel_window
+		+ (bumped - sInfo->shared_info->vram_pool_offset);
 	if (!r5_span_add(sUserSpans, kUserSpanCount, bumped, bytes))
 		return B_NO_MEMORY;
 	for (int i = 0; i < kUserSpanCount; i++) {

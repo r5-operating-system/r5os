@@ -158,7 +158,6 @@ struct r5_vm {
 	 * WC VRAM directory reads during contiguous VA_MAP / VA_UNMAP. */
 	uint64_t	last_l1_va;
 	int32_t		last_leaf;
-	uint8_t		has_prt;
 	uint8_t		hash_ready;
 	/* Open-addressed map: physical page -> (index + 1), 0 = empty. */
 	uint16_t	phys_hash[R5_VM_HASH_SIZE];
@@ -244,7 +243,6 @@ r5_vm_release_pages(r5_vm* vm, r5_vm_page_pool* pool)
 	vm->used = 0;
 	vm->last_l1_va = 0;
 	vm->last_leaf = -1;
-	vm->has_prt = 0;
 	if (vm->hash_ready) {
 		for (uint32_t i = 0; i < R5_VM_HASH_SIZE; i++)
 			vm->phys_hash[i] = 0;
@@ -345,13 +343,10 @@ r5_vm_map_page(r5_vm* vm, uint64_t va, uint64_t pte)
 		vm->last_leaf = index;
 	}
 	uint32_t leaf = r5_vm_index(va, 0);
-	if (pte == 0) {
+	if (pte == 0)
 		vm->pages[index].cpu[leaf] = kR5VmPteEmpty;
-	} else {
-		if ((pte & kR5Gfx9PtePrt) != 0)
-			vm->has_prt = 1;
+	else
 		vm->pages[index].cpu[leaf] = pte;
-	}
 	return 1;
 }
 

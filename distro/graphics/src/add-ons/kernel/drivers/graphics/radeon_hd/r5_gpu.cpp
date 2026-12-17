@@ -46,6 +46,8 @@ area_id r5_gfx9_map_vram(uint64 offset, uint64 bytes, void** address);
 
 extern radeon_info* gDeviceInfo[];
 extern mutex gLock;
+static bool sAmdDetached = false;
+static mutex sSmuLock = MUTEX_INITIALIZER("r5 gpu smu");
 
 
 static const uint32 kGcSegment = 0x2000;
@@ -1739,6 +1741,8 @@ gpu_debug_switch(void* buffer, size_t length)
 static void*
 amd_device(void)
 {
+	if (sAmdDetached)
+		return NULL;
 	return gDeviceInfo[0];
 }
 
@@ -1751,7 +1755,7 @@ amd_read_reg(void* info, uint32 offset, uint32* value)
 		return B_BAD_VALUE;
 	if (offset != kGbAddrConfig)
 		return B_NOT_ALLOWED;
-	if (device == NULL || device->open_count <= 0
+	if (sAmdDetached || device == NULL || device->open_count <= 0
 		|| device->init_status != B_OK || device->registers_area < 0
 		|| device->registers == 0)
 		return B_NO_INIT;
@@ -1764,7 +1768,8 @@ static int
 amd_vram_bytes(void* info, uint64* bytes)
 {
 	radeon_info* device = (radeon_info*)info;
-	if (bytes == NULL || device == NULL || device->shared_info == NULL)
+	if (sAmdDetached || bytes == NULL || device == NULL
+		|| device->shared_info == NULL)
 		return B_ERROR;
 	*bytes = (uint64)device->shared_info->frame_buffer_size * 1024ull;
 	return B_OK;
@@ -1778,7 +1783,7 @@ static int
 amd_vram_phys(void* info, uint64 byteOffset, uint64* phys)
 {
 	radeon_info* device = (radeon_info*)info;
-	if (phys == NULL || device == NULL)
+	if (sAmdDetached || phys == NULL || device == NULL)
 		return B_BAD_VALUE;
 	uint32 fb = device->r5FbOffset;
 	if (fb == 0) {
@@ -1796,6 +1801,8 @@ amd_vram_phys(void* info, uint64 byteOffset, uint64* phys)
 static int
 amd_vram_alloc(uint64 bytes, uint64* offset)
 {
+	if (sAmdDetached)
+		return B_NO_INIT;
 	return r5_gfx9_alloc_user_vram(bytes, offset);
 }
 
@@ -1803,6 +1810,8 @@ amd_vram_alloc(uint64 bytes, uint64* offset)
 static void
 amd_vram_free(uint64 offset)
 {
+	if (sAmdDetached)
+		return;
 	r5_gfx9_free_user_vram(offset);
 }
 
@@ -1827,6 +1836,8 @@ amd_encode_pte(uint64 physical, uint32 flags, int system)
 static int
 amd_vm_map(void* vm, uint64 va, uint64 pte)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_vm_map((r5_vm*)vm, va, pte) ? 1 : 0;
 }
 
@@ -1834,6 +1845,8 @@ amd_vm_map(void* vm, uint64 va, uint64 pte)
 static void
 amd_vm_map_batch(int on)
 {
+	if (sAmdDetached)
+		return;
 	r5_gfx9_vm_map_batch(on);
 }
 
@@ -1841,6 +1854,8 @@ amd_vm_map_batch(int on)
 static int
 amd_vm_lookup(void* vm, uint64 va)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_vm_lookup((r5_vm*)vm, va) ? 1 : 0;
 }
 
@@ -1848,6 +1863,8 @@ amd_vm_lookup(void* vm, uint64 va)
 static int
 amd_map_prt(void* vm, uint64 va)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_vm_map((r5_vm*)vm, va, kR5Gfx9PtePrt) ? 1 : 0;
 }
 
@@ -1855,6 +1872,8 @@ amd_map_prt(void* vm, uint64 va)
 static int
 amd_vm_flush(void)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_vmid1_flush() ? 1 : 0;
 }
 
@@ -1862,6 +1881,8 @@ amd_vm_flush(void)
 static int
 amd_vmid_prepare(void)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_vmid1_setup() ? 1 : 0;
 }
 
@@ -1883,6 +1904,8 @@ amd_shared_vm(void)
 static int
 amd_file_vm_init(void* vm, void* pages, uint32 pagesN)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_file_vm_init((r5_vm*)vm, (r5_vm_page*)pages, pagesN) ? 1 : 0;
 }
 
@@ -1890,6 +1913,8 @@ amd_file_vm_init(void* vm, void* pages, uint32 pagesN)
 static void
 amd_file_vm_free(void* vm)
 {
+	if (sAmdDetached)
+		return;
 	r5_gfx9_file_vm_free((r5_vm*)vm);
 }
 
@@ -1897,6 +1922,8 @@ amd_file_vm_free(void* vm)
 static int
 amd_vram_alloc_raw(uint64 bytes, uint64* offset, uint8** cpuOut)
 {
+	if (sAmdDetached)
+		return B_NO_INIT;
 	return r5_gfx9_alloc_user_vram_raw(bytes, offset, cpuOut);
 }
 
@@ -1920,6 +1947,8 @@ amd_commit_dwords(uint32 count, int fileTree, uint32 pasid)
 static int
 amd_user_room(uint32 dwords)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_user_room(dwords) ? 1 : 0;
 }
 
@@ -1927,6 +1956,8 @@ amd_user_room(uint32 dwords)
 static uint64
 amd_user_seen(void)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_user_seen();
 }
 
@@ -1973,8 +2004,9 @@ amd_user_submit(const uint64* va, const uint32* dwords, const uint32* vmid,
 {
 	r5_gfx9_user_ib ibs[kMaxList];
 	uint32 i;
-	if (count > kMaxList || va == NULL || dwords == NULL || vmid == NULL
-		|| flags == NULL || preamble == NULL || sequence == NULL)
+	if (sAmdDetached || count > kMaxList || va == NULL || dwords == NULL
+		|| vmid == NULL || flags == NULL || preamble == NULL
+		|| sequence == NULL)
 		return 0;
 	for (i = 0; i < count; i++) {
 		ibs[i].va = va[i];
@@ -1989,6 +2021,8 @@ amd_user_submit(const uint64* va, const uint32* dwords, const uint32* vmid,
 static int
 amd_fault_take(uint32* pasid, uint32* vmid, uint64* addr)
 {
+	if (sAmdDetached)
+		return 0;
 	return r5_gfx9_fault_take(pasid, vmid, addr);
 }
 
@@ -2010,6 +2044,8 @@ amd_ring_fill(uint32* waits, uint32* maxFill, uint32* dwords)
 static int
 amd_map_vram(uint64 offset, uint64 bytes, void** address)
 {
+	if (sAmdDetached)
+		return B_NO_INIT;
 	return r5_gfx9_map_vram(offset, bytes, address);
 }
 
@@ -2031,6 +2067,8 @@ amd_debug_switch(void* buffer, size_t length)
 static int
 amd_stage_p(void* info, void* out)
 {
+	if (sAmdDetached)
+		return ECANCELED;
 	return gpu_stage_p((radeon_info*)info, (r5_gpu_stage_p*)out);
 }
 
@@ -2038,6 +2076,8 @@ amd_stage_p(void* info, void* out)
 static int
 amd_stage_u(void* info)
 {
+	if (sAmdDetached)
+		return ECANCELED;
 	return gpu_stage_u((radeon_info*)info);
 }
 
@@ -2046,6 +2086,8 @@ static int
 amd_stage_r1(void* info, uint32 which, uint64 x, uint64 y, uint32* oldWord,
 	uint32* newWord)
 {
+	if (sAmdDetached)
+		return ECANCELED;
 	gpu_stage_r1((radeon_info*)info, which, x, y, oldWord, newWord);
 	return B_OK;
 }
@@ -2054,6 +2096,8 @@ amd_stage_r1(void* info, uint32 which, uint64 x, uint64 y, uint32* oldWord,
 static int
 amd_log_state(const char* why, char* line, uint32 bytes)
 {
+	if (sAmdDetached)
+		return B_NO_INIT;
 	r5_gfx9_log_state(why, line, bytes);
 	return B_OK;
 }
@@ -2069,6 +2113,8 @@ amd_gtt_wc(void)
 static int
 amd_dump(const char* why)
 {
+	if (sAmdDetached)
+		return B_OK;
 	if (why == NULL)
 		gpu_dump_priv();
 	else
@@ -2303,7 +2349,12 @@ static int
 amd_reset_mode2(void* info)
 {
 	(void)info;
-	return r5_gfx9_kernel_reset() ? B_OK : B_ERROR;
+	if (sAmdDetached)
+		return B_ERROR;
+	mutex_lock(&sSmuLock);
+	bool ok = r5_gfx9_kernel_reset();
+	mutex_unlock(&sSmuLock);
+	return ok ? B_OK : B_ERROR;
 }
 
 
@@ -2313,6 +2364,8 @@ static int
 amd_restart(void* info)
 {
 	(void)info;
+	if (sAmdDetached)
+		return B_ERROR;
 	if (!r5_gfx9_kernel_restart())
 		return B_ERROR;
 	r5_gfx9_after_restart();
@@ -2354,6 +2407,8 @@ static int
 amd_selftest(void* info)
 {
 	radeon_info* device = (radeon_info*)info;
+	if (sAmdDetached)
+		return B_NO_INIT;
 	if (!r5_gfx9_vmid1_setup()) {
 		dprintf("radeon_hd: mark selftest vmid\n");
 		return B_NO_INIT;
@@ -2711,23 +2766,21 @@ amd_sensor_log_once(int32 bit)
 
 
 extern "C" void
-r5_gpu_stop_begin(void* info)
+r5_gpu_amd_detach()
 {
 	gpu_lock();
-	while (sResetting) {
-		ConditionVariableEntry entry;
-		sEop.Add(&entry);
-		gpu_unlock();
-		entry.Wait(B_RELATIVE_TIMEOUT, 100000);
-		gpu_lock();
-	}
-	gpu_lost(info, "radeon_hd uninit");
+	gpu_wait_reset();
+	sAmdDetached = true;
+	gpu_detach_clients();
+	gpu_unlock();
 }
 
 
 extern "C" void
-r5_gpu_stop_end()
+r5_gpu_amd_attach()
 {
+	gpu_lock();
+	sAmdDetached = false;
 	gpu_unlock();
 }
 
@@ -2753,14 +2806,15 @@ amd_read_sensors(void* info, void* buffer)
 	memset(&fresh, 0, sizeof(fresh));
 	int32 gfx = -1;
 	int32 video = -1;
-	/* Lock order: sSensorLock -> gLock -> sGpuLock. Holding gLock keeps the
-	 * registers mapped across radeon_hd_uninit(); holding sGpuLock keeps a
-	 * mode-2 reset from starting while we talk to the SMU mailbox. */
+	/* Lock order: sSensorLock -> gLock -> sSmuLock (no sGpuLock held across
+	 * SMU mailbox waits). Holding gLock keeps registers mapped across
+	 * radeon_hd_uninit(); holding sSmuLock excludes amd_reset_mode2(). */
 	mutex_lock(&gLock);
-	gpu_lock();
+	mutex_lock(&sSmuLock);
 	bool resetting = sResetting;
-	bool open = device->open_count > 0 && device->init_status == B_OK
-		&& device->registers != 0 && device->registers_area >= 0;
+	bool open = !sAmdDetached && device->open_count > 0
+		&& device->init_status == B_OK && device->registers != 0
+		&& device->registers_area >= 0;
 	uint64 tableMc = 0;
 	const volatile uint8* table = NULL;
 	const char* why = NULL;
@@ -2829,7 +2883,7 @@ amd_read_sensors(void* info, void* buffer)
 		else if (amd_sensor_log_once(kSensorLogLegacy))
 			dprintf("radeon_hd: sensors: legacy temperature read failed\n");
 	}
-	gpu_unlock();
+	mutex_unlock(&sSmuLock);
 	mutex_unlock(&gLock);
 	if (resetting && sSensorAt != 0) {
 		out->count = sSensorLast.count;
@@ -2967,7 +3021,8 @@ amd_scanout(void* info, uint32* width, uint32* height, uint32* bytesPerRow,
 	uint32* format, uint64* vramOffset, uint64* bytes)
 {
 	radeon_info* device = (radeon_info*)info;
-	if (device == NULL || device->shared_info == NULL || width == NULL
+	if (sAmdDetached || device == NULL || device->shared_info == NULL
+		|| width == NULL
 		|| height == NULL || bytesPerRow == NULL || format == NULL
 		|| vramOffset == NULL || bytes == NULL)
 		return B_ERROR;

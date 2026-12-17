@@ -242,7 +242,6 @@ static status_t gpu_file_root(gpu_client* client);
 static void gpu_defer_reclaim(uint64 seen);
 static void gpu_prt_release_tree(r5_gpu_space* vm);
 static void gpu_hang_test_step();
-static void gpu_wait_reset();
 static bool gpu_caller_is_app_server();
 static bool gpu_caller_is_selftest();
 static status_t gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request,
@@ -926,6 +925,22 @@ gpu_unlock()
 			(long long)holdAvg, (long long)holdMax, (long long)waitAvg,
 			(long long)waitMax, sLockSplit > 0 ? 1 : 0);
 	}
+}
+
+
+void
+gpu_detach_clients()
+{
+	sFenceAllDirty = true;
+	for (gpu_client* client = sClientList; client != NULL;
+			client = client->next) {
+		client->lost = true;
+	}
+	for (uint32 i = 0; i < kMaxJob; i++)
+		sJobs[i].live = false;
+	gpu_wake_fence_waiters(0);
+	sEop.NotifyAll();
+	gpu_wake_sync_waiters(true);
 }
 
 
@@ -2045,7 +2060,7 @@ gpu_defer_reclaim(uint64 seen)
 /* Called with the GPU lock, from every path except the retire thread
  * that runs the reset. Returns with the lock once no reset runs. The
  * end of a reset (REOPEN or OFF) notifies sEop. */
-static void
+void
 gpu_wait_reset()
 {
 	while (sResetting) {
