@@ -689,6 +689,10 @@ DateTimeView::_DateTimeTab()
 	fDateEdit = new DateEdit("date", 3, new BMessage(kMsgDateTimeEdited));
 	fTimeLabel = new BStringView("time label", B_TRANSLATE("Time:"));
 	fTimeEdit = new TimeEdit("time", 5, new BMessage(kMsgDateTimeEdited));
+	// Keep both fields at their own width, so they do not grow when the
+	// hint next to them is hidden.
+	fDateEdit->SetExplicitMaxSize(fDateEdit->PreferredSize());
+	fTimeEdit->SetExplicitMaxSize(fTimeEdit->PreferredSize());
 	fEditHint = hint_view("edit hint",
 		B_TRANSLATE("(turn off automatic to change)"));
 
@@ -1057,9 +1061,9 @@ DateTimeView::_SyncEnabled()
 	fTimeLabel->SetHighColor(allowed && !automatic ? text : gray);
 	fDateLabel->Invalidate();
 	fTimeLabel->Invalidate();
-	if (automatic && fEditHint->IsHidden())
+	if (automatic && fEditHint->IsHidden(fEditHint))
 		fEditHint->Show();
-	else if (!automatic && !fEditHint->IsHidden())
+	else if (!automatic && !fEditHint->IsHidden(fEditHint))
 		fEditHint->Hide();
 	fWindows->SetEnabled(allowed);
 
@@ -1067,16 +1071,16 @@ DateTimeView::_SyncEnabled()
 	fZoneList->SetLocked(!allowed);
 
 	if (allowed) {
-		if (!fDateTimeLock->IsHidden())
+		if (!fDateTimeLock->IsHidden(fDateTimeLock))
 			fDateTimeLock->Hide();
-		if (!fZoneLock->IsHidden())
+		if (!fZoneLock->IsHidden(fZoneLock))
 			fZoneLock->Hide();
 	} else {
-		if (fDateTimeLock->IsHidden())
+		if (fDateTimeLock->IsHidden(fDateTimeLock))
 			fDateTimeLock->Show();
-		if (fZoneLock->IsHidden())
+		if (fZoneLock->IsHidden(fZoneLock))
 			fZoneLock->Show();
-		if (!fOtherServer->IsHidden())
+		if (!fOtherServer->IsHidden(fOtherServer))
 			fOtherServer->Hide();
 	}
 }
@@ -1186,7 +1190,7 @@ DateTimeView::MessageReceived(BMessage* message)
 			if (fUpdating || fModule == NULL
 				|| message->FindString("server", &server) != B_OK)
 				break;
-			if (!fOtherServer->IsHidden())
+			if (!fOtherServer->IsHidden(fOtherServer))
 				fOtherServer->Hide();
 			fModule->SetServer(server);
 			break;
@@ -1196,7 +1200,7 @@ DateTimeView::MessageReceived(BMessage* message)
 			// Haiku's Time had a list with Add and Remove; the page has a
 			// menu, and Other… adds one (lead, 17 Dec 2026).
 			_ShowServers();
-			if (fOtherServer->IsHidden())
+			if (fOtherServer->IsHidden(fOtherServer))
 				fOtherServer->Show();
 			fOtherServer->SetText("");
 			fOtherServer->MakeFocus(true);
@@ -1204,7 +1208,7 @@ DateTimeView::MessageReceived(BMessage* message)
 
 		case kMsgOtherEntered:
 		{
-			if (fModule == NULL || fOtherServer->IsHidden())
+			if (fModule == NULL || fOtherServer->IsHidden(fOtherServer))
 				break;
 			BString name(fOtherServer->Text());
 			name.Trim();
