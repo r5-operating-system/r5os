@@ -1,0 +1,18 @@
+1	english	x-vnd.R5OS-settings_datatranslations	2698797754
+translator file format image format PNG JPEG GIF TIFF WebP RTF	Settings: Data translations	Search words, separated by spaces. Keep the English words and add words in your language.	translator file format image format PNG JPEG GIF TIFF WebP RTF
+No translator selected.	Settings: Data translations		No translator selected.
+Remove	Settings: Data translations		Remove
+This translator has no options.	Settings: Data translations		This translator has no options.
+Cancel	Settings: Data translations		Cancel
+Could not install %name%:\n%error%	Settings: Data translations		Could not install %name%:\n%error%
+OK	Settings: Data translations		OK
+Overwrite	Settings: Data translations		Overwrite
+Version %version% · %path%	Settings: Data translations		Version %version% · %path%
+Add translator…	Settings: Data translations		Add translator…
+The item '%name' does not appear to be a Translator and will not be installed.	Settings: Data translations		The item '%name' does not appear to be a Translator and will not be installed.
+Data translations	Settings: Data translations		Data translations
+or drop a translator file here	Settings: Data translations		or drop a translator file here
+Version %version%	Settings: Data translations		Version %version%
+Choose how programs read and write file formats	Settings: Data translations	Fixed text (#5651): translate the meaning, keep it short	Choose how programs read and write file formats
+Could not move %name% to the Trash:\n%error%	Settings: Data translations		Could not move %name% to the Trash:\n%error%
+An item named '%name' already exists in the Translators folder! Shall the existing translator be overwritten?	Settings: Data translations		An item named '%name' already exists in the Translators folder! Shall the existing translator be overwritten?

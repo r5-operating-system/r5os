@@ -1,0 +1,72 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_datatranslations\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+msgctxt "Settings: Data translations"
+msgid "translator file format image format PNG JPEG GIF TIFF WebP RTF"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "No translator selected."
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "Remove"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "This translator has no options."
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "Could not install %name%:\n%error%"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "OK"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "Overwrite"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "Version %version% · %path%"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "Add translator…"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "The item '%name' does not appear to be a Translator and will not be installed."
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "Data translations"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "or drop a translator file here"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "Version %version%"
+msgstr ""
+
+#. Fixed text (#5651): translate the meaning, keep it short
+msgctxt "Settings: Data translations"
+msgid "Choose how programs read and write file formats"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "Could not move %name% to the Trash:\n%error%"
+msgstr ""
+
+msgctxt "Settings: Data translations"
+msgid "An item named '%name' already exists in the Translators folder! Shall the existing translator be overwritten?"
+msgstr ""

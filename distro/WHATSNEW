@@ -1,3 +1,7 @@
+R5 2026.1-alpha1 Build 10106 - File formats in Settings
+
+Settings has a new Data translations page under System. Pick a file format to change how programs save it, and add a new translator by dropping it on the page.
+
 R5 2026.1-alpha1 Build 10105 - Scroll bars in Aomi
 
 Pages in Aomi now have thin scroll bars that show while you scroll and fade away when you stop. Point at one and it gets wider, so you can click beside the knob to jump a page or drag it to anywhere you like.

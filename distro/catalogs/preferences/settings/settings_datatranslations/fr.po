@@ -1,0 +1,89 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_datatranslations\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "translator file format image format PNG JPEG GIF TIFF WebP RTF"
+msgstr "translator file format image format PNG JPEG GIF TIFF WebP RTF traducteur format fichier image"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "No translator selected."
+msgstr "Aucun traducteur sélectionné."
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Remove"
+msgstr "Supprimer"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "This translator has no options."
+msgstr "Ce traducteur n'a aucune option."
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Cancel"
+msgstr "Annuler"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Could not install %name%:\n%error%"
+msgstr "Impossible d'installer %name% :\n%error%"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Overwrite"
+msgstr "Remplacer"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Version %version% · %path%"
+msgstr "Version %version% · %path%"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Add translator…"
+msgstr "Ajouter un traducteur…"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "The item '%name' does not appear to be a Translator and will not be installed."
+msgstr "L'élément « %name » ne semble pas être un traducteur et ne sera pas installé."
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Data translations"
+msgstr "Traductions de données"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "or drop a translator file here"
+msgstr "ou déposez un fichier de traducteur ici"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Version %version%"
+msgstr "Version %version%"
+
+#. Fixed text (#5651): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Choose how programs read and write file formats"
+msgstr "Choisir comment les programmes lisent et écrivent les formats de fichiers"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Could not move %name% to the Trash:\n%error%"
+msgstr "Impossible de déplacer %name% vers la Corbeille :\n%error%"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "An item named '%name' already exists in the Translators folder! Shall the existing translator be overwritten?"
+msgstr "Un élément nommé « %name » existe déjà dans le dossier Translators ! Remplacer le traducteur existant ?"

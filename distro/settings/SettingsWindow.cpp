@@ -1759,6 +1759,7 @@ module_icon(const char* moduleId)
 		{ "notifications", "application/x-vnd.Haiku-Notifications" },
 		{ "virtualmemory", "application/x-vnd.Haiku-VirtualMemory" },
 		{ "archives", "application/zip" },
+		{ "datatranslations", "application/x-vnd.Haiku-DataTranslations" },
 		{ "power", "application/x-vnd.Haiku-PowerStatus" },
 		{ "display", "application/x-vnd.Haiku-Screen" },
 		{ "sound", "application/x-vnd.Haiku-Sounds" },
