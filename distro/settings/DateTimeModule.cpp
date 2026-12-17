@@ -1763,15 +1763,21 @@ DateTimeModule::ApplyDefaults(SettingsContext* context)
 
 // The add-on settings_datetime (distro/settings/ModuleAPI.md): every
 // Settings page is an add-on of its own.
-extern "C" _EXPORT int32
+extern "C" {
+
+
+_EXPORT int32
 settings_api_version()
 {
 	return kSettingsApiVersion;
 }
 
 
-extern "C" _EXPORT SettingsModule*
+_EXPORT SettingsModule*
 instantiate_settings_module()
 {
 	return new DateTimeModule();
+}
+
+
 }
