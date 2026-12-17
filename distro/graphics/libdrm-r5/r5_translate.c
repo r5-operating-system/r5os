@@ -751,6 +751,38 @@ r5_share_next_id(void)
 }
 
 
+static int sNullReady;
+static dev_t sNullDev;
+static ino_t sNullIno;
+
+
+/* Every local fd in sShareFds is an open("/dev/null", O_RDONLY). Checking
+ * fstat() against /dev/null catches both closed fds (EBADF) and fds closed
+ * with plain close() and reused by a regular file, pipe, socket or device.
+ * Called with sShareLock held. */
+static int
+r5_share_fd_alive(int fd)
+{
+	struct stat st;
+	if (fd < 0)
+		return 0;
+	if (!sNullReady) {
+		struct stat nullSt;
+		if (stat("/dev/null", &nullSt) == 0) {
+			sNullDev = nullSt.st_dev;
+			sNullIno = nullSt.st_ino;
+			sNullReady = 1;
+		}
+	}
+	if (fstat(fd, &st) != 0)
+		return 0;
+	if (sNullReady && (!S_ISCHR(st.st_mode) || st.st_dev != sNullDev
+			|| st.st_ino != sNullIno))
+		return 0;
+	return 1;
+}
+
+
 static r5_share_fd *
 r5_share_fd_find(int fd)
 {
@@ -758,8 +790,13 @@ r5_share_fd_find(int fd)
 	if (fd < 0)
 		return NULL;
 	for (i = 0; i < R5_SHARE_FDS; i++) {
-		if (sShareFds[i].state != R5_FD_FREE && sShareFds[i].fd == fd)
+		if (sShareFds[i].state != R5_FD_FREE && sShareFds[i].fd == fd) {
+			if (!r5_share_fd_alive(fd)) {
+				memset(&sShareFds[i], 0, sizeof(sShareFds[i]));
+				return NULL;
+			}
 			return &sShareFds[i];
+		}
 	}
 	return NULL;
 }
@@ -778,9 +815,10 @@ r5_share_fd_new(int fd)
 				row = &sShareFds[i];
 		}
 	}
-	/* Full: a row whose fd is closed is stale. */
+	/* Full: a row whose fd is closed or reused by a non-/dev/null file is
+	 * stale. */
 	for (i = 0; i < R5_SHARE_FDS && row == NULL; i++) {
-		if (fcntl(sShareFds[i].fd, F_GETFD) < 0)
+		if (!r5_share_fd_alive(sShareFds[i].fd))
 			row = &sShareFds[i];
 	}
 	if (row == NULL)
@@ -1990,12 +2028,16 @@ r5_device_from_fd(int fd, const char *path)
 	memset(&info, 0, sizeof(info));
 	memset(&amd, 0, sizeof(amd));
 	if (r5_info(fd, &info, &amd) != 0) {
+		int err = errno != 0 ? errno : EIO;
 		fprintf(stderr, "r5 libdrm: R5_GPU_GET_INFO failed: %s\n",
-			strerror(errno));
+			strerror(err));
+		errno = err;
 		return NULL;
 	}
-	if (r5_api_mismatch(&info))
+	if (r5_api_mismatch(&info)) {
+		errno = ENODEV;
 		return NULL;
+	}
 	return r5_device_new(path, &info);
 }
 
@@ -2097,9 +2139,12 @@ r5_drm_get_device2(int fd, uint32_t flags, drmDevicePtr *device)
 			if (node < 0)
 				continue;
 			*device = r5_device_from_fd(node, path);
-			close(node);
-			closedir(dir);
-			return *device == NULL ? r5_neg(errno) : 0;
+			{
+				int err = *device == NULL ? (errno != 0 ? errno : ENODEV) : 0;
+				close(node);
+				closedir(dir);
+				return err != 0 ? r5_neg(err) : 0;
+			}
 		}
 		closedir(dir);
 	}
@@ -2145,9 +2190,12 @@ r5_drm_get_device_from_devid(dev_t devid, uint32_t flags, drmDevicePtr *device)
 			if (node < 0)
 				continue;
 			*device = r5_device_from_fd(node, path);
-			close(node);
-			closedir(dir);
-			return *device == NULL ? r5_neg(errno) : 0;
+			{
+				int err = *device == NULL ? (errno != 0 ? errno : ENODEV) : 0;
+				close(node);
+				closedir(dir);
+				return err != 0 ? r5_neg(err) : 0;
+			}
 		}
 		closedir(dir);
 	}
