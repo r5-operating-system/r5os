@@ -308,6 +308,7 @@ uint64 intel_gpu_pte(phys_addr_t physical, bool writable);
 // true"): after a passed fence the engine, its interrupts and forcewake
 // stay on for the R5 GPU interface.
 status_t intel_gpu_fence_start(intel_info& info, bool keepRunning);
+void intel_gpu_fence_release(intel_info& info);
 void intel_gpu_fence_stop(intel_info& info);
 
 // I2b, intel_gpu_fence.cpp: the fixed start and the fence, also after a
