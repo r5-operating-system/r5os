@@ -9,10 +9,10 @@
 
 
 #include <Application.h>
-#include <Catalog.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <Catalog.h>
 #include <R5UI.h>
 // SPDX-SnippetEnd
 
