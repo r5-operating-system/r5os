@@ -3,36 +3,222 @@ msgstr "Project-Id-Version: x-vnd.R5OS-settings_mouse\nLanguage: nl\nMIME-Versio
 
 #, fuzzy
 msgctxt "Settings: Mouse"
-msgid "Mouse"
-msgstr "Muis"
-
-#, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
-msgstr "Opent het bestaande programma in een eigen venster."
-
-#, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "OK"
-msgstr "OK"
+msgid "More: window focus"
+msgstr "Meer: vensterfocus"
 
 #, fuzzy
 msgctxt "Settings: Mouse"
-msgid "Mouse speed, focus, and the scroll wheel."
-msgstr "Muissnelheid, focus en het scrollwiel."
+msgid "Large"
+msgstr "Groot"
+
+#. Fixed text (#5670): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Set how your mouse moves and clicks"
+msgstr "Stel in hoe je muis beweegt en klikt"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
-msgstr "Kon %name% niet openen."
+msgctxt "Settings: Mouse"
+msgid "Normal"
+msgstr "Normaal"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Pointer speed"
+msgstr "Aanwijzersnelheid"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Acceleration"
+msgstr "Versnelling"
 
 #. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
 msgctxt "Settings: Mouse"
-msgid "input pointer focus"
-msgstr "input pointer focus muis aanwijzer cursor invoer scrollwiel"
+msgid "mouse pointer cursor speed acceleration scroll wheel double-click buttons left-handed focus"
+msgstr "muis aanwijzer cursor snelheid versnelling scrollen wiel dubbelklik knoppen linkshandig focus"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Open"
-msgstr "Openen"
+msgctxt "Settings: Mouse"
+msgid "Back"
+msgstr "Terug"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Button 6"
+msgstr "Knop 6"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Fast"
+msgstr "Snel"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Focus mode:"
+msgstr "Focusmodus:"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Focus follows mouse"
+msgstr "Focus volgt de muis"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Left-handed (swap left and right)"
+msgstr "Linkshandig (links en rechts omwisselen)"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Scroll speed"
+msgstr "Scrollsnelheid"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Scrolling and pointer"
+msgstr "Scrollen en aanwijzer"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Button 4"
+msgstr "Knop 4"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Left button"
+msgstr "Linkerknop"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "It works. Double-click again"
+msgstr "Het werkt. Dubbelklik nog eens"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Mouse"
+msgstr "Muis"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Accept first click"
+msgstr "Eerste klik doorlaten"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Click"
+msgstr "Klik"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Buttons"
+msgstr "Knoppen"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Middle click"
+msgstr "Middelklik"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Click a button to choose what it does"
+msgstr "Klik op een knop om te kiezen wat hij doet"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Double-click speed"
+msgstr "Dubbelkliksnelheid"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Button"
+msgstr "Knop"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Double-click here to test"
+msgstr "Dubbelklik hier om te testen"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Off"
+msgstr "Uit"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "No mouse found."
+msgstr "Geen muis gevonden."
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Click to focus and raise"
+msgstr "Klik voor focus en naar voren"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Right-click"
+msgstr "Rechtsklik"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Mouse:"
+msgstr "Muis:"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Right button"
+msgstr "Rechterknop"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Forward"
+msgstr "Vooruit"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Button 5"
+msgstr "Knop 5"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Slow"
+msgstr "Langzaam"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Middle button"
+msgstr "Middelste knop"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Buttons:"
+msgstr "Knoppen:"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Moving and clicking"
+msgstr "Bewegen en klikken"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "High"
+msgstr "Hoog"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Click to focus"
+msgstr "Klik voor focus"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Pointer size:"
+msgstr "Aanwijzergrootte:"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Extra large"
+msgstr "Extra groot"
+
+#, fuzzy
+msgctxt "Settings: Mouse"
+msgid "Natural scrolling (content follows your fingers)"
+msgstr "Natuurlijk scrollen (inhoud volgt je vingers)"
