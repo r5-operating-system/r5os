@@ -1,38 +1,464 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_keyboard\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
+#. As in a computer keyboard key
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
-msgstr "Öffnet das vorhandene Programm in einem eigenen Fenster."
+msgctxt "Modifier keys window"
+msgid "Key"
+msgstr "Taste"
+
+#. Very short for 'page up'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PG ↑"
+msgstr "Bld ↑"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Layout:"
+msgstr "Belegung:"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Repeat rate"
+msgstr "Wiederholrate"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Scroll Lock"
+msgstr "Rollen-Feststelltaste"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Right Option"
+msgstr "Option rechts"
+
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Warning: left and right key roles do not match"
+msgstr "Achtung: linke und rechte Tasten-Funktion passen nicht zusammen"
+
+#. Option key role name
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Option:"
+msgstr "Option:"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Right Shift"
+msgstr "Shift rechts"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PAGE ↓"
+msgstr "BILD ↓"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "DEL"
+msgstr "ENTF"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Modifier keys"
+msgstr "Sondertasten"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "At start"
+msgstr "Beim Start"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Num Lock on"
+msgstr "Num Lock an"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Long"
+msgstr "Lang"
+
+#. Fixed text (#5674): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Choose your keyboard layout and how keys repeat"
+msgstr "Tastaturbelegung und Tastenwiederholung wählen"
+
+#. Very short for 'caps lock'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "CAPS"
+msgstr "FEST"
+
+#. As in the role of a modifier key
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Role"
+msgstr "Funktion"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Dead keys"
+msgstr "Tottasten"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Diaeresis ( ¨ )"
+msgstr "Trema ( ¨ )"
+
+#. Option key
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Option"
+msgstr "Option"
+
+#. Label of key farthest from the spacebar, usually Ctrle.g. Strg for German keyboard
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Ctrl key"
+msgstr "Strg-Taste"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Special keys"
+msgstr "Sondertasten"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Circumflex ( ^ )"
+msgstr "Zirkumflex ( ^ )"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Tilde ( ~ )"
+msgstr "Tilde ( ~ )"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "CAPS LOCK"
+msgstr "FESTSTELL"
+
+#. Control key role name
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Control:"
+msgstr "Steuerung:"
+
+#. Do nothing
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Disabled"
+msgstr "Deaktiviert"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PRINT"
+msgstr "DRUCK"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "ESC"
+msgstr "ESC"
+
+#. Very short for 'control'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "CTRL"
+msgstr "STRG"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PAGE ↑"
+msgstr "BILD ↑"
+
+#. Menu key
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Menu"
+msgstr "Menü"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Fast"
+msgstr "Schnell"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Right Command"
+msgstr "Befehl rechts"
+
+#. Very short for 'page down'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PG ↓"
+msgstr "Bld ↓"
+
+#. Label of the "Windows" key (PC)/Command key (Mac)
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Win/Cmd key"
+msgstr "Win/Cmd-Taste"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "HOME"
+msgstr "POS1"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Delay until repeat"
+msgstr "Verzögerung bis Wiederholung"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "COMMAND"
+msgstr "BEFEHL"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Acute ( ´ )"
+msgstr "Akut ( ´ )"
+
+#. Label of Alt key (PC)/Option key (Mac)
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Alt/Opt key"
+msgstr "Alt/Opt-Taste"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "SHIFT"
+msgstr "SHIFT"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Layout"
+msgstr "Belegung"
+
+#. Command key role name
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Command:"
+msgstr "Befehl:"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Short"
+msgstr "Kurz"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Press a key to see it here. Drag a key onto another to swap them; right-click a key for more."
+msgstr "Drücken Sie eine Taste, um sie hier zu sehen. Ziehen Sie eine Taste auf eine andere, um sie zu tauschen; Rechtsklick auf eine Taste für mehr."
+
+#. Caps Lock key role name
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Caps Lock:"
+msgstr "Feststell:"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "keyboard keymap layout keys repeat delay typing dead modifier shift control alt option command caps num lock shortcut"
+msgstr "keyboard keymap layout keys repeat delay typing dead modifier shift control alt option command caps num lock shortcut Tastatur Belegung Tasten Wiederholung Verzögerung tippen Tottasten Kürzel"
+
+#. Shift key role name
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Shift:"
+msgstr "Shift:"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Left Command"
+msgstr "Befehl links"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Slow"
+msgstr "Langsam"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Left Option"
+msgstr "Option links"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Keyboard:"
+msgstr "Tastatur:"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Try it here:"
+msgstr "Hier ausprobieren:"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "MENU"
+msgstr "MENÜ"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "NUM LOCK"
+msgstr "NUM LOCK"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Alt (Haiku)"
+msgstr "Alt (Haiku)"
+
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Error: duplicate keys"
+msgstr "Fehler: doppelte Tasten"
+
+#. Very short for 'num lock'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "NUM"
+msgstr "NUM"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Typing"
+msgstr "Tippen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Shortcut key:"
+msgstr "Kürzeltaste:"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Ctrl (Windows and Linux)"
+msgstr "Strg (Windows und Linux)"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "A dead key waits for the next letter."
+msgstr "Eine Tottaste wartet auf den nächsten Buchstaben."
+
+#. Label of key above Ctrl, usually Shift
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Shift key"
+msgstr "Shift-Taste"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PAUSE"
+msgstr "PAUSE"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Right Control"
+msgstr "Steuerung rechts"
+
+#. Control key
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Control"
+msgstr "Steuerung"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Key repeat"
+msgstr "Tastenwiederholung"
+
+#. Very short for 'command'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "CMD"
+msgstr "BEF"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Remove"
+msgstr "Entfernen"
+
+#. Command key
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Command"
+msgstr "Befehl"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Caps Lock"
+msgstr "Feststelltaste"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Left Shift"
+msgstr "Shift links"
+
+#. Shift key
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Shift"
+msgstr "Shift"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "CONTROL"
+msgstr "STEUERUNG"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "SCROLL"
+msgstr "ROLLEN"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Save as…"
+msgstr "Speichern unter…"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "INS"
+msgstr "EINFG"
+
+#. Label of key above Shift, usually Caps Lock
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Caps Lock key"
+msgstr "Feststell-Taste"
 
 #, fuzzy
 msgctxt "Settings: Keyboard"
 msgid "Keyboard"
 msgstr "Tastatur"
 
-#. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
-msgctxt "Settings: Keyboard"
-msgid "keymap layout keys"
-msgstr "keymap layout keys tastatur tastaturbelegung belegung tasten"
+msgctxt "Keyboard Layout View"
+msgid "OPTION"
+msgstr "OPTION"
 
+#. Very short for 'option'
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "OK"
-msgstr "OK"
-
-#, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
-msgstr "%name% konnte nicht geöffnet werden."
+msgctxt "Keyboard Layout View"
+msgid "OPT"
+msgstr "OPT"
 
 #, fuzzy
 msgctxt "Settings: Keyboard"
-msgid "Keymap and the typing repeat rate."
-msgstr "Tastaturbelegung und Wiederholrate beim Tippen."
+msgid "Grave ( ` )"
+msgstr "Gravis ( ` )"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Open"
-msgstr "Öffnen"
+msgctxt "Keyboard Layout View"
+msgid "END"
+msgstr "ENDE"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Left Control"
+msgstr "Steuerung links"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Num Lock"
+msgstr "Num-Feststelltaste"

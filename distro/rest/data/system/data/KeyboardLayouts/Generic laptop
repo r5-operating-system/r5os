@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# A laptop keyboard for the Keyboard page of Settings (issue #5674), in the
+# format of Haiku's keyboard drawings (src/preferences/keymap/
+# KeyboardLayout.cpp). The main block is the one of "Generic 105-key
+# International", so the ISO keys and the Enter key are the same. Unlike it:
+# a low row of function keys with Print and Delete at its end, no navigation
+# block, no numeric keypad and no lights, and the arrow keys in the bottom
+# row, with Up and Down half as high, as on most laptops. The Fn key sends no
+# key code, so it is not drawn.
+
+name = Generic laptop
+
+# Size shortcuts
+default-size = 10,10
+$fn = 10,6
+$e = l15,20,9
+$g = 13,10
+$half = 10,5
+
+# Key rows
+[ 0,0; d$fn:0x01; $fn:+12; d$fn:0x0e; d$fn:0x34 ]
+[ 0,6; :0x11+12; d20,10:0x1e ]
+[ 0,16; d15,10:0x26; :+12; d$e:0x47 ]
+[ 0,26; d19,10:0x3b; :+11; :0x33 ]
+[ 0,36; d$g:0x4b; :0x69; :0x4c+9; d27,10:0x56 ]
+[ 0,46; d$g:0x5c; d:0x66; d$g:0x5d; 61,10:0x5e; d$g:0x5f; d:0x60; d:0x61 ]
+[ 130,46; d$half:0x57 ]
+[ 130,51; d$half:0x62 ]
+[ 140,46; d:0x63 ]

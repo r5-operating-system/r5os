@@ -71,8 +71,9 @@ What a launcher still needs:
 | Network | `application/x-vnd.Haiku-Network` | `connections` | Covered since the counters and Renegotiate (10 Dec 2026) | Launcher (10 Dec 2026) |
 | Users and Accounts | (the program is gone, 30 Nov 2026) | `accounts` | The page is the only place. Its icon is Sign in (`application/x-vnd.Haiku-Login`) | Program removed |
 | Printers | `application/x-vnd.Be-PRNT` | `printers` | Covered since #4725 (30 Nov 2026), except adding a Print To File or serial printer (#5245) | Launcher (10 Dec 2026, regular image only) |
-| Input | `application/x-vnd.Haiku-Input` | `mouse`, `touchpad` | Mouse and touchpad covered (17 Dec 2026, #5670); key repeat is not → stays a program | Stays a program |
-| Sounds, Keymap | see below | `sound`, `keyboard` | Not yet: the page is only an "Open" button | Open |
+| Input | `application/x-vnd.Haiku-Input` | `mouse` (also `touchpad`, `keyboard`) | Mouse and touchpad covered (17 Dec 2026, #5670), key repeat on Keyboard (18 Dec 2026, #5674) → launcher | Launcher, opens `mouse` (18 Dec 2026, #5674) |
+| Keymap | `application/x-vnd.Haiku-Keymap` | `keyboard` | Covered except the font menu for the key labels and "Open…" of a keymap file elsewhere (owner left them out) → launcher | Launcher (18 Dec 2026, #5674) |
+| Sounds | see below | `sound` | Not yet: the page is only an "Open" button | Open |
 
 Not a preference program, so no launcher: Theme (no separate program),
 Information (About, `application/x-vnd.Haiku-About`; About R5 stays its own
@@ -342,21 +343,33 @@ the R5 copies of those files, the lock-bar patch in `apply-users.py` and the
 AirPrint patch of `AddPrinterDialog.cpp` in `apply-zeroconf.py` are gone.
 `JobListView` and `TestPageView` stay in that folder: the page builds them.
 
-### Sounds, Keymap: not yet
+### Keymap → `keyboard`, Input → `mouse`
+
+Done (18 Dec 2026, #5674): the Keyboard page has Keymap's keymap menu with
+"Save as…", its keyboard drawing and drawing menu, the shortcut key switch,
+the modifier keys and the dead keys, and Input's key repeat. Not on the page:
+Keymap's font menu for the key labels and "Open…" of a keymap file outside
+the two keymap folders. Keymap (`KeymapLauncher.cpp`) opens `keyboard`, Input
+(`InputLauncher.cpp`) opens `mouse`; Input's mouse and touchpad parts are
+the Mouse and Touchpad pages since 17 Dec 2026 (#5670). Both launchers are
+in `distro/desktop/src/preferences` and are in `R5_SETTINGS_LAUNCHERS`. Their
+window sources are not built; the pages build Keymap's `Keymap.cpp`,
+`KeyboardLayout.cpp`, `KeyboardLayoutView.cpp` and `StatusMenuField.cpp`,
+and Input's `MouseSettings.cpp` and `KeyboardSettings.cpp`. R5's copies of
+Input's `InputMouse.cpp` and `SettingsView.*` (the pointer size slider) are
+gone: the Mouse page has the pointer size. Keymap's catalog keeps all its
+texts, because the page reads the names of the keymaps and drawings from it.
+
+### Sounds: not yet
 
 | Program | Signature | Page id |
 |---|---|---|
 | Sounds | `application/x-vnd.Haiku-Sounds` | `sound` |
-| Keymap | `application/x-vnd.Haiku-Keymap` | `keyboard` |
 
-These pages are `LegacyPages.cpp`: a line of text and an "Open" button that
-starts the program. They have none of the program's settings. A launcher here
-would loop (program opens Settings, Settings opens the program). Each needs a
+This page is `LegacyPages.cpp`: a line of text and an "Open" button that
+starts the program. It has none of the program's settings. A launcher here
+would loop (program opens Settings, Settings opens the program). It needs a
 real page first. Media (`application/x-vnd.Haiku-Media`) has no page.
-
-Input has real pages since 17 Dec 2026 (#5670): Mouse (`mouse`) and Touchpad
-(`touchpad`). It is not a launcher, because key repeat has no page yet (the
-Keyboard page still opens Keymap). Input keeps its window and its Deskbar link.
 
 ## Programs without any page
 

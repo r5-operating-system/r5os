@@ -281,12 +281,6 @@ Addon settings_sound :
 	: $(r5SettingsLibs)
 	;
 
-Addon settings_keyboard :
-	LegacyKeyboard.cpp
-	LegacyPages.cpp
-	: $(r5SettingsLibs)
-	;
-
 # Mouse and Touchpad (#5670): the pages of Haiku's Input preferences. The
 # Mouse page uses Input's MouseSettings unchanged (src/preferences/input);
 # both pages ask input_server which pointing device is a touchpad and talk to
@@ -309,6 +303,27 @@ Addon settings_touchpad :
 	PointingDevices.cpp
 	SettingsFont.cpp
 	: $(r5SettingsLibs)
+	;
+
+# Keyboard (#5674): Haiku's Keymap and the key repeat of Input. The page
+# builds Keymap's keymap, drawing and drawing view unchanged
+# (src/preferences/keymap, with StatusMenuField for the modifier keys) and
+# Input's KeyboardSettings (src/preferences/input, on the search path since
+# the Mouse page). ModifierKeysView is Keymap's ModifierKeysWindow as a view.
+# libr5power tells whether the computer has a battery (the laptop drawing);
+# tracker has the file panel of "Save as".
+SubDirHdrs $(HAIKU_TOP) src preferences keymap ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
+Addon settings_keyboard :
+	KeyboardModule.cpp
+	ModifierKeysView.cpp
+	Keymap.cpp
+	KeyboardLayout.cpp
+	KeyboardLayoutView.cpp
+	StatusMenuField.cpp
+	KeyboardSettings.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libr5power.so tracker
 	;
 
 # The Printers page (docs/PRINTERS.md, issue #4725). It talks to
@@ -423,7 +438,8 @@ R5SettingsPageCatalog settings_discovery : DiscoveryModule.cpp NetworkPage.cpp
 	RenameWindow.cpp ServiceListItem.cpp ServiceView.cpp ;
 R5SettingsPageCatalog settings_accounts : AccountsModule.cpp AccountDialogs.cpp ;
 R5SettingsPageCatalog settings_sound : LegacySound.cpp LegacyPages.cpp ;
-R5SettingsPageCatalog settings_keyboard : LegacyKeyboard.cpp LegacyPages.cpp ;
+R5SettingsPageCatalog settings_keyboard : KeyboardModule.cpp
+	ModifierKeysView.cpp KeyboardLayoutView.cpp StatusMenuField.cpp ;
 R5SettingsPageCatalog settings_mouse : MouseModule.cpp ;
 R5SettingsPageCatalog settings_touchpad : TouchpadModule.cpp ;
 R5SettingsPageCatalog settings_printers : PrintersModule.cpp PrintersPage.cpp
