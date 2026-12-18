@@ -97,6 +97,7 @@ SOURCES = (
     "SoftwareUpdateModule.cpp",
     "SettingsHost.cpp",
     "SettingsHost.h",
+    "SettingsIndex.h",
     "SettingsManager.cpp",
     "SettingsManager.h",
     "SettingsMessages.h",
