@@ -96,6 +96,7 @@ FILES = (
     "src/preferences/media/MediaApp.cpp",
     "src/preferences/media/MediaAppWindow.cpp",
     "src/preferences/media/MediaAppWindow.h",
+    "src/preferences/media/MediaPageIcons.rdef",
     "src/preferences/media/MediaPage.h",
     "src/preferences/media/AudioDevicesView.cpp",
     "src/preferences/media/AudioDevicesView.h",

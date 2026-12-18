@@ -28,6 +28,7 @@ public:
 	virtual	void				Revert();
 	virtual	void				Defaults();
 	virtual	void				PageSelected(const char* id);
+	virtual	BBitmap*			PageIcon(const char* id, float side);
 
 private:
 			void				_AddPage(const char* id, const char* label,

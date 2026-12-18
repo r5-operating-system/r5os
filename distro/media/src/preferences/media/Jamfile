@@ -10,7 +10,9 @@ SubDir HAIKU_TOP src preferences media ;
 # ParameterWebView lays a card's controls, made by the media theme (R5's
 # DefaultMediaTheme.h), out in rows under a segmented control. The device
 # table is Haiku's BColumnListView (libcolumnlistview.a, as the Sound page).
-# The shared library has the PromptWindow of "Save Preset…". Haiku's Media.cpp, MediaIcons.cpp,
+# The shared library has the PromptWindow of "Save Preset…".
+# MediaPageIcons.rdef holds the page icons: Haiku artwork as HVIF, drawn
+# with r5_vector_icon_bitmap() (libr5icons.so). Haiku's Media.cpp, MediaIcons.cpp,
 # MediaListItem.cpp, MediaViews.cpp and MediaWindow.cpp are not built.
 
 UsePrivateHeaders interface media midi shared ;
@@ -29,7 +31,7 @@ Application Media :
 	: media midi be libr5ui.so libr5icons.so libr5media.so shared
 	  libcolumnlistview.a
 	  localestub [ TargetLibsupc++ ]
-	: media.rdef
+	: media.rdef MediaPageIcons.rdef
 	;
 
 DoCatalogs Media

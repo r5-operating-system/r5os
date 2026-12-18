@@ -11,6 +11,8 @@
 #include <Catalog.h>
 #include <LayoutBuilder.h>
 #include <MediaRoster.h>
+#include <R5Icons.h>
+#include <Resources.h>
 
 #include <string.h>
 
@@ -164,6 +166,38 @@ MediaAppWindow::PageSelected(const char* id)
 	if (fCurrent != NULL)
 		fCurrent->Shown();
 	_UpdateButtons();
+}
+
+
+BBitmap*
+MediaAppWindow::PageIcon(const char* id, float side)
+{
+	// Haiku's own icons, kept in Media's resources (MediaPageIcons.rdef),
+	// drawn at the size shown. No preferences wrench.
+	struct page_icon {
+		const char* page;
+		const char* icon;
+	};
+	const page_icon icons[] = {
+		{ "devices", "Misc_Speaker_Box" },
+		{ "mixer", "Prefs_Media" },
+		{ "eq", "App_Pulse" },
+		{ "midi", "App_MidiPlayer" },
+		{ "diagnostics", "Server_Debug" },
+	};
+	const char* name = NULL;
+	for (uint32 i = 0; i < B_COUNT_OF(icons); i++) {
+		if (strcmp(id, icons[i].page) == 0)
+			name = icons[i].icon;
+	}
+	BResources* resources = BApplication::AppResources();
+	if (name == NULL || resources == NULL)
+		return BSettingsWindow::PageIcon(id, side);
+	size_t size = 0;
+	const void* data = resources->LoadResource('VICN', name, &size);
+	if (data == NULL)
+		return BSettingsWindow::PageIcon(id, side);
+	return r5_vector_icon_bitmap((const uint8*)data, size, side);
 }
 
 
