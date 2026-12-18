@@ -421,6 +421,17 @@ AddFilesToPackage data KeyboardLayouts Apple\ Magic
 	: $(HAIKU_APPLE_MAGIC_KEYBOARD_LAYOUT_FILES) ;
 AddFilesToPackage data KeyboardLayouts ThinkPad
 	: $(HAIKU_THINKPAD_KEYBOARD_LAYOUT_FILES) ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5's laptop drawing for the Keyboard page of Settings (issue #5674,
+# distro/rest/data/system/data/KeyboardLayouts), chosen there on a computer
+# with a battery when the person chose none.
+local r5LaptopLayout = <keyboard-layout>Generic\ laptop ;
+SEARCH on $(r5LaptopLayout)
+	= [ FDirName $(HAIKU_TOP) data system data KeyboardLayouts ] ;
+AddFilesToPackage data KeyboardLayouts : $(r5LaptopLayout) ;
+# SPDX-SnippetEnd
 
 # terminal themes
 local terminalThemes = [ Glob $(HAIKU_TOP)/data/system/data/terminal_themes : "[a-zA-Z0-9 ]*" ] ;
@@ -727,6 +738,8 @@ R5_SETTINGS_LAUNCHERS =
 	Bluetooth
 	DataTranslations
 	Deskbar
+	Input
+	Keymap
 	Locale
 	Network
 	Notifications
