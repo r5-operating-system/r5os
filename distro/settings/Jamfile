@@ -336,9 +336,20 @@ Addon settings_keyboard :
 # helpers. libtracker has the fold, the alert and the menu icons; the icon
 # view includes <IconEditorProtocol.h> and Tracker's "IconMenuItem.h".
 UseLibraryHeaders icon ;
-SubDirHdrs $(HAIKU_TOP) headers private tracker ;
-SubDirHdrs $(HAIKU_TOP) src preferences filetypes ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences filetypes ] ;
+# Tracker's headers go on these objects only, never with SubDirHdrs: the
+# add-ons after this one would see them too (headers/private/tracker has a
+# pr_server.h that the Printers page's "pr_server.h" would find first).
+# These are the paths FileTypes' own Jamfile has (UsePrivateHeaders tracker,
+# SubDirSysHdrs src kits tracker); IconView.cpp includes <Attributes.h>.
+# FileTypes' own folder is on the quote path through SEARCH_SOURCE.
+r5FileTypesObjects = FileTypesModule.cpp FileTypesViews.cpp
+	FileTypeListView.cpp FileTypesShared.cpp AttributeListView.cpp
+	AttributeWindow.cpp DropTargetListView.cpp ExtensionWindow.cpp IconView.cpp
+	NewFileTypeWindow.cpp PreferredAppMenu.cpp ;
+ObjectSysHdrs $(r5FileTypesObjects)
+	: [ FDirName $(HAIKU_TOP) headers private tracker ]
+	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
 Addon settings_filetypes :
 	FileTypesModule.cpp
 	FileTypesViews.cpp
