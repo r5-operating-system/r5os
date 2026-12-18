@@ -726,15 +726,10 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 		BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
 	fMoreGroup->Hide();
 
-	// The search, the list and the type string fill one column of one
-	// width, so they share one left edge; the list on the Apps tab has the
-	// same column. The column sets the width, because BTextField does not
-	// take an explicit size.
+	// The search, the list and the type string fill one column, so they
+	// share one left edge and one width; file_types_add_columns() gives it
+	// the same width as the list column on the Apps tab.
 	BGroupView* leftColumn = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
-	leftColumn->SetExplicitMinSize(BSize(file_types_list_width(),
-		B_SIZE_UNSET));
-	leftColumn->SetExplicitMaxSize(BSize(file_types_list_width(),
-		B_SIZE_UNLIMITED));
 	BLayoutBuilder::Group<>(leftColumn)
 		.Add(fSearch)
 		.Add(typeScroll, 1.0f)
@@ -743,8 +738,10 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	fExtensionLabel->SetExplicitAlignment(
 		BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
 
+	// Small spacing between the rows, so the page fits its area with More
+	// unfolded too (run 9 needed a page scrollbar).
 	BGroupView* rightColumn = new BGroupView(B_VERTICAL,
-		B_USE_DEFAULT_SPACING);
+		B_USE_SMALL_SPACING);
 	BLayoutBuilder::Group<>(rightColumn)
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fIconView, 0.0f)
@@ -769,9 +766,7 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 		.Add(fMoreGroup)
 		.AddGlue();
 
-	BLayoutBuilder::Group<>(this)
-		.Add(leftColumn, 0.0f)
-		.Add(rightColumn, 1.0f);
+	file_types_add_columns(this, leftColumn, rightColumn);
 
 	_SetType(NULL);
 }
@@ -797,19 +792,12 @@ FileTypesView::SetLabelWidth(float width)
 {
 	// The grid of the type and the grid under More share one label column,
 	// so every field starts at one x; the icon starts at that column too.
-	// Column 0 takes no extra space, and one label in each grid has the
-	// width, so the column is that wide even where the grid ignores its
-	// column limits (run 8 showed the Apps grid did).
+	// The column is as wide as the widest label of both tabs and takes no
+	// extra space.
 	BGridLayout* grids[] = { fMainGrid, fMoreGrid };
 	for (size_t i = 0; i < B_COUNT_OF(grids); i++) {
 		grids[i]->SetColumnWeight(0, 0.0f);
 		grids[i]->SetMinColumnWidth(0, width);
-		grids[i]->SetMaxColumnWidth(0, width);
-	}
-	BView* labels[] = { fExtensionLabel, fAttributeLabel };
-	for (size_t i = 0; i < B_COUNT_OF(labels); i++) {
-		labels[i]->SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
-		labels[i]->SetExplicitMaxSize(BSize(width, B_SIZE_UNSET));
 	}
 }
 
@@ -1383,7 +1371,7 @@ FileTypesPage::FileTypesPage(FileTypesView* types)
 	apps->SetLabelWidth(labelWidth);
 	fCards->SetVisibleItem(kTabTypes);
 
-	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
+	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_SMALL_SPACING)
 		.AddGroup(B_HORIZONTAL, 0)
 			.AddGlue()
 			.Add(fTabs)

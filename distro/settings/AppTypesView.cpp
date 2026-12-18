@@ -201,10 +201,8 @@ AppTypesView::AppTypesView()
 
 	BScrollView* scrollView = new BScrollView("scrollview", fTypeListView,
 		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
-	// The list's own minimum (its widest app) must not widen the column.
-	scrollView->SetExplicitMinSize(BSize(file_types_list_width(),
-		B_SIZE_UNSET));
-	scrollView->SetExplicitMaxSize(BSize(file_types_list_width(),
+	// The list fills its column.
+	scrollView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 		B_SIZE_UNLIMITED));
 
 	fRemoveButton = new BButton("remove", B_TRANSLATE("Remove missing apps"),
@@ -245,13 +243,17 @@ AppTypesView::AppTypesView()
 	fTrackerButton = new BButton("tracker", B_TRANSLATE("Show in Tracker"),
 		NULL);
 
-	// The list column has the width of the File types tab's list column,
-	// and the list and "Remove missing apps" share its left edge.
+	// A value may grow (a BStringView's maximum is its text): otherwise the
+	// grid gives the space it cannot use to the label column and the list.
+	StringView* values[] = { fNameView, fSignatureView, fPathView,
+		fVersionView };
+	for (size_t i = 0; i < B_COUNT_OF(values); i++) {
+		values[i]->TextView()->SetExplicitMaxSize(
+			BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	}
+
+	// The list and "Remove missing apps" share the list column's left edge.
 	BGroupView* listColumn = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
-	listColumn->SetExplicitMinSize(BSize(file_types_list_width(),
-		B_SIZE_UNSET));
-	listColumn->SetExplicitMaxSize(BSize(file_types_list_width(),
-		B_SIZE_UNLIMITED));
 	BLayoutBuilder::Group<>(listColumn)
 		.Add(scrollView, 1.0f)
 		.AddGroup(B_HORIZONTAL)
@@ -259,9 +261,9 @@ AppTypesView::AppTypesView()
 			.AddGlue()
 			.End();
 
-	BLayoutBuilder::Group<>(this)
-		.Add(listColumn, 0.0f)
-		.AddGroup(B_VERTICAL, B_USE_DEFAULT_SPACING, 1.0f)
+	BGroupView* infoColumn = new BGroupView(B_VERTICAL,
+		B_USE_DEFAULT_SPACING);
+	BLayoutBuilder::Group<>(infoColumn)
 			.AddGrid(B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
 				.GetLayout(&fInfoGrid)
 				.Add(fNameView->LabelView(), 0, 0)
@@ -282,8 +284,8 @@ AppTypesView::AppTypesView()
 				.Add(fLaunchButton)
 				.Add(fTrackerButton)
 				.End()
-			.AddGlue()
-			.End();
+			.AddGlue();
+	file_types_add_columns(this, listColumn, infoColumn);
 
 	_SetType(NULL);
 }
@@ -311,20 +313,26 @@ AppTypesView::LabelWidth() const
 void
 AppTypesView::SetLabelWidth(float width)
 {
-	// As on the File types tab: column 0 takes no extra space and one label
-	// has the width.
+	// As on the File types tab: the label column is as wide as the widest
+	// label of both tabs and takes no extra space.
 	fInfoGrid->SetColumnWeight(0, 0.0f);
 	fInfoGrid->SetMinColumnWidth(0, width);
-	fInfoGrid->SetMaxColumnWidth(0, width);
-	fNameView->LabelView()->SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
-	fNameView->LabelView()->SetExplicitMaxSize(BSize(width, B_SIZE_UNSET));
 }
 
 
-float
-file_types_list_width()
+void
+file_types_add_columns(BGroupView* tab, BView* left, BView* right)
 {
-	return roundf(be_plain_font->Size() / 12.0f * 290.0f);
+	// Each column has one minimum (in font units, so neither depends on
+	// what it holds) and no maximum; the space above the two minimums is
+	// split 4:6. Both tabs call this, so their columns are the same.
+	float u = be_plain_font->Size() / 12.0f;
+	left->SetExplicitMinSize(BSize(roundf(u * 200.0f), B_SIZE_UNSET));
+	left->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+	right->SetExplicitMinSize(BSize(roundf(u * 400.0f), B_SIZE_UNSET));
+	right->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+	tab->GroupLayout()->AddView(left, 4.0f);
+	tab->GroupLayout()->AddView(right, 6.0f);
 }
 
 

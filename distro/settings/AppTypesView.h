@@ -67,9 +67,10 @@ class AppTypesView : public BGroupView {
 };
 
 
-// The width of the list on both tabs of the File types page, so the lists
-// share one left edge and one width.
-float file_types_list_width();
+// Adds the list column and the information column of a File types page tab
+// to its horizontal group, split 4:6 by weight above one minimum width each,
+// so both tabs have the same columns and neither is wider than the page.
+void file_types_add_columns(BGroupView* tab, BView* left, BView* right);
 // SPDX-SnippetEnd
 
 #endif	// APP_TYPES_VIEW_H
