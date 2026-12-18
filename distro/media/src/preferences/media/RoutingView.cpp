@@ -283,7 +283,8 @@ void
 RoutingView::Defaults()
 {
 	// The factory setup: none of the person's changes, audio only.
-	_MoveTo(RoutingStore());
+	RoutingStore none;
+	_MoveTo(none);
 	_SetShowAll(false);
 	fStore.Save();
 }
