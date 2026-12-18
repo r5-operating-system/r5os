@@ -112,6 +112,23 @@ struct _inactive_node_state_entry {
 	BMessage state;
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// the index of the saved place of a node, or -1
+static int32
+find_inactive_state(const BList& list, const char* name, uint32 kind)
+{
+	for (int32 n = 0; n < list.CountItems(); n++) {
+		_inactive_node_state_entry* entry
+			= reinterpret_cast<_inactive_node_state_entry*>(list.ItemAt(n));
+		if (entry->name == name && entry->kind == kind)
+			return n;
+	}
+	return -1;
+}
+// SPDX-SnippetEnd
+
 // ---------------------------------------------------------------- //
 // ctor/dtor
 // ---------------------------------------------------------------- //
@@ -481,6 +498,14 @@ void MediaRoutingView::MessageReceived(
 					}
 				}
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The node manager builds the connections that already exist
+			// when it gets its first list of nodes, and tells no one; the
+			// view may have been filled before that (_initContent()).
+			_addMissingWires();
+// SPDX-SnippetEnd
 			break;
 		}
 		case B_MEDIA_NODE_DELETED:
@@ -1101,6 +1126,13 @@ status_t MediaRoutingView::importState(
 // SPDX-SnippetEnd
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A node gets the first place saved for it; a second one (older
+	// settings could hold two) is not taken.
+	BList imported;
+// SPDX-SnippetEnd
 	for(int32 n = 0; ; ++n) {
 
 		// find panel state info; stop when exhausted
@@ -1135,7 +1167,14 @@ status_t MediaRoutingView::importState(
 				panel->ref->kind() == nodeKind) {
 
 				// found match; hand message to panel
-				panel->importState(&m);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (!imported.HasItem(panel)) {
+					imported.AddItem(panel);
+					panel->importState(&m);
+				}
+// SPDX-SnippetEnd
 				break;
 			}
 		}
@@ -1144,6 +1183,15 @@ status_t MediaRoutingView::importState(
 			// if a "system node" hang onto (and re-export) state info
 			bool sysOwned;
 			if(m.FindBool("sysOwned", &sysOwned) == B_OK && sysOwned) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// one place per node
+				if (find_inactive_state(m_inactiveNodeState, nodeName,
+						nodeKind) >= 0) {
+					continue;
+				}
+// SPDX-SnippetEnd
 				m_inactiveNodeState.AddItem(
 					new _inactive_node_state_entry(
 						nodeName, nodeKind, m));
@@ -1202,6 +1250,29 @@ status_t MediaRoutingView::exportState(
 	for(int32 n = 0; n < m_inactiveNodeState.CountItems(); ++n) {
 		_inactive_node_state_entry* e = reinterpret_cast<_inactive_node_state_entry*>(
 			m_inactiveNodeState.ItemAt(n));
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// one place per node: not for a node that has a box, and only the
+		// first one kept for it
+		if (find_inactive_state(m_inactiveNodeState, e->name.String(),
+				e->kind) != n) {
+			continue;
+		}
+		bool hasPanel = false;
+		for (uint32 i = 0; i < CountItems(DiagramItem::M_BOX); i++) {
+			MediaNodePanel* panel = dynamic_cast<MediaNodePanel*>(
+				ItemAt(i, DiagramItem::M_BOX));
+			if (panel != NULL && e->name == panel->ref->name()
+				&& e->kind == panel->ref->kind()) {
+				hasPanel = true;
+				break;
+			}
+		}
+		if (hasPanel)
+			continue;
+// SPDX-SnippetEnd
 
 		archive->AddString("nodeName", e->name.String());
 		archive->AddInt32("nodeKind", e->kind);
@@ -2114,17 +2185,25 @@ MediaRoutingView::_reloadContent()
 {
 	// Keep the place of every box, also of one that is hidden now: a box
 	// that comes back takes it from m_inactiveNodeState (_addPanelFor()).
+	// One place per node: an older one is replaced.
 	for (uint32 n = 0; n < CountItems(DiagramItem::M_BOX); n++) {
 		MediaNodePanel* panel = dynamic_cast<MediaNodePanel*>(
 			ItemAt(n, DiagramItem::M_BOX));
 		if (panel == NULL)
 			continue;
+		int32 index = find_inactive_state(m_inactiveNodeState,
+			panel->ref->name(), panel->ref->kind());
+		if (index >= 0) {
+			delete reinterpret_cast<_inactive_node_state_entry*>(
+				m_inactiveNodeState.RemoveItem(index));
+		}
 		BMessage state;
 		panel->exportState(&state);
 		m_inactiveNodeState.AddItem(new _inactive_node_state_entry(
 			panel->ref->name(), panel->ref->kind(), state));
 	}
 
+	// Wires first: a wire lets go of the jacks of its boxes.
 	DeselectAll(DiagramItem::M_ANY);
 	while (CountItems(DiagramItem::M_WIRE) > 0) {
 		DiagramItem* wire = ItemAt(0, DiagramItem::M_WIRE);
@@ -2132,28 +2211,30 @@ MediaRoutingView::_reloadContent()
 		delete wire;
 	}
 	while (CountItems(DiagramItem::M_BOX) > 0) {
-		DiagramItem* box = ItemAt(0, DiagramItem::M_BOX);
-		RemoveItem(box);
-		delete box;
+		MediaNodePanel* panel = dynamic_cast<MediaNodePanel*>(
+			ItemAt(0, DiagramItem::M_BOX));
+		if (panel == NULL)
+			break;
+		// as _removePanelFor(); _addPanelFor() observes the node again
+		RemoveItem(panel);
+		remove_observer(this, panel->ref);
+		delete panel;
 	}
 
 	Autolock lock(manager);
 
 	// Boxes that had a place first, so that a new box finds a free one.
+	// _addPanelFor() takes the place out of m_inactiveNodeState, so the
+	// second pass also skips a node that already has its box.
 	for (int32 pass = 0; pass < 2; pass++) {
 		void* cookie = 0;
 		NodeRef* ref;
 		while (manager->getNextRef(&ref, &cookie) == B_OK) {
-			bool hadPlace = false;
-			for (int32 n = 0; n < m_inactiveNodeState.CountItems(); n++) {
-				_inactive_node_state_entry* entry
-					= reinterpret_cast<_inactive_node_state_entry*>(
-						m_inactiveNodeState.ItemAt(n));
-				if (entry->name == ref->name() && entry->kind == ref->kind()) {
-					hadPlace = true;
-					break;
-				}
-			}
+			MediaNodePanel* panel;
+			if (_findPanelFor(ref->id(), &panel) == B_OK)
+				continue;
+			bool hadPlace = find_inactive_state(m_inactiveNodeState,
+				ref->name(), ref->kind()) >= 0;
 			if (hadPlace == (pass == 0)) {
 				_addPanelFor(ref->id(),
 					BPoint(M_CLEANUP_H_MARGIN, M_CLEANUP_V_MARGIN));
@@ -2161,13 +2242,25 @@ MediaRoutingView::_reloadContent()
 		}
 	}
 
-	void* cookie = 0;
-	Connection connection;
-	while (manager->getNextConnection(&connection, &cookie) == B_OK)
-		_addWireFor(connection);
+	_addMissingWires();
 
 	updateDataRect();
 	Invalidate();
+}
+
+
+void
+MediaRoutingView::_addMissingWires()
+{
+	// a wire for every connection between two boxes that has none yet
+	Autolock lock(manager);
+	void* cookie = 0;
+	Connection connection;
+	while (manager->getNextConnection(&connection, &cookie) == B_OK) {
+		MediaWire* wire;
+		if (_findWireFor(connection.id(), &wire) != B_OK)
+			_addWireFor(connection);
+	}
 }
 
 

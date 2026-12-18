@@ -418,6 +418,9 @@ private:					// *** internal methods
 	// every panel and wire again, after setShowAll()
 	void					_reloadContent();
 
+	// a wire for each connection that has none
+	void					_addMissingWires();
+
 	// tells the routing target (setEmbedded())
 	void					_reportRouting(
 								bool connected,

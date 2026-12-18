@@ -6,6 +6,7 @@
 
 #include "RoutingView.h"
 
+#include <Alert.h>
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
@@ -45,21 +46,26 @@ static const bigtime_t kApplyDelay = 500000;
 namespace {
 
 
-// Cortex's add-ons palette tells its parent window to close it
-// (RouteWindow::M_TOGGLE_DORMANT_NODE_WINDOW); in Media that is the page.
+// Two of Cortex's messages go to the window, where Cortex's RouteWindow
+// handles them; in Media the page does: the add-ons palette asks to be
+// closed (RouteWindow::M_TOGGLE_DORMANT_NODE_WINDOW), and the routing view
+// reports an error (MediaRoutingView::M_SHOW_ERROR_MESSAGE, "Could not
+// connect" and the reason), which the window would drop.
 class PaletteFilter : public BMessageFilter {
 public:
 	PaletteFilter(BHandler* page)
 		:
-		BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE,
-			RouteWindow::M_TOGGLE_DORMANT_NODE_WINDOW),
+		BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE),
 		fPage(page)
 	{
 	}
 
 	virtual filter_result Filter(BMessage* message, BHandler** _target)
 	{
-		*_target = fPage;
+		if (message->what == RouteWindow::M_TOGGLE_DORMANT_NODE_WINDOW
+			|| message->what == MediaRoutingView::M_SHOW_ERROR_MESSAGE) {
+			*_target = fPage;
+		}
 		return B_DISPATCH_MESSAGE;
 	}
 
@@ -225,6 +231,18 @@ RoutingView::MessageReceived(BMessage* message)
 		case RouteWindow::M_TOGGLE_DORMANT_NODE_WINDOW:
 			_TogglePalette();
 			break;
+		case MediaRoutingView::M_SHOW_ERROR_MESSAGE:
+		{
+			const char* text;
+			if (message->FindString("text", &text) != B_OK)
+				break;
+			BAlert* alert = new BAlert(B_TRANSLATE("Routing"), text,
+				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
+				B_WARNING_ALERT);
+			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+			alert->Go(NULL);
+			break;
+		}
 		case kMsgTidyUp:
 			if (fRoutingView != NULL) {
 				BMessenger(fRoutingView).SendMessage(
