@@ -201,9 +201,7 @@ AppTypesView::AppTypesView()
 
 	BScrollView* scrollView = new BScrollView("scrollview", fTypeListView,
 		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
-	scrollView->SetExplicitMinSize(BSize(file_types_list_width(),
-		B_SIZE_UNSET));
-	scrollView->SetExplicitMaxSize(BSize(file_types_list_width(),
+	scrollView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 		B_SIZE_UNLIMITED));
 
 	fRemoveButton = new BButton("remove", B_TRANSLATE("Remove missing apps"),
@@ -244,14 +242,22 @@ AppTypesView::AppTypesView()
 	fTrackerButton = new BButton("tracker", B_TRANSLATE("Show in Tracker"),
 		NULL);
 
+	// The list column has the width of the File types tab's list column,
+	// and the list and "Remove missing apps" share its left edge.
+	BGroupView* listColumn = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	listColumn->SetExplicitMinSize(BSize(file_types_list_width(),
+		B_SIZE_UNSET));
+	listColumn->SetExplicitMaxSize(BSize(file_types_list_width(),
+		B_SIZE_UNLIMITED));
+	BLayoutBuilder::Group<>(listColumn)
+		.Add(scrollView, 1.0f)
+		.AddGroup(B_HORIZONTAL)
+			.Add(fRemoveButton)
+			.AddGlue()
+			.End();
+
 	BLayoutBuilder::Group<>(this)
-		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING, 0.0f)
-			.Add(scrollView, 1.0f)
-			.AddGroup(B_HORIZONTAL)
-				.Add(fRemoveButton)
-				.AddGlue()
-				.End()
-			.End()
+		.Add(listColumn, 0.0f)
 		.AddGroup(B_VERTICAL, B_USE_DEFAULT_SPACING, 1.0f)
 			.AddGrid(B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
 				.GetLayout(&fInfoGrid)
@@ -303,6 +309,7 @@ void
 AppTypesView::SetLabelWidth(float width)
 {
 	fInfoGrid->SetMinColumnWidth(0, width);
+	fInfoGrid->SetMaxColumnWidth(0, width);
 }
 
 

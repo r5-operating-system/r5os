@@ -608,22 +608,16 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	fSearch->SetCompact(true);
 	fSearch->SetPlaceholder(B_TRANSLATE("Search file types"));
 	fSearch->SetModificationMessage(new BMessage(kMsgTypeSearch));
-	// The search, the list and the type string share one left edge and one
-	// width, the same as the list on the Apps tab.
-	float listWidth = file_types_list_width();
-	fSearch->SetExplicitMinSize(BSize(listWidth, B_SIZE_UNSET));
-	fSearch->SetExplicitMaxSize(BSize(listWidth, B_SIZE_UNSET));
 
 	fTypeList = new FileTypeListView("typeview", NULL, true, false);
 	fTypeList->SetSelectionMessage(new BMessage(kMsgTypeSelected));
 	BScrollView* typeScroll = new BScrollView("type scroll", fTypeList,
 		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
-	typeScroll->SetExplicitMinSize(BSize(listWidth, B_SIZE_UNSET));
-	typeScroll->SetExplicitMaxSize(BSize(listWidth, B_SIZE_UNLIMITED));
+	typeScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
+		B_SIZE_UNLIMITED));
 
 	fTypeString = new BStringView("type string", "");
-	fTypeString->SetExplicitMinSize(BSize(listWidth, B_SIZE_UNSET));
-	fTypeString->SetExplicitMaxSize(BSize(listWidth, B_SIZE_UNSET));
+	fTypeString->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fTypeString->SetHighUIColor(B_PANEL_TEXT_COLOR, B_DISABLED_LABEL_TINT);
 	fTypeString->SetTruncation(B_TRUNCATE_MIDDLE);
 
@@ -732,7 +726,15 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 		BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
 	fMoreGroup->Hide();
 
+	// The search, the list and the type string fill one column of one
+	// width, so they share one left edge; the list on the Apps tab has the
+	// same column. The column sets the width, because BTextField does not
+	// take an explicit size.
 	BGroupView* leftColumn = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	leftColumn->SetExplicitMinSize(BSize(file_types_list_width(),
+		B_SIZE_UNSET));
+	leftColumn->SetExplicitMaxSize(BSize(file_types_list_width(),
+		B_SIZE_UNLIMITED));
 	BLayoutBuilder::Group<>(leftColumn)
 		.Add(fSearch)
 		.Add(typeScroll, 1.0f)
@@ -796,7 +798,9 @@ FileTypesView::SetLabelWidth(float width)
 	// The grid of the type and the grid under More share one label column,
 	// so every field starts at one x; the icon starts at that column too.
 	fMainGrid->SetMinColumnWidth(0, width);
+	fMainGrid->SetMaxColumnWidth(0, width);
 	fMoreGrid->SetMinColumnWidth(0, width);
+	fMoreGrid->SetMaxColumnWidth(0, width);
 }
 
 
