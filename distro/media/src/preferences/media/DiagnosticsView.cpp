@@ -60,12 +60,12 @@ DiagnosticsView::DiagnosticsView()
 	fToneNote = new BStringView("toneNote", B_TRANSLATE("A short 440 Hz "
 		"tone through the system mixer to the output."));
 	fRestartButton = new BButton("restart",
-		B_TRANSLATE("Restart Audio Engine"), new BMessage(kMsgRestart));
+		B_TRANSLATE("Restart Media Server"), new BMessage(kMsgRestart));
 	fToneButton = new BButton("tone", B_TRANSLATE("Test Tone"),
 		new BMessage(kMsgTone));
 
 	BBox* engineBox = new BBox("engine");
-	engineBox->SetLabel(B_TRANSLATE("Audio engine"));
+	engineBox->SetLabel(B_TRANSLATE("Media server"));
 	BGroupView* engine = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
 	BLayoutBuilder::Group<>(engine)
 		.SetInsets(B_USE_DEFAULT_SPACING)
@@ -92,7 +92,7 @@ DiagnosticsView::DiagnosticsView()
 		.Add(fDropouts)
 		.Add(fLatency)
 		.Add(new BStringView("latencyNote", B_TRANSLATE("The latency is "
-			"what the audio engine reports, not a measurement.")));
+			"what the media server reports, not a measurement.")));
 	outputBox->AddChild(output);
 
 	BLayoutBuilder::Group<>(this)
@@ -134,7 +134,7 @@ DiagnosticsView::MessageReceived(BMessage* message)
 			if (messenger == NULL)
 				break;
 			fRestartThread = spawn_thread(&DiagnosticsView::_RestartThread,
-				"restart audio engine", B_NORMAL_PRIORITY, messenger);
+				"restart media server", B_NORMAL_PRIORITY, messenger);
 			if (fRestartThread < 0) {
 				delete messenger;
 				break;

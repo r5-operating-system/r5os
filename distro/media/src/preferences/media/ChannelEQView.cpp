@@ -7,7 +7,7 @@
  * system mixer and the card: On disconnects mixer -> card and connects
  * mixer -> EQ -> card with the same format; Off connects mixer -> card
  * again. The node is made in media_addon_server (B_FLAVOR_IS_GLOBAL), so it
- * keeps playing when Media quits. A restart of the audio engine connects the
+ * keeps playing when Media quits. A restart of the media server connects the
  * mixer to the card again, without the EQ.
  */
 
@@ -279,7 +279,7 @@ ChannelEQView::ChannelEQView()
 			.End()
 		.Add(sliders, 1)
 		.Add(new BStringView("note", B_TRANSLATE("On puts the EQ between the "
-			"mixer and the output. After an audio engine restart, turn it on "
+			"mixer and the output. After a media server restart, turn it on "
 			"again.")));
 
 	_LoadSettings();
@@ -657,7 +657,7 @@ ChannelEQView::_Remove(BString& error)
 		status = B_ERROR;
 	if (status != B_OK) {
 		error.SetToFormat(B_TRANSLATE("The mixer could not be connected to "
-			"the output again: %s. Restart the audio engine (Diagnostics)."),
+			"the output again: %s. Restart the media server (Diagnostics)."),
 			strerror(status));
 	}
 

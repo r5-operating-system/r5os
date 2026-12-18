@@ -2,9 +2,9 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Media's Diagnostics page (issue #5680): whether the audio engine runs,
+ * Media's Diagnostics page (issue #5680): whether the media server runs,
  * restarting it, a test tone, the dropouts the output counted since the
- * engine started, and the output latency the mixer reports.
+ * server started, and the output latency the mixer reports.
  */
 #ifndef DIAGNOSTICS_VIEW_H
 #define DIAGNOSTICS_VIEW_H

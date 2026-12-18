@@ -104,13 +104,15 @@ enum {
 };
 
 
-// A table cell; one that opens a menu draws a small arrow at its right.
+// A table cell. One that opens a menu draws a small arrow at its right
+// while its row is selected, so the table stays calm.
 class DeviceField : public BStringField {
 public:
 	DeviceField(const char* text, bool hasMenu = false)
 		:
 		BStringField(text),
-		fHasMenu(hasMenu)
+		fHasMenu(hasMenu),
+		fShowArrow(false)
 	{
 	}
 
@@ -119,8 +121,19 @@ public:
 		return fHasMenu;
 	}
 
+	bool ShowsArrow() const
+	{
+		return fHasMenu && fShowArrow;
+	}
+
+	void SetShowArrow(bool show)
+	{
+		fShowArrow = show;
+	}
+
 private:
 	bool	fHasMenu;
+	bool	fShowArrow;
 };
 
 
@@ -164,7 +177,7 @@ public:
 	virtual void DrawField(BField* field, BRect rect, BView* parent)
 	{
 		DeviceField* cell = static_cast<DeviceField*>(field);
-		if (!cell->HasMenu()) {
+		if (!cell->ShowsArrow()) {
 			BStringColumn::DrawField(field, rect, parent);
 			return;
 		}
@@ -197,6 +210,61 @@ public:
 private:
 	int32		fKind;
 	BMessenger	fTarget;
+};
+
+
+// The device table: no scroll bar while all rows fit, and the last column
+// takes the width that is left, so there is no empty column at the right.
+class DeviceTable : public BColumnListView {
+public:
+	DeviceTable()
+		:
+		BColumnListView("devices", B_NAVIGABLE, B_PLAIN_BORDER, false)
+	{
+	}
+
+	virtual void DoLayout()
+	{
+		BColumnListView::DoLayout();
+		BView* outline = ScrollView();
+		BView* title = FindView("title_view");
+		BView* bar = FindView("vertical_scroll_bar");
+		if (outline == NULL || title == NULL || bar == NULL)
+			return;
+
+		float rows = 0;
+		for (int32 i = 0; i < CountRows(); i++)
+			rows += RowAt(i)->Height() + 1;
+		if (rows <= outline->Bounds().Height() + 1) {
+			// BColumnListView keeps the bar's place; the title and the rows
+			// take it.
+			if (!bar->IsHidden())
+				bar->Hide();
+			float right = bar->Frame().right;
+			if (outline->Frame().right < right)
+				outline->ResizeBy(right - outline->Frame().right, 0);
+			if (title->Frame().right < right)
+				title->ResizeBy(right - title->Frame().right, 0);
+		} else if (bar->IsHidden())
+			bar->Show();
+
+		// The rows start after the latch margin, as BColumnListView draws
+		// them.
+		int32 count = CountColumns();
+		if (count == 0)
+			return;
+		float used = LatchWidth();
+		for (int32 i = 0; i < count - 1; i++)
+			used += ColumnAt(i)->Width();
+		BColumn* last = ColumnAt(count - 1);
+		float width = std::max(last->MinWidth(),
+			floorf(outline->Bounds().Width() + 1 - used));
+		if (width != last->Width()) {
+			last->SetWidth(width);
+			title->Invalidate();
+			outline->Invalidate();
+		}
+	}
 };
 
 
@@ -247,8 +315,7 @@ AudioDevicesView::AudioDevicesView()
 	fRefreshRunner(NULL)
 {
 	float unit = be_plain_font->Size() / 13.0f;
-	fTable = new BColumnListView("devices", B_NAVIGABLE, B_PLAIN_BORDER,
-		false);
+	fTable = new DeviceTable();
 	fTable->SetSelectionMode(B_SINGLE_SELECTION_LIST);
 	fTable->SetSortingEnabled(false);
 	fTable->SetSelectionMessage(new BMessage(kMsgSelectDevice));
@@ -279,7 +346,7 @@ AudioDevicesView::AudioDevicesView()
 		.Add(fControlsHolder);
 	fControlsBox->AddChild(controlsGroup);
 
-	// The audio engine's own settings, under the box with their labels in
+	// The media server's settings, under the box with their labels in
 	// the same column as the box's.
 	fEngineGrid = new BGridView(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING);
 	BLayoutBuilder::Grid<>(fEngineGrid)
@@ -756,7 +823,11 @@ AudioDevicesView::_BuildTable()
 				defaults << ", ";
 			defaults << B_TRANSLATE("In");
 		}
-		row->SetField(new DeviceField(defaults, true), kDefaultColumn);
+		// A device that is no default shows a dash, as the other columns.
+		bool canDefault = device->audioOut || device->audioIn
+			|| device->videoOut || device->videoIn;
+		row->SetField(new DeviceField(defaults.Length() > 0
+			? defaults.String() : "—", canDefault), kDefaultColumn);
 		fTable->AddRow(row);
 	}
 	if (fDevices.CountItems() == 0) {
@@ -775,7 +846,30 @@ AudioDevicesView::_BuildTable()
 	fTable->SetExplicitMinSize(BSize(B_SIZE_UNSET, height));
 	fTable->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, height));
 	fTable->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, height));
+	fTable->InvalidateLayout();
 	_MarkSelected();
+	_UpdateArrows();
+}
+
+
+void
+AudioDevicesView::_UpdateArrows()
+{
+	// The menu arrows show on the selected row only.
+	for (int32 i = 0; i < fTable->CountRows(); i++) {
+		DeviceRow* row = dynamic_cast<DeviceRow*>(fTable->RowAt(i));
+		if (row == NULL)
+			continue;
+		bool selected = row->Index() >= 0 && row->Index() == fSelected;
+		const int32 columns[] = { kRateColumn, kDefaultColumn };
+		for (uint32 c = 0; c < B_COUNT_OF(columns); c++) {
+			DeviceField* field = dynamic_cast<DeviceField*>(
+				row->GetField(columns[c]));
+			if (field != NULL)
+				field->SetShowArrow(selected);
+		}
+		fTable->InvalidateRow(row);
+	}
 }
 
 
@@ -892,6 +986,7 @@ AudioDevicesView::_SelectDevice(int32 index)
 		return;
 	fSelected = index;
 	_MarkSelected();
+	_UpdateArrows();
 	_ReleaseControlNode();
 
 	Device* device = fDevices.ItemAt(index);
@@ -1172,7 +1267,7 @@ AudioDevicesView::_SetEngineBuffer(int32 frames)
 		mark_item(fBufferMenu, "frames", media_engine_buffer_frames());
 		return;
 	}
-	fHint->SetText(B_TRANSLATE("Saved. Restart the audio engine to apply "
+	fHint->SetText(B_TRANSLATE("Saved. Restart the media server to apply "
 		"(Diagnostics)."));
 }
 
@@ -1188,7 +1283,7 @@ AudioDevicesView::_SetSurround(bool enabled)
 		mark_item(fSurroundMenu, "enabled", r5_media_virtual_surround() ? 1 : 0);
 		return;
 	}
-	fHint->SetText(B_TRANSLATE("Saved. Restart the audio engine to apply "
+	fHint->SetText(B_TRANSLATE("Saved. Restart the media server to apply "
 		"(Diagnostics)."));
 }
 
@@ -1204,7 +1299,7 @@ AudioDevicesView::_SetLayout(int32 channels)
 		mark_item(fLayoutMenu, "channels", media_usb_channel_layout());
 		return;
 	}
-	fHint->SetText(B_TRANSLATE("Saved. Restart the audio engine to apply "
+	fHint->SetText(B_TRANSLATE("Saved. Restart the media server to apply "
 		"(Diagnostics)."));
 }
 

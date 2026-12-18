@@ -63,6 +63,7 @@ private:
 			void				_SelectDevice(int32 index);
 			void				_MarkSelected();
 			void				_ShowCellMenu(BMessage* message);
+			void				_UpdateArrows();
 			void				_AlignLabels();
 			void				_ReleaseControlNode();
 			void				_ShowControls();
