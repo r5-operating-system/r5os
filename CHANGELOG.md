@@ -16,6 +16,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Still open:** the Sound page's Output tab once did not reach the screen in an 8 s shot with nothing queued before it (Sound PR image, 4 of 4 launches). The Sound page change (the first Refresh() after the show) avoids it; why R5 showed nothing is not found.
 - **Tested:** by the lead in QEMU on the #5682 image, before the stop and `sync` change: with a 30 s wait before the quit, File types, Keyboard and Mouse kept their window in all 102 pictures (`aomi-host.log` showed the backlog). The stop, `cont` and `sync` change itself has not run yet; `py_compile` and `sh -n` pass.
 
+## 2026-12-18 - Docs: Skia without a GPU and the Intel steps
+
+- **Problem:** `docs/GPU-ARCHITECTURE.md` and `docs/APP-SERVER-GPU-DRAWING.md` still said that without a supported GPU Skia draws on Lavapipe, and the Intel table still had I1 to I3 as open. Both were out of date.
+- **What changed:** both documents now say that without a supported GPU Skia draws with its CPU raster backend and Lavapipe only composes (owner 6 Dec 2026, #4939, merged 7 Dec 2026), with `gpu_draw_raster false` as the test switch. The Intel table gives the X1 results already in this changelog: I1 fence (12 Dec), the render node (I2b), ANV in a window and the desktop on ANV (boot 54, stick 68), reset and power on stick 12 (17 Dec); Intel stays opt-in.
+- **Tested:** documentation only; every status line was checked against the changelog entry it cites.
+
 ## 2026-12-18 - Settings: a Sound page (#5679)
 
 - **Problem:** the Sound page in R5 Settings was only an "Open" button that started Haiku's Sounds program. Choosing the speakers, the volume per program, the microphone level and virtual surround meant opening Media, a preference with many panels. The Deskbar speaker's menu only opened Media.
