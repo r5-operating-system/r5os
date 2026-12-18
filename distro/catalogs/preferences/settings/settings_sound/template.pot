@@ -1,8 +1,125 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_sound\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
+msgctxt "SoundFilePanel"
+msgid "Select"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+msgctxt "Settings: Sound"
+msgid "sound audio volume mute speaker headphones output input microphone mixer surround beep media sounds events effects apps"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Key down"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Battery charged"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "On"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Notification error"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Error alert"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Speak to test your microphone."
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Volume"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Window restored"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Takes effect after the sound system restarts."
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Battery low"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Choose an event to give it a sound."
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Mouse up"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Output"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "The meter could not listen to this input."
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Information alert"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Window activated"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Window minimized"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Window open"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "This input has no level control."
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "High"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "There is no input to listen to."
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Restarting the sound system…"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "None"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Headphone surround"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Input"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Notification information"
+msgstr ""
+
+msgctxt "MediaPlayer-PeakView"
+msgid "Lock Peaks"
+msgstr ""
+
+msgctxt "SoundFilePanel"
+msgid "Select a sound file"
 msgstr ""
 
 msgctxt "Settings: Sound"
@@ -10,22 +127,150 @@ msgid "Sound"
 msgstr ""
 
 msgctxt "Settings: Sound"
-msgid "Event sounds and the output device."
+msgid "Notification important"
 msgstr ""
 
-msgctxt "Settings: Launcher pages"
+msgctxt "Settings: Sound"
+msgid "Apps show up here while they play sound."
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "New E-mail"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Could not save headphone surround:\n%error%"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Mute"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Another program is using this input. The meter starts when it is free."
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "App volume"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Mouse down"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Low"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Startup"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Show volume in the Deskbar"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Restart now"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Off"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Headphone surround applies to everyone on this computer: open the lock first."
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Input level"
+msgstr ""
+
+msgctxt "Settings: Sound"
 msgid "OK"
 msgstr ""
 
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
-msgstr ""
-
-#. Search words, separated by spaces. Keep the English words and add words in your language.
 msgctxt "Settings: Sound"
-msgid "audio volume media"
+msgid "Key repeat"
 msgstr ""
 
-msgctxt "Settings: Launcher pages"
-msgid "Open"
+msgctxt "Settings: Sound"
+msgid "Input volume"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Play"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Could not use \"%device%\":\n%error%"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Sound for %event%:"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Window close"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Record sound from:"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Test"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Battery critical"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Media…"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Event"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Play sound through:"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Key up"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Window zoomed"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Important alert"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Notification progress"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Beep"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Channels, latency, MIDI, video and each sound card's controls are in Media."
+msgstr ""
+
+#. Fixed text (#5679): translate the meaning, keep it short
+msgctxt "Settings: Sound"
+msgid "Choose where sound plays and records"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Other…"
+msgstr ""
+
+msgctxt "Settings: Sound"
+msgid "Sound effects"
 msgstr ""

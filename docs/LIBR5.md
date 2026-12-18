@@ -24,6 +24,7 @@ The R5Book (`docs/r5book/index.html`) shows each part with a picture, what it is
 | `libr5security.so` | `<R5Security.h>` | `distro/security` | The Security Kit (`namespace BSecurityKit`): `BSecureBuffer` (secret memory wiped on clear/free), `BRandom` (cryptographic random bytes), `BPasswordHash` (Argon2id key derivation and PHC password hashes), and `BSealedData` (XChaCha20-Poly1305 authenticated encryption in the `R5SD` format). R5's own C++ wrapper (MIT) over unmodified Monocypher 4.0.2 (CC0-1.0). Both images. See "Security Kit" below |
 | `libr5archive.so` | `<R5Archive.h>` | `distro/archive` | The Archive Kit (`namespace BArchiveKit`): `BArchive` and `BArchiveEntry` (read an archive), `BArchiveWriter` (make one), `BArchiveRoster` (the installed formats and the choices of Settings, Archives), and `r5_archive_mount()` (open an archive as a read-only folder). Formats are add-ons in `add-ons/ArchiveReaders`: zip, and tar (with tar.gz, tar.bz2, tar.xz and tar.zst), 7z, rar and cab on libarchive. R5's own, MIT. Both images. It links `libr5admin.so` for the mount request. See "Archive Kit" below |
 | `libr5storage.so` | `<R5Storage.h>` | `distro/storage` | An account's folders that `find_directory()` has no constant for: `r5_find_documents_directory()`, and since 10 Dec 2026 every standard folder (`r5_find_user_folder()`, `r5_user_folder_name()`). Since 8 Dec 2026 also the disk checks (`namespace BStorageKit`): `BSystemCheck` (the other operating systems on a disk, and whether R5 can go next to them), `r5_is_windows_volume()` and `r5_get_esp_system_folders()`; since 14 Dec 2026 `r5_is_haiku_loader()`; since 17 Dec 2026 `r5_install_file()`. R5's own, MIT. Both images. It links `libbe` only. Writan and the PDF printer use the folders; the Installer, installer-check, mount_server, DriveSetup and the update service the disk checks; Data translations (Settings page and launcher) `r5_install_file()`. See "Storage calls" and "Disk checks" below |
+| `libr5media.so` | `<R5Media.h>` | `distro/media/lib` | Media calls (added 18 Dec 2026, #5679): the audio devices (`r5_media_get_audio_devices()`, the default one, choosing one), virtual surround (read, write through the lock, the value the running mixer started with) and restarting the media services. R5's own, MIT. Both images. It links `libbe`, `libmedia` and `libr5ui.so`. The Sound page of Settings, the Deskbar speaker (desklink) and Media use it. See "Media calls" below |
 | `libr5update.so` | `<R5Update.h>` | `distro/update/lib` | The client side of the R5 update service (`update_service`, uid 0): check now, the service's state, and Login's "this start reached Sign in". R5's own, MIT. Both images. It links `libr5admin.so`. See "Update service" below |
 
 `scripts/apply-icons.py` and `scripts/apply-r5ui.py` copy the sources into the Haiku tree, copy the header to `headers/os/interface/`, and add the library to the regular image and the minimum image. On a running system the files are `/system/lib/libr5icons.so` and `/system/lib/libr5ui.so`. The soname is the file name, with no version suffix, the same way `libbe.so` is named.
@@ -846,6 +847,31 @@ Application Example :
 ```
 
 `scripts/apply-storage.py` copies `distro/storage` to `src/libs/r5storage`, the header to `headers/os/storage`, and adds the library to both images.
+
+## Media calls
+
+`libr5media.so` (header `<R5Media.h>`, source `distro/media/lib`; added 18 Dec 2026, #5679) lists and chooses the sound devices and keeps the system mixer's settings that more than one program shows. R5's own code, MIT. It links `libbe`, `libmedia` and `libr5ui.so` (the driver settings and the lock). Both images. The calls are C functions with a `status_t`, like the Media Kit's own `shutdown_media_server()`.
+
+What was checked first (`AGENTS.md`, LibR5): `BMediaRoster` has `GetDormantNodes()`, `GetAudioOutput()` and `SetAudioOutput()`, but listing the devices of one kind once each, choosing one without leaking the node, and the virtual surround file were Media's own code (`MediaWindow::_FindNodes()`, `_GetNode()`, `MediaViews.cpp`). The Sound page and the Deskbar speaker needed the same, so it moved here (owner, 18 Dec 2026). Media keeps no copy.
+
+| C call | What it does |
+|---|---|
+| `r5_media_get_audio_devices(uint64 kind, BMessage* devices)` | The audio devices of `B_PHYSICAL_OUTPUT` or `B_PHYSICAL_INPUT`, raw and encoded, each once: a `device` field (`B_RAW_TYPE`, a `dormant_node_info`) and its `name`, at the same index. The message is emptied first |
+| `r5_media_get_default_audio_device(uint64 kind, dormant_node_info* info)` | The device the media server uses now for that kind |
+| `r5_media_set_default_audio_device(uint64 kind, const dormant_node_info& info)` | Makes it the device the media server uses. A node made for a device that had none is kept; the node used before is released, as Media did |
+| `r5_media_virtual_surround()` | `true` when the driver settings file `virtual_surround` says `virtual_surround on` (`docs/VIRTUAL-SURROUND.md`) |
+| `r5_media_set_virtual_surround(bool enabled, BString& error)` | Writes that file: directly when the program may, else through the lock (`r5_admin_set_driver_setting()`). `error` says why it failed |
+| `r5_media_get_running_virtual_surround(bool* enabled)` | The value the running mixer started with: the file as it is, when it was not written after the media services started. `B_BUSY` when it was, `B_NAME_NOT_FOUND` when they are not running |
+| `r5_media_restart_services()` | Media's "Restart media services": `shutdown_media_server()`, after which launch_daemon starts the media server again (`B_MEDIA_SERVER_STARTED`). It blocks for some seconds; call it from a thread of its own |
+
+```
+Application Example :
+	Example.cpp
+	: be media libr5media.so [ TargetLibstdc++ ]
+	;
+```
+
+`scripts/apply-r5media.py` copies `distro/media/lib` to `src/libs/r5media`, the header to `headers/os/media`, and adds the library to both images. New calls are added at the end.
 
 ## Disk checks
 

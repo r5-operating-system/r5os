@@ -273,12 +273,24 @@ Addon settings_accounts :
 	: $(r5SettingsLibs) libr5admin.so translation tracker
 	;
 
-# The launchers of the preference programs that stay separate windows
-# (LegacyPages.cpp), one add-on each.
+# Sound (#5679): the page of Haiku's Media and Sounds. The system sounds are
+# Sounds' event list (SoundEventList.cpp, a copy of HEventList) with its file
+# panel (SoundFilePanel.cpp, unchanged from src/preferences/sounds). The input
+# meter is MediaPlayer's PeakView, kept with Media's sources
+# (src/preferences/media) so Media can build it too. The devices and virtual
+# surround go through libr5media (R5Media.h), as Media and the Deskbar
+# speaker do; game plays the sounds, tracker has the file panel.
+SubDirHdrs $(HAIKU_TOP) src preferences sounds ;
+SubDirHdrs $(HAIKU_TOP) src preferences media ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences sounds ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences media ] ;
 Addon settings_sound :
-	LegacySound.cpp
-	LegacyPages.cpp
-	: $(r5SettingsLibs)
+	SoundModule.cpp
+	SoundEventList.cpp
+	SoundFilePanel.cpp
+	PeakView.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libr5media.so media game tracker libcolumnlistview.a
 	;
 
 # Mouse and Touchpad (#5670): the pages of Haiku's Input preferences. The
@@ -487,7 +499,8 @@ R5SettingsPageCatalog settings_connections : ConnectionsModule.cpp NetworkPage.c
 R5SettingsPageCatalog settings_discovery : DiscoveryModule.cpp NetworkPage.cpp
 	RenameWindow.cpp ServiceListItem.cpp ServiceView.cpp ;
 R5SettingsPageCatalog settings_accounts : AccountsModule.cpp AccountDialogs.cpp ;
-R5SettingsPageCatalog settings_sound : LegacySound.cpp LegacyPages.cpp ;
+R5SettingsPageCatalog settings_sound : SoundModule.cpp SoundEventList.cpp
+	SoundFilePanel.cpp PeakView.cpp ;
 R5SettingsPageCatalog settings_keyboard : KeyboardModule.cpp
 	ModifierKeysView.cpp KeyboardLayoutView.cpp StatusMenuField.cpp ;
 # The catalog step preprocesses the sources with the headers set on its

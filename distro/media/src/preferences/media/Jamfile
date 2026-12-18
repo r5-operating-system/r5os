@@ -1,7 +1,9 @@
 SubDir HAIKU_TOP src preferences media ;
 
 # Haiku's Jamfile (MIT). R5 links libr5ui.so and libr5icons.so for the
-# administrator lock on the Latency, USB layout and Virtual surround menus.
+# administrator lock on the Latency, USB layout and Virtual surround menus,
+# and libr5media.so for the audio devices, virtual surround and the restart
+# of the media services (the calls the Sound page of Settings uses too).
 
 UsePrivateHeaders media midi shared ;
 
@@ -12,7 +14,7 @@ Application Media :
 	MediaViews.cpp
 	MediaWindow.cpp
 	MidiSettingsView.cpp
-	: media midi be libr5ui.so libr5icons.so localestub [ TargetLibsupc++ ]
+	: media midi be libr5ui.so libr5icons.so libr5media.so localestub [ TargetLibsupc++ ]
 	: media.rdef
 	;
 

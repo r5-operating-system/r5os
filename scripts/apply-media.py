@@ -95,6 +95,9 @@ FILES = (
     "src/preferences/media/MediaWindow.cpp",
     "src/preferences/media/MediaWindow.h",
     "src/preferences/media/Jamfile",
+    # R5: MediaPlayer's peak meter, for the Sound page of Settings (#5679)
+    "src/preferences/media/PeakView.cpp",
+    "src/preferences/media/PeakView.h",
     "src/kits/interface/MenuField.cpp",
     "src/kits/device/USBEndpoint.cpp",
     "headers/os/device/USBKit.h",

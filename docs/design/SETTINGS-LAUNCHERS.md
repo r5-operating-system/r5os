@@ -383,20 +383,25 @@ page in place of its main window (`r5_settings_open_page("filetypes")`;
 `--page filetypes --tab apps`), and quits when no window of its own is
 open. It is in `R5_SETTINGS_LAUNCHERS`.
 
-### Sounds: not yet
+### Sounds → `sound`
 
-| Program | Signature | Page id |
-|---|---|---|
-| Sounds | `application/x-vnd.Haiku-Sounds` | `sound` |
+Done (18 Dec 2026, #5679): the Sound page has Sounds' event list with the
+sound menu, Play and "Other…" on its Sound effects tab, next to Output,
+Input and App volume. Sounds (`SoundsLauncher.cpp`, signature
+`application/x-vnd.Haiku-Sounds`) opens `sound` with `--tab effects`
+and is in `R5_SETTINGS_LAUNCHERS`. Its window sources are not built; the
+page builds its `SoundFilePanel.cpp` and a copy of its event list
+(`distro/settings/SoundEventList.cpp`). `LegacyPages.cpp` is gone: Sounds
+was its last row.
 
-This page is `LegacyPages.cpp`: a line of text and an "Open" button that
-starts the program. It has none of the program's settings. A launcher here
-would loop (program opens Settings, Settings opens the program). It needs a
-real page first. Media (`application/x-vnd.Haiku-Media`) has no page.
+Media (`application/x-vnd.Haiku-Media`) is not a launcher. It stays a full
+program for what the page does not have, and moved from Preferences to
+Applications (`/boot/system/apps`, Deskbar > Applications). The page's
+"Media…" button and the Deskbar speaker's "Media…" start it by signature.
 
 ## Programs without any page
 
-E-mail, Media, Repositories: no Settings page, so they
-stay as they are. Out of scope for this step. Tracker preferences has had
+E-mail, Media (an application since #5679), Repositories: no Settings page,
+so they stay as they are. Out of scope for this step. Tracker preferences has had
 the page `tracker` since 13 Dec 2026 and FileTypes the page `filetypes`
 since #5677; both are launchers in `R5_SETTINGS_LAUNCHERS`.

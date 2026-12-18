@@ -44,7 +44,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_printers` | Printers (docs/PRINTERS.md) | `PrintersModule.cpp`, `PrintersPage.cpp`, `PrintersWindows.cpp` |
 | `settings_shortcuts` | Keyboard shortcuts | `ShortcutsModule.cpp` (with Haiku's `ShortcutsSpec.cpp`, `MetaKeyStateMap.cpp`) |
 | `settings_softwareupdate` | Software update (under About R5, 13 Dec 2026; links libr5update) | `SoftwareUpdateModule.cpp` |
-| `settings_sound` | Sound (opens Sounds) | `LegacySound.cpp`, `LegacyPages.cpp` |
+| `settings_sound` | Sound (links libr5media, media, game) | `SoundModule.cpp`, `SoundEventList.cpp` (with Sounds' `SoundFilePanel.cpp` and MediaPlayer's `PeakView.cpp`) |
 | `settings_theme` | Theme | `ThemeModule.cpp`, `ColorsView.cpp` |
 | `settings_touchpad` | Touchpad (only when a touchpad is present) | `TouchpadModule.cpp`, `PointingDevices.cpp` |
 | `settings_tracker` | Tracker (links libtracker for Disk mount and Network shares) | `TrackerModule.cpp` |

@@ -1,3 +1,7 @@
+R5 2026.1-alpha1 Build 10114 - A Sound page
+
+Sound in Settings is now a real page. Choose your speakers and microphone, set the volume per app, and pick sounds for system events. Right-click the speaker in the Deskbar to switch between speakers and headphones.
+
 R5 2026.1-alpha1 Build 10113 - File types in Settings
 
 File types now has a page in Settings, under System. Search for a kind of file, pick the app that opens it, and change its icon or extensions. A second tab lists your apps and the files they open.

@@ -2,9 +2,155 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_sound\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
-msgstr "Ouvre le programme existant dans sa propre fenêtre."
+msgctxt "SoundFilePanel"
+msgid "Select"
+msgstr "Choisir"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "sound audio volume mute speaker headphones output input microphone mixer surround beep media sounds events effects apps"
+msgstr "son audio volume muet haut-parleur casque sortie entrée microphone mixeur surround bip média sons événements effets apps"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Key down"
+msgstr "Touche enfoncée"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Battery charged"
+msgstr "Batterie chargée"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "On"
+msgstr "Activé"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Notification error"
+msgstr "Notification : erreur"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Error alert"
+msgstr "Alerte d'erreur"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Speak to test your microphone."
+msgstr "Parlez pour tester votre micro."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Volume"
+msgstr "Volume"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window restored"
+msgstr "Fenêtre restaurée"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Takes effect after the sound system restarts."
+msgstr "Prend effet après le redémarrage du système audio."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Battery low"
+msgstr "Batterie faible"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Choose an event to give it a sound."
+msgstr "Choisissez un événement pour lui donner un son."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Mouse up"
+msgstr "Bouton de souris relâché"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Output"
+msgstr "Sortie"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "The meter could not listen to this input."
+msgstr "L'indicateur ne peut pas écouter cette entrée."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Information alert"
+msgstr "Alerte d'information"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window activated"
+msgstr "Fenêtre activée"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window minimized"
+msgstr "Fenêtre réduite"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window open"
+msgstr "Fenêtre ouverte"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "This input has no level control."
+msgstr "Cette entrée n'a pas de réglage de niveau."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "High"
+msgstr "Fort"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "There is no input to listen to."
+msgstr "Il n'y a aucune entrée à écouter."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Restarting the sound system…"
+msgstr "Redémarrage du système audio…"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "None"
+msgstr "Aucun"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Headphone surround"
+msgstr "Surround pour casque"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Input"
+msgstr "Entrée"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Notification information"
+msgstr "Notification : information"
+
+#, fuzzy
+msgctxt "MediaPlayer-PeakView"
+msgid "Lock Peaks"
+msgstr "Figer les crêtes"
+
+#, fuzzy
+msgctxt "SoundFilePanel"
+msgid "Select a sound file"
+msgstr "Choisir un fichier son"
 
 #, fuzzy
 msgctxt "Settings: Sound"
@@ -13,26 +159,186 @@ msgstr "Son"
 
 #, fuzzy
 msgctxt "Settings: Sound"
-msgid "Event sounds and the output device."
-msgstr "Sons d'événements et périphérique de sortie."
+msgid "Notification important"
+msgstr "Notification : important"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
+msgctxt "Settings: Sound"
+msgid "Apps show up here while they play sound."
+msgstr "Les apps apparaissent ici pendant qu'elles jouent du son."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "New E-mail"
+msgstr "Nouvel e-mail"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Could not save headphone surround:\n%error%"
+msgstr "Impossible d'enregistrer le surround pour casque :\n%error%"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Mute"
+msgstr "Muet"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Another program is using this input. The meter starts when it is free."
+msgstr "Un autre programme utilise cette entrée. L'indicateur démarre dès qu'elle est libre."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "App volume"
+msgstr "Volume par app"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Mouse down"
+msgstr "Bouton de souris enfoncé"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Low"
+msgstr "Faible"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Startup"
+msgstr "Démarrage"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Show volume in the Deskbar"
+msgstr "Afficher le volume dans la Deskbar"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Restart now"
+msgstr "Redémarrer maintenant"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Off"
+msgstr "Désactivé"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Headphone surround applies to everyone on this computer: open the lock first."
+msgstr "Le surround pour casque s'applique à tous sur cet ordinateur : ouvrez d'abord le cadenas."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Input level"
+msgstr "Niveau d'entrée"
+
+#, fuzzy
+msgctxt "Settings: Sound"
 msgid "OK"
 msgstr "OK"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
-msgstr "Impossible d'ouvrir %name%."
+msgctxt "Settings: Sound"
+msgid "Key repeat"
+msgstr "Répétition de touche"
 
-#. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
 msgctxt "Settings: Sound"
-msgid "audio volume media"
-msgstr "audio volume media son média"
+msgid "Input volume"
+msgstr "Volume d'entrée"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Open"
-msgstr "Ouvrir"
+msgctxt "Settings: Sound"
+msgid "Play"
+msgstr "Lire"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Could not use \"%device%\":\n%error%"
+msgstr "Impossible d'utiliser \"%device%\" :\n%error%"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Sound for %event%:"
+msgstr "Son pour %event% :"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window close"
+msgstr "Fenêtre fermée"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Record sound from:"
+msgstr "Enregistrer le son depuis :"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Test"
+msgstr "Tester"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Battery critical"
+msgstr "Batterie critique"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Media…"
+msgstr "Média…"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Event"
+msgstr "Événement"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Play sound through:"
+msgstr "Lire le son via :"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Key up"
+msgstr "Touche relâchée"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window zoomed"
+msgstr "Fenêtre agrandie"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Important alert"
+msgstr "Alerte importante"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Notification progress"
+msgstr "Notification : progression"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Beep"
+msgstr "Bip"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Channels, latency, MIDI, video and each sound card's controls are in Media."
+msgstr "Les canaux, la latence, le MIDI, la vidéo et les réglages de chaque carte son se trouvent dans Média."
+
+#. Fixed text (#5679): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Choose where sound plays and records"
+msgstr "Choisissez où le son est lu et enregistré"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Other…"
+msgstr "Autre…"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Sound effects"
+msgstr "Effets sonores"

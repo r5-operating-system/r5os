@@ -39,6 +39,12 @@
 #include "MediaIcons.h"
 #include "MidiSettingsView.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Media.h>
+// SPDX-SnippetEnd
+
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "Media Window"
 
@@ -644,13 +650,40 @@ MediaWindow::_WatchFlavors()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The audio devices come from libr5media, the list the Sound page and the
+// Deskbar speaker show (issue #5679): raw and encoded, each device once.
+static void
+add_audio_nodes(uint64 kind, BObjectList<dormant_node_info, true>& into)
+{
+	BMessage devices;
+	if (r5_media_get_audio_devices(kind, &devices) != B_OK)
+		return;
+	const void* data;
+	ssize_t size;
+	for (int32 i = 0; devices.FindData("device", B_RAW_TYPE, i, &data, &size)
+			== B_OK; i++) {
+		if (size != sizeof(dormant_node_info))
+			continue;
+		dormant_node_info* info = new dormant_node_info(
+			*(const dormant_node_info*)data);
+		into.AddItem(info);
+	}
+}
+// SPDX-SnippetEnd
+
+
 void
 MediaWindow::_FindNodes()
 {
-	_FindNodes(B_MEDIA_RAW_AUDIO, B_PHYSICAL_OUTPUT, fAudioOutputs);
-	_FindNodes(B_MEDIA_RAW_AUDIO, B_PHYSICAL_INPUT, fAudioInputs);
-	_FindNodes(B_MEDIA_ENCODED_AUDIO, B_PHYSICAL_OUTPUT, fAudioOutputs);
-	_FindNodes(B_MEDIA_ENCODED_AUDIO, B_PHYSICAL_INPUT, fAudioInputs);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	add_audio_nodes(B_PHYSICAL_OUTPUT, fAudioOutputs);
+	add_audio_nodes(B_PHYSICAL_INPUT, fAudioInputs);
+	// SPDX-SnippetEnd
 	_FindNodes(B_MEDIA_RAW_VIDEO, B_PHYSICAL_OUTPUT, fVideoOutputs);
 	_FindNodes(B_MEDIA_RAW_VIDEO, B_PHYSICAL_INPUT, fVideoInputs);
 	_FindNodes(B_MEDIA_ENCODED_VIDEO, B_PHYSICAL_OUTPUT, fVideoOutputs);
@@ -764,7 +797,12 @@ MediaWindow::_RestartMediaServices(void* data)
 {
 	MediaWindow* window = (MediaWindow*)data;
 
-	shutdown_media_server();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The same call as the Sound page's "Restart now" (libr5media).
+	r5_media_restart_services();
+	// SPDX-SnippetEnd
 
 	if (window->fRestartAlert != NULL
 			&& window->fRestartAlert->Lock()) {
