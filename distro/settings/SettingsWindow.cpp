@@ -2075,6 +2075,10 @@ write_settings_index(SettingsManager* manager)
 	index.AddInt64("newest", newest_settings_addon());
 	index.AddFloat("icon side", r5_settings_page_icon_side());
 
+	// The category names from Settings' own catalog by its name, as
+	// settings-index, a program of its own, has no catalog of this file.
+	BCatalog settingsCatalog("x-vnd.R5OS-Settings");
+
 	// The order and the words of the list (_BuildList()): the categories
 	// with their pages, then About R5 and its pages.
 	for (uint32 c = 0; c < sizeof(kCategories) / sizeof(kCategories[0]); c++) {
@@ -2087,7 +2091,10 @@ write_settings_index(SettingsManager* manager)
 			keywords << " "
 				<< (modules[i]->Keywords() != NULL
 					? modules[i]->Keywords() : "")
-				<< " " << B_TRANSLATE_NOCOLLECT(kCategories[c].name)
+				<< " " << (settingsCatalog.InitCheck() == B_OK
+					? settingsCatalog.GetString(kCategories[c].name,
+						B_TRANSLATION_CONTEXT)
+					: kCategories[c].name)
 				<< " " << kCategories[c].name
 				<< " " << modules[i]->Identifier();
 			add_index_page(index, modules[i], keywords);

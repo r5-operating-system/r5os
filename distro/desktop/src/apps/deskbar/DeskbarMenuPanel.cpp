@@ -142,7 +142,7 @@ CanSwitchUser()
 void
 PrepareMenuPanel()
 {
-	// Asking for no page starts "Settings --index" when the index is
+	// Asking for no page starts settings-index when the index is
 	// missing, in another language or older than the add-ons, so the first
 	// search already finds Settings pages (lead's QEMU run 4).
 	BMessage pages;

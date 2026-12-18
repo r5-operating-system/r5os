@@ -34,19 +34,13 @@ private:
 			SettingsWindow*		fWindow;
 			BString				fPendingPage;
 			BStringList			fPendingArguments;
-			// "Settings --index": write the page index and quit, without a
-			// window (issue #5695)
-			bool				fIndexOnly;
-			bool				fLoaded;
 };
 
 
 SettingsApp::SettingsApp()
 	:
 	BApplication("application/x-vnd.R5OS-Settings"),
-	fWindow(NULL),
-	fIndexOnly(false),
-	fLoaded(false)
+	fWindow(NULL)
 {
 	// Every page is an add-on in add-ons/Settings (ModuleAPI.md);
 	// ReadyToRun() loads them.
@@ -64,18 +58,6 @@ SettingsApp::~SettingsApp()
 void
 SettingsApp::ArgvReceived(int32 argc, char** argv)
 {
-	// "--index" writes the index of the pages (issue #5695). Before the
-	// start it is the only thing this team does; a running Settings writes
-	// it from the add-ons it has.
-	for (int32 i = 1; i < argc; i++) {
-		if (strcmp(argv[i], "--index") != 0)
-			continue;
-		if (fLoaded)
-			write_settings_index(&fManager);
-		else if (fWindow == NULL && argc == 2)
-			fIndexOnly = true;
-	}
-
 	// What follows "--page <id>" is for that page (kMsgPageArguments).
 	for (int32 i = 1; i + 1 < argc; i++) {
 		if (strcmp(argv[i], "--page") != 0)
@@ -120,16 +102,8 @@ SettingsApp::MessageReceived(BMessage* message)
 void
 SettingsApp::ReadyToRun()
 {
-	if (fIndexOnly) {
-		fManager.LoadAddOns(NULL);
-		fLoaded = true;
-		write_settings_index(&fManager);
-		Quit();
-		return;
-	}
 	fWindow = new SettingsWindow(&fManager, &fStorage);
 	fManager.LoadAddOns(fWindow->Context());
-	fLoaded = true;
 	write_settings_index(&fManager);
 	fWindow->ModulesLoaded();
 	fWindow->Show();

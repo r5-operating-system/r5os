@@ -550,8 +550,15 @@ r5_settings_find_pages(const char* query, BMessage* results)
 	if (!fresh && !insideSettings
 		&& (sLastStart == 0 || system_time() - sLastStart > 60000000)) {
 		sLastStart = system_time();
-		const char* args[] = { "--index", NULL };
-		be_roster->Launch(kSettingsSignature, 1, args);
+		// settings-index, a background program, so writing the index does
+		// not put Settings in Recent (lead's QEMU run 5)
+		BPath helper;
+		entry_ref helperRef;
+		if (find_directory(B_SYSTEM_BIN_DIRECTORY, &helper) == B_OK
+			&& helper.Append("settings-index") == B_OK
+			&& get_ref_for_path(helper.Path(), &helperRef) == B_OK) {
+			be_roster->Launch(&helperRef);
+		}
 	}
 
 	// A name that starts with the query first, then a name that contains

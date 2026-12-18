@@ -22,7 +22,8 @@ class SettingsManager;
 	message "icon" (the page's icon, an archived BBitmap, or empty).
 	libr5ui's r5_settings_find_pages() reads it; Deskbar never
 	loads a Settings add-on. Written every time Settings has loaded its
-	add-ons, and by "Settings --index".
+	add-ons, and by settings-index (SettingsIndexApp.cpp), the background
+	program r5_settings_find_pages() starts.
 */
 status_t write_settings_index(SettingsManager* manager);
 

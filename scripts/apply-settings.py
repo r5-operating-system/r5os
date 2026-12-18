@@ -98,6 +98,8 @@ SOURCES = (
     "SettingsHost.cpp",
     "SettingsHost.h",
     "SettingsIndex.h",
+    "SettingsIndex.rdef",
+    "SettingsIndexApp.cpp",
     "SettingsManager.cpp",
     "SettingsManager.h",
     "SettingsMessages.h",

@@ -176,7 +176,8 @@ void r5_menu_field_set_frame_height(BMenuField* field, float height);
 // BBitmap of r5_settings_page_icon_side() pixels, or an empty message
 // when the page has none. When the index is missing, in another language
 // or font size, or older than the newest Settings add-on, the call starts
-// "Settings --index" in the background and answers from the old index
+// settings-index (a background program in /system/bin that loads the
+// Settings add-ons without a window) and answers from the old index
 // (or with no pages). Returns B_OK, or B_BAD_VALUE for a NULL results.
 status_t r5_settings_find_pages(const char* query, BMessage* results);
 
