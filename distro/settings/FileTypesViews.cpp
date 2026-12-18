@@ -76,10 +76,18 @@ TypeIconView::Draw(BRect updateRect)
 			text = B_TRANSLATE("no icon");
 			break;
 		case kApplicationIcon:
-			text = B_TRANSLATE("(from application)");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			text = B_TRANSLATE("(from the app)");
+// SPDX-SnippetEnd
 			break;
 		case kSupertypeIcon:
-			text = B_TRANSLATE("(from super type)");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			text = B_TRANSLATE("(from the group)");
+// SPDX-SnippetEnd
 			break;
 
 		default:
@@ -112,8 +120,12 @@ TypeIconView::GetPreferredSize(float* _width, float* _height)
 	const BRect bitmapRect = _inherited::BitmapRect();
 
 	if (_width) {
-		float a = StringWidth(B_TRANSLATE("(from application)"));
-		float b = StringWidth(B_TRANSLATE("(from super type)"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		float a = StringWidth(B_TRANSLATE("(from the app)"));
+		float b = StringWidth(B_TRANSLATE("(from the group)"));
+// SPDX-SnippetEnd
 		float width = max_c(a, b);
 		if (width < bitmapRect.Width())
 			width = bitmapRect.Width();

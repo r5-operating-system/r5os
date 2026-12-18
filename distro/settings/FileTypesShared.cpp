@@ -51,14 +51,20 @@ void
 error_alert(const char* message, status_t status, alert_type type)
 {
 	char warning[512];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// R5: the messages are whole sentences now, so the reason goes on a
+	// line of its own; the title is the page's name (owner, 18 Dec 2026).
 	if (status != B_OK) {
-		snprintf(warning, sizeof(warning), "%s:\n\t%s\n", message,
+		snprintf(warning, sizeof(warning), "%s\n\n%s", message,
 			strerror(status));
 	}
 
-	BAlert* alert = new BAlert(B_TRANSLATE("FileTypes request"),
+	BAlert* alert = new BAlert(B_TRANSLATE("File types"),
 		status == B_OK ? message : warning,
 		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, type);
+// SPDX-SnippetEnd
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 		alert->Go();
 }

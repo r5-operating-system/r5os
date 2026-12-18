@@ -366,7 +366,8 @@ texts, because the page reads the names of the keymaps and drawings from it.
 Done (18 Dec 2026, #5677): the File types page has FileTypes' type list
 with a search, the icon, name, description, extensions and preferred
 application of a type, and under More the recognition rule, the extra
-attributes, New type…, Delete type and Application types…. Not on the
+attributes, "New file type…", "Delete file type" and "Apps and their
+file types…" (FileTypes' Application types window). Not on the
 page: "Same as…", File > Open… (Tracker's "File type…" does that) and the
 Settings menu (the icons are always shown, the rule is under More).
 FileTypes stays a program, because Tracker opens its windows for one file

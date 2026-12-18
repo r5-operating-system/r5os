@@ -81,7 +81,6 @@
 #include "FileTypes.h"
 #include "FileTypesWindow.h"
 #include "NewFileTypeWindow.h"
-#include "OverrideAlert.h"
 #include "PreferredAppMenu.h"
 
 
@@ -500,7 +499,7 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	// Left: the search field over the list, the type string under it.
 	fSearch = new BAppearanceKit::BTextField("search");
 	fSearch->SetCompact(true);
-	fSearch->SetPlaceholder(B_TRANSLATE("Search"));
+	fSearch->SetPlaceholder(B_TRANSLATE("Search file types"));
 	fSearch->SetModificationMessage(new BMessage(kMsgTypeSearch));
 
 	fTypeList = new FileTypeListView("typeview", NULL, true, false);
@@ -552,14 +551,14 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	preferredMenu->AddItem(none);
 	fPreferredField = new BMenuField("preferred", NULL, preferredMenu);
 	fChooseButton = new BButton("choose",
-		B_TRANSLATE("Choose" B_UTF8_ELLIPSIS),
+		B_TRANSLATE("Other app" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgChoosePreferredApp));
 
 	// More, folded with Haiku's disclosure triangle, as on the Mouse page.
 	fMoreSwitch = new PaneSwitch("more switch");
 	fMoreSwitch->SetLabels(B_TRANSLATE(
-			"More: recognition rule, Tracker information, new or delete a "
-			"type"),
+			"More: recognition rule, Tracker columns, new or delete a "
+			"file type"),
 		B_TRANSLATE("More"));
 	fMoreSwitch->SetMessage(new BMessage(kMsgMoreSwitch));
 
@@ -568,7 +567,7 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 		"", new BMessage(kMsgRuleEntered));
 
 	fAttributeLabel = new BStringView("attributes label",
-		B_TRANSLATE("Shown in Tracker:"));
+		B_TRANSLATE("Columns in Tracker:"));
 	fAttributeList = new AttributeListView("attributes");
 	fAttributeList->SetSelectionMessage(new BMessage(kMsgAttributeSelected));
 	fAttributeList->SetInvocationMessage(new BMessage(kMsgAttributeInvoked));
@@ -586,11 +585,11 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 		B_TRANSLATE("Move down"), new BMessage(kMsgMoveDownAttribute));
 
 	fNewTypeButton = new BButton("new type",
-		B_TRANSLATE("New type" B_UTF8_ELLIPSIS), new BMessage(kMsgNewType));
+		B_TRANSLATE("New file type" B_UTF8_ELLIPSIS), new BMessage(kMsgNewType));
 	fDeleteTypeButton = new BButton("delete type",
-		B_TRANSLATE("Delete type"), new BMessage(kMsgDeleteType));
+		B_TRANSLATE("Delete file type"), new BMessage(kMsgDeleteType));
 	fApplicationTypesButton = new BButton("application types",
-		B_TRANSLATE("Application types" B_UTF8_ELLIPSIS),
+		B_TRANSLATE("Apps and their file types" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgApplicationTypes));
 
 	BButton* buttons[] = { fAddExtension, fRemoveExtension, fAddAttribute,
@@ -1146,7 +1145,7 @@ FileTypesView::_AdoptPreferredApplication(BMessage* message)
 
 	status_t status = fCurrentType.SetPreferredApp(preferred.String());
 	if (status != B_OK) {
-		error_alert(B_TRANSLATE("Could not set the app that opens this type"),
+		error_alert(B_TRANSLATE("Couldn't change the app for this file type."),
 			status);
 	}
 }
@@ -1159,31 +1158,39 @@ FileTypesView::_DeleteType()
 	if (fCurrentType.Type() == NULL)
 		return;
 
-	BAlert* alert;
+	// The name the list shows: the readable group name, or the type's
+	// description; the type string when there is none.
+	BString name;
+	FileTypeItem* item = dynamic_cast<FileTypeItem*>(
+		fTypeList->ItemAt(fTypeList->CurrentSelection()));
+	if (item != NULL)
+		name = item->Description();
+	if (name.Length() == 0)
+		name = fCurrentType.Type();
+
+	// One clear question, no Shift key (owner, 18 Dec 2026).
+	BString text;
+	alert_type type;
 	if (fCurrentType.IsSupertypeOnly()) {
-		alert = new BPrivate::OverrideAlert(B_TRANSLATE("File types"),
-			B_TRANSLATE("Deleting a group cannot be undone.\n"
-				"All file types in this group will be lost, and Revert does "
-				"not bring them back.\n\n"
-				"To delete the whole group, hold down the Shift key and "
-				"click \"Delete\"."),
-			B_TRANSLATE("Delete"), B_SHIFT_KEY, B_TRANSLATE("Cancel"),
-			0, NULL, 0, B_WIDTH_AS_USUAL, B_STOP_ALERT);
-		alert->SetShortcut(1, B_ESCAPE);
+		text = B_TRANSLATE("Delete the group \"%name%\" and all its file "
+			"types?\n\nThis can't be undone, not even with Revert.");
+		type = B_STOP_ALERT;
 	} else {
-		alert = new BAlert(B_TRANSLATE("File types"),
-			B_TRANSLATE("Delete this file type?\n\n"
-				"Revert brings it back while Settings is open."),
-			B_TRANSLATE("Delete"), B_TRANSLATE("Cancel"), NULL,
-			B_WIDTH_AS_USUAL, B_WARNING_ALERT);
-		alert->SetShortcut(1, B_ESCAPE);
+		text = B_TRANSLATE("Delete \"%name%\"?\n\nYou can undo this with "
+			"Revert until you close Settings.");
+		type = B_WARNING_ALERT;
 	}
+	text.ReplaceAll("%name%", name.String());
+	BAlert* alert = new BAlert(B_TRANSLATE("File types"), text.String(),
+		B_TRANSLATE("Delete"), B_TRANSLATE("Cancel"), NULL,
+		B_WIDTH_AS_USUAL, type);
+	alert->SetShortcut(1, B_ESCAPE);
 	if (alert->Go() != 0)
 		return;
 
 	status_t status = fCurrentType.Delete();
 	if (status != B_OK)
-		error_alert(B_TRANSLATE("Could not delete the file type"), status);
+		error_alert(B_TRANSLATE("Couldn't delete this file type."), status);
 }
 
 
@@ -1194,7 +1201,7 @@ FileTypesView::_OpenApplicationTypes()
 	const char* arguments[] = { "-apps", NULL };
 	status_t status = be_roster->Launch(kFileTypesSignature, 1, arguments);
 	if (status != B_OK && status != B_ALREADY_RUNNING) {
-		error_alert(B_TRANSLATE("Could not open Application types"),
+		error_alert(B_TRANSLATE("Couldn't open Apps and their file types."),
 			status);
 	}
 }
