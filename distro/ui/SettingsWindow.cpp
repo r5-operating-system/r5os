@@ -39,6 +39,8 @@
 #include <LayoutBuilder.h>
 #include <MessageRunner.h>
 #include <Roster.h>
+#include <Screen.h>
+#include <ScrollBar.h>
 #include <ScrollView.h>
 #include <String.h>
 
@@ -47,6 +49,7 @@
 #include <Sidebar.h>
 #include <SidebarItem.h>
 
+#include <algorithm>
 #include <math.h>
 #include <new>
 #include <vector>
@@ -88,6 +91,120 @@ struct BSettingsWindow::Data {
 	BMessageRunner*			lockRunner;
 	bool					unlocked;
 	float					lockHeight;
+	float					heightCap;
+};
+
+
+/*!	One page in the deck. Its minimum is the page's own, so the window is
+	never smaller than its tallest page and nothing is cut off; only when
+	that would make the window taller than the screen (heightCap) the page
+	gets a scrollbar instead, as the pages of Settings do (its
+	PageScroller). The page is laid out at its real height and moved.
+*/
+class PageArea : public BView {
+public:
+	PageArea(BView* content, float heightCap)
+		:
+		BView("page-area", B_FRAME_EVENTS),
+		fContent(content),
+		fBar(new BScrollBar(BRect(0, 0, 14, 14), "page-bar", NULL, 0, 0,
+			B_VERTICAL)),
+		fHeightCap(heightCap),
+		fScrolling(false)
+	{
+		SetFlags(Flags() | B_SUPPORTS_LAYOUT);
+		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		AddChild(fContent);
+		AddChild(fBar);
+		fBar->SetTarget(this);
+		fBar->Hide();
+	}
+
+	virtual BSize MinSize()
+	{
+		BSize size = fContent->MinSize();
+		if (size.height > fHeightCap) {
+			size.height = fHeightCap;
+			size.width += fBar->PreferredSize().width + 1;
+		}
+		return size;
+	}
+
+	virtual BSize MaxSize()
+	{
+		return BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED);
+	}
+
+	virtual BSize PreferredSize()
+	{
+		BSize size = fContent->PreferredSize();
+		BSize min = MinSize();
+		return BSize(std::max(size.width, min.width),
+			std::max(min.height, std::min(size.height, fHeightCap)));
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		// The mouse wheel over a page moves the page, as in Settings.
+		if (message->what == B_MOUSE_WHEEL_CHANGED && !fBar->IsHidden()) {
+			float delta = 0;
+			if (message->FindFloat("be:wheel_delta_y", &delta) == B_OK)
+				ScrollWithMouseWheelDelta(fBar, delta);
+			return;
+		}
+		BView::MessageReceived(message);
+	}
+
+	virtual void DoLayout()
+	{
+		if (fScrolling)
+			return;
+		fScrolling = true;
+		float width = Bounds().Width();
+		float height = Bounds().Height();
+		float need = fContent->MinSize().height;
+		bool overflow = need > height + 1;
+		float barWidth = fBar->PreferredSize().width;
+		float contentWidth = overflow ? std::max(0.0f, width - barWidth - 1)
+			: width;
+		float contentHeight = overflow ? need : height;
+		float maxValue = overflow ? contentHeight - height : 0;
+		float value = std::min(std::max(fBar->Value(), 0.0f), maxValue);
+
+		fContent->MoveTo(0, -value);
+		fContent->ResizeTo(contentWidth, contentHeight);
+		fContent->InvalidateLayout(true);
+		fContent->Layout(true);
+		if (overflow) {
+			if (fBar->IsHidden())
+				fBar->Show();
+			fBar->MoveTo(width - barWidth, 0);
+			fBar->ResizeTo(barWidth, height);
+			fBar->SetRange(0, maxValue);
+			fBar->SetSteps(20, height);
+			fBar->SetProportion(height / contentHeight);
+			fBar->SetValue(value);
+		} else {
+			fBar->SetRange(0, 0);
+			if (!fBar->IsHidden())
+				fBar->Hide();
+		}
+		fScrolling = false;
+	}
+
+	virtual void ScrollTo(BPoint where)
+	{
+		// The bar scrolls this view; the page moves instead, so the bar
+		// itself stays put.
+		if (!fScrolling)
+			fContent->MoveTo(0, -where.y);
+	}
+
+private:
+	BView*			fContent;
+	BScrollBar*		fBar;
+	float			fHeightCap;
+	bool			fScrolling;
 };
 
 
@@ -126,7 +243,8 @@ BSettingsWindow::BSettingsWindow(const char* title, const char* eyebrow)
 	BView* deck = new BView("deck", 0);
 	fData->cards = new BCardLayout();
 	deck->SetLayout(fData->cards);
-	deck->SetExplicitMinSize(BSize(u * 520, u * 300));
+	// The width has a floor; the height is the tallest page's (PageArea).
+	deck->SetExplicitMinSize(BSize(u * 520, B_SIZE_UNSET));
 
 	fData->revert = new BButton("revert", B_TRANSLATE("Revert"),
 		new BMessage(kMsgRevert));
@@ -162,6 +280,14 @@ BSettingsWindow::BSettingsWindow(const char* title, const char* eyebrow)
 				.End()
 			.End();
 
+	// A page may make the window as tall as the screen less the list's
+	// insets, the heading, the bottom row and the window border; a taller
+	// page scrolls.
+	float chrome = u * 12 * 4 + fData->header->PreferredSize().Height()
+		+ fData->lockHeight + u * 40;
+	fData->heightCap = std::max(u * 300,
+		BScreen(this).Frame().Height() - chrome);
+
 	ResizeTo(floorf(u * 900), floorf(u * 580));
 	CenterOnScreen();
 }
@@ -196,7 +322,7 @@ BSettingsWindow::AddPage(const char* id, const char* label,
 	BBitmap* icon = PageIcon(id, floorf(unit() * 24));
 	fData->list->AddItem(new BSidebarItem(label, id, icon));
 	delete icon;
-	fData->cards->AddView(page);
+	fData->cards->AddView(new PageArea(page, fData->heightCap));
 	if (fData->current < 0)
 		_ShowPage(0);
 	return B_OK;

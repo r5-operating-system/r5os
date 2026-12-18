@@ -13,6 +13,8 @@
 #include <Font.h>
 #include <GroupView.h>
 
+#include <math.h>
+
 
 class MediaPage : public BGroupView {
 public:
@@ -24,10 +26,12 @@ public:
 									// The page area is as small as the
 									// smallest maximum of its pages
 									// (BCardLayout), so no page limits it.
-									// 672 wide gives the window its 910
-									// (12 + 200 + 14 + 672 + 12).
+									// The width gives the window its 910,
+									// as Settings: the list is 200, the
+									// insets and the gap 38 units.
 									float unit = be_plain_font->Size() / 13;
-									SetExplicitMinSize(BSize(unit * 672,
+									SetExplicitMinSize(BSize(
+										910 - 200 - ceilf(unit * 38),
 										B_SIZE_UNSET));
 									SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 										B_SIZE_UNLIMITED));

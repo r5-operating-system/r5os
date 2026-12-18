@@ -9,11 +9,9 @@
 #include <AdminLock.h>
 #include <Application.h>
 #include <Catalog.h>
-#include <Font.h>
 #include <LayoutBuilder.h>
 #include <MediaRoster.h>
 
-#include <math.h>
 #include <string.h>
 
 #include "AudioDevicesView.h"
@@ -70,10 +68,10 @@ MediaAppWindow::MediaAppWindow()
 		B_TRANSLATE("When audio drops out or stops"),
 		new DiagnosticsView());
 
-	// The window of the mockup: as Settings, 1030 by 610 at the plain font
-	// of 13 (docs/design/mockup-media-app.html).
-	float unit = be_plain_font->Size() / 13.0f;
-	ResizeTo(floorf(unit * 1030), floorf(unit * 610));
+	// The window of the mockup and of Settings: 1030 by 610 pixels at any
+	// font size, as Settings (docs/design/mockup-media-app.html). A page
+	// that needs more height makes the window taller (BSettingsWindow).
+	ResizeTo(1030, 610);
 	CenterOnScreen();
 
 	// The bottom row is the lock, Revert and Defaults, as in Settings. The
