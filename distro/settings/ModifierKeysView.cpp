@@ -83,7 +83,6 @@ ModifierKeysView::ModifierKeysView()
 {
 	fCurrentMap = (key_map*)calloc(1, sizeof(key_map));
 	fSavedMap = (key_map*)calloc(1, sizeof(key_map));
-// SPDX-SnippetEnd
 
 	BStringView* keyRole = new BStringView("key role",
 		B_TRANSLATE_COMMENT("Role", "As in the role of a modifier key"));
@@ -106,9 +105,6 @@ ModifierKeysView::ModifierKeysView()
 	_CreateMenuField(&fCommandMenu, (BMenuField**)&fCommandField, MENU_ITEM_COMMAND,
 		B_TRANSLATE_COMMENT("Command:", "Command key role name"));
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	// Haiku's grid without the window's insets and its three buttons.
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
@@ -142,11 +138,11 @@ ModifierKeysView::ModifierKeysView()
 
 			.End()
 		.AddGlue();
-	// SPDX-SnippetEnd
 
 	// mark menu items and update status icons
 	_UpdateStatus();
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

@@ -14,10 +14,14 @@
 // OK, Cancel or Revert button: a choice without duplicate keys is sent to
 // the target at once, as kMsgUpdateModifierKeys (KeymapApplication.h), the
 // message Haiku's window sent Keymap's window on OK.
+// SPDX-SnippetEnd
 #ifndef MODIFIER_KEYS_VIEW_H
 #define MODIFIER_KEYS_VIEW_H
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <GroupView.h>
 #include <InterfaceDefs.h>
 #include <Messenger.h>
@@ -45,7 +49,6 @@ public:
 			void					SetMap(const key_map& map);
 			void					SetTarget(BMessenger target)
 										{ fTarget = target; }
-// SPDX-SnippetEnd
 
 private:
 			void					_CreateMenuField(BPopUpMenu** _menu, BMenuField** _field,
@@ -59,11 +62,7 @@ private:
 			void					_ValidateDuplicateKey(StatusMenuField*, uint32);
 			uint32					_DuplicateKeys();
 			void					_UpdateStatus();
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			void					_Apply();
-			// SPDX-SnippetEnd
 
 			BPopUpMenu*				fCapsMenu;
 			BPopUpMenu*				fShiftMenu;
@@ -80,12 +79,9 @@ private:
 			key_map*				fCurrentMap;
 			key_map*				fSavedMap;
 
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			BMessenger				fTarget;
-			// SPDX-SnippetEnd
 };
+// SPDX-SnippetEnd
 
 
 #endif	// MODIFIER_KEYS_VIEW_H
