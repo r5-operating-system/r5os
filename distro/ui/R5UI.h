@@ -166,4 +166,13 @@ void r5_fill_ellipse(BView* view, BPoint center, float xRadius,
 // stays the caller's.
 void r5_menu_field_set_frame_height(BMenuField* field, float height);
 
+// Added 18 Dec 2026 (issue #5695). Find Settings pages whose name,
+// description or keywords contain `query` (case-insensitive; NULL or ""
+// returns every page). `results` gets one "id", "name" and "description"
+// string per page, in list order. When the index is missing, in another
+// language, or older than the newest Settings add-on, the call starts
+// "Settings --index" in the background and answers from the old index
+// (or with no pages). Returns B_OK, or B_BAD_VALUE for a NULL results.
+status_t r5_settings_find_pages(const char* query, BMessage* results);
+
 #endif

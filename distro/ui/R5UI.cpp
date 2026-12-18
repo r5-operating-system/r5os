@@ -28,12 +28,19 @@
 
 #include <Application.h>
 #include <Bitmap.h>
+#include <Directory.h>
+#include <Entry.h>
+#include <File.h>
+#include <FindDirectory.h>
 #include <Font.h>
 #include <InterfaceDefs.h>
+#include <LocaleRoster.h>
 #include <MenuBar.h>
 #include <MenuField.h>
 #include <Message.h>
 #include <MimeType.h>
+#include <OS.h>
+#include <Path.h>
 #include <R5Admin.h>
 #include <Roster.h>
 #include <String.h>
@@ -48,6 +55,7 @@
 #include <pthread.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 
 static const float kScreenRatio = 4.0f / 3.0f;
@@ -446,4 +454,113 @@ r5_menu_field_set_frame_height(BMenuField* field, float height)
 	// MinSize() cached until its layout is invalidated
 	// (BMenu::LayoutInvalidated()).
 	bar->InvalidateLayout();
+}
+
+
+// #pragma mark - Settings pages (issue #5695)
+
+
+/*!	The newest modification time, in seconds, of the add-ons/Settings
+	folders and the files in them: the same folders and the same rule as
+	newest_settings_addon() in Settings (distro/settings/SettingsWindow.cpp),
+	which writes the time into the index. A change of either is a change of
+	the index format.
+*/
+static int64
+newest_settings_addon()
+{
+	static const directory_which kWhich[] = {
+		B_SYSTEM_NONPACKAGED_ADDONS_DIRECTORY,
+		B_USER_NONPACKAGED_ADDONS_DIRECTORY,
+		B_SYSTEM_ADDONS_DIRECTORY,
+		B_USER_ADDONS_DIRECTORY
+	};
+	int64 newest = 0;
+	for (uint32 i = 0; i < sizeof(kWhich) / sizeof(kWhich[0]); i++) {
+		BPath path;
+		if (find_directory(kWhich[i], &path) != B_OK
+			|| path.Append("Settings") != B_OK) {
+			continue;
+		}
+		struct stat st;
+		if (stat(path.Path(), &st) != 0)
+			continue;
+		newest = std::max(newest, (int64)st.st_mtime);
+		BDirectory directory(path.Path());
+		BEntry entry;
+		while (directory.GetNextEntry(&entry) == B_OK) {
+			if (entry.GetStat(&st) == B_OK)
+				newest = std::max(newest, (int64)st.st_mtime);
+		}
+	}
+	return newest;
+}
+
+
+//!	The first preferred language, as Settings writes it into the index.
+static BString
+settings_index_language()
+{
+	BMessage languages;
+	BString language;
+	if (BLocaleRoster::Default() != NULL
+		&& BLocaleRoster::Default()->GetPreferredLanguages(&languages)
+			== B_OK) {
+		languages.FindString("language", 0, &language);
+	}
+	return language;
+}
+
+
+status_t
+r5_settings_find_pages(const char* query, BMessage* results)
+{
+	if (results == NULL)
+		return B_BAD_VALUE;
+	results->MakeEmpty();
+
+	// ~/config/cache/r5-settings/pages, written by Settings
+	BMessage index;
+	bool fresh = false;
+	BPath path;
+	if (find_directory(B_USER_CACHE_DIRECTORY, &path) == B_OK
+		&& path.Append("r5-settings/pages") == B_OK) {
+		BFile file(path.Path(), B_READ_ONLY);
+		if (file.InitCheck() == B_OK && index.Unflatten(&file) == B_OK) {
+			fresh = index.GetString("language", "")
+					== settings_index_language()
+				&& index.GetInt64("newest", -1) == newest_settings_addon();
+		}
+	}
+
+	// A stale index is written again in the background, at most once a
+	// minute per program, so a Settings that cannot write it is not
+	// started on every key.
+	static bigtime_t sLastStart = 0;
+	app_info info;
+	bool insideSettings = be_app != NULL && be_app->GetAppInfo(&info) == B_OK
+		&& strcasecmp(info.signature, kSettingsSignature) == 0;
+	if (!fresh && !insideSettings
+		&& (sLastStart == 0 || system_time() - sLastStart > 60000000)) {
+		sLastStart = system_time();
+		const char* args[] = { "--index", NULL };
+		be_roster->Launch(kSettingsSignature, 1, args);
+	}
+
+	bool all = query == NULL || query[0] == '\0';
+	const char* id;
+	for (int32 i = 0; index.FindString("id", i, &id) == B_OK; i++) {
+		BString name = index.GetString("name", i, "");
+		BString description = index.GetString("description", i, "");
+		BString keywords = index.GetString("keywords", i, "");
+		if (!all && name.IFindFirst(query) < 0
+			&& description.IFindFirst(query) < 0
+			&& keywords.IFindFirst(query) < 0) {
+			continue;
+		}
+		results->AddString("id", id);
+		results->AddString("name", name);
+		results->AddString("description", description);
+	}
+	return B_OK;
 }

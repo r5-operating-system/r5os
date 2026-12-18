@@ -63,6 +63,24 @@ Added 25 Nov 2026 (issue #4615), at the end of `<R5UI.h>`:
 
 Use it instead of building `--page` arguments. The preference programs that hand over to Settings (`docs/design/SETTINGS-LAUNCHERS.md`) call it and quit.
 
+## Find Settings pages
+
+Added 18 Dec 2026 (issue #5695, `docs/design/DESKBAR-MENU.md`, decision D2), at the end of `<R5UI.h>`:
+
+| Call | What it does |
+|---|---|
+| `status_t r5_settings_find_pages(const char* query, BMessage* results)` | Finds Settings pages whose name, description or keywords contain `query`, case-insensitive; NULL or "" returns every page. `results` is emptied first and gets one `"id"`, `"name"` and `"description"` string per page, in the order of the Settings list (the categories with their pages, then About R5 and its pages). The keywords are the words the search of the Settings window compares (the page's description and keywords, its category, its id). Returns `B_OK`, or `B_BAD_VALUE` for a NULL `results` |
+
+The call never loads a Settings add-on. It reads the index Settings writes every time it has loaded its add-ons: `~/config/cache/r5-settings/pages`, a flattened `BMessage` with the string `"language"` (the first preferred language), the int64 `"newest"` (the newest modification time, in seconds, of the `add-ons/Settings` folders and their files) and, per page, the strings `"id"`, `"name"`, `"description"` and `"keywords"`. When the file is missing, in another language, or `"newest"` is not the time of the add-ons now, the call starts `Settings --index` in the background (at most once a minute per program) and answers from the old index, or with no pages. `Settings --index` loads the add-ons without a window, writes the file and quits; a running Settings writes it from the add-ons it has. The time rule is in two places, `newest_settings_addon()` in `distro/ui/R5UI.cpp` and in `distro/settings/SettingsWindow.cpp`; a change of one is a change of both.
+
+```cpp
+BMessage pages;
+r5_settings_find_pages("display", &pages);
+const char* id;
+for (int32 i = 0; pages.FindString("id", i, &id) == B_OK; i++)
+	printf("%s: %s\n", id, pages.GetString("name", i, ""));
+```
+
 ## Sharp 1:1 bitmap drawing
 
 Added 30 Nov 2026 (issue #4720), at the end of `<R5UI.h>`:
