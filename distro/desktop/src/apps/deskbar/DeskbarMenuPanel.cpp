@@ -1605,8 +1605,10 @@ TMenuPanelView::_PinMenu(PanelItem* item, BPoint where)
 		else if (chosen->Message()->what == kMsgUnpin)
 			_Unpin(item);
 		else {
-			// a volume, Mount all or Settings… of the Mount menu
-			chosen->Invoke();
+			// a volume, Mount all or Settings… of the Mount menu: Go()
+			// did not deliver it; BMenuItem::Invoke() is protected, so it
+			// is called through the public BInvoker interface
+			static_cast<BInvoker*>(chosen)->Invoke();
 			close = true;
 		}
 	}
