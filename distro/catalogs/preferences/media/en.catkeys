@@ -1,0 +1,124 @@
+1	english	x-vnd.Haiku-Media	2934594993
+This hardware has no controls.	Audio devices		This hardware has no controls.
+Headphone Surround:	Audio devices		Headphone Surround:
+One channel strip per source, with level meters	Media window		One channel strip per source, with level meters
+Output latency: %.1f ms	Diagnostics		Output latency: %.1f ms
+There are no SoundFonts installed.	Midi View		There are no SoundFonts installed.
+I/O	Audio devices		I/O
+Input	Audio devices		Input
+4k Hz	Channel EQ		4k Hz
+Could not save headphone surround.	Audio devices		Could not save headphone surround.
+Name:	Channel EQ		Name:
+In / Out	Audio devices		In / Out
+Could not save the engine buffer.	Audio devices		Could not save the engine buffer.
+Test Tone	Diagnostics		Test Tone
+Custom	Channel EQ		Custom
+Lock output format	Mixer		Lock output format
+Media	System name		Media
+16k Hz	Channel EQ		16k Hz
+Flat is built in. Choose another name.	Channel EQ		Flat is built in. Choose another name.
+On	Channel EQ		On
+8k Hz	Channel EQ		8k Hz
+Restarting stops all sound for a few seconds. Programs that play may need to start playing again.	Diagnostics		Restarting stops all sound for a few seconds. Programs that play may need to start playing again.
+Stereo (2.0)	Audio devices		Stereo (2.0)
+On	Audio devices		On
+Low Latency (256 samples)	Audio devices		Low Latency (256 samples)
+Stereo	Audio devices		Stereo
+No audio or video devices were found.	Audio devices		No audio or video devices were found.
+Inputs, outputs and how each device runs	Media window		Inputs, outputs and how each device runs
+Could not change the sample rate:\n%error%	Audio devices		Could not change the sample rate:\n%error%
+When audio drops out or stops	Media window		When audio drops out or stops
+Mono	Audio devices		Mono
+Main Out	Mixer		Main Out
+Video In	Audio devices		Video In
+Stereo Out	Mixer		Stereo Out
+Unlock to put back the engine buffer, headphone surround and USB layout.	Audio devices		Unlock to put back the engine buffer, headphone surround and USB layout.
+Video Out	Audio devices		Video Out
+The equalizer could not be started.	Channel EQ		The equalizer could not be started.
+Dropouts since start: %ld	Diagnostics		Dropouts since start: %ld
+Output: none	Channel EQ		Output: none
+Flat	Channel EQ		Flat
+USB Layout:	Audio devices		USB Layout:
+Delete Preset	Channel EQ		Delete Preset
+The mixer plays to no output.	Channel EQ		The mixer plays to no output.
+The latency is what the media server reports, not a measurement.	Diagnostics		The latency is what the media server reports, not a measurement.
+Preset:	Channel EQ		Preset:
+Device	Audio devices		Device
+Output and input	Audio devices		Output and input
+125 Hz	Channel EQ		125 Hz
+10-band graphic EQ on an output	Media window		10-band graphic EQ on an output
+Could not save the USB layout.	Audio devices		Could not save the USB layout.
+Saved. Restart the media server to apply (Diagnostics).	Audio devices		Saved. Restart the media server to apply (Diagnostics).
+The mixer could not be connected to the output again: %s. Restart the media server (Diagnostics).	Channel EQ		The mixer could not be connected to the output again: %s. Restart the media server (Diagnostics).
+Restarting…	Diagnostics		Restarting…
+7.1	Audio devices		7.1
+SoundFonts	Midi View		SoundFonts
+Diagnostics	Media window		Diagnostics
+500 Hz	Channel EQ		500 Hz
+Output latency: unknown	Diagnostics		Output latency: unknown
+Engine Buffer:	Audio devices		Engine Buffer:
+Sample Rate	Audio devices		Sample Rate
+Mixer Setup	Mixer		Mixer Setup
+Headroom: lower the output by 3 dB	Mixer		Headroom: lower the output by 3 dB
+The equalizer could not be put between the mixer and the output: %s	Channel EQ		The equalizer could not be put between the mixer and the output: %s
+Not running	Diagnostics		Not running
+Pan control on stereo channels	Mixer		Pan control on stereo channels
+Mixer	Media window		Mixer
+A short 440 Hz tone through the system mixer to the output.	Diagnostics		A short 440 Hz tone through the system mixer to the output.
+The system mixer is not running.	Mixer		The system mixer is not running.
+Output: %s	Channel EQ		Output: %s
+Output	Audio devices		Output
+Dropouts since start: unknown	Diagnostics		Dropouts since start: unknown
+2k Hz	Channel EQ		2k Hz
+On puts the EQ between the mixer and the output. After a media server restart, turn it on again.	Channel EQ		On puts the EQ between the mixer and the output. After a media server restart, turn it on again.
+Sample Rate Conversion:	Mixer		Sample Rate Conversion:
+In	Audio devices		In
+31 Hz	Channel EQ		31 Hz
+Save Preset	Channel EQ		Save Preset
+Hardware Controls	Audio devices		Hardware Controls
+%d channels	Audio devices		%d channels
+Media server	Diagnostics		Media server
+Output	Diagnostics		Output
+%.1f dB	Mixer		%.1f dB
+Unlock to change the engine buffer, headphone surround and USB layout.	Audio devices		Unlock to change the engine buffer, headphone surround and USB layout.
+I/O Buffer Size	Audio devices		I/O Buffer Size
+62 Hz	Channel EQ		62 Hz
+Channel EQ	Media window		Channel EQ
+Channels	Audio devices		Channels
+Lock input format	Mixer		Lock input format
+Channel Mapping	Mixer		Channel Mapping
+Lock Peaks	MediaPlayer-PeakView		Lock Peaks
+Restart Media Server	Diagnostics		Restart Media Server
+Pro Audio (128 samples)	Audio devices		Pro Audio (128 samples)
+The system mixer is not running.	Channel EQ		The system mixer is not running.
+The SoundFont the built-in synthesizer plays	Media window		The SoundFont the built-in synthesizer plays
+Automatic	Audio devices		Automatic
+Normal	Audio devices	Keeps the sound card's usual buffer	Normal
+5.1	Audio devices		5.1
+Media	Channel EQ		Media
+250 Hz	Channel EQ		250 Hz
+Bypass	Channel EQ		Bypass
+Save Preset…	Channel EQ		Save Preset…
+1k Hz	Channel EQ		1k Hz
+Gain	Channel EQ		Gain
+OK	Channel EQ		OK
+Could not make \"%device%\" the default:\n%error%	Audio devices		Could not make \"%device%\" the default:\n%error%
+OK	Audio devices		OK
+MIDI	Media window		MIDI
+Please select a SoundFont.	Midi View		Please select a SoundFont.
+Off	Audio devices		Off
+The equalizer is in use.	Channel EQ		The equalizer is in use.
+Channel Mapping…	Mixer		Channel Mapping…
+The equalizer is not connected as expected.	Channel EQ		The equalizer is not connected as expected.
+Turn on \"Allow output channel remapping\" or \"Allow input channel remapping\" under Setup to map the channels.	Mixer		Turn on \"Allow output channel remapping\" or \"Allow input channel remapping\" under Setup to map the channels.
+No program is playing through the mixer now.	Mixer		No program is playing through the mixer now.
+Mute	Mixer		Mute
+Running	Diagnostics		Running
+Audio Devices	Media window		Audio Devices
+Default	Audio devices		Default
+Out	Audio devices		Out
+4 channels	Audio devices		4 channels
+None	Audio devices		None
+Input Gain Mode:	Mixer		Input Gain Mode:
+Media	Audio devices		Media
+%d samples	Audio devices		%d samples

@@ -1183,7 +1183,8 @@ AudioDevicesView::_ScheduleRefresh()
 BMenuField*
 AudioDevicesView::_MakeBufferMenu()
 {
-	fBufferMenu = new BPopUpMenu(B_TRANSLATE("Normal"));
+	fBufferMenu = new BPopUpMenu(B_TRANSLATE_COMMENT("Normal",
+		"Keeps the sound card's usual buffer"));
 	const int32 current = media_engine_buffer_frames();
 	struct choice {
 		int32 frames;
