@@ -47,6 +47,11 @@
 #include "MediaWindow.h"
 
 #include <R5Icons.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Media.h>
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -361,7 +366,6 @@ static const char* kLatencyKeys[] = {
 	"record_buffer_frames"
 };
 static const char* kLayoutKeys[] = { "channel_layout" };
-static const char* kSurroundKeys[] = { "virtual_surround" };
 
 static const uint32 kMsgMediaLock = 'mlck';
 static const uint32 kMsgMediaLockRefresh = 'mlcr';
@@ -436,25 +440,9 @@ write_channel_layout(int32 channels, BString& error)
 }
 
 
-static bool
-read_virtual_surround()
-{
-	BString value;
-	return r5_driver_settings_read("virtual_surround", "virtual_surround",
-			value) == B_OK
-		&& value == "on";
-}
-
-
-static status_t
-write_virtual_surround(bool enabled, BString& error)
-{
-	// The mixer only reads the first line of this file, so the whole file is
-	// this one line.
-	BString lines(enabled ? "virtual_surround on\n" : "virtual_surround off\n");
-	return save_setting("virtual_surround", kSurroundKeys,
-		B_COUNT_OF(kSurroundKeys), lines, true, error);
-}
+// Virtual surround is read and written with libr5media
+// (r5_media_virtual_surround(), r5_media_set_virtual_surround()), as the
+// Sound page of Settings does (issue #5679).
 
 
 static bool
@@ -742,12 +730,13 @@ AudioSettingsView::MessageReceived(BMessage* message)
 			if (message->FindInt32("enabled", &enabled) != B_OK)
 				break;
 			BString error;
-			status_t status = write_virtual_surround(enabled != 0, error);
+			status_t status = r5_media_set_virtual_surround(enabled != 0,
+				error);
 			if (status != B_OK) {
 				_SaveFailed(B_TRANSLATE("Could not save virtual surround."),
 					error, status);
 				mark_item(fSurroundMenu, "enabled",
-					read_virtual_surround() ? 1 : 0);
+					r5_media_virtual_surround() ? 1 : 0);
 				break;
 			}
 			fLatencyHint->SetText(B_TRANSLATE(
@@ -784,13 +773,13 @@ AudioSettingsView::SetDefaultInput(const dormant_node_info* info)
 status_t
 AudioSettingsView::_ChangeDefaultInput(const dormant_node_info* info)
 {
-	media_node node;
-	bool release;
-	status_t status = _GetNode(info, &node, &release);
-	if (status == B_OK)
-		status = BMediaRoster::Roster()->SetAudioInput(node);
-	if (release)
-		BMediaRoster::Roster()->ReleaseNode(node);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The same call as the Sound page and the Deskbar speaker (libr5media).
+	status_t status = r5_media_set_default_audio_device(
+		B_PHYSICAL_INPUT, *info);
+	// SPDX-SnippetEnd
 	if (status == B_OK)
 		SetDefaultInput(info);
 	return status;
@@ -809,13 +798,13 @@ AudioSettingsView::SetDefaultOutput(const dormant_node_info* info)
 status_t
 AudioSettingsView::_ChangeDefaultOutput(const dormant_node_info* info)
 {
-	media_node node;
-	bool release;
-	status_t status = _GetNode(info, &node, &release);
-	if (status == B_OK)
-		status = BMediaRoster::Roster()->SetAudioOutput(node);
-	if (release)
-		BMediaRoster::Roster()->ReleaseNode(node);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The same call as the Sound page and the Deskbar speaker (libr5media).
+	status_t status = r5_media_set_default_audio_device(
+		B_PHYSICAL_OUTPUT, *info);
+	// SPDX-SnippetEnd
 	if (status == B_OK)
 		SetDefaultOutput(info);
 	return status;
@@ -862,7 +851,7 @@ AudioSettingsView::_MakeSurroundMenu()
 	fSurroundMenu = new BPopUpMenu(B_TRANSLATE("Off"));
 	fSurroundMenu->SetLabelFromMarked(true);
 
-	const bool current = read_virtual_surround();
+	const bool current = r5_media_virtual_surround();
 	struct surround_choice {
 		int32 enabled;
 		const char* label;

@@ -360,19 +360,24 @@ Input's `InputMouse.cpp` and `SettingsView.*` (the pointer size slider) are
 gone: the Mouse page has the pointer size. Keymap's catalog keeps all its
 texts, because the page reads the names of the keymaps and drawings from it.
 
-### Sounds: not yet
+### Sounds → `sound`
 
-| Program | Signature | Page id |
-|---|---|---|
-| Sounds | `application/x-vnd.Haiku-Sounds` | `sound` |
+Done (18 Dec 2026, #5679): the Sound page has Sounds' event list with the
+sound menu, Play and "Other…" on its System sounds tab, next to Output,
+Input and Mixer. Sounds (`SoundsLauncher.cpp`, signature
+`application/x-vnd.Haiku-Sounds`) opens `sound` with `--tab system-sounds`
+and is in `R5_SETTINGS_LAUNCHERS`. Its window sources are not built; the
+page builds its `SoundFilePanel.cpp` and a copy of its event list
+(`distro/settings/SoundEventList.cpp`). `LegacyPages.cpp` is gone: Sounds
+was its last row.
 
-This page is `LegacyPages.cpp`: a line of text and an "Open" button that
-starts the program. It has none of the program's settings. A launcher here
-would loop (program opens Settings, Settings opens the program). It needs a
-real page first. Media (`application/x-vnd.Haiku-Media`) has no page.
+Media (`application/x-vnd.Haiku-Media`) is not a launcher. It stays a full
+program for what the page does not have, and moved from Preferences to
+Applications (`/boot/system/apps`, Deskbar > Applications). The page's
+"Media…" button and the Deskbar speaker's "Media…" start it by signature.
 
 ## Programs without any page
 
-E-mail, FileTypes, Media, Repositories,
+E-mail, FileTypes, Media (an application since #5679), Repositories,
 Tracker preferences: no Settings page, so they
 stay as they are. Out of scope for this step.

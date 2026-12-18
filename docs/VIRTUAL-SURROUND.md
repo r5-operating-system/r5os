@@ -1,6 +1,6 @@
 # Virtual surround
 
-Virtual surround is off until Audio settings saves `virtual_surround on` in `/boot/system/settings/kernel/drivers/virtual_surround` (through the lock). Restart media services to apply it. Off writes `virtual_surround off`. The mixer reads that file when it starts.
+Virtual surround is off until "Virtual surround for headphones" on the Sound page of Settings, or Media's Audio settings, saves `virtual_surround on` in `/boot/system/settings/kernel/drivers/virtual_surround` (through the lock; both use `r5_media_set_virtual_surround()` of libr5media, `docs/LIBR5.md`). Restart the media services to apply it: the page shows "Restart now" while the running mixer started with the other value. Off writes `virtual_surround off`. The mixer reads that file when it starts.
 
 The mix runs only when the output is stereo. A 5.1 or 7.1 device still receives its own channels. USB and HDA playback are unchanged; they receive the stereo mix the mixer already sends.
 
