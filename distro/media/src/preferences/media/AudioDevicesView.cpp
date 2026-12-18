@@ -181,11 +181,14 @@ public:
 			BStringColumn::DrawField(field, rect, parent);
 			return;
 		}
+		// The arrow keeps the cell's text margin at the right (8, as
+		// kTEXT_MARGIN in ColumnTypes.cpp).
 		float arrow = ceilf(be_plain_font->Size() * 0.6f);
+		float margin = 8;
 		BRect text(rect);
-		text.right -= arrow + 8;
+		text.right -= arrow + margin;
 		BStringColumn::DrawField(field, text, parent);
-		float x = rect.right - arrow - 6;
+		float x = rect.right - margin - arrow;
 		float y = floorf(rect.top + (rect.Height() - arrow / 2) / 2);
 		parent->FillTriangle(BPoint(x, y), BPoint(x + arrow, y),
 			BPoint(x + arrow / 2, y + arrow / 2));
@@ -237,16 +240,22 @@ public:
 			rows += RowAt(i)->Height() + 1;
 		if (rows <= outline->Bounds().Height() + 1) {
 			// BColumnListView keeps the bar's place; the title and the rows
-			// take it.
+			// take it, up to the frame line at the right, which stays as
+			// wide as the one at the left.
 			if (!bar->IsHidden())
 				bar->Hide();
-			float right = bar->Frame().right;
+			float border = outline->Frame().left - Bounds().left;
+			float right = Bounds().right - border;
 			if (outline->Frame().right < right)
 				outline->ResizeBy(right - outline->Frame().right, 0);
 			if (title->Frame().right < right)
 				title->ResizeBy(right - title->Frame().right, 0);
-		} else if (bar->IsHidden())
+			// The frame is drawn round the whole view now the bar is gone.
+			Invalidate();
+		} else if (bar->IsHidden()) {
 			bar->Show();
+			Invalidate();
+		}
 
 		// The rows start after the latch margin, as BColumnListView draws
 		// them.
