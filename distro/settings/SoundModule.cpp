@@ -88,6 +88,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include <algorithm>
 #include <new>
 
 #include <R5IconView.h>
@@ -124,6 +125,7 @@ static const uint32 kMsgOpenMedia = 'sdMe';
 static const uint32 kMsgInputLevel = 'sdIl';
 static const uint32 kMsgMeterTick = 'sdMt';
 static const uint32 kMsgRefreshMedia = 'sdRm';
+static const uint32 kMsgFirstRefresh = 'sdFr';
 static const uint32 kMsgEventFile = 'sdEf';
 static const uint32 kMsgEventNone = 'sdEn';
 static const uint32 kMsgEventOther = 'sdEo';
@@ -493,6 +495,8 @@ private:
 			void				_RefreshSurround();
 			void				_SyncEnabled();
 			void				_ShowTab(int32 index);
+			void				_SetInitialVisibility();
+			void				_SetLabelColumn();
 			void				_SelectTab(const char* name);
 			void				_WatchNodes();
 			void				_StopWatchingNodes();
@@ -544,6 +548,8 @@ private:
 			BStringView*		fLevelHigh;
 			BStringView*		fLevelNone;
 			PeakView*			fMeter;
+			BGridLayout*		fOutputGrid;
+			BGridLayout*		fInputGrid;
 			BStringView*		fMeterHint;
 			BMediaRecorder*		fRecorder;
 			bool				fHasRecordNode;
@@ -624,6 +630,8 @@ SoundView::SoundView(SoundModule* module)
 	fCards->AddView(_MixerTab());
 	fCards->AddView(_SystemSoundsTab());
 	fCards->SetVisibleItem(kTabOutput);
+	_SetLabelColumn();
+	_SetInitialVisibility();
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
 		.AddGroup(B_HORIZONTAL, 0)
@@ -728,6 +736,7 @@ SoundView::_OutputTab()
 			.AddGlue()
 			.End();
 	grid->GridLayout()->SetColumnWeight(1, 1.0f);
+	fOutputGrid = grid->GridLayout();
 
 	BBox* box = new BBox("output box");
 	box->SetLabel(r5_settings_box_title(B_TRANSLATE("Output")));
@@ -771,6 +780,11 @@ SoundView::_InputTab()
 		B_TRANSLATE("This input has no level control."));
 
 	fMeter = new PeakView("meter", false, true);
+	// PeakView keeps a transparent view color and does not fill the strip
+	// under its dB labels, so whatever was drawn there before stayed
+	// (a white box with "-12" over the scale). The panel color clears it.
+	fMeter->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	fMeter->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
 	fMeterHint = hint_view("meter hint",
 		B_TRANSLATE("Speak to test your microphone."));
 
@@ -794,6 +808,7 @@ SoundView::_InputTab()
 		.Add(fMeter, 1, 2)
 		.Add(fMeterHint, 1, 3);
 	grid->GridLayout()->SetColumnWeight(1, 1.0f);
+	fInputGrid = grid->GridLayout();
 
 	BBox* box = new BBox("input box");
 	box->SetLabel(r5_settings_box_title(B_TRANSLATE("Input")));
@@ -920,7 +935,63 @@ SoundView::AttachedToWindow()
 	fEvents->SetType(BMediaFiles::B_SOUNDS);
 	_FillEventFiles();
 	_ShowEvent(NULL, NULL);
-	Refresh();
+	// The devices, volumes and programs come after the window has shown the
+	// page. Filled here, the first frame with the Output or Input card did
+	// not reach the screen (#5683, lead's QEMU runs); a page already shown
+	// takes the same changes fine.
+	Looper()->PostMessage(kMsgFirstRefresh, this);
+}
+
+
+/*!	Output and Input start with the parts they will show, from what the
+	module read in LoadSettings(), so nothing is hidden or shown during the
+	window's first layout.
+*/
+void
+SoundView::_SetInitialVisibility()
+{
+	bool pending = fModule != NULL && fModule->SurroundPending();
+	bool allowed = fModule != NULL && fModule->Allowed();
+	if (!pending) {
+		fSurroundHint->Hide();
+		fRestart->Hide();
+	}
+	if (allowed)
+		fSurroundLock->Hide();
+	fSurroundField->SetEnabled(allowed);
+
+	bool hasLevel = fModule != NULL && fModule->InputLevel() != NULL;
+	bool hasInput = fModule != NULL && fModule->HasInputNode();
+	if (!hasLevel) {
+		fLevelLow->Hide();
+		fLevel->Hide();
+		fLevelHigh->Hide();
+	}
+	if (hasLevel || !hasInput)
+		fLevelNone->Hide();
+}
+
+
+/*!	One label column on Output and Input, as wide as the widest label and
+	without extra space, so the controls of both tabs start at one x (the
+	File types page's way).
+*/
+void
+SoundView::_SetLabelColumn()
+{
+	const char* labels[] = { fOutputField->Label(), B_TRANSLATE("Volume"),
+		fSurroundField->Label(), fInputField->Label(), fLevelLabel->Text(),
+		B_TRANSLATE("Input level") };
+	float width = 0;
+	for (size_t i = 0; i < B_COUNT_OF(labels); i++) {
+		if (labels[i] != NULL)
+			width = std::max(width, ceilf(be_plain_font->StringWidth(labels[i])));
+	}
+	BGridLayout* grids[] = { fOutputGrid, fInputGrid };
+	for (size_t i = 0; i < B_COUNT_OF(grids); i++) {
+		grids[i]->SetColumnWeight(0, 0.0f);
+		grids[i]->SetMinColumnWidth(0, width);
+	}
 }
 
 
@@ -1832,6 +1903,10 @@ SoundView::MessageReceived(BMessage* message)
 			fMeter->SetMax(right / kPeakScale, 1);
 			break;
 		}
+
+		case kMsgFirstRefresh:
+			Refresh();
+			break;
 
 		case kMsgRefreshMedia:
 			delete fRefreshRunner;
