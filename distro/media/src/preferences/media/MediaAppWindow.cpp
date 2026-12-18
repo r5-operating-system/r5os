@@ -103,10 +103,17 @@ MediaAppWindow::~MediaAppWindow()
 bool
 MediaAppWindow::QuitRequested()
 {
-	if (fCurrent != NULL)
-		fCurrent->Hidden();
+	PrepareToQuit();
 	be_app->PostMessage(B_QUIT_REQUESTED);
 	return true;
+}
+
+
+void
+MediaAppWindow::PrepareToQuit()
+{
+	if (fCurrent != NULL)
+		fCurrent->Hidden();
 }
 
 

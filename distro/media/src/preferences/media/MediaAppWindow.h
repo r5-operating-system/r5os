@@ -24,6 +24,10 @@ public:
 	virtual						~MediaAppWindow();
 
 	virtual	bool				QuitRequested();
+
+			// The open page lets go of what it holds (Routing: the add-ons
+			// palette, a window that does not quit by itself).
+			void				PrepareToQuit();
 	virtual	void				MessageReceived(BMessage* message);
 
 	virtual	void				Revert();

@@ -10,11 +10,13 @@
 
 
 #include <Application.h>
+#include <Messenger.h>
 #include <String.h>
 
 #include <string.h>
 
 #include "MediaAppWindow.h"
+#include "TipManager.h"
 
 
 static const char* kSignature = "application/x-vnd.Haiku-Media";
@@ -41,9 +43,25 @@ public:
 			_ShowPage();
 	}
 
+	virtual bool QuitRequested()
+	{
+		// Two of Cortex's windows never agree to quit, and one refusal
+		// keeps the whole application running without a window: the
+		// add-ons palette of Routing (it asks the page to close it) and
+		// the tool tips (Routing, the palette). They are closed first, as
+		// Cortex's RouteApp::QuitRequested() does.
+		if (fWindowMessenger.LockTarget()) {
+			fWindow->PrepareToQuit();
+			fWindow->Unlock();
+		}
+		CORTEX_NAMESPACE::TipManager::QuitInstance();
+		return BApplication::QuitRequested();
+	}
+
 	virtual void ReadyToRun()
 	{
 		fWindow = new MediaAppWindow();
+		fWindowMessenger = BMessenger(fWindow);
 		_ShowPage();
 		fWindow->Show();
 	}
@@ -51,7 +69,8 @@ public:
 private:
 	void _ShowPage()
 	{
-		if (fPage.IsEmpty() || !fWindow->Lock())
+		// LockTarget(): the window may be gone while the application quits.
+		if (fPage.IsEmpty() || !fWindowMessenger.LockTarget())
 			return;
 		fWindow->SelectPage(fPage.String());
 		fWindow->Activate();
@@ -60,6 +79,7 @@ private:
 	}
 
 	MediaAppWindow*	fWindow;
+	BMessenger		fWindowMessenger;
 	BString			fPage;
 };
 
