@@ -159,7 +159,7 @@ RecentApps::Add(const char *appSig, int32 appFlags)
 //!	Add(appSig, appFlags), and keeps \a appRef as the file of the
 //!	application when it was added (issue #5695).
 status_t
-RecentApps::Add(const char *appSig, int32 appFlags, const entry_ref *appRef)
+RecentApps::Add(const char* appSig, int32 appFlags, const entry_ref* appRef)
 {
 	status_t status = Add(appSig, appFlags);
 	if (status == B_OK && appRef != NULL && !fAppList.empty()

@@ -66,7 +66,7 @@ public:
 // SPDX-License-Identifier: MIT
 	// The application's file as the roster registered it, so Get() finds
 	// it without the MIME database (issue #5695).
-	status_t Add(const char *appSig, int32 appFlags, const entry_ref *appRef);
+	status_t Add(const char* appSig, int32 appFlags, const entry_ref* appRef);
 // SPDX-SnippetEnd
 	status_t Get(int32 maxCount, BMessage *list);
 	status_t Clear();
