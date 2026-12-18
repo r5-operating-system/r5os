@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-18 - Deskbar: design of the new menu (#5695)
+
+- **Problem:** the Deskbar menu (the wave pebble) is a classic Haiku menu: items and folder submenus, no search, Recent hidden in submenus, the account actions as plain items.
+- **What changed (design only, no code):** `docs/design/DESKBAR-MENU.md` holds the owner's choices of 18 Dec 2026 (search for apps and Settings pages, six pinned apps with Doubles in the default set, one Recent list that follows the existing Recent check boxes, All apps as one A to Z list of Applications, Demos and Games, the account card with three small icons under the name, sizes after the Deskbar's Tracker row, the Deskbar's glass, beside the Deskbar, Classic unchanged), a table of what exists and what is new, and two open decisions (D1 where pinned apps are kept, D2 how Deskbar finds Settings pages). Mockups in `docs/design/deskbar-menu/`, on QEMU screenshots of R5.
+- **Mistakes during the design:** the first mockups used 12.5 pt (about 17 px) text where R5's font 12 is 12 px, so the menu looked a third too large next to the Deskbar; the sizes now come from the Tracker row measured on the screenshot. The first dark mockup used 66 % cover; the real dark Deskbar measures about 91 % of `#161a22`.
+- **Limits:** the light glass cover in the mockup is a guess; the real menu uses the Deskbar's glass path. The placeholder icons are not R5 icons.
+- **Tested:** nothing to test; pictures rendered from the HTML mockups.
+
 ## 2026-12-18 - Settings: fixes from the code review of the new pages (#5693)
 
 - **Problem:** an outside review of the ten pages added between 16 and 18 Dec (Data translations, Language and region, Shortcuts, Screen saver, Date and time, Mouse and Touchpad, Keyboard, File types, Sound, Media) found 12 mistakes, and #5693 asked to check `BView::IsHidden()` in Settings, which is also true while a parent (a hidden page) is hidden.
