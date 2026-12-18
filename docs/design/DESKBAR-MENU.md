@@ -45,17 +45,30 @@ The Classic (Haiku) theme keeps Haiku's menu exactly as it is.
 | Open a Settings page | `r5_settings_open_page()` | none |
 | App list | The Deskbar menu folders (`B_USER_DESKBAR_DIRECTORY` and the system ones, `LocalizedFolders.h`) | One sorted list from Applications, Demos, Games (and Desktop applets when switched on), plus links the person put at the top of their own menu folder. |
 | Search field, list, results | `BTextControl`, `BListView` / `BOutlineListView`, the R5 menu row look | The panel itself: a window that opens beside the Deskbar and closes on a click outside, Escape, or after starting something. Keyboard: typing goes to search, arrows move through results, Enter starts, Escape closes. |
-| Pinned apps | nothing | **New.** See decision D1. |
-| Find Settings pages from Deskbar | Settings compares `Name()`, `Description()` and `Keywords()` of each add-on (`distro/settings/ModuleAPI.md`) | **New.** See decision D2. |
+| Pinned apps | the Deskbar menu folders as the model | **New:** decision D1. |
+| Find Settings pages from Deskbar | Settings compares `Name()`, `Description()` and `Keywords()` of each add-on (`distro/settings/ModuleAPI.md`) | **New:** decision D2. |
 | Desktop and Deskbar page | `DeskbarModule.cpp` | "Clear recent items" and "Show desktop applets in All apps". The page must still fit 1030 by 610 at font 12 without a scroll bar. |
 
-## Open decisions
+## Decided after the first draft (owner, 18 Dec 2026)
 
-**D1. Where the pinned apps are kept.** Recommended: a folder of links, `~/config/settings/deskbar/pinned`, in the order of a number attribute. This is the BeOS way the Deskbar menu itself already works: the person can also arrange it in Tracker, and Desktop and Deskbar's "Edit in Tracker…" can open it. The other way is a list of signatures in Deskbar's settings file, which is harder to edit by hand.
+**D1. Pinned apps are a folder of links**, `~/config/settings/deskbar/pinned`, ordered by an `int32` attribute `R5:pin-order`. It is the BeOS way the Deskbar menu folders already work: the person can arrange it in Tracker, and "Edit in Tracker…" on Desktop and Deskbar opens the menu folders as before. The default set is created the first time Deskbar finds no folder; an empty folder stays empty (the person unpinned everything). Pinning makes a link; unpinning removes it.
 
-**D2. How Deskbar finds Settings pages.** Deskbar must not load the Settings add-ons (AGENTS.md: no full program loaded into Deskbar). The names and keywords only exist in the add-ons' code, translated through their catalogs.
-- A (recommended): Settings writes a small index (page id, name, description, keywords, in the current language) to `~/config/cache/r5-settings/` every time it loads its add-ons. A new libr5ui call, `r5_settings_find_pages()`, reads it; when the index is missing, older than the add-on folder or in another language, the call starts `Settings --index` in the background, which loads the add-ons without a window, writes the index and quits. One source of truth stays: the add-ons' own methods.
-- B: every add-on also carries its name, description and keywords as a resource that Deskbar reads with `BResources`. Faster and no helper, but the same text lives twice in each add-on and can drift apart.
+**D2. Settings keeps an index of its pages.** Settings writes `~/config/cache/r5-settings/pages` (a flattened `BMessage`: per page the id, name, description and keywords, in the current language, plus the language and the newest add-on time) every time it has loaded its add-ons. `Settings --index` loads the add-ons without a window, writes the file and quits. A new libr5ui call reads it:
+
+```
+// Added 18 Dec 2026 (issue #5695). Find Settings pages whose name,
+// description or keywords contain `query` (case-insensitive; NULL or ""
+// returns every page). `results` gets one "id", "name" and "description"
+// string per page, in list order. When the index is missing, in another
+// language, or older than the newest Settings add-on, the call starts
+// "Settings --index" in the background and answers from the old index
+// (or with no pages). Returns B_OK, or B_BAD_VALUE for a NULL results.
+status_t r5_settings_find_pages(const char* query, BMessage* results);
+```
+
+Deskbar never loads a Settings add-on.
+
+Desktop and Deskbar tells the running Deskbar about the new check box with the message `'R5ap'` and a bool `"on"`, like its other Deskbar messages; Deskbar keeps the value in its own settings file.
 
 ## Not in this round
 
