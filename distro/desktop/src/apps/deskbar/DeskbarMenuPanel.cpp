@@ -592,7 +592,7 @@ private:
 
 TMenuPanel::TMenuPanel(TBarView* barView)
 	:
-	BWindow(BRect(0, 0, Size(300) - 1, 100), "Deskbar menu",
+	BWindow(BRect(0, 0, R5Deskbar::Size(300) - 1, 100), "Deskbar menu",
 		B_NO_BORDER_WINDOW_LOOK, B_FLOATING_ALL_WINDOW_FEEL,
 		B_NOT_MOVABLE | B_NOT_CLOSABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE
 			| B_NOT_RESIZABLE | B_ASYNCHRONOUS_CONTROLS
