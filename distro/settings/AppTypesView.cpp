@@ -230,6 +230,10 @@ AppTypesView::AppTypesView()
 	fDescriptionView->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
 	fDescriptionView->MakeEditable(false);
 	fDescriptionView->MakeSelectable(false);
+	// Its first line on the label's line (run 10 showed it a line lower).
+	fDescriptionView->SetInsets(0, 0, 0, 0);
+	fDescriptionView->SetExplicitAlignment(
+		BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
 	fDescriptionView->SetExplicitMinSize(BSize(B_SIZE_UNSET,
 		roundf(u * 50.0f)));
 	fDescriptionView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,

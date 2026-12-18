@@ -640,6 +640,8 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	fExtensionList->SetInvocationMessage(new BMessage(kMsgExtensionInvoked));
 	BScrollView* extensionScroll = new BScrollView("extension scroll",
 		fExtensionList, B_FRAME_EVENTS | B_WILL_DRAW, false, true);
+	extensionScroll->SetExplicitMinSize(BSize(roundf(u * 80.0f),
+		B_SIZE_UNSET));
 	extensionScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 		roundf(u * 50.0f)));
 	fAddExtension = new BButton("add extension",
@@ -655,6 +657,11 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	none->SetMarked(true);
 	preferredMenu->AddItem(none);
 	fPreferredField = new BMenuField("preferred", NULL, preferredMenu);
+	// Its own minimum is its widest item ("Not installed (<signature>)"),
+	// which pushed the right column past the page (run 10); the chosen
+	// app's name is cut off instead.
+	fPreferredField->SetExplicitMinSize(BSize(roundf(u * 120.0f),
+		B_SIZE_UNSET));
 	fChooseButton = new BButton("choose",
 		B_TRANSLATE("Other app" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgChoosePreferredApp));
@@ -680,6 +687,9 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	fAttributeList->SetInvocationMessage(new BMessage(kMsgAttributeInvoked));
 	BScrollView* attributeScroll = new BScrollView("attribute scroll",
 		fAttributeList, B_FRAME_EVENTS | B_WILL_DRAW, false, true);
+	// A list's minimum is its widest row; the column must not depend on it.
+	attributeScroll->SetExplicitMinSize(BSize(roundf(u * 80.0f),
+		B_SIZE_UNSET));
 	attributeScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 		roundf(u * 56.0f)));
 	fAddAttribute = new BButton("add attribute",
