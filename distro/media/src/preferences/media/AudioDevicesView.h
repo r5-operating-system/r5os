@@ -26,6 +26,7 @@ class BMessageRunner;
 class BParameterWeb;
 class BPopUpMenu;
 class BStringView;
+class ParameterWebView;
 
 
 class AudioDevicesView : public MediaPage {
@@ -38,6 +39,7 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 
 	virtual	void				MediaServicesChanged(bool running);
+	virtual	void				LockChanged(bool unlocked);
 	virtual	bool				CanRevert() const { return true; }
 	virtual	void				Revert();
 	virtual	bool				HasDefaults() const { return true; }
@@ -97,6 +99,7 @@ private:
 			media_node			fControlNode;
 			bool				fHasControlNode;
 			BParameterWeb*		fControlWeb;
+			ParameterWebView*	fControlView;
 
 			BMenuField*			fBufferField;
 			BMenuField*			fSurroundField;
@@ -104,9 +107,7 @@ private:
 			BPopUpMenu*			fBufferMenu;
 			BPopUpMenu*			fSurroundMenu;
 			BPopUpMenu*			fLayoutMenu;
-			BButton*			fLockButton;
 			BStringView*		fHint;
-			BMessageRunner*		fLockRunner;
 			BMessageRunner*		fRefreshRunner;
 			bool				fNeedsLock;
 			bool				fUnlocked;

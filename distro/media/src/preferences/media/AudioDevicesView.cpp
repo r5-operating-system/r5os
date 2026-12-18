@@ -7,7 +7,9 @@
  * old Media window found them. The sample rate is the sound card node's own
  * frequency parameter; the buffer size and channels are read from the
  * node's connection. A row's radio button picks the device whose hardware
- * controls (its parameter web, drawn by BMediaTheme) show under the table.
+ * controls show under the table (ParameterWebView: the media theme's groups
+ * under a segmented control). The administrator lock is the window's
+ * (BSettingsWindow::SetLockShown()).
  */
 
 
@@ -24,14 +26,12 @@
 #include <LayoutItem.h>
 #include <LayoutBuilder.h>
 #include <MediaRoster.h>
-#include <MediaTheme.h>
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <MessageRunner.h>
 #include <ParameterWeb.h>
 #include <PopUpMenu.h>
 #include <RadioButton.h>
-#include <R5Icons.h>
 #include <R5Media.h>
 #include <SeparatorView.h>
 #include <String.h>
@@ -41,6 +41,7 @@
 #include <string.h>
 
 #include "MediaDriverSettings.h"
+#include "ParameterWebView.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -54,12 +55,8 @@ static const uint32 kMsgDefaultIn = 'adDi';
 static const uint32 kMsgEngineBuffer = 'adEb';
 static const uint32 kMsgSurround = 'adSu';
 static const uint32 kMsgLayout = 'adLa';
-static const uint32 kMsgLock = 'adLk';
-static const uint32 kMsgLockRefresh = 'adLr';
 static const uint32 kMsgRefresh = 'adRf';
 
-// The grant runs out after a few minutes; the lock follows it.
-static const bigtime_t kLockRefreshInterval = 15000000;
 // One card sends several B_MEDIA_FLAVORS_CHANGED in a row.
 static const bigtime_t kRefreshDelay = 500000;
 
@@ -135,7 +132,7 @@ AudioDevicesView::AudioDevicesView()
 	fHasDefaultVideoIn(false),
 	fHasControlNode(false),
 	fControlWeb(NULL),
-	fLockRunner(NULL),
+	fControlView(NULL),
 	fRefreshRunner(NULL)
 {
 	fTableHolder = new BGroupView("table", B_VERTICAL, 0);
@@ -162,7 +159,6 @@ AudioDevicesView::AudioDevicesView()
 		.Add(fControlsHolder, 1);
 	fControlsBox->AddChild(controlsGroup);
 
-	fLockButton = new BButton("lock", "", new BMessage(kMsgLock));
 	fHint = new BStringView("hint", "");
 	fHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
 
@@ -175,16 +171,11 @@ AudioDevicesView::AudioDevicesView()
 			.Add(_MakeSurroundMenu())
 			.Add(_MakeLayoutMenu())
 			.AddGlue()
-			.Add(fLockButton)
 			.End()
 		.Add(fHint);
 
 	fNeedsLock = !media_driver_settings_writable();
-	fUnlocked = !fNeedsLock;
-	r5_button_set_lock(fLockButton, true,
-		fLockButton->PreferredSize().Height());
-	if (!fNeedsLock)
-		fLockButton->Hide();
+	fUnlocked = !fNeedsLock || r5_admin_change_allowed();
 
 	fOpenBuffer = media_engine_buffer_frames();
 	fOpenSurround = r5_media_virtual_surround();
@@ -226,12 +217,6 @@ AudioDevicesView::AttachedToWindow()
 	fBufferMenu->SetTargetForItems(messenger);
 	fSurroundMenu->SetTargetForItems(messenger);
 	fLayoutMenu->SetTargetForItems(messenger);
-	fLockButton->SetTarget(messenger);
-	if (fNeedsLock && fLockRunner == NULL) {
-		BMessage refresh(kMsgLockRefresh);
-		fLockRunner = new BMessageRunner(messenger, &refresh,
-			kLockRefreshInterval);
-	}
 	_WatchFlavors();
 	_BuildTable();
 	if (fSelected < 0 && fDevices.CountItems() > 0)
@@ -242,8 +227,6 @@ AudioDevicesView::AttachedToWindow()
 void
 AudioDevicesView::DetachedFromWindow()
 {
-	delete fLockRunner;
-	fLockRunner = NULL;
 	delete fRefreshRunner;
 	fRefreshRunner = NULL;
 	BMediaRoster* roster = BMediaRoster::CurrentRoster();
@@ -300,17 +283,6 @@ AudioDevicesView::MessageReceived(BMessage* message)
 				_SetLayout(channels);
 			break;
 		}
-		case kMsgLock:
-			if (fUnlocked)
-				r5_admin_relock();
-			else
-				r5_admin_prompt_unlock(BMessenger(this));
-			_RefreshLock();
-			break;
-		case kMsgAdminLockChanged:
-		case kMsgLockRefresh:
-			_RefreshLock();
-			break;
 
 		case B_MEDIA_FLAVORS_CHANGED:
 			_ScheduleRefresh();
@@ -344,6 +316,18 @@ AudioDevicesView::MessageReceived(BMessage* message)
 		default:
 			MediaPage::MessageReceived(message);
 			break;
+	}
+}
+
+
+void
+AudioDevicesView::LockChanged(bool unlocked)
+{
+	// The window's lock: the same answer as r5_admin_query().
+	bool allowed = !fNeedsLock || unlocked;
+	if (allowed != fUnlocked) {
+		fUnlocked = allowed;
+		_UpdateLock();
 	}
 }
 
@@ -766,30 +750,41 @@ AudioDevicesView::_ReleaseControlNode()
 void
 AudioDevicesView::_ShowControls()
 {
+	// The group that was shown stays shown when the card rebuilds its web.
+	BString shownGroup;
+	if (fControlView != NULL)
+		shownGroup = fControlView->ShownGroup();
+
+	// The controls point into the web: they go first.
 	while (BView* child = fControlsHolder->ChildAt(0)) {
 		child->RemoveSelf();
 		delete child;
 	}
+	fControlView = NULL;
 	delete fControlWeb;
 	fControlWeb = NULL;
 
-	BView* view = NULL;
 	BMediaRoster* roster = BMediaRoster::Roster();
 	if (fHasControlNode && roster != NULL
-		&& roster->GetParameterWebFor(fControlNode, &fControlWeb) == B_OK) {
-		BRect hint(fControlsHolder->Bounds());
-		view = BMediaTheme::ViewFor(fControlWeb, &hint);
-	}
-	if (view == NULL) {
+		&& roster->GetParameterWebFor(fControlNode, &fControlWeb) != B_OK)
+		fControlWeb = NULL;
+
+	ParameterWebView* view = new ParameterWebView(fControlWeb,
+		shownGroup.Length() > 0 ? shownGroup.String() : NULL);
+	if (view->IsEmpty()) {
+		delete view;
 		BStringView* none = new BStringView("noControls",
 			B_TRANSLATE("This hardware has no controls."));
 		none->SetAlignment(B_ALIGN_CENTER);
 		none->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-		view = none;
+		BLayoutBuilder::Group<>(fControlsHolder)
+			.Add(none)
+			.AddGlue();
+		return;
 	}
+	fControlView = view;
 	BLayoutBuilder::Group<>(fControlsHolder)
-		.Add(view)
-		.AddGlue();
+		.Add(view, 1);
 }
 
 
@@ -1017,11 +1012,6 @@ AudioDevicesView::_RefreshLock()
 void
 AudioDevicesView::_UpdateLock()
 {
-	if (fNeedsLock) {
-		r5_button_set_lock(fLockButton, !fUnlocked,
-			fLockButton->Frame().IsValid() ? fLockButton->Frame().Height()
-				: fLockButton->PreferredSize().Height());
-	}
 	fBufferField->SetEnabled(fUnlocked);
 	fSurroundField->SetEnabled(fUnlocked);
 	fLayoutField->SetEnabled(fUnlocked && media_has_usb_audio());

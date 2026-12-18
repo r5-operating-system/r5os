@@ -2,13 +2,14 @@ SubDir HAIKU_TOP src preferences media ;
 
 # Haiku's Jamfile (MIT). R5 (issue #5680): Media is the app for audio work, a
 # window with a list of pages like Settings (BAppearanceKit::BSettingsWindow
-# in libr5ui.so): Audio Devices, Mixer, Channel EQ, MIDI and Diagnostics.
-# libr5ui.so and libr5icons.so give the administrator lock of the Engine
-# Buffer, USB layout and Headphone Surround menus; libr5media.so the audio
-# devices, virtual surround and the restart of the media services (the calls
-# the Sound page of Settings uses too). PeakView is MediaPlayer's meter, kept
-# here for the Sound page and the mixer's channel strips. libshared.a has the
-# PromptWindow of "Save Preset…". Haiku's Media.cpp, MediaIcons.cpp,
+# in libr5ui.so, with its administrator lock): Audio Devices, Mixer, Channel
+# EQ, MIDI and Diagnostics. libr5icons.so draws the lock; libr5media.so has
+# the audio devices, virtual surround and the restart of the media services
+# (the calls the Sound page of Settings uses too). PeakView is MediaPlayer's
+# meter, kept here for the Sound page and the mixer's channel strips.
+# ParameterWebView draws a card's controls with the media theme's group views
+# (R5's DefaultMediaTheme.h) under a segmented control. The shared library
+# has the PromptWindow of "Save Preset…". Haiku's Media.cpp, MediaIcons.cpp,
 # MediaListItem.cpp, MediaViews.cpp and MediaWindow.cpp are not built.
 
 UsePrivateHeaders media midi shared ;
@@ -22,8 +23,9 @@ Application Media :
 	DiagnosticsView.cpp
 	MediaDriverSettings.cpp
 	MidiSettingsView.cpp
+	ParameterWebView.cpp
 	PeakView.cpp
-	: media midi be libr5ui.so libr5icons.so libr5media.so libshared.a
+	: media midi be libr5ui.so libr5icons.so libr5media.so shared
 	  localestub [ TargetLibsupc++ ]
 	: media.rdef
 	;

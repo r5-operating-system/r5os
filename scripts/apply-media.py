@@ -108,6 +108,10 @@ FILES = (
     "src/preferences/media/MediaDriverSettings.cpp",
     "src/preferences/media/MediaDriverSettings.h",
     "src/preferences/media/MidiSettingsView.h",
+    "src/preferences/media/ParameterWebView.cpp",
+    "src/preferences/media/ParameterWebView.h",
+    # R5: the media theme's view of one parameter group, public (#5680)
+    "headers/private/media/DefaultMediaTheme.h",
     # R5: the 10-band EQ takes the sound card's own format (#5680)
     "src/add-ons/media/media-add-ons/equalizer/EqualizerAddOn.cpp",
     "src/add-ons/media/media-add-ons/equalizer/EqualizerNode.cpp",

@@ -28,6 +28,7 @@
 
 #include "SettingsWindow.h"
 
+#include <AdminLock.h>
 #include <AppFileInfo.h>
 #include <Application.h>
 #include <Bitmap.h>
@@ -36,6 +37,7 @@
 #include <Catalog.h>
 #include <File.h>
 #include <LayoutBuilder.h>
+#include <MessageRunner.h>
 #include <Roster.h>
 #include <ScrollView.h>
 #include <String.h>
@@ -60,6 +62,11 @@ namespace BAppearanceKit {
 static const uint32 kMsgPage = 'r5Sp';
 static const uint32 kMsgRevert = 'r5Sr';
 static const uint32 kMsgDefaults = 'r5Sd';
+static const uint32 kMsgLock = 'r5Sl';
+static const uint32 kMsgLockTick = 'r5St';
+
+// A grant runs out on its own; the lock shows that within 2 s, as Settings.
+static const bigtime_t kLockTickInterval = 2000000;
 
 
 struct PageEntry {
@@ -77,6 +84,10 @@ struct BSettingsWindow::Data {
 	BCardLayout*			cards;
 	BButton*				revert;
 	BButton*				defaults;
+	BButton*				lock;
+	BMessageRunner*			lockRunner;
+	bool					unlocked;
+	float					lockHeight;
 };
 
 
@@ -121,6 +132,19 @@ BSettingsWindow::BSettingsWindow(const char* title, const char* eyebrow)
 		new BMessage(kMsgRevert));
 	fData->defaults = new BButton("defaults", B_TRANSLATE("Defaults"),
 		new BMessage(kMsgDefaults));
+	// The lock is as high as Revert and Defaults, and a little wider than
+	// high (Settings: 38 by 34 units).
+	fData->lock = new BButton("lock", NULL, new BMessage(kMsgLock));
+	fData->lockRunner = NULL;
+	fData->unlocked = false;
+	fData->lockHeight = ceilf(fData->revert->PreferredSize().Height());
+	r5_button_set_lock(fData->lock, true, fData->lockHeight);
+	BSize lockSize(ceilf(fData->lockHeight * 38 / 34), fData->lockHeight);
+	fData->lock->SetExplicitMinSize(lockSize);
+	fData->lock->SetExplicitMaxSize(lockSize);
+	fData->lock->SetExplicitPreferredSize(lockSize);
+	fData->lock->SetToolTip(B_TRANSLATE("Unlock"));
+	fData->lock->Hide();
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, u * 12)
 		.SetInsets(u * 12)
@@ -130,6 +154,7 @@ BSettingsWindow::BSettingsWindow(const char* title, const char* eyebrow)
 				.Add(fData->header)
 				.Add(deck, 1)
 				.AddGroup(B_HORIZONTAL, u * 6, 0)
+					.Add(fData->lock)
 					.AddGlue()
 					.Add(fData->revert)
 					.Add(fData->defaults)
@@ -144,6 +169,8 @@ BSettingsWindow::BSettingsWindow(const char* title, const char* eyebrow)
 
 BSettingsWindow::~BSettingsWindow()
 {
+	if (fData != NULL)
+		delete fData->lockRunner;
 	delete fData;
 }
 
@@ -224,6 +251,50 @@ BSettingsWindow::SetDefaultsEnabled(bool enabled)
 
 
 void
+BSettingsWindow::SetLockShown(bool shown)
+{
+	if (fData == NULL || shown == !fData->lock->IsHidden(fData->lock))
+		return;
+	if (shown) {
+		fData->lock->Show();
+		_ReloadLock(false);
+		BMessage tick(kMsgLockTick);
+		fData->lockRunner = new BMessageRunner(BMessenger(this), &tick,
+			kLockTickInterval);
+	} else {
+		fData->lock->Hide();
+		delete fData->lockRunner;
+		fData->lockRunner = NULL;
+	}
+}
+
+
+bool
+BSettingsWindow::IsUnlocked() const
+{
+	return fData != NULL && fData->unlocked;
+}
+
+
+void
+BSettingsWindow::_ReloadLock(bool notify)
+{
+	bool administrator = false;
+	bool unlocked = false;
+	r5_admin_query(administrator, unlocked);
+	bool changed = unlocked != fData->unlocked;
+	fData->unlocked = unlocked;
+	r5_button_set_lock(fData->lock, !unlocked, fData->lockHeight);
+	fData->lock->SetToolTip(unlocked ? B_TRANSLATE("Lock")
+		: B_TRANSLATE("Unlock"));
+	// The prompt sends kMsgAdminLockChanged itself; a change found here is
+	// sent the same way, so the subclass hears of both.
+	if (changed && notify)
+		PostMessage(kMsgAdminLockChanged);
+}
+
+
+void
 BSettingsWindow::_ShowPage(int32 index)
 {
 	if (index < 0 || index >= CountPages())
@@ -266,6 +337,22 @@ BSettingsWindow::MessageReceived(BMessage* message)
 			break;
 		case kMsgDefaults:
 			Defaults();
+			break;
+		case kMsgLock:
+			// An open lock closes at once; a closed one asks (Yes or No on
+			// Sign in's screen), which sends kMsgAdminLockChanged.
+			if (fData->unlocked) {
+				r5_admin_relock();
+				_ReloadLock(true);
+			} else
+				r5_admin_prompt_unlock(BMessenger(this));
+			break;
+		case kMsgLockTick:
+			if (!fData->lock->IsHidden(fData->lock))
+				_ReloadLock(true);
+			break;
+		case kMsgAdminLockChanged:
+			_ReloadLock(false);
 			break;
 		default:
 			BWindow::MessageReceived(message);

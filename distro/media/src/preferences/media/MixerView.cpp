@@ -20,7 +20,6 @@
 #include <GroupLayout.h>
 #include <LayoutBuilder.h>
 #include <MediaRoster.h>
-#include <MediaTheme.h>
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <MessageRunner.h>
@@ -35,6 +34,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ParameterWebView.h"
 #include "PeakView.h"
 
 
@@ -112,14 +112,18 @@ write_gain(BContinuousParameter* parameter, float dB)
 static BString
 gain_text(float dB)
 {
+	// -0.04 dB shows as 0.0 dB, not -0.0 dB.
+	if (fabsf(dB) < 0.05f)
+		dB = 0.0f;
 	BString text;
 	text.SetToFormat(B_TRANSLATE("%.1f dB"), dB);
 	return text;
 }
 
 
-// The full web of the system mixer, drawn by the media theme: the input and
-// output channel mapping the mixer offers when remapping is allowed.
+// The full web of the system mixer, the media theme's groups under the same
+// tabs as the hardware controls (ParameterWebView): the input and output
+// channel mapping the mixer offers when remapping is allowed.
 class ChannelMappingWindow : public BWindow {
 public:
 	ChannelMappingWindow(const media_node& mixer)
@@ -131,8 +135,13 @@ public:
 	{
 		BMediaRoster* roster = BMediaRoster::Roster();
 		if (roster != NULL
-			&& roster->GetParameterWebFor(mixer, &fWeb) == B_OK)
-			fView = BMediaTheme::ViewFor(fWeb);
+			&& roster->GetParameterWebFor(mixer, &fWeb) == B_OK) {
+			ParameterWebView* view = new ParameterWebView(fWeb);
+			if (view->IsEmpty())
+				delete view;
+			else
+				fView = view;
+		}
 		if (fView == NULL) {
 			fView = new BStringView("none",
 				B_TRANSLATE("The system mixer is not running."));
@@ -485,13 +494,14 @@ MixerView::_AddStrip(BParameterGroup* group, bool master)
 		(int32)(minimum * kFaderScale), (int32)(maximum * kFaderScale),
 		B_VERTICAL);
 	strip->fader->SetModificationMessage(new BMessage(*faderMessage));
-	strip->fader->SetExplicitMinSize(BSize(B_SIZE_UNSET, 150));
+	// The strips give way first when the page is short.
+	strip->fader->SetExplicitMinSize(BSize(B_SIZE_UNSET, 100));
 	strip->fader->SetEnabled(strip->gain != NULL);
 
 	strip->meter = new PeakView("meter", false, false);
 	strip->meter->SetVertical(true);
 	strip->meter->SetChannelCount(2);
-	strip->meter->SetExplicitMinSize(BSize(16, 150));
+	strip->meter->SetExplicitMinSize(BSize(16, 100));
 	strip->meter->SetExplicitMaxSize(BSize(16, B_SIZE_UNLIMITED));
 
 	strip->value = new BStringView("value", "");
@@ -603,17 +613,18 @@ MixerView::_BuildSetup()
 		(c % 2 == 0 ? left : right)->GroupLayout()->AddView(box);
 		box->SetTarget(this);
 	}
+	// Channel Mapping sits at the end of the check boxes, so the box keeps
+	// two rows and fits under the strips at 1030 by 610.
+	BButton* mapping = new BButton("mapping",
+		B_TRANSLATE("Channel Mapping…"), new BMessage(kMsgMapping));
 	checkRow->GroupLayout()->AddView(left);
 	checkRow->GroupLayout()->AddView(right);
 	checkRow->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	BGroupView* buttonColumn = new BGroupView(B_VERTICAL, 0);
+	buttonColumn->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	buttonColumn->GroupLayout()->AddView(mapping);
+	checkRow->GroupLayout()->AddView(buttonColumn);
 	fSetupHolder->GroupLayout()->AddView(checkRow);
-
-	BButton* mapping = new BButton("mapping",
-		B_TRANSLATE("Channel Mapping…"), new BMessage(kMsgMapping));
-	BGroupView* buttonRow = new BGroupView(B_HORIZONTAL);
-	buttonRow->GroupLayout()->AddView(mapping);
-	buttonRow->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
-	fSetupHolder->GroupLayout()->AddView(buttonRow);
 	mapping->SetTarget(this);
 }
 

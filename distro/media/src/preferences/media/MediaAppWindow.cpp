@@ -6,6 +6,7 @@
 
 #include "MediaAppWindow.h"
 
+#include <AdminLock.h>
 #include <Application.h>
 #include <Catalog.h>
 #include <Font.h>
@@ -75,6 +76,11 @@ MediaAppWindow::MediaAppWindow()
 	ResizeTo(floorf(unit * 1030), floorf(unit * 610));
 	CenterOnScreen();
 
+	// The bottom row is the lock, Revert and Defaults, as in Settings. The
+	// Engine Buffer, Headphone Surround and USB layout menus stay gray
+	// until it is open.
+	SetLockShown(true);
+
 	_WatchServer();
 	PageSelected(CurrentPage());
 }
@@ -113,6 +119,15 @@ MediaAppWindow::MessageReceived(BMessage* message)
 			for (int32 i = 0; i < fPageCount; i++)
 				fPages[i]->MediaServicesChanged(running);
 			_UpdateButtons();
+			break;
+		}
+		case kMsgAdminLockChanged:
+		{
+			// The window reads the lock first.
+			BSettingsWindow::MessageReceived(message);
+			bool unlocked = IsUnlocked();
+			for (int32 i = 0; i < fPageCount; i++)
+				fPages[i]->LockChanged(unlocked);
 			break;
 		}
 

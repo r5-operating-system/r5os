@@ -10,6 +10,7 @@
 #define MEDIA_PAGE_H
 
 
+#include <Font.h>
 #include <GroupView.h>
 
 
@@ -20,6 +21,16 @@ public:
 									BGroupView(name, B_VERTICAL,
 										B_USE_DEFAULT_SPACING)
 								{
+									// The page area is as small as the
+									// smallest maximum of its pages
+									// (BCardLayout), so no page limits it.
+									// 672 wide gives the window its 910
+									// (12 + 200 + 14 + 672 + 12).
+									float unit = be_plain_font->Size() / 13;
+									SetExplicitMinSize(BSize(unit * 672,
+										B_SIZE_UNSET));
+									SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
+										B_SIZE_UNLIMITED));
 								}
 
 	virtual	void				Shown() {}
@@ -27,6 +38,8 @@ public:
 	// The media services started again, or stopped: nodes, webs and
 	// connections the page holds are gone.
 	virtual	void				MediaServicesChanged(bool running) {}
+	// The window's administrator lock opened or closed.
+	virtual	void				LockChanged(bool unlocked) {}
 
 	// The values from when the window was opened, applied again.
 	virtual	bool				CanRevert() const { return false; }
