@@ -181,7 +181,7 @@ find_patches(const BMessage& archive, const char* field,
 		}
 		if (message.FindData("format", B_RAW_TYPE, &data, &size) == B_OK
 			&& size == (ssize_t)sizeof(media_format)) {
-			memcpy(&patch->format, data, sizeof(media_format));
+			patch->format = *static_cast<const media_format*>(data);
 		}
 		patches.AddItem(patch);
 	}
@@ -500,7 +500,7 @@ RoutingStore::PatchFor(RoutingNodeManager* manager,
 	patch.format.type = B_MEDIA_NO_TYPE;
 	if (routingChanged->FindData("format", B_RAW_TYPE, &data, &size) == B_OK
 		&& size == (ssize_t)sizeof(media_format)) {
-		memcpy(&patch.format, data, sizeof(media_format));
+		patch.format = *static_cast<const media_format*>(data);
 	}
 	return B_OK;
 }
