@@ -1,0 +1,47 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Media's window (issue #5680): the frame of R5's Settings
+ * (BAppearanceKit::BSettingsWindow) with one page per section. Step 1 has
+ * Audio Devices, Mixer, Channel EQ, MIDI (the SoundFont, as before) and
+ * Diagnostics; Routing and Formats & Codecs come in their own steps.
+ */
+#ifndef MEDIA_APP_WINDOW_H
+#define MEDIA_APP_WINDOW_H
+
+
+#include <SettingsWindow.h>
+
+
+class MediaPage;
+
+
+class MediaAppWindow : public BAppearanceKit::BSettingsWindow {
+public:
+								MediaAppWindow();
+	virtual						~MediaAppWindow();
+
+	virtual	bool				QuitRequested();
+	virtual	void				MessageReceived(BMessage* message);
+
+	virtual	void				Revert();
+	virtual	void				Defaults();
+	virtual	void				PageSelected(const char* id);
+	virtual	BBitmap*			PageIcon(const char* id, float side);
+
+private:
+			void				_AddPage(const char* id, const char* label,
+									const char* description, MediaPage* page);
+			MediaPage*			_PageFor(const char* id) const;
+			void				_UpdateButtons();
+			void				_WatchServer();
+
+			MediaPage*			fPages[8];
+			const char*			fPageIDs[8];
+			int32				fPageCount;
+			MediaPage*			fCurrent;
+};
+
+
+#endif	// MEDIA_APP_WINDOW_H

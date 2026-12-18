@@ -30,6 +30,7 @@
 // SPDX-License-Identifier: MIT
 #include <DataIO.h>
 #include <R5Admin.h>
+#include <math.h>
 // SPDX-SnippetEnd
 
 #include "AudioMixer.h"
@@ -129,6 +130,12 @@ MixerCore::MixerCore(AudioMixer *node)
 	fVirtualSurround(false)
 {
 	virtual_surround_init(&fSurround);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fOutputPeak[0] = 0;
+	fOutputPeak[1] = 0;
+// SPDX-SnippetEnd
 }
 
 
@@ -373,6 +380,17 @@ MixerCore::OutputChannelCount()
 {
 	return (fOutput) ? fOutput->GetOutputChannelCount() : 0;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+MixerCore::TakeOutputPeaks(float* peaks)
+{
+	mixer_take_peaks(fOutputPeak, peaks);
+}
+// SPDX-SnippetEnd
 
 
 bool
@@ -680,6 +698,20 @@ MixerCore::_MixThread()
 				info->base = (const char*)base;
 				info->sample_offset = sampleOffset;
 				info->gain = gain;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// The input's level after its gain, for Media's meters.
+				float peak = 0.0f;
+				const char* sample = (const char*)base;
+				for (int32 frame = 0; frame < fMixBufferFrameCount; frame++) {
+					float value = fabsf(*(const float*)sample);
+					if (value > peak)
+						peak = value;
+					sample += sampleOffset;
+				}
+				input->AddPeak(count == 1 ? -1 : channel % 2, peak * gain);
+// SPDX-SnippetEnd
 			}
 		}
 
@@ -758,6 +790,28 @@ MixerCore::_MixThread()
 				}
 			}
 		}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The level of the master output after its gain, for Media's meters.
+		for (int channel = 0; channel < fMixBufferChannelCount; channel++) {
+			float peak = 0.0f;
+			const float* sample = &fMixBuffer[channel];
+			for (int32 frame = 0; frame < fMixBufferFrameCount; frame++) {
+				float value = fabsf(*sample);
+				if (value > peak)
+					peak = value;
+				sample += fMixBufferChannelCount;
+			}
+			peak *= fOutputGain * fOutput->GetOutputChannelGain(channel);
+			if (fMixBufferChannelCount == 1) {
+				mixer_add_peak(&fOutputPeak[0], peak);
+				mixer_add_peak(&fOutputPeak[1], peak);
+			} else
+				mixer_add_peak(&fOutputPeak[channel % 2], peak);
+		}
+// SPDX-SnippetEnd
 
 		// request a buffer
 		BBuffer* buffer;
