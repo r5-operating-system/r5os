@@ -537,6 +537,18 @@ LanguageView::LanguageView(LanguageModule* module)
 
 LanguageView::~LanguageView()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The list does not delete its items: take them all out without a
+	// selection message, then delete them.
+	BList items;
+	for (int32 i = 0; i < fFallbackList->CountItems(); i++)
+		items.AddItem(fFallbackList->ItemAt(i));
+	fFallbackList->MakeEmpty();
+	for (int32 i = 0; i < items.CountItems(); i++)
+		delete static_cast<BListItem*>(items.ItemAt(i));
+// SPDX-SnippetEnd
 	if (fModule != NULL)
 		fModule->ClearView(this);
 }

@@ -121,7 +121,7 @@ ProgressWindow::ProgressWindow(const char* message,
 	int32 max, volatile bool* signalQuit)
 	:
 	BWindow(BRect(0, 0, 300, 200), B_TRANSLATE("Progress"), B_MODAL_WINDOW_LOOK,
-		B_MODAL_SUBSET_WINDOW_FEEL, B_ASYNCHRONOUS_CONTROLS
+		B_MODAL_SUBSET_WINDOW_FEEL, B_ASYNCHRONOUS_CONTROLS | B_NOT_CLOSABLE
 			| B_NOT_V_RESIZABLE | B_AUTO_UPDATE_SIZE_LIMITS),
 	fQuitListener(signalQuit)
 {
@@ -392,6 +392,9 @@ AppTypesView::_RemoveUninstalled()
 	BWindow* progressWindow = new ProgressWindow(
 		B_TRANSLATE("Removing missing apps"),
 		fTypeListView->FullListCountItems(), &quit);
+	// Not closable, so Abort is the only way out; the messenger still
+	// checks that the window is there before it is locked at the end.
+	BMessenger progressMessenger(progressWindow);
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -454,7 +457,14 @@ AppTypesView::_RemoveUninstalled()
 		}
 	}
 
-	progressWindow->PostMessage(B_QUIT_REQUESTED);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The window writes Abort into "quit" on this stack, so it is gone
+	// before this function returns: Quit() from this thread waits for it.
+	if (progressMessenger.LockTarget())
+		progressWindow->Quit();
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -646,9 +656,10 @@ AppTypesView::MessageReceived(BMessage* message)
 				FileTypeItem* item = dynamic_cast<FileTypeItem*>(
 					fTypeListView->ItemAt(index));
 				if (item != NULL) {
-					BMimeType type(item->Type());
+					// As _SetType() finds it for Edit…, also when the type
+					// has no application hint.
 					entry_ref ref;
-					if (type.GetAppHint(&ref) == B_OK)
+					if (be_roster->FindApp(item->Type(), &ref) == B_OK)
 						_OpenApplicationType(ref);
 				}
 // SPDX-SnippetEnd

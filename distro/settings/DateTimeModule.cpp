@@ -658,6 +658,14 @@ DateTimeView::DateTimeView(DateTimeModule* module, SettingsContext* context)
 DateTimeView::~DateTimeView()
 {
 	delete fTicker;
+	// As _FillZones(): the list does not delete its items (and their time
+	// zones): take them all out, then delete them.
+	BList items;
+	for (int32 i = 0; i < fZoneList->FullListCountItems(); i++)
+		items.AddItem(fZoneList->FullListItemAt(i));
+	fZoneList->MakeEmpty();
+	for (int32 i = 0; i < items.CountItems(); i++)
+		delete static_cast<BListItem*>(items.ItemAt(i));
 	if (fModule != NULL)
 		fModule->ClearView(this);
 }
@@ -1534,7 +1542,9 @@ DateTimeModule::SynchronizeNow()
 		return;
 	}
 	if (status != B_OK) {
+		// The thread never ran, so it never took the messenger either.
 		kill_thread(thread);
+		delete messenger;
 		fView->ShowSyncResult(status, NULL, 0);
 		return;
 	}

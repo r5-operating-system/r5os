@@ -564,9 +564,9 @@ SoftwareUpdateView::_ShowStatus(const BMessage& update)
 	fChannel->SetText(channel.String());
 	if (testKnown) {
 		fTestChannel->SetValue(testOn ? B_CONTROL_ON : B_CONTROL_OFF);
-		if (fTestChannel->IsHidden())
+		if (fTestChannel->IsHidden(fTestChannel))
 			fTestChannel->Show();
-	} else if (!fTestChannel->IsHidden())
+	} else if (!fTestChannel->IsHidden(fTestChannel))
 		fTestChannel->Hide();
 
 	// Last check.
@@ -685,11 +685,11 @@ SoftwareUpdateView::_UpdateControls()
 		problem = fStatus.GetString("error", "");
 	}
 	if (problem.IsEmpty()) {
-		if (!fNote->IsHidden())
+		if (!fNote->IsHidden(fNote))
 			fNote->Hide();
 	} else {
 		fNote->SetText(problem.String());
-		if (fNote->IsHidden())
+		if (fNote->IsHidden(fNote))
 			fNote->Show();
 	}
 }

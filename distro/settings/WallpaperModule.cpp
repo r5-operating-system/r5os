@@ -1650,27 +1650,27 @@ WallpaperView::Apply()
 
 	// With a picture: Fit and Browse…; with Solid color: the dots.
 	if (solid && desktop) {
-		if (!fPictureRow->IsHidden())
+		if (!fPictureRow->IsHidden(fPictureRow))
 			fPictureRow->Hide();
-		if (fColorRow->IsHidden())
+		if (fColorRow->IsHidden(fColorRow))
 			fColorRow->Show();
 	} else {
-		if (fPictureRow->IsHidden())
+		if (fPictureRow->IsHidden(fPictureRow))
 			fPictureRow->Show();
-		if (!fColorRow->IsHidden())
+		if (!fColorRow->IsHidden(fColorRow))
 			fColorRow->Hide();
 	}
 	fFitField->SetEnabled(!solid);
 	bool bars = desktop && (fit == R5_WALLPAPER_FIT
 		|| fit == R5_WALLPAPER_CENTER);
-	if (bars && fSwatch->IsHidden())
+	if (bars && fSwatch->IsHidden(fSwatch))
 		fSwatch->Show();
-	else if (!bars && !fSwatch->IsHidden())
+	else if (!bars && !fSwatch->IsHidden(fSwatch))
 		fSwatch->Hide();
 	bool manual = !solid && fit == R5_WALLPAPER_MANUAL;
-	if (manual && fManualHint->IsHidden())
+	if (manual && fManualHint->IsHidden(fManualHint))
 		fManualHint->Show();
-	else if (!manual && !fManualHint->IsHidden())
+	else if (!manual && !fManualHint->IsHidden(fManualHint))
 		fManualHint->Hide();
 
 	rgb_color color = fModule->Color();
@@ -1681,9 +1681,9 @@ WallpaperView::Apply()
 
 	fSame->SetValue(fModule->Target() < 0 ? B_CONTROL_ON : B_CONTROL_OFF);
 	fSame->SetEnabled(several && !span);
-	if (!several && !fSame->IsHidden())
+	if (!several && !fSame->IsHidden(fSame))
 		fSame->Hide();
-	else if (several && fSame->IsHidden())
+	else if (several && fSame->IsHidden(fSame))
 		fSame->Show();
 	fOutline->SetValue(fModule->Outline() ? B_CONTROL_ON : B_CONTROL_OFF);
 
