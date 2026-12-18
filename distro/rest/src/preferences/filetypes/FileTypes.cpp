@@ -86,6 +86,7 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			void				_OpenTypesPage();
+			BString				fArgvTab;
 // SPDX-SnippetEnd
 
 			// Add one degree of offset to the starting position of the next ApplicationTypeWindow
@@ -314,12 +315,10 @@ FileTypes::ArgvReceived(int32 argc, char** argv)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	// "-apps": the Application types window, from the File types page
-	// (#5677). Opened at once, so ReadyToRun() finds a window and does
-	// not open the page.
+	// "-apps": the Apps tab of the File types page (owner, 18 Dec 2026,
+	// #5677), which holds what the Application types window had.
 	if (argc == 2 && strcmp(argv[1], "-apps") == 0) {
-		BMessage open(kMsgOpenApplicationTypesWindow);
-		MessageReceived(&open);
+		fArgvTab = "apps";
 		return;
 	}
 // SPDX-SnippetEnd
@@ -512,16 +511,25 @@ FileTypes::_AppTypeCascade(BRect lastFrame)
 void
 FileTypes::_OpenTypesPage()
 {
-	if (fArgvType.Length() == 0) {
+	if (fArgvType.Length() == 0 && fArgvTab.Length() == 0) {
 		r5_settings_open_page("filetypes");
 		return;
 	}
 
-	// "-type <type>": the page selects that type, as the window did.
-	const char* arguments[] = { "--page", "filetypes", "--type",
-		fArgvType.String(), NULL };
-	be_roster->Launch("application/x-vnd.R5OS-Settings", 4, arguments);
+	// "-type <type>": the page selects that type, as the window did;
+	// "-apps": the page shows its Apps tab.
+	const char* arguments[5] = { "--page", "filetypes", NULL, NULL, NULL };
+	int32 count = 2;
+	if (fArgvType.Length() > 0) {
+		arguments[count++] = "--type";
+		arguments[count++] = fArgvType.String();
+	} else {
+		arguments[count++] = "--tab";
+		arguments[count++] = fArgvTab.String();
+	}
+	be_roster->Launch("application/x-vnd.R5OS-Settings", count, arguments);
 	fArgvType = "";
+	fArgvTab = "";
 }
 // SPDX-SnippetEnd
 

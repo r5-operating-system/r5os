@@ -3,18 +3,25 @@
  * SPDX-License-Identifier: MIT
  *
  * The File types page (#5677, docs/design/mockup-file-types.html): the main
- * window of Haiku's FileTypes as a Settings page under System.
+ * window of Haiku's FileTypes and its Application types window as a Settings
+ * page under System, on two tabs (owner, 18 Dec 2026): "File types" and
+ * "Apps" ("--tab types|apps").
  *
+ * File types:
  * - Left: a search field over the list of types. The search matches the
  *   description, the type and the extensions (FileTypeListView, Haiku's
  *   MimeTypeListView with a filter). Groups have readable names; the type
  *   string of the chosen type is under the list.
  * - Right: the chosen type's icon (drop an icon on it to change it, Haiku's
  *   icon view), its name and description, its extensions with Add… and
- *   Remove, and "Open with" (the preferred application) with Choose….
- * - More, folded like on the Mouse page: the recognition rule, the extra
- *   attributes Tracker shows, New type…, Delete type and Application
- *   types…, which starts FileTypes with "-apps" (its own window).
+ *   Remove, and "Open with" (the preferred application) with "Other app…".
+ * - More, folded like on the Mouse page: the recognition rule, the columns
+ *   Tracker shows, "New file type…" and "Delete file type".
+ *
+ * Apps (AppTypesView, Haiku's ApplicationTypesWindow): the apps, their name,
+ * signature, folder, version and description, Edit… (FileTypes' Application
+ * type window, opened by Settings), Open, Show in Tracker and "Remove missing
+ * apps".
  *
  * Every change goes to the MIME database at once, with Haiku's code: the
  * page builds FileTypes' icon view, attribute list, preferred app menu and
@@ -24,14 +31,18 @@
  * not locked.
  *
  * Revert: the page keeps how each type was the first time it was chosen,
- * and a type made with New type…; Revert writes those back (a type made on
- * the page goes again). Defaults (owner, 18 Dec 2026) works on the chosen
- * type only: it removes the person's copy, so the type as R5 ships it shows
- * again. It is gray when the person has no copy of that type, and for a
- * type R5 does not ship (that would delete it).
+ * and a type made with "New file type…"; Revert writes those back (a type
+ * made on the page goes again). Defaults (owner, 18 Dec 2026) works on the
+ * chosen type only: it removes the person's copy, so the type as R5 ships it
+ * shows again. The person's copy is a whole copy of the shipped type (the
+ * registrar copies the file on the first write to that type), so Defaults
+ * compares the fields the page shows and is gray when they are the same,
+ * when the person has no copy, and for a type R5 does not ship (that would
+ * delete it).
  */
 
 
+#include "AppTypesView.h"
 #include "FileTypeListView.h"
 #include "FileTypesViews.h"
 #include "SettingsFont.h"
@@ -41,6 +52,7 @@
 #include <Alert.h>
 #include <Bitmap.h>
 #include <Button.h>
+#include <CardLayout.h>
 #include <Catalog.h>
 #include <ControlLook.h>
 #include <Entry.h>
@@ -54,10 +66,12 @@
 #include <MenuItem.h>
 #include <Messenger.h>
 #include <Mime.h>
+#include <Node.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <Roster.h>
 #include <ScrollView.h>
+#include <SegmentedControl.h>
 #include <String.h>
 #include <StringList.h>
 #include <StringView.h>
@@ -67,9 +81,10 @@
 #include <Window.h>
 
 #include <stdio.h>
+#include <fs_attr.h>
+#include <new>
 #include <string.h>
 #include <strings.h>
-#include <sys/stat.h>
 
 #include <map>
 #include <set>
@@ -111,9 +126,17 @@ static const uint32 kMsgMoveUpAttribute = 'ftAu';
 static const uint32 kMsgMoveDownAttribute = 'ftAd';
 static const uint32 kMsgNewType = 'ftNt';
 static const uint32 kMsgDeleteType = 'ftDt';
-static const uint32 kMsgApplicationTypes = 'ftAp';
+static const uint32 kMsgTab = 'ftTb';
 
-static const char* kFileTypesSignature = "application/x-vnd.Haiku-FileTypes";
+enum {
+	kTabTypes = 0,
+	kTabApps
+};
+
+static const char* kTabNames[] = { "types", "apps" };
+
+using BAppearanceKit::BSegmentedControl;
+
 
 
 // #pragma mark - how a type is kept for Revert
@@ -343,21 +366,62 @@ restore_type(const char* name, const BMessage& want)
 	person's own (B_USER_SETTINGS_DIRECTORY) or one that comes with R5 or a
 	package (the data directories), as the MIME database looks them up.
 */
+//! Opens the file of \a type in the mime_db folder of \a which.
 static bool
-type_file_exists(directory_which which, const char* type)
+open_type_node(directory_which which, const char* type, BNode& node)
 {
 	BPath path;
 	if (type == NULL || find_directory(which, &path) != B_OK)
 		return false;
 	BString name(path.Path());
 	name << "/mime_db/" << BString(type).ToLower();
-	struct stat st;
-	return lstat(name.String(), &st) == 0;
+	return node.SetTo(name.String()) == B_OK;
 }
 
 
+//! Whether both files hold the same \a attribute, or neither has it.
 static bool
-type_is_shipped(const char* type)
+same_attribute(BNode& a, BNode& b, const char* attribute)
+{
+	attr_info infoA;
+	attr_info infoB;
+	bool hasA = a.GetAttrInfo(attribute, &infoA) == B_OK;
+	bool hasB = b.GetAttrInfo(attribute, &infoB) == B_OK;
+	if (hasA != hasB)
+		return false;
+	if (!hasA)
+		return true;
+	if (infoA.type != infoB.type || infoA.size != infoB.size)
+		return false;
+	if (infoA.size == 0)
+		return true;
+	if (infoA.size > 1024 * 1024)
+		return false;
+
+	char* dataA = new(std::nothrow) char[infoA.size];
+	char* dataB = new(std::nothrow) char[infoB.size];
+	bool same = dataA != NULL && dataB != NULL
+		&& a.ReadAttr(attribute, infoA.type, 0, dataA, infoA.size)
+			== (ssize_t)infoA.size
+		&& b.ReadAttr(attribute, infoB.type, 0, dataB, infoB.size)
+			== (ssize_t)infoB.size
+		&& memcmp(dataA, dataB, infoA.size) == 0;
+	delete[] dataA;
+	delete[] dataB;
+	return same;
+}
+
+
+/*!	Whether the person's copy of \a type differs from the type as R5 or a
+	package ships it, in a field this page shows. The registrar copies the
+	whole shipped file into the person's mime_db on the first write to a type
+	(DatabaseLocation::OpenWritableType), whatever field that write was for,
+	so a copy alone does not mean the person changed what the page shows.
+	False when the person has no copy or nothing ships the type (Defaults
+	would delete it then).
+*/
+static bool
+type_differs_from_shipped(const char* type)
 {
 	static const directory_which kShipped[] = {
 		B_USER_NONPACKAGED_DATA_DIRECTORY,
@@ -365,8 +429,25 @@ type_is_shipped(const char* type)
 		B_SYSTEM_NONPACKAGED_DATA_DIRECTORY,
 		B_SYSTEM_DATA_DIRECTORY
 	};
-	for (size_t i = 0; i < sizeof(kShipped) / sizeof(kShipped[0]); i++) {
-		if (type_file_exists(kShipped[i], type))
+	static const char* kFields[] = {
+		"META:S:DESC", "META:L:DESC", "META:PREF_APP", "META:EXTENS",
+		"META:ATTR_INFO", "META:SNIFF_RULE", "META:ICON", "META:M:STD_ICON",
+		"META:L:STD_ICON"
+	};
+
+	BNode person;
+	if (!open_type_node(B_USER_SETTINGS_DIRECTORY, type, person))
+		return false;
+
+	BNode shipped;
+	bool found = false;
+	for (size_t i = 0; i < B_COUNT_OF(kShipped) && !found; i++)
+		found = open_type_node(kShipped[i], type, shipped);
+	if (!found)
+		return false;
+
+	for (size_t i = 0; i < B_COUNT_OF(kFields); i++) {
+		if (!same_attribute(person, shipped, kFields[i]))
 			return true;
 	}
 	return false;
@@ -399,7 +480,6 @@ private:
 			void				_UpdatePreferredApps(BMimeType* type);
 			void				_AdoptPreferredApplication(BMessage* message);
 			void				_DeleteType();
-			void				_OpenApplicationTypes();
 
 			FileTypesModule*	fModule;
 			BMimeType			fCurrentType;
@@ -431,10 +511,32 @@ private:
 			BButton*			fMoveDownAttribute;
 			BButton*			fNewTypeButton;
 			BButton*			fDeleteTypeButton;
-			BButton*			fApplicationTypesButton;
 
 			BWindow*			fNewTypeWindow;
 			BFilePanel*			fFilePanel;
+};
+
+
+// #pragma mark - FileTypesPage
+
+
+/*!	The page: "File types" and "Apps" (owner, 18 Dec 2026) on a
+	BSegmentedControl over a card layout, as on the Keyboard page.
+	"--tab types|apps" picks one; "--type <type>" goes to File types.
+*/
+class FileTypesPage : public BGroupView {
+public:
+								FileTypesPage(FileTypesView* types);
+
+	virtual	void				AttachedToWindow();
+	virtual	void				MessageReceived(BMessage* message);
+
+private:
+			void				_ShowTab(int32 index);
+
+			BSegmentedControl*	fTabs;
+			BCardLayout*		fCards;
+			FileTypesView*		fTypes;
 };
 
 
@@ -588,9 +690,6 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 		B_TRANSLATE("New file type" B_UTF8_ELLIPSIS), new BMessage(kMsgNewType));
 	fDeleteTypeButton = new BButton("delete type",
 		B_TRANSLATE("Delete file type"), new BMessage(kMsgDeleteType));
-	fApplicationTypesButton = new BButton("application types",
-		B_TRANSLATE("Apps and their file types" B_UTF8_ELLIPSIS),
-		new BMessage(kMsgApplicationTypes));
 
 	BButton* buttons[] = { fAddExtension, fRemoveExtension, fAddAttribute,
 		fRemoveAttribute, fMoveUpAttribute, fMoveDownAttribute };
@@ -617,7 +716,6 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 			.Add(fNewTypeButton)
 			.Add(fDeleteTypeButton)
 			.AddGlue()
-			.Add(fApplicationTypesButton)
 			.End();
 	fAttributeLabel->SetExplicitAlignment(
 		BAlignment(B_ALIGN_LEFT, B_ALIGN_TOP));
@@ -701,7 +799,6 @@ FileTypesView::AttachedToWindow()
 	fMoveDownAttribute->SetTarget(this);
 	fNewTypeButton->SetTarget(this);
 	fDeleteTypeButton->SetTarget(this);
-	fApplicationTypesButton->SetTarget(this);
 
 	BMimeType::StartWatching(BMessenger(this));
 }
@@ -733,18 +830,6 @@ void
 FileTypesView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
-		case kMsgPageArguments:
-		{
-			// "--type <type>", from "FileTypes -type <type>"
-			BStringList arguments;
-			message->FindStrings("args", &arguments);
-			for (int32 i = 0; i + 1 < arguments.CountStrings(); i++) {
-				if (arguments.StringAt(i) == "--type")
-					SelectType(arguments.StringAt(i + 1).String());
-			}
-			break;
-		}
-
 		case kMsgTypeSearch:
 			fTypeList->SetFilter(fSearch->Text());
 			break;
@@ -971,10 +1056,6 @@ FileTypesView::MessageReceived(BMessage* message)
 			_DeleteType();
 			break;
 
-		case kMsgApplicationTypes:
-			_OpenApplicationTypes();
-			break;
-
 		case B_META_MIME_CHANGED:
 		{
 			const char* type;
@@ -1126,6 +1207,33 @@ FileTypesView::_UpdatePreferredApps(BMimeType* type)
 {
 	update_preferred_app_menu(fPreferredField->Menu(), type,
 		kMsgPreferredAppChosen);
+
+	// Haiku's menu shows the bare signature when the app's type has no
+	// name. Show the app's file name instead, and say so when no app has
+	// that signature (a type can name an app that is not installed).
+	BMenu* menu = fPreferredField->Menu();
+	for (int32 i = 0; i < menu->CountItems(); i++) {
+		BMenuItem* item = menu->ItemAt(i);
+		const char* signature;
+		if (item == NULL || item->Message() == NULL
+			|| item->Message()->FindString("signature", &signature) != B_OK
+			|| strcmp(item->Label(), signature) != 0) {
+			continue;
+		}
+		entry_ref ref;
+		BString label;
+		if (be_roster->FindApp(signature, &ref) == B_OK)
+			label = ref.name;
+		else {
+			label = B_TRANSLATE("Not installed (%signature%)");
+			label.ReplaceFirst("%signature%", signature);
+		}
+		item->SetLabel(label.String());
+	}
+	// Marking again puts the new label into the menu field.
+	BMenuItem* marked = menu->FindMarked();
+	if (marked != NULL)
+		marked->SetMarked(true);
 	// The menu's items are new: they report to the page, not the window.
 	fPreferredField->Menu()->SetTargetForItems(this);
 }
@@ -1194,16 +1302,89 @@ FileTypesView::_DeleteType()
 }
 
 
-//! FileTypes keeps the Application types window; "-apps" opens it.
-void
-FileTypesView::_OpenApplicationTypes()
+// #pragma mark - FileTypesPage
+
+
+FileTypesPage::FileTypesPage(FileTypesView* types)
+	:
+	BGroupView("filetypes page", B_VERTICAL, B_USE_DEFAULT_SPACING),
+	fTypes(types)
 {
-	const char* arguments[] = { "-apps", NULL };
-	status_t status = be_roster->Launch(kFileTypesSignature, 1, arguments);
-	if (status != B_OK && status != B_ALREADY_RUNNING) {
-		error_alert(B_TRANSLATE("Couldn't open Apps and their file types."),
-			status);
+	fTabs = new BSegmentedControl("tabs", new BMessage(kMsgTab));
+	fTabs->SetFont(r5_settings_plain_font());
+	fTabs->SetChosenFont(r5_settings_bold_font());
+	fTabs->AddSegment(B_TRANSLATE("File types"));
+	fTabs->AddSegment(B_TRANSLATE("Apps"));
+	fTabs->SetEqualWidths(true);
+	fTabs->SetValue(kTabTypes);
+
+	BView* cards = new BView("cards", 0);
+	fCards = new BCardLayout();
+	cards->SetLayout(fCards);
+	cards->SetViewColor(B_TRANSPARENT_COLOR);
+	fCards->AddView(fTypes);
+	fCards->AddView(new AppTypesView());
+	fCards->SetVisibleItem(kTabTypes);
+
+	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)
+		.AddGroup(B_HORIZONTAL, 0)
+			.AddGlue()
+			.Add(fTabs)
+			.AddGlue()
+			.End()
+		.Add(cards);
+}
+
+
+void
+FileTypesPage::AttachedToWindow()
+{
+	BGroupView::AttachedToWindow();
+	fTabs->SetTarget(this);
+}
+
+
+void
+FileTypesPage::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case kMsgTab:
+			_ShowTab(fTabs->Value());
+			break;
+
+		case kMsgPageArguments:
+		{
+			// "--tab types|apps"; "--type <type>" is for File types.
+			BStringList arguments;
+			message->FindStrings("args", &arguments);
+			for (int32 i = 0; i + 1 < arguments.CountStrings(); i++) {
+				if (arguments.StringAt(i) == "--tab") {
+					for (int32 tab = 0; tab < (int32)B_COUNT_OF(kTabNames);
+							tab++) {
+						if (arguments.StringAt(i + 1) == kTabNames[tab])
+							_ShowTab(tab);
+					}
+				} else if (arguments.StringAt(i) == "--type") {
+					_ShowTab(kTabTypes);
+					fTypes->SelectType(arguments.StringAt(i + 1).String());
+				}
+			}
+			break;
+		}
+
+		default:
+			BGroupView::MessageReceived(message);
 	}
+}
+
+
+void
+FileTypesPage::_ShowTab(int32 index)
+{
+	if (index < kTabTypes || index > kTabApps)
+		return;
+	fTabs->SetValue(index);
+	fCards->SetVisibleItem(index);
 }
 
 
@@ -1249,7 +1430,7 @@ FileTypesModule::CreateView(SettingsContext* context, BRect frame)
 	(void)frame;
 	fContext = context;
 	fView = new FileTypesView(this);
-	return fView;
+	return new FileTypesPage(fView);
 }
 
 
@@ -1347,8 +1528,7 @@ FileTypesModule::_UpdateDefaults()
 {
 	BMimeType type(fChosen.String());
 	fCanDefaults = fChosen.Length() > 0 && !type.IsSupertypeOnly()
-		&& type_file_exists(B_USER_SETTINGS_DIRECTORY, fChosen.String())
-		&& type_is_shipped(fChosen.String());
+		&& type_differs_from_shipped(fChosen.String());
 }
 
 

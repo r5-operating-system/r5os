@@ -132,6 +132,8 @@ SOURCES = (
     "FileTypeListView.cpp",
     "FileTypeListView.h",
     "FileTypesShared.cpp",
+    "AppTypesView.cpp",
+    "AppTypesView.h",
     "PointingDevices.cpp",
     "PointingDevices.h",
     "PowerModule.cpp",

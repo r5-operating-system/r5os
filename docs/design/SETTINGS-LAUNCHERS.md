@@ -73,7 +73,7 @@ What a launcher still needs:
 | Printers | `application/x-vnd.Be-PRNT` | `printers` | Covered since #4725 (30 Nov 2026), except adding a Print To File or serial printer (#5245) | Launcher (10 Dec 2026, regular image only) |
 | Input | `application/x-vnd.Haiku-Input` | `mouse` (also `touchpad`, `keyboard`) | Mouse and touchpad covered (17 Dec 2026, #5670), key repeat on Keyboard (18 Dec 2026, #5674) → launcher | Launcher, opens `mouse` (18 Dec 2026, #5674) |
 | Keymap | `application/x-vnd.Haiku-Keymap` | `keyboard` | Covered except the font menu for the key labels and "Open…" of a keymap file elsewhere (owner left them out) → launcher | Launcher (18 Dec 2026, #5674) |
-| FileTypes | `application/x-vnd.Haiku-FileTypes` | `filetypes` | Main window covered except "Same as…", File > Open… and the list settings (owner left them out); the windows for one file and one application stay → launcher for the main window | Launcher, keeps its file and application windows (18 Dec 2026, #5677) |
+| FileTypes | `application/x-vnd.Haiku-FileTypes` | `filetypes` | Main window and Application types window covered (tabs File types and Apps) except "Same as…", File > Open… and the list settings (owner left them out); the windows for one file and one application stay → launcher for both windows | Launcher, keeps its file and application windows (18 Dec 2026, #5677) |
 | Sounds | see below | `sound` | Not yet: the page is only an "Open" button | Open |
 
 Not a preference program, so no launcher: Theme (no separate program),
@@ -363,20 +363,24 @@ texts, because the page reads the names of the keymaps and drawings from it.
 
 ### FileTypes → `filetypes`
 
-Done (18 Dec 2026, #5677): the File types page has FileTypes' type list
-with a search, the icon, name, description, extensions and preferred
-application of a type, and under More the recognition rule, the extra
-attributes, "New file type…", "Delete file type" and "Apps and their
-file types…" (FileTypes' Application types window). Not on the
-page: "Same as…", File > Open… (Tracker's "File type…" does that) and the
-Settings menu (the icons are always shown, the rule is under More).
+Done (18 Dec 2026, #5677): the File types page has two tabs. "File
+types" has FileTypes' type list with a search, the icon, name,
+description, extensions and preferred application of a type, and under
+More the recognition rule, the extra attributes, "New file type…" and
+"Delete file type". "Apps" has FileTypes' Application types window: the
+apps, their information, Edit…, Open, Show in Tracker and "Remove
+missing apps"; Edit… opens FileTypes' Application type window inside
+Settings (owner, 18 Dec 2026: no separate FileTypes program in the
+Deskbar). Not on the page: "Same as…", File > Open… (Tracker's "File
+type…" does that) and the Settings menu (the icons are always shown, the
+rule is under More).
 FileTypes stays a program, because Tracker opens its windows for one file
 and for one application (the "File type…" add-on, `FileTypes <file>`).
 R5's `FileTypes.cpp` (`distro/rest/src/preferences/filetypes`) opens the
 page in place of its main window (`r5_settings_open_page("filetypes")`;
-`-type <type>` as `--page filetypes --type <type>`), opens Application
-types for `-apps`, and quits when no window of its own is open. It is in
-`R5_SETTINGS_LAUNCHERS`.
+`-type <type>` as `--page filetypes --type <type>`, `-apps` as
+`--page filetypes --tab apps`), and quits when no window of its own is
+open. It is in `R5_SETTINGS_LAUNCHERS`.
 
 ### Sounds: not yet
 

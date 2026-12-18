@@ -42,17 +42,13 @@
 const uint32 kMsgAddType = 'adtp';
 
 
-bool
-mimetype_is_application_signature(BMimeType& type)
-{
-	char preferredApp[B_MIME_TYPE_LENGTH];
-
-	// The preferred application of an application is the same
-	// as its signature.
-
-	return type.GetPreferredApp(preferredApp) == B_OK
-		&& !strcasecmp(type.Type(), preferredApp);
-}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// R5: mimetype_is_application_signature() is Haiku's, from
+// MimeTypeListView.cpp, which the File types add-on builds too (the
+// Application type window lists types with it); one definition only.
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

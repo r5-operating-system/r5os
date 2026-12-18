@@ -326,15 +326,18 @@ Addon settings_keyboard :
 	: $(r5SettingsLibs) libr5power.so tracker
 	;
 
-# File types (#5677): the main window of Haiku's FileTypes as a page. It
-# builds FileTypes' icon view, attribute list, preferred app menu, drop
-# target list and the Extension, Attribute and New file type windows
-# unchanged (src/preferences/filetypes; the three windows have R5's second
-# constructor in distro/rest, so they need no FileTypesWindow).
-# FileTypeListView is MimeTypeListView with a search; FileTypesViews has the
-# window's icon view and extension list; FileTypesShared has FileTypes.cpp's
-# helpers. libtracker has the fold, the alert and the menu icons; the icon
-# view includes <IconEditorProtocol.h> and Tracker's "IconMenuItem.h".
+# File types (#5677): the main window of Haiku's FileTypes as a page, with
+# its Application types window as the Apps tab (AppTypesView). It builds
+# FileTypes' icon view, attribute list, preferred app menu, drop target list,
+# the Extension, Attribute and New file type windows, and the Application
+# type window that Edit... opens (with its type list window, string view and
+# MimeTypeListView) unchanged (src/preferences/filetypes; the first three
+# windows have R5's second constructor in distro/rest, so they need no
+# FileTypesWindow). FileTypeListView is MimeTypeListView with a search;
+# FileTypesViews has the window's icon view and extension list;
+# FileTypesShared has FileTypes.cpp's helpers. libtracker has the fold and
+# the menu icons; the icon view includes <IconEditorProtocol.h> and Tracker's
+# "IconMenuItem.h".
 UseLibraryHeaders icon ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences filetypes ] ;
 # Tracker's headers go on these objects only, never with SubDirHdrs: the
@@ -344,9 +347,11 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences filetypes ] ;
 # SubDirSysHdrs src kits tracker); IconView.cpp includes <Attributes.h>.
 # FileTypes' own folder is on the quote path through SEARCH_SOURCE.
 r5FileTypesObjects = FileTypesModule.cpp FileTypesViews.cpp
-	FileTypeListView.cpp FileTypesShared.cpp AttributeListView.cpp
-	AttributeWindow.cpp DropTargetListView.cpp ExtensionWindow.cpp IconView.cpp
-	NewFileTypeWindow.cpp PreferredAppMenu.cpp ;
+	FileTypeListView.cpp FileTypesShared.cpp AppTypesView.cpp
+	AttributeListView.cpp AttributeWindow.cpp DropTargetListView.cpp
+	ExtensionWindow.cpp IconView.cpp NewFileTypeWindow.cpp PreferredAppMenu.cpp
+	ApplicationTypeWindow.cpp MimeTypeListView.cpp StringView.cpp
+	TypeListWindow.cpp ;
 ObjectSysHdrs $(r5FileTypesObjects)
 	: [ FDirName $(HAIKU_TOP) headers private tracker ]
 	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
@@ -355,6 +360,7 @@ Addon settings_filetypes :
 	FileTypesViews.cpp
 	FileTypeListView.cpp
 	FileTypesShared.cpp
+	AppTypesView.cpp
 	AttributeListView.cpp
 	AttributeWindow.cpp
 	DropTargetListView.cpp
@@ -362,6 +368,10 @@ Addon settings_filetypes :
 	IconView.cpp
 	NewFileTypeWindow.cpp
 	PreferredAppMenu.cpp
+	ApplicationTypeWindow.cpp
+	MimeTypeListView.cpp
+	StringView.cpp
+	TypeListWindow.cpp
 	SettingsFont.cpp
 	: $(r5SettingsLibs) tracker
 	;
@@ -481,9 +491,11 @@ R5SettingsPageCatalog settings_sound : LegacySound.cpp LegacyPages.cpp ;
 R5SettingsPageCatalog settings_keyboard : KeyboardModule.cpp
 	ModifierKeysView.cpp KeyboardLayoutView.cpp StatusMenuField.cpp ;
 R5SettingsPageCatalog settings_filetypes : FileTypesModule.cpp
-	FileTypesViews.cpp FileTypeListView.cpp FileTypesShared.cpp
+	FileTypesViews.cpp FileTypeListView.cpp FileTypesShared.cpp AppTypesView.cpp
 	AttributeListView.cpp AttributeWindow.cpp ExtensionWindow.cpp
-	IconView.cpp NewFileTypeWindow.cpp PreferredAppMenu.cpp ;
+	IconView.cpp NewFileTypeWindow.cpp PreferredAppMenu.cpp
+	ApplicationTypeWindow.cpp MimeTypeListView.cpp StringView.cpp
+	TypeListWindow.cpp ;
 R5SettingsPageCatalog settings_mouse : MouseModule.cpp ;
 R5SettingsPageCatalog settings_touchpad : TouchpadModule.cpp ;
 R5SettingsPageCatalog settings_printers : PrintersModule.cpp PrintersPage.cpp

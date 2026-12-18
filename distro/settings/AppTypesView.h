@@ -1,0 +1,64 @@
+/*
+ * Copyright 2006, Axel Dörfler, axeld@pinc-software.de. All rights reserved.
+ * Distributed under the terms of the MIT License.
+ */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Haiku's ApplicationTypesWindow (src/preferences/filetypes) as the Apps tab
+// of the File types page of Settings (owner, 18 Dec 2026, #5677): the same
+// list, information and buttons in a view. Edit… opens FileTypes'
+// Application type window inside Settings.
+// SPDX-SnippetEnd
+#ifndef APP_TYPES_VIEW_H
+#define APP_TYPES_VIEW_H
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <GroupView.h>
+#include <Mime.h>
+
+class BButton;
+class BTextView;
+
+class FileTypeListView;
+class StringView;
+
+
+class AppTypesView : public BGroupView {
+	public:
+		AppTypesView();
+		virtual ~AppTypesView();
+
+		virtual void AttachedToWindow();
+		virtual void DetachedFromWindow();
+		virtual void MessageReceived(BMessage* message);
+
+	private:
+		void _SetType(BMimeType* type, int32 forceUpdate = 0);
+		void _RemoveUninstalled();
+		void _OpenApplicationType(const entry_ref& ref);
+
+	private:
+		BMimeType		fCurrentType;
+
+		FileTypeListView* fTypeListView;
+		BButton*		fRemoveButton;
+
+		StringView*		fNameView;
+		StringView*		fSignatureView;
+		StringView*		fPathView;
+
+		StringView*		fVersionView;
+		StringView*		fDescriptionLabel;
+		BTextView*		fDescriptionView;
+
+		BButton*		fTrackerButton;
+		BButton*		fLaunchButton;
+		BButton*		fEditButton;
+};
+// SPDX-SnippetEnd
+
+#endif	// APP_TYPES_VIEW_H
