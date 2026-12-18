@@ -1196,11 +1196,22 @@ TMenuPanelView::_BuildRows()
 float
 TMenuPanelView::_HomeBodyHeight() const
 {
-	float height = _PinnedHeight() + Size(8);
-	if (fShowRecent) {
-		height += _HeaderHeight() + fRecent.size() * _RowHeight() + Size(8);
+	// One height, whatever is in it (the design's "one height" rule, lead's
+	// QEMU run 2): Home with a full Recent list, the number of recent
+	// documents and apps the settings ask for, at most five rows; also when
+	// there is nothing recent or Recent is switched off. Home then has room
+	// under the pins; search and All apps use all of it.
+	int32 rows = kRecentCount;
+	TBarApp* app = dynamic_cast<TBarApp*>(be_app);
+	if (app != NULL) {
+		desk_settings* settings = app->Settings();
+		int32 wanted = std::max((int32)0, settings->recentDocsCount)
+			+ std::max((int32)0, settings->recentAppsCount);
+		if (wanted > 0)
+			rows = std::min(wanted, kRecentCount);
 	}
-	return height + _AllAppsHeight();
+	return _PinnedHeight() + Size(8) + _HeaderHeight() + rows * _RowHeight()
+		+ Size(8) + _AllAppsHeight();
 }
 
 
