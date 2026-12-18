@@ -68,6 +68,10 @@ status_t r5_settings_find_pages(const char* query, BMessage* results);
 
 Deskbar never loads a Settings add-on.
 
+**Mount (owner, 18 Dec 2026).** Right-clicking the Tracker (Home) pin shows Haiku's Mount menu (`BPrivate::MountMenu` from libtracker, as `DeskbarMountMenu` does today, with its Settings… item for Disk mount) next to Pin/Unpin. There is no other Mount entry in the panel; Tracker's own Mount menu on the desktop and in its windows stays, and removable disks keep mounting by themselves (Settings › Tracker › Disk mount).
+
+**Account pictures (owner, 18 Dec 2026).** One libr5ui call, `r5_account_picture()`, gives the person's photo everywhere an account is shown: the Deskbar menu, Sign in, the lock screen, the administrator prompt, Settings › Accounts and the shared user card and list items. Without a photo they keep the People icon. Inside Login (uid 0) the call reads the picture file itself; it never asks Login.
+
 Desktop and Deskbar tells the running Deskbar about the new check box with the message `'R5ap'` and a bool `"on"`, like its other Deskbar messages; Deskbar keeps the value in its own settings file.
 
 ## Not in this round
