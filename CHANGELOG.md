@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-18 - Tests: the QEMU harness no longer takes pictures after the guest moved on
+
+- **Problem:** QEMU runs showed Settings windows fading off the screen 8 to 20 s after launch while `ps` and `hey` said the window was shown. It did not happen by hand (the owner watched for 140 s). `scripts/qemu-aomi.py` runs the guest's `aomi:` lines one after another, and a screendump or vram dump takes about 0.35 s; the guest kept going and had already sent `hey Settings quit` when the late pictures were taken. The fade in them was the close animation, and the Deskbar had already dropped the Settings row. Mistake: the window-fade guest scripts asked for a picture and quit right after it, so the pictures were of the quit.
+- **What changed:** `qemu-aomi.py` stops the guest (QMP `stop`, then `cont`) while it runs a batch with a `shot`, `vram` or the new `sync` line, and polls every 0.2 s instead of 0.4 s. A guest script writes `aomi: sync` and sleeps 1 s before it quits a program or changes the screen right after a picture. Every line goes to `<out-dir>/aomi-host.log` with the host time and how many guest lines were waiting. New guest scripts `window-fade-guest.sh`, `window-fade-ab-guest.sh` and `window-fade-sound-guest.sh` use it. `aomi: vram NAME` saves the VGA card's memory next to the screendump, and `AOMI_KERNEL_LINES` adds lines to the image's kernel settings file.
+- **Still open:** the Sound page's Output tab once did not reach the screen in an 8 s shot with nothing queued before it (Sound PR image, 4 of 4 launches). The Sound page change (the first Refresh() after the show) avoids it; why R5 showed nothing is not found.
+- **Tested:** by the lead in QEMU on the #5682 image, before the stop and `sync` change: with a 30 s wait before the quit, File types, Keyboard and Mouse kept their window in all 102 pictures (`aomi-host.log` showed the backlog). The stop, `cont` and `sync` change itself has not run yet; `py_compile` and `sh -n` pass.
+
 ## 2026-12-18 - Docs: Skia without a GPU and the Intel steps
 
 - **Problem:** `docs/GPU-ARCHITECTURE.md` and `docs/APP-SERVER-GPU-DRAWING.md` still said that without a supported GPU Skia draws on Lavapipe, and the Intel table still had I1 to I3 as open. Both were out of date.
