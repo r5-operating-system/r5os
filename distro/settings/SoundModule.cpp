@@ -49,6 +49,7 @@
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <ColumnTypes.h>
+#include <ControlLook.h>
 #include <Deskbar.h>
 #include <Directory.h>
 #include <Entry.h>
@@ -806,7 +807,10 @@ SoundView::_InputTab()
 			.End()
 		.Add(new BStringView(NULL, B_TRANSLATE("Input level")), 0, 2)
 		.Add(fMeter, 1, 2)
-		.Add(fMeterHint, 1, 3);
+		.AddGroup(B_HORIZONTAL, 0, 1, 3)
+			.Add(fMeterHint)
+			.AddGlue()
+			.End();
 	grid->GridLayout()->SetColumnWeight(1, 1.0f);
 	fInputGrid = grid->GridLayout();
 
@@ -974,7 +978,9 @@ SoundView::_SetInitialVisibility()
 
 /*!	One label column on Output and Input, as wide as the widest label and
 	without extra space, so the controls of both tabs start at one x (the
-	File types page's way).
+	File types page's way). Weight 0 alone left Input's label column wider
+	(lead's QEMU shots of 79e605440e: controls at x 657 against 496), so the
+	column also gets that width as its maximum.
 */
 void
 SoundView::_SetLabelColumn()
@@ -987,10 +993,14 @@ SoundView::_SetLabelColumn()
 		if (labels[i] != NULL)
 			width = std::max(width, ceilf(be_plain_font->StringWidth(labels[i])));
 	}
+	// A menu field's label item adds the label spacing (BMenuField::
+	// LabelLayoutItem::BaseMinSize()); the column is as wide as that.
+	width += be_control_look->DefaultLabelSpacing();
 	BGridLayout* grids[] = { fOutputGrid, fInputGrid };
 	for (size_t i = 0; i < B_COUNT_OF(grids); i++) {
 		grids[i]->SetColumnWeight(0, 0.0f);
 		grids[i]->SetMinColumnWidth(0, width);
+		grids[i]->SetMaxColumnWidth(0, width);
 	}
 }
 
