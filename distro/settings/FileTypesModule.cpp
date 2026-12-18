@@ -815,6 +815,14 @@ FileTypesView::SetLabelWidth(float width)
 FileTypesView::~FileTypesView()
 {
 	delete fFilePanel;
+	// The extension list does not delete its items: take them all out
+	// without a selection message, then delete them.
+	BList items;
+	for (int32 i = 0; i < fExtensionList->CountItems(); i++)
+		items.AddItem(fExtensionList->ItemAt(i));
+	fExtensionList->MakeEmpty();
+	for (int32 i = 0; i < items.CountItems(); i++)
+		delete static_cast<BListItem*>(items.ItemAt(i));
 	if (fModule != NULL)
 		fModule->ClearView(this);
 }

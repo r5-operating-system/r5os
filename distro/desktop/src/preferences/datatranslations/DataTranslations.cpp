@@ -184,7 +184,12 @@ DataTranslationsApplication::RefsReceived(BMessage* message)
 				B_TRANSLATE("The new translator has been installed "
 					"successfully."), B_TRANSLATE("OK"));
 			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-			alert->Go(NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Waits for OK: ReadyToRun() quits the launcher right after this.
+			alert->Go();
+// SPDX-SnippetEnd
 		} else
 			_InstallError(ref.name, status);
 	}

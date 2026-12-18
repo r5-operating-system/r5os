@@ -931,10 +931,12 @@ MouseView::Refresh()
 	fPicture->SetChosen(fChosenButton);
 	_UpdateButtonControls();
 
-	// Haiku's formulas (Input's SettingsView::UpdateFromSettings())
-	fPointerSpeed->SetValue((int32)((log(settings->MouseSpeed() / 8192.0)
+	// Haiku's formulas (Input's SettingsView::UpdateFromSettings()), rounded:
+	// the value written below is cut to an integer, so the cut back here
+	// would land one step lower than the slider stood.
+	fPointerSpeed->SetValue((int32)round((log(settings->MouseSpeed() / 8192.0)
 		/ log(2)) * 1000 / 6));
-	fAcceleration->SetValue((int32)(sqrt(settings->AccelerationFactor()
+	fAcceleration->SetValue((int32)round(sqrt(settings->AccelerationFactor()
 		/ 16384.0) * 1000 / 4));
 	fClickSpeed->SetValue((int32)((1000000LL - settings->ClickSpeed())
 		/ 1000));
@@ -1065,8 +1067,10 @@ MouseView::MessageReceived(BMessage* message)
 		case kMsgPointerSpeed:
 			if (settings != NULL) {
 				// slow = 8192, fast = 524287 (Input's InputMouse.cpp)
-				settings->SetMouseSpeed((int32)pow(2,
-					fPointerSpeed->Value() * 6.0 / 1000) * 8192);
+				// Multiplied before the cast: Input's (int32)pow(...) * 8192
+				// kept only whole powers, in steps of 8192.
+				settings->SetMouseSpeed((int32)(pow(2,
+					fPointerSpeed->Value() * 6.0 / 1000) * 8192));
 				fModule->Changed();
 			}
 			break;
@@ -1074,8 +1078,8 @@ MouseView::MessageReceived(BMessage* message)
 		case kMsgAcceleration:
 			if (settings != NULL) {
 				// slow = 0, fast = 262144 (Input's InputMouse.cpp)
-				settings->SetAccelerationFactor((int32)pow(
-					fAcceleration->Value() * 4.0 / 1000, 2) * 16384);
+				settings->SetAccelerationFactor((int32)(pow(
+					fAcceleration->Value() * 4.0 / 1000, 2) * 16384));
 				fModule->Changed();
 			}
 			break;

@@ -175,8 +175,10 @@ public:
 		fContent->ResizeTo(contentWidth, contentHeight);
 		fContent->InvalidateLayout(true);
 		fContent->Layout(true);
+		// IsHidden(fBar): the bar's own state. Plain IsHidden() is also true
+		// while this page is a hidden card, and Show() would then run twice.
 		if (overflow) {
-			if (fBar->IsHidden())
+			if (fBar->IsHidden(fBar))
 				fBar->Show();
 			fBar->MoveTo(width - barWidth, 0);
 			fBar->ResizeTo(barWidth, height);
@@ -186,7 +188,7 @@ public:
 			fBar->SetValue(value);
 		} else {
 			fBar->SetRange(0, 0);
-			if (!fBar->IsHidden())
+			if (!fBar->IsHidden(fBar))
 				fBar->Hide();
 		}
 		fScrolling = false;

@@ -422,8 +422,13 @@ MediaReplicant::MessageReceived(BMessage* message)
 				break;
 			thread_id thread = spawn_thread(&set_default_output,
 				"set default output", B_NORMAL_PRIORITY, info);
-			if (thread < 0 || resume_thread(thread) != B_OK)
+			if (thread < 0 || resume_thread(thread) != B_OK) {
+				// A thread that never ran is killed, so it cannot start
+				// later with the info deleted here.
+				if (thread >= 0)
+					kill_thread(thread);
 				delete info;
+			}
 			break;
 		}
 // SPDX-SnippetEnd

@@ -338,6 +338,19 @@ FileTypeListView::FileTypeListView(const char* name,
 
 FileTypeListView::~FileTypeListView()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// DetachedFromWindow() frees the items of an attached list; this frees
+	// those of a list deleted while detached. Taken out first, without the
+	// selection message DeselectAll() would send.
+	BList items;
+	for (int32 i = 0; i < FullListCountItems(); i++)
+		items.AddItem(FullListItemAt(i));
+	MakeEmpty();
+	for (int32 i = 0; i < items.CountItems(); i++)
+		delete static_cast<BListItem*>(items.ItemAt(i));
+// SPDX-SnippetEnd
 }
 
 

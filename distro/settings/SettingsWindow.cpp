@@ -382,13 +382,13 @@ SettingsList::UpdateScrollBar()
 		bar->SetExplicitMinSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
 		bar->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
 		bar->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-		if (bar->IsHidden())
+		if (bar->IsHidden(bar))
 			bar->Show();
 	} else {
 		bar->SetExplicitMinSize(BSize(0, 0));
 		bar->SetExplicitMaxSize(BSize(0, 0));
 		bar->SetExplicitPreferredSize(BSize(0, 0));
-		if (!bar->IsHidden())
+		if (!bar->IsHidden(bar))
 			bar->Hide();
 	}
 	if (Parent() != NULL)
@@ -613,9 +613,9 @@ SearchField::_SyncHint()
 	bool empty = Text() == NULL || Text()[0] == '\0';
 	fHint->MoveTo(text.left + left, text.top);
 	fHint->ResizeTo(text.Width() - left, text.Height());
-	if (empty && fHint->IsHidden())
+	if (empty && fHint->IsHidden(fHint))
 		fHint->Show();
-	else if (!empty && !fHint->IsHidden())
+	else if (!empty && !fHint->IsHidden(fHint))
 		fHint->Hide();
 }
 
@@ -824,8 +824,10 @@ PageScroller::DoLayout()
 	fContent->ResizeTo(contentWidth, contentHeight);
 	fContent->InvalidateLayout(true);
 	fContent->Layout(true);
+	// IsHidden(fBar): the bar's own state. Plain IsHidden() is also true
+	// while this page is a hidden card, and Show() would then run twice.
 	if (overflow) {
-		if (fBar->IsHidden())
+		if (fBar->IsHidden(fBar))
 			fBar->Show();
 		fBar->MoveTo(width - barWidth, 0);
 		fBar->ResizeTo(barWidth, height);
@@ -837,7 +839,7 @@ PageScroller::DoLayout()
 			fBar->SetValue(value);
 	} else {
 		fBar->SetRange(0, 0);
-		if (!fBar->IsHidden())
+		if (!fBar->IsHidden(fBar))
 			fBar->Hide();
 	}
 	fScrolling = false;

@@ -1494,7 +1494,9 @@ KeyboardModule::RevertSettings(SettingsContext* context)
 	fContext = context;
 
 	entry_ref ref;
-	if (fCurrent != fOpened && current_keymap_ref(ref) == B_OK) {
+	// Also after Save as… with no key changed: then only the name differs.
+	if ((fCurrent != fOpened || fName != fOpenedName)
+		&& current_keymap_ref(ref) == B_OK) {
 		fOpened.SetName(fOpenedName.String());
 		if (fOpened.Save(ref) == B_OK && fCurrent.Load(ref) == B_OK) {
 			fName = fOpenedName;

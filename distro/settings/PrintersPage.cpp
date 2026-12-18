@@ -152,9 +152,10 @@ printer_name_ok(const char* name)
 static void
 set_hidden(BView* view, bool hidden)
 {
-	if (hidden && !view->IsHidden())
+	// IsHidden(view): the view's own state, also while the page is hidden.
+	if (hidden && !view->IsHidden(view))
 		view->Hide();
-	else if (!hidden && view->IsHidden())
+	else if (!hidden && view->IsHidden(view))
 		view->Show();
 }
 
