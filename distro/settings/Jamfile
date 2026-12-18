@@ -338,6 +338,56 @@ Addon settings_keyboard :
 	: $(r5SettingsLibs) libr5power.so tracker
 	;
 
+# File types (#5677): the main window of Haiku's FileTypes as a page, with
+# its Application types window as the Apps tab (AppTypesView). It builds
+# FileTypes' icon view, attribute list, preferred app menu, drop target list,
+# the Extension, Attribute and New file type windows, and the Application
+# type window that Edit... opens (with its type list window, string view and
+# MimeTypeListView) unchanged (src/preferences/filetypes; the first three
+# windows have R5's second constructor in distro/rest, so they need no
+# FileTypesWindow). FileTypeListView is MimeTypeListView with a search;
+# FileTypesViews has the window's icon view and extension list;
+# FileTypesShared has FileTypes.cpp's helpers. libtracker has the fold and
+# the menu icons; the icon view includes <IconEditorProtocol.h> and Tracker's
+# "IconMenuItem.h".
+UseLibraryHeaders icon ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences filetypes ] ;
+# Tracker's headers go on these objects only, never with SubDirHdrs: the
+# add-ons after this one would see them too (headers/private/tracker has a
+# pr_server.h that the Printers page's "pr_server.h" would find first).
+# These are the paths FileTypes' own Jamfile has (UsePrivateHeaders tracker,
+# SubDirSysHdrs src kits tracker); IconView.cpp includes <Attributes.h>.
+# FileTypes' own folder is on the quote path through SEARCH_SOURCE.
+r5FileTypesObjects = FileTypesModule.cpp FileTypesViews.cpp
+	FileTypeListView.cpp FileTypesShared.cpp AppTypesView.cpp
+	AttributeListView.cpp AttributeWindow.cpp DropTargetListView.cpp
+	ExtensionWindow.cpp IconView.cpp NewFileTypeWindow.cpp PreferredAppMenu.cpp
+	ApplicationTypeWindow.cpp MimeTypeListView.cpp StringView.cpp
+	TypeListWindow.cpp ;
+ObjectSysHdrs $(r5FileTypesObjects)
+	: [ FDirName $(HAIKU_TOP) headers private tracker ]
+	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
+Addon settings_filetypes :
+	FileTypesModule.cpp
+	FileTypesViews.cpp
+	FileTypeListView.cpp
+	FileTypesShared.cpp
+	AppTypesView.cpp
+	AttributeListView.cpp
+	AttributeWindow.cpp
+	DropTargetListView.cpp
+	ExtensionWindow.cpp
+	IconView.cpp
+	NewFileTypeWindow.cpp
+	PreferredAppMenu.cpp
+	ApplicationTypeWindow.cpp
+	MimeTypeListView.cpp
+	StringView.cpp
+	TypeListWindow.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) tracker
+	;
+
 # The Printers page (docs/PRINTERS.md, issue #4725). It talks to
 # print_server through the admin port and finds network printers with
 # r5_mdns (libnetwork).
@@ -453,6 +503,19 @@ R5SettingsPageCatalog settings_sound : SoundModule.cpp SoundEventList.cpp
 	SoundFilePanel.cpp PeakView.cpp ;
 R5SettingsPageCatalog settings_keyboard : KeyboardModule.cpp
 	ModifierKeysView.cpp KeyboardLayoutView.cpp StatusMenuField.cpp ;
+# The catalog step preprocesses the sources with the headers set on its
+# catkeys target (ExtractCatalogEntries in build/jam/LocaleRules), not with
+# the objects' ObjectSysHdrs: give it Tracker's folders too, on that target
+# only, or AppTypesView, IconView and PreferredAppMenu lose their strings.
+SYSHDRS on <x-vnd.R5OS-settings_filetypes>en.catkeys = $(SYSHDRS)
+	[ FDirName $(HAIKU_TOP) headers private tracker ]
+	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
+R5SettingsPageCatalog settings_filetypes : FileTypesModule.cpp
+	FileTypesViews.cpp FileTypeListView.cpp FileTypesShared.cpp AppTypesView.cpp
+	AttributeListView.cpp AttributeWindow.cpp ExtensionWindow.cpp
+	IconView.cpp NewFileTypeWindow.cpp PreferredAppMenu.cpp
+	ApplicationTypeWindow.cpp MimeTypeListView.cpp StringView.cpp
+	TypeListWindow.cpp ;
 R5SettingsPageCatalog settings_mouse : MouseModule.cpp ;
 R5SettingsPageCatalog settings_touchpad : TouchpadModule.cpp ;
 R5SettingsPageCatalog settings_printers : PrintersModule.cpp PrintersPage.cpp

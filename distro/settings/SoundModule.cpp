@@ -555,7 +555,6 @@ private:
 			BSlider*			fMixerMaster;
 			BCheckBox*			fMixerMasterMute;
 			BGroupView*			fProgramRows;
-			BStringView*		fNoPrograms;
 			BList				fProgramSliders;
 			BList				fProgramMutes;
 
@@ -830,8 +829,6 @@ SoundView::_MixerTab()
 		false, true, B_FANCY_BORDER);
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(u * 190.0f)));
 	scroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(u * 190.0f)));
-	fNoPrograms = hint_view("no programs",
-		B_TRANSLATE("No app plays sound now."));
 
 	BBox* box = new BBox("mixer box");
 	box->SetLabel(r5_settings_box_title(B_TRANSLATE("App volume")));
@@ -844,7 +841,6 @@ SoundView::_MixerTab()
 			.Add(fMixerMasterMute)
 			.End()
 		.Add(scroll)
-		.Add(fNoPrograms)
 		.Add(hint_view("mixer hint",
 			B_TRANSLATE("Apps show up here while they play sound.")));
 	box->AddChild(inside);
@@ -1114,8 +1110,6 @@ SoundView::_RebuildPrograms()
 	}
 	fProgramRows->GroupLayout()->AddItem(
 		BSpaceLayoutItem::CreateGlue());
-
-	show_view(fNoPrograms, fModule->CountPrograms() == 0);
 }
 
 

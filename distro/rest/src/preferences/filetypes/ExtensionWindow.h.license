@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2006 Axel Dörfler
+SPDX-License-Identifier: MIT
+Copied from Haiku src/preferences/filetypes/ExtensionWindow.h, with a second constructor that takes the page as target and the window to center over, for the File types page of Settings (#5677); the MIT notice stays in the file. The R5 changes are SPDX snippets, MIT.
