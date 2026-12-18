@@ -326,6 +326,35 @@ Addon settings_keyboard :
 	: $(r5SettingsLibs) libr5power.so tracker
 	;
 
+# File types (#5677): the main window of Haiku's FileTypes as a page. It
+# builds FileTypes' icon view, attribute list, preferred app menu, drop
+# target list and the Extension, Attribute and New file type windows
+# unchanged (src/preferences/filetypes; the three windows have R5's second
+# constructor in distro/rest, so they need no FileTypesWindow).
+# FileTypeListView is MimeTypeListView with a search; FileTypesViews has the
+# window's icon view and extension list; FileTypesShared has FileTypes.cpp's
+# helpers. libtracker has the fold, the alert and the menu icons; the icon
+# view includes <IconEditorProtocol.h> and Tracker's "IconMenuItem.h".
+UseLibraryHeaders icon ;
+SubDirHdrs $(HAIKU_TOP) headers private tracker ;
+SubDirHdrs $(HAIKU_TOP) src preferences filetypes ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences filetypes ] ;
+Addon settings_filetypes :
+	FileTypesModule.cpp
+	FileTypesViews.cpp
+	FileTypeListView.cpp
+	FileTypesShared.cpp
+	AttributeListView.cpp
+	AttributeWindow.cpp
+	DropTargetListView.cpp
+	ExtensionWindow.cpp
+	IconView.cpp
+	NewFileTypeWindow.cpp
+	PreferredAppMenu.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) tracker
+	;
+
 # The Printers page (docs/PRINTERS.md, issue #4725). It talks to
 # print_server through the admin port and finds network printers with
 # r5_mdns (libnetwork).
@@ -440,6 +469,10 @@ R5SettingsPageCatalog settings_accounts : AccountsModule.cpp AccountDialogs.cpp 
 R5SettingsPageCatalog settings_sound : LegacySound.cpp LegacyPages.cpp ;
 R5SettingsPageCatalog settings_keyboard : KeyboardModule.cpp
 	ModifierKeysView.cpp KeyboardLayoutView.cpp StatusMenuField.cpp ;
+R5SettingsPageCatalog settings_filetypes : FileTypesModule.cpp
+	FileTypesViews.cpp FileTypeListView.cpp FileTypesShared.cpp
+	AttributeListView.cpp AttributeWindow.cpp ExtensionWindow.cpp
+	IconView.cpp NewFileTypeWindow.cpp PreferredAppMenu.cpp ;
 R5SettingsPageCatalog settings_mouse : MouseModule.cpp ;
 R5SettingsPageCatalog settings_touchpad : TouchpadModule.cpp ;
 R5SettingsPageCatalog settings_printers : PrintersModule.cpp PrintersPage.cpp
