@@ -7,20 +7,22 @@
  * program and device, drag from an output to an input to connect,
  * right-click a cable to disconnect, Tidy Up, and Cortex's add-ons palette.
  * Shown by default: audio programs and devices; Show All shows the rest.
- * Like Cortex, the page does not put connections back when it opens
- * (issue #5691).
+ * The person's own changes are kept (RoutingStore) and put back while
+ * Media runs.
  */
 #ifndef ROUTING_VIEW_H
 #define ROUTING_VIEW_H
 
 
 #include "MediaPage.h"
+#include "RoutingStore.h"
 
 
 class BButton;
 class BCheckBox;
 class BGroupView;
 class BMessageFilter;
+class BMessageRunner;
 class BScrollView;
 class BStringView;
 class BWindow;
@@ -54,9 +56,12 @@ private:
 			void				_Build();
 			void				_TearDown();
 			void				_ReleaseManager();
+			void				_SaveViewState();
+			void				_ScheduleApply();
 			void				_TogglePalette();
 			void				_ClosePalette();
 			void				_SetShowAll(bool showAll);
+			void				_MoveTo(const RoutingStore& target);
 
 			CORTEX_NAMESPACE::RouteAppNodeManager* fManager;
 			CORTEX_NAMESPACE::MediaRoutingView* fRoutingView;
@@ -69,6 +74,9 @@ private:
 			BButton*			fTidyUpButton;
 			BWindow*			fPalette;
 			BMessageFilter*		fPaletteFilter;
+			BMessageRunner*		fApplyRunner;
+			RoutingStore		fStore;
+			RoutingStore		fOpenStore;
 			bool				fShown;
 };
 

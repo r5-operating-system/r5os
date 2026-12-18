@@ -57,6 +57,12 @@
 #include <Entry.h>
 #include <List.h>
 #include <Message.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <MediaAddOn.h>
+#include <Messenger.h>
+// SPDX-SnippetEnd
 
 #include "IStateArchivable.h"
 
@@ -252,10 +258,26 @@ public:						// *** operations
 // SPDX-License-Identifier: MIT
 public:						// *** R5: the Routing page of Media (#5680)
 
+	// sent to the routing target after the person connected or
+	// disconnected two jacks: "connected" bool, "source" and
+	// "destination" int32 (the node ids), "output" and "input" string
+	// (the names as Cortex's ConnectionIO saves them), "format" raw
+	// media_format (the requested format)
+	// sent to the routing target after the person added a node from the
+	// add-ons palette or released one: "added" bool, "node" string and
+	// "kinds" int64 (the node's name and kinds, as Cortex saves a node),
+	// "dormant" raw dormant_node_info (added only)
+	enum {
+		M_ROUTING_CHANGED = 'r5Rc',
+		M_ROUTING_NODE_CHANGED = 'r5Rn'
+	};
+
 	// Media's page: the window shortcuts are added by addShortcuts()
-	// while the page is shown, not when the view is attached. Call
-	// before the view is attached.
-	void					setEmbedded();
+	// while the page is shown, not when the view is attached, and the
+	// connections the person makes or breaks are told to the target.
+	// Call before the view is attached.
+	void					setEmbedded(
+								const BMessenger& routingTarget);
 
 	// false: only audio programs and devices (a node with an audio
 	// input or output, and the system mixer); true: every node, video
@@ -396,6 +418,15 @@ private:					// *** internal methods
 	// every panel and wire again, after setShowAll()
 	void					_reloadContent();
 
+	// tells the routing target (setEmbedded())
+	void					_reportRouting(
+								bool connected,
+								const Connection& connection) const;
+	void					_reportNode(
+								bool added,
+								const char* name,
+								uint32 kinds,
+								const dormant_node_info* info) const;
 // SPDX-SnippetEnd
 
 private:
@@ -429,6 +460,7 @@ private:
 	// Media's Routing page (setEmbedded(), setShowAll())
 	bool					m_embedded;
 	bool					m_showAll;
+	BMessenger				m_routingTarget;
 // SPDX-SnippetEnd
 	
 	// state info for currently inactive nodes (cached from importState())
