@@ -111,6 +111,11 @@ FILES = (
     "src/preferences/media/MidiSettingsView.h",
     "src/preferences/media/ParameterWebView.cpp",
     "src/preferences/media/ParameterWebView.h",
+    # R5: the Routing page, Cortex's routing view in Media (#5680 step 2)
+    "src/preferences/media/RoutingStore.cpp",
+    "src/preferences/media/RoutingStore.h",
+    "src/preferences/media/RoutingView.cpp",
+    "src/preferences/media/RoutingView.h",
     # R5: the media theme's view of one parameter group, public (#5680)
     "headers/private/media/DefaultMediaTheme.h",
     # R5: the 10-band EQ takes the sound card's own format (#5680)

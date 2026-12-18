@@ -14,6 +14,8 @@ The Back, Forward, Up, and Home pictures in `libr5icons.so` are unmodified HVIF 
 
 Sendan (`distro/apps/sendan`) carries two pieces of Haiku Mail, both under the Open Tracker License, copyright Be Incorporated: the toolbar pictures of `src/apps/mail/pictures.rdef`, unmodified, in `MailIcons.rdef` (notice `distro/apps/sendan/MAIL_ICON_NOTICE.txt`), and the HTML-to-text filter of `src/apps/mail/Content.cpp` in `HtmlToText.cpp`, with its license header kept and R5's changes as MIT snippets. The rest of Sendan is MIT.
 
+Cortex (`haiku/src/apps/cortex`), Haiku's media routing program, is BSD-3-Clause: copyright 1999-2000 Eric Moon, and in a few support files also 1998-1999 Be Incorporated, under the same three clauses. Since 18 Dec 2026 its routing view, node manager and add-ons palette are linked into Media and shown as Media's Routing page (`distro/media/src/preferences/media/RoutingView.cpp`); the program Cortex only opens that page. The R5 changes inside Cortex's files (`distro/rest/src/apps/cortex`) are MIT snippets; Media's own files around it are MIT. The licence text is `LICENSES/BSD-3-Clause.txt`, and About R5 credits Cortex with its copyright and licence, as the second clause asks for a binary.
+
 ## Identified in this repository
 
 ### SDL3 and sdl2-compat

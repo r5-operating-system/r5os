@@ -136,6 +136,8 @@ MediaRoutingView::MediaRoutingView(
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	m_backgroundColorChosen = false;
+	m_embedded = false;
+	m_showAll = false;
 // SPDX-SnippetEnd
 	SetItemAlignment(5.0, 5.0);
 	_initLayout();
@@ -218,6 +220,12 @@ DiagramWire *MediaRoutingView::createWire(
 			{
 				showErrorMessage(B_TRANSLATE("Could not connect"), error);
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (error == B_OK)
+				_reportRouting(true, connection);
+// SPDX-SnippetEnd
 		}
 	}
 	return 0;
@@ -284,6 +292,12 @@ MediaRoutingView::MessageDropped(BPoint point, BMessage *message)
 							BPoint dropPoint, dropOffset;
 							dropPoint = message->DropPoint(&dropOffset);
 							m_lastDropPoint = Align(ConvertFromScreen(dropPoint - dropOffset));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+							_reportNode(true, droppedNode->name(),
+								droppedNode->kind(), &info);
+// SPDX-SnippetEnd
 						} else {
 							BString s = B_TRANSLATE(
 								"Could not instantiate '%infoname%'");
@@ -350,7 +364,13 @@ void MediaRoutingView::AttachedToWindow()
 	add_observer(this, manager);
 
 	// add the context-menu shortcuts to the window
-	_addShortcuts();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// (Media's page adds them while it is shown: addShortcuts())
+	if (!m_embedded)
+		_addShortcuts();
+// SPDX-SnippetEnd
 
 	// populate with existing nodes & connections
 	_initContent();
@@ -1306,6 +1326,16 @@ status_t MediaRoutingView::_addPanelFor(
 	manager->unlock();
 	if (!error)
 	{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Show All is off and this is no audio node (a node the person
+		// just dropped is always shown)
+		if (id != m_lastDroppedNode && !_isShown(ref)) {
+			updateDataRect();
+			return B_OK;
+		}
+// SPDX-SnippetEnd
 		add_observer(this, ref);
 		MediaNodePanel *panel = 0;
 		if (id == m_lastDroppedNode) // this was instantiated thru drag & drop
@@ -1729,13 +1759,31 @@ void MediaRoutingView::_deleteSelection()
 			MediaNodePanel *panel = dynamic_cast<MediaNodePanel *>(SelectedItemAt(i));
 			if (panel && panel->ref->isInternal())
 			{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// the name, before the node goes
+				BString name(panel->ref->name());
+				uint32 kind = panel->ref->kind();
+// SPDX-SnippetEnd
 				status_t error = panel->ref->releaseNode();
 				if (error)
 				{
 					BString s = B_TRANSLATE("Could not release '%refname%'");
-					s.ReplaceFirst("%rename%", panel->ref->name());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					// the placeholder was "%rename%", never replaced
+					s.ReplaceFirst("%refname%", name);
+// SPDX-SnippetEnd
 					showErrorMessage(s, error);
 				}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (error == B_OK)
+					_reportNode(false, name, kind, NULL);
+// SPDX-SnippetEnd
 			}
 		}
 	}
@@ -1746,12 +1794,24 @@ void MediaRoutingView::_deleteSelection()
 			MediaWire *wire = dynamic_cast<MediaWire *>(SelectedItemAt(i));
 			if (wire && !(wire->connection.flags() & Connection::LOCKED))
 			{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// the names and the format, before the wire goes
+				Connection connection(wire->connection);
+// SPDX-SnippetEnd
 				status_t error = manager->disconnect(wire->connection);
 				if (error)
 				{
 					showErrorMessage(
 						B_TRANSLATE("Could not disconnect"), error);
 				}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (error == B_OK)
+					_reportRouting(false, connection);
+// SPDX-SnippetEnd
 			}
 		}
 	}
@@ -1931,6 +1991,12 @@ MediaRoutingView::_fetchInactiveNodeState(MediaNodePanel *forPanel, BMessage *ou
 		// found match; extract message & remove entry
 		*outMessage = e->state;
 		m_inactiveNodeState.RemoveItem(n);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the entry was lost before
+		delete e;
+// SPDX-SnippetEnd
 		return B_OK;
 	}
 
@@ -1949,6 +2015,209 @@ MediaRoutingView::_emptyInactiveNodeState()
 	}
 	m_inactiveNodeState.MakeEmpty();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// -------------------------------------------------------- //
+// *** R5: the Routing page of Media (#5680)
+// -------------------------------------------------------- //
+
+void
+MediaRoutingView::setEmbedded(const BMessenger& routingTarget)
+{
+	m_embedded = true;
+	m_routingTarget = routingTarget;
+}
+
+
+void
+MediaRoutingView::setShowAll(bool showAll)
+{
+	if (showAll == m_showAll)
+		return;
+	m_showAll = showAll;
+	if (Window() != NULL && manager != NULL)
+		_reloadContent();
+}
+
+
+void
+MediaRoutingView::addShortcuts()
+{
+	if (Window() != NULL)
+		_addShortcuts();
+}
+
+
+void
+MediaRoutingView::removeShortcuts()
+{
+	// the keys of _addShortcuts()
+	BWindow* window = Window();
+	if (window == NULL)
+		return;
+	window->RemoveShortcut('A', B_COMMAND_KEY);
+	window->RemoveShortcut('K', B_COMMAND_KEY);
+	window->RemoveShortcut('T', B_COMMAND_KEY);
+	window->RemoveShortcut('P', B_COMMAND_KEY);
+	window->RemoveShortcut('P', B_COMMAND_KEY | B_SHIFT_KEY);
+	window->RemoveShortcut('I', B_COMMAND_KEY);
+}
+
+
+bool
+MediaRoutingView::_isShown(NodeRef* ref) const
+{
+	if (m_showAll || (ref->kind() & B_SYSTEM_MIXER) != 0)
+		return true;
+
+	// a program or device with an audio input or output; video nodes,
+	// time sources and other nodes without audio are hidden
+	const media_type kAudioTypes[] = {
+		B_MEDIA_RAW_AUDIO,
+		B_MEDIA_ENCODED_AUDIO
+	};
+	for (uint32 i = 0; i < B_COUNT_OF(kAudioTypes); i++) {
+		if ((ref->kind() & B_BUFFER_CONSUMER) != 0) {
+			std::vector<media_input> inputs;
+			if (ref->getFreeInputs(inputs, kAudioTypes[i]) == B_OK
+				&& !inputs.empty()) {
+				return true;
+			}
+			inputs.clear();
+			if (ref->getConnectedInputs(inputs, kAudioTypes[i]) == B_OK
+				&& !inputs.empty()) {
+				return true;
+			}
+		}
+		if ((ref->kind() & B_BUFFER_PRODUCER) != 0) {
+			std::vector<media_output> outputs;
+			if (ref->getFreeOutputs(outputs, kAudioTypes[i]) == B_OK
+				&& !outputs.empty()) {
+				return true;
+			}
+			outputs.clear();
+			if (ref->getConnectedOutputs(outputs, kAudioTypes[i]) == B_OK
+				&& !outputs.empty()) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+
+void
+MediaRoutingView::_reloadContent()
+{
+	// Keep the place of every box, also of one that is hidden now: a box
+	// that comes back takes it from m_inactiveNodeState (_addPanelFor()).
+	for (uint32 n = 0; n < CountItems(DiagramItem::M_BOX); n++) {
+		MediaNodePanel* panel = dynamic_cast<MediaNodePanel*>(
+			ItemAt(n, DiagramItem::M_BOX));
+		if (panel == NULL)
+			continue;
+		BMessage state;
+		panel->exportState(&state);
+		m_inactiveNodeState.AddItem(new _inactive_node_state_entry(
+			panel->ref->name(), panel->ref->kind(), state));
+	}
+
+	DeselectAll(DiagramItem::M_ANY);
+	while (CountItems(DiagramItem::M_WIRE) > 0) {
+		DiagramItem* wire = ItemAt(0, DiagramItem::M_WIRE);
+		RemoveItem(wire);
+		delete wire;
+	}
+	while (CountItems(DiagramItem::M_BOX) > 0) {
+		DiagramItem* box = ItemAt(0, DiagramItem::M_BOX);
+		RemoveItem(box);
+		delete box;
+	}
+
+	Autolock lock(manager);
+
+	// Boxes that had a place first, so that a new box finds a free one.
+	for (int32 pass = 0; pass < 2; pass++) {
+		void* cookie = 0;
+		NodeRef* ref;
+		while (manager->getNextRef(&ref, &cookie) == B_OK) {
+			bool hadPlace = false;
+			for (int32 n = 0; n < m_inactiveNodeState.CountItems(); n++) {
+				_inactive_node_state_entry* entry
+					= reinterpret_cast<_inactive_node_state_entry*>(
+						m_inactiveNodeState.ItemAt(n));
+				if (entry->name == ref->name() && entry->kind == ref->kind()) {
+					hadPlace = true;
+					break;
+				}
+			}
+			if (hadPlace == (pass == 0)) {
+				_addPanelFor(ref->id(),
+					BPoint(M_CLEANUP_H_MARGIN, M_CLEANUP_V_MARGIN));
+			}
+		}
+	}
+
+	void* cookie = 0;
+	Connection connection;
+	while (manager->getNextConnection(&connection, &cookie) == B_OK)
+		_addWireFor(connection);
+
+	updateDataRect();
+	Invalidate();
+}
+
+
+void
+MediaRoutingView::_reportRouting(bool connected,
+	const Connection& connection) const
+{
+	if (!m_embedded || !m_routingTarget.IsValid())
+		return;
+
+	// The names Cortex's ConnectionIO saves: the name the output and the
+	// input had before they were connected, when the node manager knows
+	// it, otherwise the name they have now.
+	const char* outputName = connection.outputName();
+	const char* inputName = connection.inputName();
+	const char* hint;
+	media_format hintFormat;
+	if (connection.getOutputHint(&hint, &hintFormat) == B_OK)
+		outputName = hint;
+	if (connection.getInputHint(&hint, &hintFormat) == B_OK)
+		inputName = hint;
+
+	BMessage message(M_ROUTING_CHANGED);
+	message.AddBool("connected", connected);
+	message.AddInt32("source", connection.sourceNode());
+	message.AddInt32("destination", connection.destinationNode());
+	message.AddString("output", outputName);
+	message.AddString("input", inputName);
+	message.AddData("format", B_RAW_TYPE, &connection.requestedFormat(),
+		sizeof(media_format));
+	m_routingTarget.SendMessage(&message);
+}
+
+
+void
+MediaRoutingView::_reportNode(bool added, const char* name, uint32 kinds,
+	const dormant_node_info* info) const
+{
+	if (!m_embedded || !m_routingTarget.IsValid())
+		return;
+
+	BMessage message(M_ROUTING_NODE_CHANGED);
+	message.AddBool("added", added);
+	message.AddString("node", name);
+	message.AddInt64("kinds", kinds);
+	if (info != NULL)
+		message.AddData("dormant", B_RAW_TYPE, info, sizeof(*info));
+	m_routingTarget.SendMessage(&message);
+}
+// SPDX-SnippetEnd
 
 
 // END -- MediaRoutingView.cpp --

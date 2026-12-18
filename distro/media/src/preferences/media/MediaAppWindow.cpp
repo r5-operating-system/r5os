@@ -22,6 +22,7 @@
 #include "MediaPage.h"
 #include "MidiSettingsView.h"
 #include "MixerView.h"
+#include "RoutingView.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -57,6 +58,9 @@ MediaAppWindow::MediaAppWindow()
 	_AddPage("devices", B_TRANSLATE("Audio Devices"),
 		B_TRANSLATE("Inputs, outputs and how each device runs"),
 		new AudioDevicesView());
+	_AddPage("routing", B_TRANSLATE("Routing"),
+		B_TRANSLATE("Patch any output to any input"),
+		new RoutingView());
 	_AddPage("mixer", B_TRANSLATE("Mixer"),
 		B_TRANSLATE("One channel strip per source, with level meters"),
 		new MixerView());
@@ -180,6 +184,7 @@ MediaAppWindow::PageIcon(const char* id, float side)
 	};
 	const page_icon icons[] = {
 		{ "devices", "Misc_Speaker_Box" },
+		{ "routing", "App_Cortex" },
 		{ "mixer", "Prefs_Media" },
 		{ "eq", "App_Pulse" },
 		{ "midi", "App_MidiPlayer" },
