@@ -69,7 +69,7 @@ static const uint32 kMsgOpenMediaSettings = 'mese';
 
 static const char* kReplicantName = "MediaReplicant";
 	// R5 name needed: the Sound page of Settings adds and removes the
-	// replicant by this name ("Show volume control in the Deskbar")
+	// replicant by this name ("Show volume in the Deskbar")
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

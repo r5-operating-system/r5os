@@ -363,9 +363,9 @@ texts, because the page reads the names of the keymaps and drawings from it.
 ### Sounds → `sound`
 
 Done (18 Dec 2026, #5679): the Sound page has Sounds' event list with the
-sound menu, Play and "Other…" on its System sounds tab, next to Output,
-Input and Mixer. Sounds (`SoundsLauncher.cpp`, signature
-`application/x-vnd.Haiku-Sounds`) opens `sound` with `--tab system-sounds`
+sound menu, Play and "Other…" on its Sound effects tab, next to Output,
+Input and App volume. Sounds (`SoundsLauncher.cpp`, signature
+`application/x-vnd.Haiku-Sounds`) opens `sound` with `--tab effects`
 and is in `R5_SETTINGS_LAUNCHERS`. Its window sources are not built; the
 page builds its `SoundFilePanel.cpp` and a copy of its event list
 (`distro/settings/SoundEventList.cpp`). `LegacyPages.cpp` is gone: Sounds

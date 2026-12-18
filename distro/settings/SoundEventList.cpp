@@ -107,7 +107,7 @@ SoundEventRow::SetPath(const char* _path)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	bool none = _path == NULL || _path[0] == '\0';
-	SetField(new BStringField(none ? B_TRANSLATE("<none>") : path.Leaf()),
+	SetField(new BStringField(none ? B_TRANSLATE("None") : path.Leaf()),
 		kSoundColumn);
 	// SPDX-SnippetEnd
 }

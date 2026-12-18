@@ -5,7 +5,9 @@
  * The Sound page (#5679, docs/design/mockup-sound.html): the everyday parts
  * of Haiku's Media and Sounds preferences as a Settings page under System.
  * Four tabs, as the Keyboard page has them (a BSegmentedControl over a card
- * layout, "--tab" names output, input, mixer and system-sounds):
+ * layout, "--tab" names output, input, apps and effects; the first names,
+ * mixer and system-sounds, still work). The labels follow macOS and Windows
+ * (owner, 18 Dec 2026):
  *
  * - Output: the output device with Test, the volume and Mute (the system
  *   mixer's master gain), virtual surround for headphones (behind the lock,
@@ -13,9 +15,9 @@
  *   the Deskbar volume control, and "Media…" for everything else.
  * - Input: the input device, its level (the sound card's input gain, when
  *   it has one) and a meter of what it hears while the tab is shown.
- * - Mixer: the master volume and one volume and Mute per program that is
+ * - App volume: the master volume and one volume and Mute per program that is
  *   connected to the system mixer.
- * - System sounds: the events and their sound files (Sounds' event list,
+ * - Sound effects: the events and their sound files (Sounds' event list,
  *   SoundEventList.cpp, and its SoundFilePanel).
  *
  * The devices and virtual surround go through libr5media (R5Media.h), the
@@ -134,7 +136,11 @@ enum {
 	kTabSystemSounds
 };
 
-static const char* const kTabNames[] = { "output", "input", "mixer",
+static const char* const kTabNames[] = { "output", "input", "apps",
+	"effects" };
+// The names of the first version of the page (#5679 before the owner's
+// labels), so a link made with them still opens the right tab.
+static const char* const kOldTabNames[] = { "output", "input", "mixer",
 	"system-sounds" };
 
 // The Deskbar volume control: desklink's replicant, added from its file and
@@ -342,7 +348,7 @@ name_program(const media_node& mixer, SoundProgram* program, float iconSide)
 		if (be_roster->GetRunningAppInfo(portInfo.team, &appInfo) != B_OK)
 			return;
 		if (strcasecmp(appInfo.signature, kAddonServerSignature) == 0) {
-			program->name = B_TRANSLATE("System sounds");
+			program->name = B_TRANSLATE("Sound effects");
 			return;
 		}
 		BString localized;
@@ -553,7 +559,7 @@ private:
 			BList				fProgramSliders;
 			BList				fProgramMutes;
 
-			// System sounds
+			// Sound effects
 			SoundEventList*		fEvents;
 			BStringView*		fEventLabel;
 			BPopUpMenu*			fFileMenu;
@@ -605,8 +611,8 @@ SoundView::SoundView(SoundModule* module)
 	fTabs->SetChosenFont(r5_settings_bold_font());
 	fTabs->AddSegment(B_TRANSLATE("Output"));
 	fTabs->AddSegment(B_TRANSLATE("Input"));
-	fTabs->AddSegment(B_TRANSLATE("Mixer"));
-	fTabs->AddSegment(B_TRANSLATE("System sounds"));
+	fTabs->AddSegment(B_TRANSLATE("App volume"));
+	fTabs->AddSegment(B_TRANSLATE("Sound effects"));
 	fTabs->SetEqualWidths(true);
 	fTabs->SetValue(kTabOutput);
 
@@ -662,9 +668,9 @@ SoundView::_GainSlider(const char* name, uint32 what,
 BView*
 SoundView::_OutputTab()
 {
-	fOutputMenu = new BPopUpMenu(B_TRANSLATE("<none>"));
+	fOutputMenu = new BPopUpMenu(B_TRANSLATE("None"));
 	fOutputField = new BMenuField("output field",
-		B_TRANSLATE("Play sound on:"), fOutputMenu);
+		B_TRANSLATE("Play sound through:"), fOutputMenu);
 	fTest = new BButton("test", B_TRANSLATE("Test"), new BMessage(kMsgTest));
 
 	fVolume = _GainSlider("volume", kMsgMasterGain, NULL);
@@ -679,17 +685,17 @@ SoundView::_OutputTab()
 		fSurroundMenu->AddItem(new BMenuItem(surroundLabels[i], message));
 	}
 	fSurroundField = new BMenuField("surround field",
-		B_TRANSLATE("Virtual surround for headphones:"), fSurroundMenu);
+		B_TRANSLATE("Headphone surround"), fSurroundMenu);
 	fSurroundHint = hint_view("surround hint",
-		B_TRANSLATE("Takes effect after the media services restart."));
+		B_TRANSLATE("Takes effect after the sound system restarts."));
 	fRestart = new BButton("restart", B_TRANSLATE("Restart now"),
 		new BMessage(kMsgRestart));
 	fSurroundLock = hint_view("surround lock",
-		B_TRANSLATE("Virtual surround applies to everyone on this computer: "
+		B_TRANSLATE("Headphone surround applies to everyone on this computer: "
 			"open the lock first."));
 
 	fDeskbar = new BCheckBox("deskbar",
-		B_TRANSLATE("Show volume control in the Deskbar"),
+		B_TRANSLATE("Show volume in the Deskbar"),
 		new BMessage(kMsgDeskbar));
 	fMedia = new BButton("media", B_TRANSLATE("Media" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgOpenMedia));
@@ -706,7 +712,7 @@ SoundView::_OutputTab()
 			.Add(fTest)
 			.AddGlue()
 			.End()
-		.Add(new BStringView(NULL, B_TRANSLATE("Volume:")), 0, 1)
+		.Add(new BStringView(NULL, B_TRANSLATE("Volume")), 0, 1)
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING, 1, 1)
 			.Add(fVolume)
 			.Add(fMute)
@@ -749,11 +755,11 @@ SoundView::_OutputTab()
 BView*
 SoundView::_InputTab()
 {
-	fInputMenu = new BPopUpMenu(B_TRANSLATE("<none>"));
+	fInputMenu = new BPopUpMenu(B_TRANSLATE("None"));
 	fInputField = new BMenuField("input field",
 		B_TRANSLATE("Record sound from:"), fInputMenu);
 
-	fLevelLabel = new BStringView(NULL, B_TRANSLATE("Input level:"));
+	fLevelLabel = new BStringView(NULL, B_TRANSLATE("Input volume"));
 	fLevelLow = new BStringView(NULL, B_TRANSLATE("Low"));
 	fLevelLow->SetAlignment(B_ALIGN_RIGHT);
 	fLevel = new BSlider("input level", NULL, new BMessage(kMsgInputLevel),
@@ -767,8 +773,7 @@ SoundView::_InputTab()
 
 	fMeter = new PeakView("meter", false, true);
 	fMeterHint = hint_view("meter hint",
-		B_TRANSLATE("Speak or play something: the bar moves when the input "
-			"hears it."));
+		B_TRANSLATE("Speak to test your microphone."));
 
 	BGridView* grid = new BGridView(B_USE_DEFAULT_SPACING,
 		B_USE_DEFAULT_SPACING);
@@ -786,7 +791,7 @@ SoundView::_InputTab()
 			.Add(fLevelNone)
 			.AddGlue()
 			.End()
-		.Add(new BStringView(NULL, B_TRANSLATE("Speak to test:")), 0, 2)
+		.Add(new BStringView(NULL, B_TRANSLATE("Input level")), 0, 2)
 		.Add(fMeter, 1, 2)
 		.Add(fMeterHint, 1, 3);
 	grid->GridLayout()->SetColumnWeight(1, 1.0f);
@@ -826,22 +831,22 @@ SoundView::_MixerTab()
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(u * 190.0f)));
 	scroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(u * 190.0f)));
 	fNoPrograms = hint_view("no programs",
-		B_TRANSLATE("No program plays sound now."));
+		B_TRANSLATE("No app plays sound now."));
 
 	BBox* box = new BBox("mixer box");
-	box->SetLabel(r5_settings_box_title(B_TRANSLATE("Volume per program")));
+	box->SetLabel(r5_settings_box_title(B_TRANSLATE("App volume")));
 	BGroupView* inside = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(inside)
 		.SetInsets(B_USE_DEFAULT_SPACING)
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
-			.Add(new BStringView(NULL, B_TRANSLATE("Master:")))
+			.Add(new BStringView(NULL, B_TRANSLATE("Volume")))
 			.Add(fMixerMaster)
 			.Add(fMixerMasterMute)
 			.End()
 		.Add(scroll)
 		.Add(fNoPrograms)
 		.Add(hint_view("mixer hint",
-			B_TRANSLATE("Programs show up here while they play sound.")));
+			B_TRANSLATE("Apps show up here while they play sound.")));
 	box->AddChild(inside);
 
 	BGroupView* tab = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
@@ -862,7 +867,7 @@ SoundView::_SystemSoundsTab()
 	fEvents->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(u * 230.0f)));
 	fEvents->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(u * 230.0f)));
 
-	fFileMenu = new BPopUpMenu(B_TRANSLATE("<none>"));
+	fFileMenu = new BPopUpMenu(B_TRANSLATE("None"));
 	fFileField = new BMenuField("file field", NULL, fFileMenu);
 	fEventLabel = new BStringView("event label", "");
 	fEventPlay = new BButton("play", B_TRANSLATE("Play"),
@@ -1015,7 +1020,7 @@ SoundView::_FillDevices(BPopUpMenu* menu, uint64 kind, uint32 what)
 	menu->SetTargetForItems(this);
 	menu->SetLabelFromMarked(true);
 	if (menu->FindMarked() == NULL && menu->Superitem() != NULL)
-		menu->Superitem()->SetLabel(B_TRANSLATE("<none>"));
+		menu->Superitem()->SetLabel(B_TRANSLATE("None"));
 }
 
 
@@ -1150,11 +1155,11 @@ SoundView::_RefreshSurround()
 	show_view(fRestart, pending || fRestarting);
 	fRestart->SetEnabled(!fRestarting);
 	if (fRestarting) {
-		fSurroundHint->SetText(B_TRANSLATE("Restarting the media "
-			"services" B_UTF8_ELLIPSIS));
+		fSurroundHint->SetText(B_TRANSLATE("Restarting the sound "
+			"system" B_UTF8_ELLIPSIS));
 	} else {
-		fSurroundHint->SetText(B_TRANSLATE("Takes effect after the media "
-			"services restart."));
+		fSurroundHint->SetText(B_TRANSLATE("Takes effect after the sound "
+			"system restarts."));
 	}
 }
 
@@ -1188,8 +1193,10 @@ void
 SoundView::_SelectTab(const char* name)
 {
 	for (size_t i = 0; i < B_COUNT_OF(kTabNames); i++) {
-		if (strcmp(name, kTabNames[i]) == 0)
+		if (strcmp(name, kTabNames[i]) == 0
+			|| strcmp(name, kOldTabNames[i]) == 0) {
 			_ShowTab(i);
+		}
 	}
 }
 
@@ -1284,8 +1291,7 @@ SoundView::_StartMeter()
 
 	uint32 channels = fRecorder->Format().u.raw_audio.channel_count;
 	fMeter->SetChannelCount(channels >= 2 ? 2 : 1);
-	fMeterHint->SetText(B_TRANSLATE("Speak or play something: the bar moves "
-		"when the input hears it."));
+	fMeterHint->SetText(B_TRANSLATE("Speak to test your microphone."));
 
 	BMessage tick(kMsgMeterTick);
 	fMeterRunner = new BMessageRunner(BMessenger(this), &tick,
@@ -1503,7 +1509,7 @@ SoundView::_FillEventFiles()
 	while (BMenuItem* item = fFileMenu->RemoveItem((int32)0))
 		delete item;
 
-	fFileMenu->AddItem(new BMenuItem(B_TRANSLATE("<none>"),
+	fFileMenu->AddItem(new BMenuItem(B_TRANSLATE("None"),
 		new BMessage(kMsgEventNone)));
 	fFileMenu->AddSeparatorItem();
 
@@ -1619,7 +1625,7 @@ SoundView::MessageReceived(BMessage* message)
 
 		case kMsgPageArguments:
 		{
-			// "--tab <name>", from the Sounds launcher
+			// "--tab <name>", from the Sounds launcher ("effects")
 			BStringList arguments;
 			message->FindStrings("args", &arguments);
 			for (int32 i = 0; i + 1 < arguments.CountStrings(); i++) {
@@ -1750,7 +1756,7 @@ SoundView::MessageReceived(BMessage* message)
 				BString error;
 				status_t status = r5_media_set_virtual_surround(on, error);
 				if (status != B_OK) {
-					BString text(B_TRANSLATE("Could not save virtual "
+					BString text(B_TRANSLATE("Could not save headphone "
 						"surround:\n%error%"));
 					text.ReplaceFirst("%error%", error.IsEmpty()
 						? strerror(status) : error.String());
@@ -1977,8 +1983,8 @@ SoundModule::~SoundModule()
 const char*
 SoundModule::Description() const
 {
-	return B_TRANSLATE_COMMENT("Choose where sound plays and the system "
-		"sounds", "Fixed text (#5679): translate the meaning, keep it short");
+	return B_TRANSLATE_COMMENT("Choose where sound plays and records",
+		"Fixed text (#5679): translate the meaning, keep it short");
 }
 
 
@@ -1987,7 +1993,7 @@ SoundModule::Keywords() const
 {
 	return B_TRANSLATE_COMMENT(
 		"sound audio volume mute speaker headphones output input microphone "
-		"mixer surround beep media sounds events",
+		"mixer surround beep media sounds events effects apps",
 		"Search words, separated by spaces. Keep the English words and add "
 		"words in your language.");
 }
