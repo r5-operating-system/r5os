@@ -563,6 +563,7 @@ private:
 			BString				fAccountName;
 			bool				fGuest;
 			bool				fCanSwitch;
+			BBitmap*			fPhoto;
 			BBitmap*			fPicture;
 };
 
@@ -700,6 +701,7 @@ TMenuPanelView::TMenuPanelView(BRect frame, BRect barFrame, bool barLeft,
 	fAppletsInAllApps(false),
 	fGuest(r5_admin_is_system_guest(getuid())),
 	fCanSwitch(false),
+	fPhoto(NULL),
 	fPicture(NULL)
 {
 	fSearch = new BAppearanceKit::BTextField("search",
@@ -723,7 +725,11 @@ TMenuPanelView::TMenuPanelView(BRect frame, BRect barFrame, bool barLeft,
 			? user->pw_gecos : user->pw_name;
 	}
 	fCanSwitch = CanSwitchUser();
-	// the person icon of Sign in and the lock screen (SignInLook.h)
+	// the person's own photo, read each time the panel opens, so a new
+	// picture shows the next time (libr5ui, as Settings > Accounts)
+	fPhoto = r5_account_picture(NULL, Size(40));
+	// without one, the person icon of Sign in and the lock screen
+	// (SignInLook.h)
 	float side = r5_avatar_icon_side(Size(40));
 	fPicture = r5_mime_icon_bitmap("application/x-vnd.Be-PEPL", side);
 	if (fPicture == NULL)
@@ -748,6 +754,7 @@ TMenuPanelView::~TMenuPanelView()
 		delete fApps[i];
 	for (size_t i = 0; i < fPages.size(); i++)
 		delete fPages[i];
+	delete fPhoto;
 	delete fPicture;
 }
 
@@ -2103,7 +2110,18 @@ TMenuPanelView::_DrawAccount()
 	FillShade(this, card, Rounded() ? Size(7) : 0, Glass() ? 22 : 14);
 
 	BRect picture = _PictureFrame();
-	r5_avatar_draw(this, picture, fPicture, false);
+	if (fPhoto != NULL) {
+		// the photo fills the circle, with a thin ring, as in Accounts
+		PushState();
+		SetDrawingMode(B_OP_ALPHA);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		DrawBitmap(fPhoto, picture.LeftTop());
+		SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
+		SetHighColor(ShadeColor(60));
+		StrokeEllipse(picture);
+		PopState();
+	} else
+		r5_avatar_draw(this, picture, fPicture, false);
 
 	// the name in bold, cut with "…" when long (the tooltip has it whole)
 	BRect name = _NameFrame();
