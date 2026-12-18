@@ -1,3 +1,7 @@
+R5 2026.1-alpha1 Build 10116 - Routing in Media
+
+Media has a Routing page now. Every program and audio device is a box, and you connect them by dragging a cable from an output to an input, for example a microphone into the mixer. Media remembers what you changed and puts it back when you open it. Cortex opens this page too.
+
 R5 2026.1-alpha1 Build 10115 - Media for audio work
 
 Media is now an app for people who record and mix. Your audio devices sit in one table, every program gets its own channel strip with a level meter, and a 10-band EQ shapes what comes out. You find it under Applications; everyday sound stays in Settings.

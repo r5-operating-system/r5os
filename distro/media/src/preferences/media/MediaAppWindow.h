@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: MIT
  *
  * Media's window (issue #5680): the frame of R5's Settings
- * (BAppearanceKit::BSettingsWindow) with one page per section. Step 1 has
- * Audio Devices, Mixer, Channel EQ, MIDI (the SoundFont, as before) and
- * Diagnostics; Routing and Formats & Codecs come in their own steps.
+ * (BAppearanceKit::BSettingsWindow) with one page per section: Audio
+ * Devices, Routing (Cortex's routing view, step 2), Mixer, Channel EQ, MIDI
+ * (the SoundFont, as before) and Diagnostics; Formats & Codecs comes in its
+ * own step.
  */
 #ifndef MEDIA_APP_WINDOW_H
 #define MEDIA_APP_WINDOW_H
@@ -23,6 +24,10 @@ public:
 	virtual						~MediaAppWindow();
 
 	virtual	bool				QuitRequested();
+
+			// The open page lets go of what it holds (Routing: the add-ons
+			// palette, a window that does not quit by itself).
+			void				PrepareToQuit();
 	virtual	void				MessageReceived(BMessage* message);
 
 	virtual	void				Revert();

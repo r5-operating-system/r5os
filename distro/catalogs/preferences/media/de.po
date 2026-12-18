@@ -187,6 +187,11 @@ msgid "Dropouts since start: %ld"
 msgstr "Aussetzer seit dem Start: %ld"
 
 #, fuzzy
+msgctxt "Media window"
+msgid "Routing"
+msgstr "Routing"
+
+#, fuzzy
 msgctxt "Channel EQ"
 msgid "Output: none"
 msgstr "Ausgabe: keine"
@@ -232,6 +237,11 @@ msgid "Output and input"
 msgstr "Ausgang und Eingang"
 
 #, fuzzy
+msgctxt "Routing page"
+msgid "Tidy Up"
+msgstr "Aufräumen"
+
+#, fuzzy
 msgctxt "Channel EQ"
 msgid "125 Hz"
 msgstr "125 Hz"
@@ -272,6 +282,11 @@ msgid "SoundFonts"
 msgstr "SoundFonts"
 
 #, fuzzy
+msgctxt "Routing page"
+msgid "Show All"
+msgstr "Alle anzeigen"
+
+#, fuzzy
 msgctxt "Media window"
 msgid "Diagnostics"
 msgstr "Diagnose"
@@ -300,6 +315,11 @@ msgstr "Abtastrate"
 msgctxt "Mixer"
 msgid "Mixer Setup"
 msgstr "Mixer-Einstellungen"
+
+#, fuzzy
+msgctxt "Routing page"
+msgid "Routing"
+msgstr "Routing"
 
 #, fuzzy
 msgctxt "Mixer"
@@ -370,6 +390,11 @@ msgstr "Abtastratenwandlung:"
 msgctxt "Audio devices"
 msgid "In"
 msgstr "Ein"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "Patch any output to any input"
+msgstr "Verbinde jeden Ausgang mit jedem Eingang"
 
 #, fuzzy
 msgctxt "Channel EQ"
@@ -513,6 +538,11 @@ msgid "Gain"
 msgstr "Gain"
 
 #, fuzzy
+msgctxt "Routing page"
+msgid "Drag from an output to an input to connect. Right-click a cable to disconnect."
+msgstr "Ziehe von einem Ausgang zu einem Eingang, um zu verbinden. Rechtsklicke auf ein Kabel, um zu trennen."
+
+#, fuzzy
 msgctxt "Channel EQ"
 msgid "OK"
 msgstr "OK"
@@ -573,6 +603,11 @@ msgid "Mute"
 msgstr "Stumm"
 
 #, fuzzy
+msgctxt "Routing page"
+msgid "The media server is not running."
+msgstr "Der Medienserver läuft nicht."
+
+#, fuzzy
 msgctxt "Diagnostics"
 msgid "Running"
 msgstr "Läuft"
@@ -588,6 +623,11 @@ msgid "Default"
 msgstr "Standard"
 
 #, fuzzy
+msgctxt "Routing page"
+msgid "Add-ons…"
+msgstr "Add-ons…"
+
+#, fuzzy
 msgctxt "Audio devices"
 msgid "Out"
 msgstr "Aus"
@@ -601,6 +641,11 @@ msgstr "4 Kanäle"
 msgctxt "Audio devices"
 msgid "None"
 msgstr "Keine"
+
+#, fuzzy
+msgctxt "Routing page"
+msgid "OK"
+msgstr "OK"
 
 #, fuzzy
 msgctxt "Mixer"
