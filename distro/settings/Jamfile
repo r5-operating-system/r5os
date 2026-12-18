@@ -354,6 +354,10 @@ Addon settings_filetypes :
 	SettingsFont.cpp
 	: $(r5SettingsLibs) tracker
 	;
+# IconView.cpp includes <Attributes.h> from src/kits/tracker, as Haiku's
+# FileTypes Jamfile (SubDirSysHdrs); only for that object, so the add-ons
+# after this one do not see Tracker's header names.
+ObjectSysHdrs IconView.cpp : [ FDirName $(HAIKU_TOP) src kits tracker ] ;
 
 # The Printers page (docs/PRINTERS.md, issue #4725). It talks to
 # print_server through the admin port and finds network printers with
