@@ -24,6 +24,7 @@
 
 #include "R5UI.h"
 
+#include "AdminLockProtocol.h"
 #include "CardDrawing.h"
 
 #include <Application.h>
@@ -38,6 +39,7 @@
 #include <MenuBar.h>
 #include <MenuField.h>
 #include <Message.h>
+#include <Messenger.h>
 #include <MimeType.h>
 #include <OS.h>
 #include <Path.h>
@@ -50,12 +52,14 @@
 #include <MenuPrivate.h>
 
 #include <algorithm>
+#include <fcntl.h>
 #include <math.h>
 #include <new>
 #include <pthread.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 
 static const float kScreenRatio = 4.0f / 3.0f;
@@ -563,4 +567,173 @@ r5_settings_find_pages(const char* query, BMessage* results)
 		results->AddString("description", description);
 	}
 	return B_OK;
+}
+
+
+// #pragma mark - Account pictures
+
+
+// The largest picture file Sign in keeps (distro/users/AccountAdmin.cpp,
+// read_profile_files()).
+static const off_t kMaxPictureFile = 512 * 1024;
+
+
+BBitmap*
+r5_account_picture_from_data(const void* data, size_t size)
+{
+	// Sign in's format, the same as the separate Users & Accounts program:
+	// width, height, bytes per row and colour space as int32, then the rows.
+	if (data == NULL || size < sizeof(int32) * 4)
+		return NULL;
+	const uint8* bytes = (const uint8*)data;
+	int32 width = 0;
+	int32 height = 0;
+	int32 bpr = 0;
+	int32 space = 0;
+	memcpy(&width, bytes, 4);
+	memcpy(&height, bytes + 4, 4);
+	memcpy(&bpr, bytes + 8, 4);
+	memcpy(&space, bytes + 12, 4);
+	if (width < 1 || height < 1 || width > 512 || height > 512)
+		return NULL;
+	if (space != B_RGBA32 && space != B_RGB32)
+		return NULL;
+	if (bpr < width * 4 || bpr > width * 4 + 64)
+		return NULL;
+	if (size < 16 + (size_t)bpr * height)
+		return NULL;
+	BBitmap* bitmap = new(std::nothrow) BBitmap(
+		BRect(0, 0, width - 1, height - 1), (color_space)space);
+	if (bitmap == NULL || bitmap->InitCheck() != B_OK
+		|| bitmap->BytesPerRow() < width * 4) {
+		delete bitmap;
+		return NULL;
+	}
+	uint8* dest = (uint8*)bitmap->Bits();
+	int32 copy = width * 4;
+	for (int32 y = 0; y < height; y++)
+		memcpy(dest + y * bitmap->BytesPerRow(), bytes + 16 + y * bpr, copy);
+	if (space == B_RGB32) {
+		for (int32 y = 0; y < height; y++) {
+			uint8* row = dest + y * bitmap->BytesPerRow();
+			for (int32 x = 0; x < width; x++)
+				row[x * 4 + 3] = 255;
+		}
+	}
+	return bitmap;
+}
+
+
+BBitmap*
+r5_account_picture_round(const BBitmap* photo, float sideFloat)
+{
+	int32 side = (int32)floorf(sideFloat + 0.5f);
+	if (photo == NULL || !photo->IsValid() || side < 4
+		|| (photo->ColorSpace() != B_RGBA32
+			&& photo->ColorSpace() != B_RGB32)) {
+		return NULL;
+	}
+	BBitmap* round = new(std::nothrow) BBitmap(
+		BRect(0, 0, side - 1, side - 1), B_RGBA32);
+	if (round == NULL || round->InitCheck() != B_OK) {
+		delete round;
+		return NULL;
+	}
+	int32 srcSide = photo->Bounds().IntegerWidth() + 1;
+	int32 srcHeight = photo->Bounds().IntegerHeight() + 1;
+	if (srcHeight < srcSide)
+		srcSide = srcHeight;
+	const uint8* src = (const uint8*)photo->Bits();
+	int32 srcBpr = photo->BytesPerRow();
+	uint8* bits = (uint8*)round->Bits();
+	float center = side / 2.0f;
+	for (int32 y = 0; y < side; y++) {
+		uint8* row = bits + y * round->BytesPerRow();
+		for (int32 x = 0; x < side; x++) {
+			float dx = x + 0.5f - center;
+			float dy = y + 0.5f - center;
+			float edge = center - sqrtf(dx * dx + dy * dy);
+			uint8* pixel = row + x * 4;
+			if (edge <= 0) {
+				memset(pixel, 0, 4);
+				continue;
+			}
+			int32 sx = (int32)((x + 0.5f) * srcSide / side);
+			int32 sy = (int32)((y + 0.5f) * srcSide / side);
+			if (sx >= srcSide)
+				sx = srcSide - 1;
+			if (sy >= srcSide)
+				sy = srcSide - 1;
+			const uint8* sample = src + sy * srcBpr + sx * 4;
+			pixel[0] = sample[0];
+			pixel[1] = sample[1];
+			pixel[2] = sample[2];
+			pixel[3] = edge >= 1.0f ? 255 : (uint8)(255 * edge);
+		}
+	}
+	return round;
+}
+
+
+//! The person's own picture file, ~/config/settings/r5-account/picture,
+//! which Sign in writes as theirs (mode 0600).
+static BBitmap*
+own_account_picture()
+{
+	BPath path;
+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
+		|| path.Append("r5-account/picture") != B_OK) {
+		return NULL;
+	}
+	int fd = open(path.Path(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return NULL;
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 16
+		|| st.st_size > kMaxPictureFile || st.st_uid != geteuid()) {
+		close(fd);
+		return NULL;
+	}
+	uint8* bytes = new(std::nothrow) uint8[st.st_size];
+	if (bytes == NULL) {
+		close(fd);
+		return NULL;
+	}
+	ssize_t got = read(fd, bytes, st.st_size);
+	close(fd);
+	BBitmap* photo = got == st.st_size
+		? r5_account_picture_from_data(bytes, got) : NULL;
+	delete[] bytes;
+	return photo;
+}
+
+
+BBitmap*
+r5_account_picture(const char* accountName, float side)
+{
+	BBitmap* photo = NULL;
+	if (accountName == NULL || accountName[0] == '\0')
+		photo = own_account_picture();
+	else {
+		// Through Sign in's admin port, where the kernel names the sender,
+		// as Settings > Accounts asks for it.
+		BMessenger login(kAdminLockLoginSignature);
+		BMessage request(kMsgAdminGetProfile);
+		request.AddString("name", accountName);
+		BMessage reply;
+		int32 code = B_ERROR;
+		const void* data = NULL;
+		ssize_t size = 0;
+		if (login.IsValid() && r5_admin_send(login, &request, &reply) == B_OK
+			&& reply.FindInt32("error", &code) == B_OK && code == B_OK
+			&& reply.FindData("picture", B_RAW_TYPE, &data, &size) == B_OK
+			&& size > 0) {
+			photo = r5_account_picture_from_data(data, size);
+		}
+	}
+	if (photo == NULL)
+		return NULL;
+	BBitmap* round = r5_account_picture_round(photo, side);
+	delete photo;
+	return round;
 }

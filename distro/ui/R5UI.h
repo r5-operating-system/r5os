@@ -175,4 +175,24 @@ void r5_menu_field_set_frame_height(BMenuField* field, float height);
 // (or with no pages). Returns B_OK, or B_BAD_VALUE for a NULL results.
 status_t r5_settings_find_pages(const char* query, BMessage* results);
 
+// Added 18 Dec 2026 (issue #5695). The account picture of `accountName`,
+// cut round to fill a circle of `side` by `side` pixels: transparent
+// outside the circle, with a soft edge. NULL or "" is the calling person's
+// own picture, read from their own profile file without asking Sign in;
+// another account goes through Sign in's profile request, which answers
+// only for an account the caller may edit. Returns a new B_RGBA32 bitmap
+// that the caller deletes, or NULL when there is no picture.
+BBitmap* r5_account_picture(const char* accountName, float side);
+
+// Added 18 Dec 2026 (issue #5695). Turns the bytes of an account picture,
+// as Sign in stores and sends them (the "picture" field of its profile
+// reply), into a bitmap of the photo's own size. Returns a new bitmap that
+// the caller deletes, or NULL when the bytes are not a picture.
+BBitmap* r5_account_picture_from_data(const void* data, size_t size);
+
+// Added 18 Dec 2026 (issue #5695). The photo cut round to fill a circle of
+// `side` by `side` pixels, as r5_account_picture() gives it. Returns a new
+// B_RGBA32 bitmap that the caller deletes, or NULL.
+BBitmap* r5_account_picture_round(const BBitmap* photo, float side);
+
 #endif

@@ -81,6 +81,27 @@ for (int32 i = 0; pages.FindString("id", i, &id) == B_OK; i++)
 	printf("%s: %s\n", id, pages.GetString("name", i, ""));
 ```
 
+## Account pictures
+
+Added 18 Dec 2026 (issue #5695), at the end of `<R5UI.h>`. One decoder for the picture Sign in keeps per account (`~/config/settings/r5-account/picture` in the person's home, at most 512 KiB, written by Sign in as the person's own file, mode 0600): Settings › Accounts and the Deskbar menu use it.
+
+| Call | What it does |
+|---|---|
+| `BBitmap* r5_account_picture(const char* accountName, float side)` | The picture of `accountName`, cut round to fill a circle of `side` by `side` pixels (`r5_account_picture_round()`). NULL or "" is the calling person's own picture, read from their own file, without a message to Sign in. Another account is asked from Sign in with its profile request (`kMsgAdminGetProfile`, through `r5_admin_send()`), which answers only for an account the caller may edit. Returns a new bitmap the caller deletes, or NULL when there is no picture |
+| `BBitmap* r5_account_picture_from_data(const void* data, size_t size)` | Turns the bytes Sign in stores and sends (the `"picture"` field of its profile reply: width, height, bytes per row and colour space as int32, then the rows; B_RGBA32 or B_RGB32, at most 512 by 512) into a bitmap of the photo's own size. Returns a new bitmap, or NULL when the bytes are not a picture |
+| `BBitmap* r5_account_picture_round(const BBitmap* photo, float side)` | The photo cut round: a B_RGBA32 bitmap of `side` by `side`, transparent outside the circle, with a one-pixel soft edge. Returns a new bitmap, or NULL |
+
+Draw the round bitmap with `B_OP_ALPHA` at the circle's top left, and a thin ring around it, as Settings › Accounts does. When the call returns NULL, draw `r5_avatar_draw()` with the person icon. `r5_avatar_draw()` itself is for icons: it draws them smaller than the circle and grays them for someone who is not an administrator.
+
+```cpp
+BBitmap* picture = r5_account_picture(NULL, 40);
+if (picture != NULL) {
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->DrawBitmap(picture, circle.LeftTop());
+	delete picture;
+}
+```
+
 ## Sharp 1:1 bitmap drawing
 
 Added 30 Nov 2026 (issue #4720), at the end of `<R5UI.h>`:
