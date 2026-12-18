@@ -13,7 +13,6 @@
 #include <LayoutBuilder.h>
 #include <MediaRoster.h>
 #include <MessageFilter.h>
-#include <MessageRunner.h>
 #include <ScrollView.h>
 #include <StringView.h>
 #include <Window.h>
@@ -22,7 +21,6 @@
 #include "MediaRoutingView.h"
 #include "RouteAppNodeManager.h"
 #include "RouteWindow.h"
-#include "observe.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -35,11 +33,6 @@ __USE_CORTEX_NAMESPACE
 static const uint32 kMsgShowAll = 'rtSa';
 static const uint32 kMsgAddOns = 'rtAo';
 static const uint32 kMsgTidyUp = 'rtTu';
-static const uint32 kMsgApply = 'rtAp';
-
-// Graph changes come in bursts; the saved changes are put back once the
-// burst is over.
-static const bigtime_t kApplyDelay = 500000;
 
 
 namespace {
@@ -79,12 +72,8 @@ RoutingView::RoutingView()
 	fScrollView(NULL),
 	fPalette(NULL),
 	fPaletteFilter(NULL),
-	fApplyRunner(NULL),
 	fShown(false)
 {
-	fStore.Load();
-	fOpenStore.SetTo(fStore);
-
 	fHolder = new BGroupView("routingHolder", B_VERTICAL, 0);
 	fStatus = new BStringView("status",
 		B_TRANSLATE("The media server is not running."));
@@ -107,7 +96,6 @@ RoutingView::RoutingView()
 
 	fShowAllBox = new BCheckBox("showAll", B_TRANSLATE("Show All"),
 		new BMessage(kMsgShowAll));
-	fShowAllBox->SetValue(fStore.ShowAll() ? B_CONTROL_ON : B_CONTROL_OFF);
 	fAddOnsButton = new BButton("addOns",
 		B_TRANSLATE("Add-ons" B_UTF8_ELLIPSIS), new BMessage(kMsgAddOns));
 	fTidyUpButton = new BButton("tidyUp", B_TRANSLATE("Tidy Up"),
@@ -127,7 +115,6 @@ RoutingView::RoutingView()
 
 RoutingView::~RoutingView()
 {
-	delete fApplyRunner;
 	_ReleaseManager();
 }
 
@@ -143,7 +130,6 @@ RoutingView::AttachedToWindow()
 	fPaletteFilter = new PaletteFilter(this);
 	Window()->AddCommonFilter(fPaletteFilter);
 
-	// Media puts the person's routing back when it starts.
 	if (BMediaRoster::IsRunning())
 		_Build();
 	else
@@ -154,12 +140,7 @@ RoutingView::AttachedToWindow()
 void
 RoutingView::DetachedFromWindow()
 {
-	// The window closes: the place of the boxes is kept. The routing view
-	// still has its window and its node manager here.
 	_ClosePalette();
-	_SaveViewState();
-	if (fManager != NULL)
-		remove_observer(this, fManager);
 	if (fPaletteFilter != NULL) {
 		Window()->RemoveCommonFilter(fPaletteFilter);
 		delete fPaletteFilter;
@@ -182,44 +163,8 @@ void
 RoutingView::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
-		case MediaRoutingView::M_ROUTING_CHANGED:
-		{
-			if (fManager == NULL)
-				break;
-			RoutingPatch patch;
-			bool connected;
-			if (RoutingStore::PatchFor(fManager, message, patch, connected)
-					!= B_OK) {
-				break;
-			}
-			if (connected)
-				fStore.Connected(patch);
-			else
-				fStore.Disconnected(patch);
-			fStore.Save();
-			break;
-		}
-		case MediaRoutingView::M_ROUTING_NODE_CHANGED:
-			fStore.NodeChanged(message);
-			fStore.Save();
-			break;
-
-		// from the node manager (add_observer()): a program or a device
-		// came, or something was connected; a saved change may be due
-		case B_MEDIA_NODE_CREATED:
-		case B_MEDIA_CONNECTION_MADE:
-			_ScheduleApply();
-			break;
-
-		case kMsgApply:
-			delete fApplyRunner;
-			fApplyRunner = NULL;
-			fStore.Apply(fManager);
-			break;
-
 		case kMsgShowAll:
 			_SetShowAll(fShowAllBox->Value() == B_CONTROL_ON);
-			fStore.Save();
 			break;
 		case kMsgAddOns:
 		case RouteWindow::M_TOGGLE_DORMANT_NODE_WINDOW:
@@ -255,7 +200,6 @@ RoutingView::Hidden()
 	if (fRoutingView != NULL)
 		fRoutingView->removeShortcuts();
 	_ClosePalette();
-	_SaveViewState();
 }
 
 
@@ -263,7 +207,7 @@ void
 RoutingView::MediaServicesChanged(bool running)
 {
 	// The nodes and connections of the node manager are gone with the
-	// server; a new one reads them again and the saved changes come back.
+	// server; a new one reads them again.
 	_TearDown();
 	if (running)
 		_Build();
@@ -273,20 +217,16 @@ RoutingView::MediaServicesChanged(bool running)
 void
 RoutingView::Revert()
 {
-	_MoveTo(fOpenStore);
-	_SetShowAll(fOpenStore.ShowAll());
-	fStore.Save();
+	// The page opens with Show All off; connections are not kept (#5691).
+	_SetShowAll(false);
 }
 
 
 void
 RoutingView::Defaults()
 {
-	// The factory setup: none of the person's changes, audio only.
-	RoutingStore none;
-	_MoveTo(none);
+	// The factory setup: audio only.
 	_SetShowAll(false);
-	fStore.Save();
 }
 
 
@@ -301,8 +241,8 @@ RoutingView::_Build()
 	fManager = new RouteAppNodeManager(true);
 	fRoutingView = new MediaRoutingView(fManager, BRect(0, 0, 199, 149),
 		"routingView");
-	fRoutingView->setEmbedded(BMessenger(this));
-	fRoutingView->setShowAll(fStore.ShowAll());
+	fRoutingView->setEmbedded();
+	fRoutingView->setShowAll(fShowAllBox->Value() == B_CONTROL_ON);
 	fRoutingView->SetExplicitMinSize(BSize(100, 100));
 	fRoutingView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 		B_SIZE_UNLIMITED));
@@ -313,36 +253,22 @@ RoutingView::_Build()
 		fStatusGroup->Hide();
 	fHolder->GroupLayout()->AddView(0, fScrollView, 1.0f);
 
-	// The routing view tidied the boxes when it was attached; the places
-	// the person left them in come back.
-	if (!fStore.ViewState().IsEmpty()) {
-		BMessage state(fStore.ViewState());
-		fRoutingView->importState(&state);
-	}
 	if (fShown)
 		fRoutingView->addShortcuts();
 
-	add_observer(this, fManager);
 	fShowAllBox->SetEnabled(true);
 	fAddOnsButton->SetEnabled(true);
 	fTidyUpButton->SetEnabled(true);
-
-	if (!fStore.IsEmpty())
-		_ScheduleApply();
 }
 
 
 void
 RoutingView::_TearDown()
 {
-	delete fApplyRunner;
-	fApplyRunner = NULL;
 	_ClosePalette();
 
 	if (fRoutingView != NULL) {
-		_SaveViewState();
 		fRoutingView->removeShortcuts();
-		remove_observer(this, fManager);
 		fScrollView->RemoveSelf();
 		delete fScrollView;
 		fScrollView = NULL;
@@ -367,31 +293,6 @@ RoutingView::_ReleaseManager()
 	// (IObservable), as in Cortex's RouteApp.
 	fManager->release();
 	fManager = NULL;
-}
-
-
-void
-RoutingView::_SaveViewState()
-{
-	if (fRoutingView == NULL || fRoutingView->Window() == NULL)
-		return;
-	BMessage state;
-	if (fRoutingView->exportState(&state) != B_OK)
-		return;
-	fStore.SetViewState(state);
-	fStore.Save();
-}
-
-
-void
-RoutingView::_ScheduleApply()
-{
-	if (fManager == NULL || fStore.IsEmpty())
-		return;
-	delete fApplyRunner;
-	BMessage apply(kMsgApply);
-	fApplyRunner = new BMessageRunner(BMessenger(this), &apply, kApplyDelay,
-		1);
 }
 
 
@@ -425,15 +326,7 @@ RoutingView::_ClosePalette()
 void
 RoutingView::_SetShowAll(bool showAll)
 {
-	fStore.SetShowAll(showAll);
 	fShowAllBox->SetValue(showAll ? B_CONTROL_ON : B_CONTROL_OFF);
 	if (fRoutingView != NULL)
 		fRoutingView->setShowAll(showAll);
-}
-
-
-void
-RoutingView::_MoveTo(const RoutingStore& target)
-{
-	fStore.MoveTo(target, fManager);
 }

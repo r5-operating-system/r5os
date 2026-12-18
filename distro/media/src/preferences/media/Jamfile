@@ -43,7 +43,6 @@ Application Media :
 	MidiSettingsView.cpp
 	ParameterWebView.cpp
 	PeakView.cpp
-	RoutingStore.cpp
 	RoutingView.cpp
 	: cortex_media_routing_view.a
 	  cortex_dormant_node_view.a
