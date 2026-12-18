@@ -1,4 +1,4 @@
 SPDX-FileCopyrightText: 2001-2010 Stephan Aßmus
 SPDX-FileCopyrightText: 1998-1999 Be Incorporated
 SPDX-License-Identifier: MIT AND LicenseRef-Be-Sample-Code
-Copied unchanged from Haiku src/apps/mediaplayer/interface/PeakView.cpp (MediaPlayer's peak meter), for the input meter of the Sound page in Settings (issue #5679) and the mixer meters of Media later (#5680). Both notices stay in the file: Stephan Aßmus's code is MIT, the parts from Be Incorporated are under the Be Sample Code License, as in Haiku.
+Copied from Haiku src/apps/mediaplayer/interface/PeakView.cpp (MediaPlayer's peak meter) (only trailing whitespace removed, no functional change), for the input meter of the Sound page in Settings (issue #5679) and the mixer meters of Media later (#5680). Both notices stay in the file: Stephan Aßmus's code is MIT, the parts from Be Incorporated are under the Be Sample Code License, as in Haiku.

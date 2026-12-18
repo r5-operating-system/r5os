@@ -148,7 +148,7 @@ PeakView::MouseDown(BPoint where)
 
 		menu->SetAsyncAutoDestruct(true);
 		menu->SetFont(be_plain_font);
-	
+
 		where = ConvertToScreen(where);
 		bool keepOpen = false; // ?
 		if (keepOpen) {
@@ -449,5 +449,3 @@ PeakView::_DrawBitmap()
 		bitmapRect.OffsetBy(0, 1);
 	}
 }
-
-
