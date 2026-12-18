@@ -201,7 +201,10 @@ AppTypesView::AppTypesView()
 
 	BScrollView* scrollView = new BScrollView("scrollview", fTypeListView,
 		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
-	scrollView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
+	// The list's own minimum (its widest app) must not widen the column.
+	scrollView->SetExplicitMinSize(BSize(file_types_list_width(),
+		B_SIZE_UNSET));
+	scrollView->SetExplicitMaxSize(BSize(file_types_list_width(),
 		B_SIZE_UNLIMITED));
 
 	fRemoveButton = new BButton("remove", B_TRANSLATE("Remove missing apps"),
@@ -308,8 +311,13 @@ AppTypesView::LabelWidth() const
 void
 AppTypesView::SetLabelWidth(float width)
 {
+	// As on the File types tab: column 0 takes no extra space and one label
+	// has the width.
+	fInfoGrid->SetColumnWeight(0, 0.0f);
 	fInfoGrid->SetMinColumnWidth(0, width);
 	fInfoGrid->SetMaxColumnWidth(0, width);
+	fNameView->LabelView()->SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
+	fNameView->LabelView()->SetExplicitMaxSize(BSize(width, B_SIZE_UNSET));
 }
 
 

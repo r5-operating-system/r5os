@@ -797,10 +797,20 @@ FileTypesView::SetLabelWidth(float width)
 {
 	// The grid of the type and the grid under More share one label column,
 	// so every field starts at one x; the icon starts at that column too.
-	fMainGrid->SetMinColumnWidth(0, width);
-	fMainGrid->SetMaxColumnWidth(0, width);
-	fMoreGrid->SetMinColumnWidth(0, width);
-	fMoreGrid->SetMaxColumnWidth(0, width);
+	// Column 0 takes no extra space, and one label in each grid has the
+	// width, so the column is that wide even where the grid ignores its
+	// column limits (run 8 showed the Apps grid did).
+	BGridLayout* grids[] = { fMainGrid, fMoreGrid };
+	for (size_t i = 0; i < B_COUNT_OF(grids); i++) {
+		grids[i]->SetColumnWeight(0, 0.0f);
+		grids[i]->SetMinColumnWidth(0, width);
+		grids[i]->SetMaxColumnWidth(0, width);
+	}
+	BView* labels[] = { fExtensionLabel, fAttributeLabel };
+	for (size_t i = 0; i < B_COUNT_OF(labels); i++) {
+		labels[i]->SetExplicitMinSize(BSize(width, B_SIZE_UNSET));
+		labels[i]->SetExplicitMaxSize(BSize(width, B_SIZE_UNSET));
+	}
 }
 
 

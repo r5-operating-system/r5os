@@ -490,6 +490,13 @@ R5SettingsPageCatalog settings_accounts : AccountsModule.cpp AccountDialogs.cpp 
 R5SettingsPageCatalog settings_sound : LegacySound.cpp LegacyPages.cpp ;
 R5SettingsPageCatalog settings_keyboard : KeyboardModule.cpp
 	ModifierKeysView.cpp KeyboardLayoutView.cpp StatusMenuField.cpp ;
+# The catalog step preprocesses the sources with the headers set on its
+# catkeys target (ExtractCatalogEntries in build/jam/LocaleRules), not with
+# the objects' ObjectSysHdrs: give it Tracker's folders too, on that target
+# only, or AppTypesView, IconView and PreferredAppMenu lose their strings.
+SYSHDRS on <x-vnd.R5OS-settings_filetypes>en.catkeys = $(SYSHDRS)
+	[ FDirName $(HAIKU_TOP) headers private tracker ]
+	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
 R5SettingsPageCatalog settings_filetypes : FileTypesModule.cpp
 	FileTypesViews.cpp FileTypeListView.cpp FileTypesShared.cpp AppTypesView.cpp
 	AttributeListView.cpp AttributeWindow.cpp ExtensionWindow.cpp
