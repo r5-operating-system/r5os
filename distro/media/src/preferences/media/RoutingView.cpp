@@ -239,7 +239,9 @@ RoutingView::MessageReceived(BMessage* message)
 			BAlert* alert = new BAlert(B_TRANSLATE("Routing"), text,
 				B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
 				B_WARNING_ALERT);
-			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+			// Escape presses OK, as in Haiku's apps (the window flag
+			// B_CLOSE_ON_ESCAPE did not close it in QEMU).
+			alert->SetShortcut(0, B_ESCAPE);
 			alert->Go(NULL);
 			break;
 		}
