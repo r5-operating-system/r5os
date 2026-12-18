@@ -68,6 +68,34 @@ struct setup_item {
 };
 
 
+// A strip's name in two lines: as many words as fit on the first, the rest
+// on the second, shortened only when a single word is wider than the strip.
+static void
+split_name(const BString& name, const BFont& font, float width,
+	BString& first, BString& second)
+{
+	first = name;
+	second = "";
+	if (font.StringWidth(name) <= width)
+		return;
+	int32 cut = -1;
+	for (int32 i = name.FindFirst(' '); i >= 0; i = name.FindFirst(' ', i + 1)) {
+		BString head;
+		name.CopyInto(head, 0, i);
+		if (font.StringWidth(head) > width)
+			break;
+		cut = i;
+	}
+	if (cut < 0) {
+		font.TruncateString(&first, B_TRUNCATE_END, width);
+		return;
+	}
+	name.CopyInto(first, 0, cut);
+	name.CopyInto(second, cut + 1, name.Length() - cut - 1);
+	font.TruncateString(&second, B_TRUNCATE_END, width);
+}
+
+
 static float
 read_gain(BContinuousParameter* parameter)
 {
@@ -486,6 +514,11 @@ MixerView::_AddStrip(BParameterGroup* group, bool master)
 			? B_TRANSLATE("Main Out") : B_TRANSLATE("Stereo Out");
 	}
 
+	// Every strip has the same width; the name takes two lines.
+	float unit = be_plain_font->Size() / 13.0f;
+	float stripWidth = ceilf(unit * 104);
+	float textWidth = stripWidth - ceilf(unit * 12);
+
 	BMessage* faderMessage = new BMessage(kMsgFader);
 	faderMessage->AddInt32("index", index);
 	float minimum = strip->gain != NULL ? strip->gain->MinValue() : -60.0f;
@@ -494,45 +527,73 @@ MixerView::_AddStrip(BParameterGroup* group, bool master)
 		(int32)(minimum * kFaderScale), (int32)(maximum * kFaderScale),
 		B_VERTICAL);
 	strip->fader->SetModificationMessage(new BMessage(*faderMessage));
-	// The strips give way first when the page is short.
-	strip->fader->SetExplicitMinSize(BSize(B_SIZE_UNSET, 100));
+	// The faders and meters give way first when the page is short, and
+	// stretch when there is room.
+	strip->fader->SetExplicitMinSize(BSize(B_SIZE_UNSET, ceilf(unit * 100)));
+	strip->fader->SetExplicitMaxSize(BSize(
+		strip->fader->PreferredSize().Width(), B_SIZE_UNLIMITED));
 	strip->fader->SetEnabled(strip->gain != NULL);
 
-	strip->meter = new PeakView("meter", false, false);
+	// MediaPlayer's meter, standing, with its levels and a small dB scale.
+	strip->meter = new PeakView("meter", false, true);
 	strip->meter->SetVertical(true);
 	strip->meter->SetChannelCount(2);
-	strip->meter->SetExplicitMinSize(BSize(16, 100));
-	strip->meter->SetExplicitMaxSize(BSize(16, B_SIZE_UNLIMITED));
+	float meterWidth = strip->meter->MinSize().Width();
+	strip->meter->SetExplicitMinSize(BSize(meterWidth, ceilf(unit * 100)));
+	strip->meter->SetExplicitMaxSize(BSize(meterWidth, B_SIZE_UNLIMITED));
 
 	strip->value = new BStringView("value", "");
 	strip->value->SetAlignment(B_ALIGN_CENTER);
+	strip->value->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 
 	BMessage* muteMessage = new BMessage(kMsgMute);
 	muteMessage->AddInt32("index", index);
 	strip->muteBox = new BCheckBox("mute", B_TRANSLATE("Mute"), muteMessage);
 	strip->muteBox->SetEnabled(strip->mute != NULL);
 
-	BStringView* title = new BStringView("name", label);
-	title->SetAlignment(B_ALIGN_CENTER);
-	title->SetTruncation(B_TRUNCATE_END);
-	if (master)
-		title->SetFont(be_bold_font);
-	title->SetExplicitMaxSize(BSize(90, B_SIZE_UNSET));
-	title->SetToolTip(name);
+	BFont titleFont(master ? be_bold_font : be_plain_font);
+	BString first;
+	BString second;
+	split_name(label, titleFont, textWidth, first, second);
+	BStringView* title = new BStringView("name", first);
+	BStringView* title2 = new BStringView("name2", second);
+	BStringView* titles[] = { title, title2 };
+	for (uint32 t = 0; t < B_COUNT_OF(titles); t++) {
+		titles[t]->SetAlignment(B_ALIGN_CENTER);
+		titles[t]->SetFont(&titleFont);
+		titles[t]->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+		titles[t]->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+		if (name.Length() > 0)
+			titles[t]->SetToolTip(name);
+	}
+	if (second.Length() == 0) {
+		// The second line keeps its height, so the faders line up.
+		title2->SetText(" ");
+	}
 
 	BBox* box = new BBox("strip");
 	BGroupView* inner = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
 	BLayoutBuilder::Group<>(inner)
 		.SetInsets(B_USE_SMALL_SPACING)
-		.Add(title)
+		.AddGroup(B_VERTICAL, 0)
+			.Add(title)
+			.Add(title2)
+			.End()
 		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING, 1)
+			.AddGlue()
 			.Add(strip->fader)
 			.Add(strip->meter)
+			.AddGlue()
 			.End()
 		.Add(strip->value)
-		.Add(strip->muteBox);
+		.AddGroup(B_HORIZONTAL, 0)
+			.AddGlue()
+			.Add(strip->muteBox)
+			.AddGlue()
+			.End();
 	box->AddChild(inner);
-	box->SetExplicitMaxSize(BSize(110, B_SIZE_UNLIMITED));
+	box->SetExplicitMinSize(BSize(stripWidth, B_SIZE_UNSET));
+	box->SetExplicitMaxSize(BSize(stripWidth, B_SIZE_UNLIMITED));
 	fStripHolder->GroupLayout()->AddView(box);
 
 	strip->fader->SetTarget(this);

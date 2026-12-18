@@ -30,12 +30,12 @@ protected:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 public:
-		// R5 (issue #5680): the view of one parameter group, without the
-		// tab view and scroll view that MakeViewFor(BParameterWeb*) puts
-		// round each group. Media shows the groups of a sound card under
-		// its own tabs. NULL for a hidden group.
-		BView* MakeGroupView(BParameterGroup& group)
-			{ return MakeViewFor(group); }
+		// R5 (issue #5680): the theme's control for one parameter, with the
+		// message filter that keeps it and the hardware in step. Media lays
+		// a sound card's controls out in rows of its own. NULL for a hidden
+		// parameter; a null parameter gives a title or a string view.
+		BView* MakeParameterView(BParameter& parameter)
+			{ return MakeSelfHostingViewFor(parameter); }
 // SPDX-SnippetEnd
 
 

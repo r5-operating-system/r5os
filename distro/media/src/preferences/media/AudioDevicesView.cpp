@@ -6,9 +6,11 @@
  * Deskbar speaker show) and BMediaRoster::GetDormantNodes() (video), as the
  * old Media window found them. The sample rate is the sound card node's own
  * frequency parameter; the buffer size and channels are read from the
- * node's connection. A row's radio button picks the device whose hardware
- * controls show under the table (ParameterWebView: the media theme's groups
- * under a segmented control). The administrator lock is the window's
+ * node's connection. The table is Haiku's BColumnListView, as the sound
+ * events of the Sound page in Settings; the Sample Rate and Default cells
+ * open a menu. The selected row's hardware controls show under the table
+ * (ParameterWebView: the media theme's controls in rows, its groups under
+ * a segmented control). The administrator lock is the window's
  * (BSettingsWindow::SetLockShown()).
  */
 
@@ -20,8 +22,11 @@
 #include <Box.h>
 #include <Button.h>
 #include <Catalog.h>
+#include <ColumnListView.h>
+#include <ColumnTypes.h>
+#include <ControlLook.h>
 #include <Font.h>
-#include <GridLayoutBuilder.h>
+#include <GridLayout.h>
 #include <GridView.h>
 #include <LayoutItem.h>
 #include <LayoutBuilder.h>
@@ -31,12 +36,13 @@
 #include <MessageRunner.h>
 #include <ParameterWeb.h>
 #include <PopUpMenu.h>
-#include <RadioButton.h>
 #include <R5Media.h>
-#include <SeparatorView.h>
+#include <SpaceLayoutItem.h>
 #include <String.h>
 #include <StringView.h>
 
+#include <algorithm>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -50,8 +56,8 @@
 
 static const uint32 kMsgSelectDevice = 'adSl';
 static const uint32 kMsgSetRate = 'adRt';
-static const uint32 kMsgDefaultOut = 'adDo';
-static const uint32 kMsgDefaultIn = 'adDi';
+static const uint32 kMsgSetDefault = 'adDf';
+static const uint32 kMsgCellMenu = 'adCm';
 static const uint32 kMsgEngineBuffer = 'adEb';
 static const uint32 kMsgSurround = 'adSu';
 static const uint32 kMsgLayout = 'adLa';
@@ -88,15 +94,120 @@ mark_item(BMenu* menu, const char* field, int32 value)
 }
 
 
-static BStringView*
-cell(const char* text, bool bold = false)
+enum {
+	kDeviceColumn = 0,
+	kIOColumn,
+	kRateColumn,
+	kBufferColumn,
+	kChannelsColumn,
+	kDefaultColumn
+};
+
+
+// A table cell; one that opens a menu draws a small arrow at its right.
+class DeviceField : public BStringField {
+public:
+	DeviceField(const char* text, bool hasMenu = false)
+		:
+		BStringField(text),
+		fHasMenu(hasMenu)
+	{
+	}
+
+	bool HasMenu() const
+	{
+		return fHasMenu;
+	}
+
+private:
+	bool	fHasMenu;
+};
+
+
+// A row knows its device; -1 is the row that says there are none.
+class DeviceRow : public BRow {
+public:
+	DeviceRow(int32 index)
+		:
+		BRow(),
+		fIndex(index)
+	{
+	}
+
+	int32 Index() const
+	{
+		return fIndex;
+	}
+
+private:
+	int32	fIndex;
+};
+
+
+// The Sample Rate and Default columns: a click on a cell with a menu asks
+// the page to open it under the cell.
+class MenuColumn : public BStringColumn {
+public:
+	MenuColumn(const char* title, float width, int32 kind)
+		:
+		BStringColumn(title, width, width / 2, width * 3, B_TRUNCATE_END),
+		fKind(kind)
+	{
+		SetWantsEvents(true);
+	}
+
+	void SetTarget(const BMessenger& target)
+	{
+		fTarget = target;
+	}
+
+	virtual void DrawField(BField* field, BRect rect, BView* parent)
+	{
+		DeviceField* cell = static_cast<DeviceField*>(field);
+		if (!cell->HasMenu()) {
+			BStringColumn::DrawField(field, rect, parent);
+			return;
+		}
+		float arrow = ceilf(be_plain_font->Size() * 0.6f);
+		BRect text(rect);
+		text.right -= arrow + 8;
+		BStringColumn::DrawField(field, text, parent);
+		float x = rect.right - arrow - 6;
+		float y = floorf(rect.top + (rect.Height() - arrow / 2) / 2);
+		parent->FillTriangle(BPoint(x, y), BPoint(x + arrow, y),
+			BPoint(x + arrow / 2, y + arrow / 2));
+	}
+
+	virtual void MouseDown(BColumnListView* parent, BRow* row, BField* field,
+		BRect fieldRect, BPoint point, uint32 buttons)
+	{
+		DeviceField* cell = static_cast<DeviceField*>(field);
+		DeviceRow* deviceRow = dynamic_cast<DeviceRow*>(row);
+		if (cell == NULL || !cell->HasMenu() || deviceRow == NULL
+			|| deviceRow->Index() < 0)
+			return;
+		BMessage message(kMsgCellMenu);
+		message.AddInt32("index", deviceRow->Index());
+		message.AddInt32("column", fKind);
+		message.AddPoint("where",
+			parent->ScrollView()->ConvertToScreen(fieldRect.LeftBottom()));
+		fTarget.SendMessage(&message);
+	}
+
+private:
+	int32		fKind;
+	BMessenger	fTarget;
+};
+
+
+static BString
+rate_text(BDiscreteParameter* rate, int32 value)
 {
-	BStringView* view = new BStringView(NULL, text);
-	if (bold)
-		view->SetFont(be_bold_font);
-	view->SetExplicitAlignment(BAlignment(B_ALIGN_LEFT,
-		B_ALIGN_VERTICAL_CENTER));
-	return view;
+	for (int32 item = 0; item < rate->CountItems(); item++) {
+		if (rate->ItemValueAt(item) == value)
+			return BString(rate->ItemNameAt(item));
+	}
+	return BString("—");
 }
 
 
@@ -135,44 +246,63 @@ AudioDevicesView::AudioDevicesView()
 	fControlView(NULL),
 	fRefreshRunner(NULL)
 {
-	fTableHolder = new BGroupView("table", B_VERTICAL, 0);
-	fGrid = NULL;
+	float unit = be_plain_font->Size() / 13.0f;
+	fTable = new BColumnListView("devices", B_NAVIGABLE, B_PLAIN_BORDER,
+		false);
+	fTable->SetSelectionMode(B_SINGLE_SELECTION_LIST);
+	fTable->SetSortingEnabled(false);
+	fTable->SetSelectionMessage(new BMessage(kMsgSelectDevice));
+	fTable->AddColumn(new BStringColumn(B_TRANSLATE("Device"),
+		ceilf(unit * 210), ceilf(unit * 80), ceilf(unit * 500),
+		B_TRUNCATE_END), kDeviceColumn);
+	fTable->AddColumn(new BStringColumn(B_TRANSLATE("I/O"), ceilf(unit * 70),
+		ceilf(unit * 40), ceilf(unit * 200), B_TRUNCATE_END), kIOColumn);
+	fRateColumn = new MenuColumn(B_TRANSLATE("Sample Rate"),
+		ceilf(unit * 110), kRateColumn);
+	fTable->AddColumn(fRateColumn, kRateColumn);
+	fTable->AddColumn(new BStringColumn(B_TRANSLATE("I/O Buffer Size"),
+		ceilf(unit * 120), ceilf(unit * 60), ceilf(unit * 300),
+		B_TRUNCATE_END), kBufferColumn);
+	fTable->AddColumn(new BStringColumn(B_TRANSLATE("Channels"),
+		ceilf(unit * 90), ceilf(unit * 50), ceilf(unit * 300),
+		B_TRUNCATE_END), kChannelsColumn);
+	fDefaultColumn = new MenuColumn(B_TRANSLATE("Default"),
+		ceilf(unit * 100), kDefaultColumn);
+	fTable->AddColumn(fDefaultColumn, kDefaultColumn);
 
-	fDefaultOutButton = new BButton("defaultOut",
-		B_TRANSLATE("Use for output"), new BMessage(kMsgDefaultOut));
-	fDefaultInButton = new BButton("defaultIn",
-		B_TRANSLATE("Use for input"), new BMessage(kMsgDefaultIn));
 	fControlsHolder = new BGroupView("controls", B_VERTICAL, 0);
-
 	fControlsBox = new BBox("hardware");
 	fControlsBox->SetLabel(B_TRANSLATE("Hardware Controls"));
-	BGroupView* controlsGroup = new BGroupView(B_VERTICAL,
-		B_USE_SMALL_SPACING);
+	BGroupView* controlsGroup = new BGroupView(B_VERTICAL, 0);
 	BLayoutBuilder::Group<>(controlsGroup)
-		.SetInsets(B_USE_DEFAULT_SPACING, B_USE_DEFAULT_SPACING,
-			B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
-		.AddGroup(B_HORIZONTAL)
-			.AddGlue()
-			.Add(fDefaultOutButton)
-			.Add(fDefaultInButton)
-			.End()
-		.Add(fControlsHolder, 1);
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.Add(fControlsHolder);
 	fControlsBox->AddChild(controlsGroup);
+
+	// The audio engine's own settings, under the box with their labels in
+	// the same column as the box's.
+	fEngineGrid = new BGridView(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Grid<>(fEngineGrid)
+		.SetInsets(be_control_look->DefaultItemSpacing() + 1, 0, 0, 0)
+		.AddMenuField(_MakeBufferMenu(), 0, 0)
+		.AddMenuField(_MakeSurroundMenu(), 2, 0)
+		.AddMenuField(_MakeLayoutMenu(), 0, 1)
+		.Add(BSpaceLayoutItem::CreateGlue(), 4, 0);
+	BGridLayout* engine = fEngineGrid->GridLayout();
+	for (int32 column = 0; column < 4; column++)
+		engine->SetColumnWeight(column, 0);
+	engine->SetColumnWeight(4, 1);
 
 	fHint = new BStringView("hint", "");
 	fHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
 
 	BLayoutBuilder::Group<>(this)
 		.SetInsets(0)
-		.Add(fTableHolder)
-		.Add(fControlsBox, 1)
-		.AddGroup(B_HORIZONTAL)
-			.Add(_MakeBufferMenu())
-			.Add(_MakeSurroundMenu())
-			.Add(_MakeLayoutMenu())
-			.AddGlue()
-			.End()
-		.Add(fHint);
+		.Add(fTable)
+		.Add(fControlsBox)
+		.Add(fEngineGrid)
+		.Add(fHint)
+		.AddGlue();
 
 	fNeedsLock = !media_driver_settings_writable();
 	fUnlocked = !fNeedsLock || r5_admin_change_allowed();
@@ -212,8 +342,9 @@ AudioDevicesView::AttachedToWindow()
 {
 	MediaPage::AttachedToWindow();
 	BMessenger messenger(this);
-	fDefaultOutButton->SetTarget(messenger);
-	fDefaultInButton->SetTarget(messenger);
+	fTable->SetTarget(this);
+	fRateColumn->SetTarget(messenger);
+	fDefaultColumn->SetTarget(messenger);
 	fBufferMenu->SetTargetForItems(messenger);
 	fSurroundMenu->SetTargetForItems(messenger);
 	fLayoutMenu->SetTargetForItems(messenger);
@@ -242,11 +373,16 @@ AudioDevicesView::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kMsgSelectDevice:
 		{
-			int32 index;
-			if (message->FindInt32("index", &index) == B_OK)
-				_SelectDevice(index);
+			// Nothing selected (a rebuild) keeps the device that is shown.
+			DeviceRow* row = dynamic_cast<DeviceRow*>(
+				fTable->CurrentSelection());
+			if (row != NULL && row->Index() >= 0)
+				_SelectDevice(row->Index());
 			break;
 		}
+		case kMsgCellMenu:
+			_ShowCellMenu(message);
+			break;
 		case kMsgSetRate:
 		{
 			int32 index;
@@ -256,12 +392,17 @@ AudioDevicesView::MessageReceived(BMessage* message)
 				_SetRate(index, value);
 			break;
 		}
-		case kMsgDefaultOut:
-			_MakeDefault(fSelected, true);
+		case kMsgSetDefault:
+		{
+			int32 index;
+			bool output;
+			bool input;
+			if (message->FindInt32("index", &index) == B_OK
+				&& message->FindBool("output", &output) == B_OK
+				&& message->FindBool("input", &input) == B_OK)
+				_SetDefaults(index, output, input);
 			break;
-		case kMsgDefaultIn:
-			_MakeDefault(fSelected, false);
-			break;
+		}
 		case kMsgEngineBuffer:
 		{
 			int32 frames;
@@ -508,36 +649,14 @@ AudioDevicesView::_ReadDefaults()
 void
 AudioDevicesView::_BuildTable()
 {
-	// The whole table is made again: devices come and go with hot-plug.
-	fGrid = NULL;
-	while (BView* child = fTableHolder->ChildAt(0)) {
-		child->RemoveSelf();
-		delete child;
-	}
-
-	BGridView* grid = new BGridView(B_USE_DEFAULT_SPACING,
-		B_USE_SMALL_SPACING);
-	BGridLayout* layout = grid->GridLayout();
-	fGrid = layout;
-	layout->AddView(cell(B_TRANSLATE("Device"), true), 0, 0);
-	layout->AddView(cell(B_TRANSLATE("I/O"), true), 1, 0);
-	layout->AddView(cell(B_TRANSLATE("Sample Rate"), true), 2, 0);
-	layout->AddView(cell(B_TRANSLATE("I/O Buffer Size"), true), 3, 0);
-	layout->AddView(cell(B_TRANSLATE("Channels"), true), 4, 0);
-	layout->AddView(cell(B_TRANSLATE("Default"), true), 5, 0);
+	// The rows are made again: devices come and go with hot-plug.
+	fTable->Clear();
 
 	BMediaRoster* roster = BMediaRoster::Roster();
 	for (int32 i = 0; i < fDevices.CountItems(); i++) {
 		Device* device = fDevices.ItemAt(i);
-		int32 row = i + 1;
-
-		BMessage* select = new BMessage(kMsgSelectDevice);
-		select->AddInt32("index", i);
-		BRadioButton* name = new BRadioButton(NULL, device->info.name,
-			select);
-		if (i == fSelected)
-			name->SetValue(B_CONTROL_ON);
-		layout->AddView(name, 0, row);
+		DeviceRow* row = new DeviceRow(i);
+		row->SetField(new DeviceField(device->info.name), kDeviceColumn);
 
 		BString io;
 		if (device->audioIn && device->audioOut)
@@ -550,13 +669,14 @@ AudioDevicesView::_BuildTable()
 			io = B_TRANSLATE("Video In");
 		else
 			io = B_TRANSLATE("Video Out");
-		layout->AddView(cell(io), 1, row);
+		row->SetField(new DeviceField(io), kIOColumn);
 
 		// Rate, buffer and channels of a card that runs now. A card with no
 		// node is not started only to fill the table.
 		BString buffer("—");
 		BString channels("—");
-		BView* rateView = NULL;
+		BString rateText("—");
+		bool rateMenu = false;
 		delete device->web;
 		device->web = NULL;
 		device->rateParameter = -1;
@@ -612,78 +732,151 @@ AudioDevicesView::_BuildTable()
 					size_t size = sizeof(current);
 					bigtime_t when;
 					rate->GetValue(&current, &size, &when);
-					BPopUpMenu* menu = new BPopUpMenu("rate");
-					for (int32 item = 0; item < rate->CountItems(); item++) {
-						BMessage* message = new BMessage(kMsgSetRate);
-						message->AddInt32("index", i);
-						message->AddInt32("value", rate->ItemValueAt(item));
-						BString label(rate->ItemNameAt(item));
-						BMenuItem* menuItem = new BMenuItem(label, message);
-						menuItem->SetMarked(rate->ItemValueAt(item) == current);
-						menu->AddItem(menuItem);
-					}
-					menu->SetTargetForItems(this);
-					BMenuField* field = new BMenuField(NULL, NULL, menu);
-					rateView = field;
+					rateText = rate_text(rate, current);
+					rateMenu = true;
 				}
 			}
 			roster->ReleaseNode(node);
 		}
-		layout->AddView(rateView != NULL ? rateView : cell("—"), 2, row);
-		layout->AddView(cell(buffer), 3, row);
-		layout->AddView(cell(channels), 4, row);
+		row->SetField(new DeviceField(rateText, rateMenu), kRateColumn);
+		row->SetField(new DeviceField(buffer), kBufferColumn);
+		row->SetField(new DeviceField(channels), kChannelsColumn);
 
 		BString defaults;
-		if (device->audioOut && fHasDefaultOut
-			&& same_device(device->info, fDefaultOut))
+		if ((device->audioOut && fHasDefaultOut
+				&& same_device(device->info, fDefaultOut))
+			|| (device->videoOut && fHasDefaultVideoOut
+				&& same_device(device->info, fDefaultVideoOut)))
 			defaults << B_TRANSLATE("Out");
-		if (device->audioIn && fHasDefaultIn
-			&& same_device(device->info, fDefaultIn)) {
+		if ((device->audioIn && fHasDefaultIn
+				&& same_device(device->info, fDefaultIn))
+			|| (device->videoIn && fHasDefaultVideoIn
+				&& same_device(device->info, fDefaultVideoIn))) {
 			if (defaults.Length() > 0)
 				defaults << ", ";
 			defaults << B_TRANSLATE("In");
 		}
-		if (device->videoIn && fHasDefaultVideoIn
-			&& same_device(device->info, fDefaultVideoIn))
-			defaults << B_TRANSLATE("Default video input");
-		if (device->videoOut && fHasDefaultVideoOut
-			&& same_device(device->info, fDefaultVideoOut))
-			defaults << B_TRANSLATE("Default video output");
-		layout->AddView(cell(defaults), 5, row);
+		row->SetField(new DeviceField(defaults, true), kDefaultColumn);
+		fTable->AddRow(row);
 	}
 	if (fDevices.CountItems() == 0) {
-		layout->AddView(cell(B_TRANSLATE("No audio or video devices were "
-			"found.")), 0, 1, 6);
+		DeviceRow* row = new DeviceRow(-1);
+		row->SetField(new DeviceField(B_TRANSLATE("No audio or video devices "
+			"were found.")), kDeviceColumn);
+		fTable->AddRow(row);
 	}
-	layout->SetMinColumnWidth(0, be_plain_font->StringWidth("M") * 14);
 
-	BLayoutBuilder::Group<>(fTableHolder)
-		.Add(grid)
-		.Add(new BSeparatorView(B_HORIZONTAL));
-	if (Window() != NULL) {
-		for (int32 i = 0; i < fDevices.CountItems(); i++) {
-			BView* view = layout->ItemAt(0, i + 1) != NULL
-				? layout->ItemAt(0, i + 1)->View() : NULL;
-			BRadioButton* radio = dynamic_cast<BRadioButton*>(view);
-			if (radio != NULL)
-				radio->SetTarget(this);
-		}
-	}
+	// The table is as tall as its rows, from two to five; more rows scroll.
+	BRow sample;
+	int32 shown = std::min(std::max((int32)fTable->CountRows(), (int32)2),
+		(int32)5);
+	float title = std::max(16.0f, ceilf(be_plain_font->Size() * 1.4f));
+	float height = title + 1 + shown * (sample.Height() + 1) + 4;
+	fTable->SetExplicitMinSize(BSize(B_SIZE_UNSET, height));
+	fTable->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, height));
+	fTable->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, height));
+	_MarkSelected();
 }
 
 
 void
 AudioDevicesView::_MarkSelected()
 {
-	if (fGrid == NULL)
+	DeviceRow* current = dynamic_cast<DeviceRow*>(fTable->CurrentSelection());
+	if (current != NULL && current->Index() == fSelected)
 		return;
-	for (int32 i = 0; i < fDevices.CountItems(); i++) {
-		BLayoutItem* item = fGrid->ItemAt(0, i + 1);
-		BRadioButton* radio = item != NULL
-			? dynamic_cast<BRadioButton*>(item->View()) : NULL;
-		if (radio != NULL)
-			radio->SetValue(i == fSelected ? B_CONTROL_ON : B_CONTROL_OFF);
+	for (int32 i = 0; i < fTable->CountRows(); i++) {
+		DeviceRow* row = dynamic_cast<DeviceRow*>(fTable->RowAt(i));
+		if (row != NULL && row->Index() == fSelected && fSelected >= 0) {
+			fTable->DeselectAll();
+			fTable->AddToSelection(row);
+			return;
+		}
 	}
+}
+
+
+void
+AudioDevicesView::_ShowCellMenu(BMessage* message)
+{
+	int32 index;
+	int32 column;
+	BPoint where;
+	if (message->FindInt32("index", &index) != B_OK
+		|| message->FindInt32("column", &column) != B_OK
+		|| message->FindPoint("where", &where) != B_OK)
+		return;
+	Device* device = fDevices.ItemAt(index);
+	if (device == NULL)
+		return;
+
+	BPopUpMenu* menu = new BPopUpMenu("cell", false, false);
+	if (column == kRateColumn) {
+		BDiscreteParameter* rate = find_rate_parameter(device->web,
+			device->rateParameter);
+		if (rate == NULL) {
+			delete menu;
+			return;
+		}
+		int32 current = 0;
+		size_t size = sizeof(current);
+		bigtime_t when;
+		rate->GetValue(&current, &size, &when);
+		for (int32 item = 0; item < rate->CountItems(); item++) {
+			BMessage* choice = new BMessage(kMsgSetRate);
+			choice->AddInt32("index", index);
+			choice->AddInt32("value", rate->ItemValueAt(item));
+			BMenuItem* menuItem = new BMenuItem(rate->ItemNameAt(item),
+				choice);
+			menuItem->SetMarked(rate->ItemValueAt(item) == current);
+			menu->AddItem(menuItem);
+		}
+	} else {
+		// Which way the device is the default: Output, Input, both, or
+		// none. A default is taken away by choosing another device.
+		bool canOut = device->audioOut || device->videoOut;
+		bool canIn = device->audioIn || device->videoIn;
+		bool isOut = (device->audioOut && fHasDefaultOut
+				&& same_device(device->info, fDefaultOut))
+			|| (device->videoOut && fHasDefaultVideoOut
+				&& same_device(device->info, fDefaultVideoOut));
+		bool isIn = (device->audioIn && fHasDefaultIn
+				&& same_device(device->info, fDefaultIn))
+			|| (device->videoIn && fHasDefaultVideoIn
+				&& same_device(device->info, fDefaultVideoIn));
+		struct choice {
+			const char* label;
+			bool output;
+			bool input;
+			bool offered;
+			bool marked;
+		};
+		const choice choices[] = {
+			{ B_TRANSLATE("Output"), true, false, canOut,
+				isOut && !isIn },
+			{ B_TRANSLATE("Input"), false, true, canIn, isIn && !isOut },
+			{ B_TRANSLATE("Output and input"), true, true, canOut && canIn,
+				isOut && isIn },
+		};
+		for (uint32 i = 0; i < B_COUNT_OF(choices); i++) {
+			if (!choices[i].offered)
+				continue;
+			BMessage* set = new BMessage(kMsgSetDefault);
+			set->AddInt32("index", index);
+			set->AddBool("output", choices[i].output);
+			set->AddBool("input", choices[i].input);
+			BMenuItem* item = new BMenuItem(choices[i].label, set);
+			item->SetMarked(choices[i].marked);
+			menu->AddItem(item);
+		}
+		BMenuItem* none = new BMenuItem(B_TRANSLATE("None"), NULL);
+		none->SetMarked(!isOut && !isIn);
+		none->SetEnabled(false);
+		menu->AddItem(none);
+	}
+	menu->SetTargetForItems(this);
+	menu->SetAsyncAutoDestruct(true);
+	menu->Go(where, true, false, true);
 }
 
 
@@ -726,8 +919,6 @@ AudioDevicesView::_SelectDevice(int32 index)
 	BString label(device->info.name);
 	label << " – " << B_TRANSLATE("Hardware Controls");
 	fControlsBox->SetLabel(label);
-	fDefaultOutButton->SetEnabled(device->audioOut || device->videoOut);
-	fDefaultInButton->SetEnabled(device->audioIn || device->videoIn);
 	_ShowControls();
 }
 
@@ -775,16 +966,34 @@ AudioDevicesView::_ShowControls()
 		delete view;
 		BStringView* none = new BStringView("noControls",
 			B_TRANSLATE("This hardware has no controls."));
-		none->SetAlignment(B_ALIGN_CENTER);
 		none->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 		BLayoutBuilder::Group<>(fControlsHolder)
-			.Add(none)
-			.AddGlue();
+			.Add(none);
+		_AlignLabels();
 		return;
 	}
 	fControlView = view;
 	BLayoutBuilder::Group<>(fControlsHolder)
-		.Add(view, 1);
+		.Add(view);
+	_AlignLabels();
+}
+
+
+void
+AudioDevicesView::_AlignLabels()
+{
+	// The box's labels and the engine settings' labels share one column.
+	float width = 0;
+	BMenuField* fields[] = { fBufferField, fSurroundField, fLayoutField };
+	for (uint32 i = 0; i < B_COUNT_OF(fields); i++) {
+		width = std::max(width,
+			ceilf(fields[i]->StringWidth(fields[i]->Label())));
+	}
+	if (fControlView != NULL) {
+		width = std::max(width, fControlView->LabelWidth());
+		fControlView->SetLabelWidth(width);
+	}
+	fEngineGrid->GridLayout()->SetMinColumnWidth(0, width);
 }
 
 
@@ -810,23 +1019,27 @@ AudioDevicesView::_SetRate(int32 index, int32 value)
 
 
 void
-AudioDevicesView::_MakeDefault(int32 index, bool output)
+AudioDevicesView::_SetDefaults(int32 index, bool output, bool input)
 {
 	Device* device = fDevices.ItemAt(index);
 	if (device == NULL)
 		return;
-	status_t status = B_BAD_VALUE;
 	BMediaRoster* roster = BMediaRoster::Roster();
-	if (output && device->audioOut) {
-		status = r5_media_set_default_audio_device(B_PHYSICAL_OUTPUT,
-			device->info);
-	} else if (!output && device->audioIn) {
-		status = r5_media_set_default_audio_device(B_PHYSICAL_INPUT,
-			device->info);
-	} else if (roster != NULL && output && device->videoOut)
-		status = roster->SetVideoOutput(device->info);
-	else if (roster != NULL && !output && device->videoIn)
-		status = roster->SetVideoInput(device->info);
+	status_t status = B_OK;
+	if (output) {
+		if (device->audioOut) {
+			status = r5_media_set_default_audio_device(B_PHYSICAL_OUTPUT,
+				device->info);
+		} else if (device->videoOut && roster != NULL)
+			status = roster->SetVideoOutput(device->info);
+	}
+	if (input && status == B_OK) {
+		if (device->audioIn) {
+			status = r5_media_set_default_audio_device(B_PHYSICAL_INPUT,
+				device->info);
+		} else if (device->videoIn && roster != NULL)
+			status = roster->SetVideoInput(device->info);
+	}
 
 	if (status != B_OK) {
 		BString text(B_TRANSLATE("Could not make \"%device%\" the default:\n"

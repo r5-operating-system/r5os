@@ -18,14 +18,15 @@
 
 
 class BBox;
-class BButton;
-class BGridLayout;
+class BColumnListView;
+class BGridView;
 class BGroupView;
 class BMenuField;
 class BMessageRunner;
 class BParameterWeb;
 class BPopUpMenu;
 class BStringView;
+class MenuColumn;
 class ParameterWebView;
 
 
@@ -61,10 +62,13 @@ private:
 			void				_ReadDefaults();
 			void				_SelectDevice(int32 index);
 			void				_MarkSelected();
+			void				_ShowCellMenu(BMessage* message);
+			void				_AlignLabels();
 			void				_ReleaseControlNode();
 			void				_ShowControls();
 			void				_SetRate(int32 index, int32 value);
-			void				_MakeDefault(int32 index, bool output);
+			void				_SetDefaults(int32 index, bool output,
+									bool input);
 			void				_WatchFlavors();
 			void				_ScheduleRefresh();
 
@@ -90,12 +94,12 @@ private:
 			bool				fHasDefaultVideoOut;
 			bool				fHasDefaultVideoIn;
 
-			BGroupView*			fTableHolder;
-			BGridLayout*		fGrid;
+			BColumnListView*	fTable;
+			MenuColumn*			fRateColumn;
+			MenuColumn*			fDefaultColumn;
 			BBox*				fControlsBox;
 			BGroupView*			fControlsHolder;
-			BButton*			fDefaultOutButton;
-			BButton*			fDefaultInButton;
+			BGridView*			fEngineGrid;
 			media_node			fControlNode;
 			bool				fHasControlNode;
 			BParameterWeb*		fControlWeb;

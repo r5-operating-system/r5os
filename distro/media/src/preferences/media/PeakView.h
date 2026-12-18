@@ -64,7 +64,9 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 			// Bars that fill from the bottom, one column per channel, for the
-			// channel strips of Media's Mixer (issue #5680). Without labels.
+			// channel strips of Media's Mixer (issue #5680): green, yellow
+			// from -6 dB and red from -1 dB, with a small dB scale at the
+			// right when the view was made with labels.
 			void				SetVertical(bool vertical);
 // SPDX-SnippetEnd
 
@@ -105,6 +107,11 @@ private:
 			void				_ResizeVerticalBitmap(int32 channels);
 			void				_UpdateVerticalBitmap();
 			void				_DrawVerticalBitmap();
+			void				_RenderVerticalSpan(uint8* span,
+									uint32 length, float current, float peak,
+									bool overshot);
+			float				_VerticalLabelWidth() const;
+			void				_DrawVerticalLabels();
 // SPDX-SnippetEnd
 };
 

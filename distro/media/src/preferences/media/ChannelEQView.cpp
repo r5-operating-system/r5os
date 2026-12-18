@@ -18,6 +18,7 @@
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
+#include <ControlLook.h>
 #include <Directory.h>
 #include <File.h>
 #include <FindDirectory.h>
@@ -36,6 +37,7 @@
 
 #include <PromptWindow.h>
 
+#include <algorithm>
 #include <math.h>
 #include <string.h>
 
@@ -89,6 +91,88 @@ is_equalizer(BMediaRoster* roster, const media_node& node)
 }
 
 
+// The dB scale left of the bands: +16, 0 and -16 at the height of the
+// first band's bar, so the marks line up with the thumbs.
+class DbScaleView : public BView {
+public:
+	DbScaleView(BSlider* slider, float range)
+		:
+		BView("scale", B_WILL_DRAW | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE),
+		fSlider(slider),
+		fRange(range)
+	{
+		SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+		SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
+		SetHighUIColor(B_PANEL_TEXT_COLOR);
+	}
+
+	virtual BSize MinSize()
+	{
+		BString widest;
+		widest.SetToFormat("+%g dB", fRange);
+		return BSize(ceilf(StringWidth(widest)) + 4, 0);
+	}
+
+	virtual BSize MaxSize()
+	{
+		return BSize(MinSize().Width(), B_SIZE_UNLIMITED);
+	}
+
+	virtual void FrameResized(float width, float height)
+	{
+		Invalidate();
+	}
+
+	virtual void Draw(BRect updateRect)
+	{
+		if (fSlider->Window() == NULL)
+			return;
+		BRect bar = fSlider->BarFrame();
+		bar = ConvertFromScreen(fSlider->ConvertToScreen(bar));
+		font_height height;
+		GetFontHeight(&height);
+		float half = (height.ascent - height.descent) / 2;
+		BString labels[3];
+		labels[0].SetToFormat("+%g dB", fRange);
+		labels[1] = "0";
+		labels[2].SetToFormat("\xE2\x88\x92%g dB", fRange);
+		float y[3] = { bar.top, (bar.top + bar.bottom) / 2, bar.bottom };
+		for (int32 i = 0; i < 3; i++) {
+			float baseline = std::min(std::max(y[i] + half, height.ascent),
+				Bounds().bottom - height.descent);
+			DrawString(labels[i], BPoint(Bounds().right - 2
+				- StringWidth(labels[i]), baseline));
+		}
+	}
+
+private:
+	BSlider*	fSlider;
+	float		fRange;
+};
+
+
+static BStringView*
+value_view()
+{
+	BStringView* view = new BStringView("value", "");
+	view->SetAlignment(B_ALIGN_CENTER);
+	view->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	return view;
+}
+
+
+static BString
+db_text(float value)
+{
+	BString text;
+	if (fabsf(value) < 0.05f)
+		text = "0.0";
+	else
+		text.SetToFormat("%+.1f", value);
+	return text;
+}
+
+
 ChannelEQView::ChannelEQView()
 	:
 	MediaPage("eq"),
@@ -114,22 +198,37 @@ ChannelEQView::ChannelEQView()
 	fDeleteButton = new BButton("delete", B_TRANSLATE("Delete Preset"),
 		new BMessage(kMsgDeletePreset));
 
+	// The sliders give way first when the page is short, and stretch when
+	// there is room.
+	float unit = be_plain_font->Size() / 13.0f;
+	float sliderHeight = ceilf(unit * 120);
+	float columnWidth = ceilf(unit * 52);
+
 	BGroupView* sliders = new BGroupView(B_HORIZONTAL, B_USE_SMALL_SPACING);
 	fGainSlider = new BSlider("gain", NULL, new BMessage(kMsgGain),
 		(int32)(-kGainRange * kSliderScale), (int32)(kGainRange * kSliderScale),
 		B_VERTICAL);
 	fGainSlider->SetModificationMessage(new BMessage(kMsgGain));
-	BLayoutBuilder::Group<>(sliders)
-		.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
-			.Add(fGainSlider, 1)
-			.Add(new BStringView(NULL, B_TRANSLATE("Gain")))
-			.End();
+	fGainSlider->SetExplicitMinSize(BSize(B_SIZE_UNSET, sliderHeight));
+	fGainValue = value_view();
+	BStringView* gainLabel = new BStringView(NULL, B_TRANSLATE("Gain"));
+	gainLabel->SetAlignment(B_ALIGN_CENTER);
+	gainLabel->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	BGroupView* gainColumn = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Group<>(gainColumn)
+		.Add(fGainSlider, 1)
+		.Add(fGainValue)
+		.Add(gainLabel);
+	gainColumn->SetExplicitMinSize(BSize(ceilf(unit * 60), B_SIZE_UNSET));
+	gainColumn->SetExplicitMaxSize(BSize(ceilf(unit * 60), B_SIZE_UNLIMITED));
+
 	const char* bandNames[kEQBandCount] = {
 		B_TRANSLATE("31 Hz"), B_TRANSLATE("62 Hz"), B_TRANSLATE("125 Hz"),
 		B_TRANSLATE("250 Hz"), B_TRANSLATE("500 Hz"), B_TRANSLATE("1k Hz"),
 		B_TRANSLATE("2k Hz"), B_TRANSLATE("4k Hz"), B_TRANSLATE("8k Hz"),
 		B_TRANSLATE("16k Hz")
 	};
+	BGroupView* columns[kEQBandCount];
 	for (int32 i = 0; i < kEQBandCount; i++) {
 		BMessage* message = new BMessage(kMsgBand);
 		message->AddInt32("band", i);
@@ -137,17 +236,35 @@ ChannelEQView::ChannelEQView()
 			(int32)(-kBandRange * kSliderScale),
 			(int32)(kBandRange * kSliderScale), B_VERTICAL);
 		fBandSliders[i]->SetModificationMessage(new BMessage(*message));
+		fBandSliders[i]->SetExplicitMinSize(BSize(B_SIZE_UNSET,
+			sliderHeight));
+		fBandValues[i] = value_view();
 		BStringView* label = new BStringView(NULL, bandNames[i]);
 		label->SetAlignment(B_ALIGN_CENTER);
-		BLayoutBuilder::Group<>(sliders)
-			.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
-				.Add(fBandSliders[i], 1)
-				.Add(label)
-				.End();
+		label->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+		columns[i] = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+		BLayoutBuilder::Group<>(columns[i])
+			.Add(fBandSliders[i], 1)
+			.Add(fBandValues[i])
+			.Add(label);
+		columns[i]->SetExplicitMinSize(BSize(columnWidth, B_SIZE_UNSET));
 	}
-	sliders->SetExplicitMinSize(BSize(B_SIZE_UNSET, 200));
 
-	fStatus = new BStringView("status", "");
+	// The scale stands in a column of its own with the same value and name
+	// rows under it, so its bar lines up with the bands' bars.
+	BGroupView* scaleColumn = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
+	BLayoutBuilder::Group<>(scaleColumn)
+		.Add(new DbScaleView(fBandSliders[0], kBandRange), 1)
+		.Add(new BStringView(NULL, " "))
+		.Add(new BStringView(NULL, " "));
+
+	BLayoutBuilder::Group<> builder(sliders);
+	builder
+		.Add(gainColumn)
+		.AddStrut(be_control_look->DefaultItemSpacing())
+		.Add(scaleColumn);
+	for (int32 i = 0; i < kEQBandCount; i++)
+		builder.Add(columns[i]);
 
 	BLayoutBuilder::Group<>(this)
 		.SetInsets(0)
@@ -161,11 +278,9 @@ ChannelEQView::ChannelEQView()
 			.Add(fDeleteButton)
 			.End()
 		.Add(sliders, 1)
-		.Add(new BStringView("note", B_TRANSLATE("Bands ±16 dB, gain ±8 dB. "
-			"Turning it on puts the EQ between the mixer and the output.")))
-		.Add(new BStringView("note2", B_TRANSLATE("When the audio engine "
-			"restarts, the EQ is off until it is turned on again.")))
-		.Add(fStatus);
+		.Add(new BStringView("note", B_TRANSLATE("On puts the EQ between the "
+			"mixer and the output. After an audio engine restart, turn it on "
+			"again.")));
 
 	_LoadSettings();
 }
@@ -217,6 +332,7 @@ ChannelEQView::MessageReceived(BMessage* message)
 		{
 			fValues.gain = fGainSlider->Value() / kSliderScale;
 			fValues.preset = "";
+			_ShowNumbers();
 			_ApplyParameter(kParameterGain, &fValues.gain, sizeof(float));
 			_BuildPresetMenu();
 			_SaveSettings();
@@ -230,6 +346,7 @@ ChannelEQView::MessageReceived(BMessage* message)
 				break;
 			fValues.bands[band] = fBandSliders[band]->Value() / kSliderScale;
 			fValues.preset = "";
+			_ShowNumbers();
 			_ApplyParameter(kParameterBands + band, &fValues.bands[band],
 				sizeof(float));
 			_BuildPresetMenu();
@@ -652,6 +769,7 @@ ChannelEQView::_ShowValues()
 		fBandSliders[i]->SetValue(
 			(int32)roundf(fValues.bands[i] * kSliderScale));
 	}
+	_ShowNumbers();
 	_UpdateControls();
 }
 
@@ -682,12 +800,16 @@ ChannelEQView::_UpdateControls()
 {
 	bool own = fValues.preset.Length() > 0 && fValues.preset != "Flat";
 	fDeleteButton->SetEnabled(own && fPresets.HasMessage(fValues.preset));
-	if (fOn) {
-		fStatus->SetText(fValues.bypass
-			? B_TRANSLATE("The EQ is in the output and bypassed.")
-			: B_TRANSLATE("The EQ is in the output."));
-	} else
-		fStatus->SetText(B_TRANSLATE("The EQ is off."));
+}
+
+
+void
+ChannelEQView::_ShowNumbers()
+{
+	// The value under each slider, as it moves.
+	fGainValue->SetText(db_text(fValues.gain));
+	for (int32 i = 0; i < kEQBandCount; i++)
+		fBandValues[i]->SetText(db_text(fValues.bands[i]));
 }
 
 

@@ -7,12 +7,13 @@ SubDir HAIKU_TOP src preferences media ;
 # the audio devices, virtual surround and the restart of the media services
 # (the calls the Sound page of Settings uses too). PeakView is MediaPlayer's
 # meter, kept here for the Sound page and the mixer's channel strips.
-# ParameterWebView draws a card's controls with the media theme's group views
-# (R5's DefaultMediaTheme.h) under a segmented control. The shared library
-# has the PromptWindow of "Save Preset…". Haiku's Media.cpp, MediaIcons.cpp,
+# ParameterWebView lays a card's controls, made by the media theme (R5's
+# DefaultMediaTheme.h), out in rows under a segmented control. The device
+# table is Haiku's BColumnListView (libcolumnlistview.a, as the Sound page).
+# The shared library has the PromptWindow of "Save Preset…". Haiku's Media.cpp, MediaIcons.cpp,
 # MediaListItem.cpp, MediaViews.cpp and MediaWindow.cpp are not built.
 
-UsePrivateHeaders media midi shared ;
+UsePrivateHeaders interface media midi shared ;
 
 Application Media :
 	MediaApp.cpp
@@ -26,6 +27,7 @@ Application Media :
 	ParameterWebView.cpp
 	PeakView.cpp
 	: media midi be libr5ui.so libr5icons.so libr5media.so shared
+	  libcolumnlistview.a
 	  localestub [ TargetLibsupc++ ]
 	: media.rdef
 	;

@@ -70,6 +70,7 @@ private:
 			void				_SavePreset(const char* name);
 			void				_DeletePreset();
 			void				_UpdateControls();
+			void				_ShowNumbers();
 
 			Values				fValues;
 			Values				fOpenValues;
@@ -88,7 +89,8 @@ private:
 			BButton*			fDeleteButton;
 			BSlider*			fGainSlider;
 			BSlider*			fBandSliders[kEQBandCount];
-			BStringView*		fStatus;
+			BStringView*		fGainValue;
+			BStringView*		fBandValues[kEQBandCount];
 };
 
 
