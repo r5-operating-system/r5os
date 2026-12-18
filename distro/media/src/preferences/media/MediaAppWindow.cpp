@@ -1,0 +1,205 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#include "MediaAppWindow.h"
+
+#include <Application.h>
+#include <Catalog.h>
+#include <Font.h>
+#include <LayoutBuilder.h>
+#include <MediaRoster.h>
+
+#include <math.h>
+#include <string.h>
+
+#include "AudioDevicesView.h"
+#include "ChannelEQView.h"
+#include "DiagnosticsView.h"
+#include "MediaPage.h"
+#include "MidiSettingsView.h"
+#include "MixerView.h"
+
+
+#undef B_TRANSLATION_CONTEXT
+#define B_TRANSLATION_CONTEXT "Media window"
+
+
+namespace {
+
+
+// Today's SoundFont choice, unchanged, until the MIDI step (#5680 step 3).
+class MidiPage : public MediaPage {
+public:
+	MidiPage()
+		:
+		MediaPage("midi")
+	{
+		BLayoutBuilder::Group<>(this)
+			.Add(new MidiSettingsView());
+	}
+};
+
+
+}	// namespace
+
+
+MediaAppWindow::MediaAppWindow()
+	:
+	BSettingsWindow(B_TRANSLATE_SYSTEM_NAME("Media"),
+		B_TRANSLATE_SYSTEM_NAME("Media")),
+	fPageCount(0),
+	fCurrent(NULL)
+{
+	_AddPage("devices", B_TRANSLATE("Audio Devices"),
+		B_TRANSLATE("Inputs, outputs and how each device runs"),
+		new AudioDevicesView());
+	_AddPage("mixer", B_TRANSLATE("Mixer"),
+		B_TRANSLATE("One channel strip per source, with level meters"),
+		new MixerView());
+	_AddPage("eq", B_TRANSLATE("Channel EQ"),
+		B_TRANSLATE("10-band graphic EQ on an output"),
+		new ChannelEQView());
+	_AddPage("midi", B_TRANSLATE("MIDI"),
+		B_TRANSLATE("The SoundFont the built-in synthesizer plays"),
+		new MidiPage());
+	_AddPage("diagnostics", B_TRANSLATE("Diagnostics"),
+		B_TRANSLATE("When audio drops out or stops"),
+		new DiagnosticsView());
+
+	// The window of the mockup: as Settings, 1030 by 610 at the plain font
+	// of 13 (docs/design/mockup-media-app.html).
+	float unit = be_plain_font->Size() / 13.0f;
+	ResizeTo(floorf(unit * 1030), floorf(unit * 610));
+	CenterOnScreen();
+
+	_WatchServer();
+	PageSelected(CurrentPage());
+}
+
+
+MediaAppWindow::~MediaAppWindow()
+{
+	BMediaRoster* roster = BMediaRoster::CurrentRoster();
+	if (roster != NULL) {
+		roster->StopWatching(BMessenger(this), B_MEDIA_SERVER_STARTED);
+		roster->StopWatching(BMessenger(this), B_MEDIA_SERVER_QUIT);
+	}
+}
+
+
+bool
+MediaAppWindow::QuitRequested()
+{
+	if (fCurrent != NULL)
+		fCurrent->Hidden();
+	be_app->PostMessage(B_QUIT_REQUESTED);
+	return true;
+}
+
+
+void
+MediaAppWindow::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case B_MEDIA_SERVER_STARTED:
+		case B_MEDIA_SERVER_QUIT:
+		{
+			bool running = message->what == B_MEDIA_SERVER_STARTED;
+			if (running)
+				_WatchServer();
+			for (int32 i = 0; i < fPageCount; i++)
+				fPages[i]->MediaServicesChanged(running);
+			_UpdateButtons();
+			break;
+		}
+
+		default:
+			BSettingsWindow::MessageReceived(message);
+			break;
+	}
+}
+
+
+void
+MediaAppWindow::Revert()
+{
+	if (fCurrent != NULL && fCurrent->CanRevert())
+		fCurrent->Revert();
+}
+
+
+void
+MediaAppWindow::Defaults()
+{
+	if (fCurrent != NULL && fCurrent->HasDefaults())
+		fCurrent->Defaults();
+}
+
+
+void
+MediaAppWindow::PageSelected(const char* id)
+{
+	MediaPage* page = _PageFor(id);
+	if (page == fCurrent)
+		return;
+	if (fCurrent != NULL)
+		fCurrent->Hidden();
+	fCurrent = page;
+	if (fCurrent != NULL)
+		fCurrent->Shown();
+	_UpdateButtons();
+}
+
+
+void
+MediaAppWindow::_AddPage(const char* id, const char* label,
+	const char* description, MediaPage* page)
+{
+	if (fPageCount >= (int32)B_COUNT_OF(fPages)) {
+		delete page;
+		return;
+	}
+	fPages[fPageCount] = page;
+	fPageIDs[fPageCount] = id;
+	fPageCount++;
+	AddPage(id, label, description, page);
+}
+
+
+MediaPage*
+MediaAppWindow::_PageFor(const char* id) const
+{
+	if (id == NULL)
+		return NULL;
+	for (int32 i = 0; i < fPageCount; i++) {
+		if (strcmp(fPageIDs[i], id) == 0)
+			return fPages[i];
+	}
+	return NULL;
+}
+
+
+void
+MediaAppWindow::_UpdateButtons()
+{
+	SetRevertEnabled(fCurrent != NULL && fCurrent->CanRevert());
+	SetDefaultsEnabled(fCurrent != NULL && fCurrent->HasDefaults());
+}
+
+
+void
+MediaAppWindow::_WatchServer()
+{
+	// media_server keeps the watch; a restarted server has lost it.
+	BMediaRoster* roster = BMediaRoster::Roster();
+	if (roster == NULL)
+		return;
+	BMessenger messenger(this);
+	roster->StopWatching(messenger, B_MEDIA_SERVER_STARTED);
+	roster->StopWatching(messenger, B_MEDIA_SERVER_QUIT);
+	roster->StartWatching(messenger, B_MEDIA_SERVER_STARTED);
+	roster->StartWatching(messenger, B_MEDIA_SERVER_QUIT);
+}

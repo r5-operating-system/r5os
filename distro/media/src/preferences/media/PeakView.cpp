@@ -57,6 +57,11 @@ PeakView::PeakView(const char* name, bool useGlobalPulse, bool displayLabels)
 	fPeakNotificationWhat(0)
 {
 	GetFontHeight(&fFontHeight);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fVertical = false;
+// SPDX-SnippetEnd
 
 	SetLowColor(ui_color(B_PANEL_BACKGROUND_COLOR));
 	SetViewColor(B_TRANSPARENT_COLOR);
@@ -229,6 +234,12 @@ PeakView::Pulse()
 BSize
 PeakView::MinSize()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fVertical)
+		return BSize(2 * 8 - 1 + 4, 20 + 4);
+// SPDX-SnippetEnd
 	float minWidth = 20 + 4;
 	float minHeight = 2 * 8 - 1 + 4;
 	if (fDisplayLabels) {
@@ -322,6 +333,14 @@ PeakView::_BackBitmapFrame() const
 void
 PeakView::_ResizeBackBitmap(int32 width, int32 channels)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fVertical) {
+		_ResizeVerticalBitmap(channels);
+		return;
+	}
+// SPDX-SnippetEnd
 	if (fBackBitmap != NULL) {
 		if (fBackBitmap->Bounds().IntegerWidth() + 1 == width
 			&& fBackBitmap->Bounds().IntegerHeight() + 1 == channels) {
@@ -350,6 +369,14 @@ PeakView::_UpdateBackBitmap()
 	if (!fBackBitmap)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fVertical) {
+		_UpdateVerticalBitmap();
+		return;
+	}
+// SPDX-SnippetEnd
 	uint8* span = (uint8*)fBackBitmap->Bits();
 	uint32 width = fBackBitmap->Bounds().IntegerWidth() + 1;
 	for (uint32 i = 0; i < fChannelCount; i++) {
@@ -430,6 +457,14 @@ PeakView:: _RenderSpan(uint8* span, uint32 width, float current, float peak,
 void
 PeakView::_DrawBitmap()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fVertical) {
+		_DrawVerticalBitmap();
+		return;
+	}
+// SPDX-SnippetEnd
 	SetHighColor(0, 0, 0);
 	BRect bitmapFrame = _BackBitmapFrame();
 	BRect bitmapRect = fBackBitmap->Bounds();
@@ -449,3 +484,100 @@ PeakView::_DrawBitmap()
 		bitmapRect.OffsetBy(0, 1);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+PeakView::SetVertical(bool vertical)
+{
+	if (vertical == fVertical)
+		return;
+	fVertical = vertical;
+	if (vertical)
+		fDisplayLabels = false;
+	delete fBackBitmap;
+	fBackBitmap = NULL;
+	_ResizeBackBitmap(_BackBitmapFrame().IntegerWidth() + 1, fChannelCount);
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+void
+PeakView::_ResizeVerticalBitmap(int32 channels)
+{
+	// One column per channel, the length is the height; row 0 is the top.
+	int32 length = _BackBitmapFrame().IntegerHeight() + 1;
+	if (channels <= 0)
+		channels = 2;
+	if (length <= 0)
+		length = 1;
+	if (fBackBitmap != NULL
+		&& fBackBitmap->Bounds().IntegerWidth() + 1 == channels
+		&& fBackBitmap->Bounds().IntegerHeight() + 1 == length) {
+		return;
+	}
+
+	delete fBackBitmap;
+	fBackBitmap = new(std::nothrow) BBitmap(
+		BRect(0, 0, channels - 1, length - 1), 0, B_RGB32);
+	if (fBackBitmap == NULL || !fBackBitmap->IsValid()) {
+		delete fBackBitmap;
+		fBackBitmap = NULL;
+		return;
+	}
+	memset(fBackBitmap->Bits(), 0, fBackBitmap->BitsLength());
+	fGotData = true;
+}
+
+
+void
+PeakView::_UpdateVerticalBitmap()
+{
+	// The column is copied into one span, drawn by _RenderSpan() as in the
+	// horizontal meter (the low end first), and copied back bottom up.
+	uint32 length = fBackBitmap->Bounds().IntegerHeight() + 1;
+	uint32 columns = fBackBitmap->Bounds().IntegerWidth() + 1;
+	uint8* span = new(std::nothrow) uint8[length * 4];
+	if (span == NULL)
+		return;
+	uint8* bits = (uint8*)fBackBitmap->Bits();
+	int32 bytesPerRow = fBackBitmap->BytesPerRow();
+	for (uint32 i = 0; i < fChannelCount && i < columns; i++) {
+		for (uint32 x = 0; x < length; x++)
+			memcpy(span + x * 4, bits + (length - 1 - x) * bytesPerRow + i * 4, 4);
+		_RenderSpan(span, length, fChannelInfos[i].current_max,
+			fChannelInfos[i].last_max,
+			system_time() - fChannelInfos[i].last_overshot_time < 2000000);
+		for (uint32 x = 0; x < length; x++)
+			memcpy(bits + (length - 1 - x) * bytesPerRow + i * 4, span + x * 4, 4);
+	}
+	delete[] span;
+}
+
+
+void
+PeakView::_DrawVerticalBitmap()
+{
+	if (fChannelCount == 0)
+		return;
+	SetHighColor(0, 0, 0);
+	BRect bitmapFrame = _BackBitmapFrame();
+	float channelWidth = (bitmapFrame.Width() + 1) / fChannelCount;
+	for (uint32 i = 0; i < fChannelCount; i++) {
+		BRect bitmapRect(i, 0, i, fBackBitmap->Bounds().bottom);
+		BRect viewRect(bitmapFrame);
+		viewRect.left += floorf(i * channelWidth + 0.5);
+		viewRect.right = bitmapFrame.left
+			+ floorf((i + 1) * channelWidth + 0.5) - 1;
+		if (i < fChannelCount - 1) {
+			viewRect.right -= 1;
+			StrokeLine(BPoint(viewRect.right + 1, viewRect.top),
+				BPoint(viewRect.right + 1, viewRect.bottom));
+		}
+		DrawBitmapAsync(fBackBitmap, bitmapRect, viewRect);
+	}
+}
+// SPDX-SnippetEnd
