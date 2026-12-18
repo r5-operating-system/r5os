@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Mockup - Media app</title>
+<style>
+body{margin:0;background:#7f9fd8;font:12px "Noto Sans",Arial,sans-serif;color:#222;padding:24px}
+.win{width:1030px;height:610px;position:relative;margin-top:22px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.tab{position:absolute;top:-22px;left:0;background:#ffd84a;border:1px solid #b89a20;border-bottom:none;padding:3px 14px 3px 28px;font-weight:bold;height:16px}
+.frame{position:absolute;inset:0;background:#e9e9e9;border:1px solid #9a9a9a;display:flex}
+.side{width:200px;border-right:1px solid #c8c8c8;background:#f3f3f3;display:flex;flex-direction:column}
+.list{flex:1;padding:6px 0}.li{padding:4px 10px}.li.cat{font-weight:bold;margin-top:4px}.li.sub{padding-left:26px}.li.sel{background:#3d7dd8;color:#fff}
+.sep{border-top:1px solid #ccc;margin:6px 8px}.search{margin:8px;border:1px solid #aaa;background:#fff;padding:4px 6px;color:#999}
+.main{flex:1;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;padding:14px 18px 8px;border:1px solid #c8c8c8;background:#fff;margin:10px 12px 0}
+.head .t{font-size:18px;font-weight:bold}.head .s{color:#666;margin-top:2px}.head .c{color:#888;font-size:11px}
+.icon{margin-left:auto;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#9fd3ff,#2f73c9);border:1px solid #1d4f8f;position:relative}
+.icon:after{content:"";position:absolute;right:-6px;bottom:-6px;width:20px;height:20px;border-radius:4px;background:linear-gradient(135deg,#bbb,#777);border:1px solid #444}
+.content{flex:1;display:flex;gap:14px;padding:12px 12px 6px;min-height:0}
+.box{border:1px solid #b5b5b5;border-radius:3px;padding:18px 12px 10px;position:relative;flex:1}
+.box .bt{position:absolute;top:-8px;left:10px;background:#e9e9e9;padding:0 4px;font-weight:bold}
+.row{margin:8px 0;display:flex;align-items:center;gap:8px}
+.menu{border:1px solid #999;background:#f7f7f7;padding:2px 22px 2px 6px;min-width:150px}
+.lst{background:#fff;border:1px solid #aaa;height:110px;margin:4px 0}
+.lst div{padding:3px 8px}.lst .sel{background:#3d7dd8;color:#fff}
+.btn{border:1px solid #999;background:linear-gradient(#fafafa,#e3e3e3);padding:3px 10px;border-radius:3px;display:inline-block}
+.btn.dis{color:#aaa;border-color:#c4c4c4}
+.cb{display:flex;align-items:center;gap:6px;margin:10px 0}.cb i{width:12px;height:12px;border:1px solid #777;background:#fff;display:inline-block}
+.cb i.on{background:#3d7dd8;border-color:#245aa3}
+.ex{display:grid;grid-template-columns:90px 1fr;gap:6px 10px;margin-top:12px}.ex span:nth-child(odd){color:#666}
+.radio{display:flex;gap:14px}.radio span:before{content:"\25CB ";}.radio span.on:before{content:"\25C9 ";color:#3d7dd8}
+.bottom{display:flex;gap:8px;padding:8px 12px 12px}.bottom .sp{flex:1}
+.note{max-width:1030px;margin-top:14px;color:#fff}
+</style></head><style>
+.seg{display:inline-flex;border:1px solid #9a9a9a;border-radius:6px;overflow:hidden;margin:10px 12px 0}
+.seg span{padding:4px 16px;background:#f7f7f7;border-right:1px solid #bbb}.seg span:last-child{border-right:none}
+.seg span.on{background:#3d7dd8;color:#fff}
+.big{font-size:44px;font-weight:300;letter-spacing:1px}.sub2{color:#555;margin-top:2px}
+.sw{display:inline-block;width:30px;height:16px;border-radius:9px;background:#3d7dd8;position:relative;vertical-align:middle;margin-right:8px}
+.sw:after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff}
+.dis{color:#999}.fld{border:1px solid #c4c4c4;background:#f3f3f3;padding:3px 8px;color:#999}
+.panel{background:#e9e9e9;border:1px solid #9a9a9a;width:500px;padding:10px 12px;margin-top:14px;display:inline-block;vertical-align:top;margin-right:12px}
+.panel h4{margin:0 0 8px;font-size:12px}
+.tz div{padding:3px 8px}.tz .sel{background:#3d7dd8;color:#fff}
+.lockn{color:#777;font-size:11px;margin-top:6px}
+</style><style>
+.sl{display:flex;align-items:center;gap:8px;margin:7px 0}.sl .n{width:150px}.sl .lo,.sl .hi{color:#666;font-size:11px;width:44px}.sl .hi{text-align:left}.sl .lo{text-align:right}
+.tr{flex:1;height:4px;background:#c8c8c8;border-radius:2px;position:relative}.tr i{position:absolute;top:-6px;width:14px;height:14px;border-radius:50%;background:#3d7dd8;border:1px solid #2a5fb0}
+.mouse{width:120px;height:180px;border:2px solid #777;border-radius:60px 60px 56px 56px;position:relative;background:linear-gradient(#fafafa,#e4e4e4);margin:6px auto}
+.mouse .l,.mouse .r{position:absolute;top:0;width:58px;height:70px;border-bottom:1px solid #999}
+.mouse .l{left:0;border-right:1px solid #999;border-radius:58px 0 0 0;background:#cfe0f7}.mouse .r{right:0;border-radius:0 58px 0 0}
+.mouse .w{position:absolute;left:52px;top:18px;width:14px;height:28px;border-radius:7px;background:#888}
+.cap{font-size:11px;color:#444;text-align:center}
+.test{border:1px dashed #888;height:46px;display:flex;align-items:center;justify-content:center;color:#666;margin-top:4px}
+.more{color:#245fb5;margin-top:8px}.pad{width:200px;height:120px;border:2px solid #777;border-radius:10px;margin:6px auto;background:#f2f2f2;position:relative}
+.pad .b{position:absolute;bottom:0;left:0;right:0;height:26px;border-top:1px dashed #999;display:flex}.pad .b span{flex:1;border-right:1px dashed #999}
+.pad .e{position:absolute;top:0;right:0;bottom:26px;width:22px;border-left:1px dashed #999;background:#e3ecf9}
+</style><style>
+.app{width:1100px;border:1px solid #888;background:#eef0f3;margin-bottom:24px;font-size:12px}
+.tb{background:#ffd84d;display:inline-block;padding:4px 14px;font-weight:bold;border:1px solid #888;border-bottom:none}
+.app .bd{display:flex;min-height:500px}.app .nav{width:190px;background:#fff;border-right:1px solid #bbb;padding:6px 0}
+.app .nav div{padding:6px 14px}.app .nav .on{background:#3d7dd8;color:#fff;border-radius:6px;margin:0 6px}
+.app .pg{flex:1;padding:14px;display:flex;flex-direction:column;gap:10px}
+.h1{font-size:18px;font-weight:bold}.sub{color:#555}
+table{border-collapse:collapse;background:#fff;width:100%}td,th{border:1px solid #ccc;padding:4px 6px;text-align:left}th{background:#e8e8e8}
+.new{font-size:10px;background:#ffe9a8;border:1px solid #c9a400;border-radius:8px;padding:0 6px;margin-left:4px}
+.node{position:absolute;background:#fff;border:1px solid #777;border-radius:6px;padding:6px 10px;width:150px}
+.strip{display:inline-flex;flex-direction:column;align-items:center;width:90px;background:#fff;border:1px solid #bbb;border-radius:6px;padding:6px;margin-right:6px;gap:4px}
+.fader{width:8px;height:150px;background:#ddd;position:relative;border-radius:4px}.fader i{position:absolute;left:-6px;width:20px;height:10px;background:#3d7dd8;border-radius:3px}
+.vu{width:6px;height:150px;background:linear-gradient(0deg,#3c3 0 55%,#ec3 55% 70%,#eee 70%)}
+</style><body><div class="tb">Media</div><div class="app"><div class="bd"><div class="nav"><div class="on">Audio Devices</div><div class="">Routing</div><div class="">Mixer</div><div class="">Channel EQ</div><div class="">MIDI</div><div class="">Formats &amp; Codecs</div><div class="">Diagnostics</div></div><div class="pg"><div class="h1">Audio Devices</div><div class="sub">Inputs, outputs and how each device runs</div>
+<table><tr><th>Device</th><th>I/O</th><th>Sample Rate</th><th>I/O Buffer Size</th><th>Channels</th><th>Default</th></tr>
+<tr><td><b>HD Audio (built-in)</b></td><td>In / Out</td><td>48 kHz &#9662;</td><td>256 samples &#9662; <span class="new">new</span></td><td>Stereo &#9662;</td><td>Out, In</td></tr>
+<tr><td>HDMI 1</td><td>Out</td><td>48 kHz</td><td>512 samples</td><td>Auto</td><td></td></tr>
+<tr><td>USB audio interface</td><td>In / Out</td><td>96 kHz &#9662;</td><td>128 samples</td><td>4 channels &#9662;</td><td></td></tr>
+<tr><td>Webcam</td><td>Video In</td><td colspan=4>Default video input</td></tr></table>
+<div class="box" style="flex:none"><span class="bt">HD Audio (built-in) &ndash; Hardware Controls</span>
+<div class="sl"><span class="n">Headphone Out</span><span class="lo"></span><span class="tr"><i style="left:60%"></i></span><span class="hi">Mute</span></div>
+<div class="sl"><span class="n">Mic In</span><span class="lo"></span><span class="tr"><i style="left:40%"></i></span><span class="hi">Mute</span></div>
+<div class="row">Input Source: <span class="menu">Mic &#9662;</span> &nbsp; Tone, 3D, S/PDIF … (as the hardware offers)</div></div>
+<div class="row">Engine Buffer: <span class="menu">Low Latency (256 samples) &#9662;</span> &#128274; &nbsp; Headphone Surround: <span class="menu">Off &#9662;</span></div></div></div></div><div class="tb">Media</div><div class="app"><div class="bd"><div class="nav"><div class="">Audio Devices</div><div class="on">Routing</div><div class="">Mixer</div><div class="">Channel EQ</div><div class="">MIDI</div><div class="">Formats &amp; Codecs</div><div class="">Diagnostics</div></div><div class="pg"><div class="h1">Routing</div><div class="sub">Patch any output to any input</div>
+<div style="position:relative;height:320px;background:#fff;border:1px solid #bbb">
+<div class="node" style="left:20px;top:30px">MediaPlayer<br><small>Stereo Out</small></div>
+<div class="node" style="left:20px;top:120px">Aomi<br><small>Stereo Out</small></div>
+<div class="node" style="left:20px;top:210px">USB Interface In<br><small>4 channels</small></div>
+<div class="node" style="left:300px;top:110px"><b>System Mixer</b><br><small>4 inputs</small></div>
+<div class="node" style="left:500px;top:110px">Channel EQ<br><small>Stereo</small></div>
+<div class="node" style="left:720px;top:110px">HD Audio Out</div>
+<div class="node" style="left:720px;top:220px">SoundRecorder<br><small>Stereo In</small></div>
+<svg width="900" height="320" style="position:absolute;left:0;top:0"><g stroke="#3d7dd8" stroke-width="2" fill="none">
+<path d="M190 50 C240 50 250 130 300 130"/><path d="M190 140 L300 140"/><path d="M470 130 L500 130"/><path d="M670 130 L720 130"/><path d="M190 230 C450 230 450 240 720 240"/></g></svg></div>
+<div class="row">Drag from an output to an input to connect. Right-click a cable to disconnect. <span class="btn">Tidy Up</span></div></div></div></div><div class="tb">Media</div><div class="app"><div class="bd"><div class="nav"><div class="">Audio Devices</div><div class="">Routing</div><div class="on">Mixer</div><div class="">Channel EQ</div><div class="">MIDI</div><div class="">Formats &amp; Codecs</div><div class="">Diagnostics</div></div><div class="pg"><div class="h1">Mixer</div><div class="sub">One channel strip per source, with level meters</div>
+<div><div class="strip"><b>Stereo Out</b><div style="display:flex;gap:6px"><div class="fader"><i style="top:30px"></i></div><div class="vu"></div></div><small>-3.0 dB</small><span class="btn">M</span></div><div class="strip"><b>MediaPlayer</b><div style="display:flex;gap:6px"><div class="fader"><i style="top:50px"></i></div><div class="vu"></div></div><small>-6.0 dB</small><span class="btn">M</span></div><div class="strip"><b>Aomi</b><div style="display:flex;gap:6px"><div class="fader"><i style="top:70px"></i></div><div class="vu"></div></div><small>-9.0 dB</small><span class="btn">M</span></div><div class="strip"><b>System Sounds</b><div style="display:flex;gap:6px"><div class="fader"><i style="top:90px"></i></div><div class="vu"></div></div><small>-12.0 dB</small><span class="btn">M</span></div></div>
+<div class="box" style="flex:none"><span class="bt">Mixer Setup</span><div class="row">Sample Rate Conversion: <span class="menu">High Quality (cubic) &#9662;</span> &nbsp; Input Gain Mode: <span class="menu">Physical Inputs &#9662;</span></div>
+<div class="cb"><i></i>Headroom: lower output by 3 dB</div><div class="cb"><i></i>Pan control on stereo channels</div><div class="cb"><i></i>Lock output format</div><div class="cb"><i></i>Lock input format</div><div class="row">Channel Mapping… (inputs and outputs)</div></div></div></div></div><div class="tb">Media</div><div class="app"><div class="bd"><div class="nav"><div class="">Audio Devices</div><div class="">Routing</div><div class="">Mixer</div><div class="on">Channel EQ</div><div class="">MIDI</div><div class="">Formats &amp; Codecs</div><div class="">Diagnostics</div></div><div class="pg"><div class="h1">Channel EQ</div><div class="sub">10-band graphic EQ on an output</div>
+<div class="row">Output: <span class="menu" style="min-width:220px">HD Audio Out &#9662;</span> <span class="cb" style="margin-left:12px"><i class="on"></i>On</span> <span class="cb"><i></i>Bypass</span> Preset: <span class="menu">Flat &#9662;</span> <span class="btn">Save Preset…</span> <span class="new">new: presets</span></div>
+<div style="display:flex;align-items:flex-end"><div class="strip" style="width:60px"><div class="fader" style="height:120px"><i style="top:55px"></i></div><small>Gain</small></div><div class="strip" style="width:52px"><div class="fader" style="height:120px"><i style="top:60px"></i></div><small>31 Hz</small></div><div class="strip" style="width:52px"><div class="fader" style="height:120px"><i style="top:55px"></i></div><small>62 Hz</small></div><div class="strip" style="width:52px"><div class="fader" style="height:120px"><i style="top:70px"></i></div><small>125 Hz</small></div><div class="strip" style="width:52px"><div class="fader" style="height:120px"><i style="top:75px"></i></div><small>250 Hz</small></div><div class="strip" style="width:52px"><div class="fader" style="height:120px"><i style="top:75px"></i></div><small>500 Hz</small></div><div class="strip" style="width:52px"><div class="fader" style="height:120px"><i style="top:75px"></i></div><small>1k Hz</small></div><div class="strip" style="width:52px"><div class="fader" style="height:120px"><i style="top:80px"></i></div><small>2k Hz</small></div><div class="strip" style="width:52px"><div class="fader" style="height:120px"><i style="top:70px"></i></div><small>4k Hz</small></div><div class="strip" style="width:52px"><div class="fader" style="height:120px"><i style="top:60px"></i></div><small>8k Hz</small></div><div class="strip" style="width:52px"><div class="fader" style="height:120px"><i style="top:55px"></i></div><small>16k Hz</small></div></div>
+<div class="sub">Bands &plusmn;16 dB, gain &plusmn;8 dB. Turning it on inserts the EQ between the mixer and the output (see Routing). <span class="new">new: automatic insert</span></div></div></div></div><div class="tb">Media</div><div class="app"><div class="bd"><div class="nav"><div class="">Audio Devices</div><div class="">Routing</div><div class="">Mixer</div><div class="">Channel EQ</div><div class="on">MIDI</div><div class="">Formats &amp; Codecs</div><div class="">Diagnostics</div></div><div class="pg"><div class="h1">MIDI</div><div class="sub">Keyboards, controllers and sound modules &ndash; MIDI 1.0 and 2.0</div>
+<table><tr><th>Port</th><th>Protocol</th><th>Routed To</th></tr>
+<tr><td>USB Keyboard</td><td>MIDI 2.0 (UMP)</td><td>GM Synth</td></tr>
+<tr><td>GM Synth</td><td>MIDI 1.0</td><td>&mdash;</td></tr></table>
+<div class="row">GM Synth SoundFont: <span class="menu" style="min-width:260px">TimGM6mb.sf2 &#9662;</span></div>
+<div class="row">Drag between ports to route, as on Routing. MIDI 2.0 ports show their Profiles and Property Exchange.</div></div></div></div><div class="tb">Media</div><div class="app"><div class="bd"><div class="nav"><div class="">Audio Devices</div><div class="">Routing</div><div class="">Mixer</div><div class="">Channel EQ</div><div class="">MIDI</div><div class="on">Formats &amp; Codecs</div><div class="">Diagnostics</div></div><div class="pg"><div class="h1">Formats &amp; Codecs</div><div class="sub">What R5 can decode and encode</div>
+<div class="search" style="width:260px">&#128269; Search formats and codecs</div>
+<table><tr><th>Format / Codec</th><th>Type</th><th>Decode</th><th>Encode</th><th>Engine</th></tr>
+<tr><td>MP3</td><td>Audio</td><td>&#10003;</td><td>&#10003;</td><td>FFmpeg (CPU)</td></tr>
+<tr><td>FLAC</td><td>Audio</td><td>&#10003;</td><td>&#10003;</td><td>FFmpeg (CPU)</td></tr>
+<tr><td>WAV / PCM</td><td>Audio</td><td>&#10003;</td><td>&#10003;</td><td>FFmpeg (CPU)</td></tr>
+<tr><td>H.264</td><td>Video</td><td>&#10003;</td><td>&#10003;</td><td>FFmpeg (CPU) &middot; GPU: later</td></tr>
+<tr><td>AV1</td><td>Video</td><td>&#10003;</td><td>&mdash;</td><td>FFmpeg (CPU)</td></tr>
+<tr><td>Matroska (MKV)</td><td>Container</td><td>&#10003;</td><td>&#10003;</td><td>FFmpeg</td></tr>
+<tr><td>Monkey's Audio (APE)</td><td>Audio</td><td>&#10003;</td><td>&mdash;</td><td>APE Reader</td></tr></table>
+<div class="row">Missing a format? <span class="btn">Get Codecs in Appsolutely…</span></div></div></div></div><div class="tb">Media</div><div class="app"><div class="bd"><div class="nav"><div class="">Audio Devices</div><div class="">Routing</div><div class="">Mixer</div><div class="">Channel EQ</div><div class="">MIDI</div><div class="">Formats &amp; Codecs</div><div class="on">Diagnostics</div></div><div class="pg"><div class="h1">Diagnostics</div><div class="sub">When audio drops out or stops</div>
+<div class="box" style="flex:none"><span class="bt">Audio Engine</span><div class="row">Media services: running</div><div class="row">Dropouts since start: 0 <span class="new">new</span> &nbsp; Output latency: 5.3 ms <span class="new">new</span></div></div>
+<div class="row"><span class="btn">Restart Audio Engine</span> <span class="btn">Test Tone</span></div></div></div></div><div class="note">Mockup, not the real look. Titles and labels follow common pro-audio wording (as in DAWs such as Logic and Cubase): I/O Buffer Size, Sample Rate, channel strips, Channel EQ, Routing, ports. No names, layouts or artwork from those programs. Yellow "new" = does not exist today. Media moves to Applications, Cortex opens Routing, PatchBay opens MIDI. VST effects later (#5681). Everyday sound stays on Settings &rsaquo; Sound.</div></body></html>
