@@ -989,7 +989,7 @@ FileTypesView::MessageReceived(BMessage* message)
 			if (fCurrentType.Type() == NULL)
 				break;
 
-			if (!strcasecmp(fCurrentType.Type(), type)) {
+			if (strcasecmp(fCurrentType.Type(), type) == 0) {
 				if (which != B_MIME_TYPE_DELETED)
 					_SetType(&fCurrentType, which);
 				else if (fCurrentType.IsInstalled()) {
