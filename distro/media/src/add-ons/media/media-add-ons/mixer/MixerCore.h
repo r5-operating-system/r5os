@@ -80,6 +80,14 @@ public:
 
 			uint32				OutputChannelCount();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The loudest sample of the master output, left and right, after the
+	// master gain since the last call (issue #5680, Media's meters).
+			void				TakeOutputPeaks(float* peaks);
+// SPDX-SnippetEnd
+
 private:
 			void				_StartMixThread();
 			void				_StopMixThread();
@@ -124,6 +132,11 @@ private:
 			virtual_surround	fSurround;
 			float*				fSpeakerMix;
 			bool				fVirtualSurround;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fOutputPeak[2];
+// SPDX-SnippetEnd
 
 	friend class MixerInput;
 		// NOTE: debug only
