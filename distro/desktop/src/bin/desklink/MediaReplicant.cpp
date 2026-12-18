@@ -54,6 +54,11 @@
 #include <R5Icons.h>
 #include <R5UI.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Media.h>
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -63,7 +68,28 @@
 static const uint32 kMsgOpenMediaSettings = 'mese';
 
 static const char* kReplicantName = "MediaReplicant";
-	// R5 name needed, Media prefs manel removes by name
+	// R5 name needed: the Sound page of Settings adds and removes the
+	// replicant by this name ("Show volume in the Deskbar")
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The output devices in the menu (issue #5679): a click makes one the
+// default output, with the call the Sound page uses (libr5media). It runs
+// in a thread of its own, so a slow media server does not stop the Deskbar.
+static const uint32 kMsgSetOutput = 'dlSo';
+static const uint32 kMsgOpenSoundSettings = 'dlSs';
+
+
+static status_t
+set_default_output(void* data)
+{
+	dormant_node_info* info = (dormant_node_info*)data;
+	r5_media_set_default_audio_device(B_PHYSICAL_OUTPUT, *info);
+	delete info;
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 class VolumeToolTip : public BTextToolTip {
@@ -275,22 +301,62 @@ MediaReplicant::MouseDown(BPoint where)
 		BPopUpMenu* menu = new BPopUpMenu("", false, false);
 		menu->SetFont(be_plain_font);
 
-		menu->AddItem(new BMenuItem(B_TRANSLATE("Media preferences" B_UTF8_ELLIPSIS),
-			new BMessage(kMsgOpenMediaSettings)));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The output devices, the current one ticked (issue #5679).
+		BMessage devices;
+		dormant_node_info current;
+		bool hasCurrent = r5_media_get_default_audio_device(
+			B_PHYSICAL_OUTPUT, &current) == B_OK;
+		int32 deviceCount = 0;
+		if (r5_media_get_audio_devices(B_PHYSICAL_OUTPUT, &devices) == B_OK) {
+			const void* data;
+			ssize_t size;
+			for (int32 i = 0; devices.FindData("device", B_RAW_TYPE, i, &data,
+					&size) == B_OK; i++) {
+				if (size != sizeof(dormant_node_info))
+					continue;
+				const dormant_node_info* info
+					= (const dormant_node_info*)data;
+				BMessage* message = new BMessage(kMsgSetOutput);
+				message->AddData("device", B_RAW_TYPE, info, size);
+				BMenuItem* device = new BMenuItem(info->name, message);
+				device->SetMarked(hasCurrent && info->addon == current.addon
+					&& info->flavor_id == current.flavor_id);
+				menu->AddItem(device);
+				deviceCount++;
+			}
+		}
+		if (deviceCount == 0) {
+			BMenuItem* none = new BMenuItem(B_TRANSLATE("No sound output"),
+				NULL);
+			none->SetEnabled(false);
+			menu->AddItem(none);
+		}
 
 		menu->AddSeparatorItem();
 
 		BMenuItem* item;
+
+		item = new BMenuItem(B_TRANSLATE("Mute"), new BMessage(kMsgToggleMute));
+		if (fMixerControl != NULL)
+			item->SetMarked(fMixerControl->IsMuted());
+		menu->AddItem(item);
 
 		item = new BMenuItem(B_TRANSLATE("Beep"), new BMessage(kMsgToggleBeep));
 		if (fMixerControl != NULL)
 			item->SetMarked(fMixerControl->Beep());
 		menu->AddItem(item);
 
-		item = new BMenuItem(B_TRANSLATE("Mute"), new BMessage(kMsgToggleMute));
-		if (fMixerControl != NULL)
-			item->SetMarked(fMixerControl->IsMuted());
-		menu->AddItem(item);
+		menu->AddSeparatorItem();
+
+		menu->AddItem(new BMenuItem(
+			B_TRANSLATE("Sound settings" B_UTF8_ELLIPSIS),
+			new BMessage(kMsgOpenSoundSettings)));
+		menu->AddItem(new BMenuItem(B_TRANSLATE("Media" B_UTF8_ELLIPSIS),
+			new BMessage(kMsgOpenMediaSettings)));
+// SPDX-SnippetEnd
 
 		menu->SetTargetForItems(this);
 		BRect menuFrame(whereScreen - BPoint(4, 4), whereScreen + BPoint(4, 4));
@@ -328,10 +394,39 @@ MediaReplicant::MessageReceived(BMessage* message)
 			break;
 
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		case kMsgOpenMediaSettings:
-			_Launch("Media Preferences", "application/x-vnd.Haiku-Media",
-				B_SYSTEM_PREFERENCES_DIRECTORY, "Media");
+			// Media is an application since issue #5679; the signature
+			// finds it, the path is only the fallback.
+			_Launch("Media", "application/x-vnd.Haiku-Media",
+				B_SYSTEM_APPS_DIRECTORY, "Media");
 			break;
+
+		case kMsgOpenSoundSettings:
+			r5_settings_open_page("sound");
+			break;
+
+		case kMsgSetOutput:
+		{
+			const void* data;
+			ssize_t size;
+			if (message->FindData("device", B_RAW_TYPE, &data, &size) != B_OK
+				|| size != sizeof(dormant_node_info)) {
+				break;
+			}
+			dormant_node_info* info = new(std::nothrow) dormant_node_info(
+				*(const dormant_node_info*)data);
+			if (info == NULL)
+				break;
+			thread_id thread = spawn_thread(&set_default_output,
+				"set default output", B_NORMAL_PRIORITY, info);
+			if (thread < 0 || resume_thread(thread) != B_OK)
+				delete info;
+			break;
+		}
+// SPDX-SnippetEnd
 
 		case kMsgToggleBeep:
 		{

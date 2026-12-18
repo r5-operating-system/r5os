@@ -2,9 +2,155 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_sound\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
-msgstr "Opent het bestaande programma in een eigen venster."
+msgctxt "SoundFilePanel"
+msgid "Select"
+msgstr "Kiezen"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "sound audio volume mute speaker headphones output input microphone mixer surround beep media sounds events effects apps"
+msgstr "geluid audio volume dempen luidspreker koptelefoon uitvoer invoer microfoon mixer surround piep media geluiden gebeurtenissen effecten programma's"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Key down"
+msgstr "Toets omlaag"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Battery charged"
+msgstr "Batterij opgeladen"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "On"
+msgstr "Aan"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Notification error"
+msgstr "Melding: fout"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Error alert"
+msgstr "Foutmelding"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Speak to test your microphone."
+msgstr "Spreek om je microfoon te testen."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Volume"
+msgstr "Volume"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window restored"
+msgstr "Venster hersteld"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Takes effect after the sound system restarts."
+msgstr "Werkt nadat het geluidssysteem opnieuw is gestart."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Battery low"
+msgstr "Batterij bijna leeg"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Choose an event to give it a sound."
+msgstr "Kies een gebeurtenis om er een geluid aan te geven."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Mouse up"
+msgstr "Muisknop omhoog"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Output"
+msgstr "Uitvoer"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "The meter could not listen to this input."
+msgstr "De meter kan niet naar deze invoer luisteren."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Information alert"
+msgstr "Informatiemelding"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window activated"
+msgstr "Venster geactiveerd"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window minimized"
+msgstr "Venster geminimaliseerd"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window open"
+msgstr "Venster geopend"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "This input has no level control."
+msgstr "Deze invoer heeft geen niveauregeling."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "High"
+msgstr "Hoog"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "There is no input to listen to."
+msgstr "Er is geen invoer om naar te luisteren."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Restarting the sound system…"
+msgstr "Geluidssysteem wordt opnieuw gestart…"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "None"
+msgstr "Geen"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Headphone surround"
+msgstr "Surround voor koptelefoon"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Input"
+msgstr "Invoer"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Notification information"
+msgstr "Melding: informatie"
+
+#, fuzzy
+msgctxt "MediaPlayer-PeakView"
+msgid "Lock Peaks"
+msgstr "Pieken vasthouden"
+
+#, fuzzy
+msgctxt "SoundFilePanel"
+msgid "Select a sound file"
+msgstr "Kies een geluidsbestand"
 
 #, fuzzy
 msgctxt "Settings: Sound"
@@ -13,26 +159,186 @@ msgstr "Geluid"
 
 #, fuzzy
 msgctxt "Settings: Sound"
-msgid "Event sounds and the output device."
-msgstr "Systeemgeluiden en het uitvoerapparaat."
+msgid "Notification important"
+msgstr "Melding: belangrijk"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
+msgctxt "Settings: Sound"
+msgid "Apps show up here while they play sound."
+msgstr "Programma's verschijnen hier zolang ze geluid afspelen."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "New E-mail"
+msgstr "Nieuwe e-mail"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Could not save headphone surround:\n%error%"
+msgstr "Kan surround voor koptelefoon niet bewaren:\n%error%"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Mute"
+msgstr "Dempen"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Another program is using this input. The meter starts when it is free."
+msgstr "Een ander programma gebruikt deze invoer. De meter start zodra die vrij is."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "App volume"
+msgstr "Volume per programma"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Mouse down"
+msgstr "Muisknop omlaag"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Low"
+msgstr "Laag"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Startup"
+msgstr "Opstarten"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Show volume in the Deskbar"
+msgstr "Volume tonen in de Deskbar"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Restart now"
+msgstr "Nu opnieuw starten"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Off"
+msgstr "Uit"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Headphone surround applies to everyone on this computer: open the lock first."
+msgstr "Surround voor koptelefoon geldt voor iedereen op deze computer: open eerst het slot."
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Input level"
+msgstr "Invoerniveau"
+
+#, fuzzy
+msgctxt "Settings: Sound"
 msgid "OK"
 msgstr "OK"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
-msgstr "Kon %name% niet openen."
+msgctxt "Settings: Sound"
+msgid "Key repeat"
+msgstr "Toets herhalen"
 
-#. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
 msgctxt "Settings: Sound"
-msgid "audio volume media"
-msgstr "audio volume media geluid luidspreker"
+msgid "Input volume"
+msgstr "Invoervolume"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Open"
-msgstr "Openen"
+msgctxt "Settings: Sound"
+msgid "Play"
+msgstr "Afspelen"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Could not use \"%device%\":\n%error%"
+msgstr "Kan \"%device%\" niet gebruiken:\n%error%"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Sound for %event%:"
+msgstr "Geluid voor %event%:"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window close"
+msgstr "Venster gesloten"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Record sound from:"
+msgstr "Geluid opnemen via:"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Test"
+msgstr "Testen"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Battery critical"
+msgstr "Batterij kritiek"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Media…"
+msgstr "Media…"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Event"
+msgstr "Gebeurtenis"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Play sound through:"
+msgstr "Geluid afspelen via:"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Key up"
+msgstr "Toets omhoog"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Window zoomed"
+msgstr "Venster gezoomd"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Important alert"
+msgstr "Belangrijke melding"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Notification progress"
+msgstr "Melding: voortgang"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Beep"
+msgstr "Piep"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Channels, latency, MIDI, video and each sound card's controls are in Media."
+msgstr "Kanalen, latentie, MIDI, video en de regelaars van elke geluidskaart staan in Media."
+
+#. Fixed text (#5679): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Choose where sound plays and records"
+msgstr "Kies waar geluid afspeelt en opneemt"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Other…"
+msgstr "Anders…"
+
+#, fuzzy
+msgctxt "Settings: Sound"
+msgid "Sound effects"
+msgstr "Geluidseffecten"

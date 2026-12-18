@@ -291,6 +291,19 @@ AddFilesToPackage bin :
 	$(SYSTEM_BIN)
 	consoled
 	;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Media is a program, not a preference (owner, 18 Dec 2026, #5679): the
+# everyday sound settings are the Settings page Sound, and Media keeps the
+# rest. It is installed in /boot/system/apps with a link in Deskbar >
+# Applications, and leaves the Preferences menu. Its signature is unchanged.
+if Media in $(SYSTEM_PREFERENCES) {
+	SYSTEM_PREFERENCES = [ FFilter $(SYSTEM_PREFERENCES) : Media ] ;
+	SYSTEM_APPS += Media ;
+	DESKBAR_APPLICATIONS += Media ;
+}
+# SPDX-SnippetEnd
 AddFilesToPackage apps
 	: $(SYSTEM_APPS) ;
 AddFilesToPackage preferences
@@ -748,6 +761,7 @@ R5_SETTINGS_LAUNCHERS =
 	Printers
 	ScreenSaver
 	Shortcuts
+	Sounds
 	Time
 	Tracker
 	VirtualMemory
