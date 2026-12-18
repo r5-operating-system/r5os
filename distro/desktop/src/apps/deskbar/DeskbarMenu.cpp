@@ -54,6 +54,7 @@ All rights reserved.
 #include <R5Admin.h>
 #include <pwd.h>
 #include <unistd.h>
+#include <new>
 // SPDX-SnippetEnd
 #include <Menu.h>
 #include <MenuItem.h>
@@ -934,3 +935,19 @@ DeskbarMountMenu::AddDynamicItem(add_state s)
 	return false;
 }
 #endif	// MOUNT_MENU_IN_DESKBAR
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+BMenu*
+R5Deskbar::NewMountMenu(const char* label)
+{
+#ifdef MOUNT_MENU_IN_DESKBAR
+	return new(std::nothrow) DeskbarMountMenu(label);
+#else
+	(void)label;
+	return NULL;
+#endif
+}
+// SPDX-SnippetEnd

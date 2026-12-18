@@ -17,6 +17,7 @@
 #include <SupportDefs.h>
 
 
+class BMenu;
 class TBarView;
 
 
@@ -39,6 +40,11 @@ void			ToggleMenuPanel(TBarView* barView);
 // Whether Switch user… is offered: more than one account can sign in (the
 // rule of the Deskbar menu since fast user switching).
 bool			CanSwitchUser();
+
+// A new Mount menu, the Deskbar menu's own (BPrivate::MountMenu from
+// libtracker, with Mount all and Settings…), for the panel's Home pin
+// (owner, 18 Dec 2026). The caller owns it.
+BMenu*			NewMountMenu(const char* label);
 
 
 }	// namespace R5Deskbar

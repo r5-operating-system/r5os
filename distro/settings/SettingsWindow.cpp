@@ -2038,6 +2038,22 @@ add_index_page(BMessage& index, SettingsModule* module,
 	index.AddString("description",
 		module->Description() != NULL ? module->Description() : "");
 	index.AddString("keywords", keywords);
+	// The page's own icon, as the list and its header show it, so the
+	// Deskbar does not load an add-on. About R5 itself has none here: its
+	// icon is the pebble, which every program draws itself (AGENTS.md, "The
+	// pebble"), and the Deskbar shows the Settings icon for it.
+	float side = r5_settings_page_icon_side();
+	BBitmap* icon = NULL;
+	if (strcmp(module->Identifier(), "about") != 0) {
+		icon = is_about_module(module)
+			? about_page_icon(module->Identifier(), side)
+			: module_page_icon(module->Identifier(), side);
+	}
+	BMessage archive;
+	if (icon != NULL && icon->Archive(&archive) != B_OK)
+		archive.MakeEmpty();
+	delete icon;
+	index.AddMessage("icon", &archive);
 }
 
 
@@ -2057,6 +2073,7 @@ write_settings_index(SettingsManager* manager)
 	}
 	index.AddString("language", language);
 	index.AddInt64("newest", newest_settings_addon());
+	index.AddFloat("icon side", r5_settings_page_icon_side());
 
 	// The order and the words of the list (_BuildList()): the categories
 	// with their pages, then About R5 and its pages.

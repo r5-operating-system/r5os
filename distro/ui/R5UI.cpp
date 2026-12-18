@@ -53,6 +53,7 @@
 
 #include <algorithm>
 #include <fcntl.h>
+#include <pwd.h>
 #include <math.h>
 #include <new>
 #include <pthread.h>
@@ -533,7 +534,9 @@ r5_settings_find_pages(const char* query, BMessage* results)
 		if (file.InitCheck() == B_OK && index.Unflatten(&file) == B_OK) {
 			fresh = index.GetString("language", "")
 					== settings_index_language()
-				&& index.GetInt64("newest", -1) == newest_settings_addon();
+				&& index.GetInt64("newest", -1) == newest_settings_addon()
+				&& index.GetFloat("icon side", -1)
+					== r5_settings_page_icon_side();
 		}
 	}
 
@@ -551,22 +554,46 @@ r5_settings_find_pages(const char* query, BMessage* results)
 		be_roster->Launch(kSettingsSignature, 1, args);
 	}
 
+	// A name that starts with the query first, then a name that contains
+	// it, then a match on the description or keywords only.
 	bool all = query == NULL || query[0] == '\0';
-	const char* id;
-	for (int32 i = 0; index.FindString("id", i, &id) == B_OK; i++) {
-		BString name = index.GetString("name", i, "");
-		BString description = index.GetString("description", i, "");
-		BString keywords = index.GetString("keywords", i, "");
-		if (!all && name.IFindFirst(query) < 0
-			&& description.IFindFirst(query) < 0
-			&& keywords.IFindFirst(query) < 0) {
-			continue;
+	for (int32 rank = 0; rank < (all ? 1 : 3); rank++) {
+		const char* id;
+		for (int32 i = 0; index.FindString("id", i, &id) == B_OK; i++) {
+			BString name = index.GetString("name", i, "");
+			BString description = index.GetString("description", i, "");
+			int32 at = all ? 0 : name.IFindFirst(query);
+			int32 pageRank;
+			if (at == 0)
+				pageRank = 0;
+			else if (at > 0)
+				pageRank = 1;
+			else if (description.IFindFirst(query) >= 0
+				|| BString(index.GetString("keywords", i, "")).IFindFirst(
+					query) >= 0) {
+				pageRank = 2;
+			} else
+				continue;
+			if (pageRank != rank)
+				continue;
+			BMessage icon;
+			index.FindMessage("icon", i, &icon);
+			results->AddString("id", id);
+			results->AddString("name", name);
+			results->AddString("description", description);
+			results->AddMessage("icon", &icon);
 		}
-		results->AddString("id", id);
-		results->AddString("name", name);
-		results->AddString("description", description);
 	}
 	return B_OK;
+}
+
+
+float
+r5_settings_page_icon_side()
+{
+	// 20 px at 12 points, as the Deskbar scales its sizes (DeskbarStyle.cpp)
+	float size = be_plain_font != NULL ? be_plain_font->Size() : 12.0f;
+	return floorf(20.0f * std::max(size, 12.0f) / 12.0f + 0.5f);
 }
 
 
@@ -675,22 +702,25 @@ r5_account_picture_round(const BBitmap* photo, float sideFloat)
 }
 
 
-//! The person's own picture file, ~/config/settings/r5-account/picture,
-//! which Sign in writes as theirs (mode 0600).
+/*!	The picture file of the account \a pwd: config/settings/r5-account/
+	picture in its home, which Sign in writes as the account's own (mode
+	0600). No part of the path is followed when it is a link
+	(r5_admin_open_nofollow()), and the file must be a regular file of the
+	account with one name, as Sign in reads it (read_profile_files()).
+*/
 static BBitmap*
-own_account_picture()
+read_account_picture(const struct passwd* pwd)
 {
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
-		|| path.Append("r5-account/picture") != B_OK) {
+	if (pwd == NULL || pwd->pw_dir == NULL || pwd->pw_dir[0] == '\0')
 		return NULL;
-	}
-	int fd = open(path.Path(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	int fd = r5_admin_open_nofollow(pwd->pw_dir,
+		"config/settings/r5-account/picture", O_RDONLY);
 	if (fd < 0)
 		return NULL;
 	struct stat st;
-	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 16
-		|| st.st_size > kMaxPictureFile || st.st_uid != geteuid()) {
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1
+		|| st.st_uid != pwd->pw_uid || st.st_size < 16
+		|| st.st_size > kMaxPictureFile) {
 		close(fd);
 		return NULL;
 	}
@@ -711,12 +741,25 @@ own_account_picture()
 BBitmap*
 r5_account_picture(const char* accountName, float side)
 {
+	// The caller's own account, and every account for uid 0 (Sign in, the
+	// lock screen and the administrator prompt run inside Sign in): the
+	// file, read here. Asking Sign in from inside Sign in would wait for
+	// itself. Anyone else asks Sign in's profile request, as Settings >
+	// Accounts does, which answers only for an account the caller may edit.
 	BBitmap* photo = NULL;
-	if (accountName == NULL || accountName[0] == '\0')
-		photo = own_account_picture();
-	else {
-		// Through Sign in's admin port, where the kernel names the sender,
-		// as Settings > Accounts asks for it.
+	char buffer[2048];
+	struct passwd entry;
+	struct passwd* pwd = NULL;
+	bool own = accountName == NULL || accountName[0] == '\0';
+	if (own) {
+		getpwuid_r(geteuid(), &entry, buffer, sizeof(buffer), &pwd);
+	} else {
+		getpwnam_r(accountName, &entry, buffer, sizeof(buffer), &pwd);
+		own = pwd != NULL && (geteuid() == 0 || pwd->pw_uid == geteuid());
+	}
+	if (own)
+		photo = read_account_picture(pwd);
+	else if (pwd != NULL) {
 		BMessenger login(kAdminLockLoginSignature);
 		BMessage request(kMsgAdminGetProfile);
 		request.AddString("name", accountName);
@@ -731,9 +774,35 @@ r5_account_picture(const char* accountName, float side)
 			photo = r5_account_picture_from_data(data, size);
 		}
 	}
-	if (photo == NULL)
-		return NULL;
+	if (photo == NULL || side <= 0)
+		return photo;
 	BBitmap* round = r5_account_picture_round(photo, side);
 	delete photo;
 	return round;
+}
+
+
+void
+r5_account_picture_draw(BView* view, BRect circle, const BBitmap* picture,
+	const BBitmap* icon, bool highlighted)
+{
+	if (view == NULL || !circle.IsValid())
+		return;
+	if (picture == NULL || !picture->IsValid()
+		|| picture->Bounds().IntegerWidth() != circle.IntegerWidth()
+		|| picture->Bounds().IntegerHeight() != circle.IntegerHeight()) {
+		r5_avatar_draw(view, circle, icon, highlighted);
+		return;
+	}
+	// the photo fills the circle, 1:1, with a thin ring (Settings >
+	// Accounts, 16 Nov 2026)
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	view->DrawBitmap(picture, circle.LeftTop());
+	view->SetDrawingMode(B_OP_OVER);
+	view->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		ui_color(B_DOCUMENT_TEXT_COLOR), 60));
+	view->StrokeEllipse(circle);
+	view->PopState();
 }

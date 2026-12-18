@@ -270,25 +270,14 @@ account_draw_picture(BView* view, BRect circle, const BBitmap* photo,
 	if (view == NULL || !circle.IsValid())
 		return;
 	int32 side = circle.IntegerWidth() + 1;
-	if (photo != NULL) {
-		// one decoder and one cut for every program (libr5ui, #5695)
-		BBitmap* round = r5_account_picture_round(photo, side);
-		if (round != NULL) {
-			view->PushState();
-			view->SetDrawingMode(B_OP_ALPHA);
-			view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			view->DrawBitmap(round, circle.LeftTop());
-			view->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-				ui_color(B_DOCUMENT_TEXT_COLOR), 60));
-			view->SetDrawingMode(B_OP_OVER);
-			view->StrokeEllipse(circle);
-			view->PopState();
-			delete round;
-			return;
-		}
-	}
-	BBitmap* icon = person_icon(r5_avatar_icon_side(side));
-	r5_avatar_draw(view, circle, icon, admin);
+	// one decoder, one cut and one drawing for every program (libr5ui,
+	// #5695)
+	BBitmap* round = photo != NULL ? r5_account_picture_round(photo, side)
+		: NULL;
+	BBitmap* icon = round == NULL
+		? person_icon(r5_avatar_icon_side(side)) : NULL;
+	r5_account_picture_draw(view, circle, round, icon, admin);
+	delete round;
 	delete icon;
 }
 

@@ -30,6 +30,8 @@
 #include <unistd.h>
 #include <vector>
 
+#include <driver_settings.h>
+
 #include <Autolock.h>
 #include <Bitmap.h>
 #include <Catalog.h>
@@ -288,22 +290,61 @@ BMessenger sPanel;
 bigtime_t sClosedAt = 0;
 
 
-//!	The root of the Deskbar menu folders, as TBarWindow::MenusBeginning().
-bool
-menu_root(entry_ref* ref)
+/*!	The folders the Deskbar menu shows, merged. menu_entries, which
+	TBarWindow::MenusBeginning() gives the menu, is not a folder but
+	Tracker's definition of a virtual folder: one "directory <path>" line per
+	folder, the first the person's own (src/data/deskbar/menu_entries). As
+	Tracker (VirtualDirectoryManager.cpp), /boot/home/config there means the
+	config folder of whoever reads it. Folders that do not exist are left
+	out.
+*/
+void
+menu_roots(std::vector<BString>& roots)
 {
+	roots.clear();
 	BPath path;
 	BEntry entry;
-	if (GetDeskbarSettingsDirectory(path) == B_OK
-		&& path.Append(kDeskbarMenuEntriesFileName) == B_OK
-		&& entry.SetTo(path.Path(), true) == B_OK && entry.Exists()
-		&& entry.GetRef(ref) == B_OK) {
-		return true;
+	if (!(GetDeskbarSettingsDirectory(path) == B_OK
+			&& path.Append(kDeskbarMenuEntriesFileName) == B_OK
+			&& entry.SetTo(path.Path(), true) == B_OK && entry.Exists())
+		&& !(GetDeskbarDataDirectory(path) == B_OK
+			&& path.Append(kDeskbarMenuEntriesFileName) == B_OK
+			&& entry.SetTo(path.Path(), true) == B_OK && entry.Exists())) {
+		return;
 	}
-	return GetDeskbarDataDirectory(path) == B_OK
-		&& path.Append(kDeskbarMenuEntriesFileName) == B_OK
-		&& entry.SetTo(path.Path(), true) == B_OK && entry.Exists()
-		&& entry.GetRef(ref) == B_OK;
+	if (entry.IsDirectory()) {
+		roots.push_back(path.Path());
+		return;
+	}
+	void* handle = load_driver_settings(path.Path());
+	const driver_settings* settings = handle != NULL
+		? get_driver_settings(handle) : NULL;
+	BPath config;
+	bool haveConfig = find_directory(B_USER_CONFIG_DIRECTORY, &config) == B_OK;
+	static const char* const kOldConfig = "/boot/home/config";
+	const int32 oldLength = (int32)strlen(kOldConfig);
+	for (int32 i = 0; settings != NULL && i < settings->parameter_count;
+			i++) {
+		const driver_parameter& parameter = settings->parameters[i];
+		if (strcmp(parameter.name, "directory") != 0
+			|| parameter.value_count < 1) {
+			continue;
+		}
+		BString folder(parameter.values[0]);
+		if (haveConfig && folder.StartsWith(kOldConfig)
+			&& (folder.Length() == oldLength || folder[oldLength] == '/')) {
+			BString mapped(config.Path());
+			mapped << (folder.String() + oldLength);
+			folder = mapped;
+		}
+		BEntry check(folder.String(), true);
+		if (check.IsDirectory()
+			&& std::find(roots.begin(), roots.end(), folder) == roots.end()) {
+			roots.push_back(folder);
+		}
+	}
+	if (handle != NULL)
+		unload_driver_settings(handle);
 }
 
 
@@ -485,11 +526,12 @@ private:
 			float				_PinnedHeight() const { return Size(48); }
 			float				_AllAppsHeight() const { return Size(34); }
 			float				_CardHeight() const { return Size(56); }
-			float				_ListBodyHeight() const { return Size(330); }
 
 			void				_LoadPinned();
 			void				_LoadRecent();
 			void				_LoadApps();
+			bool				_IsHome(const PanelItem* item) const;
+			void				_AddTopLinks(BDirectory& root);
 			PanelItem*			_FindApp(const entry_ref& ref);
 			void				_AddFolder(BDirectory& directory, int32 depth,
 									bool applets);
@@ -870,6 +912,10 @@ TMenuPanelView::_LoadRecent()
 		delete fRecent.back();
 		fRecent.pop_back();
 	}
+	// no heading over an empty list: Recent is left out, as when both
+	// recent lists are switched off
+	if (fRecent.empty())
+		fShowRecent = false;
 }
 
 
@@ -951,25 +997,35 @@ TMenuPanelView::_LoadApps()
 	if (fAppsLoaded)
 		return;
 	fAppsLoaded = true;
-	entry_ref rootRef;
-	if (!menu_root(&rootRef))
-		return;
-	BDirectory root(&rootRef);
-	for (uint32 i = 0; i < sizeof(kAppFolders) / sizeof(kAppFolders[0]); i++) {
-		BEntry entry(&root, kAppFolders[i], true);
-		BDirectory folder(&entry);
-		if (folder.InitCheck() == B_OK)
-			_AddFolder(folder, 0, false);
-	}
-	{
+	std::vector<BString> roots;
+	menu_roots(roots);
+	for (size_t r = 0; r < roots.size(); r++) {
+		BDirectory root(roots[r].String());
+		for (uint32 i = 0; i < sizeof(kAppFolders) / sizeof(kAppFolders[0]);
+				i++) {
+			BEntry entry(&root, kAppFolders[i], true);
+			BDirectory folder(&entry);
+			if (folder.InitCheck() == B_OK)
+				_AddFolder(folder, 0, false);
+		}
 		BEntry entry(&root, kAppletFolder, true);
 		BDirectory folder(&entry);
 		if (folder.InitCheck() == B_OK)
 			_AddFolder(folder, 0, true);
 	}
-	// the links at the top of the menu folder, not the folders there
+	// the links at the top of the menu folders, not the folders there
+	for (size_t r = 0; r < roots.size(); r++) {
+		BDirectory root(roots[r].String());
+		_AddTopLinks(root);
+	}
+	std::sort(fApps.begin(), fApps.end(), name_before);
+}
+
+
+void
+TMenuPanelView::_AddTopLinks(BDirectory& root)
+{
 	BEntry entry;
-	root.Rewind();
 	while (root.GetNextEntry(&entry) == B_OK) {
 		entry_ref link;
 		if (entry.GetRef(&link) != B_OK)
@@ -989,7 +1045,6 @@ TMenuPanelView::_LoadApps()
 		item->name = display_name(link);
 		fApps.push_back(item);
 	}
-	std::sort(fApps.begin(), fApps.end(), name_before);
 }
 
 
@@ -1095,6 +1150,17 @@ TMenuPanelView::_BuildRows()
 			item->kind = kKindPage;
 			item->page = id;
 			item->name = pages.GetString("name", i, id);
+			// the page's own icon, from the index Settings writes; none
+			// gives the Settings icon (_Icon())
+			BMessage archive;
+			if (pages.FindMessage("icon", i, &archive) == B_OK
+				&& !archive.IsEmpty()) {
+				BBitmap* icon = new(std::nothrow) BBitmap(&archive);
+				if (icon != NULL && icon->IsValid())
+					item->icon = icon;
+				else
+					delete icon;
+			}
 			fPages.push_back(item);
 		}
 		if (!fPages.empty()) {
@@ -1141,8 +1207,9 @@ TMenuPanelView::_HomeBodyHeight() const
 float
 TMenuPanelView::_WantedHeight() const
 {
-	float body = fMode == kModeHome ? _HomeBodyHeight()
-		: std::max(_HomeBodyHeight(), _ListBodyHeight());
+	// one height for Home, search and All apps, Home's: the card and the
+	// power button stay where they are, and a longer list scrolls
+	float body = _HomeBodyHeight();
 	return _FieldFrame().bottom + 1 + Size(12) + body + Size(10)
 		+ _CardHeight() + Size(10);
 }
@@ -1521,15 +1588,45 @@ TMenuPanelView::_PinMenu(PanelItem* item, BPoint where)
 		}
 	}
 	menu->AddItem(menuItem);
+	// The Home pin also has the Deskbar menu's Mount menu (owner, 18 Dec
+	// 2026); its items go to Tracker.
+	if (_IsHome(item)) {
+		BMenu* mount = NewMountMenu(B_TRANSLATE("Mount"));
+		if (mount != NULL) {
+			menu->AddSeparatorItem();
+			menu->AddItem(mount);
+		}
+	}
 	BMenuItem* chosen = menu->Go(where, false, true);
+	bool close = false;
 	if (chosen != NULL && chosen->Message() != NULL) {
 		if (chosen->Message()->what == kMsgPin)
 			_Pin(item);
-		else
+		else if (chosen->Message()->what == kMsgUnpin)
 			_Unpin(item);
+		else {
+			// a volume, Mount all or Settings… of the Mount menu
+			chosen->Invoke();
+			close = true;
+		}
 	}
 	delete menu;
-	FocusSearch();
+	if (close)
+		_Close();
+	else
+		FocusSearch();
+}
+
+
+//!	Whether \a item is the pin of the person's Home folder.
+bool
+TMenuPanelView::_IsHome(const PanelItem* item) const
+{
+	BPath home;
+	BPath path(&item->ref);
+	return item->kind == kKindFolder
+		&& find_directory(B_USER_DIRECTORY, &home) == B_OK
+		&& path.InitCheck() == B_OK && home == path;
 }
 
 
@@ -1876,7 +1973,8 @@ TMenuPanelView::_Icon(PanelItem* item, bool big)
 	tried = true;
 	float side = Size(big ? 32 : 20);
 	if (item->kind == kKindPage) {
-		// a page of Settings: the Settings application's own icon
+		// a page of Settings without an icon in the index: the Settings
+		// application's own icon
 		icon = r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings", side);
 	} else {
 		BPath path(&item->ref);

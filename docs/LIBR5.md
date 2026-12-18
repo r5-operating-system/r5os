@@ -69,9 +69,10 @@ Added 18 Dec 2026 (issue #5695, `docs/design/DESKBAR-MENU.md`, decision D2), at 
 
 | Call | What it does |
 |---|---|
-| `status_t r5_settings_find_pages(const char* query, BMessage* results)` | Finds Settings pages whose name, description or keywords contain `query`, case-insensitive; NULL or "" returns every page. `results` is emptied first and gets one `"id"`, `"name"` and `"description"` string per page, in the order of the Settings list (the categories with their pages, then About R5 and its pages). The keywords are the words the search of the Settings window compares (the page's description and keywords, its category, its id). Returns `B_OK`, or `B_BAD_VALUE` for a NULL `results` |
+| `float r5_settings_page_icon_side()` | The side of those icons: 20 pixels at font size 12, scaled with `be_plain_font` and never smaller, the icon of a Deskbar menu row |
+| `status_t r5_settings_find_pages(const char* query, BMessage* results)` | Finds Settings pages whose name, description or keywords contain `query`, case-insensitive; NULL or "" returns every page. `results` is emptied first and gets one `"id"`, `"name"` and `"description"` string and one `"icon"` message per page. With a query, pages whose name starts with it come first, then pages whose name contains it, then pages that match only on description or keywords; each group, and the whole list without a query, is in the order of the Settings list (the categories with their pages, then About R5 and its pages). `"icon"` is the page's own icon as Settings shows it (with the wrench where Settings draws one), an archived `BBitmap` of `r5_settings_page_icon_side()` pixels, or an empty message (About R5 itself, whose pebble every program draws itself). The keywords are the words the search of the Settings window compares (the page's description and keywords, its category, its id). Returns `B_OK`, or `B_BAD_VALUE` for a NULL `results` |
 
-The call never loads a Settings add-on. It reads the index Settings writes every time it has loaded its add-ons: `~/config/cache/r5-settings/pages`, a flattened `BMessage` with the string `"language"` (the first preferred language), the int64 `"newest"` (the newest modification time, in seconds, of the `add-ons/Settings` folders and their files) and, per page, the strings `"id"`, `"name"`, `"description"` and `"keywords"`. When the file is missing, in another language, or `"newest"` is not the time of the add-ons now, the call starts `Settings --index` in the background (at most once a minute per program) and answers from the old index, or with no pages. `Settings --index` loads the add-ons without a window, writes the file and quits; a running Settings writes it from the add-ons it has. The time rule is in two places, `newest_settings_addon()` in `distro/ui/R5UI.cpp` and in `distro/settings/SettingsWindow.cpp`; a change of one is a change of both.
+The call never loads a Settings add-on. It reads the index Settings writes every time it has loaded its add-ons: `~/config/cache/r5-settings/pages`, a flattened `BMessage` with the string `"language"` (the first preferred language), the int64 `"newest"` (the newest modification time, in seconds, of the `add-ons/Settings` folders and their files), the float `"icon side"` and, per page, the strings `"id"`, `"name"`, `"description"` and `"keywords"` and the message `"icon"`. When the file is missing, in another language, `"newest"` is not the time of the add-ons now, or `"icon side"` is not `r5_settings_page_icon_side()` now (the font size changed), the call starts `Settings --index` in the background (at most once a minute per program) and answers from the old index, or with no pages. `Settings --index` loads the add-ons without a window, writes the file and quits; a running Settings writes it from the add-ons it has. The time rule is in two places, `newest_settings_addon()` in `distro/ui/R5UI.cpp` and in `distro/settings/SettingsWindow.cpp`; a change of one is a change of both.
 
 ```cpp
 BMessage pages;
@@ -83,23 +84,22 @@ for (int32 i = 0; pages.FindString("id", i, &id) == B_OK; i++)
 
 ## Account pictures
 
-Added 18 Dec 2026 (issue #5695), at the end of `<R5UI.h>`. One decoder for the picture Sign in keeps per account (`~/config/settings/r5-account/picture` in the person's home, at most 512 KiB, written by Sign in as the person's own file, mode 0600): Settings › Accounts and the Deskbar menu use it.
+Added 18 Dec 2026 (issue #5695), at the end of `<R5UI.h>`. One decoder for the picture Sign in keeps per account (`config/settings/r5-account/picture` in the account's home, at most 512 KiB, written by Sign in as the account's own file, mode 0600). Every place that shows an account uses it: Sign in (cards, list, banner), the lock screen, the administrator prompt, Settings › Accounts and the Deskbar menu.
 
 | Call | What it does |
 |---|---|
-| `BBitmap* r5_account_picture(const char* accountName, float side)` | The picture of `accountName`, cut round to fill a circle of `side` by `side` pixels (`r5_account_picture_round()`). NULL or "" is the calling person's own picture, read from their own file, without a message to Sign in. Another account is asked from Sign in with its profile request (`kMsgAdminGetProfile`, through `r5_admin_send()`), which answers only for an account the caller may edit. Returns a new bitmap the caller deletes, or NULL when there is no picture |
+| `BBitmap* r5_account_picture(const char* accountName, float side)` | The picture of `accountName`, cut round to fill a circle of `side` by `side` pixels (`r5_account_picture_round()`); a `side` of 0 or less gives the photo uncut, at its own size. NULL or "" is the caller's own account. Who reads what: the caller's own account, and every account when the caller is uid 0, is read from the file in the account's home (`getpwnam()`), no part of the path followed when it is a link (`r5_admin_open_nofollow()`), and only a regular file of that account with one name. Sign in, the lock screen and the administrator prompt run inside Sign in as uid 0: they must read the file, because Sign in answers the profile request itself and would wait for itself. Anyone else asks Sign in's profile request (`kMsgAdminGetProfile`, through `r5_admin_send()`), which answers only for an account the caller may edit. Reads a file or sends a message: call it when a screen or a list is built, never in `Draw()`. Returns a new bitmap the caller deletes, or NULL when there is no picture |
 | `BBitmap* r5_account_picture_from_data(const void* data, size_t size)` | Turns the bytes Sign in stores and sends (the `"picture"` field of its profile reply: width, height, bytes per row and colour space as int32, then the rows; B_RGBA32 or B_RGB32, at most 512 by 512) into a bitmap of the photo's own size. Returns a new bitmap, or NULL when the bytes are not a picture |
 | `BBitmap* r5_account_picture_round(const BBitmap* photo, float side)` | The photo cut round: a B_RGBA32 bitmap of `side` by `side`, transparent outside the circle, with a one-pixel soft edge. Returns a new bitmap, or NULL |
+| `void r5_account_picture_draw(BView* view, BRect circle, const BBitmap* picture, const BBitmap* icon, bool highlighted)` | Draws an account in `circle`: the round `picture` of the circle's size 1:1 with a thin ring, as Settings › Accounts shows it; without one, or at another size, `r5_avatar_draw(view, circle, icon, highlighted)` |
 
-Draw the round bitmap with `B_OP_ALPHA` at the circle's top left, and a thin ring around it, as Settings › Accounts does. When the call returns NULL, draw `r5_avatar_draw()` with the person icon. `r5_avatar_draw()` itself is for icons: it draws them smaller than the circle and grays them for someone who is not an administrator.
+`BUserCard::SetPicture()` and `BUserListItem::SetPicture()` (added 18 Dec 2026) take the uncut photo (`r5_account_picture(login, 0)`) and draw it with `r5_account_picture_draw()` in place of the avatar icon, cut once for the size they are shown at. `r5_avatar_draw()` itself is for icons: it draws them smaller than the circle and grays them for someone who is not an administrator.
 
 ```cpp
-BBitmap* picture = r5_account_picture(NULL, 40);
-if (picture != NULL) {
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->DrawBitmap(picture, circle.LeftTop());
-	delete picture;
-}
+// when the list is built, not in Draw()
+BBitmap* photo = r5_account_picture(login, 0);
+card->SetPicture(photo);
+delete photo;
 ```
 
 ## Sharp 1:1 bitmap drawing
