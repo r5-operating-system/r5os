@@ -21,6 +21,7 @@
 #include <Mime.h>
 
 class BButton;
+class BGridLayout;
 class BTextView;
 
 class FileTypeListView;
@@ -35,6 +36,9 @@ class AppTypesView : public BGroupView {
 		virtual void AttachedToWindow();
 		virtual void DetachedFromWindow();
 		virtual void MessageReceived(BMessage* message);
+
+		float LabelWidth() const;
+		void SetLabelWidth(float width);
 
 	private:
 		void _SetType(BMimeType* type, int32 forceUpdate = 0);
@@ -58,7 +62,14 @@ class AppTypesView : public BGroupView {
 		BButton*		fTrackerButton;
 		BButton*		fLaunchButton;
 		BButton*		fEditButton;
+
+		BGridLayout*	fInfoGrid;
 };
+
+
+// The width of the list on both tabs of the File types page, so the lists
+// share one left edge and one width.
+float file_types_list_width();
 // SPDX-SnippetEnd
 
 #endif	// APP_TYPES_VIEW_H

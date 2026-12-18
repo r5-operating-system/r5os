@@ -13,8 +13,9 @@
  *   MimeTypeListView with a filter). Groups have readable names; the type
  *   string of the chosen type is under the list.
  * - Right: the chosen type's icon (drop an icon on it to change it, Haiku's
- *   icon view), its name and description, its extensions with Add… and
- *   Remove, and "Open with" (the preferred application) with "Other app…".
+ *   icon view, which says so in its tooltip), its name and description,
+ *   its extensions with Add… and Remove, and "Open with" (the preferred
+ *   application) with "Other app…".
  * - More, folded like on the Mouse page: the recognition rule, the columns
  *   Tracker shows, "New file type…" and "Delete file type".
  *
@@ -82,6 +83,7 @@
 
 #include <stdio.h>
 #include <fs_attr.h>
+#include <algorithm>
 #include <new>
 #include <string.h>
 #include <strings.h>
@@ -472,6 +474,8 @@ public:
 			void				SelectType(const char* type);
 			const char*			CurrentType() const
 									{ return fCurrentType.Type(); }
+			float				LabelWidth() const;
+			void				SetLabelWidth(float width);
 
 private:
 			void				_SetType(BMimeType* type,
@@ -490,7 +494,6 @@ private:
 
 			TypeIconView*		fIconView;
 			BTextControl*		fNameControl;
-			BStringView*		fIconHint;
 			BTextControl*		fDescriptionControl;
 			BStringView*		fExtensionLabel;
 			ExtensionListView*	fExtensionList;
@@ -502,6 +505,8 @@ private:
 
 			PaneSwitch*			fMoreSwitch;
 			BGroupView*			fMoreGroup;
+			BGridLayout*		fMainGrid;
+			BGridLayout*		fMoreGrid;
 			BTextControl*		fRuleControl;
 			BStringView*		fAttributeLabel;
 			AttributeListView*	fAttributeList;
@@ -603,28 +608,32 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	fSearch->SetCompact(true);
 	fSearch->SetPlaceholder(B_TRANSLATE("Search file types"));
 	fSearch->SetModificationMessage(new BMessage(kMsgTypeSearch));
+	// The search, the list and the type string share one left edge and one
+	// width, the same as the list on the Apps tab.
+	float listWidth = file_types_list_width();
+	fSearch->SetExplicitMinSize(BSize(listWidth, B_SIZE_UNSET));
+	fSearch->SetExplicitMaxSize(BSize(listWidth, B_SIZE_UNSET));
 
 	fTypeList = new FileTypeListView("typeview", NULL, true, false);
 	fTypeList->SetSelectionMessage(new BMessage(kMsgTypeSelected));
 	BScrollView* typeScroll = new BScrollView("type scroll", fTypeList,
 		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
-	typeScroll->SetExplicitMinSize(BSize(roundf(u * 260.0f), B_SIZE_UNSET));
-	typeScroll->SetExplicitMaxSize(BSize(roundf(u * 300.0f),
-		B_SIZE_UNLIMITED));
+	typeScroll->SetExplicitMinSize(BSize(listWidth, B_SIZE_UNSET));
+	typeScroll->SetExplicitMaxSize(BSize(listWidth, B_SIZE_UNLIMITED));
 
 	fTypeString = new BStringView("type string", "");
-	fTypeString->SetExplicitMaxSize(BSize(roundf(u * 300.0f), B_SIZE_UNSET));
+	fTypeString->SetExplicitMinSize(BSize(listWidth, B_SIZE_UNSET));
+	fTypeString->SetExplicitMaxSize(BSize(listWidth, B_SIZE_UNSET));
 	fTypeString->SetHighUIColor(B_PANEL_TEXT_COLOR, B_DISABLED_LABEL_TINT);
 	fTypeString->SetTruncation(B_TRUNCATE_MIDDLE);
 
-	// Right: the icon, the name and how to change the icon.
+	// Right: the icon at the label column, the name beside it up to the
+	// right edge; how to change the icon is the icon's tooltip.
 	fIconView = new TypeIconView("icon");
+	fIconView->SetToolTip(B_TRANSLATE("Drop an icon here to change it"));
 	fNameControl = new BTextControl("name", NULL, "",
 		new BMessage(kMsgNameEntered));
 	fNameControl->TextView()->SetFontAndColor(r5_settings_bold_font());
-	fIconHint = new BStringView("icon hint",
-		B_TRANSLATE("Drop an icon here to change it"));
-	fIconHint->SetHighUIColor(B_PANEL_TEXT_COLOR, B_DISABLED_LABEL_TINT);
 
 	fDescriptionControl = new BTextControl("description",
 		B_TRANSLATE("Description:"), "",
@@ -663,6 +672,8 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 			"file type"),
 		B_TRANSLATE("More"));
 	fMoreSwitch->SetMessage(new BMessage(kMsgMoreSwitch));
+	fMoreSwitch->SetExplicitAlignment(
+		BAlignment(B_ALIGN_LEFT, B_ALIGN_VERTICAL_CENTER));
 
 	// The view keeps Haiku's name "rule" (scripts find it by that name).
 	fRuleControl = new BTextControl("rule", B_TRANSLATE("Recognition rule:"),
@@ -698,8 +709,8 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 
 	fMoreGroup = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
 	BLayoutBuilder::Group<>(fMoreGroup)
-		.SetInsets(roundf(u * 20.0f), 0, 0, 0)
 		.AddGrid(B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
+			.GetLayout(&fMoreGrid)
 			.Add(fRuleControl->CreateLabelLayoutItem(), 0, 0)
 			.Add(fRuleControl->CreateTextViewLayoutItem(), 1, 0, 2)
 			.Add(fAttributeLabel, 0, 1)
@@ -735,14 +746,10 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	BLayoutBuilder::Group<>(rightColumn)
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fIconView, 0.0f)
-			.AddGroup(B_VERTICAL, B_USE_SMALL_SPACING)
-				.AddGlue()
-				.Add(fNameControl)
-				.Add(fIconHint)
-				.AddGlue()
-				.End()
+			.Add(fNameControl, 1.0f)
 			.End()
 		.AddGrid(B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
+			.GetLayout(&fMainGrid)
 			.Add(fDescriptionControl->CreateLabelLayoutItem(), 0, 0)
 			.Add(fDescriptionControl->CreateTextViewLayoutItem(), 1, 0, 2)
 			.Add(fExtensionLabel, 0, 1)
@@ -765,6 +772,31 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 		.Add(rightColumn, 1.0f);
 
 	_SetType(NULL);
+}
+
+
+float
+FileTypesView::LabelWidth() const
+{
+	const char* labels[] = { fDescriptionControl->Label(),
+		fExtensionLabel->Text(), fPreferredLabel->Text(),
+		fRuleControl->Label(), fAttributeLabel->Text() };
+	float width = 0;
+	for (size_t i = 0; i < B_COUNT_OF(labels); i++) {
+		if (labels[i] != NULL)
+			width = std::max(width, ceilf(be_plain_font->StringWidth(labels[i])));
+	}
+	return width;
+}
+
+
+void
+FileTypesView::SetLabelWidth(float width)
+{
+	// The grid of the type and the grid under More share one label column,
+	// so every field starts at one x; the icon starts at that column too.
+	fMainGrid->SetMinColumnWidth(0, width);
+	fMoreGrid->SetMinColumnWidth(0, width);
 }
 
 
@@ -1160,6 +1192,12 @@ FileTypesView::_SetType(BMimeType* type, int32 forceUpdate)
 
 	fIconView->SetEnabled(enabled);
 	fNameControl->SetEnabled(enabled);
+	// Without a type the name is not shown (an empty name field at the top
+	// looked like something to fill in).
+	if (enabled && fNameControl->IsHidden(fNameControl))
+		fNameControl->Show();
+	else if (!enabled && !fNameControl->IsHidden(fNameControl))
+		fNameControl->Hide();
 	fDescriptionControl->SetEnabled(enabled);
 	fPreferredField->SetEnabled(enabled);
 	fChooseButton->SetEnabled(enabled);
@@ -1323,7 +1361,12 @@ FileTypesPage::FileTypesPage(FileTypesView* types)
 	cards->SetLayout(fCards);
 	cards->SetViewColor(B_TRANSPARENT_COLOR);
 	fCards->AddView(fTypes);
-	fCards->AddView(new AppTypesView());
+	AppTypesView* apps = new AppTypesView();
+	fCards->AddView(apps);
+	// One label column on both tabs.
+	float labelWidth = std::max(fTypes->LabelWidth(), apps->LabelWidth());
+	fTypes->SetLabelWidth(labelWidth);
+	apps->SetLabelWidth(labelWidth);
 	fCards->SetVisibleItem(kTabTypes);
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, B_USE_DEFAULT_SPACING)

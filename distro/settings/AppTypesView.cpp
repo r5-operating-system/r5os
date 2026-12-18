@@ -23,6 +23,10 @@
 
 #include <Entry.h>
 #include <File.h>
+#include <GridLayout.h>
+
+#include <algorithm>
+#include <math.h>
 // SPDX-SnippetEnd
 
 #include <AppFileInfo.h>
@@ -197,8 +201,9 @@ AppTypesView::AppTypesView()
 
 	BScrollView* scrollView = new BScrollView("scrollview", fTypeListView,
 		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
-	scrollView->SetExplicitMinSize(BSize(roundf(u * 260.0f), B_SIZE_UNSET));
-	scrollView->SetExplicitMaxSize(BSize(roundf(u * 300.0f),
+	scrollView->SetExplicitMinSize(BSize(file_types_list_width(),
+		B_SIZE_UNSET));
+	scrollView->SetExplicitMaxSize(BSize(file_types_list_width(),
 		B_SIZE_UNLIMITED));
 
 	fRemoveButton = new BButton("remove", B_TRANSLATE("Remove missing apps"),
@@ -249,6 +254,7 @@ AppTypesView::AppTypesView()
 			.End()
 		.AddGroup(B_VERTICAL, B_USE_DEFAULT_SPACING, 1.0f)
 			.AddGrid(B_USE_SMALL_SPACING, B_USE_SMALL_SPACING)
+				.GetLayout(&fInfoGrid)
 				.Add(fNameView->LabelView(), 0, 0)
 				.Add(fNameView->TextView(), 1, 0)
 				.Add(fSignatureView->LabelView(), 0, 1)
@@ -262,10 +268,10 @@ AppTypesView::AppTypesView()
 				.SetColumnWeight(1, 1.0f)
 				.End()
 			.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
+				.AddGlue()
 				.Add(fEditButton)
 				.Add(fLaunchButton)
 				.Add(fTrackerButton)
-				.AddGlue()
 				.End()
 			.AddGlue()
 			.End();
@@ -276,6 +282,34 @@ AppTypesView::AppTypesView()
 
 AppTypesView::~AppTypesView()
 {
+}
+
+
+float
+AppTypesView::LabelWidth() const
+{
+	StringView* labels[] = { fNameView, fSignatureView, fPathView,
+		fVersionView, fDescriptionLabel };
+	float width = 0;
+	for (size_t i = 0; i < B_COUNT_OF(labels); i++) {
+		width = std::max(width,
+			ceilf(be_plain_font->StringWidth(labels[i]->Label())));
+	}
+	return width;
+}
+
+
+void
+AppTypesView::SetLabelWidth(float width)
+{
+	fInfoGrid->SetMinColumnWidth(0, width);
+}
+
+
+float
+file_types_list_width()
+{
+	return roundf(be_plain_font->Size() / 12.0f * 290.0f);
 }
 
 
