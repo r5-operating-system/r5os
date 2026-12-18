@@ -352,8 +352,10 @@ TRoster::HandleAddApplication(BMessage* request)
 		// R13: in the list of the account the application runs as.
 		RecentRefs recent;
 		if (_RecentFor(appUid, recent)) {
+			// with the file, as the registrar finds no app hint of an
+			// account in root's MIME database (issue #5695)
 			if (signature && signature[0] != '\0')
-				recent.apps->Add(signature, flags);
+				recent.apps->Add(signature, flags, &ref);
 			else
 				recent.apps->Add(&ref, flags);
 		}
@@ -2417,6 +2419,7 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 				etDocTimes,
 				etFolderTimes,
 				etAppTime,
+				etAppPath,
 				etSomethingIsAmiss,
 			} type;
 
@@ -2432,6 +2435,8 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 				type = etFolderTimes;
 			else if (strcmp(str, "RecentAppTime") == 0)
 				type = etAppTime;
+			else if (strcmp(str, "RecentAppPath") == 0)
+				type = etAppPath;
 			else
 				type = etSomethingIsAmiss;
 
@@ -2547,6 +2552,29 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 					if (!streamError) {
 						BPrivate::Storage::to_lower(app);
 						refs.apps->fAppTimes[app] = strtoll(time, NULL, 10);
+					} else if (streamError
+							!= RosterSettingsCharStream::kEndOfLine
+						&& streamError
+							!= RosterSettingsCharStream::kEndOfStream) {
+						stream.SkipLine();
+					}
+					break;
+				}
+
+				// the file of an application (issue #5695)
+				case etAppPath:
+				{
+					char app[B_PATH_NAME_LENGTH];
+					char path[B_PATH_NAME_LENGTH];
+					entry_ref ref;
+					streamError = stream.GetString(app);
+					if (!streamError)
+						streamError = stream.GetString(path);
+					if (!streamError)
+						streamError = get_ref_for_path(path, &ref);
+					if (!streamError) {
+						BPrivate::Storage::to_lower(app);
+						refs.apps->fAppRefs[app] = ref;
 					} else if (streamError
 							!= RosterSettingsCharStream::kEndOfLine
 						&& streamError

@@ -33,6 +33,11 @@ const uint32 kMsgAllAppsApplets = 'R5ap';
 // the installer's pill.
 bool			UseMenuPanel();
 
+// Starts Settings' page index in the background when it is missing or
+// stale, so search finds Settings pages from the first key. Deskbar calls
+// it once when it starts.
+void			PrepareMenuPanel();
+
 // Opens the panel beside the Deskbar, or closes it when it is open.
 // Called in the Deskbar window's thread.
 void			ToggleMenuPanel(TBarView* barView);

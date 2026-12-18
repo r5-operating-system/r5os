@@ -277,6 +277,8 @@ TBarApp::TBarApp()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fBarView->ApplyStyle();
+	// the Settings page index for the menu's search (issue #5695)
+	R5Deskbar::PrepareMenuPanel();
 // SPDX-SnippetEnd
 	fBarWindow->Unlock();
 // SPDX-SnippetBegin

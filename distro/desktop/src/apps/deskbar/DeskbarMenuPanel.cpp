@@ -46,6 +46,7 @@
 #include <Message.h>
 #include <MessageFilter.h>
 #include <MessageRunner.h>
+#include <NodeMonitor.h>
 #include <Messenger.h>
 #include <Node.h>
 #include <Path.h>
@@ -135,6 +136,17 @@ CanSwitchUser()
 		}
 	}
 	return accountCount > 1;
+}
+
+
+void
+PrepareMenuPanel()
+{
+	// Asking for no page starts "Settings --index" when the index is
+	// missing, in another language or older than the add-ons, so the first
+	// search already finds Settings pages (lead's QEMU run 4).
+	BMessage pages;
+	r5_settings_find_pages(NULL, &pages);
 }
 
 
@@ -508,6 +520,7 @@ public:
 	virtual						~TMenuPanelView();
 
 	virtual	void				AttachedToWindow();
+	virtual	void				DetachedFromWindow();
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				MouseMoved(BPoint where, uint32 transit,
@@ -811,6 +824,27 @@ TMenuPanelView::AttachedToWindow()
 	BAppearanceKit::set_view_glass(this, Glass());
 	fSearch->SetTarget(this);
 	FocusSearch();
+
+	// Settings writes its page index in the background (Deskbar starts it,
+	// PrepareMenuPanel()): when it lands while the panel is open, the
+	// results are found again (lead's QEMU run 4).
+	BPath folder;
+	if (find_directory(B_USER_CACHE_DIRECTORY, &folder) == B_OK
+		&& folder.Append("r5-settings") == B_OK) {
+		create_directory(folder.Path(), 0700);
+		BEntry entry(folder.Path());
+		node_ref node;
+		if (entry.GetNodeRef(&node) == B_OK)
+			watch_node(&node, B_WATCH_DIRECTORY, this);
+	}
+}
+
+
+void
+TMenuPanelView::DetachedFromWindow()
+{
+	stop_watching(this);
+	BView::DetachedFromWindow();
 }
 
 
@@ -1881,6 +1915,14 @@ TMenuPanelView::MessageReceived(BMessage* message)
 				Place();
 			break;
 		}
+		case B_NODE_MONITOR:
+			// a new page index: the current search again
+			if (fMode == kModeSearch) {
+				_BuildRows();
+				_Layout();
+				Invalidate();
+			}
+			break;
 		case B_MOUSE_WHEEL_CHANGED:
 		{
 			float delta = 0;

@@ -34,6 +34,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <string.h>
+
+#include <Path.h>
 // SPDX-SnippetEnd
 
 #include "Debug.h"
@@ -141,6 +143,7 @@ RecentApps::Add(const char *appSig, int32 appFlags)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		fAppTimes.erase(time_key(fAppList.back().c_str()));
+		fAppRefs.erase(time_key(fAppList.back().c_str()));
 // SPDX-SnippetEnd
 		fAppList.pop_back();
 		remove--;
@@ -148,6 +151,24 @@ RecentApps::Add(const char *appSig, int32 appFlags)
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	Add(appSig, appFlags), and keeps \a appRef as the file of the
+//!	application when it was added (issue #5695).
+status_t
+RecentApps::Add(const char *appSig, int32 appFlags, const entry_ref *appRef)
+{
+	status_t status = Add(appSig, appFlags);
+	if (status == B_OK && appRef != NULL && !fAppList.empty()
+		&& strcasecmp(fAppList.front().c_str(), appSig) == 0) {
+		fAppRefs[time_key(appSig)] = *appRef;
+	}
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 /*! \brief Adds the signature of the application referred to by \a ref at
@@ -172,8 +193,12 @@ RecentApps::Add(const entry_ref *ref, int32 appFlags)
 		err = info.SetTo(&file);
 	if (!err)
 		err = info.GetSignature(signature);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (!err)
-		err = Add(signature, appFlags);
+		err = Add(signature, appFlags, ref);
+// SPDX-SnippetEnd
 	return err;
 }
 
@@ -210,14 +235,23 @@ RecentApps::Get(int32 maxCount, BMessage *list)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		if (GetRefForApp(item->c_str(), &ref) == B_OK) {
+		// the file the roster registered, then the app hint (issue #5695)
+		std::map<std::string, entry_ref>::iterator stored
+			= fAppRefs.find(time_key(item->c_str()));
+		bool found = stored != fAppRefs.end()
+			&& BEntry(&stored->second).Exists();
+		if (found)
+			ref = stored->second;
+		else
+			found = GetRefForApp(item->c_str(), &ref) == B_OK;
+		if (found) {
 			status = list->AddRef("refs", &ref);
 			// one "time" per ref, 0 when it is not known (issue #5695)
 			if (status == B_OK) {
-				std::map<std::string, bigtime_t>::iterator found
+				std::map<std::string, bigtime_t>::iterator time
 					= fAppTimes.find(time_key(item->c_str()));
 				status = list->AddInt64("time",
-					found != fAppTimes.end() ? found->second : 0);
+					time != fAppTimes.end() ? time->second : 0);
 			}
 		} else {
 			D(PRINT("WARNING: RecentApps::Get(): No ref found for app '%s'\n",
@@ -240,6 +274,7 @@ RecentApps::Clear()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fAppTimes.clear();
+	fAppRefs.clear();
 // SPDX-SnippetEnd
 	return B_OK;
 }
@@ -284,6 +319,16 @@ RecentApps::Save(FILE* file)
 			if (found != fAppTimes.end() && found->second > 0) {
 				fprintf(file, "RecentAppTime %s %" B_PRId64 "\n",
 					item->c_str(), found->second);
+			}
+			std::map<std::string, entry_ref>::iterator stored
+				= fAppRefs.find(time_key(item->c_str()));
+			BPath path;
+			char escaped[B_PATH_NAME_LENGTH * 2];
+			if (stored != fAppRefs.end()
+				&& path.SetTo(&stored->second) == B_OK) {
+				BPrivate::Storage::escape_path(path.Path(), escaped);
+				fprintf(file, "RecentAppPath %s %s\n", item->c_str(),
+					escaped);
 			}
 		}
 // SPDX-SnippetEnd

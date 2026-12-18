@@ -43,6 +43,7 @@
 // SPDX-License-Identifier: MIT
 #include <map>
 
+#include <Entry.h>
 #include <OS.h>
 // SPDX-SnippetEnd
 #include <stdio.h>
@@ -60,6 +61,13 @@ public:
 
 	status_t Add(const char *appSig, int32 appFlags = kQualifyingAppFlags);
 	status_t Add(const entry_ref *ref, int32 appFlags);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The application's file as the roster registered it, so Get() finds
+	// it without the MIME database (issue #5695).
+	status_t Add(const char *appSig, int32 appFlags, const entry_ref *appRef);
+// SPDX-SnippetEnd
 	status_t Get(int32 maxCount, BMessage *list);
 	status_t Clear();
 	status_t Print();
@@ -83,6 +91,11 @@ private:
 	// microseconds, keyed by the signature in lower case. An application
 	// without a time (from a file of before) answers 0.
 	std::map<std::string, bigtime_t> fAppTimes;
+	// The file of each application, as the roster registered it, keyed the
+	// same way. The registrar (uid 0) reads root's MIME database, while an
+	// account's applications leave their app hint in the account's own one
+	// (MIMEManager, audit R9), so GetRefForApp() does not find them there.
+	std::map<std::string, entry_ref> fAppRefs;
 // SPDX-SnippetEnd
 };
 
