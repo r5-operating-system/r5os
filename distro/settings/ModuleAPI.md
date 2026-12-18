@@ -33,7 +33,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_fonts` | Fonts | `FontsModule.cpp` |
 | `settings_gamecontrollers` | Game controllers | `GameControllersModule.cpp`, `NetworkPage.cpp` |
 | `settings_information` | Information | `InformationModule.cpp` |
-| `settings_keyboard` | Keyboard (opens Keymap) | `LegacyKeyboard.cpp`, `LegacyPages.cpp` |
+| `settings_keyboard` | Keyboard (links libr5power and libtracker) | `KeyboardModule.cpp`, `ModifierKeysView.cpp` (with Haiku's `Keymap.cpp`, `KeyboardLayout.cpp`, `KeyboardLayoutView.cpp`, `StatusMenuField.cpp` from Keymap and `KeyboardSettings.cpp` from Input) |
 | `settings_language` | Language and region | `LanguageModule.cpp` |
 | `settings_mouse` | Mouse (links libtracker for the fold) | `MouseModule.cpp`, `PointingDevices.cpp` (with Haiku's `MouseSettings.cpp` from Input) |
 | `settings_notifications` | Notifications | `NotificationsModule.cpp` |

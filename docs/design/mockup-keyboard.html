@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Mockup - Keyboard page</title>
+<style>
+body{margin:0;background:#7f9fd8;font:12px "Noto Sans",Arial,sans-serif;color:#222;padding:24px}
+.win{width:1030px;height:610px;position:relative;margin-top:22px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.tab{position:absolute;top:-22px;left:0;background:#ffd84a;border:1px solid #b89a20;border-bottom:none;padding:3px 14px 3px 28px;font-weight:bold;height:16px}
+.frame{position:absolute;inset:0;background:#e9e9e9;border:1px solid #9a9a9a;display:flex}
+.side{width:200px;border-right:1px solid #c8c8c8;background:#f3f3f3;display:flex;flex-direction:column}
+.list{flex:1;padding:6px 0}.li{padding:4px 10px}.li.cat{font-weight:bold;margin-top:4px}.li.sub{padding-left:26px}.li.sel{background:#3d7dd8;color:#fff}
+.sep{border-top:1px solid #ccc;margin:6px 8px}.search{margin:8px;border:1px solid #aaa;background:#fff;padding:4px 6px;color:#999}
+.main{flex:1;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;padding:14px 18px 8px;border:1px solid #c8c8c8;background:#fff;margin:10px 12px 0}
+.head .t{font-size:18px;font-weight:bold}.head .s{color:#666;margin-top:2px}.head .c{color:#888;font-size:11px}
+.icon{margin-left:auto;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#9fd3ff,#2f73c9);border:1px solid #1d4f8f;position:relative}
+.icon:after{content:"";position:absolute;right:-6px;bottom:-6px;width:20px;height:20px;border-radius:4px;background:linear-gradient(135deg,#bbb,#777);border:1px solid #444}
+.content{flex:1;display:flex;gap:14px;padding:12px 12px 6px;min-height:0}
+.box{border:1px solid #b5b5b5;border-radius:3px;padding:18px 12px 10px;position:relative;flex:1}
+.box .bt{position:absolute;top:-8px;left:10px;background:#e9e9e9;padding:0 4px;font-weight:bold}
+.row{margin:8px 0;display:flex;align-items:center;gap:8px}
+.menu{border:1px solid #999;background:#f7f7f7;padding:2px 22px 2px 6px;min-width:150px}
+.lst{background:#fff;border:1px solid #aaa;height:110px;margin:4px 0}
+.lst div{padding:3px 8px}.lst .sel{background:#3d7dd8;color:#fff}
+.btn{border:1px solid #999;background:linear-gradient(#fafafa,#e3e3e3);padding:3px 10px;border-radius:3px;display:inline-block}
+.btn.dis{color:#aaa;border-color:#c4c4c4}
+.cb{display:flex;align-items:center;gap:6px;margin:10px 0}.cb i{width:12px;height:12px;border:1px solid #777;background:#fff;display:inline-block}
+.cb i.on{background:#3d7dd8;border-color:#245aa3}
+.ex{display:grid;grid-template-columns:90px 1fr;gap:6px 10px;margin-top:12px}.ex span:nth-child(odd){color:#666}
+.radio{display:flex;gap:14px}.radio span:before{content:"\25CB ";}.radio span.on:before{content:"\25C9 ";color:#3d7dd8}
+.bottom{display:flex;gap:8px;padding:8px 12px 12px}.bottom .sp{flex:1}
+.note{max-width:1030px;margin-top:14px;color:#fff}
+</style></head><style>
+.seg{display:inline-flex;border:1px solid #9a9a9a;border-radius:6px;overflow:hidden;margin:10px 12px 0}
+.seg span{padding:4px 16px;background:#f7f7f7;border-right:1px solid #bbb}.seg span:last-child{border-right:none}
+.seg span.on{background:#3d7dd8;color:#fff}
+.big{font-size:44px;font-weight:300;letter-spacing:1px}.sub2{color:#555;margin-top:2px}
+.sw{display:inline-block;width:30px;height:16px;border-radius:9px;background:#3d7dd8;position:relative;vertical-align:middle;margin-right:8px}
+.sw:after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff}
+.dis{color:#999}.fld{border:1px solid #c4c4c4;background:#f3f3f3;padding:3px 8px;color:#999}
+.panel{background:#e9e9e9;border:1px solid #9a9a9a;width:500px;padding:10px 12px;margin-top:14px;display:inline-block;vertical-align:top;margin-right:12px}
+.panel h4{margin:0 0 8px;font-size:12px}
+.tz div{padding:3px 8px}.tz .sel{background:#3d7dd8;color:#fff}
+.lockn{color:#777;font-size:11px;margin-top:6px}
+</style><style>
+.sl{display:flex;align-items:center;gap:8px;margin:7px 0}.sl .n{width:150px}.sl .lo,.sl .hi{color:#666;font-size:11px;width:44px}.sl .hi{text-align:left}.sl .lo{text-align:right}
+.tr{flex:1;height:4px;background:#c8c8c8;border-radius:2px;position:relative}.tr i{position:absolute;top:-6px;width:14px;height:14px;border-radius:50%;background:#3d7dd8;border:1px solid #2a5fb0}
+.mouse{width:120px;height:180px;border:2px solid #777;border-radius:60px 60px 56px 56px;position:relative;background:linear-gradient(#fafafa,#e4e4e4);margin:6px auto}
+.mouse .l,.mouse .r{position:absolute;top:0;width:58px;height:70px;border-bottom:1px solid #999}
+.mouse .l{left:0;border-right:1px solid #999;border-radius:58px 0 0 0;background:#cfe0f7}.mouse .r{right:0;border-radius:0 58px 0 0}
+.mouse .w{position:absolute;left:52px;top:18px;width:14px;height:28px;border-radius:7px;background:#888}
+.cap{font-size:11px;color:#444;text-align:center}
+.test{border:1px dashed #888;height:46px;display:flex;align-items:center;justify-content:center;color:#666;margin-top:4px}
+.more{color:#245fb5;margin-top:8px}.pad{width:200px;height:120px;border:2px solid #777;border-radius:10px;margin:6px auto;background:#f2f2f2;position:relative}
+.pad .b{position:absolute;bottom:0;left:0;right:0;height:26px;border-top:1px dashed #999;display:flex}.pad .b span{flex:1;border-right:1px dashed #999}
+.pad .e{position:absolute;top:0;right:0;bottom:26px;width:22px;border-left:1px dashed #999;background:#e3ecf9}
+</style><style>
+.seg{display:inline-flex;border:1px solid #9a9a9a;border-radius:6px;overflow:hidden;margin:8px 0 0}
+.seg span{padding:4px 16px;background:#f7f7f7;border-right:1px solid #bbb}.seg span:last-child{border-right:none}.seg span.on{background:#3d7dd8;color:#fff}
+.kb{display:grid;grid-template-columns:repeat(60,1fr);gap:3px;background:#d9d9d9;padding:6px;border-radius:6px;border:1px solid #999;width:760px}
+.k{background:#fbfbfb;border:1px solid #aaa;border-radius:3px;height:28px;font-size:10px;display:flex;align-items:center;justify-content:center;grid-column:span 2}
+.k.w3{grid-column:span 3}.k.w4{grid-column:span 4}.k.w12{grid-column:span 12}.k.hi{background:#cfe0f7;border-color:#3d7dd8}.k.dead{background:#fff3c4}
+.tabs3{display:flex;gap:16px;align-items:flex-start}
+</style><body><div class="win" style="margin-bottom:24px"><div class="tab">Settings</div><div class="frame"><div class="side"><div class="list">
+  <div class="li">Home</div><div class="li cat">Personalization</div><div class="li cat">System</div><div class="li cat">Devices</div>
+  <div class="li sub">Bluetooth</div><div class="li sub">Game controllers</div><div class="li sub sel">Keyboard</div><div class="li sub">Mouse</div><div class="li sub">Printers</div>
+  <div class="li cat">Network</div><div class="li cat">Accounts</div><div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">Devices</div><div class="t">Keyboard</div><div class="s">Choose your keyboard layout and how keys repeat</div></div><div class="icon"></div></div>
+  <div style="text-align:center"><span class="seg"><span class="on">Layout</span><span class="">Typing</span><span class="">Special keys</span></span></div>
+  <div class="content" style="flex-direction:column;gap:10px"><div class="row">Layout: <span class="menu" style="min-width:200px">US International &#9662;</span> Keyboard: <span class="menu">Generic 105-key &#9662;</span> <span class="btn">Save as…</span></div>
+<div class="kb" style="grid-template-columns:repeat(92,1fr);width:780px"><div class="k" style="grid-column:span 4;font-size:9px">Esc</div><div class="k" style="grid-column:span 4;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">F1</div><div class="k" style="grid-column:span 4;font-size:9px">F2</div><div class="k" style="grid-column:span 4;font-size:9px">F3</div><div class="k" style="grid-column:span 4;font-size:9px">F4</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">F5</div><div class="k" style="grid-column:span 4;font-size:9px">F6</div><div class="k" style="grid-column:span 4;font-size:9px">F7</div><div class="k" style="grid-column:span 4;font-size:9px">F8</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">F9</div><div class="k" style="grid-column:span 4;font-size:9px">F10</div><div class="k" style="grid-column:span 4;font-size:9px">F11</div><div class="k" style="grid-column:span 4;font-size:9px">F12</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">PrtSc</div><div class="k" style="grid-column:span 4;font-size:9px">ScrLk</div><div class="k" style="grid-column:span 4;font-size:9px">Pause</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 16;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">`</div><div class="k" style="grid-column:span 4;font-size:9px">1</div><div class="k" style="grid-column:span 4;font-size:9px">2</div><div class="k" style="grid-column:span 4;font-size:9px">3</div><div class="k" style="grid-column:span 4;font-size:9px">4</div><div class="k" style="grid-column:span 4;font-size:9px">5</div><div class="k" style="grid-column:span 4;font-size:9px">6</div><div class="k" style="grid-column:span 4;font-size:9px">7</div><div class="k" style="grid-column:span 4;font-size:9px">8</div><div class="k" style="grid-column:span 4;font-size:9px">9</div><div class="k" style="grid-column:span 4;font-size:9px">0</div><div class="k" style="grid-column:span 4;font-size:9px">-</div><div class="k" style="grid-column:span 4;font-size:9px">=</div><div class="k" style="grid-column:span 8;font-size:9px">Backspace</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">Ins</div><div class="k" style="grid-column:span 4;font-size:9px">Home</div><div class="k" style="grid-column:span 4;font-size:9px">PgUp</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">Num</div><div class="k" style="grid-column:span 4;font-size:9px">/</div><div class="k" style="grid-column:span 4;font-size:9px">*</div><div class="k" style="grid-column:span 4;font-size:9px">-</div><div class="k" style="grid-column:span 6;font-size:9px">Tab</div><div class="k" style="grid-column:span 4;font-size:9px">q</div><div class="k" style="grid-column:span 4;font-size:9px">w</div><div class="k" style="grid-column:span 4;font-size:9px">e</div><div class="k" style="grid-column:span 4;font-size:9px">r</div><div class="k" style="grid-column:span 4;font-size:9px">t</div><div class="k" style="grid-column:span 4;font-size:9px">y</div><div class="k" style="grid-column:span 4;font-size:9px">u</div><div class="k" style="grid-column:span 4;font-size:9px">i</div><div class="k" style="grid-column:span 4;font-size:9px">o</div><div class="k" style="grid-column:span 4;font-size:9px">p</div><div class="k" style="grid-column:span 4;font-size:9px">[</div><div class="k" style="grid-column:span 4;font-size:9px">]</div><div class="k" style="grid-column:span 6;font-size:9px">Enter</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">Del</div><div class="k" style="grid-column:span 4;font-size:9px">End</div><div class="k" style="grid-column:span 4;font-size:9px">PgDn</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">7</div><div class="k" style="grid-column:span 4;font-size:9px">8</div><div class="k" style="grid-column:span 4;font-size:9px">9</div><div class="k" style="grid-column:span 4;font-size:9px">+</div><div class="k" style="grid-column:span 7;font-size:9px">Caps Lock</div><div class="k hi" style="grid-column:span 4;font-size:9px">a</div><div class="k" style="grid-column:span 4;font-size:9px">s</div><div class="k" style="grid-column:span 4;font-size:9px">d</div><div class="k" style="grid-column:span 4;font-size:9px">f</div><div class="k" style="grid-column:span 4;font-size:9px">g</div><div class="k" style="grid-column:span 4;font-size:9px">h</div><div class="k" style="grid-column:span 4;font-size:9px">j</div><div class="k" style="grid-column:span 4;font-size:9px">k</div><div class="k" style="grid-column:span 4;font-size:9px">l</div><div class="k" style="grid-column:span 4;font-size:9px">;</div><div class="k dead" style="grid-column:span 4;font-size:9px">'</div><div class="k" style="grid-column:span 4;font-size:9px">#</div><div class="k" style="grid-column:span 5;font-size:9px;border-top:none;margin-top:-4px"></div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 12;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">4</div><div class="k" style="grid-column:span 4;font-size:9px">5</div><div class="k" style="grid-column:span 4;font-size:9px">6</div><div class="k" style="grid-column:span 4;font-size:9px;visibility:hidden"></div><div class="k hi" style="grid-column:span 5;font-size:9px">Shift</div><div class="k" style="grid-column:span 4;font-size:9px">\</div><div class="k" style="grid-column:span 4;font-size:9px">z</div><div class="k" style="grid-column:span 4;font-size:9px">x</div><div class="k" style="grid-column:span 4;font-size:9px">c</div><div class="k" style="grid-column:span 4;font-size:9px">v</div><div class="k" style="grid-column:span 4;font-size:9px">b</div><div class="k" style="grid-column:span 4;font-size:9px">n</div><div class="k" style="grid-column:span 4;font-size:9px">m</div><div class="k" style="grid-column:span 4;font-size:9px">,</div><div class="k" style="grid-column:span 4;font-size:9px">.</div><div class="k" style="grid-column:span 4;font-size:9px">/</div><div class="k hi" style="grid-column:span 11;font-size:9px">Shift</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">↑</div><div class="k" style="grid-column:span 4;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">1</div><div class="k" style="grid-column:span 4;font-size:9px">2</div><div class="k" style="grid-column:span 4;font-size:9px">3</div><div class="k" style="grid-column:span 4;font-size:9px">Enter</div><div class="k" style="grid-column:span 5;font-size:9px">Ctrl</div><div class="k" style="grid-column:span 5;font-size:9px">Win</div><div class="k" style="grid-column:span 5;font-size:9px">Alt</div><div class="k" style="grid-column:span 25;font-size:9px"></div><div class="k" style="grid-column:span 5;font-size:9px">AltGr</div><div class="k" style="grid-column:span 5;font-size:9px">Win</div><div class="k" style="grid-column:span 5;font-size:9px">Menu</div><div class="k" style="grid-column:span 5;font-size:9px">Ctrl</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 4;font-size:9px">←</div><div class="k" style="grid-column:span 4;font-size:9px">↓</div><div class="k" style="grid-column:span 4;font-size:9px">→</div><div class="k" style="grid-column:span 2;font-size:9px;visibility:hidden"></div><div class="k" style="grid-column:span 8;font-size:9px">0</div><div class="k" style="grid-column:span 4;font-size:9px">.</div><div class="k" style="grid-column:span 4;font-size:9px;visibility:hidden"></div></div>
+<div style="color:#555;font-size:11px">Press a key to see it here. Drag a key onto another to swap them; the yellow keys are dead keys (they wait for the next letter).</div>
+<div class="row">Shortcut key: <span class="btn" style="background:#3d7dd8;color:#fff">Alt (Haiku)</span> <span class="btn">Ctrl (Windows and Linux)</span></div></div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div></div></div><div class="win" style="margin-bottom:24px"><div class="tab">Settings</div><div class="frame"><div class="side"><div class="list">
+  <div class="li">Home</div><div class="li cat">Personalization</div><div class="li cat">System</div><div class="li cat">Devices</div>
+  <div class="li sub">Bluetooth</div><div class="li sub">Game controllers</div><div class="li sub sel">Keyboard</div><div class="li sub">Mouse</div><div class="li sub">Printers</div>
+  <div class="li cat">Network</div><div class="li cat">Accounts</div><div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">Devices</div><div class="t">Keyboard</div><div class="s">Choose your keyboard layout and how keys repeat</div></div><div class="icon"></div></div>
+  <div style="text-align:center"><span class="seg"><span class="">Layout</span><span class="on">Typing</span><span class="">Special keys</span></span></div>
+  <div class="content" style="flex-direction:column;gap:10px"><div class="box" style="flex:none"><span class="bt">Key repeat</span>
+ <div class="sl"><span class="n">Repeat rate</span><span class="lo">Slow</span><span class="tr"><i style="left:55%"></i></span><span class="hi">Fast</span></div>
+ <div class="sl"><span class="n">Delay until repeat</span><span class="lo">Short</span><span class="tr"><i style="left:35%"></i></span><span class="hi">Long</span></div>
+ <div class="row">Try it here: <span class="menu" style="background:#fff;min-width:360px">aaaaaaaa</span></div></div>
+<div class="box" style="flex:none"><span class="bt">At start</span><div class="cb"><i class="on"></i>Num Lock on</div></div></div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div></div></div><div class="win" style="margin-bottom:24px"><div class="tab">Settings</div><div class="frame"><div class="side"><div class="list">
+  <div class="li">Home</div><div class="li cat">Personalization</div><div class="li cat">System</div><div class="li cat">Devices</div>
+  <div class="li sub">Bluetooth</div><div class="li sub">Game controllers</div><div class="li sub sel">Keyboard</div><div class="li sub">Mouse</div><div class="li sub">Printers</div>
+  <div class="li cat">Network</div><div class="li cat">Accounts</div><div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">Devices</div><div class="t">Keyboard</div><div class="s">Choose your keyboard layout and how keys repeat</div></div><div class="icon"></div></div>
+  <div style="text-align:center"><span class="seg"><span class="">Layout</span><span class="">Typing</span><span class="on">Special keys</span></span></div>
+  <div class="content" style="flex-direction:column;gap:10px"><div class="tabs3"><div class="box" style="flex:1"><span class="bt">Modifier keys</span>
+ <div class="row">Shift: <span class="menu">Left Shift / Right Shift &#9662;</span></div>
+ <div class="row">Control: <span class="menu">Left Control / Right Control &#9662;</span></div>
+ <div class="row">Option: <span class="menu">Left Option / Right Option &#9662;</span></div>
+ <div class="row">Command: <span class="menu">Left Command / Right Command &#9662;</span></div>
+ <div class="row">Caps Lock: <span class="menu">Caps Lock &#9662;</span></div></div>
+<div class="box" style="flex:1"><span class="bt">Dead keys</span>
+ <div class="cb"><i class="on"></i>Acute ( ´ )</div><div class="cb"><i class="on"></i>Grave ( ` )</div><div class="cb"><i class="on"></i>Circumflex ( ^ )</div><div class="cb"><i class="on"></i>Diaeresis ( ¨ )</div><div class="cb"><i class="on"></i>Tilde ( ~ )</div></div></div></div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div></div></div><div class="note">Mockup, not the real look. One page under Devices, three tabs (BSegmentedControl). Every change applies at once. A changed layout is saved as your own with "Save as…" and shows in the Layout menu. Input and Keymap both become launchers that open this page.</div></body></html>

@@ -202,7 +202,8 @@ SE=application/x-vnd.Haiku-StyledEdit
 MP=application/x-vnd.Haiku-MediaPlayer
 FT=application/x-vnd.Haiku-FileTypes
 CM=application/x-vnd.Haiku-CharacterMap
-IN=application/x-vnd.Haiku-Input
+# Input is a launcher since #5674: the focus mode is on the Mouse page.
+IN=application/x-vnd.R5OS-Settings
 TR=application/x-vnd.Be-TRAK
 APPS=/boot/system/apps
 PREFS=/boot/system/preferences
@@ -440,27 +441,23 @@ quit_app $CM
 # (R5 #3222). Two Tracker windows of different sizes; the second becomes
 # active by the pointer only.
 quit_app $IN
-$PREFS/Input > /dev/null 2>&1 &
+$PREFS/Settings --page mouse > /dev/null 2>&1 &
 sleep 8
 dump_windows $IN 5388
-iw=$(win_of $IN focus_mode) || iw=0
+iw=$(win_of $IN "focus field") || iw=0
+# The Mouse page's focus menu (folded under "More: window focus"; its items
+# work folded too): 0 click to focus and raise, 1 click to focus, 2 focus
+# follows mouse. mode gives the index of the marked item.
 mode() {
-	hh -o $IN get Value of View focus_mode of Window $iw 2> /dev/null | head -1
+	for k in 0 1 2; do
+		[ "$(hh -o $IN get Mark of MenuItem $k of Menu 0 of View _mc_mb_ \
+			of View "focus field" of Window $iw 2> /dev/null | head -1)" \
+			= true ] && echo $k
+	done
 }
-# Show the mouse page first. Input posts the focus mode message to the
-# page that is shown (InputWindow::MessageReceived), and it opens on the
-# keyboard, so in rounds 10 and 11 the change never reached the mouse
-# settings: the pop-up said "Focus follows mouse", app_server did not.
-inf=$(frame $IN Window $iw)
-if [ -n "$inf" ]; then
-	set -- $inf
-	activate $IN $iw
-	say "click $(($1 + 120)) $(($2 + 44))"   # Extended PS/2 Mouse 1, row 2
-	sleep 2
-fi
 m0=$(mode)
 hh $IN do MenuItem "Focus follows mouse" of Menu 0 of View _mc_mb_ of View \
-	focus_mode of Window $iw > /dev/null 2>&1
+	"focus field" of Window $iw > /dev/null 2>&1
 sleep 2
 m1=$(mode)
 note "5388 focus mode value: $m0 before, $m1 after"
@@ -514,11 +511,10 @@ else
 fi
 hh $TR quit Window "$b" > /dev/null 2>&1
 hh $TR quit Window "$a" > /dev/null 2>&1
-# back to the mode from before: the options are 0 (click to focus and
-# raise), -1 (click to focus), 1 (focus follows mouse), in that order
-case "$m0" in -1) k=1;; 1) k=2;; *) k=0;; esac
-hh $IN do MenuItem $k of Menu 0 of View _mc_mb_ of View focus_mode of Window $iw \
-	> /dev/null 2>&1
+# back to the mode from before (the index of the marked item)
+k=${m0:-0}
+hh $IN do MenuItem $k of Menu 0 of View _mc_mb_ of View "focus field" \
+	of Window $iw > /dev/null 2>&1
 note "5388 focus mode back: $(mode)"
 quit_app $IN
 
