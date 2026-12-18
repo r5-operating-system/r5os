@@ -540,10 +540,12 @@ TouchpadView::Refresh()
 		? B_CONTROL_ON : B_CONTROL_OFF);
 	fButtonStrip->SetValue(settings.software_button_areas
 		? B_CONTROL_ON : B_CONTROL_OFF);
-	// Haiku's formulas (InputTouchpadPrefView.cpp)
-	fSpeed->SetValue((int32)((log(settings.trackpad_speed / 8192.0)
+	// Haiku's formulas (InputTouchpadPrefView.cpp), rounded: the value
+	// written below is cut to an integer, so the cut back here would land
+	// one step lower than the slider stood.
+	fSpeed->SetValue((int32)round((log(settings.trackpad_speed / 8192.0)
 		/ log(2)) * 1000 / 6));
-	fAcceleration->SetValue((int32)(sqrt(settings.trackpad_acceleration
+	fAcceleration->SetValue((int32)round(sqrt(settings.trackpad_acceleration
 		/ 16384.0) * 1000 / 4));
 
 	// Off only when the pad blocker is off; else the nearest length.
@@ -632,14 +634,16 @@ TouchpadView::MessageReceived(BMessage* message)
 
 		case kMsgSpeed:
 			// slow = 8192, fast = 524287 (Input's TouchpadPref::SetSpeed())
-			settings.trackpad_speed = (int32)pow(2,
-				fSpeed->Value() * 6.0 / 1000) * 8192;
+			// Multiplied before the cast: Input's (int32)pow(...) * 8192 kept
+			// only whole powers, in steps of 8192.
+			settings.trackpad_speed = (int32)(pow(2,
+				fSpeed->Value() * 6.0 / 1000) * 8192);
 			break;
 
 		case kMsgAcceleration:
 			// slow = 0, fast = 262144 (TouchpadPref::SetAcceleration())
-			settings.trackpad_acceleration = (int32)pow(
-				fAcceleration->Value() * 4.0 / 1000, 2) * 16384;
+			settings.trackpad_acceleration = (int32)(pow(
+				fAcceleration->Value() * 4.0 / 1000, 2) * 16384);
 			break;
 
 		case kMsgTyping:

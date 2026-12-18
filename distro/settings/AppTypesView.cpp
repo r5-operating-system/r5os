@@ -454,7 +454,14 @@ AppTypesView::_RemoveUninstalled()
 		}
 	}
 
-	progressWindow->PostMessage(B_QUIT_REQUESTED);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The window writes Abort into "quit" on this stack, so it is gone
+	// before this function returns: Quit() from this thread waits for it.
+	if (progressWindow->Lock())
+		progressWindow->Quit();
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -646,9 +653,10 @@ AppTypesView::MessageReceived(BMessage* message)
 				FileTypeItem* item = dynamic_cast<FileTypeItem*>(
 					fTypeListView->ItemAt(index));
 				if (item != NULL) {
-					BMimeType type(item->Type());
+					// As _SetType() finds it for Edit…, also when the type
+					// has no application hint.
 					entry_ref ref;
-					if (type.GetAppHint(&ref) == B_OK)
+					if (be_roster->FindApp(item->Type(), &ref) == B_OK)
 						_OpenApplicationType(ref);
 				}
 // SPDX-SnippetEnd

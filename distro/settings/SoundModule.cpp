@@ -1056,7 +1056,9 @@ SoundView::Refresh()
 
 	if (fTabs->Value() == kTabInput) {
 		_StopMeter();
-		_StartMeter();
+		// Media events refresh a hidden page too; it listens only on screen.
+		if (!IsHidden())
+			_StartMeter();
 	}
 }
 
@@ -1141,6 +1143,11 @@ SoundView::_RebuildPrograms()
 		child->RemoveSelf();
 		delete child;
 	}
+	// The glue at the end is a layout item, not a view: it goes too, or
+	// every rebuild leaves one more above the new rows.
+	BGroupLayout* rows = fProgramRows->GroupLayout();
+	while (BLayoutItem* item = rows->RemoveItem((int32)0))
+		delete item;
 	fProgramSliders.MakeEmpty();
 	fProgramMutes.MakeEmpty();
 
@@ -1714,6 +1721,8 @@ SoundView::MessageReceived(BMessage* message)
 			// The lock opened or closed, or the page was shown again.
 			_RefreshSurround();
 			_SyncEnabled();
+			if (fTabs->Value() == kTabInput && !fRestarting && !IsHidden())
+				_StartMeter();
 			break;
 
 		case kMsgOutputDevice:
@@ -1855,6 +1864,10 @@ SoundView::MessageReceived(BMessage* message)
 			thread_id thread = spawn_thread(&_RestartThread,
 				"restart media services", B_NORMAL_PRIORITY, messenger);
 			if (thread < 0 || resume_thread(thread) != B_OK) {
+				// A thread that never ran is killed, so it cannot start
+				// later with the messenger deleted here.
+				if (thread >= 0)
+					kill_thread(thread);
 				delete messenger;
 				break;
 			}
@@ -1907,6 +1920,13 @@ SoundView::MessageReceived(BMessage* message)
 
 		case kMsgMeterTick:
 		{
+			// Another page was chosen: Settings hides this one without
+			// detaching it. Plain IsHidden(): is the page on screen. The
+			// meter starts again on kMsgRefreshPage.
+			if (IsHidden()) {
+				_StopMeter();
+				break;
+			}
 			int32 left = atomic_get_and_set(&fPeaks[0], 0);
 			int32 right = atomic_get_and_set(&fPeaks[1], 0);
 			fMeter->SetMax(left / kPeakScale, 0);

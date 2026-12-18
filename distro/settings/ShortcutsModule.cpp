@@ -1191,7 +1191,8 @@ ShortcutsView::_UpdateBox()
 		fActionText->SetText(shortcut.command.String());
 	}
 	fChooseButton->SetEnabled(shortcut.program);
-	if (fChooseButton->IsHidden() == shortcut.program) {
+	// The button's own state: this also runs while the page is hidden.
+	if (fChooseButton->IsHidden(fChooseButton) == shortcut.program) {
 		if (shortcut.program)
 			fChooseButton->Show();
 		else

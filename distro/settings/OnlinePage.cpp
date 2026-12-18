@@ -644,11 +644,11 @@ OnlinePage::_ShowSelected()
 	bool have = !fSelected.IsEmpty() && BOnlineAccountRoster::Default()
 		->GetAccount(fSelected.String(), &account) == B_OK;
 	if (!have) {
-		if (!fDetails->IsHidden())
+		if (!fDetails->IsHidden(fDetails))
 			fDetails->Hide();
 		return;
 	}
-	if (fDetails->IsHidden())
+	if (fDetails->IsHidden(fDetails))
 		fDetails->Show();
 
 	bool usesMail = account.UsesService(B_ONLINE_SERVICE_MAIL);
@@ -705,7 +705,7 @@ OnlinePage::_ShowAdd(const char* againID)
 	fAddress->SetText("");
 	fPassword->SetText("");
 	fGuessed = false;
-	if (!fServerForm->IsHidden())
+	if (!fServerForm->IsHidden(fServerForm))
 		fServerForm->Hide();
 	if (!fAgainID.IsEmpty()) {
 		BOnlineAccount account;
@@ -739,22 +739,22 @@ OnlinePage::_UpdateAdd()
 
 	fAddTitle->SetText(again ? B_TRANSLATE("Sign in again")
 		: B_TRANSLATE("Add an account"));
-	if (again == !fChoices->IsHidden()) {
+	if (again == !fChoices->IsHidden(fChoices)) {
 		if (again)
 			fChoices->Hide();
 		else
 			fChoices->Show();
 	}
-	if (browser == !fPasswordForm->IsHidden()) {
+	if (browser == !fPasswordForm->IsHidden(fPasswordForm)) {
 		if (browser)
 			fPasswordForm->Hide();
 		else
 			fPasswordForm->Show();
 	}
-	if (browser && !fServerForm->IsHidden())
+	if (browser && !fServerForm->IsHidden(fServerForm))
 		fServerForm->Hide();
 	fAddress->SetEnabled(!again);
-	if (again == !fServerButton->IsHidden()) {
+	if (again == !fServerButton->IsHidden(fServerButton)) {
 		if (again)
 			fServerButton->Hide();
 		else
@@ -841,7 +841,7 @@ OnlinePage::_StartAdd()
 		return;
 	}
 
-	if (!fServerForm->IsHidden() && fInHost->Text()[0] != '\0'
+	if (!fServerForm->IsHidden(fServerForm) && fInHost->Text()[0] != '\0'
 		&& fOutHost->Text()[0] != '\0') {
 		// The servers typed by hand.
 		BMessage servers(kMsgServersFound);
@@ -917,7 +917,7 @@ OnlinePage::_ServersFound(BMessage* servers)
 		fLookupAddress.Truncate(0);
 		_SetBusy(NULL);
 		// Let the person type them.
-		if (fServerForm->IsHidden())
+		if (fServerForm->IsHidden(fServerForm))
 			fServerForm->Show();
 		_Error(B_TRANSLATE("The servers of this address were not found. "
 			"Type them under Server settings."), status);
@@ -944,7 +944,7 @@ OnlinePage::_ShowGuessedServers(const BMessage& servers)
 	mark_security(fOutSecurity, servers.GetInt32("smtp security",
 		kSecuritySSL));
 	fUsername->SetText(servers.GetString("username", ""));
-	if (fServerForm->IsHidden())
+	if (fServerForm->IsHidden(fServerForm))
 		fServerForm->Show();
 	fGuessed = true;
 	_UpdateAdd();
@@ -1348,7 +1348,7 @@ OnlinePage::MessageReceived(BMessage* message)
 			return;
 
 		case kMsgServerSettings:
-			if (fServerForm->IsHidden())
+			if (fServerForm->IsHidden(fServerForm))
 				fServerForm->Show();
 			else
 				fServerForm->Hide();

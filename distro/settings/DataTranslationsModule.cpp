@@ -625,6 +625,14 @@ DataTranslationsView::~DataTranslationsView()
 	}
 	delete fFilePanel;
 	_ClearConfigView();
+	// The list does not delete its items (and their icons): take them all
+	// out without a selection message, then delete them.
+	BList items;
+	for (int32 i = 0; i < fListView->CountItems(); i++)
+		items.AddItem(fListView->ItemAt(i));
+	fListView->MakeEmpty();
+	for (int32 i = 0; i < items.CountItems(); i++)
+		delete static_cast<BListItem*>(items.ItemAt(i));
 	if (fModule != NULL)
 		fModule->ClearView(this);
 }

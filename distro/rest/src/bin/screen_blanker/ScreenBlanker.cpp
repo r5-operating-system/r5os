@@ -392,13 +392,14 @@ ScreenBlanker::_Shutdown()
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-//! True when leaving the saver locks the screen: the person asked for it,
-//! this is not a Test from Settings, and the account can be locked (Login
-//! refuses the guest account, as Deskbar's Lock item knows).
+//! True when leaving the saver locks the screen: the person asked for it
+//! (in Settings, or with "screen_blanker -l"), this is not a Test from
+//! Settings, and the account can be locked (Login refuses the guest
+//! account, as Deskbar's Lock item knows).
 bool
 ScreenBlanker::_LockWanted() const
 {
-	return fSettings.LockEnable() && !fTestSaver
+	return (fImmediateLock || fSettings.LockEnable()) && !fTestSaver
 		&& !r5_admin_is_system_guest(getuid());
 }
 

@@ -686,8 +686,10 @@ ChannelEQView::_ReadState()
 {
 	media_node eq;
 	fOn = _FindChain(&eq);
+	// Also when the chain is gone (another program or a new output
+	// disconnected it): the sliders then stop talking to the old node.
+	_ReleaseLiveNode();
 	if (fOn) {
-		_ReleaseLiveNode();
 		fLiveNode = eq;
 		fHaveLiveNode = true;
 		// The running EQ shows what it does now.

@@ -434,6 +434,11 @@ MixerView::_Clear()
 		child->RemoveSelf();
 		delete child;
 	}
+	// The glue after the strips is a layout item, not a view: it goes too,
+	// or every rebuild leaves one more in front of the new strips.
+	BGroupLayout* strips = fStripHolder->GroupLayout();
+	while (BLayoutItem* item = strips->RemoveItem((int32)0))
+		delete item;
 	while (BView* child = fSetupHolder->ChildAt(0)) {
 		child->RemoveSelf();
 		delete child;

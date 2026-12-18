@@ -669,6 +669,14 @@ ScreenSaverView::ScreenSaverView(ScreenSaverModule* module,
 ScreenSaverView::~ScreenSaverView()
 {
 	_CloseSaver();
+	// The list does not delete its items: take them all out without a
+	// selection message, then delete them.
+	BList items;
+	for (int32 i = 0; i < fList->CountItems(); i++)
+		items.AddItem(fList->ItemAt(i));
+	fList->MakeEmpty();
+	for (int32 i = 0; i < items.CountItems(); i++)
+		delete static_cast<BListItem*>(items.ItemAt(i));
 	if (fModule != NULL)
 		fModule->ClearView(this);
 }
