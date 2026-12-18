@@ -10,10 +10,14 @@
 // for the File types page of Settings (issue #5677). The classes are
 // Haiku's; remove_attribute() and move_up_attribute() are the bodies of the
 // window's "Remove" and "Move up" for the extra attributes.
+// SPDX-SnippetEnd
 #ifndef FILE_TYPES_VIEWS_H
 #define FILE_TYPES_VIEWS_H
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <Mime.h>
 #include <Size.h>
 
@@ -61,8 +65,4 @@ class ExtensionListView : public DropTargetListView {
 };
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 #endif	// FILE_TYPES_VIEWS_H
-// SPDX-SnippetEnd

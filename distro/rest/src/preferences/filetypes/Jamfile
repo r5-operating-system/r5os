@@ -24,9 +24,17 @@ Application FileTypes :
 
 	PreferredAppMenu.cpp
 	StringView.cpp
-	: be tracker libr5ui.so [ TargetLibstdc++ ] [ TargetLibsupc++ ] localestub
+	: be tracker [ TargetLibstdc++ ] [ TargetLibsupc++ ] localestub
 	: FileTypes.rdef FileTypes.icons.rdef
 	;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5: FileTypes opens the File types page of Settings (r5_settings_open_page(),
+# issue #5677).
+LinkAgainst FileTypes : libr5ui.so ;
+# SPDX-SnippetEnd
 
 DoCatalogs FileTypes :
 	x-vnd.Haiku-FileTypes
