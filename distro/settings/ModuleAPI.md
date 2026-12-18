@@ -30,6 +30,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_deskbar` | Desktop and Deskbar | `DeskbarModule.cpp` |
 | `settings_discovery` | Discovery | `DiscoveryModule.cpp`, `NetworkPage.cpp` |
 | `settings_display` | Display | `DisplayModule.cpp`, `DisplayScreens.cpp` |
+| `settings_filetypes` | File types (links libtracker) | `FileTypesModule.cpp`, `FileTypesViews.cpp`, `FileTypeListView.cpp`, `FileTypesShared.cpp`, `AppTypesView.cpp` (with Haiku's `AttributeListView.cpp`, `AttributeWindow.cpp`, `DropTargetListView.cpp`, `ExtensionWindow.cpp`, `IconView.cpp`, `NewFileTypeWindow.cpp`, `PreferredAppMenu.cpp`, `ApplicationTypeWindow.cpp`, `MimeTypeListView.cpp`, `StringView.cpp`, `TypeListWindow.cpp` from FileTypes). Defaults works on the chosen type only: it removes the person's copy of that type, so the type as R5 ships it shows again; gray when the person's copy shows the same as the shipped type, when there is no copy, or when R5 does not ship the type |
 | `settings_fonts` | Fonts | `FontsModule.cpp` |
 | `settings_gamecontrollers` | Game controllers | `GameControllersModule.cpp`, `NetworkPage.cpp` |
 | `settings_information` | Information | `InformationModule.cpp` |

@@ -1,0 +1,800 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_filetypes\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#. Attribute column alignment in Tracker
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Left"
+msgstr "Links"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Float"
+msgstr "Gleitkomma"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Final"
+msgstr "Endversion"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "{0, plural, =0{No missing apps found.} one{Removed # missing app.} other{Removed # missing apps.}}"
+msgstr "{0, plural, =0{Keine fehlenden Apps gefunden.} one{# fehlende App entfernt.} other{# fehlende Apps entfernt.}}"
+
+#, fuzzy
+msgctxt "New File Type Window"
+msgid "This file type already exists"
+msgstr "Dieser Dateityp existiert bereits"
+
+#. Default column width in Tracker for this attribute.
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Width:"
+msgstr "Breite:"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Image"
+msgstr "Bild"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Delete \"%name%\"?\n\nYou can undo this with Revert until you close Settings."
+msgstr "\"%name%\" löschen?\n\nSie können das mit Zurücksetzen rückgängig machen, bis Sie die Einstellungen schließen."
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Recognition rule is not valid:\n\n"
+msgstr "Erkennungsregel ist ungültig:\n\n"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "More"
+msgstr "Mehr"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Could not change attributes"
+msgstr "Attribute konnten nicht verändert werden"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Remove"
+msgstr "Entfernen"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Add…"
+msgstr "Hinzu …"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Attribute name:"
+msgstr "Attributname:"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Long description:"
+msgstr "Ausführliche Beschreibung:"
+
+#, fuzzy
+msgctxt "Preferred App Menu"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Move down"
+msgstr "Nach unten"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Remove"
+msgstr "Entfernen"
+
+#, fuzzy
+msgctxt "Preferred App Menu"
+msgid "The application \"%s\" does not support this file type.\nAre you sure you want to set it anyway?"
+msgstr "Die Anwendung \\\"%s\\\" unterstützt diesen Dateityp nicht.\\nSoll er trotzdem gesetzt werden?"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Gamma"
+msgstr "Gamma"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Attribute"
+msgstr "Attribute"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Multiple launch"
+msgstr "Mehrfache Ausführung"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "file types mime extension open with preferred application icon recognition rule attributes filetypes"
+msgstr "file types mime extension open with preferred application icon recognition rule attributes filetypes Dateitypen Endung öffnen mit Programm Symbol Erkennungsregel"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Edit…"
+msgstr "Bearbeiten …"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Signature:"
+msgstr "Signatur:"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Exclusive launch"
+msgstr "Exklusive Ausführung"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Integer 64 bit"
+msgstr "Integer 64-bit"
+
+#, fuzzy
+msgctxt "New File Type Window"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#, fuzzy
+msgctxt "Type List Window"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Don't save"
+msgstr "Verwerfen"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Remove missing apps"
+msgstr "Fehlende Apps entfernen"
+
+#. Attribute column alignment in Tracker
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Center"
+msgstr "Zentriert"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Removing missing apps"
+msgstr "Fehlende Apps werden entfernt"
+
+#, fuzzy
+msgctxt "Extension Window"
+msgid "Done"
+msgstr "Fertig"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Development"
+msgstr "Entwicklung"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Save"
+msgstr "Speichern"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Abort"
+msgstr "Abbrechen"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "%1 application type"
+msgstr "%1 Anwendungstyp"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Icon"
+msgstr "Icon"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Other app…"
+msgstr "Andere App…"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Apps"
+msgstr "Apps"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Duration"
+msgstr "Dauer"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Version:"
+msgstr "Version:"
+
+#, fuzzy
+msgctxt "New File Type Window"
+msgid "Internal name:"
+msgstr "Interner Name:"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Integer 8 bit"
+msgstr "Integer 8-bit"
+
+#, fuzzy
+msgctxt "Extension Window"
+msgid "Extension:"
+msgstr "Erweiterungen:"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Time"
+msgstr "Zeit"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "None"
+msgstr "Keine"
+
+#, fuzzy
+msgctxt "FileTypes"
+msgid "File types"
+msgstr "Dateitypen"
+
+#, fuzzy
+msgctxt "New File Type Window"
+msgid "Add new group"
+msgstr "Neue Gruppe hinzufügen"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "File"
+msgstr "Datei"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Progress"
+msgstr "Fortschritt"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Done"
+msgstr "Fertig"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Text"
+msgstr "Text"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Version:"
+msgstr "Version:"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Description:"
+msgstr "Beschreibung:"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Move up"
+msgstr "Nach oben"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Name:"
+msgstr "Name:"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Rating"
+msgstr "Bewertung"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "duration"
+msgstr "Dauer"
+
+#, fuzzy
+msgctxt "Preferred App Menu"
+msgid "File could not be opened"
+msgstr "Datei konnte nicht geöffnet werden"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Font"
+msgstr "Schrift"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Args only"
+msgstr "Nur Argumente"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Message"
+msgstr "Nachricht"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#. Attribute column alignment in Tracker
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Right"
+msgstr "Rechts"
+
+#. Fixed text (#5677): translate the meaning, keep it short
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Choose which app opens each kind of file"
+msgstr "Wählen Sie, welche App welche Dateiart öffnet"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Save changes before closing?"
+msgstr "Änderungen vor dem Schließen speichern?"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Background app"
+msgstr "Hintergrundanwendung"
+
+#. If Tracker allows to edit this attribute.
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Editable"
+msgstr "Editierbar"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Couldn't delete this file type."
+msgstr "Dieser Dateityp konnte nicht gelöscht werden."
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Recognition rule:"
+msgstr "Erkennungsregel:"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Application type"
+msgstr "Anwendungstyp"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Visible"
+msgstr "Sichtbar"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "More: recognition rule, Tracker columns, new or delete a file type"
+msgstr "Mehr: Erkennungsregel, Tracker-Spalten, Dateityp anlegen oder löschen"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "New file type…"
+msgstr "Neuer Dateityp…"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "rating"
+msgstr "Bewertung"
+
+#, fuzzy
+msgctxt "New File Type Window"
+msgid "Could not install file type"
+msgstr "Dateityp konnte nicht eingerichtet werden"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Couldn't open this app's file types."
+msgstr "Die Dateitypen dieser App konnten nicht geöffnet werden."
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Golden master"
+msgstr "Golden Master"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Description:"
+msgstr "Beschreibung:"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Drop an icon here to change it"
+msgstr "Ziehen Sie ein Symbol hierher, um es zu ändern"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Checkbox"
+msgstr "Checkbox"
+
+#, fuzzy
+msgctxt "Preferred App Menu"
+msgid "FileTypes request"
+msgstr "Dateityp-Anfrage"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Video"
+msgstr "Video"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Search file types"
+msgstr "Dateitypen suchen"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Columns in Tracker:"
+msgstr "Spalten in Tracker:"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Single launch"
+msgstr "Einzelausführung"
+
+#, fuzzy
+msgctxt "FileTypes Window"
+msgid "no icon"
+msgstr "kein Icon"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Default"
+msgstr "Standard"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "3D model"
+msgstr "3D-Modell"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Multipart"
+msgstr "Mehrteilig"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "String"
+msgstr "Zeichenkette"
+
+#, fuzzy
+msgctxt "New File Type Window"
+msgid "Add type"
+msgstr "Typ hinzufügen"
+
+#, fuzzy
+msgctxt "Icon View"
+msgid "Remove icon"
+msgstr "Icon entfernen"
+
+#, fuzzy
+msgctxt "Extension Window"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Boolean"
+msgstr "Boolean"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Alignment:"
+msgstr "Ausrichtung:"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Signature:"
+msgstr "Signatur:"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Development"
+msgstr "Entwicklung"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Golden master"
+msgstr "Golden Master"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Delete the group \"%name%\" and all its file types?\n\nThis can't be undone, not even with Revert."
+msgstr "Die Gruppe \"%name%\" mit allen Dateitypen löschen?\n\nDas lässt sich nicht rückgängig machen, auch nicht mit Zurücksetzen."
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Couldn't change the app for this file type."
+msgstr "Die App für diesen Dateityp konnte nicht geändert werden."
+
+#, fuzzy
+msgctxt "FileTypes Window"
+msgid "(from the group)"
+msgstr "(von der Gruppe)"
+
+#, fuzzy
+msgctxt "Extension Window"
+msgid "Add"
+msgstr "Hinzufügen"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "checkbox"
+msgstr "Checkbox"
+
+#, fuzzy
+msgctxt "Extension Window"
+msgid "Could not change file extensions"
+msgstr "Dateiendung konnte nicht geändert werden"
+
+#, fuzzy
+msgctxt "Type List Window"
+msgid "Choose type"
+msgstr "Wähle Typ"
+
+#, fuzzy
+msgctxt "Icon View"
+msgid "Add icon…"
+msgstr "Icon hinzufügen …"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Save into resource file…"
+msgstr "In Ressource-Datei speichern …"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Special:"
+msgstr "Spezial:"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Type:"
+msgstr "Typ:"
+
+#, fuzzy
+msgctxt "Preferred App Menu"
+msgid "Could not retrieve application signature"
+msgstr "Die Signatur der Anwendung konnte nicht gefunden werden"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Beta"
+msgstr "Beta"
+
+#, fuzzy
+msgctxt "New File Type Window"
+msgid "Add group"
+msgstr "Neue Gruppe erstellen"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Gamma"
+msgstr "Gamma"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Supported types"
+msgstr "Unterstützte Typen"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Integer 32 bit"
+msgstr "Integer 32-bit"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Beta"
+msgstr "Beta"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Application flags"
+msgstr "Flags der Anwendung"
+
+#, fuzzy
+msgctxt "Preferred App Menu"
+msgid "Could not retrieve preferred application of this file"
+msgstr "Die bevorzugte Anwendung für diese Datei konnte nicht ermittelt werden"
+
+#, fuzzy
+msgctxt "FileTypes"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Open with:"
+msgstr "Öffnen mit:"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Delete"
+msgstr "Löschen"
+
+#, fuzzy
+msgctxt "New File Type Window"
+msgid "Group name:"
+msgstr "Gruppenname:"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "File types"
+msgstr "Dateitypen"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Extensions:"
+msgstr "Endungen:"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Not installed (%signature%)"
+msgstr "Nicht installiert (%signature%)"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Add"
+msgstr "Hinzufügen"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Final"
+msgstr "Endversion"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Version info"
+msgstr "Versionsinformation"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Short description:"
+msgstr "Kurzbeschreibung:"
+
+#, fuzzy
+msgctxt "Preferred App Menu"
+msgid "Set preferred application"
+msgstr "Bevorzugte Anwendung wählen"
+
+#, fuzzy
+msgctxt "New File Type Window"
+msgid "New file type"
+msgstr "Neuer Dateityp"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Choose the app that opens %type%"
+msgstr "Wählen Sie die App, die %type% öffnet"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Save request"
+msgstr "Anfrage speichern"
+
+#. Tracker offers different display modes for attributes.
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Display as:"
+msgstr "Anzeigen als:"
+
+#, fuzzy
+msgctxt "Type List Window"
+msgid "Done"
+msgstr "Fertig"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Show in Tracker"
+msgstr "In Tracker zeigen"
+
+#, fuzzy
+msgctxt "New File Type Window"
+msgid "Group:"
+msgstr "Gruppe:"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Alpha"
+msgstr "Alpha"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Close"
+msgstr "Schließen"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Delete file type"
+msgstr "Dateityp löschen"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Audio"
+msgstr "Audio"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Integer 16 bit"
+msgstr "Integer 16-bit"
+
+#, fuzzy
+msgctxt "Extension Window"
+msgid "Extension"
+msgstr "Endung"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Folder:"
+msgstr "Ordner:"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Language"
+msgstr "Sprache"
+
+#, fuzzy
+msgctxt "Icon View"
+msgid "Edit icon…"
+msgstr "Icon bearbeiten …"
+
+#, fuzzy
+msgctxt "Attribute Window"
+msgid "Internal name:"
+msgstr "Interner Name:"
+
+#, fuzzy
+msgctxt "Application Types Window"
+msgid "Open"
+msgstr "Öffnen"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Add…"
+msgstr "Hinzufügen…"
+
+#, fuzzy
+msgctxt "Attribute ListView"
+msgid "Double"
+msgstr "Double"
+
+#, fuzzy
+msgctxt "Application Type Window"
+msgid "Alpha"
+msgstr "Alpha"
+
+#, fuzzy
+msgctxt "Settings: File types"
+msgid "Application"
+msgstr "Anwendung"
+
+#, fuzzy
+msgctxt "FileTypes Window"
+msgid "(from the app)"
+msgstr "(von der App)"

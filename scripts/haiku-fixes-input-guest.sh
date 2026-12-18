@@ -201,6 +201,7 @@ glide() {
 SE=application/x-vnd.Haiku-StyledEdit
 MP=application/x-vnd.Haiku-MediaPlayer
 FT=application/x-vnd.Haiku-FileTypes
+ST=application/x-vnd.R5OS-Settings
 CM=application/x-vnd.Haiku-CharacterMap
 # Input is a launcher since #5674: the focus mode is on the Mouse page.
 IN=application/x-vnd.R5OS-Settings
@@ -224,23 +225,26 @@ setmime -set text/x-r5test -short "R5 test" -sniffRule '0.5 ("R5TEST")' \
 	>> "$out/notes.txt" 2>&1
 mt=$h/config/settings/beos_mime/text/x-r5test
 note "5377 rule before: $(catattr META:sniffer_rule $mt 2>&1 | oneline)"
-quit_app $FT
+# FileTypes is a launcher since #5677: "-type" opens the File types page of
+# Settings on that type; the rule field keeps its name "rule" (under More),
+# and the page view "filetypes" takes FileTypes' message 'rule' (Enter).
+quit_app $ST
 $PREFS/FileTypes -type text/x-r5test > /dev/null 2>&1 &
 sleep 8
-w=$(window $FT FileTypes) || w=0
-r=$(hh -o $FT get Value of View rule of Window $w 2> /dev/null)
+w=$(win_of $ST rule) || w=0
+r=$(hh -o $ST get Value of View rule of Window $w 2> /dev/null)
 note "5377 rule field: '$r'"
 case "$r" in *R5TEST*)
-	len=$(hh -o $FT count Text of View _input_ of View rule of Window $w)
-	hh $FT set Text "[0" to "$len]" of View _input_ of View rule of Window $w \
+	len=$(hh -o $ST count Text of View _input_ of View rule of Window $w)
+	hh $ST set Text "[0" to "$len]" of View _input_ of View rule of Window $w \
 		> /dev/null 2>&1
-	note "5377 rule field now: '$(hh -o $FT get Value of View rule of Window $w)'"
-	hh $FT 'rule' Window $w > /dev/null 2>&1
+	note "5377 rule field now: '$(hh -o $ST get Value of View rule of Window $w)'"
+	hh $ST 'rule' View filetypes of Window $w > /dev/null 2>&1
 	sleep 3
-	if wait_window $FT "FileTypes request" 3 > /dev/null; then
+	if wait_window $ST "FileTypes request" 3 > /dev/null; then
 		shot 5377-empty-rule-alert
 		fail 5377 "an empty rule gives the 'not valid' alert"
-		answer $FT "$(window $FT "FileTypes request")" 0
+		answer $ST "$(window $ST "FileTypes request")" 0
 	else
 		pass 5377 "an empty rule gives no alert"
 	fi
@@ -248,18 +252,18 @@ case "$r" in *R5TEST*)
 	note "5377 rule after: $a"
 	case "$a" in *R5TEST*) fail 5377 "the rule is still stored: $a";;
 		*) pass 5377 "the rule is removed from the type";; esac
-	hh $FT set Value of View rule of Window $w to '0.5 ("abc' > /dev/null 2>&1
-	hh $FT 'rule' Window $w > /dev/null 2>&1
-	if wait_window $FT "FileTypes request" 6 > /dev/null; then
+	hh $ST set Value of View rule of Window $w to '0.5 ("abc' > /dev/null 2>&1
+	hh $ST 'rule' View filetypes of Window $w > /dev/null 2>&1
+	if wait_window $ST "FileTypes request" 6 > /dev/null; then
 		shot 5377-invalid-rule-alert
 		pass 5377 "an invalid rule still gives the alert"
-		answer $FT "$(window $FT "FileTypes request")" 0
+		answer $ST "$(window $ST "FileTypes request")" 0
 	else
 		fail 5377 "no alert for the invalid rule 0.5 (\"abc"
 	fi;;
-*)	fail 5377 "FileTypes -type did not show text/x-r5test with its rule";;
+*)	fail 5377 "FileTypes -type did not show text/x-r5test on the page";;
 esac
-quit_app $FT
+quit_app $ST
 
 # ---- #5380 FileTypes app window: Save follows typing (R5 #437) -------------
 # with its attributes: a plain cp drops BEOS:TYPE, and FileTypes then shows

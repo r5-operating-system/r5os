@@ -625,6 +625,7 @@ AddFilesToPackage add-ons Settings :
 	settings_deskbar
 	settings_discovery
 	settings_display
+	settings_filetypes
 	settings_information
 	settings_keyboard
 	settings_language
@@ -738,6 +739,7 @@ R5_SETTINGS_LAUNCHERS =
 	Bluetooth
 	DataTranslations
 	Deskbar
+	FileTypes
 	Input
 	Keymap
 	Locale
@@ -747,6 +749,7 @@ R5_SETTINGS_LAUNCHERS =
 	ScreenSaver
 	Shortcuts
 	Time
+	Tracker
 	VirtualMemory
 	WiFi
 	;
