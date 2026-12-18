@@ -68,6 +68,11 @@ All rights reserved.
 #include "BarView.h"
 #include "DeskbarUtils.h"
 #include "DeskbarMenu.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "DeskbarMenuPanel.h"
+// SPDX-SnippetEnd
 #include "ExpandoMenuBar.h"
 #include "StatusView.h"
 // SPDX-SnippetBegin
@@ -399,6 +404,16 @@ TBarWindow::ShowDeskbarMenu()
 	if (menuBar == NULL)
 		return;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The R5 styles: the menu key opens and closes the Deskbar menu panel
+	// (docs/design/DESKBAR-MENU.md)
+	if (R5Deskbar::UseMenuPanel()) {
+		R5Deskbar::ToggleMenuPanel(fBarView);
+		return;
+	}
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT

@@ -193,6 +193,7 @@ Haiku's icon set has no power symbol, no circular arrow, no clock face for a sma
 | `R5_GLYPH_PENCIL` | 55 | A pencil on the slant, point at the lower left (notes in Sudoku, 15 Dec 2026) |
 | `R5_GLYPH_LIGHT_BULB` | 56 | A light bulb with its screw base (a hint in Sudoku and Patience, 15 Dec 2026) |
 | `R5_GLYPH_CARD` | 57 | An upright playing card with a diamond pip (the moves in Patience, 16 Dec 2026) |
+| `R5_GLYPH_PEOPLE` | 58 | Two people, one in front of the other (Switch user in the Deskbar menu, 18 Dec 2026) |
 
 The numbers are part of the contract, the same as `r5_icon`. A new glyph is added at the end of `enum r5_glyph`, with a row in this table.
 
