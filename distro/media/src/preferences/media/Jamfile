@@ -2,20 +2,35 @@ SubDir HAIKU_TOP src preferences media ;
 
 # Haiku's Jamfile (MIT). R5 (issue #5680): Media is the app for audio work, a
 # window with a list of pages like Settings (BAppearanceKit::BSettingsWindow
-# in libr5ui.so, with its administrator lock): Audio Devices, Mixer, Channel
-# EQ, MIDI and Diagnostics. libr5icons.so draws the lock; libr5media.so has
-# the audio devices, virtual surround and the restart of the media services
-# (the calls the Sound page of Settings uses too). PeakView is MediaPlayer's
+# in libr5ui.so, with its administrator lock): Audio Devices, Routing,
+# Mixer, Channel EQ, MIDI and Diagnostics. libr5icons.so draws the lock;
+# libr5media.so has the audio devices, virtual surround and the restart of
+# the media services (the calls the Sound page of Settings uses too). PeakView is MediaPlayer's
 # meter, kept here for the Sound page and the mixer's channel strips.
 # ParameterWebView lays a card's controls, made by the media theme (R5's
 # DefaultMediaTheme.h), out in rows under a segmented control. The device
 # table is Haiku's BColumnListView (libcolumnlistview.a, as the Sound page).
 # The shared library has the PromptWindow of "Save Preset…".
+# Routing is Cortex's routing view (src/apps/cortex, BSD-3-Clause, Eric
+# Moon): its static libraries, with the node manager of Cortex's route app
+# (cortex_route_app.a, made by the R5 copy of cortex/RouteApp/Jamfile).
+# Cortex's classes are built without a namespace (its SubDirCcFlags reaches
+# no C++ file), so Media includes their headers without one too. Cortex's
+# XML code needs expat, as Cortex does.
 # MediaPageIcons.rdef holds the page icons: Haiku artwork as HVIF, drawn
 # with r5_vector_icon_bitmap() (libr5icons.so). Haiku's Media.cpp, MediaIcons.cpp,
 # MediaListItem.cpp, MediaViews.cpp and MediaWindow.cpp are not built.
 
 UsePrivateHeaders interface media midi shared ;
+
+SubDirHdrs [ FDirName $(HAIKU_TOP) src apps cortex ] ;
+local cortexDir ;
+for cortexDir in DiagramView DormantNodeView InfoView MediaRoutingView
+		NodeManager ParameterView Persistence RouteApp TipManager
+		TransportView ValControl support {
+	SubDirHdrs [ FDirName $(HAIKU_TOP) src apps cortex $(cortexDir) ] ;
+}
+SubDirHdrs [ FDirName $(HAIKU_TOP) src apps cortex Persistence Wrappers ] ;
 
 Application Media :
 	MediaApp.cpp
@@ -28,9 +43,24 @@ Application Media :
 	MidiSettingsView.cpp
 	ParameterWebView.cpp
 	PeakView.cpp
-	: media midi be libr5ui.so libr5icons.so libr5media.so shared
-	  libcolumnlistview.a
-	  localestub [ TargetLibsupc++ ]
+	RoutingStore.cpp
+	RoutingView.cpp
+	: cortex_media_routing_view.a
+	  cortex_dormant_node_view.a
+	  cortex_route_app.a
+	  cortex_info_view.a
+	  cortex_parameter_view.a
+	  cortex_node_manager.a
+	  cortex_persistence_wrappers.a
+	  cortex_persistence.a
+	  cortex_tip_manager.a
+	  cortex_val_control.a
+	  cortex_diagram_view.a
+	  cortex_support.a
+	  media midi be libr5ui.so libr5icons.so libr5media.so shared
+	  libcolumnlistview.a tracker translation
+	  [ BuildFeatureAttribute expat : library ]
+	  localestub [ TargetLibstdc++ ]
 	: media.rdef MediaPageIcons.rdef
 	;
 
@@ -43,4 +73,5 @@ DoCatalogs Media
 	  DiagnosticsView.cpp
 	  MidiSettingsView.cpp
 	  PeakView.cpp
+	  RoutingView.cpp
 ;

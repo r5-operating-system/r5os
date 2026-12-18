@@ -1,0 +1,53 @@
+SubDir HAIKU_TOP src apps cortex RouteApp ;
+
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) DiagramView ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) DormantNodeView ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) InfoView ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) NodeManager ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) MediaRoutingView ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) Persistence ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) Persistence Wrappers ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) ParameterView ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) TipManager ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) TransportView ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) ValControl ] ;
+SubDirHdrs [ FDirName $(SUBDIR) $(DOTDOT) support ] ;
+
+SubDirCcFlags -DCORTEX_NAMESPACE=cortex ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5 (issue #5680, owner, 18 Dec 2026): Cortex's routing is the Routing page
+# of Media now. The node manager of the route app and the node and
+# connection IO that it needs are a static library, linked by Media
+# (src/preferences/media). Cortex itself is a launcher without a window
+# (CortexLauncher.cpp): it opens Media on the Routing page, keeps its name,
+# signature and icon (Resource.rdef), and quits. RouteApp.cpp,
+# RouteWindow.cpp and StatusView.cpp, with Cortex's Transport window and
+# its node-set files, are not built any more.
+StaticLibrary cortex_route_app.a :
+	ConnectionIO.cpp
+	DormantNodeIO.cpp
+	LiveNodeIO.cpp
+	NodeSetIOContext.cpp
+	RouteAppNodeManager.cpp
+	RouteAppNodeSetType.cpp
+	route_app_io.cpp
+	;
+
+Application Cortex :
+	CortexLauncher.cpp
+	:
+	be localestub [ TargetLibsupc++ ]
+	: ../Resource.rdef
+;
+
+DoCatalogs Cortex :
+	x-vnd.Cortex.Route
+	:
+	CortexLauncher.cpp
+	RouteAppNodeManager.cpp
+	;
+# SPDX-SnippetEnd

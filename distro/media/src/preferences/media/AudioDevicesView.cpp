@@ -242,7 +242,9 @@ public:
 			// BColumnListView keeps the bar's place; the title and the rows
 			// take it, up to the frame line at the right, which stays as
 			// wide as the one at the left.
-			if (!bar->IsHidden())
+			// IsHidden(bar): the bar's own state, also while the page is
+			// hidden.
+			if (!bar->IsHidden(bar))
 				bar->Hide();
 			float border = outline->Frame().left - Bounds().left;
 			float right = Bounds().right - border;
@@ -252,7 +254,7 @@ public:
 				title->ResizeBy(right - title->Frame().right, 0);
 			// The frame is drawn round the whole view now the bar is gone.
 			Invalidate();
-		} else if (bar->IsHidden()) {
+		} else if (bar->IsHidden(bar)) {
 			bar->Show();
 			Invalidate();
 		}
