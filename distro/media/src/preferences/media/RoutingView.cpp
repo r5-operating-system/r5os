@@ -309,7 +309,10 @@ RoutingView::_Build()
 	fScrollView = new BScrollView("routingScroll", fRoutingView, 0, true,
 		true, B_FANCY_BORDER);
 
-	if (!fStatusGroup->IsHidden())
+	// IsHidden(fStatusGroup): the group's own state. Plain IsHidden() is
+	// also true while the page itself is hidden (another page is shown, or
+	// the window is not on screen yet), and the group would stay.
+	if (!fStatusGroup->IsHidden(fStatusGroup))
 		fStatusGroup->Hide();
 	fHolder->GroupLayout()->AddView(0, fScrollView, 1.0f);
 
@@ -350,7 +353,7 @@ RoutingView::_TearDown()
 	}
 	_ReleaseManager();
 
-	if (fStatusGroup->IsHidden())
+	if (fStatusGroup->IsHidden(fStatusGroup))
 		fStatusGroup->Show();
 	fShowAllBox->SetEnabled(false);
 	fAddOnsButton->SetEnabled(false);
