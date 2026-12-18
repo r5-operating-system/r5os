@@ -83,7 +83,7 @@ RoutingView::RoutingView()
 	fShown(false)
 {
 	fStore.Load();
-	fOpenStore = fStore;
+	fOpenStore.SetTo(fStore);
 
 	fHolder = new BGroupView("routingHolder", B_VERTICAL, 0);
 	fStatus = new BStringView("status",

@@ -400,20 +400,11 @@ RoutingStore::RoutingStore()
 }
 
 
-RoutingStore::RoutingStore(const RoutingStore& other)
-	:
-	fShowAll(false)
+void
+RoutingStore::SetTo(const RoutingStore& other)
 {
-	_Copy(other);
-}
-
-
-RoutingStore&
-RoutingStore::operator=(const RoutingStore& other)
-{
-	if (this != &other)
+	if (&other != this)
 		_Copy(other);
-	return *this;
 }
 
 

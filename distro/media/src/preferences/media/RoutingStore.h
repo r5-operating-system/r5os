@@ -80,8 +80,9 @@ struct RoutingPatch {
 class RoutingStore {
 public:
 								RoutingStore();
-								RoutingStore(const RoutingStore& other);
-			RoutingStore&		operator=(const RoutingStore& other);
+
+			// a copy of other, as when the page was opened
+			void				SetTo(const RoutingStore& other);
 
 			status_t			Load();
 			status_t			Save() const;
@@ -125,6 +126,9 @@ public:
 									{ fViewState = state; }
 
 private:
+								RoutingStore(const RoutingStore& other);
+			RoutingStore&		operator=(const RoutingStore& other);
+
 			void				_Copy(const RoutingStore& other);
 
 			BObjectList<RoutingNode, true> fAdded;
