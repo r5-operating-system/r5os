@@ -351,6 +351,8 @@ The owner's short list (19 Dec 2026): the grey variants and R5 blue, in one row 
 ![10 and 8 teeth](icon-perspective/settings-gears-teeth.png)
 ![16 px (top, x6) and 24 px (bottom, x4)](icon-perspective/settings-gears-teeth-zoom.png)
 
+**Decided (owner, 19 Dec 2026): 8 teeth.** The gear is the base shape of variant a with 8 square teeth (round 3's c: root radius 18.5, outer 25, tooth top 0.45), upright on the floor axes, thickness 9 of 64, outline and floor shadow as the rule says. Colour still open: a1, h or j.
+
 ## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.
