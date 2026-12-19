@@ -332,6 +332,11 @@ All fifteen variants (a to l, a1 to a3), each directly next to DiskProbe at 64, 
 ![Every variant next to DiskProbe](icon-perspective/settings-gears-pairs.png)
 ![The same on a dark background](icon-perspective/settings-gears-pairs-dark.png)
 
+The owner's short list (19 Dec 2026): the grey variants and R5 blue, in one row with DiskProbe at 128, 64, 32 and 16 px (`gear_variants.lineup()`):
+
+![Grey variants and R5 blue next to DiskProbe](icon-perspective/settings-gears-lineup.png)
+![The same on a dark background](icon-perspective/settings-gears-lineup-dark.png)
+
 ## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.

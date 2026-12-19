@@ -256,3 +256,26 @@ def pairs():
 
 if __name__ == "__main__" and "pairs" in __import__("sys").argv:
 	pairs()
+
+
+def lineup():
+	"""The grey variants and R5 blue in one row with DiskProbe, at 128, 64,
+	32 and 16 px (owner, 19 Dec 2026)."""
+	ref = mi.parse(mi.load("haiku/src/apps/diskprobe/DiskProbe.rdef", None))
+	chosen = dict(VARIANTS + ROUND3B)
+	items = [("DiskProbe", lambda size: mi.render(ref, size))] + [(k, chosen[k]) for k in (
+		"a Base (10 teeth)", "a1 DiskProbe greys", "a2 + lighter sides", "a3 + lens-blue hub",
+		"h Dark steel", "j R5 blue")]
+	cw = 150
+	for name, background, text in (("settings-gears-lineup.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("settings-gears-lineup-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (len(items) * cw + 20, 128 + 64 + 32 + 16 + 4 * 12 + 30), background)
+		draw = ImageDraw.Draw(sheet)
+		y = 10
+		for size in (128, 64, 32, 16):
+			for i, (label, f) in enumerate(items):
+				sheet.alpha_composite(f(size), (10 + i * cw + (cw - size) // 2, y))
+			y += size + 12
+		for i, (label, f) in enumerate(items):
+			draw.text((10 + i * cw + 10, y), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)
