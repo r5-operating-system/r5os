@@ -344,6 +344,8 @@ The owner's short list (19 Dec 2026): the grey variants and R5 blue, in one row 
 ![Among Haiku programs](icon-perspective/settings-gears-context.png)
 ![Among Haiku programs, dark](icon-perspective/settings-gears-context-dark.png)
 
+**Decided so far (owner, 19 Dec 2026):** the shape is the base gear of round 3 (variant a: 10 square teeth, a hub with a bore, upright on the floor axes, thickness 9 of 64); the other shapes of round 4 are not needed. Three colours stay in the running: **a1** (DiskProbe's greys), **h** (dark steel) and **j** (R5 blue). Which one becomes the icon is still open.
+
 ## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.
