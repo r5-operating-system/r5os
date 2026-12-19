@@ -1,6 +1,15 @@
 # Icon perspective: one view for every icon
 
-Research and design, 19 Dec 2026 (issue [#5699](https://github.com/r5-operating-system/r5os/issues/5699)). No icon is changed in this round, and nothing here is a rule yet: section 5 is a draft for `docs/ICONS.md`, and the owner decides the conflicts in section 4.
+Research and design, 19 Dec 2026 (issue [#5699](https://github.com/r5-operating-system/r5os/issues/5699)). No icon is changed in this round. Section 5 is a draft for `docs/ICONS.md`; the owner's choices of 19 Dec 2026 are below.
+
+## Owner's choices (19 Dec 2026)
+
+1. **Shadow:** Haiku's: cast on the floor, straight to the right, black at about 40 %. Not the 9 Nov drop shadow (2.6, 2.2) and not Writan's lower left (C1, C3).
+2. **Size:** Haiku's: 56 to 64 of 64 wide, floor at 60 to 64. Not the 9 Nov size 50 and baseline 57 (C3).
+3. **Check:** `icon-view` warns only for the first round, with an exception list; after that the outline and the shadow direction can fail a pull request (section 6).
+4. **Icon designer:** both Icon-O-Matic extended (on R5) **and** a Windows app, because icons must also be made on Windows. The Windows app is a Python program (Tk) on the same core as the check: one HVIF reader and writer, one renderer, one table of rule numbers (section 7).
+
+Still the owner's: what happens to the Writan, Sendan, pebble and Settings icons (C1, C2); this round changes none of them.
 
 Files next to this page, in `docs/design/icon-perspective/`:
 
@@ -147,7 +156,7 @@ A run of 2 is a 1:2 edge, a run of 1 a 45° edge: BeOS's pixel edges use the sam
 > 7. **Gloss.** Only on curved glass or metal.
 > 8. **Exceptions.** Only by the owner, with a line here (now: the pebble and the Settings icon, AGENTS.md).
 
-The numbers in 3 and 6 are what Haiku's icons measure (section 3), not the 9 Nov trial (C3); the owner chooses.
+The numbers in 3 and 6 are what Haiku's icons measure (section 3), not the 9 Nov trial (C3): the owner's choice of 19 Dec 2026.
 
 ## 6. Checking a pull request
 
@@ -202,7 +211,21 @@ The tool is for drawing an icon in this view: a grid on the floor axes, snapping
 | Fits "look before you build" | Yes: the nearest Haiku program | No: duplicates Icon-O-Matic | Fits repeatable artwork (the pebble, document labels), not drawing |
 | Work | Grid, snap, two primitives, a light menu, a check panel | Everything | Primitives and a format |
 
-**Recommended: A, Icon-O-Matic extended.** It already has the canvas, paths, styles with gradients, transformers (including perspective), LOD, the 16/32/64 snap grid and the exporters. What is missing is small and fits its existing menus. B would be a second Icon-O-Matic. C stays the way for generated artwork (the pebble, document labels, folder badges) and can call the same check.
+**Owner's choice (19 Dec 2026): A and a Windows app.** Recommended was A alone; It already has the canvas, paths, styles with gradients, transformers (including perspective), LOD, the 16/32/64 snap grid and the exporters. What is missing is small and fits its existing menus. B would be a second Icon-O-Matic. C stays the way for generated artwork (the pebble, document labels, folder badges) and can call the same check.
+
+### The Windows app
+
+Icon-O-Matic runs only on R5 and Haiku. For Windows, a Python program with a Tk window (owner, 19 Dec 2026), built on the same core as the `icon-view` check:
+
+| Piece | Existing code | Missing |
+|---|---|---|
+| HVIF reader | `measure_icons.py` `parse()`; the writers in `scripts/generate-user-folder-icons.py`, `generate-writan-icons.py` | One shared module (reader and writer) instead of a copy per script |
+| Renderer | `measure_icons.py` `render()` (Pillow) | Strokes and contours as Haiku draws them; non-zero fill |
+| Rule check | `measure_icons.py` measures | The thresholds of `docs/ICONS.md` in one table, used by the check, this app and (as numbers copied in C++) the Icon-O-Matic panel |
+| Canvas, floor-axes grid, snap, box, cylinder, light presets, outline, shadow | – | The Tk window, the same items as the Icon-O-Matic menus |
+| Open and save | – | `.hvif`, rdef `VICN` resource, PNG at 16/32/64; opens what Icon-O-Matic exports |
+
+It runs with Windows Python and Pillow, like `scripts/write-stick.py`, and in WSL. It does not replace Icon-O-Matic: an icon drawn in one opens in the other, as HVIF.
 
 ### Inventory (A)
 
@@ -228,11 +251,13 @@ The mockup is `icon-perspective/icon-designer-mockup.html`: Icon-O-Matic's windo
 ### Steps if the owner says go
 
 1. The rule in `docs/ICONS.md` (section 5, with the owner's choices).
-2. The `icon-view` check in `check-pr-policy.py`, warn-only at first, with the exception list.
-3. Icon-O-Matic: Floor axes grid and snap, Shift on the axes.
-4. Icon-O-Matic: Add box, Add cylinder, Light presets, Add outline, Add shadow.
-5. Icon-O-Matic: Check panel.
-6. Later, by the owner's choice: the R5 icons of section 3 that do not pass (#5699).
+2. The `icon-view` check in `check-pr-policy.py`, warn-only for the first round, with the exception list.
+3. The shared Python core (HVIF reader and writer, renderer, rule table), used by the check.
+4. Icon-O-Matic: Floor axes grid and snap, Shift on the axes.
+5. Icon-O-Matic: Add box, Add cylinder, Light presets, Add outline, Add shadow.
+6. Icon-O-Matic: Check panel.
+7. The Windows app on the shared core.
+8. Later, by the owner's choice: the R5 icons of section 3 that do not pass (#5699).
 
 ## 8. Found on the way
 
