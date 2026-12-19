@@ -79,6 +79,13 @@ struct desk_settings {
 	bool rounded;
 	bool floating;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The Deskbar menu (docs/design/DESKBAR-MENU.md): the desktop applets
+	// in All apps
+	bool allAppsApplets;
+// SPDX-SnippetEnd
 };
 
 // SPDX-SnippetBegin
