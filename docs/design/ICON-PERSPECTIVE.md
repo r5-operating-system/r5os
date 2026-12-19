@@ -364,6 +364,10 @@ The gear in a screenshot of the Settings window with the Deskbar menu open (`gea
 ![A: application icon only](icon-perspective/settings-gear-window-a.png)
 ![B: Home too](icon-perspective/settings-gear-window-b.png)
 
+**Outline too heavy in rounds 3 and 4 (owner noticed, 19 Dec 2026).** Measured as the first dark run from the outside, per row (`gear_variants.py`, `OUTLINE`): the 29 Haiku icons average 3.3 px at 64, 1.7 px at 32 and 1.3 px at 16; the gear with a 2.0-unit band had 3.9 and 2.0. Two causes: the band was set to 2 units, and the sketch rounded the band to whole sketch pixels, so 1.5 and 2.0 came out the same at 32. The band is now worked out on a four times finer grid, and the gear uses 1.5 units: 2.9, 1.7 and 1.1 px. The Deskbar menu and Settings window pictures above are made again with it; the round 3 and 4 sheets keep the old outline. The rule in §5 ("1 px at 32") stays; this is a fix to the sketch, not to the rule. In the HVIF the outline is a contour or stroke that Haiku's renderer draws, so it gets checked again there.
+
+![Old (2.0) and new (1.5) outline between Haiku icons](icon-perspective/settings-gear-outline.png)
+
 ## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.

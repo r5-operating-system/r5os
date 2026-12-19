@@ -90,12 +90,16 @@ class Sketch:
 
 	def outline(self, units=2.0):
 		"""A black band of `units` (64 grid) around the silhouette, half of it
-		outside, as a Haiku contour does."""
-		grow = max(1, int(units * self.k / 2))
-		size = grow * 2 + 1
-		outer = self.silhouette.filter(__import__("PIL.ImageFilter").ImageFilter.MaxFilter(size | 1))
-		inner = self.silhouette.filter(__import__("PIL.ImageFilter").ImageFilter.MinFilter(size | 1))
-		band = ImageChops.subtract(outer, inner)
+		outside, as a Haiku contour does. Worked out on a grid four times finer
+		than the sketch, so the width is not rounded to whole sketch pixels."""
+		from PIL import ImageFilter
+		fine = 4
+		big = self.silhouette.resize((self.w * fine, self.w * fine), Image.BILINEAR)
+		big = big.point(lambda a: 255 if a >= 128 else 0)
+		grow = max(1, round(units * self.k * fine / 2))
+		band = ImageChops.subtract(big.filter(ImageFilter.MaxFilter(grow * 2 + 1)),
+			big.filter(ImageFilter.MinFilter(grow * 2 + 1)))
+		band = band.resize((self.w, self.w), Image.BOX)
 		layer = Image.new("RGBA", (self.w, self.w), (0, 0, 0, 255))
 		layer.putalpha(band)
 		self.img = Image.alpha_composite(self.img, layer)

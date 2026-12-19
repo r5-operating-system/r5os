@@ -22,6 +22,10 @@ from gear_sketches import (GREY, GREY_WALL, LEFT_AXIS, RIGHT_AXIS, Plane, circle
 from settings_sketches import Sketch
 
 OUT = pathlib.Path(__file__).resolve().parent
+# Outline width in 64-grid units. 1.5 matches the Haiku sample's dark edge
+# (mean run 3.3 px at 64, 1.7 at 32; the gear: 2.9 and 1.7). Rounds 3 and 4
+# used 2.0, which came out at 3.9 and 2.0: visibly heavier (owner, 19 Dec).
+OUTLINE = 1.5
 
 STEEL = ((176, 184, 196, 255), (88, 96, 110, 255))
 STEEL_WALL = ((40, 44, 52), (120, 128, 140))
@@ -115,7 +119,7 @@ def variant(**kw):
 		s = Sketch(size)
 		plane = kw.pop("plane", None) or Plane((27, 33), "upright")
 		gear(s, plane, **kw)
-		s.outline()
+		s.outline(OUTLINE)
 		return s.done(wrench=False)
 	return draw
 
@@ -413,3 +417,33 @@ def settings_window(screenshot):
 	box = (350, 0, 1920, 790)
 	for name, img in (("settings-gear-window-a.png", a), ("settings-gear-window-b.png", b)):
 		img.crop(box).convert("RGB").save(OUT / name)
+
+
+def outline_compare():
+	"""The chosen gear with the old (2.0) and the new (1.5) outline between
+	Haiku icons at 64, 32 and 16 px."""
+	names = ["Terminal", "DiskProbe", "Mail"]
+	refs = [(l, mi.parse(mi.load(p, i))) for l, p, i in mi.HAIKU_SAMPLE if l in names]
+	global OUTLINE
+	items = []
+	for width in (2.0, 1.5):
+		OUTLINE = width
+		cache = {size: v(face=BLUE, wall=BLUE_WALL, teeth=8, r_root=18.5, top=0.45)(size)
+			for size in (64, 32, 16)}
+		items.append((f"outline {width}", cache))
+	OUTLINE = 1.5
+	row = [(l, {size: mi.render(icon, size) for size in (64, 32, 16)}) for l, icon in refs]
+	row = row[:2] + [items[0]] + [items[1]] + row[2:]
+	cw = 110
+	sheet = Image.new("RGBA", (len(row) * cw + 20, 64 + 32 + 16 + 3 * 12 + 34), (255, 255, 255, 255))
+	draw = ImageDraw.Draw(sheet)
+	y = 10
+	for size in (64, 32, 16):
+		for i, (label, imgs) in enumerate(row):
+			sheet.alpha_composite(imgs[size], (10 + i * cw + (cw - size) // 2, y))
+		y += size + 12
+	for i, (label, imgs) in enumerate(row):
+		draw.text((10 + i * cw + 10, y), label, fill=(40, 40, 40, 255))
+	sheet.convert("RGB").save(OUT / "settings-gear-outline.png")
+	zoom = sheet.crop((0, 86, sheet.width, 130)).resize((sheet.width * 3, 132), Image.NEAREST)
+	zoom.convert("RGB").save(OUT / "settings-gear-outline-32.png")
