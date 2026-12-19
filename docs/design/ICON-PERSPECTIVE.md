@@ -1,0 +1,240 @@
+# Icon perspective: one view for every icon
+
+Research and design, 19 Dec 2026 (issue [#5699](https://github.com/r5-operating-system/r5os/issues/5699)). No icon is changed in this round, and nothing here is a rule yet: section 5 is a draft for `docs/ICONS.md`, and the owner decides the conflicts in section 4.
+
+Files next to this page, in `docs/design/icon-perspective/`:
+
+- `measure_icons.py`: the research tool (Python 3 and Pillow, a dry run on Windows; not part of the build). `py docs/design/icon-perspective/measure_icons.py measure` prints the tables of section 3, `... render` writes the pictures.
+- `measurements.md`: its full output.
+- `haiku-sample.png`, `r5-sample.png`, `beos-vs-haiku-query-volume.png`, `haiku-vs-r5-sizes.png`, `axes-*.png`: the renders.
+- `icon-designer-mockup.html`: the mockup of section 7.
+
+The renders come from `measure_icons.py`, an approximation of Haiku's `IconRenderer` (even-odd fill, no hinting, a simplified stroke). They are good enough to compare shapes and colours, not to judge single pixels.
+
+## 1. Sources
+
+| Source | What it says | Read |
+|---|---|---|
+| Haiku Icon Guidelines, https://www.haiku-os.org/development/icon-guidelines/ | Perspective, light, gradients, colours, shadows, outlines, highlights, overlays, detail, neutral icons | In full, 19 Dec 2026 |
+| Haiku Interface Guidelines (HIG), chapter 7 "Branding", https://www.haiku-os.org/docs/HIG/ (source `index.xml`, `chapter7`) | One paragraph on program icons: two perspectives, flat and isometric, and a pointer to the Icon Guidelines | In full |
+| Haiku's own icons: HVIF in `haiku/src/apps/*/*.rdef`, `haiku/src/kits/tracker/TrackerIcons.rdef` | 29 icons measured (section 3) | Decoded |
+| Be Inc.'s own bitmaps: four 32x32 `'ICON'` resources in `haiku/src/kits/tracker/TrackerIcons.rdef` (query, volume, query template, symlink), "Copyright (c) 1991-2000, Be Incorporated", Open Tracker license | The only Be Inc. icon artwork in the tree with a licence that lets us show it | Decoded with the BeOS system palette (`haiku/headers/private/interface/Palette.h`) |
+| Haiku's icon sizes: `B_LARGE_ICON` 32 and `B_MINI_ICON` 16 (`haiku/headers/os/storage/Mime.h`), HVIF made by Stephan Aßmus (https://www.haiku-os.org/news/2006-11-06_icon_facts, https://www.haiku-os.org/articles/2006-11-13_why_haiku_vector_icons_are_so_small) | BeOS had bitmap icons at two sizes in the 256-colour system palette; Haiku's vector icons replaced them | Read |
+| R5: `docs/ICONS.md`, `docs/design/WRITAN.md` (App icon), `docs/design/MAIL.md` (decision 25), `docs/design/APPSOLUTELY.md`, `AGENTS.md` ("The pebble", "Settings window"), issue #5699 | R5's decisions so far | Read |
+| Owner's links, for information only (19 Dec 2026): https://github.com/jcherven/BeOS-r5-Icons, https://motorcycl3.com/beos/ | The first is a mixed collection (BeOS R5, Zeta, Haiku, KDE, GNOME, Windows 95 and its curator's own work) with no licence file; the second is BeOS icons re-made in Blender, all rights reserved | Looked at; not used, not measured, nothing copied |
+
+What I could not find:
+
+- **No Be Inc. icon style guide.** The Be Book documents only the icon sizes and the colour space (`BMimeType::SetIcon()`, `BNodeInfo`, `B_CMAP8`). I found no Be User Interface Guidelines chapter on icon drawing and no interview with Be's icon artists. A Haiku forum post credits frog design and Scott Jenson for the early BeOS interface (https://discuss.haiku-os.org/t/haiku-icons-are-so-cute-who-designed-them/18854); it gives no source, so this page does not rely on it.
+- **No original BeOS R5 icon set with a usable licence.** The four Tracker bitmaps above are the only Be Inc. icons we may show. They are enough to measure the BeOS axes, not the BeOS look as a whole.
+
+## 2. What Haiku's guidelines say, point by point
+
+The brief listed what an earlier reading gave. Each point checked against the page (paraphrased; the page is the source):
+
+| Point from the earlier reading | On the page | Detail the earlier reading missed |
+|---|---|---|
+| Isometric base: floor edges 1 down per 2 right, and 1 up per 1 right | Yes. The edge where the left front side meets the floor drops one pixel per two to the right (26.57°); the right side's floor edge rises one pixel per pixel (45°) | Only the edges that start at the corner nearest to the viewer, on the floor, follow these angles strictly |
+| Vertical lines straight | Yes. Real perspective would make the top wider; Haiku keeps verticals straight for crispness | |
+| No strictly defined perspective | Yes. Other edges are tweaked a little for a more dramatic perspective than BeOS's pure isometric view; crispness first; design isometric first and add perspective last | "Don't exaggerate", keep it consistent within the icon |
+| Main light neutral from the top left, faint warm ambient from the other side | Yes. The ambient light may be slightly coloured, for example warmer, and is not seen on surfaces the main light hits | |
+| (not listed) Gradients | Faces towards the viewer lighter at the top; top faces lighter on the left; faces on the right darkest, darkest where they meet the lit faces. Gradient directions may be tweaked for contrast rather than follow one angle | |
+| Never pure RGB, pastel light tones | Yes. No palette is defined. Clean colours are avoided except untoned greys; never pure red, green or blue; light ends desaturated and pastel; shade still saturated, warmer or colder | |
+| Shadow straight to the right | Yes. A shadow is the silhouette projected from the light onto the floor, then seen in perspective; same direction in every icon, straight to the right; it does not widen with distance; leave room so it is not cut off at the right edge | Self-shadowing is encouraged; a shadow on the right side cast by the ambient light goes another way (Expander) |
+| Black outline around the silhouette, 1 px at 32x32 | Yes. Use inner outlines sparingly; Haiku uses fewer than BeOS; a detail that should not be stressed gets a darker tone of its own colour instead of black (Folder, Workspaces) | |
+| (not listed) Highlights | Gloss only on curved metal or glass, and only where the material carries the meaning | |
+| (not listed) Overlays | Flat symbols, like labels, readable at 16x16; placed so that lines of similar angle do not merge | |
+| (not listed) Detail and size | Optimise for 32x32; nothing that does not show at 32; hide details at small sizes with LOD | |
+
+**Haiku's two documents disagree on the viewpoint.** HIG chapter 7 says isometric icons look down from a point above and to the *right*, with angled lines at about 30 degrees. The Icon Guidelines give 26.57° on the left and 45° on the right, which puts the viewer above and to the *left* of the front corner (the left face is the wide one). The measurements in section 3 side with the Icon Guidelines. Issue #5699 says "three-quarter view from the top left", which matches.
+
+## 3. Measurements
+
+29 Haiku icons (Tracker's app, file, folders, trash, query, volume, printer; Terminal, Mail, Expander, DiskProbe, DriveSetup, Installer, Magnify, MediaPlayer, Icon-O-Matic, HaikuDepot, DeskCalc, Devices, ActivityMonitor, CharacterMap, Pairs, StyledEdit, ShowImage, People, Screenshot, Workspaces) and 12 R5 icons. Tracker's Person icon did not parse in the tool and is left out. Full table: `icon-perspective/measurements.md`.
+
+How each number is taken:
+
+- **Edges**: every straight path segment of 4 units or more (of 64), after the shape's transformers and matrix. Angles in screen axes: +26.6° is one down per two right.
+- **Light**: for every linear gradient whose ends differ by 24 or more in brightness, the direction in which it gets lighter.
+- **Shadow**: shapes in a dark, partly transparent style. How far they reach past the opaque body on the left and right, and below its bottom, in units of 64.
+- **Outline**: rendered at 32 px, the share of the silhouette's edge pixels that are dark (brightness under 80 of 255).
+
+### Haiku
+
+| Measure | Result |
+|---|---|
+| Oblique edges (by length) | **26 % at 1:2 down (+26.6°), 17 % at 1:1 up (−45°)**, 6 % at 1:2 up (−26.6°), 1 % at 1:1 down; 50 % at other angles |
+| The two biggest peaks of all oblique edges (2° bins) | +26° (12 %) and −44° (10 %); next +24°, +20°, +22°, −30°, −42° |
+| Vertical edges | 0 to 57 % of all straight edges, per icon |
+| Light (172 linear gradients) | lighter towards the upper left 22 %, up 16 %, left 15 %, right 14 %, lower left 11 %, lower right 9 %, upper right 8 %, down 5 %. Top-left quarter (left, upper left, up): **53 %** |
+| Shadow | **28 of 29 reach past the body on the right** (by 0 to 18 units) and start inside it on the left; 1 to 4 units below the body's bottom (the floor in perspective). Installer's shadow lies under the box (16 units in from both sides) |
+| Shadow colour | Black, one solid style, alpha 84 to 146 of 255 (33 to 57 %), most 100 to 117 (about 40 to 45 %) |
+| Outline at 32 px | **94 to 100 %** of the silhouette edge is dark, in all 29 |
+| Pure RGB | 3 icons, each one small light: red (255, 0, 0) on DiskProbe and DriveSetup, green (0, 255, 0) on Workspaces |
+| Size | Opaque width 39 to 63 of 64 (most 59 to 63); the lowest opaque pixel at 54 to 64 (most 62 to 64) |
+
+Where Haiku's icons differ from the guideline:
+
+1. **Half of the oblique edges follow neither floor axis.** That is the "tweaked" perspective, plus round and organic shapes (the dog, the popcorn, the mailbox lid). The two floor axes are still the clearest peaks.
+2. **Sheets lying on the floor use the mirror axis.** The Tracker file, StyledEdit and Icon-O-Matic icons have most of their oblique length at −26.6° (1:2 up): a sheet turned on the floor, not a box. The guideline does not mention this.
+3. **Gradients do not show one light direction.** Only half point to the top-left quarter. The guideline allows this (directions tweaked for contrast), so the light cannot be checked from gradient vectors alone.
+4. **A few icons use pure red or green** for a tiny LED.
+5. **Expander's and HaikuDepot's shadows end at the box's right edge** (−1 unit) because the open flaps reach further right than the shadow.
+
+`axes-tracker-volume.png` and `axes-tracker-app.png` show the volume cabinet and the app blocks on the two floor axes (blue: 1:2 down, red: 1:1 up).
+
+![The axes over Haiku and R5 icons](icon-perspective/axes-tracker-volume.png)
+
+### BeOS (Be Inc.'s Tracker bitmaps)
+
+| Icon | Dark silhouette edge at 32 px | Runs of the top edge, left to right |
+|---|---|---|
+| query | 77 % | 1,1,1, then 2,2,2,2,2,2,2,2,2,2,2, 1,2,1,1 |
+| volume | 72 % | eleven runs of 1, then 2,2,2,2,2,2, 1,1, 2,2,2, 1 |
+| query template | 76 % | 1,2, twelve runs of 1, 3, 2,2,2,2,2, 1,1,1 |
+| symlink | 75 % | 1,1,1,1,4,2, eleven runs of 1, 2,2,2,2,1,2 |
+
+A run of 2 is a 1:2 edge, a run of 1 a 45° edge: BeOS's pixel edges use the same two axes. The outline is a 1 px dark line; the corners of a bitmap make the measured share lower than a vector icon's. `beos-vs-haiku-query-volume.png` shows the BeOS bitmaps (enlarged without smoothing) next to Haiku's vector query and volume.
+
+![BeOS and Haiku query and volume](icon-perspective/beos-vs-haiku-query-volume.png)
+
+### R5's own icons
+
+| Icon | Edges on the floor axes | Light | Shadow | Outline | Notes |
+|---|---|---|---|---|---|
+| Settings (pebble + wrench) | the wrench only | – | none | 0 % | AGENTS.md: the pebble has no outline and no shadow |
+| Pebble | no straight edges | – | none | 0 % | |
+| Writan | 0 %: the tile's edges run at −4 to −8° and +82 to +86° | from below | under the tile, 2 units right, 3 below; the bar's shadow to its lower left | 0 % | A tile seen nearly from the front, tilted, not on the floor axes |
+| Sendan | 6 % | – | as Writan | 0 % | Same tile |
+| Writan DOCX document | 30 % at 1:1 up, 26 % at 1:2 up | from the upper right | right | 100 % | Haiku's PDF sheet; passes like Haiku's |
+| Aomi | no straight edges | upper left | none | 1 % | A flat, pebble-like globe |
+| Doubles | 18 % at 1:2 down | mixed | none | 70 % | |
+| Memory | same as Haiku's Pairs | | right | 100 % | Same artwork as Pairs |
+| Patience | none | | 1 unit right | 0 % | Two flat cards |
+| Device Manager | same as Haiku's Devices | | right | 94 % | Haiku's Devices icon |
+| Wi-Fi | flat arcs | upper left | 1 unit | 35 % | |
+| MIDI Monitor | 72 % at 1:2 down | | right | 100 % | Haiku-like |
+
+`r5-sample.png` and `haiku-sample.png` show both sets at 96 px; `haiku-vs-r5-sizes.png` shows Terminal, DiskProbe and the preferences folder next to Settings, Writan and Sendan at 16, 32 and 64 px.
+
+![Haiku icons](icon-perspective/haiku-sample.png)
+![R5 icons](icon-perspective/r5-sample.png)
+![Haiku and R5 at 16, 32 and 64 px](icon-perspective/haiku-vs-r5-sizes.png)
+
+## 4. Conflicts with R5's decisions so far
+
+| # | R5 decision | Haiku guideline and measurement | Conflict |
+|---|---|---|---|
+| C1 | Writan icon (`docs/design/WRITAN.md`, owner 4 Dec 2026) and Sendan icon (`docs/design/MAIL.md` decision 25): a tile in perspective, its shadow to the lower left, no black outline | Floor axes 26.6° / 45°, cast shadow straight to the right, black outline | All three: view, shadow direction, outline. The measured tile shadow lies under and slightly right of the tile; "lower left" holds for the bar's shadow on the tile |
+| C2 | The pebble and the Settings icon (AGENTS.md "The pebble", owner 9 Dec 2026): no gloss, no shadow, no outline; the Settings icon is the pebble with the wrench | Outline and cast shadow on every icon | #5699 asks for a Settings icon that looks like Haiku's. Under AGENTS.md that needs the owner on both the pebble and the Settings icon |
+| C3 | The 9 Nov 2026 icon rule (in `docs/design/APPSOLUTELY.md`; the trial scripts in `generated/icons-r5/trial` are outside git and not on this machine): drop each icon's own shadow, one size (50 of 64) and baseline (57), one thin outline `#1b1b1b`, one cast shadow offset (2.6, 2.2) at about 26 % | A shadow projected on the floor, straight to the right, alpha about 40 %; outline black, 1 px at 32 (2 units of 64); Haiku icons fill 59 to 63 of 64 and reach down to 62 to 64 | The 9 Nov drop shadow goes to the lower right; Haiku's runs along the floor to the right. A size of 50 and a baseline of 57 shrink Haiku icons by about a fifth. The 9 Nov rule was never applied to the shipped icons |
+| C4 | Issue #5699: "three-quarter view from the top left" | Icon Guidelines: viewer above and left of the front corner. HIG chapter 7: "above and to the right", about 30° | No conflict with the Icon Guidelines; Haiku's HIG contradicts them. This draft follows the Icon Guidelines and the measurements |
+| C5 | Aomi, Patience, Wi-Fi, Doubles: flat or partly outlined | Outline 94 to 100 % in Haiku | These icons are not on the rule; listed for a later round, not changed now |
+| C6 | Line glyphs, tray symbols, level icons (`docs/ICONS.md`): flat, one colour | Overlays flat too | No conflict: the rule below covers program, document, folder and device icons, not glyphs |
+
+## 5. Draft rule for `docs/ICONS.md`
+
+> ## The icon view (draft, 19 Dec 2026)
+>
+> R5's program, document, folder and device icons are drawn as Haiku draws them (Haiku Icon Guidelines). Line glyphs, tray symbols, level icons and badges are flat and are not covered. The pebble keeps its own rule ("The pebble"). Everything is measured on HVIF's 64-unit grid.
+>
+> 1. **View.** Seen from above and to the left of the object's front corner. Edges on the floor from that corner: to the left 1 unit up per 2 units (26.57°), to the right 1 unit up per 1 unit (45°). Vertical edges are exactly vertical. Other edges may lean up to 8° more for perspective, the same way within one icon. A sheet lying on the floor uses the same two axes (either way round).
+> 2. **Light.** Main light neutral from the upper left; a faint, slightly warm light from the right. Faces towards the viewer are lighter at the top, top faces lighter on the left, right-hand faces darkest, darkest where they meet a lit face.
+> 3. **Shadow.** The silhouette cast on the floor, straight to the right, not wider further away. One shape, black at 35 to 50 % (alpha 90 to 128). It may reach the right edge of the 64 grid but is not cut off.
+> 4. **Outline.** Black (each channel 40 or less) around the whole silhouette: 2 units wide on the 64 grid, 1 px at 32. Inner lines only where parts overlap; a detail that should not stand out gets a darker tone of its own colour.
+> 5. **Colour.** No colour with one channel at 255 and the others at 0. Greys untoned. Light ends pastel, shade still saturated. R5's accent and pebble colours may be the main colour.
+> 6. **Size.** Detail for 32 px; check at 16 and 64 px. Use LOD to drop small parts at 16. The object fills 56 to 64 of 64 in width and stands on a floor at 60 to 64.
+> 7. **Gloss.** Only on curved glass or metal.
+> 8. **Exceptions.** Only by the owner, with a line here (now: the pebble and the Settings icon, AGENTS.md).
+
+The numbers in 3 and 6 are what Haiku's icons measure (section 3), not the 9 Nov trial (C3); the owner chooses.
+
+## 6. Checking a pull request
+
+### What can be measured reliably
+
+Dry run on the 29 Haiku icons and 12 R5 icons above:
+
+| Check | How | Haiku result | Reliable? |
+|---|---|---|---|
+| Outline | Render at 32 px, share of dark silhouette-edge pixels | 94 to 100 % | **Yes.** A line at 90 % passes all 29; it catches Writan, Sendan, Aomi, Patience (0 to 1 %), Wi-Fi (35 %), Doubles (70 %) |
+| Shadow direction | Dark, partly transparent shapes; overhang right against left | 28 of 29 to the right, 1 under | **Yes** for "not to the left". Writan and Sendan measure "under, slightly right"; the bar shadow on the tile is not a floor shadow, so a check must look only at shapes that reach below the body |
+| Shadow colour | Style colour and alpha | black, 33 to 57 % | Yes |
+| Pure RGB | Style colours | 3 small LEDs | Yes, but Haiku itself would fail: a warning, or only above a share of the area |
+| Floor axes present | Share of oblique edge length within 4° of +26.6° or −45° (or the mirror for sheets) | 2 to 72 % per icon | **Only as a warning.** Round objects have none (Magnify 9 %, MediaPlayer 4 %) |
+| Size and floor | Opaque bounding box at 64 | 39 to 63 wide | Warning |
+
+### What cannot be measured reliably
+
+- **Light direction.** Only 53 % of Haiku's own gradients get lighter towards the top-left quarter, because the guideline lets designers tweak gradients for contrast. A check would fail good Haiku icons.
+- **"Tweaked" perspective, curves and character.** Half of Haiku's oblique edges are on neither axis; whether they look right is a judgement.
+- **Whether a shape is a floor, a wall or a sheet.** The tool sees paths, not objects.
+
+### Proposal
+
+A check `icon-view` in `scripts/check-pr-policy.py` for every added or changed HVIF (`.hvif` file, or a `VICN` / `vector_icon` resource in an `.rdef`) under `distro/`:
+
+- **Fails** when the outline is under 90 % at 32 px, or a cast shadow reaches further left than right; unless the icon is on the exception list in `docs/ICONS.md`.
+- **Warns** for pure RGB over 2 % of the area, no edges on the floor axes, a shadow lighter than 30 % or darker than 60 %, and a size outside the numbers of rule 6.
+- Prints the measured numbers, so a reviewer sees them in the log.
+
+`check-pr-policy.py` runs in the policy workflow with only the Python standard library (`.github/workflows/policy-checks.yml` installs nothing; `compile-check.yml` installs Pillow 13.0.0). Two ways:
+
+- **(a)** The outline is measured on the vector instead of pixels: the outermost dark shape must cover the outline of the union of all opaque shapes. Standard library only, but harder to get right (curves, strokes, contours).
+- **(b)** The policy workflow installs Pillow 13.0.0, the version already pinned in `compile-check.yml`, and the check renders at 32 px as the dry run did.
+
+Recommended: (b). The pixel measure is the one tested here, and the pin already exists.
+
+The check reads the same HVIF parser as `measure_icons.py`. The 64-unit numbers of the rule live in one table in the check; `docs/ICONS.md` names them.
+
+## 7. The icon designer
+
+The tool is for drawing an icon in this view: a grid on the floor axes, snapping to them, a box and a cylinder to start from, Haiku's light gradients and the shadow in one click, and the rule check while you draw.
+
+### Three ways
+
+| | A. Icon-O-Matic, extended | B. A separate R5 app | C. A script generator (like `generate-r5-artwork.py`) |
+|---|---|---|---|
+| What it is | Haiku's own vector icon editor, of which R5 already keeps a copy in `distro/rest/src/apps/icon-o-matic` | A new program with its own canvas | Python that writes HVIF from a description (boxes, cylinders, colours) |
+| Draws free shapes | Yes, already | Would have to be written | No; only what the script knows |
+| Saves HVIF, rdef, SVG, PNG | Yes, already | Would reuse Icon-O-Matic's exporters | Yes, its own writer (as the pebble generator) |
+| Learning | Haiku's icon artists know it | New | For developers only |
+| Fits "look before you build" | Yes: the nearest Haiku program | No: duplicates Icon-O-Matic | Fits repeatable artwork (the pebble, document labels), not drawing |
+| Work | Grid, snap, two primitives, a light menu, a check panel | Everything | Primitives and a format |
+
+**Recommended: A, Icon-O-Matic extended.** It already has the canvas, paths, styles with gradients, transformers (including perspective), LOD, the 16/32/64 snap grid and the exporters. What is missing is small and fits its existing menus. B would be a second Icon-O-Matic. C stays the way for generated artwork (the pebble, document labels, folder badges) and can call the same check.
+
+### Inventory (A)
+
+| Piece | Existing class or code | Missing |
+|---|---|---|
+| Canvas, zoom, the icon at 16/32/64 beside it | `CanvasView`, `IconView` (Icon-O-Matic) | – |
+| Square snap grid 64/32/16 | `CanvasView::FilterMouse()`, `_DrawInto()` "grid", menu "Snap to grid" (`MainWindow`) | A fourth mode **Floor axes**: the lattice spanned by (2, 1) and (1, −1) units, drawn as two families of lines plus verticals |
+| Drawing a line on an axis | `PathManipulator` (adds points); Shift constrains nothing today | With Floor axes on, Shift keeps the new segment on the nearest of 26.57°, 45°, 90°, 0° |
+| Rect and circle paths | `PathListView` "Add rect", "Add circle" | **Add box** (three faces: left, right, top, as three paths) and **Add cylinder** (an ellipse on the floor axes plus side), sized by drag on the lattice |
+| Styles and gradients | `Style`, `Gradient`, `StyleView`, `GradientControl` | **Light** presets per face: front (lighter at the top), top (lighter on the left), right (darkest at the lit edge), from one base colour |
+| Outline | Shapes with `StrokeTransformer`, `ContourTransformer` (`TransformerListView` "Contour", "Stroke") | **Add outline**: one black contour shape under all, 2 units |
+| Shadow | `ShapeListView` "Add with path & style"; `AffineTransformer` | **Add shadow**: the silhouette projected to the right on the floor, black at 40 %, placed first |
+| Perspective after isometric | `PerspectiveTransformer`, `PerspectiveBox` | – (the guideline's last step) |
+| Reference picture | `ShapeListView` "Add reference image" (`ReferenceImage`) | – (a Haiku icon to draw beside) |
+| LOD per shape | Shape properties min/max LOD | – |
+| Rule check | None in Icon-O-Matic. `measure_icons.py` in Python | A **Check** panel: outline, shadow, colours, axes and size, with the numbers of `docs/ICONS.md`. In C++ inside Icon-O-Matic; the CI check stays Python. One table of numbers in each, both pointing to `docs/ICONS.md` |
+| Save | `FlatIconExporter`, `RDefExporter`, `SourceExporter` | – |
+
+No new library call is needed: the check runs inside Icon-O-Matic. If a second program ever needs it, it moves to `libr5icons.so` as an `r5_` call (`docs/LIBR5.md`).
+
+The mockup is `icon-perspective/icon-designer-mockup.html`: Icon-O-Matic's window with the Floor axes grid, the Shape menu's new items and the Check panel.
+
+### Steps if the owner says go
+
+1. The rule in `docs/ICONS.md` (section 5, with the owner's choices).
+2. The `icon-view` check in `check-pr-policy.py`, warn-only at first, with the exception list.
+3. Icon-O-Matic: Floor axes grid and snap, Shift on the axes.
+4. Icon-O-Matic: Add box, Add cylinder, Light presets, Add outline, Add shadow.
+5. Icon-O-Matic: Check panel.
+6. Later, by the owner's choice: the R5 icons of section 3 that do not pass (#5699).
+
+## 8. Found on the way
+
+- Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.
+- `measure_icons.py` fails on Tracker's Person icon ("shape type"); not looked into.

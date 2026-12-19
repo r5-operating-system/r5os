@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-19 - Icons: research and design for one perspective (#5699)
+
+- **Problem:** R5's own icons (Settings, Writan, Sendan, Aomi) do not look like Haiku icons, and the view, light, shadow and outline of a Haiku icon were not written down for R5 or checked anywhere.
+- **What changed:** `docs/design/ICON-PERSPECTIVE.md`: the Haiku Icon Guidelines and HIG chapter 7 checked point by point (the two disagree on the viewpoint), 29 Haiku icons, 12 R5 icons and Be Inc.'s four Tracker bitmaps measured with `docs/design/icon-perspective/measure_icons.py`, the conflicts with R5's earlier icon decisions, a draft rule for `docs/ICONS.md`, a proposed `icon-view` check for `check-pr-policy.py`, and the design of an icon designer as an extension of Icon-O-Matic (mockup `docs/design/icon-perspective/icon-designer-mockup.html`). Measured: Haiku's oblique edges peak at +26 and -44 degrees (the guideline's 1:2 and 1:1 floor axes), 28 of 29 cast shadows go to the right, the dark outline covers 94 to 100 % of the silhouette at 32 px; only 53 % of the linear gradients get lighter towards the top-left quarter, so light direction is not checkable.
+- **Limits:** research and design only; no icon, rule or check changed. The renders come from a Python approximation of Haiku's IconRenderer. No Be Inc. icon style guide or interview was found. The owner's two links (a mixed BeOS icon collection and Blender re-makes) were looked at, not used.
+- **Tested:** the measuring script ran on Windows (Python 3.15, Pillow 13.0.0); nothing was built.
+
 ## 2026-12-19 - Settings: a Repositories tab in Software update (#5702)
 
 - **Problem:** Haiku's Repositories preference was the only preference program without a place in Settings, and the R5 update channel could only be switched on or off through the Test channel box.
