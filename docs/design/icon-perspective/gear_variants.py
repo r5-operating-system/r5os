@@ -26,17 +26,22 @@ OUT = pathlib.Path(__file__).resolve().parent
 # (mean run 3.3 px at 64, 1.7 at 32; the gear: 2.9 and 1.7). Rounds 3 and 4
 # used 2.0, which came out at 3.9 and 2.0: visibly heavier (owner, 19 Dec).
 OUTLINE = 1.5
-# The dark edge of the gear's front face (64-grid units; owner, 19 Dec 2026).
-RIM = 0.75
+# The dark edge of the gear's front face (64-grid units). The owner tried
+# 0.75 and 1.0 and chose none (19 Dec 2026): 0 is the most Haiku-like.
+RIM = 0.0
 
 
 def chosen_kw(face=None, wall=None):
 	"""The chosen gear (owner, 19 Dec 2026): 8 teeth, R5 blue. Sized so the
 	top tooth and its outline stay inside the 64 grid (rounds 3 and 4 ran
 	the top tooth to y = 0 and cut the outline there): centre (26, 35),
-	radii 23 and 17, thickness 8.5, same proportions as before."""
+	radii 23 and 17, thickness 8.5, same proportions as before. The shadow
+	(reach 0.3, floor 63) ends at x = 61, 8 units past the gear and about 2
+	below it; the Haiku sample: median 5 past (at most 18), about 2 below,
+	never past 64. Rounds 3 and 4 had reach 0.55: 15 past, cut at 64."""
 	return dict(face=face or BLUE, wall=wall or BLUE_WALL, teeth=8, r_out=23, r_root=17,
-		top=0.45, thick=8.5, plane=Plane((26, 35), "upright"), rim=RIM)
+		top=0.45, thick=8.5, plane=Plane((26, 35), "upright"), rim=RIM,
+		reach=0.3, shadow_floor=63)
 
 STEEL = ((176, 184, 196, 255), (88, 96, 110, 255))
 STEEL_WALL = ((40, 44, 52), (120, 128, 140))
@@ -89,8 +94,9 @@ def profile(r_out, r_root, teeth, shape="square", top=0.4, steps=10):
 
 
 def gear(s, plane, r_out=25, r_root=20, teeth=10, thick=9, face=GREY, wall=GREY_WALL,
-		shape="square", top=0.4, spokes=0, hub=0.55, bore=0.28, floor_y=59, rim=0):
-	floor_shadow_upright(s, plane, r_out, thick, floor_y)
+		shape="square", top=0.4, spokes=0, hub=0.55, bore=0.28, floor_y=59, rim=0,
+		reach=0.55, shadow_floor=None):
+	floor_shadow_upright(s, plane, r_out, thick, shadow_floor or floor_y, reach=reach)
 	front = [plane.map(p) for p in profile(r_out, r_root, teeth, shape, top)]
 	dx, dy = plane.depth(thick)
 	back = [(x + dx, y + dy) for x, y in front]
