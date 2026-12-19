@@ -55,7 +55,7 @@ msgstr ""
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 msgctxt "Settings: Desktop and Deskbar"
-msgid "Adjust desktop and Deskbar settings"
+msgid "Desktop icons, Deskbar place and menu"
 msgstr ""
 
 msgctxt "Settings: Desktop and Deskbar"

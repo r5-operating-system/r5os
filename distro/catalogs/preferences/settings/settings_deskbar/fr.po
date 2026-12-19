@@ -129,9 +129,10 @@ msgstr "Petite"
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Adjust desktop and Deskbar settings"
 msgctxt "Settings: Desktop and Deskbar"
-msgid "Adjust desktop and Deskbar settings"
-msgstr "Régler le bureau et la Deskbar"
+msgid "Desktop icons, Deskbar place and menu"
+msgstr "Icônes du bureau, position et menu de la Deskbar"
 
 #, fuzzy
 msgctxt "Settings: Desktop and Deskbar"

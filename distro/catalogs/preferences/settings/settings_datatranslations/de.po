@@ -8,9 +8,10 @@ msgid "translator file format image format PNG JPEG GIF TIFF WebP RTF"
 msgstr "translator file format image format PNG JPEG GIF TIFF WebP RTF Übersetzer Dateiformat Bildformat"
 
 #, fuzzy
+#| msgid "No translator selected."
 msgctxt "Settings: Data translations"
-msgid "No translator selected."
-msgstr "Kein Translator ausgewählt."
+msgid "Select a translator to see its options."
+msgstr "Wählen Sie einen Translator, um seine Optionen zu sehen."
 
 #, fuzzy
 msgctxt "Settings: Data translations"
@@ -28,8 +29,9 @@ msgid "Cancel"
 msgstr "Abbrechen"
 
 #, fuzzy
+#| msgid "Could not install %name%:\n%error%"
 msgctxt "Settings: Data translations"
-msgid "Could not install %name%:\n%error%"
+msgid "Couldn't install %name%:\n%error%"
 msgstr "%name% konnte nicht installiert werden:\n%error%"
 
 #, fuzzy
@@ -38,9 +40,10 @@ msgid "OK"
 msgstr "OK"
 
 #, fuzzy
+#| msgid "Overwrite"
 msgctxt "Settings: Data translations"
-msgid "Overwrite"
-msgstr "Überschreiben"
+msgid "Replace"
+msgstr "Ersetzen"
 
 #, fuzzy
 msgctxt "Settings: Data translations"
@@ -53,9 +56,10 @@ msgid "Add translator…"
 msgstr "Translator hinzufügen…"
 
 #, fuzzy
+#| msgid "The item '%name' does not appear to be a Translator and will not be installed."
 msgctxt "Settings: Data translations"
-msgid "The item '%name' does not appear to be a Translator and will not be installed."
-msgstr "Die Datei '%name' scheint kein Translator zu sein und wird nicht installiert."
+msgid "%name% isn't a translator, so it wasn't installed."
+msgstr "%name% ist kein Translator und wurde daher nicht installiert."
 
 #, fuzzy
 msgctxt "Settings: Data translations"
@@ -72,18 +76,21 @@ msgctxt "Settings: Data translations"
 msgid "Version %version%"
 msgstr "Version %version%"
 
-#. Fixed text (#5651): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Choose how programs read and write file formats"
 msgctxt "Settings: Data translations"
-msgid "Choose how programs read and write file formats"
-msgstr "Festlegen, wie Programme Dateiformate lesen und schreiben"
+msgid "File formats that programs read and write"
+msgstr "Dateiformate, die Programme lesen und schreiben"
 
 #, fuzzy
+#| msgid "Could not move %name% to the Trash:\n%error%"
 msgctxt "Settings: Data translations"
-msgid "Could not move %name% to the Trash:\n%error%"
+msgid "Couldn't move %name% to the Trash:\n%error%"
 msgstr "%name% konnte nicht in den Papierkorb verschoben werden:\n%error%"
 
 #, fuzzy
+#| msgid "An item named '%name' already exists in the Translators folder! Shall the existing translator be overwritten?"
 msgctxt "Settings: Data translations"
-msgid "An item named '%name' already exists in the Translators folder! Shall the existing translator be overwritten?"
-msgstr "Ein Eintrag namens '%name' existiert bereits im Translators-Ordner! Soll der vorhandene Translator überschrieben werden?"
+msgid "A translator named %name% is already installed. Replace it?"
+msgstr "Ein Translator namens %name% ist bereits installiert. Ersetzen?"

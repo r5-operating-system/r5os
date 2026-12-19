@@ -7,7 +7,7 @@ msgid "translator file format image format PNG JPEG GIF TIFF WebP RTF"
 msgstr ""
 
 msgctxt "Settings: Data translations"
-msgid "No translator selected."
+msgid "Select a translator to see its options."
 msgstr ""
 
 msgctxt "Settings: Data translations"
@@ -23,7 +23,7 @@ msgid "Cancel"
 msgstr ""
 
 msgctxt "Settings: Data translations"
-msgid "Could not install %name%:\n%error%"
+msgid "Couldn't install %name%:\n%error%"
 msgstr ""
 
 msgctxt "Settings: Data translations"
@@ -31,7 +31,7 @@ msgid "OK"
 msgstr ""
 
 msgctxt "Settings: Data translations"
-msgid "Overwrite"
+msgid "Replace"
 msgstr ""
 
 msgctxt "Settings: Data translations"
@@ -43,7 +43,7 @@ msgid "Add translator…"
 msgstr ""
 
 msgctxt "Settings: Data translations"
-msgid "The item '%name' does not appear to be a Translator and will not be installed."
+msgid "%name% isn't a translator, so it wasn't installed."
 msgstr ""
 
 msgctxt "Settings: Data translations"
@@ -58,15 +58,15 @@ msgctxt "Settings: Data translations"
 msgid "Version %version%"
 msgstr ""
 
-#. Fixed text (#5651): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 msgctxt "Settings: Data translations"
-msgid "Choose how programs read and write file formats"
+msgid "File formats that programs read and write"
 msgstr ""
 
 msgctxt "Settings: Data translations"
-msgid "Could not move %name% to the Trash:\n%error%"
+msgid "Couldn't move %name% to the Trash:\n%error%"
 msgstr ""
 
 msgctxt "Settings: Data translations"
-msgid "An item named '%name' already exists in the Translators folder! Shall the existing translator be overwritten?"
+msgid "A translator named %name% is already installed. Replace it?"
 msgstr ""

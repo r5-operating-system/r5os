@@ -781,7 +781,11 @@ DataTranslationsView::_ShowSelected()
 		fBoxTitle->ResizeToPreferred();
 		fMetaLine->SetText("");
 		fRemoveButton->SetEnabled(false);
-		_ShowPlaceholder(B_TRANSLATE("No translator selected."));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		_ShowPlaceholder(B_TRANSLATE("Select a translator to see its options."));
+// SPDX-SnippetEnd
 		return;
 	}
 
@@ -934,7 +938,11 @@ DataTranslationsView::SelectedName() const
 void
 DataTranslationsView::_ShowInstallError(const char* name, status_t status)
 {
-	BString text(B_TRANSLATE("Could not install %name%:\n%error%"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BString text(B_TRANSLATE("Couldn't install %name%:\n%error%"));
+// SPDX-SnippetEnd
 	text.ReplaceFirst("%name%", name);
 	text.ReplaceFirst("%error%", strerror(status));
 	BAlert* alert = new BAlert(B_TRANSLATE("Data translations"),
@@ -947,9 +955,13 @@ DataTranslationsView::_ShowInstallError(const char* name, status_t status)
 void
 DataTranslationsView::_ShowNoTranslatorError(const char* name)
 {
-	BString text(B_TRANSLATE("The item '%name' does not appear to be a "
-		"Translator and will not be installed."));
-	text.ReplaceAll("%name", name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BString text(B_TRANSLATE("%name% isn't a translator, so it wasn't "
+		"installed."));
+	text.ReplaceAll("%name%", name);
+// SPDX-SnippetEnd
 	BAlert* alert = new BAlert(B_TRANSLATE("Data translations"),
 		text.String(), B_TRANSLATE("OK"));
 	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
@@ -1013,14 +1025,17 @@ DataTranslationsView::_InstallRefs(const BMessage* message)
 		}
 
 		if (target.Contains(ref.name)) {
-			BString prompt(B_TRANSLATE("An item named '%name' already exists "
-				"in the Translators folder! Shall the existing translator be "
-				"overwritten?"));
-			prompt.ReplaceAll("%name", ref.name);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			BString prompt(B_TRANSLATE("A translator named %name% is already "
+				"installed. Replace it?"));
+			prompt.ReplaceAll("%name%", ref.name);
 
 			BAlert* alert = new BAlert(B_TRANSLATE("Data translations"),
 				prompt.String(), B_TRANSLATE("Cancel"),
-				B_TRANSLATE("Overwrite"));
+				B_TRANSLATE("Replace"));
+// SPDX-SnippetEnd
 			alert->SetShortcut(0, B_ESCAPE);
 			if (alert->Go() != 1)
 				continue;
@@ -1067,7 +1082,11 @@ DataTranslationsView::_RemoveSelected()
 
 	status_t status = move_entry_to_trash(path);
 	if (status != B_OK) {
-		BString text(B_TRANSLATE("Could not move %name% to the Trash:\n%error%"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		BString text(B_TRANSLATE("Couldn't move %name% to the Trash:\n%error%"));
+// SPDX-SnippetEnd
 		text.ReplaceFirst("%name%", name.String());
 		text.ReplaceFirst("%error%", strerror(status));
 		BAlert* alert = new BAlert(B_TRANSLATE("Data translations"),
@@ -1241,9 +1260,13 @@ DataTranslationsModule::DataTranslationsModule()
 const char*
 DataTranslationsModule::Description() const
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	return B_TRANSLATE_COMMENT(
-		"Choose how programs read and write file formats",
-		"Fixed text (#5651): translate the meaning, keep it short");
+		"File formats that programs read and write",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
+// SPDX-SnippetEnd
 }
 
 

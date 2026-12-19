@@ -1,6 +1,6 @@
 1	english	x-vnd.R5OS-settings_language	2276416188
 Display language:	Settings: Language and region		Display language:
-If a program has no translation, use:	Settings: Language and region		If a program has no translation, use:
+If an app isn't translated, use:	Settings: Language and region		If an app isn't translated, use:
 24 hour	Settings: Language and region		24 hour
 Number	Settings: Language and region		Number
 Formats like:	Settings: Language and region		Formats like:
@@ -16,10 +16,10 @@ Translate application and folder names	Settings: Language and region		Translate 
 Language and region	Settings: Language and region		Language and region
 Move up	Settings: Language and region		Move up
 language locale region country translation date time clock 24 hour number currency format	Settings: Language and region	Search words, separated by spaces. Keep the English words and add words in your language.	language locale region country translation date time clock 24 hour number currency format
-Choose your language and how dates and numbers look	Settings: Language and region	Fixed text (#5655): translate the meaning, keep it short	Choose your language and how dates and numbers look
+Language, region and formats	Settings: Language and region	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	Language, region and formats
 Remove	Settings: Language and region		Remove
 Region	Settings: Language and region		Region
 Date	Settings: Language and region		Date
 Restart	Settings: Language and region		Restart
-Deskbar and Tracker need to be restarted for this change to take effect. Would you like to restart them now?	Settings: Language and region		Deskbar and Tracker need to be restarted for this change to take effect. Would you like to restart them now?
+Restart Deskbar and Tracker to use this change?	Settings: Language and region		Restart Deskbar and Tracker to use this change?
 Clock:	Settings: Language and region		Clock:

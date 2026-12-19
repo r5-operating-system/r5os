@@ -488,7 +488,7 @@ public:
 	virtual	const char*			Category() const
 									{ return "personalization"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE_COMMENT("Adjust desktop and Deskbar settings",
+		{ return B_TRANSLATE_COMMENT("Desktop icons, Deskbar place and menu",
 			"Fixed text (AGENTS.md): translate the meaning, keep it short"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT("deskbar desktop menu recent "

@@ -499,12 +499,13 @@ TouchpadView::_UpdateCaption()
 	bool strip = settings.software_button_areas;
 	const char* caption;
 	if (edge && strip) {
-		caption = B_TRANSLATE(
-			"The lit edge scrolls; the bottom strip is the buttons");
+		caption = B_TRANSLATE("Scroll on the colored edge. The bottom part "
+			"of the touchpad works as buttons.");
 	} else if (edge)
-		caption = B_TRANSLATE("The lit edge scrolls");
+		caption = B_TRANSLATE("Scroll on the colored edge.");
 	else if (strip)
-		caption = B_TRANSLATE("The bottom strip is the buttons");
+		caption = B_TRANSLATE("The bottom part of the touchpad works as "
+			"buttons.");
 	else
 		caption = B_TRANSLATE("The whole pad moves the pointer");
 	fCaption->SetText(caption);
@@ -679,8 +680,8 @@ const char*
 TouchpadModule::Description() const
 {
 	return B_TRANSLATE_COMMENT(
-		"Set tapping, scrolling and speed for your touchpad",
-		"Fixed text (#5670): translate the meaning, keep it short");
+		"Tapping, scrolling and speed",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 }
 
 

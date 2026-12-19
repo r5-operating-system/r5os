@@ -1107,8 +1107,8 @@ public:
 									{ return B_TRANSLATE("Connections"); }
 	virtual	const char*			Category() const { return "network"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Wired connections, "
-										"addresses, and DNS"); }
+									{ return B_TRANSLATE("Ethernet, IP addresses "
+										"and DNS"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT("network ethernet ip "
 										"ipv4 ipv6 dhcp dns address router",

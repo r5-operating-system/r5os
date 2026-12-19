@@ -9,12 +9,12 @@ Error alert	Settings: Sound		Error alert
 Speak to test your microphone.	Settings: Sound		Speak to test your microphone.
 Volume	Settings: Sound		Volume
 Window restored	Settings: Sound		Window restored
-Takes effect after the sound system restarts.	Settings: Sound		Takes effect after the sound system restarts.
+Restart media server for changes to take effect?	Settings: Sound		Restart media server for changes to take effect?
 Battery low	Settings: Sound		Battery low
 Choose an event to give it a sound.	Settings: Sound		Choose an event to give it a sound.
 Mouse up	Settings: Sound		Mouse up
 Output	Settings: Sound		Output
-The meter could not listen to this input.	Settings: Sound		The meter could not listen to this input.
+Couldn't read the level of this input.	Settings: Sound		Couldn't read the level of this input.
 Information alert	Settings: Sound		Information alert
 Window activated	Settings: Sound		Window activated
 Window minimized	Settings: Sound		Window minimized
@@ -33,9 +33,9 @@ Sound	Settings: Sound		Sound
 Notification important	Settings: Sound		Notification important
 Apps show up here while they play sound.	Settings: Sound		Apps show up here while they play sound.
 New E-mail	Settings: Sound		New E-mail
-Could not save headphone surround:\n%error%	Settings: Sound		Could not save headphone surround:\n%error%
+Couldn't save headphone surround:\n%error%	Settings: Sound		Couldn't save headphone surround:\n%error%
 Mute	Settings: Sound		Mute
-Another program is using this input. The meter starts when it is free.	Settings: Sound		Another program is using this input. The meter starts when it is free.
+Another app is using this input.	Settings: Sound		Another app is using this input.
 App volume	Settings: Sound		App volume
 Mouse down	Settings: Sound		Mouse down
 Low	Settings: Sound		Low
@@ -43,27 +43,27 @@ Startup	Settings: Sound		Startup
 Show volume in the Deskbar	Settings: Sound		Show volume in the Deskbar
 Restart now	Settings: Sound		Restart now
 Off	Settings: Sound		Off
-Headphone surround applies to everyone on this computer: open the lock first.	Settings: Sound		Headphone surround applies to everyone on this computer: open the lock first.
+Click the lock to make changes.	Settings: Sound		Click the lock to make changes.
 Input level	Settings: Sound		Input level
 OK	Settings: Sound		OK
 Key repeat	Settings: Sound		Key repeat
 Input volume	Settings: Sound		Input volume
 Play	Settings: Sound		Play
-Could not use \"%device%\":\n%error%	Settings: Sound		Could not use \"%device%\":\n%error%
+Couldn't use \"%device%\":\n%error%	Settings: Sound		Couldn't use \"%device%\":\n%error%
 Sound for %event%:	Settings: Sound		Sound for %event%:
 Window close	Settings: Sound		Window close
-Record sound from:	Settings: Sound		Record sound from:
+Input device:	Settings: Sound		Input device:
 Test	Settings: Sound		Test
 Battery critical	Settings: Sound		Battery critical
 Media…	Settings: Sound		Media…
 Event	Settings: Sound		Event
-Play sound through:	Settings: Sound		Play sound through:
+Output device:	Settings: Sound		Output device:
 Key up	Settings: Sound		Key up
 Window zoomed	Settings: Sound		Window zoomed
 Important alert	Settings: Sound		Important alert
 Notification progress	Settings: Sound		Notification progress
 Beep	Settings: Sound		Beep
-Channels, latency, MIDI, video and each sound card's controls are in Media.	Settings: Sound		Channels, latency, MIDI, video and each sound card's controls are in Media.
-Choose where sound plays and records	Settings: Sound	Fixed text (#5679): translate the meaning, keep it short	Choose where sound plays and records
+Advanced options are available in the Media app.	Settings: Sound		Advanced options are available in the Media app.
+Speakers, microphones and volume	Settings: Sound	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	Speakers, microphones and volume
 Other…	Settings: Sound		Other…
 Sound effects	Settings: Sound		Sound effects

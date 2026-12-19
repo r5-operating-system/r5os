@@ -573,8 +573,13 @@ ScreenSaverView::ScreenSaverView(ScreenSaverModule* module,
 
 	fScreen = new SaverScreen();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	BStringView* legend = new BStringView("corners",
-		B_TRANSLATE("Click a corner: ▶ start now, ✕ never start"));
+		B_TRANSLATE("Move the pointer to a corner to start the screen saver "
+			"(▶) or keep it off (✕). Click a corner to choose."));
+// SPDX-SnippetEnd
 	legend->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 		ui_color(B_PANEL_TEXT_COLOR), 160));
 	legend->SetAlignment(B_ALIGN_CENTER);
@@ -608,8 +613,12 @@ ScreenSaverView::ScreenSaverView(ScreenSaverModule* module,
 		B_TRANSLATE("Lock the screen when the screen saver starts"),
 		new BMessage(kMsgLockChanged));
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	BStringView* powerLine = new BStringView("power line",
-		B_TRANSLATE("To turn the display off, see"));
+		B_TRANSLATE("To turn off the display, go to"));
+// SPDX-SnippetEnd
 	fPowerLink = new LinkControl("power link", B_TRANSLATE("Power"),
 		new BMessage(kMsgOpenPower));
 	// LinkControl paints for the filled network boxes; this box is plain.
@@ -970,14 +979,18 @@ ScreenSaverView::_OpenSaver()
 			fScreen->SetCaption(B_TRANSLATE("No preview available"));
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (fOptionsView->ChildAt(0) == NULL) {
 		BPrivate::BuildDefaultSettingsView(fOptionsView,
 			kind == SAVER_BLACKNESS ? B_TRANSLATE("Blackness")
 				: fSettings.ModuleName(),
 			saver != NULL || kind == SAVER_BLACKNESS
 				? B_TRANSLATE("No options available")
-				: B_TRANSLATE("Could not load screen saver"));
+				: B_TRANSLATE("Couldn't load the screen saver"));
 	}
+// SPDX-SnippetEnd
 }
 
 
@@ -1153,9 +1166,13 @@ ScreenSaverModule::ScreenSaverModule()
 const char*
 ScreenSaverModule::Description() const
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	return B_TRANSLATE_COMMENT(
-		"Show something on the screen while you are away",
-		"Fixed text (#5662): translate the meaning, keep it short");
+		"Screen saver, start time and lock",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
+// SPDX-SnippetEnd
 }
 
 

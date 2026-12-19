@@ -1,18 +1,18 @@
 1	english	x-vnd.R5OS-settings_datatranslations	2698797754
 translator file format image format PNG JPEG GIF TIFF WebP RTF	Settings: Data translations	Search words, separated by spaces. Keep the English words and add words in your language.	translator file format image format PNG JPEG GIF TIFF WebP RTF
-No translator selected.	Settings: Data translations		No translator selected.
+Select a translator to see its options.	Settings: Data translations		Select a translator to see its options.
 Remove	Settings: Data translations		Remove
 This translator has no options.	Settings: Data translations		This translator has no options.
 Cancel	Settings: Data translations		Cancel
-Could not install %name%:\n%error%	Settings: Data translations		Could not install %name%:\n%error%
+Couldn't install %name%:\n%error%	Settings: Data translations		Couldn't install %name%:\n%error%
 OK	Settings: Data translations		OK
-Overwrite	Settings: Data translations		Overwrite
+Replace	Settings: Data translations		Replace
 Version %version% · %path%	Settings: Data translations		Version %version% · %path%
 Add translator…	Settings: Data translations		Add translator…
-The item '%name' does not appear to be a Translator and will not be installed.	Settings: Data translations		The item '%name' does not appear to be a Translator and will not be installed.
+%name% isn't a translator, so it wasn't installed.	Settings: Data translations		%name% isn't a translator, so it wasn't installed.
 Data translations	Settings: Data translations		Data translations
 or drop a translator file here	Settings: Data translations		or drop a translator file here
 Version %version%	Settings: Data translations		Version %version%
-Choose how programs read and write file formats	Settings: Data translations	Fixed text (#5651): translate the meaning, keep it short	Choose how programs read and write file formats
-Could not move %name% to the Trash:\n%error%	Settings: Data translations		Could not move %name% to the Trash:\n%error%
-An item named '%name' already exists in the Translators folder! Shall the existing translator be overwritten?	Settings: Data translations		An item named '%name' already exists in the Translators folder! Shall the existing translator be overwritten?
+File formats that programs read and write	Settings: Data translations	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	File formats that programs read and write
+Couldn't move %name% to the Trash:\n%error%	Settings: Data translations		Couldn't move %name% to the Trash:\n%error%
+A translator named %name% is already installed. Replace it?	Settings: Data translations		A translator named %name% is already installed. Replace it?

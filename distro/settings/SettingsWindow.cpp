@@ -1087,7 +1087,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 				fLastApplyError = B_OK;
 				status_t status = fCurrent->RevertSettings(fContext);
 				if (status != B_OK) {
-					BString text(B_TRANSLATE("Could not revert %name%."));
+					BString text(B_TRANSLATE("Couldn't revert %name%."));
 					text.ReplaceFirst("%name%", fCurrent->Name());
 					text << "\n" << strerror(status);
 					BAlert* alert = new BAlert("Settings", text.String(), B_TRANSLATE("OK"),
@@ -1104,7 +1104,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 				fLastApplyError = B_OK;
 				status_t status = fCurrent->ApplyDefaults(fContext);
 				if (status != B_OK) {
-					BString text(B_TRANSLATE("Could not restore defaults for %name%."));
+					BString text(B_TRANSLATE("Couldn't restore defaults for %name%."));
 					text.ReplaceFirst("%name%", fCurrent->Name());
 					text << "\n" << strerror(status);
 					BAlert* alert = new BAlert("Settings", text.String(), B_TRANSLATE("OK"),
@@ -1526,7 +1526,7 @@ SettingsWindow::_ApplyCurrent()
 	if (status == fLastApplyError)
 		return;
 	fLastApplyError = status;
-	BString text(B_TRANSLATE("Could not apply %name%."));
+	BString text(B_TRANSLATE("Couldn't apply %name%."));
 	text.ReplaceFirst("%name%", fCurrent->Name());
 	text << "\n" << strerror(status);
 	BAlert* alert = new BAlert("Settings", text.String(), B_TRANSLATE("OK"),
@@ -1741,7 +1741,7 @@ SettingsWindow::_ModuleView(SettingsModule* module)
 	BView* view = module->CreateView(fContext, BRect(0, 0, 0, 0));
 	if (view == NULL) {
 		view = new BStringView(name.String(),
-			B_TRANSLATE("This page could not be opened."));
+			B_TRANSLATE("Couldn't open this page."));
 	}
 	r5_settings_apply_plain(view);
 	PageScroller* scroller = new PageScroller(view);
