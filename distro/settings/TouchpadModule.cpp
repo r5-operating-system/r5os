@@ -48,6 +48,7 @@
 #include <String.h>
 #include <StringList.h>
 #include <StringView.h>
+#include <TextView.h>
 
 #include <math.h>
 #include <stdlib.h>
@@ -277,7 +278,7 @@ private:
 			TouchpadModule*		fModule;
 
 			TouchpadPicture*	fPicture;
-			BStringView*		fCaption;
+			BTextView*			fCaption;
 			BStringView*		fAllPads;
 
 			BCheckBox*			fTap;
@@ -354,9 +355,17 @@ TouchpadView::TouchpadView(TouchpadModule* module)
 		ui_color(B_PANEL_TEXT_COLOR), 160);
 
 	fPicture = new TouchpadPicture();
-	fCaption = new BStringView("caption", "");
-	fCaption->SetHighColor(quiet);
+	// The caption wraps inside the box instead of widening it: a read-only
+	// BTextView, as network_hint() (NetworkPage.cpp), centred.
+	fCaption = new BTextView("caption");
+	fCaption->MakeEditable(false);
+	fCaption->MakeSelectable(false);
+	fCaption->SetStylable(false);
+	fCaption->SetInsets(0, 0, 0, 0);
+	fCaption->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	fCaption->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
 	fCaption->SetAlignment(B_ALIGN_CENTER);
+	fCaption->SetFontAndColor(be_plain_font, B_FONT_ALL, &quiet);
 	fCaption->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fAllPads = new BStringView("all pads",
 		B_TRANSLATE("Applies to all touchpads"));
@@ -509,6 +518,7 @@ TouchpadView::_UpdateCaption()
 	else
 		caption = B_TRANSLATE("The whole pad moves the pointer");
 	fCaption->SetText(caption);
+	fCaption->InvalidateLayout();
 	fPicture->SetSettings(settings);
 
 	bool several = fModule->Devices().CountStrings() > 1;

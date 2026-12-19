@@ -45,6 +45,11 @@
 #include <ScrollView.h>
 #include <String.h>
 #include <StringView.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <TextView.h>
+// SPDX-SnippetEnd
 #include <Window.h>
 
 #include <DefaultSettingsView.h>
@@ -576,14 +581,23 @@ ScreenSaverView::ScreenSaverView(ScreenSaverModule* module,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	BStringView* legend = new BStringView("corners",
-		B_TRANSLATE("Move the pointer to a corner to start the screen saver "
-			"(▶) or keep it off (✕). Click a corner to choose."));
-// SPDX-SnippetEnd
-	legend->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		ui_color(B_PANEL_TEXT_COLOR), 160));
+	// The line wraps under the preview instead of widening its column: a
+	// read-only BTextView, as network_hint() (NetworkPage.cpp), centred.
+	BTextView* legend = new BTextView("corners");
+	legend->MakeEditable(false);
+	legend->MakeSelectable(false);
+	legend->SetStylable(false);
+	legend->SetInsets(0, 0, 0, 0);
+	legend->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	legend->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
 	legend->SetAlignment(B_ALIGN_CENTER);
+	rgb_color legendColor = mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		ui_color(B_PANEL_TEXT_COLOR), 160);
+	legend->SetFontAndColor(be_plain_font, B_FONT_ALL, &legendColor);
+	legend->SetText(B_TRANSLATE("Move the pointer to a corner to start the "
+		"screen saver (▶) or keep it off (✕). Click a corner to choose."));
 	legend->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+// SPDX-SnippetEnd
 
 	fOptionsBox = new BBox("options box");
 	fOptionsTitle = r5_settings_box_title("");
