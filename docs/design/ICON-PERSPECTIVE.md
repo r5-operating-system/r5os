@@ -380,6 +380,10 @@ The gear in a screenshot of the Settings window with the Deskbar menu open (`gea
 
 **Shadow checked against Haiku (owner asked, 19 Dec 2026).** Measured on the 29 Haiku icons with the same shadow test as §3 (dark, partly transparent shapes): all are one flat black, alpha 84 to 146; they reach a median 5 units past the object on the right (at most 18, Pairs), about 2 below it, and never past x = 64. The gear's shadow was right in colour (black, flat, alpha 104), direction (straight right, on the floor) and strength, but too long: 15 units past the gear, running to x = 68 and cut off at the icon's edge, and it did not reach below the gear. It now uses reach 0.3 and floor 63: it ends at x = 61, 8 units past the gear and 1.6 below it. The Deskbar menu and Settings window pictures are made again with it.
 
+**Size (owner, 19 Dec 2026: the gear looked small next to other icons).** Opaque part at 64 px: the gear was 48 x 58 with 1873 pixels; the 29 Haiku icons have a median of 59 x 60 and 2220 pixels (Haiku range 39 to 63 wide), so it was about 16 % smaller. The height was already close to the grid, so three options (`gear_variants.size_compare()`): A as it was; B the same perspective scaled up, 50 x 61, 2112 pixels; C the face turned 20 % further toward the viewer, 56 x 61, 2290 pixels. C keeps the two floor-axis directions but stretches the face along the left axis, so the gear is no longer a true circle in that projection. **The owner chose B.** The gear stays a little narrower than most Haiku icons; that is its shape standing upright, not its size.
+
+![Size options A, B and C between Haiku icons](icon-perspective/settings-gear-size.png)
+
 ## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.

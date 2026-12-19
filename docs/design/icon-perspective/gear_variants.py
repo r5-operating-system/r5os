@@ -39,9 +39,12 @@ def chosen_kw(face=None, wall=None):
 	(reach 0.3, floor 63) ends at x = 61, 8 units past the gear and about 2
 	below it; the Haiku sample: median 5 past (at most 18), about 2 below,
 	never past 64. Rounds 3 and 4 had reach 0.55: 15 past, cut at 64."""
-	return dict(face=face or BLUE, wall=wall or BLUE_WALL, teeth=8, r_out=23, r_root=17,
-		top=0.45, thick=8.5, plane=Plane((26, 35), "upright"), rim=RIM,
-		reach=0.3, shadow_floor=63)
+	# Size B (owner, 19 Dec 2026): the same perspective, scaled up from radius
+	# 23 to 24.5, centre (27, 36); 50 x 61 and 2112 opaque pixels at 64
+	# (was 48 x 58, 1873; Haiku median 59 x 60, 2220). Shadow ends at 63.4.
+	return dict(face=face or BLUE, wall=wall or BLUE_WALL, teeth=8, r_out=24.5,
+		r_root=24.5 * 17 / 23, top=0.45, thick=8.5 * 24.5 / 23,
+		plane=Plane((27, 36), "upright"), rim=RIM, reach=0.3, shadow_floor=63)
 
 STEEL = ((176, 184, 196, 255), (88, 96, 110, 255))
 STEEL_WALL = ((40, 44, 52), (120, 128, 140))
@@ -495,3 +498,52 @@ def chosen_sheet():
 	ImageDraw.Draw(big).rectangle((0, 0, 255, 255), outline=(200, 60, 60, 255))
 	sheet.alpha_composite(big, (2 * 150 + 20, 10))
 	sheet.convert("RGB").save(OUT / "settings-gear-chosen.png")
+
+
+class TurnedPlane(Plane):
+	"""Upright like Plane, with the face turned a little more toward the
+	viewer: the left floor axis keeps its 1:2 slope, the face is `fx` times
+	wider along it."""
+
+	def __init__(self, centre, fx):
+		super().__init__(centre, "upright")
+		self.fx = fx
+
+	def map(self, p):
+		x, y = p
+		cx, cy = self.centre
+		return (cx + x * LEFT_AXIS[0] * self.fx, cy + x * LEFT_AXIS[1] * self.fx - y)
+
+
+def sized_kw(option):
+	"""Size options for the chosen gear (owner, 19 Dec 2026: it looked small
+	next to other icons). Measured at 64 px, opaque part: now 48 x 58, 1873
+	pixels; the 29 Haiku icons: median 59 x 60, 2220 pixels."""
+	kw = chosen_kw()
+	if option == "B":		# same angle, larger: 50 x 61, 2112 px
+		kw.update(plane=Plane((27, 36), "upright"), r_out=24.5, r_root=24.5 * 17 / 23,
+			thick=8.5 * 24.5 / 23)
+	elif option == "C":		# face turned toward the viewer: 56 x 61, 2290 px
+		kw.update(plane=TurnedPlane((28, 35.5), 1.2), r_out=23.5, r_root=23.5 * 17 / 23,
+			thick=8.5 * 23.5 / 23, reach=0.2)	# shadow ends at x = 63.8, 4.8 past
+	return kw
+
+
+def size_compare():
+	names = ["Tracker: prefs folder", "DiskProbe", "Terminal", "Mail"]
+	refs = [(l.replace("Tracker: ", ""), mi.parse(mi.load(p, i))) for l, p, i in mi.HAIKU_SAMPLE if l in names]
+	row = [(l, (lambda icon: lambda size: mi.render(icon, size))(icon)) for l, icon in refs[:2]]
+	row += [(f"gear {o}" + (" (now)" if o == "A" else ""), v(**sized_kw(o))) for o in "ABC"]
+	row += [(l, (lambda icon: lambda size: mi.render(icon, size))(icon)) for l, icon in refs[2:]]
+	cw = 110
+	sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 4 * 12 + 30), (255, 255, 255, 255))
+	draw = ImageDraw.Draw(sheet)
+	y = 10
+	for size in (128, 64, 32, 16):
+		for i, (label, f) in enumerate(row):
+			x = 10 + i * cw + (cw - size) // 2
+			sheet.alpha_composite(f(size), (x, y))
+		y += size + 12
+	for i, (label, f) in enumerate(row):
+		draw.text((10 + i * cw + 8, y), label, fill=(40, 40, 40, 255))
+	sheet.convert("RGB").save(OUT / "settings-gear-size.png")
