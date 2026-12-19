@@ -704,8 +704,8 @@ seed(const char* path)
 			}
 		}
 	}
-	/* Plant Custom, a folder with the read-only attribute, as Windows leaves
-	   a folder it has customised (desktop.ini). It must stay writable. */
+	// Plant Custom, a folder with the read-only attribute, as Windows leaves
+	// a folder it has customised (desktop.ini). It must stay writable.
 	if (status == B_OK) {
 		exfat_node customDir;
 		status = exfat_create(&store, &disk, NULL, &root, "Custom", true,

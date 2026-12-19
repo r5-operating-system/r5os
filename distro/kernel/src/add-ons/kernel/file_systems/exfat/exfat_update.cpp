@@ -684,10 +684,11 @@ name_equal(const exfat_disk* disk, const uint16* left, const uint16* right,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: Howard Hinnant (public domain)
 // SPDX-License-Identifier: LicenseRef-Public-Domain
-/* civil_from_days() is Howard Hinnant's algorithm from "chrono-Compatible
-   Low-Level Date Algorithms" (https://howardhinnant.github.io/
-   date_algorithms.html), which he donated to the public domain. Only the
-   types and the way the result is returned are R5's. */
+// civil_from_days() is Howard Hinnant's algorithm from "chrono-Compatible
+// Low-Level Date Algorithms"
+// (https://howardhinnant.github.io/date_algorithms.html), which he donated to
+// the public domain. Only the types and the way the result is returned are
+// R5's.
 static void
 civil_from_days(int64 days, int* year, unsigned* month, unsigned* day)
 {
