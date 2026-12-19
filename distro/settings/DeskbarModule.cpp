@@ -35,6 +35,8 @@
 #include <Message.h>
 #include <Messenger.h>
 #include <Path.h>
+#include <Roster.h>
+#include <RosterPrivate.h>
 #include <Slider.h>
 #include <SupportDefs.h>
 #include <SpaceLayoutItem.h>
@@ -52,6 +54,7 @@ static const uint32 kMsgChanged = 'r5dc';
 static const uint32 kMsgPlace = 'r5dp';
 static const uint32 kMsgEditTracker = 'r5dt';
 static const uint32 kMsgOpenTheme = 'r5ot';
+static const uint32 kMsgClearRecent = 'r5cr';
 
 // Deskbar's own application messages. They are not in a public header.
 // Sort, Tracker, expanders, labels, and the window flags toggle.
@@ -71,6 +74,9 @@ static const int32 kStyleClassic = 1;
 static const int32 kLayoutVertical = 0;
 static const int32 kLayoutCompact = 1;
 static const int32 kLayoutHorizontal = 2;
+// The Deskbar menu (docs/design/DESKBAR-MENU.md): the desktop applets in
+// All apps, bool "on" (DeskbarMenuPanel.h, kMsgAllAppsApplets)
+static const uint32 kSetAllAppsApplets = 'R5ap';
 
 static const char* kDeskbarSignature = "application/x-vnd.Be-TSKB";
 static const char* kTrackerSignature = "application/x-vnd.Be-TRAK";
@@ -107,6 +113,8 @@ struct DeskbarChoices {
 	int32				layout;
 	bool				rounded;
 	bool				floating;
+	// the desktop applets in All apps of the Deskbar menu
+	bool				allAppsApplets;
 	// Tracker: the icons on the Desktop and in folder windows
 	bool				alignToGrid;
 	bool				autoArrange;
@@ -137,6 +145,7 @@ choices_equal(const DeskbarChoices& a, const DeskbarChoices& b)
 		&& a.layout == b.layout
 		&& a.rounded == b.rounded
 		&& a.floating == b.floating
+		&& a.allAppsApplets == b.allAppsApplets
 		&& a.alignToGrid == b.alignToGrid
 		&& a.autoArrange == b.autoArrange;
 }
@@ -210,6 +219,7 @@ default_choices()
 	choices.layout = kLayoutVertical;
 	choices.rounded = false;
 	choices.floating = true;
+	choices.allAppsApplets = false;
 	choices.alignToGrid = true;
 	choices.autoArrange = true;
 	return choices;
@@ -329,6 +339,8 @@ load_choices()
 				choices.layout = kLayoutVertical;
 			choices.rounded = prefs.GetBool("rounded", choices.rounded);
 			choices.floating = prefs.GetBool("floating", choices.floating);
+			choices.allAppsApplets = prefs.GetBool("allAppsApplets",
+				choices.allAppsApplets);
 		}
 	}
 
@@ -442,6 +454,7 @@ private:
 			DeskbarChoices		_Read() const;
 			void				_SyncEnabled();
 			void				_EditTracker();
+			void				_ClearRecent();
 			void				_SetTargets(BView* view);
 			int32				_Marked(BMenuField* field) const;
 			void				_Mark(BMenuField* field, int32 value);
@@ -460,6 +473,7 @@ private:
 			BSpinner*			fRecentDocsCount;
 			BSpinner*			fRecentFoldersCount;
 			BSpinner*			fRecentAppsCount;
+			BCheckBox*			fAllAppsApplets;
 			DeskbarPlace*		fPlace;
 			BCheckBox*			fShowApplications;
 			BCheckBox*			fAlwaysOnTop;
@@ -488,7 +502,7 @@ public:
 	virtual	const char*			Category() const
 									{ return "personalization"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE_COMMENT("Adjust desktop and Deskbar settings",
+		{ return B_TRANSLATE_COMMENT("Desktop icons, Deskbar place and menu",
 			"Fixed text (AGENTS.md): translate the meaning, keep it short"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT("deskbar desktop menu recent "
@@ -772,6 +786,7 @@ DeskbarView::DeskbarView(DeskbarModule* module)
 	fRecentDocsCount(NULL),
 	fRecentFoldersCount(NULL),
 	fRecentAppsCount(NULL),
+	fAllAppsApplets(NULL),
 	fPlace(NULL),
 	fShowApplications(NULL),
 	fAlwaysOnTop(NULL),
@@ -825,6 +840,11 @@ DeskbarView::DeskbarView(DeskbarModule* module)
 	fRecentDocsCount->SetRange(0, 50);
 	fRecentFoldersCount->SetRange(0, 50);
 	fRecentAppsCount->SetRange(0, 50);
+	fAllAppsApplets = new BCheckBox("applets",
+		B_TRANSLATE("Show desktop applets in All apps"),
+		new BMessage(kMsgChanged));
+	BButton* clearRecent = new BButton("clear recent",
+		B_TRANSLATE("Clear recent items"), new BMessage(kMsgClearRecent));
 
 	fPlace = new DeskbarPlace();
 	fShowApplications = new BCheckBox("show", B_TRANSLATE("Show applications"),
@@ -890,7 +910,12 @@ DeskbarView::DeskbarView(DeskbarModule* module)
 				.End()
 			.AddGlue()
 			.End()
-		.Add(edit);
+		.Add(fAllAppsApplets)
+		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
+			.Add(edit)
+			.Add(clearRecent)
+			.AddGlue()
+			.End();
 	menu->AddChild(menuInner);
 	menu->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
 		B_ALIGN_TOP));
@@ -1051,6 +1076,8 @@ DeskbarView::_Read() const
 		choices.recentFoldersCount = clamp_count(fRecentFoldersCount->Value());
 	if (fRecentAppsCount != NULL)
 		choices.recentAppsCount = clamp_count(fRecentAppsCount->Value());
+	if (fAllAppsApplets != NULL)
+		choices.allAppsApplets = fAllAppsApplets->Value() == B_CONTROL_ON;
 	if (fPlace != NULL)
 		choices.location = fPlace->Location();
 	if (fShowApplications != NULL)
@@ -1153,6 +1180,10 @@ DeskbarView::ApplyState(const DeskbarChoices& choices)
 		fRecentFoldersCount->SetValue(choices.recentFoldersCount);
 	if (fRecentAppsCount != NULL)
 		fRecentAppsCount->SetValue(choices.recentAppsCount);
+	if (fAllAppsApplets != NULL) {
+		fAllAppsApplets->SetValue(choices.allAppsApplets
+			? B_CONTROL_ON : B_CONTROL_OFF);
+	}
 	if (fPlace != NULL)
 		fPlace->SetPlace(choices.location, choices.showApplications);
 	if (fShowApplications != NULL) {
@@ -1205,6 +1236,20 @@ DeskbarView::_EditTracker()
 	status_t status = tracker.SendMessage(&message);
 	if (status != B_OK)
 		syslog(LOG_ERR, "settings deskbar: Tracker: %s", strerror(status));
+}
+
+
+/*!	Empties the recent documents, folders and applications of this
+	account: the registrar's own clear requests. An action, not a setting:
+	Revert does not bring them back.
+*/
+void
+DeskbarView::_ClearRecent()
+{
+	BRoster::Private roster;
+	roster.ClearRecentDocuments();
+	roster.ClearRecentFolders();
+	roster.ClearRecentApps();
 }
 
 
@@ -1269,6 +1314,9 @@ DeskbarView::MessageReceived(BMessage* message)
 		}
 		case kMsgEditTracker:
 			_EditTracker();
+			break;
+		case kMsgClearRecent:
+			_ClearRecent();
 			break;
 		default:
 			BGroupView::MessageReceived(message);
@@ -1491,6 +1539,15 @@ DeskbarModule::_ApplyChoices(const DeskbarChoices& target)
 	fCommitted.recentDocsCount = target.recentDocsCount;
 	fCommitted.recentFoldersCount = target.recentFoldersCount;
 	fCommitted.recentAppsCount = target.recentAppsCount;
+
+	if (fCommitted.allAppsApplets != target.allAppsApplets) {
+		BMessage message(kSetAllAppsApplets);
+		message.AddBool("on", target.allAppsApplets);
+		status = post_deskbar(message);
+		if (status != B_OK)
+			return status;
+	}
+	fCommitted.allAppsApplets = target.allAppsApplets;
 
 	if (fCommitted.location != target.location
 		|| effective_expand(fCommitted) != effective_expand(target)) {

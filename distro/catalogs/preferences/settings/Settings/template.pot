@@ -58,7 +58,7 @@ msgid "Search"
 msgstr ""
 
 msgctxt "Settings window"
-msgid "Could not apply %name%."
+msgid "Couldn't apply %name%."
 msgstr ""
 
 msgctxt "Settings window"
@@ -66,11 +66,11 @@ msgid "System"
 msgstr ""
 
 msgctxt "Settings window"
-msgid "Could not revert %name%."
+msgid "Couldn't revert %name%."
 msgstr ""
 
 msgctxt "Settings window"
-msgid "This page could not be opened."
+msgid "Couldn't open this page."
 msgstr ""
 
 msgctxt "Settings window"
@@ -102,5 +102,5 @@ msgid "The people who use this computer, and how they sign in."
 msgstr ""
 
 msgctxt "Settings window"
-msgid "Could not restore defaults for %name%."
+msgid "Couldn't restore defaults for %name%."
 msgstr ""

@@ -2,20 +2,22 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_mouse\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 #, fuzzy
+#| msgid "More: window focus"
 msgctxt "Settings: Mouse"
-msgid "More: window focus"
-msgstr "Plus : focus des fenêtres"
+msgid "Window focus"
+msgstr "Focus des fenêtres"
 
 #, fuzzy
 msgctxt "Settings: Mouse"
 msgid "Large"
 msgstr "Grand"
 
-#. Fixed text (#5670): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Set how your mouse moves and clicks"
 msgctxt "Settings: Mouse"
-msgid "Set how your mouse moves and clicks"
-msgstr "Régler le déplacement et les clics de la souris"
+msgid "Pointer speed, clicks and scrolling"
+msgstr "Vitesse du pointeur, clics et défilement"
 
 #, fuzzy
 msgctxt "Settings: Mouse"
@@ -99,9 +101,10 @@ msgid "Mouse"
 msgstr "Souris"
 
 #, fuzzy
+#| msgid "Accept first click"
 msgctxt "Settings: Mouse"
-msgid "Accept first click"
-msgstr "Accepter le premier clic"
+msgid "Click an inactive window to use it"
+msgstr "Cliquer sur une fenêtre inactive pour l'utiliser"
 
 #, fuzzy
 msgctxt "Settings: Mouse"

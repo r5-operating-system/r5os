@@ -2,14 +2,16 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_touchpad\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 #, fuzzy
+#| msgid "The lit edge scrolls; the bottom strip is the buttons"
 msgctxt "Settings: Touchpad"
-msgid "The lit edge scrolls; the bottom strip is the buttons"
-msgstr "De verlichte rand scrollt; de onderste strook zijn de knoppen"
+msgid "Scroll on the colored edge. The bottom part of the touchpad works as buttons."
+msgstr "Scroll op de gekleurde rand. Het onderste deel van de touchpad werkt als knoppen."
 
 #, fuzzy
+#| msgid "The bottom strip is the buttons"
 msgctxt "Settings: Touchpad"
-msgid "The bottom strip is the buttons"
-msgstr "De onderste strook zijn de knoppen"
+msgid "The bottom part of the touchpad works as buttons."
+msgstr "Het onderste deel van de touchpad werkt als knoppen."
 
 #, fuzzy
 msgctxt "Settings: Touchpad"
@@ -73,9 +75,10 @@ msgid "Long"
 msgstr "Lang"
 
 #, fuzzy
+#| msgid "The lit edge scrolls"
 msgctxt "Settings: Touchpad"
-msgid "The lit edge scrolls"
-msgstr "De verlichte rand scrollt"
+msgid "Scroll on the colored edge."
+msgstr "Scroll op de gekleurde rand."
 
 #, fuzzy
 msgctxt "Settings: Touchpad"
@@ -127,11 +130,12 @@ msgctxt "Settings: Touchpad"
 msgid "Tapping and scrolling"
 msgstr "Tikken en scrollen"
 
-#. Fixed text (#5670): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Set tapping, scrolling and speed for your touchpad"
 msgctxt "Settings: Touchpad"
-msgid "Set tapping, scrolling and speed for your touchpad"
-msgstr "Stel tikken, scrollen en snelheid van je touchpad in"
+msgid "Tapping, scrolling and speed"
+msgstr "Tikken, scrollen en snelheid"
 
 #, fuzzy
 msgctxt "Settings: Touchpad"

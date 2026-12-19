@@ -471,8 +471,8 @@ action_text(const Shortcut& shortcut)
 	BString text;
 	if (shortcut.program) {
 		BPath path(program_path(shortcut.command.String()).String());
-		text = B_TRANSLATE("Open %program%");
-		text.ReplaceFirst("%program%",
+		text = B_TRANSLATE("Open %app%");
+		text.ReplaceFirst("%app%",
 			path.Leaf() != NULL ? path.Leaf() : shortcut.command.String());
 	} else {
 		text = B_TRANSLATE("Run: %command%");
@@ -940,7 +940,7 @@ ShortcutsView::ShortcutsView(ShortcutsModule* module)
 
 	fActionLabel = new BStringView("action label", B_TRANSLATE("Action:"));
 	fKindMenu = new BPopUpMenu("kind");
-	fProgramItem = new BMenuItem(B_TRANSLATE("Open a program"),
+	fProgramItem = new BMenuItem(B_TRANSLATE("Open an app"),
 		new BMessage(kMsgKindProgram));
 	fCommandItem = new BMenuItem(B_TRANSLATE("Run a command"),
 		new BMessage(kMsgKindCommand));
@@ -1221,8 +1221,8 @@ ShortcutsView::_KeysRecorded(int32 key, uint32 modifiers)
 		Shortcut probe;
 		probe.key = (uint32)key;
 		probe.SetModifiers(modifiers);
-		BString text(B_TRANSLATE("%keys% already does \"%action%\". "
-			"Do you want it to do this instead?"));
+		BString text(B_TRANSLATE("%keys% is already used for \"%action%\". "
+			"Use it for this instead?"));
 		text.ReplaceFirst("%keys%", keys_text(probe));
 		text.ReplaceFirst("%action%", action_text(list[i]));
 		BAlert* alert = new BAlert(B_TRANSLATE("Keyboard shortcuts"),
@@ -1318,8 +1318,8 @@ const char*
 ShortcutsModule::Description() const
 {
 	return B_TRANSLATE_COMMENT(
-		"Start programs and commands with your own keys",
-		"Fixed text (#5658): translate the meaning, keep it short");
+		"Keyboard shortcuts for apps and commands",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 }
 
 
@@ -1375,7 +1375,7 @@ ShortcutsModule::_Apply(const ShortcutList& list)
 {
 	status_t status = write_shortcuts(list);
 	if (status != B_OK) {
-		BString text(B_TRANSLATE("The keyboard shortcuts could not be saved: "
+		BString text(B_TRANSLATE("Couldn't save the keyboard shortcuts: "
 			"%error%"));
 		text.ReplaceFirst("%error%", strerror(status));
 		BAlert* alert = new BAlert(B_TRANSLATE("Keyboard shortcuts"),

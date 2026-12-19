@@ -8,7 +8,7 @@ Cancel	Settings: Rename		Cancel
 Refresh	Settings: Discovery		Refresh
 Printer	Settings: Discovery		Printer
 On this network:	Settings: Discovery		On this network:
-The name could not be saved.	Settings: Discovery		The name could not be saved.
+Couldn't save the name.	Settings: Discovery		Couldn't save the name.
 network bonjour mdns local name hostname ssh ftp telnet share printer airplay	Settings: Discovery	Search words, separated by spaces. Keep the English words and add words in your language.	network bonjour mdns local name hostname ssh ftp telnet share printer airplay
 Name:	Settings: Discovery		Name:
 This computer	Settings: Discovery		This computer
@@ -20,10 +20,10 @@ Rename	Settings: Rename		Rename
 Shared from this computer	Settings: Discovery		Shared from this computer
 Rename…	Settings: Discovery		Rename…
 File sharing	Settings: Discovery		File sharing
-Find devices and services on this network	Settings: Discovery		Find devices and services on this network
+Devices and services on your network	Settings: Discovery		Devices and services on your network
 Enable	ServiceView		Enable
 Find devices (Bonjour)	Settings: Discovery		Find devices (Bonjour)
-Programs can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay.	Settings: Discovery		Programs can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay.
+Apps can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay.	Settings: Discovery		Apps can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay.
 No device answered on this network.	Settings: Discovery		No device answered on this network.
 off	ServiceListItem		off
 Let other devices find this computer	Settings: Discovery		Let other devices find this computer

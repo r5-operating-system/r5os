@@ -1,12 +1,12 @@
 1	english	x-vnd.R5OS-settings_screensaver	2475744774
 screensaver blank idle lock corner preview	Settings: Screen saver	Search words, separated by spaces. Keep the English words and add words in your language.	screensaver blank idle lock corner preview
-To turn the display off, see	Settings: Screen saver		To turn the display off, see
+To turn off the display, go to	Settings: Screen saver		To turn off the display, go to
 No preview available	Settings: Screen saver		No preview available
 Start after:	Settings: Screen saver		Start after:
 Blackness	Settings: Screen saver		Blackness
-Show something on the screen while you are away	Settings: Screen saver	Fixed text (#5662): translate the meaning, keep it short	Show something on the screen while you are away
-Click a corner: ▶ start now, ✕ never start	Settings: Screen saver		Click a corner: ▶ start now, ✕ never start
-Could not load screen saver	Settings: Screen saver		Could not load screen saver
+Screen saver, start time and lock	Settings: Screen saver	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	Screen saver, start time and lock
+Move the pointer to a corner to start the screen saver (▶) or keep it off (✕). Click a corner to choose.	Settings: Screen saver		Move the pointer to a corner to start the screen saver (▶) or keep it off (✕). Click a corner to choose.
+Couldn't load the screen saver	Settings: Screen saver		Couldn't load the screen saver
 Power	Settings: Screen saver		Power
 Test	Settings: Screen saver		Test
 Screen saver	Settings: Screen saver		Screen saver

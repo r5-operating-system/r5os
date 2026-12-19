@@ -79,11 +79,12 @@ msgctxt "Settings: Keyboard"
 msgid "Long"
 msgstr "Lang"
 
-#. Fixed text (#5674): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Choose your keyboard layout and how keys repeat"
 msgctxt "Settings: Keyboard"
-msgid "Choose your keyboard layout and how keys repeat"
-msgstr "Kies je toetsenbordindeling en hoe toetsen herhalen"
+msgid "Layout, key repeat and modifier keys"
+msgstr "Indeling, toetsherhaling en modificatietoetsen"
 
 #. Very short for 'caps lock'
 #, fuzzy
@@ -248,9 +249,10 @@ msgid "Short"
 msgstr "Kort"
 
 #, fuzzy
+#| msgid "Press a key to see it here. Drag a key onto another to swap them; right-click a key for more."
 msgctxt "Settings: Keyboard"
-msgid "Press a key to see it here. Drag a key onto another to swap them; right-click a key for more."
-msgstr "Druk op een toets om hem hier te zien. Sleep een toets op een andere om ze te wisselen; klik met rechts op een toets voor meer."
+msgid "Press a key to see it. Drag one key onto another to swap them, or right-click a key for more options."
+msgstr "Druk op een toets om hem te zien. Sleep een toets op een andere om ze te wisselen, of klik met rechts op een toets voor meer opties."
 
 #. Caps Lock key role name
 #, fuzzy
@@ -337,9 +339,10 @@ msgid "Ctrl (Windows and Linux)"
 msgstr "Ctrl (Windows en Linux)"
 
 #, fuzzy
+#| msgid "A dead key waits for the next letter."
 msgctxt "Settings: Keyboard"
-msgid "A dead key waits for the next letter."
-msgstr "Een dode toets wacht op de volgende letter."
+msgid "A dead key adds an accent to the next letter."
+msgstr "Een dode toets zet een accent op de volgende letter."
 
 #. Label of key above Ctrl, usually Shift
 #, fuzzy

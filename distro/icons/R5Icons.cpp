@@ -1026,6 +1026,16 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			break;
 		}
 
+		// The Deskbar menu (docs/design/DESKBAR-MENU.md): Switch user. The
+		// person in front at the left, the shoulders of the one behind
+		// going behind them.
+		case R5_GLYPH_PEOPLE:
+			glyph_arc(view, space, 9, 8, 3.5f, 0, 360);
+			glyph_arc(view, space, 9, 21, 6.5f, 0, 180);
+			glyph_arc(view, space, 16.5f, 7.5f, 3, 0, 360);
+			glyph_arc(view, space, 17, 19, 5, 0, 115);
+			break;
+
 		default:
 			break;
 	}
@@ -1082,7 +1092,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_CARD)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_PEOPLE)
 		return NULL;
 
 	int32 width = bounds.IntegerWidth() + 1;

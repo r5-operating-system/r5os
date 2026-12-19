@@ -2,7 +2,7 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_shortcuts\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 msgctxt "Settings: Keyboard shortcuts"
-msgid "Open %program%"
+msgid "Open %app%"
 msgstr ""
 
 msgctxt "Settings: Keyboard shortcuts"
@@ -30,11 +30,11 @@ msgid "Run: %command%"
 msgstr ""
 
 msgctxt "Settings: Keyboard shortcuts"
-msgid "The keyboard shortcuts could not be saved: %error%"
+msgid "Couldn't save the keyboard shortcuts: %error%"
 msgstr ""
 
 msgctxt "Settings: Keyboard shortcuts"
-msgid "%keys% already does \"%action%\". Do you want it to do this instead?"
+msgid "%keys% is already used for \"%action%\". Use it for this instead?"
 msgstr ""
 
 msgctxt "Settings: Keyboard shortcuts"
@@ -74,9 +74,9 @@ msgctxt "Settings: Keyboard shortcuts"
 msgid "Mute or unmute the microphone"
 msgstr ""
 
-#. Fixed text (#5658): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 msgctxt "Settings: Keyboard shortcuts"
-msgid "Start programs and commands with your own keys"
+msgid "Keyboard shortcuts for apps and commands"
 msgstr ""
 
 msgctxt "Settings: Keyboard shortcuts"
@@ -112,7 +112,7 @@ msgid "Choose…"
 msgstr ""
 
 msgctxt "Settings: Keyboard shortcuts"
-msgid "Open a program"
+msgid "Open an app"
 msgstr ""
 
 msgctxt "Settings: Keyboard shortcuts"

@@ -121,8 +121,9 @@ msgid "Columns:"
 msgstr "Colonnes :"
 
 #, fuzzy
+#| msgid "The screen mode could not be set.\n"
 msgctxt "Settings: Display"
-msgid "The screen mode could not be set.\n"
+msgid "Couldn't set the screen mode.\n"
 msgstr "Le mode d'écran n'a pas pu être défini.\n"
 
 #, fuzzy
@@ -148,8 +149,9 @@ msgid "This workspace"
 msgstr "Cet espace de travail"
 
 #, fuzzy
+#| msgid "Screens, resolution, and workspaces"
 msgctxt "Settings: Display"
-msgid "Screens, resolution, and workspaces"
+msgid "Screens, resolution and workspaces"
 msgstr "Écrans, résolution et espaces de travail"
 
 #, fuzzy

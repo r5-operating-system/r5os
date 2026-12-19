@@ -44,9 +44,10 @@ msgid "Delete \"%name%\"?\n\nYou can undo this with Revert until you close Setti
 msgstr "Supprimer « %name% » ?\n\nVous pouvez l'annuler avec Rétablir jusqu'à la fermeture des Réglages."
 
 #, fuzzy
+#| msgid "Recognition rule is not valid:\n\n"
 msgctxt "Settings: File types"
-msgid "Recognition rule is not valid:\n\n"
-msgstr "La règle de reconnaissance n'est pas valide :\n\n"
+msgid "This recognition rule isn't valid:\n\n"
+msgstr "Cette règle de reconnaissance n'est pas valide :\n\n"
 
 #, fuzzy
 msgctxt "Settings: File types"
@@ -341,11 +342,12 @@ msgctxt "Attribute Window"
 msgid "Right"
 msgstr "À droite"
 
-#. Fixed text (#5677): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Choose which app opens each kind of file"
 msgctxt "Settings: File types"
-msgid "Choose which app opens each kind of file"
-msgstr "Choisir quelle app ouvre chaque type de fichier"
+msgid "Icons, extensions and apps for each file type"
+msgstr "Icônes, extensions et apps de chaque type de fichier"
 
 #, fuzzy
 msgctxt "Application Type Window"
@@ -384,9 +386,10 @@ msgid "Visible"
 msgstr "Visible"
 
 #, fuzzy
+#| msgid "More: recognition rule, Tracker columns, new or delete a file type"
 msgctxt "Settings: File types"
-msgid "More: recognition rule, Tracker columns, new or delete a file type"
-msgstr "Plus : règle de reconnaissance, colonnes Tracker, créer ou supprimer un type"
+msgid "Recognition rule, Tracker columns, and adding or deleting file types"
+msgstr "Règle de reconnaissance, colonnes Tracker, ajout ou suppression de types"
 
 #, fuzzy
 msgctxt "Settings: File types"
