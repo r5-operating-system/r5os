@@ -137,3 +137,11 @@ msgstr "Régler le bureau et la Deskbar"
 msgctxt "Settings: Desktop and Deskbar"
 msgid "Auto-hide"
 msgstr "Masquage automatique"
+
+msgctxt "Settings: Desktop and Deskbar"
+msgid "Clear recent items"
+msgstr "Effacer les éléments récents"
+
+msgctxt "Settings: Desktop and Deskbar"
+msgid "Show desktop applets in All apps"
+msgstr "Afficher les applets du bureau dans Toutes les applications"

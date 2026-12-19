@@ -57,7 +57,7 @@ using BAppearanceKit::BNote;
 
 
 static const char* kLoginSignature = "application/x-vnd.Haiku-Login";
-static const int32 kPictureSide = 128;
+static const int32 kPictureSide = 256;
 static const char* kDot = " \xc2\xb7 ";
 
 static const uint32 kMsgEdited = 'acEd';
@@ -173,51 +173,6 @@ show_error(const char* text)
 }
 
 
-BBitmap*
-account_picture_from_blob(const void* data, ssize_t size)
-{
-	// Login's format, the same as the separate Users & Accounts program:
-	// width, height, bytes per row and colour space as int32, then the rows.
-	if (data == NULL || size < (ssize_t)(sizeof(int32) * 4))
-		return NULL;
-	const uint8* bytes = (const uint8*)data;
-	int32 width = 0;
-	int32 height = 0;
-	int32 bpr = 0;
-	int32 space = 0;
-	memcpy(&width, bytes, 4);
-	memcpy(&height, bytes + 4, 4);
-	memcpy(&bpr, bytes + 8, 4);
-	memcpy(&space, bytes + 12, 4);
-	if (width < 1 || height < 1 || width > 512 || height > 512)
-		return NULL;
-	if (space != B_RGBA32 && space != B_RGB32)
-		return NULL;
-	if (bpr < width * 4 || bpr > width * 4 + 64)
-		return NULL;
-	if (size < 16 + (ssize_t)bpr * height)
-		return NULL;
-	BBitmap* bitmap = new BBitmap(BRect(0, 0, width - 1, height - 1),
-		(color_space)space);
-	if (bitmap->InitCheck() != B_OK || bitmap->BytesPerRow() < width * 4) {
-		delete bitmap;
-		return NULL;
-	}
-	uint8* dest = (uint8*)bitmap->Bits();
-	int32 copy = width * 4;
-	for (int32 y = 0; y < height; y++)
-		memcpy(dest + y * bitmap->BytesPerRow(), bytes + 16 + y * bpr, copy);
-	if (space == B_RGB32) {
-		for (int32 y = 0; y < height; y++) {
-			uint8* row = dest + y * bitmap->BytesPerRow();
-			for (int32 x = 0; x < width; x++)
-				row[x * 4 + 3] = 255;
-		}
-	}
-	return bitmap;
-}
-
-
 status_t
 account_add_picture_blob(const BBitmap* picture, BMessage& message)
 {
@@ -308,54 +263,6 @@ person_icon(float side)
 }
 
 
-// The photo inside a circle: transparent outside it, with a soft edge.
-static BBitmap*
-round_picture(const BBitmap* photo, int32 side)
-{
-	if (photo == NULL || side < 4 || (photo->ColorSpace() != B_RGBA32
-		&& photo->ColorSpace() != B_RGB32))
-		return NULL;
-	BBitmap* round = new BBitmap(BRect(0, 0, side - 1, side - 1), B_RGBA32);
-	if (round->InitCheck() != B_OK) {
-		delete round;
-		return NULL;
-	}
-	int32 srcSide = photo->Bounds().IntegerWidth() + 1;
-	int32 srcHeight = photo->Bounds().IntegerHeight() + 1;
-	if (srcHeight < srcSide)
-		srcSide = srcHeight;
-	const uint8* src = (const uint8*)photo->Bits();
-	int32 srcBpr = photo->BytesPerRow();
-	uint8* bits = (uint8*)round->Bits();
-	float center = side / 2.0f;
-	for (int32 y = 0; y < side; y++) {
-		uint8* row = bits + y * round->BytesPerRow();
-		for (int32 x = 0; x < side; x++) {
-			float dx = x + 0.5f - center;
-			float dy = y + 0.5f - center;
-			float edge = center - sqrtf(dx * dx + dy * dy);
-			uint8* pixel = row + x * 4;
-			if (edge <= 0) {
-				memset(pixel, 0, 4);
-				continue;
-			}
-			int32 sx = (int32)((x + 0.5f) * srcSide / side);
-			int32 sy = (int32)((y + 0.5f) * srcSide / side);
-			if (sx >= srcSide)
-				sx = srcSide - 1;
-			if (sy >= srcSide)
-				sy = srcSide - 1;
-			const uint8* sample = src + sy * srcBpr + sx * 4;
-			pixel[0] = sample[0];
-			pixel[1] = sample[1];
-			pixel[2] = sample[2];
-			pixel[3] = edge >= 1.0f ? 255 : (uint8)(255 * edge);
-		}
-	}
-	return round;
-}
-
-
 void
 account_draw_picture(BView* view, BRect circle, const BBitmap* photo,
 	bool admin)
@@ -363,24 +270,14 @@ account_draw_picture(BView* view, BRect circle, const BBitmap* photo,
 	if (view == NULL || !circle.IsValid())
 		return;
 	int32 side = circle.IntegerWidth() + 1;
-	if (photo != NULL) {
-		BBitmap* round = round_picture(photo, side);
-		if (round != NULL) {
-			view->PushState();
-			view->SetDrawingMode(B_OP_ALPHA);
-			view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-			view->DrawBitmap(round, circle.LeftTop());
-			view->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-				ui_color(B_DOCUMENT_TEXT_COLOR), 60));
-			view->SetDrawingMode(B_OP_OVER);
-			view->StrokeEllipse(circle);
-			view->PopState();
-			delete round;
-			return;
-		}
-	}
-	BBitmap* icon = person_icon(r5_avatar_icon_side(side));
-	r5_avatar_draw(view, circle, icon, admin);
+	// one decoder, one cut and one drawing for every program (libr5ui,
+	// #5695)
+	BBitmap* round = photo != NULL ? r5_account_picture_round(photo, side)
+		: NULL;
+	BBitmap* icon = round == NULL
+		? person_icon(r5_avatar_icon_side(side)) : NULL;
+	r5_account_picture_draw(view, circle, round, icon, admin);
+	delete round;
 	delete icon;
 }
 

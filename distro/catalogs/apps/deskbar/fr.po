@@ -266,3 +266,43 @@ msgstr ""
 msgctxt "B_USER_DESKBAR_DIRECTORY/Games"
 msgid "Games"
 msgstr "Jeux"
+
+msgctxt "DeskbarMenu"
+msgid "Search apps and settings"
+msgstr "Rechercher des applications et réglages"
+
+msgctxt "DeskbarMenu"
+msgid "Recent"
+msgstr "Récents"
+
+msgctxt "DeskbarMenu"
+msgid "All apps"
+msgstr "Toutes les applications"
+
+msgctxt "DeskbarMenu"
+msgid "Back"
+msgstr "Retour"
+
+msgctxt "DeskbarMenu"
+msgid "Apps"
+msgstr "Applications"
+
+msgctxt "DeskbarMenu"
+msgid "No results"
+msgstr "Aucun résultat"
+
+msgctxt "DeskbarMenu"
+msgid "Pin to menu"
+msgstr "Épingler au menu"
+
+msgctxt "DeskbarMenu"
+msgid "Unpin from menu"
+msgstr "Détacher du menu"
+
+msgctxt "DeskbarMenu"
+msgid "Home"
+msgstr "Dossier personnel"
+
+msgctxt "DeskbarMenu"
+msgid "Enter"
+msgstr "Entrée"

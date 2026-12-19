@@ -59,6 +59,7 @@ Application r5-machine-file :
 Application r5-tray :
 	TrayApp.cpp
 	: be [ TargetLibstdc++ ]
+	: TrayApp.rdef
 ;
 
 DoCatalogs Login :

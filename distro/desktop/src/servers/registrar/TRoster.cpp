@@ -352,8 +352,10 @@ TRoster::HandleAddApplication(BMessage* request)
 		// R13: in the list of the account the application runs as.
 		RecentRefs recent;
 		if (_RecentFor(appUid, recent)) {
+			// with the file, as the registrar finds no app hint of an
+			// account in root's MIME database (issue #5695)
 			if (signature && signature[0] != '\0')
-				recent.apps->Add(signature, flags);
+				recent.apps->Add(signature, flags, &ref);
 			else
 				recent.apps->Add(&ref, flags);
 		}
@@ -2398,6 +2400,9 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 	refs.documents->Clear();
 	refs.folders->Clear();
 	refs.apps->Clear();
+	// the times of the lists, by index (issue #5695)
+	std::map<uint32, bigtime_t> documentTimes;
+	std::map<uint32, bigtime_t> folderTimes;
 
 	// Now we just walk through the file and read in the info
 	while (true) {
@@ -2411,6 +2416,10 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 				etDoc,
 				etFolder,
 				etApp,
+				etDocTimes,
+				etFolderTimes,
+				etAppTime,
+				etAppPath,
 				etSomethingIsAmiss,
 			} type;
 
@@ -2420,6 +2429,14 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 				type = etFolder;
 			else if (strcmp(str, "RecentApp") == 0)
 				type = etApp;
+			else if (strcmp(str, "RecentDocTimes") == 0)
+				type = etDocTimes;
+			else if (strcmp(str, "RecentFolderTimes") == 0)
+				type = etFolderTimes;
+			else if (strcmp(str, "RecentAppTime") == 0)
+				type = etAppTime;
+			else if (strcmp(str, "RecentAppPath") == 0)
+				type = etAppPath;
 			else
 				type = etSomethingIsAmiss;
 
@@ -2499,6 +2516,74 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 					break;
 				}
 
+				// When each entry was last added (issue #5695): pairs of
+				// index and time, and one time per application
+				case etDocTimes:
+				case etFolderTimes:
+				{
+					std::map<uint32, bigtime_t>& times = type == etDocTimes
+						? documentTimes : folderTimes;
+					char index[B_PATH_NAME_LENGTH];
+					char time[B_PATH_NAME_LENGTH];
+					while (true) {
+						streamError = stream.GetString(index);
+						if (!streamError)
+							streamError = stream.GetString(time);
+						if (streamError)
+							break;
+						times[strtoul(index, NULL, 10)]
+							= strtoll(time, NULL, 10);
+					}
+					if (streamError != RosterSettingsCharStream::kEndOfLine
+						&& streamError
+							!= RosterSettingsCharStream::kEndOfStream) {
+						stream.SkipLine();
+					}
+					break;
+				}
+
+				case etAppTime:
+				{
+					char app[B_PATH_NAME_LENGTH];
+					char time[B_PATH_NAME_LENGTH];
+					streamError = stream.GetString(app);
+					if (!streamError)
+						streamError = stream.GetString(time);
+					if (!streamError) {
+						BPrivate::Storage::to_lower(app);
+						refs.apps->fAppTimes[app] = strtoll(time, NULL, 10);
+					} else if (streamError
+							!= RosterSettingsCharStream::kEndOfLine
+						&& streamError
+							!= RosterSettingsCharStream::kEndOfStream) {
+						stream.SkipLine();
+					}
+					break;
+				}
+
+				// the file of an application (issue #5695)
+				case etAppPath:
+				{
+					char app[B_PATH_NAME_LENGTH];
+					char path[B_PATH_NAME_LENGTH];
+					entry_ref ref;
+					streamError = stream.GetString(app);
+					if (!streamError)
+						streamError = stream.GetString(path);
+					if (!streamError)
+						streamError = get_ref_for_path(path, &ref);
+					if (!streamError) {
+						BPrivate::Storage::to_lower(app);
+						refs.apps->fAppRefs[app] = ref;
+					} else if (streamError
+							!= RosterSettingsCharStream::kEndOfLine
+						&& streamError
+							!= RosterSettingsCharStream::kEndOfStream) {
+						stream.SkipLine();
+					}
+					break;
+				}
+
 				default:
 					// Something was amiss; skip to the next line
 					stream.SkipLine();
@@ -2515,6 +2600,20 @@ TRoster::_ReadRecentLists(const BString& data, RecentRefs& refs)
 	// indices we read for each entry (largest index first)
 	refs.documents->fEntryList.sort(larger_index);
 	refs.folders->fEntryList.sort(larger_index);
+
+	// and give each entry its time back (issue #5695)
+	std::list<recent_entry*>* lists[2] = { &refs.documents->fEntryList,
+		&refs.folders->fEntryList };
+	std::map<uint32, bigtime_t>* times[2] = { &documentTimes, &folderTimes };
+	for (int32 i = 0; i < 2; i++) {
+		for (std::list<recent_entry*>::iterator item = lists[i]->begin();
+				item != lists[i]->end(); item++) {
+			std::map<uint32, bigtime_t>::iterator found
+				= times[i]->find((*item)->index);
+			if (found != times[i]->end())
+				(*item)->time = found->second;
+		}
+	}
 
 	D(
 		printf("----------------------------------------------------------------------\n");
