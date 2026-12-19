@@ -75,6 +75,7 @@ What a launcher still needs:
 | Keymap | `application/x-vnd.Haiku-Keymap` | `keyboard` | Covered except the font menu for the key labels and "Open…" of a keymap file elsewhere (owner left them out) → launcher | Launcher (18 Dec 2026, #5674) |
 | FileTypes | `application/x-vnd.Haiku-FileTypes` | `filetypes` | Main window and Application types window covered (tabs File types and Apps) except "Same as…", File > Open… and the list settings (owner left them out); the windows for one file and one application stay → launcher for both windows | Launcher, keeps its file and application windows (18 Dec 2026, #5677) |
 | Tracker | `application/x-vnd.Haiku-TrackerPreferences` | `tracker` | Covered since 13 Dec 2026 (tabs Windows, Desktop, Volume icons, Disk mount, Network shares); the program only opens the page | Launcher (13 Dec 2026); out of the Deskbar Preferences menu since 18 Dec 2026 |
+| Repositories | `application/x-vnd.Haiku-Repositories` | `softwareupdate`, tab `repositories` | Covered by the Repositories tab of Software update (19 Dec 2026, #5702); Haiku's program took no arguments or drops | Launcher (19 Dec 2026, #5702; regular image only) |
 | Sounds | see below | `sound` | Not yet: the page is only an "Open" button | Open |
 
 Not a preference program, so no launcher: Theme (no separate program),
@@ -401,7 +402,7 @@ Applications (`/boot/system/apps`, Deskbar > Applications). The page's
 
 ## Programs without any page
 
-E-mail, Media (an application since #5679), Repositories: no Settings page,
-so they stay as they are. Out of scope for this step. Tracker preferences has had
+E-mail, Media (an application since #5679): no Settings page,
+so they stay as they are. Out of scope for this step. Repositories became a launcher on 19 Dec 2026 (#5702). Tracker preferences has had
 the page `tracker` since 13 Dec 2026 and FileTypes the page `filetypes`
 since #5677; both are launchers in `R5_SETTINGS_LAUNCHERS`.
