@@ -327,6 +327,11 @@ The owner's direction (19 Dec 2026): sketch 1, one upright gear; these rounds on
 ![Variant a in DiskProbe's colours](icon-perspective/settings-gears-diskprobe.png)
 ![The same on a dark background](icon-perspective/settings-gears-diskprobe-dark.png)
 
+All fifteen variants (a to l, a1 to a3), each directly next to DiskProbe at 64, 32 and 16 px, as two icons stand side by side in Tracker or the Deskbar (`gear_variants.py pairs`):
+
+![Every variant next to DiskProbe](icon-perspective/settings-gears-pairs.png)
+![The same on a dark background](icon-perspective/settings-gears-pairs-dark.png)
+
 ## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.

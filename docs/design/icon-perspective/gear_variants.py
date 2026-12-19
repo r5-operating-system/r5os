@@ -225,3 +225,34 @@ def round3b():
 
 if __name__ == "__main__" and "diskprobe" in __import__("sys").argv:
 	round3b()
+
+
+def pairs():
+	"""Every variant directly next to DiskProbe, at 64, 32 and 16 px, the
+	way two icons stand side by side in Tracker or the Deskbar."""
+	ref = mi.parse(mi.load("haiku/src/apps/diskprobe/DiskProbe.rdef", None))
+	items = VARIANTS + ROUND3B[1:]
+	cols = 5
+	cw, ch = 190, 150
+	rows = (len(items) + cols - 1) // cols
+	for name, background, text in (("settings-gears-pairs.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("settings-gears-pairs-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (cols * cw + 20, rows * ch + 10), background)
+		draw = ImageDraw.Draw(sheet)
+		for i, (label, f) in enumerate(items):
+			x0 = 10 + (i % cols) * cw
+			y0 = 8 + (i // cols) * ch
+			sheet.alpha_composite(mi.render(ref, 64), (x0 + 20, y0))
+			sheet.alpha_composite(f(64), (x0 + 92, y0))
+			x = x0 + 20
+			for size in (32, 16):
+				y = y0 + 72 + (32 - size)
+				sheet.alpha_composite(mi.render(ref, size), (x, y))
+				sheet.alpha_composite(f(size), (x + size + 4, y))
+				x += 2 * size + 24
+			draw.text((x0 + 20, y0 + 112), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)
+
+
+if __name__ == "__main__" and "pairs" in __import__("sys").argv:
+	pairs()
