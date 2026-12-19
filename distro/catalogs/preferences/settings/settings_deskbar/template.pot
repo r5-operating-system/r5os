@@ -110,3 +110,11 @@ msgstr ""
 msgctxt "Settings: Desktop and Deskbar"
 msgid "Auto-hide"
 msgstr ""
+
+msgctxt "Settings: Desktop and Deskbar"
+msgid "Clear recent items"
+msgstr ""
+
+msgctxt "Settings: Desktop and Deskbar"
+msgid "Show desktop applets in All apps"
+msgstr ""

@@ -955,6 +955,11 @@ LoginView::_FillUsers()
 				accounts[i].login.String(), accounts[i].displayName.String(),
 				accounts[i].role.String(), fCardAvatar, message);
 			card->SetSignedIn(is_user_signed_in(accounts[i].login.String()));
+			// the account's own photo (libr5ui, #5695), read once per list
+			BBitmap* picture = r5_account_picture(
+				accounts[i].login.String(), 0);
+			card->SetPicture(picture);
+			delete picture;
 			card->SetTarget(this);
 			grid->AddView(card, (int32)(i % 2), (int32)(i / 2));
 		}
@@ -975,6 +980,10 @@ LoginView::_FillUsers()
 				accounts[i].displayName.String(), accounts[i].role.String(),
 				fListAvatar);
 			item->SetSignedIn(is_user_signed_in(accounts[i].login.String()));
+			BBitmap* picture = r5_account_picture(
+				accounts[i].login.String(), 0);
+			item->SetPicture(picture);
+			delete picture;
 			fUserList->AddItem(item);
 		}
 		fUserList->Select(0);
@@ -1025,6 +1034,9 @@ LoginView::_ShowSelected(const char* login, const char* displayName,
 	roleText.SetToFormat("@%s \xc2\xb7 %s", login, shown_role(effectiveRole));
 	fBannerRole->SetText(roleText.String());
 	fBannerAvatar->SetHighlighted(admin);
+	BBitmap* picture = r5_account_picture(login, 0);
+	fBannerAvatar->SetPicture(picture);
+	delete picture;
 
 	fActiveName->SetText(display);
 	BString badge;

@@ -138,3 +138,11 @@ msgstr "Pictogrammen"
 msgctxt "Settings: Desktop and Deskbar"
 msgid "Auto-hide"
 msgstr "Automatisch verbergen"
+
+msgctxt "Settings: Desktop and Deskbar"
+msgid "Clear recent items"
+msgstr "Recente items wissen"
+
+msgctxt "Settings: Desktop and Deskbar"
+msgid "Show desktop applets in All apps"
+msgstr "Bureau-applets tonen in Alle apps"

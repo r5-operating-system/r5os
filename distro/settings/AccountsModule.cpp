@@ -825,7 +825,7 @@ AccountsView::Reload(const char* select)
 			const void* data = NULL;
 			ssize_t size = 0;
 			if (profile.FindData("picture", B_RAW_TYPE, &data, &size) == B_OK)
-				photo = account_picture_from_blob(data, size);
+				photo = r5_account_picture_from_data(data, size);
 		}
 		fList->AddItem(new AccountItem(info, photo));
 		delete photo;
@@ -923,7 +923,7 @@ AccountsView::_ShowAccount(const AccountInfo& info)
 		const void* data = NULL;
 		ssize_t size = 0;
 		if (reply.FindData("picture", B_RAW_TYPE, &data, &size) == B_OK) {
-			photo = account_picture_from_blob(data, size);
+			photo = r5_account_picture_from_data(data, size);
 			values.AddData("picture", B_RAW_TYPE, data, size);
 		}
 		if (fModule != NULL)
