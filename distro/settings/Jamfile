@@ -226,10 +226,23 @@ Addon settings_licenses :
 
 # Software update (owner, 13 Dec 2026): the fourth page under About R5,
 # on libr5update (the R5 update service, docs/LIBR5.md "Update service").
+# Its Repositories tab (#5702, RepositoriesTab.cpp) builds Haiku's
+# Repositories row, Add window, task looper and list file unchanged
+# (src/preferences/repositories; the list file is R5's copy in distro/rest,
+# which writes through Login). That folder is on the quote path through
+# SEARCH_SOURCE; no other folder here has its header names.
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences repositories ] ;
 Addon settings_softwareupdate :
 	SoftwareUpdateModule.cpp
+	RepositoriesTab.cpp
+	AddRepoWindow.cpp
+	RepoRow.cpp
+	RepositoriesSettings.cpp
+	TaskLooper.cpp
+	TaskTimer.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) libr5update.so
+	: $(r5SettingsLibs) libr5update.so libr5admin.so package
+		libcolumnlistview.a
 	;
 
 Addon settings_display :
@@ -492,7 +505,9 @@ R5SettingsPageCatalog settings_about : AboutModule.cpp ;
 R5SettingsPageCatalog settings_whatsnew : WhatsNewModule.cpp ;
 R5SettingsPageCatalog settings_credits : CreditsModule.cpp ;
 R5SettingsPageCatalog settings_licenses : LicensesModule.cpp ;
-R5SettingsPageCatalog settings_softwareupdate : SoftwareUpdateModule.cpp ;
+R5SettingsPageCatalog settings_softwareupdate : SoftwareUpdateModule.cpp
+	RepositoriesTab.cpp AddRepoWindow.cpp RepoRow.cpp TaskLooper.cpp
+	TaskTimer.cpp constants.h ;
 R5SettingsPageCatalog settings_display : DisplayModule.cpp DisplayScreens.cpp ;
 R5SettingsPageCatalog settings_wifi : WiFiModule.cpp ;
 R5SettingsPageCatalog settings_connections : ConnectionsModule.cpp NetworkPage.cpp ;
