@@ -95,6 +95,8 @@ SOURCES = (
     "CreditsModule.cpp",
     "LicensesModule.cpp",
     "SoftwareUpdateModule.cpp",
+    "RepositoriesTab.cpp",
+    "RepositoriesTab.h",
     "SettingsHost.cpp",
     "SettingsHost.h",
     "SettingsIndex.h",

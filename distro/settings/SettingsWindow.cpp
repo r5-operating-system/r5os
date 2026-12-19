@@ -1082,6 +1082,14 @@ SettingsWindow::MessageReceived(BMessage* message)
 			const char* moduleId = NULL;
 			if (message->FindString("module", &moduleId) == B_OK) {
 				_ShowModule(moduleId);
+				// A page opened from a search gets the search text, so it
+				// can show the part that was searched for (#5702: Software
+				// update's Repositories tab). A page that has no use for it
+				// ignores "--search".
+				if (!message->HasString("args") && fQuery.Length() > 0) {
+					message->AddString("args", "--search");
+					message->AddString("args", fQuery);
+				}
 				_PassPageArguments(moduleId, message);
 				break;
 			}
