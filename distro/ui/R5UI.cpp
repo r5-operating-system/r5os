@@ -692,16 +692,26 @@ r5_account_picture_round(const BBitmap* photo, float sideFloat)
 				memset(pixel, 0, 4);
 				continue;
 			}
-			int32 sx = (int32)((x + 0.5f) * srcSide / side);
-			int32 sy = (int32)((y + 0.5f) * srcSide / side);
-			if (sx >= srcSide)
-				sx = srcSide - 1;
-			if (sy >= srcSide)
-				sy = srcSide - 1;
-			const uint8* sample = src + sy * srcBpr + sx * 4;
-			pixel[0] = sample[0];
-			pixel[1] = sample[1];
-			pixel[2] = sample[2];
+			// the mean of the source pixels under this one, so a photo of
+			// 256 is as smooth at 40 as one of 128 (a photo smaller than
+			// the circle repeats its pixels)
+			int32 x0 = x * srcSide / side;
+			int32 x1 = std::max(x0 + 1, (x + 1) * srcSide / side);
+			int32 y0 = y * srcSide / side;
+			int32 y1 = std::max(y0 + 1, (y + 1) * srcSide / side);
+			uint32 sum[3] = { 0, 0, 0 };
+			for (int32 sy = y0; sy < y1; sy++) {
+				const uint8* sample = src + sy * srcBpr + x0 * 4;
+				for (int32 sx = x0; sx < x1; sx++, sample += 4) {
+					sum[0] += sample[0];
+					sum[1] += sample[1];
+					sum[2] += sample[2];
+				}
+			}
+			uint32 count = (uint32)((x1 - x0) * (y1 - y0));
+			pixel[0] = (uint8)(sum[0] / count);
+			pixel[1] = (uint8)(sum[1] / count);
+			pixel[2] = (uint8)(sum[2] / count);
 			pixel[3] = edge >= 1.0f ? 255 : (uint8)(255 * edge);
 		}
 	}

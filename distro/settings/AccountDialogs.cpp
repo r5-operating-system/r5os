@@ -57,7 +57,7 @@ using BAppearanceKit::BNote;
 
 
 static const char* kLoginSignature = "application/x-vnd.Haiku-Login";
-static const int32 kPictureSide = 128;
+static const int32 kPictureSide = 256;
 static const char* kDot = " \xc2\xb7 ";
 
 static const uint32 kMsgEdited = 'acEd';
