@@ -5,7 +5,8 @@
  * exFAT updates from the public specification (Microsoft, 2019): allocation
  * bitmap, FAT chains, NoFatChain, directory-entry checksums, name hash,
  * valid data length and the dirty flag. This file does not contain code
- * from Linux fs/exfat, exfatprogs or exfat-fuse.
+ * from Linux fs/exfat, exfatprogs or exfat-fuse. civil_from_days() is
+ * Howard Hinnant's public-domain date algorithm (see there).
  */
 
 #ifdef EXFAT_HOST_TEST
@@ -680,7 +681,13 @@ name_equal(const exfat_disk* disk, const uint16* left, const uint16* right,
 }
 
 
-/* Howard Hinnant, public domain (civil_from_days, 2013). */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: Howard Hinnant (public domain)
+// SPDX-License-Identifier: LicenseRef-Public-Domain
+/* civil_from_days() is Howard Hinnant's algorithm from "chrono-Compatible
+   Low-Level Date Algorithms" (https://howardhinnant.github.io/
+   date_algorithms.html), which he donated to the public domain. Only the
+   types and the way the result is returned are R5's. */
 static void
 civil_from_days(int64 days, int* year, unsigned* month, unsigned* day)
 {
@@ -698,6 +705,7 @@ civil_from_days(int64 days, int* year, unsigned* month, unsigned* day)
 	*month = m;
 	*day = d;
 }
+// SPDX-SnippetEnd
 
 
 static void
