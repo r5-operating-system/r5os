@@ -211,7 +211,7 @@ The tool is for drawing an icon in this view: a grid on the floor axes, snapping
 | Fits "look before you build" | Yes: the nearest Haiku program | No: duplicates Icon-O-Matic | Fits repeatable artwork (the pebble, document labels), not drawing |
 | Work | Grid, snap, two primitives, a light menu, a check panel | Everything | Primitives and a format |
 
-**Owner's choice (19 Dec 2026): A and a Windows app.** Recommended was A alone; It already has the canvas, paths, styles with gradients, transformers (including perspective), LOD, the 16/32/64 snap grid and the exporters. What is missing is small and fits its existing menus. B would be a second Icon-O-Matic. C stays the way for generated artwork (the pebble, document labels, folder badges) and can call the same check.
+**Owner's choice (19 Dec 2026): A and a Windows app.** Recommended was A alone. Icon-O-Matic already has the canvas, paths, styles with gradients, transformers (including perspective), LOD, the 16/32/64 snap grid and the exporters. What is missing is small and fits its existing menus. B would be a second Icon-O-Matic. C stays the way for generated artwork (the pebble, document labels, folder badges) and can call the same check.
 
 ### The Windows app
 
