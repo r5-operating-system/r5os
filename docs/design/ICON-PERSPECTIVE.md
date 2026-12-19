@@ -9,7 +9,9 @@ Research and design, 19 Dec 2026 (issue [#5699](https://github.com/r5-operating-
 3. **Check:** `icon-view` warns only for the first round, with an exception list; after that the outline and the shadow direction can fail a pull request (section 6).
 4. **Icon designer:** both Icon-O-Matic extended (on R5) **and** a Windows app, because icons must also be made on Windows. The Windows app is a Python program (Tk) on the same core as the check: one HVIF reader and writer, one renderer, one table of rule numbers (section 7).
 
-Still the owner's: what happens to the Writan, Sendan, pebble and Settings icons (C1, C2); this round changes none of them.
+5. **Settings icon (C2):** the pebble stays as it is, but Settings gets an icon of its own: a new object drawn the Haiku way (floor axes, outline, shadow to the right) with Haiku's preferences wrench. Settings first, as the trial; the other R5 icons (Writan, Sendan, Aomi, Patience, Wi-Fi) wait until that one is liked. Sketches first, next to real Haiku icons at 16, 32 and 64 px; the owner picks; then the HVIF is written by a generator script, like the pebble's. The line in AGENTS.md ("The Settings application icon is that pebble with the preferences wrench") changes in the pull request that ships the new icon, with the owner's OK on the text.
+
+This round changes no icon.
 
 Files next to this page, in `docs/design/icon-perspective/`:
 
@@ -130,12 +132,41 @@ A run of 2 is a 1:2 edge, a run of 1 a 45° edge: BeOS's pixel edges use the sam
 ![R5 icons](icon-perspective/r5-sample.png)
 ![Haiku and R5 at 16, 32 and 64 px](icon-perspective/haiku-vs-r5-sizes.png)
 
+### HVIF Store (hvif-store.art), an outside collection
+
+Added at the owner's request (19 Dec 2026). https://hvif-store.art/ is a public collection of HVIF icons with a search, an upload form and a download per icon (HVIF, SVG, Icon-O-Matic source). Read on 19 Dec 2026:
+
+- **No terms of use, no robots.txt** (404), no bulk archive. The site links Haiku's Icon Guidelines and hvif-tools. Each icon carries its own licence, chosen by the person who uploaded it from a fixed list (MIT, CC-BY-3.0, CC-BY-NC-SA-4.0, CC-BY-SA-3.0, CC-BY-SA-4.0, DSL, Freeware, GPL-2, GPL-3, LGPL-2.1). The site does not verify it.
+- **1292 icons.** Licences: MIT 1148, DSL (Design Science License, a copyleft licence for art) 139, GPL-2 4, LGPL-2.1 1.
+- **Authors** (as entered, by count): zuMi 452, Haiku, Inc. 426 (copies of Haiku's own icons), 3dEyes 145, Matthew McClintock 139 (all DSL), Meanwhile 57, Arti 50, humdinger 12, daniel3663 2, and one each by DigitalBox, Wassim (LGPL-2.1), EXL, JureLc (GPL-2), AmirHossein Shams (GPL-2), Justin Stressman and "Lazarus Project" (GPL-2). Two icons have no author (Kchmviewer MIT, KMines GPL-2): those stay out.
+- **What was fetched:** the list of all icons (one request to the site's own `api.php`), then 37 MIT application icons, one copy each, through the site's own download button (`download.php`), 1.5 s apart: 10 by zuMi, 8 by 3dEyes, 8 by Meanwhile, 8 by Arti, 3 by humdinger. They were measured outside the tree and are **not committed**; no render of them is in this pull request. `measure_icons.py outside <folder> <list>` repeats the measurement on any such sample.
+
+| Measure | 37 HVIF Store icons | Haiku (29, above) |
+|---|---|---|
+| Oblique edges at 1:1 up / 1:2 down | 17 % / 14 % (peaks −44° and +26°) | 17 % / 26 % |
+| Other angles | 58 % (Arti's 8 icons have no straight edge at all: fruit, animals, logos) | 50 % |
+| Shadow to the right | 35 of 37 (Vim and Gnash have none) | 28 of 29 |
+| Outline at 32 px, 90 % or more | 34 of 37 (Wine by Arti 83 %, FotoWall 82 %, Beacon 68 %) | 29 of 29 |
+| Linear gradients lighter to the left or upper left | 62 % | 37 % (53 % for the whole top-left quarter) |
+
+So the collection follows Haiku's view, shadow and outline about as closely as Haiku's own icons. Most of it is drawn the same way.
+
+**Licence and trademark notes.** The licence is what the uploader chose; a later check per icon must still look at the source (an upload titled Firefox, Telegram, Vim, Wine or RetroArch is the artwork of a trademarked logo, and MIT on the drawing does not cover the trademark). The DSL icons are copyleft: if one is ever used, changes to it stay DSL. GPL icons follow the GPL rules in `docs/LICENSING.md`.
+
+**How R5 could take MIT icons later** (the owner's decision; nothing is taken in this round):
+
+1. One folder, `distro/artwork/hvif-store/`, one `.hvif` per icon, unchanged bytes, named after the store's id (`1316-chipass.hvif`).
+2. A table `distro/artwork/hvif-store/SOURCES.tsv`: store id, title, author, licence, the `hvif_hash` the store gives, the date. A check compares the hash, so an icon is never changed silently (a changed icon gets a new line).
+3. `THIRD_PARTY_NOTICES.md` gets one entry per author ("HVIF Store icons by zuMi, MIT"), with the MIT text in `LICENSES/`, as for Haiku's icons (`distro/icons/HAIKU_ICON_NOTICE.txt`).
+4. Only MIT (and, with the owner's OK per icon, CC-BY), only with an author, and no trademarked logos; DSL, GPL, NC and "Freeware" stay out.
+5. Each icon passes the `icon-view` check of section 6 before it is used, like R5's own.
+
 ## 4. Conflicts with R5's decisions so far
 
 | # | R5 decision | Haiku guideline and measurement | Conflict |
 |---|---|---|---|
 | C1 | Writan icon (`docs/design/WRITAN.md`, owner 4 Dec 2026) and Sendan icon (`docs/design/MAIL.md` decision 25): a tile in perspective, its shadow to the lower left, no black outline | Floor axes 26.6° / 45°, cast shadow straight to the right, black outline | All three: view, shadow direction, outline. The measured tile shadow lies under and slightly right of the tile; "lower left" holds for the bar's shadow on the tile |
-| C2 | The pebble and the Settings icon (AGENTS.md "The pebble", owner 9 Dec 2026): no gloss, no shadow, no outline; the Settings icon is the pebble with the wrench | Outline and cast shadow on every icon | #5699 asks for a Settings icon that looks like Haiku's. Under AGENTS.md that needs the owner on both the pebble and the Settings icon |
+| C2 | The pebble and the Settings icon (AGENTS.md "The pebble", owner 9 Dec 2026): no gloss, no shadow, no outline; the Settings icon is the pebble with the wrench | Outline and cast shadow on every icon | #5699 asks for a Settings icon that looks like Haiku's. **Decided 19 Dec 2026:** the pebble stays; Settings gets a new Haiku-style object with the wrench (Owner's choices, 5) |
 | C3 | The 9 Nov 2026 icon rule (in `docs/design/APPSOLUTELY.md`; the trial scripts in `generated/icons-r5/trial` are outside git and not on this machine): drop each icon's own shadow, one size (50 of 64) and baseline (57), one thin outline `#1b1b1b`, one cast shadow offset (2.6, 2.2) at about 26 % | A shadow projected on the floor, straight to the right, alpha about 40 %; outline black, 1 px at 32 (2 units of 64); Haiku icons fill 59 to 63 of 64 and reach down to 62 to 64 | The 9 Nov drop shadow goes to the lower right; Haiku's runs along the floor to the right. A size of 50 and a baseline of 57 shrink Haiku icons by about a fifth. The 9 Nov rule was never applied to the shipped icons |
 | C4 | Issue #5699: "three-quarter view from the top left" | Icon Guidelines: viewer above and left of the front corner. HIG chapter 7: "above and to the right", about 30° | No conflict with the Icon Guidelines; Haiku's HIG contradicts them. This draft follows the Icon Guidelines and the measurements |
 | C5 | Aomi, Patience, Wi-Fi, Doubles: flat or partly outlined | Outline 94 to 100 % in Haiku | These icons are not on the rule; listed for a later round, not changed now |
@@ -259,7 +290,20 @@ The mockup is `icon-perspective/icon-designer-mockup.html`: Icon-O-Matic's windo
 7. The Windows app on the shared core.
 8. Later, by the owner's choice: the R5 icons of section 3 that do not pass (#5699).
 
-## 8. Found on the way
+## 8. Settings icon: first sketches
+
+The owner's choice 5: a new object drawn the Haiku way, with the wrench. Three sketches by `icon-perspective/settings_sketches.py` (Pillow; the real icon will be HVIF from a generator). All three stand on the floor axes (front face 36 right and 18 up from the front corner, side 8 by 8), have a black outline of 2 units, a black shadow at 40 % straight to the right, and Haiku's preferences wrench (the last two shapes of Tracker's `R_PrefsDirIcon`, as the Settings icon has now). Haiku puts the wrench at the lower left, so the controls sit to its right.
+
+- **A, console:** a thin upright panel with three sliders (orange, green, blue knobs).
+- **B, desk:** a low mixing desk on the floor with three sliders on its top.
+- **C, dials:** the upright panel with two dials and a switch.
+
+![Settings sketches next to Haiku icons at 16, 32 and 64 px](icon-perspective/settings-sketches.png)
+![The three sketches at 128 px](icon-perspective/settings-sketches-128.png)
+
+Open: which one, and the colour of the panel (now a cool grey-blue metal; Haiku's preference icons use stronger colours).
+
+## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.
 - `measure_icons.py` fails on Tracker's Person icon ("shape type"); not looked into.

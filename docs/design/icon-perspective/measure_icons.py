@@ -649,7 +649,7 @@ BEOS_SAMPLE = [
 
 
 def load(path, ident):
-	full = ROOT / path
+	full = pathlib.Path(path) if pathlib.Path(path).is_absolute() else ROOT / path
 	if not full.exists():
 		return None
 	icons = vector_icons(full)
@@ -897,7 +897,29 @@ def render_all():
 		grid_overlay(render(parse(data), 192), 192, OUT / f"axes-{name}.png")
 
 
+def outside_sample(folder, listing):
+	"""Icons from a folder outside the tree (for example a sample from
+	hvif-store.art), listed as 'id|title|author|license' lines; the files
+	are <id>.hvif. Nothing is copied into the tree."""
+	sample = []
+	for line in pathlib.Path(listing).read_text(encoding="utf-8").splitlines():
+		if not line.strip():
+			continue
+		ident, title, author, licence = line.split("|")
+		sample.append((f"{title} ({author}, {licence})",
+			str(pathlib.Path(folder) / f"{ident}.hvif"), None))
+	return sample
+
+
 def main():
+	if len(sys.argv) > 3 and sys.argv[1] == "outside":
+		sample = outside_sample(sys.argv[2], sys.argv[3])
+		report("Outside sample", measure(sample))
+		if len(sys.argv) > 4:
+			entries = [(label.split(" (")[0], render(parse(load(path, None)), 64))
+				for label, path, ident in sample]
+			sheet(entries, 64, pathlib.Path(sys.argv[4]), columns=10)
+		return
 	if len(sys.argv) > 1 and sys.argv[1] == "render":
 		render_all()
 		return
