@@ -26,6 +26,8 @@ OUT = pathlib.Path(__file__).resolve().parent
 # (mean run 3.3 px at 64, 1.7 at 32; the gear: 2.9 and 1.7). Rounds 3 and 4
 # used 2.0, which came out at 3.9 and 2.0: visibly heavier (owner, 19 Dec).
 OUTLINE = 1.5
+# The dark edge of the gear's front face (64-grid units; owner, 19 Dec 2026).
+RIM = 0.75
 
 
 def chosen_kw(face=None, wall=None):
@@ -34,7 +36,7 @@ def chosen_kw(face=None, wall=None):
 	the top tooth to y = 0 and cut the outline there): centre (26, 35),
 	radii 23 and 17, thickness 8.5, same proportions as before."""
 	return dict(face=face or BLUE, wall=wall or BLUE_WALL, teeth=8, r_out=23, r_root=17,
-		top=0.45, thick=8.5, plane=Plane((26, 35), "upright"))
+		top=0.45, thick=8.5, plane=Plane((26, 35), "upright"), rim=RIM)
 
 STEEL = ((176, 184, 196, 255), (88, 96, 110, 255))
 STEEL_WALL = ((40, 44, 52), (120, 128, 140))
@@ -87,7 +89,7 @@ def profile(r_out, r_root, teeth, shape="square", top=0.4, steps=10):
 
 
 def gear(s, plane, r_out=25, r_root=20, teeth=10, thick=9, face=GREY, wall=GREY_WALL,
-		shape="square", top=0.4, spokes=0, hub=0.55, bore=0.28, floor_y=59):
+		shape="square", top=0.4, spokes=0, hub=0.55, bore=0.28, floor_y=59, rim=0):
 	floor_shadow_upright(s, plane, r_out, thick, floor_y)
 	front = [plane.map(p) for p in profile(r_out, r_root, teeth, shape, top)]
 	dx, dy = plane.depth(thick)
@@ -104,6 +106,12 @@ def gear(s, plane, r_out=25, r_root=20, teeth=10, thick=9, face=GREY, wall=GREY_
 	lo = min(p[1] for p in front)
 	hi = max(p[1] for p in front)
 	fill_mask(s, mask_of(s, front), lambda size: lin(size, (0, lo), (0, hi), *face))
+	if rim:
+		# A dark line along the front face's edge, so each tooth stands apart
+		# from the side walls behind it, as Haiku icons edge a face.
+		colour = tuple(int(c * 0.6) for c in wall[0]) + (255,)
+		ImageDraw.Draw(s.img).line(s.pts(front + front[:2]), fill=colour,
+			width=max(1, round(rim * s.k)), joint="curve")
 	dark = shade(wall, (1, 1))
 	if spokes:
 		# windows between the spokes, recessed (dark)
