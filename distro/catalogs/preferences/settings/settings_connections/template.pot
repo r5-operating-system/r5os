@@ -211,7 +211,7 @@ msgid "Netmask:"
 msgstr ""
 
 msgctxt "Settings: Connections"
-msgid "Wired connections, addresses, and DNS"
+msgid "Ethernet, IP addresses and DNS"
 msgstr ""
 
 msgctxt "Settings: Connections"

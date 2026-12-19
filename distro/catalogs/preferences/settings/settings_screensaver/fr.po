@@ -8,9 +8,10 @@ msgid "screensaver blank idle lock corner preview"
 msgstr "économiseur écran vide inactif verrouiller coin aperçu"
 
 #, fuzzy
+#| msgid "To turn the display off, see"
 msgctxt "Settings: Screen saver"
-msgid "To turn the display off, see"
-msgstr "Pour éteindre l'écran, voir"
+msgid "To turn off the display, go to"
+msgstr "Pour éteindre l'écran, allez dans"
 
 #, fuzzy
 msgctxt "Settings: Screen saver"
@@ -27,20 +28,23 @@ msgctxt "Settings: Screen saver"
 msgid "Blackness"
 msgstr "Noir"
 
-#. Fixed text (#5662): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Show something on the screen while you are away"
 msgctxt "Settings: Screen saver"
-msgid "Show something on the screen while you are away"
-msgstr "Afficher quelque chose à l'écran pendant votre absence"
+msgid "Screen saver, start time and lock"
+msgstr "Économiseur d'écran, délai et verrouillage"
 
 #, fuzzy
+#| msgid "Click a corner: ▶ start now, ✕ never start"
 msgctxt "Settings: Screen saver"
-msgid "Click a corner: ▶ start now, ✕ never start"
-msgstr "Cliquez sur un coin : ▶ démarrer maintenant, ✕ ne jamais démarrer"
+msgid "Move the pointer to a corner to start the screen saver (▶) or keep it off (✕). Click a corner to choose."
+msgstr "Placez le pointeur dans un coin pour lancer l'économiseur d'écran (▶) ou l'empêcher (✕). Cliquez sur un coin pour choisir."
 
 #, fuzzy
+#| msgid "Could not load screen saver"
 msgctxt "Settings: Screen saver"
-msgid "Could not load screen saver"
+msgid "Couldn't load the screen saver"
 msgstr "Impossible de charger l'économiseur d'écran"
 
 #, fuzzy

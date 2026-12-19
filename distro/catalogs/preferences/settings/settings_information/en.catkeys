@@ -25,7 +25,7 @@ Hardware accelerated	Settings: Information		Hardware accelerated
 Use letters, digits and -, up to 63, not starting or ending with -.	Settings: Information		Use letters, digits and -, up to 63, not starting or ending with -.
 Copy details	Settings: Information		Copy details
 Memory	Settings: Information		Memory
-The name could not be saved.	Settings: Information		The name could not be saved.
+Couldn't save the name.	Settings: Information		Couldn't save the name.
 System: %value%	Settings: Information		System: %value%
 Storage: %value%	Settings: Information		Storage: %value%
 Rename…	Settings: Information		Rename…
@@ -33,7 +33,7 @@ Kernel %name%	Settings: Information		Kernel %name%
 Since %time%, %date%	Settings: Information		Since %time%, %date%
 R5 Operating System %version% · Build %build% · %architecture%	Settings: Information	Keep the product name R5 Operating System	R5 Operating System %version% · Build %build% · %architecture%
 Memory: %value%	Settings: Information		Memory: %value%
-View system details	Settings: Information	Fixed text (AGENTS.md): translate the meaning, keep it short	View system details
+About this computer	Settings: Information	Fixed text (AGENTS.md): translate the meaning, keep it short	About this computer
 Cancel	Settings: Rename		Cancel
 Display: %value%	Settings: Information		Display: %value%
 Kernel	Settings: Information		Kernel

@@ -21,9 +21,10 @@ msgstr ""
 "netzwerk"
 
 #, fuzzy
+#| msgid "Connect to wireless networks"
 msgctxt "Settings: Wi-Fi"
-msgid "Connect to wireless networks"
-msgstr "Mit Drahtlosnetzwerken verbinden"
+msgid "Wireless networks"
+msgstr "Drahtlosnetzwerke"
 
 #, fuzzy
 msgctxt "Settings: Wi-Fi"

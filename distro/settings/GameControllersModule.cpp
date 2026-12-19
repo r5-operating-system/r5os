@@ -1038,8 +1038,7 @@ public:
 	virtual	const char*			Name() const { return B_TRANSLATE("Game controllers"); }
 	virtual	const char*			Category() const { return "devices"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Test your controllers and "
-										"set up their buttons"); }
+									{ return B_TRANSLATE("Gamepads and joysticks"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT("game controller gamepad "
 										"joystick joypad test buttons "
@@ -1988,7 +1987,7 @@ GameControllersPage::_UpdateTest()
 		fXboxItem->SetMarked(true);
 		fSetupButton->SetEnabled(false);
 		fIDs->SetText("");
-		fTestHint->SetText(B_TRANSLATE("This controller cannot be opened."));
+		fTestHint->SetText(B_TRANSLATE("Couldn't open this controller."));
 		return;
 	}
 

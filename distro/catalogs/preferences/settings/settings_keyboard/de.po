@@ -79,11 +79,12 @@ msgctxt "Settings: Keyboard"
 msgid "Long"
 msgstr "Lang"
 
-#. Fixed text (#5674): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Choose your keyboard layout and how keys repeat"
 msgctxt "Settings: Keyboard"
-msgid "Choose your keyboard layout and how keys repeat"
-msgstr "Tastaturbelegung und Tastenwiederholung wählen"
+msgid "Layout, key repeat and modifier keys"
+msgstr "Belegung, Tastenwiederholung und Sondertasten"
 
 #. Very short for 'caps lock'
 #, fuzzy
@@ -248,9 +249,10 @@ msgid "Short"
 msgstr "Kurz"
 
 #, fuzzy
+#| msgid "Press a key to see it here. Drag a key onto another to swap them; right-click a key for more."
 msgctxt "Settings: Keyboard"
-msgid "Press a key to see it here. Drag a key onto another to swap them; right-click a key for more."
-msgstr "Drücken Sie eine Taste, um sie hier zu sehen. Ziehen Sie eine Taste auf eine andere, um sie zu tauschen; Rechtsklick auf eine Taste für mehr."
+msgid "Press a key to see it. Drag one key onto another to swap them, or right-click a key for more options."
+msgstr "Drücken Sie eine Taste, um sie zu sehen. Ziehen Sie eine Taste auf eine andere, um sie zu tauschen, oder klicken Sie mit rechts auf eine Taste für weitere Optionen."
 
 #. Caps Lock key role name
 #, fuzzy
@@ -337,9 +339,10 @@ msgid "Ctrl (Windows and Linux)"
 msgstr "Strg (Windows und Linux)"
 
 #, fuzzy
+#| msgid "A dead key waits for the next letter."
 msgctxt "Settings: Keyboard"
-msgid "A dead key waits for the next letter."
-msgstr "Eine Tottaste wartet auf den nächsten Buchstaben."
+msgid "A dead key adds an accent to the next letter."
+msgstr "Eine Tottaste setzt einen Akzent auf den nächsten Buchstaben."
 
 #. Label of key above Ctrl, usually Shift
 #, fuzzy

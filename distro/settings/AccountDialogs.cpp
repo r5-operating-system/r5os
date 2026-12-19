@@ -166,7 +166,7 @@ account_ask_login(BMessage& request, BMessage& reply, BString& error)
 static void
 show_error(const char* text)
 {
-	BAlert* alert = new BAlert(B_TRANSLATE("Users and Accounts"), text,
+	BAlert* alert = new BAlert(B_TRANSLATE("Users and accounts"), text,
 		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 	alert->Go(NULL);
@@ -228,7 +228,7 @@ account_load_picture(const entry_ref& ref, BString& error)
 	if (picture->InitCheck() != B_OK || !picture->Lock()) {
 		delete picture;
 		delete loaded;
-		error = B_TRANSLATE("That picture could not be used.");
+		error = B_TRANSLATE("Couldn't use that picture.");
 		return NULL;
 	}
 	BView* view = new BView(target, "scale", 0, 0);
@@ -1056,7 +1056,7 @@ AddAccountWindow::_Submit()
 	BString error;
 	if (account_ask_login(request, reply, error) != B_OK) {
 		show_error(error.Length() > 0 ? error.String()
-			: B_TRANSLATE("The account could not be added."));
+			: B_TRANSLATE("Couldn't add the account."));
 		return;
 	}
 
@@ -1296,7 +1296,7 @@ PasswordWindow::_Submit()
 	BString error;
 	if (account_ask_login(request, reply, error) != B_OK) {
 		show_error(error.Length() > 0 ? error.String()
-			: B_TRANSLATE("The password could not be changed."));
+			: B_TRANSLATE("Couldn't change the password."));
 		if (fCurrent != NULL) {
 			clear_password(fCurrent);
 			fCurrent->MakeFocus(true);

@@ -669,8 +669,8 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	// More, folded with Haiku's disclosure triangle, as on the Mouse page.
 	fMoreSwitch = new PaneSwitch("more switch");
 	fMoreSwitch->SetLabels(B_TRANSLATE(
-			"More: recognition rule, Tracker columns, new or delete a "
-			"file type"),
+			"Recognition rule, Tracker columns, and adding or deleting "
+			"file types"),
 		B_TRANSLATE("More"));
 	fMoreSwitch->SetMessage(new BMessage(kMsgMoreSwitch));
 	fMoreSwitch->SetExplicitAlignment(
@@ -1010,7 +1010,7 @@ FileTypesView::MessageReceived(BMessage* message)
 			if (BMimeType::CheckSnifferRule(fRuleControl->Text(),
 					&parseError) != B_OK) {
 				parseError.Prepend(
-					B_TRANSLATE("Recognition rule is not valid:\n\n"));
+					B_TRANSLATE("This recognition rule isn't valid:\n\n"));
 				error_alert(parseError.String());
 			} else
 				fCurrentType.SetSnifferRule(fRuleControl->Text());
@@ -1471,8 +1471,8 @@ FileTypesModule::~FileTypesModule()
 const char*
 FileTypesModule::Description() const
 {
-	return B_TRANSLATE_COMMENT("Choose which app opens each kind of file",
-		"Fixed text (#5677): translate the meaning, keep it short");
+	return B_TRANSLATE_COMMENT("Icons, extensions and apps for each file type",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 }
 
 
