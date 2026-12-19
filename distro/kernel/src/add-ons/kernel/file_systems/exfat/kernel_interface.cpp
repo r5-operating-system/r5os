@@ -559,10 +559,12 @@ exfat_open(fs_volume* /*_volume*/, fs_vnode* _node, int openMode,
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// CheckPermissions() above already refused write access to a read-only
+	// file; the attribute is not checked again here, as in exfat_write().
 	if ((openMode & O_TRUNC) != 0 && inode->IsFile() && inode->Size() != 0) {
-		if ((openMode & O_ACCMODE) == O_RDONLY
-			|| (inode->Attributes() & EXFAT_ENTRY_ATTRIB_READ_ONLY) != 0)
+		if ((openMode & O_ACCMODE) == O_RDONLY)
 			return B_NOT_ALLOWED;
 		inode->WriteLock();
 		status = exfat_set_file_size(inode, 0);
