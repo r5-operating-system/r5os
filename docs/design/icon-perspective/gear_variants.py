@@ -383,3 +383,33 @@ def deskbar_menu(screenshot):
 	sheet.convert("RGB").save(OUT / "settings-gears-deskbar.png")
 	zoom = sheet.crop((0, 0, sheet.width, 200)).resize((sheet.width * 2, 400), Image.LANCZOS)
 	zoom.convert("RGB").save(OUT / "settings-gears-deskbar-zoom.png")
+
+
+def settings_window(screenshot):
+	"""The chosen gear (j, R5 blue, 8 teeth, no wrench; owner, 19 Dec 2026)
+	pasted into a screenshot of the Settings window with the Deskbar menu
+	open. Panel A swaps only the application icon (the Deskbar row); panel
+	B also the Home page icon (title and list row). The spots are measured
+	on that screenshot. The open menu is put back on top afterwards."""
+	shot = Image.open(screenshot).convert("RGBA")
+	gear_j = v(face=BLUE, wall=BLUE_WALL, teeth=8, r_root=18.5, top=0.45)
+	app_spots = [((1696, 127), 16)]
+	home_spots = [((1318, 182), 48), ((385, 184), 20)]
+	menu = (1356, 12, 1672, 408)
+
+	def paste(img, spots):
+		for (x, y), size in spots:
+			for row in range(y - 2, y + size + 2):
+				colour = img.getpixel((x - 3, row))
+				ImageDraw.Draw(img).line((x - 2, row, x + size + 1, row), fill=colour)
+			img.alpha_composite(gear_j(size), (x, y))
+
+	a = shot.copy()
+	paste(a, app_spots)
+	b = shot.copy()
+	paste(b, app_spots + home_spots)
+	for img in (a, b):
+		img.paste(shot.crop(menu), menu[:2])
+	box = (350, 0, 1920, 790)
+	for name, img in (("settings-gear-window-a.png", a), ("settings-gear-window-b.png", b)):
+		img.crop(box).convert("RGB").save(OUT / name)

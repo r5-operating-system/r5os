@@ -357,6 +357,13 @@ The three colours with 8 teeth in the Deskbar menu (`gear_variants.deskbar_menu(
 
 ![The Deskbar menu with the pebble, a1, h and j](icon-perspective/settings-gears-deskbar.png)
 
+**Chosen (owner, 19 Dec 2026): j, R5 blue, 8 teeth, without the wrench.** This changes a fixed line of `AGENTS.md` ("The Settings application icon is that pebble with the preferences wrench"); the pull request that ships the icon changes that line and `docs/ICONS.md` with the owner's OK on the wording. Still open: whether the Home page keeps the pebble (AGENTS.md: "Home uses the R5 wave pebble").
+
+The gear in a screenshot of the Settings window with the Deskbar menu open (`gear_variants.settings_window()`, screenshot `generated/deskbar-menu-home-dark.png` of 18 Dec, not committed). A: only the application icon changes (the Deskbar row); Home keeps the pebble. B: Home's title icon and list row get the gear too.
+
+![A: application icon only](icon-perspective/settings-gear-window-a.png)
+![B: Home too](icon-perspective/settings-gear-window-b.png)
+
 ## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.
