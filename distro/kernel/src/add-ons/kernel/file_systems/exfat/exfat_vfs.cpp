@@ -848,7 +848,11 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		if (grand.held)
 			fill_node(grand.inode, &grand.node, NULL);
 		fill_node(inode, &node, parent.held ? &parent.node : NULL);
-		if (status == B_OK && (mask & B_STAT_MODE) != 0) {
+		// The read-only attribute is only the write bits of a file
+		// (Inode::Mode()). On a folder Windows uses it to mean "customised",
+		// so a chmod of a folder leaves it as it is.
+		if (status == B_OK && (mask & B_STAT_MODE) != 0
+			&& !inode->IsDirectory()) {
 			uint16 attributes = node.attributes;
 			if ((stat->st_mode & S_IWUSR) == 0)
 				attributes |= EXFAT_ENTRY_ATTRIB_READ_ONLY;
@@ -923,7 +927,11 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 		return B_IS_A_DIRECTORY;
 	if (inode->FileCache() == NULL)
 		return B_BAD_VALUE;
-	if ((inode->Attributes() & EXFAT_ENTRY_ATTRIB_READ_ONLY) != 0)
+	// The open mode decides, not the read-only attribute: exfat_open()
+	// checked the permissions, and a file created without write permission
+	// (open(O_CREAT | O_WRONLY, 0444), as cp and tar do) is still written
+	// through the descriptor that created it.
+	if ((cookie->open_mode & O_RWMASK) == O_RDONLY)
 		return B_NOT_ALLOWED;
 	if (pos < 0)
 		return B_BAD_VALUE;
@@ -1002,15 +1010,23 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 		release_parent(volume, &parent);
 	}
 	if (status == B_OK && pos > inode->ValidSize()) {
-		size_t gap = (size_t)(pos - inode->ValidSize());
+		// The gap stays an off_t: only each piece is narrowed to size_t, so a
+		// gap larger than size_t can hold is still zeroed to its end.
+		off_t gap = pos - inode->ValidSize();
 		off_t at = inode->ValidSize();
 		while (gap > 0) {
-			size_t piece = gap > sizeof(kZeroPage) ? sizeof(kZeroPage) : gap;
+			size_t piece = gap > (off_t)sizeof(kZeroPage)
+				? sizeof(kZeroPage) : (size_t)gap;
 			status = file_cache_write(inode->FileCache(), at, kZeroPage, &piece);
-			if (status != B_OK || piece == 0)
+			if (status != B_OK)
 				break;
+			if (piece == 0) {
+				// the rest of the gap would read back what was on the disk
+				status = B_IO_ERROR;
+				break;
+			}
 			at += (off_t)piece;
-			gap -= piece;
+			gap -= (off_t)piece;
 		}
 	}
 	size_t written = *length;

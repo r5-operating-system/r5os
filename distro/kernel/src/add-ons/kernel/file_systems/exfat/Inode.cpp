@@ -349,10 +349,16 @@ Inode::Mode() const
 	mode_t mode = S_IRUSR | S_IRGRP | S_IROTH;
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// The read-only attribute counts for files only. Windows sets it on a
+	// folder it has customised (desktop.ini), and that folder stays writable.
+	uint16 attributes = fFileEntry.file.Attribs();
 	if (!fVolume->IsReadOnly()
-		&& (fFileEntry.file.Attribs() & EXFAT_ENTRY_ATTRIB_READ_ONLY) == 0)
+		&& ((attributes & EXFAT_ENTRY_ATTRIB_SUBDIR) != 0
+			|| (attributes & EXFAT_ENTRY_ATTRIB_READ_ONLY) == 0)) {
 		mode |= S_IWUSR | S_IWGRP | S_IWOTH;
+	}
 	// SPDX-SnippetEnd
 	if (fFileEntry.file.Attribs() & EXFAT_ENTRY_ATTRIB_SUBDIR)
 		mode |= S_IFDIR | S_IXUSR | S_IXGRP | S_IXOTH;

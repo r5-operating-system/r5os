@@ -407,6 +407,72 @@ main(int argc, char** argv)
 	free(back);
 	step("fragment", ok);
 
+	/* cp and tar make a read-only file with open(O_CREAT | O_WRONLY, 0444)
+	   and then write it through that descriptor. */
+	{
+		struct stat roStat;
+		char roBack[8];
+		memset(roBack, 0, sizeof(roBack));
+		fd = open("ro.txt", O_CREAT | O_WRONLY | O_TRUNC, 0444);
+		ok = fd >= 0 && write_all(fd, "ro ok", 5) == 0;
+		if (fd >= 0)
+			close(fd);
+		ok = ok && stat("ro.txt", &roStat) == 0 && roStat.st_size == 5
+			&& (roStat.st_mode & S_IWUSR) == 0;
+		fd = ok ? open("ro.txt", O_RDONLY) : -1;
+		ok = ok && fd >= 0 && read(fd, roBack, sizeof(roBack)) == 5
+			&& memcmp(roBack, "ro ok", 5) == 0;
+		if (fd >= 0)
+			close(fd);
+		step("ro-create", ok);
+	}
+
+	/* Custom has the read-only attribute, as Windows sets it on a folder it
+	   has customised; the folder stays writable. */
+	{
+		struct stat customStat;
+		ok = stat("Custom", &customStat) == 0 && S_ISDIR(customStat.st_mode)
+			&& (customStat.st_mode & S_IWUSR) != 0;
+		fd = ok ? open("Custom/inside.txt", O_CREAT | O_WRONLY | O_TRUNC,
+			0644) : -1;
+		ok = ok && fd >= 0 && write_all(fd, "in", 2) == 0;
+		if (fd >= 0)
+			close(fd);
+		step("ro-folder", ok);
+	}
+
+	/* A write past the end leaves a gap that must read back as zeros. */
+	{
+		const off_t gapEnd = 1024 * 1024 + 5;
+		char* zeros = (char*)malloc(65536);
+		fd = open("sparse.bin", O_RDWR | O_CREAT | O_TRUNC, 0644);
+		ok = zeros != NULL && fd >= 0 && pwrite(fd, "Z", 1, gapEnd) == 1;
+		struct stat sparseStat;
+		ok = ok && fstat(fd, &sparseStat) == 0
+			&& sparseStat.st_size == gapEnd + 1;
+		for (off_t at = 0; ok && at < gapEnd;) {
+			size_t want = gapEnd - at > 65536 ? 65536 : (size_t)(gapEnd - at);
+			ssize_t chunk = pread(fd, zeros, want, at);
+			if (chunk <= 0) {
+				ok = 0;
+				break;
+			}
+			for (ssize_t i = 0; i < chunk; i++) {
+				if (zeros[i] != 0) {
+					ok = 0;
+					break;
+				}
+			}
+			at += chunk;
+		}
+		char last = 0;
+		ok = ok && pread(fd, &last, 1, gapEnd) == 1 && last == 'Z';
+		if (fd >= 0)
+			close(fd);
+		free(zeros);
+		step("sparse", ok);
+	}
+
 	char pull[4196];
 	memset(pull, 'P', sizeof(pull));
 	fd = open("pull.bin", O_RDWR | O_CREAT | O_TRUNC, 0644);
