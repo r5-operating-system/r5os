@@ -315,7 +315,14 @@ The owner liked none of the three (19 Dec 2026) and pointed at Apple's gear. Oth
 ![Six gears next to Haiku icons at 16, 32, 64 and 128 px](icon-perspective/settings-gears.png)
 ![The same at 64 px on a dark background](icon-perspective/settings-gears-dark.png)
 
-Next: the owner picks one or two, or asks for another round.
+The owner's direction (19 Dec 2026): sketch 1, one upright gear; these rounds only choose a direction, nothing is final.
+
+**Round 3: twelve variants of sketch 1** (`icon-perspective/gear_variants.py`), each at 96 px with 16, 32 and 48 px under it, next to Haiku icons: a the base (10 teeth), b 12 fine teeth, c 8 coarse teeth, d round teeth, e pointed teeth, f five spokes, g thick, h dark steel, i brass, j R5 blue, k facing right, l spokes in blue.
+
+![Twelve gear variants next to Haiku icons](icon-perspective/settings-gears-round3.png)
+![The same at 64 px on a dark background](icon-perspective/settings-gears-round3-dark.png)
+
+Next: the owner picks the parts that work (teeth, shape, metal), and the next round combines them.
 
 ## 9. Found on the way
 

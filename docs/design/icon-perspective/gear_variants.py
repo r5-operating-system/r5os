@@ -1,0 +1,173 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""Round 3 of the Settings icon sketches (owner, 19 Dec 2026): variants of
+round 2's sketch 1, one gear standing upright on the Haiku floor axes.
+
+Each variant changes one or two things against the base: the number and
+shape of the teeth, spokes, thickness, the metal, or which way the gear
+faces. All have the Haiku black outline and the shadow cast on the floor
+straight to the right. Sketches in Pillow only.
+
+	py docs/design/icon-perspective/gear_variants.py
+"""
+
+import math
+import pathlib
+
+from PIL import Image, ImageDraw
+
+import measure_icons as mi
+from gear_sketches import (GREY, GREY_WALL, LEFT_AXIS, RIGHT_AXIS, Plane, circle,
+	fill_mask, floor_shadow_upright, lin, mask_of, shade)
+from settings_sketches import Sketch
+
+OUT = pathlib.Path(__file__).resolve().parent
+
+STEEL = ((176, 184, 196, 255), (88, 96, 110, 255))
+STEEL_WALL = ((40, 44, 52), (120, 128, 140))
+BRASS = ((255, 236, 176, 255), (206, 146, 52, 255))
+BRASS_WALL = ((110, 66, 16), (232, 184, 96))
+BLUE = ((206, 228, 255, 255), (62, 128, 214, 255))
+BLUE_WALL = ((26, 64, 120), (130, 176, 236))
+
+
+class RightPlane(Plane):
+	"""Upright, facing to the right: the gear's face lies along the right
+	floor axis; its depth goes back along the left axis."""
+
+	def __init__(self, centre):
+		super().__init__(centre, "upright-right")
+
+	def map(self, p):
+		x, y = p
+		cx, cy = self.centre
+		return (cx + x * RIGHT_AXIS[0], cy + x * RIGHT_AXIS[1] - y)
+
+	def depth(self, t):
+		return (-t * LEFT_AXIS[0], -t * LEFT_AXIS[1])
+
+
+def profile(r_out, r_root, teeth, shape="square", top=0.4, steps=10):
+	"""The rim. shape: 'square' (straight flanks), 'round' (smooth teeth),
+	'pointed' (narrow tips). `top` is the share of a tooth at full height."""
+	points = []
+	for tooth in range(teeth):
+		for k in range(steps):
+			f = k / steps
+			a = 2 * math.pi * (tooth + f) / teeth
+			if shape == "round":
+				h = max(0.0, math.cos((f - 0.5) * 2 * math.pi)) ** 0.6
+			else:
+				rise = 0.1 if shape == "square" else 0.25
+				start = 0.5 - top / 2 - rise
+				if f < start or f >= 1 - start:
+					h = 0.0
+				elif f < start + rise:
+					h = (f - start) / rise
+				elif f < 1 - start - rise:
+					h = 1.0
+				else:
+					h = (1 - start - f) / rise
+			r = r_root + (r_out - r_root) * h
+			points.append((r * math.cos(a), r * math.sin(a)))
+	return points
+
+
+def gear(s, plane, r_out=25, r_root=20, teeth=10, thick=9, face=GREY, wall=GREY_WALL,
+		shape="square", top=0.4, spokes=0, hub=0.55, bore=0.28, floor_y=59):
+	floor_shadow_upright(s, plane, r_out, thick, floor_y)
+	front = [plane.map(p) for p in profile(r_out, r_root, teeth, shape, top)]
+	dx, dy = plane.depth(thick)
+	back = [(x + dx, y + dy) for x, y in front]
+	for i in range(len(front)):
+		a, b = front[i], front[(i + 1) % len(front)]
+		a2, b2 = back[i], back[(i + 1) % len(front)]
+		ex, ey = b[0] - a[0], b[1] - a[1]
+		normal = (ey, -ex)
+		mid = ((a[0] + b[0]) / 2 - plane.centre[0], (a[1] + b[1]) / 2 - plane.centre[1])
+		if normal[0] * mid[0] + normal[1] * mid[1] < 0:
+			normal = (-normal[0], -normal[1])
+		fill_mask(s, mask_of(s, [a, b, b2, a2]), shade(wall, normal))
+	lo = min(p[1] for p in front)
+	hi = max(p[1] for p in front)
+	fill_mask(s, mask_of(s, front), lambda size: lin(size, (0, lo), (0, hi), *face))
+	dark = shade(wall, (1, 1))
+	if spokes:
+		# windows between the spokes, recessed (dark)
+		r1, r2 = r_root * 0.82, r_root * hub * 1.15
+		for k in range(spokes):
+			a0 = 2 * math.pi * k / spokes + 0.25
+			a1 = a0 + 2 * math.pi / spokes - 0.5
+			window = [(r * math.cos(a0 + (a1 - a0) * j / 8), r * math.sin(a0 + (a1 - a0) * j / 8))
+				for r, rng in ((r1, range(9)), ) for j in rng]
+			window += [(r2 * math.cos(a1 - (a1 - a0) * j / 8), r2 * math.sin(a1 - (a1 - a0) * j / 8))
+				for j in range(9)]
+			fill_mask(s, mask_of(s, [plane.map(p) for p in window]), dark)
+	if hub:
+		ring = [plane.map(p) for p in circle(r_root * hub)]
+		fill_mask(s, mask_of(s, ring), lambda size: lin(size, (0, hi), (0, lo), *face))
+	if bore:
+		fill_mask(s, mask_of(s, [plane.map(p) for p in circle(r_root * bore)]), dark)
+
+
+def variant(**kw):
+	def draw(size):
+		s = Sketch(size)
+		plane = kw.pop("plane", None) or Plane((27, 33), "upright")
+		gear(s, plane, **kw)
+		s.outline()
+		return s.done(wrench=False)
+	return draw
+
+
+def v(**kw):
+	return lambda size: variant(**dict(kw))(size)
+
+
+VARIANTS = [
+	("a Base (10 teeth)", v()),
+	("b 12 fine teeth", v(teeth=12, r_root=21, top=0.36)),
+	("c 8 coarse teeth", v(teeth=8, r_root=18.5, top=0.45)),
+	("d Round teeth", v(shape="round", teeth=10, r_root=20)),
+	("e Pointed teeth", v(shape="pointed", top=0.2, r_root=19.5)),
+	("f Five spokes", v(spokes=5, hub=0.42, bore=0.2)),
+	("g Thick", v(thick=14, r_out=23, r_root=18.5)),
+	("h Dark steel", v(face=STEEL, wall=STEEL_WALL)),
+	("i Brass", v(face=BRASS, wall=BRASS_WALL)),
+	("j R5 blue", v(face=BLUE, wall=BLUE_WALL)),
+	("k Facing right", v(plane=RightPlane((33, 33)))),
+	("l Spokes, blue", v(spokes=6, hub=0.42, bore=0.2, face=BLUE, wall=BLUE_WALL)),
+]
+
+
+def main():
+	refs = [(label, mi.load(path, ident)) for label, path, ident in mi.HAIKU_SAMPLE
+		if label in ("Terminal", "DiskProbe", "Tracker: prefs folder")]
+	ref_items = [(l.replace("Tracker: ", ""), mi.parse(d)) for l, d in refs]
+	cell = 150
+	cols = 6
+	entries = [(l, None, icon) for l, icon in ref_items] + [(l, f, None) for l, f in VARIANTS]
+	rows = (len(entries) + cols - 1) // cols
+	block = 186
+	sheet = Image.new("RGBA", (cell * cols + 40, rows * block + 10), (255, 255, 255, 255))
+	draw = ImageDraw.Draw(sheet)
+	for i, (label, f, icon) in enumerate(entries):
+		x0 = (i % cols) * cell + 20
+		y0 = (i // cols) * block + 8
+		big = f(96) if f else mi.render(icon, 96)
+		sheet.alpha_composite(big, (x0 + (cell - 96) // 2, y0))
+		x = x0 + 14
+		for size in (16, 32, 48):
+			img = f(size) if f else mi.render(icon, size)
+			sheet.alpha_composite(img, (x, y0 + 104 + (48 - size)))
+			x += size + 8
+		draw.text((x0 + 6, y0 + 160), label, fill=(40, 40, 40, 255))
+	sheet.convert("RGB").save(OUT / "settings-gears-round3.png")
+	dark2 = Image.new("RGBA", (6 * 90 + 20, 2 * 80 + 10), (40, 44, 52, 255))
+	for i, (label, f) in enumerate(VARIANTS):
+		dark2.alpha_composite(f(64), (10 + (i % 6) * 90, 8 + (i // 6) * 80))
+	dark2.convert("RGB").save(OUT / "settings-gears-round3-dark.png")
+
+
+if __name__ == "__main__":
+	main()
