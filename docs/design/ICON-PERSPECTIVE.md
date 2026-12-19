@@ -322,7 +322,10 @@ The owner's direction (19 Dec 2026): sketch 1, one upright gear; these rounds on
 ![Twelve gear variants next to Haiku icons](icon-perspective/settings-gears-round3.png)
 ![The same at 64 px on a dark background](icon-perspective/settings-gears-round3-dark.png)
 
-Next: the owner picks the parts that work (teeth, shape, metal), and the next round combines them.
+**Round 3b: variant a in DiskProbe's colours** (owner, 19 Dec 2026; `gear_variants.py diskprobe`). The colours are read from DiskProbe's own HVIF (`haiku/src/apps/diskprobe/DiskProbe.rdef`): untoned greys, body `#ffffff` to `#d3d3d3`, dark side `#474747` to `#a5a0a0`, lighter side `#7d7d7d` to `#d4d4d4`, lens `#dcf4ff` to `#6094aa`. a1 uses the body and the dark side, a2 the lighter side, a3 adds a hub in the lens colour.
+
+![Variant a in DiskProbe's colours](icon-perspective/settings-gears-diskprobe.png)
+![The same on a dark background](icon-perspective/settings-gears-diskprobe-dark.png)
 
 ## 9. Found on the way
 

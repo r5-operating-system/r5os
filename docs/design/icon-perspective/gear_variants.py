@@ -171,3 +171,57 @@ def main():
 
 if __name__ == "__main__":
 	main()
+
+
+# Round 3b (owner, 19 Dec 2026): variant a in DiskProbe's colours, taken from
+# haiku/src/apps/diskprobe/DiskProbe.rdef: body #ffffff to #d3d3d3, dark side
+# #474747 to #a5a0a0, lighter side #7d7d7d to #d4d4d4, lens #dcf4ff to #6094aa.
+DP_FACE = ((255, 255, 255, 255), (211, 211, 211, 255))
+DP_WALL = ((71, 71, 71), (165, 160, 160))
+DP_WALL_LIGHT = ((125, 125, 125), (212, 212, 212))
+DP_LENS = ((220, 244, 255, 255), (96, 148, 170, 255))
+
+
+def lens_hub(size, wall=DP_WALL):
+	"""Variant a in DiskProbe's greys, with a hub in the colour of its lens."""
+	s = Sketch(size)
+	plane = Plane((27, 33), "upright")
+	gear(s, plane, face=DP_FACE, wall=wall, hub=0, bore=0)
+	ring = [plane.map(p) for p in circle(20 * 0.55)]
+	lo = min(p[1] for p in ring)
+	hi = max(p[1] for p in ring)
+	fill_mask(s, mask_of(s, ring), lambda sz: lin(sz, (0, lo), (0, hi), *DP_LENS))
+	fill_mask(s, mask_of(s, [plane.map(p) for p in circle(20 * 0.2)]), shade(wall, (1, 1)))
+	s.outline()
+	return s.done(wrench=False)
+
+
+ROUND3B = [
+	("a Base (now)", v()),
+	("a1 DiskProbe greys", v(face=DP_FACE, wall=DP_WALL)),
+	("a2 + lighter sides", v(face=DP_FACE, wall=DP_WALL_LIGHT)),
+	("a3 + lens-blue hub", lens_hub),
+]
+
+
+def round3b():
+	ref = mi.parse(mi.load("haiku/src/apps/diskprobe/DiskProbe.rdef", None))
+	items = [("DiskProbe", lambda size: mi.render(ref, size))] + ROUND3B
+	cell = 150
+	for name, background, text in (("settings-gears-diskprobe.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("settings-gears-diskprobe-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (cell * len(items) + 20, 196), background)
+		draw = ImageDraw.Draw(sheet)
+		for i, (label, f) in enumerate(items):
+			x0 = 10 + i * cell
+			sheet.alpha_composite(f(96), (x0 + (cell - 96) // 2, 8))
+			x = x0 + 14
+			for size in (16, 32, 48):
+				sheet.alpha_composite(f(size), (x, 112 + (48 - size)))
+				x += size + 8
+			draw.text((x0 + 6, 170), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)
+
+
+if __name__ == "__main__" and "diskprobe" in __import__("sys").argv:
+	round3b()
