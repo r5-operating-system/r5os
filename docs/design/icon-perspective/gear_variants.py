@@ -332,3 +332,26 @@ def round4():
 				sheet.alpha_composite(f(16), (x0 + 38, y0 + 40))
 				draw.text((x0 + 8, y0 + 64), label, fill=text)
 		sheet.convert("RGB").save(OUT / name)
+
+
+def teeth_compare():
+	"""10 against 8 teeth for a1, h and j, at 64, 32, 24 and 16 px, next to
+	DiskProbe (owner, 19 Dec 2026)."""
+	ref = mi.parse(mi.load("haiku/src/apps/diskprobe/DiskProbe.rdef", None))
+	items = [("DiskProbe", lambda size: mi.render(ref, size))]
+	for cname, face, wall in ROUND4_COLOURS:
+		items.append((f"{cname} 10 teeth", v(face=face, wall=wall)))
+		items.append((f"{cname} 8 teeth", v(face=face, wall=wall, teeth=8, r_root=18.5, top=0.45)))
+	cw = 100
+	for name, background, text in (("settings-gears-teeth.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("settings-gears-teeth-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (len(items) * cw + 20, 64 + 32 + 24 + 16 + 4 * 12 + 30), background)
+		draw = ImageDraw.Draw(sheet)
+		y = 10
+		for size in (64, 32, 24, 16):
+			for i, (label, f) in enumerate(items):
+				sheet.alpha_composite(f(size), (10 + i * cw + (cw - size) // 2, y))
+			y += size + 12
+		for i, (label, f) in enumerate(items):
+			draw.text((10 + i * cw + 6, y), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)

@@ -346,6 +346,11 @@ The owner's short list (19 Dec 2026): the grey variants and R5 blue, in one row 
 
 **Decided so far (owner, 19 Dec 2026):** the shape is the base gear of round 3 (variant a: 10 square teeth, a hub with a bore, upright on the floor axes, thickness 9 of 64); the other shapes of round 4 are not needed. Three colours stay in the running: **a1** (DiskProbe's greys), **h** (dark steel) and **j** (R5 blue). Which one becomes the icon is still open.
 
+10 against 8 teeth for a1, h and j at 64, 32, 24 and 16 px (`gear_variants.teeth_compare()`), and the 16 and 24 px rows enlarged without smoothing. With 8 teeth the gaps between the teeth stay open at 16 px; with 10 they close up into a ragged ring. Judged by eye on these Pillow renders, not on Haiku's renderer.
+
+![10 and 8 teeth](icon-perspective/settings-gears-teeth.png)
+![16 px (top, x6) and 24 px (bottom, x4)](icon-perspective/settings-gears-teeth-zoom.png)
+
 ## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.
