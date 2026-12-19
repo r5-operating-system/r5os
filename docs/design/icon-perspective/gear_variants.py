@@ -279,3 +279,56 @@ def lineup():
 		for i, (label, f) in enumerate(items):
 			draw.text((10 + i * cw + 10, y), label, fill=text)
 		sheet.convert("RGB").save(OUT / name)
+
+
+# Round 4 (owner, 19 Dec 2026): a1, h and j, each in four shapes, and all
+# three among real Haiku program icons.
+ROUND4_COLOURS = [("a1", DP_FACE, DP_WALL), ("h", STEEL, STEEL_WALL), ("j", BLUE, BLUE_WALL)]
+ROUND4_SHAPES = [
+	("base", {}),
+	("8 coarse", {"teeth": 8, "r_root": 18.5, "top": 0.45}),
+	("thick", {"thick": 14, "r_out": 23, "r_root": 18.5}),
+	("spokes", {"spokes": 5, "hub": 0.42, "bore": 0.2}),
+]
+
+
+def round4():
+	cw = 150
+	for name, background, text in (("settings-gears-round4.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("settings-gears-round4-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (len(ROUND4_SHAPES) * cw + 20, len(ROUND4_COLOURS) * 170 + 10), background)
+		draw = ImageDraw.Draw(sheet)
+		for r, (cname, face, wall) in enumerate(ROUND4_COLOURS):
+			for c, (sname, kw) in enumerate(ROUND4_SHAPES):
+				f = v(face=face, wall=wall, **kw)
+				x0, y0 = 10 + c * cw, 8 + r * 170
+				sheet.alpha_composite(f(96), (x0 + (cw - 96) // 2, y0))
+				x = x0 + 14
+				for size in (16, 32, 48):
+					sheet.alpha_composite(f(size), (x, y0 + 100 + (48 - size)))
+					x += size + 8
+				draw.text((x0 + 10, y0 + 152), f"{cname} {sname}", fill=text)
+		sheet.convert("RGB").save(OUT / name)
+	# among Haiku programs, at 32 and 16, as in a menu or a Tracker window
+	names = ["Terminal", "Mail", "DiskProbe", "StyledEdit", "MediaPlayer", "People", "Expander"]
+	refs = {l: mi.parse(mi.load(p, i)) for l, p, i in mi.HAIKU_SAMPLE if l in names}
+	for name, background, text in (("settings-gears-context.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("settings-gears-context-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		rows = []
+		for cname, face, wall in ROUND4_COLOURS:
+			gear_icon = v(face=face, wall=wall)
+			row = [(n, (lambda icon: lambda size: mi.render(icon, size))(refs[n])) for n in names[:3]]
+			row.append(("Settings " + cname, gear_icon))
+			row += [(n, (lambda icon: lambda size: mi.render(icon, size))(refs[n])) for n in names[3:]]
+			rows.append(row)
+		width = 8 * 92 + 40
+		sheet = Image.new("RGBA", (width, len(rows) * 110 + 10), background)
+		draw = ImageDraw.Draw(sheet)
+		for r, row in enumerate(rows):
+			y0 = 8 + r * 110
+			for c, (label, f) in enumerate(row):
+				x0 = 10 + c * 92
+				sheet.alpha_composite(f(32), (x0 + 30, y0))
+				sheet.alpha_composite(f(16), (x0 + 38, y0 + 40))
+				draw.text((x0 + 8, y0 + 64), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)

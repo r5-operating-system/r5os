@@ -337,6 +337,13 @@ The owner's short list (19 Dec 2026): the grey variants and R5 blue, in one row 
 ![Grey variants and R5 blue next to DiskProbe](icon-perspective/settings-gears-lineup.png)
 ![The same on a dark background](icon-perspective/settings-gears-lineup-dark.png)
 
+**Round 4** (owner's pick, 19 Dec 2026: a1, h and j; `gear_variants.round4()`). Each colour in four shapes (base, 8 coarse teeth, thick, five spokes), and the base of each among real Haiku program icons at 32 and 16 px, as in a menu or a Tracker window.
+
+![a1, h and j in four shapes](icon-perspective/settings-gears-round4.png)
+![The same on a dark background](icon-perspective/settings-gears-round4-dark.png)
+![Among Haiku programs](icon-perspective/settings-gears-context.png)
+![Among Haiku programs, dark](icon-perspective/settings-gears-context-dark.png)
+
 ## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.
