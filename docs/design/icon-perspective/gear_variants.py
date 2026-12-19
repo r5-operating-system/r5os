@@ -355,3 +355,31 @@ def teeth_compare():
 		for i, (label, f) in enumerate(items):
 			draw.text((10 + i * cw + 6, y), label, fill=text)
 		sheet.convert("RGB").save(OUT / name)
+
+
+def deskbar_menu(screenshot):
+	"""The three colours (8 teeth) pasted over the Settings icon in a QEMU
+	screenshot of the Deskbar menu (owner, 19 Dec 2026). The icon spots are
+	measured on that screenshot: the pinned row at 32 px, Recent at 20 px."""
+	from PIL import ImageFont
+	shot = Image.open(screenshot).convert("RGBA")
+	background = shot.getpixel((740, 75))
+	spots = [((748, 80), 32), ((748, 157), 20)]
+	box = (729, 14, 1029, 420)
+	panels = [("now: pebble", shot.crop(box))]
+	for cname, face, wall in ROUND4_COLOURS:
+		f = v(face=face, wall=wall, teeth=8, r_root=18.5, top=0.45)
+		img = shot.copy()
+		for (x, y), size in spots:
+			ImageDraw.Draw(img).rectangle((x - 2, y - 2, x + size + 1, y + size + 1), fill=background)
+			img.alpha_composite(f(size), (x, y))
+		panels.append((cname, img.crop(box)))
+	w, h = box[2] - box[0], box[3] - box[1]
+	sheet = Image.new("RGBA", (len(panels) * (w + 16) + 16, h + 40), (190, 205, 235, 255))
+	draw = ImageDraw.Draw(sheet)
+	for i, (label, panel) in enumerate(panels):
+		sheet.alpha_composite(panel, (16 + i * (w + 16), 10))
+		draw.text((20 + i * (w + 16), h + 16), label, fill=(30, 30, 30, 255))
+	sheet.convert("RGB").save(OUT / "settings-gears-deskbar.png")
+	zoom = sheet.crop((0, 0, sheet.width, 200)).resize((sheet.width * 2, 400), Image.LANCZOS)
+	zoom.convert("RGB").save(OUT / "settings-gears-deskbar-zoom.png")

@@ -353,6 +353,10 @@ The owner's short list (19 Dec 2026): the grey variants and R5 blue, in one row 
 
 **Decided (owner, 19 Dec 2026): 8 teeth.** The gear is the base shape of variant a with 8 square teeth (round 3's c: root radius 18.5, outer 25, tooth top 0.45), upright on the floor axes, thickness 9 of 64, outline and floor shadow as the rule says. Colour still open: a1, h or j.
 
+The three colours with 8 teeth in the Deskbar menu (`gear_variants.deskbar_menu()`): a QEMU screenshot of the menu (round of 19 Dec, `generated/dm6/q3-after-settings.png`, not committed) with the Settings icon replaced at its own spots, 32 px in the pinned row and 20 px under Recent. A paste on a screenshot, not a build.
+
+![The Deskbar menu with the pebble, a1, h and j](icon-perspective/settings-gears-deskbar.png)
+
 ## 9. Found on the way
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.
