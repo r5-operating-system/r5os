@@ -27,6 +27,15 @@ OUT = pathlib.Path(__file__).resolve().parent
 # used 2.0, which came out at 3.9 and 2.0: visibly heavier (owner, 19 Dec).
 OUTLINE = 1.5
 
+
+def chosen_kw(face=None, wall=None):
+	"""The chosen gear (owner, 19 Dec 2026): 8 teeth, R5 blue. Sized so the
+	top tooth and its outline stay inside the 64 grid (rounds 3 and 4 ran
+	the top tooth to y = 0 and cut the outline there): centre (26, 35),
+	radii 23 and 17, thickness 8.5, same proportions as before."""
+	return dict(face=face or BLUE, wall=wall or BLUE_WALL, teeth=8, r_out=23, r_root=17,
+		top=0.45, thick=8.5, plane=Plane((26, 35), "upright"))
+
 STEEL = ((176, 184, 196, 255), (88, 96, 110, 255))
 STEEL_WALL = ((40, 44, 52), (120, 128, 140))
 BRASS = ((255, 236, 176, 255), (206, 146, 52, 255))
@@ -372,7 +381,7 @@ def deskbar_menu(screenshot):
 	box = (729, 14, 1029, 420)
 	panels = [("now: pebble", shot.crop(box))]
 	for cname, face, wall in ROUND4_COLOURS:
-		f = v(face=face, wall=wall, teeth=8, r_root=18.5, top=0.45)
+		f = v(**chosen_kw(face, wall))
 		img = shot.copy()
 		for (x, y), size in spots:
 			ImageDraw.Draw(img).rectangle((x - 2, y - 2, x + size + 1, y + size + 1), fill=background)
@@ -396,7 +405,7 @@ def settings_window(screenshot):
 	B also the Home page icon (title and list row). The spots are measured
 	on that screenshot. The open menu is put back on top afterwards."""
 	shot = Image.open(screenshot).convert("RGBA")
-	gear_j = v(face=BLUE, wall=BLUE_WALL, teeth=8, r_root=18.5, top=0.45)
+	gear_j = v(**chosen_kw())
 	app_spots = [((1696, 127), 16)]
 	home_spots = [((1318, 182), 48), ((385, 184), 20)]
 	menu = (1356, 12, 1672, 408)
@@ -428,7 +437,7 @@ def outline_compare():
 	items = []
 	for width in (2.0, 1.5):
 		OUTLINE = width
-		cache = {size: v(face=BLUE, wall=BLUE_WALL, teeth=8, r_root=18.5, top=0.45)(size)
+		cache = {size: v(**chosen_kw())(size)
 			for size in (64, 32, 16)}
 		items.append((f"outline {width}", cache))
 	OUTLINE = 1.5
@@ -447,3 +456,28 @@ def outline_compare():
 	sheet.convert("RGB").save(OUT / "settings-gear-outline.png")
 	zoom = sheet.crop((0, 86, sheet.width, 130)).resize((sheet.width * 3, 132), Image.NEAREST)
 	zoom.convert("RGB").save(OUT / "settings-gear-outline-32.png")
+
+
+def chosen_sheet():
+	"""The chosen gear at 128, 64, 32 and 16 px next to DiskProbe, and its
+	64 px version enlarged x4 so the outline can be checked all round."""
+	ref = mi.parse(mi.load("haiku/src/apps/diskprobe/DiskProbe.rdef", None))
+	f = v(**chosen_kw())
+	sheet = Image.new("RGBA", (2 * 150 + 20 + 64 * 4 + 20, 64 * 4 + 20), (255, 255, 255, 255))
+	for col, g in enumerate((lambda size: mi.render(ref, size), f)):
+		y = 10
+		x0 = 10 + col * 150
+		for size in (128, 64, 32, 16):
+			if size == 128:
+				sheet.alpha_composite(g(128), (x0 + 11, y))
+				y += 128 + 8
+			else:
+				sheet.alpha_composite(g(size), (x0 + 11 + (128 - size) // 2 if size == 64 else x0 + 11 + (0 if size == 32 else 44), y))
+				if size != 32:
+					y += size + 8
+	big = Image.new("RGBA", (64, 64), (255, 255, 255, 255))
+	big.alpha_composite(f(64))
+	big = big.resize((256, 256), Image.NEAREST)
+	ImageDraw.Draw(big).rectangle((0, 0, 255, 255), outline=(200, 60, 60, 255))
+	sheet.alpha_composite(big, (2 * 150 + 20, 10))
+	sheet.convert("RGB").save(OUT / "settings-gear-chosen.png")

@@ -357,7 +357,7 @@ The three colours with 8 teeth in the Deskbar menu (`gear_variants.deskbar_menu(
 
 ![The Deskbar menu with the pebble, a1, h and j](icon-perspective/settings-gears-deskbar.png)
 
-**Chosen (owner, 19 Dec 2026): j, R5 blue, 8 teeth, without the wrench.** This changes a fixed line of `AGENTS.md` ("The Settings application icon is that pebble with the preferences wrench"); the pull request that ships the icon changes that line and `docs/ICONS.md` with the owner's OK on the wording. Still open: whether the Home page keeps the pebble (AGENTS.md: "Home uses the R5 wave pebble").
+**Chosen (owner, 19 Dec 2026): j, R5 blue, 8 teeth, without the wrench.** This changes a fixed line of `AGENTS.md` ("The Settings application icon is that pebble with the preferences wrench"); the pull request that ships the icon changes that line and `docs/ICONS.md` with the owner's OK on the wording. **Home gets the gear too (owner, 19 Dec 2026; picture B below)**, which changes a second fixed line of `AGENTS.md` ("Home uses the R5 wave pebble"); the same pull request changes it, with the owner's OK on the wording. About R5 keeps the pebble.
 
 The gear in a screenshot of the Settings window with the Deskbar menu open (`gear_variants.settings_window()`, screenshot `generated/deskbar-menu-home-dark.png` of 18 Dec, not committed). A: only the application icon changes (the Deskbar row); Home keeps the pebble. B: Home's title icon and list row get the gear too.
 
@@ -367,6 +367,10 @@ The gear in a screenshot of the Settings window with the Deskbar menu open (`gea
 **Outline too heavy in rounds 3 and 4 (owner noticed, 19 Dec 2026).** Measured as the first dark run from the outside, per row (`gear_variants.py`, `OUTLINE`): the 29 Haiku icons average 3.3 px at 64, 1.7 px at 32 and 1.3 px at 16; the gear with a 2.0-unit band had 3.9 and 2.0. Two causes: the band was set to 2 units, and the sketch rounded the band to whole sketch pixels, so 1.5 and 2.0 came out the same at 32. The band is now worked out on a four times finer grid, and the gear uses 1.5 units: 2.9, 1.7 and 1.1 px. The Deskbar menu and Settings window pictures above are made again with it; the round 3 and 4 sheets keep the old outline. The rule in §5 ("1 px at 32") stays; this is a fix to the sketch, not to the rule. In the HVIF the outline is a contour or stroke that Haiku's renderer draws, so it gets checked again there.
 
 ![Old (2.0) and new (1.5) outline between Haiku icons](icon-perspective/settings-gear-outline.png)
+
+**Outline cut off at the top (owner noticed, 19 Dec 2026).** The top tooth ran to y = 0 of the 64 grid, so the outer half of the outline fell outside the icon and was cut. 7 of the 29 Haiku icons also reach y = 0, but with their outline whole. The gear is now a little smaller and lower: centre (26, 35), radii 23 and 17, thickness 8.5 (`chosen_kw()`); the opaque part runs from y = 3 to 61. The shadow still reaches the right edge, as on 19 of the 29 Haiku icons.
+
+![The chosen gear next to DiskProbe, and enlarged x4 at 64 px](icon-perspective/settings-gear-chosen.png)
 
 ## 9. Found on the way
 
