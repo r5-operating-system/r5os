@@ -724,7 +724,6 @@ def reuse_covers(globs: list[str], path: str) -> bool:
 PEBBLE_SOURCE = "distro/artwork/r5-symbol.hvif"
 PEBBLE_HEADER = "distro/desktop/headers/private/interface/R5Pebble.h"
 PEBBLE_ABOUT_RDEF = "distro/rest/src/apps/aboutsystem/AboutSystem.rdef"
-PEBBLE_SETTINGS_RDEF = "distro/settings/Settings.rdef"
 # The program icon of WavePebble 3D: the pebble with a soft light, written
 # by the generator. Its icon holds the pebble's style and paths byte for byte.
 PEBBLE_WAVE_RDEF = "distro/apps/pebble3d/WavePebble3D.rdef"
@@ -913,13 +912,6 @@ def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
 				report.add("FAIL", name, path, 0, "the WavePebble 3D icon does "
 					f"not hold the pebble of {PEBBLE_SOURCE} byte for byte; it "
 					"is written by scripts/generate-r5-artwork.py --install")
-			continue
-		if path == PEBBLE_SETTINGS_RDEF:
-			# The Settings program icon: the pebble's paths and the wrench.
-			if not any(paths_hex in form for form in forms):
-				report.add("FAIL", name, path, 0, "the Settings icon does not "
-					f"hold the pebble of {PEBBLE_SOURCE} byte for byte; it is "
-					"written by scripts/join-settings-icon.py")
 			continue
 		if any(mark in form for form in forms for mark in marks):
 			report.add("FAIL", name, path, 0, "holds a copy of the pebble; "

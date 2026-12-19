@@ -1232,6 +1232,25 @@ modules_in_category(SettingsManager* manager, const char* categoryId,
 
 
 static BBitmap*
+home_icon(float side)
+{
+	// Home and its header show the Settings application's own icon, the
+	// blue gear (owner, 19 Dec 2026). The pebble only when that is missing.
+	size_t bytes = 0;
+	const void* data = be_app->AppResources() != NULL
+		? be_app->AppResources()->LoadResource(B_VECTOR_ICON_TYPE,
+			"BEOS:ICON", &bytes) : NULL;
+	BBitmap* icon = NULL;
+	if (data != NULL)
+		icon = r5_vector_icon_bitmap(static_cast<const uint8*>(data), bytes,
+			side);
+	if (icon == NULL)
+		icon = r5_pebble_bitmap(side);
+	return icon;
+}
+
+
+static BBitmap*
 about_page_icon(const char* moduleId, float side)
 {
 	if (moduleId == NULL)
@@ -1304,11 +1323,11 @@ SettingsWindow::_BuildSidebar()
 {
 	fAdjusting = true;
 	float side = roundf(be_plain_font->Size() / 13.0f * 24.0f);
-	BBitmap* pebble = r5_pebble_bitmap(side);
+	BBitmap* homeIcon = home_icon(side);
 	BAppearanceKit::BSidebarItem* home
-		= new BAppearanceKit::BSidebarItem(B_TRANSLATE("Home"), "home", pebble);
+		= new BAppearanceKit::BSidebarItem(B_TRANSLATE("Home"), "home", homeIcon);
 	home->SetEmphasized(true);
-	delete pebble;
+	delete homeIcon;
 	fList->AddItem(home);
 	fList->AddItem(new BAppearanceKit::BSidebarItem("", ""));
 	for (uint32 c = 0; c < sizeof(kCategories) / sizeof(kCategories[0]); c++) {
@@ -1406,19 +1425,7 @@ SettingsWindow::_ShowHome()
 	fCurrentCategory = "";
 	fCards->SetVisibleItem((int32)0);
 	float side = roundf(be_plain_font->Size() / 13.0f * 48.0f);
-	BBitmap* icon = NULL;
-	size_t bytes = 0;
-	const void* data = be_app->AppResources() != NULL
-		? be_app->AppResources()->LoadResource(B_VECTOR_ICON_TYPE,
-			"BEOS:ICON", &bytes) : NULL;
-	if (data != NULL)
-		icon = r5_vector_icon_bitmap(static_cast<const uint8*>(data), bytes,
-			side);
-	if (icon == NULL) {
-		icon = r5_pebble_bitmap(side);
-		if (icon != NULL)
-			r5_settings_apply_prefs_overlay(icon);
-	}
+	BBitmap* icon = home_icon(side);
 	_SetHeader(NULL, B_TRANSLATE_SYSTEM_NAME("Settings"),
 		B_TRANSLATE("Choose a category, or search for a setting."), icon);
 	delete icon;
@@ -1913,9 +1920,9 @@ SettingsWindow::_ReloadIcons()
 	if (fList != NULL) {
 		float side = roundf(be_plain_font->Size() / 13.0f * 24.0f);
 		if (BAppearanceKit::BSidebarItem* home = fList->ItemForId("home")) {
-			BBitmap* pebble = r5_pebble_bitmap(side);
-			home->SetIcon(pebble);
-			delete pebble;
+			BBitmap* homeIcon = home_icon(side);
+			home->SetIcon(homeIcon);
+			delete homeIcon;
 		}
 		for (uint32 c = 0; c < sizeof(kCategories) / sizeof(kCategories[0]); c++) {
 			BAppearanceKit::BSidebarItem* section
@@ -1976,20 +1983,7 @@ SettingsWindow::_ReloadIcons()
 			fHeader->SetIcon(icon);
 		delete icon;
 	} else if (fHeader != NULL) {
-		BBitmap* icon = NULL;
-		size_t bytes = 0;
-		const void* data = be_app->AppResources() != NULL
-			? be_app->AppResources()->LoadResource(B_VECTOR_ICON_TYPE,
-				"BEOS:ICON", &bytes) : NULL;
-		if (data != NULL) {
-			icon = r5_vector_icon_bitmap(static_cast<const uint8*>(data),
-				bytes, headerSide);
-		}
-		if (icon == NULL) {
-			icon = r5_pebble_bitmap(headerSide);
-			if (icon != NULL)
-				r5_settings_apply_prefs_overlay(icon);
-		}
+		BBitmap* icon = home_icon(headerSide);
 		fHeader->SetIcon(icon);
 		delete icon;
 	}
@@ -2049,7 +2043,7 @@ add_index_page(BMessage& index, SettingsModule* module,
 	// The page's own icon, as the list and its header show it, so the
 	// Deskbar does not load an add-on. About R5 itself has none here: its
 	// icon is the pebble, which every program draws itself (AGENTS.md, "The
-	// pebble"), and the Deskbar shows the Settings icon for it.
+	// pebble"), and the Deskbar draws the pebble for it.
 	float side = r5_settings_page_icon_side();
 	BBitmap* icon = NULL;
 	if (strcmp(module->Identifier(), "about") != 0) {
