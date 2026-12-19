@@ -301,7 +301,21 @@ The owner's choice 5: a new object drawn the Haiku way, with the wrench. Three s
 ![Settings sketches next to Haiku icons at 16, 32 and 64 px](icon-perspective/settings-sketches.png)
 ![The three sketches at 128 px](icon-perspective/settings-sketches-128.png)
 
-Open: which one, and the colour of the panel (now a cool grey-blue metal; Haiku's preference icons use stronger colours).
+The owner liked none of the three (19 Dec 2026) and pointed at Apple's gear. Other systems: macOS, iOS, Windows 10 and 11, Android and ChromeOS all show a gear for Settings (from memory; GNOME and KDE not checked); Haiku and BeOS have no single Settings program, only the Preferences folder with the wrench. Apple's drawing is not copied; a gear as a symbol is common to all of them.
+
+**Round 2: six gears** (`icon-perspective/gear_sketches.py`, owner: "experiment until it fits"). Each gear is drawn in its own plane and mapped onto the floor axes; its rim is extruded and every side shaded by how much it faces the light from the upper left; the shadow is the gear's outline cast on the floor straight to the right.
+
+1. One gear standing upright, grey metal with a hub.
+2. Two gears in mesh, a big grey one and a small orange one.
+3. A gear lying on the floor, with Haiku's wrench.
+4. An upright gear with the wrench beside it.
+5. An upright gear in the pebble's colours (blue to yellow).
+6. For comparison, not the Haiku way: a flat gear on a rounded grey tile, front on, no outline.
+
+![Six gears next to Haiku icons at 16, 32, 64 and 128 px](icon-perspective/settings-gears.png)
+![The same at 64 px on a dark background](icon-perspective/settings-gears-dark.png)
+
+Next: the owner picks one or two, or asks for another round.
 
 ## 9. Found on the way
 

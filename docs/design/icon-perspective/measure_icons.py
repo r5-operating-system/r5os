@@ -19,6 +19,7 @@ import math
 import pathlib
 import re
 import struct
+import subprocess
 import sys
 
 from PIL import Image, ImageChops, ImageDraw
@@ -29,9 +30,19 @@ OUT = pathlib.Path(__file__).resolve().parent
 
 # --- sources -----------------------------------------------------------------
 
+def read_source(path):
+	"""The file's bytes; from git (HEAD) when the working tree does not have
+	it, as in a sparse checkout without haiku/."""
+	if path.exists():
+		return path.read_bytes()
+	relative = path.resolve().relative_to(ROOT).as_posix()
+	return subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:{relative}"],
+		capture_output=True, check=True).stdout
+
+
 def rdef_resources(path):
 	"""(name, type, bytes) for every hex array resource in an rdef file."""
-	text = path.read_text(encoding="utf-8", errors="replace")
+	text = read_source(path).decode("utf-8", errors="replace")
 	found = []
 	pattern = re.compile(
 		r"resource\s*(?:\(([^)]*)\))?\s*(?:#'(\w{4})'\s*)?(vector_icon|large_icon|"
@@ -54,7 +65,7 @@ def rdef_resources(path):
 
 def vector_icons(path):
 	if path.suffix == ".hvif":
-		return [(path.stem, path.read_bytes())]
+		return [(path.stem, read_source(path))]
 	return [(ident, data) for ident, kind, data in rdef_resources(path)
 		if data[:4] == b"ncif"]
 
@@ -445,7 +456,7 @@ def render(icon, size):
 
 def cmap8(data, side):
 	palette = []
-	text = (ROOT / "haiku/headers/private/interface/Palette.h").read_text()
+	text = read_source(ROOT / "haiku/headers/private/interface/Palette.h").decode()
 	for r, g, b, a in re.findall(r"\{\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\s*\}", text):
 		palette.append((int(r), int(g), int(b), 255))
 	img = Image.new("RGBA", (side, side))
@@ -650,7 +661,9 @@ BEOS_SAMPLE = [
 
 def load(path, ident):
 	full = pathlib.Path(path) if pathlib.Path(path).is_absolute() else ROOT / path
-	if not full.exists():
+	try:
+		read_source(full)
+	except (subprocess.CalledProcessError, ValueError):
 		return None
 	icons = vector_icons(full)
 	if not icons:
