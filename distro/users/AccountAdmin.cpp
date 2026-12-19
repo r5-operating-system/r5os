@@ -384,13 +384,13 @@ safe_mode_reset_admin_password(const char* login, const char* newPassword,
 
 	BString hash;
 	if (make_password_hash(newPassword, hash) != B_OK) {
-		error = B_TRANSLATE("Could not encrypt the password.");
+		error = B_TRANSLATE("Couldn't encrypt the password.");
 		return B_ERROR;
 	}
 
 	status_t status = set_shadow_password(account.String(), hash.String());
 	if (status != B_OK) {
-		error = B_TRANSLATE("The password could not be saved.");
+		error = B_TRANSLATE("Couldn't save the password.");
 		return status;
 	}
 
@@ -472,12 +472,12 @@ set_first_password(const char* login, const char* realName,
 
 	BString hash;
 	if (make_password_hash(password, hash) != B_OK) {
-		error = B_TRANSLATE("Could not encrypt the password.");
+		error = B_TRANSLATE("Couldn't encrypt the password.");
 		return B_ERROR;
 	}
 	status_t status = set_shadow_password(login, hash.String());
 	if (status != B_OK) {
-		error = B_TRANSLATE("The password could not be saved.");
+		error = B_TRANSLATE("Couldn't save the password.");
 		return status;
 	}
 
@@ -1786,12 +1786,12 @@ ensure_guest_account(BString& error)
 	status_t status = add_unix_user(kGuestAccountName, uid, gid,
 		kGuestHomePath, "/bin/sh", "Guest", "!");
 	if (status != B_OK) {
-		error = B_TRANSLATE("Could not create the guest account.");
+		error = B_TRANSLATE("Couldn't create the guest account.");
 		return status;
 	}
 	endpwent();
 	if (!write_guest_uid(uid)) {
-		error = B_TRANSLATE("Could not save the guest account.");
+		error = B_TRANSLATE("Couldn't save the guest account.");
 		return B_ERROR;
 	}
 	return B_OK;
@@ -1977,16 +1977,16 @@ set_guest_enabled(bool enabled, BString& error)
 	}
 	FILE* file = fopen(kGuestEnabledPath, "w");
 	if (file == NULL) {
-		error = B_TRANSLATE("Could not save the guest setting.");
+		error = B_TRANSLATE("Couldn't save the guest setting.");
 		return errno;
 	}
 	if (fprintf(file, "%d\n", enabled ? 1 : 0) < 0) {
 		fclose(file);
-		error = B_TRANSLATE("Could not save the guest setting.");
+		error = B_TRANSLATE("Couldn't save the guest setting.");
 		return EIO;
 	}
 	if (fclose(file) != 0) {
-		error = B_TRANSLATE("Could not save the guest setting.");
+		error = B_TRANSLATE("Couldn't save the guest setting.");
 		return errno;
 	}
 	chmod(kGuestEnabledPath, 0644);
@@ -1994,7 +1994,7 @@ set_guest_enabled(bool enabled, BString& error)
 	if (enabled) {
 		status_t status = wipe_guest_home();
 		if (status != B_OK) {
-			error = B_TRANSLATE("The guest's old files could not be removed.");
+			error = B_TRANSLATE("Couldn't remove the guest's old files.");
 			return status;
 		}
 	}
@@ -2213,7 +2213,7 @@ create_account(const char* name, const char* real, const char* password,
 
 	BString encrypted;
 	if (make_password_hash(password, encrypted) != B_OK) {
-		error = B_TRANSLATE("Could not encrypt the password.");
+		error = B_TRANSLATE("Couldn't encrypt the password.");
 		return B_ERROR;
 	}
 	if (set_shadow_password(name, encrypted.String()) != B_OK) {
@@ -2264,7 +2264,7 @@ set_disabled(const char* name, bool disable, BString& error)
 		if (current[0] == '!')
 			current++;
 		if (set_shadow_password(name, current) != B_OK) {
-			error = B_TRANSLATE("Could not enable the account.");
+			error = B_TRANSLATE("Couldn't enable the account.");
 			return B_ERROR;
 		}
 		return B_OK;
@@ -2281,7 +2281,7 @@ set_disabled(const char* name, bool disable, BString& error)
 		&& shadow->sp_pwdp[0] != '!')
 		locked << shadow->sp_pwdp;
 	if (set_shadow_password(name, locked.String()) != B_OK) {
-		error = B_TRANSLATE("Could not disable the account.");
+		error = B_TRANSLATE("Couldn't disable the account.");
 		return B_ERROR;
 	}
 	return B_OK;
@@ -2438,8 +2438,8 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 	if (deleteFiles && home != kHome
 		&& r5_admin_is_account_home(home.String())) {
 		if (remove_account_home(home.String(), uid) != B_OK) {
-			error = B_TRANSLATE("The account's files could not all be "
-				"deleted, so the account was kept. Try again.");
+			error = B_TRANSLATE("Couldn't delete all of the account's files, so the "
+				"account was kept. Try again.");
 			return B_ERROR;
 		}
 	} else if (deleteFiles) {
@@ -3133,7 +3133,7 @@ update_profile(BMessage* request, BString& error)
 		status_t status = BPrivate::send_authentication_request_to_registrar(
 			message, registrarReply);
 		if (status != B_OK) {
-			error = B_TRANSLATE("The name could not be saved.");
+			error = B_TRANSLATE("Couldn't save the name.");
 			return status;
 		}
 	}
@@ -3148,7 +3148,7 @@ update_profile(BMessage* request, BString& error)
 		}
 		BString hash;
 		if (make_password_hash(password, hash) != B_OK) {
-			error = B_TRANSLATE("Could not encrypt the password.");
+			error = B_TRANSLATE("Couldn't encrypt the password.");
 			return B_ERROR;
 		}
 
@@ -3187,8 +3187,8 @@ update_profile(BMessage* request, BString& error)
 					syslog(LOG_ERR,
 						"AccountAdmin: keystore rewrap failed: %s",
 						strerror(rewrapStatus));
-					error = B_TRANSLATE("Your password was not changed because the key "
-						"store could not be updated.");
+					error = B_TRANSLATE("Couldn't update the key store, so your password "
+						"was not changed.");
 					return rewrapStatus;
 				}
 				rewrapped = true;
@@ -3196,7 +3196,7 @@ update_profile(BMessage* request, BString& error)
 		}
 
 		if (set_shadow_password(account, hash.String()) != B_OK) {
-			error = B_TRANSLATE("The password could not be saved.");
+			error = B_TRANSLATE("Couldn't save the password.");
 			if (rewrapped) {
 				status_t rollback = rewrap_keystore_for_account(home, uid,
 					gid, newKek, oldKek, oldParams.salt, oldParams.kdf);
@@ -3207,7 +3207,7 @@ update_profile(BMessage* request, BString& error)
 					syslog(LOG_ERR, "AccountAdmin: keystore rollback after a "
 						"failed password change failed: %s",
 						strerror(rollback));
-					error = B_TRANSLATE("The password could not be saved. If you are "
+					error = B_TRANSLATE("Couldn't save the password. If you are "
 						"later asked for your old password for saved "
 						"passwords, enter the new password you just typed.");
 				}
@@ -3254,7 +3254,7 @@ update_profile(BMessage* request, BString& error)
 
 	int dirFd = open_account_dir(pwd, true);
 	if (dirFd < 0) {
-		error = B_TRANSLATE("The account folder could not be updated.");
+		error = B_TRANSLATE("Couldn't update the account folder.");
 		return errno;
 	}
 	status_t status = B_OK;
@@ -3270,7 +3270,7 @@ update_profile(BMessage* request, BString& error)
 			uid, gid);
 		if (status != B_OK) {
 			close(dirFd);
-			error = B_TRANSLATE("The email address could not be saved.");
+			error = B_TRANSLATE("Couldn't save the email address.");
 			return status;
 		}
 	}
@@ -3286,7 +3286,7 @@ update_profile(BMessage* request, BString& error)
 			uid, gid);
 		if (status != B_OK) {
 			close(dirFd);
-			error = B_TRANSLATE("The picture could not be saved.");
+			error = B_TRANSLATE("Couldn't save the picture.");
 			return status;
 		}
 	}
@@ -3345,7 +3345,7 @@ set_account_type(const char* name, bool admin, BString& error)
 		if (add_to_group(kAdminGroupName, account, detail) != B_OK) {
 			ensure_admin_group(detail);
 			if (add_to_group(kAdminGroupName, account, detail) != B_OK) {
-				error = B_TRANSLATE("The account could not become an administrator.");
+				error = B_TRANSLATE("Couldn't make the account an administrator.");
 				return B_ERROR;
 			}
 		}
@@ -3364,12 +3364,12 @@ set_account_type(const char* name, bool admin, BString& error)
 	}
 	if (remove_from_group(kAdminGroupName, account, detail) != B_OK
 		|| remove_from_group("wheel", account, detail) != B_OK) {
-		error = B_TRANSLATE("The account type could not be changed.");
+		error = B_TRANSLATE("Couldn't change the account type.");
 		return B_ERROR;
 	}
 	pwd = getpwnam(account);
 	if (pwd != NULL && is_admin_user(pwd)) {
-		error = B_TRANSLATE("The account type could not be changed.");
+		error = B_TRANSLATE("Couldn't change the account type.");
 		return B_ERROR;
 	}
 	return B_OK;
@@ -3612,7 +3612,7 @@ handle_admin_message_fields(BMessage* request, BMessage& reply)
 					request->GetBool("gmt", false));
 			}
 			if (status != B_OK)
-				error = B_TRANSLATE("The clock could not be changed.");
+				error = B_TRANSLATE("Couldn't change the clock.");
 			else
 				save_machine_clock(request);
 			break;

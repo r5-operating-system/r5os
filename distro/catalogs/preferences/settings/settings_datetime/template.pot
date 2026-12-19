@@ -30,11 +30,11 @@ msgid "<Other>"
 msgstr ""
 
 msgctxt "Settings: Date and time"
-msgid "(turn off automatic to change)"
+msgid "Turn off automatic time to change this"
 msgstr ""
 
 msgctxt "Settings: Date and time"
-msgid "12 or 24 hour comes from Language and region."
+msgid "To choose a 12- or 24-hour clock, go to Language and region."
 msgstr ""
 
 msgctxt "Settings: Date and time"
@@ -50,7 +50,7 @@ msgid "Time"
 msgstr ""
 
 msgctxt "Settings: Date and time"
-msgid "Windows is also on this computer (keep the hardware clock in local time)"
+msgid "Keep the clock in local time (for Windows on this computer)"
 msgstr ""
 
 msgctxt "Time"
@@ -106,7 +106,7 @@ msgid "Show seconds"
 msgstr ""
 
 msgctxt "Settings: Date and time"
-msgid "Could not set the time: %reason%"
+msgid "Couldn't set the time: %reason%"
 msgstr ""
 
 msgctxt "Time"
@@ -159,7 +159,7 @@ msgid "Asia"
 msgstr ""
 
 msgctxt "Settings: Date and time"
-msgid "Set the date, the time and your time zone"
+msgid "Date, time and time zone"
 msgstr ""
 
 msgctxt "Settings: Date and time"
@@ -207,7 +207,7 @@ msgid "Atlantic"
 msgstr ""
 
 msgctxt "Settings: Date and time"
-msgid "Changes here apply to everyone on this computer: open the lock first."
+msgid "Click the lock to make changes."
 msgstr ""
 
 msgctxt "Time"

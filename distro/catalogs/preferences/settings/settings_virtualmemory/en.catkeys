@@ -1,6 +1,6 @@
 1	english	x-vnd.R5OS-settings_virtualmemory	3082692182
 Requested swap file size:	Settings: Virtual memory		Requested swap file size:
-The settings file could not be read. The defaults are shown; a change writes them.	Settings: Virtual memory		The settings file could not be read. The defaults are shown; a change writes them.
+Couldn't read the settings file. The defaults are shown; a change writes them.	Settings: Virtual memory		Couldn't read the settings file. The defaults are shown; a change writes them.
 Extra memory stored on disk	Settings: Virtual memory	Fixed text (AGENTS.md): translate the meaning, keep it short	Extra memory stored on disk
 Current swap:	Settings: Virtual memory		Current swap:
 Virtual memory	Settings: Virtual memory		Virtual memory

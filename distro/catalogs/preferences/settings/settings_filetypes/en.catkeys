@@ -7,7 +7,7 @@ This file type already exists	New File Type Window		This file type already exist
 Width:	Attribute Window	Default column width in Tracker for this attribute.	Width:
 Image	Settings: File types		Image
 Delete \"%name%\"?\n\nYou can undo this with Revert until you close Settings.	Settings: File types		Delete \"%name%\"?\n\nYou can undo this with Revert until you close Settings.
-Recognition rule is not valid:\n\n	Settings: File types		Recognition rule is not valid:\n\n
+This recognition rule isn't valid:\n\n	Settings: File types		This recognition rule isn't valid:\n\n
 More	Settings: File types		More
 Could not change attributes	Attribute Window		Could not change attributes
 Remove	Settings: File types		Remove
@@ -66,7 +66,7 @@ Args only	Application Type Window		Args only
 Message	Settings: File types		Message
 Cancel	Settings: File types		Cancel
 Right	Attribute Window	Attribute column alignment in Tracker	Right
-Choose which app opens each kind of file	Settings: File types	Fixed text (#5677): translate the meaning, keep it short	Choose which app opens each kind of file
+Icons, extensions and apps for each file type	Settings: File types	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	Icons, extensions and apps for each file type
 Save changes before closing?	Application Type Window		Save changes before closing?
 Background app	Application Type Window		Background app
 Editable	Attribute Window	If Tracker allows to edit this attribute.	Editable
@@ -74,7 +74,7 @@ Couldn't delete this file type.	Settings: File types		Couldn't delete this file 
 Recognition rule:	Settings: File types		Recognition rule:
 Application type	Application Type Window		Application type
 Visible	Attribute Window		Visible
-More: recognition rule, Tracker columns, new or delete a file type	Settings: File types		More: recognition rule, Tracker columns, new or delete a file type
+Recognition rule, Tracker columns, and adding or deleting file types	Settings: File types		Recognition rule, Tracker columns, and adding or deleting file types
 New file type…	Settings: File types		New file type…
 rating	Attribute ListView		rating
 Could not install file type	New File Type Window		Could not install file type

@@ -414,8 +414,12 @@ LanguageView::LanguageView(LanguageModule* module)
 	fDisplayField = new BMenuField("display language",
 		B_TRANSLATE("Display language:"), fDisplayMenu);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	BStringView* fallbackLabel = new BStringView("fallback label",
-		B_TRANSLATE("If a program has no translation, use:"));
+		B_TRANSLATE("If an app isn't translated, use:"));
+// SPDX-SnippetEnd
 
 	fFallbackList = new BListView("fallback languages");
 	fFallbackList->SetSelectionMessage(new BMessage(kMsgFallbackSelected));
@@ -853,11 +857,14 @@ LanguageView::_ChangeLanguages(const BStringList& languages)
 void
 LanguageView::AskRestart()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	BAlert* alert = new BAlert(B_TRANSLATE("Language and region"),
-		B_TRANSLATE("Deskbar and Tracker need to be restarted for this "
-			"change to take effect. Would you like to restart them now?"),
+		B_TRANSLATE("Restart Deskbar and Tracker to use this change?"),
 		B_TRANSLATE("Later"), B_TRANSLATE("Restart"), NULL,
 		B_WIDTH_FROM_WIDEST, B_IDEA_ALERT);
+// SPDX-SnippetEnd
 	alert->SetShortcut(0, B_ESCAPE);
 	alert->Go(new BInvoker(new BMessage(kMsgRestartAnswer), this));
 }
@@ -1062,9 +1069,13 @@ LanguageModule::LanguageModule()
 const char*
 LanguageModule::Description() const
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	return B_TRANSLATE_COMMENT(
-		"Choose your language and how dates and numbers look",
-		"Fixed text (#5655): translate the meaning, keep it short");
+		"Language, region and formats",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
+// SPDX-SnippetEnd
 }
 
 

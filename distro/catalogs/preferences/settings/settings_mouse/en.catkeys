@@ -1,7 +1,7 @@
 1	english	x-vnd.R5OS-settings_mouse	1082252560
-More: window focus	Settings: Mouse		More: window focus
+Window focus	Settings: Mouse		Window focus
 Large	Settings: Mouse		Large
-Set how your mouse moves and clicks	Settings: Mouse	Fixed text (#5670): translate the meaning, keep it short	Set how your mouse moves and clicks
+Pointer speed, clicks and scrolling	Settings: Mouse	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	Pointer speed, clicks and scrolling
 Normal	Settings: Mouse		Normal
 Pointer speed	Settings: Mouse		Pointer speed
 Acceleration	Settings: Mouse		Acceleration
@@ -18,7 +18,7 @@ Button 4	Settings: Mouse		Button 4
 Left button	Settings: Mouse		Left button
 It works. Double-click again	Settings: Mouse		It works. Double-click again
 Mouse	Settings: Mouse		Mouse
-Accept first click	Settings: Mouse		Accept first click
+Click an inactive window to use it	Settings: Mouse		Click an inactive window to use it
 Click	Settings: Mouse		Click
 Buttons	Settings: Mouse		Buttons
 Middle click	Settings: Mouse		Middle click

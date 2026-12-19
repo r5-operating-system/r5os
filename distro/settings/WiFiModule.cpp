@@ -27,7 +27,7 @@ public:
 									{ return B_TRANSLATE("Wi-Fi"); }
 	virtual	const char*			Category() const { return "network"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Connect to wireless networks"); }
+									{ return B_TRANSLATE("Wireless networks"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT("wifi wireless wlan ssid "
 										"password network",

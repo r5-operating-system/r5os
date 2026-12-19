@@ -301,8 +301,8 @@ public:
 									{ return B_TRANSLATE("Discovery"); }
 	virtual	const char*			Category() const { return "network"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Find devices and services "
-										"on this network"); }
+									{ return B_TRANSLATE("Devices and services "
+										"on your network"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT("network bonjour mdns "
 										"local name hostname ssh ftp telnet "
@@ -431,7 +431,7 @@ DiscoveryView::DiscoveryView(DiscoveryModule* module)
 	BLayoutBuilder::Group<>(group)
 		.Add(scroll)
 		.AddGroup(B_HORIZONTAL, u * 10)
-			.Add(network_hint(B_TRANSLATE("Programs can reach a .local name. "
+			.Add(network_hint(B_TRANSLATE("Apps can reach a .local name. "
 				"Printers and speakers in this list are also offered by "
 				"Printers and AirPlay.")), 1)
 			.Add(fOpenPrinters, 0)
@@ -898,7 +898,7 @@ DiscoveryModule::_Apply(const DiscoverySetup& to)
 		else {
 			result = B_ERROR;
 			BAlert* alert = new BAlert("Rename",
-				B_TRANSLATE("The name could not be saved."), B_TRANSLATE("OK"),
+				B_TRANSLATE("Couldn't save the name."), B_TRANSLATE("OK"),
 				NULL, NULL,
 				B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 			alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);

@@ -942,7 +942,7 @@ PrintersPage::_SetMyDefault(const char* mode, const char* printer)
 		? fContext->WriteSettings(R5_PRINTERS_SETTINGS_ID, fChoice)
 		: B_NO_INIT;
 	if (status != B_OK)
-		_Error(B_TRANSLATE("The default printer could not be set."), status);
+		_Error(B_TRANSLATE("Couldn't set the default printer."), status);
 	_Reload();
 }
 
@@ -1137,7 +1137,7 @@ PrintersPage::MessageReceived(BMessage* message)
 				_Error(B_TRANSLATE("There is already a printer with that "
 					"name."), status);
 			} else if (status != B_OK)
-				_Error(B_TRANSLATE("The printer could not be renamed."), status);
+				_Error(B_TRANSLATE("Couldn't rename the printer."), status);
 			else
 				fSelectedName = name;
 			_Reload();
@@ -1167,7 +1167,7 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddString("name", message->GetString("name", ""));
 			status_t status = _Send(request);
 			if (status != B_OK) {
-				_Error(B_TRANSLATE("The new certificate could not be trusted."),
+				_Error(B_TRANSLATE("Couldn't trust the new certificate."),
 					status);
 			}
 			_Reload();
@@ -1182,7 +1182,7 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddString("name", message->GetString("name", ""));
 			status_t status = _Send(request);
 			if (status != B_OK)
-				_Error(B_TRANSLATE("The printer could not be removed."), status);
+				_Error(B_TRANSLATE("Couldn't remove the printer."), status);
 			_Reload();
 			return;
 		}
@@ -1200,7 +1200,7 @@ PrintersPage::MessageReceived(BMessage* message)
 				_Error(B_TRANSLATE("Only the person who printed it, or an "
 					"administrator, can cancel this job."), status);
 			} else if (status != B_OK) {
-				_Error(B_TRANSLATE("The print job could not be cancelled."),
+				_Error(B_TRANSLATE("Couldn't cancel the print job."),
 					status);
 			}
 			return;
@@ -1213,7 +1213,7 @@ PrintersPage::MessageReceived(BMessage* message)
 				fJobs->ItemAt(message->GetInt32("index", -1)));
 			status_t status = fJobs->RestartJob(item);
 			if (status != B_OK) {
-				_Error(B_TRANSLATE("The print job could not be restarted."),
+				_Error(B_TRANSLATE("Couldn't restart the print job."),
 					status);
 			}
 			return;
@@ -1228,7 +1228,7 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddString("printer", info->name);
 			status_t status = _Send(request);
 			if (status != B_OK)
-				_Error(B_TRANSLATE("The print jobs could not be cancelled."),
+				_Error(B_TRANSLATE("Couldn't cancel the print jobs."),
 					status);
 			return;
 		}
@@ -1243,8 +1243,8 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddBool("paused", !info->paused);
 			status_t status = _Send(request);
 			if (status != B_OK)
-				_Error(B_TRANSLATE("The printer could not be paused or "
-					"resumed."), status);
+				_Error(B_TRANSLATE("Couldn't pause or resume the "
+					"printer."), status);
 			_Reload();
 			return;
 		}

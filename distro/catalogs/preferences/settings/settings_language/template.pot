@@ -6,7 +6,7 @@ msgid "Display language:"
 msgstr ""
 
 msgctxt "Settings: Language and region"
-msgid "If a program has no translation, use:"
+msgid "If an app isn't translated, use:"
 msgstr ""
 
 msgctxt "Settings: Language and region"
@@ -70,9 +70,9 @@ msgctxt "Settings: Language and region"
 msgid "language locale region country translation date time clock 24 hour number currency format"
 msgstr ""
 
-#. Fixed text (#5655): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 msgctxt "Settings: Language and region"
-msgid "Choose your language and how dates and numbers look"
+msgid "Language, region and formats"
 msgstr ""
 
 msgctxt "Settings: Language and region"
@@ -92,7 +92,7 @@ msgid "Restart"
 msgstr ""
 
 msgctxt "Settings: Language and region"
-msgid "Deskbar and Tracker need to be restarted for this change to take effect. Would you like to restart them now?"
+msgid "Restart Deskbar and Tracker to use this change?"
 msgstr ""
 
 msgctxt "Settings: Language and region"

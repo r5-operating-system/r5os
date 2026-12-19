@@ -79,8 +79,9 @@ msgid "That password is not right."
 msgstr "Ce mot de passe n'est pas correct."
 
 #, fuzzy
+#| msgid "The name could not be saved."
 msgctxt "Users: Account admin"
-msgid "The name could not be saved."
+msgid "Couldn't save the name."
 msgstr "Le nom n'a pas pu être enregistré."
 
 #, fuzzy
@@ -159,8 +160,9 @@ msgid "Only an administrator may shut down while others are signed in."
 msgstr ""
 
 #, fuzzy
+#| msgid "Could not encrypt the password."
 msgctxt "Users: Account admin"
-msgid "Could not encrypt the password."
+msgid "Couldn't encrypt the password."
 msgstr "Impossible de chiffrer le mot de passe."
 
 #, fuzzy
@@ -169,8 +171,9 @@ msgid "Log out"
 msgstr "Se déconnecter"
 
 #, fuzzy
+#| msgid "The password could not be saved."
 msgctxt "Users: Account admin"
-msgid "The password could not be saved."
+msgid "Couldn't save the password."
 msgstr "Le mot de passe n'a pas pu être enregistré."
 
 #, fuzzy
@@ -203,8 +206,9 @@ msgid "The account exists, but the password was not set."
 msgstr "Le compte existe, mais le mot de passe n'a pas été défini."
 
 #, fuzzy
+#| msgid "The guest's old files could not be removed."
 msgctxt "Users: Account admin"
-msgid "The guest's old files could not be removed."
+msgid "Couldn't remove the guest's old files."
 msgstr "Les anciens fichiers de l'invité n'ont pas pu être supprimés."
 
 #, fuzzy
@@ -220,8 +224,9 @@ msgstr ""
 "désactivé."
 
 #, fuzzy
+#| msgid "The account type could not be changed."
 msgctxt "Users: Account admin"
-msgid "The account type could not be changed."
+msgid "Couldn't change the account type."
 msgstr "Le type de compte n'a pas pu être modifié."
 
 #, fuzzy
@@ -287,8 +292,9 @@ msgid "The last administrator cannot become a standard account."
 msgstr "Le dernier administrateur ne peut pas devenir un compte standard."
 
 #, fuzzy
+#| msgid "Could not enable the account."
 msgctxt "Users: Account admin"
-msgid "Could not enable the account."
+msgid "Couldn't enable the account."
 msgstr "Impossible d'activer le compte."
 
 #, fuzzy
@@ -307,11 +313,10 @@ msgid "Password"
 msgstr "Mot de passe"
 
 #, fuzzy
+#| msgid "Your password was not changed because the key store could not be updated."
 msgctxt "Users: Account admin"
-msgid "Your password was not changed because the key store could not be updated."
-msgstr ""
-"Votre mot de passe n'a pas été modifié, car le trousseau de clés n'a pas pu "
-"être mis à jour."
+msgid "Couldn't update the key store, so your password was not changed."
+msgstr "Votre mot de passe n'a pas été modifié, car le trousseau de clés n'a pas pu être mis à jour."
 
 msgctxt "Login: Sign in view"
 msgid "Unlock"
@@ -354,8 +359,9 @@ msgid "Signing in as:"
 msgstr "Connexion en tant que :"
 
 #, fuzzy
+#| msgid "The clock could not be changed."
 msgctxt "Users: Account admin"
-msgid "The clock could not be changed."
+msgid "Couldn't change the clock."
 msgstr "L'horloge n'a pas pu être modifiée."
 
 #, fuzzy
@@ -386,12 +392,10 @@ msgid "Verified publisher: %publisher%"
 msgstr ""
 
 #, fuzzy
+#| msgid "The password could not be saved. If you are later asked for your old password for saved passwords, enter the new password you just typed."
 msgctxt "Users: Account admin"
-msgid "The password could not be saved. If you are later asked for your old password for saved passwords, enter the new password you just typed."
-msgstr ""
-"Le mot de passe n'a pas pu être enregistré. Si l'on vous demande plus tard "
-"votre ancien mot de passe pour les mots de passe enregistrés, saisissez le "
-"nouveau mot de passe que vous venez de taper."
+msgid "Couldn't save the password. If you are later asked for your old password for saved passwords, enter the new password you just typed."
+msgstr "Le mot de passe n'a pas pu être enregistré. Si l'on vous demande plus tard votre ancien mot de passe pour les mots de passe enregistrés, saisissez le nouveau mot de passe que vous venez de taper."
 
 #, fuzzy
 msgctxt "Users: Account admin"
@@ -433,8 +437,9 @@ msgid "No driver was given."
 msgstr "Aucun pilote n'a été indiqué."
 
 #, fuzzy
+#| msgid "Could not disable the account."
 msgctxt "Users: Account admin"
-msgid "Could not disable the account."
+msgid "Couldn't disable the account."
 msgstr "Impossible de désactiver le compte."
 
 #, fuzzy
@@ -468,8 +473,9 @@ msgid "Driver settings require the sign-in helper."
 msgstr "Les paramètres des pilotes nécessitent l'assistant de connexion."
 
 #, fuzzy
+#| msgid "The picture could not be saved."
 msgctxt "Users: Account admin"
-msgid "The picture could not be saved."
+msgid "Couldn't save the picture."
 msgstr "L'image n'a pas pu être enregistrée."
 
 #, fuzzy
@@ -643,13 +649,15 @@ msgid "The password could not be reset."
 msgstr ""
 
 #, fuzzy
+#| msgid "Could not save the guest setting."
 msgctxt "Users: Account admin"
-msgid "Could not save the guest setting."
+msgid "Couldn't save the guest setting."
 msgstr "Impossible d'enregistrer le paramètre invité."
 
 #, fuzzy
+#| msgid "Could not create the guest account."
 msgctxt "Users: Account admin"
-msgid "Could not create the guest account."
+msgid "Couldn't create the guest account."
 msgstr "Impossible de créer le compte invité."
 
 #, fuzzy
@@ -658,8 +666,9 @@ msgid "That password is not right."
 msgstr "Ce mot de passe n'est pas correct."
 
 #, fuzzy
+#| msgid "The account folder could not be updated."
 msgctxt "Users: Account admin"
-msgid "The account folder could not be updated."
+msgid "Couldn't update the account folder."
 msgstr "Le dossier du compte n'a pas pu être mis à jour."
 
 msgctxt "Desktop Window"
@@ -733,13 +742,15 @@ msgid "Restart"
 msgstr "Redémarrer"
 
 #, fuzzy
+#| msgid "The email address could not be saved."
 msgctxt "Users: Account admin"
-msgid "The email address could not be saved."
+msgid "Couldn't save the email address."
 msgstr "L'adresse e-mail n'a pas pu être enregistrée."
 
 #, fuzzy
+#| msgid "Could not save the guest account."
 msgctxt "Users: Account admin"
-msgid "Could not save the guest account."
+msgid "Couldn't save the guest account."
 msgstr "Impossible d'enregistrer le compte invité."
 
 #, fuzzy
@@ -833,8 +844,9 @@ msgid "That password is not right."
 msgstr "Ce mot de passe n'est pas correct."
 
 #, fuzzy
+#| msgid "The account could not become an administrator."
 msgctxt "Users: Account admin"
-msgid "The account could not become an administrator."
+msgid "Couldn't make the account an administrator."
 msgstr "Le compte n'a pas pu devenir administrateur."
 
 #, fuzzy

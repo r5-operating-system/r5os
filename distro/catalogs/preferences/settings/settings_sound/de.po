@@ -53,9 +53,10 @@ msgid "Window restored"
 msgstr "Fenster wiederhergestellt"
 
 #, fuzzy
+#| msgid "Takes effect after the sound system restarts."
 msgctxt "Settings: Sound"
-msgid "Takes effect after the sound system restarts."
-msgstr "Wirkt nach einem Neustart des Audiosystems."
+msgid "Restart media server for changes to take effect?"
+msgstr "Medienserver neu starten, damit die Änderungen wirken?"
 
 #, fuzzy
 msgctxt "Settings: Sound"
@@ -78,9 +79,10 @@ msgid "Output"
 msgstr "Ausgabe"
 
 #, fuzzy
+#| msgid "The meter could not listen to this input."
 msgctxt "Settings: Sound"
-msgid "The meter could not listen to this input."
-msgstr "Die Anzeige kann diese Eingabe nicht abhören."
+msgid "Couldn't read the level of this input."
+msgstr "Der Pegel dieser Eingabe konnte nicht gelesen werden."
 
 #, fuzzy
 msgctxt "Settings: Sound"
@@ -173,8 +175,9 @@ msgid "New E-mail"
 msgstr "Neue E-Mail"
 
 #, fuzzy
+#| msgid "Could not save headphone surround:\n%error%"
 msgctxt "Settings: Sound"
-msgid "Could not save headphone surround:\n%error%"
+msgid "Couldn't save headphone surround:\n%error%"
 msgstr "Kopfhörer-Surround konnte nicht gespeichert werden:\n%error%"
 
 #, fuzzy
@@ -183,9 +186,10 @@ msgid "Mute"
 msgstr "Stumm"
 
 #, fuzzy
+#| msgid "Another program is using this input. The meter starts when it is free."
 msgctxt "Settings: Sound"
-msgid "Another program is using this input. The meter starts when it is free."
-msgstr "Ein anderes Programm benutzt diese Eingabe. Die Anzeige startet, sobald sie frei ist."
+msgid "Another app is using this input."
+msgstr "Eine andere App verwendet diese Eingabe."
 
 #, fuzzy
 msgctxt "Settings: Sound"
@@ -223,9 +227,10 @@ msgid "Off"
 msgstr "Aus"
 
 #, fuzzy
+#| msgid "Headphone surround applies to everyone on this computer: open the lock first."
 msgctxt "Settings: Sound"
-msgid "Headphone surround applies to everyone on this computer: open the lock first."
-msgstr "Kopfhörer-Surround gilt für alle auf diesem Computer: Öffne zuerst das Schloss."
+msgid "Click the lock to make changes."
+msgstr "Klicken Sie auf das Schloss, um Änderungen vorzunehmen."
 
 #, fuzzy
 msgctxt "Settings: Sound"
@@ -253,8 +258,9 @@ msgid "Play"
 msgstr "Abspielen"
 
 #, fuzzy
+#| msgid "Could not use \"%device%\":\n%error%"
 msgctxt "Settings: Sound"
-msgid "Could not use \"%device%\":\n%error%"
+msgid "Couldn't use \"%device%\":\n%error%"
 msgstr "\"%device%\" kann nicht verwendet werden:\n%error%"
 
 #, fuzzy
@@ -268,9 +274,10 @@ msgid "Window close"
 msgstr "Fenster geschlossen"
 
 #, fuzzy
+#| msgid "Record sound from:"
 msgctxt "Settings: Sound"
-msgid "Record sound from:"
-msgstr "Klang aufnehmen über:"
+msgid "Input device:"
+msgstr "Eingabegerät:"
 
 #, fuzzy
 msgctxt "Settings: Sound"
@@ -293,9 +300,10 @@ msgid "Event"
 msgstr "Ereignis"
 
 #, fuzzy
+#| msgid "Play sound through:"
 msgctxt "Settings: Sound"
-msgid "Play sound through:"
-msgstr "Klang wiedergeben über:"
+msgid "Output device:"
+msgstr "Ausgabegerät:"
 
 #, fuzzy
 msgctxt "Settings: Sound"
@@ -323,15 +331,17 @@ msgid "Beep"
 msgstr "Piepton"
 
 #, fuzzy
+#| msgid "Channels, latency, MIDI, video and each sound card's controls are in Media."
 msgctxt "Settings: Sound"
-msgid "Channels, latency, MIDI, video and each sound card's controls are in Media."
-msgstr "Kanäle, Latenz, MIDI, Video und die Regler jeder Soundkarte findest du in Medien."
+msgid "Advanced options are available in the Media app."
+msgstr "Erweiterte Optionen finden Sie in der App Medien."
 
-#. Fixed text (#5679): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Choose where sound plays and records"
 msgctxt "Settings: Sound"
-msgid "Choose where sound plays and records"
-msgstr "Wähle, wo Klang abgespielt und aufgenommen wird"
+msgid "Speakers, microphones and volume"
+msgstr "Lautsprecher, Mikrofone und Lautstärke"
 
 #, fuzzy
 msgctxt "Settings: Sound"

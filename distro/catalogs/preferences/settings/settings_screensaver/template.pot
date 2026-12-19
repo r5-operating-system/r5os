@@ -7,7 +7,7 @@ msgid "screensaver blank idle lock corner preview"
 msgstr ""
 
 msgctxt "Settings: Screen saver"
-msgid "To turn the display off, see"
+msgid "To turn off the display, go to"
 msgstr ""
 
 msgctxt "Settings: Screen saver"
@@ -22,17 +22,17 @@ msgctxt "Settings: Screen saver"
 msgid "Blackness"
 msgstr ""
 
-#. Fixed text (#5662): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 msgctxt "Settings: Screen saver"
-msgid "Show something on the screen while you are away"
+msgid "Screen saver, start time and lock"
 msgstr ""
 
 msgctxt "Settings: Screen saver"
-msgid "Click a corner: ▶ start now, ✕ never start"
+msgid "Move the pointer to a corner to start the screen saver (▶) or keep it off (✕). Click a corner to choose."
 msgstr ""
 
 msgctxt "Settings: Screen saver"
-msgid "Could not load screen saver"
+msgid "Couldn't load the screen saver"
 msgstr ""
 
 msgctxt "Settings: Screen saver"

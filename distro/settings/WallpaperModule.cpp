@@ -320,7 +320,7 @@ public:
 	virtual	const char*			Category() const
 									{ return "personalization"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE_COMMENT("Set the background of your desktop",
+		{ return B_TRANSLATE_COMMENT("Desktop background",
 			"Fixed text (AGENTS.md): translate the meaning, keep it short"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT("background wallpaper image color "
@@ -1937,7 +1937,7 @@ WallpaperView::MessageReceived(BMessage* message)
 			status_t status = B_OK;
 			if (message->FindInt32("error", &status) == B_OK
 				&& status != B_OK) {
-				BString text(B_TRANSLATE("Could not open that folder.\n"
+				BString text(B_TRANSLATE("Couldn't open that folder.\n"
 					"%error%"));
 				text.ReplaceFirst("%error%", strerror(status));
 				BAlert* alert = new BAlert(B_TRANSLATE("Settings"),

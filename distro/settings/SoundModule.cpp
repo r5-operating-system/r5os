@@ -678,7 +678,7 @@ SoundView::_OutputTab()
 {
 	fOutputMenu = new BPopUpMenu(B_TRANSLATE("None"));
 	fOutputField = new BMenuField("output field",
-		B_TRANSLATE("Play sound through:"), fOutputMenu);
+		B_TRANSLATE("Output device:"), fOutputMenu);
 	fTest = new BButton("test", B_TRANSLATE("Test"), new BMessage(kMsgTest));
 
 	fVolume = _GainSlider("volume", kMsgMasterGain, NULL);
@@ -695,12 +695,11 @@ SoundView::_OutputTab()
 	fSurroundField = new BMenuField("surround field",
 		B_TRANSLATE("Headphone surround"), fSurroundMenu);
 	fSurroundHint = hint_view("surround hint",
-		B_TRANSLATE("Takes effect after the sound system restarts."));
+		B_TRANSLATE("Restart media server for changes to take effect?"));
 	fRestart = new BButton("restart", B_TRANSLATE("Restart now"),
 		new BMessage(kMsgRestart));
 	fSurroundLock = hint_view("surround lock",
-		B_TRANSLATE("Headphone surround applies to everyone on this computer: "
-			"open the lock first."));
+		B_TRANSLATE("Click the lock to make changes."));
 
 	fDeskbar = new BCheckBox("deskbar",
 		B_TRANSLATE("Show volume in the Deskbar"),
@@ -708,8 +707,7 @@ SoundView::_OutputTab()
 	fMedia = new BButton("media", B_TRANSLATE("Media" B_UTF8_ELLIPSIS),
 		new BMessage(kMsgOpenMedia));
 	BStringView* mediaHint = hint_view("media hint",
-		B_TRANSLATE("Channels, latency, MIDI, video and each sound card's "
-			"controls are in Media."));
+		B_TRANSLATE("Advanced options are available in the Media app."));
 
 	BGridView* grid = new BGridView(B_USE_DEFAULT_SPACING,
 		B_USE_DEFAULT_SPACING);
@@ -766,7 +764,7 @@ SoundView::_InputTab()
 {
 	fInputMenu = new BPopUpMenu(B_TRANSLATE("None"));
 	fInputField = new BMenuField("input field",
-		B_TRANSLATE("Record sound from:"), fInputMenu);
+		B_TRANSLATE("Input device:"), fInputMenu);
 
 	fLevelLabel = new BStringView(NULL, B_TRANSLATE("Input volume"));
 	fLevelLow = new BStringView(NULL, B_TRANSLATE("Low"));
@@ -1240,8 +1238,8 @@ SoundView::_RefreshSurround()
 		fSurroundHint->SetText(B_TRANSLATE("Restarting the sound "
 			"system" B_UTF8_ELLIPSIS));
 	} else {
-		fSurroundHint->SetText(B_TRANSLATE("Takes effect after the sound "
-			"system restarts."));
+		fSurroundHint->SetText(B_TRANSLATE("Restart media server for "
+			"changes to take effect?"));
 	}
 }
 
@@ -1342,8 +1340,8 @@ SoundView::_StartMeter()
 	int32 count = 0;
 	if (roster->GetFreeOutputsFor(fRecordNode, &output, 1, &count,
 			B_MEDIA_RAW_AUDIO) != B_OK || count < 1) {
-		fMeterHint->SetText(B_TRANSLATE("Another program is using this "
-			"input. The meter starts when it is free."));
+		fMeterHint->SetText(B_TRANSLATE("Another app is using this "
+			"input."));
 		_StopMeter();
 		return;
 	}
@@ -1365,7 +1363,7 @@ SoundView::_StartMeter()
 	if (fRecorder->SetHooks(&_RecordHook, NULL, this) != B_OK
 		|| fRecorder->Connect(fRecordNode, &output, &format) != B_OK
 		|| fRecorder->Start() != B_OK) {
-		fMeterHint->SetText(B_TRANSLATE("The meter could not listen to this "
+		fMeterHint->SetText(B_TRANSLATE("Couldn't read the level of this "
 			"input."));
 		_StopMeter();
 		return;
@@ -1741,7 +1739,7 @@ SoundView::MessageReceived(BMessage* message)
 				_StopMeter();
 			status_t status = r5_media_set_default_audio_device(kind, *info);
 			if (status != B_OK) {
-				BString text(B_TRANSLATE("Could not use \"%device%\":\n"
+				BString text(B_TRANSLATE("Couldn't use \"%device%\":\n"
 					"%error%"));
 				text.ReplaceFirst("%device%", info->name);
 				text.ReplaceFirst("%error%", strerror(status));
@@ -1840,7 +1838,7 @@ SoundView::MessageReceived(BMessage* message)
 				BString error;
 				status_t status = r5_media_set_virtual_surround(on, error);
 				if (status != B_OK) {
-					BString text(B_TRANSLATE("Could not save headphone "
+					BString text(B_TRANSLATE("Couldn't save headphone "
 						"surround:\n%error%"));
 					text.ReplaceFirst("%error%", error.IsEmpty()
 						? strerror(status) : error.String());
@@ -2082,8 +2080,8 @@ SoundModule::~SoundModule()
 const char*
 SoundModule::Description() const
 {
-	return B_TRANSLATE_COMMENT("Choose where sound plays and records",
-		"Fixed text (#5679): translate the meaning, keep it short");
+	return B_TRANSLATE_COMMENT("Speakers, microphones and volume",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 }
 
 

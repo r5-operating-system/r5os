@@ -689,7 +689,7 @@ AddPrinterWindow::_Add(int32 index)
 	status_t status = _SendAdd(name.String(), driver.String(),
 		printer->transport.String(), printer->port.String());
 	if (status != B_OK) {
-		show_error(B_TRANSLATE("The printer could not be added."), status);
+		show_error(B_TRANSLATE("Couldn't add the printer."), status);
 		return;
 	}
 	PostMessage(B_QUIT_REQUESTED);
@@ -732,7 +732,7 @@ AddPrinterWindow::_AddByHand()
 	status_t status = _SendAdd(name.String(), marked->Label(),
 		transport.String(), port.String());
 	if (status != B_OK) {
-		show_error(B_TRANSLATE("The printer could not be added."), status);
+		show_error(B_TRANSLATE("Couldn't add the printer."), status);
 		return;
 	}
 	PostMessage(B_QUIT_REQUESTED);
@@ -833,7 +833,7 @@ DriverWindow::MessageReceived(BMessage* message)
 	request.AddString("driver", marked->Label());
 	status_t status = send_admin(request);
 	if (status != B_OK) {
-		show_error(B_TRANSLATE("The driver could not be changed."), status);
+		show_error(B_TRANSLATE("Couldn't change the driver."), status);
 		return;
 	}
 	BMessage changed(kMsgPrinterAdded);
@@ -902,7 +902,7 @@ print_test_page(const char* name, const char* driver, const char* transport,
 	BMessage reply;
 	if (server.SendMessage(&request, &reply, 5000000, 30000000) != B_OK
 		|| !reply.HasRect(PSRV_FIELD_PRINTABLE_RECT)) {
-		show_error(B_TRANSLATE("The test page could not be printed."),
+		show_error(B_TRANSLATE("Couldn't print the test page."),
 			B_ERROR);
 		return;
 	}

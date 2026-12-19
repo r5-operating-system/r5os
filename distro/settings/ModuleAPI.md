@@ -21,7 +21,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 
 | Add-on | Page | Source |
 |---|---|---|
-| `settings_accounts` | Users and Accounts | `AccountsModule.cpp`, `AccountDialogs.cpp` |
+| `settings_accounts` | Users and accounts | `AccountsModule.cpp`, `AccountDialogs.cpp` |
 | `settings_archives` | Archives | `ArchivesModule.cpp` |
 | `settings_bluetooth` | Bluetooth | `BluetoothModule.cpp` |
 | `settings_connections` | Connections | `ConnectionsModule.cpp`, `NetworkPage.cpp` |

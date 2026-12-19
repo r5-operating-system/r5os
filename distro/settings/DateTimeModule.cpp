@@ -542,8 +542,8 @@ public:
 									{ return B_TRANSLATE("Date and time"); }
 	virtual	const char*			Category() const { return "system"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Set the date, the "
-										"time and your time zone"); }
+									{ return B_TRANSLATE("Date, time and "
+										"time zone"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT("date time "
 										"clock zone timezone calendar ntp "
@@ -698,16 +698,15 @@ DateTimeView::_DateTimeTab()
 	fTimeLabel = new BStringView("time label", B_TRANSLATE("Time:"));
 	fTimeEdit = new TimeEdit("time", 5, new BMessage(kMsgDateTimeEdited));
 	fEditHint = hint_view("edit hint",
-		B_TRANSLATE("(turn off automatic to change)"));
+		B_TRANSLATE("Turn off automatic time to change this"));
 
 	fWindows = new BCheckBox("windows",
-		B_TRANSLATE("Windows is also on this computer (keep the hardware "
-			"clock in local time)"),
+		B_TRANSLATE("Keep the clock in local time (for Windows on this "
+			"computer)"),
 		new BMessage(kMsgWindows));
 
 	fDateTimeLock = hint_view("date time lock",
-		B_TRANSLATE("Changes here apply to everyone on this computer: open "
-			"the lock first."));
+		B_TRANSLATE("Click the lock to make changes."));
 
 	BBox* box = new BBox("date and time box");
 	box->SetLabel(r5_settings_box_title(B_TRANSLATE("Date and time")));
@@ -768,8 +767,7 @@ DateTimeView::_TimeZoneTab()
 		be_plain_font->Size() * 18));
 
 	fZoneLock = hint_view("zone lock",
-		B_TRANSLATE("Changes here apply to everyone on this computer: open "
-			"the lock first."));
+		B_TRANSLATE("Click the lock to make changes."));
 
 	BGroupView* tab = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(tab)
@@ -819,7 +817,8 @@ DateTimeView::_ClockTab()
 	BLayoutBuilder::Group<>(tab)
 		.Add(box)
 		.Add(hint_view("clock hint",
-			B_TRANSLATE("12 or 24 hour comes from Language and region.")))
+			B_TRANSLATE("To choose a 12- or 24-hour clock, go to Language and "
+				"region.")))
 		.AddGlue();
 	return tab;
 }
@@ -1173,7 +1172,7 @@ DateTimeView::ShowSyncResult(status_t status, const char* error,
 			reason << ": " << strerror(errorCode);
 		if (reason.Length() == 0)
 			reason = strerror(status);
-		fSyncError = B_TRANSLATE("Could not set the time: %reason%");
+		fSyncError = B_TRANSLATE("Couldn't set the time: %reason%");
 		fSyncError.ReplaceFirst("%reason%", reason);
 	}
 	_ShowLastSet();

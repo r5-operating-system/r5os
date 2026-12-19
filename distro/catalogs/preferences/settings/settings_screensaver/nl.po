@@ -8,9 +8,10 @@ msgid "screensaver blank idle lock corner preview"
 msgstr "schermbeveiliging leeg inactief vergrendelen hoek voorbeeld"
 
 #, fuzzy
+#| msgid "To turn the display off, see"
 msgctxt "Settings: Screen saver"
-msgid "To turn the display off, see"
-msgstr "Het scherm uitzetten: zie"
+msgid "To turn off the display, go to"
+msgstr "Het scherm uitzetten doe je bij"
 
 #, fuzzy
 msgctxt "Settings: Screen saver"
@@ -27,20 +28,23 @@ msgctxt "Settings: Screen saver"
 msgid "Blackness"
 msgstr "Zwart"
 
-#. Fixed text (#5662): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Show something on the screen while you are away"
 msgctxt "Settings: Screen saver"
-msgid "Show something on the screen while you are away"
-msgstr "Laat iets zien op het scherm als je weg bent"
+msgid "Screen saver, start time and lock"
+msgstr "Schermbeveiliging, starttijd en vergrendeling"
 
 #, fuzzy
+#| msgid "Click a corner: ▶ start now, ✕ never start"
 msgctxt "Settings: Screen saver"
-msgid "Click a corner: ▶ start now, ✕ never start"
-msgstr "Klik op een hoek: ▶ nu starten, ✕ nooit starten"
+msgid "Move the pointer to a corner to start the screen saver (▶) or keep it off (✕). Click a corner to choose."
+msgstr "Beweeg de aanwijzer naar een hoek om de schermbeveiliging te starten (▶) of uit te houden (✕). Klik op een hoek om te kiezen."
 
 #, fuzzy
+#| msgid "Could not load screen saver"
 msgctxt "Settings: Screen saver"
-msgid "Could not load screen saver"
+msgid "Couldn't load the screen saver"
 msgstr "Kon de schermbeveiliging niet laden"
 
 #, fuzzy

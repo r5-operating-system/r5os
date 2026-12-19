@@ -91,7 +91,7 @@ px(float value)
 static void
 show_error(const char* text)
 {
-	BAlert* alert = new BAlert(B_TRANSLATE("Users and Accounts"), text,
+	BAlert* alert = new BAlert(B_TRANSLATE("Users and accounts"), text,
 		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 	alert->Go(NULL);
@@ -365,10 +365,10 @@ public:
 								AccountsModule();
 
 	virtual	const char*			Identifier() const { return "accounts"; }
-	virtual	const char*			Name() const { return B_TRANSLATE("Users and Accounts"); }
+	virtual	const char*			Name() const { return B_TRANSLATE("Users and accounts"); }
 	virtual	const char*			Category() const { return "accounts"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("People on this computer."); }
+									{ return B_TRANSLATE("People who use this computer"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT(
 										"user users account accounts "
@@ -663,8 +663,7 @@ AccountsView::AccountsView(AccountsModule* module)
 	BCard* info = new BCard("standard info", BAppearanceKit::B_CARD_PANEL);
 	AccountWrapLabel* infoText = new AccountWrapLabel("standard info text",
 		B_TRANSLATE("A standard account sees only its own card (name, email, "
-		"picture, password). The account list, account types and the guest "
-		"wait for an administrator's unlock."));
+		"picture, password). Click the lock to make changes."));
 	infoText->SetTextColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 		ui_color(B_PANEL_TEXT_COLOR), 160));
 	BLayoutBuilder::Group<>((BGroupLayout*)info->GetLayout())
@@ -788,7 +787,7 @@ AccountsView::Reload(const char* select)
 	BString error;
 	if (account_ask_login(request, reply, error) != B_OK) {
 		fHasShown = false;
-		BString text(B_TRANSLATE("Accounts could not be read: %error%"));
+		BString text(B_TRANSLATE("Couldn't read the accounts: %error%"));
 		text.ReplaceFirst("%error%", error.String());
 		fCaption->SetText(text.String());
 		_SyncEnabled();
@@ -1072,7 +1071,7 @@ AccountsView::_SaveName()
 	BString error;
 	if (account_ask_login(request, reply, error) != B_OK) {
 		show_error(error.Length() > 0 ? error.String()
-			: B_TRANSLATE("The name could not be saved."));
+			: B_TRANSLATE("Couldn't save the name."));
 		fName->SetText(fShown.real.String());
 		return false;
 	}
@@ -1099,7 +1098,7 @@ AccountsView::_SaveEmail()
 	BString error;
 	if (account_ask_login(request, reply, error) != B_OK) {
 		show_error(error.Length() > 0 ? error.String()
-			: B_TRANSLATE("The email address could not be saved."));
+			: B_TRANSLATE("Couldn't save the email address."));
 		fEmail->SetText(fShownEmail.String());
 		return;
 	}
@@ -1125,7 +1124,7 @@ AccountsView::_SetType(BMessage* message)
 	BString error;
 	if (account_ask_login(request, reply, error) != B_OK) {
 		show_error(error.Length() > 0 ? error.String()
-			: B_TRANSLATE("The account type could not be changed."));
+			: B_TRANSLATE("Couldn't change the account type."));
 		(fShown.admin ? fTypeAdmin : fTypeStandard)->SetMarked(true);
 		return;
 	}
@@ -1161,7 +1160,7 @@ AccountsView::_SetPicture(BMessage* message)
 		status = account_ask_login(request, reply, error);
 	if (status != B_OK) {
 		show_error(error.Length() > 0 ? error.String()
-			: B_TRANSLATE("The picture could not be saved."));
+			: B_TRANSLATE("Couldn't save the picture."));
 		return;
 	}
 	if (fModule != NULL)
@@ -1189,7 +1188,7 @@ AccountsView::_RemovePicture()
 	BString error;
 	if (account_ask_login(request, reply, error) != B_OK) {
 		show_error(error.Length() > 0 ? error.String()
-			: B_TRANSLATE("The picture could not be removed."));
+			: B_TRANSLATE("Couldn't remove the picture."));
 		return;
 	}
 	if (fModule != NULL)
@@ -1211,7 +1210,7 @@ AccountsView::_DisableOrEnable()
 	BString error;
 	if (account_ask_login(request, reply, error) != B_OK) {
 		show_error(error.Length() > 0 ? error.String()
-			: B_TRANSLATE("The account could not be changed."));
+			: B_TRANSLATE("Couldn't change the account."));
 	} else if (fModule != NULL)
 		fModule->Touched(name.String());
 	Reload(name.String());
@@ -1243,7 +1242,7 @@ AccountsView::_Delete()
 	BString error;
 	if (account_ask_login(request, reply, error) != B_OK) {
 		show_error(error.Length() > 0 ? error.String()
-			: B_TRANSLATE("The account could not be deleted."));
+			: B_TRANSLATE("Couldn't delete the account."));
 	}
 	Reload();
 }
@@ -1275,7 +1274,7 @@ AccountsView::_ToggleGuest()
 	BString error;
 	if (account_ask_login(request, reply, error) != B_OK) {
 		show_error(error.Length() > 0 ? error.String()
-			: B_TRANSLATE("The guest setting could not be changed."));
+			: B_TRANSLATE("Couldn't change the guest setting."));
 		fGuestSwitch->SetValue(enabled ? B_CONTROL_OFF : B_CONTROL_ON);
 		return;
 	}
@@ -1289,14 +1288,14 @@ AccountsView::_OpenShared()
 {
 	entry_ref ref;
 	if (get_ref_for_path(kSharedFolderPath, &ref) != B_OK) {
-		show_error(B_TRANSLATE("The Shared folder could not be found."));
+		show_error(B_TRANSLATE("Couldn't find the Shared folder."));
 		return;
 	}
 	BMessage open(B_REFS_RECEIVED);
 	open.AddRef("refs", &ref);
 	BMessenger tracker("application/x-vnd.Be-TRAK");
 	if (tracker.SendMessage(&open) != B_OK)
-		show_error(B_TRANSLATE("Tracker could not open the Shared folder."));
+		show_error(B_TRANSLATE("Couldn't open the Shared folder in Tracker."));
 }
 
 

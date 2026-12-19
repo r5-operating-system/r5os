@@ -2,11 +2,11 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_touchpad\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 msgctxt "Settings: Touchpad"
-msgid "The lit edge scrolls; the bottom strip is the buttons"
+msgid "Scroll on the colored edge. The bottom part of the touchpad works as buttons."
 msgstr ""
 
 msgctxt "Settings: Touchpad"
-msgid "The bottom strip is the buttons"
+msgid "The bottom part of the touchpad works as buttons."
 msgstr ""
 
 msgctxt "Settings: Touchpad"
@@ -59,7 +59,7 @@ msgid "Long"
 msgstr ""
 
 msgctxt "Settings: Touchpad"
-msgid "The lit edge scrolls"
+msgid "Scroll on the colored edge."
 msgstr ""
 
 msgctxt "Settings: Touchpad"
@@ -102,9 +102,9 @@ msgctxt "Settings: Touchpad"
 msgid "Tapping and scrolling"
 msgstr ""
 
-#. Fixed text (#5670): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 msgctxt "Settings: Touchpad"
-msgid "Set tapping, scrolling and speed for your touchpad"
+msgid "Tapping, scrolling and speed"
 msgstr ""
 
 msgctxt "Settings: Touchpad"
