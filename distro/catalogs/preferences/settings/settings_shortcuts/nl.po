@@ -99,8 +99,8 @@ msgstr "Microfoon dempen of aanzetten"
 #, fuzzy
 #| msgid "Start programs and commands with your own keys"
 msgctxt "Settings: Keyboard shortcuts"
-msgid "Keyboard shortcuts for programs and commands"
-msgstr "Sneltoetsen voor programma's en opdrachten"
+msgid "Keyboard shortcuts for apps and commands"
+msgstr "Sneltoetsen voor apps en opdrachten"
 
 #, fuzzy
 msgctxt "Settings: Keyboard shortcuts"

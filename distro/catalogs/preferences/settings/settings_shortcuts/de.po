@@ -99,8 +99,8 @@ msgstr "Mikrofon stumm- oder einschalten"
 #, fuzzy
 #| msgid "Start programs and commands with your own keys"
 msgctxt "Settings: Keyboard shortcuts"
-msgid "Keyboard shortcuts for programs and commands"
-msgstr "Tastenkürzel für Programme und Befehle"
+msgid "Keyboard shortcuts for apps and commands"
+msgstr "Tastenkürzel für Apps und Befehle"
 
 #, fuzzy
 msgctxt "Settings: Keyboard shortcuts"

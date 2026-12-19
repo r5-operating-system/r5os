@@ -99,8 +99,8 @@ msgstr "Couper ou rétablir le micro"
 #, fuzzy
 #| msgid "Start programs and commands with your own keys"
 msgctxt "Settings: Keyboard shortcuts"
-msgid "Keyboard shortcuts for programs and commands"
-msgstr "Raccourcis clavier pour programmes et commandes"
+msgid "Keyboard shortcuts for apps and commands"
+msgstr "Raccourcis clavier pour apps et commandes"
 
 #, fuzzy
 msgctxt "Settings: Keyboard shortcuts"

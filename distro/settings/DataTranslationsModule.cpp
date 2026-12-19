@@ -1264,7 +1264,7 @@ DataTranslationsModule::Description() const
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	return B_TRANSLATE_COMMENT(
-		"File formats that programs read and write",
+		"File formats that apps read and write",
 		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 // SPDX-SnippetEnd
 }

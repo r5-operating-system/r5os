@@ -80,8 +80,8 @@ msgstr "Version %version%"
 #, fuzzy
 #| msgid "Choose how programs read and write file formats"
 msgctxt "Settings: Data translations"
-msgid "File formats that programs read and write"
-msgstr "Formats de fichiers que les programmes lisent et écrivent"
+msgid "File formats that apps read and write"
+msgstr "Formats de fichiers que les apps lisent et écrivent"
 
 #, fuzzy
 #| msgid "Could not move %name% to the Trash:\n%error%"

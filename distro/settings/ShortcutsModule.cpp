@@ -1318,7 +1318,7 @@ const char*
 ShortcutsModule::Description() const
 {
 	return B_TRANSLATE_COMMENT(
-		"Keyboard shortcuts for programs and commands",
+		"Keyboard shortcuts for apps and commands",
 		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 }
 

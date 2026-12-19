@@ -60,7 +60,7 @@ msgstr ""
 
 #. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 msgctxt "Settings: Data translations"
-msgid "File formats that programs read and write"
+msgid "File formats that apps read and write"
 msgstr ""
 
 msgctxt "Settings: Data translations"

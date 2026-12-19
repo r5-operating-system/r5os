@@ -13,6 +13,6 @@ Add translator…	Settings: Data translations		Add translator…
 Data translations	Settings: Data translations		Data translations
 or drop a translator file here	Settings: Data translations		or drop a translator file here
 Version %version%	Settings: Data translations		Version %version%
-File formats that programs read and write	Settings: Data translations	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	File formats that programs read and write
+File formats that apps read and write	Settings: Data translations	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	File formats that apps read and write
 Couldn't move %name% to the Trash:\n%error%	Settings: Data translations		Couldn't move %name% to the Trash:\n%error%
 A translator named %name% is already installed. Replace it?	Settings: Data translations		A translator named %name% is already installed. Replace it?

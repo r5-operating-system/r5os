@@ -76,7 +76,7 @@ msgstr ""
 
 #. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 msgctxt "Settings: Keyboard shortcuts"
-msgid "Keyboard shortcuts for programs and commands"
+msgid "Keyboard shortcuts for apps and commands"
 msgstr ""
 
 msgctxt "Settings: Keyboard shortcuts"
