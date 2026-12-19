@@ -205,7 +205,10 @@ enum r5_glyph {
 	R5_GLYPH_LIGHT_BULB = 56,
 	// An upright playing card with a diamond pip (the moves in Patience,
 	// docs/design/PATIENCE.md).
-	R5_GLYPH_CARD = 57
+	R5_GLYPH_CARD = 57,
+	// Two people, one in front of the other (Switch user in the Deskbar
+	// menu, docs/design/DESKBAR-MENU.md).
+	R5_GLYPH_PEOPLE = 58
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

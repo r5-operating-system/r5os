@@ -55,6 +55,23 @@ Application Settings :
 	: Settings.rdef
 	;
 
+# The page index in the background (issue #5695): the same loading as
+# Settings without a window, as a background program of its own so the
+# registrar does not count it as opening Settings in Recent.
+Application settings-index :
+	SettingsIndexApp.cpp
+	SettingsWindow.cpp
+	SettingsManager.cpp
+	SettingsStorage.cpp
+	SettingsHost.cpp
+	HomeView.cpp
+	SettingsFont.cpp
+	SettingsIcon.cpp
+	: be tracker translation shared libr5icons.so libr5ui.so libr5admin.so
+		[ TargetLibstdc++ ] localestub
+	: SettingsIndex.rdef
+	;
+
 # The pages. Each add-on is installed in add-ons/Settings by
 # build/jam/packages/Haiku (distro/desktop), in both images.
 local r5SettingsLibs = be shared localestub libr5icons.so libr5ui.so

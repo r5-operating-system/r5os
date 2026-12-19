@@ -77,11 +77,15 @@ struct BUserListItem::Data {
 	BString		displayName;
 	BString		role;
 	BBitmap*	avatar;
+	BBitmap*	picture;
+	BBitmap*	round;
 	bool		signedIn;
 
 	Data()
 		:
 		avatar(NULL),
+		picture(NULL),
+		round(NULL),
 		signedIn(false)
 	{
 	}
@@ -89,6 +93,22 @@ struct BUserListItem::Data {
 	~Data()
 	{
 		delete avatar;
+		delete picture;
+		delete round;
+	}
+
+	//! The photo cut for \a circle, cut again only when its size changes.
+	const BBitmap* Round(BRect circle)
+	{
+		if (picture == NULL)
+			return NULL;
+		if (round == NULL
+			|| round->Bounds().IntegerWidth() != circle.IntegerWidth()) {
+			delete round;
+			round = r5_account_picture_round(picture,
+				circle.IntegerWidth() + 1);
+		}
+		return round;
 	}
 };
 
@@ -249,6 +269,19 @@ BUserListItem::IsSignedIn() const
 
 
 void
+BUserListItem::SetPicture(const BBitmap* picture)
+{
+	if (fData == NULL)
+		return;
+	delete fData->picture;
+	delete fData->round;
+	fData->round = NULL;
+	fData->picture = picture != NULL && picture->IsValid()
+		? new(std::nothrow) BBitmap(picture) : NULL;
+}
+
+
+void
 BUserListItem::SetSignedIn(bool signedIn)
 {
 	if (fData == NULL)
@@ -298,8 +331,8 @@ BUserListItem::DrawItem(BView* owner, BRect itemRect, bool complete)
 	BRect avatarRect(itemRect.left + padding, avatarTop,
 		itemRect.left + padding + avatarSize, avatarTop + avatarSize);
 
-	r5_avatar_draw(owner, avatarRect, fData->avatar,
-		fData->role.ICompare("Administrator") == 0);
+	r5_account_picture_draw(owner, avatarRect, fData->Round(avatarRect),
+		fData->avatar, fData->role.ICompare("Administrator") == 0);
 
 	float textLeft = avatarRect.right + 10.0f * u;
 	float rightLimit = itemRect.right - padding;

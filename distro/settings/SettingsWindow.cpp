@@ -11,6 +11,7 @@
 #include "SettingsFont.h"
 #include "SettingsHost.h"
 #include "SettingsIcon.h"
+#include "SettingsIndex.h"
 #include "SettingsManager.h"
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
@@ -26,6 +27,9 @@
 #include <Collator.h>
 #include <CardLayout.h>
 #include <Control.h>
+#include <Directory.h>
+#include <Entry.h>
+#include <File.h>
 #include <ControlLook.h>
 #include <FindDirectory.h>
 #include <GroupLayout.h>
@@ -34,6 +38,7 @@
 #include <LayoutBuilder.h>
 #include <LayoutItem.h>
 #include <Locale.h>
+#include <LocaleRoster.h>
 #include <MessageFilter.h>
 #include <MessageRunner.h>
 #include <Mime.h>
@@ -42,6 +47,7 @@
 #include <Path.h>
 #include <MimeType.h>
 #include <R5Icons.h>
+#include <R5UI.h>
 #include <Resources.h>
 #include <Roster.h>
 #include <ScrollBar.h>
@@ -57,7 +63,11 @@
 #include "touchpad_icon.inc"
 #include <R5Pebble.h>
 
+#include <algorithm>
 #include <math.h>
+#include <new>
+#include <sys/stat.h>
+#include <syslog.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -78,6 +88,13 @@ struct SettingsCategory {
 static const char* module_icon(const char* moduleId);
 static int32 modules_in_category(SettingsManager* manager,
 	const char* categoryId, SettingsModule** out, int32 maxOut);
+
+
+// What's new, Credits, License info and, since 13 Dec 2026 (owner),
+// Software update: the pages under About R5, in this order.
+static const char* kAboutSubPages[] = {
+	"whatsnew", "credits", "licenses", "softwareupdate"
+};
 
 
 static const SettingsCategory kCategories[] = {
@@ -1341,9 +1358,6 @@ SettingsWindow::_BuildSidebar()
 		section->SetKeywords(aboutKeys.String());
 		fList->AddItem(section);
 
-		static const char* kAboutSubPages[] = {
-			"whatsnew", "credits", "licenses", "softwareupdate"
-		};
 		int32 subCount = 0;
 		for (int32 i = (int32)(sizeof(kAboutSubPages)
 				/ sizeof(kAboutSubPages[0])) - 1; i >= 0; i--) {
@@ -1971,4 +1985,164 @@ SettingsWindow::_ReloadIcons()
 		fHeader->SetIcon(icon);
 		delete icon;
 	}
+}
+
+
+// #pragma mark - The index of the pages (issue #5695)
+
+
+/*!	The newest modification time, in seconds, of the add-ons/Settings
+	folders and the files in them: the folders of
+	SettingsManager::LoadAddOns(). libr5ui's r5_settings_find_pages() uses
+	the same rule (newest_settings_addon() in distro/ui/R5UI.cpp) to see
+	that the index is older than an add-on. A change of either is a change
+	of the index format.
+*/
+static int64
+newest_settings_addon()
+{
+	static const directory_which kWhich[] = {
+		B_SYSTEM_NONPACKAGED_ADDONS_DIRECTORY,
+		B_USER_NONPACKAGED_ADDONS_DIRECTORY,
+		B_SYSTEM_ADDONS_DIRECTORY,
+		B_USER_ADDONS_DIRECTORY
+	};
+	int64 newest = 0;
+	for (uint32 i = 0; i < sizeof(kWhich) / sizeof(kWhich[0]); i++) {
+		BPath path;
+		if (find_directory(kWhich[i], &path) != B_OK
+			|| path.Append("Settings") != B_OK) {
+			continue;
+		}
+		struct stat st;
+		if (stat(path.Path(), &st) != 0)
+			continue;
+		newest = std::max(newest, (int64)st.st_mtime);
+		BDirectory directory(path.Path());
+		BEntry entry;
+		while (directory.GetNextEntry(&entry) == B_OK) {
+			if (entry.GetStat(&st) == B_OK)
+				newest = std::max(newest, (int64)st.st_mtime);
+		}
+	}
+	return newest;
+}
+
+
+static void
+add_index_page(BMessage& index, SettingsModule* module,
+	const BString& keywords)
+{
+	index.AddString("id", module->Identifier());
+	index.AddString("name", module->Name());
+	index.AddString("description",
+		module->Description() != NULL ? module->Description() : "");
+	index.AddString("keywords", keywords);
+	// The page's own icon, as the list and its header show it, so the
+	// Deskbar does not load an add-on. About R5 itself has none here: its
+	// icon is the pebble, which every program draws itself (AGENTS.md, "The
+	// pebble"), and the Deskbar shows the Settings icon for it.
+	float side = r5_settings_page_icon_side();
+	BBitmap* icon = NULL;
+	if (strcmp(module->Identifier(), "about") != 0) {
+		icon = is_about_module(module)
+			? about_page_icon(module->Identifier(), side)
+			: module_page_icon(module->Identifier(), side);
+	}
+	BMessage archive;
+	if (icon != NULL && icon->Archive(&archive) != B_OK)
+		archive.MakeEmpty();
+	delete icon;
+	index.AddMessage("icon", &archive);
+}
+
+
+status_t
+write_settings_index(SettingsManager* manager)
+{
+	if (manager == NULL)
+		return B_BAD_VALUE;
+
+	BMessage index('R5pi');
+	BMessage languages;
+	BString language;
+	if (BLocaleRoster::Default() != NULL
+		&& BLocaleRoster::Default()->GetPreferredLanguages(&languages)
+			== B_OK) {
+		languages.FindString("language", 0, &language);
+	}
+	index.AddString("language", language);
+	index.AddInt64("newest", newest_settings_addon());
+	index.AddFloat("icon side", r5_settings_page_icon_side());
+
+	// The category names from Settings' own catalog by its name, as
+	// settings-index, a program of its own, has no catalog of this file.
+	BCatalog settingsCatalog("x-vnd.R5OS-Settings");
+
+	// The order and the words of the list (_BuildList()): the categories
+	// with their pages, then About R5 and its pages.
+	for (uint32 c = 0; c < sizeof(kCategories) / sizeof(kCategories[0]); c++) {
+		SettingsModule* modules[64];
+		int32 count = modules_in_category(manager, kCategories[c].id,
+			modules, 64);
+		for (int32 i = 0; i < count; i++) {
+			BString keywords(modules[i]->Description() != NULL
+				? modules[i]->Description() : "");
+			keywords << " "
+				<< (modules[i]->Keywords() != NULL
+					? modules[i]->Keywords() : "")
+				<< " " << (settingsCatalog.InitCheck() == B_OK
+					? settingsCatalog.GetString(kCategories[c].name,
+						B_TRANSLATION_CONTEXT)
+					: kCategories[c].name)
+				<< " " << kCategories[c].name
+				<< " " << modules[i]->Identifier();
+			add_index_page(index, modules[i], keywords);
+		}
+	}
+	SettingsModule* about = manager->Find("about");
+	if (about != NULL) {
+		BString keywords(about->Description() != NULL
+			? about->Description() : "");
+		keywords << " " << (about->Keywords() != NULL ? about->Keywords() : "")
+			<< " about";
+		add_index_page(index, about, keywords);
+		for (uint32 i = 0;
+				i < sizeof(kAboutSubPages) / sizeof(kAboutSubPages[0]); i++) {
+			SettingsModule* sub = manager->Find(kAboutSubPages[i]);
+			if (sub == NULL)
+				continue;
+			BString subKeywords(sub->Description() != NULL
+				? sub->Description() : "");
+			subKeywords << " "
+				<< (sub->Keywords() != NULL ? sub->Keywords() : "")
+				<< " " << about->Name() << " About R5 " << sub->Identifier();
+			add_index_page(index, sub, subKeywords);
+		}
+	}
+
+	BPath path;
+	status_t status = find_directory(B_USER_CACHE_DIRECTORY, &path, true);
+	if (status == B_OK)
+		status = path.Append("r5-settings");
+	if (status == B_OK) {
+		status = create_directory(path.Path(), 0700);
+		if (status == B_FILE_EXISTS)
+			status = B_OK;
+	}
+	if (status == B_OK)
+		status = path.Append("pages");
+	ssize_t size = index.FlattenedSize();
+	char* data = status == B_OK && size > 0 ? new(std::nothrow) char[size]
+		: NULL;
+	if (status == B_OK && data == NULL)
+		status = B_NO_MEMORY;
+	if (status == B_OK)
+		status = index.Flatten(data, size);
+	if (status == B_OK)
+		status = r5_replace_file(path.Path(), data, size);
+	delete[] data;
+	if (status != B_OK)
+		syslog(LOG_ERR, "settings: page index: %s", strerror(status));
+	return status;
 }
