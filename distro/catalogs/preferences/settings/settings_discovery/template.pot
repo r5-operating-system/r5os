@@ -38,7 +38,7 @@ msgid "On this network:"
 msgstr ""
 
 msgctxt "Settings: Discovery"
-msgid "The name could not be saved."
+msgid "Couldn't save the name."
 msgstr ""
 
 #. Search words, separated by spaces. Keep the English words and add words in your language.
@@ -87,7 +87,7 @@ msgid "File sharing"
 msgstr ""
 
 msgctxt "Settings: Discovery"
-msgid "Find devices and services on this network"
+msgid "Devices and services on your network"
 msgstr ""
 
 msgctxt "ServiceView"
@@ -99,7 +99,7 @@ msgid "Find devices (Bonjour)"
 msgstr ""
 
 msgctxt "Settings: Discovery"
-msgid "Programs can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay."
+msgid "Apps can reach a .local name. Printers and speakers in this list are also offered by Printers and AirPlay."
 msgstr ""
 
 msgctxt "Settings: Discovery"

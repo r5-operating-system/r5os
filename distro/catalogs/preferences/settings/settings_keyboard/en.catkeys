@@ -14,7 +14,7 @@ Modifier keys	Settings: Keyboard		Modifier keys
 At start	Settings: Keyboard		At start
 Num Lock on	Settings: Keyboard		Num Lock on
 Long	Settings: Keyboard		Long
-Choose your keyboard layout and how keys repeat	Settings: Keyboard	Fixed text (#5674): translate the meaning, keep it short	Choose your keyboard layout and how keys repeat
+Layout, key repeat and modifier keys	Settings: Keyboard	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	Layout, key repeat and modifier keys
 CAPS	Keyboard Layout View	Very short for 'caps lock'	CAPS
 Role	Modifier keys window	As in the role of a modifier key	Role
 Dead keys	Settings: Keyboard		Dead keys
@@ -45,7 +45,7 @@ SHIFT	Keyboard Layout View		SHIFT
 Layout	Settings: Keyboard		Layout
 Command:	Modifier keys window	Command key role name	Command:
 Short	Settings: Keyboard		Short
-Press a key to see it here. Drag a key onto another to swap them; right-click a key for more.	Settings: Keyboard		Press a key to see it here. Drag a key onto another to swap them; right-click a key for more.
+Press a key to see it. Drag one key onto another to swap them, or right-click a key for more options.	Settings: Keyboard		Press a key to see it. Drag one key onto another to swap them, or right-click a key for more options.
 Caps Lock:	Modifier keys window	Caps Lock key role name	Caps Lock:
 keyboard keymap layout keys repeat delay typing dead modifier shift control alt option command caps num lock shortcut	Settings: Keyboard	Search words, separated by spaces. Keep the English words and add words in your language.	keyboard keymap layout keys repeat delay typing dead modifier shift control alt option command caps num lock shortcut
 Shift:	Modifier keys window	Shift key role name	Shift:
@@ -62,7 +62,7 @@ NUM	Keyboard Layout View	Very short for 'num lock'	NUM
 Typing	Settings: Keyboard		Typing
 Shortcut key:	Settings: Keyboard		Shortcut key:
 Ctrl (Windows and Linux)	Settings: Keyboard		Ctrl (Windows and Linux)
-A dead key waits for the next letter.	Settings: Keyboard		A dead key waits for the next letter.
+A dead key adds an accent to the next letter.	Settings: Keyboard		A dead key adds an accent to the next letter.
 Shift key	Modifier keys window	Label of key above Ctrl, usually Shift	Shift key
 PAUSE	Keyboard Layout View		PAUSE
 Right Control	Keyboard Layout View		Right Control

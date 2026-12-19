@@ -43,7 +43,7 @@ msgid "Window restored"
 msgstr ""
 
 msgctxt "Settings: Sound"
-msgid "Takes effect after the sound system restarts."
+msgid "Restart media server for changes to take effect?"
 msgstr ""
 
 msgctxt "Settings: Sound"
@@ -63,7 +63,7 @@ msgid "Output"
 msgstr ""
 
 msgctxt "Settings: Sound"
-msgid "The meter could not listen to this input."
+msgid "Couldn't read the level of this input."
 msgstr ""
 
 msgctxt "Settings: Sound"
@@ -139,7 +139,7 @@ msgid "New E-mail"
 msgstr ""
 
 msgctxt "Settings: Sound"
-msgid "Could not save headphone surround:\n%error%"
+msgid "Couldn't save headphone surround:\n%error%"
 msgstr ""
 
 msgctxt "Settings: Sound"
@@ -147,7 +147,7 @@ msgid "Mute"
 msgstr ""
 
 msgctxt "Settings: Sound"
-msgid "Another program is using this input. The meter starts when it is free."
+msgid "Another app is using this input."
 msgstr ""
 
 msgctxt "Settings: Sound"
@@ -179,7 +179,7 @@ msgid "Off"
 msgstr ""
 
 msgctxt "Settings: Sound"
-msgid "Headphone surround applies to everyone on this computer: open the lock first."
+msgid "Click the lock to make changes."
 msgstr ""
 
 msgctxt "Settings: Sound"
@@ -203,7 +203,7 @@ msgid "Play"
 msgstr ""
 
 msgctxt "Settings: Sound"
-msgid "Could not use \"%device%\":\n%error%"
+msgid "Couldn't use \"%device%\":\n%error%"
 msgstr ""
 
 msgctxt "Settings: Sound"
@@ -215,7 +215,7 @@ msgid "Window close"
 msgstr ""
 
 msgctxt "Settings: Sound"
-msgid "Record sound from:"
+msgid "Input device:"
 msgstr ""
 
 msgctxt "Settings: Sound"
@@ -235,7 +235,7 @@ msgid "Event"
 msgstr ""
 
 msgctxt "Settings: Sound"
-msgid "Play sound through:"
+msgid "Output device:"
 msgstr ""
 
 msgctxt "Settings: Sound"
@@ -259,12 +259,12 @@ msgid "Beep"
 msgstr ""
 
 msgctxt "Settings: Sound"
-msgid "Channels, latency, MIDI, video and each sound card's controls are in Media."
+msgid "Advanced options are available in the Media app."
 msgstr ""
 
-#. Fixed text (#5679): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 msgctxt "Settings: Sound"
-msgid "Choose where sound plays and records"
+msgid "Speakers, microphones and volume"
 msgstr ""
 
 msgctxt "Settings: Sound"

@@ -30,7 +30,7 @@ public:
 		{ return B_TRANSLATE("What's new"); }
 	virtual	const char*			Category() const { return "about"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE("Changes in each build"); }
+		{ return B_TRANSLATE("What changed in each version"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT(
 			"whats new changelog release notes build changes",

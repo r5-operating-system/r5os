@@ -32,14 +32,16 @@ msgid "<Other>"
 msgstr ""
 
 #, fuzzy
+#| msgid "(turn off automatic to change)"
 msgctxt "Settings: Date and time"
-msgid "(turn off automatic to change)"
-msgstr "(désactivez le mode automatique pour modifier)"
+msgid "Turn off automatic time to change this"
+msgstr "Désactivez l'heure automatique pour modifier ceci"
 
 #, fuzzy
+#| msgid "12 or 24 hour comes from Language and region."
 msgctxt "Settings: Date and time"
-msgid "12 or 24 hour comes from Language and region."
-msgstr "Le format 12 ou 24 heures vient de Langue et région."
+msgid "To choose a 12- or 24-hour clock, go to Language and region."
+msgstr "Pour choisir une horloge de 12 ou 24 heures, allez dans Langue et région."
 
 #, fuzzy
 msgctxt "Settings: Date and time"
@@ -55,9 +57,10 @@ msgid "Time"
 msgstr ""
 
 #, fuzzy
+#| msgid "Windows is also on this computer (keep the hardware clock in local time)"
 msgctxt "Settings: Date and time"
-msgid "Windows is also on this computer (keep the hardware clock in local time)"
-msgstr "Windows est aussi sur cet ordinateur (horloge matérielle en heure locale)"
+msgid "Keep the clock in local time (for Windows on this computer)"
+msgstr "Garder l'horloge en heure locale (pour Windows sur cet ordinateur)"
 
 msgctxt "Time"
 msgid "Europe"
@@ -119,8 +122,9 @@ msgid "Show seconds"
 msgstr "Afficher les secondes"
 
 #, fuzzy
+#| msgid "Could not set the time: %reason%"
 msgctxt "Settings: Date and time"
-msgid "Could not set the time: %reason%"
+msgid "Couldn't set the time: %reason%"
 msgstr "Impossible de régler l'heure : %reason%"
 
 msgctxt "Time"
@@ -176,9 +180,10 @@ msgid "Asia"
 msgstr ""
 
 #, fuzzy
+#| msgid "Set the date, the time and your time zone"
 msgctxt "Settings: Date and time"
-msgid "Set the date, the time and your time zone"
-msgstr "Régler la date, l'heure et votre fuseau horaire"
+msgid "Date, time and time zone"
+msgstr "Date, heure et fuseau horaire"
 
 #, fuzzy
 msgctxt "Settings: Date and time"
@@ -231,9 +236,10 @@ msgid "Atlantic"
 msgstr ""
 
 #, fuzzy
+#| msgid "Changes here apply to everyone on this computer: open the lock first."
 msgctxt "Settings: Date and time"
-msgid "Changes here apply to everyone on this computer: open the lock first."
-msgstr "Les changements ici s'appliquent à tous sur cet ordinateur : ouvrez d'abord le cadenas."
+msgid "Click the lock to make changes."
+msgstr "Cliquez sur le cadenas pour faire des modifications."
 
 msgctxt "Time"
 msgid "Synchronize at boot"

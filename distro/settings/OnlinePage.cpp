@@ -884,7 +884,7 @@ OnlinePage::_StartAdd()
 		_EndLookup();
 		fLookupAddress.Truncate(0);
 		_SetBusy(NULL);
-		_Error(B_TRANSLATE("The servers could not be looked up."), status);
+		_Error(B_TRANSLATE("Couldn't look up the servers."), status);
 	}
 }
 
@@ -989,7 +989,7 @@ OnlinePage::_AddPasswordAccount(const BMessage& servers)
 	wipe_text(password);
 	if (status != B_OK) {
 		_SetBusy(NULL);
-		_Error(B_TRANSLATE("The account could not be added."), status);
+		_Error(B_TRANSLATE("Couldn't add the account."), status);
 		return;
 	}
 
@@ -1030,7 +1030,7 @@ OnlinePage::_AddPasswordAccount(const BMessage& servers)
 	if (status != B_OK) {
 		roster->RemoveAccount(account.ID());
 		_SetBusy(NULL);
-		_Error(B_TRANSLATE("The mail account could not be saved."), status);
+		_Error(B_TRANSLATE("Couldn't save the mail account."), status);
 		return;
 	}
 
@@ -1053,7 +1053,7 @@ OnlinePage::_SavePasswordAgain()
 		fAgainID.String(), password.String());
 	wipe_text(password);
 	if (status != B_OK) {
-		_Error(B_TRANSLATE("The password could not be saved."), status);
+		_Error(B_TRANSLATE("Couldn't save the password."), status);
 		return;
 	}
 
@@ -1085,7 +1085,7 @@ OnlinePage::_StartBrowserSignIn(const char* provider, const char* accountID)
 	if (status != B_OK) {
 		delete fSignIn;
 		fSignIn = NULL;
-		_Error(B_TRANSLATE("The sign-in could not start."), status);
+		_Error(B_TRANSLATE("Couldn't start the sign-in."), status);
 		return;
 	}
 	if (accountID != NULL)
@@ -1131,7 +1131,7 @@ OnlinePage::_SetUsesMail(bool use)
 	account.SetUsesService(B_ONLINE_SERVICE_MAIL, use);
 	status_t status = roster->UpdateAccount(account);
 	if (status != B_OK) {
-		_Error(B_TRANSLATE("The account could not be changed."), status);
+		_Error(B_TRANSLATE("Couldn't change the account."), status);
 		return;
 	}
 
@@ -1162,7 +1162,7 @@ OnlinePage::_SetNotification(bool notify)
 	set_notifier(mail->InboundSettings(), notify);
 	status_t status = mail->Save();
 	if (status != B_OK) {
-		_Error(B_TRANSLATE("The account could not be changed."), status);
+		_Error(B_TRANSLATE("Couldn't change the account."), status);
 		return;
 	}
 	mail_accounts_changed(mail->AccountID());
@@ -1204,7 +1204,7 @@ OnlinePage::_Remove(bool confirmed)
 	if (mailID >= 0)
 		mail_accounts_changed(mailID);
 	if (status != B_OK)
-		_Error(B_TRANSLATE("The account could not be removed."), status);
+		_Error(B_TRANSLATE("Couldn't remove the account."), status);
 	fSelected.Truncate(0);
 	_Reload();
 }

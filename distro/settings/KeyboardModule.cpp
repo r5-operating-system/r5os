@@ -578,8 +578,8 @@ KeyboardView::_LayoutTab()
 	fDrawing->SetKeymap(&fModule->CurrentMap());
 
 	BStringView* hint = new BStringView("drawing hint",
-		B_TRANSLATE("Press a key to see it here. Drag a key onto another to "
-			"swap them; right-click a key for more."));
+		B_TRANSLATE("Press a key to see it. Drag one key onto another to swap "
+			"them, or right-click a key for more options."));
 	hint->SetHighColor(hint_color());
 
 	fShortcutKey = new BSegmentedControl("shortcut key",
@@ -698,7 +698,7 @@ KeyboardView::_SpecialKeysTab()
 		B_TRANSLATE("Tilde ( ~ )")
 	};
 	BStringView* deadHint = new BStringView("dead hint",
-		B_TRANSLATE("A dead key waits for the next letter."));
+		B_TRANSLATE("A dead key adds an accent to the next letter."));
 	deadHint->SetHighColor(hint_color());
 
 	BGroupView* deadGroup = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
@@ -1167,8 +1167,8 @@ KeyboardModule::~KeyboardModule()
 const char*
 KeyboardModule::Description() const
 {
-	return B_TRANSLATE_COMMENT("Choose your keyboard layout and how keys "
-		"repeat", "Fixed text (#5674): translate the meaning, keep it short");
+	return B_TRANSLATE_COMMENT("Layout, key repeat and modifier keys",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 }
 
 
