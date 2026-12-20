@@ -52,6 +52,7 @@ All rights reserved.
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
+#include <R5Icons.h>
 #include <pwd.h>
 #include <unistd.h>
 #include <new>
@@ -430,14 +431,17 @@ B_TRANSLATE_MARK_VOID("About R5")
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// The Settings application, with the R5 wave pebble (issue #4615).
+	// The Settings application, with its own icon, the blue gear (issue
+	// #4615; owner, 19 Dec 2026). The pebble only when that is missing.
 	{
 		BRect iconRect(BPoint(0, 0),
 			be_control_look->ComposeIconSize(B_MINI_ICON));
-		const BBitmap* pebble = R5Deskbar::Pebble(iconRect.Width() + 1);
+		BBitmap* gear = r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings",
+			iconRect.Width() + 1);
 		item = new TIconColumnMenuItem(B_TRANSLATE("Settings"),
 			new BMessage(kOpenSettings), TIconColumnMenuItem::ModelColumn(),
-			pebble);
+			gear != NULL ? gear : R5Deskbar::Pebble(iconRect.Width() + 1));
+		delete gear;
 		item->SetEnabled(!dragging);
 		item->SetTarget(be_app);
 		AddItem(item);
