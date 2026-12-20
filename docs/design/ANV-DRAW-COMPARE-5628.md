@@ -134,7 +134,7 @@ What this does not prove: the earlier lists name **groups**, not cases, and are 
 
 **Step A (recommended first): a baseline list, no X1 stick.** The lead runs `r5-draw-compare` on current `main`, in QEMU (Lavapipe, `gpu_debug true`, `gpu_draw true`), and on the next 5625U boot that is already planned (RADV). Keep the full output as `compare-lavapipe.txt` and `compare-radv.txt`. Then diff the FAIL names against the 46 above. That answers groups 5 and 8 and shows whether any ANV case is ANV-only.
 
-**Step B (owner's decision): what the I7 gate asks.** Options:
+**Step B: what the I7 gate asks. Decided (owner, 20 Dec 2026): option 1, no Intel-only FAILs.** Until the RADV list of step A exists, `check` cannot apply that rule, so the ANV compare line stays a FAIL. After step A the gate changes in `check` (`m12_scenario()`) and in `docs/design/INTEL-GPU-PLAN.md` (I7). The options were:
 1. *(recommended)* The ANV gate asks the same as M12 did on the other devices: **no FAIL that RADV does not also have** (the baseline rule of `CHANGELOG.md:4701`). `check` then compares `compare-anv.txt` with a recorded RADV list. 508/508 stays the goal for all devices, through step C.
 2. Keep 508/508 for ANV. I7 then waits for step C, and step C also has to make RADV, Lavapipe and the CPU raster pass 508/508.
 3. Loosen the classes (an edge rule for B2, a different ink-box rule for text on a two-colour background). This changes decision 6 of `docs/APP-SERVER-GPU-DRAWING.md` for all devices.
