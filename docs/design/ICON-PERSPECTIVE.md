@@ -514,3 +514,21 @@ Login carries Haiku's own Login icon unchanged: the dog with a card (`haiku/src/
 ![Login round 2 on a dark background](icon-perspective/login-round2-dark.png)
 
 **Chosen (owner, 20 Dec 2026): C1.** The sign-in card lying on the floor with Haiku's closed padlock in front of it. With the card it no longer looks like the Settings lock alone. The real icon is still Haiku's dog; making it is a separate pull request.
+
+## 15. NVMe drive icon (from 20 Dec 2026)
+
+An NVMe drive shows Haiku's hard disk icon: the NVMe driver hands out the same `kDriveIcon` as the other disk drivers (`distro/kernel/src/add-ons/kernel/drivers/disk/nvme/nvme_disk.cpp`, `B_GET_VECTOR_ICON`). The owner asked for an NVMe icon of its own; other drives keep the hard disk.
+
+**Round 1: an M.2 drive** (`icon-perspective/nvme_sketches.py`) lying on the floor with its gold contacts and key notch in front: N1 black with a white "NVMe" label; N2 green with its chips; N3 with an aluminium heat spreader and a blue label; N4 lying across, short and wide.
+
+![NVMe round 1](icon-perspective/nvme-round1.png)
+![NVMe round 1 on a dark background](icon-perspective/nvme-round1-dark.png)
+
+**Round 2: N2 and N3, wider.** The owner was between N2 and N3. A real 2280 drive is thin at 16 and 32 px, so the board is wider and shorter here (20 by 44 units instead of 15 by 50), as Haiku widens small things. N2b green with chips; N3b with the heat spreader; N5 the green board under the heat spreader.
+
+![NVMe round 2](icon-perspective/nvme-round2.png)
+![NVMe round 2 on a dark background](icon-perspective/nvme-round2-dark.png)
+
+**Chosen (owner, 20 Dec 2026): N5 without the text.** The green board under an aluminium heat spreader with a plain R5 blue label. The real icon is still the hard disk; making it in the NVMe driver is a separate pull request.
+
+![NVMe N5](icon-perspective/nvme-n5.png)
