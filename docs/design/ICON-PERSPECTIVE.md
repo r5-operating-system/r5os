@@ -425,3 +425,12 @@ The owner asked for the same design session for Writan, with its earlier decisio
 ![Round 6 on a dark background](icon-perspective/writan-round6-dark.png)
 
 **Chosen (owner, 20 Dec 2026): C2 with the pen at 75 %.** A thick writing pad of white sheets on the floor axes, text lines along the right axis, a blue fountain pen with a gold nib and cap raised from the pad at 45 degrees, a round black line of 2.0 units round the pen and the whole icon, one flat shadow on the floor to the right. It has no pebble colours, so unlike the icon of 4 Dec it need not follow the artwork licence.
+
+## 11. Aomi icon (from 20 Dec 2026)
+
+The owner asked for the same session for Aomi, the web browser. Its icon (owner, 26 Nov 2026, `docs/design/AOMI-UI.md`, "App icon") is the R5 pebble shape in a lagoon gradient with one blue ring round it: flat, no Haiku outline, no floor (conflict C5). The new directions keep Aomi's own colours, the lagoon gradient (`#5eead4`, `#14b8a6`, `#0e4f5c`) and the ring blue `#4e7bfb`, and do not use the pebble shape (the pebble has one source and is not drawn by hand).
+
+**Round 1: six directions** (`icon-perspective/aomi_sketches.py`), drawn like Writan's: floor axes, light from the upper left, a round black line of 2.0 units, a shadow on the floor to the right. A a globe of lagoon water with the blue ring as an orbit; B a compass lying on the floor; C a lighthouse with its lamp lit; D a sailboat on the lagoon; E a window standing upright with a lagoon wave on its page; F a drop of lagoon water with the blue ring. Next to Haiku's WebPositive and today's Aomi icon.
+
+![Aomi round 1](icon-perspective/aomi-round1.png)
+![Aomi round 1 on a dark background](icon-perspective/aomi-round1-dark.png)
