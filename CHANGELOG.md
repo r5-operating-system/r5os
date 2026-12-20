@@ -681,6 +681,7 @@ Limits: the cause is not proven, because the log has no line from the freeze its
     - It checks root's own copy of the package: the name, no scripts, only the game's paths and modes, no setuid or setgid bit, the program being the template, and every requirement being installed.
     - It does not use `pkgman`, because the image always has repositories and `pkgman` could add other packages. It moves the checked copy into `/boot/system/packages` and waits until the package daemon has activated it. That takes about 75 seconds in QEMU, because the daemon first refreshes the remote repositories (#5553).
   - `BUILD.md` describes the test.
+- **Brought up to date (20 Dec):** main merged in. godot-r5 is pinned to `16263ae` on the branch `r5-4.8-editor`: main's pin (`r5-4.8-keep-on` `2dacb22`, keep the screen on, #5542) with E3's three exporter commits on top, cherry-picked without changes (the tree equals `r5-4.8` `eaa4d9b` without #5545's first-use commit). The pin of 15 Dec (`0f73319`) did not have #5542. #5535 merges before #5545, which builds on this branch.
 - **Limits:**
   - The game's icon is not made. A project's icon is PNG or SVG, R5 program icons are HVIF, and a converter is a step of its own, so the package shows the system's program icon.
   - The minimum R5 in `requires` is the build the template is built against, not the oldest R5 that would run it.
