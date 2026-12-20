@@ -271,7 +271,7 @@ if __name__ == "__main__":
 # icon allows; C2 a thick writing pad with the pen raised, as StyledEdit's
 # pencil; C3 a thin sheet with the pen raised.
 
-def raised_pen(sc, tip, angle, length, width=5.6):
+def raised_pen(sc, tip, angle, length, width=5.6, cast=True):
 	"""A pen held up from its nib, drawn on the screen plane: the nib at
 	`tip`, the cap end up to the right at `angle` degrees."""
 	ax, ay = math.cos(math.radians(angle)), -math.sin(math.radians(angle))
@@ -282,8 +282,9 @@ def raised_pen(sc, tip, angle, length, width=5.6):
 	w = width / 2
 	# the shadow: the pen's height above the paper, cast to the right
 	h = tip[1] - y1
-	sc.s.shadow([tip, (x1 + h * REACH, tip[1] - h * RISE + 2),
-		(x1 + h * REACH + 2, tip[1] - h * RISE + 4), (tip[0] + 2, tip[1] + 2)])
+	if cast:
+		sc.s.shadow([tip, (x1 + h * REACH, tip[1] - h * RISE + 2),
+			(x1 + h * REACH + 2, tip[1] - h * RISE + 4), (tip[0] + 2, tip[1] + 2)])
 	body = [(x0 + nx * w, y0 + ny * w), (x1 + nx * w, y1 + ny * w),
 		(x1 - nx * w, y1 - ny * w), (x0 - nx * w, y0 - ny * w)]
 	top = min(p[1] for p in body)
@@ -377,14 +378,15 @@ def round2():
 
 def black_under(sc, points, by=1.5):
 	"""A black copy of a convex part, `by` units larger, drawn under it."""
-	ring = hull(points)
-	cx = sum(p[0] for p in ring) / len(ring)
-	cy = sum(p[1] for p in ring) / len(ring)
-	grown = []
-	for x, y in ring:
-		d = math.hypot(x - cx, y - cy) or 1
-		grown.append((x + (x - cx) / d * by, y + (y - cy) / d * by))
-	sc.s.poly(grown, (0, 0, 0, 255))
+	# Round 4: grown the same width on every side (a dilated mask), not
+	# outward from the middle, which left the long sides almost bare.
+	from PIL import ImageFilter
+	k = sc.s.k
+	mask = Image.new("L", (sc.s.w, sc.s.w), 0)
+	ImageDraw.Draw(mask).polygon(sc.s.pts(hull(points)), fill=255)
+	r = max(1, round(by * k))
+	mask = mask.filter(ImageFilter.MaxFilter(r * 2 + 1))
+	sc.s._fill(mask, (0, 0, 0, 255))
 
 
 def lines_along_v(sc, S, h, first=8, step=5, margin=5):
@@ -394,7 +396,7 @@ def lines_along_v(sc, S, h, first=8, step=5, margin=5):
 		sc.face([(u, margin, h), (u, v_end, h), (u + 1.6, v_end, h), (u + 1.6, margin, h)], LINE)
 
 
-def raised_pen_outlined(sc, tip, angle, length, width=6.0):
+def raised_pen_outlined(sc, tip, angle, length, width=6.0, cast=True):
 	ax, ay = math.cos(math.radians(angle)), -math.sin(math.radians(angle))
 	nx, ny = -ay, ax
 	w = width / 2
@@ -402,7 +404,7 @@ def raised_pen_outlined(sc, tip, angle, length, width=6.0):
 	black_under(sc, [tip, (end[0] + nx * w, end[1] + ny * w), (end[0] - nx * w, end[1] - ny * w),
 		(tip[0] + ax * 8 + nx * w, tip[1] + ay * 8 + ny * w),
 		(tip[0] + ax * 8 - nx * w, tip[1] + ay * 8 - ny * w)])
-	raised_pen(sc, tip, angle, length, width)
+	raised_pen(sc, tip, angle, length, width, cast)
 
 
 def flat_pen_outlined(sc, u, h, v0, v1, w=5):
@@ -458,6 +460,55 @@ def round3():
 	cw = 140
 	for name, background, text in (("writan-round3.png", (255, 255, 255, 255), (40, 40, 40, 255)),
 			("writan-round3-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 48 + 30), background)
+		draw = ImageDraw.Draw(sheet)
+		y = 10
+		for size in (128, 64, 32, 16):
+			for i, (label, f) in enumerate(row):
+				sheet.alpha_composite(f(size), (10 + i * cw + (cw - size) // 2, y))
+			y += size + 12
+		for i, (label, f) in enumerate(row):
+			draw.text((10 + i * cw + 6, y), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)
+
+
+# --- Round 4 (owner, 20 Dec 2026): C2, with the shadow right ------------
+# Round 3 drew the pen's shadow as a streak from the nib to the right,
+# floating beside the pad. StyledEdit (shape 0 of its HVIF) casts one flat
+# shadow on the floor, drawn under everything: the sheets' shadow to the
+# right, and only the part of the pencil's shadow that falls beyond the
+# sheets, a small patch under its end. Here the pen is a line in space,
+# from the nib on the pad to its end above the pad, and both ends are cast
+# on the floor like every other point; the pad hides what falls under it.
+
+PEN_DV, PEN_DH = 36, 8			# the pen, from its nib: along v, and up
+
+
+def c2_final(size):
+	sc = Scene(size, (32, 62))
+	S, H = 31, 6
+	nib = (13, 11, H)
+	end = (13, 11 + PEN_DV, H + PEN_DH)
+	sc.shadow([(u, v, h) for u0, v, h in (nib, end) for u in (u0 - 2.5, u0 + 2.5)])
+	sc.box_shadow(0, S, 0, S, H)
+	sc.box(0, S, 0, S, 0, H, PAPER, PAPER_SIDE, PAPER_DARK)
+	for k in range(1, H):
+		sc.face([(0, 0, k), (S, 0, k), (S, 0, k + 0.35), (0, 0, k + 0.35)], PAPER_DARK)
+		sc.face([(0, 0, k), (0, S, k), (0, S, k + 0.35), (0, 0, k + 0.35)], (140, 146, 158, 255))
+	lines_along_v(sc, S, H)
+	a, b = sc.p(*nib), sc.p(*end)
+	angle = math.degrees(math.atan2(a[1] - b[1], b[0] - a[0]))
+	raised_pen_outlined(sc, a, angle, math.hypot(b[0] - a[0], b[1] - a[1]), cast=False)
+	return sc.done()
+
+
+def round4():
+	refs = {l: mi.parse(mi.load(p, i)) for l, p, i in mi.HAIKU_SAMPLE if l == "StyledEdit"}
+	row = [("StyledEdit", lambda z: mi.render(refs["StyledEdit"], z)),
+		("C2 round 3", c2_square), ("C2 shadow fixed", c2_final)]
+	cw = 140
+	for name, background, text in (("writan-round4.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("writan-round4-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
 		sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 48 + 30), background)
 		draw = ImageDraw.Draw(sheet)
 		y = 10

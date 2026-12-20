@@ -408,3 +408,8 @@ The owner asked for the same design session for Writan, with its earlier decisio
 
 ![Round 3, next to StyledEdit](icon-perspective/writan-round3.png)
 ![Round 3 on a dark background](icon-perspective/writan-round3-dark.png)
+
+**Round 4: C2 chosen; shadow and pen outline.** The owner chose C2 and asked for the shadow to be right and for the pen to have an outline. Shadow: round 3 drew the pen's shadow as a streak from the nib to the right, floating beside the pad. StyledEdit (shape 0 of its HVIF) has one flat shadow on the floor, drawn under everything; of the pencil only the part beyond the sheets shows, a small patch under its end. Now the pen is a line in space, from the nib on the pad to its end 8 units higher, and both ends are cast on the floor like every other point. Outline: round 3 grew the black shape under the pen outward from its middle, which left the long sides almost bare; now it is grown 1.5 units on every side, as StyledEdit's pencil.
+
+![Round 4, next to round 3 and StyledEdit](icon-perspective/writan-round4.png)
+![Round 4 on a dark background](icon-perspective/writan-round4-dark.png)
