@@ -307,9 +307,21 @@ BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
 
 To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
 
+## The flat screen and Personalization
+
+The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 17, "F1"), in place of Haiku's CRT monitor. It is the vector_icon of `distro/rest/src/preferences/screen/Screen.rdef`, Haiku's file copied with the icon in an MIT snippet. Settings (the System category and the Display page), Information, Device Manager and Workspaces show the Screen program's icon by its signature, so they all show the flat screen.
+
+The Personalization category of Settings has its own icon, F4: the same screen with a window with a yellow tab and colour swatches, in place of Haiku's Appearance glasses (`kPersonalizationIcon` in `distro/settings/personalization_icon.inc`, through the `icon` field of `kCategories` in `SettingsWindow.cpp`). The Appearance program keeps its own icon. Like the other category icons, it gets the wrench on the Home card and the category header.
+
+`scripts/generate-screen-icons.py` writes both with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
+
 ## The Patience and Doubles program icons
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
+
+## The Login program icon
+
+Login's program icon is an R5 sign-in card lying on the floor with Haiku's closed padlock in front (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 14). The card is drawn with `scripts/floor_icon.py`; the padlock is the `R5_ICON_LOCKED` picture (`Action_Logout`, `distro/icons/lock_icons.inc`), unchanged and only scaled and placed. `scripts/generate-login-icon.py` writes it into `distro/login/Login.rdef`; `--check` compares. It replaces Haiku's Login icon (the dog with a card).
 
 ## The Aomi program icon
 

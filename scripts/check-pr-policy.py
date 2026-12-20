@@ -112,6 +112,11 @@ haiku-style:
 	                                 after && or ||, or no comparison after
 	                                 the call (on its line or the next)
 	review-bautolock            R16  BAutolock instead of AutoLock
+	review-return-address       R17  ReturnAddress().Team() or
+	                                 IsSourceRemote(), also .Team() on a
+	                                 messenger taken from ReturnAddress():
+	                                 the reply address is the sender's
+	                                 choice, not who sent the message
 	review-kernel-stack         R7   a local array of 512 bytes or more in a
 	                                 function body of kernel code (a path
 	                                 with /kernel/, not a header; not a
@@ -1603,10 +1608,11 @@ def check_tested_section(report: Report, body: str | None) -> None:
 REVIEW_CHECKS = (
 	"review-assign-in-condition", "review-null-before-delete",
 	"review-return-parens", "review-dead-code", "review-compare-result",
-	"review-bautolock", "review-kernel-stack", "review-new-file-license",
+	"review-bautolock", "review-kernel-stack", "review-return-address",
+	"review-new-file-license",
 	"review-pr-size", "review-pr-title", "review-generated-line",
 )
-REVIEW_FILE_CHECKS = REVIEW_CHECKS[:7]
+REVIEW_FILE_CHECKS = REVIEW_CHECKS[:8]
 # A name, a member or an element: a, a.b, a->b, a[i]. ">" only as part of
 # "->", so "a >= b" is a comparison, not a name.
 LVALUE = r"[A-Za-z_](?:[\w.\[\]]|->)*"
@@ -1631,6 +1637,19 @@ COMPARE_FUNCTIONS_RE = re.compile(
 	r"\b(strcmp|strncmp|strcasecmp|strncasecmp|memcmp)\s*\(")
 CONDITION_RE = re.compile(r"\b(if|while)\s*\(")
 BAUTOLOCK_RE = re.compile(r"\bBAutolock\b")
+# R17: the reply address of a BMessage is whatever the sender set, so it
+# never says who sent it (AGENTS.md, LibR5; docs/LIBR5.md, "Admin requests").
+# A messenger taken from it ("BMessenger sender = m->ReturnAddress();",
+# "BMessenger sender(m->ReturnAddress());") counts the same.
+RETURN_ADDRESS_TEAM_RE = re.compile(
+	r"\bReturnAddress\s*\(\s*\)\s*\.\s*Team\s*\("
+	# A call, not its declaration ("bool IsSourceRemote() const;").
+	r"|(?:->|\.|[!(&|=]\s*)IsSourceRemote\s*\(")
+RETURN_ADDRESS_NAME_RES = (
+	re.compile(r"\b([A-Za-z_]\w*)\s*=\s*[^;=]*\bReturnAddress\s*\(\s*\)\s*;"),
+	re.compile(r"\bBMessenger\s+([A-Za-z_]\w*)\s*[({]\s*[^;]*"
+		r"\bReturnAddress\s*\(\s*\)\s*[)}]"),
+)
 # R7: a local array in a function body. The type may be several words
 # ("unsigned long", "struct foo") and the name may have stars before it.
 STACK_ARRAY_RE = re.compile(
@@ -1893,6 +1912,13 @@ def review_rule_findings(path: str, text: str, added: set[int]) \
 	# whose arrays are per-object buffers, not stack.
 	stack_rule = "/kernel/" in path and not path.endswith((".h", ".hpp", ".hh"))
 	members = record_lines(masked) if stack_rule else []
+	# R17: names of messengers taken from ReturnAddress() in this file.
+	reply_names = set()
+	for line in masked:
+		for name_re in RETURN_ADDRESS_NAME_RES:
+			reply_names.update(name_re.findall(line))
+	reply_team_re = re.compile(r"\b(?:" + "|".join(sorted(reply_names))
+		+ r")\s*\.\s*Team\s*\(") if reply_names else None
 
 	def add(check, number, message):
 		found.append((check, number, message))
@@ -1943,6 +1969,14 @@ def review_rule_findings(path: str, text: str, added: set[int]) \
 		if BAUTOLOCK_RE.search(code):
 			add("review-bautolock", number, "R16: use the AutoLock template, "
 				"not BAutolock (Haiku coding guidelines)")
+
+		if RETURN_ADDRESS_TEAM_RE.search(code) or (reply_names
+				and reply_team_re.search(code)):
+			add("review-return-address", number, "R17: the reply address "
+				"is the sender's choice, not who sent the message; decide "
+				"who sent a request through r5_admin_send() and the admin "
+				"port (docs/LIBR5.md, \"Admin requests\"). Fine for a log "
+				"line or a reply")
 
 		if stack_rule and not members[number - 1]:
 			match = STACK_ARRAY_RE.match(code)
