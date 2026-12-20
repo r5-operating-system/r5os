@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Icons: the CRT monitors on the flat screen (design, #5699)
+
+- Problem: Terminal, ActivityMonitor, ProcessController, Pulse, ScreenSaver and Screenshot still draw Haiku's old CRT monitor.
+- Changed: design only. `docs/design/ICON-PERSPECTIVE.md`, section 19, and `icon-perspective/crt_sketches.py`, built on the flat screen of `scripts/generate-screen-icons.py`. The owner chose T1 (Terminal, `>_` on a dark screen), M1 (the three monitor programs, a green trace on a grid), S1 (ScreenSaver, stars and Zz) and C1 (Screenshot, crop corners on the blue screen).
+- Limits: no icon in a program yet.
+- Tested: sheets rendered from the sketch script; nothing built.
+
 ## 2026-12-20 - A flat screen, and a new Personalization icon (#5699)
 
 - **Problem:** the Screen icon was Haiku's CRT monitor, which looks old, and the Personalization category of Settings used Haiku's Appearance glasses, which the owner finds childish.

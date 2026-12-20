@@ -557,3 +557,14 @@ The owner finds Personalization's icon in Settings (Haiku's Appearance glasses, 
 ![Screen round 1 on a dark background](icon-perspective/screen-round1-dark.png)
 
 **Chosen (owner, 20 Dec 2026): F1 for the flat screen, F4 for Personalization.** Where they replace the old icons is decided with the real icons.
+
+## 19. The CRT icons on the flat screen (from 20 Dec 2026)
+
+Six Haiku programs draw the old CRT monitor: Terminal, ActivityMonitor, ProcessController, Pulse, ScreenSaver and Screenshot. The owner: the screen becomes the flat screen (section 17, F1) everywhere, all six in one round. Each sketch is F1 of `scripts/generate-screen-icons.py` with the program's own picture on the glass, written as real HVIF with `scripts/floor_icon.py` (`icon-perspective/crt_sketches.py`). ActivityMonitor, ProcessController and Pulse share one icon, as in Haiku.
+
+**Round 1.** T1 Terminal, a dark screen with `>_` and lines of text; T2 the blue screen with a dark window with a yellow tab. M1 the monitors, a dark screen with a grid and the green trace; M2 that trace in a window. S1 ScreenSaver, a dark screen with stars and "Zz"; S2 a moon and stars. C1 Screenshot, the blue screen with white crop corners; C2 the same with Haiku's camera in front.
+
+![CRT round 1](icon-perspective/crt-round1.png)
+![CRT round 1 on a dark background](icon-perspective/crt-round1-dark.png)
+
+**Chosen (owner, 20 Dec 2026): T1, M1, S1 and C1.**
