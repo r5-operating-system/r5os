@@ -67,7 +67,7 @@ Five directions were put side by side first (`docs/design/appsolutely/options.ht
 | L12 | R5 Modern | The store follows the chosen theme. With R5 Modern the window gets its round corners (18) and the banner, cards, tabs, fields and buttons round ones (8 for cards, as `BCard` in THEMING S1); with R5 and Classic they stay square |
 | L14 | App icon | A package box with HaikuDepot's green check (owner's pick, 20 Dec 2026): `docs/design/appsolutely/icons/appsolutely-app-icon.hvif`, shapes in `appsol_sketches.py` (I1 Installed, I2 app icon), which loads `old4_sketches.py` and the repository's `scripts/floor_icon.py` |
 | L13 | Categories | A page of its own from the bottom bar: the twelve categories of Haiku's server (Audio, Business, Development, Education, Fonts, Games, Graphics, Internet and Network, Productivity, Science and Mathematics, System and Utilities, Video), as cards like Settings home: a Haiku program icon, the name, one line, the number of apps and a few apps as labels (R5's own in yellow). The chosen category is drawn in the accent colour (blue by default; it follows the accent of Settings › Theme), as the chosen card on Settings home |
-| L9 | App page | Heading with the icon at the right (as in Settings), Get and the source choice, a large screenshot on the left with the other screenshots in a column on the right, tabs About, What's new, Ratings, Information, then a row "More like this" |
+| L9 | App page | Heading with the icon at the right (as in Settings), then the tabs About, What's new, Ratings, Information at the top, centred, in the style of the Tracker page in Settings (owner, 20 Dec 2026). About holds Get and the source choice, a large screenshot on the left with the other screenshots in a column on the right, a short text with the rating, and a row "More like this". What's new lists the versions with their source, Ratings the score and reviews, Information version, source, size, developer, license and website |
 
 Which existing piece each part would use (rule: R5 libraries first, then Haiku):
 
@@ -85,7 +85,7 @@ Which existing piece each part would use (rule: R5 libraries first, then Haiku):
 | Filters beside the results | `BSourceListView` (libr5ui), Haiku `BCheckBox`, `BRadioButton` | nothing |
 | Result list | Haiku `BColumnListView` or libr5ui `BSummaryListView` | screenshots in a row: neither draws them |
 | App page heading | `BPageHeader` (libr5ui) | nothing |
-| App page tabs | Haiku `BTabView` | nothing |
+| App page tabs | `BSegmentedControl` over a `BCardLayout` (libr5ui and Haiku), as the Tracker page in Settings (`TrackerModule.cpp`) | nothing |
 | Icons | `r5_vector_icon_bitmap()`, `r5_file_icon_bitmap()`, `r5_mime_icon_bitmap()` (libr5icons); the bottom bar's icons are HVIF resources in `Magnify.rdef`, the MIME type `application/x-vnd.be-directory`, `SoftwareUpdater.rdef`, and R5's own `appsolutely-installed.hvif` | nothing |
 | Round corners with R5 Modern | the controls' own radius and `BCard`'s (THEMING S1) | `BChoiceCard` with a picture: check that the picture is clipped to the round corner |
 | Engine | HaikuDepot's `model`, `packagemanagement`, `server`, `process` (copied, see above) | the source order of S3 |
