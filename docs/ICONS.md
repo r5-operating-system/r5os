@@ -321,6 +321,10 @@ The Personalization category of Settings has its own icon, F4: the same screen w
 
 `scripts/generate-screen-icons.py` writes both with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
 
+
+## The old CRT monitors
+
+Six programs drew Haiku's CRT monitor. Since 20 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 19) they show the flat screen with their own picture on the glass: Terminal `>_` and lines of text on a dark screen; ActivityMonitor, ProcessController and Pulse one icon, a green trace over a grid on a dark screen; ScreenSaver stars and Zz on a dark screen; Screenshot (the program and the `screenshot` command) white crop corners on the blue screen. `scripts/generate-crt-icons.py` writes them with `build_screen()` of `scripts/generate-screen-icons.py` into copies of the programs' Haiku rdefs (`distro/rest/src/apps/terminal`, `activitymonitor`, `pulse`, `distro/rest/src/preferences/screensaver`, `distro/desktop/src/apps/processcontroller`, `screenshot`), the icon in an MIT snippet, and into the `App_Pulse` resource of Media's `MediaPageIcons.rdef` (the equalizer page). `--check` fails when one differs. Do not edit the bytes by hand.
 ## The Patience and Doubles program icons
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
