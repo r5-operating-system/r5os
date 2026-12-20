@@ -87,6 +87,7 @@ SOURCES = (
     "SettingsIcon.h",
     "overlay-prefs.hvif",
     "default_star.inc",
+    "personalization_icon.inc",
     "touchpad_icon.inc",
     "about_icons.inc",
     "AboutTextPage.h",
