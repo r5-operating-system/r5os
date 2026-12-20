@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Graphics: why 46 draw-compare cases differ on Intel (design, #5628)
+
+- **Problem:** on the Intel test laptop, p6 fails `compare set on ANV: every case within the M12 tolerance (draw-compare 462/508 ok)` on every stick.
+- **What changed:** paper only, `docs/design/ANV-DRAW-COMPARE-5628.md`. It lists the 46 cases with their numbers (byte-identical on boots 69, 70 and 71) and sorts them into 8 groups. 41 cases are in groups that also fail on Lavapipe or the Skia CPU raster (455/508): aliased text, subpixel text on clear, pattern edges, thick strokes, rotated and bilinear bitmaps. 5 cases are not yet known: the B_RGB32 transparent colour on a clear background, and text in `B_OP_BLEND` and `B_OP_ALPHA`. ANV, RADV and Lavapipe report the same sample positions and the same subpixel and subtexel precision (Mesa 26.3.2). The ANV gate in `check` asks 508/508; the AMD path never did, and M12 was judged on "0 new FAILs".
+- **Limits:** no per-case RADV output on the 508 set exists in the logs, so ANV-only cases cannot be ruled out yet. The `x1h` folder of boot 79 has no compare lines.
+- **Tested:** nothing run; logs, code, CHANGELOG and Mesa source read.
+
 ## 2026-12-20 - Login: an R5 icon, a sign-in card with the padlock (#5699)
 
 - **Problem:** Login carried Haiku's own Login icon (the dog with a card) unchanged.
