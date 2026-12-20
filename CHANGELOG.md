@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Icons: the old CRT monitors become the flat screen (#5699)
+
+- Problem: Terminal, ActivityMonitor, ProcessController, Pulse, ScreenSaver and Screenshot still drew Haiku's CRT monitor; the owner wants the flat screen everywhere.
+- Changed: `scripts/generate-crt-icons.py` draws the owner's choices of `docs/design/ICON-PERSPECTIVE.md`, section 19 (T1, M1, S1, C1) with a new `build_screen()` in `scripts/generate-screen-icons.py` (F1 and F4 are byte for byte unchanged; its `--check` passes). It writes the icon into copies of the programs' Haiku rdefs under `distro/rest` and `distro/desktop` (MIT snippet, the rest unchanged) and into Media's `App_Pulse` page icon, which was a copy of Pulse's CRT. `docs/ICONS.md` and `docs/LICENSING.md` updated. Haiku's rdefs have no header, so each copy gets an SPDX header naming Haiku, Inc. (MIT) and loses the blank line at the end (`haiku_copy()`); `Screen.rdef` of 20 Dec, which had neither, gets the same.
+- Limits: ScreenSaver's Settings page and other places that show a program icon by its signature follow on their own; not checked on screen. `MediaPageIcons.rdef`'s header comment still says its icons are unmodified Haiku artwork; App_Pulse's own snippet comment says otherwise.
+- Tested: both generators' `--check` pass; rendered at 128, 64, 32 and 16 px, inside the 64 grid, 100 % outline share. Not built.
 ## 2026-12-20 - Sendan: design of an icon in Haiku's perspective (#5699)
 
 - Problem: Sendan's flat tile does not match the other R5 icons, which now follow Haiku's perspective.

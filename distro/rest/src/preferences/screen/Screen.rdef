@@ -1,3 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: Haiku, Inc.
+ * SPDX-License-Identifier: MIT
+ *
+ * haiku/src/preferences/screen/Screen.rdef, copied into R5; Haiku's file has no header of its
+ * own. The program icon is R5's, in the MIT snippet below.
+ */
 
 resource app_signature "application/x-vnd.Haiku-Screen";
 
@@ -49,4 +56,3 @@ resource vector_icon {
 	$"00"
 };
 // SPDX-SnippetEnd
-
