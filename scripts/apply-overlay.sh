@@ -82,8 +82,7 @@ if [[ -f "$deskSrc" ]]; then
 fi
 
 # The image gets the Deskbar mark, the logo, the splash, and the About symbol.
-# Previews in distro/artwork/brand-kit/ stay out of the image. The disk badge
-# is compiled from r5_disk_badge.h.
+# Previews in distro/artwork/brand-kit/ stay out of the image.
 symbolSrc="$ROOT/distro/artwork/r5-symbol.png"
 symbolDst="$ROOT/haiku/data/artwork/r5-symbol.png"
 if [[ -f "$symbolSrc" ]]; then
