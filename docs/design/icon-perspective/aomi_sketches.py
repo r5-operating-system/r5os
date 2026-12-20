@@ -338,7 +338,7 @@ if __name__ == "__main__":
 # The owner asked to keep today's icon, the pebble shape in the lagoon
 # gradient with the blue ring, and draw it the Haiku way. The shape is read
 # from its one source, distro/artwork/brand-kit/r5-symbol.svg (path
-# "r5-full"), with the parser of scripts/generate-aomi-icon.py; no
+# "r5-full"), with the parser below (from scripts/generate-aomi-icon.py); no
 # coordinate of it is written here. Three ways:
 #	G  as today, seen from the front, with the black line and a shadow on
 #	   the floor to the right
@@ -346,12 +346,35 @@ if __name__ == "__main__":
 #	   Settings gear, the ring as an orbit
 #	I  lying on the floor as a flat stone, the ring round it on the floor
 
-import importlib.util as _ilu
 import re as _re
 
-_spec = _ilu.spec_from_file_location("aomi_icon", ROOT / "scripts" / "generate-aomi-icon.py")
-_aomi = _ilu.module_from_spec(_spec)
-_spec.loader.exec_module(_aomi)
+
+
+def _parse_svg_cubics(d):
+	"""An SVG path of M, C and Z as rings of (start, control 1, control 2);
+	the parser scripts/generate-aomi-icon.py had until 20 Dec 2026."""
+	tokens = _re.findall(r"[MCZ]|-?\d+(?:\.\d+)?", d)
+	rings, ring, pos, i = [], [], (0.0, 0.0), 0
+	while i < len(tokens):
+		cmd = tokens[i]
+		i += 1
+		if cmd == "M":
+			pos = (float(tokens[i]), float(tokens[i + 1]))
+			i += 2
+			ring = []
+		elif cmd == "C":
+			c1 = (float(tokens[i]), float(tokens[i + 1]))
+			c2 = (float(tokens[i + 2]), float(tokens[i + 3]))
+			end = (float(tokens[i + 4]), float(tokens[i + 5]))
+			i += 6
+			ring.append((pos, c1, c2))
+			pos = end
+		elif cmd == "Z":
+			rings.append(ring)
+			ring = []
+	if ring:
+		rings.append(ring)
+	return rings
 LEFT = (2 / math.sqrt(5), 1 / math.sqrt(5))	# down to the left, per unit
 RIGHT = (1 / math.sqrt(2), -1 / math.sqrt(2))
 
@@ -361,7 +384,7 @@ def pebble_rings(steps=12):
 	svg = (ROOT / "distro/artwork/brand-kit/r5-symbol.svg").read_text(encoding="utf-8")
 	d = _re.search(r'id="r5-full"\s+d="([^"]+)"', svg).group(1)
 	rings = []
-	for segs in _aomi.parse_svg_cubics(d):
+	for segs in _parse_svg_cubics(d):
 		pts = []
 		for i, (a, c1, c2) in enumerate(segs):
 			b = segs[(i + 1) % len(segs)][0]

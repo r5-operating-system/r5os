@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Aomi: WebPositive's surfer as Aomi's icon (#5699)
+
+- **Problem:** Aomi's icon (26 Nov 2026) was the R5 pebble shape with a ring: flat, without the Haiku outline or floor (`docs/design/ICON-PERSPECTIVE.md`, conflict C5).
+- **What changed:** the owner chose the new icon in four rounds of sketches (pull requests #5710 and #5712, `docs/design/ICON-PERSPECTIVE.md`, section 11): Haiku's WebPositive icon with the globe all lagoon water, the board in Aomi's ring blue, a spray of lagoon water in place of the fire and the surfer all white. `scripts/generate-aomi-icon.py` now reads WebPositive's HVIF from the Haiku tree, changes only colour bytes and leaves out the land shape, and writes `distro/apps/aomi/Aomi.rdef` and `distro/artwork/aomi-icon.hvif` (6993 bytes); `--check` compares. The icon is Haiku's, so it is MIT with Haiku's copyright; it no longer uses the pebble shape. `docs/design/AOMI-UI.md`, `docs/ICONS.md` and `docs/LICENSING.md` say so; `aomi_sketches.py` got its own copy of the SVG parser the old script had.
+- **Limits:** WebPositive keeps its own icon; the two now differ in colour, not in shape. The old `aomi-icon.svg` stays as a record. Checked with the Python renderer of the design PR, not yet with Haiku's renderer. Not compiled here.
+- **Tested:** `generate-aomi-icon.py --check`; the HVIF renders pixel for pixel the same as the chosen sketch at 16, 32, 64 and 128 px; `check-pr-policy.py`. Build and QEMU: not yet (the lead builds).
 ## 2026-12-20 - Writan: a new icon in the Haiku style (#5699)
 
 - **Problem:** Writan's icon (4 Dec 2026) was a tile seen nearly face on, its shadow to the lower left, without the black outline: it did not follow R5's icon rule (`docs/design/ICON-PERSPECTIVE.md`, conflict C1).
