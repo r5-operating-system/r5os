@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Icon-O-Matic: drawing on Haiku's floor axes
+
+- **Problem:** R5's icons stand on Haiku's floor axes (the BeOS three-quarter view, `docs/design/ICON-PERSPECTIVE.md`). In Icon-O-Matic every box face, its light, the black outline and the shadow had to be drawn point by point; only the Python generators knew the floor.
+- **What changed:** step 1 of the icon designer inventory (section 7, owner's choice of 19 and 20 Dec 2026), with the numbers of `scripts/floor_icon.py`. New `distro/rest/src/apps/icon-o-matic/FloorTools.{h,cpp}` (MIT). Settings › Snap to grid › **Floor axes**: whole units across, half units down, the grid of both floor axes and the verticals; a new or moved point goes onto the axis through the point before it when it is within 8 degrees (26.57, 45, 90 or 0 degrees). Shape menu: **Add box** and **Add cylinder** (faces as separate paths, styles and shapes, lit from the current colour), **Add outline** (one black shape under all: the icon's paths with a contour 2 units out) and **Add shadow** (the same silhouette laid on the floor to the right, black at 104/255). Style menu: **Light** › Front face, Top face, Right face sets the selected style's gradient from its colour over the shapes that use it. Each is one command, so one Undo takes it back. `CanvasView.{h,cpp}`, `shape/PathManipulator.cpp` and the `Jamfile` copied from Haiku (headers kept, R5 lines in MIT snippets); `MainWindow.cpp` adds the menus.
+- **Chosen differently from the inventory:** Shift already selects points in Icon-O-Matic, so the axis snap works without a key, only in Floor axes mode. The box and the cylinder are placed at one size in the middle of the canvas and then edited as ordinary paths; sizing them by a drag on the grid is not part of this step. The Check panel is step 2.
+- **Limits:** the shadow takes each point's height over the icon's lowest point, so it is right for parts that stand on the floor and too short for parts that float. The new menu texts are not in the catalogs yet.
+- **Tested:** not built or run here (child session); the lead builds and runs it.
+
 ## 2026-12-20 - Policy checks: an older branch no longer fails on main's commits
 
 - **Problem:** the required `policy checks` job failed on #5535, #5545 and #5731 with `subject-length` on five commits of other people that are on main. The job fetched 50 commits and deepened only until a merge base existed. A branch that merged main earlier then has a merge base, but main's older commits are cut off, so they look like commits of the pull request (#5535: 275 at depth 50, 20 after one deepen). Locally, with the full history, the same check passed.
