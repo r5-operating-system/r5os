@@ -347,6 +347,10 @@ The icon is used for the program, for Home (the row in the list and the header, 
 
 Writan's program icon is a thick writing pad of white sheets on Haiku's floor axes with a blue fountain pen raised from it at 45 degrees, like StyledEdit's pencil (owner, 20 Dec 2026): light from the upper left, the black Haiku outline round the pad and round the pen, and a shadow on the floor straight to the right. `scripts/generate-writan-icon.py` writes it into `Writan.rdef` and `distro/artwork/writan-icon.hvif` as plain HVIF; `--check` fails when either differs. Do not edit the bytes by hand. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 10 (pull request #5710). There is no SVG of this icon: `distro/artwork/writan-icon.svg` is the earlier tile, kept as a record and as the base of Sendan's icon (`docs/WRITAN.md`, "Icons").
 
+## The Sendan program icon
+
+Sendan's program icon is an open envelope lying on Haiku's floor axes (owner, 20 Dec 2026): the front a V from the two back corners, with a thin line of 1.2 units along the opening, a letter with lines sticking out above the V, the flap open behind it as a triangle, and no stamp. The black Haiku outline goes round each part and one shadow falls on the floor straight to the right. `scripts/generate-sendan-icon.py` writes it into `Sendan.rdef` and `distro/artwork/sendan-icon.hvif` as plain HVIF; `--check` fails when either differs. Do not edit the bytes by hand. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 18. `distro/artwork/sendan-icon.svg` is the earlier tile (`docs/design/MAIL.md`, decision 25), kept for the mail mockups.
+
 ## Standard folder icons
 
 Added 10 Dec 2026 (owner). The standard folders of a home (Documents, Pictures, Videos, Downloads, Music; `docs/MULTIUSER.md`, "Standard folders") each have their own icon, the way Home has the house: Haiku's folder with a badge at the lower left.

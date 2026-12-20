@@ -15,7 +15,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Changed: design rounds in `docs/design/ICON-PERSPECTIVE.md`, section 20 (the owner chose V3, R5, P2 and S1), and `scripts/generate-old-icons.py`, which writes the icons with `scripts/floor_icon.py` into copies of the programs' Haiku rdefs under `distro/rest/src/apps/` (SPDX header naming Haiku, Inc., icon in an MIT snippet). `docs/ICONS.md` and `docs/LICENSING.md` updated.
 - Limits: the sketch script's V1, V2 and S2 need `build_screen()` from #5726; the generator does not.
 - Tested: `--check` passes; rendered at 128, 64, 32 and 16 px, inside the 64 grid, 100 % outline share. Not built.
+## 2026-12-20 - Sendan: design of an icon in Haiku's perspective (#5699)
 
+- Problem: Sendan's flat tile does not match the other R5 icons, which now follow Haiku's perspective.
+- Changed: design only. `docs/design/ICON-PERSPECTIVE.md`, section 18, with the sketch script and three rounds. The owner chose an open envelope with a letter sticking out over the V, the flap open behind, and a 1.2-unit line along the opening, without the stamp (it belongs on the other side). Round 3 briefly showed the letter sunk in the envelope by mistake; the chosen version is the one with the letter out.
+- Limits: no icon in the program yet; that follows from this choice.
+- Tested: the sheets were rendered from the sketch script; nothing built.
+## 2026-12-20 - Sendan: an open envelope as its icon (#5699)
+
+- Problem: Sendan's icon was a flat tile with an envelope line (`docs/design/MAIL.md`, decision 25), unlike the other R5 icons, which follow Haiku's perspective.
+- Changed: `scripts/generate-sendan-icon.py` now draws the owner's choice from `docs/design/ICON-PERSPECTIVE.md`, section 18, with `scripts/floor_icon.py`: an open envelope on the floor axes with a V front, a letter sticking out, the flap open behind, a 1.2-unit line along the opening and no stamp. It writes `Sendan.rdef` (an MIT snippet, 636 bytes) and `distro/artwork/sendan-icon.hvif`; `--check` compares both. The old tile's SVG stays for the mail mockups. `docs/ICONS.md`, `docs/LICENSING.md`, `docs/WRITAN.md` and MAIL.md decision 25 updated.
+- Limits: the old generator, which wrote the tile in the pebble colours (GPL-3.0-or-later snippet), is replaced; the icon is now MIT.
+- Tested: `--check` passes; rendered next to the sketch at 128, 64, 32 and 16 px, 100 % outline share, inside the 64 grid. Not built.
 ## 2026-12-20 - WavePebble 3D: the pebble in perspective as its icon (#5699)
 
 - **Problem:** WavePebble 3D's program icon was the flat pebble with a soft light, unlike R5's other program icons in Haiku's perspective.
