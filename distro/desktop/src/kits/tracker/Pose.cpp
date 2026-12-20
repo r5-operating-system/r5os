@@ -52,12 +52,7 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-#include <Bitmap.h>
-#include <DataIO.h>
-#include <TranslationUtils.h>
 #include <math.h>
-
-#include "r5_disk_badge.h"
 // SPDX-SnippetEnd
 
 #include "Attributes.h"
@@ -814,74 +809,12 @@ BPose::WidgetFor(BColumn* column, BPoseView* poseView, ModelNodeLazyOpener& open
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-static dev_t
-r5_boot_device()
-{
-	static dev_t device = -2;
-	if (device == -2)
-		device = dev_for_path("/boot");
-	return device;
-}
-
-
-static BBitmap*
-r5_disk_badge()
-{
-	static BBitmap* bitmap = NULL;
-	static bool tried = false;
-	if (tried)
-		return bitmap;
-	tried = true;
-	BMemoryIO stream(kR5DiskBadgePng, kR5DiskBadgePngSize);
-	bitmap = BTranslationUtils::GetBitmap(&stream);
-	return bitmap;
-}
-
-
-static void
-r5_draw_boot_badge(Model* model, BView* view, BPoint where, BSize size)
-{
-	if (model == NULL || !model->IsVolume() || model->NodeRef() == NULL)
-		return;
-	if (model->NodeRef()->device != r5_boot_device())
-		return;
-
-	BBitmap* badge = r5_disk_badge();
-	if (badge == NULL)
-		return;
-
-	// The mark is a square from (4, 36) to (26, 58) in the 64-unit icon,
-	// on the front of the drive, where the ladybug of the nightly disk sat.
-	float iconWidth = size.Width() + 1.0f;
-	float iconHeight = size.Height() + 1.0f;
-	float left = where.x + iconWidth * 4.0f / 64.0f;
-	float top = where.y + iconHeight * 36.0f / 64.0f;
-	float right = where.x + iconWidth * 26.0f / 64.0f;
-	float bottom = where.y + iconHeight * 58.0f / 64.0f;
-	BRect dest(left, top, right - 1.0f, bottom - 1.0f);
-	view->PushState();
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->DrawBitmap(badge, badge->Bounds(), dest, B_FILTER_BITMAP_BILINEAR);
-	view->PopState();
-}
-// SPDX-SnippetEnd
-
-
 void
 BPose::DrawIcon(BPoint where, BView* view, BSize size, bool drawUnselected)
 {
 	Model* model = ResolvedModel();
 	IconCache::sIconCache->Draw(model, view, where,
 		fIsSelected && !drawUnselected ? kSelectedIcon : kNormalIcon, size, true);
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
-// SPDX-License-Identifier: MIT
-	r5_draw_boot_badge(model, view, where, size);
-// SPDX-SnippetEnd
 
 	if (fPercent != -1)
 		DrawBar(where, view, size);
