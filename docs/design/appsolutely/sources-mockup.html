@@ -154,6 +154,11 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .dark .req.ok{color:#8fe0a8;background:#1e3a2a}.dark .req.no{color:#ffb38a;background:#40281c}
 .vers .btn:disabled{opacity:.5}.vnote a{color:var(--sel)}
 .vnote{color:var(--sub);font-size:11.5px}
+.revs{padding:14px 16px;margin-top:10px}.revtop{display:flex;align-items:center;gap:28px;padding-bottom:12px}
+.score{display:flex;flex-direction:column;align-items:center;min-width:120px}.score b{font-size:40px;line-height:1;font-weight:800}.score span{font-size:11px;color:var(--sub);margin-top:3px}
+.bars{flex:1;max-width:420px;display:flex;flex-direction:column;gap:4px}.bar5{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--sub)}
+.bar5 span{width:10px;text-align:right}.bar5 span::after{content:"★";color:#f0a020;margin-left:1px}.bar5 i{flex:1;height:7px;border-radius:4px;background:color-mix(in srgb,var(--sub) 18%,transparent);overflow:hidden}.bar5 i b{display:block;height:100%;background:#f0a020;border-radius:4px}.bar5 em{font-style:normal;width:28px}
+.revtop .btn{margin-left:auto}.rev span.stars{color:#f0a020}
 .tpage{display:none}.tpage.on{display:block}
 .about2{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;padding:14px 16px;margin-top:10px}.about2 h3,.list2 h3{margin:0 0 6px;font-size:13px;font-weight:800}
 .list2{padding:6px 16px;margin-top:10px}.list2>div{padding:10px 0;border-bottom:1px solid var(--line)}.list2>div:last-child{border:0}
@@ -251,7 +256,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
      </div>
     <div class="hr"><div class="hlabels"><span class="made">Made for R5</span><span class="pick"><img src="shots/f-rating.png" alt="">Editor's pick</span><span class="tag">Vulkan</span></div><div class="getA inst"></div></div>
    </div>
-   <div class="pills" id="apptabs"><span class="on" data-t="about">About</span><span data-t="new">What's new</span><span data-t="ratings">Ratings</span><span data-t="versions">Versions</span><span data-t="info">Information</span></div>
+   <div class="pills" id="apptabs"><span class="on" data-t="about">About</span><span data-t="new">What's new</span><span data-t="reviews">Reviews</span><span data-t="versions">Versions</span><span data-t="info">Information</span></div>
    <div class="tpage on" data-t="about">
    <div class="viewer"><div class="big2"><img src="shots/godot.png" alt=""></div><div class="strip"><img class="on" src="shots/godot.png" alt=""><img src="shots/doubles.png" alt=""><img src="shots/memory.png" alt=""><img src="shots/patience.png" alt=""></div></div>
     <div class="card about2"><div><h3>About</h3>Godot makes 2D and 3D games. The R5 version draws with your graphics card, and the games you export run on R5 as programs of their own.</div>
@@ -263,10 +268,11 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
     <div><b>4.5</b><span>R5 · 12 Dec 2026</span><p>Faster 3D on R5; a game starts in a window of its own.</p></div>
     <div><b>4.4.1</b><span>R5 · 21 Nov 2026</span><p>Fixes for the editor's file dialogs.</p></div>
     <div><b>4.4</b><span>HaikuPorts · 2 Oct 2026</span><p>First version in the store.</p></div></div></div>
-   <div class="tpage" data-t="ratings"><div class="card list2">
-    <div class="rate"><b>4.7</b><div><div class="stars">★★★★★</div><span style="font-size:11px;color:var(--sub)">212 ratings, from Haiku's server</span></div></div>
-    <div class="rev"><b>Runs great</b> <span class="stars" style="font-size:10px">★★★★★</span><p>Exported my platformer in ten minutes.</p><span>pixelfox · 2 weeks ago</span></div>
-    <div class="rev"><b>Editor is quick</b> <span class="stars" style="font-size:10px">★★★★☆</span><p>Starts fast; I miss a few plugins.</p><span>mara · 1 month ago</span></div></div></div>
+   <div class="tpage" data-t="reviews"><div class="card revs">
+    <div class="revtop"><div class="score"><b>4.7</b><div class="stars">★★★★★</div><span>212 ratings, from Haiku's server</span></div><div class="bars"><div class="bar5"><span>5</span><i><b style="width:78%"></b></i><em>165</em></div><div class="bar5"><span>4</span><i><b style="width:14%"></b></i><em>30</em></div><div class="bar5"><span>3</span><i><b style="width:4%"></b></i><em>9</em></div><div class="bar5"><span>2</span><i><b style="width:2%"></b></i><em>4</em></div><div class="bar5"><span>1</span><i><b style="width:2%"></b></i><em>4</em></div></div><button class="btn">Write a review</button></div>
+    <div class="rev"><b>Runs great</b> <span class="stars" style="font-size:10px">★★★★★</span><p>Exported my platformer in ten minutes.</p><span>pixelfox · 2 weeks ago · version 4.5</span></div>
+    <div class="rev"><b>Editor is quick</b> <span class="stars" style="font-size:10px">★★★★☆</span><p>Starts fast; I miss a few plugins.</p><span>mara · 1 month ago · version 4.4.1</span></div>
+    <div class="rev"><b>Good on R5</b> <span class="stars" style="font-size:10px">★★★★★</span><p>The 3D demo runs smoothly with the graphics card.</p><span>tomas · 1 month ago · version 4.4.1</span></div></div></div>
    <div class="tpage" data-t="versions"><div class="card vers">
     <div><img src="shots/f-version.png" alt=""><p><b>4.6 beta</b><span>R5 · 18 Dec 2026 · 148 MB</span></p><span class="req no">Requires R5 2026.2 or newer · you have 2026.1</span><button class="btn" disabled>Install</button></div>
     <div><img src="shots/f-version.png" alt=""><p><b>4.5</b><span>R5 · 12 Dec 2026 · 142 MB</span></p><span class="req ok">Requires R5 2026.1 or newer</span><em class="rec">The store's pick</em><button class="ib">Install</button></div>
