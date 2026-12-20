@@ -365,3 +365,106 @@ def round2():
 		for i, (label, f) in enumerate(row):
 			draw.text((10 + i * cw + 6, y), label, fill=text)
 		sheet.convert("RGB").save(OUT / name)
+
+
+# --- Round 3 (owner, 20 Dec 2026): as StyledEdit does it -----------------
+# Measured on StyledEdit's HVIF: its text lines run at +45 degrees (along
+# the right floor axis), its pencil lies at 45 degrees and has a black
+# outline of its own (a black shape under it), and its sheet is nearly
+# square, 55 x 44 px. Round 2 ran the lines along the left axis, the pen
+# had no outline (it lay inside the sheet's silhouette) and the sheet was
+# 36 x 28 units.
+
+def black_under(sc, points, by=1.5):
+	"""A black copy of a convex part, `by` units larger, drawn under it."""
+	ring = hull(points)
+	cx = sum(p[0] for p in ring) / len(ring)
+	cy = sum(p[1] for p in ring) / len(ring)
+	grown = []
+	for x, y in ring:
+		d = math.hypot(x - cx, y - cy) or 1
+		grown.append((x + (x - cx) / d * by, y + (y - cy) / d * by))
+	sc.s.poly(grown, (0, 0, 0, 255))
+
+
+def lines_along_v(sc, S, h, first=8, step=5, margin=5):
+	"""Text lines along the right edge, as StyledEdit's."""
+	for i, u in enumerate(range(first, int(S) - 4, step)):
+		v_end = S - margin - (6 if i % 2 else 0)
+		sc.face([(u, margin, h), (u, v_end, h), (u + 1.6, v_end, h), (u + 1.6, margin, h)], LINE)
+
+
+def raised_pen_outlined(sc, tip, angle, length, width=6.0):
+	ax, ay = math.cos(math.radians(angle)), -math.sin(math.radians(angle))
+	nx, ny = -ay, ax
+	w = width / 2
+	end = (tip[0] + ax * length, tip[1] + ay * length)
+	black_under(sc, [tip, (end[0] + nx * w, end[1] + ny * w), (end[0] - nx * w, end[1] - ny * w),
+		(tip[0] + ax * 8 + nx * w, tip[1] + ay * 8 + ny * w),
+		(tip[0] + ax * 8 - nx * w, tip[1] + ay * 8 - ny * w)])
+	raised_pen(sc, tip, angle, length, width)
+
+
+def flat_pen_outlined(sc, u, h, v0, v1, w=5):
+	corners = [sc.p(uu, vv, hh) for uu in (u, u + w) for vv in (v0 - 9, v1 + 2) for hh in (h, h + w)]
+	black_under(sc, corners)
+	sc.box(u, u + w, v0, v1, h, h + w, two(BLUE), two(BLUE_SIDE), two(BLUE_SIDE))
+	sc.box(u, u + w, v1, v1 + 2, h, h + w, two(GOLD), two(GOLD), two(GOLD))
+	sc.face([(u, v0, h), (u + w, v0, h), (u + w / 2, v0 - 9, h + w / 2)], two(GOLD))
+	sc.face([(u, v0, h + w), (u + w, v0, h + w), (u + w / 2, v0 - 9, h + w / 2)],
+		[(0.0, (255, 246, 210)), (1.0, (230, 180, 70))])
+
+
+def c1_square(size):
+	sc = Scene(size, (33, 62))
+	S = 33
+	sc.box_shadow(0, S, 0, S, 2)
+	sc.box(0, S, 0, S, 0, 2, PAPER, PAPER_SIDE, PAPER_DARK)
+	lines_along_v(sc, S, 2)
+	sc.shadow([(24, v, 8) for v in (-6, 36)])
+	flat_pen_outlined(sc, 24, 2, 6, 36)
+	return sc.done()
+
+
+def c2_square(size):
+	sc = Scene(size, (32, 62))
+	S, H = 31, 6
+	sc.box_shadow(0, S, 0, S, H)
+	sc.box(0, S, 0, S, 0, H, PAPER, PAPER_SIDE, PAPER_DARK)
+	for k in range(1, H):
+		sc.face([(0, 0, k), (S, 0, k), (S, 0, k + 0.35), (0, 0, k + 0.35)], PAPER_DARK)
+		sc.face([(0, 0, k), (0, S, k), (0, S, k + 0.35), (0, 0, k + 0.35)], (140, 146, 158, 255))
+	lines_along_v(sc, S, H)
+	raised_pen_outlined(sc, sc.p(13, 11, H), 45, 40)
+	return sc.done()
+
+
+def c3_square(size):
+	sc = Scene(size, (32, 62))
+	S = 32
+	sc.box_shadow(0, S, 0, S, 2)
+	sc.box(0, S, 0, S, 0, 2, PAPER, PAPER_SIDE, PAPER_DARK)
+	lines_along_v(sc, S, 2)
+	raised_pen_outlined(sc, sc.p(13, 11, 2), 45, 42)
+	return sc.done()
+
+
+ROUND3 = [("C1 square", c1_square), ("C2 square", c2_square), ("C3 square", c3_square)]
+
+
+def round3():
+	refs = {l: mi.parse(mi.load(p, i)) for l, p, i in mi.HAIKU_SAMPLE if l == "StyledEdit"}
+	row = [("StyledEdit", lambda z: mi.render(refs["StyledEdit"], z))] + ROUND3
+	cw = 140
+	for name, background, text in (("writan-round3.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("writan-round3-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 48 + 30), background)
+		draw = ImageDraw.Draw(sheet)
+		y = 10
+		for size in (128, 64, 32, 16):
+			for i, (label, f) in enumerate(row):
+				sheet.alpha_composite(f(size), (10 + i * cw + (cw - size) // 2, y))
+			y += size + 12
+		for i, (label, f) in enumerate(row):
+			draw.text((10 + i * cw + 6, y), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)
