@@ -14,8 +14,8 @@
 #   pdfium build-only; unpacked to the PDFium staging tree when that is missing
 #   base   input of a packing script (build-vkcube.sh; pack-radv.py and
 #          pack-lavapipe.py until Mesa 26); fetched only when that script runs
-#   app    installed by the person, not in the image (Godot's R5 export
-#          templates, distro/godot/pack-godot.sh)
+#   app    installed by the person, not in the image (the Godot editor and
+#          its R5 export templates, distro/godot/pack-godot.sh)
 #
 # file	sha256	role
 libglvnd-1.7.0-1-x86_64.hpkg	c875fca92691ccf860a8eff57db71526b724c17a0be7882aa8d4d641119182d0	image
