@@ -11,8 +11,8 @@
 #   GODOT_PACKAGE=yes GODOT_TARGET=template_release scripts/build-godot.sh
 #   distro/godot/pack-godot.sh
 #
-# GODOT_PACKAGE=yes builds release builds as Godot makes its own
-# (production=yes: no debug symbols, full link-time optimization), and the
+# GODOT_PACKAGE=yes builds release builds (production=yes: no debug
+# symbols; no link-time optimization, like everything R5 builds), and the
 # templates with Godot's default disable_path_overrides=yes: a game made
 # with them runs only its own pack, not --path, --main-pack or --script.
 #

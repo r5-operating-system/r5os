@@ -4,6 +4,6 @@
 # Branch r5-4.8-e4: Godot 4.8-stable
 # (6b1d9928daae3867beddb1110a99468b4b09cf34) plus platform/r5
 # (docs/design/GODOT.md): r5-4.8-memory (E3 #5535, #5545), project.godot
-# opened from Tracker, and full LTO for production builds (step E4).
+# opened from Tracker, and production builds without LTO (step E4).
 GODOT_R5_URL=https://github.com/r5-operating-system/godot-r5.git
-GODOT_R5_COMMIT=7c02cd6c0b33c5cc8d439abca0b8d6096d2b82b2
+GODOT_R5_COMMIT=c7f1c2b9c11f2be884440222fff04878c0d96e6b
