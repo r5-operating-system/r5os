@@ -444,3 +444,5 @@ The owner asked for the same session for Aomi, the web browser. Its icon (owner,
 
 ![Aomi round 3](icon-perspective/aomi-round3.png)
 ![Aomi round 3 on a dark background](icon-perspective/aomi-round3-dark.png)
+
+**Chosen (owner, 20 Dec 2026): L.** WebPositive's icon with the globe all lagoon water (no land), the board in the ring blue and a spray of lagoon water in place of the fire. It is a changed copy of a Haiku icon, so it keeps Haiku's copyright and is MIT; it no longer uses the pebble shape, so the pebble rule does not apply to it. This ends the Aomi design.
