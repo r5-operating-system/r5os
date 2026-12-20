@@ -418,3 +418,8 @@ The owner asked for the same design session for Writan, with its earlier decisio
 
 ![Round 5, next to round 4 and StyledEdit](icon-perspective/writan-round5.png)
 ![Round 5 on a dark background](icon-perspective/writan-round5-dark.png)
+
+**Round 6: a shorter pen.** The owner asked for the pen to stick out less past the pad. Four lengths, the same nib and the same 45 degrees: 100 % (round 5), 85 %, 75 % and 65 %. Next: the owner picks one.
+
+![Round 6](icon-perspective/writan-round6.png)
+![Round 6 on a dark background](icon-perspective/writan-round6-dark.png)
