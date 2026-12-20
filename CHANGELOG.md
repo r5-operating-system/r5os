@@ -9,6 +9,33 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Login: an R5 icon, a sign-in card with the padlock (#5699)
+
+- **Problem:** Login carried Haiku's own Login icon (the dog with a card) unchanged.
+- **What changed:** the owner chose C1 in pull request #5714 (`docs/design/ICON-PERSPECTIVE.md`, section 14): an R5 sign-in card lying on Haiku's floor axes, with the black line and its shadow, and Haiku's closed padlock in front, the picture R5 already uses as `R5_ICON_LOCKED`. New `scripts/generate-login-icon.py` writes it into `distro/login/Login.rdef` (1218 bytes) in an MIT snippet with both copyrights. `scripts/floor_icon.py` can now place a whole HVIF over the parts with a matrix (`icon(parts, on_top)`), keeping its styles, paths, LOD and transformers; the Patience and Doubles icons are byte for byte the same.
+- **Limits:** checked with the Python renderer of the design PR, not yet with Haiku's renderer. Not compiled here.
+- **Tested:** `generate-login-icon.py --check`; the HVIF rendered next to the C1 sketch at 16 to 128 px (64 px bounds 1..63 by 8..62, sketch 2..63 by 9..61); `generate-patience-cards.py --check` and `generate-doubles-icon.py --check` unchanged; `check-pr-policy.py`. Build and QEMU: not yet (the lead builds).
+
+## 2026-12-20 - Patience and Doubles: new icons in the Haiku style (#5699)
+
+- **Problem:** Patience's icon was two flat cards without the Haiku line or floor; Doubles' icon was four Sudoku cubes without a shadow (`docs/design/ICON-PERSPECTIVE.md`, conflict C5).
+- **What changed:** the owner chose new icons in the rounds of pull request #5714 (sections 12 and 13). Patience: a deck of R5 blue backs lying on the floor with the ace of hearts on it, the ace with its own line and its shadow on the deck. Doubles: a 4 tile lying on a 2 tile in the game's colours, the top tile's shadow on the lower one. Both are plain HVIF (straight paths, flat and linear styles) from a new shared helper, `scripts/floor_icon.py`: the floor axes, the black line, the shadow, clipping and a small reader for TrueType outlines (the 4 is Manrope Bold's glyph). `generate-patience-cards.py --icon` writes the Patience icon without the card SVG; `generate-doubles-icon.py` no longer reads Sudoku's icon. Patience 1022 bytes, Doubles 418 bytes.
+- **Limits:** the 2 of the lower tile lies wholly under the top tile and is not drawn. Writan's generator keeps its own copy of the floor code. Checked with the Python renderer of the design PR, not yet with Haiku's renderer. Not compiled here.
+- **Tested:** `generate-patience-cards.py --check` (icon; the card faces' form only, the SVG was not fetched) and `generate-doubles-icon.py --check`; the HVIFs rendered next to the chosen sketches at 16 to 128 px, outline share 100 %; `check-pr-policy.py`. Build and QEMU: not yet (the lead builds).
+
+## 2026-12-20 - Aomi: WebPositive's surfer as Aomi's icon (#5699)
+
+- **Problem:** Aomi's icon (26 Nov 2026) was the R5 pebble shape with a ring: flat, without the Haiku outline or floor (`docs/design/ICON-PERSPECTIVE.md`, conflict C5).
+- **What changed:** the owner chose the new icon in four rounds of sketches (pull requests #5710 and #5712, `docs/design/ICON-PERSPECTIVE.md`, section 11): Haiku's WebPositive icon with the globe all lagoon water, the board in Aomi's ring blue, a spray of lagoon water in place of the fire and the surfer all white. `scripts/generate-aomi-icon.py` now reads WebPositive's HVIF from the Haiku tree, changes only colour bytes and leaves out the land shape, and writes `distro/apps/aomi/Aomi.rdef` and `distro/artwork/aomi-icon.hvif` (6993 bytes); `--check` compares. The icon is Haiku's, so it is MIT with Haiku's copyright; it no longer uses the pebble shape. `docs/design/AOMI-UI.md`, `docs/ICONS.md` and `docs/LICENSING.md` say so; `aomi_sketches.py` got its own copy of the SVG parser the old script had.
+- **Limits:** WebPositive keeps its own icon; the two now differ in colour, not in shape. The old `aomi-icon.svg` stays as a record. Checked with the Python renderer of the design PR, not yet with Haiku's renderer. Not compiled here.
+- **Tested:** `generate-aomi-icon.py --check`; the HVIF renders pixel for pixel the same as the chosen sketch at 16, 32, 64 and 128 px; `check-pr-policy.py`. Build and QEMU: not yet (the lead builds).
+## 2026-12-20 - Writan: a new icon in the Haiku style (#5699)
+
+- **Problem:** Writan's icon (4 Dec 2026) was a tile seen nearly face on, its shadow to the lower left, without the black outline: it did not follow R5's icon rule (`docs/design/ICON-PERSPECTIVE.md`, conflict C1).
+- **What changed:** the owner chose the new icon in six rounds of sketches (pull request #5710, `docs/design/ICON-PERSPECTIVE.md`, section 10): a thick writing pad on Haiku's floor axes with a blue fountain pen raised from it at 45 degrees like StyledEdit's pencil, the Haiku outline round the pad and the pen, and a shadow on the floor to the right. New `scripts/generate-writan-icon.py` writes it as plain HVIF into `distro/apps/writan/Writan.rdef` and `distro/artwork/writan-icon.hvif` (692 bytes); `scripts/generate-writan-icons.py` now writes only the document icons, which are unchanged. The icon has no pebble colours, so it is MIT; `docs/LICENSING.md`, `docs/ICONS.md`, `docs/WRITAN.md` and `docs/design/WRITAN.md` say so.
+- **Limits:** the old tile (`writan-icon.svg`, `scripts/build_writan_svg.py`) stays, as the base of Sendan's icon. The HVIF was checked with the Python renderer of the design PR against the sketch, not yet with Haiku's renderer. Not compiled here.
+- **Tested:** `generate-writan-icon.py --check`; `generate-writan-icons.py` gives the same document icons byte for byte; `check-pr-policy.py`. Build and QEMU: not yet (the lead builds).
+
 ## 2026-12-19 - Settings: a blue gear as the Settings icon (#5699)
 
 - **Problem:** the Settings icon was the R5 pebble with the preferences wrench. The owner wanted Settings to have an icon of its own and keep the pebble for R5 itself.

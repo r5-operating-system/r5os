@@ -452,7 +452,10 @@ The owner asked for the same session for Aomi, the web browser. Its icon (owner,
 ![Aomi round 4](icon-perspective/aomi-round4.png)
 ![Aomi round 4 on a dark background](icon-perspective/aomi-round4-dark.png)
 
-**Chosen (owner, 20 Dec 2026): L3.** WebPositive's icon with the globe all lagoon water, the board in the ring blue, a spray of lagoon water in place of the fire, and the surfer all white with dark hair. This ends the Aomi design.
+**Chosen (owner, 20 Dec 2026): L3.** WebPositive's icon with the globe all lagoon water, the board in the ring blue, a spray of lagoon water in place of the fire, and the surfer all white with dark hair. The owner then saw a yellow speck at the surfer's foot: WebPositive's icon has six one-pixel shapes (38 to 43) that fill in where the foot meets the board and at the hand, in the board's yellow and the skin's shadow. The owner asked for the outline there: they are now black, so the outline runs on round the foot. This ends the Aomi design.
+
+![Aomi L3 next to WebPositive](icon-perspective/aomi-l3.png)
+![Aomi L3 on a dark background](icon-perspective/aomi-l3-dark.png)
 
 ## 12. Patience icon (from 20 Dec 2026)
 

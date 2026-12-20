@@ -609,7 +609,7 @@ Writan, the R5 word processor, and its translators (`docs/WRITAN.md`). Writan, `
 | Settings page icons in `distro/apps/writan/Writan.rdef` (`File_Text`, `Document_Save`, unmodified HVIF; `Document_Save` from `darealshinji/haiku-icons`) | Copyright 2007-2026 Haiku, Inc. | MIT |
 | Document icons for text, RTF, ODT and DOCX files (`distro/mime_db`, `distro/artwork/writan-document-*.hvif`): Haiku's PDF document icon without its flag, with an R5 label | Copyright Haiku, Inc.; label 2026 R5OS Contributors | MIT |
 
-Each project's license text ships next to its files (`COPYING`, `LICENSE.md`, `LICENSE`, `OFL-NotoSansArabic.txt`, `OFL-NotoSansHebrew.txt`), and each folder has a `README.R5.md` with version, archive and SHA-256. The fonts are installed in `/system/data/fonts/ttfonts` with their OFL texts. Writan's own program icon (`distro/artwork/writan-icon.svg`) is R5 artwork, GPL-3.0-or-later. Writan's About window names HarfBuzz, ICU, pugixml and miniz. No source offer is required.
+Each project's license text ships next to its files (`COPYING`, `LICENSE.md`, `LICENSE`, `OFL-NotoSansArabic.txt`, `OFL-NotoSansHebrew.txt`), and each folder has a `README.R5.md` with version, archive and SHA-256. The fonts are installed in `/system/data/fonts/ttfonts` with their OFL texts. Writan's own program icon (`distro/artwork/writan-icon.hvif`, since 20 Dec 2026) is R5 work, MIT; the earlier tile (`distro/artwork/writan-icon.svg`) is R5 artwork, GPL-3.0-or-later. Writan's About window names HarfBuzz, ICU, pugixml and miniz. No source offer is required.
 
 ### Spelling Kit dictionaries and hyphenation patterns
 
