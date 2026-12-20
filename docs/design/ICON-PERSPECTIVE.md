@@ -545,3 +545,12 @@ The owner asked for the wave pebble in perspective, for fun. The pebble has one 
 **WavePebble 3D, yes; About R5, no (owner, 20 Dec 2026).** The owner asked for W3 as WavePebble 3D's program icon (#5718). A mockup of the About R5 page with W3 (A: everywhere, B: the title and the list row) was shown; the owner keeps the flat pebble there "for now": the pebble is R5's mark, and W3 belongs to the 3D demo. It can still be done later; that needs AGENTS.md and the `pebble-one-source` check changed, as About R5 must hold the flat pebble exactly.
 
 ![About R5 with W3, mockup](icon-perspective/pebble-about-mockup.png)
+
+## 17. A flat screen, and Personalization (from 20 Dec 2026)
+
+The owner finds Personalization's icon in Settings (Haiku's Appearance glasses, through `kCategories` in `distro/settings/SettingsWindow.cpp`) childish, and Haiku's Screen icon, a CRT monitor, too old. Two icons (`icon-perspective/screen_sketches.py`): a flat screen on a stand, and Personalization as that screen with something in it. F1 the flat screen with a blue picture; F2 Icon-O-Matic's sheet in it; F3 a window with a yellow tab in it; F4 that window with colour swatches.
+
+![Screen round 1](icon-perspective/screen-round1.png)
+![Screen round 1 on a dark background](icon-perspective/screen-round1-dark.png)
+
+**Chosen (owner, 20 Dec 2026): F1 for the flat screen, F4 for Personalization.** Where they replace the old icons is decided with the real icons.
