@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Policy checks: an older branch no longer fails on main's commits
+
+- **Problem:** the required `policy checks` job failed on #5535, #5545 and #5731 with `subject-length` on five commits of other people that are on main. The job fetched 50 commits and deepened only until a merge base existed. A branch that merged main earlier then has a merge base, but main's older commits are cut off, so they look like commits of the pull request (#5535: 275 at depth 50, 20 after one deepen). Locally, with the full history, the same check passed.
+- **What changed:** `.github/workflows/policy-checks.yml` deepens until the number of pull request commits no longer changes and none of them sits at the shallow cut, then falls back to `--unshallow` as before. History is still fetched without file contents.
+- **Limits:** a branch far behind main costs one or two extra deepen fetches.
+- **Tested:** the fetch step run against GitHub for #5535 (base `579b0e9952`, head `879f73ded7`): it stopped with 20 pull request commits. The job itself runs on this pull request.
+
 ## 2026-12-20 - Deskbar: the menu's search finds Settings (#5709)
 
 - **Problem:** typing "Settings" in the new Deskbar menu showed "No results". The search lists the apps in the menu folders Applications, Demos and Games, the links at the top of the menu folders, and the Settings pages; the Settings program is an item of its own in the Deskbar menu, not a link in those folders, and no page is called Settings.
