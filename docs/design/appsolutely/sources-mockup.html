@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
 <!-- Appsolutely, direction A in the R5 look (owner, 20 Dec 2026: "it must look like a Haiku/R5 app, not a clone of Windows or Mac"; "see libr5ui and libr5icons").
      Every piece is drawn as the libr5ui class it would be: BChromeMenuBar, BCard, BAccentButton, BSegmentedControl, BChoiceCard (SetPicture), BPageHeader,
-     BCardStrip, BTextField, BToolButton, BSourceListView, Haiku BTabView and BCheckBox. Screenshots are real R5 screenshots from QEMU (shots/), except Writan
+     BCardStrip, BTextField, BToolButton, BSourceListView, BSegmentedControl over BCardLayout (app page tabs, as the Tracker page) and Haiku BCheckBox. Screenshots are real R5 screenshots from QEMU (shots/), except Writan
      (its design picture). Ratings and numbers are example data. docs/design/APPSOLUTELY.md, "Store look". -->
 <html lang="en">
 <head>
@@ -140,6 +140,18 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .cat .s{color:var(--sub);font-size:11.5px;margin:1px 0 6px}
 .cat .tg{display:flex;flex-wrap:wrap;gap:4px}
 .modern .cat{border-radius:8px}
+
+/* app page tabs at the top: BSegmentedControl over a BCardLayout, as on the Tracker page in Settings */
+.pills{display:flex;width:max-content;margin:12px auto 2px;padding:2px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.pills span{padding:4px 26px;border-radius:5px;color:var(--sub);cursor:pointer}
+.pills span.on{background:var(--card);color:var(--ink);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.dark .pills span.on{background:#4a5263}
+.tpage{display:none}.tpage.on{display:block}
+.about2{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;padding:14px 16px;margin-top:10px}.about2 h3,.list2 h3{margin:0 0 6px;font-size:13px;font-weight:800}
+.list2{padding:6px 16px;margin-top:10px}.list2>div{padding:10px 0;border-bottom:1px solid var(--line)}.list2>div:last-child{border:0}
+.list2 b{font-weight:800}.list2 span{color:var(--sub);font-size:11.5px;margin-left:8px}.list2 p{margin:3px 0 0}
+.info2{display:grid;grid-template-columns:140px 1fr;gap:8px 16px;padding:14px 16px;margin-top:10px}.info2 span{color:var(--sub)}
+.modern .pills{border-radius:8px}.modern .pills span{border-radius:6px}
 .note{max-width:1180px;font-size:11.5px;color:#2b3650;margin:10px 0 0;font-family:system-ui}
 .dark .note{color:#b8c3d8}
 </style>
@@ -198,17 +210,25 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 
   <section class="view" data-view="app">
    <div class="card ph"><div><span class="kick">DEVELOP · GAME ENGINE</span><h1>Godot</h1><div class="d">Make 2D and 3D games and export them to R5, Windows, Linux and the web.</div><div style="margin-top:6px"><span class="made">Made for R5</span> <span class="tag">Vulkan</span></div></div><span class="big noicon">Godot<br>icon</span></div>
+   <div class="pills" id="apptabs"><span class="on" data-t="about">About</span><span data-t="new">What's new</span><span data-t="ratings">Ratings</span><span data-t="info">Information</span></div>
+   <div class="tpage on" data-t="about">
    <div class="actrow"><span id="getbox"><button class="acc" id="getb">Get</button></span><span style="color:var(--sub)">Install from</span><div class="seg2"><span class="on">R5 · 4.5</span><span>HaikuPorts · 4.4</span></div></div>
    <div class="viewer"><div class="big2"><img src="shots/godot.png" alt=""></div><div class="strip"><img class="on" src="shots/godot.png" alt=""><img src="shots/doubles.png" alt=""><img src="shots/memory.png" alt=""><img src="shots/patience.png" alt=""></div></div>
-   <div class="tabs"><span class="on">About</span><span>What's new</span><span>Ratings</span><span>Information</span></div>
-   <div class="tabbody">
-    <div><h3>About</h3>Godot makes 2D and 3D games. The R5 version draws with your graphics card, and the games you export run on R5 as programs of their own.
-     <h3 style="margin-top:12px">What's new in 4.5</h3>Faster 3D on R5; a game starts in a window of its own.</div>
-    <div><h3>Ratings</h3><div class="rate"><b>4.7</b><div><div class="stars">★★★★★</div><span style="font-size:11px;color:var(--sub)">212 ratings, from Haiku's server</span></div></div>
-     <div class="rev"><b>Runs great</b> <span class="stars" style="font-size:10px">★★★★★</span><p>Exported my platformer in ten minutes.</p><span>pixelfox · 2 weeks ago</span></div></div>
+    <div class="card about2"><div><h3>About</h3>Godot makes 2D and 3D games. The R5 version draws with your graphics card, and the games you export run on R5 as programs of their own.</div>
+     <div><h3>Ratings</h3><div class="rate"><b>4.7</b><div><div class="stars">★★★★★</div><span style="font-size:11px;color:var(--sub)">212 ratings, from Haiku's server</span></div></div></div></div>
+    <h2>More like this <a href="#">See all</a></h2>
+    <div class="rail" id="likerail"></div>
    </div>
-   <h2>More like this <a href="#">See all</a></h2>
-   <div class="rail" id="likerail"></div>
+   <div class="tpage" data-t="new"><div class="card list2">
+    <div><b>4.5</b><span>R5 · 12 Dec 2026</span><p>Faster 3D on R5; a game starts in a window of its own.</p></div>
+    <div><b>4.4.1</b><span>R5 · 21 Nov 2026</span><p>Fixes for the editor's file dialogs.</p></div>
+    <div><b>4.4</b><span>HaikuPorts · 2 Oct 2026</span><p>First version in the store.</p></div></div></div>
+   <div class="tpage" data-t="ratings"><div class="card list2">
+    <div class="rate"><b>4.7</b><div><div class="stars">★★★★★</div><span style="font-size:11px;color:var(--sub)">212 ratings, from Haiku's server</span></div></div>
+    <div class="rev"><b>Runs great</b> <span class="stars" style="font-size:10px">★★★★★</span><p>Exported my platformer in ten minutes.</p><span>pixelfox · 2 weeks ago</span></div>
+    <div class="rev"><b>Editor is quick</b> <span class="stars" style="font-size:10px">★★★★☆</span><p>Starts fast; I miss a few plugins.</p><span>mara · 1 month ago</span></div></div></div>
+   <div class="tpage" data-t="info"><div class="card info2">
+    <span>Version</span><b>4.5</b><span>Source</span><b>R5 (also on HaikuPorts)</b><span>Size</span><b>142 MB</b><span>Developer</span><b>Godot Engine contributors</b><span>License</span><b>MIT</b><span>Website</span><b>godotengine.org</b></div></div>
   </section>
  </main>
  <div class="chrome">
@@ -221,7 +241,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
   <span class="tb"><img src="shots/hb-updates.png" alt="">Updates<span class="cnt">3</span></span>
  </div>
 </div>
-<p class="note">Direction A in the R5 look (owner, 20 Dec 2026). Each piece is a libr5ui class: BChromeMenuBar and BChromeView (menu bar and bottom bar on glass), BCard (banner), BAccentButton (Get), BSegmentedControl (categories, source), BChoiceCard with a picture (app cards), BTextField (search), BToolButton, BSourceListView (filters), BPageHeader (app page, icon at the right as in Settings), BCardStrip (screenshots), Haiku's BTabView. Category icons are Haiku's own program icons (SoundRecorder, DeskCalc, Debugger, CharacterMap, FontDemo, Sudoku, Icon-O-Matic, WebPositive, StyledEdit, Mandelbrot, DriveSetup, MediaPlayer); the twelve categories and their names come from Haiku's server. Icons come from libr5icons; the four in the bottom bar are Haiku's own (Magnify's loupe, a closed box for Installed (drawn for R5 in Haiku's style), the folder of Haiku's directory type, SoftwareUpdater). R5 Modern rounds the window (18) and the cards (8), as that theme does in Settings. Screenshots: real R5 screenshots from QEMU, Writan from its design. Ratings and numbers are example data. There is no Godot icon in the tree yet, so its place is left empty.</p>
+<p class="note">Direction A in the R5 look (owner, 20 Dec 2026). Each piece is a libr5ui class: BChromeMenuBar and BChromeView (menu bar and bottom bar on glass), BCard (banner), BAccentButton (Get), BSegmentedControl (categories, source), BChoiceCard with a picture (app cards), BTextField (search), BToolButton, BSourceListView (filters), BPageHeader (app page, icon at the right as in Settings), BCardStrip (screenshots), BSegmentedControl over a BCardLayout for the app page's tabs, as on the Tracker page in Settings. Category icons are Haiku's own program icons (SoundRecorder, DeskCalc, Debugger, CharacterMap, FontDemo, Sudoku, Icon-O-Matic, WebPositive, StyledEdit, Mandelbrot, DriveSetup, MediaPlayer); the twelve categories and their names come from Haiku's server. Icons come from libr5icons; the four in the bottom bar are Haiku's own (Magnify's loupe, a closed box for Installed (drawn for R5 in Haiku's style), the folder of Haiku's directory type, SoftwareUpdater). R5 Modern rounds the window (18) and the cards (8), as that theme does in Settings. Screenshots: real R5 screenshots from QEMU, Writan from its design. Ratings and numbers are example data. There is no Godot icon in the tree yet, so its place is left empty.</p>
 <script>
 const card=(n,s,ic,shot,r5)=>`<div class="app"><div class="pic"><img src="${shot}" alt=""></div><div class="b"><img class="ic" src="${ic}" alt=""><div><div class="n">${n}</div><div class="s">${s}</div>${r5?'<span class="made">Made for R5</span>':''}</div></div></div>`;
 const A='../../../distro/artwork/';
@@ -249,6 +269,8 @@ const CATS=[['games','Games','Play alone or with friends',88,['Memory','Patience
  ['systemandutilities','System and Utilities','Keep your computer tidy',96,['HTop','Partition tools']],
  ['fonts','Fonts','New letters for your documents',42,['Noto','Fira']]];
 document.addEventListener('click',e=>{const c=e.target.closest('.cat');if(!c)return;document.querySelectorAll('.cat').forEach(x=>x.classList.toggle('sel',x===c));});
+document.addEventListener('click',e=>{const t=e.target.closest('#apptabs span');if(!t)return;document.querySelectorAll('#apptabs span').forEach(x=>x.classList.toggle('on',x===t));document.querySelectorAll('.tpage').forEach(x=>x.classList.toggle('on',x.dataset.t===t.dataset.t));});
+{const q=new URLSearchParams(location.search).get('tab');if(q){const t=document.querySelector(`#apptabs span[data-t="${q}"]`);t&&t.click();}}
 const R5APPS=['Memory','Patience','Doubles','Writan','Sendan','Aomi','Godot'];
 catgrid.innerHTML=CATS.map((c,i)=>`<div class="cat${i===0?' sel':''}"><img src="shots/cat-${c[0]}.png" alt=""><div style="flex:1"><div class="n">${c[1]}<span>${c[3]}</span></div><div class="s">${c[2]}</div><div class="tg">${c[4].map(a=>R5APPS.includes(a)?`<span class="made">${a}</span>`:`<span class="tag">${a}</span>`).join('')}</div></div></div>`).join('');
 const slides=[['APP OF THE WEEK','Godot','Make 2D and 3D games. On R5 they draw with your graphics card.',1,'shots/godot.png'],
