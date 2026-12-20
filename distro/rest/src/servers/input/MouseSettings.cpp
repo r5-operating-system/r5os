@@ -28,6 +28,7 @@
 // SPDX-License-Identifier: MIT
 
 #include <DataIO.h>
+#include <InputServerTypes.h>
 #include <R5Admin.h>
 
 #include <errno.h>
@@ -146,10 +147,31 @@ MouseSettings::Defaults()
 	SetMouseMode(B_NORMAL_MOUSE);
 	SetFocusFollowsMouseMode(B_NORMAL_FOCUS_FOLLOWS_MOUSE);
 	SetAcceptFirstClick(kDefaultAcceptFirstClick);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	SetWheelSpeed(kR5DefaultWheelSpeed);
+	SetWheelReverse(kR5DefaultWheelReverse);
+// SPDX-SnippetEnd
 
 	for (int i = 0; i < B_MAX_MOUSE_BUTTONS; i++)
 		fSettings.map.button[i] = B_MOUSE_BUTTON(i + 1);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+MouseSettings::SetWheelSpeed(int32 speed)
+{
+	if (speed < kR5WheelSpeedMin)
+		speed = kR5WheelSpeedMin;
+	if (speed > kR5WheelSpeedMax)
+		speed = kR5WheelSpeedMax;
+	fWheelSpeed = speed;
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -345,6 +367,18 @@ MultipleMouseSettings::RetrieveSettings()
 			}
 // SPDX-SnippetEnd
 			MouseSettings* mouseSettings = new MouseSettings(settings);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The wheel (#5670), at the same index as the mouse; an older
+			// file has none and keeps the defaults.
+			int32 wheelSpeed;
+			if (message.FindInt32("r5:wheelSpeed", i, &wheelSpeed) == B_OK)
+				mouseSettings->SetWheelSpeed(wheelSpeed);
+			bool wheelReverse;
+			if (message.FindBool("r5:wheelReverse", i, &wheelReverse) == B_OK)
+				mouseSettings->SetWheelReverse(wheelReverse);
+// SPDX-SnippetEnd
 			fMouseSettingsObject.insert(std::pair<BString, MouseSettings*>
 				(deviceName, mouseSettings));
 			i++;
@@ -362,6 +396,12 @@ MultipleMouseSettings::Archive(BMessage* into, bool deep) const
 		into->AddString("mouseDevice", itr->first);
 		into->AddData("mouseSettings", B_ANY_TYPE, itr->second->GetSettings(),
 			sizeof(*(itr->second->GetSettings())));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		into->AddInt32("r5:wheelSpeed", itr->second->WheelSpeed());
+		into->AddBool("r5:wheelReverse", itr->second->WheelReverse());
+// SPDX-SnippetEnd
 	}
 
 	return B_OK;

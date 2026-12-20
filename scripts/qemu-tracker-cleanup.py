@@ -136,6 +136,20 @@ class Qmp:
         time.sleep(0.3)
         self.move(x2 + 3, y2 + 3)
 
+    def wheel(self, x, y, notches):
+        # QEMU's usb-tablet has a wheel: a press of "wheel-down" (or
+        # "wheel-up") is one notch, which Haiku's tablet driver reports as
+        # B_MOUSE_WHEEL_CHANGED
+        self.move(x, y)
+        time.sleep(0.4)
+        button = "wheel-down" if notches > 0 else "wheel-up"
+        for _ in range(abs(notches)):
+            for down in (True, False):
+                self.call("input-send-event", events=[
+                    {"type": "btn", "data": {"button": button,
+                                             "down": down}}])
+            time.sleep(0.15)
+
     def double_click(self, x, y):
         # "dclick X Y": two clicks well inside the click speed (0.5 s);
         # two "click" lines are too far apart for a double-click
@@ -319,6 +333,10 @@ def main():
                                "right" if words[3:4] == ["right"] else "left")
                 elif kind == "drag" and len(words) >= 5:
                     qmp.drag(*[float(w) for w in words[1:5]])
+                elif kind == "wheel" and len(words) >= 4:
+                    # "wheel X Y N": N notches at (X, Y), positive is down
+                    qmp.wheel(float(words[1]), float(words[2]),
+                              int(words[3]))
                 elif kind == "key" and len(words) >= 2:
                     qmp.key(words[1])
                 elif kind == "keys" and len(words) >= 2:

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Mockup - Keyboard shortcuts page</title>
+<style>
+body{margin:0;background:#7f9fd8;font:12px "Noto Sans",Arial,sans-serif;color:#222;padding:24px}
+.win{width:1030px;height:610px;position:relative;margin-top:22px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.tab{position:absolute;top:-22px;left:0;background:#ffd84a;border:1px solid #b89a20;border-bottom:none;padding:3px 14px 3px 28px;font-weight:bold;height:16px}
+.frame{position:absolute;inset:0;background:#e9e9e9;border:1px solid #9a9a9a;display:flex}
+.side{width:200px;border-right:1px solid #c8c8c8;background:#f3f3f3;display:flex;flex-direction:column}
+.list{flex:1;padding:6px 0}.li{padding:4px 10px}.li.cat{font-weight:bold;margin-top:4px}.li.sub{padding-left:26px}.li.sel{background:#3d7dd8;color:#fff}
+.sep{border-top:1px solid #ccc;margin:6px 8px}.search{margin:8px;border:1px solid #aaa;background:#fff;padding:4px 6px;color:#999}
+.main{flex:1;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;padding:14px 18px 8px;border:1px solid #c8c8c8;background:#fff;margin:10px 12px 0}
+.head .t{font-size:18px;font-weight:bold}.head .s{color:#666;margin-top:2px}.head .c{color:#888;font-size:11px}
+.icon{margin-left:auto;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#9fd3ff,#2f73c9);border:1px solid #1d4f8f;position:relative}
+.icon:after{content:"";position:absolute;right:-6px;bottom:-6px;width:20px;height:20px;border-radius:4px;background:linear-gradient(135deg,#bbb,#777);border:1px solid #444}
+.content{flex:1;display:flex;gap:14px;padding:12px 12px 6px;min-height:0}
+.box{border:1px solid #b5b5b5;border-radius:3px;padding:18px 12px 10px;position:relative;flex:1}
+.box .bt{position:absolute;top:-8px;left:10px;background:#e9e9e9;padding:0 4px;font-weight:bold}
+.row{margin:8px 0;display:flex;align-items:center;gap:8px}
+.menu{border:1px solid #999;background:#f7f7f7;padding:2px 22px 2px 6px;min-width:150px}
+.lst{background:#fff;border:1px solid #aaa;height:110px;margin:4px 0}
+.lst div{padding:3px 8px}.lst .sel{background:#3d7dd8;color:#fff}
+.btn{border:1px solid #999;background:linear-gradient(#fafafa,#e3e3e3);padding:3px 10px;border-radius:3px;display:inline-block}
+.btn.dis{color:#aaa;border-color:#c4c4c4}
+.cb{display:flex;align-items:center;gap:6px;margin:10px 0}.cb i{width:12px;height:12px;border:1px solid #777;background:#fff;display:inline-block}
+.cb i.on{background:#3d7dd8;border-color:#245aa3}
+.ex{display:grid;grid-template-columns:90px 1fr;gap:6px 10px;margin-top:12px}.ex span:nth-child(odd){color:#666}
+.radio{display:flex;gap:14px}.radio span:before{content:"\25CB ";}.radio span.on:before{content:"\25C9 ";color:#3d7dd8}
+.bottom{display:flex;gap:8px;padding:8px 12px 12px}.bottom .sp{flex:1}
+.note{max-width:1030px;margin-top:14px;color:#fff}
+</style></head><style>
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #aaa}
+th{background:#f0f0f0;text-align:left;padding:4px 8px;border-bottom:1px solid #ccc;font-weight:normal;color:#555}
+td{padding:4px 8px}tr.sel td{background:#3d7dd8;color:#fff}
+.field{border:1px solid #3d7dd8;background:#fff;padding:3px 8px;min-width:150px;box-shadow:0 0 0 2px #cfe0f7}
+.text{border:1px solid #aaa;background:#fff;padding:3px 8px;flex:1}
+</style><body>
+<div class="win"><div class="tab">Settings</div><div class="frame">
+ <div class="side"><div class="list">
+  <div class="li">Home</div>
+  <div class="li cat">Personalization</div>
+  <div class="li cat">System</div>
+  <div class="li cat">Devices</div>
+  <div class="li sub">Bluetooth</div>
+  <div class="li sub">Game controllers</div>
+  <div class="li sub">Keyboard</div>
+  <div class="li sub sel">Keyboard shortcuts</div>
+  <div class="li sub">Mouse</div>
+  <div class="li sub">Printers</div>
+  <div class="li cat">Network</div>
+  <div class="li cat">Accounts</div>
+  <div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">Devices</div><div class="t">Keyboard shortcuts</div><div class="s">Start programs and commands with your own keys</div></div><div class="icon"></div></div>
+  <div class="content" style="flex-direction:column;gap:10px">
+   <table>
+    <tr><th style="width:200px">Shortcut</th><th>Action</th></tr>
+    <tr><td>Mute</td><td>Mute or unmute the sound</td></tr>
+    <tr><td>Volume up</td><td>Turn the sound up</td></tr>
+    <tr><td>Volume down</td><td>Turn the sound down</td></tr>
+    <tr><td>Brightness up</td><td>Make the screen brighter</td></tr>
+    <tr><td>Brightness down</td><td>Make the screen darker</td></tr>
+    <tr><td>Microphone mute</td><td>Mute or unmute the microphone</td></tr>
+    <tr class="sel"><td>Ctrl + Alt + T</td><td>Open Terminal</td></tr>
+    <tr><td>Ctrl + Alt + E</td><td>Run: open ~/Desktop</td></tr>
+   </table>
+   <div><span class="btn">Add shortcut</span> <span class="btn">Remove</span></div>
+   <div class="box" style="flex:none"><span class="bt">Ctrl + Alt + T</span>
+    <div class="row">Keys: <span class="field">Ctrl + Alt + T</span> <span style="color:#777">Click and press the keys</span></div>
+    <div class="row">Action: <span class="menu">Open a program &#9662;</span> <span class="text">/boot/system/apps/Terminal</span> <span class="btn">Choose…</span></div>
+   </div>
+  </div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div>
+</div></div>
+<div class="note">Mockup, not the real look. The action menu has two choices: "Open a program" (with Choose…) and "Run a command" (a text field; Haiku's *Beep, *InsertString and the like keep working there). The six R5 keys at the top are the defaults; Defaults puts exactly those back. A change is applied at once. Not locked: shortcuts are per person. A combination that is already used asks whether to replace the old one.</div>
+</body></html>

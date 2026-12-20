@@ -56,6 +56,12 @@ typedef struct CACHE_LINE_ALIGN cpu_ent {
 	// used to force a reschedule at quantum expiration time
 	bool			preempted;
 	uint8			reschedule_disabled;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Akakor
+		// SPDX-License-Identifier: MIT
+		// > 0 while interrupt handlers run (io_interrupt_handler()); the
+		// preemption count of NVMM is Thread::preemption_disabled
+		// SPDX-SnippetEnd
 	timer			quantum_timer;
 
 	// keeping track of CPU activity
@@ -145,6 +151,13 @@ status_t decrease_cpu_performance(int delta);
 
 void cpu_idle(void);
 void cpu_wait(int32* variable, int32 test);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Akakor
+// SPDX-License-Identifier: MIT
+void cpu_block_deep_idle(void);
+void cpu_unblock_deep_idle(void);
+bool cpu_deep_idle_blocked(void);
+// SPDX-SnippetEnd
 
 
 static inline void
@@ -164,6 +177,12 @@ status_t _user_set_cpu_enabled(int32 cpu, bool enabled);
 struct r5_power_info;
 status_t _user_r5_set_power_profile(int32 profile);
 status_t _user_r5_get_power_info(struct r5_power_info* info, size_t size);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The System Enclosure's type (SMBIOS 3.x, 7.4.1), or B_NOT_SUPPORTED.
+int32 _user_r5_get_chassis_type(void);
 // SPDX-SnippetEnd
 
 #ifdef __cplusplus

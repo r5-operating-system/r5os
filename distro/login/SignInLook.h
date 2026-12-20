@@ -17,6 +17,7 @@
 #include <View.h>
 
 #include <math.h>
+#include <new>
 
 
 static const char* const kRoleAdministrator = "Administrator";
@@ -81,6 +82,8 @@ public:
 		:
 		BView("avatar", B_WILL_DRAW),
 		fIcon(icon),
+		fPicture(NULL),
+		fRound(NULL),
 		fHighlighted(true)
 	{
 		SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
@@ -89,21 +92,49 @@ public:
 		SetExplicitMaxSize(size);
 	}
 
+	~AvatarView()
+	{
+		delete fPicture;
+		delete fRound;
+	}
+
 	void SetHighlighted(bool highlighted)
 	{
 		fHighlighted = highlighted;
 		Invalidate();
 	}
 
+	// The account's own photo (r5_account_picture(login, 0)), drawn round
+	// in place of the icon; NULL shows the icon. Keeps its own copy.
+	void SetPicture(const BBitmap* picture)
+	{
+		delete fPicture;
+		delete fRound;
+		fRound = NULL;
+		fPicture = picture != NULL && picture->IsValid()
+			? new(std::nothrow) BBitmap(picture) : NULL;
+		Invalidate();
+	}
+
 	virtual void Draw(BRect updateRect)
 	{
 		(void)updateRect;
-		r5_avatar_draw(this, Bounds(), fIcon != NULL ? *fIcon : NULL,
-			fHighlighted);
+		BRect bounds = Bounds();
+		// cut once for the size it is shown at
+		if (fPicture != NULL && (fRound == NULL
+				|| fRound->Bounds().IntegerWidth() != bounds.IntegerWidth())) {
+			delete fRound;
+			fRound = r5_account_picture_round(fPicture,
+				bounds.IntegerWidth() + 1);
+		}
+		r5_account_picture_draw(this, bounds, fRound,
+			fIcon != NULL ? *fIcon : NULL, fHighlighted);
 	}
 
 private:
 	const BBitmap**	fIcon;
+	BBitmap*		fPicture;
+	BBitmap*		fRound;
 	bool			fHighlighted;
 };
 

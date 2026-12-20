@@ -26,6 +26,14 @@ public:
 			bool				IsAsserted() const;
 
 private:
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			_InitGroupedPad(acpi_module_info* acpi,
+									const char* controller, uint16 gpio,
+									bool activeLow, uint32 index);
+			// SPDX-SnippetEnd
+
 			area_id				fArea;
 			volatile uint32*	fPadConfig;
 			uint32				fStateMask;

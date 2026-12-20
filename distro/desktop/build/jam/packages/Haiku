@@ -291,6 +291,19 @@ AddFilesToPackage bin :
 	$(SYSTEM_BIN)
 	consoled
 	;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Media is a program, not a preference (owner, 18 Dec 2026, #5679): the
+# everyday sound settings are the Settings page Sound, and Media keeps the
+# rest. It is installed in /boot/system/apps with a link in Deskbar >
+# Applications, and leaves the Preferences menu. Its signature is unchanged.
+if Media in $(SYSTEM_PREFERENCES) {
+	SYSTEM_PREFERENCES = [ FFilter $(SYSTEM_PREFERENCES) : Media ] ;
+	SYSTEM_APPS += Media ;
+	DESKBAR_APPLICATIONS += Media ;
+}
+# SPDX-SnippetEnd
 AddFilesToPackage apps
 	: $(SYSTEM_APPS) ;
 AddFilesToPackage preferences
@@ -303,11 +316,28 @@ AddFilesToPackage preferences
 # of the package, so neither the program nor its Demos link is installed.
 SYSTEM_DEMOS = [ FFilter $(SYSTEM_DEMOS) : Haiku3d ] ;
 # SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Memory (apps/Memory, docs/design/PAIRS.md) takes the place of Haiku's
+# Pairs (owner, 16 Dec 2026). Pairs' source stays; it is only left out of
+# the package, so neither the program nor its link is installed.
+if Memory in $(SYSTEM_APPS) {
+	SYSTEM_DEMOS = [ FFilter $(SYSTEM_DEMOS) : Pairs ] ;
+}
+# SPDX-SnippetEnd
 AddFilesToPackage demos
 	: $(SYSTEM_DEMOS) ;
 
 SEARCH on install-wifi-firmwares.sh = [ FDirName $(HAIKU_TOP) data bin ] ;
 AddFilesToPackage bin : install-wifi-firmwares.sh ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Writes the Settings page index for the Deskbar menu's search in the
+# background (issue #5695), in both images, like Settings.
+AddFilesToPackage bin : settings-index ;
+# SPDX-SnippetEnd
 
 AddSymlinkToPackage bin : trash : untrash ;
 AddSymlinkToPackage bin : less : more ;
@@ -411,6 +441,17 @@ AddFilesToPackage data KeyboardLayouts Apple\ Magic
 	: $(HAIKU_APPLE_MAGIC_KEYBOARD_LAYOUT_FILES) ;
 AddFilesToPackage data KeyboardLayouts ThinkPad
 	: $(HAIKU_THINKPAD_KEYBOARD_LAYOUT_FILES) ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# R5's laptop drawing for the Keyboard page of Settings (issue #5674,
+# distro/rest/data/system/data/KeyboardLayouts), chosen there on a computer
+# with a battery when the person chose none.
+local r5LaptopLayout = <keyboard-layout>Generic\ laptop ;
+SEARCH on $(r5LaptopLayout)
+	= [ FDirName $(HAIKU_TOP) data system data KeyboardLayouts ] ;
+AddFilesToPackage data KeyboardLayouts : $(r5LaptopLayout) ;
+# SPDX-SnippetEnd
 
 # terminal themes
 local terminalThemes = [ Glob $(HAIKU_TOP)/data/system/data/terminal_themes : "[a-zA-Z0-9 ]*" ] ;
@@ -599,19 +640,26 @@ AddFilesToPackage add-ons Settings :
 	settings_archives
 	settings_connections
 	settings_credits
+	settings_datatranslations
+	settings_datetime
 	settings_deskbar
 	settings_discovery
 	settings_display
+	settings_filetypes
 	settings_information
 	settings_keyboard
+	settings_language
 	settings_licenses
 	settings_mouse
 	settings_notifications
 	settings_power
 	settings_printers
+	settings_screensaver
+	settings_shortcuts
 	settings_softwareupdate
 	settings_sound
 	settings_theme
+	settings_touchpad
 	settings_tracker
 	settings_virtualmemory
 	settings_wallpaper
@@ -709,10 +757,21 @@ R5_SETTINGS_LAUNCHERS =
 	Appearance
 	Backgrounds
 	Bluetooth
+	DataTranslations
 	Deskbar
+	FileTypes
+	Input
+	Keymap
+	Locale
 	Network
 	Notifications
 	Printers
+	Repositories
+	ScreenSaver
+	Shortcuts
+	Sounds
+	Time
+	Tracker
 	VirtualMemory
 	WiFi
 	;
@@ -728,10 +787,55 @@ for linkTarget in $(DESKBAR_PREFERENCES) {
 # "Demo" links
 AddDirectoryToPackage data deskbar menu Demos
 	: deskbar-demos.rdef ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Sudoku and Pairs are games: their links are in Games (below). Memory
+# takes Pairs' place (docs/design/PAIRS.md).
 for linkTarget in $(SYSTEM_DEMOS) {
-	AddSymlinkToPackage data deskbar menu Demos
-		: ../../../../demos/$(linkTarget) : $(linkTarget) ;
+	if $(linkTarget) != Sudoku && $(linkTarget) != Pairs {
+		AddSymlinkToPackage data deskbar menu Demos
+			: ../../../../demos/$(linkTarget) : $(linkTarget) ;
+	}
 }
+# SPDX-SnippetEnd
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# "Games" links (owner, 15 Dec 2026; docs/design/DOUBLES.md, "Where it
+# goes"): Doubles, Patience (docs/design/PATIENCE.md), Memory
+# (docs/design/PAIRS.md, in Pairs' place), and Haiku's Sudoku from Demos.
+# vkQuake2's package adds its own link here (distro/vkquake2/
+# build-vkquake2.sh). Only what the image has, so the minimum image has no
+# dangling link.
+if Doubles in $(SYSTEM_APPS) || Patience in $(SYSTEM_APPS)
+	|| Memory in $(SYSTEM_APPS) || Sudoku in $(SYSTEM_DEMOS)
+	|| Pairs in $(SYSTEM_DEMOS) {
+	AddDirectoryToPackage data deskbar menu Games
+		: deskbar-games.rdef ;
+}
+if Doubles in $(SYSTEM_APPS) {
+	AddSymlinkToPackage data deskbar menu Games
+		: ../../../../apps/Doubles : Doubles ;
+}
+if Patience in $(SYSTEM_APPS) {
+	AddSymlinkToPackage data deskbar menu Games
+		: ../../../../apps/Patience : Patience ;
+}
+if Sudoku in $(SYSTEM_DEMOS) {
+	AddSymlinkToPackage data deskbar menu Games
+		: ../../../../demos/Sudoku : Sudoku ;
+}
+if Memory in $(SYSTEM_APPS) {
+	AddSymlinkToPackage data deskbar menu Games
+		: ../../../../apps/Memory : Memory ;
+}
+if Pairs in $(SYSTEM_DEMOS) {
+	AddSymlinkToPackage data deskbar menu Games
+		: ../../../../demos/Pairs : Pairs ;
+}
+# SPDX-SnippetEnd
 
 # Deskbar menu entries file
 AddFilesToPackage data deskbar : <deskbar>menu_entries ;

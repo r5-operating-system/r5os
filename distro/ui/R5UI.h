@@ -166,4 +166,57 @@ void r5_fill_ellipse(BView* view, BPoint center, float xRadius,
 // stays the caller's.
 void r5_menu_field_set_frame_height(BMenuField* field, float height);
 
+// Added 18 Dec 2026 (issue #5695). Find Settings pages whose name,
+// description or keywords contain `query` (case-insensitive; NULL or ""
+// returns every page, in list order). Pages whose name starts with
+// `query` come first, then pages whose name contains it, then pages that
+// match only on description or keywords, each group in list order.
+// `results` gets one "id", "name" and "description" string and one "icon"
+// message per page: the page's own icon as Settings shows it, an archived
+// BBitmap of r5_settings_page_icon_side() pixels, or an empty message
+// when the page has none. When the index is missing, in another language
+// or font size, or older than the newest Settings add-on, the call starts
+// settings-index (a background program in /system/bin that loads the
+// Settings add-ons without a window) and answers from the old index
+// (or with no pages). Returns B_OK, or B_BAD_VALUE for a NULL results.
+status_t r5_settings_find_pages(const char* query, BMessage* results);
+
+// Added 18 Dec 2026 (issue #5695). The side, in pixels, of the page icons
+// in r5_settings_find_pages(): 20 at the default font size of 12, scaled
+// with be_plain_font (never smaller), the icon of a Deskbar menu row.
+float r5_settings_page_icon_side();
+
+// Added 18 Dec 2026 (issue #5695). The account picture of `accountName`,
+// cut round to fill a circle of `side` by `side` pixels: transparent
+// outside the circle, with a soft edge; a `side` of 0 or less gives the
+// photo uncut, at its own size. NULL or "" is the calling person's own
+// account. The caller's own account, and any account when the caller is
+// uid 0 (Sign in, the lock screen and the administrator prompt run inside
+// Sign in), is read from the account's own profile file in its home; for
+// uid 0 that must be so, as asking Sign in from inside Sign in would wait
+// for itself. Anyone else asks Sign in's profile request, which answers
+// only for an account the caller may edit. Reads a file or sends a
+// message: call it when a screen or list is built, not in Draw(). Returns
+// a new bitmap that the caller deletes, or NULL when there is no picture.
+BBitmap* r5_account_picture(const char* accountName, float side);
+
+// Added 18 Dec 2026 (issue #5695). Turns the bytes of an account picture,
+// as Sign in stores and sends them (the "picture" field of its profile
+// reply), into a bitmap of the photo's own size. Returns a new bitmap that
+// the caller deletes, or NULL when the bytes are not a picture.
+BBitmap* r5_account_picture_from_data(const void* data, size_t size);
+
+// Added 18 Dec 2026 (issue #5695). The photo cut round to fill a circle of
+// `side` by `side` pixels, as r5_account_picture() gives it. Returns a new
+// B_RGBA32 bitmap that the caller deletes, or NULL.
+BBitmap* r5_account_picture_round(const BBitmap* photo, float side);
+
+// Added 18 Dec 2026 (issue #5695). Draws an account in `circle`: `picture`,
+// a round bitmap from r5_account_picture() of the circle's size, 1:1 with
+// a thin ring, as Settings > Accounts shows it. Without a picture, or when
+// its size is not the circle's, it draws r5_avatar_draw(view, circle,
+// icon, highlighted) (the person icon on its plate).
+void r5_account_picture_draw(BView* view, BRect circle,
+	const BBitmap* picture, const BBitmap* icon, bool highlighted);
+
 #endif

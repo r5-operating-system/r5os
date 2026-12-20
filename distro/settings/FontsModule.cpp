@@ -51,7 +51,7 @@ public:
 	virtual	const char*			Category() const
 									{ return "personalization"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Change the default fonts"); }
+									{ return B_TRANSLATE("Fonts and text smoothing"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT(
 			"fonts plain bold fixed menu antialiasing hinting",

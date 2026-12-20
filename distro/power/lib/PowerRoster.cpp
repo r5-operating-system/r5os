@@ -34,6 +34,8 @@ using BPrivate::power_status_battery_info;
 
 static const char* kACDevice = "/dev/power/acpi_ac/0";
 static const bigtime_t kServiceTimeout = 2000000;
+static const bigtime_t kHoldTimeout = 500000;
+	// a hold is taken from a window's thread (MediaPlayer): never wait long
 static const bigtime_t kWatchInterval = 2000000;
 	// how often the watcher reads the batteries and AC, as PowerStatus did
 static const uint32 kMsgWatcherPoll = 'r5pp';
@@ -479,4 +481,155 @@ BPowerRoster::StopWatching(BMessenger target)
 	if (empty)
 		quit_watcher();
 	return removed ? B_OK : B_BAD_VALUE;
+}
+
+
+// #pragma mark - holds (added 15 Dec 2026)
+
+
+/*!	docs/design/KEEP-SCREEN-ON.md. Every program may ask: the request goes
+	to the power service's admin port, where the kernel names the team and
+	the account, so a program can only hold its own screen.
+*/
+status_t
+BPowerRoster::GetHolds(BMessage* holds) const
+{
+	if (holds == NULL)
+		return B_BAD_VALUE;
+	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
+	if (!service.IsValid())
+		return B_NO_INIT;
+	BMessage request(kMsgPowerGetHolds);
+	status_t status = r5_admin_send(service, &request, holds,
+		kServiceTimeout);
+	if (status != B_OK)
+		return status;
+	status = holds->GetInt32("status", B_ERROR);
+	holds->RemoveName("status");
+	return status;
+}
+
+
+extern "C" status_t
+r5_power_hold(uint32 flags, const char* reason, int32* _token)
+{
+	if (_token == NULL || reason == NULL || flags == 0
+		|| (flags & ~(uint32)(B_HOLD_DISPLAY_ON | B_HOLD_SYSTEM_AWAKE)) != 0)
+		return B_BAD_VALUE;
+	*_token = -1;
+	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
+	if (!service.IsValid())
+		return B_NO_INIT;
+	BMessage request(kMsgPowerHold);
+	request.AddInt32("flags", (int32)flags);
+	request.AddString("reason", reason);
+	BMessage reply;
+	status_t status = r5_admin_send(service, &request, &reply,
+		kHoldTimeout);
+	if (status != B_OK)
+		return status;
+	status = reply.GetInt32("status", B_ERROR);
+	if (status != B_OK)
+		return status;
+	int32 token = reply.GetInt32("token", -1);
+	if (token < 0)
+		return B_ERROR;
+	*_token = token;
+	return B_OK;
+}
+
+
+extern "C" status_t
+r5_power_release(int32 token)
+{
+	if (token < 0)
+		return B_BAD_VALUE;
+	BMessenger service(R5_POWER_SERVICE_SIGNATURE);
+	if (!service.IsValid())
+		return B_NO_INIT;
+	BMessage request(kMsgPowerRelease);
+	request.AddInt32("token", token);
+	BMessage reply;
+	status_t status = r5_admin_send(service, &request, &reply,
+		kHoldTimeout);
+	if (status != B_OK)
+		return status;
+	return reply.GetInt32("status", B_ERROR);
+}
+
+
+namespace BPowerKit {
+
+
+BPowerHold::BPowerHold(uint32 flags, const char* reason)
+	:
+	fToken(-1),
+	fFlags(flags)
+{
+	fStatus = r5_power_hold(flags, reason, &fToken);
+}
+
+
+BPowerHold::~BPowerHold()
+{
+	if (fStatus == B_OK)
+		r5_power_release(fToken);
+}
+
+
+status_t
+BPowerHold::InitCheck() const
+{
+	return fStatus;
+}
+
+
+uint32
+BPowerHold::Flags() const
+{
+	return fFlags;
+}
+
+
+void
+BPowerHold::_ReservedPowerHold1()
+{
+}
+
+
+void
+BPowerHold::_ReservedPowerHold2()
+{
+}
+
+
+void
+BPowerHold::_ReservedPowerHold3()
+{
+}
+
+
+void
+BPowerHold::_ReservedPowerHold4()
+{
+}
+
+
+}	// namespace BPowerKit
+
+
+// #pragma mark - the chassis
+
+
+extern "C" status_t
+r5_get_chassis_type(uint8* _type)
+{
+	if (_type == NULL)
+		return B_BAD_VALUE;
+	// The kernel reads the smbios module once (_user_r5_get_chassis_type()).
+	const int32 type = _kern_r5_get_chassis_type();
+	if (type < 0)
+		return type;
+	*_type = (uint8)type;
+	return B_OK;
 }

@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include <R5BluetoothLE.h>
+#include <util/AutoLock.h>
 // SPDX-SnippetEnd
 
 
@@ -134,6 +135,53 @@ r5_le_meta_event(bluetooth_device* ndev, const uint8* data, size_t size)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// After air/OS 244d0f223e by jmgasper (MIT). A successful HCI Reset ends
+// every link of the radio, also those it kept from before this boot, and no
+// Disconnection Complete follows for them: forget them, which tells L2CAP,
+// so their channels close and a new link with the same handle is not taken
+// for an old one.
+static void
+r5_reset_complete(bluetooth_device* ndev, const uint8* data, size_t size)
+{
+	// Command Complete: commands (1), opcode (2), status (1).
+	if (size < 4 || (data[1] | (data[2] << 8)) != 0x0c03 || data[3] != BT_OK)
+		return;
+
+	while (true) {
+		uint16 handle;
+		{
+			MutexLocker locker(&sConnectionListLock);
+			DoublyLinkedList<HciConnection>::Iterator iterator
+				= sConnectionList.GetIterator();
+			HciConnection* conn = NULL;
+			while ((conn = iterator.Next()) != NULL) {
+				if (conn->Hid == ndev->index)
+					break;
+			}
+			if (conn == NULL)
+				return;
+			handle = conn->handle;
+		}
+		dprintf("btCoreData: hci %" B_PRId32 " reset: link %#x is gone\n",
+			ndev->index, handle);
+		if (RemoveConnection(handle, ndev->index) != B_OK)
+			return;
+	}
+}
+
+
+// How long PostEvent() waits for bluetooth_server's port, and whether the
+// last event found it full. It waited a second for every event, on the
+// thread that also takes the radio's packets in, while the server did not
+// read (stopped, hung, or busy): now 100 ms once, then not at all until an
+// event gets through again (air/OS 59969a7993).
+static bool sServerBehind = false;
+// SPDX-SnippetEnd
+
+
 status_t
 PostEvent(bluetooth_device* ndev, void* event, size_t size)
 {
@@ -180,6 +228,9 @@ PostEvent(bluetooth_device* ndev, void* event, size_t size)
 					(const uint8*)(outgoingEvent + 1),
 					min_c(size - sizeof(hci_event_header),
 						(size_t)outgoingEvent->elen));
+				r5_reset_complete(ndev, (const uint8*)(outgoingEvent + 1),
+					min_c(size - sizeof(hci_event_header),
+						(size_t)outgoingEvent->elen));
 			}
 			break;
 		// SPDX-SnippetEnd
@@ -213,11 +264,21 @@ PostEvent(bluetooth_device* ndev, void* event, size_t size)
 	port_id port = find_port(BT_USERLAND_PORT_NAME);
 	if (port != B_NAME_NOT_FOUND) {
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		err = write_port_etc(port, PACK_PORTCODE(BT_EVENT, ndev->index, -1),
-			event, size, B_TIMEOUT, 1 * 1000 * 1000);
+			event, size, B_RELATIVE_TIMEOUT, sServerBehind ? 0 : 100000);
 
-		if (err != B_OK)
-			ERROR("%s: Error posting userland %s\n", __func__, strerror(err));
+		if (err != B_OK) {
+			if (!sServerBehind) {
+				ERROR("%s: bluetooth_server does not take events (%s); they"
+					" are dropped until it does\n", __func__, strerror(err));
+			}
+			sServerBehind = true;
+		} else
+			sServerBehind = false;
+		// SPDX-SnippetEnd
 
 	} else {
 		ERROR("%s: bluetooth_server not found for posting!\n", __func__);

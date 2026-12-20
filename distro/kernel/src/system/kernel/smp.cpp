@@ -603,6 +603,14 @@ release_read_seqlock(seqlock* lock, uint32 count)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+// SPDX-License-Identifier: MIT
+static void find_free_message_interrupts_disabled(int32 currentCPU,
+	struct smp_msg** _message);
+// SPDX-SnippetEnd
+
+
 /*!	Finds a free message and gets it.
 	NOTE: has side effect of disabling interrupts
 	return value is the former interrupt state
@@ -613,6 +621,20 @@ find_free_message(struct smp_msg** msg)
 	TRACE("find_free_message: entry\n");
 
 	cpu_status state;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer (RenkuOS)
+	// SPDX-License-Identifier: MIT
+	if (!are_interrupts_enabled()) {
+		// The caller already has interrupts off (for example, a signal
+		// sent with signal_lock held). The ICIs that free messages can't
+		// interrupt us then, so handle our own while we wait, or this CPU
+		// waits forever on messages queued for it.
+		state = disable_interrupts();
+		find_free_message_interrupts_disabled(smp_get_current_cpu(), msg);
+		return state;
+	}
+	// SPDX-SnippetEnd
 
 retry:
 	while (sFreeMessageCount <= 0) {

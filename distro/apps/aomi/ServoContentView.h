@@ -19,6 +19,7 @@
 
 
 struct ServoTab;
+class PageOverlayBar;
 
 
 status_t						aomi_servo_start();
@@ -63,6 +64,7 @@ public:
 	virtual	void				AttachedToWindow();
 	virtual	void				Show();
 	virtual	void				Hide();
+	virtual	void				WindowActivated(bool active);
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				FrameResized(float width, float height);
 	virtual	void				MakeFocus(bool focused);
@@ -109,6 +111,9 @@ private:
 									float value = 0, bool on = false,
 									int32 width = 0, int32 height = 0);
 			void				_Input(const BMessage* event, BPoint where);
+			void				_OnScroll(const char* text);
+			void				_ScrollBarMoved();
+			void				_EndScrollBarDrag();
 			void				_OnEvent(BMessage* event);
 			void				_AskControl(int32 kind, const char* text,
 									BPoint where, int64 control);
@@ -139,6 +144,13 @@ private:
 			// The page's console lines (GetConsole()), the newest last.
 			BMessage			fConsole;
 			int32				fConsoleCount;
+			// Servo draws no scroll bars (servo/servo#41341). These float
+			// over the page and follow R5_EV_SCROLL (r5servo 0.9.0-5); an
+			// older library sends none, so they are never drawn.
+			PageOverlayBar*		fVScroll;
+			PageOverlayBar*		fHScroll;
+
+	friend class PageOverlayBar;
 };
 
 

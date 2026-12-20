@@ -18,11 +18,10 @@ msgid "Requested swap file size:"
 msgstr "Gevraagde grootte van het wisselbestand:"
 
 #, fuzzy
+#| msgid "The settings file could not be read. The defaults are shown; a change writes them."
 msgctxt "Settings: Virtual memory"
-msgid "The settings file could not be read. The defaults are shown; a change writes them."
-msgstr ""
-"Het instellingenbestand kon niet worden gelezen. De standaardwaarden worden "
-"getoond; een wijziging schrijft ze weg."
+msgid "Couldn't read the settings file. The defaults are shown; a change writes them."
+msgstr "Het instellingenbestand kon niet worden gelezen. De standaardwaarden worden getoond; een wijziging schrijft ze weg."
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 #, fuzzy

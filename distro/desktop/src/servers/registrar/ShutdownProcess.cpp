@@ -42,6 +42,8 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <syslog.h>
+
 #include <R5Admin.h>
 // SPDX-SnippetEnd
 
@@ -1033,6 +1035,13 @@ ShutdownProcess::_SetPhase(int32 phase)
 		return;
 
 	fCurrentPhase = phase;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A shut down that does nothing on screen leaves no other trace: the
+	// power button's "ask" twice, and no more (X1, 16 Dec 2026).
+	syslog(LOG_INFO, "registrar: shut down phase %" B_PRId32 "\n", phase);
+// SPDX-SnippetEnd
 
 	// remove the timeout event scheduled for the previous phase
 	fEventQueue->RemoveEvent(fTimeoutEvent);
@@ -1358,6 +1367,12 @@ ShutdownProcess::_Worker()
 	} catch (status_t error) {
 		PRINT("ShutdownProcess::_Worker(): error while shutting down: %s\n",
 			strerror(error));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		syslog(LOG_INFO, "registrar: shut down stopped: %s\n",
+			strerror(error));
+// SPDX-SnippetEnd
 
 		fShutdownError = error;
 	}

@@ -35,6 +35,7 @@ What is in `distro/` and what is only in `haiku/` (checked against `origin/main`
 The MT7922 firmware is already in the regular image (checked):
 
 - `distro/firmware/mediatek/BT_RAM_CODE_MT7961_1_2_hdr.bin` and `LICENCE.mediatek`, from linux-firmware, unmodified.
+- `distro/firmware/mediatek/BT_RAM_CODE_MT7961_1a_2_hdr.bin`, from linux-firmware commit `546a25acc8e8`, unmodified: the firmware for an MT7961 whose flavor register (0x70010020, bit 7) is set, as Linux `btmtk_fw_get_filename()` picks it. `h2mediatek.cpp` reads the register; if the `1a` file is missing it falls back to the `1` file and logs that.
 - `scripts/apply-wireless.py` (lines 33 and 36–53) adds them to `system/non-packaged/data/firmware/h2generic` in the regular image. `scripts/apply-overlay.sh` (line 85) runs that script.
 - `h2mediatek.cpp` reads from `firmware/h2generic/` under the data directory (line 87) and builds the name `BT_RAM_CODE_MT<chip>_1_<version + 1>_hdr.bin` (line 455). For the MT7922 that is chip `7961`, so it asks for the file above.
 - The MT7922 has no entry of its own in the `h2generic` device table. It is found through the generic Bluetooth class entry (`h2generic.cpp`, line 57), and `h2mediatek` only talks to it because the vendor `0x13d3` is in its list (`h2mediatek.cpp`, line 396). That the radio reports class `0xE0/0x01/0x01` is not yet checked; `VBoxManage list usbhost` shows it before the first VM test.

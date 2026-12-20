@@ -1,0 +1,13 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * settings-index writes the Settings page index in the background (issue
+ * #5695): a background program that the person never starts, so it is
+ * not in Recent (the registrar skips B_BACKGROUND_APP and B_ARGV_ONLY).
+ * One at a time, as two would write the same file.
+ */
+
+resource app_signature "application/x-vnd.R5OS-Settings-index";
+
+resource app_flags B_EXCLUSIVE_LAUNCH | B_ARGV_ONLY | B_BACKGROUND_APP;

@@ -1,32 +1,24 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Repositories is a launcher that opens the Software update page of Settings
+# on its Repositories tab (issue #5702, docs/design/SETTINGS-LAUNCHERS.md).
+# This Jamfile replaces Haiku's; Repositories.rdef there (signature and icon)
+# is kept. The tab builds Repositories' row, Add window, task looper and list
+# file (R5's RepositoriesSettings.cpp in this folder) unchanged
+# (distro/settings/RepositoriesTab.cpp); the window sources stay in the tree
+# and are not built.
+
 SubDir HAIKU_TOP src preferences repositories ;
 
-UsePrivateHeaders interface ;
-UsePrivateHeaders package ;
-
 Application Repositories :
-	AddRepoWindow.cpp
-	RepoRow.cpp
-	Repositories.cpp
-	RepositoriesView.cpp
-	RepositoriesWindow.cpp
-	RepositoriesSettings.cpp
-	TaskLooper.cpp
-	TaskTimer.cpp
-	: be libr5ui.so libr5admin.so package libcolumnlistview.a [ TargetLibstdc++ ] localestub
+	RepositoriesLauncher.cpp
+	: be [ TargetLibstdc++ ] localestub
 	: Repositories.rdef
-;
-
-Depends Repositories : libcolumnlistview.a ;
+	;
 
 DoCatalogs Repositories :
 	x-vnd.Haiku-Repositories
 	:
-	AddRepoWindow.cpp
-	constants.h
-	RepoRow.cpp
-	Repositories.cpp
-	RepositoriesView.cpp
-	RepositoriesWindow.cpp
-	TaskLooper.cpp
-	TaskTimer.cpp
+	RepositoriesLauncher.cpp
 	;

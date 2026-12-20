@@ -24,6 +24,11 @@
 #include "atombios/atombios.h"
 #include "driver.h"
 #include "utility.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_vm.h"
+// SPDX-SnippetEnd
 
 #include <unistd.h>
 #include <stdio.h>
@@ -224,6 +229,13 @@ mapAtomBIOS(radeon_info &info, phys_addr_t romBase, uint32 romSize,
 		romSize = radeon_get_rom_size(rom, romSize);
 		if (romSize == 0) {
 			TRACE("%s: rom size is zero\n", __func__);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			delete_area(info.rom_area);
+			info.rom_area = -1;
+			info.atom_buffer = NULL;
+// SPDX-SnippetEnd
 			delete_area(testArea);
 			return B_ERROR;
 		}
@@ -816,6 +828,76 @@ radeon_publish_vram_window(radeon_shared_info* info, uint64 barPhys,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static mutex sVramPoolLock;
+
+
+void
+radeon_vram_pool_init()
+{
+	mutex_init(&sVramPoolLock, "radeon hd vram pool");
+}
+
+
+void
+radeon_vram_pool_uninit()
+{
+	mutex_destroy(&sVramPoolLock);
+}
+
+
+status_t
+radeon_vram_pool_alloc(radeon_info& info, uint64 bytes, uint64 alignment,
+	uint32 flags, uint64* _offset)
+{
+	radeon_shared_info* shared = info.shared_info;
+	if (_offset == NULL || bytes == 0 || shared == NULL)
+		return B_BAD_VALUE;
+	if (alignment < 4096)
+		alignment = 4096;
+	bool claim = (flags & kVramPoolClaim) != 0;
+	bool keepTables = (flags & kVramPoolKeepTables) != 0;
+	bool fromKernel = (flags & kVramPoolKernel) != 0;
+	mutex_lock(&sVramPoolLock);
+	/* User space (RADEON_ALLOC_VRAM_POOL) may not overwrite hole 0 once
+	 * claimed; the kernel restart path (kvram) reclaims TMR as on main. */
+	if (claim && !fromKernel && shared->vram_hole_bytes[0] != 0) {
+		mutex_unlock(&sVramPoolLock);
+		return B_NOT_ALLOWED;
+	}
+	uint64 start = shared->vram_pool_offset;
+	uint64 end = start + shared->vram_pool_bytes;
+	uint64 cursor = shared->vram_pool_cursor;
+	if (keepTables && !r5_vram_keeps_tables(cursor, end, bytes)) {
+		mutex_unlock(&sVramPoolLock);
+		return B_NO_MEMORY;
+	}
+	r5_vram_hole holes[R5_VRAM_HOLES];
+	uint64 placed = 0;
+	for (int i = 0; i < R5_VRAM_HOLES; i++) {
+		holes[i].offset = shared->vram_hole_offset[i];
+		holes[i].bytes = shared->vram_hole_bytes[i];
+	}
+	if (!r5_vram_bump(cursor, start, end, bytes, alignment, holes,
+			R5_VRAM_HOLES, claim ? 1 : 0, &placed)
+		|| placed < start) {
+		mutex_unlock(&sVramPoolLock);
+		return B_NO_MEMORY;
+	}
+	if (claim) {
+		shared->vram_hole_offset[0] = placed;
+		shared->vram_hole_bytes[0] = bytes;
+	}
+	shared->vram_pool_cursor = placed + bytes;
+	*_offset = placed;
+	mutex_unlock(&sVramPoolLock);
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 radeon_hd_init(radeon_info &info)
 {
@@ -824,6 +906,32 @@ radeon_hd_init(radeon_info &info)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	info.doorbell_area = -1;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	struct InitResetGuard {
+		radeon_info&	info;
+		bool			committed;
+		~InitResetGuard()
+		{
+			if (!committed) {
+				if (info.rom_area >= 0)
+					delete_area(info.rom_area);
+				if (info.doorbell_area >= 0)
+					delete_area(info.doorbell_area);
+				info.shared_area = -1;
+				info.shared_info = NULL;
+				info.registers_area = -1;
+				info.registers = 0;
+				info.framebuffer_area = -1;
+				info.rom_area = -1;
+				info.atom_buffer = NULL;
+				info.doorbell_area = -1;
+				info.doorbell = NULL;
+			}
+		}
+	} initReset = { info, false };
 // SPDX-SnippetEnd
 
 	ERROR("%s: card(%" B_PRId32 "): "
@@ -854,7 +962,6 @@ radeon_hd_init(radeon_info &info)
 	info.doorbell_area = -1;
 	info.shared_info->doorbell_area = -1;
 // SPDX-SnippetEnd
-	sharedCreator.Detach();
 
 	// *** Map Memory mapped IO
 	const uint32 pciBarMmio = radeon_hd_pci_bar_mmio(info.chipsetID);
@@ -875,7 +982,6 @@ radeon_hd_init(radeon_info &info)
 			__func__, info.id);
 		return info.registers_area;
 	}
-	mmioMapper.Detach();
 
 	// *** Populate frame buffer information
 	if (info.chipsetID >= RADEON_TAHITI) {
@@ -1136,8 +1242,6 @@ radeon_hd_init(radeon_info &info)
 	vm_set_area_memory_type(info.framebuffer_area, mapAddr,
 		B_WRITE_COMBINING_MEMORY);
 
-	frambufferMapper.Detach();
-
 	info.shared_info->frame_buffer_area = info.framebuffer_area;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -1243,6 +1347,15 @@ radeon_hd_init(radeon_info &info)
 		return B_ERROR;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	sharedCreator.Detach();
+	mmioMapper.Detach();
+	frambufferMapper.Detach();
+	initReset.committed = true;
+// SPDX-SnippetEnd
+
 	info.shared_info->has_rom = (biosStatus == B_OK) ? true : false;
 	info.shared_info->rom_area = (biosStatus == B_OK) ? info.rom_area : -1;
 
@@ -1315,6 +1428,11 @@ radeon_hd_init(radeon_info &info)
 	void r5_gfx9_kernel_start(radeon_info& info);
 	r5_gfx9_kernel_start(info);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_gpu_amd_attach(info);
+// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1325,20 +1443,52 @@ radeon_hd_uninit(radeon_info &info)
 	TRACE("card(%" B_PRId32 "): %s called\n", info.id, __func__);
 
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_gpu_amd_detach();
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	void r5_gfx9_kernel_stop();
 	r5_gfx9_kernel_stop();
 // SPDX-SnippetEnd
-	delete_area(info.shared_area);
-	delete_area(info.registers_area);
-	delete_area(info.framebuffer_area);
-	delete_area(info.rom_area);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	extern void r5_gfx9_clear_ring_ptrs(void);
+	r5_gfx9_clear_ring_ptrs();
+	if (info.shared_area >= 0) {
+		delete_area(info.shared_area);
+		info.shared_area = -1;
+	}
+	info.shared_info = NULL;
+	if (info.registers_area >= 0) {
+		delete_area(info.registers_area);
+		info.registers_area = -1;
+	}
+	info.registers = 0;
+	if (info.framebuffer_area >= 0) {
+		delete_area(info.framebuffer_area);
+		info.framebuffer_area = -1;
+	}
+	if (info.rom_area >= 0) {
+		delete_area(info.rom_area);
+		info.rom_area = -1;
+	}
+	info.atom_buffer = NULL;
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	if (info.doorbell_area >= 0)
 		delete_area(info.doorbell_area);
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	info.doorbell_area = -1;
+	info.doorbell = NULL;
 // SPDX-SnippetEnd
 }
 

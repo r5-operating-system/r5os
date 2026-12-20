@@ -279,8 +279,9 @@ msgid "Light"
 msgstr "Hell"
 
 #, fuzzy
+#| msgid "The theme could not be saved: %error%"
 msgctxt "Settings: Theme"
-msgid "The theme could not be saved: %error%"
+msgid "Couldn't save the theme: %error%"
 msgstr "Das Design konnte nicht gespeichert werden: %error%"
 
 #, fuzzy

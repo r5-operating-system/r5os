@@ -103,6 +103,11 @@ find_reg(const intel_info& info, uint32 target)
 
 extern bool parse_vbt_from_bios(struct intel_shared_info* info);
 extern status_t intel_free_memory(intel_info& info, addr_t offset);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern status_t intel_free_user_memory(intel_info& info, addr_t offset);
+// SPDX-SnippetEnd
 extern status_t intel_allocate_memory(intel_info& info, size_t size,
 	size_t alignment, uint32 flags, addr_t* _offset,
 	phys_addr_t* _physicalBase = NULL);

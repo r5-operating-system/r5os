@@ -7,6 +7,8 @@ UsePrivateHeaders interface ;
 UsePrivateHeaders kernel ;
 UsePrivateHeaders libroot ;
 UsePrivateHeaders shared ;
+# r5_gpu_node.h: which GPU driver has the render node (gpu_selftest).
+UsePrivateHeaders r5gpu ;
 
 # Turning drivers off and on for Device Manager (DriverAdmin.cpp).
 # DriverUtils.cpp is Haiku's (MIT), unchanged from the Devices app.
@@ -57,6 +59,7 @@ Application r5-machine-file :
 Application r5-tray :
 	TrayApp.cpp
 	: be [ TargetLibstdc++ ]
+	: TrayApp.rdef
 ;
 
 DoCatalogs Login :

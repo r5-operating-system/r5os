@@ -989,8 +989,13 @@ main()
 	if (!r5_vm_map_page(&vm, va + 4096, 0))
 		return fail("prt clear");
 	got = 0;
-	if (r5_vm_lookup(&vm, va + 4096, &got) != 0 || got != kR5Gfx9PtePrt)
-		return fail("prt stays");
+	if (r5_vm_lookup(&vm, va + 4096, &got) != 0 || got != kR5VmPteEmpty)
+		return fail("prt cleared");
+	uint32_t usedBeforeUnmap = vm.used;
+	if (!r5_vm_map_page(&vm, va + (1ull << 30), 0))
+		return fail("unmap missing");
+	if (vm.used != usedBeforeUnmap)
+		return fail("unmap allocated");
 	if (r5_vm_index(va, 3) != 0x100)
 		return fail("mapped pdb2");
 

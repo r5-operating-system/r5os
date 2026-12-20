@@ -24,6 +24,10 @@
 #                                  phase 3, scripts/perf3-guest.sh)
 #   account_fixture                a standard account or guest through
 #                                  Login (root; scripts/qemu-mount-owner.py)
+#   session_env_check              PATH and the other SetupEnvironment
+#                                  values of a program that Tracker or
+#                                  Deskbar starts (GitHub #5530,
+#                                  scripts/session-env-guest.sh)
 #   ether_ioctl_test               ethernet ioctls with user buffers (SMAP,
 #                                  scripts/ether-ioctl-guest.sh)
 #   user_boundary_test             the kernel/user boundary audit fixes
@@ -135,6 +139,9 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/login/account_fixture.cpp" \
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-lbe -lr5admin
+"$CXX" -O2 -Wall -o "$OUT/session_env_check" \
+	"$WIN/distro/tests/login/session_env_check.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/efi_boot_test" \
 	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/drivers" \
 	-I"$HAIKU/headers/os/drivers" -I"$HAIKU/headers/private/storage" \

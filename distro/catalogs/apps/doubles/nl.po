@@ -1,0 +1,92 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-Doubles\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "System name"
+msgid "Doubles"
+msgstr "Doubles"
+
+msgctxt "DoublesApp"
+msgid "A sliding number game: tiles with the same number become one when they meet. Reach 2048.\n\nPart of R5 Operating System."
+msgstr "Een schuifspel met getallen: tegels met hetzelfde getal worden één als ze elkaar raken. Haal 2048.\n\nOnderdeel van R5 Operating System."
+
+msgctxt "DoublesApp"
+msgid "Doubles is free software under the MIT license."
+msgstr "Doubles is vrije software onder de MIT-licentie."
+
+msgctxt "DoublesApp"
+msgid "About R5"
+msgstr "Over R5"
+
+msgctxt "DoublesWindow"
+msgid "You won!"
+msgstr "Gewonnen!"
+
+msgctxt "DoublesWindow"
+msgid "No moves left"
+msgstr "Geen zetten meer"
+
+msgctxt "DoublesWindow"
+msgid "Doubles, from R5"
+msgstr "Doubles, van R5"
+
+msgctxt "DoublesWindow"
+msgid "Keep going"
+msgstr "Verder spelen"
+
+msgctxt "DoublesWindow"
+msgid "New game"
+msgstr "Nieuw spel"
+
+#. The highest tile of a game, in capitals A to Z only
+msgctxt "DoublesWindow"
+msgid "TILE"
+msgstr "TEGEL"
+
+msgctxt "DoublesWindow"
+msgid "Undo (Alt+Z)"
+msgstr "Ongedaan maken (Alt+Z)"
+
+msgctxt "DoublesWindow"
+msgid "New game (Alt+N)"
+msgstr "Nieuw spel (Alt+N)"
+
+msgctxt "DoublesWindow"
+msgid "Board 4 x 4 or 5 x 5 (Alt+4, Alt+5)"
+msgstr "Bord 4 x 4 of 5 x 5 (Alt+4, Alt+5)"
+
+msgctxt "DoublesWindow"
+msgid "High scores (Alt+H)"
+msgstr "Topscores (Alt+H)"
+
+msgctxt "DoublesWindow"
+msgid "More"
+msgstr "Meer"
+
+#. Shown in capitals A to Z only; %size% is 4x4 or 5x5
+msgctxt "DoublesWindow"
+msgid "HIGH SCORES %size%"
+msgstr "TOPSCORES %size%"
+
+msgctxt "DoublesWindow"
+msgid "Start a new game on a 5 x 5 board? The game in progress ends."
+msgstr "Een nieuw spel op een bord van 5 x 5 beginnen? Het lopende spel stopt."
+
+msgctxt "DoublesWindow"
+msgid "Start a new game on a 4 x 4 board? The game in progress ends."
+msgstr "Een nieuw spel op een bord van 4 x 4 beginnen? Het lopende spel stopt."
+
+msgctxt "DoublesWindow"
+msgid "Board size"
+msgstr "Bordgrootte"
+
+msgctxt "DoublesWindow"
+msgid "Cancel"
+msgstr "Annuleren"
+
+msgctxt "DoublesWindow"
+msgid "About Doubles…"
+msgstr "Over Doubles…"
+
+msgctxt "ScoreView"
+msgid "Score %score%, best %best%"
+msgstr "Score %score%, beste %best%"

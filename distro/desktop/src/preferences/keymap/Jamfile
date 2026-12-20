@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# Keymap is a launcher that opens the Keyboard page of Settings (issue
+# #5674, docs/design/SETTINGS-LAUNCHERS.md). This Jamfile replaces Haiku's;
+# Keymap.rdef there (signature and icon) is kept. The page builds Keymap's
+# keymap, drawing and drawing view (distro/settings/Jamfile); the window
+# sources stay in the tree and are not built. Keymap's catalog keeps all of
+# its texts: the page reads the names of the keymaps and drawings from it
+# (KeymapNames, KeyboardLayoutNames).
+
+SubDir HAIKU_TOP src preferences keymap ;
+
+UseHeaders [ FDirName $(HAIKU_COMMON_PLATFORM_OBJECT_DIR) data keymaps ] ;
+UseHeaders [ FDirName $(HAIKU_COMMON_PLATFORM_OBJECT_DIR) data
+	keyboard_layouts ] ;
+
+UsePrivateHeaders interface shared ;
+
+Includes [ FGristFiles KeymapWindow.cpp ] : <keymap-locale>KeymapNames.h ;
+Includes [ FGristFiles KeymapWindow.cpp ]
+	: <keyboard-layout-locale>KeyboardLayoutNames.h ;
+
+Application Keymap :
+	KeymapLauncher.cpp
+	: be libr5ui.so [ TargetLibstdc++ ] localestub
+	: Keymap.rdef
+	;
+
+DoCatalogs Keymap :
+	x-vnd.Haiku-Keymap
+	:
+	KeyboardLayoutView.cpp
+	KeymapLauncher.cpp
+	KeymapWindow.cpp
+	ModifierKeysWindow.cpp
+	StatusMenuField.cpp
+	;

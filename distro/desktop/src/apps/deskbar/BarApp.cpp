@@ -129,6 +129,7 @@ namespace BPrivate {
 
 #include "BarSettings.h"
 #include "DeskbarStyle.h"
+#include "DeskbarMenuPanel.h"
 #include "ExpandoMenuBar.h"
 #include "InstallerItems.h"
 #include <R5InstallerDeskbar.h>
@@ -276,6 +277,8 @@ TBarApp::TBarApp()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fBarView->ApplyStyle();
+	// the Settings page index for the menu's search (issue #5695)
+	R5Deskbar::PrepareMenuPanel();
 // SPDX-SnippetEnd
 	fBarWindow->Unlock();
 // SPDX-SnippetBegin
@@ -425,6 +428,12 @@ TBarApp::SaveSettings()
 		prefs.AddBool("rounded", fSettings.rounded);
 		prefs.AddBool("floating", fSettings.floating);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the Deskbar menu (docs/design/DESKBAR-MENU.md)
+		prefs.AddBool("allAppsApplets", fSettings.allAppsApplets);
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -514,6 +523,8 @@ TBarApp::InitSettings()
 	settings.layout = fDefaultSettings.layout = R5Deskbar::kLayoutVertical;
 	settings.rounded = fDefaultSettings.rounded = false;
 	settings.floating = fDefaultSettings.floating = true;
+	// the Deskbar menu: the desktop applets only in search
+	settings.allAppsApplets = fDefaultSettings.allAppsApplets = false;
 	// Fixed normal (Vertical) width for Default (R5)
 	settings.width = fDefaultSettings.width
 		= std::max(gMinimumWindowWidth, R5Deskbar::Size(228));
@@ -643,6 +654,12 @@ TBarApp::InitSettings()
 			settings.floating = prefs.GetBool("floating",
 				fDefaultSettings.floating);
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			settings.allAppsApplets = prefs.GetBool("allAppsApplets",
+				fDefaultSettings.allAppsApplets);
+// SPDX-SnippetEnd
 		}
 
 		// constrain width setting within limits
@@ -685,6 +702,19 @@ TBarApp::MessageReceived(BMessage* message)
 			if (!R5Deskbar::InstallerMode())
 				_SetStyle(message);
 			break;
+
+		// Desktop and Deskbar: the desktop applets in All apps of the
+		// Deskbar menu (docs/design/DESKBAR-MENU.md), absolute
+		case R5Deskbar::kMsgAllAppsApplets:
+		{
+			bool on;
+			if (message->FindBool("on", &on) == B_OK
+				&& !R5Deskbar::InstallerMode()) {
+				fSettings.allAppsApplets = on;
+				SaveSettings();
+			}
+			break;
+		}
 
 		// Deskbar's installer mode (docs/design/INSTALLER.md, step 2)
 		case R5_INSTALLER_BUSY:
@@ -1206,6 +1236,16 @@ TBarApp::MessageReceived(BMessage* message)
 			status_t error = rosterPrivate.ShutDown(reboot, confirm, false);
 			if (error != B_OK)
 				fprintf(stderr, "Shutdown failed: %s\n", strerror(error));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Deskbar's stderr is not kept: the installer's pill shut down
+			// "did nothing" without a trace (X1, 16 Dec 2026).
+			if (error != B_OK) {
+				syslog(LOG_WARNING, "Deskbar: %s failed: %s\n",
+					reboot ? "restart" : "shut down", strerror(error));
+			}
+// SPDX-SnippetEnd
 
 			break;
 		}

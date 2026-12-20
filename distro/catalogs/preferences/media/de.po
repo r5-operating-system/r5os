@@ -1,0 +1,663 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.Haiku-Media\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "This hardware has no controls."
+msgstr "Diese Hardware hat keine Regler."
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Headphone Surround:"
+msgstr "Kopfhörer-Surround:"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "One channel strip per source, with level meters"
+msgstr "Ein Kanalzug pro Quelle, mit Pegelanzeigen"
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Output latency: %.1f ms"
+msgstr "Ausgabelatenz: %.1f ms"
+
+#, fuzzy
+msgctxt "Midi View"
+msgid "There are no SoundFonts installed."
+msgstr "Es sind keine SoundFonts installiert."
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "I/O"
+msgstr "E/A"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Input"
+msgstr "Eingang"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "4k Hz"
+msgstr "4k Hz"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Could not save headphone surround."
+msgstr "Kopfhörer-Surround konnte nicht gespeichert werden."
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Name:"
+msgstr "Name:"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "In / Out"
+msgstr "Ein / Aus"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Could not save the engine buffer."
+msgstr "Der Engine-Puffer konnte nicht gespeichert werden."
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Test Tone"
+msgstr "Testton"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Custom"
+msgstr "Eigene"
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Lock output format"
+msgstr "Ausgabeformat sperren"
+
+#, fuzzy
+msgctxt "System name"
+msgid "Media"
+msgstr "Medien"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "16k Hz"
+msgstr "16k Hz"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Flat is built in. Choose another name."
+msgstr "Flat ist eingebaut. Wähle einen anderen Namen."
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "On"
+msgstr "Ein"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "8k Hz"
+msgstr "8k Hz"
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Restarting stops all sound for a few seconds. Programs that play may need to start playing again."
+msgstr "Ein Neustart stoppt jeden Klang für ein paar Sekunden. Programme, die gerade abspielen, müssen eventuell neu starten."
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Stereo (2.0)"
+msgstr "Stereo (2.0)"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "On"
+msgstr "Ein"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Low Latency (256 samples)"
+msgstr "Niedrige Latenz (256 Samples)"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Stereo"
+msgstr "Stereo"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "No audio or video devices were found."
+msgstr "Es wurden keine Audio- oder Videogeräte gefunden."
+
+#, fuzzy
+msgctxt "Media window"
+msgid "Inputs, outputs and how each device runs"
+msgstr "Eingänge, Ausgänge und wie jedes Gerät läuft"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Could not change the sample rate:\n%error%"
+msgstr "Die Abtastrate konnte nicht geändert werden:\n%error%"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "When audio drops out or stops"
+msgstr "Wenn der Klang aussetzt oder stoppt"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Mono"
+msgstr "Mono"
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Main Out"
+msgstr "Hauptausgang"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Video In"
+msgstr "Video-Eingang"
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Stereo Out"
+msgstr "Stereo-Ausgang"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Unlock to put back the engine buffer, headphone surround and USB layout."
+msgstr "Entsperre, um Engine-Puffer, Kopfhörer-Surround und USB-Anordnung zurückzusetzen."
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Video Out"
+msgstr "Video-Ausgang"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "The equalizer could not be started."
+msgstr "Der Equalizer konnte nicht gestartet werden."
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Dropouts since start: %ld"
+msgstr "Aussetzer seit dem Start: %ld"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "Routing"
+msgstr "Routing"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Output: none"
+msgstr "Ausgabe: keine"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Flat"
+msgstr "Flat"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "USB Layout:"
+msgstr "USB-Anordnung:"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Delete Preset"
+msgstr "Preset löschen"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "The mixer plays to no output."
+msgstr "Der Mixer spielt auf keinen Ausgang."
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "The latency is what the media server reports, not a measurement."
+msgstr "Die Latenz ist der Wert des Medienservers, keine Messung."
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Preset:"
+msgstr "Preset:"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Device"
+msgstr "Gerät"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Output and input"
+msgstr "Ausgang und Eingang"
+
+#, fuzzy
+msgctxt "Routing page"
+msgid "Tidy Up"
+msgstr "Aufräumen"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "125 Hz"
+msgstr "125 Hz"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "10-band graphic EQ on an output"
+msgstr "Grafischer 10-Band-EQ an einem Ausgang"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Could not save the USB layout."
+msgstr "Die USB-Anordnung konnte nicht gespeichert werden."
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Saved. Restart the media server to apply (Diagnostics)."
+msgstr "Gespeichert. Starte den Medienserver neu, um es zu übernehmen (Diagnose)."
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "The mixer could not be connected to the output again: %s. Restart the media server (Diagnostics)."
+msgstr "Der Mixer konnte nicht wieder mit dem Ausgang verbunden werden: %s. Starte den Medienserver neu (Diagnose)."
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Restarting…"
+msgstr "Neustart…"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "7.1"
+msgstr "7.1"
+
+#, fuzzy
+msgctxt "Midi View"
+msgid "SoundFonts"
+msgstr "SoundFonts"
+
+#, fuzzy
+msgctxt "Routing page"
+msgid "Show All"
+msgstr "Alle anzeigen"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "Diagnostics"
+msgstr "Diagnose"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "500 Hz"
+msgstr "500 Hz"
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Output latency: unknown"
+msgstr "Ausgabelatenz: unbekannt"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Engine Buffer:"
+msgstr "Engine-Puffer:"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Sample Rate"
+msgstr "Abtastrate"
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Mixer Setup"
+msgstr "Mixer-Einstellungen"
+
+#, fuzzy
+msgctxt "Routing page"
+msgid "Routing"
+msgstr "Routing"
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Headroom: lower the output by 3 dB"
+msgstr "Headroom: Ausgang um 3 dB absenken"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "The equalizer could not be put between the mixer and the output: %s"
+msgstr "Der Equalizer konnte nicht zwischen Mixer und Ausgang gesetzt werden: %s"
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Not running"
+msgstr "Läuft nicht"
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Pan control on stereo channels"
+msgstr "Panorama auf Stereokanälen"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "Mixer"
+msgstr "Mixer"
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "A short 440 Hz tone through the system mixer to the output."
+msgstr "Ein kurzer 440-Hz-Ton über den Systemmixer zum Ausgang."
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "The system mixer is not running."
+msgstr "Der Systemmixer läuft nicht."
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Output: %s"
+msgstr "Ausgabe: %s"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Output"
+msgstr "Ausgang"
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Dropouts since start: unknown"
+msgstr "Aussetzer seit dem Start: unbekannt"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "2k Hz"
+msgstr "2k Hz"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "On puts the EQ between the mixer and the output. After a media server restart, turn it on again."
+msgstr "Ein setzt den EQ zwischen Mixer und Ausgang. Schalte ihn nach einem Neustart des Medienservers wieder ein."
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Sample Rate Conversion:"
+msgstr "Abtastratenwandlung:"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "In"
+msgstr "Ein"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "Patch any output to any input"
+msgstr "Verbinde jeden Ausgang mit jedem Eingang"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "31 Hz"
+msgstr "31 Hz"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Save Preset"
+msgstr "Preset speichern"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Hardware Controls"
+msgstr "Hardware-Regler"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "%d channels"
+msgstr "%d Kanäle"
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Media server"
+msgstr "Medienserver"
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Output"
+msgstr "Ausgang"
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "%.1f dB"
+msgstr "%.1f dB"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Unlock to change the engine buffer, headphone surround and USB layout."
+msgstr "Entsperre, um Engine-Puffer, Kopfhörer-Surround und USB-Anordnung zu ändern."
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "I/O Buffer Size"
+msgstr "E/A-Puffergröße"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "62 Hz"
+msgstr "62 Hz"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "Channel EQ"
+msgstr "Kanal-EQ"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Channels"
+msgstr "Kanäle"
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Lock input format"
+msgstr "Eingabeformat sperren"
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Channel Mapping"
+msgstr "Kanalzuordnung"
+
+#, fuzzy
+msgctxt "MediaPlayer-PeakView"
+msgid "Lock Peaks"
+msgstr "Spitzen halten"
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Restart Media Server"
+msgstr "Medienserver neu starten"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Pro Audio (128 samples)"
+msgstr "Pro-Audio (128 Samples)"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "The system mixer is not running."
+msgstr "Der Systemmixer läuft nicht."
+
+#, fuzzy
+msgctxt "Media window"
+msgid "The SoundFont the built-in synthesizer plays"
+msgstr "Die SoundFont, die der eingebaute Synthesizer spielt"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Automatic"
+msgstr "Automatisch"
+
+#. Keeps the sound card's usual buffer
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Normal"
+msgstr "Normal"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "5.1"
+msgstr "5.1"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Media"
+msgstr "Medien"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "250 Hz"
+msgstr "250 Hz"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Bypass"
+msgstr "Bypass"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Save Preset…"
+msgstr "Preset speichern…"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "1k Hz"
+msgstr "1k Hz"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "Gain"
+msgstr "Gain"
+
+#, fuzzy
+msgctxt "Routing page"
+msgid "Drag from an output to an input to connect. Right-click a cable to disconnect."
+msgstr "Ziehe von einem Ausgang zu einem Eingang, um zu verbinden. Rechtsklicke auf ein Kabel, um zu trennen."
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Could not make \"%device%\" the default:\n%error%"
+msgstr "\"%device%\" konnte nicht zum Standard gemacht werden:\n%error%"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "MIDI"
+msgstr "MIDI"
+
+#, fuzzy
+msgctxt "Midi View"
+msgid "Please select a SoundFont."
+msgstr "Wähle eine SoundFont."
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Off"
+msgstr "Aus"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "The equalizer is in use."
+msgstr "Der Equalizer wird verwendet."
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Channel Mapping…"
+msgstr "Kanalzuordnung…"
+
+#, fuzzy
+msgctxt "Channel EQ"
+msgid "The equalizer is not connected as expected."
+msgstr "Der Equalizer ist nicht wie erwartet verbunden."
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Turn on \"Allow output channel remapping\" or \"Allow input channel remapping\" under Setup to map the channels."
+msgstr "Schalte unter Setup \"Allow output channel remapping\" oder \"Allow input channel remapping\" ein, um die Kanäle zuzuordnen."
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "No program is playing through the mixer now."
+msgstr "Gerade spielt kein Programm über den Mixer."
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Mute"
+msgstr "Stumm"
+
+#, fuzzy
+msgctxt "Routing page"
+msgid "The media server is not running."
+msgstr "Der Medienserver läuft nicht."
+
+#, fuzzy
+msgctxt "Diagnostics"
+msgid "Running"
+msgstr "Läuft"
+
+#, fuzzy
+msgctxt "Media window"
+msgid "Audio Devices"
+msgstr "Audiogeräte"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Default"
+msgstr "Standard"
+
+#, fuzzy
+msgctxt "Routing page"
+msgid "Add-ons…"
+msgstr "Add-ons…"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Out"
+msgstr "Aus"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "4 channels"
+msgstr "4 Kanäle"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "None"
+msgstr "Keine"
+
+#, fuzzy
+msgctxt "Routing page"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
+msgctxt "Mixer"
+msgid "Input Gain Mode:"
+msgstr "Eingangsverstärkung:"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "Media"
+msgstr "Medien"
+
+#, fuzzy
+msgctxt "Audio devices"
+msgid "%d samples"
+msgstr "%d Samples"

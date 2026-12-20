@@ -4,6 +4,7 @@
  */
 
 
+#include "SettingsIndex.h"
 #include "SettingsManager.h"
 #include "SettingsMessages.h"
 #include "SettingsStorage.h"
@@ -103,6 +104,7 @@ SettingsApp::ReadyToRun()
 {
 	fWindow = new SettingsWindow(&fManager, &fStorage);
 	fManager.LoadAddOns(fWindow->Context());
+	write_settings_index(&fManager);
 	fWindow->ModulesLoaded();
 	fWindow->Show();
 	if (fPendingPage.Length() > 0) {

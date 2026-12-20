@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# libr5media.so: the sound devices and the system mixer's settings that more
+# than one program shows (R5Media.h, docs/LIBR5.md "Media calls"). Both
+# images install it; the Sound page of Settings, the Deskbar speaker
+# (desklink) and Media link it. scripts/apply-r5media.py copies this folder
+# to src/libs/r5media. libr5ui has the driver settings and the lock.
+SubDir HAIKU_TOP src libs r5media ;
+
+SharedLibrary [ MultiArchDefaultGristFiles libr5media.so ] :
+	R5Media.cpp
+	: be media libr5ui.so [ TargetLibstdc++ ]
+	;

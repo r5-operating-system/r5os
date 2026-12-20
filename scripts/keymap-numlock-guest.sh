@@ -33,7 +33,8 @@ fail() { result "$1 FAIL $2"; }
 info() { result "$1 INFO $2"; }
 hh() { timeout 5 /bin/hey "$@"; }
 
-KM=application/x-vnd.Haiku-Keymap
+# Keymap is a launcher since #5674: its picture is on the Keyboard page.
+KM=application/x-vnd.R5OS-Settings
 NUM=32                                # B_NUM_LOCK, 0x20
 P=/boot/home/users/user/ui_probe
 chmod +x $P 2> /dev/null
@@ -85,7 +86,7 @@ else
 	fail 3801 "no Num Lock in input_server's modifiers after LockSettings = NumLock"
 fi
 
-/boot/system/preferences/Keymap > /dev/null 2>&1 &
+/boot/system/preferences/Settings --page keyboard > /dev/null 2>&1 &
 sleep 6
 shot 3801-keymap-numlock-light
 hh $KM quit > /dev/null 2>&1

@@ -87,7 +87,7 @@ msgid "Columns:"
 msgstr ""
 
 msgctxt "Settings: Display"
-msgid "The screen mode could not be set.\n"
+msgid "Couldn't set the screen mode.\n"
 msgstr ""
 
 msgctxt "Settings: Display"
@@ -107,7 +107,7 @@ msgid "This workspace"
 msgstr ""
 
 msgctxt "Settings: Display"
-msgid "Screens, resolution, and workspaces"
+msgid "Screens, resolution and workspaces"
 msgstr ""
 
 msgctxt "Settings: Display"
