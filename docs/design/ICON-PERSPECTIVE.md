@@ -476,3 +476,23 @@ The owner asked for Patience next, in perspective. Its icon (`scripts/generate-p
 
 ![Patience P2b](icon-perspective/patience-p2b.png)
 ![Patience P2b on a dark background](icon-perspective/patience-p2b-dark.png)
+
+## 13. Doubles icon (from 20 Dec 2026)
+
+The owner asked for Doubles after Patience, in perspective. Its icon (`scripts/generate-doubles-icon.py`, owner 15 Dec 2026) is the cube of Haiku's Sudoku icon four times, recoloured, without a shadow.
+
+**Round 1: five directions** (`icon-perspective/doubles_sketches.py`), drawn like Patience's, with the game's own tile colours (`docs/design/DOUBLES.md`, "Tiles") and its numbers in Manrope Bold, printed on the tiles' tops along the 45° axis like Writan's lines. D1 four tiles 2, 4, 8, 16 lying on the floor; D2 the same on a low board; D3 two tiles with a 2, the front one sliding; D4 a 4 lying on a 2, the double; D5 one big tile with a 2.
+
+![Doubles round 1](icon-perspective/doubles-round1.png)
+![Doubles round 1 on a dark background](icon-perspective/doubles-round1-dark.png)
+
+**Round 2: D4.** As with Patience, the top tile casts its shadow straight to the right onto the lower tile. D4a a 4 on a 2; D4b a 2 on a 2; D4c thicker and bigger.
+
+![Doubles round 2](icon-perspective/doubles-round2.png)
+![Doubles round 2 on a dark background](icon-perspective/doubles-round2-dark.png)
+
+**Round 3: D4a bigger, and the perspective checked.** The owner chose D4a and asked for it bigger and for a check of the perspective. The tiles are now 32 units instead of 26 (at 64 px from 4 to 61 across and 13 to 63 down, like Writan's). At 256 next to Haiku's hard disk, with the floor axes through the front corner, the lower tile's left edge runs along the 26.6° axis and its right edge along the 45° axis, as the hard disk's do.
+
+![Doubles round 3](icon-perspective/doubles-round3.png)
+![Doubles round 3 on a dark background](icon-perspective/doubles-round3-dark.png)
+![Doubles next to Haiku's hard disk](icon-perspective/doubles-perspective.png)
