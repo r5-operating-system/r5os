@@ -133,6 +133,9 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .cat:hover{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel);background:linear-gradient(var(--card),#f3f8ff)}
 .dark .cat:hover{background:var(--card)}
 .cat img{width:40px;height:40px;flex:none}
+/* chosen category: the accent colour, as the chosen card on Settings home */
+.cat.sel{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel);background:color-mix(in srgb,var(--sel) 9%,var(--card))}
+.cat.sel .n{color:var(--sel)}
 .cat .n{font-weight:800;font-size:13.5px;display:flex;justify-content:space-between;gap:8px}.cat .n span{font-weight:600;color:var(--sub);font-size:11.5px}
 .cat .s{color:var(--sub);font-size:11.5px;margin:1px 0 6px}
 .cat .tg{display:flex;flex-wrap:wrap;gap:4px}
@@ -245,8 +248,9 @@ const CATS=[['games','Games','Play alone or with friends',88,['Memory','Patience
  ['business','Business','Money, invoices and office work',12,['GnuCash','KMyMoney']],
  ['systemandutilities','System and Utilities','Keep your computer tidy',96,['HTop','Partition tools']],
  ['fonts','Fonts','New letters for your documents',42,['Noto','Fira']]];
+document.addEventListener('click',e=>{const c=e.target.closest('.cat');if(!c)return;document.querySelectorAll('.cat').forEach(x=>x.classList.toggle('sel',x===c));});
 const R5APPS=['Memory','Patience','Doubles','Writan','Sendan','Aomi','Godot'];
-catgrid.innerHTML=CATS.map(c=>`<div class="cat"><img src="shots/cat-${c[0]}.png" alt=""><div style="flex:1"><div class="n">${c[1]}<span>${c[3]}</span></div><div class="s">${c[2]}</div><div class="tg">${c[4].map(a=>R5APPS.includes(a)?`<span class="made">${a}</span>`:`<span class="tag">${a}</span>`).join('')}</div></div></div>`).join('');
+catgrid.innerHTML=CATS.map((c,i)=>`<div class="cat${i===0?' sel':''}"><img src="shots/cat-${c[0]}.png" alt=""><div style="flex:1"><div class="n">${c[1]}<span>${c[3]}</span></div><div class="s">${c[2]}</div><div class="tg">${c[4].map(a=>R5APPS.includes(a)?`<span class="made">${a}</span>`:`<span class="tag">${a}</span>`).join('')}</div></div></div>`).join('');
 const slides=[['APP OF THE WEEK','Godot','Make 2D and 3D games. On R5 they draw with your graphics card.',1,'shots/godot.png'],
  ['NEW','Sendan','Mail with your folders and searches, in the R5 look.',1,'shots/sendan.png'],
  ['GAMES','Patience','A quiet card game for one, with hints when you are stuck.',1,'shots/patience.png'],
