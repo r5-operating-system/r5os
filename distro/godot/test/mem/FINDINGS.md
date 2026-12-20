@@ -7,7 +7,7 @@ First round: the same Godot 4.8 editor (godot-r5 `c58c9f7`) on Linux, with Vulka
 
 ## How it was measured
 
-`run-mem-linux.sh` (Linux) and `run-mem.sh` (R5, `listarea`) open the editor on `project/`, an empty project with the `mem` plug-in. The plug-in prints Godot's own counters (static memory, video memory, pipeline compilations, driver and adapter) at four moments: ready, idle (5 s later), redraw (after redrawing every open editor), and scene (a 3D scene with a mesh and a light open). The script logs the process memory at the same moments: on Linux `/proc/<pid>/smaps` grouped by mapping name, on R5 `listarea` grouped by area name. The variants:
+`run-mem-linux.sh` (Linux) and `run-mem.sh` (R5, `listarea`) open the editor on `project/`, an empty project with the `mem` plug-in. The plug-in prints Godot's own counters (static memory, video memory, pipeline compilations, driver and adapter) at four moments: ready (5 s after the start), idle (30 s later, the editor left alone), redraw (after 30 s of drawing every frame with "Update Continuously"), and scene (10 s after opening `main.tscn`, a 2D scene with one coloured square, in the 2D editor). The plug-in has waited these times since round 1; this text said 5 s for idle and a 3D scene until 20 Dec, which was wrong. The script logs the process memory at the same moments: on Linux `/proc/<pid>/smaps` grouped by mapping name, on R5 `listarea` grouped by area name. The variants:
 
 | Variant | What it changes |
 |---|---|
