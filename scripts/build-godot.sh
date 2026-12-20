@@ -171,11 +171,12 @@ fi
 echo "$stamp" >"$BINARY_OUT/godot.r5.$GODOT_TARGET.x86_64.commit"
 cp "$SRC/LICENSE.txt" "$SRC/COPYRIGHT.txt" "$OUT/"
 # g6 gets its games from scripts/godot-g6-export.sh, run after this script.
-rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3" "$OUT/g4" "$OUT/g5" "$OUT/g6" "$OUT/g7" "$OUT/e0" "$OUT/e1"
+rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3" "$OUT/g4" "$OUT/g5" "$OUT/g6" "$OUT/g7" \
+	"$OUT/e0" "$OUT/e1" "$OUT/e2" "$OUT/e3"
 cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/godot/test/g2" \
 	"$ROOT/distro/godot/test/g3" "$ROOT/distro/godot/test/g4" "$ROOT/distro/godot/test/g5" \
 	"$ROOT/distro/godot/test/g6" "$ROOT/distro/godot/test/g7" "$ROOT/distro/godot/test/e0" \
-	"$ROOT/distro/godot/test/e1" "$OUT/"
+	"$ROOT/distro/godot/test/e1" "$ROOT/distro/godot/test/e2" "$ROOT/distro/godot/test/e3" "$OUT/"
 # E4: the templates package test; distro/godot/pack-godot.sh makes it.
 rm -rf "$OUT/e4"
 cp -r "$ROOT/distro/godot/test/e4" "$OUT/"
