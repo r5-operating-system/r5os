@@ -170,6 +170,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .vtab td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}.vtab tr:last-child td{border-bottom:0}
 .vtab .c{text-align:center}.vtab td.c{color:#17a34a;font-weight:800;font-size:14px}.vtab .r{text-align:right}.vtab td.no{color:#c2410c}
 .vtab .vsub{display:block;font-size:11px;color:var(--sub)}.vtab .rec{display:block;font-style:normal;font-size:11px;color:var(--sel);font-weight:700}
+.vtab tr.later td:not(.r){color:color-mix(in srgb,var(--sub) 70%,transparent)}.vtab tr.later td b{color:inherit}
 .vtab .ib{height:28px;padding:0 18px}.vtab .btn:disabled{opacity:.5}
 .tpage{display:none}.tpage.on{display:block}
 .about2{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;padding:14px 16px;margin-top:10px}.about2 h3,.list2 h3{margin:0 0 6px;font-size:13px;font-weight:800}
@@ -287,8 +288,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
     <div class="rev"><b>Good on R5</b> <span class="stars" style="font-size:10px">★★★★★</span><p>The 3D demo runs smoothly.</p><span>tomas · 1 month ago · version 4.4.1</span></div></div></div>
    <div class="tpage" data-t="versions"><div class="card vtab"><table>
     <thead><tr><th>Version</th><th>Source</th><th>Date</th><th>Size</th><th>Requires R5</th><th></th></tr></thead>
-    <tbody><tr><td><b>4.6 beta</b></td><td>R5</td><td>18 Dec 2026</td><td>148 MB</td><td class="no">2026.2 or newer · you have 2026.1</td><td class="r"><button class="btn" disabled>Install</button></td></tr><tr><td><b>4.5</b> <em class="rec">The store's pick</em></td><td>R5</td><td>12 Dec 2026</td><td>142 MB</td><td>2026.1 or newer</td><td class="r"><button class="ib">Install</button></td></tr><tr><td><b>4.4.1</b></td><td>R5</td><td>21 Nov 2026</td><td>139 MB</td><td>2026.1 or newer</td><td class="r"><button class="btn">Install</button></td></tr><tr><td><b>4.5.1</b></td><td>HaikuPorts <span class="vsub">newer, not tested on R5</span></td><td>19 Dec 2026</td><td>144 MB</td><td>any version</td><td class="r"><button class="btn">Install</button></td></tr></tbody></table>
-    <div class="vnote">4.6 beta needs a newer R5. <a href="#">Software update</a> shows when it is there.</div></div></div>
+    <tbody><tr class="later"><td><b>4.6 beta</b></td><td>R5</td><td>18 Dec 2026</td><td>148 MB</td><td>2026.2 or newer</td><td class="r"><button class="btn">Update R5…</button></td></tr><tr><td><b>4.5</b> <em class="rec">The store's pick</em></td><td>R5</td><td>12 Dec 2026</td><td>142 MB</td><td>2026.1 or newer</td><td class="r"><button class="ib">Install</button></td></tr><tr><td><b>4.4.1</b></td><td>R5</td><td>21 Nov 2026</td><td>139 MB</td><td>2026.1 or newer</td><td class="r"><button class="btn">Install</button></td></tr><tr><td><b>4.5.1</b></td><td>HaikuPorts <span class="vsub">newer, not tested on R5</span></td><td>19 Dec 2026</td><td>144 MB</td><td>any version</td><td class="r"><button class="btn">Install</button></td></tr></tbody></table></div></div>
    <div class="tpage" data-t="info"><div class="card info2">
     <span>Version</span><b>4.5</b><span>Source</span><b>R5 (also on HaikuPorts)</b><span>Size</span><b>142 MB</b><span>Developer</span><b>Godot Engine contributors</b><span>License</span><b>MIT</b><span>Website</span><b>godotengine.org</b></div></div>
   </section>
