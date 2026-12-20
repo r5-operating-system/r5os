@@ -388,3 +388,18 @@ The gear in a screenshot of the Settings window with the Deskbar menu open (`gea
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.
 - `measure_icons.py` fails on Tracker's Person icon ("shape type"); not looked into.
+
+## 10. Writan icon (from 20 Dec 2026)
+
+The owner asked for the same design session for Writan, with its earlier decision (4 Dec 2026, `docs/design/WRITAN.md`, "App icon": a white tile nearly face on, one bar in the pebble colours, shadow to the lower left, no outline) to be made again by the rules of this document (conflict C1). Only the program icon: Writan's document icons are Haiku's PDF sheet and already pass (section 3).
+
+![Writan and Sendan now, next to StyledEdit, Mail, the gear and DiskProbe](icon-perspective/writan-now.png)
+
+**Round 1: six directions** (`icon-perspective/writan_sketches.py`), all on the floor axes, light from the upper left, outline 1.5 units, shadow on the floor to the right: A a sheet lying on the floor with text lines and the R5 bar; B a sheet standing upright with the bar; C a sheet with a fountain pen lying on it; D a fountain-pen nib, standing, R5 blue; E a typewriter with a sheet in it; F a stack of sheets. **The owner chose C.**
+
+![Round 1](icon-perspective/writan-round1.png)
+
+**Round 2: C as large as StyledEdit.** The owner saw C as smaller than StyledEdit's sheet. Measured at 64 px (opaque part): C 54 x 39 with 1248 pixels, StyledEdit 63 x 60 with 1989. A sheet flat on the floor stays low. Three versions: C1 the sheet as wide as the icon allows, the pen flat on it (59 x 44, 1565); C2 a thick writing pad with the pen raised, as StyledEdit's pencil (56 x 59, 1595); C3 a thin sheet with the pen raised (57 x 57, 1520). C2 and C3 are as tall as StyledEdit but still fill less, because the pen is thin. Next: the owner picks one.
+
+![Round 2, next to StyledEdit and Mail](icon-perspective/writan-round2.png)
+![Round 2 on a dark background](icon-perspective/writan-round2-dark.png)
