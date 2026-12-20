@@ -25,11 +25,13 @@ body.dark{background:radial-gradient(ellipse 1400px 420px at 30% 120%,#23324f 0 
 .tab .cb{width:15px;height:15px;border:1px solid #b18f00;background:#fff3b5}
 .tab .zb{margin-left:auto;width:16px;height:16px;position:relative}.tab .zb::before,.tab .zb::after{content:"";position:absolute;border:1px solid #9a7c00;background:#fff3b5}
 .tab .zb::before{left:0;top:0;width:10px;height:10px}.tab .zb::after{right:0;bottom:0;width:10px;height:10px}
-.win{max-width:1180px;border:1px solid #8f9bb0;background:var(--glass);backdrop-filter:blur(22px) saturate(140%);box-shadow:0 14px 40px rgba(20,40,80,.35);display:flex;flex-direction:column}
+.win{max-width:1180px;border:1px solid #8f9bb0;background:var(--glass);backdrop-filter:blur(22px) saturate(140%);box-shadow:0 14px 40px rgba(20,40,80,.35);display:flex;flex-direction:column;height:max(600px,calc(100vh - 150px))}
+/* the bottom bar is always visible: only the page between menu bar and bottom bar scrolls (owner, 20 Dec 2026) */
 .flat .win{background:var(--panel);backdrop-filter:none;box-shadow:0 2px 6px rgba(0,0,0,.25)}
 .flat *{animation:none!important;transition:none!important}
 .menu{display:flex;gap:2px;padding:3px 6px;border-bottom:1px solid var(--hair)}.menu span{padding:2px 8px}
-main{padding:12px;min-height:560px}
+main{padding:12px;flex:1;min-height:0;overflow:auto}
+main::-webkit-scrollbar{width:12px}main::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--sub) 35%,transparent);border-radius:6px;border:3px solid transparent;background-clip:padding-box}
 .view{display:none}.view.on{display:block}
 .card{background:var(--card);border:1px solid var(--line)}
 .banner{display:grid;grid-template-columns:1fr 1.25fr;height:250px;overflow:hidden;position:relative}
@@ -150,7 +152,8 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .dark .pills span.on{background:#4a5263}
 .vers{padding:4px 16px;margin-top:10px}.vers>div{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.vers>div:last-child{border:0}
 .vers img{width:28px;height:28px}.vers p{margin:0;flex:1;display:flex;flex-direction:column}.vers b{font-weight:800}.vers p span{color:var(--sub);font-size:11.5px}
-.vers .rec{font-style:normal;font-size:11px;color:var(--sel);font-weight:700}.vers .ib{height:28px;padding:0 18px}.req{font-size:11px;font-weight:700;padding:2px 8px;border-radius:9px;white-space:nowrap}.req.ok{color:#17733a;background:#dff3e5}.req.no{color:#9a3412;background:#fde7d9}.req.any{color:var(--sub);background:var(--panel)}
+.vers .rec{font-style:normal;font-size:11px;color:var(--sel);font-weight:700}.vers .ib{height:28px;padding:0 18px}.hwa{font-size:11px;font-weight:600;padding:2px 8px;border-radius:9px;color:var(--sub);background:rgba(120,135,160,.12);white-space:nowrap}
+.req{font-size:11px;font-weight:700;padding:2px 8px;border-radius:9px;white-space:nowrap}.req.ok{color:#17733a;background:#dff3e5}.req.no{color:#9a3412;background:#fde7d9}.req.any{color:var(--sub);background:var(--panel)}
 .dark .req.ok{color:#8fe0a8;background:#1e3a2a}.dark .req.no{color:#ffb38a;background:#40281c}
 .vers .btn:disabled{opacity:.5}.vnote a{color:var(--sel)}
 .vnote{color:var(--sub);font-size:11.5px}
@@ -167,7 +170,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .modern .pills{border-radius:8px}.modern .pills span{border-radius:6px}
 
 /* app heading with facts (version, size...) like Apple's and Microsoft's stores; install block in three places (owner: a block at the right of the heading) */
-.apphead{align-items:center;gap:18px;padding:18px}.apphead .hl{height:104px;display:flex;flex-direction:column;justify-content:space-between}.apphead .facts{margin-top:0}.apphead h1{line-height:1.15}.apphead .appicon{width:104px;height:104px;margin:0;flex:none;font-size:11px}.apphead .hr{align-self:center}.apphead .hl{flex:1}.apphead .hr{display:flex;flex-direction:column;align-items:center;gap:10px}
+.apphead{align-items:center;gap:18px;padding:18px}.apphead .hl{height:112px;display:flex;flex-direction:column;justify-content:space-between}.apphead .facts{margin-top:0}.apphead h1{line-height:1.15}.apphead .appicon{width:112px;height:112px;margin:0;flex:none;font-size:11px}.apphead .hr{align-self:center}.apphead .hl{flex:1}.apphead .hr{display:flex;flex-direction:column;align-items:center;gap:10px}
 .facts{display:flex;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 .facts div{display:flex;flex-direction:column;padding:0 18px;border-left:1px solid var(--line)}.facts div:first-child{padding-left:0;border:0}
 .facts div{flex-direction:row;align-items:center;gap:8px}.facts img{width:24px;height:24px}.facts p{margin:0;display:flex;flex-direction:column}
@@ -185,10 +188,10 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .ix{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--sub);display:none;place-items:center;font-size:12px}
 .ib.busy+.ix{display:grid}
 .isub{font-size:11px;color:var(--sub);text-align:center}.iother{font-size:11.5px;color:var(--sel);text-decoration:none;text-align:center}.iother:hover{text-decoration:underline}.irow{display:flex;align-items:center;gap:6px;width:100%}.irow .ib{flex:1}
-.hr{align-self:stretch!important;display:flex;align-items:stretch;justify-content:flex-end;width:250px;height:104px;box-sizing:border-box;padding:10px 14px 6px;margin:0;background:var(--card);border:1px solid var(--line);border-radius:6px}
+.hr{align-self:stretch!important;display:flex;align-items:stretch;justify-content:flex-end;width:250px;height:112px;box-sizing:border-box;padding:9px 14px 6px;margin:0;background:var(--card);border:1px solid var(--line);border-radius:6px}
 .modern .hr{border-radius:8px}
 .apphead .hr{justify-content:space-between!important}.pick{display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 5px;border-radius:9px;font-size:10.5px;font-weight:700;color:var(--sel);background:color-mix(in srgb,var(--sel) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sel) 22%,transparent);white-space:nowrap}.pick img{width:11px;height:11px}
-.hlabels{display:flex;flex-wrap:nowrap;justify-content:center;gap:5px}
+.hlabels{display:flex;flex-wrap:wrap;row-gap:4px;justify-content:center;gap:5px}
 .getA{flex-direction:column;gap:3px;width:100%}.getA .ib{width:100%}.getA .isrc{width:100%;justify-content:center}
 .ga .getA{display:flex}
 .modern .ib,.modern .isrc{border-radius:7px}
@@ -211,7 +214,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
  <main>
   <section class="view on" data-view="home">
    <div class="card banner">
-    <div class="t"><span class="kick" id="hk">APP OF THE WEEK</span><h1 id="hn">Godot</h1><p id="hp">Make 2D and 3D games. On R5 they draw with your graphics card.</p>
+    <div class="t"><span class="kick" id="hk">APP OF THE WEEK</span><h1 id="hn">Godot</h1><p id="hp">Make 2D and 3D games. Hardware accelerated on R5.</p>
      <div class="row"><button class="acc">Get</button><span class="made" id="hm">Made for R5</span></div></div>
     <div class="pic"><img id="hi" src="shots/godot.png" alt=""></div>
     <div class="dots" id="dots"><i class="on"></i><i></i><i></i><i></i></div>
@@ -254,13 +257,13 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
     <div class="hl"><h1>Godot</h1><div class="d">Make 2D and 3D games and export them to R5, Windows, Linux and the web.</div>
      <div class="facts"><div><img src="shots/f-rating.png" alt=""><p><b>4.7</b><span>212 ratings</span></p></div><div><img src="shots/f-version.png" alt=""><p><b>4.5</b><span>Version</span></p></div><div><img src="shots/f-size.png" alt=""><p><b>142 MB</b><span>Size</span></p></div><div><img src="shots/f-category.png" alt=""><p><b>Develop</b><span>Category</span></p></div><div><img src="shots/f-license.png" alt=""><p><b>MIT</b><span>License</span></p></div></div>
      </div>
-    <div class="hr"><div class="hlabels"><span class="made">Made for R5</span><span class="pick"><img src="shots/f-rating.png" alt="">Editor's pick</span><span class="tag">Vulkan</span></div><div class="getA inst"></div></div>
+    <div class="hr"><div class="hlabels"><span class="made">Made for R5</span><span class="pick"><img src="shots/f-rating.png" alt="">Editor's pick</span><span class="tag">Hardware accelerated</span></div><div class="getA inst"></div></div>
    </div>
    <div class="pills" id="apptabs"><span class="on" data-t="about">About</span><span data-t="new">What's new</span><span data-t="reviews">Reviews</span><span data-t="versions">Versions</span><span data-t="info">Information</span></div>
    <div class="tpage on" data-t="about">
    <div class="viewer"><div class="big2"><img src="shots/godot.png" alt=""></div><div class="strip"><img class="on" src="shots/godot.png" alt=""><img src="shots/doubles.png" alt=""><img src="shots/memory.png" alt=""><img src="shots/patience.png" alt=""></div></div>
-    <div class="card about2"><div><h3>About</h3>Godot makes 2D and 3D games. The R5 version draws with your graphics card, and the games you export run on R5 as programs of their own.</div>
-     <div><h3>Ratings</h3><div class="rate"><b>4.7</b><div><div class="stars">★★★★★</div><span style="font-size:11px;color:var(--sub)">212 ratings, from Haiku's server</span></div></div></div></div>
+    <div class="card about2"><div><h3>About</h3>Godot makes 2D and 3D games. The R5 version is hardware accelerated, and the games you export run on R5 as programs of their own.</div>
+     <div><h3>Ratings</h3><div class="rate"><b>4.7</b><div><div class="stars">★★★★★</div><span style="font-size:11px;color:var(--sub)">212 ratings</span></div></div></div></div>
     <h2>More like this <a href="#">See all</a></h2>
     <div class="rail" id="likerail"></div>
    </div>
@@ -269,15 +272,15 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
     <div><b>4.4.1</b><span>R5 · 21 Nov 2026</span><p>Fixes for the editor's file dialogs.</p></div>
     <div><b>4.4</b><span>HaikuPorts · 2 Oct 2026</span><p>First version in the store.</p></div></div></div>
    <div class="tpage" data-t="reviews"><div class="card revs">
-    <div class="revtop"><div class="score"><b>4.7</b><div class="stars">★★★★★</div><span>212 ratings, from Haiku's server</span></div><div class="bars"><div class="bar5"><span>5</span><i><b style="width:78%"></b></i><em>165</em></div><div class="bar5"><span>4</span><i><b style="width:14%"></b></i><em>30</em></div><div class="bar5"><span>3</span><i><b style="width:4%"></b></i><em>9</em></div><div class="bar5"><span>2</span><i><b style="width:2%"></b></i><em>4</em></div><div class="bar5"><span>1</span><i><b style="width:2%"></b></i><em>4</em></div></div><button class="btn">Write a review</button></div>
+    <div class="revtop"><div class="score"><b>4.7</b><div class="stars">★★★★★</div><span>212 ratings</span></div><div class="bars"><div class="bar5"><span>5</span><i><b style="width:78%"></b></i><em>165</em></div><div class="bar5"><span>4</span><i><b style="width:14%"></b></i><em>30</em></div><div class="bar5"><span>3</span><i><b style="width:4%"></b></i><em>9</em></div><div class="bar5"><span>2</span><i><b style="width:2%"></b></i><em>4</em></div><div class="bar5"><span>1</span><i><b style="width:2%"></b></i><em>4</em></div></div><button class="btn">Write a review</button></div>
     <div class="rev"><b>Runs great</b> <span class="stars" style="font-size:10px">★★★★★</span><p>Exported my platformer in ten minutes.</p><span>pixelfox · 2 weeks ago · version 4.5</span></div>
     <div class="rev"><b>Editor is quick</b> <span class="stars" style="font-size:10px">★★★★☆</span><p>Starts fast; I miss a few plugins.</p><span>mara · 1 month ago · version 4.4.1</span></div>
-    <div class="rev"><b>Good on R5</b> <span class="stars" style="font-size:10px">★★★★★</span><p>The 3D demo runs smoothly with the graphics card.</p><span>tomas · 1 month ago · version 4.4.1</span></div></div></div>
+    <div class="rev"><b>Good on R5</b> <span class="stars" style="font-size:10px">★★★★★</span><p>The 3D demo runs smoothly.</p><span>tomas · 1 month ago · version 4.4.1</span></div></div></div>
    <div class="tpage" data-t="versions"><div class="card vers">
-    <div><img src="shots/f-version.png" alt=""><p><b>4.6 beta</b><span>R5 · 18 Dec 2026 · 148 MB</span></p><span class="req no">Requires R5 2026.2 or newer · you have 2026.1</span><button class="btn" disabled>Install</button></div>
-    <div><img src="shots/f-version.png" alt=""><p><b>4.5</b><span>R5 · 12 Dec 2026 · 142 MB</span></p><span class="req ok">Requires R5 2026.1 or newer</span><em class="rec">The store's pick</em><button class="ib">Install</button></div>
-    <div><img src="shots/f-version.png" alt=""><p><b>4.4.1</b><span>R5 · 21 Nov 2026 · 139 MB</span></p><span class="req ok">Requires R5 2026.1 or newer</span><button class="btn">Install</button></div>
-    <div><img src="shots/f-version.png" alt=""><p><b>4.5.1</b><span>HaikuPorts · 19 Dec 2026 · 144 MB · newer, not tested on R5: draws without the graphics card</span></p><span class="req any">Runs on R5 and Haiku</span><button class="btn">Install</button></div>
+    <div><img src="shots/f-version.png" alt=""><p><b>4.6 beta</b><span>R5 · 18 Dec 2026 · 148 MB</span></p><span class="hwa">Hardware accelerated</span><span class="req no">Requires R5 2026.2 or newer · you have 2026.1</span><button class="btn" disabled>Install</button></div>
+    <div><img src="shots/f-version.png" alt=""><p><b>4.5</b><span>R5 · 12 Dec 2026 · 142 MB</span></p><span class="hwa">Hardware accelerated</span><span class="req ok">Requires R5 2026.1 or newer</span><em class="rec">The store's pick</em><button class="ib">Install</button></div>
+    <div><img src="shots/f-version.png" alt=""><p><b>4.4.1</b><span>R5 · 21 Nov 2026 · 139 MB</span></p><span class="hwa">Hardware accelerated</span><span class="req ok">Requires R5 2026.1 or newer</span><button class="btn">Install</button></div>
+    <div><img src="shots/f-version.png" alt=""><p><b>4.5.1</b><span>HaikuPorts · 19 Dec 2026 · 144 MB · newer, not tested on R5</span></p><span class="req any">Runs on R5 and Haiku</span><button class="btn">Install</button></div>
     <div class="vnote">4.6 beta needs a newer R5. <a href="#">Software update</a> shows when it is there.</div></div></div>
    <div class="tpage" data-t="info"><div class="card info2">
     <span>Version</span><b>4.5</b><span>Source</span><b>R5 (also on HaikuPorts)</b><span>Size</span><b>142 MB</b><span>Developer</span><b>Godot Engine contributors</b><span>License</span><b>MIT</b><span>Website</span><b>godotengine.org</b></div></div>
@@ -325,7 +328,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('#apptabs span');
 {const q=new URLSearchParams(location.search).get('tab');if(q){const t=document.querySelector(`#apptabs span[data-t="${q}"]`);t&&t.click();}}
 const R5APPS=['Memory','Patience','Doubles','Writan','Sendan','Aomi','Godot'];
 catgrid.innerHTML=CATS.map((c,i)=>`<div class="cat${i===0?' sel':''}"><img src="shots/cat-${c[0]}.png" alt=""><div style="flex:1"><div class="n">${c[1]}<span>${c[3]}</span></div><div class="s">${c[2]}</div><div class="tg">${c[4].map(a=>R5APPS.includes(a)?`<span class="made">${a}</span>`:`<span class="tag">${a}</span>`).join('')}</div></div></div>`).join('');
-const slides=[['APP OF THE WEEK','Godot','Make 2D and 3D games. On R5 they draw with your graphics card.',1,'shots/godot.png'],
+const slides=[['APP OF THE WEEK','Godot','Make 2D and 3D games. Hardware accelerated on R5.',1,'shots/godot.png'],
  ['NEW','Sendan','Mail with your folders and searches, in the R5 look.',1,'shots/sendan.png'],
  ['GAMES','Patience','A quiet card game for one, with hints when you are stuck.',1,'shots/patience.png'],
  ['GAMES','Memory','Find the pairs, alone or against the clock.',1,'shots/memory.png']];
