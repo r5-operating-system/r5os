@@ -532,3 +532,12 @@ An NVMe drive shows Haiku's hard disk icon: the NVMe driver hands out the same `
 **Chosen (owner, 20 Dec 2026): N5 without the label.** The green board under an aluminium heat spreader, no text and no label (the right of the sheet below). I first recorded the version with the label, having read the owner's answer as my recommendation; the owner corrected it. The real icon is made in the NVMe driver in #5717.
 
 ![NVMe N5](icon-perspective/nvme-n5.png)
+
+## 16. The wave pebble in perspective (20 Dec 2026, "just for fun")
+
+The owner asked for the wave pebble in perspective, for fun. The pebble has one source (AGENTS.md, "The pebble"), so the sketches (`icon-perspective/pebble_sketches.py`) do not draw it: they render `distro/artwork/r5-symbol.hvif` as it is and lay that picture on a plane of Haiku's floor axes (an affine map, since the floor is a parallel projection). The thickness is the same picture, darker, stacked behind; the black line and the shadow come from its silhouette. W1 lying flat; W2 standing, facing left; W3 leaning back 20 degrees, as the Login card; W4 standing, facing right.
+
+![Pebble round 1](icon-perspective/pebble-round1.png)
+![Pebble round 1 on a dark background](icon-perspective/pebble-round1-dark.png)
+
+**Chosen (owner, 20 Dec 2026): W3**, the pebble leaning back. A design sheet only: no program shows it. An outline and a shadow on the pebble need the owner's word (AGENTS.md); a real icon from it, for example for WavePebble 3D, would be written by `scripts/generate-r5-artwork.py` like that program's icon now, and recorded as an exception there first.
