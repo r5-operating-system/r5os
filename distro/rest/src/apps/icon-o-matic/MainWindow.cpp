@@ -51,6 +51,11 @@
 #include "FlatIconExporter.h"
 #include "FlatIconFormat.h"
 #include "FlatIconImporter.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "FloorTools.h"
+// SPDX-SnippetEnd
 #include "IconObjectListView.h"
 #include "IconEditorApp.h"
 #include "IconView.h"
@@ -116,6 +121,19 @@ enum {
 
 	MSG_RENAME_OBJECT				= 'rnam',
 };
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Drawing on Haiku's floor axes (FloorTools.h)
+enum {
+	MSG_FLOOR_ADD_BOX				= 'flbx',
+	MSG_FLOOR_ADD_CYLINDER			= 'flcy',
+	MSG_FLOOR_ADD_OUTLINE			= 'flol',
+	MSG_FLOOR_ADD_SHADOW			= 'flsh',
+	MSG_FLOOR_LIGHT					= 'fllt',
+};
+// SPDX-SnippetEnd
 
 
 MainWindow::MainWindow(BRect frame, IconEditorApp* app,
@@ -441,6 +459,39 @@ MainWindow::MessageReceived(BMessage* message)
 				fCanvasView->SetMouseFilterMode(mode);
 			break;
 		}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case MSG_FLOOR_ADD_BOX:
+		case MSG_FLOOR_ADD_CYLINDER:
+		case MSG_FLOOR_ADD_OUTLINE:
+		case MSG_FLOOR_ADD_SHADOW:
+		case MSG_FLOOR_LIGHT:
+		{
+			Icon* icon = fDocument->Icon();
+			::Command* command = NULL;
+			if (message->what == MSG_FLOOR_ADD_BOX)
+				command = floor_add_box_command(icon, fCurrentColor->Color());
+			else if (message->what == MSG_FLOOR_ADD_CYLINDER) {
+				command = floor_add_cylinder_command(icon,
+					fCurrentColor->Color());
+			} else if (message->what == MSG_FLOOR_ADD_OUTLINE)
+				command = floor_add_outline_command(icon);
+			else if (message->what == MSG_FLOOR_ADD_SHADOW)
+				command = floor_add_shadow_command(icon);
+			else {
+				int32 face;
+				Style* style = icon->Styles()->ItemAt(
+					fStyleListView->CurrentSelection(0));
+				if (message->FindInt32("face", &face) == B_OK)
+					command = floor_light_command(icon, style, face);
+			}
+			if (command != NULL)
+				fDocument->CommandStack()->Perform(command);
+			break;
+		}
+// SPDX-SnippetEnd
 
 		case MSG_ADD_SHAPE: {
 			AddStylesCommand* styleCommand = NULL;
@@ -1003,6 +1054,17 @@ MainWindow::RestoreSettings(const BMessage* archive)
 		fMouseFilter64MI->SetMarked(mouseFilterMode == SNAPPING_64);
 		fMouseFilter32MI->SetMarked(mouseFilterMode == SNAPPING_32);
 		fMouseFilter16MI->SetMarked(mouseFilterMode == SNAPPING_16);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the Floor axes item follows the 16 x 16 one
+		BMenu* filterModeMenu = fMouseFilter16MI->Menu();
+		BMenuItem* floorItem = filterModeMenu != NULL
+			? filterModeMenu->ItemAt(filterModeMenu->IndexOf(fMouseFilter16MI)
+				+ 1) : NULL;
+		if (floorItem != NULL)
+			floorItem->SetMarked(mouseFilterMode == SNAPPING_FLOOR);
+// SPDX-SnippetEnd
 	}
 }
 
@@ -1040,11 +1102,45 @@ MainWindow::_Init()
 	fStyleListView->SetCommandStack(fDocument->CommandStack());
 	fStyleListView->SetSelection(fDocument->Selection());
 	fStyleListView->SetCurrentColor(fCurrentColor);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	{
+		// the light of Haiku's icons on the selected style, per face
+		BMenu* lightMenu = new BMenu(B_TRANSLATE("Light"));
+		const char* faces[3] = { B_TRANSLATE("Front face"),
+			B_TRANSLATE("Top face"), B_TRANSLATE("Right face") };
+		const int32 values[3] = { FLOOR_LIGHT_FRONT, FLOOR_LIGHT_TOP,
+			FLOOR_LIGHT_RIGHT };
+		for (int32 i = 0; i < 3; i++) {
+			BMessage* message = new BMessage(MSG_FLOOR_LIGHT);
+			message->AddInt32("face", values[i]);
+			lightMenu->AddItem(new BMenuItem(faces[i], message));
+		}
+		fStyleMenu->AddSeparatorItem();
+		fStyleMenu->AddItem(lightMenu);
+	}
+// SPDX-SnippetEnd
 
 	fStyleView->SetCommandStack(fDocument->CommandStack());
 	fStyleView->SetCurrentColor(fCurrentColor);
 
 	fShapeListView->SetMenu(fShapeMenu);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a box and a cylinder on Haiku's floor axes, the outline and the
+	// shadow of the whole icon
+	fShapeMenu->AddSeparatorItem();
+	fShapeMenu->AddItem(new BMenuItem(B_TRANSLATE("Add box"),
+		new BMessage(MSG_FLOOR_ADD_BOX)));
+	fShapeMenu->AddItem(new BMenuItem(B_TRANSLATE("Add cylinder"),
+		new BMessage(MSG_FLOOR_ADD_CYLINDER)));
+	fShapeMenu->AddItem(new BMenuItem(B_TRANSLATE("Add outline"),
+		new BMessage(MSG_FLOOR_ADD_OUTLINE)));
+	fShapeMenu->AddItem(new BMenuItem(B_TRANSLATE("Add shadow"),
+		new BMessage(MSG_FLOOR_ADD_SHADOW)));
+// SPDX-SnippetEnd
 	fShapeListView->SetCommandStack(fDocument->CommandStack());
 	fShapeListView->SetSelection(fDocument->Selection());
 
@@ -1355,6 +1451,15 @@ MainWindow::_CreateMenuBar()
 	fMouseFilter16MI = new BMenuItem(B_TRANSLATE_COMMENT("16 × 16",
 		"The '×' is the Unicode multiplication sign U+00D7"), message, '1');
 	filterModeMenu->AddItem(fMouseFilter16MI);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	message = new BMessage(MSG_MOUSE_FILTER_MODE);
+	message->AddInt32("mode", SNAPPING_FLOOR);
+	filterModeMenu->AddItem(new BMenuItem(B_TRANSLATE("Floor axes"), message,
+		'5'));
+// SPDX-SnippetEnd
 
 	filterModeMenu->SetRadioMode(true);
 
