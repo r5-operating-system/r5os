@@ -470,5 +470,7 @@ The owner asked for Patience next, in perspective. Its icon (`scripts/generate-p
 
 **Chosen (owner, 20 Dec 2026): P2b.** A deck of R5 blue backs lying on the floor, the ace of hearts lying on it a little turned, with its own outline. The real icon is still today's; making it in `generate-patience-cards.py` is a separate pull request.
 
+**Round 3: the perspective and the ace's shadow.** The owner asked whether the perspective is right and to see it next to a hard disk. Both drawn at 256 with the floor axes through the deck's front corner: the deck's left edge runs along the 26.6° axis and its right edge along the 45° axis, as the edges of Haiku's hard disk (the volume icon in `TrackerIcons.rdef`) do. The ace is turned in the floor's own plane, so its edges leave those axes on purpose. The owner also missed the ace's shadow: it is now cast straight to the right onto the deck's top, and where the ace lies over the edge, onto the floor. A card is 0.9 units thick, which would hide the shadow, so it is cast as from 3 units (`CARD_LIFT`).
+
 ![Patience P2b](icon-perspective/patience-p2b.png)
 ![Patience P2b on a dark background](icon-perspective/patience-p2b-dark.png)

@@ -234,10 +234,21 @@ def p5_lean(size):
 	return finish(sc, [mask])
 
 
-def deck_with_ace(W, L, D, front, ace_at, ace_turn, scale_ace=1.0):
+CARD_LIFT = 3.0		# how high the ace's shadow is cast from: a card lies
+			# flat, so a true 0.9 would hide it (round 3, the owner)
+
+
+def deck_with_ace(W, L, D, front, ace_at, ace_turn, scale_ace=1.0, ace_shadow=False):
 	def draw(size):
 		sc = Scene(size, front)
-		sc.box_shadow(0, W, 0, L, D + 1)
+		ace = rect_uv(ace_at[0], ace_at[1], W * scale_ace, L * scale_ace, ace_turn)
+		if ace_shadow:
+			# the floor shadow takes in the ace where it lies over the edge
+			sc.shadow([(u, v, h) for u in (0, W) for v in (0, L) for h in (0, D + 1)]
+				+ [(u, v, h) for u in (-1.5, W) for v in (-1.5, L + 1.5) for h in (0,)]
+				+ [(u, v, D + CARD_LIFT) for u, v in ace])
+		else:
+			sc.box_shadow(0, W, 0, L, D + 1)
 		sc.box(0, W, 0, L, 0, D, BACK, (214, 220, 230, 255), (170, 178, 192, 255))
 		for k in range(1, int(D)):
 			sc.face([(0, 0, k), (W, 0, k), (W, 0, k + 0.3), (0, 0, k + 0.3)], EDGE_DARK)
@@ -246,6 +257,15 @@ def deck_with_ace(W, L, D, front, ace_at, ace_turn, scale_ace=1.0):
 		pts = [sc.p(u, v, D) for u, v in inner]
 		for a, b in zip(pts, pts[1:] + pts[:1]):
 			sc.s.line(a, b, 0.7, BACK_LINE)
+		if ace_shadow:
+			# the ace's shadow on the deck: cast straight to the right, kept
+			# to the deck's top
+			deck_top = own_mask(sc, [sc.p(u, v, D) for u, v in ((0, 0), (W, 0), (W, L), (0, L))])
+			cast = []
+			for u, v in ace:
+				x, y = sc.p(u, v, D)
+				cast.append((x + CARD_LIFT * REACH, y - CARD_LIFT * RISE))
+			sc.s._fill(ImageChops.multiply(own_mask(sc, cast), deck_top), (0, 0, 0, 104))
 		top = lying_card(sc, ace_at[0], ace_at[1], D, ace_turn, face_up=True,
 			w=W * scale_ace, l=L * scale_ace)
 		return finish(sc, [top])
@@ -306,10 +326,17 @@ def round2():
 	sheet([(l, f or p2_deck) for l, f in ROUND2], "patience-round2")
 
 
+P2B_SHADOW = deck_with_ace(27, 38, 7, (33, 62), (12, 16), 0.28, ace_shadow=True)
+
+
 def chosen():
-	"""The owner's choice (20 Dec 2026): P2b."""
+	"""The owner's choice (20 Dec 2026): P2b; round 3 gives the ace a
+	shadow on the deck, next to Haiku's hard disk for the perspective."""
 	now = mi.parse(mi.load("distro/apps/patience/Patience.rdef", None))
-	sheet([("Patience now", lambda z: mi.render(now, z)), ("P2b", ROUND2[2][1])], "patience-p2b")
+	disk = mi.parse(mi.load("haiku/src/kits/tracker/TrackerIcons.rdef",
+		"3, \"BEOS:L:application/x-vnd.Be-volume\""))
+	sheet([("Patience now", lambda z: mi.render(now, z)), ("Haiku hard disk", lambda z: mi.render(disk, z)),
+		("P2b", ROUND2[2][1]), ("P2b + ace shadow", P2B_SHADOW)], "patience-p2b")
 
 
 if __name__ == "__main__":
