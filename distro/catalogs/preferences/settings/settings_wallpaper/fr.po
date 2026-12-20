@@ -60,9 +60,10 @@ msgstr ""
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Set the background of your desktop"
 msgctxt "Settings: Wallpaper"
-msgid "Set the background of your desktop"
-msgstr "Définir l'arrière-plan de votre bureau"
+msgid "Desktop background"
+msgstr "Arrière-plan du bureau"
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
@@ -125,11 +126,10 @@ msgid "Select a screen to set its wallpaper."
 msgstr ""
 
 #, fuzzy
+#| msgid "Could not open that folder.\n%error%"
 msgctxt "Settings: Wallpaper"
-msgid "Could not open that folder.\n%error%"
-msgstr ""
-"Impossible d'ouvrir ce dossier.\n"
-"%error%"
+msgid "Couldn't open that folder.\n%error%"
+msgstr "Impossible d'ouvrir ce dossier.\n%error%"
 
 msgctxt "Settings: Wallpaper"
 msgid "Fit"

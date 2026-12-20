@@ -116,6 +116,7 @@ bool r5_gfx9_vm_map(struct r5_vm* vm, uint64 va, uint64 pte);
  * leaves out its sfence and TLB note; each off writes both once.
  * Kernel driver only. */
 void r5_gfx9_vm_map_batch(int on);
+void r5_gfx9_clear_ring_ptrs(void);
 bool r5_gfx9_vm_lookup(struct r5_vm* vm, uint64 va);
 bool r5_gfx9_file_vm_init(struct r5_vm* vm, struct r5_vm_page* pages,
 	uint32 capacity);

@@ -1,0 +1,4 @@
+SPDX-FileCopyrightText: 1999-2009 Jeremy Friesner
+SPDX-FileCopyrightText: 2009-2010 Haiku, Inc.
+SPDX-License-Identifier: MIT
+Copied from Haiku src/preferences/shortcuts/ShortcutsApp.cpp; the MIT notice stays in the file. The R5 changes are SPDX snippets, MIT.

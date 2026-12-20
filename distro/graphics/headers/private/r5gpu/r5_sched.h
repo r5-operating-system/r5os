@@ -42,6 +42,23 @@ r5_sched_done(const Job* jobs, uint32_t count, uint64_t sched,
 }
 
 
+/* True when any live job submitted at or before sched is still in flight.
+ * Used for buffer parking: ending a newer queued job does not make buffers
+ * referenced by an earlier running ring job safe to free (#5630). */
+template<typename Job>
+static inline bool
+r5_sched_any_live_up_to(const Job* jobs, uint32_t count, uint64_t sched)
+{
+	if (sched == 0)
+		return false;
+	for (uint32_t i = 0; i < count; i++) {
+		if (jobs[i].live && jobs[i].sched != 0 && jobs[i].sched <= sched)
+			return true;
+	}
+	return false;
+}
+
+
 /* The oldest job of one file's queue (live, not on the ring yet), or -1.
  * A file's jobs go to the ring in the order CS_SUBMIT numbered them. */
 template<typename Job, typename Owner>

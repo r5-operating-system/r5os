@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Mockup - Screen saver page</title>
+<style>
+body{margin:0;background:#7f9fd8;font:12px "Noto Sans",Arial,sans-serif;color:#222;padding:24px}
+.win{width:1030px;height:610px;position:relative;margin-top:22px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.tab{position:absolute;top:-22px;left:0;background:#ffd84a;border:1px solid #b89a20;border-bottom:none;padding:3px 14px 3px 28px;font-weight:bold;height:16px}
+.frame{position:absolute;inset:0;background:#e9e9e9;border:1px solid #9a9a9a;display:flex}
+.side{width:200px;border-right:1px solid #c8c8c8;background:#f3f3f3;display:flex;flex-direction:column}
+.list{flex:1;padding:6px 0}.li{padding:4px 10px}.li.cat{font-weight:bold;margin-top:4px}.li.sub{padding-left:26px}.li.sel{background:#3d7dd8;color:#fff}
+.sep{border-top:1px solid #ccc;margin:6px 8px}.search{margin:8px;border:1px solid #aaa;background:#fff;padding:4px 6px;color:#999}
+.main{flex:1;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;padding:14px 18px 8px;border:1px solid #c8c8c8;background:#fff;margin:10px 12px 0}
+.head .t{font-size:18px;font-weight:bold}.head .s{color:#666;margin-top:2px}.head .c{color:#888;font-size:11px}
+.icon{margin-left:auto;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#9fd3ff,#2f73c9);border:1px solid #1d4f8f;position:relative}
+.icon:after{content:"";position:absolute;right:-6px;bottom:-6px;width:20px;height:20px;border-radius:4px;background:linear-gradient(135deg,#bbb,#777);border:1px solid #444}
+.content{flex:1;display:flex;gap:14px;padding:12px 12px 6px;min-height:0}
+.box{border:1px solid #b5b5b5;border-radius:3px;padding:18px 12px 10px;position:relative;flex:1}
+.box .bt{position:absolute;top:-8px;left:10px;background:#e9e9e9;padding:0 4px;font-weight:bold}
+.row{margin:8px 0;display:flex;align-items:center;gap:8px}
+.menu{border:1px solid #999;background:#f7f7f7;padding:2px 22px 2px 6px;min-width:150px}
+.lst{background:#fff;border:1px solid #aaa;height:110px;margin:4px 0}
+.lst div{padding:3px 8px}.lst .sel{background:#3d7dd8;color:#fff}
+.btn{border:1px solid #999;background:linear-gradient(#fafafa,#e3e3e3);padding:3px 10px;border-radius:3px;display:inline-block}
+.btn.dis{color:#aaa;border-color:#c4c4c4}
+.cb{display:flex;align-items:center;gap:6px;margin:10px 0}.cb i{width:12px;height:12px;border:1px solid #777;background:#fff;display:inline-block}
+.cb i.on{background:#3d7dd8;border-color:#245aa3}
+.ex{display:grid;grid-template-columns:90px 1fr;gap:6px 10px;margin-top:12px}.ex span:nth-child(odd){color:#666}
+.radio{display:flex;gap:14px}.radio span:before{content:"\25CB ";}.radio span.on:before{content:"\25C9 ";color:#3d7dd8}
+.bottom{display:flex;gap:8px;padding:8px 12px 12px}.bottom .sp{flex:1}
+.note{max-width:1030px;margin-top:14px;color:#fff}
+</style></head><style>
+.lstv{background:#fff;border:1px solid #aaa;width:200px}
+.lstv div{padding:4px 8px}.lstv .sel{background:#3d7dd8;color:#fff}
+.mon{width:300px;height:188px;border:10px solid #2b2f36;border-radius:8px;background:#000;position:relative;margin:0 auto}
+.mon .txt{position:absolute;left:70px;top:70px;color:#9fd3ff;font-size:18px;font-family:Georgia,serif}
+.cor{position:absolute;width:22px;height:22px;border-radius:4px;font-size:12px;display:flex;align-items:center;justify-content:center}
+.cor.now{background:#2f9e5b;color:#fff}.cor.never{background:#c94040;color:#fff}.cor.off{background:rgba(255,255,255,.15);color:#ccc}
+.stand{width:80px;height:10px;background:#2b2f36;margin:0 auto;border-radius:0 0 6px 6px}
+.legend{font-size:11px;color:#555;text-align:center;margin-top:6px}
+.link{color:#2f6fc7;text-decoration:underline}
+</style><body>
+<div class="win"><div class="tab">Settings</div><div class="frame">
+ <div class="side"><div class="list">
+  <div class="li">Home</div>
+  <div class="li cat">Personalization</div>
+  <div class="li sub">Desktop and Deskbar</div>
+  <div class="li sub">Fonts</div>
+  <div class="li sub">Keyboard shortcuts</div>
+  <div class="li sub">Language and region</div>
+  <div class="li sub sel">Screen saver</div>
+  <div class="li sub">Theme</div>
+  <div class="li sub">Tracker</div>
+  <div class="li sub">Wallpaper</div>
+  <div class="li cat">System</div><div class="li cat">Devices</div><div class="li cat">Network</div><div class="li cat">Accounts</div>
+  <div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">Personalization</div><div class="t">Screen saver</div><div class="s">Show something on the screen while you are away</div></div><div class="icon"></div></div>
+  <div class="content">
+   <div class="lstv"><div>None</div><div>Blackness</div><div>Butterfly</div><div>Flurry</div><div>Icons</div><div>Leaves</div><div class="sel">Message</div><div>Nebula</div><div>Shelf</div><div>Spider</div></div>
+   <div style="flex:1;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;gap:14px">
+     <div style="width:330px">
+      <div class="mon"><div class="txt">R5 Operating System</div>
+       <div class="cor now" style="left:4px;top:4px">&#9654;</div><div class="cor off" style="right:4px;top:4px"></div>
+       <div class="cor off" style="left:4px;bottom:4px"></div><div class="cor never" style="right:4px;bottom:4px">&#10005;</div></div>
+      <div class="stand"></div>
+      <div class="legend">Click a corner: &#9654; start now when the pointer is there, &#10005; never start there</div>
+     </div>
+     <div class="box"><span class="bt">Message</span>
+      <div class="row">Text: <span class="menu" style="background:#fff;min-width:200px">R5 Operating System</span></div>
+      <div class="cb"><i class="on"></i>Change colours</div>
+      <div style="margin-top:14px"><span class="btn">Test</span></div>
+     </div>
+    </div>
+    <div class="box" style="flex:none"><span class="bt">When</span>
+     <div class="row">Start after: <span class="menu">10 minutes &#9662;</span></div>
+     <div class="cb"><i class="on"></i>Lock the screen when the screen saver starts</div>
+     <div style="color:#666">To turn the display off, see <span class="link">Power</span>.</div>
+    </div>
+   </div>
+  </div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div>
+</div></div>
+<div class="note">Mockup, not the real look. The list holds the installed screen savers; the preview runs the selected one. The preview is also the corner picker (R5 screen picture). "Lock the screen" uses the R5 lock screen with the account's own password; there is no separate screen saver password. Turning the display off stays on the Power page. A change is applied at once; not locked (per person).</div>
+</body></html>

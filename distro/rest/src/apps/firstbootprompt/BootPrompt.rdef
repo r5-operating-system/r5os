@@ -29,7 +29,7 @@ resource app_flags B_EXCLUSIVE_LAUNCH;
 // The Try R5 card of the welcome screen (docs/design/INSTALLER.md, W9): the
 // plain hard disk of Haiku's disk drivers, kDriveIcon of
 // src/add-ons/kernel/drivers/disk/scsi/scsi_disk/scsi_disk.cpp (MIT, the
-// same bytes in nvme_disk and virtio_block), copied unmodified. It replaces
+// same bytes in virtio_block), copied unmodified. It replaces
 // the "Desktop" icon of the old Try button.
 resource(1, "Drive") #'VICN' array {
 	$"6E6369660803010000020016023CC7EE389BC0BA16573E39B04977C842ADC700"

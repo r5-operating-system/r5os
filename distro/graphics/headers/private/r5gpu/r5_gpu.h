@@ -4,9 +4,10 @@
  *
  * R5 GPU interface, version 2.0. The calls are vendor-neutral.
  * AMD data lives only in the vendor block and in the command stream.
- * A new call is added at the end. Before R5 1.0 a call may change, with a
- * new major version that the kernel and the R5 DRM library check
- * (docs/GPU-ARCHITECTURE.md); from 1.0 on, a shipped call does not change.
+ * A new call is added at the end. Until the first release candidate a
+ * call changes whenever that is the right fix, together with every caller
+ * in this repository (docs/GPU-ARCHITECTURE.md); from then on, a shipped
+ * call does not change.
  */
 
 #ifndef R5_GPU_H
@@ -575,21 +576,45 @@ typedef struct {
 	uint32_t	wake;
 } r5_gpu_ih_counts;
 
-/* The scanout surface, mapped into the caller's GPU address space.
- * The kernel fills every field except size and version. handle is the
- * existing framebuffer, not a new allocation. The kernel allows the call
- * only when the calling team's executable, from the team info, is
- * app_server. Anyone else gets B_NOT_ALLOWED. */
+/* R5_GPU_SCANOUT_BO: a buffer the display can show, mapped read and write
+ * into the caller's context 1. The kernel allows the call only when the
+ * calling team's executable, from the team info, is app_server. Anyone
+ * else gets B_NOT_ALLOWED. One struct for the picture on screen and a new
+ * buffer (15 Dec 2026, page flip and one scanout buffer per screen); size
+ * is sizeof(r5_gpu_scanout). which picks the buffer:
+ *
+ * R5_GPU_SCANOUT_MAIN: the picture on screen, the frame buffer the driver
+ * already shows, borrowed. width, height, bytes_per_row and format are
+ * out.
+ * R5_GPU_SCANOUT_NEW: a new buffer in VRAM, cleared, owned by the calling
+ * file like a BO_CREATE buffer (BO_FREE gives it back) and counted in the
+ * file's VRAM. width, height, bytes_per_row and format are in;
+ * bytes_per_row is at least width * 4 and a multiple of
+ * R5_GPU_SCANOUT_PITCH_ALIGN, and the buffer is at most
+ * R5_GPU_SCANOUT_MAX_BYTES. A GPU without VRAM refuses it.
+ *
+ * Out for both: handle, gpu_va, bytes, and display_offset, the offset in
+ * the VRAM window that the graphics driver's display engine reads (the
+ * accelerant adds its frame buffer base). The kernel only hands out the
+ * buffer; showing it (a page flip at the next vertical blank) is the
+ * accelerant's. A buffer that is on screen must be replaced on screen
+ * before BO_FREE. flags is 0. */
+#define R5_GPU_SCANOUT_MAIN 0u
+#define R5_GPU_SCANOUT_NEW 1u
+#define R5_GPU_SCANOUT_PITCH_ALIGN 256u	/* 64 pixels of linear rows */
+#define R5_GPU_SCANOUT_MAX_BYTES (64u * 1024u * 1024u)
 typedef struct {
 	uint32_t	size;
-	uint32_t	version;
-	uint32_t	handle;
-	uint32_t	width;
+	uint32_t	which;		/* in: R5_GPU_SCANOUT_MAIN or _NEW */
+	uint32_t	handle;		/* out */
+	uint32_t	width;		/* in (NEW) or out (MAIN) */
 	uint32_t	height;
 	uint32_t	bytes_per_row;
-	uint32_t	format;
-	uint64_t	gpu_va;
-	uint64_t	bytes;
+	uint32_t	format;		/* B_RGB32 */
+	uint32_t	flags;		/* in: 0 */
+	uint64_t	gpu_va;		/* out */
+	uint64_t	bytes;		/* out */
+	uint64_t	display_offset;	/* out */
 } r5_gpu_scanout;
 
 /* M11 step 3b: sharing a buffer with app_server (docs/APP-SERVER-
@@ -747,7 +772,7 @@ r5_gpu_fence_wait_checked(const r5_gpu_fence_slot* slot, uint64_t target,
 		return 0;
 	if ((waitFlags & R5_GPU_WAIT_FOR_SUBMIT) != 0)
 		return 1;
-	if ((waitFlags & R5_GPU_WAIT_BINARY) != 0)
+	if ((waitFlags & R5_GPU_WAIT_BINARY) != 0 || target == 0)
 		submitted = slot->submitted > 0;
 	else
 		submitted = slot->submitted >= target;
@@ -759,7 +784,7 @@ static inline int
 r5_gpu_fence_wait_one(const r5_gpu_fence_slot* slot, uint64_t target,
 	uint32_t waitFlags)
 {
-	int binary = (waitFlags & R5_GPU_WAIT_BINARY) != 0;
+	int binary = (waitFlags & R5_GPU_WAIT_BINARY) != 0 || target == 0;
 	if ((waitFlags & R5_GPU_WAIT_AVAILABLE) != 0) {
 		/* The submitted point, never blocked by a job. */
 		if (binary)

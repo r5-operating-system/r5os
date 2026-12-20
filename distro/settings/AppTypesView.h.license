@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2006 Axel Dörfler
+SPDX-License-Identifier: MIT
+Copied from Haiku src/preferences/filetypes/ApplicationTypesWindow.h: the Application types window as the Apps tab of the File types page of Settings (#5677); the MIT notice stays in the file. The R5 changes are SPDX snippets, MIT.

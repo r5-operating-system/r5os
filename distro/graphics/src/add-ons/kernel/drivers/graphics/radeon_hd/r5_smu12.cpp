@@ -222,8 +222,11 @@ smu12_mode2_reset(radeon_info* info, uint32* before, uint32* after)
  * previous answer, then response 0, parameter, message, and wait. With
  * sSmuLock. */
 static bool
-smu_send(radeon_info* info, uint32 message, uint32 parameter)
+smu_send(radeon_info* info, uint32 message, uint32 parameter,
+	const volatile bool* resetting)
 {
+	if (resetting != NULL && *resetting)
+		return false;
 	/* One syslog line per message and boot when it fails (the messages are
 	 * 0x1A to 0x1C), so a failing step shows without a line per read. */
 	static uint32 sLogged = 0;
@@ -279,22 +282,26 @@ hdp_invalidate(radeon_info* info)
  * out is then unchanged. */
 extern "C" bool
 r5_smu12_read_metrics(radeon_info* info, uint64 tableMc,
-	const volatile uint8* table, void* out, size_t bytes)
+	const volatile uint8* table, void* out, size_t bytes,
+	const volatile bool* resetting)
 {
 	if (info == NULL || tableMc == 0 || table == NULL || out == NULL
 		|| bytes > 4096)
 		return false;
 	mutex_lock(&sSmuLock);
-	bool ok = true;
-	if (!sTableSent || sTableMc != tableMc) {
+	bool ok = resetting == NULL || !*resetting;
+	if (ok && (!sTableSent || sTableMc != tableMc)) {
 		ok = smu_send(info, kMsgSetDriverDramAddrHigh,
-				(uint32)(tableMc >> 32))
-			&& smu_send(info, kMsgSetDriverDramAddrLow, (uint32)tableMc);
+				(uint32)(tableMc >> 32), resetting)
+			&& smu_send(info, kMsgSetDriverDramAddrLow, (uint32)tableMc,
+				resetting);
 		sTableSent = ok;
 		sTableMc = ok ? tableMc : 0;
 	}
-	if (ok)
-		ok = smu_send(info, kMsgTransferTableSmu2Dram, kTableSmuMetrics);
+	if (ok) {
+		ok = smu_send(info, kMsgTransferTableSmu2Dram, kTableSmuMetrics,
+			resetting);
+	}
 	if (ok) {
 		hdp_invalidate(info);
 		uint8* to = (uint8*)out;

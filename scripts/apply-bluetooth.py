@@ -79,6 +79,7 @@ if $(HAIKU_BUILD_TYPE) = minimum {
 		<r5rtk>LICENCE.rtlwifi_firmware.txt ;
 	SEARCH on $(r5RtkBt) = [ FDirName $(HAIKU_TOP) data firmware realtek ] ;
 	local r5MtkBt = <r5mtk>BT_RAM_CODE_MT7961_1_2_hdr.bin
+		<r5mtk>BT_RAM_CODE_MT7961_1a_2_hdr.bin
 		<r5mtk>LICENCE.mediatek ;
 	SEARCH on $(r5MtkBt) = [ FDirName $(HAIKU_TOP) data firmware mediatek ] ;
 	AddDirectoryToHaikuImage system non-packaged data firmware h2generic ;

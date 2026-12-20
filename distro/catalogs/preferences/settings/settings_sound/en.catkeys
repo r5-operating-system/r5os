@@ -1,8 +1,69 @@
-1	english	x-vnd.R5OS-settings_sound	2279867298
-Opens the existing program in its own window.	Settings: Launcher pages		Opens the existing program in its own window.
+1	english	x-vnd.R5OS-settings_sound	53665418
+Select	SoundFilePanel		Select
+sound audio volume mute speaker headphones output input microphone mixer surround beep media sounds events effects apps	Settings: Sound	Search words, separated by spaces. Keep the English words and add words in your language.	sound audio volume mute speaker headphones output input microphone mixer surround beep media sounds events effects apps
+Key down	Settings: Sound		Key down
+Battery charged	Settings: Sound		Battery charged
+On	Settings: Sound		On
+Notification error	Settings: Sound		Notification error
+Error alert	Settings: Sound		Error alert
+Speak to test your microphone.	Settings: Sound		Speak to test your microphone.
+Volume	Settings: Sound		Volume
+Window restored	Settings: Sound		Window restored
+Restart media server for changes to take effect?	Settings: Sound		Restart media server for changes to take effect?
+Battery low	Settings: Sound		Battery low
+Choose an event to give it a sound.	Settings: Sound		Choose an event to give it a sound.
+Mouse up	Settings: Sound		Mouse up
+Output	Settings: Sound		Output
+Couldn't read the level of this input.	Settings: Sound		Couldn't read the level of this input.
+Information alert	Settings: Sound		Information alert
+Window activated	Settings: Sound		Window activated
+Window minimized	Settings: Sound		Window minimized
+Window open	Settings: Sound		Window open
+This input has no level control.	Settings: Sound		This input has no level control.
+High	Settings: Sound		High
+There is no input to listen to.	Settings: Sound		There is no input to listen to.
+Restarting the sound system…	Settings: Sound		Restarting the sound system…
+None	Settings: Sound		None
+Headphone surround	Settings: Sound		Headphone surround
+Input	Settings: Sound		Input
+Notification information	Settings: Sound		Notification information
+Lock Peaks	MediaPlayer-PeakView		Lock Peaks
+Select a sound file	SoundFilePanel		Select a sound file
 Sound	Settings: Sound		Sound
-Event sounds and the output device.	Settings: Sound		Event sounds and the output device.
-OK	Settings: Launcher pages		OK
-Could not open %name%.	Settings: Launcher pages		Could not open %name%.
-audio volume media	Settings: Sound	Search words, separated by spaces. Keep the English words and add words in your language.	audio volume media
-Open	Settings: Launcher pages		Open
+Notification important	Settings: Sound		Notification important
+Apps show up here while they play sound.	Settings: Sound		Apps show up here while they play sound.
+New E-mail	Settings: Sound		New E-mail
+Couldn't save headphone surround:\n%error%	Settings: Sound		Couldn't save headphone surround:\n%error%
+Mute	Settings: Sound		Mute
+Another app is using this input.	Settings: Sound		Another app is using this input.
+App volume	Settings: Sound		App volume
+Mouse down	Settings: Sound		Mouse down
+Low	Settings: Sound		Low
+Startup	Settings: Sound		Startup
+Show volume in the Deskbar	Settings: Sound		Show volume in the Deskbar
+Restart now	Settings: Sound		Restart now
+Off	Settings: Sound		Off
+Click the lock to make changes.	Settings: Sound		Click the lock to make changes.
+Input level	Settings: Sound		Input level
+OK	Settings: Sound		OK
+Key repeat	Settings: Sound		Key repeat
+Input volume	Settings: Sound		Input volume
+Play	Settings: Sound		Play
+Couldn't use \"%device%\":\n%error%	Settings: Sound		Couldn't use \"%device%\":\n%error%
+Sound for %event%:	Settings: Sound		Sound for %event%:
+Window close	Settings: Sound		Window close
+Input device:	Settings: Sound		Input device:
+Test	Settings: Sound		Test
+Battery critical	Settings: Sound		Battery critical
+Media…	Settings: Sound		Media…
+Event	Settings: Sound		Event
+Output device:	Settings: Sound		Output device:
+Key up	Settings: Sound		Key up
+Window zoomed	Settings: Sound		Window zoomed
+Important alert	Settings: Sound		Important alert
+Notification progress	Settings: Sound		Notification progress
+Beep	Settings: Sound		Beep
+Advanced options are available in the Media app.	Settings: Sound		Advanced options are available in the Media app.
+Speakers, microphones and volume	Settings: Sound	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	Speakers, microphones and volume
+Other…	Settings: Sound		Other…
+Sound effects	Settings: Sound		Sound effects
