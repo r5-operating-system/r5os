@@ -15,6 +15,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Changed: design only. `docs/design/ICON-PERSPECTIVE.md`, section 19, and `icon-perspective/crt_sketches.py`, built on the flat screen of `scripts/generate-screen-icons.py`. The owner chose T1 (Terminal, `>_` on a dark screen), M1 (the three monitor programs, a green trace on a grid), S1 (ScreenSaver, stars and Zz) and C1 (Screenshot, crop corners on the blue screen).
 - Limits: no icon in a program yet.
 - Tested: sheets rendered from the sketch script; nothing built.
+## 2026-12-20 - Icons: tv, SoundRecorder, ShowImage, SerialConnect and MediaConverter drawn anew (#5699)
+
+- Problem: these four icons showed a CRT television, a cassette deck, a slide projector and a beige computer with a serial cable; MediaConverter a VHS tape with a gear.
+- Changed: design rounds in `docs/design/ICON-PERSPECTIVE.md`, section 20 (the owner chose V3, R5, P2 and S1, and M2b for MediaConverter), and `scripts/generate-old-icons.py`, which writes the icons with `scripts/floor_icon.py` into copies of the programs' Haiku rdefs under `distro/rest/src/apps/` (SPDX header naming Haiku, Inc., icon in an MIT snippet). `docs/ICONS.md` and `docs/LICENSING.md` updated.
+- Limits: the sketch script's V1, V2 and S2 need `build_screen()` from #5726; the generator does not.
+- Tested: `--check` passes; rendered at 128, 64, 32 and 16 px, inside the 64 grid, 100 % outline share. Not built.
+## 2026-12-20 - Graphics: why 46 draw-compare cases differ on Intel (design, #5628)
+
+- **Problem:** on the Intel test laptop, p6 fails `compare set on ANV: every case within the M12 tolerance (draw-compare 462/508 ok)` on every stick.
+- **What changed:** paper only, `docs/design/ANV-DRAW-COMPARE-5628.md`. It lists the 46 cases with their numbers (byte-identical on boots 69, 70 and 71) and sorts them into 8 groups. 41 cases are in groups that also fail on Lavapipe or the Skia CPU raster (455/508): aliased text, subpixel text on clear, pattern edges, thick strokes, rotated and bilinear bitmaps. 5 cases are not yet known: the B_RGB32 transparent colour on a clear background, and text in `B_OP_BLEND` and `B_OP_ALPHA`. ANV, RADV and Lavapipe report the same sample positions and the same subpixel and subtexel precision (Mesa 26.3.2). The ANV gate in `check` asks 508/508; the AMD path never did, and M12 was judged on "0 new FAILs".
+- **Decision (owner, 20 Dec 2026):** the I7 gate becomes "no FAIL that RADV does not also have" (option 1); `check` follows once a RADV list of the 508 cases is recorded.
+- **Limits:** no per-case RADV output on the 508 set exists in the logs, so ANV-only cases cannot be ruled out yet. The `x1h` folder of boot 79 has no compare lines.
+- **Tested:** nothing run; logs, code, CHANGELOG and Mesa source read.
 ## 2026-12-20 - Icons: the old CRT monitors become the flat screen (#5699)
 
 - Problem: Terminal, ActivityMonitor, ProcessController, Pulse, ScreenSaver and Screenshot still drew Haiku's CRT monitor; the owner wants the flat screen everywhere.
