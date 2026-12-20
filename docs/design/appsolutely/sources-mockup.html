@@ -177,11 +177,21 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .vtab .vnotes td{padding:0 8px 12px 25px;color:var(--ink)}.vtab .vnotes p{margin:2px 0 0;color:var(--sub)}.vtab .vnotes b{font-size:12px}
 .vtab .rec{margin-left:17px}
 .vtab .ib{height:28px;padding:0 18px}.vtab .btn:disabled{opacity:.5}
+/* Installed: a list like BColumnListView, one row per app; Apps or Everything (with libraries); the menu has the rest */
+.ihead{margin-left:auto;display:flex;align-items:center;gap:10px}.ihead .seg{margin:0}
+.itab .inm{display:flex;align-items:center;gap:10px}.itab .inm img{width:32px;height:32px}.itab .inm div{display:flex;flex-direction:column;align-items:flex-start}
+.itab td{padding:7px 8px}.itab .r{white-space:nowrap}.iupd{color:var(--sel);font-size:12px;font-weight:600;margin-right:12px;text-decoration:none}
+.more{position:relative;display:inline-grid;place-items:center;width:28px;height:28px;margin-left:6px;border-radius:5px;color:var(--sub);font-weight:800;cursor:pointer;vertical-align:middle}
+.more:hover,.more.on{background:color-mix(in srgb,var(--sub) 14%,transparent)}
+.pmenu{display:none;position:absolute;right:0;top:30px;z-index:5;min-width:190px;text-align:left;background:var(--card);border:1px solid var(--line);box-shadow:0 6px 18px rgba(20,40,80,.18);padding:4px 0;font-weight:500;color:var(--ink)}
+.more.on .pmenu{display:block}.pmenu div{padding:5px 14px}.pmenu div:first-child{background:var(--sel);color:#fff}.pmenu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.modern .pmenu{border-radius:8px}
+.modern .card.itab{overflow:visible}
 .tpage{display:none}.tpage.on{display:block}
 .about2{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;padding:14px 16px;margin-top:10px}.about2 h3,.list2 h3{margin:0 0 6px;font-size:13px;font-weight:800}
 .list2{padding:6px 16px;margin-top:10px}.list2>div{padding:10px 0;border-bottom:1px solid var(--line)}.list2>div:last-child{border:0}
 .list2 b{font-weight:800}.list2 span{color:var(--sub);font-size:11.5px;margin-left:8px}.list2 p{margin:3px 0 0}
-.info2{display:grid;grid-template-columns:140px 1fr;gap:8px 16px;padding:14px 16px;margin-top:10px}.info2 span{color:var(--sub)}
+.info2{display:grid;grid-template-columns:90px 1fr;gap:6px 14px}.info3{border-left:1px solid var(--line);padding-left:20px}.info3 b{font-weight:700}.info2 span{color:var(--sub)}
 .modern .pills{border-radius:8px}.modern .pills span{border-radius:6px}
 
 /* app heading with facts (version, size...) like Apple's and Microsoft's stores; install block in three places (owner: a block at the right of the heading) */
@@ -216,7 +226,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 </head>
 <body>
 <div class="bar">
- <button data-k="view" data-v="home" class="on">Discover</button><button data-k="view" data-v="cats">Categories</button><button data-k="view" data-v="search">Search</button><button data-k="view" data-v="app">App page</button>
+ <button data-k="view" data-v="home" class="on">Discover</button><button data-k="view" data-v="cats">Categories</button><button data-k="view" data-v="installed">Installed</button><button data-k="view" data-v="search">Search</button><button data-k="view" data-v="app">App page</button>
  <span class="gap"></span>
  <button data-k="look" data-v="light" class="on">Light</button><button data-k="look" data-v="dark">Dark</button>
  <button data-k="gpu" data-v="1" class="on">Glass (GPU)</button><button data-k="gpu" data-v="0">No GPU</button>
@@ -244,6 +254,14 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
   <section class="view" data-view="cats">
    <div class="card ph"><div><span class="kick">ALL APPS</span><h1>Categories</h1><div class="d">Pick a category, or search for an app below.</div></div></div>
    <div class="cats" id="catgrid"></div>
+  </section>
+
+  <section class="view" data-view="installed">
+   <div class="card ph"><div><h1>Installed</h1><div class="d">7 apps on this computer · 575 MB</div></div>
+    <div class="ihead"><div class="seg"><span class="on">Apps</span><span>Everything</span></div><span class="isrc">Sort: Name</span></div></div>
+   <div class="card vtab itab"><table>
+    <thead><tr><th>Name</th><th>Version</th><th>Size</th><th>Installed</th><th></th></tr></thead>
+    <tbody><tr><td><div class="inm"><img src="../../../distro/artwork/sendan-icon.svg" alt=""><div><b>Sendan</b></div></div></td><td>1.3</td><td>18 MB</td><td>2 Dec 2026</td><td class="r"><button class="btn">Open</button><span class="more">⋯</span></td></tr><tr><td><div class="inm"><img src="../mail-mockup/haiku-icons/people-app.svg" alt=""><div><b>Memory</b></div></div></td><td>1.2</td><td>4 MB</td><td>16 Dec 2026</td><td class="r"><button class="btn">Open</button><span class="more">⋯</span></td></tr><tr><td><div class="inm"><img src="../doubles-mockup/doubles-icon.png" alt=""><div><b>Doubles</b></div></div></td><td>1.0</td><td>3 MB</td><td>15 Dec 2026</td><td class="r"><button class="btn">Open</button><span class="more">⋯</span></td></tr><tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><div><b>Godot</b></div></div></td><td>4.5</td><td>142 MB</td><td>12 Dec 2026</td><td class="r"><button class="btn">Open</button><span class="more">⋯</span></td></tr><tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><div><b>Krita</b></div></div></td><td>5.2.2</td><td>310 MB</td><td>3 Nov 2026</td><td class="r"><a class="iupd" href="#">Update to 5.2.3</a><button class="btn">Open</button><span class="more on">⋯<div class="pmenu"><div>Open</div><div>Show in Tracker</div><div>Install other version…</div><hr><div>Remove…</div></div></span></td></tr><tr><td><div class="inm"><img src="shots/icon-patience.png" alt=""><div><b>Patience</b></div></div></td><td>1.1</td><td>2 MB</td><td>14 Dec 2026</td><td class="r"><button class="btn">Open</button><span class="more">⋯</span></td></tr><tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><div><b>VLC</b></div></div></td><td>3.0.21</td><td>96 MB</td><td>28 Oct 2026</td><td class="r"><button class="btn">Open</button><span class="more">⋯</span></td></tr></tbody></table></div>
   </section>
 
   <section class="view" data-view="search">
@@ -274,11 +292,11 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
      </div>
     <div class="hr"><div class="hlabels"><span class="made">Made for R5</span><span class="pick"><img src="shots/f-rating.png" alt="">Editor's pick</span></div><div class="getA inst"></div></div>
    </div>
-   <div class="pills" id="apptabs"><span class="on" data-t="about">About</span><span data-t="reviews">Reviews</span><span data-t="versions">Versions</span><span data-t="info">Information</span></div>
+   <div class="pills" id="apptabs"><span class="on" data-t="about">About</span><span data-t="reviews">Reviews</span><span data-t="versions">Versions</span></div>
    <div class="tpage on" data-t="about">
    <div class="viewer"><div class="big2"><img src="shots/godot.png" alt=""></div><div class="strip"><img class="on" src="shots/godot.png" alt=""><img src="shots/doubles.png" alt=""><img src="shots/memory.png" alt=""><img src="shots/patience.png" alt=""></div></div>
-    <div class="card about2"><div><h3>About</h3>Godot makes 2D and 3D games. The games you export run on R5 as programs of their own.</div>
-     <div><h3>Ratings</h3><div class="rate"><b>4.7</b><div><div class="stars">★★★★★</div><span style="font-size:11px;color:var(--sub)">212 ratings</span></div></div></div></div>
+    <div class="card about2"><div><h3>About</h3><p style="margin:0 0 8px">Godot makes 2D and 3D games. You build scenes from nodes, write the game logic in GDScript or C#, and try it straight from the editor.</p><p style="margin:0 0 8px">The games you export run on R5 as programs of their own, and also on Windows, Linux and the web.</p><p style="margin:0">Free and open source, made by the Godot community.</p></div>
+     <div class="info3"><h3>Information</h3><div class="info2"><span>Version</span><b>4.5</b><span>Source</span><b>R5 (also on HaikuPorts)</b><span>Size</span><b>142 MB</b><span>Requires</span><b>R5 2026.1 or newer</b><span>Developer</span><b>Godot Engine contributors</b><span>License</span><b>MIT</b><span>Website</span><b>godotengine.org</b></div></div></div>
     <h2>More like this <a href="#">See all</a></h2>
     <div class="rail" id="likerail"></div>
    </div>
@@ -290,8 +308,6 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
    <div class="tpage" data-t="versions"><div class="card vtab"><table>
     <thead><tr><th>Version</th><th>Source</th><th>Date</th><th>Size</th><th></th></tr></thead>
     <tbody><tr class="vrow later"><td><span class="chev"></span><b>4.6 beta</b></td><td>R5</td><td>18 Dec 2026</td><td>148 MB</td><td class="r"><button class="btn">Update R5…</button></td></tr><tr class="vnotes"><td colspan="5"><b>What's new in 4.6 beta</b><p>Try the new 3D lighting. Needs the next R5.</p></td></tr><tr class="vrow open"><td><span class="chev"></span><b>4.5</b> <em class="rec">The store's pick</em></td><td>R5</td><td>12 Dec 2026</td><td>142 MB</td><td class="r"><button class="ib">Install</button></td></tr><tr class="vnotes open"><td colspan="5"><b>What's new in 4.5</b><p>Faster 3D on R5; a game starts in a window of its own.</p></td></tr><tr class="vrow"><td><span class="chev"></span><b>4.4.1</b></td><td>R5</td><td>21 Nov 2026</td><td>139 MB</td><td class="r"><button class="btn">Install</button></td></tr><tr class="vnotes"><td colspan="5"><b>What's new in 4.4.1</b><p>Fixes for the editor's file dialogs.</p></td></tr><tr class="vrow"><td><span class="chev"></span><b>4.5.1</b></td><td>HaikuPorts <span class="vsub">newer, not tested on R5</span></td><td>19 Dec 2026</td><td>144 MB</td><td class="r"><button class="btn">Install</button></td></tr><tr class="vnotes"><td colspan="5"><b>What's new in 4.5.1</b><p>Bug fixes from Godot 4.5.1.</p></td></tr></tbody></table></div></div>
-   <div class="tpage" data-t="info"><div class="card info2">
-    <span>Version</span><b>4.5</b><span>Source</span><b>R5 (also on HaikuPorts)</b><span>Size</span><b>142 MB</b><span>Requires</span><b>R5 2026.1 or newer</b><span>Developer</span><b>Godot Engine contributors</b><span>License</span><b>MIT</b><span>Website</span><b>godotengine.org</b></div></div>
   </section>
  </main>
  <div class="chrome">
@@ -359,7 +375,7 @@ function set(k,v){document.querySelectorAll('.bar button[data-k='+k+']').forEach
  if(k==='look')document.body.classList.toggle('dark',v==='dark');
  if(k==='gpu')document.body.classList.toggle('flat',v==='0');
  if(k==='deco')document.body.classList.toggle('modern',v==='modern');
- if(k==='view'){document.querySelectorAll('.chrome .tb').forEach((t,j)=>t.classList.toggle('on',(v==='cats'&&j===1)||(v!=='cats'&&j===0)));document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.dataset.view===v));const t=v==='search';sf.classList.toggle('typing',t);sq.textContent=t?'card game':'Search apps, or what you want to do';}}
+ if(k==='view'){document.querySelectorAll('.chrome .tb').forEach((t,j)=>t.classList.toggle('on',j===({cats:1,installed:2}[v]??0)));document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.dataset.view===v));const t=v==='search';sf.classList.toggle('typing',t);sq.textContent=t?'card game':'Search apps, or what you want to do';}}
 document.querySelectorAll('.bar button').forEach(b=>b.onclick=()=>set(b.dataset.k,b.dataset.v));
 ['view','look','gpu','deco'].forEach(k=>q.get(k)&&set(k,q.get(k)));
 document.body.classList.add('ga');
