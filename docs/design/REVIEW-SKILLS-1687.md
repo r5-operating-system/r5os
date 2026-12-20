@@ -146,7 +146,40 @@ the lead finds itself writing the same review prompt again. Wait with B
 until #1704 is merged, or copy from commit `56288fe996` and record that
 commit.
 
-## 4. Open questions
+## 4. Chosen: B (owner, 20 Dec 2026)
+
+Done in the same pull request:
+
+- `docs/REVIEW-RULES.md`: section "Kernel and driver traps" (13 points, in
+  R5's words; the Haiku calls it names were checked in `haiku/headers`), rule
+  R17, and the source in the header comment.
+- `docs/reviews/AUDIT-TEMPLATE.md`: four tracks fitted to R5 (kernel core;
+  file systems, drivers and network; GPU kernel interface and DRM library;
+  servers, kits and the admin port), the severity scale of
+  `AUDIT-KERNEL-USER-BOUNDARY-2026-12.md`, the Linux CVE counts as "where to
+  look first", and the report form.
+- `scripts/check-pr-policy.py`: `review-return-address` (R17), a warning on an
+  added line of R5's or Haiku's C/C++ under `distro/` that calls
+  `ReturnAddress().Team()` or `IsSourceRemote()`, or `.Team()` on a messenger
+  the same file took from `ReturnAddress()`. A declaration of
+  `IsSourceRemote()` does not count. Tests in
+  `scripts/test-check-pr-policy.py`.
+
+Sizing before the check went in: run over every C/C++ file of `distro/` at
+`origin/main` (`eaef97eb38`), with every line counted as added, it finds 9
+lines in 5 files. None is a hole today:
+
+| Where | What | Verdict |
+| :--- | :--- | :--- |
+| `distro/app_server/AppServer.cpp:243`, `:294` | team of the sender for a `syslog` line | Log only |
+| `distro/users/AccountAdmin.cpp:749`, `:763`, `:766`, `:787` | fallback in `sender_team()`, `sender_is_admin()`, `sender_is_root()` when the sender is not kernel-verified | Only `kMsgAdminQuery` reaches it on the normal messenger (`handle_admin_message_fields()`, line 3454 refuses every other request). Login answers with `SendReply()` (`LoginApp::HandleAdmin()`), which goes to the reply address the sender set, so a forged address sends the answer to the forged team, not to the sender. `set_admin_sender(false, ...)` runs after each admin-port message (`LoginApp.cpp:666`). |
+| `distro/apps/writan/PageView.cpp:2165` | a drop that comes from this page | Not a permission check |
+| `distro/rest/src/apps/deskcalc/CalcView.cpp:334`, `distro/rest/src/kits/app/Looper.cpp:1363` | Haiku code: a drop from another program; the looper's own bookkeeping | Not a permission check |
+
+The check looks at added lines only, so these do not warn on later pull
+requests unless the line changes.
+
+## 5. Open questions
 
 - Copyright holder of #1704: no file carries a copyright line; the author is
   GitHub user `ltouati`. A credit names the user until a full name is known.

@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Review: kernel and driver traps, an audit template and rule R17 (#5722)
+
+- **Problem:** R5's reviewer checklist named locks, lifetimes and untrusted input only as headings, each security audit wrote its own brief, and the rule that `ReturnAddress()` never says who sent a message (`AGENTS.md`, LibR5) had no check. The owner chose option B of `docs/design/REVIEW-SKILLS-1687.md`.
+- **What changed:** `docs/REVIEW-RULES.md` gets "Kernel and driver traps" (non-recursive mutex on error paths, spinlocks with interrupts off, teardown order, publish after init, partial bring-up and reset, timed-out DMA, firmware files as input, `uint16` lengths, `dirent` buffers, symmetric setup and teardown, keys in hardware, `B_*` error codes, archive out parameters) and rule R17. New `docs/reviews/AUDIT-TEMPLATE.md` for every security audit. `scripts/check-pr-policy.py` adds `review-return-address` (R17, warning): an added call of `ReturnAddress().Team()` or `IsSourceRemote()`, or `.Team()` on a messenger taken from `ReturnAddress()`. Adapted from RenkuOS/Source pull request #1704 (ltouati, MIT), credited in both documents.
+- **Limits:** a warning, not an error: a log line or a reply may use the reply address. The check sees a messenger only by name in the same file. On `main` it would find 9 existing lines; all were read and none is a hole (table in the design note). The CVE counts in the template are RenkuOS's and were not checked again.
+- **Tested:** `python3 scripts/test-check-pr-policy.py` (all tests pass, two new for R17); the check run over all of `distro/` at `eaef97eb38`. No build: scripts and documents only.
+
 ## 2026-12-20 - Review: what R5 can take from RenkuOS's pre-PR review skills (design)
 
 - **Problem:** RenkuOS issue #1687 proposes two MIT agent skills for review before a pull request (`strict-code-reviewer` with `pr-preflight.sh`, and `security-reviewer` with a Linux CVE catalogue), in RenkuOS/Source pull request #1704 (open, not merged). The owner asked what R5 can use.
