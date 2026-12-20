@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Icons: tv, SoundRecorder, ShowImage and SerialConnect drawn anew (#5699)
+
+- Problem: these four icons showed a CRT television, a cassette deck, a slide projector and a beige computer with a serial cable.
+- Changed: design rounds in `docs/design/ICON-PERSPECTIVE.md`, section 20 (the owner chose V3, R5, P2 and S1), and `scripts/generate-old-icons.py`, which writes the icons with `scripts/floor_icon.py` into copies of the programs' Haiku rdefs under `distro/rest/src/apps/` (SPDX header naming Haiku, Inc., icon in an MIT snippet). `docs/ICONS.md` and `docs/LICENSING.md` updated.
+- Limits: the sketch script's V1, V2 and S2 need `build_screen()` from #5726; the generator does not.
+- Tested: `--check` passes; rendered at 128, 64, 32 and 16 px, inside the 64 grid, 100 % outline share. Not built.
+
 ## 2026-12-20 - WavePebble 3D: the pebble in perspective as its icon (#5699)
 
 - **Problem:** WavePebble 3D's program icon was the flat pebble with a soft light, unlike R5's other program icons in Haiku's perspective.

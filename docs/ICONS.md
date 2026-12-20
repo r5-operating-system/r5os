@@ -321,6 +321,10 @@ The Personalization category of Settings has its own icon, F4: the same screen w
 
 `scripts/generate-screen-icons.py` writes both with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
 
+
+## tv, SoundRecorder, ShowImage and SerialConnect
+
+Four programs showed objects of BeOS's time. Since 20 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 20): tv is a wide 16:9 television on two feet with a landscape; SoundRecorder a handheld digital recorder with a grille, a small screen with a sound wave and a red button; ShowImage two photos lying on the floor, the top one with a landscape; SerialConnect a USB-C plug with its cable. `scripts/generate-old-icons.py` writes them with `scripts/floor_icon.py` into copies of the programs' Haiku rdefs under `distro/rest/src/apps/` (an SPDX header naming Haiku, Inc., the icon in an MIT snippet); `--check` fails when one differs. Do not edit the bytes by hand.
 ## The Patience and Doubles program icons
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.

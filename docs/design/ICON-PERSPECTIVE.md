@@ -557,3 +557,20 @@ The owner finds Personalization's icon in Settings (Haiku's Appearance glasses, 
 ![Screen round 1 on a dark background](icon-perspective/screen-round1-dark.png)
 
 **Chosen (owner, 20 Dec 2026): F1 for the flat screen, F4 for Personalization.** Where they replace the old icons is decided with the real icons.
+
+## 20. tv, SoundRecorder, ShowImage and SerialConnect (from 20 Dec 2026)
+
+Four Haiku programs show objects of BeOS's time: a CRT television with an antenna (tv), a cassette deck (SoundRecorder), a slide projector (ShowImage) and a beige computer with a serial cable (SerialConnect). The owner asked for all four in one round. Sketches: `icon-perspective/old4_sketches.py`, real HVIF with `scripts/floor_icon.py`.
+
+**Round 1.** V1 and V2 put the picture on the flat screen; the owner: "the tv looks like a monitor", so V3 a wide 16:9 television on two feet and V4 one on a low cabinet. R1 a studio microphone, R2 a big record button. P1 a photo standing, P2 two photos lying. S1 a USB-C plug with its cable, S2 the Terminal screen with that cable.
+
+![Round 1](icon-perspective/old4-round1.png)
+![Round 1 on a dark background](icon-perspective/old4-round1-dark.png)
+
+**Round 2, SoundRecorder.** The owner liked neither R1 nor R2. R3 a card with a sound wave and a red dot, R5 a handheld digital recorder, R6 sound bars with a record button.
+
+![SoundRecorder round 2](icon-perspective/rec-round2.png)
+![SoundRecorder round 2 on a dark background](icon-perspective/rec-round2-dark.png)
+
+**Chosen (owner, 20 Dec 2026): V3, R5, P2 and S1.** `scripts/generate-old-icons.py` writes them.
+
