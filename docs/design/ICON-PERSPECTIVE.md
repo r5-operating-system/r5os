@@ -541,3 +541,7 @@ The owner asked for the wave pebble in perspective, for fun. The pebble has one 
 ![Pebble round 1 on a dark background](icon-perspective/pebble-round1-dark.png)
 
 **Chosen (owner, 20 Dec 2026): W3**, the pebble leaning back. A design sheet only: no program shows it. An outline and a shadow on the pebble need the owner's word (AGENTS.md); a real icon from it, for example for WavePebble 3D, would be written by `scripts/generate-r5-artwork.py` like that program's icon now, and recorded as an exception there first.
+
+**WavePebble 3D, yes; About R5, no (owner, 20 Dec 2026).** The owner asked for W3 as WavePebble 3D's program icon (#5718). A mockup of the About R5 page with W3 (A: everywhere, B: the title and the list row) was shown; the owner keeps the flat pebble there "for now": the pebble is R5's mark, and W3 belongs to the 3D demo. It can still be done later; that needs AGENTS.md and the `pebble-one-source` check changed, as About R5 must hold the flat pebble exactly.
+
+![About R5 with W3, mockup](icon-perspective/pebble-about-mockup.png)
