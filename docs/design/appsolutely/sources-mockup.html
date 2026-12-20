@@ -148,7 +148,10 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .dark .pills span.on{background:#4a5263}
 .vers{padding:4px 16px;margin-top:10px}.vers>div{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.vers>div:last-child{border:0}
 .vers img{width:28px;height:28px}.vers p{margin:0;flex:1;display:flex;flex-direction:column}.vers b{font-weight:800}.vers p span{color:var(--sub);font-size:11.5px}
-.vers .rec{font-style:normal;font-size:11px;color:var(--sel);font-weight:700}.vers .ib{height:28px;padding:0 18px}.vnote{color:var(--sub);font-size:11.5px}
+.vers .rec{font-style:normal;font-size:11px;color:var(--sel);font-weight:700}.vers .ib{height:28px;padding:0 18px}.req{font-size:11px;font-weight:700;padding:2px 8px;border-radius:9px;white-space:nowrap}.req.ok{color:#17733a;background:#dff3e5}.req.no{color:#9a3412;background:#fde7d9}.req.any{color:var(--sub);background:var(--panel)}
+.dark .req.ok{color:#8fe0a8;background:#1e3a2a}.dark .req.no{color:#ffb38a;background:#40281c}
+.vers .btn:disabled{opacity:.5}.vnote a{color:var(--sel)}
+.vnote{color:var(--sub);font-size:11.5px}
 .tpage{display:none}.tpage.on{display:block}
 .about2{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;padding:14px 16px;margin-top:10px}.about2 h3,.list2 h3{margin:0 0 6px;font-size:13px;font-weight:800}
 .list2{padding:6px 16px;margin-top:10px}.list2>div{padding:10px 0;border-bottom:1px solid var(--line)}.list2>div:last-child{border:0}
@@ -261,10 +264,11 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
     <div class="rev"><b>Runs great</b> <span class="stars" style="font-size:10px">★★★★★</span><p>Exported my platformer in ten minutes.</p><span>pixelfox · 2 weeks ago</span></div>
     <div class="rev"><b>Editor is quick</b> <span class="stars" style="font-size:10px">★★★★☆</span><p>Starts fast; I miss a few plugins.</p><span>mara · 1 month ago</span></div></div></div>
    <div class="tpage" data-t="versions"><div class="card vers">
-    <div><img src="shots/f-version.png" alt=""><p><b>4.5</b><span>R5 · 12 Dec 2026 · 142 MB</span></p><em class="rec">The store's pick</em><button class="ib">Install</button></div>
-    <div><img src="shots/f-version.png" alt=""><p><b>4.4.1</b><span>R5 · 21 Nov 2026 · 139 MB</span></p><button class="btn">Install</button></div>
-    <div><img src="shots/f-version.png" alt=""><p><b>4.4</b><span>HaikuPorts · 2 Oct 2026 · 131 MB · not made for R5: draws without the graphics card</span></p><button class="btn">Install</button></div>
-    <div class="vnote">Other versions are older, or come from a source that does not test them on R5.</div></div></div>
+    <div><img src="shots/f-version.png" alt=""><p><b>4.6 beta</b><span>R5 · 18 Dec 2026 · 148 MB</span></p><span class="req no">Requires R5 2026.2 or newer · you have 2026.1</span><button class="btn" disabled>Install</button></div>
+    <div><img src="shots/f-version.png" alt=""><p><b>4.5</b><span>R5 · 12 Dec 2026 · 142 MB</span></p><span class="req ok">Requires R5 2026.1 or newer</span><em class="rec">The store's pick</em><button class="ib">Install</button></div>
+    <div><img src="shots/f-version.png" alt=""><p><b>4.4.1</b><span>R5 · 21 Nov 2026 · 139 MB</span></p><span class="req ok">Requires R5 2026.1 or newer</span><button class="btn">Install</button></div>
+    <div><img src="shots/f-version.png" alt=""><p><b>4.4</b><span>HaikuPorts · 2 Oct 2026 · 131 MB · not made for R5: draws without the graphics card</span></p><span class="req any">Runs on R5 and Haiku</span><button class="btn">Install</button></div>
+    <div class="vnote">4.6 beta needs a newer R5. <a href="#">Software update</a> shows when it is there.</div></div></div>
    <div class="tpage" data-t="info"><div class="card info2">
     <span>Version</span><b>4.5</b><span>Source</span><b>R5 (also on HaikuPorts)</b><span>Size</span><b>142 MB</b><span>Developer</span><b>Godot Engine contributors</b><span>License</span><b>MIT</b><span>Website</span><b>godotengine.org</b></div></div>
   </section>
