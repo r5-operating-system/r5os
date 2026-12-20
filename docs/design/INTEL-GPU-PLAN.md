@@ -374,7 +374,7 @@ Lavapipe stays the fallback the same way as on AMD: no render node (switches off
 | **I4** Reset after a hang | `gpu_hang_test`: engine reset as in the trace, the self-test passes after it, a second hang turns the GPU off until reboot (the M10 policy, unchanged) | X1, 1 to 2 boots |
 | **I5** Stop at shutdown | Restart and power off leave the GPU idle, as Linux's `i915_driver_shutdown()` does; the next start fences again | X1, 1 boot |
 | **I6** Power and speed | RC6 and RPS as the trace shows; the clock follows load; VulkanTeapot's frame time recorded (measured, not tuned, as M12) | X1, 1 boot |
-| **I7** The desktop on ANV | The compositor (M11) and Skia drawing (M12) on ANV: the compare set passes within the M12 tolerance | X1, 1 to 2 boots |
+| **I7** The desktop on ANV | The compositor (M11) and Skia drawing (M12) on ANV: the compare set has no FAIL that RADV does not also have (owner, 20 Dec 2026, `docs/design/ANV-DRAW-COMPARE-5628.md`) | X1, 1 to 2 boots |
 | **I8** Default | "From opt-in to default" for `9b41` (`docs/GPU-ARCHITECTURE.md`): one stick (or one update round) with four boots, the M10 shape: checks pass with only `gpu_selftest`; one hang and recovery; two hangs and software; `gpu false` and software. Then the device table marks the family release-supported, and the switches default to on for it | X1, 4 boots |
 
 Other Gen 9 devices (Skylake to Comet Lake) are one table row each, but they stay opt-in until each is tested on its own hardware, as `0x1636` and `0x1638` do on AMD.
@@ -418,7 +418,7 @@ Correction (13 Dec 2026, while coding I7): the first version named `gpu_app_serv
 - A named `gpu_compositor true` in the settings of the render node's driver is the development override, as `gpu_present` and `gpu_opengl` are: the compositor and Skia then use a GPU that renders without `R5_GPU_CAP_AVAILABLE`. **Code in place (13 Dec 2026), not built.**
 - The GPU copy (a PM4 packet) stays AMD only. On 13 Dec the back buffer and the scanout went with it, so the screen got the CPU copy on Intel. Since #5434 and GPU performance round 1, A1 (#5567, 15 Dec 2026) the back buffer was exported from the driver's scanout on Intel with `gpu_compositor_scanout true`, and the compositor's Vulkan copy wrote the screen (see "The screen on the Intel GPU, and X1 stick 1" below). **Removed on 17 Dec 2026 (see #5649):** A1 and Intel scanout were removed after the X1 P6 stick showed screen corruption and slower resize latency; Intel stays on the plain CPU copy path.
 
-Stick: `boot-next i7` writes Intel boot 8 = boot 7 plus `gpu_compositor true` and `gpu_debug true` (app_server runs the compare set only with it). `check` wants the compositor and Skia on ANV, the compare set within the M12 tolerance and no GPU loss, and asks for a minute on the desktop.
+Stick: `boot-next i7` writes Intel boot 8 = boot 7 plus `gpu_compositor true` and `gpu_debug true` (app_server runs the compare set only with it). `check` wants the compositor and Skia on ANV, the compare set within the M12 tolerance and no GPU loss. Owner, 20 Dec 2026 (#5628): "within the M12 tolerance" means no FAIL that RADV does not also have on the same build, the rule M12 was judged by; 508/508 stays the goal for every device. `check` applies this once a RADV list of the 508 cases is recorded, and asks for a minute on the desktop.
 
 ### Piece A: the whole kernel path against Linux 6.18 and the trace (13 Dec 2026, not built yet)
 
