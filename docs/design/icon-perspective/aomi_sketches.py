@@ -539,3 +539,70 @@ def round2():
 		for i, (label, f) in enumerate(row):
 			draw.text((10 + i * cw + 6, y), label, fill=text)
 		sheet.convert("RGB").save(OUT / name)
+
+
+# --- Round 3 (owner, 20 Dec 2026): WebPositive's surfer as the base ------
+# The owner liked none of round 2 (H the most) and asked for Haiku's own
+# WebPositive icon, the surfer on the globe, as the base. WebPositive stays
+# installed next to Aomi and is the default browser (docs/AOMI.md), so Aomi
+# cannot carry the same icon unchanged. The icon is Haiku's (MIT); these
+# change only its colours and drop parts, read from WebPositive.rdef:
+#	J  the globe's sea in Aomi's lagoon colours, the rest as WebPositive
+#	K  as J, the board in the ring blue and a spray of lagoon water in
+#	   place of the fire
+#	L  as K, the globe all water, no land
+
+import copy as _copy
+
+LAGOON_SEA = {(51, 255, 255): (0x5E, 0xEA, 0xD4), (0, 102, 255): (0x14, 0xB8, 0xA6),
+	(0, 52, 204): (0x0E, 0x4F, 0x5C), (9, 180, 182): (0x14, 0xB8, 0xA6),
+	(3, 55, 132): (0x0E, 0x4F, 0x5C), (5, 29, 97): (0x08, 0x33, 0x3C),
+	(0, 51, 204): (0x0E, 0x4F, 0x5C)}
+BLUE_BOARD = {(255, 252, 0): (0x9C, 0xB8, 0xFF), (255, 186, 54): (0x4E, 0x7B, 0xFB)}
+SPRAY = {(255, 54, 0): (0x14, 0xB8, 0xA6), (255, 255, 0): (0xE6, 0xFF, 0xFA),
+	(255, 156, 0): (0x5E, 0xEA, 0xD4), (255, 0, 0): (0x0E, 0x8A, 0x8A),
+	(255, 188, 52): (0x9E, 0xF5, 0xE6), (255, 255, 201): (0xFF, 0xFF, 0xFF)}
+GLOBE = (0, 1, 2, 3)
+BOARD = (4, 5, 6, 7)
+FLAMES = tuple(range(17, 28)) + (30, 31, 32)
+LAND = (3,)
+
+
+def recolour(icon, styles_of_shapes, table):
+	for k in styles_of_shapes:
+		st = icon["styles"][icon["shapes"][k]["style"]]
+		st["stops"] = [(o, table.get(tuple(c[:3]), tuple(c[:3])) + (c[3],)) for o, c in st["stops"]]
+
+
+def surfer(variant):
+	base = mi.parse(mi.load("haiku/src/apps/webpositive/WebPositive.rdef", None))
+	icon = _copy.deepcopy(base)
+	recolour(icon, GLOBE, LAGOON_SEA)
+	if variant in "KL":
+		recolour(icon, BOARD, BLUE_BOARD)
+		recolour(icon, FLAMES, SPRAY)
+	if variant == "L":
+		icon["shapes"] = [s for k, s in enumerate(icon["shapes"]) if k not in LAND]
+	return lambda size: mi.render(icon, size)
+
+
+ROUND3 = [("J lagoon globe", "J"), ("K + board, spray", "K"), ("L + no land", "L")]
+
+
+def round3():
+	webpositive = mi.parse(mi.load("haiku/src/apps/webpositive/WebPositive.rdef", None))
+	row = [("WebPositive", lambda z: mi.render(webpositive, z)), ("H (round 2)", h_upright)] + [
+		(label, surfer(v)) for label, v in ROUND3]
+	cw = 140
+	for name, background, text in (("aomi-round3.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("aomi-round3-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 48 + 30), background)
+		draw = ImageDraw.Draw(sheet)
+		y = 10
+		for size in (128, 64, 32, 16):
+			for i, (label, f) in enumerate(row):
+				sheet.alpha_composite(f(size), (10 + i * cw + (cw - size) // 2, y))
+			y += size + 12
+		for i, (label, f) in enumerate(row):
+			draw.text((10 + i * cw + 6, y), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)

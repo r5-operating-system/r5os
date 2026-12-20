@@ -439,3 +439,8 @@ The owner asked for the same session for Aomi, the web browser. Its icon (owner,
 
 ![Aomi round 2](icon-perspective/aomi-round2.png)
 ![Aomi round 2 on a dark background](icon-perspective/aomi-round2-dark.png)
+
+**Round 3: WebPositive's surfer as the base.** The owner liked none of round 2 (H the most) and asked for Haiku's WebPositive icon, the surfer on the globe. WebPositive stays installed next to Aomi and is the default browser (`docs/AOMI.md`), so Aomi cannot carry the same icon unchanged. The sketches change only colours of WebPositive's own HVIF (Haiku, MIT) and drop parts: J the globe's sea in Aomi's lagoon colours; K as J with the board in the ring blue and a spray of lagoon water in place of the fire; L as K with the globe all water. A real icon would be a copy of WebPositive's icon with these changes, keeping Haiku's copyright and MIT licence.
+
+![Aomi round 3](icon-perspective/aomi-round3.png)
+![Aomi round 3 on a dark background](icon-perspective/aomi-round3-dark.png)
