@@ -23,8 +23,10 @@
 #define R5_SHARE_RESERVE 64u
 
 #define R5_SHARE_BYTES 16u
-/* The largest buffer the kernel makes (kMaxBoBytes): app_server refuses a
- * larger image before it makes any Vulkan buffer for it. */
+/* The largest window image app_server imports: it refuses a larger one
+ * before it makes any Vulkan buffer for it. The kernel's largest buffer
+ * (max_bo_bytes below) is at least this; since 16 Dec 2026 it is the
+ * GTT a file may hold, on every vendor (r5_gpu_core.cpp). */
 #define R5_SHARE_MAX_IMAGE_BYTES (64ull * 1024ull * 1024ull)
 
 /* One pending export. backing is an index into the kernel's backing
@@ -283,7 +285,7 @@ r5_share_size_ok(uint32_t width, uint32_t height, uint32_t pitch,
 }
 
 
-/* Intel boot i7 (14 Dec 2026): the buffer limits per vendor. The values
+/* Intel boot i7 (14 Dec 2026): the buffer limits per vendor. The counts
  * above are AMD's: RADV keeps few kernel buffers, because it places most
  * of its small objects inside larger ones. ANV makes one kernel buffer
  * for most objects, as on Linux, where i915 has no buffer count per file

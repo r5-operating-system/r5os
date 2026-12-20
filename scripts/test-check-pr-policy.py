@@ -617,6 +617,31 @@ class ReviewRules(unittest.TestCase):
 			"}",
 		]), [])
 
+	# R17
+
+	def test_return_address_identity(self):
+		path = "distro/servers/demo/Demo.cpp"
+		self.assertEqual(self.checks([
+			"\tteam_id team = message->ReturnAddress().Team();",
+			"\tif (!message->IsSourceRemote())",
+			"\tBMessenger sender = message->ReturnAddress();",
+			"\tget_team_info(sender.Team(), &info);",
+			"\tBMessenger other(request->ReturnAddress());",
+			"\tteam_id t = other . Team();",
+		], "review-return-address", path), [1, 2, 4, 6])
+
+	def test_return_address_reply_passes(self):
+		path = "distro/servers/demo/Demo.cpp"
+		self.assertEqual(self.checks([
+			"\tBMessenger target = message->ReturnAddress();",
+			"\ttarget.SendMessage(&reply);",
+			"\tteam_id team = fMessenger.Team();",
+			"\t// ReturnAddress().Team() is not the sender",
+			"\tsyslog(LOG_ERR, \"IsSourceRemote()\");",
+			"\tbool\t\t\t\tIsSourceRemote() const;",
+			"BMessage::IsSourceRemote() const",
+		], "review-return-address", path), [])
+
 	def test_stack_rule_only_in_kernel_code(self):
 		self.assertEqual(self.findings("distro/apps/demo/Demo.cpp",
 			["void", "f()", "{", "\tchar buffer[4096];", "}"]), [])

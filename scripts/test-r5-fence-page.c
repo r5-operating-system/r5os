@@ -109,7 +109,7 @@ k_job_blocks(int sync, uint64_t target, int binary)
 static int
 k_list_ready(int sync, uint64_t target, uint32_t flags)
 {
-	int binary = (flags & R5_GPU_WAIT_BINARY) != 0;
+	int binary = (flags & R5_GPU_WAIT_BINARY) != 0 || target == 0;
 	int available = (flags & R5_GPU_WAIT_AVAILABLE) != 0;
 	if (!available && k_job_blocks(sync, target, binary))
 		return 0;
@@ -121,7 +121,7 @@ k_list_ready(int sync, uint64_t target, uint32_t flags)
 static int
 k_list_submitted(int sync, uint64_t target, uint32_t flags)
 {
-	if ((flags & R5_GPU_WAIT_BINARY) != 0)
+	if ((flags & R5_GPU_WAIT_BINARY) != 0 || target == 0)
 		return gSync[sync].submitted > 0;
 	return gSync[sync].submitted >= target;
 }

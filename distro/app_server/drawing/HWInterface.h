@@ -183,6 +183,22 @@ public:
 									{ return index >= 0
 										&& index < fR5OutputCount
 										? fR5Outputs[index].iface : NULL; }
+	// GPU performance round 1, A3: where a further screen and this
+	// interface's own screen are on the desktop; read locked
+			bool				R5OutputOrigin(int32 index, int32* left,
+									int32* top) const
+									{
+										if (index < 0 || index >= fR5OutputCount)
+											return false;
+										*left = fR5Outputs[index].left;
+										*top = fR5Outputs[index].top;
+										return true;
+									}
+			void				R5MainOrigin(int32* left, int32* top) const
+									{
+										*left = fR5MainLeft;
+										*top = fR5MainTop;
+									}
 	// Round 10: a further screen whose monitor is unplugged is not part of
 	// the desktop (VirtualScreen leaves it out); the main screen always is.
 	virtual	bool				R5IsConnected() const { return true; }
@@ -194,6 +210,9 @@ public:
 	// further screens it drives (r5_display_outputs.h); NULL elsewhere.
 	virtual	void*				R5AccelerantHook(uint32 feature) const
 									{ return NULL; }
+	// #5609: the accelerant output this further screen drives (its index
+	// for the R5 output hooks), -1 for a screen without one.
+	virtual	int32				R5HeadIndex() const { return -1; }
 // SPDX-SnippetEnd
 
 protected:

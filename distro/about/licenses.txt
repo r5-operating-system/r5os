@@ -17,7 +17,7 @@ License: MIT, NewOS, Be Sample Code License, Open Tracker License
 Source: https://www.haiku-os.org
 
 # air/OS
-Code from the air/OS fork of Haiku: the USB controller fixes, the windows of PCI bridges R5 gives bus numbers, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Intel Bluetooth loader, the brightness keys and the on-screen level, the Wi-Fi fixes in the FreeBSD network layers, memcpy, the SMB file system, fixes for write_overlay, BFS, the block cache, FAT, GPT, packagefs, the I/O scheduler and USB disks, and fixes for signals, locks, threads, the scheduler, memory mappings and x86. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
+Code from the air/OS fork of Haiku: the USB controller fixes, the windows of PCI bridges R5 gives bus numbers, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Intel Bluetooth loader, the brightness keys and the on-screen level, the Wi-Fi fixes in the FreeBSD and OpenBSD network layers and the Intel Wi-Fi driver, memcpy, the SMB file system, fixes for write_overlay, BFS, the block cache, FAT, GPT, packagefs, the I/O scheduler and USB disks, and fixes for signals, locks, threads, the scheduler, memory mappings and x86. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
 
 License: MIT
 Source: https://github.com/airos-works/haiku
@@ -241,6 +241,12 @@ License: GPL-2.0-or-later
 Source: https://github.com/tuxera/ntfs-3g
 Source code: https://github.com/r5-operating-system/r5os/tree/main/distro/rest/src/add-ons/kernel/file_systems/ntfs
 
+# Patience card faces
+The card faces of Patience: the English pattern playing cards by Dmitry Fomin, from Wikimedia Commons, cut from the deck picture and otherwise unmodified.
+
+License: CC0-1.0
+Source: https://commons.wikimedia.org/wiki/File:English_pattern_playing_cards_deck.svg
+
 # PDF Writer
 The Save as PDF printer. Copyright 2001-2009 Haiku, Inc. and the OpenBeOS authors (Philippe Houdoin, Simon Gauvin, Michael Pfeiffer); RegExp 1991-2000 Be Incorporated.
 
@@ -272,7 +278,7 @@ License: LICENCE.rtlwifi_firmware.txt
 Source: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
 
 # RenkuOS
-Code from RenkuOS: USB audio and MIDI, USB controller fixes, the I2C touchpad and TrackPoint fixes, two joystick fixes, an Intel display driver fix, desktop font and text fixes, and one ActivityMonitor temperature line per sensor, and fixes for USB, storage, network and virtio drivers. Copyright David Beckman, rations, atomozero, rainygirl, Bryan Irvine, Mas Ahmad Muhammad, duncanmcqueen, idumych, Felipe De Bene, Kevin Adams, wainohito, jmgasper, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell and Michael Spanier; InputReadyLine 2026 Haiku, Inc.
+Code from RenkuOS: USB audio and MIDI, USB controller fixes, the I2C touchpad and TrackPoint fixes, two joystick fixes, an Intel display driver fix, desktop font and text fixes, and one ActivityMonitor temperature line per sensor, Wi-Fi roaming and scan list fixes, fixes for USB, storage, network and virtio drivers, fixes for idle states, the I2C controller and the scheduler, the x86_64 debug exception IST stack fix, a kernel fix for messages between processors, and fixes for the NVMM virtual machine driver. Copyright David Beckman, rations, atomozero, rainygirl, Bryan Irvine, Mas Ahmad Muhammad, duncanmcqueen, idumych, Felipe De Bene, Kevin Adams, wainohito, jmgasper, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Michael Spanier, Akakor and Lionel Touati; InputReadyLine 2026 Haiku, Inc.
 
 License: MIT
 Source: https://github.com/RenkuOS/Source

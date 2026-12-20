@@ -20,6 +20,19 @@ $rm -f "${tPrefix}system/cache/package-repositories/Haiku"
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+# The image's own repository files, kept read-only for Settings > Software
+# update > Repositories, whose Defaults writes them back (#5702). The
+# folder in system/settings is the computer's and changes; this copy does
+# not.
+echo "R5: keeping the image's repository files for Defaults"
+$mkdir -p "${tPrefix}system/non-packaged/data/r5"
+$cp -r "${tPrefix}system/settings/package-repositories" \
+	"${tPrefix}system/non-packaged/data/r5/package-repositories"
+# SPDX-SnippetEnd
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 # Home layout (owner, 9 Dec 2026): /boot/home is a system folder owned by
 # root, and every person, the administrator too, lives in
 # /boot/home/users/<name>. Haiku's image definitions put the home skeleton

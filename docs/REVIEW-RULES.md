@@ -6,6 +6,10 @@ The reviewer checklist and several rules are adapted from RenkuOS
 (https://github.com/RenkuOS), MIT: PlanAndGovernance REVIEW.md at commit
 276548e0d9492be24e34ed87f3c11a5228c87fa7 and Source AGENTS.md and
 .github/workflows/lint.yml at commit df460eb5812410ca8afc1315c7812ecc103138c9.
+The section "Kernel and driver traps" is adapted from the agent skills
+strict-code-reviewer and security-reviewer by ltouati (MIT), RenkuOS/Source
+pull request #1704 at commit 56288fe996c31a1f582f59fcb1284614116a65c2 of
+ltouati/Source (docs/design/REVIEW-SKILLS-1687.md).
 -->
 
 # Review rules
@@ -83,6 +87,7 @@ look at the pull request as a whole. Each message carries the rule number.
 | R14 | `review-return-parens` | warning | `return value;`, not `return (value);`. |
 | R15 | `review-compare-result` | warning | Compare a result explicitly: `strcmp(a, b) == 0`, not `!strcmp(a, b)` or a bare `strcmp(a, b)` in an `if` or `while`, also after `&&` or `\|\|`. A comparison at the start of the next line counts. |
 | R16 | `review-bautolock` | warning | The `AutoLock` template, not `BAutolock`. |
+| R17 | `review-return-address` | warning | No decision by the reply address: `ReturnAddress().Team()`, a call of `IsSourceRemote()`, or `.Team()` on a messenger taken from `ReturnAddress()` in the same file. The sender sets that address, so it does not say who sent the message (`AGENTS.md`, "LibR5"; `docs/LIBR5.md`, "Admin requests"). A request that is carried out because of who sent it goes through `r5_admin_send()`; inside one team, `r5_admin_is_local()`. A log line or a reply may use it: say so to the reviewer. |
 
 **Blocking.** Of the new rules only R4 blocks: it is an owner rule about one
 line of a known shape, so false hits are rare, and the fix (remove the line)
@@ -151,6 +156,62 @@ judgment work that no script does.
 15. **Docs and changelog.** User-visible behaviour is in `CHANGELOG.md`, a
     new library call in `docs/LIBR5.md`, a rule change in the document that
     holds that rule.
+
+### Kernel and driver traps
+
+Concrete forms of points 2 to 5 that reviews of Haiku and RenkuOS kernel
+code keep finding. Read them for every change under `distro/kernel`, a
+driver, a file system or the network stack.
+
+- **A Haiku `mutex` is not recursive.** On an error path inside a
+  `MutexLocker` scope, a cleanup helper that takes the same mutex again
+  deadlocks. Unlock first, or call a helper that expects the lock held.
+- **Spinlocks and interrupts.** A spinlock is taken with interrupts off
+  (`InterruptsSpinLocker`); on one CPU, an interrupt that wants the same lock
+  otherwise spins forever. With interrupts off or a spinlock held: no
+  sleeping, no `create_area()`, no `user_memcpy()`, no plain `malloc()`; use
+  `malloc_etc()` with `HEAP_DONT_WAIT_FOR_MEMORY | HEAP_DONT_LOCK_KERNEL_SPACE`
+  and check `are_interrupts_enabled()` before a fallback that can block.
+- **Teardown order.** A worker thread, timer or interrupt handler is stopped
+  and waited for before the ring, buffer or channel it uses is freed, and
+  before interrupts are unmasked again. A timer that re-arms itself checks a
+  "stopping" flag under its lock.
+- **Publish after init.** A `/dev` node, an interrupt handler or a network
+  interface is published only when the device is fully set up. After a
+  disconnect or hot-unplug, `read`, `write` and `ioctl` check a "removed"
+  flag under the device lock.
+- **Partial bring-up.** A failed `init_driver()`, `probe()` or attach undoes
+  only what it did, in reverse order, and does not call the full uninit or
+  remove path. Hardware that was let out of reset goes back into reset, so the
+  next open does not start allocators under running firmware.
+- **Timed-out DMA.** A buffer whose command timed out while the device or
+  firmware may still own it is not freed into a pool until the device is
+  reset; a late answer would write into reused memory.
+- **Firmware files are input.** Firmware comes from a file on disk that a
+  user can replace. Every offset, size, count, stride and table index taken
+  from it is checked for overflow (`count * size`, `offset + size`),
+  alignment and the size of the BAR or buffer before it reaches MMIO or a copy.
+- **Narrow lengths.** A length helper that returns `uint16` wraps at 65,536
+  inside a bounds check. Compute in `size_t` and check by subtraction
+  (`remaining >= header && nameLength <= remaining - header`), and test with a
+  value above `UINT16_MAX`.
+- **`dirent` buffers.** A `read_dir` or `read_attr_dir` hook subtracts
+  `offsetof(struct dirent, d_name)` and the NUL from the buffer size before it
+  bounds the copy of `d_name`.
+- **Symmetric setup and teardown.** Every constructor (also a copy or
+  secondary one) sets every field (`area_id` to `-1`, not `0`), and the
+  teardown path removes everything the setup path added: list and hash
+  entries, routes, references.
+- **Keys in hardware.** A frame for a key slot that is invalid (during a
+  rekey or teardown) is dropped, never sent in the clear; the key is copied
+  into the queued frame under the lock, not pointed to.
+- **Error codes.** Shared code returns Haiku's `B_*` codes, because `EINVAL`
+  and friends change sign with `B_USE_POSITIVE_POSIX_ERRORS`.
+- **Archives.** A helper such as `BUnarchiver::FindObject()` that clears its
+  out parameter on failure must not be handed a member that still holds an
+  object.
+
+A security audit uses `docs/reviews/AUDIT-TEMPLATE.md`.
 
 ### What must not block
 

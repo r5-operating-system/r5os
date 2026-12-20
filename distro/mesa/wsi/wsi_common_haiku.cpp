@@ -219,6 +219,11 @@ struct r5_swapchain {
 	 * this FIFO chain's presents and shows one per refresh, so a present
 	 * does not wait for the retrace first. False: r5_fifo_wait(). */
 	bool fifo_queue;
+	/* #5613: made with VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR. A shared
+	 * chain told app_server (AS_R5_SHARE_ALPHA); the copy path makes the
+	 * pixels straight and sets R5_VIEW_BITMAP_STRAIGHT_ALPHA. False: the
+	 * chain is opaque and every byte goes on as before. */
+	bool premultiplied;
 	/* gpu_debug (#5548): acquires that had to wait, the longest and the
 	 * total wait, per report (syslog every 10 s). */
 	uint32_t acquire_waits;
@@ -291,6 +296,46 @@ r5_read_extent(struct r5_surface *surface)
 	window->Unlock();
 }
 
+/* #5613: whether app_server knows AS_R5_SHARE_ALPHA and
+ * R5_VIEW_BITMAP_STRAIGHT_ALPHA. Asked once per program with view token and
+ * share id -1: an app_server that knows the code answers B_BAD_VALUE (no
+ * such share) or B_NOT_ALLOWED (no compositor), an older one B_ERROR. Only
+ * then does a surface offer the premultiplied swapchain; otherwise it offers
+ * the opaque one alone, as before. */
+static pthread_once_t gAlphaOnce = PTHREAD_ONCE_INIT;
+static bool gAlphaKnown;
+
+static void
+r5_ask_alpha(void)
+{
+	if (be_app == NULL)
+		return;
+	BPrivate::AppServerLink link;
+	link.StartMessage(AS_R5_SHARE_ALPHA);
+	link.Attach<int32>(-1);
+	link.Attach<int32>(-1);
+	int32 code = B_ERROR;
+	if (link.FlushWithReply(code) == B_OK && code != B_ERROR)
+		gAlphaKnown = true;
+}
+
+static bool
+r5_alpha_known(void)
+{
+	pthread_once(&gAlphaOnce, r5_ask_alpha);
+	return gAlphaKnown;
+}
+
+/* #5613: a chain is premultiplied only when it asks for it and the
+ * capabilities offered it. Every other value is shown opaque, as every
+ * value was before (the WSI never refused one). */
+static bool
+r5_wants_premultiplied(const VkSwapchainCreateInfoKHR *info)
+{
+	return info->compositeAlpha == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR
+		&& r5_alpha_known();
+}
+
 static void
 r5_fill_capabilities(struct r5_surface *surface, VkSurfaceCapabilitiesKHR *caps)
 {
@@ -305,13 +350,18 @@ r5_fill_capabilities(struct r5_surface *surface, VkSurfaceCapabilitiesKHR *caps)
 	caps->maxImageArrayLayers = 1;
 	caps->supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 	caps->currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+	/* #5613: opaque first and always; premultiplied for a program that
+	 * asks for it (the glass games), when app_server can show it */
 	caps->supportedCompositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+	if (r5_alpha_known())
+		caps->supportedCompositeAlpha
+			|= VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
 	caps->supportedUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
 		| VK_IMAGE_USAGE_TRANSFER_DST_BIT
 		| VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 }
 
-static bool gSettingsReady;
+static pthread_once_t gSettingsOnce = PTHREAD_ONCE_INIT;
 // The render node whose driver settings were read (r5_read_settings()).
 static char gNode[B_PATH_NAME_LENGTH] = "/dev/gpu/radeon_hd/0";
 // M10: -1 when the settings do not name gpu_present. The GPU's
@@ -332,11 +382,8 @@ static bool gDebug;
 static bool gRefused;
 
 static void
-r5_read_settings(void)
+r5_read_settings_once(void)
 {
-	if (gSettingsReady)
-		return;
-	gSettingsReady = true;
 	// #5335: the settings of the driver whose render node programs use
 	// (intel_extreme on Intel), radeon_hd when there is none. The one rule
 	// of r5_gpu_node.h, shared with app_server, EGL and the R5 DRM library.
@@ -374,6 +421,12 @@ r5_read_settings(void)
 	unload_driver_settings(settings);
 }
 
+static void
+r5_read_settings(void)
+{
+	pthread_once(&gSettingsOnce, r5_read_settings_once);
+}
+
 // R5 GPU interface (r5_gpu.h, MIT): the first 32 bytes of GET_INFO end
 // with the capabilities. R5_GPU_CAP_AVAILABLE (8) is set when the four
 // checks at boot passed and the GPU was not turned off since.
@@ -382,22 +435,32 @@ r5_read_settings(void)
 __attribute__((noinline)) static bool
 r5_gpu_available(void)
 {
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	static int available = -1;
-	if (available >= 0)
-		return available != 0;
-	available = 0;
+	int cached = __atomic_load_n(&available, __ATOMIC_ACQUIRE);
+	if (cached >= 0)
+		return cached != 0;
+	pthread_mutex_lock(&lock);
+	cached = __atomic_load_n(&available, __ATOMIC_RELAXED);
+	if (cached >= 0) {
+		pthread_mutex_unlock(&lock);
+		return cached != 0;
+	}
+	int value = 0;
 	// The node whose settings are in use, not any node (#5335).
 	r5_read_settings();
 	int fd = open(gNode, O_RDWR | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	uint32_t info[8];
-	memset(info, 0, sizeof(info));
-	info[0] = sizeof(info);
-	if (ioctl(fd, 30479u, info, sizeof(info)) == 0 && (info[7] & 8u) != 0)
-		available = 1;
-	close(fd);
-	return available != 0;
+	if (fd >= 0) {
+		uint32_t info[8];
+		memset(info, 0, sizeof(info));
+		info[0] = sizeof(info);
+		if (ioctl(fd, 30479u, info, sizeof(info)) == 0 && (info[7] & 8u) != 0)
+			value = 1;
+		close(fd);
+	}
+	__atomic_store_n(&available, value, __ATOMIC_RELEASE);
+	pthread_mutex_unlock(&lock);
+	return value != 0;
 }
 
 static bool
@@ -412,9 +475,8 @@ r5_radv_may_present(void)
 static void
 r5_log_refuse_once(void)
 {
-	if (gRefused)
+	if (__atomic_exchange_n(&gRefused, true, __ATOMIC_ACQ_REL))
 		return;
-	gRefused = true;
 	syslog(LOG_INFO, "RADV view surface: no, window through Lavapipe");
 }
 
@@ -694,9 +756,43 @@ r5_acquire_shared(struct r5_swapchain *chain,
 		}
 		if (freed || chain->lost)
 			continue;
-		if (oldest == NULL || info->timeout == 0) {
+		if (info->timeout == 0) {
 			pthread_mutex_unlock(&chain->mu);
 			return VK_TIMEOUT;
+		}
+		if (oldest == NULL) {
+			/* Every image is held by the program (none with app_server).
+			 * Wait on chain->cv until another thread presents or releases
+			 * an image, or the swapchain ends (#5634). */
+			if (waitStart == 0)
+				waitStart = system_time();
+			struct timespec ts;
+			if (!forever) {
+				bigtime_t left = deadline - system_time();
+				if (left <= 0) {
+					pthread_mutex_unlock(&chain->mu);
+					return VK_TIMEOUT;
+				}
+				clock_gettime(CLOCK_REALTIME, &ts);
+				ts.tv_sec += left / 1000000;
+				ts.tv_nsec += (left % 1000000) * 1000;
+				if (ts.tv_nsec >= 1000000000L) {
+					ts.tv_sec++;
+					ts.tv_nsec -= 1000000000L;
+				}
+			}
+			chain->waiters++;
+			int wait = forever
+				? pthread_cond_wait(&chain->cv, &chain->mu)
+				: pthread_cond_timedwait(&chain->cv, &chain->mu, &ts);
+			chain->waiters--;
+			pthread_cond_broadcast(&chain->cv);
+			if (wait == ETIMEDOUT && !forever && !chain->lost
+				&& !chain->refused) {
+				pthread_mutex_unlock(&chain->mu);
+				return VK_TIMEOUT;
+			}
+			continue;
 		}
 		bool wake = chain->wake_sem >= 0;
 		sem_id sem = wake ? chain->wake_sem : oldest->free_sem;
@@ -809,9 +905,33 @@ r5_release_images(struct wsi_swapchain *wsi_chain, uint32_t count,
 	return VK_SUCCESS;
 }
 
+/* #5613: one row of premultiplied B, G, R, A words made straight, as
+ * app_server's B_ALPHA_COMPOSITE reads a B_RGBA32 bitmap. A pixel with
+ * alpha 0 shows nothing; one with alpha 255 is copied. */
+static void
+r5_straight_row(const uint8_t *src, uint8_t *dst, uint32_t width)
+{
+	for (uint32_t x = 0; x < width; x++, src += 4, dst += 4) {
+		uint32_t alpha = src[3];
+		if (alpha == 255) {
+			memcpy(dst, src, 4);
+			continue;
+		}
+		if (alpha == 0) {
+			memset(dst, 0, 4);
+			continue;
+		}
+		for (int c = 0; c < 3; c++) {
+			uint32_t value = (src[c] * 255u + alpha / 2) / alpha;
+			dst[c] = (uint8_t)(value > 255 ? 255 : value);
+		}
+		dst[3] = (uint8_t)alpha;
+	}
+}
+
 static void
 r5_copy_rows(struct wsi_image *image, BBitmap *bitmap, uint32_t width,
-	uint32_t height)
+	uint32_t height, bool premultiplied)
 {
 	uint8_t *src = (uint8_t *)image->cpu_map;
 	uint8_t *dst = (uint8_t *)bitmap->Bits();
@@ -820,6 +940,11 @@ r5_copy_rows(struct wsi_image *image, BBitmap *bitmap, uint32_t width,
 	uint32_t row = width * 4;
 	if (src_pitch == 0)
 		src_pitch = row;
+	if (premultiplied) {
+		for (uint32_t y = 0; y < height; y++)
+			r5_straight_row(src + y * src_pitch, dst + y * dst_pitch, width);
+		return;
+	}
 	if (src_pitch == row && dst_pitch == row) {
 		memcpy(dst, src, (size_t)row * height);
 		return;
@@ -1045,7 +1170,8 @@ r5_queue_present(struct wsi_swapchain *wsi_chain, uint32_t image_index,
 		}
 	}
 
-	r5_copy_rows(&image->base, image->bitmap, chain->width, chain->height);
+	r5_copy_rows(&image->base, image->bitmap, chain->width, chain->height,
+		chain->premultiplied);
 
 	/* For FIFO, wait for retrace before locking the window so we only lock
 	 * BWindow once per present. */
@@ -1088,7 +1214,10 @@ r5_queue_present(struct wsi_swapchain *wsi_chain, uint32_t image_index,
 
 	BRect src = image->bitmap->Bounds();
 	BRect dst = bounds;
-	surface->view->SetViewBitmap(image->bitmap, src, dst, B_FOLLOW_ALL, 0);
+	/* #5613: a premultiplied chain's pixels, now straight, lie over the
+	 * view's colour (its glass on a glass view) */
+	surface->view->SetViewBitmap(image->bitmap, src, dst, B_FOLLOW_ALL,
+		chain->premultiplied ? (uint32)R5_VIEW_BITMAP_STRAIGHT_ALPHA : 0);
 	surface->view->Invalidate();
 	r5_set_view_bitmap(surface, image->bitmap);
 	chain->next_image = (image_index + 1) % chain->base.image_count;
@@ -1119,10 +1248,12 @@ r5_swapchain_destroy(struct wsi_swapchain *wsi_chain,
 
 	if (chain->shared) {
 		/* An acquire still waiting on one of the semaphores wakes when
-		 * they are deleted and sees the chain lost; the chain is freed
-		 * only after it has left. */
+		 * they are deleted and sees the chain lost; one waiting on
+		 * chain->cv (all images held) wakes on broadcast. The chain is
+		 * freed only after it has left. */
 		pthread_mutex_lock(&chain->mu);
 		chain->lost = true;
+		pthread_cond_broadcast(&chain->cv);
 		pthread_mutex_unlock(&chain->mu);
 	}
 	if (chain->shared && chain->share_id > 0) {
@@ -1337,6 +1468,19 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 		if (code != B_OK)
 			reason = "refused";
 	}
+	/* #5613: a premultiplied chain is drawn over what lies below; without
+	 * app_server's yes it would show opaque, so it takes the copy path */
+	if (reason == NULL && r5_wants_premultiplied(info)) {
+		BPrivate::AppServerLink link;
+		link.StartMessage(AS_R5_SHARE_ALPHA);
+		link.Attach<int32>(chain->view_token);
+		link.Attach<int32>(chain->share_id);
+		int32 alphaCode = B_ERROR;
+		if (link.FlushWithReply(alphaCode) != B_OK || alphaCode != B_OK)
+			reason = "alpha refused";
+		else
+			chain->premultiplied = true;
+	}
 	if (reason != NULL) {
 		r5_share_off_once(surface, reason);
 		r5_swapchain_destroy(&chain->base, allocator);
@@ -1496,6 +1640,7 @@ r5_create_swapchain(VkIcdSurfaceBase *icd, VkDevice device,
 	chain->width = info->imageExtent.width;
 	chain->height = info->imageExtent.height;
 	chain->refresh = surface->refresh;
+	chain->premultiplied = r5_wants_premultiplied(info);
 	pthread_mutex_init(&chain->mu, NULL);
 	pthread_cond_init(&chain->cv, NULL);
 	pthread_mutex_init(&chain->present_mu, NULL);

@@ -3329,7 +3329,7 @@ id	r5_status	branch	commit	notes
 19187	open			
 19189	open			
 19190	open			
-19198	open			
+19198	fixed	main		AMD microcode loads again since 13 Nov 2026 (#4231); 5625U logs updated from revision 0xa50000f to 0xa500012 (stick logs 16 Dec 2026)
 19203	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 19208	open			
 19209	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image

@@ -278,27 +278,27 @@ AppServer::MessageReceived(BMessage* message)
 				}
 				if (desktop == NULL)
 					desktop = _FindDesktop(userID, targetScreen);
-				if (desktop == NULL) {
-					// One graphical session until Part 2 StartSession. Tracker
-					// after Sign in is a person uid; only fall back to the
-					// uid 0 desktop owned by Login, never to another person's
-					// desktop.
-					for (int32 i = 0; i < fDesktops.CountItems(); i++) {
-						Desktop* existing = fDesktops.ItemAt(i);
-						if (existing->UserID() != 0)
-							continue;
-						if ((existing->TargetScreen() == NULL
-								&& targetScreen == NULL)
-							|| (existing->TargetScreen() != NULL
-								&& targetScreen != NULL
-								&& strcmp(existing->TargetScreen(),
-									targetScreen) == 0)) {
-							desktop = existing;
-							break;
-						}
-					}
-				}
-				if (desktop == NULL) {
+				if (desktop == NULL && userID != 0 && targetScreen == NULL
+					&& fDesktops.CountItems() > 0) {
+					// A person's program goes to that person's own desktop,
+					// shown or hidden; Login makes it at Sign in
+					// (AS_R5_CREATE_DESKTOP). Without one there is no place
+					// for it: the uid 0 desktop refuses it (Desktop's
+					// AS_CREATE_APP check), and libbe stopped it in the
+					// debugger. This was a fall back to uid 0's desktop from
+					// before Login made a desktop per person; it made
+					// cddb_lookup stop in the debugger over the installer
+					// (X1, 16 Dec 2026). No port: BApplication ends quietly,
+					// and a new desktop is not shown over the person on
+					// screen either.
+					team_id team = message->ReturnAddress().Team();
+					team_info info;
+					if (get_team_info(team, &info) != B_OK)
+						strlcpy(info.args, "?", sizeof(info.args));
+					syslog(LOG_NOTICE, "app_server: no desktop of uid %"
+						B_PRId32 " for team %" B_PRId32 " (%s), it gets none",
+						userID, team, info.args);
+				} else if (desktop == NULL) {
 					// we need to create a new desktop object for this user
 					// TODO: test if the user exists on the system
 					// TODO: maybe have a separate AS_START_DESKTOP_SESSION for

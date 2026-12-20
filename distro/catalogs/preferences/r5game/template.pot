@@ -24,3 +24,23 @@ msgstr ""
 msgctxt "libr5game: BGameControllerMotionView"
 msgid "Turn"
 msgstr ""
+
+#. Column heads of the high score list, in capitals A to Z only
+msgctxt "libr5game: BHighScoreView"
+msgid "No. Name"
+msgstr ""
+
+#. Column head of the high score list, in capitals A to Z only
+msgctxt "libr5game: BHighScoreView"
+msgid "Score"
+msgstr ""
+
+#. Under the high score list, in capitals A to Z only
+msgctxt "libr5game: BHighScoreView"
+msgid "Type your name  Enter = OK"
+msgstr ""
+
+#. Under the high score list, in capitals A to Z only
+msgctxt "libr5game: BHighScoreView"
+msgid "Enter = new game   Esc = close"
+msgstr ""

@@ -1,0 +1,93 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_screensaver\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "screensaver blank idle lock corner preview"
+msgstr "schermbeveiliging leeg inactief vergrendelen hoek voorbeeld"
+
+#, fuzzy
+#| msgid "To turn the display off, see"
+msgctxt "Settings: Screen saver"
+msgid "To turn off the display, go to"
+msgstr "Het scherm uitzetten doe je bij"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "No preview available"
+msgstr "Geen voorbeeld beschikbaar"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Start after:"
+msgstr "Starten na:"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Blackness"
+msgstr "Zwart"
+
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+#, fuzzy
+#| msgid "Show something on the screen while you are away"
+msgctxt "Settings: Screen saver"
+msgid "Screen saver, start time and lock"
+msgstr "Schermbeveiliging, starttijd en vergrendeling"
+
+#, fuzzy
+#| msgid "Click a corner: ▶ start now, ✕ never start"
+msgctxt "Settings: Screen saver"
+msgid "Move the pointer to a corner to start the screen saver (▶) or keep it off (✕). Click a corner to choose."
+msgstr "Beweeg de aanwijzer naar een hoek om de schermbeveiliging te starten (▶) of uit te houden (✕). Klik op een hoek om te kiezen."
+
+#, fuzzy
+#| msgid "Could not load screen saver"
+msgctxt "Settings: Screen saver"
+msgid "Couldn't load the screen saver"
+msgstr "Kon de schermbeveiliging niet laden"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Power"
+msgstr "Energie"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Test"
+msgstr "Testen"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Screen saver"
+msgstr "Schermbeveiliging"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "No options available"
+msgstr "Geen opties beschikbaar"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Off"
+msgstr "Uit"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "Lock the screen when the screen saver starts"
+msgstr "Vergrendel het scherm als de schermbeveiliging start"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "When"
+msgstr "Wanneer"
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "The screen saver does not start."
+msgstr "De schermbeveiliging start niet."
+
+#, fuzzy
+msgctxt "Settings: Screen saver"
+msgid "None"
+msgstr "Geen"

@@ -114,7 +114,7 @@
 			<table class="spec">
 				<tr><th>Switch</th><th>Values and default</th><th>What it does</th><th>Kind</th></tr>
 				<tr><td><code>gpu_compositor</code></td><td>true/false, default true</td><td>The GPU compositor (RADV when the GPU passed its checks, otherwise Lavapipe).</td><td>feature</td></tr>
-				<tr><td><code>gpu_compositor_scanout</code></td><td>true/false; default on with a release-supported GPU</td><td>Puts the frame on the scanout with one copy.</td><td>feature</td></tr>
+				<tr><td><code>gpu_compositor_scanout</code></td><td>true/false; default on with a release-supported AMD GPU; ignored on Intel since 17 Dec 2026 (#5649)</td><td>Puts the frame on the scanout with one copy (AMD only).</td><td>feature</td></tr>
 				<tr><td><code>gpu_app_server</code></td><td>true/false; default on with a release-supported GPU</td><td>app_server's GPU copy, the back buffer the scanout needs.</td><td>feature</td></tr>
 				<tr><td><code>gpu_draw</code></td><td>true/false, default true</td><td>Skia draws the windows. <code>false</code> leaves Painter.</td><td>feature</td></tr>
 				<tr><td><code>gpu_draw_classic</code></td><td>true, default off</td><td>Keeps the classic look in Skia drawing.</td><td>feature</td></tr>
@@ -141,6 +141,7 @@
 				<tr><td><code>multi_screen_main</code> <i>key</i></td><td>written by the Display page</td><td>The main screen: where the Deskbar and the desktop icons are, and what <code>BScreen()</code> means.</td><td>feature</td></tr>
 				<tr><td><code>multi_screen_test_output</code> <i>w</i><code>x</code><i>h</i></td><td>off</td><td>A further screen in memory, for QEMU. It writes <code>/tmp/r5-screen-&lt;id&gt;.ppm</code>.</td><td>test</td></tr>
 				<tr><td><code>display_core_debug</code></td><td>default false, bare true</td><td>Also puts Display Core's debug lines in the syslog.</td><td>debug</td></tr>
+				<tr><td><code>hardware_cursor</code></td><td>default false, bare true</td><td>The display hardware draws the mouse pointer, on every screen, instead of app_server.</td><td>test</td></tr>
 				<tr><td><code>display_core_dmub</code></td><td>default false, bare true</td><td>Lets Display Core use the DMUB firmware service.</td><td>test</td></tr>
 				<tr><td><code>dcn_psp_dmub_first</code></td><td>default true On Selected Hardware (<code>0x15e7</code>), false elsewhere</td><td>Kernel: the PSP loads the DMCUB firmware before the GFX firmware.</td><td>feature</td></tr>
 			</table>

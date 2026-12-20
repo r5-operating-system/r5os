@@ -878,48 +878,96 @@ def render_symbol_hvif() -> bytes:
 
 # --- The program icon of WavePebble 3D ---
 #
-# The pebble of render_symbol_hvif(), byte for byte, with one small 3D hint
-# (owner, 13 Dec 2026): a soft light at the bottom, as if light came through
-# the glass. The light is a second shape on the pebble's own two paths, so
-# it stays inside the outline and the drop stays open; it adds a style and
-# a shape, no coordinates of its own.
+# The pebble of render_symbol_hvif() in perspective (owner, 20 Dec 2026,
+# docs/design/ICON-PERSPECTIVE.md section 16, "W3"), in the style of R5's
+# program icons: standing on Haiku's floor axes and leaning back, with a
+# thickness, the black line round it and its shadow on the floor. Every
+# shape is the pebble's own two paths and its own style, byte for byte;
+# only shape matrices place them, so no coordinate is drawn here. The rim
+# is the pebble's gradient, darker, on copies a little behind the face.
+# (Before, 13 Dec 2026: the flat pebble with a soft light at the bottom.)
 
 WAVEPEBBLE_RDEF = ROOT / "distro" / "apps" / "pebble3d" / "WavePebble3D.rdef"
-WAVEPEBBLE_LIGHT_CENTER = (32.0, 57.0)     # icon grid, 0-64
-WAVEPEBBLE_LIGHT_RADIUS = (24.0, 13.0)     # across, up
-WAVEPEBBLE_LIGHT_STOPS = (
-    (0, (0xFF, 0xFF, 0xFF, 0x8C)),
-    (int(round(0.55 * 255)), (0xFF, 0xFF, 0xFF, 0x30)),
-    (255, (0xFF, 0xFF, 0xFF, 0x00)),
-)
+WAVEPEBBLE_FRONT = (46.0, 63.0)     # the floor point under the pebble's front corner
+WAVEPEBBLE_SIZE = 42.0              # the pebble's 64 grid, in floor units
+WAVEPEBBLE_DEPTH = 4.0              # its thickness
+WAVEPEBBLE_LEAN = math.radians(20)  # leaning back from upright
+WAVEPEBBLE_LAYERS = 8               # copies that make the rim
+WAVEPEBBLE_RIM = 0.62               # the rim's colours, of the face's
+WAVEPEBBLE_LINE = 4                 # the black line's stroke, pebble units
+WAVEPEBBLE_SHADOW = (0, 0, 0, 104)  # as the Settings gear and Writan
+# Haiku's floor (docs/design/ICON-PERSPECTIVE.md): u toward the upper left,
+# v toward the upper right, the shadow straight to the right.
+_FLOOR_U = (-2 / math.sqrt(5), -1 / math.sqrt(5))
+_FLOOR_V = (1 / math.sqrt(2), -1 / math.sqrt(2))
+_SHADOW_REACH, _SHADOW_RISE = 0.3, 0.14
+
+
+def _wavepebble_matrix(depth: float, cast: bool = False) -> tuple:
+    """The matrix (agg store_to() order: sx, shy, shx, sy, tx, ty) that puts
+    the pebble's 64 grid on the leaning plane `depth` behind its face, or
+    with `cast` its shadow on the floor."""
+    size, lean = WAVEPEBBLE_SIZE, WAVEPEBBLE_LEAN
+
+    def point(x: float, y: float) -> tuple[float, float]:
+        across = size * (1 - x / 64.0)
+        up = size * (1 - y / 64.0)
+        u = across
+        v = depth * math.cos(lean) + up * math.sin(lean)
+        h = up * math.cos(lean) - depth * math.sin(lean)
+        fx, fy = WAVEPEBBLE_FRONT
+        px = fx + u * _FLOOR_U[0] + v * _FLOOR_V[0]
+        py = fy + u * _FLOOR_U[1] + v * _FLOOR_V[1]
+        if cast:
+            return px + h * _SHADOW_REACH, py - h * _SHADOW_RISE
+        return px, py - h
+
+    o, ex, ey = point(0, 0), point(1, 0), point(0, 1)
+    return (ex[0] - o[0], ex[1] - o[1], ey[0] - o[0], ey[1] - o[1], o[0], o[1])
 
 
 def wavepebble_icon_hvif(pebble: bytes) -> bytes:
-    """The pebble HVIF with the soft light at the bottom."""
+    """The pebble HVIF in perspective, leaning back (W3)."""
     # render_symbol_hvif(): one gradient style with a matrix, two paths,
     # one shape on both paths.
     shape = bytes([1, 10, 0, 2, 0, 1, 0])
     if (not pebble.startswith(b"ncif") or pebble[4] != 1 or pebble[5] != 2
             or pebble[7] != 2 or not pebble.endswith(shape)):
         raise SystemExit("r5-symbol.hvif is not laid out as render_symbol_hvif() writes it")
-    style_end = 9 + 6 * 3 + 5 * pebble[8]
+    stops = pebble[8]
+    style_end = 9 + 6 * 3 + 5 * stops
     pebble_style = pebble[5:style_end]
     paths = pebble[style_end : len(pebble) - len(shape)]
     if paths[:1] != bytes([2]):
         raise SystemExit("r5-symbol.hvif must have the pebble and the wave as two paths")
-    # A circular gradient runs from radius 0 to 64 in its own space; the
-    # matrix (agg store_to() order: sx, shy, shx, sy, tx, ty) makes that an
-    # ellipse around the light's centre.
-    rx, ry = WAVEPEBBLE_LIGHT_RADIUS
-    cx, cy = WAVEPEBBLE_LIGHT_CENTER
-    light = bytes([2, 1, 2, len(WAVEPEBBLE_LIGHT_STOPS)])
-    for value in (rx / 64.0, 0.0, 0.0, ry / 64.0, cx, cy):
-        light += _write_float_24(value)
-    for offset, color in WAVEPEBBLE_LIGHT_STOPS:
-        light += bytes([offset, *color])
-    blob = b"ncif" + bytes([2]) + pebble_style + light + paths
-    # The pebble first, the light over it, both on paths 0 and 1.
-    blob += bytes([2, 10, 0, 2, 0, 1, 0, 10, 1, 2, 0, 1, 0])
+    # The rim: the same gradient, each colour darker.
+    rim = bytearray(pebble_style)
+    for i in range(stops):
+        at = 4 + 6 * 3 + 5 * i + 1  # type, gradient, flags, count, matrix; offset
+        for c in range(3):
+            rim[at + c] = int(rim[at + c] * WAVEPEBBLE_RIM)
+    black = bytes([3, 0, 0, 0])
+    shadow = bytes([1, *WAVEPEBBLE_SHADOW])
+    styles = [pebble_style, bytes(rim), black, shadow]
+
+    def placed(style: int, matrix: tuple, stroke: int = 0) -> bytes:
+        flags = 2 | (16 if stroke else 0)
+        out = bytes([10, style, 2, 0, 1, flags])
+        for value in matrix:
+            out += _write_float_24(value)
+        if stroke:
+            # one stroke transformer: width + 128, round joins and caps,
+            # miter limit 4
+            out += bytes([1, 23, stroke + 128, 0x22, 4])
+        return out
+
+    depths = [WAVEPEBBLE_DEPTH * i / WAVEPEBBLE_LAYERS for i in range(WAVEPEBBLE_LAYERS, -1, -1)]
+    shapes = [placed(3, _wavepebble_matrix(WAVEPEBBLE_DEPTH / 2, cast=True))]
+    shapes += [placed(2, _wavepebble_matrix(d), WAVEPEBBLE_LINE) for d in depths]
+    shapes += [placed(1, _wavepebble_matrix(d)) for d in depths[:-1]]
+    shapes += [placed(0, _wavepebble_matrix(0.0))]
+    blob = b"ncif" + bytes([len(styles)]) + b"".join(styles) + paths
+    blob += bytes([len(shapes)]) + b"".join(shapes)
     return blob
 
 

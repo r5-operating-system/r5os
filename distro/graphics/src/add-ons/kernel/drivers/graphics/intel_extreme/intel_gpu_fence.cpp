@@ -292,6 +292,24 @@ intel_gpu_fence_start(intel_info& info, bool keepRunning)
 }
 
 
+// Called when intel_gpu_fence_start(info, true) succeeded but
+// intel_gpu_kernel_start(info) failed: drop GT interrupts, forcewake and
+// the shutdown hook so they do not stay on without a running interface.
+void
+intel_gpu_fence_release(intel_info& info)
+{
+	intel_gpu* gpu = info.render_gpu;
+	if (gpu == NULL)
+		return;
+	if (sShutdownHooked) {
+		r5_unregister_shutdown_hook(intel_gpu_shutdown_hook, gpu);
+		sShutdownHooked = false;
+	}
+	intel_gpu_irq_off(*gpu);
+	intel_gpu_forcewake_put(*gpu);
+}
+
+
 void
 intel_gpu_fence_stop(intel_info& info)
 {

@@ -27,8 +27,11 @@ public:
 
 	// From SDPClient, after encryption is on: the device is paired and
 	// its SDP record has this report descriptor (attribute 0x0206).
+	// deviceOpens: the device paged us and reconnects by itself
+	// (HIDReconnectInitiate); its own channels are waited for first.
 			void				DeviceReady(const bdaddr_t& address,
-									const uint8* descriptor, size_t length);
+									const uint8* descriptor, size_t length,
+									bool deviceOpens);
 
 	// Whether a Classic device is paired (has a link key). The server's
 	// check takes its device lock, so HIDHost calls it without fLock.
@@ -84,6 +87,7 @@ public:
 
 private:
 			struct Session;
+			struct ActiveReader;
 
 	static	int32				_ListenThread(void* data);
 	static	int32				_ConnectThread(void* data);
@@ -92,7 +96,7 @@ private:
 
 			void				_Listen(uint16 psm);
 			void				_Connect(Session* session);
-			void				_Read(Session* session, bool interrupt);
+			void				_Read(Session* session, bool interrupt, int fd);
 			void				_Output();
 
 			Session*			_FindLocked(const bdaddr_t& address);
@@ -103,6 +107,7 @@ private:
 
 			BLocker				fLock;
 			BObjectList<Session, true> fSessions;
+			BObjectList<ActiveReader, true> fActiveReaders;
 			int					fControlNode;
 			int					fListenSockets[2];
 			thread_id			fListenThreads[2];

@@ -616,3 +616,20 @@ BPowerHold::_ReservedPowerHold4()
 
 
 }	// namespace BPowerKit
+
+
+// #pragma mark - the chassis
+
+
+extern "C" status_t
+r5_get_chassis_type(uint8* _type)
+{
+	if (_type == NULL)
+		return B_BAD_VALUE;
+	// The kernel reads the smbios module once (_user_r5_get_chassis_type()).
+	const int32 type = _kern_r5_get_chassis_type();
+	if (type < 0)
+		return type;
+	*_type = (uint8)type;
+	return B_OK;
+}

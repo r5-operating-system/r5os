@@ -704,6 +704,27 @@ scheduler_reschedule(int32 nextState)
 		return;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-License-Identifier: MIT
+	// Interrupt handlers run with rescheduling disabled on their CPU
+	// (io_interrupt_handler()), which the check above keeps. A thread that has preemption
+	// disabled (NVMM) is not preempted, but it is still switched out when
+	// it blocks or exits: returning for those too made the thread go on as
+	// if it had been woken up.
+	if (thread->preemption_disabled > 0) {
+		if (nextState == B_THREAD_READY)
+			return;
+
+		static int32 sReported = 0;
+		if (atomic_add(&sReported, 1) < 8) {
+			dprintf("scheduler: thread %" B_PRId32 " (%s) leaves its CPU "
+				"(state %" B_PRId32 ") with preemption disabled\n",
+				thread->id, thread->name, nextState);
+		}
+	}
+	// SPDX-SnippetEnd
+
 	reschedule(nextState);
 }
 
@@ -833,6 +854,24 @@ scheduler_set_cpu_enabled(int32 cpuID, bool enabled)
 	if (enabled) {
 		gCPU[cpuID].disabled = false;
 		cpu->Start();
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
+		// SPDX-License-Identifier: MIT
+		// A thread pinned to the CPU can have become ready while it
+		// was disabled. Its reschedule request left the idle thread
+		// running then. Ask again now that the CPU can run it.
+		ThreadData* pinned = cpu->PeekThread();
+		if (pinned != NULL && !pinned->IsIdle()) {
+			// The interrupt handler looks at invoke_scheduler. The reschedule
+			// message alone need not cause a switch.
+			atomic_set(&gCPU[cpuID].invoke_scheduler, true);
+			if (smp_get_current_cpu() != cpuID) {
+				smp_send_ici(cpuID, SMP_MSG_RESCHEDULE, 0, 0, 0, NULL,
+					SMP_MSG_FLAG_ASYNC);
+			}
+		}
+		// SPDX-SnippetEnd
 	} else {
 		cpu->UpdatePriority(B_IDLE_PRIORITY);
 

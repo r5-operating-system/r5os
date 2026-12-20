@@ -577,6 +577,105 @@ r5_amd_scanout_position(void *engine, uint32_t connector,
 }
 
 
+/*
+ * The pointer of one connector, as amdgpu_dm_plane_get_cursor_position()
+ * and amdgpu_dm_plane_handle_cursor_update() hand it to Display Core
+ * (Linux 7.2.11). Display Core writes the cursor registers of the pipe
+ * itself (HUBP CURSOR_SURFACE_ADDRESS, CURSOR_SIZE, CURSOR_CONTROL,
+ * CURSOR_POSITION, CURSOR_HOT_SPOT, the DPP cursor control, inside
+ * cursor_lock). Like Linux, every update while the pointer shows sets the
+ * image and the place; an update that hides it sets only the place.
+ */
+static int
+r5_amd_cursor(void* engine, uint32_t connector,
+	const struct r5_display_cursor_state* cursor)
+{
+	struct r5_amd* amd = engine;
+	r5_amd_current = amd;
+	if (connector >= R5_AMD_MAX_LINKS || amd->stream[connector] == NULL)
+		return -1;
+	struct dc_stream_state* stream = amd->stream[connector];
+	int max = (int)amd->dc->caps.max_cursor_size;
+
+	/* amdgpu_dm_plane_get_cursor_position(): off when the image is wholly
+	 * left of or above the screen; a part left of or above it moves the
+	 * hot spot (at most max - 1) and the place to 0 */
+	struct dc_cursor_position position;
+	memset(&position, 0, sizeof(position));
+	int x = cursor->x;
+	int y = cursor->y;
+	if (cursor->visible && cursor->gpuAddress != 0 && x > -max && y > -max) {
+		uint32_t xOrigin = 0;
+		uint32_t yOrigin = 0;
+		if (x < 0) {
+			xOrigin = (uint32_t)min(-x, max - 1);
+			x = 0;
+		}
+		if (y < 0) {
+			yOrigin = (uint32_t)min(-y, max - 1);
+			y = 0;
+		}
+		position.enable = true;
+		position.x = (uint32_t)x;
+		position.y = (uint32_t)y;
+		position.x_hotspot = xOrigin;
+		position.y_hotspot = yOrigin;
+		/* below DCE IP 4.0.1; DCN 2.1 is DCE IP 2.1.0 */
+		position.translate_by_source = true;
+	}
+	if (!position.enable) {
+		return dc_stream_program_cursor_position(stream, &position)
+			? 0 : -1;
+	}
+
+	/* dm_check_cursor_fb(): at most max_cursor_size, linear, the pitch in
+	 * pixels equal to the width and 64, 128 or 256 */
+	uint32_t pitch = cursor->bytesPerRow / 4;
+	if (cursor->width > (uint32_t)max || cursor->height > (uint32_t)max
+		|| cursor->bytesPerRow % 4 != 0 || cursor->width != pitch
+		|| (pitch != 64 && pitch != 128 && pitch != 256)) {
+		r5_amd_log(amd, R5_DISPLAY_LOG_ERROR,
+			"amd: cursor %ux%u pitch %u refused (at most %d, pitch 64,"
+			" 128 or 256 and equal to the width)", cursor->width,
+			cursor->height, pitch, max);
+		return -1;
+	}
+
+	struct dc_cursor_attributes attributes;
+	memset(&attributes, 0, sizeof(attributes));
+	attributes.address.high_part = (uint32_t)(cursor->gpuAddress >> 32);
+	attributes.address.low_part = (uint32_t)cursor->gpuAddress;
+	attributes.width = cursor->width;
+	attributes.height = cursor->height;
+	attributes.color_format = CURSOR_MODE_COLOR_PRE_MULTIPLIED_ALPHA;
+	attributes.rotation_angle = 0;
+	attributes.attribute_flags.value = 0;
+	/* No ENABLE_CURSOR_DEGAMMA: Linux sets it only when
+	 * caps.color.dpp.gamma_corr, which is 0 on DCN 2.1 */
+	attributes.pitch = pitch;
+
+	if (!dc_stream_program_cursor_attributes(stream, &attributes)) {
+		r5_amd_log(amd, R5_DISPLAY_LOG_ERROR,
+			"amd: link %u: DC failed to set cursor attributes", connector);
+		return -1;
+	}
+	if (!dc_stream_program_cursor_position(stream, &position)) {
+		r5_amd_log(amd, R5_DISPLAY_LOG_ERROR,
+			"amd: link %u: DC failed to set cursor position", connector);
+		return -1;
+	}
+	return 0;
+}
+
+
+static uint32_t
+r5_amd_cursor_max(void* engine)
+{
+	struct r5_amd* amd = engine;
+	return amd->dc != NULL ? amd->dc->caps.max_cursor_size : 0;
+}
+
+
 static void
 r5_amd_close(void *engine)
 {
@@ -596,6 +695,32 @@ r5_amd_close(void *engine)
 	if (r5_amd_current == amd)
 		r5_amd_current = NULL;
 	kfree(amd);
+}
+
+
+/*
+ * Whether the last flip of the connector waits for its blank. Linux learns
+ * it from the flip interrupt (amdgpu_dm.c, dm_pflip_high_irq); without one
+ * this asks Display Core with dc_plane_get_status() (dc_surface.c, Linux
+ * v7.2.11): dcn10_update_pending_status() -> hubp2_is_flip_pending() on
+ * DCN 2.1, which reads DCSURF_FLIP_CONTROL
+ * SURFACE_FLIP_PENDING and compares DCSURF_SURFACE_EARLIEST_INUSE with the
+ * address asked for. Register reads only.
+ */
+static int
+r5_amd_flip_pending(void* engine, uint32_t connector)
+{
+	struct r5_amd* amd = engine;
+	r5_amd_current = amd;
+	if (connector >= R5_AMD_MAX_LINKS || amd->plane[connector] == NULL)
+		return -1;
+	union dc_plane_status_update_flags flags = {0};
+	flags.bits.address = 1;
+	const struct dc_plane_status* status
+		= dc_plane_get_status(amd->plane[connector], flags);
+	if (status == NULL)
+		return -1;
+	return status->is_flip_pending ? 1 : 0;
 }
 
 
@@ -619,4 +744,7 @@ const struct r5_display_engine r5_display_engine_amd = {
 	.engine_name = r5_amd_engine_name,
 	.hpd = r5_amd_hpd,
 	.scanout_position = r5_amd_scanout_position,
+	.flip_pending = r5_amd_flip_pending,
+	.cursor = r5_amd_cursor,
+	.cursor_max = r5_amd_cursor_max,
 };

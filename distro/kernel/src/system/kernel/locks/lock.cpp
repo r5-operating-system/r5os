@@ -371,7 +371,34 @@ rw_lock_wait(rw_lock* lock, bool writer, InterruptsSpinLocker& locker)
 	// SPDX-SnippetEnd
 
 	locker.Lock();
-	ASSERT(result != B_OK || waiter.thread == NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Akakor
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	while (waiter.thread != NULL) {
+		// Woken, but not by rw_lock_unblock() or rw_lock_destroy() (which
+		// dequeue us and clear waiter.thread): we are still queued and do
+		// not have the lock. Going on would make an uncounted reader (an
+		// "rw_lock_read_unlock(): lock not read-locked" panic later, hitting
+		// whoever unlocks next) and leave this stack frame in the queue.
+		// Wait on instead.
+		static int32 sReported = 0;
+		if (atomic_add(&sReported, 1) < 8) {
+			dprintf("rw_lock_wait(): thread %" B_PRId32 " woken (%#" B_PRIx32
+				") without lock %p\n", waiter.thread->id, (uint32)result,
+				lock);
+		}
+		thread_prepare_to_block(waiter.thread, 0, THREAD_BLOCK_TYPE_RW_LOCK,
+			lock);
+		locker.Unlock();
+		result = thread_block();
+		// rw_lock_destroy() may also wake us here; as after the first
+		// block, its memory may be gone, so leave without the lock.
+		if (waiter.destroyed)
+			return B_ERROR;
+		locker.Lock();
+	}
+	// SPDX-SnippetEnd
 	return result;
 }
 

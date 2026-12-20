@@ -37,6 +37,7 @@ def main() -> int:
     for name in ("Compositor.cpp", "Compositor.h", "CompositorPrivate.h",
             "CompositorVulkan.cpp", "CompositorEffects.cpp",
             "CompositorAnimations.cpp", "CompositorShare.cpp",
+            "CompositorScanout.cpp", "CompositorScanout.h",
             "WindowBuffer.cpp", "WindowBuffer.h",
             "WindowHWInterface.cpp", "WindowHWInterface.h"):
         copy(name, local / name)

@@ -67,8 +67,9 @@ msgid "That password is not right."
 msgstr "Dat wachtwoord klopt niet."
 
 #, fuzzy
+#| msgid "The name could not be saved."
 msgctxt "Users: Account admin"
-msgid "The name could not be saved."
+msgid "Couldn't save the name."
 msgstr "De naam kon niet worden opgeslagen."
 
 #, fuzzy
@@ -152,8 +153,9 @@ msgid "Only an administrator may shut down while others are signed in."
 msgstr "Alleen een beheerder mag afsluiten terwijl anderen zijn aangemeld."
 
 #, fuzzy
+#| msgid "Could not encrypt the password."
 msgctxt "Users: Account admin"
-msgid "Could not encrypt the password."
+msgid "Couldn't encrypt the password."
 msgstr "Het wachtwoord kon niet worden versleuteld."
 
 #, fuzzy
@@ -162,8 +164,9 @@ msgid "Log out"
 msgstr "Afmelden"
 
 #, fuzzy
+#| msgid "The password could not be saved."
 msgctxt "Users: Account admin"
-msgid "The password could not be saved."
+msgid "Couldn't save the password."
 msgstr "Het wachtwoord kon niet worden opgeslagen."
 
 #, fuzzy
@@ -197,8 +200,9 @@ msgid "The account exists, but the password was not set."
 msgstr "Het account bestaat, maar het wachtwoord is niet ingesteld."
 
 #, fuzzy
+#| msgid "The guest's old files could not be removed."
 msgctxt "Users: Account admin"
-msgid "The guest's old files could not be removed."
+msgid "Couldn't remove the guest's old files."
 msgstr "De oude bestanden van de gast konden niet worden verwijderd."
 
 #, fuzzy
@@ -212,8 +216,9 @@ msgid "This driver is needed to start the system and cannot be turned off."
 msgstr "Dit stuurprogramma is nodig om het systeem te starten en kan niet worden uitgeschakeld."
 
 #, fuzzy
+#| msgid "The account type could not be changed."
 msgctxt "Users: Account admin"
-msgid "The account type could not be changed."
+msgid "Couldn't change the account type."
 msgstr "Het accounttype kon niet worden gewijzigd."
 
 #, fuzzy
@@ -267,8 +272,9 @@ msgid "That name is too long."
 msgstr "Die naam is te lang."
 
 #, fuzzy
+#| msgid "The account's files could not all be deleted, so the account was kept. Try again."
 msgctxt "Users: Account admin"
-msgid "The account's files could not all be deleted, so the account was kept. Try again."
+msgid "Couldn't delete all of the account's files, so the account was kept. Try again."
 msgstr "Niet alle bestanden van het account konden worden verwijderd, dus het account is bewaard. Probeer het opnieuw."
 
 #, fuzzy
@@ -282,8 +288,9 @@ msgid "The last administrator cannot become a standard account."
 msgstr "De laatste beheerder kan geen standaardaccount worden."
 
 #, fuzzy
+#| msgid "Could not enable the account."
 msgctxt "Users: Account admin"
-msgid "Could not enable the account."
+msgid "Couldn't enable the account."
 msgstr "Het account kon niet worden ingeschakeld."
 
 #, fuzzy
@@ -302,8 +309,9 @@ msgid "Password"
 msgstr "Wachtwoord"
 
 #, fuzzy
+#| msgid "Your password was not changed because the key store could not be updated."
 msgctxt "Users: Account admin"
-msgid "Your password was not changed because the key store could not be updated."
+msgid "Couldn't update the key store, so your password was not changed."
 msgstr "Je wachtwoord is niet gewijzigd omdat de sleutelopslag niet kon worden bijgewerkt."
 
 #, fuzzy
@@ -347,8 +355,9 @@ msgid "Signing in as:"
 msgstr "Aanmelden als:"
 
 #, fuzzy
+#| msgid "The clock could not be changed."
 msgctxt "Users: Account admin"
-msgid "The clock could not be changed."
+msgid "Couldn't change the clock."
 msgstr "De klok kon niet worden gewijzigd."
 
 #, fuzzy
@@ -382,8 +391,9 @@ msgid "Verified publisher: %publisher%"
 msgstr "Geverifieerde uitgever: %publisher%"
 
 #, fuzzy
+#| msgid "The password could not be saved. If you are later asked for your old password for saved passwords, enter the new password you just typed."
 msgctxt "Users: Account admin"
-msgid "The password could not be saved. If you are later asked for your old password for saved passwords, enter the new password you just typed."
+msgid "Couldn't save the password. If you are later asked for your old password for saved passwords, enter the new password you just typed."
 msgstr "Het wachtwoord kon niet worden opgeslagen. Als later om je oude wachtwoord voor opgeslagen wachtwoorden wordt gevraagd, voer dan het nieuwe wachtwoord in dat je net hebt getypt."
 
 #, fuzzy
@@ -427,8 +437,9 @@ msgid "No driver was given."
 msgstr "Er is geen stuurprogramma opgegeven."
 
 #, fuzzy
+#| msgid "Could not disable the account."
 msgctxt "Users: Account admin"
-msgid "Could not disable the account."
+msgid "Couldn't disable the account."
 msgstr "Het account kon niet worden uitgeschakeld."
 
 #, fuzzy
@@ -462,8 +473,9 @@ msgid "Driver settings require the sign-in helper."
 msgstr "Stuurprogramma-instellingen vereisen de aanmeldhulp."
 
 #, fuzzy
+#| msgid "The picture could not be saved."
 msgctxt "Users: Account admin"
-msgid "The picture could not be saved."
+msgid "Couldn't save the picture."
 msgstr "De afbeelding kon niet worden opgeslagen."
 
 #, fuzzy
@@ -642,13 +654,15 @@ msgid "The password could not be reset."
 msgstr "Het wachtwoord kon niet opnieuw worden ingesteld."
 
 #, fuzzy
+#| msgid "Could not save the guest setting."
 msgctxt "Users: Account admin"
-msgid "Could not save the guest setting."
+msgid "Couldn't save the guest setting."
 msgstr "De gastinstelling kon niet worden opgeslagen."
 
 #, fuzzy
+#| msgid "Could not create the guest account."
 msgctxt "Users: Account admin"
-msgid "Could not create the guest account."
+msgid "Couldn't create the guest account."
 msgstr "Het gastaccount kon niet worden aangemaakt."
 
 #, fuzzy
@@ -657,8 +671,9 @@ msgid "That password is not right."
 msgstr "Dat wachtwoord klopt niet."
 
 #, fuzzy
+#| msgid "The account folder could not be updated."
 msgctxt "Users: Account admin"
-msgid "The account folder could not be updated."
+msgid "Couldn't update the account folder."
 msgstr "De accountmap kon niet worden bijgewerkt."
 
 msgctxt "Desktop Window"
@@ -731,13 +746,15 @@ msgid "Restart"
 msgstr "Opnieuw starten"
 
 #, fuzzy
+#| msgid "The email address could not be saved."
 msgctxt "Users: Account admin"
-msgid "The email address could not be saved."
+msgid "Couldn't save the email address."
 msgstr "Het e-mailadres kon niet worden opgeslagen."
 
 #, fuzzy
+#| msgid "Could not save the guest account."
 msgctxt "Users: Account admin"
-msgid "Could not save the guest account."
+msgid "Couldn't save the guest account."
 msgstr "Het gastaccount kon niet worden opgeslagen."
 
 #, fuzzy
@@ -836,8 +853,9 @@ msgid "That password is not right."
 msgstr "Dat wachtwoord klopt niet."
 
 #, fuzzy
+#| msgid "The account could not become an administrator."
 msgctxt "Users: Account admin"
-msgid "The account could not become an administrator."
+msgid "Couldn't make the account an administrator."
 msgstr "Het account kon geen beheerder worden."
 
 #, fuzzy

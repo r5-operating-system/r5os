@@ -55,7 +55,7 @@ msgid "OK"
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The print jobs could not be cancelled."
+msgid "Couldn't cancel the print jobs."
 msgstr ""
 
 msgctxt "Settings: Printers"
@@ -91,7 +91,7 @@ msgid "Paused"
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The printer could not be paused or resumed."
+msgid "Couldn't pause or resume the printer."
 msgstr ""
 
 msgctxt "TestPageView"
@@ -139,7 +139,7 @@ msgid "Print jobs"
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The test page could not be printed."
+msgid "Couldn't print the test page."
 msgstr ""
 
 msgctxt "Settings: Printers"
@@ -211,7 +211,7 @@ msgid "Certificate changed"
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "Printers and the print queue."
+msgid "Printers and print jobs"
 msgstr ""
 
 msgctxt "Settings: Rename"
@@ -239,7 +239,7 @@ msgid "Searching for available printers…"
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The printer could not be removed."
+msgid "Couldn't remove the printer."
 msgstr ""
 
 msgctxt "JobListView"
@@ -247,7 +247,7 @@ msgid "Completed"
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The default printer could not be set."
+msgid "Couldn't set the default printer."
 msgstr ""
 
 msgctxt "Settings: Printers"
@@ -259,15 +259,15 @@ msgid "Failed"
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The driver could not be changed."
+msgid "Couldn't change the driver."
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The printer could not be renamed."
+msgid "Couldn't rename the printer."
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The print job could not be restarted."
+msgid "Couldn't restart the print job."
 msgstr ""
 
 msgctxt "JobListView"
@@ -275,7 +275,7 @@ msgid "Unknown status"
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The print job could not be cancelled."
+msgid "Couldn't cancel the print job."
 msgstr ""
 
 msgctxt "Settings: Printers"
@@ -367,7 +367,7 @@ msgid "Trust"
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The printer could not be added."
+msgid "Couldn't add the printer."
 msgstr ""
 
 msgctxt "Settings: Printers"
@@ -411,7 +411,7 @@ msgid "Remove printer"
 msgstr ""
 
 msgctxt "Settings: Printers"
-msgid "The new certificate could not be trusted."
+msgid "Couldn't trust the new certificate."
 msgstr ""
 
 msgctxt "Settings: Printers"

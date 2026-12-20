@@ -1862,7 +1862,7 @@ ThemePage::MessageReceived(BMessage* message)
 			strlcpy(info.name, name, sizeof(info.name));
 			status_t status = save_theme(&info, parts);
 			if (status != B_OK) {
-				BString text(B_TRANSLATE("The theme could not be saved: "
+				BString text(B_TRANSLATE("Couldn't save the theme: "
 					"%error%"));
 				text.ReplaceFirst("%error%", strerror(status));
 				(new BAlert(B_TRANSLATE("Save as theme"), text.String(),

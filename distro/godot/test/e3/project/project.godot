@@ -1,0 +1,18 @@
+; SPDX-License-Identifier: MIT
+; SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+; Step E3 test project (docs/design/GODOT-EDITOR.md): exported as an R5
+; package, installed, started from the Deskbar menu. Run: run-e3.sh
+
+config_version=5
+
+[application]
+
+config/name="E3 Game"
+config/description="The R5 export test of the Godot editor."
+config/version="1.2.3"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=240

@@ -1,0 +1,148 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_shortcuts\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Open %app%"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Brightness down"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "OK"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Volume up"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "No action yet"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Mute"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Run: %command%"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Couldn't save the keyboard shortcuts: %error%"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "%keys% is already used for \"%action%\". Use it for this instead?"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Remove"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Brightness up"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Action"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Not set"
+msgstr ""
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+msgctxt "Settings: Keyboard shortcuts"
+msgid "shortcut shortcuts hotkey key keys keyboard combination program command volume brightness mute"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Turn the sound down"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Replace"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Turn the sound up"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Mute or unmute the microphone"
+msgstr ""
+
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Keyboard shortcuts for apps and commands"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Keyboard shortcuts"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Shortcut"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Mute or unmute the sound"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Make the screen brighter"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Keys:"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Key"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Choose…"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Open an app"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Click and press the keys. Esc cancels."
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Add shortcut"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Microphone mute"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Run a command"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Make the screen darker"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Press the keys…"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Action:"
+msgstr ""
+
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Volume down"
+msgstr ""

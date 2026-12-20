@@ -10,6 +10,13 @@ Environment:
   AOMI_LINK_OFF  1: the network cable is out from the start
   AOMI_HOLD      1: keep QEMU running after "aomi: done" (stop it with
                  scripts/qmp-aomi.py <out-dir> quit)
+  AOMI_SMP       number of processors (default 4)
+  AOMI_MEM       memory in MiB (default 3072)
+  AOMI_TIMEOUT   seconds before the run is stopped (default 1800)
+  AOMI_DISPLAY   QEMU display, e.g. gtk for a window (default none)
+  AOMI_KERNEL_LINES  lines added to the image's kernel settings file
+                 (system/settings/kernel/drivers/kernel), separated by ";",
+                 e.g. "amd64_large_pages false"
 
 The guest asks the host for what it cannot do itself, one line on the
 serial port each:
@@ -18,6 +25,20 @@ serial port each:
   aomi: click X Y         left click at screen pixel X, Y (1280 x 800)
   aomi: keys TEXT         type TEXT (letters, digits, . / : - space)
   aomi: key COMBO         one key, QEMU qcode names joined by +, e.g. alt+l
+  aomi: vram NAME         the VGA card's memory itself (pmemsave of the
+                          framebuffer BAR, 1280 x 800 x 4 from offset 0) to
+                          <out-dir>/NAME.png, next to what screendump shows
+  aomi: sync              nothing; see below
+
+The host polls the serial log every 0.2 s and runs the lines one after
+another; a shot or vram takes about 0.4 s. While it runs a batch that has a
+shot, vram or sync in it, the guest is stopped (QMP stop, then cont), so the
+guest cannot change the screen behind a picture that is still waiting.
+Lines the guest writes in the 0.2 s before the host looks are not covered:
+before the guest quits a program or changes the screen right after asking
+for a picture, it writes "aomi: sync" and sleeps 1 s. When that sleep ends,
+every earlier line has run. Each line goes to <out-dir>/aomi-host.log with
+the host time and how many guest lines were still waiting behind it.
 """
 
 import json
@@ -113,6 +134,36 @@ class Qmp:
                 {"type": "btn", "data": {"down": down, "button": "left"}}]})
             time.sleep(0.1)
 
+    def vram(self, path):
+        # The framebuffer as the card holds it: QEMU's display surface (what
+        # screendump saves) is drawn from it, so the two can be compared.
+        reply = self.call("query-pci") or {}
+        base = None
+        for bus in reply.get("return", []):
+            for device in bus.get("devices", []):
+                if device.get("class_info", {}).get("class") != 0x0300:
+                    continue
+                for bar in device.get("regions", []):
+                    if bar.get("type") == "memory" and bar.get("bar") == 0:
+                        base = bar.get("address")
+        if base is None:
+            print("vram: no VGA BAR 0")
+            return
+        size = SCREEN_W * SCREEN_H * 4
+        raw = path[:-4] + ".raw"
+        self.call("pmemsave", {"val": base, "size": size, "filename": raw})
+        time.sleep(0.3)
+        try:
+            from PIL import Image
+            with open(raw, "rb") as handle:
+                data = handle.read()
+            Image.frombytes("RGB", (SCREEN_W, SCREEN_H), data, "raw",
+                            "BGRX").save(path[:-4] + ".png")
+            os.remove(raw)
+        except Exception as error:
+            print("vram png:", error)
+        print("vram at 0x%x" % base, flush=True)
+
     def link(self, on):
         self.call("set_link", {"name": "net0", "up": on})
 
@@ -164,6 +215,28 @@ def main():
             "cp :%s myfs/home/users/user/aomi-test-helper" % helper,
             "chmod 755 myfs/home/users/user/aomi-test-helper",
         ]
+    lines = [line.strip() for line in
+             os.environ.get("AOMI_KERNEL_LINES", "").split(";") if line.strip()]
+    if lines:
+        settings = "myfs/system/settings/kernel/drivers/kernel"
+        local = os.path.join(stage, "kernel")
+        if os.path.exists(local):
+            os.remove(local)
+        bfs(image, ["cp %s :%s" % (settings, local)])
+        text = ""
+        if os.path.exists(local):
+            with open(local, errors="replace") as handle:
+                text = handle.read()
+        if text and not text.endswith("\n"):
+            text += "\n"
+        text += "\n".join(lines) + "\n"
+        with open(local, "w", newline="\n") as handle:
+            handle.write(text)
+        cmds += ["mkdir myfs/system/settings/kernel",
+                 "mkdir myfs/system/settings/kernel/drivers",
+                 "rm " + settings,
+                 "cp :%s %s" % (local, settings)]
+        print("kernel settings:", "; ".join(lines))
     # Try R5, as the test signs in (installer audit H1).
     r5_try_image.plant(bfs, image, stage)
     text = bfs(image, cmds)
@@ -173,8 +246,10 @@ def main():
     print("planted")
     qemu = subprocess.Popen([
         "qemu-system-x86_64", "-name", "R5-aomi",
-        "-machine", "pc,accel=kvm", "-cpu", "host", "-m", "3072",
-        "-smp", "4", "-display", "none",
+        "-machine", "pc,accel=kvm", "-cpu", "host",
+        "-m", os.environ.get("AOMI_MEM", "3072"),
+        "-smp", os.environ.get("AOMI_SMP", "4"),
+        "-display", os.environ.get("AOMI_DISPLAY", "none"),
         "-drive", "file=%s,format=raw,if=ide,index=0,media=disk" % image,
         "-vga", "std", "-usb", "-device", "usb-tablet",
         "-object", "rng-random,id=rng0,filename=/dev/urandom",
@@ -203,9 +278,9 @@ def main():
         seen = 0
         started = False
         next_enter = time.time() + 25
-        deadline = time.time() + 1800
+        deadline = time.time() + int(os.environ.get("AOMI_TIMEOUT", "1800"))
         while time.time() < deadline:
-            time.sleep(0.4)
+            time.sleep(0.2)
             if not started and time.time() >= next_enter:
                 qmp.keys("ret")
                 next_enter = time.time() + 20
@@ -214,29 +289,47 @@ def main():
                     lines = [line.strip() for line in handle if "aomi:" in line]
             except OSError:
                 lines = []
-            for line in lines[seen:]:
-                seen += 1
-                print(line, flush=True)
-                words = line[line.index("aomi:") + 5:].split()
-                if not words:
-                    continue
-                verb = words[0]
-                if verb == "start":
-                    started = True
-                elif verb == "shot" and len(words) > 1:
-                    qmp.shot(os.path.join(out, words[1] + ".ppm"))
-                    if words[1] in ("menu", "dark-menu"):
-                        qmp.keys("esc")
-                elif verb == "link" and len(words) > 1:
-                    qmp.link(words[1] == "on")
-                elif verb == "click" and len(words) > 2:
-                    qmp.click(float(words[1]), float(words[2]))
-                elif verb == "keys" and len(words) > 1:
-                    qmp.type_text(line.split(" keys ", 1)[1])
-                elif verb == "key" and len(words) > 1:
-                    qmp.keys(words[1])
-                elif verb == "done":
-                    deadline = time.time()
+            batch = lines[seen:]
+            freeze = any(line[line.index("aomi:") + 5:].split()[:1]
+                         in (["shot"], ["vram"], ["sync"]) for line in batch)
+            if freeze:
+                qmp.call("stop")
+            try:
+                for line in batch:
+                    seen += 1
+                    stamp = "%s.%03d" % (time.strftime("%H:%M:%S"),
+                                         int(time.time() * 1000) % 1000)
+                    print(line, flush=True)
+                    with open(os.path.join(out, "aomi-host.log"),
+                              "a") as hostlog:
+                        hostlog.write("%s behind %d: %s\n" % (
+                            stamp, len(lines) - seen,
+                            line[line.index("aomi:"):]))
+                    words = line[line.index("aomi:") + 5:].split()
+                    if not words:
+                        continue
+                    verb = words[0]
+                    if verb == "start":
+                        started = True
+                    elif verb == "shot" and len(words) > 1:
+                        qmp.shot(os.path.join(out, words[1] + ".ppm"))
+                        if words[1] in ("menu", "dark-menu"):
+                            qmp.keys("esc")
+                    elif verb == "vram" and len(words) > 1:
+                        qmp.vram(os.path.join(out, words[1] + ".ppm"))
+                    elif verb == "link" and len(words) > 1:
+                        qmp.link(words[1] == "on")
+                    elif verb == "click" and len(words) > 2:
+                        qmp.click(float(words[1]), float(words[2]))
+                    elif verb == "keys" and len(words) > 1:
+                        qmp.type_text(line.split(" keys ", 1)[1])
+                    elif verb == "key" and len(words) > 1:
+                        qmp.keys(words[1])
+                    elif verb == "done":
+                        deadline = time.time()
+            finally:
+                if freeze:
+                    qmp.call("cont")
             if qemu.poll() is not None:
                 break
         if hold:

@@ -21,25 +21,32 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 
 | Add-on | Page | Source |
 |---|---|---|
-| `settings_accounts` | Users and Accounts | `AccountsModule.cpp`, `AccountDialogs.cpp` |
+| `settings_accounts` | Users and accounts | `AccountsModule.cpp`, `AccountDialogs.cpp` |
 | `settings_archives` | Archives | `ArchivesModule.cpp` |
 | `settings_bluetooth` | Bluetooth | `BluetoothModule.cpp` |
 | `settings_connections` | Connections | `ConnectionsModule.cpp`, `NetworkPage.cpp` |
+| `settings_datatranslations` | Data translations | `DataTranslationsModule.cpp` |
+| `settings_datetime` | Date and time | `DateTimeModule.cpp` (with R5's `NetworkTimeView.cpp`, `ntp.cpp`, `TimeZoneList.cpp` and Haiku's `TimeZoneListItem.cpp`, `TimeZoneListView.cpp`) |
 | `settings_deskbar` | Desktop and Deskbar | `DeskbarModule.cpp` |
 | `settings_discovery` | Discovery | `DiscoveryModule.cpp`, `NetworkPage.cpp` |
 | `settings_display` | Display | `DisplayModule.cpp`, `DisplayScreens.cpp` |
+| `settings_filetypes` | File types (links libtracker) | `FileTypesModule.cpp`, `FileTypesViews.cpp`, `FileTypeListView.cpp`, `FileTypesShared.cpp`, `AppTypesView.cpp` (with Haiku's `AttributeListView.cpp`, `AttributeWindow.cpp`, `DropTargetListView.cpp`, `ExtensionWindow.cpp`, `IconView.cpp`, `NewFileTypeWindow.cpp`, `PreferredAppMenu.cpp`, `ApplicationTypeWindow.cpp`, `MimeTypeListView.cpp`, `StringView.cpp`, `TypeListWindow.cpp` from FileTypes). Defaults works on the chosen type only: it removes the person's copy of that type, so the type as R5 ships it shows again; gray when the person's copy shows the same as the shipped type, when there is no copy, or when R5 does not ship the type |
 | `settings_fonts` | Fonts | `FontsModule.cpp` |
 | `settings_gamecontrollers` | Game controllers | `GameControllersModule.cpp`, `NetworkPage.cpp` |
 | `settings_information` | Information | `InformationModule.cpp` |
-| `settings_keyboard` | Keyboard (opens Keymap) | `LegacyKeyboard.cpp`, `LegacyPages.cpp` |
-| `settings_mouse` | Mouse (opens Input) | `LegacyMouse.cpp`, `LegacyPages.cpp` |
+| `settings_keyboard` | Keyboard (links libr5power and libtracker) | `KeyboardModule.cpp`, `ModifierKeysView.cpp` (with Haiku's `Keymap.cpp`, `KeyboardLayout.cpp`, `KeyboardLayoutView.cpp`, `StatusMenuField.cpp` from Keymap and `KeyboardSettings.cpp` from Input) |
+| `settings_language` | Language and region | `LanguageModule.cpp` |
+| `settings_mouse` | Mouse (links libtracker for the fold) | `MouseModule.cpp`, `PointingDevices.cpp` (with Haiku's `MouseSettings.cpp` from Input) |
 | `settings_notifications` | Notifications | `NotificationsModule.cpp` |
 | `settings_online` | Online accounts (`docs/design/MAIL.md`; regular image only) | `OnlineModule.cpp`, `OnlinePage.cpp`, `ServerLookup.cpp` |
 | `settings_power` | Power | `PowerModule.cpp` |
+| `settings_screensaver` | Screen saver (links libscreensaver; Power link from `NetworkPage.cpp`) | `ScreenSaverModule.cpp`, `NetworkPage.cpp` |
 | `settings_printers` | Printers (docs/PRINTERS.md) | `PrintersModule.cpp`, `PrintersPage.cpp`, `PrintersWindows.cpp` |
-| `settings_softwareupdate` | Software update (under About R5, 13 Dec 2026; links libr5update) | `SoftwareUpdateModule.cpp` |
-| `settings_sound` | Sound (opens Sounds) | `LegacySound.cpp`, `LegacyPages.cpp` |
+| `settings_shortcuts` | Keyboard shortcuts | `ShortcutsModule.cpp` (with Haiku's `ShortcutsSpec.cpp`, `MetaKeyStateMap.cpp`) |
+| `settings_softwareupdate` | Software update (under About R5, 13 Dec 2026; links libr5update, libr5admin, package, libcolumnlistview) | `SoftwareUpdateModule.cpp`, `RepositoriesTab.cpp` (with Haiku's `AddRepoWindow.cpp`, `RepoRow.cpp`, `TaskLooper.cpp`, `TaskTimer.cpp` and R5's `RepositoriesSettings.cpp` from Repositories) |
+| `settings_sound` | Sound (links libr5media, media, game) | `SoundModule.cpp`, `SoundEventList.cpp` (with Sounds' `SoundFilePanel.cpp` and MediaPlayer's `PeakView.cpp`) |
 | `settings_theme` | Theme | `ThemeModule.cpp`, `ColorsView.cpp` |
+| `settings_touchpad` | Touchpad (only when a touchpad is present) | `TouchpadModule.cpp`, `PointingDevices.cpp` |
 | `settings_tracker` | Tracker (links libtracker for Disk mount and Network shares) | `TrackerModule.cpp` |
 | `settings_virtualmemory` | Virtual memory | `VirtualMemoryModule.cpp` |
 | `settings_wallpaper` | Wallpaper | `WallpaperModule.cpp` |
@@ -88,6 +95,8 @@ Include `SettingsModule.h` only. Do not include the Settings window or the host.
 `CreateView()` returns a `BView`. The Settings window owns it and deletes it. The module must not delete it. Keep a non-owning pointer if the page has to update after Revert, and clear that pointer from the view's destructor.
 
 The window does not rebuild itself when the page changes. It keeps the view and shows it again.
+
+Settings posts `kMsgPageArguments` (`SettingsMessages.h`, string array "args") to the page's view with what followed `--page <id>`, and with `--search <text>` when the page was opened from the list while Search had text. A page with tabs takes `--tab <name>`; a page ignores what it does not know.
 
 Call `NotifyChanged()` after the user edits a value. The window then calls `SaveSettings()`. Keep the opened snapshot separate from that write, so `RevertSettings()` can put it back.
 

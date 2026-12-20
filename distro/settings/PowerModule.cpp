@@ -990,11 +990,11 @@ PowerView::_UpdateHolds()
 		BString			programs;
 		const char*		format;
 	} lines[] = {
-		{ fKeptOn, on, B_TRANSLATE_COMMENT("Kept on by: %programs%",
-			"The display stays on for these programs; %programs% is a "
+		{ fKeptOn, on, B_TRANSLATE_COMMENT("Kept on by: %apps%",
+			"The display stays on for these apps; %apps% is a "
 			"list like 'MediaPlayer (Playing a video)'") },
-		{ fKeptAwake, awake, B_TRANSLATE_COMMENT("Kept awake by: %programs%",
-			"The computer does not sleep for these programs") }
+		{ fKeptAwake, awake, B_TRANSLATE_COMMENT("Kept awake by: %apps%",
+			"The computer does not sleep for these apps") }
 	};
 	for (size_t i = 0; i < B_COUNT_OF(lines); i++) {
 		BStringView* view = lines[i].view;
@@ -1004,7 +1004,7 @@ PowerView::_UpdateHolds()
 			continue;
 		}
 		BString text(lines[i].format);
-		text.ReplaceFirst("%programs%", lines[i].programs);
+		text.ReplaceFirst("%apps%", lines[i].programs);
 		view->SetText(text);
 		view->SetToolTip(text);
 		if (view->IsHidden(view))

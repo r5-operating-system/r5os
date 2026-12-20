@@ -1,0 +1,292 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * BGameKit::BPixelFont: R5's own 5 x 7 pixel font (docs/LIBR5.md, "Game
+ * Kit"). The glyphs were drawn for Doubles (docs/design/DOUBLES.md,
+ * doubles-mockup/highscores.html), MIT like the rest of the library.
+ */
+
+
+#include "PixelFont.h"
+
+#include <UnicodeChar.h>
+#include <View.h>
+
+#include <ctype.h>
+#include <new>
+#include <string.h>
+
+
+namespace BGameKit {
+
+
+namespace {
+
+
+struct PixelGlyph {
+	char		character;
+	uint8		rows[7];
+};
+
+
+// Sorted by character; bit 4 is the left column.
+const PixelGlyph kGlyphs[] = {
+	{ ' ', { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
+	{ '!', { 0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04 } },
+	{ '#', { 0x0a, 0x0a, 0x1f, 0x0a, 0x1f, 0x0a, 0x0a } },
+	{ '%', { 0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03 } },
+	{ '\'', { 0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00 } },
+	{ '(', { 0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02 } },
+	{ ')', { 0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08 } },
+	{ '*', { 0x00, 0x04, 0x15, 0x0e, 0x15, 0x04, 0x00 } },
+	{ '+', { 0x00, 0x04, 0x04, 0x1f, 0x04, 0x04, 0x00 } },
+	{ ',', { 0x00, 0x00, 0x00, 0x00, 0x0c, 0x04, 0x08 } },
+	{ '-', { 0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00 } },
+	{ '.', { 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x0c } },
+	{ '/', { 0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10 } },
+	{ '0', { 0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e } },
+	{ '1', { 0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e } },
+	{ '2', { 0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f } },
+	{ '3', { 0x1e, 0x01, 0x01, 0x0e, 0x01, 0x01, 0x1e } },
+	{ '4', { 0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02 } },
+	{ '5', { 0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e } },
+	{ '6', { 0x0e, 0x10, 0x10, 0x1e, 0x11, 0x11, 0x0e } },
+	{ '7', { 0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08 } },
+	{ '8', { 0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e } },
+	{ '9', { 0x0e, 0x11, 0x11, 0x0f, 0x01, 0x01, 0x0e } },
+	{ ':', { 0x00, 0x0c, 0x0c, 0x00, 0x0c, 0x0c, 0x00 } },
+	{ '<', { 0x01, 0x02, 0x04, 0x08, 0x04, 0x02, 0x01 } },
+	{ '=', { 0x00, 0x00, 0x1f, 0x00, 0x1f, 0x00, 0x00 } },
+	{ '>', { 0x10, 0x08, 0x04, 0x02, 0x04, 0x08, 0x10 } },
+	{ '?', { 0x0e, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04 } },
+	{ 'A', { 0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 } },
+	{ 'B', { 0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e } },
+	{ 'C', { 0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e } },
+	{ 'D', { 0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e } },
+	{ 'E', { 0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f } },
+	{ 'F', { 0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10 } },
+	{ 'G', { 0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0e } },
+	{ 'H', { 0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 } },
+	{ 'I', { 0x0e, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0e } },
+	{ 'J', { 0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0c } },
+	{ 'K', { 0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11 } },
+	{ 'L', { 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f } },
+	{ 'M', { 0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11 } },
+	{ 'N', { 0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11 } },
+	{ 'O', { 0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e } },
+	{ 'P', { 0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10 } },
+	{ 'Q', { 0x0e, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0d } },
+	{ 'R', { 0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11 } },
+	{ 'S', { 0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e } },
+	{ 'T', { 0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 } },
+	{ 'U', { 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e } },
+	{ 'V', { 0x11, 0x11, 0x11, 0x11, 0x11, 0x0a, 0x04 } },
+	{ 'W', { 0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0a } },
+	{ 'X', { 0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11 } },
+	{ 'Y', { 0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04 } },
+	{ 'Z', { 0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f } },
+	{ '_', { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1f } },
+	{ 'x', { 0x00, 0x00, 0x11, 0x0a, 0x04, 0x0a, 0x11 } },
+};
+
+const int32 kGlyphCount = sizeof(kGlyphs) / sizeof(kGlyphs[0]);
+
+
+const PixelGlyph*
+find_glyph(uint32 character)
+{
+	if (character > 0x7f)
+		return NULL;
+	int32 low = 0;
+	int32 high = kGlyphCount - 1;
+	while (low <= high) {
+		int32 middle = (low + high) / 2;
+		uint32 here = (uint8)kGlyphs[middle].character;
+		if (here == character)
+			return kGlyphs + middle;
+		if (here < character)
+			low = middle + 1;
+		else
+			high = middle - 1;
+	}
+	return NULL;
+}
+
+
+const PixelGlyph*
+glyph_for(uint32 character)
+{
+	const PixelGlyph* glyph = find_glyph(character);
+	if (glyph == NULL && character < 0x80 && islower((int)character))
+		glyph = find_glyph((uint32)toupper((int)character));
+	return glyph;
+}
+
+
+// The next character of a UTF-8 string (the Support Kit's decoder).
+uint32
+next_character(const char*& string)
+{
+	return BUnicodeChar::FromUTF8(&string);
+}
+
+
+int32
+character_count(const char* string)
+{
+	int32 count = 0;
+	while (string != NULL && *string != '\0') {
+		next_character(string);
+		count++;
+	}
+	return count;
+}
+
+
+}	// namespace
+
+
+BPixelFont::BPixelFont(float pixelSize)
+	:
+	fPixelSize(1),
+	fShadowColor(make_color(0, 0, 0, 0)),
+	fShadowOffset(1)
+{
+	memset(_reserved, 0, sizeof(_reserved));
+	SetPixelSize(pixelSize);
+}
+
+
+void
+BPixelFont::SetPixelSize(float pixelSize)
+{
+	fPixelSize = pixelSize > 0 ? pixelSize : 1;
+}
+
+
+float
+BPixelFont::PixelSize() const
+{
+	return fPixelSize;
+}
+
+
+void
+BPixelFont::SetShadow(rgb_color shadowColor, float offset)
+{
+	fShadowColor = shadowColor;
+	fShadowOffset = offset;
+}
+
+
+rgb_color
+BPixelFont::ShadowColor() const
+{
+	return fShadowColor;
+}
+
+
+float
+BPixelFont::ShadowOffset() const
+{
+	return fShadowOffset;
+}
+
+
+float
+BPixelFont::StringWidth(const char* string) const
+{
+	int32 count = character_count(string);
+	if (count == 0)
+		return 0;
+	return (count * B_PIXEL_GLYPH_ADVANCE - 1) * fPixelSize;
+}
+
+
+float
+BPixelFont::Height() const
+{
+	return B_PIXEL_GLYPH_HEIGHT * fPixelSize;
+}
+
+
+/*static*/ bool
+BPixelFont::GetGlyph(uint32 character, uint8 rows[7])
+{
+	const PixelGlyph* glyph = glyph_for(character);
+	bool found = glyph != NULL;
+	if (glyph == NULL)
+		glyph = find_glyph('?');
+	memcpy(rows, glyph->rows, sizeof(glyph->rows));
+	return found;
+}
+
+
+/*static*/ bool
+BPixelFont::HasGlyph(uint32 character)
+{
+	return glyph_for(character) != NULL;
+}
+
+
+int32
+BPixelFont::GetSquares(const char* string, BPoint where, BRect* squares,
+	int32 maxCount) const
+{
+	int32 count = 0;
+	float left = where.x;
+	while (string != NULL && *string != '\0') {
+		uint8 rows[7];
+		GetGlyph(next_character(string), rows);
+		for (int32 row = 0; row < B_PIXEL_GLYPH_HEIGHT; row++) {
+			for (int32 column = 0; column < B_PIXEL_GLYPH_WIDTH; column++) {
+				if ((rows[row] & (0x10 >> column)) == 0)
+					continue;
+				if (squares != NULL && count < maxCount) {
+					float x = left + column * fPixelSize;
+					float y = where.y + row * fPixelSize;
+					squares[count] = BRect(x, y, x + fPixelSize - 1,
+						y + fPixelSize - 1);
+				}
+				count++;
+			}
+		}
+		left += B_PIXEL_GLYPH_ADVANCE * fPixelSize;
+	}
+	return count;
+}
+
+
+void
+BPixelFont::DrawString(BView* view, const char* string, BPoint where,
+	rgb_color color) const
+{
+	if (view == NULL || string == NULL || *string == '\0')
+		return;
+
+	int32 count = GetSquares(string, where, NULL, 0);
+	BRect* squares = new(std::nothrow) BRect[count];
+	if (squares == NULL)
+		return;
+	GetSquares(string, where, squares, count);
+
+	view->PushState();
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
+	if (fShadowColor.alpha != 0) {
+		view->SetHighColor(fShadowColor);
+		for (int32 i = 0; i < count; i++) {
+			view->FillRect(squares[i].OffsetByCopy(fShadowOffset,
+				fShadowOffset));
+		}
+	}
+	view->SetHighColor(color);
+	for (int32 i = 0; i < count; i++)
+		view->FillRect(squares[i]);
+	view->PopState();
+	delete[] squares;
+}
+
+
+}	// namespace BGameKit

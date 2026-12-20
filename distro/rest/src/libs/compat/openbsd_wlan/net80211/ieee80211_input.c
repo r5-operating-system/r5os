@@ -424,12 +424,36 @@ ieee80211_inputm(struct ifnet *ifp, struct mbuf *m, struct ieee80211_node *ni,
 		*orxseq = nrxseq;
 	}
 	if (ic->ic_state > IEEE80211_S_SCAN) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Michael Spanier
+// SPDX-License-Identifier: MIT
+#ifdef __HAIKU__
+		/*
+		 * In STA mode every frame comes with ic_bss, also the beacons
+		 * of other APs during a background scan. Only those of our
+		 * AP tell its signal.
+		 */
+		int ownap = ic->ic_opmode != IEEE80211_M_STA ||
+		    IEEE80211_ADDR_EQ(wh->i_addr2, ni->ni_bssid);
+
+		if (ownap && rxi->rxi_rssi != 0)
+#else
 		/* Only update RSSI if driver provided a valid value. */
 		if (rxi->rxi_rssi != 0)
+#endif
+// SPDX-SnippetEnd
 			ni->ni_rssi = rxi->rxi_rssi;
 		ni->ni_rstamp = rxi->rxi_tstamp;
 		ni->ni_inact = 0;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Michael Spanier
+// SPDX-License-Identifier: MIT
+#ifdef __HAIKU__
+		if (ownap && ic->ic_opmode == IEEE80211_M_STA)
+			ieee80211_roam_input(ic, ni, rxi->rxi_rssi);
+#endif
+// SPDX-SnippetEnd
 		if (ic->ic_state == IEEE80211_S_RUN && ic->ic_bgscan_start) {
 			/* Cancel or start background scan based on RSSI. */
 			if ((*ic->ic_node_checkrssi)(ic, ni))
@@ -1626,6 +1650,11 @@ ieee80211_recv_probe_resp(struct ieee80211com *ic, struct mbuf *m,
 	const u_int8_t *frm, *efrm;
 	const u_int8_t *tstamp, *ssid, *rates, *xrates, *edcaie, *wmmie, *tim;
 	const u_int8_t *rsnie, *wpaie, *htcaps, *htop, *vhtcaps, *vhtop;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	const u_int8_t *hecaps, *heop;
+	// SPDX-SnippetEnd
 	u_int16_t capinfo, bintval;
 	u_int8_t chan, bchan, erp;
 	int is_new;
@@ -1666,7 +1695,11 @@ ieee80211_recv_probe_resp(struct ieee80211com *ic, struct mbuf *m,
 	capinfo = LE_READ_2(frm); frm += 2;
 
 	ssid = rates = xrates = edcaie = wmmie = rsnie = wpaie = tim = NULL;
-	htcaps = htop = vhtcaps = vhtop = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	htcaps = htop = vhtcaps = vhtop = hecaps = heop = NULL;
+	// SPDX-SnippetEnd
 	if (rxi->rxi_chan)
 		bchan = rxi->rxi_chan;
 	else
@@ -1724,6 +1757,20 @@ ieee80211_recv_probe_resp(struct ieee80211com *ic, struct mbuf *m,
 			break;
 		case IEEE80211_ELEMID_VHTOP:
 			vhtop = frm;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			break;
+		case IEEE80211_ELEMID_EXTENSION:
+			if (frm[1] < 1) {
+				ic->ic_stats.is_rx_elem_toosmall++;
+				break;
+			}
+			if (frm[2] == IEEE80211_ELEMID_EXT_HECAPS)
+				hecaps = frm;
+			else if (frm[2] == IEEE80211_ELEMID_EXT_HEOP)
+				heop = frm;
+			// SPDX-SnippetEnd
 			break;
 		case IEEE80211_ELEMID_TIM:
 			if (frm[1] < 4) {
@@ -1822,6 +1869,21 @@ ieee80211_recv_probe_resp(struct ieee80211com *ic, struct mbuf *m,
 		if (vhtop && !ieee80211_setup_vhtop(ni, vhtop + 2, vhtop[1], 1))
 			vhtop = NULL; /* invalid VHTOP */
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	ieee80211_clear_hecaps(ni);
+	if (hecaps != NULL) {
+		ieee80211_setup_hecaps(ni, hecaps + 3, hecaps[1] - 1);
+		if ((ni->ni_flags & IEEE80211_NODE_HECAP) != 0
+		    && hecaps[1] + 2 <= sizeof(ni->ni_hecaps_ie)) {
+			ni->ni_hecaps_ie_len = hecaps[1] + 2;
+			memcpy(ni->ni_hecaps_ie, hecaps, ni->ni_hecaps_ie_len);
+		}
+	}
+	if (heop != NULL)
+		ieee80211_setup_heop(ni, heop + 3, heop[1] - 1, 1);
+	// SPDX-SnippetEnd
 
 	if (tim) {
 		ni->ni_dtimcount = tim[2];
@@ -2563,7 +2625,11 @@ ieee80211_recv_assoc_resp(struct ieee80211com *ic, struct mbuf *m,
 	const struct ieee80211_frame *wh;
 	const u_int8_t *frm, *efrm;
 	const u_int8_t *rates, *xrates, *edcaie, *wmmie, *htcaps, *htop;
-	const u_int8_t *vhtcaps, *vhtop;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	const u_int8_t *vhtcaps, *vhtop, *hecaps, *heop;
+	// SPDX-SnippetEnd
 	u_int16_t capinfo, status, associd;
 	u_int8_t rate;
 
@@ -2598,7 +2664,11 @@ ieee80211_recv_assoc_resp(struct ieee80211com *ic, struct mbuf *m,
 	associd = LE_READ_2(frm); frm += 2;
 
 	rates = xrates = edcaie = wmmie = htcaps = htop = NULL;
-	vhtcaps = vhtop = NULL;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	vhtcaps = vhtop = hecaps = heop = NULL;
+	// SPDX-SnippetEnd
 	while (frm + 2 <= efrm) {
 		if (frm + 2 + frm[1] > efrm) {
 			ic->ic_stats.is_rx_elem_toosmall++;
@@ -2625,6 +2695,20 @@ ieee80211_recv_assoc_resp(struct ieee80211com *ic, struct mbuf *m,
 			break;
 		case IEEE80211_ELEMID_VHTOP:
 			vhtop = frm;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 jmgasper
+			// SPDX-License-Identifier: MIT
+			break;
+		case IEEE80211_ELEMID_EXTENSION:
+			if (frm[1] < 1) {
+				ic->ic_stats.is_rx_elem_toosmall++;
+				break;
+			}
+			if (frm[2] == IEEE80211_ELEMID_EXT_HECAPS)
+				hecaps = frm;
+			else if (frm[2] == IEEE80211_ELEMID_EXT_HEOP)
+				heop = frm;
+			// SPDX-SnippetEnd
 			break;
 		case IEEE80211_ELEMID_VENDOR:
 			if (frm[1] < 4) {
@@ -2679,10 +2763,21 @@ ieee80211_recv_assoc_resp(struct ieee80211com *ic, struct mbuf *m,
 			vhtop = NULL; /* invalid VHTOP */
 	}
 	ieee80211_vht_negotiate(ic, ni);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	if (hecaps)
+		ieee80211_setup_hecaps(ni, hecaps + 3, hecaps[1] - 1);
+	if (heop)
+		ieee80211_setup_heop(ni, heop + 3, heop[1] - 1, 0);
+	ieee80211_he_negotiate(ic, ni);
 
-	/* Hop into 11n/11ac modes after associating to a HT/VHT AP. */
-	if (ni->ni_flags & IEEE80211_NODE_VHT)
+	/* Select the negotiated PHY after the association response. */
+	if (ni->ni_flags & IEEE80211_NODE_HE)
+		ieee80211_setmode(ic, IEEE80211_MODE_11AX);
+	else if (ni->ni_flags & IEEE80211_NODE_VHT)
 		ieee80211_setmode(ic, IEEE80211_MODE_11AC);
+	// SPDX-SnippetEnd
 	else if (ni->ni_flags & IEEE80211_NODE_HT)
 		ieee80211_setmode(ic, IEEE80211_MODE_11N);
 	else
@@ -2758,6 +2853,17 @@ ieee80211_recv_deauth(struct ieee80211com *ic, struct mbuf *m,
 		    ic->ic_state == IEEE80211_S_RUN);
 		int stay_auth = ((ic->ic_userflags & IEEE80211_F_STAYAUTH) &&
 		    ic->ic_state >= IEEE80211_S_AUTH);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Dru Satori
+// SPDX-License-Identifier: MIT
+#ifdef __HAIKU__
+		/* ignore deauth not sent from our BSS */
+		if (!IEEE80211_ADDR_EQ(wh->i_addr3, ic->ic_bss->ni_bssid)) {
+			ic->ic_stats.is_rx_wrongbss++;
+			break;
+		}
+#endif
+// SPDX-SnippetEnd
 		if (!(bgscan || stay_auth))
 			ieee80211_new_state(ic, IEEE80211_S_AUTH,
 			    IEEE80211_FC0_SUBTYPE_DEAUTH);
@@ -2814,8 +2920,16 @@ ieee80211_recv_disassoc(struct ieee80211com *ic, struct mbuf *m,
 		int bgscan = ((ic->ic_flags & IEEE80211_F_BGSCAN) &&
 		    ic->ic_state == IEEE80211_S_RUN);
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Dru Satori
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
+#ifdef __HAIKU__
+		/* ignore disassoc not sent from our BSS */
+		if (!IEEE80211_ADDR_EQ(wh->i_addr3, ic->ic_bss->ni_bssid)) {
+			ic->ic_stats.is_rx_wrongbss++;
+			break;
+		}
+#endif
 #ifdef __HAIKU__
 		/*
 		 * An AP that still holds our previous association ends it when

@@ -441,6 +441,7 @@ SkiaTarget::MakeRaster()
 {
 	if (fRaster)
 		return;
+	_DropSpare();
 	fSurface.reset();
 	fImage.Unset();
 	fScratch.reset();
@@ -502,6 +503,13 @@ SkiaTarget::LeakGpu()
 	// SPDX-SnippetEnd
 	// release() drops the pointer and does not unref. The device may
 	// already be gone, or about to be left in place.
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A11: the spare leaks with the rest
+	(void)fSpareSurface.release();
+	fSpare.Detach();
+	// SPDX-SnippetEnd
 	(void)fSurface.release();
 	(void)fScratch.release();
 	(void)fScratchLcd.release();
@@ -534,6 +542,11 @@ SkiaTarget::~SkiaTarget()
 	fTextures.clear();
 	fTextureBytes = 0;
 	fGradients.clear();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_DropSpare();
+	// SPDX-SnippetEnd
 	fSurface.reset();
 	fScratch.reset();
 	fScratchLcd.reset();
@@ -594,6 +607,38 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 			reused = true;
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A11: a moved origin cannot shift the pixels in
+	// the VkImage the compositor still shows at the old place; it draws
+	// into the spare instead, the VkImage of the size before, when no
+	// window buffer and no compose frame holds it any more (only the
+	// spare's reference and Graphite's, through the surface)
+	bool moved = left != fLeft || top != fTop;
+	bool fromSpare = false;
+	if (!reused && moved && fSpare.IsSet() && UsesSharedImage()
+		&& fGpu != NULL && fSpareSurface != nullptr
+		&& fSpare->CountReferences() == 2
+		&& width <= fSpare->AllocatedWidth()
+		&& height <= fSpare->AllocatedHeight()
+		&& fSpare->AllocatedWidth() - width < 2 * kImageStep
+		&& fSpare->AllocatedHeight() - height < 2 * kImageStep) {
+		image.SetTo(fGpu->ShareImage(fSpare.Get(), width, height), true);
+		if (image.IsSet()) {
+			surface = fSpareSurface;
+			fromSpare = true;
+			SkiaGpu::Profile(SkiaGpu::kCountImagesSpare);
+		}
+	}
+	if (reused)
+		SkiaGpu::Profile(SkiaGpu::kCountImagesInPlace);
+	// the spare's surface is set up below as a new image is (cleared, the
+	// old pixels copied at the new place: the origin moved), so nothing
+	// is made for it
+	if (fromSpare)
+		reused = true;
+	// SPDX-SnippetEnd
 	if (reused) {
 		// the image's pixels stay where the window's origin stays
 	} else if (UsesSharedImage()) {
@@ -623,6 +668,11 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 		}
 		if (!image.IsSet())
 			return false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		SkiaGpu::Profile(SkiaGpu::kCountImagesNew);
+		// SPDX-SnippetEnd
 		image->AcquireReference();
 		surface = SkSurfaces::WrapBackendTexture(fRecorder,
 			*(const skgpu::graphite::BackendTexture*)image->Texture(),
@@ -692,6 +742,20 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 				SkSamplingOptions(), &copy);
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A11: after a moved origin the VkImage before becomes the spare
+	// (the one taken from the spare is in use now); otherwise there is
+	// no spare to keep
+	if (moved && (!reused || fromSpare) && UsesSharedImage()
+		&& fImage.IsSet() && fSurface != nullptr && SkiaGpu::SpareImages()) {
+		fSpare.SetTo(fImage->Owner());
+		fSpareSurface = fSurface;
+		fSpareUsed = system_time();
+	} else if (!moved)
+		_DropSpare();
+	// SPDX-SnippetEnd
 	fSurface = surface;
 	fImage = image;
 	// SPDX-SnippetBegin
@@ -714,6 +778,27 @@ SkiaTarget::SetSurface(int32 width, int32 height, int32 left, int32 top,
 	canvas->translate((float)-fLeft, (float)-fTop);
 	return true;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+SkiaTarget::_DropSpare()
+{
+	// the surface first: its release gives Graphite's reference back
+	fSpareSurface.reset();
+	fSpare.Unset();
+}
+
+
+void
+SkiaTarget::DropStaleSpare()
+{
+	if (fSpare.IsSet() && system_time() - fSpareUsed > 1000000)
+		_DropSpare();
+}
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -814,16 +899,94 @@ SkiaTarget::Upload(const uint8* bits, uint32 bytesPerRow)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static uint64 bitmap_hash(const uint8* bits, int32 length);
+
+
+/*!	GPU perf round 1, A14: under the lock, before a read point's Finish().
+	The program may have written the memory since the image last matched
+	it; then the upload after the read point stays.
+*/
+void
+SkiaTarget::NoteFinishStart()
+{
+	fFinishClean = false;
+	fDeliveredValid = false;
+	const uint8* bits;
+	size_t length;
+	if (fKnownValid && MemorySource(&bits, &length) && length <= INT32_MAX)
+		fFinishClean = bitmap_hash(bits, (int32)length) == fKnownHash;
+}
+
+
+/*!	From Deliver(), right after the read point's copy into the memory:
+	the hash of the bytes it wrote, so that a write of the program after
+	the copy is never taken for the image (#4684).
+*/
+void
+SkiaTarget::NoteDelivered()
+{
+	const uint8* bits;
+	size_t length;
+	fDeliveredValid = false;
+	if (fFinishClean && MemorySource(&bits, &length) && length <= INT32_MAX) {
+		fDeliveredHash = bitmap_hash(bits, (int32)length);
+		fDeliveredValid = true;
+	}
+}
+
+
+/*!	Under the lock, after a read point. \a delivered: its Finish()
+	copied all that was drawn into the memory, so with a clean start
+	(NoteFinishStart()) the memory is the image now.
+*/
+void
+SkiaTarget::SetUploadPending(bool delivered)
+{
+	fUploadPending = true;
+	fKnownValid = false;
+	if (delivered && fFinishClean && fDeliveredValid) {
+		fKnownHash = fDeliveredHash;
+		fKnownValid = true;
+	}
+	fFinishClean = false;
+	fDeliveredValid = false;
+}
+// SPDX-SnippetEnd
+
+
 void
 SkiaTarget::UploadIfPending()
 {
 	if (!fUploadPending)
 		return;
 	fUploadPending = false;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// GPU perf round 1, A14: the memory is still what the image holds.
+	// The hash is taken before the upload reads the memory: a write in
+	// between makes the next look upload again, never skip.
+	const uint8* memory;
+	size_t length;
+	bool hashed = MemorySource(&memory, &length) && length <= INT32_MAX;
+	uint64 hash = hashed ? bitmap_hash(memory, (int32)length) : 0;
+	if (hashed && fKnownValid && hash == fKnownHash) {
+		SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploadsSkipped);
+		return;
+	}
+	fKnownValid = false;
 	const uint8* bits;
 	uint32 bytesPerRow;
-	if (UploadSource(&bits, &bytesPerRow))
-		Upload(bits, bytesPerRow);
+	if (UploadSource(&bits, &bytesPerRow) && Upload(bits, bytesPerRow)) {
+		// the image holds these bytes now
+		SkiaGpu::Profile(SkiaGpu::kCountOffscreenUploads);
+		fKnownValid = hashed;
+		fKnownHash = hash;
+	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -860,6 +1023,7 @@ SkiaTarget::ReleaseSurface()
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fRasterBits = NULL;
+	_DropSpare();
 	// SPDX-SnippetEnd
 	fSurface.reset();
 	fImage.Unset();
@@ -891,6 +1055,8 @@ SkiaTarget::DropGpu()
 		fRecorder = NULL;
 		return;
 	}
+	// A11: the spare goes with the device
+	_DropSpare();
 	// SPDX-SnippetEnd
 	fSurface.reset();
 	fImage.Unset();
@@ -1844,6 +2010,10 @@ SkiaPainter::_Composite(const SkIRect& _bounds, const sk_sp<SkImage>& coverage,
 			-fTarget->Left(), -fTarget->Top()));
 		if (dst == nullptr)
 			return false;
+		// GPU perf round 1, A5: how many of these copies a destination
+		// read would save, on glass (not opaque) and opaque targets
+		SkiaGpu::Profile(fTarget->IsOpaque() ? SkiaGpu::kCountSnapshotOpaque
+			: SkiaGpu::kCountSnapshotGlass);
 		fTarget->AddPendingBytes(bounds.width(), bounds.height());
 		builder.child("dstImage") = dst->makeShader(SkTileMode::kClamp,
 			SkTileMode::kClamp, nearest, &at);

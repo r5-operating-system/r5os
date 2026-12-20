@@ -1,38 +1,467 @@
 msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_keyboard\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
+#. As in a computer keyboard key
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
-msgstr "Opent het bestaande programma in een eigen venster."
+msgctxt "Modifier keys window"
+msgid "Key"
+msgstr "Toets"
+
+#. Very short for 'page up'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PG ↑"
+msgstr "PG ↑"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Layout:"
+msgstr "Indeling:"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Repeat rate"
+msgstr "Herhaalsnelheid"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Scroll Lock"
+msgstr "Scroll Lock"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Right Option"
+msgstr "Rechter Option"
+
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Warning: left and right key roles do not match"
+msgstr "Waarschuwing: rol van de linker- en rechtertoetsen komen niet overeen"
+
+#. Option key role name
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Option:"
+msgstr "Optie:"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Right Shift"
+msgstr "Rechter Shift"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PAGE ↓"
+msgstr "PAGE ↓"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "DEL"
+msgstr "DEL"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Modifier keys"
+msgstr "Modificatietoetsen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "At start"
+msgstr "Bij het starten"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Num Lock on"
+msgstr "Num Lock aan"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Long"
+msgstr "Lang"
+
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+#, fuzzy
+#| msgid "Choose your keyboard layout and how keys repeat"
+msgctxt "Settings: Keyboard"
+msgid "Layout, key repeat and modifier keys"
+msgstr "Indeling, toetsherhaling en modificatietoetsen"
+
+#. Very short for 'caps lock'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "CAPS"
+msgstr "CAPS"
+
+#. As in the role of a modifier key
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Role"
+msgstr "Rol"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Dead keys"
+msgstr "Dode toetsen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Diaeresis ( ¨ )"
+msgstr "Trema ( ¨ )"
+
+#. Option key
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Option"
+msgstr "Optie"
+
+#. Label of key farthest from the spacebar, usually Ctrle.g. Strg for German keyboard
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Ctrl key"
+msgstr "Ctrl-toets"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Special keys"
+msgstr "Speciale toetsen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Circumflex ( ^ )"
+msgstr "Circonflexe ( ^ )"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Tilde ( ~ )"
+msgstr "Tilde ( ~ )"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "CAPS LOCK"
+msgstr "CAPS LOCK"
+
+#. Control key role name
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Control:"
+msgstr "Besturingselement:"
+
+#. Do nothing
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Disabled"
+msgstr "Uitgeschakeld"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PRINT"
+msgstr "PRINT"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "ESC"
+msgstr "ESC"
+
+#. Very short for 'control'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "CTRL"
+msgstr "CTRL"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PAGE ↑"
+msgstr "PAGE ↑"
+
+#. Menu key
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Menu"
+msgstr "Menu"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Fast"
+msgstr "Snel"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Right Command"
+msgstr "Rechter Command"
+
+#. Very short for 'page down'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PG ↓"
+msgstr "PG ↓"
+
+#. Label of the "Windows" key (PC)/Command key (Mac)
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Win/Cmd key"
+msgstr "Win/Cmd-toets"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "HOME"
+msgstr "HOME"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Delay until repeat"
+msgstr "Vertraging tot herhalen"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "COMMAND"
+msgstr "COMMAND"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Acute ( ´ )"
+msgstr "Accent aigu ( ´ )"
+
+#. Label of Alt key (PC)/Option key (Mac)
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Alt/Opt key"
+msgstr "Alt/Opt-toets"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "SHIFT"
+msgstr "SHIFT"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Layout"
+msgstr "Indeling"
+
+#. Command key role name
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Command:"
+msgstr "Command:"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Short"
+msgstr "Kort"
+
+#, fuzzy
+#| msgid "Press a key to see it here. Drag a key onto another to swap them; right-click a key for more."
+msgctxt "Settings: Keyboard"
+msgid "Press a key to see it. Drag one key onto another to swap them, or right-click a key for more options."
+msgstr "Druk op een toets om hem te zien. Sleep een toets op een andere om ze te wisselen, of klik met rechts op een toets voor meer opties."
+
+#. Caps Lock key role name
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Caps Lock:"
+msgstr "Caps Lock:"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "keyboard keymap layout keys repeat delay typing dead modifier shift control alt option command caps num lock shortcut"
+msgstr "keyboard keymap layout keys repeat delay typing dead modifier shift control alt option command caps num lock shortcut toetsenbord indeling toetsen herhalen vertraging typen dode sneltoets"
+
+#. Shift key role name
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Shift:"
+msgstr "Shift:"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Left Command"
+msgstr "Linker Command"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Slow"
+msgstr "Langzaam"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Left Option"
+msgstr "Linker Option"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Keyboard:"
+msgstr "Toetsenbord:"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Try it here:"
+msgstr "Probeer het hier:"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "MENU"
+msgstr "MENU"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "NUM LOCK"
+msgstr "NUM LOCK"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Alt (Haiku)"
+msgstr "Alt (Haiku)"
+
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Error: duplicate keys"
+msgstr "Fout: meerdere rollen voor dezelfde toets"
+
+#. Very short for 'num lock'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "NUM"
+msgstr "NUM"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Typing"
+msgstr "Typen"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Shortcut key:"
+msgstr "Sneltoets:"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Ctrl (Windows and Linux)"
+msgstr "Ctrl (Windows en Linux)"
+
+#, fuzzy
+#| msgid "A dead key waits for the next letter."
+msgctxt "Settings: Keyboard"
+msgid "A dead key adds an accent to the next letter."
+msgstr "Een dode toets zet een accent op de volgende letter."
+
+#. Label of key above Ctrl, usually Shift
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Shift key"
+msgstr "Shifttoets"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "PAUSE"
+msgstr "PAUSE"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Right Control"
+msgstr "Rechter Control"
+
+#. Control key
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Control"
+msgstr "Control"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Key repeat"
+msgstr "Toetsherhaling"
+
+#. Very short for 'command'
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "CMD"
+msgstr "CMD"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Remove"
+msgstr "Verwijderen"
+
+#. Command key
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Command"
+msgstr "Command"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Caps Lock"
+msgstr "Caps Lock"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Left Shift"
+msgstr "Linker Shift"
+
+#. Shift key
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Shift"
+msgstr "Shift"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "CONTROL"
+msgstr "CONTROL"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "SCROLL"
+msgstr "SCROLL"
+
+#, fuzzy
+msgctxt "Settings: Keyboard"
+msgid "Save as…"
+msgstr "Opslaan als…"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "INS"
+msgstr "INS"
+
+#. Label of key above Shift, usually Caps Lock
+#, fuzzy
+msgctxt "Modifier keys window"
+msgid "Caps Lock key"
+msgstr "Caps Lock-toets"
 
 #, fuzzy
 msgctxt "Settings: Keyboard"
 msgid "Keyboard"
 msgstr "Toetsenbord"
 
-#. Search words, separated by spaces. Keep the English words and add words in your language.
 #, fuzzy
-msgctxt "Settings: Keyboard"
-msgid "keymap layout keys"
-msgstr "keymap layout keys toetsenbord indeling toetsen toetsenindeling"
+msgctxt "Keyboard Layout View"
+msgid "OPTION"
+msgstr "OPTION"
 
+#. Very short for 'option'
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "OK"
-msgstr "OK"
-
-#, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
-msgstr "Kon %name% niet openen."
+msgctxt "Keyboard Layout View"
+msgid "OPT"
+msgstr "OPT"
 
 #, fuzzy
 msgctxt "Settings: Keyboard"
-msgid "Keymap and the typing repeat rate."
-msgstr "Toetsenindeling en de herhaalsnelheid bij typen."
+msgid "Grave ( ` )"
+msgstr "Accent grave ( ` )"
 
 #, fuzzy
-msgctxt "Settings: Launcher pages"
-msgid "Open"
-msgstr "Openen"
+msgctxt "Keyboard Layout View"
+msgid "END"
+msgstr "END"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Left Control"
+msgstr "Linker Control"
+
+#, fuzzy
+msgctxt "Keyboard Layout View"
+msgid "Num Lock"
+msgstr "Num Lock"

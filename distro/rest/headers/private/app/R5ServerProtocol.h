@@ -37,7 +37,34 @@ enum {
 	// compose shows one image per frame in present order, so the program
 	// needs no retrace wait of its own (Wayland's FIFO is paced the same
 	// way). B_BAD_VALUE: no such share. 'r5Sf' as a number.
-	AS_R5_SHARE_FIFO = 0x72355366
+	AS_R5_SHARE_FIFO = 0x72355366,
+	// #5613: once per shared swapchain made with
+	// VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, after AS_R5_SHARE_IMAGES
+	// and before the first present, with a reply. Program -> app_server:
+	// int32 view token, int32 share id. From B_OK on, the compose draws the
+	// share's images premultiplied over the window's own pixels and glass
+	// under the view, instead of copying them. B_BAD_VALUE: no such share;
+	// B_NOT_ALLOWED: no compositor. The WSI also sends it with view token
+	// and share id -1 to learn whether app_server knows it: an older one
+	// answers B_ERROR, and the WSI then offers only the opaque swapchain.
+	// 'r5Sa' as a number.
+	AS_R5_SHARE_ALPHA = 0x72355361,
+	// #5670: the Mouse page of Settings wrote the pointer size of the
+	// desktop's person (r5_cursor_scale). Program -> app_server, no data,
+	// no reply; ServerApp passes it on to the Desktop, which makes its
+	// cursors again. 'r5Cs' as a number.
+	AS_R5_CURSOR_SCALE_CHANGED = 0x72354373
+};
+
+
+enum {
+	// #5613: a bit of the options of BView::SetViewBitmap(), above every
+	// Haiku option: the bitmap (B_RGBA32) has straight alpha. app_server
+	// fills the view's colour first (alpha 0 on a glass view, as for any
+	// glass view) and blends the bitmap over it with B_ALPHA_COMPOSITE,
+	// instead of copying it. The WSI's copy path sets it for a
+	// premultiplied swapchain, after it made the pixels straight.
+	R5_VIEW_BITMAP_STRAIGHT_ALPHA = 0x40000000
 };
 
 

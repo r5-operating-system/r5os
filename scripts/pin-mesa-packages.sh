@@ -130,7 +130,7 @@ rm -f "$DL/r5servo-0.8.0-1-x86_64.hpkg" "$DL/r5servo-0.8.0-2-x86_64.hpkg" \
 	"$DL/r5servo-0.8.0-5-x86_64.hpkg" "$DL/r5servo-0.8.0-6-x86_64.hpkg" \
 	"$DL/r5servo-0.8.0-7-x86_64.hpkg" \
 	"$DL/r5servo-0.9.0-1-x86_64.hpkg" "$DL/r5servo-0.9.0-2-x86_64.hpkg" \
-	"$DL/r5servo-0.9.0-3-x86_64.hpkg"
+	"$DL/r5servo-0.9.0-3-x86_64.hpkg" "$DL/r5servo-0.9.0-4-x86_64.hpkg"
 rm -f "$DL/mesa-25.3.6-1-x86_64.hpkg" "$DL/mesa-25.3.6-2-x86_64.hpkg" "$DL/mesa-25.3.6-3-x86_64.hpkg" "$DL/mesa-25.3.6-4-x86_64.hpkg" "$DL/mesa-25.3.6-5-x86_64.hpkg" "$DL/mesa-25.3.6-6-x86_64.hpkg" "$DL/mesa_zink-25.3.6-1-x86_64.hpkg" \
 	"$DL/mesa_radv-25.3.6-1-x86_64.hpkg" "$DL/mesa_radv-25.3.6-2-x86_64.hpkg" \
 	"$DL/mesa_radv-25.3.6-3-x86_64.hpkg" "$DL/mesa_radv-25.3.6-4-x86_64.hpkg" "$DL/mesa_radv-25.3.6-5-x86_64.hpkg" "$DL/mesa_radv-25.3.6-6-x86_64.hpkg" "$DL/mesa_radv-25.3.6-7-x86_64.hpkg" "$DL/mesa_radv-25.3.6-8-x86_64.hpkg" "$DL/mesa_radv-25.3.6-9-x86_64.hpkg" "$DL/mesa_radv-25.3.6-10-x86_64.hpkg" "$DL/mesa_radv-25.3.6-11-x86_64.hpkg" "$DL/mesa_radv-25.3.6-12-x86_64.hpkg" "$DL/mesa_radv-25.3.6-13-x86_64.hpkg" \
@@ -143,7 +143,13 @@ rm -f "$DL/mesa-25.3.6-1-x86_64.hpkg" "$DL/mesa-25.3.6-2-x86_64.hpkg" "$DL/mesa-
 	"$DL/mesa-26.3.2-3-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-3-x86_64.hpkg" "$DL/mesa_radv-26.3.2-3-x86_64.hpkg" "$DL/mesa_anv-26.3.2-3-x86_64.hpkg" \
 	"$DL/mesa-26.3.2-4-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-4-x86_64.hpkg" "$DL/mesa_radv-26.3.2-4-x86_64.hpkg" "$DL/mesa_anv-26.3.2-4-x86_64.hpkg" \
 	"$DL/mesa-26.3.2-5-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-5-x86_64.hpkg" "$DL/mesa_radv-26.3.2-5-x86_64.hpkg" "$DL/mesa_anv-26.3.2-5-x86_64.hpkg" \
-	"$DL/libdrm-2.4.134-1-x86_64.hpkg" "$DL/libdrm-2.4.134-2-x86_64.hpkg" "$DL/libdrm-2.4.134-3-x86_64.hpkg" "$DL/libdrm-2.4.134-4-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-6-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-6-x86_64.hpkg" "$DL/mesa_radv-26.3.2-6-x86_64.hpkg" "$DL/mesa_anv-26.3.2-6-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-7-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-7-x86_64.hpkg" "$DL/mesa_radv-26.3.2-7-x86_64.hpkg" "$DL/mesa_anv-26.3.2-7-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-8-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-8-x86_64.hpkg" "$DL/mesa_radv-26.3.2-8-x86_64.hpkg" "$DL/mesa_anv-26.3.2-8-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-9-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-9-x86_64.hpkg" "$DL/mesa_radv-26.3.2-9-x86_64.hpkg" "$DL/mesa_anv-26.3.2-9-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-10-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-10-x86_64.hpkg" "$DL/mesa_radv-26.3.2-10-x86_64.hpkg" "$DL/mesa_anv-26.3.2-10-x86_64.hpkg" \
+	"$DL/mesa-26.3.2-11-x86_64.hpkg" "$DL/mesa_lavapipe-26.3.2-11-x86_64.hpkg" "$DL/mesa_radv-26.3.2-11-x86_64.hpkg" "$DL/mesa_anv-26.3.2-11-x86_64.hpkg" \
+	"$DL/libdrm-2.4.134-1-x86_64.hpkg" "$DL/libdrm-2.4.134-2-x86_64.hpkg" "$DL/libdrm-2.4.134-3-x86_64.hpkg" "$DL/libdrm-2.4.134-4-x86_64.hpkg" "$DL/libdrm-2.4.134-5-x86_64.hpkg" "$DL/libdrm-2.4.134-6-x86_64.hpkg" "$DL/libdrm-2.4.134-7-x86_64.hpkg" "$DL/libdrm-2.4.134-8-x86_64.hpkg" "$DL/libdrm-2.4.134-9-x86_64.hpkg" \
 	"$DL/vulkan_loader-1.4.367-2-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-3-x86_64.hpkg" "$DL/vulkan_loader-1.4.367-4-x86_64.hpkg" \
 	"$DL/vulkan_tools-1.4.367-1-x86_64.hpkg" \
 	"$DL/vulkanteapot-1.0.0-1-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-2-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-3-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-4-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-5-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-6-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-7-x86_64.hpkg" "$DL/vulkanteapot-1.0.0-8-x86_64.hpkg"

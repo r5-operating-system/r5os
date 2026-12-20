@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2003-2008 Haiku, Inc.
+SPDX-License-Identifier: MIT
+Copied from Haiku src/preferences/sounds/HEventList.cpp and renamed SoundEventList (the event list of the Sounds preferences, for the System sounds tab of the Sound page in Settings, issue #5679); the MIT notice stays in the file. The R5 changes are SPDX snippets, MIT.

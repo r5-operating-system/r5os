@@ -174,6 +174,35 @@ log_window_effects(uint32 before, uint32 after, int32 strengthBefore,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	#5613: the shared view \a viewToken of this team starts or stops being
+	see-through (View::SetSeeThrough()). A view with B_TRANSPARENT_COLOR is
+	drawn again, so the window's pixels under it get the colour it lies over.
+*/
+static void
+set_view_see_through(Desktop* desktop, BPrivate::BTokenSpace& viewTokens,
+	int32 viewToken, bool seeThrough)
+{
+	if (!desktop->LockAllWindows())
+		return;
+	View* view = NULL;
+	if (viewTokens.GetToken(viewToken, B_HANDLER_TOKEN, (void**)&view) == B_OK
+		&& view != NULL && view->Window() != NULL
+		&& view->IsSeeThrough() != seeThrough) {
+		view->SetSeeThrough(seeThrough);
+		if (view->ViewColor() == B_TRANSPARENT_COLOR) {
+			BRegion area;
+			area.Set((clipping_rect)view->Bounds());
+			view->Window()->InvalidateView(view, area);
+		}
+	}
+	desktop->UnlockAllWindows();
+}
+// SPDX-SnippetEnd
+
+
 //#define DEBUG_SERVERAPP
 #ifdef DEBUG_SERVERAPP
 #	define STRACE(x) debug_printf x
@@ -2060,6 +2089,24 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case AS_R5_CURSOR_SCALE_CHANGED:
+		{
+			// The Mouse page wrote the pointer size of this desktop's
+			// person (#5670): the Desktop makes its cursors again, once
+			// for a row of changes (a slider dragged).
+			DelayedMessage delayed(AS_R5_CURSOR_SCALE_CHANGED,
+				DM_LONG_DELAY);
+			delayed.AddTarget(fDesktop->MessagePort());
+			delayed.SetMerge(DM_MERGE_CANCEL);
+			delayed.Attach<bool>(true);
+			delayed.Flush();
+			break;
+		}
+
+// SPDX-SnippetEnd
 		case AS_GET_SYSTEM_DEFAULT_FONT:
 		{
 			// input:
@@ -4116,6 +4163,21 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 		// pictures come as AS_CREATE_PICTURE data; they are not kept.
 		case AS_R5_DRAW_COMPARE:
 		{
+			Compositor* compositor = fDesktop->GetCompositor();
+			const char* refused = NULL;
+			if (compositor == NULL || !compositor->DebugEnabled())
+				refused = "gpu_debug off";
+			else if (compositor->Skia() == NULL)
+				refused = "gpu_draw off";
+			else if (!compositor->IsActive())
+				refused = "cpu mode";
+			if (refused != NULL) {
+				fLink.StartMessage(B_NOT_ALLOWED);
+				fLink.AttachString(refused);
+				fLink.Flush();
+				break;
+			}
+
 			draw_compare_request request;
 			int32 repeat = 1;
 			link.Read<int32>(&request.width);
@@ -4134,24 +4196,13 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			if (status == B_OK)
 				status = draw_compare_import(link, scaled);
 
-			Compositor* compositor = fDesktop->GetCompositor();
-			const char* refused = NULL;
-			if (compositor == NULL || !compositor->DebugEnabled())
-				refused = "gpu_debug off";
-			else if (compositor->Skia() == NULL)
-				refused = "gpu_draw off";
-			else if (!compositor->IsActive())
-				refused = "cpu mode";
 			draw_compare_result result;
 			memset(&result, 0, sizeof(result));
-			if (status == B_OK && refused == NULL) {
+			if (status == B_OK) {
 				status = draw_compare(compositor->Skia(), request,
 					picture.Get(), scaled.Get(), repeat, result);
 			}
-			if (refused != NULL) {
-				fLink.StartMessage(B_NOT_ALLOWED);
-				fLink.AttachString(refused);
-			} else if (status != B_OK) {
+			if (status != B_OK) {
 				fLink.StartMessage(status);
 				fLink.AttachString(result.gpuFailed ? "gpu failed"
 					: strerror(status));
@@ -4275,6 +4326,9 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			Compositor* compositor = fDesktop->GetCompositor();
 			if (status == B_OK && compositor != NULL)
 				compositor->ShareEnd(fClientTeam, viewToken, shareId);
+			// #5613: the view is no longer see-through
+			if (status == B_OK)
+				set_view_see_through(fDesktop, fViewTokens, viewToken, false);
 			fLink.StartMessage(B_OK);
 			fLink.Flush();
 			break;
@@ -4385,6 +4439,28 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				status = compositor != NULL
 					? compositor->ShareFifo(fClientTeam, viewToken, shareId)
 					: B_NOT_ALLOWED;
+			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+
+		// #5613: a see-through shared view (R5ServerProtocol.h,
+		// Compositor::ShareAlpha)
+		case AS_R5_SHARE_ALPHA:
+		{
+			int32 viewToken = -1;
+			int32 shareId = -1;
+			link.Read<int32>(&viewToken);
+			status_t status = link.Read<int32>(&shareId);
+			Compositor* compositor = fDesktop->GetCompositor();
+			if (status == B_OK)
+				status = compositor != NULL
+					? compositor->ShareAlpha(fClientTeam, viewToken, shareId)
+					: B_NOT_ALLOWED;
+			// the window's pixels under the view are its colour, or its
+			// parent's (View::IsSeeThrough())
+			if (status == B_OK)
+				set_view_see_through(fDesktop, fViewTokens, viewToken, true);
 			fLink.StartMessage(status);
 			fLink.Flush();
 			break;

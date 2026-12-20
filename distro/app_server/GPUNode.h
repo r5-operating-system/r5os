@@ -25,6 +25,7 @@ public:
 	// "/dev/gpu/<driver>/0"
 	static	const char*			Path();
 	static	bool				IsAmd();
+	static	bool				IsIntel();
 	// The Vulkan driver's short name for the log: "radv", "anv"
 	static	const char*			VulkanName();
 	// The switch is named in the driver's settings and true. A named
