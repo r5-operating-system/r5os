@@ -128,10 +128,13 @@ def _area(points):
 		- points[(i + 1) % len(points)][0] * points[i][1] for i in range(len(points))) / 2
 
 
-def icon(parts) -> bytes:
+def icon(parts, on_top=()) -> bytes:
+	"""The parts as HVIF; `on_top` is a list of (hvif bytes, matrix): whole
+	icons drawn over the parts unchanged, only placed by the matrix
+	(a, b, c, d, e, f: x' = a x + c y + e, y' = b x + d y + f)."""
 	styles: list[bytes] = []
 	paths: list[bytes] = []
-	shapes: list[tuple[int, int]] = []
+	shapes: list[bytes] = []
 	for polygon, fill in parts:
 		if len(polygon) < 3:
 			continue
@@ -139,7 +142,14 @@ def icon(parts) -> bytes:
 		if style not in styles:
 			styles.append(style)
 		paths.append(_gear.path_bytes(polygon))
-		shapes.append((styles.index(style), len(paths) - 1))
+		shapes.append(bytes([10, styles.index(style), 1, len(paths) - 1, 0]))
+	for data, matrix in on_top:
+		other = _Hvif(data)
+		style_at, path_at = len(styles), len(paths)
+		styles += other.styles
+		paths += other.paths
+		for shape in other.shapes:
+			shapes.append(shape.placed(style_at, path_at, matrix))
 	if max(len(styles), len(paths), len(shapes)) > 255:
 		raise SystemExit("more than 255 styles, paths or shapes")
 	blob = bytearray(b"ncif")
@@ -150,9 +160,135 @@ def icon(parts) -> bytes:
 	for path in paths:
 		blob += path
 	blob.append(len(shapes))
-	for style, path in shapes:
-		blob += bytes([10, style, 1, path, 0])
+	for shape in shapes:
+		blob += shape
 	return bytes(blob)
+
+
+def float24(value: float) -> bytes:
+	"""HVIF's 24-bit float: sign, 6 bits of exponent (bias 32), 17 of
+	mantissa."""
+	if value == 0.0:
+		return b"\x00\x00\x00"
+	bits = struct.unpack("<I", struct.pack("<f", value))[0]
+	exponent = ((bits >> 23) & 0xFF) - 127
+	if not -32 <= exponent < 32:
+		raise SystemExit(f"float24: {value} out of range")
+	short = ((bits >> 31) << 23) | ((exponent + 32) << 17) | ((bits & 0x7FFFFF) >> 6)
+	return bytes([(short >> 16) & 0xFF, (short >> 8) & 0xFF, short & 0xFF])
+
+
+def _float24_value(b: bytes) -> float:
+	short = (b[0] << 16) | (b[1] << 8) | b[2]
+	if short == 0:
+		return 0.0
+	bits = ((short >> 23) << 31) | ((((short >> 17) & 0x3F) - 32 + 127) << 23) | ((short & 0x1FFFF) << 6)
+	return struct.unpack("<f", struct.pack("<I", bits))[0]
+
+
+def _multiply(first, second):
+	"""first, then second."""
+	a1, b1, c1, d1, e1, f1 = first
+	a2, b2, c2, d2, e2, f2 = second
+	return (a1 * a2 + b1 * c2, a1 * b2 + b1 * d2, c1 * a2 + d1 * c2,
+		c1 * b2 + d1 * d2, e1 * a2 + f1 * c2 + e2, e1 * b2 + f1 * d2 + f2)
+
+
+class _Shape:
+	def __init__(self, style, paths, flags, matrix, rest):
+		self.style, self.paths, self.flags = style, paths, flags
+		self.matrix, self.rest = matrix, rest
+
+	def placed(self, style_at, path_at, place) -> bytes:
+		"""This shape with its styles and paths moved, its own matrix (and
+		translation) followed by `place`; its LOD and transformers kept."""
+		matrix = _multiply(self.matrix, place)
+		flags = (self.flags | 2) & ~32
+		return (bytes([10, self.style + style_at, len(self.paths)])
+			+ bytes(p + path_at for p in self.paths) + bytes([flags])
+			+ b"".join(float24(v) for v in matrix) + self.rest)
+
+
+class _Hvif:
+	"""The raw styles and paths of an HVIF, and its shapes parsed."""
+
+	def __init__(self, data: bytes):
+		if data[:4] != b"ncif":
+			raise SystemExit("not HVIF")
+		self.data, self.at = data, 4
+		self.styles = [self._style() for _ in range(self._u8())]
+		self.paths = [self._path() for _ in range(self._u8())]
+		self.shapes = [self._shape() for _ in range(self._u8())]
+		if self.at != len(data):
+			raise SystemExit("HVIF: bytes after the shapes")
+
+	def _u8(self):
+		self.at += 1
+		return self.data[self.at - 1]
+
+	def _coord(self):
+		v = self._u8()
+		if v & 128:
+			w = self._u8()
+			return (((v & 127) << 8) | w) / 102.0 - 128.0
+		return v - 32.0
+
+	def _style(self) -> bytes:
+		start = self.at
+		kind = self._u8()
+		if kind in (1, 3, 4, 5):
+			self.at += {1: 4, 3: 3, 4: 2, 5: 1}[kind]
+		elif kind == 2:
+			self.at += 1
+			flags = self._u8()
+			count = self._u8()
+			if flags & 2:
+				self.at += 18
+			per = (1 if flags & 4 else 2) if flags & 16 else (3 if flags & 4 else 4)
+			self.at += count * (1 + per)
+		else:
+			raise SystemExit(f"HVIF: style type {kind}")
+		return self.data[start:self.at]
+
+	def _path(self) -> bytes:
+		start = self.at
+		flags = self._u8()
+		count = self._u8()
+		if flags & 8:
+			for _ in range(2 * count):
+				self._coord()
+		elif flags & 4:
+			commands = self.data[self.at:self.at + (count + 3) // 4]
+			self.at += (count + 3) // 4
+			for i in range(count):
+				for _ in range((1, 1, 2, 6)[(commands[i // 4] >> (2 * (i % 4))) & 3]):
+					self._coord()
+		else:
+			for _ in range(6 * count):
+				self._coord()
+		return self.data[start:self.at]
+
+	def _shape(self) -> _Shape:
+		if self._u8() != 10:
+			raise SystemExit("HVIF: shape type")
+		style = self._u8()
+		paths = [self._u8() for _ in range(self._u8())]
+		flags = self._u8()
+		matrix = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+		if flags & 2:
+			matrix = tuple(_float24_value(self.data[self.at + 3 * i:self.at + 3 * i + 3]) for i in range(6))
+			self.at += 18
+		if flags & 32:
+			x, y = self._coord(), self._coord()
+			matrix = _multiply(matrix, (1, 0, 0, 1, x, y))
+		start = self.at
+		if flags & 8:
+			self.at += 2
+		if flags & 16:
+			for _ in range(self._u8()):
+				kind = self._u8()
+				self.at += {20: 18, 22: 27, 21: 3, 23: 3}[kind]
+		return _Shape(style, paths, flags, matrix, self.data[start:self.at])
 
 
 def replace_icon(text: str, block: str, where: str) -> str:
