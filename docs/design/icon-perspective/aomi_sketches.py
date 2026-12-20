@@ -606,3 +606,64 @@ def round3():
 		for i, (label, f) in enumerate(row):
 			draw.text((10 + i * cw + 6, y), label, fill=text)
 		sheet.convert("RGB").save(OUT / name)
+
+
+# --- Round 4 (owner, 20 Dec 2026): L, the surfer in another colour -------
+# The owner chose L and asked for the surfer in R5 blue or white. Shape 9 is
+# the shirt (red), shapes 8 and 10 to 16 the body, head, arms and hair.
+#	L1  the shirt in R5 blue (the pebble's blue)
+#	L2  the shirt white
+#	L3  the whole surfer white, the hair kept dark
+#	L4  the whole surfer in R5 blue
+
+R5_BLUE = {(255, 0, 0): (0x38, 0x98, 0xFF), (192, 0, 0): (0x00, 0x5E, 0xC8)}
+WHITE_SHIRT = {(255, 0, 0): (0xFF, 0xFF, 0xFF), (192, 0, 0): (0xC8, 0xD2, 0xE0)}
+SKIN = {(255, 229, 206), (236, 185, 137), (239, 188, 140), (212, 170, 130), (255, 203, 156)}
+SHIRT = (9,)
+BODY = (10, 11, 12, 13, 14)
+
+
+def skin_to(light, dark):
+	table = {}
+	for c in SKIN:
+		t = (sum(c) / 3 - 170) / (250 - 170)
+		t = min(1, max(0, t))
+		table[c] = tuple(int(dark[i] + (light[i] - dark[i]) * t) for i in range(3))
+	return table
+
+
+def surfer4(variant):
+	base = mi.parse(mi.load("haiku/src/apps/webpositive/WebPositive.rdef", None))
+	icon = _copy.deepcopy(base)
+	recolour(icon, GLOBE, LAGOON_SEA)
+	recolour(icon, BOARD, BLUE_BOARD)
+	recolour(icon, FLAMES, SPRAY)
+	if variant in ("L1", "L4"):
+		recolour(icon, SHIRT, R5_BLUE)
+	if variant in ("L2", "L3"):
+		recolour(icon, SHIRT, WHITE_SHIRT)
+	if variant == "L3":
+		recolour(icon, BODY, skin_to((255, 255, 255), (196, 206, 222)))
+	if variant == "L4":
+		recolour(icon, BODY, skin_to((140, 196, 255), (40, 110, 210)))
+	icon["shapes"] = [s for k, s in enumerate(icon["shapes"]) if k not in LAND]
+	return lambda size: mi.render(icon, size)
+
+
+def round4():
+	row = [("L (round 3)", surfer("L"))] + [(label, surfer4(v)) for label, v in (
+		("L1 shirt R5 blue", "L1"), ("L2 shirt white", "L2"),
+		("L3 surfer white", "L3"), ("L4 surfer R5 blue", "L4"))]
+	cw = 140
+	for name, background, text in (("aomi-round4.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("aomi-round4-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 48 + 30), background)
+		draw = ImageDraw.Draw(sheet)
+		y = 10
+		for size in (128, 64, 32, 16):
+			for i, (label, f) in enumerate(row):
+				sheet.alpha_composite(f(size), (10 + i * cw + (cw - size) // 2, y))
+			y += size + 12
+		for i, (label, f) in enumerate(row):
+			draw.text((10 + i * cw + 6, y), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)
