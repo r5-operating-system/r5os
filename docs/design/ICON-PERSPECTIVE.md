@@ -573,4 +573,3 @@ Four Haiku programs show objects of BeOS's time: a CRT television with an antenn
 ![SoundRecorder round 2 on a dark background](icon-perspective/rec-round2-dark.png)
 
 **Chosen (owner, 20 Dec 2026): V3, R5, P2 and S1.** `scripts/generate-old-icons.py` writes them.
-

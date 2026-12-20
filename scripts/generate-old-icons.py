@@ -227,7 +227,9 @@ def wanted_text(copy: pathlib.Path, haiku: str, data: bytes, what: str) -> str:
 			check=True, capture_output=True).stdout.decode("utf-8").replace("\r\n", "\n")
 		text = HAIKU_HEADER.format(where=haiku) + text
 	block = snippet(what) + "resource vector_icon {\n" + floor.quoted(data) + "\n};\n// SPDX-SnippetEnd\n"
-	return floor.replace_icon(text, block, copy.name).rstrip("\n") + "\n"
+	text = floor.replace_icon(text, block, copy.name)
+	# Haiku's files have spaces at some line ends; git diff --check refuses them
+	return "\n".join(line.rstrip() for line in text.rstrip("\n").split("\n")) + "\n"
 
 
 def main() -> int:
