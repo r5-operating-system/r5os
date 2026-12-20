@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Write the icons of four programs that drew objects of BeOS's time.
+"""Write the icons of five programs that drew objects of BeOS's time.
 
 Chosen by the owner on 20 Dec 2026 (docs/design/ICON-PERSPECTIVE.md,
 section 20), drawn like R5's other program icons with scripts/floor_icon.py
@@ -15,6 +15,8 @@ section 20), drawn like R5's other program icons with scripts/floor_icon.py
 	               landscape (was a slide projector)
 	SerialConnect  S1  a USB-C plug with its cable (was a beige computer
 	               with a serial cable)
+	MediaConverter M2b a blue film tile, an arrow, an orange sound tile
+	               (was a VHS tape with a gear)
 
 	python3 scripts/generate-old-icons.py          write them
 	python3 scripts/generate-old-icons.py --check  fail when one differs
@@ -52,6 +54,10 @@ SKY = ((60, 150, 255), (170, 210, 255))
 HILL = ((120, 200, 80), (50, 140, 50))
 SUN = (255, 203, 0)
 LCD = ((200, 226, 255), (150, 196, 240))
+BLUE = ((0x9C, 0xC8, 0xFF), (0x00, 0x6A, 0xD6))
+BLUE_L, BLUE_R = (40, 120, 220), (10, 70, 160)
+ORANGE = ((255, 190, 90), (240, 120, 20))
+ORANGE_L, ORANGE_R = (230, 130, 30), (180, 90, 10)
 
 
 def circle(cx, cy, r, n=40, a0=0.0, a1=2 * math.pi):
@@ -190,6 +196,53 @@ def serialconnect():
 	return floor.icon(parts + plug_parts(fl))
 
 
+def flat(fl, pts, h):
+	return [fl.p(u, v, h) for u, v in pts]
+
+
+def outlined(poly, fill):
+	return [(floor.grow(poly, floor.OUTLINE), BLACK), (poly, fill)]
+
+
+def straight_arrow(u0, u1, v, w):
+	hw = w / 2
+	return [(u0, v - hw), (u1 - w * 1.3, v - hw), (u1 - w * 1.3, v - w * 1.2), (u1, v),
+		(u1 - w * 1.3, v + w * 1.2), (u1 - w * 1.3, v + hw), (u0, v + hw)]
+
+
+def play(fl, cu, cv, h, s):
+	return [fl.p(cu - s * 0.5, cv - s * 0.6, h), fl.p(cu - s * 0.5, cv + s * 0.6, h), fl.p(cu + s * 0.6, cv, h)][::-1]
+
+
+def note(fl, cu, cv, h, s):
+	"""A music note lying on a card; the stem points away (towards -v)."""
+	head = [fl.p(cu + s * 0.32 * math.cos(t), cv + s * 0.24 * math.sin(t), h) for t in (i * math.pi / 12 for i in range(24))]
+	stem = [fl.p(cu + s * 0.22, cv, h), fl.p(cu + s * 0.36, cv, h), fl.p(cu + s * 0.36, cv - s * 1.1, h), fl.p(cu + s * 0.22, cv - s * 1.1, h)]
+	flag = [fl.p(cu + s * 0.22, cv - s * 1.1, h), fl.p(cu + s * 0.75, cv - s * 0.85, h), fl.p(cu + s * 0.75, cv - s * 0.65, h), fl.p(cu + s * 0.36, cv - s * 0.85, h)]
+	return [(head, solid((255, 255, 255))), (stem, solid((255, 255, 255))), (flag, solid((255, 255, 255)))]
+
+
+def card(fl, u0, v0, W, L, T, top, left, right):
+	return box(fl, u0, u0 + W, v0, v0 + L, 0, T, top, left, right)
+
+
+def mediaconverter():
+	"""A blue film tile and an orange sound tile, an arrow from one to the other."""
+	fl = floor.Floor((44, 60))
+	W, L, T, gap = 19.0, 19.0, 6.0, 7.0
+	U = 2 * W + gap
+	parts = [(fl.cast([(u, v, T) for u in (0, U) for v in (0, L)] + [(u, v, 0) for u in (-1.5, U) for v in (-1.5, L + 1.5)]), SHADOW)]
+	parts += card(fl, W + gap, 0, W, L, T, BLUE, BLUE_L, BLUE_R)
+	parts += [(play(fl, W + gap + W / 2, L / 2, T, 10), solid((255, 255, 255)))]
+	parts += card(fl, 0, 0, W, L, T, ORANGE, ORANGE_L, ORANGE_R)
+	parts += note(fl, W / 2 - 1.5, L / 2 + 4, T, 9.5)
+	# from the film (blue) to the sound (orange)
+	a, b = W - 2.5, W + gap + 2.0
+	arrow = [(a + b - u, v) for u, v in straight_arrow(a, b, L / 2, 4.4)][::-1]
+	parts += outlined(flat(fl, arrow, T), solid((255, 255, 255)))
+	return floor.icon(parts)
+
+
 ICONS = {
 	"tv": (tv, "haiku/src/apps/tv/tv.rdef",
 		"tv: a wide television on two feet"),
@@ -199,6 +252,8 @@ ICONS = {
 		"ShowImage: two photos with a landscape"),
 	"serialconnect": (serialconnect, "haiku/src/apps/serialconnect/SerialConnect.rdef",
 		"SerialConnect: a USB-C plug with its cable"),
+	"mediaconverter": (mediaconverter, "haiku/src/apps/mediaconverter/MediaConverter.rdef",
+		"MediaConverter: a film tile, an arrow, a sound tile"),
 }
 
 HAIKU_HEADER = (

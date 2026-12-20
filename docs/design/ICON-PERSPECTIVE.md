@@ -597,3 +597,8 @@ Four Haiku programs show objects of BeOS's time: a CRT television with an antenn
 ![SoundRecorder round 2 on a dark background](icon-perspective/rec-round2-dark.png)
 
 **Chosen (owner, 20 Dec 2026): V3, R5, P2 and S1.** `scripts/generate-old-icons.py` writes them.
+
+**MediaConverter** (owner: "also old-fashioned"; a VHS tape with a gear). Sketches `icon-perspective/mc_sketches.py`: M1 a clapperboard with a round arrow, M2 a film tile and a sound tile with an arrow, M3 a play tile with two round arrows. The owner chose M2, "but it looks so small": M2b has larger, thicker tiles, and the arrow points from the film to the sound. **Chosen: M2b**, written by the same script.
+
+![MediaConverter M2 and M2b](icon-perspective/mc-round1.png)
+![MediaConverter M2 and M2b on a dark background](icon-perspective/mc-round1-dark.png)
