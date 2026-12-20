@@ -518,16 +518,12 @@ LocalPkgDataLoadProcessUtils::_CollatePackageData(PackageManager& manager,
 			.WithFileName(solverPackageInfo.FileName());
 	}
 
-// SPDX-SnippetBegin
-// SPDX-License-Identifier: MIT
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// Only the system location: R5 has no home packagefs.
 	if (LocalPkgDataLoadProcessUtils::_IsSystemRepository(manager, solverRepository)) {
 		localInfoBuilder.AddInstallationLocation(B_PACKAGE_INSTALLATION_LOCATION_SYSTEM);
 		if ((solverPackageFlags & BPackageKit::B_PACKAGE_FLAG_SYSTEM_PACKAGE) == 0)
 			data.AddSystemInstalledPackage(solverPackageInfo);
 	}
-// SPDX-SnippetEnd
 
 	data.AddInstalledPackage(PackageInfoBuilder(packageName)
 		.WithLocalInfo(localInfoBuilder.BuildRef())
