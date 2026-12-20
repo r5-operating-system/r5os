@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Writan: a new icon in the Haiku style (#5699)
+
+- **Problem:** Writan's icon (4 Dec 2026) was a tile seen nearly face on, its shadow to the lower left, without the black outline: it did not follow R5's icon rule (`docs/design/ICON-PERSPECTIVE.md`, conflict C1).
+- **What changed:** the owner chose the new icon in six rounds of sketches (pull request #5710, `docs/design/ICON-PERSPECTIVE.md`, section 10): a thick writing pad on Haiku's floor axes with a blue fountain pen raised from it at 45 degrees like StyledEdit's pencil, the Haiku outline round the pad and the pen, and a shadow on the floor to the right. New `scripts/generate-writan-icon.py` writes it as plain HVIF into `distro/apps/writan/Writan.rdef` and `distro/artwork/writan-icon.hvif` (692 bytes); `scripts/generate-writan-icons.py` now writes only the document icons, which are unchanged. The icon has no pebble colours, so it is MIT; `docs/LICENSING.md`, `docs/ICONS.md`, `docs/WRITAN.md` and `docs/design/WRITAN.md` say so.
+- **Limits:** the old tile (`writan-icon.svg`, `scripts/build_writan_svg.py`) stays, as the base of Sendan's icon. The HVIF was checked with the Python renderer of the design PR against the sketch, not yet with Haiku's renderer. Not compiled here.
+- **Tested:** `generate-writan-icon.py --check`; `generate-writan-icons.py` gives the same document icons byte for byte; `check-pr-policy.py`. Build and QEMU: not yet (the lead builds).
+
 ## 2026-12-19 - Settings: a blue gear as the Settings icon (#5699)
 
 - **Problem:** the Settings icon was the R5 pebble with the preferences wrench. The owner wanted Settings to have an icon of its own and keep the pebble for R5 itself.
