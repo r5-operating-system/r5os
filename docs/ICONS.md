@@ -302,10 +302,24 @@ BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
 - The boot loader cannot draw a vector. The start picture `r5-os-splash.png` and `.bgr` (58 pixels) is rendered by the same generator from the same shape, and app_server's splash copies those pixels from the screen, so the boot picture and the splash have exactly the same size.
 - The About R5 program icon (`AboutSystem.rdef`) is written by `generate-r5-artwork.py --install`. The Settings program icon is no longer the pebble (owner, 19 Dec 2026; see "The Settings application icon").
 - `R5Pebble.h` holds GPL-3.0-or-later artwork. It is not part of `libr5icons.so`, which stays MIT; every program that shows the pebble compiles it in, as before.
-- Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator. Its program icon (`distro/apps/pebble3d/WavePebble3D.rdef`) is the pebble, byte for byte, with one small 3D hint: a soft light at the bottom, a second shape on the pebble's own two paths. `generate-r5-artwork.py --install` writes it and `--check` compares it; `pebble-one-source` checks that it holds the pebble's style and paths. The stone of the demo is `R5Pebble3D.h`, from the same generator (`docs/design/PEBBLE-3D.md`).
+- Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator. Its program icon (`distro/apps/pebble3d/WavePebble3D.rdef`) is the pebble in perspective (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 16, "W3"): leaning back on Haiku's floor axes, with a rim, the black line and its shadow, like R5's other program icons. Every shape is the pebble's own two paths with its own style (the face), the same gradient darker (the rim), black with a stroke (the line) or the shadow colour; only shape matrices place them, so no coordinate is drawn by hand. Before 20 Dec 2026 it was the flat pebble with a soft light at the bottom. `generate-r5-artwork.py --install` writes it and `--check` compares it; `pebble-one-source` checks that it holds the pebble's style and paths. The stone of the demo is `R5Pebble3D.h`, from the same generator (`docs/design/PEBBLE-3D.md`).
 - No other file in `distro/` may hold the pebble: no HVIF bytes (binary, `0x..` array or rdef hex) and no drawing coordinates. The check `pebble-one-source` of `scripts/check-pr-policy.py` fails a pull request that adds one.
 
 To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
+
+## The NVMe drive icon
+
+An NVMe drive has an icon of its own (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 15): an M.2 drive lying on the floor, a green board with its gold contacts under an aluminium heat spreader, drawn with `scripts/floor_icon.py`. The NVMe driver hands it out for `B_GET_VECTOR_ICON` (`kDriveIcon` in `nvme_disk.cpp`); `scripts/generate-nvme-icon.py` writes it, `--check` compares. Other disk drivers keep Haiku's hard disk. The driver still names `devices/drive-harddisk` for `B_GET_ICON_NAME`; the image ships no icon by that name, so `get_device_icon()` falls back to the driver's vector icon.
+
+Tracker shows it on the desktop and in its windows for a volume on `/dev/disk/nvme/` (and for the boot disk when it is one) from its own copy, `distro/desktop/src/kits/tracker/r5_nvme_drive_icon.h`, which the same generator writes: disk nodes are `0600` root (`docs/MULTIUSER.md`), so Tracker, running as the session's account, cannot open the device to ask the driver (`BVolume::GetIcon()`). Other drives keep R5's drive icon. DriveSetup started by an account cannot ask the driver either and shows its default picture.
+
+## The flat screen and Personalization
+
+The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 17, "F1"), in place of Haiku's CRT monitor. It is the vector_icon of `distro/rest/src/preferences/screen/Screen.rdef`, Haiku's file copied with the icon in an MIT snippet. Settings (the System category and the Display page), Information, Device Manager and Workspaces show the Screen program's icon by its signature, so they all show the flat screen.
+
+The Personalization category of Settings has its own icon, F4: the same screen with a window with a yellow tab and colour swatches, in place of Haiku's Appearance glasses (`kPersonalizationIcon` in `distro/settings/personalization_icon.inc`, through the `icon` field of `kCategories` in `SettingsWindow.cpp`). The Appearance program keeps its own icon. Like the other category icons, it gets the wrench on the Home card and the category header.
+
+`scripts/generate-screen-icons.py` writes both with `scripts/floor_icon.py`; `--check` compares. The stand is moved along u so it looks centred under the screen, as the perspective would otherwise put it to the right.
 
 ## The Patience and Doubles program icons
 
