@@ -119,6 +119,15 @@ public:
 									const BString& code,
 									int32 width, int32 height,
 									BDataIO* stream);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			RetrieveScreenshot(
+									const BString& dataServer,
+									const BString& code,
+									int32 width, int32 height,
+									BDataIO* stream);
+// SPDX-SnippetEnd
 
 			status_t			RequestCaptcha(BMessage& message);
 
@@ -192,6 +201,14 @@ private:
 			status_t			_SendRawGetRequest(
 									const BString urlPathComponents,
 									BDataIO* stream);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			_SendRawGetRequest(
+									const BString& dataServer,
+									const BString urlPathComponents,
+									BDataIO* stream);
+// SPDX-SnippetEnd
 	static	void				_LogPayload(BPositionIO* requestData,
 									size_t size);
 	static	off_t				_LengthAndSeekToZero(BPositionIO* data);

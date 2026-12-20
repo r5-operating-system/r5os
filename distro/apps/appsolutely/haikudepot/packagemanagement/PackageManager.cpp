@@ -13,7 +13,6 @@
 
 #include "PackageManager.h"
 
-#include <Alert.h>
 #include <Catalog.h>
 #include <Entry.h>
 #include <FindDirectory.h>
@@ -33,6 +32,11 @@
 #include <package/solver/SolverProblem.h>
 #include <package/solver/SolverProblemSolution.h>
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "AppUtils.h"
+// SPDX-SnippetEnd
 #include "AutoDeleter.h"
 #include "AutoLocker.h"
 #include "HaikuDepotConstants.h"
@@ -327,21 +331,26 @@ PackageManager::ConfirmChanges(bool fromMostSpecific)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 void
 PackageManager::Warn(status_t error, const char* format, ...)
 {
-	// TODO: Show alert to user
-
+	BString text;
 	va_list args;
 	va_start(args, format);
-	vfprintf(stderr, format, args);
+	text.SetToFormatVarArgs(format, args);
 	va_end(args);
 
-	if (error == B_OK)
-		printf("\n");
-	else
-		printf(": %s\n", strerror(error));
+	if (error != B_OK)
+		text << ": " << strerror(error);
+
+	HDERROR("package manager: %s", text.String());
+	AppUtils::NotifySimpleError(SimpleAlert(B_TRANSLATE("Package problem"), text,
+		B_WARNING_ALERT));
 }
+// SPDX-SnippetEnd
 
 
 void
@@ -406,15 +415,15 @@ PackageManager::ProgressApplyingChangesDone(InstalledRepository& repository)
 	for (int32 i = 0; i < fPackageProgressListeners.CountItems(); i++)
 		fPackageProgressListeners.ItemAt(i)->ApplyingChangesDone(repository);
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	if (BPackageRoster().IsRebootNeeded()) {
-		BString infoString(B_TRANSLATE("A reboot is necessary to complete the "
-			"installation process."));
-		BAlert* alert = new(std::nothrow) BAlert(B_TRANSLATE("Reboot required"),
-			infoString, B_TRANSLATE("Close"), NULL, NULL,
-			B_WIDTH_AS_USUAL, B_INFO_ALERT);
-		if (alert != NULL)
-			alert->Go();
+		AppUtils::NotifySimpleInfo(SimpleAlert(B_TRANSLATE("Reboot required"),
+			B_TRANSLATE("A reboot is necessary to complete the installation process."),
+			B_INFO_ALERT));
 	}
+// SPDX-SnippetEnd
 }
 
 
@@ -452,6 +461,16 @@ PackageManager::_NotifyChangesConfirmed()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+BSolverPackage*
+PackageManager::SolverPackage(PackageInfoRef package)
+{
+	return _GetSolverPackage(package);
+}
+
+
 BSolverPackage*
 PackageManager::_GetSolverPackage(PackageInfoRef package)
 {
@@ -461,6 +480,12 @@ PackageManager::_GetSolverPackage(PackageInfoRef package)
 	if (state == ACTIVATED || state == INSTALLED)
 		flags |= BSolver::B_FIND_INSTALLED_ONLY;
 
+	// A package that is not installed comes from its own source (S3): with
+	// the same name in R5's source and HaikuPorts, each is a package of its
+	// own.
+	const BString depotName = PackageUtils::DepotName(package);
+	bool fromOwnDepot = (state == NONE || state == UNINSTALLED) && !depotName.IsEmpty();
+
 	BObjectList<BSolverPackage> packages;
 	status_t result = Solver()->FindPackages(package->Name(), flags, packages);
 	if (result == B_OK) {
@@ -468,9 +493,11 @@ PackageManager::_GetSolverPackage(PackageInfoRef package)
 			BSolverPackage* solverPackage = packages.ItemAt(i);
 			if (solverPackage->Name() != package->Name())
 				continue;
-			else if (state == NONE
+			else if ((state == NONE || state == UNINSTALLED)
 				&& dynamic_cast<BPackageManager::RemoteRepository*>(solverPackage->Repository())
 					== NULL) {
+				continue;
+			} else if (fromOwnDepot && solverPackage->Repository()->Name() != depotName) {
 				continue;
 			}
 			return solverPackage;
@@ -479,3 +506,4 @@ PackageManager::_GetSolverPackage(PackageInfoRef package)
 
 	return NULL;
 }
+// SPDX-SnippetEnd

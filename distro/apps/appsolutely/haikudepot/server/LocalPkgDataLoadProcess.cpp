@@ -15,6 +15,11 @@
 
 #include <map>
 #include <set>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <stdint.h>
+// SPDX-SnippetEnd
 #include <vector>
 
 #include <AutoDeleter.h>
@@ -52,10 +57,28 @@ using namespace BPackageKit::BManager::BPrivate;
 class LocalPkgDataLoadProcessUtilsData {
 
 public:
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			int32				CountPackages() const;
-			void				AddPackage(PackageInfoRef packageInfo);
+			// A package of a remote repository: one per name and depot,
+			// so every source keeps its own version (S3).
+			void				AddRemotePackage(PackageInfoRef packageInfo);
 			const PackageInfoRef
-								PackageByName(const BString& name) const;
+								RemotePackage(const BString& depotName,
+									const BString& name) const;
+			// A package installed on this computer: one per name, with
+			// every installation location.
+			void				AddInstalledPackage(PackageInfoRef packageInfo);
+			const PackageInfoRef
+								InstalledPackageByName(const BString& name) const;
+			// The packages for the model, after the installed ones are
+			// merged into the remote ones.
+			void				AddPackage(PackageInfoRef packageInfo);
+
+	static	BString				RemoteKey(const BString& depotName,
+									const BString& name);
+// SPDX-SnippetEnd
 
 			int32				CountDepots() const;
 			void				AddDepot(DepotInfoRef depotInfo);
@@ -81,14 +104,22 @@ public:
 			std::vector<const BSolverPackage*>
 								fSolverPackages;
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			std::map<BString, PackageInfoRef>
+								fRemotePackages;
+		// keyed by RemoteKey(): one package per remote repository and name.
+			std::map<BString, PackageInfoRef>
+								fInstalledPackages;
+		// keyed by name: a package installed in several locations is one
+		// entry with every location.
+			std::vector<PackageInfoRef>
 								fFoundPackages;
-		// if a given package is installed locally, we will potentially
-		// get back multiple entries, one for each local installation
-		// location, and one for each remote repository the package
-		// is available in. The above map is used to ensure that in such
-		// cases we consolidate the information, rather than displaying
-		// duplicates.
+		// what goes into the model: every remote package, with the
+		// installation of its name merged in, and the installed packages
+		// that no remote repository has (under the "Local" depot).
+// SPDX-SnippetEnd
 
 			std::set<BString>	fRemotePackageNames;
 		// any package that we find in a remote repository goes in this map.
@@ -123,8 +154,14 @@ public:
 	static	status_t			_CollatePackageData(PackageManager& manager,
 									const BSolverPackage* solverPackage,
 									LocalPkgDataLoadProcessUtilsData& data);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	static	status_t			_CollateLocalDepotAndPackageData(
 									LocalPkgDataLoadProcessUtilsData& data);
+	static	PackageInfoRef		_MergeInstalled(const PackageInfoRef& remote,
+									const PackageInfoRef& installed);
+// SPDX-SnippetEnd
 	static	status_t			_EnhanceSystemPackages(
 									LocalPkgDataLoadProcessUtilsData& data);
 	static	status_t			_PopulateModel(LocalPkgDataLoadProcessUtilsData& data,
@@ -230,6 +267,21 @@ LocalPkgDataLoadProcess::RunInternal()
 			HDERROR("[%s] failed to collate packages", Name());
 	}
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The system packages are marked on the installed packages first, so the
+	// merge below carries the mark to every source of the name.
+
+	if (result == B_OK) {
+		result = LocalPkgDataLoadProcessUtils::_EnhanceSystemPackages(data);
+		if (result == B_OK)
+			HDINFO("[%s] did enhance system packages", Name());
+		else
+			HDERROR("[%s] failed to enhance system packages", Name());
+	}
+
+	// The installed packages are merged into the remote packages of their name.
 	// Some of the installed packages may not have come from a remote repository. In this case
 	// they will be collated under a fake Depot.
 
@@ -240,14 +292,7 @@ LocalPkgDataLoadProcess::RunInternal()
 		else
 			HDERROR("[%s] failed to collate local depot and package data", Name());
 	}
-
-	if (result == B_OK) {
-		result = LocalPkgDataLoadProcessUtils::_EnhanceSystemPackages(data);
-		if (result == B_OK)
-			HDINFO("[%s] did enhance system packages", Name());
-		else
-			HDERROR("[%s] failed to enhance system packages", Name());
-	}
+// SPDX-SnippetEnd
 
 	if (result == B_OK) {
 		result = LocalPkgDataLoadProcessUtils::_PopulateModel(data, fModel, fForce);
@@ -288,6 +333,11 @@ LocalPkgDataLoadProcessUtils::_CollateDepotInfos(LocalPkgDataLoadProcessUtilsDat
 
 		if (getRepositoryConfigStatus == B_OK) {
 			depotInfoBuilder.WithIdentifier(repoConfig.Identifier());
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			depotInfoBuilder.WithPriority(repoConfig.Priority());
+// SPDX-SnippetEnd
 			HDDEBUG("local repository [%s] identifier; [%s]", repositoryName.String(),
 				repoConfig.Identifier().String());
 		} else {
@@ -369,138 +419,140 @@ LocalPkgDataLoadProcessUtils::_CollatePackagesData(PackageManager& manager,
 	the supplied `data`.
 */
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 /*static*/ status_t
 LocalPkgDataLoadProcessUtils::_CollatePackageData(PackageManager& manager,
 	const BSolverPackage* solverPackage, LocalPkgDataLoadProcessUtilsData& data)
 {
-	status_t result = B_OK;
 	const BPackageInfo& solverPackageInfo = solverPackage->Info();
 	const BString repositoryName = solverPackage->Repository()->Name();
 	const BString packageName = solverPackageInfo.Name();
-
-	PackageCoreInfoBuilder coreInfoBuilder;
-	PackageLocalizedTextBuilder localizedTextBuilder;
-	PackageLocalInfoBuilder localInfoBuilder;
-	PackageClassificationInfoRef classificationInfo;
-	PackageUserRatingInfoRef userRatingInfo;
-	PackageScreenshotInfoBuilder screenshotInfoBuilder;
-
-	PackageInfoRef preexistingPackageInfo = data.PackageByName(packageName);
-
-	// If there is an existing package found then build off the data from that package and add to
-	// it; otherwise create new data off the package.
-
-	if (preexistingPackageInfo.IsSet()) {
-
-		coreInfoBuilder = PackageCoreInfoBuilder(preexistingPackageInfo->CoreInfo());
-		localizedTextBuilder = PackageLocalizedTextBuilder(preexistingPackageInfo->LocalizedText());
-		localInfoBuilder = PackageLocalInfoBuilder(preexistingPackageInfo->LocalInfo());
-		classificationInfo
-			= PackageClassificationInfoRef(preexistingPackageInfo->PackageClassificationInfo());
-		userRatingInfo = PackageUserRatingInfoRef(preexistingPackageInfo->UserRatingInfo());
-		screenshotInfoBuilder
-			= PackageScreenshotInfoBuilder(preexistingPackageInfo->ScreenshotInfo());
-
-		// The package list here considers those packages that are installed
-		// in the system as well as those that exist in remote repositories.
-		// It is better if the 'depot name' is from the remote repository
-		// because then it will be possible to perform a rating on it later.
-
-		BString preexistingPackageDepotName = PackageUtils::DepotName(preexistingPackageInfo);
-
-		if (preexistingPackageDepotName.IsEmpty()
-			|| preexistingPackageDepotName == REPOSITORY_NAME_SYSTEM
-			|| preexistingPackageDepotName == REPOSITORY_NAME_INSTALLED) {
-			coreInfoBuilder.WithDepotName(repositoryName);
-		}
-
-	} else {
-		coreInfoBuilder
-			= PackageCoreInfoBuilder()
-				  .WithDepotName(repositoryName)
-				  .WithArchitecture(solverPackageInfo.ArchitectureName())
-				  .WithVersion(new PackageVersion(solverPackageInfo.Version()))
-				  .WithPublisher(PackageKitUtils::CreatePublisherInfo(solverPackageInfo));
-
-		localizedTextBuilder = PackageLocalizedTextBuilder()
-								   .WithTitle(solverPackageInfo.Name())
-								   .WithSummary(solverPackageInfo.Summary())
-								   .WithDescription(solverPackageInfo.Description());
-
-		// TODO: Retrieve local file size
-		localInfoBuilder = PackageLocalInfoBuilder()
-							   .WithFlags(solverPackageInfo.Flags())
-							   .WithFileName(solverPackageInfo.FileName());
-	}
 
 	BSolverRepository* solverRepository = solverPackage->Repository();
 	BPackageManager::RemoteRepository* solverRemoteRepository
 		= dynamic_cast<BPackageManager::RemoteRepository*>(solverRepository);
 	uint32 solverPackageFlags = solverPackageInfo.Flags();
 
-	if (solverRemoteRepository != NULL) {
-		const BString solverRemoteRepositoryName = solverRemoteRepository->Config().Name();
-		DepotInfoRef depotInfoForSolverRemoteRepository
-			= data.DepotByName(solverRemoteRepositoryName);
-
-		if (depotInfoForSolverRemoteRepository.IsSet()) {
-			coreInfoBuilder.WithDepotName(solverRemoteRepositoryName);
-			HDTRACE("pkg [%s]; assigned to [%s]", packageName.String(), repositoryName.String());
-		} else {
-			HDDEBUG("pkg [%s]; repository [%s] not recognized --> ignored", packageName.String(),
-				repositoryName.String());
-		}
-
-		data.AddRemotePackageName(packageName);
-	} else {
-
-		if (LocalPkgDataLoadProcessUtils::_IsSystemRepository(manager, solverRepository)) {
-			localInfoBuilder.AddInstallationLocation(B_PACKAGE_INSTALLATION_LOCATION_SYSTEM);
-			if ((solverPackageFlags & BPackageKit::B_PACKAGE_FLAG_SYSTEM_PACKAGE) == 0)
-				data.AddSystemInstalledPackage(solverPackageInfo);
-		} else if (LocalPkgDataLoadProcessUtils::_IsHomeRepository(manager, solverRepository)) {
-			localInfoBuilder.AddInstallationLocation(B_PACKAGE_INSTALLATION_LOCATION_HOME);
-		}
-
-	}
-
 	if ((solverPackageFlags & BPackageKit::B_PACKAGE_FLAG_SYSTEM_PACKAGE) != 0) {
 		HDTRACE("am adding system flagged package [%s]", solverPackageInfo.FileName().String());
 		data.AddSystemFlaggedPackageFilename(solverPackageInfo.FileName());
 	}
 
-	PackageLocalInfoRef localInfo = localInfoBuilder.BuildRef();
-	PackageLocalizedTextRef localizedText = localizedTextBuilder.BuildRef();
-	PackageCoreInfoRef coreInfo = coreInfoBuilder.BuildRef();
-	PackageScreenshotInfoRef screenshotInfo = screenshotInfoBuilder.BuildRef();
+	if (solverRemoteRepository != NULL) {
+		// A package of a remote repository is that repository's own: a name
+		// in two sources gives two packages (S3). When a repository has
+		// more than one version of a name, the first one listed is kept.
 
-	PackageInfoRef package = PackageInfoBuilder(packageName)
-								 .WithLocalInfo(localInfo)
-								 .WithLocalizedText(localizedText)
-								 .WithCoreInfo(coreInfo)
-								 .WithPackageClassificationInfo(classificationInfo)
-								 .WithUserRatingInfo(userRatingInfo)
-								 .WithScreenshotInfo(screenshotInfo)
-								 .BuildRef();
+		const BString depotName = solverRemoteRepository->Config().Name();
 
-	data.AddPackage(package);
+		if (!data.DepotByName(depotName).IsSet()) {
+			HDDEBUG("pkg [%s]; repository [%s] not recognized", packageName.String(),
+				depotName.String());
+		}
 
-	return result;
+		data.AddRemotePackageName(packageName);
+
+		if (data.RemotePackage(depotName, packageName).IsSet())
+			return B_OK;
+
+		PackageCoreInfoRef coreInfo = PackageCoreInfoBuilder()
+			.WithDepotName(depotName)
+			.WithArchitecture(solverPackageInfo.ArchitectureName())
+			.WithVersion(new PackageVersion(solverPackageInfo.Version()))
+			.WithPublisher(PackageKitUtils::CreatePublisherInfo(solverPackageInfo))
+			.BuildRef();
+
+		PackageLocalizedTextRef localizedText = PackageLocalizedTextBuilder()
+			.WithTitle(solverPackageInfo.Name())
+			.WithSummary(solverPackageInfo.Summary())
+			.WithDescription(solverPackageInfo.Description())
+			.BuildRef();
+
+		// TODO: Retrieve local file size
+		PackageLocalInfoRef localInfo = PackageLocalInfoBuilder()
+			.WithFlags(solverPackageFlags)
+			.WithFileName(solverPackageInfo.FileName())
+			.BuildRef();
+
+		data.AddRemotePackage(PackageInfoBuilder(packageName)
+			.WithLocalInfo(localInfo)
+			.WithLocalizedText(localizedText)
+			.WithCoreInfo(coreInfo)
+			.BuildRef());
+
+		HDTRACE("pkg [%s]; assigned to [%s]", packageName.String(), depotName.String());
+		return B_OK;
+	}
+
+	// An installed package: one per name, with every location it is in.
+
+	PackageInfoRef installed = data.InstalledPackageByName(packageName);
+	PackageCoreInfoBuilder coreInfoBuilder;
+	PackageLocalizedTextBuilder localizedTextBuilder;
+	PackageLocalInfoBuilder localInfoBuilder;
+
+	if (installed.IsSet()) {
+		coreInfoBuilder = PackageCoreInfoBuilder(installed->CoreInfo());
+		localizedTextBuilder = PackageLocalizedTextBuilder(installed->LocalizedText());
+		localInfoBuilder = PackageLocalInfoBuilder(installed->LocalInfo());
+	} else {
+		coreInfoBuilder = PackageCoreInfoBuilder()
+			.WithDepotName(repositoryName)
+			.WithArchitecture(solverPackageInfo.ArchitectureName())
+			.WithVersion(new PackageVersion(solverPackageInfo.Version()))
+			.WithPublisher(PackageKitUtils::CreatePublisherInfo(solverPackageInfo));
+
+		localizedTextBuilder = PackageLocalizedTextBuilder()
+			.WithTitle(solverPackageInfo.Name())
+			.WithSummary(solverPackageInfo.Summary())
+			.WithDescription(solverPackageInfo.Description());
+
+		localInfoBuilder = PackageLocalInfoBuilder()
+			.WithFlags(solverPackageFlags)
+			.WithFileName(solverPackageInfo.FileName());
+	}
+
+	if (LocalPkgDataLoadProcessUtils::_IsSystemRepository(manager, solverRepository)) {
+		localInfoBuilder.AddInstallationLocation(B_PACKAGE_INSTALLATION_LOCATION_SYSTEM);
+		if ((solverPackageFlags & BPackageKit::B_PACKAGE_FLAG_SYSTEM_PACKAGE) == 0)
+			data.AddSystemInstalledPackage(solverPackageInfo);
+	} else if (LocalPkgDataLoadProcessUtils::_IsHomeRepository(manager, solverRepository)) {
+		localInfoBuilder.AddInstallationLocation(B_PACKAGE_INSTALLATION_LOCATION_HOME);
+	}
+
+	data.AddInstalledPackage(PackageInfoBuilder(packageName)
+		.WithLocalInfo(localInfoBuilder.BuildRef())
+		.WithLocalizedText(localizedTextBuilder.BuildRef())
+		.WithCoreInfo(coreInfoBuilder.BuildRef())
+		.BuildRef());
+
+	return B_OK;
 }
 
 
-/*!	This method will filter out any packages that are not from a repository. It will
-	then be able to identify those that are "local" only. A fake Depot is
-	created for these so that they can be seen.
+/*!	Every remote package goes to the model with the installation of its name
+	merged in: which source an installed package came from is not recorded
+	by the Package Kit, so each source of the name shows it as installed.
+	An installed package that no remote repository has is collated under a
+	fake "Local" depot so that it can be seen.
 */
 /*static*/ status_t
 LocalPkgDataLoadProcessUtils::_CollateLocalDepotAndPackageData(
 	LocalPkgDataLoadProcessUtilsData& data)
 {
-	uint32 count = 0;
 	std::map<BString, PackageInfoRef>::const_iterator it;
 
-	for (it = data.fFoundPackages.begin(); it != data.fFoundPackages.end(); it++) {
+	for (it = data.fRemotePackages.begin(); it != data.fRemotePackages.end(); it++) {
+		PackageInfoRef remote = it->second;
+		PackageInfoRef installed = data.InstalledPackageByName(remote->Name());
+		data.AddPackage(installed.IsSet() ? _MergeInstalled(remote, installed) : remote);
+	}
+
+	uint32 count = 0;
+
+	for (it = data.fInstalledPackages.begin(); it != data.fInstalledPackages.end(); it++) {
 		BString packageName = it->first;
 		PackageInfoRef packageInfo = it->second;
 
@@ -508,9 +560,11 @@ LocalPkgDataLoadProcessUtils::_CollateLocalDepotAndPackageData(
 			BString repoName = B_TRANSLATE("Local");
 
 			if (count == 0) {
+				// last among the sources of a name (Model::_RanksBefore)
 				data.AddDepot(DepotInfoBuilder()
 						.WithName(repoName)
 						.WithIdentifier(LOCAL_DEPOT_IDENTIFIER)
+						.WithPriority(UINT8_MAX)
 						.BuildRef());
 			}
 
@@ -520,10 +574,7 @@ LocalPkgDataLoadProcessUtils::_CollateLocalDepotAndPackageData(
 											  .WithDepotName(repoName)
 											  .BuildRef();
 
-			PackageInfoRef replacementPackageInfo
-				= PackageInfoBuilder(packageInfo).WithCoreInfo(coreInfo).BuildRef();
-
-			data.AddPackage(replacementPackageInfo);
+			data.AddPackage(PackageInfoBuilder(packageInfo).WithCoreInfo(coreInfo).BuildRef());
 
 			count++;
 		}
@@ -531,6 +582,35 @@ LocalPkgDataLoadProcessUtils::_CollateLocalDepotAndPackageData(
 
 	return B_OK;
 }
+
+
+/*!	The remote package with the installation locations, the system flags and
+	the system dependency of the installed package of the same name.
+*/
+/*static*/ PackageInfoRef
+LocalPkgDataLoadProcessUtils::_MergeInstalled(const PackageInfoRef& remote,
+	const PackageInfoRef& installed)
+{
+	PackageLocalInfoRef installedLocalInfo = installed->LocalInfo();
+
+	if (!installedLocalInfo.IsSet())
+		return remote;
+
+	PackageLocalInfoBuilder localInfoBuilder(remote->LocalInfo());
+	int32 remoteFlags = remote->LocalInfo().IsSet() ? remote->LocalInfo()->Flags() : 0;
+
+	localInfoBuilder.WithFlags(remoteFlags | installedLocalInfo->Flags());
+	localInfoBuilder.WithSystemDependency(installedLocalInfo->IsSystemDependency());
+
+	const PackageInstallationLocationSet& locations = installedLocalInfo->InstallationLocations();
+	PackageInstallationLocationSet::const_iterator it;
+
+	for (it = locations.begin(); it != locations.end(); it++)
+		localInfoBuilder.AddInstallationLocation(*it);
+
+	return PackageInfoBuilder(remote).WithLocalInfo(localInfoBuilder.BuildRef()).BuildRef();
+}
+// SPDX-SnippetEnd
 
 
 /*!	This method will identify those packages that are required for the system
@@ -633,8 +713,12 @@ LocalPkgDataLoadProcessUtils::_EnhanceSystemPackages(LocalPkgDataLoadProcessUtil
 
 				HDTRACE("will process package filename [%s]", packageFilename.String());
 
+				// SPDX-SnippetBegin
+				// SPDX-License-Identifier: MIT
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				PackageInfoRef systemInstalledPackage
 					= data.PackageBySystemInstalledFilename(packageFilename);
+				// SPDX-SnippetEnd
 
 				if (systemInstalledPackage.IsSet()) {
 					PackageLocalInfoRef localInfo
@@ -647,7 +731,11 @@ LocalPkgDataLoadProcessUtils::_EnhanceSystemPackages(LocalPkgDataLoadProcessUtil
 							  .WithLocalInfo(localInfo)
 							  .BuildRef();
 
-					data.AddPackage(systemInstalledPackageUpdated);
+					// SPDX-SnippetBegin
+					// SPDX-License-Identifier: MIT
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					data.AddInstalledPackage(systemInstalledPackageUpdated);
+					// SPDX-SnippetEnd
 				}
 			}
 		}
@@ -704,13 +792,11 @@ LocalPkgDataLoadProcessUtils::_PopulateModel(LocalPkgDataLoadProcessUtilsData& d
 
 	// Transfer the packages to a vector data structure to supply to the model.
 
-	std::vector<PackageInfoRef> packages;
-	std::map<BString, PackageInfoRef>::iterator packageIt;
-
-	for (packageIt = data.fFoundPackages.begin(); packageIt != data.fFoundPackages.end();
-		packageIt++) {
-		packages.push_back(packageIt->second);
-	}
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	std::vector<PackageInfoRef> packages = data.fFoundPackages;
+// SPDX-SnippetEnd
 
 	if (force)
 		model->Clear();
@@ -760,10 +846,69 @@ LocalPkgDataLoadProcessUtils::_IsSystemRepository(PackageManager& manager,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 int32
 LocalPkgDataLoadProcessUtilsData::CountPackages() const
 {
-	return static_cast<int32>(fFoundPackages.size());
+	return static_cast<int32>(fRemotePackages.size() + fInstalledPackages.size());
+}
+
+
+/*static*/ BString
+LocalPkgDataLoadProcessUtilsData::RemoteKey(const BString& depotName, const BString& name)
+{
+	BString key(depotName);
+	key << "\t" << name;
+	return key;
+}
+
+
+void
+LocalPkgDataLoadProcessUtilsData::AddRemotePackage(PackageInfoRef packageInfo)
+{
+	if (!packageInfo.IsSet())
+		HDFATAL("attempt to work with unset package info");
+	fRemotePackages[RemoteKey(PackageUtils::DepotName(packageInfo), packageInfo->Name())]
+		= packageInfo;
+}
+
+
+const PackageInfoRef
+LocalPkgDataLoadProcessUtilsData::RemotePackage(const BString& depotName,
+	const BString& name) const
+{
+	std::map<BString, PackageInfoRef>::const_iterator it
+		= fRemotePackages.find(RemoteKey(depotName, name));
+
+	if (it != fRemotePackages.end())
+		return it->second;
+
+	return PackageInfoRef();
+}
+
+
+void
+LocalPkgDataLoadProcessUtilsData::AddInstalledPackage(PackageInfoRef packageInfo)
+{
+	if (!packageInfo.IsSet())
+		HDFATAL("attempt to work with unset package info");
+	fInstalledPackages[packageInfo->Name()] = packageInfo;
+}
+
+
+const PackageInfoRef
+LocalPkgDataLoadProcessUtilsData::InstalledPackageByName(const BString& name) const
+{
+	if (!name.IsEmpty()) {
+		std::map<BString, PackageInfoRef>::const_iterator it = fInstalledPackages.find(name);
+
+		if (it != fInstalledPackages.end())
+			return it->second;
+	}
+
+	return PackageInfoRef();
 }
 
 
@@ -772,24 +917,10 @@ LocalPkgDataLoadProcessUtilsData::AddPackage(PackageInfoRef packageInfo)
 {
 	if (!packageInfo.IsSet())
 		HDFATAL("attempt to work with unset package info");
-	const BString packageName = packageInfo->Name();
-	HDTRACE("did add package [%s]", packageName.String());
-	fFoundPackages[packageName] = packageInfo;
+	HDTRACE("did add package [%s]", packageInfo->Name().String());
+	fFoundPackages.push_back(packageInfo);
 }
-
-
-const PackageInfoRef
-LocalPkgDataLoadProcessUtilsData::PackageByName(const BString& name) const
-{
-	if (!name.IsEmpty()) {
-		std::map<BString, PackageInfoRef>::const_iterator it = fFoundPackages.find(name);
-
-		if (it != fFoundPackages.end())
-			return it->second;
-	}
-
-	return PackageInfoRef();
-}
+// SPDX-SnippetEnd
 
 
 void
@@ -845,23 +976,28 @@ LocalPkgDataLoadProcessUtilsData::AddSystemInstalledPackage(const BPackageInfo& 
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	The installed package of a file in the system packages folder. (Haiku's
+	version looked up an empty file name and shadowed the result, so system
+	dependencies were never marked.)
+*/
 const PackageInfoRef
 LocalPkgDataLoadProcessUtilsData::PackageBySystemInstalledFilename(const BString& packageFilename)
 {
-	BString packageName;
+	if (packageFilename.IsEmpty())
+		return PackageInfoRef();
 
-	if (packageFilename.IsEmpty()) {
-		std::map<BString, BString>::const_iterator it;
+	std::map<BString, BString>::const_iterator it
+		= fSystemInstalledFilenamesToPackageNames.find(packageFilename);
 
-		BString packageName;
-		it = fSystemInstalledFilenamesToPackageNames.find(packageFilename);
+	if (it == fSystemInstalledFilenamesToPackageNames.end())
+		return PackageInfoRef();
 
-		if (it != fSystemInstalledFilenamesToPackageNames.end())
-			packageName = it->second;
-	}
-
-	return PackageByName(packageName);
+	return InstalledPackageByName(it->second);
 }
+// SPDX-SnippetEnd
 
 
 const DepotInfoRef

@@ -12,6 +12,11 @@
 static const char* const kKeyCode = "code";
 static const char* const kKeyWidth = "width";
 static const char* const kKeyHeight = "height";
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+static const char* const kKeyDataServer = "dataServer";
+// SPDX-SnippetEnd
 
 
 ScreenshotCoordinate::ScreenshotCoordinate()
@@ -29,6 +34,11 @@ ScreenshotCoordinate::ScreenshotCoordinate(const ScreenshotCoordinate& other)
 	fWidth(other.fWidth),
 	fHeight(other.fHeight)
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fDataServer = other.fDataServer;
+// SPDX-SnippetEnd
 }
 
 
@@ -40,6 +50,13 @@ ScreenshotCoordinate::ScreenshotCoordinate(const BMessage* from)
 		HDERROR("expected key [%s] in the message data", kKeyWidth);
 	if (from->FindUInt32(kKeyHeight, &fHeight) != B_OK)
 		HDERROR("expected key [%s] in the message data", kKeyHeight);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Optional: a coordinate without it is on Haiku's server.
+	if (from->FindString(kKeyDataServer, &fDataServer) != B_OK)
+		fDataServer.Truncate(0);
+// SPDX-SnippetEnd
 }
 
 
@@ -78,6 +95,24 @@ ScreenshotCoordinate::Height() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+const BString
+ScreenshotCoordinate::DataServer() const
+{
+	return fDataServer;
+}
+
+
+void
+ScreenshotCoordinate::SetDataServer(const BString& value)
+{
+	fDataServer = value;
+}
+// SPDX-SnippetEnd
+
+
 bool
 ScreenshotCoordinate::IsValid() const
 {
@@ -91,6 +126,11 @@ ScreenshotCoordinate::operator=(const ScreenshotCoordinate& other)
 	fCode = other.fCode;
 	fHeight = other.fHeight;
 	fWidth = other.fWidth;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fDataServer = other.fDataServer;
+// SPDX-SnippetEnd
 	return *this;
 }
 
@@ -98,7 +138,12 @@ ScreenshotCoordinate::operator=(const ScreenshotCoordinate& other)
 bool
 ScreenshotCoordinate::operator==(const ScreenshotCoordinate& other) const
 {
-	return fCode == other.fCode && fHeight == other.fHeight && fWidth == other.fWidth;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	return fCode == other.fCode && fHeight == other.fHeight && fWidth == other.fWidth
+		&& fDataServer == other.fDataServer;
+// SPDX-SnippetEnd
 }
 
 
@@ -121,6 +166,12 @@ ScreenshotCoordinate::Key() const
 const BString
 ScreenshotCoordinate::CacheFilename() const
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (!fDataServer.IsEmpty())
+		return BString() << fDataServer << "_" << Key() << ".png";
+// SPDX-SnippetEnd
 	return BString() << Key() << ".png";
 }
 
@@ -135,5 +186,11 @@ ScreenshotCoordinate::Archive(BMessage* into, bool deep) const
 		result = into->AddUInt32(kKeyWidth, fWidth);
 	if (result == B_OK)
 		result = into->AddUInt32(kKeyHeight, fHeight);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (result == B_OK && !fDataServer.IsEmpty())
+		result = into->AddString(kKeyDataServer, fDataServer);
+// SPDX-SnippetEnd
 	return result;
 }

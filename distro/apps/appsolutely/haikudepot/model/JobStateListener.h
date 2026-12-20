@@ -18,6 +18,17 @@ public:
 	virtual	void				JobSucceeded(BSupportKit::BJob* job);
 	virtual	void				JobFailed(BSupportKit::BJob* job);
 	virtual	void				JobAborted(BSupportKit::BJob* job);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+
+			// What failed last: the job's title and its error, for the
+			// message to the person. Empty when nothing failed.
+	const	BString&			FailureText() const;
+
+private:
+			BString				fFailureText;
+// SPDX-SnippetEnd
 };
 
 

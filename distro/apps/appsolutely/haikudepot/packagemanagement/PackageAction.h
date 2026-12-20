@@ -56,10 +56,27 @@ class InstallPackageAction : public PackageAction
 public:
 								InstallPackageAction(const BString& packageName,
                                 	const BString& packageTitle);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+								InstallPackageAction(const BString& packageName,
+									const BString& packageTitle,
+									const BString& depotName);
+// SPDX-SnippetEnd
 								InstallPackageAction(const BMessage* from);
 	virtual						~InstallPackageAction();
 
 	virtual	const uint32		MessageWhat() const;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The source to install from; empty is the store's pick.
+	const	BString&			DepotName() const;
+	virtual	status_t			Archive(BMessage* into, bool deep = true) const;
+
+private:
+			BString				fDepotName;
+// SPDX-SnippetEnd
 };
 
 

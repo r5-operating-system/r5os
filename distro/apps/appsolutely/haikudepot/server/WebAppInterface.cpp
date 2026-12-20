@@ -679,6 +679,23 @@ WebAppInterface::RetrieveScreenshot(const BString& code, int32 width, int32 heig
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	A screenshot from the given data server. A server of plain files
+	(GitHub Pages) ignores the size and sends the picture as it is.
+*/
+status_t
+WebAppInterface::RetrieveScreenshot(const BString& dataServer, const BString& code, int32 width,
+	int32 height, BDataIO* stream)
+{
+	return _SendRawGetRequest(dataServer, BString("/__pkgscreenshot/")
+			<< code << ".png" << "?tw=" << width << "&th=" << height,
+		stream);
+}
+// SPDX-SnippetEnd
+
+
 status_t
 WebAppInterface::RequestCaptcha(BMessage& message)
 {
@@ -1086,10 +1103,21 @@ WebAppInterface::_SendJsonRequest(const char* urlPathComponents, const BString& 
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 status_t
 WebAppInterface::_SendRawGetRequest(const BString urlPathComponents, BDataIO* stream)
 {
-	BUrl url = ServerSettings::CreateFullUrl(urlPathComponents);
+	return _SendRawGetRequest(BString(), urlPathComponents, stream);
+}
+
+
+status_t
+WebAppInterface::_SendRawGetRequest(const BString& dataServer, const BString urlPathComponents,
+	BDataIO* stream)
+{
+	BUrl url = ServerSettings::CreateFullUrl(dataServer, urlPathComponents);
 
 	HDDEBUG("http-get; will make request to [%s]", url.UrlString().String());
 
@@ -1121,6 +1149,7 @@ WebAppInterface::_SendRawGetRequest(const BString urlPathComponents, BDataIO* st
 	HDERROR("failed to get data from '%s': %" B_PRIi32 "", url.UrlString().String(), statusCode);
 	return B_ERROR;
 }
+// SPDX-SnippetEnd
 
 
 void

@@ -56,6 +56,16 @@ PopulatePkgUserRatingsFromServerProcess::RunInternal()
 		HDINFO("no network so will not populate user ratings");
 		return B_OK;
 	}
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+
+	// Only a data server with an API knows ratings (S6).
+	if (!fModel->CanPopulatePackage(fModel->PackageForName(fPackageName))) {
+		HDINFO("the source of [%s] has no server to ask for ratings", fPackageName.String());
+		return B_OK;
+	}
+// SPDX-SnippetEnd
 
 	// TODO; use API spec to code generation techniques instead of this manually written client.
 

@@ -26,6 +26,14 @@ public:
 	const	BString				Code() const;
 			uint32				Width() const;
 			uint32				Height() const;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The data server (ServerSettings) to fetch the picture from;
+			// empty is Haiku's.
+	const	BString				DataServer() const;
+			void				SetDataServer(const BString& value);
+// SPDX-SnippetEnd
 
 			ScreenshotCoordinate&
 								operator=(const ScreenshotCoordinate& other);
@@ -42,6 +50,11 @@ private:
 			BString				fCode;
 			uint32				fWidth;
 			uint32				fHeight;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			BString				fDataServer;
+// SPDX-SnippetEnd
 };
 
 

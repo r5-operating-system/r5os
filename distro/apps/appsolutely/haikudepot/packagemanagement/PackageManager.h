@@ -56,6 +56,14 @@ public:
 			void				SetCurrentActionPackage(
 									PackageInfoRef package,
 									bool install);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The solver's package for the package of the model: for a
+			// package that is not installed, the one of its own source.
+			BPackageKit::BSolverPackage*
+								SolverPackage(PackageInfoRef package);
+// SPDX-SnippetEnd
 
 	virtual	status_t			RefreshRepository(
 									const BRepositoryConfig& repoConfig);

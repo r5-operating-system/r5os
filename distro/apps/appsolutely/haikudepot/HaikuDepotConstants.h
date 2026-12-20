@@ -34,6 +34,17 @@ enum {
 	MSG_SHOW_ALL_PACKAGES_TAB				= 'sapt'
 };
 
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// Reports from the engine to the face (AppUtils::PostReport()).
+enum {
+	MSG_ALERT_SIMPLE_INFO					= 'nsin',
+	MSG_DECISION_REQUEST					= 'dcrq'
+};
+// SPDX-SnippetEnd
+
 enum BitmapSize {
 	BITMAP_SIZE_16							= 0,
 	BITMAP_SIZE_22							= 1,
@@ -118,7 +129,13 @@ enum UserUsageConditionsSelectionMode {
 #define ALERT_MSG_LOGS_USER_GUIDE "\nInformation about how to view the logs " \
 	"is available in the HaikuDepot section of the Haiku User Guide."
 
-#define CACHE_DIRECTORY_APP "HaikuDepot"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// Appsolutely keeps its own cache: HaikuDepot stays installed next to it
+// and must not read the data of R5's sources.
+#define CACHE_DIRECTORY_APP "Appsolutely"
+// SPDX-SnippetEnd
 
 #define PROMINANCE_ORDERING_PROMINENT_MAX	200
 	// any prominence ordering value greater than this is not prominent.

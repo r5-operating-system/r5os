@@ -36,17 +36,44 @@ public:
 			const BString&		Identifier() const;
 			const BString&		WebAppRepositoryCode() const;
 			const BString&		WebAppRepositorySourceCode() const;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The repository's priority as the solver uses it: a lower number
+			// comes first (docs/design/APPSOLUTELY.md, P1 and S3).
+			uint8				Priority() const;
+			// The key of the data server (ServerSettings) that knows this
+			// depot; empty when no server knows it.
+			const BString&		DataServer() const;
+			// The depot is only on a data server: no package repository of
+			// the Package Kit carries it, so its apps cannot be installed.
+			bool				IsListedWithoutRepository() const;
+// SPDX-SnippetEnd
 
 private:
 			void				SetIdentifier(const BString& value);
 			void				SetWebAppRepositoryCode(const BString& code);
 			void				SetWebAppRepositorySourceCode(const BString& code);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			void				SetPriority(uint8 value);
+			void				SetDataServer(const BString& value);
+			void				SetListedWithoutRepository(bool value);
+// SPDX-SnippetEnd
 
 private:
 			BString				fName;
 			BString				fIdentifier;
 			BString				fWebAppRepositoryCode;
 			BString				fWebAppRepositorySourceCode;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			uint8				fPriority = 0;
+			BString				fDataServer;
+			bool				fListedWithoutRepository = false;
+// SPDX-SnippetEnd
 };
 
 
@@ -66,6 +93,13 @@ public:
 			DepotInfoBuilder&	WithIdentifier(const BString& value);
 			DepotInfoBuilder&	WithWebAppRepositoryCode(const BString& value);
 			DepotInfoBuilder&	WithWebAppRepositorySourceCode(const BString& value);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			DepotInfoBuilder&	WithPriority(uint8 value);
+			DepotInfoBuilder&	WithDataServer(const BString& value);
+			DepotInfoBuilder&	WithListedWithoutRepository(bool value);
+// SPDX-SnippetEnd
 
 private:
 			void				_InitFromSource();
@@ -77,6 +111,13 @@ private:
 			BString				fIdentifier;
 			BString				fWebAppRepositoryCode;
 			BString				fWebAppRepositorySourceCode;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			uint8				fPriority = 0;
+			BString				fDataServer;
+			bool				fListedWithoutRepository = false;
+// SPDX-SnippetEnd
 };
 
 

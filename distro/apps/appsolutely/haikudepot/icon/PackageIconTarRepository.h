@@ -31,6 +31,13 @@ public:
 									BitmapSize size, off_t offset);
 	virtual	status_t			GetIcon(const BString& pkgName, uint32 size,
 									BitmapHolderRef& bitmapHolderRef);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The tar has an icon of its own for the package (not the
+			// default icon that GetIcon() falls back to).
+			bool				HasIcon(const BString& pkgName) const;
+// SPDX-SnippetEnd
 
 private:
 			void				_Close();

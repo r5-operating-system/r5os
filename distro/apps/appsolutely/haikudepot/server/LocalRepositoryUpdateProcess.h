@@ -50,6 +50,12 @@ private:
 									BPackageKit::BPackageRoster& roster,
 									BPackageKit::BRepositoryCache* cache);
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	static	void				_AppendJobFailure(BPackageKit::BContext& context,
+									BString& details);
+// SPDX-SnippetEnd
 			void				_NotifyError(const BString& error) const;
 			void				_NotifyError(const BString& error,
 									const BString& details) const;

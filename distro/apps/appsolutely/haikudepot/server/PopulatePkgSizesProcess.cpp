@@ -117,11 +117,17 @@ PopulatePkgSizesProcess::RunInternal()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Every source's package: each has its own size (S3).
+*/
 const std::vector<PackageInfoRef>
 PopulatePkgSizesProcess::_SnapshotOfPackages() const
 {
-	return fModel->Packages();
+	return fModel->AllPackages();
 }
+// SPDX-SnippetEnd
 
 
 bool

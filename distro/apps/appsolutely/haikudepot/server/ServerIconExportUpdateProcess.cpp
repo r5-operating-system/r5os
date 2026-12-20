@@ -9,11 +9,25 @@
 #include <AutoDeleter.h>
 #include <BufferIO.h>
 #include <Catalog.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <Entry.h>
+#include <File.h>
+#include <FileIO.h>
+#include <support/ZlibCompressionAlgorithm.h>
+// SPDX-SnippetEnd
 
 #include "DataIOUtils.h"
 #include "HaikuDepotConstants.h"
 #include "Logger.h"
 #include "PackageIconTarRepository.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "PackageIconServerRepositories.h"
+#include "ServerSettings.h"
+// SPDX-SnippetEnd
 #include "StandardMetaDataJsonEventListener.h"
 #include "StorageUtils.h"
 #include "TarArchiveService.h"
@@ -86,13 +100,19 @@ InfoJsonExtractEntryListener::Handle(const TarArchiveHeader& header, size_t offs
 
 /*!	This constructor will locate the cached data in a standardized location
  */
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 ServerIconExportUpdateProcess::ServerIconExportUpdateProcess(Model* model,
-	uint32 serverProcessOptions)
+	const BString& dataServer, uint32 serverProcessOptions)
 	:
 	AbstractSingleFileServerProcess(serverProcessOptions),
-	fModel(model)
+	fModel(model),
+	fDataServer(dataServer)
 {
+	fName.SetToFormat("ServerIconExportUpdateProcess<%s>", dataServer.String());
 }
+// SPDX-SnippetEnd
 
 
 ServerIconExportUpdateProcess::~ServerIconExportUpdateProcess()
@@ -100,11 +120,15 @@ ServerIconExportUpdateProcess::~ServerIconExportUpdateProcess()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 const char*
 ServerIconExportUpdateProcess::Name() const
 {
-	return "ServerIconExportUpdateProcess";
+	return fName.String();
 }
+// SPDX-SnippetEnd
 
 
 const BString
@@ -117,29 +141,107 @@ ServerIconExportUpdateProcess::Description()
 status_t
 ServerIconExportUpdateProcess::ProcessLocalData()
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	BPath tarPath;
 	status_t result = GetLocalPath(tarPath);
+
+	if (result == B_OK)
+		result = _GunzipIfNeeded(tarPath);
 
 	if (result == B_OK) {
 		PackageIconTarRepository* tarRepository = new PackageIconTarRepository(tarPath);
 
 		result = tarRepository->Init();
 
-		if (result == B_OK)
-			fModel->SetIconRepository(PackageIconRepositoryRef(tarRepository, true));
-		else
+		if (result == B_OK) {
+			fModel->SetIconRepository(fDataServer,
+				PackageIconTarRepositoryRef(tarRepository, true));
+		} else {
 			delete tarRepository;
+		}
+	}
+
+	return result;
+// SPDX-SnippetEnd
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+status_t
+ServerIconExportUpdateProcess::GetLocalPath(BPath& path) const
+{
+	return StorageUtils::IconTarPath(path, fDataServer);
+}
+
+
+BString
+ServerIconExportUpdateProcess::DataServer() const
+{
+	return fDataServer;
+}
+
+
+/*!	A server of plain files (GitHub Pages) sends all.tar.gz as it is stored,
+	compressed, where Haiku's server sends the tar. The icons are read from
+	the tar, so a compressed file is unpacked in place first.
+*/
+/*static*/ status_t
+ServerIconExportUpdateProcess::_GunzipIfNeeded(const BPath& path)
+{
+	uint8 magic[2] = { 0, 0 };
+	{
+		BFile file(path.Path(), B_READ_ONLY);
+		status_t result = file.InitCheck();
+		if (result != B_OK)
+			return result;
+		if (file.Read(magic, sizeof(magic)) != static_cast<ssize_t>(sizeof(magic)))
+			return B_OK;
+	}
+
+	if (magic[0] != 0x1f || magic[1] != 0x8b)
+		return B_OK;
+
+	BString unpackedPathString(path.Path());
+	unpackedPathString.Append(".unpacked");
+	BPath unpackedPath(unpackedPathString.String());
+
+	FILE* inputFile = fopen(path.Path(), "rb");
+	if (inputFile == NULL)
+		return B_IO_ERROR;
+	BFileIO rawInput(inputFile, true);
+
+	FILE* outputFile = fopen(unpackedPath.Path(), "wb");
+	if (outputFile == NULL)
+		return B_IO_ERROR;
+
+	status_t result;
+	{
+		BFileIO output(outputFile, true);
+		BDataIO* decompressedInput = NULL;
+		result = BZlibCompressionAlgorithm().CreateDecompressingInputStream(&rawInput,
+			new BZlibDecompressionParameters(), decompressedInput);
+
+		if (result == B_OK) {
+			ObjectDeleter<BDataIO> decompressedInputDeleter(decompressedInput);
+			result = DataIOUtils::CopyAll(&output, decompressedInput);
+		}
+	}
+
+	if (result == B_OK)
+		result = BEntry(unpackedPath.Path()).Rename(path.Path(), true);
+
+	if (result != B_OK) {
+		HDERROR("unable to unpack the icons at [%s]", path.Path());
+		BEntry(unpackedPath.Path()).Remove();
 	}
 
 	return result;
 }
-
-
-status_t
-ServerIconExportUpdateProcess::GetLocalPath(BPath& path) const
-{
-	return StorageUtils::IconTarPath(path);
-}
+// SPDX-SnippetEnd
 
 
 /*!	This overridden method implementation seems inefficient because it will

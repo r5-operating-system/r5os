@@ -9,6 +9,11 @@
 #include <HttpHeaders.h>
 
 #include "ValidationFailure.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "SimpleAlert.h"
+// SPDX-SnippetEnd
 
 
 using BPrivate::Network::BHttpHeaders;
@@ -24,15 +29,27 @@ public:
 	static	void						NotifyClientTooOld(
 											const BHttpHeaders& responseHeaders
 											);
-	static	void						AlertClientTooOld(BMessage* message);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	static	SimpleAlert					ClientTooOldAlert(BMessage* message);
+// SPDX-SnippetEnd
 
 	static	void						NotifyTransportError(status_t error);
-	static	void						AlertTransportError(BMessage* message);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	static	SimpleAlert					TransportErrorAlert(BMessage* message);
+// SPDX-SnippetEnd
 
 	static	void						NotifyServerJsonRpcError(
 											BMessage& error);
-	static	void						AlertServerJsonRpcError(
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	static	SimpleAlert					ServerJsonRpcErrorAlert(
 											BMessage* responseEnvelopeMessage);
+// SPDX-SnippetEnd
 	static	void						GetFailuresFromJsonRpcError(
 											ValidationFailures& failures,
 											BMessage& responseEnvelopeMessage);

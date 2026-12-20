@@ -6,6 +6,14 @@
 
 
 #include "JobStateListener.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+
+#include <string.h>
+
+#include "Logger.h"
+// SPDX-SnippetEnd
 
 
 using BSupportKit::BJob;
@@ -29,11 +37,31 @@ JobStateListener::JobSucceeded(BJob* job)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 void
 JobStateListener::JobFailed(BJob* job)
 {
-	// TODO: notify user
+	fFailureText = job->Title();
+	BString error = job->ErrorString();
+	if (error.IsEmpty())
+		error = strerror(job->Result());
+	if (!error.IsEmpty()) {
+		if (!fFailureText.IsEmpty())
+			fFailureText << ": ";
+		fFailureText << error;
+	}
+	HDERROR("job failed: %s", fFailureText.String());
 }
+
+
+const BString&
+JobStateListener::FailureText() const
+{
+	return fFailureText;
+}
+// SPDX-SnippetEnd
 
 
 void

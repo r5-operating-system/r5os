@@ -6,13 +6,16 @@
 
 #include "ServerHelper.h"
 
-#include <Alert.h>
-#include <Application.h>
 #include <Catalog.h>
 #include <NetworkInterface.h>
 #include <NetworkRoster.h>
 
 #include "Logger.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "AppUtils.h"
+// SPDX-SnippetEnd
 #include "HaikuDepotConstants.h"
 #include "ServerSettings.h"
 #include "WebAppInterface.h"
@@ -29,11 +32,12 @@ static const char* const kKeyMinimumVersion = "minimum_version";
 static const char* const kKeyHeaderMinimumVersion = "X-Desktop-Application-Minimum-Version";
 
 
-/*! \brief This method will cause an alert to be shown to the user regarding a
-    JSON-RPC error that has been sent from the application server.  It will
-    send a message to the application looper which will then relay the message
-    to the looper and then onto the user to see.
-    \param responsePayload The top level payload returned from the server.
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	\brief Reports a JSON-RPC error that the application server sent to the
+	face, which shows it to the person (ServerJsonRpcErrorAlert()).
+	\param responsePayload The top level payload returned from the server.
 */
 
 /*static*/ void
@@ -41,12 +45,12 @@ ServerHelper::NotifyServerJsonRpcError(BMessage& responsePayload)
 {
 	BMessage message(MSG_SERVER_ERROR);
 	message.AddMessage("error", &responsePayload);
-	be_app->PostMessage(&message);
+	AppUtils::PostReport(&message);
 }
 
 
-/*static*/ void
-ServerHelper::AlertServerJsonRpcError(BMessage* responseEnvelopeMessage)
+/*static*/ SimpleAlert
+ServerHelper::ServerJsonRpcErrorAlert(BMessage* responseEnvelopeMessage)
 {
 	BMessage errorMessage;
 	int32 errorCode = 0;
@@ -58,7 +62,6 @@ ServerHelper::AlertServerJsonRpcError(BMessage* responseEnvelopeMessage)
 
 	switch (errorCode) {
 		case ERROR_CODE_VALIDATION:
-				// TODO; expand on that message.
 			alertText = B_TRANSLATE("A validation error has occurred");
 			break;
 		case ERROR_CODE_OBJECTNOTFOUND:
@@ -83,13 +86,7 @@ ServerHelper::AlertServerJsonRpcError(BMessage* responseEnvelopeMessage)
 			break;
 	}
 
-	BAlert* alert = new BAlert(
-		B_TRANSLATE("Server error"),
-		alertText,
-		B_TRANSLATE("OK"));
-
-	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-	alert->Go();
+	return SimpleAlert(B_TRANSLATE("Server error"), alertText, B_STOP_ALERT);
 }
 
 
@@ -105,28 +102,31 @@ ServerHelper::NotifyTransportError(status_t error)
 
 		default:
 		{
+			if (ServerSettings::ForceNoNetwork()) {
+				HDERROR("Even though the user has opted to force no networking, a"
+					" network transport error has arisen.");
+				break;
+			}
 			BMessage message(MSG_NETWORK_TRANSPORT_ERROR);
 			message.AddInt64("errno", (int64) error);
-			be_app->PostMessage(&message);
+			AppUtils::PostReport(&message);
 			break;
 		}
 	}
 }
 
 
-/*static*/ void
-ServerHelper::AlertTransportError(BMessage* message)
-{
-	if (ServerSettings::ForceNoNetwork()) {
-		HDERROR("Even though the user has opted to force no networking, a network transport error"
-				" is being alerted.");
-		return;
-	}
+/*! The text for a transport error. The face shows it with two buttons,
+	"Stop network use" and "OK"; the first calls
+	ServerSettings::SetForceNoNetwork(true).
+*/
 
-	status_t error = B_OK;
-	int64 errnoInt64;
+/*static*/ SimpleAlert
+ServerHelper::TransportErrorAlert(BMessage* message)
+{
+	int64 errnoInt64 = B_ERROR;
 	message->FindInt64("errno", &errnoInt64);
-	error = (status_t) errnoInt64;
+	status_t error = (status_t) errnoInt64;
 
 	BString errorDescription("?");
 	BString alertText;
@@ -144,19 +144,7 @@ ServerHelper::AlertTransportError(BMessage* message)
 									  " server system: %s"),
 		errorDescription.String());
 
-	BAlert* alert = new BAlert(B_TRANSLATE("Network transport error"), alertText,
-		B_TRANSLATE("Stop network use"), B_TRANSLATE("OK"));
-
-	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-
-	switch (alert->Go()) {
-		case 0:
-			HDINFO("user has opted to disable use of networking");
-			ServerSettings::SetForceNoNetwork(true);
-			break;
-		default:
-			break;
-	}
+	return SimpleAlert(B_TRANSLATE("Network transport error"), alertText, B_WARNING_ALERT);
 }
 
 
@@ -173,13 +161,13 @@ ServerHelper::NotifyClientTooOld(const BHttpHeaders& responseHeaders)
 			message.AddString(kKeyMinimumVersion, minimumVersionC);
 		}
 
-		be_app->PostMessage(&message);
+		AppUtils::PostReport(&message);
 	}
 }
 
 
-/*static*/ void
-ServerHelper::AlertClientTooOld(BMessage* message)
+/*static*/ SimpleAlert
+ServerHelper::ClientTooOldAlert(BMessage* message)
 {
 	BString minimumVersion;
 	BString alertText;
@@ -193,14 +181,9 @@ ServerHelper::AlertClientTooOld(BMessage* message)
 			" by updating your system. The minimum required version of this"
 			" application is \"%s\"."), minimumVersion.String());
 
-	BAlert* alert = new BAlert(
-		B_TRANSLATE("Client version too old"),
-		alertText,
-		B_TRANSLATE("OK"));
-
-	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-	alert->Go();
+	return SimpleAlert(B_TRANSLATE("Client version too old"), alertText, B_WARNING_ALERT);
 }
+// SPDX-SnippetEnd
 
 
 /*static*/ bool

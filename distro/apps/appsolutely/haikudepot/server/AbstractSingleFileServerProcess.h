@@ -28,6 +28,12 @@ protected:
 	virtual	status_t			GetLocalPath(BPath& path) const = 0;
 
 	virtual	status_t			GetStandardMetaDataPath(BPath& path) const;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The data server (ServerSettings) to fetch from; empty is Haiku's.
+	virtual	BString				DataServer() const;
+// SPDX-SnippetEnd
 
 protected:
 			double				fDownloadDurationSeconds;

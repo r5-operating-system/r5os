@@ -30,6 +30,11 @@
 #include <package/hpkg/PackageReader.h>
 #include <package/manager/Exceptions.h>
 #include <package/solver/SolverPackage.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <package/solver/SolverPackageSpecifierList.h>
+// SPDX-SnippetEnd
 
 #include "AppUtils.h"
 #include "HaikuDepotConstants.h"
@@ -65,6 +70,21 @@ InstallPackageProcess::InstallPackageProcess(const BString& packageName, Model* 
 	fInstallingPackageBytes()
 {
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+InstallPackageProcess::InstallPackageProcess(const BString& packageName,
+	const BString& depotName, Model* model)
+	:
+	AbstractPackageProcess(packageName, model),
+	fDepotName(depotName),
+	fInstallingPackageNames(),
+	fInstallingPackageBytes()
+{
+}
+// SPDX-SnippetEnd
 
 
 InstallPackageProcess::~InstallPackageProcess()
@@ -114,8 +134,35 @@ InstallPackageProcess::RunInternal()
 		PackageManager(static_cast<BPackageInstallationLocation>(InstallLocation()));
 	ObjectDeleter<PackageManager> packageManagerDeleter(packageManager);
 
-	PackageInfoRef package = FindPackageByName(fPackageName);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	PackageInfoRef package;
+	if (fDepotName.IsEmpty())
+		package = FindPackageByName(fPackageName);
+	else
+		package = fModel->PackageForNameAndDepot(fPackageName, fDepotName);
+
+	if (!package.IsSet()) {
+		HDERROR("the package [%s] from [%s] is not known", fPackageName.String(),
+			fDepotName.String());
+		return B_BAD_VALUE;
+	}
+
+	DepotInfoRef depot = fModel->DepotForName(PackageUtils::DepotName(package));
+	if (depot.IsSet() && depot->IsListedWithoutRepository()) {
+		// Listed by a store server, but no repository serves it yet.
+		BString message(B_TRANSLATE("%PackageName% is listed in %Source%, but that "
+			"source cannot install apps yet."));
+		message.ReplaceAll("%PackageName%", fPackageName);
+		message.ReplaceAll("%Source%", depot->Name());
+		AppUtils::NotifySimpleError(SimpleAlert(B_TRANSLATE("Install failure"), message,
+			B_STOP_ALERT));
+		return B_NOT_SUPPORTED;
+	}
+
 	PackageState state = PackageUtils::State(package);
+// SPDX-SnippetEnd
 
 	if (state != NONE && state != UNINSTALLED) {
 		HDERROR("the package [%s] cannot be installed because it currently has state [%s]",
@@ -139,8 +186,32 @@ InstallPackageProcess::RunInternal()
 
 	const char* packageNameString = packageName.String();
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// A package from a source installs that source's package (S3), not
+	// whichever the solver would rank first.
+	BSolverPackageSpecifierList specifiers;
+	bool fromOwnSource = false;
+	if (!fDepotName.IsEmpty() && !(localInfo.IsSet() && localInfo->IsLocalFile())) {
+		BSolverPackage* solverPackage = packageManager->SolverPackage(package);
+		if (solverPackage != NULL && specifiers.AppendSpecifier(solverPackage))
+			fromOwnSource = true;
+		else {
+			HDERROR("the package [%s] from [%s] was not found by the solver; installing "
+				"by name", fPackageName.String(), fDepotName.String());
+		}
+	}
+// SPDX-SnippetEnd
 	try {
-		packageManager->Install(&packageNameString, 1);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		if (fromOwnSource)
+			packageManager->Install(specifiers);
+		else
+			packageManager->Install(&packageNameString, 1);
+// SPDX-SnippetEnd
 	} catch (BFatalErrorException& ex) {
 		BString logExStr = PackageKitUtils::ExceptionToLogString(&ex);
 		HDERROR(logExStr.String());

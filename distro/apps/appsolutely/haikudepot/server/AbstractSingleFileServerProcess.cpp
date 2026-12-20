@@ -54,8 +54,12 @@ AbstractSingleFileServerProcess::RunInternal()
 
 	if (IsSuccess(result) && ShouldAttemptNetworkDownload(hasData)) {
 		BStopWatch stopWatch("download", true);
+		// SPDX-SnippetBegin
+		// SPDX-License-Identifier: MIT
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		result = DownloadToLocalFileAtomically(localPath,
-			ServerSettings::CreateFullUrl(urlPathComponent));
+			ServerSettings::CreateFullUrl(DataServer(), urlPathComponent));
+		// SPDX-SnippetEnd
 		fDownloadDurationSeconds = ((double)stopWatch.ElapsedTime() / 1000000.0);
 
 		if (!IsSuccess(result)) {
@@ -109,6 +113,17 @@ AbstractSingleFileServerProcess::GetStandardMetaDataPath(BPath& path) const
 {
 	return GetLocalPath(path);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+BString
+AbstractSingleFileServerProcess::DataServer() const
+{
+	return BString();
+}
+// SPDX-SnippetEnd
 
 
 BString

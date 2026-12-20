@@ -30,6 +30,13 @@ class InstallPackageProcess : public AbstractPackageProcess, PackageProgressList
 public:
 								InstallPackageProcess(
 									const BString& packageName, Model* model);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+								InstallPackageProcess(
+									const BString& packageName,
+									const BString& depotName, Model* model);
+// SPDX-SnippetEnd
 	virtual						~InstallPackageProcess();
 
 	virtual	const char*			Name() const;
@@ -46,6 +53,11 @@ protected:
 	virtual	status_t			RunInternal();
 
 private:
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			BString				fDepotName;
+// SPDX-SnippetEnd
 	static	status_t			_DeriveSimplePackageName(const BString& canonicalForm,
 									BString& simplePackageName);
 

@@ -21,8 +21,13 @@
 class ServerRepositoryDataUpdateProcess : public AbstractSingleFileServerProcess {
 public:
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 								ServerRepositoryDataUpdateProcess(
-									Model* model, uint32 serverProcessOptions);
+									Model* model, const BString& dataServer,
+									uint32 serverProcessOptions);
+// SPDX-SnippetEnd
 	virtual						~ServerRepositoryDataUpdateProcess();
 
 			const char*			Name() const;
@@ -36,9 +41,20 @@ protected:
 			BString				UrlPathComponent();
 			status_t			ProcessLocalData();
 			status_t			GetLocalPath(BPath& path) const;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			BString				DataServer() const;
+// SPDX-SnippetEnd
 
 private:
 			Model*				fModel;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			BString				fDataServer;
+			BString				fName;
+// SPDX-SnippetEnd
 
 };
 

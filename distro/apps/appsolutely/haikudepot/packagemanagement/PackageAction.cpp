@@ -20,6 +20,11 @@
 static const char* const kKeyTitle = "title";
 static const char* const kKeyDeskbarLink = "deskbar_link";
 static const char* const kKeyScreenshotCoordinates = "screenshot_coordinates";
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+static const char* const kKeyDepotName = "depot_name";
+// SPDX-SnippetEnd
 
 
 // #pragma mark - PackageAction
@@ -136,11 +141,46 @@ InstallPackageAction::InstallPackageAction(const BString& packageName,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+InstallPackageAction::InstallPackageAction(const BString& packageName,
+	const BString& packageTitle, const BString& depotName)
+	:
+	PackageAction("Install", packageName),
+	fDepotName(depotName)
+{
+	fTitle = B_TRANSLATE("Install %PackageTitle%");
+	fTitle.ReplaceAll("%PackageTitle%", packageTitle);
+}
+
+
 InstallPackageAction::InstallPackageAction(const BMessage* from)
 	:
 	PackageAction(from)
 {
+	// Optional: without it the store's pick is installed.
+	if (from->FindString(kKeyDepotName, &fDepotName) != B_OK)
+		fDepotName.Truncate(0);
 }
+
+
+const BString&
+InstallPackageAction::DepotName() const
+{
+	return fDepotName;
+}
+
+
+status_t
+InstallPackageAction::Archive(BMessage* into, bool deep) const
+{
+	status_t result = PackageAction::Archive(into, deep);
+	if (result == B_OK && !fDepotName.IsEmpty())
+		result = into->AddString(kKeyDepotName, fDepotName);
+	return result;
+}
+// SPDX-SnippetEnd
 
 
 InstallPackageAction::~InstallPackageAction()

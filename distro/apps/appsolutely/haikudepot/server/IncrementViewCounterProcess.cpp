@@ -11,6 +11,11 @@
 #include "Logger.h"
 #include "PackageUtils.h"
 #include "ServerHelper.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "ServerSettings.h"
+// SPDX-SnippetEnd
 #include "WebAppInterface.h"
 
 
@@ -73,6 +78,14 @@ IncrementViewCounterProcess::RunInternal()
 			"cannot increment view counter because depot has no web app repository source code");
 		return B_BAD_DATA;
 	}
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+
+	// A server of plain files (R5's on GitHub Pages) counts nothing (S6).
+	if (!ServerSettings::DataServerHasApi(depot->DataServer()))
+		return B_OK;
+// SPDX-SnippetEnd
 
 	int32 attempts = ATTEMPTS;
 	status_t result = B_OK;

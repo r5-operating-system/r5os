@@ -270,6 +270,17 @@ PackageIconTarRepository::GetIcon(const BString& pkgName, uint32 size,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+bool
+PackageIconTarRepository::HasIcon(const BString& pkgName) const
+{
+	return _GetIconTarPtr(pkgName).IsSet();
+}
+// SPDX-SnippetEnd
+
+
 IconTarPtrRef
 PackageIconTarRepository::_GetIconTarPtr(const BString& pkgName) const
 {

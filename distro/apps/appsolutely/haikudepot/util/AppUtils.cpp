@@ -7,13 +7,56 @@
 #include "AppUtils.h"
 
 #include <AppFileInfo.h>
-#include <Application.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <AutoLocker.h>
+#include <Locker.h>
+#include <image.h>
+// SPDX-SnippetEnd
 #include <MenuItem.h>
 #include <Roster.h>
 #include <String.h>
 
 #include "HaikuDepotConstants.h"
 #include "Logger.h"
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+static BLocker sReportTargetLock("report target");
+static BMessenger sReportTarget;
+
+
+/*static*/ void
+AppUtils::SetReportTarget(const BMessenger& target)
+{
+	AutoLocker<BLocker> locker(&sReportTargetLock);
+	sReportTarget = target;
+}
+
+
+/*static*/ BMessenger
+AppUtils::ReportTarget()
+{
+	AutoLocker<BLocker> locker(&sReportTargetLock);
+	return sReportTarget;
+}
+
+
+/*static*/ status_t
+AppUtils::PostReport(BMessage* message)
+{
+	BMessenger target = ReportTarget();
+	if (!target.IsValid()) {
+		HDINFO("no report target; the report [%c%c%c%c] is only logged",
+			static_cast<char>(message->what >> 24), static_cast<char>(message->what >> 16),
+			static_cast<char>(message->what >> 8), static_cast<char>(message->what));
+		return B_NO_INIT;
+	}
+	return target.SendMessage(message);
+}
 
 
 /*! This method can be called to pop up an error in the user interface;
@@ -23,12 +66,26 @@
 /*static*/ void
 AppUtils::NotifySimpleError(const SimpleAlert& alertSimple)
 {
+	HDERROR("%s: %s", alertSimple.Title().String(), alertSimple.Text().String());
 	BMessage message(MSG_ALERT_SIMPLE_ERROR);
 	if (alertSimple.Archive(&message) != B_OK)
 		HDERROR("unable to archive alert");
 	else
-		be_app->PostMessage(&message);
+		PostReport(&message);
 }
+
+
+/*static*/ void
+AppUtils::NotifySimpleInfo(const SimpleAlert& alertSimple)
+{
+	HDINFO("%s: %s", alertSimple.Title().String(), alertSimple.Text().String());
+	BMessage message(MSG_ALERT_SIMPLE_INFO);
+	if (alertSimple.Archive(&message) != B_OK)
+		HDERROR("unable to archive alert");
+	else
+		PostReport(&message);
+}
+// SPDX-SnippetEnd
 
 
 /*static*/ status_t
@@ -87,14 +144,28 @@ AppUtils::GetValueForKeyAtIndexInMenu(BMenu* menu, int32 index, const BString& k
 /*static*/ status_t
 AppUtils::GetAppVersionString(BString& result)
 {
-	app_info info;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The program's own file, without asking be_app: the engine also runs
+	// where no BApplication exists.
+	image_info imageInfo;
+	int32 cookie = 0;
+	bool found = false;
+	while (get_next_image_info(B_CURRENT_TEAM, &cookie, &imageInfo) == B_OK) {
+		if (imageInfo.type == B_APP_IMAGE) {
+			found = true;
+			break;
+		}
+	}
 
-	if (be_app->GetAppInfo(&info) != B_OK) {
+	if (!found) {
 		HDERROR("Unable to get the application info");
 		return B_ERROR;
 	}
 
-	BFile file(&info.ref, B_READ_ONLY);
+	BFile file(imageInfo.name, B_READ_ONLY);
+// SPDX-SnippetEnd
 
 	if (file.InitCheck() != B_OK) {
 		HDERROR("Unable to access the application info file");

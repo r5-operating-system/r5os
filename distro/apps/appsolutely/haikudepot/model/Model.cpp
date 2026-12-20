@@ -16,6 +16,11 @@
 #include "LocaleUtils.h"
 #include "Logger.h"
 #include "PackageUtils.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "ServerSettings.h"
+// SPDX-SnippetEnd
 
 
 static const uint32 kChangeMaskAll = UINT32_MAX;
@@ -230,6 +235,29 @@ Model::SetIconRepository(PackageIconRepositoryRef value)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	The icons of one data server. The icons of the other servers stay.
+*/
+void
+Model::SetIconRepository(const BString& dataServer, const PackageIconTarRepositoryRef& repository)
+{
+	BAutolock locker(&fLock);
+	PackageIconServerRepositories* servers
+		= dynamic_cast<PackageIconServerRepositories*>(fIconRepository.Get());
+	PackageIconServerRepositories empty;
+
+	if (servers == NULL)
+		servers = &empty;
+
+	fIconRepository = PackageIconRepositoryRef(servers->WithRepository(dataServer, repository),
+		true);
+	_NotifyIconsChanged();
+}
+// SPDX-SnippetEnd
+
+
 void
 Model::_NotifyIconsChanged()
 {
@@ -291,30 +319,48 @@ Model::SetDepots(const DepotInfoRef& depot)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 void
 Model::SetDepots(const std::vector<DepotInfoRef>& depots)
 {
 	BAutolock locker(&fLock);
 	fDepots.clear();
+	MergeDepots(depots);
+}
 
+
+/*!	Adds the depots, or replaces those with the same name; the other depots
+	stay. Each data server merges the depots it knows.
+*/
+void
+Model::MergeDepots(const std::vector<DepotInfoRef>& depots)
+{
+	BAutolock locker(&fLock);
 	std::vector<DepotInfoRef>::const_iterator it;
 
-	for (it = depots.begin(); it != depots.end(); it++) {
-		DepotInfoRef depot = *it;
+	for (it = depots.begin(); it != depots.end(); it++)
+		_AddDepot(*it);
+}
 
-		if (!depot.IsSet()) {
-			HDFATAL("attempt to add an unset depot");
-		} else {
-			if (depot->Name().IsEmpty())
-				HDFATAL("depot has no name");
 
-			if (depot->Identifier().IsEmpty())
-				HDFATAL("depot has no identifier");
+void
+Model::_AddDepot(const DepotInfoRef& depot)
+{
+	if (!depot.IsSet()) {
+		HDFATAL("attempt to add an unset depot");
+	} else {
+		if (depot->Name().IsEmpty())
+			HDFATAL("depot has no name");
 
-			fDepots[depot->Name()] = depot;
-		}
+		if (depot->Identifier().IsEmpty())
+			HDFATAL("depot has no identifier");
+
+		fDepots[depot->Name()] = depot;
 	}
 }
+// SPDX-SnippetEnd
 
 
 const std::vector<DepotInfoRef>
@@ -357,34 +403,98 @@ Model::DepotForIdentifier(const BString& identifier) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	With a depot in the filter, every source's own package is looked at, so
+	a source shows all of its apps; otherwise only the store's pick of each
+	name.
+*/
 const std::vector<PackageInfoRef>
 Model::FilteredPackages() const
 {
 	BAutolock locker(&fLock);
-	std::map<BString, PackageInfoRef>::const_iterator it;
+	std::map<BString, std::vector<PackageInfoRef> >::const_iterator it;
 	std::vector<PackageInfoRef> result;
+	bool everySource = !fFilterSpecification->DepotName().IsEmpty();
 
 	for (it = fPackages.begin(); it != fPackages.end(); it++) {
-		PackageInfoRef package = it->second;
-		if (fFilter->AcceptsPackage(package))
-			result.push_back(package);
+		const std::vector<PackageInfoRef>& sources = it->second;
+		size_t count = everySource ? sources.size() : std::min<size_t>(1, sources.size());
+
+		for (size_t i = 0; i < count; i++) {
+			if (fFilter->AcceptsPackage(sources[i]))
+				result.push_back(sources[i]);
+		}
 	}
 
 	return result;
 }
 
 
+/*!	The store's pick of every name.
+*/
 const std::vector<PackageInfoRef>
 Model::Packages() const
 {
 	BAutolock locker(&fLock);
-	std::map<BString, PackageInfoRef>::const_iterator it;
+	std::map<BString, std::vector<PackageInfoRef> >::const_iterator it;
+	std::vector<PackageInfoRef> result;
+
+	for (it = fPackages.begin(); it != fPackages.end(); it++) {
+		if (!it->second.empty())
+			result.push_back(it->second.front());
+	}
+
+	return result;
+}
+
+
+/*!	The package of every source of every name.
+*/
+const std::vector<PackageInfoRef>
+Model::AllPackages() const
+{
+	BAutolock locker(&fLock);
+	std::map<BString, std::vector<PackageInfoRef> >::const_iterator it;
 	std::vector<PackageInfoRef> result;
 
 	for (it = fPackages.begin(); it != fPackages.end(); it++)
-		result.push_back(it->second);
+		result.insert(result.end(), it->second.begin(), it->second.end());
 
 	return result;
+}
+
+
+/*!	The package of every source that has this name, the store's pick first.
+*/
+const std::vector<PackageInfoRef>
+Model::PackagesForName(const BString& name) const
+{
+	BAutolock locker(&fLock);
+	std::map<BString, std::vector<PackageInfoRef> >::const_iterator it = fPackages.find(name);
+	if (it != fPackages.end())
+		return it->second;
+	return std::vector<PackageInfoRef>();
+}
+
+
+const PackageInfoRef
+Model::PackageForNameAndDepot(const BString& name, const BString& depotName) const
+{
+	BAutolock locker(&fLock);
+	std::map<BString, std::vector<PackageInfoRef> >::const_iterator it = fPackages.find(name);
+
+	if (it == fPackages.end())
+		return PackageInfoRef();
+
+	const std::vector<PackageInfoRef>& sources = it->second;
+	for (size_t i = 0; i < sources.size(); i++) {
+		if (PackageUtils::DepotName(sources[i]) == depotName)
+			return sources[i];
+	}
+
+	return PackageInfoRef();
 }
 
 
@@ -392,12 +502,60 @@ uint32
 Model::_ChangeDiff(const PackageInfoRef& package)
 {
 	uint32 changeMask = kChangeMaskAll;
-	const PackageInfoRef existingPackage = PackageForName(package->Name());
+	const PackageInfoRef existingPackage
+		= PackageForNameAndDepot(package->Name(), PackageUtils::DepotName(package));
 
 	if (existingPackage.IsSet())
 		changeMask = package->ChangeMask(*(existingPackage.Get()));
 
 	return changeMask;
+}
+
+
+/*!	True when `a` comes before `b` among the sources of one name: the lower
+	priority number first, as the solver does (P1), then the depot's name.
+	A depot that is not known (yet) comes last. Assumes that the class is
+	locked.
+*/
+bool
+Model::_RanksBefore(const PackageInfoRef& a, const PackageInfoRef& b) const
+{
+	const BString depotNameA = PackageUtils::DepotName(a);
+	const BString depotNameB = PackageUtils::DepotName(b);
+	std::map<BString, DepotInfoRef>::const_iterator depotA = fDepots.find(depotNameA);
+	std::map<BString, DepotInfoRef>::const_iterator depotB = fDepots.find(depotNameB);
+	int32 priorityA = depotA == fDepots.end() ? 256 : depotA->second->Priority();
+	int32 priorityB = depotB == fDepots.end() ? 256 : depotB->second->Priority();
+
+	if (priorityA != priorityB)
+		return priorityA < priorityB;
+
+	return depotNameA < depotNameB;
+}
+
+
+/*!	Puts the package in place of the package of the same name and depot, or
+	adds it among the sources of its name by rank. Assumes that the class is
+	locked.
+*/
+void
+Model::_PutPackage(const PackageInfoRef& package)
+{
+	std::vector<PackageInfoRef>& sources = fPackages[package->Name()];
+	const BString depotName = PackageUtils::DepotName(package);
+	std::vector<PackageInfoRef>::iterator it;
+
+	for (it = sources.begin(); it != sources.end(); it++) {
+		if (PackageUtils::DepotName(*it) == depotName) {
+			*it = package;
+			return;
+		}
+	}
+
+	it = sources.begin();
+	while (it != sources.end() && !_RanksBefore(package, *it))
+		it++;
+	sources.insert(it, package);
 }
 
 
@@ -408,7 +566,7 @@ Model::AddPackage(const PackageInfoRef& package)
 		HDFATAL("attempt to add an unset package");
 	BAutolock locker(&fLock);
 	uint32 changeMask = _ChangeDiff(package);
-	fPackages[package->Name()] = package;
+	_PutPackage(package);
 	_NotifyPackageChange(PackageChangeEvent(package, changeMask));
 }
 
@@ -419,7 +577,7 @@ Model::AddPackageWithChange(const PackageInfoRef& package, uint32 changeMask)
 	if (!package.IsSet())
 		HDFATAL("attempt to add an unset package");
 	BAutolock locker(&fLock);
-	fPackages[package->Name()] = package;
+	_PutPackage(package);
 	_NotifyPackageChange(PackageChangeEvent(package, changeMask));
 }
 
@@ -437,7 +595,7 @@ Model::AddPackages(const std::vector<PackageInfoRef>& packages)
 	for (it = packages.begin(); it != packages.end(); it++) {
 		PackageInfoRef package = *it;
 		events.AddEvent(PackageChangeEvent(package, _ChangeDiff(package)));
-		fPackages[package->Name()] = package;
+		_PutPackage(package);
 	}
 
 	_NotifyPackageChanges(events);
@@ -457,22 +615,25 @@ Model::AddPackagesWithChange(const std::vector<PackageInfoRef>& packages, uint32
 	for (it = packages.begin(); it != packages.end(); it++) {
 		PackageInfoRef package = *it;
 		events.AddEvent(PackageChangeEvent(package, changeMask));
-		fPackages[package->Name()] = package;
+		_PutPackage(package);
 	}
 
 	_NotifyPackageChanges(events);
 }
 
 
+/*!	The store's pick: the package of the source with the best priority.
+*/
 const PackageInfoRef
 Model::PackageForName(const BString& name) const
 {
 	BAutolock locker(&fLock);
-	std::map<BString, PackageInfoRef>::const_iterator it = fPackages.find(name);
-	if (it != fPackages.end())
-		return it->second;
+	std::map<BString, std::vector<PackageInfoRef> >::const_iterator it = fPackages.find(name);
+	if (it != fPackages.end() && !it->second.empty())
+		return it->second.front();
 	return PackageInfoRef();
 }
+// SPDX-SnippetEnd
 
 
 bool
@@ -492,12 +653,17 @@ Model::GeneratePackagesSummary() const
 	bool anyProminentPackages = false;
 	bool anyNativeDesktop = false;
 	bool anyDesktop = false;
-	std::map<BString, PackageInfoRef>::const_iterator it;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	std::map<BString, std::vector<PackageInfoRef> >::const_iterator it;
 
 	for (it = fPackages.begin();
 		it != fPackages.end() && (!anyProminentPackages || !anyNativeDesktop || !anyDesktop);
 		it++) {
-		const PackageInfoRef package = it->second;
+		if (it->second.empty())
+			continue;
+		const PackageInfoRef package = it->second.front();
 
 		if (package.IsSet()) {
 			const PackageClassificationInfoRef classificationInfo
@@ -510,6 +676,7 @@ Model::GeneratePackagesSummary() const
 			}
 		}
 	}
+// SPDX-SnippetEnd
 
 	return PackagesSummary(anyProminentPackages, anyNativeDesktop, anyDesktop);
 }
@@ -605,6 +772,15 @@ Model::CanPopulatePackage(const PackageInfoRef& package)
 
 	if (!depot.IsSet())
 		return false;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+
+	// A server of plain files (R5's on GitHub Pages) has no ratings or
+	// changelog to ask for (S6).
+	if (!ServerSettings::DataServerHasApi(depot->DataServer()))
+		return false;
+// SPDX-SnippetEnd
 
 	return !depot->WebAppRepositoryCode().IsEmpty();
 }

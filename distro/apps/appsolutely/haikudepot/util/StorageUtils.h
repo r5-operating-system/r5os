@@ -47,6 +47,15 @@ public:
 								const char* extension);
 
 	static	status_t		IconTarPath(BPath& path);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	static	status_t		IconTarPath(BPath& path, const BString& dataServer);
+	static	status_t		DumpExportRepositoryDataPath(BPath& path,
+								const BString& dataServer, const char* languageId);
+	static	status_t		DumpExportPkgDataPath(BPath& path,
+								const BString& repositorySourceCode, const char* languageId);
+// SPDX-SnippetEnd
     static	status_t		DumpExportReferenceDataPath(BPath& path, const LanguageRef language);
     static	status_t		DumpExportRepositoryDataPath(BPath& path, const LanguageRef language);
     static	status_t		DumpExportPkgDataPath(BPath& path, const BString& repositorySourceCode,

@@ -15,6 +15,11 @@
 #include "HaikuDepotConstants.h"
 #include "Logger.h"
 #include "PackageUtils.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "ServerSettings.h"
+// SPDX-SnippetEnd
 #include "StorageUtils.h"
 
 
@@ -34,9 +39,14 @@ static uint32 kPackageChangeMask = PKG_CHANGED_RATINGS | PKG_CHANGED_SCREENSHOTS
 */
 
 class PackageFillingPkgListener : public DumpExportPkgListener {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 public:
-								PackageFillingPkgListener(Model *model, Stoppable* stoppable);
+								PackageFillingPkgListener(Model* model,
+									const DepotInfoRef& depot, Stoppable* stoppable);
 	virtual						~PackageFillingPkgListener();
+// SPDX-SnippetEnd
 
 	virtual	bool				Handle(DumpExportPkgRef item);
 	virtual	void				Complete();
@@ -44,7 +54,13 @@ public:
 			uint32				Count();
 
 private:
-	static	ScreenshotInfoRef	_CreateScreenshot(DumpExportPkgScreenshot* screenshot);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			ScreenshotInfoRef	_CreateScreenshot(DumpExportPkgScreenshot* screenshot);
+			const PackageInfoRef
+								_CreatePackage(const DumpExportPkg* pkg);
+// SPDX-SnippetEnd
 
 			void				_FlushUpdatedPackages();
 
@@ -58,6 +74,11 @@ private:
 
 private:
 			Model*				fModel;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			DepotInfoRef		fDepot;
+// SPDX-SnippetEnd
 			std::map<BString, CategoryRef>
 								fCategories;
 			std::vector<PackageInfoRef>
@@ -68,15 +89,21 @@ private:
 };
 
 
-PackageFillingPkgListener::PackageFillingPkgListener(Model* model, Stoppable* stoppable)
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+PackageFillingPkgListener::PackageFillingPkgListener(Model* model, const DepotInfoRef& depot,
+	Stoppable* stoppable)
 	:
 	fModel(model),
+	fDepot(depot),
 	fStoppable(stoppable),
 	fCount(0),
 	fDebugEnabled(Logger::IsDebugEnabled())
 {
 	_InitCategories();
 }
+// SPDX-SnippetEnd
 
 
 PackageFillingPkgListener::~PackageFillingPkgListener()
@@ -100,11 +127,52 @@ PackageFillingPkgListener::_InitCategories()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	The package of this depot only: another source with the same name keeps
+	its own data (S3).
+*/
 const PackageInfoRef
 PackageFillingPkgListener::_PackageForName(const BString& name) const
 {
-	return fModel->PackageForName(name);
+	return fModel->PackageForNameAndDepot(name, fDepot->Name());
 }
+
+
+/*!	A package that only the data server knows (a depot listed without a
+	package repository): made from the server's data, so the person sees the
+	app. It has no local file and cannot be installed.
+*/
+const PackageInfoRef
+PackageFillingPkgListener::_CreatePackage(const DumpExportPkg* pkg)
+{
+	PackageCoreInfoBuilder coreInfoBuilder = PackageCoreInfoBuilder()
+		.WithDepotName(fDepot->Name());
+
+	if (pkg->CountPkgVersions() != 0) {
+		DumpExportPkgVersion* pkgVersion = pkg->PkgVersionsItemAt(0);
+
+		if (pkgVersion->IsSetMajor()) {
+			BPackageKit::BPackageVersion version(pkgVersion->Major(),
+				pkgVersion->IsSetMinor() ? pkgVersion->Minor() : BString(),
+				pkgVersion->IsSetMicro() ? pkgVersion->Micro() : BString(),
+				pkgVersion->IsSetPreRelease() ? pkgVersion->PreRelease() : BString(),
+				pkgVersion->IsSetRevision() ? static_cast<uint32>(pkgVersion->Revision()) : 0);
+			coreInfoBuilder.WithVersion(PackageVersionRef(new PackageVersion(version), true));
+		}
+
+		if (pkgVersion->IsSetArchitectureCode())
+			coreInfoBuilder.WithArchitecture(pkgVersion->ArchitectureCode());
+	}
+
+	return PackageInfoBuilder(pkg->Name())
+		.WithCoreInfo(coreInfoBuilder.BuildRef())
+		.WithLocalizedText(PackageLocalizedTextBuilder().WithTitle(pkg->Name()).BuildRef())
+		.WithLocalInfo(PackageLocalInfoBuilder().BuildRef())
+		.BuildRef();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -217,14 +285,19 @@ PackageFillingPkgListener::_CreateUpdatePackage(const PackageInfoRef& package,
 }
 
 
-/*static*/ ScreenshotInfoRef
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ScreenshotInfoRef
 PackageFillingPkgListener::_CreateScreenshot(DumpExportPkgScreenshot* screenshot)
 {
-	return ScreenshotInfoRef(
-		new ScreenshotInfo(screenshot->Code(), static_cast<int32>(screenshot->Width()),
-			static_cast<int32>(screenshot->Height()), static_cast<int32>(screenshot->Length())),
-		true);
+	ScreenshotInfo* info = new ScreenshotInfo(screenshot->Code(),
+		static_cast<int32>(screenshot->Width()), static_cast<int32>(screenshot->Height()),
+		static_cast<int32>(screenshot->Length()));
+	info->SetDataServer(fDepot->DataServer());
+	return ScreenshotInfoRef(info, true);
 }
+// SPDX-SnippetEnd
 
 
 uint32
@@ -239,6 +312,13 @@ PackageFillingPkgListener::Handle(DumpExportPkgRef pkg)
 {
 	const BString packageName = pkg->Name();
 	PackageInfoRef package = _PackageForName(packageName);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+
+	if (!package.IsSet() && fDepot->IsListedWithoutRepository())
+		package = _CreatePackage(pkg);
+// SPDX-SnippetEnd
 
 	if (package.IsSet()) {
 		fUpdatedPackages.push_back(_CreateUpdatePackage(package, pkg));
@@ -294,12 +374,15 @@ ServerPkgDataUpdateProcess::Description()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 BString
 ServerPkgDataUpdateProcess::UrlPathComponent()
 {
 	BString urlPath;
 	urlPath.SetToFormat("/__pkg/all-%s-%s.json.gz", _DeriveWebAppRepositorySourceCode().String(),
-		fModel->PreferredLanguage()->ID());
+		_LanguageId());
 	return urlPath;
 }
 
@@ -309,13 +392,33 @@ ServerPkgDataUpdateProcess::GetLocalPath(BPath& path) const
 {
 	BString webAppRepositorySourceCode = _DeriveWebAppRepositorySourceCode();
 
-	if (!webAppRepositorySourceCode.IsEmpty()) {
-		return StorageUtils::DumpExportPkgDataPath(path, webAppRepositorySourceCode,
-			fModel->PreferredLanguage());
-	}
+	if (!webAppRepositorySourceCode.IsEmpty())
+		return StorageUtils::DumpExportPkgDataPath(path, webAppRepositorySourceCode, _LanguageId());
 
 	return B_ERROR;
 }
+
+
+/*!	The data server of the depot (ServerSettings); empty is Haiku's.
+*/
+BString
+ServerPkgDataUpdateProcess::DataServer() const
+{
+	const DepotInfoRef depot = fModel->DepotForName(fDepotName);
+
+	if (!depot.IsSet())
+		return BString();
+
+	return depot->DataServer();
+}
+
+
+const char*
+ServerPkgDataUpdateProcess::_LanguageId() const
+{
+	return ServerSettings::DataServerLanguage(DataServer(), fModel->PreferredLanguage()->ID());
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -323,7 +426,16 @@ ServerPkgDataUpdateProcess::ProcessLocalData()
 {
 	BStopWatch watch("ServerPkgDataUpdateProcess::ProcessLocalData", true);
 
-	PackageFillingPkgListener* itemListener = new PackageFillingPkgListener(fModel, this);
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	const DepotInfoRef depot = fModel->DepotForName(fDepotName);
+
+	if (!depot.IsSet())
+		return B_ERROR;
+
+	PackageFillingPkgListener* itemListener = new PackageFillingPkgListener(fModel, depot, this);
+	// SPDX-SnippetEnd
 	ObjectDeleter<PackageFillingPkgListener> itemListenerDeleter(itemListener);
 
 	BulkContainerDumpExportPkgJsonListener* listener
@@ -368,10 +480,16 @@ ServerPkgDataUpdateProcess::GetStandardMetaDataJsonPath(BString& jsonPath) const
 BString
 ServerPkgDataUpdateProcess::_DeriveWebAppRepositorySourceCode() const
 {
-	const DepotInfo* depot = fModel->DepotForName(fDepotName);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Keep the reference: another data server's process may replace the
+	// depot in the model at the same time.
+	const DepotInfoRef depot = fModel->DepotForName(fDepotName);
 
-	if (depot == NULL)
+	if (!depot.IsSet())
 		return BString();
+// SPDX-SnippetEnd
 
 	return depot->WebAppRepositorySourceCode();
 }

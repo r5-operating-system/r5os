@@ -35,9 +35,19 @@ protected:
 			BString				UrlPathComponent();
 			status_t			ProcessLocalData();
 			status_t			GetLocalPath(BPath& path) const;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			BString				DataServer() const;
+// SPDX-SnippetEnd
 
 private:
 			BString				_DeriveWebAppRepositorySourceCode() const;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			const char*			_LanguageId() const;
+// SPDX-SnippetEnd
 
 			Model*				fModel;
 			BString				fDepotName;

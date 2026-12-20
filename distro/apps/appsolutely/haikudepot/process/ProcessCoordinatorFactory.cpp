@@ -8,6 +8,13 @@
 
 #include <package/Context.h>
 #include <package/PackageRoster.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <StringList.h>
+
+#include <vector>
+// SPDX-SnippetEnd
 
 #include "AbstractServerProcess.h"
 #include "CacheScreenshotProcess.h"
@@ -93,16 +100,34 @@ ProcessCoordinatorFactory::CreateBulkLoadCoordinator(Model* model, bool forceLoc
 	localPkgDataLoad->AddPredecessor(localRepositoryUpdate);
 	processCoordinator->AddNode(localPkgDataLoad);
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	if (areWorkingFilesAvailable) {
-		AbstractProcessNode* serverIconExportUpdate = new ThreadedProcessNode(
-			new ServerIconExportUpdateProcess(model, serverProcessOptions));
-		serverIconExportUpdate->AddPredecessor(localPkgDataLoad);
-		processCoordinator->AddNode(serverIconExportUpdate);
+		// Every data server (ServerSettings) gives its icons and its list of
+		// sources; R5's server comes first (S3).
 
-		AbstractProcessNode* serverRepositoryDataUpdate = new ThreadedProcessNode(
-			new ServerRepositoryDataUpdateProcess(model, serverProcessOptions));
-		serverRepositoryDataUpdate->AddPredecessor(localPkgDataLoad);
-		processCoordinator->AddNode(serverRepositoryDataUpdate);
+		std::vector<AbstractProcessNode*> serverRepositoryDataUpdates;
+		BStringList listedSources;
+
+		for (int32 s = 0; s < ServerSettings::CountDataServers(); s++) {
+			BString dataServer = ServerSettings::DataServerAt(s);
+
+			AbstractProcessNode* serverIconExportUpdate = new ThreadedProcessNode(
+				new ServerIconExportUpdateProcess(model, dataServer, serverProcessOptions));
+			serverIconExportUpdate->AddPredecessor(localPkgDataLoad);
+			processCoordinator->AddNode(serverIconExportUpdate);
+
+			AbstractProcessNode* serverRepositoryDataUpdate = new ThreadedProcessNode(
+				new ServerRepositoryDataUpdateProcess(model, dataServer, serverProcessOptions));
+			serverRepositoryDataUpdate->AddPredecessor(localPkgDataLoad);
+			processCoordinator->AddNode(serverRepositoryDataUpdate);
+			serverRepositoryDataUpdates.push_back(serverRepositoryDataUpdate);
+
+			BString listedSource = ServerSettings::DataServerListedSource(dataServer);
+			if (!listedSource.IsEmpty())
+				listedSources.Add(listedSource);
+		}
 
 		AbstractProcessNode* serverReferenceDataUpdate = new ThreadedProcessNode(
 			new ServerReferenceDataUpdateProcess(model, serverProcessOptions));
@@ -116,33 +141,42 @@ ProcessCoordinatorFactory::CreateBulkLoadCoordinator(Model* model, bool forceLoc
 		AbstractProcessNode* populatePkgSizes
 			= new ThreadedProcessNode(new PopulatePkgSizesProcess(model));
 
-		// create a process for each of the repositories that are configured on
-		// the local system.  Later, only those that have a web-app repository
-		// server code will be actually processed, but this means that the
-		// creation of the 'processes' does not need to be dynamic as the
-		// process coordinator runs.
+		// One process for each repository of this computer, and one for each
+		// source a data server lists without a repository. A process whose
+		// source turns out to have no data does nothing.
 
 		BPackageRoster roster;
 		BStringList repoNames;
 		status_t repoNamesResult = roster.GetRepositoryNames(repoNames);
 
-		if (repoNamesResult == B_OK) {
-			for (int32 i = 0; i < repoNames.CountStrings(); i++) {
-				AbstractProcessNode* processNode
-					= new ThreadedProcessNode(new ServerPkgDataUpdateProcess(repoNames.StringAt(i),
-						model, serverProcessOptions));
-				processNode->AddPredecessor(serverRepositoryDataUpdate);
-				processNode->AddPredecessor(serverReferenceDataUpdate);
-				processCoordinator->AddNode(processNode);
-
-				populatePkgSizes->AddPredecessor(processNode);
-			}
-		} else {
+		if (repoNamesResult != B_OK) {
 			HDERROR("a problem has arisen getting the repository names.");
+			repoNames.MakeEmpty();
+		}
+
+		for (int32 i = 0; i < listedSources.CountStrings(); i++) {
+			if (!repoNames.HasString(listedSources.StringAt(i)))
+				repoNames.Add(listedSources.StringAt(i));
+		}
+
+		for (int32 i = 0; i < repoNames.CountStrings(); i++) {
+			AbstractProcessNode* processNode
+				= new ThreadedProcessNode(new ServerPkgDataUpdateProcess(repoNames.StringAt(i),
+					model, serverProcessOptions));
+			std::vector<AbstractProcessNode*>::const_iterator it;
+			for (it = serverRepositoryDataUpdates.begin();
+					it != serverRepositoryDataUpdates.end(); it++) {
+				processNode->AddPredecessor(*it);
+			}
+			processNode->AddPredecessor(serverReferenceDataUpdate);
+			processCoordinator->AddNode(processNode);
+
+			populatePkgSizes->AddPredecessor(processNode);
 		}
 
 		processCoordinator->AddNode(populatePkgSizes);
 	}
+// SPDX-SnippetEnd
 
 	return processCoordinator;
 }
@@ -161,8 +195,12 @@ ProcessCoordinatorFactory::PopulatePkgUserRatingsCoordinator(Model* model,
 ProcessCoordinatorFactory::CreateInstallPackageActionCoordinator(Model* model,
 	const InstallPackageAction& action)
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	return _CreateSingleProcessCoordinator("InstallPackage", new BMessage(MSG_PACKAGE_ACTION_DONE),
-		new InstallPackageProcess(action.PackageName(), model));
+		new InstallPackageProcess(action.PackageName(), action.DepotName(), model));
+// SPDX-SnippetEnd
 }
 
 

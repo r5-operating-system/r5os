@@ -31,12 +31,26 @@ public:
 									{ return fHeight; }
 			int32				DataSize() const
 									{ return fDataSize; }
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The data server (ServerSettings) that has the picture.
+			const BString&		DataServer() const
+									{ return fDataServer; }
+			void				SetDataServer(const BString& value)
+									{ fDataServer = value; }
+// SPDX-SnippetEnd
 
 private:
 			BString				fCode;
 			int32				fWidth;
 			int32				fHeight;
 			int32				fDataSize;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			BString				fDataServer;
+// SPDX-SnippetEnd
 };
 
 

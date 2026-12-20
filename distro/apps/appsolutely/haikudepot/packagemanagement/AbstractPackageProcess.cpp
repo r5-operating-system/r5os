@@ -47,42 +47,48 @@ AbstractPackageProcess::FindPackageByName(const BString& packageName) const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 void
 AbstractPackageProcess::SetPackageState(const BString& packageName, PackageState state)
 {
-	PackageInfoRef package = fModel->PackageForName(packageName);
+	// The Package Kit does not record which source an installed package
+	// came from, so every source of this name shows the same state.
+	std::vector<PackageInfoRef> packages = fModel->PackagesForName(packageName);
 
-	if (package.IsSet()) {
-		PackageLocalInfoRef localInfo
-			= PackageLocalInfoBuilder(package->LocalInfo()).WithState(state).BuildRef();
-
-		PackageInfoRef updatedPackage
-			= PackageInfoBuilder(package).WithLocalInfo(localInfo).BuildRef();
-
-		fModel->AddPackage(updatedPackage);
-
+	if (!packages.empty()) {
+		std::vector<PackageInfoRef>::const_iterator it;
+		for (it = packages.begin(); it != packages.end(); it++) {
+			PackageLocalInfoRef localInfo
+				= PackageLocalInfoBuilder((*it)->LocalInfo()).WithState(state).BuildRef();
+			fModel->AddPackage(PackageInfoBuilder(*it).WithLocalInfo(localInfo).BuildRef());
+		}
 	} else {
 		HDERROR("setting state, but the package [%s] is not present", packageName.String());
 	}
 }
+// SPDX-SnippetEnd
 
 
 void
 AbstractPackageProcess::ClearPackageInstallationLocations(const BString& packageName)
 {
-	PackageInfoRef package = fModel->PackageForName(packageName);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	std::vector<PackageInfoRef> packages = fModel->PackagesForName(packageName);
 
-	if (package.IsSet()) {
-		PackageLocalInfoRef localInfo
-			= PackageLocalInfoBuilder(package->LocalInfo()).ClearInstallationLocations().BuildRef();
-
-		PackageInfoRef updatedPackage
-			= PackageInfoBuilder(package).WithLocalInfo(localInfo).BuildRef();
-
-		fModel->AddPackage(updatedPackage);
-
+	if (!packages.empty()) {
+		std::vector<PackageInfoRef>::const_iterator it;
+		for (it = packages.begin(); it != packages.end(); it++) {
+			PackageLocalInfoRef localInfo = PackageLocalInfoBuilder((*it)->LocalInfo())
+				.ClearInstallationLocations().BuildRef();
+			fModel->AddPackage(PackageInfoBuilder(*it).WithLocalInfo(localInfo).BuildRef());
+		}
 	} else {
 		HDERROR("clearing installation locations, but the package [%s] is not present",
 			packageName.String());
 	}
+// SPDX-SnippetEnd
 }

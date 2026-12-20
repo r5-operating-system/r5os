@@ -16,7 +16,6 @@
 #include <package/PackageRoster.h>
 #include <package/RefreshRepositoryRequest.h>
 
-#include "App.h"
 #include "AppUtils.h"
 #include "DecisionProvider.h"
 #include "JobStateListener.h"
@@ -114,12 +113,13 @@ LocalRepositoryUpdateProcess::_ShouldRunForRepositoryName(
 		return true;
 	}
 
-	if (static_cast<App*>(be_app)->IsFirstRun()) {
-		HDINFO("[%s] am updating cache for repo [%s] as this is the first"
-			" time that the application has run", Name(), repoName.String());
-		return true;
-	}
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The first run of the program is a forced update: the face passes
+	// force (ProcessCoordinatorFactory), so the engine needs no be_app.
 
+// SPDX-SnippetEnd
 	HDDEBUG("[%s] skipped update local repo [%s] cache", Name(),
 		repoName.String());
 
@@ -139,16 +139,24 @@ LocalRepositoryUpdateProcess::_RunForRepositoryName(const BString& repoName,
 	result = roster.GetRepositoryConfig(repoName, &repoConfig);
 	if (result == B_OK) {
 		if (_ShouldRunForRepositoryName(repoName, roster, cache)) {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			try {
 				BRefreshRepositoryRequest refreshRequest(context, repoConfig);
 				result = refreshRequest.Process();
 				HDINFO("[%s] did update local repo [%s] cache", Name(), repoName.String());
 				result = B_OK;
 			} catch (BFatalErrorException& ex) {
-				_NotifyError(ex.Message(), ex.Details());
+				BString details = ex.Details();
+				_AppendJobFailure(context, details);
+				_NotifyError(ex.Message(), details);
 			} catch (BException& ex) {
-				_NotifyError(ex.Message());
+				BString details;
+				_AppendJobFailure(context, details);
+				_NotifyError(ex.Message(), details);
 			}
+// SPDX-SnippetEnd
 		}
 	} else {
 		_NotifyError(strerror(result));
@@ -156,6 +164,24 @@ LocalRepositoryUpdateProcess::_RunForRepositoryName(const BString& repoName,
 
 	return result;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*static*/ void
+LocalRepositoryUpdateProcess::_AppendJobFailure(BPackageKit::BContext& context,
+	BString& details)
+{
+	const BString& failure
+		= static_cast<JobStateListener&>(context.JobStateListener()).FailureText();
+	if (failure.IsEmpty() || details.FindFirst(failure) >= 0)
+		return;
+	if (!details.IsEmpty())
+		details << "; ";
+	details << failure;
+}
+// SPDX-SnippetEnd
 
 
 void

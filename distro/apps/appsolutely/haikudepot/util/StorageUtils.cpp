@@ -20,6 +20,11 @@
 
 #include "HaikuDepotConstants.h"
 #include "Logger.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "ServerSettings.h"
+// SPDX-SnippetEnd
 
 
 #define FILE_TO_STRING_BUFFER_LEN 64
@@ -501,6 +506,47 @@ StorageUtils::DumpExportPkgDataPath(BPath& path, const BString& repositorySource
 	leaf.SetToFormat("pkg-all-%s-%s.json.gz", repositorySourceCode.String(), language->ID());
 	return LocalWorkingFilesPath(leaf, path);
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	The icons of one data server (ServerSettings). Haiku's server keeps the
+	file name it always had.
+*/
+/*static*/ status_t
+StorageUtils::IconTarPath(BPath& path, const BString& dataServer)
+{
+	if (dataServer.IsEmpty() || dataServer == DATA_SERVER_HAIKU)
+		return IconTarPath(path);
+	BString leaf;
+	leaf.SetToFormat("pkgicon-%s-all.tar", dataServer.String());
+	return LocalWorkingFilesPath(leaf, path);
+}
+
+
+/*static*/ status_t
+StorageUtils::DumpExportRepositoryDataPath(BPath& path, const BString& dataServer,
+	const char* languageId)
+{
+	BString leaf;
+	if (dataServer.IsEmpty() || dataServer == DATA_SERVER_HAIKU)
+		leaf.SetToFormat("repository-all_%s.json.gz", languageId);
+	else
+		leaf.SetToFormat("repository-%s-all_%s.json.gz", dataServer.String(), languageId);
+	return LocalWorkingFilesPath(leaf, path);
+}
+
+
+/*static*/ status_t
+StorageUtils::DumpExportPkgDataPath(BPath& path, const BString& repositorySourceCode,
+	const char* languageId)
+{
+	BString leaf;
+	leaf.SetToFormat("pkg-all-%s-%s.json.gz", repositorySourceCode.String(), languageId);
+	return LocalWorkingFilesPath(leaf, path);
+}
+// SPDX-SnippetEnd
 
 
 /*static*/ status_t

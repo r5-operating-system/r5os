@@ -202,8 +202,12 @@ PackageScreenshotRepository::_DownloadToLocalFile(const ScreenshotCoordinate& co
 	}
 
 	BFileIO outputDataStream(file, true); // takes ownership
-	status_t result = _WebApp()->RetrieveScreenshot(coord.Code(), coord.Width(), coord.Height(),
-		&outputDataStream);
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	status_t result = _WebApp()->RetrieveScreenshot(coord.DataServer(), coord.Code(),
+		coord.Width(), coord.Height(), &outputDataStream);
+	// SPDX-SnippetEnd
 
 	if (result == B_OK)
 		result = outputDataStream.Flush();

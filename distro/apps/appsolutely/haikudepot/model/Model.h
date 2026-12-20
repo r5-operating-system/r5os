@@ -17,6 +17,11 @@
 #include "PackageFilter.h"
 #include "PackageFilterSpecification.h"
 #include "PackageIconDefaultRepository.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "PackageIconServerRepositories.h"
+// SPDX-SnippetEnd
 #include "PackageInfo.h"
 #include "PackageInfoListener.h"
 #include "PackageScreenshotRepository.h"
@@ -114,6 +119,12 @@ public:
 			PackageIconRepositoryRef
 								IconRepository();
 			void				SetIconRepository(PackageIconRepositoryRef value);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			void				SetIconRepository(const BString& dataServer,
+									const PackageIconTarRepositoryRef& repository);
+// SPDX-SnippetEnd
 
 			const std::vector<PackageInfoRef>
 								Packages() const;
@@ -128,6 +139,21 @@ public:
 			const PackageInfoRef
 								PackageForName(const BString& name) const;
 			bool				HasPackage(const BString& packageName) const;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Versions per source (docs/design/APPSOLUTELY.md, S3): every
+			// source keeps its own package of a name. Packages(),
+			// FilteredPackages() without a depot filter and
+			// PackageForName() give the store's pick, the package of the
+			// source with the best priority (R5 first, P1).
+	const	std::vector<PackageInfoRef>
+								AllPackages() const;
+	const	std::vector<PackageInfoRef>
+								PackagesForName(const BString& name) const;
+	const	PackageInfoRef		PackageForNameAndDepot(const BString& name,
+									const BString& depotName) const;
+// SPDX-SnippetEnd
 	const	PackagesSummary		GeneratePackagesSummary() const;
 
 	const	LanguageRef			PreferredLanguage() const;
@@ -139,6 +165,11 @@ public:
 
 			void				SetDepots(const DepotInfoRef& depot);
 			void				SetDepots(const std::vector<DepotInfoRef>& depots);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			void				MergeDepots(const std::vector<DepotInfoRef>& depots);
+// SPDX-SnippetEnd
 	const	std::vector<DepotInfoRef>
 								Depots() const;
 	const DepotInfoRef			DepotForName(const BString& name) const;
@@ -176,6 +207,14 @@ public:
 
 private:
 			uint32				_ChangeDiff(const PackageInfoRef& package);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			void				_PutPackage(const PackageInfoRef& package);
+			bool				_RanksBefore(const PackageInfoRef& a,
+									const PackageInfoRef& b) const;
+			void				_AddDepot(const DepotInfoRef& depot);
+// SPDX-SnippetEnd
 
 			void				_AddRatingStability(
 									const RatingStabilityRef& value);
@@ -204,8 +243,14 @@ private:
 
 			std::map<BString, DepotInfoRef>
 								fDepots;
-			std::map<BString, PackageInfoRef>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// By name; per name the packages of every source, the store's
+			// pick first.
+			std::map<BString, std::vector<PackageInfoRef> >
 								fPackages;
+// SPDX-SnippetEnd
 
 			std::vector<CategoryRef>
 								fCategories;

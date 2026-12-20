@@ -6,6 +6,11 @@
 
 #include "ServerRepositoryDataUpdateProcess.h"
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <Architecture.h>
+// SPDX-SnippetEnd
 #include <AutoDeleter.h>
 #include <Catalog.h>
 
@@ -13,6 +18,11 @@
 #include "DumpExportRepositoryModel.h"
 #include "Logger.h"
 #include "PackageInfo.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "ServerSettings.h"
+// SPDX-SnippetEnd
 #include "StorageUtils.h"
 
 
@@ -26,15 +36,19 @@
 	from the server with the data about the depot.
 */
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 class DepotMatchingRepositoryListener : public DumpExportRepositoryListener {
 public:
-								DepotMatchingRepositoryListener(Model* model, Stoppable* stoppable);
+								DepotMatchingRepositoryListener(Model* model,
+									const BString& dataServer, Stoppable* stoppable);
 	virtual						~DepotMatchingRepositoryListener();
 
 	virtual	bool				Handle(DumpExportRepositoryRef item);
 			void				Handle(DumpExportRepositoryRef repository,
 									DumpExportRepositorySourceRef repositorySource);
-			void				Handle(const BString& identifier,
+			bool				Handle(const BString& identifier,
 									DumpExportRepositoryRef repository,
 									DumpExportRepositorySourceRef repositorySource);
 	virtual	void				Complete();
@@ -44,22 +58,29 @@ private:
 									DepotInfoRef& depot,
 									DumpExportRepositoryRef repository,
 									DumpExportRepositorySourceRef repositorySource);
+			void				_AddDepotWithoutRepository(
+									DumpExportRepositoryRef repository,
+									DumpExportRepositorySourceRef repositorySource);
 
 private:
 			Model*				fModel;
+			BString				fDataServer;
 			Stoppable*			fStoppable;
 			std::vector<DepotInfoRef>
 								fDepots;
 };
 
 
-DepotMatchingRepositoryListener::DepotMatchingRepositoryListener(Model* model, Stoppable* stoppable)
+DepotMatchingRepositoryListener::DepotMatchingRepositoryListener(Model* model,
+	const BString& dataServer, Stoppable* stoppable)
 	:
 	fModel(model),
+	fDataServer(dataServer),
 	fStoppable(stoppable),
 	fDepots()
 {
 }
+// SPDX-SnippetEnd
 
 
 DepotMatchingRepositoryListener::~DepotMatchingRepositoryListener()
@@ -78,6 +99,11 @@ DepotMatchingRepositoryListener::_SetupRepositoryData(DepotInfoRef& depot,
 
 	depotBuilder.WithWebAppRepositoryCode(repositoryCode);
 	depotBuilder.WithWebAppRepositorySourceCode(repositorySourceCode);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	depotBuilder.WithDataServer(fDataServer);
+// SPDX-SnippetEnd
 
 	DepotInfoRef depotInfo = depotBuilder.BuildRef();
 	fDepots.push_back(depotInfo);
@@ -95,16 +121,25 @@ DepotMatchingRepositoryListener::_SetupRepositoryData(DepotInfoRef& depot,
 }
 
 
-void
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Returns true when a depot of this computer has the identifier.
+*/
+bool
 DepotMatchingRepositoryListener::Handle(const BString& identifier,
 	DumpExportRepositoryRef repository, DumpExportRepositorySourceRef repositorySource)
 {
 	if (!identifier.IsEmpty()) {
 		DepotInfoRef depotForIdentifier = fModel->DepotForIdentifier(identifier);
 
-		if (depotForIdentifier.IsSet())
+		if (depotForIdentifier.IsSet()) {
 			_SetupRepositoryData(depotForIdentifier, repository, repositorySource);
+			return true;
+		}
 	}
+
+	return false;
 }
 
 
@@ -112,15 +147,59 @@ void
 DepotMatchingRepositoryListener::Handle(DumpExportRepositoryRef repository,
 	DumpExportRepositorySourceRef repositorySource)
 {
+	bool matched = false;
+
 	if (repositorySource->IsSetIdentifier())
-		Handle(repositorySource->Identifier(), repository, repositorySource);
+		matched = Handle(repositorySource->Identifier(), repository, repositorySource) || matched;
 
 	// there may be additional identifiers for the remote repository and
 	// these should also be taken into consideration.
 
-	for (int32 i = 0; i < repositorySource->CountExtraIdentifiers(); i++)
-		Handle(repositorySource->ExtraIdentifiersItemAt(i), repository, repositorySource);
+	for (int32 i = 0; i < repositorySource->CountExtraIdentifiers(); i++) {
+		matched = Handle(repositorySource->ExtraIdentifiersItemAt(i), repository,
+			repositorySource) || matched;
+	}
+
+	if (!matched && ServerSettings::DataServerListsWithoutRepository(fDataServer))
+		_AddDepotWithoutRepository(repository, repositorySource);
 }
+
+
+/*!	A source that this data server lists and that no package repository of
+	this computer carries (R5's own apps before R5's package source exists,
+	#4576). It is shown, so the person sees R5's apps, but its apps cannot be
+	installed. Only a source for this computer's architecture is taken.
+*/
+void
+DepotMatchingRepositoryListener::_AddDepotWithoutRepository(DumpExportRepositoryRef repository,
+	DumpExportRepositorySourceRef repositorySource)
+{
+	if (!repositorySource->IsSetIdentifier() || !repository->IsSetName())
+		return;
+
+	if (repositorySource->IsSetArchitectureCode()
+		&& repositorySource->ArchitectureCode() != get_architecture()) {
+		return;
+	}
+
+	BString name = repository->Name();
+
+	if (fModel->DepotForName(name).IsSet()) {
+		HDINFO("[DepotMatchingRepositoryListener] a depot [%s] exists already; the source [%s] "
+			"is not added", name.String(), repositorySource->Identifier().String());
+		return;
+	}
+
+	DepotInfoRef depot = DepotInfoBuilder()
+		.WithName(name)
+		.WithIdentifier(repositorySource->Identifier())
+		.WithPriority(ServerSettings::DataServerPriority(fDataServer))
+		.WithListedWithoutRepository(true)
+		.BuildRef();
+
+	_SetupRepositoryData(depot, repository, repositorySource);
+}
+// SPDX-SnippetEnd
 
 
 bool
@@ -133,20 +212,29 @@ DepotMatchingRepositoryListener::Handle(DumpExportRepositoryRef repository)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Each data server has its own process; a depot that one server does not
+	know keeps what another server gave it.
+*/
 void
 DepotMatchingRepositoryListener::Complete()
 {
-	fModel->SetDepots(fDepots);
+	fModel->MergeDepots(fDepots);
 }
 
 
 ServerRepositoryDataUpdateProcess::ServerRepositoryDataUpdateProcess(Model* model,
-	uint32 serverProcessOptions)
+	const BString& dataServer, uint32 serverProcessOptions)
 	:
 	AbstractSingleFileServerProcess(serverProcessOptions),
-	fModel(model)
+	fModel(model),
+	fDataServer(dataServer)
 {
+	fName.SetToFormat("ServerRepositoryDataUpdateProcess<%s>", dataServer.String());
 }
+// SPDX-SnippetEnd
 
 
 ServerRepositoryDataUpdateProcess::~ServerRepositoryDataUpdateProcess()
@@ -154,11 +242,15 @@ ServerRepositoryDataUpdateProcess::~ServerRepositoryDataUpdateProcess()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 const char*
 ServerRepositoryDataUpdateProcess::Name() const
 {
-	return "ServerRepositoryDataUpdateProcess";
+	return fName.String();
 }
+// SPDX-SnippetEnd
 
 
 const BString
@@ -168,11 +260,15 @@ ServerRepositoryDataUpdateProcess::Description()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 BString
 ServerRepositoryDataUpdateProcess::UrlPathComponent()
 {
 	BString result;
-	result.SetToFormat("/__repository/all-%s.json.gz", fModel->PreferredLanguage()->ID());
+	result.SetToFormat("/__repository/all-%s.json.gz",
+		ServerSettings::DataServerLanguage(fDataServer, fModel->PreferredLanguage()->ID()));
 	return result;
 }
 
@@ -180,15 +276,28 @@ ServerRepositoryDataUpdateProcess::UrlPathComponent()
 status_t
 ServerRepositoryDataUpdateProcess::GetLocalPath(BPath& path) const
 {
-	return StorageUtils::DumpExportRepositoryDataPath(path, fModel->PreferredLanguage());
+	return StorageUtils::DumpExportRepositoryDataPath(path, fDataServer,
+		ServerSettings::DataServerLanguage(fDataServer, fModel->PreferredLanguage()->ID()));
 }
+
+
+BString
+ServerRepositoryDataUpdateProcess::DataServer() const
+{
+	return fDataServer;
+}
+// SPDX-SnippetEnd
 
 
 status_t
 ServerRepositoryDataUpdateProcess::ProcessLocalData()
 {
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	DepotMatchingRepositoryListener* itemListener
-		= new DepotMatchingRepositoryListener(fModel, this);
+		= new DepotMatchingRepositoryListener(fModel, fDataServer, this);
+	// SPDX-SnippetEnd
 	ObjectDeleter<DepotMatchingRepositoryListener> itemListenerDeleter(itemListener);
 
 	BulkContainerDumpExportRepositoryJsonListener* listener
