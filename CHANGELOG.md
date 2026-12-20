@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Review: what R5 can take from RenkuOS's pre-PR review skills (design)
+
+- **Problem:** RenkuOS issue #1687 proposes two MIT agent skills for review before a pull request (`strict-code-reviewer` with `pr-preflight.sh`, and `security-reviewer` with a Linux CVE catalogue), in RenkuOS/Source pull request #1704 (open, not merged). The owner asked what R5 can use.
+- **What changed:** `docs/design/REVIEW-SKILLS-1687.md` lists each item with licence, author and status, compares every check with `check-pr-policy.py`, `check-smap.py`, `scripts/quality/` and `docs/REVIEW-RULES.md`, and proposes four options. Recommended: the concrete kernel and driver traps (mutex self-deadlock on unwind, spinlocks and interrupts, firmware as untrusted input, publish-before-init, `uint16` wrap, `dirent` offsets, `ReturnAddress()`) as a section of `docs/REVIEW-RULES.md`, a fixed security-audit template in `docs/reviews/`, and one warning check for `ReturnAddress()` used as identity.
+- **Limits:** paper only; no skill, rule or check is added until the owner chooses. Most of `pr-preflight.sh` is already in R5; sign-off, two approvals, `x86_gcc2h`, the Mac QEMU profile and the A–F grade do not fit R5. The QEMU smoke-boot script is not published yet. The CVE IDs were not checked.
+- **Tested:** nothing to build; sources read with `gh` on 20 Dec 2026.
+
 ## 2026-12-20 - Login: an R5 icon, a sign-in card with the padlock (#5699)
 
 - **Problem:** Login carried Haiku's own Login icon (the dog with a card) unchanged.
