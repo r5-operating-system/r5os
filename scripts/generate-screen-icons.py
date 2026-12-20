@@ -88,6 +88,30 @@ def _rect(at, x0, y0, x1, y1):
 
 
 def build_icon(content: bool) -> bytes:
+	return build_screen(GLASS, True, _personalization if content else None)
+
+
+def _personalization(at, glass):
+	"""F4's picture: a window with a yellow tab and colour swatches."""
+	parts = []
+	x0, y0, x1, y1 = 70, 150, 450, 430
+	parts.append((_rect(at, x0 + 8, y0 + 10, x1 + 8, y1 + 10), floor.solid((0, 0, 0), 70)))
+	parts.append((_rect(at, x0 - 3, y0 - 73, x0 + 233, y0 + 3), floor.solid(INK)))
+	parts.append((_rect(at, x0 - 3, y0 - 3, x1 + 3, y1 + 3), floor.solid(INK)))
+	parts.append((_rect(at, x0 + 3, y0 + 3, x1 - 3, y1 - 3), floor.solid(PAPER)))
+	parts.append((_rect(at, x0 + 3, y0 - 67, x0 + 227, y0 - 3), floor.solid(YELLOW)))
+	for i, colour in enumerate(SWATCHES):
+		cx, cy = x0 + 40 + (i % 3) * 120, y0 + 40 + (i // 3) * 120
+		parts.append((_rect(at, cx - 2, cy - 2, cx + 92, cy + 92), floor.solid(INK)))
+		parts.append((_rect(at, cx + 2, cy + 2, cx + 88, cy + 88), floor.solid(colour)))
+	return parts
+
+
+def build_screen(glass, wave: bool, content=None) -> bytes:
+	"""F1 with `glass` (top and bottom colour), the soft wave or not, and
+	content(at, glass) giving parts on the glass in picture coordinates
+	(0..512 across and down, _glass). scripts/generate-crt-icons.py draws
+	the other programs' pictures with it."""
 	fl = floor.Floor(FRONT)
 	cast = [(u, v, h) for u in (0, W) for v in (0, D) for h in (H0, H1)]
 	cast += [(u, v, FOOT[5]) for u in FOOT[:2] for v in FOOT[2:4]]
@@ -113,22 +137,14 @@ def build_icon(content: bool) -> bytes:
 	parts.append((fl.face([(W - RIM_WIDTH, 0, H0 + RIM_WIDTH), (RIM_WIDTH, 0, H0 + RIM_WIDTH),
 		(RIM_WIDTH, 0, H1 - RIM_WIDTH), (W - RIM_WIDTH, 0, H1 - RIM_WIDTH)]), floor.solid(BEZEL)))
 	at = _glass(fl)
-	glass = _rect(at, 0, 0, 512, 512)
-	parts.append((glass, floor.linear(glass, GLASS[0], GLASS[1])))
-	wave = [at(256 + 409 * math.cos(t), 563 + 251 * math.sin(t))
-		for t in (2 * math.pi * i / 48 for i in range(48))]
-	parts.append((floor.clip(wave, glass), floor.solid(WAVE)))
+	face = _rect(at, 0, 0, 512, 512)
+	parts.append((face, floor.linear(face, glass[0], glass[1])))
+	if wave:
+		curve = [at(256 + 409 * math.cos(t), 563 + 251 * math.sin(t))
+			for t in (2 * math.pi * i / 48 for i in range(48))]
+		parts.append((floor.clip(curve, face), floor.solid(WAVE)))
 	if content:
-		x0, y0, x1, y1 = 70, 150, 450, 430
-		parts.append((_rect(at, x0 + 8, y0 + 10, x1 + 8, y1 + 10), floor.solid((0, 0, 0), 70)))
-		parts.append((_rect(at, x0 - 3, y0 - 73, x0 + 233, y0 + 3), floor.solid(INK)))
-		parts.append((_rect(at, x0 - 3, y0 - 3, x1 + 3, y1 + 3), floor.solid(INK)))
-		parts.append((_rect(at, x0 + 3, y0 + 3, x1 - 3, y1 - 3), floor.solid(PAPER)))
-		parts.append((_rect(at, x0 + 3, y0 - 67, x0 + 227, y0 - 3), floor.solid(YELLOW)))
-		for i, colour in enumerate(SWATCHES):
-			cx, cy = x0 + 40 + (i % 3) * 120, y0 + 40 + (i // 3) * 120
-			parts.append((_rect(at, cx - 2, cy - 2, cx + 92, cy + 92), floor.solid(INK)))
-			parts.append((_rect(at, cx + 2, cy + 2, cx + 88, cy + 88), floor.solid(colour)))
+		parts += content(at, face)
 	return floor.icon(parts)
 
 
