@@ -62,6 +62,9 @@ Five directions were put side by side first (`docs/design/appsolutely/options.ht
 | L6 | Get | The button turns into a ring that fills; you can keep looking, and the install goes on when the store closes; then it says Open |
 | L7 | Ratings | Stars and a few reviews from Haiku's server, for apps that server knows. Writing a review needs an account on that server: not looked into yet |
 | L8 | App updates | The Updates button in the bottom bar, with "Update all" at the top of its list. R5's own system stays in Settings › Software update |
+| L10 | Screenshots | Only the program's content: no tab and no window frame around a screenshot (owner: the tabs made it look messy). Appsolutely shows what the program draws |
+| L11 | Bottom bar icons | Haiku's own icons, not line glyphs: HaikuDepot's blue star (Discover), Tracker's folder (Categories), HaikuDepot's installed mark (Installed), SoftwareUpdater's icon (Updates) |
+| L12 | R5 Modern | The store follows the chosen theme. With R5 Modern the window gets its round corners (18) and the banner, cards, tabs, fields and buttons round ones (8 for cards, as `BCard` in THEMING S1); with R5 and Classic they stay square |
 | L9 | App page | Heading with the icon at the right (as in Settings), Get and the source choice, a large screenshot with a strip under it, tabs About, What's new, Ratings, Information, then a row "More like this" |
 
 Which existing piece each part would use (rule: R5 libraries first, then Haiku):
@@ -80,7 +83,8 @@ Which existing piece each part would use (rule: R5 libraries first, then Haiku):
 | Result list | Haiku `BColumnListView` or libr5ui `BSummaryListView` | screenshots in a row: neither draws them |
 | App page heading | `BPageHeader` (libr5ui) | nothing |
 | App page tabs | Haiku `BTabView` | nothing |
-| Icons | `r5_vector_icon_bitmap()`, `r5_file_icon_bitmap()`, `r5_mime_icon_bitmap()` (libr5icons) | nothing |
+| Icons | `r5_vector_icon_bitmap()`, `r5_file_icon_bitmap()`, `r5_mime_icon_bitmap()` (libr5icons); the bottom bar's icons are HVIF resources in `HaikuDepot.rdef` (`starblue`, `installed`), `TrackerIcons.rdef` (`R_BeosFolderIcon`) and `SoftwareUpdater.rdef` | nothing |
+| Round corners with R5 Modern | the controls' own radius and `BCard`'s (THEMING S1) | `BChoiceCard` with a picture: check that the picture is clipped to the round corner |
 | Engine | HaikuDepot's `model`, `packagemanagement`, `server`, `process` (copied, see above) | the source order of S3 |
 
 Patterns from other stores (the owner named the Mac App Store, the Microsoft Store and Steam) are used only as ideas: search by what an app does, filters beside results, screenshots in results, a banner that turns. No store's look or artwork is copied.
