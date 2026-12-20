@@ -191,6 +191,10 @@ const char* kDefaultPinned[] = {
 const char* kAppFolders[] = { "Applications", "Demos", "Games" };
 const char* kAppletFolder = "Desktop applets";
 
+// Settings is an item of its own at the top of the Deskbar menu, not a link
+// in those folders, so search and All apps add it by its signature (#5709).
+const char* kSettingsSignature = "application/x-vnd.R5OS-Settings";
+
 
 enum {
 	kKindApp = 0,
@@ -230,6 +234,8 @@ struct PanelItem {
 			BString				name;
 			BString				page;
 				// a Settings page id
+			BString				keywords;
+				// another name search finds the item by
 			bigtime_t			time;
 			BBitmap*			icon;
 			BBitmap*			bigIcon;
@@ -546,6 +552,7 @@ private:
 			bool				_IsHome(const PanelItem* item) const;
 			void				_AddTopLinks(BDirectory& root);
 			PanelItem*			_FindApp(const entry_ref& ref);
+			void				_AddSettingsApp();
 			void				_AddFolder(BDirectory& directory, int32 depth,
 									bool applets);
 
@@ -1052,7 +1059,33 @@ TMenuPanelView::_LoadApps()
 		BDirectory root(roots[r].String());
 		_AddTopLinks(root);
 	}
+	_AddSettingsApp();
 	std::sort(fApps.begin(), fApps.end(), name_before);
+}
+
+
+/*!	The Settings program, found by its signature: it is the Settings item
+	of the Deskbar menu, not a link in the menu folders. Search also finds
+	it as "Preferences", the name of Haiku's menu folder for the same pages.
+*/
+void
+TMenuPanelView::_AddSettingsApp()
+{
+	entry_ref ref;
+	if (be_roster->FindApp(kSettingsSignature, &ref) != B_OK)
+		return;
+	PanelItem* item = _FindApp(ref);
+	if (item == NULL) {
+		item = new(std::nothrow) PanelItem;
+		if (item == NULL)
+			return;
+		item->ref = ref;
+		item->link = ref;
+		item->kind = kKindApp;
+		item->name = display_name(ref);
+		fApps.push_back(item);
+	}
+	item->keywords = B_TRANSLATE("Preferences");
 }
 
 
@@ -1148,16 +1181,26 @@ TMenuPanelView::_BuildRows()
 		}
 	} else if (fMode == kModeSearch) {
 		const char* query = fSearch->Text();
-		// apps: a name that starts with the query first, then the others
+		// apps: the exact name first, then a name that starts with the
+		// query, then the others; another name of an item counts too
+		std::vector<PanelItem*> exact;
 		std::vector<PanelItem*> starts;
 		std::vector<PanelItem*> contains;
 		for (size_t i = 0; i < fApps.size(); i++) {
-			int32 at = fApps[i]->name.IFindFirst(query);
-			if (at == 0)
+			const PanelItem* app = fApps[i];
+			int32 at = app->name.IFindFirst(query);
+			int32 atKeyword = app->keywords.Length() > 0
+				? app->keywords.IFindFirst(query) : B_ERROR;
+			if (app->name.ICompare(query) == 0
+				|| (app->keywords.Length() > 0
+					&& app->keywords.ICompare(query) == 0)) {
+				exact.push_back(fApps[i]);
+			} else if (at == 0 || atKeyword == 0)
 				starts.push_back(fApps[i]);
-			else if (at > 0)
+			else if (at > 0 || atKeyword > 0)
 				contains.push_back(fApps[i]);
 		}
+		starts.insert(starts.begin(), exact.begin(), exact.end());
 		starts.insert(starts.end(), contains.begin(), contains.end());
 		if (!starts.empty()) {
 			PanelRow header = { kRowHeader, NULL, B_TRANSLATE("Apps"), y,
