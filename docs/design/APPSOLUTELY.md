@@ -43,7 +43,7 @@ Appsolutely is HaikuDepot rebuilt: its engine stays, its face changes (owner, 20
 |---|---|---|
 | S1 | Sources at the start | R5's own source and HaikuPorts. A person can turn on another source, such as RenkuPorts. RenkuOS's system source ("Renku") is never offered, because it carries its own `haiku` system package and could replace R5's system, the same reason R5 dropped Haiku's system source (`distro/image/r5_late_image:8-18`) |
 | S2 | Label | One label only: the badge **"Made for R5"** on apps from R5's own source. It comes from the source, not from a list. Other apps have no label and no source name on the card. The front-page row keeps its title "Enhanced for R5 Operating System" (23 Nov) |
-| S3 | An app in two sources | One card. Order: R5, then HaikuPorts, then other sources. The app page says "Also available from HaikuPorts" and lets the person pick the source and version |
+| S3 | An app in two sources | One card. Order: R5, then HaikuPorts, then other sources. The app page installs the first one; another source and version are behind "Install other version…" (L16), so the store's pick stays the normal choice (owner, 20 Dec 2026) |
 | S4 | Untested apps | Shown. Every app from a turned-on source is visible; the "Made for R5" row and badge show what is R5's own |
 | S5 | Turning a source on or off | Settings › Software update › Repositories (the tab of #5702), behind the lock. Appsolutely has a button that opens that tab; it has no source screen of its own |
 | S6 | Description and screenshots of R5's own apps | Not decided yet (owner: "hier moeten we even naar kijken"). Direction: first a small data file next to R5's packages (text, category, screenshots, no ratings), later perhaps an own server like Haiku's for ratings |
@@ -59,15 +59,18 @@ Five directions were put side by side first (`docs/design/appsolutely/options.ht
 | L3 | Banner | At the top of Discover; it shows three or four apps in turn every few seconds, with dots to pick one. Without a GPU it swaps without the fade |
 | L4 | Cards | Four per row, each with a screenshot across the top, then icon, name, one line and the badge |
 | L5 | Badge | "Made for R5" in tab yellow with a slow sheen on a GPU, plain yellow without one |
-| L6 | Get | The button turns into a ring that fills; you can keep looking, and the install goes on when the store closes; then it says Open |
+| L6 | Get | (replaced by L16) The button turns into a ring that fills; you can keep looking, and the install goes on when the store closes; then it says Open |
 | L7 | Ratings | Stars and a few reviews from Haiku's server, for apps that server knows. Writing a review needs an account on that server: not looked into yet |
 | L8 | App updates | The Updates button in the bottom bar, with "Update all" at the top of its list. R5's own system stays in Settings › Software update |
 | L10 | Screenshots | Only the program's content: no tab and no window frame around a screenshot (owner: the tabs made it look messy). Appsolutely shows what the program draws |
 | L11 | Bottom bar icons | Haiku's own icons, not line glyphs: Magnify's loupe (Discover, owner's pick), the plain folder of Haiku's directory type (Categories), a closed package box drawn for R5 in Haiku's style (Installed, owner's pick, `docs/design/appsolutely/icons/`), SoftwareUpdater's icon (Updates). The chosen button is filled with the accent colour, white text, like the chosen category |
 | L12 | R5 Modern | The store follows the chosen theme. With R5 Modern the window gets its round corners (18) and the banner, cards, tabs, fields and buttons round ones (8 for cards, as `BCard` in THEMING S1); with R5 and Classic they stay square |
 | L14 | App icon | A package box with HaikuDepot's green check (owner's pick, 20 Dec 2026): `docs/design/appsolutely/icons/appsolutely-app-icon.hvif`, shapes in `appsol_sketches.py` (I1 Installed, I2 app icon), which loads `old4_sketches.py` and the repository's `scripts/floor_icon.py` |
+| L15 | App heading | The app icon at the left, everything else aligned beside it: category, name, one line, the badges, then a row of facts as in Apple's and Microsoft's stores, each with a Haiku icon: rating (HaikuDepot's star), version (the package type), size (Tracker's boot volume), category (the folder type), license (the plain text type) (owner, 20 Dec 2026) |
+| L16 | Install | A block of its own at the right of the heading: Install, "Free · 142 MB" under it, and a small link "Install other version…" that opens the list of versions with their source. The store does not show the source here, because people should normally take the version the store picks (S3: R5 first). While installing the button itself fills as a progress bar in the accent colour with the percentage, a stop button beside it; after that it says Open (owner, 20 Dec 2026; replaces the progress ring and the source buttons) |
+| L17 | Versions tab | A fifth tab, Versions, between Ratings and Information; "Install other version…" opens it. Each row: version, source, date, size, and Install; the store's pick is marked and blue, the others are plain buttons; a version from a source that does not test on R5 says what that means in one line (owner, 20 Dec 2026) |
 | L13 | Categories | A page of its own from the bottom bar: the twelve categories of Haiku's server (Audio, Business, Development, Education, Fonts, Games, Graphics, Internet and Network, Productivity, Science and Mathematics, System and Utilities, Video), as cards like Settings home: a Haiku program icon, the name, one line, the number of apps and a few apps as labels (R5's own in yellow). The chosen category is drawn in the accent colour (blue by default; it follows the accent of Settings › Theme), as the chosen card on Settings home |
-| L9 | App page | Heading with the icon at the right (as in Settings), then the tabs About, What's new, Ratings, Information at the top, centred, in the style of the Tracker page in Settings (owner, 20 Dec 2026). About holds Get and the source choice, a large screenshot on the left with the other screenshots in a column on the right, a short text with the rating, and a row "More like this". What's new lists the versions with their source, Ratings the score and reviews, Information version, source, size, developer, license and website |
+| L9 | App page | Heading with the icon at the right (as in Settings), then (L15, L16) the tabs About, What's new, Ratings, Information at the top, centred, in the style of the Tracker page in Settings (owner, 20 Dec 2026). About holds a large screenshot on the left with the other screenshots in a column on the right, a short text with the rating, and a row "More like this". What's new lists the versions with their source, Ratings the score and reviews, Information version, source, size, developer, license and website |
 
 Which existing piece each part would use (rule: R5 libraries first, then Haiku):
 
@@ -78,7 +81,7 @@ Which existing piece each part would use (rule: R5 libraries first, then Haiku):
 | Search field | `BTextField` (libr5ui, placeholder and right-edge hint) | "type anywhere": the window sends key presses to the field |
 | Categories page | `BActionCard` (libr5ui; icon, title, summary, small labels; it already names the Store start page as its second user); category names from Haiku's server (`get-all-pkg-categories`) | nothing |
 | Banner | `BCard`, `B_CARD_DOCUMENT` (libr5ui) | the turning pictures and dots: not in libr5ui |
-| Get | `BAccentButton` (libr5ui) | the ring that fills: not in libr5ui or Haiku (Haiku has `BStatusBar`, a bar) |
+| Install | `BAccentButton` (libr5ui); "Install other version…" opens a `BPopUpMenu` (Haiku) | the button that fills as a progress bar: not in libr5ui or Haiku (Haiku has `BStatusBar`, a separate bar) |
 | Categories, source choice | `BSegmentedControl` (libr5ui) | nothing |
 | App cards | `BChoiceCard` with `SetPicture()` (libr5ui); `BActionCard` names "the R5 Hub and Store start page" as its second user | the badge on a card: `BChoiceCard` has a tag; check that it can be yellow |
 | Row of screenshots | `BCardStrip` (libr5ui) | nothing |
@@ -104,6 +107,8 @@ Patterns from other stores (the owner named the Mac App Store, the Microsoft Sto
 - **Checking packages.** The Package Kit checks a repository index against its checksum (`ValidateChecksumJob`); packages themselves carry no signature. HTTPS to the source is the only guard. R5's update channel list is signed (CHANGELOG, update service), but that covers R5's system updates only. A turned-on extra source is trusted as much as HaikuPorts; the Repositories tab should say so when a person adds one.
 
 ### Open points
+
+- Versions tab: whether an older version, or one from HaikuPorts, stays chosen at the next update. The solver picks by source priority (R5 first), so an update could move it back; whether the Package Kit can hold a version or a source for one package: not looked into yet.
 
 - S6, the data for R5's own apps.
 - Same-name tie-break inside the solver, and what HaikuDepot's map shows today.
