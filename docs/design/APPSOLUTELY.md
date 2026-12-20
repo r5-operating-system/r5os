@@ -46,7 +46,7 @@ Appsolutely is HaikuDepot rebuilt: its engine stays, its face changes (owner, 20
 | S3 | An app in two sources | One card. Order: R5, then HaikuPorts, then other sources. The app page installs the first one; another source and version are behind "Install other version…" (L16), so the store's pick stays the normal choice (owner, 20 Dec 2026) |
 | S4 | Untested apps | Shown. Every app from a turned-on source is visible; the "Made for R5" row and badge show what is R5's own |
 | S5 | Turning a source on or off | Settings › Software update › Repositories (the tab of #5702), behind the lock. Appsolutely opens that tab from File › Sources… (L26); it has no source screen or menu of its own |
-| S6 | Description, screenshots and reviews of R5's own apps | For now GitHub Pages (owner, 20 Dec 2026): the files the store fetches (`/__repository`, `/__reference`, `/__pkg/all-<source>-<lang>.json.gz`, `/__pkgicon/all.tar.gz`, `/__pkgscreenshot/`) are made by a script from a data folder in git and served as plain files. No reviews for R5's apps until an own small server for accounts and reviews exists (not Java, no copy of HaikuPorts); their Reviews tab is hidden until then. HaikuPorts' apps keep their data and reviews from Haiku's server. The store knows one server address today (`ServerSettings.cpp:22`, `CreateFullUrl` at `:56`), so it needs a change to take R5's source from Pages and the rest from Haiku: a server address per source. Where the later review server runs: open |
+| S6 | Description, screenshots and reviews of R5's own apps | For now GitHub Pages (owner, 20 Dec 2026): the files the store fetches (`/__repository`, `/__reference`, `/__pkg/all-<source>-<lang>.json.gz`, `/__pkgicon/all.tar.gz`, `/__pkgscreenshot/`) are made by a script from a data folder in git and served as plain files. No reviews for R5's apps until an own small server for accounts and reviews exists (not Java, no copy of HaikuPorts); their Reviews tab is hidden until then. HaikuPorts' apps keep their data and reviews from Haiku's server. The store knows one server address today (`ServerSettings.cpp:22`, `CreateFullUrl` at `:56`), so Appsolutely gets a server address per source as part of building it (owner, 20 Dec 2026): R5's source from Pages, the rest from Haiku. Where the later review server runs: open |
 
 ### Store look (owner, 20 Dec 2026)
 
@@ -141,7 +141,7 @@ Facts:
 
 - Versions tab: whether an older version, or one from HaikuPorts, stays chosen at the next update. The solver picks by source priority (R5 first), so an update could move it back; whether the Package Kit can hold a version or a source for one package: not looked into yet.
 
-- S6: a server address per source in the store; later, where the review server runs and in which language.
+- S6: later, where the review server runs and in which language.
 - Same-name tie-break inside the solver, and what HaikuDepot's map shows today.
 - What RenkuPorts packages require, before anyone suggests turning that source on.
 - The online R5 source itself (#4576, 2 Dec comment).
