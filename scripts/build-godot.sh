@@ -19,12 +19,12 @@
 # GODOT_TARGET  template_debug (default), template_release or editor; the
 #             templates package needs both templates (distro/godot/pack-godot.sh).
 # GODOT_PACKAGE  yes: build what the packages ship (distro/godot/pack-godot.sh)
-#             into $GODOT_SRC/out/package: a release build as Godot makes
-#             its own (production=yes: no debug symbols, full link-time
-#             optimization), and the templates with Godot's default
+#             into $GODOT_SRC/out/package: a release build
+#             (production=yes: no debug symbols; no link-time optimization,
+#             like everything R5 builds), and the templates with Godot's default
 #             disable_path_overrides=yes (a game runs only its own pack, not
 #             --path, --main-pack or --script). Without it the build is the
-#             test build in $GODOT_SRC/out (no LTO, overrides on). Switching
+#             test build in $GODOT_SRC/out (overrides on). Switching
 #             between the two rebuilds everything (the options change the
 #             flags of every file).
 # GODOT_JOBS  parallel jobs (default: the number of CPUs).
@@ -139,8 +139,8 @@ fi
 # disable_path_overrides=no (the test build): the test template runs a
 # project folder with --path and --script. The packaged templates keep
 # Godot's default, yes: a game runs only its own pack (GODOT_PACKAGE).
-# production=yes (GODOT_PACKAGE): Godot's release settings; the R5 platform
-# turns its lto=auto into full LTO with GCC (platform/r5/detect.py).
+# production=yes (GODOT_PACKAGE): Godot's release settings without LTO; the
+# R5 platform turns its lto=auto into none (platform/r5/detect.py).
 # module_raycast_enabled=no: Embree does not know Haiku (platform/r5/README.md).
 cd "$SRC"
 build_start=$(date +%s)

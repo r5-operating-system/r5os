@@ -49,7 +49,7 @@ done
 E="$(basename "$EDITOR_PKG")"
 T="$(basename "$TEMPLATES_PKG")"
 has "editor info" "$WORK/$E.info" "name: godot" "architecture: x86_64" "license: MIT" \
-	"provides: godot = " "provides: app:Godot = " \
+	"provides: godot = " "provides: app:godot = " \
 	"requires: haiku>=r1~beta6_r5_10103" "requires: lib:libgl" "requires: lib:libvulkan" \
 	"requires: godot_templates=="
 has "editor file" "$WORK/$E.list" "Godot" "Applications" "x-godot-project" \
