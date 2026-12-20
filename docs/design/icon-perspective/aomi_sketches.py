@@ -647,9 +647,10 @@ def surfer4(variant):
 		recolour(icon, BODY, skin_to((255, 255, 255), (196, 206, 222)))
 		# Six one-pixel shapes fill in where the foot meets the board and
 		# at the hand, in the board's yellow and the skin's shadow; the
-		# owner saw the yellow one at the foot (20 Dec 2026).
-		recolour(icon, PIXELS, {(195, 164, 20): (0x4E, 0x7B, 0xFB),
-			(89, 70, 53): (120, 132, 150), (157, 129, 96): (196, 206, 222)})
+		# owner saw the yellow one at the foot and asked for the outline
+		# there (20 Dec 2026): black.
+		recolour(icon, PIXELS, {(195, 164, 20): (0, 0, 0),
+			(89, 70, 53): (0, 0, 0), (157, 129, 96): (0, 0, 0)})
 	if variant == "L4":
 		recolour(icon, BODY, skin_to((140, 196, 255), (40, 110, 210)))
 	icon["shapes"] = [s for k, s in enumerate(icon["shapes"]) if k not in LAND]
