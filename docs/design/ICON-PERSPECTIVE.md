@@ -453,3 +453,22 @@ The owner asked for the same session for Aomi, the web browser. Its icon (owner,
 ![Aomi round 4 on a dark background](icon-perspective/aomi-round4-dark.png)
 
 **Chosen (owner, 20 Dec 2026): L3.** WebPositive's icon with the globe all lagoon water, the board in the ring blue, a spray of lagoon water in place of the fire, and the surfer all white with dark hair. This ends the Aomi design.
+
+## 12. Patience icon (from 20 Dec 2026)
+
+The owner asked for Patience next, in perspective. Its icon (`scripts/generate-patience-cards.py`) is an R5 card back behind a face with a heart, both flat from the front, without the Haiku outline and without a floor (conflict C5).
+
+**Round 1: five directions** (`icon-perspective/patience_sketches.py`), drawn like Writan's: floor axes, light from the upper left, a round black line of 2.0 units, a shadow on the floor to the right, the colours of today's icon (the blue back, the red heart). P1 two cards lying on the floor; P2 a deck lying on the floor with the ace of hearts across it; P3 three cards standing in a fan; P4 a Klondike column; P5 the ace standing on the deck. Haiku's Pairs icon is shown for comparison.
+
+![Patience round 1](icon-perspective/patience-round1.png)
+![Patience round 1 on a dark background](icon-perspective/patience-round1-dark.png)
+
+**Round 2: P2, bigger, the top card with its own line.** The owner chose P2 and asked for the ace to have an outline of its own (in round 1 only the part over the deck's edge had one, a mistake of the sketch) and for a bigger icon. The deck is now 27 by 38 units instead of 22 by 32. P2a the ace as turned as in round 1; P2b the ace less turned; P2c the ace almost straight, on the deck. The owner also looked at the three card games in the HVIF Store (BeSpider, LGPL; QSoloCards and LSkat, MIT): all an upright card with a spade, none used.
+
+![Patience round 2](icon-perspective/patience-round2.png)
+![Patience round 2 on a dark background](icon-perspective/patience-round2-dark.png)
+
+**Chosen (owner, 20 Dec 2026): P2b.** A deck of R5 blue backs lying on the floor, the ace of hearts lying on it a little turned, with its own outline. The real icon is still today's; making it in `generate-patience-cards.py` is a separate pull request.
+
+![Patience P2b](icon-perspective/patience-p2b.png)
+![Patience P2b on a dark background](icon-perspective/patience-p2b-dark.png)
