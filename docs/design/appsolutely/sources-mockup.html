@@ -44,12 +44,14 @@ main{padding:12px;min-height:560px}
 .row{display:flex;gap:8px;align-items:center}
 .acc{font:700 12.5px Manrope,sans-serif;padding:6px 22px;border-radius:4px;border:1px solid #0a62c9;background:linear-gradient(#2f93ff,#0a7cff);color:#fff;cursor:pointer}
 .btn{font:600 12.5px Manrope,sans-serif;padding:6px 18px;border-radius:4px;border:1px solid #a9b1be;background:linear-gradient(#fff,#eceff3);color:#1b2230}
-.tag{display:inline-block;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:700;background:#e3efff;color:#1f4f9a}
-.made{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 7px;border-radius:9px;font-size:10.5px;font-weight:800;color:#3d2f00;white-space:nowrap;
-background:linear-gradient(110deg,#ffd633,#fff0a6 30%,#ffd633 45%,#ffd633);background-size:300% 100%;animation:holo 4.5s linear infinite;box-shadow:inset 0 0 0 1px #d6ae12}
-.made::before{content:"";width:5px;height:5px;border-radius:50%;background:#3d2f00}
+.tag{display:inline-block;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:600;background:rgba(120,135,160,.12);color:var(--sub)}
+/* labels: soft tints, coloured text (owner: much subtler) */
+.made{display:inline-flex;align-items:center;gap:4px;padding:1px 8px 1px 7px;border-radius:9px;font-size:10.5px;font-weight:700;color:#8a6a00;white-space:nowrap;
+background:linear-gradient(110deg,#fff6d1,#fffbe8 30%,#fff6d1 45%,#fff6d1);background-size:300% 100%;animation:holo 6s linear infinite;box-shadow:inset 0 0 0 1px #f0dc8a}
+.made::before{content:"";width:5px;height:5px;border-radius:50%;background:#e0b400}
+.dark .made{color:#f3d36b;background:rgba(255,214,51,.12);box-shadow:inset 0 0 0 1px rgba(255,214,51,.28);animation:none}.dark .tag{background:rgba(255,255,255,.08)}
 @keyframes holo{to{background-position:-300% 0}}
-.flat .made{background:#ffd633}
+.flat .made{background:#fff6d1}.dark.flat .made{background:rgba(255,214,51,.12)}
 .seg{display:inline-flex;margin:12px 0 0;padding:2px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}
 .seg span{padding:4px 14px;border-radius:3px;font-weight:600}.seg span.on{background:var(--card);box-shadow:0 0 0 1px var(--line);font-weight:800}
 h2{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:800;margin:16px 0 8px}
@@ -160,7 +162,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .modern .pills{border-radius:8px}.modern .pills span{border-radius:6px}
 
 /* app heading with facts (version, size...) like Apple's and Microsoft's stores; install block in three places (owner: a block at the right of the heading) */
-.apphead{align-items:flex-start;gap:18px}.apphead .appicon{width:96px;height:96px;margin:4px 0 0;flex:none;font-size:11px}.apphead .hr{align-self:center}.apphead .hl{flex:1}.apphead .hr{display:flex;flex-direction:column;align-items:center;gap:10px}
+.apphead{align-items:center;gap:18px;padding:18px}.apphead .hl{height:104px;display:flex;flex-direction:column;justify-content:space-between}.apphead .facts{margin-top:0}.apphead h1{line-height:1.15}.apphead .appicon{width:104px;height:104px;margin:0;flex:none;font-size:11px}.apphead .hr{align-self:center}.apphead .hl{flex:1}.apphead .hr{display:flex;flex-direction:column;align-items:center;gap:10px}
 .facts{display:flex;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 .facts div{display:flex;flex-direction:column;padding:0 18px;border-left:1px solid var(--line)}.facts div:first-child{padding-left:0;border:0}
 .facts div{flex-direction:row;align-items:center;gap:8px}.facts img{width:24px;height:24px}.facts p{margin:0;display:flex;flex-direction:column}
@@ -178,10 +180,10 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .ix{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--sub);display:none;place-items:center;font-size:12px}
 .ib.busy+.ix{display:grid}
 .isub{font-size:11px;color:var(--sub);text-align:center}.iother{font-size:11.5px;color:var(--sel);text-decoration:none;text-align:center}.iother:hover{text-decoration:underline}.irow{display:flex;align-items:center;gap:6px;width:100%}.irow .ib{flex:1}
-.hr{align-self:stretch!important;display:flex;align-items:stretch;justify-content:flex-end;width:210px;padding:14px 14px 6px;margin:-4px -8px -4px 0;background:var(--card);border:1px solid var(--line);border-radius:6px}
+.hr{align-self:stretch!important;display:flex;align-items:stretch;justify-content:flex-end;width:250px;height:104px;box-sizing:border-box;padding:10px 14px 6px;margin:0;background:var(--card);border:1px solid var(--line);border-radius:6px}
 .modern .hr{border-radius:8px}
-.apphead .hr{justify-content:space-between!important}.pick{display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 5px;border-radius:9px;font-size:10.5px;font-weight:800;color:#fff;background:var(--sel);white-space:nowrap}.pick img{width:11px;height:11px;filter:brightness(0) invert(1)}
-.hlabels{display:flex;flex-wrap:wrap;justify-content:center;gap:5px}
+.apphead .hr{justify-content:space-between!important}.pick{display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 5px;border-radius:9px;font-size:10.5px;font-weight:700;color:var(--sel);background:color-mix(in srgb,var(--sel) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sel) 22%,transparent);white-space:nowrap}.pick img{width:11px;height:11px}
+.hlabels{display:flex;flex-wrap:nowrap;justify-content:center;gap:5px}
 .getA{flex-direction:column;gap:3px;width:100%}.getA .ib{width:100%}.getA .isrc{width:100%;justify-content:center}
 .ga .getA{display:flex}
 .modern .ib,.modern .isrc{border-radius:7px}
@@ -244,7 +246,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
   <section class="view" data-view="app">
    <div class="card ph apphead">
     <span class="big noicon appicon">Godot<br>icon</span>
-    <div class="hl"><h1 style="margin-top:4px">Godot</h1><div class="d">Make 2D and 3D games and export them to R5, Windows, Linux and the web.</div>
+    <div class="hl"><h1>Godot</h1><div class="d">Make 2D and 3D games and export them to R5, Windows, Linux and the web.</div>
      <div class="facts"><div><img src="shots/f-rating.png" alt=""><p><b>4.7</b><span>212 ratings</span></p></div><div><img src="shots/f-version.png" alt=""><p><b>4.5</b><span>Version</span></p></div><div><img src="shots/f-size.png" alt=""><p><b>142 MB</b><span>Size</span></p></div><div><img src="shots/f-category.png" alt=""><p><b>Develop</b><span>Category</span></p></div><div><img src="shots/f-license.png" alt=""><p><b>MIT</b><span>License</span></p></div></div>
      </div>
     <div class="hr"><div class="hlabels"><span class="made">Made for R5</span><span class="pick"><img src="shots/f-rating.png" alt="">Editor's pick</span><span class="tag">Vulkan</span></div><div class="getA inst"></div></div>
