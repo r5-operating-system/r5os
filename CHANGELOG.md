@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - NVMe drives: an icon of their own (#5699)
+
+- **Problem:** an NVMe drive showed Haiku's hard disk icon, the same `kDriveIcon` as the other disk drivers.
+- **What changed:** the owner chose N5 without the label in pull request #5714 (`docs/design/ICON-PERSPECTIVE.md`, section 15): an M.2 drive lying on Haiku's floor axes, a green board with gold contacts under an aluminium heat spreader, with the black line and its shadow. New `scripts/generate-nvme-icon.py` writes it as `kDriveIcon` of `nvme_disk.cpp` (808 bytes) in an MIT snippet; the driver code that hands it out is unchanged. Other drives keep the hard disk. The comment in `BootPrompt.rdef` no longer says NVMe has the same bytes.
+- **Mistake:** the first version kept the blue label; I had read the owner's "yes" as my recommendation. Removed before the commit.
+- **Limits:** `B_GET_ICON_NAME` still names `devices/drive-harddisk`; no icon of that name is in the image, so the vector icon is used (`get_device_icon()` in `Mime.cpp`). Someone who installs one in a data `icons` folder sees that instead. Checked with the Python renderer of the design PR, not with Haiku's. Not compiled here.
+- **Tested:** `generate-nvme-icon.py --check`; the HVIF rendered next to the sketch at 16 to 128 px (64 px bounds 4..58 by 14..62, outline share 100 %); `check-pr-policy.py`. Build, QEMU with an NVMe disk: not yet (the lead builds).
+
+- Build test (lead, QEMU with an NVMe boot disk): the desktop still showed R5's drive icon. Cause: R5's Tracker `IconCache` gives every local, non-optical volume `kR5DriveIcon` and the boot disk (`B_BOOT_DISK`) the same, and never asks the device, so `BVolume::GetIcon()` and the driver's `B_GET_VECTOR_ICON` were not reached. Fix: a volume whose device is under `/dev/disk/nvme/` (and the boot disk when it is one) now takes the driver's icon; other drives keep R5's drive icon. DriveSetup's list is not changed by this.
+
+- Second build test (lead, QEMU, NVMe boot): still R5's drive icon. Cause, from the code: `get_device_icon()` (`Mime.cpp`) opens the device, and disk nodes are `0600` root in R5 (`docs/MULTIUSER.md`, "Disks and partitions"); Tracker runs as the session's account (uid 1001), so the open fails and the fallback drew R5's drive. The first fix (asking `BVolume::GetIcon()`) could not work. Fix: the generator also writes `distro/desktop/src/kits/tracker/r5_nvme_drive_icon.h` (`kR5NVMeDriveIcon`, the same 808 bytes), and `IconCache` draws it for a volume on `/dev/disk/nvme/`. No device permission changes. DriveSetup started by an account still cannot read the driver's icon (unchanged; it shows its default picture).
+
 ## 2026-12-20 - A flat screen, and a new Personalization icon (#5699)
 
 - **Problem:** the Screen icon was Haiku's CRT monitor, which looks old, and the Personalization category of Settings used Haiku's Appearance glasses, which the owner finds childish.
