@@ -568,11 +568,12 @@ def black(sc, mask):
 PEN_DU = PEN_DH * math.sqrt(5) / 3
 
 
-def c2_round5(size):
+def c2_round5(size, pen_length=1.0):
 	sc = Scene(size, (32, 62))
 	S, H = 31, 6
 	nib_at = (13, 11, H)
-	end = (13 - PEN_DU, 11 + PEN_DV, H + PEN_DH)
+	f = pen_length
+	end = (13 - PEN_DU * f, 11 + PEN_DV * f, H + PEN_DH * f)
 	sc.shadow([(u, v, h) for u0, v, h in (nib_at, end) for u in (u0 - 2.5, u0 + 2.5)])
 	sc.box_shadow(0, S, 0, S, H)
 	sc.box(0, S, 0, S, 0, H, PAPER, PAPER_SIDE, PAPER_DARK)
@@ -608,6 +609,32 @@ def round5():
 	cw = 140
 	for name, background, text in (("writan-round5.png", (255, 255, 255, 255), (40, 40, 40, 255)),
 			("writan-round5-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 48 + 30), background)
+		draw = ImageDraw.Draw(sheet)
+		y = 10
+		for size in (128, 64, 32, 16):
+			for i, (label, f) in enumerate(row):
+				sheet.alpha_composite(f(size), (10 + i * cw + (cw - size) // 2, y))
+			y += size + 12
+		for i, (label, f) in enumerate(row):
+			draw.text((10 + i * cw + 6, y), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)
+
+
+# --- Round 6 (owner, 20 Dec 2026): a shorter pen -------------------------
+# The pen stuck out far past the pad. Same nib, same 45 degrees (all three
+# components scale together), shorter.
+
+ROUND6 = [("100 % (round 5)", 1.0), ("85 %", 0.85), ("75 %", 0.75), ("65 %", 0.65)]
+
+
+def round6():
+	refs = {l: mi.parse(mi.load(p, i)) for l, p, i in mi.HAIKU_SAMPLE if l == "StyledEdit"}
+	row = [("StyledEdit", lambda z: mi.render(refs["StyledEdit"], z))] + [
+		(label, lambda z, f=f: c2_round5(z, f)) for label, f in ROUND6]
+	cw = 140
+	for name, background, text in (("writan-round6.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("writan-round6-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
 		sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 48 + 30), background)
 		draw = ImageDraw.Draw(sheet)
 		y = 10
