@@ -21,9 +21,10 @@ CARD_WIDTH by CARD_HEIGHT, with a palette of 256 colours). Patience
 carries that PNG as a resource and scales it to the size a card is shown.
 Nothing is edited by hand.
 
-It also writes the vector_icon of distro/apps/patience/Patience.rdef: two
-cards, an R5 blue back with its white inner edge behind a white face with
-a red heart. R5's own drawing, MIT.
+It also writes the vector_icon of distro/apps/patience/Patience.rdef: a
+deck of R5 blue backs with the ace of hearts on it, on Haiku's floor axes
+(owner, 20 Dec 2026). R5's own drawing, MIT. --icon writes only the icon,
+without the SVG.
 
 --check compares instead of writing: the icon byte for byte, the atlas by
 its pixels (a newer rsvg may move an edge by a step of grey; up to 1 in
@@ -77,14 +78,6 @@ OPAQUE_FROM = 240
 CORNER = 0.075
 	# the corner radius as a share of the width (Doubles' 6 on 80)
 SUPERSAMPLE = 2
-
-
-def load_icons():
-	spec = importlib.util.spec_from_file_location("writan_icons",
-		SCRIPTS / "generate-writan-icons.py")
-	module = importlib.util.module_from_spec(spec)
-	spec.loader.exec_module(module)
-	return module
 
 
 # --- The card faces ----------------------------------------------------------
@@ -214,94 +207,128 @@ def atlas_differs(new: Image.Image, path: pathlib.Path) -> bool:
 
 
 # --- The icon ----------------------------------------------------------------
+# Chosen by the owner on 20 Dec 2026 (docs/design/ICON-PERSPECTIVE.md,
+# section 12, "P2b with the ace's shadow"): a deck of R5 blue backs lying on
+# Haiku's floor axes, the ace of hearts lying on it a little turned, each
+# with the black line, the ace's shadow on the deck and the deck's on the
+# floor. Written with scripts/floor_icon.py.
 
-def turned(points: list, angle: float, cx: float, cy: float) -> list:
-	c = math.cos(math.radians(angle))
-	s = math.sin(math.radians(angle))
+_spec = importlib.util.spec_from_file_location("floor_icon", SCRIPTS / "floor_icon.py")
+floor = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(floor)
 
-	def turn(x: float, y: float) -> tuple:
-		dx, dy = x - cx, y - cy
-		return (cx + dx * c - dy * s, cy + dx * s + dy * c)
+FRONT = (32.0, 60.0)		# the deck's front corner; the sketch's (33, 62)
+				# moved up and left one, as the line now lies outside
+DECK_W, DECK_L, DECK_H = 27.0, 38.0, 7.0
+ACE_AT = (12.0, 16.0)		# the ace's middle on the deck, (u, v)
+ACE_TURN = 0.28			# radians, in the floor's plane
+ACE_THICK = 0.9
+CARD_LIFT = 3.0			# the ace's shadow is cast as from this height: a
+				# true 0.9 would hide it
+BACK_INSET = 3.0		# the white line on the back
+BACK_LINE = 0.7
+HEART_SIZE = 13.0 * DECK_W / 22.0
+CORNER_HEART = 4.2
 
-	result = []
-	for point in points:
-		x, y = turn(point[0], point[1])
-		ix, iy = turn(point[2], point[3])
-		ox, oy = turn(point[4], point[5])
-		result.append((x, y, ix, iy, ox, oy))
-	return result
-
-
-def heart(cx: float, cy: float, size: float) -> list:
-	"""A heart of `size` wide, point down, centred on (cx, cy)."""
-	s = size / 2
-	top = cy - s * 0.55
-	return [
-		(cx, top + s * 0.25, cx - s * 0.1, top - s * 0.2,
-			cx + s * 0.1, top - s * 0.2),
-		(cx + s, top + s * 0.15, cx + s, top - s * 0.45,
-			cx + s, top + s * 0.7),
-		(cx, cy + s * 1.0, cx + s * 0.55, cy + s * 0.55,
-			cx - s * 0.55, cy + s * 0.55),
-		(cx - s, top + s * 0.15, cx - s, top + s * 0.7,
-			cx - s, top - s * 0.45),
-	]
+BACK = ((0x38, 0x98, 0xFF), (0x00, 0x6A, 0xD6))
+FACE = ((0xFF, 0xFF, 0xFF), (0xE6, 0xEC, 0xF4))
+SIDE_LEFT = (214, 220, 230)
+SIDE_RIGHT = (170, 178, 192)
+PAGE_LEFT = (170, 178, 192)
+PAGE_RIGHT = (140, 146, 158)
+HEART = (0xE5, 0x48, 0x4D)
 
 
-def build_icon(icons) -> bytes:
-	styles = [
-		icons.solid(0x00, 0x00, 0x00, 46),                          # 0 shadow
-		icons.gradient(icons.linear((14, 6), (40, 58), 1.0),
-			[(0.0, (0x38, 0x98, 0xFF)), (1.0, (0x00, 0x6A, 0xD6))]), # 1 back
-		icons.solid(0xFF, 0xFF, 0xFF, 170),                         # 2 edge
-		icons.gradient(icons.linear((30, 8), (52, 60), 1.0),
-			[(0.0, (0xFF, 0xFF, 0xFF)), (1.0, (0xE6, 0xEC, 0xF4))]), # 3 face
-		icons.solid(0x0F, 0x17, 0x2A, 60),                          # 4 line
-		icons.solid(0xE5, 0x48, 0x4D),                              # 5 heart
-	]
-	paths = []
-	shapes = []
-
-	def add(style: int, points: list, stroke: int | None = None) -> None:
-		paths.append(icons.path_bytes(points, True))
-		shapes.append(icons.shape(style, [len(paths) - 1], stroke=stroke))
-
-	back = icons.rounded_rect(8, 8, 30, 46, 4)
-	face = icons.rounded_rect(24, 10, 30, 46, 4)
-	back = turned(back, -12, 23, 31)
-	face = turned(face, 9, 39, 33)
-	add(0, [(x + 1.2, y + 1.6, ix + 1.2, iy + 1.6, ox + 1.2, oy + 1.6)
-		for x, y, ix, iy, ox, oy in back])
-	add(1, back)
-	inner = turned(icons.rounded_rect(11, 11, 24, 40, 2.4), -12, 23, 31)
-	paths.append(icons.path_bytes(inner, True))
-	shapes.append(icons.shape(2, [len(paths) - 1], stroke=1))
-	add(0, [(x + 1.2, y + 1.6, ix + 1.2, iy + 1.6, ox + 1.2, oy + 1.6)
-		for x, y, ix, iy, ox, oy in face])
-	add(3, face)
-	paths.append(icons.path_bytes(face, True))
-	shapes.append(icons.shape(4, [len(paths) - 1], stroke=1))
-	add(5, turned(heart(39, 33, 15), 9, 39, 33))
-	return icons.hvif(styles, paths, shapes)
+def rect_uv(cu, cv, w, l, turn):
+	c, s = math.cos(turn), math.sin(turn)
+	return [(cu + du * c - dv * s, cv + du * s + dv * c)
+		for du, dv in ((-w / 2, -l / 2), (w / 2, -l / 2), (w / 2, l / 2), (-w / 2, l / 2))]
 
 
-def rdef_block(icons, icon: bytes) -> str:
-	return ("// The icon: an R5 card back behind a face with a heart, made by\n"
-		"// scripts/generate-patience-cards.py.\n"
-		"resource vector_icon {\n" + icons.hvif_hex(icon) + "\n};\n")
+def heart_uv(cu, cv, size, turn):
+	"""A heart in the floor's plane, its point toward -v."""
+	points = []
+	c, s = math.cos(turn), math.sin(turn)
+	for i in range(40):
+		t = 2 * math.pi * i / 40
+		x = 16 * math.sin(t) ** 3 / 34 * size
+		y = (13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t)
+			- math.cos(4 * t)) / 34 * size
+		points.append((cu + x * c - y * s, cv + x * s + y * c))
+	return points
+
+
+def strip(fl, a, b, width, h):
+	"""A line of `width` units from a to b, (u, v), lying at height h."""
+	du, dv = b[0] - a[0], b[1] - a[1]
+	n = math.hypot(du, dv)
+	ou, ov = -dv / n * width / 2, du / n * width / 2
+	return [fl.p(a[0] + ou, a[1] + ov, h), fl.p(b[0] + ou, b[1] + ov, h),
+		fl.p(b[0] - ou, b[1] - ov, h), fl.p(a[0] - ou, a[1] - ov, h)]
+
+
+def build_icon() -> bytes:
+	fl = floor.Floor(FRONT)
+	W, L, D = DECK_W, DECK_L, DECK_H
+	ace = rect_uv(ACE_AT[0], ACE_AT[1], W, L, ACE_TURN)
+	parts = []
+	parts.append((fl.cast([(u, v, D + 1) for u in (0, W) for v in (0, L)]
+		+ [(u, v, 0) for u in (-1.5, W) for v in (-1.5, L + 1.5)]
+		+ [(u, v, D + CARD_LIFT) for u, v in ace]), floor.SHADOW))
+	# the deck
+	parts.append((fl.box_outline(0, W, 0, L, 0, D), floor.BLACK))
+	left, right, top = fl.box(0, W, 0, L, 0, D)
+	parts.append((left, floor.solid(SIDE_LEFT)))
+	parts.append((right, floor.solid(SIDE_RIGHT)))
+	parts.append((top, floor.linear(top, BACK[0], BACK[1])))
+	for k in range(1, int(D)):
+		parts.append((fl.face([(0, 0, k), (W, 0, k), (W, 0, k + 0.3), (0, 0, k + 0.3)]),
+			floor.solid(PAGE_LEFT)))
+		parts.append((fl.face([(0, 0, k), (0, L, k), (0, L, k + 0.3), (0, 0, k + 0.3)]),
+			floor.solid(PAGE_RIGHT)))
+	i = BACK_INSET
+	frame = [(i, i), (W - i, i), (W - i, L - i), (i, L - i)]
+	for n in range(4):
+		parts.append((strip(fl, frame[n], frame[(n + 1) % 4], BACK_LINE, D),
+			floor.solid((255, 255, 255), 170)))
+	# the ace's shadow on the deck
+	parts.append((floor.clip(fl.cast_on(ace, D, CARD_LIFT), top), floor.SHADOW))
+	# the ace
+	ace_top = [fl.p(u, v, D + ACE_THICK) for u, v in ace]
+	ace_all = floor.hull(ace_top + [fl.p(u, v, D) for u, v in ace])
+	parts.append((floor.grow(ace_all, floor.OUTLINE), floor.BLACK))
+	parts.append((ace_all, floor.solid(SIDE_RIGHT)))
+	parts.append((ace_top, floor.linear(ace_top, FACE[0], FACE[1])))
+	h = D + ACE_THICK
+	parts.append(([fl.p(u, v, h) for u, v in heart_uv(*ACE_AT, HEART_SIZE, ACE_TURN)],
+		floor.solid(HEART)))
+	(u0, v0), _, (u2, v2), _ = ace
+	cu, cv = u2 + (u0 - u2) * 0.16, v2 + (v0 - v2) * 0.12
+	parts.append(([fl.p(u, v, h) for u, v in heart_uv(cu, cv, CORNER_HEART, ACE_TURN)],
+		floor.solid(HEART)))
+	return floor.icon(parts)
+
+
+def rdef_block(icon: bytes) -> str:
+	return ("// The icon: a deck of R5 blue backs with the ace of hearts on it, on\n"
+		"// Haiku's floor axes (owner, 20 Dec 2026). Written by\n"
+		"// scripts/generate-patience-cards.py; do not edit the bytes by hand.\n"
+		"resource vector_icon {\n" + floor.quoted(icon) + "\n};\n")
 
 
 def main() -> int:
 	check = "--check" in sys.argv[1:]
 	fetch = "--fetch" in sys.argv[1:]
-	icons = load_icons()
+	only_icon = "--icon" in sys.argv[1:]
 
 	status = 0
-	icon = build_icon(icons)
+	icon = build_icon()
 	rdef = APP_RDEF.read_text(encoding="utf-8")
-	new_rdef = icons.replace_block(rdef,
-		r"(//[^\n]*\n)*resource vector_icon \{.*?\};\n",
-		rdef_block(icons, icon))
+	new_rdef = floor.replace_icon(rdef, rdef_block(icon), APP_RDEF.name)
+	if only_icon and not check:
+		APP_RDEF.write_text(new_rdef, encoding="utf-8", newline="\n")
+		print(f"{APP_RDEF.name}: icon {len(icon)} bytes")
+		return 0
 	source = source_path(fetch, required=not check)
 	if check:
 		if new_rdef != rdef:

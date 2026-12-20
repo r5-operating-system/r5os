@@ -1,228 +1,108 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Generate the HVIF icon of Doubles (docs/design/DOUBLES.md, "What is
-reused", Icon; preview docs/design/doubles-mockup/icon.html).
+"""Generate the HVIF icon of Doubles.
 
-The cube is the cube of Haiku's Sudoku icon (haiku/src/apps/sudoku/
-Sudoku.rdef: its outline and its three faces with their gradients), MIT,
-Copyright 2007-2009 Haiku, Inc. It is read from that file with
-`git show HEAD:...` (the haiku/ tree is not on disk in a worktree) and used
-four times, in a square of two by two seen from the side, back to front in
-sky blue, R5 blue, seafoam and gold (the gold one keeps Sudoku's own
-colours). No grid, no shadow; the four cubes fill the icon like a normal
-Haiku icon (owner, 15 Dec 2026). The placement is that of icon.html.
+Chosen by the owner on 20 Dec 2026 (docs/design/ICON-PERSPECTIVE.md,
+section 13, "D4a bigger"): a 4 tile lying on a 2 tile, the double, on
+Haiku's floor axes, in the game's own colours (docs/design/DOUBLES.md,
+"Tiles"), the 4 in Manrope Bold (distro/fonts/manrope) printed on its top
+along the 45 degree axis. Each tile has the black line; the top tile's
+shadow falls on the lower one, and the shadow of both on the floor, straight
+to the right. It replaces the four Sudoku cubes of 15 Dec 2026. R5's own
+drawing, MIT. Written with scripts/floor_icon.py.
 
-Writes the vector_icon of distro/apps/doubles/Doubles.rdef. MIT, like the
-Sudoku icon it comes from. Run from the repository root or from scripts/.
---check only compares and exits 1 when the rdef differs.
+Writes the vector_icon of distro/apps/doubles/Doubles.rdef. --check only
+compares and exits 1 when the rdef differs.
 """
 from __future__ import annotations
 
 import importlib.util
 import pathlib
-import re
-import subprocess
 import sys
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPTS))
-
-_spec = importlib.util.spec_from_file_location("writan_icons",
-	SCRIPTS / "generate-writan-icons.py")
-icons = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(icons)
-
 ROOT = SCRIPTS.parent
 APP_RDEF = ROOT / "distro" / "apps" / "doubles" / "Doubles.rdef"
-SUDOKU_RDEF = "haiku/src/apps/sudoku/Sudoku.rdef"
+FONT = ROOT / "distro" / "fonts" / "manrope" / "manrope-bold.ttf"
 
-SHAPE_FLAG_TRANSFORM = 1 << 1
+_spec = importlib.util.spec_from_file_location("floor_icon", SCRIPTS / "floor_icon.py")
+floor = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(floor)
 
-# Sudoku's icon: style 0 is the black of the outline, styles 1 to 3 the
-# gradients of the left, top and right face; path 2 is the outline of the
-# cube, paths 3 to 5 its faces (the same order as in Sudoku's shapes 9 to
-# 13). Checked below against the shapes themselves.
-OUTLINE_PATH = 2
-FACE_PATHS = (3, 4, 5)
-FACE_STYLES = (1, 2, 3)
+FRONT = (34.0, 60.0)		# the lower tile's front corner; the sketch's
+				# (34, 61) moved up one, as the line now lies outside
+TILE = 32.0			# the lower tile's sides
+HEIGHT = 6.0			# each tile's height
+TOP_AT = (3.0, 3.0)		# the top tile's front corner on the lower one
+TOP = TILE - 5.0		# the top tile's sides
+NUMBER = 0.72			# the number's em, of the tile's side
 
-# Each cube: the centre it is moved to and its colours (left, top and right
-# face: two gradient stops each), from icon.html. None keeps Sudoku's own.
-CUBES = [
-	((38.9, 16.6), [((150, 200, 255), (70, 140, 230)),
-		((255, 255, 255), (200, 228, 255)),
-		((60, 130, 220), (120, 182, 255))]),          # sky blue
-	((50.8, 21.2), [((56, 152, 255), (0, 100, 210)),
-		((235, 245, 255), (140, 195, 255)),
-		((0, 90, 200), (0, 132, 255))]),              # R5 blue
-	((30.0, 22.0), [((120, 205, 165), (60, 150, 110)),
-		((235, 255, 245), (170, 225, 195)),
-		((55, 140, 100), (101, 184, 145))]),          # seafoam
-	((41.9, 26.6), None),                             # gold
-]
-CUBE_SCALE = 0.6
-CUBE_ORIGIN = (30.0, 22.0)
-# The outline in pixels of the 64 grid (icon.html: 2.4).
-OUTLINE_WIDTH = 2.4
-MARGIN = 3.0
+# (tile colour, number colour), DOUBLES.md
+LOWER = ((0xD6, 0xEA, 0xFF), (0x33, 0x41, 0x55))	# the 2
+UPPER = ((0x38, 0x98, 0xFF), (0xFF, 0xFF, 0xFF))	# the 4
 
 
-def sudoku_icon() -> bytes:
-	text = subprocess.run(["git", "show", "HEAD:" + SUDOKU_RDEF], cwd=ROOT,
-		check=True, capture_output=True, text=True).stdout
-	block = text[text.index("resource vector_icon"):]
-	block = block[:block.index("};")]
-	return bytes.fromhex("".join(re.findall(r'\$"([0-9A-Fa-f]+)"', block)))
+def shade(rgb, f):
+	return tuple(max(0, min(255, int(c * f))) for c in rgb)
 
 
-def read_float_24(data: bytes) -> float:
-	value = (data[0] << 16) | (data[1] << 8) | data[2]
-	if value == 0:
-		return 0.0
-	sign = (value >> 23) & 1
-	exponent = ((value >> 17) & 0x3F) - 32
-	mantissa = (value & 0x1FFFF) << 6
-	bits = (sign << 31) | ((exponent + 127) << 23) | mantissa
-	import struct
-	return struct.unpack("<f", struct.pack("<I", bits))[0]
+def lighter(rgb, t):
+	return tuple(int(c + (255 - c) * t) for c in rgb)
 
 
-def read_coord(data: bytes, i: int) -> tuple:
-	if data[i] & 0x80:
-		value = ((data[i] & 0x7F) << 8) | data[i + 1]
-		return value / 102.0 - 128.0, i + 2
-	return data[i] - 32.0, i + 1
+def tile(fl, parts, u0, v0, side, h0, colour):
+	"""A tile's outline and faces; returns its top."""
+	parts.append((fl.box_outline(u0, u0 + side, v0, v0 + side, h0, h0 + HEIGHT), floor.BLACK))
+	left, right, top = fl.box(u0, u0 + side, v0, v0 + side, h0, h0 + HEIGHT)
+	parts.append((left, floor.solid(shade(colour, 0.82))))
+	parts.append((right, floor.solid(shade(colour, 0.62))))
+	parts.append((top, floor.linear(top, lighter(colour, 0.35), colour)))
+	return top
 
 
-def path_polygon(path: bytes) -> list:
-	"""The corner points of a path of straight lines (HVIF line or plain
-	points; the cube has no curves)."""
-	flags, count = path[0], path[1]
-	i = 2
-	points = []
-	if flags & 4:
-		raise SystemExit("unexpected command path in the cube")
-	per_point = 2 if flags & 8 else 6
-	for _ in range(count):
-		values = []
-		for _ in range(per_point):
-			value, i = read_coord(path, i)
-			values.append(value)
-		points.append((values[0], values[1]))
-	return points
-
-
-def shape_matrix(shape: bytes) -> list:
-	paths = shape[2]
-	flags = shape[3 + paths]
-	if not flags & SHAPE_FLAG_TRANSFORM:
-		raise SystemExit("the cube's face has no transformation")
-	start = 4 + paths
-	return [read_float_24(shape[start + 3 * n:start + 3 * n + 3])
-		for n in range(6)]
-
-
-def apply(matrix: list, point: tuple) -> tuple:
-	sx, shy, shx, sy, tx, ty = matrix
-	x, y = point
-	return (sx * x + shx * y + tx, shy * x + sy * y + ty)
-
-
-def recolour(style: bytes, stops: list | None) -> bytes:
-	"""A gradient style of Sudoku with new colours for its two stops."""
-	if stops is None:
-		return style
-	if style[0] != icons.STYLE_GRADIENT or style[3] != 2:
-		raise SystemExit("unexpected style in the cube")
-	flags = style[2]
-	if not flags & 4 or flags & 16:
-		raise SystemExit("the cube's gradient is not plain RGB")
-	head = 4 + (18 if flags & 2 else 0)
-	data = bytearray(style[:head])
-	rest = style[head:]
-	for n, colour in enumerate(stops):
-		offset = rest[n * 4]
-		data += bytes([offset, *colour])
-	return bytes(data)
+def number(fl, parts, text, u0, v0, side, h, colour):
+	"""`text` on a tile's top, reading along v, its top toward +u, centred
+	by its ink as the sketch did."""
+	font = floor.Font(FONT)
+	scale = NUMBER * side / font.units
+	xmin, ymin, xmax, ymax = font.advance_box(text)
+	cx, cy = (xmin + xmax) / 2, (ymin + ymax) / 2
+	uc, vc = u0 + side / 2, v0 + side / 2
+	for contour in font.contours(text):
+		if floor.area(contour) > 0:
+			raise SystemExit(f"{text}: holes are not drawn")
+		parts.append(([fl.p(uc + (y - cy) * scale, vc + (x - cx) * scale, h)
+			for x, y in contour], floor.solid(colour)))
 
 
 def build_icon() -> bytes:
-	styles, paths, shapes = icons.split_hvif(sudoku_icon())
-
-	# The faces of the cube: each takes its style and path, with the same
-	# transformation.
-	cube_shapes = [s for s in shapes if s[0] == icons.SHAPE_PATH
-		and s[2] == 1 and s[3] in FACE_PATHS]
-	if [(s[1], s[3]) for s in cube_shapes] != list(zip(FACE_STYLES,
-			FACE_PATHS)):
-		raise SystemExit("Sudoku's cube is not where it was")
-	matrix = shape_matrix(cube_shapes[0])
-	outline = path_polygon(paths[OUTLINE_PATH])
-
-	# Where each cube goes, then the four together fitted in the icon.
-	def place(centre: tuple) -> list:
-		s = CUBE_SCALE
-		return [s, 0.0, 0.0, s, centre[0] - s * CUBE_ORIGIN[0],
-			centre[1] - s * CUBE_ORIGIN[1]]
-
-	def compose(outer: list, inner: list) -> list:
-		a1, b1, c1, d1, e1, f1 = outer
-		a2, b2, c2, d2, e2, f2 = inner
-		return [a1 * a2 + c1 * b2, b1 * a2 + d1 * b2,
-			a1 * c2 + c1 * d2, b1 * c2 + d1 * d2,
-			a1 * e2 + c1 * f2 + e1, b1 * e2 + d1 * f2 + f1]
-
-	corners = []
-	for centre, _ in CUBES:
-		whole = compose(place(centre), matrix)
-		corners += [apply(whole, p) for p in outline]
-	left = min(x for x, _ in corners)
-	right = max(x for x, _ in corners)
-	top = min(y for _, y in corners)
-	bottom = max(y for _, y in corners)
-	k = min((64 - 2 * MARGIN) / (right - left),
-		(60 - 2 * MARGIN) / (bottom - top))
-	fit = [k, 0.0, 0.0, k, (64 - (right - left) * k) / 2 - left * k,
-		MARGIN - top * k]
-
-	# The outline's width is a whole number in the path's own units (the
-	# HVIF stroke transformer stores a byte).
-	stroke = max(1, round(OUTLINE_WIDTH / (matrix[0] * CUBE_SCALE * k)))
-
-	new_styles = [styles[0]]
-	new_paths = [paths[OUTLINE_PATH]] + [paths[p] for p in FACE_PATHS]
-	new_shapes = []
-	for centre, colours in CUBES:
-		whole = compose(fit, compose(place(centre), matrix))
-		transform = b"".join(icons.write_float_24(v) for v in whole)
-		face_styles = []
-		for n, style in enumerate(FACE_STYLES):
-			face_styles.append(len(new_styles))
-			new_styles.append(recolour(styles[style],
-				colours[n] if colours is not None else None))
-		new_shapes.append(bytes([icons.SHAPE_PATH, 0, 1, 0,
-			SHAPE_FLAG_TRANSFORM | icons.SHAPE_FLAG_TRANSFORMERS])
-			+ transform
-			+ bytes([1, icons.TRANSFORMER_STROKE, stroke + 128, 0, 4]))
-		for n in range(3):
-			new_shapes.append(bytes([icons.SHAPE_PATH, face_styles[n], 1,
-				n + 1, SHAPE_FLAG_TRANSFORM]) + transform)
-	return icons.hvif(new_styles, new_paths, new_shapes)
+	fl = floor.Floor(FRONT)
+	S, H = TILE, HEIGHT
+	parts = [(fl.cast([(u, v, 2 * H + 1) for u in (0, S) for v in (0, S)]
+		+ [(u, v, 0) for u in (-1.5, S) for v in (-1.5, S + 1.5)]), floor.SHADOW)]
+	lower = tile(fl, parts, 0, 0, S, 0, LOWER[0])
+	# the lower tile's 2 lies wholly under the top tile, so it is not drawn
+	u0, v0 = TOP_AT
+	corners = [(u, v) for u in (u0, u0 + TOP) for v in (v0, v0 + TOP)]
+	parts.append((floor.clip(fl.cast_on(corners, H, H), lower), floor.SHADOW))
+	tile(fl, parts, u0, v0, TOP, H, UPPER[0])
+	number(fl, parts, "4", u0, v0, TOP, 2 * H, UPPER[1])
+	return floor.icon(parts)
 
 
 def rdef_block(icon: bytes) -> str:
-	return ("// The icon: the cube of Haiku's Sudoku icon (MIT, Haiku, Inc.)\n"
-		"// four times, made by scripts/generate-doubles-icon.py.\n"
-		"resource vector_icon {\n" + icons.hvif_hex(icon) + "\n};\n")
+	return ("// The icon: a 4 tile lying on a 2 tile, on Haiku's floor axes (owner,\n"
+		"// 20 Dec 2026). Written by scripts/generate-doubles-icon.py; do not\n"
+		"// edit the bytes by hand.\n"
+		"resource vector_icon {\n" + floor.quoted(icon) + "\n};\n")
 
 
 def main() -> int:
 	check = "--check" in sys.argv[1:]
 	icon = build_icon()
 	rdef = APP_RDEF.read_text(encoding="utf-8")
-	new = icons.replace_block(rdef,
-		r"(//[^\n]*\n)*resource vector_icon \{.*?\};\n", rdef_block(icon))
+	new = floor.replace_icon(rdef, rdef_block(icon), APP_RDEF.name)
 	if check:
 		if new != rdef:
 			print(f"{APP_RDEF.name}: the icon differs; run "

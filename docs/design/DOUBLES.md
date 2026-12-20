@@ -111,7 +111,7 @@ Vulkan runs on Lavapipe, so the board looks the same, only slower. A move must s
 | Touchscreen swipe | `MouseDown`/`MouseUp` with the direction of the drag (the touchscreen is an absolute pointer) | Interface Kit; the only new input code |
 | Best score and the game in progress | a `BMessage` in `~/config/settings/Doubles` (`find_directory(B_USER_SETTINGS_DIRECTORY)`) | Storage Kit |
 | Translations | `B_TRANSLATE`, catalogs in `distro/catalogs` | R5 translation rule |
-| Icon | the cube of Haiku's Sudoku icon (`haiku/src/apps/sudoku/Sudoku.rdef`, MIT), four times in a square, recoloured sky, R5 blue, seafoam and gold, without the grid and without a shadow, filling the icon like a normal Haiku icon (owner, 15 Dec 2026). Preview: `doubles-mockup/doubles-icon.png`. Made as HVIF by a generator script, as Writan's and Sendan's icons are | Haiku's Sudoku icon |
+| Icon | a 4 tile lying on a 2 tile on Haiku's floor axes, in the game's colours, with the black line and the shadows (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 13), written by `scripts/generate-doubles-icon.py`. Until 20 Dec 2026 it was the cube of Haiku's Sudoku icon four times | Haiku's Sudoku icon |
 
 New code in Doubles itself: the game rules (`Board`), the tile renderer (one pipeline, instanced quads), and the swipe detection.
 
