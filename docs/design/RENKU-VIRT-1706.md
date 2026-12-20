@@ -118,6 +118,12 @@ Every port carries `Ported-from:` and `Ported-from-license:` trailers, SPDX snip
 author's copyright (Alan Shearer, Lionel Touati; Augustin Cavalier's two commits are Haiku's own
 and keep Haiku's header), and a `THIRD_PARTY_NOTICES.md` entry under the RenkuOS section.
 
+### Status (20 Dec 2026)
+
+The owner said yes to the first PR. Ported in #5720: A1, A2, A4 (header only; the `ASSERT` in
+`VMAddressSpace::Create()` is not taken), A5, A6, A7, B1, B2a (R5's destroy already ends in
+`RemoveAndPut()`; only a comment), B2b. A3 is left out on purpose. B3 and later wait.
+
 ## 5. How each would be tested
 
 Facts about the test machine (checked 20 Dec): WSL has `/dev/kvm`, the build user is in group

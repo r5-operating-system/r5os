@@ -60,14 +60,17 @@ x86_get_cpuid2(uint32_t eax, uint32_t ecx, cpuid_desc_t *descriptors)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Haiku, Inc.
+// SPDX-License-Identifier: MIT
 extern "C" int
 haiku_get_xsave_mask()
 {
-	if (x86_check_feature(IA32_FEATURE_EXT_XSAVE, FEATURE_EXT))
-		return IA32_XCR0_X87 | IA32_XCR0_SSE;
-
-	return 0;
+	// We're on x86_64, so the guest always has x87 and SSE, even if XSAVE
+	// isn't supported. NVMM doesn't support any registers beyond SSE (yet).
+	return IA32_XCR0_X87 | IA32_XCR0_SSE;
 }
+// SPDX-SnippetEnd
 
 
 extern "C" void
@@ -104,6 +107,13 @@ haiku_save_fpu(void* area, uint64_t xsave_features)
 			asm volatile("fnsave %0" : "=m" (*(char*)area));
 			break;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
+		case 0:
+			// The CPU has no XSAVE (see haiku_get_xsave_mask()). The guest
+			// still has x87 and SSE, which FXSAVE covers.
+		// SPDX-SnippetEnd
 		case IA32_XCR0_X87 | IA32_XCR0_SSE:
 			asm volatile("fxsaveq %0" : "=m" (*(char*)area));
 			break;
@@ -122,6 +132,12 @@ haiku_restore_fpu(const void* area, uint64_t xsave_features)
 			asm volatile("frstor %0" :: "m" (*(const char*)area));
 			break;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+		// SPDX-License-Identifier: MIT
+		case 0:
+			// no XSAVE, see haiku_save_fpu()
+		// SPDX-SnippetEnd
 		case IA32_XCR0_X87 | IA32_XCR0_SSE:
 			asm volatile("fxrstorq %0" :: "m" (*(const char*)area));
 			break;
@@ -326,6 +342,12 @@ struct haiku_vmobj {
 struct haiku_vmspace {
 	VMAddressSpace *address_space;
 	struct pmap pmap;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	CPUSet guest_cpus;
+		// CPUs that may be running one of the machine's vCPUs
+	// SPDX-SnippetEnd
 };
 
 
@@ -410,11 +432,27 @@ os_vmspace_create(vaddr_t vmin, vaddr_t vmax)
 	typedef void (**callback_type)(void*);
 	if (nvmm_impl == &nvmm_x86_vmx) {
 		X86VMTranslationMapEPT *map = new(std::nothrow) X86VMTranslationMapEPT();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Lionel Touati
+		// SPDX-License-Identifier: MIT
+		if (map == NULL) {
+			os_mem_free(ret, sizeof(os_vmspace_t));
+			return NULL;
+		}
+		// SPDX-SnippetEnd
 		map->SetFlushCallback((callback_type)&ret->pmap.pm_tlb_flush, &ret->pmap);
 		status = map->Init();
 		translationMap = map;
 	} else if (nvmm_impl == &nvmm_x86_svm) {
 		X86VMTranslationMapRVI *map = new(std::nothrow) X86VMTranslationMapRVI();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 Lionel Touati
+		// SPDX-License-Identifier: MIT
+		if (map == NULL) {
+			os_mem_free(ret, sizeof(os_vmspace_t));
+			return NULL;
+		}
+		// SPDX-SnippetEnd
 		map->SetFlushCallback((callback_type)&ret->pmap.pm_tlb_flush, &ret->pmap);
 		status = map->Init();
 		translationMap = map;
@@ -453,9 +491,67 @@ os_vmspace_destroy(os_vmspace_t *vm)
 		map->Unlock();
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Lionel Touati
+	// SPDX-License-Identifier: MIT
+	// RemoveAndPut() deletes the areas and drops the last reference; an
+	// NVMM address space has no ID, so Put() deletes it (and its translation
+	// map) itself (VMAddressSpace::Put()). Do not delete it here as well.
+	// SPDX-SnippetEnd
 	vm->address_space->RemoveAndPut();
 	os_mem_free(vm, sizeof(os_vmspace_t));
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
+extern "C" void
+os_vmspace_guest_enter(os_vmspace_t* vm, int cpu)
+{
+	// atomic_or() is a full barrier: os_ipi_kick() either sees this CPU, or
+	// the vCPU loop sees the new hTLB generation it reads after this.
+	vm->guest_cpus.SetBitAtomic(cpu);
+}
+
+
+extern "C" void
+os_vmspace_guest_leave(os_vmspace_t* vm, int cpu)
+{
+	vm->guest_cpus.ClearBitAtomic(cpu);
+}
+
+
+extern "C" void
+os_ipi_kick(os_vmspace_t* vm)
+{
+	// Interrupt the CPUs running the machine's guest, so that they exit and
+	// see the new hTLB generation. Waiting for them, like the
+	// call_all_cpus_sync() this replaces, means no CPU still uses the old
+	// mappings when we return. The current CPU runs no guest, and CPUs that
+	// don't run it pick up the new generation when they enter it.
+	Thread* thread = thread_get_current_thread();
+	thread_pin_to_current_cpu(thread);
+
+	CPUSet cpus;
+	int32 currentCPU = smp_get_current_cpu();
+	int32 cpuCount = smp_get_num_cpus();
+	bool any = false;
+	for (int32 i = 0; i < cpuCount; i++) {
+		if (i != currentCPU && vm->guest_cpus.GetBitAtomic(i)) {
+			cpus.SetBit(i);
+			any = true;
+		}
+	}
+
+	if (any) {
+		smp_multicast_ici(cpus, SMP_MSG_CALL_FUNCTION, 0, 0, 0, NULL,
+			SMP_MSG_FLAG_SYNC);
+	}
+
+	thread_unpin_from_current_cpu(thread);
+}
+// SPDX-SnippetEnd
 
 
 extern "C" int
@@ -592,13 +688,23 @@ static int
 os_vmobj_map(os_vmmap_t *map, vaddr_t *addr, vsize_t size, os_vmobj_t *vmobj,
 	voff_t offset, bool wired, bool fixed, bool shared __unused, int prot, int maxprot)
 {
-	if (!vmobj->cache->Lock())
-		return B_ERROR;
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
+	// The address space first, then the cache, like the rest of the VM: a
+	// fault (vm_soft_fault()) holds the address space and waits for the
+	// cache, so the other way round a guest or host fault on this cache
+	// deadlocks with us.
 	VMAddressSpace* addressSpace = address_space_for(map);
 	status_t status = addressSpace->WriteLock();
 	if (status != B_OK)
 		return status;
+
+	if (!vmobj->cache->Lock()) {
+		addressSpace->WriteUnlock();
+		return B_ERROR;
+	}
+	// SPDX-SnippetEnd
 
 	uint32 wiring = B_LAZY_LOCK;
 	if (!wired && dynamic_cast<VMAnonymousCache*>(vmobj->cache) != NULL)
@@ -624,8 +730,12 @@ os_vmobj_map(os_vmmap_t *map, vaddr_t *addr, vsize_t size, os_vmobj_t *vmobj,
 	if (status == B_OK)
 		vmobj->cache->AcquireRefLocked();
 
-	addressSpace->WriteUnlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
 	vmobj->cache->Unlock();
+	addressSpace->WriteUnlock();
+	// SPDX-SnippetEnd
 
 	return status;
 }
@@ -677,7 +787,11 @@ os_vmobj_unmap(os_vmmap_t *map, vaddr_t start, vaddr_t end, bool wired __unused)
 extern "C" status_t
 os_cpuset_init(os_cpuset_t **cpuset)
 {
-	*cpuset = new os_cpuset_t;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Lionel Touati
+	// SPDX-License-Identifier: MIT
+	*cpuset = new(std::nothrow) os_cpuset_t;
+	// SPDX-SnippetEnd
 	if (*cpuset == NULL)
 		return B_NO_MEMORY;
 
@@ -688,7 +802,11 @@ os_cpuset_init(os_cpuset_t **cpuset)
 extern "C" void
 os_cpuset_destroy(os_cpuset_t *cpuset)
 {
-	free(cpuset);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Lionel Touati
+	// SPDX-License-Identifier: MIT
+	delete cpuset;
+	// SPDX-SnippetEnd
 }
 
 
@@ -772,16 +890,33 @@ nvmm_control_hook(void *cookie, uint32 op, void *data, size_t len)
 {
 	len = IOCPARM_LEN(op);
 	BStackOrHeapArray<char, 128> kernel_data(len);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Lionel Touati
+	// SPDX-License-Identifier: MIT
+	if (!kernel_data.IsValid())
+		return B_NO_MEMORY;
 
-	status_t status = user_memcpy(kernel_data, data, len);
-	if (status < 0)
-		return status;
+	// Copy in only what the ioctl takes in, and zero an output-only buffer,
+	// so that no kernel stack or heap contents go back to user space.
+	if (len > 0) {
+		if ((op & IOC_IN) != 0) {
+			status_t status = os_copy_from_user(data, kernel_data, len);
+			if (status < 0)
+				return status;
+		} else {
+			memset(kernel_data, 0, len);
+		}
+	}
 
-	status_t ioctl_status = nvmm_ioctl((struct nvmm_owner *)cookie, op, kernel_data);
+	status_t ioctl_status = nvmm_ioctl((struct nvmm_owner*)cookie, op,
+		kernel_data);
 
-	status = user_memcpy(data, kernel_data, len);
-	if (status < 0)
-		return status;
+	if (len > 0 && (op & IOC_OUT) != 0) {
+		status_t status = os_copy_to_user(kernel_data, data, len);
+		if (status < 0)
+			return status;
+	}
+	// SPDX-SnippetEnd
 
 	return ioctl_status;
 }

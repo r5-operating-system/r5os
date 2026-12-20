@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Virtualization: safer and steadier NVMM, fixes from RenkuOS (#5720)
+
+- **Problem:** R5's NVMM driver (VMX and SVM virtual machines) copied ioctl data between user and kernel the wrong way and accepted kernel addresses, so a program that opens `/dev/misc/nvmm` could write kernel memory; it also leaked a machine's address space, could deadlock against a page fault in `os_vmobj_map()`, kicked every CPU on each guest TLB flush, failed on CPUs without XSAVE, gave Intel guests the host's crystal clock (Linux timers fired far too early), and crashed on out-of-memory in machine create.
+- **What changed (step 1 of `docs/design/RENKU-VIRT-1706.md`):** R5 copies of `nvmm.c`, `nvmm_os.h`, `x86/nvmm_x86_svm.c` and `x86/nvmm_x86_vmx.c` in `distro/rest`, next to the existing `nvmm_haiku.cpp`. Ported from RenkuOS: `2f0a4f36` (checked user copies), `964f44a4` (address space before cache), `3fe3625b` and Haiku `6956f1e7bd` (FPU without XSAVE), `56c9aaef` (no crystal clock leaf on VMX), `1ab63904` (IPI only the CPUs running the guest); open PRs #1617 (out-of-memory paths, `cpuset` new/delete, ioctl buffer only copied in for `IOC_IN`, zeroed and copied out for `IOC_OUT`) and #1684 (no write lock on unrelated machines). `VMAddressSpace::Put()` deletes an address space without an ID (Haiku `8f96442cb9`), so the destroy frees it once; RenkuOS's extra `delete` (`8830c56a`) is left out, that is the double free #1684 fixes.
+- **Limits:** the `ASSERT` that RenkuOS adds to `VMAddressSpace::Create()` is not taken (no R5 copy of that file). Linux SMP guest fixes (#1707) and the in-kernel irqchip series are not in this round. Whether this closes #3884, #3899, #3913 or #4020: not yet known. Who may open `/dev/misc/nvmm`: not yet known.
+- **Tested:** `nvmm_os.h` and the SVM and VMX files equal RenkuOS `main` apart from the SPDX lines; `nvmm.c` and `nvmm_haiku.cpp` were diffed line by line against RenkuOS `main` plus #1617 and #1684; `check-pr-policy.py`. Not compiled, not run (the lead builds). QEMU with `-enable-kvm -cpu host` (nested SVM) can test the AMD side; Intel VMX only on hardware.
+
 ## 2026-12-20 - Virtualization: which NVMM fixes from RenkuOS R5 can take over (design)
 
 - **Problem:** the owner asked whether RenkuOS issue #1706 holds hardware-virtualization fixes for R5.
