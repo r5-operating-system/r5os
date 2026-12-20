@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Desktop: no R5 mark on the boot disk icon
+
+- **Problem:** Tracker drew the R5 pebble as a badge on the icon of the boot volume (`r5_draw_boot_badge()` in `Pose.cpp`, a PNG from `r5_disk_badge.h`). Since NVMe drives have their own icon (#5717) the badge also sat on the M.2 drive, and the owner chose (20 Dec 2026) to drop it on every boot volume.
+- **What changed:** the badge drawing is gone from `distro/desktop/src/kits/tracker/Pose.cpp`, `r5_disk_badge.h` is removed, and `scripts/generate-r5-artwork.py` no longer writes or checks that header (its run without `--install` also wrote it into the tree). `docs/BRAND-GUIDE.md`, `docs/LICENSING.md` and the comment in `scripts/apply-overlay.sh` no longer name it. The boot volume now shows the plain drive icon: the NVMe icon, or R5's drive icon.
+- **Limits:** `AGENTS.md` (Licensing) still names `r5_disk_badge.h` among the files that stay GPL-3.0-or-later; that line changes only with the owner's OK. What's new of earlier builds keeps its sentence about the mark on the boot disk.
+- **Tested:** `generate-r5-artwork.py --check` in WSL: "artwork matches the generator". Not built or booted yet.
+
 ## 2026-12-20 - Virtualization: safer and steadier NVMM, fixes from RenkuOS (#5720)
 
 - **Problem:** R5's NVMM driver (VMX and SVM virtual machines) copied ioctl data between user and kernel the wrong way and accepted kernel addresses, so a program that opens `/dev/misc/nvmm` could write kernel memory; it also leaked a machine's address space, could deadlock against a page fault in `os_vmobj_map()`, kicked every CPU on each guest TLB flush, failed on CPUs without XSAVE, gave Intel guests the host's crystal clock (Linux timers fired far too early), and crashed on out-of-memory in machine create.
