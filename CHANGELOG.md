@@ -667,6 +667,68 @@ Limits: the cause is not proven, because the log has no line from the freeze its
 - **Limits:** no build and no QEMU in this round; the resource fix, the layout, the glyph and the pebble fade are not seen on screen yet.
 - **Tested:** `scripts/test-patience-rules.sh` (host, ASan and UBSan, new cases for the king rule, the stock pass and the restore checks, and 40 deals played by the hints to the end): pass. The changed C++ files compile with the Haiku cross compiler (`-fsyntax-only -Wall`) without warnings. `generate-patience-cards.py --check` with and without the SVG: as described. `check-pr-policy.py`: pass.
 
+## 2026-12-15 - Godot: export games as R5 packages (step E3, passes in QEMU)
+
+- **Problem:** step E3 of `docs/design/GODOT-EDITOR.md`: the editor must export a game as an R5 package that installs as a system package and starts from the Deskbar. Godot had no R5 export preset. An R5 package (hpkg) is normally written by Haiku's `package` tool, which a Godot editor on Windows or Linux does not have.
+- **What changed (godot-r5 `platform/r5/export`, MIT):**
+  - The export preset: `EditorExportPlatformR5`, called "R5".
+    - It writes either a folder (the program and its `.pck`, as the Linux preset does) or, for a path ending in `.hpkg`, a package.
+    - The package holds `apps/<Game>/<Game>`, its `.pck` (or the `.pck` inside the program), GDExtension libraries, a Deskbar menu link `data/deskbar/menu/Applications/<Game>`, and `.PackageInfo`.
+  - The program's identity:
+    - The program gets `BEOS:APP_SIG`, `BEOS:TYPE`, `BEOS:APP_FLAGS` (single launch by default) and `BEOS:APP_VERSION` as file attributes inside the package. `BAppFileInfo` reads attributes like resources, so the program file stays the template byte for byte and runs under the game's own signature.
+    - The default signature is `application/x-vnd.<vendor>-<name>`, with a hash when no name is left.
+    - A signature of the preset's own is checked with `BMimeType::IsValid()`'s rules. Signatures starting with `x-vnd.Be-`, `x-vnd.Haiku-` or `x-vnd.r5-` are refused.
+  - Package fields:
+    - The fields come from the preset. Where a field is empty, the project's name, version and description are used.
+    - Vendor, copyright and licence are required (Haiku's `BPackageInfo::InitCheck()`).
+    - Package names may use only letters, digits, `_`, `.` and `+`, and may not start with `.`. Names starting with `haiku`, `godot` or `r5` are refused. On R5 the preset warns when a package of that name is installed in the system or in the person's own packages.
+    - `1.0.0-beta` becomes `1.0.0~beta`.
+    - The package provides `<name> = <version>` and `app:<name>`. It requires `haiku >= r1~beta6_r5_10103`, `lib:libGL` and `lib:libvulkan`, unless the preset says otherwise.
+  - The package writer: `hpkg_writer.cpp` writes the package itself (owner's choice 3).
+    - It follows Haiku's `docs/develop/packages/FileFormat.rst` (format 2.1) and was checked against Haiku's reader. No Haiku code is copied.
+    - It writes `<path>.part` and renames that over the old package when complete, so a failed export keeps the older package.
+    - Errors adding folders, links and attributes are passed on.
+  - Work folders: the game is exported into a new folder of the export's own, made with mode 0700 and never one that was there before, and only that folder is removed afterwards. "Run on this computer" uses such a folder too.
+  - Templates are `r5_debug.<arch>` and `r5_release.<arch>`. On R5 the exporter looks in the system's data folder (`find_directory()`), under `godot/export_templates/<version>/`, before the person's own folder.
+  - `export_plugin.cpp` keeps Godot's licence header, because parts are adapted from the Linux exporter. The R5 parts are SPDX snippets.
+- **The test (`distro/godot/test/e3`):**
+  - `export-e3.sh` exports a small game with a given editor.
+  - `check-e3-host.sh` exports it with a Linux editor and reads the package back with Haiku's own `package` tool.
+  - `run-e3.sh` runs in the guest. For three packages (the host one, one exported by the editor on R5, and one with the `.pck` embedded) it installs the package, starts the game from its Deskbar entry through the roster, checks its signature and the line the game writes to `user://`, and removes it.
+  - Installing a system package needs uid 0 or the administrator prompt, so `pkgman` as the signed-in account is refused and logged as known. `e3-root-helper.sh` then installs and removes the package as root (QEMU only).
+    - The helper runs only from a root-owned copy and compares the program with a root-owned copy of the template.
+    - It reads the account's queue folder through time limits.
+    - It checks root's own copy of the package: the name, no scripts, only the game's paths and modes, no setuid or setgid bit, the program being the template, and every requirement being installed.
+    - It does not use `pkgman`, because the image always has repositories and `pkgman` could add other packages. It moves the checked copy into `/boot/system/packages` and waits until the package daemon has activated it. That takes about 75 seconds in QEMU, because the daemon first refreshes the remote repositories (#5553).
+  - `BUILD.md` describes the test.
+- **Brought up to date (20 Dec):** main merged in. godot-r5 is pinned to `16263ae` on the branch `r5-4.8-editor`: main's pin (`r5-4.8-keep-on` `2dacb22`, keep the screen on, #5542) with E3's three exporter commits on top, cherry-picked without changes (the tree equals `r5-4.8` `eaa4d9b` without #5545's first-use commit). The pin of 15 Dec (`0f73319`) did not have #5542. #5535 merges before #5545, which builds on this branch.
+- **Limits:**
+  - The game's icon is not made. A project's icon is PNG or SVG, R5 program icons are HVIF, and a converter is a step of its own, so the package shows the system's program icon.
+  - The minimum R5 in `requires` is the build the template is built against, not the oldest R5 that would run it.
+  - Debug symbols are not exported.
+  - Not tested:
+    - an install with `pkgman` (no run installed that way);
+    - an export from Windows or macOS (only the Linux and R5 editors exported);
+    - the export dialog itself (the exports are headless, `--export-debug`);
+    - a click in the Deskbar menu itself (`open` takes the same way through the roster);
+    - "Run on this computer".
+- **Tested:**
+  - Compiled in WSL: the R5 editor, the R5 debug template and a headless Linux editor from the same godot-r5 commit, with no warnings in `platform/r5/export`.
+  - `check-e3-host.sh` with that Linux editor:
+    - Haiku's `package` tool lists the package without errors, with the expected info, requirements and attributes.
+    - `package extract` gives the template byte for byte, the `.pck` beside it and the Deskbar link.
+    - The embedded variant has no `.pck` beside the program.
+    - The root helper takes both packages, and refuses packages rebuilt with a setuid or setgid program, a changed or longer program, or a second file.
+  - QEMU (4 GB, Lavapipe, run by the lead): `run-e3.sh` ends "done ok" on r5os `106843179a` with godot-r5 `6e1dfc4`.
+    - The helper installed and removed all three packages.
+    - Each game started from its Deskbar entry under its own signature and wrote its line (program, `.pck`, name, version).
+    - The late exports in `/tmp` and in the home passed, and every working-folder probe was ok.
+  - The second review's fixes (godot-r5 `0f73319`) are compiled and pass the host check. The first QEMU run of them (lead, r5os `e5e3170560`) passed the exports, but all three installs got no answer from the root helper. The helper read every request as 0 bytes through `timeout(1)` and then waited without a log line. The helper now limits a read in bash alone (`limited`), logs each step with its exit code, and `run-e3.sh` shows the helper's log when no answer comes. In WSL the new limit stops a read of a FIFO after its limit and the helper simulation passes; why `timeout(1)` gives nothing on R5 is not yet known. Not yet run in QEMU.
+- **Mistakes and findings:**
+  - Earlier QEMU rounds failed on the test, not on the exporter: the `pkgman` output was missing from the log, the root helper's queue folder belonged to root, an export ran in a working folder the editor could not use, a helper that used `pkgman` only without repositories never installed, and the test waited for the game's line in a folder the game did not know about.
+  - The `runtime_loader` lines for `libiconv` and `libcharset` come from Godot's own optional `dlopen()` (`drivers/unix/os_unix.cpp`), not from the game's libraries.
+  - The folder probe found an R5 bug: right after an uninstall, `getcwd()` in a new folder in `/tmp` fails for about a minute. It is fixed separately (#5541).
+
 ## 2026-12-15 - Graphics: GPU shadows, a faster glass blur, and fewer new images while resizing (GPU performance audit round 1, P6 follow-up)
 
 - **Problem:** GPU performance audit round 1 (`docs/design/GPU-PERF-ROUND-1.md`, #5559) confirmed three more compositor and Skia findings. A7: every shadow was a mask blurred six times on the CPU, on the compositor thread, and a resize made a new mask buffer for every step while a frame was in flight. A4: the glass blur filtered bilinearly in the shader from buffers, kept its blur in host memory, and put a barrier after every level of every glass rectangle. A11: a window resized from the left got a new VkImage for every step, because its pixels could not move inside the image the compositor still showed at the old place. The owner chose on 15 Dec 2026 to do all three in a follow-up to #5567, on the same round-1 stick.
