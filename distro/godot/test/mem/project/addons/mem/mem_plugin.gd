@@ -31,7 +31,10 @@ func _ready() -> void:
 
 
 # Frame times for "seconds" after the change: the time until the first
-# frame after it is drawn, and the longest frame.
+# frame after it, and the longest frame. A frame is one turn of the main
+# loop, which draws with "Update Continuously" on and the default thread
+# model; RenderingServer.frame_post_draw did not come for a WSLg window
+# that was not shown.
 func _time_step(what: String, seconds: float) -> void:
 	var start := Time.get_ticks_usec()
 	var last := start
@@ -39,7 +42,7 @@ func _time_step(what: String, seconds: float) -> void:
 	var longest := 0
 	var frames := 0
 	while Time.get_ticks_usec() - start < int(seconds * 1000000.0):
-		await RenderingServer.frame_post_draw
+		await get_tree().process_frame
 		var now := Time.get_ticks_usec()
 		if first < 0:
 			first = now - start
@@ -51,6 +54,7 @@ func _time_step(what: String, seconds: float) -> void:
 
 
 func _first_use() -> void:
+	print("godot-mem: firstuse start")
 	var settings := EditorInterface.get_editor_settings()
 	var before = settings.get_setting(SETTING)
 	settings.set_setting(SETTING, true)
