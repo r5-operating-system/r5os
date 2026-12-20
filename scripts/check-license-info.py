@@ -165,8 +165,9 @@ EXCLUDED = {
         "scripts/check-pm4.py; not compiled into the image.",
     "Shader compiler (build tool)": "glslangValidator runs on the build "
         "host; only SPIR-V from R5's own MIT shaders is in the image.",
-    "Godot Engine (export templates)": "not on the image; the godot_templates "
-        "package carries Godot's LICENSE.txt and COPYRIGHT.txt itself.",
+    "Godot Engine (editor and export templates)": "not on the image; the "
+        "godot and godot_templates packages carry Godot's LICENSE.txt and "
+        "COPYRIGHT.txt themselves.",
 }
 
 
