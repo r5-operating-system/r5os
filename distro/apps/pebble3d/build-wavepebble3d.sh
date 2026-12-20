@@ -32,7 +32,12 @@ SRCROOT=${SRCROOT:-/home/nickr/r5os/mesa-build}
 WORKROOT=${WORKROOT:-/home/nickr/r5os/wavepebble3d-build}
 
 VER=1.0.0
-REV=2	# 2: the pebble in perspective as the program icon (#5718)
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# 2: the pebble in perspective as the program icon (#5718)
+REV=2
+# SPDX-SnippetEnd
 JOLT_VER=5.7.0
 JOLT_TARBALL="$WORKROOT/JoltPhysics-${JOLT_VER}.tar.gz"
 JOLT_URL="https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v${JOLT_VER}.tar.gz"
