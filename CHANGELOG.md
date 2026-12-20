@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Patience and Doubles: new icons in the Haiku style (#5699)
+
+- **Problem:** Patience's icon was two flat cards without the Haiku line or floor; Doubles' icon was four Sudoku cubes without a shadow (`docs/design/ICON-PERSPECTIVE.md`, conflict C5).
+- **What changed:** the owner chose new icons in the rounds of pull request #5714 (sections 12 and 13). Patience: a deck of R5 blue backs lying on the floor with the ace of hearts on it, the ace with its own line and its shadow on the deck. Doubles: a 4 tile lying on a 2 tile in the game's colours, the top tile's shadow on the lower one. Both are plain HVIF (straight paths, flat and linear styles) from a new shared helper, `scripts/floor_icon.py`: the floor axes, the black line, the shadow, clipping and a small reader for TrueType outlines (the 4 is Manrope Bold's glyph). `generate-patience-cards.py --icon` writes the Patience icon without the card SVG; `generate-doubles-icon.py` no longer reads Sudoku's icon. Patience 1022 bytes, Doubles 418 bytes.
+- **Limits:** the 2 of the lower tile lies wholly under the top tile and is not drawn. Writan's generator keeps its own copy of the floor code. Checked with the Python renderer of the design PR, not yet with Haiku's renderer. Not compiled here.
+- **Tested:** `generate-patience-cards.py --check` (icon; the card faces' form only, the SVG was not fetched) and `generate-doubles-icon.py --check`; the HVIFs rendered next to the chosen sketches at 16 to 128 px, outline share 100 %; `check-pr-policy.py`. Build and QEMU: not yet (the lead builds).
+
 ## 2026-12-20 - Aomi: WebPositive's surfer as Aomi's icon (#5699)
 
 - **Problem:** Aomi's icon (26 Nov 2026) was the R5 pebble shape with a ring: flat, without the Haiku outline or floor (`docs/design/ICON-PERSPECTIVE.md`, conflict C5).
