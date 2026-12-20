@@ -300,7 +300,7 @@ BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
 - `r5_pebble_bitmap()` rounds the side to whole pixels and renders the vector at exactly that size, so the pebble is sharp at every size (16, 32, 55, 132 pixels). Draw it 1:1 at a whole-pixel point (`r5_draw_bitmap_1to1()`, `BIconView`); never scale the bitmap and never cut its edge off.
 - Its only movement is a fade: out and in again, like a loading screen (the start splash, the installer while it copies), or in once (About R5). It does not grow, shrink or turn.
 - The boot loader cannot draw a vector. The start picture `r5-os-splash.png` and `.bgr` (58 pixels) is rendered by the same generator from the same shape, and app_server's splash copies those pixels from the screen, so the boot picture and the splash have exactly the same size.
-- The About R5 program icon (`AboutSystem.rdef`) is written by `generate-r5-artwork.py --install`; the Settings program icon (`Settings.rdef`) is the same bytes with the wrench, written by `scripts/join-settings-icon.py`.
+- The About R5 program icon (`AboutSystem.rdef`) is written by `generate-r5-artwork.py --install`. The Settings program icon is no longer the pebble (owner, 19 Dec 2026; see "The Settings application icon").
 - `R5Pebble.h` holds GPL-3.0-or-later artwork. It is not part of `libr5icons.so`, which stays MIT; every program that shows the pebble compiles it in, as before.
 - Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator. Its program icon (`distro/apps/pebble3d/WavePebble3D.rdef`) is the pebble, byte for byte, with one small 3D hint: a soft light at the bottom, a second shape on the pebble's own two paths. `generate-r5-artwork.py --install` writes it and `--check` compares it; `pebble-one-source` checks that it holds the pebble's style and paths. The stone of the demo is `R5Pebble3D.h`, from the same generator (`docs/design/PEBBLE-3D.md`).
 - No other file in `distro/` may hold the pebble: no HVIF bytes (binary, `0x..` array or rdef hex) and no drawing coordinates. The check `pebble-one-source` of `scripts/check-pr-policy.py` fails a pull request that adds one.
@@ -309,7 +309,9 @@ To change the pebble, change the generator or the SVG, run `python3 scripts/gene
 
 ## The Settings application icon
 
-The Settings application icon is the R5 wave pebble (`distro/artwork/r5-symbol.hvif`), with the preferences wrench (the last two shapes of Tracker's preferences-folder icon) drawn on it. `scripts/join-settings-icon.py` builds that HVIF into `Settings.rdef`. The Home row in the list uses the pebble alone. The wrench on a page icon is still drawn by Settings when the page is shown.
+The Settings application icon is a blue gear standing upright on Haiku's floor axes (owner, 19 Dec 2026): eight square teeth, a hub with a bore, light from the upper left, the black Haiku outline and a shadow on the floor straight to the right. It has no wrench. `scripts/generate-settings-icon.py` writes it into `Settings.rdef` as plain HVIF (flat and linear-gradient styles, straight-line paths, one path per shape); `--check` fails when the rdef differs. Do not edit the bytes by hand. The design, with the measurements against Haiku's own icons, is in pull request #5707 (`docs/design/ICON-PERSPECTIVE.md`, section 8).
+
+The icon is used for the program, for Home (the row in the list and the header, `home_icon()` in `SettingsWindow.cpp`), for the Settings item in the Deskbar menu and for Settings pages in the new Deskbar menu (`r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings", side)`). The pebble is drawn only when the icon cannot be loaded. About R5 keeps the pebble. The wrench on a page icon is still drawn by Settings when the page is shown.
 
 ## Standard folder icons
 

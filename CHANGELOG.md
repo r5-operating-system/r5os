@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-19 - Settings: a blue gear as the Settings icon (#5699)
+
+- **Problem:** the Settings icon was the R5 pebble with the preferences wrench. The owner wanted Settings to have an icon of its own and keep the pebble for R5 itself.
+- **What changed:** the owner chose the icon in four rounds of sketches (pull request #5707, `docs/design/ICON-PERSPECTIVE.md`, section 8): one gear standing upright on Haiku's floor axes, eight square teeth, R5 blue, no wrench, the Haiku outline and a shadow on the floor to the right. New `scripts/generate-settings-icon.py` writes it as plain HVIF into `distro/settings/Settings.rdef` (5275 bytes) and checks it with `--check`; `scripts/join-settings-icon.py` is gone. Home (its row and its header) shows the Settings icon through one helper, `home_icon()`; the Settings item of the classic Deskbar menu and Settings pages in the new Deskbar menu use it too, with the pebble only when the icon cannot be loaded. About R5 keeps the pebble, also in the new Deskbar menu. `pebble-one-source` no longer requires the pebble in `Settings.rdef`. AGENTS.md, `docs/ICONS.md` and `docs/SETTINGS.md` say the same (AGENTS.md wording approved by the owner).
+- **Limits:** the HVIF was checked with the Python renderer of the design PR (outline 3.1, 1.6 and 1.3 px at 64, 32 and 16; Haiku's own icons 3.3, 1.7 and 1.3), not yet with Haiku's renderer. Not compiled here.
+- **Tested:** `generate-settings-icon.py --check`, `check-pr-policy.py`. Build and QEMU: not yet (the lead builds).
+
 ## 2026-12-19 - Icons: research and design for one perspective (#5699)
 
 - **Problem:** R5's own icons (Settings, Writan, Sendan, Aomi) do not look like Haiku icons, and the view, light, shadow and outline of a Haiku icon were not written down for R5 or checked anywhere.

@@ -2027,7 +2027,13 @@ TMenuPanelView::_Icon(PanelItem* item, bool big)
 		return icon;
 	tried = true;
 	float side = Size(big ? 32 : 20);
-	if (item->kind == kKindPage) {
+	if (item->kind == kKindPage && item->page == "about") {
+		// About R5 keeps the pebble; the Settings icon is the gear now
+		// (owner, 19 Dec 2026)
+		const BBitmap* pebble = Pebble(side);
+		if (pebble != NULL)
+			icon = new(std::nothrow) BBitmap(pebble);
+	} else if (item->kind == kKindPage) {
 		// a page of Settings without an icon in the index: the Settings
 		// application's own icon
 		icon = r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings", side);
