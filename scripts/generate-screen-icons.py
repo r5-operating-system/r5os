@@ -158,14 +158,34 @@ SNIPPET = (
 )
 
 
-def screen_rdef(data: bytes) -> str:
-	if SCREEN_RDEF.is_file():
-		text = SCREEN_RDEF.read_text(encoding="utf-8")
+HAIKU_HEADER = (
+	"/*\n"
+	" * SPDX-FileCopyrightText: Haiku, Inc.\n"
+	" * SPDX-License-Identifier: MIT\n"
+	" *\n"
+	" * {where}, copied into R5; Haiku's file has no header of its\n"
+	" * own. The program icon is R5's, in the MIT snippet below.\n"
+	" */\n")
+
+
+def haiku_copy(copy: pathlib.Path, haiku: str) -> str:
+	"""The text of R5's copy of a Haiku rdef: the copy if it is there, else
+	Haiku's file from origin/main with an SPDX header (Haiku's rdefs have
+	none) and without the blank line at its end."""
+	if copy.is_file():
+		text = copy.read_text(encoding="utf-8")
 	else:
-		text = subprocess.run(["git", "-C", str(ROOT), "show", "origin/main:" + HAIKU_SCREEN_RDEF],
+		text = subprocess.run(["git", "-C", str(ROOT), "show", "origin/main:" + haiku],
 			check=True, capture_output=True).stdout.decode("utf-8").replace("\r\n", "\n")
+	if "SPDX-License-Identifier" not in text.split("resource", 1)[0]:
+		text = HAIKU_HEADER.format(where=haiku) + text
+	return text.rstrip("\n") + "\n"
+
+
+def screen_rdef(data: bytes) -> str:
+	text = haiku_copy(SCREEN_RDEF, HAIKU_SCREEN_RDEF)
 	block = SNIPPET + "resource vector_icon {\n" + floor.quoted(data) + "\n};\n// SPDX-SnippetEnd\n"
-	return floor.replace_icon(text, block, SCREEN_RDEF.name)
+	return floor.replace_icon(text, block, SCREEN_RDEF.name).rstrip("\n") + "\n"
 
 
 def personalization_inc(data: bytes) -> str:

@@ -1,3 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: Haiku, Inc.
+ * SPDX-License-Identifier: MIT
+ *
+ * haiku/src/preferences/screensaver/ScreenSaver.rdef, copied into R5; Haiku's file has no header of its
+ * own. The program icon is R5's, in the MIT snippet below.
+ */
 
 resource app_signature "application/x-vnd.Haiku-ScreenSaver";
 
@@ -54,4 +61,3 @@ resource vector_icon {
 	$"0114000A0A0115000A0A0116000A0A0117000A0A0118000A0A011900"
 };
 // SPDX-SnippetEnd
-

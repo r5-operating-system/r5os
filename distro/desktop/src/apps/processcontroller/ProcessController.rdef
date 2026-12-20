@@ -1,3 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: Haiku, Inc.
+ * SPDX-License-Identifier: MIT
+ *
+ * haiku/src/apps/processcontroller/ProcessController.rdef, copied into R5; Haiku's file has no header of its
+ * own. The program icon is R5's, in the MIT snippet below.
+ */
 
 resource app_signature "application/x-vnd.Haiku-ProcessController";
 
@@ -54,4 +61,3 @@ resource vector_icon {
 	$"0B0119000A0B011A000A0B011B00"
 };
 // SPDX-SnippetEnd
-

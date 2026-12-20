@@ -19,8 +19,9 @@ scripts/generate-screen-icons.py) with their own picture on the glass:
 	python3 scripts/generate-crt-icons.py --check  fail when one differs
 
 Each icon is the vector_icon of a copy of the program's Haiku rdef under
-distro/ (the icon in an MIT snippet, the rest of the file unchanged); the
-copy is made from origin/main's haiku/ file when it is not there yet.
+distro/ (an SPDX header naming Haiku, the icon in an MIT snippet, the rest
+of the file unchanged); the copy is made from origin/main's haiku/ file when
+it is not there yet (generate-screen-icons.py, haiku_copy()).
 Media's equalizer page shows Pulse's icon from its own copy, the resource
 App_Pulse of distro/media/src/preferences/media/MediaPageIcons.rdef; that
 resource gets M1 too.
@@ -141,13 +142,9 @@ def snippet(what: str) -> str:
 
 
 def wanted_text(copy: pathlib.Path, haiku: str, data: bytes, what: str) -> str:
-	if copy.is_file():
-		text = copy.read_text(encoding="utf-8")
-	else:
-		text = subprocess.run(["git", "-C", str(ROOT), "show", "origin/main:" + haiku],
-			check=True, capture_output=True).stdout.decode("utf-8").replace("\r\n", "\n")
+	text = screen.haiku_copy(copy, haiku)
 	block = snippet(what) + "resource vector_icon {\n" + floor.quoted(data) + "\n};\n// SPDX-SnippetEnd\n"
-	return floor.replace_icon(text, block, copy.name)
+	return floor.replace_icon(text, block, copy.name).rstrip("\n") + "\n"
 
 
 MEDIA_ICONS = ROOT / "distro/media/src/preferences/media/MediaPageIcons.rdef"

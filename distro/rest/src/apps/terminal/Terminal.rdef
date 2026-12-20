@@ -1,3 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: Haiku, Inc.
+ * SPDX-License-Identifier: MIT
+ *
+ * haiku/src/apps/terminal/Terminal.rdef, copied into R5; Haiku's file has no header of its
+ * own. The program icon is R5's, in the MIT snippet below.
+ */
 
 resource app_signature "application/x-vnd.Haiku-Terminal";
 
@@ -52,4 +59,3 @@ resource vector_icon {
 	$"0A0B0113000A0B011400"
 };
 // SPDX-SnippetEnd
-

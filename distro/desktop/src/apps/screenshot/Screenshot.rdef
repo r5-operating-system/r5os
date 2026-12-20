@@ -1,3 +1,10 @@
+/*
+ * SPDX-FileCopyrightText: Haiku, Inc.
+ * SPDX-License-Identifier: MIT
+ *
+ * haiku/src/apps/screenshot/Screenshot.rdef, copied into R5; Haiku's file has no header of its
+ * own. The program icon is R5's, in the MIT snippet below.
+ */
 resource app_signature "application/x-vnd.haiku-screenshot-cli";
 
 resource app_name_catalog_entry "x-vnd.haiku-screenshot-cli:System name:screenshot";
