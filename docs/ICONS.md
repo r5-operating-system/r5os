@@ -317,6 +317,10 @@ The Settings application icon is a blue gear standing upright on Haiku's floor a
 
 The icon is used for the program, for Home (the row in the list and the header, `home_icon()` in `SettingsWindow.cpp`), for the Settings item in the Deskbar menu and for Settings pages in the new Deskbar menu (`r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings", side)`). The pebble is drawn only when the icon cannot be loaded. About R5 keeps the pebble. The wrench on a page icon is still drawn by Settings when the page is shown.
 
+## The Writan program icon
+
+Writan's program icon is a thick writing pad of white sheets on Haiku's floor axes with a blue fountain pen raised from it at 45 degrees, like StyledEdit's pencil (owner, 20 Dec 2026): light from the upper left, the black Haiku outline round the pad and round the pen, and a shadow on the floor straight to the right. `scripts/generate-writan-icon.py` writes it into `Writan.rdef` and `distro/artwork/writan-icon.hvif` as plain HVIF; `--check` fails when either differs. Do not edit the bytes by hand. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 10 (pull request #5710). There is no SVG of this icon: `distro/artwork/writan-icon.svg` is the earlier tile, kept as a record and as the base of Sendan's icon (`docs/WRITAN.md`, "Icons").
+
 ## Standard folder icons
 
 Added 10 Dec 2026 (owner). The standard folders of a home (Documents, Pictures, Videos, Downloads, Music; `docs/MULTIUSER.md`, "Standard folders") each have their own icon, the way Home has the house: Haiku's folder with a badge at the lower left.
