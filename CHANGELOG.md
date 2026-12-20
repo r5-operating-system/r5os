@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Sendan: design of an icon in Haiku's perspective (#5699)
+
+- Problem: Sendan's flat tile does not match the other R5 icons, which now follow Haiku's perspective.
+- Changed: design only. `docs/design/ICON-PERSPECTIVE.md`, section 18, with the sketch script and three rounds. The owner chose an open envelope with a letter sticking out over the V, the flap open behind, and a 1.2-unit line along the opening, without the stamp (it belongs on the other side). Round 3 briefly showed the letter sunk in the envelope by mistake; the chosen version is the one with the letter out.
+- Limits: no icon in the program yet; that follows from this choice.
+- Tested: the sheets were rendered from the sketch script; nothing built.
 ## 2026-12-20 - Sendan: an open envelope as its icon (#5699)
 
 - Problem: Sendan's icon was a flat tile with an envelope line (`docs/design/MAIL.md`, decision 25), unlike the other R5 icons, which follow Haiku's perspective.
