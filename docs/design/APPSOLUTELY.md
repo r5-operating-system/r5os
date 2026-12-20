@@ -32,3 +32,73 @@ Rejected: F (pebble rising out of the box, looked like a loose ring), G (box bad
 - Updates: R5's own system updates stay on the Software update page (`docs/design/INSTALL-UPDATE.md`). Where app updates appear (Appsolutely's "Updates" in the mockup) must match that design.
 - Ratings and accounts on Haiku's server have their own usage conditions (`ui/UserUsageConditionsWindow.*`); check what that means for R5 users before relying on them.
 - "Room for paid apps later": a price field and a buy flow are not designed yet; a payment provider, taxes and support are a separate decision.
+
+## Sources and labels (owner, 20 Dec 2026)
+
+Appsolutely is HaikuDepot rebuilt: its engine stays, its face changes (owner, 20 Dec 2026, the same direction as 23 Nov). It shows packages from more than one package repository ("source"). Mockup: `docs/design/appsolutely/sources-mockup.html` (pictures `store-*.png` in the same folder). Design only, nothing built.
+
+### Decided
+
+| # | Topic | Choice |
+|---|---|---|
+| S1 | Sources at the start | R5's own source and HaikuPorts. A person can turn on another source, such as RenkuPorts. RenkuOS's system source ("Renku") is never offered, because it carries its own `haiku` system package and could replace R5's system, the same reason R5 dropped Haiku's system source (`distro/image/r5_late_image:8-18`) |
+| S2 | Label | One label only: the badge **"Made for R5"** on apps from R5's own source. It comes from the source, not from a list. Other apps have no label and no source name on the card. The front-page row keeps its title "Enhanced for R5 Operating System" (23 Nov) |
+| S3 | An app in two sources | One card. Order: R5, then HaikuPorts, then other sources. The app page says "Also available from HaikuPorts" and lets the person pick the source and version |
+| S4 | Untested apps | Shown. Every app from a turned-on source is visible; the "Made for R5" row and badge show what is R5's own |
+| S5 | Turning a source on or off | Settings › Software update › Repositories (the tab of #5702), behind the lock. Appsolutely has a button that opens that tab; it has no source screen of its own |
+| S6 | Description and screenshots of R5's own apps | Not decided yet (owner: "hier moeten we even naar kijken"). Direction: first a small data file next to R5's packages (text, category, screenshots, no ratings), later perhaps an own server like Haiku's for ratings |
+
+### Store look (owner, 20 Dec 2026)
+
+Five directions were put side by side first (`docs/design/appsolutely/options.html`, pictures `option-a.png` to `option-e.png`): A Haiku and the big stores, B like a Tracker window, C a gallery with screenshots first, D search first, E a magazine with stories. **The owner chose A.** The owner then asked that it look like a real Haiku/R5 program, not a clone of a Windows or Mac store, built from libr5ui and libr5icons, with current screenshots. The sketch is `docs/design/appsolutely/sources-mockup.html` (pictures `store-*.png`; real R5 screenshots from QEMU in `shots/`, Writan from its design picture).
+
+| # | Topic | Choice |
+|---|---|---|
+| L1 | Window | The R5 frame: yellow tab, menu bar (File, View, Sources, Help) and bottom bar on glass, as in Sendan; the plain panel without a GPU. Light or dark follows Settings › Theme |
+| L2 | Search | A bar across the full width of the window at the bottom, like the buttons at the bottom of Doubles: Discover and Categories on the left, the search field in the middle, Installed and Updates (with a count) on the right. Typing anywhere starts a search. Search also matches what an app does ("card game" finds Patience). Results are a list with filters at the side (Only Made for R5, Installed, Free, category, sort) and two screenshots per row |
+| L3 | Banner | At the top of Discover; it shows three or four apps in turn every few seconds, with dots to pick one. Without a GPU it swaps without the fade |
+| L4 | Cards | Four per row, each with a screenshot across the top, then icon, name, one line and the badge |
+| L5 | Badge | "Made for R5" in tab yellow with a slow sheen on a GPU, plain yellow without one |
+| L6 | Get | The button turns into a ring that fills; you can keep looking, and the install goes on when the store closes; then it says Open |
+| L7 | Ratings | Stars and a few reviews from Haiku's server, for apps that server knows. Writing a review needs an account on that server: not looked into yet |
+| L8 | App updates | The Updates button in the bottom bar, with "Update all" at the top of its list. R5's own system stays in Settings › Software update |
+| L9 | App page | Heading with the icon at the right (as in Settings), Get and the source choice, a large screenshot with a strip under it, tabs About, What's new, Ratings, Information, then a row "More like this" |
+
+Which existing piece each part would use (rule: R5 libraries first, then Haiku):
+
+| Piece | Existing class or call | Missing |
+|---|---|---|
+| Menu bar and bottom bar on glass | `BChromeMenuBar`, `BChromeView`, `BToolSeparator` (libr5ui) | nothing |
+| Buttons in the bottom bar | `BToolButton` (libr5ui) | the count on Updates: check whether `BToolButton` has one; `BSidebarItem` has a count |
+| Search field | `BTextField` (libr5ui, placeholder and right-edge hint) | "type anywhere": the window sends key presses to the field |
+| Banner | `BCard`, `B_CARD_DOCUMENT` (libr5ui) | the turning pictures and dots: not in libr5ui |
+| Get | `BAccentButton` (libr5ui) | the ring that fills: not in libr5ui or Haiku (Haiku has `BStatusBar`, a bar) |
+| Categories, source choice | `BSegmentedControl` (libr5ui) | nothing |
+| App cards | `BChoiceCard` with `SetPicture()` (libr5ui); `BActionCard` names "the R5 Hub and Store start page" as its second user | the badge on a card: `BChoiceCard` has a tag; check that it can be yellow |
+| Row of screenshots | `BCardStrip` (libr5ui) | nothing |
+| Filters beside the results | `BSourceListView` (libr5ui), Haiku `BCheckBox`, `BRadioButton` | nothing |
+| Result list | Haiku `BColumnListView` or libr5ui `BSummaryListView` | screenshots in a row: neither draws them |
+| App page heading | `BPageHeader` (libr5ui) | nothing |
+| App page tabs | Haiku `BTabView` | nothing |
+| Icons | `r5_vector_icon_bitmap()`, `r5_file_icon_bitmap()`, `r5_mime_icon_bitmap()` (libr5icons) | nothing |
+| Engine | HaikuDepot's `model`, `packagemanagement`, `server`, `process` (copied, see above) | the source order of S3 |
+
+Patterns from other stores (the owner named the Mac App Store, the Microsoft Store and Steam) are used only as ideas: search by what an app does, filters beside results, screenshots in results, a banner that turns. No store's look or artwork is copied.
+
+### Facts (20 Dec 2026)
+
+- **Sources R5 ships now.** HaikuPorts and R5OpenGL (Mesa/RADV), set in `distro/UserBuildConfig:16-24`. Haiku's system source is removed from the image (`distro/image/r5_late_image:12-18`). R5OpenGL's base URL is a placeholder; there is no online R5 package repository yet (`distro/packages/README.md`: R5 packages are GitHub Release assets with a pin, not a repository). The plan for one is on #4576 (owner, 2 Dec 2026): a separate repository with the packages as release assets and the index on GitHub Pages; whether the Package Kit follows GitHub's download redirect is not checked yet.
+- **Priority in the Package Kit.** A repository config has a `priority` value (`haiku/src/kits/package/RepositoryConfig.cpp:36,185-202`; unset is 0, a repository's own default is 50, `RepositoryInfo.cpp:29`). The solver gives libsolv `-1 - priority` (`haiku/src/kits/package/solver/libsolv/LibsolvSolver.cpp:748`), so a lower number is preferred. What happens between two sources with the same priority (version first?) is not checked yet. HaikuPorts and RenkuOS's sources all use `priority 1`.
+- **One entry per name in HaikuDepot.** HaikuDepot keeps its packages in a map keyed by package name (`haiku/src/apps/haikudepot/server/LocalPkgDataLoadProcess.cpp:768-776`), so two sources with the same name become one entry; which source it then shows is not checked. S3 needs Appsolutely to keep every source of a name and choose by the order above.
+- **Server data per source.** HaikuDepot ties a source to the server's data by the repository identifier (`haiku/src/apps/haikudepot/server/ServerRepositoryDataUpdateProcess.cpp:99-122`). Haiku's server (`depot.haiku-os.org`, `ServerSettings.cpp:22`) knows Haiku and HaikuPorts only, so apps from R5's source or RenkuPorts get no descriptions, screenshots or ratings from it (S6).
+- **The source decides the label.** Every source, HaikuPorts and RenkuOS's included, gives "Haiku Project" as vendor (RenkuOS `src/data/repository_infos/renku`, `renkuports`, `haikuports` on GitHub). Vendor can therefore not tell sources apart; the repository identifier can.
+- **RenkuOS.** Two sources: "Renku", its system source (`https://renkuos.freemyip.com/repo/<arch>`, identifier `tag:renkuos.org,2026:repositories/renku/<arch>`), and "RenkuPorts" (`https://renkuports.druware.com/repo/<arch>`), built from `RenkuOS/RenkuOSPorts`, HaikuPorts with RenkuOS patches (MIT). What RenkuPorts packages require (which `haiku` version, RenkuOS-only libraries) is not checked yet.
+- **Haiku packages on R5.** R5 keeps Haiku's APIs and `libbe` ABI (AGENTS.md, Compatibility). R5's system package version is `r1~beta6_r5_<BUILD>_<VERSION>`, which sorts above Haiku's `beta6_hrev...` (CHANGELOG, 9 Dec 2026), so a `haiku >= ...` requirement from HaikuPorts is met. An R5-only package asks for R5 by `haiku >= r1~beta6_r5_<N>` (CHANGELOG, Godot export templates). A HaikuPorts package that needs a library R5 replaced or dropped would still fail; that has to show up in testing, not in the solver.
+- **Checking packages.** The Package Kit checks a repository index against its checksum (`ValidateChecksumJob`); packages themselves carry no signature. HTTPS to the source is the only guard. R5's update channel list is signed (CHANGELOG, update service), but that covers R5's system updates only. A turned-on extra source is trusted as much as HaikuPorts; the Repositories tab should say so when a person adds one.
+
+### Open points
+
+- S6, the data for R5's own apps.
+- Same-name tie-break inside the solver, and what HaikuDepot's map shows today.
+- What RenkuPorts packages require, before anyone suggests turning that source on.
+- The online R5 source itself (#4576, 2 Dec comment).

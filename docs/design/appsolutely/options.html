@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- Appsolutely: five directions side by side, for the owner to pick one before fine-tuning (20 Dec 2026). docs/design/APPSOLUTELY.md, "Store look". Screenshots are drawn stand-ins; names and numbers are example data. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appsolutely - five directions</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px;font:12px/1.4 "Noto Sans",system-ui,sans-serif;color:#18202c;
+background:radial-gradient(900px 500px at 15% 10%,#c9bcff 0,transparent 60%),radial-gradient(800px 500px at 90% 30%,#a6e3f5 0,transparent 60%),radial-gradient(700px 400px at 50% 110%,#ffc2dc 0,transparent 60%),#eef2fa}
+.grid{display:grid;grid-template-columns:repeat(2,600px);gap:30px 30px}
+.lbl{font-size:15px;font-weight:800;margin:0 0 2px}.lbl b{display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:50%;background:#ffd633;border:1px solid #b8960f;margin-right:6px}
+.why{font-size:12px;opacity:.75;margin:0 0 8px;min-height:34px}
+.tab{display:inline-flex;align-items:center;gap:7px;height:22px;padding:0 14px 0 7px;background:#ffd633;border:1px solid #b8960f;border-bottom:0;border-radius:4px 4px 0 0;font-size:12px;font-weight:600;color:#1d1d1d}
+.tab i{width:10px;height:10px;border:1px solid #8a700b;border-radius:2px;background:linear-gradient(#fff3b0,#f2c516)}
+.win{position:relative;height:420px;border:1px solid rgba(20,40,80,.25);border-radius:0 8px 8px 8px;overflow:hidden;background:rgba(250,252,255,.66);backdrop-filter:blur(22px) saturate(150%);box-shadow:0 20px 50px rgba(20,40,80,.3);display:flex;flex-direction:column}
+.menu{display:flex;gap:2px;padding:2px 6px;font-size:11px;background:#e6e6e6;border-bottom:1px solid #c8c8c8}.menu span{padding:2px 7px}.menu span:first-child{font-weight:700}
+.body{flex:1;overflow:hidden;position:relative}
+.made{display:inline-flex;align-items:center;gap:4px;padding:1px 7px 1px 6px;border-radius:10px;font-size:9.5px;font-weight:800;color:#1d1d1d;white-space:nowrap;background:linear-gradient(110deg,#ffd633,#fff1a8 35%,#ffd633 50%,#ffb347 75%,#ffd633);box-shadow:0 0 0 1px #b8960f}
+.made::before{content:"";width:5px;height:5px;border-radius:50%;background:#1d1d1d}
+.icon{width:30px;height:30px;border-radius:8px;border:1px solid #1b1b1b;flex:none}
+.g1{background:linear-gradient(135deg,#478cff,#7a3cff)}.g2{background:linear-gradient(135deg,#29c48a,#0f7b8f)}.g3{background:linear-gradient(135deg,#ff8a3d,#e23d6d)}.g4{background:linear-gradient(135deg,#9b5cff,#ff5fd2)}.g5{background:linear-gradient(135deg,#ffd633,#ff8a3d)}.g6{background:linear-gradient(135deg,#6b7280,#1f2937)}
+.btn{font:700 11px inherit;font-family:inherit;padding:4px 14px;border-radius:4px;border:1px solid #8c8c8c;background:linear-gradient(#fff,#e2e2e2);color:#14213a}
+.btn.blue{background:linear-gradient(#5aa6ff,#2a6fe0);border-color:#1d5fb0;color:#fff}
+.field{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:4px;border:1px solid #b9bfca;background:#fff;color:#7a8290;font-size:12px}
+.lens{width:11px;height:11px;border:2px solid currentColor;border-radius:50%;position:relative;flex:none}.lens::after{content:"";position:absolute;width:5px;height:2px;background:currentColor;right:-5px;bottom:-3px;transform:rotate(45deg)}
+/* stand-in screenshots */
+.shot{position:relative;overflow:hidden;border-radius:6px;border:1px solid rgba(0,0,0,.12);background:#dfe6f0}
+.shot .wt{position:absolute;left:6px;top:4px;height:9px;width:38%;background:#ffd633;border-radius:2px 2px 0 0}
+.shot .wb{position:absolute;left:6px;right:6px;top:13px;bottom:0;border-radius:0 3px 0 0;overflow:hidden}
+.k-3d .wb{background:radial-gradient(circle at 45% 50%,#fff 0,#9be7ff 9%,#3b6fe0 22%,transparent 23%),linear-gradient(#1a2350,#0c1230)}
+.k-code .wb{background:repeating-linear-gradient(transparent 0 6px,#7ad3ff 6px 8px,transparent 8px 12px,#ffb347 12px 14px,transparent 14px 18px) 8px 8px/55% 85% no-repeat,radial-gradient(circle at 82% 50%,#29c48a 0,#0f7b8f 14%,transparent 15%),#262b3d}
+.k-doc .wb{background:linear-gradient(#fff,#fff) 50% 8px/56% 100% no-repeat,#cfd6e2}
+.k-grid .wb{background:radial-gradient(circle,#fff 0 18%,transparent 19%) 0 0/25% 33%,repeating-conic-gradient(#9b5cff 0 25%,#ff5fd2 0 50%) 0 0/50% 66%}
+.k-paint .wb{background:radial-gradient(circle at 30% 40%,#ffb347,transparent 30%),radial-gradient(circle at 70% 60%,#29c48a,transparent 35%),radial-gradient(circle at 55% 25%,#ff5fa2,transparent 25%),#f6f1e7}
+.k-sheet .wb{background:repeating-linear-gradient(90deg,transparent 0 26px,#c9d1dc 26px 27px),repeating-linear-gradient(transparent 0 10px,#c9d1dc 10px 11px),#fff}
+.k-video .wb{background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.9) 0 8%,transparent 9%),linear-gradient(160deg,#1f3a5a,#0d1220)}
+.k-num .wb{background:radial-gradient(circle,#ffd633 0 30%,transparent 31%) 0 0/25% 25%,#3a2a12}
+.bottom{display:flex;align-items:center;gap:6px;padding:6px 10px;border-top:1px solid #c8c8c8;background:rgba(236,238,242,.85)}
+.bottom .field{flex:1}
+.ib{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;font-size:13px}
+.ib.on{background:linear-gradient(#fff,#e3e3e3);border:1px solid #c0c0c0}
+
+/* A: Haiku mix (the third sketch, small) */
+.a .hero{margin:10px;height:120px;border-radius:6px;display:grid;grid-template-columns:1fr 1fr;color:#fff;background:linear-gradient(120deg,#2b1a6e,#0d4f7a 60%,#0b7d8c);overflow:hidden}
+.a .hero .t{padding:12px;display:flex;flex-direction:column;justify-content:flex-end}.a .hero h3{margin:0;font-size:18px}
+.a .hero .shot{margin:12px 12px 0 0;border-radius:6px 6px 0 0}
+.a h4{margin:8px 10px 6px;font-size:12px}
+.a .rail{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:0 10px}
+.a .c{background:#fff;border:1px solid #d5d9e0;border-radius:5px;overflow:hidden}.a .c .shot{height:58px;border-radius:0;border:0}
+.a .c .m{display:flex;gap:6px;align-items:center;padding:5px 6px;font-weight:700;font-size:11px}.a .c .icon{width:20px;height:20px;border-radius:5px}
+
+/* B: Tracker style - the store is a folder window */
+.b .body{display:grid;grid-template-columns:130px 1fr 200px}
+.b .side{background:#ececec;border-right:1px solid #c8c8c8;padding:6px 0}
+.b .side div{display:flex;align-items:center;gap:6px;padding:3px 10px;font-size:11.5px}
+.b .side .on{background:#3d7bd9;color:#fff}
+.b .side .h{font-size:10px;font-weight:700;opacity:.55;padding-top:8px}
+.b .fi{width:13px;height:11px;border-radius:2px;background:linear-gradient(#ffd977,#f2b632);border:1px solid #b07d12}
+.b .list{background:#fff;overflow:hidden}
+.b .lh,.b .lr{display:grid;grid-template-columns:1fr 70px 70px;gap:6px;align-items:center;padding:3px 8px;font-size:11px}
+.b .lh{background:linear-gradient(#f6f6f6,#e2e2e2);border-bottom:1px solid #bcbcbc;font-weight:700}
+.b .lr:nth-child(odd){background:#f3f6fa}.b .lr.sel{background:#3d7bd9;color:#fff}
+.b .lr span:first-child{display:flex;align-items:center;gap:6px}.b .lr .icon{width:18px;height:18px;border-radius:4px}
+.b .info{border-left:1px solid #c8c8c8;padding:10px;background:rgba(246,248,252,.9)}
+.b .info .shot{height:96px;margin:8px 0}
+.b .info h3{margin:6px 0 2px;font-size:15px}
+
+/* C: Gallery - big screenshots first, dark */
+.c3 .win{background:rgba(14,18,30,.8);color:#eef3fb;border-color:rgba(255,255,255,.15)}
+.c3 .menu{background:#232838;color:#dfe6f3;border-color:#343b50}
+.c3 .stage{position:relative;height:200px;margin:10px;border-radius:8px;overflow:hidden}
+.c3 .stage .shot{position:absolute;inset:0;border-radius:8px}
+.c3 .stage .cap{position:absolute;left:0;right:0;bottom:0;padding:12px;background:linear-gradient(transparent,rgba(0,0,0,.8));display:flex;align-items:flex-end;gap:10px}
+.c3 .stage h3{margin:0;font-size:20px}
+.c3 .strip{display:flex;gap:8px;padding:0 10px}
+.c3 .strip .t{flex:1}
+.c3 .strip .shot{height:70px}
+.c3 .strip .n{font-size:11px;font-weight:700;margin-top:3px;display:flex;justify-content:space-between;align-items:center}
+.c3 .bottom{background:rgba(30,36,52,.9);border-color:#343b50}.c3 .bottom .field{background:#151a28;border-color:#3a4258;color:#9aa4b8}
+
+/* D: Search first - the window opens on the search field */
+.d .body{display:flex;flex-direction:column;align-items:center;padding:26px 20px 0}
+.d h2{margin:0 0 4px;font-size:22px}
+.d .sub{opacity:.65;margin-bottom:12px}
+.d .bigf{width:100%;max-width:480px;padding:10px 14px;font-size:14px;border-radius:6px;border:2px solid #3296ff;box-shadow:0 0 0 3px rgba(50,150,255,.2);background:#fff;display:flex;gap:10px;align-items:center;color:#18202c}
+.d .sugg{width:100%;max-width:480px;background:#fff;border:1px solid #c8cdd6;border-top:0;border-radius:0 0 6px 6px;box-shadow:0 10px 24px rgba(0,0,0,.12)}
+.d .sugg div{display:flex;gap:8px;align-items:center;padding:6px 10px;font-size:12px}
+.d .sugg .on{background:#eaf2ff}
+.d .sugg .shot{width:60px;height:36px;margin-left:auto}
+.d .sugg .icon{width:22px;height:22px;border-radius:6px}
+.d .chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+.d .chips span{padding:4px 10px;border-radius:4px;border:1px solid #c8cdd6;background:#fff;font-weight:700;font-size:11px}
+
+/* E: Magazine - stories you scroll, like a weekly paper */
+.e .body{padding:10px;display:grid;grid-template-columns:1.25fr 1fr;grid-template-rows:auto 1fr;gap:10px}
+.e .date{grid-column:span 2;display:flex;justify-content:space-between;align-items:baseline}
+.e .date b{font-size:20px}.e .date span{opacity:.6;font-size:11px;letter-spacing:.1em}
+.e .story{position:relative;border-radius:8px;overflow:hidden;color:#fff;box-shadow:0 8px 20px rgba(20,40,80,.25)}
+.e .story .shot{position:absolute;inset:0;border-radius:8px}
+.e .story .tx{position:absolute;left:0;right:0;bottom:0;padding:12px;background:linear-gradient(transparent,rgba(0,0,0,.75))}
+.e .story small{font-size:9px;letter-spacing:.14em;font-weight:800;opacity:.85}
+.e .story h3{margin:2px 0 4px;font-size:17px;line-height:1.15}
+.e .col{display:grid;grid-template-rows:1fr 1fr;gap:10px}
+.e .mini{display:flex;gap:6px;margin-top:6px}.e .mini .icon{width:22px;height:22px;border-radius:6px;border-color:#fff}
+</style>
+</head>
+<body>
+<div class="grid">
+
+<div class="a">
+ <p class="lbl"><b>A</b>Haiku and the big stores</p>
+ <p class="why">The third sketch: banner, rows of cards with screenshots, search bar across the bottom. Familiar from other stores, with Haiku's menu bar and buttons.</p>
+ <div class="tab"><i></i>Appsolutely</div>
+ <div class="win"><div class="menu"><span>App</span><span>Show</span><span>Sources</span><span>Help</span></div>
+  <div class="body">
+   <div class="hero"><div class="t"><small style="font-size:9px;letter-spacing:.12em">APP OF THE WEEK</small><h3>WavePebble 3D</h3><div style="margin-top:6px;display:flex;gap:6px;align-items:center"><button class="btn">Get</button><span class="made">Made for R5</span></div></div><div class="shot k-3d"><span class="wt"></span><span class="wb"></span></div></div>
+   <h4>Enhanced for R5 Operating System</h4>
+   <div class="rail">
+    <div class="c"><div class="shot k-code"><span class="wt"></span><span class="wb"></span></div><div class="m"><span class="icon g1"></span>Godot</div></div>
+    <div class="c"><div class="shot k-doc"><span class="wt"></span><span class="wb"></span></div><div class="m"><span class="icon g2"></span>Writan</div></div>
+    <div class="c"><div class="shot k-grid"><span class="wt"></span><span class="wb"></span></div><div class="m"><span class="icon g4"></span>Memory</div></div>
+    <div class="c"><div class="shot k-num"><span class="wt"></span><span class="wb"></span></div><div class="m"><span class="icon g5"></span>Doubles</div></div>
+   </div>
+   <h4>Popular</h4>
+   <div class="rail">
+    <div class="c"><div class="shot k-sheet"><span class="wt"></span><span class="wb"></span></div></div><div class="c"><div class="shot k-paint"><span class="wt"></span><span class="wb"></span></div></div><div class="c"><div class="shot k-video"><span class="wt"></span><span class="wb"></span></div></div><div class="c"><div class="shot k-3d"><span class="wt"></span><span class="wb"></span></div></div>
+   </div>
+  </div>
+  <div class="bottom"><span class="ib on">◎</span><span class="ib">▦</span><div class="field"><span class="lens"></span>Search apps, or what you want to do</div><span class="ib">↓</span><span class="ib">↻</span></div>
+ </div>
+</div>
+
+<div class="b">
+ <p class="lbl"><b>B</b>Like a Tracker window</p>
+ <p class="why">The store feels like a folder on your own disk: categories on the left like Tracker's places, a sortable list, and the chosen app with screenshot and Get on the right. The most Haiku of the five.</p>
+ <div class="tab"><i></i>Appsolutely</div>
+ <div class="win"><div class="menu"><span>App</span><span>Show</span><span>Sources</span><span>Help</span></div>
+  <div class="body">
+   <div class="side"><div class="h">STORE</div><div class="on"><span class="fi"></span>For you</div><div><span class="fi"></span>Made for R5</div><div class="h">CATEGORIES</div><div><span class="fi"></span>Games</div><div><span class="fi"></span>Photo and video</div><div><span class="fi"></span>Office</div><div><span class="fi"></span>Developer tools</div><div class="h">MINE</div><div><span class="fi"></span>Installed</div><div><span class="fi"></span>Updates (3)</div></div>
+   <div class="list">
+    <div class="lh"><span>Name</span><span>Rating</span><span>Size</span></div>
+    <div class="lr sel"><span><i class="icon g1"></i>Godot <span class="made">Made for R5</span></span><span>★★★★★</span><span>210 MB</span></div>
+    <div class="lr"><span><i class="icon g2"></i>Writan <span class="made">Made for R5</span></span><span>★★★★</span><span>18 MB</span></div>
+    <div class="lr"><span><i class="icon g3"></i>LibreOffice</span><span>★★★★</span><span>320 MB</span></div>
+    <div class="lr"><span><i class="icon g4"></i>Inkscape</span><span>★★★★</span><span>95 MB</span></div>
+    <div class="lr"><span><i class="icon g2"></i>Krita</span><span>★★★★★</span><span>140 MB</span></div>
+    <div class="lr"><span><i class="icon g5"></i>VLC</span><span>★★★★</span><span>40 MB</span></div>
+    <div class="lr"><span><i class="icon g4"></i>Memory <span class="made">Made for R5</span></span><span>★★★★</span><span>2 MB</span></div>
+    <div class="lr"><span><i class="icon g6"></i>Aomi <span class="made">Made for R5</span></span><span>★★★★</span><span>160 MB</span></div>
+   </div>
+   <div class="info"><div style="display:flex;gap:8px;align-items:center"><span class="icon g1" style="width:40px;height:40px;border-radius:10px"></span><div><h3>Godot</h3><span class="made">Made for R5</span></div></div><div class="shot k-code"><span class="wt"></span><span class="wb"></span></div><div style="display:flex;gap:4px"><div class="shot k-3d" style="height:40px;flex:1"><span class="wt"></span><span class="wb"></span></div><div class="shot k-grid" style="height:40px;flex:1"><span class="wt"></span><span class="wb"></span></div></div><p style="margin:8px 0">Make 2D and 3D games.</p><button class="btn blue">Get</button></div>
+  </div>
+  <div class="bottom"><div class="field"><span class="lens"></span>Search apps, or what you want to do</div></div>
+ </div>
+</div>
+
+<div class="c3">
+ <p class="lbl"><b>C</b>Gallery, screenshots first</p>
+ <p class="why">Big screenshots carry the store, like a game shop: one large picture that changes every few seconds, a strip of apps under it. Dark by default, the flashiest of the five.</p>
+ <div class="tab"><i></i>Appsolutely</div>
+ <div class="win"><div class="menu"><span>App</span><span>Show</span><span>Sources</span><span>Help</span></div>
+  <div class="body">
+   <div class="stage"><div class="shot k-3d"><span class="wt"></span><span class="wb"></span></div><div class="cap"><span class="icon g1" style="width:42px;height:42px;border-radius:10px"></span><div style="flex:1"><h3>WavePebble 3D</h3><span class="made">Made for R5</span></div><button class="btn blue">Get</button></div></div>
+   <div class="strip">
+    <div class="t"><div class="shot k-code"><span class="wt"></span><span class="wb"></span></div><div class="n">Godot <span class="made">R5</span></div></div>
+    <div class="t"><div class="shot k-paint"><span class="wt"></span><span class="wb"></span></div><div class="n">Krita</div></div>
+    <div class="t"><div class="shot k-grid"><span class="wt"></span><span class="wb"></span></div><div class="n">Memory <span class="made">R5</span></div></div>
+    <div class="t"><div class="shot k-video"><span class="wt"></span><span class="wb"></span></div><div class="n">VLC</div></div>
+   </div>
+  </div>
+  <div class="bottom"><span class="ib" style="color:#fff">◎</span><div class="field"><span class="lens"></span>Search apps, or what you want to do</div><span class="ib" style="color:#fff">↓</span></div>
+ </div>
+</div>
+
+<div class="d">
+ <p class="lbl"><b>D</b>Search first</p>
+ <p class="why">The window opens on one big search field with suggestions, each with a small screenshot, as you type. Browsing is a click on a category. Calm and fast; the field moves to the bottom bar once you open an app.</p>
+ <div class="tab"><i></i>Appsolutely</div>
+ <div class="win"><div class="menu"><span>App</span><span>Show</span><span>Sources</span><span>Help</span></div>
+  <div class="body">
+   <h2>What do you want to do?</h2><div class="sub">Search by name, or by what an app does</div>
+   <div class="bigf"><span class="lens"></span>make a ga</div>
+   <div class="sugg">
+    <div class="on"><span class="icon g1"></span><b>Godot</b> <span class="made">Made for R5</span><div class="shot k-code"><span class="wt"></span><span class="wb"></span></div></div>
+    <div><span class="icon g3"></span><b>Pixelorama</b><div class="shot k-paint"><span class="wt"></span><span class="wb"></span></div></div>
+    <div><span class="icon g4"></span><b>Tiled</b><div class="shot k-grid"><span class="wt"></span><span class="wb"></span></div></div>
+   </div>
+   <div class="chips"><span>Games</span><span>Photo and video</span><span>Office</span><span>Developer tools</span><span>Made for R5</span><span>Updates (3)</span></div>
+  </div>
+ </div>
+</div>
+
+<div class="e">
+ <p class="lbl"><b>E</b>Magazine with stories</p>
+ <p class="why">Every week a few short stories instead of rows: "Five games made for R5", "Start drawing". Each story opens into its apps. Warm and personal; needs someone to write the stories.</p>
+ <div class="tab"><i></i>Appsolutely</div>
+ <div class="win"><div class="menu"><span>App</span><span>Show</span><span>Sources</span><span>Help</span></div>
+  <div class="body">
+   <div class="date"><b>This week</b><span>MONDAY 21 DECEMBER</span></div>
+   <div class="story"><div class="shot k-3d"><span class="wt"></span><span class="wb"></span></div><div class="tx"><small>MADE FOR R5</small><h3>Glass, light and shadow: WavePebble 3D</h3><span class="made">Made for R5</span></div></div>
+   <div class="col">
+    <div class="story"><div class="shot k-grid"><span class="wt"></span><span class="wb"></span></div><div class="tx"><small>PLAY</small><h3>Five games for a dark evening</h3><div class="mini"><span class="icon g4"></span><span class="icon g5"></span><span class="icon g3"></span></div></div></div>
+    <div class="story"><div class="shot k-paint"><span class="wt"></span><span class="wb"></span></div><div class="tx"><small>CREATE</small><h3>Start drawing today</h3><div class="mini"><span class="icon g2"></span><span class="icon g4"></span></div></div></div>
+   </div>
+  </div>
+  <div class="bottom"><span class="ib on">◎</span><span class="ib">▦</span><div class="field"><span class="lens"></span>Search apps, or what you want to do</div><span class="ib">↓</span><span class="ib">↻</span></div>
+ </div>
+</div>
+
+</div>
+<script>
+// ?only=a shows one direction alone (for pictures)
+const o=new URLSearchParams(location.search).get('only');
+if(o){document.querySelectorAll('.grid>div').forEach(d=>{if(!d.classList.contains(o==='c'?'c3':o))d.remove()});document.querySelector('.grid').style.gridTemplateColumns='600px';}
+</script>
+</body>
+</html>
