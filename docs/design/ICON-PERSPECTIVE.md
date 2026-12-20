@@ -496,3 +496,5 @@ The owner asked for Doubles after Patience, in perspective. Its icon (`scripts/g
 ![Doubles round 3](icon-perspective/doubles-round3.png)
 ![Doubles round 3 on a dark background](icon-perspective/doubles-round3-dark.png)
 ![Doubles next to Haiku's hard disk](icon-perspective/doubles-perspective.png)
+
+**Chosen (owner, 20 Dec 2026): D4a bigger** ("D4a bigger" above): a 4 tile lying on a 2 tile in the game's colours, the top tile with its own line and its shadow on the lower one. This ends the Doubles design. The real icon is still today's; making it in `generate-doubles-icon.py` is a separate pull request.
