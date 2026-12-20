@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Appsolutely: mock R5 apps as the files the store fetches (#4576)
+
+- **Problem:** Appsolutely will take R5's own app data from plain files on GitHub Pages (design PR #5732, S6), but R5 has no such data yet, so the store has nothing of R5's to show while it is built.
+- **What changed:** `distro/appsolutely/mock/apps.json` lists eight R5 apps with made-up versions, sizes, dates and ratings (Aomi, Sendan, Writan, Doubles, Memory, Patience, WavePebble 3D, Godot), each description saying it is mock data, with five screenshots in `distro/appsolutely/mock/screenshots/`. `scripts/appsolutely-pages.py` turns it into the files HaikuDepot fetches from a depot server: `__repository/all-en.json.gz`, `__pkg/all-r5_x86_64-en.json.gz`, `__pkgicon/all.tar.gz` (HVIF from the apps' `.hvif` files and `.rdef` resources) and `__pkgscreenshot/<code>.png`, in the format of HaikuDepot's `server/schema/dumpexport*.json`. Output goes to `generated/appsolutely-pages` and is the same for the same input.
+- **Limits:** nothing serves these files yet and no store reads them: HaikuDepot today knows one server address, and a server address per source is part of building Appsolutely. R5's source identifier and the package address are placeholders until R5's package source of #4576 exists. Godot has no icon in the list (no HVIF in the tree). Package names are guesses at the R5 package names.
+- **Tested:** `scripts/appsolutely-pages.py --check` and a full run on Windows Python: 8 apps, 8 files; two runs give identical bytes; the item keys match Haiku's live `__pkg` file of 20 Dec 2026. Nothing built, no QEMU.
+
 ## 2026-12-20 - Deskbar: the menu's search finds Settings (#5709)
 
 - **Problem:** typing "Settings" in the new Deskbar menu showed "No results". The search lists the apps in the menu folders Applications, Demos and Games, the links at the top of the menu folders, and the Settings pages; the Settings program is an item of its own in the Deskbar menu, not a link in those folders, and no page is called Settings.
