@@ -60,6 +60,7 @@
 #include <TextView.h>
 
 #include "about_icons.inc"
+#include "personalization_icon.inc"
 #include "touchpad_icon.inc"
 #include <R5Pebble.h>
 
@@ -82,10 +83,15 @@ struct SettingsCategory {
 	const char* summary;
 	const char* iconSignature;
 	color_which tint;
+	// R5's own icon for the category, or NULL for the icon of the program
+	// with iconSignature.
+	const uint8* icon;
+	size_t iconSize;
 };
 
 
 static const char* module_icon(const char* moduleId);
+static BBitmap* category_icon(const SettingsCategory& category, float side);
 static int32 modules_in_category(SettingsManager* manager,
 	const char* categoryId, SettingsModule** out, int32 maxOut);
 
@@ -100,19 +106,20 @@ static const char* kAboutSubPages[] = {
 static const SettingsCategory kCategories[] = {
 	{ "personalization", B_TRANSLATE_MARK("Personalization"),
 		B_TRANSLATE_MARK("Fonts, look and feel, wallpaper, and the Deskbar."),
-		"application/x-vnd.Haiku-Appearance", B_CONTROL_HIGHLIGHT_COLOR },
+		"application/x-vnd.Haiku-Appearance", B_CONTROL_HIGHLIGHT_COLOR,
+		kPersonalizationIcon, sizeof(kPersonalizationIcon) },
 	{ "system", B_TRANSLATE_MARK("System"),
 		B_TRANSLATE_MARK("Display, sound, notifications, virtual memory, and this computer."),
-		"application/x-vnd.Haiku-Screen", B_PANEL_TEXT_COLOR },
+		"application/x-vnd.Haiku-Screen", B_PANEL_TEXT_COLOR, NULL, 0 },
 	{ "devices", B_TRANSLATE_MARK("Devices"),
 		B_TRANSLATE_MARK("Keyboard, mouse, touchpad, printers, and Bluetooth."),
-		"application/x-vnd.Haiku-Devices", B_SUCCESS_COLOR },
+		"application/x-vnd.Haiku-Devices", B_SUCCESS_COLOR, NULL, 0 },
 	{ "network", B_TRANSLATE_MARK("Network"),
 		B_TRANSLATE_MARK("Wired and Wi-Fi connections, and network shares."),
-		"application/x-vnd.Haiku-Network", B_LINK_TEXT_COLOR },
+		"application/x-vnd.Haiku-Network", B_LINK_TEXT_COLOR, NULL, 0 },
 	{ "accounts", B_TRANSLATE_MARK("Accounts"),
 		B_TRANSLATE_MARK("The people who use this computer, and how they sign in."),
-		"application/x-vnd.Be-PEPL", B_WINDOW_TAB_COLOR }
+		"application/x-vnd.Be-PEPL", B_WINDOW_TAB_COLOR, NULL, 0 }
 };
 
 
@@ -1011,7 +1018,7 @@ SettingsWindow::ModulesLoaded()
 		card->SetTitle(B_TRANSLATE_NOCOLLECT(kCategories[i].name));
 		card->SetSummary(B_TRANSLATE_NOCOLLECT(kCategories[i].summary));
 		card->SetTagColor(ui_color(kCategories[i].tint));
-		BBitmap* icon = r5_mime_icon_bitmap(kCategories[i].iconSignature, side);
+		BBitmap* icon = category_icon(kCategories[i], side);
 		if (icon != NULL)
 			r5_settings_apply_prefs_overlay(icon);
 		card->SetIcon(icon);
@@ -1336,7 +1343,7 @@ SettingsWindow::_BuildSidebar()
 			modules, 64);
 		if (count == 0)
 			continue;
-		BBitmap* icon = r5_mime_icon_bitmap(kCategories[c].iconSignature, side);
+		BBitmap* icon = category_icon(kCategories[c], side);
 		BAppearanceKit::BSidebarItem* section
 			= new BAppearanceKit::BSidebarItem(
 				B_TRANSLATE_NOCOLLECT(kCategories[c].name),
@@ -1456,13 +1463,13 @@ SettingsWindow::_ShowCategory(const char* categoryId)
 	int32 index = fCards->IndexOfView(existing);
 	if (index >= 0)
 		fCards->SetVisibleItem(index);
-	const char* signature = NULL;
+	const SettingsCategory* category = NULL;
 	for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
 		if (strcmp(kCategories[i].id, categoryId) == 0)
-			signature = kCategories[i].iconSignature;
+			category = &kCategories[i];
 	}
 	float side = roundf(be_plain_font->Size() / 13.0f * 48.0f);
-	BBitmap* icon = r5_mime_icon_bitmap(signature, side);
+	BBitmap* icon = category != NULL ? category_icon(*category, side) : NULL;
 	if (icon != NULL)
 		r5_settings_apply_prefs_overlay(icon);
 	_SetHeader(NULL, _CategoryName(categoryId),
@@ -1780,6 +1787,15 @@ SettingsWindow::_ModuleView(SettingsModule* module)
 }
 
 
+static BBitmap*
+category_icon(const SettingsCategory& category, float side)
+{
+	if (category.icon != NULL)
+		return r5_vector_icon_bitmap(category.icon, category.iconSize, side);
+	return r5_mime_icon_bitmap(category.iconSignature, side);
+}
+
+
 static const char*
 module_icon(const char* moduleId)
 {
@@ -1929,7 +1945,7 @@ SettingsWindow::_ReloadIcons()
 				= fList->ItemForId(kCategories[c].id);
 			if (section == NULL)
 				continue;
-			BBitmap* icon = r5_mime_icon_bitmap(kCategories[c].iconSignature,
+			BBitmap* icon = category_icon(kCategories[c],
 				side);
 			section->SetIcon(icon);
 			delete icon;
@@ -1950,7 +1966,7 @@ SettingsWindow::_ReloadIcons()
 					fHomeView->FindView(kCategories[i].id));
 			if (card == NULL)
 				continue;
-			BBitmap* icon = r5_mime_icon_bitmap(kCategories[i].iconSignature,
+			BBitmap* icon = category_icon(kCategories[i],
 				cardSide);
 			if (icon != NULL)
 				r5_settings_apply_prefs_overlay(icon);
@@ -1971,12 +1987,13 @@ SettingsWindow::_ReloadIcons()
 			fHeader->SetIcon(icon);
 		delete icon;
 	} else if (fCurrentCategory.Length() > 0) {
-		const char* signature = NULL;
+		const SettingsCategory* category = NULL;
 		for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
 			if (strcmp(kCategories[i].id, fCurrentCategory.String()) == 0)
-				signature = kCategories[i].iconSignature;
+				category = &kCategories[i];
 		}
-		BBitmap* icon = r5_mime_icon_bitmap(signature, headerSide);
+		BBitmap* icon = category != NULL
+			? category_icon(*category, headerSide) : NULL;
 		if (icon != NULL)
 			r5_settings_apply_prefs_overlay(icon);
 		if (fHeader != NULL)
