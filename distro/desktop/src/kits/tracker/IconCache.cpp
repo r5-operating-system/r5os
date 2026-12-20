@@ -699,7 +699,11 @@ IconCache::GetVolumeIcon(AutoLock<SimpleIconCache>*nodeCacheLocker,
 		BVolume volume(model->NodeRef()->device);
 
 		fs_info volumeInfo;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		volumeInfo.device_name[0] = '\0';
+// SPDX-SnippetEnd
 		bool optical = false;
 		if (fs_stat_dev(volume.Device(), &volumeInfo) == B_OK) {
 			optical = strcmp(volumeInfo.fsh_name, "iso9660") == 0
