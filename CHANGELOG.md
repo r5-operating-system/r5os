@@ -655,15 +655,17 @@ Limits: the cause is not proven, because the log has no line from the freeze its
   - Lavapipe's heap: 235 to 359 MiB, mostly NIR shaders. 178 MiB of that comes from the effects' compute pipelines that Godot builds in the background at start.
   - Textures: 116 MiB. 65 MiB of it is two 3D defaults, the sky's radiance octmap and the 4096² directional shadow atlas.
   - Only 27 render pipelines are built, so they are not the cause. R5 itself is not a cause either: Linux has the same numbers.
-- **What changed:** godot-r5 `0570a02` (pinned). On a device that runs on the CPU, `PipelineDeferredRD` builds a pipeline on its first use instead of in the background at start. The first use waits for the build, as `get_rid()` already did. Nothing changes on a GPU.
-  - The pin also brings E3's export commits (`0f73319` and earlier, #5535). They are compiled with it.
+- **What changed:** godot-r5 `198fd4f` on the branch `r5-4.8-memory` (pinned), which is #5535's `r5-4.8-editor` with two commits on top. On a device that runs on the CPU, `PipelineDeferredRD` builds a pipeline on its first use instead of in the background at start. The first use waits for the build, as `get_rid()` already did. Nothing changes on a GPU. The flag that says a build still waits is a `SafeFlag`, because `get_rid()` reads it without the lock on every draw (review, 20 Dec).
+  - This PR builds on #5535 (E3) and merges after it; the pin has E3's export commits and main's keep-the-screen-on change (#5542).
+  - `distro/godot/test/mem`: the variant `firstuse` times the first frames that build pipelines: the 3D editor, fog, SSR, particles.
   - `scripts/build-godot.sh` keeps copying `test/mem`, merged with main's g4 and g7 lines.
-- **Result (Linux editor, Forward+ on Lavapipe, at "scene"):** resident memory goes from 1418 to 1263 MiB, and anonymous memory from 551 to 385 MiB. Godot's video memory stays at 194 MiB, and the memory test passes.
+- **Result (Linux editor, Forward+ on Lavapipe, at "scene"):** resident memory goes from 1418 to 1263 MiB, and anonymous memory from 551 to 385 MiB. Godot's video memory stays at 194 MiB, and the memory test passes. On 20 Dec, with the review's fix, three runs each: 1412 to 1417 MiB before, 1234 to 1246 MiB after.
+- **First use (20 Dec, FINDINGS.md, third round):** with Mesa's shader cache warm, the first frame with fog, SSR or particles takes 6 to 28 ms more than before (fog 62 to 83-90 ms); opening the 3D scene is not slower (160 to 141-147 ms). With an empty shader cache (the very first start) every first frame is faster than before, by 0.2 to 0.7 s (3D scene 3.6-3.8 s to 3.1 s), because the background builds no longer take the CPU at the same time. Limit: on the very first start a first use still stops the editor for one to two seconds per effect, as before. Measured on Linux only; R5 in QEMU is not measured.
 - **Owner's choices (15 Dec):** keep Forward+ on a software device, and do not limit Lavapipe's threads.
 - **Left for later:**
   - #5589: Lavapipe keeps each shader twice, its own NIR and llvmpipe's. This is R5's Mesa recipe, for a new child.
   - #5590: the 3D defaults on a software device. This is the owner's choice.
-- **Tested:** on Linux (WSL), the Linux editor ran before and after the change. The R5 editor and debug template compile with `scripts/build-godot.sh`. Not run on R5 yet: `run-mem.sh` in QEMU still has to give the R5 numbers.
+- **Tested:** on Linux (WSL), the Linux editor ran before and after the change, on 15 Dec and again on 20 Dec with the review's fix (memory and first use). The R5 editor and debug template compile with `scripts/build-godot.sh`. Not run on R5 yet: `run-mem.sh` in QEMU still has to give the R5 numbers.
 
 ## 2026-12-15 - Godot: export games as R5 packages (step E3, passes in QEMU)
 
@@ -699,6 +701,7 @@ Limits: the cause is not proven, because the log has no line from the freeze its
     - It checks root's own copy of the package: the name, no scripts, only the game's paths and modes, no setuid or setgid bit, the program being the template, and every requirement being installed.
     - It does not use `pkgman`, because the image always has repositories and `pkgman` could add other packages. It moves the checked copy into `/boot/system/packages` and waits until the package daemon has activated it. That takes about 75 seconds in QEMU, because the daemon first refreshes the remote repositories (#5553).
   - `BUILD.md` describes the test.
+- **Brought up to date (20 Dec):** main merged in. godot-r5 is pinned to `16263ae` on the branch `r5-4.8-editor`: main's pin (`r5-4.8-keep-on` `2dacb22`, keep the screen on, #5542) with E3's three exporter commits on top, cherry-picked without changes (the tree equals `r5-4.8` `eaa4d9b` without #5545's first-use commit). The pin of 15 Dec (`0f73319`) did not have #5542. #5535 merges before #5545, which builds on this branch.
 - **Limits:**
   - The game's icon is not made. A project's icon is PNG or SVG, R5 program icons are HVIF, and a converter is a step of its own, so the package shows the system's program icon.
   - The minimum R5 in `requires` is the build the template is built against, not the oldest R5 that would run it.
