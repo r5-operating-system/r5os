@@ -7,8 +7,13 @@
 #include "AppsolutelyApp.h"
 
 #include <Alert.h>
+#include <AppDefs.h>
 #include <Catalog.h>
+#include <Invoker.h>
+#include <Message.h>
+#include <Messenger.h>
 #include <Path.h>
+#include <String.h>
 
 #include <stdlib.h>
 #include <time.h>

@@ -16,6 +16,8 @@
 #include <File.h>
 #include <FileIO.h>
 #include <support/ZlibCompressionAlgorithm.h>
+
+#include <stdio.h>
 // SPDX-SnippetEnd
 
 #include "DataIOUtils.h"

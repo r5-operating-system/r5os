@@ -8,9 +8,13 @@
 
 #include <map>
 
+#include <Referenceable.h>
 #include <String.h>
+#include <SupportDefs.h>
 
+#include "BitmapHolder.h"
 #include "PackageIconDefaultRepository.h"
+#include "PackageIconRepository.h"
 #include "PackageIconTarRepository.h"
 
 

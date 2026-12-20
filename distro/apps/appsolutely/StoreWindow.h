@@ -7,6 +7,7 @@
 
 
 #include <Locker.h>
+#include <SupportDefs.h>
 #include <Window.h>
 
 #include <queue>

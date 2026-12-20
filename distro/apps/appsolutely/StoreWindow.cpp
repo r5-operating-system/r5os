@@ -12,15 +12,22 @@
 #include <Catalog.h>
 #include <LayoutBuilder.h>
 #include <ListItem.h>
+#include <Message.h>
+#include <Messenger.h>
 #include <OutlineListView.h>
 #include <ScrollView.h>
 #include <StringView.h>
+#include <SupportDefs.h>
 
 #include <algorithm>
 #include <map>
 #include <vector>
 
 #include "DepotInfo.h"
+#include "Language.h"
+#include "PackageClassificationInfo.h"
+#include "PackageInfo.h"
+#include "PackageLocalInfo.h"
 #include "HaikuDepotConstants.h"
 #include "LocaleUtils.h"
 #include "Logger.h"

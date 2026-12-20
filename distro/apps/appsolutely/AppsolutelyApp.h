@@ -7,6 +7,7 @@
 
 
 #include <Application.h>
+#include <SupportDefs.h>
 
 
 class StoreWindow;
