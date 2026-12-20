@@ -190,6 +190,9 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .itab .r .sm{height:28px;padding:0 14px;margin-left:6px;font-size:12px}
 .itab .inm div{position:relative}.cmenu{position:absolute;left:46px;top:14px;z-index:5;min-width:160px;background:var(--card);border:1px solid var(--line);box-shadow:0 6px 18px rgba(20,40,80,.18);padding:4px 0;font-weight:500}
 .cmenu div{padding:5px 14px;background:var(--sel);color:#fff}.modern .cmenu{border-radius:8px;overflow:hidden}.modern .cmenu div{border-radius:0}
+/* Updates: the same list as Installed; each row opens to What's new; Update all at the top; apps that are now also in R5 are asked about (P3) */
+.uall{margin-left:auto;height:32px;padding:0 22px}.utab .inm .chev{margin-right:2px}.utab td:nth-child(2){color:var(--sub)}
+.utab .vnotes td{padding-left:58px}
 .tpage{display:none}.tpage.on{display:block}
 .about2{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;padding:14px 16px;margin-top:10px}.about2 h3,.list2 h3{margin:0 0 6px;font-size:13px;font-weight:800}
 .list2{padding:6px 16px;margin-top:10px}.list2>div{padding:10px 0;border-bottom:1px solid var(--line)}.list2>div:last-child{border:0}
@@ -229,7 +232,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 </head>
 <body>
 <div class="bar">
- <button data-k="view" data-v="home" class="on">Discover</button><button data-k="view" data-v="cats">Categories</button><button data-k="view" data-v="installed">Installed</button><button data-k="view" data-v="search">Search</button><button data-k="view" data-v="app">App page</button>
+ <button data-k="view" data-v="home" class="on">Discover</button><button data-k="view" data-v="cats">Categories</button><button data-k="view" data-v="installed">Installed</button><button data-k="view" data-v="updates">Updates</button><button data-k="view" data-v="search">Search</button><button data-k="view" data-v="app">App page</button>
  <span class="gap"></span>
  <button data-k="look" data-v="light" class="on">Light</button><button data-k="look" data-v="dark">Dark</button>
  <button data-k="gpu" data-v="1" class="on">Glass (GPU)</button><button data-k="gpu" data-v="0">No GPU</button>
@@ -265,6 +268,17 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
    <div class="card vtab itab"><table>
     <thead><tr><th>Name</th><th>Version</th><th>Size</th><th>Installed</th><th></th></tr></thead>
     <tbody><tr><td><div class="inm"><img src="../../../distro/artwork/sendan-icon.svg" alt=""><div><b>Sendan</b></div></div></td><td>1.3</td><td>18 MB</td><td>2 Dec 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="../mail-mockup/haiku-icons/people-app.svg" alt=""><div><b>Memory</b></div></div></td><td>1.2</td><td>4 MB</td><td>16 Dec 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="../doubles-mockup/doubles-icon.png" alt=""><div><b>Doubles</b></div></div></td><td>1.0</td><td>3 MB</td><td>15 Dec 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><div><b>Godot</b></div></div></td><td>4.5</td><td>142 MB</td><td>12 Dec 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><div><b>Krita</b><span class="cmenu"><div>Show in Tracker</div></span></div></div></td><td>5.2.2</td><td>310 MB</td><td>3 Nov 2026</td><td class="r"><button class="ib sm">Update to 5.2.3</button><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="shots/icon-patience.png" alt=""><div><b>Patience</b></div></div></td><td>1.1</td><td>2 MB</td><td>14 Dec 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr><tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><div><b>VLC</b></div></div></td><td>3.0.21</td><td>96 MB</td><td>28 Oct 2026</td><td class="r"><button class="btn sm">Uninstall</button></td></tr></tbody></table></div>
+  </section>
+
+  <section class="view" data-view="updates">
+   <div class="card ph"><div><h1>Updates</h1><div class="d">3 updates · 55 MB</div></div><button class="ib uall">Update all</button></div>
+   <div class="card vtab itab utab"><table>
+    <thead><tr><th>Name</th><th>Version</th><th>Download</th><th></th></tr></thead>
+    <tbody><tr class="vrow open"><td><div class="inm"><span class="chev"></span><img src="../../../distro/artwork/sendan-icon.svg" alt=""><b>Sendan</b></div></td><td>1.3 → 1.4</td><td>6 MB</td><td class="r"><button class="btn sm">Update</button></td></tr><tr class="vnotes open"><td colspan="4"><b>What's new in 1.4</b><p>Folders can now be shared with other accounts.</p></td></tr><tr class="vrow"><td><div class="inm"><span class="chev"></span><img src="shots/icon-app.png" alt=""><b>Krita</b></div></td><td>5.2.2 → 5.2.3</td><td>48 MB</td><td class="r"><button class="btn sm">Update</button></td></tr><tr class="vnotes"><td colspan="4"><b>What's new in 5.2.3</b><p>Bug fixes for brushes and layers.</p></td></tr><tr class="vrow"><td><div class="inm"><span class="chev"></span><img src="../mail-mockup/haiku-icons/people-app.svg" alt=""><b>Memory</b></div></td><td>1.2 → 1.2.1</td><td>1 MB</td><td class="r"><button class="btn sm">Update</button></td></tr><tr class="vnotes"><td colspan="4"><b>What's new in 1.2.1</b><p>Cards turn faster on large boards.</p></td></tr></tbody></table></div>
+   <h2>Now also from R5</h2>
+   <div class="card vtab itab utab"><table><tbody>
+    <tr><td><div class="inm"><img src="shots/icon-app.png" alt=""><b>VLC</b></div></td><td>3.0.21 · from HaikuPorts</td><td class="r"><button class="btn sm">Not now</button><button class="btn sm">Switch to R5</button></td></tr>
+   </tbody></table></div>
   </section>
 
   <section class="view" data-view="search">
@@ -378,7 +392,7 @@ function set(k,v){document.querySelectorAll('.bar button[data-k='+k+']').forEach
  if(k==='look')document.body.classList.toggle('dark',v==='dark');
  if(k==='gpu')document.body.classList.toggle('flat',v==='0');
  if(k==='deco')document.body.classList.toggle('modern',v==='modern');
- if(k==='view'){document.querySelectorAll('.chrome .tb').forEach((t,j)=>t.classList.toggle('on',j===({cats:1,installed:2}[v]??0)));document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.dataset.view===v));const t=v==='search';sf.classList.toggle('typing',t);sq.textContent=t?'card game':'Search apps, or what you want to do';}}
+ if(k==='view'){document.querySelectorAll('.chrome .tb').forEach((t,j)=>t.classList.toggle('on',j===({cats:1,installed:2,updates:3}[v]??0)));document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.dataset.view===v));const t=v==='search';sf.classList.toggle('typing',t);sq.textContent=t?'card game':'Search apps, or what you want to do';}}
 document.querySelectorAll('.bar button').forEach(b=>b.onclick=()=>set(b.dataset.k,b.dataset.v));
 ['view','look','gpu','deco'].forEach(k=>q.get(k)&&set(k,q.get(k)));
 document.body.classList.add('ga');
