@@ -315,6 +315,10 @@ An NVMe drive has an icon of its own (owner, 20 Dec 2026; `docs/design/ICON-PERS
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
 
+## The Login program icon
+
+Login's program icon is an R5 sign-in card lying on the floor with Haiku's closed padlock in front (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 14). The card is drawn with `scripts/floor_icon.py`; the padlock is the `R5_ICON_LOCKED` picture (`Action_Logout`, `distro/icons/lock_icons.inc`), unchanged and only scaled and placed. `scripts/generate-login-icon.py` writes it into `distro/login/Login.rdef`; `--check` compares. It replaces Haiku's Login icon (the dog with a card).
+
 ## The Aomi program icon
 
 Aomi's program icon is Haiku's WebPositive icon in Aomi's colours (owner, 20 Dec 2026): the surfer, all white, on a globe of lagoon water without land, a blue board and a spray of lagoon water in place of the fire. WebPositive stays installed, so Aomi does not use its icon unchanged. `scripts/generate-aomi-icon.py` reads WebPositive's HVIF from the Haiku tree and changes only colour bytes and leaves out the land shape; it writes `Aomi.rdef` and `distro/artwork/aomi-icon.hvif`, and `--check` fails when either differs. Do not edit the bytes by hand. `distro/artwork/aomi-icon.svg` is the earlier icon (the pebble shape with a ring), kept as a record; nothing reads it. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 11.
