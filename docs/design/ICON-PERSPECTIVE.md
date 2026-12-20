@@ -447,7 +447,9 @@ The owner asked for the same session for Aomi, the web browser. Its icon (owner,
 
 **Chosen (owner, 20 Dec 2026): L.** WebPositive's icon with the globe all lagoon water (no land), the board in the ring blue and a spray of lagoon water in place of the fire. It is a changed copy of a Haiku icon, so it keeps Haiku's copyright and is MIT; it no longer uses the pebble shape, so the pebble rule does not apply to it.
 
-**Round 4: the surfer in another colour.** The owner asked for the surfer in R5 blue or white. L1 the shirt in R5 blue (the pebble's blue); L2 the shirt white; L3 the whole surfer white, the hair kept dark; L4 the whole surfer in R5 blue. Next: the owner picks one.
+**Round 4: the surfer in another colour.** The owner asked for the surfer in R5 blue or white. L1 the shirt in R5 blue (the pebble's blue); L2 the shirt white; L3 the whole surfer white, the hair kept dark; L4 the whole surfer in R5 blue.
 
 ![Aomi round 4](icon-perspective/aomi-round4.png)
 ![Aomi round 4 on a dark background](icon-perspective/aomi-round4-dark.png)
+
+**Chosen (owner, 20 Dec 2026): L3.** WebPositive's icon with the globe all lagoon water, the board in the ring blue, a spray of lagoon water in place of the fire, and the surfer all white with dark hair. This ends the Aomi design.
