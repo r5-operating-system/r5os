@@ -60,6 +60,8 @@ NECK = _centred(6.0, D, D + 2.5) + (1.6, H0 + 2)
 
 PANEL_TOP = ((70, 76, 88), (30, 33, 40))
 BEZEL = (20, 22, 26)
+RIM = (110, 116, 128)		# the thin edge round the bezel's front
+RIM_WIDTH = 0.6
 PANEL_EDGE = (110, 116, 128)
 STAND_TOP = ((236, 240, 246), (160, 168, 182))
 STAND_LEFT = (130, 138, 152)
@@ -104,7 +106,12 @@ def build_icon(content: bool) -> bytes:
 	parts += faces(NECK, STAND_TOP, STAND_LEFT, STAND_RIGHT)
 	panel = (0, W, 0, D, H0, H1)
 	parts.append((fl.box_outline(*panel), floor.BLACK))
-	parts += faces(panel, PANEL_TOP, BEZEL, PANEL_EDGE)
+	parts += faces(panel, PANEL_TOP, RIM, PANEL_EDGE)
+	# the black bezel inside a thin lighter rim along the front's edge, so
+	# the black line round the screen stands apart from it (owner, 20 Dec
+	# 2026)
+	parts.append((fl.face([(W - RIM_WIDTH, 0, H0 + RIM_WIDTH), (RIM_WIDTH, 0, H0 + RIM_WIDTH),
+		(RIM_WIDTH, 0, H1 - RIM_WIDTH), (W - RIM_WIDTH, 0, H1 - RIM_WIDTH)]), floor.solid(BEZEL)))
 	at = _glass(fl)
 	glass = _rect(at, 0, 0, 512, 512)
 	parts.append((glass, floor.linear(glass, GLASS[0], GLASS[1])))
