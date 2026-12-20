@@ -307,6 +307,10 @@ BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
 
 To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
 
+## The Aomi program icon
+
+Aomi's program icon is Haiku's WebPositive icon in Aomi's colours (owner, 20 Dec 2026): the surfer, all white, on a globe of lagoon water without land, a blue board and a spray of lagoon water in place of the fire. WebPositive stays installed, so Aomi does not use its icon unchanged. `scripts/generate-aomi-icon.py` reads WebPositive's HVIF from the Haiku tree and changes only colour bytes and leaves out the land shape; it writes `Aomi.rdef` and `distro/artwork/aomi-icon.hvif`, and `--check` fails when either differs. Do not edit the bytes by hand. `distro/artwork/aomi-icon.svg` is the earlier icon (the pebble shape with a ring), kept as a record; nothing reads it. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 11.
+
 ## The Settings application icon
 
 The Settings application icon is a blue gear standing upright on Haiku's floor axes (owner, 19 Dec 2026): eight square teeth, a hub with a bore, light from the upper left, the black Haiku outline and a shadow on the floor straight to the right. It has no wrench. `scripts/generate-settings-icon.py` writes it into `Settings.rdef` as plain HVIF (flat and linear-gradient styles, straight-line paths, one path per shape); `--check` fails when the rdef differs. Do not edit the bytes by hand. The design, with the measurements against Haiku's own icons, is in pull request #5707 (`docs/design/ICON-PERSPECTIVE.md`, section 8).
