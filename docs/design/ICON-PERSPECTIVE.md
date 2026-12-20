@@ -434,3 +434,8 @@ The owner asked for the same session for Aomi, the web browser. Its icon (owner,
 
 ![Aomi round 1](icon-perspective/aomi-round1.png)
 ![Aomi round 1 on a dark background](icon-perspective/aomi-round1-dark.png)
+
+**Round 2: today's icon as the base.** The owner asked to keep today's Aomi icon and draw it the Haiku way. The shape is read from its one source (`r5-symbol.svg`, path `r5-full`) with the parser of `scripts/generate-aomi-icon.py`; the sketch holds no coordinate of it. G as today, seen from the front, with the black line and a shadow on the floor to the right; H standing upright on the left floor axis with a thickness, like the Settings gear, the ring as an orbit; I lying on the floor as a flat stone, the ring round it on the floor. Any of these gives the pebble shape a black line and a shadow, which `AGENTS.md` ("The pebble") allows only when the owner asks; a new icon would need that exception written there, as for WavePebble 3D.
+
+![Aomi round 2](icon-perspective/aomi-round2.png)
+![Aomi round 2 on a dark background](icon-perspective/aomi-round2-dark.png)

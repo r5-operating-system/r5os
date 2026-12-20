@@ -332,3 +332,210 @@ def main():
 
 if __name__ == "__main__":
 	main()
+
+
+# --- Round 2 (owner, 20 Dec 2026): today's Aomi icon as the base ---------
+# The owner asked to keep today's icon, the pebble shape in the lagoon
+# gradient with the blue ring, and draw it the Haiku way. The shape is read
+# from its one source, distro/artwork/brand-kit/r5-symbol.svg (path
+# "r5-full"), with the parser of scripts/generate-aomi-icon.py; no
+# coordinate of it is written here. Three ways:
+#	G  as today, seen from the front, with the black line and a shadow on
+#	   the floor to the right
+#	H  standing upright on the left floor axis, with a thickness, like the
+#	   Settings gear, the ring as an orbit
+#	I  lying on the floor as a flat stone, the ring round it on the floor
+
+import importlib.util as _ilu
+import re as _re
+
+_spec = _ilu.spec_from_file_location("aomi_icon", ROOT / "scripts" / "generate-aomi-icon.py")
+_aomi = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(_aomi)
+LEFT = (2 / math.sqrt(5), 1 / math.sqrt(5))	# down to the left, per unit
+RIGHT = (1 / math.sqrt(2), -1 / math.sqrt(2))
+
+
+def pebble_rings(steps=12):
+	"""The pebble's rings in its own 100 x 100 box, as polygons."""
+	svg = (ROOT / "distro/artwork/brand-kit/r5-symbol.svg").read_text(encoding="utf-8")
+	d = _re.search(r'id="r5-full"\s+d="([^"]+)"', svg).group(1)
+	rings = []
+	for segs in _aomi.parse_svg_cubics(d):
+		pts = []
+		for i, (a, c1, c2) in enumerate(segs):
+			b = segs[(i + 1) % len(segs)][0]
+			for k in range(steps):
+				t = k / steps
+				m = 1 - t
+				pts.append((m ** 3 * a[0] + 3 * m * m * t * c1[0] + 3 * m * t * t * c2[0] + t ** 3 * b[0],
+					m ** 3 * a[1] + 3 * m * m * t * c1[1] + 3 * m * t * t * c2[1] + t ** 3 * b[1]))
+		rings.append(pts)
+	rings.sort(key=lambda r: -abs(_area(r)))
+	return rings				# outer first, then the hole
+
+
+def _area(pts):
+	return sum(pts[i][0] * pts[i - 1][1] - pts[i - 1][0] * pts[i][1] for i in range(len(pts))) / 2
+
+
+def diag(x0, y0, x1, y1, stops):
+	"""A gradient along the diagonal from (x0, y0) to (x1, y1)."""
+	def make(size):
+		w = size * SS
+		k = w / 64.0
+		img = Image.new("RGBA", (w, w))
+		dx, dy = x1 - x0, y1 - y0
+		n = dx * dx + dy * dy
+		px = []
+		for y in range(w):
+			for x in range(w):
+				t = min(1, max(0, ((x / k - x0) * dx + (y / k - y0) * dy) / n))
+				for (a, ca), (b, cb) in zip(stops, stops[1:]):
+					if t <= b:
+						f = (t - a) / (b - a) if b > a else 0
+						px.append(tuple(int(ca[i] + (cb[i] - ca[i]) * f) for i in range(3)) + (255,))
+						break
+		img.putdata(px)
+		return img
+	return make
+
+
+def holed(pic, outer, hole, fill):
+	"""A shape with a hole, drawn into the sketch and its silhouette."""
+	s = pic.s
+	mask = Image.new("L", (s.w, s.w), 0)
+	d = ImageDraw.Draw(mask)
+	d.polygon(s.pts(outer), fill=255)
+	if hole:
+		d.polygon(s.pts(hole), fill=0)
+	s._fill(mask, fill)
+	s.silhouette = ImageChops.lighter(s.silhouette, mask)
+	return mask
+
+
+def tilted_ring(pic, cx, cy, rx, ry, deg, width, front):
+	lo, hi = (0, 180) if front else (180, 360)
+	r = math.radians(deg)
+
+	def at(a, grow):
+		x = (rx + grow) * math.cos(math.radians(a))
+		y = (ry + grow) * math.sin(math.radians(a))
+		return (cx + x * math.cos(r) - y * math.sin(r), cy + x * math.sin(r) + y * math.cos(r))
+
+	pts = [at(a, width / 2) for a in range(lo, hi + 1, 3)] + [at(a, -width / 2) for a in range(hi, lo - 1, -3)]
+	pic.s.poly(pts, RING if front else (0x4E, 0x7B, 0xFB, 255))
+	return pts
+
+
+def g_front(size):
+	pic = Pic(size)
+	outer, hole = pebble_rings()
+	k, ox, oy = 0.52, 5, 6				# today's icon is 0.64 of 100; smaller, for the line and shadow
+	T = lambda pts: [(ox + x * k, oy + y * k) for x, y in pts]
+	O, Hh = T(outer), T(hole)
+	floor = max(y for _, y in O) + 1
+	pic.floor_shadow([((x, floor), floor - y) for x, y in O])
+	cx, cy = ox + 50 * k, oy + 52 * k
+	tilted_ring(pic, cx, cy, 47 * k, 14 * k, -18, 2.2, front=False)
+	before = pic.s.silhouette.copy()
+	holed(pic, O, Hh, diag(ox + 12 * k, oy + 12 * k, ox + 88 * k, oy + 88 * k, LAGOON))
+	before = pic.s.silhouette.copy()
+	ring = tilted_ring(pic, cx, cy, 47 * k, 14 * k, -18, 2.8, front=True)
+	front = part_mask(pic, before)
+	return pic.finish([front])
+
+
+def h_upright(size):
+	pic = Pic(size)
+	outer, hole = pebble_rings()
+	k = 0.5
+	cx, cy, depth = 29, 33, 7.0
+
+	def to_icon(x, y):
+		x, y = (x - 50) * k, (50 - y) * k	# centre 0, y up
+		return (cx + x * LEFT[0], cy + x * LEFT[1] - y)
+
+	D = (depth * RIGHT[0], depth * RIGHT[1])
+	F = [to_icon(*q) for q in outer]
+	Hf = [to_icon(*q) for q in hole]
+	B = [(x + D[0], y + D[1]) for x, y in F]
+	floor = max(y for _, y in F + B) + 1
+	pic.floor_shadow([((x, floor), floor - y) for x, y in F + B])
+	tilted_ring(pic, cx + 2, cy + 3, 30, 8.5, -14, 2.6, front=False)
+	# walls of the outer rim and of the hole, lit by their normal
+	for ring in (F, Hf):
+		back = [(x + D[0], y + D[1]) for x, y in ring]
+		for i in range(len(ring)):
+			a, b = ring[i - 1], ring[i]
+			nx, ny = b[1] - a[1], -(b[0] - a[0])
+			n = math.hypot(nx, ny) or 1
+			lit = max(0, -(nx * -0.7 + ny * -0.7) / n)
+			col = (int(14 + 60 * lit), int(79 + 90 * lit), int(92 + 80 * lit), 255)
+			pic.s.poly([a, b, back[i], back[i - 1]], col)
+	holed(pic, F, Hf, diag(min(x for x, _ in F), min(y for _, y in F),
+		max(x for x, _ in F), max(y for _, y in F), LAGOON))
+	before = pic.s.silhouette.copy()
+	tilted_ring(pic, cx + 2, cy + 3, 30, 8.5, -14, 3.2, front=True)
+	front = part_mask(pic, before)
+	return pic.finish([front])
+
+
+def i_lying(size):
+	pic = Pic(size, (32, 58))
+	outer, hole = pebble_rings()
+	k, H = 0.42, 5.0
+	# the pebble's x along V (to the upper right), its y along -U (toward
+	# the viewer), so it reads the same way round as from the front
+	P = lambda x, y, h: pic.p(42 - y * k, x * k - 0, h)
+	top = [P(x, y, H) for x, y in outer]
+	bot = [P(x, y, 0) for x, y in outer]
+	htop = [P(x, y, H) for x, y in hole]
+	pic.floor_shadow([(P(x, y, 0), H) for x, y in outer])
+	cu, cv = 42 - 50 * k, 50 * k
+	R = 24
+
+	def floor_ring(front):
+		lo, hi = (math.pi * 0.25, math.pi * 1.25) if front else (math.pi * 1.25, math.pi * 2.25)
+		pts = []
+		for w, sign in ((1.8, 1), (-1.8, -1)):
+			arc = [pic.p(cu + (R + w) * math.cos(t), cv + (R + w) * math.sin(t), 2.5)
+				for t in [lo + (hi - lo) * i / 40 for i in range(41)]]
+			pts += arc if sign > 0 else arc[::-1]
+		pic.s.poly(pts, RING if front else RING_DARK)
+
+	floor_ring(False)
+	for ring_top, ring in ((top, outer), (htop, hole)):
+		ring_bot = [P(x, y, 0) for x, y in ring]
+		for i in range(len(ring_top)):
+			pic.s.poly([ring_top[i - 1], ring_top[i], ring_bot[i], ring_bot[i - 1]],
+				(14, 96, 104, 255))
+	holed(pic, top, htop, diag(min(x for x, _ in top), min(y for _, y in top),
+		max(x for x, _ in top), max(y for _, y in top), LAGOON))
+	before = pic.s.silhouette.copy()
+	floor_ring(True)
+	front = part_mask(pic, before)
+	return pic.finish([front])
+
+
+ROUND2 = [("G front + line", g_front), ("H upright", h_upright), ("I lying", i_lying)]
+
+
+def round2():
+	aomi = mi.parse((ROOT / "distro/artwork/aomi-icon.hvif").read_bytes())
+	webpositive = mi.parse(mi.load("haiku/src/apps/webpositive/WebPositive.rdef", None))
+	row = [("WebPositive", lambda z: mi.render(webpositive, z)),
+		("Aomi now", lambda z: mi.render(aomi, z))] + ROUND2
+	cw = 140
+	for name, background, text in (("aomi-round2.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("aomi-round2-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 48 + 30), background)
+		draw = ImageDraw.Draw(sheet)
+		y = 10
+		for size in (128, 64, 32, 16):
+			for i, (label, f) in enumerate(row):
+				sheet.alpha_composite(f(size), (10 + i * cw + (cw - size) // 2, y))
+			y += size + 12
+		for i, (label, f) in enumerate(row):
+			draw.text((10 + i * cw + 6, y), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)
