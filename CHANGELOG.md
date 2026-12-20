@@ -19,6 +19,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - Build test (lead, QEMU with an NVMe boot disk): the desktop still showed R5's drive icon. Cause: R5's Tracker `IconCache` gives every local, non-optical volume `kR5DriveIcon` and the boot disk (`B_BOOT_DISK`) the same, and never asks the device, so `BVolume::GetIcon()` and the driver's `B_GET_VECTOR_ICON` were not reached. Fix: a volume whose device is under `/dev/disk/nvme/` (and the boot disk when it is one) now takes the driver's icon; other drives keep R5's drive icon. DriveSetup's list is not changed by this.
 
+- Second build test (lead, QEMU, NVMe boot): still R5's drive icon. Cause, from the code: `get_device_icon()` (`Mime.cpp`) opens the device, and disk nodes are `0600` root in R5 (`docs/MULTIUSER.md`, "Disks and partitions"); Tracker runs as the session's account (uid 1001), so the open fails and the fallback drew R5's drive. The first fix (asking `BVolume::GetIcon()`) could not work. Fix: the generator also writes `distro/desktop/src/kits/tracker/r5_nvme_drive_icon.h` (`kR5NVMeDriveIcon`, the same 808 bytes), and `IconCache` draws it for a volume on `/dev/disk/nvme/`. No device permission changes. DriveSetup started by an account still cannot read the driver's icon (unchanged; it shows its default picture).
+
 ## 2026-12-20 - A flat screen, and a new Personalization icon (#5699)
 
 - **Problem:** the Screen icon was Haiku's CRT monitor, which looks old, and the Personalization category of Settings used Haiku's Appearance glasses, which the owner finds childish.

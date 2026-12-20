@@ -311,6 +311,8 @@ To change the pebble, change the generator or the SVG, run `python3 scripts/gene
 
 An NVMe drive has an icon of its own (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 15): an M.2 drive lying on the floor, a green board with its gold contacts under an aluminium heat spreader, drawn with `scripts/floor_icon.py`. The NVMe driver hands it out for `B_GET_VECTOR_ICON` (`kDriveIcon` in `nvme_disk.cpp`); `scripts/generate-nvme-icon.py` writes it, `--check` compares. Other disk drivers keep Haiku's hard disk. The driver still names `devices/drive-harddisk` for `B_GET_ICON_NAME`; the image ships no icon by that name, so `get_device_icon()` falls back to the driver's vector icon.
 
+Tracker shows it on the desktop and in its windows for a volume on `/dev/disk/nvme/` (and for the boot disk when it is one) from its own copy, `distro/desktop/src/kits/tracker/r5_nvme_drive_icon.h`, which the same generator writes: disk nodes are `0600` root (`docs/MULTIUSER.md`), so Tracker, running as the session's account, cannot open the device to ask the driver (`BVolume::GetIcon()`). Other drives keep R5's drive icon. DriveSetup started by an account cannot ask the driver either and shows its default picture.
+
 ## The flat screen and Personalization
 
 The Screen program's icon is a flat screen on a stand (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 17, "F1"), in place of Haiku's CRT monitor. It is the vector_icon of `distro/rest/src/preferences/screen/Screen.rdef`, Haiku's file copied with the icon in an MIT snippet. Settings (the System category and the Display page), Information, Device Manager and Workspaces show the Screen program's icon by its signature, so they all show the flat screen.

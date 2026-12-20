@@ -30,6 +30,10 @@ import sys
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
 DRIVER = ROOT / "distro/kernel/src/add-ons/kernel/drivers/disk/nvme/nvme_disk.cpp"
+# Tracker's copy: disk nodes are 0600 root (docs/MULTIUSER.md), so Tracker,
+# running as the session's account, cannot open the device to ask the
+# driver; it draws this copy for a volume on /dev/disk/nvme/.
+TRACKER = ROOT / "distro/desktop/src/kits/tracker/r5_nvme_drive_icon.h"
 
 _spec = importlib.util.spec_from_file_location("floor_icon", SCRIPTS / "floor_icon.py")
 floor = importlib.util.module_from_spec(_spec)
@@ -119,21 +123,41 @@ def driver_with(text: str, data: bytes) -> str:
 	return text[:start] + block + text[end:]
 
 
+def tracker_header(data: bytes) -> str:
+	return ("/*\n"
+		" * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors\n"
+		" * SPDX-License-Identifier: MIT\n"
+		" *\n"
+		" * The NVMe drive icon for Tracker (docs/ICONS.md, \"The NVMe drive icon\"),\n"
+		" * the same bytes as kDriveIcon of the nvme_disk driver. Disk nodes are\n"
+		" * 0600 root, so Tracker cannot ask the driver as the session's account.\n"
+		" * Written by scripts/generate-nvme-icon.py; do not edit by hand.\n"
+		" */\n"
+		"#ifndef R5_NVME_DRIVE_ICON_H\n"
+		"#define R5_NVME_DRIVE_ICON_H\n\n\n"
+		+ array(data).replace("kDriveIcon", "kR5NVMeDriveIcon")
+		+ "static const size_t kR5NVMeDriveIconSize = sizeof(kR5NVMeDriveIcon);\n\n\n"
+		"#endif	// R5_NVME_DRIVE_ICON_H\n")
+
+
 def main() -> int:
 	check = "--check" in sys.argv[1:]
 	data = build_icon()
-	text = DRIVER.read_text(encoding="utf-8")
-	wanted = driver_with(text, data)
-	if check:
-		if text != wanted:
-			print(f"{DRIVER.name}: the icon differs; run scripts/generate-nvme-icon.py")
-			return 1
-		print(f"{DRIVER.name}: the icon is current ({len(data)} bytes)")
-		return 0
-	DRIVER.write_text(wanted, encoding="utf-8", newline="\n")
-	print(f"{DRIVER.name}: {len(data)} bytes")
-	return 0
-
+	wanted = {DRIVER: driver_with(DRIVER.read_text(encoding="utf-8"), data),
+		TRACKER: tracker_header(data)}
+	status = 0
+	for path, text in wanted.items():
+		if check:
+			live = path.read_text(encoding="utf-8") if path.is_file() else ""
+			if live != text:
+				print(f"{path.name}: the icon differs; run scripts/generate-nvme-icon.py")
+				status = 1
+			else:
+				print(f"{path.name}: the icon is current ({len(data)} bytes)")
+			continue
+		path.write_text(text, encoding="utf-8", newline="\n")
+		print(f"{path.name}: {len(data)} bytes")
+	return status
 
 if __name__ == "__main__":
 	raise SystemExit(main())
