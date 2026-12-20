@@ -7,6 +7,12 @@
 #include "LocalRepositoryUpdateProcess.h"
 
 #include <Catalog.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <AutoLocker.h>
+#include <InterfaceDefs.h>
+// SPDX-SnippetEnd
 #include <Roster.h>
 #include <String.h>
 #include <StringList.h>
@@ -53,11 +59,38 @@ LocalRepositoryUpdateProcess::Name() const
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 const BString
 LocalRepositoryUpdateProcess::Description()
 {
-	return B_TRANSLATE("Fetching remote repository data");
+	AutoLocker<BLocker> locker(&fLock);
+	if (fCurrentRepository.IsEmpty())
+		return B_TRANSLATE("Fetching remote repository data");
+
+	BString description(B_TRANSLATE("Refreshing %repository% (%index% of %count%)"
+		B_UTF8_ELLIPSIS));
+	description.ReplaceFirst("%repository%", fCurrentRepository);
+	BString index;
+	index << fCurrentIndex + 1;
+	BString count;
+	count << fRepositoryCount;
+	description.ReplaceFirst("%index%", index);
+	description.ReplaceFirst("%count%", count);
+	return description;
 }
+
+
+float
+LocalRepositoryUpdateProcess::Progress()
+{
+	AutoLocker<BLocker> locker(&fLock);
+	if (fRepositoryCount <= 0)
+		return kProgressIndeterminate;
+	return static_cast<float>(fCurrentIndex) / static_cast<float>(fRepositoryCount);
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -75,13 +108,31 @@ LocalRepositoryUpdateProcess::RunInternal()
 		BContext context(decisionProvider, listener);
 		BRepositoryCache cache;
 
-		for (
-			int32 i = 0;
-			result == B_OK && i < repoNames.CountStrings() && !WasStopped();
-			++i) {
-			result = _RunForRepositoryName(repoNames.StringAt(i), context,
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// Every repository is refreshed, also after one that fails, so one
+		// source that cannot be reached does not leave the others without
+		// their packages. The first error is the result.
+		for (int32 i = 0; i < repoNames.CountStrings() && !WasStopped(); ++i) {
+			{
+				AutoLocker<BLocker> locker(&fLock);
+				fCurrentRepository = repoNames.StringAt(i);
+				fCurrentIndex = i;
+				fRepositoryCount = repoNames.CountStrings();
+			}
+			_NotifyChanged();
+
+			status_t repoResult = _RunForRepositoryName(repoNames.StringAt(i), context,
 				roster, &cache);
+			if (repoResult != B_OK) {
+				HDERROR("[%s] failed to update local repo [%s] cache", Name(),
+					repoNames.StringAt(i).String());
+				if (result == B_OK)
+					result = repoResult;
+			}
 		}
+// SPDX-SnippetEnd
 	} else {
 		_NotifyError(strerror(result));
 		result = B_ERROR;

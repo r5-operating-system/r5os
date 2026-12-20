@@ -35,6 +35,11 @@ public:
 
 			const char*			Name() const;
 			const BString		Description();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	virtual	float				Progress();
+// SPDX-SnippetEnd
 
 protected:
 	virtual status_t			RunInternal();
@@ -63,6 +68,15 @@ private:
 private:
 			Model*				fModel;
 			bool				fForce;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The repository being refreshed, for the status line; under
+			// fLock (the coordinator reads it from its own thread).
+			BString				fCurrentRepository;
+			int32				fCurrentIndex = 0;
+			int32				fRepositoryCount = 0;
+// SPDX-SnippetEnd
 };
 
 #endif // LOCAL_REPOSITORY_UPDATE_PROCESS__H
