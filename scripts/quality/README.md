@@ -104,6 +104,9 @@ or use your own worktree.
   the bug warnings as errors.
 - Changed files outside `distro/`, `windows/` and `scripts/` are not
   analysed.
+- The checkout uses `filter: blob:none` without a stored token: file
+  contents are fetched later without credentials, which only works while the
+  repository is public.
 
 ## What does not run on Linux
 

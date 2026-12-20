@@ -9,9 +9,10 @@
 /*!	The keyboard shortcuts of a person who has no shortcuts_settings yet
 	(docs/design/AIROS-G6-KEYS.md, "Shortcuts"). The keys are HID usages,
 	(page << 16) | usage, as the keyboard drivers report them. One list: the
-	input agent runs it while the file is missing, and the Shortcuts
-	preferences write it when they make the file, so opening Shortcuts does
-	not take a key away.
+	input agent runs it while the file is missing, and the Keyboard shortcuts
+	page of Settings (distro/settings/ShortcutsModule.cpp, #5658) shows it
+	then and writes it with the first change, so a change does not take a
+	key away. Defaults on that page puts back exactly this list.
 
 	Haiku's Shortcuts preferences had the three volume keys; air/OS added
 	the brightness keys, R5 the microphone key.

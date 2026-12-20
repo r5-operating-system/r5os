@@ -29,7 +29,8 @@ LIB_HEADERS = ("R5WiFi.h", "R5WiFiNetworkList.h", "R5WiFiGlyphs.h",
 APP_SOURCES = ("Jamfile", "WiFiLauncher.cpp", "WiFi.rdef")
 WIFI_FIRMWARE = ("WIFI_MT7961_patch_mcu_1_2_hdr.bin",
     "WIFI_RAM_CODE_MT7961_1.bin")
-BT_FIRMWARE = ("BT_RAM_CODE_MT7961_1_2_hdr.bin",)
+BT_FIRMWARE = ("BT_RAM_CODE_MT7961_1_2_hdr.bin",
+    "BT_RAM_CODE_MT7961_1a_2_hdr.bin")
 MARK = "r5MtkDir"
 STICK_TOOLS = ("wifi-next", "wifi-check", "iommu-next", "iommu-check")
 STICK_MARK = "r5WifiStickDir"
@@ -54,7 +55,8 @@ JAM_BLOCK = """
 local r5MtkDir = [ FDirName $(HAIKU_TOP) data firmware mediatek ] ;
 local r5MtkWifi = <r5mtk>WIFI_MT7961_patch_mcu_1_2_hdr.bin
 	<r5mtk>WIFI_RAM_CODE_MT7961_1.bin ;
-local r5MtkBt = <r5mtk>BT_RAM_CODE_MT7961_1_2_hdr.bin ;
+local r5MtkBt = <r5mtk>BT_RAM_CODE_MT7961_1_2_hdr.bin
+	<r5mtk>BT_RAM_CODE_MT7961_1a_2_hdr.bin ;
 local r5MtkLicense = <r5mtk>LICENCE.mediatek ;
 SEARCH on $(r5MtkWifi) $(r5MtkBt) $(r5MtkLicense) = $(r5MtkDir) ;
 

@@ -23,7 +23,7 @@ Open `index.html` directly in a browser. The book is static HTML with one styles
 | `appearance-settings.html` | `libr5ui.so`: `BAdminLockBar`, `BPageHeader`, `BSidebar`, `BSidebarItem`, `BUserCard`, `BUserListItem` | `distro/ui/*.h`, `docs/APPEARANCE-KIT.md` |
 | `appearance-effects.html` | `libr5ui.so`: `r5_screen_draw()`, `r5_avatar_draw()`, and `WindowEffects.h` | `distro/ui/R5UI.h`, `distro/ui/WindowEffects.h` |
 | `bluetooth-kit.html` | `libr5bt.so`: `BluetoothView`, `BluetoothController`, `BluetoothState`, switch, `RemoteDevice`, HID, LE, audio | `distro/bluetooth/lib/R5Bluetooth.h`, `docs/LIBR5.md`, `docs/BLUETOOTH.md` |
-| `game-kit.html` | `libr5game.so`: `BGameController`, `BGameControllerView`, `PictureBitmap()`, rumble, triggers, motion | `distro/game/lib/*.h`, `docs/LIBR5.md`, `docs/GAME-CONTROLLERS.md` |
+| `game-kit.html` | `libr5game.so`: `BGameController`, `BGameControllerView`, `PictureBitmap()`, rumble, triggers, motion; in `BGameKit` `BHighScoreList`, `BHighScoreView`, `BPixelFont`, `BPartyEffect`, `BWaveEffect`, `BRumblePlayer`, `format_game_time()` | `distro/game/lib/*.h`, `docs/LIBR5.md`, `docs/GAME-CONTROLLERS.md` |
 | `icons-kit.html` | `libr5icons.so`: predefined icons, icon bitmaps, icon buttons, line glyphs | `distro/icons/R5Icons.h`, `docs/ICONS.md` |
 | `appearance-themes.html` | `libr5ui.so`: theming for developers, R5 Modern controls, dark mode, live switching, `Themes.h` | `distro/ui/Themes.h`, `docs/design/THEMING.md`, `docs/LOOK.md` |
 | `making-themes.html` | `libr5ui.so`: making a theme, from a theme file to a control look and a decorator | `distro/ui/Themes.h`, `docs/design/THEMING.md`, `docs/LOOK.md` |

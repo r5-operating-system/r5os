@@ -243,6 +243,8 @@ InputServer::InputServer()
 	fInputMethodLineLock("input method line"),
 	fInputMethodUid(0),
 	fInputMethodLineShown(false),
+	fScreenSaverHoldSerial(0),
+	fScreenSaverHoldTime(0),
 	fGuardKnown(0),
 	fStampReady(false),
 	fInjectedButtons(false),
@@ -856,6 +858,7 @@ InputServer::MessageReceived(BMessage* message)
 			case IS_GET_CLICK_SPEED:
 			case IS_GET_KEY_REPEAT_RATE:
 			case IS_GET_KEY_MAP:
+			case IS_R5_GET_MOUSE_WHEEL:
 			{
 				// The Handle*() calls change a setting when its field is
 				// there, also for a question: a question keeps only the
@@ -896,6 +899,7 @@ InputServer::MessageReceived(BMessage* message)
 			case IS_RESTORE_KEY_MAP:
 			case IS_SET_METHOD:
 			case IS_FOCUS_IM_AWARE_VIEW:
+			case IS_R5_SET_MOUSE_WHEEL:
 			case IS_UNFOCUS_IM_AWARE_VIEW:
 			case IS_CONTROL_DEVICES:
 			case IS_METHOD_REGISTER:
@@ -1047,6 +1051,14 @@ InputServer::MessageReceived(BMessage* message)
 		case IS_SET_CLICK_SPEED:
 			status = HandleGetSetClickSpeed(message, &reply);
 			break;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case IS_R5_GET_MOUSE_WHEEL:
+		case IS_R5_SET_MOUSE_WHEEL:
+			status = _HandleGetSetMouseWheel(message, &reply);
+			break;
+// SPDX-SnippetEnd
 		case IS_GET_KEY_REPEAT_RATE:
 			status = HandleGetSetKeyRepeatRate(message, &reply);
 			break;
@@ -1750,6 +1762,57 @@ InputServer::HandleGetSetMouseMap(BMessage* message, BMessage* reply)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//! The wheel of a mouse (#5670): how far a step scrolls, and which way.
+status_t
+InputServer::_HandleGetSetMouseWheel(BMessage* message, BMessage* reply)
+{
+	BString mouseName;
+	message->FindString("mouse_name", &mouseName);
+
+	MouseSettings* settings = _GetSettingsForMouse(mouseName);
+
+	int32 speed;
+	bool reverse;
+	bool hasSpeed = message->FindInt32("r5:wheel_speed", &speed) == B_OK;
+	bool hasReverse = message->FindBool("r5:wheel_reverse", &reverse) == B_OK;
+	if (message->what == IS_R5_SET_MOUSE_WHEEL) {
+		if (!hasSpeed && !hasReverse)
+			return B_BAD_VALUE;
+
+		BList allSettings;
+		if (settings == NULL)
+			_RunningMiceSettings(allSettings);
+		else
+			allSettings.AddItem(settings);
+		for (int32 i = 0; i < allSettings.CountItems(); i++) {
+			MouseSettings* item
+				= static_cast<MouseSettings*>(allSettings.ItemAt(i));
+			if (hasSpeed)
+				item->SetWheelSpeed(speed);
+			if (hasReverse)
+				item->SetWheelReverse(reverse);
+		}
+
+		_SaveLater(IS_SAVE_SETTINGS);
+		return _PostMouseControlMessage(B_R5_MOUSE_WHEEL_CHANGED, mouseName);
+	}
+
+	if (settings == NULL)
+		settings = _RunningMouseSettings();
+	if (settings == NULL)
+		return B_ERROR;
+	status_t status = reply->AddInt32("r5:wheel_speed",
+		settings->WheelSpeed());
+	if (status == B_OK)
+		status = reply->AddBool("r5:wheel_reverse", settings->WheelReverse());
+	return status;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 InputServer::HandleGetSetClickSpeed(BMessage* message, BMessage* reply)
 {
@@ -1855,6 +1918,38 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		BMessage settingsUid(kMsgSettingsUid);
 		settingsUid.AddInt32("uid", keymapUid > 0 ? keymapUid : 0);
 		self->_PostLocal(&settingsUid);
+		reply->AddInt32("status", B_OK);
+		return;
+	}
+	if (request->what == IS_R5_SET_SCREEN_SAVER_HOLD) {
+		// Only the power service says who holds the screen on
+		// (docs/design/KEEP-SCREEN-ON.md); not any other root program. A
+		// list older than the last one is ignored: two sends may cross.
+		if (sender.uid != 0
+			|| !_TeamRuns(sender.team, "/boot/system/servers/power_daemon")) {
+			syslog(LOG_WARNING, "input_server: screen saver holds refused "
+				"from team %" B_PRId32 " (uid %d)\n", sender.team,
+				(int)sender.uid);
+			reply->AddInt32("status", B_NOT_ALLOWED);
+			return;
+		}
+		int64 serial = request->GetInt64("serial", 0);
+		std::set<uid_t> holds;
+		int32 uid;
+		for (int32 i = 0; request->FindInt32("uid", i, &uid) == B_OK; i++) {
+			if (uid > 0)
+				holds.insert((uid_t)uid);
+		}
+		BAutolock _(self->fInputMethodLineLock);
+		if (serial > self->fScreenSaverHoldSerial) {
+			if (holds != self->fScreenSaverHolds) {
+				syslog(LOG_INFO, "input_server: screen saver held for %d "
+					"accounts\n", (int)holds.size());
+			}
+			self->fScreenSaverHoldSerial = serial;
+			self->fScreenSaverHoldTime = system_time();
+			self->fScreenSaverHolds.swap(holds);
+		}
 		reply->AddInt32("status", B_OK);
 		return;
 	}
@@ -2317,6 +2412,19 @@ InputServer::StartScreenSaver()
 }
 
 
+bool
+InputServer::ScreenSaverHeld()
+{
+	// The power service sends the list every few seconds while a hold
+	// exists. Without a recent one (it quit or hangs) nothing holds.
+	static const bigtime_t kHoldStale = 15000000;
+	BAutolock _(fInputMethodLineLock);
+	return !_SecureScreen()
+		&& system_time() - fScreenSaverHoldTime < kHoldStale
+		&& fScreenSaverHolds.find(fInputMethodUid) != fScreenSaverHolds.end();
+}
+
+
 extern "C" _EXPORT bool
 _r5_input_server_screen_saver(int32* flags, bigtime_t* blankTime,
 	int32* blankCorner, int32* neverBlankCorner)
@@ -2332,6 +2440,14 @@ _r5_input_server_start_screen_saver()
 	if (gInputServer == NULL)
 		return B_NO_INIT;
 	return gInputServer->StartScreenSaver();
+}
+
+
+//! For the screen_saver filter (docs/design/KEEP-SCREEN-ON.md).
+extern "C" _EXPORT bool
+_r5_input_server_screen_saver_held()
+{
+	return gInputServer != NULL && gInputServer->ScreenSaverHeld();
 }
 
 
@@ -2544,6 +2660,8 @@ InputServer::_IsClientRequest(uint32 what)
 		case IS_ACQUIRE_INPUT:
 		case IS_RELEASE_INPUT:
 		case IS_SCREEN_BOUNDS_UPDATED:
+		case IS_R5_GET_MOUSE_WHEEL:
+		case IS_R5_SET_MOUSE_WHEEL:
 			return true;
 	}
 	return false;

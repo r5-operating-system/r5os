@@ -85,7 +85,7 @@ The program is in `distro/apps/pebble3d`, MIT, and goes in Deskbar › Demos as 
 - `Renderer.cpp`: the Vulkan side. No descriptor sets: one push-constant block of 112 bytes, and per-instance vertex data for the pebbles, the shadows and the counter.
 - `Counter.cpp`: the counter is drawn as squares, one instance per font pixel, not as a BBitmap texture. FPS shows the DRAWN number when the present mode is FIFO, where every present is shown; otherwise `--` until step 3b.
 - `shaders/` and `make-shaders.sh`: GLSL, compiled with glslang into `pebble3d_spv.h`, which is committed; the package build does not need glslang.
-- The icon is the pebble from the generator with a soft light at the bottom (owner, 13 Dec 2026; question 7). WavePebble 3D takes Haiku3d's place in Deskbar › Demos: the Haiku package leaves Haiku3d out (`FFilter` in `distro/desktop/build/jam/packages/Haiku`), its source stays.
+- The icon is the pebble from the generator with a soft light at the bottom (owner, 13 Dec 2026; question 7). Since 20 Dec 2026 it is the pebble in perspective, leaning back with a rim, the black line and a shadow (owner; `docs/design/ICON-PERSPECTIVE.md`, section 16), still on the pebble's own style and paths. WavePebble 3D takes Haiku3d's place in Deskbar › Demos: the Haiku package leaves Haiku3d out (`FFilter` in `distro/desktop/build/jam/packages/Haiku`), its source stays.
 
 ## Rendering on Vulkan
 

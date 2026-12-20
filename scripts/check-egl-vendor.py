@@ -42,7 +42,7 @@ def exports(path):
 def main():
     if STAGE.exists():
         shutil.rmtree(STAGE)
-    mesa = DL / "mesa-26.3.2-5-x86_64.hpkg"
+    mesa = DL / "mesa-26.3.2-12-x86_64.hpkg"
     extract(mesa, STAGE / "mesa")
     json_path = STAGE / "mesa/add-ons/opengl/egl_vendor.d/50_mesa.json"
     text = json_path.read_text()
@@ -59,7 +59,7 @@ def main():
     for root in (
         DL / "llvm23_runtime-23.1.6-1-x86_64.hpkg",
         DL / "zlib-1.3.2-1-x86_64.hpkg",
-        DL / "libdrm-2.4.134-1-x86_64.hpkg",
+        DL / "libdrm-2.4.134-10-x86_64.hpkg",
         DL / "expat-2.8.2-1-x86_64.hpkg",
         DL / "gcc_syslibs-13.3.0_2023_08_10-6-x86_64.hpkg",
         # Fresh cross-toolchains may keep the guest libraries only here.

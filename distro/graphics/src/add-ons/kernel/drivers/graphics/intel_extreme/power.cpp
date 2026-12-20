@@ -26,6 +26,14 @@ status_t
 intel_en_gating(intel_info &info)
 {
 	CALLED();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Gen 8+ uses its own GT/display clock gating; the fallback below writes
+	// Gen 4 i965 registers (0x6204, 0x7408) without forcewake.
+	if (info.device_type.Generation() >= 8)
+		return B_OK;
+// SPDX-SnippetEnd
 	// Fix some problems on certain chips (taken from X driver)
 	// TODO: clean this up
 	if (info.pci->device_id == 0x2a02 || info.pci->device_id == 0x2a12) {

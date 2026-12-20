@@ -342,6 +342,7 @@ private:
 									BStringView** _title = NULL);
 			void				_UpdateBattery();
 			void				_UpdateProfileText();
+			void				_UpdateHolds();
 			void				_SyncEnabled();
 			void				_Edited();
 
@@ -379,6 +380,8 @@ private:
 			BCheckBox*			fExternal;
 			BStringView*		fSleepNote1;
 			BStringView*		fSleepNote2;
+			BStringView*		fKeptOn;
+			BStringView*		fKeptAwake;
 
 			BBox*				fPerformanceBox;
 			BStringView*		fProfileColumnBattery;
@@ -541,6 +544,16 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 	fSleepNote2 = hint("sleep note 2",
 		B_TRANSLATE_COMMENT("\"Sleep\" is gray in these menus.",
 			"Second of two lines, one sentence with the line before"));
+	// The programs that keep the screen on or the computer awake
+	// (docs/design/KEEP-SCREEN-ON.md); shown only while one does.
+	fKeptOn = hint("kept on", "");
+	fKeptAwake = hint("kept awake", "");
+	fKeptOn->SetTruncation(B_TRUNCATE_END);
+	fKeptAwake->SetTruncation(B_TRUNCATE_END);
+	fKeptOn->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fKeptAwake->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fKeptOn->Hide();
+	fKeptAwake->Hide();
 
 	BGroupView* sleep = new BGroupView(B_VERTICAL, B_USE_HALF_ITEM_SPACING);
 	BGridLayout* grid;
@@ -563,7 +576,9 @@ PowerView::PowerView(PowerModule* module, SettingsContext* context)
 		.End()
 		.Add(fExternal)
 		.Add(fSleepNote1)
-		.Add(fSleepNote2);
+		.Add(fSleepNote2)
+		.Add(fKeptOn)
+		.Add(fKeptAwake);
 	fSleepBox->AddChild(sleep);
 
 	// Performance
@@ -737,6 +752,7 @@ PowerView::AttachedToWindow()
 	// Changes reach the page as messages; it never polls (docs/POWER.md).
 	BPowerRoster::StartWatching(BMessenger(this));
 	_SyncEnabled();
+	_UpdateHolds();
 }
 
 
@@ -943,6 +959,60 @@ PowerView::_Edited()
 }
 
 
+/*!	"Kept on by" and "Kept awake by": the person's own programs that hold
+	(docs/design/KEEP-SCREEN-ON.md). The power service gives only the holds
+	of the account that asks. A long line is cut; the tooltip has it all.
+*/
+void
+PowerView::_UpdateHolds()
+{
+	BString on;
+	BString awake;
+	BMessage holds;
+	if (fRoster.GetHolds(&holds) == B_OK) {
+		BMessage hold;
+		for (int32 i = 0; holds.FindMessage("hold", i, &hold) == B_OK; i++) {
+			BString entry(hold.GetString("name", "?"));
+			const char* reason = hold.GetString("reason", "");
+			if (reason[0] != '\0')
+				entry << " (" << reason << ")";
+			bool display
+				= (hold.GetInt32("flags", 0) & B_HOLD_DISPLAY_ON) != 0;
+			BString& list = display ? on : awake;
+			if (!list.IsEmpty())
+				list << ", ";
+			list << entry;
+		}
+	}
+
+	struct {
+		BStringView*	view;
+		BString			programs;
+		const char*		format;
+	} lines[] = {
+		{ fKeptOn, on, B_TRANSLATE_COMMENT("Kept on by: %apps%",
+			"The display stays on for these apps; %apps% is a "
+			"list like 'MediaPlayer (Playing a video)'") },
+		{ fKeptAwake, awake, B_TRANSLATE_COMMENT("Kept awake by: %apps%",
+			"The computer does not sleep for these apps") }
+	};
+	for (size_t i = 0; i < B_COUNT_OF(lines); i++) {
+		BStringView* view = lines[i].view;
+		if (lines[i].programs.IsEmpty()) {
+			if (!view->IsHidden(view))
+				view->Hide();
+			continue;
+		}
+		BString text(lines[i].format);
+		text.ReplaceFirst("%apps%", lines[i].programs);
+		view->SetText(text);
+		view->SetToolTip(text);
+		if (view->IsHidden(view))
+			view->Show();
+	}
+}
+
+
 void
 PowerView::MessageReceived(BMessage* message)
 {
@@ -972,6 +1042,9 @@ PowerView::MessageReceived(BMessage* message)
 				case B_POWER_SETTINGS_CHANGED:
 					if (fModule != NULL)
 						fModule->SettingsChangedElsewhere();
+					break;
+				case B_POWER_HOLDS_CHANGED:
+					_UpdateHolds();
 					break;
 			}
 			break;

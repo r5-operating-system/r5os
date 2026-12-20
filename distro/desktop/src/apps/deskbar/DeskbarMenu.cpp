@@ -52,8 +52,10 @@ All rights reserved.
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include <R5Admin.h>
+#include <R5Icons.h>
 #include <pwd.h>
 #include <unistd.h>
+#include <new>
 // SPDX-SnippetEnd
 #include <Menu.h>
 #include <MenuItem.h>
@@ -70,6 +72,7 @@ All rights reserved.
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "DeskbarStyle.h"
+#include "DeskbarMenuPanel.h"
 #include "IconColumnMenuItem.h"
 #include "InstallerItems.h"
 #include <WindowEffects.h>
@@ -428,14 +431,17 @@ B_TRANSLATE_MARK_VOID("About R5")
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// The Settings application, with the R5 wave pebble (issue #4615).
+	// The Settings application, with its own icon, the blue gear (issue
+	// #4615; owner, 19 Dec 2026). The pebble only when that is missing.
 	{
 		BRect iconRect(BPoint(0, 0),
 			be_control_look->ComposeIconSize(B_MINI_ICON));
-		const BBitmap* pebble = R5Deskbar::Pebble(iconRect.Width() + 1);
+		BBitmap* gear = r5_mime_icon_bitmap("application/x-vnd.R5OS-Settings",
+			iconRect.Width() + 1);
 		item = new TIconColumnMenuItem(B_TRANSLATE("Settings"),
 			new BMessage(kOpenSettings), TIconColumnMenuItem::ModelColumn(),
-			pebble);
+			gear != NULL ? gear : R5Deskbar::Pebble(iconRect.Width() + 1));
+		delete gear;
 		item->SetEnabled(!dragging);
 		item->SetTarget(be_app);
 		AddItem(item);
@@ -484,50 +490,9 @@ B_TRANSLATE_MARK_VOID("About R5")
 
 		// Fast user switching: show "Switch user…" only when more than one
 		// listed account exists (matching count_listed_accounts(), not in the
-		// guest menu above).
-		int32 accountCount = 0;
-		setpwent();
-		while (struct passwd* pw = getpwent()) {
-			if (pw->pw_name == NULL || pw->pw_name[0] == '\0')
-				continue;
-			if (strcmp(pw->pw_name, "sshd") == 0
-				|| strcmp(pw->pw_name, "nobody") == 0
-				|| strcmp(pw->pw_name, "ftp") == 0
-				|| strcmp(pw->pw_name, "root") == 0
-				|| strcmp(pw->pw_name, "guest") == 0) {
-				continue;
-			}
-			// Home layout (owner, 9 Dec 2026): a person lives in
-			// /boot/home/users/<name>; /boot/home is the administrator of a
-			// disk from before, until its first sign-in moves it. The same
-			// rule as is_listed_account() in Login; the shared folder in
-			// /boot/home/users is no one's home (10 Dec 2026).
-			if (!r5_admin_is_account_home(pw->pw_dir))
-				continue;
-			if (pw->pw_shell != NULL
-				&& (strcmp(pw->pw_shell, "false") == 0
-					|| strcmp(pw->pw_shell, "/bin/false") == 0
-					|| strcmp(pw->pw_shell, "/sbin/nologin") == 0)) {
-				continue;
-			}
-			if (pw->pw_passwd != NULL && pw->pw_passwd[0] == '!')
-				continue;
-			accountCount++;
-		}
-		endpwent();
-		struct stat guestSt;
-		if (lstat("/boot/system/settings/r5-guest-enabled", &guestSt) == 0
-			&& S_ISREG(guestSt.st_mode) && guestSt.st_uid == 0
-			&& (guestSt.st_mode & (S_IWGRP | S_IWOTH)) == 0) {
-			FILE* gf = fopen("/boot/system/settings/r5-guest-enabled", "r");
-			if (gf != NULL) {
-				char gbuf[8];
-				if (fgets(gbuf, sizeof(gbuf), gf) != NULL && gbuf[0] == '1')
-					accountCount++;
-				fclose(gf);
-			}
-		}
-		if (accountCount > 1) {
+		// guest menu above). The rule is shared with the menu panel
+		// (DeskbarMenuPanel.cpp).
+		if (R5Deskbar::CanSwitchUser()) {
 			item = new BMenuItem(B_TRANSLATE("Switch user" B_UTF8_ELLIPSIS),
 				new BMessage(kSwitchUserSession));
 			item->SetEnabled(!dragging);
@@ -974,3 +939,19 @@ DeskbarMountMenu::AddDynamicItem(add_state s)
 	return false;
 }
 #endif	// MOUNT_MENU_IN_DESKBAR
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+BMenu*
+R5Deskbar::NewMountMenu(const char* label)
+{
+#ifdef MOUNT_MENU_IN_DESKBAR
+	return new(std::nothrow) DeskbarMountMenu(label);
+#else
+	(void)label;
+	return NULL;
+#endif
+}
+// SPDX-SnippetEnd

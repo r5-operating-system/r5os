@@ -17,6 +17,11 @@ for name in ("r5_translate.c", "r5_translate.h", "r5_translate_private.h",
     print(f"copied {target}")
 (root / "r5_gpu.h").write_bytes(header.read_bytes())
 print(f"copied {root / 'r5_gpu.h'}")
+# The render node rule (every vendor), used by r5_translate.c and installed
+# for Mesa as <r5/r5_gpu_node.h> (haiku-meson.patch).
+node = header.parent / "r5_gpu_node.h"
+(root / "r5_gpu_node.h").write_bytes(node.read_bytes())
+print(f"copied {root / 'r5_gpu_node.h'}")
 
 patches = [
     "haiku-xf86drm.patch",

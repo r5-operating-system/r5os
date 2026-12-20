@@ -12,7 +12,7 @@ Forgot password…	Login: Sign in view		Forgot password…
 That picture is too large.	Users: Account admin		That picture is too large.
 Please enter a new password.	Users: Account admin		Please enter a new password.
 That password is not right.	Login: Sign in view		That password is not right.
-The name could not be saved.	Users: Account admin		The name could not be saved.
+Couldn't save the name.	Users: Account admin		Couldn't save the name.
 Checking…	Login: Sign in view		Checking…
 That username already exists.	Users: Account admin		That username already exists.
 Please enter a password.	Users: Account admin		Please enter a password.
@@ -29,19 +29,19 @@ Too many wrong passwords. Wait a moment and try again.	Users: Account admin		Too
 Ready to sign in as Guest	Login: Sign in view		Ready to sign in as Guest
 Your name	Login: Sign in view		Your name
 Only an administrator may shut down while others are signed in.	Login: Application		Only an administrator may shut down while others are signed in.
-Could not encrypt the password.	Users: Account admin		Could not encrypt the password.
+Couldn't encrypt the password.	Users: Account admin		Couldn't encrypt the password.
 Log out	Login: Lock window		Log out
-The password could not be saved.	Users: Account admin		The password could not be saved.
+Couldn't save the password.	Users: Account admin		Couldn't save the password.
 Ready to sign in as %name%	Login: Sign in view		Ready to sign in as %name%
 Sign in as Guest	Login: Sign in view		Sign in as Guest
 Return to Guest	Login: Sign in view		Return to Guest
 Guest sessions cannot be locked.	Login: Application		Guest sessions cannot be locked.
 Guest setting requires the sign-in helper.	Users: Account admin		Guest setting requires the sign-in helper.
 The account exists, but the password was not set.	Users: Account admin		The account exists, but the password was not set.
-The guest's old files could not be removed.	Users: Account admin		The guest's old files could not be removed.
+Couldn't remove the guest's old files.	Users: Account admin		Couldn't remove the guest's old files.
 SELECT ACCOUNT	Login: Sign in view		SELECT ACCOUNT
 This driver is needed to start the system and cannot be turned off.	Login: Driver admin		This driver is needed to start the system and cannot be turned off.
-The account type could not be changed.	Users: Account admin		The account type could not be changed.
+Couldn't change the account type.	Users: Account admin		Couldn't change the account type.
 Standard	Login: Lock window		Standard
 Unknown account request.	Users: Account admin		Unknown account request.
 That email address cannot be saved.	Users: Account admin		That email address cannot be saved.
@@ -52,14 +52,14 @@ Do you want to allow this app from an unknown publisher to make changes to your 
 Administrator	Login: Administrator prompt		Administrator
 Cancel	Login: Sign in view		Cancel
 That name is too long.	Users: Account admin		That name is too long.
-The account's files could not all be deleted, so the account was kept. Try again.	Users: Account admin		The account's files could not all be deleted, so the account was kept. Try again.
+Couldn't delete all of the account's files, so the account was kept. Try again.	Users: Account admin		Couldn't delete all of the account's files, so the account was kept. Try again.
 New password	Login: Sign in view		New password
 The last administrator cannot become a standard account.	Users: Account admin		The last administrator cannot become a standard account.
-Could not enable the account.	Users: Account admin		Could not enable the account.
+Couldn't enable the account.	Users: Account admin		Couldn't enable the account.
 This value is not allowed.	Login: Driver settings admin		This value is not allowed.
 That account cannot unlock settings.	Users: Account admin		That account cannot unlock settings.
 Password	Login: Sign in view		Password
-Your password was not changed because the key store could not be updated.	Users: Account admin		Your password was not changed because the key store could not be updated.
+Couldn't update the key store, so your password was not changed.	Users: Account admin		Couldn't update the key store, so your password was not changed.
 Unlock	Login: Sign in view		Unlock
 That password is not right.	Login: Application		That password is not right.
 Use a lowercase username of letters, digits, underscore or hyphen.	Users: Account admin		Use a lowercase username of letters, digits, underscore or hyphen.
@@ -68,14 +68,14 @@ Yes	Login: Administrator prompt		Yes
 Standard	Login: Sign in view		Standard
 Checking…	Login: Lock window		Checking…
 Signing in as:	Login: Sign in view		Signing in as:
-The clock could not be changed.	Users: Account admin		The clock could not be changed.
+Couldn't change the clock.	Users: Account admin		Couldn't change the clock.
 You cannot delete the account that is signed in.	Users: Account admin		You cannot delete the account that is signed in.
 Enter password	Login: Administrator prompt		Enter password
 To continue, enter an administrator password.	Login: Administrator prompt		To continue, enter an administrator password.
 The account was not created.	Users: Account admin		The account was not created.
 Enter password	Login: Sign in view		Enter password
 Verified publisher: %publisher%	Login: Administrator prompt		Verified publisher: %publisher%
-The password could not be saved. If you are later asked for your old password for saved passwords, enter the new password you just typed.	Users: Account admin		The password could not be saved. If you are later asked for your old password for saved passwords, enter the new password you just typed.
+Couldn't save the password. If you are later asked for your old password for saved passwords, enter the new password you just typed.	Users: Account admin		Couldn't save the password. If you are later asked for your old password for saved passwords, enter the new password you just typed.
 That account was not found.	Users: Account admin		That account was not found.
 Restart	Login: Sign in view		Restart
 Your files are still being prepared.	Login: Application		Your files are still being prepared.
@@ -84,14 +84,14 @@ Program location:	Login: Administrator prompt		Program location:
 Unlock this with an administrator password.	Login: Driver settings admin		Unlock this with an administrator password.
 The driver file was not found.	Login: Driver admin		The driver file was not found.
 No driver was given.	Login: Driver admin		No driver was given.
-Could not disable the account.	Users: Account admin		Could not disable the account.
+Couldn't disable the account.	Users: Account admin		Couldn't disable the account.
 Sign in	Login: Sign in view		Sign in
 Enter your password to unlock	Login: Lock window		Enter your password to unlock
 The settings file could not be written.	Login: Driver admin		The settings file could not be written.
 Choose a password first.	Login: Sign in view		Choose a password first.
 This account has no password yet.	Login: Sign in view		This account has no password yet.
 Driver settings require the sign-in helper.	Login: Driver settings admin		Driver settings require the sign-in helper.
-The picture could not be saved.	Users: Account admin		The picture could not be saved.
+Couldn't save the picture.	Users: Account admin		Couldn't save the picture.
 Unlock this with an administrator password.	Users: Account admin		Unlock this with an administrator password.
 The settings file could not be read.	Login: Driver admin		The settings file could not be read.
 Password reset. Sign in with your new password.	Login: Sign in view		Password reset. Sign in with your new password.
@@ -127,10 +127,10 @@ Please enter your password.	Login: Application		Please enter your password.
 The request is incomplete.	Login: Driver settings admin		The request is incomplete.
 Shut down	Login: Sign in view		Shut down
 The password could not be reset.	Login: Sign in view		The password could not be reset.
-Could not save the guest setting.	Users: Account admin		Could not save the guest setting.
-Could not create the guest account.	Users: Account admin		Could not create the guest account.
+Couldn't save the guest setting.	Users: Account admin		Couldn't save the guest setting.
+Couldn't create the guest account.	Users: Account admin		Couldn't create the guest account.
 That password is not right.	Users: Account admin		That password is not right.
-The account folder could not be updated.	Users: Account admin		The account folder could not be updated.
+Couldn't update the account folder.	Users: Account admin		Couldn't update the account folder.
 Desktop	Desktop Window		Desktop
 Administrator	Login: Sign in view		Administrator
 The passwords do not match.	Login: Sign in view		The passwords do not match.
@@ -145,8 +145,8 @@ Everything you make as Guest is deleted when you log out. Save what you want to 
 Guest account setup requires the sign-in helper.	Users: Account admin		Guest account setup requires the sign-in helper.
 Could not shut down: %error%	Login: Application		Could not shut down: %error%
 Restart	Login: Lock window		Restart
-The email address could not be saved.	Users: Account admin		The email address could not be saved.
-Could not save the guest account.	Users: Account admin		Could not save the guest account.
+Couldn't save the email address.	Users: Account admin		Couldn't save the email address.
+Couldn't save the guest account.	Users: Account admin		Couldn't save the guest account.
 Save and sign in	Login: Sign in view		Save and sign in
 Guest	Login: Sign in view		Guest
 {0, plural, one{# account available} other{# accounts available}}	Login: Sign in view		{0, plural, one{# account available} other{# accounts available}}
@@ -166,7 +166,7 @@ This setting is not allowed.	Login: Driver settings admin		This setting is not a
 Other account	Login: Lock window		Other account
 Choose an account first.	Login: Sign in view		Choose an account first.
 That password is not right.	Login: Lock window		That password is not right.
-The account could not become an administrator.	Users: Account admin		The account could not become an administrator.
+Couldn't make the account an administrator.	Users: Account admin		Couldn't make the account an administrator.
 Only the active session may lock or switch user.	Login: Application		Only the active session may lock or switch user.
 Locked	Login: Lock window		Locked
 That username is already the name of a group.	Users: Account admin		That username is already the name of a group.

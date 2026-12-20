@@ -12,6 +12,8 @@ R5's Godot is built from the public fork [godot-r5](https://github.com/r5-operat
 | `test/g1/` | The step G1 test: a 2D scene, the Forward+ 3D scene, a pixel check for their frames, the window test, and the guest script `run-g1.sh`. |
 | `test/e0/` | The step E0 test of the editor (`docs/design/GODOT-EDITOR.md`): a project with a PNG, an SVG, a glTF and a WAV, and the guest script `run-e0.sh`. |
 | `test/e1/` | The step E1 test: a game that opens its own windows, a popup and a dialog, and checks the system calls the editor uses; the guest script `run-e1.sh` also starts the project manager and the editor. |
+| `pack-godot.sh` | Packs the R5 export templates, debug and release, as the package `godot_templates` (step E4, engine part). |
+| `test/e4/` | The step E4 test: `check-e4-host.sh` reads the package back on the host; `run-e4.sh` runs both installed templates in the guest. |
 | `test/e2/` | The step E2 test: a project with an editor plug-in (`addons/e2`) that presses Play, sets a breakpoint, reads the stack, the remote scene tree and the output log, and presses Stop, twice; the guest script `run-e2.sh` opens the editor on it. |
 | `test/e3/` | The step E3 test: a small game with an R5 export preset (`export_presets.cfg.in`); `export-e3.sh` exports it as an R5 package with a given editor, `check-e3-host.sh` does that with a Linux editor and reads the package back with Haiku's `package` tool, and the guest script `run-e3.sh` installs, starts and removes the packages. |
 
@@ -24,6 +26,30 @@ scripts/build-godot.sh
 ```
 
 It checks out godot-r5 at `GODOT_R5_COMMIT` in `$GODOT_SRC/godot-r5` (default `/home/nickr/r5os/godot-build`), makes a Python virtual environment with SCons there, and runs `scons platform=r5 target=template_debug`. It reads the Haiku tree but does not write it and does not run jam. Before SCons it copies R5's `distro/vulkan/include/vulkan/vulkan_r5.h` into the checkout, next to Godot's own Vulkan headers. For OpenGL (step G5) it takes `GLView.h` and `libGL.so` from the image's Mesa package as the jam unpacked it (`generated.x86_64/build_packages/mesa-<version>`, the version from `distro/packages/packages.sha256`). The template, Godot's `LICENSE.txt` and `COPYRIGHT.txt`, and the test folders `test/g0` to `test/g5` land in `$GODOT_SRC/out`. `GODOT_R5_DIR=<checkout>` builds another checkout (to try a change before it is pinned); `GODOT_TARGET`, `GODOT_JOBS` and `HAIKU` can be set too.
+
+## Templates package (step E4)
+
+Godot is not in the image (owner, 15 Dec 2026). The R5 export templates come as a package the person installs; the editor's package follows with the editor. Build both templates for the package from the pinned commit, then pack them:
+
+```sh
+GODOT_PACKAGE=yes GODOT_TARGET=template_debug scripts/build-godot.sh
+GODOT_PACKAGE=yes GODOT_TARGET=template_release scripts/build-godot.sh
+distro/godot/pack-godot.sh
+```
+
+`GODOT_PACKAGE=yes` builds with Godot's default `disable_path_overrides=yes` into `$GODOT_SRC/out/package`, so a game made with these templates runs only its own pack and ignores `--path`, `--main-pack` and `--script`. The test builds of the other steps keep `disable_path_overrides=no` in `$GODOT_SRC/out`. Switching between the two rebuilds everything, because the option is a define for every file. `build-godot.sh` writes the commit next to each binary (`<binary>.commit`, with `-dirty` when tracked files were changed).
+
+`pack-godot.sh` stops in any of these cases:
+- `$GODOT_SRC/godot-r5` is not at the pinned commit (or give `GODOT_R5_DIR`);
+- the checkout has changed files;
+- a template is missing, or its commit is not the checkout's;
+- a template contains `$GODOT_SRC` or `$HOME`.
+
+It writes `distro/packages/x86_64/godot_templates-<version>-1-x86_64.hpkg`. The version comes from Godot's `version.py`: `4.8-1` now, and a Godot that is not stable would get `~<status>`, as in `4.9~beta1-1`. The package holds `r5_debug.x86_64` and `r5_release.x86_64`, stripped, in `data/godot/export_templates/<version>.<status>` (`4.8.stable`). That is the folder the R5 exporter of step E3 looks in before the person's own templates. Godot's `LICENSE.txt` and `COPYRIGHT.txt` go in `documentation/packages/godot_templates`. The package requires what an exported game requires: `haiku >= r1~beta6_r5_10103` (the R5 libraries, `libr5power.so` among them), `lib:libGL` and `lib:libvulkan`.
+
+`bash distro/godot/test/e4/check-e4-host.sh distro/packages/x86_64` reads the package back with Haiku's `package` tool. After the owner's OK, publish it with `scripts/publish-package.sh <file> app` from Windows and commit the line it writes in `distro/packages/packages.sha256`.
+
+The package is built at the pin of the time. When the pin moves (step E3 in the week of 21 Dec), it is packed again with a new version or revision.
 
 ## Step G0 test (QEMU)
 
@@ -154,6 +180,51 @@ Dodge the Creeps, on its own renderer (Compatibility, OpenGL from step G5): `~/g
 - `game over seen` within 60 seconds (screendump `g6-dodge-game-over.png`) is reported but not required, because the mobs are random.
 
 Each run ends with `godot-g6: <game> done ok` and `godot-g6: <game> exit 0`. When Godot ends another way, `run-g6.sh` prints the end of its output as `godot-g6: <game> log ...` lines.
+
+## Step G4 test (hardware, a person with a controller)
+
+The command, in a Terminal on the desktop:
+
+```
+sh ~/godot/g4/run-g4.sh
+```
+
+Have ready: the PS5 DualSense with its USB cable, paired in Settings (Bluetooth) before the test (hold Create and PS until the light blinks, then pair it), and optionally the 8BitDo M30 for the extra round, also paired before. It takes about 10 minutes: about 3 per controller, plus the waits between the rounds. After 30 minutes the run is stopped (`godot-g4: timeout`).
+
+A game controller over USB and over Bluetooth, on the same stick as step G7. Copy the template and the `g4` folder to `~/godot`. The window says what to do, in large text; A or Enter means yes, B or Escape no, Space skips a step (Start too, in the stick, trigger and motion steps). Each step waits at most 15 seconds and is then `skipped`, not failed. A round with no controller is skipped: USB and the extra round after a minute, Bluetooth after three. Every line starts with `godot-g4:` and goes to the screen, the syslog and `~/godot-g4/run-<n>/g4.log`; each run keeps its own folder, and `scripts/read-stick-logs.py` copies `~/godot-g4`.
+
+Per round (`usb`, `bluetooth`, then `extra` for another controller such as a pad without sticks):
+
+- `connect ok`: name, GUID, bus (the GUID's first byte, `03` USB, `05` Bluetooth; a controller on the wrong bus for the round is `FAIL`), whether R5 maps it to the standard layout (`known`), rumble and motion sensors;
+- `button <n> ok` for each button in SDL order (A, B, X, Y, Back, Guide, Start, both stick presses, both shoulders, the D-pad), with the PlayStation name (Cross, Circle, Square, Triangle, Create, PS, Options, L3, R3, L1, R1) and the M30 name (A, B, X, Y, Select, Home, Start, Z, C) on screen; `FAIL` when another button arrives; `<round> buttons <n> of 15`;
+- the person says whether the controller has sticks and triggers (the M30's L and R count as triggers); without them those steps are `skipped`, not failed. `axis <n> +|- ok` for both sticks four ways and both triggers: the step ends on the first axis that moves more than 0.7 from where it rested, and the wrong axis or way is `FAIL got axis <n>`. Every axis line logs the rest and end values and any other axis that moved;
+- `rumble ok` when the person felt a second of rumble (only when the controller reports rumble);
+- `motion ok` when tilting the controller turns gravity by more than 45 degrees, after 1.5 seconds held flat (only with motion sensors); sensors that never send data are `FAIL no motion data`;
+- `unplug ok`, then `replug ok` only for a controller that comes after the unplug (with its name and GUID), and `replug button ok` when A arrives from it.
+
+A controller without a standard layout (`known false`) is logged once as unmapped; its SDL-order steps are `skipped (unmapped)` and one "any button" step checks that input arrives. A round with a controller but no button or axis ok is `FAIL controller connected but no button or axis arrived`.
+
+At the end a `summary` line, then `godot-g4: done ok`. A run in which no controller came is `done FAIL 1`.
+
+## Step G7 test (hardware, on the desktop)
+
+The command, in a Terminal on the desktop (no keys after that):
+
+```
+sh ~/godot/g7/run-g7.sh
+```
+
+It takes about 10 minutes: G1 about 4 on the two renderers, the GPU frame times about 2, the CPU frame times about 4 (each at most 10 warm-up frames and 15 seconds of measuring, plus the start), and the tone a few seconds. A run that hangs is stopped and counts as a FAIL: a bench run after 2 minutes on the GPU and 4 on the CPU, each Godot run of G1 and G3 after 2 minutes, so the worst case stays within about an hour. The script says the time at its start.
+
+Godot on the GPU, on the AMD reference machine, from a stick. No host is attached, so the test needs no keys and no serial log: the template and the `g1`, `g3`, `g5` and `g7` folders go to `~/godot`. Every line starts with `godot-g7:` and goes to the screen, the syslog and `~/godot-g7/g7.log`; `scripts/read-stick-logs.py` copies `~/godot-g7` from the stick afterwards. Variables that pick a software driver (`GALLIUM_DRIVER`, `LIBGL_ALWAYS_SOFTWARE`, `VK_ICD_FILENAMES`, `VK_DRIVER_FILES`, `MESA_LOADER_DRIVER_OVERRIDE`) are cleared at the start; a missing `radeon_icd.json` or `lvp_icd.json` is a FAIL with that cause, and the GPU or CPU half is skipped.
+
+1. G1's scenes and window test on the GPU, with G1's pixel checks: `g1 vulkan ok` needs `3d method forward_plus driver vulkan adapter ...RADV...`, and `g1 opengl3 ok` needs `gl_compatibility driver opengl3 adapter zink ...RADV...` (Zink names its Vulkan driver in the adapter string, `MESA_RADV`), so a fallback to OpenGL or to llvmpipe fails. Both also need `window api done ok` and `window exit 0`. The last frames are kept as `g7-<renderer>-2d.png` and `-3d.png`.
+2. Frame times of G5's scene (`--script res://g5_bench.gd`): Forward+, Mobile and Compatibility at 640x360, 1280x720 and 1920x1080 without v-sync, on the GPU and on the CPU. The CPU runs choose Lavapipe and llvmpipe per program (`VK_ICD_FILENAMES`, `LIBGL_ALWAYS_SOFTWARE=1`, `docs/GPU-ARCHITECTURE.md`), so no extra boot with `gpu false` is needed. Each run checks its adapter: `RADV` on Vulkan and Zink on RADV on OpenGL on the GPU, `llvmpipe` on the CPU. The table goes to `~/godot-g7/g7-table.md` and to the `godot-g7: table` lines.
+3. Present modes, Forward+ at 1280x720: `present fifo ok` keeps between 90% and 105% of the screen's refresh rate; `present mailbox ok` means the driver offered MAILBOX and Godot ran with it. G5's bench prints the mode the swapchain got (`present fifo|mailbox|immediate`), read after its frames: when the driver does not offer the mode asked for, Godot's Vulkan driver falls back to FIFO and writes that back into the window's mode, so `present mailbox` is never an echo of the request.
+4. Sound: G3 plays its tone through the speakers, then records from the microphone. Listen for the tone. Its result is printed but not counted, because a microphone depends on the machine's sound driver; only a hang counts.
+5. `device lost none`: no log of the run, in any folder, mentions a lost device.
+
+The last line is `godot-g7: done ok`. A controller (step G4) is not part of this script; it needs a person pressing buttons and comes in a test of its own.
 
 ## Step E0 test (QEMU, on the desktop)
 
@@ -319,3 +390,22 @@ godot-e3: done ok
 ```
 
 Not in this test: a click in the Deskbar menu itself (`open` takes the same way through the roster), the export dialog of the editor (the exports are headless, `--export-debug`), "Run on this computer", and the game's icon (not made yet: the package uses the system's program icon).
+
+## Step E4 test (host, then QEMU on the desktop)
+
+On the host, after `pack-godot.sh`: `bash distro/godot/test/e4/check-e4-host.sh distro/packages/x86_64`. It checks:
+- the package info, with the three requirements, and the files;
+- that the two templates differ, are executable and are stripped;
+- that both keep their `pck` section.
+
+The last line is `godot-e4: host done ok`.
+
+Then, after `scripts/build-godot.sh` (which copies `test/e4` into `out/e4`) and `scripts/godot-g6-export.sh` (which builds the headless Linux editor), run `distro/godot/test/e4/export-e4.sh`. It exports `e4/project` to `$GODOT_SRC/out/e4/e4.pck`, the way a developer on Linux would.
+
+In the guest, install the package the way a system package is installed: as uid 0, or with a Yes in the administrator prompt. For example, double-click it in Tracker, or copy it into `/boot/system/packages` as root. Then copy `$GODOT_SRC/out/e4`, with `e4.pck` in it, to `~/godot/e4`, and run `~/godot/e4/run-e4.sh` in a Terminal. It reports:
+
+1. `folder ...`, `file ...`: the templates' folder and the two texts.
+2. `debug template runs its pack`, `release template runs its pack`: each template, copied as a game with `e4.pck` beside it, runs that pack. The project prints whether it is a debug build: `true` for `r5_debug.x86_64`, `false` for `r5_release.x86_64`.
+3. `debug template refuses --path`, `release template refuses --path`: given another project with `--path`, each one stops with Godot's "compiled without support for path overrides" message.
+
+A good run ends with `godot-e4: done ok`.

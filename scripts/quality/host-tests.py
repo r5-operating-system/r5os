@@ -103,6 +103,7 @@ HOST_TESTS = [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
     ("scripts/test-r5-pixels.cpp", []),
     ("scripts/test-r5-share.cpp", ["distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-r5-sched.cpp", ["distro/graphics/headers/private/r5gpu"]),
     ("scripts/test-r5-vm-pool.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
@@ -128,8 +129,8 @@ HOST_TESTS = [
 # Host tests in scripts/ that are left out, and why. Printed on every run so
 # the list does not get lost.
 NOT_RUN = [
-    ("scripts/test-r5-gpu.cpp", "stale (#5527): looks for gpu_wait_room(client->info, "
-        "dwords), which now takes a third argument"),
+    ("scripts/test-r5-gpu.cpp", "stale (#5527): looks for gpu_wait_room(), which "
+        "the GPU work queue (K14) replaced"),
     ("scripts/test-fault-signal.cpp", "stale (#5527): send_fault_signal() is no "
         "longer in distro/kernel/src/system/kernel/signal.cpp"),
     ("scripts/test-tls-generation.cpp", "stale (#5527): elf_tls.cpp no longer has "

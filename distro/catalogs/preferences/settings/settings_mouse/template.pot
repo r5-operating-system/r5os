@@ -2,30 +2,179 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_mouse\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 msgctxt "Settings: Mouse"
-msgid "Mouse"
-msgstr ""
-
-msgctxt "Settings: Launcher pages"
-msgid "Opens the existing program in its own window."
-msgstr ""
-
-msgctxt "Settings: Launcher pages"
-msgid "OK"
+msgid "Window focus"
 msgstr ""
 
 msgctxt "Settings: Mouse"
-msgid "Mouse speed, focus, and the scroll wheel."
+msgid "Large"
 msgstr ""
 
-msgctxt "Settings: Launcher pages"
-msgid "Could not open %name%."
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+msgctxt "Settings: Mouse"
+msgid "Pointer speed, clicks and scrolling"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Normal"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Pointer speed"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Acceleration"
 msgstr ""
 
 #. Search words, separated by spaces. Keep the English words and add words in your language.
 msgctxt "Settings: Mouse"
-msgid "input pointer focus"
+msgid "mouse pointer cursor speed acceleration scroll wheel double-click buttons left-handed focus"
 msgstr ""
 
-msgctxt "Settings: Launcher pages"
-msgid "Open"
+msgctxt "Settings: Mouse"
+msgid "Back"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Button 6"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Fast"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Focus mode:"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Focus follows mouse"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Left-handed (swap left and right)"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Scroll speed"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Scrolling and pointer"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Button 4"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Left button"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "It works. Double-click again"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Mouse"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Click an inactive window to use it"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Click"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Buttons"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Middle click"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Click a button to choose what it does"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Double-click speed"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Button"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Double-click here to test"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Off"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "No mouse found."
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Click to focus and raise"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Right-click"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Mouse:"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Right button"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Forward"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Button 5"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Slow"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Middle button"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Buttons:"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Moving and clicking"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "High"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Click to focus"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Pointer size:"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Extra large"
+msgstr ""
+
+msgctxt "Settings: Mouse"
+msgid "Natural scrolling (content follows your fingers)"
 msgstr ""

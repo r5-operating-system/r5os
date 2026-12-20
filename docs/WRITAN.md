@@ -139,10 +139,12 @@ default page size and units come from the country in the locale settings.
 
 ## Icons
 
-- Program icon (4 Dec 2026): a white tile in perspective with one text bar
-  in the pebble colours, at every size (`distro/artwork/writan-icon.svg`,
-  GPL-3.0-or-later because it uses the pebble colours; design in
-  `docs/design/WRITAN.md`).
+- Program icon (20 Dec 2026): a writing pad with a fountain pen, drawn the
+  Haiku way: the floor axes, the black outline and a shadow on the floor to
+  the right (`distro/artwork/writan-icon.hvif`, MIT; design in
+  `docs/design/WRITAN.md` and `docs/design/ICON-PERSPECTIVE.md`,
+  pull request #5710). It
+  replaced the tile of 4 Dec 2026.
 - Document icons: Haiku's PDF document icon without its flag, with a label
   that names the format in white on a colour: DOCX blue, ODT green, RTF
   purple, TXT grey. At 16 and 22 pixels only the colour shows. Round 1
@@ -150,10 +152,16 @@ default page size and units come from the country in the locale settings.
   `application/vnd.oasis.opendocument.text` (`distro/mime_db`, copies of
   Haiku's type files); the DOCX icon is made but waits for round 3.
 - Settings pages: Haiku's `File_Text` and `Document_Save`, no wrench.
-- `scripts/build_writan_svg.py` writes the two SVGs of the program icon;
-  `scripts/generate-writan-icons.py` writes its HVIF from the same flat
-  paths (HVIF's perspective transformer) and the document icons.
-  Change a script, then run both; do not edit the HVIF.
+- `scripts/generate-writan-icon.py` writes the program icon into
+  `Writan.rdef` and `distro/artwork/writan-icon.hvif` (`--check` compares);
+  `scripts/generate-writan-icons.py` writes the document icons. Change a
+  script, then run it; do not edit the HVIF.
+- `distro/artwork/writan-icon.svg` and `writan-icon-flat.svg` are the
+  tile of 4 Dec 2026, kept as a record of that design: nothing in the
+  product or the mockups reads them, and they are not the program icon.
+  `scripts/build_writan_svg.py` writes them; its geometry is still the
+  base of Sendan's earlier tile (`scripts/build_sendan_svg.py`), which the
+  mail mockups show.
 
 ## Keys
 
