@@ -91,15 +91,20 @@ def build_icon(content: bool) -> bytes:
 	cast += [(u, v, FOOT[5]) for u in FOOT[:2] for v in FOOT[2:4]]
 	cast += [(u, v, 0) for u in (FOOT[0] - 1.5, FOOT[1]) for v in (FOOT[2] - 1.5, FOOT[3] + 1.5)]
 	parts = [(fl.cast(cast), floor.SHADOW)]
-	# every black line first, so it shows only round the whole screen
-	for box in (FOOT, NECK, (0, W, 0, D, H0, H1)):
-		parts.append((fl.box_outline(*box), floor.BLACK))
-	for box, top, left, right in ((FOOT, STAND_TOP, STAND_LEFT, STAND_RIGHT),
-			(NECK, STAND_TOP, STAND_LEFT, STAND_RIGHT),
-			((0, W, 0, D, H0, H1), PANEL_TOP, BEZEL, PANEL_EDGE)):
+	# The stand's lines first, so foot and neck read as one piece; then the
+	# panel with its own line, which runs along its lower edge over the
+	# neck, so the stand stands behind the screen (owner, 20 Dec 2026).
+	def faces(box, top, left, right):
 		f_left, f_right, f_top = fl.box(*box)
-		parts += [(f_left, floor.solid(left)), (f_right, floor.solid(right)),
+		return [(f_left, floor.solid(left)), (f_right, floor.solid(right)),
 			(f_top, floor.linear(f_top, top[0], top[1]))]
+
+	parts += [(fl.box_outline(*FOOT), floor.BLACK), (fl.box_outline(*NECK), floor.BLACK)]
+	parts += faces(FOOT, STAND_TOP, STAND_LEFT, STAND_RIGHT)
+	parts += faces(NECK, STAND_TOP, STAND_LEFT, STAND_RIGHT)
+	panel = (0, W, 0, D, H0, H1)
+	parts.append((fl.box_outline(*panel), floor.BLACK))
+	parts += faces(panel, PANEL_TOP, BEZEL, PANEL_EDGE)
 	at = _glass(fl)
 	glass = _rect(at, 0, 0, 512, 512)
 	parts.append((glass, floor.linear(glass, GLASS[0], GLASS[1])))
