@@ -403,3 +403,8 @@ The owner asked for the same design session for Writan, with its earlier decisio
 
 ![Round 2, next to StyledEdit and Mail](icon-perspective/writan-round2.png)
 ![Round 2 on a dark background](icon-perspective/writan-round2-dark.png)
+
+**Round 3: as StyledEdit does it.** The owner saw three differences with StyledEdit. Measured on StyledEdit's HVIF: its text lines run at +45 degrees, along the right floor axis (round 2 ran them along the left axis); its pencil has a black outline of its own, a black shape under it (round 2's pen lay inside the sheet's silhouette and got none); its sheet is nearly square, 55 x 44 px (round 2's was 36 x 28 units). Round 3 fixes all three: lines along the right axis, the pen at 45 degrees on a black shape 1.5 units larger, a square sheet. At 64 px: C1 54 x 50 (1386 pixels), C2 56 x 53 (1511), C3 59 x 50 (1393). Next: the owner picks one.
+
+![Round 3, next to StyledEdit](icon-perspective/writan-round3.png)
+![Round 3 on a dark background](icon-perspective/writan-round3-dark.png)
