@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Login: an R5 icon, a sign-in card with the padlock (#5699)
+
+- **Problem:** Login carried Haiku's own Login icon (the dog with a card) unchanged.
+- **What changed:** the owner chose C1 in pull request #5714 (`docs/design/ICON-PERSPECTIVE.md`, section 14): an R5 sign-in card lying on Haiku's floor axes, with the black line and its shadow, and Haiku's closed padlock in front, the picture R5 already uses as `R5_ICON_LOCKED`. New `scripts/generate-login-icon.py` writes it into `distro/login/Login.rdef` (1218 bytes) in an MIT snippet with both copyrights. `scripts/floor_icon.py` can now place a whole HVIF over the parts with a matrix (`icon(parts, on_top)`), keeping its styles, paths, LOD and transformers; the Patience and Doubles icons are byte for byte the same.
+- **Limits:** checked with the Python renderer of the design PR, not yet with Haiku's renderer. Not compiled here.
+- **Tested:** `generate-login-icon.py --check`; the HVIF rendered next to the C1 sketch at 16 to 128 px (64 px bounds 1..63 by 8..62, sketch 2..63 by 9..61); `generate-patience-cards.py --check` and `generate-doubles-icon.py --check` unchanged; `check-pr-policy.py`. Build and QEMU: not yet (the lead builds).
+
 ## 2026-12-20 - Patience and Doubles: new icons in the Haiku style (#5699)
 
 - **Problem:** Patience's icon was two flat cards without the Haiku line or floor; Doubles' icon was four Sudoku cubes without a shadow (`docs/design/ICON-PERSPECTIVE.md`, conflict C5).
