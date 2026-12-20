@@ -333,7 +333,7 @@ def pinned_files(root):
 def app_files(root):
 	"""The files of the "app" lines of distro/packages/packages.sha256: their
 	requirements are checked, but they are not in the image, so they provide
-	nothing to the image's packages."""
+	nothing to the image's packages, only to each other."""
 	text = (root / "distro/packages/packages.sha256").read_text(encoding="utf-8")
 	files = set()
 	for line in text.splitlines():
@@ -448,9 +448,15 @@ def main():
 			providers.setdefault(name, []).append((package.name, version))
 
 	apps = app_files(root)
+	# What the "app" packages provide counts only for each other: the Godot
+	# editor requires its templates, both installed by the person.
+	app_providers = {}
 	for package, (name, _, _) in zip(pinned, pins):
 		if name not in apps:
 			add(package)
+		else:
+			for provided, version in package.provides:
+				app_providers.setdefault(provided, []).append((package.name, version))
 	snapshot = 0
 	for attributes in packages_in(repository_file(root, args.repo)):
 		package = Package(attributes, "snapshot")
@@ -479,6 +485,8 @@ def main():
 		for name, operator, wanted in package.requires:
 			want = "%s %s %s" % (name, operator, wanted) if operator else name
 			found = providers.get(name)
+			if not found and package.origin in apps:
+				found = app_providers.get(name)
 			if not found and name.split(":")[0].startswith("haiku"):
 				if not satisfies(haiku, operator, wanted):
 					problems.append("%s needs %s, and R5's haiku is %s"
