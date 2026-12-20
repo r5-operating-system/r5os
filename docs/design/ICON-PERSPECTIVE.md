@@ -581,3 +581,35 @@ Sendan carries a flat tile with an envelope line (`docs/design/MAIL.md`, decisio
 
 ![Sendan, chosen](icon-perspective/sendan-chosen.png)
 ![Sendan, chosen, on a dark background](icon-perspective/sendan-chosen-dark.png)
+
+## 19. The CRT icons on the flat screen (from 20 Dec 2026)
+
+Six Haiku programs draw the old CRT monitor: Terminal, ActivityMonitor, ProcessController, Pulse, ScreenSaver and Screenshot. The owner: the screen becomes the flat screen (section 17, F1) everywhere, all six in one round. Each sketch is F1 of `scripts/generate-screen-icons.py` with the program's own picture on the glass, written as real HVIF with `scripts/floor_icon.py` (`icon-perspective/crt_sketches.py`). ActivityMonitor, ProcessController and Pulse share one icon, as in Haiku.
+
+**Round 1.** T1 Terminal, a dark screen with `>_` and lines of text; T2 the blue screen with a dark window with a yellow tab. M1 the monitors, a dark screen with a grid and the green trace; M2 that trace in a window. S1 ScreenSaver, a dark screen with stars and "Zz"; S2 a moon and stars. C1 Screenshot, the blue screen with white crop corners; C2 the same with Haiku's camera in front.
+
+![CRT round 1](icon-perspective/crt-round1.png)
+![CRT round 1 on a dark background](icon-perspective/crt-round1-dark.png)
+
+**Chosen (owner, 20 Dec 2026): T1, M1, S1 and C1.**
+
+## 20. tv, SoundRecorder, ShowImage and SerialConnect (from 20 Dec 2026)
+
+Four Haiku programs show objects of BeOS's time: a CRT television with an antenna (tv), a cassette deck (SoundRecorder), a slide projector (ShowImage) and a beige computer with a serial cable (SerialConnect). The owner asked for all four in one round. Sketches: `icon-perspective/old4_sketches.py`, real HVIF with `scripts/floor_icon.py`.
+
+**Round 1.** V1 and V2 put the picture on the flat screen; the owner: "the tv looks like a monitor", so V3 a wide 16:9 television on two feet and V4 one on a low cabinet. R1 a studio microphone, R2 a big record button. P1 a photo standing, P2 two photos lying. S1 a USB-C plug with its cable, S2 the Terminal screen with that cable.
+
+![Round 1](icon-perspective/old4-round1.png)
+![Round 1 on a dark background](icon-perspective/old4-round1-dark.png)
+
+**Round 2, SoundRecorder.** The owner liked neither R1 nor R2. R3 a card with a sound wave and a red dot, R5 a handheld digital recorder, R6 sound bars with a record button.
+
+![SoundRecorder round 2](icon-perspective/rec-round2.png)
+![SoundRecorder round 2 on a dark background](icon-perspective/rec-round2-dark.png)
+
+**Chosen (owner, 20 Dec 2026): V3, R5, P2 and S1.** `scripts/generate-old-icons.py` writes them.
+
+**MediaConverter** (owner: "also old-fashioned"; a VHS tape with a gear). Sketches `icon-perspective/mc_sketches.py`: M1 a clapperboard with a round arrow, M2 a film tile and a sound tile with an arrow, M3 a play tile with two round arrows. The owner chose M2, "but it looks so small": M2b has larger, thicker tiles, and the arrow points from the film to the sound. **Chosen: M2b**, written by the same script.
+
+![MediaConverter M2 and M2b](icon-perspective/mc-round1.png)
+![MediaConverter M2 and M2b on a dark background](icon-perspective/mc-round1-dark.png)
