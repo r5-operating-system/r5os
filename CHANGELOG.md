@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - WavePebble 3D: the pebble in perspective as its icon (#5699)
+
+- **Problem:** WavePebble 3D's program icon was the flat pebble with a soft light, unlike R5's other program icons in Haiku's perspective.
+- **What changed:** the owner chose W3 in pull request #5714 (`docs/design/ICON-PERSPECTIVE.md`, section 16) and asked for it as this program's icon. `wavepebble_icon_hvif()` in `scripts/generate-r5-artwork.py` now writes the pebble leaning back 20 degrees on Haiku's floor axes, with a rim, the black line and its shadow (708 bytes). Every shape is the pebble's own two paths and its own style, byte for byte; only shape matrices place them (the face; eight copies behind it in the same gradient, darker; black copies with a stroke under them; one shadow copy cast on the floor). AGENTS.md ("The pebble"), `docs/ICONS.md` and `docs/design/PEBBLE-3D.md` record the exception, and the comments of `check-pr-policy.py`.
+- **Limits:** checked with the Python renderer of the design PR, not with Haiku's: Haiku strokes the line before the shape matrix, so on the leaning plane the line may be a little wider up and down than across. Not compiled here. Running `--install` in WSL also rewrote three brand-kit PNGs (`r5-about-window-preview.png`, `r5-lockup-dark-card.png`, `r5-lockup-light-card.png`) that `--check` does not compare; I put them back, they are not part of this change.
+- **Tested:** `generate-r5-artwork.py --install` and `--check` in WSL ("artwork matches the generator"); `check-pr-policy.py` (`pebble-one-source` passes); the HVIF rendered next to the W3 sketch at 16 to 128 px (64 px bounds 14..58 by 3..55, sketch 15..59 by 4..56, outline share 100 %). Build and QEMU: not yet (the lead builds).
+
 ## 2026-12-20 - Patience and Doubles: new icons in the Haiku style (#5699)
 
 - **Problem:** Patience's icon was two flat cards without the Haiku line or floor; Doubles' icon was four Sudoku cubes without a shadow (`docs/design/ICON-PERSPECTIVE.md`, conflict C5).

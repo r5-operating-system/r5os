@@ -42,7 +42,7 @@ Checks:
 	                r5-pebble-3d.json and of its own body that the
 	                generator wrote. The WavePebble 3D program icon must
 	                hold the pebble's style and paths byte for byte (the
-	                generator adds a soft light). Every file of distro/ is
+	                generator places it in perspective). Every file of distro/ is
 	                read, not only the changed ones.
 	license-info    Settings > About R5 > License info lists what R5 ships
 	                (owner, 10 Dec 2026): every "###" section of
@@ -724,7 +724,7 @@ def reuse_covers(globs: list[str], path: str) -> bool:
 PEBBLE_SOURCE = "distro/artwork/r5-symbol.hvif"
 PEBBLE_HEADER = "distro/desktop/headers/private/interface/R5Pebble.h"
 PEBBLE_ABOUT_RDEF = "distro/rest/src/apps/aboutsystem/AboutSystem.rdef"
-# The program icon of WavePebble 3D: the pebble with a soft light, written
+# The program icon of WavePebble 3D: the pebble in perspective, written
 # by the generator. Its icon holds the pebble's style and paths byte for byte.
 PEBBLE_WAVE_RDEF = "distro/apps/pebble3d/WavePebble3D.rdef"
 # The stone of the demo WavePebble 3D (docs/design/PEBBLE-3D.md): written by
