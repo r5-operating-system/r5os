@@ -10,6 +10,13 @@
 #   scene   10 s after opening main.tscn in the 2D editor
 # Then it quits the editor. "godot-mem: ask memory <moment> <pid>" lines
 # are answered by the script; the plug-in waits a few seconds for that.
+#
+# With the user argument --firstuse (variant firstuse) it measures instead
+# how long the first frames take that need new pipelines (#5545): opening
+# scene3d.tscn in the 3D editor, then volumetric fog, screen-space
+# reflections and GPU particles, each switched on in turn. For each step it
+# prints the longest frame of the next 4 s and the time until the frame
+# after the change is drawn.
 @tool
 extends EditorPlugin
 
@@ -17,7 +24,65 @@ const SETTING := "interface/editor/update_continuously"
 
 
 func _ready() -> void:
-	_run()
+	if OS.get_cmdline_user_args().has("--firstuse"):
+		_first_use()
+	else:
+		_run()
+
+
+# Frame times for "seconds" after the change: the time until the first
+# frame after it is drawn, and the longest frame.
+func _time_step(what: String, seconds: float) -> void:
+	var start := Time.get_ticks_usec()
+	var last := start
+	var first := -1
+	var longest := 0
+	var frames := 0
+	while Time.get_ticks_usec() - start < int(seconds * 1000000.0):
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		if first < 0:
+			first = now - start
+		longest = maxi(longest, now - last)
+		last = now
+		frames += 1
+	print("godot-mem: firstuse %s first frame %.1f ms, longest frame %.1f ms, %d frames in %.0f s" % [
+			what, first / 1000.0, longest / 1000.0, frames, seconds])
+
+
+func _first_use() -> void:
+	var settings := EditorInterface.get_editor_settings()
+	var before = settings.get_setting(SETTING)
+	settings.set_setting(SETTING, true)
+	# The same 30 s as "idle": on a GPU the effects' background builds are
+	# done by then, so only the first use is measured.
+	await _wait(30.0)
+	await _time_step("idle", 4.0)
+	EditorInterface.open_scene_from_path("res://scene3d.tscn")
+	EditorInterface.set_main_screen_editor("3D")
+	await _time_step("3d", 4.0)
+	var root := EditorInterface.get_edited_scene_root()
+	var env: Environment = root.get_node("Env").environment
+	env.volumetric_fog_enabled = true
+	await _time_step("fog", 4.0)
+	env.ssr_enabled = true
+	await _time_step("ssr", 4.0)
+	var particles := GPUParticles3D.new()
+	particles.process_material = ParticleProcessMaterial.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.1, 0.1)
+	particles.draw_pass_1 = quad
+	particles.position = Vector3(0, 1.5, 0)
+	root.add_child(particles)
+	await _time_step("particles", 4.0)
+	print("godot-mem: firstuse driver %s, method %s, adapter %s" % [
+			RenderingServer.get_current_rendering_driver_name(),
+			RenderingServer.get_current_rendering_method(),
+			RenderingServer.get_video_adapter_name()])
+	settings.set_setting(SETTING, before)
+	print("godot-mem: finished")
+	await _wait(1.0)
+	get_tree().quit()
 
 
 func _wait(seconds: float) -> void:

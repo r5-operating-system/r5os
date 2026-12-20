@@ -53,6 +53,7 @@ run_variant() { # <variant>
 	mobile) args=(--rendering-method mobile) ;;
 	opengl) args=(--rendering-driver opengl3 --rendering-method gl_compatibility) ;;
 	tracking) args=(--extra-gpu-memory-tracking) ;;
+	firstuse) args=(-- --firstuse) ;;
 	*) fail "unknown variant $variant"; return ;;
 	esac
 	say "godot-mem: variant $variant: ${envs[*]} $EDITOR -e --path $work ${args[*]}"

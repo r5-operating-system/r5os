@@ -20,6 +20,8 @@
 #   nocache   vulkan without Mesa's shader cache and Godot's pipeline cache
 #   mobile    the Mobile renderer on Vulkan
 #   opengl    the Compatibility renderer on OpenGL (llvmpipe)
+#   firstuse  (not in the default list) vulkan, timing the first frames that
+#             need new pipelines: the 3D editor, fog, SSR, particles (#5545)
 #   EDITOR    the editor (default: godot.r5.editor.x86_64 next to this folder)
 HERE="$(cd "$(dirname "$0")" && pwd)"
 EDITOR="${EDITOR:-$HERE/../godot.r5.editor.x86_64}"
@@ -81,6 +83,7 @@ run_variant() { # <variant>
 	mobile) args=(--rendering-method mobile) ;;
 	opengl) args=(--rendering-driver opengl3 --rendering-method gl_compatibility) ;;
 	tracking) args=(--extra-gpu-memory-tracking) ;;
+	firstuse) args=(-- --firstuse) ;;
 	*) fail "unknown variant $variant"; return ;;
 	esac
 	say "godot-mem: variant $variant: ${envs[*]} $EDITOR -e --path $work ${args[*]}"
