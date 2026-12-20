@@ -155,9 +155,12 @@ default page size and units come from the country in the locale settings.
 - `scripts/generate-writan-icon.py` writes the program icon into
   `Writan.rdef` and `distro/artwork/writan-icon.hvif` (`--check` compares);
   `scripts/generate-writan-icons.py` writes the document icons. Change a
-  script, then run it; do not edit the HVIF. `scripts/build_writan_svg.py`
-  and `distro/artwork/writan-icon.svg` are the old tile, still the base of
-  Sendan's icon.
+  script, then run it; do not edit the HVIF.
+- `distro/artwork/writan-icon.svg` and `writan-icon-flat.svg` are the
+  tile of 4 Dec 2026, kept as a record of that design: nothing in the
+  product or the mockups reads them, and they are not the program icon.
+  `scripts/build_writan_svg.py` writes them; its geometry is still the
+  base of Sendan's icon (`scripts/generate-sendan-icon.py`).
 
 ## Keys
 
