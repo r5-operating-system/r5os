@@ -92,6 +92,33 @@ Godot's video memory is unchanged at 194 MiB, and all checks of the memory test 
 - #5590: the 3D defaults on a software device. This is the owner's choice.
 - Godot's own ~440 MiB of editor data is Godot's design and is the same on every system. There is no R5 cause in it.
 
+## Third round: what the first use costs (20 Dec)
+
+With the fix, an effect's pipeline is built on the render thread the first time a frame needs it (for example `particles_storage.cpp` around line 1207), and on Lavapipe that is an LLVM compile in the middle of a frame. The `firstuse` variant measures it (`run-mem-linux.sh <editor> firstuse`): after the same 30 s as "idle", the plug-in opens `scene3d.tscn` (a box, a floor, a light with a shadow, a `WorldEnvironment`) in the 3D editor, then switches on volumetric fog, screen-space reflections and GPU particles, 4 s each. It prints the time until the first frame after each change and the longest frame of those 4 s; a frame is one turn of the editor's main loop with "Update Continuously" on.
+
+Godot's Linux editor (X11, Forward+ on Lavapipe, WSL, Mesa 26.0.8, LLVM 21.1.8, 12 threads), built from godot-r5 `16263ae` (before) and `198fd4f` (after, the fix with the `SafeFlag` of the review), each run twice. "Warm": Mesa's shader cache already holds the shaders, as from the second start on. "Cold": an empty Mesa shader cache (`MESA_SHADER_CACHE_DIR` set to a new folder), as on the very first start. Godot's own pipeline cache is empty in every run (a fresh copy of the project). First frame after the change, in ms:
+
+| Step | Warm before | Warm after | Cold before | Cold after |
+|---|---|---|---|---|
+| idle (no change) | 54, 57 | 59, 55 | 68, 66 | 57, 54 |
+| open the 3D scene | 160, 161 | 141, 147 | 3761, 3611 | 3096, 3109 |
+| volumetric fog on | 63, 62 | 90, 83 | 1032, 1057 | 887, 875 |
+| SSR on | 126, 122 | 148, 128 | 1234, 1196 | 1090, 1069 |
+| GPU particles added | 121, 119 | 141, 128 | 2086, 2144 | 1814, 1832 |
+
+The first frame was also the longest of each step. Memory test (`vulkan`, three runs each) at "scene": resident memory 1417, 1416 and 1412 MiB before, 1246, 1234 and 1246 MiB after.
+
+What this says:
+- With a warm cache the first use costs 6 to 28 ms more than before: the pipeline is now made in that frame, and Mesa takes its shader from the cache.
+- With a cold cache every step is faster after the fix (0.2 to 0.7 s). Before, the effects' background builds were still compiling on the same CPU threads when the scene opened; the first frames waited for the CPU, not for their own pipelines.
+- On the very first start a first use still stops the editor for one to two seconds per effect (3 s for the 3D scene), as before the fix.
+
+Limits: one scene on one machine (WSL, 12 threads), on Linux. R5 in QEMU (`run-mem.sh firstuse`) is not measured.
+
+### Round 1 against round 2
+
+Round 1 measured 1497 MiB resident for `vulkan` at "scene", round 2's "before" 1418 MiB, with the same plug-in and project (both unchanged since round 1, `git log`). The "before" build of 20 Dec gives 1417, 1416 and 1412 MiB in three runs, so round 2's figure holds and round 1's is not reproduced. Mesa and LLVM did not change between the rounds (WSL's dpkg log: `mesa-vulkan-drivers` 26.0.8-1ubuntu0.3 since 27 Aug). Round 1 ran godot-r5 `c58c9f7`, round 2 a build with debug symbols for the heap trace; why round 1 was 80 MiB higher is not found out.
+
 ## Next
 
-- The same test on R5 in QEMU (`run-mem.sh`), with and without the fix, to put the R5 numbers in the same table.
+- The same test on R5 in QEMU (`run-mem.sh`, and `run-mem.sh firstuse`), with and without the fix, to put the R5 numbers in the same tables.
