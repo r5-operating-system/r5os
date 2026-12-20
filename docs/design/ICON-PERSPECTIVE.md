@@ -413,3 +413,8 @@ The owner asked for the same design session for Writan, with its earlier decisio
 
 ![Round 4, next to round 3 and StyledEdit](icon-perspective/writan-round4.png)
 ![Round 4 on a dark background](icon-perspective/writan-round4-dark.png)
+
+**Round 5: one line width, pen at 45 degrees.** The owner saw the pen's line thicker where the pen sticks out past the pad. Two causes: there the icon's outline (a band centred on the silhouette edge) lay on top of the black shape under the pen, and both were grown with a square filter, about 1.4 times wider on a slant. Now the pen and the whole icon get the same band, every point within half the line width of the edge measured round, drawn on top. Its width is 2.0 units: on the pad's lower edge at 128 px that gives 4.0 px, the same as round 4 (1.5 units gives 3.0). The owner also asked for StyledEdit's pencil angle: its long edges (shapes 12 to 14 of its HVIF) lie at 45 degrees; the pen rising along v was at about 53, and tilting it toward the viewer by PEN_DH x sqrt 5 / 3 brings it to 45.0.
+
+![Round 5, next to round 4 and StyledEdit](icon-perspective/writan-round5.png)
+![Round 5 on a dark background](icon-perspective/writan-round5-dark.png)
