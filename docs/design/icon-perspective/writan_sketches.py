@@ -21,7 +21,7 @@ Sketches in Pillow only.
 import math
 import pathlib
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 import measure_icons as mi
 from gear_sketches import hull
@@ -509,6 +509,105 @@ def round4():
 	cw = 140
 	for name, background, text in (("writan-round4.png", (255, 255, 255, 255), (40, 40, 40, 255)),
 			("writan-round4-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
+		sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 48 + 30), background)
+		draw = ImageDraw.Draw(sheet)
+		y = 10
+		for size in (128, 64, 32, 16):
+			for i, (label, f) in enumerate(row):
+				sheet.alpha_composite(f(size), (10 + i * cw + (cw - size) // 2, y))
+			y += size + 12
+		for i, (label, f) in enumerate(row):
+			draw.text((10 + i * cw + 6, y), label, fill=text)
+		sheet.convert("RGB").save(OUT / name)
+
+
+# --- Round 5 (owner, 20 Dec 2026): one line width round the pen ---------
+# Round 4's pen line was thicker where the pen sticks out past the pad:
+# there the icon's outline (a band centred on the silhouette edge) lay on
+# top of the black shape under the pen, 1.5 + 0.75 units. Both were also
+# grown with a square filter, which is about 1.4 times wider on a slant.
+# Now the pen and the whole icon get the same band: every point within
+# LINE_WIDTH / 2 of the edge, measured round (a disc), drawn on top.
+
+# Measured on the pad's lower edge at 128 px: round 4's line is 4.0 px
+# high there; a round band of 2.0 units gives the same (1.5 gives 3.0).
+LINE_WIDTH = 2.0
+
+
+def band(mask, units):
+	"""Points of the sketch within units / 2 of the mask's edge."""
+	import numpy as np
+	a = np.asarray(mask) >= 128
+	r = units * mask.size[0] / 64.0 / 2
+	ri = int(math.ceil(r))
+	h, w = a.shape
+	pad = np.pad(a, ri)
+	grown = np.zeros_like(a)
+	shrunk = np.ones_like(a)
+	for dy in range(-ri, ri + 1):
+		for dx in range(-ri, ri + 1):
+			if dx * dx + dy * dy > r * r:
+				continue
+			win = pad[ri + dy:ri + dy + h, ri + dx:ri + dx + w]
+			grown |= win
+			shrunk &= win
+	return Image.fromarray(((grown & ~shrunk) * 255).astype("uint8"), "L")
+
+
+def black(sc, mask):
+	layer = Image.new("RGBA", (sc.s.w, sc.s.w), (0, 0, 0, 255))
+	layer.putalpha(mask)
+	sc.s.img = Image.alpha_composite(sc.s.img, layer)
+
+
+# StyledEdit's pencil lies at 45 degrees on the screen (the long edges of
+# shapes 12 to 14 of its HVIF). A pen along v that rises 8 units would be
+# at about 53 degrees. Tilting it toward the viewer by PEN_DU brings it
+# to 45: on the screen -U adds (2, 1)/sqrt 5 per unit, so x = -y needs
+# PEN_DH = 3 / sqrt 5 * PEN_DU.
+PEN_DU = PEN_DH * math.sqrt(5) / 3
+
+
+def c2_round5(size):
+	sc = Scene(size, (32, 62))
+	S, H = 31, 6
+	nib_at = (13, 11, H)
+	end = (13 - PEN_DU, 11 + PEN_DV, H + PEN_DH)
+	sc.shadow([(u, v, h) for u0, v, h in (nib_at, end) for u in (u0 - 2.5, u0 + 2.5)])
+	sc.box_shadow(0, S, 0, S, H)
+	sc.box(0, S, 0, S, 0, H, PAPER, PAPER_SIDE, PAPER_DARK)
+	for k in range(1, H):
+		sc.face([(0, 0, k), (S, 0, k), (S, 0, k + 0.35), (0, 0, k + 0.35)], PAPER_DARK)
+		sc.face([(0, 0, k), (0, S, k), (0, S, k + 0.35), (0, 0, k + 0.35)], (140, 146, 158, 255))
+	lines_along_v(sc, S, H)
+	a, b = sc.p(*nib_at), sc.p(*end)
+	angle = math.degrees(math.atan2(a[1] - b[1], b[0] - a[0]))
+	before = sc.s.silhouette.copy()
+	raised_pen(sc, a, angle, math.hypot(b[0] - a[0], b[1] - a[1]), 6.0, cast=False)
+	pen = ImageChops.subtract(sc.s.silhouette, before)
+	# the pen's own mask, also where it lies over the pad
+	from PIL import ImageDraw as D
+	pen = Image.new("L", (sc.s.w, sc.s.w), 0)
+	ax, ay = math.cos(math.radians(angle)), -math.sin(math.radians(angle))
+	nx, ny = -ay, ax
+	L = math.hypot(b[0] - a[0], b[1] - a[1])
+	pts = [a, (a[0] + ax * 8 + nx * 3, a[1] + ay * 8 + ny * 3),
+		(a[0] + ax * L + nx * 3, a[1] + ay * L + ny * 3),
+		(a[0] + ax * L - nx * 3, a[1] + ay * L - ny * 3),
+		(a[0] + ax * 8 - nx * 3, a[1] + ay * 8 - ny * 3)]
+	D.Draw(pen).polygon(sc.s.pts(pts), fill=255)
+	black(sc, band(pen, LINE_WIDTH))
+	black(sc, band(sc.s.silhouette, LINE_WIDTH))
+	return sc.s.done(wrench=False)
+
+
+def round5():
+	refs = {l: mi.parse(mi.load(p, i)) for l, p, i in mi.HAIKU_SAMPLE if l == "StyledEdit"}
+	row = [("StyledEdit", lambda z: mi.render(refs["StyledEdit"], z)),
+		("C2 round 4", c2_final), ("C2 even line", c2_round5)]
+	cw = 140
+	for name, background, text in (("writan-round5.png", (255, 255, 255, 255), (40, 40, 40, 255)),
+			("writan-round5-dark.png", (40, 44, 52, 255), (230, 230, 230, 255))):
 		sheet = Image.new("RGBA", (len(row) * cw + 20, 128 + 64 + 32 + 16 + 48 + 30), background)
 		draw = ImageDraw.Draw(sheet)
 		y = 10
