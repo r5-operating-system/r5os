@@ -160,7 +160,8 @@ default page size and units come from the country in the locale settings.
   tile of 4 Dec 2026, kept as a record of that design: nothing in the
   product or the mockups reads them, and they are not the program icon.
   `scripts/build_writan_svg.py` writes them; its geometry is still the
-  base of Sendan's icon (`scripts/generate-sendan-icon.py`).
+  base of Sendan's earlier tile (`scripts/build_sendan_svg.py`), which the
+  mail mockups show.
 
 ## Keys
 
