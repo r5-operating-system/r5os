@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Virtualization: which NVMM fixes from RenkuOS R5 can take over (design)
+
+- **Problem:** the owner asked whether RenkuOS issue #1706 holds hardware-virtualization fixes for R5.
+- **What changed:** `docs/design/RENKU-VIRT-1706.md`, paper only. #1706 is about NVMM (Intel VMX, AMD SVM) for RenkuOS's Linux subsystem, not about the IOMMU. R5 ships the NVMM driver but misses eight NVMM fixes RenkuOS merged on 11 to 17 Dec, among them a user-copy bug that lets a program that opens `/dev/misc/nvmm` write kernel memory (`nvmm_os.h`). Proposal: one PR with the small merged fixes plus #1617 and #1684, later #1707; not the in-kernel irqchip series.
+- **Limits:** no code ported, nothing built or run. Who may open `/dev/misc/nvmm`, and whether a fix closes #3884, #3899, #3913 or #4020: not yet known.
+- **Tested:** source comparison of R5 `main` with RenkuOS `main` (`5e6e94a9`) and the PR heads; WSL has `/dev/kvm` with nested SVM, so SVM can be tested in QEMU, VMX only on hardware.
+
 ## 2026-12-20 - Login: an R5 icon, a sign-in card with the padlock (#5699)
 
 - **Problem:** Login carried Haiku's own Login icon (the dog with a card) unchanged.
