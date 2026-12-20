@@ -9,6 +9,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - NVMe drives: an icon of their own (#5699)
+
+- **Problem:** an NVMe drive showed Haiku's hard disk icon, the same `kDriveIcon` as the other disk drivers.
+- **What changed:** the owner chose N5 without the label in pull request #5714 (`docs/design/ICON-PERSPECTIVE.md`, section 15): an M.2 drive lying on Haiku's floor axes, a green board with gold contacts under an aluminium heat spreader, with the black line and its shadow. New `scripts/generate-nvme-icon.py` writes it as `kDriveIcon` of `nvme_disk.cpp` (808 bytes) in an MIT snippet; the driver code that hands it out is unchanged. Other drives keep the hard disk. The comment in `BootPrompt.rdef` no longer says NVMe has the same bytes.
+- **Mistake:** the first version kept the blue label; I had read the owner's "yes" as my recommendation. Removed before the commit.
+- **Limits:** `B_GET_ICON_NAME` still names `devices/drive-harddisk`; no icon of that name is in the image, so the vector icon is used (`get_device_icon()` in `Mime.cpp`). Someone who installs one in a data `icons` folder sees that instead. Checked with the Python renderer of the design PR, not with Haiku's. Not compiled here.
+- **Tested:** `generate-nvme-icon.py --check`; the HVIF rendered next to the sketch at 16 to 128 px (64 px bounds 4..58 by 14..62, outline share 100 %); `check-pr-policy.py`. Build, QEMU with an NVMe disk: not yet (the lead builds).
+
 ## 2026-12-20 - Patience and Doubles: new icons in the Haiku style (#5699)
 
 - **Problem:** Patience's icon was two flat cards without the Haiku line or floor; Doubles' icon was four Sudoku cubes without a shadow (`docs/design/ICON-PERSPECTIVE.md`, conflict C5).

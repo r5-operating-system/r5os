@@ -307,6 +307,10 @@ BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
 
 To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
 
+## The NVMe drive icon
+
+An NVMe drive has an icon of its own (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 15): an M.2 drive lying on the floor, a green board with its gold contacts under an aluminium heat spreader, drawn with `scripts/floor_icon.py`. The NVMe driver hands it out for `B_GET_VECTOR_ICON` (`kDriveIcon` in `nvme_disk.cpp`); `scripts/generate-nvme-icon.py` writes it, `--check` compares. Other disk drivers keep Haiku's hard disk. The driver still names `devices/drive-harddisk` for `B_GET_ICON_NAME`; the image ships no icon by that name, so `get_device_icon()` falls back to the driver's vector icon.
+
 ## The Patience and Doubles program icons
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
