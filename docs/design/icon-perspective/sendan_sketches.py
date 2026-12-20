@@ -148,7 +148,7 @@ def round2():
 # corners down to the middle. The letter sticks out above that V, and the
 # flap stands open behind as a triangle hinged on the back edge.
 
-def e2_open(size, W=34.0, L=18.0, T=3.0, front=(34, 59), notch=0.40, flap=16.0, out=4.0, vline=None):
+def e2_open(size, W=34.0, L=18.0, T=3.0, front=(34, 59), notch=0.40, flap=16.0, out=4.0, vline=None, stamp=True):
 	sc = Scene(size, front)
 	sc.box_shadow(0, W, 0, L + flap, T + 2)
 	# the flap, lying open behind the hinge
@@ -182,6 +182,8 @@ def e2_open(size, W=34.0, L=18.0, T=3.0, front=(34, 59), notch=0.40, flap=16.0, 
 		# the icon's outline at the end
 		for a in ((0, L), (W, L)):
 			sc.s.line(sc.p(a[0], a[1], ph), sc.p(W / 2, L * notch, ph), vline, (0, 0, 0, 255))
+	if not stamp:
+		return finish(sc)
 	# the stamp on the front, right corner
 	at = lambda u, v: sc.p(W - u, v, ph)
 	s0, s1 = 2.5, 8.5
@@ -199,3 +201,12 @@ def round3():
 		("letter out (first)", lambda z: e2_open(z, **FIRST)),
 		("letter out, line 1.2", lambda z: e2_open(z, vline=1.2, **FIRST)),
 		("letter out, line 0.8", lambda z: e2_open(z, vline=0.8, **FIRST))], "sendan-e2-open")
+
+
+# The owner: the stamp goes, it belongs on the envelope's other side.
+CHOSEN = lambda size: e2_open(size, vline=1.2, stamp=False, **FIRST)
+
+
+def chosen():
+	writan = mi.parse(mi.load("distro/apps/writan/Writan.rdef", None))
+	sheet([("Writan", lambda z: mi.render(writan, z)), ("Sendan, chosen", CHOSEN)], "sendan-chosen")

@@ -577,4 +577,7 @@ Sendan carries a flat tile with an envelope line (`docs/design/MAIL.md`, decisio
 ![Sendan open envelope](icon-perspective/sendan-e2-open.png)
 ![Sendan open envelope on a dark background](icon-perspective/sendan-e2-open-dark.png)
 
-**Chosen (owner, 20 Dec 2026): the open envelope with the letter out, the line along the opening 1.2 units.** The outer line stays the icon's outline (section 5).
+**Chosen (owner, 20 Dec 2026): the open envelope with the letter out, the line along the opening 1.2 units, and no stamp** (the owner: a stamp belongs on the envelope's other side). The outer line stays the icon's outline (section 5).
+
+![Sendan, chosen](icon-perspective/sendan-chosen.png)
+![Sendan, chosen, on a dark background](icon-perspective/sendan-chosen-dark.png)
