@@ -125,6 +125,12 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 
 Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych), Michael Spanier and Akakor. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
 
+### NVMM fixes from RenkuOS
+
+Location: `distro/rest/src/add-ons/kernel/drivers/nvmm` (`nvmm.c`, `nvmm_os.h`, `nvmm_haiku.cpp`, `x86/nvmm_x86_svm.c`, `x86/nvmm_x86_vmx.c`) and `distro/kernel/headers/private/kernel/vm/VMAddressSpace.h`.
+
+`nvmm.c`, `nvmm_os.h` and the `x86` files keep their BSD-2-Clause header (copyright Maxime Villard and The DragonFly Project); `nvmm_haiku.cpp` and `VMAddressSpace.h` stay Haiku's, MIT. Ported from RenkuOS (RenkuOS/Source, MIT): merged commits `2f0a4f36` (#1234), `964f44a4` (#1224), `3fe3625b` (#1226), `56c9aaef` and `1ab63904`, copyright 2026 Alan Shearer; open pull requests #1617 (`6e5837bb`) and #1684 (`dc691b6c`, and the destroy of `a7f32b9b`), copyright 2026 Lionel Touati. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-2-Clause files. Two lines are Haiku's own commits as RenkuOS carries them (`8f96442cb9`, `6956f1e7bd`, Augustin Cavalier), in snippets with copyright Haiku, Inc., MIT. Design and the list: `docs/design/RENKU-VIRT-1706.md`.
+
 ### PCI segments
 
 The x86 PCI host files are Haiku's. Copyright 2022 Haiku, Inc., and the earlier authors named in `pci.cpp`. License: MIT. The code that keeps a firmware segment other than segment 0 is copyright 2026 R5OS Contributors. Those snippets are MIT. The Haiku headers stay.
