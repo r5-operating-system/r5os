@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Appsolutely: packages from several sources, with labels, and the store look (design, #4576)
+
+- **Problem:** the owner wants HaikuDepot's packages in Appsolutely too, so the store shows more than one source, and asked how a person sees which apps are R5's own. The store's look was still open.
+- **What changed:** `docs/design/APPSOLUTELY.md`, paper only. "Sources and labels" (S1 to S6): R5 and HaikuPorts on at the start; one label, "Made for R5", shown at Install and faintly on cards; an app in two sources is one card that installs R5's version, the others under "Install other version…"; sources are managed in Settings › Software update › Repositories. "R5 apps first" (P1 to P4): R5's source gets priority 1 and HaikuPorts 10, a newer HaikuPorts version shows only under Versions, moving an app to R5 asks first. "Store look" (L1 to L26): bottom bar with Discover, Categories, search, Installed and Updates, always visible; app page with an icon heading, an install block that fills as a progress bar, tabs About (with an Information block), Reviews (score and bars per star) and Versions (with What's new per version); Installed and Updates pages. Data for R5's own apps: plain files on GitHub Pages for now, made from a folder in git; reviews for R5 apps wait for an own small server; the store gets a server address per source. Mockup `docs/design/appsolutely/sources-mockup.html` with pictures, and the Installed and app icons from the icon session.
+- **Limits:** no code. Not checked yet: whether a chosen older or HaikuPorts version stays chosen at an update, how Switch to R5 works in the Package Kit, whether the Package Kit follows GitHub's download redirect, what RenkuPorts packages require, and where a later review server runs.
+- **Tested:** nothing built. Facts read from the Package Kit, libsolv and HaikuDepot source (file and line in the design), haikudepotserver's repository on GitHub, and web searches for free hosts (terms not confirmed with the hosts).
+
 ## 2026-12-20 - Deskbar: the menu's search finds Settings (#5709)
 
 - **Problem:** typing "Settings" in the new Deskbar menu showed "No results". The search lists the apps in the menu folders Applications, Demos and Games, the links at the top of the menu folders, and the Settings pages; the Settings program is an item of its own in the Deskbar menu, not a link in those folders, and no page is called Settings.
