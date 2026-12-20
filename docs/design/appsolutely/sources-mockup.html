@@ -53,7 +53,10 @@ background:linear-gradient(110deg,#fff6d1,#fffbe8 30%,#fff6d1 45%,#fff6d1);backg
 .made::before{content:"";width:5px;height:5px;border-radius:50%;background:#e0b400}
 .dark .made{color:#f3d36b;background:rgba(255,214,51,.12);box-shadow:inset 0 0 0 1px rgba(255,214,51,.28);animation:none}.dark .tag{background:rgba(255,255,255,.08)}
 @keyframes holo{to{background-position:-300% 0}}
-.flat .made{background:#fff6d1}.dark.flat .made{background:rgba(255,214,51,.12)}
+.flat .made{background:#fff6d1}
+/* on cards and lists the label nearly fades into the background; only the install block keeps the tinted label (owner, 20 Dec 2026) */
+main .made:not(.hlabels .made){background:none;box-shadow:none;animation:none;color:var(--sub);font-weight:600;padding:0 6px 0 0}
+main .made:not(.hlabels .made)::before{background:#e8c440;opacity:.8}.dark.flat .made{background:rgba(255,214,51,.12)}
 .seg{display:inline-flex;margin:12px 0 0;padding:2px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}
 .seg span{padding:4px 14px;border-radius:3px;font-weight:600}.seg span.on{background:var(--card);box-shadow:0 0 0 1px var(--line);font-weight:800}
 h2{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:800;margin:16px 0 8px}
@@ -162,6 +165,12 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .bars{flex:1;max-width:420px;display:flex;flex-direction:column;gap:4px}.bar5{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--sub)}
 .bar5 span{width:10px;text-align:right}.bar5 span::after{content:"★";color:#f0a020;margin-left:1px}.bar5 i{flex:1;height:7px;border-radius:4px;background:color-mix(in srgb,var(--sub) 18%,transparent);overflow:hidden}.bar5 i b{display:block;height:100%;background:#f0a020;border-radius:4px}.bar5 em{font-style:normal;width:28px}
 .revtop .btn{margin-left:auto}.rev span.stars{color:#f0a020}
+.vtab{padding:6px 16px 12px;margin-top:10px}.vtab table{width:100%;border-collapse:collapse}
+.vtab th{text-align:left;font-size:11px;font-weight:700;color:var(--sub);padding:8px 8px;border-bottom:1px solid var(--line)}
+.vtab td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}.vtab tr:last-child td{border-bottom:0}
+.vtab .c{text-align:center}.vtab td.c{color:#17a34a;font-weight:800;font-size:14px}.vtab .r{text-align:right}.vtab td.no{color:#c2410c}
+.vtab .vsub{display:block;font-size:11px;color:var(--sub)}.vtab .rec{display:block;font-style:normal;font-size:11px;color:var(--sel);font-weight:700}
+.vtab .ib{height:28px;padding:0 18px}.vtab .btn:disabled{opacity:.5}
 .tpage{display:none}.tpage.on{display:block}
 .about2{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;padding:14px 16px;margin-top:10px}.about2 h3,.list2 h3{margin:0 0 6px;font-size:13px;font-weight:800}
 .list2{padding:6px 16px;margin-top:10px}.list2>div{padding:10px 0;border-bottom:1px solid var(--line)}.list2>div:last-child{border:0}
@@ -276,11 +285,9 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
     <div class="rev"><b>Runs great</b> <span class="stars" style="font-size:10px">★★★★★</span><p>Exported my platformer in ten minutes.</p><span>pixelfox · 2 weeks ago · version 4.5</span></div>
     <div class="rev"><b>Editor is quick</b> <span class="stars" style="font-size:10px">★★★★☆</span><p>Starts fast; I miss a few plugins.</p><span>mara · 1 month ago · version 4.4.1</span></div>
     <div class="rev"><b>Good on R5</b> <span class="stars" style="font-size:10px">★★★★★</span><p>The 3D demo runs smoothly.</p><span>tomas · 1 month ago · version 4.4.1</span></div></div></div>
-   <div class="tpage" data-t="versions"><div class="card vers">
-    <div><img src="shots/f-version.png" alt=""><p><b>4.6 beta</b><span>R5 · 18 Dec 2026 · 148 MB</span></p><span class="hwa">Hardware accelerated</span><span class="req no">Requires R5 2026.2 or newer · you have 2026.1</span><button class="btn" disabled>Install</button></div>
-    <div><img src="shots/f-version.png" alt=""><p><b>4.5</b><span>R5 · 12 Dec 2026 · 142 MB</span></p><span class="hwa">Hardware accelerated</span><span class="req ok">Requires R5 2026.1 or newer</span><em class="rec">The store's pick</em><button class="ib">Install</button></div>
-    <div><img src="shots/f-version.png" alt=""><p><b>4.4.1</b><span>R5 · 21 Nov 2026 · 139 MB</span></p><span class="hwa">Hardware accelerated</span><span class="req ok">Requires R5 2026.1 or newer</span><button class="btn">Install</button></div>
-    <div><img src="shots/f-version.png" alt=""><p><b>4.5.1</b><span>HaikuPorts · 19 Dec 2026 · 144 MB · newer, not tested on R5</span></p><span class="req any">Runs on R5 and Haiku</span><button class="btn">Install</button></div>
+   <div class="tpage" data-t="versions"><div class="card vtab"><table>
+    <thead><tr><th>Version</th><th>Source</th><th>Date</th><th>Size</th><th class="c">Hardware accelerated</th><th>Requires R5</th><th></th></tr></thead>
+    <tbody><tr><td><b>4.6 beta</b></td><td>R5</td><td>18 Dec 2026</td><td>148 MB</td><td class="c">✓</td><td class="no">2026.2 or newer · you have 2026.1</td><td class="r"><button class="btn" disabled>Install</button></td></tr><tr><td><b>4.5</b> <em class="rec">The store's pick</em></td><td>R5</td><td>12 Dec 2026</td><td>142 MB</td><td class="c">✓</td><td>2026.1 or newer</td><td class="r"><button class="ib">Install</button></td></tr><tr><td><b>4.4.1</b></td><td>R5</td><td>21 Nov 2026</td><td>139 MB</td><td class="c">✓</td><td>2026.1 or newer</td><td class="r"><button class="btn">Install</button></td></tr><tr><td><b>4.5.1</b></td><td>HaikuPorts <span class="vsub">newer, not tested on R5</span></td><td>19 Dec 2026</td><td>144 MB</td><td class="c"></td><td>any version</td><td class="r"><button class="btn">Install</button></td></tr></tbody></table>
     <div class="vnote">4.6 beta needs a newer R5. <a href="#">Software update</a> shows when it is there.</div></div></div>
    <div class="tpage" data-t="info"><div class="card info2">
     <span>Version</span><b>4.5</b><span>Source</span><b>R5 (also on HaikuPorts)</b><span>Size</span><b>142 MB</b><span>Developer</span><b>Godot Engine contributors</b><span>License</span><b>MIT</b><span>Website</span><b>godotengine.org</b></div></div>
