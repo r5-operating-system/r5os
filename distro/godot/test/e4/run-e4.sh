@@ -160,10 +160,14 @@ for kind in debug release; do
 	# --wait (main.gd): the game stays 8 s, so its window can be read.
 	"$game" -- --wait >"$WORK/game-$kind.log" 2>&1 &
 	team=$!
+	# The window first has Godot's own title, "Godot"; the project's name
+	# comes about half a second later. Wait for it, at most 10 s.
 	title=""
 	for _ in $(seq 1 50); do
 		title="$(window_title "$team")"
-		[ -n "$title" ] && break
+		case "$title" in
+			*"E4 Project"*) break ;;
+		esac
 		sleep 0.2
 	done
 	wait "$team"

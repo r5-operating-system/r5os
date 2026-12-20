@@ -485,6 +485,9 @@ def main():
 		for name, operator, wanted in package.requires:
 			want = "%s %s %s" % (name, operator, wanted) if operator else name
 			found = providers.get(name)
+			# An app package's provider goes through the same version check
+			# as any other (satisfies() below): godot's "godot_templates ==
+			# 4.8" fails against templates of another version.
 			if not found and package.origin in apps:
 				found = app_providers.get(name)
 			if not found and name.split(":")[0].startswith("haiku"):
