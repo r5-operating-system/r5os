@@ -97,10 +97,10 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .ring .r{--p:0%;position:relative;width:30px;height:30px;border-radius:50%;background:conic-gradient(#0a7cff var(--p),#d3d9e2 0);display:grid;place-items:center}
 .ring .r::before{content:"";width:22px;height:22px;border-radius:50%;background:var(--card)}
 .ring .r::after{content:"";position:absolute;width:8px;height:8px;background:#0a7cff;border-radius:1px}
-.viewer{display:grid;grid-template-columns:1fr;gap:6px}
-.viewer .big2{height:330px;background:#1a1f2b;display:grid;place-items:center;border:1px solid var(--line)}
-.viewer .big2 img{max-width:100%;max-height:100%}
-.strip{display:flex;gap:6px}.strip img{flex:1;min-width:0;height:70px;object-fit:cover;object-position:top;border:1px solid var(--line);opacity:.7}.strip img.on{opacity:1;outline:2px solid var(--sel);outline-offset:-2px}
+.viewer{display:grid;grid-template-columns:1fr 180px;gap:8px}
+.viewer .big2{height:372px;background:#1a1f2b;display:grid;place-items:center;border:1px solid var(--line)}
+.viewer .big2{overflow:hidden}.viewer .big2 img{width:100%;height:100%;object-fit:cover}
+.strip{display:flex;flex-direction:column;gap:8px}.strip img{width:100%;height:87px;object-fit:cover;object-position:top;border:1px solid var(--line);opacity:.7}.strip img.on{opacity:1;outline:2px solid var(--sel);outline-offset:-2px}
 .tabs{display:flex;gap:0;margin-top:14px;padding-left:6px}
 .tabs span{padding:4px 16px;border:1px solid var(--line);border-bottom:0;border-radius:4px 4px 0 0;background:linear-gradient(#e9edf3,#d8dee7);margin-right:-1px;font-weight:600}
 .dark .tabs span{background:linear-gradient(#3a4252,#303746)}
@@ -126,13 +126,24 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
 .modern .res .shots img{border-radius:5px}
 .modern .tabs span{border-radius:7px 7px 0 0}
 .modern .chrome{padding:8px 12px 10px}
+
+/* Categories: BActionCard grid as on Settings home (icon, title, summary, small labels); the twelve categories of Haiku's server */
+.cats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.cat{display:flex;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--line);cursor:pointer;min-height:112px}
+.cat:hover{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel);background:linear-gradient(var(--card),#f3f8ff)}
+.dark .cat:hover{background:var(--card)}
+.cat img{width:40px;height:40px;flex:none}
+.cat .n{font-weight:800;font-size:13.5px;display:flex;justify-content:space-between;gap:8px}.cat .n span{font-weight:600;color:var(--sub);font-size:11.5px}
+.cat .s{color:var(--sub);font-size:11.5px;margin:1px 0 6px}
+.cat .tg{display:flex;flex-wrap:wrap;gap:4px}
+.modern .cat{border-radius:8px}
 .note{max-width:1180px;font-size:11.5px;color:#2b3650;margin:10px 0 0;font-family:system-ui}
 .dark .note{color:#b8c3d8}
 </style>
 </head>
 <body>
 <div class="bar">
- <button data-k="view" data-v="home" class="on">Discover</button><button data-k="view" data-v="search">Search</button><button data-k="view" data-v="app">App page</button>
+ <button data-k="view" data-v="home" class="on">Discover</button><button data-k="view" data-v="cats">Categories</button><button data-k="view" data-v="search">Search</button><button data-k="view" data-v="app">App page</button>
  <span class="gap"></span>
  <button data-k="look" data-v="light" class="on">Light</button><button data-k="look" data-v="dark">Dark</button>
  <button data-k="gpu" data-v="1" class="on">Glass (GPU)</button><button data-k="gpu" data-v="0">No GPU</button>
@@ -155,6 +166,11 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
    <div class="rail" id="r5rail"></div>
    <h2>Games <a href="#">See all</a></h2>
    <div class="rail" id="gamerail"></div>
+  </section>
+
+  <section class="view" data-view="cats">
+   <div class="card ph"><div><span class="kick">ALL APPS</span><h1>Categories</h1><div class="d">Pick a category, or search for an app below.</div></div></div>
+   <div class="cats" id="catgrid"></div>
   </section>
 
   <section class="view" data-view="search">
@@ -202,7 +218,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
   <span class="tb"><img src="shots/hb-updates.png" alt="">Updates<span class="cnt">3</span></span>
  </div>
 </div>
-<p class="note">Direction A in the R5 look (owner, 20 Dec 2026). Each piece is a libr5ui class: BChromeMenuBar and BChromeView (menu bar and bottom bar on glass), BCard (banner), BAccentButton (Get), BSegmentedControl (categories, source), BChoiceCard with a picture (app cards), BTextField (search), BToolButton, BSourceListView (filters), BPageHeader (app page, icon at the right as in Settings), BCardStrip (screenshots), Haiku's BTabView. Icons come from libr5icons; the four in the bottom bar are Haiku's own (HaikuDepot's star and installed mark, Tracker's folder, SoftwareUpdater). R5 Modern rounds the window (18) and the cards (8), as that theme does in Settings. Screenshots: real R5 screenshots from QEMU, Writan from its design. Ratings and numbers are example data. There is no Godot icon in the tree yet, so its place is left empty.</p>
+<p class="note">Direction A in the R5 look (owner, 20 Dec 2026). Each piece is a libr5ui class: BChromeMenuBar and BChromeView (menu bar and bottom bar on glass), BCard (banner), BAccentButton (Get), BSegmentedControl (categories, source), BChoiceCard with a picture (app cards), BTextField (search), BToolButton, BSourceListView (filters), BPageHeader (app page, icon at the right as in Settings), BCardStrip (screenshots), Haiku's BTabView. Category icons are Haiku's own program icons (SoundRecorder, DeskCalc, Debugger, CharacterMap, FontDemo, Sudoku, Icon-O-Matic, WebPositive, StyledEdit, Mandelbrot, DriveSetup, MediaPlayer); the twelve categories and their names come from Haiku's server. Icons come from libr5icons; the four in the bottom bar are Haiku's own (Magnify's loupe, HaikuDepot's installed mark, the folder of Haiku's directory type, SoftwareUpdater). R5 Modern rounds the window (18) and the cards (8), as that theme does in Settings. Screenshots: real R5 screenshots from QEMU, Writan from its design. Ratings and numbers are example data. There is no Godot icon in the tree yet, so its place is left empty.</p>
 <script>
 const card=(n,s,ic,shot,r5)=>`<div class="app"><div class="pic"><img src="${shot}" alt=""></div><div class="b"><img class="ic" src="${ic}" alt=""><div><div class="n">${n}</div><div class="s">${s}</div>${r5?'<span class="made">Made for R5</span>':''}</div></div></div>`;
 const A='../../../distro/artwork/';
@@ -216,6 +232,21 @@ const godot=['Godot','Make 2D and 3D games','../../../distro/godot/test/e0/proje
 r5rail.innerHTML=[sendan,writan,doubles,memory].map(a=>card(...a)).join('');
 gamerail.innerHTML=[patience,sudoku,memory,doubles].map(a=>card(...a)).join('');
 likerail.innerHTML=[doubles,memory,patience,sudoku].map(a=>card(...a)).join('');
+
+const CATS=[['games','Games','Play alone or with friends',88,['Memory','Patience','Sudoku','Doubles']],
+ ['graphics','Graphics','Draw, paint and edit photos',54,['Krita','Inkscape','GIMP']],
+ ['productivity','Productivity','Write, plan and take notes',61,['Writan','LibreOffice']],
+ ['internetandnetwork','Internet and Network','Browse, mail and chat',73,['Sendan','Aomi','Falkon']],
+ ['audio','Audio','Listen, record and make music',47,['Mixxx','Audacity']],
+ ['video','Video','Watch and edit video',29,['VLC','Kdenlive']],
+ ['development','Development','Write and test programs',140,['Godot','Qt Creator']],
+ ['education','Education','Learn something new',18,['KStars','TuxMath']],
+ ['scienceandmathematics','Science and Mathematics','Calculate, measure and plot',33,['Octave','Stellarium']],
+ ['business','Business','Money, invoices and office work',12,['GnuCash','KMyMoney']],
+ ['systemandutilities','System and Utilities','Keep your computer tidy',96,['HTop','Partition tools']],
+ ['fonts','Fonts','New letters for your documents',42,['Noto','Fira']]];
+const R5APPS=['Memory','Patience','Doubles','Writan','Sendan','Aomi','Godot'];
+catgrid.innerHTML=CATS.map(c=>`<div class="cat"><img src="shots/cat-${c[0]}.png" alt=""><div style="flex:1"><div class="n">${c[1]}<span>${c[3]}</span></div><div class="s">${c[2]}</div><div class="tg">${c[4].map(a=>R5APPS.includes(a)?`<span class="made">${a}</span>`:`<span class="tag">${a}</span>`).join('')}</div></div></div>`).join('');
 const slides=[['APP OF THE WEEK','Godot','Make 2D and 3D games. On R5 they draw with your graphics card.',1,'shots/godot.png'],
  ['NEW','Sendan','Mail with your folders and searches, in the R5 look.',1,'shots/sendan.png'],
  ['GAMES','Patience','A quiet card game for one, with hints when you are stuck.',1,'shots/patience.png'],
@@ -235,7 +266,7 @@ function set(k,v){document.querySelectorAll('.bar button[data-k='+k+']').forEach
  if(k==='look')document.body.classList.toggle('dark',v==='dark');
  if(k==='gpu')document.body.classList.toggle('flat',v==='0');
  if(k==='deco')document.body.classList.toggle('modern',v==='modern');
- if(k==='view'){document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.dataset.view===v));const t=v==='search';sf.classList.toggle('typing',t);sq.textContent=t?'card game':'Search apps, or what you want to do';}}
+ if(k==='view'){document.querySelectorAll('.chrome .tb').forEach((t,j)=>t.classList.toggle('on',(v==='cats'&&j===1)||(v!=='cats'&&j===0)));document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.dataset.view===v));const t=v==='search';sf.classList.toggle('typing',t);sq.textContent=t?'card game':'Search apps, or what you want to do';}}
 document.querySelectorAll('.bar button').forEach(b=>b.onclick=()=>set(b.dataset.k,b.dataset.v));
 ['view','look','gpu','deco'].forEach(k=>q.get(k)&&set(k,q.get(k)));
 if(q.get('installing'))install(true);
