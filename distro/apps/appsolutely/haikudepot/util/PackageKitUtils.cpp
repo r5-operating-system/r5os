@@ -10,6 +10,12 @@
 
 #include <package/CommitTransactionResult.h>
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "Logger.h"
+// SPDX-SnippetEnd
+
 
 #undef B_TRANSLATION_CONTEXT
 #define B_TRANSLATION_CONTEXT "PackageKitUtils"
@@ -48,6 +54,9 @@ PackageKitUtils::DeriveLocalFilePath(const PackageInfoRef package, BPath& path)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 /*static*/ status_t
 PackageKitUtils::_DeriveDirectoryWhich(BPackageInstallationLocation location,
 	directory_which* which)
@@ -56,11 +65,10 @@ PackageKitUtils::_DeriveDirectoryWhich(BPackageInstallationLocation location,
 		case B_PACKAGE_INSTALLATION_LOCATION_SYSTEM:
 			*which = B_SYSTEM_PACKAGES_DIRECTORY;
 			break;
-		case B_PACKAGE_INSTALLATION_LOCATION_HOME:
-			*which = B_USER_PACKAGES_DIRECTORY;
-			break;
 		default:
-			debugger("illegal state: unsupported package installation location");
+			// R5 has no home packagefs; HaikuDepot stopped in the debugger.
+			HDERROR("unsupported package installation location [%" B_PRId32 "]",
+				static_cast<int32>(location));
 			return B_BAD_VALUE;
 	}
 	return B_OK;
@@ -70,21 +78,18 @@ PackageKitUtils::_DeriveDirectoryWhich(BPackageInstallationLocation location,
 /*static*/ BPackageInstallationLocation
 PackageKitUtils::DeriveInstallLocation(const PackageInfoRef package)
 {
-	if (package.IsSet()) {
+	// Already installed or not, a package is in the system location: R5 has
+	// no other (StoreInstallLocation()).
+	return StoreInstallLocation();
+}
 
-		PackageLocalInfoRef localInfo = package->LocalInfo();
 
-		if (localInfo.IsSet()) {
-			const PackageInstallationLocationSet& locations = localInfo->InstallationLocations();
-
-			// If the package is already installed, return its first installed location
-			if (locations.size() != 0)
-				return static_cast<BPackageInstallationLocation>(*locations.begin());
-		}
-	}
-
+/*static*/ BPackageInstallationLocation
+PackageKitUtils::StoreInstallLocation()
+{
 	return B_PACKAGE_INSTALLATION_LOCATION_SYSTEM;
 }
+// SPDX-SnippetEnd
 
 
 /*static*/ PackageInfoRef

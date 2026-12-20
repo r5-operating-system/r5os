@@ -90,6 +90,12 @@ ProcessCoordinatorFactory::CreateBulkLoadCoordinator(Model* model, bool forceLoc
 	uint32 serverProcessOptions = _CalculateServerProcessOptions();
 	ProcessCoordinator* processCoordinator
 		= new ProcessCoordinator("BulkLoad", new BMessage(MSG_BULK_LOAD_DONE));
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// One source or location that fails must not leave the list empty.
+	processCoordinator->SetContinueAfterErrors(true);
+// SPDX-SnippetEnd
 
 	AbstractProcessNode* localRepositoryUpdate
 		= new ThreadedProcessNode(new LocalRepositoryUpdateProcess(model, forceLocalUpdate));

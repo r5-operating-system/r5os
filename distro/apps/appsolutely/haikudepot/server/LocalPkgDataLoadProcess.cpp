@@ -167,8 +167,6 @@ public:
 	static	status_t			_PopulateModel(LocalPkgDataLoadProcessUtilsData& data,
 									Model* model, bool force);
 
-	static	bool				_IsHomeRepository(PackageManager& manager,
-									BSolverRepository* solverRepository);
 	static	bool				_IsSystemRepository(PackageManager& manager,
 									BSolverRepository* solverRepository);
 
@@ -234,7 +232,13 @@ LocalPkgDataLoadProcess::RunInternal()
 			HDERROR("[%s] failed to collate depot infos", Name());
 	}
 
-	PackageManager manager(B_PACKAGE_INSTALLATION_LOCATION_HOME);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// The system location: R5 has no home packagefs, and a manager for the
+	// home location fails to start (docs/MULTIUSER.md).
+	PackageManager manager(PackageKitUtils::StoreInstallLocation());
+// SPDX-SnippetEnd
 
 	if (result == B_OK) {
 		result = LocalPkgDataLoadProcessUtils::_InitPackageManager(manager);
@@ -514,13 +518,16 @@ LocalPkgDataLoadProcessUtils::_CollatePackageData(PackageManager& manager,
 			.WithFileName(solverPackageInfo.FileName());
 	}
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Only the system location: R5 has no home packagefs.
 	if (LocalPkgDataLoadProcessUtils::_IsSystemRepository(manager, solverRepository)) {
 		localInfoBuilder.AddInstallationLocation(B_PACKAGE_INSTALLATION_LOCATION_SYSTEM);
 		if ((solverPackageFlags & BPackageKit::B_PACKAGE_FLAG_SYSTEM_PACKAGE) == 0)
 			data.AddSystemInstalledPackage(solverPackageInfo);
-	} else if (LocalPkgDataLoadProcessUtils::_IsHomeRepository(manager, solverRepository)) {
-		localInfoBuilder.AddInstallationLocation(B_PACKAGE_INSTALLATION_LOCATION_HOME);
 	}
+// SPDX-SnippetEnd
 
 	data.AddInstalledPackage(PackageInfoBuilder(packageName)
 		.WithLocalInfo(localInfoBuilder.BuildRef())
@@ -827,14 +834,6 @@ LocalPkgDataLoadProcessUtils::_NotifyError(const BString& messageText)
 	HDERROR("an error has arisen loading data of packages from local : %s", messageText.String());
 	AppUtils::NotifySimpleError(
 		SimpleAlert(B_TRANSLATE("Local repository load error"), messageText));
-}
-
-
-/*static*/ bool
-LocalPkgDataLoadProcessUtils::_IsHomeRepository(PackageManager& manager,
-	BSolverRepository* solverRepository)
-{
-	return solverRepository == static_cast<const BSolverRepository*>(manager.HomeRepository());
 }
 
 

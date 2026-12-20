@@ -87,6 +87,15 @@ public:
 									ProcessCoordinatorListener *listener);
 
 			void				AddNode(AbstractProcessNode* nodes);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// With true, a process that fails does not stop the processes
+			// after it: they run with what did load (the bulk load, where
+			// one source or location must not leave the whole list empty).
+			// A stop that was asked for still stops them.
+			void				SetContinueAfterErrors(bool value);
+// SPDX-SnippetEnd
 
 			void				ProcessChanged();
 				// ProcessListener
@@ -128,6 +137,11 @@ private:
 			BMessage*			fMessage;
 			bool				fWasStopped;
 			BString				fIdentifier;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			bool				fContinueAfterErrors = false;
+// SPDX-SnippetEnd
 };
 
 

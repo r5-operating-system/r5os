@@ -21,6 +21,14 @@ public:
 
 	static	BPackageKit::BPackageInstallationLocation
 							DeriveInstallLocation(const PackageInfoRef package);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// R5 has no home packagefs (docs/MULTIUSER.md): every package is
+	// installed in, and read from, the system location.
+	static	BPackageKit::BPackageInstallationLocation
+							StoreInstallLocation();
+// SPDX-SnippetEnd
 
 	static	PackageInfoRef	CreatePackageInfo(const BPackageInfo& info);
 

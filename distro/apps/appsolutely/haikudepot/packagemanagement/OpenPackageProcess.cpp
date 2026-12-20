@@ -146,18 +146,19 @@ OpenPackageProcess::RunInternal()
 		status = path.SetTo(fDeskbarLink.Link());
 		HDINFO("trying to launch (absolute link): %s", path.Path());
 	} else {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// Only the system location: R5 has no home packagefs.
 		int32 location = InstallLocation();
 		if (location == B_PACKAGE_INSTALLATION_LOCATION_SYSTEM) {
 			status = find_directory(B_SYSTEM_DIRECTORY, &path);
 			if (status != B_OK)
 				return status;
-		} else if (location == B_PACKAGE_INSTALLATION_LOCATION_HOME) {
-			status = find_directory(B_USER_DIRECTORY, &path);
-			if (status != B_OK)
-				return status;
 		} else {
 			return B_ERROR;
 		}
+// SPDX-SnippetEnd
 
 		status = path.Append(fDeskbarLink.Path());
 		if (status == B_OK)

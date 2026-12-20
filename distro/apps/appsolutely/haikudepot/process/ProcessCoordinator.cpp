@@ -202,6 +202,18 @@ ProcessCoordinator::Start()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+void
+ProcessCoordinator::SetContinueAfterErrors(bool value)
+{
+	AutoLocker<BLocker> locker(&fLock);
+	fContinueAfterErrors = value;
+}
+// SPDX-SnippetEnd
+
+
 void
 ProcessCoordinator::RequestStop()
 {
@@ -406,6 +418,9 @@ ProcessCoordinator::_Coordinate()
 
 /*! This method assumes that a lock is held on the coordinator. */
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 void
 ProcessCoordinator::_StopSuccessorNodesToErroredOrStoppedNodes()
 {
@@ -413,10 +428,13 @@ ProcessCoordinator::_StopSuccessorNodesToErroredOrStoppedNodes()
 		AbstractProcessNode* node = fNodes.ItemAt(i);
 		AbstractProcess* process = node->Process();
 
-		if (process->WasStopped() || process->ErrorStatus() != B_OK)
+		if (process->WasStopped()
+			|| (process->ErrorStatus() != B_OK && !fContinueAfterErrors)) {
 			_StopSuccessorNodes(node);
+		}
 	}
 }
+// SPDX-SnippetEnd
 
 
 /*! This method assumes that a lock is held on the coordinator. */
