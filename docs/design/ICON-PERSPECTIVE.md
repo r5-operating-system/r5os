@@ -423,3 +423,5 @@ The owner asked for the same design session for Writan, with its earlier decisio
 
 ![Round 6](icon-perspective/writan-round6.png)
 ![Round 6 on a dark background](icon-perspective/writan-round6-dark.png)
+
+**Chosen (owner, 20 Dec 2026): C2 with the pen at 75 %.** A thick writing pad of white sheets on the floor axes, text lines along the right axis, a blue fountain pen with a gold nib and cap raised from the pad at 45 degrees, a round black line of 2.0 units round the pen and the whole icon, one flat shadow on the floor to the right. It has no pebble colours, so unlike the icon of 4 Dec it need not follow the artwork licence.
