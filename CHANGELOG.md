@@ -14,7 +14,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Problem:** typing "Settings" in the new Deskbar menu showed "No results". The search lists the apps in the menu folders Applications, Demos and Games, the links at the top of the menu folders, and the Settings pages; the Settings program is an item of its own in the Deskbar menu, not a link in those folders, and no page is called Settings.
 - **What changed:** `distro/desktop/src/apps/deskbar/DeskbarMenuPanel.cpp` adds the Settings program by its signature (`be_roster->FindApp()`, `_AddSettingsApp()`), so search and All apps list it. It is also found as "Preferences", the name of Haiku's menu folder for those pages (a new `keywords` field of a list item). An app whose name or other name equals the query now comes first under Apps, before the names that only start with it.
 - **Limits:** "Preferences" is a new catalog string in the `DeskbarMenu` context; until the catalogs are exported other languages show it in English (search still matches it). The other items at the top of the Deskbar menu (Mount, Recent and the like) are not apps and stay out of search.
-- **Tested:** not built yet at the time of writing; see the lead's build below.
+- **Tested:** lead build together with the boot disk change (jam_exit 0), QEMU with KVM, 1280x800, 20 Dec 2026: typing "Settings" in the Deskbar menu lists Settings under Apps with the gear icon and Enter on the row; "Preferences" lists the same row; Enter opened Settings on Home. Not tested: All apps (Settings should be under S), another language.
 
 ## 2026-12-20 - Virtualization: safer and steadier NVMM, fixes from RenkuOS (#5720)
 
