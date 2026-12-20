@@ -456,3 +456,104 @@ The owner asked for the same session for Aomi, the web browser. Its icon (owner,
 
 ![Aomi L3 next to WebPositive](icon-perspective/aomi-l3.png)
 ![Aomi L3 on a dark background](icon-perspective/aomi-l3-dark.png)
+
+## 12. Patience icon (from 20 Dec 2026)
+
+The owner asked for Patience next, in perspective. Its icon (`scripts/generate-patience-cards.py`) is an R5 card back behind a face with a heart, both flat from the front, without the Haiku outline and without a floor (conflict C5).
+
+**Round 1: five directions** (`icon-perspective/patience_sketches.py`), drawn like Writan's: floor axes, light from the upper left, a round black line of 2.0 units, a shadow on the floor to the right, the colours of today's icon (the blue back, the red heart). P1 two cards lying on the floor; P2 a deck lying on the floor with the ace of hearts across it; P3 three cards standing in a fan; P4 a Klondike column; P5 the ace standing on the deck. Haiku's Pairs icon is shown for comparison.
+
+![Patience round 1](icon-perspective/patience-round1.png)
+![Patience round 1 on a dark background](icon-perspective/patience-round1-dark.png)
+
+**Round 2: P2, bigger, the top card with its own line.** The owner chose P2 and asked for the ace to have an outline of its own (in round 1 only the part over the deck's edge had one, a mistake of the sketch) and for a bigger icon. The deck is now 27 by 38 units instead of 22 by 32. P2a the ace as turned as in round 1; P2b the ace less turned; P2c the ace almost straight, on the deck. The owner also looked at the three card games in the HVIF Store (BeSpider, LGPL; QSoloCards and LSkat, MIT): all an upright card with a spade, none used.
+
+![Patience round 2](icon-perspective/patience-round2.png)
+![Patience round 2 on a dark background](icon-perspective/patience-round2-dark.png)
+
+**Chosen (owner, 20 Dec 2026): P2b.** A deck of R5 blue backs lying on the floor, the ace of hearts lying on it a little turned, with its own outline. The real icon is still today's; making it in `generate-patience-cards.py` is a separate pull request.
+
+**Round 3: the perspective and the ace's shadow.** The owner asked whether the perspective is right and to see it next to a hard disk. Both drawn at 256 with the floor axes through the deck's front corner: the deck's left edge runs along the 26.6° axis and its right edge along the 45° axis, as the edges of Haiku's hard disk (the volume icon in `TrackerIcons.rdef`) do. The ace is turned in the floor's own plane, so its edges leave those axes on purpose. The owner also missed the ace's shadow: it is now cast straight to the right onto the deck's top, and where the ace lies over the edge, onto the floor. A card is 0.9 units thick, which would hide the shadow, so it is cast as from 3 units (`CARD_LIFT`).
+
+**Chosen (owner, 20 Dec 2026): P2b with the ace's shadow** ("P2b + ace shadow" above). This ends the Patience design.
+
+![Patience P2b](icon-perspective/patience-p2b.png)
+![Patience P2b on a dark background](icon-perspective/patience-p2b-dark.png)
+
+## 13. Doubles icon (from 20 Dec 2026)
+
+The owner asked for Doubles after Patience, in perspective. Its icon (`scripts/generate-doubles-icon.py`, owner 15 Dec 2026) is the cube of Haiku's Sudoku icon four times, recoloured, without a shadow.
+
+**Round 1: five directions** (`icon-perspective/doubles_sketches.py`), drawn like Patience's, with the game's own tile colours (`docs/design/DOUBLES.md`, "Tiles") and its numbers in Manrope Bold, printed on the tiles' tops along the 45° axis like Writan's lines. D1 four tiles 2, 4, 8, 16 lying on the floor; D2 the same on a low board; D3 two tiles with a 2, the front one sliding; D4 a 4 lying on a 2, the double; D5 one big tile with a 2.
+
+![Doubles round 1](icon-perspective/doubles-round1.png)
+![Doubles round 1 on a dark background](icon-perspective/doubles-round1-dark.png)
+
+**Round 2: D4.** As with Patience, the top tile casts its shadow straight to the right onto the lower tile. D4a a 4 on a 2; D4b a 2 on a 2; D4c thicker and bigger.
+
+![Doubles round 2](icon-perspective/doubles-round2.png)
+![Doubles round 2 on a dark background](icon-perspective/doubles-round2-dark.png)
+
+**Round 3: D4a bigger, and the perspective checked.** The owner chose D4a and asked for it bigger and for a check of the perspective. The tiles are now 32 units instead of 26 (at 64 px from 4 to 61 across and 13 to 63 down, like Writan's). At 256 next to Haiku's hard disk, with the floor axes through the front corner, the lower tile's left edge runs along the 26.6° axis and its right edge along the 45° axis, as the hard disk's do.
+
+![Doubles round 3](icon-perspective/doubles-round3.png)
+![Doubles round 3 on a dark background](icon-perspective/doubles-round3-dark.png)
+![Doubles next to Haiku's hard disk](icon-perspective/doubles-perspective.png)
+
+**Chosen (owner, 20 Dec 2026): D4a bigger** ("D4a bigger" above): a 4 tile lying on a 2 tile in the game's colours, the top tile with its own line and its shadow on the lower one. This ends the Doubles design. The real icon is still today's; making it in `generate-doubles-icon.py` is a separate pull request.
+
+## 14. Login icon (from 20 Dec 2026)
+
+Login carries Haiku's own Login icon unchanged: the dog with a card (`haiku/src/apps/login/Login.rdef`). The owner asked for an R5 icon of its own.
+
+**Round 1: five directions** (`icon-perspective/login_sketches.py`), drawn like Patience's and Doubles': S1 a key with an R5 blue bow; S2 a sign-in card lying on the floor; S3 that card standing with the key in front; S4 a key ring; S5 a person with the key. No padlock, as Haiku's padlocks are already the Settings lock.
+
+![Login round 1](icon-perspective/login-round1.png)
+![Login round 1 on a dark background](icon-perspective/login-round1-dark.png)
+
+**Round 2: the padlock with the card.** The owner liked none of round 1, but liked the padlock R5 already uses, and asked to combine it with the sign-in card. Haiku's padlocks (`Action_Login` open, `Action_Logout` closed; MIT, `distro/icons/lock_icons.inc`) unchanged, at 55 %, in front of round 1's card. C1 the card lying, the lock closed; C2 lying, open; C3 the card standing, closed; C4 standing, open.
+
+![Login round 2](icon-perspective/login-round2.png)
+![Login round 2 on a dark background](icon-perspective/login-round2-dark.png)
+
+**Chosen (owner, 20 Dec 2026): C1.** The sign-in card lying on the floor with Haiku's closed padlock in front of it. With the card it no longer looks like the Settings lock alone. The real icon is still Haiku's dog; making it is a separate pull request.
+
+## 15. NVMe drive icon (from 20 Dec 2026)
+
+An NVMe drive shows Haiku's hard disk icon: the NVMe driver hands out the same `kDriveIcon` as the other disk drivers (`distro/kernel/src/add-ons/kernel/drivers/disk/nvme/nvme_disk.cpp`, `B_GET_VECTOR_ICON`). The owner asked for an NVMe icon of its own; other drives keep the hard disk.
+
+**Round 1: an M.2 drive** (`icon-perspective/nvme_sketches.py`) lying on the floor with its gold contacts and key notch in front: N1 black with a white "NVMe" label; N2 green with its chips; N3 with an aluminium heat spreader and a blue label; N4 lying across, short and wide.
+
+![NVMe round 1](icon-perspective/nvme-round1.png)
+![NVMe round 1 on a dark background](icon-perspective/nvme-round1-dark.png)
+
+**Round 2: N2 and N3, wider.** The owner was between N2 and N3. A real 2280 drive is thin at 16 and 32 px, so the board is wider and shorter here (20 by 44 units instead of 15 by 50), as Haiku widens small things. N2b green with chips; N3b with the heat spreader; N5 the green board under the heat spreader.
+
+![NVMe round 2](icon-perspective/nvme-round2.png)
+![NVMe round 2 on a dark background](icon-perspective/nvme-round2-dark.png)
+
+**Chosen (owner, 20 Dec 2026): N5 without the label.** The green board under an aluminium heat spreader, no text and no label (the right of the sheet below). I first recorded the version with the label, having read the owner's answer as my recommendation; the owner corrected it. The real icon is made in the NVMe driver in #5717.
+
+![NVMe N5](icon-perspective/nvme-n5.png)
+
+## 16. The wave pebble in perspective (20 Dec 2026, "just for fun")
+
+The owner asked for the wave pebble in perspective, for fun. The pebble has one source (AGENTS.md, "The pebble"), so the sketches (`icon-perspective/pebble_sketches.py`) do not draw it: they render `distro/artwork/r5-symbol.hvif` as it is and lay that picture on a plane of Haiku's floor axes (an affine map, since the floor is a parallel projection). The thickness is the same picture, darker, stacked behind; the black line and the shadow come from its silhouette. W1 lying flat; W2 standing, facing left; W3 leaning back 20 degrees, as the Login card; W4 standing, facing right.
+
+![Pebble round 1](icon-perspective/pebble-round1.png)
+![Pebble round 1 on a dark background](icon-perspective/pebble-round1-dark.png)
+
+**Chosen (owner, 20 Dec 2026): W3**, the pebble leaning back. A design sheet only: no program shows it. An outline and a shadow on the pebble need the owner's word (AGENTS.md); a real icon from it, for example for WavePebble 3D, would be written by `scripts/generate-r5-artwork.py` like that program's icon now, and recorded as an exception there first.
+
+**WavePebble 3D, yes; About R5, no (owner, 20 Dec 2026).** The owner asked for W3 as WavePebble 3D's program icon (#5718). A mockup of the About R5 page with W3 (A: everywhere, B: the title and the list row) was shown; the owner keeps the flat pebble there "for now": the pebble is R5's mark, and W3 belongs to the 3D demo. It can still be done later; that needs AGENTS.md and the `pebble-one-source` check changed, as About R5 must hold the flat pebble exactly.
+
+![About R5 with W3, mockup](icon-perspective/pebble-about-mockup.png)
+
+## 17. A flat screen, and Personalization (from 20 Dec 2026)
+
+The owner finds Personalization's icon in Settings (Haiku's Appearance glasses, through `kCategories` in `distro/settings/SettingsWindow.cpp`) childish, and Haiku's Screen icon, a CRT monitor, too old. Two icons (`icon-perspective/screen_sketches.py`): a flat screen on a stand, and Personalization as that screen with something in it. F1 the flat screen with a blue picture; F2 Icon-O-Matic's sheet in it; F3 a window with a yellow tab in it; F4 that window with colour swatches.
+
+![Screen round 1](icon-perspective/screen-round1.png)
+![Screen round 1 on a dark background](icon-perspective/screen-round1-dark.png)
+
+**Chosen (owner, 20 Dec 2026): F1 for the flat screen, F4 for Personalization.** Where they replace the old icons is decided with the real icons.
