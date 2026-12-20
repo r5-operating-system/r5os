@@ -223,7 +223,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
  <main>
   <section class="view on" data-view="home">
    <div class="card banner">
-    <div class="t"><span class="kick" id="hk">APP OF THE WEEK</span><h1 id="hn">Godot</h1><p id="hp">Make 2D and 3D games. Hardware accelerated on R5.</p>
+    <div class="t"><span class="kick" id="hk">APP OF THE WEEK</span><h1 id="hn">Godot</h1><p id="hp">Make 2D and 3D games.</p>
      <div class="row"><button class="acc">Get</button><span class="made" id="hm">Made for R5</span></div></div>
     <div class="pic"><img id="hi" src="shots/godot.png" alt=""></div>
     <div class="dots" id="dots"><i class="on"></i><i></i><i></i><i></i></div>
@@ -271,7 +271,7 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
    <div class="pills" id="apptabs"><span class="on" data-t="about">About</span><span data-t="new">What's new</span><span data-t="reviews">Reviews</span><span data-t="versions">Versions</span><span data-t="info">Information</span></div>
    <div class="tpage on" data-t="about">
    <div class="viewer"><div class="big2"><img src="shots/godot.png" alt=""></div><div class="strip"><img class="on" src="shots/godot.png" alt=""><img src="shots/doubles.png" alt=""><img src="shots/memory.png" alt=""><img src="shots/patience.png" alt=""></div></div>
-    <div class="card about2"><div><h3>About</h3>Godot makes 2D and 3D games. The R5 version is hardware accelerated, and the games you export run on R5 as programs of their own.</div>
+    <div class="card about2"><div><h3>About</h3>Godot makes 2D and 3D games. The games you export run on R5 as programs of their own.</div>
      <div><h3>Ratings</h3><div class="rate"><b>4.7</b><div><div class="stars">★★★★★</div><span style="font-size:11px;color:var(--sub)">212 ratings</span></div></div></div></div>
     <h2>More like this <a href="#">See all</a></h2>
     <div class="rail" id="likerail"></div>
@@ -286,8 +286,8 @@ mark{background:#fff0a6;color:inherit;padding:0 1px}
     <div class="rev"><b>Editor is quick</b> <span class="stars" style="font-size:10px">★★★★☆</span><p>Starts fast; I miss a few plugins.</p><span>mara · 1 month ago · version 4.4.1</span></div>
     <div class="rev"><b>Good on R5</b> <span class="stars" style="font-size:10px">★★★★★</span><p>The 3D demo runs smoothly.</p><span>tomas · 1 month ago · version 4.4.1</span></div></div></div>
    <div class="tpage" data-t="versions"><div class="card vtab"><table>
-    <thead><tr><th>Version</th><th>Source</th><th>Date</th><th>Size</th><th class="c">Hardware accelerated</th><th>Requires R5</th><th></th></tr></thead>
-    <tbody><tr><td><b>4.6 beta</b></td><td>R5</td><td>18 Dec 2026</td><td>148 MB</td><td class="c">✓</td><td class="no">2026.2 or newer · you have 2026.1</td><td class="r"><button class="btn" disabled>Install</button></td></tr><tr><td><b>4.5</b> <em class="rec">The store's pick</em></td><td>R5</td><td>12 Dec 2026</td><td>142 MB</td><td class="c">✓</td><td>2026.1 or newer</td><td class="r"><button class="ib">Install</button></td></tr><tr><td><b>4.4.1</b></td><td>R5</td><td>21 Nov 2026</td><td>139 MB</td><td class="c">✓</td><td>2026.1 or newer</td><td class="r"><button class="btn">Install</button></td></tr><tr><td><b>4.5.1</b></td><td>HaikuPorts <span class="vsub">newer, not tested on R5</span></td><td>19 Dec 2026</td><td>144 MB</td><td class="c"></td><td>any version</td><td class="r"><button class="btn">Install</button></td></tr></tbody></table>
+    <thead><tr><th>Version</th><th>Source</th><th>Date</th><th>Size</th><th>Requires R5</th><th></th></tr></thead>
+    <tbody><tr><td><b>4.6 beta</b></td><td>R5</td><td>18 Dec 2026</td><td>148 MB</td><td class="no">2026.2 or newer · you have 2026.1</td><td class="r"><button class="btn" disabled>Install</button></td></tr><tr><td><b>4.5</b> <em class="rec">The store's pick</em></td><td>R5</td><td>12 Dec 2026</td><td>142 MB</td><td>2026.1 or newer</td><td class="r"><button class="ib">Install</button></td></tr><tr><td><b>4.4.1</b></td><td>R5</td><td>21 Nov 2026</td><td>139 MB</td><td>2026.1 or newer</td><td class="r"><button class="btn">Install</button></td></tr><tr><td><b>4.5.1</b></td><td>HaikuPorts <span class="vsub">newer, not tested on R5</span></td><td>19 Dec 2026</td><td>144 MB</td><td>any version</td><td class="r"><button class="btn">Install</button></td></tr></tbody></table>
     <div class="vnote">4.6 beta needs a newer R5. <a href="#">Software update</a> shows when it is there.</div></div></div>
    <div class="tpage" data-t="info"><div class="card info2">
     <span>Version</span><b>4.5</b><span>Source</span><b>R5 (also on HaikuPorts)</b><span>Size</span><b>142 MB</b><span>Developer</span><b>Godot Engine contributors</b><span>License</span><b>MIT</b><span>Website</span><b>godotengine.org</b></div></div>
@@ -335,7 +335,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('#apptabs span');
 {const q=new URLSearchParams(location.search).get('tab');if(q){const t=document.querySelector(`#apptabs span[data-t="${q}"]`);t&&t.click();}}
 const R5APPS=['Memory','Patience','Doubles','Writan','Sendan','Aomi','Godot'];
 catgrid.innerHTML=CATS.map((c,i)=>`<div class="cat${i===0?' sel':''}"><img src="shots/cat-${c[0]}.png" alt=""><div style="flex:1"><div class="n">${c[1]}<span>${c[3]}</span></div><div class="s">${c[2]}</div><div class="tg">${c[4].map(a=>R5APPS.includes(a)?`<span class="made">${a}</span>`:`<span class="tag">${a}</span>`).join('')}</div></div></div>`).join('');
-const slides=[['APP OF THE WEEK','Godot','Make 2D and 3D games. Hardware accelerated on R5.',1,'shots/godot.png'],
+const slides=[['APP OF THE WEEK','Godot','Make 2D and 3D games.',1,'shots/godot.png'],
  ['NEW','Sendan','Mail with your folders and searches, in the R5 look.',1,'shots/sendan.png'],
  ['GAMES','Patience','A quiet card game for one, with hints when you are stuck.',1,'shots/patience.png'],
  ['GAMES','Memory','Find the pairs, alone or against the clock.',1,'shots/memory.png']];
