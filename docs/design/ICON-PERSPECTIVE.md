@@ -498,3 +498,19 @@ The owner asked for Doubles after Patience, in perspective. Its icon (`scripts/g
 ![Doubles next to Haiku's hard disk](icon-perspective/doubles-perspective.png)
 
 **Chosen (owner, 20 Dec 2026): D4a bigger** ("D4a bigger" above): a 4 tile lying on a 2 tile in the game's colours, the top tile with its own line and its shadow on the lower one. This ends the Doubles design. The real icon is still today's; making it in `generate-doubles-icon.py` is a separate pull request.
+
+## 14. Login icon (from 20 Dec 2026)
+
+Login carries Haiku's own Login icon unchanged: the dog with a card (`haiku/src/apps/login/Login.rdef`). The owner asked for an R5 icon of its own.
+
+**Round 1: five directions** (`icon-perspective/login_sketches.py`), drawn like Patience's and Doubles': S1 a key with an R5 blue bow; S2 a sign-in card lying on the floor; S3 that card standing with the key in front; S4 a key ring; S5 a person with the key. No padlock, as Haiku's padlocks are already the Settings lock.
+
+![Login round 1](icon-perspective/login-round1.png)
+![Login round 1 on a dark background](icon-perspective/login-round1-dark.png)
+
+**Round 2: the padlock with the card.** The owner liked none of round 1, but liked the padlock R5 already uses, and asked to combine it with the sign-in card. Haiku's padlocks (`Action_Login` open, `Action_Logout` closed; MIT, `distro/icons/lock_icons.inc`) unchanged, at 55 %, in front of round 1's card. C1 the card lying, the lock closed; C2 lying, open; C3 the card standing, closed; C4 standing, open.
+
+![Login round 2](icon-perspective/login-round2.png)
+![Login round 2 on a dark background](icon-perspective/login-round2-dark.png)
+
+**Chosen (owner, 20 Dec 2026): C1.** The sign-in card lying on the floor with Haiku's closed padlock in front of it. With the card it no longer looks like the Settings lock alone. The real icon is still Haiku's dog; making it is a separate pull request.
