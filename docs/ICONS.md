@@ -302,10 +302,16 @@ BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
 - The boot loader cannot draw a vector. The start picture `r5-os-splash.png` and `.bgr` (58 pixels) is rendered by the same generator from the same shape, and app_server's splash copies those pixels from the screen, so the boot picture and the splash have exactly the same size.
 - The About R5 program icon (`AboutSystem.rdef`) is written by `generate-r5-artwork.py --install`. The Settings program icon is no longer the pebble (owner, 19 Dec 2026; see "The Settings application icon").
 - `R5Pebble.h` holds GPL-3.0-or-later artwork. It is not part of `libr5icons.so`, which stays MIT; every program that shows the pebble compiles it in, as before.
-- Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator. Its program icon (`distro/apps/pebble3d/WavePebble3D.rdef`) is the pebble, byte for byte, with one small 3D hint: a soft light at the bottom, a second shape on the pebble's own two paths. `generate-r5-artwork.py --install` writes it and `--check` compares it; `pebble-one-source` checks that it holds the pebble's style and paths. The stone of the demo is `R5Pebble3D.h`, from the same generator (`docs/design/PEBBLE-3D.md`).
+- Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator. Its program icon (`distro/apps/pebble3d/WavePebble3D.rdef`) is the pebble in perspective (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 16, "W3"): leaning back on Haiku's floor axes, with a rim, the black line and its shadow, like R5's other program icons. Every shape is the pebble's own two paths with its own style (the face), the same gradient darker (the rim), black with a stroke (the line) or the shadow colour; only shape matrices place them, so no coordinate is drawn by hand. Before 20 Dec 2026 it was the flat pebble with a soft light at the bottom. `generate-r5-artwork.py --install` writes it and `--check` compares it; `pebble-one-source` checks that it holds the pebble's style and paths. The stone of the demo is `R5Pebble3D.h`, from the same generator (`docs/design/PEBBLE-3D.md`).
 - No other file in `distro/` may hold the pebble: no HVIF bytes (binary, `0x..` array or rdef hex) and no drawing coordinates. The check `pebble-one-source` of `scripts/check-pr-policy.py` fails a pull request that adds one.
 
 To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
+
+## The NVMe drive icon
+
+An NVMe drive has an icon of its own (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 15): an M.2 drive lying on the floor, a green board with its gold contacts under an aluminium heat spreader, drawn with `scripts/floor_icon.py`. The NVMe driver hands it out for `B_GET_VECTOR_ICON` (`kDriveIcon` in `nvme_disk.cpp`); `scripts/generate-nvme-icon.py` writes it, `--check` compares. Other disk drivers keep Haiku's hard disk. The driver still names `devices/drive-harddisk` for `B_GET_ICON_NAME`; the image ships no icon by that name, so `get_device_icon()` falls back to the driver's vector icon.
+
+Tracker shows it on the desktop and in its windows for a volume on `/dev/disk/nvme/` (and for the boot disk when it is one) from its own copy, `distro/desktop/src/kits/tracker/r5_nvme_drive_icon.h`, which the same generator writes: disk nodes are `0600` root (`docs/MULTIUSER.md`), so Tracker, running as the session's account, cannot open the device to ask the driver (`BVolume::GetIcon()`). Other drives keep R5's drive icon. DriveSetup started by an account cannot ask the driver either and shows its default picture.
 
 ## The flat screen and Personalization
 
@@ -340,6 +346,10 @@ The icon is used for the program, for Home (the row in the list and the header, 
 ## The Writan program icon
 
 Writan's program icon is a thick writing pad of white sheets on Haiku's floor axes with a blue fountain pen raised from it at 45 degrees, like StyledEdit's pencil (owner, 20 Dec 2026): light from the upper left, the black Haiku outline round the pad and round the pen, and a shadow on the floor straight to the right. `scripts/generate-writan-icon.py` writes it into `Writan.rdef` and `distro/artwork/writan-icon.hvif` as plain HVIF; `--check` fails when either differs. Do not edit the bytes by hand. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 10 (pull request #5710). There is no SVG of this icon: `distro/artwork/writan-icon.svg` is the earlier tile, kept as a record and as the base of Sendan's icon (`docs/WRITAN.md`, "Icons").
+
+## The Sendan program icon
+
+Sendan's program icon is an open envelope lying on Haiku's floor axes (owner, 20 Dec 2026): the front a V from the two back corners, with a thin line of 1.2 units along the opening, a letter with lines sticking out above the V, the flap open behind it as a triangle, and no stamp. The black Haiku outline goes round each part and one shadow falls on the floor straight to the right. `scripts/generate-sendan-icon.py` writes it into `Sendan.rdef` and `distro/artwork/sendan-icon.hvif` as plain HVIF; `--check` fails when either differs. Do not edit the bytes by hand. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 18. `distro/artwork/sendan-icon.svg` is the earlier tile (`docs/design/MAIL.md`, decision 25), kept for the mail mockups.
 
 ## Standard folder icons
 
