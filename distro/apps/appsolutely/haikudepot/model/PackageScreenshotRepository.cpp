@@ -7,6 +7,14 @@
 #include "PackageScreenshotRepository.h"
 
 #include <unistd.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <stdio.h>
+
+#include <OS.h>
+#include <String.h>
+// SPDX-SnippetEnd
 
 #include <AutoDeleter.h>
 #include <TranslationUtils.h>
@@ -50,7 +58,16 @@ PackageScreenshotRepository::LoadScreenshot(const ScreenshotCoordinate& coord,
 	if (!coord.IsValid())
 		return B_BAD_VALUE;
 
-	BPath temporaryFilePath(tmpnam(NULL), NULL, true);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// One name per thread and time: tmpnam(NULL) shares one static buffer
+	// with the other downloads.
+	BString temporaryName;
+	temporaryName.SetToFormat("%s/appsolutely-screenshot-%" B_PRId32 "-%" B_PRId64, P_tmpdir,
+		find_thread(NULL), system_time());
+	BPath temporaryFilePath(temporaryName.String());
+// SPDX-SnippetEnd
 	status_t result = _DownloadToLocalFile(coord, temporaryFilePath);
 	const char* temporaryFilePathStr = temporaryFilePath.Path();
 

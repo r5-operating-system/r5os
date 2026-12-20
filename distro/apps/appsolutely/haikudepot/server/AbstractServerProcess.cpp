@@ -7,6 +7,14 @@
 #include "AbstractServerProcess.h"
 
 #include <errno.h>
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include <stdio.h>
+
+#include <OS.h>
+#include <String.h>
+// SPDX-SnippetEnd
 
 #include <AutoDeleter.h>
 #include <BufferedDataIO.h>
@@ -449,7 +457,16 @@ AbstractServerProcess::ParseJsonFromFileWithListener(BJsonEventListener* listene
 status_t
 AbstractServerProcess::DownloadToLocalFileAtomically(const BPath& targetFilePath, const BUrl& url)
 {
-	BPath temporaryFilePath(tmpnam(NULL), NULL, true);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Next to the target, one name per thread: tmpnam(NULL) shares one
+	// static buffer, and processes download at the same time, so a name
+	// could come back damaged (an empty path, "Invalid Argument").
+	BString temporaryName;
+	temporaryName.SetToFormat("%s.%" B_PRId32 ".part", targetFilePath.Path(), find_thread(NULL));
+	BPath temporaryFilePath(temporaryName.String());
+// SPDX-SnippetEnd
 	status_t result = DownloadToLocalFile(temporaryFilePath, url, 0, 0);
 
 	// if the data is coming in as .gz, but is not stored as .gz then
@@ -489,8 +506,16 @@ AbstractServerProcess::DownloadToLocalFileAtomically(const BPath& targetFilePath
 /*static*/ status_t
 AbstractServerProcess::_DeGzipInSitu(const BPath& path)
 {
-	const char* tmpPath = tmpnam(NULL);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// One name per thread, next to the file (not tmpnam(NULL); see
+	// DownloadToLocalFileAtomically()).
+	BString tmpPathString;
+	tmpPathString.SetToFormat("%s.%" B_PRId32 ".gunzip", path.Path(), find_thread(NULL));
+	const char* tmpPath = tmpPathString.String();
 	status_t result = B_OK;
+// SPDX-SnippetEnd
 
 	{
 		BFile file(path.Path(), O_RDONLY);

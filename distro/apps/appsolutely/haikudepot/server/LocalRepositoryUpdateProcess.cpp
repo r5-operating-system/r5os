@@ -196,8 +196,15 @@ LocalRepositoryUpdateProcess::_RunForRepositoryName(const BString& repoName,
 			try {
 				BRefreshRepositoryRequest refreshRequest(context, repoConfig);
 				result = refreshRequest.Process();
-				HDINFO("[%s] did update local repo [%s] cache", Name(), repoName.String());
-				result = B_OK;
+				// HaikuDepot said "did update" and went on with B_OK even when
+				// a job failed, so a failed refresh was never shown.
+				if (result == B_OK) {
+					HDINFO("[%s] did update local repo [%s] cache", Name(), repoName.String());
+				} else {
+					BString details;
+					_AppendJobFailure(context, details);
+					_NotifyError(strerror(result), details);
+				}
 			} catch (BFatalErrorException& ex) {
 				BString details = ex.Details();
 				_AppendJobFailure(context, details);
