@@ -108,6 +108,24 @@ Patterns from other stores (the owner named the Mac App Store, the Microsoft Sto
 - **Haiku packages on R5.** R5 keeps Haiku's APIs and `libbe` ABI (AGENTS.md, Compatibility). R5's system package version is `r1~beta6_r5_<BUILD>_<VERSION>`, which sorts above Haiku's `beta6_hrev...` (CHANGELOG, 9 Dec 2026), so a `haiku >= ...` requirement from HaikuPorts is met. An R5-only package asks for R5 by `haiku >= r1~beta6_r5_<N>` (CHANGELOG, Godot export templates). A HaikuPorts package that needs a library R5 replaced or dropped would still fail; that has to show up in testing, not in the solver.
 - **Checking packages.** The Package Kit checks a repository index against its checksum (`ValidateChecksumJob`); packages themselves carry no signature. HTTPS to the source is the only guard. R5's update channel list is signed (CHANGELOG, update service), but that covers R5's system updates only. A turned-on extra source is trusted as much as HaikuPorts; the Repositories tab should say so when a person adds one.
 
+### R5 apps first (owner, 20 Dec 2026)
+
+When an app is in more than one source, R5's version always comes first.
+
+| # | Question | Decision |
+|---|---|---|
+| P1 | What Install installs | Always R5's version, also when HaikuPorts has a newer one. Done with source priority: R5's source gets 1 and R5's image gives HaikuPorts a worse number (10) |
+| P2 | A newer version elsewhere | Shown only in the Versions tab ("newer, not tested on R5"); the app page shows nothing |
+| P3 | Installed from HaikuPorts, later in R5 too | Updates asks whether to move to R5's version; nothing moves without a yes |
+| P4 | Order in search and categories | R5 apps count more, but stand among the other results; no separate group |
+
+Facts:
+
+- The solver picks by source priority before it picks by version: `policy_filter_unwanted()` prunes to the highest priority (`haiku/src/libs/libsolv/solv/policy.c:651`) before `prune_best_arch_name_version()` (`:662`). A source with a better priority wins even with an older version.
+- Haiku's number is turned around for libsolv: `repo->priority = -1 - priority` (`LibsolvSolver.cpp:748`), so a lower number wins. A remote source takes the number from its configuration (`SolverRepository.cpp:157`).
+- HaikuPorts ships with priority 1 (`haiku/src/data/repository_infos/haikuports`), and 0 means "not set" (`RepositoryConfig.h:46`), so R5 cannot get a better number than 1. P1 therefore needs R5's image to give HaikuPorts a higher number. A person who changes it in Settings › Software update › Repositories can undo P1.
+- Not looked into yet: P3. The priority pruning does not remove installed packages (comment at `policy.c:655`), so whether an update would move an app on its own, and how Updates asks first, still has to be worked out.
+
 ### Open points
 
 - Versions tab: whether an older version, or one from HaikuPorts, stays chosen at the next update. The solver picks by source priority (R5 first), so an update could move it back; whether the Package Kit can hold a version or a source for one package: not looked into yet.
