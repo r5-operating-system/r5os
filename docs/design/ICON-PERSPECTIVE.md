@@ -558,6 +558,30 @@ The owner finds Personalization's icon in Settings (Haiku's Appearance glasses, 
 
 **Chosen (owner, 20 Dec 2026): F1 for the flat screen, F4 for Personalization.** Where they replace the old icons is decided with the real icons.
 
+## 18. Sendan icon (from 20 Dec 2026)
+
+Sendan carries a flat tile with an envelope line (`docs/design/MAIL.md`, decision 25), drawn after Writan's old tile. Writan now has an icon in Haiku's perspective (section 10), so Sendan gets one too. Haiku's own mail icons, a mailbox, are not the model (owner). Sketches: `icon-perspective/sendan_sketches.py`.
+
+**Round 1.** E1 a closed envelope lying on the floor; E2 an open envelope with a letter; E3 the envelope leaning back, as the Login card; E4 a paper plane.
+
+![Sendan round 1](icon-perspective/sendan-round1.png)
+![Sendan round 1 on a dark background](icon-perspective/sendan-round1-dark.png)
+
+**Round 2.** The owner chose E2, "but fitting": round 1 reached the icon's right edge. Smaller, and a thicker version. The owner then saw the letter and the envelope as one piece, so each got its own line.
+
+![Sendan E2 fitted](icon-perspective/sendan-e2.png)
+![Sendan E2 fitted on a dark background](icon-perspective/sendan-e2-dark.png)
+
+**Round 3.** The owner: an open envelope does not look like that. The front is the lower half of the cross, a V from the two back corners to the middle; the letter sticks out above the V, and the flap lies open behind as a triangle. Then the line along the opening thinner.
+
+![Sendan open envelope](icon-perspective/sendan-e2-open.png)
+![Sendan open envelope on a dark background](icon-perspective/sendan-e2-open-dark.png)
+
+**Chosen (owner, 20 Dec 2026): the open envelope with the letter out, the line along the opening 1.2 units, and no stamp** (the owner: a stamp belongs on the envelope's other side). The outer line stays the icon's outline (section 5).
+
+![Sendan, chosen](icon-perspective/sendan-chosen.png)
+![Sendan, chosen, on a dark background](icon-perspective/sendan-chosen-dark.png)
+
 ## 19. The CRT icons on the flat screen (from 20 Dec 2026)
 
 Six Haiku programs draw the old CRT monitor: Terminal, ActivityMonitor, ProcessController, Pulse, ScreenSaver and Screenshot. The owner: the screen becomes the flat screen (section 17, F1) everywhere, all six in one round. Each sketch is F1 of `scripts/generate-screen-icons.py` with the program's own picture on the glass, written as real HVIF with `scripts/floor_icon.py` (`icon-perspective/crt_sketches.py`). ActivityMonitor, ProcessController and Pulse share one icon, as in Haiku.
