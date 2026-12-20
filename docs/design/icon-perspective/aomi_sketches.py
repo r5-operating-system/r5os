@@ -621,6 +621,7 @@ WHITE_SHIRT = {(255, 0, 0): (0xFF, 0xFF, 0xFF), (192, 0, 0): (0xC8, 0xD2, 0xE0)}
 SKIN = {(255, 229, 206), (236, 185, 137), (239, 188, 140), (212, 170, 130), (255, 203, 156)}
 SHIRT = (9,)
 BODY = (10, 11, 12, 13, 14)
+PIXELS = (38, 39, 40, 41, 42, 43)
 
 
 def skin_to(light, dark):
@@ -644,6 +645,11 @@ def surfer4(variant):
 		recolour(icon, SHIRT, WHITE_SHIRT)
 	if variant == "L3":
 		recolour(icon, BODY, skin_to((255, 255, 255), (196, 206, 222)))
+		# Six one-pixel shapes fill in where the foot meets the board and
+		# at the hand, in the board's yellow and the skin's shadow; the
+		# owner saw the yellow one at the foot (20 Dec 2026).
+		recolour(icon, PIXELS, {(195, 164, 20): (0x4E, 0x7B, 0xFB),
+			(89, 70, 53): (120, 132, 150), (157, 129, 96): (196, 206, 222)})
 	if variant == "L4":
 		recolour(icon, BODY, skin_to((140, 196, 255), (40, 110, 210)))
 	icon["shapes"] = [s for k, s in enumerate(icon["shapes"]) if k not in LAND]
