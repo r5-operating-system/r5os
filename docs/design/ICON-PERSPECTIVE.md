@@ -388,3 +388,68 @@ The gear in a screenshot of the Settings window with the Deskbar menu open (`gea
 
 - Haiku's `FlatIconImporter::_ReadTransformer()` reads an affine transformer's six numbers as 4-byte floats (`buffer.Read(value)`), while `FlatIconExporter` writes them as 3-byte floats (`write_float_24`). An HVIF with an affine transformer would then be read wrongly. Not tried on R5 yet.
 - `measure_icons.py` fails on Tracker's Person icon ("shape type"); not looked into.
+
+## 10. Writan icon (from 20 Dec 2026)
+
+The owner asked for the same design session for Writan, with its earlier decision (4 Dec 2026, `docs/design/WRITAN.md`, "App icon": a white tile nearly face on, one bar in the pebble colours, shadow to the lower left, no outline) to be made again by the rules of this document (conflict C1). Only the program icon: Writan's document icons are Haiku's PDF sheet and already pass (section 3).
+
+![Writan and Sendan now, next to StyledEdit, Mail, the gear and DiskProbe](icon-perspective/writan-now.png)
+
+**Round 1: six directions** (`icon-perspective/writan_sketches.py`), all on the floor axes, light from the upper left, outline 1.5 units, shadow on the floor to the right: A a sheet lying on the floor with text lines and the R5 bar; B a sheet standing upright with the bar; C a sheet with a fountain pen lying on it; D a fountain-pen nib, standing, R5 blue; E a typewriter with a sheet in it; F a stack of sheets. **The owner chose C.**
+
+![Round 1](icon-perspective/writan-round1.png)
+
+**Round 2: C as large as StyledEdit.** The owner saw C as smaller than StyledEdit's sheet. Measured at 64 px (opaque part): C 54 x 39 with 1248 pixels, StyledEdit 63 x 60 with 1989. A sheet flat on the floor stays low. Three versions: C1 the sheet as wide as the icon allows, the pen flat on it (59 x 44, 1565); C2 a thick writing pad with the pen raised, as StyledEdit's pencil (56 x 59, 1595); C3 a thin sheet with the pen raised (57 x 57, 1520). C2 and C3 are as tall as StyledEdit but still fill less, because the pen is thin. Next: the owner picks one.
+
+![Round 2, next to StyledEdit and Mail](icon-perspective/writan-round2.png)
+![Round 2 on a dark background](icon-perspective/writan-round2-dark.png)
+
+**Round 3: as StyledEdit does it.** The owner saw three differences with StyledEdit. Measured on StyledEdit's HVIF: its text lines run at +45 degrees, along the right floor axis (round 2 ran them along the left axis); its pencil has a black outline of its own, a black shape under it (round 2's pen lay inside the sheet's silhouette and got none); its sheet is nearly square, 55 x 44 px (round 2's was 36 x 28 units). Round 3 fixes all three: lines along the right axis, the pen at 45 degrees on a black shape 1.5 units larger, a square sheet. At 64 px: C1 54 x 50 (1386 pixels), C2 56 x 53 (1511), C3 59 x 50 (1393). Next: the owner picks one.
+
+![Round 3, next to StyledEdit](icon-perspective/writan-round3.png)
+![Round 3 on a dark background](icon-perspective/writan-round3-dark.png)
+
+**Round 4: C2 chosen; shadow and pen outline.** The owner chose C2 and asked for the shadow to be right and for the pen to have an outline. Shadow: round 3 drew the pen's shadow as a streak from the nib to the right, floating beside the pad. StyledEdit (shape 0 of its HVIF) has one flat shadow on the floor, drawn under everything; of the pencil only the part beyond the sheets shows, a small patch under its end. Now the pen is a line in space, from the nib on the pad to its end 8 units higher, and both ends are cast on the floor like every other point. Outline: round 3 grew the black shape under the pen outward from its middle, which left the long sides almost bare; now it is grown 1.5 units on every side, as StyledEdit's pencil.
+
+![Round 4, next to round 3 and StyledEdit](icon-perspective/writan-round4.png)
+![Round 4 on a dark background](icon-perspective/writan-round4-dark.png)
+
+**Round 5: one line width, pen at 45 degrees.** The owner saw the pen's line thicker where the pen sticks out past the pad. Two causes: there the icon's outline (a band centred on the silhouette edge) lay on top of the black shape under the pen, and both were grown with a square filter, about 1.4 times wider on a slant. Now the pen and the whole icon get the same band, every point within half the line width of the edge measured round, drawn on top. Its width is 2.0 units: on the pad's lower edge at 128 px that gives 4.0 px, the same as round 4 (1.5 units gives 3.0). The owner also asked for StyledEdit's pencil angle: its long edges (shapes 12 to 14 of its HVIF) lie at 45 degrees; the pen rising along v was at about 53, and tilting it toward the viewer by PEN_DH x sqrt 5 / 3 brings it to 45.0.
+
+![Round 5, next to round 4 and StyledEdit](icon-perspective/writan-round5.png)
+![Round 5 on a dark background](icon-perspective/writan-round5-dark.png)
+
+**Round 6: a shorter pen.** The owner asked for the pen to stick out less past the pad. Four lengths, the same nib and the same 45 degrees: 100 % (round 5), 85 %, 75 % and 65 %. Next: the owner picks one.
+
+![Round 6](icon-perspective/writan-round6.png)
+![Round 6 on a dark background](icon-perspective/writan-round6-dark.png)
+
+**Chosen (owner, 20 Dec 2026): C2 with the pen at 75 %.** A thick writing pad of white sheets on the floor axes, text lines along the right axis, a blue fountain pen with a gold nib and cap raised from the pad at 45 degrees, a round black line of 2.0 units round the pen and the whole icon, one flat shadow on the floor to the right. It has no pebble colours, so unlike the icon of 4 Dec it need not follow the artwork licence.
+
+## 11. Aomi icon (from 20 Dec 2026)
+
+The owner asked for the same session for Aomi, the web browser. Its icon (owner, 26 Nov 2026, `docs/design/AOMI-UI.md`, "App icon") is the R5 pebble shape in a lagoon gradient with one blue ring round it: flat, no Haiku outline, no floor (conflict C5). The new directions keep Aomi's own colours, the lagoon gradient (`#5eead4`, `#14b8a6`, `#0e4f5c`) and the ring blue `#4e7bfb`, and do not use the pebble shape (the pebble has one source and is not drawn by hand).
+
+**Round 1: six directions** (`icon-perspective/aomi_sketches.py`), drawn like Writan's: floor axes, light from the upper left, a round black line of 2.0 units, a shadow on the floor to the right. A a globe of lagoon water with the blue ring as an orbit; B a compass lying on the floor; C a lighthouse with its lamp lit; D a sailboat on the lagoon; E a window standing upright with a lagoon wave on its page; F a drop of lagoon water with the blue ring. Next to Haiku's WebPositive and today's Aomi icon.
+
+![Aomi round 1](icon-perspective/aomi-round1.png)
+![Aomi round 1 on a dark background](icon-perspective/aomi-round1-dark.png)
+
+**Round 2: today's icon as the base.** The owner asked to keep today's Aomi icon and draw it the Haiku way. The shape is read from its one source (`r5-symbol.svg`, path `r5-full`) with the parser of `scripts/generate-aomi-icon.py`; the sketch holds no coordinate of it. G as today, seen from the front, with the black line and a shadow on the floor to the right; H standing upright on the left floor axis with a thickness, like the Settings gear, the ring as an orbit; I lying on the floor as a flat stone, the ring round it on the floor. Any of these gives the pebble shape a black line and a shadow, which `AGENTS.md` ("The pebble") allows only when the owner asks; a new icon would need that exception written there, as for WavePebble 3D.
+
+![Aomi round 2](icon-perspective/aomi-round2.png)
+![Aomi round 2 on a dark background](icon-perspective/aomi-round2-dark.png)
+
+**Round 3: WebPositive's surfer as the base.** The owner liked none of round 2 (H the most) and asked for Haiku's WebPositive icon, the surfer on the globe. WebPositive stays installed next to Aomi and is the default browser (`docs/AOMI.md`), so Aomi cannot carry the same icon unchanged. The sketches change only colours of WebPositive's own HVIF (Haiku, MIT) and drop parts: J the globe's sea in Aomi's lagoon colours; K as J with the board in the ring blue and a spray of lagoon water in place of the fire; L as K with the globe all water. A real icon would be a copy of WebPositive's icon with these changes, keeping Haiku's copyright and MIT licence.
+
+![Aomi round 3](icon-perspective/aomi-round3.png)
+![Aomi round 3 on a dark background](icon-perspective/aomi-round3-dark.png)
+
+**Chosen (owner, 20 Dec 2026): L.** WebPositive's icon with the globe all lagoon water (no land), the board in the ring blue and a spray of lagoon water in place of the fire. It is a changed copy of a Haiku icon, so it keeps Haiku's copyright and is MIT; it no longer uses the pebble shape, so the pebble rule does not apply to it.
+
+**Round 4: the surfer in another colour.** The owner asked for the surfer in R5 blue or white. L1 the shirt in R5 blue (the pebble's blue); L2 the shirt white; L3 the whole surfer white, the hair kept dark; L4 the whole surfer in R5 blue.
+
+![Aomi round 4](icon-perspective/aomi-round4.png)
+![Aomi round 4 on a dark background](icon-perspective/aomi-round4-dark.png)
+
+**Chosen (owner, 20 Dec 2026): L3.** WebPositive's icon with the globe all lagoon water, the board in the ring blue, a spray of lagoon water in place of the fire, and the surfer all white with dark hair. This ends the Aomi design.
