@@ -529,6 +529,6 @@ An NVMe drive shows Haiku's hard disk icon: the NVMe driver hands out the same `
 ![NVMe round 2](icon-perspective/nvme-round2.png)
 ![NVMe round 2 on a dark background](icon-perspective/nvme-round2-dark.png)
 
-**Chosen (owner, 20 Dec 2026): N5 without the text.** The green board under an aluminium heat spreader with a plain R5 blue label. The real icon is still the hard disk; making it in the NVMe driver is a separate pull request.
+**Chosen (owner, 20 Dec 2026): N5 without the text.** The green board under an aluminium heat spreader with a plain R5 blue label. A version without the label was shown too; the owner kept the label. The real icon is still the hard disk; making it in the NVMe driver is a separate pull request.
 
 ![NVMe N5](icon-perspective/nvme-n5.png)

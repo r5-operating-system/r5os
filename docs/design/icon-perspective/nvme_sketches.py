@@ -173,7 +173,7 @@ def green_chips(W, L, T, front):
 	return draw
 
 
-def spreader(W, L, T, front, pcb, side, text="NVMe"):
+def spreader(W, L, T, front, pcb, side, text="NVMe", with_label=True):
 	def draw(size):
 		sc = Scene(size, front)
 		board(sc, W, L, T, pcb, side)
@@ -182,7 +182,8 @@ def spreader(W, L, T, front, pcb, side, text="NVMe"):
 		for k in range(1, 5):
 			u = 0.8 + k * (W - 1.6) / 5
 			sc.s.line(sc.p(u, 7, T + H), sc.p(u, L - 5, T + H), 0.7, (130, 140, 156, 255))
-		label(sc, 3, 14, W - 6, L - 24, T + H + 0.05, BLUE_LABEL, text or "", (255, 255, 255, 255))
+		if with_label:
+			label(sc, 3, 14, W - 6, L - 24, T + H + 0.05, BLUE_LABEL, text or "", (255, 255, 255, 255))
 		mask = own_mask(sc, hull([sc.p(u, v, z) for u in (0.8, W - 0.8) for v in (6, L - 4) for z in (T, T + H)]))
 		return finish(sc, [mask])
 	return draw
@@ -202,6 +203,7 @@ def round2():
 
 
 N5_PLAIN = spreader(20.0, 44.0, 2.4, (24, 60), GREEN_PCB, GREEN_SIDE, text=None)
+N5_BARE = spreader(20.0, 44.0, 2.4, (24, 60), GREEN_PCB, GREEN_SIDE, with_label=False)
 
 
 def chosen():
@@ -209,7 +211,7 @@ def chosen():
 	disk = mi.parse(mi.load("haiku/src/kits/tracker/TrackerIcons.rdef",
 		"3, \"BEOS:L:application/x-vnd.Be-volume\""))
 	sheet([("Hard disk (NVMe now)", lambda z: mi.render(disk, z)), ("N5", ROUND2[4][1]),
-		("N5 without text", N5_PLAIN)], "nvme-n5")
+		("N5 without text", N5_PLAIN), ("N5 without label", N5_BARE)], "nvme-n5")
 
 
 if __name__ == "__main__":
