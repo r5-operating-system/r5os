@@ -582,6 +582,17 @@ Sendan carries a flat tile with an envelope line (`docs/design/MAIL.md`, decisio
 ![Sendan, chosen](icon-perspective/sendan-chosen.png)
 ![Sendan, chosen, on a dark background](icon-perspective/sendan-chosen-dark.png)
 
+## 19. The CRT icons on the flat screen (from 20 Dec 2026)
+
+Six Haiku programs draw the old CRT monitor: Terminal, ActivityMonitor, ProcessController, Pulse, ScreenSaver and Screenshot. The owner: the screen becomes the flat screen (section 17, F1) everywhere, all six in one round. Each sketch is F1 of `scripts/generate-screen-icons.py` with the program's own picture on the glass, written as real HVIF with `scripts/floor_icon.py` (`icon-perspective/crt_sketches.py`). ActivityMonitor, ProcessController and Pulse share one icon, as in Haiku.
+
+**Round 1.** T1 Terminal, a dark screen with `>_` and lines of text; T2 the blue screen with a dark window with a yellow tab. M1 the monitors, a dark screen with a grid and the green trace; M2 that trace in a window. S1 ScreenSaver, a dark screen with stars and "Zz"; S2 a moon and stars. C1 Screenshot, the blue screen with white crop corners; C2 the same with Haiku's camera in front.
+
+![CRT round 1](icon-perspective/crt-round1.png)
+![CRT round 1 on a dark background](icon-perspective/crt-round1-dark.png)
+
+**Chosen (owner, 20 Dec 2026): T1, M1, S1 and C1.**
+
 ## 20. tv, SoundRecorder, ShowImage and SerialConnect (from 20 Dec 2026)
 
 Four Haiku programs show objects of BeOS's time: a CRT television with an antenna (tv), a cassette deck (SoundRecorder), a slide projector (ShowImage) and a beige computer with a serial cable (SerialConnect). The owner asked for all four in one round. Sketches: `icon-perspective/old4_sketches.py`, real HVIF with `scripts/floor_icon.py`.

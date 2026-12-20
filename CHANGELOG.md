@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Icons: the CRT monitors on the flat screen (design, #5699)
+
+- Problem: Terminal, ActivityMonitor, ProcessController, Pulse, ScreenSaver and Screenshot still draw Haiku's old CRT monitor.
+- Changed: design only. `docs/design/ICON-PERSPECTIVE.md`, section 19, and `icon-perspective/crt_sketches.py`, built on the flat screen of `scripts/generate-screen-icons.py`. The owner chose T1 (Terminal, `>_` on a dark screen), M1 (the three monitor programs, a green trace on a grid), S1 (ScreenSaver, stars and Zz) and C1 (Screenshot, crop corners on the blue screen).
+- Limits: no icon in a program yet.
+- Tested: sheets rendered from the sketch script; nothing built.
 ## 2026-12-20 - Icons: tv, SoundRecorder, ShowImage, SerialConnect and MediaConverter drawn anew (#5699)
 
 - Problem: these four icons showed a CRT television, a cassette deck, a slide projector and a beige computer with a serial cable; MediaConverter a VHS tape with a gear.
