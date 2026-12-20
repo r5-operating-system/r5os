@@ -100,7 +100,7 @@ Which existing piece each part would use (rule: R5 libraries first, then Haiku):
 | App page tabs | `BSegmentedControl` over a `BCardLayout` (libr5ui and Haiku), as the Tracker page in Settings (`TrackerModule.cpp`) | nothing |
 | Icons | `r5_vector_icon_bitmap()`, `r5_file_icon_bitmap()`, `r5_mime_icon_bitmap()` (libr5icons); the bottom bar's icons are HVIF resources in `Magnify.rdef`, the MIME type `application/x-vnd.be-directory`, `SoftwareUpdater.rdef`, and R5's own `appsolutely-installed.hvif` | nothing |
 | Round corners with R5 Modern | the controls' own radius and `BCard`'s (THEMING S1) | `BChoiceCard` with a picture: check that the picture is clipped to the round corner |
-| Engine | HaikuDepot's `model`, `packagemanagement`, `server`, `process` (copied, see above) | the source order of S3 |
+| Engine | HaikuDepot's `model`, `packagemodel`, `packagemanagement`, `server`, `process`, `util` (copied, see above) | see "HaikuDepot code review": versions per source in the model, a server address per source, answering the solver's questions, showing errors |
 
 Patterns from other stores (the owner named the Mac App Store, the Microsoft Store and Steam) are used only as ideas: search by what an app does, filters beside results, screenshots in results, a banner that turns. No store's look or artwork is copied.
 
@@ -136,6 +136,29 @@ Facts:
 - Haiku's number is turned around for libsolv: `repo->priority = -1 - priority` (`LibsolvSolver.cpp:748`), so a lower number wins. A remote source takes the number from its configuration (`SolverRepository.cpp:157`).
 - HaikuPorts ships with priority 1 (`haiku/src/data/repository_infos/haikuports`), and 0 means "not set" (`RepositoryConfig.h:46`), so R5 cannot get a better number than 1. P1 therefore needs R5's image to give HaikuPorts a higher number. A person who changes it in Settings › Software update › Repositories can undo P1.
 - Not looked into yet: P3. The priority pruning does not remove installed packages (comment at `policy.c:655`), so whether an update would move an app on its own, and how Updates asks first, still has to be worked out.
+
+### HaikuDepot code review (20 Dec 2026)
+
+Read from `haiku/src/apps/haikudepot` at this branch (`git archive HEAD`). Sizes in lines of .cpp and .h: `ui` 13,169; `textview` 7,773 (its own text layout for descriptions and reviews); `server` 7,490; `packagemodel` 4,896; `model` 4,291; `util` 2,766; `packagemanagement` 2,262; `process` 1,647; `ui_generic` 977; `icon` 712; `edits_generic` 627; `tar` 376.
+
+What is good to keep:
+- **The engine hardly knows the face.** Outside `ui`, two files include a `ui` header: `server/LocalRepositoryUpdateProcess.cpp:19` (`App.h`, for `IsFirstRun()` at `:117`) and `util/RatingUtils.cpp:13` (`SharedIcons.h`, star pictures at `:58-60`). Both are small to cut loose.
+- **Server addresses sit in three files.** Only `ServerSettings.cpp`, `AbstractSingleFileServerProcess.cpp` and `WebAppInterface.cpp` build a server address (`ServerSettings::CreateFullUrl`). A server address per source (S6) changes those three and the processes that pass the source.
+- **Download progress is already reported** per package (`PackageManager::ProgressPackageDownloadActive`), which the install button that fills (L16) needs.
+- **The data format is plain JSON.** `server/schema/dumpexportpkg.json`, `dumpexportrepository.json`, `dumpexportreference.json`; a file is `{"info": {...}, "items": [...]}` (checked on Haiku's live `__pkg` file, 20 Dec 2026). R5's own files on Pages can be written by a script in that format.
+
+What has to change for the design:
+- **One package per name, one source per package.** The model keeps `std::map<BString, PackageInfoRef> fPackages` by name (`model/Model.h:207`, `Model.cpp:411`), and loading folds every source into one entry by name (`server/LocalPkgDataLoadProcess.cpp:84-91`, `AddPackage` at `:771`); a package has one `DepotName` (`packagemodel/PackageCoreInfo.h:58`). The Versions tab (L17), "Install other version…" (S3) and R5 first (P1) need the versions of every source kept side by side. This is the largest change in the engine.
+- **The solver's questions are answered yes without asking.** `DecisionProvider::YesNoDecisionNeeded()` returns `true` and does nothing else (`model/DecisionProvider.cpp:12-18`). "Ask first" (P3) and any question the Package Kit asks (for example removing another package) need a real answer from the person.
+- **Errors only go to the terminal.** `PackageManager::Warn()` prints to stderr ("TODO: Show alert to user", `packagemanagement/PackageManager.cpp:333`); `JobStateListener` does nothing on failure (`model/JobStateListener.cpp:28-42`). The store must show a failed install.
+- **Alerts and `be_app` inside the engine.** `ServerHelper.cpp` (`:86`, `:147`, `:196`) and `PackageManager.cpp:412` open `BAlert`s, `ServerSettings.cpp:85` calls `be_app->Quit()`. Those move to the face, so the engine only reports.
+- Smaller loose ends: no install location choice (`InstallPackageProcess.cpp:111`), the checksum and commit steps report nothing (`PackageManager.cpp:376-399`), password rules are hard coded (`util/ValidationUtils.cpp:124`), the API client is written by hand (`PopulatePkgUserRatingsFromServerProcess.cpp:60`).
+
+Not reviewed yet: `ui` in detail (it is replaced), `textview` (kept or replaced by a Haiku text view: not decided), thread safety beyond the model's one `BLocker` (`model/Model.h:199`).
+
+### Mock apps of R5 (owner, 20 Dec 2026)
+
+A few made-up R5 apps so the store has R5 data before R5's own package source exists. They come as data files in the format above, made by a script from a folder in git, with the screenshots, and are marked as mock in their description. R5's source identifier for them is a placeholder (`tag:r5-operating-system.github.io,2026:repositories/appsolutely/x86_64`) until the package source of #4576 is set up.
 
 ### Open points
 
