@@ -9,6 +9,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-20 - Sendan: an open envelope as its icon (#5699)
+
+- Problem: Sendan's icon was a flat tile with an envelope line (`docs/design/MAIL.md`, decision 25), unlike the other R5 icons, which follow Haiku's perspective.
+- Changed: `scripts/generate-sendan-icon.py` now draws the owner's choice from `docs/design/ICON-PERSPECTIVE.md`, section 18, with `scripts/floor_icon.py`: an open envelope on the floor axes with a V front, a letter sticking out, the flap open behind, a 1.2-unit line along the opening and no stamp. It writes `Sendan.rdef` (an MIT snippet, 636 bytes) and `distro/artwork/sendan-icon.hvif`; `--check` compares both. The old tile's SVG stays for the mail mockups. `docs/ICONS.md`, `docs/LICENSING.md`, `docs/WRITAN.md` and MAIL.md decision 25 updated.
+- Limits: the old generator, which wrote the tile in the pebble colours (GPL-3.0-or-later snippet), is replaced; the icon is now MIT.
+- Tested: `--check` passes; rendered next to the sketch at 128, 64, 32 and 16 px, 100 % outline share, inside the 64 grid. Not built.
 ## 2026-12-20 - WavePebble 3D: the pebble in perspective as its icon (#5699)
 
 - **Problem:** WavePebble 3D's program icon was the flat pebble with a soft light, unlike R5's other program icons in Haiku's perspective.
