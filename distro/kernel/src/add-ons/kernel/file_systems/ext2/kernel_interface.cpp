@@ -524,32 +524,61 @@ ext2_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 			return B_OK;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// lseek() passes a kernel buffer, a program's own ioctl() its
+		// buffer: that one is read and written with user_memcpy() only.
 		case FIOSEEKDATA:
 		case FIOSEEKHOLE:
 		{
-			off_t* offset = (off_t*)buffer;
+			if (buffer == NULL)
+				return B_BAD_VALUE;
+
+			const bool userBuffer = IS_USER_ADDRESS(buffer);
+			off_t offset;
+			if (userBuffer) {
+				if (user_memcpy(&offset, buffer, sizeof(offset)) != B_OK)
+					return B_BAD_ADDRESS;
+			} else
+				memcpy(&offset, buffer, sizeof(offset));
+
 			Inode* inode = (Inode*)_node->private_node;
 
-			if (*offset >= inode->Size())
+			if (offset >= inode->Size())
 				return ENXIO;
 
-			while (*offset < inode->Size()) {
+			status_t status = B_OK;
+			bool found = false;
+			while (offset < inode->Size()) {
 				fsblock_t block;
 				uint32 count = 1;
-				status_t status = inode->FindBlock(*offset, block, &count);
+				status = inode->FindBlock(offset, block, &count);
 				if (status != B_OK)
-					return status;
+					break;
 				if ((block != 0 && cmd == FIOSEEKDATA)
 					|| (block == 0 && cmd == FIOSEEKHOLE)) {
-					return B_OK;
+					found = true;
+					break;
 				}
-				*offset += count * volume->BlockSize();
+				offset += count * volume->BlockSize();
 			}
 
-			if (*offset > inode->Size())
-				*offset = inode->Size();
-			return cmd == FIOSEEKDATA ? ENXIO : B_OK;
+			if (status == B_OK && !found) {
+				if (offset > inode->Size())
+					offset = inode->Size();
+				status = cmd == FIOSEEKDATA ? ENXIO : B_OK;
+			}
+
+			if (userBuffer) {
+				if (user_memcpy(buffer, &offset, sizeof(offset)) != B_OK)
+					return B_BAD_ADDRESS;
+			} else
+				memcpy(buffer, &offset, sizeof(offset));
+
+			return status;
 		}
+// SPDX-SnippetEnd
 	}
 
 	return B_DEV_INVALID_IOCTL;
