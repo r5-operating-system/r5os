@@ -10,6 +10,7 @@
 #include <Catalog.h>
 #include <ControlLook.h>
 #include <InterfaceDefs.h>
+#include <List.h>
 #include <MenuItem.h>
 #include <Messenger.h>
 #include <PopUpMenu.h>
@@ -305,19 +306,49 @@ AppRowItem::SetDimmed(bool dimmed)
 
 
 float
-AppRowItem::_ActionWidth(const Action& action) const
+AppRowItem::_ActionWidth(BView* owner, int32 index) const
 {
 	// .btn.sm: 14 at each side, 12 high text; .acc: 22; a link: its text
+	const Action& action = fActions[index];
+	BString label = _ActionLabel(owner, index);
 	float u = unit();
 	BFont font(be_plain_font);
 	if (action.style == ACTION_LINK) {
 		font.SetFace(B_BOLD_FACE);
-		return ceilf(font.StringWidth(action.label.String()));
+		return ceilf(font.StringWidth(label.String()));
 	}
 	if (action.style == ACTION_ACCENT)
 		font.SetFace(B_BOLD_FACE);
 	float padding = action.style == ACTION_ACCENT ? 22 : 14;
-	return ceilf(font.StringWidth(action.label.String()) + 2 * padding * u);
+	return ceilf(font.StringWidth(label.String()) + 2 * padding * u);
+}
+
+
+/*!	What the app's install, update or removal says while it waits or runs
+	(StoreCatalog::SetBusy()); empty when none does.
+*/
+BString
+AppRowItem::_BusyLabel(BView* owner) const
+{
+	AppListView* list = dynamic_cast<AppListView*>(owner);
+	if (list == NULL || list->BusySource() == NULL)
+		return BString();
+	return list->BusySource()->BusyLabel(fPackageName);
+}
+
+
+/*!	The label of action \a index: the last, rightmost button says what runs
+	while the app is busy.
+*/
+BString
+AppRowItem::_ActionLabel(BView* owner, int32 index) const
+{
+	if (index == static_cast<int32>(fActions.size()) - 1) {
+		BString busy = _BusyLabel(owner);
+		if (!busy.IsEmpty())
+			return busy;
+	}
+	return fActions[index].label;
 }
 
 
@@ -339,10 +370,10 @@ AppRowItem::_ActionFrame(BView* owner, BRect frame, int32 index) const
 	float top = roundf(frame.top + (mainHeight - block) / 2);
 	float right = frame.right - roundf(12 * u);
 	for (int32 i = static_cast<int32>(fActions.size()) - 1; i > index; i--) {
-		right -= _ActionWidth(fActions[i])
+		right -= _ActionWidth(owner, i)
 			+ roundf((fActions[i - 1].style == ACTION_LINK ? 12 : 6) * u);
 	}
-	float width = _ActionWidth(fActions[index]);
+	float width = _ActionWidth(owner, index);
 	return BRect(right - width, top, right, top + height - 1);
 }
 
@@ -350,7 +381,7 @@ AppRowItem::_ActionFrame(BView* owner, BRect frame, int32 index) const
 int32
 AppRowItem::ActionAt(BView* owner, BPoint where, BRect frame) const
 {
-	if (!fActionsEnabled)
+	if (!fActionsEnabled || !_BusyLabel(owner).IsEmpty())
 		return -1;
 	for (size_t i = 0; i < fActions.size(); i++) {
 		if (_ActionFrame(owner, frame, i).Contains(where))
@@ -492,6 +523,8 @@ AppRowItem::_DrawActions(BView* owner, BRect frame, rgb_color base)
 	float u = unit();
 	BFont plain(be_plain_font);
 	BFont bold(be_bold_font);
+	// gray while the app's job waits or runs, the last button saying so
+	bool enabled = fActionsEnabled && _BusyLabel(owner).IsEmpty();
 	for (size_t i = 0; i < fActions.size(); i++) {
 		BRect button = _ActionFrame(owner, frame, i);
 		const Action& action = fActions[i];
@@ -500,13 +533,14 @@ AppRowItem::_DrawActions(BView* owner, BRect frame, rgb_color base)
 		if (action.style == ACTION_ACCENT) {
 			// .acc: the accent, round only under R5 Modern; gray as a
 			// disabled BAccentButton (its colours)
-			float radius = store_corner(BAppearanceKit::B_THEME_CORNER_CONTROL);
+			float radius = BAppearanceKit::theme_corner_radius(
+				BAppearanceKit::B_THEME_CORNER_CONTROL);
 			rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
-			rgb_color fill = fActionsEnabled ? accent : mix_color(accent, base, 110);
+			rgb_color fill = enabled ? accent : mix_color(accent, base, 110);
 			owner->SetHighColor(fill);
 			owner->FillRoundRect(button, radius, radius);
 			ink = r5_label_color_on(accent);
-			if (!fActionsEnabled)
+			if (!enabled)
 				ink = mix_color(ink, fill, 140);
 		} else if (action.style == ACTION_LINK) {
 			// .iupd: accent text, no frame
@@ -516,19 +550,20 @@ AppRowItem::_DrawActions(BView* owner, BRect frame, rgb_color base)
 			// look draws it
 			rgb_color buttonBase = ui_color(B_CONTROL_BACKGROUND_COLOR);
 			BRect rect(button);
-			uint32 flags = fActionsEnabled ? 0 : BControlLook::B_DISABLED;
+			uint32 flags = enabled ? 0 : BControlLook::B_DISABLED;
 			be_control_look->DrawButtonFrame(owner, rect, frame, buttonBase, base, flags);
 			be_control_look->DrawButtonBackground(owner, rect, frame, buttonBase, flags);
-			if (!fActionsEnabled)
+			if (!enabled)
 				ink = mix_color(buttonBase, ink, 120);
 		}
 		owner->SetFont(&font);
 		owner->SetHighColor(ink);
 		owner->SetDrawingMode(B_OP_OVER);
-		float labelWidth = font.StringWidth(action.label.String());
+		BString label = _ActionLabel(owner, i);
+		float labelWidth = font.StringWidth(label.String());
 		font_height height;
 		font.GetHeight(&height);
-		owner->DrawString(action.label.String(),
+		owner->DrawString(label.String(),
 			BPoint(roundf(button.left + (button.Width() + 1 - labelWidth) / 2),
 				roundf((button.top + button.bottom + height.ascent - height.descent) / 2)));
 	}
@@ -626,7 +661,8 @@ AppRowItem::_DrawShots(BView* owner, BRect area, rgb_color base)
 	float height = roundf(70 * u);
 	float top = roundf(area.top + (area.Height() + 1 - height) / 2);
 	float left = area.left;
-	float radius = store_corner(BAppearanceKit::B_THEME_CORNER_CONTROL) > 0
+	float radius = BAppearanceKit::theme_corner_radius(
+			BAppearanceKit::B_THEME_CORNER_CONTROL) > 0
 		? roundf(5 * u) : 0;
 	rgb_color line = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT);
 	int32 count = 0;
@@ -636,6 +672,13 @@ AppRowItem::_DrawShots(BView* owner, BRect area, rgb_color base)
 	// only the place of a screenshot that is still on its way
 	if (count == 0)
 		return;
+	// one the server did not give counts as not there (StoreWindow)
+	if (list->Catalog()->PictureMissing(StoreCatalog::Thumbnail(app->package, 0)))
+		return;
+	if (count > 1
+		&& list->Catalog()->PictureMissing(StoreCatalog::Thumbnail(app->package, 1))) {
+		count = 1;
+	}
 	for (int32 i = 0; i < 2; i++) {
 		BRect frame(left, top, left + width - 1, top + height - 1);
 		left += width + roundf(6 * u);
@@ -645,7 +688,7 @@ AppRowItem::_DrawShots(BView* owner, BRect area, rgb_color base)
 		int32 index = count > 1 ? i : 0;
 		const BBitmap* picture = NULL;
 		if (count > 0) {
-			ScreenshotCoordinate coordinate = StoreCatalog::Screenshot(app->package, index);
+			ScreenshotCoordinate coordinate = StoreCatalog::Thumbnail(app->package, index);
 			picture = list->Catalog()->Picture(coordinate);
 			if (picture == NULL && coordinate.IsValid())
 				list->WantScreenshot(coordinate);
@@ -892,6 +935,7 @@ AppListView::AppListView(const char* name, Model* model)
 		B_WILL_DRAW | B_NAVIGABLE | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE),
 	fModel(model),
 	fCatalog(NULL),
+	fBusySource(NULL),
 	fContextMenu(false),
 	fOpensApp(true),
 	fActionsWidth(0),
@@ -1014,6 +1058,20 @@ AppListView::Catalog() const
 }
 
 
+void
+AppListView::SetBusySource(StoreCatalog* catalog)
+{
+	fBusySource = catalog;
+}
+
+
+StoreCatalog*
+AppListView::BusySource() const
+{
+	return fBusySource;
+}
+
+
 /*!	Called by a row that is drawn without its screenshot: asked for once,
 	then the window is told (without waiting on its port).
 */
@@ -1046,7 +1104,8 @@ AppListView::WantedScreenshots()
 void
 AppListView::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 {
-	(void)coordinate;
+	// here now: a row may ask for it again once the catalog has dropped it
+	fAsked.erase(coordinate.Key());
 	if (fCatalog != NULL)
 		Invalidate();
 }
@@ -1219,9 +1278,13 @@ AppListView::SelectionChanged()
 void
 AppListView::MakeEmptyAndDelete()
 {
-	for (int32 i = CountItems() - 1; i >= 0; i--)
-		delete ItemAt(i);
+	// MakeEmpty() deselects the rows first, so they are deleted after it
+	BList items(CountItems());
+	for (int32 i = 0; i < CountItems(); i++)
+		items.AddItem(ItemAt(i));
 	MakeEmpty();
+	for (int32 i = items.CountItems() - 1; i >= 0; i--)
+		delete static_cast<BListItem*>(items.ItemAtFast(i));
 	fOpenIndex = -1;
 	// a screenshot asked for and not come is asked for again by its row
 	fAsked.clear();

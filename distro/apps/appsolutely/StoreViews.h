@@ -31,8 +31,10 @@ float store_unit();
 	// 1 at 12 points
 BFont store_font(float pixels, bool bold);
 	// the plain or bold font at the mockup's size
-float store_corner(BAppearanceKit::theme_corner_kind kind);
-	// theme_corner_radius(): round under R5 Modern, 0 under R5 and Classic
+BBitmap* store_copy_bitmap(const BBitmap* bitmap);
+	// a copy the caller owns; NULL when there is none or it fails
+void store_empty_group(BView* group);
+	// removes and deletes the views and the spacers of the group
 float store_pill_radius(float height);
 	// a pill under R5 Modern, square under R5 and Classic
 void store_draw_cover(BView* view, const BBitmap* picture, BRect frame);

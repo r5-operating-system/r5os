@@ -132,6 +132,15 @@ LocalRepositoryUpdateProcess::RunInternal()
 					result = repoResult;
 			}
 		}
+
+		// one alert for all sources that failed, each by name
+		if (!fFailures.IsEmpty() && !WasStopped()) {
+			BString alertText(B_TRANSLATE("These sources could not be refreshed:"));
+			alertText << "\n\n" << fFailures;
+			AppUtils::NotifySimpleError(SimpleAlert(B_TRANSLATE("Repository update error"),
+				alertText));
+		}
+		fFailures = "";
 // SPDX-SnippetEnd
 	} else {
 		_NotifyError(strerror(result));
@@ -203,16 +212,19 @@ LocalRepositoryUpdateProcess::_RunForRepositoryName(const BString& repoName,
 				} else {
 					BString details;
 					_AppendJobFailure(context, details);
-					_NotifyError(strerror(result), details);
+					_AddFailure(repoName, strerror(result), details);
 				}
 			} catch (BFatalErrorException& ex) {
+				// a throw is a failure too, for the caller's result
+				result = ex.Error() != B_OK ? ex.Error() : B_ERROR;
 				BString details = ex.Details();
 				_AppendJobFailure(context, details);
-				_NotifyError(ex.Message(), details);
+				_AddFailure(repoName, ex.Message(), details);
 			} catch (BException& ex) {
+				result = B_ERROR;
 				BString details;
 				_AppendJobFailure(context, details);
-				_NotifyError(ex.Message(), details);
+				_AddFailure(repoName, ex.Message(), details);
 			}
 // SPDX-SnippetEnd
 		}
@@ -238,6 +250,23 @@ LocalRepositoryUpdateProcess::_AppendJobFailure(BPackageKit::BContext& context,
 	if (!details.IsEmpty())
 		details << "; ";
 	details << failure;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+void
+LocalRepositoryUpdateProcess::_AddFailure(const BString& repoName, const BString& error,
+	const BString& details)
+{
+	HDINFO("[%s] could not refresh [%s]: %s", Name(), repoName.String(), error.String());
+	if (!fFailures.IsEmpty())
+		fFailures << "\n";
+	fFailures << repoName << ": " << error;
+	if (!details.IsEmpty())
+		fFailures << " (" << details << ")";
 }
 // SPDX-SnippetEnd
 

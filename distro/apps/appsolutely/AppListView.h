@@ -106,7 +106,9 @@ private:
 		action_style	style;
 	};
 
-			float				_ActionWidth(const Action& action) const;
+			float				_ActionWidth(BView* owner, int32 index) const;
+			BString				_BusyLabel(BView* owner) const;
+			BString				_ActionLabel(BView* owner, int32 index) const;
 			float				_TextWidth(BView* owner) const;
 			void				_DrawColumn(BView* owner, const Column& column,
 									float left, BRect head, rgb_color text,
@@ -202,6 +204,11 @@ public:
 			void				ScreenshotCached(
 									const ScreenshotCoordinate& coordinate);
 
+			// The catalog whose busy labels the rows show (an install
+			// that waits or runs); NULL for none.
+			void				SetBusySource(StoreCatalog* catalog);
+			StoreCatalog*		BusySource() const;
+
 			void				SetEmptyText(const char* text);
 
 	virtual	void				Draw(BRect updateRect);
@@ -219,6 +226,7 @@ private:
 
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
+			StoreCatalog*		fBusySource;
 			bool				fContextMenu;
 			bool				fOpensApp;
 			float				fActionsWidth;

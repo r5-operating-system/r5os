@@ -83,6 +83,8 @@ private:
 			// set for an install, an update and a removal
 		bool				stopping;
 			// Stop or a close asked it to stop; it shows "Stopping…"
+		BString				busyLabel;
+			// what the app's row buttons say while it runs ("Installing…")
 	};
 
 			void				_DispatchMessage(BMessage* message, BHandler* handler);
@@ -93,7 +95,8 @@ private:
 			void				_InitPreferredLanguage();
 			void				_StartBulkLoad(bool force);
 			void				_AddProcessCoordinator(ProcessCoordinator* coordinator,
-									const BString& packageName = BString());
+									const BString& packageName = BString(),
+									const BString& busyLabel = BString());
 			void				_HandleCoordinatorChanged(BMessage* message);
 			void				_WakeWindow();
 			void				_TakeEngineNews();
@@ -101,6 +104,8 @@ private:
 			void				_PostLocal(const BMessage& message);
 			bool				_FinishCoordinator(ProcessCoordinatorState& state);
 			void				_StopProcessCoordinators();
+			void				_ScreenshotMissing(
+									const ScreenshotCoordinate& coordinate);
 			bool				_IsQueued(const BString& packageName);
 
 			void				_ShowPage(page which);
@@ -115,7 +120,9 @@ private:
 									const std::vector<ScreenshotCoordinate>& wanted);
 			void				_PopulateDetails(const PackageInfoRef& package);
 
-			void				_Install(const BString& name, const BString& depot);
+			void				_Install(const BString& name, const BString& depot,
+									const char* busyLabel = NULL);
+			void				_SetBusy(const BString& name, const BString& label);
 			void				_Update(const BString& name);
 			void				_SwitchToR5(const BString& name);
 			void				_Remove(const BString& name);
@@ -168,6 +175,9 @@ private:
 								fQueue;
 			bool				fQuitWhenIdle;
 			bool				fBulkLoadDone;
+			bool				fLoadError;
+				// the last load missed some app data: the hint says so
+				// whenever no job has a state of its own
 			int32				fChangePending;
 			uint32				fPendingChanges;
 

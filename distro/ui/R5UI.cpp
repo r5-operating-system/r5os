@@ -852,6 +852,9 @@ r5_draw_text_matches(BView* view, const BFont& font, const char* text,
 	font.GetHeight(&height);
 	view->SetHighColor(plate);
 	BString words(query);
+	// a word of one letter is marked only when it is the whole query, so
+	// one letter typed shows its marks but "a" in "a game" marks nothing
+	bool oneWord = words.FindFirst(' ') < 0;
 	int32 begin = 0;
 	while (begin < words.Length()) {
 		int32 end = words.FindFirst(' ', begin);
@@ -860,7 +863,7 @@ r5_draw_text_matches(BView* view, const BFont& font, const char* text,
 		BString word;
 		words.CopyInto(word, begin, end - begin);
 		begin = end + 1;
-		if (word.Length() < 2)
+		if (word.Length() < (oneWord ? 1 : 2))
 			continue;
 		int32 from = 0;
 		int32 found;
