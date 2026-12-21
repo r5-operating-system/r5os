@@ -517,6 +517,10 @@ StoreWindow::MessageReceived(BMessage* message)
 {
 	BString name;
 	message->FindString(STORE_KEY_NAME, &name);
+	// a chip of a card (BActionCard's "be:tag"): the name of that chip
+	int32 tag;
+	if (message->FindInt32("be:tag", &tag) == B_OK && tag > 0)
+		message->FindString(STORE_KEY_NAME, tag, &name);
 
 	switch (message->what) {
 		case kMsgEngineNews:
@@ -922,20 +926,10 @@ StoreWindow::_ShowApp(const BString& packageName)
 /*!	The catalog is built again at once; of the pages only the one shown
 	and Updates (for its count). The others are built when they are shown,
 	so a change does not hold the window for every page.
-
-	Not while a mouse button is down: building the page again replaces the
-	card or row under the pointer between its mouse down and mouse up, and
-	the click is lost (lead, 21 Dec 2026: the first click on a category
-	card while the store's data was still coming in). It waits until the
-	button is up.
 */
 void
 StoreWindow::_RebuildAll()
 {
-	if (_MouseButtonDown()) {
-		_ScheduleRebuild();
-		return;
-	}
 	fCatalog.Rebuild(fModel);
 	fStalePages = (1 << PAGE_DISCOVER) | (1 << PAGE_CATEGORIES) | (1 << PAGE_SEARCH)
 		| (1 << PAGE_APP) | (1 << PAGE_INSTALLED) | (1 << PAGE_UPDATES)
@@ -1021,19 +1015,6 @@ StoreWindow::_UpdateColumns()
 	fAppPage->SetColumns(columns);
 	fStalePages |= (1 << PAGE_DISCOVER) | (1 << PAGE_CATEGORIES) | (1 << PAGE_APP);
 	_RebuildPage(fPage);
-}
-
-
-//! Whether a mouse button is down in this window, now (not from the queue).
-bool
-StoreWindow::_MouseButtonDown()
-{
-	if (IsHidden() || ChildAt(0) == NULL)
-		return false;
-	BPoint where;
-	uint32 buttons = 0;
-	ChildAt(0)->GetMouse(&where, &buttons, false);
-	return buttons != 0;
 }
 
 

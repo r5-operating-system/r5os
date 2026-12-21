@@ -1238,6 +1238,8 @@ AppPage::_FillAbout(const StoreApp& app)
 			card->SetFaintTags(true);
 			card->SetTagColor(kStoreR5Gold);
 			card->AddTag(B_TRANSLATE("Made for R5"));
+			// the label opens the app, as the rest of the card
+			card->SetTagMessage(new BMessage(*message));
 		}
 		fMoreLikeThis->AddChild(card);
 		fMoreCards.push_back(card);

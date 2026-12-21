@@ -169,6 +169,9 @@ app_card(Model* model, StoreCatalog* catalog, const StoreApp& app, bool withPict
 		card->SetFaintTags(true);
 		card->SetTagColor(kStoreR5Gold);
 		card->AddTag(B_TRANSLATE("Made for R5"));
+		// a click on the label opens the app as the rest of the card does:
+		// BActionCard sends nothing for a tag without a tag message
+		card->SetTagMessage(new BMessage(*message));
 	}
 	return card;
 }
@@ -798,12 +801,18 @@ CategoriesPage::Rebuild()
 		delete icon;
 		// R5's own apps with the faint gold dot, the others gray (.tag)
 		card->SetTagColor(kTagGray);
+		// A chip opens the app it names, the rest of the card the category
+		// (lead, 21 Dec 2026): BActionCard adds the chip's index as
+		// "be:tag", and the window takes that name (StoreWindow).
+		BMessage* tagMessage = new BMessage(MSG_STORE_SHOW_APP);
 		for (size_t j = 0; j < examples.size() && j < 4; j++) {
 			if (examples[j]->madeForR5)
 				card->AddTag(examples[j]->title.String(), kStoreR5Gold);
 			else
 				card->AddTag(examples[j]->title.String());
+			tagMessage->AddString(STORE_KEY_NAME, examples[j]->name);
 		}
+		card->SetTagMessage(tagMessage);
 
 		grid->GridLayout()->AddView(card, shown % columns, shown / columns);
 		shown++;
