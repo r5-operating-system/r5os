@@ -331,9 +331,9 @@ BString
 AppRowItem::_BusyLabel(BView* owner) const
 {
 	AppListView* list = dynamic_cast<AppListView*>(owner);
-	if (list == NULL || list->Catalog() == NULL)
+	if (list == NULL || list->BusySource() == NULL)
 		return BString();
-	return list->Catalog()->BusyLabel(fPackageName);
+	return list->BusySource()->BusyLabel(fPackageName);
 }
 
 
@@ -935,6 +935,7 @@ AppListView::AppListView(const char* name, Model* model)
 		B_WILL_DRAW | B_NAVIGABLE | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE),
 	fModel(model),
 	fCatalog(NULL),
+	fBusySource(NULL),
 	fContextMenu(false),
 	fOpensApp(true),
 	fActionsWidth(0),
@@ -1054,6 +1055,20 @@ StoreCatalog*
 AppListView::Catalog() const
 {
 	return fCatalog;
+}
+
+
+void
+AppListView::SetBusySource(StoreCatalog* catalog)
+{
+	fBusySource = catalog;
+}
+
+
+StoreCatalog*
+AppListView::BusySource() const
+{
+	return fBusySource;
 }
 
 

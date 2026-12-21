@@ -906,6 +906,7 @@ CategoryPage::CategoryPage(Model* model, StoreCatalog* catalog)
 	// .clist: the table card, as Installed and Updates; the icon 40, the
 	// line whole, 10 above and under a row
 	fList = new AppListView("category apps", model);
+	fList->SetBusySource(catalog);
 	fList->SetIconSide(40);
 	fList->SetWrapsLines(true);
 	fList->SetRowInset(10);
@@ -1151,6 +1152,7 @@ SearchPage::SearchPage(Model* model, StoreCatalog* catalog)
 
 	// The results: Name and Screenshots over the rows, then what was found
 	fList = new AppListView("results", model);
+	fList->SetBusySource(catalog);
 	fList->SetShowsScreenshots(catalog);
 	BScrollView* scroll = new BScrollView("results scroll", fList, 0, false, true,
 		B_NO_BORDER);
@@ -1404,6 +1406,7 @@ InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 	fHeader = page_header(NULL, B_TRANSLATE("Installed"), right);
 
 	fList = new AppListView("installed", model);
+	fList->SetBusySource(catalog);
 	fList->SetContextMenuEnabled(true);
 	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Version"),
 		B_TRANSLATE("Size"), B_TRANSLATE("Installed") };
@@ -1571,6 +1574,7 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 	fHeader = page_header(NULL, B_TRANSLATE("Updates"), fUpdateAll);
 
 	fList = new AppListView("updates", model);
+	fList->SetBusySource(catalog);
 	fList->SetQuietColumns(true);
 	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Version"),
 		B_TRANSLATE("Download") };
@@ -1579,6 +1583,7 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 
 	fAlsoTitle = store_section_title(B_TRANSLATE("Now also from R5"), NULL);
 	fAlsoList = new AppListView("also from R5", model);
+	fAlsoList->SetBusySource(catalog);
 	fAlsoList->SetQuietColumns(true);
 	BCard* alsoCard = table_card(fAlsoList, NULL, NULL, 0, kAlsoActions, false);
 	alsoCard->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(80 * u)));

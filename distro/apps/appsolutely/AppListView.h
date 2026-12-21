@@ -204,6 +204,11 @@ public:
 			void				ScreenshotCached(
 									const ScreenshotCoordinate& coordinate);
 
+			// The catalog whose busy labels the rows show (an install
+			// that waits or runs); NULL for none.
+			void				SetBusySource(StoreCatalog* catalog);
+			StoreCatalog*		BusySource() const;
+
 			void				SetEmptyText(const char* text);
 
 	virtual	void				Draw(BRect updateRect);
@@ -221,6 +226,7 @@ private:
 
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
+			StoreCatalog*		fBusySource;
 			bool				fContextMenu;
 			bool				fOpensApp;
 			float				fActionsWidth;
