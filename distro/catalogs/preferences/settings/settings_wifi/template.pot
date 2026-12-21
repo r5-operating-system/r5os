@@ -7,7 +7,7 @@ msgid "wifi wireless wlan ssid password network"
 msgstr ""
 
 msgctxt "Settings: Wi-Fi"
-msgid "Connect to wireless networks"
+msgid "Wireless networks"
 msgstr ""
 
 msgctxt "Settings: Wi-Fi"

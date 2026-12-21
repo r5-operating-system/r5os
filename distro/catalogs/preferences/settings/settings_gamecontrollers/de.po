@@ -28,8 +28,9 @@ msgid "Pull %name%, the left trigger"
 msgstr "%name% ziehen, den linken Trigger"
 
 #, fuzzy
+#| msgid "This controller cannot be opened."
 msgctxt "Settings: Game controllers"
-msgid "This controller cannot be opened."
+msgid "Couldn't open this controller."
 msgstr "Dieser Controller kann nicht geöffnet werden."
 
 #, fuzzy
@@ -123,9 +124,10 @@ msgid "Skip a control your controller does not have."
 msgstr "Überspringen Sie ein Bedienelement, das Ihr Controller nicht hat."
 
 #, fuzzy
+#| msgid "Test your controllers and set up their buttons"
 msgctxt "Settings: Game controllers"
-msgid "Test your controllers and set up their buttons"
-msgstr "Controller testen und ihre Tasten belegen"
+msgid "Gamepads and joysticks"
+msgstr "Gamepads und Joysticks"
 
 #, fuzzy
 msgctxt "Settings: Game controllers"

@@ -1,0 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * r5-tray only puts the tray items in the Deskbar at sign in and quits:
+ * a background program that the person never starts, so it is not in
+ * Recent (the registrar skips B_BACKGROUND_APP and B_ARGV_ONLY).
+ */
+
+resource app_signature "application/x-vnd.R5OS-tray";
+
+resource app_flags B_SINGLE_LAUNCH | B_ARGV_ONLY | B_BACKGROUND_APP;

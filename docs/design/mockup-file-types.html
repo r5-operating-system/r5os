@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Mockup - File types page</title>
+<style>
+body{margin:0;background:#7f9fd8;font:12px "Noto Sans",Arial,sans-serif;color:#222;padding:24px}
+.win{width:1030px;height:610px;position:relative;margin-top:22px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.tab{position:absolute;top:-22px;left:0;background:#ffd84a;border:1px solid #b89a20;border-bottom:none;padding:3px 14px 3px 28px;font-weight:bold;height:16px}
+.frame{position:absolute;inset:0;background:#e9e9e9;border:1px solid #9a9a9a;display:flex}
+.side{width:200px;border-right:1px solid #c8c8c8;background:#f3f3f3;display:flex;flex-direction:column}
+.list{flex:1;padding:6px 0}.li{padding:4px 10px}.li.cat{font-weight:bold;margin-top:4px}.li.sub{padding-left:26px}.li.sel{background:#3d7dd8;color:#fff}
+.sep{border-top:1px solid #ccc;margin:6px 8px}.search{margin:8px;border:1px solid #aaa;background:#fff;padding:4px 6px;color:#999}
+.main{flex:1;display:flex;flex-direction:column}
+.head{display:flex;align-items:center;padding:14px 18px 8px;border:1px solid #c8c8c8;background:#fff;margin:10px 12px 0}
+.head .t{font-size:18px;font-weight:bold}.head .s{color:#666;margin-top:2px}.head .c{color:#888;font-size:11px}
+.icon{margin-left:auto;width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#9fd3ff,#2f73c9);border:1px solid #1d4f8f;position:relative}
+.icon:after{content:"";position:absolute;right:-6px;bottom:-6px;width:20px;height:20px;border-radius:4px;background:linear-gradient(135deg,#bbb,#777);border:1px solid #444}
+.content{flex:1;display:flex;gap:14px;padding:12px 12px 6px;min-height:0}
+.box{border:1px solid #b5b5b5;border-radius:3px;padding:18px 12px 10px;position:relative;flex:1}
+.box .bt{position:absolute;top:-8px;left:10px;background:#e9e9e9;padding:0 4px;font-weight:bold}
+.row{margin:8px 0;display:flex;align-items:center;gap:8px}
+.menu{border:1px solid #999;background:#f7f7f7;padding:2px 22px 2px 6px;min-width:150px}
+.lst{background:#fff;border:1px solid #aaa;height:110px;margin:4px 0}
+.lst div{padding:3px 8px}.lst .sel{background:#3d7dd8;color:#fff}
+.btn{border:1px solid #999;background:linear-gradient(#fafafa,#e3e3e3);padding:3px 10px;border-radius:3px;display:inline-block}
+.btn.dis{color:#aaa;border-color:#c4c4c4}
+.cb{display:flex;align-items:center;gap:6px;margin:10px 0}.cb i{width:12px;height:12px;border:1px solid #777;background:#fff;display:inline-block}
+.cb i.on{background:#3d7dd8;border-color:#245aa3}
+.ex{display:grid;grid-template-columns:90px 1fr;gap:6px 10px;margin-top:12px}.ex span:nth-child(odd){color:#666}
+.radio{display:flex;gap:14px}.radio span:before{content:"\25CB ";}.radio span.on:before{content:"\25C9 ";color:#3d7dd8}
+.bottom{display:flex;gap:8px;padding:8px 12px 12px}.bottom .sp{flex:1}
+.note{max-width:1030px;margin-top:14px;color:#fff}
+</style></head><style>
+.seg{display:inline-flex;border:1px solid #9a9a9a;border-radius:6px;overflow:hidden;margin:10px 12px 0}
+.seg span{padding:4px 16px;background:#f7f7f7;border-right:1px solid #bbb}.seg span:last-child{border-right:none}
+.seg span.on{background:#3d7dd8;color:#fff}
+.big{font-size:44px;font-weight:300;letter-spacing:1px}.sub2{color:#555;margin-top:2px}
+.sw{display:inline-block;width:30px;height:16px;border-radius:9px;background:#3d7dd8;position:relative;vertical-align:middle;margin-right:8px}
+.sw:after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff}
+.dis{color:#999}.fld{border:1px solid #c4c4c4;background:#f3f3f3;padding:3px 8px;color:#999}
+.panel{background:#e9e9e9;border:1px solid #9a9a9a;width:500px;padding:10px 12px;margin-top:14px;display:inline-block;vertical-align:top;margin-right:12px}
+.panel h4{margin:0 0 8px;font-size:12px}
+.tz div{padding:3px 8px}.tz .sel{background:#3d7dd8;color:#fff}
+.lockn{color:#777;font-size:11px;margin-top:6px}
+</style><style>
+.sl{display:flex;align-items:center;gap:8px;margin:7px 0}.sl .n{width:150px}.sl .lo,.sl .hi{color:#666;font-size:11px;width:44px}.sl .hi{text-align:left}.sl .lo{text-align:right}
+.tr{flex:1;height:4px;background:#c8c8c8;border-radius:2px;position:relative}.tr i{position:absolute;top:-6px;width:14px;height:14px;border-radius:50%;background:#3d7dd8;border:1px solid #2a5fb0}
+.mouse{width:120px;height:180px;border:2px solid #777;border-radius:60px 60px 56px 56px;position:relative;background:linear-gradient(#fafafa,#e4e4e4);margin:6px auto}
+.mouse .l,.mouse .r{position:absolute;top:0;width:58px;height:70px;border-bottom:1px solid #999}
+.mouse .l{left:0;border-right:1px solid #999;border-radius:58px 0 0 0;background:#cfe0f7}.mouse .r{right:0;border-radius:0 58px 0 0}
+.mouse .w{position:absolute;left:52px;top:18px;width:14px;height:28px;border-radius:7px;background:#888}
+.cap{font-size:11px;color:#444;text-align:center}
+.test{border:1px dashed #888;height:46px;display:flex;align-items:center;justify-content:center;color:#666;margin-top:4px}
+.more{color:#245fb5;margin-top:8px}.pad{width:200px;height:120px;border:2px solid #777;border-radius:10px;margin:6px auto;background:#f2f2f2;position:relative}
+.pad .b{position:absolute;bottom:0;left:0;right:0;height:26px;border-top:1px dashed #999;display:flex}.pad .b span{flex:1;border-right:1px dashed #999}
+.pad .e{position:absolute;top:0;right:0;bottom:26px;width:22px;border-left:1px dashed #999;background:#e3ecf9}
+</style><style>
+.tl{width:250px;border:1px solid #aaa;background:#fff;height:330px;overflow:hidden;font-size:12px}
+.tl div{padding:2px 6px}.tl .g{font-weight:bold}.tl .c{padding-left:22px}.tl .s{background:#3d7dd8;color:#fff}
+.ico{width:48px;height:48px;border:1px dashed #999;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:10px;color:#777}
+.fld{display:inline-block;border:1px solid #aaa;background:#fff;padding:2px 6px;min-width:300px}
+.tag{display:inline-block;border:1px solid #aaa;border-radius:10px;padding:1px 8px;margin-right:4px;background:#f7f7f7}
+</style><body><div class="win" style="margin-bottom:24px"><div class="tab">Settings</div><div class="frame"><div class="side"><div class="list">
+  <div class="li">Home</div><div class="li cat">Personalization</div><div class="li cat">System</div>
+  <div class="li sub">Data translations</div><div class="li sub">Date and time</div><div class="li sub sel">File types</div><div class="li sub">Information</div><div class="li sub">Language and region</div><div class="li sub">…</div>
+  <div class="li cat">Devices</div><div class="li cat">Network</div><div class="li cat">Accounts</div><div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">System</div><div class="t">File types</div><div class="s">Choose which app opens each kind of file</div></div><div class="icon"></div></div>
+  <div class="content" style="gap:14px">
+   <div><div class="search" style="width:240px;margin-bottom:6px">&#128269; pdf</div><div class="tl">
+    <div class="g">&#9662; Application</div><div class="c s">PDF document</div><div class="c">PostScript</div>
+    <div class="g">&#9656; Audio</div><div class="g">&#9656; Image</div><div class="g">&#9662; Text</div><div class="c">Plain text</div><div class="c">HTML</div><div class="g">&#9656; Video</div></div>
+    <div style="font-size:11px;color:#555;margin-top:4px">application/pdf</div></div>
+   <div style="flex:1;display:flex;flex-direction:column;gap:10px">
+    <div class="row"><div class="ico">icon</div> <div><div style="font-weight:bold">PDF document</div><div style="font-size:11px;color:#555">Drop an icon here to change it</div></div></div>
+    <div class="row">Description: <span class="fld">Portable Document Format</span></div>
+    <div class="row">Extensions: <span class="tag">pdf</span> <span class="btn">Add…</span></div>
+    <div class="row">Open with: <span class="menu" style="min-width:220px">BePDF &#9662;</span> <span class="btn">Choose…</span></div>
+    <div class="row" style="justify-content:center">&#9656; More: recognition rule, Tracker information, new or delete a type</div>
+   </div></div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div></div></div><div class="win" style="margin-bottom:24px"><div class="tab">Settings</div><div class="frame"><div class="side"><div class="list">
+  <div class="li">Home</div><div class="li cat">Personalization</div><div class="li cat">System</div>
+  <div class="li sub">Data translations</div><div class="li sub">Date and time</div><div class="li sub sel">File types</div><div class="li sub">Information</div><div class="li sub">Language and region</div><div class="li sub">…</div>
+  <div class="li cat">Devices</div><div class="li cat">Network</div><div class="li cat">Accounts</div><div class="sep"></div><div class="li">About R5</div>
+ </div><div class="search">Search</div></div>
+ <div class="main">
+  <div class="head"><div><div class="c">System</div><div class="t">File types</div><div class="s">Choose which app opens each kind of file</div></div><div class="icon"></div></div>
+  <div class="content" style="gap:14px">
+   <div><div class="search" style="width:240px;margin-bottom:6px">&#128269; pdf</div><div class="tl">
+    <div class="g">&#9662; Application</div><div class="c s">PDF document</div><div class="c">PostScript</div>
+    <div class="g">&#9656; Audio</div><div class="g">&#9656; Image</div><div class="g">&#9662; Text</div><div class="c">Plain text</div><div class="c">HTML</div><div class="g">&#9656; Video</div></div>
+    <div style="font-size:11px;color:#555;margin-top:4px">application/pdf</div></div>
+   <div style="flex:1;display:flex;flex-direction:column;gap:10px">
+    <div class="row"><div class="ico">icon</div> <div><div style="font-weight:bold">PDF document</div><div style="font-size:11px;color:#555">Drop an icon here to change it</div></div></div>
+    <div class="row">Description: <span class="fld">Portable Document Format</span></div>
+    <div class="row">Extensions: <span class="tag">pdf</span> <span class="btn">Add…</span></div>
+    <div class="row">Open with: <span class="menu" style="min-width:220px">BePDF &#9662;</span> <span class="btn">Choose…</span></div>
+    <div class="box" style="flex:none"><span class="bt">More</span>
+ <div class="row">Recognition rule: <span class="fld">[0:32]( -i "%PDF")</span></div>
+ <div class="row">Extra information shown in Tracker: <span class="tag">Title</span><span class="tag">Author</span><span class="tag">Pages</span> <span class="btn">Add…</span></div>
+ <div class="row"><span class="btn">New type…</span> <span class="btn">Delete type</span></div></div>
+   </div></div>
+  <div class="bottom"><span class="btn">&#128274;</span><span class="sp"></span><span class="btn">Revert</span><span class="btn">Defaults</span></div>
+ </div></div></div><div class="note">Mockup, not the real look. One page under System. Left: search and the types by group; right: the chosen type. "More" is folded by default (second picture: unfolded). Changes apply at once and are per person. "File type…" for a single file and the window for a single program stay as windows from Tracker; FileTypes becomes a launcher to this page.</div></body></html>

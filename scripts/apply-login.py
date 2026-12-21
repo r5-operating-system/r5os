@@ -69,6 +69,7 @@ def copy_sources() -> None:
         "SignInClock.h",
         "SignInLook.h",
         "TrayApp.cpp",
+        "TrayApp.rdef",
         "main.cpp",
     ):
         shutil.copy2(SRC / name, dest / name)

@@ -91,5 +91,13 @@ static const uint32 R5_RECOVERY_SIGNED_IN = 'R5rs';
 // not while it erases the disk. Added 8 Dec 2026, after the w25 test.
 static const uint32 R5_RECOVERY_RESTART = 'R5rr';
 
+// The installer's launch job (data/launch/user) and the name of the
+// installer's thread that checks the disks for other systems
+// (BStorageKit::BSystemCheck). That thread mounts another system's
+// partition read-only and unmounts it before it ends, so the welcome screen
+// never ends an installer while it runs. Added 16 Dec 2026.
+#define R5_INSTALLER_JOB				"x-vnd.Haiku-Installer"
+#define R5_INSTALLER_CHECK_THREAD		"r5 system check"
+
 
 #endif	// _R5_INSTALLER_DESKBAR_H

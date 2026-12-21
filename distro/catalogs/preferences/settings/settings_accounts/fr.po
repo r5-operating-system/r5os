@@ -13,18 +13,21 @@ msgstr ""
 "X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
+#| msgid "The guest setting could not be changed."
 msgctxt "Settings: Users and Accounts"
-msgid "The guest setting could not be changed."
+msgid "Couldn't change the guest setting."
 msgstr "Le paramètre invité n'a pas pu être modifié."
 
 #, fuzzy
+#| msgid "Users and Accounts"
 msgctxt "Settings: Users and Accounts"
-msgid "Users and Accounts"
+msgid "Users and accounts"
 msgstr "Utilisateurs et comptes"
 
 #, fuzzy
+#| msgid "The picture could not be removed."
 msgctxt "Settings: Users and Accounts"
-msgid "The picture could not be removed."
+msgid "Couldn't remove the picture."
 msgstr "L'image n'a pas pu être retirée."
 
 #, fuzzy
@@ -38,19 +41,22 @@ msgid "No password. Everything is deleted at log out."
 msgstr "Pas de mot de passe. Tout est effacé à la déconnexion."
 
 #, fuzzy
+#| msgid "The picture could not be saved."
 msgctxt "Settings: Users and Accounts"
-msgid "The picture could not be saved."
+msgid "Couldn't save the picture."
 msgstr "L'image n'a pas pu être enregistrée."
 
 #, fuzzy
+#| msgid "The account could not be deleted."
 msgctxt "Settings: Users and Accounts"
-msgid "The account could not be deleted."
+msgid "Couldn't delete the account."
 msgstr "Le compte n'a pas pu être supprimé."
 
 #, fuzzy
+#| msgid "People on this computer."
 msgctxt "Settings: Users and Accounts"
-msgid "People on this computer."
-msgstr "Personnes sur cet ordinateur."
+msgid "People who use this computer"
+msgstr "Personnes qui utilisent cet ordinateur"
 
 #, fuzzy
 msgctxt "Settings: Users and Accounts"
@@ -85,8 +91,9 @@ msgid "Choose picture…"
 msgstr "Choisir une image…"
 
 #, fuzzy
+#| msgid "The email address could not be saved."
 msgctxt "Settings: Users and Accounts"
-msgid "The email address could not be saved."
+msgid "Couldn't save the email address."
 msgstr "L'adresse e-mail n'a pas pu être enregistrée."
 
 #, fuzzy
@@ -100,8 +107,9 @@ msgid "Remove picture"
 msgstr "Retirer l'image"
 
 #, fuzzy
+#| msgid "Tracker could not open the Shared folder."
 msgctxt "Settings: Users and Accounts"
-msgid "Tracker could not open the Shared folder."
+msgid "Couldn't open the Shared folder in Tracker."
 msgstr "Tracker n'a pas pu ouvrir le dossier partagé."
 
 #, fuzzy
@@ -136,12 +144,10 @@ msgstr ""
 "administrateur ne peut pas devenir un compte standard."
 
 #, fuzzy
+#| msgid "A standard account sees only its own card (name, email, picture, password). The account list, account types and the guest wait for an administrator's unlock."
 msgctxt "Settings: Users and Accounts"
-msgid "A standard account sees only its own card (name, email, picture, password). The account list, account types and the guest wait for an administrator's unlock."
-msgstr ""
-"Un compte standard ne voit que sa propre fiche (nom, e-mail, image, mot de "
-"passe). La liste des comptes, les types de compte et l'invité attendent le "
-"déverrouillage par un administrateur."
+msgid "A standard account sees only its own card (name, email, picture, password). Click the lock to make changes."
+msgstr "Un compte standard ne voit que sa propre fiche (nom, e-mail, image, mot de passe). Cliquez sur le cadenas pour faire des modifications."
 
 #, fuzzy
 msgctxt "Settings: Account dialogs"
@@ -238,13 +244,15 @@ msgid "Not everything could be put back:"
 msgstr "Tout n'a pas pu être rétabli :"
 
 #, fuzzy
+#| msgid "Accounts could not be read: %error%"
 msgctxt "Settings: Users and Accounts"
-msgid "Accounts could not be read: %error%"
+msgid "Couldn't read the accounts: %error%"
 msgstr "Impossible de lire les comptes : %error%"
 
 #, fuzzy
+#| msgid "That picture could not be used."
 msgctxt "Settings: Account dialogs"
-msgid "That picture could not be used."
+msgid "Couldn't use that picture."
 msgstr "Cette image n'a pas pu être utilisée."
 
 #, fuzzy
@@ -306,8 +314,9 @@ msgid "Shared folder"
 msgstr "Dossier partagé"
 
 #, fuzzy
+#| msgid "The account could not be added."
 msgctxt "Settings: Account dialogs"
-msgid "The account could not be added."
+msgid "Couldn't add the account."
 msgstr "Le compte n'a pas pu être ajouté."
 
 #, fuzzy
@@ -365,8 +374,9 @@ msgid "Admin"
 msgstr "Admin"
 
 #, fuzzy
+#| msgid "The name could not be saved."
 msgctxt "Settings: Users and Accounts"
-msgid "The name could not be saved."
+msgid "Couldn't save the name."
 msgstr "Le nom n'a pas pu être enregistré."
 
 #, fuzzy
@@ -410,13 +420,15 @@ msgid "That username is already in use."
 msgstr "Ce nom d'utilisateur est déjà utilisé."
 
 #, fuzzy
+#| msgid "Users and Accounts"
 msgctxt "Settings: Account dialogs"
-msgid "Users and Accounts"
+msgid "Users and accounts"
 msgstr "Utilisateurs et comptes"
 
 #, fuzzy
+#| msgid "The account could not be changed."
 msgctxt "Settings: Users and Accounts"
-msgid "The account could not be changed."
+msgid "Couldn't change the account."
 msgstr "Le compte n'a pas pu être modifié."
 
 #, fuzzy
@@ -435,18 +447,21 @@ msgid "Keep files"
 msgstr "Conserver les fichiers"
 
 #, fuzzy
+#| msgid "The account type could not be changed."
 msgctxt "Settings: Users and Accounts"
-msgid "The account type could not be changed."
+msgid "Couldn't change the account type."
 msgstr "Le type de compte n'a pas pu être modifié."
 
 #, fuzzy
+#| msgid "The Shared folder could not be found."
 msgctxt "Settings: Users and Accounts"
-msgid "The Shared folder could not be found."
+msgid "Couldn't find the Shared folder."
 msgstr "Le dossier partagé est introuvable."
 
 #, fuzzy
+#| msgid "The password could not be changed."
 msgctxt "Settings: Account dialogs"
-msgid "The password could not be changed."
+msgid "Couldn't change the password."
 msgstr "Le mot de passe n'a pas pu être modifié."
 
 msgctxt "Settings: Users and Accounts"

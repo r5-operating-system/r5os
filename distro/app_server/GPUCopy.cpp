@@ -13,6 +13,7 @@
 
 #include <FindDirectory.h>
 #include <driver_settings.h>
+#include <errno.h>
 #include <GraphicsDefs.h>
 #include <OS.h>
 
@@ -55,6 +56,9 @@ bool sLoaded = false;
 bool sWant = false;
 bool sForceFail = false;
 bool sDebug = false;
+// GPU performance round 1, A2 and A3: off by default (stick first).
+bool sPageFlip = false;
+bool sMultiScanout = false;
 bool sOff = false;
 bool sTookOff = false;
 const char* sOffReason = NULL;
@@ -162,16 +166,20 @@ load_settings()
 		"gpu_app_server_fail", false, false);
 	sDebug = get_driver_boolean_parameter(handle, "gpu_copy_debug", false,
 		false);
+	sPageFlip = get_driver_boolean_parameter(handle, "gpu_page_flip", false,
+		true);
+	sMultiScanout = get_driver_boolean_parameter(handle, "gpu_multi_scanout",
+		false, true);
 	unload_driver_settings(handle);
 	// I7: the copy is an AMD packet (PM4 DMA_DATA), so on another GPU the
 	// CPU copy stays, and the compositor's scanout with it, which imports
-	// this back buffer (docs/design/INTEL-GPU-PLAN.md, I7).
+	// this back buffer (docs/design/INTEL-GPU-PLAN.md, I7; #5649).
 	if (sWant && !GPUNode::IsAmd()) {
 		sWant = false;
 		fprintf(stderr, "app_server: gpu copy not on %s: AMD only, CPU "
 			"copy\n", GPUNode::Driver());
-		syslog(LOG_INFO, "app_server: gpu copy not on %s: AMD only, CPU "
-			"copy\n", GPUNode::Driver());
+		syslog(LOG_INFO, "app_server: gpu copy not on %s: AMD only, "
+			"CPU copy\n", GPUNode::Driver());
 	}
 }
 
@@ -276,11 +284,12 @@ free_back()
 	generation.
 */
 bool
-ensure_scanout(RenderingBuffer* back, r5_gpu_scanout* scan)
+ensure_scanout_sized(uint32 width, uint32 height, uint32 pitch,
+	r5_gpu_scanout* scan)
 {
-	if (sScanHandle != 0 && (sScanWidth != back->Width()
-			|| sScanHeight != back->Height()
-			|| sScanPitch != back->BytesPerRow())) {
+	// pitch 0: any pitch (A3, a desktop back buffer has its own)
+	if (sScanHandle != 0 && (sScanWidth != width || sScanHeight != height
+			|| (pitch != 0 && sScanPitch != pitch))) {
 		r5_gpu_bo gone;
 		memset(&gone, 0, sizeof(gone));
 		gone.size = (uint32)sizeof(gone);
@@ -292,7 +301,7 @@ ensure_scanout(RenderingBuffer* back, r5_gpu_scanout* scan)
 	memset(scan, 0, sizeof(*scan));
 	if (sScanHandle == 0) {
 		scan->size = (uint32)sizeof(*scan);
-		scan->version = 1;
+		scan->which = R5_GPU_SCANOUT_MAIN;
 		if (ioctl(sFd, R5_GPU_SCANOUT_BO, scan, sizeof(*scan)) != 0) {
 			off("scanout refused");
 			return false;
@@ -311,6 +320,14 @@ ensure_scanout(RenderingBuffer* back, r5_gpu_scanout* scan)
 		scan->gpu_va = sScanVa;
 	}
 	return true;
+}
+
+
+bool
+ensure_scanout(RenderingBuffer* back, r5_gpu_scanout* scan)
+{
+	return ensure_scanout_sized(back->Width(), back->Height(),
+		back->BytesPerRow(), scan);
 }
 
 
@@ -340,6 +357,19 @@ open_node()
 	sFd = open(GPUNode::Path(), O_RDWR);
 	if (sFd < 0) {
 		off("no render node");
+		return false;
+	}
+	/* K14: the sequence numbers of interface 2 are scheduler numbers; a
+	 * driver of another major version reads them differently. */
+	r5_gpu_info info;
+	memset(&info, 0, sizeof(info));
+	info.size = sizeof(info);
+	info.version = 1;
+	if (ioctl(sFd, R5_GPU_GET_INFO, &info, sizeof(info)) != 0
+		|| info.api_major != R5_GPU_API_MAJOR) {
+		off("gpu interface version");
+		close(sFd);
+		sFd = -1;
 		return false;
 	}
 	r5_gpu_ctx ctx;
@@ -714,7 +744,7 @@ GPUCopy::Copy(const BRegion& region, RenderingBuffer* back,
 	r5_gpu_cs cs;
 	memset(&cs, 0, sizeof(cs));
 	cs.size = (uint32)sizeof(cs);
-	cs.version = 1;
+	cs.version = R5_GPU_SEQUENCE_VERSION;
 	cs.context = 1;
 	cs.ib_count = 1;
 	cs.ibs = (uint64)(addr_t)&ib;
@@ -726,7 +756,7 @@ GPUCopy::Copy(const BRegion& region, RenderingBuffer* back,
 	r5_gpu_fence fence;
 	memset(&fence, 0, sizeof(fence));
 	fence.size = (uint32)sizeof(fence);
-	fence.version = 1;
+	fence.version = R5_GPU_SEQUENCE_VERSION;
 	fence.sequence = cs.sequence;
 	fence.timeout_us = 100000;
 	if (ioctl(sFd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0) {
@@ -792,6 +822,156 @@ GPUCopy::ExportForCompositor(RenderingBuffer* back, uint8 backToken[16],
 	}
 	pthread_mutex_unlock(&sScanLock);
 	return ok;
+}
+
+
+void
+GPUCopy::FrameBufferGone()
+{
+	pthread_mutex_lock(&sScanLock);
+	if (sScanHandle != 0 && sFd >= 0) {
+		r5_gpu_bo gone;
+		memset(&gone, 0, sizeof(gone));
+		gone.size = (uint32)sizeof(gone);
+		gone.version = 1;
+		gone.handle = sScanHandle;
+		ioctl(sFd, R5_GPU_BO_FREE, &gone, sizeof(gone));
+	}
+	sScanHandle = 0;
+	sGeneration++;
+	pthread_mutex_unlock(&sScanLock);
+}
+
+
+bool
+GPUCopy::ExportDesktopForCompositor(RenderingBuffer* back, uint32 mainWidth,
+	uint32 mainHeight, uint8 backToken[16], uint8 scanToken[16],
+	uint32* scanPitch, uint32* generation)
+{
+	load_settings();
+	if (!sWant || sOff || back == NULL || back->Bits() != sBits || sFd < 0
+		|| sBackHandle == 0 || mainWidth > back->Width()
+		|| mainHeight > back->Height())
+		return false;
+	r5_gpu_scanout scan;
+	pthread_mutex_lock(&sScanLock);
+	bool ok = ensure_scanout_sized(mainWidth, mainHeight, 0, &scan)
+		&& scan.width == mainWidth && scan.height == mainHeight
+		&& export_bo(sBackHandle, backToken)
+		&& export_bo(sScanHandle, scanToken);
+	if (ok) {
+		*scanPitch = scan.bytes_per_row;
+		*generation = sGeneration;
+	}
+	pthread_mutex_unlock(&sScanLock);
+	return ok;
+}
+
+
+bool
+GPUCopy::NewScanout(uint32 width, uint32 height, uint32 bytesPerRow,
+	bool cpu, Scanout* scanout)
+{
+	load_settings();
+	memset(scanout, 0, sizeof(*scanout));
+	scanout->area = -1;
+	if (!sWant || sOff)
+		return false;
+	pthread_mutex_lock(&sScanLock);
+	if (!open_node()) {
+		pthread_mutex_unlock(&sScanLock);
+		return false;
+	}
+	r5_gpu_scanout scan;
+	memset(&scan, 0, sizeof(scan));
+	scan.size = (uint32)sizeof(scan);
+	scan.which = R5_GPU_SCANOUT_NEW;
+	scan.width = width;
+	scan.height = height;
+	scan.bytes_per_row = bytesPerRow;
+	scan.format = (uint32)B_RGB32;
+	int result = ioctl(sFd, R5_GPU_SCANOUT_BO, &scan, sizeof(scan));
+	int error = errno;
+	pthread_mutex_unlock(&sScanLock);
+	if (result != 0) {
+		// Once: a size or pitch the kernel refuses, or a full VRAM.
+		static bool sLogged = false;
+		if (!sLogged) {
+			sLogged = true;
+			syslog(LOG_INFO, "app_server: scanout buffer %" B_PRIu32 "x%"
+				B_PRIu32 " pitch %" B_PRIu32 " refused: %s\n", width, height,
+				bytesPerRow, strerror(error));
+		}
+		return false;
+	}
+	scanout->handle = scan.handle;
+	scanout->width = width;
+	scanout->height = height;
+	scanout->bytesPerRow = bytesPerRow;
+	scanout->displayOffset = scan.display_offset;
+	scanout->bytes = scan.bytes;
+	if (cpu) {
+		r5_gpu_bo bo;
+		memset(&bo, 0, sizeof(bo));
+		bo.size = (uint32)sizeof(bo);
+		bo.version = 1;
+		bo.handle = scan.handle;
+		area_info info;
+		if (ioctl(sFd, R5_GPU_BO_MAP, &bo, sizeof(bo)) != 0
+			|| get_area_info(bo.area, &info) != B_OK) {
+			FreeScanout(scanout);
+			return false;
+		}
+		scanout->area = bo.area;
+		scanout->bits = info.address;
+	}
+	return true;
+}
+
+
+void
+GPUCopy::FreeScanout(Scanout* scanout)
+{
+	if (scanout == NULL || scanout->handle == 0 || sFd < 0)
+		return;
+	if (scanout->area >= 0)
+		delete_area(scanout->area);
+	r5_gpu_bo gone;
+	memset(&gone, 0, sizeof(gone));
+	gone.size = (uint32)sizeof(gone);
+	gone.version = 1;
+	gone.handle = scanout->handle;
+	ioctl(sFd, R5_GPU_BO_FREE, &gone, sizeof(gone));
+	memset(scanout, 0, sizeof(*scanout));
+	scanout->area = -1;
+}
+
+
+bool
+GPUCopy::ExportScanout(const Scanout& scanout, uint8 token[16])
+{
+	if (scanout.handle == 0 || sFd < 0)
+		return false;
+	pthread_mutex_lock(&sScanLock);
+	bool ok = export_bo(scanout.handle, token);
+	pthread_mutex_unlock(&sScanLock);
+	return ok;
+}
+
+
+bool
+GPUCopy::PageFlipWanted()
+{
+	load_settings();
+	return sPageFlip;
+}
+
+
+bool
+GPUCopy::MultiScanoutWanted()
+{
+	load_settings();
+	return sMultiScanout;
 }
 
 

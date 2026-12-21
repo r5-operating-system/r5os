@@ -370,4 +370,18 @@ status_t	r5_find_user_folder(r5_user_folder folder, BPath* path,
 bool		r5_is_haiku_loader(const char* path);
 
 
+// #pragma mark - Atomic file install (added 17 Dec 2026)
+
+
+// Move or copy the file at "sourcePath" into "targetDirectory" under the name
+// "targetName", replacing an existing file only once the whole copy has
+// succeeded. Tries a direct move first; when that fails, copies into a hidden
+// temporary file (leading dot) inside "targetDirectory" via BCopyEngine and
+// renames it onto the destination. On any error the temporary file is removed
+// and an existing destination file stays untouched. Used by the Data
+// translations Settings page and the DataTranslations launcher.
+status_t	r5_install_file(const char* sourcePath, const char* targetDirectory,
+				const char* targetName);
+
+
 #endif	// _R5_STORAGE_H

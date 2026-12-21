@@ -82,8 +82,7 @@ if [[ -f "$deskSrc" ]]; then
 fi
 
 # The image gets the Deskbar mark, the logo, the splash, and the About symbol.
-# Previews in distro/artwork/brand-kit/ stay out of the image. The disk badge
-# is compiled from r5_disk_badge.h.
+# Previews in distro/artwork/brand-kit/ stay out of the image.
 symbolSrc="$ROOT/distro/artwork/r5-symbol.png"
 symbolDst="$ROOT/haiku/data/artwork/r5-symbol.png"
 if [[ -f "$symbolSrc" ]]; then
@@ -139,6 +138,9 @@ python3 "$ROOT/scripts/apply-writan.py" "$ROOT/haiku"
 # Sendan, the mail app (docs/design/MAIL.md); after apply-r5ui.py and
 # apply-writan.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-sendan.py" "$ROOT/haiku"
+# Doubles, the sliding number game (docs/design/DOUBLES.md); links
+# libr5game.so from apply-game.py.
+python3 "$ROOT/scripts/apply-doubles.py" "$ROOT/haiku"
 # Quick Preview (docs/design/TRACKER-2027.md); after Aomi and Writan, whose
 # lines it follows.
 python3 "$ROOT/scripts/apply-quickpreview.py" "$ROOT/haiku"
@@ -148,6 +150,9 @@ python3 "$ROOT/scripts/apply-archive.py" "$ROOT/haiku"
 # libr5storage.so, the Documents folder (docs/LIBR5.md, "Storage calls");
 # after apply-archive.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-storage.py" "$ROOT/haiku"
+# libr5media.so, the sound devices and virtual surround (docs/LIBR5.md,
+# "Media calls"); after apply-storage.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-r5media.py" "$ROOT/haiku"
 # libr5online.so, the Online Accounts Kit (docs/LIBR5.md, "Online accounts");
 # after apply-storage.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-online.py" "$ROOT/haiku"

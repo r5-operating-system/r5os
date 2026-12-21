@@ -54,12 +54,19 @@ GPUNode::IsAmd()
 }
 
 
+/*static*/ bool
+GPUNode::IsIntel()
+{
+	return strcmp(Driver(), "intel_extreme") == 0;
+}
+
+
 /*static*/ const char*
 GPUNode::VulkanName()
 {
 	if (IsAmd())
 		return "radv";
-	if (strcmp(Driver(), "intel_extreme") == 0)
+	if (IsIntel())
 		return "anv";
 	return "gpu";
 }

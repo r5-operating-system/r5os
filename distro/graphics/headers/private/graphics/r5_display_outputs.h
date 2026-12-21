@@ -36,6 +36,18 @@
 #define R5_SET_DISPLAY_OUTPUT_MODE		0x52356f03
 #define R5_DISPLAY_OUTPUT_OFF			0x52356f04
 #define R5_DISPLAY_OUTPUTS_GENERATION	0x52356f05
+// 15 Dec 2026 (GPU performance round 1, A2 and A3): show another buffer on
+// a screen at its next vertical blank, and ask whether that happened.
+#define R5_DISPLAY_FLIP					0x52356f06
+#define R5_DISPLAY_FLIP_PENDING			0x52356f07
+
+// The screen index of the main screen in the two flip hooks; any other
+// index is an output index as above (the output must be started).
+#define R5_DISPLAY_MAIN_SCREEN			0xffffffffu
+// The display offset that puts the screen's own buffer back: the boot frame
+// buffer of the main screen, the buffer R5_SET_DISPLAY_OUTPUT_MODE returned
+// for an output.
+#define R5_DISPLAY_FLIP_OWN				0xffffffffffffffffull
 
 #define R5_DISPLAY_OUTPUT_MAX_MODES		8
 
@@ -74,6 +86,40 @@ typedef status_t (*r5_set_display_output_mode_hook)(uint32 index,
 typedef status_t (*r5_display_output_off_hook)(uint32 index);
 // Changes whenever an output was plugged in, unplugged, started or stopped.
 typedef uint32 (*r5_display_outputs_generation_hook)(void);
+// Shows the buffer at displayOffset (r5_gpu_scanout.display_offset, a GPU
+// buffer from R5_GPU_SCANOUT_BO) on the screen from its next
+// vertical blank on; R5_DISPLAY_FLIP_OWN puts the screen's own buffer back.
+// The buffer has the width, height and bytes per row of the screen's own
+// buffer (a flip changes only the address, as Linux's fast plane update):
+// another size is B_BAD_VALUE. A mode change of the screen puts its own
+// buffer back; a commit for another screen (hot plug) keeps the shown one.
+// The caller keeps the buffer until another one is shown and the flip is no
+// longer pending.
+typedef status_t (*r5_display_flip_hook)(uint32 index, uint64 displayOffset,
+	uint32 width, uint32 height, uint32 bytesPerRow);
+// 1 while the screen still shows the buffer before the last flip, 0 once it
+// shows the new one, a negative error when the screen shows nothing.
+typedef int32 (*r5_display_flip_pending_hook)(uint32 index);
+
+
+// The hardware pointer (#5609, "hardware_cursor true" in the radeon_hd
+// settings): B_MOVE_CURSOR gets a point on the desktop, and this hook says
+// where each screen sits on it, so the accelerant shows the pointer on every
+// screen it is over. The main screen's top left is (mainLeft, mainTop);
+// every output app_server started is listed by its index with its top left.
+// An output that is not listed shows no pointer; an output that still
+// mirrors the main screen shows it where the main screen does. NULL when
+// the accelerant has no hardware pointer; app_server then draws it.
+#define R5_DISPLAY_CURSOR_PLACES		0x52356f08
+
+typedef struct r5_display_cursor_place {
+	uint32			index;
+	int32			left;
+	int32			top;
+} r5_display_cursor_place;
+
+typedef status_t (*r5_display_cursor_places_hook)(int32 mainLeft,
+	int32 mainTop, const r5_display_cursor_place* places, uint32 count);
 
 
 #endif	// R5_DISPLAY_OUTPUTS_H

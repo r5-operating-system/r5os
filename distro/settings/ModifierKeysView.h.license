@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2011-2023 Haiku, Inc.
+SPDX-License-Identifier: MIT
+Copied from Haiku src/preferences/keymap/ModifierKeysWindow.h and renamed ModifierKeysView (a view instead of a window, for the Keyboard page of Settings); the MIT notice stays in the file. The R5 changes are SPDX snippets, MIT.

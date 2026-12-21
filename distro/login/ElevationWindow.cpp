@@ -349,6 +349,10 @@ ElevationWindow::ElevationWindow(const BMessage& info, BBitmap* screen)
 				BUserCard* card = new BUserCard(login, login,
 					info.GetString("admin name", i, login),
 					B_TRANSLATE("Administrator"), fCardAvatar, pick);
+				// the administrator's own photo (libr5ui, #5695)
+				BBitmap* picture = r5_account_picture(login, 0);
+				card->SetPicture(picture);
+				delete picture;
 				grid->AddView(card, i % 2, i / 2);
 			}
 			fCards = cards;
@@ -358,9 +362,13 @@ ElevationWindow::ElevationWindow(const BMessage& info, BBitmap* screen)
 			fList = new BListView("admins");
 			for (int32 i = 0; i < count; i++) {
 				const char* login = info.GetString("admin login", i, "");
-				fList->AddItem(new BUserListItem(login,
+				BUserListItem* item = new BUserListItem(login,
 					info.GetString("admin name", i, login),
-					B_TRANSLATE("Administrator"), fListAvatar));
+					B_TRANSLATE("Administrator"), fListAvatar);
+				BBitmap* picture = r5_account_picture(login, 0);
+				item->SetPicture(picture);
+				delete picture;
+				fList->AddItem(item);
 			}
 			fList->SetSelectionMessage(login_local_message(kMsgPickList));
 			BScrollView* scroll = new BScrollView("adminScroll", fList, 0,

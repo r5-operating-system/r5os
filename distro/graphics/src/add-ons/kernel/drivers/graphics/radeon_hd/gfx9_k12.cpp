@@ -305,32 +305,18 @@ kvram(void* cookie, uint64 bytes, uint64 align, uint64* offset, uint8** address)
 {
 	radeon_info* info = (radeon_info*)cookie;
 	radeon_shared_info* shared = info->shared_info;
-	if (offset == NULL || bytes == 0 || shared == NULL)
+	if (offset == NULL || bytes == 0 || shared == NULL
+		|| info->kernel_window == NULL)
 		return B_BAD_VALUE;
-	if (align < 4096)
-		align = 4096;
-	uint64 start = shared->vram_pool_offset;
-	uint64 end = start + shared->vram_pool_bytes;
-	uint64 cursor = shared->vram_pool_cursor;
-	r5_vram_hole holes[R5_VRAM_HOLES];
 	uint64 placed = 0;
-	int i;
-	for (i = 0; i < R5_VRAM_HOLES; i++) {
-		holes[i].offset = shared->vram_hole_offset[i];
-		holes[i].bytes = shared->vram_hole_bytes[i];
-	}
-	if (!r5_vram_bump(cursor, start, end, bytes, align, holes,
-			R5_VRAM_HOLES, sTmrClaim, &placed))
-		return B_NO_MEMORY;
-	if (info->kernel_window == NULL || placed < shared->vram_pool_offset)
-		return B_NO_MEMORY;
+	status_t status = radeon_vram_pool_alloc(*info, bytes, align,
+		kVramPoolKernel | (sTmrClaim != 0 ? kVramPoolClaim : 0), &placed);
+	if (status != B_OK)
+		return status;
 	if (sTmrClaim) {
-		shared->vram_hole_offset[0] = placed;
-		shared->vram_hole_bytes[0] = bytes;
 		dprintf("radeon_hd: psp tmr claim 0x%llx+0x%llx\n",
 			(unsigned long long)placed, (unsigned long long)bytes);
 	}
-	shared->vram_pool_cursor = placed + bytes;
 	*offset = placed;
 	if (address != NULL) {
 		*address = info->kernel_window
@@ -1837,17 +1823,18 @@ r5_gfx9_alloc_user_vram_raw(uint64 bytes, uint64* offset, uint8** cpuOut)
 	if (!r5_span_has_room(sUserSpans, kUserSpanCount))
 		return B_NO_MEMORY;
 	// Page tables are bumped from the same pool (vm_page_alloc); keep
-	// R5_VM_RESERVED_VRAM for them, as Linux does.
-	radeon_shared_info* shared = sInfo != NULL ? sInfo->shared_info : NULL;
-	if (shared == NULL
-		|| !r5_vram_keeps_tables(shared->vram_pool_cursor,
-			shared->vram_pool_offset + shared->vram_pool_bytes, bytes))
+	// R5_VM_RESERVED_VRAM for them, as Linux does. Check and allocate
+	// atomically under sVramPoolLock.
+	if (sInfo == NULL || sInfo->shared_info == NULL
+		|| sInfo->kernel_window == NULL)
 		return B_NO_MEMORY;
-	uint8* address = NULL;
 	uint64 bumped = 0;
-	status_t status = r5_gfx9_alloc_vram(bytes, 4096, &bumped, &address);
+	status_t status = radeon_vram_pool_alloc(*sInfo, bytes, 4096,
+		kVramPoolKernel | kVramPoolKeepTables, &bumped);
 	if (status != B_OK)
 		return status;
+	uint8* address = sInfo->kernel_window
+		+ (bumped - sInfo->shared_info->vram_pool_offset);
 	if (!r5_span_add(sUserSpans, kUserSpanCount, bumped, bytes))
 		return B_NO_MEMORY;
 	for (int i = 0; i < kUserSpanCount; i++) {
@@ -2290,6 +2277,13 @@ r5_gfx9_vmid_per_file(void)
 }
 
 
+extern "C" bool
+r5_gfx9_started(void)
+{
+	return sGfx9Started;
+}
+
+
 r5_vm*
 r5_gfx9_shared_vm(void)
 {
@@ -2302,6 +2296,7 @@ r5_gfx9_shared_vm(void)
  * writes a whole range and then flushes once. With the GPU lock. */
 static int32 sMapBatchDepth = 0;
 static bool sMapBatchPending = false;
+static bool sMapBatchTouchVmid1 = false;
 
 
 void
@@ -2315,9 +2310,12 @@ r5_gfx9_vm_map_batch(int on)
 		sMapBatchDepth--;
 	/* At every end, also a nested one: a flush may follow it. */
 	if (sMapBatchPending) {
+		bool touchVmid1 = sMapBatchTouchVmid1;
 		sMapBatchPending = false;
+		sMapBatchTouchVmid1 = false;
 		asm volatile("sfence" ::: "memory");
-		r5_gfx9_vmid1_touch();
+		if (touchVmid1)
+			r5_gfx9_vmid1_touch();
 	}
 }
 
@@ -2331,11 +2329,17 @@ r5_gfx9_vm_map(r5_vm* vm, uint64 va, uint64 pte)
 		return false;
 	if (sMapBatchDepth > 0) {
 		sMapBatchPending = true;
+		if (!r5_gfx9_flush_on_change() || vm == &sVm)
+			sMapBatchTouchVmid1 = true;
 		return true;
 	}
 	asm volatile("sfence" ::: "memory");
-	/* A cleared PTE is an unmap. The next user job flushes that. */
-	r5_gfx9_vmid1_touch();
+	/* A cleared PTE is an unmap. The next user job flushes that. With
+	 * gfx9_flush_on_change a file's own tree is not counted here: its
+	 * tlbSeq changed, so r5_vmid_reserve asks for that VMID's flush
+	 * (GPU performance round 1, K3). The shared tree still is. */
+	if (!r5_gfx9_flush_on_change() || vm == &sVm)
+		r5_gfx9_vmid1_touch();
 	return true;
 }
 

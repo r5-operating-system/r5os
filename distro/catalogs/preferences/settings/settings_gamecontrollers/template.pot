@@ -14,7 +14,7 @@ msgid "Pull %name%, the left trigger"
 msgstr ""
 
 msgctxt "Settings: Game controllers"
-msgid "This controller cannot be opened."
+msgid "Couldn't open this controller."
 msgstr ""
 
 msgctxt "Settings: Game controllers"
@@ -90,7 +90,7 @@ msgid "Skip a control your controller does not have."
 msgstr ""
 
 msgctxt "Settings: Game controllers"
-msgid "Test your controllers and set up their buttons"
+msgid "Gamepads and joysticks"
 msgstr ""
 
 msgctxt "Settings: Game controllers"

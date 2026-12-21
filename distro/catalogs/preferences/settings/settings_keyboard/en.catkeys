@@ -1,8 +1,88 @@
-1	english	x-vnd.R5OS-settings_keyboard	2897133865
-Opens the existing program in its own window.	Settings: Launcher pages		Opens the existing program in its own window.
+1	english	x-vnd.R5OS-settings_keyboard	822338482
+Key	Modifier keys window	As in a computer keyboard key	Key
+PG ↑	Keyboard Layout View	Very short for 'page up'	PG ↑
+Layout:	Settings: Keyboard		Layout:
+Repeat rate	Settings: Keyboard		Repeat rate
+Scroll Lock	Keyboard Layout View		Scroll Lock
+Right Option	Keyboard Layout View		Right Option
+Warning: left and right key roles do not match	Modifier keys window		Warning: left and right key roles do not match
+Option:	Modifier keys window	Option key role name	Option:
+Right Shift	Keyboard Layout View		Right Shift
+PAGE ↓	Keyboard Layout View		PAGE ↓
+DEL	Keyboard Layout View		DEL
+Modifier keys	Settings: Keyboard		Modifier keys
+At start	Settings: Keyboard		At start
+Num Lock on	Settings: Keyboard		Num Lock on
+Long	Settings: Keyboard		Long
+Layout, key repeat and modifier keys	Settings: Keyboard	Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short	Layout, key repeat and modifier keys
+CAPS	Keyboard Layout View	Very short for 'caps lock'	CAPS
+Role	Modifier keys window	As in the role of a modifier key	Role
+Dead keys	Settings: Keyboard		Dead keys
+Diaeresis ( ¨ )	Settings: Keyboard		Diaeresis ( ¨ )
+Option	Keyboard Layout View	Option key	Option
+Ctrl key	Modifier keys window	Label of key farthest from the spacebar, usually Ctrle.g. Strg for German keyboard	Ctrl key
+Special keys	Settings: Keyboard		Special keys
+Circumflex ( ^ )	Settings: Keyboard		Circumflex ( ^ )
+Tilde ( ~ )	Settings: Keyboard		Tilde ( ~ )
+CAPS LOCK	Keyboard Layout View		CAPS LOCK
+Control:	Modifier keys window	Control key role name	Control:
+Disabled	Modifier keys window	Do nothing	Disabled
+PRINT	Keyboard Layout View		PRINT
+ESC	Keyboard Layout View		ESC
+CTRL	Keyboard Layout View	Very short for 'control'	CTRL
+PAGE ↑	Keyboard Layout View		PAGE ↑
+Menu	Keyboard Layout View	Menu key	Menu
+Fast	Settings: Keyboard		Fast
+Right Command	Keyboard Layout View		Right Command
+PG ↓	Keyboard Layout View	Very short for 'page down'	PG ↓
+Win/Cmd key	Modifier keys window	Label of the \"Windows\" key (PC)/Command key (Mac)	Win/Cmd key
+HOME	Keyboard Layout View		HOME
+Delay until repeat	Settings: Keyboard		Delay until repeat
+COMMAND	Keyboard Layout View		COMMAND
+Acute ( ´ )	Settings: Keyboard		Acute ( ´ )
+Alt/Opt key	Modifier keys window	Label of Alt key (PC)/Option key (Mac)	Alt/Opt key
+SHIFT	Keyboard Layout View		SHIFT
+Layout	Settings: Keyboard		Layout
+Command:	Modifier keys window	Command key role name	Command:
+Short	Settings: Keyboard		Short
+Press a key to see it. Drag one key onto another to swap them, or right-click a key for more options.	Settings: Keyboard		Press a key to see it. Drag one key onto another to swap them, or right-click a key for more options.
+Caps Lock:	Modifier keys window	Caps Lock key role name	Caps Lock:
+keyboard keymap layout keys repeat delay typing dead modifier shift control alt option command caps num lock shortcut	Settings: Keyboard	Search words, separated by spaces. Keep the English words and add words in your language.	keyboard keymap layout keys repeat delay typing dead modifier shift control alt option command caps num lock shortcut
+Shift:	Modifier keys window	Shift key role name	Shift:
+Left Command	Keyboard Layout View		Left Command
+Slow	Settings: Keyboard		Slow
+Left Option	Keyboard Layout View		Left Option
+Keyboard:	Settings: Keyboard		Keyboard:
+Try it here:	Settings: Keyboard		Try it here:
+MENU	Keyboard Layout View		MENU
+NUM LOCK	Keyboard Layout View		NUM LOCK
+Alt (Haiku)	Settings: Keyboard		Alt (Haiku)
+Error: duplicate keys	Modifier keys window		Error: duplicate keys
+NUM	Keyboard Layout View	Very short for 'num lock'	NUM
+Typing	Settings: Keyboard		Typing
+Shortcut key:	Settings: Keyboard		Shortcut key:
+Ctrl (Windows and Linux)	Settings: Keyboard		Ctrl (Windows and Linux)
+A dead key adds an accent to the next letter.	Settings: Keyboard		A dead key adds an accent to the next letter.
+Shift key	Modifier keys window	Label of key above Ctrl, usually Shift	Shift key
+PAUSE	Keyboard Layout View		PAUSE
+Right Control	Keyboard Layout View		Right Control
+Control	Keyboard Layout View	Control key	Control
+Key repeat	Settings: Keyboard		Key repeat
+CMD	Keyboard Layout View	Very short for 'command'	CMD
+Remove	Keyboard Layout View		Remove
+Command	Keyboard Layout View	Command key	Command
+Caps Lock	Keyboard Layout View		Caps Lock
+Left Shift	Keyboard Layout View		Left Shift
+Shift	Keyboard Layout View	Shift key	Shift
+CONTROL	Keyboard Layout View		CONTROL
+SCROLL	Keyboard Layout View		SCROLL
+Save as…	Settings: Keyboard		Save as…
+INS	Keyboard Layout View		INS
+Caps Lock key	Modifier keys window	Label of key above Shift, usually Caps Lock	Caps Lock key
 Keyboard	Settings: Keyboard		Keyboard
-keymap layout keys	Settings: Keyboard	Search words, separated by spaces. Keep the English words and add words in your language.	keymap layout keys
-OK	Settings: Launcher pages		OK
-Could not open %name%.	Settings: Launcher pages		Could not open %name%.
-Keymap and the typing repeat rate.	Settings: Keyboard		Keymap and the typing repeat rate.
-Open	Settings: Launcher pages		Open
+OPTION	Keyboard Layout View		OPTION
+OPT	Keyboard Layout View	Very short for 'option'	OPT
+Grave ( ` )	Settings: Keyboard		Grave ( ` )
+END	Keyboard Layout View		END
+Left Control	Keyboard Layout View		Left Control
+Num Lock	Keyboard Layout View		Num Lock

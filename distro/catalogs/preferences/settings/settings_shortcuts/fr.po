@@ -1,0 +1,189 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_shortcuts\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+#| msgid "Open %program%"
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Open %app%"
+msgstr "Ouvrir %app%"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Brightness down"
+msgstr "Luminosité moins"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Volume up"
+msgstr "Volume plus"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "No action yet"
+msgstr "Pas encore d'action"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Mute"
+msgstr "Muet"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Run: %command%"
+msgstr "Exécuter : %command%"
+
+#, fuzzy
+#| msgid "The keyboard shortcuts could not be saved: %error%"
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Couldn't save the keyboard shortcuts: %error%"
+msgstr "Impossible d'enregistrer les raccourcis clavier : %error%"
+
+#, fuzzy
+#| msgid "%keys% already does \"%action%\". Do you want it to do this instead?"
+msgctxt "Settings: Keyboard shortcuts"
+msgid "%keys% is already used for \"%action%\". Use it for this instead?"
+msgstr "%keys% est déjà utilisé pour « %action% ». L'utiliser pour ceci à la place ?"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Remove"
+msgstr "Supprimer"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Brightness up"
+msgstr "Luminosité plus"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Action"
+msgstr "Action"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Not set"
+msgstr "Non défini"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "shortcut shortcuts hotkey key keys keyboard combination program command volume brightness mute"
+msgstr "shortcut shortcuts hotkey key keys keyboard combination program command volume brightness mute raccourci touche clavier combinaison programme commande luminosité muet"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Turn the sound down"
+msgstr "Baisser le son"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Replace"
+msgstr "Remplacer"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Turn the sound up"
+msgstr "Monter le son"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Mute or unmute the microphone"
+msgstr "Couper ou rétablir le micro"
+
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+#, fuzzy
+#| msgid "Start programs and commands with your own keys"
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Keyboard shortcuts for apps and commands"
+msgstr "Raccourcis clavier pour apps et commandes"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Keyboard shortcuts"
+msgstr "Raccourcis clavier"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Shortcut"
+msgstr "Raccourci"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Mute or unmute the sound"
+msgstr "Couper ou rétablir le son"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Cancel"
+msgstr "Annuler"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Make the screen brighter"
+msgstr "Rendre l'écran plus lumineux"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Keys:"
+msgstr "Touches :"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Key"
+msgstr "Touche"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Choose…"
+msgstr "Choisir…"
+
+#, fuzzy
+#| msgid "Open a program"
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Open an app"
+msgstr "Ouvrir une app"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Click and press the keys. Esc cancels."
+msgstr "Cliquez et appuyez sur les touches. Échap annule."
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Add shortcut"
+msgstr "Ajouter un raccourci"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Microphone mute"
+msgstr "Micro muet"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Run a command"
+msgstr "Exécuter une commande"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Make the screen darker"
+msgstr "Rendre l'écran plus sombre"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Press the keys…"
+msgstr "Appuyez sur les touches…"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Action:"
+msgstr "Action :"
+
+#, fuzzy
+msgctxt "Settings: Keyboard shortcuts"
+msgid "Volume down"
+msgstr "Volume moins"

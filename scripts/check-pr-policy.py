@@ -42,7 +42,7 @@ Checks:
 	                r5-pebble-3d.json and of its own body that the
 	                generator wrote. The WavePebble 3D program icon must
 	                hold the pebble's style and paths byte for byte (the
-	                generator adds a soft light). Every file of distro/ is
+	                generator places it in perspective). Every file of distro/ is
 	                read, not only the changed ones.
 	license-info    Settings > About R5 > License info lists what R5 ships
 	                (owner, 10 Dec 2026): every "###" section of
@@ -112,6 +112,11 @@ haiku-style:
 	                                 after && or ||, or no comparison after
 	                                 the call (on its line or the next)
 	review-bautolock            R16  BAutolock instead of AutoLock
+	review-return-address       R17  ReturnAddress().Team() or
+	                                 IsSourceRemote(), also .Team() on a
+	                                 messenger taken from ReturnAddress():
+	                                 the reply address is the sender's
+	                                 choice, not who sent the message
 	review-kernel-stack         R7   a local array of 512 bytes or more in a
 	                                 function body of kernel code (a path
 	                                 with /kernel/, not a header; not a
@@ -724,8 +729,7 @@ def reuse_covers(globs: list[str], path: str) -> bool:
 PEBBLE_SOURCE = "distro/artwork/r5-symbol.hvif"
 PEBBLE_HEADER = "distro/desktop/headers/private/interface/R5Pebble.h"
 PEBBLE_ABOUT_RDEF = "distro/rest/src/apps/aboutsystem/AboutSystem.rdef"
-PEBBLE_SETTINGS_RDEF = "distro/settings/Settings.rdef"
-# The program icon of WavePebble 3D: the pebble with a soft light, written
+# The program icon of WavePebble 3D: the pebble in perspective, written
 # by the generator. Its icon holds the pebble's style and paths byte for byte.
 PEBBLE_WAVE_RDEF = "distro/apps/pebble3d/WavePebble3D.rdef"
 # The stone of the demo WavePebble 3D (docs/design/PEBBLE-3D.md): written by
@@ -913,13 +917,6 @@ def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
 				report.add("FAIL", name, path, 0, "the WavePebble 3D icon does "
 					f"not hold the pebble of {PEBBLE_SOURCE} byte for byte; it "
 					"is written by scripts/generate-r5-artwork.py --install")
-			continue
-		if path == PEBBLE_SETTINGS_RDEF:
-			# The Settings program icon: the pebble's paths and the wrench.
-			if not any(paths_hex in form for form in forms):
-				report.add("FAIL", name, path, 0, "the Settings icon does not "
-					f"hold the pebble of {PEBBLE_SOURCE} byte for byte; it is "
-					"written by scripts/join-settings-icon.py")
 			continue
 		if any(mark in form for form in forms for mark in marks):
 			report.add("FAIL", name, path, 0, "holds a copy of the pebble; "
@@ -1336,6 +1333,11 @@ STYLE_SKIP_PREFIXES = (
 	"distro/rest/src/add-ons/kernel/file_systems/ntfs/libntfs/",
 	"distro/rest/src/add-ons/kernel/file_systems/ntfs/utils/",
 )
+# Headers a script writes (AGENTS.md: never edited by hand).
+GENERATED_HEADERS = {
+	"distro/app_server/compositor/compositor_shaders.h",
+	"distro/graphics/src/add-ons/accelerants/radeon_hd/gfx9_compute_shader.h",
+}
 HAIKU_MIT_RE = re.compile(r"Distributed under the terms of the MIT License",
 	re.IGNORECASE)
 CHECKSTYLE_DIR = pathlib.Path(__file__).resolve().parent / "haiku-checkstyle"
@@ -1379,6 +1381,12 @@ def style_checked(path: str, lines: list[str], haiku_copy: bool) -> bool:
 		return False
 	if path.startswith(THIRD_PARTY_DIRS + STYLE_SKIP_PREFIXES) \
 			or "/third_party/" in path:
+		return False
+	# A header a script writes is never written by hand, so it has no hand
+	# style to check. Only the listed ones, and only while they still say
+	# so: a file cannot opt out by the words alone.
+	if path in GENERATED_HEADERS \
+			and "Do not edit by hand" in "\n".join(lines[:HEADER_LINES]):
 		return False
 	if haiku_copy or foreign_owner(lines) is None:
 		return True
@@ -1489,6 +1497,10 @@ def haiku_style_findings(text: str, added: set[int],
 	if crlf_ok:
 		text = text.replace("\r\n", "\n")
 	found = set()
+	if crlf_ok:
+		# The rules are written for LF: "}\r\n\r\n\r\n" would read as no
+		# blank line after a function. Line numbers stay the same.
+		text = text.replace("\r\n", "\n")
 	masked = mask_comments_and_strings(text)
 	for name, rule in haiku_style_rules().items():
 		for match in rule.finditer(masked):
@@ -1596,10 +1608,11 @@ def check_tested_section(report: Report, body: str | None) -> None:
 REVIEW_CHECKS = (
 	"review-assign-in-condition", "review-null-before-delete",
 	"review-return-parens", "review-dead-code", "review-compare-result",
-	"review-bautolock", "review-kernel-stack", "review-new-file-license",
+	"review-bautolock", "review-kernel-stack", "review-return-address",
+	"review-new-file-license",
 	"review-pr-size", "review-pr-title", "review-generated-line",
 )
-REVIEW_FILE_CHECKS = REVIEW_CHECKS[:7]
+REVIEW_FILE_CHECKS = REVIEW_CHECKS[:8]
 # A name, a member or an element: a, a.b, a->b, a[i]. ">" only as part of
 # "->", so "a >= b" is a comparison, not a name.
 LVALUE = r"[A-Za-z_](?:[\w.\[\]]|->)*"
@@ -1624,6 +1637,19 @@ COMPARE_FUNCTIONS_RE = re.compile(
 	r"\b(strcmp|strncmp|strcasecmp|strncasecmp|memcmp)\s*\(")
 CONDITION_RE = re.compile(r"\b(if|while)\s*\(")
 BAUTOLOCK_RE = re.compile(r"\bBAutolock\b")
+# R17: the reply address of a BMessage is whatever the sender set, so it
+# never says who sent it (AGENTS.md, LibR5; docs/LIBR5.md, "Admin requests").
+# A messenger taken from it ("BMessenger sender = m->ReturnAddress();",
+# "BMessenger sender(m->ReturnAddress());") counts the same.
+RETURN_ADDRESS_TEAM_RE = re.compile(
+	r"\bReturnAddress\s*\(\s*\)\s*\.\s*Team\s*\("
+	# A call, not its declaration ("bool IsSourceRemote() const;").
+	r"|(?:->|\.|[!(&|=]\s*)IsSourceRemote\s*\(")
+RETURN_ADDRESS_NAME_RES = (
+	re.compile(r"\b([A-Za-z_]\w*)\s*=\s*[^;=]*\bReturnAddress\s*\(\s*\)\s*;"),
+	re.compile(r"\bBMessenger\s+([A-Za-z_]\w*)\s*[({]\s*[^;]*"
+		r"\bReturnAddress\s*\(\s*\)\s*[)}]"),
+)
 # R7: a local array in a function body. The type may be several words
 # ("unsigned long", "struct foo") and the name may have stars before it.
 STACK_ARRAY_RE = re.compile(
@@ -1886,6 +1912,13 @@ def review_rule_findings(path: str, text: str, added: set[int]) \
 	# whose arrays are per-object buffers, not stack.
 	stack_rule = "/kernel/" in path and not path.endswith((".h", ".hpp", ".hh"))
 	members = record_lines(masked) if stack_rule else []
+	# R17: names of messengers taken from ReturnAddress() in this file.
+	reply_names = set()
+	for line in masked:
+		for name_re in RETURN_ADDRESS_NAME_RES:
+			reply_names.update(name_re.findall(line))
+	reply_team_re = re.compile(r"\b(?:" + "|".join(sorted(reply_names))
+		+ r")\s*\.\s*Team\s*\(") if reply_names else None
 
 	def add(check, number, message):
 		found.append((check, number, message))
@@ -1936,6 +1969,14 @@ def review_rule_findings(path: str, text: str, added: set[int]) \
 		if BAUTOLOCK_RE.search(code):
 			add("review-bautolock", number, "R16: use the AutoLock template, "
 				"not BAutolock (Haiku coding guidelines)")
+
+		if RETURN_ADDRESS_TEAM_RE.search(code) or (reply_names
+				and reply_team_re.search(code)):
+			add("review-return-address", number, "R17: the reply address "
+				"is the sender's choice, not who sent the message; decide "
+				"who sent a request through r5_admin_send() and the admin "
+				"port (docs/LIBR5.md, \"Admin requests\"). Fine for a log "
+				"line or a reply")
 
 		if stack_rule and not members[number - 1]:
 			match = STACK_ARRAY_RE.match(code)

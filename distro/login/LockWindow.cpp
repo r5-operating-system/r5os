@@ -156,6 +156,10 @@ LockView::LockView(const char* name)
 	fAvatarIcon = person_icon(r5_avatar_icon_side(px_side(44)));
 	fAvatar = new AvatarView((const BBitmap**)&fAvatarIcon, px_side(44));
 	fAvatar->SetHighlighted(fAdmin);
+	// the account's own photo (libr5ui, #5695)
+	BBitmap* picture = r5_account_picture(login, 0);
+	fAvatar->SetPicture(picture);
+	delete picture;
 	fNameView = make_label("name", display.String(),
 		font_px(be_bold_font, 15), document);
 	BString role;

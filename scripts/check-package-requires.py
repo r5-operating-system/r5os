@@ -19,7 +19,7 @@ pin-mesa-packages.sh (package_repo stops on a name it gets twice).
   check-package-requires.py <repo root> [--repo <HaikuPorts repository file>]
 
 Pinned packages: the fetch_haikuports_pkg lines of
-scripts/pin-mesa-packages.sh, the "image" lines of
+scripts/pin-mesa-packages.sh, the "image" and "app" lines of
 distro/packages/packages.sha256, and distro/servo/r5servo.sha256. They are
 fetched by hash with scripts/r5-packages.sh, into its cache
 (R5_PACKAGE_CACHE, default ~/r5os/package-cache). The snapshot is the
@@ -321,13 +321,26 @@ def pinned_files(root):
 	for line in text.splitlines():
 		fields = line.strip().split("\t")
 		if (not line.startswith("#") and len(fields) >= 3
-				and fields[2] == "image" and fields[0].endswith(".hpkg")):
+				and fields[2] in ("image", "app") and fields[0].endswith(".hpkg")):
 			pins.append((fields[0], fields[1], None))
 	text = (root / "distro/servo/r5servo.sha256").read_text(encoding="utf-8")
 	servo = dict(re.findall(r"^(R5SERVO_\w+)=(\S+)", text, re.M))
 	pins.append((servo["R5SERVO_PKG"], servo["R5SERVO_SHA256"],
 		servo["R5SERVO_URL"]))
 	return pins
+
+
+def app_files(root):
+	"""The files of the "app" lines of distro/packages/packages.sha256: their
+	requirements are checked, but they are not in the image, so they provide
+	nothing to the image's packages, only to each other."""
+	text = (root / "distro/packages/packages.sha256").read_text(encoding="utf-8")
+	files = set()
+	for line in text.splitlines():
+		fields = line.strip().split("\t")
+		if not line.startswith("#") and len(fields) >= 3 and fields[2] == "app":
+			files.add(fields[0])
+	return files
 
 
 def bash():
@@ -434,8 +447,16 @@ def main():
 		for name, version in package.provides:
 			providers.setdefault(name, []).append((package.name, version))
 
-	for package in pinned:
-		add(package)
+	apps = app_files(root)
+	# What the "app" packages provide counts only for each other: the Godot
+	# editor requires its templates, both installed by the person.
+	app_providers = {}
+	for package, (name, _, _) in zip(pinned, pins):
+		if name not in apps:
+			add(package)
+		else:
+			for provided, version in package.provides:
+				app_providers.setdefault(provided, []).append((package.name, version))
 	snapshot = 0
 	for attributes in packages_in(repository_file(root, args.repo)):
 		package = Package(attributes, "snapshot")
@@ -464,6 +485,11 @@ def main():
 		for name, operator, wanted in package.requires:
 			want = "%s %s %s" % (name, operator, wanted) if operator else name
 			found = providers.get(name)
+			# An app package's provider goes through the same version check
+			# as any other (satisfies() below): godot's "godot_templates ==
+			# 4.8" fails against templates of another version.
+			if not found and package.origin in apps:
+				found = app_providers.get(name)
 			if not found and name.split(":")[0].startswith("haiku"):
 				if not satisfies(haiku, operator, wanted):
 					problems.append("%s needs %s, and R5's haiku is %s"

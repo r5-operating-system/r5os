@@ -1010,14 +1010,14 @@ intel_flush_tlbs(void* aperture)
 // SPDX-License-Identifier: MIT
 	if (uses_gen8_gtt(sInfo)) {
 		// read an entry back to post the writes, then invalidate the GPU's
-		// GTT cache (gen8_ggtt_invalidate())
+		// GTT cache (gen8_ggtt_invalidate(); Linux does not wbinvd on Gen 8+)
 		if (sInfo.aperture_entries > 0) {
 			(void)((volatile uint64*)sInfo.gtt_base)
 				[sInfo.aperture_entries - 1];
 		}
 		sInfo.registers[kGen8GfxFlushControl / sizeof(uint32)]
 			= kGen8GfxFlushEnable;
-		asm("wbinvd;");
+		(void)sInfo.registers[kGen8GfxFlushControl / sizeof(uint32)];
 		return;
 	}
 // SPDX-SnippetEnd

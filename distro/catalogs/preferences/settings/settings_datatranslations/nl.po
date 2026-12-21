@@ -1,0 +1,96 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_datatranslations\nLanguage: nl\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "translator file format image format PNG JPEG GIF TIFF WebP RTF"
+msgstr "translator file format image format PNG JPEG GIF TIFF WebP RTF vertaler bestandsformaat afbeeldingsformaat"
+
+#, fuzzy
+#| msgid "No translator selected."
+msgctxt "Settings: Data translations"
+msgid "Select a translator to see its options."
+msgstr "Selecteer een vertaler om de opties te zien."
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Remove"
+msgstr "Verwijderen"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "This translator has no options."
+msgstr "Deze vertaler heeft geen opties."
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Cancel"
+msgstr "Annuleren"
+
+#, fuzzy
+#| msgid "Could not install %name%:\n%error%"
+msgctxt "Settings: Data translations"
+msgid "Couldn't install %name%:\n%error%"
+msgstr "Kan %name% niet installeren:\n%error%"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "OK"
+msgstr "OK"
+
+#, fuzzy
+#| msgid "Overwrite"
+msgctxt "Settings: Data translations"
+msgid "Replace"
+msgstr "Vervangen"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Version %version% · %path%"
+msgstr "Versie %version% · %path%"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Add translator…"
+msgstr "Vertaler toevoegen…"
+
+#, fuzzy
+#| msgid "The item '%name' does not appear to be a Translator and will not be installed."
+msgctxt "Settings: Data translations"
+msgid "%name% isn't a translator, so it wasn't installed."
+msgstr "%name% is geen vertaler en is dus niet geïnstalleerd."
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Data translations"
+msgstr "Gegevensvertalingen"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "or drop a translator file here"
+msgstr "of sleep hier een vertalerbestand naartoe"
+
+#, fuzzy
+msgctxt "Settings: Data translations"
+msgid "Version %version%"
+msgstr "Versie %version%"
+
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+#, fuzzy
+#| msgid "Choose how programs read and write file formats"
+msgctxt "Settings: Data translations"
+msgid "File formats that apps read and write"
+msgstr "Bestandsformaten die apps lezen en schrijven"
+
+#, fuzzy
+#| msgid "Could not move %name% to the Trash:\n%error%"
+msgctxt "Settings: Data translations"
+msgid "Couldn't move %name% to the Trash:\n%error%"
+msgstr "Kan %name% niet naar de Prullenbak verplaatsen:\n%error%"
+
+#, fuzzy
+#| msgid "An item named '%name' already exists in the Translators folder! Shall the existing translator be overwritten?"
+msgctxt "Settings: Data translations"
+msgid "A translator named %name% is already installed. Replace it?"
+msgstr "Er is al een vertaler met de naam %name% geïnstalleerd. Vervangen?"
