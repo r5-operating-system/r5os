@@ -131,6 +131,14 @@ PackageManager::~PackageManager()
 {
 	if (fProblemWindow != NULL)
 		fProblemWindow->PostMessage(B_QUIT_REQUESTED);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (!fWarnings.IsEmpty()) {
+		AppUtils::NotifySimpleError(SimpleAlert(B_TRANSLATE("Package problem"), fWarnings,
+			B_WARNING_ALERT));
+	}
+// SPDX-SnippetEnd
 }
 
 
@@ -347,8 +355,9 @@ PackageManager::Warn(status_t error, const char* format, ...)
 		text << ": " << strerror(error);
 
 	HDERROR("package manager: %s", text.String());
-	AppUtils::NotifySimpleError(SimpleAlert(B_TRANSLATE("Package problem"), text,
-		B_WARNING_ALERT));
+	if (!fWarnings.IsEmpty())
+		fWarnings << "\n";
+	fWarnings << text;
 }
 // SPDX-SnippetEnd
 
@@ -468,6 +477,39 @@ BSolverPackage*
 PackageManager::SolverPackage(PackageInfoRef package)
 {
 	return _GetSolverPackage(package);
+}
+
+
+BSolverPackage*
+PackageManager::RemoteSolverPackage(PackageInfoRef package, const BString& depotName)
+{
+	PackageVersionRef version = PackageUtils::Version(package);
+
+	BObjectList<BSolverPackage> packages;
+	if (Solver()->FindPackages(package->Name(), BSolver::B_FIND_IN_NAME, packages) != B_OK)
+		return NULL;
+
+	// The version the model knows, else the newest of that source: the
+	// install refreshes the repositories, so the solver may already have a
+	// newer version than the model's cache.
+	BSolverPackage* newest = NULL;
+	for (int32 i = 0; i < packages.CountItems(); i++) {
+		BSolverPackage* solverPackage = packages.ItemAt(i);
+		if (solverPackage->Name() != package->Name())
+			continue;
+		if (dynamic_cast<BPackageManager::RemoteRepository*>(solverPackage->Repository())
+				== NULL) {
+			continue;
+		}
+		if (solverPackage->Repository()->Name() != depotName)
+			continue;
+		if (version.IsSet() && solverPackage->Version().Compare(*version.Get()) == 0)
+			return solverPackage;
+		if (newest == NULL || solverPackage->Version().Compare(newest->Version()) > 0)
+			newest = solverPackage;
+	}
+
+	return newest;
 }
 
 

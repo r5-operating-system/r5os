@@ -199,10 +199,28 @@ InstallPackageProcess::RunInternal()
 	BSolverPackageSpecifierList specifiers;
 	bool fromOwnSource = false;
 	if (!fDepotName.IsEmpty() && !(localInfo.IsSet() && localInfo->IsLocalFile())) {
-		BSolverPackage* solverPackage = packageManager->SolverPackage(package);
+		// The installed package has the same name: an update or a move
+		// to another source takes that source's package, not the
+		// installed one, or the solver has nothing to do.
+		BSolverPackage* solverPackage = replacesInstalled
+			? packageManager->RemoteSolverPackage(package, fDepotName)
+			: packageManager->SolverPackage(package);
 		if (solverPackage != NULL && specifiers.AppendSpecifier(solverPackage))
 			fromOwnSource = true;
-		else {
+		else if (replacesInstalled) {
+			// by name the solver keeps the installed package and does
+			// nothing; say so instead of ending quietly
+			HDERROR("the package [%s] is not served by [%s]", fPackageName.String(),
+				fDepotName.String());
+			BString message(B_TRANSLATE("%PackageName% could not be found in %Source%. "
+				"Try again later."));
+			message.ReplaceAll("%PackageName%", fPackageName);
+			message.ReplaceAll("%Source%", fDepotName);
+			AppUtils::NotifySimpleError(SimpleAlert(B_TRANSLATE("Install failure"), message,
+				B_STOP_ALERT));
+			SetPackageState(fPackageName, state);
+			return B_NAME_NOT_FOUND;
+		} else {
 			HDERROR("the package [%s] from [%s] was not found by the solver; installing "
 				"by name", fPackageName.String(), fDepotName.String());
 		}

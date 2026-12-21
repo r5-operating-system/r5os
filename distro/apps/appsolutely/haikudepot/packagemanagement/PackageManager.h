@@ -63,6 +63,12 @@ public:
 			// package that is not installed, the one of its own source.
 			BPackageKit::BSolverPackage*
 								SolverPackage(PackageInfoRef package);
+			// The package of that name and version that a remote source
+			// serves, also when a package of that name is installed: the
+			// package that takes the installed one's place.
+			BPackageKit::BSolverPackage*
+								RemoteSolverPackage(PackageInfoRef package,
+									const BString& depotName);
 // SPDX-SnippetEnd
 
 	virtual	status_t			RefreshRepository(
@@ -132,6 +138,13 @@ private:
 
 			PackageProgressListenerList
 								fPackageProgressListeners;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Warnings of one job, shown in one alert when it ends,
+			// not one alert per source that could not be refreshed.
+			BString				fWarnings;
+// SPDX-SnippetEnd
 };
 
 #endif // PACKAGE_MANAGER_H

@@ -227,7 +227,8 @@ void r5_account_picture_draw(BView* view, BRect circle,
 rgb_color r5_label_color_on(rgb_color fill);
 
 // Added 21 Dec 2026 (Appsolutely). Marks every word of `query` (split at
-// spaces, words of 2 characters or more, case ignored) that occurs in
+// spaces, case ignored; a word of one character only when it is the whole
+// query) that occurs in
 // `text`, drawn with `font` from the baseline point `start`: a plate in the
 // theme's window tab colour (Haiku's yellow tab, the mockup's <mark>) mixed
 // into `row`, the colour behind the text, so it follows dark mode; a light

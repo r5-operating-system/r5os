@@ -117,21 +117,6 @@ in_shelf(const StoreApp& app, int32 shelf)
 }
 
 
-static void
-empty_group(BView* group)
-{
-	while (BView* child = group->ChildAt(0)) {
-		group->RemoveChild(child);
-		delete child;
-	}
-	BLayout* layout = group->GetLayout();
-	if (layout == NULL)
-		return;
-	for (int32 i = layout->CountItems() - 1; i >= 0; i--)
-		delete layout->RemoveItem(i);
-}
-
-
 /*!	Whether the server lists a screenshot of \a app (bulk data, known
 	before any picture is fetched), and did not fail to give it.
 */
@@ -509,7 +494,7 @@ DiscoverPage::Rebuild()
 void
 DiscoverPage::_FillRails()
 {
-	empty_group(fRails);
+	store_empty_group(fRails);
 	// the banner's apps stay asked for; the rails' cards are new
 	fCards.clear();
 	fShown.clear();
@@ -739,7 +724,7 @@ void
 CategoriesPage::Rebuild()
 {
 	float u = unit();
-	empty_group(fGrid);
+	store_empty_group(fGrid);
 
 	std::vector<CategoryRef> categories = fModel->Categories();
 	const std::vector<StoreApp>& apps = fCatalog->Apps();
@@ -921,6 +906,7 @@ CategoryPage::CategoryPage(Model* model, StoreCatalog* catalog)
 	// .clist: the table card, as Installed and Updates; the icon 40, the
 	// line whole, 10 above and under a row
 	fList = new AppListView("category apps", model);
+	fList->SetBusySource(catalog);
 	fList->SetIconSide(40);
 	fList->SetWrapsLines(true);
 	fList->SetRowInset(10);
@@ -1166,6 +1152,7 @@ SearchPage::SearchPage(Model* model, StoreCatalog* catalog)
 
 	// The results: Name and Screenshots over the rows, then what was found
 	fList = new AppListView("results", model);
+	fList->SetBusySource(catalog);
 	fList->SetShowsScreenshots(catalog);
 	BScrollView* scroll = new BScrollView("results scroll", fList, 0, false, true,
 		B_NO_BORDER);
@@ -1294,9 +1281,9 @@ SearchPage::_FillList()
 			continue;
 		if (fInstalled->Value() == B_CONTROL_ON && !app.installed)
 			continue;
-		// every package is free (no price in HaikuDepot's data)
-		if (fFree->Value() != B_CONTROL_ON)
-			continue;
+		// Free, like the other filters, only keeps what matches when it is
+		// ticked; every package is free (no price in HaikuDepot's data),
+		// so it keeps every app either way
 		if (!shelves.empty()) {
 			bool in = false;
 			for (size_t j = 0; j < shelves.size() && !in; j++)
@@ -1419,6 +1406,7 @@ InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 	fHeader = page_header(NULL, B_TRANSLATE("Installed"), right);
 
 	fList = new AppListView("installed", model);
+	fList->SetBusySource(catalog);
 	fList->SetContextMenuEnabled(true);
 	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Version"),
 		B_TRANSLATE("Size"), B_TRANSLATE("Installed") };
@@ -1586,6 +1574,7 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 	fHeader = page_header(NULL, B_TRANSLATE("Updates"), fUpdateAll);
 
 	fList = new AppListView("updates", model);
+	fList->SetBusySource(catalog);
 	fList->SetQuietColumns(true);
 	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Version"),
 		B_TRANSLATE("Download") };
@@ -1594,6 +1583,7 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 
 	fAlsoTitle = store_section_title(B_TRANSLATE("Now also from R5"), NULL);
 	fAlsoList = new AppListView("also from R5", model);
+	fAlsoList->SetBusySource(catalog);
 	fAlsoList->SetQuietColumns(true);
 	BCard* alsoCard = table_card(fAlsoList, NULL, NULL, 0, kAlsoActions, false);
 	alsoCard->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(80 * u)));
@@ -1647,9 +1637,9 @@ UpdatesPage::Rebuild(const std::set<BString>& notNow)
 		if (app.alsoFromR5 && notNow.find(app.name) == notNow.end()) {
 			// "3.0.21 · from HaikuPorts"
 			BString line(StoreCatalog::VersionText(app.installedVersion));
-			if (!app.depot.IsEmpty()) {
+			if (!app.installedDepot.IsEmpty()) {
 				BString from(B_TRANSLATE("from %source%"));
-				from.ReplaceAll("%source%", app.depot.String());
+				from.ReplaceAll("%source%", app.installedDepot.String());
 				line << " · " << from;
 			}
 			AppRowItem* item = new AppRowItem(app.name.String(), app.title.String(), "");

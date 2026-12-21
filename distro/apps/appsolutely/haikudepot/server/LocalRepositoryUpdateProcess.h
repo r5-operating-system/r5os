@@ -60,6 +60,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	static	void				_AppendJobFailure(BPackageKit::BContext& context,
 									BString& details);
+			void				_AddFailure(const BString& repoName,
+									const BString& error, const BString& details);
 // SPDX-SnippetEnd
 			void				_NotifyError(const BString& error) const;
 			void				_NotifyError(const BString& error,
@@ -76,6 +78,9 @@ private:
 			BString				fCurrentRepository;
 			int32				fCurrentIndex = 0;
 			int32				fRepositoryCount = 0;
+			// What failed, one line per repository, shown in one alert
+			// after all are done; only the process's own thread uses it.
+			BString				fFailures;
 // SPDX-SnippetEnd
 };
 

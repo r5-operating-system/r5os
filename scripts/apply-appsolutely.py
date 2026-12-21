@@ -90,7 +90,7 @@ def patch_jams() -> None:
         "appsolutely jam")
     regular = HAIKU / "build" / "jam" / "images" / "definitions" / "regular"
     line_once(regular, "\tAppsolutely\n",
-        "SYSTEM_APPS += [ FFilterByBuildFeatures\n\tActivityMonitor\n\tAutoRaise\n",
+        "SYSTEM_APPS += [ FFilterByBuildFeatures\n\tActivityMonitor\n",
         "Appsolutely SYSTEM_APPS", end="] ;")
 
 

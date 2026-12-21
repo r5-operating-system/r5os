@@ -211,8 +211,14 @@ PackageScreenshotRepository::LoadCachedScreenshot(const ScreenshotCoordinate& co
 
 	ObjectDeleter<BPositionIO> dataDeleter(data);
 	BBitmap* bitmap = BTranslationUtils::GetBitmap(data);
-	if (bitmap == NULL)
+	if (bitmap == NULL) {
+		// a file cut short (the network went away during the download)
+		// would count as cached for good: it goes, and the next ask
+		// downloads it again
+		BPath path = _DeriveCachePath(coord);
+		unlink(path.Path());
 		return B_IO_ERROR;
+	}
 
 	bitmapHolderRef.SetTo(new(std::nothrow) BitmapHolder(bitmap), true);
 	return bitmapHolderRef.IsSet() ? B_OK : B_NO_MEMORY;
@@ -283,6 +289,15 @@ PackageScreenshotRepository::_DownloadToLocalFile(const ScreenshotCoordinate& co
 	// find it whole.
 	if (result == B_OK && fflush(file) != 0)
 		result = B_IO_ERROR;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// a download that failed leaves no part of a file behind, which
+	// would count as a cached screenshot from then on
+	if (result != B_OK)
+		unlink(pathStr);
 	// SPDX-SnippetEnd
 
 	if (result == B_OK)
