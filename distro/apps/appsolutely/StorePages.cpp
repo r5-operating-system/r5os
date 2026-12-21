@@ -429,10 +429,22 @@ DiscoverPage::Rebuild()
 	// only apps with a screenshot: the banner's right half is its picture
 	featured.erase(std::remove_if(featured.begin(), featured.end(),
 		[](const StoreApp* app) { return !has_screenshot(*app); }), featured.end());
+	// The second page is the newest of the others, as "New" (the mockup's
+	// slides: App of the week, New, then the shelf of each)
+	if (featured.size() > 2) {
+		std::vector<const StoreApp*>::iterator newest = std::max_element(
+			featured.begin() + 1, featured.end(),
+			[](const StoreApp* a, const StoreApp* b) {
+				return version_time(a->package) < version_time(b->package);
+			});
+		std::rotate(featured.begin() + 1, newest, newest + 1);
+	}
 	for (int32 i = 0; i < static_cast<int32>(featured.size()) && i < kBannerCount; i++) {
 		const StoreApp* app = featured[i];
 		BString kicker(B_TRANSLATE("App of the week"));
-		if (i > 0) {
+		if (i == 1 && featured.size() > 2)
+			kicker = B_TRANSLATE("New");
+		else if (i > 0) {
 			kicker = app->madeForR5 ? B_TRANSLATE("Made for R5") : B_TRANSLATE("Popular");
 			for (int32 shelf = 1; shelf < kShelfCount; shelf++) {
 				if (in_shelf(*app, shelf)) {

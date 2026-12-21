@@ -323,10 +323,10 @@ BTextField::_LayoutText()
 	float u = unit();
 	float left = ring_width() + 10.0f * u;
 	float right = ring_width() + 10.0f * u;
-	// SetIcon(): the picture, then 6 to the text
+	// SetIcon(): the picture, then 8 to the text (the store's .field gap)
 	const BBitmap* icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
 	if (icon != NULL)
-		left += icon->Bounds().Width() + 1 + 6.0f * u;
+		left += icon->Bounds().Width() + 1 + 8.0f * u;
 	if (fRightHint.Length() > 0) {
 		BFont small(be_plain_font);
 		small.SetSize(floorf(be_plain_font->Size() * 11.0f / 12.0f));

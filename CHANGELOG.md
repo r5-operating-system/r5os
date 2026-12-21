@@ -38,6 +38,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
     - Text on the accent comes from the new `r5_label_color_on()`.
     - The search marks are the new `r5_draw_text_matches()`, in the theme's tab colour. `BSummaryListItem` and the store share it.
   - The category tags keep two styles, because the mockup has them too: a gold dot for R5's own apps, a gray chip for the others.
+- **Lead's QEMU round of ffc24b5701 (21 Dec 2026):**
+  - **Return did not open a result.** The open was posted before the key was dispatched, so the field's own search message came after it and brought the search page back. The open is now posted after the dispatch.
+  - **Leaving Search for a page of the bar empties the field**, so a new word starts a new search instead of being added to the old one ("nanonano"). An app opened from the results, and Escape back, keep the text. The emptied field does not open Search again.
+  - **The app page was a narrow centred column.** Haiku's layout makes a vertical group no wider than its narrowest child, and the "About", "Information" and review texts were plain string views. They, the tabs and the page now stretch, so the page runs edge to edge with Discover's 12 margin.
+  - **App page facts and thumbnails:**
+    - the facts row has no panel band behind it;
+    - its values are in the text colour;
+    - License is always shown ("Not listed" when the package names none);
+    - the thumbnails show the whole screenshot.
+  - **Discover's banner** says App of the week, then New (the newest app), then the shelf of each, as the mockup's slides do. The lead's "GAMES" over Godot was the shelf label of the banner's second slide.
+  - **The search field's magnifier** is the mockup's size (an 11 ring with a handle) in the field's gray. `BTextField` leaves 8 between the icon and the text.
 - **Tested:** desk review only; not compiled, not built, not run (round rule 7). The lead's checklist is in the pull request.
 
 ## 2026-12-21 - Files: a new folder no longer gets a removed folder's parent (#5539, #5546, #5576; not built yet)

@@ -40,6 +40,8 @@
 #include <WindowEffects.h>
 
 #include <algorithm>
+#include <math.h>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 #include <vector>
@@ -490,10 +492,15 @@ StoreWindow::_DispatchMessage(BMessage* message, BHandler* handler)
 			return;
 		}
 
-		// Return in the search field opens the chosen or the first result;
-		// the field's own message (the search) is sent first
-		if (bytes != NULL && bytes[0] == B_ENTER && inSearch)
+		// Return in the search field opens the chosen or the first result.
+		// The field sends its own message (the search) while the key is
+		// dispatched; the open is posted after it, so the search does not
+		// bring the search page back over the app (lead, 21 Dec 2026).
+		if (bytes != NULL && bytes[0] == B_ENTER && inSearch) {
+			BWindow::DispatchMessage(message, handler);
 			PostMessage(MSG_STORE_SEARCH_OPEN);
+			return;
+		}
 
 		// Typing anywhere searches (L2): a printable key outside a text
 		// field goes to the search field.
@@ -568,7 +575,12 @@ StoreWindow::MessageReceived(BMessage* message)
 			BString query(fSearchField->Text());
 			query.Trim();
 			fSearch->SetQuery(query);
-			if (!query.IsEmpty() || fPage != PAGE_SEARCH)
+			// the menu's Search opens the page; the field emptied when
+			// another page was chosen (_ShowPage()) does not
+			void* source = NULL;
+			bool fromField = message->FindPointer("source", &source) == B_OK
+				&& source == fSearchField;
+			if (!query.IsEmpty() || (fPage != PAGE_SEARCH && !fromField))
 				_ShowPage(PAGE_SEARCH);
 			if (fSearchField->TextView() != NULL && !fSearchField->TextView()->IsFocus())
 				fSearchField->TextView()->MakeFocus(true);
@@ -884,6 +896,11 @@ StoreWindow::_ShowPage(page which)
 		fPageBeforeApp = fPage;
 	fPage = which;
 	fPages->SetVisibleItem(static_cast<int32>(which));
+	// Leaving the search for a page of the bar empties the field, so the
+	// next word typed starts a new search; an app opened from the results
+	// and Escape back keep it.
+	if (which != PAGE_SEARCH && which != PAGE_APP && fSearchField->Text()[0] != '\0')
+		fSearchField->SetText("");
 	_RebuildPage(which);
 
 	// the chosen page's button is filled with the accent colour (L11)
@@ -1397,18 +1414,40 @@ StoreWindow::_SaveNotNow()
 /*!	The store's state sits at the right end of the search field, where it
 	does not take room of its own.
 */
-/*!	The search field's magnifier (.lens): R5's search glyph in the gray of
-	the field's hint, made again when the colours change.
+/*!	The search field's magnifier (.lens: an 11 ring with a handle, about 16
+	across, in the field's gray --sub): R5's search glyph, made again when
+	the colours change. The glyph uses units 4 to 21 of its 24 grid; the
+	empty edge is cut off so the ring starts where the mockup's does.
 */
 void
 StoreWindow::_UpdateSearchIcon()
 {
-	float side = roundf(14 * be_plain_font->Size() / 12.0f);
+	float u = be_plain_font->Size() / 12.0f;
+	float side = roundf(22 * u);
 	rgb_color color = mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
-		ui_color(B_DOCUMENT_TEXT_COLOR), 160);
-	BBitmap* lens = r5_glyph_bitmap(R5_GLYPH_SEARCH, side, color);
-	fSearchField->SetIcon(lens);
+		ui_color(B_DOCUMENT_TEXT_COLOR), 181);
+	BBitmap* glyph = r5_glyph_bitmap(R5_GLYPH_SEARCH, side, color);
+	BBitmap* lens = NULL;
+	if (glyph != NULL && glyph->ColorSpace() == B_RGBA32) {
+		int32 from = static_cast<int32>(floorf(4 * side / 24));
+		int32 to = static_cast<int32>(ceilf(21 * side / 24));
+		int32 size = std::min(to, static_cast<int32>(glyph->Bounds().Width())) - from + 1;
+		lens = new(std::nothrow) BBitmap(BRect(0, 0, size - 1, size - 1), B_RGBA32);
+		if (lens != NULL && lens->InitCheck() == B_OK) {
+			const uint8* source = static_cast<const uint8*>(glyph->Bits());
+			uint8* target = static_cast<uint8*>(lens->Bits());
+			for (int32 y = 0; y < size; y++) {
+				memcpy(target + y * lens->BytesPerRow(),
+					source + (y + from) * glyph->BytesPerRow() + from * 4, size * 4);
+			}
+		} else {
+			delete lens;
+			lens = NULL;
+		}
+	}
+	fSearchField->SetIcon(lens != NULL ? lens : glyph);
 	delete lens;
+	delete glyph;
 }
 
 

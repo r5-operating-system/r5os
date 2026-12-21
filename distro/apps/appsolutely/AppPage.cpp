@@ -183,7 +183,8 @@ public:
 		float top = roundf((bounds.Height() - textHeight) / 2);
 		float x = left + side + roundf(8 * u);
 		SetFont(&valueFont);
-		SetHighColor(fMessage != NULL ? ui_color(B_LINK_TEXT_COLOR) : ink);
+		// in the text colour, clickable or not (.facts b)
+		SetHighColor(ink);
 		DrawString(fValue.String(), BPoint(x, top + valueHeight.ascent));
 		SetFont(&captionFont);
 		SetHighColor(mix_color(face, ink, 150));
@@ -447,6 +448,8 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 	// the tabs over a BCardLayout, as the Tracker page in Settings
 	fTabLayout = new BCardLayout();
 	BView* tabPages = new BView("tab pages", 0, fTabLayout);
+	// edge to edge, with Discover's 12 margin (the page's insets)
+	tabPages->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	tabPages->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
 	fTabLayout->AddView(_BuildAbout());
 	fTabLayout->AddView(_BuildReviews());
@@ -465,6 +468,7 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 		.End()
 		.AddStrut(roundf(12 * u))
 		.Add(tabPages);
+	SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 }
 
 
@@ -534,6 +538,9 @@ AppPage::_BuildHeading()
 	fSummaryView->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
 
 	fFactsGroup = new BGroupView("facts", B_HORIZONTAL, 0);
+	// the card shows through: no band of the panel colour behind the facts
+	fFactsGroup->SetFlags(fFactsGroup->Flags() | B_TRANSPARENT_BACKGROUND);
+	fFactsGroup->SetViewColor(B_TRANSPARENT_COLOR);
 	// rating, version, size, category, licence (.facts)
 	for (int32 i = 0; i < 5; i++) {
 		FactView* fact = new FactView("fact");
@@ -622,6 +629,8 @@ AppPage::_BuildAbout()
 	for (int32 i = 0; i < kThumbnailCount; i++) {
 		PictureView* thumbnail = new PictureView("thumbnail");
 		thumbnail->SetCover(true);
+		// the whole screenshot, scaled into the thumbnail (.strip img)
+		thumbnail->SetFit(true);
 		thumbnail->SetExplicitSize(BSize(roundf(180 * u), roundf(87 * u)));
 		BMessage* message = new BMessage(kMsgThumbnail);
 		message->AddInt32("index", i);
@@ -647,6 +656,11 @@ AppPage::_BuildAbout()
 	aboutTitle->SetFont(&headFont);
 	BStringView* infoTitle = new BStringView("info title", B_TRANSLATE("Information"));
 	infoTitle->SetFont(&headFont);
+	// A string view is at most as wide as its text, and a vertical group at
+	// most as wide as its narrowest child (Haiku's OneElementLayouter): the
+	// titles would make the page a narrow centred column (lead, 21 Dec 2026)
+	aboutTitle->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	infoTitle->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 
 	BView* infoLine = new BSeparatorView(B_VERTICAL, B_PLAIN_BORDER);
 
@@ -684,6 +698,7 @@ AppPage::_BuildAbout()
 		.Add(fMoreTitle)
 		.AddStrut(roundf(8 * u))
 		.Add(fMoreLikeThis);
+	about->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	return about;
 }
 
@@ -703,6 +718,8 @@ AppPage::_BuildReviews()
 
 	fReviewsGroup = new BGroupView("reviews list", B_VERTICAL, roundf(14 * u));
 	fNoReviewsView = new BStringView("no reviews", B_TRANSLATE("No reviews yet."));
+	fNoReviewsView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fReviewsGroup->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 
 	BGroupView* reviews = new BGroupView("reviews", B_VERTICAL, roundf(16 * u));
 	BLayoutBuilder::Group<>(reviews)
@@ -717,6 +734,7 @@ AppPage::_BuildReviews()
 		.End()
 		.Add(fNoReviewsView)
 		.Add(fReviewsGroup);
+	reviews->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	return reviews;
 }
 
@@ -863,12 +881,14 @@ AppPage::_FillHeading(const StoreApp& app)
 	int32 comma = license.FindFirst(", ");
 	if (comma >= 0)
 		license.Truncate(comma);
-	if (!license.IsEmpty()) {
-		fFacts[fact]->Set(r5_mime_icon_bitmap("text/plain", side), license.String(),
-			B_TRANSLATE("License"), fact == 0);
-		fFacts[fact]->SetMessage(NULL);
-		set_view_shown(fFacts[fact++], true);
-	}
+	// always shown, as the mockup's five facts; a package that lists no
+	// licence says so rather than leaving a gap
+	if (license.IsEmpty())
+		license = B_TRANSLATE("Not listed");
+	fFacts[fact]->Set(r5_mime_icon_bitmap("text/plain", side), license.String(),
+		B_TRANSLATE("License"), fact == 0);
+	fFacts[fact]->SetMessage(NULL);
+	set_view_shown(fFacts[fact++], true);
 
 	for (; fact < static_cast<int32>(fFacts.size()); fact++) {
 		set_view_shown(fFacts[fact], false);
