@@ -8,19 +8,27 @@
 
 #include <Bitmap.h>
 #include <Catalog.h>
+#include <CheckBox.h>
 #include <GridLayout.h>
 #include <GridView.h>
 #include <LayoutBuilder.h>
+#include <MenuField.h>
+#include <MenuItem.h>
+#include <PopUpMenu.h>
+#include <RadioButton.h>
+#include <ScrollBar.h>
 #include <ScrollView.h>
 #include <SpaceLayoutItem.h>
 #include <StringFormat.h>
 #include <StringView.h>
+#include <Window.h>
 
 #include <AccentButton.h>
 #include <ActionCard.h>
+#include <Card.h>
 #include <R5Icons.h>
 #include <SegmentedControl.h>
-#include <SourceListView.h>
+#include <SummaryListView.h>
 
 #include <algorithm>
 
@@ -31,10 +39,12 @@
 #include "PackageLocalInfo.h"
 #include "PackageLocalizedText.h"
 #include "PackageScreenshotRepository.h"
+#include "PackageUserRatingInfo.h"
 #include "PackageUtils.h"
 #include "StoreCatalog.h"
 #include "StoreMessages.h"
 #include "StoreViews.h"
+#include "UserRatingSummary.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -43,22 +53,43 @@
 
 using BAppearanceKit::BAccentButton;
 using BAppearanceKit::BActionCard;
+using BAppearanceKit::BCard;
 using BAppearanceKit::BSegmentedControl;
-using BAppearanceKit::BSourceListItem;
-using BAppearanceKit::BSourceListView;
+using BAppearanceKit::BSummaryTitleView;
 
 
 static const int32 kBannerCount = 4;
-static const int32 kR5Cards = 8;
-static const int32 kPopularCards = 16;
 static const int32 kResultLimit = 500;
-static const rgb_color kR5Gold = { 201, 162, 39, 255 };
+static const int32 kCategoryColumns = 3;
+	// the mockup's .cats: repeat(3, 1fr)
+static const rgb_color kTagGray = { 120, 135, 160, 255 };
+	// the mockup's .tag: rgba(120, 135, 160, .12) behind gray text
 
 enum {
 	kMsgFilter		= 'SPfl',
 	kMsgWhich		= 'SPwh',
-	kMsgSort		= 'SPso'
+	kMsgSort		= 'SPso',
+	kMsgShelf		= 'SPsh'
 };
+
+
+/*!	The shelves of Discover and the category boxes of Search: a few of the
+	server's twelve categories under one plain word.
+*/
+struct Shelf {
+	const char*	label;
+	const char*	codes[4];
+};
+
+static const Shelf kShelves[] = {
+	{ B_TRANSLATE_MARK("For you"), { NULL } },
+	{ B_TRANSLATE_MARK("Games"), { "games", NULL } },
+	{ B_TRANSLATE_MARK("Create"), { "graphics", "audio", "video", NULL } },
+	{ B_TRANSLATE_MARK("Work"), { "productivity", "business", "education", NULL } },
+	{ B_TRANSLATE_MARK("Internet"), { "internetandnetwork", NULL } },
+	{ B_TRANSLATE_MARK("Develop"), { "development", "scienceandmathematics", NULL } }
+};
+static const int32 kShelfCount = sizeof(kShelves) / sizeof(kShelves[0]);
 
 
 static float
@@ -68,18 +99,14 @@ unit()
 }
 
 
-static BStringView*
-section_title(const char* text)
+static bool
+in_shelf(const StoreApp& app, int32 shelf)
 {
-	BStringView* title = new BStringView(NULL, text);
-	// A string view is at most as wide as its text, and a vertical group
-	// is at most as wide as its narrowest child (Haiku's OneElementLayouter):
-	// without this the column under the title could not grow (Search).
-	title->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	BFont font(be_bold_font);
-	font.SetSize(roundf(be_plain_font->Size() * 1.25f));
-	title->SetFont(&font);
-	return title;
+	for (int32 i = 0; i < 4 && kShelves[shelf].codes[i] != NULL; i++) {
+		if (StoreCatalog::InCategory(app, kShelves[shelf].codes[i]))
+			return true;
+	}
+	return false;
 }
 
 
@@ -99,7 +126,7 @@ empty_group(BView* group)
 
 
 static BActionCard*
-app_card(Model* model, const StoreCatalog* catalog, const StoreApp& app, bool withPicture)
+app_card(Model* model, StoreCatalog* catalog, const StoreApp& app, bool withPicture)
 {
 	float u = unit();
 	BMessage* message = new BMessage(MSG_STORE_SHOW_APP);
@@ -112,13 +139,16 @@ app_card(Model* model, const StoreCatalog* catalog, const StoreApp& app, bool wi
 	card->SetIcon(icon);
 	delete icon;
 	if (withPicture) {
-		// decoded off the window's thread (StoreWindow::ScreenshotCached())
+		// the picture's place is kept while it loads, so a row of cards is
+		// one height; decoded off the window's thread
+		// (StoreWindow::ScreenshotCached())
+		card->SetPictureArea(true);
 		card->SetPicture(catalog->Picture(StoreCatalog::Screenshot(app.package, 0)));
 	}
 	// "Made for R5" faint on cards: gray text with a small gold dot (L23)
 	if (app.madeForR5) {
 		card->SetFaintTags(true);
-		card->SetTagColor(kR5Gold);
+		card->SetTagColor(kStoreR5Gold);
 		card->AddTag(B_TRANSLATE("Made for R5"));
 	}
 	return card;
@@ -135,12 +165,44 @@ app_row(const StoreApp& app)
 }
 
 
+/*!	A table on a card (the mockup's .vtab, padding 6 16 12): the plain
+	column titles over the list, at the same widths (pixels at 12 points),
+	the buttons' part at the right. The list scrolls inside the card.
+*/
+static BCard*
+table_card(AppListView* list, const char* const* titles, const float* widths,
+	int32 count, float actionsWidth, bool withHead = true)
+{
+	float u = unit();
+	list->SetTable(actionsWidth);
+	BScrollView* scroll = new BScrollView(NULL, list, 0, false, true, B_NO_BORDER);
+	BCard* card = new BCard(NULL, BAppearanceKit::B_CARD_DOCUMENT);
+	// the rows draw their own 8 at the left, so the card adds 8 to make 16
+	BLayoutBuilder::Group<>(card, B_VERTICAL, 0)
+		.SetInsets(roundf(8 * u) + 1, roundf(6 * u), 1, roundf(12 * u))
+		.End();
+	if (withHead) {
+		BSummaryTitleView* head = new BSummaryTitleView(NULL);
+		head->SetPlain(true);
+		for (int32 i = 0; i < count; i++)
+			head->AddTitle(titles[i], widths[i] > 0 ? roundf(widths[i] * u) : 0);
+		// the buttons' part, and the list's scroll bar under the titles
+		head->AddTitle("", roundf(actionsWidth * u) + B_V_SCROLL_BAR_WIDTH);
+		static_cast<BGroupLayout*>(card->GetLayout())->AddView(head);
+	}
+	static_cast<BGroupLayout*>(card->GetLayout())->AddView(scroll, 1.0f);
+	return card;
+}
+
+
 /*!	The store's order for search and categories: the score first, R5's apps
 	counting more but among the others (P4), then the name.
 */
 struct ScoredApp {
 	const StoreApp*	app;
 	int32			score;
+	float			rating;
+	uint64			time;
 };
 
 
@@ -150,6 +212,49 @@ scored_before(const ScoredApp& a, const ScoredApp& b)
 	if (a.score != b.score)
 		return a.score > b.score;
 	return a.app->title.ICompare(b.app->title) < 0;
+}
+
+
+static bool
+rated_before(const ScoredApp& a, const ScoredApp& b)
+{
+	if (a.rating != b.rating)
+		return a.rating > b.rating;
+	return scored_before(a, b);
+}
+
+
+static bool
+newer_before(const ScoredApp& a, const ScoredApp& b)
+{
+	if (a.time != b.time)
+		return a.time > b.time;
+	return scored_before(a, b);
+}
+
+
+static float
+average_rating(const PackageInfoRef& package)
+{
+	if (!package.IsSet())
+		return -1;
+	PackageUserRatingInfoRef info = package->UserRatingInfo();
+	if (!info.IsSet())
+		return -1;
+	UserRatingSummaryRef summary = info->Summary();
+	if (!summary.IsSet() || summary->RatingCount() == 0)
+		return -1;
+	return summary->AverageRating();
+}
+
+
+static uint64
+version_time(const PackageInfoRef& package)
+{
+	if (!package.IsSet())
+		return 0;
+	PackageVersionRef version = PackageUtils::Version(package);
+	return version.IsSet() ? version->CreateTimestamp() : 0;
 }
 
 
@@ -164,9 +269,26 @@ DiscoverPage::DiscoverPage(Model* model, StoreCatalog* catalog)
 	fColumns(4)
 {
 	float u = unit();
-	fContent = new BGroupView("discover", B_VERTICAL, roundf(18 * u));
-	fContent->GroupLayout()->SetInsets(roundf(18 * u));
+	// main: padding 12; the banner, 12, the shelves, then the rails
+	fContent = new BGroupView("discover", B_VERTICAL, 0);
+	fContent->GroupLayout()->SetInsets(roundf(12 * u));
 	fBanner = new StoreBanner("banner");
+
+	fShelves = new BSegmentedControl("shelves", new BMessage(kMsgShelf));
+	for (int32 i = 0; i < kShelfCount; i++)
+		fShelves->AddSegment(B_TRANSLATE_NOCOLLECT(kShelves[i].label));
+	fShelves->SetValue(0);
+
+	fRails = new BGroupView("rails", B_VERTICAL, 0);
+
+	BLayoutBuilder::Group<>(fContent)
+		.AddStrut(roundf(12 * u))
+		.AddGroup(B_HORIZONTAL, 0)
+			.Add(fShelves)
+			.AddGlue()
+		.End()
+		.Add(fRails)
+		.AddGlue();
 	GroupLayout()->AddView(0, fContent);
 }
 
@@ -179,17 +301,51 @@ DiscoverPage::~DiscoverPage()
 }
 
 
+void
+DiscoverPage::AttachedToWindow()
+{
+	ScrollableGroupView::AttachedToWindow();
+	fShelves->SetTarget(this);
+}
+
+
+void
+DiscoverPage::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case kMsgShelf:
+		{
+			_FillRails();
+			// the window asks for the new rails' screenshots
+			BMessage wanted(MSG_STORE_WANT_SCREENSHOTS);
+			if (Window() != NULL)
+				Window()->PostMessage(&wanted);
+			break;
+		}
+		default:
+			ScrollableGroupView::MessageReceived(message);
+			break;
+	}
+}
+
+
+/*!	A heading (h2: 16 above, 8 under) with "See all", and one row of
+	cards, 10 apart (the mockup's .rail).
+*/
 BView*
-DiscoverPage::_Section(const char* title, const std::vector<const StoreApp*>& apps)
+DiscoverPage::_Rail(const char* title, const std::vector<const StoreApp*>& apps,
+	BMessage* seeAll)
 {
 	float u = unit();
-	BGroupView* section = new BGroupView(B_VERTICAL, roundf(10 * u));
-	section->AddChild(section_title(title));
+	BGroupView* section = new BGroupView(B_VERTICAL, 0);
+	section->GroupLayout()->AddItem(BSpaceLayoutItem::CreateVerticalStrut(roundf(16 * u)));
+	section->AddChild(store_section_title(title, seeAll));
+	section->GroupLayout()->AddItem(BSpaceLayoutItem::CreateVerticalStrut(roundf(8 * u)));
 
-	BGridView* grid = new BGridView(roundf(12 * u), roundf(12 * u));
-	for (size_t i = 0; i < apps.size(); i++) {
+	BGridView* grid = new BGridView(roundf(10 * u), roundf(10 * u));
+	for (size_t i = 0; i < apps.size() && static_cast<int32>(i) < fColumns; i++) {
 		BActionCard* card = app_card(fModel, fCatalog, *apps[i], true);
-		grid->GridLayout()->AddView(card, i % fColumns, i / fColumns);
+		grid->GridLayout()->AddView(card, static_cast<int32>(i), 0);
 		fCards[apps[i]->name].push_back(card);
 		fShown.push_back(apps[i]->name);
 	}
@@ -205,55 +361,131 @@ DiscoverPage::Rebuild()
 {
 	if (fBanner->Parent() != NULL)
 		fBanner->RemoveSelf();
-	empty_group(fContent);
 	fCards.clear();
 	fShown.clear();
 
 	const std::vector<StoreApp>& apps = fCatalog->Apps();
-	std::vector<const StoreApp*> r5Apps;
+	std::vector<const StoreApp*> featured;
 	std::vector<const StoreApp*> popular;
 	for (size_t i = 0; i < apps.size(); i++) {
 		if (!apps[i].desktop)
 			continue;
 		if (apps[i].madeForR5)
-			r5Apps.push_back(&apps[i]);
+			featured.push_back(&apps[i]);
 		else if (PackageUtils::IsProminent(apps[i].package))
 			popular.push_back(&apps[i]);
 	}
 
-	// The banner: R5's own apps first, then popular ones (L3, S2).
-	float u = unit();
+	// The banner: R5's own apps first, then popular ones (L3, S2). The
+	// first is the app of the week; the others say their kind.
 	fBanner->MakeEmpty();
-	std::vector<const StoreApp*> featured(r5Apps.begin(), r5Apps.end());
 	featured.insert(featured.end(), popular.begin(), popular.end());
 	for (int32 i = 0; i < static_cast<int32>(featured.size()) && i < kBannerCount; i++) {
 		const StoreApp* app = featured[i];
-		fBanner->AddApp(app->name.String(), app->title.String(), app->summary.String(),
-			app->madeForR5, StoreCatalog::Icon(*fModel, app->name, roundf(64 * u)));
+		BString kicker(B_TRANSLATE("App of the week"));
+		if (i > 0) {
+			kicker = app->madeForR5 ? B_TRANSLATE("Made for R5") : B_TRANSLATE("Popular");
+			for (int32 shelf = 1; shelf < kShelfCount; shelf++) {
+				if (in_shelf(*app, shelf)) {
+					kicker = B_TRANSLATE_NOCOLLECT(kShelves[shelf].label);
+					break;
+				}
+			}
+		}
+		fBanner->AddApp(app->name.String(), kicker.String(), app->title.String(),
+			app->summary.String(), app->madeForR5, app->installed, app->canInstall);
 		const BBitmap* picture
 			= fCatalog->Picture(StoreCatalog::Screenshot(app->package, 0));
 		if (picture != NULL)
 			fBanner->SetPicture(app->name.String(), picture);
-		fShown.push_back(app->name);
 	}
 	if (fBanner->CountApps() > 0)
-		fContent->AddChild(fBanner);
+		fContent->GroupLayout()->AddView(0, fBanner);
 
-	if (r5Apps.size() > static_cast<size_t>(kR5Cards))
-		r5Apps.resize(kR5Cards);
-	if (popular.size() > static_cast<size_t>(kPopularCards))
-		popular.resize(kPopularCards);
+	_FillRails();
+}
 
-	// The front-page row keeps its title (S2).
-	if (!r5Apps.empty())
-		fContent->AddChild(_Section(B_TRANSLATE("Enhanced for R5 Operating System"), r5Apps));
-	if (!popular.empty())
-		fContent->AddChild(_Section(B_TRANSLATE("Popular apps"), popular));
-	if (r5Apps.empty() && popular.empty()) {
-		BStringView* empty = new BStringView(NULL, B_TRANSLATE("Loading apps…"));
-		fContent->AddChild(empty);
+
+void
+DiscoverPage::_FillRails()
+{
+	empty_group(fRails);
+	// the banner's apps stay asked for; the rails' cards are new
+	fCards.clear();
+	fShown.clear();
+	for (int32 i = 0; i < fBanner->CountApps(); i++)
+		fShown.push_back(fBanner->PackageNameAt(i));
+
+	const std::vector<StoreApp>& apps = fCatalog->Apps();
+	int32 shelf = std::max(static_cast<int32>(0),
+		std::min(kShelfCount - 1, fShelves->Value()));
+
+	if (shelf == 0) {
+		// For you: R5's own apps, the games, then the popular ones
+		std::vector<const StoreApp*> r5Apps;
+		std::vector<const StoreApp*> games;
+		std::vector<const StoreApp*> popular;
+		for (size_t i = 0; i < apps.size(); i++) {
+			if (!apps[i].desktop)
+				continue;
+			if (apps[i].madeForR5)
+				r5Apps.push_back(&apps[i]);
+			if (in_shelf(apps[i], 1))
+				games.push_back(&apps[i]);
+			if (!apps[i].madeForR5 && PackageUtils::IsProminent(apps[i].package))
+				popular.push_back(&apps[i]);
+		}
+		std::stable_sort(games.begin(), games.end(),
+			[](const StoreApp* a, const StoreApp* b) {
+				return a->madeForR5 && !b->madeForR5;
+			});
+		if (!r5Apps.empty()) {
+			BMessage* seeAll = new BMessage(MSG_STORE_SEE_ALL);
+			seeAll->AddBool("r5", true);
+			fRails->AddChild(_Rail(B_TRANSLATE("Enhanced for R5 Operating System"), r5Apps,
+				seeAll));
+		}
+		if (!games.empty()) {
+			BMessage* seeAll = new BMessage(MSG_STORE_SEE_ALL);
+			seeAll->AddString(STORE_KEY_CODE, "games");
+			fRails->AddChild(_Rail(B_TRANSLATE("Games"), games, seeAll));
+		}
+		if (!popular.empty())
+			fRails->AddChild(_Rail(B_TRANSLATE("Popular apps"), popular, NULL));
+	} else {
+		// one rail per category of the shelf, R5's apps first
+		std::vector<CategoryRef> categories = fModel->Categories();
+		for (int32 c = 0; c < 4 && kShelves[shelf].codes[c] != NULL; c++) {
+			BString code(kShelves[shelf].codes[c]);
+			BString name(code);
+			for (size_t i = 0; i < categories.size(); i++) {
+				if (categories[i]->Code() == code)
+					name = categories[i]->Name();
+			}
+			std::vector<const StoreApp*> rail;
+			for (size_t i = 0; i < apps.size(); i++) {
+				if (apps[i].desktop && StoreCatalog::InCategory(apps[i], code))
+					rail.push_back(&apps[i]);
+			}
+			if (rail.empty())
+				continue;
+			std::stable_sort(rail.begin(), rail.end(),
+				[](const StoreApp* a, const StoreApp* b) {
+					if (a->madeForR5 != b->madeForR5)
+						return a->madeForR5;
+					return PackageUtils::IsProminent(a->package)
+						&& !PackageUtils::IsProminent(b->package);
+				});
+			BMessage* seeAll = new BMessage(MSG_STORE_SEE_ALL);
+			seeAll->AddString(STORE_KEY_CODE, code);
+			fRails->AddChild(_Rail(name.String(), rail, seeAll));
+		}
 	}
-	fContent->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	if (fRails->CountChildren() == 0) {
+		BStringView* empty = new BStringView(NULL, apps.empty()
+			? B_TRANSLATE("Loading apps…") : B_TRANSLATE("Nothing here yet."));
+		fRails->AddChild(empty);
+	}
 }
 
 
@@ -359,19 +591,30 @@ CategoriesPage::CategoriesPage(Model* model, StoreCatalog* catalog)
 	BGroupView("categories page", B_VERTICAL, 0),
 	fModel(model),
 	fCatalog(catalog),
-	fColumns(4)
+	fColumns(kCategoryColumns)
 {
 	float u = unit();
+	BStringView* title;
+	BStringView* line;
+	BCard* header = store_page_header(B_TRANSLATE("All apps"), &title, &line);
+	title->SetText(B_TRANSLATE("Categories"));
+	line->SetText(B_TRANSLATE("Pick a category, or search for an app below."));
+
 	fGrid = new BGroupView("category grid", B_VERTICAL, 0);
-	fListTitle = section_title("");
+	fListTitle = new BStringView("list title", "");
+	BFont font = store_font(14, true);
+	fListTitle->SetFont(&font);
+	fListTitle->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fList = new AppListView("category apps", model);
 	BScrollView* scroll = new BScrollView("category scroll", fList, 0, false, true,
 		B_NO_BORDER);
 
 	BLayoutBuilder::Group<>(this)
-		.AddGroup(B_VERTICAL, roundf(12 * u))
-			.SetInsets(roundf(18 * u), roundf(18 * u), roundf(18 * u), roundf(10 * u))
+		.AddGroup(B_VERTICAL, roundf(10 * u))
+			.SetInsets(roundf(12 * u), roundf(12 * u), roundf(12 * u), roundf(8 * u))
+			.Add(header)
 			.Add(fGrid)
+			.AddStrut(roundf(6 * u))
 			.Add(fListTitle)
 		.End()
 		.Add(scroll, 1.0f);
@@ -388,7 +631,9 @@ CategoriesPage::Rebuild()
 	std::vector<CategoryRef> categories = fModel->Categories();
 	const std::vector<StoreApp>& apps = fCatalog->Apps();
 
-	BGridView* grid = new BGridView(roundf(12 * u), roundf(12 * u));
+	// .cats: three columns, 10 apart; a card at least 112 high
+	int32 columns = std::min(fColumns, kCategoryColumns);
+	BGridView* grid = new BGridView(roundf(10 * u), roundf(10 * u));
 	int32 shown = 0;
 	BString first;
 	for (size_t i = 0; i < categories.size(); i++) {
@@ -419,28 +664,31 @@ CategoriesPage::Rebuild()
 		BMessage* message = new BMessage(MSG_STORE_SHOW_CATEGORY);
 		message->AddString(STORE_KEY_CODE, category->Code());
 		BActionCard* card = new BActionCard(category->Code().String(), message);
-		card->SetExplicitMinSize(BSize(store_card_min_width(), B_SIZE_UNSET));
-		BString title(category->Name());
+		card->SetExplicitMinSize(BSize(store_card_min_width(), roundf(112 * u)));
+		card->SetTitle(category->Name().String());
+		// the number at the right end of the name's line
 		BString number;
-		static BStringFormat format(B_TRANSLATE("{0, plural, one{# app} other{# apps}}"));
-		format.Format(number, count);
-		title << "  ·  " << number;
-		card->SetTitle(title.String());
+		number << count;
+		card->SetTitleNote(number.String());
 		card->SetSummary(line);
-		BBitmap* icon = r5_mime_icon_bitmap(signature, roundf(32 * u));
+		BBitmap* icon = r5_mime_icon_bitmap(signature, roundf(40 * u));
 		card->SetIcon(icon);
 		delete icon;
-		for (size_t j = 0; j < examples.size() && j < 3; j++)
-			card->AddTag(examples[j]->title.String());
-		if (!examples.empty() && examples[0]->madeForR5)
-			card->SetTagColor(kR5Gold);
+		// R5's own apps with the faint gold dot, the others gray (.tag)
+		card->SetTagColor(kTagGray);
+		for (size_t j = 0; j < examples.size() && j < 4; j++) {
+			if (examples[j]->madeForR5)
+				card->AddTag(examples[j]->title.String(), kStoreR5Gold);
+			else
+				card->AddTag(examples[j]->title.String());
+		}
 		card->SetHighlighted(category->Code() == fSelected);
 
-		grid->GridLayout()->AddView(card, shown % fColumns, shown / fColumns);
+		grid->GridLayout()->AddView(card, shown % columns, shown / columns);
 		shown++;
 		fCards[category->Code()] = card;
 	}
-	for (int32 column = 0; column < fColumns; column++)
+	for (int32 column = 0; column < columns; column++)
 		grid->GridLayout()->SetColumnWeight(column, 1.0f);
 	fGrid->AddChild(grid);
 
@@ -497,6 +745,8 @@ CategoriesPage::_FillList()
 		entry.app = &apps[i];
 		entry.score = (apps[i].madeForR5 ? 25 : 0)
 			+ (PackageUtils::IsProminent(apps[i].package) ? 10 : 0);
+		entry.rating = 0;
+		entry.time = 0;
 		scored.push_back(entry);
 	}
 	std::sort(scored.begin(), scored.end(), scored_before);
@@ -509,35 +759,102 @@ CategoriesPage::_FillList()
 // #pragma mark - SearchPage
 
 
+static BStringView*
+filter_heading(const char* text)
+{
+	// .src h4: 10.5, heavy, gray, in capitals
+	BString label(text);
+	label.ToUpper();
+	BStringView* heading = new BStringView(NULL, label.String());
+	BFont font = store_font(10.5f, true);
+	heading->SetFont(&font);
+	heading->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
+	return heading;
+}
+
+
 SearchPage::SearchPage(Model* model, StoreCatalog* catalog)
 	:
-	BGroupView("search page", B_HORIZONTAL, 0),
+	BGroupView("search page", B_VERTICAL, 0),
 	fModel(model),
 	fCatalog(catalog)
 {
 	float u = unit();
-	fFilters = new BSourceListView("filters");
-	fFilters->SetSelectionMessage(new BMessage(kMsgFilter));
-	BScrollView* filterScroll = new BScrollView("filter scroll", fFilters, 0, false, true,
-		B_NO_BORDER);
-	filterScroll->SetExplicitSize(BSize(roundf(200 * u), B_SIZE_UNSET));
 
-	fTitle = section_title("");
+	// The filters (.src): Show, Category and Sort on the panel's colour
+	fMadeForR5 = new BCheckBox("r5", B_TRANSLATE("Only Made for R5"), new BMessage(kMsgFilter));
+	fInstalled = new BCheckBox("installed", B_TRANSLATE("Installed"),
+		new BMessage(kMsgFilter));
+	fBestMatch = new BRadioButton("best match", B_TRANSLATE("Best match"),
+		new BMessage(kMsgFilter));
+	fBestRated = new BRadioButton("best rated", B_TRANSLATE("Best rated"),
+		new BMessage(kMsgFilter));
+	fNewest = new BRadioButton("newest", B_TRANSLATE("Newest"), new BMessage(kMsgFilter));
+	fBestMatch->SetValue(B_CONTROL_ON);
+
+	BGroupView* filters = new BGroupView("filters", B_VERTICAL, roundf(3 * u));
+	filters->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	BGroupLayout* layout = filters->GroupLayout();
+	layout->SetInsets(roundf(14 * u), roundf(8 * u), roundf(10 * u), roundf(8 * u));
+	layout->AddItem(BSpaceLayoutItem::CreateVerticalStrut(roundf(4 * u)));
+	layout->AddView(filter_heading(B_TRANSLATE("Show")));
+	layout->AddView(fMadeForR5);
+	layout->AddView(fInstalled);
+	layout->AddItem(BSpaceLayoutItem::CreateVerticalStrut(roundf(8 * u)));
+	layout->AddView(filter_heading(B_TRANSLATE("Category")));
+	for (int32 i = 1; i < kShelfCount; i++) {
+		BCheckBox* box = new BCheckBox(NULL, B_TRANSLATE_NOCOLLECT(kShelves[i].label),
+			new BMessage(kMsgFilter));
+		fGroups.push_back(box);
+		layout->AddView(box);
+	}
+	layout->AddItem(BSpaceLayoutItem::CreateVerticalStrut(roundf(8 * u)));
+	layout->AddView(filter_heading(B_TRANSLATE("Sort")));
+	layout->AddView(fBestMatch);
+	layout->AddView(fBestRated);
+	layout->AddView(fNewest);
+	layout->AddItem(BSpaceLayoutItem::CreateGlue());
+	filters->SetExplicitSize(BSize(roundf(200 * u) - 1, B_SIZE_UNSET));
+
+	// The results: Name and Screenshots over the rows, then what was found
 	fList = new AppListView("results", model);
+	fList->SetShowsScreenshots(catalog);
 	BScrollView* scroll = new BScrollView("results scroll", fList, 0, false, true,
 		B_NO_BORDER);
+	BSummaryTitleView* head = new BSummaryTitleView("results head");
+	head->SetPlain(true);
+	head->AddTitle(B_TRANSLATE("Name"));
+	head->AddTitle(B_TRANSLATE("Screenshots"), roundf(250 * u));
+	head->AddTitle("", roundf(90 * u) + B_V_SCROLL_BAR_WIDTH);
+	fFound = new BStringView("found", "");
+	fFound->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
+	fFound->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fFound->SetTruncation(B_TRUNCATE_END);
 
-	BLayoutBuilder::Group<>(this)
-		.Add(filterScroll, 0.0f)
-		.AddGroup(B_VERTICAL, roundf(10 * u), 1.0f)
-			.AddGroup(B_HORIZONTAL)
-				.SetInsets(roundf(18 * u), roundf(14 * u), roundf(18 * u), 0)
-				.Add(fTitle)
-			.End()
-			.Add(scroll, 1.0f)
+	BGroupView* results = new BGroupView("results part", B_VERTICAL, 0);
+	BLayoutBuilder::Group<>(results)
+		.Add(head)
+		.Add(scroll, 1.0f)
+		.AddGroup(B_HORIZONTAL)
+			.SetInsets(roundf(12 * u), roundf(8 * u), roundf(12 * u), roundf(8 * u))
+			.Add(fFound)
 		.End();
 
-	_FillFilters();
+	// .results: one card, the filters at the left with a line beside them
+	BCard* card = new BCard("results card", BAppearanceKit::B_CARD_DOCUMENT);
+	BView* separator = new BView("separator", B_WILL_DRAW);
+	separator->SetViewUIColor(B_PANEL_BACKGROUND_COLOR, B_DARKEN_2_TINT);
+	separator->SetExplicitSize(BSize(0, B_SIZE_UNSET));
+	BLayoutBuilder::Group<>(card, B_HORIZONTAL, 0)
+		.SetInsets(1)
+		.Add(filters, 0.0f)
+		.Add(separator, 0.0f)
+		.Add(results, 1.0f)
+		.End();
+
+	BLayoutBuilder::Group<>(this)
+		.SetInsets(roundf(12 * u))
+		.Add(card, 1.0f);
 }
 
 
@@ -545,48 +862,19 @@ void
 SearchPage::AttachedToWindow()
 {
 	BGroupView::AttachedToWindow();
-	fFilters->SetTarget(this);
-}
-
-
-void
-SearchPage::_FillFilters()
-{
-	BString selected;
-	if (fFilters->SelectedId() != NULL)
-		selected = fFilters->SelectedId();
-	if (selected.IsEmpty())
-		selected = "all";
-
-	for (int32 i = fFilters->FullListCountItems() - 1; i >= 0; i--)
-		delete fFilters->FullListItemAt(i);
-	fFilters->MakeEmpty();
-
-	fFilters->AddItem(new BSourceListItem(B_TRANSLATE("All apps"), "all"));
-	fFilters->AddItem(new BSourceListItem(B_TRANSLATE("Only Made for R5"), "r5"));
-	fFilters->AddItem(new BSourceListItem(B_TRANSLATE("Installed"), "installed"));
-
-	std::vector<CategoryRef> categories = fModel->Categories();
-	if (!categories.empty()) {
-		BSourceListItem* group = new BSourceListItem(B_TRANSLATE("Categories"), "categories",
-			NULL, BAppearanceKit::B_SOURCE_LIST_GROUP);
-		fFilters->AddItem(group);
-		for (size_t i = 0; i < categories.size(); i++) {
-			BString id("cat:");
-			id << categories[i]->Code();
-			fFilters->AddUnder(new BSourceListItem(categories[i]->Name().String(),
-				id.String()), group);
-		}
-	}
-	if (!fFilters->SelectId(selected.String()))
-		fFilters->SelectId("all");
+	fMadeForR5->SetTarget(this);
+	fInstalled->SetTarget(this);
+	fBestMatch->SetTarget(this);
+	fBestRated->SetTarget(this);
+	fNewest->SetTarget(this);
+	for (size_t i = 0; i < fGroups.size(); i++)
+		fGroups[i]->SetTarget(this);
 }
 
 
 void
 SearchPage::Rebuild()
 {
-	_FillFilters();
 	_FillList();
 }
 
@@ -602,51 +890,108 @@ SearchPage::SetQuery(const BString& query)
 
 
 void
+SearchPage::ShowMadeForR5()
+{
+	fMadeForR5->SetValue(B_CONTROL_ON);
+	fInstalled->SetValue(B_CONTROL_OFF);
+	for (size_t i = 0; i < fGroups.size(); i++)
+		fGroups[i]->SetValue(B_CONTROL_OFF);
+	_FillList();
+}
+
+
+std::vector<ScreenshotCoordinate>
+SearchPage::WantedScreenshots()
+{
+	return fList->WantedScreenshots();
+}
+
+
+void
+SearchPage::ScreenshotCached(const ScreenshotCoordinate& coordinate)
+{
+	fList->ScreenshotCached(coordinate);
+}
+
+
+void
 SearchPage::_FillList()
 {
 	fList->MakeEmptyAndDelete();
 
-	BString filter;
-	if (fFilters->SelectedId() != NULL)
-		filter = fFilters->SelectedId();
-	BString category;
-	if (filter.StartsWith("cat:"))
-		filter.CopyInto(category, 4, filter.Length() - 4);
+	std::vector<int32> shelves;
+	for (size_t i = 0; i < fGroups.size(); i++) {
+		if (fGroups[i]->Value() == B_CONTROL_ON)
+			shelves.push_back(i + 1);
+	}
 
+	int32 total = 0;
 	std::vector<ScoredApp> scored;
 	const std::vector<StoreApp>& apps = fCatalog->Apps();
 	for (size_t i = 0; i < apps.size(); i++) {
 		const StoreApp& app = apps[i];
-		if (filter == "r5" && !app.madeForR5)
+		if (fMadeForR5->Value() == B_CONTROL_ON && !app.madeForR5)
 			continue;
-		if (filter == "installed" && !app.installed)
+		if (fInstalled->Value() == B_CONTROL_ON && !app.installed)
 			continue;
-		if (!category.IsEmpty() && !StoreCatalog::InCategory(app, category))
-			continue;
+		if (!shelves.empty()) {
+			bool in = false;
+			for (size_t j = 0; j < shelves.size() && !in; j++)
+				in = in_shelf(app, shelves[j]);
+			if (!in)
+				continue;
+		}
 		// Without a query only apps; a query finds packages too.
 		if (fQuery.IsEmpty() && !app.desktop)
 			continue;
+		if (app.desktop)
+			total++;
 		int32 score = StoreCatalog::MatchScore(app, fQuery);
 		if (score < 0)
 			continue;
 		ScoredApp entry;
 		entry.app = &app;
 		entry.score = score;
+		entry.rating = average_rating(app.package);
+		entry.time = version_time(app.package);
 		scored.push_back(entry);
 	}
-	std::sort(scored.begin(), scored.end(), scored_before);
+	if (fBestRated->Value() == B_CONTROL_ON)
+		std::sort(scored.begin(), scored.end(), rated_before);
+	else if (fNewest->Value() == B_CONTROL_ON)
+		std::sort(scored.begin(), scored.end(), newer_before);
+	else
+		std::sort(scored.begin(), scored.end(), scored_before);
 
-	for (size_t i = 0; i < scored.size() && i < static_cast<size_t>(kResultLimit); i++)
-		fList->AddItem(app_row(*scored[i].app));
-
-	BString title;
-	if (fQuery.IsEmpty())
-		title = B_TRANSLATE("All apps");
-	else {
-		title = B_TRANSLATE("Results for \"%query%\"");
-		title.ReplaceAll("%query%", fQuery);
+	int32 shown = 0;
+	for (size_t i = 0; i < scored.size() && i < static_cast<size_t>(kResultLimit); i++) {
+		const StoreApp& app = *scored[i].app;
+		AppRowItem* item = app_row(app);
+		// Get installs, Open opens what is here (.acc, .btn)
+		if (app.installed)
+			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
+		else if (app.canInstall)
+			item->AddAction(B_TRANSLATE("Get"), MSG_STORE_INSTALL, true);
+		fList->AddItem(item);
+		shown++;
 	}
-	fTitle->SetText(title.String());
+
+	// .found: under the results, what was found of how many
+	BString found;
+	if (fQuery.IsEmpty()) {
+		static BStringFormat format(B_TRANSLATE("{0, plural, one{# app} other{# apps}}"));
+		format.Format(found, shown);
+	} else {
+		found = B_TRANSLATE("Results for \"%query%\": %shown% of %total%.");
+		found.ReplaceAll("%query%", fQuery.String());
+		BString number;
+		number << shown;
+		found.ReplaceAll("%shown%", number.String());
+		number = "";
+		number << std::max(total, shown);
+		found.ReplaceAll("%total%", number.String());
+	}
+	fFound->SetText(found.String());
 	fList->SetEmptyText(B_TRANSLATE("Nothing found. Try other words."));
 }
 
@@ -668,41 +1013,57 @@ SearchPage::MessageReceived(BMessage* message)
 // #pragma mark - InstalledPage
 
 
+// Installed's columns (pixels at 12 points) and its buttons' part
+static const float kInstalledVersion = 110;
+static const float kInstalledSize = 90;
+static const float kInstalledDate = 120;
+static const float kInstalledActions = 260;
+
+
 InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 	:
 	BGroupView("installed page", B_VERTICAL, 0),
 	fModel(model),
-	fCatalog(catalog)
+	fCatalog(catalog),
+	fSortBy(0)
 {
 	float u = unit();
-	fHeading = section_title("");
 
 	fWhich = new BSegmentedControl("which", new BMessage(kMsgWhich));
 	fWhich->AddSegment(B_TRANSLATE("Apps"));
 	fWhich->AddSegment(B_TRANSLATE("Everything"));
 	fWhich->SetValue(0);
 
-	fSort = new BSegmentedControl("sort", new BMessage(kMsgSort));
-	fSort->AddSegment(B_TRANSLATE("Name"));
-	fSort->AddSegment(B_TRANSLATE("Size"));
-	fSort->AddSegment(B_TRANSLATE("Date"));
-	fSort->SetValue(0);
+	// "Sort: Name" (.isrc): a menu field, as Haiku's
+	fSortMenu = new BPopUpMenu(B_TRANSLATE("Name"));
+	const char* sorts[] = { B_TRANSLATE("Name"), B_TRANSLATE("Size"), B_TRANSLATE("Date") };
+	for (int32 i = 0; i < 3; i++) {
+		BMessage* message = new BMessage(kMsgSort);
+		message->AddInt32("by", i);
+		BMenuItem* item = new BMenuItem(sorts[i], message);
+		item->SetMarked(i == 0);
+		fSortMenu->AddItem(item);
+	}
+	fSort = new BMenuField("sort", B_TRANSLATE("Sort:"), fSortMenu);
+
+	BGroupView* right = new BGroupView(B_HORIZONTAL, roundf(10 * u));
+	right->AddChild(fWhich);
+	right->AddChild(fSort);
+
+	BCard* header = store_page_header(NULL, &fHeading, &fLine, right);
+	fHeading->SetText(B_TRANSLATE("Installed"));
 
 	fList = new AppListView("installed", model);
 	fList->SetContextMenuEnabled(true);
-	BScrollView* scroll = new BScrollView("installed scroll", fList, 0, false, true,
-		B_NO_BORDER);
+	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Version"),
+		B_TRANSLATE("Size"), B_TRANSLATE("Installed") };
+	const float widths[] = { 0, kInstalledVersion, kInstalledSize, kInstalledDate };
+	BCard* table = table_card(fList, titles, widths, 4, kInstalledActions);
 
-	BLayoutBuilder::Group<>(this)
-		.AddGroup(B_HORIZONTAL, roundf(12 * u))
-			.SetInsets(roundf(18 * u), roundf(14 * u), roundf(18 * u), roundf(10 * u))
-			.Add(fHeading)
-			.AddGlue()
-			.Add(fWhich)
-			.Add(new BStringView(NULL, B_TRANSLATE("Sort:")))
-			.Add(fSort)
-		.End()
-		.Add(scroll, 1.0f);
+	BLayoutBuilder::Group<>(this, B_VERTICAL, roundf(10 * u))
+		.SetInsets(roundf(12 * u))
+		.Add(header)
+		.Add(table, 1.0f);
 }
 
 
@@ -711,7 +1072,7 @@ InstalledPage::AttachedToWindow()
 {
 	BGroupView::AttachedToWindow();
 	fWhich->SetTarget(this);
-	fSort->SetTarget(this);
+	fSortMenu->SetTargetForItems(this);
 }
 
 
@@ -756,7 +1117,7 @@ InstalledPage::Rebuild()
 		total += apps[i].installedSize;
 	}
 
-	switch (fSort->Value()) {
+	switch (fSortBy) {
 		case 1:
 			std::sort(shown.begin(), shown.end(), installed_by_size);
 			break;
@@ -771,15 +1132,17 @@ InstalledPage::Rebuild()
 	// No labels and no source column (L24).
 	for (size_t i = 0; i < shown.size(); i++) {
 		const StoreApp& app = *shown[i];
-		AppRowItem* item = new AppRowItem(app.name.String(), app.title.String(),
-			StoreCatalog::VersionText(app.installedVersion).String());
-		item->AddColumn(StoreCatalog::SizeText(app.installedSize).String(), 70);
-		item->AddColumn(StoreCatalog::DateText(app.installedTime).String(), 90);
+		AppRowItem* item = new AppRowItem(app.name.String(), app.title.String(), "");
+		item->AddColumn(StoreCatalog::VersionText(app.installedVersion).String(),
+			kInstalledVersion);
+		item->AddColumn(StoreCatalog::SizeText(app.installedSize).String(), kInstalledSize);
+		item->AddColumn(StoreCatalog::DateText(app.installedTime).String(), kInstalledDate);
 
 		if (app.update.IsSet()) {
+			// .iupd: a link in the accent colour before Uninstall
 			BString label(B_TRANSLATE("Update to %version%"));
 			label.ReplaceAll("%version%", StoreCatalog::VersionText(app.update).String());
-			item->AddAction(label.String(), MSG_STORE_UPDATE, true);
+			item->AddAction(label.String(), MSG_STORE_UPDATE, AppRowItem::ACTION_LINK);
 		}
 		PackageLocalInfoRef localInfo = app.package->LocalInfo();
 		bool system = localInfo.IsSet()
@@ -789,14 +1152,15 @@ InstalledPage::Rebuild()
 		fList->AddItem(item);
 	}
 
-	BString count;
-	static BStringFormat format(B_TRANSLATE("{0, plural, one{# app} other{# apps}}"));
-	format.Format(count, static_cast<int32>(shown.size()));
-	BString heading(count);
+	// "7 apps on this computer · 575 MB"
+	BString line;
+	static BStringFormat format(B_TRANSLATE(
+		"{0, plural, one{# app on this computer} other{# apps on this computer}}"));
+	format.Format(line, static_cast<int32>(shown.size()));
 	BString size = StoreCatalog::SizeText(total);
 	if (!size.IsEmpty())
-		heading << "  ·  " << size;
-	fHeading->SetText(heading.String());
+		line << " · " << size;
+	fLine->SetText(line.String());
 	fList->SetEmptyText(B_TRANSLATE("Nothing installed from the store yet."));
 }
 
@@ -806,9 +1170,16 @@ InstalledPage::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgWhich:
-		case kMsgSort:
 			Rebuild();
 			break;
+		case kMsgSort:
+		{
+			int32 by;
+			if (message->FindInt32("by", &by) == B_OK)
+				fSortBy = by;
+			Rebuild();
+			break;
+		}
 		default:
 			BGroupView::MessageReceived(message);
 			break;
@@ -819,6 +1190,14 @@ InstalledPage::MessageReceived(BMessage* message)
 // #pragma mark - UpdatesPage
 
 
+// Updates' columns (pixels at 12 points) and its buttons' part
+static const float kUpdateVersion = 160;
+static const float kUpdateDownload = 100;
+static const float kUpdateActions = 110;
+static const float kAlsoLine = 260;
+static const float kAlsoActions = 230;
+
+
 UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 	:
 	BGroupView("updates page", B_VERTICAL, 0),
@@ -827,35 +1206,36 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 	fShown(0)
 {
 	float u = unit();
-	fHeading = section_title("");
 	fUpdateAll = new BAccentButton("update all", B_TRANSLATE("Update all"),
 		new BMessage(MSG_STORE_UPDATE_ALL));
+	fUpdateAll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(32 * u)));
+	BCard* header = store_page_header(NULL, &fHeading, &fLine, fUpdateAll);
+	fHeading->SetText(B_TRANSLATE("Updates"));
 
 	fList = new AppListView("updates", model);
-	BScrollView* scroll = new BScrollView("updates scroll", fList, 0, false, true,
-		B_NO_BORDER);
+	fList->SetQuietColumns(true);
+	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Version"),
+		B_TRANSLATE("Download") };
+	const float widths[] = { 0, kUpdateVersion, kUpdateDownload };
+	BCard* table = table_card(fList, titles, widths, 3, kUpdateActions);
 
-	fAlsoTitle = section_title(B_TRANSLATE("Now also from R5"));
+	fAlsoTitle = store_section_title(B_TRANSLATE("Now also from R5"));
 	fAlsoList = new AppListView("also from R5", model);
-	BScrollView* alsoScroll = new BScrollView("also scroll", fAlsoList, 0, false, true,
-		B_NO_BORDER);
-	alsoScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(140 * u)));
-	alsoScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(200 * u)));
-	fAlsoScroll = alsoScroll;
+	fAlsoList->SetQuietColumns(true);
+	BCard* alsoCard = table_card(fAlsoList, NULL, NULL, 0, kAlsoActions, false);
+	alsoCard->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(80 * u)));
+	alsoCard->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(200 * u)));
+	fAlsoCard = alsoCard;
 
-	BLayoutBuilder::Group<>(this)
-		.AddGroup(B_HORIZONTAL, roundf(12 * u))
-			.SetInsets(roundf(18 * u), roundf(14 * u), roundf(18 * u), roundf(10 * u))
-			.Add(fHeading)
-			.AddGlue()
-			.Add(fUpdateAll)
-		.End()
-		.Add(scroll, 1.0f)
-		.AddGroup(B_VERTICAL, 0)
-			.SetInsets(roundf(18 * u), roundf(10 * u), roundf(18 * u), roundf(6 * u))
-			.Add(fAlsoTitle)
-		.End()
-		.Add(alsoScroll, 0.0f);
+	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.SetInsets(roundf(12 * u))
+		.Add(header)
+		.AddStrut(roundf(10 * u))
+		.Add(table, 1.0f)
+		.AddStrut(roundf(16 * u))
+		.Add(fAlsoTitle)
+		.AddStrut(roundf(8 * u))
+		.Add(alsoCard, 0.0f);
 }
 
 
@@ -871,16 +1251,20 @@ UpdatesPage::Rebuild(const std::set<BString>& notNow)
 	for (size_t i = 0; i < apps.size(); i++) {
 		const StoreApp& app = apps[i];
 		if (app.update.IsSet()) {
-			BString line(StoreCatalog::VersionText(app.installedVersion));
-			line << "  →  " << StoreCatalog::VersionText(app.update);
-			AppRowItem* item = new AppRowItem(app.name.String(), app.title.String(),
-				line.String());
+			BString version(StoreCatalog::VersionText(app.installedVersion));
+			version << " → " << StoreCatalog::VersionText(app.update);
+			AppRowItem* item = new AppRowItem(app.name.String(), app.title.String(), "");
 			off_t size = PackageUtils::Size(app.update);
-			item->AddColumn(StoreCatalog::SizeText(size).String(), 70);
-			item->AddAction(B_TRANSLATE("Update"), MSG_STORE_UPDATE, true);
+			item->AddColumn(version.String(), kUpdateVersion);
+			item->AddColumn(StoreCatalog::SizeText(size).String(), kUpdateDownload);
+			// .btn.sm: a plain Update on each row; Update all is the accent
+			item->AddAction(B_TRANSLATE("Update"), MSG_STORE_UPDATE);
 			PackageLocalizedTextRef text = app.update->LocalizedText();
-			if (text.IsSet() && text->HasChangelog())
-				item->SetDetail(text->Changelog().String());
+			if (text.IsSet() && text->HasChangelog()) {
+				BString title(B_TRANSLATE("What's new in %version%"));
+				title.ReplaceAll("%version%", StoreCatalog::VersionText(app.update).String());
+				item->SetDetail(text->Changelog().String(), title.String());
+			}
 			fList->AddItem(item);
 			updates++;
 			download += size;
@@ -888,49 +1272,41 @@ UpdatesPage::Rebuild(const std::set<BString>& notNow)
 
 		// P3: an app installed from another source that R5 has now too
 		if (app.alsoFromR5 && notNow.find(app.name) == notNow.end()) {
-			std::vector<PackageInfoRef> versions = StoreCatalog::Versions(*fModel, app.name);
-			BString r5Version;
-			for (size_t j = 0; j < versions.size(); j++) {
-				if (StoreCatalog::IsR5Depot(*fModel, PackageUtils::DepotName(versions[j]))) {
-					r5Version = StoreCatalog::VersionText(versions[j]);
-					break;
-				}
+			// "3.0.21 · from HaikuPorts"
+			BString line(StoreCatalog::VersionText(app.installedVersion));
+			if (!app.depot.IsEmpty()) {
+				BString from(B_TRANSLATE("from %source%"));
+				from.ReplaceAll("%source%", app.depot.String());
+				line << " · " << from;
 			}
-			BString line(B_TRANSLATE("You have %installed%; R5 has %r5%."));
-			line.ReplaceAll("%installed%",
-				StoreCatalog::VersionText(app.installedVersion).String());
-			line.ReplaceAll("%r5%", r5Version.String());
-			AppRowItem* item = new AppRowItem(app.name.String(), app.title.String(),
-				line.String());
-			item->SetMadeForR5(true);
+			AppRowItem* item = new AppRowItem(app.name.String(), app.title.String(), "");
+			item->AddColumn(line.String(), kAlsoLine);
 			item->AddAction(B_TRANSLATE("Not now"), MSG_STORE_NOT_NOW);
-			item->AddAction(B_TRANSLATE("Switch to R5"), MSG_STORE_SWITCH_TO_R5, true);
+			item->AddAction(B_TRANSLATE("Switch to R5"), MSG_STORE_SWITCH_TO_R5);
 			fAlsoList->AddItem(item);
 		}
 	}
 	fShown = updates + fAlsoList->CountItems();
 
-	BString heading;
+	// "3 updates · 55 MB"
+	BString line;
 	if (updates == 0)
-		heading = B_TRANSLATE("Your apps are up to date");
+		line = B_TRANSLATE("Your apps are up to date");
 	else {
 		static BStringFormat format(
 			B_TRANSLATE("{0, plural, one{# update} other{# updates}}"));
-		format.Format(heading, updates);
+		format.Format(line, updates);
 		BString size = StoreCatalog::SizeText(download);
-		if (!size.IsEmpty()) {
-			BString text(B_TRANSLATE("%size% to download"));
-			text.ReplaceAll("%size%", size.String());
-			heading << "  ·  " << text;
-		}
+		if (!size.IsEmpty())
+			line << " · " << size;
 	}
-	fHeading->SetText(heading.String());
+	fLine->SetText(line.String());
 	fUpdateAll->SetEnabled(updates > 0);
 	fList->SetEmptyText(B_TRANSLATE("No updates."));
 
 	bool also = fAlsoList->CountItems() > 0;
 	set_view_shown(fAlsoTitle, also);
-	set_view_shown(fAlsoScroll, also);
+	set_view_shown(fAlsoCard, also);
 }
 
 

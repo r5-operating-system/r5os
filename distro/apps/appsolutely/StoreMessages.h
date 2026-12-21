@@ -24,6 +24,10 @@ enum {
 	MSG_STORE_NOT_NOW			= 'SNot',
 	MSG_STORE_SHOW_IN_TRACKER	= 'STrk',
 	MSG_STORE_OTHER_VERSIONS	= 'SOth',
+	MSG_STORE_WANT_SCREENSHOTS	= 'SWsh',
+		// a list's rows were drawn without their screenshots
+	MSG_STORE_SEE_ALL			= 'SSee',
+		// "See all": "code" a category, or "r5" true for R5's own
 
 	MSG_STORE_PAGE_DISCOVER		= 'SPdi',
 	MSG_STORE_PAGE_CATEGORIES	= 'SPca',

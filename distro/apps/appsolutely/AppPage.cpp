@@ -6,6 +6,7 @@
 
 #include "AppPage.h"
 
+#include <Application.h>
 #include <Bitmap.h>
 #include <Button.h>
 #include <Catalog.h>
@@ -13,8 +14,10 @@
 #include <GridView.h>
 #include <LayoutBuilder.h>
 #include <LayoutUtils.h>
+#include <Resources.h>
 #include <Messenger.h>
 #include <ScrollView.h>
+#include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
 #include <StringFormat.h>
 #include <StringView.h>
@@ -25,6 +28,7 @@
 #include <Card.h>
 #include <R5Icons.h>
 #include <SegmentedControl.h>
+#include <SummaryListView.h>
 
 #include <algorithm>
 
@@ -78,8 +82,17 @@ enum {
 static const int32 kThumbnailCount = 4;
 static const int32 kMoreLikeThisCount = 4;
 
-static const rgb_color kR5LabelFill = { 255, 243, 196, 255 };
-static const rgb_color kR5LabelText = { 122, 90, 0, 255 };
+// the mockup's tinted .made in the install block
+static const rgb_color kR5LabelFill = { 255, 246, 209, 255 };
+static const rgb_color kR5LabelLine = { 240, 220, 138, 255 };
+static const rgb_color kR5LabelText = { 138, 106, 0, 255 };
+static const rgb_color kR5LabelDot = { 224, 180, 0, 255 };
+
+// the Versions table's columns (pixels at 12 points) and its buttons
+static const float kVersionSource = 150;
+static const float kVersionDate = 110;
+static const float kVersionSize = 80;
+static const float kVersionActions = 110;
 
 
 static float
@@ -89,14 +102,18 @@ unit()
 }
 
 
-/*!	One fact of the heading (L15): a small Haiku icon and a text. */
+/*!	One fact of the heading (L15, the mockup's .facts): a 24 pixel Haiku
+	icon, the value in bold 14 over a small gray caption in capitals; a
+	thin line and 18 pixels between two facts.
+*/
 class FactView : public BView {
 public:
 	FactView(const char* name)
 		:
-		BView(name, B_WILL_DRAW),
+		BView(name, B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
 		fIcon(NULL),
-		fMessage(NULL)
+		fMessage(NULL),
+		fFirst(false)
 	{
 		SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
 	}
@@ -107,11 +124,14 @@ public:
 		delete fMessage;
 	}
 
-	void Set(BBitmap* icon, const char* text)
+	void Set(BBitmap* icon, const char* value, const char* caption, bool first)
 	{
 		delete fIcon;
 		fIcon = icon;
-		fText = text;
+		fValue = value;
+		fCaption = caption;
+		fCaption.ToUpper();
+		fFirst = first;
 		InvalidateLayout();
 		Invalidate();
 	}
@@ -131,23 +151,40 @@ public:
 	virtual void Draw(BRect updateRect)
 	{
 		float u = unit();
-		float side = roundf(16 * u);
+		float side = roundf(24 * u);
+		float left = fFirst ? 0 : roundf(18 * u);
 		BRect bounds = Bounds();
+		rgb_color face = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+		rgb_color ink = ui_color(B_DOCUMENT_TEXT_COLOR);
+		if (!fFirst) {
+			SetHighColor(mix_color(face, ink, 60));
+			StrokeLine(BPoint(0, bounds.top), BPoint(0, bounds.bottom));
+		}
 		if (fIcon != NULL) {
 			SetDrawingMode(B_OP_ALPHA);
 			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 			float top = roundf((bounds.Height() - side) / 2);
-			DrawBitmap(fIcon, fIcon->Bounds(), BRect(0, top, side - 1, top + side - 1),
-				B_FILTER_BITMAP_BILINEAR);
+			DrawBitmap(fIcon, fIcon->Bounds(),
+				BRect(left, top, left + side - 1, top + side - 1), B_FILTER_BITMAP_BILINEAR);
 		}
 		SetDrawingMode(B_OP_OVER);
-		rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
-		SetHighColor(fMessage != NULL ? ui_color(B_LINK_TEXT_COLOR)
-			: mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR), text, 200));
-		font_height height;
-		GetFontHeight(&height);
-		DrawString(fText.String(), BPoint(side + roundf(5 * u),
-			roundf((bounds.Height() - height.ascent - height.descent) / 2 + height.ascent)));
+		BFont valueFont = store_font(14, true);
+		BFont captionFont = store_font(10.5f, false);
+		font_height valueHeight;
+		font_height captionHeight;
+		valueFont.GetHeight(&valueHeight);
+		captionFont.GetHeight(&captionHeight);
+		float textHeight = ceilf(valueHeight.ascent + valueHeight.descent)
+			+ ceilf(captionHeight.ascent + captionHeight.descent);
+		float top = roundf((bounds.Height() - textHeight) / 2);
+		float x = left + side + roundf(8 * u);
+		SetFont(&valueFont);
+		SetHighColor(fMessage != NULL ? ui_color(B_LINK_TEXT_COLOR) : ink);
+		DrawString(fValue.String(), BPoint(x, top + valueHeight.ascent));
+		SetFont(&captionFont);
+		SetHighColor(mix_color(face, ink, 150));
+		DrawString(fCaption.String(), BPoint(x, top + ceilf(valueHeight.ascent
+			+ valueHeight.descent) + captionHeight.ascent));
 	}
 
 	virtual void MouseDown(BPoint where)
@@ -161,10 +198,18 @@ public:
 	virtual BSize MinSize()
 	{
 		float u = unit();
-		font_height height;
-		GetFontHeight(&height);
-		return BSize(roundf(16 * u) + roundf(5 * u) + ceilf(StringWidth(fText.String())),
-			std::max(roundf(16 * u), ceilf(height.ascent + height.descent)));
+		BFont valueFont = store_font(14, true);
+		BFont captionFont = store_font(10.5f, false);
+		font_height valueHeight;
+		font_height captionHeight;
+		valueFont.GetHeight(&valueHeight);
+		captionFont.GetHeight(&captionHeight);
+		float text = std::max(valueFont.StringWidth(fValue.String()),
+			captionFont.StringWidth(fCaption.String()));
+		return BSize((fFirst ? 0 : roundf(18 * u)) + roundf(24 * u) + roundf(8 * u)
+				+ ceilf(text) + roundf(18 * u),
+			std::max(roundf(24 * u), ceilf(valueHeight.ascent + valueHeight.descent)
+				+ ceilf(captionHeight.ascent + captionHeight.descent)));
 	}
 
 	virtual BSize MaxSize()
@@ -179,27 +224,39 @@ public:
 
 private:
 	BBitmap*	fIcon;
-	BString		fText;
+	BString		fValue;
+	BString		fCaption;
 	BMessage*	fMessage;
+	bool		fFirst;
 };
 
 
-/*!	A soft label of the install block (L16, L19): "Made for R5" in pale
-	yellow with dark gold text.
+/*!	A label of the install block (L16, L19, the mockup's .made and .pick):
+	"Made for R5" pale yellow with a gold dot and a gold line, "Editor's
+	pick" in the accent colour with a star. Square under R5, round under
+	R5 Modern (store_pill_radius()).
 */
 class LabelPill : public BView {
 public:
-	LabelPill(const char* text, rgb_color fill, rgb_color textColor)
+	LabelPill(const char* text, rgb_color fill, rgb_color line, rgb_color textColor,
+		rgb_color dot, BBitmap* icon = NULL)
 		:
-		BView("label", B_WILL_DRAW),
+		BView("label", B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
 		fText(text),
 		fFill(fill),
-		fTextColor(textColor)
+		fLine(line),
+		fTextColor(textColor),
+		fDot(dot),
+		fIcon(icon)
 	{
 		SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
-		BFont font(be_plain_font);
-		font.SetSize(roundf(be_plain_font->Size() * 0.9f));
+		BFont font = store_font(10.5f, true);
 		SetFont(&font);
+	}
+
+	virtual ~LabelPill()
+	{
+		delete fIcon;
 	}
 
 	virtual void AttachedToWindow()
@@ -210,20 +267,40 @@ public:
 
 	virtual void Draw(BRect updateRect)
 	{
+		float u = unit();
 		BRect bounds = Bounds();
-		float radius = 0;
-		float left = 0, top = 0, right = 0, bottom = 0;
-		be_control_look->GetBackgroundInsets(BControlLook::B_MENU_BAR_BACKGROUND, 0,
-			left, top, right, bottom);
-		if (left > 6)
-			radius = roundf(bounds.Height() / 2);
+		float radius = store_pill_radius(bounds.Height() + 1);
+		SetDrawingMode(B_OP_OVER);
 		SetHighColor(fFill);
 		FillRoundRect(bounds, radius, radius);
+		SetHighColor(fLine);
+		StrokeRoundRect(bounds, radius, radius);
+		float x = roundf(5 * u);
+		float side = roundf(11 * u);
+		float middle = bounds.top + (bounds.Height() + 1) / 2;
+		if (fIcon != NULL) {
+			SetDrawingMode(B_OP_ALPHA);
+			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			float top = roundf(middle - side / 2);
+			DrawBitmap(fIcon, fIcon->Bounds(), BRect(x, top, x + side - 1, top + side - 1),
+				B_FILTER_BITMAP_BILINEAR);
+			SetDrawingMode(B_OP_OVER);
+			x += side + roundf(3 * u);
+		} else if (fDot.alpha != 0) {
+			float dot = roundf(6 * u);
+			BRect frame(x, roundf(middle - dot / 2), x + dot - 1, roundf(middle - dot / 2) + dot - 1);
+			SetHighColor(fDot);
+			if (radius > 0)
+				FillEllipse(frame);
+			else
+				FillRect(frame);
+			x += dot + roundf(4 * u);
+		} else
+			x = roundf(8 * u);
 		SetHighColor(fTextColor);
-		SetDrawingMode(B_OP_OVER);
 		font_height height;
 		GetFontHeight(&height);
-		DrawString(fText.String(), BPoint(roundf(8 * unit()),
+		DrawString(fText.String(), BPoint(x,
 			roundf((bounds.Height() - height.ascent - height.descent) / 2 + height.ascent)));
 	}
 
@@ -232,8 +309,10 @@ public:
 		float u = unit();
 		font_height height;
 		GetFontHeight(&height);
-		return BSize(ceilf(StringWidth(fText.String())) + roundf(16 * u),
-			ceilf(height.ascent + height.descent) + roundf(6 * u));
+		float lead = fIcon != NULL ? roundf(5 * u) + roundf(11 * u) + roundf(3 * u)
+			: fDot.alpha != 0 ? roundf(5 * u) + roundf(6 * u) + roundf(4 * u) : roundf(8 * u);
+		return BSize(lead + ceilf(StringWidth(fText.String())) + roundf(8 * u),
+			ceilf(height.ascent + height.descent) + roundf(4 * u));
 	}
 
 	virtual BSize MaxSize()
@@ -249,8 +328,26 @@ public:
 private:
 	BString		fText;
 	rgb_color	fFill;
+	rgb_color	fLine;
 	rgb_color	fTextColor;
+	rgb_color	fDot;
+	BBitmap*	fIcon;
 };
+
+
+/*!	HaikuDepot's blue star from the program's own resources, at \a side. */
+static BBitmap*
+star_icon(float side)
+{
+	BResources* resources = BApplication::AppResources();
+	if (resources == NULL)
+		return NULL;
+	size_t size = 0;
+	const void* data = resources->LoadResource(B_VECTOR_ICON_TYPE, RSRC_STAR_BLUE, &size);
+	if (data == NULL || size == 0)
+		return NULL;
+	return r5_vector_icon_bitmap(static_cast<const uint8*>(data), size, side);
+}
 
 
 static BBitmap*
@@ -338,22 +435,26 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 	fTabs->AddSegment(B_TRANSLATE("Reviews"));
 	fTabs->AddSegment(B_TRANSLATE("Versions"));
 	fTabs->SetEqualWidths(true);
+	// .pills span: 26 pixels beside each name
+	fTabs->SetExplicitMinSize(BSize(3 * (be_bold_font->StringWidth(B_TRANSLATE("Versions"))
+		+ roundf(52 * u)), B_SIZE_UNSET));
 	fTabs->SetValue(kTabAbout);
 
 	BView* about = _BuildAbout();
 	BView* reviews = _BuildReviews();
 	BView* versions = _BuildVersions();
 
+	// main: padding 12; the heading card has its own 18
 	BLayoutBuilder::Group<>(this)
-		.SetInsets(roundf(18 * u))
+		.SetInsets(roundf(12 * u))
 		.Add(_BuildHeading())
-		.AddStrut(roundf(14 * u))
+		.AddStrut(roundf(12 * u))
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
 			.Add(fTabs)
 			.AddGlue()
 		.End()
-		.AddStrut(roundf(14 * u))
+		.AddStrut(roundf(12 * u))
 		.Add(about)
 		.Add(reviews)
 		.Add(versions);
@@ -391,8 +492,7 @@ AppPage::_BuildHeading()
 	fIconView->SetExplicitSize(BSize(roundf(112 * u), roundf(112 * u)));
 
 	fTitleView = new BStringView("title", "");
-	BFont titleFont(be_bold_font);
-	titleFont.SetSize(roundf(be_plain_font->Size() * 1.75f));
+	BFont titleFont = store_font(22, true);
 	fTitleView->SetFont(&titleFont);
 	fTitleView->SetExplicitMinSize(BSize(roundf(120 * u), B_SIZE_UNSET));
 	fTitleView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
@@ -401,8 +501,9 @@ AppPage::_BuildHeading()
 	fSummaryView->SetExplicitMinSize(BSize(roundf(120 * u), B_SIZE_UNSET));
 	fSummaryView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	fSummaryView->SetTruncation(B_TRUNCATE_END);
+	fSummaryView->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
 
-	fFactsGroup = new BGroupView("facts", B_HORIZONTAL, roundf(16 * u));
+	fFactsGroup = new BGroupView("facts", B_HORIZONTAL, 0);
 	for (int32 i = 0; i < 4; i++) {
 		FactView* fact = new FactView("fact");
 		fFacts.push_back(fact);
@@ -413,6 +514,7 @@ AppPage::_BuildHeading()
 	// The install block (L16): the labels at the top, Install low, the
 	// link to the other versions under it.
 	fLabelsGroup = new BGroupView("labels", B_HORIZONTAL, roundf(6 * u));
+	fLabelsGroup->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(18 * u)));
 	fInstallButton = new InstallButton("install", B_TRANSLATE("Install"),
 		new BMessage(MSG_STORE_INSTALL));
 	fStopButton = new BButton("stop", B_TRANSLATE("Stop"), new BMessage(MSG_STORE_STOP));
@@ -427,10 +529,15 @@ AppPage::_BuildHeading()
 	// of …"): cut at the end rather than widen the block
 	fInstallNote->SetTruncation(B_TRUNCATE_END);
 	fInstallNote->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	// .ib: Install is 32 high across the block
+	fInstallButton->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(32 * u)));
+	fInstallButton->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(32 * u)));
 
+	// .hr: 250 by 112, padding 9 14 6; the labels at the top, Install
+	// and the link under them
 	fInstallBlock = new BCard("install block", BAppearanceKit::B_CARD_DOCUMENT);
-	BLayoutBuilder::Group<>(fInstallBlock, B_VERTICAL, roundf(6 * u))
-		.SetInsets(roundf(12 * u))
+	BLayoutBuilder::Group<>(fInstallBlock, B_VERTICAL, roundf(3 * u))
+		.SetInsets(roundf(14 * u), roundf(9 * u), roundf(14 * u), roundf(6 * u))
 		.Add(fLabelsGroup)
 		.AddGlue()
 		.AddGroup(B_HORIZONTAL, roundf(6 * u))
@@ -439,20 +546,21 @@ AppPage::_BuildHeading()
 		.End()
 		.Add(fOtherVersions)
 		.Add(fInstallNote);
-	fInstallBlock->SetExplicitSize(BSize(roundf(230 * u), roundf(112 * u)));
+	fInstallBlock->SetExplicitSize(BSize(roundf(250 * u), roundf(112 * u)));
 	fStopButton->Hide();
 
 	BCard* heading = new BCard("heading", BAppearanceKit::B_CARD_DOCUMENT);
 	BLayoutBuilder::Group<>(heading, B_HORIZONTAL, roundf(18 * u))
 		.SetInsets(roundf(18 * u))
 		.Add(fIconView, 0.0f)
-		.AddGroup(B_VERTICAL, roundf(6 * u), 1.0f)
-			.AddGlue()
+		.AddGroup(B_VERTICAL, roundf(4 * u), 1.0f)
 			.Add(fTitleView)
 			.Add(fSummaryView)
-			.AddStrut(roundf(4 * u))
-			.Add(fFactsGroup)
 			.AddGlue()
+			// .facts: a line over them, 10 under it
+			.Add(new BSeparatorView(B_HORIZONTAL, B_PLAIN_BORDER))
+			.AddStrut(roundf(6 * u))
+			.Add(fFactsGroup)
 		.End()
 		.Add(fInstallBlock, 0.0f);
 	return heading;
@@ -464,14 +572,17 @@ AppPage::_BuildAbout()
 {
 	float u = unit();
 
+	// .viewer: the large picture 372 high, a strip of 180 at the right
 	fScreenshotView = new PictureView("screenshot");
-	fScreenshotView->SetExplicitMinSize(BSize(roundf(360 * u), roundf(240 * u)));
-	fScreenshotView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(360 * u)));
+	fScreenshotView->SetCover(true);
+	fScreenshotView->SetExplicitMinSize(BSize(roundf(360 * u), roundf(372 * u)));
+	fScreenshotView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(372 * u)));
 
 	fThumbnailGroup = new BGroupView("thumbnails", B_VERTICAL, roundf(8 * u));
 	for (int32 i = 0; i < kThumbnailCount; i++) {
 		PictureView* thumbnail = new PictureView("thumbnail");
-		thumbnail->SetExplicitSize(BSize(roundf(120 * u), roundf(76 * u)));
+		thumbnail->SetCover(true);
+		thumbnail->SetExplicitSize(BSize(roundf(180 * u), roundf(87 * u)));
 		BMessage* message = new BMessage(kMsgThumbnail);
 		message->AddInt32("index", i);
 		thumbnail->SetMessage(message);
@@ -484,39 +595,53 @@ AppPage::_BuildAbout()
 	fDescriptionView->MakeEditable(false);
 	fDescriptionView->SetWordWrap(true);
 	fDescriptionView->SetStylable(false);
-	fDescriptionView->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	fDescriptionView->SetLowUIColor(B_PANEL_BACKGROUND_COLOR);
+	fDescriptionView->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
+	fDescriptionView->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fDescriptionView->SetExplicitMinSize(BSize(roundf(240 * u), B_SIZE_UNSET));
 
-	fInfoGrid = new BGridView("information", roundf(12 * u), roundf(4 * u));
+	// Information: a 90 pixel column of gray names, the values in bold
+	fInfoGrid = new BGridView("information", roundf(8 * u), roundf(4 * u));
 
+	BFont headFont = store_font(13, true);
+	BStringView* aboutTitle = new BStringView("about title", B_TRANSLATE("About"));
+	aboutTitle->SetFont(&headFont);
 	BStringView* infoTitle = new BStringView("info title", B_TRANSLATE("Information"));
-	infoTitle->SetFont(be_bold_font);
+	infoTitle->SetFont(&headFont);
 
-	BCard* infoCard = new BCard("info card", BAppearanceKit::B_CARD_DOCUMENT);
-	BLayoutBuilder::Group<>(infoCard, B_VERTICAL, roundf(8 * u))
-		.SetInsets(roundf(12 * u))
-		.Add(infoTitle)
-		.Add(fInfoGrid)
-		.AddGlue();
-	infoCard->SetExplicitMinSize(BSize(roundf(240 * u), B_SIZE_UNSET));
-	infoCard->SetExplicitMaxSize(BSize(roundf(300 * u), B_SIZE_UNLIMITED));
+	BView* infoLine = new BSeparatorView(B_VERTICAL, B_PLAIN_BORDER);
 
-	BStringView* moreTitle = new BStringView("more title", B_TRANSLATE("More like this"));
-	moreTitle->SetFont(be_bold_font);
-	fMoreLikeThis = new BGroupView("more like this", B_HORIZONTAL, roundf(12 * u));
+	// .about2: one card, About 1.3 and Information 1, 20 apart, a line
+	// before Information
+	BCard* aboutCard = new BCard("about card", BAppearanceKit::B_CARD_DOCUMENT);
+	BLayoutBuilder::Group<>(aboutCard, B_HORIZONTAL, roundf(10 * u))
+		.SetInsets(roundf(16 * u), roundf(14 * u), roundf(16 * u), roundf(14 * u))
+		.AddGroup(B_VERTICAL, roundf(6 * u), 1.3f)
+			.Add(aboutTitle)
+			.Add(fDescriptionView, 1.0f)
+		.End()
+		.Add(infoLine, 0.0f)
+		.AddGroup(B_VERTICAL, roundf(6 * u), 1.0f)
+			.Add(infoTitle)
+			.Add(fInfoGrid)
+			.AddGlue()
+		.End();
 
-	BGroupView* about = new BGroupView("about", B_VERTICAL, roundf(16 * u));
+	// More like this: a heading with See all, a row of cards (.rail)
+	fMoreTitle = store_section_title(B_TRANSLATE("More like this"),
+		new BMessage(MSG_STORE_SEE_ALL));
+	fMoreLikeThis = new BGroupView("more like this", B_HORIZONTAL, roundf(10 * u));
+
+	BGroupView* about = new BGroupView("about", B_VERTICAL, 0);
 	BLayoutBuilder::Group<>(about)
-		.AddGroup(B_HORIZONTAL, roundf(12 * u))
+		.AddGroup(B_HORIZONTAL, roundf(8 * u))
 			.Add(fScreenshotView, 1.0f)
 			.Add(fThumbnailGroup, 0.0f)
 		.End()
-		.AddGroup(B_HORIZONTAL, roundf(18 * u))
-			.Add(fDescriptionView, 1.0f)
-			.Add(infoCard, 0.0f)
-		.End()
-		.Add(moreTitle)
+		.AddStrut(roundf(10 * u))
+		.Add(aboutCard)
+		.AddStrut(roundf(16 * u))
+		.Add(fMoreTitle)
+		.AddStrut(roundf(8 * u))
 		.Add(fMoreLikeThis);
 	return about;
 }
@@ -559,12 +684,30 @@ BView*
 AppPage::_BuildVersions()
 {
 	float u = unit();
+	// .vtab: Version, Source, Date, Size and the button, on a card
 	fVersionsList = new AppListView("versions", fModel);
 	fVersionsList->SetOpensApp(false);
-	BScrollView* scroll = new BScrollView("versions scroll", fVersionsList, 0, false, true,
-		B_FANCY_BORDER);
-	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(320 * u)));
-	return scroll;
+	fVersionsList->SetIconsShown(false);
+	fVersionsList->SetQuietColumns(true);
+	fVersionsList->SetTable(kVersionActions);
+	BScrollView* scroll = new BScrollView(NULL, fVersionsList, 0, false, true, B_NO_BORDER);
+
+	BAppearanceKit::BSummaryTitleView* head
+		= new BAppearanceKit::BSummaryTitleView("versions head");
+	head->SetPlain(true);
+	head->AddTitle(B_TRANSLATE("Version"));
+	head->AddTitle(B_TRANSLATE("Source"), roundf(kVersionSource * u));
+	head->AddTitle(B_TRANSLATE("Date"), roundf(kVersionDate * u));
+	head->AddTitle(B_TRANSLATE("Size"), roundf(kVersionSize * u));
+	head->AddTitle("", roundf(kVersionActions * u) + B_V_SCROLL_BAR_WIDTH);
+
+	BCard* card = new BCard("versions scroll", BAppearanceKit::B_CARD_DOCUMENT);
+	BLayoutBuilder::Group<>(card, B_VERTICAL, 0)
+		.SetInsets(roundf(8 * u) + 1, roundf(6 * u), 1, roundf(12 * u))
+		.Add(head)
+		.Add(scroll, 1.0f);
+	card->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(320 * u)));
+	return card;
 }
 
 
@@ -619,10 +762,10 @@ AppPage::_FillHeading(const StoreApp& app)
 	fTitleView->SetText(app.title.String());
 	fSummaryView->SetText(app.summary.String());
 
-	float side = roundf(16 * u);
+	float side = roundf(24 * u);
 	int32 fact = 0;
 
-	// the rating (HaikuDepot's star), when there is one
+	// the rating (HaikuDepot's star) over "212 ratings", when there is one
 	PackageUserRatingInfoRef ratingInfo = app.package->UserRatingInfo();
 	UserRatingSummaryRef summary;
 	if (ratingInfo.IsSet())
@@ -630,7 +773,11 @@ AppPage::_FillHeading(const StoreApp& app)
 	if (summary.IsSet() && summary->RatingCount() > 0) {
 		BString text;
 		text.SetToFormat("%.1f", summary->AverageRating());
-		fFacts[fact]->Set(copy_bitmap(SharedIcons::IconStarBlue16Scaled()), text.String());
+		BBitmap* star = star_icon(side);
+		if (star == NULL)
+			star = copy_bitmap(SharedIcons::IconStarBlue16Scaled());
+		fFacts[fact]->Set(star, text.String(),
+			rating_count_text(summary->RatingCount()).String(), fact == 0);
 		fFacts[fact]->SetMessage(NULL);
 		set_view_shown(fFacts[fact++], true);
 	}
@@ -639,7 +786,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	BString version = StoreCatalog::VersionText(app.package);
 	if (!version.IsEmpty()) {
 		fFacts[fact]->Set(r5_mime_icon_bitmap("application/x-vnd.haiku-package", side),
-			version.String());
+			version.String(), B_TRANSLATE("Version"), fact == 0);
 		fFacts[fact]->SetMessage(NULL);
 		set_view_shown(fFacts[fact++], true);
 	}
@@ -648,7 +795,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	BString size = StoreCatalog::SizeText(PackageUtils::Size(app.package));
 	if (!size.IsEmpty()) {
 		fFacts[fact]->Set(r5_vector_icon_bitmap(kR5NVMeDriveIcon, sizeof(kR5NVMeDriveIcon),
-			side), size.String());
+			side), size.String(), B_TRANSLATE("Size"), fact == 0);
 		fFacts[fact]->SetMessage(new BMessage(MSG_STORE_OTHER_VERSIONS));
 		set_view_shown(fFacts[fact++], true);
 	}
@@ -657,7 +804,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	BString category = category_name(app.package);
 	if (!category.IsEmpty()) {
 		fFacts[fact]->Set(r5_mime_icon_bitmap("application/x-vnd.Be-directory", side),
-			category.String());
+			category.String(), B_TRANSLATE("Category"), fact == 0);
 		BMessage* message = new BMessage(MSG_STORE_SHOW_CATEGORY);
 		message->AddString(STORE_KEY_CODE, category_code(app.package));
 		fFacts[fact]->SetMessage(message);
@@ -672,7 +819,16 @@ AppPage::_FillHeading(const StoreApp& app)
 	empty_group(fLabelsGroup);
 	if (app.madeForR5) {
 		fLabelsGroup->AddChild(new LabelPill(B_TRANSLATE("Made for R5"), kR5LabelFill,
-			kR5LabelText));
+			kR5LabelLine, kR5LabelText, kR5LabelDot));
+	}
+	if (PackageUtils::IsProminent(app.package)) {
+		// .pick: the accent colour 9 % behind, 22 % as the line
+		rgb_color accent = ui_color(B_CONTROL_HIGHLIGHT_COLOR);
+		rgb_color face = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+		rgb_color none = { 0, 0, 0, 0 };
+		fLabelsGroup->AddChild(new LabelPill(B_TRANSLATE("Editor's pick"),
+			mix_color(face, accent, 23), mix_color(face, accent, 56), accent, none,
+			star_icon(roundf(11 * u))));
 	}
 	fLabelsGroup->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
 }
@@ -763,14 +919,26 @@ std::vector<ScreenshotCoordinate>
 AppPage::WantedScreenshots() const
 {
 	std::vector<ScreenshotCoordinate> wanted;
-	if (!fPackage.IsSet() || !fPackage->ScreenshotInfo().IsSet())
+	if (!fPackage.IsSet())
 		return wanted;
-	int32 count = std::min(fPackage->ScreenshotInfo()->Count(), kThumbnailCount);
+	int32 count = fPackage->ScreenshotInfo().IsSet()
+		? std::min(fPackage->ScreenshotInfo()->Count(), kThumbnailCount) : 0;
 	for (int32 i = 0; i < count; i++) {
 		// every one not decoded yet; one on disk comes through the same path
 		ScreenshotCoordinate coordinate = _Coordinate(i);
 		if (coordinate.IsValid() && fCatalog->Picture(coordinate) == NULL)
 			wanted.push_back(coordinate);
+	}
+	// the first picture of each card under More like this
+	for (size_t i = 0; i < fMoreNames.size(); i++) {
+		const StoreApp* app = fCatalog->Find(fMoreNames[i]);
+		if (app == NULL)
+			continue;
+		ScreenshotCoordinate coordinate = StoreCatalog::Screenshot(app->package, 0);
+		if (coordinate.IsValid() && fCatalog->Picture(coordinate) == NULL
+			&& std::find(wanted.begin(), wanted.end(), coordinate) == wanted.end()) {
+			wanted.push_back(coordinate);
+		}
 	}
 	return wanted;
 }
@@ -790,6 +958,8 @@ AppPage::_ShowScreenshot(int32 index)
 {
 	fScreenshotIndex = index;
 	_LoadScreenshot(index, fScreenshotView);
+	for (int32 i = 0; i < static_cast<int32>(fThumbnails.size()); i++)
+		fThumbnails[i]->SetMarked(i == index);
 }
 
 
@@ -798,6 +968,11 @@ AppPage::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 {
 	if (!fPackage.IsSet())
 		return;
+	for (size_t i = 0; i < fMoreNames.size(); i++) {
+		const StoreApp* app = fCatalog->Find(fMoreNames[i]);
+		if (app != NULL && StoreCatalog::Screenshot(app->package, 0) == coordinate)
+			fMoreCards[i]->SetPicture(fCatalog->Picture(coordinate));
+	}
 	for (int32 i = 0; i < static_cast<int32>(fThumbnails.size()); i++) {
 		if (_Coordinate(i) == coordinate) {
 			_LoadScreenshot(i, fThumbnails[i]);
@@ -858,9 +1033,12 @@ AppPage::_FillAbout(const StoreApp& app)
 		if (rows[i].value.IsEmpty())
 			continue;
 		BStringView* label = new BStringView(NULL, rows[i].label);
-		label->SetHighColor(mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-			ui_color(B_PANEL_TEXT_COLOR), 150));
+		label->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
+		label->SetExplicitSize(BSize(roundf(90 * u) - roundf(8 * u), B_SIZE_UNSET));
+		label->SetTruncation(B_TRUNCATE_END);
 		BStringView* value = new BStringView(NULL, rows[i].value.String());
+		value->SetFont(be_bold_font);
+		value->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 		value->SetTruncation(B_TRUNCATE_MIDDLE);
 		value->SetExplicitMinSize(BSize(roundf(100 * u), B_SIZE_UNSET));
 		fInfoGrid->GridLayout()->AddView(label, 0, row);
@@ -870,7 +1048,17 @@ AppPage::_FillAbout(const StoreApp& app)
 
 	// More like this: apps of the same category, R5's own first (P4)
 	empty_group(fMoreLikeThis);
+	fMoreCards.clear();
+	fMoreNames.clear();
 	BString code = category_code(app.package);
+	// "See all" opens the category; there is none without one
+	LinkLabel* seeAll = dynamic_cast<LinkLabel*>(fMoreTitle->FindView("see all"));
+	if (seeAll != NULL) {
+		BMessage* message = new BMessage(MSG_STORE_SEE_ALL);
+		message->AddString(STORE_KEY_CODE, code);
+		seeAll->SetMessage(message);
+		set_view_shown(seeAll, !code.IsEmpty());
+	}
 	std::vector<const StoreApp*> similar;
 	if (!code.IsEmpty()) {
 		const std::vector<StoreApp>& apps = fCatalog->Apps();
@@ -897,12 +1085,17 @@ AppPage::_FillAbout(const StoreApp& app)
 		BBitmap* icon = StoreCatalog::Icon(*fModel, similar[i]->name, roundf(32 * u));
 		card->SetIcon(icon);
 		delete icon;
+		// the same card as Discover's rails (.app), its picture on top
+		card->SetPictureArea(true);
+		card->SetPicture(fCatalog->Picture(StoreCatalog::Screenshot(similar[i]->package, 0)));
 		if (similar[i]->madeForR5) {
 			card->SetFaintTags(true);
-			card->SetTagColor(make_color(201, 162, 39));
+			card->SetTagColor(kStoreR5Gold);
 			card->AddTag(B_TRANSLATE("Made for R5"));
 		}
 		fMoreLikeThis->AddChild(card);
+		fMoreCards.push_back(card);
+		fMoreNames.push_back(similar[i]->name);
 	}
 	if (similar.empty())
 		fMoreLikeThis->AddChild(new BStringView(NULL, B_TRANSLATE("Nothing like it yet.")));
@@ -1004,13 +1197,13 @@ AppPage::_FillVersions(const StoreApp& app)
 		BString version = StoreCatalog::VersionText(package);
 		bool isR5 = StoreCatalog::IsR5Depot(*fModel, depot);
 
-		AppRowItem* item = new AppRowItem(app.name.String(), version.String(),
-			depot.String());
+		AppRowItem* item = new AppRowItem(app.name.String(), version.String(), "");
 		item->SetDepot(depot.String());
+		item->AddColumn(depot.String(), kVersionSource);
 
 		PackageVersionRef packageVersion = PackageUtils::Version(package);
 		if (i == 0)
-			item->SetLineNote(B_TRANSLATE("The store's pick"));
+			item->SetLineNote(B_TRANSLATE("The store's pick"), true);
 		else if (!isR5 && r5Version.IsSet() && packageVersion.IsSet()
 			&& *packageVersion > *r5Version) {
 			// P2: shown only here
@@ -1019,22 +1212,26 @@ AppPage::_FillVersions(const StoreApp& app)
 
 		uint64 timestamp = packageVersion.IsSet() ? packageVersion->CreateTimestamp() : 0;
 		item->AddColumn(timestamp > 0
-			? LocaleUtils::TimestampToDateString(timestamp).String() : "", 90);
-		item->AddColumn(StoreCatalog::SizeText(PackageUtils::Size(package)).String(), 70);
+			? LocaleUtils::TimestampToDateString(timestamp).String() : "", kVersionDate);
+		item->AddColumn(StoreCatalog::SizeText(PackageUtils::Size(package)).String(),
+			kVersionSize);
 
 		bool installedThis = app.installed && packageVersion.IsSet()
 			&& packageVersion->Compare(app.installedVersion) == 0;
 		DepotInfoRef depotInfo = fModel->DepotForName(depot);
 		bool canInstall = depotInfo.IsSet() && !depotInfo->IsListedWithoutRepository();
 		if (installedThis)
-			item->AddColumn(B_TRANSLATE("Installed"), 70);
+			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
 		else if (canInstall)
 			item->AddAction(B_TRANSLATE("Install"), MSG_STORE_INSTALL, i == 0);
 
 		if (i == 0) {
 			PackageLocalizedTextRef text = package->LocalizedText();
-			if (text.IsSet() && text->HasChangelog())
-				item->SetDetail(text->Changelog().String());
+			if (text.IsSet() && text->HasChangelog()) {
+				BString title(B_TRANSLATE("What's new in %version%"));
+				title.ReplaceAll("%version%", version.String());
+				item->SetDetail(text->Changelog().String(), title.String());
+			}
 		}
 		fVersionsList->AddItem(item);
 	}

@@ -34,6 +34,8 @@
 
 #include <R5Icons.h>
 
+#include "R5ModernStyle.h"
+
 #include <algorithm>
 #include <math.h>
 #include <new>
@@ -43,6 +45,9 @@ namespace BAppearanceKit {
 
 
 static const char* kClassName = "BAppearanceKit::BToolButton";
+
+// SetCount()'s pill (21 Dec 2026)
+static const rgb_color kCountColor = { 224, 65, 58, 255 };
 
 
 struct BToolButton::Data {
@@ -87,6 +92,7 @@ count_pill_size(const BView* view, int32 count)
 	BFont font;
 	view->GetFont(&font);
 	font.SetSize(roundf(font.Size() * 0.85f));
+	font.SetFace(B_BOLD_FACE);
 	font_height height;
 	font.GetHeight(&height);
 	BString text;
@@ -282,7 +288,10 @@ BToolButton::Draw(BRect updateRect)
 	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 
 	bool on = Value() == B_CONTROL_ON || fData->pressed;
-	float radius = px(7);
+	// R5 Modern rounds a control 7 at 12 points; R5 and Classic (Haiku)
+	// are square (theme_corner_radius(), "Following the controls").
+	bool modern = r5ui_modern_controls();
+	float radius = modern ? px(7) : 0.0f;
 	bool filled = IsEnabled() && on && fData->filledWhenOn;
 	if (filled) {
 		// a chosen tab of a bottom bar: the accent itself
@@ -369,21 +378,22 @@ BToolButton::Draw(BRect updateRect)
 			floorf(bounds.top + (bounds.Height() - pill.height) / 2), 0, 0);
 		pillFrame.right = pillFrame.left + pill.width - 1;
 		pillFrame.bottom = pillFrame.top + pill.height - 1;
-		SetHighColor(filled ? make_color(255, 255, 255, 255)
-			: with_alpha(accent, 255));
-		float pillRadius = floorf(pill.height / 2);
+		// red with white figures, on a chosen button too (the store's
+		// mockup); a pill under R5 Modern, square under R5
+		SetHighColor(kCountColor);
+		float pillRadius = modern ? floorf(pill.height / 2) : 0.0f;
 		FillRoundRect(pillFrame, pillRadius, pillRadius);
 		BFont font;
 		GetFont(&font);
 		BFont small(font);
 		small.SetSize(roundf(font.Size() * 0.85f));
+		small.SetFace(B_BOLD_FACE);
 		SetFont(&small, B_FONT_SIZE);
 		font_height height;
 		small.GetHeight(&height);
 		BString text;
 		text << fData->count;
-		SetHighColor(filled ? with_alpha(accent, 255)
-			: make_color(255, 255, 255, 255));
+		SetHighColor(make_color(255, 255, 255, 255));
 		DrawString(text.String(), BPoint(floorf(pillFrame.left
 				+ (pill.width - small.StringWidth(text.String())) / 2),
 			floorf(pillFrame.top + (pill.height + height.ascent
@@ -398,13 +408,13 @@ BToolButton::Draw(BRect updateRect)
 			// opaque, as the ink: the corners of the stroke overlap
 			SetHighColor(blend(panel, text, (IsEnabled() ? 110 : 50)
 				/ 255.0f));
-			StrokeRoundRect(bar, 2, 2);
+			StrokeRoundRect(bar, modern ? 2 : 0, modern ? 2 : 0);
 		} else {
 			rgb_color color = fData->bar;
 			if (!IsEnabled())
 				color.alpha = 90;
 			SetHighColor(color);
-			FillRoundRect(bar, 2, 2);
+			FillRoundRect(bar, modern ? 2 : 0, modern ? 2 : 0);
 		}
 	}
 }

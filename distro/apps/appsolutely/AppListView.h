@@ -10,20 +10,36 @@
 #include <ListView.h>
 #include <String.h>
 
+#include <set>
 #include <vector>
+
+#include "ScreenshotCoordinate.h"
 
 
 class BBitmap;
 class Model;
+class StoreCatalog;
 
 
 /*!	One row of the store's lists (search results, Installed, Updates,
 	Versions): the app's icon, its name with the faint "Made for R5", one
-	line, a few columns at the right and buttons of its own. A row with a
-	detail text opens to show it when it is chosen.
+	line, a few columns and buttons of its own. A row with a detail text
+	opens to show it when it is chosen.
+
+	In a table (AppListView::SetTable()) the columns sit left-aligned at
+	the widths given, under a BSummaryTitleView with the same widths, and
+	the buttons in a part of their own at the right (the mockup's .vtab).
+	With screenshots (AppListView::SetShowsScreenshots()) a row shows the
+	app's first two screenshots and one button (the mockup's search).
 */
 class AppRowItem : public BListItem {
 public:
+	enum action_style {
+		ACTION_PLAIN	= 0,
+		ACTION_ACCENT	= 1,
+		ACTION_LINK		= 2
+	};
+
 								AppRowItem(const char* packageName,
 									const char* title, const char* line);
 	virtual						~AppRowItem();
@@ -32,20 +48,27 @@ public:
 			void				SetDepot(const char* depot);
 			const BString&		Depot() const;
 			void				SetMadeForR5(bool madeForR5);
-			void				SetLineNote(const char* note);
-				// a small gray line under the line, such as "newer, not
-				// tested on R5"
+			void				SetLineNote(const char* note,
+									bool accent = false);
+				// a small line under the name, such as "The store's pick"
+				// (accent) or "newer, not tested on R5"
 			void				AddColumn(const char* text, float width);
+				// width in pixels at 12 points
 			void				AddAction(const char* label, uint32 what,
 									bool accent = false);
-			void				SetDetail(const char* detail);
+			void				AddAction(const char* label, uint32 what,
+									action_style style);
+			void				SetDetail(const char* detail,
+									const char* title = NULL);
+				// what shows when the row opens, under a bold title
 			bool				HasDetail() const;
 			void				SetOpen(bool open);
 			bool				IsOpen() const;
 			void				SetDimmed(bool dimmed);
 
 			// The action under \a where (item coordinates), or -1.
-			int32				ActionAt(BPoint where, BRect frame) const;
+			int32				ActionAt(BView* owner, BPoint where,
+									BRect frame) const;
 			uint32				ActionWhat(int32 index) const;
 
 	virtual	void				DrawItem(BView* owner, BRect frame,
@@ -58,23 +81,31 @@ private:
 		float		width;
 	};
 	struct Action {
-		BString		label;
-		uint32		what;
-		bool		accent;
+		BString			label;
+		uint32			what;
+		action_style	style;
 	};
 
-			float				_ActionWidth(const BFont& font,
-									const Action& action) const;
-			BRect				_ActionFrame(BRect frame, int32 index,
-									const BFont& font) const;
+			float				_ActionWidth(const Action& action) const;
+			BRect				_ActionFrame(BView* owner, BRect frame,
+									int32 index) const;
 			void				_LoadIcon(BView* owner);
+			void				_DrawActions(BView* owner, BRect frame,
+									rgb_color base);
+			void				_DrawShots(BView* owner, BRect area,
+									rgb_color base);
+			void				_DrawDetail(BView* owner, float left,
+									float top, rgb_color text,
+									rgb_color sub);
 
 			BString				fPackageName;
 			BString				fDepot;
 			BString				fTitle;
 			BString				fLine;
 			BString				fLineNote;
+			bool				fLineNoteAccent;
 			BString				fDetail;
+			BString				fDetailTitle;
 			std::vector<Column>	fColumns;
 			std::vector<Action>	fActions;
 			BBitmap*			fIcon;
@@ -82,6 +113,7 @@ private:
 			bool				fMadeForR5;
 			bool				fOpen;
 			bool				fDimmed;
+			float				fMainHeight;
 			std::vector<BString>
 								fDetailLines;
 };
@@ -102,6 +134,30 @@ public:
 			// On by default; off for the versions of one app.
 			void				SetOpensApp(bool opens);
 
+			// The table look: the columns left-aligned at their widths and
+			// the buttons in \a actionsWidth (pixels at 12 points) at the
+			// right; 0 is the plain list.
+			void				SetTable(float actionsWidth);
+			float				ActionsWidth() const;
+			bool				IsTable() const;
+			void				SetIconsShown(bool shown);
+			bool				IconsShown() const;
+			void				SetQuietColumns(bool quiet);
+			bool				QuietColumns() const;
+
+			// Two screenshots on every row (the search results). The rows
+			// that are drawn without theirs ask for them: the list sends
+			// MSG_STORE_WANT_SCREENSHOTS to its target once, and
+			// WantedScreenshots() says which.
+			void				SetShowsScreenshots(StoreCatalog* catalog);
+			StoreCatalog*		Catalog() const;
+			void				WantScreenshot(
+									const ScreenshotCoordinate& coordinate);
+			std::vector<ScreenshotCoordinate>
+								WantedScreenshots();
+			void				ScreenshotCached(
+									const ScreenshotCoordinate& coordinate);
+
 			void				SetEmptyText(const char* text);
 
 	virtual	void				Draw(BRect updateRect);
@@ -117,8 +173,16 @@ private:
 			void				_SendAction(AppRowItem* item, uint32 what);
 
 			Model*				fModel;
+			StoreCatalog*		fCatalog;
 			bool				fContextMenu;
 			bool				fOpensApp;
+			float				fActionsWidth;
+			bool				fIconsShown;
+			bool				fQuietColumns;
+			bool				fWantPosted;
+			std::vector<ScreenshotCoordinate>
+								fWanted;
+			std::set<BString>	fAsked;
 			BString				fEmptyText;
 			int32				fOpenIndex;
 };

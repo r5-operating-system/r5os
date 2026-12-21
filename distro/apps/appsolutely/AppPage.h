@@ -119,7 +119,12 @@ private:
 			int32				fScreenshotIndex;
 			BTextView*			fDescriptionView;
 			BGridView*			fInfoGrid;
+			BView*				fMoreTitle;
 			BGroupView*			fMoreLikeThis;
+			std::vector<BAppearanceKit::BActionCard*>
+								fMoreCards;
+			std::vector<BString>
+								fMoreNames;
 
 			BStringView*		fScoreView;
 			RatingView*			fScoreStars;

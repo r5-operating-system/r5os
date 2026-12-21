@@ -1047,11 +1047,55 @@ BSummaryTitleView::_TitleFrame(int32 column) const
 
 
 void
+BSummaryTitleView::SetPlain(bool plain)
+{
+	if (IsPlain() == plain)
+		return;
+	_reserved[0] = plain ? 1 : 0;
+	SetViewUIColor(plain ? B_DOCUMENT_BACKGROUND_COLOR : B_PANEL_BACKGROUND_COLOR);
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+bool
+BSummaryTitleView::IsPlain() const
+{
+	return _reserved[0] != 0;
+}
+
+
+void
 BSummaryTitleView::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	float u = unit();
 	BRect bounds = Bounds();
+	if (IsPlain()) {
+		// SetPlain(): the card's face, gray bold titles, a line under them
+		rgb_color face = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+		rgb_color ink = ui_color(B_DOCUMENT_TEXT_COLOR);
+		SetHighColor(face);
+		FillRect(bounds);
+		SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT));
+		StrokeLine(bounds.LeftBottom(), bounds.RightBottom());
+		BFont font(be_bold_font);
+		font.SetSize(be_plain_font->Size() * 11 / 12);
+		SetFont(&font);
+		SetLowColor(face);
+		SetDrawingMode(B_OP_OVER);
+		SetHighColor(mix_color(face, ink, 150));
+		for (int32 index = 0; index < fTitles.CountItems(); index++) {
+			BRect frame = _TitleFrame(index);
+			BString label(fTitles.ItemAt(index)->label);
+			float left = frame.left + roundf(8 * u) + (index == 0 ? fLeftInset : 0);
+			font.TruncateString(&label, B_TRUNCATE_END,
+				std::max(0.0f, frame.right - left));
+			DrawString(label.String(), BPoint(left,
+				baseline(font, frame.top, frame.bottom - 1)));
+		}
+		return;
+	}
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	rgb_color text = ui_color(B_PANEL_TEXT_COLOR);
 	rgb_color quiet = mix_color(panel, text, 150);
@@ -1100,6 +1144,8 @@ BSummaryTitleView::MessageReceived(BMessage* message)
 void
 BSummaryTitleView::MouseDown(BPoint where)
 {
+	if (IsPlain() && Message() == NULL)
+		return;
 	for (int32 index = 0; index < fTitles.CountItems(); index++) {
 		if (!_TitleFrame(index).Contains(where))
 			continue;
@@ -1138,7 +1184,10 @@ BSummaryTitleView::MaxSize()
 BSize
 BSummaryTitleView::PreferredSize()
 {
-	// The mockup's 18 at 12 points, with the line under it.
+	// The mockup's 18 at 12 points, with the line under it; the plain look
+	// is the store's 30.
+	if (IsPlain())
+		return BSize(roundf(200 * unit()), roundf(30 * unit()));
 	return BSize(roundf(200 * unit()), roundf(18 * unit()) - 1);
 }
 

@@ -18,7 +18,10 @@
 
 
 class AppListView;
+class BCheckBox;
 class BMenuField;
+class BPopUpMenu;
+class BRadioButton;
 class BStringView;
 class Model;
 class StoreBanner;
@@ -29,12 +32,12 @@ namespace BAppearanceKit {
 	class BAccentButton;
 	class BActionCard;
 	class BSegmentedControl;
-	class BSourceListView;
 }
 
 
-/*!	Discover (L3, L4): the banner, R5's own apps, then popular apps, four
-	cards per row. It sits in a BScrollView; only the page scrolls (L21).
+/*!	Discover (L3, L4): the banner, the shelves (For you, Games, Create,
+	Work, Internet, Develop) and rows of four cards under a heading with
+	"See all". It sits in a BScrollView; only the page scrolls (L21).
 */
 class DiscoverPage : public ScrollableGroupView {
 public:
@@ -49,14 +52,22 @@ public:
 			std::vector<ScreenshotCoordinate>
 								WantedScreenshots() const;
 
+	virtual	void				AttachedToWindow();
+	virtual	void				MessageReceived(BMessage* message);
+
 private:
-			BView*				_Section(const char* title,
-									const std::vector<const StoreApp*>& apps);
+			BView*				_Rail(const char* title,
+									const std::vector<const StoreApp*>& apps,
+									BMessage* seeAll);
+			void				_FillRails();
 
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
 			BGroupView*			fContent;
 			StoreBanner*		fBanner;
+			BAppearanceKit::BSegmentedControl*
+								fShelves;
+			BGroupView*			fRails;
 			std::map<BString, std::vector<BAppearanceKit::BActionCard*> >
 								fCards;
 			std::vector<BString>
@@ -65,16 +76,17 @@ private:
 };
 
 
-/*!	Categories (L13): the twelve categories as cards, the chosen one in the
-	accent colour, and its apps under them, R5's counting more (P4).
+/*!	Categories (L13): the categories as cards, three side by side, the
+	chosen one in the accent colour, and its apps under them, R5's
+	counting more (P4).
 */
 class CategoriesPage : public BGroupView {
 public:
 								CategoriesPage(Model* model, StoreCatalog* catalog);
 
 			void				Rebuild();
-			// How many cards side by side (store_card_columns()); the
-			// window builds the page again after a change.
+			// How many cards side by side (store_card_columns(), at most
+			// three); the window builds the page again after a change.
 			void				SetColumns(int32 columns);
 			void				SelectCategory(const BString& code);
 			const BString&		SelectedCategory() const;
@@ -94,8 +106,9 @@ private:
 };
 
 
-/*!	Search (L2): the results of what was typed, filters at the side (Made
-	for R5, Installed, a category).
+/*!	Search (L2): a card with the filters at the left (Show, Category,
+	Sort) and the results at the right, two screenshots and Get or Open on
+	every row, and how many were found under them.
 */
 class SearchPage : public BGroupView {
 public:
@@ -103,26 +116,36 @@ public:
 
 			void				Rebuild();
 			void				SetQuery(const BString& query);
+			// "See all" of R5's own apps: only Made for R5, no category
+			void				ShowMadeForR5();
+			std::vector<ScreenshotCoordinate>
+								WantedScreenshots();
+			void				ScreenshotCached(const ScreenshotCoordinate& coordinate);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				MessageReceived(BMessage* message);
 
 private:
-			void				_FillFilters();
 			void				_FillList();
 
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
 			BString				fQuery;
-			BAppearanceKit::BSourceListView*
-								fFilters;
-			BStringView*		fTitle;
+			BCheckBox*			fMadeForR5;
+			BCheckBox*			fInstalled;
+			std::vector<BCheckBox*>
+								fGroups;
+			BRadioButton*		fBestMatch;
+			BRadioButton*		fBestRated;
+			BRadioButton*		fNewest;
 			AppListView*		fList;
+			BStringView*		fFound;
 };
 
 
-/*!	Installed (L24): the apps on this computer, or everything, with their
-	size and date; Uninstall, and Update to … when there is a newer one.
+/*!	Installed (L24): a header card with Apps or Everything and the sort,
+	then a table of the apps on this computer: name, version, size and
+	date; Uninstall, and Update to … when there is a newer one.
 */
 class InstalledPage : public BGroupView {
 public:
@@ -137,16 +160,19 @@ private:
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
 			BStringView*		fHeading;
+			BStringView*		fLine;
 			BAppearanceKit::BSegmentedControl*
 								fWhich;
-			BAppearanceKit::BSegmentedControl*
-								fSort;
+			BPopUpMenu*			fSortMenu;
+			BMenuField*			fSort;
+			int32				fSortBy;
 			AppListView*		fList;
 };
 
 
-/*!	Updates (L25): the apps with a newer version, Update all, and "Now
-	also from R5" for apps that R5 has now too (P3).
+/*!	Updates (L25): a header card with Update all, a table of the apps
+	with a newer version that open to What's new, and "Now also from R5"
+	for apps that R5 has now too (P3).
 */
 class UpdatesPage : public BGroupView {
 public:
@@ -159,12 +185,13 @@ private:
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
 			BStringView*		fHeading;
+			BStringView*		fLine;
 			BAppearanceKit::BAccentButton*
 								fUpdateAll;
 			AppListView*		fList;
-			BStringView*		fAlsoTitle;
+			BView*				fAlsoTitle;
 			AppListView*		fAlsoList;
-			BView*				fAlsoScroll;
+			BView*				fAlsoCard;
 			int32				fShown;
 };
 

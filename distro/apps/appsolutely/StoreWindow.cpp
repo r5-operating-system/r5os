@@ -27,6 +27,7 @@
 #include <Roster.h>
 #include <ScrollBar.h>
 #include <ScrollView.h>
+#include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
 #include <TextView.h>
 
@@ -370,17 +371,22 @@ StoreWindow::_BuildBottomBar()
 	}
 
 	fSearchField = new BAppearanceKit::BTextField("search", new BMessage(MSG_STORE_SEARCH));
-	fSearchField->SetPlaceholder(B_TRANSLATE("Search apps"));
+	// the mockup's field: what it finds, and that typing anywhere searches
+	fSearchField->SetPlaceholder(B_TRANSLATE("Search apps, or what you want to do"));
+	fSearchField->SetRightHint(B_TRANSLATE("Type anywhere"));
 	fSearchField->SetModificationMessage(new BMessage(MSG_STORE_SEARCH));
 	fSearchField->SetExplicitMinSize(BSize(roundf(260 * u), B_SIZE_UNSET));
 	fSearchField->SetExplicitMaxSize(BSize(roundf(480 * u), B_SIZE_UNSET));
 
+	// .sepv: a thin line between the page buttons and the field
 	BLayoutBuilder::Group<>(fBottomBar)
 		.Add(fDiscoverButton)
 		.Add(fCategoriesButton)
+		.Add(new BSeparatorView(B_VERTICAL, B_PLAIN_BORDER))
 		.AddGlue()
 		.Add(fSearchField, 2.0f)
 		.AddGlue()
+		.Add(new BSeparatorView(B_VERTICAL, B_PLAIN_BORDER))
 		.Add(fInstalledButton)
 		.Add(fUpdatesButton);
 	return fBottomBar;
@@ -561,6 +567,27 @@ StoreWindow::MessageReceived(BMessage* message)
 			_ShowPage(PAGE_CATEGORIES);
 			break;
 		}
+
+		case MSG_STORE_SEE_ALL:
+		{
+			// "See all" of a rail: R5's own apps in Search, or the category
+			BString code;
+			if (message->GetBool("r5", false)) {
+				fSearch->ShowMadeForR5();
+				_ShowPage(PAGE_SEARCH);
+			} else if (message->FindString(STORE_KEY_CODE, &code) == B_OK) {
+				fCategories->SelectCategory(code);
+				_ShowPage(PAGE_CATEGORIES);
+			}
+			break;
+		}
+
+		case MSG_STORE_WANT_SCREENSHOTS:
+			// a page drew a row or a card whose picture is not here yet
+			if (fPage == PAGE_DISCOVER)
+				_FetchScreenshots(fDiscover->WantedScreenshots());
+			_FetchScreenshots(fSearch->WantedScreenshots());
+			break;
 
 		case MSG_STORE_OTHER_VERSIONS:
 			fAppPage->ShowVersions();
@@ -765,6 +792,7 @@ StoreWindow::_TakeEngineNews()
 		ScreenshotCoordinate coordinate(&screenshots[i].first);
 		fCatalog.AddPicture(coordinate, screenshots[i].second);
 		fDiscover->ScreenshotCached(coordinate);
+		fSearch->ScreenshotCached(coordinate);
 		fAppPage->ScreenshotCached(coordinate);
 	}
 
@@ -1337,5 +1365,7 @@ StoreWindow::_SetStatus(const BString& text)
 	if (text == fStatus)
 		return;
 	fStatus = text;
-	fSearchField->SetRightHint(text.String());
+	// without a state the field says that typing anywhere searches
+	fSearchField->SetRightHint(text.IsEmpty()
+		? B_TRANSLATE("Type anywhere") : text.String());
 }

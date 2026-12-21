@@ -8,7 +8,9 @@
 
 #include <AccentButton.h>
 #include <Card.h>
+#include <Font.h>
 #include <String.h>
+#include <Themes.h>
 #include <View.h>
 
 #include <vector>
@@ -16,7 +18,39 @@
 
 class BBitmap;
 class BMessageRunner;
+class BStringView;
 class BView;
+
+
+// The store's look, from docs/design/appsolutely/sources-mockup.html: the
+// mockup's pixels at 12 points.
+extern const rgb_color kStoreR5Gold;
+	// the dot of the faint "Made for R5"
+
+float store_unit();
+	// 1 at 12 points
+BFont store_font(float pixels, bool bold);
+	// the plain or bold font at the mockup's size
+float store_corner(BAppearanceKit::theme_corner_kind kind);
+	// theme_corner_radius(): round under R5 Modern, 0 under R5 and Classic
+float store_pill_radius(float height);
+	// a pill under R5 Modern, square under R5 and Classic
+void store_draw_cover(BView* view, const BBitmap* picture, BRect frame);
+	// fills the frame keeping the shape, cut from the top (object-fit:
+	// cover, object-position: top)
+float store_faint_label_width(const char* text);
+void store_draw_faint_label(BView* view, const char* text, BPoint where,
+	rgb_color face);
+	// the faint "Made for R5" of cards and lists (L23): a gold dot and gray
+	// text; \a where is the left end of the baseline
+BView* store_section_title(const char* text, BMessage* seeAll = NULL);
+	// a heading of a page (14, heavy) with "See all" at the right when
+	// \a seeAll is set; the link sends it to the window
+BAppearanceKit::BCard* store_page_header(const char* kicker,
+	BStringView** title, BStringView** line, BView* right = NULL);
+	// the card at the top of Categories, Installed and Updates (".ph"):
+	// a small gray kicker, the page's name (22, heavy), one gray line, and
+	// \a right at the right end
 
 
 /*!	Shows or hides a view once: BView::Show() and Hide() count, and
@@ -35,7 +69,10 @@ int32 store_card_columns(float pageWidth);
 
 
 /*!	The banner at the top of Discover (L3): three or four apps in turn,
-	every few seconds, with dots to pick one. A click on the app opens its
+	every few seconds, with dots to pick one at the lower left. The text at
+	the left (a kicker, the name, one line, Get and the faint "Made for
+	R5"), the screenshot at the right (1 : 1.25), 250 high. Get installs
+	the app, Open opens one that is installed; a click elsewhere opens its
 	page (MSG_STORE_SHOW_APP to the window). The turn fades in while the
 	window effects show (a GPU); without them it swaps.
 */
@@ -46,9 +83,9 @@ public:
 
 			void				MakeEmpty();
 			void				AddApp(const char* packageName,
-									const char* title, const char* summary,
-									bool madeForR5, BBitmap* icon);
-				// takes the icon
+									const char* kicker, const char* title,
+									const char* summary, bool madeForR5,
+									bool installed, bool canInstall);
 			void				SetPicture(const char* packageName,
 									const BBitmap* picture);
 				// copies the screenshot
@@ -60,6 +97,7 @@ public:
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				MouseDown(BPoint where);
+	virtual	void				FrameResized(float width, float height);
 	virtual	BSize				MinSize();
 	virtual	BSize				MaxSize();
 	virtual	BSize				PreferredSize();
@@ -67,19 +105,27 @@ public:
 private:
 	struct App {
 		BString		name;
+		BString		kicker;
 		BString		title;
 		BString		summary;
 		bool		madeForR5;
-		BBitmap*	icon;
+		bool		installed;
+		bool		canInstall;
 		BBitmap*	picture;
 	};
 
 			void				_Show(int32 index);
 			void				_StartTurning();
 			BRect				_DotFrame(int32 index) const;
-			BRect				_PictureFrame(const App& app) const;
+			BRect				_PictureFrame() const;
+			BRect				_TextFrame() const;
+			float				_TextTop(const App& app,
+									std::vector<BString>& lines) const;
+			void				_PlaceButton();
 
 			std::vector<App>	fApps;
+			BAppearanceKit::BAccentButton*
+								fGetButton;
 			int32				fCurrent;
 			float				fFade;
 			BMessageRunner*		fTurnRunner;
@@ -117,6 +163,8 @@ public:
 
 			void				SetLabel(const char* label);
 			void				SetTarget(BHandler* target);
+			void				SetMessage(BMessage* message);
+				// takes it over
 
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);
@@ -150,6 +198,11 @@ public:
 			void				SetTarget(BHandler* target);
 				// where the message goes; the window when none is set
 			bool				HasPicture() const;
+			// A screenshot: fills the view from the top (cover), in a thin
+			// line, its corners from the theme (the mockup's .big2, .strip)
+			void				SetCover(bool cover);
+			// The chosen thumbnail: a 2 pixel accent line; the others faint
+			void				SetMarked(bool marked);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);
@@ -161,6 +214,8 @@ private:
 			BString				fEmptyText;
 			BMessage*			fMessage;
 			BHandler*			fTarget;
+			bool				fCover;
+			bool				fMarked;
 };
 
 

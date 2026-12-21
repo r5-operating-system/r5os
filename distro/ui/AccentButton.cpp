@@ -124,9 +124,10 @@ BAccentButton::Draw(BRect updateRect)
 	(void)updateRect;
 	BRect bounds = _FaceFrame();
 	float u = unit();
-	// Round in R5 Modern; square in the R5 and Classic looks, as the
-	// other buttons and the cards there.
-	float radius = r5ui_modern_controls() ? 4.0f * u : 0.0f;
+	// Round in R5 Modern, 7 at 12 points as R5 Modern's own buttons
+	// (theme_corner_radius(B_THEME_CORNER_CONTROL)); square in the R5 and
+	// Classic looks, as the other buttons and the cards there.
+	float radius = r5ui_modern_controls() ? roundf(7.0f * u) : 0.0f;
 
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);

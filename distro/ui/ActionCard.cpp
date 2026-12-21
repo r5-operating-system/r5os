@@ -33,11 +33,14 @@
 #include <InterfaceDefs.h>
 #include <LayoutUtils.h>
 #include <Message.h>
+#include <Picture.h>
+#include <String.h>
 #include <Window.h>
 
 #include <algorithm>
 #include <math.h>
 #include <new>
+#include <vector>
 #include <stdio.h>
 
 
@@ -54,11 +57,17 @@ unit()
 struct BActionCard::Data {
 	BBitmap*	picture;
 	bool		faintTags;
+	bool		pictureArea;
+	BString		titleNote;
+	std::vector<rgb_color>
+				tagDots;
+		// one per tag; alpha 0 draws the tag as the card says
 
 	Data()
 		:
 		picture(NULL),
-		faintTags(false)
+		faintTags(false),
+		pictureArea(false)
 	{
 	}
 
@@ -69,27 +78,47 @@ struct BActionCard::Data {
 };
 
 
-// SetPicture() (21 Dec 2026): the picture is inset as BChoiceCard's, the
-// icon under it is 32, the text 8 beside it.
-static const float kPictureInset = 6.0f;
+// SetPicture() (21 Dec 2026; the store's mockup, round 3): the picture
+// fills the top of the card inside the border, 128 high, with a line under
+// it; the icon under it is 32, the text 10 beside it, 9 under the line.
+static const float kPictureHeight = 128.0f;
 static const float kPictureIcon = 32.0f;
 
 
-static float
-picture_height(const BBitmap* picture, float width)
+//! The picture's place: inside the border, across the top.
+static BRect
+picture_frame(BRect bounds)
 {
-	BRect bounds = picture->Bounds();
-	float inner = std::max(1.0f, width - 2 * roundf(unit() * kPictureInset));
-	return ceilf(inner * (bounds.Height() + 1) / (bounds.Width() + 1));
+	return BRect(bounds.left + 1, bounds.top + 1, bounds.right - 1,
+		bounds.top + roundf(unit() * kPictureHeight));
 }
 
 
 //! The top of the text under the picture.
 static float
-picture_text_top(const BBitmap* picture, float width)
+picture_text_top()
 {
 	float u = unit();
-	return roundf(u * kPictureInset) + picture_height(picture, width) + roundf(u * 8.0f);
+	return 1 + roundf(u * kPictureHeight) + 1 + roundf(u * 9.0f);
+}
+
+
+/*!	The part of \a picture that fills \a frame keeping its shape: as wide
+	or as high as it fits, cut at the sides or the bottom, from the top.
+*/
+static BRect
+cover_source(const BBitmap* picture, BRect frame)
+{
+	BRect bounds = picture->Bounds();
+	float width = bounds.Width() + 1;
+	float height = bounds.Height() + 1;
+	float scale = std::max((frame.Width() + 1) / width,
+		(frame.Height() + 1) / height);
+	float sourceWidth = std::min(width, (frame.Width() + 1) / scale);
+	float sourceHeight = std::min(height, (frame.Height() + 1) / scale);
+	float left = bounds.left + floorf((width - sourceWidth) / 2);
+	return BRect(left, bounds.top, left + sourceWidth - 1,
+		bounds.top + sourceHeight - 1);
 }
 
 
@@ -242,6 +271,11 @@ BActionCard::Draw(BRect updateRect)
 	rgb_color border = tint_color(panel, B_DARKEN_2_TINT);
 	if ((flags & BControlLook::B_HOVER) != 0)
 		border = accent;
+	if (fHighlighted && !fPressed) {
+		// the chosen card (the store's category): the accent's tint
+		base = mix_color(r5ui_card_face(), accent, 23);
+		SetLowColor(base);
+	}
 	if ((flags & BControlLook::B_FOCUSED) != 0)
 		border = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
 	// The border and the ring are filled, so their arcs match the sides.
@@ -259,23 +293,45 @@ BActionCard::Draw(BRect updateRect)
 	float iconSide = roundf(u * 44.0f);
 	float textLeft = padX + iconSide + u * 12.0f;
 	float titleSize = 15.0f;
+	float bodySize = 12.0f;
 	const BBitmap* picture = fData != NULL ? fData->picture : NULL;
-	if (picture != NULL) {
+	bool pictureArea = picture != NULL || (fData != NULL && fData->pictureArea);
+	if (pictureArea) {
 		// SetPicture(): the picture across the top, then the icon, the
 		// title, one line and the tags beside it.
-		float inset = roundf(u * kPictureInset);
 		BRect bounds = Bounds();
-		BRect dest(bounds.left + inset, bounds.top + inset, bounds.right - inset,
-			bounds.top + inset + picture_height(picture, bounds.Width() + 1) - 1);
-		SetDrawingMode(B_OP_ALPHA);
-		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-		DrawBitmap(picture, picture->Bounds(), dest, B_FILTER_BITMAP_BILINEAR);
+		BRect frame = picture_frame(bounds);
+		PushState();
+		if (radius > 1) {
+			// R5 Modern: the top corners follow the card's
+			BPicture clip;
+			BeginPicture(&clip);
+			SetHighColor(0, 0, 0, 255);
+			FillRoundRect(BRect(frame.left, frame.top, frame.right,
+				frame.bottom + radius), radius - 1, radius - 1);
+			EndPicture();
+			ClipToPicture(&clip);
+		}
+		// a quiet face while the picture loads
+		SetHighColor(mix_color(base, ui_color(B_STATUS_BAR_COLOR), 45));
+		FillRect(frame);
+		if (picture != NULL) {
+			SetDrawingMode(B_OP_ALPHA);
+			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			DrawBitmap(picture, cover_source(picture, frame), frame,
+				B_FILTER_BITMAP_BILINEAR);
+		}
+		PopState();
+		SetHighColor(tint_color(panel, B_DARKEN_2_TINT));
+		StrokeLine(BPoint(frame.left, frame.bottom + 1),
+			BPoint(frame.right, frame.bottom + 1));
 		SetDrawingMode(B_OP_OVER);
 		padX = u * 10.0f;
-		padY = picture_text_top(picture, bounds.Width() + 1);
+		padY = picture_text_top();
 		iconSide = roundf(u * kPictureIcon);
-		textLeft = padX + (fIcon != NULL ? iconSide + u * 8.0f : 0);
-		titleSize = 13.5f;
+		textLeft = padX + (fIcon != NULL ? iconSide + u * 10.0f : 0);
+		titleSize = 13.0f;
+		bodySize = 11.5f;
 	}
 	if (fIcon != NULL) {
 		BRect dest(padX, padY, padX + iconSide - 1.0f, padY + iconSide - 1.0f);
@@ -286,25 +342,40 @@ BActionCard::Draw(BRect updateRect)
 	SetFont(&titleFont);
 	font_height titleHeight;
 	titleFont.GetHeight(&titleHeight);
-	SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
+	SetHighColor(fHighlighted ? accent : ui_color(B_DOCUMENT_TEXT_COLOR));
 	float y = padY + titleHeight.ascent;
 	// The text stays inside the card: what does not fit is cut with an
 	// ellipsis.
 	float textWidth = Bounds().right - padX - textLeft + 1;
 	if (textWidth < 0)
 		textWidth = 0;
+	float titleRoom = textWidth;
+	if (fData != NULL && fData->titleNote.Length() > 0) {
+		// SetTitleNote(): small and gray at the right end of the line
+		BFont note(be_plain_font);
+		note.SetSize(u * 11.5f);
+		float noteWidth = ceilf(note.StringWidth(fData->titleNote.String()));
+		titleRoom = std::max(0.0f, textWidth - noteWidth - u * 8.0f);
+		rgb_color titleColor = HighColor();
+		SetFont(&note);
+		SetHighColor(mix_color(base, ui_color(B_DOCUMENT_TEXT_COLOR), 150));
+		DrawString(fData->titleNote.String(),
+			BPoint(Bounds().right - padX - noteWidth + 1, y));
+		SetFont(&titleFont);
+		SetHighColor(titleColor);
+	}
 	BString titleLine(fTitle);
-	titleFont.TruncateString(&titleLine, B_TRUNCATE_END, textWidth);
+	titleFont.TruncateString(&titleLine, B_TRUNCATE_END, titleRoom);
 	DrawString(titleLine.String(), BPoint(textLeft, y));
 
 	BFont body(be_plain_font);
-	body.SetSize(u * 12.0f);
+	body.SetSize(u * bodySize);
 	SetFont(&body);
 	font_height bodyHeight;
 	body.GetHeight(&bodyHeight);
 	SetHighColor(mix_color(base, ui_color(B_DOCUMENT_TEXT_COLOR), 175));
-	y = padY + titleHeight.ascent + titleHeight.descent + u * 3.0f
-		+ bodyHeight.ascent;
+	y = padY + titleHeight.ascent + titleHeight.descent
+		+ u * (pictureArea ? 1.0f : 3.0f) + bodyHeight.ascent;
 	if (fLineOne.Length() > 0) {
 		BString line(fLineOne);
 		body.TruncateString(&line, B_TRUNCATE_END, textWidth);
@@ -332,18 +403,36 @@ BActionCard::Draw(BRect updateRect)
 	}
 	font_height tagHeight;
 	tagFont.GetHeight(&tagHeight);
+	BFont faintFont(tagFont);
+	faintFont.SetFace(B_REGULAR_FACE);
+	bool modern = r5ui_modern_controls();
 	for (int32 i = 0; i < fTagFrames.CountItems(); i++) {
 		BRect* frame = (BRect*)fTagFrames.ItemAt(i);
 		BString* label = (BString*)fTags.ItemAt(i);
-		if (!faint) {
+		rgb_color dotColor = fTagColor;
+		bool faintTag = faint;
+		if (fData != NULL && i < (int32)fData->tagDots.size()
+			&& fData->tagDots[i].alpha != 0) {
+			dotColor = fData->tagDots[i];
+			faintTag = true;
+		}
+		if (!faintTag) {
+			// round under R5 Modern, square under R5 and Classic (Haiku)
 			r5ui_draw_tag(this, *frame, label->String(), tagFont, u * 8.0f,
-				tagFill, tagText, true);
+				tagFill, tagText, modern);
 			continue;
 		}
+		// a dot in the tag colour, then gray text: no fill; the dot is
+		// square where the controls are
+		SetFont(&faintFont);
 		float dot = roundf(u * 6.0f);
 		float middle = floorf((frame->top + frame->bottom) / 2);
-		r5ui_fill_ellipse(this, BRect(frame->left, middle - floorf(dot / 2),
-			frame->left + dot - 1, middle - floorf(dot / 2) + dot - 1), fTagColor);
+		BRect dotFrame(frame->left, middle - floorf(dot / 2),
+			frame->left + dot - 1, middle - floorf(dot / 2) + dot - 1);
+		if (modern)
+			r5ui_fill_ellipse(this, dotFrame, dotColor);
+		else
+			r5ui_fill_round_rect(this, dotFrame, 0, dotColor);
 		SetHighColor(mix_color(base, ui_color(B_DOCUMENT_TEXT_COLOR), 150));
 		DrawString(label->String(), BPoint(frame->left + dot + roundf(u * 5.0f),
 			floorf(middle + (tagHeight.ascent - tagHeight.descent) / 2)));
@@ -448,7 +537,8 @@ void
 BActionCard::GetPreferredSize(float* width, float* height)
 {
 	float wide = _Width();
-	float least = fData != NULL && fData->picture != NULL ? MinSize().width : 280;
+	float least = fData != NULL && (fData->picture != NULL || fData->pictureArea)
+		? MinSize().width : 280;
 	if (wide < least)
 		wide = least;
 	if (width != NULL)
@@ -465,8 +555,8 @@ BActionCard::MinSize()
 	// the store's cards are narrower so four fit side by side.
 	float u = unit();
 	BSize size(280, u * 44.0f + u * 10.0f * 2);
-	if (fData != NULL && fData->picture != NULL)
-		size = BSize(roundf(u * 180.0f), roundf(u * 120.0f));
+	if (fData != NULL && (fData->picture != NULL || fData->pictureArea))
+		size = BSize(roundf(u * 180.0f), picture_text_top() + roundf(u * 42.0f));
 	return BLayoutUtils::ComposeSize(ExplicitMinSize(), size);
 }
 
@@ -530,8 +620,47 @@ int32
 BActionCard::AddTag(const char* label)
 {
 	fTags.AddItem(new BString(label));
+	if (fData != NULL)
+		fData->tagDots.push_back(make_color(0, 0, 0, 0));
 	Invalidate();
 	return fTags.CountItems() - 1;
+}
+
+
+int32
+BActionCard::AddTag(const char* label, rgb_color dot)
+{
+	if (dot.alpha == 0)
+		dot.alpha = 255;
+	fTags.AddItem(new BString(label));
+	if (fData != NULL) {
+		fData->tagDots.resize(fTags.CountItems() - 1, make_color(0, 0, 0, 0));
+		fData->tagDots.push_back(dot);
+	}
+	InvalidateLayout();
+	Invalidate();
+	return fTags.CountItems() - 1;
+}
+
+
+void
+BActionCard::SetPictureArea(bool area)
+{
+	if (fData == NULL || fData->pictureArea == area)
+		return;
+	fData->pictureArea = area;
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+void
+BActionCard::SetTitleNote(const char* note)
+{
+	if (fData == NULL)
+		return;
+	fData->titleNote = note;
+	Invalidate();
 }
 
 
@@ -541,6 +670,8 @@ BActionCard::RemoveAllTags()
 	for (int32 i = 0; i < fTags.CountItems(); i++)
 		delete (BString*)fTags.ItemAt(i);
 	fTags.MakeEmpty();
+	if (fData != NULL)
+		fData->tagDots.clear();
 	for (int32 i = 0; i < fTagFrames.CountItems(); i++)
 		delete (BRect*)fTagFrames.ItemAt(i);
 	fTagFrames.MakeEmpty();
@@ -648,20 +779,25 @@ BActionCard::_Layout(float width)
 	float textLeft = padX + u * 44.0f + u * 12.0f;
 	float titleSize = 15.0f;
 	int32 lineCount = 2;
-	const BBitmap* picture = fData != NULL ? fData->picture : NULL;
-	if (picture != NULL) {
+	float bodySize = 12.0f;
+	float titleGap = 3.0f;
+	bool pictureArea = fData != NULL
+		&& (fData->picture != NULL || fData->pictureArea);
+	if (pictureArea) {
 		// SetPicture(): one line of summary beside a 32 icon (Draw())
 		padX = u * 10.0f;
-		padY = picture_text_top(picture, width);
-		textLeft = padX + (fIcon != NULL ? roundf(u * kPictureIcon) + u * 8.0f : 0);
-		titleSize = 13.5f;
+		padY = picture_text_top();
+		textLeft = padX + (fIcon != NULL ? roundf(u * kPictureIcon) + u * 10.0f : 0);
+		titleSize = 13.0f;
+		bodySize = 11.5f;
+		titleGap = 1.0f;
 		lineCount = 1;
 	}
 	float room = width - textLeft - padX;
 	if (room < padX)
 		room = padX;
 	BFont body(be_plain_font);
-	body.SetSize(u * 12.0f);
+	body.SetSize(u * bodySize);
 	BString lines[2];
 	r5ui_wrap_text(fSummary.String(), body, room, lines, lineCount);
 	fLineOne = lines[0];
@@ -672,12 +808,12 @@ BActionCard::_Layout(float width)
 	titleFont.GetHeight(&titleHeight);
 	font_height bodyHeight;
 	body.GetHeight(&bodyHeight);
-	float y = padY + titleHeight.ascent + titleHeight.descent + u * 3.0f;
+	float y = padY + titleHeight.ascent + titleHeight.descent + u * titleGap;
 	if (fLineOne.Length() > 0)
 		y += bodyHeight.ascent + bodyHeight.descent;
 	if (fLineTwo.Length() > 0)
 		y += bodyHeight.ascent + bodyHeight.descent + bodyHeight.leading;
-	y += u * 2.0f;
+	y += u * (pictureArea ? 4.0f : 2.0f);
 	BFont tagFont(be_plain_font);
 	tagFont.SetSize(u * 11.0f);
 	font_height tagHeight;
@@ -688,7 +824,9 @@ BActionCard::_Layout(float width)
 	for (int32 i = 0; i < fTags.CountItems(); i++) {
 		BString* label = (BString*)fTags.ItemAt(i);
 		float tagW = tagFont.StringWidth(label->String()) + u * 16.0f;
-		if (faint) {
+		bool faintTag = faint || (fData != NULL
+			&& i < (int32)fData->tagDots.size() && fData->tagDots[i].alpha != 0);
+		if (faintTag) {
 			// the dot, 5, the text (Draw())
 			tagW = roundf(u * 6.0f) + roundf(u * 5.0f)
 				+ ceilf(tagFont.StringWidth(label->String()));
@@ -739,17 +877,19 @@ BActionCard::_HeightFor(float width)
 	_Layout(width);
 	float u = unit();
 	float padY = u * 10.0f;
-	const BBitmap* picture = fData != NULL ? fData->picture : NULL;
-	float top = picture != NULL ? picture_text_top(picture, width) : padY;
+	bool pictureArea = fData != NULL
+		&& (fData->picture != NULL || fData->pictureArea);
+	float top = pictureArea ? picture_text_top() : padY;
 	BFont titleFont(be_bold_font);
-	titleFont.SetSize(u * (picture != NULL ? 13.5f : 15.0f));
+	titleFont.SetSize(u * (pictureArea ? 13.0f : 15.0f));
 	font_height titleHeight;
 	titleFont.GetHeight(&titleHeight);
 	BFont body(be_plain_font);
-	body.SetSize(u * 12.0f);
+	body.SetSize(u * (pictureArea ? 11.5f : 12.0f));
 	font_height bodyHeight;
 	body.GetHeight(&bodyHeight);
-	float text = titleHeight.ascent + titleHeight.descent + u * 3.0f;
+	float text = titleHeight.ascent + titleHeight.descent
+		+ u * (pictureArea ? 1.0f : 3.0f);
 	if (fLineOne.Length() > 0)
 		text += bodyHeight.ascent + bodyHeight.descent;
 	if (fLineTwo.Length() > 0)
@@ -761,7 +901,9 @@ BActionCard::_HeightFor(float width)
 		bottom = last->bottom + padY;
 	} else
 		bottom = top + text + padY;
-	float icon = picture != NULL
+	if (pictureArea)
+		padY = roundf(u * 10.0f);
+	float icon = pictureArea
 		? top + roundf(u * kPictureIcon) + padY : u * 44.0f + padY * 2;
 	return bottom > icon ? bottom : icon;
 }
