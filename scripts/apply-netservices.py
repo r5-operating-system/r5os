@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Copy R5's network kit changes into the Haiku tree.
 
-The HTTP timeout fix (libnetservices), and the connect that tries every
-address of a host (libnetapi AbstractSocket.cpp).
+The HTTP timeout fix (libnetservices), the connect that tries every address
+of a host (libnetapi AbstractSocket.cpp), and the resolver cookie fix
+(libnetapi NetworkAddressResolver.cpp).
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ FILES = (
     "src/kits/network/libnetservices/NetworkRequest.cpp",
     "src/kits/network/libnetservices/HttpRequest.cpp",
     "src/kits/network/libnetapi/AbstractSocket.cpp",
+    "src/kits/network/libnetapi/NetworkAddressResolver.cpp",
 )
 
 
