@@ -16,6 +16,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Not taken:** #1765 (no path found that sets the IPv4 checksum flag without the checksum; the RenkuOS reviewer's question is unanswered), #1723 (needs the open RenkuOS #1112 and a new protocol hook; R5 has its own `IPV6_MULTICAST_IF`), #1663 and #1664 (R5's net_server is its own and would need a rewrite of those parts), #1669 and #1670 (already in R5). Wi-Fi and Bluetooth pull requests were out of scope.
 - **Limits:** the RenkuOS pull requests are open and may still change; the commits taken are listed in `THIRD_PARTY_NOTICES.md`. Found and left for later: R5 mixes the interface index and the device index for IPv6 multicast and scope ids (`ipv6_send_data()`, `IPv6Dad`, SLAAC), `r5_mdns` passes an index to `IPV6_MULTICAST_IF` which the kernel rejects, and `NetworkSettings` decides auto-configuration per interface instead of per family.
 - **Tested:** desk review only; not built, not run. The lead's checklist is in the pull request. Multi-interface NDP, multicast loop between hosts and DAD on Wi-Fi need a real LAN.
+
 ## 2026-12-20 - Icon-O-Matic: drawing on Haiku's floor axes
 
 - **Problem:** R5's icons stand on Haiku's floor axes (the BeOS three-quarter view, `docs/design/ICON-PERSPECTIVE.md`). In Icon-O-Matic every box face, its light, the black outline and the shadow had to be drawn point by point; only the Python generators knew the floor.
