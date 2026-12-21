@@ -26,6 +26,7 @@
 #include <Resources.h>
 #include <Roster.h>
 #include <ScrollBar.h>
+#include <Screen.h>
 #include <ScrollView.h>
 #include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
@@ -184,15 +185,23 @@ private:
 
 /*!	The page that scrolls as a whole: a ScrollableGroupView (Haiku's,
 	HaikuDepot) in a BScrollView. Only the page scrolls; the bars stay
-	(L21).
+	(L21), and a page taller than the window never makes the window taller
+	(ScrollableGroupView's least height is 80). With \a fill the page takes
+	the whole height when it is lower than the window (a page with a list
+	of its own at the bottom).
 */
 static BScrollView*
-scrolling_page(const char* name, BView* page)
+scrolling_page(const char* name, BView* page, bool fill = false)
 {
 	ScrollableGroupView* holder = dynamic_cast<ScrollableGroupView*>(page);
 	if (holder == NULL) {
 		holder = new ScrollableGroupView();
-		holder->GroupLayout()->AddView(0, page);
+		if (fill) {
+			// the glue that keeps a short page at the top goes
+			delete holder->GroupLayout()->RemoveItem(static_cast<int32>(0));
+			holder->GroupLayout()->AddView(page, 1.0f);
+		} else
+			holder->GroupLayout()->AddView(0, page);
 	}
 	return new BScrollView(name, holder, 0, false, true, B_NO_BORDER);
 }
@@ -236,7 +245,8 @@ StoreWindow::StoreWindow(bool firstRun)
 	fPages = new BCardLayout();
 	pages->SetLayout(fPages);
 	fPages->AddView(scrolling_page("discover scroll", fDiscover));	// PAGE_DISCOVER
-	fPages->AddView(fCategories);									// PAGE_CATEGORIES
+	fPages->AddView(scrolling_page("categories scroll", fCategories, true));
+																	// PAGE_CATEGORIES
 	fPages->AddView(fSearch);										// PAGE_SEARCH
 	fPages->AddView(fAppScroll);									// PAGE_APP
 	fPages->AddView(fInstalled);									// PAGE_INSTALLED
@@ -480,6 +490,11 @@ StoreWindow::_DispatchMessage(BMessage* message, BHandler* handler)
 			return;
 		}
 
+		// Return in the search field opens the chosen or the first result;
+		// the field's own message (the search) is sent first
+		if (bytes != NULL && bytes[0] == B_ENTER && inSearch)
+			PostMessage(MSG_STORE_SEARCH_OPEN);
+
 		// Typing anywhere searches (L2): a printable key outside a text
 		// field goes to the search field.
 		if (bytes != NULL && !inText
@@ -557,6 +572,16 @@ StoreWindow::MessageReceived(BMessage* message)
 				_ShowPage(PAGE_SEARCH);
 			if (fSearchField->TextView() != NULL && !fSearchField->TextView()->IsFocus())
 				fSearchField->TextView()->MakeFocus(true);
+			break;
+		}
+
+		case MSG_STORE_SEARCH_OPEN:
+		{
+			if (fPage != PAGE_SEARCH)
+				break;
+			BString chosen = fSearch->ChosenResult();
+			if (!chosen.IsEmpty())
+				_ShowApp(chosen);
 			break;
 		}
 
@@ -934,12 +959,20 @@ StoreWindow::_RebuildPage(page which)
 			break;
 	}
 
-	// The window is never narrower or lower than what it holds: the size
-	// limits follow the layout, and a smaller window grows to it.
+	// The window is never narrower or lower than what it holds, and never
+	// larger than the screen: the pages that can be tall scroll inside the
+	// window (scrolling_page()), so the bottom bar always stays in sight.
 	float u = unit();
 	BSize least = GetLayout()->MinSize();
-	float minWidth = std::max(roundf(860 * u), least.width);
-	float minHeight = std::max(roundf(560 * u), least.height);
+	BRect screen = BScreen(this).Frame();
+	BRect frame = Frame();
+	BRect decorator = DecoratorFrame();
+	float borderWidth = decorator.Width() - frame.Width();
+	float borderHeight = decorator.Height() - frame.Height();
+	float minWidth = std::min(std::max(roundf(860 * u), least.width),
+		screen.Width() - borderWidth);
+	float minHeight = std::min(std::max(roundf(560 * u), least.height),
+		screen.Height() - borderHeight);
 	SetSizeLimits(minWidth, B_SIZE_UNLIMITED, minHeight, B_SIZE_UNLIMITED);
 	BRect bounds = Bounds();
 	if (bounds.Width() < minWidth || bounds.Height() < minHeight)

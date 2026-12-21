@@ -39,6 +39,7 @@
 #include "PackageCategory.h"
 #include "PackageLocalInfo.h"
 #include "PackageLocalizedText.h"
+#include "PackageScreenshotInfo.h"
 #include "PackageScreenshotRepository.h"
 #include "PackageUserRatingInfo.h"
 #include "PackageUtils.h"
@@ -124,6 +125,17 @@ empty_group(BView* group)
 		return;
 	for (int32 i = layout->CountItems() - 1; i >= 0; i--)
 		delete layout->RemoveItem(i);
+}
+
+
+/*!	Whether the server lists a screenshot of \a app (bulk data, known
+	before any picture is fetched).
+*/
+static bool
+has_screenshot(const StoreApp& app)
+{
+	return app.package->ScreenshotInfo().IsSet()
+		&& app.package->ScreenshotInfo()->Count() > 0;
 }
 
 
@@ -371,12 +383,17 @@ DiscoverPage::_Rail(const char* title, const std::vector<const StoreApp*>& apps,
 	section->AddChild(store_section_title(title, seeAll, Window()));
 	section->GroupLayout()->AddItem(BSpaceLayoutItem::CreateVerticalStrut(roundf(8 * u)));
 
+	// apps with a screenshot first; one without has no picture's place,
+	// so no empty box is shown (the grid keeps the row one height)
+	std::vector<const StoreApp*> sorted(apps);
+	std::stable_partition(sorted.begin(), sorted.end(),
+		[](const StoreApp* app) { return has_screenshot(*app); });
 	BGridView* grid = new BGridView(roundf(10 * u), roundf(10 * u));
-	for (size_t i = 0; i < apps.size() && static_cast<int32>(i) < fColumns; i++) {
-		BActionCard* card = app_card(fModel, fCatalog, *apps[i], true);
+	for (size_t i = 0; i < sorted.size() && static_cast<int32>(i) < fColumns; i++) {
+		BActionCard* card = app_card(fModel, fCatalog, *sorted[i], has_screenshot(*sorted[i]));
 		grid->GridLayout()->AddView(card, static_cast<int32>(i), 0);
-		fCards[apps[i]->name].push_back(card);
-		fShown.push_back(apps[i]->name);
+		fCards[sorted[i]->name].push_back(card);
+		fShown.push_back(sorted[i]->name);
 	}
 	for (int32 column = 0; column < fColumns; column++)
 		grid->GridLayout()->SetColumnWeight(column, 1.0f);
@@ -409,6 +426,9 @@ DiscoverPage::Rebuild()
 	// first is the app of the week; the others say their kind.
 	fBanner->MakeEmpty();
 	featured.insert(featured.end(), popular.begin(), popular.end());
+	// only apps with a screenshot: the banner's right half is its picture
+	featured.erase(std::remove_if(featured.begin(), featured.end(),
+		[](const StoreApp* app) { return !has_screenshot(*app); }), featured.end());
 	for (int32 i = 0; i < static_cast<int32>(featured.size()) && i < kBannerCount; i++) {
 		const StoreApp* app = featured[i];
 		BString kicker(B_TRANSLATE("App of the week"));
@@ -579,15 +599,15 @@ category_look(const BString& code, const char*& signature, const char*& line)
 	} kLooks[] = {
 		{ "audio", "application/x-vnd.Haiku-SoundRecorder",
 			B_TRANSLATE_MARK("Listen, record and make music") },
-		{ "business", "application/x-vnd.Be-PEPL",
+		{ "business", "application/x-vnd.Haiku-DeskCalc",
 			B_TRANSLATE_MARK("Money, invoices and office work") },
 		{ "development", "application/x-vnd.Haiku-Debugger",
 			B_TRANSLATE_MARK("Write and test programs") },
-		{ "education", "application/x-vnd.Haiku-Magnify",
+		{ "education", "application/x-vnd.Haiku-CharacterMap",
 			B_TRANSLATE_MARK("Learn something new") },
 		{ "fonts", "application/x-vnd.Haiku-FontDemo",
 			B_TRANSLATE_MARK("New letters for your documents") },
-		{ "games", "application/x-vnd.Haiku-Pairs",
+		{ "games", "application/x-vnd.Haiku-Sudoku",
 			B_TRANSLATE_MARK("Play alone or with friends") },
 		{ "graphics", "application/x-vnd.haiku-icon_o_matic",
 			B_TRANSLATE_MARK("Draw, paint and edit photos") },
@@ -595,9 +615,9 @@ category_look(const BString& code, const char*& signature, const char*& line)
 			B_TRANSLATE_MARK("Browse, mail and chat") },
 		{ "productivity", "application/x-vnd.Haiku-StyledEdit",
 			B_TRANSLATE_MARK("Write, plan and take notes") },
-		{ "scienceandmathematics", "application/x-vnd.Haiku-DeskCalc",
+		{ "scienceandmathematics", "application/x-vnd.Haiku-Mandelbrot",
 			B_TRANSLATE_MARK("Calculate, measure and plot") },
-		{ "systemandutilities", "application/x-vnd.Haiku-Pulse",
+		{ "systemandutilities", "application/x-vnd.Haiku-DriveSetup",
 			B_TRANSLATE_MARK("Keep your computer tidy") },
 		{ "video", "application/x-vnd.Haiku-MediaPlayer",
 			B_TRANSLATE_MARK("Watch and edit video") }
@@ -634,6 +654,9 @@ CategoriesPage::CategoriesPage(Model* model, StoreCatalog* catalog)
 	fList = new AppListView("category apps", model);
 	BScrollView* scroll = new BScrollView("category scroll", fList, 0, false, true,
 		B_NO_BORDER);
+	// the page scrolls as a whole; the list keeps room for a few rows
+	// under the cards (until the category page of its own is agreed)
+	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(260 * u)));
 
 	BLayoutBuilder::Group<>(this)
 		.AddGroup(B_VERTICAL, roundf(10 * u))
@@ -698,6 +721,10 @@ CategoriesPage::Rebuild()
 		card->SetTitleNote(number.String());
 		card->SetSummary(line);
 		BBitmap* icon = r5_mime_icon_bitmap(signature, roundf(40 * u));
+		// a program that is not on this computer: the folder type, so no
+		// card is without an icon
+		if (icon == NULL)
+			icon = r5_mime_icon_bitmap("application/x-vnd.Be-directory", roundf(40 * u));
 		card->SetIcon(icon);
 		delete icon;
 		// R5's own apps with the faint gold dot, the others gray (.tag)
@@ -918,6 +945,17 @@ SearchPage::SetQuery(const BString& query)
 		return;
 	fQuery = query;
 	_FillList();
+}
+
+
+BString
+SearchPage::ChosenResult() const
+{
+	int32 index = fList->CurrentSelection();
+	if (index < 0)
+		index = 0;
+	AppRowItem* item = dynamic_cast<AppRowItem*>(fList->ItemAt(index));
+	return item != NULL ? BString(item->PackageName()) : BString();
 }
 
 

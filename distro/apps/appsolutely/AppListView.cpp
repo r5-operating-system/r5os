@@ -13,6 +13,7 @@
 #include <MenuItem.h>
 #include <Messenger.h>
 #include <PopUpMenu.h>
+#include <R5UI.h>
 #include <Window.h>
 
 #include <algorithm>
@@ -98,54 +99,6 @@ wrap_text(const BString& text, const BFont& font, float width,
 
 
 //! The selected row: a tint of the accent, as the mockup's #e6f0ff.
-/*!	Marks every word of \a query that occurs in \a drawn, a text drawn
-	with \a font from \a start: a yellow plate on an ordinary row, a light
-	one on the chosen row, mixed into the row's colour as
-	BSummaryListItem::SetMatch() does, so it follows dark mode. Its
-	corners follow the theme. The text is drawn over it afterwards.
-*/
-static void
-draw_matches(BView* owner, const BFont& font, const BString& drawn, BPoint start,
-	const BString& query, rgb_color row, bool selected)
-{
-	if (query.IsEmpty() || drawn.IsEmpty())
-		return;
-	rgb_color plate = selected ? mix_color(row, make_color(255, 255, 255), 90)
-		: mix_color(row, make_color(255, 203, 0), 140);
-	float radius = store_corner(BAppearanceKit::B_THEME_CORNER_CONTROL) > 0 ? 2 : 0;
-	font_height height;
-	font.GetHeight(&height);
-	owner->SetHighColor(plate);
-	BString words(query);
-	int32 begin = 0;
-	while (begin < words.Length()) {
-		int32 end = words.FindFirst(' ', begin);
-		if (end < 0)
-			end = words.Length();
-		BString word;
-		words.CopyInto(word, begin, end - begin);
-		begin = end + 1;
-		if (word.Length() < 2)
-			continue;
-		int32 from = 0;
-		int32 found;
-		while ((found = drawn.IFindFirst(word, from)) >= 0) {
-			BString before;
-			drawn.CopyInto(before, 0, found);
-			BString part;
-			drawn.CopyInto(part, found, word.Length());
-			float left = start.x + font.StringWidth(before.String());
-			float right = left + font.StringWidth(part.String());
-			owner->FillRoundRect(BRect(left - 1, start.y - ceilf(height.ascent) - 1, right,
-				start.y + ceilf(height.descent)), radius, radius);
-			from = found + word.Length();
-		}
-	}
-	// the text goes over the plates
-	owner->SetDrawingMode(B_OP_OVER);
-}
-
-
 static rgb_color
 row_face(bool selected)
 {
@@ -428,7 +381,7 @@ AppRowItem::_DrawActions(BView* owner, BRect frame, rgb_color base)
 			float radius = store_corner(BAppearanceKit::B_THEME_CORNER_CONTROL);
 			owner->SetHighColor(ui_color(B_STATUS_BAR_COLOR));
 			owner->FillRoundRect(button, radius, radius);
-			ink = make_color(255, 255, 255);
+			ink = r5_label_color_on(ui_color(B_STATUS_BAR_COLOR));
 		} else if (action.style == ACTION_LINK) {
 			// .iupd: accent text, no frame
 			ink = ui_color(B_STATUS_BAR_COLOR);
@@ -477,6 +430,10 @@ AppRowItem::_DrawShots(BView* owner, BRect area, rgb_color base)
 	int32 count = 0;
 	if (app->package->ScreenshotInfo().IsSet())
 		count = app->package->ScreenshotInfo()->Count();
+	// an app without screenshots shows no empty boxes; the gray box is
+	// only the place of a screenshot that is still on its way
+	if (count == 0)
+		return;
 	for (int32 i = 0; i < 2; i++) {
 		BRect frame(left, top, left + width - 1, top + height - 1);
 		left += width + roundf(6 * u);
@@ -664,7 +621,8 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 	owner->SetFont(&bold);
 	owner->TruncateString(&title, B_TRUNCATE_END, std::max(0.0f, textWidth - labelWidth));
 	float baseline = top + ascent_of(bold);
-	draw_matches(owner, bold, title, BPoint(textLeft, baseline), fMatch, base, IsSelected());
+	r5_draw_text_matches(owner, bold, title.String(), BPoint(textLeft, baseline),
+		fMatch.String(), base, IsSelected());
 	owner->SetHighColor(text);
 	owner->DrawString(title.String(), BPoint(textLeft, baseline));
 	if (fMadeForR5 && !shots) {
@@ -680,8 +638,8 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 		owner->SetFont(&lineFont);
 		BString line(fLine);
 		owner->TruncateString(&line, B_TRUNCATE_END, textWidth);
-		draw_matches(owner, lineFont, line, BPoint(textLeft, y + ascent_of(lineFont)), fMatch,
-			base, IsSelected());
+		r5_draw_text_matches(owner, lineFont, line.String(),
+			BPoint(textLeft, y + ascent_of(lineFont)), fMatch.String(), base, IsSelected());
 		owner->SetHighColor(fDimmed || table || shots ? sub : mix_color(base, text, 200));
 		owner->DrawString(line.String(), BPoint(textLeft, y + ascent_of(lineFont)));
 		y += line_height(lineFont);

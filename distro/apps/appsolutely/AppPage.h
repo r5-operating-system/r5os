@@ -70,6 +70,7 @@ public:
 								WantedScreenshots() const;
 
 	virtual	void				AttachedToWindow();
+	virtual	void				AllAttached();
 	virtual	void				MessageReceived(BMessage* message);
 
 private:
@@ -83,6 +84,7 @@ private:
 			void				_FillReviews(const StoreApp& app);
 			void				_FillVersions(const StoreApp& app);
 			void				_ShowScreenshot(int32 index);
+			void				_MatchDescriptionColors();
 			void				_LoadScreenshot(int32 index, PictureView* view);
 			ScreenshotCoordinate
 								_Coordinate(int32 index) const;
@@ -119,6 +121,7 @@ private:
 								fThumbnails;
 			int32				fScreenshotIndex;
 			BTextView*			fDescriptionView;
+			BView*				fAboutCard;
 			BGridView*			fInfoGrid;
 			BView*				fMoreTitle;
 			BGroupView*			fMoreLikeThis;

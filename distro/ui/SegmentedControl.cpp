@@ -38,6 +38,7 @@
 
 #include "CardDrawing.h"
 #include "R5ModernStyle.h"
+#include "Themes.h"
 
 #include <algorithm>
 #include <math.h>
@@ -86,7 +87,10 @@ px(float pixels)
 static float
 corner(float pixels)
 {
-	return r5ui_modern_controls() ? px(pixels) : 0.0f;
+	// in step with the theme's control corner (7 at 12 points under R5
+	// Modern), so a look with other corners changes these too
+	float control = theme_corner_radius(B_THEME_CORNER_CONTROL);
+	return control > 0 ? roundf(pixels * control / 7.0f) : 0.0f;
 }
 
 

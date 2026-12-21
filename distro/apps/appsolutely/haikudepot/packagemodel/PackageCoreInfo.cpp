@@ -26,6 +26,11 @@ PackageCoreInfo::PackageCoreInfo(const PackageCoreInfo& other)
 	fArchitecture(other.fArchitecture),
 	fDepotName(other.fDepotName)
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fLicense = other.fLicense;
+// SPDX-SnippetEnd
 }
 
 
@@ -37,6 +42,12 @@ PackageCoreInfo::~PackageCoreInfo()
 bool
 PackageCoreInfo::operator==(const PackageCoreInfo& other) const
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (fLicense != other.fLicense)
+		return false;
+// SPDX-SnippetEnd
 	return fVersion == other.fVersion
 		&& fPublisher == other.fPublisher
 		&& fArchitecture == other.fArchitecture
@@ -107,6 +118,24 @@ PackageCoreInfo::SetDepotName(const BString& value)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+const BString&
+PackageCoreInfo::License() const
+{
+	return fLicense;
+}
+
+
+void
+PackageCoreInfo::SetLicense(const BString& value)
+{
+	fLicense = value;
+}
+// SPDX-SnippetEnd
+
+
 // #pragma mark - PackageCoreInfoBuilder
 
 
@@ -153,6 +182,11 @@ PackageCoreInfoBuilder::_Init(const PackageCoreInfo* other)
 	fPublisher = other->Publisher();
 	fArchitecture = other->Architecture();
 	fDepotName = other->DepotName();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fLicense = other->License();
+// SPDX-SnippetEnd
 }
 
 
@@ -167,6 +201,11 @@ PackageCoreInfoBuilder::BuildRef()
 	coreInfo->SetPublisher(fPublisher);
 	coreInfo->SetArchitecture(fArchitecture);
 	coreInfo->SetDepotName(fDepotName);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	coreInfo->SetLicense(fLicense);
+// SPDX-SnippetEnd
 
 	return PackageCoreInfoRef(coreInfo, true);
 }
@@ -214,3 +253,18 @@ PackageCoreInfoBuilder::WithDepotName(const BString& value)
 	}
 	return *this;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+PackageCoreInfoBuilder&
+PackageCoreInfoBuilder::WithLicense(const BString& value)
+{
+	if (!fSource.IsSet() || fSource->License() != value) {
+		_InitFromSource();
+		fLicense = value;
+	}
+	return *this;
+}
+// SPDX-SnippetEnd

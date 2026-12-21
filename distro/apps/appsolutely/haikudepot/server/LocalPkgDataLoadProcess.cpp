@@ -466,6 +466,7 @@ LocalPkgDataLoadProcessUtils::_CollatePackageData(PackageManager& manager,
 			.WithArchitecture(solverPackageInfo.ArchitectureName())
 			.WithVersion(new PackageVersion(solverPackageInfo.Version()))
 			.WithPublisher(PackageKitUtils::CreatePublisherInfo(solverPackageInfo))
+			.WithLicense(PackageKitUtils::LicenseText(solverPackageInfo))
 			.BuildRef();
 
 		PackageLocalizedTextRef localizedText = PackageLocalizedTextBuilder()
@@ -506,7 +507,8 @@ LocalPkgDataLoadProcessUtils::_CollatePackageData(PackageManager& manager,
 			.WithDepotName(repositoryName)
 			.WithArchitecture(solverPackageInfo.ArchitectureName())
 			.WithVersion(new PackageVersion(solverPackageInfo.Version()))
-			.WithPublisher(PackageKitUtils::CreatePublisherInfo(solverPackageInfo));
+			.WithPublisher(PackageKitUtils::CreatePublisherInfo(solverPackageInfo))
+			.WithLicense(PackageKitUtils::LicenseText(solverPackageInfo));
 
 		localizedTextBuilder = PackageLocalizedTextBuilder()
 			.WithTitle(solverPackageInfo.Name())

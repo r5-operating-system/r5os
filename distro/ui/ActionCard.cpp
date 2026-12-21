@@ -26,6 +26,7 @@
 
 #include "CardDrawing.h"
 #include "R5ModernStyle.h"
+#include "Themes.h"
 #include "R5UI.h"
 
 #include <Bitmap.h>
@@ -266,8 +267,7 @@ BActionCard::Draw(BRect updateRect)
 		base = mix_color(base, accent, 10);
 	SetLowColor(base);
 	// The corners show the parent (BCard's B_TRANSPARENT_BACKGROUND).
-	float radius = r5ui_modern_controls()
-		? roundf(be_plain_font->Size() * 8 / 12) : 0.0f;
+	float radius = theme_corner_radius(B_THEME_CORNER_CARD);
 	rgb_color border = tint_color(panel, B_DARKEN_2_TINT);
 	if ((flags & BControlLook::B_HOVER) != 0)
 		border = accent;
@@ -405,7 +405,8 @@ BActionCard::Draw(BRect updateRect)
 	tagFont.GetHeight(&tagHeight);
 	BFont faintFont(tagFont);
 	faintFont.SetFace(B_REGULAR_FACE);
-	bool modern = r5ui_modern_controls();
+	// round pills when the theme rounds its controls
+	bool modern = theme_corner_radius(B_THEME_CORNER_CONTROL) > 0;
 	for (int32 i = 0; i < fTagFrames.CountItems(); i++) {
 		BRect* frame = (BRect*)fTagFrames.ItemAt(i);
 		BString* label = (BString*)fTags.ItemAt(i);

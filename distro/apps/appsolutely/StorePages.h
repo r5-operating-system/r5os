@@ -119,6 +119,9 @@ public:
 			void				SetQuery(const BString& query);
 			// "See all" of R5's own apps: only Made for R5, no category
 			void				ShowMadeForR5();
+			// the package of the chosen row, else of the first; empty when
+			// there are no results
+			BString				ChosenResult() const;
 			std::vector<ScreenshotCoordinate>
 								WantedScreenshots();
 			void				ScreenshotCached(const ScreenshotCoordinate& coordinate);

@@ -18,6 +18,7 @@
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <Picture.h>
+#include <R5UI.h>
 #include <Region.h>
 #include <StringView.h>
 #include <Window.h>
@@ -790,7 +791,7 @@ InstallButton::Draw(BRect updateRect)
 	font_height height;
 	font.GetHeight(&height);
 	float width = font.StringWidth(label.String());
-	SetHighColor(fProgress >= 0.5f ? make_color(255, 255, 255)
+	SetHighColor(fProgress >= 0.5f ? r5_label_color_on(ui_color(B_STATUS_BAR_COLOR))
 		: ui_color(B_PANEL_TEXT_COLOR));
 	SetDrawingMode(B_OP_OVER);
 	DrawString(label.String(), BPoint(roundf(frame.left + (frame.Width() - width) / 2),
@@ -829,8 +830,19 @@ PictureView::PictureView(const char* name)
 	fMessage(NULL),
 	fTarget(NULL),
 	fCover(false),
-	fMarked(false)
+	fMarked(false),
+	fFit(false)
 {
+}
+
+
+void
+PictureView::SetFit(bool fit)
+{
+	if (fit == fFit)
+		return;
+	fFit = fit;
+	Invalidate();
 }
 
 
@@ -926,7 +938,22 @@ PictureView::Draw(BRect updateRect)
 			EndPicture();
 			ClipToPicture(&shape);
 		}
-		if (fPicture != NULL) {
+		if (fPicture != NULL && fFit) {
+			// the whole screenshot, as large as fits, in the middle
+			SetHighColor(mix_color(base, text, 25));
+			FillRect(bounds);
+			BRect source = fPicture->Bounds();
+			float scale = std::min((bounds.Width() - 1) / (source.Width() + 1),
+				(bounds.Height() - 1) / (source.Height() + 1));
+			float width = floorf((source.Width() + 1) * scale);
+			float height = floorf((source.Height() + 1) * scale);
+			BRect frame(0, 0, width - 1, height - 1);
+			frame.OffsetTo(floorf(bounds.left + (bounds.Width() + 1 - width) / 2),
+				floorf(bounds.top + (bounds.Height() + 1 - height) / 2));
+			SetDrawingMode(B_OP_ALPHA);
+			SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			DrawBitmap(fPicture, source, frame, B_FILTER_BITMAP_BILINEAR);
+		} else if (fPicture != NULL) {
 			store_draw_cover(this, fPicture, bounds);
 			if (fMessage != NULL && !fMarked) {
 				// the strip's other pictures are faint (opacity .7)

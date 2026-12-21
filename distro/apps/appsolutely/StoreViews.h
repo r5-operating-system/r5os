@@ -172,6 +172,9 @@ public:
 			void				SetCover(bool cover);
 			// The chosen thumbnail: a 2 pixel accent line; the others faint
 			void				SetMarked(bool marked);
+			// With SetCover(): the whole picture, scaled to fit and centred
+			// on the faint fill, not cut (the large screenshot)
+			void				SetFit(bool fit);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				Draw(BRect updateRect);
@@ -185,6 +188,7 @@ private:
 			BHandler*			fTarget;
 			bool				fCover;
 			bool				fMarked;
+			bool				fFit;
 };
 
 

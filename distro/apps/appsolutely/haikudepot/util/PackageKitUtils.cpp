@@ -99,6 +99,11 @@ PackageKitUtils::CreatePackageInfo(const BPackageInfo& info)
 												 .WithArchitecture(info.ArchitectureName())
 												 .WithVersion(new PackageVersion(info.Version()))
 												 .WithPublisher(CreatePublisherInfo(info));
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	coreInfoBuilder.WithLicense(LicenseText(info));
+// SPDX-SnippetEnd
 
 	PackageLocalizedTextBuilder localizedTextBuilder = PackageLocalizedTextBuilder()
 														   .WithTitle(info.Name())
@@ -115,6 +120,24 @@ PackageKitUtils::CreatePackageInfo(const BPackageInfo& info)
 		.WithLocalInfo(localInfoBuilder.BuildRef())
 		.BuildRef();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*static*/ BString
+PackageKitUtils::LicenseText(const BPackageInfo& info)
+{
+	BString text;
+	const BStringList& licenses = info.LicenseList();
+	for (int32 i = 0; i < licenses.CountStrings(); i++) {
+		if (!text.IsEmpty())
+			text << ", ";
+		text << licenses.StringAt(i);
+	}
+	return text;
+}
+// SPDX-SnippetEnd
 
 
 /*static*/ PackagePublisherInfoRef

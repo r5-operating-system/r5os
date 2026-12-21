@@ -34,6 +34,8 @@ enum {
 	MSG_STORE_PAGE_INSTALLED	= 'SPin',
 	MSG_STORE_PAGE_UPDATES		= 'SPup',
 	MSG_STORE_SEARCH			= 'SSrc',
+	MSG_STORE_SEARCH_OPEN		= 'SSop',
+		// Return in the search field: open the chosen (or first) result
 	MSG_STORE_SOURCES			= 'SSou',
 	MSG_STORE_REFRESH			= 'SRef'
 };

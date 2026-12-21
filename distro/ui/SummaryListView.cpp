@@ -25,6 +25,8 @@
 #include "SummaryListView.h"
 
 #include "R5ModernStyle.h"
+#include "R5UI.h"
+#include "Themes.h"
 
 #include <Bitmap.h>
 #include <Font.h>
@@ -546,31 +548,12 @@ BSummaryListItem::_DrawMatches(BView* owner, const BFont& font,
 	BString* match = _MatchText();
 	if (match == NULL || match->Length() == 0)
 		return;
-	// A yellow marker on an ordinary row, a light plate on the selected
-	// one, mixed into the row's own colour so it follows dark mode.
-	rgb_color row = owner->LowColor();
-	rgb_color plate = selected ? mix_color(row, make_color(255, 255, 255), 90)
-		: mix_color(row, make_color(255, 203, 0), 140);
-	owner->SetHighColor(plate);
-	font_height height;
-	font.GetHeight(&height);
-	float plateTop = std::max(top, start.y - ceilf(height.ascent) - 1);
-	float plateBottom = std::min(bottom, start.y + ceilf(height.descent));
-	int32 from = 0;
-	int32 found;
-	while ((found = drawn.IFindFirst(*match, from)) >= 0) {
-		BString before;
-		drawn.CopyInto(before, 0, found);
-		BString part;
-		drawn.CopyInto(part, found, match->Length());
-		float left = start.x + font.StringWidth(before.String());
-		float right = left + font.StringWidth(part.String());
-		owner->FillRoundRect(BRect(left - 1, plateTop, right, plateBottom),
-			2, 2);
-		from = found + match->Length();
-	}
-	// The text goes over the plates.
-	owner->SetDrawingMode(B_OP_OVER);
+	// the shared marks (R5UI.h): a plate in the theme's tab colour mixed
+	// into the row's own colour, a light one on the selected row
+	(void)top;
+	(void)bottom;
+	r5_draw_text_matches(owner, font, drawn.String(), start, match->String(),
+		owner->LowColor(), selected);
 }
 
 
@@ -899,7 +882,7 @@ BSummaryListView::_DrawActions(BSummaryListItem* item, BRect frame)
 			rgb_color face = ui_color(B_CONTROL_BACKGROUND_COLOR);
 			rgb_color edge = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 				B_DARKEN_2_TINT);
-			float radius = r5ui_modern_controls() ? roundf(6 * u) : 0;
+			float radius = theme_corner_radius(B_THEME_CORNER_CONTROL);
 			SetHighColor(face);
 			FillRoundRect(button, radius, radius);
 			SetHighColor(edge);

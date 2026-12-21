@@ -77,6 +77,7 @@ using BAppearanceKit::BSegmentedControl;
 enum {
 	kMsgTab				= 'APtb',
 	kMsgThumbnail		= 'APth',
+	kMsgMatchColors		= 'APmc',
 	kTabAbout			= 0,
 	kTabReviews			= 1,
 	kTabVersions		= 2
@@ -487,6 +488,30 @@ AppPage::AttachedToWindow()
 }
 
 
+void
+AppPage::AllAttached()
+{
+	BGroupView::AllAttached();
+	_MatchDescriptionColors();
+}
+
+
+/*!	BCard leaves a BTextView's colours alone, and on the dark theme the
+	card's face is a colour of its own: the About text takes the card's
+	face so it shows no box of its own (lead, 21 Dec 2026).
+*/
+void
+AppPage::_MatchDescriptionColors()
+{
+	rgb_color face = fAboutCard->ViewColor();
+	fDescriptionView->SetViewColor(face);
+	fDescriptionView->SetLowColor(face);
+	rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
+	fDescriptionView->SetFontAndColor(NULL, B_FONT_ALL, &text);
+	fDescriptionView->Invalidate();
+}
+
+
 BView*
 AppPage::_BuildHeading()
 {
@@ -509,7 +534,8 @@ AppPage::_BuildHeading()
 	fSummaryView->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
 
 	fFactsGroup = new BGroupView("facts", B_HORIZONTAL, 0);
-	for (int32 i = 0; i < 4; i++) {
+	// rating, version, size, category, licence (.facts)
+	for (int32 i = 0; i < 5; i++) {
 		FactView* fact = new FactView("fact");
 		fFacts.push_back(fact);
 		fFactsGroup->AddChild(fact);
@@ -588,6 +614,7 @@ AppPage::_BuildAbout()
 	// .viewer: the large picture 372 high, a strip of 180 at the right
 	fScreenshotView = new PictureView("screenshot");
 	fScreenshotView->SetCover(true);
+	fScreenshotView->SetFit(true);
 	fScreenshotView->SetExplicitMinSize(BSize(roundf(360 * u), roundf(372 * u)));
 	fScreenshotView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(372 * u)));
 
@@ -626,6 +653,7 @@ AppPage::_BuildAbout()
 	// .about2: one card, About 1.3 and Information 1, 20 apart, a line
 	// before Information
 	BCard* aboutCard = new BCard("about card", BAppearanceKit::B_CARD_DOCUMENT);
+	fAboutCard = aboutCard;
 	BLayoutBuilder::Group<>(aboutCard, B_HORIZONTAL, roundf(10 * u))
 		.SetInsets(roundf(16 * u), roundf(14 * u), roundf(16 * u), roundf(14 * u))
 		.AddGroup(B_VERTICAL, roundf(6 * u), 1.3f)
@@ -827,6 +855,21 @@ AppPage::_FillHeading(const StoreApp& app)
 		set_view_shown(fFacts[fact++], true);
 	}
 
+	// the licence (plain text), the first the package lists; all of them
+	// in Information
+	BString license;
+	if (app.package->CoreInfo().IsSet())
+		license = app.package->CoreInfo()->License();
+	int32 comma = license.FindFirst(", ");
+	if (comma >= 0)
+		license.Truncate(comma);
+	if (!license.IsEmpty()) {
+		fFacts[fact]->Set(r5_mime_icon_bitmap("text/plain", side), license.String(),
+			B_TRANSLATE("License"), fact == 0);
+		fFacts[fact]->SetMessage(NULL);
+		set_view_shown(fFacts[fact++], true);
+	}
+
 	for (; fact < static_cast<int32>(fFacts.size()); fact++) {
 		set_view_shown(fFacts[fact], false);
 	}
@@ -1015,7 +1058,8 @@ AppPage::_FillAbout(const StoreApp& app)
 		fScreenshotIndex = 0;
 	_ShowScreenshot(fScreenshotIndex);
 	for (int32 i = 0; i < static_cast<int32>(fThumbnails.size()); i++) {
-		bool show = count > 1 && i < count;
+		// the column shows every screenshot there is, one too (.strip)
+		bool show = i < count;
 		if (show)
 			_LoadScreenshot(i, fThumbnails[i]);
 		set_view_shown(fThumbnails[i], show);
@@ -1029,7 +1073,7 @@ AppPage::_FillAbout(const StoreApp& app)
 		description = app.summary;
 	fDescriptionView->SetText(description.String());
 
-	// Information: version, source, size, developer, website
+	// Information: version, source, size, developer, website, licence
 	empty_group(fInfoGrid);
 	struct {
 		const char*	label;
@@ -1039,11 +1083,14 @@ AppPage::_FillAbout(const StoreApp& app)
 		{ B_TRANSLATE("Source"), app.depot },
 		{ B_TRANSLATE("Size"), StoreCatalog::SizeText(PackageUtils::Size(app.package)) },
 		{ B_TRANSLATE("Developer"), PackageUtils::PublisherName(app.package) },
-		{ B_TRANSLATE("Website"), BString() }
+		{ B_TRANSLATE("Website"), BString() },
+		{ B_TRANSLATE("License"), BString() }
 	};
 	PackageCoreInfoRef core = app.package->CoreInfo();
 	if (core.IsSet() && core->Publisher().IsSet())
 		rows[4].value = core->Publisher()->Website();
+	if (core.IsSet())
+		rows[5].value = core->License();
 
 	int32 row = 0;
 	for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
@@ -1090,6 +1137,12 @@ AppPage::_FillAbout(const StoreApp& app)
 			[](const StoreApp* a, const StoreApp* b) {
 				return a->madeForR5 && !b->madeForR5;
 			});
+		// apps with a screenshot first, as on Discover's rails
+		std::stable_partition(similar.begin(), similar.end(),
+			[](const StoreApp* app) {
+				return app->package->ScreenshotInfo().IsSet()
+					&& app->package->ScreenshotInfo()->Count() > 0;
+			});
 	}
 	for (int32 i = 0; i < static_cast<int32>(similar.size())
 			&& i < std::min(kMoreLikeThisCount, fColumns); i++) {
@@ -1102,9 +1155,14 @@ AppPage::_FillAbout(const StoreApp& app)
 		BBitmap* icon = StoreCatalog::Icon(*fModel, similar[i]->name, roundf(32 * u));
 		card->SetIcon(icon);
 		delete icon;
-		// the same card as Discover's rails (.app), its picture on top
-		card->SetPictureArea(true);
-		card->SetPicture(fCatalog->Picture(StoreCatalog::Screenshot(similar[i]->package, 0)));
+		// the same card as Discover's rails (.app), its picture on top; an
+		// app without screenshots has no picture's place (no empty box)
+		if (similar[i]->package->ScreenshotInfo().IsSet()
+			&& similar[i]->package->ScreenshotInfo()->Count() > 0) {
+			card->SetPictureArea(true);
+			card->SetPicture(fCatalog->Picture(
+				StoreCatalog::Screenshot(similar[i]->package, 0)));
+		}
 		if (similar[i]->madeForR5) {
 			card->SetFaintTags(true);
 			card->SetTagColor(kStoreR5Gold);
@@ -1284,6 +1342,17 @@ AppPage::MessageReceived(BMessage* message)
 			fTabLayout->SetVisibleItem(fTabs->Value());
 			break;
 		}
+
+		case B_COLORS_UPDATED:
+			// the card takes its new face in its own turn; follow it after
+			if (Looper() != NULL)
+				Looper()->PostMessage(kMsgMatchColors, this);
+			BGroupView::MessageReceived(message);
+			break;
+
+		case kMsgMatchColors:
+			_MatchDescriptionColors();
+			break;
 
 		case MSG_STORE_OTHER_VERSIONS:
 			ShowVersions();

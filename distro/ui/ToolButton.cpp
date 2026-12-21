@@ -35,6 +35,8 @@
 #include <R5Icons.h>
 
 #include "R5ModernStyle.h"
+#include "R5UI.h"
+#include "Themes.h"
 
 #include <algorithm>
 #include <math.h>
@@ -288,10 +290,10 @@ BToolButton::Draw(BRect updateRect)
 	SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_COMPOSITE);
 
 	bool on = Value() == B_CONTROL_ON || fData->pressed;
-	// R5 Modern rounds a control 7 at 12 points; R5 and Classic (Haiku)
-	// are square (theme_corner_radius(), "Following the controls").
-	bool modern = r5ui_modern_controls();
-	float radius = modern ? px(7) : 0.0f;
+	// the theme's control corner: 7 at 12 points under R5 Modern, square
+	// under R5 and Classic (Haiku) ("Following the controls")
+	float radius = theme_corner_radius(B_THEME_CORNER_CONTROL);
+	bool modern = radius > 0;
 	bool filled = IsEnabled() && on && fData->filledWhenOn;
 	if (filled) {
 		// a chosen tab of a bottom bar: the accent itself
@@ -308,7 +310,7 @@ BToolButton::Draw(BRect updateRect)
 
 	rgb_color ink = text;
 	if (filled)
-		ink = make_color(255, 255, 255, 255);
+		ink = r5_label_color_on(with_alpha(accent, 255));
 	else if (IsEnabled() && on)
 		ink = dark ? blend(accent, make_color(255, 255, 255, 255), 0.55f)
 			: blend(accent, text, 0.35f);
@@ -393,7 +395,7 @@ BToolButton::Draw(BRect updateRect)
 		small.GetHeight(&height);
 		BString text;
 		text << fData->count;
-		SetHighColor(make_color(255, 255, 255, 255));
+		SetHighColor(r5_label_color_on(kCountColor));
 		DrawString(text.String(), BPoint(floorf(pillFrame.left
 				+ (pill.width - small.StringWidth(text.String())) / 2),
 			floorf(pillFrame.top + (pill.height + height.ascent

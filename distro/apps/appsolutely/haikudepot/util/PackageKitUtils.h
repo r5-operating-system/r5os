@@ -34,6 +34,12 @@ public:
 
 	static	PackagePublisherInfoRef
 							CreatePublisherInfo(const BPackageInfo& info);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// the licences of \a info, joined by ", " (PackageCoreInfo::License())
+	static	BString			LicenseText(const BPackageInfo& info);
+// SPDX-SnippetEnd
 
 	static	BString			ExceptionToAlertString(
 								const BPackageKit::BManager::BPrivate::BFatalErrorException* ex);

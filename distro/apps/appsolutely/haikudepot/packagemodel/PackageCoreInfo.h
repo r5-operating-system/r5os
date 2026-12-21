@@ -42,12 +42,24 @@ public:
 								Publisher() const;
 			const BString		Architecture() const;
 			const BString&		DepotName() const;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// the package's licences, as its .PackageInfo lists them,
+			// joined by ", "; empty when none are known (Appsolutely)
+			const BString&		License() const;
+// SPDX-SnippetEnd
 
 private:
 			void				SetVersion(PackageVersionRef value);
 			void				SetPublisher(PackagePublisherInfoRef value);
 			void				SetArchitecture(const BString& value);
 			void				SetDepotName(const BString& value);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			void				SetLicense(const BString& value);
+// SPDX-SnippetEnd
 
 private:
 			PackageVersionRef
@@ -58,6 +70,11 @@ private:
 			BString				fDepotName;
 				// The name and not the identifier are used here because the
 				// identifier is not readily available in all API situations.
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			BString				fLicense;
+// SPDX-SnippetEnd
 };
 
 
@@ -81,6 +98,12 @@ public:
 								WithArchitecture(const BString& value);
 			PackageCoreInfoBuilder&
 								WithDepotName(const BString& value);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			PackageCoreInfoBuilder&
+								WithLicense(const BString& value);
+// SPDX-SnippetEnd
 
 private:
 			void				_InitFromSource();
@@ -95,6 +118,11 @@ private:
 								fPublisher;
 			BString				fArchitecture;
 			BString				fDepotName;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			BString				fLicense;
+// SPDX-SnippetEnd
 };
 
 
