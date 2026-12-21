@@ -49,7 +49,6 @@ namespace BAppearanceKit {
 static const char* kClassName = "BAppearanceKit::BToolButton";
 
 // SetCount()'s pill (21 Dec 2026)
-static const rgb_color kCountColor = { 224, 65, 58, 255 };
 
 
 struct BToolButton::Data {
@@ -382,7 +381,8 @@ BToolButton::Draw(BRect updateRect)
 		pillFrame.bottom = pillFrame.top + pill.height - 1;
 		// red with white figures, on a chosen button too (the store's
 		// mockup); a pill under R5 Modern, square under R5
-		SetHighColor(kCountColor);
+		rgb_color countColor = ui_color(B_FAILURE_COLOR);
+		SetHighColor(countColor);
 		float pillRadius = modern ? floorf(pill.height / 2) : 0.0f;
 		FillRoundRect(pillFrame, pillRadius, pillRadius);
 		BFont font;
@@ -395,7 +395,7 @@ BToolButton::Draw(BRect updateRect)
 		small.GetHeight(&height);
 		BString text;
 		text << fData->count;
-		SetHighColor(r5_label_color_on(kCountColor));
+		SetHighColor(r5_label_color_on(countColor));
 		DrawString(text.String(), BPoint(floorf(pillFrame.left
 				+ (pill.width - small.StringWidth(text.String())) / 2),
 			floorf(pillFrame.top + (pill.height + height.ascent

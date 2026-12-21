@@ -91,6 +91,9 @@ static const rgb_color kR5LabelFill = { 255, 246, 209, 255 };
 static const rgb_color kR5LabelLine = { 240, 220, 138, 255 };
 static const rgb_color kR5LabelText = { 138, 106, 0, 255 };
 static const rgb_color kR5LabelDot = { 224, 180, 0, 255 };
+// .dark .made: the gold 12 % behind, 28 % as the line, a light gold text
+static const rgb_color kR5LabelGold = { 255, 214, 51, 255 };
+static const rgb_color kR5LabelDarkText = { 243, 211, 107, 255 };
 
 // the Versions table's columns (pixels at 12 points) and its buttons
 static const float kVersionSource = 150;
@@ -902,8 +905,15 @@ AppPage::_FillHeading(const StoreApp& app)
 	empty_group(fLabelsGroup);
 	fLabelsGroup->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
 	if (app.madeForR5) {
-		fLabelsGroup->AddChild(new LabelPill(B_TRANSLATE("Made for R5"), kR5LabelFill,
-			kR5LabelLine, kR5LabelText, kR5LabelDot));
+		rgb_color face = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+		if (face.IsDark()) {
+			fLabelsGroup->AddChild(new LabelPill(B_TRANSLATE("Made for R5"),
+				mix_color(face, kR5LabelGold, 31), mix_color(face, kR5LabelGold, 71),
+				kR5LabelDarkText, kR5LabelDot));
+		} else {
+			fLabelsGroup->AddChild(new LabelPill(B_TRANSLATE("Made for R5"), kR5LabelFill,
+				kR5LabelLine, kR5LabelText, kR5LabelDot));
+		}
 	}
 	if (PackageUtils::IsProminent(app.package)) {
 		// .pick: the accent colour 9 % behind, 22 % as the line

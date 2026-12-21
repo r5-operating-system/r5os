@@ -199,7 +199,12 @@ InstallPackageProcess::RunInternal()
 	BSolverPackageSpecifierList specifiers;
 	bool fromOwnSource = false;
 	if (!fDepotName.IsEmpty() && !(localInfo.IsSet() && localInfo->IsLocalFile())) {
-		BSolverPackage* solverPackage = packageManager->SolverPackage(package);
+		// The installed package has the same name: an update or a move
+		// to another source takes that source's package, not the
+		// installed one, or the solver has nothing to do.
+		BSolverPackage* solverPackage = replacesInstalled
+			? packageManager->RemoteSolverPackage(package, fDepotName)
+			: packageManager->SolverPackage(package);
 		if (solverPackage != NULL && specifiers.AppendSpecifier(solverPackage))
 			fromOwnSource = true;
 		else {

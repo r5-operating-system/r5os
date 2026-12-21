@@ -63,6 +63,12 @@ public:
 			// package that is not installed, the one of its own source.
 			BPackageKit::BSolverPackage*
 								SolverPackage(PackageInfoRef package);
+			// The package of that name and version that a remote source
+			// serves, also when a package of that name is installed: the
+			// package that takes the installed one's place.
+			BPackageKit::BSolverPackage*
+								RemoteSolverPackage(PackageInfoRef package,
+									const BString& depotName);
 // SPDX-SnippetEnd
 
 	virtual	status_t			RefreshRepository(

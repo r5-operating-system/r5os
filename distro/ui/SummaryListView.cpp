@@ -550,10 +550,13 @@ BSummaryListItem::_DrawMatches(BView* owner, const BFont& font,
 		return;
 	// the shared marks (R5UI.h): a plate in the theme's tab colour mixed
 	// into the row's own colour, a light one on the selected row
-	(void)top;
-	(void)bottom;
+	// the plates stay inside their line of the row, as before
+	owner->PushState();
+	owner->ClipToRect(BRect(owner->Bounds().left, top, owner->Bounds().right, bottom));
 	r5_draw_text_matches(owner, font, drawn.String(), start, match->String(),
 		owner->LowColor(), selected);
+	owner->PopState();
+	owner->SetDrawingMode(B_OP_OVER);
 }
 
 

@@ -159,8 +159,11 @@ StoreCatalog::Rebuild(Model& model)
 				bool isR5 = IsR5Depot(model, PackageUtils::DepotName(*itVersion));
 				if (isR5 && !r5Package.IsSet())
 					r5Package = *itVersion;
-				if (!isR5 && version.IsSet() && version->Compare(app.installedVersion) == 0)
+				if (!isR5 && version.IsSet() && version->Compare(app.installedVersion) == 0
+					&& !fromOtherSource) {
 					fromOtherSource = true;
+					app.installedDepot = PackageUtils::DepotName(*itVersion);
+				}
 			}
 
 			if (r5Package.IsSet()) {

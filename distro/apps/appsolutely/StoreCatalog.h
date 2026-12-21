@@ -52,6 +52,9 @@ struct StoreApp {
 				// came from (P1, P2); unset when there is none
 			bool				alsoFromR5;
 				// installed from another source while R5 has it too (P3)
+			BString				installedDepot;
+				// the source whose version is the installed one, when that
+				// is not R5's (P3); empty when no source has that version
 };
 
 

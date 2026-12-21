@@ -1647,9 +1647,9 @@ UpdatesPage::Rebuild(const std::set<BString>& notNow)
 		if (app.alsoFromR5 && notNow.find(app.name) == notNow.end()) {
 			// "3.0.21 · from HaikuPorts"
 			BString line(StoreCatalog::VersionText(app.installedVersion));
-			if (!app.depot.IsEmpty()) {
+			if (!app.installedDepot.IsEmpty()) {
 				BString from(B_TRANSLATE("from %source%"));
-				from.ReplaceAll("%source%", app.depot.String());
+				from.ReplaceAll("%source%", app.installedDepot.String());
 				line << " · " << from;
 			}
 			AppRowItem* item = new AppRowItem(app.name.String(), app.title.String(), "");

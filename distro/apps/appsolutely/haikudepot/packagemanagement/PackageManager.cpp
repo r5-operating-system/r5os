@@ -472,6 +472,34 @@ PackageManager::SolverPackage(PackageInfoRef package)
 
 
 BSolverPackage*
+PackageManager::RemoteSolverPackage(PackageInfoRef package, const BString& depotName)
+{
+	PackageVersionRef version = PackageUtils::Version(package);
+
+	BObjectList<BSolverPackage> packages;
+	if (Solver()->FindPackages(package->Name(), BSolver::B_FIND_IN_NAME, packages) != B_OK)
+		return NULL;
+
+	for (int32 i = 0; i < packages.CountItems(); i++) {
+		BSolverPackage* solverPackage = packages.ItemAt(i);
+		if (solverPackage->Name() != package->Name())
+			continue;
+		if (dynamic_cast<BPackageManager::RemoteRepository*>(solverPackage->Repository())
+				== NULL) {
+			continue;
+		}
+		if (solverPackage->Repository()->Name() != depotName)
+			continue;
+		if (version.IsSet() && solverPackage->Version().Compare(*version.Get()) != 0)
+			continue;
+		return solverPackage;
+	}
+
+	return NULL;
+}
+
+
+BSolverPackage*
 PackageManager::_GetSolverPackage(PackageInfoRef package)
 {
 	int32 flags = BSolver::B_FIND_IN_NAME;

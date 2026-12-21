@@ -10,6 +10,7 @@
 #include <Catalog.h>
 #include <ControlLook.h>
 #include <InterfaceDefs.h>
+#include <List.h>
 #include <MenuItem.h>
 #include <Messenger.h>
 #include <PopUpMenu.h>
@@ -1219,9 +1220,13 @@ AppListView::SelectionChanged()
 void
 AppListView::MakeEmptyAndDelete()
 {
-	for (int32 i = CountItems() - 1; i >= 0; i--)
-		delete ItemAt(i);
+	// MakeEmpty() deselects the rows first, so they are deleted after it
+	BList items(CountItems());
+	for (int32 i = 0; i < CountItems(); i++)
+		items.AddItem(ItemAt(i));
 	MakeEmpty();
+	for (int32 i = items.CountItems() - 1; i >= 0; i--)
+		delete static_cast<BListItem*>(items.ItemAtFast(i));
 	fOpenIndex = -1;
 	// a screenshot asked for and not come is asked for again by its row
 	fAsked.clear();

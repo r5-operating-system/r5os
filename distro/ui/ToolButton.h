@@ -77,7 +77,8 @@ public:
 	virtual	BSize				PreferredSize();
 
 			// Added 21 Dec 2026 (Appsolutely round 2). A count in a small
-			// accent pill after the label or picture (Updates); 0 hides it.
+			// pill in the theme's failure colour after the label or
+			// picture (Updates); 0 hides it.
 			void				SetCount(int32 count);
 			int32				Count() const;
 			// On (a toggle that is on, or pressed), the button is filled
