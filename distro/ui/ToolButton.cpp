@@ -48,8 +48,6 @@ namespace BAppearanceKit {
 
 static const char* kClassName = "BAppearanceKit::BToolButton";
 
-// SetCount()'s pill (21 Dec 2026)
-
 
 struct BToolButton::Data {
 	int32		glyph;
@@ -390,7 +388,7 @@ BToolButton::Draw(BRect updateRect)
 		BFont small(font);
 		small.SetSize(roundf(font.Size() * 0.85f));
 		small.SetFace(B_BOLD_FACE);
-		SetFont(&small, B_FONT_SIZE);
+		SetFont(&small, B_FONT_SIZE | B_FONT_FACE);
 		font_height height;
 		small.GetHeight(&height);
 		BString text;
@@ -400,7 +398,7 @@ BToolButton::Draw(BRect updateRect)
 				+ (pill.width - small.StringWidth(text.String())) / 2),
 			floorf(pillFrame.top + (pill.height + height.ascent
 				- height.descent) / 2)));
-		SetFont(&font, B_FONT_SIZE);
+		SetFont(&font, B_FONT_SIZE | B_FONT_FACE);
 	}
 
 	if (fData->hasBar) {

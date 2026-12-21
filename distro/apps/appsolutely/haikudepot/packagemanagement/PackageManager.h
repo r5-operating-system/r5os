@@ -138,6 +138,13 @@ private:
 
 			PackageProgressListenerList
 								fPackageProgressListeners;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// Warnings of one job, shown in one alert when it ends,
+			// not one alert per source that could not be refreshed.
+			BString				fWarnings;
+// SPDX-SnippetEnd
 };
 
 #endif // PACKAGE_MANAGER_H

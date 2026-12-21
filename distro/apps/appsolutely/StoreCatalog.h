@@ -98,6 +98,12 @@ public:
 	static	ScreenshotCoordinate
 								Screenshot(const PackageInfoRef& package,
 									int32 index);
+			// The same screenshot at half that size, for the small pictures
+			// of a list row (118 by 70): a quarter of the bytes to fetch and
+			// keep for each row of a long search.
+	static	ScreenshotCoordinate
+								Thumbnail(const PackageInfoRef& package,
+									int32 index);
 
 	static	BString				SizeText(off_t size);
 	static	BString				VersionText(const PackageInfoRef& package);
@@ -107,12 +113,19 @@ public:
 
 			// Screenshots decoded off the window's thread, kept for the
 			// pages (window thread only). Picture() is NULL when it has not
-			// arrived; the catalog keeps the bitmap.
+			// arrived, or when it was dropped: the catalog keeps the
+			// kPictureLimit last used, and the cards keep their own copy.
 			void				AddPicture(const ScreenshotCoordinate& coordinate,
 									const BitmapHolderRef& picture);
 	const	BBitmap*			Picture(const ScreenshotCoordinate& coordinate) const;
 			// A screenshot the server could not give: the cards of that
 			// app show no picture's place, as an app without screenshots.
+			// What an app's row buttons say while its install, update or
+			// removal waits or runs ("Waiting…", "Installing…"); the
+			// buttons are gray then. Empty clears it. Window thread only.
+			void				SetBusy(const BString& name, const BString& label);
+			BString				BusyLabel(const BString& name) const;
+
 			void				MarkPictureMissing(const ScreenshotCoordinate& coordinate);
 			bool				PictureMissing(const ScreenshotCoordinate& coordinate) const;
 
@@ -123,9 +136,16 @@ private:
 								fIndex;
 			int32				fUpdates;
 			int32				fAlsoFromR5;
-			std::map<BString, BitmapHolderRef>
+			struct KeptPicture {
+				BitmapHolderRef	picture;
+				uint32			lastUse;
+			};
+			mutable std::map<BString, KeptPicture>
 								fPictures;
+			mutable uint32		fPictureUse;
 			std::set<BString>	fMissingPictures;
+			std::map<BString, BString>
+								fBusy;
 };
 
 

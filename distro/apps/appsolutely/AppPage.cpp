@@ -358,36 +358,6 @@ star_icon(float side)
 }
 
 
-static BBitmap*
-copy_bitmap(const BitmapHolderRef& holder)
-{
-	if (!holder.IsSet() || holder->Bitmap() == NULL)
-		return NULL;
-	BBitmap* copy = new(std::nothrow) BBitmap(holder->Bitmap());
-	if (copy != NULL && copy->InitCheck() != B_OK) {
-		delete copy;
-		return NULL;
-	}
-	return copy;
-}
-
-
-/*!	Removes and deletes the views and the spacers of \a group. */
-static void
-empty_group(BView* group)
-{
-	while (BView* child = group->ChildAt(0)) {
-		group->RemoveChild(child);
-		delete child;
-	}
-	BLayout* layout = group->GetLayout();
-	if (layout == NULL)
-		return;
-	for (int32 i = layout->CountItems() - 1; i >= 0; i--)
-		delete layout->RemoveItem(i);
-}
-
-
 static BString
 category_name(const PackageInfoRef& package)
 {
@@ -843,8 +813,9 @@ AppPage::_FillHeading(const StoreApp& app)
 		BString text;
 		text.SetToFormat("%.1f", summary->AverageRating());
 		BBitmap* star = star_icon(side);
-		if (star == NULL)
-			star = copy_bitmap(SharedIcons::IconStarBlue16Scaled());
+		BitmapHolderRef blueStar = SharedIcons::IconStarBlue16Scaled();
+		if (star == NULL && blueStar.IsSet())
+			star = store_copy_bitmap(blueStar->Bitmap());
 		fFacts[fact]->Set(star, text.String(),
 			rating_count_text(summary->RatingCount()).String(), fact == 0);
 		fFacts[fact]->SetMessage(NULL);
@@ -902,7 +873,7 @@ AppPage::_FillHeading(const StoreApp& app)
 	}
 
 	// the labels sit only here on the app page (L23)
-	empty_group(fLabelsGroup);
+	store_empty_group(fLabelsGroup);
 	fLabelsGroup->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
 	if (app.madeForR5) {
 		rgb_color face = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
@@ -1159,7 +1130,7 @@ AppPage::_FillAbout(const StoreApp& app)
 	fDescriptionView->SetText(description.String());
 
 	// Information: version, source, size, developer, website, licence
-	empty_group(fInfoGrid);
+	store_empty_group(fInfoGrid);
 	struct {
 		const char*	label;
 		BString		value;
@@ -1196,7 +1167,7 @@ AppPage::_FillAbout(const StoreApp& app)
 	}
 
 	// More like this: apps of the same category, R5's own first (P4)
-	empty_group(fMoreLikeThis);
+	store_empty_group(fMoreLikeThis);
 	fMoreCards.clear();
 	fMoreNames.clear();
 	BString code = category_code(app.package);
@@ -1285,7 +1256,7 @@ AppPage::_FillReviews(const StoreApp& app)
 	}
 	fRatingSummary->SetToSummary(summary);
 
-	empty_group(fReviewsGroup);
+	store_empty_group(fReviewsGroup);
 
 	int32 count = info.IsSet() ? info->CountUserRatings() : 0;
 	for (int32 i = 0; i < count; i++) {

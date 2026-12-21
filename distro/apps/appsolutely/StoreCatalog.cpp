@@ -103,10 +103,15 @@ app_before(const StoreApp& a, const StoreApp& b)
 }
 
 
+// the screenshots kept decoded: about 1.2 MB each at 12 points
+static const size_t kPictureLimit = 64;
+
+
 StoreCatalog::StoreCatalog()
 	:
 	fUpdates(0),
-	fAlsoFromR5(0)
+	fAlsoFromR5(0),
+	fPictureUse(0)
 {
 }
 
@@ -337,8 +342,24 @@ StoreCatalog::Icon(Model& model, const BString& name, float side)
 void
 StoreCatalog::AddPicture(const ScreenshotCoordinate& coordinate, const BitmapHolderRef& picture)
 {
-	if (coordinate.IsValid() && picture.IsSet() && picture->Bitmap() != NULL)
-		fPictures[coordinate.CacheFilename()] = picture;
+	if (!coordinate.IsValid() || !picture.IsSet() || picture->Bitmap() == NULL)
+		return;
+	KeptPicture& kept = fPictures[coordinate.CacheFilename()];
+	kept.picture = picture;
+	kept.lastUse = ++fPictureUse;
+
+	// a long search scrolled through would otherwise keep every screenshot
+	// it showed; the least recently used goes, and comes again from the
+	// disk cache when a row asks for it once more
+	while (fPictures.size() > kPictureLimit) {
+		std::map<BString, KeptPicture>::iterator oldest = fPictures.begin();
+		std::map<BString, KeptPicture>::iterator it;
+		for (it = fPictures.begin(); it != fPictures.end(); it++) {
+			if (it->second.lastUse < oldest->second.lastUse)
+				oldest = it;
+		}
+		fPictures.erase(oldest);
+	}
 }
 
 
@@ -347,11 +368,30 @@ StoreCatalog::Picture(const ScreenshotCoordinate& coordinate) const
 {
 	if (!coordinate.IsValid())
 		return NULL;
-	std::map<BString, BitmapHolderRef>::const_iterator found
+	std::map<BString, KeptPicture>::iterator found
 		= fPictures.find(coordinate.CacheFilename());
 	if (found == fPictures.end())
 		return NULL;
-	return found->second->Bitmap();
+	found->second.lastUse = ++fPictureUse;
+	return found->second.picture->Bitmap();
+}
+
+
+void
+StoreCatalog::SetBusy(const BString& name, const BString& label)
+{
+	if (label.IsEmpty())
+		fBusy.erase(name);
+	else
+		fBusy[name] = label;
+}
+
+
+BString
+StoreCatalog::BusyLabel(const BString& name) const
+{
+	std::map<BString, BString>::const_iterator found = fBusy.find(name);
+	return found != fBusy.end() ? found->second : BString();
 }
 
 
@@ -387,6 +427,18 @@ StoreCatalog::Screenshot(const PackageInfoRef& package, int32 index)
 	ScreenshotCoordinate coordinate(info->Code(), static_cast<uint32>(roundf(640 * u)),
 		static_cast<uint32>(roundf(480 * u)));
 	coordinate.SetDataServer(info->DataServer());
+	return coordinate;
+}
+
+
+/*static*/ ScreenshotCoordinate
+StoreCatalog::Thumbnail(const PackageInfoRef& package, int32 index)
+{
+	ScreenshotCoordinate full = Screenshot(package, index);
+	if (!full.IsValid())
+		return full;
+	ScreenshotCoordinate coordinate(full.Code(), full.Width() / 2, full.Height() / 2);
+	coordinate.SetDataServer(full.DataServer());
 	return coordinate;
 }
 

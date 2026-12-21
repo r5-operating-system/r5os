@@ -117,21 +117,6 @@ in_shelf(const StoreApp& app, int32 shelf)
 }
 
 
-static void
-empty_group(BView* group)
-{
-	while (BView* child = group->ChildAt(0)) {
-		group->RemoveChild(child);
-		delete child;
-	}
-	BLayout* layout = group->GetLayout();
-	if (layout == NULL)
-		return;
-	for (int32 i = layout->CountItems() - 1; i >= 0; i--)
-		delete layout->RemoveItem(i);
-}
-
-
 /*!	Whether the server lists a screenshot of \a app (bulk data, known
 	before any picture is fetched), and did not fail to give it.
 */
@@ -509,7 +494,7 @@ DiscoverPage::Rebuild()
 void
 DiscoverPage::_FillRails()
 {
-	empty_group(fRails);
+	store_empty_group(fRails);
 	// the banner's apps stay asked for; the rails' cards are new
 	fCards.clear();
 	fShown.clear();
@@ -739,7 +724,7 @@ void
 CategoriesPage::Rebuild()
 {
 	float u = unit();
-	empty_group(fGrid);
+	store_empty_group(fGrid);
 
 	std::vector<CategoryRef> categories = fModel->Categories();
 	const std::vector<StoreApp>& apps = fCatalog->Apps();
@@ -1294,9 +1279,9 @@ SearchPage::_FillList()
 			continue;
 		if (fInstalled->Value() == B_CONTROL_ON && !app.installed)
 			continue;
-		// every package is free (no price in HaikuDepot's data)
-		if (fFree->Value() != B_CONTROL_ON)
-			continue;
+		// Free, like the other filters, only keeps what matches when it is
+		// ticked; every package is free (no price in HaikuDepot's data),
+		// so it keeps every app either way
 		if (!shelves.empty()) {
 			bool in = false;
 			for (size_t j = 0; j < shelves.size() && !in; j++)

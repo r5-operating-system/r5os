@@ -51,8 +51,8 @@ unit()
 }
 
 
-static BBitmap*
-copy_bitmap(const BBitmap* bitmap)
+BBitmap*
+store_copy_bitmap(const BBitmap* bitmap)
 {
 	if (bitmap == NULL)
 		return NULL;
@@ -127,10 +127,19 @@ store_font(float pixels, bool bold)
 }
 
 
-float
-store_corner(BAppearanceKit::theme_corner_kind kind)
+/*!	Removes and deletes the views and the spacers of \a group. */
+void
+store_empty_group(BView* group)
 {
-	return BAppearanceKit::theme_corner_radius(kind);
+	while (BView* child = group->ChildAt(0)) {
+		group->RemoveChild(child);
+		delete child;
+	}
+	BLayout* layout = group->GetLayout();
+	if (layout == NULL)
+		return;
+	for (int32 i = layout->CountItems() - 1; i >= 0; i--)
+		delete layout->RemoveItem(i);
 }
 
 
@@ -343,7 +352,7 @@ StoreBanner::SetPicture(const char* packageName, const BBitmap* picture)
 		if (fApps[i].name != packageName)
 			continue;
 		delete fApps[i].picture;
-		fApps[i].picture = copy_bitmap(picture);
+		fApps[i].picture = store_copy_bitmap(picture);
 		if (static_cast<int32>(i) == fCurrent)
 			Invalidate();
 	}
@@ -586,7 +595,7 @@ StoreBanner::Draw(BRect updateRect)
 	// from its top; under R5 Modern its right corners follow the card's
 	BRect pictureFrame = _PictureFrame();
 	PushState();
-	float radius = store_corner(BAppearanceKit::B_THEME_CORNER_CARD);
+	float radius = BAppearanceKit::theme_corner_radius(BAppearanceKit::B_THEME_CORNER_CARD);
 	if (radius > 1) {
 		BPicture clip;
 		BeginPicture(&clip);
@@ -765,7 +774,7 @@ InstallButton::Draw(BRect updateRect)
 	// the percentage in the middle (L16).
 	float u = unit();
 	BRect frame = Bounds().InsetByCopy(roundf(2 * u), roundf(2 * u));
-	float radius = store_corner(BAppearanceKit::B_THEME_CORNER_CONTROL);
+	float radius = BAppearanceKit::theme_corner_radius(BAppearanceKit::B_THEME_CORNER_CONTROL);
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
 
@@ -877,7 +886,7 @@ void
 PictureView::SetPicture(const BBitmap* picture)
 {
 	delete fPicture;
-	fPicture = copy_bitmap(picture);
+	fPicture = store_copy_bitmap(picture);
 	Invalidate();
 }
 
@@ -929,7 +938,7 @@ PictureView::Draw(BRect updateRect)
 		// corners from the theme (square under R5, round under R5 Modern)
 		rgb_color base = ViewColor();
 		rgb_color text = ui_color(B_PANEL_TEXT_COLOR);
-		float radius = store_corner(BAppearanceKit::B_THEME_CORNER_CARD);
+		float radius = BAppearanceKit::theme_corner_radius(BAppearanceKit::B_THEME_CORNER_CARD);
 		PushState();
 		if (radius > 1) {
 			BPicture shape;

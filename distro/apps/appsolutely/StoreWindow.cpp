@@ -45,6 +45,7 @@
 #include <string.h>
 #include <vector>
 
+#include "AppListView.h"
 #include "AppPage.h"
 #include "DepotInfo.h"
 #include "HaikuDepotConstants.h"
@@ -199,6 +200,17 @@ scrolling_page(const char* name, BView* page, bool fill = false)
 }
 
 
+/*!	The rows of every list draw what runs again (StoreCatalog::BusyLabel()). */
+static void
+invalidate_app_lists(BView* view)
+{
+	if (dynamic_cast<AppListView*>(view) != NULL)
+		view->Invalidate();
+	for (int32 i = 0; i < view->CountChildren(); i++)
+		invalidate_app_lists(view->ChildAt(i));
+}
+
+
 StoreWindow::StoreWindow(bool firstRun)
 	:
 	BWindow(BRect(60, 60, 60 + 1100, 60 + 720), B_TRANSLATE_SYSTEM_NAME("Appsolutely"),
@@ -208,6 +220,7 @@ StoreWindow::StoreWindow(bool firstRun)
 	fCoordinatorLock("coordinators"),
 	fQuitWhenIdle(false),
 	fBulkLoadDone(false),
+	fLoadError(false),
 	fChangePending(0),
 	fPendingChanges(0),
 	fNewsLock("engine news"),
@@ -444,6 +457,12 @@ StoreWindow::DispatchMessage(BMessage* message, BHandler* handler)
 	if (message->what == B_COLORS_UPDATED) {
 		_UpdateSearchIcon();
 		fCategory->UpdateColors();
+		// the app page's labels and review lines take their colours when
+		// they are made: made again in the new colours
+		if (handler == this) {
+			fStalePages |= 1 << PAGE_APP;
+			_RebuildPage(fPage);
+		}
 	}
 	// After every message: what the engine's threads left for the window.
 	_TakeEngineNews();
@@ -533,8 +552,10 @@ StoreWindow::MessageReceived(BMessage* message)
 			int64 errorStatus = B_OK;
 			message->FindInt64(kKeyErrorStatus, &errorStatus);
 			fBulkLoadDone = true;
-			_SetStatus(errorStatus != B_OK
-				? B_TRANSLATE("Some app data could not be loaded.") : "");
+			fLoadError = errorStatus != B_OK;
+			fStatus = "-";
+				// the hint is set again even when it said nothing before
+			_SetStatus("");
 			_RebuildAll();
 			break;
 		}
@@ -737,8 +758,11 @@ StoreWindow::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 	BitmapHolderRef picture;
 	status_t status
 		= fModel.GetPackageScreenshotRepository()->LoadCachedScreenshot(coordinate, picture);
-	if (status != B_OK || !picture.IsSet() || picture->Bitmap() == NULL)
-		return;
+	if (status != B_OK || !picture.IsSet() || picture->Bitmap() == NULL) {
+		// not a picture (a file cut short, which the repository removed):
+		// the window takes it as a screenshot that did not come
+		picture.Unset();
+	}
 	{
 		AutoLocker<BLocker> lock(&fNewsLock);
 		fCachedScreenshots.push_back(std::make_pair(archive, picture));
@@ -821,6 +845,10 @@ StoreWindow::_TakeEngineNews()
 
 	for (size_t i = 0; i < screenshots.size(); i++) {
 		ScreenshotCoordinate coordinate(&screenshots[i].first);
+		if (!screenshots[i].second.IsSet()) {
+			_ScreenshotMissing(coordinate);
+			continue;
+		}
 		fCatalog.AddPicture(coordinate, screenshots[i].second);
 		fDiscover->ScreenshotCached(coordinate);
 		fSearch->ScreenshotCached(coordinate);
@@ -1093,7 +1121,7 @@ StoreWindow::_PopulateDetails(const PackageInfoRef& package)
 
 
 void
-StoreWindow::_Install(const BString& name, const BString& depotName)
+StoreWindow::_Install(const BString& name, const BString& depotName, const char* busyLabel)
 {
 	const StoreApp* app = fCatalog.Find(name);
 	if (app == NULL || _IsQueued(name))
@@ -1108,7 +1136,7 @@ StoreWindow::_Install(const BString& name, const BString& depotName)
 	InstallPackageAction action(name, app->title, depot);
 	_AddProcessCoordinator(
 		ProcessCoordinatorFactory::CreateInstallPackageActionCoordinator(&fModel, action),
-		name);
+		name, busyLabel != NULL ? busyLabel : B_TRANSLATE("Installing…"));
 	if (fPage == PAGE_APP)
 		fAppPage->UpdateInstallState();
 }
@@ -1120,7 +1148,7 @@ StoreWindow::_Update(const BString& name)
 	const StoreApp* app = fCatalog.Find(name);
 	if (app == NULL || !app->update.IsSet())
 		return;
-	_Install(name, PackageUtils::DepotName(app->update));
+	_Install(name, PackageUtils::DepotName(app->update), B_TRANSLATE("Updating…"));
 }
 
 
@@ -1149,7 +1177,7 @@ StoreWindow::_Remove(const BString& name)
 	UninstallPackageAction action(name, app->title);
 	_AddProcessCoordinator(
 		ProcessCoordinatorFactory::CreateUninstallPackageActionCoordinator(&fModel, action),
-		name);
+		name, B_TRANSLATE("Removing…"));
 }
 
 
@@ -1190,7 +1218,7 @@ StoreWindow::_Stop(const BString& name)
 	std::deque<QueuedCoordinator>::iterator it;
 	for (it = fQueue.begin(); it != fQueue.end(); it++) {
 		if (it->packageName == name) {
-			fAppPage->SetActionBusy(name, false);
+			_SetBusy(name, "");
 			delete it->coordinator;
 			fQueue.erase(it);
 			break;
@@ -1276,7 +1304,8 @@ StoreWindow::_IsQueued(const BString& packageName)
 
 
 void
-StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator, const BString& packageName)
+StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator, const BString& packageName,
+	const BString& busyLabel)
 {
 	if (coordinator == NULL)
 		return;
@@ -1294,13 +1323,15 @@ StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator, const BStri
 	queued.coordinator = coordinator;
 	queued.packageName = packageName;
 	queued.stopping = false;
-	if (!packageName.IsEmpty())
-		fAppPage->SetActionBusy(packageName, true);
+	queued.busyLabel = busyLabel;
 
 	if (fRunning.coordinator == NULL) {
 		fRunning = queued;
+		if (!packageName.IsEmpty())
+			_SetBusy(packageName, busyLabel);
 		fRunning.coordinator->Start();
 	} else if (!packageName.IsEmpty()) {
+		_SetBusy(packageName, B_TRANSLATE("Waiting…"));
 		// What a person asked for goes before the screenshots and reviews
 		// that wait, after the installs asked for earlier.
 		std::deque<QueuedCoordinator>::iterator it = fQueue.begin();
@@ -1345,8 +1376,15 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 		// an app's install, update or removal shows its state in the
 		// app's install block, not in the search field
 		if (!fRunning.packageName.IsEmpty()) {
-			fAppPage->SetActionStatus(fRunning.packageName, fRunning.stopping
-				? BString(B_TRANSLATE("Stopping…")) : state.Message(), state.Progress());
+			BString message = fRunning.stopping
+				? BString(B_TRANSLATE("Stopping…")) : state.Message();
+			fAppPage->SetActionStatus(fRunning.packageName, message, state.Progress());
+			// started from a list or the banner: the search field says
+			// what runs, as it does while the apps load
+			if (fPage != PAGE_APP || fAppPage->PackageName() != fRunning.packageName)
+				_SetStatus(message);
+			else
+				_SetStatus("");
 		} else if (!fBulkLoadDone)
 			_SetStatus(state.Message());
 		return false;
@@ -1370,16 +1408,15 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 	if (job != fScreenshotJobs.end()) {
 		if (fRunning.coordinator->ErrorStatus() != B_OK
 			&& fCatalog.Picture(job->second) == NULL) {
-			fCatalog.MarkPictureMissing(job->second);
-			fDiscover->ScreenshotMissing(job->second);
-			fAppPage->ScreenshotMissing(job->second);
+			_ScreenshotMissing(job->second);
 		}
 		fScreenshotJobs.erase(job);
 	}
 
 	if (!fRunning.packageName.IsEmpty()) {
 		fAppPage->SetActionStatus(fRunning.packageName, "");
-		fAppPage->SetActionBusy(fRunning.packageName, false);
+		_SetBusy(fRunning.packageName, "");
+		_SetStatus("");
 	}
 	delete fRunning.coordinator;
 	fRunning.coordinator = NULL;
@@ -1389,6 +1426,8 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 	if (!fQueue.empty()) {
 		fRunning = fQueue.front();
 		fQueue.pop_front();
+		if (!fRunning.packageName.IsEmpty())
+			_SetBusy(fRunning.packageName, fRunning.busyLabel);
 		fRunning.coordinator->Start();
 		return false;
 	}
@@ -1399,12 +1438,38 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 }
 
 
+/*!	\a label is what the app's row buttons say while its job waits or runs;
+	empty when it is done. The app page keeps its own busy state.
+*/
+void
+StoreWindow::_SetBusy(const BString& name, const BString& label)
+{
+	fCatalog.SetBusy(name, label);
+	fAppPage->SetActionBusy(name, !label.IsEmpty());
+	for (int32 i = 0; i < CountChildren(); i++)
+		invalidate_app_lists(ChildAt(i));
+}
+
+
+/*!	A screenshot that did not come: its cards lose the picture's place and
+	its rows show no gray box for it, as an app without screenshots.
+*/
+void
+StoreWindow::_ScreenshotMissing(const ScreenshotCoordinate& coordinate)
+{
+	fCatalog.MarkPictureMissing(coordinate);
+	fDiscover->ScreenshotMissing(coordinate);
+	fAppPage->ScreenshotMissing(coordinate);
+	fSearch->ScreenshotCached(coordinate);
+}
+
+
 void
 StoreWindow::_StopProcessCoordinators()
 {
 	while (!fQueue.empty()) {
 		if (!fQueue.front().packageName.IsEmpty())
-			fAppPage->SetActionBusy(fQueue.front().packageName, false);
+			_SetBusy(fQueue.front().packageName, "");
 		delete fQueue.front().coordinator;
 		fQueue.pop_front();
 	}
@@ -1490,7 +1555,12 @@ StoreWindow::_SetStatus(const BString& text)
 	if (text == fStatus)
 		return;
 	fStatus = text;
-	// without a state the field says that typing anywhere searches
-	fSearchField->SetRightHint(text.IsEmpty()
-		? B_TRANSLATE("Type anywhere") : text.String());
+	// without a state the field says that typing anywhere searches, or
+	// that the last load missed some app data
+	if (!text.IsEmpty())
+		fSearchField->SetRightHint(text.String());
+	else if (fLoadError)
+		fSearchField->SetRightHint(B_TRANSLATE("Some app data could not be loaded."));
+	else
+		fSearchField->SetRightHint(B_TRANSLATE("Type anywhere"));
 }

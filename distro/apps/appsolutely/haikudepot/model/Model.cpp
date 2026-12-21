@@ -988,14 +988,26 @@ Model::SetCategories(const std::vector<CategoryRef> value)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	The listeners are told without the model's lock: a listener may decode
+	the picture, which takes long enough to stall every other caller of the
+	model, the window's thread among them.
+*/
 void
 Model::ScreenshotCached(const ScreenshotCoordinate& coord)
 {
-	BAutolock locker(&fLock);
+	std::vector<ModelListenerRef> listeners;
+	{
+		BAutolock locker(&fLock);
+		listeners = fListeners;
+	}
 	std::vector<ModelListenerRef>::const_iterator it;
-	for (it = fListeners.begin(); it != fListeners.end(); it++) {
+	for (it = listeners.begin(); it != listeners.end(); it++) {
 		const ModelListenerRef& listener = *it;
 		if (listener.IsSet())
 			listener->ScreenshotCached(coord);
 	}
 }
+// SPDX-SnippetEnd

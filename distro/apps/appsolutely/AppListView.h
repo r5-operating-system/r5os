@@ -106,7 +106,9 @@ private:
 		action_style	style;
 	};
 
-			float				_ActionWidth(const Action& action) const;
+			float				_ActionWidth(BView* owner, int32 index) const;
+			BString				_BusyLabel(BView* owner) const;
+			BString				_ActionLabel(BView* owner, int32 index) const;
 			float				_TextWidth(BView* owner) const;
 			void				_DrawColumn(BView* owner, const Column& column,
 									float left, BRect head, rgb_color text,
