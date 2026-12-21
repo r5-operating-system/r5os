@@ -1,0 +1,29 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The type of a Godot project file, project.godot, as Godot names it on
+ * Linux (misc/dist/linux/org.godotengine.Godot.xml of godot-r5). The godot
+ * package puts it in data/mime_db/application (distro/godot/pack-godot.sh),
+ * so Tracker opens the file in the Godot editor (step E4 of
+ * docs/design/GODOT-EDITOR.md).
+ */
+
+resource(0, "BEOS:TYPE") #'MIMS' "application/x-vnd.Be-meta-mime";
+
+resource(1, "META:TYPE") "application/x-godot-project";
+
+// Godot writes this line first (core/config/project_settings.cpp,
+// ProjectSettings::_save_settings_text()).
+resource(2, "META:SNIFF_RULE") "0.60 (\"; Engine configuration file.\")";
+
+resource(3, "META:S:DESC") #'MSDC' "Godot project";
+
+resource(4, "META:L:DESC") #'MLDC' "Godot Engine project";
+
+resource(5, "META:EXTENS") message(234) {
+	"extensions" = "godot",
+	"type" = "application/x-godot-project"
+};
+
+resource(6, "META:PREF_APP") #'MSIG' "application/x-vnd.godot";
