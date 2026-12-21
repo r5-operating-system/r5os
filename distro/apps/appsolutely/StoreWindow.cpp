@@ -20,6 +20,7 @@
 #include <MenuItem.h>
 #include <Message.h>
 #include <MessageRunner.h>
+#include <OS.h>
 #include <Messenger.h>
 #include <Path.h>
 #include <Resources.h>
@@ -37,6 +38,7 @@
 #include <WindowEffects.h>
 
 #include <algorithm>
+#include <stdio.h>
 #include <vector>
 
 #include "AppPage.h"
@@ -71,6 +73,16 @@ static const char* const kNotNowFile = "not_now";
 // Repositories (S5, L26).
 static const char* const kRepositoriesSignature = "application/x-vnd.Haiku-Repositories";
 static const char* const kTrackerSignature = "application/x-vnd.Be-TRAK";
+
+// TEMPORARY (21 Dec 2026, the hang of #5734): times on stdout, so a QEMU
+// run shows where the window stops. Remove before the merge.
+#define STORE_TRACE(format, ...) \
+	do { \
+		printf("[store %" B_PRId64 " t%" B_PRId32 "] " format "\n", system_time(), \
+			find_thread(NULL), ##__VA_ARGS__); \
+		fflush(stdout); \
+	} while (false)
+
 
 static const int32 kIconInstalledTab = 600;
 static const bigtime_t kRebuildDelay = 400000;
@@ -413,7 +425,15 @@ StoreWindow::QuitRequested()
 void
 StoreWindow::DispatchMessage(BMessage* message, BHandler* handler)
 {
+	bool trace = message->what != B_MOUSE_MOVED && message->what != B_PULSE;
+	bigtime_t start = system_time();
+	if (trace)
+		STORE_TRACE("dispatch '%.4s' start", reinterpret_cast<const char*>(&message->what));
 	_DispatchMessage(message, handler);
+	if (trace) {
+		STORE_TRACE("dispatch '%.4s' end, %" B_PRId64 " us",
+			reinterpret_cast<const char*>(&message->what), system_time() - start);
+	}
 	// After every message: what the engine's threads left for the window.
 	_TakeEngineNews();
 }
@@ -687,57 +707,63 @@ StoreWindow::_WakeWindow()
 }
 
 
-/*!	On the window's thread, after each message: the coordinators' states in
-	order, the screenshots that arrived, the package changes, and what the
-	window sent itself (_PostLocal()).
+/*!	On the window's thread, after each message: the news that is there when
+	it starts, as one batch (the coordinators' states in order, the
+	screenshots that arrived, the package changes, and what the window sent
+	itself with _PostLocal()). News that comes meanwhile waits for the next
+	wake-up message, behind the input in the window's port. Taking news
+	until none was left kept the window from ever returning to its port in
+	the second QEMU test (21 Dec 2026): the processes report progress all
+	the time, and each one that ends starts the next.
 */
 void
 StoreWindow::_TakeEngineNews()
 {
-	while (true) {
-		bool took = false;
-
-		BMessage state;
-		bool hasState = false;
-		std::vector<BMessage> screenshots;
-		{
-			AutoLocker<BLocker> lock(&fNewsLock);
-			if (!fCoordinatorStates.empty()) {
-				state = fCoordinatorStates.front().second;
-				fCoordinatorStates.pop_front();
-				hasState = true;
-			}
-			screenshots.swap(fCachedScreenshots);
-		}
-
-		if (hasState) {
-			// may close the window, and then does not return
-			_HandleCoordinatorChanged(&state);
-			took = true;
-		}
-
-		for (size_t i = 0; i < screenshots.size(); i++) {
-			ScreenshotCoordinate coordinate(&screenshots[i]);
-			fDiscover->ScreenshotCached(coordinate);
-			fAppPage->ScreenshotCached(coordinate);
-			took = true;
-		}
-
-		if (atomic_get(&fChangePending) != 0) {
-			_TakePackageChanges();
-			took = true;
-		}
-
-		if (!fLocalMessages.empty()) {
-			BMessage message(fLocalMessages.front());
-			fLocalMessages.pop_front();
-			MessageReceived(&message);
-			took = true;
-		}
-
-		if (!took)
-			return;
+	std::deque<std::pair<BString, BMessage> > states;
+	std::vector<BMessage> screenshots;
+	{
+		AutoLocker<BLocker> lock(&fNewsLock);
+		states.swap(fCoordinatorStates);
+		screenshots.swap(fCachedScreenshots);
 	}
+	std::deque<BMessage> local;
+	local.swap(fLocalMessages);
+	bool changes = atomic_get(&fChangePending) != 0;
+
+	if (states.empty() && screenshots.empty() && local.empty() && !changes)
+		return;
+	bigtime_t start = system_time();
+
+	for (size_t i = 0; i < states.size(); i++) {
+		// may close the window, and then does not return
+		_HandleCoordinatorChanged(&states[i].second);
+	}
+
+	for (size_t i = 0; i < screenshots.size(); i++) {
+		ScreenshotCoordinate coordinate(&screenshots[i]);
+		fDiscover->ScreenshotCached(coordinate);
+		fAppPage->ScreenshotCached(coordinate);
+	}
+
+	if (changes)
+		_TakePackageChanges();
+
+	for (size_t i = 0; i < local.size(); i++)
+		MessageReceived(&local[i]);
+
+	STORE_TRACE("news: %d states, %d screenshots, %d local, changes %d, %" B_PRId64 " us",
+		static_cast<int>(states.size()), static_cast<int>(screenshots.size()),
+		static_cast<int>(local.size()), changes ? 1 : 0, system_time() - start);
+
+	// What came meanwhile, or what this batch left (_PostLocal()), gets
+	// its own turn.
+	bool more = !fLocalMessages.empty() || atomic_get(&fChangePending) != 0;
+	if (!more) {
+		AutoLocker<BLocker> lock(&fNewsLock);
+		more = !fCoordinatorStates.empty() || !fCachedScreenshots.empty();
+	}
+	if (more)
+		_WakeWindow();
 }
 
 
@@ -826,6 +852,7 @@ StoreWindow::_RebuildPage(page which)
 	if ((fStalePages & bit) == 0)
 		return;
 	fStalePages &= ~bit;
+	STORE_TRACE("rebuild page %d start", static_cast<int>(which));
 
 	switch (which) {
 		case PAGE_DISCOVER:
@@ -861,6 +888,7 @@ StoreWindow::_RebuildPage(page which)
 	BRect bounds = Bounds();
 	if (bounds.Width() < minWidth || bounds.Height() < minHeight)
 		ResizeTo(std::max(bounds.Width(), minWidth), std::max(bounds.Height(), minHeight));
+	STORE_TRACE("rebuild page %d end", static_cast<int>(which));
 }
 
 
@@ -1084,8 +1112,9 @@ StoreWindow::_ShowInTracker(const BString& name)
 	BMessage refs(B_REFS_RECEIVED);
 	refs.AddRef("refs", &ref);
 	BMessenger tracker(kTrackerSignature);
+	// on the window's thread: never wait on a full port
 	if (tracker.IsValid())
-		tracker.SendMessage(&refs);
+		tracker.SendMessage(&refs, static_cast<BHandler*>(NULL), 0);
 	else
 		be_roster->Launch(&ref);
 }
@@ -1136,6 +1165,7 @@ StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator, const BStri
 {
 	if (coordinator == NULL)
 		return;
+	STORE_TRACE("coordinator added: %s", coordinator->Name().String());
 
 	AutoLocker<BLocker> lock(&fCoordinatorLock);
 
@@ -1218,6 +1248,8 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 	if (!fQueue.empty()) {
 		fRunning = fQueue.front();
 		fQueue.pop_front();
+		STORE_TRACE("coordinator next: %s, %d waiting", fRunning.coordinator->Name().String(),
+			static_cast<int>(fQueue.size()));
 		fRunning.coordinator->Start();
 		return false;
 	}
