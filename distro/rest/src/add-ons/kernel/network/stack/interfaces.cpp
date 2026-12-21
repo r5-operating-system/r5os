@@ -391,6 +391,11 @@ InterfaceAddress::Dump(size_t index, bool hideInterface)
 		strcpy(buffer, "-");
 	kprintf("    destination: %s\n", buffer);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-License-Identifier: MIT
+	kprintf("    flags:       %#" B_PRIx32 "\n", flags);
+// SPDX-SnippetEnd
 	kprintf("    ref count:   %" B_PRId32 "\n", CountReferences());
 }
 
@@ -926,6 +931,8 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			uint32 oldFlags = address->flags;
+			bool flagsNotified = false;
 			if (status == B_OK) {
 				const uint32 kUserFlags = IFAF_AUTO_CONFIGURED
 					| IFAF_CONFIGURING | IFAF_TENTATIVE;
@@ -956,13 +963,28 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 								(net_domain_private*)domain, address);
 						}
 						notify_interface_changed(this);
+						flagsNotified = true;
 					}
 				}
 			}
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-License-Identifier: MIT
+			// A change of the flags alone (net_server marking an address
+			// as configured automatically, for example) is a change that
+			// listeners must hear about too.
+			bool flagsChanged = status == B_OK && !flagsNotified
+				&& address->flags != oldFlags;
+
 			address->ReleaseReference();
+			locker.Unlock();
+
+			if (flagsChanged)
+				notify_interface_changed(this);
 			return status;
+// SPDX-SnippetEnd
 		}
 
 		case SIOCSIFADDR:
@@ -1020,6 +1042,19 @@ Interface::Control(net_domain* domain, int32 option, ifreq& request,
 					// address added here will still be added to the interface.
 				}
 			}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (option == SIOCSIFADDR) {
+				// The request has no flags: an address set this way has not
+				// been configured automatically, and is not waiting for
+				// duplicate address detection either.
+				address->flags &= ~(IFAF_AUTO_CONFIGURED | IFAF_CONFIGURING
+					| IFAF_TENTATIVE);
+			}
+// SPDX-SnippetEnd
 
 			return _ChangeAddress(locker, address, option,
 				*address->AddressFor(option),

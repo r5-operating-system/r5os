@@ -155,6 +155,19 @@ r5_ipv6_dad_until(const char* device, uint32 ifIndex, const uint8* /*mac*/,
 		return status;
 	}
 
+	// The stack loops multicast back to the sending host (on by default,
+	// RFC 3493). A looped copy of our own solicitation would be counted
+	// like one that the network echoes, so that a second identical copy
+	// looks like another host probing the same address. Keep it off, as
+	// Linux does for its own neighbor discovery.
+	status = set_int_option(socket, IPPROTO_IPV6, IPV6_MULTICAST_LOOP, 0);
+	if (status != B_OK) {
+		close(socket);
+		syslog(LOG_ERR, "dad %s: IPV6_MULTICAST_LOOP: %s\n", device,
+			strerror(status));
+		return status;
+	}
+
 	// Haiku IPv6 has no unicast route for multicast. IPV6_MULTICAST_IF
 	// then does get_route(local) and returns ENETUNREACH. SO_BINDTODEVICE
 	// uses the interface direct_route instead (datalink_send_data).
