@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon appsolutely-installed, written by scripts/export-icons.py from icons/hvif/appsolutely-installed.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.234 -0.234 0 32 24.994)"><stop offset="0" stop-color="#f0cc96"/><stop offset="1" stop-color="#ce9e62"/></linearGradient><linearGradient id="g5" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.166 -0.166 0 32 24.994)"><stop offset="0" stop-color="#fcf0d6"/><stop offset="1" stop-color="#ecd6ac"/></linearGradient></defs>
+<g opacity="0.408"><path d="M11.676 49.422L12.735 48.363L31.127 29.98L32.186 28.922L37.127 27.186L60.373 38.814L42 57.196L36.275 61.725L11.676 49.422Z" fill="#000000"/></g>
+<path d="M10.735 27.539L30.725 7.549L56.373 20.373L56.373 42.431L36.382 62.422L10.735 49.608L10.735 27.539Z" fill="#000000"/>
+<path d="M36 60L12.735 48.363L12.735 28.363L36 40L36 60Z" fill="#d6a062"/>
+<path d="M36 60L54.373 41.618L54.373 21.618L36 40L36 60Z" fill="#a6723e"/>
+<path d="M36 40L12.735 28.363L31.127 9.98L54.373 21.618L36 40Z" fill="url(#g4)"/>
+<path d="M27.225 35.618L21.51 32.755L39.892 14.363L45.618 17.225L27.225 35.618Z" fill="url(#g5)"/>
+<path d="M27.225 35.618L21.51 32.755L21.51 40.755L27.225 43.618L27.225 35.618Z" fill="#c4a06e"/>
+<path d="M24.686 34.333L24.059 34.029L42.431 15.637L43.069 15.951L24.686 34.333Z" fill="#aa7846"/>
+</svg>
