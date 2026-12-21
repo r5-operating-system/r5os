@@ -9,6 +9,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-21 - Icons: R5's icon set in icons/, as HVIF and SVG, with an overview
+
+**Problem.** The icons drawn on 19 and 20 Dec 2026 lived only inside the programs' rdef, .hvif and C files, so nobody outside R5 could pick them up, and there was no picture of the whole set to show.
+
+**What changed.** A new folder `icons/` at the top of the repository (owner, 21 Dec 2026): `hvif/` with 21 icons (Settings, Screen, Personalization, Terminal, ActivityMonitor (also ProcessController and Pulse), ScreenSaver, Screenshot, TV, SoundRecorder, ShowImage, SerialConnect, MediaConverter, Patience, Doubles, Login, the NVMe drive, Aomi, Writan, Sendan, and Appsolutely's program icon and "Installed"), `svg/` with the same icons as SVG, `overview.png` (1600 by 900, for posts), `LICENSE` (MIT, naming the Haiku parts in Login, Aomi and Appsolutely) and `README.md`. `scripts/export-icons.py` copies each icon from its source and writes the SVG; `--check` fails when a file differs, `--overview` writes the picture. The Appsolutely icons have no program yet: their HVIF in `icons/hvif/` is the source, made by `docs/design/icon-perspective/appsol_sketches.py` (I1, I2, byte for byte). `docs/ICONS.md` and `docs/LICENSING.md` describe the folder.
+
+**Chosen.** Owner's choices in the question dialog: only the new set, MIT with the pebble left out (it has one source and is GPL-3.0-or-later), and `icons/hvif` plus `icons/svg`.
+
+**Limits.** The SVG is a translation, not Haiku's renderer: shapes at the detail of 64 pixels, a growing contour becomes a stroke of the same paint, diamond and conic gradients become radial (only Aomi has one: a soft conic shade from the WebPositive icon). The overview is drawn with the Pillow approximation of `docs/design/icon-perspective/measure_icons.py`. Nothing runs `--check` automatically yet.
+
+**Tested.** Windows Python: `scripts/export-icons.py` wrote the files and `--check` passed; the two Appsolutely files are equal to `appsol_sketches.py`'s I1 and I2. The 21 SVGs were looked at in a browser next to the overview and match it. Not built, no QEMU (no code in the image changes).
+
 ## 2026-12-21 - Packages: a package dropped into the packages folder no longer waits for the network (#5553)
 
 - **Problem:** a package put into `/boot/system/packages` by hand (Tracker, a script, a test) was activated only after the package daemon had refreshed every remote repository. In the Godot export test (#5535) that took about 75 s per package; part of that was the IPv6 timeout fixed in #5739. Without a network it was slow or failed, also for a package whose requirements were all installed.

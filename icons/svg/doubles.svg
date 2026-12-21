@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- R5 icon doubles, written by scripts/export-icons.py from icons/hvif/doubles.hvif -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill-rule="nonzero">
+<defs><linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.289 -0.289 0 32 35.531)"><stop offset="0" stop-color="#e4f1ff"/><stop offset="1" stop-color="#d6eaff"/></linearGradient><linearGradient id="g9" gradientUnits="userSpaceOnUse" x1="-64" y1="0" x2="64" y2="0" gradientTransform="matrix(0 0.243 -0.243 0 32 28.954)"><stop offset="0" stop-color="#7dbcff"/><stop offset="1" stop-color="#3898ff"/></linearGradient></defs>
+<g opacity="0.408"><path d="M4.314 46.745L5.373 45.686L29.069 22L31.902 21.235L60.529 35.549L37.892 58.176L34.275 61.725L4.314 46.745Z" fill="#000000"/></g>
+<path d="M3.373 38.853L27.608 14.627L58.627 30.137L58.627 38.196L34.382 62.422L3.373 46.922L3.373 38.853Z" fill="#000000"/>
+<path d="M34 60L5.373 45.686L5.373 39.686L34 54L34 60Z" fill="#afbfd1"/>
+<path d="M34 60L56.627 37.363L56.627 31.363L34 54L34 60Z" fill="#84919e"/>
+<path d="M34 54L5.373 39.686L28.01 17.059L56.627 31.363L34 54Z" fill="url(#g4)"/>
+<g opacity="0.408"><path d="M9.284 38.451L28.373 19.363L30.176 18.529L54.324 30.608L35.235 49.696L33.431 50.539L9.284 38.451Z" fill="#000000"/></g>
+<path d="M7.284 31.627L27.98 10.931L54.529 24.206L54.529 32.265L33.824 52.961L7.284 39.696L7.284 31.627Z" fill="#000000"/>
+<path d="M33.431 50.539L9.284 38.451L9.284 32.451L33.431 44.539L33.431 50.539Z" fill="#2d7cd1"/>
+<path d="M33.431 50.539L52.529 31.441L52.529 25.441L33.431 44.539L33.431 50.539Z" fill="#225e9e"/>
+<path d="M33.431 44.539L9.284 32.451L28.373 13.363L52.529 25.441L33.431 44.539Z" fill="url(#g9)"/>
+<path d="M38.059 31.186L35.98 30.157L31.598 34.539L29.647 33.569L24.314 26.147L26.206 24.255L31.539 31.676L34.029 29.176L30.765 27.549L32.441 25.863L35.706 27.5L36.637 26.578L38.588 27.549L37.667 28.471L39.735 29.52L38.059 31.186Z" fill="#ffffff"/>
+</svg>
