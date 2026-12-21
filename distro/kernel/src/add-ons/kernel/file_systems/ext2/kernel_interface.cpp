@@ -15,6 +15,11 @@
 #include <fs_cache.h>
 #include <fs_info.h>
 #include <io_requests.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <kernel.h>
+// SPDX-SnippetEnd
 #include <NodeMonitor.h>
 #include <util/AutoLock.h>
 
@@ -524,24 +529,28 @@ ext2_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 			return B_OK;
 		}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		// lseek() passes a kernel buffer, a program's own ioctl() its
-		// buffer: that one is read and written with user_memcpy() only.
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Rewritten from Haiku's handler, with the same results. lseek()
+		// passes a kernel buffer; any other address must be a user range
+		// and is only touched with user_memcpy().
 		case FIOSEEKDATA:
 		case FIOSEEKHOLE:
 		{
 			if (buffer == NULL)
 				return B_BAD_VALUE;
 
-			const bool userBuffer = IS_USER_ADDRESS(buffer);
+			const bool kernelBuffer = IS_KERNEL_ADDRESS(buffer);
+			if (!kernelBuffer
+				&& !is_user_address_range(buffer, sizeof(off_t)))
+				return B_BAD_ADDRESS;
+
 			off_t offset;
-			if (userBuffer) {
-				if (user_memcpy(&offset, buffer, sizeof(offset)) != B_OK)
-					return B_BAD_ADDRESS;
-			} else
+			if (kernelBuffer)
 				memcpy(&offset, buffer, sizeof(offset));
+			else if (user_memcpy(&offset, buffer, sizeof(offset)) != B_OK)
+				return B_BAD_ADDRESS;
 
 			Inode* inode = (Inode*)_node->private_node;
 
@@ -570,15 +579,14 @@ ext2_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 				status = cmd == FIOSEEKDATA ? ENXIO : B_OK;
 			}
 
-			if (userBuffer) {
-				if (user_memcpy(buffer, &offset, sizeof(offset)) != B_OK)
-					return B_BAD_ADDRESS;
-			} else
+			if (kernelBuffer)
 				memcpy(buffer, &offset, sizeof(offset));
+			else if (user_memcpy(buffer, &offset, sizeof(offset)) != B_OK)
+				return B_BAD_ADDRESS;
 
 			return status;
 		}
-// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 
 	return B_DEV_INVALID_IOCTL;
@@ -1066,6 +1074,13 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 			ERROR("Error while unlinking existing destination\n");
 
 		entry_cache_remove(volume->ID(), newDirectory->ID(), newName);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The replaced directory is gone; its ID may be reused (#5539).
+		if (existent->IsDirectory())
+			entry_cache_remove(volume->ID(), existentID, "..");
+		// SPDX-SnippetEnd
 
 		notify_entry_removed(volume->ID(), newDirectory->ID(), newName,
 			existentID);
@@ -1109,8 +1124,18 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 		} else if (status != B_OK)
 			return status;
 
-		inodeIterator.ChangeEntry(transaction, newDirectory->ID(),
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The folder gets a new parent: check the write, and drop the
+		// cached ".." now; the new one is added once nothing can fail
+		// any more (#5539).
+		status = inodeIterator.ChangeEntry(transaction, newDirectory->ID(),
 			(uint8)EXT2_TYPE_DIRECTORY);
+		if (status != B_OK)
+			return status;
+		entry_cache_remove(volume->ID(), oldID, "..");
+		// SPDX-SnippetEnd
 		// Decrement hardlink count on the source folder
 		status = oldDirectory->Unlink(transaction);
 		if (status != B_OK)
@@ -1128,14 +1153,26 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 
 	entry_cache_remove(volume->ID(), oldDirectory->ID(), oldName);
 	entry_cache_add(volume->ID(), newDirectory->ID(), newName, oldID);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool parentChanged = oldDirectory != newDirectory
+		&& inode->IsDirectory();
+	if (parentChanged)
+		entry_cache_add(volume->ID(), oldID, "..", newDirectory->ID());
 
 	status = transaction.Done();
 	if (status != B_OK) {
-		entry_cache_remove(volume->ID(), oldDirectory->ID(), newName);
-		entry_cache_add(volume->ID(), newDirectory->ID(), oldName, oldID);
+		// Put back what is on disk again: the name in the old directory,
+		// not in the new one (Haiku had the two directories swapped).
+		entry_cache_remove(volume->ID(), newDirectory->ID(), newName);
+		entry_cache_add(volume->ID(), oldDirectory->ID(), oldName, oldID);
+		if (parentChanged)
+			entry_cache_remove(volume->ID(), oldID, "..");
 
 		return status;
 	}
+	// SPDX-SnippetEnd
 
 	notify_entry_moved(volume->ID(), oldDirectory->ID(), oldName,
 		newDirectory->ID(), newName, oldID);

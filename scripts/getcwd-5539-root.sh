@@ -14,13 +14,24 @@
 #    rename   look at "..", then move an empty folder over it with mv -T
 #             (bfs_rename() over an empty folder left it)
 #    Needs no package and no session. This hits the race on purpose; the
-#    package rounds below only hit it by chance.
+#    package rounds below only hit it by chance. Each way is counted on its
+#    own: PASS needs at least one reused folder that passed in that way,
+#    and the overall "reuse PASS" needs both ways to pass. A round whose
+#    inode was not reused is NOT TESTED, never PASS.
+#    The entry cache must be large enough that the stale ".." is still in
+#    it when the reused folder is checked: with 1 GB of free memory or more
+#    it holds 16 x 8192 entries (EntryCache::Init()), with less 8 x 1024.
+#    qemu-stability-tests.py starts QEMU with 4096 MB; a round adds at most
+#    about 6000 entries. On main a run without "reuse FAIL" means "not
+#    reproduced", not "no bug": look at the "folder" numbers.
 # 2. packages: once the signed-in account's checker (getcwd-5539-guest.sh)
 #    is running in /tmp, a small package is installed and uninstalled
 #    $ROUNDS times with pkgman. The checker reports.
 #
 # The folder /tmp/r5-5539 is shared with the checker (mode 1777):
 #   ready    the checker is running        (written by the checker)
+#   pkgstart the package rounds begin      (written here; the checker's
+#            time limit for the package rounds starts here)
 #   pkgdone  the package rounds are over   (written here)
 #   pkgok    every round installed and uninstalled the package (written
 #            here, before pkgdone); without it the checker's result says
@@ -34,7 +45,7 @@ say() { echo "stab: 5539 $*" > /dev/dprintf 2> /dev/null; }
 inode() { ls -di "$1" 2>/dev/null | awk '{print $1}'; }
 
 mkdir -p "$SHARE" && chmod 1777 "$SHARE"
-rm -f "$SHARE/ready" "$SHARE/pkgdone" "$SHARE/pkgok"
+rm -f "$SHARE/ready" "$SHARE/pkgstart" "$SHARE/pkgdone" "$SHARE/pkgok"
 
 # --- 1. reuse -------------------------------------------------------------
 reuse_round() { # <round> <remove|rename>
@@ -72,7 +83,7 @@ reuse_round() { # <round> <remove|rename>
 	local rc=$?
 	if [ $rc -ne 0 ]; then
 		say "reuse $2 $1: NOT TESTED, could not set up the stale \"..\" (step $rc)"
-		REUSE_SKIP=$((REUSE_SKIP + 1))
+		count "$2" SKIP
 		rm -rf "$base"
 		return 0
 	fi
@@ -91,7 +102,7 @@ reuse_round() { # <round> <remove|rename>
 	done
 	if [ -z "$reused" ]; then
 		say "reuse $2 $1: NOT TESTED, inode $old not reused after $i folders (last $(inode "$base/c/n$((i - 1))"))"
-		REUSE_SKIP=$((REUSE_SKIP + 1))
+		count "$2" SKIP
 		rm -rf "$base"
 		return 0
 	fi
@@ -101,28 +112,43 @@ reuse_round() { # <round> <remove|rename>
 	if [ $rc -ne 0 ] || [ "$real" != "$expect" ]; then
 		say "reuse $2 $1: FAIL getcwd in $reused (inode $old, folder $i) exit $rc: $real"
 		say "reuse $2 $1: inside: $(cd "$reused" && ls -di . .. 2>&1 | tr '\n' ' '); c is $(inode "$base/c")"
-		REUSE_FAIL=$((REUSE_FAIL + 1))
+		count "$2" FAIL
 	else
 		say "reuse $2 $1: ok inode $old reused by folder $i, getcwd $real"
-		REUSE_OK=$((REUSE_OK + 1))
+		count "$2" OK
 	fi
 	rm -rf "$base"
 }
 
-REUSE_OK=0
-REUSE_FAIL=0
-REUSE_SKIP=0
+# count <way> <OK|FAIL|SKIP>: one counter per way and result
+count() { eval "R_$1_$2=\$((R_$1_$2 + 1))"; }
+
+say "reuse: memory $(sysinfo -mem 2>/dev/null | head -1)"
+any_fail=0
+all_pass=1
 for way in remove rename; do
+	eval "R_${way}_OK=0 R_${way}_FAIL=0 R_${way}_SKIP=0"
 	for round in 1 2 3 4 5; do
 		reuse_round $round $way
 	done
+	eval "ok=\$R_${way}_OK fail=\$R_${way}_FAIL skip=\$R_${way}_SKIP"
+	if [ $fail -gt 0 ]; then
+		say "reuse $way FAIL $fail of $((ok + fail)) reused folders ($skip rounds not tested)"
+		any_fail=1
+		all_pass=0
+	elif [ $ok -gt 0 ]; then
+		say "reuse $way PASS $ok reused folders ($skip rounds not tested)"
+	else
+		say "reuse $way NOT TESTED: no folder reused an inode in $skip rounds"
+		all_pass=0
+	fi
 done
-if [ $REUSE_FAIL -gt 0 ]; then
-	say "reuse FAIL $REUSE_FAIL of $((REUSE_OK + REUSE_FAIL)) reused folders"
-elif [ $REUSE_OK -gt 0 ]; then
-	say "reuse PASS $REUSE_OK reused folders ($REUSE_SKIP rounds not tested)"
+if [ $any_fail -ne 0 ]; then
+	say "reuse FAIL"
+elif [ $all_pass -ne 0 ]; then
+	say "reuse PASS (remove and rename)"
 else
-	say "reuse NOT TESTED: no folder reused an inode in $REUSE_SKIP rounds"
+	say "reuse NOT TESTED: not both ways had a reused folder"
 fi
 
 # --- 2. packages ----------------------------------------------------------
@@ -170,6 +196,7 @@ if [ ! -f "$SHARE/ready" ]; then
 fi
 
 pkgman uninstall -y r5_getcwd_test > /dev/null 2>&1
+touch "$SHARE/pkgstart"
 worked=0
 round=1
 while [ $round -le $ROUNDS ]; do

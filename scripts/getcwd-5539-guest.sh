@@ -12,14 +12,19 @@
 #
 #   STAB_GUEST=scripts/getcwd-5539-guest.sh \
 #   STAB_ROOT=scripts/getcwd-5539-root.sh \
-#   STAB_FILES=getcwd-5539-guest.sh STAB_DEADLINE=1500 \
+#   STAB_FILES=getcwd-5539-guest.sh STAB_DEADLINE=1800 \
 #   python3 scripts/qemu-stability-tests.py IMAGE OUT scripts
 # (STAB_FILES only because the harness wants one file to plant.)
 
 mkdir /tmp/stabtest.lock 2>/dev/null || exit 0
 
 SHARE=/tmp/r5-5539
-LIMIT=900
+# The root script first runs its reuse rounds (minutes in QEMU), then the
+# package rounds. WAIT is how long the checker waits for those to begin
+# (pkgstart), LIMIT how long it then gives the ten package rounds. Both
+# together, plus the boot and Sign in, stay under STAB_DEADLINE=1800.
+WAIT=900
+LIMIT=480
 
 say() { echo "stab: $*" > /dev/dprintf 2> /dev/null; }
 
@@ -42,7 +47,18 @@ touch "$SHARE/ready"
 checks=0
 broken=0
 start=$(date +%s)
-while [ ! -f "$SHARE/pkgdone" ] && [ $(($(date +%s) - start)) -lt $LIMIT ]; do
+pkgstart=""
+while [ ! -f "$SHARE/pkgdone" ]; do
+	now=$(date +%s)
+	if [ -z "$pkgstart" ]; then
+		if [ -f "$SHARE/pkgstart" ]; then
+			pkgstart=$now
+		elif [ $((now - start)) -ge $WAIT ]; then
+			break
+		fi
+	elif [ $((now - pkgstart)) -ge $LIMIT ]; then
+		break
+	fi
 	checks=$((checks + 1))
 	# the folder this process sits in
 	if ! real="$(/bin/pwd -P 2>&1)" || [ "$real" != "$expect" ]; then
@@ -67,10 +83,12 @@ while [ ! -f "$SHARE/pkgdone" ] && [ $(($(date +%s) - start)) -lt $LIMIT ]; do
 	sleep 0.1
 done
 
-if [ ! -f "$SHARE/pkgdone" ]; then
-	say "5539 checker FAIL no end of the package rounds after $LIMIT s ($checks checks, $broken broken)"
-elif [ $broken -gt 0 ]; then
+if [ $broken -gt 0 ]; then
 	say "5539 checker FAIL $broken broken of $checks checks"
+elif [ ! -f "$SHARE/pkgdone" ] && [ -z "$pkgstart" ]; then
+	say "5539 checker NOT TESTED: the package rounds did not begin in $WAIT s ($checks checks, none broken)"
+elif [ ! -f "$SHARE/pkgdone" ]; then
+	say "5539 checker FAIL no end of the package rounds $LIMIT s after they began ($checks checks, none broken)"
 elif [ ! -f "$SHARE/pkgok" ]; then
 	say "5539 checker NOT TESTED: the package rounds failed ($checks checks, none broken)"
 else

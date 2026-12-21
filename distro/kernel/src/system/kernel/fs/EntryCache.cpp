@@ -121,8 +121,9 @@ EntryCache::Add(ino_t dirID, const char* name, ino_t nodeID, bool missing)
 	// entry must not stay either: the caller relies on the cache saying
 	// what it adds or nothing at all. A stale "missing" or a stale node
 	// left here could outlive the directory it was cached for, when its
-	// ID is handed out again (#5576, #5539). Remove() frees and does not
-	// allocate.
+	// ID is handed out again (#5576, #5539). Remove() needs no memory:
+	// the hash table may try to shrink, and if that allocation fails the
+	// table just keeps its size.
 	if (entry == NULL) {
 		Remove(dirID, name);
 		return B_NO_MEMORY;

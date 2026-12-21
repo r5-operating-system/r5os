@@ -658,30 +658,18 @@ bfs_lookup(fs_volume* _volume, fs_vnode* _directory, const char* file,
 	// cached "..", the parent of the removed directory (#5539).
 	// Inode::Remove() marks the inode deleted while it is write locked,
 	// so with our read lock the flag can't change under us.
-	if (directory->IsDeleted()) {
-		if (status != B_OK)
-			return status;
-
-		locker.Unlock();
-
-		Inode* inode;
-		status = get_vnode(volume->FSVolume(), *_vnodeID, (void**)&inode);
-		if (status != B_OK) {
-			REPORT_ERROR(status);
-			return B_ENTRY_NOT_FOUND;
-		}
-		return B_OK;
-	}
-	// SPDX-SnippetEnd
+	const bool cache = !directory->IsDeleted();
 	if (status != B_OK) {
 		//PRINT(("bfs_walk() could not find %lld:\"%s\": %s\n", directory->BlockNumber(), file, strerror(status)));
-		if (status == B_ENTRY_NOT_FOUND)
+		if (status == B_ENTRY_NOT_FOUND && cache)
 			entry_cache_add_missing(volume->ID(), directory->ID(), file);
 
 		return status;
 	}
 
-	entry_cache_add(volume->ID(), directory->ID(), file, *_vnodeID);
+	if (cache)
+		entry_cache_add(volume->ID(), directory->ID(), file, *_vnodeID);
+	// SPDX-SnippetEnd
 
 	locker.Unlock();
 
@@ -724,8 +712,9 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 		{
 			// R5: the VFS asks for the directory of a file (folders by
 			// reference, docs/MULTIUSER.md). Kernel only: a file
-			// descriptor always has a cookie, the VFS passes none.
-			if (_cookie != NULL || buffer == NULL || IS_USER_ADDRESS(buffer)
+			// descriptor always has a cookie, the VFS passes none. Only a
+			// kernel buffer is written directly.
+			if (_cookie != NULL || buffer == NULL || !IS_KERNEL_ADDRESS(buffer)
 				|| bufferLength != sizeof(ino_t))
 				return B_NOT_ALLOWED;
 
