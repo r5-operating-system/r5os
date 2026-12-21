@@ -212,7 +212,7 @@ def overview(icons):
 	from PIL import Image, ImageDraw, ImageFont
 
 	width, height = 1600, 900
-	columns, side = 7, 128
+	columns, side = 7, 160
 	image = Image.new("RGB", (width, height))
 	draw = ImageDraw.Draw(image)
 	top, bottom = (246, 248, 251), (222, 228, 236)
@@ -221,36 +221,20 @@ def overview(icons):
 		draw.line([(0, y), (width, y)], fill=tuple(
 			round(a + (b - a) * t) for a, b in zip(top, bottom)))
 	bold = ImageFont.truetype(str(ROOT / "distro/fonts/manrope/manrope-bold.ttf"), 44)
-	regular = ImageFont.truetype(str(ROOT / "distro/fonts/manrope/manrope-regular.ttf"), 19)
 	draw.text((width / 2, 74), "R5 Operating System", font=bold, fill=(30, 34, 42),
 		anchor="mm")
 	rows = (len(icons) + columns - 1) // columns
-	cell_w, cell_h = 200, 214
+	cell_w, cell_h = 204, 220
 	x0 = (width - columns * cell_w) / 2
-	y0 = 140 + (height - 140 - 30 - rows * cell_h) / 2
-	for index, (label, data) in enumerate(icons):
+	y0 = 130 + (height - 130 - rows * cell_h) / 2 + (cell_h - side) / 2
+	for index, data in enumerate(icons):
 		row, column = divmod(index, columns)
 		in_row = min(columns, len(icons) - row * columns)
 		x = x0 + (columns - in_row) * cell_w / 2 + column * cell_w
 		y = y0 + row * cell_h
 		picture = hvif.render(hvif.parse(data), side)
 		image.paste(picture, (round(x + (cell_w - side) / 2), round(y)), picture)
-		draw.text((x + cell_w / 2, y + side + 26), label, font=regular,
-			fill=(70, 78, 92), anchor="mm")
 	return image
-
-
-LABELS = {
-	"settings": "Settings", "screen": "Screen", "personalization": "Personalization",
-	"terminal": "Terminal", "activitymonitor": "ActivityMonitor",
-	"screensaver": "ScreenSaver", "screenshot": "Screenshot", "tv": "TV",
-	"soundrecorder": "SoundRecorder", "showimage": "ShowImage",
-	"serialconnect": "SerialConnect", "mediaconverter": "MediaConverter",
-	"patience": "Patience", "doubles": "Doubles", "login": "Login",
-	"nvme-drive": "NVMe drive", "aomi": "Aomi", "writan": "Writan",
-	"sendan": "Sendan", "appsolutely": "Appsolutely",
-	"appsolutely-installed": "Installed",
-}
 
 
 def main():
@@ -265,7 +249,7 @@ def main():
 	icons = []
 	for name, source, resource, _ in ICONS:
 		data = read_icon(source, resource)
-		icons.append((LABELS[name], data))
+		icons.append(data)
 		for path, content in ((OUT / "hvif" / f"{name}.hvif", data),
 				(OUT / "svg" / f"{name}.svg", to_svg(name, data).encode())):
 			old = path.read_bytes() if path.exists() else None
