@@ -273,21 +273,6 @@ menu_field_on_card(BMenuField* field, BView* card)
 }
 
 
-/*!	A menu field is as wide as it draws itself, not wider (half the card,
-	lead, 20 Dec 2026) and not narrower: measured once it is attached and
-	its menu bar knows its size. Measured before, R5 Modern's frame was cut
-	at the right (lead, 21 Dec 2026). Again after a choice, whose label
-	may be longer.
-*/
-static void
-fit_menu_field(BMenuField* field)
-{
-	field->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-	field->InvalidateLayout();
-	field->SetExplicitMaxSize(BSize(field->PreferredSize().width, B_SIZE_UNSET));
-}
-
-
 /*!	The store's order for search and categories: the score first, R5's apps
 	counting more but among the others (P4), then the name.
 */
@@ -970,7 +955,6 @@ CategoryPage::AllAttached()
 {
 	BGroupView::AllAttached();
 	menu_field_on_card(fSort, fHeader);
-	fit_menu_field(fSort);
 }
 
 
@@ -1081,12 +1065,15 @@ CategoryPage::Rebuild()
 		item->AddColumn(StoreCatalog::SizeText(PackageUtils::Size(app.package)).String(),
 			kCategorySize);
 
-		// Open with "Installed" under it, or Install (.act)
+		// Open with "Installed" under it, or Install (.act); gray, as on the
+		// app page, when the app's source cannot install
 		if (app.installed) {
 			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
 			item->SetActionNote(B_TRANSLATE("Installed"));
-		} else if (app.canInstall)
+		} else {
 			item->AddAction(B_TRANSLATE("Install"), MSG_STORE_INSTALL, true);
+			item->SetActionsEnabled(app.canInstall);
+		}
 		fList->AddItem(item);
 	}
 	fList->SetEmptyText(B_TRANSLATE("No apps in this category yet."));
@@ -1102,7 +1089,6 @@ CategoryPage::MessageReceived(BMessage* message)
 			int32 by;
 			if (message->FindInt32("by", &by) == B_OK)
 				fSortBy = by;
-			fit_menu_field(fSort);
 			Rebuild();
 			break;
 		}
@@ -1348,8 +1334,10 @@ SearchPage::_FillList()
 		// Get installs, Open opens what is here (.acc, .btn)
 		if (app.installed)
 			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
-		else if (app.canInstall)
+		else {
 			item->AddAction(B_TRANSLATE("Get"), MSG_STORE_INSTALL, true);
+			item->SetActionsEnabled(app.canInstall);
+		}
 		fList->AddItem(item);
 		shown++;
 	}
@@ -1484,7 +1472,6 @@ InstalledPage::AllAttached()
 {
 	BGroupView::AllAttached();
 	menu_field_on_card(fSort, fHeader);
-	fit_menu_field(fSort);
 }
 
 
@@ -1564,7 +1551,6 @@ InstalledPage::MessageReceived(BMessage* message)
 			int32 by;
 			if (message->FindInt32("by", &by) == B_OK)
 				fSortBy = by;
-			fit_menu_field(fSort);
 			Rebuild();
 			break;
 		}

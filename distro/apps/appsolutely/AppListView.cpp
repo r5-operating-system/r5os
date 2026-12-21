@@ -111,6 +111,40 @@ row_face(bool selected)
 }
 
 
+/*!	The heights of a table row's lines. A list that wraps its rows' line
+	(the category page) takes the mockup's .crow, measured in it: the
+	name 18 high, 2 under it, a line of the description 15.5 (11.5 at
+	1.35), and the note under the buttons 17 after 3; with the 40 icon and
+	10 above and under, a row of 61, or 68 with "Installed". The other
+	tables take the fonts' own heights.
+*/
+struct RowLines {
+	float	name;
+	float	gap;
+	float	line;
+	float	note;
+};
+
+
+static RowLines
+row_lines(const AppListView* list, const BFont& bold, const BFont& small)
+{
+	float u = unit();
+	RowLines lines;
+	lines.name = line_height(bold);
+	lines.gap = 0;
+	lines.line = line_height(small);
+	lines.note = line_height(small);
+	if (list != NULL && list->WrapsLines()) {
+		lines.name = std::max(lines.name, roundf(18 * u));
+		lines.gap = roundf(2 * u);
+		lines.line = std::max(lines.line, roundf(15.5f * u));
+		lines.note = std::max(lines.note, roundf(17 * u));
+	}
+	return lines;
+}
+
+
 // #pragma mark - AppRowItem
 
 
@@ -126,6 +160,7 @@ AppRowItem::AppRowItem(const char* packageName, const char* title, const char* l
 	fMadeForR5(false),
 	fOpen(false),
 	fDimmed(false),
+	fActionsEnabled(true),
 	fMainHeight(0)
 {
 }
@@ -190,6 +225,13 @@ AppRowItem::AddColumn(const char* text, float width, const char* note,
 	column.note = note;
 	column.style = style;
 	fColumns.push_back(column);
+}
+
+
+void
+AppRowItem::SetActionsEnabled(bool enabled)
+{
+	fActionsEnabled = enabled;
 }
 
 
@@ -290,8 +332,10 @@ AppRowItem::_ActionFrame(BView* owner, BRect frame, int32 index) const
 	float height = roundf(28 * u);
 	float mainHeight = fMainHeight > 0 ? fMainHeight : frame.Height() + 1;
 	float block = height;
-	if (!fActionNote.IsEmpty())
-		block += roundf(3 * u) + line_height(store_font(11.5f, false));
+	if (!fActionNote.IsEmpty()) {
+		block += roundf(3 * u) + row_lines(dynamic_cast<AppListView*>(owner),
+			BFont(be_bold_font), store_font(11.5f, false)).note;
+	}
 	float top = roundf(frame.top + (mainHeight - block) / 2);
 	float right = frame.right - roundf(12 * u);
 	for (int32 i = static_cast<int32>(fActions.size()) - 1; i > index; i--) {
@@ -306,6 +350,8 @@ AppRowItem::_ActionFrame(BView* owner, BRect frame, int32 index) const
 int32
 AppRowItem::ActionAt(BView* owner, BPoint where, BRect frame) const
 {
+	if (!fActionsEnabled)
+		return -1;
 	for (size_t i = 0; i < fActions.size(); i++) {
 		if (_ActionFrame(owner, frame, i).Contains(where))
 			return i;
@@ -398,13 +444,14 @@ AppRowItem::Update(BView* owner, const BFont* font)
 				}
 			}
 		}
-		float text = line_height(bold);
+		RowLines lines = row_lines(list, bold, small);
+		float text = lines.name;
 		if (!fLineLines.empty())
-			text += fLineLines.size() * line_height(small);
+			text += lines.gap + fLineLines.size() * lines.line;
 		else if (!fLine.IsEmpty())
-			text += line_height(small);
+			text += lines.gap + lines.line;
 		if (!fLineNote.IsEmpty())
-			text += line_height(small);
+			text += lines.line;
 		for (size_t i = 0; i < fColumns.size(); i++) {
 			if (!fColumns[i].note.IsEmpty())
 				text = std::max(text, line_height(bold) + line_height(small));
@@ -412,8 +459,11 @@ AppRowItem::Update(BView* owner, const BFont* font)
 		float least = std::max(roundf(28 * u),
 			icons ? roundf(list->IconSide() * u) : 0);
 		if (!fActionNote.IsEmpty())
-			least = std::max(least, roundf(31 * u) + line_height(small));
+			least = std::max(least, roundf(31 * u) + lines.note);
 		height = std::max(least, text) + 2 * roundf(list->RowInset() * u);
+		// .crow's line under the row is a pixel of its own
+		if (list->WrapsLines())
+			height += 1;
 	} else {
 		float textHeight = line_height(bold) + line_height(*font);
 		if (!fLineNote.IsEmpty())
@@ -448,11 +498,16 @@ AppRowItem::_DrawActions(BView* owner, BRect frame, rgb_color base)
 		const BFont& font = action.style == ACTION_PLAIN ? plain : bold;
 		rgb_color ink = ui_color(B_CONTROL_TEXT_COLOR);
 		if (action.style == ACTION_ACCENT) {
-			// .acc: the accent, round only under R5 Modern
+			// .acc: the accent, round only under R5 Modern; gray as a
+			// disabled BAccentButton (its colours)
 			float radius = store_corner(BAppearanceKit::B_THEME_CORNER_CONTROL);
-			owner->SetHighColor(ui_color(B_STATUS_BAR_COLOR));
+			rgb_color accent = ui_color(B_STATUS_BAR_COLOR);
+			rgb_color fill = fActionsEnabled ? accent : mix_color(accent, base, 110);
+			owner->SetHighColor(fill);
 			owner->FillRoundRect(button, radius, radius);
-			ink = r5_label_color_on(ui_color(B_STATUS_BAR_COLOR));
+			ink = r5_label_color_on(accent);
+			if (!fActionsEnabled)
+				ink = mix_color(ink, fill, 140);
 		} else if (action.style == ACTION_LINK) {
 			// .iupd: accent text, no frame
 			ink = ui_color(B_STATUS_BAR_COLOR);
@@ -461,8 +516,11 @@ AppRowItem::_DrawActions(BView* owner, BRect frame, rgb_color base)
 			// look draws it
 			rgb_color buttonBase = ui_color(B_CONTROL_BACKGROUND_COLOR);
 			BRect rect(button);
-			be_control_look->DrawButtonFrame(owner, rect, frame, buttonBase, base);
-			be_control_look->DrawButtonBackground(owner, rect, frame, buttonBase);
+			uint32 flags = fActionsEnabled ? 0 : BControlLook::B_DISABLED;
+			be_control_look->DrawButtonFrame(owner, rect, frame, buttonBase, base, flags);
+			be_control_look->DrawButtonBackground(owner, rect, frame, buttonBase, flags);
+			if (!fActionsEnabled)
+				ink = mix_color(buttonBase, ink, 120);
 		}
 		owner->SetFont(&font);
 		owner->SetHighColor(ink);
@@ -479,11 +537,13 @@ AppRowItem::_DrawActions(BView* owner, BRect frame, rgb_color base)
 	if (!fActionNote.IsEmpty() && !fActions.empty()) {
 		BRect last = _ActionFrame(owner, frame, fActions.size() - 1);
 		BFont small = store_font(11.5f, false);
+		float note = row_lines(dynamic_cast<AppListView*>(owner), bold, small).note;
 		owner->SetFont(&small);
 		owner->SetHighColor(mix_color(base, ui_color(B_LIST_ITEM_TEXT_COLOR), 150));
 		owner->DrawString(fActionNote.String(),
 			BPoint(last.right - small.StringWidth(fActionNote.String()) + 1,
-				last.bottom + 1 + roundf(3 * u) + ascent_of(small)));
+				last.bottom + 1 + roundf(3 * u) + roundf((note - line_height(small)) / 2)
+					+ ascent_of(small)));
 	}
 }
 
@@ -731,18 +791,24 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 	float textWidth = std::max(0.0f, right - textLeft - roundf(8 * u));
 
 	// the lines of the name part, centred in a table or with screenshots
+	RowLines lines = row_lines(list, bold, small);
+	if (!table) {
+		lines.name = line_height(bold);
+		lines.gap = 0;
+	}
 	float textHeight = line_height(bold);
 	if (shots) {
 		textHeight += line_height(small);
 		if (fMadeForR5)
 			textHeight += line_height(small);
 	} else if (table) {
+		textHeight = lines.name;
 		if (!fLineLines.empty())
-			textHeight += fLineLines.size() * line_height(small);
+			textHeight += lines.gap + fLineLines.size() * lines.line;
 		else if (!fLine.IsEmpty())
-			textHeight += line_height(small);
+			textHeight += lines.gap + lines.line;
 		if (!fLineNote.IsEmpty())
-			textHeight += line_height(small);
+			textHeight += lines.line;
 	}
 	float top = head.top + roundf(10 * u);
 	if (table || shots)
@@ -756,7 +822,7 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 		? store_faint_label_width(label.String()) + roundf(8 * u) : 0;
 	owner->SetFont(&bold);
 	owner->TruncateString(&title, B_TRUNCATE_END, std::max(0.0f, textWidth - labelWidth));
-	float baseline = top + ascent_of(bold);
+	float baseline = top + roundf((lines.name - line_height(bold)) / 2) + ascent_of(bold);
 	r5_draw_text_matches(owner, bold, title.String(), BPoint(textLeft, baseline),
 		fMatch.String(), base, IsSelected());
 	owner->SetHighColor(text);
@@ -766,20 +832,21 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 			BPoint(textLeft + bold.StringWidth(title.String()) + roundf(8 * u), baseline),
 			base);
 	}
-	float y = top + line_height(bold);
+	float y = top + lines.name + lines.gap;
 
 	// the line and its note
 	const BFont& lineFont = table || shots ? small : plain;
 	if (table && !fLineLines.empty()) {
 		// the whole line, over the lines it needs (SetWrapsLines())
 		owner->SetFont(&lineFont);
+		float lift = roundf((lines.line - line_height(lineFont)) / 2);
 		for (size_t i = 0; i < fLineLines.size(); i++) {
-			BPoint where(textLeft, y + ascent_of(lineFont));
+			BPoint where(textLeft, y + lift + ascent_of(lineFont));
 			r5_draw_text_matches(owner, lineFont, fLineLines[i].String(), where,
 				fMatch.String(), base, IsSelected());
 			owner->SetHighColor(sub);
 			owner->DrawString(fLineLines[i].String(), where);
-			y += line_height(lineFont);
+			y += lines.line;
 		}
 	} else if (!fLine.IsEmpty()) {
 		owner->SetFont(&lineFont);

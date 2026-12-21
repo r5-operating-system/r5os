@@ -67,6 +67,9 @@ public:
 									bool accent = false);
 			void				AddAction(const char* label, uint32 what,
 									action_style style);
+			void				SetActionsEnabled(bool enabled);
+				// gray buttons that send nothing, as the app page's Install
+				// when its source cannot install
 			void				SetActionNote(const char* note);
 				// a small gray line under the buttons, at their right
 				// ("Installed")
@@ -135,6 +138,7 @@ private:
 			bool				fMadeForR5;
 			bool				fOpen;
 			bool				fDimmed;
+			bool				fActionsEnabled;
 			BString				fMatch;
 			float				fMainHeight;
 			std::vector<BString>
