@@ -265,6 +265,7 @@ PackageCoreInfoBuilder::WithLicense(const BString& value)
 		_InitFromSource();
 		fLicense = value;
 	}
-	return *this;
+	PackageCoreInfoBuilder& builder = *this;
+	return builder;
 }
 // SPDX-SnippetEnd
