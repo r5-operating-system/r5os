@@ -29,6 +29,7 @@
 
 
 class BBitmap;
+class BFont;
 class BMenuField;
 class BMessage;
 class BView;
@@ -218,5 +219,23 @@ BBitmap* r5_account_picture_round(const BBitmap* photo, float side);
 // icon, highlighted) (the person icon on its plate).
 void r5_account_picture_draw(BView* view, BRect circle,
 	const BBitmap* picture, const BBitmap* icon, bool highlighted);
+
+// Added 21 Dec 2026 (Appsolutely). The colour for text drawn on `fill`,
+// such as a label on the accent: white on a dark fill, nearly black on a
+// light one, so it stays readable whatever accent the theme has.
+// BAccentButton, BToolButton and the store use it.
+rgb_color r5_label_color_on(rgb_color fill);
+
+// Added 21 Dec 2026 (Appsolutely). Marks every word of `query` (split at
+// spaces, words of 2 characters or more, case ignored) that occurs in
+// `text`, drawn with `font` from the baseline point `start`: a plate in the
+// theme's window tab colour (Haiku's yellow tab, the mockup's <mark>) mixed
+// into `row`, the colour behind the text, so it follows dark mode; a light
+// plate when `selected`. Its corners follow theme_corner_radius(). Call it
+// before drawing the text; it leaves the drawing mode B_OP_OVER and the
+// high colour changed, so set the text's colour afterwards.
+// BSummaryListItem::SetMatch() and the store's result rows use it.
+void r5_draw_text_matches(BView* view, const BFont& font, const char* text,
+	BPoint start, const char* query, rgb_color row, bool selected);
 
 #endif

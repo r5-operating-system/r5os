@@ -686,7 +686,13 @@ CommitTransactionHandler::HandleRequest(
 			BEntry transactionDirEntry;
 			error = transactionDir.GetEntry(&transactionDirEntry);
 			if (error == B_OK)
-				transactionDirEntry.Remove(); // Okay to fail when non-empty.
+				error = transactionDirEntry.Remove();
+		}
+		// A client that is not uid 0 cannot remove it, and warns when it is
+		// still there: say why here.
+		if (error != B_OK) {
+			ERROR("Failed to remove transaction directory \"%s\": %s\n",
+				transaction.TransactionDirectoryName().String(), strerror(error));
 		}
 	}
 	// SPDX-SnippetEnd

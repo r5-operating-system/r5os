@@ -26,6 +26,7 @@
 
 #include "AdminLockProtocol.h"
 #include "CardDrawing.h"
+#include "Themes.h"
 
 #include <Application.h>
 #include <Bitmap.h>
@@ -822,4 +823,59 @@ r5_account_picture_draw(BView* view, BRect circle, const BBitmap* picture,
 		ui_color(B_DOCUMENT_TEXT_COLOR), 60));
 	view->StrokeEllipse(circle);
 	view->PopState();
+}
+
+
+rgb_color
+r5_label_color_on(rgb_color fill)
+{
+	// white on a dark fill, nearly black on a light one (BT.601 luma)
+	int32 luma = (fill.red * 299 + fill.green * 587 + fill.blue * 114) / 1000;
+	return luma > 170 ? make_color(20, 20, 20) : make_color(255, 255, 255);
+}
+
+
+void
+r5_draw_text_matches(BView* view, const BFont& font, const char* text,
+	BPoint start, const char* query, rgb_color row, bool selected)
+{
+	if (view == NULL || text == NULL || query == NULL || text[0] == '\0'
+		|| query[0] == '\0') {
+		return;
+	}
+	BString drawn(text);
+	rgb_color plate = selected ? mix_color(row, make_color(255, 255, 255), 90)
+		: mix_color(row, ui_color(B_WINDOW_TAB_COLOR), 140);
+	float radius = BAppearanceKit::theme_corner_radius(
+		BAppearanceKit::B_THEME_CORNER_CONTROL) > 0 ? 2 : 0;
+	font_height height;
+	font.GetHeight(&height);
+	view->SetHighColor(plate);
+	BString words(query);
+	int32 begin = 0;
+	while (begin < words.Length()) {
+		int32 end = words.FindFirst(' ', begin);
+		if (end < 0)
+			end = words.Length();
+		BString word;
+		words.CopyInto(word, begin, end - begin);
+		begin = end + 1;
+		if (word.Length() < 2)
+			continue;
+		int32 from = 0;
+		int32 found;
+		while ((found = drawn.IFindFirst(word, from)) >= 0) {
+			BString before;
+			drawn.CopyInto(before, 0, found);
+			BString part;
+			drawn.CopyInto(part, found, word.Length());
+			float left = start.x + font.StringWidth(before.String());
+			float right = left + font.StringWidth(part.String());
+			view->FillRoundRect(BRect(left - 1, start.y - ceilf(height.ascent) - 1, right,
+				start.y + ceilf(height.descent)), radius, radius);
+			from = found + word.Length();
+		}
+	}
+	// the text goes over the plates
+	view->SetDrawingMode(B_OP_OVER);
 }

@@ -338,7 +338,7 @@ BPageHeader::_Copy(const BBitmap* icon) const
 	if (icon == NULL)
 		return NULL;
 	BBitmap* copy = new(std::nothrow) BBitmap(icon->Bounds(),
-		B_BITMAP_ACCEPTS_VIEWS, icon->ColorSpace());
+		0, icon->ColorSpace());
 	if (copy == NULL || !copy->IsValid()) {
 		delete copy;
 		return NULL;
