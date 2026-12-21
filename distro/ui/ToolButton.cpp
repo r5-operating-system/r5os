@@ -53,6 +53,8 @@ struct BToolButton::Data {
 	bool		hover;
 	bool		tracking;
 	bool		pressed;
+	int32		count;
+	bool		filledWhenOn;
 
 	Data(int32 initialGlyph)
 		:
@@ -62,10 +64,29 @@ struct BToolButton::Data {
 		bar(make_color(0, 0, 0, 255)),
 		hover(false),
 		tracking(false),
-		pressed(false)
+		pressed(false),
+		count(0),
+		filledWhenOn(false)
 	{
 	}
 };
+
+
+// The count's pill: the small font, 3 above and below, 5 at the sides.
+static BSize
+count_pill_size(const BView* view, int32 count)
+{
+	BFont font;
+	view->GetFont(&font);
+	font.SetSize(roundf(font.Size() * 0.85f));
+	font_height height;
+	font.GetHeight(&height);
+	BString text;
+	text << count;
+	float textHeight = ceilf(height.ascent + height.descent);
+	return BSize(std::max(ceilf(font.StringWidth(text.String())) + px(10),
+		textHeight + px(4)), textHeight + px(4));
+}
 
 
 static float
@@ -130,6 +151,8 @@ BToolButton::BToolButton(BMessage* archive)
 	if (archive != NULL) {
 		fData->toggle = archive->GetBool("r5:toggle", false);
 		fData->hasBar = archive->FindColor("r5:bar", &fData->bar) == B_OK;
+		fData->count = archive->GetInt32("r5:count", 0);
+		fData->filledWhenOn = archive->GetBool("r5:filled", false);
 	}
 }
 
@@ -165,6 +188,10 @@ BToolButton::Archive(BMessage* archive, bool deep) const
 		status = archive->AddBool("r5:toggle", fData->toggle);
 	if (status == B_OK && fData->hasBar)
 		status = archive->AddColor("r5:bar", fData->bar);
+	if (status == B_OK && fData->count != 0)
+		status = archive->AddInt32("r5:count", fData->count);
+	if (status == B_OK && fData->filledWhenOn)
+		status = archive->AddBool("r5:filled", true);
 	return status;
 }
 
@@ -256,7 +283,12 @@ BToolButton::Draw(BRect updateRect)
 
 	bool on = Value() == B_CONTROL_ON || fData->pressed;
 	float radius = px(7);
-	if (IsEnabled() && on) {
+	bool filled = IsEnabled() && on && fData->filledWhenOn;
+	if (filled) {
+		// a chosen tab of a bottom bar: the accent itself
+		SetHighColor(with_alpha(accent, 255));
+		FillRoundRect(bounds, radius, radius);
+	} else if (IsEnabled() && on) {
 		// on as a toggle, or pressed: a tint of the accent
 		SetHighColor(with_alpha(accent, dark ? 90 : 56));
 		FillRoundRect(bounds, radius, radius);
@@ -266,7 +298,9 @@ BToolButton::Draw(BRect updateRect)
 	}
 
 	rgb_color ink = text;
-	if (IsEnabled() && on)
+	if (filled)
+		ink = make_color(255, 255, 255, 255);
+	else if (IsEnabled() && on)
 		ink = dark ? blend(accent, make_color(255, 255, 255, 255), 0.55f)
 			: blend(accent, text, 0.35f);
 	if (!IsEnabled()) {
@@ -276,12 +310,17 @@ BToolButton::Draw(BRect updateRect)
 		ink = blend(panel, text, 90 / 255.0f);
 	}
 
+	// The glyph or label is centred in what the count's pill leaves.
+	BRect area = bounds;
+	if (fData->count > 0)
+		area.right -= count_pill_size(this, fData->count).width + px(5);
+
 	float side = px(16);
 	float barHeight = fData->hasBar ? px(3) : 0;
 	float gap = fData->hasBar ? px(1) : 0;
 	float top = floorf(bounds.top + (bounds.Height() - side - gap
 		- barHeight) / 2);
-	BRect content(floorf(bounds.left + (bounds.Width() - side) / 2), top,
+	BRect content(floorf(area.left + (area.Width() - side) / 2), top,
 		0, top + side);
 	content.right = content.left + side;
 
@@ -319,8 +358,37 @@ BToolButton::Draw(BRect updateRect)
 		float baseline = floorf(content.top + (side + height.ascent
 			- height.descent) / 2);
 		SetHighColor(ink);
-		DrawString(Label(), BPoint(floorf(bounds.left
-			+ (bounds.Width() - width) / 2), baseline));
+		DrawString(Label(), BPoint(floorf(area.left
+			+ (area.Width() - width) / 2), baseline));
+	}
+
+	if (fData->count > 0) {
+		// The pill at the right end, inside the button (MinSize() made room).
+		BSize pill = count_pill_size(this, fData->count);
+		BRect pillFrame(bounds.right - px(5) - pill.width + 1,
+			floorf(bounds.top + (bounds.Height() - pill.height) / 2), 0, 0);
+		pillFrame.right = pillFrame.left + pill.width - 1;
+		pillFrame.bottom = pillFrame.top + pill.height - 1;
+		SetHighColor(filled ? make_color(255, 255, 255, 255)
+			: with_alpha(accent, 255));
+		float pillRadius = floorf(pill.height / 2);
+		FillRoundRect(pillFrame, pillRadius, pillRadius);
+		BFont font;
+		GetFont(&font);
+		BFont small(font);
+		small.SetSize(roundf(font.Size() * 0.85f));
+		SetFont(&small, B_FONT_SIZE);
+		font_height height;
+		small.GetHeight(&height);
+		BString text;
+		text << fData->count;
+		SetHighColor(filled ? with_alpha(accent, 255)
+			: make_color(255, 255, 255, 255));
+		DrawString(text.String(), BPoint(floorf(pillFrame.left
+				+ (pill.width - small.StringWidth(text.String())) / 2),
+			floorf(pillFrame.top + (pill.height + height.ascent
+				- height.descent) / 2)));
+		SetFont(&font, B_FONT_SIZE);
 	}
 
 	if (fData->hasBar) {
@@ -436,6 +504,11 @@ BToolButton::MinSize()
 		side = std::max(side, icon.Height() + 1 + px(6));
 	} else if (fData != NULL && fData->glyph == 0 && Label() != NULL)
 		width = std::max(side, ceilf(StringWidth(Label())) + px(12));
+	if (fData != NULL && fData->count > 0) {
+		BSize pill = count_pill_size(this, fData->count);
+		width += pill.width + px(5);
+		side = std::max(side, pill.height + px(6));
+	}
 	return BLayoutUtils::ComposeSize(ExplicitMinSize(), BSize(width, side));
 }
 
@@ -451,6 +524,41 @@ BSize
 BToolButton::PreferredSize()
 {
 	return BLayoutUtils::ComposeSize(ExplicitPreferredSize(), MinSize());
+}
+
+
+void
+BToolButton::SetCount(int32 count)
+{
+	if (fData == NULL || fData->count == count)
+		return;
+	fData->count = count;
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+int32
+BToolButton::Count() const
+{
+	return fData != NULL ? fData->count : 0;
+}
+
+
+void
+BToolButton::SetFilledWhenOn(bool filled)
+{
+	if (fData == NULL || fData->filledWhenOn == filled)
+		return;
+	fData->filledWhenOn = filled;
+	Invalidate();
+}
+
+
+bool
+BToolButton::IsFilledWhenOn() const
+{
+	return fData != NULL && fData->filledWhenOn;
 }
 
 

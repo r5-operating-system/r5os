@@ -75,6 +75,20 @@ public:
 			void				SetTagMessage(BMessage* message);
 			void				SetHighlighted(bool on);
 
+			// Added 21 Dec 2026 (Appsolutely round 2, the store's app
+			// cards). A picture across the top of the card, inset as
+			// BChoiceCard's, scaled to the card's width and kept in shape;
+			// under it the icon at 32, the title, one line of the summary
+			// and the tags. The card may then be narrower (180 at 13
+			// points). The bitmap is copied; NULL turns it off.
+			void				SetPicture(const BBitmap* picture);
+			const BBitmap*		Picture() const;
+			// Faint tags: a small dot in the tag colour and gray text, no
+			// fill, so a tag falls back into the card ("Made for R5" on the
+			// store's cards). Off draws the filled tags as before.
+			void				SetFaintTags(bool faint);
+			bool				FaintTags() const;
+
 private:
 			void				_Init();
 			void				_Layout(float width);
