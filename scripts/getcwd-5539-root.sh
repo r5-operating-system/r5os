@@ -5,10 +5,16 @@
 # GitHub #5539, the root half: run by qemu-stability-tests.py as STAB_ROOT
 # (a launch job, uid 0). Writes "stab:" lines to the serial port.
 #
-# 1. reuse: a folder that is looked into after it was removed, then a new
-#    folder in the block of its inode. Before the fix the new folder gets the
+# 1. reuse: a folder whose ".." is cached, then removed, then a new folder
+#    in the block of its inode. Before the fix the new folder gets the
 #    removed folder's cached "..", and getcwd() in it fails or names another
-#    folder. Needs no package and no session.
+#    folder. Two ways to leave the stale "..", five rounds each:
+#    remove   sit in the folder, remove it, look at ".." (bfs_lookup() in a
+#             removed folder cached it again)
+#    rename   look at "..", then move an empty folder over it with mv -T
+#             (bfs_rename() over an empty folder left it)
+#    Needs no package and no session. This hits the race on purpose; the
+#    package rounds below only hit it by chance.
 # 2. packages: once the signed-in account's checker (getcwd-5539-guest.sh)
 #    is running in /tmp, a small package is installed and uninstalled
 #    $ROUNDS times with pkgman. The checker reports.
@@ -31,27 +37,41 @@ mkdir -p "$SHARE" && chmod 1777 "$SHARE"
 rm -f "$SHARE/ready" "$SHARE/pkgdone" "$SHARE/pkgok"
 
 # --- 1. reuse -------------------------------------------------------------
-reuse_round() { # <round>
-	local base="/tmp/r5-5539-reuse-$1" old reused="" i real expect
+reuse_round() { # <round> <remove|rename>
+	local base="/tmp/r5-5539-reuse-$2-$1" old reused="" i real expect
 	rm -rf "$base"
 	# BFS puts a new folder's inode 8 allocation groups after its parent's.
 	# c is made right after a, so it lands in a's group, and folders made in
 	# c land in the group of b, where b's freed block is.
 	mkdir "$base" && mkdir "$base/a" && mkdir "$base/c" \
-		&& mkdir "$base/a/b" || { say "reuse $1: FAIL mkdir"; return 1; }
+		&& mkdir "$base/a/b" || { say "reuse $2 $1: FAIL mkdir"; return 1; }
 	old="$(inode "$base/a/b")"
-	say "reuse $1: inodes a $(inode "$base/a") b $old c $(inode "$base/c")"
-	# Sit in b, remove it, then look at "..": a lookup in a removed folder.
-	(
-		cd "$base/a/b" || exit 1
-		rmdir "$base/a/b" || exit 2
-		ls -a .. > /dev/null 2>&1
-		/bin/pwd -P > /dev/null 2>&1
-		exit 0
-	)
+	say "reuse $2 $1: inodes a $(inode "$base/a") b $old c $(inode "$base/c")"
+	if [ "$2" = remove ]; then
+		# Sit in b, remove it, then look at "..": a lookup in a removed
+		# folder.
+		(
+			cd "$base/a/b" || exit 1
+			rmdir "$base/a/b" || exit 2
+			ls -a .. > /dev/null 2>&1
+			/bin/pwd -P > /dev/null 2>&1
+			exit 0
+		)
+	else
+		# Look at b's ".." while b is there (that caches it), then move an
+		# empty folder of the same parent over b: rename over a folder.
+		(
+			mkdir "$base/a/s" || exit 1
+			ls -a "$base/a/b/.." > /dev/null 2>&1 || exit 2
+			mv -T "$base/a/s" "$base/a/b" || exit 3
+			[ "$(inode "$base/a/b")" != "$old" ] || exit 4
+			rmdir "$base/a/b" || exit 5
+			exit 0
+		)
+	fi
 	local rc=$?
 	if [ $rc -ne 0 ]; then
-		say "reuse $1: NOT TESTED, could not remove the working folder (step $rc)"
+		say "reuse $2 $1: NOT TESTED, could not set up the stale \"..\" (step $rc)"
 		REUSE_SKIP=$((REUSE_SKIP + 1))
 		rm -rf "$base"
 		return 0
@@ -70,7 +90,7 @@ reuse_round() { # <round>
 		i=$((i + 1))
 	done
 	if [ -z "$reused" ]; then
-		say "reuse $1: NOT TESTED, inode $old not reused after $i folders (last $(inode "$base/c/n$((i - 1))"))"
+		say "reuse $2 $1: NOT TESTED, inode $old not reused after $i folders (last $(inode "$base/c/n$((i - 1))"))"
 		REUSE_SKIP=$((REUSE_SKIP + 1))
 		rm -rf "$base"
 		return 0
@@ -79,11 +99,11 @@ reuse_round() { # <round>
 	real="$(cd "$reused" && /bin/pwd -P 2>&1)"
 	rc=$?
 	if [ $rc -ne 0 ] || [ "$real" != "$expect" ]; then
-		say "reuse $1: FAIL getcwd in $reused (inode $old, folder $i) exit $rc: $real"
-		say "reuse $1: inside: $(cd "$reused" && ls -di . .. 2>&1 | tr '\n' ' '); c is $(inode "$base/c")"
+		say "reuse $2 $1: FAIL getcwd in $reused (inode $old, folder $i) exit $rc: $real"
+		say "reuse $2 $1: inside: $(cd "$reused" && ls -di . .. 2>&1 | tr '\n' ' '); c is $(inode "$base/c")"
 		REUSE_FAIL=$((REUSE_FAIL + 1))
 	else
-		say "reuse $1: ok inode $old reused by folder $i, getcwd $real"
+		say "reuse $2 $1: ok inode $old reused by folder $i, getcwd $real"
 		REUSE_OK=$((REUSE_OK + 1))
 	fi
 	rm -rf "$base"
@@ -92,8 +112,10 @@ reuse_round() { # <round>
 REUSE_OK=0
 REUSE_FAIL=0
 REUSE_SKIP=0
-for round in 1 2 3 4 5; do
-	reuse_round $round
+for way in remove rename; do
+	for round in 1 2 3 4 5; do
+		reuse_round $round $way
+	done
 done
 if [ $REUSE_FAIL -gt 0 ]; then
 	say "reuse FAIL $REUSE_FAIL of $((REUSE_OK + REUSE_FAIL)) reused folders"
