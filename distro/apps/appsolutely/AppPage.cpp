@@ -423,6 +423,9 @@ AppPage::_BuildHeading()
 	small.SetSize(roundf(be_plain_font->Size() * 0.9f));
 	fInstallNote->SetFont(&small);
 	fInstallNote->SetAlignment(B_ALIGN_CENTER);
+	// the engine's step texts can be long ("Preparing the installation
+	// of …"): cut at the end rather than widen the block
+	fInstallNote->SetTruncation(B_TRUNCATE_END);
 	fInstallNote->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 
 	fInstallBlock = new BCard("install block", BAppearanceKit::B_CARD_DOCUMENT);
@@ -676,6 +679,18 @@ AppPage::_FillHeading(const StoreApp& app)
 
 
 void
+AppPage::SetActionStatus(const BString& packageName, const BString& status)
+{
+	if (fActionPackage == packageName && fActionStatus == status)
+		return;
+	fActionPackage = status.IsEmpty() ? BString() : packageName;
+	fActionStatus = status;
+	if (packageName == fPackageName)
+		UpdateInstallState();
+}
+
+
+void
 AppPage::UpdateInstallState()
 {
 	const StoreApp* app = fCatalog->Find(fPackageName);
@@ -728,6 +743,8 @@ AppPage::UpdateInstallState()
 	if (Window() != NULL)
 		fStopButton->SetTarget(Window());
 
+	if (!fActionStatus.IsEmpty() && fActionPackage == fPackageName)
+		note = fActionStatus;
 	fInstallNote->SetText(note.String());
 	bool manyVersions = StoreCatalog::Versions(*fModel, fPackageName).size() > 1;
 	set_view_shown(fOtherVersions, manyVersions);

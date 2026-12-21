@@ -459,8 +459,12 @@ StoreWindow::_DispatchMessage(BMessage* message, BHandler* handler)
 		BView* focus = CurrentFocus();
 		bool inText = dynamic_cast<BTextView*>(focus) != NULL;
 
-		// Escape on an app's page goes back to where it was opened.
-		if (bytes != NULL && bytes[0] == B_ESCAPE && fPage == PAGE_APP && !inText) {
+		// Escape on an app's page goes back to where it was opened, also
+		// from the search field (it keeps its text); another text field
+		// keeps Escape for itself.
+		bool inSearch = focus != NULL && focus == fSearchField->TextView();
+		if (bytes != NULL && bytes[0] == B_ESCAPE && fPage == PAGE_APP
+			&& (!inText || inSearch)) {
 			_ShowPage(fPageBeforeApp);
 			return;
 		}
@@ -1244,7 +1248,11 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 	}
 
 	if (state.IsRunning()) {
-		if (!fRunning.packageName.IsEmpty() || !fBulkLoadDone)
+		// an app's install, update or removal shows its state in the
+		// app's install block, not in the search field
+		if (!fRunning.packageName.IsEmpty())
+			fAppPage->SetActionStatus(fRunning.packageName, state.Message());
+		else if (!fBulkLoadDone)
 			_SetStatus(state.Message());
 		return false;
 	}
@@ -1260,6 +1268,8 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 	if (!fRunning.packageName.IsEmpty())
 		_PostLocal(BMessage(kMsgActionDone));
 
+	if (!fRunning.packageName.IsEmpty())
+		fAppPage->SetActionStatus(fRunning.packageName, "");
 	delete fRunning.coordinator;
 	fRunning.coordinator = NULL;
 	fRunning.packageName = "";

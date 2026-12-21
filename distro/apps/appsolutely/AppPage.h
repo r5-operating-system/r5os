@@ -53,6 +53,11 @@ public:
 			// Called by the window when the model or the catalog changed.
 			void				Refresh();
 			void				UpdateInstallState();
+			// What the running install, update or removal of
+			// \a packageName is doing; shown under the install button
+			// while that app is shown. Empty when it has finished.
+			void				SetActionStatus(const BString& packageName,
+									const BString& status);
 			void				ScreenshotCached(const ScreenshotCoordinate& coordinate);
 			void				ShowVersions();
 			// How many cards side by side (store_card_columns()); the
@@ -86,6 +91,8 @@ private:
 			StoreCatalog*		fCatalog;
 			BString				fPackageName;
 			PackageInfoRef		fPackage;
+			BString				fActionPackage;
+			BString				fActionStatus;
 
 			PictureView*		fIconView;
 			BStringView*		fTitleView;
