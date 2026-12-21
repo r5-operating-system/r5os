@@ -141,6 +141,9 @@ python3 "$ROOT/scripts/apply-sendan.py" "$ROOT/haiku"
 # Doubles, the sliding number game (docs/design/DOUBLES.md); links
 # libr5game.so from apply-game.py.
 python3 "$ROOT/scripts/apply-doubles.py" "$ROOT/haiku"
+# Appsolutely, the app store on HaikuDepot's engine (docs/design/
+# APPSOLUTELY.md), and the HaikuPorts repository at priority 10.
+python3 "$ROOT/scripts/apply-appsolutely.py" "$ROOT/haiku"
 # Quick Preview (docs/design/TRACKER-2027.md); after Aomi and Writan, whose
 # lines it follows.
 python3 "$ROOT/scripts/apply-quickpreview.py" "$ROOT/haiku"

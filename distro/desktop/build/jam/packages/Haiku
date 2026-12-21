@@ -732,6 +732,16 @@ if Writan in $(SYSTEM_APPS) {
 		: ../../../../apps/Writan : Writan ;
 }
 # SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Appsolutely, R5's app store (docs/design/APPSOLUTELY.md). Only where the
+# image has it (the regular image), as Writan.
+if Appsolutely in $(SYSTEM_APPS) {
+	AddSymlinkToPackage data deskbar menu Applications
+		: ../../../../apps/Appsolutely : Appsolutely ;
+}
+# SPDX-SnippetEnd
 
 # "Desktop applets" links
 AddDirectoryToPackage data deskbar menu Desktop\ applets

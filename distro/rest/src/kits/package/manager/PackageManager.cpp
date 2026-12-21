@@ -11,6 +11,17 @@
 #include <package/manager/PackageManager.h>
 
 #include <glob.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <FindDirectory.h>
+#include <Path.h>
+#include <package/PackagesDirectoryDefs.h>
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -724,21 +735,44 @@ BPackageManager::_CommitPackageChanges(Transaction& transaction)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	BEntry transactionDirectoryEntry;
-	error = transaction.TransactionDirectory()
-		.GetEntry(&transactionDirectoryEntry);
-	if (error == B_OK)
-		error = transactionDirectoryEntry.Remove();
-	if (error != B_OK && error != B_ENTRY_NOT_FOUND) {
-		// package_daemon has usually removed the directory already. The
-		// file system checks write permission on administrative/ before it
-		// finds that the name is gone, so an administrator who is not
-		// uid 0 got B_PERMISSION_DENIED for a directory that is not there
-		// (#4790). A directory that is gone is not an error.
+	if (geteuid() != 0) {
+		// package_daemon removes the directory as uid 0 after the commit.
+		// For the system location it gives it to root first (root:root,
+		// mode 0700), so this process cannot even look it up: GetEntry()
+		// needs ".." inside it and failed with B_PERMISSION_DENIED, which
+		// the check below (#4790) could not tell from a real leftover
+		// (Appsolutely, 21 Dec 2026). Only check by name that it is gone.
+		BPath path;
+		error = find_directory(installationRepository.Location()
+				== B_PACKAGE_INSTALLATION_LOCATION_HOME
+			? B_USER_PACKAGES_DIRECTORY : B_SYSTEM_PACKAGES_DIRECTORY, &path);
+		if (error == B_OK)
+			error = path.Append(PACKAGES_DIRECTORY_ADMIN_DIRECTORY);
+		if (error == B_OK) {
+			error = path.Append(
+				transaction.ActivationTransaction().TransactionDirectoryName());
+		}
 		struct stat st;
-		if (transactionDirectoryEntry.InitCheck() == B_OK
-			&& transactionDirectoryEntry.GetStat(&st) == B_ENTRY_NOT_FOUND) {
-			error = B_OK;
+		if (error == B_OK && lstat(path.Path(), &st) == 0) {
+			// still there: package_daemon could not remove it, which as
+			// root only happens when something is left in it (it logs why)
+			error = B_DIRECTORY_NOT_EMPTY;
+		} else if (error == B_OK && errno != ENOENT)
+			error = errno;
+	} else {
+		BEntry transactionDirectoryEntry;
+		error = transaction.TransactionDirectory()
+			.GetEntry(&transactionDirectoryEntry);
+		if (error == B_OK)
+			error = transactionDirectoryEntry.Remove();
+		if (error != B_OK && error != B_ENTRY_NOT_FOUND) {
+			// package_daemon has usually removed the directory already (#4790).
+			// A directory that is gone is not an error.
+			struct stat st;
+			if (transactionDirectoryEntry.InitCheck() == B_OK
+				&& transactionDirectoryEntry.GetStat(&st) == B_ENTRY_NOT_FOUND) {
+				error = B_OK;
+			}
 		}
 	}
 	if (error != B_OK && error != B_ENTRY_NOT_FOUND) {

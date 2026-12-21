@@ -37,6 +37,8 @@
 #include <R5Icons.h>
 
 #include "CardDrawing.h"
+#include "R5ModernStyle.h"
+#include "Themes.h"
 
 #include <algorithm>
 #include <math.h>
@@ -75,6 +77,20 @@ px(float pixels)
 {
 	float size = be_plain_font != NULL ? be_plain_font->Size() : 12.0f;
 	return roundf(pixels * std::max(size, 9.0f) / 12.0f);
+}
+
+
+/*!	A corner of \a pixels at 12 points under R5 Modern, and square under R5
+	and Classic (Haiku), as theme_corner_radius() (docs/LIBR5.md, "Following
+	the controls").
+*/
+static float
+corner(float pixels)
+{
+	// in step with the theme's control corner (7 at 12 points under R5
+	// Modern), so a look with other corners changes these too
+	float control = theme_corner_radius(B_THEME_CORNER_CONTROL);
+	return control > 0 ? roundf(pixels * control / 7.0f) : 0.0f;
 }
 
 
@@ -487,9 +503,9 @@ BSegmentedControl::Draw(BRect updateRect)
 	// The outline is a filled ring under the face, as the control look
 	// draws a field: a 1 px stroke left the arcs paler than the sides.
 	if (fData->accent)
-		r5ui_fill_framed(this, bounds, px(7), box_line_color(), box_color());
+		r5ui_fill_framed(this, bounds, corner(7), box_line_color(), box_color());
 	else
-		r5ui_fill_framed(this, bounds, px(9), line_color(), well_color());
+		r5ui_fill_framed(this, bounds, corner(9), line_color(), well_color());
 
 	BFont plain;
 	GetFont(&plain);
@@ -509,7 +525,7 @@ BSegmentedControl::Draw(BRect updateRect)
 			if (on) {
 				// the accent, round only where the box is round
 				SetHighColor(ui_color(B_CONTROL_HIGHLIGHT_COLOR));
-				float radius = std::max(0.0f, px(7) - 1);
+				float radius = std::max(0.0f, corner(7) - 1);
 				FillRoundRect(frame, radius, radius);
 				float middle = floorf((frame.left + frame.right) / 2);
 				if (i > 0)
@@ -531,13 +547,13 @@ BSegmentedControl::Draw(BRect updateRect)
 			rgb_color shadow = { 0, 0, 0, (uint8)(dark() ? 60 : 30) };
 			SetHighColor(shadow);
 			FillRoundRect(BRect(frame.left, frame.top + 1, frame.right + 1,
-				frame.bottom + 2), px(7), px(7));
+				frame.bottom + 2), corner(7), corner(7));
 			if (IsFocus() && Window() != NULL && Window()->IsActive()) {
-				r5ui_fill_framed(this, frame, px(7),
+				r5ui_fill_framed(this, frame, corner(7),
 					ui_color(B_CONTROL_HIGHLIGHT_COLOR), segment_on_color());
 			} else {
 				SetHighColor(segment_on_color());
-				FillRoundRect(frame, px(7), px(7));
+				FillRoundRect(frame, corner(7), corner(7));
 			}
 		}
 

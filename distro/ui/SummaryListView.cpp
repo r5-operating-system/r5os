@@ -25,6 +25,8 @@
 #include "SummaryListView.h"
 
 #include "R5ModernStyle.h"
+#include "R5UI.h"
+#include "Themes.h"
 
 #include <Bitmap.h>
 #include <Font.h>
@@ -546,31 +548,12 @@ BSummaryListItem::_DrawMatches(BView* owner, const BFont& font,
 	BString* match = _MatchText();
 	if (match == NULL || match->Length() == 0)
 		return;
-	// A yellow marker on an ordinary row, a light plate on the selected
-	// one, mixed into the row's own colour so it follows dark mode.
-	rgb_color row = owner->LowColor();
-	rgb_color plate = selected ? mix_color(row, make_color(255, 255, 255), 90)
-		: mix_color(row, make_color(255, 203, 0), 140);
-	owner->SetHighColor(plate);
-	font_height height;
-	font.GetHeight(&height);
-	float plateTop = std::max(top, start.y - ceilf(height.ascent) - 1);
-	float plateBottom = std::min(bottom, start.y + ceilf(height.descent));
-	int32 from = 0;
-	int32 found;
-	while ((found = drawn.IFindFirst(*match, from)) >= 0) {
-		BString before;
-		drawn.CopyInto(before, 0, found);
-		BString part;
-		drawn.CopyInto(part, found, match->Length());
-		float left = start.x + font.StringWidth(before.String());
-		float right = left + font.StringWidth(part.String());
-		owner->FillRoundRect(BRect(left - 1, plateTop, right, plateBottom),
-			2, 2);
-		from = found + match->Length();
-	}
-	// The text goes over the plates.
-	owner->SetDrawingMode(B_OP_OVER);
+	// the shared marks (R5UI.h): a plate in the theme's tab colour mixed
+	// into the row's own colour, a light one on the selected row
+	(void)top;
+	(void)bottom;
+	r5_draw_text_matches(owner, font, drawn.String(), start, match->String(),
+		owner->LowColor(), selected);
 }
 
 
@@ -899,7 +882,7 @@ BSummaryListView::_DrawActions(BSummaryListItem* item, BRect frame)
 			rgb_color face = ui_color(B_CONTROL_BACKGROUND_COLOR);
 			rgb_color edge = tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
 				B_DARKEN_2_TINT);
-			float radius = r5ui_modern_controls() ? roundf(6 * u) : 0;
+			float radius = theme_corner_radius(B_THEME_CORNER_CONTROL);
 			SetHighColor(face);
 			FillRoundRect(button, radius, radius);
 			SetHighColor(edge);
@@ -1047,11 +1030,55 @@ BSummaryTitleView::_TitleFrame(int32 column) const
 
 
 void
+BSummaryTitleView::SetPlain(bool plain)
+{
+	if (IsPlain() == plain)
+		return;
+	_reserved[0] = plain ? 1 : 0;
+	SetViewUIColor(plain ? B_DOCUMENT_BACKGROUND_COLOR : B_PANEL_BACKGROUND_COLOR);
+	InvalidateLayout();
+	Invalidate();
+}
+
+
+bool
+BSummaryTitleView::IsPlain() const
+{
+	return _reserved[0] != 0;
+}
+
+
+void
 BSummaryTitleView::Draw(BRect updateRect)
 {
 	(void)updateRect;
 	float u = unit();
 	BRect bounds = Bounds();
+	if (IsPlain()) {
+		// SetPlain(): the card's face, gray bold titles, a line under them
+		rgb_color face = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
+		rgb_color ink = ui_color(B_DOCUMENT_TEXT_COLOR);
+		SetHighColor(face);
+		FillRect(bounds);
+		SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR), B_DARKEN_2_TINT));
+		StrokeLine(bounds.LeftBottom(), bounds.RightBottom());
+		BFont font(be_bold_font);
+		font.SetSize(be_plain_font->Size() * 11 / 12);
+		SetFont(&font);
+		SetLowColor(face);
+		SetDrawingMode(B_OP_OVER);
+		SetHighColor(mix_color(face, ink, 150));
+		for (int32 index = 0; index < fTitles.CountItems(); index++) {
+			BRect frame = _TitleFrame(index);
+			BString label(fTitles.ItemAt(index)->label);
+			float left = frame.left + roundf(8 * u) + (index == 0 ? fLeftInset : 0);
+			font.TruncateString(&label, B_TRUNCATE_END,
+				std::max(0.0f, frame.right - left));
+			DrawString(label.String(), BPoint(left,
+				baseline(font, frame.top, frame.bottom - 1)));
+		}
+		return;
+	}
 	rgb_color panel = ui_color(B_PANEL_BACKGROUND_COLOR);
 	rgb_color text = ui_color(B_PANEL_TEXT_COLOR);
 	rgb_color quiet = mix_color(panel, text, 150);
@@ -1100,6 +1127,8 @@ BSummaryTitleView::MessageReceived(BMessage* message)
 void
 BSummaryTitleView::MouseDown(BPoint where)
 {
+	if (IsPlain() && Message() == NULL)
+		return;
 	for (int32 index = 0; index < fTitles.CountItems(); index++) {
 		if (!_TitleFrame(index).Contains(where))
 			continue;
@@ -1138,7 +1167,10 @@ BSummaryTitleView::MaxSize()
 BSize
 BSummaryTitleView::PreferredSize()
 {
-	// The mockup's 18 at 12 points, with the line under it.
+	// The mockup's 18 at 12 points, with the line under it; the plain look
+	// is the store's 30.
+	if (IsPlain())
+		return BSize(roundf(200 * unit()), roundf(30 * unit()));
 	return BSize(roundf(200 * unit()), roundf(18 * unit()) - 1);
 }
 
