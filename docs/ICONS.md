@@ -355,6 +355,10 @@ Writan's program icon is a thick writing pad of white sheets on Haiku's floor ax
 
 Sendan's program icon is an open envelope lying on Haiku's floor axes (owner, 20 Dec 2026): the front a V from the two back corners, with a thin line of 1.2 units along the opening, a letter with lines sticking out above the V, the flap open behind it as a triangle, and no stamp. The black Haiku outline goes round each part and one shadow falls on the floor straight to the right. `scripts/generate-sendan-icon.py` writes it into `Sendan.rdef` and `distro/artwork/sendan-icon.hvif` as plain HVIF; `--check` fails when either differs. Do not edit the bytes by hand. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 18. `distro/artwork/sendan-icon.svg` is the earlier tile (`docs/design/MAIL.md`, decision 25), kept for the mail mockups.
 
+## The icon set in icons/
+
+The program icons above (Settings to Sendan, without the pebble) and the two Appsolutely icons are also in `icons/` at the top of the repository, for use outside R5 (owner, 21 Dec 2026): `icons/hvif/<name>.hvif`, the same icon as SVG in `icons/svg/<name>.svg`, `icons/overview.png` with all of them, and `icons/LICENSE` (MIT). `scripts/export-icons.py` copies them from their sources and writes the SVG; `--check` fails when one differs, `--overview` writes the overview again. After a change to one of these icons, run it. The Appsolutely files in `icons/hvif/` are their own source until Appsolutely is built.
+
 ## Standard folder icons
 
 Added 10 Dec 2026 (owner). The standard folders of a home (Documents, Pictures, Videos, Downloads, Music; `docs/MULTIUSER.md`, "Standard folders") each have their own icon, the way Home has the house: Haiku's folder with a badge at the lower left.
