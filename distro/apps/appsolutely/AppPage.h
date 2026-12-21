@@ -23,7 +23,8 @@ class BStringView;
 class BTextView;
 class FactView;
 class InstallButton;
-class LinkLabel;
+class BitmapView;
+class LinkView;
 class Model;
 class PictureView;
 class RatingSummaryView;
@@ -94,7 +95,7 @@ private:
 			BString				fActionPackage;
 			BString				fActionStatus;
 
-			PictureView*		fIconView;
+			BitmapView*			fIconView;
 			BStringView*		fTitleView;
 			BStringView*		fSummaryView;
 			BGroupView*			fFactsGroup;
@@ -105,7 +106,7 @@ private:
 			BGroupView*			fLabelsGroup;
 			InstallButton*		fInstallButton;
 			BButton*			fStopButton;
-			LinkLabel*			fOtherVersions;
+			LinkView*			fOtherVersions;
 			BStringView*		fInstallNote;
 
 			BAppearanceKit::BSegmentedControl*

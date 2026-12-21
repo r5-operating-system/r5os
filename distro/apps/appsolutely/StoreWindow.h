@@ -119,6 +119,7 @@ private:
 			void				_LoadNotNow();
 			void				_SaveNotNow();
 			void				_SetStatus(const BString& text);
+			void				_UpdateSearchIcon();
 
 private:
 			Model				fModel;

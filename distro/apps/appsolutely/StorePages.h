@@ -31,6 +31,7 @@ struct StoreApp;
 namespace BAppearanceKit {
 	class BAccentButton;
 	class BActionCard;
+	class BPageHeader;
 	class BSegmentedControl;
 }
 
@@ -133,6 +134,7 @@ private:
 			BString				fQuery;
 			BCheckBox*			fMadeForR5;
 			BCheckBox*			fInstalled;
+			BCheckBox*			fFree;
 			std::vector<BCheckBox*>
 								fGroups;
 			BRadioButton*		fBestMatch;
@@ -159,8 +161,8 @@ public:
 private:
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
-			BStringView*		fHeading;
-			BStringView*		fLine;
+			BAppearanceKit::BPageHeader*
+								fHeader;
 			BAppearanceKit::BSegmentedControl*
 								fWhich;
 			BPopUpMenu*			fSortMenu;
@@ -184,8 +186,8 @@ public:
 private:
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
-			BStringView*		fHeading;
-			BStringView*		fLine;
+			BAppearanceKit::BPageHeader*
+								fHeader;
 			BAppearanceKit::BAccentButton*
 								fUpdateAll;
 			AppListView*		fList;

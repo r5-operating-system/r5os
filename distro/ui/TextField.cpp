@@ -8,6 +8,7 @@
 
 #include "FieldFrame.h"
 
+#include <Bitmap.h>
 #include <Button.h>
 #include <ControlLook.h>
 #include <Font.h>
@@ -295,6 +296,16 @@ BTextField::AttachedToWindow()
 }
 
 
+status_t
+BTextField::SetIcon(const BBitmap* icon, uint32 flags)
+{
+	status_t status = BControl::SetIcon(icon, flags);
+	_LayoutText();
+	Invalidate();
+	return status;
+}
+
+
 void
 BTextField::FrameResized(float width, float height)
 {
@@ -312,6 +323,10 @@ BTextField::_LayoutText()
 	float u = unit();
 	float left = ring_width() + 10.0f * u;
 	float right = ring_width() + 10.0f * u;
+	// SetIcon(): the picture, then 6 to the text
+	const BBitmap* icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
+	if (icon != NULL)
+		left += icon->Bounds().Width() + 1 + 6.0f * u;
 	if (fRightHint.Length() > 0) {
 		BFont small(be_plain_font);
 		small.SetSize(floorf(be_plain_font->Size() * 11.0f / 12.0f));
@@ -354,6 +369,21 @@ BTextField::Draw(BRect updateRect)
 	if (focus)
 		flags |= BControlLook::B_FOCUSED;
 	draw_field_frame(this, bounds, flags);
+
+	// SetIcon(): 1:1 at the left, centred in height (the gray copy when
+	// disabled, if BControl made one)
+	const BBitmap* icon = IconBitmap(IsEnabled() ? B_INACTIVE_ICON_BITMAP
+		: B_DISABLED_ICON_BITMAP);
+	if (icon == NULL)
+		icon = IconBitmap(B_INACTIVE_ICON_BITMAP);
+	if (icon != NULL) {
+		PushState();
+		SetDrawingMode(B_OP_ALPHA);
+		SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		float iconTop = floorf(bounds.top + (bounds.Height() - icon->Bounds().Height()) / 2);
+		DrawBitmap(icon, BPoint(floorf(field.left + 10.0f * u), iconTop));
+		PopState();
+	}
 
 	if (fRightHint.Length() > 0) {
 		BFont small(be_plain_font);

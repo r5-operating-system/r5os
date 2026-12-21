@@ -166,8 +166,11 @@ local engineSources =
 	StorageUtils.cpp
 	StringUtils.cpp
 
-	# ui and ui_generic: the rating views, their star icons and the
-	# scrolling page, unchanged from HaikuDepot
+	# ui and ui_generic: the rating views, their star icons, the
+	# scrolling page, the link and the bitmap view, unchanged from
+	# HaikuDepot
+	BitmapView.cpp
+	LinkView.cpp
 	RatingUtils.cpp
 	RatingView.cpp
 	ScrollableGroupView.cpp

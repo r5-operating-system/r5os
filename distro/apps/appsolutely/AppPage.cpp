@@ -9,6 +9,7 @@
 #include <Application.h>
 #include <Bitmap.h>
 #include <Button.h>
+#include <CardLayout.h>
 #include <Catalog.h>
 #include <ControlLook.h>
 #include <GridView.h>
@@ -34,7 +35,9 @@
 
 #include "AppListView.h"
 #include "BitmapHolder.h"
+#include "BitmapView.h"
 #include "HaikuDepotConstants.h"
+#include "LinkView.h"
 #include "LocaleUtils.h"
 #include "Model.h"
 #include "PackageClassificationInfo.h"
@@ -440,9 +443,14 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 		+ roundf(52 * u)), B_SIZE_UNSET));
 	fTabs->SetValue(kTabAbout);
 
-	BView* about = _BuildAbout();
-	BView* reviews = _BuildReviews();
-	BView* versions = _BuildVersions();
+	// the tabs over a BCardLayout, as the Tracker page in Settings
+	fTabLayout = new BCardLayout();
+	BView* tabPages = new BView("tab pages", 0, fTabLayout);
+	tabPages->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+	fTabLayout->AddView(_BuildAbout());
+	fTabLayout->AddView(_BuildReviews());
+	fTabLayout->AddView(_BuildVersions());
+	fTabLayout->SetVisibleItem(static_cast<int32>(kTabAbout));
 
 	// main: padding 12; the heading card has its own 18
 	BLayoutBuilder::Group<>(this)
@@ -455,13 +463,7 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 			.AddGlue()
 		.End()
 		.AddStrut(roundf(12 * u))
-		.Add(about)
-		.Add(reviews)
-		.Add(versions);
-
-	// The tabs show one of the three; a hidden view takes no room.
-	reviews->Hide();
-	versions->Hide();
+		.Add(tabPages);
 }
 
 
@@ -476,6 +478,8 @@ AppPage::AttachedToWindow()
 	BGroupView::AttachedToWindow();
 	fTabs->SetTarget(this);
 	fOtherVersions->SetTarget(this);
+	if (LinkView* seeAll = dynamic_cast<LinkView*>(fMoreTitle->FindView("see all")))
+		seeAll->SetTarget(NULL, Window());
 	fInstallButton->SetTarget(Window());
 	fStopButton->SetTarget(Window());
 	for (size_t i = 0; i < fThumbnails.size(); i++)
@@ -488,7 +492,8 @@ AppPage::_BuildHeading()
 {
 	float u = unit();
 
-	fIconView = new PictureView("icon");
+	fIconView = new BitmapView("icon");
+	fIconView->SetScaleBitmap(true);
 	fIconView->SetExplicitSize(BSize(roundf(112 * u), roundf(112 * u)));
 
 	fTitleView = new BStringView("title", "");
@@ -518,8 +523,16 @@ AppPage::_BuildHeading()
 	fInstallButton = new InstallButton("install", B_TRANSLATE("Install"),
 		new BMessage(MSG_STORE_INSTALL));
 	fStopButton = new BButton("stop", B_TRANSLATE("Stop"), new BMessage(MSG_STORE_STOP));
-	fOtherVersions = new LinkLabel("other versions", B_TRANSLATE("Install other version…"),
+	fOtherVersions = new LinkView("other versions", B_TRANSLATE("Install other version…"),
 		new BMessage(MSG_STORE_OTHER_VERSIONS));
+	BFont linkFont = store_font(11.5f, false);
+	fOtherVersions->SetFont(&linkFont);
+	BSize linkSize(ceilf(linkFont.StringWidth(B_TRANSLATE("Install other version…"))) + 1,
+		B_SIZE_UNSET);
+	fOtherVersions->SetExplicitMinSize(linkSize);
+	fOtherVersions->SetExplicitMaxSize(linkSize);
+	fOtherVersions->SetExplicitAlignment(BAlignment(B_ALIGN_HORIZONTAL_CENTER,
+		B_ALIGN_VERTICAL_CENTER));
 	fInstallNote = new BStringView("note", "");
 	BFont small(be_plain_font);
 	small.SetSize(roundf(be_plain_font->Size() * 0.9f));
@@ -755,9 +768,12 @@ AppPage::_FillHeading(const StoreApp& app)
 {
 	float u = unit();
 
+	// BitmapHolder takes the icon over
 	BBitmap* icon = StoreCatalog::Icon(*fModel, app.name, roundf(112 * u));
-	fIconView->SetPicture(icon);
-	delete icon;
+	if (icon != NULL)
+		fIconView->SetBitmap(BitmapHolderRef(new BitmapHolder(icon), true));
+	else
+		fIconView->UnsetBitmap();
 
 	fTitleView->SetText(app.title.String());
 	fSummaryView->SetText(app.summary.String());
@@ -817,6 +833,7 @@ AppPage::_FillHeading(const StoreApp& app)
 
 	// the labels sit only here on the app page (L23)
 	empty_group(fLabelsGroup);
+	fLabelsGroup->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
 	if (app.madeForR5) {
 		fLabelsGroup->AddChild(new LabelPill(B_TRANSLATE("Made for R5"), kR5LabelFill,
 			kR5LabelLine, kR5LabelText, kR5LabelDot));
@@ -1052,7 +1069,7 @@ AppPage::_FillAbout(const StoreApp& app)
 	fMoreNames.clear();
 	BString code = category_code(app.package);
 	// "See all" opens the category; there is none without one
-	LinkLabel* seeAll = dynamic_cast<LinkLabel*>(fMoreTitle->FindView("see all"));
+	LinkView* seeAll = dynamic_cast<LinkView*>(fMoreTitle->FindView("see all"));
 	if (seeAll != NULL) {
 		BMessage* message = new BMessage(MSG_STORE_SEE_ALL);
 		message->AddString(STORE_KEY_CODE, code);
@@ -1264,16 +1281,7 @@ AppPage::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kMsgTab:
 		{
-			BView* tabs[] = {
-				FindView("about"),
-				FindView("reviews"),
-				FindView("versions scroll")
-			};
-			for (int32 i = 0; i < 3; i++) {
-				if (tabs[i] == NULL)
-					continue;
-				set_view_shown(tabs[i], i == fTabs->Value());
-			}
+			fTabLayout->SetVisibleItem(fTabs->Value());
 			break;
 		}
 

@@ -43,14 +43,12 @@ void store_draw_faint_label(BView* view, const char* text, BPoint where,
 	rgb_color face);
 	// the faint "Made for R5" of cards and lists (L23): a gold dot and gray
 	// text; \a where is the left end of the baseline
-BView* store_section_title(const char* text, BMessage* seeAll = NULL);
+BView* store_section_title(const char* text, BMessage* seeAll = NULL,
+	BLooper* target = NULL);
 	// a heading of a page (14, heavy) with "See all" at the right when
-	// \a seeAll is set; the link sends it to the window
-BAppearanceKit::BCard* store_page_header(const char* kicker,
-	BStringView** title, BStringView** line, BView* right = NULL);
-	// the card at the top of Categories, Installed and Updates (".ph"):
-	// a small gray kicker, the page's name (22, heavy), one gray line, and
-	// \a right at the right end
+	// \a seeAll is set: HaikuDepot's LinkView, named "see all", which
+	// sends it to \a target (the window; SetTarget() later otherwise)
+
 
 
 /*!	Shows or hides a view once: BView::Show() and Hide() count, and
@@ -151,35 +149,6 @@ public:
 
 private:
 			float				fProgress;
-};
-
-
-/*!	A small text that acts as a link ("Install other version…"). */
-class LinkLabel : public BView {
-public:
-								LinkLabel(const char* name, const char* label,
-									BMessage* message);
-	virtual						~LinkLabel();
-
-			void				SetLabel(const char* label);
-			void				SetTarget(BHandler* target);
-			void				SetMessage(BMessage* message);
-				// takes it over
-
-	virtual	void				AttachedToWindow();
-	virtual	void				Draw(BRect updateRect);
-	virtual	void				MouseDown(BPoint where);
-	virtual	void				MouseMoved(BPoint where, uint32 transit,
-									const BMessage* dragMessage);
-	virtual	BSize				MinSize();
-	virtual	BSize				MaxSize();
-	virtual	BSize				PreferredSize();
-
-private:
-			BString				fLabel;
-			BMessage*			fMessage;
-			BHandler*			fTarget;
-			bool				fHover;
 };
 
 

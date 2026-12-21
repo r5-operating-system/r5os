@@ -65,6 +65,9 @@ public:
 			void				SetOpen(bool open);
 			bool				IsOpen() const;
 			void				SetDimmed(bool dimmed);
+			// The search's words, marked in the name and the summary (the
+			// mockup's <mark>); the colours of BSummaryListItem::SetMatch()
+			void				SetMatch(const char* query);
 
 			// The action under \a where (item coordinates), or -1.
 			int32				ActionAt(BView* owner, BPoint where,
@@ -113,6 +116,7 @@ private:
 			bool				fMadeForR5;
 			bool				fOpen;
 			bool				fDimmed;
+			BString				fMatch;
 			float				fMainHeight;
 			std::vector<BString>
 								fDetailLines;

@@ -375,17 +375,19 @@ StoreWindow::_BuildBottomBar()
 	fSearchField->SetPlaceholder(B_TRANSLATE("Search apps, or what you want to do"));
 	fSearchField->SetRightHint(B_TRANSLATE("Type anywhere"));
 	fSearchField->SetModificationMessage(new BMessage(MSG_STORE_SEARCH));
+	// .field: padding 6 10, as high as the bar's buttons
+	fSearchField->SetCompact(true);
+	// the field takes all the room between the two lines (.field: flex 1)
 	fSearchField->SetExplicitMinSize(BSize(roundf(260 * u), B_SIZE_UNSET));
-	fSearchField->SetExplicitMaxSize(BSize(roundf(480 * u), B_SIZE_UNSET));
+	fSearchField->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	_UpdateSearchIcon();
 
 	// .sepv: a thin line between the page buttons and the field
 	BLayoutBuilder::Group<>(fBottomBar)
 		.Add(fDiscoverButton)
 		.Add(fCategoriesButton)
 		.Add(new BSeparatorView(B_VERTICAL, B_PLAIN_BORDER))
-		.AddGlue()
-		.Add(fSearchField, 2.0f)
-		.AddGlue()
+		.Add(fSearchField, 1.0f)
 		.Add(new BSeparatorView(B_VERTICAL, B_PLAIN_BORDER))
 		.Add(fInstalledButton)
 		.Add(fUpdatesButton);
@@ -437,6 +439,9 @@ StoreWindow::DispatchMessage(BMessage* message, BHandler* handler)
 	if (trace)
 		STORE_TRACE("dispatch '%.4s' start", reinterpret_cast<const char*>(&message->what));
 	_DispatchMessage(message, handler);
+	// the field's magnifier is drawn in the theme's colours
+	if (message->what == B_COLORS_UPDATED)
+		_UpdateSearchIcon();
 	if (trace) {
 		STORE_TRACE("dispatch '%.4s' end, %" B_PRId64 " us",
 			reinterpret_cast<const char*>(&message->what), system_time() - start);
@@ -1359,6 +1364,21 @@ StoreWindow::_SaveNotNow()
 /*!	The store's state sits at the right end of the search field, where it
 	does not take room of its own.
 */
+/*!	The search field's magnifier (.lens): R5's search glyph in the gray of
+	the field's hint, made again when the colours change.
+*/
+void
+StoreWindow::_UpdateSearchIcon()
+{
+	float side = roundf(14 * be_plain_font->Size() / 12.0f);
+	rgb_color color = mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
+		ui_color(B_DOCUMENT_TEXT_COLOR), 160);
+	BBitmap* lens = r5_glyph_bitmap(R5_GLYPH_SEARCH, side, color);
+	fSearchField->SetIcon(lens);
+	delete lens;
+}
+
+
 void
 StoreWindow::_SetStatus(const BString& text)
 {

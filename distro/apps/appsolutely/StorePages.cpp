@@ -26,6 +26,7 @@
 #include <AccentButton.h>
 #include <ActionCard.h>
 #include <Card.h>
+#include <PageHeader.h>
 #include <R5Icons.h>
 #include <SegmentedControl.h>
 #include <SummaryListView.h>
@@ -54,6 +55,7 @@
 using BAppearanceKit::BAccentButton;
 using BAppearanceKit::BActionCard;
 using BAppearanceKit::BCard;
+using BAppearanceKit::BPageHeader;
 using BAppearanceKit::BSegmentedControl;
 using BAppearanceKit::BSummaryTitleView;
 
@@ -162,6 +164,33 @@ app_row(const StoreApp& app)
 		app.summary.String());
 	item->SetMadeForR5(app.madeForR5);
 	return item;
+}
+
+
+/*!	The card at the top of Categories, Installed and Updates (the mockup's
+	.ph): libr5ui's BPageHeader with its eyebrow, title and subtitle; the
+	page's own controls (\a right) at its right end.
+*/
+static BPageHeader*
+page_header(const char* eyebrow, const char* title, BView* right = NULL)
+{
+	float u = unit();
+	BPageHeader* header = new BPageHeader("page header");
+	if (eyebrow != NULL) {
+		// the mockup's kicker is in capitals
+		BString text(eyebrow);
+		text.ToUpper();
+		header->SetEyebrow(text.String());
+	}
+	header->SetTitle(title);
+	if (right != NULL) {
+		BLayoutBuilder::Group<>(header, B_HORIZONTAL, 0)
+			.SetInsets(0, 0, roundf(18 * u), 0)
+			.AddGlue()
+			.Add(right)
+			.End();
+	}
+	return header;
 }
 
 
@@ -339,7 +368,7 @@ DiscoverPage::_Rail(const char* title, const std::vector<const StoreApp*>& apps,
 	float u = unit();
 	BGroupView* section = new BGroupView(B_VERTICAL, 0);
 	section->GroupLayout()->AddItem(BSpaceLayoutItem::CreateVerticalStrut(roundf(16 * u)));
-	section->AddChild(store_section_title(title, seeAll));
+	section->AddChild(store_section_title(title, seeAll, Window()));
 	section->GroupLayout()->AddItem(BSpaceLayoutItem::CreateVerticalStrut(roundf(8 * u)));
 
 	BGridView* grid = new BGridView(roundf(10 * u), roundf(10 * u));
@@ -594,11 +623,8 @@ CategoriesPage::CategoriesPage(Model* model, StoreCatalog* catalog)
 	fColumns(kCategoryColumns)
 {
 	float u = unit();
-	BStringView* title;
-	BStringView* line;
-	BCard* header = store_page_header(B_TRANSLATE("All apps"), &title, &line);
-	title->SetText(B_TRANSLATE("Categories"));
-	line->SetText(B_TRANSLATE("Pick a category, or search for an app below."));
+	BPageHeader* header = page_header(B_TRANSLATE("All apps"), B_TRANSLATE("Categories"));
+	header->SetSubtitle(B_TRANSLATE("Pick a category, or search for an app below."));
 
 	fGrid = new BGroupView("category grid", B_VERTICAL, 0);
 	fListTitle = new BStringView("list title", "");
@@ -785,6 +811,10 @@ SearchPage::SearchPage(Model* model, StoreCatalog* catalog)
 	fMadeForR5 = new BCheckBox("r5", B_TRANSLATE("Only Made for R5"), new BMessage(kMsgFilter));
 	fInstalled = new BCheckBox("installed", B_TRANSLATE("Installed"),
 		new BMessage(kMsgFilter));
+	// Every app of the store is free; the box is the mockup's, on, and
+	// off shows nothing.
+	fFree = new BCheckBox("free", B_TRANSLATE("Free"), new BMessage(kMsgFilter));
+	fFree->SetValue(B_CONTROL_ON);
 	fBestMatch = new BRadioButton("best match", B_TRANSLATE("Best match"),
 		new BMessage(kMsgFilter));
 	fBestRated = new BRadioButton("best rated", B_TRANSLATE("Best rated"),
@@ -800,6 +830,7 @@ SearchPage::SearchPage(Model* model, StoreCatalog* catalog)
 	layout->AddView(filter_heading(B_TRANSLATE("Show")));
 	layout->AddView(fMadeForR5);
 	layout->AddView(fInstalled);
+	layout->AddView(fFree);
 	layout->AddItem(BSpaceLayoutItem::CreateVerticalStrut(roundf(8 * u)));
 	layout->AddView(filter_heading(B_TRANSLATE("Category")));
 	for (int32 i = 1; i < kShelfCount; i++) {
@@ -864,6 +895,7 @@ SearchPage::AttachedToWindow()
 	BGroupView::AttachedToWindow();
 	fMadeForR5->SetTarget(this);
 	fInstalled->SetTarget(this);
+	fFree->SetTarget(this);
 	fBestMatch->SetTarget(this);
 	fBestRated->SetTarget(this);
 	fNewest->SetTarget(this);
@@ -934,6 +966,9 @@ SearchPage::_FillList()
 			continue;
 		if (fInstalled->Value() == B_CONTROL_ON && !app.installed)
 			continue;
+		// every package is free (no price in HaikuDepot's data)
+		if (fFree->Value() != B_CONTROL_ON)
+			continue;
 		if (!shelves.empty()) {
 			bool in = false;
 			for (size_t j = 0; j < shelves.size() && !in; j++)
@@ -967,6 +1002,7 @@ SearchPage::_FillList()
 	for (size_t i = 0; i < scored.size() && i < static_cast<size_t>(kResultLimit); i++) {
 		const StoreApp& app = *scored[i].app;
 		AppRowItem* item = app_row(app);
+		item->SetMatch(fQuery.String());
 		// Get installs, Open opens what is here (.acc, .btn)
 		if (app.installed)
 			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
@@ -1050,8 +1086,7 @@ InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 	right->AddChild(fWhich);
 	right->AddChild(fSort);
 
-	BCard* header = store_page_header(NULL, &fHeading, &fLine, right);
-	fHeading->SetText(B_TRANSLATE("Installed"));
+	fHeader = page_header(NULL, B_TRANSLATE("Installed"), right);
 
 	fList = new AppListView("installed", model);
 	fList->SetContextMenuEnabled(true);
@@ -1062,7 +1097,7 @@ InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, roundf(10 * u))
 		.SetInsets(roundf(12 * u))
-		.Add(header)
+		.Add(fHeader)
 		.Add(table, 1.0f);
 }
 
@@ -1160,7 +1195,7 @@ InstalledPage::Rebuild()
 	BString size = StoreCatalog::SizeText(total);
 	if (!size.IsEmpty())
 		line << " · " << size;
-	fLine->SetText(line.String());
+	fHeader->SetSubtitle(line.String());
 	fList->SetEmptyText(B_TRANSLATE("Nothing installed from the store yet."));
 }
 
@@ -1209,8 +1244,7 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 	fUpdateAll = new BAccentButton("update all", B_TRANSLATE("Update all"),
 		new BMessage(MSG_STORE_UPDATE_ALL));
 	fUpdateAll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(32 * u)));
-	BCard* header = store_page_header(NULL, &fHeading, &fLine, fUpdateAll);
-	fHeading->SetText(B_TRANSLATE("Updates"));
+	fHeader = page_header(NULL, B_TRANSLATE("Updates"), fUpdateAll);
 
 	fList = new AppListView("updates", model);
 	fList->SetQuietColumns(true);
@@ -1219,7 +1253,7 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 	const float widths[] = { 0, kUpdateVersion, kUpdateDownload };
 	BCard* table = table_card(fList, titles, widths, 3, kUpdateActions);
 
-	fAlsoTitle = store_section_title(B_TRANSLATE("Now also from R5"));
+	fAlsoTitle = store_section_title(B_TRANSLATE("Now also from R5"), NULL);
 	fAlsoList = new AppListView("also from R5", model);
 	fAlsoList->SetQuietColumns(true);
 	BCard* alsoCard = table_card(fAlsoList, NULL, NULL, 0, kAlsoActions, false);
@@ -1229,7 +1263,7 @@ UpdatesPage::UpdatesPage(Model* model, StoreCatalog* catalog)
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.SetInsets(roundf(12 * u))
-		.Add(header)
+		.Add(fHeader)
 		.AddStrut(roundf(10 * u))
 		.Add(table, 1.0f)
 		.AddStrut(roundf(16 * u))
@@ -1300,7 +1334,7 @@ UpdatesPage::Rebuild(const std::set<BString>& notNow)
 		if (!size.IsEmpty())
 			line << " · " << size;
 	}
-	fLine->SetText(line.String());
+	fHeader->SetSubtitle(line.String());
 	fUpdateAll->SetEnabled(updates > 0);
 	fList->SetEmptyText(B_TRANSLATE("No updates."));
 

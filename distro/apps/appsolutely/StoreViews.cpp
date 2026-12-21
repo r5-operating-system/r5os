@@ -6,6 +6,8 @@
 
 #include "StoreViews.h"
 
+#include "LinkView.h"
+
 #include <Bitmap.h>
 #include <Catalog.h>
 #include <ControlLook.h>
@@ -205,7 +207,7 @@ store_draw_faint_label(BView* view, const char* text, BPoint where, rgb_color fa
 
 
 BView*
-store_section_title(const char* text, BMessage* seeAll)
+store_section_title(const char* text, BMessage* seeAll, BLooper* target)
 {
 	// h2: 14, heavy, 16 above and 8 below (the page's spacing gives those)
 	BStringView* title = new BStringView(NULL, text);
@@ -217,51 +219,20 @@ store_section_title(const char* text, BMessage* seeAll)
 	BGroupView* group = new BGroupView(B_HORIZONTAL, 0);
 	group->GroupLayout()->AddView(title, 1.0f);
 	if (seeAll != NULL) {
-		LinkLabel* link = new LinkLabel("see all", B_TRANSLATE("See all"), seeAll);
+		// HaikuDepot's link: the theme's link colours and a hand under the
+		// mouse; 11.5 as the mockup's "See all"
+		LinkView* link = new LinkView("see all", B_TRANSLATE("See all"), seeAll);
+		BFont linkFont = store_font(11.5f, false);
+		link->SetFont(&linkFont);
+		BSize size(ceilf(linkFont.StringWidth(B_TRANSLATE("See all"))) + 1, B_SIZE_UNSET);
+		link->SetExplicitMinSize(size);
+		link->SetExplicitMaxSize(size);
+		if (target != NULL)
+			link->SetTarget(NULL, target);
 		group->GroupLayout()->AddView(link, 0.0f);
-		link->SetExplicitMaxSize(link->MinSize());
 		link->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_BOTTOM));
 	}
 	return group;
-}
-
-
-BAppearanceKit::BCard*
-store_page_header(const char* kicker, BStringView** _title, BStringView** _line,
-	BView* right)
-{
-	float u = unit();
-	BAppearanceKit::BCard* card = new BAppearanceKit::BCard("page header",
-		BAppearanceKit::B_CARD_DOCUMENT);
-	BGroupView* text = new BGroupView(B_VERTICAL, 0);
-	if (kicker != NULL && kicker[0] != '\0') {
-		BStringView* kick = new BStringView("kicker", kicker);
-		BFont font = store_font(10.5f, true);
-		kick->SetFont(&font);
-		kick->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
-		text->AddChild(kick);
-	}
-	BStringView* title = new BStringView("title", "");
-	BFont titleFont = store_font(22, true);
-	title->SetFont(&titleFont);
-	title->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	text->AddChild(title);
-	BStringView* line = new BStringView("line", "");
-	line->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
-	line->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	text->AddChild(line);
-
-	BLayoutBuilder::Group<>(card, B_HORIZONTAL, roundf(14 * u))
-		.SetInsets(roundf(18 * u), roundf(14 * u), roundf(18 * u), roundf(14 * u))
-		.Add(text, 1.0f)
-		.End();
-	if (right != NULL)
-		static_cast<BGroupLayout*>(card->GetLayout())->AddView(right, 0.0f);
-	if (_title != NULL)
-		*_title = title;
-	if (_line != NULL)
-		*_line = line;
-	return card;
 }
 
 
@@ -845,135 +816,6 @@ InstallButton::MinSize()
 	BSize size = BAccentButton::MinSize();
 	size.width = std::max(size.width, roundf(120 * unit()));
 	return size;
-}
-
-
-// #pragma mark - LinkLabel
-
-
-LinkLabel::LinkLabel(const char* name, const char* label, BMessage* message)
-	:
-	BView(name, B_WILL_DRAW),
-	fLabel(label),
-	fMessage(message),
-	fTarget(NULL),
-	fHover(false)
-{
-	SetFlags(Flags() | B_TRANSPARENT_BACKGROUND);
-}
-
-
-LinkLabel::~LinkLabel()
-{
-	delete fMessage;
-}
-
-
-void
-LinkLabel::SetLabel(const char* label)
-{
-	fLabel = label;
-	InvalidateLayout();
-	Invalidate();
-}
-
-
-void
-LinkLabel::SetMessage(BMessage* message)
-{
-	delete fMessage;
-	fMessage = message;
-}
-
-
-void
-LinkLabel::SetTarget(BHandler* target)
-{
-	fTarget = target;
-}
-
-
-void
-LinkLabel::AttachedToWindow()
-{
-	BView::AttachedToWindow();
-	SetViewColor(B_TRANSPARENT_COLOR);
-	BFont font(be_plain_font);
-	font.SetSize(roundf(be_plain_font->Size() * 0.9f));
-	SetFont(&font);
-	if (fTarget == NULL)
-		fTarget = Window();
-}
-
-
-void
-LinkLabel::Draw(BRect updateRect)
-{
-	BFont font;
-	GetFont(&font);
-	font_height height;
-	font.GetHeight(&height);
-	rgb_color link = ui_color(B_LINK_TEXT_COLOR);
-	if (fHover)
-		link = ui_color(B_LINK_HOVER_COLOR);
-	SetHighColor(link);
-	SetDrawingMode(B_OP_OVER);
-	float width = font.StringWidth(fLabel.String());
-	float x = roundf((Bounds().Width() - width) / 2);
-	float y = ceilf(height.ascent);
-	DrawString(fLabel.String(), BPoint(x, y));
-	if (fHover)
-		StrokeLine(BPoint(x, y + 1), BPoint(x + width, y + 1));
-}
-
-
-void
-LinkLabel::MouseDown(BPoint where)
-{
-	if (fMessage == NULL || fTarget == NULL)
-		return;
-	BMessage copy(*fMessage);
-	BMessenger(fTarget).SendMessage(&copy, static_cast<BHandler*>(NULL), 0);
-}
-
-
-void
-LinkLabel::MouseMoved(BPoint where, uint32 transit, const BMessage* dragMessage)
-{
-	bool hover = transit == B_ENTERED_VIEW || transit == B_INSIDE_VIEW;
-	if (hover != fHover) {
-		fHover = hover;
-		Invalidate();
-	}
-}
-
-
-BSize
-LinkLabel::MinSize()
-{
-	BFont font;
-	GetFont(&font);
-	font_height height;
-	font.GetHeight(&height);
-	return BLayoutUtils::ComposeSize(ExplicitMinSize(),
-		BSize(ceilf(font.StringWidth(fLabel.String())) + 2,
-			ceilf(height.ascent + height.descent) + 2));
-}
-
-
-BSize
-LinkLabel::MaxSize()
-{
-	BSize size = MinSize();
-	size.width = B_SIZE_UNLIMITED;
-	return BLayoutUtils::ComposeSize(ExplicitMaxSize(), size);
-}
-
-
-BSize
-LinkLabel::PreferredSize()
-{
-	return MinSize();
 }
 
 
