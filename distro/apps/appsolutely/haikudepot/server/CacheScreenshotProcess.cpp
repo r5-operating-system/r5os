@@ -48,6 +48,18 @@ CacheScreenshotProcess::Description()
 status_t
 CacheScreenshotProcess::RunInternal()
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// one already on disk is reported without the network
+	bool present = false;
+	if (fModel->GetPackageScreenshotRepository()->HasCachedScreenshot(fScreenshotCoordinate,
+			&present) == B_OK
+		&& present) {
+		return fModel->GetPackageScreenshotRepository()->CacheScreenshot(fScreenshotCoordinate);
+	}
+// SPDX-SnippetEnd
+
 	if (!ServerHelper::IsNetworkAvailable()) {
 		HDINFO("no network so will not cache screenshot");
 		return B_OK;

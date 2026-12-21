@@ -634,7 +634,6 @@ StoreWindow::MessageReceived(BMessage* message)
 }
 
 
-/*!	Called by the model from any thread: one message at a time. */
 /*!	The engine's threads, and the window's own when it starts a process,
 	call PackagesChanged(), ScreenshotCached() and CoordinatorChanged().
 	None of them waits on the window's port: they leave the news here and
@@ -652,15 +651,28 @@ StoreWindow::PackagesChanged(uint32 changes)
 }
 
 
+/*!	On the thread of the process that cached the screenshot: the picture is
+	decoded here, from the disk cache, so the window only hands the finished
+	bitmap to the cards. In the third QEMU test (21 Dec 2026) the window read
+	each one with LoadScreenshot(), which downloads it again and reports
+	that download here once more: about half a second each on the window's
+	thread, and the news doubled with every batch.
+*/
 void
 StoreWindow::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 {
 	BMessage archive;
 	if (coordinate.Archive(&archive) != B_OK)
 		return;
+	BitmapHolderRef picture;
+	if (fModel.GetPackageScreenshotRepository()->LoadCachedScreenshot(coordinate, picture)
+			!= B_OK
+		|| !picture.IsSet()) {
+		return;
+	}
 	{
 		AutoLocker<BLocker> lock(&fNewsLock);
-		fCachedScreenshots.push_back(archive);
+		fCachedScreenshots.push_back(std::make_pair(archive, picture));
 	}
 	_WakeWindow();
 }
@@ -720,7 +732,7 @@ void
 StoreWindow::_TakeEngineNews()
 {
 	std::deque<std::pair<BString, BMessage> > states;
-	std::vector<BMessage> screenshots;
+	std::vector<std::pair<BMessage, BitmapHolderRef> > screenshots;
 	{
 		AutoLocker<BLocker> lock(&fNewsLock);
 		states.swap(fCoordinatorStates);
@@ -740,7 +752,8 @@ StoreWindow::_TakeEngineNews()
 	}
 
 	for (size_t i = 0; i < screenshots.size(); i++) {
-		ScreenshotCoordinate coordinate(&screenshots[i]);
+		ScreenshotCoordinate coordinate(&screenshots[i].first);
+		fCatalog.AddPicture(coordinate, screenshots[i].second);
 		fDiscover->ScreenshotCached(coordinate);
 		fAppPage->ScreenshotCached(coordinate);
 	}

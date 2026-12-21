@@ -331,6 +331,27 @@ StoreCatalog::Icon(Model& model, const BString& name, float side)
 }
 
 
+void
+StoreCatalog::AddPicture(const ScreenshotCoordinate& coordinate, const BitmapHolderRef& picture)
+{
+	if (coordinate.IsValid() && picture.IsSet() && picture->Bitmap() != NULL)
+		fPictures[coordinate.CacheFilename()] = picture;
+}
+
+
+const BBitmap*
+StoreCatalog::Picture(const ScreenshotCoordinate& coordinate) const
+{
+	if (!coordinate.IsValid())
+		return NULL;
+	std::map<BString, BitmapHolderRef>::const_iterator found
+		= fPictures.find(coordinate.CacheFilename());
+	if (found == fPictures.end())
+		return NULL;
+	return found->second->Bitmap();
+}
+
+
 /*static*/ ScreenshotCoordinate
 StoreCatalog::Screenshot(const PackageInfoRef& package, int32 index)
 {

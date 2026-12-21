@@ -94,30 +94,8 @@ empty_group(BView* group)
 }
 
 
-static BBitmap*
-cached_screenshot(Model* model, const ScreenshotCoordinate& coordinate)
-{
-	if (!coordinate.IsValid())
-		return NULL;
-	PackageScreenshotRepository* repository = model->GetPackageScreenshotRepository();
-	bool cached = false;
-	BitmapHolderRef holder;
-	if (repository->HasCachedScreenshot(coordinate, &cached) != B_OK || !cached
-		|| repository->LoadScreenshot(coordinate, holder) != B_OK || !holder.IsSet()
-		|| holder->Bitmap() == NULL) {
-		return NULL;
-	}
-	BBitmap* copy = new(std::nothrow) BBitmap(holder->Bitmap());
-	if (copy != NULL && copy->InitCheck() != B_OK) {
-		delete copy;
-		return NULL;
-	}
-	return copy;
-}
-
-
 static BActionCard*
-app_card(Model* model, const StoreApp& app, bool withPicture)
+app_card(Model* model, const StoreCatalog* catalog, const StoreApp& app, bool withPicture)
 {
 	float u = unit();
 	BMessage* message = new BMessage(MSG_STORE_SHOW_APP);
@@ -130,9 +108,8 @@ app_card(Model* model, const StoreApp& app, bool withPicture)
 	card->SetIcon(icon);
 	delete icon;
 	if (withPicture) {
-		BBitmap* picture = cached_screenshot(model, StoreCatalog::Screenshot(app.package, 0));
-		card->SetPicture(picture);
-		delete picture;
+		// decoded off the window's thread (StoreWindow::ScreenshotCached())
+		card->SetPicture(catalog->Picture(StoreCatalog::Screenshot(app.package, 0)));
 	}
 	// "Made for R5" faint on cards: gray text with a small gold dot (L23)
 	if (app.madeForR5) {
@@ -207,7 +184,7 @@ DiscoverPage::_Section(const char* title, const std::vector<const StoreApp*>& ap
 
 	BGridView* grid = new BGridView(roundf(12 * u), roundf(12 * u));
 	for (size_t i = 0; i < apps.size(); i++) {
-		BActionCard* card = app_card(fModel, *apps[i], true);
+		BActionCard* card = app_card(fModel, fCatalog, *apps[i], true);
 		grid->GridLayout()->AddView(card, i % fColumns, i / fColumns);
 		fCards[apps[i]->name].push_back(card);
 		fShown.push_back(apps[i]->name);
@@ -249,11 +226,10 @@ DiscoverPage::Rebuild()
 		const StoreApp* app = featured[i];
 		fBanner->AddApp(app->name.String(), app->title.String(), app->summary.String(),
 			app->madeForR5, StoreCatalog::Icon(*fModel, app->name, roundf(64 * u)));
-		BBitmap* picture = cached_screenshot(fModel, StoreCatalog::Screenshot(app->package, 0));
-		if (picture != NULL) {
+		const BBitmap* picture
+			= fCatalog->Picture(StoreCatalog::Screenshot(app->package, 0));
+		if (picture != NULL)
 			fBanner->SetPicture(app->name.String(), picture);
-			delete picture;
-		}
 		fShown.push_back(app->name);
 	}
 	if (fBanner->CountApps() > 0)
@@ -291,14 +267,13 @@ DiscoverPage::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 		const StoreApp* app = fCatalog->Find(fShown[i]);
 		if (app == NULL || StoreCatalog::Screenshot(app->package, 0) != coordinate)
 			continue;
-		BBitmap* picture = cached_screenshot(fModel, coordinate);
+		const BBitmap* picture = fCatalog->Picture(coordinate);
 		if (picture == NULL)
 			continue;
 		fBanner->SetPicture(app->name.String(), picture);
 		std::vector<BActionCard*>& cards = fCards[app->name];
 		for (size_t j = 0; j < cards.size(); j++)
 			cards[j]->SetPicture(picture);
-		delete picture;
 	}
 }
 
@@ -311,12 +286,10 @@ DiscoverPage::WantedScreenshots() const
 		const StoreApp* app = fCatalog->Find(fShown[i]);
 		if (app == NULL)
 			continue;
+		// every one not decoded yet; one on disk comes through the same path
 		ScreenshotCoordinate coordinate = StoreCatalog::Screenshot(app->package, 0);
-		bool cached = false;
 		if (coordinate.IsValid()
-			&& fModel->GetPackageScreenshotRepository()->HasCachedScreenshot(coordinate,
-				&cached) == B_OK
-			&& !cached
+			&& fCatalog->Picture(coordinate) == NULL
 			&& std::find(wanted.begin(), wanted.end(), coordinate) == wanted.end()) {
 			wanted.push_back(coordinate);
 		}

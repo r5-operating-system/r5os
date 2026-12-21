@@ -165,14 +165,59 @@ PackageScreenshotRepository::CacheScreenshot(const ScreenshotCoordinate& coord)
 	bool present = false;
 	status_t result = HasCachedScreenshot(coord, &present);
 
-	if (result == B_OK && present)
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// A screenshot already on disk is reported as well, so a listener that
+	// decodes pictures off its window thread gets it the same way.
+	if (result == B_OK && present) {
+		fListener->ScreenshotCached(coord);
 		return result;
+	}
+// SPDX-SnippetEnd
 
 	if (result == B_OK)
 		result = _DownloadToLocalFile(coord, _DeriveCachePath(coord));
 
 	return result;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+/*!	Decodes the screenshot from the disk cache only; never downloads.
+	B_ENTRY_NOT_FOUND (or another error) when it is not cached. LoadScreenshot()
+	downloads again each time, and reports that download to the listener.
+*/
+status_t
+PackageScreenshotRepository::LoadCachedScreenshot(const ScreenshotCoordinate& coord,
+	BitmapHolderRef& bitmapHolderRef)
+{
+	if (!coord.IsValid())
+		return B_BAD_VALUE;
+
+	bool present = false;
+	status_t result = HasCachedScreenshot(coord, &present);
+	if (result != B_OK)
+		return result;
+	if (!present)
+		return B_ENTRY_NOT_FOUND;
+
+	BPositionIO* data = NULL;
+	result = _CreateCachedData(coord, &data);
+	if (result != B_OK)
+		return result;
+
+	ObjectDeleter<BPositionIO> dataDeleter(data);
+	BBitmap* bitmap = BTranslationUtils::GetBitmap(data);
+	if (bitmap == NULL)
+		return B_IO_ERROR;
+
+	bitmapHolderRef.SetTo(new(std::nothrow) BitmapHolder(bitmap), true);
+	return bitmapHolderRef.IsSet() ? B_OK : B_NO_MEMORY;
+}
+// SPDX-SnippetEnd
 
 
 status_t

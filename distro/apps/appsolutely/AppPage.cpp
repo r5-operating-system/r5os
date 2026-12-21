@@ -749,14 +749,10 @@ AppPage::WantedScreenshots() const
 		return wanted;
 	int32 count = std::min(fPackage->ScreenshotInfo()->Count(), kThumbnailCount);
 	for (int32 i = 0; i < count; i++) {
+		// every one not decoded yet; one on disk comes through the same path
 		ScreenshotCoordinate coordinate = _Coordinate(i);
-		bool cached = false;
-		if (coordinate.IsValid()
-			&& fModel->GetPackageScreenshotRepository()->HasCachedScreenshot(coordinate,
-				&cached) == B_OK
-			&& !cached) {
+		if (coordinate.IsValid() && fCatalog->Picture(coordinate) == NULL)
 			wanted.push_back(coordinate);
-		}
 	}
 	return wanted;
 }
@@ -765,22 +761,9 @@ AppPage::WantedScreenshots() const
 void
 AppPage::_LoadScreenshot(int32 index, PictureView* view)
 {
-	ScreenshotCoordinate coordinate = _Coordinate(index);
-	if (!coordinate.IsValid()) {
-		view->SetPicture(NULL);
-		return;
-	}
-	bool cached = false;
-	BitmapHolderRef holder;
-	if (fModel->GetPackageScreenshotRepository()->HasCachedScreenshot(coordinate, &cached)
-			== B_OK
-		&& cached
-		&& fModel->GetPackageScreenshotRepository()->LoadScreenshot(coordinate, holder)
-			== B_OK
-		&& holder.IsSet()) {
-		view->SetPicture(holder->Bitmap());
-	} else
-		view->SetPicture(NULL);
+	// decoded off the window's thread (StoreWindow::ScreenshotCached());
+	// NULL until it arrives
+	view->SetPicture(fCatalog->Picture(_Coordinate(index)));
 }
 
 

@@ -169,8 +169,10 @@ private:
 			std::deque<std::pair<BString, BMessage> >
 								fCoordinatorStates;
 				// the latest state of each coordinator, by identifier
-			std::vector<BMessage>
+			std::vector<std::pair<BMessage, BitmapHolderRef> >
 								fCachedScreenshots;
+				// the coordinate, archived, and its picture decoded on the
+				// engine's thread
 			int32				fWakePosted;
 			std::deque<BMessage>
 								fLocalMessages;

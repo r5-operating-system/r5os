@@ -14,6 +14,7 @@
 #include <map>
 #include <vector>
 
+#include "BitmapHolder.h"
 #include "Model.h"
 #include "PackageInfo.h"
 #include "ScreenshotCoordinate.h"
@@ -100,6 +101,13 @@ public:
 									const BPackageKit::BPackageVersion& version);
 	static	BString				DateText(bigtime_t seconds);
 
+			// Screenshots decoded off the window's thread, kept for the
+			// pages (window thread only). Picture() is NULL when it has not
+			// arrived; the catalog keeps the bitmap.
+			void				AddPicture(const ScreenshotCoordinate& coordinate,
+									const BitmapHolderRef& picture);
+	const	BBitmap*			Picture(const ScreenshotCoordinate& coordinate) const;
+
 private:
 			std::vector<StoreApp>
 								fApps;
@@ -107,6 +115,8 @@ private:
 								fIndex;
 			int32				fUpdates;
 			int32				fAlsoFromR5;
+			std::map<BString, BitmapHolderRef>
+								fPictures;
 };
 
 

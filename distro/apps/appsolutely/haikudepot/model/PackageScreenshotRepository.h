@@ -47,6 +47,12 @@ public:
 
 			status_t			HasCachedScreenshot(const ScreenshotCoordinate& coord, bool* value);
 			status_t			CacheScreenshot(const ScreenshotCoordinate& coord);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			status_t			LoadCachedScreenshot(const ScreenshotCoordinate& coord,
+									BitmapHolderRef& bitmapHolderRef);
+// SPDX-SnippetEnd
 
 private:
 			WebAppInterfaceRef	_WebApp();
