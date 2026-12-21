@@ -72,6 +72,14 @@ struct BToolButton::Data {
 };
 
 
+static float
+px(float pixels)
+{
+	float size = be_plain_font != NULL ? be_plain_font->Size() : 12.0f;
+	return roundf(pixels * std::max(size, 9.0f) / 12.0f);
+}
+
+
 // The count's pill: the small font, 3 above and below, 5 at the sides.
 static BSize
 count_pill_size(const BView* view, int32 count)
@@ -86,14 +94,6 @@ count_pill_size(const BView* view, int32 count)
 	float textHeight = ceilf(height.ascent + height.descent);
 	return BSize(std::max(ceilf(font.StringWidth(text.String())) + px(10),
 		textHeight + px(4)), textHeight + px(4));
-}
-
-
-static float
-px(float pixels)
-{
-	float size = be_plain_font != NULL ? be_plain_font->Size() : 12.0f;
-	return roundf(pixels * std::max(size, 9.0f) / 12.0f);
 }
 
 

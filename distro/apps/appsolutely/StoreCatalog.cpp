@@ -159,13 +159,16 @@ StoreCatalog::Rebuild(Model& model)
 				bool isR5 = IsR5Depot(model, PackageUtils::DepotName(*itVersion));
 				if (isR5 && !r5Package.IsSet())
 					r5Package = *itVersion;
-				if (!isR5 && version.IsSet() && *version == app.installedVersion)
+				if (!isR5 && version.IsSet() && version->Compare(app.installedVersion) == 0)
 					fromOtherSource = true;
 			}
 
 			if (r5Package.IsSet()) {
 				PackageVersionRef r5Version = PackageUtils::Version(r5Package);
-				bool sameAsR5 = r5Version.IsSet() && *r5Version == app.installedVersion;
+				// Compare(), not ==: PackageVersion::operator== also compares the
+				// time the package was made, which the installed version lacks.
+				bool sameAsR5 = r5Version.IsSet()
+					&& r5Version->Compare(app.installedVersion) == 0;
 				if (!sameAsR5 && fromOtherSource) {
 					// P3: R5 has it now too; nothing moves without a yes.
 					app.alsoFromR5 = true;

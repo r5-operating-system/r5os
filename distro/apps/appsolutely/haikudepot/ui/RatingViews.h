@@ -12,6 +12,9 @@
 #pragma once
 
 #include <algorithm>
+#include <math.h>
+
+#include <String.h>
 
 #include <GridView.h>
 #include <GroupView.h>

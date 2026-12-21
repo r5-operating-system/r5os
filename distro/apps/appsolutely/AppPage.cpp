@@ -1019,7 +1019,7 @@ AppPage::_FillVersions(const StoreApp& app)
 		item->AddColumn(StoreCatalog::SizeText(PackageUtils::Size(package)).String(), 70);
 
 		bool installedThis = app.installed && packageVersion.IsSet()
-			&& *packageVersion == app.installedVersion;
+			&& packageVersion->Compare(app.installedVersion) == 0;
 		DepotInfoRef depotInfo = fModel->DepotForName(depot);
 		bool canInstall = depotInfo.IsSet() && !depotInfo->IsListedWithoutRepository();
 		if (installedThis)
