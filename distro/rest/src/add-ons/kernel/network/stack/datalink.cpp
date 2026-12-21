@@ -927,6 +927,20 @@ interface_protocol_control(net_datalink_protocol* _protocol, int32 option,
 						->ifra_destination,
 					sizeof(sockaddr_storage));
 			}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (status == B_OK) {
+				// the flags user space sets with SIOCAIFADDR/SIOCSALIAS
+				// (InterfaceAddress::SetTo() and Interface::Control())
+				uint32 flags = address->flags & (IFAF_AUTO_CONFIGURED
+					| IFAF_CONFIGURING | IFAF_TENTATIVE);
+				status = user_memcpy(
+					&((struct ifaliasreq*)argument)->ifra_flags, &flags,
+					sizeof(flags));
+			}
+// SPDX-SnippetEnd
 
 			address->ReleaseReference();
 
