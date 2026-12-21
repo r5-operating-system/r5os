@@ -14,10 +14,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 #include <Entry.h>
 #include <File.h>
-#include <FileIO.h>
 #include <support/ZlibCompressionAlgorithm.h>
-
-#include <stdio.h>
 // SPDX-SnippetEnd
 
 #include "DataIOUtils.h"
@@ -211,18 +208,17 @@ ServerIconExportUpdateProcess::_GunzipIfNeeded(const BPath& path)
 	unpackedPathString.Append(".unpacked");
 	BPath unpackedPath(unpackedPathString.String());
 
-	FILE* inputFile = fopen(path.Path(), "rb");
-	if (inputFile == NULL)
-		return B_IO_ERROR;
-	BFileIO rawInput(inputFile, true);
+	// BFile owns its file and closes it on every way out
+	BFile rawInput(path.Path(), B_READ_ONLY);
+	status_t result = rawInput.InitCheck();
+	if (result != B_OK)
+		return result;
 
-	FILE* outputFile = fopen(unpackedPath.Path(), "wb");
-	if (outputFile == NULL)
-		return B_IO_ERROR;
-
-	status_t result;
 	{
-		BFileIO output(outputFile, true);
+		BFile output(unpackedPath.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+		result = output.InitCheck();
+		if (result != B_OK)
+			return result;
 		BDataIO* decompressedInput = NULL;
 		result = BZlibCompressionAlgorithm().CreateDecompressingInputStream(&rawInput,
 			new BZlibDecompressionParameters(), decompressedInput);

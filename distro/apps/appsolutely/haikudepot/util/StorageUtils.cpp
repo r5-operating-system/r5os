@@ -128,8 +128,14 @@ StorageUtils::RemoveWorkingDirectoryContents()
 	if (result == B_OK)
 		result = path.Append(CACHE_DIRECTORY_APP);
 
-	bool exists;
-	bool isDirectory;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// ExistsObject() sets both, and they are only read after it ran; set
+	// here too, so no path reads them unset
+	bool exists = false;
+	bool isDirectory = false;
+// SPDX-SnippetEnd
 
 	if (result == B_OK)
 		result = ExistsObject(path, &exists, &isDirectory, NULL);

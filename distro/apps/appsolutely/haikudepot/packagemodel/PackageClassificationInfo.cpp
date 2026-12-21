@@ -178,6 +178,11 @@ PackageClassificationInfoBuilder::PackageClassificationInfoBuilder(
 	fProminence(PROMINANCE_ORDERING_NONE),
 	fIsNativeDesktop(false)
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	fIsDesktop = false;
+// SPDX-SnippetEnd
 	fSource = value;
 }
 
@@ -203,6 +208,13 @@ PackageClassificationInfoBuilder::_Init(const PackageClassificationInfo* value)
 	for (int32 i = value->CountCategories() - 1; i >= 0; i--)
 		fCategories.push_back(value->CategoryAtIndex(i));
 	fProminence = value->Prominence();
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// the source's desktop flag too: a builder made from a source lost it
+	// on its first change
+	fIsDesktop = value->IsDesktop();
+// SPDX-SnippetEnd
 	fIsNativeDesktop = value->IsNativeDesktop();
 }
 
