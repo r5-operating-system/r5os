@@ -429,6 +429,7 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 	BGroupView("app page", B_VERTICAL, 0),
 	fModel(model),
 	fCatalog(catalog),
+	fActionProgress(-1.0f),
 	fScreenshotIndex(0),
 	fColumns(kMoreLikeThisCount)
 {
@@ -920,12 +921,26 @@ AppPage::_FillHeading(const StoreApp& app)
 
 
 void
-AppPage::SetActionStatus(const BString& packageName, const BString& status)
+AppPage::SetActionBusy(const BString& packageName, bool busy)
 {
-	if (fActionPackage == packageName && fActionStatus == status)
+	bool changed = busy ? fBusyPackages.insert(packageName).second
+		: fBusyPackages.erase(packageName) > 0;
+	if (changed && packageName == fPackageName)
+		UpdateInstallState();
+}
+
+
+void
+AppPage::SetActionStatus(const BString& packageName, const BString& status,
+	float progress)
+{
+	if (fActionPackage == packageName && fActionStatus == status
+		&& fActionProgress == progress) {
 		return;
+	}
 	fActionPackage = status.IsEmpty() ? BString() : packageName;
 	fActionStatus = status;
+	fActionProgress = progress;
 	if (packageName == fPackageName)
 		UpdateInstallState();
 }
@@ -948,18 +963,25 @@ AppPage::UpdateInstallState()
 	BString label;
 	BString note;
 	bool enabled = true;
-	bool busy = state == PENDING || state == DOWNLOADING;
+	// the package's own state only covers its own download; the job runs
+	// on while the other packages download and install (lead, 21 Dec 2026)
+	bool busy = state == PENDING || state == DOWNLOADING
+		|| fBusyPackages.find(fPackageName) != fBusyPackages.end();
 
 	if (busy) {
-		fInstallButton->SetProgress(state == DOWNLOADING
-			? PackageUtils::DownloadProgress(package) : 0.0f);
+		// the whole job (every package it downloads, by size) when the
+		// window has it; else this package's own download
+		float progress = state == DOWNLOADING ? PackageUtils::DownloadProgress(package) : 0.0f;
+		if (fActionPackage == fPackageName && fActionProgress >= 0)
+			progress = fActionProgress;
+		fInstallButton->SetProgress(progress);
 	} else
 		fInstallButton->SetProgress(-1);
 
 	if (app->installed && app->update.IsSet()) {
 		label = B_TRANSLATE("Update");
 		message = new BMessage(MSG_STORE_UPDATE);
-	} else if (app->installed || state == ACTIVATED || state == INSTALLED) {
+	} else if (app->installed || (!busy && (state == ACTIVATED || state == INSTALLED))) {
 		label = B_TRANSLATE("Open");
 		message = new BMessage(MSG_STORE_OPEN);
 	} else {
@@ -1071,6 +1093,29 @@ AppPage::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 
 
 void
+AppPage::ScreenshotMissing(const ScreenshotCoordinate& coordinate)
+{
+	for (size_t i = 0; i < fMoreNames.size(); i++) {
+		const StoreApp* app = fCatalog->Find(fMoreNames[i]);
+		if (app != NULL && StoreCatalog::Screenshot(app->package, 0) == coordinate)
+			fMoreCards[i]->SetPictureArea(false);
+	}
+}
+
+
+/*!	Whether a card of \a app has a picture: the server lists one and did
+	not fail to give it (the rule of Discover's rails).
+*/
+bool
+AppPage::_HasPicture(const StoreApp& app) const
+{
+	return app.package->ScreenshotInfo().IsSet()
+		&& app.package->ScreenshotInfo()->Count() > 0
+		&& !fCatalog->PictureMissing(StoreCatalog::Screenshot(app.package, 0));
+}
+
+
+void
 AppPage::_FillAbout(const StoreApp& app)
 {
 	float u = unit();
@@ -1169,10 +1214,7 @@ AppPage::_FillAbout(const StoreApp& app)
 			});
 		// apps with a screenshot first, as on Discover's rails
 		std::stable_partition(similar.begin(), similar.end(),
-			[](const StoreApp* app) {
-				return app->package->ScreenshotInfo().IsSet()
-					&& app->package->ScreenshotInfo()->Count() > 0;
-			});
+			[this](const StoreApp* app) { return _HasPicture(*app); });
 	}
 	for (int32 i = 0; i < static_cast<int32>(similar.size())
 			&& i < std::min(kMoreLikeThisCount, fColumns); i++) {
@@ -1187,8 +1229,7 @@ AppPage::_FillAbout(const StoreApp& app)
 		delete icon;
 		// the same card as Discover's rails (.app), its picture on top; an
 		// app without screenshots has no picture's place (no empty box)
-		if (similar[i]->package->ScreenshotInfo().IsSet()
-			&& similar[i]->package->ScreenshotInfo()->Count() > 0) {
+		if (_HasPicture(*similar[i])) {
 			card->SetPictureArea(true);
 			card->SetPicture(fCatalog->Picture(
 				StoreCatalog::Screenshot(similar[i]->package, 0)));

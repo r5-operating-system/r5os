@@ -529,32 +529,29 @@ InstallPackageProcess::_DeriveDescription()
 	off_t downloadedSize = _DownloadedSize();
 	BString result;
 
-	if (downloadedSize > 0) {
-		if (packageNames.size() > 1) {
-			result = B_TRANSLATE(
-				"Downloading and installing \"%MainPackageName%\" + %CountOtherPackages% other(s)");
-			result.ReplaceAll("%CountOtherPackages%", BString() << (packageNames.size() - 1));
-		} else {
-			result = B_TRANSLATE("Downloading and installing \"%MainPackageName%\"");
-		}
-
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Shown under the app's install button (250 wide), where the app's name
+	// is already in the heading: short, and the count for a job with
+	// dependencies; the bar shows how far (lead, 21 Dec 2026).
+	if (downloadedSize > 0 && packageNames.size() > 1) {
+		result = B_TRANSLATE("Downloading %CountPackages% packages");
+		result.ReplaceAll("%CountPackages%", BString() << packageNames.size());
+	} else if (downloadedSize > 0) {
 		char buffer[256];
 		string_for_size(downloadedSize, buffer, sizeof(buffer));
-
+		result = B_TRANSLATE("Downloading");
 		result << " (" << buffer;
-
 		off_t totalSize = _TotalSizeIfKnown(_FindPackagesByNames(packageNames));
-
 		if (totalSize > 0) {
 			string_for_size(totalSize, buffer, sizeof(buffer));
 			result << " / " << buffer;
 		}
-
 		result << ")";
-
-	} else {
-		result = B_TRANSLATE("Prepare installation for \"%MainPackageName%\"");
-	}
+	} else
+		result = B_TRANSLATE("Preparing the installation…");
+// SPDX-SnippetEnd
 
 	result.ReplaceAll("%MainPackageName%", fPackageName);
 

@@ -11,6 +11,7 @@
 #include <Window.h>
 
 #include <deque>
+#include <map>
 #include <set>
 #include <utility>
 #include <vector>
@@ -77,6 +78,8 @@ private:
 		ProcessCoordinator*	coordinator;
 		BString				packageName;
 			// set for an install, an update and a removal
+		bool				stopping;
+			// Stop or a close asked it to stop; it shows "Stopping…"
 	};
 
 			void				_DispatchMessage(BMessage* message, BHandler* handler);
@@ -183,6 +186,10 @@ private:
 			int32				fColumns;
 			BMessageRunner*		fRebuildRunner;
 			std::set<BString>	fRequestedScreenshots;
+			std::map<BString, ScreenshotCoordinate>
+								fScreenshotJobs;
+				// the screenshot each fetching job is for, by the job's
+				// identifier: one that fails marks the picture missing
 			std::set<BString>	fRequestedDetails;
 			std::set<BString>	fNotNow;
 			BString				fStatus;

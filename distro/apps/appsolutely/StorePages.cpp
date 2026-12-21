@@ -129,13 +129,14 @@ empty_group(BView* group)
 
 
 /*!	Whether the server lists a screenshot of \a app (bulk data, known
-	before any picture is fetched).
+	before any picture is fetched), and did not fail to give it.
 */
 static bool
-has_screenshot(const StoreApp& app)
+has_screenshot(const StoreCatalog* catalog, const StoreApp& app)
 {
 	return app.package->ScreenshotInfo().IsSet()
-		&& app.package->ScreenshotInfo()->Count() > 0;
+		&& app.package->ScreenshotInfo()->Count() > 0
+		&& !catalog->PictureMissing(StoreCatalog::Screenshot(app.package, 0));
 }
 
 
@@ -395,10 +396,11 @@ DiscoverPage::_Rail(const char* title, const std::vector<const StoreApp*>& apps,
 	// so no empty box is shown (the grid keeps the row one height)
 	std::vector<const StoreApp*> sorted(apps);
 	std::stable_partition(sorted.begin(), sorted.end(),
-		[](const StoreApp* app) { return has_screenshot(*app); });
+		[this](const StoreApp* app) { return has_screenshot(fCatalog, *app); });
 	BGridView* grid = new BGridView(roundf(10 * u), roundf(10 * u));
 	for (size_t i = 0; i < sorted.size() && static_cast<int32>(i) < fColumns; i++) {
-		BActionCard* card = app_card(fModel, fCatalog, *sorted[i], has_screenshot(*sorted[i]));
+		BActionCard* card = app_card(fModel, fCatalog, *sorted[i],
+			has_screenshot(fCatalog, *sorted[i]));
 		grid->GridLayout()->AddView(card, static_cast<int32>(i), 0);
 		fCards[sorted[i]->name].push_back(card);
 		fShown.push_back(sorted[i]->name);
@@ -436,7 +438,8 @@ DiscoverPage::Rebuild()
 	featured.insert(featured.end(), popular.begin(), popular.end());
 	// only apps with a screenshot: the banner's right half is its picture
 	featured.erase(std::remove_if(featured.begin(), featured.end(),
-		[](const StoreApp* app) { return !has_screenshot(*app); }), featured.end());
+		[this](const StoreApp* app) { return !has_screenshot(fCatalog, *app); }),
+		featured.end());
 	// The second page is the newest of the others, as "New" (the mockup's
 	// slides: App of the week, New, then the shelf of each)
 	if (featured.size() > 2) {
@@ -579,6 +582,20 @@ DiscoverPage::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 		std::vector<BActionCard*>& cards = fCards[app->name];
 		for (size_t j = 0; j < cards.size(); j++)
 			cards[j]->SetPicture(picture);
+	}
+}
+
+
+void
+DiscoverPage::ScreenshotMissing(const ScreenshotCoordinate& coordinate)
+{
+	for (size_t i = 0; i < fShown.size(); i++) {
+		const StoreApp* app = fCatalog->Find(fShown[i]);
+		if (app == NULL || StoreCatalog::Screenshot(app->package, 0) != coordinate)
+			continue;
+		std::vector<BActionCard*>& cards = fCards[app->name];
+		for (size_t j = 0; j < cards.size(); j++)
+			cards[j]->SetPictureArea(false);
 	}
 }
 

@@ -25,6 +25,7 @@
 #include "Logger.h"
 #include "ServerHelper.h"
 #include "ServerSettings.h"
+#include "SharedIcons.h"
 #include "SimpleAlert.h"
 #include "StorageUtils.h"
 #include "StoreWindow.h"
@@ -65,6 +66,11 @@ AppsolutelyApp::AppsolutelyApp()
 AppsolutelyApp::~AppsolutelyApp()
 {
 	AppUtils::SetReportTarget(BMessenger());
+	// The shared icons are statics: let them go while the app_server
+	// connection is still there, as HaikuDepot's App does; otherwise
+	// exit() deletes their bitmaps after it and the program stops in
+	// BBitmap::_CleanUp() on every quit (lead, 21 Dec 2026).
+	SharedIcons::UnsetAllIcons();
 }
 
 

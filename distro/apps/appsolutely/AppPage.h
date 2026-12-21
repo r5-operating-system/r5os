@@ -9,6 +9,7 @@
 #include <GroupView.h>
 #include <String.h>
 
+#include <set>
 #include <vector>
 
 #include "PackageInfo.h"
@@ -58,8 +59,14 @@ public:
 			// \a packageName is doing; shown under the install button
 			// while that app is shown. Empty when it has finished.
 			void				SetActionStatus(const BString& packageName,
-									const BString& status);
+									const BString& status, float progress = -1.0f);
+			// Whether an install, update or removal of \a packageName
+			// runs or waits: Stop stays next to the button until it ends.
+			void				SetActionBusy(const BString& packageName, bool busy);
 			void				ScreenshotCached(const ScreenshotCoordinate& coordinate);
+			// the server had no such screenshot: the card under More like
+			// this loses its picture's place
+			void				ScreenshotMissing(const ScreenshotCoordinate& coordinate);
 			void				ShowVersions();
 			// How many cards side by side (store_card_columns()); the
 			// window builds the page again after a change.
@@ -80,6 +87,7 @@ private:
 			BView*				_BuildVersions();
 
 			void				_FillHeading(const StoreApp& app);
+			bool				_HasPicture(const StoreApp& app) const;
 			void				_FillAbout(const StoreApp& app);
 			void				_FillReviews(const StoreApp& app);
 			void				_FillVersions(const StoreApp& app);
@@ -96,6 +104,8 @@ private:
 			PackageInfoRef		fPackage;
 			BString				fActionPackage;
 			BString				fActionStatus;
+			float				fActionProgress;
+			std::set<BString>	fBusyPackages;
 
 			BitmapView*			fIconView;
 			BStringView*		fTitleView;

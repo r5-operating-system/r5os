@@ -50,6 +50,7 @@ public:
 			// window builds the page again after a change.
 			void				SetColumns(int32 columns);
 			void				ScreenshotCached(const ScreenshotCoordinate& coordinate);
+			void				ScreenshotMissing(const ScreenshotCoordinate& coordinate);
 			std::vector<ScreenshotCoordinate>
 								WantedScreenshots() const;
 

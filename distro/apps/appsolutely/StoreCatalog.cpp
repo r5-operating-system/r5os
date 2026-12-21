@@ -352,6 +352,22 @@ StoreCatalog::Picture(const ScreenshotCoordinate& coordinate) const
 }
 
 
+void
+StoreCatalog::MarkPictureMissing(const ScreenshotCoordinate& coordinate)
+{
+	if (coordinate.IsValid())
+		fMissingPictures.insert(coordinate.CacheFilename());
+}
+
+
+bool
+StoreCatalog::PictureMissing(const ScreenshotCoordinate& coordinate) const
+{
+	return coordinate.IsValid()
+		&& fMissingPictures.find(coordinate.CacheFilename()) != fMissingPictures.end();
+}
+
+
 /*static*/ ScreenshotCoordinate
 StoreCatalog::Screenshot(const PackageInfoRef& package, int32 index)
 {

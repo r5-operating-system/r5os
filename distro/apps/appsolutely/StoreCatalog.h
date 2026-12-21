@@ -12,6 +12,7 @@
 #include <package/PackageVersion.h>
 
 #include <map>
+#include <set>
 #include <vector>
 
 #include "BitmapHolder.h"
@@ -107,6 +108,10 @@ public:
 			void				AddPicture(const ScreenshotCoordinate& coordinate,
 									const BitmapHolderRef& picture);
 	const	BBitmap*			Picture(const ScreenshotCoordinate& coordinate) const;
+			// A screenshot the server could not give: the cards of that
+			// app show no picture's place, as an app without screenshots.
+			void				MarkPictureMissing(const ScreenshotCoordinate& coordinate);
+			bool				PictureMissing(const ScreenshotCoordinate& coordinate) const;
 
 private:
 			std::vector<StoreApp>
@@ -117,6 +122,7 @@ private:
 			int32				fAlsoFromR5;
 			std::map<BString, BitmapHolderRef>
 								fPictures;
+			std::set<BString>	fMissingPictures;
 };
 
 

@@ -227,6 +227,7 @@ StoreWindow::StoreWindow(bool firstRun)
 	fRebuildRunner(NULL)
 {
 	fRunning.coordinator = NULL;
+	fRunning.stopping = false;
 
 	_InitPreferredLanguage();
 	_LoadNotNow();
@@ -965,8 +966,11 @@ StoreWindow::_RebuildPage(page which)
 			fSearch->Rebuild();
 			break;
 		case PAGE_APP:
-			if (!fAppPage->PackageName().IsEmpty())
+			if (!fAppPage->PackageName().IsEmpty()) {
 				fAppPage->Refresh();
+				// cards that came with a new width or a package change
+				_FetchScreenshots(fAppPage->WantedScreenshots());
+			}
 			break;
 		case PAGE_INSTALLED:
 			fInstalled->Rebuild();
@@ -1047,9 +1051,13 @@ StoreWindow::_FetchScreenshots(const std::vector<ScreenshotCoordinate>& wanted)
 			continue;
 		fRequestedScreenshots.insert(key);
 		CacheScreenshotPackageAction action("", wanted[i]);
-		_AddProcessCoordinator(
-			ProcessCoordinatorFactory::CreateCacheScreenshotPackageActionCoordinator(&fModel,
-				action));
+		ProcessCoordinator* coordinator
+			= ProcessCoordinatorFactory::CreateCacheScreenshotPackageActionCoordinator(&fModel,
+				action);
+		if (coordinator == NULL)
+			continue;
+		fScreenshotJobs[coordinator->Identifier()] = wanted[i];
+		_AddProcessCoordinator(coordinator);
 	}
 }
 
@@ -1175,13 +1183,16 @@ StoreWindow::_Stop(const BString& name)
 	AutoLocker<BLocker> lock(&fCoordinatorLock);
 	if (fRunning.coordinator != NULL && fRunning.packageName == name) {
 		fRunning.coordinator->RequestStop();
-		_SetStatus(B_TRANSLATE("Stopping…"));
+		fRunning.stopping = true;
+		// under the app's button, where its steps are shown
+		fAppPage->SetActionStatus(name, B_TRANSLATE("Stopping…"));
 		return;
 	}
 
 	std::deque<QueuedCoordinator>::iterator it;
 	for (it = fQueue.begin(); it != fQueue.end(); it++) {
 		if (it->packageName == name) {
+			fAppPage->SetActionBusy(name, false);
 			delete it->coordinator;
 			fQueue.erase(it);
 			break;
@@ -1285,6 +1296,9 @@ StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator, const BStri
 	QueuedCoordinator queued;
 	queued.coordinator = coordinator;
 	queued.packageName = packageName;
+	queued.stopping = false;
+	if (!packageName.IsEmpty())
+		fAppPage->SetActionBusy(packageName, true);
 
 	if (fRunning.coordinator == NULL) {
 		fRunning = queued;
@@ -1333,8 +1347,10 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 	if (state.IsRunning()) {
 		// an app's install, update or removal shows its state in the
 		// app's install block, not in the search field
-		if (!fRunning.packageName.IsEmpty())
-			fAppPage->SetActionStatus(fRunning.packageName, state.Message());
+		if (!fRunning.packageName.IsEmpty()) {
+			fAppPage->SetActionStatus(fRunning.packageName, fRunning.stopping
+				? BString(B_TRANSLATE("Stopping…")) : state.Message(), state.Progress());
+		}
 		else if (!fBulkLoadDone)
 			_SetStatus(state.Message());
 		return false;
@@ -1351,11 +1367,28 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 	if (!fRunning.packageName.IsEmpty())
 		_PostLocal(BMessage(kMsgActionDone));
 
-	if (!fRunning.packageName.IsEmpty())
+	// a screenshot the server did not give: its cards lose the picture's
+	// place, as an app without screenshots (lead, 21 Dec 2026)
+	std::map<BString, ScreenshotCoordinate>::iterator job
+		= fScreenshotJobs.find(fRunning.coordinator->Identifier());
+	if (job != fScreenshotJobs.end()) {
+		if (fRunning.coordinator->ErrorStatus() != B_OK
+			&& fCatalog.Picture(job->second) == NULL) {
+			fCatalog.MarkPictureMissing(job->second);
+			fDiscover->ScreenshotMissing(job->second);
+			fAppPage->ScreenshotMissing(job->second);
+		}
+		fScreenshotJobs.erase(job);
+	}
+
+	if (!fRunning.packageName.IsEmpty()) {
 		fAppPage->SetActionStatus(fRunning.packageName, "");
+		fAppPage->SetActionBusy(fRunning.packageName, false);
+	}
 	delete fRunning.coordinator;
 	fRunning.coordinator = NULL;
 	fRunning.packageName = "";
+	fRunning.stopping = false;
 
 	if (!fQueue.empty()) {
 		fRunning = fQueue.front();
@@ -1376,12 +1409,18 @@ void
 StoreWindow::_StopProcessCoordinators()
 {
 	while (!fQueue.empty()) {
+		if (!fQueue.front().packageName.IsEmpty())
+			fAppPage->SetActionBusy(fQueue.front().packageName, false);
 		delete fQueue.front().coordinator;
 		fQueue.pop_front();
 	}
 
-	if (fRunning.coordinator != NULL)
+	if (fRunning.coordinator != NULL) {
 		fRunning.coordinator->RequestStop();
+		fRunning.stopping = true;
+		if (!fRunning.packageName.IsEmpty())
+			fAppPage->SetActionStatus(fRunning.packageName, B_TRANSLATE("Stopping…"));
+	}
 }
 
 
