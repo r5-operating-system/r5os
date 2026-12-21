@@ -270,6 +270,21 @@ menu_field_on_card(BMenuField* field, BView* card)
 }
 
 
+/*!	A menu field is as wide as it draws itself, not wider (half the card,
+	lead, 20 Dec 2026) and not narrower: measured once it is attached and
+	its menu bar knows its size. Measured before, R5 Modern's frame was cut
+	at the right (lead, 21 Dec 2026). Again after a choice, whose label
+	may be longer.
+*/
+static void
+fit_menu_field(BMenuField* field)
+{
+	field->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
+	field->InvalidateLayout();
+	field->SetExplicitMaxSize(BSize(field->PreferredSize().width, B_SIZE_UNSET));
+}
+
+
 /*!	The store's order for search and categories: the score first, R5's apps
 	counting more but among the others (P4), then the name.
 */
@@ -884,7 +899,6 @@ CategoryPage::CategoryPage(Model* model, StoreCatalog* catalog)
 		fSortMenu->AddItem(item);
 	}
 	fSort = new BMenuField("category sort", B_TRANSLATE("Sort:"), fSortMenu);
-	fSort->SetExplicitMaxSize(BSize(fSort->PreferredSize().width, B_SIZE_UNSET));
 
 	fHeader = new BCard("category header", BAppearanceKit::B_CARD_DOCUMENT);
 	BLayoutBuilder::Group<>(fHeader, B_HORIZONTAL, 0)
@@ -947,6 +961,7 @@ CategoryPage::AllAttached()
 {
 	BGroupView::AllAttached();
 	menu_field_on_card(fSort, fHeader);
+	fit_menu_field(fSort);
 }
 
 
@@ -1078,6 +1093,7 @@ CategoryPage::MessageReceived(BMessage* message)
 			int32 by;
 			if (message->FindInt32("by", &by) == B_OK)
 				fSortBy = by;
+			fit_menu_field(fSort);
 			Rebuild();
 			break;
 		}
@@ -1398,8 +1414,6 @@ InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 		fSortMenu->AddItem(item);
 	}
 	fSort = new BMenuField("sort", B_TRANSLATE("Sort:"), fSortMenu);
-	// as wide as its longest choice ("Sort: Name"), not half the card
-	fSort->SetExplicitMaxSize(BSize(fSort->PreferredSize().width, B_SIZE_UNSET));
 
 	BGroupView* right = new BGroupView(B_HORIZONTAL, roundf(10 * u));
 	right->AddChild(fWhich);
@@ -1461,6 +1475,7 @@ InstalledPage::AllAttached()
 {
 	BGroupView::AllAttached();
 	menu_field_on_card(fSort, fHeader);
+	fit_menu_field(fSort);
 }
 
 
@@ -1540,6 +1555,7 @@ InstalledPage::MessageReceived(BMessage* message)
 			int32 by;
 			if (message->FindInt32("by", &by) == B_OK)
 				fSortBy = by;
+			fit_menu_field(fSort);
 			Rebuild();
 			break;
 		}

@@ -382,8 +382,22 @@ AppRowItem::Update(BView* owner, const BFont* font)
 	} else if (table) {
 		// td: 7 above and under (RowInset()); the 28 high buttons
 		fLineLines.clear();
-		if (list->WrapsLines() && !fLine.IsEmpty())
-			wrap_text(fLine, small, std::max(_TextWidth(owner), 40.0f), fLineLines);
+		if (list->WrapsLines() && !fLine.IsEmpty()) {
+			// at the room the name column really has, at most two lines;
+			// the rest ends the second in "…"
+			float room = _TextWidth(owner);
+			if (room > 0) {
+				wrap_text(fLine, small, room, fLineLines);
+				if (fLineLines.size() > 2) {
+					BString rest(fLineLines[1]);
+					for (size_t i = 2; i < fLineLines.size(); i++)
+						rest << ' ' << fLineLines[i];
+					small.TruncateString(&rest, B_TRUNCATE_END, room);
+					fLineLines.resize(2);
+					fLineLines[1] = rest;
+				}
+			}
+		}
 		float text = line_height(bold);
 		if (!fLineLines.empty())
 			text += fLineLines.size() * line_height(small);
@@ -819,6 +833,7 @@ AppListView::AppListView(const char* name, Model* model)
 	fIconSide(0),
 	fWrapsLines(false),
 	fRowInset(7),
+	fMeasuredWidth(-1),
 	fWantPosted(false),
 	fOpenIndex(-1)
 {
@@ -1023,6 +1038,14 @@ AppListView::AttachedToWindow()
 void
 AppListView::Draw(BRect updateRect)
 {
+	// Rows that wrap their line are measured at the width they are drawn
+	// at: rows added while the page was hidden were measured at the
+	// width the list had then (lead, 21 Dec 2026: a word per line).
+	if (fWrapsLines && CountItems() > 0 && Bounds().Width() != fMeasuredWidth) {
+		FrameResized(Bounds().Width(), Bounds().Height());
+		Invalidate();
+		return;
+	}
 	BListView::Draw(updateRect);
 	if (CountItems() > 0 || fEmptyText.IsEmpty())
 		return;
@@ -1035,6 +1058,17 @@ AppListView::Draw(BRect updateRect)
 	BRect bounds(Bounds());
 	DrawString(fEmptyText.String(), BPoint(roundf((bounds.Width() - width) / 2),
 		roundf(bounds.top + 40 * unit())));
+}
+
+
+/*!	BListView measures every row again (_UpdateItems()); the width is
+	kept for Draw().
+*/
+void
+AppListView::FrameResized(float newWidth, float newHeight)
+{
+	BListView::FrameResized(newWidth, newHeight);
+	fMeasuredWidth = Bounds().Width();
 }
 
 

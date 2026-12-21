@@ -107,6 +107,7 @@ private:
 			void				_ShowCategory(const BString& code);
 			void				_ShowApp(const BString& packageName);
 			void				_RebuildAll();
+			bool				_MouseButtonDown();
 			void				_RebuildPage(page which);
 			void				_UpdateColumns();
 			void				_ScheduleRebuild();

@@ -175,8 +175,9 @@ public:
 			// screenshots.
 			void				SetIconSide(float side);
 			float				IconSide() const;
-			// In a table, the line under the name whole, over two lines or
-			// more when it needs them, never cut short (the category page).
+			// In a table, the line under the name over two lines when it
+			// is longer than the name column; a longer one ends in "…" on
+			// the second (the category page).
 			void				SetWrapsLines(bool wraps);
 			bool				WrapsLines() const;
 			// In a table, the room above and under a row's text (pixels at
@@ -200,6 +201,7 @@ public:
 			void				SetEmptyText(const char* text);
 
 	virtual	void				Draw(BRect updateRect);
+	virtual	void				FrameResized(float newWidth, float newHeight);
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				SelectionChanged();
 	virtual	void				AttachedToWindow();
@@ -221,6 +223,8 @@ private:
 			float				fIconSide;
 			bool				fWrapsLines;
 			float				fRowInset;
+			float				fMeasuredWidth;
+				// the width the rows were last measured at (SetWrapsLines())
 			bool				fWantPosted;
 			std::vector<ScreenshotCoordinate>
 								fWanted;
