@@ -1,0 +1,36 @@
+[gd_scene format=3]
+; SPDX-License-Identifier: MIT
+; SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+; The 3D scene of the first-use timing (mem_plugin.gd, --firstuse): a box, a
+; floor, a light with a shadow and an environment whose fog and screen-space
+; reflections the plug-in switches on one after the other.
+
+[sub_resource type="Environment" id="Env"]
+background_mode = 1
+background_color = Color(0.25, 0.35, 0.5, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.4, 0.4, 0.4, 1)
+
+[sub_resource type="BoxMesh" id="Box"]
+
+[sub_resource type="PlaneMesh" id="Floor"]
+size = Vector2(10, 10)
+
+[node name="Scene3D" type="Node3D"]
+
+[node name="Env" type="WorldEnvironment" parent="."]
+environment = SubResource("Env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 4, 0)
+shadow_enabled = true
+
+[node name="Box" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+mesh = SubResource("Box")
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("Floor")
+
+[node name="Camera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.94, 0.342, 0, -0.342, 0.94, 0, 2.5, 5)

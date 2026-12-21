@@ -9,6 +9,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-21 - Network: a host whose IPv6 address cannot be reached is reached over IPv4
+
+- **Problem:** on a network without working IPv6 (QEMU usernet on 20 Dec 2026, `generated/a4/a4-facts.txt`), downloads from hosts that have both an IPv6 and an IPv4 address hung for about 75 s and then failed: r5-operating-system.github.io and haikuports-repository.cdn.haiku-os.org in the Appsolutely store (#5734), "error response from server [0]" and "Operation would block" from the package kit. depot.haiku-os.org, IPv4 only, worked, and curl in the same guest got HTTP 200 from all of them. `BNetworkAddress::SetTo(host, port)` takes the host's first IPv6 address whenever it has one, and `BAbstractSocket::Connect()` connected only to that address. 75 s is the TCP module's connect timeout (`TCP_CONNECTION_TIMEOUT`); that the hang was that timeout is a reading, not measured.
+- **What changed:** `BAbstractSocket::Connect()` (`distro/network/src/kits/network/libnetapi/AbstractSocket.cpp`, a copy of Haiku's file copied in by `scripts/apply-netservices.py`) connects a stream socket whose address carries a host name the way RFC 8305 (Happy Eyeballs version 2) describes, the model curl uses too: the address the caller gave goes first; if it has not connected within 250 ms or fails, the host name is looked up again and its other addresses are started one by one every 250 ms, alternating IPv6 and IPv4, while the earlier attempts keep running. The first connection wins, the others are closed. All attempts together wait at most the caller's timeout, and never more than 75 s. The socket that wins is blocking again, bound and has the caller's timeout as before; `Peer()` is the address that answered and keeps the host name, so `BSecureSocket` still sends the right server name. A signal still ends the wait (`BNetworkRequest::Stop()`). This covers every user of `BSocket`, `BSecureSocket` and `BProxySecureSocket`: the HTTP classes of libnetservices (and so the package kit's `FetchFileJob`, HaikuDepot and the Appsolutely store), `BHttpSession` of libnetservices2, the mail protocols and IPP over TLS. No header, class layout or exported symbol changes.
+- **Not changed:** `BNetworkAddress::SetTo()` still prefers IPv6, so on a working IPv6 network nothing changes. An address without a host name (`BNetworkAddress` from a socket address or `SetTo(family, ...)` without a name), a datagram socket and a zero timeout connect as before. Searched for the same single-address pattern: `BNetEndpoint::Connect()` (BeOS API) and the print transports' shared `Socket` (`gethostbyname()`) are IPv4 only and do not try IPv6 at all; telnet already walks its address list; AirPlay, Bluetooth, sudo and Cortex connect to a fixed address or a local socket; WebPositive uses curl, which already does Happy Eyeballs.
+- **Limits:** when the first address does not connect within 250 ms the host name is looked up a second time. At most 16 addresses are tried. A host name that is a numeric address has nothing else to try.
+- **Tested:** desk review only; not built, not run. The lead's checklist is in the pull request.
+
+## 2026-12-20 - Policy checks: an older branch no longer fails on main's commits
+
+- **Problem:** the required `policy checks` job failed on #5535, #5545 and #5731 with `subject-length` on five commits of other people that are on main. The job fetched 50 commits and deepened only until a merge base existed. A branch that merged main earlier then has a merge base, but main's older commits are cut off, so they look like commits of the pull request (#5535: 275 at depth 50, 20 after one deepen). Locally, with the full history, the same check passed.
+- **What changed:** `.github/workflows/policy-checks.yml` deepens until the number of pull request commits no longer changes and none of them sits at the shallow cut, then falls back to `--unshallow` as before. History is still fetched without file contents.
+- **Limits:** a branch far behind main costs one or two extra deepen fetches.
+- **Tested:** the fetch step run against GitHub for #5535 (base `579b0e9952`, head `879f73ded7`): it stopped with 20 pull request commits. The job itself runs on this pull request.
+
 ## 2026-12-20 - Appsolutely: the app store, first round (engine and data)
 
 - **Problem:** R5 has no app store of its own. The design (`docs/design/APPSOLUTELY.md`, #5732) builds Appsolutely on HaikuDepot's engine. The code review there found that HaikuDepot folds the versions of one name from different sources into one, knows only Haiku's depot server, answers every Package Kit question with yes, only prints errors to stderr, and opens `BAlert`s and calls `be_app` from inside the engine.
@@ -28,6 +43,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **What changed:** the badge drawing is gone from `distro/desktop/src/kits/tracker/Pose.cpp`, `r5_disk_badge.h` is removed, and `scripts/generate-r5-artwork.py` no longer writes or checks that header (its run without `--install` also wrote it into the tree). `docs/BRAND-GUIDE.md`, `docs/LICENSING.md` and the comment in `scripts/apply-overlay.sh` no longer name it. The boot volume now shows the plain drive icon: the NVMe icon, or R5's drive icon.
 - **Limits:** `AGENTS.md` (Licensing) still names `r5_disk_badge.h` among the files that stay GPL-3.0-or-later; that line changes only with the owner's OK. What's new of earlier builds keeps its sentence about the mark on the boot disk.
 - **Tested:** `generate-r5-artwork.py --check` in WSL: "artwork matches the generator". Lead build together with #5709 (jam_exit 0), QEMU with KVM, 1280x800, 20 Dec 2026: the R5 boot disk on the desktop shows the plain drive icon with its free-space bar and no mark. Not tested: an NVMe boot disk, a second volume.
+## 2026-12-20 - Godot: the editor as an R5 package, built as a release (step E4)
+
+- **Problem:** step E4 of `docs/design/GODOT-EDITOR.md`: the Godot editor had no package; only the R5 export templates had one (`godot_templates` 4.8-1, #5591). The owner saw "(DEBUG)" in a Godot window title and asked that what R5 ships be release builds.
+- **Found ("(DEBUG)"):** Godot adds " (DEBUG)" to a game's window title in a build with its debug features (`main/main.cpp` lines 4713-4720, `scene/main/window.cpp` lines 3464-3471 of godot-r5). `SConstruct` sets `DEBUG_ENABLED` for `target=editor` and `target=template_debug` (lines 550 and 566), whatever `dev_build` or `production` say. The editor's own windows set their title without it (`editor/editor_node.cpp` line 402). So it shows on a game exported with the debug template and on a game started with Play in the editor, on every system; not on a game exported with the release template. What was seen on R5 were the test games, run with the test debug template: "Platformer 3D (DEBUG)" (`generated/godot-g6/g6-platformer-title.png`) and "R5 Godot G1 test (DEBUG)" on the hardware sticks (`godot-g1: hey title` in the syslogs of boots 67 and 68 and of the second test laptop). R5's editor build was never a developer build: `build-godot.sh` never passes `dev_build`.
+- **What changed:**
+  - `scripts/build-godot.sh`: `GODOT_PACKAGE=yes` builds all three targets, the editor too, with `production=yes` into `$GODOT_SRC/out/package`: no debug symbols, and no link-time optimization (R5 builds nothing with LTO, `docs/64BIT.md`). The templates keep `disable_path_overrides=yes`; the editor always takes `--path`.
+  - godot-r5 `2e94225` on the branch `r5-4.8-e4` (pinned; #5545's pin plus four commits): `platform/r5/detect.py` turns the `lto=auto` of `production=yes` into `none` and refuses `lto=full` and `lto=thin`; and a `project.godot` opened from Tracker opens in the editor (the file comes as `B_REFS_RECEIVED` after Godot chose its project, so the editor started without arguments starts the `BApplication` first and takes that file); and the exporter's package templates path is only compiled for R5, so the headless Linux editor of the export tests no longer warns that it is unused (`-Wunused-variable`, from #5535).
+  - `distro/godot/pack-godot.sh` packs two packages: `godot` 4.8-1, the editor as `apps/Godot/Godot` with its resources (`distro/godot/Godot.rdef`: signature `application/x-vnd.godot`, version, the type it opens, Godot's logo as the icon from `scripts/generate-godot-icon.py`), a Deskbar entry in Applications and the type `application/x-godot-project` (`distro/godot/x-godot-project.rdef`, the name Godot uses on Linux, with a sniff rule on Godot's first line); and `godot_templates` 4.8-2, both templates at this pin. The editor requires the templates of its version, so an R5 export works once Godot is installed. `scripts/check-package-requires.py` lets one `app` package meet another's requirement.
+  - `distro/godot/test/e4`: the host check reads both packages; the guest test also checks the editor's signature, the type of `project.godot`, an export as an R5 package with the packaged templates, that only the debug game has "(DEBUG)" in its title, and `open project.godot`.
+  - Notices: `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md` name the editor package and the logo (CC-BY-4.0, Andrea Calabró).
+  - The resources, the icon script and the type file come from the parked work of 15 Dec (`claude/godot-e4-editor-parked`), with the `resattr` path fixed.
+- **Not changed:** "(DEBUG)" on a game started with Play in the editor stays, as in every Godot editor. The test builds of the other steps keep the debug template, so their games still say "(DEBUG)".
+- **Mistake:** the first E4 commit of godot-r5 (`7c02cd6`) copied Godot's own release setting, full LTO, without checking R5's decisions first (`docs/64BIT.md`: no LTO; Mesa without LTO, M3). The owner stopped it during the first editor build; `c7f1c2b` takes it back.
+- **Tested (WSL, 20 Dec):** `GODOT_PACKAGE=yes scripts/build-godot.sh` at `c7f1c2b` for the editor, `template_debug` and `template_release`: exit 0, 0 warnings, no LTO (404, 644 and 663 s on a partly warm tree); again at `2e94225` (incremental): exit 0, 0 warnings. `distro/godot/pack-godot.sh` made `godot-4.8-1-x86_64.hpkg` (72 MB) and `godot_templates-4.8-2-x86_64.hpkg` (60 MB); `distro/godot/test/e4/check-e4-host.sh` on both: 53 ok, "host done ok" (the check expected `app:Godot`, but `package` writes provides in lower case, `app:godot`; fixed).
+- **Tested (WSL, 20 Dec):** `scripts/godot-g6-export.sh` built the headless Linux editor at `2e94225`, and `distro/godot/test/e4/export-e4.sh` exported `e4.pck` (2312 bytes) with it.
+- **Tested (QEMU, lead, 20 Dec, packages at `c7f1c2b`, `e4.pck` from a Linux editor at `198fd4f`):** `run-e4.sh` passed every step but the two game titles: the editor opened from `project.godot` as "E4 Project - Godot Engine", without "(DEBUG)"; both exports, the templates, the refusal of `--path` and the type of `project.godot` were right. The game titles failed because of the test: a game window first has Godot's title "Godot" and gets "E4 Project (DEBUG)" or "E4 Project" about half a second later, and the test took the first title. It now waits for "E4 Project", at most 10 s as before.
+- **Limits:** nothing uploaded and `distro/packages/packages.sha256` still lists `godot_templates-4.8-1`; the lead and the owner publish both packages and add them there. The fixed title check has not run in QEMU yet.
 
 ## 2026-12-20 - Virtualization: safer and steadier NVMM, fixes from RenkuOS (#5720)
 
@@ -666,6 +698,88 @@ Limits: the cause is not proven, because the log has no line from the freeze its
 - **The clock:** it starts with the first move, as in Windows (Sudoku starts on the deal); unchanged.
 - **Limits:** no build and no QEMU in this round; the resource fix, the layout, the glyph and the pebble fade are not seen on screen yet.
 - **Tested:** `scripts/test-patience-rules.sh` (host, ASan and UBSan, new cases for the king rule, the stock pass and the restore checks, and 40 deals played by the hints to the end): pass. The changed C++ files compile with the Haiku cross compiler (`-fsyntax-only -Wall`) without warnings. `generate-patience-cards.py --check` with and without the SVG: as described. `check-pr-policy.py`: pass.
+
+## 2026-12-15 - Godot: the editor uses less memory on a computer without a supported GPU (#5534, #5545)
+
+- **Problem:** the Godot editor holds about 1.4 GB of RAM on Lavapipe (#5534).
+- **Found:** measured on Godot's Linux editor with the same project and a live-heap trace (`distro/godot/test/mem/FINDINGS.md`, second round). The memory is in use; it is not free space kept by malloc.
+  - Godot's own editor data: about 440 MiB. It is the same headless.
+  - Lavapipe's heap: 235 to 359 MiB, mostly NIR shaders. 178 MiB of that comes from the effects' compute pipelines that Godot builds in the background at start.
+  - Textures: 116 MiB. 65 MiB of it is two 3D defaults, the sky's radiance octmap and the 4096² directional shadow atlas.
+  - Only 27 render pipelines are built, so they are not the cause. R5 itself is not a cause either: Linux has the same numbers.
+- **What changed:** godot-r5 `198fd4f` on the branch `r5-4.8-memory` (pinned), which is #5535's `r5-4.8-editor` with two commits on top. On a device that runs on the CPU, `PipelineDeferredRD` builds a pipeline on its first use instead of in the background at start. The first use waits for the build, as `get_rid()` already did. Nothing changes on a GPU. The flag that says a build still waits is a `SafeFlag`, because `get_rid()` reads it without the lock on every draw (review, 20 Dec).
+  - This PR builds on #5535 (E3) and merges after it; the pin has E3's export commits and main's keep-the-screen-on change (#5542).
+  - `distro/godot/test/mem`: the variant `firstuse` times the first frames that build pipelines: the 3D editor, fog, SSR, particles.
+  - `scripts/build-godot.sh` keeps copying `test/mem`, merged with main's g4 and g7 lines.
+- **Result (Linux editor, Forward+ on Lavapipe, at "scene"):** resident memory goes from 1418 to 1263 MiB, and anonymous memory from 551 to 385 MiB. Godot's video memory stays at 194 MiB, and the memory test passes. On 20 Dec, with the review's fix, three runs each: 1412 to 1417 MiB before, 1234 to 1246 MiB after.
+- **First use (20 Dec, FINDINGS.md, third round):** with Mesa's shader cache warm, the first frame with fog, SSR or particles takes 6 to 28 ms more than before (fog 62 to 83-90 ms); opening the 3D scene is not slower (160 to 141-147 ms). With an empty shader cache (the very first start) every first frame is faster than before, by 0.2 to 0.7 s (3D scene 3.6-3.8 s to 3.1 s), because the background builds no longer take the CPU at the same time. Limit: on the very first start a first use still stops the editor for one to two seconds per effect, as before. Measured on Linux only; R5 in QEMU is not measured.
+- **Owner's choices (15 Dec):** keep Forward+ on a software device, and do not limit Lavapipe's threads.
+- **Left for later:**
+  - #5589: Lavapipe keeps each shader twice, its own NIR and llvmpipe's. This is R5's Mesa recipe, for a new child.
+  - #5590: the 3D defaults on a software device. This is the owner's choice.
+- **Tested:** on Linux (WSL), the Linux editor ran before and after the change, on 15 Dec and again on 20 Dec with the review's fix (memory and first use). The R5 editor and debug template compile with `scripts/build-godot.sh`. Not run on R5 yet: `run-mem.sh` in QEMU still has to give the R5 numbers.
+
+## 2026-12-15 - Godot: export games as R5 packages (step E3, passes in QEMU)
+
+- **Problem:** step E3 of `docs/design/GODOT-EDITOR.md`: the editor must export a game as an R5 package that installs as a system package and starts from the Deskbar. Godot had no R5 export preset. An R5 package (hpkg) is normally written by Haiku's `package` tool, which a Godot editor on Windows or Linux does not have.
+- **What changed (godot-r5 `platform/r5/export`, MIT):**
+  - The export preset: `EditorExportPlatformR5`, called "R5".
+    - It writes either a folder (the program and its `.pck`, as the Linux preset does) or, for a path ending in `.hpkg`, a package.
+    - The package holds `apps/<Game>/<Game>`, its `.pck` (or the `.pck` inside the program), GDExtension libraries, a Deskbar menu link `data/deskbar/menu/Applications/<Game>`, and `.PackageInfo`.
+  - The program's identity:
+    - The program gets `BEOS:APP_SIG`, `BEOS:TYPE`, `BEOS:APP_FLAGS` (single launch by default) and `BEOS:APP_VERSION` as file attributes inside the package. `BAppFileInfo` reads attributes like resources, so the program file stays the template byte for byte and runs under the game's own signature.
+    - The default signature is `application/x-vnd.<vendor>-<name>`, with a hash when no name is left.
+    - A signature of the preset's own is checked with `BMimeType::IsValid()`'s rules. Signatures starting with `x-vnd.Be-`, `x-vnd.Haiku-` or `x-vnd.r5-` are refused.
+  - Package fields:
+    - The fields come from the preset. Where a field is empty, the project's name, version and description are used.
+    - Vendor, copyright and licence are required (Haiku's `BPackageInfo::InitCheck()`).
+    - Package names may use only letters, digits, `_`, `.` and `+`, and may not start with `.`. Names starting with `haiku`, `godot` or `r5` are refused. On R5 the preset warns when a package of that name is installed in the system or in the person's own packages.
+    - `1.0.0-beta` becomes `1.0.0~beta`.
+    - The package provides `<name> = <version>` and `app:<name>`. It requires `haiku >= r1~beta6_r5_10103`, `lib:libGL` and `lib:libvulkan`, unless the preset says otherwise.
+  - The package writer: `hpkg_writer.cpp` writes the package itself (owner's choice 3).
+    - It follows Haiku's `docs/develop/packages/FileFormat.rst` (format 2.1) and was checked against Haiku's reader. No Haiku code is copied.
+    - It writes `<path>.part` and renames that over the old package when complete, so a failed export keeps the older package.
+    - Errors adding folders, links and attributes are passed on.
+  - Work folders: the game is exported into a new folder of the export's own, made with mode 0700 and never one that was there before, and only that folder is removed afterwards. "Run on this computer" uses such a folder too.
+  - Templates are `r5_debug.<arch>` and `r5_release.<arch>`. On R5 the exporter looks in the system's data folder (`find_directory()`), under `godot/export_templates/<version>/`, before the person's own folder.
+  - `export_plugin.cpp` keeps Godot's licence header, because parts are adapted from the Linux exporter. The R5 parts are SPDX snippets.
+- **The test (`distro/godot/test/e3`):**
+  - `export-e3.sh` exports a small game with a given editor.
+  - `check-e3-host.sh` exports it with a Linux editor and reads the package back with Haiku's own `package` tool.
+  - `run-e3.sh` runs in the guest. For three packages (the host one, one exported by the editor on R5, and one with the `.pck` embedded) it installs the package, starts the game from its Deskbar entry through the roster, checks its signature and the line the game writes to `user://`, and removes it.
+  - Installing a system package needs uid 0 or the administrator prompt, so `pkgman` as the signed-in account is refused and logged as known. `e3-root-helper.sh` then installs and removes the package as root (QEMU only).
+    - The helper runs only from a root-owned copy and compares the program with a root-owned copy of the template.
+    - It reads the account's queue folder through time limits.
+    - It checks root's own copy of the package: the name, no scripts, only the game's paths and modes, no setuid or setgid bit, the program being the template, and every requirement being installed.
+    - It does not use `pkgman`, because the image always has repositories and `pkgman` could add other packages. It moves the checked copy into `/boot/system/packages` and waits until the package daemon has activated it. That takes about 75 seconds in QEMU, because the daemon first refreshes the remote repositories (#5553).
+  - `BUILD.md` describes the test.
+- **Brought up to date (20 Dec):** main merged in. godot-r5 is pinned to `16263ae` on the branch `r5-4.8-editor`: main's pin (`r5-4.8-keep-on` `2dacb22`, keep the screen on, #5542) with E3's three exporter commits on top, cherry-picked without changes (the tree equals `r5-4.8` `eaa4d9b` without #5545's first-use commit). The pin of 15 Dec (`0f73319`) did not have #5542. #5535 merges before #5545, which builds on this branch.
+- **Limits:**
+  - The game's icon is not made. A project's icon is PNG or SVG, R5 program icons are HVIF, and a converter is a step of its own, so the package shows the system's program icon.
+  - The minimum R5 in `requires` is the build the template is built against, not the oldest R5 that would run it.
+  - Debug symbols are not exported.
+  - Not tested:
+    - an install with `pkgman` (no run installed that way);
+    - an export from Windows or macOS (only the Linux and R5 editors exported);
+    - the export dialog itself (the exports are headless, `--export-debug`);
+    - a click in the Deskbar menu itself (`open` takes the same way through the roster);
+    - "Run on this computer".
+- **Tested:**
+  - Compiled in WSL: the R5 editor, the R5 debug template and a headless Linux editor from the same godot-r5 commit, with no warnings in `platform/r5/export`.
+  - `check-e3-host.sh` with that Linux editor:
+    - Haiku's `package` tool lists the package without errors, with the expected info, requirements and attributes.
+    - `package extract` gives the template byte for byte, the `.pck` beside it and the Deskbar link.
+    - The embedded variant has no `.pck` beside the program.
+    - The root helper takes both packages, and refuses packages rebuilt with a setuid or setgid program, a changed or longer program, or a second file.
+  - QEMU (4 GB, Lavapipe, run by the lead): `run-e3.sh` ends "done ok" on r5os `106843179a` with godot-r5 `6e1dfc4`.
+    - The helper installed and removed all three packages.
+    - Each game started from its Deskbar entry under its own signature and wrote its line (program, `.pck`, name, version).
+    - The late exports in `/tmp` and in the home passed, and every working-folder probe was ok.
+  - The second review's fixes (godot-r5 `0f73319`) are compiled and pass the host check. The first QEMU run of them (lead, r5os `e5e3170560`) passed the exports, but all three installs got no answer from the root helper. The helper read every request as 0 bytes through `timeout(1)` and then waited without a log line. The helper now limits a read in bash alone (`limited`), logs each step with its exit code, and `run-e3.sh` shows the helper's log when no answer comes. In WSL the new limit stops a read of a FIFO after its limit and the helper simulation passes; why `timeout(1)` gives nothing on R5 is not yet known. Not yet run in QEMU.
+- **Mistakes and findings:**
+  - Earlier QEMU rounds failed on the test, not on the exporter: the `pkgman` output was missing from the log, the root helper's queue folder belonged to root, an export ran in a working folder the editor could not use, a helper that used `pkgman` only without repositories never installed, and the test waited for the game's line in a folder the game did not know about.
+  - The `runtime_loader` lines for `libiconv` and `libcharset` come from Godot's own optional `dlopen()` (`drivers/unix/os_unix.cpp`), not from the game's libraries.
+  - The folder probe found an R5 bug: right after an uninstall, `getcwd()` in a new folder in `/tmp` fails for about a minute. It is fixed separately (#5541).
 
 ## 2026-12-15 - Graphics: GPU shadows, a faster glass blur, and fewer new images while resizing (GPU performance audit round 1, P6 follow-up)
 
