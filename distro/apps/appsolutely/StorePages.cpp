@@ -48,7 +48,6 @@ using BAppearanceKit::BSourceListItem;
 using BAppearanceKit::BSourceListView;
 
 
-static const int32 kCardsPerRow = 4;
 static const int32 kBannerCount = 4;
 static const int32 kR5Cards = 8;
 static const int32 kPopularCards = 16;
@@ -124,6 +123,7 @@ app_card(Model* model, const StoreApp& app, bool withPicture)
 	BMessage* message = new BMessage(MSG_STORE_SHOW_APP);
 	message->AddString(STORE_KEY_NAME, app.name);
 	BActionCard* card = new BActionCard(app.name.String(), message);
+	card->SetExplicitMinSize(BSize(store_card_min_width(), B_SIZE_UNSET));
 	card->SetTitle(app.title.String());
 	card->SetSummary(app.summary.String());
 	BBitmap* icon = StoreCatalog::Icon(*model, app.name, roundf(32 * u));
@@ -179,7 +179,8 @@ DiscoverPage::DiscoverPage(Model* model, StoreCatalog* catalog)
 	:
 	ScrollableGroupView(),
 	fModel(model),
-	fCatalog(catalog)
+	fCatalog(catalog),
+	fColumns(4)
 {
 	float u = unit();
 	fContent = new BGroupView("discover", B_VERTICAL, roundf(18 * u));
@@ -207,11 +208,11 @@ DiscoverPage::_Section(const char* title, const std::vector<const StoreApp*>& ap
 	BGridView* grid = new BGridView(roundf(12 * u), roundf(12 * u));
 	for (size_t i = 0; i < apps.size(); i++) {
 		BActionCard* card = app_card(fModel, *apps[i], true);
-		grid->GridLayout()->AddView(card, i % kCardsPerRow, i / kCardsPerRow);
+		grid->GridLayout()->AddView(card, i % fColumns, i / fColumns);
 		fCards[apps[i]->name].push_back(card);
 		fShown.push_back(apps[i]->name);
 	}
-	for (int32 column = 0; column < kCardsPerRow; column++)
+	for (int32 column = 0; column < fColumns; column++)
 		grid->GridLayout()->SetColumnWeight(column, 1.0f);
 	section->AddChild(grid);
 	return section;
@@ -273,6 +274,13 @@ DiscoverPage::Rebuild()
 		fContent->AddChild(empty);
 	}
 	fContent->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+}
+
+
+void
+DiscoverPage::SetColumns(int32 columns)
+{
+	fColumns = std::max(static_cast<int32>(1), columns);
 }
 
 
@@ -373,7 +381,8 @@ CategoriesPage::CategoriesPage(Model* model, StoreCatalog* catalog)
 	:
 	BGroupView("categories page", B_VERTICAL, 0),
 	fModel(model),
-	fCatalog(catalog)
+	fCatalog(catalog),
+	fColumns(4)
 {
 	float u = unit();
 	fGrid = new BGroupView("category grid", B_VERTICAL, 0);
@@ -426,6 +435,7 @@ CategoriesPage::Rebuild()
 		BMessage* message = new BMessage(MSG_STORE_SHOW_CATEGORY);
 		message->AddString(STORE_KEY_CODE, category->Code());
 		BActionCard* card = new BActionCard(category->Code().String(), message);
+		card->SetExplicitMinSize(BSize(store_card_min_width(), B_SIZE_UNSET));
 		BString title(category->Name());
 		BString number;
 		static BStringFormat format(B_TRANSLATE("{0, plural, one{# app} other{# apps}}"));
@@ -442,16 +452,23 @@ CategoriesPage::Rebuild()
 			card->SetTagColor(kR5Gold);
 		card->SetHighlighted(category->Code() == fSelected);
 
-		grid->GridLayout()->AddView(card, i % kCardsPerRow, i / kCardsPerRow);
+		grid->GridLayout()->AddView(card, i % fColumns, i / fColumns);
 		fCards[category->Code()] = card;
 	}
-	for (int32 column = 0; column < kCardsPerRow; column++)
+	for (int32 column = 0; column < fColumns; column++)
 		grid->GridLayout()->SetColumnWeight(column, 1.0f);
 	fGrid->AddChild(grid);
 
 	if (fSelected.IsEmpty() && !categories.empty())
 		fSelected = categories[0]->Code();
 	SelectCategory(fSelected);
+}
+
+
+void
+CategoriesPage::SetColumns(int32 columns)
+{
+	fColumns = std::max(static_cast<int32>(1), columns);
 }
 
 

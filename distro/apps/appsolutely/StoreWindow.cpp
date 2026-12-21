@@ -24,6 +24,7 @@
 #include <Path.h>
 #include <Resources.h>
 #include <Roster.h>
+#include <ScrollBar.h>
 #include <ScrollView.h>
 #include <SpaceLayoutItem.h>
 #include <TextView.h>
@@ -54,6 +55,7 @@
 #include "ServerSettings.h"
 #include "StoreMessages.h"
 #include "StorePages.h"
+#include "StoreViews.h"
 #include "support.h"
 
 
@@ -74,9 +76,7 @@ static const int32 kIconInstalledTab = 600;
 static const bigtime_t kRebuildDelay = 400000;
 
 enum {
-	kMsgCoordinatorChanged	= 'stcc',
-	kMsgPackagesChanged		= 'stpc',
-	kMsgScreenshotCached	= 'stsc',
+	kMsgEngineNews			= 'stne',
 	kMsgRebuild				= 'strb',
 	kMsgActionDone			= 'stad',
 	kMsgAbout				= 'stab'
@@ -195,6 +195,10 @@ StoreWindow::StoreWindow(bool firstRun)
 	fBulkLoadDone(false),
 	fChangePending(0),
 	fPendingChanges(0),
+	fNewsLock("engine news"),
+	fWakePosted(0),
+	fStalePages(0),
+	fColumns(0),
 	fRebuildRunner(NULL)
 {
 	fRunning.coordinator = NULL;
@@ -236,6 +240,7 @@ StoreWindow::StoreWindow(bool firstRun)
 	fModelListener = ModelListenerRef(new StoreModelListener(this), true);
 	fModel.AddListener(fModelListener);
 
+	_UpdateColumns();
 	_ShowPage(PAGE_DISCOVER);
 	_RebuildAll();
 	_StartBulkLoad(firstRun);
@@ -408,6 +413,23 @@ StoreWindow::QuitRequested()
 void
 StoreWindow::DispatchMessage(BMessage* message, BHandler* handler)
 {
+	_DispatchMessage(message, handler);
+	// After every message: what the engine's threads left for the window.
+	_TakeEngineNews();
+}
+
+
+void
+StoreWindow::FrameResized(float width, float height)
+{
+	BWindow::FrameResized(width, height);
+	_UpdateColumns();
+}
+
+
+void
+StoreWindow::_DispatchMessage(BMessage* message, BHandler* handler)
+{
 	if (message->what == B_KEY_DOWN) {
 		const char* bytes = NULL;
 		int32 modifiers = 0;
@@ -446,8 +468,9 @@ StoreWindow::MessageReceived(BMessage* message)
 	message->FindString(STORE_KEY_NAME, &name);
 
 	switch (message->what) {
-		case kMsgCoordinatorChanged:
-			_HandleCoordinatorChanged(message);
+		case kMsgEngineNews:
+			// DispatchMessage() takes the news when this returns.
+			atomic_set(&fWakePosted, 0);
 			break;
 
 		case MSG_BULK_LOAD_DONE:
@@ -470,35 +493,11 @@ StoreWindow::MessageReceived(BMessage* message)
 			// package changes
 			break;
 
-		case kMsgPackagesChanged:
-		{
-			uint32 changes = atomic_get_and_set(reinterpret_cast<int32*>(&fPendingChanges), 0);
-			atomic_set(&fChangePending, 0);
-			// A download's progress changes the local info only: just the
-			// install block follows it. Anything else builds the pages again.
-			if (fPage == PAGE_APP)
-				fAppPage->UpdateInstallState();
-			if ((changes & ~static_cast<uint32>(PKG_CHANGED_LOCAL_INFO)) != 0 && fBulkLoadDone)
-				_ScheduleRebuild();
-			break;
-		}
-
 		case kMsgRebuild:
 			delete fRebuildRunner;
 			fRebuildRunner = NULL;
 			_RebuildAll();
 			break;
-
-		case kMsgScreenshotCached:
-		{
-			BMessage archive;
-			if (message->FindMessage("coordinate", &archive) != B_OK)
-				break;
-			ScreenshotCoordinate coordinate(&archive);
-			fDiscover->ScreenshotCached(coordinate);
-			fAppPage->ScreenshotCached(coordinate);
-			break;
-		}
 
 		case MSG_STORE_PAGE_DISCOVER:
 			_ShowPage(PAGE_DISCOVER);
@@ -616,36 +615,155 @@ StoreWindow::MessageReceived(BMessage* message)
 
 
 /*!	Called by the model from any thread: one message at a time. */
+/*!	The engine's threads, and the window's own when it starts a process,
+	call PackagesChanged(), ScreenshotCached() and CoordinatorChanged().
+	None of them waits on the window's port: they leave the news here and
+	post one message to wake the window, without waiting. A send that waits
+	on a full port hung the store in its first QEMU test (21 Dec 2026): the
+	window, starting the next process, waited on its own port, which the
+	processes' progress had filled while the pages were built.
+*/
 void
 StoreWindow::PackagesChanged(uint32 changes)
 {
 	atomic_or(reinterpret_cast<int32*>(&fPendingChanges), static_cast<int32>(changes));
-	if (atomic_get_and_set(&fChangePending, 1) == 0)
-		PostMessage(kMsgPackagesChanged);
+	atomic_set(&fChangePending, 1);
+	_WakeWindow();
 }
 
 
 void
 StoreWindow::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 {
-	BMessage message(kMsgScreenshotCached);
 	BMessage archive;
 	if (coordinate.Archive(&archive) != B_OK)
 		return;
-	message.AddMessage("coordinate", &archive);
-	PostMessage(&message);
+	{
+		AutoLocker<BLocker> lock(&fNewsLock);
+		fCachedScreenshots.push_back(archive);
+	}
+	_WakeWindow();
 }
 
 
 void
 StoreWindow::CoordinatorChanged(ProcessCoordinatorState& coordinatorState)
 {
-	BMessage message(kMsgCoordinatorChanged);
-	if (coordinatorState.Archive(&message, true) != B_OK) {
+	BMessage state;
+	if (coordinatorState.Archive(&state, true) != B_OK) {
 		HDERROR("unable to archive the state of a process coordinator");
 		return;
 	}
-	BMessenger(this).SendMessage(&message);
+	BString identifier = coordinatorState.ProcessCoordinatorIdentifier();
+	{
+		// Only the latest state of a coordinator counts; the last one, when
+		// it has stopped running, is never replaced.
+		AutoLocker<BLocker> lock(&fNewsLock);
+		bool replaced = false;
+		std::deque<std::pair<BString, BMessage> >::iterator it;
+		for (it = fCoordinatorStates.begin(); it != fCoordinatorStates.end(); it++) {
+			if (it->first == identifier) {
+				it->second = state;
+				replaced = true;
+				break;
+			}
+		}
+		if (!replaced)
+			fCoordinatorStates.push_back(std::make_pair(identifier, state));
+	}
+	_WakeWindow();
+}
+
+
+/*!	At most one wake-up message waits in the window's port. When the port
+	is full it is not sent; the window takes the news after the message it
+	handles next anyway (DispatchMessage()).
+*/
+void
+StoreWindow::_WakeWindow()
+{
+	if (atomic_get_and_set(&fWakePosted, 1) == 0 && PostMessage(kMsgEngineNews) != B_OK)
+		atomic_set(&fWakePosted, 0);
+}
+
+
+/*!	On the window's thread, after each message: the coordinators' states in
+	order, the screenshots that arrived, the package changes, and what the
+	window sent itself (_PostLocal()).
+*/
+void
+StoreWindow::_TakeEngineNews()
+{
+	while (true) {
+		bool took = false;
+
+		BMessage state;
+		bool hasState = false;
+		std::vector<BMessage> screenshots;
+		{
+			AutoLocker<BLocker> lock(&fNewsLock);
+			if (!fCoordinatorStates.empty()) {
+				state = fCoordinatorStates.front().second;
+				fCoordinatorStates.pop_front();
+				hasState = true;
+			}
+			screenshots.swap(fCachedScreenshots);
+		}
+
+		if (hasState) {
+			// may close the window, and then does not return
+			_HandleCoordinatorChanged(&state);
+			took = true;
+		}
+
+		for (size_t i = 0; i < screenshots.size(); i++) {
+			ScreenshotCoordinate coordinate(&screenshots[i]);
+			fDiscover->ScreenshotCached(coordinate);
+			fAppPage->ScreenshotCached(coordinate);
+			took = true;
+		}
+
+		if (atomic_get(&fChangePending) != 0) {
+			_TakePackageChanges();
+			took = true;
+		}
+
+		if (!fLocalMessages.empty()) {
+			BMessage message(fLocalMessages.front());
+			fLocalMessages.pop_front();
+			MessageReceived(&message);
+			took = true;
+		}
+
+		if (!took)
+			return;
+	}
+}
+
+
+void
+StoreWindow::_TakePackageChanges()
+{
+	atomic_set(&fChangePending, 0);
+	uint32 changes = atomic_get_and_set(reinterpret_cast<int32*>(&fPendingChanges), 0);
+	if (changes == 0)
+		return;
+	// A download's progress changes the local info only: just the install
+	// block follows it. Anything else builds the pages again.
+	if (fPage == PAGE_APP)
+		fAppPage->UpdateInstallState();
+	if ((changes & ~static_cast<uint32>(PKG_CHANGED_LOCAL_INFO)) != 0 && fBulkLoadDone)
+		_ScheduleRebuild();
+}
+
+
+/*!	A message the window sends itself from its own thread: handled after
+	the current one, without going through the window's port.
+*/
+void
+StoreWindow::_PostLocal(const BMessage& message)
+{
+	fLocalMessages.push_back(message);
 }
 
 
@@ -659,6 +777,7 @@ StoreWindow::_ShowPage(page which)
 		fPageBeforeApp = fPage;
 	fPage = which;
 	fPages->SetVisibleItem(static_cast<int32>(which));
+	_RebuildPage(which);
 
 	// the chosen page's button is filled with the accent colour (L11)
 	fDiscoverButton->SetValue(which == PAGE_DISCOVER ? B_CONTROL_ON : B_CONTROL_OFF);
@@ -684,21 +803,82 @@ StoreWindow::_ShowApp(const BString& packageName)
 }
 
 
+/*!	The catalog is built again at once; of the pages only the one shown
+	and Updates (for its count). The others are built when they are shown,
+	so a change does not hold the window for every page.
+*/
 void
 StoreWindow::_RebuildAll()
 {
 	fCatalog.Rebuild(fModel);
-	fDiscover->Rebuild();
-	fCategories->Rebuild();
-	fSearch->Rebuild();
-	fInstalled->Rebuild();
-	fUpdates->Rebuild(fNotNow);
-	if (!fAppPage->PackageName().IsEmpty())
-		fAppPage->Refresh();
+	fStalePages = (1 << PAGE_DISCOVER) | (1 << PAGE_CATEGORIES) | (1 << PAGE_SEARCH)
+		| (1 << PAGE_APP) | (1 << PAGE_INSTALLED) | (1 << PAGE_UPDATES);
+	_RebuildPage(PAGE_UPDATES);
 	_UpdateCount();
+	_RebuildPage(fPage);
+}
 
-	if (fBulkLoadDone && fPage == PAGE_DISCOVER)
-		_FetchScreenshots(fDiscover->WantedScreenshots());
+
+void
+StoreWindow::_RebuildPage(page which)
+{
+	uint32 bit = 1 << which;
+	if ((fStalePages & bit) == 0)
+		return;
+	fStalePages &= ~bit;
+
+	switch (which) {
+		case PAGE_DISCOVER:
+			fDiscover->Rebuild();
+			if (fBulkLoadDone)
+				_FetchScreenshots(fDiscover->WantedScreenshots());
+			break;
+		case PAGE_CATEGORIES:
+			fCategories->Rebuild();
+			break;
+		case PAGE_SEARCH:
+			fSearch->Rebuild();
+			break;
+		case PAGE_APP:
+			if (!fAppPage->PackageName().IsEmpty())
+				fAppPage->Refresh();
+			break;
+		case PAGE_INSTALLED:
+			fInstalled->Rebuild();
+			break;
+		case PAGE_UPDATES:
+			fUpdates->Rebuild(fNotNow);
+			break;
+	}
+
+	// The window is never narrower or lower than what it holds: the size
+	// limits follow the layout, and a smaller window grows to it.
+	float u = unit();
+	BSize least = GetLayout()->MinSize();
+	float minWidth = std::max(roundf(860 * u), least.width);
+	float minHeight = std::max(roundf(560 * u), least.height);
+	SetSizeLimits(minWidth, B_SIZE_UNLIMITED, minHeight, B_SIZE_UNLIMITED);
+	BRect bounds = Bounds();
+	if (bounds.Width() < minWidth || bounds.Height() < minHeight)
+		ResizeTo(std::max(bounds.Width(), minWidth), std::max(bounds.Height(), minHeight));
+}
+
+
+/*!	The cards follow the window's width: one to four side by side
+	(store_card_columns()). A new number builds the card pages again.
+*/
+void
+StoreWindow::_UpdateColumns()
+{
+	int32 columns = store_card_columns(Bounds().Width() + 1 - B_V_SCROLL_BAR_WIDTH);
+	if (columns == fColumns)
+		return;
+	fColumns = columns;
+	fDiscover->SetColumns(columns);
+	fCategories->SetColumns(columns);
+	fAppPage->SetColumns(columns);
+	fStalePages |= (1 << PAGE_DISCOVER) | (1 << PAGE_CATEGORIES) | (1 << PAGE_APP);
+	_RebuildPage(fPage);
 }
 
 
@@ -1025,11 +1205,11 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 		BMessage copy(*doneMessage);
 		copy.AddInt64(kKeyErrorStatus,
 			static_cast<int64>(fRunning.coordinator->ErrorStatus()));
-		PostMessage(&copy);
+		_PostLocal(copy);
 	}
 	// an install, an update or a removal changes what is installed
 	if (!fRunning.packageName.IsEmpty())
-		PostMessage(kMsgActionDone);
+		_PostLocal(BMessage(kMsgActionDone));
 
 	delete fRunning.coordinator;
 	fRunning.coordinator = NULL;

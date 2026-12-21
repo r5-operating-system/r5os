@@ -12,6 +12,8 @@
 
 #include <deque>
 #include <set>
+#include <utility>
+#include <vector>
 
 #include "Model.h"
 #include "PackageInfoListener.h"
@@ -51,6 +53,7 @@ public:
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				DispatchMessage(BMessage* message, BHandler* handler);
 	virtual	void				Show();
+	virtual	void				FrameResized(float width, float height);
 
 	// ProcessCoordinatorListener
 	virtual	void				CoordinatorChanged(
@@ -76,6 +79,7 @@ private:
 			// set for an install, an update and a removal
 	};
 
+			void				_DispatchMessage(BMessage* message, BHandler* handler);
 			BView*				_BuildBottomBar();
 			BMenuBar*			_BuildMenuBar();
 			BBitmap*			_BarIcon(int32 which, float side);
@@ -85,6 +89,10 @@ private:
 			void				_AddProcessCoordinator(ProcessCoordinator* coordinator,
 									const BString& packageName = BString());
 			void				_HandleCoordinatorChanged(BMessage* message);
+			void				_WakeWindow();
+			void				_TakeEngineNews();
+			void				_TakePackageChanges();
+			void				_PostLocal(const BMessage& message);
 			bool				_FinishCoordinator(ProcessCoordinatorState& state);
 			void				_StopProcessCoordinators();
 			bool				_IsQueued(const BString& packageName);
@@ -92,6 +100,8 @@ private:
 			void				_ShowPage(page which);
 			void				_ShowApp(const BString& packageName);
 			void				_RebuildAll();
+			void				_RebuildPage(page which);
+			void				_UpdateColumns();
 			void				_ScheduleRebuild();
 			void				_UpdateCount();
 			void				_FetchScreenshots(
@@ -151,6 +161,23 @@ private:
 			bool				fBulkLoadDone;
 			int32				fChangePending;
 			uint32				fPendingChanges;
+
+			// The engine's news, taken by the window after each message it
+			// handles (_TakeEngineNews()); one message at most wakes it, and
+			// no thread waits on the window's port to send it.
+			BLocker				fNewsLock;
+			std::deque<std::pair<BString, BMessage> >
+								fCoordinatorStates;
+				// the latest state of each coordinator, by identifier
+			std::vector<BMessage>
+								fCachedScreenshots;
+			int32				fWakePosted;
+			std::deque<BMessage>
+								fLocalMessages;
+				// what the window sends itself, handled the same way
+			uint32				fStalePages;
+				// the pages to build again before they are shown
+			int32				fColumns;
 			BMessageRunner*		fRebuildRunner;
 			std::set<BString>	fRequestedScreenshots;
 			std::set<BString>	fRequestedDetails;

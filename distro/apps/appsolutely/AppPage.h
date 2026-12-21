@@ -55,6 +55,9 @@ public:
 			void				UpdateInstallState();
 			void				ScreenshotCached(const ScreenshotCoordinate& coordinate);
 			void				ShowVersions();
+			// How many cards side by side (store_card_columns()); the
+			// window builds the page again after a change.
+			void				SetColumns(int32 columns);
 
 			// The screenshots the window should fetch for this page.
 			std::vector<ScreenshotCoordinate>
@@ -119,6 +122,7 @@ private:
 			BStringView*		fNoReviewsView;
 
 			AppListView*		fVersionsList;
+			int32				fColumns;
 };
 
 

@@ -25,6 +25,15 @@ class BView;
 void set_view_shown(BView* view, bool shown);
 
 
+/*!	The narrowest an app or category card gets, and how many of them fit
+	side by side in a page of that width (one to four). The pages place
+	their cards in that many columns, so the cards follow the window's
+	width instead of making the window wider than the screen shows.
+*/
+float store_card_min_width();
+int32 store_card_columns(float pageWidth);
+
+
 /*!	The banner at the top of Discover (L3): three or four apps in turn,
 	every few seconds, with dots to pick one. A click on the app opens its
 	page (MSG_STORE_SHOW_APP to the window). The turn fades in while the

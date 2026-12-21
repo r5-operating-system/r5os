@@ -154,7 +154,7 @@ public:
 	{
 		if (fMessage != NULL && Parent() != NULL) {
 			BMessage copy(*fMessage);
-			BMessenger(Window()).SendMessage(&copy);
+			Window()->PostMessage(&copy);
 		}
 	}
 
@@ -327,7 +327,8 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 	BGroupView("app page", B_VERTICAL, 0),
 	fModel(model),
 	fCatalog(catalog),
-	fScreenshotIndex(0)
+	fScreenshotIndex(0),
+	fColumns(kMoreLikeThisCount)
 {
 	float u = unit();
 
@@ -884,10 +885,12 @@ AppPage::_FillAbout(const StoreApp& app)
 				return a->madeForR5 && !b->madeForR5;
 			});
 	}
-	for (int32 i = 0; i < static_cast<int32>(similar.size()) && i < kMoreLikeThisCount; i++) {
+	for (int32 i = 0; i < static_cast<int32>(similar.size())
+			&& i < std::min(kMoreLikeThisCount, fColumns); i++) {
 		BMessage* message = new BMessage(MSG_STORE_SHOW_APP);
 		message->AddString(STORE_KEY_NAME, similar[i]->name);
 		BActionCard* card = new BActionCard(similar[i]->name.String(), message);
+		card->SetExplicitMinSize(BSize(store_card_min_width(), B_SIZE_UNSET));
 		card->SetTitle(similar[i]->title.String());
 		card->SetSummary(similar[i]->summary.String());
 		BBitmap* icon = StoreCatalog::Icon(*fModel, similar[i]->name, roundf(32 * u));
@@ -1047,6 +1050,13 @@ AppPage::ShowVersions()
 	fTabs->SetValue(kTabVersions);
 	BMessage tab(kMsgTab);
 	MessageReceived(&tab);
+}
+
+
+void
+AppPage::SetColumns(int32 columns)
+{
+	fColumns = std::max(static_cast<int32>(1), columns);
 }
 
 

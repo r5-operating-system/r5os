@@ -31,6 +31,7 @@
 #include <Bitmap.h>
 #include <ControlLook.h>
 #include <InterfaceDefs.h>
+#include <LayoutUtils.h>
 #include <Message.h>
 #include <Window.h>
 
@@ -460,11 +461,13 @@ BActionCard::GetPreferredSize(float* width, float* height)
 BSize
 BActionCard::MinSize()
 {
+	// SetExplicitMinSize() is honoured (21 Dec 2026), as by Haiku's views:
+	// the store's cards are narrower so four fit side by side.
 	float u = unit();
+	BSize size(280, u * 44.0f + u * 10.0f * 2);
 	if (fData != NULL && fData->picture != NULL)
-		return BSize(roundf(u * 180.0f), roundf(u * 120.0f));
-	float icon = u * 44.0f;
-	return BSize(280, icon + u * 10.0f * 2);
+		size = BSize(roundf(u * 180.0f), roundf(u * 120.0f));
+	return BLayoutUtils::ComposeSize(ExplicitMinSize(), size);
 }
 
 
@@ -718,7 +721,7 @@ BActionCard::_Copy(const BBitmap* icon) const
 	if (icon == NULL)
 		return NULL;
 	BBitmap* copy = new(std::nothrow) BBitmap(icon->Bounds(),
-		B_BITMAP_ACCEPTS_VIEWS, icon->ColorSpace());
+		0, icon->ColorSpace());
 	if (copy == NULL || !copy->IsValid()) {
 		delete copy;
 		return NULL;

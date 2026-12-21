@@ -587,5 +587,6 @@ AppListView::_SendAction(AppRowItem* item, uint32 what)
 	BMessage message(what);
 	message.AddString(STORE_KEY_NAME, item->PackageName());
 	message.AddString(STORE_KEY_DEPOT, item->Depot());
-	Messenger().SendMessage(&message);
+	// on the window's thread: never wait on a full port
+	Messenger().SendMessage(&message, static_cast<BHandler*>(NULL), 0);
 }

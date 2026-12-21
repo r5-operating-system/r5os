@@ -42,6 +42,9 @@ public:
 	virtual						~DiscoverPage();
 
 			void				Rebuild();
+			// How many cards side by side (store_card_columns()); the
+			// window builds the page again after a change.
+			void				SetColumns(int32 columns);
 			void				ScreenshotCached(const ScreenshotCoordinate& coordinate);
 			std::vector<ScreenshotCoordinate>
 								WantedScreenshots() const;
@@ -58,6 +61,7 @@ private:
 								fCards;
 			std::vector<BString>
 								fShown;
+			int32				fColumns;
 };
 
 
@@ -69,6 +73,9 @@ public:
 								CategoriesPage(Model* model, StoreCatalog* catalog);
 
 			void				Rebuild();
+			// How many cards side by side (store_card_columns()); the
+			// window builds the page again after a change.
+			void				SetColumns(int32 columns);
 			void				SelectCategory(const BString& code);
 			const BString&		SelectedCategory() const;
 
@@ -83,6 +90,7 @@ private:
 			BString				fSelected;
 			BStringView*		fListTitle;
 			AppListView*		fList;
+			int32				fColumns;
 };
 
 

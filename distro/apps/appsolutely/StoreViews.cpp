@@ -18,6 +18,7 @@
 #include <WindowEffects.h>
 
 #include <algorithm>
+#include <math.h>
 
 #include "StoreMessages.h"
 
@@ -120,6 +121,26 @@ draw_wrapped(BView* view, const char* text, BRect area, int32 maxLines)
 }
 
 
+float
+store_card_min_width()
+{
+	return roundf(200 * unit());
+}
+
+
+int32
+store_card_columns(float pageWidth)
+{
+	// The page's insets (18 at each side) and the gap between cards (12),
+	// as the pages lay them out.
+	float u = unit();
+	float gap = roundf(12 * u);
+	float room = pageWidth - 2 * roundf(18 * u);
+	int32 columns = static_cast<int32>(floorf((room + gap) / (store_card_min_width() + gap)));
+	return std::max(static_cast<int32>(1), std::min(static_cast<int32>(4), columns));
+}
+
+
 void
 set_view_shown(BView* view, bool shown)
 {
@@ -146,6 +167,10 @@ StoreBanner::StoreBanner(const char* name)
 	fFadeRunner(NULL)
 {
 	SetFlags(Flags() | B_WILL_DRAW | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE);
+	// BCard comes with a group layout, and a view with a layout is placed
+	// by that layout's sizes, not by MinSize() below: the banner was only
+	// as tall as its empty layout. It draws everything itself.
+	SetLayout(NULL);
 }
 
 
@@ -427,7 +452,7 @@ StoreBanner::MouseDown(BPoint where)
 
 	BMessage message(MSG_STORE_SHOW_APP);
 	message.AddString(STORE_KEY_NAME, fApps[fCurrent].name);
-	BMessenger(Window()).SendMessage(&message);
+	Window()->PostMessage(&message);
 }
 
 
@@ -630,7 +655,7 @@ LinkLabel::MouseDown(BPoint where)
 	if (fMessage == NULL || fTarget == NULL)
 		return;
 	BMessage copy(*fMessage);
-	BMessenger(fTarget).SendMessage(&copy);
+	BMessenger(fTarget).SendMessage(&copy, static_cast<BHandler*>(NULL), 0);
 }
 
 
@@ -777,9 +802,9 @@ PictureView::MouseDown(BPoint where)
 		return;
 	BMessage copy(*fMessage);
 	if (fTarget != NULL)
-		BMessenger(fTarget).SendMessage(&copy);
+		BMessenger(fTarget).SendMessage(&copy, static_cast<BHandler*>(NULL), 0);
 	else
-		BMessenger(Window()).SendMessage(&copy);
+		Window()->PostMessage(&copy);
 }
 
 
