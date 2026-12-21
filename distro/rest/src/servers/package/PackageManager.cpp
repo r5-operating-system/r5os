@@ -44,6 +44,12 @@ PackageManager::PackageManager(Root* root, Volume* volume)
 	fPackagesRemovedByUser(),
 	fProblemWindow(NULL)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fInstalledOnly = false;
+	fNeedsRemoteRepositories = false;
+// SPDX-SnippetEnd
 }
 
 
@@ -86,8 +92,18 @@ PackageManager::HandleUserChanges()
 	} else {
 		// packages added and (possibly) remove -- manually add/remove those
 		// from the repository and use verify mode
-		Init(B_ADD_INSTALLED_REPOSITORIES | B_ADD_REMOTE_REPOSITORIES
-			| B_REFRESH_REPOSITORIES);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #5553: HandleUserChangesLocally() leaves the remote
+		// repositories out, so nothing waits for the network.
+		if (fInstalledOnly)
+			Init(B_ADD_INSTALLED_REPOSITORIES);
+		else {
+			Init(B_ADD_INSTALLED_REPOSITORIES | B_ADD_REMOTE_REPOSITORIES
+				| B_REFRESH_REPOSITORIES);
+		}
+// SPDX-SnippetEnd
 
 		// disable and remove uninstalled packages
 		InstalledRepository& repository = InstallationRepository();
@@ -122,9 +138,42 @@ PackageManager::HandleUserChanges()
 // TODO: When packages are moved out of the packages directory, we can't create
 // a complete "old-state" directory.
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #5553: with the installed packages only, solve once without
+		// asking anyone. A missing requirement or a conflict shows up as a
+		// problem; then stop before anything changes, and let the caller
+		// try again with the remote repositories, which can offer the
+		// packages that are missing. Without a problem,
+		// VerifyInstallation() below (its Init() does nothing on a manager
+		// that has a solver) solves the same again and applies it.
+		if (fInstalledOnly) {
+			status_t error = fSolver->VerifyInstallation();
+			if (error != B_OK || fSolver->HasProblems()) {
+				fNeedsRemoteRepositories = true;
+				return;
+			}
+		}
+// SPDX-SnippetEnd
+
 		VerifyInstallation();
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+bool
+PackageManager::HandleUserChangesLocally()
+{
+	fInstalledOnly = true;
+	fNeedsRemoteRepositories = false;
+	HandleUserChanges();
+	return !fNeedsRemoteRepositories;
+}
+// SPDX-SnippetEnd
 
 
 void

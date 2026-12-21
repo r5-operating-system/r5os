@@ -43,6 +43,18 @@ public:
 								~PackageManager();
 
 			void				HandleUserChanges();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// #5553: a package put into the packages folder by hand is
+			// checked against the installed packages only, without the
+			// network. True when that was enough and the change has been
+			// handled; false when a requirement is missing or the solver
+			// found a problem, and nothing was changed: the caller then
+			// calls HandleUserChanges() on a new PackageManager, which
+			// adds and refreshes the remote repositories as before.
+			bool				HandleUserChangesLocally();
+// SPDX-SnippetEnd
 
 private:
 	// InstallationInterface
@@ -106,6 +118,12 @@ private:
 			SolverPackageSet	fPackagesAddedByUser;
 			SolverPackageSet	fPackagesRemovedByUser;
 			ProblemWindow*		fProblemWindow;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				fInstalledOnly;
+			bool				fNeedsRemoteRepositories;
+// SPDX-SnippetEnd
 };
 
 

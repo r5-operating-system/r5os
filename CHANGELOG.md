@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-21 - Packages: a package dropped into the packages folder no longer waits for the network (#5553)
+
+- **Problem:** a package put into `/boot/system/packages` by hand (Tracker, a script, a test) was activated only after the package daemon had refreshed every remote repository. In the Godot export test (#5535) that took about 75 s per package; part of that was the IPv6 timeout fixed in #5739. Without a network it was slow or failed, also for a package whose requirements were all installed.
+- **What changed:** `PackageManager.{cpp,h}` of the package daemon are copied unchanged into `distro/rest/src/servers/package/` (first commit), and changed in SPDX snippets with `Root.cpp`. `Root::_ProcessNodeMonitorEvents()` first runs `PackageManager::HandleUserChangesLocally()`: `Init(B_ADD_INSTALLED_REPOSITORIES)` only, the user's additions and removals as before, then one `BSolver::VerifyInstallation()` without asking anyone. Without a problem it goes on to `VerifyInstallation()` and applies the change, with no network. A missing requirement, a conflict or a solver error stops it before anything changes, and a new `PackageManager` runs Haiku's path unchanged (`HandleUserChanges()` with the remote repositories and their refresh), so the problem window can still offer the missing packages. The syslog says which path was taken ("handled with the installed packages" or "requirements missing, adding the remote repositories"). Removing a package by hand was already handled with the installed packages only and is unchanged.
+- **Limits:** a package that needs something from a repository still waits for the refresh, as before; offline it then gets the old repository cache, or the problem window. A package file the daemon cannot read is skipped in `Volume::_PackagesEntryCreated()`, as before. Only the system location runs this path.
+- **Tested:** desk review only; not built, not run. The lead's checklist is in the pull request.
+
 ## 2026-12-20 - Icon-O-Matic: drawing on Haiku's floor axes
 
 - **Problem:** R5's icons stand on Haiku's floor axes (the BeOS three-quarter view, `docs/design/ICON-PERSPECTIVE.md`). In Icon-O-Matic every box face, its light, the black outline and the shadow had to be drawn point by point; only the Python generators knew the floor.
