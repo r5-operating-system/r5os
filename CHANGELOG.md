@@ -9,6 +9,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W46](docs/changelog/2026-W46.md): 2026-11-09 to 2026-11-15, 183 entries
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
+## 2026-12-21 - Network: walking a host's addresses of one family returns each one once
+
+- **Problem:** `BNetworkAddressResolver::GetNextAddress(int family, uint32* cookie, BNetworkAddress&)` skipped entries of another family but then only added one to the cookie. The next call started at the entry it had just skipped past and found the same address again: with the list [IPv4, IPv6 a, IPv6 b] and `AF_INET6` it returned IPv6 a twice and never IPv6 b. Found while writing #5739. In this tree the only callers (`BNetworkAddress::SetTo()` in `NetworkAddress.cpp`) take the first match only, so nothing in R5 showed it; it is public API, so other programs can hit it.
+- **What changed:** the cookie is now the index after the entry returned, as in the variant without a family. `distro/network/src/kits/network/libnetapi/NetworkAddressResolver.cpp` is a copy of Haiku's file with the change in an SPDX snippet; `scripts/apply-netservices.py` copies it in. The variant without a family was already right (it returns the entry at the cookie's index and sets the cookie one past it); the file has no other cookie loop. No header or ABI change.
+- **Limits:** a cookie from the old code is still accepted: it is an index, and the next call searches forward from it.
+- **Tested:** desk review only; not built, not run. The lead's check is in the pull request.
+
 ## 2026-12-21 - Network: a host whose IPv6 address cannot be reached is reached over IPv4
 
 - **Problem:** on a network without working IPv6 (QEMU usernet on 20 Dec 2026, `generated/a4/a4-facts.txt`), downloads from hosts that have both an IPv6 and an IPv4 address hung for about 75 s and then failed: r5-operating-system.github.io and haikuports-repository.cdn.haiku-os.org in the Appsolutely store (#5734), "error response from server [0]" and "Operation would block" from the package kit. depot.haiku-os.org, IPv4 only, worked, and curl in the same guest got HTTP 200 from all of them. `BNetworkAddress::SetTo(host, port)` takes the host's first IPv6 address whenever it has one, and `BAbstractSocket::Connect()` connected only to that address. 75 s is the TCP module's connect timeout (`TCP_CONNECTION_TIMEOUT`); that the hang was that timeout is a reading, not measured.
