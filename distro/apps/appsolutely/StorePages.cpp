@@ -196,10 +196,18 @@ page_header(const char* eyebrow, const char* title, BView* right = NULL)
 	}
 	header->SetTitle(title);
 	if (right != NULL) {
+		// The controls sit inside the card on its own face: a group view
+		// is see-through, so BCard gives its controls the card's colours;
+		// the 1 pixel insets keep the card's line whole.
+		if (dynamic_cast<BGroupView*>(right) != NULL) {
+			right->SetFlags(right->Flags() | B_TRANSPARENT_BACKGROUND);
+			right->SetViewColor(B_TRANSPARENT_COLOR);
+		}
+		right->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_VERTICAL_CENTER));
 		BLayoutBuilder::Group<>(header, B_HORIZONTAL, 0)
-			.SetInsets(0, 0, roundf(18 * u), 0)
-			.AddGlue()
-			.Add(right)
+			.SetInsets(1, 1, roundf(18 * u), 1)
+			.AddGlue(1.0f)
+			.Add(right, 0.0f)
 			.End();
 	}
 	return header;
@@ -1131,6 +1139,8 @@ InstalledPage::InstalledPage(Model* model, StoreCatalog* catalog)
 		fSortMenu->AddItem(item);
 	}
 	fSort = new BMenuField("sort", B_TRANSLATE("Sort:"), fSortMenu);
+	// as wide as its longest choice ("Sort: Name"), not half the card
+	fSort->SetExplicitMaxSize(BSize(fSort->PreferredSize().width, B_SIZE_UNSET));
 
 	BGroupView* right = new BGroupView(B_HORIZONTAL, roundf(10 * u));
 	right->AddChild(fWhich);
@@ -1183,6 +1193,28 @@ installed_by_date(const StoreApp* a, const StoreApp* b)
 	if (a->installedTime != b->installedTime)
 		return a->installedTime > b->installedTime;
 	return installed_by_name(a, b);
+}
+
+
+/*!	BCard gives its face to the controls on it; a BMenuField is no BControl,
+	so "Sort:" takes the header card's colours here, the same colour the
+	card has (a UI colour on the light theme), so the card keeps it in step
+	on a change of theme.
+*/
+void
+InstalledPage::AllAttached()
+{
+	BGroupView::AllAttached();
+	float tint = B_NO_TINT;
+	color_which which = fHeader->ViewUIColor(&tint);
+	if (which != B_NO_COLOR) {
+		fSort->SetViewUIColor(which, tint);
+		fSort->SetLowUIColor(which, tint);
+	} else {
+		fSort->SetViewColor(fHeader->ViewColor());
+		fSort->SetLowColor(fHeader->ViewColor());
+	}
+	fSort->Invalidate();
 }
 
 

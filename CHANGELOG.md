@@ -49,6 +49,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
     - the thumbnails show the whole screenshot.
   - **Discover's banner** says App of the week, then New (the newest app), then the shelf of each, as the mockup's slides do. The lead's "GAMES" over Godot was the shelf label of the banner's second slide.
   - **The search field's magnifier** is the mockup's size (an 11 ring with a handle) in the field's gray. `BTextField` leaves 8 between the icon and the text.
+- **Lead's QEMU round of 0189cda54b (21 Dec 2026):**
+  - The lead found that install through the administrator prompt works with no transaction-directory warning, and that Uninstall from Installed works.
+  - **Installed header:** Apps/Everything and Sort sat on a gray band that cut through the header card. The controls' group is now see-through, inside the card's line, so `BCard` gives the controls its face. Sort (a `BMenuField`, not a `BControl`) takes the card's colours, and is as wide as "Sort: Name".
+  - **An app without screenshots** has no screenshot area on its page; About and Information move up.
+  - **Install block:** without labels, the label row goes. The button and the link are centred in the block, and an empty install note takes no line.
+  - **Uninstall** asks no administrator when the program already has a Yes. That is by design: the package kit asks with `BAdminRequest` (`distro/rest/src/kits/package/DaemonClient.cpp`), and a Yes is a grant for the program until it quits, the screen is locked, the person switches or logs out, as with Settings' lock. The mockup has no confirmation for Uninstall, so there is none.
 - **Tested:** desk review only; not compiled, not built, not run (round rule 7). The lead's checklist is in the pull request.
 
 ## 2026-12-21 - Files: a new folder no longer gets a removed folder's parent (#5539, #5546, #5576; not built yet)

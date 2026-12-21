@@ -159,6 +159,7 @@ public:
 			void				Rebuild();
 
 	virtual	void				AttachedToWindow();
+	virtual	void				AllAttached();
 	virtual	void				MessageReceived(BMessage* message);
 
 private:

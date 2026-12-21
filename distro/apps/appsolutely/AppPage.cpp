@@ -591,7 +591,10 @@ AppPage::_BuildHeading()
 			.Add(fStopButton, 0.0f)
 		.End()
 		.Add(fOtherVersions)
-		.Add(fInstallNote);
+		.Add(fInstallNote)
+		// with labels they sit at the top; without, the button and the link
+		// are centred in the block (the glue above and below)
+		.AddGlue();
 	fInstallBlock->SetExplicitSize(BSize(roundf(250 * u), roundf(112 * u)));
 	fStopButton->Hide();
 
@@ -911,6 +914,8 @@ AppPage::_FillHeading(const StoreApp& app)
 			star_icon(roundf(11 * u))));
 	}
 	fLabelsGroup->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	// no labels: no empty row above the button
+	set_view_shown(fLabelsGroup, app.madeForR5 || PackageUtils::IsProminent(app.package));
 }
 
 
@@ -982,6 +987,8 @@ AppPage::UpdateInstallState()
 	if (!fActionStatus.IsEmpty() && fActionPackage == fPackageName)
 		note = fActionStatus;
 	fInstallNote->SetText(note.String());
+	// an empty note takes no line, so the button stays in the middle
+	set_view_shown(fInstallNote, !note.IsEmpty());
 	bool manyVersions = StoreCatalog::Versions(*fModel, fPackageName).size() > 1;
 	set_view_shown(fOtherVersions, manyVersions);
 }
@@ -1072,8 +1079,11 @@ AppPage::_FillAbout(const StoreApp& app)
 	int32 count = 0;
 	if (app.package->ScreenshotInfo().IsSet())
 		count = app.package->ScreenshotInfo()->Count();
-	fScreenshotView->SetEmptyText(count == 0 ? B_TRANSLATE("No screenshots")
-		: B_TRANSLATE("Loading screenshot…"));
+	fScreenshotView->SetEmptyText(B_TRANSLATE("Loading screenshot…"));
+	// without screenshots the area is left out: About and Information move
+	// up, no large empty box (lead, 21 Dec 2026)
+	set_view_shown(fScreenshotView, count > 0);
+	set_view_shown(fThumbnailGroup, count > 0);
 	if (fScreenshotIndex >= count)
 		fScreenshotIndex = 0;
 	_ShowScreenshot(fScreenshotIndex);
