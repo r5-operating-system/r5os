@@ -274,6 +274,17 @@ PackageScreenshotRepository::_DownloadToLocalFile(const ScreenshotCoordinate& co
 	if (result == B_OK)
 		result = outputDataStream.Flush();
 
+	// SPDX-SnippetBegin
+	// SPDX-License-Identifier: MIT
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// BFileIO has no Flush() of its own (BDataIO's does nothing), so the
+	// end of the picture is still in the stdio buffer here. A listener that
+	// reads the file at once (Appsolutely decodes it on this thread) must
+	// find it whole.
+	if (result == B_OK && fflush(file) != 0)
+		result = B_IO_ERROR;
+	// SPDX-SnippetEnd
+
 	if (result == B_OK)
 		fListener->ScreenshotCached(coord);
 

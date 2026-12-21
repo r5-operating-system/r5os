@@ -72,6 +72,10 @@ static BStringView*
 section_title(const char* text)
 {
 	BStringView* title = new BStringView(NULL, text);
+	// A string view is at most as wide as its text, and a vertical group
+	// is at most as wide as its narrowest child (Haiku's OneElementLayouter):
+	// without this the column under the title could not grow (Search).
+	title->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	BFont font(be_bold_font);
 	font.SetSize(roundf(be_plain_font->Size() * 1.25f));
 	title->SetFont(&font);
@@ -385,6 +389,8 @@ CategoriesPage::Rebuild()
 	const std::vector<StoreApp>& apps = fCatalog->Apps();
 
 	BGridView* grid = new BGridView(roundf(12 * u), roundf(12 * u));
+	int32 shown = 0;
+	BString first;
 	for (size_t i = 0; i < categories.size(); i++) {
 		const CategoryRef& category = categories[i];
 		const char* signature;
@@ -400,6 +406,11 @@ CategoriesPage::Rebuild()
 			count++;
 			examples.push_back(&apps[j]);
 		}
+		// a category without apps is not shown
+		if (count == 0)
+			continue;
+		if (first.IsEmpty())
+			first = category->Code();
 		std::stable_sort(examples.begin(), examples.end(),
 			[](const StoreApp* a, const StoreApp* b) {
 				return a->madeForR5 && !b->madeForR5;
@@ -425,15 +436,16 @@ CategoriesPage::Rebuild()
 			card->SetTagColor(kR5Gold);
 		card->SetHighlighted(category->Code() == fSelected);
 
-		grid->GridLayout()->AddView(card, i % fColumns, i / fColumns);
+		grid->GridLayout()->AddView(card, shown % fColumns, shown / fColumns);
+		shown++;
 		fCards[category->Code()] = card;
 	}
 	for (int32 column = 0; column < fColumns; column++)
 		grid->GridLayout()->SetColumnWeight(column, 1.0f);
 	fGrid->AddChild(grid);
 
-	if (fSelected.IsEmpty() && !categories.empty())
-		fSelected = categories[0]->Code();
+	if (fCards.find(fSelected) == fCards.end())
+		fSelected = first;
 	SelectCategory(fSelected);
 }
 

@@ -451,8 +451,28 @@ AppListView::AppListView(const char* name, Model* model)
 		B_WILL_DRAW | B_NAVIGABLE | B_FRAME_EVENTS | B_FULL_UPDATE_ON_RESIZE),
 	fModel(model),
 	fContextMenu(false),
+	fOpensApp(true),
 	fOpenIndex(-1)
 {
+}
+
+
+void
+AppListView::SetOpensApp(bool opens)
+{
+	fOpensApp = opens;
+}
+
+
+/*!	A double click or Enter (BListView) opens the chosen row's app page. */
+status_t
+AppListView::Invoke(BMessage* message)
+{
+	AppRowItem* item = dynamic_cast<AppRowItem*>(ItemAt(CurrentSelection()));
+	if (!fOpensApp || item == NULL)
+		return BListView::Invoke(message);
+	_SendAction(item, MSG_STORE_SHOW_APP);
+	return B_OK;
 }
 
 
@@ -532,6 +552,17 @@ AppListView::MouseDown(BPoint where)
 	}
 
 	BListView::MouseDown(where);
+
+	// One click on a row without a detail opens its app page, as a card
+	// does; a row with a detail (Updates) shows that first. The arrow keys
+	// only move the selection, and Enter opens (Invoke()).
+	int32 clicks = 1;
+	if (Window()->CurrentMessage() != NULL)
+		Window()->CurrentMessage()->FindInt32("clicks", &clicks);
+	if (fOpensApp && item != NULL && !item->HasDetail() && clicks == 1
+		&& CurrentSelection() == index) {
+		_SendAction(item, MSG_STORE_SHOW_APP);
+	}
 }
 
 

@@ -557,6 +557,7 @@ AppPage::_BuildVersions()
 {
 	float u = unit();
 	fVersionsList = new AppListView("versions", fModel);
+	fVersionsList->SetOpensApp(false);
 	BScrollView* scroll = new BScrollView("versions scroll", fVersionsList, 0, false, true,
 		B_FANCY_BORDER);
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(320 * u)));

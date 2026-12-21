@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <stdio.h>
+#include <string.h>
 #include <vector>
 
 #include "AppPage.h"
@@ -665,11 +666,16 @@ StoreWindow::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 	if (coordinate.Archive(&archive) != B_OK)
 		return;
 	BitmapHolderRef picture;
-	if (fModel.GetPackageScreenshotRepository()->LoadCachedScreenshot(coordinate, picture)
-			!= B_OK
-		|| !picture.IsSet()) {
+	status_t status
+		= fModel.GetPackageScreenshotRepository()->LoadCachedScreenshot(coordinate, picture);
+	if (status != B_OK || !picture.IsSet() || picture->Bitmap() == NULL) {
+		STORE_TRACE("screenshot %s: decode failed, %s", coordinate.CacheFilename().String(),
+			strerror(status));
 		return;
 	}
+	STORE_TRACE("screenshot %s: decoded, %" B_PRId32 " x %" B_PRId32,
+		coordinate.CacheFilename().String(), picture->Bitmap()->Bounds().IntegerWidth() + 1,
+		picture->Bitmap()->Bounds().IntegerHeight() + 1);
 	{
 		AutoLocker<BLocker> lock(&fNewsLock);
 		fCachedScreenshots.push_back(std::make_pair(archive, picture));

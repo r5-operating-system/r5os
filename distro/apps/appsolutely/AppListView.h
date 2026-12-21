@@ -97,6 +97,10 @@ public:
 
 			Model*				StoreModel() const;
 			void				SetContextMenuEnabled(bool enabled);
+			// A click on a row opens its app page (a row with a detail
+			// opens that first; a double click or Enter opens the page).
+			// On by default; off for the versions of one app.
+			void				SetOpensApp(bool opens);
 
 			void				SetEmptyText(const char* text);
 
@@ -104,6 +108,7 @@ public:
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				SelectionChanged();
 	virtual	void				AttachedToWindow();
+	virtual	status_t			Invoke(BMessage* message = NULL);
 
 			// Removes and deletes every row.
 			void				MakeEmptyAndDelete();
@@ -113,6 +118,7 @@ private:
 
 			Model*				fModel;
 			bool				fContextMenu;
+			bool				fOpensApp;
 			BString				fEmptyText;
 			int32				fOpenIndex;
 };
