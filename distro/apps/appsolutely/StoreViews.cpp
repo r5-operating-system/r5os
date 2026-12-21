@@ -12,6 +12,7 @@
 #include <Catalog.h>
 #include <ControlLook.h>
 #include <GroupView.h>
+#include <Layout.h>
 #include <InterfaceDefs.h>
 #include <LayoutBuilder.h>
 #include <LayoutUtils.h>
