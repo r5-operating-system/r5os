@@ -1350,8 +1350,7 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 		if (!fRunning.packageName.IsEmpty()) {
 			fAppPage->SetActionStatus(fRunning.packageName, fRunning.stopping
 				? BString(B_TRANSLATE("Stopping…")) : state.Message(), state.Progress());
-		}
-		else if (!fBulkLoadDone)
+		} else if (!fBulkLoadDone)
 			_SetStatus(state.Message());
 		return false;
 	}
