@@ -804,8 +804,30 @@ Root::_ProcessNodeMonitorEvents(Volume* volume)
 
 	PRINT("Root::_ProcessNodeMonitorEvents(): running package manager...\n");
 	try {
-		PackageManager packageManager(this, volume);
-		packageManager.HandleUserChanges();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// #5553: the installed packages first, so a package whose
+		// requirements are met is activated at once, also offline. Only
+		// when that is not enough are the remote repositories refreshed,
+		// on a new PackageManager (Init() runs once per manager).
+		bool handled;
+		{
+			PackageManager localManager(this, volume);
+			handled = localManager.HandleUserChangesLocally();
+		}
+		// INFORM, not PRINT: always in the syslog, so a test can tell the
+		// two paths apart.
+		if (handled) {
+			INFORM("Root::_ProcessNodeMonitorEvents(): handled with the "
+				"installed packages\n");
+		} else {
+			INFORM("Root::_ProcessNodeMonitorEvents(): requirements missing, "
+				"adding the remote repositories\n");
+			PackageManager packageManager(this, volume);
+			packageManager.HandleUserChanges();
+		}
+// SPDX-SnippetEnd
 	} catch (BNothingToDoException&) {
 		PRINT("Root::_ProcessNodeMonitorEvents(): -> nothing to do\n");
 	} catch (std::bad_alloc&) {
