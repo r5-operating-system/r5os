@@ -24,6 +24,7 @@
 
 #include "BitmapHolder.h"
 #include "DepotInfo.h"
+#include "HaikuDepotConstants.h"
 #include "LocaleUtils.h"
 #include "PackageClassificationInfo.h"
 #include "PackageCoreInfo.h"
@@ -167,7 +168,12 @@ StoreCatalog::Rebuild(Model& model)
 				if (!isR5 && version.IsSet() && version->Compare(app.installedVersion) == 0
 					&& !fromOtherSource) {
 					fromOtherSource = true;
-					app.installedDepot = PackageUtils::DepotName(*itVersion);
+					// the engine's "Local" depot is no source: a package
+					// installed from a file names none
+					BString depotName = PackageUtils::DepotName(*itVersion);
+					DepotInfoRef depot = model.DepotForName(depotName);
+					if (!depot.IsSet() || depot->Identifier() != LOCAL_DEPOT_IDENTIFIER)
+						app.installedDepot = depotName;
 				}
 			}
 
