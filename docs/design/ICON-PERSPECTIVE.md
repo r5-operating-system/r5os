@@ -260,6 +260,8 @@ It runs with Windows Python and Pillow, like `scripts/write-stick.py`, and in WS
 
 ### Inventory (A)
 
+Step 1, the drawing tools (Floor axes snap and grid, Add box, Add cylinder, Light, Add outline, Add shadow), is in `distro/rest/src/apps/icon-o-matic/FloorTools.{h,cpp}` (owner, 20 Dec 2026). Shift already selects points in Icon-O-Matic, so the axis snap needs no key in Floor axes mode. The Check panel is step 2.
+
 | Piece | Existing class or code | Missing |
 |---|---|---|
 | Canvas, zoom, the icon at 16/32/64 beside it | `CanvasView`, `IconView` (Icon-O-Matic) | – |
