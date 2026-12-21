@@ -278,49 +278,53 @@ paths_bounds(const BList& paths)
 }
 
 
-// A shape of all the icon's paths with a contour of kOutline units round
-// them, in `colour`, at `index` in the shape list.
-Command*
-silhouette_command(Icon* icon, rgb_color colour, const double* matrix,
-	int32 index, const char* shapeName, const char* commandName)
+// The black line round a path: kOutline units out, with round corners, so
+// that a sharp corner of one face does not poke out past the outline of the
+// whole object.
+bool
+add_contour(PathSourceShape* shape)
 {
-	BList paths;
-	all_paths(icon, paths);
-	if (paths.IsEmpty())
-		return NULL;
-
-	Pieces pieces;
-	Style* style = new(nothrow) Style(colour);
-	if (style == NULL || !pieces.styles.AddItem(style)) {
-		if (style != NULL)
-			style->ReleaseReference();
-		return NULL;
-	}
-	style->SetName(shapeName);
-
-	PathSourceShape* shape = new(nothrow) PathSourceShape(style);
-	if (shape == NULL)
-		return NULL;
-	if (!pieces.shapes.AddItem(shape)) {
-		delete shape;
-		return NULL;
-	}
-	shape->SetName(shapeName);
-	for (int32 i = 0; VectorPath* p = (VectorPath*)paths.ItemAt(i); i++)
-		shape->Paths()->AddItem(p);
-
-	// agg's contour moves the edge out by half its width
 	ContourTransformer* contour
 		= new(nothrow) ContourTransformer(shape->VertexSource());
 	if (contour == NULL)
-		return NULL;
+		return false;
+	// agg's contour moves the edge out by half its width
 	contour->width(kOutline * 2);
-	shape->Transformers()->AddItem(contour);
+	contour->line_join(agg::round_join);
+	contour->inner_join(agg::inner_round);
+	return shape->Transformers()->AddItem(contour);
+}
 
-	if (matrix != NULL)
-		shape->LoadFrom(matrix);
 
-	return pieces.Make(icon, index, commandName);
+// Twice the signed area of a path's polygon of points.
+double
+signed_area(const VectorPath* path)
+{
+	double area = 0;
+	int32 count = path->CountPoints();
+	BPoint a;
+	BPoint b;
+	for (int32 i = 0; i < count; i++) {
+		if (!path->GetPointAt(i, a) || !path->GetPointAt((i + 1) % count, b))
+			return 0;
+		area += a.x * b.y - b.x * a.y;
+	}
+	return area;
+}
+
+
+Style*
+new_flat_style(Pieces& pieces, rgb_color colour, const char* name)
+{
+	Style* style = new(nothrow) Style(colour);
+	if (style == NULL)
+		return NULL;
+	if (!pieces.styles.AddItem(style)) {
+		style->ReleaseReference();
+		return NULL;
+	}
+	style->SetName(name);
+	return style;
 }
 
 
@@ -482,6 +486,27 @@ floor_add_outline_command(Icon* icon)
 {
 	if (icon == NULL)
 		return NULL;
+	BList paths;
+	all_paths(icon, paths);
+	if (paths.IsEmpty())
+		return NULL;
+
+	// One black shape per path, each with its own contour: overlapping
+	// black shapes make the outline of the whole, whichever way each path
+	// runs, and each follows later edits of its path.
+	const char* name = B_TRANSLATE("Outline");
+	Pieces pieces;
+	Style* style = new_flat_style(pieces, make_color(0, 0, 0, 255), name);
+	if (style == NULL)
+		return NULL;
+	for (int32 i = 0; VectorPath* p = (VectorPath*)paths.ItemAt(i); i++) {
+		if (!pieces.AddShape(style, p, name))
+			return NULL;
+		PathSourceShape* shape = (PathSourceShape*)pieces.shapes.LastItem();
+		if (!add_contour(shape))
+			return NULL;
+	}
+
 	// under everything, but over a shadow that is already there
 	int32 index = 0;
 	PathSourceShape* first
@@ -494,8 +519,7 @@ floor_add_outline_command(Icon* icon)
 			index = 1;
 		}
 	}
-	return silhouette_command(icon, make_color(0, 0, 0, 255), NULL, index,
-		B_TRANSLATE("Outline"), B_TRANSLATE("Add outline"));
+	return pieces.Make(icon, index, B_TRANSLATE("Add outline"));
 }
 
 
@@ -509,6 +533,39 @@ floor_add_shadow_command(Icon* icon)
 	if (paths.IsEmpty())
 		return NULL;
 
+	// One translucent shape, so overlaps do not darken. Its paths are
+	// copies that all run the same way, so the non-zero fill makes their
+	// union with no holes; Add shadow again after the parts change.
+	const char* name = B_TRANSLATE("Shadow");
+	Pieces pieces;
+	Style* style = new_flat_style(pieces, make_color(0, 0, 0, kShadowAlpha),
+		name);
+	if (style == NULL)
+		return NULL;
+	PathSourceShape* shape = new(nothrow) PathSourceShape(style);
+	if (shape == NULL)
+		return NULL;
+	if (!pieces.shapes.AddItem(shape)) {
+		shape->ReleaseReference();
+		return NULL;
+	}
+	shape->SetName(name);
+	for (int32 i = 0; VectorPath* p = (VectorPath*)paths.ItemAt(i); i++) {
+		VectorPath* copy = new(nothrow) VectorPath(*p);
+		if (copy == NULL)
+			return NULL;
+		if (!pieces.paths.AddItem(copy)) {
+			copy->ReleaseReference();
+			return NULL;
+		}
+		if (signed_area(copy) < 0)
+			copy->Reverse();
+		copy->SetName(name);
+		shape->Paths()->AddItem(copy);
+	}
+	if (!add_contour(shape))
+		return NULL;
+
 	// Each point's height is taken over the lowest point of the icon; the
 	// shadow of a point at height h falls kShadowReach h to the right and
 	// kShadowRise h above that floor line:
@@ -516,8 +573,9 @@ floor_add_shadow_command(Icon* icon)
 	double b = paths_bounds(paths).bottom + kOutline;
 	double matrix[6] = { 1.0, 0.0, -kShadowReach, kShadowRise,
 		kShadowReach * b, (1.0 - kShadowRise) * b };
-	return silhouette_command(icon, make_color(0, 0, 0, kShadowAlpha), matrix,
-		0, B_TRANSLATE("Shadow"), B_TRANSLATE("Add shadow"));
+	shape->LoadFrom(matrix);
+
+	return pieces.Make(icon, 0, B_TRANSLATE("Add shadow"));
 }
 
 
