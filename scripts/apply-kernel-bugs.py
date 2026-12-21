@@ -122,6 +122,8 @@ def install_kernel_sources() -> None:
         "headers/private/kernel/r5_speed_stats.h",
         # R5: forced unmount ignores fs_sync() errors when media is gone
         "src/system/kernel/fs/vfs.cpp",
+        # R5: a failed entry cache add leaves no older answer (#5576)
+        "src/system/kernel/fs/EntryCache.cpp",
         # R5: folders by reference: entry_refs, node_refs, queries, live
         # queries and node monitors follow the path walk's search
         # permission (docs/MULTIUSER.md, "Folders by reference")
@@ -313,6 +315,10 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
+        # R5: a failed folder removal keeps the real parent in the entry
+        # cache (#5546)
+        "src/add-ons/kernel/file_systems/ext2/kernel_interface.cpp",
+        "src/add-ons/kernel/file_systems/btrfs/kernel_interface.cpp",
         # R5: a disk image a person opens belongs to that person (#4977)
         "headers/private/kernel/fs/r5_fs_owner.h",
         "src/add-ons/kernel/file_systems/iso9660/iso9660.h",
