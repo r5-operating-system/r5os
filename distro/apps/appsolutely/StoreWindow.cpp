@@ -6,34 +6,55 @@
 
 #include "StoreWindow.h"
 
+#include <Alert.h>
 #include <Application.h>
 #include <AutoLocker.h>
-#include <Button.h>
+#include <Bitmap.h>
+#include <CardLayout.h>
 #include <Catalog.h>
+#include <ControlLook.h>
+#include <Entry.h>
+#include <FindDirectory.h>
 #include <LayoutBuilder.h>
-#include <ListItem.h>
+#include <Menu.h>
+#include <MenuItem.h>
 #include <Message.h>
+#include <MessageRunner.h>
 #include <Messenger.h>
-#include <OutlineListView.h>
+#include <Path.h>
+#include <Resources.h>
+#include <Roster.h>
 #include <ScrollView.h>
-#include <StringView.h>
-#include <SupportDefs.h>
+#include <SpaceLayoutItem.h>
+#include <TextView.h>
+
+#include <AboutPanel.h>
+#include <ChromeView.h>
+#include <R5Icons.h>
+#include <TextField.h>
+#include <ToolButton.h>
+#include <WindowEffects.h>
 
 #include <algorithm>
-#include <map>
 #include <vector>
 
+#include "AppPage.h"
 #include "DepotInfo.h"
-#include "Language.h"
-#include "PackageClassificationInfo.h"
-#include "PackageInfo.h"
-#include "PackageLocalInfo.h"
 #include "HaikuDepotConstants.h"
+#include "Language.h"
 #include "LocaleUtils.h"
 #include "Logger.h"
+#include "OpenPackageProcess.h"
 #include "PackageAction.h"
+#include "PackageLocalInfo.h"
+#include "PackageLocalizedText.h"
 #include "PackageUtils.h"
 #include "ProcessCoordinatorFactory.h"
+#include "ScrollableGroupView.h"
+#include "ServerSettings.h"
+#include "StoreMessages.h"
+#include "StorePages.h"
+#include "support.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -41,66 +62,54 @@
 
 
 static const char* const kKeyErrorStatus = "errorStatus";
+static const char* const kSettingsFolder = "Appsolutely";
+static const char* const kNotNowFile = "not_now";
+
+// Haiku's Repositories program opens Settings › Software update ›
+// Repositories (S5, L26).
+static const char* const kRepositoriesSignature = "application/x-vnd.Haiku-Repositories";
+static const char* const kTrackerSignature = "application/x-vnd.Be-TRAK";
+
+static const int32 kIconInstalledTab = 600;
+static const bigtime_t kRebuildDelay = 400000;
 
 enum {
-	MSG_COORDINATOR_CHANGED		= 'stcc',
-	MSG_PACKAGES_CHANGED_STORE	= 'stpc',
-	MSG_SELECTION_CHANGED		= 'stsl',
-	MSG_INSTALL					= 'stin',
-	MSG_REMOVE					= 'strm',
-	MSG_REFRESH					= 'strf'
+	kMsgCoordinatorChanged	= 'stcc',
+	kMsgPackagesChanged		= 'stpc',
+	kMsgScreenshotCached	= 'stsc',
+	kMsgRebuild				= 'strb',
+	kMsgActionDone			= 'stad',
+	kMsgAbout				= 'stab'
+};
+
+enum {
+	kIconDiscover = 0,
+	kIconCategories,
+	kIconInstalled,
+	kIconUpdates
 };
 
 
-/*!	One app of one source. The package is the model's at the time the list
-	was built; the list is built again when the model changes.
-*/
-class StoreAppItem : public BStringItem {
-public:
-	StoreAppItem(const PackageInfoRef& package, bool canInstall)
-		:
-		BStringItem(""),
-		fPackage(package),
-		fCanInstall(canInstall)
-	{
-		BString title;
-		PackageUtils::TitleOrName(package, title);
-
-		BString version;
-		if (package->CoreInfo().IsSet() && package->CoreInfo()->Version().IsSet())
-			version = package->CoreInfo()->Version()->ToString();
-
-		BString text(title);
-		if (!version.IsEmpty())
-			text << "  " << version;
-
-		PackageState state = PackageUtils::State(package);
-		if (state == ACTIVATED || state == INSTALLED)
-			text << "  (" << B_TRANSLATE("installed") << ")";
-		else if (state == PENDING || state == DOWNLOADING)
-			text << "  (" << B_TRANSLATE("working") << ")";
-		else if (!canInstall)
-			text << "  (" << B_TRANSLATE("listed only") << ")";
-
-		SetText(text);
-	}
-
-	const PackageInfoRef& Package() const
-	{
-		return fPackage;
-	}
-
-	bool CanInstall() const
-	{
-		return fCanInstall;
-	}
-
-private:
-	PackageInfoRef	fPackage;
-	bool			fCanInstall;
-};
+static float
+unit()
+{
+	return be_plain_font->Size() / 12.0f;
+}
 
 
+static bool
+modern_look()
+{
+	if (be_control_look == NULL)
+		return false;
+	float left = 0, top = 0, right = 0, bottom = 0;
+	be_control_look->GetBackgroundInsets(BControlLook::B_MENU_BAR_BACKGROUND, 0,
+		left, top, right, bottom);
+	return left > 6;
+}
+
+
+/*!	Hands the model's package changes to the window, with what changed. */
 class StorePackageListener : public PackageInfoListener {
 public:
 	StorePackageListener(StoreWindow* window)
@@ -111,7 +120,10 @@ public:
 
 	virtual void PackagesChanged(const PackageChangeEvents& events)
 	{
-		fWindow->PackagesChanged();
+		uint32 changes = 0;
+		for (int32 i = 0; i < events.CountEvents(); i++)
+			changes |= events.EventAtIndex(i).Changes();
+		fWindow->PackagesChanged(changes);
 	}
 
 private:
@@ -119,53 +131,259 @@ private:
 };
 
 
+/*!	Hands the model's other news (a screenshot that arrived, new icons or
+	categories) to the window.
+*/
+class StoreModelListener : public ModelListener {
+public:
+	StoreModelListener(StoreWindow* window)
+		:
+		fWindow(window)
+	{
+	}
+
+	virtual void SelectedPackageChanged() {}
+	virtual void AuthorizationChanged() {}
+	virtual void PackageFilterChanged() {}
+	virtual void PackageListViewModeChanged() {}
+	virtual void CanNicknamePasswordAuthenticateChanged() {}
+
+	virtual void CategoryListChanged()
+	{
+		fWindow->PackagesChanged(PKG_CHANGED_CLASSIFICATION);
+	}
+
+	virtual void IconsChanged()
+	{
+		fWindow->PackagesChanged(PKG_CHANGED_CLASSIFICATION);
+	}
+
+	virtual void ScreenshotCached(const ScreenshotCoordinate& coordinate)
+	{
+		fWindow->ScreenshotCached(coordinate);
+	}
+
+private:
+	StoreWindow*	fWindow;
+};
+
+
+/*!	The page that scrolls as a whole: a ScrollableGroupView (Haiku's,
+	HaikuDepot) in a BScrollView. Only the page scrolls; the bars stay
+	(L21).
+*/
+static BScrollView*
+scrolling_page(const char* name, BView* page)
+{
+	ScrollableGroupView* holder = dynamic_cast<ScrollableGroupView*>(page);
+	if (holder == NULL) {
+		holder = new ScrollableGroupView();
+		holder->GroupLayout()->AddView(0, page);
+	}
+	return new BScrollView(name, holder, 0, false, true, B_NO_BORDER);
+}
+
+
 StoreWindow::StoreWindow(bool firstRun)
 	:
-	BWindow(BRect(80, 80, 680, 580), B_TRANSLATE_SYSTEM_NAME("Appsolutely"),
-		B_TITLED_WINDOW, B_ASYNCHRONOUS_CONTROLS | B_AUTO_UPDATE_SIZE_LIMITS),
+	BWindow(BRect(60, 60, 60 + 1100, 60 + 720), B_TRANSLATE_SYSTEM_NAME("Appsolutely"),
+		B_TITLED_WINDOW, B_ASYNCHRONOUS_CONTROLS),
+	fPage(PAGE_DISCOVER),
+	fPageBeforeApp(PAGE_DISCOVER),
 	fCoordinatorLock("coordinators"),
-	fCoordinator(NULL),
 	fQuitWhenIdle(false),
 	fBulkLoadDone(false),
-	fRebuildPending(0)
+	fChangePending(0),
+	fPendingChanges(0),
+	fRebuildRunner(NULL)
 {
+	fRunning.coordinator = NULL;
+
 	_InitPreferredLanguage();
+	_LoadNotNow();
 
-	fListView = new BOutlineListView("apps");
-	fListView->SetSelectionMessage(new BMessage(MSG_SELECTION_CHANGED));
-	fListView->SetInvocationMessage(new BMessage(MSG_INSTALL));
-	BScrollView* scrollView = new BScrollView("apps scroll", fListView, 0, false, true);
+	float u = unit();
+	ResizeTo(roundf(1100 * u), roundf(720 * u));
 
-	fInstallButton = new BButton("install", B_TRANSLATE("Install"),
-		new BMessage(MSG_INSTALL));
-	fRemoveButton = new BButton("remove", B_TRANSLATE("Remove"),
-		new BMessage(MSG_REMOVE));
-	fRefreshButton = new BButton("refresh", B_TRANSLATE("Refresh"),
-		new BMessage(MSG_REFRESH));
-	fStatusView = new BStringView("status", "");
-	fStatusView->SetExplicitMinSize(BSize(200, B_SIZE_UNSET));
-	fStatusView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fDiscover = new DiscoverPage(&fModel, &fCatalog);
+	fCategories = new CategoriesPage(&fModel, &fCatalog);
+	fSearch = new SearchPage(&fModel, &fCatalog);
+	fAppPage = new AppPage(&fModel, &fCatalog);
+	fInstalled = new InstalledPage(&fModel, &fCatalog);
+	fUpdates = new UpdatesPage(&fModel, &fCatalog);
 
-	BLayoutBuilder::Group<>(this, B_VERTICAL)
-		.SetInsets(B_USE_WINDOW_SPACING)
-		.Add(scrollView, 1.0f)
-		.AddGroup(B_HORIZONTAL)
-			.Add(fStatusView, 1.0f)
-			.Add(fRefreshButton)
-			.Add(fRemoveButton)
-			.Add(fInstallButton)
-		.End();
+	fAppScroll = scrolling_page("app scroll", fAppPage);
+
+	BView* pages = new BView("pages", 0);
+	fPages = new BCardLayout();
+	pages->SetLayout(fPages);
+	fPages->AddView(scrolling_page("discover scroll", fDiscover));	// PAGE_DISCOVER
+	fPages->AddView(fCategories);									// PAGE_CATEGORIES
+	fPages->AddView(fSearch);										// PAGE_SEARCH
+	fPages->AddView(fAppScroll);									// PAGE_APP
+	fPages->AddView(fInstalled);									// PAGE_INSTALLED
+	fPages->AddView(fUpdates);										// PAGE_UPDATES
+
+	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.Add(_BuildMenuBar())
+		.Add(pages, 1.0f)
+		.Add(_BuildBottomBar());
+
+	SetSizeLimits(roundf(860 * u), B_SIZE_UNLIMITED, roundf(560 * u), B_SIZE_UNLIMITED);
 
 	fPackageListener = PackageInfoListenerRef(new StorePackageListener(this), true);
 	fModel.AddPackageListener(fPackageListener);
+	fModelListener = ModelListenerRef(new StoreModelListener(this), true);
+	fModel.AddListener(fModelListener);
 
-	_UpdateButtons();
+	_ShowPage(PAGE_DISCOVER);
+	_RebuildAll();
 	_StartBulkLoad(firstRun);
 }
 
 
 StoreWindow::~StoreWindow()
 {
+	delete fRebuildRunner;
+}
+
+
+BMenuBar*
+StoreWindow::_BuildMenuBar()
+{
+	// File, View, Help; the sources are in Settings (L26, S5).
+	fMenuBar = new BAppearanceKit::BChromeMenuBar("menu");
+
+	BMenu* file = new BMenu(B_TRANSLATE("File"));
+	file->AddItem(new BMenuItem(B_TRANSLATE("Sources…"), new BMessage(MSG_STORE_SOURCES)));
+	file->AddItem(new BMenuItem(B_TRANSLATE("Refresh"), new BMessage(MSG_STORE_REFRESH), 'R'));
+	file->AddSeparatorItem();
+	file->AddItem(new BMenuItem(B_TRANSLATE("Quit"), new BMessage(B_QUIT_REQUESTED), 'Q'));
+	fMenuBar->AddItem(file);
+
+	BMenu* view = new BMenu(B_TRANSLATE("View"));
+	view->AddItem(new BMenuItem(B_TRANSLATE("Discover"),
+		new BMessage(MSG_STORE_PAGE_DISCOVER), '1'));
+	view->AddItem(new BMenuItem(B_TRANSLATE("Categories"),
+		new BMessage(MSG_STORE_PAGE_CATEGORIES), '2'));
+	view->AddItem(new BMenuItem(B_TRANSLATE("Installed"),
+		new BMessage(MSG_STORE_PAGE_INSTALLED), '3'));
+	view->AddItem(new BMenuItem(B_TRANSLATE("Updates"),
+		new BMessage(MSG_STORE_PAGE_UPDATES), '4'));
+	view->AddSeparatorItem();
+	view->AddItem(new BMenuItem(B_TRANSLATE("Search"), new BMessage(MSG_STORE_SEARCH), 'F'));
+	fMenuBar->AddItem(view);
+
+	BMenu* help = new BMenu(B_TRANSLATE("Help"));
+	help->AddItem(new BMenuItem(B_TRANSLATE("About Appsolutely"), new BMessage(kMsgAbout)));
+	fMenuBar->AddItem(help);
+
+	return fMenuBar;
+}
+
+
+/*!	The bottom bar's icons, Haiku's own (L11): Magnify's loupe, the folder
+	of the directory type, R5's closed package box, SoftwareUpdater's.
+*/
+BBitmap*
+StoreWindow::_BarIcon(int32 which, float side)
+{
+	switch (which) {
+		case kIconDiscover:
+			return r5_mime_icon_bitmap("application/x-vnd.Haiku-Magnify", side);
+		case kIconCategories:
+			return r5_mime_icon_bitmap("application/x-vnd.Be-directory", side);
+		case kIconUpdates:
+			return r5_mime_icon_bitmap("application/x-vnd.Haiku-SoftwareUpdater", side);
+		case kIconInstalled:
+		{
+			BResources* resources = be_app->AppResources();
+			size_t size = 0;
+			const void* data = resources != NULL
+				? resources->LoadResource(B_VECTOR_ICON_TYPE, kIconInstalledTab, &size)
+				: NULL;
+			if (data == NULL)
+				return NULL;
+			return r5_vector_icon_bitmap(static_cast<const uint8*>(data), size, side);
+		}
+	}
+	return NULL;
+}
+
+
+BView*
+StoreWindow::_BuildBottomBar()
+{
+	// The bar of Doubles' bottom buttons across the window (L2): Discover
+	// and Categories at the left, search in the middle, Installed and
+	// Updates with its count at the right.
+	float u = unit();
+	float side = be_control_look->ComposeIconSize(22).Width() + 1;
+
+	fBottomBar = new BAppearanceKit::BChromeView("bottom bar", B_HORIZONTAL, roundf(4 * u),
+		BAppearanceKit::B_CHROME_EDGE_TOP);
+	fBottomBar->GroupLayout()->SetInsets(roundf(8 * u), roundf(5 * u), roundf(8 * u),
+		roundf(5 * u));
+
+	struct {
+		BAppearanceKit::BToolButton**	button;
+		const char*						label;
+		uint32							what;
+		int32							icon;
+	} buttons[] = {
+		{ &fDiscoverButton, B_TRANSLATE("Discover"), MSG_STORE_PAGE_DISCOVER, kIconDiscover },
+		{ &fCategoriesButton, B_TRANSLATE("Categories"), MSG_STORE_PAGE_CATEGORIES,
+			kIconCategories },
+		{ &fInstalledButton, B_TRANSLATE("Installed"), MSG_STORE_PAGE_INSTALLED,
+			kIconInstalled },
+		{ &fUpdatesButton, B_TRANSLATE("Updates"), MSG_STORE_PAGE_UPDATES, kIconUpdates }
+	};
+	for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); i++) {
+		BAppearanceKit::BToolButton* button = new BAppearanceKit::BToolButton(
+			buttons[i].label, buttons[i].label, new BMessage(buttons[i].what));
+		BBitmap* icon = _BarIcon(buttons[i].icon, side);
+		if (icon != NULL) {
+			button->SetIcon(icon, B_CREATE_DISABLED_ICON_BITMAPS);
+			delete icon;
+		}
+		button->SetToggle(true);
+		button->SetFilledWhenOn(true);
+		*buttons[i].button = button;
+	}
+
+	fSearchField = new BAppearanceKit::BTextField("search", new BMessage(MSG_STORE_SEARCH));
+	fSearchField->SetPlaceholder(B_TRANSLATE("Search apps"));
+	fSearchField->SetModificationMessage(new BMessage(MSG_STORE_SEARCH));
+	fSearchField->SetExplicitMinSize(BSize(roundf(260 * u), B_SIZE_UNSET));
+	fSearchField->SetExplicitMaxSize(BSize(roundf(480 * u), B_SIZE_UNSET));
+
+	BLayoutBuilder::Group<>(fBottomBar)
+		.Add(fDiscoverButton)
+		.Add(fCategoriesButton)
+		.AddGlue()
+		.Add(fSearchField, 2.0f)
+		.AddGlue()
+		.Add(fInstalledButton)
+		.Add(fUpdatesButton);
+	return fBottomBar;
+}
+
+
+void
+StoreWindow::Show()
+{
+	BWindow::Show();
+	if (Lock()) {
+		// Glass behind the bars while the frosted effect is on; the page
+		// stays opaque. Without the effect each is the panel (L1).
+		BAppearanceKit::set_window_glass(this, true);
+		BAppearanceKit::set_chrome_glass(fMenuBar, true);
+		BAppearanceKit::set_chrome_glass(fBottomBar, true);
+		// R5 Modern: round window corners (L12)
+		if (modern_look())
+			BAppearanceKit::set_window_corner_radius(this, roundf(18 * unit()));
+		Unlock();
+	}
 }
 
 
@@ -175,7 +393,7 @@ StoreWindow::QuitRequested()
 	// The engine's processes hold the model; the window closes once they
 	// have stopped.
 	AutoLocker<BLocker> lock(&fCoordinatorLock);
-	if (fCoordinator != NULL) {
+	if (fRunning.coordinator != NULL) {
 		fQuitWhenIdle = true;
 		_SetStatus(B_TRANSLATE("Stopping…"));
 		_StopProcessCoordinators();
@@ -188,10 +406,47 @@ StoreWindow::QuitRequested()
 
 
 void
+StoreWindow::DispatchMessage(BMessage* message, BHandler* handler)
+{
+	if (message->what == B_KEY_DOWN) {
+		const char* bytes = NULL;
+		int32 modifiers = 0;
+		message->FindString("bytes", &bytes);
+		message->FindInt32("modifiers", &modifiers);
+		BView* focus = CurrentFocus();
+		bool inText = dynamic_cast<BTextView*>(focus) != NULL;
+
+		// Escape on an app's page goes back to where it was opened.
+		if (bytes != NULL && bytes[0] == B_ESCAPE && fPage == PAGE_APP && !inText) {
+			_ShowPage(fPageBeforeApp);
+			return;
+		}
+
+		// Typing anywhere searches (L2): a printable key outside a text
+		// field goes to the search field.
+		if (bytes != NULL && !inText
+			&& (modifiers & (B_COMMAND_KEY | B_CONTROL_KEY | B_OPTION_KEY)) == 0
+			&& static_cast<uint8>(bytes[0]) > ' ' && bytes[0] != B_DELETE) {
+			BTextView* textView = fSearchField->TextView();
+			if (textView != NULL) {
+				textView->MakeFocus(true);
+				BWindow::DispatchMessage(message, textView);
+				return;
+			}
+		}
+	}
+	BWindow::DispatchMessage(message, handler);
+}
+
+
+void
 StoreWindow::MessageReceived(BMessage* message)
 {
+	BString name;
+	message->FindString(STORE_KEY_NAME, &name);
+
 	switch (message->what) {
-		case MSG_COORDINATOR_CHANGED:
+		case kMsgCoordinatorChanged:
 			_HandleCoordinatorChanged(message);
 			break;
 
@@ -200,40 +455,158 @@ StoreWindow::MessageReceived(BMessage* message)
 			int64 errorStatus = B_OK;
 			message->FindInt64(kKeyErrorStatus, &errorStatus);
 			fBulkLoadDone = true;
-			fRefreshButton->SetEnabled(true);
-			if (errorStatus != B_OK) {
-				_SetStatus(B_TRANSLATE("Some app data could not be loaded. "
-					"The list may be incomplete."));
-			}
-			_RebuildList();
+			_SetStatus(errorStatus != B_OK
+				? B_TRANSLATE("Some app data could not be loaded.") : "");
+			_RebuildAll();
 			break;
 		}
 
+		case kMsgActionDone:
+			_RebuildAll();
+			break;
+
 		case MSG_PACKAGE_ACTION_DONE:
-			_RebuildList();
+			// screenshots, ratings and the like: their changes come as
+			// package changes
 			break;
 
-		case MSG_PACKAGES_CHANGED_STORE:
-			atomic_set(&fRebuildPending, 0);
-			if (fBulkLoadDone)
-				_RebuildList();
+		case kMsgPackagesChanged:
+		{
+			uint32 changes = atomic_get_and_set(reinterpret_cast<int32*>(&fPendingChanges), 0);
+			atomic_set(&fChangePending, 0);
+			// A download's progress changes the local info only: just the
+			// install block follows it. Anything else builds the pages again.
+			if (fPage == PAGE_APP)
+				fAppPage->UpdateInstallState();
+			if ((changes & ~static_cast<uint32>(PKG_CHANGED_LOCAL_INFO)) != 0 && fBulkLoadDone)
+				_ScheduleRebuild();
+			break;
+		}
+
+		case kMsgRebuild:
+			delete fRebuildRunner;
+			fRebuildRunner = NULL;
+			_RebuildAll();
 			break;
 
-		case MSG_SELECTION_CHANGED:
-			_UpdateButtons();
+		case kMsgScreenshotCached:
+		{
+			BMessage archive;
+			if (message->FindMessage("coordinate", &archive) != B_OK)
+				break;
+			ScreenshotCoordinate coordinate(&archive);
+			fDiscover->ScreenshotCached(coordinate);
+			fAppPage->ScreenshotCached(coordinate);
+			break;
+		}
+
+		case MSG_STORE_PAGE_DISCOVER:
+			_ShowPage(PAGE_DISCOVER);
+			break;
+		case MSG_STORE_PAGE_CATEGORIES:
+			_ShowPage(PAGE_CATEGORIES);
+			break;
+		case MSG_STORE_PAGE_INSTALLED:
+			_ShowPage(PAGE_INSTALLED);
+			break;
+		case MSG_STORE_PAGE_UPDATES:
+			_ShowPage(PAGE_UPDATES);
 			break;
 
-		case MSG_INSTALL:
-			_Install();
+		case MSG_STORE_SEARCH:
+		{
+			BString query(fSearchField->Text());
+			query.Trim();
+			fSearch->SetQuery(query);
+			if (!query.IsEmpty() || fPage != PAGE_SEARCH)
+				_ShowPage(PAGE_SEARCH);
+			if (fSearchField->TextView() != NULL && !fSearchField->TextView()->IsFocus())
+				fSearchField->TextView()->MakeFocus(true);
+			break;
+		}
+
+		case MSG_STORE_SHOW_APP:
+			_ShowApp(name);
 			break;
 
-		case MSG_REMOVE:
-			_Remove();
+		case MSG_STORE_SHOW_CATEGORY:
+		{
+			BString code;
+			if (message->FindString(STORE_KEY_CODE, &code) == B_OK)
+				fCategories->SelectCategory(code);
+			_ShowPage(PAGE_CATEGORIES);
+			break;
+		}
+
+		case MSG_STORE_OTHER_VERSIONS:
+			fAppPage->ShowVersions();
 			break;
 
-		case MSG_REFRESH:
+		case MSG_STORE_INSTALL:
+		{
+			BString depot;
+			message->FindString(STORE_KEY_DEPOT, &depot);
+			_Install(name, depot);
+			break;
+		}
+
+		case MSG_STORE_UPDATE:
+			_Update(name);
+			break;
+
+		case MSG_STORE_UPDATE_ALL:
+		{
+			const std::vector<StoreApp>& apps = fCatalog.Apps();
+			for (size_t i = 0; i < apps.size(); i++) {
+				if (apps[i].update.IsSet())
+					_Update(apps[i].name);
+			}
+			break;
+		}
+
+		case MSG_STORE_SWITCH_TO_R5:
+			_SwitchToR5(name);
+			break;
+
+		case MSG_STORE_NOT_NOW:
+			fNotNow.insert(name);
+			_SaveNotNow();
+			fUpdates->Rebuild(fNotNow);
+			_UpdateCount();
+			break;
+
+		case MSG_STORE_REMOVE:
+			_Remove(name);
+			break;
+
+		case MSG_STORE_OPEN:
+			_Open(name);
+			break;
+
+		case MSG_STORE_STOP:
+			_Stop(name);
+			break;
+
+		case MSG_STORE_SHOW_IN_TRACKER:
+			_ShowInTracker(name);
+			break;
+
+		case MSG_STORE_SOURCES:
+			be_roster->Launch(kRepositoriesSignature);
+			break;
+
+		case MSG_STORE_REFRESH:
 			_StartBulkLoad(true);
 			break;
+
+		case kMsgAbout:
+		{
+			BAppearanceKit::BAboutPanel* about = new BAppearanceKit::BAboutPanel(
+				B_TRANSLATE_SYSTEM_NAME("Appsolutely"), "application/x-vnd.R5-Appsolutely");
+			about->SetDescription(B_TRANSLATE("Apps for R5, built on HaikuDepot."));
+			about->Show();
+			break;
+		}
 
 		default:
 			BWindow::MessageReceived(message);
@@ -242,25 +615,303 @@ StoreWindow::MessageReceived(BMessage* message)
 }
 
 
-/*!	Called by the model from any thread: one rebuild is asked at a time. */
+/*!	Called by the model from any thread: one message at a time. */
 void
-StoreWindow::PackagesChanged()
+StoreWindow::PackagesChanged(uint32 changes)
 {
-	if (atomic_get_and_set(&fRebuildPending, 1) == 0)
-		PostMessage(MSG_PACKAGES_CHANGED_STORE);
+	atomic_or(reinterpret_cast<int32*>(&fPendingChanges), static_cast<int32>(changes));
+	if (atomic_get_and_set(&fChangePending, 1) == 0)
+		PostMessage(kMsgPackagesChanged);
+}
+
+
+void
+StoreWindow::ScreenshotCached(const ScreenshotCoordinate& coordinate)
+{
+	BMessage message(kMsgScreenshotCached);
+	BMessage archive;
+	if (coordinate.Archive(&archive) != B_OK)
+		return;
+	message.AddMessage("coordinate", &archive);
+	PostMessage(&message);
 }
 
 
 void
 StoreWindow::CoordinatorChanged(ProcessCoordinatorState& coordinatorState)
 {
-	BMessage message(MSG_COORDINATOR_CHANGED);
+	BMessage message(kMsgCoordinatorChanged);
 	if (coordinatorState.Archive(&message, true) != B_OK) {
 		HDERROR("unable to archive the state of a process coordinator");
 		return;
 	}
 	BMessenger(this).SendMessage(&message);
 }
+
+
+// #pragma mark - pages
+
+
+void
+StoreWindow::_ShowPage(page which)
+{
+	if (which == PAGE_APP && fPage != PAGE_APP)
+		fPageBeforeApp = fPage;
+	fPage = which;
+	fPages->SetVisibleItem(static_cast<int32>(which));
+
+	// the chosen page's button is filled with the accent colour (L11)
+	fDiscoverButton->SetValue(which == PAGE_DISCOVER ? B_CONTROL_ON : B_CONTROL_OFF);
+	fCategoriesButton->SetValue(which == PAGE_CATEGORIES ? B_CONTROL_ON : B_CONTROL_OFF);
+	fInstalledButton->SetValue(which == PAGE_INSTALLED ? B_CONTROL_ON : B_CONTROL_OFF);
+	fUpdatesButton->SetValue(which == PAGE_UPDATES ? B_CONTROL_ON : B_CONTROL_OFF);
+
+	if (which == PAGE_DISCOVER)
+		_FetchScreenshots(fDiscover->WantedScreenshots());
+}
+
+
+void
+StoreWindow::_ShowApp(const BString& packageName)
+{
+	if (fCatalog.Find(packageName) == NULL)
+		return;
+	fAppPage->SetApp(packageName);
+	_ShowPage(PAGE_APP);
+	fAppScroll->ScrollBar(B_VERTICAL)->SetValue(0);
+	_FetchScreenshots(fAppPage->WantedScreenshots());
+	_PopulateDetails(fCatalog.Find(packageName)->package);
+}
+
+
+void
+StoreWindow::_RebuildAll()
+{
+	fCatalog.Rebuild(fModel);
+	fDiscover->Rebuild();
+	fCategories->Rebuild();
+	fSearch->Rebuild();
+	fInstalled->Rebuild();
+	fUpdates->Rebuild(fNotNow);
+	if (!fAppPage->PackageName().IsEmpty())
+		fAppPage->Refresh();
+	_UpdateCount();
+
+	if (fBulkLoadDone && fPage == PAGE_DISCOVER)
+		_FetchScreenshots(fDiscover->WantedScreenshots());
+}
+
+
+void
+StoreWindow::_ScheduleRebuild()
+{
+	if (fRebuildRunner != NULL)
+		return;
+	BMessage rebuild(kMsgRebuild);
+	fRebuildRunner = new BMessageRunner(BMessenger(this), &rebuild, kRebuildDelay, 1);
+}
+
+
+void
+StoreWindow::_UpdateCount()
+{
+	fUpdatesButton->SetCount(fUpdates->CountShown());
+}
+
+
+/*!	Asks for the screenshots a page shows, once each, after the apps are
+	loaded. They arrive through the model (ScreenshotCached()).
+*/
+void
+StoreWindow::_FetchScreenshots(const std::vector<ScreenshotCoordinate>& wanted)
+{
+	if (!fBulkLoadDone)
+		return;
+	for (size_t i = 0; i < wanted.size(); i++) {
+		BString key = wanted[i].CacheFilename();
+		if (fRequestedScreenshots.find(key) != fRequestedScreenshots.end())
+			continue;
+		fRequestedScreenshots.insert(key);
+		CacheScreenshotPackageAction action("", wanted[i]);
+		_AddProcessCoordinator(
+			ProcessCoordinatorFactory::CreateCacheScreenshotPackageActionCoordinator(&fModel,
+				action));
+	}
+}
+
+
+/*!	The reviews and What's new of an app come from Haiku's server when it
+	is opened, as in HaikuDepot; R5's own source has no server for them yet
+	(S6).
+*/
+void
+StoreWindow::_PopulateDetails(const PackageInfoRef& package)
+{
+	if (!package.IsSet() || fRequestedDetails.find(package->Name()) != fRequestedDetails.end())
+		return;
+	DepotInfoRef depot = fModel.DepotForName(PackageUtils::DepotName(package));
+	if (!depot.IsSet() || !ServerSettings::DataServerHasApi(depot->DataServer()))
+		return;
+	fRequestedDetails.insert(package->Name());
+
+	if (!PackageUtils::IsPopulatedUserRatings(package)) {
+		PopulateUserRatingsPackageAction ratings(package->Name());
+		_AddProcessCoordinator(
+			ProcessCoordinatorFactory::CreatePopulateUserRatingsPackageActionCoordinator(
+				&fModel, ratings));
+	}
+	if (PackageUtils::HasChangelog(package) && !PackageUtils::IsPopulatedChangelog(package)) {
+		PopulateChangelogPackageAction changelog(package->Name());
+		_AddProcessCoordinator(
+			ProcessCoordinatorFactory::CreatePopulateChangelogPackageActionCoordinator(
+				&fModel, changelog));
+	}
+}
+
+
+// #pragma mark - actions
+
+
+void
+StoreWindow::_Install(const BString& name, const BString& depotName)
+{
+	const StoreApp* app = fCatalog.Find(name);
+	if (app == NULL || _IsQueued(name))
+		return;
+
+	// The store's pick unless a version of another source was chosen
+	// (S3, L17).
+	BString depot(depotName);
+	if (depot.IsEmpty())
+		depot = app->depot;
+
+	InstallPackageAction action(name, app->title, depot);
+	_AddProcessCoordinator(
+		ProcessCoordinatorFactory::CreateInstallPackageActionCoordinator(&fModel, action),
+		name);
+	if (fPage == PAGE_APP)
+		fAppPage->UpdateInstallState();
+}
+
+
+void
+StoreWindow::_Update(const BString& name)
+{
+	const StoreApp* app = fCatalog.Find(name);
+	if (app == NULL || !app->update.IsSet())
+		return;
+	_Install(name, PackageUtils::DepotName(app->update));
+}
+
+
+void
+StoreWindow::_SwitchToR5(const BString& name)
+{
+	// P3: only after a yes, which this is.
+	std::vector<PackageInfoRef> versions = StoreCatalog::Versions(fModel, name);
+	for (size_t i = 0; i < versions.size(); i++) {
+		BString depot = PackageUtils::DepotName(versions[i]);
+		if (StoreCatalog::IsR5Depot(fModel, depot)) {
+			_Install(name, depot);
+			return;
+		}
+	}
+}
+
+
+void
+StoreWindow::_Remove(const BString& name)
+{
+	const StoreApp* app = fCatalog.Find(name);
+	if (app == NULL || _IsQueued(name))
+		return;
+
+	UninstallPackageAction action(name, app->title);
+	_AddProcessCoordinator(
+		ProcessCoordinatorFactory::CreateUninstallPackageActionCoordinator(&fModel, action),
+		name);
+}
+
+
+void
+StoreWindow::_Open(const BString& name)
+{
+	PackageInfoRef package = fModel.PackageForName(name);
+	std::vector<DeskbarLink> links;
+	if (!package.IsSet() || !OpenPackageProcess::FindAppToLaunch(package, links)
+		|| links.empty()) {
+		BAlert* alert = new BAlert(B_TRANSLATE("Open"),
+			B_TRANSLATE("This package has no program to start. Look for it in Tracker."),
+			B_TRANSLATE("OK"));
+		alert->Go(NULL);
+		return;
+	}
+	OpenPackageAction action(name, links[0]);
+	_AddProcessCoordinator(
+		ProcessCoordinatorFactory::CreateOpenPackageActionCoordinator(&fModel, action));
+}
+
+
+/*!	Stops an install: the running one through its coordinator (the
+	download stops), a waiting one leaves the queue.
+*/
+void
+StoreWindow::_Stop(const BString& name)
+{
+	AutoLocker<BLocker> lock(&fCoordinatorLock);
+	if (fRunning.coordinator != NULL && fRunning.packageName == name) {
+		fRunning.coordinator->RequestStop();
+		_SetStatus(B_TRANSLATE("Stopping…"));
+		return;
+	}
+
+	std::deque<QueuedCoordinator>::iterator it;
+	for (it = fQueue.begin(); it != fQueue.end(); it++) {
+		if (it->packageName == name) {
+			delete it->coordinator;
+			fQueue.erase(it);
+			break;
+		}
+	}
+	if (fPage == PAGE_APP)
+		fAppPage->UpdateInstallState();
+}
+
+
+void
+StoreWindow::_ShowInTracker(const BString& name)
+{
+	// The folder of the app's program, or the package in the system's
+	// packages folder.
+	BEntry target;
+	PackageInfoRef package = fModel.PackageForName(name);
+	std::vector<DeskbarLink> links;
+	if (package.IsSet() && OpenPackageProcess::FindAppToLaunch(package, links)
+		&& !links.empty()) {
+		BEntry app(links[0].Path().String(), true);
+		app.GetParent(&target);
+	}
+	if (target.InitCheck() != B_OK || !target.Exists()) {
+		BPath packages;
+		if (find_directory(B_SYSTEM_PACKAGES_DIRECTORY, &packages) != B_OK)
+			return;
+		target.SetTo(packages.Path());
+	}
+
+	entry_ref ref;
+	if (target.GetRef(&ref) != B_OK)
+		return;
+	BMessage refs(B_REFS_RECEIVED);
+	refs.AddRef("refs", &ref);
+	BMessenger tracker(kTrackerSignature);
+	if (tracker.IsValid())
+		tracker.SendMessage(&refs);
+	else
+		be_roster->Launch(&ref);
+}
+
+
+// #pragma mark - the engine's processes
 
 
 void
@@ -281,15 +932,31 @@ void
 StoreWindow::_StartBulkLoad(bool force)
 {
 	fBulkLoadDone = false;
-	fRefreshButton->SetEnabled(false);
 	_SetStatus(B_TRANSLATE("Loading apps…"));
 	_AddProcessCoordinator(ProcessCoordinatorFactory::CreateBulkLoadCoordinator(&fModel, force));
 }
 
 
-void
-StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator)
+bool
+StoreWindow::_IsQueued(const BString& packageName)
 {
+	AutoLocker<BLocker> lock(&fCoordinatorLock);
+	if (fRunning.coordinator != NULL && fRunning.packageName == packageName)
+		return true;
+	for (size_t i = 0; i < fQueue.size(); i++) {
+		if (fQueue[i].packageName == packageName)
+			return true;
+	}
+	return false;
+}
+
+
+void
+StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator, const BString& packageName)
+{
+	if (coordinator == NULL)
+		return;
+
 	AutoLocker<BLocker> lock(&fCoordinatorLock);
 
 	if (fQuitWhenIdle) {
@@ -299,13 +966,22 @@ StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator)
 
 	coordinator->SetListener(this);
 
-	if (fCoordinator == NULL) {
-		fCoordinator = coordinator;
-		fCoordinator->Start();
-	} else
-		fCoordinatorQueue.push(coordinator);
+	QueuedCoordinator queued;
+	queued.coordinator = coordinator;
+	queued.packageName = packageName;
 
-	_UpdateButtons();
+	if (fRunning.coordinator == NULL) {
+		fRunning = queued;
+		fRunning.coordinator->Start();
+	} else if (!packageName.IsEmpty()) {
+		// What a person asked for goes before the screenshots and reviews
+		// that wait, after the installs asked for earlier.
+		std::deque<QueuedCoordinator>::iterator it = fQueue.begin();
+		while (it != fQueue.end() && !it->packageName.IsEmpty())
+			it++;
+		fQueue.insert(it, queued);
+	} else
+		fQueue.push_back(queued);
 }
 
 
@@ -320,7 +996,8 @@ StoreWindow::_HandleCoordinatorChanged(BMessage* message)
 		return;
 	}
 
-	_UpdateButtons();
+	if (fPage == PAGE_APP)
+		fAppPage->UpdateInstallState();
 }
 
 
@@ -332,34 +1009,41 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 {
 	AutoLocker<BLocker> lock(&fCoordinatorLock);
 
-	if (fCoordinator == NULL
-		|| fCoordinator->Identifier() != state.ProcessCoordinatorIdentifier()) {
+	if (fRunning.coordinator == NULL
+		|| fRunning.coordinator->Identifier() != state.ProcessCoordinatorIdentifier()) {
 		return false;
 	}
 
 	if (state.IsRunning()) {
-		_SetStatus(state.Message());
+		if (!fRunning.packageName.IsEmpty() || !fBulkLoadDone)
+			_SetStatus(state.Message());
 		return false;
 	}
 
-	BMessage* doneMessage = fCoordinator->Message();
+	BMessage* doneMessage = fRunning.coordinator->Message();
 	if (doneMessage != NULL) {
 		BMessage copy(*doneMessage);
-		copy.AddInt64(kKeyErrorStatus, static_cast<int64>(fCoordinator->ErrorStatus()));
+		copy.AddInt64(kKeyErrorStatus,
+			static_cast<int64>(fRunning.coordinator->ErrorStatus()));
 		PostMessage(&copy);
 	}
+	// an install, an update or a removal changes what is installed
+	if (!fRunning.packageName.IsEmpty())
+		PostMessage(kMsgActionDone);
 
-	delete fCoordinator;
-	fCoordinator = NULL;
+	delete fRunning.coordinator;
+	fRunning.coordinator = NULL;
+	fRunning.packageName = "";
 
-	if (!fCoordinatorQueue.empty()) {
-		fCoordinator = fCoordinatorQueue.front();
-		fCoordinatorQueue.pop();
-		fCoordinator->Start();
+	if (!fQueue.empty()) {
+		fRunning = fQueue.front();
+		fQueue.pop_front();
+		fRunning.coordinator->Start();
 		return false;
 	}
 
-	_SetStatus("");
+	if (fBulkLoadDone)
+		_SetStatus("");
 	return fQuitWhenIdle;
 }
 
@@ -367,185 +1051,50 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 void
 StoreWindow::_StopProcessCoordinators()
 {
-	while (!fCoordinatorQueue.empty()) {
-		delete fCoordinatorQueue.front();
-		fCoordinatorQueue.pop();
+	while (!fQueue.empty()) {
+		delete fQueue.front().coordinator;
+		fQueue.pop_front();
 	}
 
-	if (fCoordinator != NULL)
-		fCoordinator->RequestStop();
+	if (fRunning.coordinator != NULL)
+		fRunning.coordinator->RequestStop();
 }
 
 
-/*!	The sources in the store's order: the lower priority number first (R5's
-	source, then HaikuPorts), then by name (S3, P1).
+// #pragma mark - settings and status
+
+
+void
+StoreWindow::_LoadNotNow()
+{
+	BMessage settings;
+	if (load_settings(&settings, kNotNowFile, kSettingsFolder) != B_OK)
+		return;
+	BString name;
+	for (int32 i = 0; settings.FindString(STORE_KEY_NAME, i, &name) == B_OK; i++)
+		fNotNow.insert(name);
+}
+
+
+void
+StoreWindow::_SaveNotNow()
+{
+	BMessage settings;
+	std::set<BString>::const_iterator it;
+	for (it = fNotNow.begin(); it != fNotNow.end(); it++)
+		settings.AddString(STORE_KEY_NAME, *it);
+	save_settings(&settings, kNotNowFile, kSettingsFolder);
+}
+
+
+/*!	The store's state sits at the right end of the search field, where it
+	does not take room of its own.
 */
-static bool
-depot_before(const DepotInfoRef& a, const DepotInfoRef& b)
-{
-	if (a->Priority() != b->Priority()) {
-		// 0 is "not set" and goes after every set priority.
-		if (a->Priority() == 0)
-			return false;
-		if (b->Priority() == 0)
-			return true;
-		return a->Priority() < b->Priority();
-	}
-	return a->Name().ICompare(b->Name()) < 0;
-}
-
-
-static bool
-package_before(const PackageInfoRef& a, const PackageInfoRef& b)
-{
-	BString titleA;
-	BString titleB;
-	PackageUtils::TitleOrName(a, titleA);
-	PackageUtils::TitleOrName(b, titleB);
-	return titleA.ICompare(titleB) < 0;
-}
-
-
-void
-StoreWindow::_RebuildList()
-{
-	BString selectedName;
-	BString selectedDepot;
-	StoreAppItem* selected = _SelectedApp();
-	if (selected != NULL) {
-		selectedName = selected->Package()->Name();
-		selectedDepot = PackageUtils::DepotName(selected->Package());
-	}
-
-	for (int32 i = fListView->FullListCountItems() - 1; i >= 0; i--)
-		delete fListView->FullListItemAt(i);
-	fListView->MakeEmpty();
-
-	std::vector<DepotInfoRef> depots = fModel.Depots();
-	std::sort(depots.begin(), depots.end(), depot_before);
-
-	std::map<BString, std::vector<PackageInfoRef> > packagesByDepot;
-	std::vector<PackageInfoRef> packages = fModel.AllPackages();
-	std::vector<PackageInfoRef>::const_iterator itPackage;
-	for (itPackage = packages.begin(); itPackage != packages.end(); itPackage++) {
-		// Only apps that a person starts (desktop apps) are listed, as
-		// HaikuDepot's default filter does; libraries and tools come in with
-		// them.
-		PackageClassificationInfoRef classification
-			= (*itPackage)->PackageClassificationInfo();
-		if (!classification.IsSet() || !classification->IsDesktop())
-			continue;
-		packagesByDepot[PackageUtils::DepotName(*itPackage)].push_back(*itPackage);
-	}
-
-	StoreAppItem* toSelect = NULL;
-
-	std::vector<DepotInfoRef>::const_iterator itDepot;
-	for (itDepot = depots.begin(); itDepot != depots.end(); itDepot++) {
-		std::vector<PackageInfoRef>& depotPackages = packagesByDepot[(*itDepot)->Name()];
-		if (depotPackages.empty())
-			continue;
-
-		std::sort(depotPackages.begin(), depotPackages.end(), package_before);
-
-		BString sourceText((*itDepot)->Name());
-		if ((*itDepot)->IsListedWithoutRepository())
-			sourceText << "  (" << B_TRANSLATE("cannot install yet") << ")";
-		BStringItem* sourceItem = new BStringItem(sourceText);
-		fListView->AddItem(sourceItem);
-
-		bool canInstall = !(*itDepot)->IsListedWithoutRepository();
-		std::vector<PackageInfoRef>::const_iterator it;
-		for (it = depotPackages.begin(); it != depotPackages.end(); it++) {
-			StoreAppItem* item = new StoreAppItem(*it, canInstall);
-			fListView->AddUnder(item, sourceItem);
-			if ((*it)->Name() == selectedName && (*itDepot)->Name() == selectedDepot)
-				toSelect = item;
-		}
-	}
-
-	if (toSelect != NULL) {
-		int32 index = fListView->IndexOf(toSelect);
-		if (index >= 0)
-			fListView->Select(index);
-	}
-
-	_UpdateButtons();
-}
-
-
-StoreAppItem*
-StoreWindow::_SelectedApp() const
-{
-	int32 index = fListView->CurrentSelection();
-	if (index < 0)
-		return NULL;
-	return dynamic_cast<StoreAppItem*>(fListView->ItemAt(index));
-}
-
-
-void
-StoreWindow::_UpdateButtons()
-{
-	bool busy;
-	{
-		AutoLocker<BLocker> lock(&fCoordinatorLock);
-		busy = fCoordinator != NULL;
-	}
-
-	StoreAppItem* item = _SelectedApp();
-	PackageState state = NONE;
-	bool systemPackage = false;
-	if (item != NULL) {
-		state = PackageUtils::State(item->Package());
-		PackageLocalInfoRef localInfo = item->Package()->LocalInfo();
-		systemPackage = localInfo.IsSet()
-			&& (localInfo->IsSystemPackage() || localInfo->IsSystemDependency());
-	}
-
-	fInstallButton->SetEnabled(!busy && item != NULL && item->CanInstall()
-		&& (state == NONE || state == UNINSTALLED));
-	fRemoveButton->SetEnabled(!busy && item != NULL && !systemPackage
-		&& (state == ACTIVATED || state == INSTALLED));
-}
-
-
-void
-StoreWindow::_Install()
-{
-	StoreAppItem* item = _SelectedApp();
-	if (item == NULL || !fInstallButton->IsEnabled())
-		return;
-
-	const PackageInfoRef& package = item->Package();
-	BString title;
-	PackageUtils::TitleOrName(package, title);
-
-	InstallPackageAction action(package->Name(), title, PackageUtils::DepotName(package));
-	_AddProcessCoordinator(
-		ProcessCoordinatorFactory::CreateInstallPackageActionCoordinator(&fModel, action));
-}
-
-
-void
-StoreWindow::_Remove()
-{
-	StoreAppItem* item = _SelectedApp();
-	if (item == NULL || !fRemoveButton->IsEnabled())
-		return;
-
-	const PackageInfoRef& package = item->Package();
-	BString title;
-	PackageUtils::TitleOrName(package, title);
-
-	UninstallPackageAction action(package->Name(), title);
-	_AddProcessCoordinator(
-		ProcessCoordinatorFactory::CreateUninstallPackageActionCoordinator(&fModel, action));
-}
-
-
 void
 StoreWindow::_SetStatus(const BString& text)
 {
-	fStatusView->SetText(text.String());
+	if (text == fStatus)
+		return;
+	fStatus = text;
+	fSearchField->SetRightHint(text.String());
 }

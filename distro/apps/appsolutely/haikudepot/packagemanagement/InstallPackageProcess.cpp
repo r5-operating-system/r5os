@@ -162,13 +162,18 @@ InstallPackageProcess::RunInternal()
 	}
 
 	PackageState state = PackageUtils::State(package);
-// SPDX-SnippetEnd
 
-	if (state != NONE && state != UNINSTALLED) {
+	// A version from a named source may take the place of the installed
+	// one: an update, or the move to R5's version (P3, after a yes). The
+	// solver puts the chosen package in place of the one of that name.
+	bool replacesInstalled = !fDepotName.IsEmpty()
+		&& (state == ACTIVATED || state == INSTALLED);
+	if (state != NONE && state != UNINSTALLED && !replacesInstalled) {
 		HDERROR("the package [%s] cannot be installed because it currently has state [%s]",
 			fPackageName.String(), PackageUtils::StateToString(state));
 		return B_BAD_VALUE;
 	}
+// SPDX-SnippetEnd
 
 	SetPackageState(fPackageName, PENDING);
 
@@ -216,8 +221,15 @@ InstallPackageProcess::RunInternal()
 		BString logExStr = PackageKitUtils::ExceptionToLogString(&ex);
 		HDERROR(logExStr.String());
 
-		AppUtils::NotifySimpleError(SimpleAlert(B_TRANSLATE("Install failure"),
-			PackageKitUtils::ExceptionToAlertString(&ex), B_STOP_ALERT));
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// A stop the person asked for (L16) is no failure.
+		if (!WasStopped()) {
+			AppUtils::NotifySimpleError(SimpleAlert(B_TRANSLATE("Install failure"),
+				PackageKitUtils::ExceptionToAlertString(&ex), B_STOP_ALERT));
+		}
+// SPDX-SnippetEnd
 
 		_SetInstallingPackagesState(NONE, true);
 		SetPackageState(fPackageName, state);
@@ -258,6 +270,14 @@ void
 InstallPackageProcess::DownloadProgressChanged(const char* packageName, float progress, off_t bytes,
 	off_t totalBytes)
 {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Stop (L16): the Package Kit stops the download when its listener
+	// throws (BPackageManager::JobProgress()).
+	if (WasStopped())
+		throw BAbortedByUserException();
+// SPDX-SnippetEnd
 
 	if (!_ShouldProcessProgress() && progress != 1.0)
 		return;

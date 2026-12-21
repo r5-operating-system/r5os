@@ -1,0 +1,125 @@
+/*
+ * Copyright 2026, R5 Operating System Contributors.
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef APP_PAGE_H
+#define APP_PAGE_H
+
+
+#include <GroupView.h>
+#include <String.h>
+
+#include <vector>
+
+#include "PackageInfo.h"
+#include "ScreenshotCoordinate.h"
+
+
+class AppListView;
+class BButton;
+class BCardLayout;
+class BGridView;
+class BStringView;
+class BTextView;
+class FactView;
+class InstallButton;
+class LinkLabel;
+class Model;
+class PictureView;
+class RatingSummaryView;
+class RatingView;
+class StoreCatalog;
+struct StoreApp;
+
+namespace BAppearanceKit {
+	class BActionCard;
+	class BCard;
+	class BSegmentedControl;
+}
+
+
+/*!	The page of one app (L9): the heading with the install block (L15,
+	L16), then the tabs About, Reviews and Versions (L17). Writing a review
+	is not part of it yet.
+*/
+class AppPage : public BGroupView {
+public:
+								AppPage(Model* model, StoreCatalog* catalog);
+	virtual						~AppPage();
+
+			void				SetApp(const BString& packageName);
+			const BString&		PackageName() const;
+
+			// Called by the window when the model or the catalog changed.
+			void				Refresh();
+			void				UpdateInstallState();
+			void				ScreenshotCached(const ScreenshotCoordinate& coordinate);
+			void				ShowVersions();
+
+			// The screenshots the window should fetch for this page.
+			std::vector<ScreenshotCoordinate>
+								WantedScreenshots() const;
+
+	virtual	void				AttachedToWindow();
+	virtual	void				MessageReceived(BMessage* message);
+
+private:
+			BView*				_BuildHeading();
+			BView*				_BuildAbout();
+			BView*				_BuildReviews();
+			BView*				_BuildVersions();
+
+			void				_FillHeading(const StoreApp& app);
+			void				_FillAbout(const StoreApp& app);
+			void				_FillReviews(const StoreApp& app);
+			void				_FillVersions(const StoreApp& app);
+			void				_ShowScreenshot(int32 index);
+			void				_LoadScreenshot(int32 index, PictureView* view);
+			ScreenshotCoordinate
+								_Coordinate(int32 index) const;
+
+private:
+			Model*				fModel;
+			StoreCatalog*		fCatalog;
+			BString				fPackageName;
+			PackageInfoRef		fPackage;
+
+			PictureView*		fIconView;
+			BStringView*		fTitleView;
+			BStringView*		fSummaryView;
+			BGroupView*			fFactsGroup;
+			std::vector<FactView*>
+								fFacts;
+			BAppearanceKit::BCard*
+								fInstallBlock;
+			BGroupView*			fLabelsGroup;
+			InstallButton*		fInstallButton;
+			BButton*			fStopButton;
+			LinkLabel*			fOtherVersions;
+			BStringView*		fInstallNote;
+
+			BAppearanceKit::BSegmentedControl*
+								fTabs;
+			BCardLayout*		fTabLayout;
+
+			PictureView*		fScreenshotView;
+			BGroupView*			fThumbnailGroup;
+			std::vector<PictureView*>
+								fThumbnails;
+			int32				fScreenshotIndex;
+			BTextView*			fDescriptionView;
+			BGridView*			fInfoGrid;
+			BGroupView*			fMoreLikeThis;
+
+			BStringView*		fScoreView;
+			RatingView*			fScoreStars;
+			BStringView*		fRatingCountView;
+			RatingSummaryView*	fRatingSummary;
+			BGroupView*			fReviewsGroup;
+			BStringView*		fNoReviewsView;
+
+			AppListView*		fVersionsList;
+};
+
+
+#endif // APP_PAGE_H

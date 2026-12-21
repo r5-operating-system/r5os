@@ -36,6 +36,7 @@ local engineDirs =
 	process
 	server
 	tar
+	ui
 	ui_generic
 	util
 ;
@@ -55,11 +56,16 @@ SEARCH_SOURCE += $(genServerPkgGenDirectory) ;
 SEARCH_SOURCE += $(genServerReferenceGenDirectory) ;
 
 local faceSources =
+	AppListView.cpp
+	AppPage.cpp
 	AppsolutelyApp.cpp
+	StoreCatalog.cpp
+	StorePages.cpp
+	StoreViews.cpp
 	StoreWindow.cpp
 ;
 
-# HaikuDepot's sources without its window (ui/ and textview/).
+# HaikuDepot's sources without its window (textview/ and most of ui/).
 local engineSources =
 	AccessToken.cpp
 	BitmapHolder.cpp
@@ -160,6 +166,14 @@ local engineSources =
 	StorageUtils.cpp
 	StringUtils.cpp
 
+	# ui and ui_generic: the rating views, their star icons and the
+	# scrolling page, unchanged from HaikuDepot
+	RatingUtils.cpp
+	RatingView.cpp
+	ScrollableGroupView.cpp
+	SharedIcons.cpp
+	support.cpp
+
 	# package_daemon
 	ProblemWindow.cpp
 	ResultWindow.cpp
@@ -181,6 +195,7 @@ Application Appsolutely
 	$(genServerReferenceGenFiles)
 	:
 	be package bnetapi translation libnetservices.a shared
+	libr5ui.so libr5icons.so
 	[ TargetLibstdc++ ] [ TargetLibsupc++ ] localestub
 	:
 	HaikuDepot.rdef
