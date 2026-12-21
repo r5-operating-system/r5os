@@ -16,7 +16,6 @@
 #include <String.h>
 
 #include <OS.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
@@ -37,15 +36,6 @@
 
 static const char* const kSignature = "application/x-vnd.R5-Appsolutely";
 static const char* const kTestFileName = "testfile.txt";
-
-// TEMPORARY (21 Dec 2026, the hang of #5734): times on stdout, so a QEMU
-// run shows where the application thread stops. Remove before the merge.
-#define APP_TRACE(format, ...) \
-	do { \
-		printf("[app %" B_PRId64 " t%" B_PRId32 "] " format "\n", system_time(), \
-			find_thread(NULL), ##__VA_ARGS__); \
-		fflush(stdout); \
-	} while (false)
 
 enum {
 	MSG_TRANSPORT_ERROR_ANSWER	= 'tean',
@@ -87,9 +77,7 @@ AppsolutelyApp::ReadyToRun()
 		return;
 	}
 
-	APP_TRACE("window: build start");
 	fWindow = new StoreWindow(firstRun);
-	APP_TRACE("window: build end");
 	fWindow->Show();
 }
 
@@ -97,7 +85,6 @@ AppsolutelyApp::ReadyToRun()
 void
 AppsolutelyApp::MessageReceived(BMessage* message)
 {
-	APP_TRACE("message '%.4s'", reinterpret_cast<const char*>(&message->what));
 	switch (message->what) {
 		case MSG_ALERT_SIMPLE_ERROR:
 		case MSG_ALERT_SIMPLE_INFO:

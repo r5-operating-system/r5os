@@ -62,7 +62,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
   - **Progress bar:** the bar showed only the app's own package. It now shows the whole job: every package the job downloads, weighted by size when all sizes are known (HaikuDepot's `InstallPackageProcess::Progress()`).
   - **Busy text:** the step text is now short enough for the 250 wide block: "Downloading 152 packages", "Downloading (1.2 MiB / 4 MiB)" for one package, "Preparing the installation…".
   - **More like this:** a card whose screenshot never arrived kept an empty picture area. A screenshot the server fails to give now marks the picture missing. Its cards there and on Discover drop the picture area, and the banner and rails leave that app out of their picture rule. The app page also fetches the pictures of cards that appear when it is built again (a new width, a package change).
-- **Tested:** desk review only; not compiled, not built, not run (round rule 7). The lead's checklist is in the pull request.
+- **Category page (lead's round 7, the owner's choice of `docs/design/appsolutely/category-page-mockup.html`):**
+  - Categories shows only the cards; the list under them is gone, and no card is marked as chosen.
+  - A card, a "See all" of a shelf and the category fact on an app page now open the category's own page. That page has a "Categories" button with the back glyph (`r5_button_set_glyph()`), a header card (the category's icon at 48, its name at 22 and its line, the number of apps over "APPS" after a line, and "Sort:" Best match, Best rated or Newest), then a table card like Installed: Name, Rating and Size. Every row has a 40 pixel icon, the name with Made for R5, what the app is in full, the rating, the size, and either Open with "Installed" under it or Install. Escape and the back button go back to the cards. Escape on an app opened from there goes back to the category.
+  - `AppListView` gains the parts this needed: an icon size (`SetIconSide()`), the line under the name over as many lines as it needs (`SetWrapsLines()`), the room above and under a row (`SetRowInset()`), a column with a note under it and the rating with HaikuDepot's blue star (`AddColumn(text, width, note, style)`), and a note under the buttons (`SetActionNote()`). The other lists are unchanged.
+  - Left out: the mockup's line "7 of 88 shown; scroll for more". The list shows every app of the category and scrolls inside its card, as Installed does.
+- **Timing log removed:** the temporary `STORE_TRACE` and `APP_TRACE` lines on stdout (21 Dec, for the hang) are gone, as agreed before the merge.
+- **Tested:** the changed files (`StorePages`, `StoreWindow`, `AppListView`, `AppsolutelyApp`) compile with the tree's own flags and the cross compiler, without errors or warnings. Not built, not run; the lead's checklist is in the pull request.
 
 ## 2026-12-21 - Files: a new folder no longer gets a removed folder's parent (#5539, #5546, #5576; not built yet)
 

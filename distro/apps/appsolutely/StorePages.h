@@ -18,6 +18,7 @@
 
 
 class AppListView;
+class BButton;
 class BCheckBox;
 class BMenuField;
 class BPopUpMenu;
@@ -25,12 +26,14 @@ class BRadioButton;
 class BStringView;
 class Model;
 class StoreBanner;
+class BitmapView;
 class StoreCatalog;
 struct StoreApp;
 
 namespace BAppearanceKit {
 	class BAccentButton;
 	class BActionCard;
+	class BCard;
 	class BPageHeader;
 	class BSegmentedControl;
 }
@@ -78,9 +81,8 @@ private:
 };
 
 
-/*!	Categories (L13): the categories as cards, three side by side, the
-	chosen one in the accent colour, and its apps under them, R5's
-	counting more (P4).
+/*!	Categories (L13): only the categories as cards, three side by side;
+	a card opens the category's own page (owner, 21 Dec 2026).
 */
 class CategoriesPage : public BGroupView {
 public:
@@ -90,21 +92,53 @@ public:
 			// How many cards side by side (store_card_columns(), at most
 			// three); the window builds the page again after a change.
 			void				SetColumns(int32 columns);
-			void				SelectCategory(const BString& code);
-			const BString&		SelectedCategory() const;
 
 private:
-			void				_FillList();
-
 			Model*				fModel;
 			StoreCatalog*		fCatalog;
 			BGroupView*			fGrid;
-			std::map<BString, BAppearanceKit::BActionCard*>
-								fCards;
-			BString				fSelected;
-			BStringView*		fListTitle;
-			AppListView*		fList;
 			int32				fColumns;
+};
+
+
+/*!	The page of one category (owner, 21 Dec 2026, the mockup
+	category-page-mockup.html): "Categories" back to the cards, a header
+	card with the category's icon, name, line, number of apps and the
+	sort, then a table of its apps: the icon, the name with Made for R5,
+	what the app is in full, the rating, the size and Open or Install.
+	Escape goes back as well (StoreWindow).
+*/
+class CategoryPage : public BGroupView {
+public:
+								CategoryPage(Model* model, StoreCatalog* catalog);
+
+			void				SetCategory(const BString& code);
+			const BString&		Category() const;
+			void				Rebuild();
+			// The back button's glyph in the theme's colours, after
+			// B_COLORS_UPDATED.
+			void				UpdateColors();
+
+	virtual	void				AttachedToWindow();
+	virtual	void				AllAttached();
+	virtual	void				MessageReceived(BMessage* message);
+
+private:
+			Model*				fModel;
+			StoreCatalog*		fCatalog;
+			BString				fCode;
+			BButton*			fBack;
+			BAppearanceKit::BCard*
+								fHeader;
+			BitmapView*			fIconView;
+			BStringView*		fNameView;
+			BStringView*		fLineView;
+			BStringView*		fCountView;
+			BStringView*		fCaptionView;
+			BPopUpMenu*			fSortMenu;
+			BMenuField*			fSort;
+			int32				fSortBy;
+			AppListView*		fList;
 };
 
 

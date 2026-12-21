@@ -7,6 +7,7 @@
 #include "StorePages.h"
 
 #include <Bitmap.h>
+#include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
 #include <GridLayout.h>
@@ -18,6 +19,7 @@
 #include <RadioButton.h>
 #include <ScrollBar.h>
 #include <ScrollView.h>
+#include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
 #include <StringFormat.h>
 #include <StringView.h>
@@ -35,6 +37,7 @@
 
 #include "AppListView.h"
 #include "BitmapHolder.h"
+#include "BitmapView.h"
 #include "Model.h"
 #include "PackageCategory.h"
 #include "PackageLocalInfo.h"
@@ -72,7 +75,8 @@ enum {
 	kMsgFilter		= 'SPfl',
 	kMsgWhich		= 'SPwh',
 	kMsgSort		= 'SPso',
-	kMsgShelf		= 'SPsh'
+	kMsgShelf		= 'SPsh',
+	kMsgCategorySort	= 'SPcs'
 };
 
 
@@ -242,6 +246,27 @@ table_card(AppListView* list, const char* const* titles, const float* widths,
 	}
 	static_cast<BGroupLayout*>(card->GetLayout())->AddView(scroll, 1.0f);
 	return card;
+}
+
+
+/*!	BCard gives its face to the controls on it; a BMenuField is no BControl,
+	so \a field takes \a card's colours here, the same colour the card has
+	(a UI colour on the light theme), so the card keeps it in step on a
+	change of theme. Called from the page's AllAttached().
+*/
+static void
+menu_field_on_card(BMenuField* field, BView* card)
+{
+	float tint = B_NO_TINT;
+	color_which which = card->ViewUIColor(&tint);
+	if (which != B_NO_COLOR) {
+		field->SetViewUIColor(which, tint);
+		field->SetLowUIColor(which, tint);
+	} else {
+		field->SetViewColor(card->ViewColor());
+		field->SetLowColor(card->ViewColor());
+	}
+	field->Invalidate();
 }
 
 
@@ -672,6 +697,20 @@ category_look(const BString& code, const char*& signature, const char*& line)
 }
 
 
+/*!	The icon of category_look()'s program; a program that is not on this
+	computer gives the folder type, so no category is without an icon. The
+	caller deletes it.
+*/
+static BBitmap*
+category_icon(const char* signature, float side)
+{
+	BBitmap* icon = r5_mime_icon_bitmap(signature, side);
+	if (icon == NULL)
+		icon = r5_mime_icon_bitmap("application/x-vnd.Be-directory", side);
+	return icon;
+}
+
+
 CategoriesPage::CategoriesPage(Model* model, StoreCatalog* catalog)
 	:
 	BGroupView("categories page", B_VERTICAL, 0),
@@ -684,26 +723,12 @@ CategoriesPage::CategoriesPage(Model* model, StoreCatalog* catalog)
 	header->SetSubtitle(B_TRANSLATE("Pick a category, or search for an app below."));
 
 	fGrid = new BGroupView("category grid", B_VERTICAL, 0);
-	fListTitle = new BStringView("list title", "");
-	BFont font = store_font(14, true);
-	fListTitle->SetFont(&font);
-	fListTitle->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	fList = new AppListView("category apps", model);
-	BScrollView* scroll = new BScrollView("category scroll", fList, 0, false, true,
-		B_NO_BORDER);
-	// the page scrolls as a whole; the list keeps room for a few rows
-	// under the cards (until the category page of its own is agreed)
-	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(260 * u)));
 
-	BLayoutBuilder::Group<>(this)
-		.AddGroup(B_VERTICAL, roundf(10 * u))
-			.SetInsets(roundf(12 * u), roundf(12 * u), roundf(12 * u), roundf(8 * u))
-			.Add(header)
-			.Add(fGrid)
-			.AddStrut(roundf(6 * u))
-			.Add(fListTitle)
-		.End()
-		.Add(scroll, 1.0f);
+	// only the cards: a card opens the category's page (owner, 21 Dec 2026)
+	BLayoutBuilder::Group<>(this, B_VERTICAL, roundf(10 * u))
+		.SetInsets(roundf(12 * u))
+		.Add(header)
+		.Add(fGrid);
 }
 
 
@@ -712,7 +737,6 @@ CategoriesPage::Rebuild()
 {
 	float u = unit();
 	empty_group(fGrid);
-	fCards.clear();
 
 	std::vector<CategoryRef> categories = fModel->Categories();
 	const std::vector<StoreApp>& apps = fCatalog->Apps();
@@ -721,7 +745,6 @@ CategoriesPage::Rebuild()
 	int32 columns = std::min(fColumns, kCategoryColumns);
 	BGridView* grid = new BGridView(roundf(10 * u), roundf(10 * u));
 	int32 shown = 0;
-	BString first;
 	for (size_t i = 0; i < categories.size(); i++) {
 		const CategoryRef& category = categories[i];
 		const char* signature;
@@ -740,8 +763,6 @@ CategoriesPage::Rebuild()
 		// a category without apps is not shown
 		if (count == 0)
 			continue;
-		if (first.IsEmpty())
-			first = category->Code();
 		std::stable_sort(examples.begin(), examples.end(),
 			[](const StoreApp* a, const StoreApp* b) {
 				return a->madeForR5 && !b->madeForR5;
@@ -757,11 +778,7 @@ CategoriesPage::Rebuild()
 		number << count;
 		card->SetTitleNote(number.String());
 		card->SetSummary(line);
-		BBitmap* icon = r5_mime_icon_bitmap(signature, roundf(40 * u));
-		// a program that is not on this computer: the folder type, so no
-		// card is without an icon
-		if (icon == NULL)
-			icon = r5_mime_icon_bitmap("application/x-vnd.Be-directory", roundf(40 * u));
+		BBitmap* icon = category_icon(signature, roundf(40 * u));
 		card->SetIcon(icon);
 		delete icon;
 		// R5's own apps with the faint gold dot, the others gray (.tag)
@@ -772,19 +789,13 @@ CategoriesPage::Rebuild()
 			else
 				card->AddTag(examples[j]->title.String());
 		}
-		card->SetHighlighted(category->Code() == fSelected);
 
 		grid->GridLayout()->AddView(card, shown % columns, shown / columns);
 		shown++;
-		fCards[category->Code()] = card;
 	}
 	for (int32 column = 0; column < columns; column++)
 		grid->GridLayout()->SetColumnWeight(column, 1.0f);
 	fGrid->AddChild(grid);
-
-	if (fCards.find(fSelected) == fCards.end())
-		fSelected = first;
-	SelectCategory(fSelected);
 }
 
 
@@ -795,54 +806,285 @@ CategoriesPage::SetColumns(int32 columns)
 }
 
 
-void
-CategoriesPage::SelectCategory(const BString& code)
+// #pragma mark - CategoryPage
+
+
+// The category page's columns (the mockup's .crow: 1fr 110 80 110,
+// pixels at 12 points)
+static const float kCategoryRating = 110;
+static const float kCategorySize = 80;
+static const float kCategoryActions = 110;
+
+
+CategoryPage::CategoryPage(Model* model, StoreCatalog* catalog)
+	:
+	BGroupView("category page", B_VERTICAL, 0),
+	fModel(model),
+	fCatalog(catalog),
+	fSortBy(0)
 {
-	fSelected = code;
-	std::map<BString, BActionCard*>::iterator it;
-	for (it = fCards.begin(); it != fCards.end(); it++)
-		it->second->SetHighlighted(it->first == code);
-	_FillList();
+	float u = unit();
+
+	// .back: "Categories" with the back glyph, back to the cards
+	fBack = new BButton("back", B_TRANSLATE("Categories"),
+		new BMessage(MSG_STORE_PAGE_CATEGORIES));
+	r5_button_set_glyph(fBack, R5_GLYPH_BACK);
+
+	// .chead: the icon 48, the name 22 and the line, the number of apps
+	// after a line, the sort at the right
+	fIconView = new BitmapView("category icon");
+	fIconView->SetScaleBitmap(false);
+	fIconView->SetExplicitSize(BSize(roundf(48 * u), roundf(48 * u)));
+
+	fNameView = new BStringView("category name", "");
+	BFont nameFont = store_font(22, true);
+	fNameView->SetFont(&nameFont);
+	fNameView->SetExplicitMinSize(BSize(roundf(120 * u), B_SIZE_UNSET));
+	fNameView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+
+	fLineView = new BStringView("category line", "");
+	fLineView->SetExplicitMinSize(BSize(roundf(120 * u), B_SIZE_UNSET));
+	fLineView->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
+	fLineView->SetTruncation(B_TRUNCATE_END);
+	fLineView->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
+
+	// .num: the number in bold 18 over "APPS", at the right
+	fCountView = new BStringView("category count", "");
+	BFont countFont = store_font(18, true);
+	fCountView->SetFont(&countFont);
+	fCountView->SetAlignment(B_ALIGN_RIGHT);
+	fCountView->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_VERTICAL_CENTER));
+	fCaptionView = new BStringView("category caption", "");
+	BStringView* captionView = fCaptionView;
+	BFont captionFont = store_font(10.5f, false);
+	captionView->SetFont(&captionFont);
+	captionView->SetAlignment(B_ALIGN_RIGHT);
+	captionView->SetExplicitAlignment(BAlignment(B_ALIGN_RIGHT, B_ALIGN_VERTICAL_CENTER));
+	captionView->SetHighUIColor(B_DOCUMENT_TEXT_COLOR, B_LIGHTEN_1_TINT);
+	// the line at the number's left is as high as the number and caption
+	font_height countHeight;
+	font_height captionHeight;
+	countFont.GetHeight(&countHeight);
+	captionFont.GetHeight(&captionHeight);
+	BView* countLine = new BSeparatorView(B_VERTICAL, B_PLAIN_BORDER);
+	countLine->SetExplicitMaxSize(BSize(B_SIZE_UNSET,
+		ceilf(countHeight.ascent + countHeight.descent + countHeight.leading)
+			+ ceilf(captionHeight.ascent + captionHeight.descent
+				+ captionHeight.leading)));
+
+	// "Sort: Best match" (.sort): a menu field, as on Installed
+	fSortMenu = new BPopUpMenu(B_TRANSLATE("Best match"));
+	const char* sorts[] = { B_TRANSLATE("Best match"), B_TRANSLATE("Best rated"),
+		B_TRANSLATE("Newest") };
+	for (int32 i = 0; i < 3; i++) {
+		BMessage* message = new BMessage(kMsgCategorySort);
+		message->AddInt32("by", i);
+		BMenuItem* item = new BMenuItem(sorts[i], message);
+		item->SetMarked(i == 0);
+		fSortMenu->AddItem(item);
+	}
+	fSort = new BMenuField("category sort", B_TRANSLATE("Sort:"), fSortMenu);
+	fSort->SetExplicitMaxSize(BSize(fSort->PreferredSize().width, B_SIZE_UNSET));
+
+	fHeader = new BCard("category header", BAppearanceKit::B_CARD_DOCUMENT);
+	BLayoutBuilder::Group<>(fHeader, B_HORIZONTAL, 0)
+		.SetInsets(roundf(18 * u), roundf(14 * u), roundf(18 * u), roundf(14 * u))
+		.Add(fIconView, 0.0f)
+		.AddStrut(roundf(16 * u))
+		.AddGroup(B_VERTICAL, roundf(2 * u), 1.0f)
+			.AddGlue()
+			.Add(fNameView)
+			.Add(fLineView)
+			.AddGlue()
+		.End()
+		.AddStrut(roundf(16 * u))
+		.AddGroup(B_HORIZONTAL, 0, 0.0f)
+			.Add(countLine)
+			.AddStrut(roundf(16 * u))
+			.AddGroup(B_VERTICAL, 0)
+				.Add(fCountView)
+				.Add(captionView)
+			.End()
+			.AddStrut(roundf(16 * u))
+		.End()
+		.AddStrut(roundf(16 * u))
+		.Add(fSort, 0.0f);
+
+	// .clist: the table card, as Installed and Updates; the icon 40, the
+	// line whole, 10 above and under a row
+	fList = new AppListView("category apps", model);
+	fList->SetIconSide(40);
+	fList->SetWrapsLines(true);
+	fList->SetRowInset(10);
+	const char* titles[] = { B_TRANSLATE("Name"), B_TRANSLATE("Rating"),
+		B_TRANSLATE("Size") };
+	const float widths[] = { 0, kCategoryRating, kCategorySize };
+	BCard* table = table_card(fList, titles, widths, 3, kCategoryActions);
+
+	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
+		.SetInsets(roundf(12 * u))
+		.AddGroup(B_HORIZONTAL, 0)
+			.Add(fBack)
+			.AddGlue()
+		.End()
+		.AddStrut(roundf(10 * u))
+		.Add(fHeader)
+		.AddStrut(roundf(10 * u))
+		.Add(table, 1.0f);
+}
+
+
+void
+CategoryPage::AttachedToWindow()
+{
+	BGroupView::AttachedToWindow();
+	fSortMenu->SetTargetForItems(this);
+}
+
+
+void
+CategoryPage::AllAttached()
+{
+	BGroupView::AllAttached();
+	menu_field_on_card(fSort, fHeader);
+}
+
+
+void
+CategoryPage::UpdateColors()
+{
+	r5_button_set_glyph(fBack, R5_GLYPH_BACK);
+}
+
+
+void
+CategoryPage::SetCategory(const BString& code)
+{
+	if (code != fCode) {
+		// another category starts at Best match, at the top
+		fSortBy = 0;
+		BMenuItem* first = fSortMenu->ItemAt(0);
+		if (first != NULL)
+			first->SetMarked(true);
+	}
+	fCode = code;
+	Rebuild();
+	fList->ScrollTo(0, 0);
 }
 
 
 const BString&
-CategoriesPage::SelectedCategory() const
+CategoryPage::Category() const
 {
-	return fSelected;
+	return fCode;
 }
 
 
 void
-CategoriesPage::_FillList()
+CategoryPage::Rebuild()
 {
+	float u = unit();
 	fList->MakeEmptyAndDelete();
 
 	BString name;
 	std::vector<CategoryRef> categories = fModel->Categories();
 	for (size_t i = 0; i < categories.size(); i++) {
-		if (categories[i]->Code() == fSelected)
+		if (categories[i]->Code() == fCode)
 			name = categories[i]->Name();
 	}
-	fListTitle->SetText(name.String());
+	const char* signature;
+	const char* line;
+	category_look(fCode, signature, line);
+	fNameView->SetText(name.String());
+	fLineView->SetText(line);
+	BBitmap* icon = category_icon(signature, roundf(48 * u));
+	if (icon != NULL)
+		fIconView->SetBitmap(BitmapHolderRef(new BitmapHolder(icon), true));
+	else
+		fIconView->UnsetBitmap();
 
 	std::vector<ScoredApp> scored;
 	const std::vector<StoreApp>& apps = fCatalog->Apps();
 	for (size_t i = 0; i < apps.size(); i++) {
-		if (!apps[i].desktop || !StoreCatalog::InCategory(apps[i], fSelected))
+		if (!apps[i].desktop || !StoreCatalog::InCategory(apps[i], fCode))
 			continue;
 		ScoredApp entry;
 		entry.app = &apps[i];
 		entry.score = (apps[i].madeForR5 ? 25 : 0)
 			+ (PackageUtils::IsProminent(apps[i].package) ? 10 : 0);
-		entry.rating = 0;
-		entry.time = 0;
+		entry.rating = average_rating(apps[i].package);
+		entry.time = version_time(apps[i].package);
 		scored.push_back(entry);
 	}
-	std::sort(scored.begin(), scored.end(), scored_before);
-	for (size_t i = 0; i < scored.size(); i++)
-		fList->AddItem(app_row(*scored[i].app));
+	if (fSortBy == 1)
+		std::sort(scored.begin(), scored.end(), rated_before);
+	else if (fSortBy == 2)
+		std::sort(scored.begin(), scored.end(), newer_before);
+	else
+		std::sort(scored.begin(), scored.end(), scored_before);
+
+	// "88" over "APPS"
+	BString count;
+	count << static_cast<int32>(scored.size());
+	fCountView->SetText(count.String());
+	BString caption;
+	static BStringFormat captionFormat(B_TRANSLATE("{0, plural, one{app} other{apps}}"));
+	captionFormat.Format(caption, static_cast<int32>(scored.size()));
+	caption.ToUpper();
+	fCaptionView->SetText(caption.String());
+
+	static BStringFormat ratingsFormat(B_TRANSLATE(
+		"{0, plural, one{# rating} other{# ratings}}"));
+	for (size_t i = 0; i < scored.size(); i++) {
+		const StoreApp& app = *scored[i].app;
+		AppRowItem* item = app_row(app);
+
+		// .crate: the blue star and the average, the number of ratings
+		// under it
+		int32 ratings = 0;
+		PackageUserRatingInfoRef info = app.package->UserRatingInfo();
+		if (info.IsSet() && info->Summary().IsSet())
+			ratings = info->Summary()->RatingCount();
+		if (ratings > 0 && scored[i].rating >= 0) {
+			BString value;
+			value.SetToFormat("%.1f", scored[i].rating);
+			BString note;
+			ratingsFormat.Format(note, ratings);
+			item->AddColumn(value.String(), kCategoryRating, note.String(),
+				AppRowItem::COLUMN_RATING);
+		} else
+			item->AddColumn(B_TRANSLATE("No ratings"), kCategoryRating);
+		item->AddColumn(StoreCatalog::SizeText(PackageUtils::Size(app.package)).String(),
+			kCategorySize);
+
+		// Open with "Installed" under it, or Install (.act)
+		if (app.installed) {
+			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
+			item->SetActionNote(B_TRANSLATE("Installed"));
+		} else if (app.canInstall)
+			item->AddAction(B_TRANSLATE("Install"), MSG_STORE_INSTALL, true);
+		fList->AddItem(item);
+	}
 	fList->SetEmptyText(B_TRANSLATE("No apps in this category yet."));
+}
+
+
+void
+CategoryPage::MessageReceived(BMessage* message)
+{
+	switch (message->what) {
+		case kMsgCategorySort:
+		{
+			int32 by;
+			if (message->FindInt32("by", &by) == B_OK)
+				fSortBy = by;
+			Rebuild();
+			break;
+		}
+		default:
+			BGroupView::MessageReceived(message);
+			break;
+	}
 }
 
 
@@ -1213,25 +1455,12 @@ installed_by_date(const StoreApp* a, const StoreApp* b)
 }
 
 
-/*!	BCard gives its face to the controls on it; a BMenuField is no BControl,
-	so "Sort:" takes the header card's colours here, the same colour the
-	card has (a UI colour on the light theme), so the card keeps it in step
-	on a change of theme.
-*/
+//! "Sort:" on the header card's colours (menu_field_on_card())
 void
 InstalledPage::AllAttached()
 {
 	BGroupView::AllAttached();
-	float tint = B_NO_TINT;
-	color_which which = fHeader->ViewUIColor(&tint);
-	if (which != B_NO_COLOR) {
-		fSort->SetViewUIColor(which, tint);
-		fSort->SetLowUIColor(which, tint);
-	} else {
-		fSort->SetViewColor(fHeader->ViewColor());
-		fSort->SetLowColor(fHeader->ViewColor());
-	}
-	fSort->Invalidate();
+	menu_field_on_card(fSort, fHeader);
 }
 
 

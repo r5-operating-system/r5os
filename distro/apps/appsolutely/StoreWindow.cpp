@@ -42,7 +42,6 @@
 #include <algorithm>
 #include <math.h>
 #include <new>
-#include <stdio.h>
 #include <string.h>
 #include <vector>
 
@@ -78,15 +77,6 @@ static const char* const kNotNowFile = "not_now";
 // Repositories (S5, L26).
 static const char* const kRepositoriesSignature = "application/x-vnd.Haiku-Repositories";
 static const char* const kTrackerSignature = "application/x-vnd.Be-TRAK";
-
-// TEMPORARY (21 Dec 2026, the hang of #5734): times on stdout, so a QEMU
-// run shows where the window stops. Remove before the merge.
-#define STORE_TRACE(format, ...) \
-	do { \
-		printf("[store %" B_PRId64 " t%" B_PRId32 "] " format "\n", system_time(), \
-			find_thread(NULL), ##__VA_ARGS__); \
-		fflush(stdout); \
-	} while (false)
 
 
 static const int32 kIconInstalledTab = 600;
@@ -237,6 +227,7 @@ StoreWindow::StoreWindow(bool firstRun)
 
 	fDiscover = new DiscoverPage(&fModel, &fCatalog);
 	fCategories = new CategoriesPage(&fModel, &fCatalog);
+	fCategory = new CategoryPage(&fModel, &fCatalog);
 	fSearch = new SearchPage(&fModel, &fCatalog);
 	fAppPage = new AppPage(&fModel, &fCatalog);
 	fInstalled = new InstalledPage(&fModel, &fCatalog);
@@ -248,12 +239,13 @@ StoreWindow::StoreWindow(bool firstRun)
 	fPages = new BCardLayout();
 	pages->SetLayout(fPages);
 	fPages->AddView(scrolling_page("discover scroll", fDiscover));	// PAGE_DISCOVER
-	fPages->AddView(scrolling_page("categories scroll", fCategories, true));
+	fPages->AddView(scrolling_page("categories scroll", fCategories));
 																	// PAGE_CATEGORIES
 	fPages->AddView(fSearch);										// PAGE_SEARCH
 	fPages->AddView(fAppScroll);									// PAGE_APP
 	fPages->AddView(fInstalled);									// PAGE_INSTALLED
 	fPages->AddView(fUpdates);										// PAGE_UPDATES
+	fPages->AddView(fCategory);										// PAGE_CATEGORY
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
 		.Add(_BuildMenuBar())
@@ -447,17 +439,11 @@ StoreWindow::QuitRequested()
 void
 StoreWindow::DispatchMessage(BMessage* message, BHandler* handler)
 {
-	bool trace = message->what != B_MOUSE_MOVED && message->what != B_PULSE;
-	bigtime_t start = system_time();
-	if (trace)
-		STORE_TRACE("dispatch '%.4s' start", reinterpret_cast<const char*>(&message->what));
 	_DispatchMessage(message, handler);
 	// the field's magnifier is drawn in the theme's colours
-	if (message->what == B_COLORS_UPDATED)
+	if (message->what == B_COLORS_UPDATED) {
 		_UpdateSearchIcon();
-	if (trace) {
-		STORE_TRACE("dispatch '%.4s' end, %" B_PRId64 " us",
-			reinterpret_cast<const char*>(&message->what), system_time() - start);
+		fCategory->UpdateColors();
 	}
 	// After every message: what the engine's threads left for the window.
 	_TakeEngineNews();
@@ -490,6 +476,12 @@ StoreWindow::_DispatchMessage(BMessage* message, BHandler* handler)
 		if (bytes != NULL && bytes[0] == B_ESCAPE && fPage == PAGE_APP
 			&& (!inText || inSearch)) {
 			_ShowPage(fPageBeforeApp);
+			return;
+		}
+		// and on a category's page back to the cards (the mockup's Escape)
+		if (bytes != NULL && bytes[0] == B_ESCAPE && fPage == PAGE_CATEGORY
+			&& (!inText || inSearch)) {
+			_ShowPage(PAGE_CATEGORIES);
 			return;
 		}
 
@@ -606,8 +598,9 @@ StoreWindow::MessageReceived(BMessage* message)
 		{
 			BString code;
 			if (message->FindString(STORE_KEY_CODE, &code) == B_OK)
-				fCategories->SelectCategory(code);
-			_ShowPage(PAGE_CATEGORIES);
+				_ShowCategory(code);
+			else
+				_ShowPage(PAGE_CATEGORIES);
 			break;
 		}
 
@@ -618,10 +611,8 @@ StoreWindow::MessageReceived(BMessage* message)
 			if (message->GetBool("r5", false)) {
 				fSearch->ShowMadeForR5();
 				_ShowPage(PAGE_SEARCH);
-			} else if (message->FindString(STORE_KEY_CODE, &code) == B_OK) {
-				fCategories->SelectCategory(code);
-				_ShowPage(PAGE_CATEGORIES);
-			}
+			} else if (message->FindString(STORE_KEY_CODE, &code) == B_OK)
+				_ShowCategory(code);
 			break;
 		}
 
@@ -742,14 +733,8 @@ StoreWindow::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 	BitmapHolderRef picture;
 	status_t status
 		= fModel.GetPackageScreenshotRepository()->LoadCachedScreenshot(coordinate, picture);
-	if (status != B_OK || !picture.IsSet() || picture->Bitmap() == NULL) {
-		STORE_TRACE("screenshot %s: decode failed, %s", coordinate.CacheFilename().String(),
-			strerror(status));
+	if (status != B_OK || !picture.IsSet() || picture->Bitmap() == NULL)
 		return;
-	}
-	STORE_TRACE("screenshot %s: decoded, %" B_PRId32 " x %" B_PRId32,
-		coordinate.CacheFilename().String(), picture->Bitmap()->Bounds().IntegerWidth() + 1,
-		picture->Bitmap()->Bounds().IntegerHeight() + 1);
 	{
 		AutoLocker<BLocker> lock(&fNewsLock);
 		fCachedScreenshots.push_back(std::make_pair(archive, picture));
@@ -824,7 +809,6 @@ StoreWindow::_TakeEngineNews()
 
 	if (states.empty() && screenshots.empty() && local.empty() && !changes)
 		return;
-	bigtime_t start = system_time();
 
 	for (size_t i = 0; i < states.size(); i++) {
 		// may close the window, and then does not return
@@ -844,10 +828,6 @@ StoreWindow::_TakeEngineNews()
 
 	for (size_t i = 0; i < local.size(); i++)
 		MessageReceived(&local[i]);
-
-	STORE_TRACE("news: %d states, %d screenshots, %d local, changes %d, %" B_PRId64 " us",
-		static_cast<int>(states.size()), static_cast<int>(screenshots.size()),
-		static_cast<int>(local.size()), changes ? 1 : 0, system_time() - start);
 
 	// What came meanwhile, or what this batch left (_PostLocal()), gets
 	// its own turn.
@@ -906,12 +886,23 @@ StoreWindow::_ShowPage(page which)
 
 	// the chosen page's button is filled with the accent colour (L11)
 	fDiscoverButton->SetValue(which == PAGE_DISCOVER ? B_CONTROL_ON : B_CONTROL_OFF);
-	fCategoriesButton->SetValue(which == PAGE_CATEGORIES ? B_CONTROL_ON : B_CONTROL_OFF);
+	fCategoriesButton->SetValue(which == PAGE_CATEGORIES || which == PAGE_CATEGORY
+		? B_CONTROL_ON : B_CONTROL_OFF);
 	fInstalledButton->SetValue(which == PAGE_INSTALLED ? B_CONTROL_ON : B_CONTROL_OFF);
 	fUpdatesButton->SetValue(which == PAGE_UPDATES ? B_CONTROL_ON : B_CONTROL_OFF);
 
 	if (which == PAGE_DISCOVER)
 		_FetchScreenshots(fDiscover->WantedScreenshots());
+}
+
+
+//! A category's own page, at the top, from a card or a "See all"
+void
+StoreWindow::_ShowCategory(const BString& code)
+{
+	fCategory->SetCategory(code);
+	fStalePages &= ~(1 << PAGE_CATEGORY);
+	_ShowPage(PAGE_CATEGORY);
 }
 
 
@@ -937,7 +928,8 @@ StoreWindow::_RebuildAll()
 {
 	fCatalog.Rebuild(fModel);
 	fStalePages = (1 << PAGE_DISCOVER) | (1 << PAGE_CATEGORIES) | (1 << PAGE_SEARCH)
-		| (1 << PAGE_APP) | (1 << PAGE_INSTALLED) | (1 << PAGE_UPDATES);
+		| (1 << PAGE_APP) | (1 << PAGE_INSTALLED) | (1 << PAGE_UPDATES)
+		| (1 << PAGE_CATEGORY);
 	_RebuildPage(PAGE_UPDATES);
 	_UpdateCount();
 	_RebuildPage(fPage);
@@ -951,7 +943,6 @@ StoreWindow::_RebuildPage(page which)
 	if ((fStalePages & bit) == 0)
 		return;
 	fStalePages &= ~bit;
-	STORE_TRACE("rebuild page %d start", static_cast<int>(which));
 
 	switch (which) {
 		case PAGE_DISCOVER:
@@ -978,6 +969,10 @@ StoreWindow::_RebuildPage(page which)
 		case PAGE_UPDATES:
 			fUpdates->Rebuild(fNotNow);
 			break;
+		case PAGE_CATEGORY:
+			if (!fCategory->Category().IsEmpty())
+				fCategory->Rebuild();
+			break;
 	}
 
 	// The window is never narrower or lower than what it holds, and never
@@ -998,7 +993,6 @@ StoreWindow::_RebuildPage(page which)
 	BRect bounds = Bounds();
 	if (bounds.Width() < minWidth || bounds.Height() < minHeight)
 		ResizeTo(std::max(bounds.Width(), minWidth), std::max(bounds.Height(), minHeight));
-	STORE_TRACE("rebuild page %d end", static_cast<int>(which));
 }
 
 
@@ -1282,7 +1276,6 @@ StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator, const BStri
 {
 	if (coordinator == NULL)
 		return;
-	STORE_TRACE("coordinator added: %s", coordinator->Name().String());
 
 	AutoLocker<BLocker> lock(&fCoordinatorLock);
 
@@ -1392,8 +1385,6 @@ StoreWindow::_FinishCoordinator(ProcessCoordinatorState& state)
 	if (!fQueue.empty()) {
 		fRunning = fQueue.front();
 		fQueue.pop_front();
-		STORE_TRACE("coordinator next: %s, %d waiting", fRunning.coordinator->Name().String(),
-			static_cast<int>(fQueue.size()));
 		fRunning.coordinator->Start();
 		return false;
 	}

@@ -27,6 +27,7 @@ class BCardLayout;
 class BMessageRunner;
 class BScrollView;
 class CategoriesPage;
+class CategoryPage;
 class DiscoverPage;
 class InstalledPage;
 class SearchPage;
@@ -71,7 +72,9 @@ private:
 		PAGE_SEARCH,
 		PAGE_APP,
 		PAGE_INSTALLED,
-		PAGE_UPDATES
+		PAGE_UPDATES,
+		PAGE_CATEGORY
+			// one category's page, opened from a card
 	};
 
 	struct QueuedCoordinator {
@@ -101,6 +104,7 @@ private:
 			bool				_IsQueued(const BString& packageName);
 
 			void				_ShowPage(page which);
+			void				_ShowCategory(const BString& code);
 			void				_ShowApp(const BString& packageName);
 			void				_RebuildAll();
 			void				_RebuildPage(page which);
@@ -149,6 +153,7 @@ private:
 			BCardLayout*		fPages;
 			DiscoverPage*		fDiscover;
 			CategoriesPage*		fCategories;
+			CategoryPage*		fCategory;
 			SearchPage*			fSearch;
 			AppPage*			fAppPage;
 			BScrollView*		fAppScroll;

@@ -39,6 +39,10 @@ public:
 		ACTION_ACCENT	= 1,
 		ACTION_LINK		= 2
 	};
+	enum column_style {
+		COLUMN_PLAIN	= 0,
+		COLUMN_RATING	= 1
+	};
 
 								AppRowItem(const char* packageName,
 									const char* title, const char* line);
@@ -54,10 +58,18 @@ public:
 				// (accent) or "newer, not tested on R5"
 			void				AddColumn(const char* text, float width);
 				// width in pixels at 12 points
+			void				AddColumn(const char* text, float width,
+									const char* note,
+									column_style style = COLUMN_PLAIN);
+				// a small gray note under the text ("96 ratings"); a
+				// rating is bold after HaikuDepot's blue star
 			void				AddAction(const char* label, uint32 what,
 									bool accent = false);
 			void				AddAction(const char* label, uint32 what,
 									action_style style);
+			void				SetActionNote(const char* note);
+				// a small gray line under the buttons, at their right
+				// ("Installed")
 			void				SetDetail(const char* detail,
 									const char* title = NULL);
 				// what shows when the row opens, under a bold title
@@ -80,8 +92,10 @@ public:
 
 private:
 	struct Column {
-		BString		text;
-		float		width;
+		BString			text;
+		float			width;
+		BString			note;
+		column_style	style;
 	};
 	struct Action {
 		BString			label;
@@ -90,6 +104,10 @@ private:
 	};
 
 			float				_ActionWidth(const Action& action) const;
+			float				_TextWidth(BView* owner) const;
+			void				_DrawColumn(BView* owner, const Column& column,
+									float left, BRect head, rgb_color text,
+									rgb_color sub);
 			BRect				_ActionFrame(BView* owner, BRect frame,
 									int32 index) const;
 			void				_LoadIcon(BView* owner);
@@ -107,6 +125,7 @@ private:
 			BString				fLine;
 			BString				fLineNote;
 			bool				fLineNoteAccent;
+			BString				fActionNote;
 			BString				fDetail;
 			BString				fDetailTitle;
 			std::vector<Column>	fColumns;
@@ -120,6 +139,10 @@ private:
 			float				fMainHeight;
 			std::vector<BString>
 								fDetailLines;
+			std::vector<BString>
+								fLineLines;
+				// the line over as many lines as it needs
+				// (AppListView::SetWrapsLines())
 };
 
 
@@ -148,6 +171,18 @@ public:
 			bool				IconsShown() const;
 			void				SetQuietColumns(bool quiet);
 			bool				QuietColumns() const;
+			// The icon's side (pixels at 12 points); 0 is 32, or 40 with
+			// screenshots.
+			void				SetIconSide(float side);
+			float				IconSide() const;
+			// In a table, the line under the name whole, over two lines or
+			// more when it needs them, never cut short (the category page).
+			void				SetWrapsLines(bool wraps);
+			bool				WrapsLines() const;
+			// In a table, the room above and under a row's text (pixels at
+			// 12 points); 7 when not set.
+			void				SetRowInset(float inset);
+			float				RowInset() const;
 
 			// Two screenshots on every row (the search results). The rows
 			// that are drawn without theirs ask for them: the list sends
@@ -183,6 +218,9 @@ private:
 			float				fActionsWidth;
 			bool				fIconsShown;
 			bool				fQuietColumns;
+			float				fIconSide;
+			bool				fWrapsLines;
+			float				fRowInset;
 			bool				fWantPosted;
 			std::vector<ScreenshotCoordinate>
 								fWanted;

@@ -18,8 +18,10 @@
 
 #include <algorithm>
 
+#include "BitmapHolder.h"
 #include "Model.h"
 #include "PackageScreenshotInfo.h"
+#include "SharedIcons.h"
 #include "StoreCatalog.h"
 #include "StoreMessages.h"
 #include "StoreViews.h"
@@ -174,10 +176,27 @@ AppRowItem::SetLineNote(const char* note, bool accent)
 void
 AppRowItem::AddColumn(const char* text, float width)
 {
+	AddColumn(text, width, NULL, COLUMN_PLAIN);
+}
+
+
+void
+AppRowItem::AddColumn(const char* text, float width, const char* note,
+	column_style style)
+{
 	Column column;
 	column.text = text;
 	column.width = width;
+	column.note = note;
+	column.style = style;
 	fColumns.push_back(column);
+}
+
+
+void
+AppRowItem::SetActionNote(const char* note)
+{
+	fActionNote = note;
 }
 
 
@@ -270,7 +289,10 @@ AppRowItem::_ActionFrame(BView* owner, BRect frame, int32 index) const
 	float u = unit();
 	float height = roundf(28 * u);
 	float mainHeight = fMainHeight > 0 ? fMainHeight : frame.Height() + 1;
-	float top = roundf(frame.top + (mainHeight - height) / 2);
+	float block = height;
+	if (!fActionNote.IsEmpty())
+		block += roundf(3 * u) + line_height(store_font(11.5f, false));
+	float top = roundf(frame.top + (mainHeight - block) / 2);
 	float right = frame.right - roundf(12 * u);
 	for (int32 i = static_cast<int32>(fActions.size()) - 1; i > index; i--) {
 		right -= _ActionWidth(fActions[i])
@@ -310,8 +332,31 @@ AppRowItem::_LoadIcon(BView* owner)
 	AppListView* list = dynamic_cast<AppListView*>(owner);
 	if (list == NULL || list->StoreModel() == NULL || !list->IconsShown())
 		return;
-	float side = list->Catalog() != NULL ? 40 : 32;
-	fIcon = StoreCatalog::Icon(*list->StoreModel(), fPackageName, roundf(side * unit()));
+	fIcon = StoreCatalog::Icon(*list->StoreModel(), fPackageName,
+		roundf(list->IconSide() * unit()));
+}
+
+
+/*!	The room for the name and its line in a table: what DrawItem() leaves
+	between the icon and the columns.
+*/
+float
+AppRowItem::_TextWidth(BView* owner) const
+{
+	float u = unit();
+	AppListView* list = dynamic_cast<AppListView*>(owner);
+	if (list == NULL)
+		return 0;
+	BRect bounds = owner->Bounds();
+	float right = bounds.right - roundf(list->ActionsWidth() * u);
+	for (size_t i = 0; i < fColumns.size(); i++)
+		right -= roundf(fColumns[i].width * u);
+	float left = bounds.left + roundf(8 * u);
+	if (HasDetail() || !list->IconsShown())
+		left += roundf(15 * u);
+	if (list->IconsShown())
+		left += roundf(list->IconSide() * u) + roundf(10 * u);
+	return std::max(0.0f, right - left - roundf(8 * u));
 }
 
 
@@ -335,14 +380,26 @@ AppRowItem::Update(BView* owner, const BFont* font)
 			text += line_height(small);
 		height = std::max(std::max(roundf(70 * u), roundf(40 * u)), text) + roundf(16 * u);
 	} else if (table) {
-		// td: 7 above and under; the 28 high buttons
+		// td: 7 above and under (RowInset()); the 28 high buttons
+		fLineLines.clear();
+		if (list->WrapsLines() && !fLine.IsEmpty())
+			wrap_text(fLine, small, std::max(_TextWidth(owner), 40.0f), fLineLines);
 		float text = line_height(bold);
-		if (!fLine.IsEmpty())
+		if (!fLineLines.empty())
+			text += fLineLines.size() * line_height(small);
+		else if (!fLine.IsEmpty())
 			text += line_height(small);
 		if (!fLineNote.IsEmpty())
 			text += line_height(small);
-		float least = std::max(roundf(28 * u), icons ? roundf(32 * u) : 0);
-		height = std::max(least, text) + roundf(14 * u);
+		for (size_t i = 0; i < fColumns.size(); i++) {
+			if (!fColumns[i].note.IsEmpty())
+				text = std::max(text, line_height(bold) + line_height(small));
+		}
+		float least = std::max(roundf(28 * u),
+			icons ? roundf(list->IconSide() * u) : 0);
+		if (!fActionNote.IsEmpty())
+			least = std::max(least, roundf(31 * u) + line_height(small));
+		height = std::max(least, text) + 2 * roundf(list->RowInset() * u);
 	} else {
 		float textHeight = line_height(bold) + line_height(*font);
 		if (!fLineNote.IsEmpty())
@@ -403,7 +460,78 @@ AppRowItem::_DrawActions(BView* owner, BRect frame, rgb_color base)
 			BPoint(roundf(button.left + (button.Width() + 1 - labelWidth) / 2),
 				roundf((button.top + button.bottom + height.ascent - height.descent) / 2)));
 	}
-	(void)u;
+
+	// .act .inst: small and gray, 3 under the buttons, at their right
+	if (!fActionNote.IsEmpty() && !fActions.empty()) {
+		BRect last = _ActionFrame(owner, frame, fActions.size() - 1);
+		BFont small = store_font(11.5f, false);
+		owner->SetFont(&small);
+		owner->SetHighColor(mix_color(base, ui_color(B_LIST_ITEM_TEXT_COLOR), 150));
+		owner->DrawString(fActionNote.String(),
+			BPoint(last.right - small.StringWidth(fActionNote.String()) + 1,
+				last.bottom + 1 + roundf(3 * u) + ascent_of(small)));
+	}
+}
+
+
+/*!	One column of a table at \a left: its text, and its note under it in
+	small gray (the mockup's .crate em); a rating with the blue star before
+	it, in bold (.crate .st, .crate b).
+*/
+void
+AppRowItem::_DrawColumn(BView* owner, const Column& column, float left, BRect head,
+	rgb_color text, rgb_color sub)
+{
+	float u = unit();
+	AppListView* list = dynamic_cast<AppListView*>(owner);
+	bool quiet = (list != NULL && list->QuietColumns()) || fDimmed;
+	BFont plain(be_plain_font);
+	BFont bold(be_bold_font);
+	BFont small = store_font(11.5f, false);
+	const BFont& font = column.style == COLUMN_RATING ? bold : plain;
+	float width = roundf(column.width * u);
+	float x = left + roundf(8 * u);
+	float room = std::max(0.0f, width - roundf(16 * u));
+
+	float baseline;
+	if (column.note.IsEmpty()) {
+		font_height height;
+		font.GetHeight(&height);
+		baseline = roundf((head.top + head.bottom + height.ascent - height.descent) / 2);
+	} else {
+		float block = line_height(font) + line_height(small);
+		baseline = roundf((head.top + head.bottom + 1 - block) / 2) + ascent_of(font);
+	}
+
+	if (column.style == COLUMN_RATING) {
+		BitmapHolderRef star = SharedIcons::IconStarBlue12Scaled();
+		if (star.IsSet() && star->Bitmap() != NULL) {
+			const BBitmap* bitmap = star->Bitmap();
+			BRect bounds = bitmap->Bounds();
+			float top = roundf(baseline - ascent_of(font) / 2 - (bounds.Height() + 1) / 2);
+			owner->SetDrawingMode(B_OP_ALPHA);
+			owner->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			owner->DrawBitmap(bitmap, BPoint(x, top));
+			owner->SetDrawingMode(B_OP_OVER);
+			x += bounds.Width() + 1 + roundf(3 * u);
+			room = std::max(0.0f, room - bounds.Width() - 1 - roundf(3 * u));
+		}
+	}
+
+	BString columnText(column.text);
+	owner->SetFont(&font);
+	owner->TruncateString(&columnText, B_TRUNCATE_END, room);
+	owner->SetHighColor(quiet ? sub : text);
+	owner->DrawString(columnText.String(), BPoint(x, baseline));
+
+	if (!column.note.IsEmpty()) {
+		BString note(column.note);
+		owner->SetFont(&small);
+		owner->TruncateString(&note, B_TRUNCATE_END, std::max(0.0f, width - roundf(16 * u)));
+		owner->SetHighColor(sub);
+		owner->DrawString(note.String(), BPoint(left + roundf(8 * u),
+			baseline - ascent_of(font) + line_height(font) + ascent_of(small)));
+	}
 }
 
 
@@ -489,7 +617,6 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 	AppListView* list = dynamic_cast<AppListView*>(owner);
 	bool table = list != NULL && list->IsTable();
 	bool shots = list != NULL && list->Catalog() != NULL;
-	bool quietColumns = list != NULL && list->QuietColumns();
 	rgb_color base = row_face(IsSelected());
 	rgb_color text = ui_color(B_LIST_ITEM_TEXT_COLOR);
 	rgb_color sub = mix_color(base, text, 150);
@@ -521,7 +648,7 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 	_DrawActions(owner, frame, base);
 
 	float left = frame.left + roundf((table || shots ? 8 : 10) * u);
-	float iconSide = shots ? roundf(40 * u) : roundf(32 * u);
+	float iconSide = roundf((list != NULL ? list->IconSide() : 32) * u);
 
 	// the columns: in a table left-aligned at their widths, otherwise
 	// right-aligned before the buttons
@@ -531,18 +658,11 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 		for (size_t i = 0; i < fColumns.size(); i++)
 			columnLeft -= roundf(fColumns[i].width * u);
 		float x = columnLeft;
-		font_height height;
-		plain.GetHeight(&height);
-		float baseline = roundf((head.top + head.bottom + height.ascent - height.descent) / 2);
 		for (size_t i = 0; i < fColumns.size(); i++) {
-			float width = roundf(fColumns[i].width * u);
-			BString columnText(fColumns[i].text);
-			owner->TruncateString(&columnText, B_TRUNCATE_END,
-				std::max(0.0f, width - roundf(16 * u)));
-			owner->SetHighColor(quietColumns || fDimmed ? sub : text);
-			owner->DrawString(columnText.String(), BPoint(x + roundf(8 * u), baseline));
-			x += width;
+			_DrawColumn(owner, fColumns[i], x, head, text, sub);
+			x += roundf(fColumns[i].width * u);
 		}
+		owner->SetFont(&plain);
 		right = columnLeft;
 	} else if (shots) {
 		// the screenshots' column, 250 wide, before the button's
@@ -603,7 +723,9 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 		if (fMadeForR5)
 			textHeight += line_height(small);
 	} else if (table) {
-		if (!fLine.IsEmpty())
+		if (!fLineLines.empty())
+			textHeight += fLineLines.size() * line_height(small);
+		else if (!fLine.IsEmpty())
 			textHeight += line_height(small);
 		if (!fLineNote.IsEmpty())
 			textHeight += line_height(small);
@@ -634,7 +756,18 @@ AppRowItem::DrawItem(BView* owner, BRect frame, bool complete)
 
 	// the line and its note
 	const BFont& lineFont = table || shots ? small : plain;
-	if (!fLine.IsEmpty()) {
+	if (table && !fLineLines.empty()) {
+		// the whole line, over the lines it needs (SetWrapsLines())
+		owner->SetFont(&lineFont);
+		for (size_t i = 0; i < fLineLines.size(); i++) {
+			BPoint where(textLeft, y + ascent_of(lineFont));
+			r5_draw_text_matches(owner, lineFont, fLineLines[i].String(), where,
+				fMatch.String(), base, IsSelected());
+			owner->SetHighColor(sub);
+			owner->DrawString(fLineLines[i].String(), where);
+			y += line_height(lineFont);
+		}
+	} else if (!fLine.IsEmpty()) {
 		owner->SetFont(&lineFont);
 		BString line(fLine);
 		owner->TruncateString(&line, B_TRUNCATE_END, textWidth);
@@ -683,6 +816,9 @@ AppListView::AppListView(const char* name, Model* model)
 	fActionsWidth(0),
 	fIconsShown(true),
 	fQuietColumns(false),
+	fIconSide(0),
+	fWrapsLines(false),
+	fRowInset(7),
 	fWantPosted(false),
 	fOpenIndex(-1)
 {
@@ -735,6 +871,50 @@ bool
 AppListView::QuietColumns() const
 {
 	return fQuietColumns;
+}
+
+
+void
+AppListView::SetIconSide(float side)
+{
+	fIconSide = std::max(0.0f, side);
+}
+
+
+float
+AppListView::IconSide() const
+{
+	if (fIconSide > 0)
+		return fIconSide;
+	return fCatalog != NULL ? 40 : 32;
+}
+
+
+void
+AppListView::SetWrapsLines(bool wraps)
+{
+	fWrapsLines = wraps;
+}
+
+
+bool
+AppListView::WrapsLines() const
+{
+	return fWrapsLines;
+}
+
+
+void
+AppListView::SetRowInset(float inset)
+{
+	fRowInset = std::max(0.0f, inset);
+}
+
+
+float
+AppListView::RowInset() const
+{
+	return fRowInset;
 }
 
 
