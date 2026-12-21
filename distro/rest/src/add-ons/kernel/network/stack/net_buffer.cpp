@@ -1664,6 +1664,11 @@ prepend_data(net_buffer* buffer, const void* data, size_t size)
 	if (status < B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Thomas Lindell
+	// SPDX-License-Identifier: MIT
+	// A copy that spans nodes fails like a contiguous one: a bad user
+	// address must not reach the protocol as a successful send
 	if (contiguousBuffer) {
 		if (IS_USER_ADDRESS(data)) {
 			if (user_memcpy(contiguousBuffer, data, size) != B_OK)
@@ -1671,7 +1676,8 @@ prepend_data(net_buffer* buffer, const void* data, size_t size)
 		} else
 			memcpy(contiguousBuffer, data, size);
 	} else
-		write_data(buffer, 0, data, size);
+		return write_data(buffer, 0, data, size);
+	// SPDX-SnippetEnd
 
 	//dprintf(" prepend result:\n");
 	//dump_buffer(buffer);
@@ -1788,6 +1794,11 @@ append_data(net_buffer* buffer, const void* data, size_t size)
 	if (status < B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Thomas Lindell
+	// SPDX-License-Identifier: MIT
+	// A copy that spans nodes fails like a contiguous one: a bad user
+	// address must not reach the protocol as a successful send
 	if (contiguousBuffer) {
 		if (IS_USER_ADDRESS(data)) {
 			if (user_memcpy(contiguousBuffer, data, size) != B_OK)
@@ -1795,7 +1806,8 @@ append_data(net_buffer* buffer, const void* data, size_t size)
 		} else
 			memcpy(contiguousBuffer, data, size);
 	} else
-		write_data(buffer, used, data, size);
+		return write_data(buffer, used, data, size);
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }

@@ -1420,7 +1420,12 @@ socket_send(net_socket* socket, msghdr* header, const void* data, size_t length,
 	else if (address == NULL)
 		return B_BAD_VALUE;
 
-	if (socket->peer.ss_len != 0) {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Thomas Lindell
+	// SPDX-License-Identifier: MIT
+	// A datagram socket disconnected with an AF_UNSPEC connect() keeps an
+	// AF_UNSPEC peer address; it is not connected, as in socket_getpeername()
+	if (socket->peer.ss_len != 0 && socket->peer.ss_family != AF_UNSPEC) {
 		if (address != NULL)
 			return EISCONN;
 
@@ -1428,6 +1433,7 @@ socket_send(net_socket* socket, msghdr* header, const void* data, size_t length,
 		address = (struct sockaddr*)&socket->peer;
 		addressLength = socket->peer.ss_len;
 	}
+	// SPDX-SnippetEnd
 
 	if (address == NULL || addressLength == 0) {
 		// don't know where to send to:
@@ -1498,10 +1504,20 @@ socket_send(net_socket* socket, msghdr* header, const void* data, size_t length,
 			if (buffer->size + bytes > socket->send.buffer_size)
 				bytes = socket->send.buffer_size - buffer->size;
 
-			if (gNetBufferModule.append(buffer, data, bytes) < B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Thomas Lindell
+			// SPDX-License-Identifier: MIT
+			// A bad user address fails with B_BAD_ADDRESS; a stream keeps
+			// the bytes it already sent
+			status_t appendStatus = gNetBufferModule.append(buffer, data,
+				bytes);
+			if (appendStatus < B_OK) {
 				gNetBufferModule.free(buffer);
+				if (appendStatus == B_BAD_ADDRESS)
+					return bytesSent > 0 ? bytesSent : appendStatus;
 				return ENOBUFS;
 			}
+			// SPDX-SnippetEnd
 
 			if (bytes != length) {
 				// partial send

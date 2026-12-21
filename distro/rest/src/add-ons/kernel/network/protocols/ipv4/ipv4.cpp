@@ -851,6 +851,35 @@ send_fragments(ipv4_protocol* protocol, struct net_route* route,
 status_t ipv4_receive_data(net_buffer* buffer);
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Returns a reference to an IPv4 address of the interface \a route sends
+	through, for the copy of a multicast packet that is looped back there.
+	The direct route of an interface (SO_BINDTODEVICE) has no local address
+	of its own; any address of the interface will do, as deliver_multicast()
+	goes by the interface.
+*/
+static net_interface_address*
+multicast_loopback_address(net_route* route)
+{
+	net_interface_address* routeAddress = route->interface_address;
+	if (routeAddress->local != NULL)
+		return sDatalinkModule->get_interface_address(routeAddress->local);
+
+	net_interface_address* address = NULL;
+	while (sDatalinkModule->get_next_interface_address(
+			routeAddress->interface, &address)) {
+		if (address->domain == sDomain && address->local != NULL)
+			return address;
+				// the reference goes to the caller
+	}
+
+	return NULL;
+}
+// SPDX-SnippetEnd
+
+
 /*!	Delivers the provided \a buffer to all listeners of this multicast group.
 	Does not take over ownership of the buffer.
 */
@@ -1802,34 +1831,35 @@ ipv4_send_routed_data(net_protocol* _protocol, struct net_route* route,
 		buffer->buffer_flags |= NET_BUFFER_L3_CHECKSUM_VALID;
 	}
 
-	if ((buffer->msg_flags & MSG_MCAST) != 0
-		&& (protocol != NULL && protocol->multicast_loopback)) {
-		// copy an IP multicast packet to the input queue of the loopback
-		// interface
-		net_buffer *loopbackBuffer = gBufferModule->duplicate(buffer);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((buffer->msg_flags & MSG_MCAST) != 0 && protocol != NULL
+		&& protocol->multicast_loopback
+		&& ((interface->flags | interface->device->flags) & IFF_LOOPBACK)
+			== 0) {
+		// IP_MULTICAST_LOOP: deliver a copy to the members of the group on
+		// the outgoing interface on this host, as if it had been received
+		// there. On a loopback interface, the packet itself comes back.
+		net_buffer* loopbackBuffer = gBufferModule->duplicate(buffer);
 		if (loopbackBuffer == NULL)
 			return B_NO_MEMORY;
+
 		status_t status = B_ERROR;
-
-		// get the IPv4 loopback address
-		struct sockaddr loopbackAddress;
-		gIPv4AddressModule.get_loopback_address(&loopbackAddress);
-
-		// get the matching interface address if any
-		net_interface_address* address =
-			sDatalinkModule->get_interface_address(&loopbackAddress);
-		if (address == NULL || (address->interface->flags & IFF_UP) == 0) {
-			sDatalinkModule->put_interface_address(address);
-		} else {
+		net_interface_address* address = multicast_loopback_address(route);
+		if (address != NULL) {
 			sDatalinkModule->put_interface_address(
 				loopbackBuffer->interface_address);
 			loopbackBuffer->interface_address = address;
+				// the buffer takes over ownership of the address
 			status = ipv4_receive_data(loopbackBuffer);
 		}
 
 		if (status != B_OK)
 			gBufferModule->free(loopbackBuffer);
 	}
+	// SPDX-SnippetEnd
 
 	TRACE_SK(protocol, "  SendRoutedData(): header chksum: %" B_PRIu32
 		", buffer checksum: %" B_PRIu32,

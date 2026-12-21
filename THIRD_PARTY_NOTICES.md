@@ -112,6 +112,12 @@ Location: `distro/kernel/src/system/kernel/smp.cpp`.
 
 The file stays Haiku's, MIT, copyright the authors named in it. `find_free_message()` processes this CPU's own pending inter-processor messages while it waits with interrupts already off, ported from RenkuOS (RenkuOS/Source, MIT) commit `c0f681f521`, copyright 2026 Alan Shearer. R5 declares the existing `find_free_message_interrupts_disabled()` before it instead of moving that function. The lines are in SPDX snippets with that copyright, MIT. `scripts/apply-kernel-bugs.py` copies the file as before.
 
+### Network stack fixes from open RenkuOS pull requests
+
+Location: `distro/rest/src/add-ons/kernel/network` (`stack/net_socket.cpp`, `stack/net_buffer.cpp`, `stack/interfaces.cpp`, `stack/datalink.cpp`, `protocols/tcp/TCPEndpoint.cpp`, `protocols/ipv4/ipv4.cpp`, `protocols/ipv6/ipv6.cpp`, `datalink_protocols/ipv6_datagram/ipv6_datagram.cpp`).
+
+The files stay Haiku's, MIT, copyright the authors named in each file. Ported from RenkuOS (RenkuOS/Source, MIT) pull requests that were still open when taken, at these commits: #1766 `2fb628b46c` and #1764 `6e029396cb`, copyright 2026 Thomas Lindell; #1665 `470ad4c7c5`, #1661 `04c72eab0d`, #1667 `5efaa48b2c`, #1725 `358ac52278`, #1724 `f0fdcf3203`, `93cf27e17d` and `06c65d7d70`, and #1662 `9102a4359b`, copyright 2026 Ian Dumych; and the merged #1554 `6f5ebd9865`, copyright 2026 Alan Shearer, which #1665 needs. Those lines are in SPDX snippets with that copyright, MIT; where R5 changed a ported block, the snippet names R5 Operating System Contributors too.
+
 ### Driver, storage, network and virtio fixes from RenkuOS
 
 Location: `distro/kernel/src/add-ons/kernel` (USB host controllers `xhci`, `ehci`, `ohci`, the USB stack `Transfer.cpp`, `usb_raw`, `usb_disk`, `device_manager/IOSchedulerSimple.cpp`, `virtio`, `virtio_pci`, `nvme_disk` and `libnvme`, and the file systems `bfs/Journal.cpp`, `shared/QueryParserUtils.cpp`, `udf`, `fat`), `distro/rest` (the network stack, `arp`, `tcp`, `ipv4`, `ipv6`, the frame and tunnel modules, `dns_resolver` and `getaddrinfo.c`), and `distro/network` (`HttpRequest.cpp`).
