@@ -1061,6 +1061,31 @@ r5_copy_nameserver(const char* nameserver, const char* device, char* out,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the network a block of resolv.conf came from leads outside. The
+	servers of one that does come first: those of a network without a way out
+	(a second card to another computer) often answer nothing, and every
+	lookup waited for them (Haiku ticket 19277).
+*/
+static bool
+has_default_route(const char* tag)
+{
+	int family = AF_INET6;
+	if (strncmp(tag, "ipv4", 4) == 0) {
+		family = AF_INET;
+		tag += 4;
+		if (*tag == ':')
+			tag++;
+	}
+	BNetworkAddress gateway;
+	return tag[0] != '\0'
+		&& BNetworkInterface(tag).GetDefaultGateway(family, gateway) == B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 NetServer::_ConfigureResolver(BMessage& resolverConfiguration)
 {
@@ -1218,34 +1243,40 @@ NetServer::_ConfigureResolver(BMessage& resolverConfiguration)
 		return errno;
 	}
 
-	// The new servers first, then the kept blocks in file order. Every block
+	// The new servers first, then the kept blocks in file order; of both,
+	// those of a network with a default route before the others. Every block
 	// starts with its tag line, so the next parse puts each line back in
 	// its own block.
 	fprintf(file, "# Added automatically by DHCP\n");
 	int32 written = 0;
 	const char* openTag = NULL;
-	for (int32 i = 0; i < nFresh && written < 8; i++) {
-		if (openTag == NULL || strcmp(openTag, fresh[i].tag) != 0) {
-			fprintf(file, "# interface %s\n", fresh[i].tag);
-			openTag = fresh[i].tag;
-		}
-		fprintf(file, "nameserver %s\n", fresh[i].server);
-		written++;
-	}
-	for (int32 i = 0; i < nKept && written < 8; i++) {
+	const ServerEntry* entries[16];
+	bool leadsOutside[16];
+	int32 nEntries = 0;
+	for (int32 i = 0; i < nFresh; i++)
+		entries[nEntries++] = &fresh[i];
+	for (int32 i = 0; i < nKept; i++) {
 		bool have = false;
 		for (int32 j = 0; j < nFresh; j++) {
 			if (strcmp(fresh[j].server, kept[i].server) == 0)
 				have = true;
 		}
-		if (have)
-			continue;
-		if (openTag == NULL || strcmp(openTag, kept[i].tag) != 0) {
-			fprintf(file, "# interface %s\n", kept[i].tag);
-			openTag = kept[i].tag;
+		if (!have)
+			entries[nEntries++] = &kept[i];
+	}
+	for (int32 i = 0; i < nEntries; i++)
+		leadsOutside[i] = has_default_route(entries[i]->tag);
+	for (int32 pass = 0; pass < 2; pass++) {
+		for (int32 i = 0; i < nEntries && written < 8; i++) {
+			if (leadsOutside[i] != (pass == 0))
+				continue;
+			if (openTag == NULL || strcmp(openTag, entries[i]->tag) != 0) {
+				fprintf(file, "# interface %s\n", entries[i]->tag);
+				openTag = entries[i]->tag;
+			}
+			fprintf(file, "nameserver %s\n", entries[i]->server);
+			written++;
 		}
-		fprintf(file, "nameserver %s\n", kept[i].server);
-		written++;
 	}
 
 	// One domain line: this update's own, otherwise a kept one, the IPv4

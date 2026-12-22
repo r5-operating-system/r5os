@@ -550,7 +550,14 @@ AutoconfigLooper::_NetworkMonitorNotification(BMessage* message)
 		// Note that the wpa_supplicant does the same workaround as we do here
 		// to build an interface name, so that has to be changed as well when
 		// this is fixed.
-		device.Prepend("/dev/");
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The network stack's own news, a changed interface, has the full
+		// path.
+		if (!device.StartsWith("/dev/"))
+			device.Prepend("/dev/");
+		// SPDX-SnippetEnd
 	}
 
 	if (device != fDevice || message->FindInt32("opcode", &opcode) != B_OK)

@@ -1275,8 +1275,11 @@ ipv6_setsockopt(net_protocol* _protocol, int level, int option,
 					= sDatalinkModule->get_interface(sDomain, index);
 				if (interface == NULL)
 					return ENXIO;
+				protocol->socket->multicast_device
+					= interface->device->index;
 				sDatalinkModule->put_interface(interface);
-			}
+			} else
+				protocol->socket->multicast_device = 0;
 
 			delete protocol->multicast_address;
 			protocol->multicast_address = NULL;
@@ -1315,6 +1318,7 @@ ipv6_setsockopt(net_protocol* _protocol, int level, int option,
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
 				protocol->multicast_interface = 0;
+				protocol->socket->multicast_device = 0;
 				// SPDX-SnippetEnd
 				return B_OK;
 			}
@@ -1333,6 +1337,7 @@ ipv6_setsockopt(net_protocol* _protocol, int level, int option,
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			protocol->multicast_interface = 0;
+			protocol->socket->multicast_device = interface->device->index;
 			// SPDX-SnippetEnd
 
 			sDatalinkModule->put_interface(interface);
