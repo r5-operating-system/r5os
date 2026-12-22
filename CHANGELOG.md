@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Notifications, Printers and the print servers: new icons
+
+**Problem.** Haiku's horn, round gray printer and tower computer looked dated next to the other icons.
+
+**What changed.** Notifications and the notification server show two notifications with a red mark. A printer is a page that comes out of a slot: in Printers, in Tracker, on the printer drivers and on Sendan's Print button, and with the red PDF label on PDFWriter. The two print servers are a server of three layers with that page. New `scripts/generate-print-icons.py`. `generate-modern-icons.py` now reads R5's own copy of `TrackerIcons.rdef`, so the two scripts do not undo each other's icons.
+
+**Chosen.** By the owner from three rounds of sketches (`docs/design/ICON-PERSPECTIVE.md`, section 28).
+
+**Limits.** An account that already has the old printer icon in its MIME database may keep it.
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is at least 96 % on all. `--check` of both scripts passes. Not built and not seen in R5 yet.
+
 ## 2026-12-22 - Kernel: three bugs in memory protection, NVMe and /dev/dprintf
 
 **Memory (#5746).** When a program changed the protection of a writable area, pages it still shared copy-on-write with another program, or with a file, could become writable in place. A write then landed in the other program or in the file. Haiku fixed this in 16c2eb96b2, and R5 takes that fix over in `vm_set_area_protection()` and `_user_set_memory_protection()`: a page that belongs to a lower cache stays read-only until it is copied.
