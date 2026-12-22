@@ -676,3 +676,13 @@ Disks has three sketches, H1 to H3, and NetworkStatus T1 to T3. NetworkStatus ke
 **Chosen (owner, 22 Dec 2026): H2 and T2, and the five Deskbar pictures of NetworkStatus drawn the same way.** `scripts/generate-modern-icons.py` writes them (`docs/ICONS.md`).
 
 Still left: the thin outlines of Shortcuts, Keymap and Login. Other old objects seen on the way, not asked for: the floppy disk on the Downloads folder and the tower computer of the print_server and the print_addon_server.
+
+## 27. BootManager and CharacterMap (from 22 Dec 2026)
+
+Haiku's boot and treasure map did not fit the other icons, the owner said. Both are off the floor axes: 5 % of the boot's lines and 29 % of the map's follow them. So both were drawn new.
+
+**Round 1.** BootManager: L1 a boot menu on R5's screen; L2 a disk with a blue power button; L3 a disk with a green start button. CharacterMap: K1 a folded map with a pin; K2 four blocks with special characters; K3 a sheet with nine characters, which blur at 32 px. Fresh colors on the boot, and the boot on a drive, were tried first and left out.
+
+![Round 1](icon-perspective/boot-character-round1.png)
+
+**Chosen (owner, 22 Dec 2026): L2 and K2.** `scripts/generate-modern-icons.py` writes them.

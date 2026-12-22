@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - BootManager and CharacterMap: new icons
+
+**Problem.** Haiku's boot and treasure map did not fit the other icons.
+
+**What changed.** BootManager is a disk with a blue power button. CharacterMap is four colored blocks with Å, ¥, é and &. `scripts/generate-modern-icons.py` writes both into copies of the programs' Haiku rdefs.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 27).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 % on both. `--check` passes. Not built and not seen in R5 yet.
+
 ## 2026-12-22 - Disks and NetworkStatus: no more floppy disk and tower computer
 
 **Problem.** Disks on the desktop still showed a floppy disk and a CD. NetworkStatus and its five pictures in the Deskbar showed a tower computer.
