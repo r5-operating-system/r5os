@@ -56,6 +56,7 @@ struct InstalledPackage {
 	BPackageVersion	version;
 	off_t			size;
 	bigtime_t		time;
+	BString			path;
 };
 
 
@@ -82,6 +83,7 @@ installed_packages(std::map<BString, InstalledPackage>& installed)
 		if (havePath) {
 			BPath path(packagesPath);
 			path.Append(info->CanonicalFileName());
+			package.path = path.Path();
 			BEntry entry(path.Path());
 			struct stat st;
 			if (entry.GetStat(&st) == B_OK) {
@@ -140,40 +142,54 @@ StoreCatalog::Rebuild(Model& model)
 		PackageUtils::TitleOrName(package, app.title);
 		PackageUtils::Summary(package, app.summary);
 		app.depot = PackageUtils::DepotName(package);
-		app.madeForR5 = IsR5Depot(model, app.depot);
 
+		// a package of no source that was removed is no app any more: the
+		// model keeps it until the next refresh
+		std::map<BString, InstalledPackage>::const_iterator found
+			= installed.find(app.name);
 		DepotInfoRef depot = model.DepotForName(app.depot);
-		app.canInstall = depot.IsSet() && !depot->IsListedWithoutRepository();
+		if (found == installed.end() && depot.IsSet()
+			&& depot->Identifier() == LOCAL_DEPOT_IDENTIFIER) {
+			continue;
+		}
+
+		app.madeForR5 = IsR5Depot(model, app.depot);
+		app.canInstall = CanInstallFrom(model, app.depot);
 
 		PackageClassificationInfoRef classification = package->PackageClassificationInfo();
 		app.desktop = classification.IsSet() && classification->IsDesktop();
 
-		std::map<BString, InstalledPackage>::const_iterator found
-			= installed.find(app.name);
 		if (found != installed.end()) {
 			app.installed = true;
 			app.installedVersion = found->second.version;
 			app.installedSize = found->second.size;
 			app.installedTime = found->second.time;
+			app.installedPath = found->second.path;
 
 			std::vector<PackageInfoRef> versions = Versions(model, app.name);
+			// Only a source that can install is offered as an update or a
+			// switch: R5's is listed before its repository exists.
 			PackageInfoRef r5Package;
+			PackageInfoRef otherPackage;
 			bool fromOtherSource = false;
 			std::vector<PackageInfoRef>::const_iterator itVersion;
 			for (itVersion = versions.begin(); itVersion != versions.end(); itVersion++) {
 				PackageVersionRef version = PackageUtils::Version(*itVersion);
-				bool isR5 = IsR5Depot(model, PackageUtils::DepotName(*itVersion));
-				if (isR5 && !r5Package.IsSet())
-					r5Package = *itVersion;
+				BString versionDepot = PackageUtils::DepotName(*itVersion);
+				bool isR5 = IsR5Depot(model, versionDepot);
+				if (CanInstallFrom(model, versionDepot)) {
+					PackageInfoRef& first = isR5 ? r5Package : otherPackage;
+					if (!first.IsSet())
+						first = *itVersion;
+				}
 				if (!isR5 && version.IsSet() && version->Compare(app.installedVersion) == 0
 					&& !fromOtherSource) {
 					fromOtherSource = true;
 					// the engine's "Local" depot is no source: a package
 					// installed from a file names none
-					BString depotName = PackageUtils::DepotName(*itVersion);
-					DepotInfoRef depot = model.DepotForName(depotName);
-					if (!depot.IsSet() || depot->Identifier() != LOCAL_DEPOT_IDENTIFIER)
-						app.installedDepot = depotName;
+					DepotInfoRef source = model.DepotForName(versionDepot);
+					if (!source.IsSet() || source->Identifier() != LOCAL_DEPOT_IDENTIFIER)
+						app.installedDepot = versionDepot;
 				}
 			}
 
@@ -189,11 +205,9 @@ StoreCatalog::Rebuild(Model& model)
 				} else if (r5Version.IsSet() && *r5Version > app.installedVersion)
 					app.update = r5Package;
 			} else {
-				PackageVersionRef pickVersion = PackageUtils::Version(package);
-				if (app.canInstall && pickVersion.IsSet()
-					&& *pickVersion > app.installedVersion) {
-					app.update = package;
-				}
+				PackageVersionRef otherVersion = PackageUtils::Version(otherPackage);
+				if (otherVersion.IsSet() && *otherVersion > app.installedVersion)
+					app.update = otherPackage;
 			}
 
 			if (app.update.IsSet())
@@ -312,6 +326,15 @@ StoreCatalog::IsR5Depot(Model& model, const BString& depotName)
 
 
 /*static*/ bool
+StoreCatalog::CanInstallFrom(Model& model, const BString& depotName)
+{
+	DepotInfoRef depot = model.DepotForName(depotName);
+	return depot.IsSet() && !depot->IsListedWithoutRepository()
+		&& depot->Identifier() != LOCAL_DEPOT_IDENTIFIER;
+}
+
+
+/*static*/ bool
 StoreCatalog::InCategory(const StoreApp& app, const BString& code)
 {
 	PackageClassificationInfoRef classification = app.package->PackageClassificationInfo();
@@ -414,6 +437,13 @@ StoreCatalog::PictureMissing(const ScreenshotCoordinate& coordinate) const
 {
 	return coordinate.IsValid()
 		&& fMissingPictures.find(coordinate.CacheFilename()) != fMissingPictures.end();
+}
+
+
+void
+StoreCatalog::ForgetMissingPictures()
+{
+	fMissingPictures.clear();
 }
 
 

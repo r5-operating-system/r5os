@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "DeskbarLink.h"
 #include "Model.h"
 #include "PackageInfoListener.h"
 #include "ProcessCoordinator.h"
@@ -116,6 +117,7 @@ private:
 			void				_UpdateColumns();
 			void				_ScheduleRebuild();
 			void				_UpdateCount();
+			void				_DropOldScreenshotJobs();
 			void				_FetchScreenshots(
 									const std::vector<ScreenshotCoordinate>& wanted);
 			void				_PopulateDetails(const PackageInfoRef& package);
@@ -127,6 +129,8 @@ private:
 			void				_SwitchToR5(const BString& name);
 			void				_Remove(const BString& name);
 			void				_Open(const BString& name);
+			bool				_FindInstalledApp(const BString& name,
+									std::vector<DeskbarLink>& links);
 			void				_Stop(const BString& name);
 			void				_ShowInTracker(const BString& name);
 
