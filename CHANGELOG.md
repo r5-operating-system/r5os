@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - Icon-O-Matic: a Check panel for the icon rule
+
+**Problem.** Step 1 (#5738) draws on Haiku's floor axes, but whether an icon keeps to the rule was only measured afterwards, by a Python script on Windows. The rule itself was still a draft in the design document.
+
+**What changed.** Icon-O-Matic has a panel right of the canvas, on and off with Settings › Check. It measures the icon while it is drawn: outline, shadow direction, shadow strength, pure colors, floor axes and size, each with a check mark or a warning and the measured value. It only advises; saving is never stopped. `IconCheck.{h,cpp}` measures with Haiku's `IconRenderer` (32 and 64 px) and `Shape::Bounds()`; `gui/CheckView.{h,cpp}` is the panel, an `IconListener` like the previews. Changes within 0.1 s are measured once, and a hidden panel measures nothing. `MainWindow.h` is now copied from Haiku for the new members. The icon rule is in `docs/ICONS.md`, "The icon view", with the panel's numbers.
+
+**Chosen.** By the owner after a mockup: the place, the menu item, a warning under 56 and advice only. The panel is on the first time. Opening it makes the window wider by the panel, as far as the screen has room, so the canvas keeps its size; closing it takes that back.
+
+**Different from the design.** Size is the longest side, not the width: 17 of R5's 21 new icons are narrower than 56, such as the flat screens. A shadow that sticks out on neither side is "under", not "left".
+
+**Limits.** The direction of the light, the height of the floor and gloss are not measured. The new words are not translated yet. The `icon-view` check of pull requests is not built.
+
+**Tested.** The same rules in Python on 50 icons: all 29 Haiku icons pass every row; of R5's 21, nine warn for size (42 to 54) and Login for its outline (71 %). Not built and not run in QEMU yet; the panel's own numbers can differ slightly, because it uses Haiku's renderer.
+
 ## 2026-12-22 - Appsolutely: third review
 
 **Problem.** The owner asked for another review of the store's code and for everything found to be fixed. The lead read the store's own files and the R5 changes in the engine, then compared the old and the new build in QEMU.

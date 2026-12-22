@@ -307,6 +307,31 @@ BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
 
 To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
 
+## The icon view
+
+R5's program, document, folder and device icons are drawn as Haiku draws them (Haiku Icon Guidelines; `docs/design/ICON-PERSPECTIVE.md`). Line glyphs, tray symbols, level icons and badges are flat and are not covered. The pebble keeps its own rule ("The pebble"). Lengths are units of HVIF's 64 grid.
+
+1. **View.** Seen from above and to the left of the object's front corner. Edges on the floor from that corner: to the left 1 unit up per 2 units (26.57°), to the right 1 unit up per 1 unit (45°). Vertical edges are exactly vertical. Other edges may lean up to 8° more for perspective, the same way within one icon. A sheet lying on the floor uses the same two axes, either way round.
+2. **Light.** From the upper left. Faces towards the viewer are lighter at the top, top faces lighter on the left, right-hand faces are the darkest.
+3. **Shadow.** The object's shape cast on the floor, straight to the right. One black shape at 35 to 50 % (R5's own icons: alpha 104, 41 %), not cut off at the edge of the grid.
+4. **Outline.** Black around the whole object, 2 units wide, 1 px at 32. Inner lines only where parts overlap.
+5. **Color.** No color with one channel full and the others empty. Light ends pastel, shade still saturated.
+6. **Size.** Drawn for 32 px, looked at in 16 and 64 px too. The longest side is 56 to 64 units and the object stands on a floor at 60 to 64.
+7. **Gloss.** Only on curved glass or metal.
+
+Icon-O-Matic measures this while you draw: Settings › Check shows the panel. A warning is advice; it never stops a save. These are its numbers, at the top of `distro/rest/src/apps/icon-o-matic/IconCheck.cpp`; change both together.
+
+| Row | Measured | Warns |
+|---|---|---|
+| Outline | The dark share of the object's edge at 32 px | Under 90 % |
+| Shadow direction | How far the dark see-through shapes reach past the solid ones | No shadow, or more than 1 unit further left than right |
+| Shadow strength | The highest alpha of those shapes | Under 30 % or over 60 % |
+| Pure colors | The share of the picture at 64 px in such a color | Over 2 % |
+| Floor axes | The share of the straight slanted edges of 4 units or longer within 4° of an axis | Under 5 % |
+| Size | The longest side of the solid part at 64 px | Under 56 |
+
+All 29 Haiku icons of the design document pass. Of the 21 icons in `icons/`, nine are smaller than 56 and Login's outline is 71 % (the line round its padlock is thin at 32 px). The direction of the light, the height of the floor and gloss are not measured: numbers do not judge them reliably.
+
 ## The NVMe drive icon
 
 An NVMe drive has an icon of its own (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 15): an M.2 drive lying on the floor, a green board with its gold contacts under an aluminium heat spreader, drawn with `scripts/floor_icon.py`. The NVMe driver hands it out for `B_GET_VECTOR_ICON` (`kDriveIcon` in `nvme_disk.cpp`); `scripts/generate-nvme-icon.py` writes it, `--check` compares. Other disk drivers keep Haiku's hard disk. The driver still names `devices/drive-harddisk` for `B_GET_ICON_NAME`; the image ships no icon by that name, so `get_device_icon()` falls back to the driver's vector icon.
