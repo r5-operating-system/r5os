@@ -60,6 +60,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The four icons drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` of both scripts passes. Built and seen in QEMU (KVM, 1280x800): CPU Info in Tracker, the Deskbar and its own window, Quick Preview and the mount_server in Tracker. Godot was not seen; its package has to be packed again.
 
+## 2026-12-22 - Network: the right card, and addresses that survive off and on
+
+**Problem.** A round over the open network issues (owner, 22 Dec 2026), and what its test with two cards turned up.
+
+**Multicast (#5742, #5743).** The kernel has two numbers for a card, that of the device and that of the interface; they differ with more than one card. IPv6 passed the interface's number where the device's is wanted: `ipv6_send_data()`, the multicast groups, and `SO_BINDTODEVICE` in DAD, SLAAC and DHCPv6. Each now uses the right one. `IPV6_MULTICAST_IF` takes an interface index (RFC 3493, section 5.2) next to Haiku's form with an address. Found in the test: UDP ignored both options and the scope id, for IPv4 too, because `datalink_send_data()` picks the route before the IP protocol is asked. The route of a device has no address of its own, so such a packet gets its source from the card: the first address for IPv4, the link-local one for a link-local IPv6 group. All mDNS left through the default route, so on a second card this computer could not be found. `net_socket::multicast_device` holds the choice now. A second card's DHCPv6 client could not bind its port ("Address already in use"); the clients share it with `SO_REUSEADDR`.
+
+**Addresses (#4896, #4897, #5479, #5744, Haiku 17888).** A link-local IPv4 address is defended as RFC 3927, section 2.5 says: ARP announces it once, and when the other device goes on within ten seconds, net_server picks a new one (`ARP_CHECK_CONFLICT`, asked every 3 s while such an address is in use). mDNS no longer reports "Address already in use" when a port only changed its address: the socket was still in the group. Every account may read the ARP table, as the check below the wrong one already said. `BNetworkInterfaceSettings::IsAutoConfigure()` looks at the family's own entry first; it took the flag of the whole card, so IPv6 looked automatic because IPv4 was. A settings file with only an IPv6 entry left IPv4 off after a start; no entry now means automatic for both.
+
+**Off and on (Haiku 17300, 19139, 18272).** Automatic configuration stops when a card is switched off and starts again when it comes back, with a new lease and default route. The switch in Settings and `ifconfig <card> down` set the card's flag directly and nobody noticed. The first version did not work: the notification carries the full path of the card, and `AutoconfigLooper` put "/dev/" before it for the Wi-Fi messages.
+
+**DNS (Haiku 19277).** In `resolv.conf`, the servers of a network with a default route come before those of one without.
+
+**ARP (Haiku 18816).** Checked, no change needed: an address that does not answer is marked "reject", becomes valid as soon as the device speaks, and is removed otherwise.
+
+**Tested.** QEMU with KVM, virtio on usernet and an e1000 on a second network, where a script plays the other devices (ARP, DHCP, ping) and records every packet. Seen there: mDNS over IPv4 and IPv6 on the second card with that card's own address; one conflicting ARP claim defended, a new address after repeated ones; the ARP table read as uid 1001; both cards off and on, with a new DHCP request, the same address and the default route back, and no packets while off; names resolve with both cards on, and after off and on; the server without a default route is last in `resolv.conf`; IPv4 by DHCP with only an IPv6 entry in the settings, and next to a static IPv6 address; Settings ends after Connections is closed (Haiku 20405). **Not tested:** a real network, Wi-Fi, a DHCPv6 server on a second card, real hardware.
+
+**Mistakes.** The first build took a full device path for a relative one, so nothing happened on off and on. The first multicast fix sent IPv4 with source 0.0.0.0 and IPv6 with `::`; the packet log showed both.
 ## 2026-12-22 - Icon-O-Matic: a Check panel for the icon rule
 
 **Problem.** Step 1 (#5738) draws on Haiku's floor axes, but whether an icon keeps to the rule was only measured afterwards, by a Python script on Windows. The rule itself was still a draft in the design document.
