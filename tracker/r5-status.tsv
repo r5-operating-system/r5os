@@ -2585,7 +2585,7 @@ id	r5_status	branch	commit	notes
 17293	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 17294	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 17296	open			
-17300	open			
+17300	fixed			Automatic configuration stops with the card
 17301	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 17304	open			
 17312	open			
@@ -2810,7 +2810,7 @@ id	r5_status	branch	commit	notes
 17878	open			
 17886	open			
 17887	open			
-17888	open			
+17888	fixed			No IPv4 entry means automatic
 17893	open			
 17894	open			
 17896	open			
@@ -2947,7 +2947,7 @@ id	r5_status	branch	commit	notes
 18267	open			
 18268	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
 18270	fixed			Open with status view has no folder menu (CountView); GitHub #3048
-18272	open			
+18272	fixed			Off and on restarts automatic configuration
 18273	open			
 18276	open			
 18279	open			
@@ -3181,7 +3181,7 @@ id	r5_status	branch	commit	notes
 18810	open			
 18813	fixed			Separator title uses ascent, descent, and leading (apply-ui-bugs.py)
 18814	open			
-18816	open			
+18816	fixed			A rejected ARP entry is retried and removed (checked 22 Dec 2026)
 18818	open			
 18820	open			
 18821	open			
@@ -3307,7 +3307,7 @@ id	r5_status	branch	commit	notes
 19133	open			
 19134	open			
 19135	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
-19139	open			
+19139	fixed			Lease, route and DNS return after off and on
 19140	open			
 19142	open			
 19148	open			
@@ -3355,7 +3355,7 @@ id	r5_status	branch	commit	notes
 19269	open			
 19272	open			
 19276	open			
-19277	open			
+19277	fixed			Servers of a network with a default route come first in resolv.conf
 19280	open			
 19281	open			
 19282	open			
@@ -3905,7 +3905,7 @@ id	r5_status	branch	commit	notes
 20402	open			
 20403	open			
 20404	open			
-20405	open			
+20405	fixed			Settings replaces the Network window and ends when closed
 20406	open			
 20407	open			
 20409	fixed	cursor/terminal-wheel	63a9499701	Alternate-screen wheel is a mouse button 64/65 report when mouse tracking is on. Arrow keys remain when tracking is off. jam -q Terminal exited 0 on 3 Nov 2026. The wheel was not turned in a running Terminal.

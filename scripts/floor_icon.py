@@ -31,6 +31,7 @@ _spec.loader.exec_module(_gear)
 hull = _gear.hull
 grow = _gear.grow
 quoted = _gear.quoted
+style_bytes = _gear.style_bytes
 
 # The floor axes, from the object's front corner: U up the left floor edge
 # (two left per one up), V up the right one (one right per one up).
@@ -41,6 +42,7 @@ OUTLINE = 2.0					# the black line, units, outside each part
 SHADOW_ALPHA = 104				# as the Settings gear and Writan
 SHADOW_REACH = 0.3				# right shift per unit of height
 SHADOW_RISE = 0.14				# the floor's perspective
+IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 BLACK = ("solid", (0, 0, 0, 255))
 SHADOW = ("solid", (0, 0, 0, SHADOW_ALPHA))
 
@@ -163,6 +165,29 @@ def icon(parts, on_top=()) -> bytes:
 	for shape in shapes:
 		blob += shape
 	return bytes(blob)
+
+
+def subset(data: bytes, keep, count: int) -> bytes:
+	"""The icon `data` with only the shapes `keep`, unchanged, and without
+	what the others used. `count` is how many shapes `data` must have, so
+	another icon is looked at first."""
+	whole = _Hvif(data)
+	if len(whole.shapes) != count:
+		raise SystemExit(f"HVIF: {len(whole.shapes)} shapes, not {count}")
+	shapes = [whole.shapes[i] for i in keep]
+	style_at = {s: i for i, s in enumerate(sorted({shape.style for shape in shapes}))}
+	path_at = {p: i for i, p in enumerate(sorted({p for shape in shapes for p in shape.paths}))}
+	for shape in shapes:
+		shape.style = style_at[shape.style]
+		shape.paths = [path_at[p] for p in shape.paths]
+	return (b"ncif" + bytes([len(style_at)]) + b"".join(whole.styles[s] for s in style_at)
+		+ bytes([len(path_at)]) + b"".join(whole.paths[p] for p in path_at)
+		+ bytes([len(shapes)]) + b"".join(shape.placed(0, 0, IDENTITY) for shape in shapes))
+
+
+def scaled(factor: float, x: float, y: float):
+	"""The matrix for icon(on_top): `factor` times the size, moved to x, y."""
+	return (factor, 0.0, 0.0, factor, x, y)
 
 
 def float24(value: float) -> bytes:

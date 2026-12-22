@@ -9,6 +9,13 @@ format (HVIF) with the HVIF writer of scripts/generate-r5-artwork.py, so it
 is sharp at every size in the Deskbar and in Tracker. Haiku has no SVG or
 PNG program icons (src/libs/icon/IconUtils.cpp).
 
+It stands on Haiku's floor axes like R5's other icons (owner, 22 Dec 2026,
+docs/design/ICON-PERSPECTIVE.md, section 21, "G1"): the logo's own curves,
+placed by a matrix, are the front of a board; R5 adds the board's sides, a
+gradient in the blue, the black line round it and the shadow
+(scripts/floor_icon.py). CC-BY-4.0 asks to say that the logo was changed:
+Godot.rdef and THIRD_PARTY_NOTICES.md do.
+
 The SVG is read as Godot writes it: paths with M, V, H, L, Q, C and Z
 (absolute and relative) and circles, each with a solid fill. Anything else
 stops the script, so a new logo is looked at before it is used.
@@ -16,12 +23,14 @@ stops the script, so a new logo is looked at before it is used.
     py scripts/generate-godot-icon.py <godot-r5>/misc/logo/icon.svg
     py scripts/generate-godot-icon.py --check <godot-r5>/misc/logo/icon.svg
     py scripts/generate-godot-icon.py --preview out.png <...>/icon.svg
+                                      also draw the flat shapes it read
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import math
 import pathlib
 import re
 import sys
@@ -36,17 +45,37 @@ ICON_GRID = 64.0
 # the tangent, as a fraction of the radius.
 CIRCLE_KAPPA = 0.5522847498
 
+# The board: the front corner on the floor, its width along the left floor
+# axis, its height and its thickness along the right floor axis.
+FRONT = (42.5, 62.0)
+BOARD_WIDTH, BOARD_HEIGHT, BOARD_DEPTH = 44.0, 42.5, 6.0
+GODOT_BLUE = (0x47, 0x8C, 0xBF, 0xFF)
+WHITE = (0xFF, 0xFF, 0xFF, 0xFF)
+FRONT_BLUE = ((112, 184, 238), (58, 124, 178))      # top, bottom
+# A side that faces up catches the light; the others are in the shade.
+SIDES = {GODOT_BLUE: ((168, 214, 248), (34, 78, 120)),
+         WHITE: ((255, 255, 255), (176, 184, 196))}
+FACES_UP = 0.55         # how far a side's normal must point up for that
+FLATTEN_ERROR = 0.05    # units, for the sides and the black line
+SHARPEST_MITRE = 0.8    # a corner sharper than this (cosine) gets a flat end
+
 BEGIN = "// The icon below is written by scripts/generate-godot-icon.py.\n"
 END = "// End of the written icon.\n"
 
 
-def _artwork():
-    """scripts/generate-r5-artwork.py, for its HVIF writer."""
-    path = ROOT / "scripts" / "generate-r5-artwork.py"
-    spec = importlib.util.spec_from_file_location("r5_artwork", path)
+def _load(name: str, file: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / file)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _artwork():
+    """scripts/generate-r5-artwork.py, for its HVIF writer."""
+    return _load("r5_artwork", "generate-r5-artwork.py")
+
+
+floor = _load("floor_icon", "floor_icon.py")
 
 
 def _color(text: str | None) -> tuple[int, int, int, int]:
@@ -173,7 +202,8 @@ def read_logo(svg: pathlib.Path) -> tuple[float, list[tuple[tuple[int, int, int,
     return width, shapes
 
 
-def logo_hvif(svg: pathlib.Path, art) -> bytes:
+def logo_hvif(svg: pathlib.Path, art, styled=None) -> bytes:
+    """The flat logo; `styled` gives other HVIF style bytes for a fill."""
     size, shapes = read_logo(svg)
     scale = ICON_GRID / size
     # Shapes of one colour that follow each other (the eyes, the pupils)
@@ -205,10 +235,153 @@ def logo_hvif(svg: pathlib.Path, art) -> bytes:
     blob = b"ncif" + bytes([len(styles)])
     for r, g, b, a in styles:
         # STYLE_TYPE_SOLID_COLOR: red, green, blue, alpha.
-        blob += bytes([1, r, g, b, a])
+        blob += (styled or {}).get((r, g, b, a), bytes([1, r, g, b, a]))
     blob += bytes([len(paths)]) + b"".join(paths)
     blob += bytes([len(shape_bytes)]) + b"".join(shape_bytes)
     return blob
+
+
+def _simplified(points, error):
+    """Ramer-Douglas-Peucker on an open line."""
+    if len(points) < 3:
+        return points
+    (ax, ay), (bx, by) = points[0], points[-1]
+    length = math.hypot(bx - ax, by - ay)
+    far, at = 0.0, 0
+    for i, (x, y) in enumerate(points):
+        away = (abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / length
+                if length > 1e-6 else math.hypot(x - ax, y - ay))
+        if away > far:
+            far, at = away, i
+    if far <= error:
+        return [points[0], points[-1]]
+    return _simplified(points[:at + 1], error)[:-1] + _simplified(points[at:], error)
+
+
+def _polygon(ring, scale):
+    """A ring of cubic segments as a polygon on the icon's grid."""
+    points = []
+    for p0, c1, c2, p1 in ring:
+        for step in range(12):
+            t = step / 12
+            u = 1 - t
+            point = tuple(scale * (u**3 * p0[k] + 3 * u * u * t * c1[k]
+                          + 3 * u * t * t * c2[k] + t**3 * p1[k]) for k in (0, 1))
+            if not points or math.dist(points[-1], point) > 0.02:
+                points.append(point)
+    if math.dist(points[0], points[-1]) < 0.02:
+        points.pop()
+    half = len(points) // 2
+    return (_simplified(points[:half + 1], FLATTEN_ERROR)[:-1]
+            + _simplified(points[half:] + points[:1], FLATTEN_ERROR)[:-1])
+
+
+def _normals(polygon):
+    """The outward unit normal of each edge (i to i + 1)."""
+    count = len(polygon)
+    sign = 1 if floor.area(polygon) > 0 else -1
+    out = []
+    for i, (ax, ay) in enumerate(polygon):
+        bx, by = polygon[(i + 1) % count]
+        length = math.hypot(bx - ax, by - ay) or 1
+        out.append((sign * (by - ay) / length, -sign * (bx - ax) / length))
+    return out
+
+
+def _black_line(polygon):
+    """The polygon pushed out by the black line's width. A sharp corner gets
+    a flat end; a notch narrower than the line leaves no loop."""
+    by = floor.OUTLINE
+    count = len(polygon)
+    normals = _normals(polygon)
+    out = []
+    for i, (x, y) in enumerate(polygon):
+        n0, n1 = normals[i - 1], normals[i]
+        mx, my = n0[0] + n1[0], n0[1] + n1[1]
+        length = math.hypot(mx, my)
+        cos = length / 2        # of half the angle between the normals
+        if cos < SHARPEST_MITRE:
+            moved = [(x + n[0] * by, y + n[1] * by) for n in (n0, n1)]
+        else:
+            moved = [(x + mx / length * by / cos, y + my / length * by / cos)]
+        for point in moved:
+            if min(_distance(point, polygon[k], polygon[(k + 1) % count])
+                   for k in range(count)) > by * 0.93:
+                out.append(point)
+    return out
+
+
+def _distance(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / ((dx * dx + dy * dy) or 1)
+    t = max(0, min(1, t))
+    return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
+
+
+def _sides(polygon):
+    """The board's sides the viewer sees behind `polygon`, as (strip, faces
+    up): one strip for each run of edges alike, so few shapes."""
+    count = len(polygon)
+    ahead = floor.V
+    kinds = [None if n[0] * ahead[0] + n[1] * ahead[1] <= 1e-6 else n[1] < -FACES_UP
+             for n in _normals(polygon)]
+    first = next((i for i in range(count) if kinds[i] != kinds[i - 1]), 0)
+    out = []
+    i = 0
+    while i < count:
+        kind, j = kinds[(first + i) % count], i
+        while j < count and kinds[(first + j) % count] == kind:
+            j += 1
+        if kind is not None:
+            edge = [polygon[(first + k) % count] for k in range(i, j + 1)]
+            back = [(x + BOARD_DEPTH * ahead[0], y + BOARD_DEPTH * ahead[1]) for x, y in edge]
+            out.append((edge + back[::-1], kind))
+        i = j
+    return out
+
+
+def board_hvif(svg: pathlib.Path, art) -> bytes:
+    """The logo as a board that stands on Haiku's floor."""
+    size, shapes = read_logo(svg)
+    scale = ICON_GRID / size
+    # Godot's logo: the white line between head and jaw, then the head and
+    # the jaw in blue, over it the eyes. The board has the outline of those
+    # three.
+    if (len(shapes) < 2 or shapes[0][0] != WHITE or len(shapes[0][1]) != 1
+            or shapes[1][0] != GODOT_BLUE or len(shapes[1][1]) != 2):
+        raise SystemExit("icon.svg: not a white line and a blue head and jaw; look at the new logo first")
+    line = _polygon(shapes[0][1][0], scale)
+    head, jaw = (_polygon(ring, scale) for ring in shapes[1][1])
+    if min(y for _, y in head) > min(y for _, y in jaw):
+        head, jaw = jaw, head
+    xs = [x for x, _ in head + jaw]
+    ys = [y for _, y in head + jaw]
+    right, bottom = max(xs), max(ys)
+    across, down = BOARD_WIDTH / (right - min(xs)), BOARD_HEIGHT / (bottom - min(ys))
+    # From the logo to the board's front.
+    a, b = -across * floor.U[0], -across * floor.U[1]
+    matrix = (a, b, 0.0, down, FRONT[0] - a * right, FRONT[1] - b * right - down * bottom)
+
+    def placed(polygon):
+        return [(a * x + matrix[4], b * x + down * y + matrix[5]) for x, y in polygon]
+
+    fl = floor.Floor(FRONT)
+    corners = [(across * (right - x), v, down * (bottom - y))
+               for x, y in head + jaw for v in (0, BOARD_DEPTH)]
+    parts = [(fl.cast(corners), floor.SHADOW)]
+    bodies = [(placed(line), WHITE), (placed(jaw), GODOT_BLUE), (placed(head), GODOT_BLUE)]
+    sides = []
+    for number, (polygon, fill) in enumerate(bodies):
+        parts.append((_black_line(polygon), floor.BLACK))
+        for strip, up in _sides(polygon):
+            # The white line lies on the jaw, so the jaw has no top to see.
+            if number == 1 and up:
+                continue
+            parts.append((_black_line(strip), floor.BLACK))
+            sides.append((strip, SIDES[fill][0 if up else 1]))
+    parts += [(strip, floor.solid(colour)) for strip, colour in sides]
+    blue = floor.style_bytes(("linear", min(ys), max(ys), *FRONT_BLUE))
+    return floor.icon(parts, [(logo_hvif(svg, art, {GODOT_BLUE: blue}), matrix)])
 
 
 def written_rdef(text: str, hvif: bytes, art) -> str:
@@ -250,7 +423,7 @@ def main() -> int:
     parser.add_argument("--preview", type=pathlib.Path, help="also write a PNG of the shapes read")
     args = parser.parse_args()
     art = _artwork()
-    hvif = logo_hvif(args.svg, art)
+    hvif = board_hvif(args.svg, art)
     text = RDEF.read_text(encoding="utf-8")
     new = written_rdef(text, hvif, art)
     if args.preview:
