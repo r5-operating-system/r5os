@@ -330,7 +330,7 @@ Icon-O-Matic measures this while you draw: Settings › Check shows the panel. A
 | Floor axes | The share of the straight slanted edges of 4 units or longer within 4° of an axis | Under 5 % |
 | Size | The longest side of the solid part at 64 px | Under 56 |
 
-All 29 Haiku icons of the design document pass. Of the 21 icons in `icons/`, nine are smaller than 56 and Login's outline is 71 % (the line round its padlock is thin at 32 px). The direction of the light, the height of the floor and gloss are not measured: numbers do not judge them reliably.
+All 29 Haiku icons of the design document pass. Of the 21 icons in `icons/`, nine are smaller than 56 and Login's outline warns too (the line round its padlock is thin at 32 px: 71 % in the Python measurement, 56 % as R5 draws it). The direction of the light, the height of the floor and gloss are not measured: numbers do not judge them reliably.
 
 ## The NVMe drive icon
 

@@ -1324,7 +1324,7 @@ MainWindow::_CreateGUI()
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	// above the canvas and the Check panel
-	layout->AddView(topSideView, 1, 0, 2, 1);
+	layout->AddView(topSideView, 1, 0);
 // SPDX-SnippetEnd
 
 	// canvas view
@@ -1338,16 +1338,20 @@ MainWindow::_CreateGUI()
 			| SCROLL_HORIZONTAL | SCROLL_VISIBLE_RECT_IS_CHILD_BOUNDS,
 		canvasBounds, "canvas scroll view", B_FOLLOW_NONE,
 		B_WILL_DRAW | B_FRAME_EVENTS, B_NO_BORDER);
-	layout->AddView(canvasScrollView, 1, 1);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// The canvas and the Check panel share one cell: a hidden panel in a
+	// grid column of its own would still get a part of the width.
+	BGroupView* canvasGroup = new BGroupView(B_HORIZONTAL, 0);
+	canvasGroup->AddChild(canvasScrollView);
+	layout->AddView(canvasGroup, 1, 1);
 
 	// hidden until RestoreSettings()
 	fCheckView = new CheckView("check view");
 	fCheckView->Hide();
 	fCheckGrowth = 0;
-	layout->AddView(fCheckView, 2, 1);
+	canvasGroup->AddChild(fCheckView);
 // SPDX-SnippetEnd
 
 	// views along the top
