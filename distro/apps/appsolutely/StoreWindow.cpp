@@ -71,6 +71,7 @@
 
 
 static const char* const kKeyErrorStatus = "errorStatus";
+static const char* const kKeyCacheStatus = "r5:cacheStatus";
 static const char* const kSettingsFolder = "Appsolutely";
 static const char* const kNotNowFile = "not_now";
 
@@ -759,9 +760,11 @@ StoreWindow::ScreenshotCached(const ScreenshotCoordinate& coordinate)
 	status_t status
 		= fModel.GetPackageScreenshotRepository()->LoadCachedScreenshot(coordinate, picture);
 	if (status != B_OK || !picture.IsSet() || picture->Bitmap() == NULL) {
-		// not a picture (a file cut short, which the repository removed):
-		// the window takes it as a screenshot that did not come
+		// not a picture: a file cut short, which the repository removed
+		// (B_IO_ERROR), is fetched once more; anything else is a
+		// screenshot that did not come
 		picture.Unset();
+		archive.AddInt32(kKeyCacheStatus, status == B_OK ? B_IO_ERROR : status);
 	}
 	{
 		AutoLocker<BLocker> lock(&fNewsLock);
@@ -846,6 +849,17 @@ StoreWindow::_TakeEngineNews()
 	for (size_t i = 0; i < screenshots.size(); i++) {
 		ScreenshotCoordinate coordinate(&screenshots[i].first);
 		if (!screenshots[i].second.IsSet()) {
+			// A file cut short in the cache is gone now; it is downloaded
+			// once more (QEMU, 22 Dec 2026: the pictures stayed away until
+			// the store was started again). A second bad one is missing.
+			BString key = coordinate.CacheFilename();
+			if (screenshots[i].first.GetInt32(kKeyCacheStatus, B_OK) == B_IO_ERROR
+				&& fRefetchedScreenshots.find(key) == fRefetchedScreenshots.end()) {
+				fRefetchedScreenshots.insert(key);
+				fRequestedScreenshots.erase(key);
+				_FetchScreenshots(std::vector<ScreenshotCoordinate>(1, coordinate));
+				continue;
+			}
 			_ScreenshotMissing(coordinate);
 			continue;
 		}

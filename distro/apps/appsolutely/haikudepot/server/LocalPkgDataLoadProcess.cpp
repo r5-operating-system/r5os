@@ -362,6 +362,14 @@ LocalPkgDataLoadProcessUtils::_InitPackageManager(PackageManager& manager)
 	try {
 		manager.Init(PackageManager::B_ADD_INSTALLED_REPOSITORIES
 			| PackageManager::B_ADD_REMOTE_REPOSITORIES);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// Init() only warns about sources without a cache; the refresh
+		// before this load has already named them in one alert (QEMU,
+		// 22 Dec 2026: a second "Package problem" alert followed it).
+		manager.DiscardWarnings();
+// SPDX-SnippetEnd
 		return B_OK;
 	} catch (BException& ex) {
 		BString message(B_TRANSLATE("An error occurred while initializing the package manager: "
