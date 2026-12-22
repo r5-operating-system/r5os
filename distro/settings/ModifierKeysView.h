@@ -45,8 +45,12 @@ public:
 	virtual	void					AttachedToWindow();
 	virtual	void					MessageReceived(BMessage* message);
 
-			// The modifier keys of the keymap the page shows now.
-			void					SetMap(const key_map& map);
+			// The modifier keys of the keymap the page shows now. shipped
+			// is that keymap as R5 has it: roles that differ left and right
+			// there are no mistake, so they get no warning. NULL if there
+			// is none.
+			void					SetMap(const key_map& map,
+										const key_map* shipped);
 			void					SetTarget(BMessenger target)
 										{ fTarget = target; }
 
@@ -55,6 +59,8 @@ private:
 										uint32 key, const char* label);
 			void					_MarkMenuItems();
 			bool					_MarkMenuItem(const char*, BPopUpMenu*, uint32 l, uint32 r);
+			bool					_IsShipped(uint32 key_map::*left,
+										uint32 key_map::*right) const;
 			const char*				_KeyToString(int32 key);
 			int32					_KeyToKeyCode(int32 key, bool right = false);
 			int32					_LastKey();
@@ -78,6 +84,8 @@ private:
 
 			key_map*				fCurrentMap;
 			key_map*				fSavedMap;
+			key_map					fShippedMap;
+			bool					fHasShippedMap;
 
 			BMessenger				fTarget;
 };
