@@ -18,8 +18,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <map>
+
 #include <FindDirectory.h>
 #include <Path.h>
+#include <package/PackageSource.h>
 #include <package/PackagesDirectoryDefs.h>
 // SPDX-SnippetEnd
 
@@ -66,6 +69,66 @@ namespace BPackageKit {
 namespace BManager {
 
 namespace BPrivate {
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static bool
+is_specified(const BSolverPackageSpecifierList& specifiers, BSolverPackage* package)
+{
+	for (int32 i = 0; i < specifiers.CountSpecifiers(); i++) {
+		if (specifiers.SpecifierAt(i)->Package() == package)
+			return true;
+	}
+	return false;
+}
+
+
+/*!	An update stays with the source a package came from (PackageSource):
+	the packages of that name in every other repository leave the solver, or
+	the repository with the best priority would take over the package. A
+	package whose source is not known is updated as before. Installing is
+	not limited; that is how a person changes the source.
+*/
+static void
+keep_package_sources(const BPackageManager& manager,
+	const BSolverPackageSpecifierList& specifiers)
+{
+	BPackageKit::BPrivate::PackageSource sources;
+	std::map<BString, BString> identifiers;
+
+	const BPackageManager::InstalledRepositoryList& installed
+		= manager.InstalledRepositories();
+	for (int32 i = 0; i < installed.CountItems(); i++) {
+		BPackageManager::InstalledRepository* repository = installed.ItemAt(i);
+		for (int32 k = 0; k < repository->CountPackages(); k++) {
+			BSolverPackage* package = repository->PackageAt(k);
+			BPath path;
+			repository->GetPackagePath(package, path);
+			BString name;
+			BString identifier;
+			if (sources.Get(path.Path(), name, identifier) == B_OK)
+				identifiers[package->Name()] = identifier;
+		}
+	}
+
+	const BPackageManager::RemoteRepositoryList& remote = manager.OtherRepositories();
+	for (int32 i = 0; i < remote.CountItems(); i++) {
+		BPackageManager::RemoteRepository* repository = remote.ItemAt(i);
+		for (int32 k = repository->CountPackages() - 1; k >= 0; k--) {
+			BSolverPackage* package = repository->PackageAt(k);
+			std::map<BString, BString>::const_iterator found
+				= identifiers.find(package->Name());
+			if (found != identifiers.end()
+				&& found->second != repository->Config().Identifier()
+				&& !is_specified(specifiers, package)) {
+				repository->DeletePackage(package);
+			}
+		}
+	}
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - BPackageManager
@@ -317,6 +380,12 @@ BPackageManager::Update(const BSolverPackageSpecifierList& packages)
 	Init(B_ADD_INSTALLED_REPOSITORIES | B_ADD_REMOTE_REPOSITORIES
 		| B_REFRESH_REPOSITORIES);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	keep_package_sources(*this, packages);
+// SPDX-SnippetEnd
+
 	// solve
 	const BSolverPackageSpecifier* unmatchedSpecifier;
 	status_t error = fSolver->Update(packages, true,
@@ -343,6 +412,12 @@ BPackageManager::FullSync()
 {
 	Init(B_ADD_INSTALLED_REPOSITORIES | B_ADD_REMOTE_REPOSITORIES
 		| B_REFRESH_REPOSITORIES);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	keep_package_sources(*this, BSolverPackageSpecifierList());
+// SPDX-SnippetEnd
 
 	// solve
 	status_t error = fSolver->FullSync();
@@ -668,6 +743,18 @@ retryDownload:
 				DIE(error, "Failed to download package %s",
 					package->Info().Name().String());
 			}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The source goes with the file into the packages folder. On a
+			// file system without attributes it stays unknown.
+			BNode packageFile(&entry);
+			if (packageFile.InitCheck() == B_OK) {
+				BPackageKit::BPrivate::PackageSource::Set(packageFile,
+					remoteRepository->Name(), remoteRepository->Config().Identifier());
+			}
+// SPDX-SnippetEnd
 		} else if (package->Repository() != &installationRepository) {
 			// clone the existing package
 			LocalRepository* localRepository

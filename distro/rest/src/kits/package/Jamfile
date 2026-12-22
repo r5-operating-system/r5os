@@ -93,6 +93,7 @@ for architectureObject in [ MultiArchSubDirSetup ] {
 			PackageResolvable.cpp
 			PackageResolvableExpression.cpp
 			PackageRoster.cpp
+			PackageSource.cpp
 			PackageVersion.cpp
 			PathFinder.cpp
 			RefreshRepositoryRequest.cpp

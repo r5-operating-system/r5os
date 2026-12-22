@@ -1026,6 +1026,14 @@ AppPage::UpdateInstallState()
 	if (app->installed && app->update.IsSet()) {
 		label = B_TRANSLATE("Update");
 		message = new BMessage(MSG_STORE_UPDATE);
+		// the page is of the store's pick; the update comes from the app's
+		// own source, which can be another
+		BString source = PackageUtils::DepotName(app->update);
+		if (source != app->depot) {
+			note = B_TRANSLATE("%version% from %source%");
+			note.ReplaceAll("%version%", StoreCatalog::VersionText(app->update));
+			note.ReplaceAll("%source%", source);
+		}
 	} else if (app->installed || (!busy && (state == ACTIVATED || state == INSTALLED))) {
 		label = B_TRANSLATE("Open");
 		message = new BMessage(MSG_STORE_OPEN);
@@ -1217,7 +1225,8 @@ AppPage::_FillAbout(const StoreApp& app)
 		BString		value;
 	} rows[] = {
 		{ B_TRANSLATE("Version"), StoreCatalog::VersionText(app.package) },
-		{ B_TRANSLATE("Source"), app.depot },
+		// of an installed app where it came from, else where it would
+		{ B_TRANSLATE("Source"), app.installedDepot.IsEmpty() ? app.depot : app.installedDepot },
 		{ B_TRANSLATE("Size"), StoreCatalog::SizeText(PackageUtils::Size(app.package)) },
 		{ B_TRANSLATE("Developer"), PackageUtils::PublisherName(app.package) },
 		{ B_TRANSLATE("Website"), BString() },
@@ -1430,8 +1439,14 @@ AppPage::_FillVersions(const StoreApp& app)
 		item->AddColumn(StoreCatalog::SizeText(PackageUtils::Size(package)).String(),
 			kVersionSize);
 
+		// two sources can have the same version: only the one it came from
+		// is the installed one
+		DepotInfoRef source = fModel->DepotForName(depot);
 		bool installedThis = app.installed && packageVersion.IsSet()
-			&& packageVersion->Compare(app.installedVersion) == 0;
+			&& packageVersion->Compare(app.installedVersion) == 0
+			&& (app.installedSourceId.IsEmpty() || !source.IsSet()
+				|| source->Identifier() == app.installedSourceId
+				|| source->Identifier() == LOCAL_DEPOT_IDENTIFIER);
 		bool canInstall = StoreCatalog::CanInstallFrom(*fModel, depot);
 		if (installedThis)
 			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);

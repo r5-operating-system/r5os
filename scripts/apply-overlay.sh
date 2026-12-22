@@ -35,6 +35,15 @@ if grep -q '@R5_PRODUCT_CHANNEL@' "$lateImage"; then
 	exit 1
 fi
 echo "Wrote $lateImage${productChannel:+ (with the product update channel)}"
+# The files of R5's own packages, for the image's list of package sources
+# (r5_late_image).
+r5PackageFiles="$ROOT/haiku/build/scripts/r5_package_files"
+{
+	tr -d '\r' < "$ROOT/distro/packages/packages.sha256" \
+		| awk -F '\t' '$1 ~ /\.hpkg$/ && $3 == "image" { print $1 }'
+	tr -d '\r' < "$ROOT/distro/servo/r5servo.sha256" | sed -n 's/^R5SERVO_PKG=//p'
+} > "$r5PackageFiles"
+echo "Wrote $r5PackageFiles ($(wc -l < "$r5PackageFiles") packages)"
 # The minimum image's home layout (Haiku's minimum-* profiles).
 minimumImage="$ROOT/haiku/build/scripts/r5_late_minimum"
 tr -d '\r' < "$ROOT/distro/image/r5_late_minimum" > "$minimumImage"
