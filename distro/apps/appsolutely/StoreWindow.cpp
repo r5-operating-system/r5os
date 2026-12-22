@@ -83,6 +83,8 @@ static const char* const kTrackerSignature = "application/x-vnd.Be-TRAK";
 
 static const int32 kIconInstalledTab = 600;
 static const bigtime_t kRebuildDelay = 400000;
+static const size_t kWaitingScreenshots = 32;
+	// more than any page shows at once
 
 enum {
 	kMsgEngineNews			= 'stne',
@@ -558,6 +560,9 @@ StoreWindow::MessageReceived(BMessage* message)
 				// the hint is set again even when it said nothing before
 			_SetStatus("");
 			_RebuildAll();
+			// a refresh drops the reviews the model had
+			if (fPage == PAGE_APP && fCatalog.Find(fAppPage->PackageName()) != NULL)
+				_PopulateDetails(fCatalog.Find(fAppPage->PackageName())->package);
 			break;
 		}
 
@@ -707,6 +712,11 @@ StoreWindow::MessageReceived(BMessage* message)
 			break;
 
 		case MSG_STORE_REFRESH:
+			// what did not come before (no network) is asked for again
+			fRequestedScreenshots.clear();
+			fRefetchedScreenshots.clear();
+			fRequestedDetails.clear();
+			fCatalog.ForgetMissingPictures();
 			_StartBulkLoad(true);
 			break;
 
@@ -848,7 +858,11 @@ StoreWindow::_TakeEngineNews()
 
 	for (size_t i = 0; i < screenshots.size(); i++) {
 		ScreenshotCoordinate coordinate(&screenshots[i].first);
-		if (!screenshots[i].second.IsSet()) {
+		if (screenshots[i].second.IsSet()) {
+			// here now: a row or a page may ask for it again once the
+			// catalog has dropped it (StoreCatalog::AddPicture())
+			fRequestedScreenshots.erase(coordinate.CacheFilename());
+		} else {
 			// A file cut short in the cache is gone now; it is downloaded
 			// once more (QEMU, 22 Dec 2026: the pictures stayed away until
 			// the store was started again). A second bad one is missing.
@@ -978,7 +992,11 @@ StoreWindow::_RebuildAll()
 		| (1 << PAGE_CATEGORY);
 	_RebuildPage(PAGE_UPDATES);
 	_UpdateCount();
-	_RebuildPage(fPage);
+	// the app shown is gone (removed, or its source no longer has it)
+	if (fPage == PAGE_APP && fBulkLoadDone && fCatalog.Find(fAppPage->PackageName()) == NULL)
+		_ShowPage(fPageBeforeApp);
+	else
+		_RebuildPage(fPage);
 }
 
 
@@ -1085,7 +1103,9 @@ StoreWindow::_FetchScreenshots(const std::vector<ScreenshotCoordinate>& wanted)
 {
 	if (!fBulkLoadDone)
 		return;
-	for (size_t i = 0; i < wanted.size(); i++) {
+	// each goes before the screenshots that wait already
+	// (_AddProcessCoordinator()), so from the last to the first
+	for (size_t i = wanted.size(); i-- > 0;) {
 		BString key = wanted[i].CacheFilename();
 		if (fRequestedScreenshots.find(key) != fRequestedScreenshots.end())
 			continue;
@@ -1098,6 +1118,36 @@ StoreWindow::_FetchScreenshots(const std::vector<ScreenshotCoordinate>& wanted)
 			continue;
 		fScreenshotJobs[coordinator->Identifier()] = wanted[i];
 		_AddProcessCoordinator(coordinator);
+	}
+	_DropOldScreenshotJobs();
+}
+
+
+/*!	Screenshots of rows scrolled past long ago are not fetched: the oldest
+	that wait leave the queue, and are asked for again when they are drawn.
+*/
+void
+StoreWindow::_DropOldScreenshotJobs()
+{
+	AutoLocker<BLocker> lock(&fCoordinatorLock);
+	// they are the end of the queue
+	size_t waiting = 0;
+	for (size_t i = 0; i < fQueue.size(); i++) {
+		if (fScreenshotJobs.find(fQueue[i].coordinator->Identifier()) != fScreenshotJobs.end())
+			waiting++;
+	}
+	for (; waiting > kWaitingScreenshots; waiting--) {
+		ProcessCoordinator* coordinator = fQueue.back().coordinator;
+		std::map<BString, ScreenshotCoordinate>::iterator job
+			= fScreenshotJobs.find(coordinator->Identifier());
+		if (job == fScreenshotJobs.end())
+			break;
+		ScreenshotCoordinate coordinate = job->second;
+		fScreenshotJobs.erase(job);
+		fQueue.pop_back();
+		delete coordinator;
+		fRequestedScreenshots.erase(coordinate.CacheFilename());
+		fSearch->ScreenshotCached(coordinate);
 	}
 }
 
@@ -1195,13 +1245,28 @@ StoreWindow::_Remove(const BString& name)
 }
 
 
+/*!	The programs in the installed package's own file. The model's package
+	names the file of the store's version, which is not on this computer
+	while an update waits or when another source is the store's pick.
+*/
+bool
+StoreWindow::_FindInstalledApp(const BString& name, std::vector<DeskbarLink>& links)
+{
+	const StoreApp* app = fCatalog.Find(name);
+	if (app == NULL || app->installedPath.IsEmpty())
+		return false;
+	PackageLocalInfoRef localInfo
+		= PackageLocalInfoBuilder().WithLocalFilePath(app->installedPath.String()).BuildRef();
+	PackageInfoRef package = PackageInfoBuilder(name).WithLocalInfo(localInfo).BuildRef();
+	return OpenPackageProcess::FindAppToLaunch(package, links) && !links.empty();
+}
+
+
 void
 StoreWindow::_Open(const BString& name)
 {
-	PackageInfoRef package = fModel.PackageForName(name);
 	std::vector<DeskbarLink> links;
-	if (!package.IsSet() || !OpenPackageProcess::FindAppToLaunch(package, links)
-		|| links.empty()) {
+	if (!_FindInstalledApp(name, links)) {
 		BAlert* alert = new BAlert(B_TRANSLATE("Open"),
 			B_TRANSLATE("This package has no program to start. Look for it in Tracker."),
 			B_TRANSLATE("OK"));
@@ -1249,10 +1314,8 @@ StoreWindow::_ShowInTracker(const BString& name)
 	// The folder of the app's program, or the package in the system's
 	// packages folder.
 	BEntry target;
-	PackageInfoRef package = fModel.PackageForName(name);
 	std::vector<DeskbarLink> links;
-	if (package.IsSet() && OpenPackageProcess::FindAppToLaunch(package, links)
-		&& !links.empty()) {
+	if (_FindInstalledApp(name, links)) {
 		BEntry app(links[0].Path().String(), true);
 		app.GetParent(&target);
 	}
@@ -1352,8 +1415,18 @@ StoreWindow::_AddProcessCoordinator(ProcessCoordinator* coordinator, const BStri
 		while (it != fQueue.end() && !it->packageName.IsEmpty())
 			it++;
 		fQueue.insert(it, queued);
-	} else
-		fQueue.push_back(queued);
+	} else {
+		// The screenshots wait at the end, the newest first: what is on the
+		// screen now comes before the rows scrolled past, and an app that
+		// opens or its reviews before all of them (QEMU, 22 Dec 2026: a
+		// fast scroll left minutes of pictures in front of them).
+		std::deque<QueuedCoordinator>::iterator it = fQueue.begin();
+		while (it != fQueue.end()
+			&& fScreenshotJobs.find(it->coordinator->Identifier()) == fScreenshotJobs.end()) {
+			it++;
+		}
+		fQueue.insert(it, queued);
+	}
 }
 
 
@@ -1523,9 +1596,6 @@ StoreWindow::_SaveNotNow()
 }
 
 
-/*!	The store's state sits at the right end of the search field, where it
-	does not take room of its own.
-*/
 /*!	The search field's magnifier (.lens: an 11 ring with a handle, about 16
 	across, in the field's gray --sub): R5's search glyph, made again when
 	the colours change. The glyph uses units 4 to 21 of its 24 grid; the
@@ -1563,6 +1633,9 @@ StoreWindow::_UpdateSearchIcon()
 }
 
 
+/*!	The store's state sits at the right end of the search field, where it
+	does not take room of its own.
+*/
 void
 StoreWindow::_SetStatus(const BString& text)
 {

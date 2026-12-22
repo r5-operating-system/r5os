@@ -94,6 +94,7 @@ private:
 			void				_ShowScreenshot(int32 index);
 			void				_MatchDescriptionColors();
 			void				_LoadScreenshot(int32 index, PictureView* view);
+			void				_UpdateScreenshots();
 			ScreenshotCoordinate
 								_Coordinate(int32 index) const;
 

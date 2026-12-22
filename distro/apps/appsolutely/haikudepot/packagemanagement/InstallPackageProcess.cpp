@@ -177,8 +177,24 @@ InstallPackageProcess::RunInternal()
 
 	SetPackageState(fPackageName, PENDING);
 
-	packageManager->Init(BPackageManager::B_ADD_INSTALLED_REPOSITORIES
-		| BPackageManager::B_ADD_REMOTE_REPOSITORIES | BPackageManager::B_REFRESH_REPOSITORIES);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// Init() throws when it cannot read the installed packages; nothing
+	// above this thread's function catches it, and the store would stop.
+	try {
+		packageManager->Init(BPackageManager::B_ADD_INSTALLED_REPOSITORIES
+			| BPackageManager::B_ADD_REMOTE_REPOSITORIES
+			| BPackageManager::B_REFRESH_REPOSITORIES);
+	} catch (BException& ex) {
+		HDERROR("unable to prepare the installation of [%s]: %s", fPackageName.String(),
+			ex.Message().String());
+		AppUtils::NotifySimpleError(SimpleAlert(B_TRANSLATE("Install failure"), ex.Message(),
+			B_STOP_ALERT));
+		SetPackageState(fPackageName, state);
+		return B_ERROR;
+	}
+// SPDX-SnippetEnd
 
 	packageManager->SetCurrentActionPackage(package, true);
 	packageManager->AddProgressListener(this);

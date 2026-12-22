@@ -78,9 +78,31 @@ UninstallPackageProcess::RunInternal()
 		PackageManager(static_cast<BPackageInstallationLocation>(InstallLocation()));
 	ObjectDeleter<PackageManager> solverDeleter(packageManager);
 
-	packageManager->Init(BPackageManager::B_ADD_INSTALLED_REPOSITORIES);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// as in InstallPackageProcess: a throw here would stop the store
+	try {
+		packageManager->Init(BPackageManager::B_ADD_INSTALLED_REPOSITORIES);
+	} catch (BException& ex) {
+		HDERROR("unable to prepare the removal of [%s]: %s", fPackageName.String(),
+			ex.Message().String());
+		AppUtils::NotifySimpleError(SimpleAlert(B_TRANSLATE("Uninstall failure"), ex.Message(),
+			B_STOP_ALERT));
+		return B_ERROR;
+	}
+// SPDX-SnippetEnd
 
 	PackageInfoRef package = FindPackageByName(fPackageName);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// a refresh that ran before this job may have dropped it
+	if (!package.IsSet()) {
+		HDERROR("the package [%s] is not known", fPackageName.String());
+		return B_NAME_NOT_FOUND;
+	}
+// SPDX-SnippetEnd
 	PackageState state = PackageUtils::State(package);
 
 	packageManager->SetCurrentActionPackage(package, false);

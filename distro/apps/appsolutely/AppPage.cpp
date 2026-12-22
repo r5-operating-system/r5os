@@ -111,7 +111,8 @@ unit()
 
 /*!	One fact of the heading (L15, the mockup's .facts): a 24 pixel Haiku
 	icon, the value in bold 14 over a small gray caption in capitals; a
-	thin line and 18 pixels between two facts.
+	thin line and 18 pixels between two facts. Without room for all five a
+	long one is cut, so opening an app does not make the window wider.
 */
 class FactView : public BView {
 public:
@@ -136,8 +137,7 @@ public:
 		delete fIcon;
 		fIcon = icon;
 		fValue = value;
-		fCaption = caption;
-		fCaption.ToUpper();
+		fCaption = store_capitals(caption);
 		fFirst = first;
 		InvalidateLayout();
 		Invalidate();
@@ -185,13 +185,18 @@ public:
 			+ ceilf(captionHeight.ascent + captionHeight.descent);
 		float top = roundf((bounds.Height() - textHeight) / 2);
 		float x = left + side + roundf(8 * u);
+		float room = std::max(0.0f, bounds.right - roundf(18 * u) - x + 1);
+		BString value(fValue);
+		BString caption(fCaption);
+		valueFont.TruncateString(&value, B_TRUNCATE_END, room);
+		captionFont.TruncateString(&caption, B_TRUNCATE_END, room);
 		SetFont(&valueFont);
 		// in the text colour, clickable or not (.facts b)
 		SetHighColor(ink);
-		DrawString(fValue.String(), BPoint(x, top + valueHeight.ascent));
+		DrawString(value.String(), BPoint(x, top + valueHeight.ascent));
 		SetFont(&captionFont);
 		SetHighColor(mix_color(face, ink, 150));
-		DrawString(fCaption.String(), BPoint(x, top + ceilf(valueHeight.ascent
+		DrawString(caption.String(), BPoint(x, top + ceilf(valueHeight.ascent
 			+ valueHeight.descent) + captionHeight.ascent));
 	}
 
@@ -205,6 +210,23 @@ public:
 
 	virtual BSize MinSize()
 	{
+		return _Size(roundf(36 * unit()));
+	}
+
+	virtual BSize MaxSize()
+	{
+		return _Size(B_SIZE_UNLIMITED);
+	}
+
+	virtual BSize PreferredSize()
+	{
+		return MaxSize();
+	}
+
+private:
+	//! The size with the text whole, or no wider than \a most.
+	BSize _Size(float most) const
+	{
 		float u = unit();
 		BFont valueFont = store_font(14, true);
 		BFont captionFont = store_font(10.5f, false);
@@ -215,19 +237,9 @@ public:
 		float text = std::max(valueFont.StringWidth(fValue.String()),
 			captionFont.StringWidth(fCaption.String()));
 		return BSize((fFirst ? 0 : roundf(18 * u)) + roundf(24 * u) + roundf(8 * u)
-				+ ceilf(text) + roundf(18 * u),
+				+ std::min(ceilf(text) + 1, most) + roundf(18 * u),
 			std::max(roundf(24 * u), ceilf(valueHeight.ascent + valueHeight.descent)
 				+ ceilf(captionHeight.ascent + captionHeight.descent)));
-	}
-
-	virtual BSize MaxSize()
-	{
-		return MinSize();
-	}
-
-	virtual BSize PreferredSize()
-	{
-		return MinSize();
 	}
 
 private:
@@ -343,6 +355,43 @@ private:
 };
 
 
+/*!	The tabs' pages: as high as the one shown. BCardLayout takes the
+	highest of all its pages, and a long list of reviews made About as high
+	as itself, its cards stretched to fill it.
+*/
+class TabLayout : public BCardLayout {
+public:
+	virtual BSize BaseMinSize()
+	{
+		BSize size = BCardLayout::BaseMinSize();
+		if (VisibleItem() != NULL)
+			size.height = VisibleItem()->MinSize().height;
+		return size;
+	}
+
+	virtual bool HasHeightForWidth()
+	{
+		return VisibleItem() != NULL && VisibleItem()->HasHeightForWidth();
+	}
+
+	virtual void GetHeightForWidth(float width, float* min, float* max, float* preferred)
+	{
+		if (VisibleItem() != NULL)
+			VisibleItem()->GetHeightForWidth(width, min, max, preferred);
+		else
+			BCardLayout::GetHeightForWidth(width, min, max, preferred);
+	}
+
+protected:
+	virtual void DoLayout()
+	{
+		// BCardLayout gives a page at least the height of the highest one
+		if (VisibleItem() != NULL)
+			VisibleItem()->AlignInFrame(LayoutArea());
+	}
+};
+
+
 /*!	HaikuDepot's blue star from the program's own resources, at \a side. */
 static BBitmap*
 star_icon(float side)
@@ -420,7 +469,7 @@ AppPage::AppPage(Model* model, StoreCatalog* catalog)
 	fTabs->SetValue(kTabAbout);
 
 	// the tabs over a BCardLayout, as the Tracker page in Settings
-	fTabLayout = new BCardLayout();
+	fTabLayout = new TabLayout();
 	BView* tabPages = new BView("tab pages", 0, fTabLayout);
 	// edge to edge, with Discover's 12 margin (the page's insets)
 	tabPages->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
@@ -487,6 +536,18 @@ AppPage::_MatchDescriptionColors()
 	rgb_color text = ui_color(B_DOCUMENT_TEXT_COLOR);
 	fDescriptionView->SetFontAndColor(NULL, B_FONT_ALL, &text);
 	fDescriptionView->Invalidate();
+
+	// the same for Information: a grid view keeps the panel's colour, a
+	// gray box on the card (QEMU, 22 Dec 2026)
+	fInfoGrid->SetViewColor(face);
+	fInfoGrid->SetLowColor(face);
+	fInfoGrid->Invalidate();
+	for (int32 i = 0; i < fInfoGrid->CountChildren(); i++) {
+		BView* child = fInfoGrid->ChildAt(i);
+		child->SetViewColor(face);
+		child->SetLowColor(face);
+		child->Invalidate();
+	}
 }
 
 
@@ -521,7 +582,8 @@ AppPage::_BuildHeading()
 		fFacts.push_back(fact);
 		fFactsGroup->AddChild(fact);
 	}
-	fFactsGroup->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	// next to no weight: the facts take the room their text needs first
+	fFactsGroup->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue(), 0.01f);
 
 	// The install block (L16): the labels at the top, Install low, the
 	// link to the other versions under it.
@@ -670,11 +732,13 @@ AppPage::_BuildAbout()
 			.Add(fThumbnailGroup, 0.0f)
 		.End()
 		.AddStrut(roundf(10 * u))
-		.Add(aboutCard)
+		.Add(aboutCard, 0.0f)
 		.AddStrut(roundf(16 * u))
 		.Add(fMoreTitle)
 		.AddStrut(roundf(8 * u))
-		.Add(fMoreLikeThis);
+		.Add(fMoreLikeThis, 0.0f)
+		// room left over stays empty under the cards
+		.AddGlue();
 	about->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
 	return about;
 }
@@ -1081,6 +1145,39 @@ AppPage::ScreenshotMissing(const ScreenshotCoordinate& coordinate)
 		if (app != NULL && StoreCatalog::Screenshot(app->package, 0) == coordinate)
 			fMoreCards[i]->SetPictureArea(false);
 	}
+	for (int32 i = 0; i < static_cast<int32>(fThumbnails.size()); i++) {
+		if (_Coordinate(i) == coordinate) {
+			_UpdateScreenshots();
+			break;
+		}
+	}
+}
+
+
+/*!	The large picture and the strip: every screenshot the server lists and
+	did not fail to give. Without one the area is left out: About and
+	Information move up, no large empty box (lead, 21 Dec 2026).
+*/
+void
+AppPage::_UpdateScreenshots()
+{
+	int32 first = -1;
+	bool chosenShown = false;
+	for (int32 i = 0; i < static_cast<int32>(fThumbnails.size()); i++) {
+		ScreenshotCoordinate coordinate = _Coordinate(i);
+		bool show = coordinate.IsValid() && !fCatalog->PictureMissing(coordinate);
+		if (show) {
+			_LoadScreenshot(i, fThumbnails[i]);
+			if (first < 0)
+				first = i;
+			if (i == fScreenshotIndex)
+				chosenShown = true;
+		}
+		set_view_shown(fThumbnails[i], show);
+	}
+	set_view_shown(fScreenshotView, first >= 0);
+	set_view_shown(fThumbnailGroup, first >= 0);
+	_ShowScreenshot(chosenShown ? fScreenshotIndex : std::max(first, static_cast<int32>(0)));
 }
 
 
@@ -1102,24 +1199,8 @@ AppPage::_FillAbout(const StoreApp& app)
 	float u = unit();
 
 	// screenshots: the program's own content (L10); more in a column
-	int32 count = 0;
-	if (app.package->ScreenshotInfo().IsSet())
-		count = app.package->ScreenshotInfo()->Count();
 	fScreenshotView->SetEmptyText(B_TRANSLATE("Loading screenshot…"));
-	// without screenshots the area is left out: About and Information move
-	// up, no large empty box (lead, 21 Dec 2026)
-	set_view_shown(fScreenshotView, count > 0);
-	set_view_shown(fThumbnailGroup, count > 0);
-	if (fScreenshotIndex >= count)
-		fScreenshotIndex = 0;
-	_ShowScreenshot(fScreenshotIndex);
-	for (int32 i = 0; i < static_cast<int32>(fThumbnails.size()); i++) {
-		// the column shows every screenshot there is, one too (.strip)
-		bool show = i < count;
-		if (show)
-			_LoadScreenshot(i, fThumbnails[i]);
-		set_view_shown(fThumbnails[i], show);
-	}
+	_UpdateScreenshots();
 
 	BString description;
 	PackageLocalizedTextRef text = app.package->LocalizedText();
@@ -1228,7 +1309,11 @@ AppPage::_FillAbout(const StoreApp& app)
 	}
 	if (similar.empty())
 		fMoreLikeThis->AddChild(new BStringView(NULL, B_TRANSLATE("Nothing like it yet.")));
-	fMoreLikeThis->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
+	// the cards fill the row, as Discover's; places without a card stay empty
+	int32 empty = std::min(kMoreLikeThisCount, fColumns)
+		- static_cast<int32>(fMoreCards.size());
+	if (empty > 0)
+		fMoreLikeThis->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue(), empty);
 }
 
 
@@ -1347,8 +1432,7 @@ AppPage::_FillVersions(const StoreApp& app)
 
 		bool installedThis = app.installed && packageVersion.IsSet()
 			&& packageVersion->Compare(app.installedVersion) == 0;
-		DepotInfoRef depotInfo = fModel->DepotForName(depot);
-		bool canInstall = depotInfo.IsSet() && !depotInfo->IsListedWithoutRepository();
+		bool canInstall = StoreCatalog::CanInstallFrom(*fModel, depot);
 		if (installedThis)
 			item->AddAction(B_TRANSLATE("Open"), MSG_STORE_OPEN);
 		else if (canInstall)
@@ -1394,6 +1478,7 @@ AppPage::MessageReceived(BMessage* message)
 		case kMsgTab:
 		{
 			fTabLayout->SetVisibleItem(fTabs->Value());
+			fTabLayout->InvalidateLayout();
 			break;
 		}
 

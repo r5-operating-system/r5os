@@ -35,6 +35,9 @@ BBitmap* store_copy_bitmap(const BBitmap* bitmap);
 	// a copy the caller owns; NULL when there is none or it fails
 void store_empty_group(BView* group);
 	// removes and deletes the views and the spacers of the group
+BString store_capitals(const char* text);
+	// the text in capitals, also outside ASCII ("Catégorie"), which
+	// BString::ToUpper() leaves small
 float store_pill_radius(float height);
 	// a pill under R5 Modern, square under R5 and Classic
 void store_draw_cover(BView* view, const BBitmap* picture, BRect frame);
@@ -91,6 +94,7 @@ public:
 				// copies the screenshot
 			int32				CountApps() const;
 			const char*			PackageNameAt(int32 index) const;
+			void				RemoveApp(const char* packageName);
 
 	virtual	void				AttachedToWindow();
 	virtual	void				DetachedFromWindow();
