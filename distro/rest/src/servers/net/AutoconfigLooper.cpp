@@ -154,10 +154,6 @@ AutoconfigLooper::AutoconfigLooper(BMessenger target, const char* device,
 	fJoiningNetwork(false),
 	fAutoIPv4(autoIPv4),
 	fAutoIPv6(autoIPv6),
-// SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	fInterfaceDown(false),
 	fLinkLocal(0),
 	fLinkLocalRunner(NULL)
