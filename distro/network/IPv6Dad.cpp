@@ -22,6 +22,7 @@
 #include <atomic>
 #include <unistd.h>
 
+#include <NetworkDevice.h>
 #include <NetworkInterface.h>
 #include <OS.h>
 
@@ -171,8 +172,10 @@ r5_ipv6_dad_until(const char* device, uint32 ifIndex, const uint8* /*mac*/,
 	// Haiku IPv6 has no unicast route for multicast. IPV6_MULTICAST_IF
 	// then does get_route(local) and returns ENETUNREACH. SO_BINDTODEVICE
 	// uses the interface direct_route instead (datalink_send_data).
-	if (setsockopt(socket, SOL_SOCKET, SO_BINDTODEVICE, &ifIndex,
-			sizeof(ifIndex)) < 0) {
+	// It takes the number of the device, not of the interface.
+	uint32 deviceIndex = BNetworkDevice(device).Index();
+	if (setsockopt(socket, SOL_SOCKET, SO_BINDTODEVICE, &deviceIndex,
+			sizeof(deviceIndex)) < 0) {
 		status = errno;
 		close(socket);
 		syslog(LOG_ERR, "dad %s: SO_BINDTODEVICE: %s\n", device,

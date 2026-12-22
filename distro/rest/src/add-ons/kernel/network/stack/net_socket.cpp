@@ -101,6 +101,11 @@ net_socket_private::net_socket_private()
 	linger = 0;
 	bound_to_device = 0;
 	error = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	multicast_device = 0;
+	// SPDX-SnippetEnd
 
 	address.ss_len = 0;
 	peer.ss_len = 0;

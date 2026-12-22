@@ -1585,6 +1585,11 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 				delete address;
 				delete protocol->multicast_address;
 				protocol->multicast_address = NULL;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				protocol->socket->multicast_device = 0;
+				// SPDX-SnippetEnd
 				return B_OK;
 			}
 
@@ -1598,6 +1603,11 @@ ipv4_setsockopt(net_protocol* _protocol, int level, int option,
 
 			delete protocol->multicast_address;
 			protocol->multicast_address = (struct sockaddr*)address;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			protocol->socket->multicast_device = interface->device->index;
+			// SPDX-SnippetEnd
 
 			sDatalinkModule->put_interface(interface);
 			return B_OK;
