@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - Shortcuts, Keymap and Login icons: the same black outline as the rest
+
+**Problem.** These three had less black round them than the other icons, so they looked faint. Shortcuts had a blue line round two keys, Keymap a thinner line, and in Login the padlock's line shrank with the padlock.
+
+**What changed.** All three have the normal black line. In Shortcuts the pressed keys themselves are blue, Haiku's leaf is gone, and the icon is as large as the others. New `scripts/generate-key-icons.py` writes Shortcuts and Keymap from Haiku's icons; `scripts/generate-login-icon.py` widens the padlock's line. `icons/` has the new Login icon.
+
+**Also fixed.** `measure_icons.py` left a small gap where a closed line starts. That gap was only in its pictures, not in the icons.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 25).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Not built and not seen in R5 yet.
+
 ## 2026-12-22 - Packages: R5 remembers which source a package came from
 
 **Problem.** The Package Kit knows the repository while it downloads a package and then forgets it. With two sources that have the same package, an update could move it to the other one. It showed already: the store offered HaikuPorts' coreutils 9.12 as the update of R5's own coreutils 9.11.r5.1. The owner asked for R5 to remember the source (22 Dec 2026).

@@ -615,3 +615,15 @@ Four Haiku programs show objects of BeOS's time: a CRT television with an antenn
 
 ![MediaConverter M2 and M2b](icon-perspective/mc-round1.png)
 ![MediaConverter M2 and M2b on a dark background](icon-perspective/mc-round1-dark.png)
+
+## 25. The outlines of Shortcuts, Keymap and Login (from 22 Dec 2026)
+
+Measured at 32 px, three icons had too little black round them: Shortcuts 70 %, Login 71 % and Keymap 80 %, where 90 % is the limit (section 5). Three causes:
+
+- **Shortcuts**: the line round the two pressed keys is blue, with a blue glow. The icon is also small, 51 of 64.
+- **Keymap**: the line is 3 units wide in place of 4.
+- **Login**: the padlock is scaled to 55 %, and its line with it.
+
+![Now and new](icon-perspective/outlines-round1.png)
+
+**Chosen (owner, 22 Dec 2026):** a black line round all of them. For Shortcuts V2, with the pressed keys themselves blue, but without Haiku's leaf. All three measure 100 % now. `scripts/generate-key-icons.py` writes Shortcuts and Keymap, `scripts/generate-login-icon.py` writes Login.
