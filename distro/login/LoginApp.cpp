@@ -47,6 +47,11 @@
 // SPDX-License-Identifier: MIT
 #include <Catalog.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Directory.h>
+// SPDX-SnippetEnd
 #include <FindDirectory.h>
 #include <LaunchRoster.h>
 // SPDX-SnippetBegin
@@ -2374,6 +2379,36 @@ gpu_selftest_requested()
 
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the person has launch files of their own, in one of the two
+	folders the launch_daemon of their session reads (LaunchDaemon::
+	ReadyToRun()).
+*/
+static bool
+has_launch_files(const char* login)
+{
+	struct passwd* account = getpwnam(login);
+	if (account == NULL || account->pw_uid < kMinPersonUid
+		|| account->pw_dir == NULL) {
+		return false;
+	}
+	static const char* const kFolders[] = {
+		"config/settings/launch",
+		"config/non-packaged/data/launch"
+	};
+	for (size_t i = 0; i < B_COUNT_OF(kFolders); i++) {
+		BPath path(account->pw_dir, kFolders[i]);
+		BDirectory folder(path.Path());
+		if (folder.InitCheck() == B_OK && folder.CountEntries() > 0)
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 void
 LoginApp::_LaunchSessionHooks(const char* login)
 {
@@ -2418,6 +2453,15 @@ LoginApp::_LaunchSessionHooks(const char* login)
 			"/system/servers/mail_daemon");
 		if (status != B_OK)
 			r5_session_log("mail_daemon: %s", strerror(status));
+
+		// The person's own launch files (owner, 23 Dec 2026, issue #5214):
+		// a launch_daemon session that becomes the person before it reads
+		// them. Only for a person who has any.
+		if (has_launch_files(login)) {
+			status = BLaunchRoster().StartSession(login);
+			r5_session_log("launch session for %s: %s", login,
+				strerror(status));
+		}
 	}
 // SPDX-SnippetEnd
 
@@ -2575,6 +2619,21 @@ LoginApp::_QuitUserAppsFor(uid_t uid)
 {
 	if (uid < kMinPersonUid)
 		return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The person's launch_daemon first (issue #5214), or it would start a
+	// service again that quits here.
+	BList daemons;
+	be_roster->GetAppList("application/x-vnd.Haiku-launch_daemon", &daemons);
+	for (int32 i = 0; i < daemons.CountItems(); i++) {
+		team_id team = (team_id)(addr_t)daemons.ItemAt(i);
+		team_info info;
+		if (get_team_info(team, &info) == B_OK && info.uid == uid)
+			send_signal(team, SIGTERM);
+	}
+// SPDX-SnippetEnd
 
 	BList teams;
 	be_roster->GetAppList(&teams);

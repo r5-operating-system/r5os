@@ -108,6 +108,9 @@ enum launch_options {
 // SPDX-License-Identifier: MIT
 // _GetUserID() could not name the sender: the request was refused.
 static const uid_t kNoUser = (uid_t)-1;
+// How long the system launch_daemon waits for the daemon of a person's
+// session, which that person can stop at any time.
+static const bigtime_t kSessionTimeout = 1000000LL;
 // SPDX-SnippetEnd
 
 
@@ -276,6 +279,8 @@ private:
 // SPDX-License-Identifier: MIT
 			Session*			_QuerySession(uid_t user) const;
 			void				_ForwardQuery(uid_t user, BMessage* message);
+			status_t			_SendToSession(Session* session,
+									BMessage* message, BMessage* reply = NULL);
 // SPDX-SnippetEnd
 
 			status_t			_StartSession(const char* login);
@@ -577,10 +582,41 @@ LaunchDaemon::_ForwardQuery(uid_t user, BMessage* message)
 {
 	remove_sender_stamp(message);
 	Session* session = _QuerySession(user);
-	if (session == NULL || session->Daemon().SendMessage(message) != B_OK) {
+	if (session == NULL || _SendToSession(session, message) != B_OK) {
 		BMessage reply((uint32)B_NAME_NOT_FOUND);
 		message->SendReply(&reply);
 	}
+}
+
+
+/*!	Sends \a message to a session's daemon, without the proxy's stamp, and
+	waits for \a reply when there is one. The daemon of a person's session
+	(issue #5214) runs as that person, who can suspend it: this daemon never
+	waits long for it, and a session that does not answer is dropped, which
+	deletes \a session.
+*/
+status_t
+LaunchDaemon::_SendToSession(Session* session, BMessage* message,
+	BMessage* reply)
+{
+	remove_sender_stamp(message);
+	bool person = session->User() != 0;
+	status_t status;
+	if (reply != NULL) {
+		bigtime_t timeout = person ? kSessionTimeout : B_INFINITE_TIMEOUT;
+		status = session->Daemon().SendMessage(message, reply, timeout,
+			timeout);
+	} else {
+		status = session->Daemon().SendMessage(message, (BHandler*)NULL,
+			person ? 0 : B_INFINITE_TIMEOUT);
+	}
+	if (status != B_OK && person) {
+		syslog(LOG_NOTICE, "launch_daemon: the session of uid %u does not "
+			"answer: %s\n", (unsigned)session->User(), strerror(status));
+		fSessions.erase(session->User());
+		delete session;
+	}
+	return status;
 }
 // SPDX-SnippetEnd
 
@@ -692,6 +728,15 @@ LaunchDaemon::ReadyToRun()
 		// System-wide user specific jobs
 		BPathFinder::FindPaths(B_FIND_PATH_DATA_DIRECTORY, kUserLaunchDirectory,
 			B_FIND_PATHS_SYSTEM_ONLY, paths);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A person's session (issue #5214) runs only the launch files of
+		// that person. The system's user files hold the desktop and Sign in,
+		// which the session of uid 0 and Login start.
+		if (getuid() != 0)
+			paths.MakeEmpty();
+// SPDX-SnippetEnd
 		_ReadPaths(paths);
 	}
 
@@ -713,6 +758,12 @@ LaunchDaemon::ReadyToRun()
 	if (fUserMode) {
 		BPathFinder::FindPaths(B_FIND_PATH_SETTINGS_DIRECTORY,
 			kUserLaunchDirectory, B_FIND_PATHS_SYSTEM_ONLY, paths);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (getuid() != 0)
+			paths.MakeEmpty();
+// SPDX-SnippetEnd
 		_ReadPaths(paths);
 	}
 
@@ -971,8 +1022,12 @@ LaunchDaemon::_HandleGetLaunchData(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 		reply.what = B_NAME_NOT_FOUND;
 	} else if (job->IsService() && !job->IsLaunched()) {
@@ -1068,8 +1123,12 @@ LaunchDaemon::_HandleLaunchTarget(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 
 		BMessage reply(B_NAME_NOT_FOUND);
@@ -1106,8 +1165,12 @@ LaunchDaemon::_HandleStopLaunchTarget(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 
 		BMessage reply(B_NAME_NOT_FOUND);
@@ -1152,8 +1215,12 @@ LaunchDaemon::_HandleLaunchJob(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 
 		BMessage reply(B_NAME_NOT_FOUND);
@@ -1197,8 +1264,12 @@ LaunchDaemon::_HandleEnableLaunchJob(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 
 		BMessage reply(B_NAME_NOT_FOUND);
@@ -1238,8 +1309,12 @@ LaunchDaemon::_HandleStopLaunchJob(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 
 		BMessage reply(B_NAME_NOT_FOUND);
@@ -1361,11 +1436,22 @@ LaunchDaemon::_HandleRegisterSessionDaemon(BMessage* message)
 			message.AddString("owner", eventSource->OwnerName());
 			message.AddUInt32("flags", eventSource->Flags());
 			message.AddMessenger("source", eventSource->Source());
-			target.SendMessage(&message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// _SendToSession() drops a session that does not answer
+			if (session == NULL || _SendToSession(session, &message) != B_OK)
+				break;
+// SPDX-SnippetEnd
 
 			if (eventSource->StickyTriggered()) {
 				message.what = B_NOTIFY_LAUNCH_EVENT;
-				target.SendMessage(&message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (_SendToSession(session, &message) != B_OK)
+					break;
+// SPDX-SnippetEnd
 			}
 		}
 	}
@@ -1546,8 +1632,11 @@ LaunchDaemon::_HandleGetLaunchTargets(BMessage* message)
 			BMessage request(B_GET_LAUNCH_TARGETS);
 			status = request.AddInt32("user", 0);
 			if (status == B_OK) {
-				status = session->Daemon().SendMessage(&request,
-					&reply);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				status = _SendToSession(session, &request, &reply);
+// SPDX-SnippetEnd
 			}
 			if (status == B_OK)
 				status = reply.what;
@@ -1633,8 +1722,11 @@ LaunchDaemon::_HandleGetLaunchJobs(BMessage* message)
 			if (status == B_OK && targetName != NULL)
 				status = request.AddString("target", targetName);
 			if (status == B_OK) {
-				status = session->Daemon().SendMessage(&request,
-					&reply);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				status = _SendToSession(session, &request, &reply);
+// SPDX-SnippetEnd
 			}
 			if (status == B_OK)
 				status = reply.what;
@@ -1792,7 +1884,11 @@ LaunchDaemon::_HandleGetLaunchLog(BMessage* message)
 				status = request.AddMessage("filter", &filter);
 		}
 		if (status == B_OK)
-			status = session->Daemon().SendMessage(&request, &reply);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status = _SendToSession(session, &request, &reply);
+// SPDX-SnippetEnd
 		if (status == B_OK)
 			info.AddMessage("user", &reply);
 	}
@@ -2485,15 +2581,25 @@ LaunchDaemon::_ForwardEventMessage(uid_t user, BMessage* message)
 	// Forward event to user launch_daemon(s)
 	if (user == 0) {
 		for (SessionMap::iterator iterator = fSessions.begin();
-				iterator != fSessions.end(); iterator++) {
+				iterator != fSessions.end();) {
 			Session* session = iterator->second;
-			session->Daemon().SendMessage(message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			iterator++;
+				// _SendToSession() may drop the session
+			_SendToSession(session, message);
+// SPDX-SnippetEnd
 				// ignore reply
 		}
 	} else {
 		Session* session = FindSession(user);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		if (session != NULL)
-			session->Daemon().SendMessage(message);
+			_SendToSession(session, message);
+// SPDX-SnippetEnd
 	}
 }
 
@@ -2629,6 +2735,21 @@ user_main(const char* login)
 		exit(EXIT_FAILURE);
 	if (setgid(group) != 0)
 		exit(EXIT_FAILURE);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user != 0) {
+		// A person's session (issue #5214): nothing the system launch_daemon
+		// has open goes to that person's programs, which get the names
+		// r5-desktop also sets.
+		for (int fd = getdtablesize() - 1; fd > STDERR_FILENO; fd--)
+			close(fd);
+		setenv("USER", passwd->pw_name, true);
+		setenv("LOGNAME", passwd->pw_name, true);
+		if (passwd->pw_shell != NULL && passwd->pw_shell[0] != '\0')
+			setenv("SHELL", passwd->pw_shell, true);
+	}
+// SPDX-SnippetEnd
 	if (setuid(user) != 0)
 		exit(EXIT_FAILURE);
 

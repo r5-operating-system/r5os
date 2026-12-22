@@ -282,9 +282,9 @@
 				<tr><td>Ships a media node, decorator, control look, print driver or kernel driver</td>
 					<td>Loaded only from the system folders; the copy in a home is ignored.</td>
 					<td>Install it for the whole computer.</td></tr>
-				<tr><td>Starts itself with a launch_daemon job in the home (<code>~/config/data/launch</code>, <code>~/config/settings/launch</code>)</td>
-					<td>The file is not read. Jobs in the system launch files run as root.</td>
-					<td>A program that does an account's work starts at sign-in from <code>~/config/settings/boot/UserBootscript</code>, which runs as that account, or is started by the program that needs it. A real system service goes in a system launch file and follows <a href="#services">Servers and daemons</a>.</td></tr>
+				<tr><td>Starts itself with a launch_daemon job in the home (<code>~/config/settings/launch</code>, <code>~/config/non-packaged/data/launch</code>)</td>
+					<td>The file is read when the person signs in, by a launch_daemon that runs as that account. Jobs in the system launch files run as root.</td>
+					<td>Nothing, when the program does an account's work. A job that needs the locale or <code>PATH</code> of the desktop says <code>env /system/boot/SetupEnvironment</code>. A real system service goes in a system launch file and follows <a href="#services">Servers and daemons</a>.</td></tr>
 				<tr><td>Watches a whole volume with <code>watch_volume()</code>, or counts on a query to see every file</td>
 					<td><code>watch_volume()</code> fails with <code>B_PERMISSION_DENIED</code>. Queries and node monitoring leave out other accounts' files, and opening another account's file by reference fails.</td>
 					<td>Watch the program's own folders with <code>watch_node()</code>, or use a live query. Handle <code>B_PERMISSION_DENIED</code> on every reference (<a href="#refs">References</a>).</td></tr>
