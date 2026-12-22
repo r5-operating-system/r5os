@@ -54,6 +54,9 @@
 #include <TextControl.h>
 #include <Window.h>
 
+#include <InputServerTypes.h>
+#include <R5Admin.h>
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -488,6 +491,21 @@ action_text(const Shortcut& shortcut)
 class KeysField;
 
 
+/*!	Lets the person's shortcuts wait while the field records, so that a
+	combination that is in use comes here instead of running (#5659). When
+	input_server does not answer, the field records only free combinations.
+*/
+static void
+set_record_keys(bool record)
+{
+	BMessage request(IS_R5_RECORD_KEYS);
+	request.AddBool("record", record);
+	BMessage reply;
+	r5_admin_send(BMessenger("application/x-vnd.Be-input_server"), &request,
+		&reply, 1000000);
+}
+
+
 /*!	Takes the keys while the field records, before the window: BWindow would
 	otherwise use Command and Escape combinations as its own shortcuts.
 */
@@ -745,6 +763,7 @@ KeysField::StartRecording()
 	get_key_map(&fKeyMap, &fKeyChars);
 	fHeld = "";
 	fRecording = true;
+	set_record_keys(true);
 	Invalidate();
 }
 
@@ -755,6 +774,7 @@ KeysField::StopRecording()
 	if (!fRecording)
 		return;
 	fRecording = false;
+	set_record_keys(false);
 	free(fKeyMap);
 	free(fKeyChars);
 	fKeyMap = NULL;
