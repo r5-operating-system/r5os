@@ -617,3 +617,62 @@ Four Haiku programs show objects of BeOS's time: a CRT television with an antenn
 
 ![MediaConverter M2 and M2b](icon-perspective/mc-round1.png)
 ![MediaConverter M2 and M2b on a dark background](icon-perspective/mc-round1-dark.png)
+
+## 21. Godot, the mount_server, CPU Info and Quick Preview (from 22 Dec 2026)
+
+The owner asked which icons are left to modernize. All 115 program and server icons in the tree were put side by side. Left, by kind:
+
+- **No icon of their own:** CPU Info, Quick Preview.
+- **Another program's icon:** Memory (Haiku's Pairs), MIDI Monitor (the MIDI server), MusicCollection (MediaPlayer).
+- **Another style:** Wi-Fi (flat, thin line), Bluetooth (a shadow of 17 %).
+- **An old object:** Installer (a CD), CodyCam (a ball webcam), Network and RemoteDesktop (a tower, a torn picture), DriveSetup (an open hard disk).
+- **A thin line at 32 px:** Shortcuts (67 %), Keymap (80 %).
+
+The owner added Godot ("that icon, but in perspective") and the mount_server ("we have no floppy disks any more"), and then chose the first group.
+
+**Godot.** G1 the logo as a thin standing board, G2 the same head as a thick block, G3 its face on a cube. **Chosen: G1.**
+
+![Godot](icon-perspective/godot-round1.png)
+
+**The mount_server.** M1 Haiku's drive with a USB stick, M2 the hand of Haiku's servers with the drive, M3 the hand with a stick. The owner: M1, but with an NVMe on it. N1 has R5's NVMe drive icon, silver on a gray drive; N2 a green board with black chips. **Chosen: N2.**
+
+![The mount_server, round 1](icon-perspective/mount-round1.png)
+![The mount_server, round 2](icon-perspective/mount-round2.png)
+
+**CPU Info.** C1 a processor, C2 with a graph line, C3 with an i, C4 with Haiku's magnifying glass. **Chosen: C1.**
+
+![CPU Info](icon-perspective/cpuinfo-round1.png)
+
+**Quick Preview.** Q1 a photo with an eye, Q2 a photo with the magnifying glass, Q3 a window with a picture, Q4 that window with an eye. **Chosen: Q3.**
+
+![Quick Preview](icon-perspective/quickpreview-round1.png)
+
+`scripts/generate-info-icons.py` and `scripts/generate-godot-icon.py` write them (`docs/ICONS.md`).
+
+## 22. Installer, CodyCam, Network, RemoteDesktop and DriveSetup (from 22 Dec 2026)
+
+The old objects of section 21's list, in one round. Each has three sketches: Installer I1 to I3, CodyCam K1 to K3, Network W1 to W3, RemoteDesktop D1 to D3 and DriveSetup S1 to S3.
+
+![Round 1](icon-perspective/old5-round1.png)
+
+**Chosen (owner, 22 Dec 2026): I1, K1, W1, D2 and S1.** `scripts/generate-modern-icons.py` writes them (`docs/ICONS.md`).
+
+Found on the way: Tracker's Disks icon on the desktop (`R_RootIcon` in `TrackerIcons.rdef`) is the old mount_server icon with the floppy disk and the CD. NetworkStatus still draws the tower computer.
+
+## 23. Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth (from 22 Dec 2026)
+
+Memory, MIDI Monitor and MusicCollection had another program's icon. Wi-Fi was flat, and Bluetooth had a paler shadow than the rest. Each has three sketches: Memory E1 to E3, MIDI Monitor N1 to N3, MusicCollection U1 to U3, Wi-Fi F1 to F3 and Bluetooth B1 to B3.
+
+![Round 1](icon-perspective/program5-round1.png)
+
+**Chosen (owner, 22 Dec 2026): E1, N1, U3, and the boards F2 and B2.** `scripts/generate-program-icons.py` writes them (`docs/ICONS.md`).
+
+## 24. Disks and NetworkStatus (from 22 Dec 2026)
+
+Disks has three sketches, H1 to H3, and NetworkStatus T1 to T3. NetworkStatus keeps its light, which shows the state.
+
+![Round 1](icon-perspective/disks-network-round1.png)
+
+**Chosen (owner, 22 Dec 2026): H2 and T2, and the five Deskbar pictures of NetworkStatus drawn the same way.** `scripts/generate-modern-icons.py` writes them (`docs/ICONS.md`).
+
+Still left: the thin outlines of Shortcuts, Keymap and Login. Other old objects seen on the way, not asked for: the floppy disk on the Downloads folder and the tower computer of the print_server and the print_addon_server.

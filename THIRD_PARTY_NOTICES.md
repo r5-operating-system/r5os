@@ -58,7 +58,7 @@ Location: the fork [r5-operating-system/godot-r5](https://github.com/r5-operatin
 
 Godot Engine 4.8: MIT. Copyright (c) 2014-present Godot Engine contributors; Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur. The third-party code in Godot is listed file by file in Godot's `COPYRIGHT.txt`: Expat (MIT), Apache-2.0, BSD-2-Clause, BSD-3-Clause, Zlib, OFL-1.1 (fonts), CC0-1.0, CC-BY-4.0, BSL-1.0, FTL, HarfBuzz, IJG, Unicode, Unlicense, MIT-0, X11, WOL and glslang's licence, and MPL-2.0 for the unmodified CA certificate bundle (`thirdparty/certs/ca-bundle.crt`). None is GPL. Both packages carry Godot's `LICENSE.txt` and `COPYRIGHT.txt` in `documentation/packages/<package>/`. Source offer: the fork at the pinned commit.
 
-Program icon (`distro/godot/Godot.rdef`, `vector_icon` resource): Godot's logo, `misc/logo/icon.svg` of the fork, turned into Haiku's vector format by `scripts/generate-godot-icon.py`. Copyright 2017 Andrea Calabró, CC-BY-4.0 (Godot's `COPYRIGHT.txt`, "Files: misc/logo/*"; text in `LICENSES/CC-BY-4.0.txt`).
+Program icon (`distro/godot/Godot.rdef`, `vector_icon` resource): Godot's logo, `misc/logo/icon.svg` of the fork, turned into Haiku's vector format by `scripts/generate-godot-icon.py`. Changed for R5: the logo stands in perspective as a board, with sides, a gradient in the blue, a black line and a shadow. Copyright 2017 Andrea Calabró, CC-BY-4.0 (Godot's `COPYRIGHT.txt`, "Files: misc/logo/*"; text in `LICENSES/CC-BY-4.0.txt`).
 
 ### Servo (libr5servo.so)
 

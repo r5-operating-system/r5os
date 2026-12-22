@@ -261,7 +261,7 @@ CPUInfoWindow::CPUInfoWindow()
 	// square and lost its sharp edges.
 	float iconSize = be_plain_font->Size() / 13.0f * 48.0f;
 	BBitmap* icon = r5_mime_icon_bitmap(
-		"application/x-vnd.Haiku-ActivityMonitor", iconSize);
+		"application/x-vnd.R5-CPUInfo", iconSize);
 	if (icon != NULL) {
 		header->SetIcon(icon);
 		delete icon;

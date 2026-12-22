@@ -359,6 +359,7 @@ Checked file by file on 2026-10-31. A header was added only where the file is on
 | `distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/` (`r5_gpu_core.cpp`, `r5_gpu_backend.h`, `r5_gpu_internal.h`) | MIT | The GPU core and the backend interface. Copyright 2026 R5OS Contributors. See `docs/GPU-ARCHITECTURE.md`, "GPU Driver Kit". The AMD file `radeon_hd/r5_gpu.cpp` is MIT too since 12 Nov 2026 |
 | `distro/graphics/headers/private/r5gpu/r5_vram_pool.h` | MIT | The visible-VRAM bump and the reserved-range check. Copyright 2026 R5OS Contributors |
 | `distro/icons/` except `standard_icons.inc`, `lock_icons.inc`, `user_folder_icons.inc`, `haiku-file-icons/`, `TRACKER_ICON_NOTICE.txt`, and `HAIKU_ICON_NOTICE.txt` | MIT | `libr5icons.so` and `<R5Icons.h>`. Copyright 2026 R5OS Contributors. Applications link this library, so the C++ is MIT. The picture bytes are not relicensed |
+| `distro/desktop/src/kits/tracker/TrackerIcons.rdef` | Open Tracker, the Disks icon MIT | Copy of Haiku's file, header kept; `R_RootIcon` is in an SPDX snippet |
 | `distro/icons/standard_icons.inc`, `TRACKER_ICON_NOTICE.txt` | Open Tracker | Unmodified Tracker HVIF. The notice file stays |
 | `distro/apps/sendan/MailIcons.rdef`, `MAIL_ICON_NOTICE.txt` | Open Tracker | Unmodified Haiku Mail toolbar HVIF (`pictures.rdef`). The notice file stays |
 | `distro/apps/sendan/HtmlToText.cpp` | Open Tracker, R5 parts MIT | Haiku Mail's HTML filter (`Content.cpp`); header kept, R5 changes in SPDX snippets |
