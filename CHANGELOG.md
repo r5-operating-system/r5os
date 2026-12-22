@@ -24,7 +24,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The direction of the light, the height of the floor and gloss are not measured. The new words are not translated yet. The `icon-view` check of pull requests is not built.
 
-**Tested.** The same rules in Python on 50 icons: all 29 Haiku icons pass every row; of R5's 21, nine warn for size (42 to 54) and Login for its outline (71 %). Not built and not run in QEMU yet; the panel's own numbers can differ slightly, because it uses Haiku's renderer.
+**Fixed in the first test.** Without the panel the canvas shrank along with the window and left an empty strip: the panel's grid column kept a share of the width. The canvas and the panel share one cell now. Settings › Check was not remembered after Alt+Q, and neither was any other window setting: the application saved before the window's closing message arrived. It reads them from the window itself now.
+
+**Tested.** QEMU with KVM, 1280x800, the build of this branch together with #5757 and the network round. Writan: five check marks and a warning for size, 53 of 64. Login: a warning for its outline, 56 % (71 % in the Python measurement, which only approximates Haiku's renderer). All 29 Haiku icons of the design document, opened one by one, pass every row. An empty icon shows dashes. The panel off: the window is narrower, the canvas keeps its size, and the choice is still there after a restart. Readable in R5 dark. **Not tested:** the values following while a point is dragged, and after Undo.
 
 ## 2026-12-22 - Packages: R5 remembers which source a package came from
 
