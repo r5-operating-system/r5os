@@ -133,12 +133,13 @@ void
 Equalizer::Set(const Values& values)
 {
 	BAutolock _(fLock);
+	// What failed before is tried again when it is switched on again, not for
+	// every slider: a try interrupts the sound.
+	if (values.on != fValues.on)
+		fStatus = B_OK;
 	fValues = values;
 	limit_values(fValues);
 	fChanged = true;
-	// what failed before is tried again
-	if (!fActive)
-		fStatus = B_OK;
 }
 
 
