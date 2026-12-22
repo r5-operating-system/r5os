@@ -23,6 +23,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Checked, no change.** A program that crashes under an ordinary account shows the crash window, and Terminate ends it (#5500); the earlier silent kill did not come back on two builds of 22 Dec, and its cause was not found, so the issue stays open. The lock screen follows the person's 12 or 24 hour clock, also when it changes while the screen is locked (#4598). `BDatagramSocket::Bind()` does pass on `reuseAddr` (Haiku 18610).
 
 **What's new.** Build 10117 covers this night's network round and icons.
+## 2026-12-22 - Kernel: three bugs in memory protection, NVMe and /dev/dprintf
+
+**Memory (#5746).** When a program changed the protection of a writable area, pages it still shared copy-on-write with another program, or with a file, could become writable in place. A write then landed in the other program or in the file. Haiku fixed this in 16c2eb96b2, and R5 takes that fix over in `vm_set_area_protection()` and `_user_set_memory_protection()`: a page that belongs to a lower cache stays read-only until it is copied.
+
+**NVMe (#5638).** The driver reported a request as finished and used it afterwards, when it may already be gone. It could also start on the rest of a request that had failed. R5 follows Haiku 146e6de6d9 in a smaller form: the return types stay as they were. A request that fails early (past the end of the disk, or memory that cannot be locked) is now reported as failed too.
+
+**`/dev/dprintf` (#5657).** The driver read the program's buffer directly and walked past its end when the text held null bytes, which could stop the kernel. It now copies 511 bytes at a time and writes what is between the null bytes.
+
+**Tested.** QEMU with KVM, once from an NVMe disk and once from IDE, as uid 1001. A test program forks and adds execute permission in the child, and does the same on a private file mapping. On the build before this change the child's write reached the parent and the private write reached the file; now neither happens, and code in a shared page still runs once execute is added. Written to `/dev/dprintf`: text around null bytes, 4 KB of only null bytes, and a line of 1500 characters. 48 MB written, copied and read back on each disk, then six copies at the same time, all with the same checksum. **Not tested:** an NVMe request that fails, and real hardware.
 
 ## 2026-12-22 - Disks and NetworkStatus: no more floppy disk and tower computer
 
