@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Media: the Channel EQ belongs to the computer and stays on
+
+**Problem.** The Channel EQ was a node that the Media window built and connected. It was gone after a restart of the audio engine or the computer, and off when nobody had opened Media (#5687).
+
+**What changed.** The media_server owns the equalizer. It puts it between the mixer and the output when it starts, and again when the output changes; without the add-on, or when a card refuses it, sound goes straight to the output. Media reads and sets the values with two new calls in `libr5media.so`, `r5_media_get_equalizer()` and `r5_media_set_equalizer()` (`docs/LIBR5.md`). A moving slider still goes to the running node, so you hear it at once.
+
+**Chosen.** By the owner, 23 Dec 2026: one setting for the whole computer. The presets stay per person.
+
+**Limits.** The gain and bands someone had set in Media before this build are not taken over; presets are.
+
+**Tested.** Built, and run in QEMU (KVM, HD Audio): on, off, values out of range, and the equalizer still in place with the same values after the media server restarted. What it sounds like was not checked, and it was not tested on hardware.
+
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 
 **Problem.** Keyboard, Special keys showed a warning next to Option and Command on the default layout. US-International has right Alt as Option, so that it works as AltGr; that is how the layout is meant, not a mistake (#5676).
