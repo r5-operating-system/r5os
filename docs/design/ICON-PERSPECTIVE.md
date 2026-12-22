@@ -615,3 +615,34 @@ Four Haiku programs show objects of BeOS's time: a CRT television with an antenn
 
 ![MediaConverter M2 and M2b](icon-perspective/mc-round1.png)
 ![MediaConverter M2 and M2b on a dark background](icon-perspective/mc-round1-dark.png)
+
+## 21. Godot, the mount_server, CPU Info and Quick Preview (from 22 Dec 2026)
+
+The owner asked which icons are left to modernize. All 115 program and server icons in the tree were put side by side. Left, by kind:
+
+- **No icon of their own:** CPU Info, Quick Preview.
+- **Another program's icon:** Memory (Haiku's Pairs), MIDI Monitor (the MIDI server), MusicCollection (MediaPlayer).
+- **Another style:** Wi-Fi (flat, thin line), Bluetooth (a shadow of 17 %).
+- **An old object:** Installer (a CD), CodyCam (a ball webcam), Network and RemoteDesktop (a tower, a torn picture), DriveSetup (an open hard disk).
+- **A thin line at 32 px:** Shortcuts (67 %), Keymap (80 %).
+
+The owner added Godot ("that icon, but in perspective") and the mount_server ("we have no floppy disks any more"), and then chose the first group.
+
+**Godot.** G1 the logo as a thin standing board, G2 the same head as a thick block, G3 its face on a cube. **Chosen: G1.**
+
+![Godot](icon-perspective/godot-round1.png)
+
+**The mount_server.** M1 Haiku's drive with a USB stick, M2 the hand of Haiku's servers with the drive, M3 the hand with a stick. The owner: M1, but with an NVMe on it. N1 has R5's NVMe drive icon, silver on a gray drive; N2 a green board with black chips. **Chosen: N2.**
+
+![The mount_server, round 1](icon-perspective/mount-round1.png)
+![The mount_server, round 2](icon-perspective/mount-round2.png)
+
+**CPU Info.** C1 a processor, C2 with a graph line, C3 with an i, C4 with Haiku's magnifying glass. **Chosen: C1.**
+
+![CPU Info](icon-perspective/cpuinfo-round1.png)
+
+**Quick Preview.** Q1 a photo with an eye, Q2 a photo with the magnifying glass, Q3 a window with a picture, Q4 that window with an eye. **Chosen: Q3.**
+
+![Quick Preview](icon-perspective/quickpreview-round1.png)
+
+`scripts/generate-info-icons.py` and `scripts/generate-godot-icon.py` write them (`docs/ICONS.md`).

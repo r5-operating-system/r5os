@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - Icons for CPU Info and Quick Preview, a new mount_server and Godot
+
+**Problem.** CPU Info and Quick Preview had no icon of their own; CPU Info's window showed ActivityMonitor's. The mount_server's icon had a floppy disk and a CD. Godot's flat logo did not look like the icons next to it.
+
+**What changed.** CPU Info is a processor and Quick Preview a window with a picture. The mount_server has an NVMe board on Haiku's own drive; its rdef is now a copy in `distro/smb/src/servers/mount/`. Godot is its logo as a board standing on Haiku's floor axes. New `scripts/generate-info-icons.py` writes the first three, `scripts/generate-godot-icon.py` the last; `scripts/floor_icon.py` can keep some shapes of an existing icon and draw over them (`over()`).
+
+**Chosen.** By the owner from sketches: C1, Q3, N2 and G1 (`docs/design/ICON-PERSPECTIVE.md`, section 21, which also lists the icons still left).
+
+**License.** Godot's logo is CC-BY-4.0 (Andrea Calabró). `Godot.rdef` and `THIRD_PARTY_NOTICES.md` now say that it was changed.
+
+**Limits.** Godot's icon is in the `godot` package, not in the image: it shows after that package is packed and uploaded again. The two new icons are not in `icons/` yet.
+
+**Tested.** The four icons drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` of both scripts passes. Not built and not seen in R5 yet.
+
 ## 2026-12-22 - Packages: R5 remembers which source a package came from
 
 **Problem.** The Package Kit knows the repository while it downloads a package and then forgets it. With two sources that have the same package, an update could move it to the other one. It showed already: the store offered HaikuPorts' coreutils 9.12 as the update of R5's own coreutils 9.11.r5.1. The owner asked for R5 to remember the source (22 Dec 2026).

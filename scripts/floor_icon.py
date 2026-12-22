@@ -31,6 +31,7 @@ _spec.loader.exec_module(_gear)
 hull = _gear.hull
 grow = _gear.grow
 quoted = _gear.quoted
+style_bytes = _gear.style_bytes
 
 # The floor axes, from the object's front corner: U up the left floor edge
 # (two left per one up), V up the right one (one right per one up).
@@ -41,6 +42,7 @@ OUTLINE = 2.0					# the black line, units, outside each part
 SHADOW_ALPHA = 104				# as the Settings gear and Writan
 SHADOW_REACH = 0.3				# right shift per unit of height
 SHADOW_RISE = 0.14				# the floor's perspective
+IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 BLACK = ("solid", (0, 0, 0, 255))
 SHADOW = ("solid", (0, 0, 0, SHADOW_ALPHA))
 
@@ -163,6 +165,29 @@ def icon(parts, on_top=()) -> bytes:
 	for shape in shapes:
 		blob += shape
 	return bytes(blob)
+
+
+def over(data: bytes, keep, parts, count: int) -> bytes:
+	"""The shapes `keep` of the icon `data`, unchanged and without what the
+	others used, with the parts drawn over them. `count` is how many shapes
+	`data` must have, so another icon is looked at first."""
+	under = _Hvif(data)
+	if len(under.shapes) != count:
+		raise SystemExit(f"HVIF: {len(under.shapes)} shapes, not {count}")
+	shapes = [under.shapes[i] for i in keep]
+	style_at = {s: i for i, s in enumerate(sorted({shape.style for shape in shapes}))}
+	path_at = {p: i for i, p in enumerate(sorted({p for shape in shapes for p in shape.paths}))}
+	for shape in shapes:
+		shape.style = style_at[shape.style]
+		shape.paths = [path_at[p] for p in shape.paths]
+	top = _Hvif(icon(parts))
+	styles = [under.styles[s] for s in style_at] + top.styles
+	paths = [under.paths[p] for p in path_at] + top.paths
+	drawn = [shape.placed(0, 0, IDENTITY) for shape in shapes]
+	drawn += [bytes([10, shape.style + len(style_at), 1, shape.paths[0] + len(path_at), 0])
+		for shape in top.shapes]
+	return (b"ncif" + bytes([len(styles)]) + b"".join(styles) + bytes([len(paths)])
+		+ b"".join(paths) + bytes([len(drawn)]) + b"".join(drawn))
 
 
 def float24(value: float) -> bytes:
