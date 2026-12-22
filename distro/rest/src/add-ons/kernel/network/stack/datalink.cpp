@@ -514,16 +514,19 @@ set_ipv4_source(net_domain* domain, net_buffer* buffer, net_route* route)
 		|| !domain->address_module->is_empty_address(buffer->source, false))
 		return;
 
-	net_interface_address* address = NULL;
-	while (get_next_interface_address(route->interface_address->interface,
-			&address)) {
-		if (address->domain == domain && address->local != NULL
-			&& !domain->address_module->is_empty_address(address->local,
-				false)) {
-			domain->address_module->update_to(buffer->source, address->local);
-			put_interface_address(address);
+	Interface* interface = (Interface*)route->interface_address->interface;
+	for (size_t index = 0;; index++) {
+		InterfaceAddress* address = interface->AddressAt(index);
+		if (address == NULL)
 			return;
-		}
+		bool usable = address->domain == domain && address->local != NULL
+			&& !domain->address_module->is_empty_address(address->local,
+				false);
+		if (usable)
+			domain->address_module->update_to(buffer->source, address->local);
+		address->ReleaseReference();
+		if (usable)
+			return;
 	}
 }
 // SPDX-SnippetEnd
