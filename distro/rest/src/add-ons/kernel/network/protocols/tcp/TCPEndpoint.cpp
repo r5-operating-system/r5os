@@ -534,6 +534,7 @@ TCPEndpoint::TCPEndpoint(net_socket* socket)
 	fFlags(FLAG_OPTION_WINDOW_SCALE | FLAG_OPTION_TIMESTAMP
 		| FLAG_OPTION_SACK_PERMITTED | FLAG_AUTO_RECEIVE_BUFFER_SIZE)
 {
+	fLocalAddressPicked = false;
 	// TODO: to be replaced with a real read/write locking strategy!
 	mutex_init(&fLock, "tcp lock");
 
@@ -756,6 +757,17 @@ TCPEndpoint::Connect(const sockaddr* address)
 		((sockaddr_in &)_address).sin_port = ((sockaddr_in *)address)->sin_port;
 		address = (sockaddr *)&_address;
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The route of an earlier connection of this socket was for another peer.
+	if (fRoute != NULL) {
+		gDatalinkModule->put_route(Domain(), fRoute);
+		fRoute = NULL;
+		fFlags &= ~FLAG_LOCAL;
+	}
+	// SPDX-SnippetEnd
 
 	status_t status = _PrepareSendPath(address);
 	if (status < B_OK)
@@ -3422,11 +3434,27 @@ TCPEndpoint::_PrepareSendPath(const sockaddr* peer)
 			fFlags |= FLAG_LOCAL;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A local address that an earlier route picked belongs to that route; the
+	// port stays, and so does an address the program bound.
+	SocketAddressStorage local(AddressModule());
+	local.SetTo(*LocalAddress());
+	if (fLocalAddressPicked) {
+		uint16 port = local.Port();
+		local.SetToEmpty();
+		local.SetPort(port);
+	}
+	bool pick = local.IsEmpty(false);
+
 	// make sure connection does not already exist
-	status_t status = fManager->SetConnection(this, *LocalAddress(), peer,
+	status_t status = fManager->SetConnection(this, *local, peer,
 		fRoute->interface_address->local);
 	if (status < B_OK)
 		return status;
+	fLocalAddressPicked = pick;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper

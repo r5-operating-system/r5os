@@ -217,6 +217,13 @@ create_socket(int family, int type, int protocol, net_socket_private** _socket)
 	socket->family = family;
 	socket->type = type;
 	socket->protocol = protocol;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// ss_len stays 0, so it is not bound; unix sockets that are bound without
+	// a name set only that and the length
+	socket->address.ss_family = family;
+	// SPDX-SnippetEnd
 
 	status = get_domain_protocols(socket);
 	if (status != B_OK) {
