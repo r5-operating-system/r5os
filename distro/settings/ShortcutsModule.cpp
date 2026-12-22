@@ -46,6 +46,7 @@
 #include <MenuItem.h>
 #include <Message.h>
 #include <MessageFilter.h>
+#include <MessageRunner.h>
 #include <Messenger.h>
 #include <Path.h>
 #include <PopUpMenu.h>
@@ -80,6 +81,7 @@ static const uint32 kMsgSelect = 'ksSl';
 static const uint32 kMsgAdd = 'ksAd';
 static const uint32 kMsgRemove = 'ksRm';
 static const uint32 kMsgKeysRecorded = 'ksKy';
+static const uint32 kMsgRecordEnd = 'scre';
 static const uint32 kMsgKindProgram = 'ksKp';
 static const uint32 kMsgKindCommand = 'ksKc';
 static const uint32 kMsgActionText = 'ksTx';
@@ -538,6 +540,7 @@ public:
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
+	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				MakeFocus(bool focus = true);
 	virtual	void				WindowActivated(bool active);
 	virtual	BSize				MinSize();
@@ -564,6 +567,7 @@ private:
 			KeysFilter*			fFilter;
 			key_map*			fKeyMap;
 			char*				fKeyChars;
+			BMessageRunner*		fEndRunner;
 			bool				fRecording;
 			bool				fEnabled;
 };
@@ -598,6 +602,7 @@ KeysField::KeysField(const char* name)
 	fFilter(NULL),
 	fKeyMap(NULL),
 	fKeyChars(NULL),
+	fEndRunner(NULL),
 	fRecording(false),
 	fEnabled(true)
 {
@@ -752,6 +757,16 @@ KeysField::SetEnabled(bool enabled)
 
 
 void
+KeysField::MessageReceived(BMessage* message)
+{
+	if (message->what == kMsgRecordEnd)
+		StopRecording();
+	else
+		BView::MessageReceived(message);
+}
+
+
+void
 KeysField::StartRecording()
 {
 	if (fRecording || !fEnabled)
@@ -764,6 +779,10 @@ KeysField::StartRecording()
 	fHeld = "";
 	fRecording = true;
 	set_record_keys(true);
+	// input_server records no longer than this, so the field does not either
+	BMessage end(kMsgRecordEnd);
+	fEndRunner = new BMessageRunner(BMessenger(this), &end,
+		kRecordKeysTimeout, 1);
 	Invalidate();
 }
 
@@ -774,6 +793,8 @@ KeysField::StopRecording()
 	if (!fRecording)
 		return;
 	fRecording = false;
+	delete fEndRunner;
+	fEndRunner = NULL;
 	set_record_keys(false);
 	free(fKeyMap);
 	free(fKeyChars);
