@@ -1,11 +1,4 @@
 /*
- * SPDX-FileCopyrightText: Haiku, Inc.
- * SPDX-License-Identifier: MIT
- *
- * haiku/src/apps/bootmanager/BootManager.rdef, copied into R5; Haiku's file has no header of its
- * own. The program icon is R5's, in the MIT snippet below.
- */
-/*
  * Copyright 2008-2010, Haiku Inc. All rights reserved.
  * Distributed under the terms of the MIT License.
  *

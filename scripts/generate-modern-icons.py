@@ -464,7 +464,9 @@ def wanted_text(path: pathlib.Path, haiku: str, data: bytes, holders, what: str)
 	if path.is_file():
 		text = path.read_text(encoding="utf-8")
 	else:
-		text = screen.HAIKU_HEADER.format(where=haiku) + info.haiku_text(haiku)
+		text = info.haiku_text(haiku)
+		if "copyright" not in text[:text.find("resource")].lower():
+			text = screen.HAIKU_HEADER.format(where=haiku) + text
 	text = text.replace("resource vector_icon array {", "resource vector_icon {")
 	block = (opening(holders, what) + "resource vector_icon {\n" + floor.quoted(data)
 		+ "\n};\n// SPDX-SnippetEnd\n")
