@@ -656,3 +656,13 @@ The old objects of section 21's list, in one round. Each has three sketches: Ins
 **Chosen (owner, 22 Dec 2026): I1, K1, W1, D2 and S1.** `scripts/generate-modern-icons.py` writes them (`docs/ICONS.md`).
 
 Found on the way: Tracker's Disks icon on the desktop (`R_RootIcon` in `TrackerIcons.rdef`) is the old mount_server icon with the floppy disk and the CD. NetworkStatus still draws the tower computer.
+
+## 23. Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth (from 22 Dec 2026)
+
+Memory, MIDI Monitor and MusicCollection had another program's icon. Wi-Fi was flat, and Bluetooth had a paler shadow than the rest. Each has three sketches: Memory E1 to E3, MIDI Monitor N1 to N3, MusicCollection U1 to U3, Wi-Fi F1 to F3 and Bluetooth B1 to B3.
+
+![Round 1](icon-perspective/program5-round1.png)
+
+**Chosen (owner, 22 Dec 2026): E1, N1, U3, and the boards F2 and B2.** `scripts/generate-program-icons.py` writes them (`docs/ICONS.md`).
+
+Still left: Disks and NetworkStatus (section 22), and the thin outlines of Shortcuts, Keymap and Login.

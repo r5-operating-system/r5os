@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth: new icons
+
+**Problem.** Memory, MIDI Monitor and MusicCollection had the icon of Pairs, the MIDI server and MediaPlayer. Wi-Fi's icon was flat, and Bluetooth's shadow was paler than that of the other icons.
+
+**What changed.** Memory is four cards with a pair open, MIDI Monitor a keyboard with a note, MusicCollection three albums in a row. Wi-Fi and Bluetooth are the sign on a blue board. The bluetooth_server has the Bluetooth icon too. New `scripts/generate-program-icons.py` writes them. `Bluetooth.rdef` is now R5's copy, which `scripts/apply-bluetooth.py` puts over Haiku's.
+
+**Chosen.** By the owner from fifteen sketches (`docs/design/ICON-PERSPECTIVE.md`, section 23).
+
+**Limits.** The Wi-Fi and Bluetooth items in the Deskbar keep their own icons.
+
+**Tested.** Drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` passes. Not built and not seen in R5 yet.
+
 ## 2026-12-22 - Installer, CodyCam, Network, RemoteDesktop and DriveSetup: new icons
 
 **Problem.** Their icons showed a CD, a ball webcam, a tower computer, a torn picture and an open hard disk.

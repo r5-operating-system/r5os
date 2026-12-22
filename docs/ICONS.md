@@ -339,6 +339,10 @@ Godot is its own logo as a board that stands on the floor: the logo's curves pla
 
 Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 22): Installer is Haiku's box with a USB stick in place of the CD; CodyCam a webcam on a foot; Network Haiku's globe with a router; RemoteDesktop one desktop on a screen and on a laptop; DriveSetup Haiku's drive with a pie chart. The box, the globe and the drive are Haiku's own shapes. `scripts/generate-modern-icons.py` writes them into copies of the programs' Haiku rdefs under `distro/rest/src/`, and the Installer's also into the "Install R5" card of the welcome screen (`firstbootprompt/BootPrompt.rdef`); `--check` fails when one differs. Settings and Device Manager show the Network and DriveSetup icons by signature, so they change too.
 
+## Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth
+
+Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 23): Memory is four cards with a pair open, MIDI Monitor a keyboard with a note, MusicCollection three albums in a row, and Wi-Fi and Bluetooth are the sign on a blue board, two of a kind. The first three had the icon of Pairs, the MIDI server and MediaPlayer, which keep it. `scripts/generate-program-icons.py` writes them into the programs' rdefs, and the Bluetooth icon also into the bluetooth_server's; `--check` fails when one differs. The Settings pages show the Wi-Fi and Bluetooth icons by signature. The Deskbar's Wi-Fi and Bluetooth items have icons of their own and stay.
+
 ## The Patience and Doubles program icons
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
