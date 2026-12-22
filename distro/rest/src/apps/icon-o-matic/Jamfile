@@ -294,7 +294,9 @@ Application Icon-O-Matic :
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+	CheckView.cpp
 	FloorTools.cpp
+	IconCheck.cpp
 # SPDX-SnippetEnd
 	IconEditorApp.cpp
 	IconView.cpp
@@ -316,6 +318,7 @@ DoCatalogs Icon-O-Matic :
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+	CheckView.cpp
 	FloorTools.cpp
 # SPDX-SnippetEnd
 	SetPropertiesCommand.cpp

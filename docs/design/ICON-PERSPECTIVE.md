@@ -262,6 +262,8 @@ It runs with Windows Python and Pillow, like `scripts/write-stick.py`, and in WS
 
 Step 1, the drawing tools (Floor axes snap and grid, Add box, Add cylinder, Light, Add outline, Add shadow), is in `distro/rest/src/apps/icon-o-matic/FloorTools.{h,cpp}` (owner, 20 Dec 2026). Shift already selects points in Icon-O-Matic, so the axis snap needs no key in Floor axes mode. The Check panel is step 2.
 
+Step 2, the Check panel, is `IconCheck.{h,cpp}` (the measurements) and `gui/CheckView.{h,cpp}` (the panel) there (owner, 22 Dec 2026: right of the canvas, on and off in the Settings menu, a size warning under 56, advice only). The rule of section 5 is now in `docs/ICONS.md`, "The icon view", with the panel's numbers. Three numbers differ from section 6, after measuring again on the 29 Haiku icons and R5's 21: the size is the longest side instead of the width (17 of the 21 and 7 of the 29 are narrower than 56, but every Haiku icon is at least 59 on its longest side); a shadow that reaches past the object on neither side is not "to the left" (Aomi, Appsolutely); and the floor axes warn under 5 %. The `icon-view` check of pull requests is not built.
+
 | Piece | Existing class or code | Missing |
 |---|---|---|
 | Canvas, zoom, the icon at 16/32/64 beside it | `CanvasView`, `IconView` (Icon-O-Matic) | – |
