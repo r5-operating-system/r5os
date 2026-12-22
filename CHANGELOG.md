@@ -22,7 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** An account that already has the old Disks icon in its MIME database keeps it. The five pictures show only in the Deskbar's classic style; the modern style draws symbols. Correction to the entry below: MusicCollection is not in the regular image, so its new icon does not show there.
 
-**Tested.** Drawn in Python at 16, 32 and 64 pixels. Disks and the program icon of NetworkStatus meet every number of the icon rule; the picture for no device is smaller than the rule asks, because it has no cable. `--check` passes. Not built and not seen in R5 yet.
+**Tested.** Drawn in Python at 16, 32 and 64 pixels. Disks and the program icon of NetworkStatus meet every number of the icon rule; the picture for no device is smaller than the rule asks, because it has no cable. `--check` passes. Built and seen in QEMU (KVM, 1280x800): NetworkStatus in Tracker. Not seen: Disks on the desktop, and the five pictures in the classic Deskbar.
 
 ## 2026-12-22 - Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth: new icons
 
@@ -34,7 +34,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The Wi-Fi and Bluetooth items in the Deskbar keep their own icons.
 
-**Tested.** Drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` passes. Not built and not seen in R5 yet.
+**Tested.** Drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` passes. Built and seen in QEMU (KVM, 1280x800): Memory, MIDI Monitor, Wi-Fi, Bluetooth and the bluetooth_server in Tracker, Wi-Fi and Bluetooth also on their Settings pages. MusicCollection was not seen: it is not in the regular image.
 
 ## 2026-12-22 - Installer, CodyCam, Network, RemoteDesktop and DriveSetup: new icons
 
@@ -44,7 +44,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen.** By the owner from fifteen sketches (`docs/design/ICON-PERSPECTIVE.md`, section 22).
 
-**Tested.** Drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` passes. Not built and not seen in R5 yet.
+**Tested.** Drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` passes. Built and seen in QEMU (KVM, 1280x800): all five in Tracker, Network also on the Connections page of Settings. Not seen: the "Install R5" card on the installation medium, and Device Manager.
 
 ## 2026-12-22 - Icons for CPU Info and Quick Preview, a new mount_server and Godot
 
@@ -58,7 +58,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Godot's icon is in the `godot` package, not in the image: it shows after that package is packed and uploaded again. The two new icons are not in `icons/` yet.
 
-**Tested.** The four icons drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` of both scripts passes. Not built and not seen in R5 yet.
+**Tested.** The four icons drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` of both scripts passes. Built and seen in QEMU (KVM, 1280x800): CPU Info in Tracker, the Deskbar and its own window, Quick Preview and the mount_server in Tracker. Godot was not seen; its package has to be packed again.
 
 ## 2026-12-22 - Packages: R5 remembers which source a package came from
 
