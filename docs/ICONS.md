@@ -341,6 +341,10 @@ Login's program icon is an R5 sign-in card lying on the floor with Haiku's close
 
 Haiku's own icons with the black line of the others (owner, 22 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 25). Haiku draws the line round Keymap's keys 3 units wide in place of 4, and in Shortcuts the line round the pressed keys blue. In R5 the pressed keys themselves are blue, without Haiku's leaf. `scripts/generate-key-icons.py` writes both into the copies in `distro/rest/src/preferences/`, and `--check` fails when one differs. Settings shows both icons by the program's signature.
 
+## The Tracker and Deskbar icons
+
+Haiku's own icons with R5's windows (owner, 22 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 26). The brown dog with a window and the desk with windows and cubes come from BeOS, so the dog, the desk, the cubes and the yellow tabs stay. The windows have R5's thin edge in place of thick gray frames, and the dog has light in its eyes. `scripts/generate-desktop-icons.py` writes them into copies of four rdef files in `distro/rest/src/`: both programs and the preferences programs of both. `--check` fails when one differs.
+
 ## The Aomi program icon
 
 Aomi's program icon is Haiku's WebPositive icon in Aomi's colours (owner, 20 Dec 2026): the surfer, all white, on a globe of lagoon water without land, a blue board and a spray of lagoon water in place of the fire. WebPositive stays installed, so Aomi does not use its icon unchanged. `scripts/generate-aomi-icon.py` reads WebPositive's HVIF from the Haiku tree and changes only colour bytes and leaves out the land shape; it writes `Aomi.rdef` and `distro/artwork/aomi-icon.hvif`, and `--check` fails when either differs. Do not edit the bytes by hand. `distro/artwork/aomi-icon.svg` is the earlier icon (the pebble shape with a ring), kept as a record; nothing reads it. The design rounds are in `docs/design/ICON-PERSPECTIVE.md`, section 11.

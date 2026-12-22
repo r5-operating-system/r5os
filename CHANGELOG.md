@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - Tracker and Deskbar icons: R5's windows
+
+**Problem.** The windows in both icons had thick gray beveled frames, which no longer look like the windows on screen.
+
+**What changed.** The windows are flat with a thin edge and a yellow tab, like R5's. Tracker's dog has light in its eyes and on its nose. The dog, the desk and the cubes are Haiku's and did not change: they come from BeOS. The preferences programs of both have the same icons. New `scripts/generate-desktop-icons.py`.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 26).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 % on both. `--check` passes. Not built and not seen in R5 yet.
+
 ## 2026-12-22 - Shortcuts, Keymap and Login icons: the same black outline as the rest
 
 **Problem.** These three had less black round them than the other icons, so they looked faint. Shortcuts had a blue line round two keys, Keymap a thinner line, and in Login the padlock's line shrank with the padlock.

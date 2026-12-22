@@ -46,7 +46,7 @@ SNIPPET = (
 	"// SPDX-SnippetCopyrightText: Haiku, Inc.\n"
 	"// SPDX-License-Identifier: MIT\n"
 	"// {what} (owner, 22 Dec 2026).\n"
-	"// Written by scripts/generate-key-icons.py; do not edit the bytes by hand.\n")
+	"// Written by scripts/{script}; do not edit the bytes by hand.\n")
 
 LINE = 4
 KEYMAP_PLACE = (0.94, 0.0, 0.0, 0.94, 0.2, 1.5)	# room for the wider line
@@ -70,7 +70,7 @@ def _haiku_text(source: str) -> str:
 		capture_output=True).stdout.decode("utf-8").replace("\r\n", "\n")
 
 
-def _haiku_icon(source: str) -> bytes:
+def haiku_icon(source: str) -> bytes:
 	text = _haiku_text(source)
 	block = text[text.index("resource vector_icon"):]
 	return bytes.fromhex("".join(re.findall(r'\$"([0-9A-Fa-f]+)"', block[:block.index("};")])))
@@ -116,12 +116,13 @@ ICONS = (
 )
 
 
-def wanted_text(copy: pathlib.Path, haiku: str, data: bytes, what: str) -> str:
+def wanted_text(copy: pathlib.Path, haiku: str, data: bytes, what: str,
+		script: str = "generate-key-icons.py") -> str:
 	if copy.is_file():
 		text = copy.read_text(encoding="utf-8")
 	else:
 		text = HAIKU_HEADER.format(where=haiku) + _haiku_text(haiku)
-	block = (SNIPPET.format(what=what) + "resource vector_icon {\n" + floor.quoted(data)
+	block = (SNIPPET.format(what=what, script=script) + "resource vector_icon {\n" + floor.quoted(data)
 		+ "\n};\n// SPDX-SnippetEnd\n")
 	text = floor.replace_icon(text, block, copy.name)
 	return "\n".join(line.rstrip() for line in text.rstrip("\n").split("\n")) + "\n"
@@ -132,7 +133,7 @@ def main() -> int:
 	status = 0
 	for haiku, make, what in ICONS:
 		copy = ROOT / haiku.replace("haiku/src/", "distro/rest/src/", 1)
-		data = make(_haiku_icon(haiku))
+		data = make(haiku_icon(haiku))
 		text = wanted_text(copy, haiku, data, what)
 		if check:
 			live = copy.read_text(encoding="utf-8") if copy.is_file() else ""
