@@ -28,6 +28,7 @@
 
 #include <Message.h>
 #include <NetworkAddress.h>
+#include <NetworkDevice.h>
 #include <NetworkInterface.h>
 #include <OS.h>
 #include <String.h>
@@ -330,10 +331,15 @@ DHCPv6Client::_OpenSocket(uint32& ifIndex)
 	if (socket < 0)
 		return -1;
 
+	// every card has a client on this port, each with its own address
+	int reuse = 1;
+	setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
 	int hops = 1;
 	setsockopt(socket, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, &hops, sizeof(hops));
-	if (setsockopt(socket, SOL_SOCKET, SO_BINDTODEVICE, &ifIndex,
-			sizeof(ifIndex)) < 0) {
+	// the number of the device, which is not that of the interface
+	uint32 deviceIndex = BNetworkDevice(Device()).Index();
+	if (setsockopt(socket, SOL_SOCKET, SO_BINDTODEVICE, &deviceIndex,
+			sizeof(deviceIndex)) < 0) {
 		syslog(LOG_ERR, "dhcpv6 %s: SO_BINDTODEVICE: %s\n", Device(),
 			strerror(errno));
 		close(socket);

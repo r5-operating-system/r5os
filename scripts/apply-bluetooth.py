@@ -335,9 +335,9 @@ def main() -> int:
         LAUNCH_BLOCK,
         "bluetooth launch image")
     # Step 3b: the Bluetooth program replaces Haiku's Bluetooth preferences
-    # (its Jamfile over theirs; their Bluetooth.rdef, signature and icon,
-    # stays), and the Deskbar item bluetooth_deskbar with its user launch job.
-    copy_files(SRC / "app", ("BluetoothApp.cpp", "Jamfile"),
+    # (its Jamfile and Bluetooth.rdef over theirs: their signature, R5's
+    # icon), and the Deskbar item bluetooth_deskbar with its user launch job.
+    copy_files(SRC / "app", ("BluetoothApp.cpp", "Bluetooth.rdef", "Jamfile"),
         HAIKU / "src" / "preferences" / "bluetooth", "Bluetooth program")
     copy_files(SRC / "deskbar", ("BluetoothDeskbar.cpp", "BluetoothDeskbar.rdef",
         "Jamfile"), HAIKU / "src" / "servers" / "bluetooth_deskbar",
