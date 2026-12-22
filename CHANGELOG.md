@@ -26,6 +26,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The same rules in Python on 50 icons: all 29 Haiku icons pass every row; of R5's 21, nine warn for size (42 to 54) and Login for its outline (71 %). Not built and not run in QEMU yet; the panel's own numbers can differ slightly, because it uses Haiku's renderer.
 
+## 2026-12-22 - Packages: R5 remembers which source a package came from
+
+**Problem.** The Package Kit knows the repository while it downloads a package and then forgets it. With two sources that have the same package, an update could move it to the other one. It showed already: the store offered HaikuPorts' coreutils 9.12 as the update of R5's own coreutils 9.11.r5.1. The owner asked for R5 to remember the source (22 Dec 2026).
+
+**What changed, Package Kit.** New private class `PackageSource` (`headers/private/package/PackageSource.h`, in `libpackage.so`). `BPackageManager` writes the repository's name and identifier on each package file it downloads, as the attributes `SYS:PACKAGE_SOURCE` and `SYS:PACKAGE_SOURCE_ID`; they go with the file into the packages folder and away with it. `Update()` and `FullSync()` take the packages of that name in every other repository out of the solver, so pkgman, SoftwareUpdater and the store follow the same rule. A package whose source is not known is updated as before. Installing is not limited: that is how a person changes the source.
+
+**What changed, image and R5's updates.** `r5_late_image` writes `/boot/system/non-packaged/data/r5/package-sources`, the source of each package in the image by file name: R5's own from `distro/packages/packages.sha256` and `r5servo.sha256`, the rest HaikuPorts. The update service and the offline install mark what they install as R5's.
+
+**What changed, Appsolutely.** An update comes from the app's own source. "Now also from R5" is every app from another source that R5's source can install, with "from HaikuPorts" from the record and no longer guessed from the version. Source on the app page is where an installed app came from. When the update is not the version the page shows, the version and its source stand under Update. With the same version in two sources, Versions marks only the one it came from as installed.
+
+**Limits.** A package already installed by an older R5, and one installed from a file, has no source until it is updated or installed again. A package R5 builds itself (Mesa, SDL, libarchive, coreutils, wpa_supplicant) now gets its updates, security fixes too, only from R5. libsolv keeps a package with its vendor on its own: R5's packages say "R5OS", the Godot editor "R5 Operating System". `package_repo` refuses a repository with two vendors, so R5's repository needs one.
+
+**How tested.** Two AMD64 builds with `build-locked.sh` (jam exit 0); the last is the merged code. QEMU at 1280x800 with a test repository on the host that has R5's identifier and priority 1. The image's list has 127 packages, 32 from R5. `pkgman install tree` from HaikuPorts put both attributes on the file, and they were still there after the activation. With tree 99.0 (the same vendor) in the test source, `pkgman update` did not offer it and `pkgman update tree` had nothing to do; with the attributes removed it did offer 99.0. vision, with 0.10.9 in the test source, was offered HaikuPorts' 0.10.6-3, and coreutils 9.99 came from R5's identifier. In the store, tree showed "from HaikuPorts", and Switch to R5 installed 99.0 and marked it R5. No process or debugger left after quitting. The first control did not count: the test source had another vendor, and libsolv kept the package by itself. Not tested: SoftwareUpdater's window, R5's own update service with the mark, the offline install, a CD start, hardware.
+
 ## 2026-12-22 - Appsolutely: third review
 
 **Problem.** The owner asked for another review of the store's code and for everything found to be fixed. The lead read the store's own files and the R5 changes in the engine, then compared the old and the new build in QEMU.
