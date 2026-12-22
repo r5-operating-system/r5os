@@ -1883,10 +1883,10 @@ LaunchDaemon::_HandleGetLaunchLog(BMessage* message)
 			if (status == B_OK)
 				status = request.AddMessage("filter", &filter);
 		}
-		if (status == B_OK)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		if (status == B_OK)
 			status = _SendToSession(session, &request, &reply);
 // SPDX-SnippetEnd
 		if (status == B_OK)
@@ -2580,18 +2580,18 @@ LaunchDaemon::_ForwardEventMessage(uid_t user, BMessage* message)
 
 	// Forward event to user launch_daemon(s)
 	if (user == 0) {
-		for (SessionMap::iterator iterator = fSessions.begin();
-				iterator != fSessions.end();) {
-			Session* session = iterator->second;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+		for (SessionMap::iterator iterator = fSessions.begin();
+				iterator != fSessions.end();) {
+			// _SendToSession() may drop the session
+			Session* session = iterator->second;
 			iterator++;
-				// _SendToSession() may drop the session
 			_SendToSession(session, message);
-// SPDX-SnippetEnd
 				// ignore reply
 		}
+// SPDX-SnippetEnd
 	} else {
 		Session* session = FindSession(user);
 // SPDX-SnippetBegin
