@@ -1085,6 +1085,11 @@ nvme_disk_bounced_io(nvme_disk_handle* handle, io_request* request)
 		}
 
 		request->OperationFinished(&operation);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 146e6de6d9, ported 2026)
+		// SPDX-License-Identifier: MIT
+		request->SetUnfinished();
+		// SPDX-SnippetEnd
 
 		handle->info->dma_resource.RecycleBuffer(operation.Buffer());
 
@@ -1097,10 +1102,14 @@ nvme_disk_bounced_io(nvme_disk_handle* handle, io_request* request)
 	release_sem(handle->info->dma_buffers_sem);
 
 	// Notify() also takes care of UnlockMemory().
-	if (status != B_OK && request->Status() == B_OK)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 146e6de6d9, ported 2026)
+	// SPDX-License-Identifier: MIT
+	if (request->Status() >= B_OK)
 		request->SetStatusAndNotify(status);
 	else
 		request->NotifyFinished();
+	// SPDX-SnippetEnd
 	return status;
 }
 
@@ -1111,8 +1120,14 @@ do_io(nvme_disk_handle* handle, io_request* request)
 	CALLED();
 
 	const off_t ns_end = (handle->info->capacity * handle->info->block_size);
-	if ((request->Offset() + (off_t)request->Length()) > ns_end)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 146e6de6d9, ported 2026)
+	// SPDX-License-Identifier: MIT
+	if ((request->Offset() + (off_t)request->Length()) > ns_end) {
+		request->SetStatusAndNotify(ERANGE);
 		return ERANGE;
+	}
+	// SPDX-SnippetEnd
 
 	nvme_io_request nvme_request;
 	memset(&nvme_request, 0, sizeof(nvme_io_request));
@@ -1128,6 +1143,11 @@ do_io(nvme_disk_handle* handle, io_request* request)
 		status = buffer->LockMemory(request->TeamID(), request->IsWrite());
 		if (status != B_OK) {
 			TRACE_ERROR("failed to lock memory: %s\n", strerror(status));
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 146e6de6d9, ported 2026)
+			// SPDX-License-Identifier: MIT
+			request->SetStatusAndNotify(status);
+			// SPDX-SnippetEnd
 			return status;
 		}
 		// SetStatusAndNotify() takes care of unlocking memory if necessary.
@@ -1334,9 +1354,13 @@ nvme_disk_io(void* cookie, io_request* request)
 
 	while (!owner.requests_queue.IsEmpty()) {
 		request = owner.requests_queue.RemoveHead();
-		status_t status = do_io(handle, request);
-		if (status != B_OK && !request->IsFinished())
-			request->SetStatusAndNotify(status);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: Haiku, Inc. (Haiku commit 146e6de6d9, ported 2026)
+		// SPDX-License-Identifier: MIT
+		// do_io() has always notified the request when it returns, so the
+		// request may be deleted already.
+		do_io(handle, request);
+		// SPDX-SnippetEnd
 	}
 
 	requestOwnersLocker.Lock();
