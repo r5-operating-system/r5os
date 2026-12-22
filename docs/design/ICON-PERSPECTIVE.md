@@ -676,3 +676,13 @@ Disks has three sketches, H1 to H3, and NetworkStatus T1 to T3. NetworkStatus ke
 **Chosen (owner, 22 Dec 2026): H2 and T2, and the five Deskbar pictures of NetworkStatus drawn the same way.** `scripts/generate-modern-icons.py` writes them (`docs/ICONS.md`).
 
 Still left: the thin outlines of Shortcuts, Keymap and Login. Other old objects seen on the way, not asked for: the floppy disk on the Downloads folder and the tower computer of the print_server and the print_addon_server.
+
+## 29. Sounds (from 23 Dec 2026)
+
+Haiku's icon is a hand bell with thin lines for its sound; 40 % of its lines follow the floor axes. Asked by the owner.
+
+**Round 1.** G1 a dark speaker with sound waves; G2 that speaker with a note; G3 two speakers; G4 blue headphones; G5 a wooden speaker with sound waves.
+
+![Round 1](icon-perspective/sounds-round1.png)
+
+**Chosen (owner, 23 Dec 2026): G5.** `scripts/generate-sounds-icon.py` writes it.

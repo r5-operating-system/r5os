@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Sounds: a wooden speaker as its icon
+
+**Problem.** Haiku's hand bell did not fit the other icons.
+
+**What changed.** Sounds and the Sound page of Settings show a wooden speaker with two blue sound waves. New `scripts/generate-sounds-icon.py`.
+
+**Chosen.** By the owner from five sketches (`docs/design/ICON-PERSPECTIVE.md`, section 29).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 %. `--check` passes. Not built and not seen in R5 yet.
+
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 
 **Problem.** Keyboard, Special keys showed a warning next to Option and Command on the default layout. US-International has right Alt as Option, so that it works as AltGr; that is how the layout is meant, not a mistake (#5676).
