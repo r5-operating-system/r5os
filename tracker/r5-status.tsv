@@ -3096,7 +3096,7 @@ id	r5_status	branch	commit	notes
 18602	open			
 18604	open			
 18605	open			
-18610	open			
+18610	fixed			Bind() passes on reuseAddr; the same address needs SO_REUSEPORT (checked 22 Dec 2026)
 18611	open			
 18613	open			
 18615	open			

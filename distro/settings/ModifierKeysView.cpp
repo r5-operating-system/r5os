@@ -83,6 +83,7 @@ ModifierKeysView::ModifierKeysView()
 {
 	fCurrentMap = (key_map*)calloc(1, sizeof(key_map));
 	fSavedMap = (key_map*)calloc(1, sizeof(key_map));
+	fHasShippedMap = false;
 
 	BStringView* keyRole = new BStringView("key role",
 		B_TRANSLATE_COMMENT("Role", "As in the role of a modifier key"));
@@ -169,10 +170,13 @@ ModifierKeysView::AttachedToWindow()
 
 
 void
-ModifierKeysView::SetMap(const key_map& map)
+ModifierKeysView::SetMap(const key_map& map, const key_map* shipped)
 {
 	memcpy(fCurrentMap, &map, sizeof(key_map));
 	memcpy(fSavedMap, &map, sizeof(key_map));
+	fHasShippedMap = shipped != NULL;
+	if (shipped != NULL)
+		fShippedMap = *shipped;
 	_UpdateStatus();
 }
 // SPDX-SnippetEnd
@@ -343,15 +347,44 @@ ModifierKeysView::_MarkMenuItems()
 {
 	_MarkMenuItem("caps lock", fCapsMenu, fCurrentMap->caps_key, fCurrentMap->caps_key);
 		// mark but don't set unmatched for Caps Lock
-	fShiftField->SetUnmatched(_MarkMenuItem("shift", fShiftMenu,
-		fCurrentMap->left_shift_key, fCurrentMap->right_shift_key) == false);
-	fControlField->SetUnmatched(_MarkMenuItem("control", fControlMenu,
-		fCurrentMap->left_control_key, fCurrentMap->right_control_key) == false);
-	fOptionField->SetUnmatched(_MarkMenuItem("option", fOptionMenu,
-		fCurrentMap->left_option_key, fCurrentMap->right_option_key) == false);
-	fCommandField->SetUnmatched(_MarkMenuItem("command", fCommandMenu,
-		fCurrentMap->left_command_key, fCurrentMap->right_command_key) == false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Every item is marked, also for a role that needs no warning.
+	bool shiftMatched = _MarkMenuItem("shift", fShiftMenu,
+		fCurrentMap->left_shift_key, fCurrentMap->right_shift_key);
+	fShiftField->SetUnmatched(!shiftMatched
+		&& !_IsShipped(&key_map::left_shift_key, &key_map::right_shift_key));
+	bool controlMatched = _MarkMenuItem("control", fControlMenu,
+		fCurrentMap->left_control_key, fCurrentMap->right_control_key);
+	fControlField->SetUnmatched(!controlMatched
+		&& !_IsShipped(&key_map::left_control_key, &key_map::right_control_key));
+	bool optionMatched = _MarkMenuItem("option", fOptionMenu,
+		fCurrentMap->left_option_key, fCurrentMap->right_option_key);
+	fOptionField->SetUnmatched(!optionMatched
+		&& !_IsShipped(&key_map::left_option_key, &key_map::right_option_key));
+	bool commandMatched = _MarkMenuItem("command", fCommandMenu,
+		fCurrentMap->left_command_key, fCurrentMap->right_command_key);
+	fCommandField->SetUnmatched(!commandMatched
+		&& !_IsShipped(&key_map::left_command_key, &key_map::right_command_key));
+	// SPDX-SnippetEnd
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the shipped keymap has the same two keys for a role. Haiku's
+	US-International has right Alt as Option, so that it works as AltGr.
+*/
+bool
+ModifierKeysView::_IsShipped(uint32 key_map::*left,
+	uint32 key_map::*right) const
+{
+	return fHasShippedMap && fCurrentMap->*left == fShippedMap.*left
+		&& fCurrentMap->*right == fShippedMap.*right;
+}
+// SPDX-SnippetEnd
 
 
 bool

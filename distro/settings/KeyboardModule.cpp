@@ -443,6 +443,7 @@ public:
 			// The keymap
 			Keymap&				CurrentMap() { return fCurrent; }
 			const BString&		KeymapName() const { return fName; }
+			status_t			ShippedKeymap(Keymap& keymap) const;
 			const char*			TranslatedKeymapName(const char* name);
 			const char*			TranslatedDrawingName(const char* name);
 			status_t			ChooseKeymap(const entry_ref& ref);
@@ -470,7 +471,6 @@ public:
 
 private:
 			void				_Changed();
-			status_t			_ShippedKeymap(Keymap& keymap) const;
 
 			KeyboardView*		fView;
 			SettingsContext*	fContext;
@@ -873,7 +873,9 @@ KeyboardView::Refresh()
 	fNumLock->SetValue(fModule->NumLockAtStart()
 		? B_CONTROL_ON : B_CONTROL_OFF);
 
-	fModifierKeys->SetMap(fModule->CurrentMap().Map());
+	Keymap shipped;
+	fModifierKeys->SetMap(fModule->CurrentMap().Map(),
+		fModule->ShippedKeymap(shipped) == B_OK ? &shipped.Map() : NULL);
 	for (size_t i = 0; i < B_COUNT_OF(kDeadKeys); i++) {
 		fDeadKeys[i]->SetValue(fModule->DeadKeyOn(i)
 			? B_CONTROL_ON : B_CONTROL_OFF);
@@ -1360,7 +1362,7 @@ KeyboardModule::SetDeadKeyOn(int32 index, bool on)
 	BString trigger;
 	if (on) {
 		Keymap shipped;
-		if (_ShippedKeymap(shipped) == B_OK)
+		if (ShippedKeymap(shipped) == B_OK)
 			shipped.GetDeadKeyTrigger(kDeadKeys[index], trigger);
 		if (trigger.IsEmpty())
 			trigger = kDeadKeyFallback[index];
@@ -1372,7 +1374,7 @@ KeyboardModule::SetDeadKeyOn(int32 index, bool on)
 
 //! The chosen keymap as it was shipped, or Haiku's default one.
 status_t
-KeyboardModule::_ShippedKeymap(Keymap& keymap) const
+KeyboardModule::ShippedKeymap(Keymap& keymap) const
 {
 	entry_ref ref;
 	if (find_keymap(fName.String(), ref) != B_OK
@@ -1536,7 +1538,7 @@ KeyboardModule::CanApplyDefaults() const
 		return true;
 	}
 	Keymap shipped;
-	return _ShippedKeymap(shipped) == B_OK && shipped != fCurrent;
+	return ShippedKeymap(shipped) == B_OK && shipped != fCurrent;
 }
 
 
