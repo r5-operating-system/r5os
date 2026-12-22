@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Icon-O-Matic follows dark mode, and the crash window says R5
+
+**Problem.** Icon-O-Matic's Properties list stayed white in dark mode (#5765). The crash window said "Haiku will terminate the application" (#5761).
+
+**What changed.** The Properties list takes its background, text, lines and selection from the interface colors, and redraws when they change. `PropertyListView.cpp` and `PropertyItemView.cpp/.h` are now in `distro/rest`. The crash window says R5 in both of its sentences.
+
+**Also checked.** #5500 said that the crash window goes away by itself for a person's program. It does not: a program that crashes as uid 1001 keeps its window until someone answers it. In the test of #5500 the test harness pressed Enter every 20 seconds, and that is the window's default button. Nothing in R5 had to change.
+
+**Tested.** Built, and run in QEMU (KVM, 1280x800): Icon-O-Matic in light and dark with an open icon, and a program that crashes on purpose; its window was still there after 28 seconds without a key.
+
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 
 **Problem.** Keyboard, Special keys showed a warning next to Option and Command on the default layout. US-International has right Alt as Option, so that it works as AltGr; that is how the layout is meant, not a mistake (#5676).
