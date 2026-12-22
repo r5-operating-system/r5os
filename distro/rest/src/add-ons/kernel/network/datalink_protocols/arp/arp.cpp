@@ -793,7 +793,7 @@ arp_find_defense(uint32 deviceIndex, in_addr_t address)
 	for (int32 i = 0; i < ARP_MAX_DEFENSES; i++) {
 		if (sDefenses[i].device_index == deviceIndex
 			&& sDefenses[i].address == address)
-			return &sDefenses[i];
+			return sDefenses + i;
 	}
 	return NULL;
 }
