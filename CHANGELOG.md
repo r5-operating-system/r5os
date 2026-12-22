@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Accounts: your own launch files run when you sign in
+
+**Problem.** Jobs and services in `~/config/settings/launch` never ran (#5214). In Haiku the launch_daemon of the session runs as the user. In R5 the session is started by the system launch_daemon, which must not run a person's files as uid 0, so they were skipped.
+
+**What changed.** After sign-in the system launch_daemon starts a second one for the person, with that person's groups, gid, uid, home and environment, and with no open files of the system one. It reads only the person's own files, so nothing of R5's desktop starts twice. It registers once with the system daemon, which passes `launch_roster` requests on to it. A person can suspend that daemon, so the system one waits at most a second for an answer and drops a session that keeps answering slowly. At log out Login ends it before the person's programs, or it would start them again.
+
+`docs/MULTIUSER.md` and the R5Book page on porting to multi-user describe it.
+
+**Limits.** In Safe Mode these files do not run. A dropped session comes back at the next sign-in.
+
+**Tested.** Built, and run in QEMU (KVM) as uid 1001. A plain job, one with an environment script, one that waits for the network and a service all ran as uid 1001 with that person's groups, HOME and PATH, and without open files of the daemon. `launch_roster` lists, stops and starts them, and a killed service comes back. With the person's daemon suspended the system one answered in under a second. After log out nothing of the person was left, and after signing in again the jobs ran again. Two independent reviews of the code; their findings are fixed.
+
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 
 **Problem.** Keyboard, Special keys showed a warning next to Option and Command on the default layout. US-International has right Alt as Option, so that it works as AltGr; that is how the layout is meant, not a mistake (#5676).
