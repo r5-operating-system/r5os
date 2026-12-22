@@ -94,6 +94,16 @@ IconEditorApp::QuitRequested()
 			continue;
 		// Try to cast the window while the pointer must be valid.
 		MainWindow* mainWindow = dynamic_cast<MainWindow*>(window);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The window's MSG_WINDOW_CLOSED waits until this method is done,
+		// which is after _StoreSettings().
+		if (mainWindow != NULL) {
+			mainWindow->StoreSettings(&fLastWindowSettings);
+			fLastWindowFrame = mainWindow->Frame();
+		}
+// SPDX-SnippetEnd
 		window->Unlock();
 		if (mainWindow == NULL)
 			continue;
