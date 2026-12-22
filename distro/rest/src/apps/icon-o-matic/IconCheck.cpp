@@ -385,7 +385,7 @@ icon_check(const Icon* icon, icon_check_info* info)
 {
 	if (info == NULL)
 		return B_BAD_VALUE;
-	memset(info, 0, sizeof(icon_check_info));
+	*info = icon_check_info();
 	if (icon == NULL)
 		return B_BAD_VALUE;
 
