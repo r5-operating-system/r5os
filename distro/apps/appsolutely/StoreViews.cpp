@@ -22,6 +22,7 @@
 #include <R5UI.h>
 #include <Region.h>
 #include <StringView.h>
+#include <UnicodeChar.h>
 #include <Window.h>
 #include <WindowEffects.h>
 
@@ -141,6 +142,25 @@ store_empty_group(BView* group)
 		return;
 	for (int32 i = layout->CountItems() - 1; i >= 0; i--)
 		delete layout->RemoveItem(i);
+}
+
+
+BString
+store_capitals(const char* text)
+{
+	BString capitals;
+	const char* next = text;
+	while (next != NULL && *next != '\0') {
+		const char* start = next;
+		uint32 upper = BUnicodeChar::ToUpper(BUnicodeChar::FromUTF8(&next));
+		if (next == start)
+			break;
+		char buffer[8];
+		char* end = buffer;
+		BUnicodeChar::ToUTF8(upper, &end);
+		capitals.Append(buffer, end - buffer);
+	}
+	return capitals;
 }
 
 
@@ -331,8 +351,7 @@ StoreBanner::AddApp(const char* packageName, const char* kicker, const char* tit
 {
 	App app;
 	app.name = packageName;
-	app.kicker = kicker;
-	app.kicker.ToUpper();
+	app.kicker = store_capitals(kicker);
 	app.title = title;
 	app.summary = summary;
 	app.madeForR5 = madeForR5;
@@ -373,6 +392,23 @@ StoreBanner::PackageNameAt(int32 index) const
 	if (index < 0 || index >= static_cast<int32>(fApps.size()))
 		return NULL;
 	return fApps[index].name.String();
+}
+
+
+/*!	Takes the page of an app away, when its screenshot did not come. */
+void
+StoreBanner::RemoveApp(const char* packageName)
+{
+	for (int32 i = CountApps() - 1; i >= 0; i--) {
+		if (fApps[i].name != packageName)
+			continue;
+		delete fApps[i].picture;
+		fApps.erase(fApps.begin() + i);
+		if (fCurrent > i || fCurrent >= CountApps())
+			fCurrent = std::max(static_cast<int32>(0), fCurrent - 1);
+	}
+	_PlaceButton();
+	Invalidate();
 }
 
 

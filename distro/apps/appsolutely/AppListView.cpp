@@ -1164,10 +1164,12 @@ AppListView::AttachedToWindow()
 void
 AppListView::Draw(BRect updateRect)
 {
-	// Rows that wrap their line are measured at the width they are drawn
-	// at: rows added while the page was hidden were measured at the
-	// width the list had then (lead, 21 Dec 2026: a word per line).
-	if (fWrapsLines && CountItems() > 0 && Bounds().Width() != fMeasuredWidth) {
+	// Rows that wrap their line, or an open row's detail, are measured at
+	// the width they are drawn at: rows added while the page was hidden
+	// were measured at the width the list had then (lead, 21 Dec 2026: a
+	// word per line).
+	bool wraps = fWrapsLines || fOpenIndex >= 0;
+	if (wraps && CountItems() > 0 && Bounds().Width() != fMeasuredWidth) {
 		FrameResized(Bounds().Width(), Bounds().Height());
 		Invalidate();
 		return;
@@ -1204,15 +1206,16 @@ AppListView::MouseDown(BPoint where)
 	int32 index = IndexOf(where);
 	AppRowItem* item = dynamic_cast<AppRowItem*>(ItemAt(index));
 	if (item != NULL) {
+		int32 buttons = B_PRIMARY_MOUSE_BUTTON;
+		if (Window()->CurrentMessage() != NULL)
+			Window()->CurrentMessage()->FindInt32("buttons", &buttons);
+		// only the primary button presses: a right click on Uninstall asks
+		// for the menu, it does not uninstall
 		int32 action = item->ActionAt(this, where, ItemFrame(index));
-		if (action >= 0) {
+		if (action >= 0 && (buttons & B_PRIMARY_MOUSE_BUTTON) != 0) {
 			_SendAction(item, item->ActionWhat(action));
 			return;
 		}
-
-		int32 buttons = 0;
-		if (Window()->CurrentMessage() != NULL)
-			Window()->CurrentMessage()->FindInt32("buttons", &buttons);
 		if (fContextMenu && (buttons & B_SECONDARY_MOUSE_BUTTON) != 0) {
 			Select(index);
 			BPopUpMenu menu("row", false, false);

@@ -39,6 +39,9 @@ struct StoreApp {
 				// from R5's own source (S2)
 			bool				canInstall;
 				// a repository serves it (not only listed)
+			BString				installedPath;
+				// the package file on this computer; its version can be
+				// another than the store's
 			bool				desktop;
 				// an app a person starts, not a library or a tool
 			bool				installed;
@@ -48,10 +51,11 @@ struct StoreApp {
 			bigtime_t			installedTime;
 				// seconds since 1970, the package file's time
 			PackageInfoRef		update;
-				// a newer version to update to, from the source the app
-				// came from (P1, P2); unset when there is none
+				// a newer version to update to, from a source that can
+				// install it (P1, P2); unset when there is none
 			bool				alsoFromR5;
-				// installed from another source while R5 has it too (P3)
+				// installed from another source while R5 has it too, and
+				// R5's source can install it (P3)
 			BString				installedDepot;
 				// the source whose version is the installed one, when that
 				// is not R5's (P3); empty when no source has that version
@@ -84,6 +88,10 @@ public:
 									const BString& query);
 
 	static	bool				IsR5Depot(Model& model, const BString& depot);
+			// Whether a package repository serves the source: not one that
+			// is only listed, nor the engine's "Local" depot.
+	static	bool				CanInstallFrom(Model& model,
+									const BString& depot);
 	static	bool				InCategory(const StoreApp& app,
 									const BString& code);
 
@@ -118,16 +126,18 @@ public:
 			void				AddPicture(const ScreenshotCoordinate& coordinate,
 									const BitmapHolderRef& picture);
 	const	BBitmap*			Picture(const ScreenshotCoordinate& coordinate) const;
-			// A screenshot the server could not give: the cards of that
-			// app show no picture's place, as an app without screenshots.
 			// What an app's row buttons say while its install, update or
 			// removal waits or runs ("Waiting…", "Installing…"); the
 			// buttons are gray then. Empty clears it. Window thread only.
 			void				SetBusy(const BString& name, const BString& label);
 			BString				BusyLabel(const BString& name) const;
 
+			// A screenshot the server could not give: the cards of that
+			// app show no picture's place, as an app without screenshots,
+			// until a refresh (ForgetMissingPictures()).
 			void				MarkPictureMissing(const ScreenshotCoordinate& coordinate);
 			bool				PictureMissing(const ScreenshotCoordinate& coordinate) const;
+			void				ForgetMissingPictures();
 
 private:
 			std::vector<StoreApp>

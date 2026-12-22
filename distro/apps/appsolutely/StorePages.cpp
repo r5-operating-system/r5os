@@ -183,9 +183,7 @@ page_header(const char* eyebrow, const char* title, BView* right = NULL)
 	BPageHeader* header = new BPageHeader("page header");
 	if (eyebrow != NULL) {
 		// the mockup's kicker is in capitals
-		BString text(eyebrow);
-		text.ToUpper();
-		header->SetEyebrow(text.String());
+		header->SetEyebrow(store_capitals(eyebrow).String());
 	}
 	header->SetTitle(title);
 	if (right != NULL) {
@@ -609,7 +607,11 @@ DiscoverPage::ScreenshotMissing(const ScreenshotCoordinate& coordinate)
 		std::vector<BActionCard*>& cards = fCards[app->name];
 		for (size_t j = 0; j < cards.size(); j++)
 			cards[j]->SetPictureArea(false);
+		// the banner shows only apps with a screenshot, as in Rebuild()
+		fBanner->RemoveApp(app->name.String());
 	}
+	if (fBanner->CountApps() == 0 && fBanner->Parent() != NULL)
+		fBanner->RemoveSelf();
 }
 
 
@@ -1024,8 +1026,7 @@ CategoryPage::Rebuild()
 	BString caption;
 	static BStringFormat captionFormat(B_TRANSLATE("{0, plural, one{app} other{apps}}"));
 	captionFormat.Format(caption, static_cast<int32>(scored.size()));
-	caption.ToUpper();
-	fCaptionView->SetText(caption.String());
+	fCaptionView->SetText(store_capitals(caption.String()).String());
 
 	static BStringFormat ratingsFormat(B_TRANSLATE(
 		"{0, plural, one{# rating} other{# ratings}}"));
@@ -1092,9 +1093,7 @@ static BStringView*
 filter_heading(const char* text)
 {
 	// .src h4: 10.5, heavy, gray, in capitals
-	BString label(text);
-	label.ToUpper();
-	BStringView* heading = new BStringView(NULL, label.String());
+	BStringView* heading = new BStringView(NULL, store_capitals(text).String());
 	BFont font = store_font(10.5f, true);
 	heading->SetFont(&font);
 	heading->SetHighUIColor(B_PANEL_TEXT_COLOR, B_LIGHTEN_1_TINT);
@@ -1115,7 +1114,7 @@ SearchPage::SearchPage(Model* model, StoreCatalog* catalog)
 	fInstalled = new BCheckBox("installed", B_TRANSLATE("Installed"),
 		new BMessage(kMsgFilter));
 	// Every app of the store is free; the box is the mockup's, on, and
-	// off shows nothing.
+	// keeps every app either way (_FillList()).
 	fFree = new BCheckBox("free", B_TRANSLATE("Free"), new BMessage(kMsgFilter));
 	fFree->SetValue(B_CONTROL_ON);
 	fBestMatch = new BRadioButton("best match", B_TRANSLATE("Best match"),
