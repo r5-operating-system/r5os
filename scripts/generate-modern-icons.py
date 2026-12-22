@@ -450,6 +450,16 @@ ICONS = (
 		"Four blocks with special characters"),
 )
 
+# Above a copy of a Haiku file that has a header of its own
+OWN_HEADER = """/*
+ * SPDX-License-Identifier: MIT
+ *
+ * {where}, copied into R5; Haiku's header follows. The program
+ * icon is R5's, in the MIT snippet below.
+ */
+
+"""
+
 
 def opening(holders, what: str) -> str:
 	return ("// SPDX-SnippetBegin\n"
@@ -465,8 +475,8 @@ def wanted_text(path: pathlib.Path, haiku: str, data: bytes, holders, what: str)
 		text = path.read_text(encoding="utf-8")
 	else:
 		text = info.haiku_text(haiku)
-		if "copyright" not in text[:text.find("resource")].lower():
-			text = screen.HAIKU_HEADER.format(where=haiku) + text
+		own = "copyright" in text[:text.find("resource")].lower()
+		text = (OWN_HEADER if own else screen.HAIKU_HEADER).format(where=haiku) + text.lstrip("\n")
 	text = text.replace("resource vector_icon array {", "resource vector_icon {")
 	block = (opening(holders, what) + "resource vector_icon {\n" + floor.quoted(data)
 		+ "\n};\n// SPDX-SnippetEnd\n")
