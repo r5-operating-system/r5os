@@ -307,6 +307,31 @@ BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
 
 To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
 
+## The icon view
+
+R5's program, document, folder and device icons are drawn as Haiku draws them (Haiku Icon Guidelines; `docs/design/ICON-PERSPECTIVE.md`). Line glyphs, tray symbols, level icons and badges are flat and are not covered. The pebble keeps its own rule ("The pebble"). Lengths are units of HVIF's 64 grid.
+
+1. **View.** Seen from above and to the left of the object's front corner. Edges on the floor from that corner: to the left 1 unit up per 2 units (26.57°), to the right 1 unit up per 1 unit (45°). Vertical edges are exactly vertical. Other edges may lean up to 8° more for perspective, the same way within one icon. A sheet lying on the floor uses the same two axes, either way round.
+2. **Light.** From the upper left. Faces towards the viewer are lighter at the top, top faces lighter on the left, right-hand faces are the darkest.
+3. **Shadow.** The object's shape cast on the floor, straight to the right. One black shape at 35 to 50 % (R5's own icons: alpha 104, 41 %), not cut off at the edge of the grid.
+4. **Outline.** Black around the whole object, 2 units wide, 1 px at 32. Inner lines only where parts overlap.
+5. **Color.** No color with one channel full and the others empty. Light ends pastel, shade still saturated.
+6. **Size.** Drawn for 32 px, looked at in 16 and 64 px too. The longest side is 56 to 64 units and the object stands on a floor at 60 to 64.
+7. **Gloss.** Only on curved glass or metal.
+
+Icon-O-Matic measures this while you draw: Settings › Check shows the panel. A warning is advice; it never stops a save. These are its numbers, at the top of `distro/rest/src/apps/icon-o-matic/IconCheck.cpp`; change both together.
+
+| Row | Measured | Warns |
+|---|---|---|
+| Outline | The dark share of the object's edge at 32 px | Under 90 % |
+| Shadow direction | How far the dark see-through shapes reach past the solid ones | No shadow, or more than 1 unit further left than right |
+| Shadow strength | The highest alpha of those shapes | Under 30 % or over 60 % |
+| Pure colors | The share of the picture at 64 px in such a color | Over 2 % |
+| Floor axes | The share of the straight slanted edges of 4 units or longer within 4° of an axis | Under 5 % |
+| Size | The longest side of the solid part at 64 px | Under 56 |
+
+All 29 Haiku icons of the design document pass. Of the 21 icons in `icons/`, nine are smaller than 56 and Login's outline warns too (the line round its padlock is thin at 32 px: 71 % in the Python measurement, 56 % as R5 draws it). The direction of the light, the height of the floor and gloss are not measured: numbers do not judge them reliably.
+
 ## The NVMe drive icon
 
 An NVMe drive has an icon of its own (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 15): an M.2 drive lying on the floor, a green board with its gold contacts under an aluminium heat spreader, drawn with `scripts/floor_icon.py`. The NVMe driver hands it out for `B_GET_VECTOR_ICON` (`kDriveIcon` in `nvme_disk.cpp`); `scripts/generate-nvme-icon.py` writes it, `--check` compares. Other disk drivers keep Haiku's hard disk. The driver still names `devices/drive-harddisk` for `B_GET_ICON_NAME`; the image ships no icon by that name, so `get_device_icon()` falls back to the driver's vector icon.
@@ -329,6 +354,23 @@ Six programs drew Haiku's CRT monitor. Since 20 Dec 2026 (owner, `docs/design/IC
 ## tv, SoundRecorder, ShowImage, SerialConnect and MediaConverter
 
 Five programs showed objects of BeOS's time. Since 20 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 20): tv is a wide 16:9 television on two feet with a landscape; SoundRecorder a handheld digital recorder with a grille, a small screen with a sound wave and a red button; ShowImage two photos lying on the floor, the top one with a landscape; SerialConnect a USB-C plug with its cable; MediaConverter a blue film tile and an orange sound tile with an arrow between them. `scripts/generate-old-icons.py` writes them with `scripts/floor_icon.py` into copies of the programs' Haiku rdefs under `distro/rest/src/apps/` (an SPDX header naming Haiku, Inc., the icon in an MIT snippet); `--check` fails when one differs. Do not edit the bytes by hand.
+
+## CPU Info, Quick Preview, the mount_server and Godot
+
+Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 21). CPU Info and Quick Preview had no icon of their own: CPU Info is a processor with a metal lid lying on the floor, and its window shows that icon in place of ActivityMonitor's; Quick Preview is a standing window with a yellow tab and a landscape. The mount_server has an NVMe board on Haiku's drive in place of the CD and the floppy disk; the drive is the first ten shapes of Haiku's icon, unchanged. `scripts/generate-info-icons.py` writes these three; `--check` fails when one differs. The mount_server's rdef is a copy in `distro/smb/src/servers/mount/`.
+
+Godot is its own logo as a board that stands on the floor: the logo's curves placed by a matrix, R5's sides, black line and shadow. `scripts/generate-godot-icon.py` writes it from `misc/logo/icon.svg` of godot-r5. The logo is CC-BY-4.0 (Andrea Calabró), which asks for the name and a note that it was changed: both are in `distro/godot/Godot.rdef` and `THIRD_PARTY_NOTICES.md`.
+
+## Installer, CodyCam, Network, RemoteDesktop, DriveSetup, Disks and NetworkStatus
+
+Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 22): Installer is Haiku's box with a USB stick in place of the CD; CodyCam a webcam on a foot; Network Haiku's globe with a router; RemoteDesktop one desktop on a screen and on a laptop; DriveSetup Haiku's drive with a pie chart. The box, the globe and the drive are Haiku's own shapes. `scripts/generate-modern-icons.py` writes them into copies of the programs' Haiku rdefs under `distro/rest/src/`, and the Installer's also into the "Install R5" card of the welcome screen (`firstbootprompt/BootPrompt.rdef`); `--check` fails when one differs. Settings and Device Manager show the Network and DriveSetup icons by signature, so they change too.
+
+The same script writes two more (section 24). Disks on the desktop is the mount_server's drive with a USB stick: `R_RootIcon` in R5's copy of `TrackerIcons.rdef` (`distro/desktop/src/kits/tracker/`), which keeps Haiku's Open Tracker header; the icon itself is an MIT snippet. Tracker puts that icon in the MIME database only when the type has none, so an account that already has the old one keeps it. NetworkStatus is a network plug with Haiku's status light, as program icon and as the picture of each of its five states in the Deskbar (`NetworkStatusIcons.rdef`): no cable without a device, a broken cable without a connection. The Deskbar shows those pictures in its classic style; the modern style draws symbols.
+
+## Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth
+
+Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 23): Memory is four cards with a pair open, MIDI Monitor a keyboard with a note, MusicCollection three albums in a row, and Wi-Fi and Bluetooth are the sign on a blue board, two of a kind. The first three had the icon of Pairs, the MIDI server and MediaPlayer, which keep it. `scripts/generate-program-icons.py` writes them into the programs' rdefs, and the Bluetooth icon also into the bluetooth_server's; `--check` fails when one differs. The Settings pages show the Wi-Fi and Bluetooth icons by signature. The Deskbar's Wi-Fi and Bluetooth items have icons of their own and stay.
+
 ## The Patience and Doubles program icons
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.

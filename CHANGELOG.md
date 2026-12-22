@@ -34,6 +34,87 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Not built and not seen in R5 yet.
 
+## 2026-12-22 - Disks and NetworkStatus: no more floppy disk and tower computer
+
+**Problem.** Disks on the desktop still showed a floppy disk and a CD. NetworkStatus and its five pictures in the Deskbar showed a tower computer.
+
+**What changed.** Disks is a drive with an NVMe board and a USB stick (`R_RootIcon` in R5's copy of `TrackerIcons.rdef`). NetworkStatus is a network plug; the light still shows the state. `scripts/generate-modern-icons.py` writes both.
+
+**Chosen.** By the owner from six sketches (`docs/design/ICON-PERSPECTIVE.md`, section 24).
+
+**Limits.** An account that already has the old Disks icon in its MIME database keeps it. The five pictures show only in the Deskbar's classic style; the modern style draws symbols. Correction to the entry below: MusicCollection is not in the regular image, so its new icon does not show there.
+
+**Tested.** Drawn in Python at 16, 32 and 64 pixels. Disks and the program icon of NetworkStatus meet every number of the icon rule; the picture for no device is smaller than the rule asks, because it has no cable. `--check` passes. Built and seen in QEMU (KVM, 1280x800): NetworkStatus in Tracker. Not seen: Disks on the desktop, and the five pictures in the classic Deskbar.
+
+## 2026-12-22 - Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth: new icons
+
+**Problem.** Memory, MIDI Monitor and MusicCollection had the icon of Pairs, the MIDI server and MediaPlayer. Wi-Fi's icon was flat, and Bluetooth's shadow was paler than that of the other icons.
+
+**What changed.** Memory is four cards with a pair open, MIDI Monitor a keyboard with a note, MusicCollection three albums in a row. Wi-Fi and Bluetooth are the sign on a blue board. The bluetooth_server has the Bluetooth icon too. New `scripts/generate-program-icons.py` writes them. `Bluetooth.rdef` is now R5's copy, which `scripts/apply-bluetooth.py` puts over Haiku's.
+
+**Chosen.** By the owner from fifteen sketches (`docs/design/ICON-PERSPECTIVE.md`, section 23).
+
+**Limits.** The Wi-Fi and Bluetooth items in the Deskbar keep their own icons.
+
+**Tested.** Drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` passes. Built and seen in QEMU (KVM, 1280x800): Memory, MIDI Monitor, Wi-Fi, Bluetooth and the bluetooth_server in Tracker, Wi-Fi and Bluetooth also on their Settings pages. MusicCollection was not seen: it is not in the regular image.
+
+## 2026-12-22 - Installer, CodyCam, Network, RemoteDesktop and DriveSetup: new icons
+
+**Problem.** Their icons showed a CD, a ball webcam, a tower computer, a torn picture and an open hard disk.
+
+**What changed.** Installer has a USB stick next to Haiku's box, CodyCam is a webcam on a foot, Network a globe with a router, RemoteDesktop one desktop on a screen and a laptop, and DriveSetup a drive with a pie chart. The "Install R5" card of the welcome screen has the Installer's new icon too. New `scripts/generate-modern-icons.py` writes them into R5 copies of the programs' rdefs.
+
+**Chosen.** By the owner from fifteen sketches (`docs/design/ICON-PERSPECTIVE.md`, section 22).
+
+**Tested.** Drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` passes. Built and seen in QEMU (KVM, 1280x800): all five in Tracker, Network also on the Connections page of Settings. Not seen: the "Install R5" card on the installation medium, and Device Manager.
+
+## 2026-12-22 - Icons for CPU Info and Quick Preview, a new mount_server and Godot
+
+**Problem.** CPU Info and Quick Preview had no icon of their own; CPU Info's window showed ActivityMonitor's. The mount_server's icon had a floppy disk and a CD. Godot's flat logo did not look like the icons next to it.
+
+**What changed.** CPU Info is a processor and Quick Preview a window with a picture. The mount_server has an NVMe board on Haiku's own drive; its rdef is now a copy in `distro/smb/src/servers/mount/`. Godot is its logo as a board standing on Haiku's floor axes. New `scripts/generate-info-icons.py` writes the first three, `scripts/generate-godot-icon.py` the last; `scripts/floor_icon.py` can keep some shapes of an existing icon (`subset()`).
+
+**Chosen.** By the owner from sketches: C1, Q3, N2 and G1 (`docs/design/ICON-PERSPECTIVE.md`, section 21, which also lists the icons still left).
+
+**License.** Godot's logo is CC-BY-4.0 (Andrea Calabró). `Godot.rdef` and `THIRD_PARTY_NOTICES.md` now say that it was changed.
+
+**Limits.** Godot's icon is in the `godot` package, not in the image: it shows after that package is packed and uploaded again. The two new icons are not in `icons/` yet.
+
+**Tested.** The four icons drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` of both scripts passes. Built and seen in QEMU (KVM, 1280x800): CPU Info in Tracker, the Deskbar and its own window, Quick Preview and the mount_server in Tracker. Godot was not seen; its package has to be packed again.
+
+## 2026-12-22 - Network: the right card, and addresses that survive off and on
+
+**Problem.** A round over the open network issues (owner, 22 Dec 2026), and what its test with two cards turned up.
+
+**Multicast (#5742, #5743).** The kernel has two numbers for a card, that of the device and that of the interface; they differ with more than one card. IPv6 passed the interface's number where the device's is wanted: `ipv6_send_data()`, the multicast groups, and `SO_BINDTODEVICE` in DAD, SLAAC and DHCPv6. Each now uses the right one. `IPV6_MULTICAST_IF` takes an interface index (RFC 3493, section 5.2) next to Haiku's form with an address. Found in the test: UDP ignored both options and the scope id, for IPv4 too, because `datalink_send_data()` picks the route before the IP protocol is asked. The route of a device has no address of its own, so such a packet gets its source from the card: the first address for IPv4, the link-local one for a link-local IPv6 group. All mDNS left through the default route, so on a second card this computer could not be found. `net_socket::multicast_device` holds the choice now. A second card's DHCPv6 client could not bind its port ("Address already in use"); the clients share it with `SO_REUSEADDR`.
+
+**Addresses (#4896, #4897, #5479, #5744, Haiku 17888).** A link-local IPv4 address is defended as RFC 3927, section 2.5 says: ARP announces it once, and when the other device goes on within ten seconds, net_server picks a new one (`ARP_CHECK_CONFLICT`, asked every 3 s while such an address is in use). mDNS no longer reports "Address already in use" when a port only changed its address: the socket was still in the group. Every account may read the ARP table, as the check below the wrong one already said. `BNetworkInterfaceSettings::IsAutoConfigure()` looks at the family's own entry first; it took the flag of the whole card, so IPv6 looked automatic because IPv4 was. A settings file with only an IPv6 entry left IPv4 off after a start; no entry now means automatic for both.
+
+**Off and on (Haiku 17300, 19139, 18272).** Automatic configuration stops when a card is switched off and starts again when it comes back, with a new lease and default route. The switch in Settings and `ifconfig <card> down` set the card's flag directly and nobody noticed. The first version did not work: the notification carries the full path of the card, and `AutoconfigLooper` put "/dev/" before it for the Wi-Fi messages.
+
+**DNS (Haiku 19277).** In `resolv.conf`, the servers of a network with a default route come before those of one without.
+
+**ARP (Haiku 18816).** Checked, no change needed: an address that does not answer is marked "reject", becomes valid as soon as the device speaks, and is removed otherwise.
+
+**Tested.** QEMU with KVM, virtio on usernet and an e1000 on a second network, where a script plays the other devices (ARP, DHCP, ping) and records every packet. Seen there: mDNS over IPv4 and IPv6 on the second card with that card's own address; one conflicting ARP claim defended, a new address after repeated ones; the ARP table read as uid 1001; both cards off and on, with a new DHCP request, the same address and the default route back, and no packets while off; names resolve with both cards on, and after off and on; the server without a default route is last in `resolv.conf`; IPv4 by DHCP with only an IPv6 entry in the settings, and next to a static IPv6 address; Settings ends after Connections is closed (Haiku 20405). **Not tested:** a real network, Wi-Fi, a DHCPv6 server on a second card, real hardware.
+
+**Mistakes.** The first build took a full device path for a relative one, so nothing happened on off and on. The first multicast fix sent IPv4 with source 0.0.0.0 and IPv6 with `::`; the packet log showed both.
+## 2026-12-22 - Icon-O-Matic: a Check panel for the icon rule
+
+**Problem.** Step 1 (#5738) draws on Haiku's floor axes, but whether an icon keeps to the rule was only measured afterwards, by a Python script on Windows. The rule itself was still a draft in the design document.
+
+**What changed.** Icon-O-Matic has a panel right of the canvas, on and off with Settings › Check. It measures the icon while it is drawn: outline, shadow direction, shadow strength, pure colors, floor axes and size, each with a check mark or a warning and the measured value. It only advises; saving is never stopped. `IconCheck.{h,cpp}` measures with Haiku's `IconRenderer` (32 and 64 px) and `Shape::Bounds()`; `gui/CheckView.{h,cpp}` is the panel, an `IconListener` like the previews. Changes within 0.1 s are measured once, and a hidden panel measures nothing. `MainWindow.h` is now copied from Haiku for the new members. The icon rule is in `docs/ICONS.md`, "The icon view", with the panel's numbers.
+
+**Chosen.** By the owner after a mockup: the place, the menu item, a warning under 56 and advice only. The panel is on the first time. Opening it makes the window wider by the panel, as far as the screen has room, so the canvas keeps its size; closing it takes that back.
+
+**Different from the design.** Size is the longest side, not the width: 17 of R5's 21 new icons are narrower than 56, such as the flat screens. A shadow that sticks out on neither side is "under", not "left".
+
+**Limits.** The direction of the light, the height of the floor and gloss are not measured. The new words are not translated yet. The `icon-view` check of pull requests is not built.
+
+**Fixed in the first test.** Without the panel the canvas shrank along with the window and left an empty strip: the panel's grid column kept a share of the width. The canvas and the panel share one cell now. Settings › Check was not remembered after Alt+Q, and neither was any other window setting: the application saved before the window's closing message arrived. It reads them from the window itself now.
+
+**Tested.** QEMU with KVM, 1280x800, the build of this branch together with #5757 and the network round. Writan: five check marks and a warning for size, 53 of 64. Login: a warning for its outline, 56 % (71 % in the Python measurement, which only approximates Haiku's renderer). All 29 Haiku icons of the design document, opened one by one, pass every row. An empty icon shows dashes. The panel off: the window is narrower, the canvas keeps its size, and the choice is still there after a restart. Readable in R5 dark. **Not tested:** the values following while a point is dragged, and after Undo.
+
 ## 2026-12-22 - Packages: R5 remembers which source a package came from
 
 **Problem.** The Package Kit knows the repository while it downloads a package and then forgets it. With two sources that have the same package, an update could move it to the other one. It showed already: the store offered HaikuPorts' coreutils 9.12 as the update of R5's own coreutils 9.11.r5.1. The owner asked for R5 to remember the source (22 Dec 2026).
