@@ -2614,6 +2614,53 @@ LoginApp::_OpenLoginWindow()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether \a team runs the launch_daemon. By its image: the registrar does
+	not list launch_daemons, and a team sets its own arguments.
+*/
+static bool
+is_launch_daemon(team_id team)
+{
+	image_info image;
+	int32 cookie = 0;
+	while (get_next_image_info(team, &cookie, &image) == B_OK) {
+		if (image.type == B_APP_IMAGE) {
+			return strcmp(image.name,
+				"/boot/system/servers/launch_daemon") == 0;
+		}
+	}
+	return false;
+}
+
+
+//!	Ends the launch_daemon session of a person, and waits up to a second.
+static void
+stop_launch_daemon_of(uid_t uid)
+{
+	const bigtime_t deadline = system_time() + 1000000LL;
+	bool asked = false;
+	while (true) {
+		bool left = false;
+		int32 cookie = 0;
+		team_info info;
+		while (get_next_team_info(&cookie, &info) == B_OK) {
+			if (info.uid != uid || !is_launch_daemon(info.team))
+				continue;
+			left = true;
+			if (!asked)
+				send_signal(info.team, SIGTERM);
+		}
+		asked = true;
+		if (!left || system_time() >= deadline)
+			return;
+		snooze(20000);
+	}
+}
+
+
+// SPDX-SnippetEnd
 void
 LoginApp::_QuitUserAppsFor(uid_t uid)
 {
@@ -2625,14 +2672,7 @@ LoginApp::_QuitUserAppsFor(uid_t uid)
 // SPDX-License-Identifier: MIT
 	// The person's launch_daemon first (issue #5214), or it would start a
 	// service again that quits here.
-	BList daemons;
-	be_roster->GetAppList("application/x-vnd.Haiku-launch_daemon", &daemons);
-	for (int32 i = 0; i < daemons.CountItems(); i++) {
-		team_id team = (team_id)(addr_t)daemons.ItemAt(i);
-		team_info info;
-		if (get_team_info(team, &info) == B_OK && info.uid == uid)
-			send_signal(team, SIGTERM);
-	}
+	stop_launch_daemon_of(uid);
 // SPDX-SnippetEnd
 
 	BList teams;

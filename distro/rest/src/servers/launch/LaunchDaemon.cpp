@@ -111,6 +111,10 @@ static const uid_t kNoUser = (uid_t)-1;
 // How long the system launch_daemon waits for the daemon of a person's
 // session, which that person can stop at any time.
 static const bigtime_t kSessionTimeout = 1000000LL;
+// An answer that takes longer than this is slow, and this is how long all slow
+// answers of a session may take together before it is dropped.
+static const bigtime_t kSlowAnswer = 100000LL;
+static const bigtime_t kSessionPatience = 5000000LL;
 // SPDX-SnippetEnd
 
 
@@ -122,10 +126,22 @@ public:
 									{ return fUser; }
 			const BMessenger&	Daemon() const
 									{ return fDaemon; }
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the time its slow answers took, \a time included
+			bigtime_t			AddWait(bigtime_t time)
+									{ return fWaited += time; }
+// SPDX-SnippetEnd
 
 private:
 			uid_t				fUser;
 			BMessenger			fDaemon;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bigtime_t			fWaited;
+// SPDX-SnippetEnd
 };
 
 
@@ -339,6 +355,11 @@ Session::Session(uid_t user, const BMessenger& daemon)
 	fUser(user),
 	fDaemon(daemon)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fWaited = 0;
+// SPDX-SnippetEnd
 }
 
 
@@ -601,6 +622,7 @@ LaunchDaemon::_SendToSession(Session* session, BMessage* message,
 {
 	remove_sender_stamp(message);
 	bool person = session->User() != 0;
+	bigtime_t start = system_time();
 	status_t status;
 	if (reply != NULL) {
 		bigtime_t timeout = person ? kSessionTimeout : B_INFINITE_TIMEOUT;
@@ -610,9 +632,15 @@ LaunchDaemon::_SendToSession(Session* session, BMessage* message,
 		status = session->Daemon().SendMessage(message, (BHandler*)NULL,
 			person ? 0 : B_INFINITE_TIMEOUT);
 	}
-	if (status != B_OK && person) {
-		syslog(LOG_NOTICE, "launch_daemon: the session of uid %u does not "
-			"answer: %s\n", (unsigned)session->User(), strerror(status));
+	if (!person)
+		return status;
+
+	bigtime_t waited = system_time() - start;
+	bool tooSlow = waited > kSlowAnswer
+		&& session->AddWait(waited) > kSessionPatience;
+	if (status != B_OK || tooSlow) {
+		debug_printf("launch_daemon: the session of uid %u does not answer in "
+			"time: %s\n", (unsigned)session->User(), strerror(status));
 		fSessions.erase(session->User());
 		delete session;
 	}
@@ -704,8 +732,14 @@ LaunchDaemon::ReadyToRun()
 // SPDX-License-Identifier: MIT
 		// The system launch_daemon writes to this session through the
 		// proxy, so its requests arrive stamped with uid 0.
-		BLaunchRoster::Private(roster).RegisterSessionDaemon(
-			_PublicMessenger());
+		status_t registered = BLaunchRoster::Private(roster)
+			.RegisterSessionDaemon(_PublicMessenger());
+		if (registered != B_OK && getuid() != 0) {
+			// This person has a session already, and its jobs run.
+			debug_printf("launch_daemon: no second session for uid %u: %s\n",
+				(unsigned)getuid(), strerror(registered));
+			exit(EXIT_FAILURE);
+		}
 // SPDX-SnippetEnd
 #endif	// TEST_MODE
 	} else
