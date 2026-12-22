@@ -17,6 +17,7 @@
 #include <package/PackageInfo.h>
 #include <package/PackageInfoSet.h>
 #include <package/PackageRoster.h>
+#include <package/PackageSource.h>
 
 #include <sys/stat.h>
 
@@ -57,6 +58,8 @@ struct InstalledPackage {
 	off_t			size;
 	bigtime_t		time;
 	BString			path;
+	BString			source;
+	BString			sourceId;
 };
 
 
@@ -73,6 +76,7 @@ installed_packages(std::map<BString, InstalledPackage>& installed)
 
 	BPath packagesPath;
 	bool havePath = find_directory(B_SYSTEM_PACKAGES_DIRECTORY, &packagesPath) == B_OK;
+	BPackageKit::BPrivate::PackageSource sources;
 
 	BPackageInfoSet::Iterator it = infos.GetIterator();
 	while (const BPackageInfo* info = it.Next()) {
@@ -84,6 +88,7 @@ installed_packages(std::map<BString, InstalledPackage>& installed)
 			BPath path(packagesPath);
 			path.Append(info->CanonicalFileName());
 			package.path = path.Path();
+			sources.Get(path.Path(), package.source, package.sourceId);
 			BEntry entry(path.Path());
 			struct stat st;
 			if (entry.GetStat(&st) == B_OK) {
@@ -165,50 +170,46 @@ StoreCatalog::Rebuild(Model& model)
 			app.installedSize = found->second.size;
 			app.installedTime = found->second.time;
 			app.installedPath = found->second.path;
+			app.installedDepot = found->second.source;
+			app.installedSourceId = found->second.sourceId;
+			bool sourceKnown = !app.installedSourceId.IsEmpty();
 
 			std::vector<PackageInfoRef> versions = Versions(model, app.name);
 			// Only a source that can install is offered as an update or a
 			// switch: R5's is listed before its repository exists.
 			PackageInfoRef r5Package;
 			PackageInfoRef otherPackage;
-			bool fromOtherSource = false;
+			bool fromR5 = false;
 			std::vector<PackageInfoRef>::const_iterator itVersion;
 			for (itVersion = versions.begin(); itVersion != versions.end(); itVersion++) {
 				PackageVersionRef version = PackageUtils::Version(*itVersion);
 				BString versionDepot = PackageUtils::DepotName(*itVersion);
 				bool isR5 = IsR5Depot(model, versionDepot);
-				if (CanInstallFrom(model, versionDepot)) {
-					PackageInfoRef& first = isR5 ? r5Package : otherPackage;
-					if (!first.IsSet())
-						first = *itVersion;
+				DepotInfoRef source = model.DepotForName(versionDepot);
+				bool own = sourceKnown && source.IsSet()
+					&& source->Identifier() == app.installedSourceId;
+				// While the source is not known, R5's own version says it
+				// is R5's; anything else counts as another source.
+				if (isR5 && (own || (!sourceKnown && version.IsSet()
+						&& version->Compare(app.installedVersion) == 0))) {
+					fromR5 = true;
 				}
-				if (!isR5 && version.IsSet() && version->Compare(app.installedVersion) == 0
-					&& !fromOtherSource) {
-					fromOtherSource = true;
-					// the engine's "Local" depot is no source: a package
-					// installed from a file names none
-					DepotInfoRef source = model.DepotForName(versionDepot);
-					if (!source.IsSet() || source->Identifier() != LOCAL_DEPOT_IDENTIFIER)
-						app.installedDepot = versionDepot;
-				}
+				if (!CanInstallFrom(model, versionDepot))
+					continue;
+				if (isR5) {
+					if (!r5Package.IsSet())
+						r5Package = *itVersion;
+				} else if (!otherPackage.IsSet() && (own || !sourceKnown))
+					otherPackage = *itVersion;
 			}
 
-			if (r5Package.IsSet()) {
-				PackageVersionRef r5Version = PackageUtils::Version(r5Package);
-				// Compare(), not ==: PackageVersion::operator== also compares the
-				// time the package was made, which the installed version lacks.
-				bool sameAsR5 = r5Version.IsSet()
-					&& r5Version->Compare(app.installedVersion) == 0;
-				if (!sameAsR5 && fromOtherSource) {
-					// P3: R5 has it now too; nothing moves without a yes.
-					app.alsoFromR5 = true;
-				} else if (r5Version.IsSet() && *r5Version > app.installedVersion)
-					app.update = r5Package;
-			} else {
-				PackageVersionRef otherVersion = PackageUtils::Version(otherPackage);
-				if (otherVersion.IsSet() && *otherVersion > app.installedVersion)
-					app.update = otherPackage;
-			}
+			// An update comes from the app's own source. R5 having it too is
+			// only offered (P3): nothing moves without a yes.
+			PackageInfoRef next = fromR5 ? r5Package : otherPackage;
+			PackageVersionRef nextVersion = PackageUtils::Version(next);
+			if (nextVersion.IsSet() && *nextVersion > app.installedVersion)
+				app.update = next;
+			app.alsoFromR5 = !fromR5 && r5Package.IsSet();
 
 			if (app.update.IsSet())
 				fUpdates++;

@@ -51,14 +51,17 @@ struct StoreApp {
 			bigtime_t			installedTime;
 				// seconds since 1970, the package file's time
 			PackageInfoRef		update;
-				// a newer version to update to, from a source that can
+				// a newer version to update to, from the source the app
+				// came from, or while that is not known from one that can
 				// install it (P1, P2); unset when there is none
 			bool				alsoFromR5;
 				// installed from another source while R5 has it too, and
 				// R5's source can install it (P3)
 			BString				installedDepot;
-				// the source whose version is the installed one, when that
-				// is not R5's (P3); empty when no source has that version
+				// the name of the source the app came from (PackageSource);
+				// empty when that is not known
+			BString				installedSourceId;
+				// its identifier, the same as the depot's
 };
 
 
