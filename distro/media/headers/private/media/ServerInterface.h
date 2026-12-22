@@ -97,6 +97,9 @@ enum {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// the equalizer before the audio output, one for the computer (#5687)
+	SERVER_GET_EQUALIZER,
+	SERVER_SET_EQUALIZER,
 	// a person's own VST plug-ins, by name (issue #5157)
 	SERVER_SET_OWN_VST_PLUGINS,
 // SPDX-SnippetEnd
@@ -664,6 +667,33 @@ struct server_set_own_vst_plugins_request : request_data {
 };
 
 struct server_set_own_vst_plugins_reply : reply_data {
+};
+
+// The equalizer (issue #5687): the gain and the bands in dB. Only the person
+// on screen or an administrator sets it, like the default devices.
+struct server_equalizer_values {
+	bool			on;
+	bool			bypass;
+	float			gain;
+	float			bands[10];
+};
+
+struct server_get_equalizer_request : request_data {
+};
+
+struct server_get_equalizer_reply : reply_data {
+	server_equalizer_values	values;
+	// The sound goes through it. When it is on and not active, status says
+	// why, or is B_OK while the server is at it.
+	bool			active;
+	status_t		status;
+};
+
+struct server_set_equalizer_request : request_data {
+	server_equalizer_values	values;
+};
+
+struct server_set_equalizer_reply : reply_data {
 };
 // SPDX-SnippetEnd
 
