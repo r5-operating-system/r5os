@@ -504,14 +504,18 @@ get_multicast_device(net_domain* domain, net_protocol* protocol,
 }
 
 
-/*!	The direct route of a device has no local address, so an IPv4 packet
-	without a source gets the first address of the interface.
+/*!	The direct route of a device has no local address, so a packet without a
+	source gets one from the interface. IPv4 takes the first address. IPv6
+	takes the link-local address for a link-local group; for a wider group
+	the IPv6 module chooses the source itself.
 */
 static void
-set_ipv4_source(net_domain* domain, net_buffer* buffer, net_route* route)
+set_multicast_source(net_domain* domain, net_buffer* buffer, net_route* route)
 {
-	if (domain->family != AF_INET
-		|| !domain->address_module->is_empty_address(buffer->source, false))
+	if (!domain->address_module->is_empty_address(buffer->source, false))
+		return;
+	if (domain->family == AF_INET6 && !IN6_IS_ADDR_MC_LINKLOCAL(
+			&((const sockaddr_in6*)buffer->destination)->sin6_addr))
 		return;
 
 	Interface* interface = (Interface*)route->interface_address->interface;
@@ -522,6 +526,11 @@ set_ipv4_source(net_domain* domain, net_buffer* buffer, net_route* route)
 		bool usable = address->domain == domain && address->local != NULL
 			&& !domain->address_module->is_empty_address(address->local,
 				false);
+		if (usable && domain->family == AF_INET6) {
+			usable = (address->flags & IFAF_TENTATIVE) == 0
+				&& IN6_IS_ADDR_LINKLOCAL(
+					&((const sockaddr_in6*)address->local)->sin6_addr);
+		}
 		if (usable)
 			domain->address_module->update_to(buffer->source, address->local);
 		address->ReleaseReference();
@@ -568,7 +577,7 @@ datalink_send_data(net_protocol* protocol, net_domain* domain,
 			status = get_device_route(domain, device, &route);
 			if (status != B_OK)
 				return status;
-			set_ipv4_source(domain, buffer, route);
+			set_multicast_source(domain, buffer, route);
 			status = module->send_routed_data(protocol, route, buffer);
 			put_route(domain, route);
 			return status;
