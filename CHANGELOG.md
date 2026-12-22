@@ -29,6 +29,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Tested.** QEMU with KVM, virtio on usernet and an e1000 on a second network, where a script plays the other devices (ARP, DHCP, ping) and records every packet. Seen there: mDNS over IPv4 and IPv6 on the second card with that card's own address; one conflicting ARP claim defended, a new address after repeated ones; the ARP table read as uid 1001; both cards off and on, with a new DHCP request, the same address and the default route back, and no packets while off; names resolve with both cards on, and after off and on; the server without a default route is last in `resolv.conf`; IPv4 by DHCP with only an IPv6 entry in the settings, and next to a static IPv6 address; Settings ends after Connections is closed (Haiku 20405). **Not tested:** a real network, Wi-Fi, a DHCPv6 server on a second card, real hardware.
 
 **Mistakes.** The first build took a full device path for a relative one, so nothing happened on off and on. The first multicast fix sent IPv4 with source 0.0.0.0 and IPv6 with `::`; the packet log showed both.
+## 2026-12-22 - Icon-O-Matic: a Check panel for the icon rule
+
+**Problem.** Step 1 (#5738) draws on Haiku's floor axes, but whether an icon keeps to the rule was only measured afterwards, by a Python script on Windows. The rule itself was still a draft in the design document.
+
+**What changed.** Icon-O-Matic has a panel right of the canvas, on and off with Settings › Check. It measures the icon while it is drawn: outline, shadow direction, shadow strength, pure colors, floor axes and size, each with a check mark or a warning and the measured value. It only advises; saving is never stopped. `IconCheck.{h,cpp}` measures with Haiku's `IconRenderer` (32 and 64 px) and `Shape::Bounds()`; `gui/CheckView.{h,cpp}` is the panel, an `IconListener` like the previews. Changes within 0.1 s are measured once, and a hidden panel measures nothing. `MainWindow.h` is now copied from Haiku for the new members. The icon rule is in `docs/ICONS.md`, "The icon view", with the panel's numbers.
+
+**Chosen.** By the owner after a mockup: the place, the menu item, a warning under 56 and advice only. The panel is on the first time. Opening it makes the window wider by the panel, as far as the screen has room, so the canvas keeps its size; closing it takes that back.
+
+**Different from the design.** Size is the longest side, not the width: 17 of R5's 21 new icons are narrower than 56, such as the flat screens. A shadow that sticks out on neither side is "under", not "left".
+
+**Limits.** The direction of the light, the height of the floor and gloss are not measured. The new words are not translated yet. The `icon-view` check of pull requests is not built.
+
+**Fixed in the first test.** Without the panel the canvas shrank along with the window and left an empty strip: the panel's grid column kept a share of the width. The canvas and the panel share one cell now. Settings › Check was not remembered after Alt+Q, and neither was any other window setting: the application saved before the window's closing message arrived. It reads them from the window itself now.
+
+**Tested.** QEMU with KVM, 1280x800, the build of this branch together with #5757 and the network round. Writan: five check marks and a warning for size, 53 of 64. Login: a warning for its outline, 56 % (71 % in the Python measurement, which only approximates Haiku's renderer). All 29 Haiku icons of the design document, opened one by one, pass every row. An empty icon shows dashes. The panel off: the window is narrower, the canvas keeps its size, and the choice is still there after a restart. Readable in R5 dark. **Not tested:** the values following while a point is dragged, and after Undo.
 
 ## 2026-12-22 - Packages: R5 remembers which source a package came from
 
