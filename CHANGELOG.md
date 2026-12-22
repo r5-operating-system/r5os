@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Settings: no warning on a layout's own modifier keys
+
+**Problem.** Keyboard, Special keys showed a warning next to Option and Command on the default layout. US-International has right Alt as Option, so that it works as AltGr; that is how the layout is meant, not a mistake (#5676).
+
+**Change.** The page compares a role with the layout as R5 ships it. The same two keys get no warning. A mismatch the person made still does, and two roles on one key still get the stop icon.
+
+**Tested.** QEMU, as uid 1001: no icon on the default layout, where the right Option and Command keys are swapped (0x5f and 0x67); Control with its right key taken away gets the warning; Control and Option on the same keys both get the stop icon.
+
+**Checked, no change.** A program that crashes under an ordinary account shows the crash window, and Terminate ends it (#5500); the earlier silent kill did not come back on two builds of 22 Dec, and its cause was not found, so the issue stays open. The lock screen follows the person's 12 or 24 hour clock, also when it changes while the screen is locked (#4598). `BDatagramSocket::Bind()` does pass on `reuseAddr` (Haiku 18610).
+
+**What's new.** Build 10117 covers this night's network round and icons.
+
 ## 2026-12-22 - Disks and NetworkStatus: no more floppy disk and tower computer
 
 **Problem.** Disks on the desktop still showed a floppy disk and a CD. NetworkStatus and its five pictures in the Deskbar showed a tower computer.
