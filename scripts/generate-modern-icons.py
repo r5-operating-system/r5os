@@ -327,8 +327,6 @@ def network_plug(light: bytes, cables) -> bytes:
 	return floor.icon(parts, [(floor.subset(light, LIGHT, NETWORK_STATUS_SHAPES), IDENTITY)])
 
 
-# --- writing ----------------------------------------------------------------------
-
 # --- BootManager ------------------------------------------------------------------
 
 DISK = (0, 32, 0, 39.1, 0, 10.7)
@@ -434,6 +432,8 @@ def charactermap() -> bytes:
 		letters.append((print_on(fl, char, ink, u, v), IDENTITY))
 	return floor.icon(parts + lines + faces, letters)
 
+
+# --- writing ----------------------------------------------------------------------
 
 HAIKU = "Haiku, Inc."
 ICONS = (
