@@ -665,4 +665,12 @@ Memory, MIDI Monitor and MusicCollection had another program's icon. Wi-Fi was f
 
 **Chosen (owner, 22 Dec 2026): E1, N1, U3, and the boards F2 and B2.** `scripts/generate-program-icons.py` writes them (`docs/ICONS.md`).
 
-Still left: Disks and NetworkStatus (section 22), and the thin outlines of Shortcuts, Keymap and Login.
+## 24. Disks and NetworkStatus (from 22 Dec 2026)
+
+Disks has three sketches, H1 to H3, and NetworkStatus T1 to T3. NetworkStatus keeps its light, which shows the state.
+
+![Round 1](icon-perspective/disks-network-round1.png)
+
+**Chosen (owner, 22 Dec 2026): H2 and T2, and the five Deskbar pictures of NetworkStatus drawn the same way.** `scripts/generate-modern-icons.py` writes them (`docs/ICONS.md`).
+
+Still left: the thin outlines of Shortcuts, Keymap and Login. Other old objects seen on the way, not asked for: the floppy disk on the Downloads folder and the tower computer of the print_server and the print_addon_server.

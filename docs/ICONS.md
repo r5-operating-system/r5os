@@ -335,9 +335,11 @@ Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 21). CPU In
 
 Godot is its own logo as a board that stands on the floor: the logo's curves placed by a matrix, R5's sides, black line and shadow. `scripts/generate-godot-icon.py` writes it from `misc/logo/icon.svg` of godot-r5. The logo is CC-BY-4.0 (Andrea Calabró), which asks for the name and a note that it was changed: both are in `distro/godot/Godot.rdef` and `THIRD_PARTY_NOTICES.md`.
 
-## Installer, CodyCam, Network, RemoteDesktop and DriveSetup
+## Installer, CodyCam, Network, RemoteDesktop, DriveSetup, Disks and NetworkStatus
 
 Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 22): Installer is Haiku's box with a USB stick in place of the CD; CodyCam a webcam on a foot; Network Haiku's globe with a router; RemoteDesktop one desktop on a screen and on a laptop; DriveSetup Haiku's drive with a pie chart. The box, the globe and the drive are Haiku's own shapes. `scripts/generate-modern-icons.py` writes them into copies of the programs' Haiku rdefs under `distro/rest/src/`, and the Installer's also into the "Install R5" card of the welcome screen (`firstbootprompt/BootPrompt.rdef`); `--check` fails when one differs. Settings and Device Manager show the Network and DriveSetup icons by signature, so they change too.
+
+The same script writes two more (section 24). Disks on the desktop is the mount_server's drive with a USB stick: `R_RootIcon` in R5's copy of `TrackerIcons.rdef` (`distro/desktop/src/kits/tracker/`), which keeps Haiku's Open Tracker header; the icon itself is an MIT snippet. Tracker puts that icon in the MIME database only when the type has none, so an account that already has the old one keeps it. NetworkStatus is a network plug with Haiku's status light, as program icon and as the picture of each of its five states in the Deskbar (`NetworkStatusIcons.rdef`): no cable without a device, a broken cable without a connection. The Deskbar shows those pictures in its classic style; the modern style draws symbols.
 
 ## Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth
 

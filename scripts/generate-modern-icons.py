@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Write the icons of Installer, CodyCam, Network, RemoteDesktop and DriveSetup.
+"""Write the icons of Installer, CodyCam, Network, RemoteDesktop, DriveSetup,
+Tracker's Disks and NetworkStatus.
 
-Haiku's icons of these five show things of another time: a CD, a ball
-webcam, a tower computer, a torn picture and an open hard disk. Chosen by
-the owner on 22 Dec 2026 (docs/design/ICON-PERSPECTIVE.md, section 22):
+Haiku's icons of these show things of another time: a CD, a ball webcam, a
+tower computer, a torn picture, an open hard disk and a floppy disk. Chosen by
+the owner on 22 Dec 2026 (docs/design/ICON-PERSPECTIVE.md, sections 22 and 24):
 
 	I1  Installer: Haiku's box with a USB stick
 	K1  CodyCam: a webcam on a foot
 	W1  Network: Haiku's globe with a router
 	D2  RemoteDesktop: one desktop on a screen and on a laptop
 	S1  DriveSetup: Haiku's drive with a pie chart, the parts of the disk
+	H2  Disks: the mount_server's drive with a USB stick
+	T2  NetworkStatus: a network plug with Haiku's status light
 
 They are drawn on Haiku's floor axes with scripts/floor_icon.py. The box,
 the globe and the drive are Haiku's own shapes, unchanged; the globe is only
@@ -22,7 +25,10 @@ scaled and placed. The screen is that of scripts/generate-screen-icons.py.
 
 Each icon is the vector_icon of a copy of the program's Haiku rdef under
 distro/rest/src/. The welcome screen's card "Install R5" has the Installer's
-icon too (distro/rest/src/apps/firstbootprompt/BootPrompt.rdef).
+icon too (distro/rest/src/apps/firstbootprompt/BootPrompt.rdef). Disks is
+R_RootIcon in Tracker's TrackerIcons.rdef. NetworkStatus also has a picture for
+each of its five states in the Deskbar (NetworkStatusIcons.rdef); the light of
+each is Haiku's.
 """
 from __future__ import annotations
 
@@ -34,7 +40,10 @@ import sys
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
-BOOT_PROMPT = ROOT / "distro/rest/src/apps/firstbootprompt/BootPrompt.rdef"
+BOOT_PROMPT = "distro/rest/src/apps/firstbootprompt/BootPrompt.rdef"
+TRACKER = "src/kits/tracker/TrackerIcons.rdef"
+NETWORK_STATUS = "src/apps/networkstatus/NetworkStatus.rdef"
+NETWORK_STATES = "src/apps/networkstatus/NetworkStatusIcons.rdef"
 
 
 def _load(name, file):
@@ -56,6 +65,7 @@ METAL_L, METAL_R = (200, 206, 216), (118, 126, 140)
 NECK_L, NECK_R = (150, 158, 172), (100, 108, 122)
 DARK = ((96, 102, 114), (56, 61, 72))
 DARK_L, DARK_R = (44, 48, 57), (24, 27, 33)
+STICK_BOOT = (((120, 190, 255), (30, 110, 220)), (24, 88, 180), (14, 56, 124))
 ANTENNA = ((70, 76, 88), (30, 33, 40))
 ANTENNA_L = (60, 66, 78)
 STICK = ((96, 168, 245), (40, 110, 210))
@@ -90,9 +100,10 @@ def lined_box(fl, box, top, left, right, width=floor.OUTLINE):
 BOX_SHAPES, INSTALLER_SHAPES = 12, 17	# Haiku's box; after it the CD
 
 
-def usb_stick() -> bytes:
-	fl = floor.Floor((40.0, 62.0))
-	k, line = 1.2, 1.9
+def usb_stick(front, k) -> bytes:
+	"""A USB stick, `k` times its size, its front corner at `front`."""
+	fl = floor.Floor(front)
+	line = 1.9
 	W, L, H = 9 * k, 16 * k, 4.6 * k
 	body = (0, W, 0, L, 0, H)
 	plug = (1.6 * k, 7.4 * k, L, L + 7.5 * k, 0.8 * k, 3.8 * k)
@@ -112,7 +123,7 @@ def usb_stick() -> bytes:
 def installer() -> bytes:
 	box = floor.subset(haiku_icon("haiku/src/apps/installer/Installer.rdef"),
 		range(BOX_SHAPES), INSTALLER_SHAPES)
-	return floor.icon((), [(box, IDENTITY), (usb_stick(), IDENTITY)])
+	return floor.icon((), [(box, IDENTITY), (usb_stick((40.0, 62.0), 1.2), IDENTITY)])
 
 
 # --- CodyCam ----------------------------------------------------------------------
@@ -245,6 +256,73 @@ def drivesetup() -> bytes:
 	return floor.icon((), [(drive, IDENTITY), (pie(), IDENTITY)])
 
 
+# --- Disks ------------------------------------------------------------------------
+
+def disks() -> bytes:
+	drive = info.mount_server(haiku_icon(info.HAIKU_MOUNT_SERVER))
+	return floor.icon((), [(drive, floor.scaled(0.86, 0, 0)),
+		(usb_stick((45.0, 62.5), 1.0), IDENTITY)])
+
+
+# --- NetworkStatus ----------------------------------------------------------------
+
+LIGHT, NETWORK_STATUS_SHAPES = (7, 8), 9	# Haiku's status light
+# how much of the cable each state shows, as parts of its length
+CABLES = {
+	"kNetworkStatusNoDevice": (),
+	"kNetworkStatusNoConnection": ((0, 0.2), (0.78, 1)),
+	"kNetworkStatusNoSettings": ((0, 1),),
+	"kNetworkStatusConnecting": ((0, 1),),
+	"kNetworkStatusReady": ((0, 1),),
+}
+PLUG_BODY = ((250, 252, 255), (190, 200, 214))
+CABLE = (60, 140, 235)
+
+
+def _tube(points, width):
+	"""A line of `width` through `points`, with round ends."""
+	left, right = [], []
+	for i, (x, y) in enumerate(points):
+		(ax, ay), (bx, by) = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
+		length = math.dist((ax, ay), (bx, by))
+		nx, ny = -(by - ay) / length * width / 2, (bx - ax) / length * width / 2
+		left.append((x + nx, y + ny))
+		right.append((x - nx, y - ny))
+	ends = []
+	for (x, y), (ax, ay) in ((points[-1], left[-1]), (points[0], right[0])):
+		start = math.atan2(ay - y, ax - x)
+		ends.append(old.circle(x, y, width / 2, 12, start, start - math.pi))
+	return left + ends[0] + right[::-1] + ends[1]
+
+
+def network_plug(light: bytes, cables) -> bytes:
+	"""A plug with Haiku's status light; `cables` as in CABLES."""
+	fl = floor.Floor((33.5, 57.0))
+	W, L, H = 17.0, 21.0, 13.0
+	body = (0, W, 0, L, 0, H)
+	boot = (3, W - 3, L, L + 9, 2, H - 2)
+	parts = [(fl.cast(corners(body, boot)), SHADOW)]
+	x, y = fl.p(W / 2, L + 8, H / 2)
+	bend = ((x, y), (x + 9, y - 7), (57, 20), (55, 7))
+	for width, fill in ((8.4, BLACK), (4.6, solid(CABLE))):
+		for first, last in cables:
+			line = []
+			for i in range(13):
+				t = first + (last - first) * i / 12
+				weights = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3)
+				line.append(tuple(sum(w * p[k] for w, p in zip(weights, bend)) for k in (0, 1)))
+			parts.append((_tube(line, width), fill))
+	parts += lined_box(fl, boot, *STICK_BOOT)
+	parts += lined_box(fl, body, PLUG_BODY, (206, 214, 226), (130, 140, 156))
+	for k in range(6):		# the contacts, on top and down the front
+		u = 1.7 + k * 2.45
+		parts.append((info._flat(fl, u, 1, u + 1.5, 8, H), solid((232, 176, 40))))
+		parts.append((fl.face([(u, 0, H - 5), (u + 1.5, 0, H - 5), (u + 1.5, 0, H - 0.6),
+			(u, 0, H - 0.6)]), solid((190, 134, 20))))
+	parts.append((info._flat(fl, W / 2 - 3, 11, W / 2 + 3, L - 1.5, H), solid((150, 162, 180))))
+	return floor.icon(parts, [(floor.subset(light, LIGHT, NETWORK_STATUS_SHAPES), IDENTITY)])
+
+
 # --- writing ----------------------------------------------------------------------
 
 HAIKU = "Haiku, Inc."
@@ -282,28 +360,56 @@ def wanted_text(path: pathlib.Path, haiku: str, data: bytes, holders, what: str)
 	return "\n".join(line.rstrip() for line in text.rstrip("\n").split("\n")) + "\n"
 
 
-def boot_prompt_text(data: bytes, holders, what: str) -> str:
-	head = "resource(2, \"Installer\") #'VICN' array {\n"
-	text = BOOT_PROMPT.read_text(encoding="utf-8")
+def named_icon(text: str, head: str, data: bytes, holders, what: str) -> str:
+	"""`text` with the icon of the resource line `head` replaced."""
+	head += "\n"
 	new, count = re.subn(
 		r"(?:^// SPDX-SnippetBegin\n(?:^//[^\n]*\n)+)?^" + re.escape(head)
 		+ r".*?^\};\n(?:^// SPDX-SnippetEnd\n)?",
 		lambda _: opening(holders, what) + head + floor.quoted(data)
 			+ "\n};\n// SPDX-SnippetEnd\n", text, count=1, flags=re.S | re.M)
 	if count != 1:
-		raise SystemExit(f"{BOOT_PROMPT.name}: no Installer icon")
+		raise SystemExit(f"no icon {head.strip()}")
 	return new
+
+
+def other_files() -> dict:
+	"""The files where the icon is not the program's vector_icon."""
+	path = ROOT / BOOT_PROMPT
+	_, _, holders, what = ICONS[0]
+	files = {path: named_icon(path.read_text(encoding="utf-8"),
+		"resource(2, \"Installer\") #'VICN' array {", installer(), holders, what)}
+
+	files[ROOT / "distro/desktop" / TRACKER] = named_icon(info.haiku_text("haiku/" + TRACKER),
+		"resource(R_RootIcon) #'VICN' array {", disks(), (HAIKU,),
+		"Disks: Haiku's drive with R5's NVMe board and USB stick, in place\n"
+		"// of the floppy disk and the CD")
+
+	what = "A network plug with Haiku's status light, in place of the tower\n// computer"
+	light = haiku_icon("haiku/" + NETWORK_STATUS)
+	path = ROOT / "distro/rest" / NETWORK_STATUS
+	files[path] = wanted_text(path, "haiku/" + NETWORK_STATUS,
+		network_plug(light, CABLES["kNetworkStatusReady"]), (HAIKU,), what)
+
+	text = info.haiku_text("haiku/" + NETWORK_STATES)
+	for state, cables in CABLES.items():
+		head = f"resource({state}) #'VICN' array {{"
+		start = text.index(head)
+		light = bytes.fromhex("".join(re.findall(r'\$"([0-9A-Fa-f]+)"',
+			text[start:text.index("};", start)])))
+		text = named_icon(text, head, network_plug(light, cables), (HAIKU,), what)
+	files[ROOT / "distro/rest" / NETWORK_STATES] = "\n".join(
+		line.rstrip() for line in text.rstrip("\n").split("\n")) + "\n"
+	return files
 
 
 def main() -> int:
 	check = "--check" in sys.argv[1:]
-	wanted = {}
+	wanted = other_files()
 	for make, file, holders, what in ICONS:
 		path = ROOT / "distro/rest/src" / file
 		data = make()
 		wanted[path] = wanted_text(path, "haiku/src/" + file, data, holders, what)
-		if make is installer:
-			wanted[BOOT_PROMPT] = boot_prompt_text(data, holders, what)
 	status = 0
 	for path, text in wanted.items():
 		name = path.relative_to(ROOT).as_posix()

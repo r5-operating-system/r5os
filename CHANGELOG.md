@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - Disks and NetworkStatus: no more floppy disk and tower computer
+
+**Problem.** Disks on the desktop still showed a floppy disk and a CD. NetworkStatus and its five pictures in the Deskbar showed a tower computer.
+
+**What changed.** Disks is a drive with an NVMe board and a USB stick (`R_RootIcon` in R5's copy of `TrackerIcons.rdef`). NetworkStatus is a network plug; the light still shows the state. `scripts/generate-modern-icons.py` writes both.
+
+**Chosen.** By the owner from six sketches (`docs/design/ICON-PERSPECTIVE.md`, section 24).
+
+**Limits.** An account that already has the old Disks icon in its MIME database keeps it. The five pictures show only in the Deskbar's classic style; the modern style draws symbols. Correction to the entry below: MusicCollection is not in the regular image, so its new icon does not show there.
+
+**Tested.** Drawn in Python at 16, 32 and 64 pixels. Disks and the program icon of NetworkStatus meet every number of the icon rule; the picture for no device is smaller than the rule asks, because it has no cable. `--check` passes. Not built and not seen in R5 yet.
+
 ## 2026-12-22 - Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth: new icons
 
 **Problem.** Memory, MIDI Monitor and MusicCollection had the icon of Pairs, the MIDI server and MediaPlayer. Wi-Fi's icon was flat, and Bluetooth's shadow was paler than that of the other icons.
@@ -31,8 +43,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.** Installer has a USB stick next to Haiku's box, CodyCam is a webcam on a foot, Network a globe with a router, RemoteDesktop one desktop on a screen and a laptop, and DriveSetup a drive with a pie chart. The "Install R5" card of the welcome screen has the Installer's new icon too. New `scripts/generate-modern-icons.py` writes them into R5 copies of the programs' rdefs.
 
 **Chosen.** By the owner from fifteen sketches (`docs/design/ICON-PERSPECTIVE.md`, section 22).
-
-**Limits.** Tracker's Disks icon on the desktop still has the floppy disk, and NetworkStatus still draws the tower computer.
 
 **Tested.** Drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` passes. Not built and not seen in R5 yet.
 
