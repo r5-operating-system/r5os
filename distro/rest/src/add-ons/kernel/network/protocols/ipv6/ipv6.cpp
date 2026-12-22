@@ -184,15 +184,22 @@ struct MulticastStateHash {
 	typedef IPv6GroupInterface ValueType;
 
 	size_t HashKey(const KeyType &key) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// By the device's number: a received buffer always has that one, the
+	// interface it belongs to only when it has an address.
 	size_t Hash(ValueType* value) const
 		{ return HashKey(std::make_pair(&value->Address(),
-			value->Interface()->index)); }
+			value->Interface()->device->index)); }
 	bool Compare(const KeyType &key, ValueType* value) const
-		{ return value->Interface()->index == key.second
+		{ return value->Interface()->device->index == key.second
 			&& value->Address() == *key.first; }
 	bool CompareValues(ValueType* value1, ValueType* value2) const
-		{ return value1->Interface()->index == value2->Interface()->index
+		{ return value1->Interface()->device->index
+				== value2->Interface()->device->index
 			&& value1->Address() == value2->Address(); }
+// SPDX-SnippetEnd
 	ValueType*& GetLink(ValueType* value) const { return value->MulticastGroupsHashLink(); }
 };
 
@@ -222,6 +229,11 @@ struct ipv6_protocol : net_protocol {
 	bool		multicast_loopback; // for IPV6_MULTICAST_LOOP
 	// SPDX-SnippetEnd
 	struct sockaddr* multicast_address; // for IPV6_MULTICAST_IF
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32		multicast_interface; // the same, set by interface index
+	// SPDX-SnippetEnd
 
 	IPv6MulticastFilter multicast_filter;
 };
@@ -825,9 +837,13 @@ deliver_multicast(net_protocol_module_info* module, net_buffer* buffer,
 
 	sockaddr_in6* multicastAddr = (sockaddr_in6*)buffer->destination;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	uint32 index = buffer->index;
 	if (buffer->interface_address != NULL)
-		index = buffer->interface_address->interface->index;
+		index = buffer->interface_address->interface->device->index;
+	// SPDX-SnippetEnd
 
 	MulticastState::ValueIterator it = sMulticastState->Lookup(std::make_pair(
 		&multicastAddr->sin6_addr, index));
@@ -1063,6 +1079,11 @@ ipv6_init_protocol(net_socket* socket)
 	protocol->receive_pktinfo = 0;
 	protocol->multicast_address = NULL;
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	protocol->multicast_interface = 0;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
 	// SPDX-License-Identifier: MIT
 	protocol->multicast_loopback = kDefaultMulticastLoopback;
@@ -1188,6 +1209,14 @@ ipv6_getsockopt(net_protocol* _protocol, int level, int option, void* value,
 	if (level == IPPROTO_IPV6) {
 		// TODO: support more of these options
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (option == IPV6_MULTICAST_IF) {
+			return get_int_option(value, *_length,
+				protocol->multicast_interface);
+		}
+		// SPDX-SnippetEnd
 		if (option == IPV6_MULTICAST_HOPS) {
 			return get_int_option(value, *_length,
 				protocol->multicast_time_to_live);
@@ -1232,6 +1261,29 @@ ipv6_setsockopt(net_protocol* _protocol, int level, int option,
 	if (level == IPPROTO_IPV6) {
 		// TODO: support more of these options
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (option == IPV6_MULTICAST_IF && length == sizeof(uint32)) {
+			// RFC 3493, section 5.2: the index of the interface, 0 for the
+			// default. The form with an address below is Haiku's own.
+			uint32 index;
+			if (user_memcpy(&index, value, sizeof(index)) != B_OK)
+				return B_BAD_ADDRESS;
+			if (index != 0) {
+				net_interface* interface
+					= sDatalinkModule->get_interface(sDomain, index);
+				if (interface == NULL)
+					return ENXIO;
+				sDatalinkModule->put_interface(interface);
+			}
+
+			delete protocol->multicast_address;
+			protocol->multicast_address = NULL;
+			protocol->multicast_interface = index;
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
 		if (option == IPV6_MULTICAST_IF) {
 			if (length != sizeof(struct in6_addr))
 				return B_BAD_VALUE;
@@ -1259,6 +1311,11 @@ ipv6_setsockopt(net_protocol* _protocol, int level, int option,
 				delete address;
 				delete protocol->multicast_address;
 				protocol->multicast_address = NULL;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				protocol->multicast_interface = 0;
+				// SPDX-SnippetEnd
 				return B_OK;
 			}
 
@@ -1272,6 +1329,11 @@ ipv6_setsockopt(net_protocol* _protocol, int level, int option,
 
 			delete protocol->multicast_address;
 			protocol->multicast_address = (struct sockaddr*)address;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			protocol->multicast_interface = 0;
+			// SPDX-SnippetEnd
 
 			sDatalinkModule->put_interface(interface);
 			return B_OK;
@@ -1682,7 +1744,11 @@ ipv6_send_data(net_protocol* _protocol, net_buffer* buffer)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	if (IN6_IS_ADDR_MULTICAST(&destination->sin6_addr) && protocol != NULL) {
+		// get_device_route() and bound_to_device take the number of the
+		// device; a scope id and IPV6_MULTICAST_IF are that of the interface.
+		// They differ as soon as there is more than one.
 		uint32 index = 0;
+		uint32 interfaceIndex = 0;
 		if (protocol->multicast_address != NULL) {
 			net_interface_address* address
 				= sDatalinkModule->get_interface_address(
@@ -1693,14 +1759,25 @@ ipv6_send_data(net_protocol* _protocol, net_buffer* buffer)
 				return EADDRNOTAVAIL;
 			}
 
-			index = address->interface->index;
+			index = address->interface->device->index;
 			sDatalinkModule->put_interface_address(buffer->interface_address);
 			buffer->interface_address = address;
 		} else if (protocol->socket != NULL
 			&& protocol->socket->bound_to_device != 0) {
 			index = protocol->socket->bound_to_device;
 		} else if (destination->sin6_scope_id != 0)
-			index = destination->sin6_scope_id;
+			interfaceIndex = destination->sin6_scope_id;
+		else
+			interfaceIndex = protocol->multicast_interface;
+
+		if (interfaceIndex != 0) {
+			net_interface* interface
+				= sDatalinkModule->get_interface(sDomain, interfaceIndex);
+			if (interface == NULL)
+				return ENXIO;
+			index = interface->device->index;
+			sDatalinkModule->put_interface(interface);
+		}
 
 		if (index != 0) {
 			net_route* route = NULL;

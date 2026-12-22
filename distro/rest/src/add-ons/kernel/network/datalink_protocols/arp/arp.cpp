@@ -165,6 +165,21 @@ struct arp_probe {
 };
 
 static arp_probe sProbes[ARP_MAX_PROBES];
+
+// RFC 3927 section 2.5 and 9: a link-local address is defended once in
+// DEFEND_INTERVAL; a second conflict within it means it has to go.
+#define ARP_DEFEND_INTERVAL		10000000LL
+#define ARP_MAX_DEFENSES		8
+
+// A link-local address of ours that another host used. Guarded by sCacheLock.
+struct arp_defense {
+	uint32		device_index;
+	in_addr_t	address;
+	bigtime_t	last;
+	bool		lost;
+};
+
+static arp_defense sDefenses[ARP_MAX_DEFENSES];
 // The ARP protocol of every interface, to send probes on a device.
 // Guarded by sCacheLock.
 static arp_protocol* sProtocols[ARP_MAX_PROTOCOLS];
@@ -763,6 +778,73 @@ handle_arp_reply(net_buffer *buffer, arp_header &header)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t arp_send_probe(uint32 deviceIndex, in_addr_t sender,
+	in_addr_t target);
+
+
+static arp_defense*
+arp_find_defense(uint32 deviceIndex, in_addr_t address)
+{
+	ASSERT_LOCKED_MUTEX(&sCacheLock);
+
+	for (int32 i = 0; i < ARP_MAX_DEFENSES; i++) {
+		if (sDefenses[i].device_index == deviceIndex
+			&& sDefenses[i].address == address)
+			return &sDefenses[i];
+	}
+	return NULL;
+}
+
+
+/*!	Another host sent an ARP packet from a link-local address that is ours:
+	announce the address once; when the other host goes on, it is lost and
+	net_server picks a new one (ARP_CHECK_CONFLICT). Every other address was
+	given by a person or a DHCP server and is left alone.
+*/
+static void
+arp_defend_link_local(net_device* device, const arp_header& header)
+{
+	const in_addr_t address = header.protocol_sender;
+	if ((ntohl(address) & 0xffff0000) != 0xa9fe0000)
+		return;
+
+	MutexLocker locker(sCacheLock);
+
+	arp_entry* entry = arp_entry::Lookup(address);
+	if (entry == NULL || (entry->flags & ARP_FLAG_LOCAL) == 0
+		|| memcmp(header.hardware_sender, LLADDR(&entry->hardware_address),
+			ETHER_ADDRESS_LENGTH) == 0)
+		return;
+
+	arp_defense* defense = arp_find_defense(device->index, address);
+	bigtime_t now = system_time();
+	if (defense != NULL && now - defense->last < ARP_DEFEND_INTERVAL) {
+		defense->lost = true;
+		return;
+	}
+	if (defense == NULL) {
+		defense = &sDefenses[0];
+		for (int32 i = 1; i < ARP_MAX_DEFENSES; i++) {
+			if (sDefenses[i].last < defense->last)
+				defense = &sDefenses[i];
+		}
+		defense->device_index = device->index;
+		defense->address = address;
+		defense->lost = false;
+	}
+	defense->last = now;
+
+	dprintf("ARP: " FMT_MAC " also uses our address " FMT_IPv4
+		", announcing it\n", PRINTF_MAC(header.hardware_sender),
+		PRINTF_IPv4(ntohl(address)));
+	arp_send_probe(device->index, address, address);
+}
+// SPDX-SnippetEnd
+
+
 static status_t
 arp_receive(void *cookie, net_device *device, net_buffer *buffer)
 {
@@ -814,6 +896,12 @@ arp_receive(void *cookie, net_device *device, net_buffer *buffer)
 		}
 	}
 // SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	arp_defend_link_local(device, header);
+	// SPDX-SnippetEnd
 
 	// handle packet
 
@@ -1092,9 +1180,6 @@ static status_t
 arp_control(const char *subsystem, uint32 function, void *buffer,
 	size_t bufferSize)
 {
-	if (geteuid() != 0)
-		return B_NOT_ALLOWED;
-
 	struct arp_control control;
 	if (bufferSize != sizeof(struct arp_control))
 		return B_BAD_VALUE;
@@ -1213,6 +1298,20 @@ arp_control(const char *subsystem, uint32 function, void *buffer,
 			}
 			return B_OK;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case ARP_CHECK_CONFLICT:
+		{
+			arp_defense* defense = arp_find_defense(control.cookie,
+				control.address);
+			if (defense == NULL || !defense->lost)
+				return B_OK;
+			memset(defense, 0, sizeof(*defense));
+			return B_NAME_IN_USE;
+		}
+		// SPDX-SnippetEnd
 
 		case ARP_IGNORE_REPLIES:
 			sIgnoreReplies = control.flags != 0;

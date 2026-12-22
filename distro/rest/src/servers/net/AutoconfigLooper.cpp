@@ -50,6 +50,8 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <MessageRunner.h>
+#include <NetworkRoster.h>
 #include <arp_control.h>
 #include <R5Admin.h>
 #include <string.h>
@@ -72,6 +74,8 @@ static const uint32 kMsgReadyToRun = 'rdyr';
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static const uint32 kMsgRestartFamily = 'rsfm';
+static const uint32 kMsgCheckLinkLocal = 'ckll';
+static const bigtime_t kLinkLocalCheckInterval = 3000000;
 // SPDX-SnippetEnd
 
 
@@ -149,7 +153,14 @@ AutoconfigLooper::AutoconfigLooper(BMessenger target, const char* device,
 // SPDX-License-Identifier: MIT
 	fJoiningNetwork(false),
 	fAutoIPv4(autoIPv4),
-	fAutoIPv6(autoIPv6)
+	fAutoIPv6(autoIPv6),
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fInterfaceDown(false),
+	fLinkLocal(0),
+	fLinkLocalRunner(NULL)
 // SPDX-SnippetEnd
 {
 	BMessage ready(kMsgReadyToRun);
@@ -159,6 +170,11 @@ AutoconfigLooper::AutoconfigLooper(BMessenger target, const char* device,
 
 AutoconfigLooper::~AutoconfigLooper()
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	delete fLinkLocalRunner;
+// SPDX-SnippetEnd
 	_RemoveClient();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -320,12 +336,80 @@ AutoconfigLooper::_ConfigureIPv4Failed()
 	r5_admin_mark_local(&message);
 	// SPDX-SnippetEnd
 	fTarget.SendMessage(&message);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	_WatchLinkLocal(linkLocal);
+	// SPDX-SnippetEnd
 }
 
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	RFC 3927 section 2.5: a link-local address stays under watch as long as
+	it is used. The kernel sees every ARP packet and defends the address; when
+	another host does not give in, this looper picks a new one. \a address 0
+	ends the watch.
+*/
+void
+AutoconfigLooper::_WatchLinkLocal(uint32 address)
+{
+	fLinkLocal = address;
+	delete fLinkLocalRunner;
+	fLinkLocalRunner = NULL;
+	if (address == 0)
+		return;
+
+	BMessage check(kMsgCheckLinkLocal);
+	fLinkLocalRunner = new BMessageRunner(BMessenger(this), &check,
+		kLinkLocalCheckInterval);
+}
+
+
+void
+AutoconfigLooper::_CheckLinkLocal()
+{
+	if (fLinkLocal == 0)
+		return;
+
+	BNetworkInterface interface(fDevice.String());
+	BNetworkInterfaceAddress current;
+	int32 index = interface.FindFirstAddress(AF_INET);
+	if (index < 0 || interface.GetAddressAt(index, current) != B_OK)
+		return;
+	const sockaddr_in& inet = (const sockaddr_in&)current.Address().SockAddr();
+	if (inet.sin_addr.s_addr != fLinkLocal) {
+		// Still the empty entry: net_server has not set it yet. Anything
+		// else replaced it, a lease for example.
+		if (inet.sin_addr.s_addr != INADDR_ANY)
+			_WatchLinkLocal(0);
+		return;
+	}
+
+	arp_control control;
+	memset(&control, 0, sizeof(control));
+	control.address = fLinkLocal;
+	control.cookie = BNetworkDevice(fDevice.String()).Index();
+	if (_kern_generic_syscall(ARP_SYSCALLS, ARP_CHECK_CONFLICT, &control,
+			sizeof(control)) != B_NAME_IN_USE)
+		return;
+
+	syslog(LOG_INFO, "%s: another device uses our link-local address, "
+		"choosing a new one\n", fDevice.String());
+	_WatchLinkLocal(0);
+	interface.RemoveAddress(current.Address());
+	// an interface without an IPv4 entry cannot receive a DHCP offer
+	// (DHCPClient::_RemoveLease())
+	if (interface.FindFirstAddress(AF_INET) < 0)
+		BNetworkRoster::Default().AddInterface(interface);
+
+	int32 flags = interface.Flags() & ~IFF_AUTO_CONFIGURED;
+	interface.SetFlags(flags | IFF_CONFIGURING);
+	_ConfigureIPv4Failed();
+}
+
+
 bool
 AutoconfigLooper::IsAutoConfigure(int family) const
 {
@@ -361,6 +445,7 @@ AutoconfigLooper::_RestartFamily(int family)
 		if (fAutoIPv6 && interface.HasLink())
 			_ConfigureIPv6();
 	} else {
+		_WatchLinkLocal(0);
 		_RemoveClient();
 		if (fAutoIPv4 && interface.HasLink())
 			_ConfigureIPv4();
@@ -372,8 +457,13 @@ AutoconfigLooper::_RestartFamily(int family)
 void
 AutoconfigLooper::_ReadyToRun()
 {
-	start_watching_network(
-		B_WATCH_NETWORK_LINK_CHANGES | B_WATCH_NETWORK_WLAN_CHANGES, this);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	start_watching_network(B_WATCH_NETWORK_LINK_CHANGES
+		| B_WATCH_NETWORK_WLAN_CHANGES | B_WATCH_NETWORK_INTERFACE_CHANGES,
+		this);
+	// SPDX-SnippetEnd
 
 	BNetworkInterface interface(fDevice.String());
 	if (interface.HasLink()) {
@@ -391,6 +481,58 @@ AutoconfigLooper::_ReadyToRun()
 		fLastMediaStatus |= IFM_ACTIVE;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The interface was switched off or on (IFF_UP), by `ifconfig` for example;
+	Settings stops and starts this looper instead (NetServer::
+	_DisableInterface()). While it is off nothing asks for an address, and
+	when it is on again everything is asked for anew: the default route went
+	away with it, and the lease could be another one by now (Haiku tickets
+	17300 and 19139).
+*/
+void
+AutoconfigLooper::_InterfaceChanged(BMessage* message)
+{
+	int32 oldFlags;
+	int32 newFlags;
+	if (message->FindInt32("old flags", &oldFlags) != B_OK
+		|| message->FindInt32("new flags", &newFlags) != B_OK
+		|| ((oldFlags ^ newFlags) & IFF_UP) == 0)
+		return;
+
+	if ((newFlags & IFF_UP) == 0) {
+		if (fInterfaceDown)
+			return;
+		fInterfaceDown = true;
+		syslog(LOG_INFO, "%s: switched off, automatic configuration stops\n",
+			fDevice.String());
+		_WatchLinkLocal(0);
+		_RemoveClient();
+		_RemoveDHCPv6();
+		_RemoveSLAAC();
+		return;
+	}
+
+	if (!fInterfaceDown)
+		return;
+	fInterfaceDown = false;
+	syslog(LOG_INFO, "%s: switched on, automatic configuration starts\n",
+		fDevice.String());
+	if (!BNetworkInterface(fDevice.String()).HasLink()) {
+		// the link comes later, and starts it then
+		fLastMediaStatus &= ~IFM_ACTIVE;
+		return;
+	}
+	fLastMediaStatus |= IFM_ACTIVE;
+	if (fAutoIPv4)
+		_ConfigureIPv4();
+	if (fAutoIPv6)
+		_ConfigureIPv6();
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -424,6 +566,12 @@ AutoconfigLooper::_NetworkMonitorNotification(BMessage* message)
 			int32 media;
 			if (message->FindInt32("media", &media) != B_OK)
 				break;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (fInterfaceDown)
+				break;
+			// SPDX-SnippetEnd
 
 			if ((fLastMediaStatus & IFM_ACTIVE) == 0 && (media & IFM_ACTIVE) != 0) {
 				// Reconfigure the interface when we have a link again
@@ -436,6 +584,11 @@ AutoconfigLooper::_NetworkMonitorNotification(BMessage* message)
 					_ConfigureIPv6();
 // SPDX-SnippetEnd
 			} else if ((media & IFM_ACTIVE) == 0) {
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				_WatchLinkLocal(0);
+				// SPDX-SnippetEnd
 				_RemoveClient();
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -449,6 +602,14 @@ AutoconfigLooper::_NetworkMonitorNotification(BMessage* message)
 			fLastMediaStatus = media;
 			break;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		case B_NETWORK_INTERFACE_CHANGED:
+			_InterfaceChanged(message);
+			break;
+		// SPDX-SnippetEnd
 
 		case B_NETWORK_WLAN_SCANNED:
 		{
@@ -496,6 +657,10 @@ AutoconfigLooper::MessageReceived(BMessage* message)
 // SPDX-License-Identifier: MIT
 		case kMsgRestartFamily:
 			_RestartFamily(message->GetInt32("family", AF_INET));
+			break;
+
+		case kMsgCheckLinkLocal:
+			_CheckLinkLocal();
 			break;
 // SPDX-SnippetEnd
 

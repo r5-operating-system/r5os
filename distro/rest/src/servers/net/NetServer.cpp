@@ -768,6 +768,11 @@ NetServer::_ConfigureInterface(BMessage& message, bool request)
 	bool autoIPv6 = false;
 	bool sawIPv6 = false;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool sawIPv4 = false;
+// SPDX-SnippetEnd
 
 	int32 flags;
 	if (message.FindInt32("flags", &flags) != B_OK)
@@ -842,6 +847,8 @@ NetServer::_ConfigureInterface(BMessage& message, bool request)
 // SPDX-License-Identifier: MIT
 		if (addressSettings.Family() == AF_INET6)
 			sawIPv6 = true;
+		else
+			sawIPv4 = true;
 		if (addressSettings.IsAutoConfigure()) {
 // SPDX-SnippetEnd
 			startAutoConfig = true;
@@ -969,6 +976,15 @@ NetServer::_ConfigureInterface(BMessage& message, bool request)
 		autoIPv4 = _StoredAutoConfigure(name, AF_INET);
 	else if (!sawIPv6)
 		autoIPv6 = true;
+	// The same for IPv4 on a network card: when only IPv6 was ever changed,
+	// the settings file has no IPv4 entry, and IPv4 stayed off after the next
+	// start (Haiku ticket 17888).
+	if (!sawIPv4 && onlyFamily == AF_UNSPEC && !autoConfigured
+		&& strncmp(name, "/dev/net/", 9) == 0) {
+		autoIPv4 = true;
+		interface.SetFlags((interface.Flags() & ~IFF_AUTO_CONFIGURED)
+			| IFF_UP);
+	}
 	if (autoIPv4)
 		startAutoConfig = true;
 	// For automatic IPv6, SLAACClient adds the link-local address as tentative,
