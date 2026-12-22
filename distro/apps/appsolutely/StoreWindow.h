@@ -201,6 +201,8 @@ private:
 			int32				fColumns;
 			BMessageRunner*		fRebuildRunner;
 			std::set<BString>	fRequestedScreenshots;
+			std::set<BString>	fRefetchedScreenshots;
+				// cached files that were not a picture, downloaded once more
 			std::map<BString, ScreenshotCoordinate>
 								fScreenshotJobs;
 				// the screenshot each fetching job is for, by the job's

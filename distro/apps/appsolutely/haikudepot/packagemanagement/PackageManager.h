@@ -81,6 +81,11 @@ public:
 									PackageProgressListener* listener);
 			void				RemoveProgressListener(
 									PackageProgressListener* listener);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			void				DiscardWarnings();
+// SPDX-SnippetEnd
 
 private:
 	// UserInteractionHandler

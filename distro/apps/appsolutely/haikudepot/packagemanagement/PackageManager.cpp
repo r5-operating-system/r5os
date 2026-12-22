@@ -351,13 +351,25 @@ PackageManager::Warn(status_t error, const char* format, ...)
 	text.SetToFormatVarArgs(format, args);
 	va_end(args);
 
-	if (error != B_OK)
+	// only an error is spelled out: the Package Kit passes a positive
+	// count now and then, which strerror() calls "No Error (1)"
+	if (error < B_OK)
 		text << ": " << strerror(error);
 
 	HDERROR("package manager: %s", text.String());
 	if (!fWarnings.IsEmpty())
 		fWarnings << "\n";
 	fWarnings << text;
+}
+
+
+/*!	Forgets the warnings so far: the caller has reported those problems
+	itself, and the alert at the end would repeat them.
+*/
+void
+PackageManager::DiscardWarnings()
+{
+	fWarnings = "";
 }
 // SPDX-SnippetEnd
 

@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - Appsolutely: the cases the reviews left untested
+
+**Problem.** Three cases from the review round of 21 Dec were not tested: a screenshot cut short in the cache, a source that cannot be reached, and a search for one letter. Testing them in QEMU found two faults. A screenshot file cut short was removed, as intended, but its picture stayed away until the store was started again: the window marked it missing and never asked for it again. A source that cannot be reached gave two alerts at start: the store's own "These sources could not be refreshed:" and then a "Package problem" alert from the app load, with the same source and the text "No Error (1)".
+
+**What changed.** `StoreWindow`: a cached file that does not decode (the repository has removed it) is fetched once more; a second bad file is marked missing as before (`fRefetchedScreenshots`). `PackageManager::Warn()` spells out only a real error (`error < B_OK`); the Package Kit passes a positive count now and then. New `PackageManager::DiscardWarnings()`; the app load (`LocalPkgDataLoadProcess`) calls it after `Init()`, whose warnings are only about sources without a cache, which the refresh before it has already reported.
+
+**Found in QEMU (22 Dec, before the fix).** Discover after a restart with the four R5 screenshots cut to 300 bytes: cards without pictures; the files were gone and did not come back. Start with a source at `http://127.0.0.1:9`: two alerts, the second ending in "Skipping.: No Error (1)".
+
+**How tested.** Built with `build-locked.sh` (jam exit 0), QEMU at 1280x800 with a planted source `BrokenSource` pointing at a closed port. At start one alert, "These sources could not be refreshed: BrokenSource: Connection refused (...)"; File > Refresh gives the same one alert. The store quit, all 25 cached screenshots were cut to 300 bytes, and the store started again: the four R5 pictures came back at full size (27342, 213419, 30504, 96195 bytes) and the chess results showed their thumbnails again. A search for "c" marks each c; in "a chess" the lone "a" is not marked. No debugger, no process left after quitting. Not tested: a download cut short by the network (the cache path is the same one), hardware, a LAN.
+
 ## 2026-12-21 - Appsolutely: fixes from two independent reviews
 
 - **Problem:** the owner asked for two independent reviews of Appsolutely after #5734 merged, and for everything found to be fixed. Two reviewers (fresh Claude sessions, read-only, given the code and not the lead's conclusions) found 23 points; the second also checked the fixes of the first.
