@@ -561,6 +561,12 @@ TCPEndpoint::~TCPEndpoint()
 
 	T(APICall(this, "destructor"));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// a timer hook that waits for the lock must not send or set timers
+	fState = CLOSED;
+	// SPDX-SnippetEnd
 	_CancelConnectionTimers();
 	gStackModule->cancel_timer(&fTimeWaitTimer);
 	T(TimerSet(this, "time-wait", -1));
@@ -768,6 +774,13 @@ TCPEndpoint::Connect(const sockaddr* address)
 	fFlags &= ~FLAG_WAS_ESTABLISHED;
 	socket->error = B_OK;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nor does it end like that one: Free() keeps this connection until what
+	// was written is sent.
+	fFlags &= ~FLAG_DELETE_ON_CLOSE;
+	// SPDX-SnippetEnd
 	fState = SYNCHRONIZE_SENT;
 	T(State(this));
 
@@ -857,6 +870,14 @@ TCPEndpoint::Bind(const sockaddr *address)
 
 	if (fState != CLOSED)
 		return EISCONN;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// socket_bind() checks this without a lock: two threads can get here
+	if (IsBound())
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	return fManager->Bind(this, address);
 }
@@ -2028,6 +2049,13 @@ TCPEndpoint::_Spawn(TCPEndpoint* parent, tcp_segment_header& segment,
 	// send SYN+ACK
 	if (_SendAcknowledge() != B_OK) {
 		T(Error(this, "sending failed", __LINE__));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// no timer runs yet, so nothing else would end this child
+		fState = CLOSED;
+		T(State(this));
+		// SPDX-SnippetEnd
 		return DROP;
 	}
 
@@ -2081,6 +2109,15 @@ TCPEndpoint::_ListenReceive(tcp_segment_header& segment, net_buffer* buffer)
 	}
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Once the SYN-ACK is out, the peer can reset the connection, or it can be
+	// accepted and closed, and the only reference to it is the parent's.
+	if (!gSocketModule->acquire_socket(newSocket))
+		return DROP;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 	// SPDX-License-Identifier: MIT
 	TCPEndpoint* child = (TCPEndpoint*)newSocket->first_protocol;
@@ -2088,6 +2125,7 @@ TCPEndpoint::_ListenReceive(tcp_segment_header& segment, net_buffer* buffer)
 	// Defer set_aborted() until the child lock is released.
 	if (child->State() == CLOSED)
 		gSocketModule->set_aborted(newSocket);
+	gSocketModule->release_socket(newSocket);
 	return action;
 	// SPDX-SnippetEnd
 }
