@@ -167,27 +167,27 @@ def icon(parts, on_top=()) -> bytes:
 	return bytes(blob)
 
 
-def over(data: bytes, keep, parts, count: int) -> bytes:
-	"""The shapes `keep` of the icon `data`, unchanged and without what the
-	others used, with the parts drawn over them. `count` is how many shapes
-	`data` must have, so another icon is looked at first."""
-	under = _Hvif(data)
-	if len(under.shapes) != count:
-		raise SystemExit(f"HVIF: {len(under.shapes)} shapes, not {count}")
-	shapes = [under.shapes[i] for i in keep]
+def subset(data: bytes, keep, count: int) -> bytes:
+	"""The icon `data` with only the shapes `keep`, unchanged, and without
+	what the others used. `count` is how many shapes `data` must have, so
+	another icon is looked at first."""
+	whole = _Hvif(data)
+	if len(whole.shapes) != count:
+		raise SystemExit(f"HVIF: {len(whole.shapes)} shapes, not {count}")
+	shapes = [whole.shapes[i] for i in keep]
 	style_at = {s: i for i, s in enumerate(sorted({shape.style for shape in shapes}))}
 	path_at = {p: i for i, p in enumerate(sorted({p for shape in shapes for p in shape.paths}))}
 	for shape in shapes:
 		shape.style = style_at[shape.style]
 		shape.paths = [path_at[p] for p in shape.paths]
-	top = _Hvif(icon(parts))
-	styles = [under.styles[s] for s in style_at] + top.styles
-	paths = [under.paths[p] for p in path_at] + top.paths
-	drawn = [shape.placed(0, 0, IDENTITY) for shape in shapes]
-	drawn += [bytes([10, shape.style + len(style_at), 1, shape.paths[0] + len(path_at), 0])
-		for shape in top.shapes]
-	return (b"ncif" + bytes([len(styles)]) + b"".join(styles) + bytes([len(paths)])
-		+ b"".join(paths) + bytes([len(drawn)]) + b"".join(drawn))
+	return (b"ncif" + bytes([len(style_at)]) + b"".join(whole.styles[s] for s in style_at)
+		+ bytes([len(path_at)]) + b"".join(whole.paths[p] for p in path_at)
+		+ bytes([len(shapes)]) + b"".join(shape.placed(0, 0, IDENTITY) for shape in shapes))
+
+
+def scaled(factor: float, x: float, y: float):
+	"""The matrix for icon(on_top): `factor` times the size, moved to x, y."""
+	return (factor, 0.0, 0.0, factor, x, y)
 
 
 def float24(value: float) -> bytes:

@@ -335,6 +335,10 @@ Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 21). CPU In
 
 Godot is its own logo as a board that stands on the floor: the logo's curves placed by a matrix, R5's sides, black line and shadow. `scripts/generate-godot-icon.py` writes it from `misc/logo/icon.svg` of godot-r5. The logo is CC-BY-4.0 (Andrea Calabró), which asks for the name and a note that it was changed: both are in `distro/godot/Godot.rdef` and `THIRD_PARTY_NOTICES.md`.
 
+## Installer, CodyCam, Network, RemoteDesktop and DriveSetup
+
+Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 22): Installer is Haiku's box with a USB stick in place of the CD; CodyCam a webcam on a foot; Network Haiku's globe with a router; RemoteDesktop one desktop on a screen and on a laptop; DriveSetup Haiku's drive with a pie chart. The box, the globe and the drive are Haiku's own shapes. `scripts/generate-modern-icons.py` writes them into copies of the programs' Haiku rdefs under `distro/rest/src/`, and the Installer's also into the "Install R5" card of the welcome screen (`firstbootprompt/BootPrompt.rdef`); `--check` fails when one differs. Settings and Device Manager show the Network and DriveSetup icons by signature, so they change too.
+
 ## The Patience and Doubles program icons
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.

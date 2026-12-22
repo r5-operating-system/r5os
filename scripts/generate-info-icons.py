@@ -123,16 +123,22 @@ DRIVE_SHAPES = 10		# of Haiku's icon: the drive; after it the CD and the floppy
 ALL_SHAPES = 24			# all shapes of that icon
 
 
-def haiku_mount_server() -> str:
-	return subprocess.run(["git", "-C", str(ROOT), "show", "HEAD:" + HAIKU_MOUNT_SERVER],
+def haiku_text(path: str) -> str:
+	"""A Haiku file; haiku/ may be outside a sparse checkout."""
+	return subprocess.run(["git", "-C", str(ROOT), "show", "HEAD:" + path],
 		check=True, capture_output=True).stdout.decode("utf-8").replace("\r\n", "\n")
 
 
-def _icon_bytes(text: str) -> bytes:
-	block = re.search(r"^resource vector_icon array \{(.*?)^\};", text, re.S | re.M)
+def icon_bytes(text: str) -> bytes:
+	block = re.search(r"^resource vector_icon(?: array)? \{(.*?)^\};", text, re.S | re.M)
 	if block is None:
-		raise SystemExit(f"{HAIKU_MOUNT_SERVER}: no vector_icon")
+		raise SystemExit("no vector_icon")
 	return bytes.fromhex("".join(re.findall(r'\$"([0-9A-Fa-f]*)"', block.group(1))))
+
+
+def haiku_drive(haiku_icon: bytes) -> bytes:
+	"""Only the drive of Haiku's mount_server icon."""
+	return floor.subset(haiku_icon, range(DRIVE_SHAPES), ALL_SHAPES)
 
 
 def mount_server(haiku_icon: bytes) -> bytes:
@@ -145,7 +151,8 @@ def mount_server(haiku_icon: bytes) -> bytes:
 	parts.append((_flat(fl, 0.6, 0, W - 0.6, 2.4, T), solid(GOLD)))
 	for v0, v1 in ((4.65, 12.4), (13.95, 18.6), (20.15, 27.9)):
 		parts += old.box(fl, 1.6, W - 1.6, v0, v1, T, T + 1.3, CHIP, CHIP_L, CHIP_R, outline=False)
-	return floor.over(haiku_icon, range(DRIVE_SHAPES), parts, ALL_SHAPES)
+	return floor.icon((), [(haiku_drive(haiku_icon), floor.IDENTITY),
+		(floor.icon(parts), floor.IDENTITY)])
 
 
 # --- writing --------------------------------------------------------------------
@@ -170,8 +177,8 @@ def with_icon(path: pathlib.Path, icon_block: str) -> str:
 
 
 def mount_server_rdef() -> str:
-	text = haiku_mount_server()
-	icon_block = block(mount_server(_icon_bytes(text)), (R5, "2009 Haiku, Inc."), (
+	text = haiku_text(HAIKU_MOUNT_SERVER)
+	icon_block = block(mount_server(icon_bytes(text)), (R5, "2009 Haiku, Inc."), (
 		"Haiku's drive with R5's NVMe board on it (owner, 22 Dec 2026), in",
 		"place of the CD and the floppy disk."))
 	text = text.replace("resource vector_icon array {", "resource vector_icon {")

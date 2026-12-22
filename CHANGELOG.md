@@ -12,11 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - Installer, CodyCam, Network, RemoteDesktop and DriveSetup: new icons
+
+**Problem.** Their icons showed a CD, a ball webcam, a tower computer, a torn picture and an open hard disk.
+
+**What changed.** Installer has a USB stick next to Haiku's box, CodyCam is a webcam on a foot, Network a globe with a router, RemoteDesktop one desktop on a screen and a laptop, and DriveSetup a drive with a pie chart. The "Install R5" card of the welcome screen has the Installer's new icon too. New `scripts/generate-modern-icons.py` writes them into R5 copies of the programs' rdefs.
+
+**Chosen.** By the owner from fifteen sketches (`docs/design/ICON-PERSPECTIVE.md`, section 22).
+
+**Limits.** Tracker's Disks icon on the desktop still has the floppy disk, and NetworkStatus still draws the tower computer.
+
+**Tested.** Drawn in Python at 16, 32 and 64 pixels: each meets every number of the icon rule. `--check` passes. Not built and not seen in R5 yet.
+
 ## 2026-12-22 - Icons for CPU Info and Quick Preview, a new mount_server and Godot
 
 **Problem.** CPU Info and Quick Preview had no icon of their own; CPU Info's window showed ActivityMonitor's. The mount_server's icon had a floppy disk and a CD. Godot's flat logo did not look like the icons next to it.
 
-**What changed.** CPU Info is a processor and Quick Preview a window with a picture. The mount_server has an NVMe board on Haiku's own drive; its rdef is now a copy in `distro/smb/src/servers/mount/`. Godot is its logo as a board standing on Haiku's floor axes. New `scripts/generate-info-icons.py` writes the first three, `scripts/generate-godot-icon.py` the last; `scripts/floor_icon.py` can keep some shapes of an existing icon and draw over them (`over()`).
+**What changed.** CPU Info is a processor and Quick Preview a window with a picture. The mount_server has an NVMe board on Haiku's own drive; its rdef is now a copy in `distro/smb/src/servers/mount/`. Godot is its logo as a board standing on Haiku's floor axes. New `scripts/generate-info-icons.py` writes the first three, `scripts/generate-godot-icon.py` the last; `scripts/floor_icon.py` can keep some shapes of an existing icon (`subset()`).
 
 **Chosen.** By the owner from sketches: C1, Q3, N2 and G1 (`docs/design/ICON-PERSPECTIVE.md`, section 21, which also lists the icons still left).
 

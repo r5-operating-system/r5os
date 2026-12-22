@@ -646,3 +646,13 @@ The owner added Godot ("that icon, but in perspective") and the mount_server ("w
 ![Quick Preview](icon-perspective/quickpreview-round1.png)
 
 `scripts/generate-info-icons.py` and `scripts/generate-godot-icon.py` write them (`docs/ICONS.md`).
+
+## 22. Installer, CodyCam, Network, RemoteDesktop and DriveSetup (from 22 Dec 2026)
+
+The old objects of section 21's list, in one round. Each has three sketches: Installer I1 to I3, CodyCam K1 to K3, Network W1 to W3, RemoteDesktop D1 to D3 and DriveSetup S1 to S3.
+
+![Round 1](icon-perspective/old5-round1.png)
+
+**Chosen (owner, 22 Dec 2026): I1, K1, W1, D2 and S1.** `scripts/generate-modern-icons.py` writes them (`docs/ICONS.md`).
+
+Found on the way: Tracker's Disks icon on the desktop (`R_RootIcon` in `TrackerIcons.rdef`) is the old mount_server icon with the floppy disk and the CD. NetworkStatus still draws the tower computer.
