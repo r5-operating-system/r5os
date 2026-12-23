@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** `strace` and the debugger kit search `PATH` with their own code and still need it. The exit code of the first run was not kept, so that it was 127 there is a conclusion from the code.
 
-**Tested.** `image.cpp` compiles with the cross compiler. **Not tested:** in R5. `scripts/exec-default-path-guest.sh` does that in QEMU, and on an older image its lines "without PATH" show the cause.
+**Tested.** `image.cpp` compiles with the cross compiler. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** `scripts/exec-default-path-guest.sh`: 7 of 7 PASS. **Not tested:** the same script on an older image, where its lines "without PATH" would show the cause.
 
 ## 2026-12-23 - Tests: three stale host tests run again
 
