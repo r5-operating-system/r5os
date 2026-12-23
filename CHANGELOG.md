@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - JSON: emoji and damaged text are written correctly
+
+**Problem.** `BJsonTextWriter` (Haiku's `libshared.a`) wrote a character above U+FFFF, such as an emoji, as five or six hex digits and then sent only the first four. The reader got another character, and the terminating zero went one or two bytes past `fUnicodeAssemblyBuffer`. Found while review writing for Appsolutely was built. The same loop decoded UTF-8 without looking at the length: a text that ends in the middle of a character was read past its end, and a quote after a broken character was swallowed.
+
+**What changed.** `distro/rest/src/kits/shared/JsonTextWriter.cpp`, a copy of Haiku's file:
+
+- A character above U+FFFF is written as a UTF-16 surrogate pair (`\ud83d\ude00`).
+- Bytes that are not UTF-8 become one `\ufffd`, together with the continuation bytes after them, and nothing past the end of the text is read. The check is `UTF8NextCharLen()` from Haiku's `utf8_functions.h`, plus overlong forms and values above U+10FFFF.
+
+**Who uses it.** Only HaikuDepot's `WebAppInterface.cpp`, and the copy of it in Appsolutely. The class is in a static library, so a program gets the fix when it is linked again.
+
+**Limit, not repaired.** `BJson::Parse()` does not join a surrogate pair: `\ud83d\ude00` becomes two three-byte halves, which is not valid UTF-8. The writer passes such halves on, so text that was read and is written again keeps its emoji.
+
+**Tested.** Two new cases in `JsonTextWriterTest` (`distro/rest/src/tests/kits/shared`). On Linux, with AddressSanitizer, Haiku's host `libbe`, a stand-in for the CppUnit macros and the two `BUnicodeChar` calls copied: all 8 writer tests and the 16 tests of `JsonEndToEndTest` pass. With the old file the pair test fails and the damaged text reads out of bounds. Both files also compile with the R5 cross compiler. **Not tested:** a jam or image build, the unit tests in R5 itself, and HaikuDepot or Appsolutely with a server.
+
 ## 2026-12-23 - Design: touch screens and convertibles
 
 **What.** `docs/design/TOUCH.md`, with mockups in `docs/design/touch-mockup/`. It describes what has to change to use R5 with a finger: scrolling and press and hold, more fingers, the right screen, turning the picture, a folded computer, an on-screen keyboard, sizes, and a Touch screen page in Settings ([#5671](https://github.com/r5-operating-system/r5os/issues/5671)). The owner approved it, with ten choices.
