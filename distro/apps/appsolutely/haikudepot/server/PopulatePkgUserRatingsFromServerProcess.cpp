@@ -15,6 +15,12 @@
 #include "Logger.h"
 #include "PackageUtils.h"
 #include "ServerHelper.h"
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+#include "ReviewServer.h"
+#include "ServerSettings.h"
+// SPDX-SnippetEnd
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -60,8 +66,12 @@ PopulatePkgUserRatingsFromServerProcess::RunInternal()
 // SPDX-License-Identifier: MIT
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 
-	// Only a data server with an API knows ratings (S6).
-	if (!fModel->CanPopulatePackage(fModel->PackageForName(fPackageName))) {
+	// R5's own apps have their reviews on R5's review server, in the same
+	// form.
+	bool onReviewServer = ServerSettings::DataServerHasReviews(_DataServer());
+
+	// Of the others only a data server with an API knows ratings (S6).
+	if (!onReviewServer && !fModel->CanPopulatePackage(fModel->PackageForName(fPackageName))) {
 		HDINFO("the source of [%s] has no server to ask for ratings", fPackageName.String());
 		return B_OK;
 	}
@@ -80,12 +90,25 @@ PopulatePkgUserRatingsFromServerProcess::RunInternal()
 		status = B_ERROR;
 	}
 
-	if (status == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (status == B_OK && onReviewServer) {
+		ReviewCall call("user-rating/search-user-ratings");
+		call.request.AddString("pkgName", fPackageName);
+		call.request.AddString("repositoryCode", webAppRepositoryCode);
+		call.request.AddInt32("offset", 0);
+		call.request.AddInt32("limit", PACKAGE_INFO_MAX_USER_RATINGS);
+		status = ReviewServer::Call(call, info);
+	}
+
+	if (status == B_OK && !onReviewServer) {
 		status = fModel->WebApp()->RetrieveUserRatingsForPackageForDisplay(fPackageName,
 			webAppRepositoryCode, BString(), 0, PACKAGE_INFO_MAX_USER_RATINGS, info);
 			// ^ note intentionally not using the repository source code as this would then show
 			// too few results as it would be architecture specific.
 	}
+// SPDX-SnippetEnd
 
 	PackageUserRatingInfoBuilder userRatingInfoBuilder;
 
@@ -178,6 +201,11 @@ PopulatePkgUserRatingsFromServerProcess::RunInternal()
 							// note that language identifiers are "code" in HDS and "id" in Haiku
 							versionString, static_cast<uint64>(createTimestamp)),
 						true);
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					userRating->SetCode(code);
+// SPDX-SnippetEnd
 					userRatingInfoBuilder.AddUserRating(userRating);
 					HDDEBUG("rating [%s] retrieved from server", code.String());
 				}
@@ -202,10 +230,21 @@ PopulatePkgUserRatingsFromServerProcess::RunInternal()
 
 	BMessage summaryResponse;
 
-	if (status == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	if (status == B_OK && onReviewServer) {
+		ReviewCall call("user-rating/get-summary-by-pkg");
+		call.request.AddString("pkgName", fPackageName);
+		call.request.AddString("repositoryCode", webAppRepositoryCode);
+		status = ReviewServer::Call(call, summaryResponse);
+	}
+
+	if (status == B_OK && !onReviewServer) {
 		status = fModel->WebApp()->RetrieveUserRatingSummaryForPackage(fPackageName,
 			webAppRepositoryCode, summaryResponse);
 	}
+// SPDX-SnippetEnd
 
 	if (status == B_OK) {
 		// Parse message
@@ -311,3 +350,16 @@ PopulatePkgUserRatingsFromServerProcess::_WebAppRepositoryCode() const
 
 	return BString();
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+const BString
+PopulatePkgUserRatingsFromServerProcess::_DataServer() const
+{
+	const DepotInfoRef depot
+		= fModel->DepotForName(PackageUtils::DepotName(fModel->PackageForName(fPackageName)));
+	return depot.IsSet() ? depot->DataServer() : BString();
+}
+// SPDX-SnippetEnd

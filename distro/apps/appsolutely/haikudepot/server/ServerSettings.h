@@ -52,6 +52,9 @@ public:
 		static const char*				DataServerLanguage(
 											const BString& dataServer,
 											const char* preferred);
+		static BString					ReviewServerUrl();
+		static bool						DataServerHasReviews(
+											const BString& dataServer);
 // SPDX-SnippetEnd
 
 		static bool						PreferCache();
@@ -75,6 +78,15 @@ private:
 		static bool						sDropCache;
 		static bool						sForceNoNetwork;
 		static bool						sClientTooOld;
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+
+		static void						_InitReviewServer();
+
+		static BString					sReviewServerUrl;
+		static pthread_once_t			sReviewServerInitOnce;
+// SPDX-SnippetEnd
 };
 
 #endif // SERVER_SETTINGS_H

@@ -38,6 +38,16 @@ public:
 									{ return fPackageVersion; }
 			const uint64		CreateTimestamp() const
 									{ return fCreateTimestamp; }
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// The review's code on its server, to report it; empty unless set
+			// before the object is shared.
+			const BString&		Code() const
+									{ return fCode; }
+			void				SetCode(const BString& code)
+									{ fCode = code; }
+// SPDX-SnippetEnd
 private:
 			UserInfo			fUserInfo;
 			float				fRating;
@@ -46,6 +56,11 @@ private:
 			BString				fPackageVersion;
 			uint64				fCreateTimestamp;
 				// milliseconds since epoch
+// SPDX-SnippetBegin
+// SPDX-License-Identifier: MIT
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			BString				fCode;
+// SPDX-SnippetEnd
 };
 
 
