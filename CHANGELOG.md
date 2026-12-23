@@ -22,6 +22,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Drawn in Python at 16, 32 and 160 pixels; a Python copy of R5's icon renderer gives an outline of 100 % at 32 pixels for all six (the limit is 90 %). `--check` passes. **Not tested:** not built and not seen in R5.
 
+## 2026-12-23 - Design: touch screens and convertibles
+
+**What.** `docs/design/TOUCH.md`, with mockups in `docs/design/touch-mockup/`. It describes what has to change to use R5 with a finger: scrolling and press and hold, more fingers, the right screen, turning the picture, a folded computer, an on-screen keyboard, sizes, and a Touch screen page in Settings ([#5671](https://github.com/r5-operating-system/r5os/issues/5671)). The owner approved it, with ten choices.
+
+**Found while reading, not repaired.** Haiku's `TabletProtocolHandler.cpp` writes past `fSwitches[5]` when a report has more than five tip switches. A finger press has click count 0, and it is sent before the move to its place. This is step 1 of the design.
+
+**Limits.** A design only: no code, no build, no test. How the reference convertible reports that it is folded is not known; that needs a Linux capture first.
+
 ## 2026-12-23 - Tracker: the packages that come with the image look like packages
 
 **Problem.** In `/boot/system/packages` every `.hpkg` was a plain white file, and so was a copy of one ([#5782](https://github.com/r5-operating-system/r5os/issues/5782)). The image build copied the packages without a file type. Tracker looks at the contents of a file only on a disk that cannot store types, and R5's disk can.
