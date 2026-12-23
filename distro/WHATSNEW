@@ -1,3 +1,7 @@
+R5 2026.1-alpha1 Build 10117 - Networks that come back
+
+Switch a network off and on again, and you're back online without a restart. When you use two networks at once, other devices can find your computer on both. There are sixteen new icons too.
+
 R5 2026.1-alpha1 Build 10116 - Routing in Media
 
 Media has a Routing page now. Every program and audio device is a box, and you connect them by dragging a cable from an output to an input, for example a microphone into the mixer. Media remembers what you changed and puts it back when you open it. Cortex opens this page too.

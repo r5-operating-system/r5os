@@ -34,6 +34,46 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Not built and not seen in R5 yet.
 
+## 2026-12-23 - Network: TCP sockets that are used again, and four use after free paths
+
+**Problem.** The issue list has kernel crashes around the end of a TCP socket: #4003 (Haiku #20398), #3364 (#19025) and #2608 (#17058). None has steps to reproduce. Reading the code from those traces turned up faults that explain that kind of crash, and two that lose data.
+
+**What changed.**
+- **Connecting a socket again.** `SetConnection()` changed an endpoint's addresses, which are its key in the connection table, before taking it out. The old entry stayed behind and pointed to freed memory once the socket was gone. It is taken out first now. The same socket can connect again to the same port, which failed with "Address already in use".
+- **Data lost at close.** A socket that connected after a failed attempt kept the flag "delete on close", so `close()` threw away what was not sent yet.
+- **Route of the old peer.** Such a socket also kept the route and the source address of the first peer. It takes new ones now; an address the program bound stays.
+- **Sockets that are being deleted.** `socket_acquire()` and netstat's `socket_get_next_stat()` looked at the reference count and then raised it; in between the socket could be deleted. Both do it in one step now. The second also leaked a reference.
+- **A listening socket that closes.** `RemoveFromParent()` and `socket_connected()` used the parent without the lock, and `_ListenReceive()` used a new connection without a reference.
+- **`bind()`.** Two threads could bind one endpoint twice, and `socket->address` was written before the protocol had accepted it.
+
+**Also checked.** Haiku's own fixes for #17058 (`53893f6339`, `fe8f7e314e`) are already in R5. For the deadlock of #2894 (Haiku #17802) the lock orders of endpoint, parent, manager and timers were read; no inversion was found.
+
+**Limits.** No crash was seen in the old build either, so the link with the three tickets comes from the code. #2894 stays open.
+
+**Tested.** A new test program in QEMU (KVM), on the build before and after. Before: connecting again fails, 61,440 of 126,975 bytes arrive after `close()`, and the stress threads hang. After: all bytes arrive, and 45 seconds of connecting again, resets, full backlogs, `bind()` races and netstat (about two million connections on a full backlog) end without a panic. 600 UNIX socket pairs and 50 UNIX clients work and have their addresses, and a socket that goes from 127.0.0.1 to another host takes the address of the network card. Two independent reviews of the code; the findings are fixed. Not tested on hardware.
+
+## 2026-12-23 - Settings: no warning on a layout's own modifier keys
+
+**Problem.** Keyboard, Special keys showed a warning next to Option and Command on the default layout. US-International has right Alt as Option, so that it works as AltGr; that is how the layout is meant, not a mistake (#5676).
+
+**Change.** The page compares a role with the layout as R5 ships it. The same two keys get no warning. A mismatch the person made still does, and two roles on one key still get the stop icon.
+
+**Tested.** QEMU, as uid 1001: no icon on the default layout, where the right Option and Command keys are swapped (0x5f and 0x67); Control with its right key taken away gets the warning; Control and Option on the same keys both get the stop icon.
+
+**Checked, no change.** A program that crashes under an ordinary account shows the crash window, and Terminate ends it (#5500); the earlier silent kill did not come back on two builds of 22 Dec, and its cause was not found, so the issue stays open. The lock screen follows the person's 12 or 24 hour clock, also when it changes while the screen is locked (#4598). `BDatagramSocket::Bind()` does pass on `reuseAddr` (Haiku 18610).
+
+**What's new.** Build 10117 covers this night's network round and icons.
+
+## 2026-12-22 - Kernel: three bugs in memory protection, NVMe and /dev/dprintf
+
+**Memory (#5746).** When a program changed the protection of a writable area, pages it still shared copy-on-write with another program, or with a file, could become writable in place. A write then landed in the other program or in the file. Haiku fixed this in 16c2eb96b2, and R5 takes that fix over in `vm_set_area_protection()` and `_user_set_memory_protection()`: a page that belongs to a lower cache stays read-only until it is copied.
+
+**NVMe (#5638).** The driver reported a request as finished and used it afterwards, when it may already be gone. It could also start on the rest of a request that had failed. R5 follows Haiku 146e6de6d9 in a smaller form: the return types stay as they were. A request that fails early (past the end of the disk, or memory that cannot be locked) is now reported as failed too.
+
+**`/dev/dprintf` (#5657).** The driver read the program's buffer directly and walked past its end when the text held null bytes, which could stop the kernel. It now copies 511 bytes at a time and writes what is between the null bytes.
+
+**Tested.** QEMU with KVM, once from an NVMe disk and once from IDE, as uid 1001. A test program forks and adds execute permission in the child, and does the same on a private file mapping. On the build before this change the child's write reached the parent and the private write reached the file; now neither happens, and code in a shared page still runs once execute is added. Written to `/dev/dprintf`: text around null bytes, 4 KB of only null bytes, and a line of 1500 characters. 48 MB written, copied and read back on each disk, then six copies at the same time, all with the same checksum. **Not tested:** an NVMe request that fails, and real hardware.
+
 ## 2026-12-22 - Disks and NetworkStatus: no more floppy disk and tower computer
 
 **Problem.** Disks on the desktop still showed a floppy disk and a CD. NetworkStatus and its five pictures in the Deskbar showed a tower computer.
@@ -99,6 +139,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Tested.** QEMU with KVM, virtio on usernet and an e1000 on a second network, where a script plays the other devices (ARP, DHCP, ping) and records every packet. Seen there: mDNS over IPv4 and IPv6 on the second card with that card's own address; one conflicting ARP claim defended, a new address after repeated ones; the ARP table read as uid 1001; both cards off and on, with a new DHCP request, the same address and the default route back, and no packets while off; names resolve with both cards on, and after off and on; the server without a default route is last in `resolv.conf`; IPv4 by DHCP with only an IPv6 entry in the settings, and next to a static IPv6 address; Settings ends after Connections is closed (Haiku 20405). **Not tested:** a real network, Wi-Fi, a DHCPv6 server on a second card, real hardware.
 
 **Mistakes.** The first build took a full device path for a relative one, so nothing happened on off and on. The first multicast fix sent IPv4 with source 0.0.0.0 and IPv6 with `::`; the packet log showed both.
+
 ## 2026-12-22 - Icon-O-Matic: a Check panel for the icon rule
 
 **Problem.** Step 1 (#5738) draws on Haiku's floor axes, but whether an icon keeps to the rule was only measured afterwards, by a Python script on Windows. The rule itself was still a draft in the design document.
