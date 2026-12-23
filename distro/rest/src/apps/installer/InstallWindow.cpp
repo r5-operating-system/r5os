@@ -1046,7 +1046,10 @@ InstallWindow::_FillDiskCards()
 		// another system or no EFI partition is in the note below.
 		if (!usable && erase)
 			append_too_small(summary, disk->neededSize);
-		else if (!usable && ((!disk->otherSystem && disk->hasESP)
+		else if (!usable && disk->windowsAsleep) {
+			summary << " \xc2\xb7 "
+				<< B_TRANSLATE("Windows is not fully shut down");
+		} else if (!usable && ((!disk->otherSystem && disk->hasESP)
 				|| disk->nextToWindows)) {
 			BString reason;
 			reason.SetToFormat(B_TRANSLATE("No room: R5 needs a partition or "
@@ -1103,10 +1106,13 @@ InstallWindow::_FillDiskCards()
 	// partition, is gray (owner, 7 Dec 2026); the note says why.
 	bool grayForSystem = false;
 	bool windowsWithoutRoom = false;
+	bool windowsAsleep = false;
 	if (!erase) {
 		for (int32 i = 0; i < fDisks.CountDisks(); i++) {
 			InstallDisk* disk = fDisks.DiskAt(i);
-			if (disk->nextToWindows && !disk_has_choice(disk))
+			if (disk->windowsAsleep)
+				windowsAsleep = true;
+			else if (disk->nextToWindows && !disk_has_choice(disk))
 				windowsWithoutRoom = true;
 			if (disk->selectable && !disk->nextToWindows
 				&& (disk->otherSystem || !disk->hasESP)) {
@@ -1117,6 +1123,11 @@ InstallWindow::_FillDiskCards()
 	if (fDisks.CountDisks() == 0) {
 		fDiskNote->SetText(B_TRANSLATE("No disk was found to install R5 "
 			"on. The installation media is not shown."));
+	} else if (windowsAsleep) {
+		fDiskNote->SetText(B_TRANSLATE("Windows is not fully shut down, so "
+			"R5 can't be installed next to it yet. Start Windows, hold down "
+			"Shift while you choose Shut down, and start the installer "
+			"again."));
 	} else if (windowsWithoutRoom) {
 		// R5 does not shrink Windows yet (owner, 14 Dec 2026).
 		fDiskNote->SetText(B_TRANSLATE("To make room for R5, start Windows, "
@@ -1705,6 +1716,7 @@ InstallWindow::_FillFailure()
 	bool changed = fFailure.GetBool("disk changed", false);
 	int32 stage = fFailure.GetInt32("stage", R5_STAGE_PREPARE);
 	status_t error = fFailure.GetInt32("error", B_ERROR);
+	int32 refusal = fFailure.GetInt32("refusal", R5_REFUSAL_OTHER);
 
 	InstallDisk* disk = _ChosenDisk();
 	BString diskName = disk != NULL ? disk->name
@@ -1720,7 +1732,17 @@ InstallWindow::_FillFailure()
 		switch (stage) {
 			case R5_STAGE_PREPARE:
 				doing = B_TRANSLATE("preparing the disk");
-				if (!changed) {
+				if (!changed && refusal == R5_REFUSAL_WINDOWS_ASLEEP) {
+					text = B_TRANSLATE("Windows is not fully shut down, so R5 "
+						"can't be installed next to it yet. Nothing was "
+						"changed. Start Windows, hold down Shift while you "
+						"choose Shut down, and start the installer again.");
+				} else if (!changed && refusal == R5_REFUSAL_START_FULL) {
+					text.SetToFormat(B_TRANSLATE("There is no room for R5's "
+						"start file on the start partition (EFI) of %s. "
+						"Nothing was changed. Make room on that partition, "
+						"then try again."), diskName.String());
+				} else if (!changed) {
 					text.SetToFormat(B_TRANSLATE("R5 couldn't prepare %s. "
 						"Nothing on it was changed. You can try again, or "
 						"save the log for a bug report."), diskName.String());
@@ -2381,6 +2403,12 @@ InstallWindow::MessageReceived(BMessage* message)
 				break;
 			fSystemChecks.Apply(fDisks);
 			_DisksChanged();
+			// The answer came after the disk was chosen: back to the disks,
+			// which say why this one cannot be used.
+			if (fMode != R5_INSTALL_ERASE_DISK && fScreen > kScreenDisk
+				&& _ChosenDisk() != NULL && _ChosenDisk()->windowsAsleep) {
+				_Show(kScreenDisk);
+			}
 			break;
 		case kMsgChecksDone:
 			fSystemChecks.ThreadDone(message);

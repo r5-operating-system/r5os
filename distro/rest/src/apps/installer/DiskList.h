@@ -39,6 +39,9 @@ struct InstallPartition {
 				// that cannot be read (encrypted, or not known to R5)
 			bool				tooSmall;
 				// gray only because it is smaller than neededSize
+			bool				earlierR5;
+				// R5 of an earlier or stopped installation
+				// (install_is_earlier_r5()): also usable next to Windows
 			bool				fits;
 				// R5 and its recovery partition fit here, whatever the
 				// disk's other rules say; the window uses it when
@@ -79,6 +82,9 @@ struct InstallDisk {
 				// Windows is the only other system and the disk has an EFI
 				// partition: its free space can take R5, whose loader goes
 				// to EFI/R5 (owner, 14 Dec 2026)
+			bool				windowsAsleep;
+				// SystemCheck found Windows hibernated or in Fast Startup:
+				// nothing next to it can be chosen
 			bool				hasESP;
 				// a GUID partition map with an EFI system partition
 			bool				selectable;
@@ -196,6 +202,11 @@ off_t install_partition_needed(off_t offset, off_t minimum,
 // same partition map, with nothing between them. Its file system may be
 // damaged or gone. NULL when there is none.
 BPartition* install_r5_partition_before(BPartition* recovery);
+// True when "partition" is that one, before the disk's own recovery
+// partition: what an earlier or a stopped installation of R5 left. It may be
+// used again next to Windows, where no other partition may. The window and
+// the worker use the same rule.
+bool install_is_earlier_r5(BDiskDevice& device, BPartition* partition);
 
 // The text of the recovery marker (R5_RECOVERY_MARKER): it says which
 // partition holds the R5 that recovery belongs to, by its place and size on

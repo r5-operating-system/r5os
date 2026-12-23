@@ -69,6 +69,7 @@ InstallPartition::InstallPartition()
 	selectable(false),
 	hasFiles(false),
 	tooSmall(false),
+	earlierR5(false),
 	fits(false),
 	neededSize(0)
 {
@@ -82,6 +83,7 @@ InstallDisk::InstallDisk()
 	hasWindows(false),
 	otherSystem(false),
 	nextToWindows(false),
+	windowsAsleep(false),
 	hasESP(false),
 	selectable(false),
 	neededSize(0),
@@ -523,6 +525,20 @@ install_recovery_r5_partition(BPartition* recovery)
 }
 
 
+bool
+install_is_earlier_r5(BDiskDevice& device, BPartition* partition)
+{
+	partition_id recovery = install_find_recovery(device);
+	if (recovery < 0 || partition == NULL
+		|| !install_partition_usable(partition)) {
+		return false;
+	}
+	BPartition* before
+		= install_r5_partition_before(device.FindDescendant(recovery));
+	return before != NULL && before->ID() == partition->ID();
+}
+
+
 DiskList::DiskList()
 	:
 	fSource(-1),
@@ -825,8 +841,10 @@ DiskList::Scan(float iconSide)
 				bool fits = hasRecovery ? child->Size() >= fMinimumSize
 					: install_room_next_to_recovery(child->Offset(),
 						child->Size()) >= fMinimumSize;
-				bool usable = partitionable
-					&& install_partition_usable(child);
+				card->earlierR5 = install_is_earlier_r5(device, child);
+				bool usable = (partitionable
+						&& install_partition_usable(child))
+					|| (disk->nextToWindows && card->earlierR5);
 				card->fits = fits;
 				card->selectable = usable && fits;
 				card->tooSmall = usable && !fits;

@@ -79,6 +79,16 @@ A language change builds the window again without the password. If one was typed
 
 **Tested.** In QEMU (KVM). With the question open, a USB disk was pulled out: "The disks changed while the question was open. Nothing was erased." Starting DriveSetup closes the question and nothing is installed. A normal installation works. **Not tested:** a card that is swapped in a card reader, and a real computer.
 
+## 2026-12-23 - Installer: next to Windows, try again, and look before writing
+
+**Problem.** Found by reading the code (installer audit, findings 6, 11 and 12). Next to Windows only free space could be chosen. After a stopped or failed installation that space held R5's half-finished partition, so there was nothing left to choose. A start partition without room for R5's start file was only noticed after everything was copied. And the installer knew when Windows was hibernated or shut down with Fast Startup, but only wrote the names of the systems in its log.
+
+**What changed.** R5's own partition, right before its recovery partition, can be chosen again next to Windows, with the normal erase question. `install_is_earlier_r5()` is the rule for the window and the worker. The worker measures the free room on the start partition first. A disk on which Windows sleeps is gray, with a note that explains Shift + Shut down; the worker checks that too. The last two have their own text on the screen that says the installation failed.
+
+**Limits.** When an installation stops in the short time between making R5's partition and the recovery partition, the first one has to be removed with DriveSetup. Erasing a whole disk does not ask about Fast Startup, because Windows goes away then.
+
+**Tested.** In QEMU (KVM) with stand-in Windows disks. R5 installs next to Windows and starts from the menu. A second time only R5's own partition can be chosen, with the erase question; Windows' partition and loader are the same afterwards. With a full start partition the installer says that there is no room for R5's start file, and the disk is the same byte for byte. A Windows that is not fully shut down gives a gray disk with the explanation, and that disk is unchanged too. **Not tested:** a real Windows and a real computer.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.

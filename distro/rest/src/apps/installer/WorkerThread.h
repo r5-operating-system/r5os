@@ -103,6 +103,12 @@ private:
 			BMessenger			fOwner;
 			BDiskDeviceRoster	fDDRoster;
 			sem_id				fCancelSemaphore;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fRefusal;
+				// install_refusal, for MSG_RESET
+// SPDX-SnippetEnd
 };
 
 
