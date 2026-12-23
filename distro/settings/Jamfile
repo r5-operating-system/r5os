@@ -400,6 +400,9 @@ r5FileTypesObjects = FileTypesModule.cpp FileTypesViews.cpp
 ObjectSysHdrs $(r5FileTypesObjects)
 	: [ FDirName $(HAIKU_TOP) headers private tracker ]
 	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
+# <mime/DatabaseLocation.h>: what the account changed about a type
+ObjectSysHdrs FileTypesModule.cpp
+	: [ FDirName $(HAIKU_TOP) headers private storage ] ;
 Addon settings_filetypes :
 	FileTypesModule.cpp
 	FileTypesViews.cpp
