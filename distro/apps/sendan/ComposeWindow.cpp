@@ -374,6 +374,8 @@ ComposeWindow::_Init()
 		B_NO_BORDER);
 
 	fFormatBar = new BFormatBar("format", fText);
+	// Off until the program says that it can put a picture in the text.
+	fFormatBar->SetItemEnabled(BAppearanceKit::B_FORMAT_IMAGE, true);
 	BChromeView* formatting = new BChromeView("formatting", B_HORIZONTAL,
 		0, BAppearanceKit::B_CHROME_EDGE_BOTTOM);
 	formatting->AddChild(fFormatBar);

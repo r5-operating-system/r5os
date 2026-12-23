@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Sendan: "Insert image" works in a new message
+
+**Problem.** The picture button in the format bar was always gray in a new message. `BFormatBar` starts with that button off, and the program has to turn it on. Sendan did that only after Undo took back a message that was being sent. The entry of week 50 describes the button as working; that was wrong.
+
+**What changed.** The compose window turns the button on when it opens.
+
+**Tested.** `ComposeWindow.cpp` compiles with the cross compiler. In QEMU: the button works in a new message, and the picture is put at the caret. **Not tested:** after Undo.
+
 ## 2026-12-23 - Sendan: a draft opens in Sendan from Tracker
 
 **Problem.** A draft saved in Sendan and opened in Tracker opened in Haiku's Mail, which shows a picture in the text as "[red.png]". Sendan made itself the program for mail and `mailto:` links, but not for drafts (`text/x-vnd.Be-MailDraft`).
