@@ -12,6 +12,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Recovery: works only with its own R5, in the person's language and keyboard
+
+**Problem.** Found by reading the code (installer audit, findings 1, 8 and 13).
+
+- With two systems on BFS partitions, for example Haiku in front of R5, Recovery took the first one with a `system/packages` folder. "Erase everything and install R5 again" then erased the other system, and "Copy files" showed its accounts. This came with the fix that tried every BFS partition (audit A9, 9 Dec).
+- Recovery started in English with a US keyboard. It read the settings in `/boot/home`, which are in root's own home since the home layout of 9 Dec. A password with other characters was then refused.
+- The erase question said that all files on the computer go, also next to Windows, which stays.
+
+**What changed.**
+
+- The installer writes in the recovery marker which partition holds its R5: the place and the size on the disk. Recovery reads and erases only that one, and the installer's worker checks it again before it formats. A recovery partition from before this build has no such line; then it is the partition right before it. When that one is not there, Recovery says that R5 was not found and offers nothing.
+- Recovery reads the language and keyboard from root's home, and from the old place on an older R5.
+- Erase takes the language, the keyboard, the time zone and the clock setting along to the new R5.
+- With another system on the disk, the erase question names R5 and says that the others stay.
+
+**Chosen.** Place and size, not the partition's unique GUID: BPartition does not give that GUID, and on one disk two partitions never have the same place. Someone who removes R5 and makes another system's partition with exactly the same place and size still gets that one offered.
+
+**Limit.** An R5 from before this build that used the recovery partition of an earlier R5 is not right before it, so Recovery does not find it. Installing R5 again repairs that.
+
+**Tested.** Compiled by the compile check of the pull request. Not run: it needs QEMU with Haiku in front of R5, Erase, and a French keyboard.
+
 ## 2026-12-23 - Accounts: the last four icons reach an existing account too
 
 **Problem.** Four types had no icon in the system's file type database: files without a type, Disks, printers and print jobs. Tracker wrote its own into each account once, so an existing account kept the old printer and Disks icons ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).

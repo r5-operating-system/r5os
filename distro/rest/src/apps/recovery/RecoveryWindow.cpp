@@ -1255,14 +1255,24 @@ RecoveryWindow::_AskToErase()
 {
 	// r6: erasing works without a password, as erasing a Mac does; the
 	// red button works only when the line is ticked, Cancel is the
-	// default.
+	// default. Only R5's own partition is formatted, so with another
+	// system on the disk the question says that it stays.
+	BString text(B_TRANSLATE("All accounts and all files on this computer, "
+		"such as documents and photos, will be deleted. R5 starts "
+		"afterwards as on the first day. This cannot be undone."));
+	BString consent(B_TRANSLATE("I understand that all files on this "
+		"computer will be erased."));
+	if (fVolume.HasOtherSystems()) {
+		text = B_TRANSLATE("All accounts and all files in R5, such as "
+			"documents and photos, will be deleted. Windows and other "
+			"systems on this computer stay as they are. This cannot be "
+			"undone.");
+		consent = B_TRANSLATE("I understand that all files in R5 will be "
+			"erased.");
+	}
 	EraseAlert* alert = new EraseAlert(this,
 		B_TRANSLATE("Erase everything and install R5 again?"),
-		B_TRANSLATE("All accounts and all files on this computer, such as "
-			"documents and photos, will be deleted. R5 starts afterwards "
-			"as on the first day. This cannot be undone."),
-		B_TRANSLATE("I understand that all files on this computer will be "
-			"erased."),
+		text.String(), consent.String(),
 		B_TRANSLATE("Erase and install"), BMessenger(this),
 		new BMessage(kMsgEraseConfirmed));
 	alert->Show();

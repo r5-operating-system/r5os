@@ -85,6 +85,7 @@ private:
 									BString& loaderEntryPath,
 									bool& loaderOwnFolder);
 			status_t			_SetUpRecovery(const BPath& srcDirectory,
+									const BPath& r5Directory,
 									partition_id recoveryID);
 			status_t			_CreateR5AndRecovery(BDiskDevice& device,
 									const char* step, off_t offset,

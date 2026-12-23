@@ -69,6 +69,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <fcntl.h>
 #include <image.h>
 #include <sys/stat.h>
 // Haiku's private BCopyEngine (headers/private/storage), not the
@@ -713,6 +714,8 @@ static const char* kR5KeptServicesPath
 // 9 Dec 2026: every person under /boot/home/users).
 static const char* kR5AdminHome = "/boot/home/users/user";
 static const char* kR5PeopleHomes = "/boot/home/users";
+// The image's account, which gets its password at the first Sign in.
+static const char* kImageLogin = "user";
 // The what of Time's network time settings (NetworkTimeView.h,
 // kMsgNetworkTimeSettings).
 static const uint32 kNetworkTimeSettings = 'ntst';
@@ -1958,7 +1961,8 @@ write_settings_file(const BPath& folder, const char* name, const void* data,
 	reads the person's own copy. The system job update-time (data/launch/
 	r5-time) reads system/settings/networktime settings and runs when it
 	says "synchronize at boot" or does not exist. Without a "timezone" in
-	\a choices (Recovery's install again) nothing is written.
+	\a choices (Recovery's Erase, when the old R5 had none) nothing is
+	written.
 */
 status_t
 WorkerThread::_SetClock(const BPath& targetDirectory, const BMessage& choices)
@@ -2374,7 +2378,7 @@ WorkerThread::_InstallOnto(const BMessage& choices, const BPath& srcDirectory,
 		r5_lock_empty_passwords(targetDirectory);
 		return _R5Error(B_CANCELED, R5_STAGE_COPY, true);
 	}
-	err = _SetUpRecovery(srcDirectory, recoveryID);
+	err = _SetUpRecovery(srcDirectory, targetDirectory, recoveryID);
 	if (err != B_OK) {
 		r5_lock_empty_passwords(targetDirectory);
 		return _R5Error(err, R5_STAGE_COPY, true);
@@ -2696,22 +2700,38 @@ r5_reset_recovery_accounts(const BPath& root)
 	n5r): a new file system on the recovery partition, the same system as R5
 	got (packages, loader, settings of the machine), the image's accounts
 	instead of the medium's, no network services, and the marker
-	R5_RECOVERY_MARKER that makes it start Recovery instead of Sign in. The
-	person's home and account are not copied: they are only on R5.
+	R5_RECOVERY_MARKER that makes it start Recovery instead of Sign in, and
+	that names the partition of the R5 mounted at \a r5Directory. The person's
+	home and account are not copied: they are only on R5.
 */
 status_t
 WorkerThread::_SetUpRecovery(const BPath& srcDirectory,
-	partition_id recoveryID)
+	const BPath& r5Directory, partition_id recoveryID)
 {
 	_SetStatusMessage(B_TRANSLATE("Setting up recovery"));
 	if (recoveryID < 0) {
 		install_log("Recovery: no recovery partition");
 		return B_ENTRY_NOT_FOUND;
 	}
+	// Which R5 this recovery belongs to, for the marker.
+	BDiskDevice r5Device;
+	BPartition* r5Partition;
+	BVolume r5Volume(dev_for_path(r5Directory.Path()));
+	status_t status = r5Volume.InitCheck();
+	if (status == B_OK) {
+		status = fDDRoster.FindPartitionByVolume(r5Volume, &r5Device,
+			&r5Partition);
+	}
+	if (status != B_OK) {
+		install_log("Recovery: R5's partition is not known: %s",
+			strerror(status));
+		return status;
+	}
+	BString markerText = install_recovery_marker_text(r5Partition);
+
 	BDiskDevice device;
 	BPartition* partition;
-	status_t status = fDDRoster.GetPartitionWithID(recoveryID, &device,
-		&partition);
+	status = fDDRoster.GetPartitionWithID(recoveryID, &device, &partition);
 	if (status != B_OK)
 		return status;
 	if (!r5_is_recovery_partition_type(partition->Type())) {
@@ -2760,7 +2780,7 @@ WorkerThread::_SetUpRecovery(const BPath& srcDirectory,
 	}
 	if (status == B_OK) {
 		status = r5_write_text_file(mountPoint, R5_RECOVERY_MARKER,
-			"R5 Operating System recovery partition\n", 0644);
+			markerText.String(), 0644);
 		install_log("Recovery: marker: %s", strerror(status));
 	}
 	if (status == B_OK)
@@ -2770,13 +2790,73 @@ WorkerThread::_SetUpRecovery(const BPath& srcDirectory,
 }
 
 
+/*!	Reads the settings file \a path of the volume at \a root into \a buffer.
+	That volume is not trusted (installer and recovery audit A4): no link is
+	followed, and only a small regular file is read. Returns the bytes read,
+	or an error.
+*/
+static ssize_t
+read_volume_settings(const BPath& root, const char* path, void* buffer,
+	size_t size)
+{
+	int fd = r5_admin_open_nofollow(root.Path(), path, O_RDONLY);
+	if (fd < 0)
+		return errno;
+	struct stat st;
+	ssize_t length = B_BAD_DATA;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+		&& st.st_size <= (off_t)size) {
+		length = read(fd, buffer, size);
+		if (length < 0)
+			length = errno;
+	}
+	close(fd);
+	return length;
+}
+
+
+/*!	The time zone and clock of the R5 at \a root, as the location step of an
+	install gives them to _SetClock(). Nothing when that R5 has no zone.
+*/
+static void
+read_clock_settings(const BPath& root, BMessage& choices)
+{
+	char data[4096];
+	ssize_t length = read_volume_settings(root,
+		"system/var/root/config/settings/Time settings", data, sizeof(data));
+	BMessage settings;
+	const char* zone;
+	if (length <= 0 || settings.Unflatten(data, (size_t)length) != B_OK
+		|| settings.FindString("timezone", &zone) != B_OK) {
+		return;
+	}
+	choices.AddString("timezone", zone);
+
+	length = read_volume_settings(root,
+		"system/var/root/config/settings/RTC_time_settings", data,
+		sizeof(data));
+	choices.AddBool("hardware clock local",
+		length >= 5 && strncmp(data, "local", 5) == 0);
+
+	length = read_volume_settings(root,
+		"system/settings/networktime settings", data, sizeof(data));
+	BMessage network;
+	bool automatic = true;
+	if (length > 0 && network.Unflatten(data, (size_t)length) == B_OK)
+		automatic = network.GetBool("synchronize at boot", true);
+	choices.AddBool("time automatically", automatic);
+}
+
+
 /*!	Recovery's "Erase everything and install R5 again" (docs/design/
 	INSTALLER.md, section 16, screen r6): a new file system on R5's
 	partition, and the recovery system copied onto it as a new install,
 	with the installed services file back and without the recovery marker.
 	The EFI partition, its loader and the recovery partition stay. R5 then
 	starts as on the first day: the image's accounts, the first password
-	asked at Sign in. Only on the recovery system, as root.
+	asked at Sign in. The language and keyboard that recovery uses, and the
+	time zone and clock of the old R5, come along: the first password is
+	typed on the right keyboard. Only on the recovery system, as root.
 */
 status_t
 WorkerThread::_PerformR5Erase(const BMessage& message)
@@ -2799,8 +2879,9 @@ WorkerThread::_PerformR5Erase(const BMessage& message)
 	// and only R5's own kind of volume. Only on the disk recovery started
 	// from: never a partition of another disk, whatever the window sent
 	// (installer and recovery audit A1). Without knowing that disk, nothing
-	// is erased. A BFS volume, or R5's partition right before the recovery
-	// partition when its file system is damaged or gone (audit A10).
+	// is erased. And only the partition of the R5 that this recovery belongs
+	// to, also when its file system is damaged or gone (audit A10): another
+	// BFS volume on this disk is another system.
 	BDiskDevice bootDevice;
 	BPartition* bootPartition;
 	bool refused = fDDRoster.FindPartitionByMountPoint(BOOT_PATH, &bootDevice,
@@ -2811,18 +2892,20 @@ WorkerThread::_PerformR5Erase(const BMessage& message)
 		|| partition->IsDevice() || partition->IsReadOnly()
 		|| partition->CountChildren() > 0;
 	if (!refused) {
-		bool bfs = partition->ContentType() != NULL
-			&& strcmp(partition->ContentType(), kPartitionTypeBFS) == 0;
-		BPartition* r5 = install_r5_partition_before(
+		BPartition* r5 = install_recovery_r5_partition(
 			bootDevice.FindDescendant(bootPartition->ID()));
-		refused = !bfs && (r5 == NULL || r5->ID() != id);
+		refused = r5 == NULL || r5->ID() != id;
 	}
 	if (refused) {
 		install_log("Erase from recovery: refused, partition %" B_PRId32
-			" is not an R5 volume on the disk recovery started from", id);
+			" is not the one of the R5 this recovery belongs to", id);
 		return _R5Error(B_NOT_ALLOWED, R5_STAGE_PREPARE, false);
 	}
+	BMessage clock;
 	if (partition->IsMounted()) {
+		BPath oldRoot;
+		if (partition->GetMountPoint(&oldRoot) == B_OK)
+			read_clock_settings(oldRoot, clock);
 		// Recovery mounted it read-only to read the accounts.
 		_UnmountPartition(id);
 		status = fDDRoster.GetPartitionWithID(id, &device, &partition);
@@ -2856,6 +2939,16 @@ WorkerThread::_PerformR5Erase(const BMessage& message)
 			install_log("Erase from recovery: services: %s",
 				strerror(status));
 		}
+	}
+	if (status == B_OK) {
+		// Without them R5 starts as well, in English with a US keyboard:
+		// not a reason to stop on a disk that is already erased.
+		clock.AddString("login", kImageLogin);
+		status_t carried = _CarrySettings(target, kImageLogin);
+		if (carried == B_OK)
+			carried = _SetClock(target, clock);
+		install_log("Erase from recovery: language, keyboard and clock: %s",
+			strerror(carried));
 	}
 	if (status == B_OK && _R5Canceled())
 		status = B_CANCELED;
