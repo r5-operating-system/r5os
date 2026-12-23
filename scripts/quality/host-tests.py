@@ -97,6 +97,7 @@ HOST_TESTS = [
     ("scripts/test-launch-log.cpp", [
         "scripts/launch-host",
         "distro/rest/src/servers/launch"]),
+    ("scripts/test-image-runs.cpp", ["scripts/image-runs-host", "distro/ui"]),
     ("scripts/test-memcpy-x86_64.cpp", [
         "distro/kernel/headers/private/system"]),
     ("scripts/test-memory-rows.cpp", [

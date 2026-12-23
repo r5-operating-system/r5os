@@ -85,6 +85,7 @@ FILES = (
     "ChromeView.h",
     "RichTextView.cpp",
     "RichTextView.h",
+    "ImageRuns.h",
     "FormatBar.cpp",
     "FormatBar.h",
     "OverlayScrollBar.cpp",
