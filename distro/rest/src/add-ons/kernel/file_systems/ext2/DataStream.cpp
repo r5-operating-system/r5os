@@ -87,6 +87,17 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 		}
 	} else if ((index -= EXT2_DIRECT_BLOCKS) < kIndirectsPerBlock) {
 		// indirect blocks
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fStream->indirect == 0) {
+			block = 0;
+			if (_count != NULL)
+				*_count = 1;
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
+
 		CachedBlock cached(fVolume);
 		uint32* indirectBlocks = (uint32*)cached.SetTo(B_LENDIAN_TO_HOST_INT32(
 			fStream->indirect));
@@ -103,6 +114,17 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 		}
 	} else if ((index -= kIndirectsPerBlock) < kIndirectsPerBlock2) {
 		// double indirect blocks
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fStream->double_indirect == 0) {
+			block = 0;
+			if (_count != NULL)
+				*_count = 1;
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
+
 		CachedBlock cached(fVolume);
 		uint32* indirectBlocks = (uint32*)cached.SetTo(B_LENDIAN_TO_HOST_INT32(
 			fStream->double_indirect));
@@ -132,6 +154,17 @@ DataStream::FindBlock(off_t offset, fsblock_t& block, uint32 *_count)
 		}
 	} else if ((index -= kIndirectsPerBlock2) < kIndirectsPerBlock3) {
 		// triple indirect blocks
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fStream->triple_indirect == 0) {
+			block = 0;
+			if (_count != NULL)
+				*_count = 1;
+			return B_OK;
+		}
+		// SPDX-SnippetEnd
+
 		CachedBlock cached(fVolume);
 		uint32* indirectBlocks = (uint32*)cached.SetTo(B_LENDIAN_TO_HOST_INT32(
 			fStream->triple_indirect));

@@ -167,9 +167,13 @@ ExtentStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 				/ fVolume->BlocksPerGroup();
 		
 		if (allocated == 0) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			status_t status = fVolume->AllocateBlocks(transaction, 1,
-				targetBlocks - fNumBlocks, blockGroup, fAllocatedPos,
-				allocated);
+				min_c(targetBlocks - fNumBlocks, EXT2_EXTENT_MAX_LENGTH),
+				blockGroup, fAllocatedPos, allocated);
+			// SPDX-SnippetEnd
 			if (status != B_OK) {
 				ERROR("Enlarge(): AllocateBlocks() failed()\n");
 				return status;

@@ -40,13 +40,20 @@ A review of the first version, and the tests made for it, found more in the code
 - After a failed transaction the free counts in memory stayed changed.
 - Folder times did not change when a name was added or removed.
 
+A second review and its tests found four faults with large files and files with holes:
+
+- On ext4, a file part of exactly 32,768 blocks in a row (128 MB with 4 KB blocks) was written down with length 0. That part of the file was lost, and its space stayed in use.
+- On ext2 and ext3, a file with a hole where a whole list of blocks is missing used block 0 of the disk as that list. Reading gave other data, and writing there could change a block that had nothing to do with the file. Reading now gives zeros.
+- Reading a hole of 4 GB or more on ext4 never ended.
+- A block group without a bitmap was set up wrong. If it starts with a copy of the super block, as on some volumes, new files were written over that copy. A request for a whole empty group failed with "Invalid argument".
+
 **What changed.** `ext2_rename()`, `ext2_remove_dir()` and `ext2_unlink()` check first: `B_DIRECTORY_NOT_EMPTY`, `B_IS_A_DIRECTORY`, `B_NOT_A_DIRECTORY`, `B_BAD_VALUE` for a folder into itself, `EMLINK` for a full parent, before anything is allocated. Moving a folder to another parent needs write permission on that folder, as on Linux. A folder that cannot be read as a whole is not removed. Link counts follow Linux's `ext4_rename()`. An error now undoes the whole move, and other programs hear about it only when it is done. The files are the R5 copies in `distro/kernel` and `distro/rest`.
 
-**Test.** `scripts/quality/host-tests.py` has a new group `ext2`: the file system runs inside fs_shell on Linux, 62 cases on six kinds of volume, and `e2fsck` judges each volume. It is skipped on GitHub until the workflow checks out `haiku/src/add-ons/kernel/file_systems/ext2`.
+**Test.** `scripts/quality/host-tests.py` has a new group `ext2`: the file system runs inside fs_shell on Linux, 67 cases on six kinds of volume and two large ones, and `e2fsck` judges each volume. It is skipped on GitHub until the workflow checks out `haiku/src/add-ons/kernel/file_systems/ext2`.
 
-**Tested.** On the host with AddressSanitizer and UBSan: all 370 pass. The first version of this change failed 102 of them. The first 172 cases were also run on the code before it: 95 failed, not counting the fault at unmount, which made every one fail. The changed source files compile with the cross compiler; the only warnings are old ones in `DataStream.cpp` about a packed structure. **Not tested:** in R5 itself, and on a real disk. `scripts/ext2-rename-guest.sh` is for that; on Linux it passes.
+**Tested.** On the host with AddressSanitizer and UBSan: all 385 pass. Eight of them fail on the version before the second review, and the first version failed 102 of the 370 cases there were then. A file of 700 MB on a default ext4 volume of 1 GB also passes `e2fsck`. The first 172 cases were also run on the code before it: 95 failed, not counting the fault at unmount, which made every one fail. The changed source files compile with the cross compiler; the only warnings are old ones in `DataStream.cpp` about a packed structure. **Not tested:** in R5 itself, and on a real disk. `scripts/ext2-rename-guest.sh` is for that; on Linux it passes.
 
-**Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole still panics ([#1053](https://github.com/r5-operating-system/r5os/issues/1053)). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
+**Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole still panics, now also where it used block 0 before ([#1053](https://github.com/r5-operating-system/r5os/issues/1053)). After a power failure, the journal can put an old block over newer data ([#5872](https://github.com/r5-operating-system/r5os/issues/5872), from reading the code). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
 
 ## 2026-12-23 - Sendan: copy and paste keep highlights and links
 

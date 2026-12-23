@@ -400,7 +400,12 @@ ext2_get_file_map(fs_volume* _volume, fs_vnode* _node, off_t offset,
 		}
 
 		off_t blockOffset = block << volume->BlockShift();
-		uint32 blockLength = volume->BlockSize() * count;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A hole can be longer than 4 GB.
+		const uint64 blockLength = (uint64)volume->BlockSize() * count;
+		// SPDX-SnippetEnd
 
 		if (index > 0 && (vecs[index - 1].offset
 				== blockOffset - vecs[index - 1].length
@@ -570,7 +575,7 @@ ext2_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 					found = true;
 					break;
 				}
-				offset += count * volume->BlockSize();
+				offset += (off_t)count * volume->BlockSize();
 			}
 
 			if (status == B_OK && !found) {

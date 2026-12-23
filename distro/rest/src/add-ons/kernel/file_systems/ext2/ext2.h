@@ -95,7 +95,13 @@ struct ext2_super_block {
 	uint8	checksum_type;
 	uint16	_reserved4;
 	uint64	kb_written;
-	uint32	_reserved5[60];
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32	_reserved5[51];
+	uint32	backup_groups[2];
+	uint32	_reserved7[7];
+	// SPDX-SnippetEnd
 	uint32	checksum_seed;
 	uint32	_reserved6[98];
 	uint32	checksum;
@@ -159,6 +165,12 @@ struct ext2_super_block {
 		{ return B_LENDIAN_TO_HOST_INT32(hash_seed[i]); }
 	uint16 GroupDescriptorSize() const
 		{ return B_LENDIAN_TO_HOST_INT16(group_descriptor_size); }
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32 BackupGroup(int32 i) const
+		{ return B_LENDIAN_TO_HOST_INT32(backup_groups[i]); }
+	// SPDX-SnippetEnd
 
 	void SetFreeInodes(uint32 freeInodes)
 		{ free_inodes = B_HOST_TO_LENDIAN_INT32(freeInodes); }
@@ -430,8 +442,13 @@ struct ext2_extent_entry {
 		| ((uint64)B_LENDIAN_TO_HOST_INT16(physical_block_high) << 32); }
 	void SetLogicalBlock(uint32 block) {
 		logical_block = B_HOST_TO_LENDIAN_INT32(block); }
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Up to EXT2_EXTENT_MAX_LENGTH. Higher values are for extents without data.
 	void SetLength(uint16 _length) {
-		length = B_HOST_TO_LENDIAN_INT16(_length) & 0x7fff; }
+		length = B_HOST_TO_LENDIAN_INT16(_length); }
+	// SPDX-SnippetEnd
 	void SetPhysicalBlock(uint64 block) {
 		physical_block = B_HOST_TO_LENDIAN_INT32(block & 0xffffffff);
 		physical_block_high = B_HOST_TO_LENDIAN_INT16((block >> 32) & 0xffff); }

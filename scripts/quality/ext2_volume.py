@@ -36,6 +36,16 @@ VOLUMES = {
     "ext4-no-index": ["-t", "ext4", "-b", "1024",
         "-O", "^dir_index,^orphan_file"],
 }
+# Only the cases for them run on these.
+LARGE_VOLUMES = {
+    # Room for an extent of 32768 blocks, the most there can be: no copies of
+    # the super block in between.
+    "ext4-long": ["-t", "ext4", "-b", "4096", "-O",
+        "^orphan_file,^resize_inode,sparse_super2"],
+    # Several block groups with such a copy.
+    "ext4-backups": ["-t", "ext4", "-b", "1024", "-O", "^orphan_file"],
+}
+SIZES = {"ext4-long": "512M", "ext4-backups": "80M"}
 INDEXED_SMALL_BLOCKS = ["ext2", "ext3", "ext4-no-checksums",
     "ext4-small-blocks"]
 # The hash of a name depends on this. With it, the names in SAME_HASH all have
@@ -61,6 +71,8 @@ MOVED = [letter * length for letter in "ABC"
         255)]
 # Needs double indirect blocks, and shell commands that write it in parts.
 LARGE = "0123456789abcde\n" * (3 * 65536)
+# More than one extent of 32768 blocks of 4 KB. Every line is another one.
+LONG = "".join(f"{i:0255d}\n" for i in range(600000))
 # Files with holes: where they have data, and their size. The blocks of the last
 # one take three levels to find.
 SPARSE = {
@@ -69,6 +81,7 @@ SPARSE = {
     "hole-end": ([0], 1 << 20),
     "hole-mid": ([0, 30000, 700000], 1 << 20),
     "hole-far": ([0, 80 << 20], 90 << 20),
+    "hole-far-end": ([0], 90 << 20),
 }
 ANY_ERROR = -1
 
@@ -314,6 +327,27 @@ CASES = {
         + [("cp :@work@/large /myfs/n", 0)],
         {"n": LARGE, **dict.fromkeys(SPARSE)},
         []),
+    "holes-read": ([(f"cp /myfs/{name} :@case@/{name}", 0) for name in SPARSE],
+        dict.fromkeys(SPARSE),
+        []),
+    # A hole of 4 GB: its length does not fit into 32 bits.
+    "hole-huge": ([("zeros /myfs/huge 0 65536", 0),
+        (f"zeros /myfs/huge {(4 << 30) - 65536} 65536", 0)],
+        {},
+        []),
+    "long-extent": ([("cp :@work@/long /myfs/n", 0)],
+        {"n": LONG},
+        []),
+    # All blocks at once. As in holes-grow, only e2fsck judges it.
+    "long-extent-at-once": ([("truncate /myfs/f 200000000", 0),
+        ("truncate /myfs/f 150000000", 0)],
+        {},
+        []),
+    # Block groups that start with a copy of the super block, and have no
+    # bitmap yet.
+    "uninit": ([(f"cp :@work@/large /myfs/n{i}", 0) for i in range(20)],
+        {f"n{i}": LARGE for i in range(20)},
+        []),
     "hollow": ([("rmdir bigempty", 0)],
         {},
         ["bigempty"]),
@@ -322,7 +356,8 @@ CASES = {
         {"bigempty": None, "src/f1": "f1"},
         []) for fault in ("zero-length", "too-long", "no-name", "hole")},
 }
-ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS}
+ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS, "long-extent": ["ext4-long"],
+    "long-extent-at-once": ["ext4-long"], "uninit": ["ext4-backups"]}
 
 # What debugfs does to the volume first, and what it does afterwards, before
 # e2fsck looks: that repairs the damage, and nothing else.
@@ -521,6 +556,48 @@ def add_sparse(image: pathlib.Path, size: int | None = None) \
     return {name: sparse_content(name)[:size].decode() for name in SPARSE}, []
 
 
+def add_for_reading(image: pathlib.Path) -> tuple[dict, list]:
+    # As a boot loader does. Block 0 is no list of blocks.
+    with open(image, "r+b") as file:
+        file.write(b"\5\0\0\0" * 256)
+    return add_sparse(image)
+
+
+# with blocks of 1 KB, where the first block of the volume is number 1
+BACKUPS = [group * 8192 + 1 for group in (3, 5, 7)]
+
+
+def forget_bitmaps(image: pathlib.Path) -> tuple[dict, list]:
+    """mke2fs of today writes the bitmap of a group with a copy of the super
+    block; others leave that to the first who uses the group."""
+    for block in BACKUPS:
+        group = block // 8192
+        debugfs(image, [f"set_block_group {group} flags 0x7",
+            f"set_block_group {group} checksum calc"], write=True)
+    return {}, []
+
+
+def check_backups(image: pathlib.Path) -> list[str]:
+    problems = []
+    for block in BACKUPS:
+        with open(image, "rb") as file:
+            file.seek(block * 1024 + 56)
+            if file.read(2) != b"\x53\xef":
+                problems.append(f"the super block in {block} is lost")
+    if "Block not init" in debugfs(image, ["show_super_stats"]):
+        problems.append("not every group was used")
+    return problems
+
+
+def add_huge(image: pathlib.Path) -> tuple[dict, list]:
+    data = image.with_name("huge")
+    data.write_bytes(b"")
+    debugfs(image, [f"write {data} huge",
+        f"set_inode_field huge size {4 << 30}"], write=True)
+    data.unlink()
+    return {}, []
+
+
 # Each returns more files that must be there and names that must be gone.
 PREPARE = {
     "dead-first": lambda image: remove_first_entries(image, False),
@@ -531,6 +608,9 @@ PREPARE = {
     "holes": add_sparse,
     "holes-truncate": functools.partial(add_sparse, size=40000),
     "holes-grow": add_sparse,
+    "holes-read": add_for_reading,
+    "uninit": forget_bitmaps,
+    "hole-huge": add_huge,
     "hollow": lambda image: hollow_out(image, None),
     **{f"hollow-{fault}": functools.partial(hollow_out, fault=fault)
         for fault in ("zero-length", "too-long", "no-name", "hole")},
@@ -545,6 +625,13 @@ def check_times(image: pathlib.Path) -> list[str]:
             for field in ("mtime", "ctime")
             if re.search(rf"^ *{field}: .* 2020$", stat, re.MULTILINE)]
     return problems
+
+
+def check_copies(folder: pathlib.Path, contents: dict[str, bytes]) -> list[str]:
+    """What the shell read, and copied out of the volume."""
+    return [f"{name} reads as other content"
+        for name, content in contents.items()
+        if (folder / name).read_bytes() != content]
 
 
 # #pragma mark -
@@ -584,9 +671,13 @@ def make_files(base: pathlib.Path) -> None:
 
 def make_volume(work: pathlib.Path, volume: str) -> None:
     image = work / f"{volume}.img"
-    subprocess.run(["mke2fs", "-q", "-F", *VOLUMES[volume],
-        "-E", f"hash_seed={HASH_SEED}", "-d", str(work / "base"), str(image), "24M"], check=True,
-        capture_output=True, timeout=TIMEOUT)
+    options = f"hash_seed={HASH_SEED}"
+    if volume == "ext4-long":
+        options += ",num_backup_sb=0"
+    subprocess.run(["mke2fs", "-q", "-F", *(VOLUMES | LARGE_VOLUMES)[volume],
+        "-E", options, "-d", str(work / "base"), str(image),
+        SIZES.get(volume, "24M")], check=True, capture_output=True,
+        timeout=TIMEOUT)
     # -D makes the indexes: mke2fs does not. It exits 1: it changed something.
     process = subprocess.run(["e2fsck", "-fyD", str(image)],
         capture_output=True, timeout=TIMEOUT)
@@ -666,7 +757,8 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
     files = folder / "files"
     files.mkdir(parents=True)
     image = folder / "volume.img"
-    shutil.copy(work / f"{volume}.img", image)
+    subprocess.run(["cp", "--sparse=always", str(work / f"{volume}.img"),
+        str(image)], check=True, timeout=TIMEOUT)
     if name in DAMAGE:
         debugfs(image, DAMAGE[name], write=True)
     if name in PREPARE:
@@ -676,12 +768,18 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
     if name == "first-split-own":
         first = no_more[0].split("/")[1]
         commands = [(c.replace("@first@", first), e) for c, e in commands]
-    commands = [(c.replace("@work@", str(work)), e) for c, e in commands]
+    commands = [(c.replace("@work@", str(work)).replace("@case@", str(folder)),
+        e) for c, e in commands]
 
     problems = session(binary, image, folder / "log.txt", env, commands)
 
     if name == "times":
         problems += check_times(image)
+    if name == "holes-read" and not problems:
+        problems += check_copies(folder,
+            {file: sparse_content(file) for file in SPARSE})
+    if name == "uninit":
+        problems += check_backups(image)
     if name in REPAIR:
         debugfs(image, REPAIR[name], write=True, may_fail=True)
     check = subprocess.run(["e2fsck", "-fn", str(image)], capture_output=True,
@@ -714,9 +812,11 @@ def run(binary: pathlib.Path, work: pathlib.Path, env: dict,
     (work / "base").mkdir(parents=True)
     make_files(work / "base")
     (work / "large").write_text(LARGE)
+    (work / "long").write_text(LONG)
     workers = min(workers, 8)
     with concurrent.futures.ThreadPoolExecutor(workers) as pool:
-        list(pool.map(lambda volume: make_volume(work, volume), VOLUMES))
+        list(pool.map(lambda volume: make_volume(work, volume),
+            VOLUMES | LARGE_VOLUMES))
         cases = [(volume, name) for name in CASES
             for volume in ONLY_ON.get(name, VOLUMES)]
         results = pool.map(lambda case: run_case(binary, work, env, *case),

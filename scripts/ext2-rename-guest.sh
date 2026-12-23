@@ -6,7 +6,7 @@
 # of cases is in scripts/quality/ext2_volume.py; here a few of them run on the
 # real kernel.
 #
-#   truncate -s 64M ext4.img
+#   truncate -s 1G ext4.img                (room for a file of 320 MB)
 #   mke2fs -q -t ext4 -O ^orphan_file ext4.img
 #   truncate -s 1M holes                    (files that have only holes)
 #   debugfs -w -R "write holes holes1" ext4.img
@@ -101,6 +101,11 @@ while [ $i -lt 5 ]; do
 done
 data=$(sha256sum < /tmp/ext2data)
 rm /tmp/ext2data
+
+# An extent has at most 32768 blocks, 128 MB with blocks of 4 KB.
+long=$(head -c 320000000 /dev/urandom | tee long | sha256sum)
+is "the size of a large file" "$(wc -c < long | tr -d ' ')" 320000000
+
 if [ -e holes1 ]; then
 	is "remove a file with holes" "$(try rm holes1)" ok
 	is "replace a file with holes" "$(move full/x holes2)" ok
@@ -115,6 +120,7 @@ is "mount again" "$(try mount -t ext2 "$mounted" $card)" ok
 is "read back" "$(cat $card/empty/sub/inner $card/full/y/z $card/a/b/deep \
 	| tr '\n' ' ')" "inner z deep "
 is "read the data back" "$(sha256sum < $card/data4)" "$data"
+is "read the large file back" "$(sha256sum < $card/long)" "$long"
 is "last unmount" "$(try unmount $card)" ok
 sync
 say "done"
