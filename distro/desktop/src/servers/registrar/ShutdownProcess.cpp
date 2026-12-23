@@ -878,10 +878,41 @@ ShutdownProcess::MessageReceived(BMessage* message)
 				B_PRId32 "\n", team);
 
 			// add the user app info to the respective list
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Every application went to the user applications here. A system
+			// application that was still starting, such as Deskbar, was then
+			// waited for until somebody clicked (#5895).
 			{
 				BAutolock _(fWorkerLock);
-				fRoster->AddAppInfo(fUserApps, team);
+				if (fUserApps.InfoFor(team) != NULL
+					|| fSystemApps.InfoFor(team) != NULL
+					|| fBackgroundApps.InfoFor(team) != NULL) {
+					break;
+				}
+
+				AppInfoList userApps;
+				AppInfoList systemApps;
+				AppInfoList backgroundApps;
+				TeamHash vitalApps;
+				if (fRoster->GetShutdownApps(userApps, systemApps,
+						backgroundApps, vitalApps) != B_OK) {
+					fRoster->AddAppInfo(fUserApps, team);
+				} else if (systemApps.InfoFor(team) != NULL)
+					fRoster->AddAppInfo(fSystemApps, team);
+				else if (backgroundApps.InfoFor(team) != NULL)
+					fRoster->AddAppInfo(fBackgroundApps, team);
+				else if (userApps.InfoFor(team) != NULL)
+					fRoster->AddAppInfo(fUserApps, team);
+
+				// The worker reads the vital ones without the lock later on.
+				if (fCurrentPhase <= USER_APP_TERMINATION_PHASE
+					&& vitalApps.Contains(team)) {
+					fVitalSystemApps.Add(team);
+				}
 			}
+// SPDX-SnippetEnd
 			break;
 		}
 
