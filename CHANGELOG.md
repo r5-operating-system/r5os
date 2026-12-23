@@ -20,6 +20,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** On the host with AddressSanitizer and LeakSanitizer: the BFS volume test passes without that file. Volumes of 2, 5 and 40 MB, with three block sizes and one without indices, are made without a leak; the old code leaks in each. A failure forced just before and just after the end of the transaction leaves nothing behind and reads no freed memory. New in the BFS test: an initialize on a disk that refuses the writes behind the log must fail; without the check it reports success. `Volume.cpp` compiles with the cross compiler. In QEMU: a spare disk was made as BFS five times in a row. There was one "bfs log flusher" thread after each time, two while the new volume was mounted, and one again after unmounting. A file on the volume reads back. **Not tested:** a disk with write errors in R5; the old code was not run there either. The compile check on GitHub now leaves out `src/tools/fs_shell`, which it cannot build without FUSE; the host tests build those sources. **Limits:** two older faults remain. A failed initialize can panic the kernel once the first folder is made ([#5866](https://github.com/r5-operating-system/r5os/issues/5866), from reading the code), and a partition just larger than the log makes it read a NULL volume ([#5867](https://github.com/r5-operating-system/r5os/issues/5867), seen on the host).
 
+## 2026-12-23 - btrfs and Intel Wi-Fi: three variables that could be read before they were set
+
+**Problem.** The compiler warns about variables that may be used before they are set ([#5551](https://github.com/r5-operating-system/r5os/issues/5551)). Six of those warnings are in files under `distro/`; three were real.
+
+- **btrfs, `BTree::RemoveEntries()`** ignored the error when an entry could not be read. When memory ran out it still removed the item, with a length nobody had set, and its caller then used a pointer that was NULL.
+- **btrfs, `BTree::InsertEntries()`** ignored the same error, so new items could be written at a random place in the block. Only a damaged tree gets there.
+- **Intel Wi-Fi (`iaxwifi200`):** a buffer size above 244 in the firmware file wrapped around, no buffer was tried, and the function returned whatever was in `err`.
+
+**What changed.** btrfs returns the error; `RemoveEntries()` does so before it changes anything. The Wi-Fi driver goes on without the debug buffer, as it does for a size that is too big.
+
+**False alarms, left as they are.** The three in malloc. In `realloc()` the variables are set and used under the same setting. In `unmap()` the cache would need fewer than four slots, and R5 always has 64, because it does not read `MALLOC_OPTIONS`.
+
+**Tested.** Both files compile with the cross compiler; the three warnings show with the old files and not with the new ones. Built into an image: the build log has no `uninitialized` warning for these two files. **Not tested:** on a btrfs disk or on Wi-Fi hardware.
+
+## 2026-12-23 - Tracker: an alert about one program no longer holds up the next
+
+**Problem.** While Tracker showed "Could not open ...", the Deskbar menu started nothing else. After Cancel the programs that had been chosen came up. The menu hands each program to Tracker, and Tracker starts them all on one thread (`LaunchLooper`). That thread waited in the alert until a button was pressed. Haiku has the same design; the R5 menu is not the cause.
+
+**What changed.** The alert gets a thread of its own, and the launches still run one after another on the launch looper. This is for every alert of a failed launch, also the ones with Find and with "Should this be fixed?". The alert for a link that leads nowhere had the same mistake in a worse place, the main thread of Tracker, and is fixed too. When the Deskbar starts a program itself, because Tracker is not running, its main thread no longer waits either.
+
+**Tested.** `FSUtils.cpp` and `Tracker.cpp` compile with the cross compiler. In QEMU, with `scripts/launch-alert-guest.sh`: StyledEdit started one second after a broken program put up its alert, and ShowImage one second after the alert of a broken link. A text file marked as executable opens in StyledEdit after Proceed.
+
 ## 2026-12-23 - Sendan: replies and forwards keep the pictures of the message
 
 **Problem.** The pictures inside a mail were gone from the text of a reply or a forward, and a forward had them only as attachments ([#5168](https://github.com/r5-operating-system/r5os/issues/5168)).
