@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Sendan: a picture dropped on the text appears in the text
+
+**Problem.** A picture file dropped on the text of a new message only became an attachment ([#5167](https://github.com/r5-operating-system/r5os/issues/5167)).
+
+**What changed.** The picture goes into the text where it was dropped, and gets a card, like one from the picture button. Several pictures in one drop go in after each other. Other files, a picture that no translator can read, and a picture dropped next to the text are attachments, as before.
+
+**Limits.** While a file is dragged over the text there is no caret that shows where it will land.
+
+**Tested.** On the host: `ComposeWindow.cpp` compiles with the cross compiler. In QEMU: a PNG dropped in the middle of a line is put there and gets one attachment card; a text file dropped on the text, and a PNG dropped on Subject, give only a card. **Known problem, already there before this:** a picture in the text is gone when a saved draft is opened again; its fix comes separately. **Not tested:** several files at once, a scrolled message, and the mail as it is sent.
+
 ## 2026-12-23 - Sendan: copy and paste keep highlights and links
 
 **Problem.** Copy, paste and drag in Sendan's text lost the highlight behind the text and the address of a link. The pasted link still looked like one ([#5169](https://github.com/r5-operating-system/r5os/issues/5169)).

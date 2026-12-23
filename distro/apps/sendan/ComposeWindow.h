@@ -111,6 +111,7 @@ private:
 			status_t			_KeepAttachment(const char* name,
 									BPositionIO* data, entry_ref* ref);
 
+			void				_FilesDropped(const BMessage* message);
 			void				_AddAttachment(const entry_ref& ref);
 			void				_RemoveAttachment(int32 index);
 			void				_ShowAttachmentPanel();
