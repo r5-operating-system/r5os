@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Save as PDF: Japanese text upright, and shapes where they belong
+
+**Problem.** In a PDF from Writan, Japanese text leaned backwards by 45 degrees, and in bold it ended up in the top left corner of the page ([#5881](https://github.com/r5-operating-system/r5os/issues/5881)). The screen was right.
+
+**Cause.** All of it was in PDF Writer, in how it plays the recorded page:
+
+- app_server records the slant of a font in radians from upright. PDF Writer took that number as degrees, so upright (0) became the most slanted font there is. Only fonts that are drawn as outlines show it, such as Noto Sans CJK.
+- It drew a shape from the corner of the page, not from the pen. Writan draws bold Japanese, Arabic and equations as shapes.
+- It painted a shape after its first contour. The rest was left out or ended up in the next shape.
+- app_server records the rotation of a font in degrees. PDF Writer converted it once more, so text at 45 degrees came out at 58, and 90 at 117. Writan's diagonal watermark uses this.
+
+**What changed.** PDF Writer uses the units that app_server records. `DrawShapeAtPen()` draws every shape and glyph outline from the pen and paints all contours together. Writan is not changed.
+
+**Tested.** `scripts/test-pdf-shapes.sh`, new, builds the real shape code on the host and compares coordinates with the screen's formula. It passes, and it fails when any one of the four faults is put back. The changed files compile with the cross compiler. In QEMU, a PDF made from a Word file with Writan: Japanese text stands upright on the line, also in 24 points, bold and red, with every part there. Arabic text and an equation with a fraction and a root are in their place, and a Latin line is as before. **Not tested:** rotated text, because Writan does not print its watermark at all (#5889).
+
+**Limits.** Arcs of a shape (`BShape::ArcTo()`) and shapes filled with a gradient are still not drawn in a PDF. A slanted font that is embedded in the PDF is still drawn upright.
+
 ## 2026-12-23 - R5Book: a page for the Online Kit
 
 **Problem.** The R5Book had no page for `libr5online.so`, so a developer had only the header to go by ([#5217](https://github.com/r5-operating-system/r5os/issues/5217)).
