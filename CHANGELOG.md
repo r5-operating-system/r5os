@@ -48,6 +48,22 @@ A review of the first version, and the tests made for it, found more in the code
 
 **Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole still panics ([#1053](https://github.com/r5-operating-system/r5os/issues/1053)). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
 
+## 2026-12-23 - app_server: arcs with a gradient, direct windows and shared images
+
+**Problem.** The other five findings of the outside review of the GPU code ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)); the numbers are the review's.
+
+**What changed.**
+
+- 35: the outline of an arc drawn with a gradient reaches half a pen outside its rectangle, and that edge was not put on the screen. Haiku's own `DrawingEngine::DrawArc()` has the same mistake, so `DrawingEngine.cpp` is now in `distro/app_server/drawing/` with that one function changed. In the Skia engine, `FillRegion()` with a colour limited its damage to the clipping an earlier view had left behind.
+- 28: a program could present a shared image again while it still waited in the queue or had not been given back. app_server now refuses that present. Presenting the image that is on the screen again works as before.
+- 27: with `gpu_page_flip`, a program with a direct window wrote the first buffer while the screen showed the second. The first one is shown again before the program starts, and the page flip begins again after it.
+- 25: with `gpu_draw_two_runs`, a wait for all drawing returned while the run before was still on the GPU. A wait also counts itself now before it takes its number; a run in between could mark it done with a window held back.
+- 26: the barrier at the start of a frame covered reading what the frame before wrote, but not writing over it. The missing barriers inside a frame, the other half of this finding, came with #5567.
+
+**Tested.** Every changed file compiles with the cross compiler. In QEMU: scrolling in Terminal, Tracker, Writan and WebPositive leaves no old pixels, the desktop picture is right, GLTeapot and VulkanTeapot turn in their windows, and the three `5633 PASS` lines of `compositor-modes-test` are there. **Not tested:** a thick `StrokeArc()` with a gradient, and a GPU.
+
+**Limits.** 25 and 27 need switches that are off by default, and 26 matters only with two frames in flight, on a real GPU.
+
 ## 2026-12-23 - Build: the build tools no longer depend on a worktree that can go
 
 **Problem.** After a worktree was removed, `package create` failed with "unable to find system data path" ([#5437](https://github.com/r5-operating-system/r5os/issues/5437)), and the build tools could not find their libraries. `haiku/` in a worktree is a link to the shared tree. jam ran through that link, and puts the path it runs in into the tools: the license folder in `libpackage_build.so`, and the library folder in every tool.
