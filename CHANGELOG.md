@@ -42,7 +42,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 30). This replaces the choice of 20 Dec 2026 to have no mark on the boot disk. The pebble in these icons is MIT (`docs/LICENSING.md`).
 
-**Tested.** Drawn in Python at 16, 22, 32, 48 and 190 pixels; a Python copy of R5's icon renderer gives an outline of 91 to 96 % at 32 pixels (the limit is 90 %). `--check` passes. **Not tested:** not built and not seen in R5 yet.
+**Tested.** Built, and seen in QEMU (KVM, 1280x800) with an IDE and an NVMe boot disk: Shared on the Desktop and in Tracker, Downloads, the system folder and both boot disks. Icon-O-Matic's Check panel in R5 measures the outline at 92 to 97 % (the limit is 90 %). `--check` passes. Not tested: a second disk next to the boot disk, and a standard account.
 
 ## 2026-12-23 - Notifications, Printers and the print servers: new icons
 
@@ -123,6 +123,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Also checked.** #5500 said that the crash window goes away by itself for a person's program. It does not: a program that crashes as uid 1001 keeps its window until someone answers it. In the test of #5500 the test harness pressed Enter every 20 seconds, and that is the window's default button. Nothing in R5 had to change.
 
 **Tested.** Built, and run in QEMU (KVM, 1280x800): Icon-O-Matic in light and dark with an open icon and a selected shape, and a program that crashes on purpose; its window was still there after 28 seconds without a key.
+
+## 2026-12-23 - Sounds: a wooden speaker as its icon
+
+**Problem.** Haiku's hand bell did not fit the other icons.
+
+**What changed.** Sounds and the Sound page of Settings show a wooden speaker with two blue sound waves. New `scripts/generate-sounds-icon.py`. The keys of the Shortcuts icon are 4 % smaller: the point of their shadow was cut off at the right edge.
+
+**Chosen.** By the owner from two rounds of sketches (`docs/design/ICON-PERSPECTIVE.md`, section 29).
+
+**Tested.** Icon-O-Matic's Check panel in R5 measured the first version at 65 % outline (QEMU, 1280x800), where the Python drawing said 100 %: Haiku's renderer mixes colors with gamma 2.2, so a black line narrower than a pixel comes out lighter. The line is wider now. A Python copy of that renderer gives 100 % for it, and 65 % for the first version. `--check` passes. **Not tested:** the wider line in R5.
 
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 

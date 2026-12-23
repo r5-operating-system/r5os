@@ -687,7 +687,7 @@ Measured at 32 px, three icons had too little black round them: Shortcuts 70 %, 
 
 ![Now and new](icon-perspective/outlines-round1.png)
 
-**Chosen (owner, 22 Dec 2026):** a black line round all of them. For Shortcuts V2, with the pressed keys themselves blue, but without Haiku's leaf. All three measure 100 % now. `scripts/generate-key-icons.py` writes Shortcuts and Keymap, `scripts/generate-login-icon.py` writes Login.
+**Chosen (owner, 22 Dec 2026):** a black line round all of them. For Shortcuts V2, with the pressed keys themselves blue, but without Haiku's leaf. All three measure 100 % now. `scripts/generate-key-icons.py` writes Shortcuts and Keymap, `scripts/generate-login-icon.py` writes Login. On 23 Dec 2026 the keys of Shortcuts became 4 % smaller, because the point of the shadow was cut off at the right edge.
 
 ## 26. Tracker and Deskbar (from 22 Dec 2026)
 
@@ -750,3 +750,19 @@ Asked by the owner: Shared had no icon of its own, Downloads showed a floppy dis
 ![The boot disk](icon-perspective/boot-disk-round1.png)
 
 `scripts/generate-tracker-folder-icons.py` writes the system folder, Downloads and the boot disk, `scripts/generate-user-folder-icons.py` writes Shared.
+
+## 29. Sounds (from 23 Dec 2026)
+
+Haiku's icon is a hand bell with thin lines for its sound; 40 % of its lines follow the floor axes. Asked by the owner.
+
+**Round 1.** G1 a dark speaker with sound waves; G2 that speaker with a note; G3 two speakers; G4 blue headphones; G5 a wooden speaker with sound waves.
+
+![Round 1](icon-perspective/sounds-round1.png)
+
+The owner chose G5, but its waves were not good: they touched each other and did not come from the speaker.
+
+**Round 2**, the waves. H1 two on the left, clear of the box and of each other; H2 on both sides; H3 thin black ones as on Haiku's bell; H4 none.
+
+![Round 2](icon-perspective/sounds-round2.png)
+
+**Chosen (owner, 23 Dec 2026): G5 with H1.** `scripts/generate-sounds-icon.py` writes it. The line round the box and the waves is wider than in the picture, and the waves are a little further apart: R5 measured the first version at 65 % outline.

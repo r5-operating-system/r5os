@@ -379,6 +379,10 @@ Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 23): Memory
 
 Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 28): Notifications and the notification server are two notifications with a red mark; a printer is a page that comes out of a slot; the print_server and the print_addon_server are a server of three layers with that page. `scripts/generate-print-icons.py` writes them; `--check` fails when one differs. The printer is the icon of Printers, of the printer drivers, of a printer in Tracker (`R_PrinterIcon`, `R_GenericPrinterIcon`) and of Sendan's Print button. PDFWriter has it with the red PDF label of its old icon. The check mark on the active printer and the two buttons of the print setup window are Haiku's.
 
+## The Sounds icon
+
+A wooden speaker with two blue sound waves (owner, 23 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 29), in place of Haiku's hand bell. `scripts/generate-sounds-icon.py` writes it into a copy of Haiku's `Sounds.rdef` under `distro/rest/src/`; `--check` compares. The Sound page of Settings shows it by the program's signature.
+
 ## The Patience and Doubles program icons
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
