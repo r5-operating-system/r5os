@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 R5 Operating System Contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en"><head><meta charset="utf-8"><title>Mockup - on-screen keyboard</title><link rel="stylesheet" href="touch.css"><style>
+.l{--k:#f8f9fb;--kd:#d2d3d5;--kl:#aeb8c6;--kh:#fff}.d{--k:#4a5160;--kd:#343a46;--kl:#1a1e25;--kh:#5d6676}
+.keys{position:relative;margin:0 auto}
+.key{position:absolute;box-sizing:border-box;border:1px solid var(--kl);border-radius:2px;background:linear-gradient(var(--kh),var(--k) 30%);display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--text)}
+.key.m{background:var(--kd);font:600 9.5px "Noto Sans Mono",Consolas,monospace}.key.big{font-size:17px}
+.key.on{background:var(--sel);color:#fff;border-color:var(--sel)}
+.pan{position:absolute;left:0;right:0;bottom:0;padding:10px 0;box-shadow:0 -4px 18px rgba(10,20,40,.25);border-width:1px 0 0!important}
+.kt{position:absolute;left:10px;top:-27px}
+.strip{height:22px;margin:-4px 12px 4px;text-align:right;color:var(--dim)}
+.doc{background:var(--field);height:100%;padding:16px;font-size:14px;box-sizing:border-box}.car{display:inline-block;width:2px;height:17px;background:var(--sel);vertical-align:-3px}
+.card{position:absolute;left:50%;transform:translateX(-50%);width:340px;border-radius:14px;padding:16px 20px;box-sizing:border-box;text-align:center;box-shadow:0 8px 24px rgba(10,20,40,.3)}
+.pw{height:34px;border-radius:7px;border:2px solid var(--sel);background:var(--field);text-align:left;line-height:30px;padding:0 10px;margin:8px 0}
+</style></head><body><h1>On-screen keyboard</h1><p class="note">It is the keyboard drawing R5 already has on the Keyboard page of Settings (Haiku's Keymap program), with the measures of the drawing "Generic laptop": Escape and the function keys, gray special keys, the large Enter key and the arrows. The letters come from the keymap you chose. With a GPU the panel behind the keys is frosted glass; without a GPU, and in Safe mode, it is the plain panel colour. The keys are never see-through.</p><div id="o"></div><script>
+// [x, y, width, height, label, gray] in the units of "Generic laptop"
+const K=[];const row=(x,y,h,list)=>list.forEach(([w,t,g,c])=>{K.push([x,y,w,h,t,g,c]);x+=w});
+const n=s=>s.split(' ').map(c=>[10,c]);
+row(0,0,6,[[10,'ESC',1],...'F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12'.split(' ').map((c,i)=>[10,c,(i>3&&i<8)?1:2]),[10,'PRINT',1],[10,'DEL',1]]);
+row(0,6,10,[...n('` 1 2 3 4 5 6 7 8 9 0 - ='),[20,'⌫',1,'big']]);
+row(0,16,10,[[15,'↹',1,'big'],...n('q w e r t y u i o p [ ]'),[15,'',1,'e1']]);
+row(0,26,10,[[19,'CAPS LOCK',1],...n("a s d f g h j k l ; '"),[10,'\\']]);
+K.push([140,26,10,10,'⏎',1,'e2 big']);
+row(0,36,10,[[13,'SHIFT',1,'sh'],[10,'\\'],...n('z x c v b n m , . /'),[27,'SHIFT',1]]);
+row(0,46,10,[[13,'CTRL',1],[10,'OPTION',1],[13,'CMD',1],[61,''],[13,'OPTION',1],[10,'CMD',1],[10,'CTRL',1]]);
+K.push([120,46,10,10,'←',1,'big'],[130,46,10,5,'↑',1,'big'],[130,51,10,5,'↓',1,'big'],[140,46,10,10,'→',1,'big']);
+const keys=(ux,uy,sh)=>`<div class="keys" style="width:${150*ux}px;height:${56*uy}px">${K.map(([x,y,w,h,t,g,c=''])=>{let s=`left:${x*ux+1}px;top:${y*uy+1}px;width:${w*ux-2}px;height:${h*uy-2}px;`;if(c.includes('e1'))s+='border-bottom:0;height:'+(h*uy)+'px;border-radius:2px 2px 0 2px;';if(c.includes('e2'))s+='border-top:0;top:'+(y*uy-1)+'px;height:'+(h*uy)+'px;';if(ux<4.5&&g)s+='font-size:8px;';if(sh&&/^[a-z]$/.test(t))t=t.toUpperCase();return `<div class="key ${g==1?'m':g==2?'m':''} ${c} ${sh&&c=='sh'?'on':''}" style="${s}${g==2?'background:var(--k)':''}">${t}</div>`}).join('')}</div>`;
+const tab=`<div class="tab kt"><i></i><span class="t" style="min-width:70px">Keyboard</span></div>`,strip=`<div class="strip">⌄ Hide</div>`;
+const desk=(t,g,bar,cap,sh)=>`<div><p class="cap">${cap}</p><div class="desk ${t}" style="width:800px;height:500px"><div class="w" style="left:210px;top:14px"><div class="tab"><i></i><span class="t">Letter</span><i></i></div><div class="body" style="width:540px;height:150px"><div class="doc">Dear Sam,<br><br>Thank you for the photos of the <span class="car"></span></div></div></div><div class="pan ${g}">${bar}${keys(5.2,4.1,sh)}</div></div></div>`;
+const sign=(t,g,cap)=>`<div><p class="cap">${cap}</p><div class="desk ${t}" style="width:800px;height:500px"><div class="card ${g}" style="top:14px"><div class="pebble" style="width:34px;height:34px;margin:0 auto 4px"></div><b style="font-size:16px">Anna</b><div class="pw">••••••<span class="car"></span></div><div class="btn" style="background:var(--sel);color:#fff;border:0;width:100%">Sign in</div></div><div class="pan ${g}">${strip}${keys(5.2,4.1)}</div></div></div>`;
+document.getElementById('o').innerHTML=`<h2>Desktop: a yellow tab; its box puts the keyboard away</h2><div class="row">${desk('l','glass',tab,'Light, with a GPU (glass)')}${desk('d','solid',tab,'Dark, without a GPU. Shift was tapped and stays down for one letter',true)}</div><div class="row" style="margin-top:14px">${desk('l','solid',tab,'Light, without a GPU')}${desk('d','glass',tab,'Dark, with a GPU (glass)')}</div><h2>Sign in and the lock screen (also the installer and recovery): no tab</h2><div class="row">${sign('l','glass','Light, with a GPU (glass)')}${sign('d','solid','Dark, without a GPU')}</div>`;</script></body></html>
