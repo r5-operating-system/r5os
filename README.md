@@ -104,8 +104,10 @@ We're working on sharp text for high-resolution screens, recovery mode, update s
 
 ## Status
 
-R5 is in development and there's no public release yet. The current
-version is 2026.1-dev, build 10098, for 64-bit AMD and Intel PCs.
+R5 2026.1 Alpha 1 came out on 11 December 2026, for 64-bit AMD and
+Intel PCs. You can [download it here](https://github.com/r5-operating-system/r5os/releases/latest). It's an
+early version, so expect rough edges, and back up your files before you
+install it.
 
 ## R5 and Haiku
 
@@ -160,7 +162,7 @@ takes part follows our [code of conduct](CODE_OF_CONDUCT.md).
 
 ### Trying it
 
-R5 Operating System is built from source; there are no downloads yet. After a build (see below) you can:
+The [latest release](https://github.com/r5-operating-system/r5os/releases/latest) has a ready-made USB image. If you build R5 yourself (see below), you can:
 
 - **Run it in VirtualBox.** Use [`scripts/run-vbox-r5.ps1`](scripts/run-vbox-r5.ps1) on Windows, and see [`docs/vbox.md`](docs/vbox.md). With a bridged network adapter this is the way to test real home-network features such as IPv6 and printer discovery.
 - **Run it in QEMU.** Use [`scripts/run-qemu-r5.sh`](scripts/run-qemu-r5.sh). QEMU's default user-mode network is not a real home network.
@@ -245,6 +247,6 @@ R5's own programs are translated on [Weblate](https://hosted.weblate.org/project
 
 ### Versions
 
-Releases will be called **R5 Operating System 2026.1**, **2026.2**, and so on; a new year starts again at `.1`. Development trees carry `-dev`, and About R5 shows the version together with an increasing build number. The sources for those are [`distro/VERSION`](distro/VERSION) and [`distro/BUILD`](distro/BUILD).
+Releases are called **R5 Operating System 2026.1**, **2026.2**, and so on; a new year starts again at `.1`. An alpha has its number in the version, such as `2026.1-alpha1`, and other development versions carry `-dev`. About R5 shows the version together with an increasing build number. The sources for those are [`distro/VERSION`](distro/VERSION) and [`distro/BUILD`](distro/BUILD).
 
 Haiku's own rules for R5 work: do not open pull requests against Haiku, and do not push to Haiku's servers. Haiku does not accept AI-generated or AI-modified contributions. Open Haiku bugs are tracked in [`tracker/`](tracker/) and as GitHub issues with the `haiku` label.
