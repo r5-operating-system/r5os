@@ -691,16 +691,16 @@ LaunchDaemon::RegisterExternalEvent(Event* event, const char* name,
 void
 LaunchDaemon::UnregisterExternalEvent(Event* event, const char* name)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Not through Events::ResolveExternalEvent(): it only finds events that
+	// are not registered yet.
 	for (EventMap::iterator iterator = fEvents.begin();
 			iterator != fEvents.end(); iterator++) {
-		ExternalEventSource* eventSource = iterator->second;
-		Event* externalEvent = Events::ResolveExternalEvent(event,
-			eventSource->Name(), eventSource->Flags());
-		if (externalEvent != NULL) {
-			eventSource->RemoveDestination(event);
-			break;
-		}
+		iterator->second->RemoveDestination(event);
 	}
+// SPDX-SnippetEnd
 }
 
 

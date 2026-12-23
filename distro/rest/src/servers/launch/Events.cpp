@@ -378,8 +378,17 @@ EventContainer::Register(EventRegistrator& registrator)
 	for (int32 index = 0; index < count; index++) {
 		Event* event = fEvents.ItemAt(index);
 		status_t status = event->Register(registrator);
-		if (status != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (status != B_OK) {
+			// The job is deleted, with its events: the ones that were
+			// registered may not stay with their watchers.
+			while (--index >= 0)
+				fEvents.ItemAt(index)->Unregister(registrator);
 			return status;
+		}
+// SPDX-SnippetEnd
 	}
 
 	fRegistered = true;

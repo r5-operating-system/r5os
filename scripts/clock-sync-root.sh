@@ -16,13 +16,13 @@ export PATH
 settings="/boot/system/settings/networktime settings"
 job=/boot/system/settings/launch/r5-interval-test
 ticks=/boot/system/settings/r5-interval-ticks
-notes=/var/tmp/r5-clock-notes
-rm -f "$notes" /var/tmp/r5-clock-done
+notes=/tmp/r5-clock-notes
+rm -f "$notes" /tmp/r5-clock-done
 result() {
 	echo "trtest: clock $*" > /dev/dprintf 2> /dev/null
 	echo "$*" >> "$notes"
 }
-finish() { sync; touch /var/tmp/r5-clock-done; exit 0; }
+finish() { sync; touch /tmp/r5-clock-done; exit 0; }
 # Seconds since the start: not the clock, which this script changes.
 wait_for_sync() {
 	# wait_for_sync SECONDS WRONG_TIME: until the clock left WRONG_TIME
@@ -62,6 +62,7 @@ if [ -e "$settings" ]; then
 	result "PASS the sync at the start wrote its time"
 else
 	result "FAIL no sync at the start (does QEMU reach a time server?)"
+	result "INFO $(launch_roster info update-time 2>&1 | tr '\n' ' ')"
 fi
 device=$(ifconfig | grep -o '^/dev/net/[^ ]*' | head -1)
 result "INFO device $device"
@@ -69,8 +70,11 @@ result "INFO device $device"
 ifconfig "$device" down
 sleep 5
 wrong=$(set_back)
-[ $(($(date +%s) - wrong)) -lt 60 ] && result "PASS the clock is two hours back" \
-	|| result "FAIL the clock was not set back"
+if [ $(($(date +%s) - wrong)) -lt 60 ]; then
+	result "PASS the clock is two hours back"
+else
+	result "FAIL the clock was not set back"
+fi
 ifconfig "$device" up
 if wait_for_sync 90 "$wrong"; then
 	result "PASS the clock is right again after the network came back"
@@ -80,7 +84,7 @@ fi
 sleep 5
 
 # Automatic time off: an empty file has no "synchronize at boot".
-cp "$settings" /var/tmp/r5-clock-settings
+cp "$settings" /tmp/r5-clock-settings
 : > "$settings"
 ifconfig "$device" down
 sleep 5
@@ -91,9 +95,9 @@ if wait_for_sync 75 "$wrong"; then
 else
 	result "PASS the clock is left alone while automatic time is off"
 fi
-cp /var/tmp/r5-clock-settings "$settings"
-/boot/system/preferences/Time --update > /var/tmp/r5-clock-update 2>&1
-result "INFO Time --update: $(cat /var/tmp/r5-clock-update)"
+cp /tmp/r5-clock-settings "$settings"
+/boot/system/preferences/Time --update > /tmp/r5-clock-update 2>&1
+result "INFO Time --update: $(cat /tmp/r5-clock-update)"
 
 mkdir -p "$(dirname "$job")"
 rm -f "$ticks"

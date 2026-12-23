@@ -21,10 +21,10 @@ mkdir -p "$out"
 say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
 
 i=0
-while [ ! -e /var/tmp/r5-clock-done ] && [ $i -lt 500 ]; do
+while [ ! -e /tmp/r5-clock-done ] && [ $i -lt 500 ]; do
 	sleep 1
 	i=$((i + 1))
 done
 [ $i -lt 500 ] || say "clock FAIL the root half did not finish"
-cp /var/tmp/r5-clock-notes "$out/notes.txt"
+cp /tmp/r5-clock-notes "$out/notes.txt"
 say "done"
