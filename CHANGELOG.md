@@ -12,6 +12,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Archives: names with accents and tar.zst are kept whole
+
+**Problem.** `archive_writer_test` failed for every format but zip ([#5809](https://github.com/r5-operating-system/r5os/issues/5809)). tar, tar.gz, tar.bz2, tar.xz and tar.zst refused a file or folder with a letter outside ASCII in its name. 7z took it, but the name was gone when the archive was opened. A tar.zst lost its end: the last file could not be read, and files after it were missing. Compress in Tracker writes through the same class.
+
+**Causes, both shown on Linux** with a small program that makes the same calls on libarchive 3.8.11, built without iconv as in `distro/libarchive`:
+
+- **Names:** libarchive takes the character set of names from the locale. A program that sets none has the "C" locale, and there libarchive cannot convert these letters.
+- **tar.zst:** libarchive fills its last block with zeros when it writes through callbacks. gzip, bzip2 and xz were not affected. The reader for zstd takes them for a broken frame and drops the last 128 KB in front of them.
+
+**What changed** (`distro/archive/add-ons/libarchive/LibArchiveAddOn.cpp`):
+
+- The calls that convert names run in a UTF-8 locale of that thread only, with `uselocale()`. The locale of the program does not change.
+- A tar is read in the "C" locale, because libarchive then hands over the names as they are. In a UTF-8 locale it would join an "e" and a separate accent into one letter.
+- Nothing is added behind the end of an archive any more, as when libarchive opens the file itself. This holds for every format.
+- 7z refuses a name that is not valid UTF-8. It used to store another name without saying so.
+- `archive_writer_test` also checks a name with a separate accent, an emoji, a link to such a name, and that the program's locale stays the same.
+
+**Limits.** libarchive joins separate accents when it reads a 7z, rar or cab, so such a name comes back with one letter instead of two. A tar.zst that an older R5 made still has the zeros and still misses its end in R5; other programs were not tried on it.
+
+**Tested.** The program on Linux: with the old calls the errors of the issue, with the new ones every name and every byte in tar, tar.gz, tar.zst and 7z. tar.bz2 and tar.xz were not in that program. In QEMU: `archive_writer_test` passes for all seven formats, with the special names. Compress in Tracker as zip and as 7z, on a folder with an accent in a file name: the opened archive has the same files. **Not tested:** Compress in Tracker for the tar formats, and opening rar and cab files.
+
 ## 2026-12-23 - Settings: lists show their scroll bar only when it is needed
 
 **Problem.** Every list on a Settings page had a gray scroll bar, also when all its rows fit ([#5661](https://github.com/r5-operating-system/r5os/issues/5661)).
