@@ -111,6 +111,8 @@ public:
 			;
 		delete fState;
 	}
+	PDFWriter(const PDFWriter&) = delete;
+	PDFWriter& operator=(const PDFWriter&) = delete;
 
 	void	PushInternalState();
 	bool	PopInternalState();
