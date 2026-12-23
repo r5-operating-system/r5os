@@ -45,6 +45,11 @@
 #include <NumberFormat.h>
 #include <ObjectList.h>
 #include <OS.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <OverlayScrollView.h>
+// SPDX-SnippetEnd
 #include <PopUpMenu.h>
 #include <RadioButton.h>
 #include <Roster.h>
@@ -423,8 +428,13 @@ LanguageView::LanguageView(LanguageModule* module)
 
 	fFallbackList = new BListView("fallback languages");
 	fFallbackList->SetSelectionMessage(new BMessage(kMsgFallbackSelected));
-	BScrollView* fallbackScroll = new BScrollView("fallback scroll",
-		fFallbackList, 0, false, true, B_FANCY_BORDER);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	BScrollView* fallbackScroll
+		= new BAppearanceKit::BOverlayScrollView("fallback scroll",
+			fFallbackList);
+// SPDX-SnippetEnd
 	fallbackScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(u * 110)));
 	fallbackScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 		roundf(u * 110)));

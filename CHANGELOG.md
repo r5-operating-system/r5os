@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Settings: lists show their scroll bar only when it is needed
+
+**Problem.** Every list on a Settings page had a gray scroll bar, also when all its rows fit ([#5661](https://github.com/r5-operating-system/r5os/issues/5661)).
+
+**What changed.** New in libr5ui: `BAppearanceKit::BOverlayScrollView`, a `BScrollView` with the thin floating bar of Aomi (`BOverlayScrollBar`), as the owner chose on 17 Dec. The bar shows while the list scrolls and while the pointer is at its edge. A list that fits has no bar and uses the full width. It takes a `BListView`, a group of rows, and a `BColumnListView`; the lists themselves needed no code. All lists on the Settings pages use it: Accounts, File types (four), Colors, Connections, Data translations, the time zones, Discovery (two), Language and region, Notifications, Printers (jobs, and the printers found), Repositories, Screen saver, Keyboard shortcuts, Software update (two) and Sound (two). `BOverlayScrollBar` got `SetArea()`.
+
+- `ColumnListView.cpp` is now a copy in `distro/desktop`: a hidden scroll bar takes no room there, and the page keys use the bar the rows have.
+- Printers no longer makes its scroll view again when the number of jobs changes. The device table of Media had its own code to hide the bar; it uses the shared view now.
+- With every row in view the mouse wheel over a list scrolls the page.
+- Not changed: the list of pages at the left of Settings (its layout is fixed, and its bar already hides) and the texts under About R5, which have no list.
+
+**Tested.** On the host: every changed file compiles with the cross compiler. In QEMU, light and dark: Language and region, File types, the time zones, Keyboard shortcuts, Sound effects, Screen saver, Software update and Repositories have no bar at rest. In File types the wheel, Page Down, dragging the bar and a click beside it scroll the list; the bar fades and leaves nothing behind, and a row can be chosen after a drag. **Not tested:** Printers with jobs, Colors, Discovery with devices, and the device table of Media.
+
 ## 2026-12-23 - app_server: what a frame still uses stays until the frame ends
 
 **Problem.** An outside review of the GPU code gave thirteen findings on app_server ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)). All were read against the code: eleven are right, two are partly right. This entry has the eight about lifetime and locking; the numbers are the review's.
