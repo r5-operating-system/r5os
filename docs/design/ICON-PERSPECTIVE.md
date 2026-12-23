@@ -729,8 +729,6 @@ Asked by the owner. Haiku's are a loose horn, a round gray printer with lamps, a
 
 `scripts/generate-print-icons.py` writes them.
 
-Still left: the thin outlines of Shortcuts, Keymap and Login. Other old objects seen on the way, not asked for: the floppy disk on the Downloads folder and the tower computer of the print_server and the print_addon_server.
-
 ## 29. Sounds (from 23 Dec 2026)
 
 Haiku's icon is a hand bell with thin lines for its sound; 40 % of its lines follow the floor axes. Asked by the owner.

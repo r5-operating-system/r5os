@@ -72,7 +72,7 @@ def sounds() -> bytes:
 			for a in range(-half, half + 1, 5)]
 		parts += [(modern._tube(line, WAVE_WIDTH + 3.6), BLACK),
 			(modern._tube(line, WAVE_WIDTH), solid(WAVE))]
-	return floor.icon((), [(floor.icon(parts), floor.scaled(0.85, 6.61, 11.31))])
+	return floor.icon((), [(floor.icon(parts), floor.scaled(0.85, 4.6, 11.31))])
 
 
 def wanted_text() -> str:
