@@ -22,6 +22,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Compiled by the compile check of the pull request. Not run.
 
+## 2026-12-23 - Archives look like folders in a color
+
+**Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.
+
+**What changed.** Twelve archive types have Haiku's folder with a colored back, a light front and the name of the format on it: ZIP, 7Z, RAR, TAR, GZ, BZ2, XZ, ZST, LZ, LHA, XAR and CAB. New `scripts/generate-archive-icons.py`; it writes the type files with the code of `scripts/generate-package-icons.py`. The Archives page of Settings shows the ZIP icon, so it changes too.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 32).
+
+**Limits.** At 16 pixels the letters cannot be read. LZ, LHA and XAR, and a plain `.gz`, have the folder too but open in Expander.
+
+**Tested.** Built (jam_exit 0) and seen in QEMU by the lead: the twelve types in Tracker, list and icon view; the types of real .zip, .tar, .tar.gz, .tar.xz and .tar.bz2 files are recognized as before, and a .zip opens as a folder with its icon in the count line; Settings, Archives shows the ZIP folder with the wrench. Icon-O-Matic's Check panel gives an outline of 96 % for all twelve. **Not run:** an existing account for these twelve types; the refresh of #5779 is the same for every type.
+
+## 2026-12-23 - Network and Disks: a wider black line
+
+**Problem.** The black line of these two icons was thinner than that of the others: 87 % and 86 % of the outline is dark at 32 pixels, where 90 % is the limit. Haiku's globe and drive are drawn smaller in them, and their line became thinner with them.
+
+**What changed.** The line of the globe and of the drive is wider (`scripts/generate-modern-icons.py`). The drive moved half a unit to the right and the whole Disks icon 0.8 up, so the line stays inside the icon. The drawings are the same. The type file of Disks (`distro/mime_db/application/x-vnd.be-root`) follows (`scripts/generate-tracker-type-files.py`).
+
+**Chosen.** By the owner, 23 Dec 2026.
+
+**Tested.** Built (jam_exit 0) and seen in QEMU by the lead: Network in Settings and Disks in Tracker. Icon-O-Matic's Check panel gives an outline of 100 % for both, the other checks are green. `--check` passes for both scripts.
+
 ## 2026-12-23 - Accounts: the last four icons reach an existing account too
 
 **Problem.** Four types had no icon in the system's file type database: files without a type, Disks, printers and print jobs. Tracker wrote its own into each account once, so an existing account kept the old printer and Disks icons ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).
