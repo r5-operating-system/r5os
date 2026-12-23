@@ -687,7 +687,7 @@ Measured at 32 px, three icons had too little black round them: Shortcuts 70 %, 
 
 ![Now and new](icon-perspective/outlines-round1.png)
 
-**Chosen (owner, 22 Dec 2026):** a black line round all of them. For Shortcuts V2, with the pressed keys themselves blue, but without Haiku's leaf. All three measure 100 % now. `scripts/generate-key-icons.py` writes Shortcuts and Keymap, `scripts/generate-login-icon.py` writes Login.
+**Chosen (owner, 22 Dec 2026):** a black line round all of them. For Shortcuts V2, with the pressed keys themselves blue, but without Haiku's leaf. All three measure 100 % now. `scripts/generate-key-icons.py` writes Shortcuts and Keymap, `scripts/generate-login-icon.py` writes Login. On 23 Dec 2026 the keys of Shortcuts became 4 % smaller, because the point of the shadow was cut off at the right edge.
 
 ## 26. Tracker and Deskbar (from 22 Dec 2026)
 
@@ -728,3 +728,41 @@ Asked by the owner. Haiku's are a loose horn, a round gray printer with lamps, a
 ![Round 3](icon-perspective/print-server-round3.png)
 
 `scripts/generate-print-icons.py` writes them.
+
+## 29. Sounds (from 23 Dec 2026)
+
+Haiku's icon is a hand bell with thin lines for its sound; 40 % of its lines follow the floor axes. Asked by the owner.
+
+**Round 1.** G1 a dark speaker with sound waves; G2 that speaker with a note; G3 two speakers; G4 blue headphones; G5 a wooden speaker with sound waves.
+
+![Round 1](icon-perspective/sounds-round1.png)
+
+The owner chose G5, but its waves were not good: they touched each other and did not come from the speaker.
+
+**Round 2**, the waves. H1 two on the left, clear of the box and of each other; H2 on both sides; H3 thin black ones as on Haiku's bell; H4 none.
+
+![Round 2](icon-perspective/sounds-round2.png)
+
+**Chosen (owner, 23 Dec 2026): G5 with H1.** `scripts/generate-sounds-icon.py` writes it. The line round the box and the waves is wider than in the picture, and the waves are a little further apart: R5 measured the first version at 65 % outline.
+
+## 30. Shared, Downloads, the system folder and the boot disk (from 23 Dec 2026)
+
+Asked by the owner: Shared had no icon of its own, Downloads showed a floppy disk, and the system folder showed Haiku's leaf. All badges sit on Haiku's folder, as on Home and Documents.
+
+**Round 1.** Shared: S1 two figures, S2 two people, S3 a share sign. Downloads: D1 an arrow in a tray, D2 an arrow. System: Y1 the flat pebble, Y2 a gear, Y3 a processor. **Chosen: S1 and D2**, no system folder. For Shared the owner first took S2 and changed it to S1 later that day, so the pictures of round 2, round 3 and the boot disk still show S2.
+
+![Round 1](icon-perspective/folders-round1.png)
+
+**Round 2**, the system folder: Y4 the pebble on a tile, Y5 R5's drive, Y6 a window, Y7 to Y9 the same ideas on a blue or gray folder. The owner asked for the pebble of WavePebble 3D.
+
+![Round 2](icon-perspective/folders-round2.png)
+
+**Round 3**, that pebble on a yellow (Y10), blue (Y11) and gray (Y12) folder. At this size its line was too thin (85 % at 32 px), so it is wider here, and its shadow is left out because it fell across the folder. **Chosen: Y10.**
+
+![Round 3](icon-perspective/folders-round3.png)
+
+**The boot disk.** Haiku's leaf and ladybug were also in `R_BootVolumeIcon`, a spare picture that was not shown. On 20 Dec 2026 the owner took the flat pebble off the boot disk. V1 is the drive without it, V2 and V3 have the pebble in perspective. **Chosen: V2, and V3 for an NVMe drive.**
+
+![The boot disk](icon-perspective/boot-disk-round1.png)
+
+`scripts/generate-tracker-folder-icons.py` writes the system folder, Downloads and the boot disk, `scripts/generate-user-folder-icons.py` writes Shared.
