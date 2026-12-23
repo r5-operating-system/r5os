@@ -159,6 +159,11 @@ bool install_esp_has_non_windows_system(const char* mountPoint);
 // reserved or recovery partition. The window greys the other cards and the
 // worker checks it again before it writes. The size is not checked.
 bool install_partition_usable(BPartition* partition);
+// The disk's partitions as one string: its own size, and the place, size,
+// type and file system of each partition. A mount does not change it. A card
+// swapped in its reader keeps the disk's number, so the erase question, the
+// window and the worker compare this too.
+BString install_disk_layout(BPartition* disk);
 // The smallest disk or partition R5 is installed on (4 GB).
 off_t install_minimum_floor();
 // The R5 recovery partition already on the disk (an earlier R5's, of the
@@ -195,14 +200,26 @@ off_t install_partition_needed(off_t offset, off_t minimum,
 // R5's partition as the installer lays it out: the partition of R5's
 // partition type right before "recovery", the recovery partition, in the
 // same partition map, with nothing between them. Its file system may be
-// damaged or gone. NULL when there is none. Recovery erases only this one
-// when it cannot find R5 (installer and recovery audit A10).
+// damaged or gone. NULL when there is none.
 BPartition* install_r5_partition_before(BPartition* recovery);
 // True when "partition" is that one, before the disk's own recovery
 // partition: what an earlier or a stopped installation of R5 left. It may be
 // used again next to Windows, where no other partition may. The window and
 // the worker use the same rule.
 bool install_is_earlier_r5(BDiskDevice& device, BPartition* partition);
+
+// The text of the recovery marker (R5_RECOVERY_MARKER): it says which
+// partition holds the R5 that recovery belongs to, by its place and size on
+// the disk. A recovery partition that is used again is not always right
+// after its R5.
+BString install_recovery_marker_text(const BPartition* r5);
+// The partition of the R5 that the running recovery system belongs to, on
+// the disk of "recovery", the partition it started from: the one its marker
+// names, whatever is in it now. A marker from before 23 Dec 2026 names
+// none; then it is install_r5_partition_before(). NULL when there is none:
+// recovery then reads and erases nothing, never another system's partition
+// (installer audit of 23 Dec 2026, finding 1).
+BPartition* install_recovery_r5_partition(BPartition* recovery);
 
 // Haiku's string_for_size(), as DriveSetup and Tracker show a size.
 BString install_size_string(off_t bytes);

@@ -12,6 +12,73 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - New icons for seven old or double ones
+
+**Problem.** A video file was a tape, the power service a lamp, and Input, Device Manager and Time had the same icon as Media, Devices and Clock.
+
+**What changed.** Backgrounds is a painted landscape with a brush, a video file a clapperboard (also on the Videos folder), power_daemon a server with a bolt, VirtualMemory a memory module, Input a keyboard with a mouse, Device Manager a mainboard and Time a calendar with a clock. The Settings pages Wallpaper, Mouse, Virtual memory and Date and time show them too. New `scripts/generate-computer-icons.py`; four rdefs and the type file `video.super` are new copies of Haiku's with only the icon changed.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 33).
+
+**Tested.** Drawn in Python at 16, 32 and 190 pixels; a Python copy of R5's icon renderer gives an outline of 96 to 100 % at 32 pixels (the limit is 90 %). `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the Settings pages, in Device Manager, in the Deskbar and in Tracker. Icon-O-Matic's Check panel is green on every line for all seven; the outline is 97 % for Backgrounds and 100 % for the other six. **Not tested:** the Touchpad page (QEMU has no touchpad) and a real computer.
+
+## 2026-12-23 - Recovery: works only with its own R5, in the person's language and keyboard
+
+**Problem.** Found by reading the code (installer audit, findings 1, 8 and 13).
+
+- With two systems on BFS partitions, for example Haiku in front of R5, Recovery took the first one with a `system/packages` folder. "Erase everything and install R5 again" then erased the other system, and "Copy files" showed its accounts. This came with the fix that tried every BFS partition (audit A9, 9 Dec).
+- Recovery started in English with a US keyboard. It read the settings in `/boot/home`, which are in root's own home since the home layout of 9 Dec. A password with other characters was then refused.
+- The erase question said that all files on the computer go, also next to Windows, which stays.
+
+**What changed.**
+
+- The installer writes in the recovery marker which partition holds its R5: the place and the size on the disk. Recovery reads and erases only that one, and the installer's worker checks it again before it formats. A recovery partition from before this build has no such line; then it is the partition right before it. When that one is not there, Recovery says that R5 was not found and offers nothing.
+- Recovery reads the language and keyboard from root's home, and from the old place on an older R5.
+- Erase takes the language, the keyboard, the time zone and the clock setting along to the new R5.
+- With another system on the disk, the erase question names R5 and says that the others stay.
+
+**Chosen.** Place and size, not the partition's unique GUID: BPartition does not give that GUID, and on one disk two partitions never have the same place. Someone who removes R5 and makes another system's partition with exactly the same place and size still gets that one offered.
+
+**Limit.** An R5 from before this build that used the recovery partition of an earlier R5 is not right before it, so Recovery does not find it. Installing R5 again repairs that.
+
+**Tested.** In QEMU (KVM), with the eight installer and recovery pull requests of 23 December together. After an installation with the Swiss keyboard, Recovery starts with that keyboard and shows the account. On a disk with a Windows partition next to R5, the erase question says that the others stay; the partition table and the Windows partition are the same afterwards, and R5 starts as on the first day. After Erase, the language, keyboard, time zone and clock settings are on the new R5. The marker names the partition of R5. **Not tested:** Haiku in front of R5, a recovery partition without the new line, and a real computer.
+
+## 2026-12-23 - Installer and Recovery: a copy that fails says so
+
+**Problem.** Found by reading the code (installer audit, finding 2). The copy engine, Haiku's, writes in a thread of its own, and that thread only printed an error. So with a full or broken USB disk Recovery said "Your files are copied", and with a write error on the new disk the installer said that R5 is installed. After a read error the engine closed a file that the writing thread still used, which can crash the installer.
+
+**What changed.** `CopyEngine` is now a file of R5 (`distro/rest/src/apps/installer`), with Haiku's code and these changes:
+
+- The first write error stops the copy and is what the copy returns. So does an attribute that cannot be written on a volume that has attributes, and a folder that cannot be read to its end.
+- After the copy every file is written to the disk with `fsync()`, which reports what the disk refused.
+- A file is only closed once the writing thread is done with it.
+
+Recovery compares the size of the files with the free space first. When they do not fit it says how much is needed and copies nothing. The installer compares every package on the new disk with the one on the medium, read from the disk and not from memory, for R5 and for the recovery partition.
+
+**Limit.** The comparison reads all packages again, so an install takes longer; how much was not measured. FAT and exFAT USB disks still lose attributes in Recovery's copy (finding 3).
+
+**Tested.** In QEMU (KVM). An installation compares all packages and finishes. A USB disk that is too full gives "The files need 200.26 KB, and this USB disk has 58.00 KB free. Nothing has been copied." **Does not work yet:** a disk that gives an error for a write during the installation. The kernel does not report that error to `fsync()`, and the installer stayed at the same place for more than three minutes (#5808). **Not tested:** how much longer an installation takes, and a real computer.
+
+## 2026-12-23 - Installer: the keyboard comes before the password
+
+**Problem.** Found by reading the code (installer audit, finding 7). The account screen came first, with the keyboard of that moment. On the next screen a person could choose a French or German keyboard. Sign in uses that one, so the same keys gave other characters and the password was refused.
+
+**What changed.** "Choose your location and keyboard" comes before "Create your account" (owner, 23 Dec 2026), also in the step line and on "Check and install". If the keyboard changes when a password is typed already, from that screen or from the menu at the top right, the password is cleared and the hint asks for it again.
+
+A language change builds the window again without the password. If one was typed, the cursor is now in the password field and the hint says "Type your password again."; it was in the name field, which was still filled in. Seen by the lead in the test of the split installer. `scripts/screenshots-guest.sh` follows the new order.
+
+**Tested.** In QEMU (KVM). The order is How, Disk, Location, Account, Check, Install. Another keyboard in the menu at the top right clears a typed password and shows "The keyboard changed. Type your password again."; the check page then names the new keyboard, and signing in after the installation works with it. **Not tested:** a change of language on the account screen, and a real computer.
+
+## 2026-12-23 - Installer: only the disk the erase question named is erased
+
+**Problem.** Found by reading the code (installer audit, findings 4, 10, 14 and 15). The yes to "Erase this disk?" was tied to the disk's number. A memory card that is swapped in its reader keeps that number, so the new card could be erased. DriveSetup could be opened while the question was open. When the disk was gone, "Erase and install" did nothing and said nothing. And a late answer of the disk check could move the choice from "Erase" back to "next to Windows".
+
+**What changed.** The yes holds the size and partitions of the disk too (`install_disk_layout()`). The window compares them, and the worker compares them with the disk again just before the first write. Starting DriveSetup closes the question, and no installation starts while it is open. A disk that is gone gives the message that the disks changed. A card that the person clicked stays chosen, also after a change of language.
+
+**Limits.** Two empty cards of exactly the same size look the same. A click on a card that is already chosen is not seen as a choice.
+
+**Tested.** In QEMU (KVM). With the question open, a USB disk was pulled out: "The disks changed while the question was open. Nothing was erased." Starting DriveSetup closes the question and nothing is installed. A normal installation works. **Not tested:** a card that is swapped in a card reader, and a real computer.
+
 ## 2026-12-23 - Installer: next to Windows, try again, and look before writing
 
 **Problem.** Found by reading the code (installer audit, findings 6, 11 and 12). Next to Windows only free space could be chosen. After a stopped or failed installation that space held R5's half-finished partition, so there was nothing left to choose. A start partition without room for R5's start file was only noticed after everything was copied. And the installer knew when Windows was hibernated or shut down with Fast Startup, but only wrote the names of the systems in its log.
@@ -20,7 +87,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** When an installation stops in the short time between making R5's partition and the recovery partition, the first one has to be removed with DriveSetup. Erasing a whole disk does not ask about Fast Startup, because Windows goes away then.
 
-**Tested.** Compiled by the compile check of the pull request. Not run.
+**Tested.** In QEMU (KVM) with stand-in Windows disks. R5 installs next to Windows and starts from the menu. A second time only R5's own partition can be chosen, with the erase question; Windows' partition and loader are the same afterwards. With a full start partition the installer says that there is no room for R5's start file, and the disk is the same byte for byte. A Windows that is not fully shut down gives a gray disk with the explanation, and that disk is unchanged too. **Not tested:** a real Windows and a real computer.
 
 ## 2026-12-23 - Archives look like folders in a color
 
