@@ -1869,8 +1869,10 @@ InstallWindow::_SetDriveSetupRunning(bool running)
 	fDriveSetupRunning = running;
 	// SystemCheck mounts while DriveSetup changes the disks: it stops, and
 	// the scan when DriveSetup quits starts it again.
-	if (running)
+	if (running) {
 		fSystemChecks.Stop();
+		_CloseEraseAlert();
+	}
 	fDriveSetupButton->SetEnabled(!running);
 	fBackButton->SetEnabled(!running);
 	for (int32 i = 0; BView* child = fPartitionGrid->ChildAt(i); i++) {
