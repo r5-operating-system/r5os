@@ -44,8 +44,11 @@ LARGE_VOLUMES = {
         "^orphan_file,^resize_inode,sparse_super2"],
     # Several block groups with such a copy.
     "ext4-backups": ["-t", "ext4", "-b", "1024", "-O", "^orphan_file"],
+    # None of them, so an extent can take up several groups.
+    "ext4-groups": ["-t", "ext4", "-b", "1024", "-O",
+        "^orphan_file,^resize_inode,sparse_super2"],
 }
-SIZES = {"ext4-long": "512M", "ext4-backups": "80M"}
+SIZES = {"ext4-long": "512M", "ext4-backups": "80M", "ext4-groups": "128M"}
 INDEXED_SMALL_BLOCKS = ["ext2", "ext3", "ext4-no-checksums",
     "ext4-small-blocks"]
 # The hash of a name depends on this. With it, the names in SAME_HASH all have
@@ -82,8 +85,18 @@ SPARSE = {
     "hole-mid": ([0, 30000, 700000], 1 << 20),
     "hole-far": ([0, 80 << 20], 90 << 20),
     "hole-far-end": ([0], 90 << 20),
+    # Too many extents for one block, and a hole after each of them.
+    "hole-comb": (list(range(0, 400 * 8192, 8192)), 400 * 8192),
 }
+# The same number of blocks as append_in_turn writes. 336 extents are the most
+# with one level of blocks that list them, 7056 with two (blocks of 1 KB).
+def numbered(count: int) -> str:
+    return "".join(f"{i:01023d}\n" for i in range(count))
+
+
 ANY_ERROR = -1
+# Not a command: the volume is mounted again.
+REMOUNT = ("remount", 0)
 
 # Name: (system calls and the errno they must give, files that must be there
 # with their content (None: any), names that must be gone). With several errno
@@ -330,6 +343,14 @@ CASES = {
     "holes-read": ([(f"cp /myfs/{name} :@case@/{name}", 0) for name in SPARSE],
         dict.fromkeys(SPARSE),
         []),
+    # ext2 can't write into a hole. It has to say so.
+    "holes-write": ([("write /myfs/hole-mid 40960 4096", errno.EOPNOTSUPP),
+        ("write /myfs/hole-start 600000 150000", errno.EOPNOTSUPP),
+        ("write /myfs/hole-far-end 47185920 4096", errno.EOPNOTSUPP),
+        ("cp :@work@/large /myfs/n", 0),
+        ("write /myfs/n 3141632 8192", 0)],
+        {"n": LARGE[:3141632] + "W" * 8192, "hole-mid": None},
+        []),
     # A hole of 4 GB: its length does not fit into 32 bits.
     "hole-huge": ([("zeros /myfs/huge 0 65536", 0),
         (f"zeros /myfs/huge {(4 << 30) - 65536} 65536", 0)],
@@ -348,6 +369,43 @@ CASES = {
     "uninit": ([(f"cp :@work@/large /myfs/n{i}", 0) for i in range(20)],
         {f"n{i}": LARGE for i in range(20)},
         []),
+    "extents-many": ([("append_in_turn /myfs/n /myfs/m 275", 0), REMOUNT] * 8
+        + [("append_in_turn /myfs/n /myfs/m 200", 0),
+        ("truncate /myfs/n 409600", 0),
+        ("unlink f", 0)],
+        {"n": numbered(400), "m": numbered(2400)},
+        ["f"]),
+    "extents-most": ([("append_in_turn /myfs/n /myfs/m 1500", 0), REMOUNT] * 5
+        + [("unlink n", 0)],
+        {"m": numbered(7500)},
+        ["n"]),
+    # Its extents end where a block group ends.
+    "groups-free": ([("truncate /myfs/f 60000000", 0),
+        REMOUNT,
+        ("unlink f", 0)],
+        {},
+        ["n"]),
+    # What fallocate leaves on Linux: blocks that belong to the file, with old
+    # data of other files in them.
+    "unwritten": ([("write /myfs/last 65536 8192", 0),
+        ("zeros /myfs/last 8192 57344", 0),
+        ("zeros /myfs/inside 8192 57344", 0),
+        ("write /myfs/inside 0 8192", 0),
+        ("write /myfs/inside 16384 4096", errno.EOPNOTSUPP),
+        ("write /myfs/inside 4096 8192", errno.EOPNOTSUPP),
+        ("write /myfs/inside 65536 8192", 0),
+        ("truncate /myfs/shorter 32768", 0),
+        ("write /myfs/behind 6000 100000", 0),
+        ("unlink behind2", 0),
+        ("unlink nothing", 0),
+        REMOUNT,
+        ("zeros /myfs/inside 8192 57344", 0),
+        ("zeros /myfs/shorter 8192 24576", 0)],
+        {"inside": "W" * 8192 + "\0" * 57344 + "W" * 8192,
+            "last": "D" * 8192 + "\0" * 57344 + "W" * 8192,
+            "shorter": "D" * 8192 + "\0" * 24576,
+            "behind": "D" * 6000 + "W" * 100000},
+        ["behind2", "nothing"]),
     "hollow": ([("rmdir bigempty", 0)],
         {},
         ["bigempty"]),
@@ -357,7 +415,10 @@ CASES = {
         []) for fault in ("zero-length", "too-long", "no-name", "hole")},
 }
 ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS, "long-extent": ["ext4-long"],
-    "long-extent-at-once": ["ext4-long"], "uninit": ["ext4-backups"]}
+    "long-extent-at-once": ["ext4-long"], "uninit": ["ext4-backups"],
+    "extents-many": ["ext4-no-checksums", "ext4-small-blocks"],
+    "extents-most": ["ext4-backups"], "groups-free": ["ext4-groups"],
+    "unwritten": ["ext4-no-checksums", "ext4", "ext4-small-blocks"]}
 
 # What debugfs does to the volume first, and what it does afterwards, before
 # e2fsck looks: that repairs the damage, and nothing else.
@@ -598,6 +659,29 @@ def add_huge(image: pathlib.Path) -> tuple[dict, list]:
     return {}, []
 
 
+def add_unwritten(image: pathlib.Path) -> tuple[dict, list]:
+    # Leaves data in the blocks that the files get.
+    data = image.with_name("data")
+    data.write_bytes(b"x" * (12 << 20))
+    debugfs(image, [f"write {data} old", "rm old"], write=True)
+    per_block = Folder(image, "/").block_size
+    # name: bytes of data, end of the blocks, size
+    for name, written, end, size in (("inside", 8192, 65536, 65536),
+            ("shorter", 8192, 65536, 65536), ("behind", 6000, 65536, 6000),
+            ("behind2", 6000, 65536, 6000), ("nothing", 0, 65536, 0),
+            # the free blocks start behind this one
+            ("last", 8192, 65536, 65536)):
+        data.write_bytes(b"D" * written)
+        first = (written + per_block - 1) // per_block
+        debugfs(image, [f"write {data} {name}",
+            f"fallocate {name} {first} {end // per_block - 1}",
+            f"set_inode_field {name} size {size}"], write=True)
+        if "Uninit" not in debugfs(image, [f"dump_extents {name}"]):
+            raise RuntimeError(f"debugfs left no unwritten blocks in {name}")
+    data.unlink()
+    return {}, []
+
+
 # Each returns more files that must be there and names that must be gone.
 PREPARE = {
     "dead-first": lambda image: remove_first_entries(image, False),
@@ -610,6 +694,8 @@ PREPARE = {
     "holes-grow": add_sparse,
     "holes-read": add_for_reading,
     "uninit": forget_bitmaps,
+    "holes-write": add_sparse,
+    "unwritten": add_unwritten,
     "hole-huge": add_huge,
     "hollow": lambda image: hollow_out(image, None),
     **{f"hollow-{fault}": functools.partial(hollow_out, fault=fault)
@@ -672,7 +758,7 @@ def make_files(base: pathlib.Path) -> None:
 def make_volume(work: pathlib.Path, volume: str) -> None:
     image = work / f"{volume}.img"
     options = f"hash_seed={HASH_SEED}"
-    if volume == "ext4-long":
+    if "sparse_super2" in "".join(LARGE_VOLUMES.get(volume, [])):
         options += ",num_backup_sb=0"
     subprocess.run(["mke2fs", "-q", "-F", *(VOLUMES | LARGE_VOLUMES)[volume],
         "-E", options, "-d", str(work / "base"), str(image),
@@ -771,7 +857,14 @@ def run_case(binary: pathlib.Path, work: pathlib.Path, env: dict, volume: str,
     commands = [(c.replace("@work@", str(work)).replace("@case@", str(folder)),
         e) for c, e in commands]
 
-    problems = session(binary, image, folder / "log.txt", env, commands)
+    problems = []
+    first = 0
+    ends = [i for i, command in enumerate(commands) if command == REMOUNT]
+    for end in [*ends, len(commands)]:
+        if not problems:
+            problems = session(binary, image, folder / f"log{first}.txt", env,
+                commands[first:end])
+        first = end + 1
 
     if name == "times":
         problems += check_times(image)

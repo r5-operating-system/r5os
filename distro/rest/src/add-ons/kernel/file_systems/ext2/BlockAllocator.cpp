@@ -147,7 +147,12 @@ AllocationBlockGroup::Initialize(Volume* volume, uint32 blockGroup,
 	fVolume = volume;
 	fBlockGroup = blockGroup;
 	fNumBits = numBits;
-	fStart = blockGroup * fVolume->BlocksPerGroup() + fVolume->FirstDataBlock();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fStart = (fsblock_t)blockGroup * fVolume->BlocksPerGroup()
+		+ fVolume->FirstDataBlock();
+	// SPDX-SnippetEnd
 
 	status_t status = fVolume->GetBlockGroup(blockGroup, &fGroupDescriptor);
 	if (status != B_OK)
@@ -990,7 +995,11 @@ BlockAllocator::Free(Transaction& transaction, fsblock_t start, uint32 length)
 
 	TRACE("BlockAllocator::Free(): Freeing from group %" B_PRIu32 ": 0-%"
 		B_PRIu64 " \n", group, end % fBlocksPerGroup);
-	return fGroups[group].Free(transaction, 0, (end + 1) % fBlocksPerGroup);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return fGroups[group].Free(transaction, 0, end % fBlocksPerGroup + 1);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1022,9 +1031,14 @@ BlockAllocator::_Initialize(BlockAllocator* allocator)
 	}
 	
 	// Last block group may have less blocks
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	status_t status = groups[numGroups].Initialize(volume, numGroups,
-		allocator->fNumBlocks - allocator->fBlocksPerGroup * numGroups
-		- allocator->fFirstBlock);
+		allocator->fNumBlocks
+			- (fsblock_t)allocator->fBlocksPerGroup * numGroups
+			- allocator->fFirstBlock);
+	// SPDX-SnippetEnd
 	if (status != B_OK) {
 		mutex_unlock(&allocator->fLock);
 		return status;

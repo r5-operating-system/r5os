@@ -254,6 +254,34 @@ Inode::ReadAt(off_t pos, uint8* buffer, size_t* _length)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether there is a block to write to for every part of the file from the
+	block of \a start up to \a end. There is none in a hole, and in one that
+	Linux only reserved, data would not be found again.
+	TODO: add the blocks, or mark them as written.
+*/
+static status_t
+_check_blocks(Inode* inode, off_t start, off_t end)
+{
+	const uint32 blockSize = inode->GetVolume()->BlockSize();
+	off_t offset = start - start % blockSize;
+	while (offset < end) {
+		fsblock_t block;
+		uint32 count = 1;
+		status_t status = inode->FindBlock(offset, block, &count);
+		if (status != B_OK)
+			return status;
+		if (block == 0)
+			return B_NOT_SUPPORTED;
+		offset += (off_t)count * blockSize;
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	size_t* _length)
@@ -295,6 +323,19 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 		", new size: %" B_PRIdOFF ":%" B_PRIdOFF "\n",
 		oldSize >> 32, oldSize & 0xFFFFFFFF,
 		end >> 32, end & 0xFFFFFFFF);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (pos < oldSize) {
+		status_t status = _check_blocks(this, pos, min_c(end, oldSize));
+		if (status != B_OK) {
+			*_length = 0;
+			WriteLockInTransaction(transaction);
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	if (end > oldSize) {
 		status_t status = Resize(transaction, end);
@@ -373,8 +414,20 @@ Inode::Resize(Transaction& transaction, off_t size)
 
 	off_t oldSize = Size();
 
-	if (size == oldSize)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// An empty file can have blocks, too.
+	if (size == oldSize && (size != 0 || (Flags() & EXT2_INODE_EXTENTS) == 0))
 		return B_OK;
+
+	if (size > oldSize) {
+		// The rest of the last block gets zeros.
+		status_t status = _check_blocks(this, oldSize, oldSize);
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE("Inode::Resize(): old size: %" B_PRIdOFF ", new size: %" B_PRIdOFF
 		"\n", oldSize, size);
@@ -886,9 +939,15 @@ Inode::_EnlargeDataStream(Transaction& transaction, off_t size)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		status_t status = stream.Enlarge(transaction, end);
+		// Linux can have left blocks behind the end of the file. Without them,
+		// the new blocks go to the end of the stream.
+		off_t freed = (oldSize + blockSize - 1) / blockSize;
+		status_t status = stream.Shrink(transaction, freed);
+		if (status == B_OK)
+			status = stream.Enlarge(transaction, end);
 		if (status != B_OK)
 			return status;
+		end -= freed;
 		// SPDX-SnippetEnd
 		ASSERT(stream.Check());
 	} else {
@@ -908,7 +967,7 @@ Inode::_EnlargeDataStream(Transaction& transaction, off_t size)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// "end" is the number of blocks that were added, those of the stream itself
-	// included.
+	// included. It is negative if more were freed first.
 	TRACE("Inode::_EnlargeDataStream(): Allocated %" B_PRIdOFF " blocks\n",
 		end);
 	return _SetNumBlocks(NumBlocks() + end * (fVolume->BlockSize() / 512));

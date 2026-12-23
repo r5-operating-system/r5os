@@ -362,6 +362,20 @@ ext2_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 
 		bool bufferOverflow = status == B_BUFFER_OVERFLOW;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A program can still get here with a hole, through mmap(). The kernel
+		// would panic.
+		status = B_OK;
+		for (size_t i = 0; i < fileVecCount; i++) {
+			if (fileVecs[i].offset == -1)
+				status = B_NOT_SUPPORTED;
+		}
+		if (status != B_OK)
+			break;
+		// SPDX-SnippetEnd
+
 		size_t bytes = bytesLeft;
 		status = write_file_io_vec_pages(volume->Device(), fileVecs,
 			fileVecCount, vecs, count, &vecIndex, &vecOffset, &bytes);

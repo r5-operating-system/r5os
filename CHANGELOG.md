@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - ext4: files in many pieces, with holes or with reserved blocks keep their data
+
+**Problem.** A second reader of the ext2 code found older faults that lose data. All of it is old Haiku code, and each was seen on the host first:
+
+- A file on ext4 in more than about 336 pieces (blocks of 1 KB) lost everything added after that at the next mount. The list of its blocks was changed in memory only. Adding to the file later stopped in the panic "sparse write attempt", the one of [#1053](https://github.com/r5-operating-system/r5os/issues/1053). Above 7,056 pieces, memory in front of an array was overwritten.
+- A hole at the end of one part of that list was read as a hole up to the end of the file. All data after it read as zeros, also in a copy.
+- Removing a file did not free its blocks in the last block group, if they ended exactly where the group ends (blocks of 1 or 2 KB).
+- On a volume of more than 2^32 blocks (8 TB with blocks of 2 KB), new files were written over blocks at the wrong place.
+- Blocks that `fallocate` on Linux reserved were read with old data of other files in them. What R5 wrote there read as zeros on Linux. Shortening such a file made the old data part of it.
+- Blocks reserved behind the end of a file were used twice when it grew, and were not freed with an empty file.
+
+**What changed.** `ExtentStream.cpp`, `BlockAllocator.cpp`, `Inode.cpp` and `ext2.h` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. Reserved blocks read as zeros. Those behind the end of a file are freed when it grows. A write into a hole or into reserved blocks gives "Operation not supported" and changes nothing; before, a hole ended in a panic. Making that work is [#5886](https://github.com/r5-operating-system/r5os/issues/5886).
+
+**Tested.** On the host, group `ext2`: 398 cases, all pass. On the code before this, the new cases fail for five of the six faults, and with one fix taken back at a time a case fails each time. The volume of more than 2^32 blocks was tried by hand (8.2 TB, sparse): a file at its end reads back in Linux; with the old line its blocks are 2^32 too low. The changed files compile with the cross compiler. **Not tested:** in R5, on a real disk, and changing a hole through `mmap()`.
+
 ## 2026-12-23 - ext2, ext3 and ext4: moving or removing a folder no longer loses files
 
 **Problem ([#5748](https://github.com/r5-operating-system/r5os/issues/5748)).** On an ext2, ext3 or ext4 disk, a folder moved over another folder replaced it even when that one still had files. Nothing led to those files any more. All rename cases were then compared with Linux and BFS, which showed more. All of it is old Haiku code:
