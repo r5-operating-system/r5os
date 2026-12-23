@@ -287,6 +287,9 @@ private:
 			bool				_PollPendingFence();
 			void				_DrainComposeSlots();
 	static	void				_DrainForRead(void* cookie);
+			void				_WaitSlotsForRead();
+			void				_SetSlotInFlight(CompositorVulkan* vk,
+									uint32 slot, bool inFlight);
 			// 6 Dec 2026 (audit area 2): a frame's fence that is not
 			// waited for holds what the frame reads (_HoldFrame()); a slot
 			// whose wait failed keeps all of it for good (_KeepComposeSlot(),
@@ -661,6 +664,12 @@ private:
 			// wait under it is bounded by the GPU only, never by a thread
 			// that needs this lock.
 			BLocker				fComposeSlot;
+			// #5633, 18: slotInFlight and fVulkan going away, for a screen
+			// read that waits on the fences without fComposeSlot. The last
+			// lock of all: its holder takes no other.
+			BLocker				fSlotWaitLock;
+			// the read gave up; the compose thread drains the slots
+			int32				fDrainWanted = 0;
 	volatile bool				fPaused;
 	volatile bool				fHidden;
 	volatile bool				fModePending;

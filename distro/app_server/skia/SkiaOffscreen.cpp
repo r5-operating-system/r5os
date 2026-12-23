@@ -115,6 +115,11 @@ public:
 
 	virtual ~MemoryTarget()
 	{
+		// #5633, 14: a raster surface wraps the bitmap's or fShadow's
+		// memory, which goes with this object, before ~SkiaTarget()
+		// releases it (as ~WindowTarget())
+		if (IsRaster())
+			ReleaseSurface();
 		delete fConvert;
 		delete fShadow;
 	}

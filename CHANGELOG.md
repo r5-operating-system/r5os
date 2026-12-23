@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - app_server: what a frame still uses stays until the frame ends
+
+**Problem.** An outside review of the GPU code gave thirteen findings on app_server ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)). All were read against the code: eleven are right, two are partly right. This entry has the eight about lifetime and locking; the numbers are the review's.
+
+**What changed.**
+
+- 13: when a frame's fence never came, the wait gave up and the frame, slide and scanout buffers were freed anyway, while the GPU could still write to them. They now stay with the device until it goes. A failed allocation also left the number of a destroyed buffer behind, which was destroyed a second time later.
+- 18: a program reading the screen held the screen's lock and waited for the compositor, while a mode change held the compositor and waited for the screen's lock. Neither went on. A screen read now waits for the frames themselves (new lock `fSlotWaitLock`, always the last one taken).
+- 14: in Skia's CPU mode an offscreen bitmap freed its pixels before the surface that points at them.
+- 15: the draw thread changed its list of work without the lock that a closing window reads it under.
+- 17: with `gpu_multi_scanout`, a mode change of the second screen could free its buffer between reading the handle and using it. The handle is now used under the screen's lock, and an old buffer goes only when the display has stopped reading it.
+- 20: leaving a lost device waited 15 seconds on a fence that no frame had used.
+- 29: the switch to the CPU mode asked the display for a picture of 0 by 0 when the page flip had never started, and did it outside the compositor's lock.
+- 40: a restart of the shared device leaked a fence, its scratch lists and an open file.
+
+**Tested.** Every changed file compiles with the cross compiler. New guest script `scripts/compositor-modes-guest.sh` for QEMU: 20 mode changes with a screenshot beside each. In QEMU, without a GPU: 20 mode changes with 20 screenshots, app_server stayed the same team and the syslog has no compositor failure. A second start with `gpu_compositor_fail true` fell back to the CPU mode and kept the desktop. **Not tested:** on a GPU.
+
+**Limits.** QEMU cannot show 17, 18 or 29: the software renderer has no frame in flight that writes the screen. 17 needs `gpu_multi_scanout` and 29 needs `gpu_page_flip`, both off by default. After a fence that never came the buffers are leaked on purpose, once per lost device.
+
 ## 2026-12-23 - Tests: three stale host tests run again
 
 **Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).

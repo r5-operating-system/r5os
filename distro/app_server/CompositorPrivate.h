@@ -241,6 +241,9 @@ struct CompositorVulkan {
 	VkFence						fences[2];
 	uint32						frameSlot;
 	bool						slotInFlight[2];
+	// #5633, 20: a submit took this slot's fence after its last reset. A
+	// fence without one never signals, and _ExitVulkan() waited 15 s on it.
+	bool						fenceSubmitted[2];
 	VkCommandBuffer				commands;
 	VkFence						fence;
 	CompositorScratch*			scratchPools;

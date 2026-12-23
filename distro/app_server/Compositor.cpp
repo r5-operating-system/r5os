@@ -465,7 +465,11 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 			}
 			log_line("gpu compositor on %s (%s)", GPUNode::VulkanName(),
 				holder->fVulkan->deviceName);
-			sShared.fenceFd = open(GPUNode::Path(), O_RDWR | O_CLOEXEC);
+			// #5633, 40: a restart keeps the open file. The compositors
+			// that did not move yet still wait through it, and opening it
+			// again lost the old number.
+			if (sShared.fenceFd < 0)
+				sShared.fenceFd = open(GPUNode::Path(), O_RDWR | O_CLOEXEC);
 		} else {
 			reason = radvReason;
 			radv = false;
@@ -494,14 +498,22 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 		vk->vkDestroyQueryPool(vk->device, vk->timestamps, NULL);
 		vk->timestamps = VK_NULL_HANDLE;
 	}
-	if (vk->fence != VK_NULL_HANDLE) {
-		vk->vkDestroyFence(vk->device, vk->fence, NULL);
-		vk->fence = VK_NULL_HANDLE;
+	// #5633, 40: both fences and the scratch, not only the first fence
+	for (int i = 0; i < 2; i++) {
+		if (vk->fences[i] != VK_NULL_HANDLE)
+			vk->vkDestroyFence(vk->device, vk->fences[i], NULL);
+		vk->fences[i] = VK_NULL_HANDLE;
+		vk->fenceSubmitted[i] = false;
 	}
+	vk->fence = VK_NULL_HANDLE;
+	delete vk->scratchPools;
+	vk->scratchPools = NULL;
 	if (vk->commandPool != VK_NULL_HANDLE) {
 		vk->vkDestroyCommandPool(vk->device, vk->commandPool, NULL);
 		vk->commandPool = VK_NULL_HANDLE;
 	}
+	vk->commandBuffers[0] = VK_NULL_HANDLE;
+	vk->commandBuffers[1] = VK_NULL_HANDLE;
 	vk->commands = VK_NULL_HANDLE;
 	sShared.device = vk;
 
@@ -2425,6 +2437,13 @@ Compositor::_ComposeLoop()
 			BAutolock _(fDamageLock);
 			damageWaiting = fWakePending;
 		}
+		// #5633, 18: a screen read gave up on a frame
+		if (atomic_get(&fDrainWanted) != 0) {
+			BAutolock composeSlot(fComposeSlot);
+			_DrainComposeSlots();
+			if (fFailure != NULL)
+				continue;
+		}
 		if (status == B_TIMED_OUT && !animating && !settling
 			&& !fSplashHolding && !damageWaiting)
 			continue;
@@ -2506,6 +2525,10 @@ Compositor::_ComposeLoop()
 			continue;
 		if (back->Width() != fFrameWidth || back->Height() != fFrameHeight) {
 			_DrainComposeSlots();
+			// #5633, 13: a drain that failed set the reason; the top of
+			// the loop restarts the device with it
+			if (fFailure != NULL)
+				continue;
 			if (!_EnsureFrame(back->Width(), back->Height())) {
 				fFailure = "window memory";
 				continue;
@@ -2520,9 +2543,15 @@ Compositor::_ComposeLoop()
 		// back buffer or scanout.
 		if (fVulkan->scanGeneration != GPUCopy::Generation())
 			_DrainComposeSlots();
+		if (fFailure != NULL)
+			continue;
 		if (_ScanoutPrepare(back))
 			damage.Set(BRect(0, 0, (float)fFrameWidth - 1,
 				(float)fFrameHeight - 1));
+		// #5633, 13: the drain in there failed; nothing is composed on a
+		// device that is about to go
+		if (fFailure != NULL)
+			continue;
 		BRegion screen(BRect(0, 0, (float)fFrameWidth - 1,
 			(float)fFrameHeight - 1));
 		// Start splash: the windows draw unseen; each frame redraws the
@@ -3006,7 +3035,7 @@ Compositor::_FreeComposeSlot(CompositorVulkan* vk, uint32 slot)
 {
 	if (!fComposeSlot.IsLocked())
 		log_line("compose slot %u freed outside the compose slot", slot);
-	vk->slotInFlight[slot] = false;
+	_SetSlotInFlight(vk, slot, false);
 	// GPU perf round 1, A12: the fence passed, so the timestamps are there
 	if (vk == fVulkan)
 		_TakeStamps(slot);
@@ -3037,7 +3066,7 @@ Compositor::_FreeComposeSlot(CompositorVulkan* vk, uint32 slot)
 void
 Compositor::_KeepComposeSlot(CompositorVulkan* vk, uint32 slot)
 {
-	vk->slotInFlight[slot] = false;
+	_SetSlotInFlight(vk, slot, false);
 	// #5548, fix 5: the shared images it read stay held
 	_ShareSlotKept(slot);
 	fKeptCopies.insert(fKeptCopies.end(), fSlotCopies[slot].begin(),
@@ -3099,7 +3128,7 @@ void
 Compositor::_HoldFrame(CompositorVulkan* vk, uint32 slot,
 	const LayerList& layers, std::vector<uint64>& signals)
 {
-	vk->slotInFlight[slot] = true;
+	_SetSlotInFlight(vk, slot, true);
 	CompositorScratch* pools = vk->scratchPools;
 	if (pools == NULL)
 		return;
@@ -3136,8 +3165,8 @@ Compositor::_HoldFrame(CompositorVulkan* vk, uint32 slot,
 
 
 /*!	Waits for both slots and frees them. In the compose slot: SetHidden(),
-	_DrainForRead(), and the compose thread (6 Dec 2026, also in its paused
-	or hidden pass). The wait under the slot is bounded by the GPU alone:
+	SetMode() (_DrainForRead()), and the compose thread (6 Dec 2026, also in
+	its paused or hidden pass). The wait under the slot is bounded by the GPU alone:
 	the frames wait only on Skia runs already submitted.
 */
 void
@@ -3147,6 +3176,7 @@ Compositor::_DrainComposeSlots()
 		return;
 	if (!fComposeSlot.IsLocked())
 		log_line("compose slots drained outside the compose slot");
+	atomic_set(&fDrainWanted, 0);
 	bool allDone = true;
 	for (uint32 i = 0; i < 2; i++) {
 		const char* failure = NULL;
@@ -3197,9 +3227,64 @@ Compositor::_DrainForRead(void* cookie)
 		|| find_thread(NULL) == self->fThread) {
 		return;
 	}
-	BAutolock _(self->fComposeSlot);
-	if (atomic_get(&self->fAsyncInFlight) != 0)
+	if (self->fComposeSlot.IsLocked()) {
+		// SetMode(), which took the slot first (SetModeGuard())
 		self->_DrainComposeSlots();
+		return;
+	}
+	self->_WaitSlotsForRead();
+}
+
+
+/*!	#5633, 18: the caller holds the screen's lock, and SetMode() and
+	_Compose() take that lock with fComposeSlot held. So a screen read must
+	not wait for the slot: it waits for the fences of the frames on the GPU,
+	and changes nothing. fSlotWaitLock keeps those fences alive and in use
+	meanwhile; whoever holds it takes no other lock. A wait that fails is
+	left to the compose thread, which drains the slots itself and turns the
+	GPU mode off.
+*/
+void
+Compositor::_WaitSlotsForRead()
+{
+	bigtime_t started = system_time();
+	while (true) {
+		{
+			BAutolock _(fSlotWaitLock);
+			CompositorVulkan* vk = fVulkan;
+			if (vk == NULL || atomic_get(&fAsyncInFlight) == 0)
+				return;
+			VkFence fences[2];
+			uint32 count = 0;
+			for (uint32 i = 0; i < 2; i++) {
+				if (vk->slotInFlight[i])
+					fences[count++] = vk->fences[i];
+			}
+			if (count == 0)
+				return;
+			VkResult result = vk->vkWaitForFences(vk->device, count, fences,
+				VK_TRUE, kFenceSlice * 1000);
+			if (result == VK_SUCCESS)
+				return;
+			if (result != VK_TIMEOUT
+				|| system_time() - started >= kFenceLimit)
+				break;
+		}
+		// the compose thread may want fSlotWaitLock for a slot of its own
+		snooze(100);
+	}
+	atomic_set(&fDrainWanted, 1);
+	if (fWakeSem >= 0)
+		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+//!	A slot's fence is on the GPU, or done with (see _WaitSlotsForRead()).
+void
+Compositor::_SetSlotInFlight(CompositorVulkan* vk, uint32 slot, bool inFlight)
+{
+	BAutolock _(fSlotWaitLock);
+	vk->slotInFlight[slot] = inFlight;
 }
 
 
@@ -3943,6 +4028,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	submit.commandBufferCount = 1;
 	submit.pCommandBuffers = &vk->commands;
 	vk->vkResetFences(vk->device, 1, &vk->fence);
+	vk->fenceSubmitted[vk->frameSlot] = false;
 	bigtime_t started = system_time();
 	// M13 step 2 (replaces SyncToCpu::kYes): the frame waits on the GPU for
 	// every Skia run submitted before it. Taken under the queue lock, so
@@ -3970,6 +4056,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	SkiaGpu::UnlockQueue();
 	// 6 Dec 2026 (audit 1.18, A1-6): the GPU runs this frame from here on
 	bool submitted = result == VK_SUCCESS;
+	vk->fenceSubmitted[vk->frameSlot] = submitted;
 	bool forced = fForceFail;
 	if (forced) {
 		// gpu_compositor_fail: the first submit counts as failed
