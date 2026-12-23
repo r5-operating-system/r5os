@@ -314,6 +314,8 @@ def install_kernel_sources() -> None:
         # R5: a corrupt B+tree node size is rejected (GitHub #1719)
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
+        # R5: the icon of a USB floppy drive
+        "src/add-ons/kernel/drivers/disk/usb/usb_disk/icons.h",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
         # R5: a failed folder removal keeps the real parent in the entry
         # cache (#5546)
