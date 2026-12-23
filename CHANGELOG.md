@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Programs started without PATH find other programs
+
+**Problem.** `timeout 5 head -c 512 FILE` read nothing in a job that ran as root ([#5575](https://github.com/r5-operating-system/r5os/issues/5575)). `timeout` was not at fault. A job of the launch daemon has no `PATH` in its environment. The shell then uses its own default, finds `timeout`, and does not pass that default on. `timeout` starts `head` with `execvp()`, and that found nothing at all without `PATH`. Haiku has the same behaviour; Linux falls back to a standard path.
+
+**What changed.** Without `PATH`, `execvp()`, `execvpe()`, `execlp()` and `posix_spawnp()` look in the standard folders: `/boot/system/non-packaged/bin`, `/bin`, `/boot/system/apps` and `/boot/system/preferences`. That is the list `confstr(_CS_PATH)` already gave and the runtime loader already used. An empty `PATH` stays empty.
+
+**Limits.** `strace` and the debugger kit search `PATH` with their own code and still need it. The exit code of the first run was not kept, so that it was 127 there is a conclusion from the code.
+
+**Tested.** `image.cpp` compiles with the cross compiler. **Not tested:** in R5. `scripts/exec-default-path-guest.sh` does that in QEMU, and on an older image its lines "without PATH" show the cause.
+
 ## 2026-12-23 - Tests: three stale host tests run again
 
 **Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).
