@@ -336,4 +336,10 @@ public:
 };
 
 
+// The gray small text (#64748b in the mockup).
+BStringView*	install_small_text(const char* name, const char* text);
+// The label beside a field on the account and location screens.
+BStringView*	install_form_label(const char* text);
+
+
 #endif	// INSTALL_VIEWS_H
