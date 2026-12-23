@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Mail: a message moved to another IMAP folder is not fetched again
+
+**Problem.** After a message was moved to another folder of an IMAP account, the moved file still had its old UID. The add-on removed the file, and the next check fetched the message again: it was gone from the new folder for a moment, and was downloaded twice ([#5191](https://github.com/r5-operating-system/r5os/issues/5191)).
+
+**What changed.**
+
+- The `imap` add-on reads the `COPYUID` answer of `UID MOVE` and `UID COPY` (RFC 4315, RFC 6851). The moved file gets its new UID and UIDVALIDITY and belongs to the new folder at once. Without `COPYUID`, or when the file has only a header, it goes as before.
+- The folder's last UID stays as it is then. Other messages may have come in just before the moved one, and a UID up to the last one without a file counts as deleted here. A check now also looks whether it has the file of a newer UID.
+- A message file stores the mailbox its UID is from, in `IMAP:mailbox`. Many servers give all folders the same UIDVALIDITY. After a restart in the middle of a move, a moved file could be taken for the message with the same number in its new folder, and be removed with it. Files from before get the name of the folder they are in.
+- `scripts/imap-test-server.py` is a small IMAP server to test against, with folders in memory. `MOVE`, `UIDPLUS` and the special folders can be turned off.
+
+**Limit.** A message whose text was not downloaded yet is still fetched again after a move.
+
+**Tested.** `scripts/test-imap-copyuid.cpp` checks the UID sets on the host, 32 cases, and runs on every pull request. The test server passes its own test (`--self-test`). All changed files compile with the cross compiler. **Not tested:** not built into an image, and the add-on has not talked to a server yet.
+
 ## 2026-12-23 - app_server: arcs with a gradient, direct windows and shared images
 
 **Problem.** The other five findings of the outside review of the GPU code ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)); the numbers are the review's.
