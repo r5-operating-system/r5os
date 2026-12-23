@@ -153,13 +153,25 @@ wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show)
 		// its lines through a pipe.
 		result = screenshot(arguments[2], arguments[3]);
 	} else {
+		// The steps start this file again, with an administrator's rights,
+		// and the journal copies it: while the window is open nobody
+		// replaces, renames or deletes it.
+		wchar_t program[MAX_PATH];
+		GetModuleFileNameW(NULL, program, MAX_PATH);
+		HANDLE self = CreateFileW(program, GENERIC_READ, FILE_SHARE_READ,
+			NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+
 		// A journal left behind means an install stopped half way.
 		SetupScreen screen = SCREEN_WELCOME;
+		SetupState state;
 		if (count >= 2 && wcscmp(arguments[1], L"--uninstall") == 0)
 			screen = SCREEN_REMOVE;
 		else if ((count >= 2 && wcscmp(arguments[1], L"--resume") == 0)
-			|| SetupState().InitCheck() == 0)
+			|| state.InitCheck() == 0)
 			screen = SCREEN_RESUME;
+		// RunOnce removed its entry before it started R5 Setup.
+		if (state.InitCheck() == 0)
+			state.KeepResume();
 		SetupWindow window;
 		if (!window.Create(screen))
 			return 1;
@@ -172,6 +184,10 @@ wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show)
 			TranslateMessage(&message);
 			DispatchMessageW(&message);
 		}
+		// What a stopped install kept for another try.
+		SetupState::CleanUp();
+		if (self != INVALID_HANDLE_VALUE)
+			CloseHandle(self);
 	}
 	LocalFree(arguments);
 	Painter::Shutdown();

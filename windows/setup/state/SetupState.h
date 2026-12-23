@@ -39,28 +39,39 @@ public:
 			const std::string&	LastError() const { return fLastError; }
 
 			// Makes the folder (SYSTEM and administrators only) and the
-			// state at STEP_JOURNAL, and the RunOnce entry that starts
-			// \a command. Refused while a journal exists.
-			int					Begin(const std::string& command);
+			// state at STEP_JOURNAL, copies \a program into the folder and
+			// makes the RunOnce entry that starts that copy with
+			// \a arguments. A folder an earlier R5 Setup left is used
+			// again. Refused while a journal exists.
+			int					Begin(const std::string& program,
+									const std::string& arguments);
 			int					SetStep(int step);
 			// RunOnce runs an entry once; R5 Setup puts it back when it
 			// starts from it and the journal is still there.
 			int					KeepResume();
-			// The journal, its folder and the RunOnce entry go.
-			int					Finish();
+			// The journal, its folder and the RunOnce entry go. With
+			// \a keepDownload the folder stays with the download in it, for
+			// another try; CleanUp() removes it later.
+			int					Finish(bool keepDownload = false);
+			// The folder without a journal, when R5 Setup closes.
+	static	void				CleanUp();
 
 			int					Step() const { return fStep; }
 			const std::string&	Command() const { return fCommand; }
 			bool				HasResume() const;
 
 	static	std::string			Folder();
+	static	std::string			DownloadFolder();
 	static	std::string			RoomJournal();
 	static	std::string			StartJournal();
 
 private:
 			int					_Read();
 			int					_Write();
-			bool				_FolderTrusted();
+	static	bool				_FolderTrusted();
+	static	bool				_Empty(bool keepDownload);
+			int					_CopyProgram(const std::string& program,
+									std::string& copy);
 			int					_SetError(const char* what,
 									unsigned long error);
 

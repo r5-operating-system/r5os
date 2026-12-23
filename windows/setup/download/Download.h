@@ -44,8 +44,9 @@ typedef std::function<void(const char* step, int64_t done, int64_t total)>
 int		r5_release_latest(ReleaseInfo& info, std::string& error);
 
 /*!	Downloads the release's three files into \a folder, each continuing
-	where an earlier download stopped (HTTP ranges). The partial file is
-	checked only when it is complete (r5_release_verify()).
+	where an earlier download of the same release stopped (HTTP ranges);
+	files of another release in \a folder are deleted first. The partial file
+	is checked only when it is complete (r5_release_verify()).
 */
 int		r5_release_download(const ReleaseInfo& info, const std::string& folder,
 			const ProgressFunction& progress, std::string& error);

@@ -303,6 +303,20 @@ StorageSession::FindPartition(char driveLetter, PartitionInfo& partition)
 }
 
 
+static void
+read_disk_info(IWbemClassObject* object, DiskInfo& disk)
+{
+	disk.number = get_uint32(object, L"Number");
+	disk.size = get_uint64(object, L"Size");
+	disk.partitionStyle = (uint16_t)get_uint32(object, L"PartitionStyle");
+	disk.busType = (uint16_t)get_uint32(object, L"BusType");
+	disk.logicalSectorSize = get_uint32(object, L"LogicalSectorSize");
+	disk.healthStatus = (uint16_t)get_uint32(object, L"HealthStatus");
+	disk.guid = lower_case(get_string(object, L"Guid"));
+	disk.path = get_string(object, L"__PATH");
+}
+
+
 int
 StorageSession::GetDisk(uint32_t number, DiskInfo& disk)
 {
@@ -319,14 +333,34 @@ StorageSession::GetDisk(uint32_t number, DiskInfo& disk)
 		return -1;
 	}
 
-	disk.number = get_uint32(objects[0], L"Number");
-	disk.size = get_uint64(objects[0], L"Size");
-	disk.partitionStyle = (uint16_t)get_uint32(objects[0], L"PartitionStyle");
-	disk.busType = (uint16_t)get_uint32(objects[0], L"BusType");
-	disk.logicalSectorSize = get_uint32(objects[0], L"LogicalSectorSize");
-	disk.healthStatus = (uint16_t)get_uint32(objects[0], L"HealthStatus");
-	disk.path = get_string(objects[0], L"__PATH");
+	read_disk_info(objects[0], disk);
 	release_all(objects);
+	return 0;
+}
+
+
+int
+StorageSession::FindDisk(const std::string& guid, DiskInfo& disk)
+{
+	std::vector<IWbemClassObject*> objects;
+	int status = _Query(L"SELECT * FROM MSFT_Disk", objects);
+	if (status != 0)
+		return status;
+	int found = 0;
+	for (size_t i = 0; i < objects.size(); i++) {
+		DiskInfo info;
+		read_disk_info(objects[i], info);
+		if (!guid.empty() && info.guid == guid) {
+			disk = info;
+			found++;
+		}
+	}
+	release_all(objects);
+	if (found != 1) {
+		fLastError = found == 0 ? "the disk is not connected"
+			: "two disks have the same identity";
+		return -1;
+	}
 	return 0;
 }
 

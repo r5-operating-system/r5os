@@ -130,6 +130,12 @@ check_disk(StorageSession& storage, char letter, RoomSpace& space,
 			+ error + ".");
 		return;
 	}
+	std::string other;
+	if (r5_esp_has_other_system(volume, other)) {
+		report("disk", "stop", "This disk also starts another system (EFI\\"
+			+ other + "). R5 can only be installed next to Windows.");
+		return;
+	}
 	ULARGE_INTEGER freeBytes;
 	std::wstring path(volume.begin(), volume.end());
 	if (!GetDiskFreeSpaceExW(path.c_str(), &freeBytes, NULL, NULL)

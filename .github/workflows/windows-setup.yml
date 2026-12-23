@@ -162,6 +162,17 @@ jobs:
           # Started again, nothing is downloaded twice.
           cd .. && ./build/R5Setup.exe --tool download get release > again.txt
           ! grep -q "^R5_PROGRESS download" again.txt
+          # Damaged checksums and what another release left are not used.
+          rm release/r5-os-anyboot-x86_64.iso.xz
+          echo "of another release" > release/r5-os-anyboot-x86_64.iso.xz.part
+          echo "damaged" > release/SHA256SUMS
+          printf 'r5-0000.0-build1' > release/RELEASE
+          ./build/R5Setup.exe --tool download get release > other.txt
+          grep -q "^R5_IMAGE=release.r5-os-anyboot-x86_64.iso$" other.txt
+          echo "damaged" > release/SHA256SUMS
+          ./build/R5Setup.exe --tool download get release > sums.txt
+          ! grep -q "^R5_PROGRESS download" sums.txt
+          echo "Another release's files and damaged checksums were replaced."
           # A damaged signature is refused.
           cp release/SHA256SUMS.sig sig.keep
           python -c "p='release/SHA256SUMS.sig'; b=bytearray(open(p,'rb').read()); b[5]^=1; open(p,'wb').write(b)"
@@ -376,6 +387,65 @@ jobs:
           done
           echo "The checks answer; the test disk passes disk, BitLocker, health and room."
 
+      # Linux on the same disk is refused by the first check, and by the
+      # loader step too; the undo then finds nothing to take back, also the
+      # second time.
+      - name: Another system on the EFI partition, and an undo without a journal
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $esp = Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
+            Where-Object GptType -eq "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}"
+          $volume = ($esp.AccessPaths | Where-Object { $_ -like "\\?\Volume*" })
+          [IO.Directory]::CreateDirectory("$($volume)EFI\ubuntu") | Out-Null
+          $check = ./build/r5-check.exe $env:ROOM_WIN 2000000000
+          $check
+          if (-not ($check -match "^CHECK disk stop .*ubuntu")) {
+            throw "the check did not see EFI\ubuntu"
+          }
+          ./build/r5-start.exe loader release/r5-os-anyboot-x86_64.iso `
+            $env:ROOM_WIN none.journal
+          if ($LASTEXITCODE -eq 0) { throw "the loader step did not refuse" }
+          foreach ($i in 1, 2) {
+            ./build/r5-start.exe undo none.journal
+            if ($LASTEXITCODE -ne 0) { throw "undo of the start failed ($i)" }
+            ./build/r5-room.exe undo none.journal
+            if ($LASTEXITCODE -ne 0) { throw "undo of the room failed ($i)" }
+          }
+          [IO.Directory]::Delete("$($volume)EFI\ubuntu")
+
+      # An install that stopped: the download goes with the journal, and a
+      # folder left behind does not stop the next install.
+      - name: The journal's folder can be used again
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          ./build/r5-state.exe begin build/r5-check.exe --resume
+          if ($LASTEXITCODE -ne 0) { throw "begin failed" }
+          $folder = ((./build/r5-state.exe show) -match
+            '^R5_STATE_FOLDER=') -replace '^R5_STATE_FOLDER=', ''
+          $command = (Get-ItemProperty `
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce")."R5 Setup"
+          $command
+          if ($command -ne "`"$folder\R5Setup1.exe`" --resume" -or
+              (Get-FileHash "$folder\R5Setup1.exe").Hash -ne
+                (Get-FileHash build/r5-check.exe).Hash) {
+            throw "RunOnce does not start the copy in the journal's folder"
+          }
+          New-Item -ItemType Directory "$folder\download" | Out-Null
+          "half" | Out-File "$folder\download\r5.iso.xz.part"
+          # The state is gone, the rest is still there.
+          Remove-Item "$folder\state"
+          ./build/r5-state.exe begin build/r5-check.exe --resume
+          if ($LASTEXITCODE -ne 0) { throw "the folder is not used again" }
+          if (-not (Test-Path "$folder\download\r5.iso.xz.part")) {
+            throw "the download did not stay for the next try"
+          }
+          ./build/r5-state.exe done
+          if ($LASTEXITCODE -ne 0 -or (Test-Path $folder)) {
+            throw "the folder with the download is still there"
+          }
+
       - name: Make room and the two partitions, install R5 and fill recovery
         env:
           MSYS2_ARG_CONV_EXCL: "*"
@@ -383,7 +453,7 @@ jobs:
           set -e -o pipefail
           # The journal first (step 3), with the RunOnce entry that would
           # start R5 Setup again after a power cut.
-          ./build/r5-state.exe begin '"C:\Program Files\R5 Setup\R5Setup.exe" --resume'
+          ./build/r5-state.exe begin build/r5-check.exe --resume
           ./build/r5-state.exe show | tr -d '\r' | tee state.out
           ROOM_JOURNAL=$(grep '^R5_ROOM_JOURNAL=' state.out | cut -d= -f2-)
           ./build/r5-room.exe plan "$ROOM_WIN" 4096
@@ -557,6 +627,23 @@ jobs:
             throw "resume did not put the RunOnce entry back"
           }
           $roomJournal = ($state -match '^R5_ROOM_JOURNAL=') -replace '^R5_ROOM_JOURNAL=', ''
+          # As after a start with the disks in another order: the test disk
+          # and this one swap numbers. The undo finds the disk by its GUID.
+          $old = $env:ROOM_DISK_NUMBER
+          $room = Join-Path $env:RUNNER_TEMP "r5-room.vhdx"
+          $test = Join-Path $env:RUNNER_TEMP "r5-test.vhdx"
+          Dismount-DiskImage -ImagePath $room | Out-Null
+          Dismount-DiskImage -ImagePath $test | Out-Null
+          Mount-DiskImage -ImagePath $room | Out-Null
+          Mount-DiskImage -ImagePath $test | Out-Null
+          $env:ROOM_DISK_NUMBER = (Get-DiskImage -ImagePath $room |
+            Get-Disk).Number
+          "The disk was number $old and is $env:ROOM_DISK_NUMBER now"
+          if ($env:ROOM_DISK_NUMBER -eq $old) {
+            throw "the disks did not swap numbers"
+          }
+          $env:ROOM_WIN = (Get-Volume -FileSystemLabel WINDOWS).DriveLetter
+          $env:ROOM_TAIL = (Get-Volume -FileSystemLabel WINRE).DriveLetter
           ./build/r5-room.exe undo $roomJournal
           if ($LASTEXITCODE -ne 0) { throw "undo failed" }
           ./build/r5-state.exe done

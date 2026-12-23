@@ -6,7 +6,10 @@
 
 #include "RoomSpace.h"
 
+#include <windows.h>
+
 #include <stdio.h>
+#include <string.h>
 
 #include "R5EfiBoot.h"
 #include "R5InstallLayout.h"
@@ -107,4 +110,46 @@ r5_find_esp(StorageSession& storage, char letter, DiskInfo& disk,
 	if (volume[volume.size() - 1] != '\\')
 		volume += '\\';
 	return 0;
+}
+
+
+bool
+r5_esp_has_other_system(const std::string& volume, std::string& folder)
+{
+	bool other = false;
+	WIN32_FIND_DATAA found;
+	HANDLE search = FindFirstFileA((volume + "EFI\\*").c_str(), &found);
+	if (search == INVALID_HANDLE_VALUE)
+		return false;
+	do {
+		if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0
+			|| strcmp(found.cFileName, ".") == 0
+			|| strcmp(found.cFileName, "..") == 0) {
+			continue;
+		}
+		if (r5_esp_folder_is_system(found.cFileName)
+			&& _stricmp(found.cFileName, "Microsoft") != 0) {
+			folder = found.cFileName;
+			other = true;
+		}
+	} while (!other && FindNextFileA(search, &found));
+	FindClose(search);
+	return other;
+}
+
+
+bool
+r5_replace_file(const std::string& temporary, const std::string& path)
+{
+	return MoveFileExA(temporary.c_str(), path.c_str(),
+		MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+
+
+bool
+r5_file_there(const std::string& path)
+{
+	return GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES
+		|| (GetLastError() != ERROR_FILE_NOT_FOUND
+			&& GetLastError() != ERROR_PATH_NOT_FOUND);
 }

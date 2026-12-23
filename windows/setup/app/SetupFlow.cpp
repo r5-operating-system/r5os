@@ -157,6 +157,9 @@ SetupFlow::_Run(void* data)
 {
 	SetupFlow* self = (SetupFlow*)data;
 	CoInitializeEx(NULL, COINIT_MULTITHREADED);
+	// The PC doesn't go to sleep while R5 is written or put back.
+	if (self->fTask != TASK_CHECK)
+		SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
 	int status = 1;
 	switch (self->fTask) {
 		case TASK_CHECK:
@@ -172,6 +175,7 @@ SetupFlow::_Run(void* data)
 			status = self->_Remove();
 			break;
 	}
+	SetThreadExecutionState(ES_CONTINUOUS);
 	CoUninitialize();
 	(void)status;
 	return 0;
@@ -318,18 +322,17 @@ SetupFlow::_Install()
 		return 1;
 	}
 	if (state.InitCheck() == 1) {
-		// Started again from RunOnce, the journal's command runs this
-		// program with --resume.
+		// Started again from RunOnce, a copy of this program runs with
+		// --resume.
 		wchar_t program[MAX_PATH];
 		GetModuleFileNameW(NULL, program, MAX_PATH);
-		std::string command = "\"" + r5_utf8(program) + "\" --resume";
-		if (state.Begin(command) != 0) {
+		if (state.Begin(r5_utf8(program), "--resume") != 0) {
 			_Post(true, 1, L"", 0, "R5 Setup can't keep its journal.",
 				state.LastError());
 			return 1;
 		}
 	}
-	std::string folder = SetupState::Folder() + "\\download";
+	std::string folder = SetupState::DownloadFolder();
 	CreateDirectoryW(r5_wide(folder).c_str(), NULL);
 	ToolResult result;
 
@@ -489,8 +492,9 @@ SetupFlow::_Undo()
 		status = 1;
 		detail = last_error_line(result);
 	}
+	// The download stays until R5 Setup closes: Try again goes on with it.
 	if (status == 0)
-		state.Finish();
+		state.Finish(true);
 	_Post(true, status, L"", 1, status == 0 ? "" : "Setup couldn't undo all "
 		"changes. Its journal stays, so it can try again.", detail);
 	return status;

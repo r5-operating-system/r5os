@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - R5 Setup for Windows: stopping, undoing and trying again
+
+**Problem.** The installer audit found seven faults in R5 Setup (PR #5501). After a failed or stopped install it refused to start again, and more than 2 GB of download stayed behind. A PC that also has Linux was refused only after R5 had been copied. The undo kept saying that it failed when a step had already cleaned up after itself. It found the disk by its number, which Windows can change at a restart. `RunOnce` started the program from the folder it was downloaded to, with an administrator's rights. The PC could go to sleep during the install. A new release between two attempts made every download "damaged".
+
+**What changed.** `SetupState` uses its own folder again, removes the download, and starts a copy of R5 Setup from that folder. The first check looks at the EFI partition too. An undo without a journal has nothing to do and says so; the journals are replaced in one move, so a power cut leaves a whole one. `r5-room` finds the disk and the Windows volume by their GUIDs. The download folder says which release it holds, and the checksums are downloaded each time. During the install the PC stays awake, and Windows asks before it shuts down.
+
+**Also found.** After a resume the `RunOnce` entry was not put back, so a second power cut was forgotten. A loader that was already there could be lost when writing the new one failed.
+
+**Limits.** Not clicked through in a real window. With the lid closed or on some battery settings Windows still goes to sleep. The signed list does not name its release, so an older signed release would still be accepted.
+
+**Tested.** The workflow `windows setup` on GitHub Actions: another release's files and damaged checksums, `EFI\ubuntu` on the test disk, an undo without a journal twice, a folder left behind, and an undo after the disks swapped numbers. Nothing on a real PC.
+
 ## 2026-12-23 - Installer: BFS on Windows, written to an R5 partition, room made by Windows, installed with the installer's rules and an account, with a recovery partition, Windows' time zone, keyboard and language, a loader and a start entry, checked before anything is written, with a journal for a power cut, and removed again from Installed apps: the first steps of R5 Setup for Windows (#5495)
 
 - **Problem:** R5 Setup for Windows (`docs/design/WINDOWS-SETUP.md`, PR #5496) must write R5's BFS partition from Windows. The design chose Haiku's own BFS code in `fs_shell`, as the Haiku build uses it on Linux, built for Windows and copying straight from the R5 image's BFS volume to the new one (BFS to BFS, nothing on C:).

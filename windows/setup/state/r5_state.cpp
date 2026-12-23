@@ -8,7 +8,7 @@
 	docs/design/WINDOWS-SETUP.md, section 5). The window does these calls
 	itself; this program is for the test and for the steps on their own.
 
-	r5-state begin <command RunOnce starts>
+	r5-state begin <program RunOnce starts> <its arguments>
 	r5-state step <3 to 9>
 	r5-state show
 	r5-state resume		(RunOnce started R5 Setup: the entry back)
@@ -30,7 +30,7 @@ int
 main(int argc, char** argv)
 {
 	if (argc < 2) {
-		fprintf(stderr, "Usage: %s begin <command> | step <n> | show | "
+		fprintf(stderr, "Usage: %s begin <program> <arguments> | step <n> | show | "
 			"resume | done | register <program> <bytes> | unregister\n", argv[0]);
 		return 2;
 	}
@@ -61,8 +61,8 @@ main(int argc, char** argv)
 	}
 
 	int status = 0;
-	if (strcmp(argv[1], "begin") == 0 && argc == 3) {
-		status = state.Begin(argv[2]);
+	if (strcmp(argv[1], "begin") == 0 && argc == 4) {
+		status = state.Begin(argv[2], argv[3]);
 		if (status == 0)
 			printf("Journal begun in %s\n", SetupState::Folder().c_str());
 	} else if (strcmp(argv[1], "step") == 0 && argc == 3) {
@@ -89,7 +89,7 @@ main(int argc, char** argv)
 		if (status == 0)
 			printf("Journal and RunOnce entry removed\n");
 	} else {
-		fprintf(stderr, "Usage: %s begin <command> | step <n> | show | "
+		fprintf(stderr, "Usage: %s begin <program> <arguments> | step <n> | show | "
 			"resume | done | register <program> <bytes> | unregister\n", argv[0]);
 		return 2;
 	}
