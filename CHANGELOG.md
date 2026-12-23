@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Interface Kit: Vision starts again, the two hidden symbols are back in libbe
+
+**Problem.** Vision did not start: `Could not open "Vision" (Missing symbol: general_info)`. Haiku commit a0d718ce1b (5 Nov 2026) hides `general_info` and `_menu_info_ptr_` on every architecture but gcc 2 x86, and the R5 copy of `InterfaceDefs.cpp` took that over. The HaikuPorts package `vision-0.10.6-2` still imports `general_info` from libbe.
+
+**What changed.** libbe exports and fills both on every architecture again, because R5 keeps the ABI for the same architecture.
+
+**Others of the same kind.** None. The new `scripts/check-package-symbols.py` compares what packages import with what the built system libraries export. It reads only, takes about six seconds, and is meant for after each Haiku sync. On 23 December: 46 libraries, 154 packages, 43617 imports, and `general_info` is the only one a system library lost. It also lists 14 imports that nothing in the tree has: 12 from LZ4 in `zstd_bin`, whose package is not in `download/`, and `major` and `minor` in `gawk`, which Haiku's headers do not have either.
+
+**Limits.** Only packages in `download/` are compared, not everything in HaikuPorts. Symbols that a program looks up by name at run time are not seen.
+
+**Tested.** `InterfaceDefs.cpp` compiles with the cross compiler and the object file has both symbols. The script ran on the shared build tree. In QEMU: Vision starts and connects.
+
 ## 2026-12-23 - Online accounts: the three account cards are equally high
 
 **Problem.** Under "Add an account" the card Google was lower (64 pixels) than Microsoft and Other account (80). Its second line is short, so it takes one line where the others take two, and the layout centered it in the row.
