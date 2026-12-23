@@ -860,6 +860,7 @@ ModifiedPageQueue::_PageWriter()
 	// SPDX-SnippetEnd
 	while (fWriterThread >= 0) {
 		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 jmgasper
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		logFailures();
@@ -868,30 +869,21 @@ ModifiedPageQueue::_PageWriter()
 		page_num_t failedPages = FailedPages();
 		retry.Update(failedPages, system_time());
 
-		const bool nothingUrgent = queue.Count() < kNumPages + failedPages
-			&& !retry.MayTry() && sUnderQuotaCondition.EntriesCount() == 0;
-		// SPDX-SnippetEnd
-		if (nothingUrgent) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 jmgasper
-			// SPDX-License-Identifier: MIT
+		if (queue.Count() < kNumPages + failedPages && !retry.MayTry()
+			&& sUnderQuotaCondition.EntriesCount() == 0) {
 			// nothing urgent: complete the writes before sleeping
 			if (pendingRun != NULL) {
 				finishPendingRun();
 				continue;
 			}
 
-			// SPDX-SnippetEnd
-			// wait the full amount when nobody's waiting for us
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			// (or until pages that failed are to be tried again)
+			// wait the full amount when nobody's waiting for us (or until
+			// pages that failed are to be tried again)
 			fPageWriterCondition.Wait(retry.TimeLeft(failedPages, system_time(),
 				PAGES_FLUSH_DURATION_LOCAL_QUOTA), true);
 			retry.Update(FailedPages(), system_time());
-			// SPDX-SnippetEnd
 		}
+		// SPDX-SnippetEnd
 
 		page_num_t modifiedPages = queue.Count();
 		if (modifiedPages == 0) {
