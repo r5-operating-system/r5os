@@ -59,6 +59,9 @@ local faceSources =
 	AppListView.cpp
 	AppPage.cpp
 	AppsolutelyApp.cpp
+	ReviewAccount.cpp
+	ReviewServer.cpp
+	ReviewWindows.cpp
 	StoreCatalog.cpp
 	StorePages.cpp
 	StoreViews.cpp

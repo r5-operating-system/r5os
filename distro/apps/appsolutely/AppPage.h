@@ -7,6 +7,7 @@
 
 
 #include <GroupView.h>
+#include <Message.h>
 #include <String.h>
 
 #include <set>
@@ -41,8 +42,8 @@ namespace BAppearanceKit {
 
 
 /*!	The page of one app (L9): the heading with the install block (L15,
-	L16), then the tabs About, Reviews and Versions (L17). Writing a review
-	is not part of it yet.
+	L16), then the tabs About, Reviews and Versions (L17). Reviews can be
+	written while there is a review server for the app's source.
 */
 class AppPage : public BGroupView {
 public:
@@ -68,6 +69,12 @@ public:
 			// this loses its picture's place
 			void				ScreenshotMissing(const ScreenshotCoordinate& coordinate);
 			void				ShowVersions();
+			// The person's own review of \a packageName as the server gives
+			// it, or NULL when there is none or nobody is signed in.
+			void				SetOwnReview(const BString& packageName,
+									const BMessage* review);
+			const BMessage&		OwnReview() const;
+				// empty when there is none
 			// How many cards side by side (store_card_columns()); the
 			// window builds the page again after a change.
 			void				SetColumns(int32 columns);
@@ -90,6 +97,12 @@ private:
 			bool				_HasPicture(const StoreApp& app) const;
 			void				_FillAbout(const StoreApp& app);
 			void				_FillReviews(const StoreApp& app);
+			BView*				_ReviewRow(const char* nickname, float rating,
+									const char* context, const char* comment,
+									const std::vector<BView*>& atEnd,
+									BView* label = NULL);
+			LinkView*			_ReviewLink(const char* text, uint32 what);
+			void				_MatchReviewColors();
 			void				_FillVersions(const StoreApp& app);
 			void				_ShowScreenshot(int32 index);
 			void				_MatchDescriptionColors();
@@ -147,6 +160,11 @@ private:
 			RatingSummaryView*	fRatingSummary;
 			BGroupView*			fReviewsGroup;
 			BStringView*		fNoReviewsView;
+			BAppearanceKit::BCard*
+								fReviewsCard;
+				// NULL without a review server
+			BButton*			fWriteReview;
+			BMessage			fOwnReview;
 
 			AppListView*		fVersionsList;
 			int32				fColumns;

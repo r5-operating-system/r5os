@@ -58,11 +58,15 @@
 #include "PackageLocalizedText.h"
 #include "PackageUtils.h"
 #include "ProcessCoordinatorFactory.h"
+#include "ReviewAccount.h"
+#include "ReviewServer.h"
+#include "ReviewWindows.h"
 #include "ScrollableGroupView.h"
 #include "ServerSettings.h"
 #include "StoreMessages.h"
 #include "StorePages.h"
 #include "StoreViews.h"
+#include "WebAppInterface.h"
 #include "support.h"
 
 
@@ -90,7 +94,11 @@ enum {
 	kMsgEngineNews			= 'stne',
 	kMsgRebuild				= 'strb',
 	kMsgActionDone			= 'stad',
-	kMsgAbout				= 'stab'
+	kMsgAbout				= 'stab',
+	kMsgOwnReview			= 'stor',
+	kMsgRemoveReview		= 'strr',
+	kMsgReviewRemoved		= 'strd',
+	kMsgAccountKnown		= 'stak'
 };
 
 enum {
@@ -297,6 +305,10 @@ StoreWindow::_BuildMenuBar()
 	BMenu* file = new BMenu(B_TRANSLATE("File"));
 	file->AddItem(new BMenuItem(B_TRANSLATE("Sources…"), new BMessage(MSG_STORE_SOURCES)));
 	file->AddItem(new BMenuItem(B_TRANSLATE("Refresh"), new BMessage(MSG_STORE_REFRESH), 'R'));
+	if (!ServerSettings::ReviewServerUrl().IsEmpty()) {
+		file->AddItem(new BMenuItem(B_TRANSLATE("Account…"),
+			new BMessage(MSG_STORE_ACCOUNT)));
+	}
 	file->AddSeparatorItem();
 	file->AddItem(new BMenuItem(B_TRANSLATE("Quit"), new BMessage(B_QUIT_REQUESTED), 'Q'));
 	fMenuBar->AddItem(file);
@@ -561,8 +573,10 @@ StoreWindow::MessageReceived(BMessage* message)
 			_SetStatus("");
 			_RebuildAll();
 			// a refresh drops the reviews the model had
-			if (fPage == PAGE_APP && fCatalog.Find(fAppPage->PackageName()) != NULL)
+			if (fPage == PAGE_APP && fCatalog.Find(fAppPage->PackageName()) != NULL) {
 				_PopulateDetails(fCatalog.Find(fAppPage->PackageName())->package);
+				_FetchOwnReview(fAppPage->PackageName(), false);
+			}
 			break;
 		}
 
@@ -719,6 +733,115 @@ StoreWindow::MessageReceived(BMessage* message)
 			fCatalog.ForgetMissingPictures();
 			_StartBulkLoad(true);
 			break;
+
+		case MSG_STORE_WRITE_REVIEW:
+			// first what the server has now: it can be written elsewhere
+			_FetchOwnReview(name, true);
+			break;
+
+		case kMsgOwnReview:
+			_HandleOwnReview(message);
+			break;
+
+		case MSG_STORE_REVIEW_CHANGED:
+		{
+			const StoreApp* app = fCatalog.Find(name);
+			if (app != NULL)
+				_FetchReviews(app->package);
+			_FetchOwnReview(name, false);
+			break;
+		}
+
+		case MSG_STORE_REMOVE_REVIEW:
+		{
+			BMessage* confirmed = new BMessage(kMsgRemoveReview);
+			confirmed->AddString(STORE_KEY_NAME, name);
+			confirmed->AddString(STORE_KEY_CODE, fAppPage->OwnReview().GetString("code", ""));
+			BAlert* alert = new BAlert(B_TRANSLATE("Remove review"),
+				B_TRANSLATE("Remove your review?"), B_TRANSLATE("Cancel"),
+				B_TRANSLATE("Remove"), NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+			alert->SetShortcut(0, B_ESCAPE);
+			alert->Go(new BInvoker(confirmed, this));
+			break;
+		}
+
+		case kMsgRemoveReview:
+		{
+			if (message->GetInt32("which", 0) != 1)
+				break;
+			ReviewCall call("user-rating/remove-user-rating");
+			call.signedIn = true;
+			call.request.AddString("code", message->GetString(STORE_KEY_CODE, ""));
+			BMessage answer(kMsgReviewRemoved);
+			answer.AddString(STORE_KEY_NAME, name);
+			ReviewServer::Start(call, this, answer);
+			break;
+		}
+
+		case kMsgReviewRemoved:
+		{
+			int32 code = message->GetInt32("code", 0);
+			if (message->GetInt32("status", B_ERROR) != B_OK
+				|| (code != 0 && code != ERROR_CODE_OBJECTNOTFOUND)) {
+				_ShowReviewError(message);
+				break;
+			}
+			fAppPage->SetOwnReview(name, NULL);
+			const StoreApp* app = fCatalog.Find(name);
+			if (app != NULL)
+				_FetchReviews(app->package);
+			break;
+		}
+
+		case MSG_STORE_REPORT_REVIEW:
+		{
+			if (_ActivateDialog(fReportWindow))
+				break;
+			ReportWindow* window = new ReportWindow(this,
+				message->GetString(STORE_KEY_CODE, ""), message->GetString("nickname", ""));
+			fReportWindow = BMessenger(window);
+			window->Show();
+			break;
+		}
+
+		case MSG_STORE_ACCOUNT:
+			_OpenAccount(false);
+			break;
+
+		case kMsgAccountKnown:
+			_OpenAccount(true);
+			break;
+
+		case MSG_STORE_SIGN_IN:
+			_SignIn(BMessage());
+			break;
+
+		case MSG_STORE_SIGNED_IN:
+			_FetchOwnReview(fAppPage->PackageName(), false);
+			if (fAfterSignIn.what != 0)
+				PostMessage(&fAfterSignIn);
+			fAfterSignIn = BMessage();
+			break;
+
+		case MSG_STORE_SIGNED_OUT:
+		{
+			fAppPage->SetOwnReview(fAppPage->PackageName(), NULL);
+			// deleting the account deletes its reviews
+			const StoreApp* app = fCatalog.Find(fAppPage->PackageName());
+			if (app != NULL)
+				_FetchReviews(app->package);
+			break;
+		}
+
+		case MSG_STORE_SHOW_TERMS:
+		{
+			if (_ActivateDialog(fTermsWindow))
+				break;
+			TermsWindow* window = new TermsWindow(this);
+			fTermsWindow = BMessenger(window);
+			window->Show();
+			break;
+		}
 
 		case kMsgAbout:
 		{
@@ -976,6 +1099,7 @@ StoreWindow::_ShowApp(const BString& packageName)
 	fAppScroll->ScrollBar(B_VERTICAL)->SetValue(0);
 	_FetchScreenshots(fAppPage->WantedScreenshots());
 	_PopulateDetails(fCatalog.Find(packageName)->package);
+	_FetchOwnReview(packageName, false);
 }
 
 
@@ -1162,7 +1286,10 @@ StoreWindow::_PopulateDetails(const PackageInfoRef& package)
 	if (!package.IsSet() || fRequestedDetails.find(package->Name()) != fRequestedDetails.end())
 		return;
 	DepotInfoRef depot = fModel.DepotForName(PackageUtils::DepotName(package));
-	if (!depot.IsSet() || !ServerSettings::DataServerHasApi(depot->DataServer()))
+	if (!depot.IsSet())
+		return;
+	bool hasApi = ServerSettings::DataServerHasApi(depot->DataServer());
+	if (!hasApi && !ServerSettings::DataServerHasReviews(depot->DataServer()))
 		return;
 	fRequestedDetails.insert(package->Name());
 
@@ -1172,7 +1299,8 @@ StoreWindow::_PopulateDetails(const PackageInfoRef& package)
 			ProcessCoordinatorFactory::CreatePopulateUserRatingsPackageActionCoordinator(
 				&fModel, ratings));
 	}
-	if (PackageUtils::HasChangelog(package) && !PackageUtils::IsPopulatedChangelog(package)) {
+	if (hasApi && PackageUtils::HasChangelog(package)
+		&& !PackageUtils::IsPopulatedChangelog(package)) {
 		PopulateChangelogPackageAction changelog(package->Name());
 		_AddProcessCoordinator(
 			ProcessCoordinatorFactory::CreatePopulateChangelogPackageActionCoordinator(
@@ -1650,4 +1778,191 @@ StoreWindow::_SetStatus(const BString& text)
 		fSearchField->SetRightHint(B_TRANSLATE("Some app data could not be loaded."));
 	else
 		fSearchField->SetRightHint(B_TRANSLATE("Type anywhere"));
+}
+
+
+// #pragma mark - reviews on R5's review server
+
+
+/*!	Asks for the reviews again, after the person changed one. */
+void
+StoreWindow::_FetchReviews(const PackageInfoRef& package)
+{
+	if (!package.IsSet())
+		return;
+	DepotInfoRef depot = fModel.DepotForName(PackageUtils::DepotName(package));
+	if (!depot.IsSet() || !ServerSettings::DataServerHasReviews(depot->DataServer()))
+		return;
+	PopulateUserRatingsPackageAction ratings(package->Name());
+	_AddProcessCoordinator(
+		ProcessCoordinatorFactory::CreatePopulateUserRatingsPackageActionCoordinator(
+			&fModel, ratings));
+}
+
+
+/*!	Asks for the person's own review, which is not among the others until it
+	is approved. With \a write its window opens after that. When nobody is
+	signed in, ReviewServer says so without asking the server.
+*/
+void
+StoreWindow::_FetchOwnReview(const BString& name, bool write)
+{
+	const StoreApp* app = fCatalog.Find(name);
+	if (app == NULL)
+		return;
+	DepotInfoRef depot = fModel.DepotForName(PackageUtils::DepotName(app->package));
+	if (!depot.IsSet() || !ServerSettings::DataServerHasReviews(depot->DataServer()))
+		return;
+
+	ReviewCall call("user-rating/get-user-rating-by-user-and-pkg-version");
+	call.signedIn = true;
+	call.request.AddString("repositoryCode", depot->WebAppRepositoryCode());
+	call.request.AddString("repositorySourceCode", depot->WebAppRepositorySourceCode());
+	call.request.AddString("pkgName", name);
+	BMessage answer(kMsgOwnReview);
+	answer.AddString(STORE_KEY_NAME, name);
+	answer.AddBool("write", write);
+	ReviewServer::Start(call, this, answer);
+}
+
+
+void
+StoreWindow::_HandleOwnReview(BMessage* message)
+{
+	BString name(message->GetString(STORE_KEY_NAME, ""));
+	bool write = message->GetBool("write", false);
+	int32 code = message->GetInt32("code", 0);
+
+	if (message->GetInt32("status", B_ERROR) != B_OK) {
+		if (write)
+			_ShowReviewError(message);
+		return;
+	}
+
+	BMessage review;
+	if (code == 0 && message->FindMessage("result", &review) == B_OK) {
+		fAppPage->SetOwnReview(name, &review);
+	} else if (code == ERROR_CODE_OBJECTNOTFOUND || code == ERROR_CODE_AUTHORIZATIONFAILURE) {
+		fAppPage->SetOwnReview(name, NULL);
+	} else {
+		if (write)
+			_ShowReviewError(message);
+		return;
+	}
+
+	if (!write)
+		return;
+	if (code == ERROR_CODE_AUTHORIZATIONFAILURE) {
+		BMessage next(MSG_STORE_WRITE_REVIEW);
+		next.AddString(STORE_KEY_NAME, name);
+		_SignIn(next);
+	} else
+		_OpenReviewWindow(name, review);
+}
+
+
+void
+StoreWindow::_OpenReviewWindow(const BString& name, const BMessage& review)
+{
+	if (_ActivateDialog(fReviewWindow))
+		return;
+	const StoreApp* app = fCatalog.Find(name);
+	if (app == NULL)
+		return;
+	DepotInfoRef depot = fModel.DepotForName(PackageUtils::DepotName(app->package));
+	PackageVersionRef stored = PackageUtils::Version(app->package);
+	if (!depot.IsSet() || !stored.IsSet())
+		return;
+
+	// the version the person has, or else the one the store shows
+	BPackageKit::BPackageVersion version = *stored;
+	if (app->installed && app->installedVersion.InitCheck() == B_OK)
+		version = app->installedVersion;
+
+	BMessage fields;
+	fields.AddString("repositoryCode", depot->WebAppRepositoryCode());
+	fields.AddString("repositorySourceCode", depot->WebAppRepositorySourceCode());
+	fields.AddString("naturalLanguageCode", fModel.PreferredLanguage()->ID());
+	fields.AddString("pkgName", name);
+	fields.AddString("pkgVersionType", "SPECIFIC");
+	fields.AddString("pkgVersionArchitectureCode", PackageUtils::Architecture(app->package));
+	fields.AddString("pkgVersionMajor", version.Major());
+	fields.AddString("pkgVersionMinor", version.Minor());
+	fields.AddString("pkgVersionMicro", version.Micro());
+	fields.AddString("pkgVersionPreRelease", version.PreRelease());
+	fields.AddInt32("pkgVersionRevision", static_cast<int32>(version.Revision()));
+
+	BMessage about(review);
+	about.AddString(STORE_KEY_NAME, name);
+	about.AddString("title", app->title);
+	about.AddMessage("app", &fields);
+	ReviewWindow* window = new ReviewWindow(this, about, ReviewAccount::Nickname());
+	fReviewWindow = BMessenger(window);
+	window->Show();
+}
+
+
+/*!	Opens the account, or signing in when there is none. The session is in
+	the key store, which can ask the person something: a call reads it on a
+	thread of its own, and \a asked says that it has.
+*/
+void
+StoreWindow::_OpenAccount(bool asked)
+{
+	if (_ActivateDialog(fAccountWindow))
+		return;
+	if (ReviewAccount::Token().IsEmpty()) {
+		if (asked) {
+			_SignIn(BMessage(MSG_STORE_ACCOUNT));
+			return;
+		}
+		ReviewCall call("user/get-user");
+		call.signedIn = true;
+		ReviewServer::Start(call, this, BMessage(kMsgAccountKnown));
+		return;
+	}
+	AccountWindow* window = new AccountWindow(this, ReviewAccount::Nickname());
+	fAccountWindow = BMessenger(window);
+	window->Show();
+}
+
+
+/*!	Opens signing in; \a next comes back to this window after it. */
+void
+StoreWindow::_SignIn(const BMessage& next)
+{
+	fAfterSignIn = next;
+	if (_ActivateDialog(fSignInWindow))
+		return;
+	SignInWindow* window = new SignInWindow(this);
+	fSignInWindow = BMessenger(window);
+	window->Show();
+}
+
+
+void
+StoreWindow::_ShowReviewError(const BMessage* answer)
+{
+	BAlert* alert = new BAlert(B_TRANSLATE("Reviews"), review_error_text(answer),
+		B_TRANSLATE("OK"));
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go(NULL);
+}
+
+
+/*!	Brings a window that is still open to the front. */
+bool
+StoreWindow::_ActivateDialog(const BMessenger& dialog)
+{
+	// one that is busy (the key store asks something) is there too
+	status_t status = dialog.LockTargetWithTimeout(100000);
+	if (status != B_OK)
+		return status == B_TIMED_OUT;
+	BLooper* looper = NULL;
+	dialog.Target(&looper);
+	BWindow* window = dynamic_cast<BWindow*>(looper);
+	if (window != NULL)
+		window->Activate();
+	looper->Unlock();
+	return window != NULL;
 }

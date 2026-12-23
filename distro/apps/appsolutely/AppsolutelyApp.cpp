@@ -22,6 +22,7 @@
 #include "AppUtils.h"
 #include "HaikuDepotConstants.h"
 #include "Logger.h"
+#include "ReviewServer.h"
 #include "ServerHelper.h"
 #include "ServerSettings.h"
 #include "SharedIcons.h"
@@ -61,6 +62,8 @@ AppsolutelyApp::~AppsolutelyApp()
 	// exit() deletes their bitmaps after it and the program stops in
 	// BBitmap::_CleanUp() on every quit (lead, 21 Dec 2026).
 	SharedIcons::UnsetAllIcons();
+	// a last call, such as signing out, ends before exit() takes the statics
+	ReviewServer::WaitForCalls(5000000);
 }
 
 
