@@ -83,6 +83,7 @@ respective holders. All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <R5Admin.h>
 #include <R5Storage.h>
 // SPDX-SnippetEnd
 #include <Locale.h>
@@ -5703,6 +5704,8 @@ WellKnowEntryList::WellKnowEntryList()
 		r5_user_folder_name(R5_USER_VIDEOS_FOLDER), "videos");
 	AddOne((directory_which)R5_USER_MUSIC_DIRECTORY, B_USER_DIRECTORY,
 		r5_user_folder_name(R5_USER_MUSIC_FOLDER), "music");
+	AddOne((directory_which)R5_SHARED_DIRECTORY, R5_SHARED_FOLDER_PATH,
+		"shared");
 // SPDX-SnippetEnd
 }
 

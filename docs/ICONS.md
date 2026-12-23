@@ -80,6 +80,7 @@ Added 4 Dec 2026 (Tracker 2027, `docs/design/TRACKER-2027.md`, section 4). One s
 | `R5_ICON_PICTURES_FOLDER` | 11 | The Pictures folder. Added 10 Dec 2026 |
 | `R5_ICON_VIDEOS_FOLDER` | 12 | The Videos folder. Added 10 Dec 2026 |
 | `R5_ICON_MUSIC_FOLDER` | 13 | The Music folder. Added 10 Dec 2026 |
+| `R5_ICON_SHARED_FOLDER` | 14 | The Shared folder, for everyone on this computer. Added 23 Dec 2026, see "Standard folder icons" |
 
 The numbers are part of the contract. Do not change a number that already shipped. A new predefined icon is added at the end of `enum r5_icon`, with the next number, the unmodified picture, and a row in this table.
 
@@ -303,6 +304,7 @@ BBitmap* pebble = r5_pebble_bitmap(side);	// side x side pixels
 - The About R5 program icon (`AboutSystem.rdef`) is written by `generate-r5-artwork.py --install`. The Settings program icon is no longer the pebble (owner, 19 Dec 2026; see "The Settings application icon").
 - `R5Pebble.h` holds GPL-3.0-or-later artwork. It is not part of `libr5icons.so`, which stays MIT; every program that shows the pebble compiles it in, as before.
 - Exception (owner, 13 Dec 2026): the 3D demo WavePebble 3D draws the pebble as a glass stone with light, shadow and motion; the mesh comes from the same generator. Its program icon (`distro/apps/pebble3d/WavePebble3D.rdef`) is the pebble in perspective (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 16, "W3"): leaning back on Haiku's floor axes, with a rim, the black line and its shadow, like R5's other program icons. Every shape is the pebble's own two paths with its own style (the face), the same gradient darker (the rim), black with a stroke (the line) or the shadow colour; only shape matrices place them, so no coordinate is drawn by hand. Before 20 Dec 2026 it was the flat pebble with a soft light at the bottom. `generate-r5-artwork.py --install` writes it and `--check` compares it; `pebble-one-source` checks that it holds the pebble's style and paths. The stone of the demo is `R5Pebble3D.h`, from the same generator (`docs/design/PEBBLE-3D.md`).
+- Exception (owner, 23 Dec 2026): Tracker's icons of the system folder and the boot disk show the pebble of the WavePebble 3D icon, smaller; see "The system folder, Downloads and the boot disk". `pebble-one-source` checks that they hold the pebble's style and paths.
 - No other file in `distro/` may hold the pebble: no HVIF bytes (binary, `0x..` array or rdef hex) and no drawing coordinates. The check `pebble-one-source` of `scripts/check-pr-policy.py` fails a pull request that adds one.
 
 To change the pebble, change the generator or the SVG, run `python3 scripts/generate-r5-artwork.py --install` in WSL (Windows renders the text of the PNGs a little differently), and then `--check`.
@@ -377,6 +379,10 @@ Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 23): Memory
 
 Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 28): Notifications and the notification server are two notifications with a red mark; a printer is a page that comes out of a slot; the print_server and the print_addon_server are a server of three layers with that page. `scripts/generate-print-icons.py` writes them; `--check` fails when one differs. The printer is the icon of Printers, of the printer drivers, of a printer in Tracker (`R_PrinterIcon`, `R_GenericPrinterIcon`) and of Sendan's Print button. PDFWriter has it with the red PDF label of its old icon. The check mark on the active printer and the two buttons of the print setup window are Haiku's.
 
+## The Sounds icon
+
+A wooden speaker with two blue sound waves (owner, 23 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 29), in place of Haiku's hand bell. `scripts/generate-sounds-icon.py` writes it into a copy of Haiku's `Sounds.rdef` under `distro/rest/src/`; `--check` compares. The Sound page of Settings shows it by the program's signature.
+
 ## The Patience and Doubles program icons
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
@@ -424,14 +430,31 @@ Added 10 Dec 2026 (owner). The standard folders of a home (Documents, Pictures, 
 | Documents | The R5 document sheet without a label | Haiku's PDF document icon without its flag, as under "Document icons" |
 | Pictures | A picture on two slides | Haiku's `File_Image_3` artwork |
 | Videos | A video tape | Haiku's `File_Video` artwork |
-| Downloads | The floppy with the green arrow | Tracker's own `R_DownloadDirIcon`, unchanged |
+| Downloads | A green arrow (until 23 Dec 2026 a floppy with that arrow) | Drawn by R5 in Tracker's `R_DownloadDirIcon`; see the next section |
 | Music | A note on two sheets | Haiku's `File_Audio` artwork |
+| Shared (`R5_SHARED_FOLDER_PATH`, since 23 Dec 2026) | Two people, orange and blue | Drawn by R5, after the person on Haiku's People folder |
 
 - The folder is the first eight shapes of Tracker's `R_HomeDirIcon`, the same folder as Home, Downloads and Mail.
-- The badge is the whole Haiku icon, unmodified, scaled by a shape transform to 0.60 of the icon, its lower left corner where the floppy of Downloads sits. At 0.60 a badge covers as much of the icon as that floppy and arrow (owner's choice of three sizes, 10 Dec 2026).
+- The badge of Documents, Pictures, Videos and Music is the whole Haiku icon, unmodified, scaled by a shape transform to 0.60 of the icon, its lower left corner where the floppy of Downloads sits. At 0.60 a badge covers as much of the icon as that floppy and arrow (owner's choice of three sizes, 10 Dec 2026).
 - The icons are generated, not drawn: `scripts/generate-user-folder-icons.py` writes `distro/icons/user_folder_icons.inc` (`--check` compares). The `File_*` artwork is in `distro/icons/haiku-file-icons/`, unmodified HVIF exports from the haiku-icons collection (commit `e67ecc1ac7`), the same source as the locks.
-- Programs draw them with `r5_icon_bitmap()` and `R5_ICON_DOCUMENTS_FOLDER` to `R5_ICON_MUSIC_FOLDER`. Tracker does that for those four folders in its list of well-known folders (`WellKnowEntryList`, `IconCache.cpp`); Downloads stays `R_DownloadDirIcon`. Until 10 Dec 2026 Tracker looked for Haiku's `downloads` in lower case, so R5's `Downloads` showed a plain folder.
-- The bytes of `user_folder_icons.inc` are Tracker's folder (Open Tracker license, `TRACKER_ICON_NOTICE.txt`) with Haiku icons (MIT, `HAIKU_ICON_NOTICE.txt`). Do not put a license header on that file.
+- Programs draw them with `r5_icon_bitmap()` and `R5_ICON_DOCUMENTS_FOLDER` to `R5_ICON_SHARED_FOLDER`. Tracker does that for those five folders in its list of well-known folders (`WellKnowEntryList`, `IconCache.cpp`); Downloads stays `R_DownloadDirIcon`. Until 10 Dec 2026 Tracker looked for Haiku's `downloads` in lower case, so R5's `Downloads` showed a plain folder.
+- The bytes of `user_folder_icons.inc` are Tracker's folder (Open Tracker license, `TRACKER_ICON_NOTICE.txt`) with Haiku icons (MIT, `HAIKU_ICON_NOTICE.txt`). The two people are R5's, MIT. Do not put a license header on that file.
+- The Shared link on the Desktop shows the icon of the folder it points to, as every link in Tracker does.
+
+## The system folder, Downloads and the boot disk
+
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 30) these Tracker icons no longer show Haiku's leaf, a floppy disk or a ladybug:
+
+| Icon | Picture |
+|---|---|
+| `R_BeosFolderIcon`, the system folder | Haiku's folder with R5's pebble in perspective |
+| `R_DownloadDirIcon`, Downloads | Haiku's folder with a green arrow |
+| `R_BootVolumeIcon`, the boot disk | Haiku's drive with that pebble |
+| `kR5NVMeBootIcon` in `r5_nvme_boot_icon.h`, a boot disk that is an NVMe drive | R5's NVMe board with that pebble |
+
+- `scripts/generate-tracker-folder-icons.py` writes them; `--check` compares. Run it again after a change to the pebble, to WavePebble 3D's icon or to the NVMe drive icon.
+- The pebble is the one of WavePebble 3D's icon: the same paths and colours, smaller, with a wider line and without its shadow. In these icons it is MIT (owner, 23 Dec 2026), because nearly every program loads `libtracker.so`. The pebble itself stays GPL-3.0-or-later.
+- Other drives keep their own icon, without the pebble.
 
 ## Document icons
 

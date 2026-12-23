@@ -42,7 +42,9 @@ Checks:
 	                r5-pebble-3d.json and of its own body that the
 	                generator wrote. The WavePebble 3D program icon must
 	                hold the pebble's style and paths byte for byte (the
-	                generator places it in perspective). Every file of distro/ is
+	                generator places it in perspective), and so must Tracker's
+	                icons of the system folder and the boot disk, which show
+	                that icon smaller. Every file of distro/ is
 	                read, not only the changed ones.
 	license-info    Settings > About R5 > License info lists what R5 ships
 	                (owner, 10 Dec 2026): every "###" section of
@@ -732,6 +734,15 @@ PEBBLE_ABOUT_RDEF = "distro/rest/src/apps/aboutsystem/AboutSystem.rdef"
 # The program icon of WavePebble 3D: the pebble in perspective, written
 # by the generator. Its icon holds the pebble's style and paths byte for byte.
 PEBBLE_WAVE_RDEF = "distro/apps/pebble3d/WavePebble3D.rdef"
+# Icons that show the pebble of that icon, smaller (owner, 23 Dec 2026): the
+# system folder and the boot disk. They hold the same style and paths.
+PEBBLE_PLACED = {
+	PEBBLE_WAVE_RDEF: "generate-r5-artwork.py --install",
+	"distro/desktop/src/kits/tracker/TrackerIcons.rdef":
+		"generate-tracker-folder-icons.py",
+	"distro/desktop/src/kits/tracker/r5_nvme_boot_icon.h":
+		"generate-tracker-folder-icons.py",
+}
 # The stone of the demo WavePebble 3D (docs/design/PEBBLE-3D.md): written by
 # the generator from the same mesh as the JSON. Its comment holds the sha256
 # of that JSON and of its own body, so a header edited by hand fails.
@@ -912,11 +923,11 @@ def check_pebble(report: Report, blobs: Blobs, head: str) -> None:
 				report.add("FAIL", name, path, 0, "does not hold the pebble of "
 					f"{PEBBLE_SOURCE} byte for byte; {exact[path]}")
 			continue
-		if path == PEBBLE_WAVE_RDEF:
+		if path in PEBBLE_PLACED:
 			if not any(style_hex in form and paths_hex in form for form in forms):
-				report.add("FAIL", name, path, 0, "the WavePebble 3D icon does "
-					f"not hold the pebble of {PEBBLE_SOURCE} byte for byte; it "
-					"is written by scripts/generate-r5-artwork.py --install")
+				report.add("FAIL", name, path, 0, "its icon does not hold the "
+					f"pebble of {PEBBLE_SOURCE} byte for byte; it is written "
+					f"by scripts/{PEBBLE_PLACED[path]}")
 			continue
 		if any(mark in form for form in forms for mark in marks):
 			report.add("FAIL", name, path, 0, "holds a copy of the pebble; "
