@@ -416,7 +416,7 @@ def shape_mask(icon, shape, size):
 		draw = ImageDraw.Draw(layer)
 		if stroke:
 			width = max(1, int(round(stroke[0][1] * k * _scale(shape))))
-			draw.line(pts + ([pts[0]] if closed else []), fill=255, width=width,
+			draw.line(pts + (pts[:2] if closed else []), fill=255, width=width,
 				joint="curve")
 			mask = ImageChops.lighter(mask, layer)
 			continue

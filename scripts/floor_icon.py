@@ -316,6 +316,30 @@ class _Hvif:
 		return _Shape(style, paths, flags, matrix, self.data[start:self.at])
 
 
+def restroked(data: bytes, widths: dict[int, int], left_out=()) -> bytes:
+	"""The icon `data` with other line widths: `widths` maps a shape's number
+	to its new width, before the icon is scaled. The shapes `left_out` are not
+	in the result, nor the styles and paths only they used."""
+	whole = _Hvif(data)
+	for i, width in widths.items():
+		shape = whole.shapes[i]
+		at = 2 if shape.flags & 8 else 0	# behind the level of detail
+		if not shape.flags & 16 or shape.rest[at:at + 2] != b"\x01\x17":
+			raise SystemExit(f"HVIF: shape {i} is not a plain stroke")
+		rest = bytearray(shape.rest)
+		rest[at + 2] = width + 128
+		shape.rest = bytes(rest)
+	shapes = [s for i, s in enumerate(whole.shapes) if i not in left_out]
+	styles = sorted({s.style for s in shapes})
+	paths = sorted({p for s in shapes for p in s.paths})
+	for shape in shapes:
+		shape.style = styles.index(shape.style)
+		shape.paths = [paths.index(p) for p in shape.paths]
+	return (b"ncif" + bytes([len(styles)]) + b"".join(whole.styles[s] for s in styles)
+		+ bytes([len(paths)]) + b"".join(whole.paths[p] for p in paths) + bytes([len(shapes)])
+		+ b"".join(s.placed(0, 0, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)) for s in shapes))
+
+
 def replace_icon(text: str, block: str, where: str) -> str:
 	"""`text` (an rdef) with its vector_icon and the comment lines above it
 	replaced by `block`."""
