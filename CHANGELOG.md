@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Installer: no lighter box behind "Set the time automatically"
+
+**Problem.** On the glass window of the installer the check box on "Location and keyboard" had a lighter box behind its text ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `install_glass_tree()` makes the views on the panel transparent and left every control alone, so the check box was filled with the opaque panel colour.
+
+**What changed.** A check box that lies straight on the glass panel is a glass view too (`set_view_glass()`), as the check box in the Wi-Fi window. Check boxes on a card, and the installer without glass, are drawn as before.
+
+**Limits.** #5810 stays open. The empty "Save log" button has no proven cause yet, and how a card shows the keyboard focus is a design choice for the owner.
+
+**Tested.** Not built into an image and not run.
+
 ## 2026-12-23 - Tracker: the packages that come with the image look like packages
 
 **Problem.** In `/boot/system/packages` every `.hpkg` was a plain white file, and so was a copy of one ([#5782](https://github.com/r5-operating-system/r5os/issues/5782)). The image build copied the packages without a file type. Tracker looks at the contents of a file only on a disk that cannot store types, and R5's disk can.
