@@ -103,6 +103,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** The gain and bands someone had set in Media before this build are not taken over; presets are.
 
 **Tested.** Built, and run in QEMU (KVM, HD Audio): on, off, values out of range, and the equalizer still in place with the same values after the media server restarted. What it sounds like was not checked, and it was not tested on hardware.
+
 ## 2026-12-23 - Icon-O-Matic follows dark mode, and the crash window says R5
 
 **Problem.** Icon-O-Matic's Properties list stayed white in dark mode (#5765). The crash window said "Haiku will terminate the application" (#5761).
