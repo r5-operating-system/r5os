@@ -58,3 +58,35 @@ resource(5, "META:ICON") #'VICN' array {
 	$"0A10010B0A3C28000000000000003A800048E200451000003D0A11010B0A3C28"
 	$"000000000000003A800048E200451000001D0A0E010D100117820004"
 };
+
+resource(6, "META:ATTR_INFO") message(233) {
+	"attr:name" = "_spool/Page Count",
+	"attr:name" = "_spool/Description",
+	"attr:name" = "_spool/Printer",
+	"attr:name" = "_spool/MimeType",
+	"attr:public_name" = "Page count",
+	"attr:public_name" = "Description",
+	"attr:public_name" = "Printer name",
+	"attr:public_name" = "Job creator type",
+	"attr:type" = 'LONG',
+	"attr:type" = 'TEXT',
+	"attr:type" = 'TEXT',
+	"attr:type" = 'TEXT',
+	"attr:viewable" = true,
+	"attr:viewable" = true,
+	"attr:viewable" = true,
+	"attr:viewable" = true,
+	"attr:editable" = false,
+	"attr:editable" = true,
+	"attr:editable" = false,
+	"attr:editable" = false,
+	"attr:width" = 40,
+	"attr:width" = 100,
+	"attr:width" = 80,
+	"attr:width" = 60,
+	"attr:alignment" = 1,
+	"attr:alignment" = 0,
+	"attr:alignment" = 0,
+	"attr:alignment" = 0,
+	"type" = "application/x-vnd.Be.printer-spool"
+};

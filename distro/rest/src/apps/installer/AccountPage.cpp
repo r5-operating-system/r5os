@@ -229,7 +229,10 @@ AccountPage::PasswordChanged()
 {
 	int32 strength = BPasswordStrengthBar::StrengthOf(fPasswordField->Text());
 	fStrength->SetStrength(strength);
-	fStrengthHint->SetLabelText(BPasswordStrengthBar::HintFor(strength));
+	if (fPasswordField->Text()[0] != '\0')
+		fPasswordAgain = "";
+	fStrengthHint->SetLabelText(fPasswordAgain.IsEmpty()
+		? BPasswordStrengthBar::HintFor(strength) : fPasswordAgain.String());
 	const char* confirm = fConfirmField->Text();
 	fConfirmField->SetInvalid(confirm[0] != '\0'
 		&& strncmp(confirm, fPasswordField->Text(), strlen(confirm)) != 0);
@@ -251,10 +254,33 @@ AccountPage::IsValid() const
 }
 
 
+/*!	To the password when only that is asked again, else to the name.
+*/
 void
-AccountPage::FocusName()
+AccountPage::Focus()
 {
-	fNameField->MakeFocus(true);
+	if (!fPasswordAgain.IsEmpty() && !RealName().IsEmpty())
+		fPasswordField->MakeFocus(true);
+	else
+		fNameField->MakeFocus(true);
+}
+
+
+/*!	Clears a password that was typed on another keyboard and asks for it
+	again. False when nothing was typed yet.
+*/
+bool
+AccountPage::KeymapChanged()
+{
+	if (fPasswordField->Text()[0] == '\0'
+		&& fConfirmField->Text()[0] == '\0') {
+		return false;
+	}
+	ClearPassword();
+	fPasswordAgain
+		= B_TRANSLATE("The keyboard changed. Type your password again.");
+	PasswordChanged();
+	return true;
 }
 
 
@@ -303,7 +329,8 @@ AccountPage::SetAccount(const char* realName, const char* login,
 }
 
 
-/*!	The password is not kept: it is typed again (owner, 7 Dec 2026).
+/*!	The password is not kept: it is typed again (owner, 7 Dec 2026). Only
+	that it was typed is kept, for the hint and the focus.
 */
 void
 AccountPage::SaveState(BMessage& state) const
@@ -311,6 +338,9 @@ AccountPage::SaveState(BMessage& state) const
 	state.AddString("name", fNameField->Text());
 	state.AddString("login", fUsernameField->Text());
 	state.AddBool("loginEdited", fUsernameEdited);
+	state.AddBool("passwordAgain", !fPasswordAgain.IsEmpty()
+		|| fPasswordField->Text()[0] != '\0'
+		|| fConfirmField->Text()[0] != '\0');
 }
 
 
@@ -320,6 +350,10 @@ AccountPage::RestoreState(const BMessage& state)
 	fUsernameEdited = state.GetBool("loginEdited", false);
 	fNameField->SetText(state.GetString("name", ""));
 	fUsernameField->SetText(state.GetString("login", ""));
+	if (state.GetBool("passwordAgain", false)) {
+		fPasswordAgain = B_TRANSLATE("Type your password again.");
+		PasswordChanged();
+	}
 }
 
 

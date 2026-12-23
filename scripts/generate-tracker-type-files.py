@@ -43,6 +43,34 @@ TYPES = (
 		"Printer spool file.", PRINTERS, (BE, HAIKU), OPEN_TRACKER),
 )
 
+# type: the columns Tracker shows (ExtraAttributeLazyInstaller in the same
+# function): name, public name, type, editable, width, alignment
+B_ALIGN_LEFT, B_ALIGN_RIGHT = 0, 1
+COLUMNS = {
+	"application/x-vnd.Be.printer-spool": (
+		("_spool/Page Count", "Page count", "LONG", False, 40, B_ALIGN_RIGHT),
+		("_spool/Description", "Description", "TEXT", True, 100, B_ALIGN_LEFT),
+		("_spool/Printer", "Printer name", "TEXT", False, 80, B_ALIGN_LEFT),
+		("_spool/MimeType", "Job creator type", "TEXT", False, 60, B_ALIGN_LEFT),
+	),
+}
+
+
+def column_resource(mime: str) -> str:
+	columns = COLUMNS.get(mime)
+	if columns is None:
+		return ""
+	rows = [f'"attr:name" = "{column[0]}"' for column in columns]
+	rows += [f'"attr:public_name" = "{column[1]}"' for column in columns]
+	rows += [f"\"attr:type\" = '{column[2]}'" for column in columns]
+	rows += ['"attr:viewable" = true' for column in columns]
+	rows += [f'"attr:editable" = {str(column[3]).lower()}' for column in columns]
+	rows += [f'"attr:width" = {column[4]}' for column in columns]
+	rows += [f'"attr:alignment" = {column[5]}' for column in columns]
+	rows.append(f'"type" = "{mime}"')
+	return ('\nresource(6, "META:ATTR_INFO") message(233) {\n\t'
+		+ ",\n\t".join(rows) + "\n};\n")
+
 
 def icon_rows(name: str) -> str:
 	text = ICONS.read_text(encoding="utf-8")
@@ -71,7 +99,7 @@ resource(4, "META:PREF_APP") #'MSIG' "{application}";
 
 resource(5, "META:ICON") #'VICN' array {{
 {icon_rows(icon)}}};
-"""
+{column_resource(mime)}"""
 
 
 def main() -> int:

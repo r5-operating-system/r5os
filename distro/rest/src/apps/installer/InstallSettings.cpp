@@ -5,6 +5,7 @@
 #include "InstallSettings.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -15,6 +16,7 @@
 #include <FindDirectory.h>
 #include <Message.h>
 #include <Path.h>
+#include <R5Admin.h>
 #include <String.h>
 
 // Haiku's private BCopyEngine (headers/private/storage), not the
@@ -147,6 +149,64 @@ write_settings_file(const BPath& folder, const char* name, const void* data,
 }
 
 
+/*!	Reads the settings file \a path of the volume at \a root into \a buffer.
+	That volume is not trusted (installer and recovery audit A4): no link is
+	followed, and only a small regular file is read. Returns the bytes read,
+	or an error.
+*/
+static ssize_t
+read_volume_settings(const BPath& root, const char* path, void* buffer,
+	size_t size)
+{
+	int fd = r5_admin_open_nofollow(root.Path(), path, O_RDONLY);
+	if (fd < 0)
+		return errno;
+	struct stat st;
+	ssize_t length = B_BAD_DATA;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+		&& st.st_size <= (off_t)size) {
+		length = read(fd, buffer, size);
+		if (length < 0)
+			length = errno;
+	}
+	close(fd);
+	return length;
+}
+
+
+/*!	The time zone and clock of the R5 at \a root, as the location step of an
+	install gives them to r5_set_clock(). Nothing when that R5 has no zone.
+*/
+void
+r5_read_clock(const BPath& root, BMessage& choices)
+{
+	char data[4096];
+	ssize_t length = read_volume_settings(root,
+		"system/var/root/config/settings/Time settings", data, sizeof(data));
+	BMessage settings;
+	const char* zone;
+	if (length <= 0 || settings.Unflatten(data, (size_t)length) != B_OK
+		|| settings.FindString("timezone", &zone) != B_OK) {
+		return;
+	}
+	choices.AddString("timezone", zone);
+
+	length = read_volume_settings(root,
+		"system/var/root/config/settings/RTC_time_settings", data,
+		sizeof(data));
+	choices.AddBool("hardware clock local",
+		length >= 5 && strncmp(data, "local", 5) == 0);
+
+	length = read_volume_settings(root,
+		"system/settings/networktime settings", data, sizeof(data));
+	BMessage network;
+	bool automatic = true;
+	if (length > 0 && network.Unflatten(data, (size_t)length) == B_OK)
+		automatic = network.GetBool("synchronize at boot", true);
+	choices.AddBool("time automatically", automatic);
+}
+
+
 /*!	The location step (issue #5222): the time zone, whether the hardware
 	clock keeps local time or UTC, and whether the time is set automatically.
 	At start, launch_daemon's InitRealTimeClockJob reads "Time settings" and
@@ -154,7 +214,8 @@ write_settings_file(const BPath& folder, const char* name, const void* data,
 	reads the person's own copy. The system job update-time (data/launch/
 	r5-time) reads system/settings/networktime settings and runs when it
 	says "synchronize at boot" or does not exist. Without a "timezone" in
-	\a choices (Recovery's install again) nothing is written.
+	\a choices (Recovery's Erase, when the old R5 had none) nothing is
+	written.
 */
 status_t
 r5_set_clock(const BPath& targetDirectory, const BMessage& choices)

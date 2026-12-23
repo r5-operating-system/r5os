@@ -47,6 +47,12 @@ COPIES = (
      "src/kits/storage/mime/DatabaseLocation.cpp"),
     ("storage/mime/DatabaseDirectory.cpp",
      "src/kits/storage/mime/DatabaseDirectory.cpp"),
+    # An account keeps only its own changes (docs/design/MIME-OWN-CHANGES.md).
+    ("storage/mime/DatabaseDirectory.h",
+     "headers/private/storage/mime/DatabaseDirectory.h"),
+    ("storage/mime/Database.cpp", "src/kits/storage/mime/Database.cpp"),
+    ("storage/mime/AppMetaMimeCreator.cpp",
+     "src/kits/storage/mime/AppMetaMimeCreator.cpp"),
     ("data/mime_db/application/x-vnd.haiku-virtual-directory",
      "src/data/mime_db/application/x-vnd.haiku-virtual-directory"),
 )

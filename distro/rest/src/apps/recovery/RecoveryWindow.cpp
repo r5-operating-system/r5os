@@ -61,6 +61,7 @@
 #include <syscalls.h>
 
 #include "EraseAlert.h"
+#include "SystemRestore.h"
 #include "InstallerDefs.h"
 #include "InstallViews.h"
 #include "WorkerThread.h"
@@ -283,7 +284,7 @@ size_thread(void* data)
 
 struct ActionJob {
 	int32		action;
-	BString		root;
+	int32		partition;
 	BString		state;
 	BMessenger	target;
 };
@@ -294,20 +295,21 @@ action_thread(void* data)
 {
 	ActionJob* job = (ActionJob*)data;
 	status_t status = B_BAD_VALUE;
+	int32 replaced = 0;
 	switch (job->action) {
 		case kActionRollBack:
-			status = recovery_start_state_next(job->root.String(),
-				job->state.String());
+			status = recovery_roll_back(job->partition, job->state.String(),
+				replaced);
 			break;
 		case kActionRestore:
-			if (job->state.IsEmpty()) {
-				status = recovery_install_offline(job->root.String(),
-					"/boot");
-			} else
-				status = recovery_install_newest(job->root.String());
+			if (job->state.IsEmpty())
+				status = recovery_restore(job->partition, replaced);
+			else
+				status = recovery_install_newest();
 			break;
 	}
 	BMessage done(kMsgActionDone);
+	done.AddInt32("replaced", replaced);
 	done.AddInt32("status", status);
 	job->target.SendMessage(&done);
 	delete job;
@@ -665,6 +667,7 @@ RecoveryWindow::_BuildRestore()
 	list->GridLayout()->AddView(new InstallLabel(NULL,
 		B_TRANSLATE("Your files and settings"), 12.5f, false, 219), 1, 1);
 	what->GetLayout()->AddView(list);
+	list->AdoptParentColors();
 
 	BView* view = new BView("restorePage", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(10))
@@ -689,6 +692,7 @@ RecoveryWindow::_BuildCopy()
 
 	BAppearanceKit::BCard* homes = install_card("homesCard", 16, 12);
 	homes->GetLayout()->AddView(fHomeList);
+	fHomeList->AdoptParentColors();
 
 	BString folder;
 	folder.SetToFormat(B_TRANSLATE("The files are copied into a folder "
@@ -860,7 +864,7 @@ RecoveryWindow::_FillTargets()
 
 	remove_children(fTargetGrid);
 	fTargets.MakeEmpty();
-	recovery_copy_targets(fTargets);
+	external_copy_targets(fTargets);
 
 	// One drive: its card uses the full width; two or more: two per row
 	// (owner, 8 Dec 2026).
@@ -934,6 +938,7 @@ RecoveryWindow::_FillHomes()
 			message);
 		box->SetValue(B_CONTROL_ON);
 		fHomeList->GetLayout()->AddView(box);
+		box->AdoptParentColors();
 		if (job != NULL) {
 			job->homes.Add(owner->home);
 			job->skipUsers.AddItem(_IsAdministratorHome(owner) ? (void*)1
@@ -1255,14 +1260,24 @@ RecoveryWindow::_AskToErase()
 {
 	// r6: erasing works without a password, as erasing a Mac does; the
 	// red button works only when the line is ticked, Cancel is the
-	// default.
+	// default. Only R5's own partition is formatted, so with another
+	// system on the disk the question says that it stays.
+	BString text(B_TRANSLATE("All accounts and all files on this computer, "
+		"such as documents and photos, will be deleted. R5 starts "
+		"afterwards as on the first day. This cannot be undone."));
+	BString consent(B_TRANSLATE("I understand that all files on this "
+		"computer will be erased."));
+	if (fVolume.HasOtherSystems()) {
+		text = B_TRANSLATE("All accounts and all files in R5, such as "
+			"documents and photos, will be deleted. Windows and other "
+			"systems on this computer stay as they are. This cannot be "
+			"undone.");
+		consent = B_TRANSLATE("I understand that all files in R5 will be "
+			"erased.");
+	}
 	EraseAlert* alert = new EraseAlert(this,
 		B_TRANSLATE("Erase everything and install R5 again?"),
-		B_TRANSLATE("All accounts and all files on this computer, such as "
-			"documents and photos, will be deleted. R5 starts afterwards "
-			"as on the first day. This cannot be undone."),
-		B_TRANSLATE("I understand that all files on this computer will be "
-			"erased."),
+		text.String(), consent.String(),
 		B_TRANSLATE("Erase and install"), BMessenger(this),
 		new BMessage(kMsgEraseConfirmed));
 	alert->Show();
@@ -1287,7 +1302,7 @@ RecoveryWindow::_RollBack()
 	if (job == NULL)
 		return;
 	job->action = kActionRollBack;
-	job->root = fVolume.Path();
+	job->partition = fVolume.PartitionID();
 	job->state = state->folder;
 	job->target = BMessenger(this);
 	fAction = kActionRollBack;
@@ -1313,7 +1328,7 @@ RecoveryWindow::_Restore()
 	if (job == NULL)
 		return;
 	job->action = kActionRestore;
-	job->root = fVolume.Path();
+	job->partition = fVolume.PartitionID();
 	// An empty state is recovery's own build; "newest" the newest one.
 	if (fNewestCard->Value() == B_CONTROL_ON
 		&& !fNewestCard->IsHidden(fNewestCard)) {
@@ -1634,7 +1649,24 @@ RecoveryWindow::MessageReceived(BMessage* message)
 				.Leaf();
 			if (status != B_OK) {
 				_Failed(status);
-				if (message->GetBool("changed", false)
+				off_t needed;
+				const char* tooLarge = message->GetString("too large", NULL);
+				if (message->FindInt64("bytes needed", &needed) == B_OK) {
+					BString text;
+					text.SetToFormat(B_TRANSLATE("The files need %s, and "
+						"this USB disk has %s free. Nothing has been "
+						"copied."), size_text(needed).String(),
+						size_text(message->GetInt64("bytes free", 0))
+							.String());
+					fDoneText->SetLabelText(text.String());
+				} else if (tooLarge != NULL) {
+					BString text;
+					text.SetToFormat(B_TRANSLATE("\"%s\" is larger than "
+						"4 GB, and this USB disk cannot hold such a file. "
+						"Nothing has been copied. A disk with exFAT or the "
+						"Be File System can hold it."), tooLarge);
+					fDoneText->SetLabelText(text.String());
+				} else if (message->GetBool("changed", false)
 					&& _FailureChangedNothing(status)) {
 					// Folders and part of the files are on the drive
 					// already: never "Nothing has been changed" (audit A5).
@@ -1653,6 +1685,15 @@ RecoveryWindow::MessageReceived(BMessage* message)
 				text << ' ' << B_TRANSLATE("Links to other files were left "
 					"out, because this USB disk cannot hold them.");
 			}
+			if (message->GetBool("zip", false)) {
+				text << ' ' << B_TRANSLATE("They are packed as zip files. "
+					"In R5, unpack them with Expander, so that contacts and "
+					"mail come back complete.");
+			}
+			if (message->GetInt32("attributes left out", 0) > 0) {
+				text << ' ' << B_TRANSLATE("Some extra file information was "
+					"too large for a zip file and was left out.");
+			}
 			// Only an unmounted drive can be taken out (audit A14).
 			bool unmounted = message->GetBool("unmounted", false);
 			_Finished(B_TRANSLATE("Your files are copied"),
@@ -1665,8 +1706,20 @@ RecoveryWindow::MessageReceived(BMessage* message)
 		case kMsgActionDone:
 		{
 			status_t status = message->GetInt32("status", B_ERROR);
+			// The action unmounted the R5 volume: read-only again, for
+			// what the person does next.
+			if (fVolume.FindAndMount() != B_OK) {
+				syslog(LOG_WARNING, "Recovery: the R5 volume is not mounted "
+					"again\n");
+			}
 			if (status != B_OK) {
 				_Failed(status);
+				break;
+			}
+			if (message->GetInt32("replaced", 0) == 0) {
+				_Finished(B_TRANSLATE("Nothing had to be replaced"),
+					B_TRANSLATE("The system files are the same already"),
+					B_TRANSLATE("Nothing has been changed."), false);
 				break;
 			}
 			switch (fAction) {
