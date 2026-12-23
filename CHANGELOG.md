@@ -12,20 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-23 - JSON: emoji and damaged text are written correctly
+## 2026-12-23 - JSON: emoji and damaged text are read and written correctly
 
-**Problem.** `BJsonTextWriter` (Haiku's `libshared.a`) wrote a character above U+FFFF, such as an emoji, as five or six hex digits and then sent only the first four. The reader got another character, and the terminating zero went one or two bytes past `fUnicodeAssemblyBuffer`. Found while review writing for Appsolutely was built. The same loop decoded UTF-8 without looking at the length: a text that ends in the middle of a character was read past its end, and a quote after a broken character was swallowed.
+**Problem.** Found while review writing for Appsolutely was built, in Haiku's `libshared.a`:
 
-**What changed.** `distro/rest/src/kits/shared/JsonTextWriter.cpp`, a copy of Haiku's file:
+- `BJsonTextWriter` wrote a character above U+FFFF, such as an emoji, as five or six hex digits and then sent only the first four. The reader got another character, and the terminating zero went one or two bytes past `fUnicodeAssemblyBuffer`.
+- The same loop decoded UTF-8 without looking at the length: a text that ends in the middle of a character was read past its end, and a quote after a broken character was swallowed.
+- `BJson::Parse()` did not join a surrogate pair: `\ud83d\ude00` became two halves of three bytes, which is not valid UTF-8.
 
-- A character above U+FFFF is written as a UTF-16 surrogate pair (`\ud83d\ude00`).
-- Bytes that are not UTF-8 become one `\ufffd`, together with the continuation bytes after them, and nothing past the end of the text is read. The check is `UTF8NextCharLen()` from Haiku's `utf8_functions.h`, plus overlong forms and values above U+10FFFF.
+**What changed.** Copies of Haiku's files in `distro/rest/src/kits/shared`:
 
-**Who uses it.** Only HaikuDepot's `WebAppInterface.cpp`, and the copy of it in Appsolutely. The class is in a static library, so a program gets the fix when it is linked again.
+- `JsonTextWriter.cpp` writes a character above U+FFFF as a UTF-16 surrogate pair. Bytes that are not UTF-8 become one `\ufffd`, together with the continuation bytes after them, and nothing past the end of the text is read. The check is `UTF8NextCharLen()` from Haiku's `utf8_functions.h`, plus overlong forms, surrogates and values above U+10FFFF.
+- `Json.cpp` joins a high and a low surrogate that follow each other into one character. A surrogate without its other half becomes U+FFFD; the text is not refused.
 
-**Limit, not repaired.** `BJson::Parse()` does not join a surrogate pair: `\ud83d\ude00` becomes two three-byte halves, which is not valid UTF-8. The writer passes such halves on, so text that was read and is written again keeps its emoji.
+**Who uses it.** The writer: only HaikuDepot's `WebAppInterface.cpp`, and the copy of it in Appsolutely. The parser: these two programs, the Online Accounts Kit, the update service and `BGeolocation`. The classes are in a static library, so a program gets the fix when it is linked again.
 
-**Tested.** Two new cases in `JsonTextWriterTest` (`distro/rest/src/tests/kits/shared`). On Linux, with AddressSanitizer, Haiku's host `libbe`, a stand-in for the CppUnit macros and the two `BUnicodeChar` calls copied: all 8 writer tests and the 16 tests of `JsonEndToEndTest` pass. With the old file the pair test fails and the damaged text reads out of bounds. Both files also compile with the R5 cross compiler. **Not tested:** a jam or image build, the unit tests in R5 itself, and HaikuDepot or Appsolutely with a server.
+**Limit.** The parser does not check text that is in the JSON as plain UTF-8 bytes; those are passed on as they are.
+
+**Tested.** Two new cases in `JsonTextWriterTest` and two in `JsonToMessageTest` (`distro/rest/src/tests/kits/shared`). On Linux, with AddressSanitizer, Haiku's host `libbe`, a stand-in for the CppUnit macros and the two `BUnicodeChar` calls copied: these two tests, `JsonEndToEndTest` and `JsonErrorHandlingTest` pass, 40 cases. With the old files the pair tests fail and the damaged text reads out of bounds. The files also compile with the R5 cross compiler. **Not tested:** a jam or image build, the unit tests in R5 itself, and the programs above with a server.
 
 ## 2026-12-23 - Design: touch screens and convertibles
 
