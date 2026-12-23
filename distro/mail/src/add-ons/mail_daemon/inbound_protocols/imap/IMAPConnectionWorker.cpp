@@ -26,6 +26,13 @@
 // SPDX-License-Identifier: MIT
 #include <stdio.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+
+#include <algorithm>
+#include <set>
+// SPDX-SnippetEnd
 
 // RFC 2177: IDLE is ended and sent again within 29 minutes, before the
 // server may drop a quiet connection.
@@ -235,12 +242,26 @@ public:
 			IMAP::FetchCommand fetch(fUID, fUID, IMAP::kFetchBody);
 			fetch.SetListener(this);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Until the text comes in: the message may be gone.
+			fFetchStatus = B_ENTRY_NOT_FOUND;
+			fRef = entry_ref();
+// SPDX-SnippetEnd
 			status = protocol.ProcessCommand(fetch);
 		}
 		if (status == B_OK)
 			status = fFetchStatus;
 		if (status != B_OK)
 			fFolder.StoringBodyFailed(fRef, fUID, status);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Gone on the server or here: the other messages still come.
+		if (status == B_ENTRY_NOT_FOUND)
+			return B_OK;
+// SPDX-SnippetEnd
 
 		return status;
 	}
@@ -270,11 +291,21 @@ public:
 		return true;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	virtual void FetchedData(uint32 fetchFlags, uint32 uid, uint32 flags)
 	{
+		// Some servers leave the UID out; the text of another message is an
+		// error, and is fetched again.
+		if (fFetchStatus == B_OK && uid != 0 && uid != fUID) {
+			fFile.Unset();
+			fFetchStatus = B_BAD_DATA;
+		}
 		if (fFetchStatus == B_OK)
-			fFolder.BodyStored(fRef, fFile, uid);
+			fFolder.BodyStored(fRef, fFile, fUID);
 	}
+// SPDX-SnippetEnd
 
 private:
 	IMAPFolder&				fFolder;
@@ -311,12 +342,14 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		// A message moved here since the check has its file already.
+		// And a server may list a message twice, when its flags change.
 		MessageUIDList missing;
+		std::set<uint32> known;
 		for (size_t i = 0; i < fUIDs.size(); i++) {
-			if (!fFolder.HasMessage(fUIDs[i]))
+			if (!fFolder.HasMessage(fUIDs[i]) && known.insert(fUIDs[i]).second)
 				missing.push_back(fUIDs[i]);
 		}
-		fUIDs.swap(missing);
+		fUIDs = missing;
 		if (fUIDs.empty()) {
 			_FetchBodies(worker);
 			return B_OK;
@@ -329,6 +362,13 @@ public:
 			IMAP::kFetchHeader | IMAP::kFetchFlags);
 		fetch.SetListener(this);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// FetchCommand took its UIDs from the front of the list.
+		fRequested.clear();
+		fRequested.insert(missing.begin(), missing.end() - fUIDs.size());
+// SPDX-SnippetEnd
 		status = protocol.ProcessCommand(fetch);
 		if (status != B_OK)
 			return status;
@@ -355,22 +395,29 @@ public:
 		return true;
 	}
 
-	virtual void FetchedData(uint32 fetchFlags, uint32 uid, uint32 flags)
-	{
-		if (fFetchStatus == B_OK) {
-			fFolder.MessageStored(fRef, fFile, fetchFlags, uid, flags);
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			if (fRef.name == NULL)
-				return;
-// SPDX-SnippetEnd
-			uint32 size = fMailbox.MessageSize(uid);
-			if (fBodyFetchLimit < 0 || size < fBodyFetchLimit)
-				fFetchBodies.push_back(uid);
+	virtual void FetchedData(uint32 fetchFlags, uint32 uid, uint32 flags)
+	{
+		if (fFetchStatus != B_OK)
+			return;
+		// Not asked for, or twice: a file for it would push out the one of
+		// a message that is here.
+		if (fRequested.erase(uid) == 0) {
+			fFile.Unset();
+			BEntry(&fRef).Remove();
+			return;
 		}
+
+		fFolder.MessageStored(fRef, fFile, fetchFlags, uid, flags);
+		if (fRef.name == NULL)
+			return;
+		uint32 size = fMailbox.MessageSize(uid);
+		if (fBodyFetchLimit < 0 || size < fBodyFetchLimit)
+			fFetchBodies.push_back(uid);
 	}
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -392,6 +439,11 @@ private:
 	MessageUIDList			fUIDs;
 	MessageUIDList			fFetchBodies;
 	uint32					fBodyFetchLimit;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	std::set<uint32>		fRequested;
+// SPDX-SnippetEnd
 	entry_ref				fRef;
 	BFile					fFile;
 	status_t				fFetchStatus;
@@ -641,6 +693,11 @@ public:
 		fEntries(entries),
 		fFlags(flags)
 	{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fUIDValidity = folder.UIDValidity();
+// SPDX-SnippetEnd
 	}
 
 	virtual status_t Process(IMAPConnectionWorker& worker)
@@ -653,6 +710,13 @@ public:
 
 		status_t status = WorkerPrivate(worker).SelectMailbox(fFolder);
 		if (status == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The UID is of another message now, or of none.
+			if (fFolder.UIDValidity() != fUIDValidity)
+				return B_OK;
+// SPDX-SnippetEnd
 			IMAP::Protocol& protocol = WorkerPrivate(worker).Protocol();
 			IMAP::SetFlagsCommand set(fUID, fFlags);
 			status = protocol.ProcessCommand(set);
@@ -672,6 +736,11 @@ private:
 	MessageUIDList			fEntries;
 	uint32					fUID;
 	uint32					fFlags;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uint32					fUIDValidity;
+// SPDX-SnippetEnd
 };
 
 
@@ -685,6 +754,10 @@ private:
 	file is removed, and the check that follows fetches the message in its
 	new folder. When the server refuses, a moved file goes back where it
 	came from.
+
+	"OK" does not say that the message was there: a UID that is gone is not
+	an error (RFC 3501, 6.4.8). Then the file may be the last copy, and it
+	stays, as a file of this computer only.
 */
 class MoveMessageCommand : public WorkerCommand {
 public:
@@ -693,7 +766,8 @@ public:
 		:
 		fFolder(folder),
 		fTarget(target),
-		fUID(uid)
+		fUID(uid),
+		fUIDValidity(folder.UIDValidity())
 	{
 		// The target by its name, not by its folder object: a move kept
 		// from before a restart is sent the same way (code review L6).
@@ -709,6 +783,24 @@ public:
 		BString destination;
 		IMAP::CopiedMessages copied;
 		status_t status = workerPrivate.SelectMailbox(fFolder);
+		if (status == B_OK && fFolder.UIDValidity() != fUIDValidity) {
+			// The UID is of another message now, or of none.
+			IMAPFolder::KeepAsCopy(fMovedRef, fUID);
+			return B_OK;
+		}
+
+		// With UIDPLUS the server says what it moved (COPYUID). Without it,
+		// this is the only way to know that there is something to move.
+		bool exists = false;
+		if (status == B_OK && !fTarget.IsEmpty()
+			&& !protocol.Capabilities().Contains("UIDPLUS")) {
+			IMAP::SearchCommand search(fUID);
+			status = protocol.ProcessCommand(search);
+			const MessageUIDList& found = search.UIDs();
+			exists = std::find(found.begin(), found.end(), fUID)
+				!= found.end();
+		}
+
 		if (status == B_OK) {
 			if (!fTarget.IsEmpty())
 				destination = fTarget;
@@ -736,9 +828,12 @@ public:
 		if (status == B_OK) {
 			fFolder.MoveDone(fUID);
 			if (!fTarget.IsEmpty() && !_Adopt(worker, copied)) {
-				// Only the person's own file; it may have changed since.
-				if (IMAPFolder::IsOwn(fMovedRef))
+				if (!exists && copied.uids.find(fUID) == copied.uids.end())
+					IMAPFolder::KeepAsCopy(fMovedRef, fUID);
+				else if (fFolder.IsMessage(fMovedRef, fUID)) {
+					// Only this message; the file may be another one by now.
 					BEntry(&fMovedRef).Remove();
+				}
 				// The worker that checks the target fetches the message
 				// there; it may be another one (code review W11, Dec
 				// 2026). Through the protocol's looper: a worker never
@@ -775,7 +870,7 @@ private:
 			= copied.uids.find(fUID);
 		IMAPFolder* target = worker.Owner().FolderNamed(fTarget);
 		if (found == copied.uids.end() || target == NULL
-			|| !IMAPFolder::IsOwn(fMovedRef)
+			|| !fFolder.IsMessage(fMovedRef, fUID)
 			|| !target->AdoptMessage(fMovedRef, copied.uidValidity,
 				found->second))
 			return false;
@@ -791,6 +886,7 @@ private:
 	BString					fTarget;
 	entry_ref				fMovedRef;
 	uint32					fUID;
+	uint32					fUIDValidity;
 };
 // SPDX-SnippetEnd
 

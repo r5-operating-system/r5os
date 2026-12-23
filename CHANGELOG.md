@@ -25,7 +25,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limit.** A message whose text was not downloaded yet is still fetched again after a move.
 
-**Tested.** `scripts/test-imap-copyuid.cpp` checks the UID sets on the host, 32 cases, and runs on every pull request. The test server passes its own test (`--self-test`). All changed files compile with the cross compiler. **Not tested:** not built into an image, and the add-on has not talked to a server yet.
+**Tested.** `scripts/test-imap-copyuid.cpp` checks the UID sets on the host, 32 cases, and runs on every pull request. The test server passes its own test (`--self-test`). All changed files compile with the cross compiler. The parser of the add-on itself was run on the host against eight answers, with flags in between, items in another order and short texts. **Not tested:** not built into an image, and the add-on has not talked to a server yet.
 
 ## 2026-12-23 - app_server: arcs with a gradient, direct windows and shared images
 
@@ -40,6 +40,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - 26: the barrier at the start of a frame covered reading what the frame before wrote, but not writing over it. The missing barriers inside a frame, the other half of this finding, came with #5567.
 
 **Tested.** Every changed file compiles with the cross compiler. In QEMU: scrolling in Terminal, Tracker, Writan and WebPositive leaves no old pixels, the desktop picture is right, GLTeapot and VulkanTeapot turn in their windows, and the three `5633 PASS` lines of `compositor-modes-test` are there. **Not tested:** a thick `StrokeArc()` with a gradient, and a GPU.
+- **Found in review, all able to lose mail:**
+  - A server may send the flags of a message that nobody asked for. The add-on took the data of the message before for it. A response now only counts when it brought data, for a message that was asked for. The items in it may come in any order.
+  - "OK" on a move does not say that the message was there. When the server does not say what it moved, and the message was not found first, the file stays on the computer. Before, it was removed.
+  - A file that is not completely downloaded is not taken over, and a second download of the text no longer comes after the part that was there already.
+  - A file is only taken over or removed when it still is the message that was moved.
+  - A move or a flag that waits is dropped when the server numbered the folder again (UIDVALIDITY): the number may be of another message.
+  - A folder that is asked for a message before the first check got to it is read then. The add-on waited for it forever.
 
 **Limits.** 25 and 27 need switches that are off by default, and 26 matters only with two frames in flight, on a real GPU.
 
