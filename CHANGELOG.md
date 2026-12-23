@@ -12,6 +12,57 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - BFS: a disk that refuses the log or metadata makes the volume read-only
+
+**Problem.** BFS went on when the disk refused a write to its log. The end of the log moved to an entry that was not on the disk, so a crash after that would replay old data. A metadata block that could not be written ended in a kernel panic, "no space in log after sync", as soon as the log was full ([#5847](https://github.com/r5-operating-system/r5os/issues/5847)). Found by reading the code in a review of #5808; not seen on a real disk.
+
+**What changed.** `docs/KERNEL.md`, "BFS on a disk that refuses writes", describes the rules.
+
+- Both writes to the log are checked, short ones too. When one fails, the end of the log does not move and the transaction stays open, so its owner can undo it.
+- When the log or the superblock cannot be written, or the log is full and cannot be emptied, the volume becomes read-only and the log says why. There is no panic. What is in the log stays valid for the next mount.
+- `sync` no longer loses the error of the log when the blocks after it could be written. Making a new BFS volume fails when its log cannot be written.
+- `FlushLogAndLockJournal()` and `Lock()` leave the journal in the right state after an error.
+- At an unmount after a failed write, the block cache could still call the journal that was already deleted. It cannot anymore.
+- When the last older entry was written at the same moment as a new one was added, the superblock could say that the log was empty. The end of the log and the list of entries now change together.
+- After an error the log flusher waits before it tries again. It used to try without a pause.
+
+**Chosen path.** The idea is that of Linux's jbd2: stop the journal, keep what is in it, refuse changes. No code was taken. A transaction is refused when it is done and not when it starts: most callers in BFS do not check whether it started, and would use a null pointer.
+
+**Limits.** One failed write to the log is enough; there is no second try, also not for a USB disk that comes back. Changes that were done but not in the log yet are lost, and `sync` says so. When a bad metadata block is still bad at the next mount, the volume is read-only then too. Errors of the drive's own write cache are still ignored, and `fsync()` on BFS does not write the log.
+
+**Tested.** The host test of BFS (`scripts/quality/host-tests.py`) has five new cases, with AddressSanitizer: `bfs_shell` on a disk that refuses the log, writes only half of it, or refuses the superblock, one metadata block, or the log of a new volume. It uses the real journal code with the simple block cache of `fs_shell`, not the one of the kernel. Not built into an image, not run in QEMU or on hardware.
+
+## 2026-12-23 - Installer: no lighter box behind "Set the time automatically"
+
+**Problem.** On the glass window of the installer the check box on "Location and keyboard" had a lighter box behind its text ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `install_glass_tree()` makes the views on the panel transparent and left every control alone, so the check box was filled with the opaque panel colour.
+
+**What changed.** A check box that lies straight on the glass panel is a glass view too (`set_view_glass()`), as the check box in the Wi-Fi window. Check boxes on a card, and the installer without glass, are drawn as before.
+
+**Limits.** #5810 stays open. The empty "Save log" button has no proven cause yet, and how a card shows the keyboard focus is a design choice for the owner.
+
+**Tested.** In QEMU, GPU mode without a GPU (Lavapipe), Try R5: no lighter box behind the text, and the letters stay the same after clicks, Tab and Space. **Not tested:** on a GPU, and with the GPU mode off.
+
+## 2026-12-23 - Archives: names with accents and tar.zst are kept whole
+
+**Problem.** `archive_writer_test` failed for every format but zip ([#5809](https://github.com/r5-operating-system/r5os/issues/5809)). tar, tar.gz, tar.bz2, tar.xz and tar.zst refused a file or folder with a letter outside ASCII in its name. 7z took it, but the name was gone when the archive was opened. A tar.zst lost its end: the last file could not be read, and files after it were missing. Compress in Tracker writes through the same class.
+
+**Causes, both shown on Linux** with a small program that makes the same calls on libarchive 3.8.11, built without iconv as in `distro/libarchive`:
+
+- **Names:** libarchive takes the character set of names from the locale. A program that sets none has the "C" locale, and there libarchive cannot convert these letters.
+- **tar.zst:** libarchive fills its last block with zeros when it writes through callbacks. gzip, bzip2 and xz were not affected. The reader for zstd takes them for a broken frame and drops the last 128 KB in front of them.
+
+**What changed** (`distro/archive/add-ons/libarchive/LibArchiveAddOn.cpp`):
+
+- The calls that convert names run in a UTF-8 locale of that thread only, with `uselocale()`. The locale of the program does not change.
+- A tar is read in the "C" locale, because libarchive then hands over the names as they are. In a UTF-8 locale it would join an "e" and a separate accent into one letter.
+- Nothing is added behind the end of an archive any more, as when libarchive opens the file itself. This holds for every format.
+- 7z refuses a name that is not valid UTF-8. It used to store another name without saying so.
+- `archive_writer_test` also checks a name with a separate accent, an emoji, a link to such a name, and that the program's locale stays the same.
+
+**Limits.** libarchive joins separate accents when it reads a 7z, rar or cab, so such a name comes back with one letter instead of two. A tar.zst that an older R5 made still has the zeros and still misses its end in R5; other programs were not tried on it.
+
+**Tested.** The program on Linux: with the old calls the errors of the issue, with the new ones every name and every byte in tar, tar.gz, tar.zst and 7z. tar.bz2 and tar.xz were not in that program. In QEMU: `archive_writer_test` passes for all seven formats, with the special names. Compress in Tracker as zip and as 7z, on a folder with an accent in a file name: the opened archive has the same files. **Not tested:** Compress in Tracker for the tar formats, and opening rar and cab files.
+
 ## 2026-12-23 - Settings: lists show their scroll bar only when it is needed
 
 **Problem.** Every list on a Settings page had a gray scroll bar, also when all its rows fit ([#5661](https://github.com/r5-operating-system/r5os/issues/5661)).
