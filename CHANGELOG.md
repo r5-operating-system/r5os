@@ -111,6 +111,34 @@ The Archive Kit's zip writer has a new option for this, `"attributes"`, and `Add
 
 **Tested.** In QEMU (KVM). With two USB drives a menu asks which one, and the log is on the chosen drive and readable from another system. Without a USB drive it goes to the installation medium, with the explanation. "Copy files" in Recovery still lists the drives. **Not tested:** a DVD and a real computer.
 
+## 2026-12-23 - Recovery: Roll back and Restore work
+
+**Problem.** "Roll back updates" and "Restore R5 Operating System" could be chosen in Recovery, but answered "This version of recovery cannot do this yet". The call they waited for, `r5_update_install_offline()`, has been in the tree since 13 Dec 2026.
+
+**What changed.** `SystemRestore.cpp` in Recovery uses that call. Restore puts recovery's own packages on the R5 volume. Roll back makes the packages of the chosen state the newest again, as "Go back to before" in Settings does. Only packages that R5 has now are replaced; what is replaced is kept as an earlier state. The R5 volume is read-write only during this. The boot counter goes away after it, because the loader would otherwise keep starting the state in it. When nothing differs, Recovery says so. `r5_update_install_offline()` skipped a package whose file on the target was damaged; it is now known by its file name and replaced.
+
+**Limits.** "Recover with the latest version" stays hidden. A package that recovery's build needs and that R5 does not have is not added. As with "previous state" in the boot menu, no post-install scripts run.
+
+**Tested.** In QEMU (KVM, UEFI), on an installed disk where one package had been replaced by a newer one. Restore puts recovery's package back, and also a damaged one; R5 starts. A second time it says "Nothing had to be replaced". Roll back returns to the state before that, and R5 starts. A state with a damaged package is refused, and nothing changes. **Not tested:** a real update from the channel, the start after an update that failed, `r5update recovery` (it refuses a build that the update service did not install), and a real computer.
+
+## 2026-12-23 - Recovery: a connected USB drive is found, and packages are listed once
+
+**Problem.** Found in QEMU with the installer round.
+
+- A USB drive with FAT that was connected before the start was not offered in "Copy files", nor for "Save log": `mount_server` skips it at the start, and only mounts a drive that is plugged in later.
+- `package_daemon` wrote every package twice in `administrative/activated-packages` at the first boot: once as active, once as added. The system starts the same, but Restore then copied each package it replaced twice and left the second file in `system/packages`.
+- On "Choose a disk" the note about a Windows that is not fully shut down ran out of the window, so nobody could read what to do.
+- The two white cards of Restore and "Copy files" had a gray band behind their lines.
+
+**What changed.**
+
+- In recovery and on the installation medium `mount_server` mounts external drives at the start too, with the setting for removable drives. An installed R5 is unchanged.
+- The list names every package once. Disks that have the old list are read right: by Restore, Roll back, `r5_update_install_offline()` and "Go back" of the update service.
+- The note wraps.
+- The lines take the color of their card.
+
+**Tested.** In QEMU (KVM). A FAT drive that was connected before the start is in "Copy files" at once, also two drives. `activated-packages` has 127 lines, all different, on R5 and in recovery; Restore leaves one file per package. The lines have the color of their card. The note about Windows is on two lines and complete. **Not tested:** a real computer.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.

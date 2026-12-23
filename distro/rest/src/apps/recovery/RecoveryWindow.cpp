@@ -61,6 +61,7 @@
 #include <syscalls.h>
 
 #include "EraseAlert.h"
+#include "SystemRestore.h"
 #include "InstallerDefs.h"
 #include "InstallViews.h"
 #include "WorkerThread.h"
@@ -283,7 +284,7 @@ size_thread(void* data)
 
 struct ActionJob {
 	int32		action;
-	BString		root;
+	int32		partition;
 	BString		state;
 	BMessenger	target;
 };
@@ -294,20 +295,21 @@ action_thread(void* data)
 {
 	ActionJob* job = (ActionJob*)data;
 	status_t status = B_BAD_VALUE;
+	int32 replaced = 0;
 	switch (job->action) {
 		case kActionRollBack:
-			status = recovery_start_state_next(job->root.String(),
-				job->state.String());
+			status = recovery_roll_back(job->partition, job->state.String(),
+				replaced);
 			break;
 		case kActionRestore:
-			if (job->state.IsEmpty()) {
-				status = recovery_install_offline(job->root.String(),
-					"/boot");
-			} else
-				status = recovery_install_newest(job->root.String());
+			if (job->state.IsEmpty())
+				status = recovery_restore(job->partition, replaced);
+			else
+				status = recovery_install_newest();
 			break;
 	}
 	BMessage done(kMsgActionDone);
+	done.AddInt32("replaced", replaced);
 	done.AddInt32("status", status);
 	job->target.SendMessage(&done);
 	delete job;
@@ -665,6 +667,7 @@ RecoveryWindow::_BuildRestore()
 	list->GridLayout()->AddView(new InstallLabel(NULL,
 		B_TRANSLATE("Your files and settings"), 12.5f, false, 219), 1, 1);
 	what->GetLayout()->AddView(list);
+	list->AdoptParentColors();
 
 	BView* view = new BView("restorePage", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(10))
@@ -689,6 +692,7 @@ RecoveryWindow::_BuildCopy()
 
 	BAppearanceKit::BCard* homes = install_card("homesCard", 16, 12);
 	homes->GetLayout()->AddView(fHomeList);
+	fHomeList->AdoptParentColors();
 
 	BString folder;
 	folder.SetToFormat(B_TRANSLATE("The files are copied into a folder "
@@ -934,6 +938,7 @@ RecoveryWindow::_FillHomes()
 			message);
 		box->SetValue(B_CONTROL_ON);
 		fHomeList->GetLayout()->AddView(box);
+		box->AdoptParentColors();
 		if (job != NULL) {
 			job->homes.Add(owner->home);
 			job->skipUsers.AddItem(_IsAdministratorHome(owner) ? (void*)1
@@ -1297,7 +1302,7 @@ RecoveryWindow::_RollBack()
 	if (job == NULL)
 		return;
 	job->action = kActionRollBack;
-	job->root = fVolume.Path();
+	job->partition = fVolume.PartitionID();
 	job->state = state->folder;
 	job->target = BMessenger(this);
 	fAction = kActionRollBack;
@@ -1323,7 +1328,7 @@ RecoveryWindow::_Restore()
 	if (job == NULL)
 		return;
 	job->action = kActionRestore;
-	job->root = fVolume.Path();
+	job->partition = fVolume.PartitionID();
 	// An empty state is recovery's own build; "newest" the newest one.
 	if (fNewestCard->Value() == B_CONTROL_ON
 		&& !fNewestCard->IsHidden(fNewestCard)) {
@@ -1701,8 +1706,20 @@ RecoveryWindow::MessageReceived(BMessage* message)
 		case kMsgActionDone:
 		{
 			status_t status = message->GetInt32("status", B_ERROR);
+			// The action unmounted the R5 volume: read-only again, for
+			// what the person does next.
+			if (fVolume.FindAndMount() != B_OK) {
+				syslog(LOG_WARNING, "Recovery: the R5 volume is not mounted "
+					"again\n");
+			}
 			if (status != B_OK) {
 				_Failed(status);
+				break;
+			}
+			if (message->GetInt32("replaced", 0) == 0) {
+				_Finished(B_TRANSLATE("Nothing had to be replaced"),
+					B_TRANSLATE("The system files are the same already"),
+					B_TRANSLATE("Nothing has been changed."), false);
 				break;
 			}
 			switch (fAction) {
