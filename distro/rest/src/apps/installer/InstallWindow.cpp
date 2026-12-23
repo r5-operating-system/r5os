@@ -2003,7 +2003,7 @@ InstallWindow::_KeymapChosen(BMessage* message)
 {
 	// Used at once, as from the pill: root's Key_map, which the
 	// installation copies to Sign in and the new account
-	// (r5_carry_settings()). The pill shows it through
+	// (WorkerThread::_CarrySettings()). The pill shows it through
 	// B_KEY_MAP_LOADED.
 	entry_ref ref;
 	if (message->FindRef("ref", &ref) == B_OK
@@ -2580,7 +2580,7 @@ InstallWindow::_InstallFinished(const BMessage* message)
 	fConfirmField->SetText("");
 	// Without an entry in the firmware's start menu, or when BootNext
 	// failed, the next start may go to the stick again: Done says where to
-	// choose the disk (r5_add_boot_entry(), section 7).
+	// choose the disk (WorkerThread::_AddBootEntry(), section 7).
 	bool ownFolder = message->GetBool("own folder", false);
 	status_t bootEntry = message->GetInt32("boot entry", B_NOT_SUPPORTED);
 	bool noEntry = message->GetInt32("boot entry number", -1) < 0;
