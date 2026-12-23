@@ -122,6 +122,14 @@ DirectoryIterator::Get(char* name, size_t* _nameLength, ino_t* _id)
 	if (entry->Length() == 0 || entry->InodeID() == 0)
 		return B_BAD_DATA;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The caller would take what is in its buffer for the name.
+	if (entry->NameLength() == 0)
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
+
 	if (entry->NameLength() != 0) {
 		size_t length = entry->NameLength();
 
@@ -229,7 +237,14 @@ DirectoryIterator::Next()
 			block = cached.SetTo(fPhysicalBlock);
 			if (block == NULL)
 				return B_IO_ERROR;
-			ASSERT(_CheckBlock(block) == B_OK);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Its entries can't be found, so it must not count as empty.
+			status = _CheckBlock(block);
+			if (status != B_OK)
+				return status;
+			// SPDX-SnippetEnd
 
 		} else if (fDisplacement > fBlockSize) {
 			TRACE("The entry isn't block aligned.\n");
@@ -272,6 +287,12 @@ DirectoryIterator::Restart()
 	fLogicalBlock = fStartLogicalBlock;
 	fPhysicalBlock = fStartPhysicalBlock;
 	fDisplacement = fPreviousDisplacement = fStartDisplacement;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fParent != NULL)
+		fParent->Restart();
+	// SPDX-SnippetEnd
 }
 
 
@@ -280,6 +301,17 @@ DirectoryIterator::AddEntry(Transaction& transaction, const char* name,
 	size_t _nameLength, ino_t id, uint8 type)
 {
 	TRACE("DirectoryIterator::AddEntry(%s, ...)\n", name);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fInitStatus != B_OK)
+		return fInitStatus;
+	// The index can't be used, so there is no saying where the entry belongs.
+	// Its own blocks look like unused entries.
+	if (!fIndexing && fDirectory->IsIndexed())
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	uint8 nameLength = _nameLength > EXT2_NAME_LENGTH ? EXT2_NAME_LENGTH
 		: _nameLength;
@@ -295,7 +327,20 @@ DirectoryIterator::AddEntry(Transaction& transaction, const char* name,
 				pos);
 		} else if (status != B_DEVICE_FULL)
 			return status;
-		
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The hash belongs to this block: another one is no choice.
+		if (fIndexing) {
+			status = fParent->CheckSpaceForNewEntry();
+			if (status != B_OK)
+				return status;
+			status = B_ENTRY_NOT_FOUND;
+			break;
+		}
+		// SPDX-SnippetEnd
+
 		fDisplacement = 0;
 		status = _NextBlock();
 		if (status == B_OK)
@@ -311,7 +356,6 @@ DirectoryIterator::AddEntry(Transaction& transaction, const char* name,
 
 	if (fIndexing) {
 		TRACE("DirectoryIterator::AddEntry(): Adding another HTree leaf\n");
-		fNumBlocks += fParent->BlocksNeededForNewEntry();
 	} else if (firstSplit) {
 		// Allocate another block (fNumBlocks should become 3)
 		TRACE("DirectoryIterator::AddEntry(): Creating index for directory\n");
@@ -334,8 +378,12 @@ DirectoryIterator::AddEntry(Transaction& transaction, const char* name,
 	if (status != B_OK)
 		return status;
 
-	return _AddEntry(transaction, name, nameLength, id, type, fBlockSize, 0,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return _AddEntry(transaction, name, nameLength, id, type, _MaxSize(), 0,
 		false);
+	// SPDX-SnippetEnd
 }
 
 
@@ -346,10 +394,18 @@ DirectoryIterator::FindEntry(const char* name, ino_t* _id)
 	char buffer[EXT2_NAME_LENGTH + 1];
 	ino_t id;
 
-	status_t status = B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = fInitStatus;
+	// SPDX-SnippetEnd
 	size_t length = strlen(name);
 	while (status == B_OK) {
-		size_t nameLength = EXT2_NAME_LENGTH;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		size_t nameLength = sizeof(buffer);
+		// SPDX-SnippetEnd
 		status = Get(buffer, &nameLength, &id);
 		if (status == B_OK) {
 			if (length == nameLength 
@@ -396,20 +452,16 @@ DirectoryIterator::RemoveEntry(Transaction& transaction)
 		fPreviousDisplacement = fDisplacement;
 		fDisplacement += previousEntry->Length();
 
-		if (fDisplacement == maxSize) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (fDisplacement >= maxSize) {
 			previousEntry->SetInodeID(0);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			fDirectory->SetDirEntryChecksum(block);
-			// SPDX-SnippetEnd
 			fDisplacement = 0;
 			return B_OK;
-		} else if (fDisplacement > maxSize) {
-			TRACE("DirectoryIterator::RemoveEntry(): Entry isn't aligned to "
-				"block entry.");
-			return B_BAD_DATA;
 		}
+		// SPDX-SnippetEnd
 
 		dirEntry = (ext2_dir_entry*)&block[fDisplacement];
 		// SPDX-SnippetBegin
@@ -425,9 +477,11 @@ DirectoryIterator::RemoveEntry(Transaction& transaction)
 
 		fDirectory->SetDirEntryChecksum(block);
 
-		ASSERT(_CheckBlock(block) == B_OK);
-
-		return B_OK;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		return _CheckBlock(block);
+		// SPDX-SnippetEnd
 	}
 
 	TRACE("DirectoryIterator::RemoveEntry() fDisplacement %" B_PRIu32 "\n",
@@ -464,9 +518,11 @@ DirectoryIterator::RemoveEntry(Transaction& transaction)
 
 	fDirectory->SetDirEntryChecksum(block);
 
-	ASSERT(_CheckBlock(block) == B_OK);
-
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return _CheckBlock(block);
+	// SPDX-SnippetEnd
 }
 
 
@@ -513,11 +569,9 @@ DirectoryIterator::ChangeEntry(Transaction& transaction, ino_t id,
 		_SetHTreeEntryChecksum(block, offset, root->count_limit->Count());
 	} else
 		fDirectory->SetDirEntryChecksum(block);
+
+	return _CheckBlock(block);
 	// SPDX-SnippetEnd
-
-	ASSERT(_CheckBlock(block) == B_OK);
-
-	return B_OK;
 }
 
 
@@ -544,7 +598,12 @@ DirectoryIterator::_AllocateBestEntryInBlock(uint8 nameLength, uint16& pos,
 	uint32 maxSize = _MaxSize();
 	
 	uint16 bestPos = maxSize;
-	uint16 bestLength = maxSize;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// more than an entirely unused block has
+	uint32 bestLength = maxSize + 1;
+	// SPDX-SnippetEnd
 	uint16 bestRealLength = maxSize;
 	ext2_dir_entry* dirEntry;
 	
@@ -557,7 +616,12 @@ DirectoryIterator::_AllocateBestEntryInBlock(uint8 nameLength, uint16& pos,
 		}
 
 		uint16 realLength = EXT2_DIR_REC_LEN(dirEntry->NameLength());
-		uint16 emptySpace = dirEntry->Length();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// An entry may reach over the checksum at the end of the block.
+		uint16 emptySpace = min_c(dirEntry->Length(), maxSize - pos);
+		// SPDX-SnippetEnd
 		if (dirEntry->InodeID() != 0)
 			emptySpace -= realLength;
 		if (emptySpace == requiredLength) {
@@ -598,7 +662,13 @@ DirectoryIterator::_AddEntry(Transaction& transaction, const char* name,
 		hasPrevious ? 't' : 'f');
 	CachedBlock cached(fVolume);
 
-	uint8* block = cached.SetToWritable(transaction, fPhysicalBlock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A new block still has what the disk had there.
+	uint8* block = cached.SetToWritable(transaction, fPhysicalBlock,
+		!hasPrevious);
+	// SPDX-SnippetEnd
 	if (block == NULL)
 		return B_IO_ERROR;
 	// SPDX-SnippetBegin
@@ -606,20 +676,35 @@ DirectoryIterator::_AddEntry(Transaction& transaction, const char* name,
 	// SPDX-License-Identifier: MIT
 	// Ported from RenkuOS a345d71a9a.
 
-	status_t blockStatus = _CheckBlock(block);
+	status_t blockStatus = hasPrevious ? _CheckBlock(block) : B_OK;
 	if (blockStatus != B_OK)
 		return blockStatus;
 	// SPDX-SnippetEnd
 
 	ext2_dir_entry* dirEntry = (ext2_dir_entry*)&block[pos];
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (hasPrevious) {
-		uint16 previousLength = dirEntry->Length();
-		dirEntry->SetLength(newLength);
+		const uint16 previousLength = min_c(dirEntry->Length(),
+			_MaxSize() - pos);
+		if (dirEntry->InodeID() == 0) {
+			// Linux leaves the first entry of a block there when its file is
+			// removed. The new one takes its place, with all of its length.
+			newLength = previousLength;
+		} else {
+			if (newLength >= previousLength)
+				return B_BAD_DATA;
+			dirEntry->SetLength(newLength);
 
-		dirEntry = (ext2_dir_entry*)&block[pos + newLength];
-		newLength = previousLength - newLength;
+			dirEntry = (ext2_dir_entry*)&block[pos + newLength];
+			newLength = previousLength - newLength;
+		}
 	}
+	if (newLength < EXT2_DIR_REC_LEN(nameLength))
+		return B_BAD_DATA;
+	// SPDX-SnippetEnd
 
 	dirEntry->SetLength(newLength);
 	dirEntry->name_length = nameLength;
@@ -629,11 +714,14 @@ DirectoryIterator::_AddEntry(Transaction& transaction, const char* name,
 
 	fDirectory->SetDirEntryChecksum(block);
 
-	ASSERT(_CheckBlock(block) == B_OK);
-
 	TRACE("DirectoryIterator::_AddEntry(): Done\n");
 
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// An error undoes the transaction.
+	return _CheckBlock(block);
+	// SPDX-SnippetEnd
 }
 
 
@@ -657,6 +745,11 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 	uint32 maxSize = _MaxSize();
 
 	// Prepare block to hold the first half of the entries and fill the buffer
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	CachedBlock cachedRoot(fVolume);
+	// SPDX-SnippetEnd
 	CachedBlock cachedFirst(fVolume);
 
 	if (firstSplit) {
@@ -676,7 +769,12 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 			return status;
 	}
 
-	uint8* firstBlock = cachedFirst.SetToWritable(transaction, fPhysicalBlock);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint8* firstBlock = cachedFirst.SetToWritable(transaction, fPhysicalBlock,
+		firstSplit);
+	// SPDX-SnippetEnd
 	uint8* secondBlock = NULL;
 	if (firstBlock == NULL)
 		return B_IO_ERROR;
@@ -691,8 +789,13 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 		fDirectory->Node().SetFlag(EXT2_INODE_INDEXED);
 		HTreeRoot* root;
 
-		secondBlock = cachedFirst.SetToWritable(transaction,
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The first block is still needed: it can't share its CachedBlock.
+		secondBlock = cachedRoot.SetToWritable(transaction,
 			firstPhysicalBlock, true);
+		// SPDX-SnippetEnd
 		if (secondBlock == NULL)
 			return B_IO_ERROR;
 
@@ -736,7 +839,27 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 	if (status != B_OK)
 		return status;
 
-	uint32 displacement = firstSplit ? 2 * (sizeof(HTreeFakeDirEntry) + 4) : 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	uint32 displacement = 0;
+	if (firstSplit) {
+		// "." and ".." stay in the first block. If the file after ".." was
+		// removed, its space belongs to "..", and may still look like an entry.
+		const HTreeRoot* oldRoot = (const HTreeRoot*)buffer;
+		const uint32 dotLength = sizeof(HTreeFakeDirEntry) + 4;
+		const ext2_dir_entry* dotdot
+			= (const ext2_dir_entry*)&buffer[dotLength];
+		if (((const ext2_dir_entry*)buffer)->Length() != dotLength
+			|| oldRoot->dot.name_length != 1 || oldRoot->dot_entry_name[0] != '.'
+			|| dotdot->NameLength() != 2 || memcmp(dotdot->name, "..", 2) != 0) {
+			return B_BAD_DATA;
+		}
+		displacement = dotLength + dotdot->Length();
+	}
+
+	uint32 totalLength = 0;
+	// SPDX-SnippetEnd
 
 	HashedEntry entry;
 	ext2_dir_entry* dirEntry = NULL;
@@ -744,6 +867,17 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 	while (displacement < maxSize) {
 		entry.position = &buffer[displacement];
 		dirEntry = (ext2_dir_entry*)entry.position;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		displacement += dirEntry->Length();
+		if (dirEntry->InodeID() == 0)
+			continue;
+		if (dirEntry->NameLength() == 0)
+			return B_BAD_DATA;
+		totalLength += EXT2_DIR_REC_LEN(dirEntry->NameLength());
+		// SPDX-SnippetEnd
 
 		TRACE("DirectoryIterator::_SplitIndexedBlock(): pos: %p, name "
 			"length: %u, entry length: %u\n", entry.position,
@@ -760,12 +894,16 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 		status = entrySet.Insert(entry);
 		if (status != B_OK)
 			return status;
-
-		displacement += dirEntry->Length();
 	}
 
 	// Prepare the new entry to be included as well
-	ext2_dir_entry newEntry;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// ext2_dir_entry is smaller than the longest entry.
+	uint8 newEntryBuffer[EXT2_DIR_REC_LEN(EXT2_NAME_LENGTH)] = {};
+	ext2_dir_entry& newEntry = *(ext2_dir_entry*)newEntryBuffer;
+	// SPDX-SnippetEnd
 
 	uint16 newLength = EXT2_DIR_REC_LEN(nameLength);
 
@@ -780,60 +918,51 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 	TRACE("DirectoryIterator::_SplitIndexedBlock(): %s -> %" B_PRIu32 "\n",
 		name, entry.hash);
 
-	entrySet.Insert(entry);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = entrySet.Insert(entry);
+	if (status != B_OK)
+		return status;
+	totalLength += newLength;
+	if (entrySet.Count() < 2)
+		return B_BAD_DATA;
 
-	// Move first half of entries to the first block
+	// Move the first half of the entries to the first block. What counts is
+	// their size: half of their number may be more than a block. There is always
+	// an entry left for the second block.
 	VectorSet<HashedEntry>::Iterator iterator = entrySet.Begin();
-	int32 median = entrySet.Count() / 2;
+	uint32 previousHash;
+	uint16 oldLength;
 	displacement = 0;
-	TRACE("DirectoryIterator::_SplitIndexedBlock(): Count: %" B_PRId32
-		", median: %" B_PRId32 "\n", entrySet.Count(), median);
 
-	uint32 previousHash = (*iterator).hash;
-
-	for (int32 i = 0; i < median; ++i) {
+	do {
 		dirEntry = (ext2_dir_entry*)(*iterator).position;
 		previousHash = (*iterator).hash;
 
-		uint32 realLength = EXT2_DIR_REC_LEN(dirEntry->name_length);
+		oldLength = EXT2_DIR_REC_LEN(dirEntry->name_length);
 
-		dirEntry->SetLength((uint16)realLength);
-		memcpy(&firstBlock[displacement], dirEntry, realLength);
+		dirEntry->SetLength(oldLength);
+		memcpy(&firstBlock[displacement], dirEntry, oldLength);
 
-		displacement += realLength;
+		displacement += oldLength;
 		iterator++;
-	}
+		dirEntry = (ext2_dir_entry*)(*iterator).position;
+	} while (displacement + EXT2_DIR_REC_LEN(dirEntry->name_length)
+		<= totalLength / 2);
 
 	// Update last entry in the block
-	uint16 oldLength = dirEntry->Length();
 	dirEntry = (ext2_dir_entry*)&firstBlock[displacement - oldLength];
 	dirEntry->SetLength(maxSize - displacement + oldLength);
 
 	fDirectory->SetDirEntryChecksum(firstBlock);
 
-	bool collision = false;
-
-	while (iterator != entrySet.End() && (*iterator).hash == previousHash) {
-		// Keep collisions on the same block
-		TRACE("DirectoryIterator::_SplitIndexedBlock(): Handling collisions\n");
-
-		// This isn't the ideal solution, but it is a rare occurance
-		dirEntry = (ext2_dir_entry*)(*iterator).position;
-
-		if (displacement + dirEntry->Length() > maxSize) {
-			// Doesn't fit on the block
-			collision = true;
-			break;
-		}
-
-		memcpy(&firstBlock[displacement], dirEntry, dirEntry->Length());
-
-		displacement += dirEntry->Length();
-		iterator++;
-	}
-
-	// Save the hash to store in the parent
-	uint32 medianHash = (*iterator).hash;
+	// The hash of the second block in the index. Its lowest bit says that the
+	// first block ends with the same hash.
+	uint32 secondHash = (*iterator).hash;
+	if (secondHash == previousHash)
+		secondHash |= 1;
+	// SPDX-SnippetEnd
 
 	// Update parent
 	if (firstSplit) {
@@ -844,7 +973,11 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 		
 		++htreeEntry;
 		htreeEntry->SetBlock(2);
-		htreeEntry->SetHash(medianHash);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		htreeEntry->SetHash(secondHash);
+		// SPDX-SnippetEnd
 
 
 		off_t start = (off_t)root->root_info_length
@@ -863,8 +996,11 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 		status = fParent->Init();
 	}
 	else {
-		status = fParent->InsertEntry(transaction, medianHash, fNumBlocks - 1,
-			newBlocksPos, collision);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = fParent->InsertEntry(transaction, secondHash, newBlocksPos);
+		// SPDX-SnippetEnd
 	}
 	if (status != B_OK)
 		return status;
@@ -879,8 +1015,12 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 		return status;
 
 	CachedBlock cachedSecond(fVolume);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	secondBlock = cachedSecond.SetToWritable(transaction,
-		fPhysicalBlock);
+		fPhysicalBlock, true);
+	// SPDX-SnippetEnd
 	if (secondBlock == NULL)
 		return B_IO_ERROR;
 
@@ -907,11 +1047,15 @@ DirectoryIterator::_SplitIndexedBlock(Transaction& transaction,
 
 	fDirectory->SetDirEntryChecksum(secondBlock);
 
-	ASSERT(_CheckBlock(firstBlock) == B_OK);
-	ASSERT(_CheckBlock(secondBlock) == B_OK);
-
 	TRACE("DirectoryIterator::_SplitIndexedBlock(): Done\n");
-	return B_OK;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = _CheckBlock(firstBlock);
+	if (status != B_OK)
+		return status;
+	return _CheckBlock(secondBlock);
+	// SPDX-SnippetEnd
 }
 
 
@@ -921,14 +1065,6 @@ DirectoryIterator::_NextBlock()
 	TRACE("DirectoryIterator::_NextBlock()\n");
 	if (fIndexing) {
 		TRACE("DirectoryIterator::_NextBlock(): Indexing\n");
-		if (!fParent->HasCollision()) {
-			TRACE("DirectoryIterator::_NextBlock(): next block doesn't "
-				"contain collisions from previous block\n");
-#ifndef COLLISION_TEST
-			return B_ENTRY_NOT_FOUND;
-#endif
-		}
-
 		return fParent->GetNext(fLogicalBlock);
 	}
 
@@ -969,23 +1105,28 @@ DirectoryIterator::_CheckBlock(const uint8* buffer)
 		maxSize -= sizeof(ext2_dir_entry_tail);
 
 	uint16 pos = 0;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
+	// SPDX-License-Identifier: MIT
+	// Ported from RenkuOS a345d71a9a.
 	while (pos < maxSize) {
 		const ext2_dir_entry *dirEntry = (const ext2_dir_entry*)&buffer[pos];
 
 		if (!_CheckDirEntry(dirEntry, buffer)) {
 			TRACE("DirectoryIterator::_CheckBlock(): invalid "
 				"dirEntry pos %d\n", pos);
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 Janos Szenfner
-			// SPDX-License-Identifier: MIT
-			// Ported from RenkuOS a345d71a9a.
 			return B_BAD_DATA;
 		}
 
 		pos += dirEntry->Length();
 	}
-	return B_OK;
-			// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The blocks of an index have no room for a checksum of this kind.
+	return pos == maxSize || pos == fBlockSize ? B_OK : B_BAD_DATA;
+	// SPDX-SnippetEnd
 }
 
 

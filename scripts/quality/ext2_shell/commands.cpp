@@ -8,8 +8,12 @@
 // mv moves into an existing directory, and its rm looks before it removes.
 
 
+#include <stdlib.h>
+
 #include "fssh.h"
 #include "fssh_errors.h"
+#include "fssh_node_monitor.h"
+#include "fssh_stat.h"
 #include "syscalls.h"
 
 
@@ -35,6 +39,18 @@ command_rmdir(int argc, const char* const* argv)
 
 
 static fssh_status_t
+command_truncate(int argc, const char* const* argv)
+{
+	if (argc != 3)
+		return FSSH_B_BAD_VALUE;
+	struct fssh_stat stat = {};
+	stat.fssh_st_size = strtoll(argv[2], NULL, 10);
+	return _kern_write_stat(-1, argv[1], false, &stat, sizeof(stat),
+		FSSH_B_STAT_SIZE);
+}
+
+
+static fssh_status_t
 command_unlink(int argc, const char* const* argv)
 {
 	if (argc != 2)
@@ -50,6 +66,8 @@ register_additional_commands()
 		"rename(2)");
 	CommandManager::Default()->AddCommand(command_rmdir, "rmdir",
 		"rmdir(2)");
+	CommandManager::Default()->AddCommand(command_truncate, "truncate",
+		"truncate(2)");
 	CommandManager::Default()->AddCommand(command_unlink, "unlink",
 		"unlink(2)");
 }

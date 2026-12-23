@@ -27,13 +27,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Parent folders in a loop on a damaged disk: the move never ended.
 - At unmount the root folder was read after it had been freed, and new files used an uninitialised field when they set their times.
 
-**What changed.** `ext2_rename()`, `ext2_remove_dir()` and `ext2_unlink()` check first: `B_DIRECTORY_NOT_EMPTY`, `B_IS_A_DIRECTORY`, `B_NOT_A_DIRECTORY`, `B_BAD_VALUE` for a folder into itself, `EMLINK` for a full parent. A folder that cannot be read as a whole is not removed. Link counts follow Linux's `ext4_rename()`. An error now undoes the whole move, and other programs hear about it only when it is done. The files are the R5 copies in `distro/kernel` and `distro/rest`.
+A review of the first version, and the tests made for it, found more in the code a move uses to add, find and remove names. Old Haiku code too:
 
-**Test.** `scripts/quality/host-tests.py` has a new group `ext2`: the file system runs inside fs_shell on Linux, 43 cases on four kinds of volume, and `e2fsck` judges each volume. It is skipped on GitHub until the workflow checks out `haiku/src/add-ons/kernel/file_systems/ext2`.
+- Linux leaves an unused entry at the start of a folder block when its file is removed. Adding a name there wrote past the space it had.
+- The check for an empty folder skipped what it could not read. A damaged block now counts as damage, not as empty.
+- Making a large folder grow lost the note that two blocks share a hash. A name could then not be found, or be added twice. The first split of a folder could write entries over each other, or never end.
+- A folder whose index is full caused a panic. It now gives "No space left on device". Splitting the index is [#3638](https://github.com/r5-operating-system/r5os/issues/3638).
+- When a file or folder on ext4 with checksums got a new extent, its generation number was overwritten, and with it all its folder checksums were wrong.
+- The number of blocks in a file or folder left out the blocks that list the others.
+- On ext3, a new file could get zeros in it: the old block list of a removed file was written over its data. The block cache now drops such blocks when they are used again, as in BFS.
+- Removing or shortening a file with holes never ended on ext4, and caused a panic on ext2 and ext3.
+- After a failed transaction the free counts in memory stayed changed.
+- Folder times did not change when a name was added or removed.
 
-**Tested.** On the host with AddressSanitizer and UBSan: all 172 pass. With the old code 95 of them failed, not counting the fault at unmount, which made every one fail. The four source files compile with the cross compiler without warnings. **Not tested:** in R5 itself, and on a real disk. `scripts/ext2-rename-guest.sh` is for that; on Linux it passes.
+**What changed.** `ext2_rename()`, `ext2_remove_dir()` and `ext2_unlink()` check first: `B_DIRECTORY_NOT_EMPTY`, `B_IS_A_DIRECTORY`, `B_NOT_A_DIRECTORY`, `B_BAD_VALUE` for a folder into itself, `EMLINK` for a full parent, before anything is allocated. Moving a folder to another parent needs write permission on that folder, as on Linux. A folder that cannot be read as a whole is not removed. Link counts follow Linux's `ext4_rename()`. An error now undoes the whole move, and other programs hear about it only when it is done. The files are the R5 copies in `distro/kernel` and `distro/rest`.
 
-**Not changed.** Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
+**Test.** `scripts/quality/host-tests.py` has a new group `ext2`: the file system runs inside fs_shell on Linux, 62 cases on six kinds of volume, and `e2fsck` judges each volume. It is skipped on GitHub until the workflow checks out `haiku/src/add-ons/kernel/file_systems/ext2`.
+
+**Tested.** On the host with AddressSanitizer and UBSan: all 370 pass. The first version of this change failed 102 of them. The first 172 cases were also run on the code before it: 95 failed, not counting the fault at unmount, which made every one fail. The changed source files compile with the cross compiler; the only warnings are old ones in `DataStream.cpp` about a packed structure. **Not tested:** in R5 itself, and on a real disk. `scripts/ext2-rename-guest.sh` is for that; on Linux it passes.
+
+**Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole still panics ([#1053](https://github.com/r5-operating-system/r5os/issues/1053)). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
 
 ## 2026-12-23 - Tests: three stale host tests run again
 

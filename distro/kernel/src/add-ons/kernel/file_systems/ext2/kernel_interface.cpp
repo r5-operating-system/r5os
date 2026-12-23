@@ -889,30 +889,78 @@ ext2_link(fs_volume* volume, fs_vnode* dir, const char* name, fs_vnode* node)
 /*!	Returns \c B_OK if \a directory holds only "." and "..",
 	\c B_DIRECTORY_NOT_EMPTY if it holds more, and another error if it cannot be
 	read as a whole: a directory that is not known to be empty has to stay.
+	DirectoryIterator steps over unused entries, this looks at every byte.
 */
 static status_t
 check_directory_empty(Inode* directory)
 {
-	DirectoryIterator iterator(directory);
-	status_t status = iterator.InitCheck();
+	Volume* volume = directory->GetVolume();
+	const uint32 blockSize = volume->BlockSize();
+	const uint32 entriesSize = volume->HasMetaGroupChecksumFeature()
+		? blockSize - sizeof(ext2_dir_entry_tail) : blockSize;
+	const off_t size = directory->Size();
+	if (size <= 0 || size % blockSize != 0)
+		return B_BAD_DATA;
 
-	while (status == B_OK) {
-		char name[EXT2_NAME_LENGTH + 1];
-		size_t length = sizeof(name);
-		ino_t id;
-		status = iterator.Get(name, &length, &id);
-		if (status == B_OK && strcmp(name, ".") != 0
-			&& strcmp(name, "..") != 0) {
-			return B_DIRECTORY_NOT_EMPTY;
+	CachedBlock cached(volume);
+	for (off_t position = 0; position < size; position += blockSize) {
+		fsblock_t blockNumber;
+		status_t status = directory->FindBlock(position, blockNumber);
+		if (status != B_OK)
+			return status;
+		if (blockNumber == 0) {
+			// a hole
+			return B_BAD_DATA;
 		}
 
-		// An unused entry is B_BAD_DATA here. If the block itself is damaged,
-		// Next() reports it, too.
-		if (status == B_OK || status == B_BAD_DATA)
-			status = iterator.Next();
+		const uint8* block = cached.SetTo(blockNumber);
+		if (block == NULL)
+			return B_IO_ERROR;
+
+		uint32 index = 0;
+		uint32 offset = 0;
+		for (; offset < entriesSize; index++) {
+			const ext2_dir_entry* entry = (const ext2_dir_entry*)&block[offset];
+			const uint32 length = entry->Length();
+			const uint8 nameLength = entry->NameLength();
+			if (length < (uint32)EXT2_DIR_REC_LEN(1) || length % 4 != 0
+				|| length < (uint32)EXT2_DIR_REC_LEN(nameLength)
+				|| length > blockSize - offset) {
+				return B_BAD_DATA;
+			}
+
+			if (position == 0 && index < 2) {
+				if (entry->InodeID() == 0 || nameLength != index + 1
+					|| memcmp(entry->name, "..", nameLength) != 0) {
+					return B_BAD_DATA;
+				}
+			} else if (entry->InodeID() != 0)
+				return nameLength == 0 ? B_BAD_DATA : B_DIRECTORY_NOT_EMPTY;
+
+			offset += length;
+		}
+
+		// The blocks of an index are one unused entry, up to the very end.
+		if ((offset != entriesSize && offset != blockSize)
+			|| (position == 0 && index < 2)) {
+			return B_BAD_DATA;
+		}
 	}
 
-	return status == B_ENTRY_NOT_FOUND ? B_OK : status;
+	return B_OK;
+}
+
+
+/*!	Sets the times of a directory whose entries changed, and writes it back. */
+static status_t
+update_directory(Transaction& transaction, Inode* directory)
+{
+	struct timespec now;
+	Inode::_BigtimeToTimespec(real_time_clock_usecs(), &now);
+	directory->SetModificationTime(&now);
+	directory->SetChangeTime(&now);
+
+	return directory->WriteBack(transaction);
 }
 
 
@@ -926,7 +974,7 @@ remove_subdirectory_link(Transaction& transaction, Inode* directory)
 	if (directory->Node().NumLinks() > 2)
 		directory->Node().SetNumLinks(directory->Node().NumLinks() - 1);
 
-	return directory->WriteBack(transaction);
+	return update_directory(transaction, directory);
 }
 
 
@@ -1057,6 +1105,14 @@ ext2_unlink(fs_volume* _volume, fs_vnode* _directory, const char* name)
 		status = directoryIterator->RemoveEntry(transaction);
 		if (status != B_OK)
 			return status;
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status = update_directory(transaction, directory);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 	entry_cache_remove(volume->ID(), directory->ID(), name);
 
@@ -1135,6 +1191,11 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 	const bool parentChanged = oldDirectory != newDirectory
 		&& inode->IsDirectory();
 	if (parentChanged) {
+		// its ".." changes
+		status = inode->CheckPermissions(W_OK);
+		if (status != B_OK)
+			return status;
+
 		status = check_not_below(volume, newDirectory, oldID,
 			oldDirectory->ID());
 		if (status != B_OK)
@@ -1268,6 +1329,19 @@ ext2_rename(fs_volume* _volume, fs_vnode* _oldDir, const char* oldName,
 			return status;
 		// SPDX-SnippetEnd
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status = update_directory(transaction, oldDirectory);
+	if (status == B_OK && oldDirectory != newDirectory)
+		status = update_directory(transaction, newDirectory);
+	if (status != B_OK)
+		return status;
+	struct timespec now;
+	Inode::_BigtimeToTimespec(real_time_clock_usecs(), &now);
+	inode->SetChangeTime(&now);
+	// SPDX-SnippetEnd
 
 	status = inode->WriteBack(transaction);
 	if (status != B_OK)

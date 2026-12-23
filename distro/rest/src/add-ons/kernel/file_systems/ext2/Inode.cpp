@@ -408,15 +408,6 @@ status_t
 Inode::InitDirectory(Transaction& transaction, Inode* parent)
 {
 	TRACE("Inode::InitDirectory()\n");
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (parent != NULL && !parent->IsIndexed()
-		&& parent->Node().NumLinks() >= EXT2_INODE_MAX_LINKS) {
-		return EMLINK;
-	}
-
-	// SPDX-SnippetEnd
 	uint32 blockSize = fVolume->BlockSize();
 
 	status_t status = Resize(transaction, blockSize);
@@ -595,6 +586,15 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 			return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (parent != NULL && S_ISDIR(mode) && !parent->IsIndexed()
+		&& parent->Node().NumLinks() >= EXT2_INODE_MAX_LINKS) {
+		return EMLINK;
+	}
+	// SPDX-SnippetEnd
+
 	TRACE("Inode::Create(): Allocating inode\n");
 	ino_t id;
 	status = volume->AllocateInode(transaction, parent, mode, id);
@@ -610,6 +610,18 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 			ERROR("Inode::Create(): AddEntry() failed\n");
 			return status;
 		}
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		struct timespec now;
+		_BigtimeToTimespec(real_time_clock_usecs(), &now);
+		parent->SetModificationTime(&now);
+		parent->SetChangeTime(&now);
+		status = parent->WriteBack(transaction);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 
 	TRACE("Inode::Create(): Creating inode\n");
@@ -871,18 +883,36 @@ Inode::_EnlargeDataStream(Transaction& transaction, off_t size)
 	off_t end = size == 0 ? 0 : (size - 1) / fVolume->BlockSize() + 1;
 	if (Flags() & EXT2_INODE_EXTENTS) {
 		ExtentStream stream(fVolume, this, &fNode.extent_stream, Size());
-		stream.Enlarge(transaction, end);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = stream.Enlarge(transaction, end);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 		ASSERT(stream.Check());
 	} else {
 		DataStream stream(fVolume, &fNode.stream, oldSize);
-		stream.Enlarge(transaction, end);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = stream.Enlarge(transaction, end);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 	TRACE("Inode::_EnlargeDataStream(): Setting size to %" B_PRIdOFF "\n",
 		size);
 	fNode.SetSize(size);
-	TRACE("Inode::_EnlargeDataStream(): Setting allocated block count to %"
-		B_PRIdOFF "\n", end);
-	return _SetNumBlocks(end * (fVolume->BlockSize() / 512));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// "end" is the number of blocks that were added, those of the stream itself
+	// included.
+	TRACE("Inode::_EnlargeDataStream(): Allocated %" B_PRIdOFF " blocks\n",
+		end);
+	return _SetNumBlocks(NumBlocks() + end * (fVolume->BlockSize() / 512));
+	// SPDX-SnippetEnd
 }
 
 
@@ -912,17 +942,35 @@ Inode::_ShrinkDataStream(Transaction& transaction, off_t size)
 	off_t end = size == 0 ? 0 : (size - 1) / fVolume->BlockSize() + 1;
 	if (Flags() & EXT2_INODE_EXTENTS) {
 		ExtentStream stream(fVolume, this, &fNode.extent_stream, Size());
-		stream.Shrink(transaction, end);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = stream.Shrink(transaction, end);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 		ASSERT(stream.Check());
 	} else {
 		DataStream stream(fVolume, &fNode.stream, oldSize);
-		stream.Shrink(transaction, end);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = stream.Shrink(transaction, end);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 
 	fNode.SetSize(size);
-	TRACE("Inode::_ShrinkDataStream(): Setting allocated block count to %"
-		B_PRIdOFF "\n", end);
-	return _SetNumBlocks(end * (fVolume->BlockSize() / 512));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// "end" is the number of blocks that were freed.
+	TRACE("Inode::_ShrinkDataStream(): Freed %" B_PRIdOFF " blocks\n", end);
+	const uint64 freed = end * (fVolume->BlockSize() / 512);
+	const uint64 numBlocks = NumBlocks();
+	return _SetNumBlocks(numBlocks > freed ? numBlocks - freed : 0);
+	// SPDX-SnippetEnd
 }
 
 
@@ -1072,6 +1120,15 @@ Inode::_ExtentChecksum(ext2_extent_stream* stream) const
 void
 Inode::SetExtentChecksum(ext2_extent_stream* stream)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The root is in the inode, and in its checksum. It has none of its own: what
+	// follows it is the generation, which all other checksums depend on.
+	if (stream == &fNode.extent_stream)
+		return;
+	// SPDX-SnippetEnd
+
 	if (fVolume->HasMetaGroupChecksumFeature()) {
 		uint32 checksum = _ExtentChecksum(stream);
 		struct ext2_extent_tail *tail = (struct ext2_extent_tail *)

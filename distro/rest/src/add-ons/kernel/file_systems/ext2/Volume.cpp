@@ -733,6 +733,14 @@ Volume::AllocateBlocks(Transaction& transaction, uint32 minimum, uint32 maximum,
 	TRACE("Volume::AllocateBlocks(): Allocated %" B_PRIu32 " blocks\n",
 		length);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// As in BFS: what the block cache still has of these blocks, such as the list
+	// of blocks of a removed file, must not be written over a file's data.
+	block_cache_discard(fBlockCache, start, length);
+	// SPDX-SnippetEnd
+
 	fFreeBlocks -= length;
 
 	return WriteSuperBlock(transaction);
@@ -891,6 +899,27 @@ Volume::TransactionDone(bool success)
 		status_t status = LoadSuperBlock();
 		if (status != B_OK)
 			panic("Failed to reload ext2 superblock.\n");
+
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The same for the group descriptors. They are changed in place, as
+		// the block allocator has pointers to them.
+		MutexLocker _(fLock);
+		const uint32 blockCount = fGroupBlocks == NULL ? 0
+			: (fNumGroups + fGroupsPerBlock - 1) / fGroupsPerBlock;
+		for (uint32 i = 0; i < blockCount; i++) {
+			if (fGroupBlocks[i] == NULL)
+				continue;
+
+			CachedBlock cached(this);
+			const uint8* block = cached.SetTo(_GroupDescriptorBlock(i));
+			if (block == NULL)
+				panic("Failed to reload ext2 group descriptors.\n");
+			else
+				memcpy(fGroupBlocks[i], block, fBlockSize);
+		}
+		// SPDX-SnippetEnd
 	}
 }
 

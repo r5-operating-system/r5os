@@ -8,9 +8,15 @@
 #
 #   truncate -s 64M ext4.img
 #   mke2fs -q -t ext4 -O ^orphan_file ext4.img
+#   truncate -s 1M holes                    (files that have only holes)
+#   debugfs -w -R "write holes holes1" ext4.img
+#   debugfs -w -R "write holes holes2" ext4.img
 #   TRTEST_ROOT=scripts/ext2-rename-guest.sh TRTEST_DISKS=ext4.img \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #   e2fsck -fn ext4.img          (must find nothing)
+#
+# Once more with "-t ext3 -O ^orphan_file" instead: an ext3 volume lists the
+# blocks of a file in another way.
 #
 # It runs as root before Sign in. Every result is one line
 # "trtest: ext2 PASS|FAIL <what>" on the serial port, and the last one is
@@ -85,11 +91,30 @@ move a a/n > /dev/null
 move a a/b/n > /dev/null
 is "folder into itself" "$(cat a/b/deep)" deep
 
+# blocks that listed those of a removed file are used again for data
+i=0
+while [ $i -lt 5 ]; do
+	head -c 6000000 /dev/urandom > /tmp/ext2data
+	cp /tmp/ext2data data$i
+	[ $i -gt 0 ] && rm data$((i - 1))
+	i=$((i + 1))
+done
+data=$(sha256sum < /tmp/ext2data)
+rm /tmp/ext2data
+if [ -e holes1 ]; then
+	is "remove a file with holes" "$(try rm holes1)" ok
+	is "replace a file with holes" "$(move full/x holes2)" ok
+	is "what replaced it" "$(cat holes2)" x
+else
+	say "FAIL holes1 is not on the volume, see the top of this script"
+fi
+
 cd /
 is "unmount" "$(try unmount $card)" ok
 is "mount again" "$(try mount -t ext2 "$mounted" $card)" ok
 is "read back" "$(cat $card/empty/sub/inner $card/full/y/z $card/a/b/deep \
 	| tr '\n' ' ')" "inner z deep "
+is "read the data back" "$(sha256sum < $card/data4)" "$data"
 is "last unmount" "$(try unmount $card)" ok
 sync
 say "done"

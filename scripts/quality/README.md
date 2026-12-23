@@ -29,7 +29,8 @@ and UBSan and runs it:
 - **ext2**: the ext2 file system in the same shell, with R5's copies from
   `distro/kernel` and `distro/rest`. `ext2_volume.py` renames and removes
   files and folders in every combination on ext2, ext3 and ext4 volumes,
-  each case on a fresh one. `e2fsck` may not find anything wrong afterwards,
+  each case on a fresh one. It also writes and shortens files, fills the
+  disk, and damages folders first. `e2fsck` may not find anything wrong afterwards,
   and `debugfs` reads the files back. Skipped without `e2fsprogs`, or without
   `haiku/src/add-ons/kernel/file_systems/ext2` in the tree. The GitHub
   workflow does not check that folder out yet, so there it is skipped.
