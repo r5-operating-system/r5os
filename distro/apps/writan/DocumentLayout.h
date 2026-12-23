@@ -100,6 +100,10 @@ public:
 			// The caret's line on the canvas.
 			BRect				CaretRect(const document_location& position)
 									const;
+			// The caret's place on the baseline of its line, on the canvas.
+			// False when no line shows the position.
+			bool				CaretOrigin(const document_location& position,
+									BPoint* origin) const;
 			document_location	PositionAt(BPoint point) const;
 			// One line up or down, at canvas x; the same position at the
 			// first or last line.
@@ -178,6 +182,25 @@ public:
 			bool				EquationOrigin(
 									const document_location& position,
 									BPoint* origin) const;
+	// Text that is not in the document yet: what an input method composes.
+	// It is laid out and drawn as text of the document.
+	struct InputLine {
+		std::shared_ptr<ParagraphLayout> layout;
+		std::vector<character_attributes> runAttributes;
+		float			x;			// the layout's left, on the canvas
+		float			baseline;
+		BRect			frame;
+	};
+			// `origin` is the caret on its baseline. In a paragraph from
+			// right to left the text goes to the left of it.
+			void				LayoutInput(const BDocument& document,
+									const char* text,
+									const character_attributes& look,
+									BPoint origin, bool rightToLeft,
+									InputLine* line) const;
+			void				DrawInput(BView* view,
+									const InputLine& line) const;
+
 			// Draws an equation with the left end of its baseline at (x,
 			// baseline), as the page shows it (the gallery's previews too).
 	static	void				DrawEquation(BView* view,
@@ -303,6 +326,18 @@ private:
 									bool last) const;
 			document_location	_Position(int32 box, int32 offset) const;
 			document_location	_AtLine(int32 lineIndex, float x) const;
+			void				_DrawHighlight(BView* view,
+									const LayoutLine& line,
+									const std::vector<character_attributes>&
+										runAttributes,
+									float x, float baseline) const;
+			// The glyphs of a run of `text`, underlined and struck through
+			// as `look` says; the text of `lineBaseline` is raised for a
+			// note number.
+			void				_DrawRun(BView* view, const GlyphRun& run,
+									const character_attributes& look,
+									const std::string& text, float x,
+									float lineBaseline) const;
 			void				_DrawShaped(BView* view, const GlyphRun& run,
 									float x, float baseline) const;
 			bool				_TextFont(const GlyphRun& run,

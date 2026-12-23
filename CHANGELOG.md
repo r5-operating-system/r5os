@@ -27,7 +27,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Only a message that was in the same folder before is put back on the server. Restored into another folder, it is a file on this computer only, and nothing removes it. A message without a Message-ID is not found in the server's Trash: it is sent again, and the old one stays in the Trash. When two messages have the same Message-ID, the one that came into the Trash last comes back, which may be the other one. Mail programs that sort by the time the server got a message show one that was sent again as new. A message of more than 64 MB is not sent again.
 
-**Tested.** `scripts/test-imap-copyuid.cpp` also checks finding the Message-ID and the line ends, 48 cases in all. All changed files compile with the cross compiler. **Not tested:** not built into an image, and the add-on has not talked to a server yet.
+**Tested.** `scripts/test-imap-copyuid.cpp` also checks finding the Message-ID and the line ends, 48 cases in all. All changed files compile with the cross compiler. In QEMU, against the test server: a message put back from the Trash went back to the Inbox on the server, with the mail service on and off. When the server's Trash was emptied in between, it was uploaded again. Every message was in the Inbox once, also after a restart. One that was put in the Trash while the mail service was off was uploaded again as well, and its old copy stayed in the server's Trash. **Not tested:** a real mail server.
 
 ## 2026-12-23 - Mail: a message moved to another IMAP folder is not fetched again
 
@@ -49,7 +49,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limit.** A message whose text was not downloaded yet is still fetched again after a move.
 
-**Tested.** `scripts/test-imap-copyuid.cpp` checks the UID sets on the host, 32 cases, and runs on every pull request. The test server passes its own test (`--self-test`). All changed files compile with the cross compiler. The parser of the add-on itself was run on the host against eight answers, with flags in between, items in another order and short texts. **Not tested:** not built into an image, and the add-on has not talked to a server yet.
+**Tested.** `scripts/test-imap-copyuid.cpp` checks the UID sets on the host, 32 cases, and runs on every pull request. The test server passes its own test (`--self-test`). All changed files compile with the cross compiler. The parser of the add-on itself was run on the host against eight answers, with flags in between, items in another order and short texts. In QEMU, against the test server: a message moved to Archive and back was there once each time, also after a restart of the mail service, and the server got no new request for its text. That was with a server that sends more flags than usual, and with one that knows neither `MOVE` nor `COPYUID`; there the message is fetched as before. **Not tested:** a real mail server, and a message of which only the header is here.
 
 ## 2026-12-23 - Mail: a broken-off first download no longer moves mail to the Trash
 
@@ -74,7 +74,123 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Mail that already went to the Trash this way does not come back by itself. A message that was deleted here just before the first check after the update, and did not go to the Trash on the server yet, is downloaded once more.
 
-**Tested.** The fault was seen in QEMU on an image without this change, with 1200 messages and the connection lost after 100. On the host: `scripts/test-imap-stored-uids.cpp` checks the list, 29 cases, and runs on every pull request; the test server passes its own test (`--self-test`); the changed files compile with the cross compiler. **Not tested:** the fix is not built into an image yet.
+**Tested.** The fault was seen in QEMU on an image without this change, with 1200 messages and the connection lost after 100. On the host: `scripts/test-imap-stored-uids.cpp` checks the list, 29 cases, and runs on every pull request; the test server passes its own test (`--self-test`); the changed files compile with the cross compiler. In QEMU with this change, against the test server: the connection was lost after 100 of 1200 messages. The next check sent no `UID MOVE`, all 1200 arrived, and the Trash stayed empty. A message deleted while the mail service was off, and one while it was on, went to the Trash, and nothing else. With one unreadable file nothing was moved until that file could be read again. After the server numbered the folder again, all messages came in once under their new numbers. A move that the server refused in the middle of a check came back to the Inbox. **Not tested:** a full disk, updating with a broken-off download on the disk, and a real mail server.
+
+## 2026-12-23 - BFS: making a volume cleans up after itself
+
+**Problem ([#5524](https://github.com/r5-operating-system/r5os/issues/5524)).** Every time a BFS volume was made, by DriveSetup or the installer, `Volume::Initialize()` left its journal, the root folder, the index nodes and an attribute cookie in memory. By reading the code: the journal also has a kernel thread, "bfs log flusher". That thread stayed too, waiting until the next start, with a pointer to a volume that was gone. Old Haiku code; the timed flush of R5 made the thread more active.
+
+**What changed.** `Volume::Initialize()` in `distro/kernel/.../bfs/Volume.cpp` deletes them itself, also when it fails halfway: after the transaction has ended and before the block cache goes. `CreateVolumeID()` deletes its cookie. It also returns the error when the last sync fails. Before, a disk that refused those writes was reported as formatted. Going on after that error would also let a later write use the deleted journal. `scripts/quality/lsan-initialize.supp`, which hid these leaks from the host test, is gone.
+
+**Tested.** On the host with AddressSanitizer and LeakSanitizer: the BFS volume test passes without that file. Volumes of 2, 5 and 40 MB, with three block sizes and one without indices, are made without a leak; the old code leaks in each. A failure forced just before and just after the end of the transaction leaves nothing behind and reads no freed memory. New in the BFS test: an initialize on a disk that refuses the writes behind the log must fail; without the check it reports success. `Volume.cpp` compiles with the cross compiler. In QEMU: a spare disk was made as BFS five times in a row. There was one "bfs log flusher" thread after each time, two while the new volume was mounted, and one again after unmounting. A file on the volume reads back. **Not tested:** a disk with write errors in R5; the old code was not run there either. The compile check on GitHub now leaves out `src/tools/fs_shell`, which it cannot build without FUSE; the host tests build those sources. **Limits:** two older faults remain. A failed initialize can panic the kernel once the first folder is made ([#5866](https://github.com/r5-operating-system/r5os/issues/5866), from reading the code), and a partition just larger than the log makes it read a NULL volume ([#5867](https://github.com/r5-operating-system/r5os/issues/5867), seen on the host).
+
+## 2026-12-23 - launch_daemon: a removed launch event is logged as removed
+
+**Problem ([#5845](https://github.com/r5-operating-system/r5os/issues/5845)).** When a program took back a launch event, launch_daemon wrote "External event registered" in its log. The event itself stayed in memory. If two programs had an event with the same name, removing one also took the short name from the other. Old Haiku code.
+
+**What changed.** `_HandleUnregisterLaunchEvent()` in `distro/rest/.../launch/LaunchDaemon.cpp` logs "External event unregistered", deletes the event, and takes the short name only when it belongs to that event. An event that was not registered is not logged; the reply stays the same.
+
+**Tested.** The changed function ran on the host with small stand-ins and AddressSanitizer. `LaunchDaemon.cpp` compiles with the cross compiler. In QEMU: after the mount server was told to quit, `launch_roster log` says that `initial_volumes_mounted` was unregistered, and registered again when the server came back. **Limit:** a program that registers its event again does not reach the jobs that were waiting for it ([#5873](https://github.com/r5-operating-system/r5os/issues/5873), from reading the code).
+
+## 2026-12-23 - Writan: text from an input method looks like the document
+
+**Problem.** Writan showed the words that an input method composes in the system font, at about the height of the caret. When they were confirmed they took the document's font, and jumped ([#4925](https://github.com/r5-operating-system/r5os/issues/4925)). With dark colours they were also in a dark box on the white page.
+
+**What changed.**
+
+- The composed text is laid out and drawn by the document's own layout: font, size, bold, italic, colour, highlight, spacing, and the colour of a tracked change. It is on the baseline of its line, and goes with the zoom. The line under it stays until it is confirmed.
+- In a paragraph from right to left it goes to the left of the caret.
+- The places that the input method gets for its own window come from the same layout.
+- `DocumentLayout::DrawText()` is split: the part that draws a run (`_DrawRun()`) and the highlight (`_DrawHighlight()`) are functions now, so there is one way to draw text.
+
+**Limits.** The composed text is one line on top of the text after the caret, as before: that text moves aside, and a long line is broken, when the words are confirmed. A line also gets higher only then, for example with a larger font. In an equation, it has the font of the text around the equation, not the slanted letters of the formula.
+
+**Tested.** The changed files compile with the cross compiler. In QEMU, with input method messages from `WritanGuestTool`: a Latin and a Japanese word in the default font, and both in 24 points, bold and red. Only the line under the text goes away when it is confirmed. Text that is larger than its line makes the line higher only then. Save as PDF has the Latin text as before; Japanese text is slanted there, with and without this change. **Not tested:** dark mode, zoom, tracked changes, Escape, and Arabic text.
+
+## 2026-12-23 - btrfs and Intel Wi-Fi: three variables that could be read before they were set
+
+**Problem.** The compiler warns about variables that may be used before they are set ([#5551](https://github.com/r5-operating-system/r5os/issues/5551)). Six of those warnings are in files under `distro/`; three were real.
+
+- **btrfs, `BTree::RemoveEntries()`** ignored the error when an entry could not be read. When memory ran out it still removed the item, with a length nobody had set, and its caller then used a pointer that was NULL.
+- **btrfs, `BTree::InsertEntries()`** ignored the same error, so new items could be written at a random place in the block. Only a damaged tree gets there.
+- **Intel Wi-Fi (`iaxwifi200`):** a buffer size above 244 in the firmware file wrapped around, no buffer was tried, and the function returned whatever was in `err`.
+
+**What changed.** btrfs returns the error; `RemoveEntries()` does so before it changes anything. The Wi-Fi driver goes on without the debug buffer, as it does for a size that is too big.
+
+**False alarms, left as they are.** The three in malloc. In `realloc()` the variables are set and used under the same setting. In `unmap()` the cache would need fewer than four slots, and R5 always has 64, because it does not read `MALLOC_OPTIONS`.
+
+**Tested.** Both files compile with the cross compiler; the three warnings show with the old files and not with the new ones. Built into an image: the build log has no `uninitialized` warning for these two files. **Not tested:** on a btrfs disk or on Wi-Fi hardware.
+
+## 2026-12-23 - Tracker: an alert about one program no longer holds up the next
+
+**Problem.** While Tracker showed "Could not open ...", the Deskbar menu started nothing else. After Cancel the programs that had been chosen came up. The menu hands each program to Tracker, and Tracker starts them all on one thread (`LaunchLooper`). That thread waited in the alert until a button was pressed. Haiku has the same design; the R5 menu is not the cause.
+
+**What changed.** The alert gets a thread of its own, and the launches still run one after another on the launch looper. This is for every alert of a failed launch, also the ones with Find and with "Should this be fixed?". The alert for a link that leads nowhere had the same mistake in a worse place, the main thread of Tracker, and is fixed too. When the Deskbar starts a program itself, because Tracker is not running, its main thread no longer waits either.
+
+**Tested.** `FSUtils.cpp` and `Tracker.cpp` compile with the cross compiler. In QEMU, with `scripts/launch-alert-guest.sh`: StyledEdit started one second after a broken program put up its alert, and ShowImage one second after the alert of a broken link. A text file marked as executable opens in StyledEdit after Proceed.
+
+## 2026-12-23 - Sendan: replies and forwards keep the pictures of the message
+
+**Problem.** The pictures inside a mail were gone from the text of a reply or a forward, and a forward had them only as attachments ([#5168](https://github.com/r5-operating-system/r5os/issues/5168)).
+
+**What changed.** Sendan puts each picture of the original back where it was in the quoted or forwarded text, and sends it again as a picture in the text (`multipart/related`), like one from the picture button.
+
+- When the original has pictures in its text, the quote comes from its HTML part, because only that part says where they go. Every other mail is quoted from its plain text, as before.
+- `sendan_html_to_text()` can leave a mark for each `cid:` picture and list their Content-IDs. `sendan_get_attachments()` can also return the HTML part.
+- Each picture gets a Content-ID of this message, never the one the sender chose.
+- The pictures get no card. Delete the quote, and they are not sent. The other attachments of a forward are cards, as before, and so is a picture that R5 cannot show or that the text does not use.
+
+**Limits.** In a mail quoted from its HTML, a link keeps only its text and a list has no bullets. That was already so for mail with only HTML. The reading pane still shows no pictures in the text.
+
+**Tested.** On the host: the changed files compile with the cross compiler, and the new HTML code was run on 13 small texts with AddressSanitizer: odd quotes, `%40`, comments, styles, cut-off tags, and marks that the sender wrote. In QEMU: a sent reply carries the picture inside the text, a reply without the quote does not, and Forward shows the picture and keeps the other attachment as a card. **Not tested:** sending the forwarded message.
+
+## 2026-12-23 - Sendan: a picture stays in a draft
+
+**Problem.** A draft with a picture in the text came back as plain text: the picture was "[red.png]" and all formatting was gone. `BRichTextView` names a picture in the colour of its run, with alpha 7. `BTextView::FlattenRunArray()` always writes alpha 255, so after opening the draft no run named a picture. The text then differed from the file, and Sendan fell back to plain text.
+
+**What changed.**
+
+- `BRichTextView` puts the alpha back in the flattened runs. The draft (`GetContent()`) and the clipboard and drag data both go through this one step. `BTextView::FlattenRunArray()` is the same, because StyledEdit's files and the Be clipboard type use it.
+- Drafts that were saved without the mark open with their picture again. A run becomes a picture only when its colour is the number of a picture saved in the draft, its font has the size of that picture, and it holds nothing but a picture's spaces.
+
+**Limit.** A draft that was opened as plain text and then saved again has lost its picture for good.
+
+**Tested.** `scripts/test-image-runs.cpp` checks the new code (`distro/ui/ImageRuns.h`) on the host, 16 cases, and now runs on every pull request. It uses a stand-in for `BTextView`. `RichTextView.cpp` compiles with the cross compiler. In QEMU: `rich_text_pictures_test` passes with the real view (a draft, an older draft, copy and paste), and a draft with a picture was saved, opened again and sent, with the picture in the mail. That copy and paste lost the picture too comes from reading the code.
+
+## 2026-12-23 - Sendan: "Insert image" works in a new message
+
+**Problem.** The picture button in the format bar was always gray in a new message. `BFormatBar` starts with that button off, and the program has to turn it on. Sendan did that only after Undo took back a message that was being sent. The entry of week 50 describes the button as working; that was wrong.
+
+**What changed.** The compose window turns the button on when it opens.
+
+**Tested.** `ComposeWindow.cpp` compiles with the cross compiler. In QEMU: the button works in a new message, and the picture is put at the caret. **Not tested:** after Undo.
+
+## 2026-12-23 - Sendan: a draft opens in Sendan from Tracker
+
+**Problem.** A draft saved in Sendan and opened in Tracker opened in Haiku's Mail, which shows a picture in the text as "[red.png]". Sendan made itself the program for mail and `mailto:` links, but not for drafts (`text/x-vnd.Be-MailDraft`).
+
+**What changed.** Sendan takes drafts too, by the same rule: only when Haiku Mail, or no program, is chosen for them. Installs that already have Sendan get it the next time Sendan starts. They take only the new type, so mail that someone gave back to Haiku Mail stays there.
+
+**Limit.** Sendan has to be started once. A draft made in Haiku Mail opens in Sendan too. "Open with" still offers Haiku Mail.
+
+**Tested.** `SendanApp.cpp` compiles with the cross compiler. In QEMU: a saved draft opens in Sendan with `open`, which uses the file type as Tracker does. **Not tested:** an installation where Sendan already ran before this change.
+
+## 2026-12-23 - Mail: the only account is the default account
+
+**Problem.** After someone added their only mail account in Online accounts, Sendan could not send: "The message could not be sent: General system error". Only Haiku Mail ever wrote down a default account. Sendan marked no account under From, and the message had none.
+
+**What changed.**
+
+- `BMailSettings::DefaultOutboundAccount()` (R5's copy in `distro/mail`) gives the chosen account when it exists and can send, and else the first account that can. Sendan, Haiku Mail, `BEmailMessage` and the mail daemon all ask it. The call and its header are the same.
+- An account whose mail is turned off in Online accounts does not count, because the mail daemon does not send for it. It is no longer listed under From.
+- Sendan always marks one account under From, and sends with that one. It looks again on Send when accounts were added or removed while the message was open.
+- Sending, the address for a read receipt and the read receipt itself choose the account in one place, `sendan_outbound_account()`.
+- Online accounts writes the default down when an account is added or removed, also through Revert.
+- Without an account, a read receipt now says "There is no mail account to send from yet", as Send already did.
+
+**Limit.** When the chosen account is removed while a message is open, the message goes out from the default account without a question.
+
+**Tested.** The changed files compile with the cross compiler. In QEMU, with one mail account and no default chosen: a new message has that account in From, and it is sent. **Not tested:** two accounts, removing the chosen one, and an account with Mail turned off.
 
 ## 2026-12-23 - Tracker: every screen has its wallpaper right after the start
 

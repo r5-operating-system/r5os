@@ -22,6 +22,8 @@
  */
 #include "RichTextView.h"
 
+#include "ImageRuns.h"
+
 #include <Bitmap.h>
 #include <ByteOrder.h>
 #include <Clipboard.h>
@@ -55,15 +57,6 @@ static const uint32 kMsgReplaceWord = 'rtRw';
 static const char* kBulletLabel = "\xE2\x80\xA2\t";
 static const int32 kBulletLabelLength = 4;
 
-// A picture is a group of spaces in the text: em spaces, then hair spaces
-// for the last bit of its width. Their run has the picture's height as its
-// line height, and a colour that names the picture: its number in red,
-// green and blue, with this alpha, which no text colour has.
-static const char* kEmSpace = "\xE2\x80\x83";
-static const char* kHairSpace = "\xE2\x80\x8A";
-static const int32 kImageCharLength = 3;
-static const uint8 kImageAlpha = 7;
-static const int32 kMaxImageID = 0xffffff;
 static const float kMaxImageSide = 8192;
 
 // What the view puts on the clipboard and in a drag next to the plain text
@@ -367,20 +360,14 @@ is_dark(rgb_color color)
 		< 128 * 1000;
 }
 
-rgb_color
-image_color(int32 id)
+//! BTextView::FlattenRunArray(), with the runs of pictures still named.
+void*
+flatten_runs(const text_run_array* runs, int32* _size)
 {
-	return make_color((id >> 16) & 0xff, (id >> 8) & 0xff, id & 0xff,
-		kImageAlpha);
-}
-
-
-int32
-image_id(rgb_color color)
-{
-	if (color.alpha != kImageAlpha)
-		return -1;
-	return ((int32)color.red << 16) | ((int32)color.green << 8) | color.blue;
+	void* flat = BTextView::FlattenRunArray(runs, _size);
+	if (flat != NULL)
+		mark_flat_image_runs(flat, runs);
+	return flat;
 }
 
 
@@ -1246,7 +1233,7 @@ BRichTextView::GetContent(BMessage* content) const
 	text_run_array* runs = RunArray(0, TextLength(), &count);
 	if (runs != NULL) {
 		int32 size = 0;
-		void* flat = FlattenRunArray(runs, &size);
+		void* flat = flatten_runs(runs, &size);
 		FreeRunArray(runs);
 		if (flat != NULL) {
 			status = content->AddData("runs", B_RAW_TYPE, flat, size);
@@ -1937,7 +1924,7 @@ BRichTextView::_AddClipData(BMessage* clip, int32 start, int32 end) const
 	rich.AddString("text", BString(Text() + start, end - start));
 	if (runs != NULL) {
 		int32 flatSize = 0;
-		void* flat = FlattenRunArray(runs, &flatSize);
+		void* flat = flatten_runs(runs, &flatSize);
 		if (flat != NULL) {
 			rich.AddData("runs", B_RAW_TYPE, flat, flatSize);
 			free(flat);
@@ -2032,6 +2019,16 @@ BRichTextView::_TakeImages(const BMessage* message, text_run_array* runs)
 	// of the text.
 	std::map<int32, int32> renamed;
 	int32 id;
+	const char* text;
+	if (runs != NULL && message->FindString("text", &text) == B_OK) {
+		std::map<int32, float> sizes;
+		for (int32 i = 0; message->FindInt32("image:id", i, &id) == B_OK;
+				i++) {
+			if (id > 0 && id <= kMaxImageID)
+				sizes[id] = message->GetFloat("image:size", i, 12);
+		}
+		find_image_runs(runs, text, sizes);
+	}
 	for (int32 i = 0; message->FindInt32("image:id", i, &id) == B_OK; i++) {
 		BMessage archive;
 		const char* family;

@@ -488,6 +488,11 @@ Volume::CreateVolumeID(Transaction& transaction)
 		size_t length = sizeof(id);
 		id = ((uint64_t)rand() << 32) | rand();
 		attr.Write(transaction, cookie, 0, (uint8_t *)&id, &length, NULL);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		delete cookie;
+		// SPDX-SnippetEnd
 	}
 	return status;
 }
@@ -730,6 +735,54 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	if ((fBlockCache = opener.InitCache(NumBlocks(), fBlockSize)) == NULL)
 		return B_ERROR;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This volume is never mounted, so neither Unmount() nor the VFS deletes
+	// its journal and nodes. That has to happen after the transaction has
+	// ended, and before the opener deletes the block cache: the thread of the
+	// journal uses both the cache and this volume.
+	struct Cleanup {
+		Cleanup(Volume* volume)
+			:
+			fVolume(volume),
+			fIndexCount(0)
+		{
+		}
+
+		~Cleanup()
+		{
+			Run();
+		}
+
+		void AddIndex(Inode* node)
+		{
+			ASSERT(fIndexCount < (int32)(sizeof(fIndexNodes)
+				/ sizeof(fIndexNodes[0])));
+			fIndexNodes[fIndexCount++] = node;
+		}
+
+		void Run()
+		{
+			while (fIndexCount > 0)
+				delete fIndexNodes[--fIndexCount];
+
+			delete fVolume->fIndicesNode;
+			fVolume->fIndicesNode = NULL;
+			delete fVolume->fRootNode;
+			fVolume->fRootNode = NULL;
+
+			delete fVolume->fJournal;
+			fVolume->fJournal = NULL;
+		}
+
+	private:
+		Volume*	fVolume;
+		Inode*	fIndexNodes[4];
+		int32	fIndexCount;
+	} cleanup(this);
+	// SPDX-SnippetEnd
+
 	fJournal = new(std::nothrow) Journal(this);
 	if (fJournal == NULL || fJournal->InitCheck() < B_OK)
 		RETURN_ERROR(B_ERROR);
@@ -749,6 +802,9 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 
 	fSuperBlock.root_dir = ToBlockRun(id);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if ((flags & VOLUME_NO_INDICES) == 0) {
 		// The indices root directory will be created automatically
 		// when the standard indices are created (or any other).
@@ -756,19 +812,24 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 		status = index.Create(transaction, "name", B_STRING_TYPE);
 		if (status < B_OK)
 			return status;
+		cleanup.AddIndex(index.Node());
 
 		status = index.Create(transaction, "BEOS:APP_SIG", B_STRING_TYPE);
 		if (status < B_OK)
 			return status;
+		cleanup.AddIndex(index.Node());
 
 		status = index.Create(transaction, "last_modified", B_INT64_TYPE);
 		if (status < B_OK)
 			return status;
+		cleanup.AddIndex(index.Node());
 
 		status = index.Create(transaction, "size", B_INT64_TYPE);
 		if (status < B_OK)
 			return status;
+		cleanup.AddIndex(index.Node());
 	}
+	// SPDX-SnippetEnd
 
 	status = CreateVolumeID(transaction);
 	if (status < B_OK)
@@ -786,7 +847,16 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	if (status < B_OK)
 		return status;
 
-	Sync();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// After an error the opener must drop the cache without writing it back: a
+	// block written then would call the journal, which is gone.
+	status = Sync();
+	if (status != B_OK)
+		return status;
+	cleanup.Run();
+	// SPDX-SnippetEnd
 	opener.RemoveCache(true);
 	return B_OK;
 }
