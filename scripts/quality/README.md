@@ -42,8 +42,7 @@ bounds, use after free, mismatched `new`/`delete`, bad shifts, missing
 (`BUG_WARNINGS`). R5 code also gets `-Wall -Wextra` as plain warnings; Haiku
 code only the error list, so its old warnings do not hide new ones.
 
-Known old bugs are in `lsan.supp` and `ubsan.supp`, each with its issue;
-`lsan-initialize.supp` is used only for the BFS initialize run. Do
+Known old bugs are in `lsan.supp` and `ubsan.supp`, each with its issue. Do
 not add a line there to make a check pass: fix the bug. A suppression matches
 any frame of the report's stack, so a line names the function that makes the
 allocation (or the file with the bad access), never a caller such as a mount

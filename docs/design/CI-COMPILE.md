@@ -150,6 +150,9 @@ Actions are pinned by commit, as in the other workflows.
 
 `compile-plan.py targets` runs after the apply, so `haiku/` holds the copies.
 
+`src/tools/fs_shell` is left out (`HOST_TESTED`): one of its tools needs FUSE,
+and `scripts/quality/host-tests.py` builds and runs those sources.
+
 - A source file (`.c .cpp .S .asm .rdef …`) under `haiku/` is itself; one
   under `distro/` is the file in `haiku/` with the same name and the same
   bytes (or the only file with that name).
