@@ -26,13 +26,9 @@
 // SPDX-License-Identifier: MIT
 #include <stdio.h>
 #include <string.h>
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 
 #include <algorithm>
 #include <set>
-// SPDX-SnippetEnd
 
 // RFC 2177: IDLE is ended and sent again within 29 minutes, before the
 // server may drop a quiet connection.
