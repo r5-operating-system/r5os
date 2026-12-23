@@ -72,11 +72,14 @@ enum r5_icon {
 	// Added 10 Dec 2026: the standard folders of a person's home
 	// (docs/ICONS.md, "Standard folder icons"). Haiku's folder with a Haiku
 	// icon as the badge, made by scripts/generate-user-folder-icons.py.
-	// Downloads keeps Tracker's own folder icon.
+	// Downloads is Tracker's own folder icon.
 	R5_ICON_DOCUMENTS_FOLDER = 10,
 	R5_ICON_PICTURES_FOLDER = 11,
 	R5_ICON_VIDEOS_FOLDER = 12,
-	R5_ICON_MUSIC_FOLDER = 13
+	R5_ICON_MUSIC_FOLDER = 13,
+	// Added 23 Dec 2026: the folder for everyone on this computer
+	// (R5_SHARED_FOLDER_PATH in R5Admin.h), with two people on it.
+	R5_ICON_SHARED_FOLDER = 14
 };
 
 

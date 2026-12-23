@@ -24,7 +24,8 @@
  * Their license is distro/icons/TRACKER_ICON_NOTICE.txt, not this header.
  * The pictures in lock_icons.inc stay under distro/icons/HAIKU_ICON_NOTICE.txt.
  * The pictures in user_folder_icons.inc are Tracker's folder with Haiku icons
- * as the badge: both notices apply to those bytes.
+ * as the badge: both notices apply to those bytes. The two people on the
+ * shared folder are R5's (MIT).
  */
 
 
@@ -170,6 +171,10 @@ r5_icon_bitmap(r5_icon which, float side)
 		case R5_ICON_MUSIC_FOLDER:
 			data = kMusicFolderIcon;
 			size = kMusicFolderIconSize;
+			break;
+		case R5_ICON_SHARED_FOLDER:
+			data = kSharedFolderIcon;
+			size = kSharedFolderIconSize;
 			break;
 		default:
 			return NULL;

@@ -11,7 +11,9 @@ are those of scripts/generate-settings-icon.py.
 
 A part is (polygon, fill): fill is ("solid", (r, g, b, a)) or
 ("linear", y0, y1, top colour, bottom colour), a vertical gradient. Every
-part is one path and one shape; icon() writes them in order.
+part is one path and one shape; icon() writes them in order. A third value,
+a whole number, is a line of that width with round corners along the polygon
+in place of a filled one.
 """
 from __future__ import annotations
 
@@ -137,14 +139,16 @@ def icon(parts, on_top=()) -> bytes:
 	styles: list[bytes] = []
 	paths: list[bytes] = []
 	shapes: list[bytes] = []
-	for polygon, fill in parts:
+	for polygon, fill, *line in parts:
 		if len(polygon) < 3:
 			continue
 		style = _gear.style_bytes(fill)
 		if style not in styles:
 			styles.append(style)
 		paths.append(_gear.path_bytes(polygon))
-		shapes.append(bytes([10, styles.index(style), 1, len(paths) - 1, 0]))
+		# flag 16: one transformer, the stroke 23 (round joins and caps, miter 4)
+		how = bytes([16, 1, 23, 128 + line[0], 0x22, 4]) if line else b"\x00"
+		shapes.append(bytes([10, styles.index(style), 1, len(paths) - 1]) + how)
 	for data, matrix in on_top:
 		other = _Hvif(data)
 		style_at, path_at = len(styles), len(paths)

@@ -314,6 +314,8 @@ const uint32 R5_USER_DOCUMENTS_DIRECTORY = 3600;
 const uint32 R5_USER_PICTURES_DIRECTORY = 3601;
 const uint32 R5_USER_VIDEOS_DIRECTORY = 3602;
 const uint32 R5_USER_MUSIC_DIRECTORY = 3603;
+// The folder for everyone on this computer (R5_SHARED_FOLDER_PATH, R5Admin.h)
+const uint32 R5_SHARED_DIRECTORY = 3604;
 // SPDX-SnippetEnd
 
 class WellKnowEntryList {
