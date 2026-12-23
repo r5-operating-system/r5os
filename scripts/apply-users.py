@@ -40,6 +40,7 @@ def copy_sources() -> None:
         "HomeLock.h",
         "MimeDatabaseConversion.cpp",
         "MimeDatabaseConversion.h",
+        "ShippedIcons.h",
         "Jamfile",
     ):
         shutil.copy2(SRC / name, dest / name)

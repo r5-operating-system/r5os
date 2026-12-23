@@ -124,6 +124,18 @@ Database::Install(const char *type)
 	// The system has the type already: an account keeps nothing for it.
 	if (fLocation->KeepsOnlyChanges() && fLocation->IsShipped(type))
 		return B_OK;
+	// What a removed package left there is not the type: it is made anew.
+	if (fLocation->IsLeftover(type)) {
+		bool didCreate = false;
+		BNode node;
+		status_t status = fLocation->OpenWritableType(type, node, true,
+			&didCreate);
+		if (status == B_OK && didCreate) {
+			fInstalledTypes.AddType(type);
+			_SendInstallNotification(type);
+		}
+		return status;
+	}
 // SPDX-SnippetEnd
 
 	BEntry entry;

@@ -35,14 +35,20 @@ public:
 			// the values that were changed, and for a value that was
 			// removed a "GONE:" attribute in place of the "META:" one.
 			// Every other value is the one of the first other directory
-			// that has the type. Off by default: a directory given with
-			// AddDirectory() (mimeset --mimedb) gets complete types.
+			// that has the type. A file with changes to a type of another
+			// directory has the attribute "R5:changes" as well. Off by
+			// default: a directory given with AddDirectory() (mimeset
+			// --mimedb) gets complete types.
 			void				SetKeepsOnlyChanges(bool keepsOnlyChanges)
 									{ fKeepsOnlyChanges = keepsOnlyChanges; }
 			bool				KeepsOnlyChanges() const
 									{ return fKeepsOnlyChanges; }
 			// Whether another directory than the first has the type.
 			bool				IsShipped(const char* type) const;
+			// Whether all that is left of a type is what a program or a
+			// removed value left in the account's file, after the package
+			// with the type went away. Such a type is not installed.
+			bool				IsLeftover(const char* type) const;
 			// Whether the account changed or removed one of the "count"
 			// attributes of a type that IsShipped().
 			bool				HasOwnChanges(const char* type,
@@ -151,7 +157,17 @@ private:
 			status_t			_OpenTypeBelow(const char* type,
 									BNode& _node) const;
 			status_t			_OpenTypeForAttribute(const char* type,
-									const char* attribute, BNode& _node) const;
+									const char* attribute, BNode& _node,
+									bool* _isOwn = NULL) const;
+			bool				_HasOwnValue(const char* type,
+									const char* attribute) const;
+			bool				_IsLeftover(const char* type, BNode& own) const;
+			status_t			_ReadMessageAttribute(const char* type,
+									const char* attribute, BMessage& _message,
+									bool& _isOwn) const;
+			status_t			_GetVectorIconForType(const char* type,
+									const char* fileType, uint8*& _data,
+									size_t& _size, bool& _isOwn) const;
 			status_t			_CreateChangesNode(BNode& below,
 									const char* type, BNode& _node) const;
 			status_t			_WriteChange(const char* type,

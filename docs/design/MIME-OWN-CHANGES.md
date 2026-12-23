@@ -3,7 +3,7 @@
 
 # File types: an account keeps only its own changes
 
-Status: the owner said yes on 23 Dec 2026 and the code is written. Not built and not run yet. The text below is the design, corrected where the code differs.
+Status: the owner said yes on 23 Dec 2026 and the code is written. Not built and not run in QEMU yet. The text below is the design, corrected where the code differs, and after the two reviews of the same day.
 
 Everything below comes from reading the code at `d0c2dfeca7`. What was not looked at is marked **not yet investigated**.
 
@@ -70,8 +70,13 @@ An empty value counts as absent. A write empties an attribute first, so an empty
 - `META:TYPE`, always. All code that lists types recognises a file by it (`DatabaseDirectory.cpp`, `InstalledTypes.cpp:433`, `SupportingApps.cpp:302`), so that code stays as it is. It is written first: a file with only `META:TYPE` says nothing and does no harm.
 - The changed values, under their normal names.
 - Markers (section 2).
+- `R5:changes`, when the type came from another place at the time the file was made. When the package with that type goes, and the file has nothing but the app hint (`META:PPATH`, which the first start of a program writes) and markers, the type is not installed any more: not for `IsInstalled()`, not in the registrar's lists, and `Install()` makes it anew. A value the person changed keeps the type. A type the account made itself does not have the attribute, so one with only a name stays installed.
 
 A type that exists only in the account (made by the person, or of a program in the home) has all its values there, as today.
+
+### Reading next to a writer
+
+A write empties the attribute first, and a value that is set back to the system's is removed. A reader can look just before that. When the own file has an empty value, the reader waits 1 ms and looks again; when the own value is gone or cut off at the moment of reading, it looks the value up again. Three times at most. A value left empty by a full disk costs those 3 ms at each read.
 
 ### Writing
 
@@ -89,7 +94,7 @@ This is a switch on `DatabaseLocation`, set by `default_database_location()` and
 | Code | Today | What changes |
 |---|---|---|
 | `DatabaseLocation`: `ReadAttribute()`, `ReadMessageAttribute()`, `ReadStringAttribute()` | One node from `OpenType()` | Reads per value. Description, extensions, preferred app, rule, app hint, columns and supported types all go through these three |
-| `DatabaseLocation::GetIconForType()`, both | One node | Per value. The bitmap version gives one node to `BIconUtils::GetIcon()`; the vector icon and the two bitmaps can now come from different files. The order stays: vector first for 32-bit bitmaps, old bitmap first for `B_CMAP8` |
+| `DatabaseLocation::GetIconForType()`, both | One node | Per value. The bitmap version gives one node to `BIconUtils::GetIcon()`; the vector icon and the two bitmaps can now come from different files. The order stays: vector first for 32-bit bitmaps, old bitmap first for `B_CMAP8`. One exception: when the account has a vector icon of its own, the system's bitmap is not used, because it belongs to the icon that was replaced |
 | `DatabaseLocation::OpenWritableType()`, `WriteAttribute()`, `DeleteAttribute()` | Copy, then write | No copy; the two rules above |
 | `Database.cpp:466` and `:527` (`SetIconForType()`) | Opens the node and writes itself | Uses `WriteAttribute()` |
 | `Database.cpp:129` (`Install()`) | Copies a system type | Section 5 |
@@ -97,13 +102,14 @@ This is a switch on `DatabaseLocation`, set by `default_database_location()` and
 | `AppMetaMimeCreator.cpp:87` | Opens one node and asks it which values exist. The only caller of `OpenType()` outside `DatabaseLocation` | Asks per value (new `HaveAttribute()`), or it would write everything the small file lacks |
 | `AppMetaMimeCreator.cpp`, mini and large icon | Makes bitmaps from the program's vector icon and stores them | For an account: not when the program has a vector icon. Those bitmaps go stale; without them `GetIcon()` makes them from the vector icon |
 | Sniffer: `SnifferRules.cpp:564`, `AssociatedTypes.cpp:429`, `TextSnifferAddon.cpp` | Through `DatabaseLocation` | Nothing |
-| `InstalledTypes.cpp`, `SupportingApps.cpp`, `DatabaseDirectory.cpp` | List the folders; read only `META:TYPE` themselves | Nothing |
+| `InstalledTypes.cpp`, `SupportingApps.cpp` | List the folders through `DatabaseDirectory`; read only `META:TYPE` themselves | Nothing |
+| `DatabaseDirectory` | Merges the folders | Leaves out what a removed package left (`R5:changes`, above) |
 | `libbe`, `BMimeType` | All getters through `default_database_location()`; changes through `MimeRequest.cpp`, in the program itself | Nothing in `MimeType.cpp` |
 | `libbe`, `BRoster` (`Roster.cpp:2012`, `:2163`, `:2517`) | Sets and removes app hints | Nothing. It now stores a hint of one line, not a whole type |
 | Registrar, `MIMEManager.cpp` | `fill_user_database_location()` per account, read only | Only the folder name in `database_support.cpp` |
 | `mimeset`, `setmime` | Through `libbe`, or an own `DatabaseLocation` | Nothing |
 | Tracker, `InitMimeTypes()` (`TrackerInitialState.cpp`) | Through `BMimeType` | See below |
-| `distro/settings/FileTypesModule.cpp:371` to `:460` | Opens the files itself, to know whether Defaults has something to do | Asks `DatabaseLocation` whether the account has own values for the fields it shows |
+| `distro/settings/FileTypesModule.cpp:371` to `:460` | Opens the files itself, to know whether Defaults has something to do | Asks `DatabaseLocation` whether the account has own values for the fields it shows. `libbe` does not export that class, so the page links `libstorage_kit_mime.a`, as the registrar and `mimeset` do |
 | The separate FileTypes program | Through `BMimeType` | Nothing |
 | `distro/users/MimeDatabaseRefresh.cpp` | Opens the files itself | Section 4 |
 | `scripts/mime-notices-5350-guest.sh:96`, `scripts/tracker-extensions-guest.sh:45` | Read `settings/mime_db` | The new folder |
@@ -146,19 +152,30 @@ Login converts at sign-in, before the desktop starts, where it calls `refresh_us
 | Empty, or one of the known Tracker icons (`kTrackerIcons`) | Not stored |
 | Equal to the base, the system has something newer | Not stored: the new one shows |
 | Differs from both, or there is no base for it | **Stored as the account's choice** |
-| Missing, the base had it, the system has it | Marker "removed" |
+| Missing, the base had it, the system has it | Marker "removed", but not when nothing changed the file after it was made (a copy that a full disk cut short), and not for the app hint, the list of supported types and bitmaps next to a vector icon, which go without the person |
 | Missing, not in the base | Not stored |
 | Old bitmaps of a program's own type, next to a vector icon | Not stored |
 | A type the system does not have, equal to the base | Not stored: the program is gone |
 | Any other type the system does not have | Stored completely |
 
-These are the decisions of the refresh that was tested over six starts, except the bitmaps. An account from before 23 Dec has no base; `BaseMaker` makes one in memory, as now. **When in doubt, a value is kept.**
+These are the decisions of the refresh that was tested over six starts, except the bitmaps and an account without a base.
 
-**Once, and safe to interrupt.** The new folder gets an attribute "converted" as the very last step. Without it, the next sign-in does the work again. A value that is already in the new folder is newer and is not overwritten.
+**An account without a base.** Every account from before 23 Dec has none, those of Alpha 1 included. `BaseMaker` makes one in memory: a type of the first copy that nothing wrote to later counts as unchanged. The refresh also counted every value of an application's own type as unchanged, and so dropped an icon or a name that the person had given an application. Now only these count as unchanged there:
 
-**When it fails** (full disk, an unreadable type, over the limit of 64 MB): it is logged, and tried again at the next sign-in. Until then the account sees the system's types. The choices are still in the old folder, so nothing is lost.
+- what no person sets: the supported types, the icons for files of other types, and the app hint;
+- an icon that R5 shipped. `distro/users/ShippedIcons.h` has the hash of every application icon in the history of the repository up to #5779, with the application where the file names it. `scripts/generate-shipped-icons.py` writes it. The list is complete, because no account without a base was made after that.
 
-**A new account** has no old folder and is marked at once. **Root** (`/boot/system/var/root`) starts empty: only programs write there, and they fill it in again.
+**When in doubt, a value is kept.** So an old icon of an application that does not come from this repository, and an old name, stay until Defaults is clicked.
+
+**Once, per type, and safe to interrupt.** First Login finds out which types have something to go over and puts a mark for each on the new folder (`R5:todo:<type>`), and then `R5:converted`. Only then the first type goes over. A type goes over as a whole or not at all, and its mark goes when it is on the disk. The next sign-in does only the types that still have a mark. So what the person did since with the other types, such as Defaults, stays. A value that is already in the new folder is newer and is not overwritten.
+
+**When something fails** it holds for that type alone: a value that cannot be read or written, in the account or in the system, or a type of more than 4 MB. It is logged, keeps its mark, and shows the system's values until then. The choices are still in the old folder. After 64 MB in one sign-in the types that are left keep their mark too. Nothing is converted or marked when a whole folder cannot be read, or, for an account without a base, one of the two folder types that tell what kind of account it is.
+
+**What is left out for good, with a line in the log:** a type that is a link, belongs to another account, has a second name, or has a name longer than a MIME type can be.
+
+**An old folder that is a link,** or not a folder, is not a new account: it is logged, nothing is marked, and the next sign-in looks again.
+
+**A new account** has no old folder (only `ENOENT` counts as that) and is marked at once. **Root** (`/boot/system/var/root`) starts empty: only programs write there, and they fill it in again.
 
 **The old folder stays.** Removing it is a later decision, after a release or two.
 
@@ -186,6 +203,7 @@ No function, class or field of the public API changes. `DatabaseLocation` is a p
 | The first change to a system type sends the notice for that change (icon, preferred app, …), not "type created" | Yes, the type already existed |
 | `BMimeType::Install()` on a system type returns `B_OK` every time and writes nothing. Today: `B_OK` first, `B_FILE_EXISTS` after that | Yes. A new type still gives `B_OK`, then `B_FILE_EXISTS` |
 | After a package is removed, a type the person had changed keeps only the changed values. Today the old copy keeps the package's icon and name too | Yes, those were the package's |
+| After a package is removed, a type that only had an app hint is not installed any more | Yes, the person never made it |
 | A program or script that reads the files in `settings/mime_db` sees the state of the conversion | It has to use `BMimeType`. To be written in R5Book, "Porting to multi-user R5" |
 
 ## 6. Speed
@@ -214,7 +232,7 @@ Limit: not more than 10 % slower than a new account today. If a converted accoun
 - **The registrar** (uid 0) reads an account's folder. Every node is opened through one function that calls `IsAcceptedNode()`: a regular file or folder, owned by the account or on packagefs. That holds for the own file and for the ones below it. A marker in a file that is not accepted does not count.
 - `fill_user_database_location()` checks the new folder with `real_directory()` and the account's uid, as it does the old one.
 - **The person's programs** write with the person's own rights. The registrar still never writes in an account.
-- **Login** (uid 0) converts with the calls the refresh uses: `r5_admin_open_nofollow()`, no links, no files with a second hard link, only files of the account, the limits on size and number. New files are made with `O_CREAT | O_NOFOLLOW`; before anything is written, the opened file must be a regular one of the account or of uid 0 without a second name, and is given to the account through the descriptor (`r5_admin_set_owner()`). Not `O_EXCL`: a conversion that was cut short goes on in the files it made. Login compares values by their bytes and never unflattens a message from a home.
+- **Login** (uid 0) converts with the calls the refresh uses: `r5_admin_open_nofollow()`, no links, no files with a second hard link, only files of the account, the limits on size and number. A new file is made with `O_CREAT | O_EXCL | O_NOFOLLOW` and given to the account through the descriptor, so uid 0 only gives away what this call made. A file that is there already must be a regular one of the account without a second name. One of uid 0 is what a power cut left between making it and giving it away: its name is removed and it is made again. A folder of uid 0 is only given away when it is empty, and one of another account is refused; that holds for the new folder itself too. Login compares values by their bytes and never unflattens a message from a home.
 - It becomes stricter: after the conversion uid 0 writes nothing in this folder any more, and it did at every sign-in.
 
 ## The work
@@ -232,7 +250,7 @@ Rough size: 500 to 700 changed lines, without the two copied files and the tests
 
 ### Tests
 
-A guest script with a small test program, for the rules: read, write, equal to the system, remove, set again, delete, lists, icons (vector and both bitmaps), supertypes, notices, a type made by the person, two programs writing at the same time. Haiku has `MimeTypeTest.cpp`; whether it builds in R5 is **not yet investigated**.
+A guest script with a small test program, for the rules: read, write, equal to the system, remove, set again, delete, lists, icons (vector and both bitmaps, and which one comes back), supertypes, notices, sniffer rule, attribute info, app hint, the registrar's lists, a type made by the person, a type whose package goes, two programs writing at the same time with a reader next to them. `scripts/mime-own-changes-guest.sh` also does the conversion over four starts: a type that fails, Defaults on another one, the next sign-in, and an old folder that is a link. Haiku has `MimeTypeTest.cpp`; whether it builds in R5 is **not yet investigated**.
 
 In QEMU, one disk over several starts:
 

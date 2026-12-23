@@ -98,6 +98,7 @@ LOGIN_SOURCES = (
     ("src/apps/login/HomeLock.h", "distro/users/HomeLock.h"),
     ("src/apps/login/MimeDatabaseConversion.cpp", "distro/users/MimeDatabaseConversion.cpp"),
     ("src/apps/login/MimeDatabaseConversion.h", "distro/users/MimeDatabaseConversion.h"),
+    ("src/apps/login/ShippedIcons.h", "distro/users/ShippedIcons.h"),
 )
 
 SCRIPTS = {

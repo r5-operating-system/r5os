@@ -400,7 +400,8 @@ r5FileTypesObjects = FileTypesModule.cpp FileTypesViews.cpp
 ObjectSysHdrs $(r5FileTypesObjects)
 	: [ FDirName $(HAIKU_TOP) headers private tracker ]
 	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
-# <mime/DatabaseLocation.h>: what the account changed about a type
+# <mime/DatabaseLocation.h>: what the account changed about a type. libbe does
+# not export those calls; the registrar and mimeset link the same library.
 ObjectSysHdrs FileTypesModule.cpp
 	: [ FDirName $(HAIKU_TOP) headers private storage ] ;
 Addon settings_filetypes :
@@ -421,7 +422,8 @@ Addon settings_filetypes :
 	StringView.cpp
 	TypeListWindow.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) tracker
+	: [ MultiArchDefaultGristFiles libstorage_kit_mime.a ] $(r5SettingsLibs)
+		tracker
 	;
 
 # The Printers page (docs/PRINTERS.md, issue #4725). It talks to

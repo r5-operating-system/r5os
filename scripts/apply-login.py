@@ -84,6 +84,7 @@ def copy_sources() -> None:
         "HomeLock.h",
         "MimeDatabaseConversion.cpp",
         "MimeDatabaseConversion.h",
+        "ShippedIcons.h",
     ):
         shutil.copy2(users / name, dest / name)
         (dest / name).touch()

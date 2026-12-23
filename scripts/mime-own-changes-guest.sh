@@ -3,23 +3,28 @@
 # SPDX-License-Identifier: MIT
 #
 # QEMU check that an account keeps only its own changes to a file type
-# (docs/design/MIME-OWN-CHANGES.md), over two sign-ins on one disk:
+# (docs/design/MIME-OWN-CHANGES.md), over four sign-ins on one disk:
 #
 #   scripts/build-stability-tests.sh          (mime_own_changes_test)
 #   TRTEST_GUEST=scripts/mime-own-changes-guest.sh \
 #     TRTEST_EXTRA=<out of the build>/mime_own_changes_test \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT1
-#   ... the same again with OUT1/tracker.image as IMAGE, and OUT2.
+#   ... the same again with OUT1/tracker.image as IMAGE, and OUT2; and so on
+#   until OUT4.
 #
 # The first run tests the rules, then makes the old folder of an account from
 # before this change: a copy of every type of the system, with a few changes
-# and a base. The sign-in of the second run converts it, and the second run
-# looks at the result. Every result is one line "trtest: mime PASS|FAIL|INFO
+# and a base. One type in it is larger than the conversion reads. The sign-in
+# of the second run converts the folder. The second run looks at the result,
+# sets one type back as Defaults does, and makes the large type small. At the
+# sign-in of the third run that one goes over and the other stays as it was
+# set. The third run puts a link in place of the old folder, and the fourth
+# sees that nothing was taken over or marked. Every result is one line "trtest: mime PASS|FAIL|INFO
 # <what>" on the serial port and in trtest-out/notes.txt.
 #
 # Not here: a real update from an image before this change, "previous state",
-# a reset during the conversion, a full disk and a link in place of the new
-# folder. They are in the design document.
+# a reset during the conversion and a full disk. They are in the design
+# document.
 
 PATH=/boot/system/bin:/bin:/boot/system/apps:/boot/system/preferences:$PATH
 export PATH
@@ -52,11 +57,11 @@ names() {
 # a buffer that is on its stack.
 hash() { "$test" raw "$1" "$2" | sha256sum | cut -c1-16; }
 # everything in the old folder, to see that nothing changed it
-fingerprint() {
-	find "$old" | sort | while read -r f; do
-		echo "$f"
-		listattr -l "$f" 2> /dev/null
-	done | sha256sum | cut -c1-16
+fingerprint() { "$test" dump "$old" | sha256sum | cut -c1-16; }
+# marks: what the conversion wrote on the new folder
+marks() {
+	listattr "$new" 2> /dev/null | grep -o 'R5:[a-z:/.-]*' | sort | tr '\n' ' ' \
+		| sed 's/ $//'
 }
 
 say "start $(date +%T)"
@@ -119,14 +124,36 @@ if [ ! -e "$out/second" ]; then
 		printf '\t%s META:TYPE\n' \
 			"$(hash META:TYPE "$old/application/x-trtest-gone")"
 	} >> "$base"
+	# 5. a type that is larger than the conversion reads (kMaxTypeSize)
+	addattr -c MSDC META:S:DESC "My gif" "$old/image/gif"
+	dd if=/dev/zero of="$out/large" bs=1048576 count=5 2> /dev/null
+	addattr -f "$out/large" META:R5TEST "$old/image/gif"
+	rm "$out/large"
 	fingerprint > "$out/old"
 	touch "$out/second"
 	result "INFO first run done; boot this disk again"
+elif [ -e "$out/fourth" ]; then
+	is "an old folder that is a link: no mark" "$(marks)" ""
+	is "an old folder that is a link: nothing taken over" \
+		"$(names "$new/image/png")" none
+	result "INFO fourth run done"
+elif [ -e "$out/third" ]; then
+	is "the old folder is as it was" "$(fingerprint)" "$(cat "$out/old")"
+	is "nothing is left to do" "$(marks)" "R5:converted"
+	is "a type that was set back stays so" "$(names "$new/text/html")" none
+	is "the type that was left goes over" "$(names "$new/image/gif")" \
+		"META:S:DESC META:TYPE"
+	is "own program is still there" "$(catattr -d META:PREF_APP \
+		"$new/image/png")" application/x-vnd.Be-STEE
+	mv "$old" "$old-real"
+	ln -s "$old-real" "$old"
+	rm -rf "$new"
+	touch "$out/fourth"
+	result "INFO third run done; boot this disk again"
 else
 	is "the old folder is as it was" "$(fingerprint)" "$(cat "$out/old")"
-	listattr "$new" 2> /dev/null | grep -q R5:converted \
-		&& result "PASS the conversion is marked" \
-		|| result "FAIL the conversion is not marked"
+	is "one type is left to do" "$(marks)" "R5:converted R5:todo:image/gif"
+	is "nothing of that type is there" "$(names "$new/image/gif")" none
 	is "own name" "$(names "$new/text/html")" "META:S:DESC META:TYPE"
 	is "own name, value" "$(catattr -d META:S:DESC "$new/text/html")" "My page"
 	is "own program" "$(names "$new/image/png")" "META:PREF_APP META:TYPE"
@@ -158,6 +185,12 @@ else
 	done
 	echo test > "$h/no-type"
 	result "INFO $("$test" time "$h/no-type")"
+	"$test" delete text/html
+	is "set back" "$(names "$new/text/html")" none
+	rmattr META:R5TEST "$old/image/gif"
+	fingerprint > "$out/old"
+	touch "$out/third"
+	result "INFO second run done; boot this disk again"
 fi
 
 /bin/timeout 60 /bin/sync; sleep 5

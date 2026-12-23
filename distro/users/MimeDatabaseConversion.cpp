@@ -15,15 +15,23 @@
  * change. When in doubt a value is kept.
  *
  * An account that never had a base has a copy of the whole system database,
- * made when it first signed in. A base is made for it here: an application's
- * own type, and a type of that copy that nothing wrote to later, count as not
- * changed by the person; everything else counts as changed.
+ * made when it first signed in. A base is made for it here: a type of that
+ * copy that nothing wrote to later counts as not changed by the person. In an
+ * application's own type, which its first start writes to, only the values
+ * that no person sets and the icons that R5 shipped count as such. Everything
+ * else counts as changed.
+ *
+ * Each type goes over as a whole or not at all. One that cannot be read or
+ * written keeps a mark on the new folder (kTodoPrefix), and only the marked
+ * types are tried again at the next sign-in: what the person did since with
+ * the others stays.
  */
 
 
 #include "MimeDatabaseConversion.h"
 
 #include <DataIO.h>
+#include <Mime.h>
 #include <R5Admin.h>
 #include <TypeConstants.h>
 
@@ -47,6 +55,8 @@
 #include <vector>
 
 #include <r5_sha256.h>
+
+#include "ShippedIcons.h"
 
 
 namespace {
@@ -74,33 +84,42 @@ typedef std::set<std::string> NameSet;
 const char* const kOldDatabase = "config/settings/mime_db";
 // distro/user-paths/storage/mime/database_support.cpp has the same name.
 const char* const kNewDatabase = "config/settings/mime_db_changes";
-// On the new folder, once everything is in it.
+// On the new folder, once it is known which types have to go over. From then
+// on only the types that have a mark are left to do: this and the type, or
+// this, a supertype and a slash for all types in it.
 const char* const kConvertedAttribute = "R5:converted";
+const char* const kTodoPrefix = "R5:todo:";
+// On a file with changes to a type of the system; DatabaseLocation.cpp has the
+// same name.
+const char* const kChangesAttribute = "R5:changes";
 const char* const kBasePath = "config/settings/system/mime_db_base";
 const char* const kBaseHeader = "R5 mime_db base 1";
 const char* const kTypeAttribute = "META:TYPE";
 const char* const kPreferredAppAttribute = "META:PREF_APP";
 const char* const kMiniIconAttribute = "META:M:STD_ICON";
 const char* const kLargeIconAttribute = "META:L:STD_ICON";
+const char* const kIconAttribute = "META:ICON";
+const char* const kAppHintAttribute = "META:PPATH";
+const char* const kSupportedTypesAttribute = "META:FILE_TYPES";
 // What the Storage Kit reads has the first; the second in its place says that
 // the account removed the value (DatabaseLocation.cpp).
 const char* const kAttributePrefix = "META:";
 const char* const kRemovedPrefix = "GONE:";
 
-const off_t kMaxAttributeSize = 1024 * 1024;
 const size_t kMaxBaseSize = 8 * 1024 * 1024;
 // The first-sign-in copy wrote a type and its attributes in one go, and the
 // types right after each other; a slow disk may have paused in between.
 const time_t kCopySeconds = 2;
 const time_t kCopyPause = 30;
 
-// Stands for an attribute of the account that is too large to compare.
-const char* const kTooLarge = "too large";
-
-// The person controls what is in the home, and Login holds it in memory: what
-// one sign-in reads has a limit. The system's database is about 1 % of it.
-const size_t kMaxTotalSize = 64 * 1024 * 1024;
+// The person controls what is in the home: the values of one type, which Login
+// holds in memory, and what one sign-in reads have a limit. The system's whole
+// database is about 1 % of the second.
+const off_t kMaxTypeSize = 4 * 1024 * 1024;
+const off_t kMaxTotalSize = 64 * 1024 * 1024;
 const int32 kMaxEntries = 100000;
+// Lines in the syslog about things that are left out.
+const int32 kMaxLogged = 20;
 
 // Until 23 Dec 2026 every sign-in wrote these two from the system database:
 // an account that has both is from then.
@@ -113,7 +132,6 @@ const char* const kFolderTypes[] = {
 // its own into the account (issue #5778). These are the hashes, as in the
 // base, of every icon R5 shipped for them: one of these is not a choice of
 // the person. The list is complete; a later icon is in the system.
-const char* const kIconAttribute = "META:ICON";
 const struct {
 	const char*	type;
 	const char*	hash;
@@ -158,25 +176,45 @@ private:
 };
 
 
-struct TooMuchData {
-};
-
-
+//!	What one reading of a database may take.
 class Budget {
 public:
 	Budget() : fSize(0), fEntries(0) {}
 
-	// throws TooMuchData
-	void Take(size_t size)
+	bool Take(off_t size)
 	{
 		fSize += size;
-		if (++fEntries > kMaxEntries || fSize > kMaxTotalSize)
-			throw TooMuchData();
+		return ++fEntries <= kMaxEntries && fSize <= kMaxTotalSize;
 	}
 
 private:
-	size_t	fSize;
+	off_t	fSize;
 	int32	fEntries;
+};
+
+
+//!	Logs what is left out for good, but not without end.
+class SkipLog {
+public:
+	SkipLog() : fCount(0) {}
+	~SkipLog()
+	{
+		if (fCount > kMaxLogged) {
+			syslog(LOG_WARNING, "Login: and %" B_PRId32 " more file types that "
+				"are left out", fCount - kMaxLogged);
+		}
+	}
+
+	void Skip(const std::string& type, const char* why)
+	{
+		if (++fCount <= kMaxLogged) {
+			syslog(LOG_WARNING, "Login: the file type %s is left out: %s",
+				type.c_str(), why);
+		}
+	}
+
+private:
+	int32	fCount;
 };
 
 
@@ -196,49 +234,35 @@ hash_of(const Attribute& attribute)
 }
 
 
-// False when an attribute could not be read, so that a type is never judged
-// by half of its attributes. One that is too large counts as such only in the
-// system; in the account ("own") it is a value nothing equals, and stays.
+// False when an attribute could not be read, or when the type is too large, so
+// that a type is never judged by half of its attributes.
 bool
-read_attributes(int fd, AttributeMap& attributes, bool own, Budget& budget)
+read_attributes(int fd, AttributeMap& attributes, Budget& budget)
 {
 	// fs_close_attr_dir() is closedir()
 	Directory dir(fs_fopen_attr_dir(fd));
 	if (dir.Get() == NULL)
 		return false;
 
-	bool complete = true;
+	off_t left = kMaxTypeSize;
 	errno = 0;
 	while (struct dirent* entry = fs_read_attr_dir(dir.Get())) {
-		budget.Take(strlen(entry->d_name));
 		attr_info info;
 		if (fs_stat_attr(fd, entry->d_name, &info) != 0 || info.size < 0
-			|| (info.size > kMaxAttributeSize && !own)) {
-			complete = false;
-			errno = 0;
-			continue;
-		}
-		Attribute attribute;
+			|| info.size > left
+			|| !budget.Take(info.size + (off_t)strlen(entry->d_name)))
+			return false;
+		left -= info.size;
+		Attribute& attribute = attributes[entry->d_name];
 		attribute.type = info.type;
-		if (info.size > kMaxAttributeSize) {
-			attribute.data = kTooLarge;
-			attributes[entry->d_name] = attribute;
-			errno = 0;
-			continue;
-		}
-		budget.Take((size_t)info.size);
 		attribute.data.resize((size_t)info.size);
 		if (info.size > 0
 			&& fs_read_attr(fd, entry->d_name, info.type, 0,
-				&attribute.data[0], (size_t)info.size) != info.size) {
-			complete = false;
-			errno = 0;
-			continue;
-		}
-		attributes[entry->d_name] = attribute;
+				&attribute.data[0], (size_t)info.size) != info.size)
+			return false;
 		errno = 0;
 	}
-	return complete && errno == 0;
+	return errno == 0;
 }
 
 
@@ -250,12 +274,12 @@ open_entry(int directory, const char* name, int flags)
 }
 
 
-// After a failed open_entry(): there is no such entry, or it is a link or
-// another kind of file. The Storage Kit does not use it either.
+// After a failed open_entry(): it is a link or another kind of file. Login
+// does not follow one in a home.
 bool
-is_no_entry(int error)
+is_other_kind(int error)
 {
-	return error == ENOENT || error == ELOOP || error == ENOTDIR;
+	return error == ELOOP || error == ENOTDIR;
 }
 
 
@@ -286,7 +310,8 @@ names_in(int directory, NameSet& names, Budget& budget)
 	}
 	errno = 0;
 	while (struct dirent* entry = readdir(dir.Get())) {
-		budget.Take(strlen(entry->d_name));
+		if (!budget.Take(strlen(entry->d_name)))
+			return false;
 		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0
 			&& is_plain_name(entry->d_name))
 			names.insert(entry->d_name);
@@ -309,58 +334,99 @@ is_accepted(const struct stat& st, bool inHome, uid_t uid)
 }
 
 
-// Adds the types of one database that an earlier one does not have, as the
-// Storage Kit looks them up. False when a type could not be read.
+//!	The databases below the account's own, as the Storage Kit looks them up.
+struct SystemTypes {
+	TypeMap	types;
+	NameSet	unreadable;
+		// types, and "supertype/" when it is not known which types are in it
+
+	// Nothing can be said about an account's copy of such a type.
+	bool IsUnreadable(const std::string& type) const
+	{
+		return unreadable.find(type) != unreadable.end()
+			|| unreadable.find(type.substr(0, type.find('/')) + "/")
+				!= unreadable.end();
+	}
+
+	void Read(int fd, const std::string& type, Budget& budget)
+	{
+		if (types.find(type) != types.end() || IsUnreadable(type))
+			return;
+		AttributeMap attributes;
+		if (read_attributes(fd, attributes, budget))
+			types[type].swap(attributes);
+		else
+			Unreadable(type);
+	}
+
+	void Unreadable(const std::string& type)
+	{
+		if (types.find(type) != types.end())
+			return;
+		if (unreadable.insert(type).second) {
+			syslog(LOG_ERR, "Login: cannot read the system's file type %s",
+				type.c_str());
+		}
+	}
+};
+
+
+// Adds the types of one database that an earlier one does not have. False when
+// it is not known which supertypes there are.
 bool
-read_database(int directory, bool inHome, uid_t uid, TypeMap& types,
-	Budget& budget)
+read_database(int directory, bool inHome, uid_t uid, SystemTypes& system,
+	SkipLog& log)
 {
+	Budget budget;
 	NameSet supertypes;
-	bool complete = names_in(directory, supertypes, budget);
+	if (!names_in(directory, supertypes, budget))
+		return false;
 	for (NameSet::iterator super = supertypes.begin();
 			super != supertypes.end(); super++) {
 		FileDescriptor superFD(open_entry(directory, super->c_str(),
 			O_RDONLY | O_DIRECTORY));
 		struct stat st;
 		if (!superFD.IsSet() || fstat(superFD.Get(), &st) != 0) {
-			if (!is_no_entry(errno))
-				complete = false;
+			if (is_other_kind(errno))
+				log.Skip(*super, "not a folder");
+			else if (errno != ENOENT)
+				system.Unreadable(*super + "/");
 			continue;
 		}
-		if (is_accepted(st, inHome, uid) && types.find(*super) == types.end()
-			&& !read_attributes(superFD.Get(), types[*super], false, budget))
-			complete = false;
+		if (is_accepted(st, inHome, uid))
+			system.Read(superFD.Get(), *super, budget);
 
 		NameSet subtypes;
-		if (!names_in(superFD.Get(), subtypes, budget))
-			complete = false;
+		if (!names_in(superFD.Get(), subtypes, budget)) {
+			system.Unreadable(*super + "/");
+			continue;
+		}
 		for (NameSet::iterator sub = subtypes.begin(); sub != subtypes.end();
 				sub++) {
 			std::string type = *super + "/" + *sub;
-			if (types.find(type) != types.end())
-				continue;
 			FileDescriptor fd(open_entry(superFD.Get(), sub->c_str(),
 				O_RDONLY));
 			if (!fd.IsSet() || fstat(fd.Get(), &st) != 0) {
-				if (!is_no_entry(errno))
-					complete = false;
+				if (is_other_kind(errno))
+					log.Skip(type, "a link");
+				else if (errno != ENOENT)
+					system.Unreadable(type);
 				continue;
 			}
-			if (!S_ISREG(st.st_mode) || !is_accepted(st, inHome, uid))
-				continue;
-			if (!read_attributes(fd.Get(), types[type], false, budget))
-				complete = false;
+			if (S_ISREG(st.st_mode) && is_accepted(st, inHome, uid))
+				system.Read(fd.Get(), type, budget);
 		}
 	}
-	return complete;
+	return true;
 }
 
 
 // The databases below the account's own, in the Storage Kit's order
 // (kBaseDirectoryConstants in distro/user-paths/storage/mime/
-// database_support.cpp).
+// database_support.cpp). False when one of them cannot be read at all.
 bool
-read_system_types(const char* home, uid_t uid, TypeMap& types)
+read_system_types(const char* home, uid_t uid, SystemTypes& system,
+	SkipLog& log)
 {
 	static const struct {
 		bool		inHome;
@@ -372,8 +438,6 @@ read_system_types(const char* home, uid_t uid, TypeMap& types)
 		{ false, "/boot/system/data/mime_db" }
 	};
 
-	bool complete = true;
-	Budget budget;
 	for (size_t i = 0; i < B_COUNT_OF(kDatabases); i++) {
 		FileDescriptor directory(kDatabases[i].inHome
 			? r5_admin_open_nofollow(home, kDatabases[i].path,
@@ -381,15 +445,20 @@ read_system_types(const char* home, uid_t uid, TypeMap& types)
 			: open(kDatabases[i].path, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
 		if (!directory.IsSet()) {
 			// Without the system's own database nothing can be compared.
-			if (i == B_COUNT_OF(kDatabases) - 1 || !is_no_entry(errno))
+			if (i == B_COUNT_OF(kDatabases) - 1)
+				return false;
+			if (kDatabases[i].inHome && is_other_kind(errno)) {
+				syslog(LOG_WARNING, "Login: %s is a link or not a folder; its "
+					"file types are not compared", kDatabases[i].path);
+			} else if (errno != ENOENT)
 				return false;
 			continue;
 		}
-		if (!read_database(directory.Get(), kDatabases[i].inHome, uid, types,
-				budget))
-			complete = false;
+		if (!read_database(directory.Get(), kDatabases[i].inHome, uid, system,
+				log))
+			return false;
 	}
-	return complete;
+	return true;
 }
 
 
@@ -463,6 +532,34 @@ is_tracker_icon(const std::string& type, const std::string& attribute,
 }
 
 
+// An icon that R5 shipped before 23 Dec 2026 for the application \a type.
+bool
+is_shipped_icon(const std::string& type, const Attribute& value)
+{
+	std::string hash = hash_of(value);
+	for (size_t i = 0; i < B_COUNT_OF(kShippedIcons); i++) {
+		if (hash == kShippedIcons[i].hash
+			&& (kShippedIcons[i].signature == NULL
+				|| strcasecmp(type.c_str(), kShippedIcons[i].signature) == 0))
+			return true;
+	}
+	return false;
+}
+
+
+// A value of an application's own type that a person does not set: programs
+// and packages write these from the program's file.
+bool
+is_program_value(const std::string& type, const std::string& name,
+	const Attribute& value)
+{
+	return name == kSupportedTypesAttribute || name == kAppHintAttribute
+		|| name.find('/') != std::string::npos
+			// its icon for files of another type
+		|| (name == kIconAttribute && is_shipped_icon(type, value));
+}
+
+
 bool
 has_prefix(const std::string& name, const char* prefix)
 {
@@ -492,13 +589,22 @@ equals_base(const AttributeMap& user, const HashMap& base)
 }
 
 
+bool
+has_value(const AttributeMap& attributes, const char* name)
+{
+	AttributeMap::const_iterator found = attributes.find(name);
+	return found != attributes.end() && !found->second.data.empty();
+}
+
+
 /*!	What the account keeps of one type: \a values, and the names of the values
 	that were \a removed. \a system is NULL when the system does not have the
-	type, \a base when it is not known what the system had before. Values are
-	compared by their bytes: Login does not unflatten what a person wrote.
+	type, \a base when it is not known what the system had before. \a untouched
+	says that nothing changed the file after it was made. Values are compared by
+	their bytes: Login does not unflatten what a person wrote.
 */
 void
-find_changes(const std::string& type, const AttributeMap& user,
+find_changes(const std::string& type, bool untouched, const AttributeMap& user,
 	const AttributeMap* system, const HashMap* base, AttributeMap& values,
 	NameSet& removed)
 {
@@ -512,9 +618,8 @@ find_changes(const std::string& type, const AttributeMap& user,
 
 	// The old bitmaps of an application were made from its vector icon.
 	bool dropBitmaps = is_application_type(type, user)
-		&& (user.find(kIconAttribute) != user.end()
-			|| (system != NULL
-				&& system->find(kIconAttribute) != system->end()));
+		&& (has_value(user, kIconAttribute)
+			|| (system != NULL && has_value(*system, kIconAttribute)));
 
 	for (AttributeMap::const_iterator own = user.begin(); own != user.end();
 			own++) {
@@ -544,10 +649,19 @@ find_changes(const std::string& type, const AttributeMap& user,
 		values[name] = value;
 	}
 
-	if (system == NULL || base == NULL)
+	// A value that is missing in a file nobody changed was never there: a copy
+	// that a full disk cut short.
+	if (system == NULL || base == NULL || untouched)
 		return;
 	for (AttributeMap::const_iterator now = system->begin();
 			now != system->end(); now++) {
+		// These go without the person: see is_program_value() and dropBitmaps.
+		if (now->first == kAppHintAttribute
+			|| now->first == kSupportedTypesAttribute
+			|| now->first.find('/') != std::string::npos
+			|| (dropBitmaps && (now->first == kMiniIconAttribute
+				|| now->first == kLargeIconAttribute)))
+			continue;
 		if (now->first != kTypeAttribute
 			&& has_prefix(now->first, kAttributePrefix)
 			&& user.find(now->first) == user.end()
@@ -581,6 +695,13 @@ write_attribute(int fd, const std::string& name, const Attribute& attribute)
 }
 
 
+bool
+is_untouched(const struct stat& st)
+{
+	return st.st_ctime - st.st_crtime <= kCopySeconds;
+}
+
+
 // What is done with each type of the account's database.
 class TypeVisitor {
 public:
@@ -588,60 +709,108 @@ public:
 
 	virtual void Visit(const struct stat& st, const std::string& type,
 		const AttributeMap& user) = 0;
-	// The type, or with a supertype everything in it, could not be read.
+	// The type could not be read, or with a slash at the end the names of the
+	// types in a supertype.
 	virtual void Failed(const std::string& type) = 0;
 };
 
 
-void
-visit_types(int database, uid_t uid, TypeVisitor& visitor)
+// Whether \a only, or without it everything, has something of a supertype.
+bool
+wants_supertype(const NameSet* only, const std::string& super)
+{
+	if (only == NULL || only->find(super) != only->end())
+		return true;
+	NameSet::const_iterator first = only->lower_bound(super + "/");
+	return first != only->end() && has_prefix(*first, (super + "/").c_str());
+}
+
+
+// Visits the types of the account's database, or only the ones in \a only.
+// False when it is not known which supertypes there are.
+bool
+visit_types(int database, uid_t uid, const NameSet* only, TypeVisitor& visitor,
+	SkipLog& log)
 {
 	Budget budget;
 	NameSet supertypes;
 	if (!names_in(database, supertypes, budget))
-		visitor.Failed("");
+		return false;
 	for (NameSet::iterator super = supertypes.begin();
 			super != supertypes.end(); super++) {
+		if (!wants_supertype(only, *super))
+			continue;
+		std::string all = *super + "/";
 		FileDescriptor superFD(open_entry(database, super->c_str(),
 			O_RDONLY | O_DIRECTORY));
 		struct stat st;
 		if (!superFD.IsSet() || fstat(superFD.Get(), &st) != 0) {
-			if (!is_no_entry(errno))
+			if (is_other_kind(errno))
+				log.Skip(all, "a link, or not a folder");
+			else if (errno != ENOENT) {
 				visitor.Failed(*super);
+				visitor.Failed(all);
+			}
 			continue;
 		}
-		if (st.st_uid != uid)
-			continue;
-		AttributeMap superAttributes;
-		NameSet subtypes;
-		if (!read_attributes(superFD.Get(), superAttributes, true, budget)
-			|| !names_in(superFD.Get(), subtypes, budget)) {
-			visitor.Failed(*super);
+		if (st.st_uid != uid) {
+			log.Skip(all, "of another account");
 			continue;
 		}
-		visitor.Visit(st, *super, superAttributes);
+		if (only == NULL || only->find(*super) != only->end()) {
+			AttributeMap attributes;
+			if (read_attributes(superFD.Get(), attributes, budget))
+				visitor.Visit(st, *super, attributes);
+			else
+				visitor.Failed(*super);
+		}
 
+		NameSet subtypes;
+		if (!names_in(superFD.Get(), subtypes, budget)) {
+			visitor.Failed(all);
+			continue;
+		}
 		for (NameSet::iterator sub = subtypes.begin(); sub != subtypes.end();
 				sub++) {
-			std::string type = *super + "/" + *sub;
+			std::string type = all + *sub;
+			if (only != NULL && only->find(type) == only->end()
+				&& only->find(all) == only->end())
+				continue;
+			// No BMimeType can have such a type.
+			if (type.size() >= B_MIME_TYPE_LENGTH) {
+				log.Skip(type, "its name is too long");
+				continue;
+			}
 			FileDescriptor fd(open_entry(superFD.Get(), sub->c_str(),
 				O_RDONLY));
 			if (!fd.IsSet() || fstat(fd.Get(), &st) != 0) {
-				if (!is_no_entry(errno))
+				if (is_other_kind(errno))
+					log.Skip(type, "a link");
+				else if (errno != ENOENT)
 					visitor.Failed(type);
 				continue;
 			}
-			// A hard link could be a file of the system.
-			if (!S_ISREG(st.st_mode) || st.st_uid != uid || st.st_nlink != 1)
-				continue;
-			AttributeMap attributes;
-			if (!read_attributes(fd.Get(), attributes, true, budget)) {
-				visitor.Failed(type);
+			if (!S_ISREG(st.st_mode)) {
+				log.Skip(type, "not a file");
 				continue;
 			}
-			visitor.Visit(st, type, attributes);
+			if (st.st_uid != uid) {
+				log.Skip(type, "of another account");
+				continue;
+			}
+			if (st.st_nlink != 1) {
+				// It could be a file of the system.
+				log.Skip(type, "it has a second name");
+				continue;
+			}
+			AttributeMap attributes;
+			if (read_attributes(fd.Get(), attributes, budget))
+				visitor.Visit(st, type, attributes);
+			else
+				visitor.Failed(type);
 		}
 	}
+	return true;
 }
 
 
@@ -651,7 +820,7 @@ public:
 	BaseMaker(const TypeMap& system)
 		:
 		fSystem(system),
-		fHasFailed(false)
+		fIsUseless(false)
 	{
 	}
 
@@ -664,15 +833,19 @@ public:
 
 		Entry& entry = fEntries[type];
 		entry.created = st.st_crtime;
-		entry.untouched = st.st_ctime - st.st_crtime <= kCopySeconds;
-		entry.always = is_folder_type(type)
-			|| is_application_type(type, now->second);
+		entry.untouched = is_untouched(st);
+		entry.always = is_folder_type(type);
+		bool isApplication = is_application_type(type, now->second);
 		// An attribute only the account has stays.
 		for (AttributeMap::const_iterator own = user.begin();
 				own != user.end(); own++) {
-			if (now->second.find(own->first) != now->second.end()
-				&& own->second.data != kTooLarge)
-				entry.hashes[own->first] = hash_of(own->second);
+			if (now->second.find(own->first) == now->second.end())
+				continue;
+			std::string hash = hash_of(own->second);
+			entry.hashes[own->first] = hash;
+			if (isApplication
+				&& is_program_value(type, own->first, own->second))
+				entry.programHashes[own->first] = hash;
 		}
 		if (S_ISREG(st.st_mode))
 			fTimes.push_back(st.st_crtime);
@@ -680,12 +853,16 @@ public:
 
 	virtual void Failed(const std::string& type)
 	{
-		fHasFailed = true;
+		// One type is not converted now, and says nothing about the others.
+		// Without a whole supertype or the folder types it would look like an
+		// account without the copy, and old values would count as changes.
+		if (type[type.size() - 1] == '/' || is_folder_type(type))
+			fIsUseless = true;
 	}
 
-	bool HasFailed() const
+	bool IsUseless() const
 	{
-		return fHasFailed;
+		return fIsUseless;
 	}
 
 	// Stays empty for an account that is not from before the base but lost
@@ -724,6 +901,8 @@ public:
 			if (entry.always || (haveCopy && entry.untouched
 					&& entry.created >= copyStart && entry.created <= copyEnd))
 				base[it->first] = entry.hashes;
+			else if (!entry.programHashes.empty())
+				base[it->first] = entry.programHashes;
 		}
 	}
 
@@ -733,158 +912,320 @@ private:
 		bool	untouched;
 		bool	always;
 		HashMap	hashes;
+		HashMap	programHashes;
 	};
 
 	const TypeMap&					fSystem;
 	std::map<std::string, Entry>	fEntries;
 	std::vector<time_t>				fTimes;
-	bool							fHasFailed;
+	bool							fIsUseless;
 };
 
 
-// Writes what the person changed into the new folder.
+/*!	Gives a folder that Login made, or one that is the person's already, to the
+	person. Any other folder of uid 0 has something in it, and one of another
+	account can only have been moved here: those are not touched.
+*/
+bool
+take_folder(int fd, uid_t uid, gid_t gid, mode_t mode)
+{
+	struct stat st;
+	if (fstat(fd, &st) != 0)
+		return false;
+	if (st.st_uid != uid) {
+		Budget budget;
+		NameSet names;
+		if (st.st_uid != 0 || !names_in(fd, names, budget) || !names.empty()) {
+			errno = B_NOT_ALLOWED;
+			return false;
+		}
+	}
+	status_t status = r5_admin_set_owner(fd, uid, gid, mode);
+	if (status != B_OK)
+		errno = status;
+	return status == B_OK;
+}
+
+
+// Finds what the person changed in each type. Without a new folder it only
+// collects the types that have something to go over; with one it writes them.
 class Converter : public TypeVisitor {
 public:
-	Converter(const TypeMap& system, const BaseMap& base, int database,
+	Converter(const SystemTypes& system, const BaseMap& base, int database,
 		uid_t uid, gid_t gid)
 		:
 		fSystem(system),
 		fBase(base),
 		fDatabase(database),
 		fUser(uid),
-		fGroup(gid),
-		fHasFailed(false)
+		fGroup(gid)
 	{
 	}
 
 	virtual void Visit(const struct stat& st, const std::string& type,
 		const AttributeMap& user)
 	{
-		TypeMap::const_iterator now = fSystem.find(type);
-		const AttributeMap* system = now != fSystem.end() ? &now->second : NULL;
+		if (fSystem.IsUnreadable(type)) {
+			fLeft.insert(type);
+			return;
+		}
+		TypeMap::const_iterator now = fSystem.types.find(type);
+		const AttributeMap* system
+			= now != fSystem.types.end() ? &now->second : NULL;
 		BaseMap::const_iterator before = fBase.find(type);
 		const HashMap* base = before != fBase.end() ? &before->second : NULL;
 
 		AttributeMap values;
 		NameSet removed;
-		find_changes(type, user, system, base, values, removed);
+		find_changes(type, is_untouched(st), user, system, base, values,
+			removed);
 		// A type of the person's own can have nothing but its name.
 		bool isOwnType = system == NULL && base == NULL
 			&& user.find(kTypeAttribute) != user.end();
 		if (values.empty() && removed.empty() && !isOwnType)
 			return;
+		if (fDatabase < 0) {
+			fLeft.insert(type);
+			return;
+		}
 
 		Attribute name = user.find(kTypeAttribute)->second;
 		if (system != NULL && system->find(kTypeAttribute) != system->end())
 			name = system->find(kTypeAttribute)->second;
-		if (!_Write(type, name, values, removed)) {
+		if (!_Write(type, name, system != NULL, values, removed)) {
 			syslog(LOG_ERR, "Login: cannot write the file type %s: %s",
 				type.c_str(), strerror(errno));
-			fHasFailed = true;
+			fLeft.insert(type);
 		}
 	}
 
 	virtual void Failed(const std::string& type)
 	{
-		syslog(LOG_ERR, "Login: cannot read the file type %s", type.c_str());
-		fHasFailed = true;
+		if (fDatabase >= 0) {
+			syslog(LOG_ERR, "Login: cannot read the file type %s",
+				type.c_str());
+		}
+		fLeft.insert(type);
 	}
 
-	bool HasFailed() const
+	// The types that did not go over.
+	const NameSet& Left() const
 	{
-		return fHasFailed;
+		return fLeft;
 	}
 
 private:
-	// Opens the file of a type, or the directory of a supertype, in the new
-	// folder and makes it when it is not there.
-	int _Open(const std::string& type)
+	// Opens the file of a type in the folder of its supertype, or makes it.
+	int _OpenFile(int super, const char* name, bool& _made)
+	{
+		for (int32 i = 0; i < 2; i++) {
+			int fd = openat(super, name, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW
+				| O_NONBLOCK | O_CLOEXEC, 0600);
+			if (fd >= 0) {
+				_made = true;
+				status_t status
+					= r5_admin_set_owner(fd, fUser, fGroup, (mode_t)-1);
+				if (status == B_OK)
+					return fd;
+				close(fd);
+				unlinkat(super, name, 0);
+				errno = status;
+				return -1;
+			}
+			if (errno != EEXIST)
+				return -1;
+
+			fd = open_entry(super, name, O_RDWR);
+			if (fd < 0)
+				return -1;
+			struct stat st;
+			bool known = fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
+			if (known && st.st_uid == fUser && st.st_nlink == 1)
+				return fd;
+			close(fd);
+			// One of uid 0 is what a power cut left between making the file
+			// and giving it away, or a second name of a file of the system.
+			// Only the name goes.
+			if (!known || st.st_uid != 0 || unlinkat(super, name, 0) != 0)
+				break;
+		}
+		errno = B_NOT_ALLOWED;
+		return -1;
+	}
+
+	// All of it or nothing.
+	bool _Write(const std::string& type, const Attribute& name, bool isShipped,
+		const AttributeMap& values, const NameSet& removed)
 	{
 		size_t slash = type.find('/');
 		std::string super = type.substr(0, slash);
 		if (mkdirat(fDatabase, super.c_str(), 0700) != 0 && errno != EEXIST)
-			return -1;
+			return false;
 		FileDescriptor superFD(open_entry(fDatabase, super.c_str(),
 			O_RDONLY | O_DIRECTORY));
-		if (!superFD.IsSet() || !_Own(superFD.Get()))
-			return -1;
-		if (slash == std::string::npos)
-			return open_entry(superFD.Get(), ".", O_RDONLY | O_DIRECTORY);
-
-		int fd = openat(superFD.Get(), type.c_str() + slash + 1,
-			O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600);
-		if (fd < 0)
-			return -1;
-		struct stat st;
-		if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || !_Own(fd)) {
-			int error = errno;
-			close(fd);
-			errno = error;
-			return -1;
-		}
-		return fd;
-	}
-
-	// Only what is the person's already or was just made by Login. A file with
-	// a second name could be one of the system.
-	bool _Own(int fd)
-	{
-		struct stat st;
-		if (fstat(fd, &st) != 0)
+		if (!superFD.IsSet()
+			|| !take_folder(superFD.Get(), fUser, fGroup, (mode_t)-1))
 			return false;
-		status_t status = st.st_uid == fUser || st.st_uid == 0
-			? r5_admin_set_owner(fd, fUser, fGroup, (mode_t)-1)
-			: B_NOT_ALLOWED;
-		if (status != B_OK)
-			errno = status;
-		return status == B_OK;
-	}
 
-	bool _Write(const std::string& type, const Attribute& name,
-		const AttributeMap& values, const NameSet& removed)
-	{
-		FileDescriptor fd(_Open(type));
+		bool made = false;
+		FileDescriptor fd(slash == std::string::npos
+			? open_entry(superFD.Get(), ".", O_RDONLY | O_DIRECTORY)
+			: _OpenFile(superFD.Get(), type.c_str() + slash + 1, made));
 		if (!fd.IsSet())
 			return false;
-		// The name first: a file with only that says nothing about the type.
-		if (!has_attribute(fd.Get(), kTypeAttribute)
-			&& !write_attribute(fd.Get(), kTypeAttribute, name))
-			return false;
+
+		NameSet written;
+		if (_WriteValues(fd.Get(), name, isShipped, values, removed, written))
+			return true;
+
+		int error = errno;
+		if (made)
+			unlinkat(superFD.Get(), type.c_str() + slash + 1, 0);
+		else {
+			for (NameSet::iterator it = written.begin(); it != written.end();
+					it++)
+				fs_remove_attr(fd.Get(), it->c_str());
+		}
+		errno = error;
+		return false;
+	}
+
+	bool _WriteValues(int fd, const Attribute& name, bool isShipped,
+		const AttributeMap& values, const NameSet& removed, NameSet& written)
+	{
+		Attribute mark;
+		mark.type = B_BOOL_TYPE;
+		mark.data.assign(1, '\1');
+
+		// The name before the values: a file with only that says nothing about
+		// the type.
+		if (!has_attribute(fd, kTypeAttribute)) {
+			if (isShipped && !_WriteOne(fd, kChangesAttribute, mark, written))
+				return false;
+			if (!_WriteOne(fd, kTypeAttribute, name, written))
+				return false;
+		}
 
 		// What is there already is newer: the last try was cut short, and
 		// programs wrote here since.
 		for (AttributeMap::const_iterator value = values.begin();
 				value != values.end(); value++) {
-			if (has_attribute(fd.Get(), value->first)
-				|| has_attribute(fd.Get(), removed_marker(value->first)))
+			if (has_attribute(fd, value->first)
+				|| has_attribute(fd, removed_marker(value->first)))
 				continue;
-			if (value->second.data == kTooLarge) {
-				syslog(LOG_ERR, "Login: %s of the file type %s is too large; "
-					"not taken over", value->first.c_str(), type.c_str());
-				continue;
-			}
-			if (!write_attribute(fd.Get(), value->first, value->second))
+			if (!_WriteOne(fd, value->first, value->second, written))
 				return false;
 		}
-		Attribute marker;
-		marker.type = B_BOOL_TYPE;
-		marker.data.assign(1, '\1');
 		for (NameSet::const_iterator gone = removed.begin();
 				gone != removed.end(); gone++) {
-			if (!has_attribute(fd.Get(), *gone)
-				&& !write_attribute(fd.Get(), removed_marker(*gone), marker))
+			std::string marker = removed_marker(*gone);
+			if (!has_attribute(fd, *gone) && !has_attribute(fd, marker)
+				&& !_WriteOne(fd, marker, mark, written))
 				return false;
 		}
 		return true;
 	}
 
-	const TypeMap&	fSystem;
-	const BaseMap&	fBase;
-	int				fDatabase;
-	uid_t			fUser;
-	gid_t			fGroup;
-	bool			fHasFailed;
+	bool _WriteOne(int fd, const std::string& name, const Attribute& attribute,
+		NameSet& written)
+	{
+		if (!write_attribute(fd, name, attribute))
+			return false;
+		written.insert(name);
+		return true;
+	}
+
+	const SystemTypes&	fSystem;
+	const BaseMap&		fBase;
+	int					fDatabase;
+	uid_t				fUser;
+	gid_t				fGroup;
+	NameSet				fLeft;
 };
+
+
+// The types that have a mark on the new folder.
+bool
+read_todo(int changes, NameSet& todo)
+{
+	Directory dir(fs_fopen_attr_dir(changes));
+	if (dir.Get() == NULL)
+		return false;
+	errno = 0;
+	while (struct dirent* entry = fs_read_attr_dir(dir.Get())) {
+		if (strncmp(entry->d_name, kTodoPrefix, strlen(kTodoPrefix)) == 0)
+			todo.insert(entry->d_name + strlen(kTodoPrefix));
+		errno = 0;
+	}
+	return errno == 0;
+}
+
+
+bool
+mark_folder(int changes, const std::string& name)
+{
+	Attribute mark;
+	mark.type = B_BOOL_TYPE;
+	mark.data.assign(1, '\1');
+	if (write_attribute(changes, name, mark))
+		return true;
+	syslog(LOG_ERR, "Login: cannot mark %s: %s", kNewDatabase, strerror(errno));
+	return false;
+}
+
+
+// Makes the marks on the new folder those of \a left. The new ones first.
+bool
+update_todo(int changes, const NameSet& marked, const NameSet& left)
+{
+	for (NameSet::const_iterator it = left.begin(); it != left.end(); it++) {
+		if (marked.find(*it) == marked.end()
+			&& !mark_folder(changes, kTodoPrefix + *it))
+			return false;
+	}
+	// The values and the new marks are on the disk before the old marks go.
+	sync();
+	for (NameSet::const_iterator it = marked.begin(); it != marked.end();
+			it++) {
+		if (left.find(*it) == left.end())
+			fs_remove_attr(changes, (kTodoPrefix + *it).c_str());
+	}
+	return true;
+}
+
+
+// What the system had before, by type. An error when that cannot be known now.
+status_t
+read_base(const char* home, int old, uid_t uid, const TypeMap& system,
+	BaseMap& base, SkipLog& log)
+{
+	BMallocIO file;
+	status_t status = r5_admin_read_home_file(home, kBasePath, file,
+		kMaxBaseSize);
+	if (status == B_ENTRY_NOT_FOUND) {
+		BaseMaker maker(system);
+		if (!visit_types(old, uid, NULL, maker, log) || maker.IsUseless()) {
+			// With half a base old values would count as changes.
+			syslog(LOG_ERR, "Login: the file types of an account cannot be "
+				"read; tried again at the next sign-in");
+			return B_ERROR;
+		}
+		maker.GetBase(base);
+		return B_OK;
+	}
+	if (status != B_OK && status != B_BAD_DATA && status != B_NOT_ALLOWED) {
+		syslog(LOG_ERR, "Login: cannot read %s: %s", kBasePath,
+			strerror(status));
+		return status;
+	}
+	// A base that is damaged says nothing: what differs is kept.
+	if (status != B_OK || !parse_base((const char*)file.Buffer(),
+			file.BufferLength(), base)) {
+		syslog(LOG_ERR, "Login: %s is damaged", kBasePath);
+		base.clear();
+	}
+	return B_OK;
+}
 
 
 }	// unnamed namespace
@@ -899,82 +1240,75 @@ convert_user_mime_db(const char* home, uid_t uid, gid_t gid)
 	try {
 		FileDescriptor changes(r5_admin_open_nofollow(home, kNewDatabase,
 			O_RDONLY | O_DIRECTORY, 0700));
-		if (!changes.IsSet()) {
+		if (!changes.IsSet()
+			|| !take_folder(changes.Get(), uid, gid, 0700)) {
 			status_t status = errno;
-			syslog(LOG_ERR, "Login: cannot open %s: %s", kNewDatabase,
+			syslog(LOG_ERR, "Login: cannot use %s: %s", kNewDatabase,
 				strerror(status));
 			return status;
 		}
-		status_t status = r5_admin_set_owner(changes.Get(), uid, gid, 0700);
-		if (status != B_OK)
-			return status;
-		if (has_attribute(changes.Get(), kConvertedAttribute))
+		bool isMarked = has_attribute(changes.Get(), kConvertedAttribute);
+		NameSet todo;
+		if (!read_todo(changes.Get(), todo))
+			return B_ERROR;
+		if (isMarked && todo.empty())
 			return B_OK;
 
 		FileDescriptor old(r5_admin_open_nofollow(home, kOldDatabase,
 			O_RDONLY | O_DIRECTORY));
-		if (!old.IsSet() && !is_no_entry(errno))
-			return errno;
-		// Without an old folder it is a new account.
-		if (old.IsSet()) {
-			TypeMap system;
-			if (!read_system_types(home, uid, system)) {
-				syslog(LOG_ERR, "Login: the system's file types cannot be read; "
-					"an account's changes are taken over at the next sign-in");
-				return B_ERROR;
-			}
-
-			BMallocIO oldBase;
-			BaseMap base;
-			status = r5_admin_read_home_file(home, kBasePath, oldBase,
-				kMaxBaseSize);
+		if (!old.IsSet()) {
+			status_t status = errno;
 			if (status == B_ENTRY_NOT_FOUND) {
-				BaseMaker maker(system);
-				visit_types(old.Get(), uid, maker);
-				if (maker.HasFailed()) {
-					// With half a base old values would count as changes.
-					syslog(LOG_ERR, "Login: not all file types of an account "
-						"can be read; tried again at the next sign-in");
-					return B_ERROR;
-				}
-				maker.GetBase(base);
-			} else if (status == B_OK || status == B_BAD_DATA
-				|| status == B_NOT_ALLOWED) {
-				// A base that is damaged says nothing: what differs is kept.
-				if (status != B_OK || !parse_base((const char*)oldBase.Buffer(),
-						oldBase.BufferLength(), base)) {
-					syslog(LOG_ERR, "Login: %s is damaged", kBasePath);
-					base.clear();
-				}
-			} else {
-				syslog(LOG_ERR, "Login: cannot read %s: %s", kBasePath,
-					strerror(status));
-				return status;
+				// A new account, or an old folder that the person removed.
+				return update_todo(changes.Get(), todo, NameSet())
+					&& (isMarked
+						|| mark_folder(changes.Get(), kConvertedAttribute))
+					? B_OK : B_ERROR;
 			}
-
-			Converter converter(system, base, changes.Get(), uid, gid);
-			visit_types(old.Get(), uid, converter);
-			if (converter.HasFailed()) {
-				syslog(LOG_ERR, "Login: not all changed file types of an "
-					"account were taken over; tried again at the next sign-in");
-				return B_ERROR;
-			}
-			// The values are on the disk before the mark that says so.
-			sync();
+			syslog(LOG_ERR, "Login: cannot open %s, the account's file types "
+				"are not taken over: %s", kOldDatabase, strerror(status));
+			return status;
 		}
 
-		Attribute converted;
-		converted.type = B_BOOL_TYPE;
-		converted.data.assign(1, '\1');
-		if (!write_attribute(changes.Get(), kConvertedAttribute, converted)) {
-			syslog(LOG_ERR, "Login: cannot mark %s", kNewDatabase);
+		SkipLog log;
+		SystemTypes system;
+		if (!read_system_types(home, uid, system, log)) {
+			syslog(LOG_ERR, "Login: the system's file types cannot be read; "
+				"an account's changes are taken over at the next sign-in");
+			return B_ERROR;
+		}
+		BaseMap base;
+		SkipLog baseLog;
+		status_t status = read_base(home, old.Get(), uid, system.types, base,
+			baseLog);
+		if (status != B_OK)
+			return status;
+
+		if (!isMarked) {
+			// Which types there are to do goes on the disk before the first of
+			// them goes over.
+			Converter finder(system, base, -1, uid, gid);
+			if (!visit_types(old.Get(), uid, NULL, finder, log)
+				|| !update_todo(changes.Get(), todo, finder.Left())
+				|| !mark_folder(changes.Get(), kConvertedAttribute))
+				return B_ERROR;
+			sync();
+			todo = finder.Left();
+			if (todo.empty())
+				return B_OK;
+		}
+
+		Converter converter(system, base, changes.Get(), uid, gid);
+		if (!visit_types(old.Get(), uid, &todo, converter, log)
+			|| !update_todo(changes.Get(), todo, converter.Left()))
+			return B_ERROR;
+		if (!converter.Left().empty()) {
+			syslog(LOG_ERR, "Login: %" B_PRIuSIZE " changed file types of an "
+				"account were not taken over; tried again at the next sign-in",
+				converter.Left().size());
 			return B_ERROR;
 		}
 		return B_OK;
-	} catch (TooMuchData&) {
-		syslog(LOG_ERR, "Login: the file types in %s are too large to compare; "
-			"the account has the system's", home);
-		return B_NO_MEMORY;
 	} catch (std::bad_alloc&) {
 		return B_NO_MEMORY;
 	}
