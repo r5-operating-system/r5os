@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Sendan: a picture dropped on the text appears in the text
+
+**Problem.** A picture file dropped on the text of a new message only became an attachment ([#5167](https://github.com/r5-operating-system/r5os/issues/5167)).
+
+**What changed.** The picture goes into the text where it was dropped, and gets a card, like one from the picture button. Several pictures in one drop go in after each other. Other files, a picture that no translator can read, and a picture dropped next to the text are attachments, as before.
+
+**Limits.** While a file is dragged over the text there is no caret that shows where it will land.
+
+**Tested.** On the host: `ComposeWindow.cpp` compiles with the cross compiler. **Not tested:** not built into an image, not tried on a screen yet.
+
 ## 2026-12-23 - The last six servers get an icon
 
 **Problem.** airplay_server, input_agent, osd_server, r5_thumbnailer, sudo_server and r5_vbox_clip had no icon of their own, so Tracker showed the general application icon between the new servers.
