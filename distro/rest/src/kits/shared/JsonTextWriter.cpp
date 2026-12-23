@@ -84,9 +84,6 @@ static const uint32 kReplacementCharacter = 0xfffd;
 	(at least one) may be read, and puts its code point in \a _character.
 	Bytes that are not UTF-8 give one U+FFFD, together with the continuation
 	bytes that follow them.
-	A surrogate written as three bytes is passed on as it is: that is how BJson
-	stores the halves of a "\ud83d\ude00" pair, and written out again they are
-	the same pair.
 	\return the number of bytes that were read, at least one.
 */
 static size_t
@@ -100,7 +97,9 @@ b_json_next_character(const char* string, size_t length, uint32* _character)
 	if (size >= 1 && size <= 4) {
 		const char* next = string;
 		uint32 character = BUnicodeChar::FromUTF8(&next);
-		if (character >= kMinimum[size] && character <= 0x10ffff) {
+		bool surrogate = character >= 0xd800 && character <= 0xdfff;
+		if (character >= kMinimum[size] && character <= 0x10ffff
+			&& !surrogate) {
 			*_character = character;
 			return size;
 		}

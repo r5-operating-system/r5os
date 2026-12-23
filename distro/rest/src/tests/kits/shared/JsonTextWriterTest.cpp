@@ -87,8 +87,6 @@ public:
 			// U+10000, the first pair.
 		_TestStringGeneric("\xf4\x8f\xbf\xbf", "\"\\udbff\\udfff\"");
 			// U+10FFFF, six hex digits, the last pair.
-		_TestStringGeneric("\xed\xa0\xbd\xed\xb8\x80", "\"\\ud83d\\ude00\"");
-			// the two halves of a pair as BJson::Parse() stores them.
 	}
 
 	void TestStringInvalidUtf8()
@@ -107,6 +105,8 @@ public:
 			// past U+10FFFF.
 		_TestStringGeneric("\xf8\x88\x80\x80\x80", "\"\\ufffd\"");
 			// a sequence of five bytes.
+		_TestStringGeneric("\xed\xa0\xbd", "\"\\ufffd\"");
+			// a surrogate, which UTF-8 does not have.
 		_TestStringGeneric("\xffz", "\"\\ufffdz\"");
 	}
 	// SPDX-SnippetEnd
