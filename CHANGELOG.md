@@ -22,7 +22,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The moved message is added to the list of messages that were stored in its new folder. So it is not fetched as a new one, and it goes to the server's Trash when it is deleted later.
 - A message file stores the mailbox its UID is from, in `IMAP:mailbox`. Many servers give all folders the same UIDVALIDITY. After a restart in the middle of a move, a moved file could be taken for the message with the same number in its new folder, and be removed with it. Files from before get the name of the folder they are in.
 - In `scripts/imap-test-server.py`, `MOVE`, `UIDPLUS` and the special folders can be turned off.
-- **Found in review, all able to lose mail:**
+
+- **Found in review, all able to lose mail:**
   - A response only counts when it brought data, also for the text of a message. The items in it may come in any order.
   - "OK" on a move does not say that the message was there. When the server does not say what it moved, and the message was not found first, the file stays on the computer. Before, it was removed.
   - A file that is not completely downloaded is not taken over, and a second download of the text no longer comes after the part that was there already.
