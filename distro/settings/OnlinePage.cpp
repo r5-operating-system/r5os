@@ -430,6 +430,10 @@ OnlinePage::_BuildAdd()
 	BGroupView* choices = new BGroupView("choices", B_HORIZONTAL, unit * 8);
 	for (int32 i = 0; i < 3; i++) {
 		cards[i]->SetIcon(icon);
+		// As high as the row: a card with less text is as high as the one
+		// with the most, and not centered beside it.
+		cards[i]->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
+			B_ALIGN_USE_FULL_HEIGHT));
 		if (providers[i] != NULL) {
 			BSignInRequest probe(providers[i]);
 			if (probe.InitCheck() == B_NOT_SUPPORTED) {
@@ -517,7 +521,7 @@ OnlinePage::_BuildAdd()
 	BGroupView* card = new BGroupView("online add", B_VERTICAL, unit * 8);
 	BLayoutBuilder::Group<>(card)
 		.Add(fAddTitle)
-		.Add(fChoices)
+		.Add(fChoices, 0.0f)
 		.Add(fNote)
 		.Add(fPasswordForm)
 		.Add(fServerForm)

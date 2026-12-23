@@ -160,6 +160,25 @@ public:
 };
 
 
+//! A picture file that Sendan can show in the text.
+static bool
+is_picture(const entry_ref& ref)
+{
+	BEntry entry(&ref, true);
+	if (!entry.IsFile())
+		return false;
+	BFile file(&entry, B_READ_ONLY);
+	char type[B_MIME_TYPE_LENGTH];
+	if (BNodeInfo(&file).GetType(type) != B_OK
+		|| strncmp(type, "image/", 6) != 0) {
+		return false;
+	}
+	translator_info info;
+	return BTranslatorRoster::Default()->Identify(&file, NULL, &info, 0, NULL,
+		B_TRANSLATOR_BITMAP) == B_OK;
+}
+
+
 static float
 unit()
 {
@@ -1050,6 +1069,32 @@ ComposeWindow::AddAttachments(const BMessage* message)
 
 
 // #pragma mark - Attachments
+
+
+/*!	Files dropped on the window. A picture dropped on the text goes into the
+	text at that place, like one of the picture button; every other file, and
+	a picture dropped next to the text, is an attachment.
+*/
+void
+ComposeWindow::_FilesDropped(const BMessage* message)
+{
+	BPoint where = fText->ConvertFromScreen(message->DropPoint());
+	if (!fText->Bounds().Contains(where)) {
+		AddAttachments(message);
+		return;
+	}
+	BMessage pictures;
+	BMessage others;
+	entry_ref ref;
+	for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++)
+		(is_picture(ref) ? pictures : others).AddRef("refs", &ref);
+	if (!pictures.IsEmpty()) {
+		int32 offset = fText->OffsetAt(where);
+		fText->Select(offset, offset);
+		_InsertImages(&pictures);
+	}
+	AddAttachments(&others);
+}
 
 
 void
@@ -2054,7 +2099,7 @@ ComposeWindow::MessageReceived(BMessage* message)
 {
 	if (message->WasDropped() && message->HasRef("refs")) {
 		if (fPending == NULL)
-			AddAttachments(message);
+			_FilesDropped(message);
 		return;
 	}
 
