@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Sendan: a draft opens in Sendan from Tracker
+
+**Problem.** A draft saved in Sendan and opened in Tracker opened in Haiku's Mail, which shows a picture in the text as "[red.png]". Sendan made itself the program for mail and `mailto:` links, but not for drafts (`text/x-vnd.Be-MailDraft`).
+
+**What changed.** Sendan takes drafts too, by the same rule: only when Haiku Mail, or no program, is chosen for them. Installs that already have Sendan get it the next time Sendan starts. They take only the new type, so mail that someone gave back to Haiku Mail stays there.
+
+**Limit.** Sendan has to be started once. A draft made in Haiku Mail opens in Sendan too. "Open with" still offers Haiku Mail.
+
+**Tested.** `SendanApp.cpp` compiles with the cross compiler. In QEMU: a saved draft opens in Sendan with `open`, which uses the file type as Tracker does. **Not tested:** an installation where Sendan already ran before this change.
+
 ## 2026-12-23 - Mail: the only account is the default account
 
 **Problem.** After someone added their only mail account in Online accounts, Sendan could not send: "The message could not be sent: General system error". Only Haiku Mail ever wrote down a default account. Sendan marked no account under From, and the message had none.
