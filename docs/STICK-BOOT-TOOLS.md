@@ -4,6 +4,8 @@
 
 The scripts in `distro/graphics/boot/` (`check`, `check.sh`, `boot-next`, `boot2.sh`, `check-user`, `m8-run`, `m8-boot2`, `m8-show`, `m11-vulkan`, `m11-scroll`, `m12-measure`, `m12-scenario`, `m13-measure`, `gpu-profile`, `p6-measure`) are the tools a test stick runs on the hardware. `radeon_hd` in the same folder is the boot 1 settings file, not a tool. `gpu-profile.launch` is the boot job that starts `gpu-profile` (X1 boot 54): `distro/UserBuildConfig` installs it in `/boot/system/non-packaged/data/launch`, where the system launch_daemon reads it; `gpu-profile` returns at once unless the `intel_extreme` settings say `intel_profile true` (`boot-next i7p`). `p6-measure` is the load and the checks of one start of GPU performance round 1, stick 2 (#5567, #5570, #5573, #5578): `boot-next` runs it on every start of `boot-next p6` (`plant-m10-stick.sh p6` plants the first start of the HP and of the X1). It moves and resizes the Tracker window with `hey`, on the X1 also VulkanTeapot, GLTeapot and Godot G5, and writes `~/p6/<start>/numbers.txt` and `checks.txt`.
 
+`boot-next i8` (`plant-m10-stick.sh i8`) is the I8 stick for Intel graphics: one start on the AMD laptop and six on the Intel laptop (`docs/design/INTEL-GPU-PLAN.md`, "The I8 stick"). `boot-next` runs `check` itself, notes a start that froze and goes on with the next. Results are in `~/i8`, `~/p6/i5` and `~/p6/i6`.
+
 ## Where they come from
 
 The image installs them from source, like the rest of R5:
