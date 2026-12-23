@@ -46,6 +46,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Built, and in QEMU (KVM) four sign-ins on one disk with `scripts/mime-own-changes-guest.sh`: the 89 rules of `mime_own_changes_test` pass. An old folder made by the test is converted: a name, a program and a type of the person go over, an old icon does not, a type that is too large waits and goes over at the next sign-in, a type that was set back stays so, and an old folder that is a link is left alone. The old folder stays as it was. In Settings, File types, a changed description is there at once and Defaults brings the system's value back. Recognizing a file 200 times takes 4.0 to 4.4 seconds; on an older image it was 3.1 to 4.2 seconds. On Linux, with a stand-in for the file system calls, the conversion also passed a power cut after each single step. **Not tested:** a real older account, the update from an older image, "previous state", a reset during the conversion and a full disk in R5, and a real computer.
 
+## 2026-12-23 - The servers and daemons look like one family
+
+**Problem.** power_daemon and print_server were a server with an object in front, but the other daemons still had Haiku's pictures: a croissant, monkeys, a dove, a hand with a parcel. A USB floppy drive showed a gray floppy disk.
+
+**What changed.** package_daemon, app_server, input_server, launch_daemon, mail_daemon, media_server, media_addon_server, midi_server, mount_server, net_server, registrar, syslog_daemon, debug_server, bluetooth_server, keystore_server, notification_server, dns_resolver_server and nfs4_idmapper_server are the same server with an object of their own. The notification of new mail shows mail_daemon's icon and the window that asks for access to a key shows keystore_server's, so they change too. A USB floppy drive is a dark drive with a blue disk in it. New `scripts/generate-server-icons.py`; the rdefs and `icons.h` of the usb_disk driver are new copies of Haiku's with only the icon changed. Disks on the desktop keeps the NVMe board that mount_server had.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 34).
+
+**Tested.** Built, and in QEMU (KVM): the new icons are in `/boot/system/servers` in Tracker. Icon-O-Matic's Check panel is green on every line for all of them, with an outline of 100 %. R5 starts, finds an address on the network and mounts a USB stick; that stick has the same icon on the Desktop as on an older image. The Settings pages Bluetooth and Notifications keep their icon. **Not tested:** a USB floppy drive (QEMU has none), the notification of new mail, the window that asks for a key, and a real computer.
+
 ## 2026-12-23 - New icons for seven old or double ones
 
 **Problem.** A video file was a tape, the power service a lamp, and Input, Device Manager and Time had the same icon as Media, Devices and Clock.
