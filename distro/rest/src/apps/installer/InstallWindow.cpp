@@ -1074,6 +1074,9 @@ InstallWindow::_FillDiskCards()
 		message->AddInt32("id", disk->id);
 		BChoiceCard* card = new BChoiceCard(NULL, disk->name.String(),
 			summary.String(), message);
+		// As high as the other card of its row.
+		card->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
+			B_ALIGN_USE_FULL_HEIGHT));
 		card->SetIcon(disk->icon);
 		card->SetUsage(disk->systemFraction, disk->usedFraction);
 		card->SetEnabled(usable);
@@ -1191,6 +1194,8 @@ InstallWindow::_FillPartitionCards()
 			append_too_small(summary, partition->neededSize);
 		BChoiceCard* card = new BChoiceCard(NULL, partition->title.String(),
 			summary.String(), message);
+		card->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
+			B_ALIGN_USE_FULL_HEIGHT));
 		card->SetEnabled(partition->selectable);
 		grid->AddView(card, i % 2, i / 2);
 
