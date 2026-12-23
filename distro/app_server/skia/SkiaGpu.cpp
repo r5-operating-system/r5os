@@ -2145,8 +2145,13 @@ SkiaGpu::RunWork(const char** _reason)
 	// a Shutdown() or an Abandon() while the snaps went on
 	if (atomic_get(&fAbandoned) != 0) {
 		// the recorders and their surfaces stay (as below)
-		for (size_t i = 0; i < items.size(); i++)
-			(void)items[i].release();
+		{
+			// #5633, 15: RemoveTarget() reads the items under this lock
+			BAutolock _(fTargetLock);
+			for (size_t i = 0; i < items.size(); i++)
+				(void)items[i].release();
+			items.clear();
+		}
 		atomic_set64(&fDone, ticket);
 		_ReleaseWaiters();
 		return false;
@@ -2154,9 +2159,9 @@ SkiaGpu::RunWork(const char** _reason)
 	if (fShutDown) {
 		// Shutdown() dropped the targets' devices; the items go with the
 		// context (DestroyContext())
+		BAutolock _(fTargetLock);
 		for (size_t i = 0; i < items.size(); i++)
 			sLeftovers.push_back(std::move(items[i]));
-		BAutolock _(fTargetLock);
 		items.clear();
 		atomic_set64(&fDone, ticket);
 		_ReleaseWaiters();
@@ -2389,8 +2394,13 @@ SkiaGpu::RunWork(const char** _reason)
 			if (atomic_get(&fAbandoned) != 0) {
 				// The recorder and its surfaces stay. Destroying them
 				// calls back into RADV.
-				for (size_t i = 0; i < items.size(); i++)
-					(void)items[i].release();
+				{
+					// #5633, 15: as above
+					BAutolock _(fTargetLock);
+					for (size_t i = 0; i < items.size(); i++)
+						(void)items[i].release();
+					items.clear();
+				}
 				atomic_set64(&fDone, ticket);
 				_ReleaseWaiters();
 				return false;
@@ -2472,8 +2482,11 @@ SkiaGpu::RunWork(const char** _reason)
 	}
 
 	if (!ok) {
+		// #5633, 15: as above
+		BAutolock _(fTargetLock);
 		for (size_t i = 0; i < items.size(); i++)
 			sLeftovers.push_back(std::move(items[i]));
+		items.clear();
 	}
 
 	// M13 step 2: new pipelines go to disk, at most every 10 s (Graphite

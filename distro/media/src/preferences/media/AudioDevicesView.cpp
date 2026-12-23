@@ -34,6 +34,7 @@
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <MessageRunner.h>
+#include <OverlayScrollView.h>
 #include <ParameterWeb.h>
 #include <PopUpMenu.h>
 #include <R5Media.h>
@@ -216,8 +217,8 @@ private:
 };
 
 
-// The device table: no scroll bar while all rows fit, and the last column
-// takes the width that is left, so there is no empty column at the right.
+// The device table: the last column takes the width that is left, so there is
+// no empty column at the right.
 class DeviceTable : public BColumnListView {
 public:
 	DeviceTable()
@@ -231,33 +232,8 @@ public:
 		BColumnListView::DoLayout();
 		BView* outline = ScrollView();
 		BView* title = FindView("title_view");
-		BView* bar = FindView("vertical_scroll_bar");
-		if (outline == NULL || title == NULL || bar == NULL)
+		if (outline == NULL || title == NULL)
 			return;
-
-		float rows = 0;
-		for (int32 i = 0; i < CountRows(); i++)
-			rows += RowAt(i)->Height() + 1;
-		if (rows <= outline->Bounds().Height() + 1) {
-			// BColumnListView keeps the bar's place; the title and the rows
-			// take it, up to the frame line at the right, which stays as
-			// wide as the one at the left.
-			// IsHidden(bar): the bar's own state, also while the page is
-			// hidden.
-			if (!bar->IsHidden(bar))
-				bar->Hide();
-			float border = outline->Frame().left - Bounds().left;
-			float right = Bounds().right - border;
-			if (outline->Frame().right < right)
-				outline->ResizeBy(right - outline->Frame().right, 0);
-			if (title->Frame().right < right)
-				title->ResizeBy(right - title->Frame().right, 0);
-			// The frame is drawn round the whole view now the bar is gone.
-			Invalidate();
-		} else if (bar->IsHidden(bar)) {
-			bar->Show();
-			Invalidate();
-		}
 
 		// The rows start after the latch margin, as BColumnListView draws
 		// them.
@@ -376,7 +352,8 @@ AudioDevicesView::AudioDevicesView()
 
 	BLayoutBuilder::Group<>(this)
 		.SetInsets(0)
-		.Add(fTable)
+		.Add(new BAppearanceKit::BOverlayScrollView("devices scroll", fTable,
+			0, false, true, B_NO_BORDER))
 		.Add(fControlsBox)
 		.Add(fEngineGrid)
 		.Add(fHint)
