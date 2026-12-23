@@ -98,8 +98,14 @@ HOST_TESTS = [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib",
         ]),
+    ("scripts/test-launch-log.cpp", [
+        "scripts/launch-host",
+        "distro/rest/src/servers/launch"]),
     ("scripts/test-memcpy-x86_64.cpp", [
         "distro/kernel/headers/private/system"]),
+    ("scripts/test-memory-rows.cpp", [
+        "scripts/bt-host",
+        "distro/app_server/skia"]),
     ("scripts/test-r5-gpu.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),

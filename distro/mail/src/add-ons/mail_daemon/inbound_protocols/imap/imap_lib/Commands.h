@@ -222,6 +222,12 @@ private:
 			BString				fSequence;
 			uint32				fFlags;
 			FetchListener*		fListener;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The response being read brought the data of a message.
+			bool				fHasData = false;
+// SPDX-SnippetEnd
 };
 
 
@@ -453,6 +459,24 @@ public:
 private:
 			BString				fUIDSet;
 			uint32				fFlags;
+};
+
+
+//! UID SEARCH: the messages with this Message-ID, or the one with this UID.
+class SearchCommand : public Command, public Handler {
+public:
+								SearchCommand(const char* messageID);
+								SearchCommand(uint32 uid);
+
+	virtual	BString				CommandString();
+	virtual	bool				HandleUntagged(Response& response);
+
+			const MessageUIDList& UIDs() const { return fUIDs; }
+
+private:
+			BString				fMessageID;
+			uint32				fUID;
+			MessageUIDList		fUIDs;
 };
 
 

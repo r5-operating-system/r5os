@@ -147,7 +147,15 @@ public:
 			// Not the same as uid <= LastUID(): an adopted message may be
 			// beyond it.
 			bool				HasMessage(uint32 uid);
-			// Every message up to \a uid was fetched.
+			uint32				UIDValidity() const { return fUIDValidity; }
+			// \a ref is the file of this folder's message \a uid, wherever
+			// it is now, and it is the person's own.
+			bool				IsMessage(const entry_ref& ref,
+									uint32 uid) const;
+			// The message is not on the server (anymore): the file, if it
+			// still has \a uid, is not one of the server's from now on.
+	static	void				KeepAsCopy(const entry_ref& ref, uint32 uid);
+			// Every message up to \a uid has a file, or had it.
 			void				SetLastUID(uint32 uid);
 			void				MoveFailed(uint32 uid);
 			void				MessageRenamed(const entry_ref& from,
@@ -205,6 +213,7 @@ private:
 // SPDX-License-Identifier: MIT
 
 			bool				_IsFromHere(BNode& node) const;
+			status_t			_RemoveBody(BFile& file) const;
 			status_t			_WriteMailboxName(BNode& node) const;
 
 			void				_ReadDetached(BNode& node);
@@ -237,6 +246,11 @@ private:
 			mutex				fFolderStateLock;
 			thread_id			fReadFolderStateThread;
 			bool				fFolderStateInitialized;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fFolderStateRequested;
+// SPDX-SnippetEnd
 			bool				fQuitFolderState;
 			UIDToRefMap			fRefMap;
 			UIDToFlagsMap		fFlagsMap;
