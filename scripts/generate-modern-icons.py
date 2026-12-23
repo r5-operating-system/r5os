@@ -486,7 +486,10 @@ def wanted_text(path: pathlib.Path, haiku: str, data: bytes, holders, what: str,
 	text = text.replace("resource vector_icon array {", "resource vector_icon {")
 	block = (opening(holders, what, **made) + "resource vector_icon {\n" + floor.quoted(data)
 		+ "\n};\n// SPDX-SnippetEnd\n")
-	text = floor.replace_icon(text, block, path.name)
+	if "resource vector_icon {" in text:
+		text = floor.replace_icon(text, block, path.name)
+	else:		# a program of R5's that had no icon
+		text = text.rstrip("\n") + "\n\n" + block
 	# Haiku's files have spaces at some line ends; git diff --check refuses them
 	return "\n".join(line.rstrip() for line in text.rstrip("\n").split("\n")) + "\n"
 

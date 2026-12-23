@@ -16,6 +16,7 @@ KernelAddon intel_extreme :
 	bios.cpp
 	driver.cpp
 	device.cpp
+	intel_display_watch.cpp
 	intel_extreme.cpp
 	power.cpp
 	intel_gpu_device.cpp
