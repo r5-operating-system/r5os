@@ -499,6 +499,12 @@ parse_vbt_from_bios(struct intel_shared_info* info)
 	if (memcmp(bdb->signature, "BIOS_DATA_BLOCK ", 16) != 0) {
 		TRACE((DEVICE_NAME": bad BDB signature\n"));
 		delete_area(vbios.area);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the area is gone: reading on was a page fault in the kernel
+		return false;
+// SPDX-SnippetEnd
 	}
 	TRACE((DEVICE_NAME ": VBT signature \"%.*s\", BDB version %d\n",
 			(int)sizeof(vbt->signature), vbt->signature, bdb->version));
@@ -535,6 +541,13 @@ parse_vbt_from_bios(struct intel_shared_info* info)
 					break;
 				defs = (struct bdb_general_definitions*)(vbios.memory + start);
 				uint8 childDeviceSize = defs->child_device_size;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// the firmware's number is the divisor of the next line
+				if (childDeviceSize == 0)
+					break;
+// SPDX-SnippetEnd
 				uint32 device_config_count = (blockSize - sizeof(*defs)) / childDeviceSize;
 				for (uint32 i = 0; i < device_config_count; i++) {
 					child_device_config* config =
