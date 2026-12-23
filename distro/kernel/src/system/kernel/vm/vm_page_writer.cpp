@@ -526,13 +526,13 @@ PageWriteTransfer::SetStatus(status_t status, size_t transferred)
 {
 	// only succeed if all pages up to the last one have been written fully
 	// and the last page has at least been written partially
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// (B_IO_ERROR: fsync() hands this to the program)
 	if (status == B_OK && transferred <= (fPageCount - 1) * B_PAGE_SIZE)
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// (fsync() hands this to the program)
 		status = B_IO_ERROR;
-		// SPDX-SnippetEnd
+	// SPDX-SnippetEnd
 
 	fStatus = status;
 }
@@ -868,9 +868,10 @@ ModifiedPageQueue::_PageWriter()
 		page_num_t failedPages = FailedPages();
 		retry.Update(failedPages, system_time());
 
-		if (queue.Count() < kNumPages + failedPages && !retry.MayTry()
-			&& sUnderQuotaCondition.EntriesCount() == 0) {
+		const bool nothingUrgent = queue.Count() < kNumPages + failedPages
+			&& !retry.MayTry() && sUnderQuotaCondition.EntriesCount() == 0;
 		// SPDX-SnippetEnd
+		if (nothingUrgent) {
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 jmgasper
 			// SPDX-License-Identifier: MIT

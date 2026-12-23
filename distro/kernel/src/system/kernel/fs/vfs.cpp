@@ -7245,14 +7245,14 @@ common_sync(int fd, bool dataOnly, bool kernel)
 		return B_FILE_ERROR;
 
 	status_t status;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	if (HAS_FS_CALL(vnode, fsync))
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		status = write_back_vnode(vnode, true, dataOnly);
-		// SPDX-SnippetEnd
 	else
 		status = B_UNSUPPORTED;
+	// SPDX-SnippetEnd
 
 	return status;
 }
