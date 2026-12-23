@@ -348,7 +348,7 @@ jobs:
             [IO.File]::WriteAllBytes("$($p.DriveLetter):\test.bin", $bytes)
           }
           Get-Partition -DiskNumber $disk.Number |
-            Select-Object PartitionNumber, Offset, Size, GptType |
+            Select-Object Offset, Size, GptType, Guid |
             Format-Table -AutoSize | Out-String -Width 200 |
             Tee-Object room-before.txt
           "ROOM_DISK_NUMBER=$($disk.Number)" >> $env:GITHUB_ENV
@@ -674,8 +674,9 @@ jobs:
               (Test-Path "$env:ProgramFiles\R5 Setup")) {
             throw "the uninstall entry or R5 Setup's folder is still there"
           }
+          # Not the numbers: Windows gives new ones when a disk is attached.
           Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
-            Select-Object PartitionNumber, Offset, Size, GptType |
+            Select-Object Offset, Size, GptType, Guid |
             Format-Table -AutoSize | Out-String -Width 200 |
             Tee-Object room-after.txt
           if ((Get-Content room-before.txt -Raw) -ne
