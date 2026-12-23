@@ -95,6 +95,9 @@ HOST_TESTS = [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
     ("scripts/test-memcpy-x86_64.cpp", [
         "distro/kernel/headers/private/system"]),
+    ("scripts/test-memory-rows.cpp", [
+        "scripts/bt-host",
+        "distro/app_server/skia"]),
     ("scripts/test-r5-gpu-checks.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),

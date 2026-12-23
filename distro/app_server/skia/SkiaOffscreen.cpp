@@ -151,12 +151,18 @@ public:
 	}
 
 	// GPU perf round 1, A14: the program's own bytes, as it writes them
-	virtual bool MemorySource(const uint8** _bits, size_t* _length)
+	// #5587: not a bitmap in another colour space. Its conversion writes
+	// the memory itself, so the rows' hashes cannot follow it; it is
+	// uploaded after every read point.
+	virtual bool MemorySource(const uint8** _bits, size_t* _bytesPerRow,
+		int32* _rows)
 	{
-		if (fBitmap.Get() == NULL || fBitmap->Bits() == NULL)
+		if (fBitmap.Get() == NULL || fBitmap->Bits() == NULL
+			|| fConvert != NULL)
 			return false;
 		*_bits = fBitmap->Bits();
-		*_length = fBitmap->BitsLength();
+		*_bytesPerRow = fBitmap->BytesPerRow();
+		*_rows = fBitmap->Height();
 		return true;
 	}
 
@@ -184,7 +190,11 @@ public:
 			fShadow->BytesPerRow());
 	}
 
-	virtual void* PrepareDelivery() { return this; }
+	virtual void* PrepareDelivery()
+	{
+		// #5587: no pointer, only the number of the image
+		return (void*)(addr_t)ImageUploads();
+	}
 
 	virtual void Deliver(void* cookie, const BRegion& damage,
 		const clipping_rect& frame, const uint8* bits, uint32 bytesPerRow)
@@ -204,26 +214,43 @@ public:
 					r.left - Left(), r.top - Top(), r.right - Left(),
 					r.bottom - Top());
 			}
-			// GPU perf round 1, A14: the bytes just written
-			NoteDelivered();
 			return;
 		}
 		uint8* to = bitmap->Bits();
 		uint32 toRow = bitmap->BytesPerRow();
-		for (int32 i = 0; i < copy.CountRects(); i++) {
-			clipping_rect r = copy.RectAtInt(i);
-			for (int32 y = r.top; y <= r.bottom; y++) {
-				memcpy(to + (y - Top()) * toRow + (r.left - Left()) * 4,
-					bits + (y - frame.top) * bytesPerRow
-						+ (r.left - frame.left) * 4,
-					(r.right - r.left + 1) * 4);
+		// #5587: a write of the program beside the drawing is noticed,
+		// whenever it comes (MemoryRows.h)
+		BAutolock _(fKnownLock);
+		if ((uint32)(addr_t)cookie != fUploads)
+			fKnownRows.Forget();
+		std::vector<size_t> pieces;
+		int32 count = copy.CountRects();
+		for (int32 i = 0; i < count;) {
+			// the rectangles of a BRegion with the same rows follow each
+			// other; those rows are written, and looked at, once
+			clipping_rect band = copy.RectAtInt(i);
+			pieces.clear();
+			for (; i < count; i++) {
+				clipping_rect r = copy.RectAtInt(i);
+				if (r.top != band.top || r.bottom != band.bottom)
+					break;
+				pieces.push_back((size_t)(r.left - Left()) * 4);
+				pieces.push_back((size_t)(r.right - r.left + 1) * 4);
+			}
+			for (int32 y = band.top; y <= band.bottom; y++) {
+				fKnownRows.WriteRow(to + (y - Top()) * toRow, toRow, y - Top(),
+					pieces, bits + (y - frame.top) * bytesPerRow
+						+ (band.left - frame.left) * 4,
+					(size_t)(band.left - Left()) * 4);
 			}
 		}
-		// GPU perf round 1, A14: the bytes just written
-		NoteDelivered();
 	}
 
-	virtual void DeliveryFailed(void* cookie) {}
+	virtual void DeliveryFailed(void* cookie)
+	{
+		// the image has a drawing the memory did not get
+		ForgetKnown();
+	}
 
 private:
 	BReference<ServerBitmap>	fBitmap;
@@ -617,11 +644,6 @@ skia_offscreen_sync(const ServerBitmap* bitmap)
 	// 7 Dec 2026 (Skia CPU): a converted bitmap gets its pixels, and the
 	// next drawing starts from its memory
 	SkiaTarget* target = found->second->Target();
-	// GPU perf round 1, A14: whether the program wrote the memory first
-	if (target->Lock()) {
-		target->NoteFinishStart();
-		target->Unlock();
-	}
 	status_t status = found->second->Finish();
 	if (target->Lock()) {
 		target->SetUploadPending(status == B_OK);
@@ -724,10 +746,6 @@ skia_offscreen_finish(DrawingEngine* _engine)
 	// afterwards the next drawing starts from the memory again (point 2)
 	SkiaTarget* target = engine->Target();
 	// GPU perf round 1, A14: unless the memory is still the image then
-	if (target->Lock()) {
-		target->NoteFinishStart();
-		target->Unlock();
-	}
 	status_t status = engine->Finish();
 	if (status == B_OK && target->Lock()) {
 		target->SetUploadPending(true);
