@@ -82,6 +82,9 @@
 #   spinner_click_test             one BSpinner; where its + button is
 #                                  and every value (GitHub #3698,
 #                                  scripts/spinner-click-guest.sh)
+#   power_hold_test                holds while the power service is busy
+#                                  (GitHub #5596; root;
+#                                  scripts/power-hold-root.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -156,6 +159,11 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/admin_trust_test.cpp" \
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-lbe -lr5admin
+"$CXX" -O2 -Wall -o "$OUT/power_hold_test" \
+	-I"$WIN/distro/power/lib" \
+	"$WIN/distro/tests/kernel/power_hold_test.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5power.so | head -1)")" \
+	-lbe -lr5power
 "$CXX" -O2 -Wall -o "$OUT/boot_try_test" \
 	-I"$HAIKU/headers/private/drivers" -I"$HAIKU/headers/os/drivers" \
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"

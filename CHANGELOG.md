@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Power Kit: a late hold can always be released, and a hold does not stall a window
+
+**Problem** ([#5596](https://github.com/r5-operating-system/r5os/issues/5596)). `r5_power_hold()` waited half a second for the power service. After that it said the hold had failed, but the request was still in the service's port. The service then took the hold, and the program had no number to release it with, so the screen stayed on until the program quit. A release could time out in the same way.
+
+The half second was also a real stall. Every hold first asked the service's looper for the admin port, and that looper also switches displays and tells the watchers. The thread that keeps the list of holds is quick, but was only asked after that.
+
+**What changed.**
+
+- The library chooses the number of a hold and sends it along. The service keeps a hold by program and number.
+- Once a request is in the port it will be carried out, in order. A late answer is therefore `B_OK` with a valid number, and a release always comes after its hold. After an error nothing is held.
+- The library finds the admin port in the service's own list of ports, without the looper, and keeps it for the next call. A call waits at most 50 ms for the answer.
+
+No function changed its signature, and a request without a number still works as before.
+
+**Limits.** When the answer is late, a program does not hear that it went over the limit of holds. When the port itself is full (16 requests waiting), a call still fails after 50 ms; a release can then be sent again with the same number.
+
+**Tested.** `scripts/test-power-holds.sh` runs the service's list on the host: 11 checks pass. The library, the service and the other users of `R5AdminWire.h` that were compiled (`R5Admin.cpp`, `EventStream.cpp`, `Input.cpp`) pass the cross compiler; `MidiRoster.cpp` was not compiled. **Not tested:** in R5. `scripts/power-hold-root.sh` does that in QEMU: it suspends the service's threads and measures each call.
+
 ## 2026-12-23 - Tests: the TLS slot table test waits for its readers
 
 **Problem.** `scripts/test-tls-slot-table.cpp` failed now and then in CI with "the readers looked something up" ([#5756](https://github.com/r5-operating-system/r5os/issues/5756)). The writer made a fixed number of loads. On a busy runner it was done before a reader thread had a turn.
