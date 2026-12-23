@@ -8978,8 +8978,12 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 static status_t
 fs_sync(dev_t device, PageWriteFailures* failures)
+// SPDX-SnippetEnd
 {
 	struct fs_mount* mount;
 	status_t status = get_mount(device, &mount);
