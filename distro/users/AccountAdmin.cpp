@@ -1373,7 +1373,6 @@ write_desktop_session(const char* login)
 		return homeStatus;
 	ensure_desktop_links(home.String(), uid, gid);
 	ensure_private_trash(home.String(), uid, gid);
-	refresh_user_mime_db(home.String(), uid, gid);
 
 	BString sessionLine(name);
 	sessionLine << '\n';

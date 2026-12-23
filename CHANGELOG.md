@@ -20,7 +20,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Why not only drop the copy.** Tried in QEMU: with an empty database, one sign-in made copies of 83 types again, because programs that set something on a type copy the whole type first. Those would get old as well.
 
-**Accounts from before this build** have no hashes yet. An application's own type gets the system's values, and so does a type that nothing wrote to after the first copy. So an icon the person had given to an application's own type is replaced once; a preferred application chosen for a document type stays.
+**Accounts from before this build** have no hashes yet. Login finds the copy it made at the first sign-in, as the longest run of types created right after each other, and writes a first base for it before it changes a type. An application's own type gets the system's values, and so does a type of that copy that nothing wrote to later. So an icon the person had given to an application's own type is replaced once; a preferred application chosen for a document type stays. A newer account that lost its base keeps everything that differs; an old one is known by the two folder types, which every sign-in used to write.
+
+**When something goes wrong.** A type that cannot be read or written keeps its old base, so it is tried again at the next sign-in. An attribute that a full disk left empty gets the system's value. What Login reads from a home has a limit (64 MB, 100,000 entries); over it, nothing is changed and the sign-in goes on. In a home only the person's own files and those of a package count, as in the Storage Kit.
+
+**Limit.** When a type changes in the system twice between two sign-ins, and a program copied it in between, the copy looks like the person's choice and stays ([#5777](https://github.com/r5-operating-system/r5os/issues/5777)).
 
 **Also.** The two folder types are no longer overwritten at every sign-in, so an icon the person gives a folder type stays.
 
