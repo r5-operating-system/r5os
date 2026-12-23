@@ -32,6 +32,11 @@
 #include <NodeMessage.h>
 
 #include "IMAPProtocol.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "MessageHeader.h"
+// SPDX-SnippetEnd
 
 
 static const char* kMailboxNameAttribute = "IMAP:mailbox";
@@ -367,12 +372,13 @@ IMAPFolder::MessageFlags(uint32 uid)
 void
 IMAPFolder::SyncMessageFlags(uint32 uid, uint32 mailboxFlags)
 {
-	if (uid > LastUID())
-		return;
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// Not fetched yet; without this it would count as removed here.
+	if (uid > LastUID() && !HasMessage(uid))
+		return;
+
 	entry_ref ref;
 	BNode node;
 
@@ -557,11 +563,18 @@ IMAPFolder::StoreMessage(uint32 fetchFlags, BDataIO& stream,
 
 /*!	Writes UID, and flags to the message, and notifies the protocol that a
 	message has been fetched. This method also closes the \a file passed in.
+	When the folder got the message in another way by now (AdoptMessage()),
+	the file is removed, and \a ref is empty.
 */
 void
 IMAPFolder::MessageStored(entry_ref& ref, BFile& file, uint32 fetchFlags,
 	uint32 uid, uint32 flags)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_WriteMailboxName(file);
+// SPDX-SnippetEnd
 	_WriteUniqueIDValidity(file);
 	_WriteUniqueID(file, uid);
 	if ((fetchFlags & IMAP::kFetchFlags) != 0)
@@ -579,7 +592,14 @@ IMAPFolder::MessageStored(entry_ref& ref, BFile& file, uint32 fetchFlags,
 	{
 		// The node monitor walks and erases this map on the looper thread.
 		MutexLocker locker(fLock);
-		fRefMap.insert(std::make_pair(uid, ref));
+		if (!fRefMap.insert(std::make_pair(uid, ref)).second) {
+			// Another worker moved the message here while this one fetched
+			// it (AdoptMessage()): one file is enough.
+			locker.Unlock();
+			BEntry(&ref).Remove();
+			ref = entry_ref();
+			return;
+		}
 	}
 // SPDX-SnippetEnd
 
@@ -819,6 +839,88 @@ IMAPFolder::MoveDone(uint32 uid)
 }
 
 
+//!	Whether \a file has more than its header.
+static bool
+has_body(BFile& file)
+{
+	// 256 KiB holds any real header, as in HaikuMailFormatFilter.
+	static const size_t kMaxHeaderSize = 256 * 1024;
+	off_t size;
+	if (file.GetSize(&size) != B_OK)
+		return false;
+
+	char* buffer = (char*)malloc(kMaxHeaderSize);
+	if (buffer == NULL)
+		return false;
+	ssize_t bytesRead = file.ReadAt(0, buffer, kMaxHeaderSize);
+	size_t length = bytesRead > 0
+		? IMAP::header_length(buffer, bytesRead) : 0;
+	free(buffer);
+	return length > 0 && size > (off_t)length;
+}
+
+
+/*!	Gives the message file \a ref, moved into this folder, the UID that the
+	message got here (COPYUID, RFC 4315). A file with only a header is left
+	alone: fetching its body was up to the folder it came from.
+
+	fLastUID stays as it is. Other messages may have come in before this
+	one, and a UID up to fLastUID without a file counts as removed here.
+*/
+bool
+IMAPFolder::AdoptMessage(const entry_ref& ref, uint32 uidValidity,
+	uint32 uid)
+{
+	BFile file(&ref, B_READ_WRITE);
+	if (ref.device != fRef.device || ref.directory != fNodeID
+		|| file.InitCheck() != B_OK || !has_body(file))
+		return false;
+	uint32 flags = _ReadFlags(file);
+
+	MutexLocker locker(fLock);
+	if (uidValidity != fUIDValidity || fRefMap.find(uid) != fRefMap.end())
+		return false;
+
+	// The name goes last: until then the UID is not taken for one of here,
+	// also when the computer stops in between.
+	if (_WriteUniqueID(file, uid) < B_OK
+		|| _WriteUniqueIDValidity(file) != B_OK
+		|| _WriteMailboxName(file) < B_OK)
+		return false;
+
+	fRefMap[uid] = ref;
+	fFlagsMap[uid] = flags;
+	// A check that is under way may have asked the server before the move.
+	fSynchronizedUIDsSet.insert(uid);
+	if (fDetachedUIDs.erase(uid) > 0)
+		_WriteDetached();
+	return true;
+}
+
+
+bool
+IMAPFolder::HasMessage(uint32 uid)
+{
+	_WaitForFolderState();
+
+	MutexLocker locker(fLock);
+	return fRefMap.find(uid) != fRefMap.end()
+		|| fDetachedUIDs.find(uid) != fDetachedUIDs.end();
+}
+
+
+void
+IMAPFolder::SetLastUID(uint32 uid)
+{
+	if (uid <= fLastUID)
+		return;
+
+	fLastUID = uid;
+	BNode node(&fRef);
+	_WriteUInt32(node, kLastUIDAttribute, uid);
+}
+
+
 /*!	The move to the server's Trash failed: the next check finds the file
 	missing and tries again.
 */
@@ -930,6 +1032,12 @@ IMAPFolder::_ReadFolderState()
 			// TODO: add file to mailbox
 			continue;
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (!_IsFromHere(node))
+			continue;
+// SPDX-SnippetEnd
 		uint32 uid = _ReadUniqueID(node);
 		uint32 flags = _ReadFlags(node);
 // SPDX-SnippetBegin
@@ -1264,6 +1372,31 @@ IMAPFolder::_WriteStream(BFile& file, BDataIO& stream, size_t& length) const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+/*!	Whether the UID of the message file \a node is one of this mailbox.
+	Many servers give every mailbox the same UIDVALIDITY, so a file from
+	another folder may have the UID of a different message here, and would
+	be removed with it. A file from before the name was stored belongs to
+	the folder it is in, and gets the name.
+*/
+bool
+IMAPFolder::_IsFromHere(BNode& node) const
+{
+	BString mailboxName;
+	if (node.ReadAttrString(kMailboxNameAttribute, &mailboxName) == B_OK)
+		return mailboxName == fMailboxName;
+
+	_WriteMailboxName(node);
+	return true;
+}
+
+
+status_t
+IMAPFolder::_WriteMailboxName(BNode& node) const
+{
+	return node.WriteAttrString(kMailboxNameAttribute, &fMailboxName);
+}
+
+
 /*!	Reads the detached UIDs of this folder. A move to the server's Trash
 	that was still queued when mail_daemon quit is sent again; with
 	"delete remote when local" turned off since, the server keeps it.

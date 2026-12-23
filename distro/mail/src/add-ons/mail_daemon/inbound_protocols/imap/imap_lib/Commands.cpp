@@ -1076,6 +1076,44 @@ BuildUIDSet(MessageUIDList& uids, size_t max)
 }
 
 
+bool
+CopyUIDCommand::HandleUntagged(Response& response)
+{
+	return _ReadCopyUID(response);
+}
+
+
+status_t
+CopyUIDCommand::HandleTagged(Response& response)
+{
+	_ReadCopyUID(response);
+	return Command::HandleTagged(response);
+}
+
+
+bool
+CopyUIDCommand::_ReadCopyUID(Response& response)
+{
+	if (!response.EqualsAt(0, "OK") || !response.IsListAt(1, '['))
+		return false;
+	const ArgumentList& arguments = response.ListAt(1);
+	if (!arguments.EqualsAt(0, "COPYUID"))
+		return false;
+
+	BString validity = arguments.StringAt(1);
+	const char* text = validity.String();
+	uint32 uidValidity;
+	if (!parse_uid(text, uidValidity) || *text != '\0'
+		|| !add_copied_messages(fCopied, uidValidity, arguments.StringAt(2),
+			arguments.StringAt(3))) {
+		// Without it, the message is fetched in its new mailbox.
+		fprintf(stderr, "IMAP: COPYUID not understood: %s\n",
+			arguments.ToString().String());
+	}
+	return true;
+}
+
+
 MoveCommand::MoveCommand(const BString& uidSet, const char* mailboxName)
 	:
 	fUIDSet(uidSet)

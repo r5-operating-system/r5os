@@ -307,6 +307,22 @@ public:
 		if (status != B_OK)
 			return status;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A message moved here since the check has its file already.
+		MessageUIDList missing;
+		for (size_t i = 0; i < fUIDs.size(); i++) {
+			if (!fFolder.HasMessage(fUIDs[i]))
+				missing.push_back(fUIDs[i]);
+		}
+		fUIDs.swap(missing);
+		if (fUIDs.empty()) {
+			_FetchBodies(worker);
+			return B_OK;
+		}
+// SPDX-SnippetEnd
+
 		printf("IMAP: fetch %" B_PRIuSIZE "u headers\n", fUIDs.size());
 
 		IMAP::FetchCommand fetch(fUIDs, kMaxFetchEntries,
@@ -317,11 +333,12 @@ public:
 		if (status != B_OK)
 			return status;
 
-		if (IsDone() && !fFetchBodies.empty()) {
-			// Enqueue command to fetch the message bodies
-			WorkerPrivate(worker).EnqueueCommand(new FetchBodiesCommand(fFolder,
-				fMailbox, fFetchBodies));
-		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (IsDone())
+			_FetchBodies(worker);
+// SPDX-SnippetEnd
 
 		return B_OK;
 	}
@@ -343,11 +360,31 @@ public:
 		if (fFetchStatus == B_OK) {
 			fFolder.MessageStored(fRef, fFile, fetchFlags, uid, flags);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (fRef.name == NULL)
+				return;
+// SPDX-SnippetEnd
 			uint32 size = fMailbox.MessageSize(uid);
 			if (fBodyFetchLimit < 0 || size < fBodyFetchLimit)
 				fFetchBodies.push_back(uid);
 		}
 	}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+private:
+	//!	Queues the command that fetches the message bodies.
+	void _FetchBodies(IMAPConnectionWorker& worker)
+	{
+		if (!fFetchBodies.empty()) {
+			WorkerPrivate(worker).EnqueueCommand(new FetchBodiesCommand(fFolder,
+				fMailbox, fFetchBodies));
+		}
+	}
+// SPDX-SnippetEnd
 
 private:
 	IMAPFolder&				fFolder;
@@ -431,6 +468,7 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+			fHighestUID = 0;
 
 			// Moves to the Trash that were still queued at the last quit.
 			_SendServerChanges(worker);
@@ -466,6 +504,19 @@ public:
 				fMailbox->AddMessageEntry(from + i, entries[i].uid,
 					entries[i].flags, entries[i].size);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				fHighestUID = std::max(fHighestUID, entries[i].uid);
+				// A moved message can be here before older ones are fetched
+				// (AdoptMessage()).
+				if (entries[i].uid > fFolder->LastUID()
+					&& fFolder->HasMessage(entries[i].uid)) {
+					fFolder->SyncMessageFlags(entries[i].uid, entries[i].flags);
+					continue;
+				}
+
+// SPDX-SnippetEnd
 				if (entries[i].uid > fFolder->LastUID()) {
 					fTotalBytes += entries[i].size;
 					fUIDsToFetch.push_back(entries[i].uid);
@@ -479,6 +530,15 @@ public:
 
 			if (from == 1) {
 				fFolder->MessageEntriesFetched();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// Nothing to fetch: everything up to here has its file, or
+				// had it. A moved message that is deleted later, while
+				// mail_daemon does not run, is not fetched as a new one.
+				if (fUIDsToFetch.empty())
+					fFolder->SetLastUID(fHighestUID);
+// SPDX-SnippetEnd
 
 				if (fUIDsToFetch.size() > 0) {
 					// Add pending command to fetch the message headers
@@ -563,6 +623,11 @@ private:
 	uint64					fTotalBytes;
 	WorkerCommandList		fFetchCommands;
 	MessageUIDList			fUIDsToFetch;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uint32					fHighestUID;
+// SPDX-SnippetEnd
 };
 
 
@@ -615,10 +680,11 @@ private:
 // SPDX-License-Identifier: MIT
 /*!	Moves one message on the server: to \a target, or with no target to
 	the server's Trash (out of the Trash: removed for good). The local
-	file was moved already. After a move to another folder, the moved
-	file still has the old UID: it is removed, and the check that follows
-	fetches the message in its new folder. When the server refuses, a
-	moved file goes back where it came from.
+	file was moved already. After a move to another folder, the moved file
+	gets its new UID when the server says it (COPYUID). Without it, the
+	file is removed, and the check that follows fetches the message in its
+	new folder. When the server refuses, a moved file goes back where it
+	came from.
 */
 class MoveMessageCommand : public WorkerCommand {
 public:
@@ -641,6 +707,7 @@ public:
 		IMAP::Protocol& protocol = workerPrivate.Protocol();
 
 		BString destination;
+		IMAP::CopiedMessages copied;
 		status_t status = workerPrivate.SelectMailbox(fFolder);
 		if (status == B_OK) {
 			if (!fTarget.IsEmpty())
@@ -663,12 +730,12 @@ public:
 				}
 			} else
 				status = protocol.MoveMessages(uids,
-					destination.String());
+					destination.String(), &copied);
 		}
 
 		if (status == B_OK) {
 			fFolder.MoveDone(fUID);
-			if (!fTarget.IsEmpty()) {
+			if (!fTarget.IsEmpty() && !_Adopt(worker, copied)) {
 				// Only the person's own file; it may have changed since.
 				if (IMAPFolder::IsOwn(fMovedRef))
 					BEntry(&fMovedRef).Remove();
@@ -695,6 +762,28 @@ public:
 		if (status == B_NOT_ALLOWED || status == B_BAD_VALUE)
 			return B_OK;
 		return status;
+	}
+
+private:
+	/*!	Here on the worker, not through the protocol's looper: its next
+		command may check the target already, and would fetch the message.
+	*/
+	bool _Adopt(IMAPConnectionWorker& worker,
+		const IMAP::CopiedMessages& copied)
+	{
+		std::map<uint32, uint32>::const_iterator found
+			= copied.uids.find(fUID);
+		IMAPFolder* target = worker.Owner().FolderNamed(fTarget);
+		if (found == copied.uids.end() || target == NULL
+			|| !IMAPFolder::IsOwn(fMovedRef)
+			|| !target->AdoptMessage(fMovedRef, copied.uidValidity,
+				found->second))
+			return false;
+
+		printf("IMAP: message %" B_PRIu32 " of %s is %" B_PRIu32 " in %s\n",
+			fUID, fFolder.MailboxName().String(), found->second,
+			fTarget.String());
+		return true;
 	}
 
 private:

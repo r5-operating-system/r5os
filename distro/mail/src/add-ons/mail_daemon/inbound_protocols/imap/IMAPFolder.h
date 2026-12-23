@@ -137,6 +137,18 @@ public:
 			void				DetachMissingMessages(IMAP::MessageUIDList& uids,
 									bool trash);
 			void				MoveDone(uint32 uid);
+
+			// The message file \a ref came to this folder, and its message
+			// is \a uid here on the server: it is this folder's now, and
+			// not fetched again. False when it has to be fetched.
+			bool				AdoptMessage(const entry_ref& ref,
+									uint32 uidValidity, uint32 uid);
+			// The folder has \a uid, or had it and no longer acts on it.
+			// Not the same as uid <= LastUID(): an adopted message may be
+			// beyond it.
+			bool				HasMessage(uint32 uid);
+			// A check found nothing to fetch up to \a uid.
+			void				SetLastUID(uint32 uid);
 			void				MoveFailed(uint32 uid);
 			void				MessageRenamed(const entry_ref& from,
 									const entry_ref& to);
@@ -191,6 +203,9 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+
+			bool				_IsFromHere(BNode& node) const;
+			status_t			_WriteMailboxName(BNode& node) const;
 
 			void				_ReadDetached(BNode& node);
 			void				_WriteDetached();

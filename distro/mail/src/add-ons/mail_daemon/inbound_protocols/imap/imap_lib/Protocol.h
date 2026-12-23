@@ -118,9 +118,11 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// On the selected mailbox; \a uids is emptied.
+			// On the selected mailbox; \a uids is emptied. \a copied gets
+			// the new UIDs, when the server says them (COPYUID).
 			status_t			MoveMessages(MessageUIDList& uids,
-									const char* mailboxName);
+									const char* mailboxName,
+									CopiedMessages* copied = NULL);
 			status_t			ExpungeMessages(MessageUIDList& uids);
 			status_t			GetSpecialUseFolder(const char* attribute,
 									BString& mailboxName);
