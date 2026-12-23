@@ -55,6 +55,10 @@ BROAD_PATHS = (
 	"scripts/generate_images_sans_tm.py",
 )
 
+# Tools for the build computer that the check cannot build: one of them needs
+# FUSE. scripts/quality/host-tests.py builds and runs the same sources.
+HOST_TESTED = ("haiku/src/tools/fs_shell/", "distro/kernel/src/tools/fs_shell/")
+
 # Rules whose first argument is a target that can be named on the jam
 # command line.
 TARGET_RULES = (
@@ -213,7 +217,7 @@ def plan(paths, root):
 	broad = []
 	for path in paths:
 		k = kind(path)
-		if k in ("none", "self"):
+		if k in ("none", "self") or path.startswith(HOST_TESTED):
 			continue
 		if k == "broad":
 			broad.append(path + " (build rules or apply step)")
