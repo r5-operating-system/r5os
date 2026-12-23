@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - launch_daemon: a removed launch event is logged as removed
+
+**Problem ([#5845](https://github.com/r5-operating-system/r5os/issues/5845)).** When a program took back a launch event, launch_daemon wrote "External event registered" in its log. The event itself stayed in memory. If two programs had an event with the same name, removing one also took the short name from the other. Old Haiku code.
+
+**What changed.** `_HandleUnregisterLaunchEvent()` in `distro/rest/.../launch/LaunchDaemon.cpp` logs "External event unregistered", deletes the event, and takes the short name only when it belongs to that event. An event that was not registered is not logged; the reply stays the same.
+
+**Tested.** The changed function ran on the host with small stand-ins and AddressSanitizer. `LaunchDaemon.cpp` compiles with the cross compiler. In QEMU: after the mount server was told to quit, `launch_roster log` says that `initial_volumes_mounted` was unregistered, and registered again when the server came back. **Limit:** a program that registers its event again does not reach the jobs that were waiting for it ([#5873](https://github.com/r5-operating-system/r5os/issues/5873), from reading the code).
+
 ## 2026-12-23 - Writan: text from an input method looks like the document
 
 **Problem.** Writan showed the words that an input method composes in the system font, at about the height of the caret. When they were confirmed they took the document's font, and jumped ([#4925](https://github.com/r5-operating-system/r5os/issues/4925)). With dark colours they were also in a dark box on the white page.
