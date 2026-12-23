@@ -3,12 +3,11 @@
  * SPDX-License-Identifier: MIT
  *
  * What the recovery app's actions do (docs/design/INSTALLER.md, section 16,
- * point 6). Copying files is done here. Rolling back, restoring, the
- * newest build and "started by itself" belong to the R5 updater of
- * docs/design/X1-TEST-UPDATER.md (the boot counter, the update service and
- * the offline install to another volume), which is built in its own
- * change; until its interface is in the tree, those calls are stubs that
- * answer B_NOT_SUPPORTED and say so in the syslog.
+ * point 6). Copying files is done here; rolling back and restoring are in
+ * SystemRestore.h. The newest build and "started by itself" belong to the
+ * R5 updater of docs/design/X1-TEST-UPDATER.md (the package server and the
+ * boot counter): stubs that answer B_NOT_SUPPORTED until recovery can use
+ * them.
  */
 #ifndef RECOVERY_ACTIONS_H
 #define RECOVERY_ACTIONS_H
@@ -39,19 +38,6 @@ static const uint32 kMsgRecoveryCopyDone = 'RcCd';
 // itself after two failed starts. Stub: false.
 bool		recovery_started_by_itself();
 
-// X1 updater, the boot counter: start the state "stateFolder" of the R5
-// volume (system/packages/administrative/state_...) at the next start, the
-// same as "previous state..." in the boot menu. Stub: B_NOT_SUPPORTED.
-status_t	recovery_start_state_next(const char* mainRoot,
-				const char* stateFolder);
-
-// X1 updater, the offline install: put the system packages of "sourceRoot"
-// (recovery's own build, "/boot") on the R5 volume at "mainRoot", keep the
-// packages the person installed, and keep the current state as an earlier
-// state. Stub: B_NOT_SUPPORTED.
-status_t	recovery_install_offline(const char* mainRoot,
-				const char* sourceRoot);
-
 // X1 updater, the test channel and the package server: the newest signed
 // build ("R5 Operating System 2026.2 Build 10101") when it is newer than
 // the one recovery holds. Stub: B_NOT_SUPPORTED, so only "Last known good
@@ -60,7 +46,7 @@ status_t	recovery_newest_build(BString& version);
 
 // X1 updater: install the newest signed build offline on the R5 volume.
 // Stub: B_NOT_SUPPORTED.
-status_t	recovery_install_newest(const char* mainRoot);
+status_t	recovery_install_newest();
 
 // Erase everything (r6, "Forgot your password?") is not here: the window
 // runs it in the installer's WorkerThread (StartR5Erase()).

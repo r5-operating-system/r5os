@@ -31,6 +31,7 @@ Application Recovery :
 	RecoveryApp.cpp
 	RecoveryVolumes.cpp
 	RecoveryWindow.cpp
+	SystemRestore.cpp
 
 	# from the installer; Erase runs in its WorkerThread
 	CopyEngine.cpp
@@ -55,7 +56,7 @@ Application Recovery :
 
 	: be translation shared [ TargetLibstdc++ ] localestub package
 		libr5ui.so libr5icons.so libr5admin.so libr5security.so
-		libr5storage.so libr5archive.so
+		libr5storage.so libr5archive.so libr5update.so
 	: Recovery.rdef RecoveryHomeIcon.rdef
 ;
 

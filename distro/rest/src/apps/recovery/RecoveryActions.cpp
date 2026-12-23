@@ -55,24 +55,6 @@ recovery_started_by_itself()
 
 
 status_t
-recovery_start_state_next(const char* mainRoot, const char* stateFolder)
-{
-	syslog(LOG_WARNING, "Recovery: roll back to %s needs the boot counter "
-		"of the R5 updater, which is not in this build\n", stateFolder);
-	return B_NOT_SUPPORTED;
-}
-
-
-status_t
-recovery_install_offline(const char* mainRoot, const char* sourceRoot)
-{
-	syslog(LOG_WARNING, "Recovery: restore needs the offline install of "
-		"the R5 updater, which is not in this build\n");
-	return B_NOT_SUPPORTED;
-}
-
-
-status_t
 recovery_newest_build(BString& version)
 {
 	version.Truncate(0);
@@ -81,7 +63,7 @@ recovery_newest_build(BString& version)
 
 
 status_t
-recovery_install_newest(const char* mainRoot)
+recovery_install_newest()
 {
 	syslog(LOG_WARNING, "Recovery: the newest build needs the update "
 		"service of the R5 updater, which is not in this build\n");
