@@ -771,9 +771,6 @@ ShutdownProcess::Init(BMessage* request)
 	if (fInternalEventSemaphore < 0)
 		RETURN_ERROR(fInternalEventSemaphore);
 
-	// init the app server connection
-	fHasGUI = Registrar::App()->InitGUIContext() == B_OK;
-
 	// start watching application quits
 	status_t error = fRoster->AddWatcher(this);
 	if (error != B_OK) {
@@ -1403,6 +1400,23 @@ ShutdownProcess::_WorkerDoShutdown()
 	bool synchronous;
 	if (fRequest->FindBool("synchronous", &synchronous) == B_OK && !synchronous)
 		_SendReply(B_OK);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Init the app server connection. This was in Init(), on the registrar's
+	// main thread, and waits without a limit: for app_server, and for
+	// launch_daemon, which names its port. Both ask the registrar's main
+	// thread for something while they start a program, so early in the start
+	// all three waited for each other (#5887). Until app_server is
+	// registered there is no window.
+	if (fRoster->IsAppRegistered("application/x-vnd.Haiku-app_server"))
+		fHasGUI = Registrar::App()->InitGUIContext() == B_OK;
+	else {
+		syslog(LOG_INFO, "registrar: app_server is not up, shutting down "
+			"without a window\n");
+	}
+// SPDX-SnippetEnd
 
 	// ask the user to confirm the shutdown, if desired
 	bool askUser;

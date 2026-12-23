@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Shut down: restarting very early in the start no longer hangs
+
+**Problem.** A restart from a launch job, while the splash was still there, left QEMU on the splash ([#5887](https://github.com/r5-operating-system/r5os/issues/5887)). The power button takes the same way.
+
+**Cause.** Found by reading the code. For its window, the shut down asked for a connection with app_server on the registrar's main thread, without a time limit. While app_server is starting, it waits for an answer of that same thread. launch_daemon does too, and it is asked first where app_server is. Then nothing starts any more, and nothing shuts down. Haiku has the same code.
+
+**What changed.** The connection is made on the shut down's own thread, so the registrar goes on answering. It is only made when app_server has completed its registration. Before that the computer shuts down without the window, and the log says so.
+
+**Limits.** Without a window there is no question either: a shut down that asks first goes ahead when app_server is not up yet. That was already so when there was no app_server. An app_server that is registered but no longer answers still holds the shut down, as before.
+
+**Tested.** The files compile with the cross compiler. **Not tested yet:** in R5. `scripts/early-shutdown-root.sh` is the check for QEMU: six starts, with four restarts at once.
+
 ## 2026-12-23 - Mail: a broken-off first download no longer moves mail to the Trash
 
 **Problem ([#5879](https://github.com/r5-operating-system/r5os/issues/5879)).** When the first download of an IMAP folder broke off, the next check moved the messages that were not downloaded yet to the Trash on the server. In QEMU, 699 of 1200 messages went there. The `imap` add-on downloads the newest messages first and kept only the highest UID that it stored. A lower UID without a file counted as deleted by the person.
