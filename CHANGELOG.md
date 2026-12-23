@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Tracker: an alert about one program no longer holds up the next
+
+**Problem.** While Tracker showed "Could not open ...", the Deskbar menu started nothing else. After Cancel the programs that had been chosen came up. The menu hands each program to Tracker, and Tracker starts them all on one thread (`LaunchLooper`). That thread waited in the alert until a button was pressed. Haiku has the same design; the R5 menu is not the cause.
+
+**What changed.** The alert gets a thread of its own, and the launches still run one after another on the launch looper. This is for every alert of a failed launch, also the ones with Find and with "Should this be fixed?". The alert for a link that leads nowhere had the same mistake in a worse place, the main thread of Tracker, and is fixed too. When the Deskbar starts a program itself, because Tracker is not running, its main thread no longer waits either.
+
+**Tested.** `FSUtils.cpp` and `Tracker.cpp` compile with the cross compiler. **Not tested:** nothing ran. `scripts/launch-alert-guest.sh` checks both alerts in QEMU.
+
 ## 2026-12-23 - Build: the build tools no longer depend on a worktree that can go
 
 **Problem.** After a worktree was removed, `package create` failed with "unable to find system data path" ([#5437](https://github.com/r5-operating-system/r5os/issues/5437)), and the build tools could not find their libraries. `haiku/` in a worktree is a link to the shared tree. jam ran through that link, and puts the path it runs in into the tools: the license folder in `libpackage_build.so`, and the library folder in every tool.
