@@ -18,6 +18,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** "Choose your location and keyboard" comes before "Create your account" (owner, 23 Dec 2026), also in the step line and on "Check and install". If the keyboard changes when a password is typed already, from that screen or from the menu at the top right, the password is cleared and the hint asks for it again.
 
+A language change builds the window again without the password. If one was typed, the cursor is now in the password field and the hint says "Type your password again."; it was in the name field, which was still filled in. Seen by the lead in the test of the split installer. `scripts/screenshots-guest.sh` follows the new order.
+
 **Tested.** Compiled by the compile check of the pull request. Not run.
 
 ## 2026-12-23 - Archives look like folders in a color
