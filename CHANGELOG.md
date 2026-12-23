@@ -12,15 +12,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-23 - Tracker: the log says what happened to the wallpaper
+## 2026-12-23 - Tracker: every screen has its wallpaper right after the start
 
-**Problem.** After a restart with a second screen connected the desktop once came up without its wallpaper ([#5615](https://github.com/r5-operating-system/r5os/issues/5615)). The syslog had no line about it: Tracker says nothing when the setting cannot be read or the picture does not load, and it does not try again.
+**Problem.** When the desktop starts while a second screen is already on, that screen can stay without a wallpaper ([#5615](https://github.com/r5-operating-system/r5os/issues/5615)). `BDeskWindow::Init()` first ran the inherited `Init()`, which shows the wallpaper and the window, and only then made the list of screens. So the first picture went the old Haiku way: on the main screen only, and without the R5 fields. The views of the other screens were made after that and got no picture until a screen or workspace change, or a new setting. With one screen it is wrong too: a picture saved with Fit, Stretch or Span came back as Fill after a restart, and a picture meant for another screen could be used. This is in R5 since the wallpaper on every screen of 2 December.
 
-**What changed.** No behaviour, only log lines, all starting with `Tracker: wallpaper:`. One when the Desktop folder has no setting or it cannot be read, one when a picture does not load, with the reason, and one for each change that names every screen, its place, and the size and fit of the picture it got. The log does not name the person's own picture.
+**What changed.** Tracker shows the wallpaper again once it knows the screens. The syslog now has lines that start with `Tracker: wallpaper:`: one for each change with every screen, its place and the size and fit of its picture, and one with the reason when the setting cannot be read or a picture does not load. The person's own picture is not named.
 
-**Not found.** The cause. The code was read and shows no path that must fail; the logs of that start are no longer there.
+**Mistake.** The first version of this change only had the log lines, and in QEMU no line came. That was the lead to the bug: the code for every screen was never reached at the start. The QEMU test of 2 December did see both pictures at the start. Probably a screen change came after Tracker there; that was not looked into.
 
-**Tested.** The changed file compiles with the cross compiler. **Not tested:** nothing ran.
+**Limits.** This explains a bare second screen. If it was the main screen on that day, the cause is still open; the logs of that start are no longer there.
+
+**Tested.** `BackgroundImage.cpp` and `DeskWindow.cpp` compile with the cross compiler. `scripts/multiscreen-wallpaper-guest.sh` has a new step that restarts Tracker while both screens are on. **Not tested:** the fix and that step have not run yet, in QEMU or on hardware.
 
 ## 2026-12-23 - Tests: three stale host tests run again
 

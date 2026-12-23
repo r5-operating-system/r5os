@@ -651,7 +651,7 @@ BackgroundImage::_R5ShowScreens(int32 workspace)
 			shown << line;
 		}
 	}
-	// only the desktop window's thread comes here
+	// the desktop window is locked here
 	static BString sLastShown;
 	if (shown != sLastShown) {
 		sLastShown = shown;
