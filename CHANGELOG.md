@@ -46,6 +46,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** The Intel switches are on by name; the device row does not change, so the default itself is not tested by this stick. Start 3 needs the engine stop of the entry about hangs of today (#5790).
 
+## 2026-12-23 - Intel graphics: two fixes from other Haiku systems
+
+**Problem.** RenkuOS, air/OS and Haiku fixed things in `intel_extreme` that R5 still had.
+
+**What changed.**
+
+- `B_MOVE_DISPLAY` (a program that draws in a larger frame buffer and moves the visible part, as `BWindowScreen` does) wrote the start to register `0x70184`. From Broadwell on that register is not used: the call said OK and the picture stayed where it was. It now writes `0x701a4`, as Linux 6.18 does (`skl_plane_update_arm()`); the Linux trace of a Comet Lake laptop writes that register too. RenkuOS `d0235114cc` found it on Kaby Lake, Haiku `32e15a42c8` on Broadwell. R5 does it for every GPU from Skylake on.
+- The driver offered a video overlay on Skylake and later, which have no overlay engine: a video could show as a dark green box. It no longer does (RenkuOS `ab50d5051b`). R5 already hid it with `intel_ring true`.
+
+**Looked at and not taken:** see `docs/design/INTEL-GPU-PLAN.md`, "What the other Haiku forks have".
+
+**Tested.** Both files compile with the cross compiler. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU, so neither fix ran. **Not tested:** no hardware. R5's own desktop does not move the display, so no planned start shows the first fix.
+
 ## 2026-12-23 - Design: touch screens and convertibles
 
 **What.** `docs/design/TOUCH.md`, with mockups in `docs/design/touch-mockup/`. It describes what has to change to use R5 with a finger: scrolling and press and hold, more fingers, the right screen, turning the picture, a folded computer, an on-screen keyboard, sizes, and a Touch screen page in Settings ([#5671](https://github.com/r5-operating-system/r5os/issues/5671)). The owner approved it, with ten choices.
