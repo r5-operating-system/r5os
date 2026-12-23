@@ -487,7 +487,6 @@ install_is_earlier_r5(BDiskDevice& device, BPartition* partition)
 }
 
 
-
 DiskList::DiskList()
 	:
 	fSource(-1),
