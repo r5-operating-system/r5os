@@ -1236,9 +1236,10 @@ main()
 		|| r5_gpu_r1_ab_pass(0x22222222u, 0) != 0
 		|| r5_gpu_r1_ab_pass(0x11111111u, 0) != 0)
 		return fail("r1ab pass");
+	const char* r1abOrder[] = { "R1ab pass old", "R1ab fail old" };
 	if (source_order(
 			"distro/graphics/src/bin/r5-gpu-selftest/r5-gpu-selftest.cpp",
-			(const char*[]){ "R1ab pass old", "R1ab fail old" }, 2) != 0)
+			r1abOrder, 2) != 0)
 		return 1;
 	{
 		const char* regsBefore[] = {
@@ -1270,9 +1271,10 @@ main()
 			return fail("kernel log file");
 		if (strstr(logBody, "dprintf") == NULL)
 			return fail("kernel log dprintf");
+		const char* lineOut[] = { "fputs(in.line, out)" };
 		if (source_order(
 				"distro/graphics/src/bin/r5-gpu-selftest/r5-gpu-selftest.cpp",
-				(const char*[]){ "fputs(in.line, out)" }, 1) != 0)
+				lineOut, 1) != 0)
 			return 1;
 	}
 	if (source_order(

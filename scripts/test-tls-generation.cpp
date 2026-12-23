@@ -81,6 +81,9 @@ static int*
 value_of(unsigned dso)
 {
 	DynamicThreadVector vector;
+	// The Generation is in the thread's TLS slot; destroy_thread_tls()
+	// frees it, and LeakSanitizer watches that it does.
+	// NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
 	return (int*)(vector[dso] + 0);
 }
 
