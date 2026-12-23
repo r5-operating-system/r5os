@@ -130,7 +130,20 @@ Skia draws curved shapes with 4× MSAA, with `fMinimumPathSizeForMSAA = 0`, so e
 
 What this does not prove: the earlier lists name **groups**, not cases, and are on 490 or on raster. A case-by-case diff against RADV on the same build has never been made.
 
+### Groups 5 and 8 explained (23 Dec 2026, from the code; no RADV list yet)
+
+**Group 5 is R5's own Skia path, on every GPU.** Since 6 Dec 2026 (audit 2.2) `SkiaPainter::DrawBitmap()` imports a B_RGB32 bitmap drawn with `B_OP_COPY` onto an image with alpha as opaque (`opaqueCopy`), because its fourth byte is not alpha. Painter copies the bytes as they are. The transparent colour is `0x00777477`, with alpha 0, so on the clear background Painter's 24 diagonal pixels are invisible and Skia's are grey and opaque: a difference of 255 on exactly the pixels counted above. The older scores of 508 of 508 are from before that change. No driver is involved, so RADV must show the same three. The change was on purpose; the list could mark the three as `deliberate`, which is a choice for the owner.
+
+**Group 8 is the measure.** Ink is "moved at least half as far as the largest move", and in both cases the text moves exactly half:
+
+- `mode-blend-text/opaque`: the background is 216, the blue rectangle's red is 30, a move of 186. Red text blended on the background gives (216 + 30) / 2 = 123 in blue, a move of 93. That is half of 186, so one step less and the text is no ink any more: ink box 6 px and edge 99 at a largest difference of 6 steps.
+- `mode-alpha-text/clear`: the rectangle has alpha 255 and the text alpha 128. 2 × 128 = 256 is ink, 2 × 127 = 254 is not.
+
+A GPU may round one step differently, so RADV can fall on the other side of the line. If it does, the two are "only on ANV" without a drawing fault. The I8 stick's start 5 keeps both images (`--dump`).
+
 ## 4. Proposal for the next step
+
+**Done (23 Dec 2026):** the I8 stick runs step A's RADV list on the AMD laptop first (`~/i8/compare-radv.txt`), and `check` judges ANV by it (`intel_compare_verdict()`). On a stick without that list it prints the count and leaves the verdict to the lead.
 
 **Step A (recommended first): a baseline list, no X1 stick.** The lead runs `r5-draw-compare` on current `main`, in QEMU (Lavapipe, `gpu_debug true`, `gpu_draw true`), and on the next 5625U boot that is already planned (RADV). Keep the full output as `compare-lavapipe.txt` and `compare-radv.txt`. Then diff the FAIL names against the 46 above. That answers groups 5 and 8 and shows whether any ANV case is ANV-only.
 
