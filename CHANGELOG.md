@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Online accounts: the three account cards are equally high
+
+**Problem.** Under "Add an account" the card Google was lower (64 pixels) than Microsoft and Other account (80). Its second line is short, so it takes one line where the others take two, and the layout centered it in the row.
+
+**What changed.** The cards take the full height of their row. The disk and partition cards of the installer and the disk cards of the recovery app (copying files) stand in rows of two, and get the same.
+
+**Tested.** The three files compile with the cross compiler. **Not tested:** not built into an image, so the equal height comes from reading the layout code.
+
 ## 2026-12-23 - Build: the package scripts find their libraries without an export
 
 **Problem.** `scripts/pin-mesa-packages.sh` stopped the build with "cannot open shared object file: libroot_build.so" ([#5523](https://github.com/r5-operating-system/r5os/issues/5523), [#5544](https://github.com/r5-operating-system/r5os/issues/5544)). `package_repo` looks for its libraries in the worktree that linked it, and that worktree was gone. Both ways through the script had this, not only the one without the HaikuPorts cache.
