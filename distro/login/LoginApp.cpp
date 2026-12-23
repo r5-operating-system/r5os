@@ -2321,6 +2321,10 @@ LoginApp::_StartVirtualBoxGuest(const char* login)
 		// SPDX-License-Identifier: MIT
 		// Audit P5: the login name too, so the script makes the Desktop
 		// link as the person (r5-desktop) and never as root.
+		// The script itself does not go through r5-desktop (issue #5538):
+		// it mounts the shares, which takes root, and r5-desktop gives up
+		// uid 0. A person's environment must not reach a root script
+		// either, so it sets its own PATH.
 		const char* args[] = {
 			"/bin/sh",
 			"/system/non-packaged/bin/r5-vbox-shares",

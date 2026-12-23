@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Recovery, first boot and the installer get the normal environment
+
+**Problem** ([#5538](https://github.com/r5-operating-system/r5os/issues/5538), after #5530). The launch targets `recovery`, `first_boot` and `installer` had no `env` line, so their programs started without `PATH`, `LIBRARY_PATH`, `ADDON_PATH`, the locale and the `XDG_*` folders. The script `r5-vbox-shares`, which Login starts as root, had no `PATH` either.
+
+**What changed.** The three targets read `/system/boot/SetupEnvironment`, as the target `desktop` does. They run as root. For root that script takes root's own home (`/boot/system/var/root`) and never reads a person's `UserSetupEnvironment`, which is what is wanted here. `r5-vbox-shares` now sets a `PATH` with only the system's programs. It does not go through `r5-desktop`: mounting takes root, and `r5-desktop` gives up root.
+
+**Limits.** The values are read once, when the first job of a target starts. After Cancel in the installer, another language on the welcome screen does not change the `LC_*` values of a second start; the language of the windows does not depend on them.
+
+**Tested.** Both scripts pass `sh -n`; the rest was read from the code. **Not tested:** in R5. `scripts/launch-target-env-root.sh` does that in QEMU. The VirtualBox part needs VirtualBox.
+
 ## 2026-12-23 - Tests: three stale host tests run again
 
 **Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).
