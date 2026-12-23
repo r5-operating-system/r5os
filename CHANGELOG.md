@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - New icons for seven old or double ones
+
+**Problem.** A video file was a tape, the power service a lamp, and Input, Device Manager and Time had the same icon as Media, Devices and Clock.
+
+**What changed.** Backgrounds is a painted landscape with a brush, a video file a clapperboard (also on the Videos folder), power_daemon a server with a bolt, VirtualMemory a memory module, Input a keyboard with a mouse, Device Manager a mainboard and Time a calendar with a clock. The Settings pages Wallpaper, Mouse, Virtual memory and Date and time show them too. New `scripts/generate-computer-icons.py`; four rdefs and the type file `video.super` are new copies of Haiku's with only the icon changed.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 33).
+
+**Tested.** Drawn in Python at 16, 32 and 190 pixels; a Python copy of R5's icon renderer gives an outline of 96 to 100 % at 32 pixels (the limit is 90 %). `--check` passes. **Not tested:** not built and not seen in R5 yet.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.
