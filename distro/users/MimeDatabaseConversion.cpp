@@ -2,24 +2,26 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Brings an account's file type database up to date with the system's.
+ * Takes what a person changed out of the old file type database of an account
+ * (docs/design/MIME-OWN-CHANGES.md, section 3). It had whole copies of types;
+ * the new folder has only the changes, and the Storage Kit
+ * (distro/user-paths/storage/mime/DatabaseLocation.cpp) reads everything else
+ * from the system.
  *
  * What the person changed is found by comparing three states of every
- * attribute of a type: the system's at the previous sign-in (the base, kept
- * as hashes in kBasePath), the system's now, and the account's. An attribute
- * that still equals the base was not changed by the person and gets the
- * system's value; any other is kept.
+ * attribute of a type: the system's at the last sign-in of an R5 that brought
+ * the copies up to date (the base, kept as hashes in kBasePath), the system's
+ * now, and the account's. A value that equals the base or the system is not a
+ * change. When in doubt a value is kept.
  *
- * An account from before this file has no base. Its database was a copy of
- * the whole system database, made when the account first signed in. A base is
- * made for it once: an application's own type, and a type of that copy that
- * nothing wrote to later, count as not changed by the person; everything else
- * counts as changed. That base is on the disk before the first type is
- * written, so a sign-in that is cut short goes on where it was.
+ * An account that never had a base has a copy of the whole system database,
+ * made when it first signed in. A base is made for it here: an application's
+ * own type, and a type of that copy that nothing wrote to later, count as not
+ * changed by the person; everything else counts as changed.
  */
 
 
-#include "MimeDatabaseRefresh.h"
+#include "MimeDatabaseConversion.h"
 
 #include <DataIO.h>
 #include <R5Admin.h>
@@ -69,10 +71,21 @@ typedef std::map<std::string, HashMap> BaseMap;
 typedef std::set<std::string> NameSet;
 
 
-const char* const kUserDatabase = "config/settings/mime_db";
+const char* const kOldDatabase = "config/settings/mime_db";
+// distro/user-paths/storage/mime/database_support.cpp has the same name.
+const char* const kNewDatabase = "config/settings/mime_db_changes";
+// On the new folder, once everything is in it.
+const char* const kConvertedAttribute = "R5:converted";
 const char* const kBasePath = "config/settings/system/mime_db_base";
 const char* const kBaseHeader = "R5 mime_db base 1";
+const char* const kTypeAttribute = "META:TYPE";
 const char* const kPreferredAppAttribute = "META:PREF_APP";
+const char* const kMiniIconAttribute = "META:M:STD_ICON";
+const char* const kLargeIconAttribute = "META:L:STD_ICON";
+// What the Storage Kit reads has the first; the second in its place says that
+// the account removed the value (DatabaseLocation.cpp).
+const char* const kAttributePrefix = "META:";
+const char* const kRemovedPrefix = "GONE:";
 
 const off_t kMaxAttributeSize = 1024 * 1024;
 const size_t kMaxBaseSize = 8 * 1024 * 1024;
@@ -89,7 +102,7 @@ const char* const kTooLarge = "too large";
 const size_t kMaxTotalSize = 64 * 1024 * 1024;
 const int32 kMaxEntries = 100000;
 
-// Before this file, every sign-in wrote these two from the system database:
+// Until 23 Dec 2026 every sign-in wrote these two from the system database:
 // an account that has both is from then.
 const char* const kFolderTypes[] = {
 	"application/x-vnd.be-directory",
@@ -412,38 +425,6 @@ parse_base(const char* text, size_t size, BaseMap& base)
 }
 
 
-std::string
-format_base(const BaseMap& base)
-{
-	std::string text(kBaseHeader);
-	text += '\n';
-	for (BaseMap::const_iterator type = base.begin(); type != base.end();
-			type++) {
-		text += type->first + '\n';
-		for (HashMap::const_iterator attribute = type->second.begin();
-				attribute != type->second.end(); attribute++) {
-			if (is_plain_name(attribute->first.c_str()))
-				text += '\t' + attribute->second + ' ' + attribute->first + '\n';
-		}
-	}
-	return text;
-}
-
-
-status_t
-write_base(const char* home, const BaseMap& base)
-{
-	std::string text = format_base(base);
-	status_t status = r5_admin_replace_home_file(home, kBasePath, text.data(),
-		text.size(), 0600);
-	if (status != B_OK) {
-		syslog(LOG_ERR, "Login: cannot write %s: %s", kBasePath,
-			strerror(status));
-	}
-	return status;
-}
-
-
 bool
 is_folder_type(const std::string& type)
 {
@@ -483,64 +464,16 @@ is_tracker_icon(const std::string& type, const std::string& attribute,
 
 
 bool
-write_attribute(int fd, const std::string& name, const Attribute& attribute)
+has_prefix(const std::string& name, const char* prefix)
 {
-	ssize_t size = (ssize_t)attribute.data.size();
-	return fs_write_attr(fd, name.c_str(), attribute.type, 0,
-		attribute.data.data(), attribute.data.size()) == size;
+	return name.compare(0, strlen(prefix), prefix) == 0;
 }
 
 
-// Brings one type of the account up to date. "base" is NULL when it is not
-// known what the system had before: then every value that differs is kept.
-// False when something could not be written.
-bool
-refresh_type(int fd, const std::string& type, const AttributeMap& user,
-	const AttributeMap& system, const HashMap* base)
+std::string
+removed_marker(const std::string& attribute)
 {
-	bool written = true;
-
-	for (AttributeMap::const_iterator it = system.begin(); it != system.end();
-			it++) {
-		AttributeMap::const_iterator own = user.find(it->first);
-		if (own != user.end() && own->second == it->second)
-			continue;
-
-		// A write empties an attribute first: an empty one is what a full
-		// disk or a power cut left behind, not a choice.
-		bool unchanged = own != user.end() && (own->second.data.empty()
-			|| is_tracker_icon(type, it->first, own->second));
-		if (!unchanged && base != NULL) {
-			HashMap::const_iterator before = base->find(it->first);
-			unchanged = own == user.end()
-				? before == base->end()
-				: before != base->end()
-					&& before->second == hash_of(own->second);
-		}
-		if (!unchanged || write_attribute(fd, it->first, it->second))
-			continue;
-
-		written = false;
-		if (own == user.end())
-			fs_remove_attr(fd, it->first.c_str());
-		else
-			write_attribute(fd, own->first, own->second);
-	}
-
-	if (base == NULL)
-		return written;
-
-	// what the system no longer has
-	for (AttributeMap::const_iterator own = user.begin(); own != user.end();
-			own++) {
-		if (system.find(own->first) != system.end())
-			continue;
-		HashMap::const_iterator before = base->find(own->first);
-		if (before != base->end() && before->second == hash_of(own->second)
-			&& fs_remove_attr(fd, own->first.c_str()) != 0)
-			written = false;
-	}
-	return written;
+	return kRemovedPrefix + attribute.substr(strlen(kAttributePrefix));
 }
 
 
@@ -559,15 +492,102 @@ equals_base(const AttributeMap& user, const HashMap& base)
 }
 
 
+/*!	What the account keeps of one type: \a values, and the names of the values
+	that were \a removed. \a system is NULL when the system does not have the
+	type, \a base when it is not known what the system had before. Values are
+	compared by their bytes: Login does not unflatten what a person wrote.
+*/
+void
+find_changes(const std::string& type, const AttributeMap& user,
+	const AttributeMap* system, const HashMap* base, AttributeMap& values,
+	NameSet& removed)
+{
+	// Without its name the Storage Kit does not see a type.
+	if (user.find(kTypeAttribute) == user.end())
+		return;
+	// The system had this type and dropped it, and the person did not change
+	// it: an application that is gone.
+	if (system == NULL && base != NULL && equals_base(user, *base))
+		return;
+
+	// The old bitmaps of an application were made from its vector icon.
+	bool dropBitmaps = is_application_type(type, user)
+		&& (user.find(kIconAttribute) != user.end()
+			|| (system != NULL
+				&& system->find(kIconAttribute) != system->end()));
+
+	for (AttributeMap::const_iterator own = user.begin(); own != user.end();
+			own++) {
+		const std::string& name = own->first;
+		const Attribute& value = own->second;
+		// Tracker's window places and the like are not of the type. An empty
+		// value is what a full disk or a power cut left.
+		if (name == kTypeAttribute || !has_prefix(name, kAttributePrefix)
+			|| value.data.empty()) {
+			continue;
+		}
+		if (dropBitmaps
+			&& (name == kMiniIconAttribute || name == kLargeIconAttribute))
+			continue;
+		if (system != NULL) {
+			AttributeMap::const_iterator now = system->find(name);
+			if (now != system->end() && now->second == value)
+				continue;
+			if (is_tracker_icon(type, name, value))
+				continue;
+			if (base != NULL) {
+				HashMap::const_iterator before = base->find(name);
+				if (before != base->end() && before->second == hash_of(value))
+					continue;
+			}
+		}
+		values[name] = value;
+	}
+
+	if (system == NULL || base == NULL)
+		return;
+	for (AttributeMap::const_iterator now = system->begin();
+			now != system->end(); now++) {
+		if (now->first != kTypeAttribute
+			&& has_prefix(now->first, kAttributePrefix)
+			&& user.find(now->first) == user.end()
+			&& base->find(now->first) != base->end())
+			removed.insert(now->first);
+	}
+}
+
+
+bool
+has_attribute(int fd, const std::string& name)
+{
+	attr_info info;
+	return fs_stat_attr(fd, name.c_str(), &info) == 0 && info.size > 0;
+}
+
+
+// False when it could not be written; there is no half value then.
+bool
+write_attribute(int fd, const std::string& name, const Attribute& attribute)
+{
+	ssize_t size = (ssize_t)attribute.data.size();
+	if (fs_write_attr(fd, name.c_str(), attribute.type, 0,
+			attribute.data.data(), attribute.data.size()) == size) {
+		return true;
+	}
+	int error = errno;
+	fs_remove_attr(fd, name.c_str());
+	errno = error;
+	return false;
+}
+
+
 // What is done with each type of the account's database.
 class TypeVisitor {
 public:
 	virtual ~TypeVisitor() {}
 
-	// "directory" and "name" are of the file; "name" is NULL for a
-	// supertype, which is a directory.
-	virtual void Visit(int fd, const struct stat& st, const std::string& type,
-		const AttributeMap& user, int directory, const char* name) = 0;
+	virtual void Visit(const struct stat& st, const std::string& type,
+		const AttributeMap& user) = 0;
 	// The type, or with a supertype everything in it, could not be read.
 	virtual void Failed(const std::string& type) = 0;
 };
@@ -599,12 +619,13 @@ visit_types(int database, uid_t uid, TypeVisitor& visitor)
 			visitor.Failed(*super);
 			continue;
 		}
-		visitor.Visit(superFD.Get(), st, *super, superAttributes, -1, NULL);
+		visitor.Visit(st, *super, superAttributes);
 
 		for (NameSet::iterator sub = subtypes.begin(); sub != subtypes.end();
 				sub++) {
 			std::string type = *super + "/" + *sub;
-			FileDescriptor fd(open_entry(superFD.Get(), sub->c_str(), O_RDWR));
+			FileDescriptor fd(open_entry(superFD.Get(), sub->c_str(),
+				O_RDONLY));
 			if (!fd.IsSet() || fstat(fd.Get(), &st) != 0) {
 				if (!is_no_entry(errno))
 					visitor.Failed(type);
@@ -618,14 +639,13 @@ visit_types(int database, uid_t uid, TypeVisitor& visitor)
 				visitor.Failed(type);
 				continue;
 			}
-			visitor.Visit(fd.Get(), st, type, attributes, superFD.Get(),
-				sub->c_str());
+			visitor.Visit(st, type, attributes);
 		}
 	}
 }
 
 
-// Makes the base of an account from before this file.
+// Makes the base of an account that has none.
 class BaseMaker : public TypeVisitor {
 public:
 	BaseMaker(const TypeMap& system)
@@ -635,8 +655,8 @@ public:
 	{
 	}
 
-	virtual void Visit(int fd, const struct stat& st, const std::string& type,
-		const AttributeMap& user, int directory, const char* name)
+	virtual void Visit(const struct stat& st, const std::string& type,
+		const AttributeMap& user)
 	{
 		TypeMap::const_iterator now = fSystem.find(type);
 		if (now == fSystem.end())
@@ -654,7 +674,7 @@ public:
 				&& own->second.data != kTooLarge)
 				entry.hashes[own->first] = hash_of(own->second);
 		}
-		if (name != NULL)
+		if (S_ISREG(st.st_mode))
 			fTimes.push_back(st.st_crtime);
 	}
 
@@ -668,8 +688,8 @@ public:
 		return fHasFailed;
 	}
 
-	// Stays empty for an account that is not from before this file but lost
-	// its base: nothing says what the person changed, and all of it stays.
+	// Stays empty for an account that is not from before the base but lost
+	// it: nothing says what the person changed, and all of it stays.
 	void GetBase(BaseMap& base)
 	{
 		for (size_t i = 0; i < B_COUNT_OF(kFolderTypes); i++) {
@@ -722,79 +742,148 @@ private:
 };
 
 
-class Refresher : public TypeVisitor {
+// Writes what the person changed into the new folder.
+class Converter : public TypeVisitor {
 public:
-	Refresher(const TypeMap& system, const BaseMap& base)
+	Converter(const TypeMap& system, const BaseMap& base, int database,
+		uid_t uid, gid_t gid)
 		:
 		fSystem(system),
-		fBase(base)
+		fBase(base),
+		fDatabase(database),
+		fUser(uid),
+		fGroup(gid),
+		fHasFailed(false)
 	{
 	}
 
-	virtual void Visit(int fd, const struct stat& st, const std::string& type,
-		const AttributeMap& user, int directory, const char* name)
+	virtual void Visit(const struct stat& st, const std::string& type,
+		const AttributeMap& user)
 	{
-		BaseMap::const_iterator found = fBase.find(type);
-		const HashMap* before = found != fBase.end() ? &found->second : NULL;
-
 		TypeMap::const_iterator now = fSystem.find(type);
-		if (now != fSystem.end()) {
-			if (!refresh_type(fd, type, user, now->second, before))
-				fNotWritten.insert(type);
+		const AttributeMap* system = now != fSystem.end() ? &now->second : NULL;
+		BaseMap::const_iterator before = fBase.find(type);
+		const HashMap* base = before != fBase.end() ? &before->second : NULL;
+
+		AttributeMap values;
+		NameSet removed;
+		find_changes(type, user, system, base, values, removed);
+		// A type of the person's own can have nothing but its name.
+		bool isOwnType = system == NULL && base == NULL
+			&& user.find(kTypeAttribute) != user.end();
+		if (values.empty() && removed.empty() && !isOwnType)
 			return;
+
+		Attribute name = user.find(kTypeAttribute)->second;
+		if (system != NULL && system->find(kTypeAttribute) != system->end())
+			name = system->find(kTypeAttribute)->second;
+		if (!_Write(type, name, values, removed)) {
+			syslog(LOG_ERR, "Login: cannot write the file type %s: %s",
+				type.c_str(), strerror(errno));
+			fHasFailed = true;
 		}
-		// The system had this type and dropped it, and the person did not
-		// change it: an application that is gone.
-		if (name != NULL && before != NULL && equals_base(user, *before)
-			&& unlinkat(directory, name, 0) != 0)
-			fNotWritten.insert(type);
 	}
 
 	virtual void Failed(const std::string& type)
 	{
-		fFailed.insert(type);
+		syslog(LOG_ERR, "Login: cannot read the file type %s", type.c_str());
+		fHasFailed = true;
 	}
 
 	bool HasFailed() const
 	{
-		return !fFailed.empty() || !fNotWritten.empty();
-	}
-
-	// What the system has now. A type that failed keeps its old entry, or the
-	// next sign-in would take its old values for the person's.
-	void GetNewBase(BaseMap& base) const
-	{
-		for (TypeMap::const_iterator type = fSystem.begin();
-				type != fSystem.end(); type++) {
-			if (_IsFailed(type->first))
-				continue;
-			HashMap& hashes = base[type->first];
-			for (AttributeMap::const_iterator attribute = type->second.begin();
-					attribute != type->second.end(); attribute++)
-				hashes[attribute->first] = hash_of(attribute->second);
-		}
-		for (BaseMap::const_iterator type = fBase.begin(); type != fBase.end();
-				type++) {
-			if (_IsFailed(type->first))
-				base[type->first] = type->second;
-		}
+		return fHasFailed;
 	}
 
 private:
-	bool _IsFailed(const std::string& type) const
+	// Opens the file of a type, or the directory of a supertype, in the new
+	// folder and makes it when it is not there.
+	int _Open(const std::string& type)
 	{
-		if (fNotWritten.find(type) != fNotWritten.end())
-			return true;
-		return fFailed.find("") != fFailed.end()
-			|| fFailed.find(type) != fFailed.end()
-			|| fFailed.find(type.substr(0, type.find('/'))) != fFailed.end();
+		size_t slash = type.find('/');
+		std::string super = type.substr(0, slash);
+		if (mkdirat(fDatabase, super.c_str(), 0700) != 0 && errno != EEXIST)
+			return -1;
+		FileDescriptor superFD(open_entry(fDatabase, super.c_str(),
+			O_RDONLY | O_DIRECTORY));
+		if (!superFD.IsSet() || !_Own(superFD.Get()))
+			return -1;
+		if (slash == std::string::npos)
+			return open_entry(superFD.Get(), ".", O_RDONLY | O_DIRECTORY);
+
+		int fd = openat(superFD.Get(), type.c_str() + slash + 1,
+			O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600);
+		if (fd < 0)
+			return -1;
+		struct stat st;
+		if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || !_Own(fd)) {
+			int error = errno;
+			close(fd);
+			errno = error;
+			return -1;
+		}
+		return fd;
+	}
+
+	// Only what is the person's already or was just made by Login. A file with
+	// a second name could be one of the system.
+	bool _Own(int fd)
+	{
+		struct stat st;
+		if (fstat(fd, &st) != 0)
+			return false;
+		status_t status = st.st_uid == fUser || st.st_uid == 0
+			? r5_admin_set_owner(fd, fUser, fGroup, (mode_t)-1)
+			: B_NOT_ALLOWED;
+		if (status != B_OK)
+			errno = status;
+		return status == B_OK;
+	}
+
+	bool _Write(const std::string& type, const Attribute& name,
+		const AttributeMap& values, const NameSet& removed)
+	{
+		FileDescriptor fd(_Open(type));
+		if (!fd.IsSet())
+			return false;
+		// The name first: a file with only that says nothing about the type.
+		if (!has_attribute(fd.Get(), kTypeAttribute)
+			&& !write_attribute(fd.Get(), kTypeAttribute, name))
+			return false;
+
+		// What is there already is newer: the last try was cut short, and
+		// programs wrote here since.
+		for (AttributeMap::const_iterator value = values.begin();
+				value != values.end(); value++) {
+			if (has_attribute(fd.Get(), value->first)
+				|| has_attribute(fd.Get(), removed_marker(value->first)))
+				continue;
+			if (value->second.data == kTooLarge) {
+				syslog(LOG_ERR, "Login: %s of the file type %s is too large; "
+					"not taken over", value->first.c_str(), type.c_str());
+				continue;
+			}
+			if (!write_attribute(fd.Get(), value->first, value->second))
+				return false;
+		}
+		Attribute marker;
+		marker.type = B_BOOL_TYPE;
+		marker.data.assign(1, '\1');
+		for (NameSet::const_iterator gone = removed.begin();
+				gone != removed.end(); gone++) {
+			if (!has_attribute(fd.Get(), *gone)
+				&& !write_attribute(fd.Get(), removed_marker(*gone), marker))
+				return false;
+		}
+		return true;
 	}
 
 	const TypeMap&	fSystem;
 	const BaseMap&	fBase;
-	NameSet			fFailed;
-		// also everything in a supertype, "" is the whole database
-	NameSet			fNotWritten;
+	int				fDatabase;
+	uid_t			fUser;
+	gid_t			fGroup;
+	bool			fHasFailed;
 };
 
 
@@ -802,73 +891,89 @@ private:
 
 
 status_t
-refresh_user_mime_db(const char* home, uid_t uid, gid_t gid)
+convert_user_mime_db(const char* home, uid_t uid, gid_t gid)
 {
 	if (home == NULL)
 		return B_BAD_VALUE;
 
 	try {
-		FileDescriptor database(r5_admin_open_nofollow(home, kUserDatabase,
+		FileDescriptor changes(r5_admin_open_nofollow(home, kNewDatabase,
 			O_RDONLY | O_DIRECTORY, 0700));
-		if (!database.IsSet())
-			return errno;
-		r5_admin_set_owner(database.Get(), uid, gid, 0700);
-
-		TypeMap system;
-		if (!read_system_types(home, uid, system)) {
-			syslog(LOG_ERR, "Login: the system's file types cannot be read; "
-				"the account's are left as they are");
-			return B_ERROR;
-		}
-
-		BMallocIO oldBase;
-		BaseMap base;
-		status_t status = r5_admin_read_home_file(home, kBasePath, oldBase,
-			kMaxBaseSize);
-		if (status == B_ENTRY_NOT_FOUND) {
-			BaseMaker maker(system);
-			visit_types(database.Get(), uid, maker);
-			if (maker.HasFailed()) {
-				// a base that misses a type would keep its old values for good
-				syslog(LOG_ERR, "Login: not all file types of an account can be "
-					"read; tried again at the next sign-in");
-				return B_ERROR;
-			}
-			maker.GetBase(base);
-			if (!base.empty()) {
-				status = write_base(home, base);
-				if (status != B_OK)
-					return status;
-			}
-		} else if (status == B_OK || status == B_BAD_DATA
-			|| status == B_NOT_ALLOWED) {
-			// A base that is damaged says nothing: what differs is kept.
-			if (status != B_OK || !parse_base((const char*)oldBase.Buffer(),
-					oldBase.BufferLength(), base)) {
-				syslog(LOG_ERR, "Login: %s is damaged; made again", kBasePath);
-				base.clear();
-			}
-		} else {
-			syslog(LOG_ERR, "Login: cannot read %s: %s", kBasePath,
+		if (!changes.IsSet()) {
+			status_t status = errno;
+			syslog(LOG_ERR, "Login: cannot open %s: %s", kNewDatabase,
 				strerror(status));
 			return status;
 		}
+		status_t status = r5_admin_set_owner(changes.Get(), uid, gid, 0700);
+		if (status != B_OK)
+			return status;
+		if (has_attribute(changes.Get(), kConvertedAttribute))
+			return B_OK;
 
-		Refresher refresher(system, base);
-		visit_types(database.Get(), uid, refresher);
-		if (refresher.HasFailed()) {
-			syslog(LOG_ERR, "Login: not all file types of an account could be "
-				"brought up to date");
+		FileDescriptor old(r5_admin_open_nofollow(home, kOldDatabase,
+			O_RDONLY | O_DIRECTORY));
+		if (!old.IsSet() && !is_no_entry(errno))
+			return errno;
+		// Without an old folder it is a new account.
+		if (old.IsSet()) {
+			TypeMap system;
+			if (!read_system_types(home, uid, system)) {
+				syslog(LOG_ERR, "Login: the system's file types cannot be read; "
+					"an account's changes are taken over at the next sign-in");
+				return B_ERROR;
+			}
+
+			BMallocIO oldBase;
+			BaseMap base;
+			status = r5_admin_read_home_file(home, kBasePath, oldBase,
+				kMaxBaseSize);
+			if (status == B_ENTRY_NOT_FOUND) {
+				BaseMaker maker(system);
+				visit_types(old.Get(), uid, maker);
+				if (maker.HasFailed()) {
+					// With half a base old values would count as changes.
+					syslog(LOG_ERR, "Login: not all file types of an account "
+						"can be read; tried again at the next sign-in");
+					return B_ERROR;
+				}
+				maker.GetBase(base);
+			} else if (status == B_OK || status == B_BAD_DATA
+				|| status == B_NOT_ALLOWED) {
+				// A base that is damaged says nothing: what differs is kept.
+				if (status != B_OK || !parse_base((const char*)oldBase.Buffer(),
+						oldBase.BufferLength(), base)) {
+					syslog(LOG_ERR, "Login: %s is damaged", kBasePath);
+					base.clear();
+				}
+			} else {
+				syslog(LOG_ERR, "Login: cannot read %s: %s", kBasePath,
+					strerror(status));
+				return status;
+			}
+
+			Converter converter(system, base, changes.Get(), uid, gid);
+			visit_types(old.Get(), uid, converter);
+			if (converter.HasFailed()) {
+				syslog(LOG_ERR, "Login: not all changed file types of an "
+					"account were taken over; tried again at the next sign-in");
+				return B_ERROR;
+			}
+			// The values are on the disk before the mark that says so.
+			sync();
 		}
 
-		BaseMap newBase;
-		refresher.GetNewBase(newBase);
-		if (status == B_OK && newBase == base)
-			return B_OK;
-		return write_base(home, newBase);
+		Attribute converted;
+		converted.type = B_BOOL_TYPE;
+		converted.data.assign(1, '\1');
+		if (!write_attribute(changes.Get(), kConvertedAttribute, converted)) {
+			syslog(LOG_ERR, "Login: cannot mark %s", kNewDatabase);
+			return B_ERROR;
+		}
+		return B_OK;
 	} catch (TooMuchData&) {
 		syslog(LOG_ERR, "Login: the file types in %s are too large to compare; "
-			"left as they are", home);
+			"the account has the system's", home);
 		return B_NO_MEMORY;
 	} catch (std::bad_alloc&) {
 		return B_NO_MEMORY;

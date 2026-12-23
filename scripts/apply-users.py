@@ -38,8 +38,8 @@ def copy_sources() -> None:
         "AccountAdmin.h",
         "HomeLock.cpp",
         "HomeLock.h",
-        "MimeDatabaseRefresh.cpp",
-        "MimeDatabaseRefresh.h",
+        "MimeDatabaseConversion.cpp",
+        "MimeDatabaseConversion.h",
         "Jamfile",
     ):
         shutil.copy2(SRC / name, dest / name)
