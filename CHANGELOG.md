@@ -24,7 +24,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - A file that could not be made was treated as Cancel: the panel closed and nothing was said. Now an alert names the file and the reason, with Cancel and Choose another place. The syslog has a line too.
 - When the disk fills up during a print, one alert says so and the half file is removed. The drivers said "Printer not responding".
 
-**Tested.** On the host: both changed files compile with the cross compiler. **Not tested:** not built into an image, no printer added and nothing printed yet.
+**Tested.** On the host: all changed files compile with the cross compiler. In QEMU, with an earlier build: a printer added with Save to a file, and a test page saved in Shared. **Not tested:** the folder of the save panel and the two alerts are not built into an image yet, and a full disk was not tried.
 
 ## 2026-12-23 - Tests: the TLS slot table test waits for its readers
 
