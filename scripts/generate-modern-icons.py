@@ -159,12 +159,16 @@ def codycam() -> bytes:
 
 GLOBE_SHAPES, NET_SERVER_SHAPES = range(17, 21), 21	# before them the hand
 GLOBE_MIDDLE = (32, 27)
+# Haiku's line is 4 wide. The globe and the drive of Disks are made smaller and
+# their line with them, so it is wider here: about 4.3 at the size they are drawn.
+GLOBE_LINE, DRIVE_LINE = {0: 6}, {1: 5}
 
 
 def globe(size: float, x: float, y: float):
 	"""Haiku's globe, its middle at x, y."""
 	data = floor.subset(haiku_icon("haiku/src/servers/net/net_server.rdef"),
 		GLOBE_SHAPES, NET_SERVER_SHAPES)
+	data = floor.restroked(data, GLOBE_LINE)
 	return (data, floor.scaled(size, x - size * GLOBE_MIDDLE[0], y - size * GLOBE_MIDDLE[1]))
 
 
@@ -263,9 +267,9 @@ def drivesetup() -> bytes:
 # --- Disks ------------------------------------------------------------------------
 
 def disks() -> bytes:
-	drive = info.mount_server(haiku_icon(info.HAIKU_MOUNT_SERVER))
-	return floor.icon((), [(drive, floor.scaled(0.86, 0, 0)),
-		(usb_stick((45.0, 62.5), 1.0), IDENTITY)])
+	drive = floor.restroked(info.mount_server(haiku_icon(info.HAIKU_MOUNT_SERVER)), DRIVE_LINE)
+	return floor.icon((), [(drive, floor.scaled(0.86, 0.5, -0.8)),
+		(usb_stick((45.0, 61.7), 1.0), IDENTITY)])
 
 
 # --- NetworkStatus ----------------------------------------------------------------
