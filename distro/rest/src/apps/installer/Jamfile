@@ -24,6 +24,7 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences time ] ;
 Application Installer :
 	AccountPage.cpp
 	CopyEngine.cpp
+	CopyTargets.cpp
 	DiskList.cpp
 	DiskPreparation.cpp
 	EraseAlert.cpp

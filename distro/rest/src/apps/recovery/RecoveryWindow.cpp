@@ -860,7 +860,7 @@ RecoveryWindow::_FillTargets()
 
 	remove_children(fTargetGrid);
 	fTargets.MakeEmpty();
-	recovery_copy_targets(fTargets);
+	external_copy_targets(fTargets);
 
 	// One drive: its card uses the full width; two or more: two per row
 	// (owner, 8 Dec 2026).

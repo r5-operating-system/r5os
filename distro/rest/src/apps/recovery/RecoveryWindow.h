@@ -15,6 +15,7 @@
 #include <Window.h>
 
 #include "RecoveryActions.h"
+#include "CopyTargets.h"
 #include "RecoveryVolumes.h"
 
 

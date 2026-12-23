@@ -103,6 +103,14 @@ The Archive Kit's zip writer has a new option for this, `"attributes"`, and `Add
 
 **Tested.** In QEMU (KVM). On a FAT32 disk one zip file per person, without errors in `unzip -t`: the attributes of a contact, a link, a name with `:`, two names that differ only in capitals and a name with accents are all in it. On a BFS disk the files go in ordinary folders. `archive_writer_test` passes for zip, with its new check for attributes; it fails for tar and 7z on names with accents, which these formats already did (#5809). **Not tested:** exFAT, more than 4 GB of files, and a real computer.
 
+## 2026-12-23 - Installer: "Save log" saves on a USB drive
+
+**Problem.** Found by reading the code (installer audit, finding 9). After a failed installation "Save log" put the log on the Desktop of the installation media, readable by root only. Windows cannot read that part of the stick, and on a DVD the file is gone after a restart.
+
+**What changed.** The log goes to the USB drive that is connected. With more than one a menu asks which. Without one it goes to the old place, and the message says to connect a USB drive and choose "Save log" again. The list of drives is the one Recovery uses for "Copy files"; it moved to `CopyTargets.cpp` for that.
+
+**Tested.** In QEMU (KVM). With two USB drives a menu asks which one, and the log is on the chosen drive and readable from another system. Without a USB drive it goes to the installation medium, with the explanation. "Copy files" in Recovery still lists the drives. **Not tested:** a DVD and a real computer.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.

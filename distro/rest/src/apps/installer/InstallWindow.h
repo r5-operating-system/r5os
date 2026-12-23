@@ -118,7 +118,8 @@ private:
 			void				_LaunchDriveSetup();
 			void				_SetDriveSetupRunning(bool running);
 			void				_CloseEraseAlert();
-			void				_SaveLog();
+			void				_SaveLog(const char* folder);
+			void				_ChooseLogFolder();
 			void				_Restart();
 
 			// Step 2: full screen and Deskbar's installer pill.

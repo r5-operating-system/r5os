@@ -312,7 +312,7 @@ Chosen after a second look at what the other installers write under their choice
 | P16 | Text in the erase alert | "All files on Internal disk (512 GB), such as documents, photos and Windows, will be deleted. This cannot be undone." |
 | P17 | Failure | "An error occurred while copying files to Internal disk. You can try again, or save the log for a bug report." The technical line small below |
 | P18 | Done | "Your computer restarts in 10 seconds." (counts down); without a start-menu entry also "If R5 doesn't start, choose the disk in your computer's start menu." |
-| P19 | Failure button | "Save log" |
+| P19 | Failure button | "Save log": on the USB drive that is connected, or on one chosen from a menu when there are more (since 23 Dec 2026); without one, on the Desktop of the installation media |
 | P20 | First item of the pebble menu | "Try R5 without installing" |
 | P21 | Disk row in the overview | "Internal disk · 512 GB · Windows", the same as the disk card (no "Windows will be erased": the choice and the alert say it) |
 | P22 | "How" card with more than one other system | One card with every name: "Install next to Windows and Ubuntu"; the line under it "Keeps Windows, Ubuntu and their files, and makes room for R5." With three or more: "Install next to the other operating systems", the names in the line under it. Names as in B8. Ubuntu's own wording for this case was not found in a source |
