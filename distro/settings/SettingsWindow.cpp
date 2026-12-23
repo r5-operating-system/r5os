@@ -898,6 +898,8 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fLockButtonHeight(0)
 {
 	fTileFill = r5_settings_tile_fill();
+	fQuietText = r5_settings_quiet_text();
+	fDisabledText = r5_settings_disabled_text();
 	fContext = new SettingsHost(fStorage, BMessenger(this));
 
 	fSearch = new SearchField();
@@ -1169,9 +1171,17 @@ SettingsWindow::MessageReceived(BMessage* message)
 			// of their own, which a change of theme does not update; every
 			// view that still has the previous fill gets the new one.
 			rgb_color now = r5_settings_tile_fill();
-			for (int32 i = 0; BView* child = ChildAt(i); i++)
+			// The same for text that took one of the shared colors.
+			rgb_color quiet = r5_settings_quiet_text();
+			rgb_color disabled = r5_settings_disabled_text();
+			for (int32 i = 0; BView* child = ChildAt(i); i++) {
 				r5_settings_follow_tile_fill(child, fTileFill, now);
+				r5_settings_follow_text(child, fQuietText, quiet);
+				r5_settings_follow_text(child, fDisabledText, disabled);
+			}
 			fTileFill = now;
+			fQuietText = quiet;
+			fDisabledText = disabled;
 			BWindow::MessageReceived(message);
 			break;
 		}

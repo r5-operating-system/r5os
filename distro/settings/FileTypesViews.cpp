@@ -13,6 +13,7 @@
 #include "FileTypesViews.h"
 
 #include "ExtensionWindow.h"
+#include "SettingsFont.h"
 
 #include <Catalog.h>
 #include <ControlLook.h>
@@ -94,8 +95,11 @@ TypeIconView::Draw(BRect updateRect)
 			return;
 	}
 
-	SetHighColor(tint_color(ui_color(B_PANEL_BACKGROUND_COLOR),
-		B_DISABLED_LABEL_TINT));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	SetHighColor(r5_settings_quiet_text());
+// SPDX-SnippetEnd
 	SetLowColor(ViewColor());
 
 	font_height fontHeight;

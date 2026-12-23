@@ -95,6 +95,8 @@ private:
 			bool				fLockOpen;
 			float				fLockButtonHeight;
 			rgb_color			fTileFill;
+			rgb_color			fQuietText;
+			rgb_color			fDisabledText;
 };
 
 

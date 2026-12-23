@@ -237,18 +237,11 @@ is_valid_server_name(const char* name)
 }
 
 
-static rgb_color
-hint_color()
-{
-	return tint_color(ui_color(B_PANEL_TEXT_COLOR), B_DISABLED_LABEL_TINT);
-}
-
-
 static BStringView*
 hint_view(const char* name, const char* text)
 {
 	BStringView* view = new BStringView(name, text);
-	view->SetHighColor(hint_color());
+	view->SetHighColor(r5_settings_quiet_text());
 	return view;
 }
 
@@ -354,7 +347,7 @@ BigClock::Draw(BRect updateRect)
 		BPoint(roundf((bounds.Width() - StringWidth(fTime.String())) / 2), y));
 
 	SetFont(&small);
-	SetHighColor(hint_color());
+	SetHighColor(r5_settings_quiet_text());
 	y = ceilf(bigHeight.ascent + bigHeight.descent)
 		+ be_control_look->DefaultItemSpacing() / 2 + ceilf(smallHeight.ascent);
 	DrawString(fLine.String(),
@@ -450,8 +443,12 @@ ZoneList::Draw(BRect updateRect)
 		GetFontHeight(&height);
 		SetHighUIColor(item->IsSelected()
 			? B_LIST_SELECTED_ITEM_TEXT_COLOR : B_LIST_ITEM_TEXT_COLOR);
-		if (fLocked)
-			SetHighColor(tint_color(HighColor(), B_DISABLED_LABEL_TINT));
+		if (fLocked) {
+			SetHighColor(disable_color(HighColor(),
+				ui_color(item->IsSelected()
+					? B_LIST_SELECTED_BACKGROUND_COLOR
+					: B_LIST_BACKGROUND_COLOR)));
+		}
 		SetDrawingMode(B_OP_OVER);
 		DrawString(text.String(), BPoint(
 			frame.right - inset - StringWidth(text.String()),
@@ -1073,12 +1070,14 @@ DateTimeView::_SyncEnabled()
 	fOtherServer->SetEnabled(allowed && !fSynchronizing);
 	fDateEdit->SetEnabled(allowed && !automatic);
 	fTimeEdit->SetEnabled(allowed && !automatic);
-	rgb_color text = ui_color(B_PANEL_TEXT_COLOR);
-	rgb_color gray = tint_color(text, B_DISABLED_LABEL_TINT);
-	fDateLabel->SetHighColor(allowed && !automatic ? text : gray);
-	fTimeLabel->SetHighColor(allowed && !automatic ? text : gray);
-	fDateLabel->Invalidate();
-	fTimeLabel->Invalidate();
+	BStringView* labels[] = { fDateLabel, fTimeLabel };
+	for (size_t i = 0; i < sizeof(labels) / sizeof(labels[0]); i++) {
+		if (allowed && !automatic)
+			labels[i]->SetHighUIColor(B_PANEL_TEXT_COLOR);
+		else
+			labels[i]->SetHighColor(r5_settings_disabled_text());
+		labels[i]->Invalidate();
+	}
 	if (automatic && fEditHint->IsHidden(fEditHint))
 		fEditHint->Show();
 	else if (!automatic && !fEditHint->IsHidden(fEditHint))

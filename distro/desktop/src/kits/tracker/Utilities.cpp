@@ -1061,7 +1061,16 @@ TitledSeparatorItem::Draw()
 	parent->DrawString(truncatedLabel.String());
 
 	parent->MovePenTo(loc);
-	parent->SetHighColor(ShiftMenuBackgroundColor(B_DISABLED_LABEL_TINT));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The tint only darkens, so on a dark menu the title is the menu's text
+	// color toward the background.
+	rgb_color menuColor = ui_color(B_MENU_BACKGROUND_COLOR);
+	parent->SetHighColor(menuColor.IsDark()
+		? mix_color(menuColor, ui_color(B_MENU_ITEM_TEXT_COLOR), 140)
+		: ShiftMenuBackgroundColor(B_DISABLED_LABEL_TINT));
+// SPDX-SnippetEnd
 	parent->DrawString(truncatedLabel.String());
 
 	parent->PopState();

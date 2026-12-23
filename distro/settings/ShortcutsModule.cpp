@@ -657,7 +657,7 @@ KeysField::Draw(BRect updateRect)
 		: fText;
 	rgb_color color = ui_color(B_DOCUMENT_TEXT_COLOR);
 	if (!fEnabled || fRecording)
-		color = tint_color(color, B_DISABLED_LABEL_TINT);
+		color = disable_color(color, base);
 	SetHighColor(color);
 	SetLowColor(base);
 
@@ -976,7 +976,7 @@ ShortcutsView::ShortcutsView(ShortcutsModule* module)
 		BAlignment(B_ALIGN_LEFT, B_ALIGN_VERTICAL_CENTER));
 	fKeysHint = new BStringView("keys hint",
 		B_TRANSLATE("Click and press the keys. Esc cancels."));
-	fKeysHint->SetHighUIColor(B_PANEL_TEXT_COLOR, B_DISABLED_LABEL_TINT);
+	fKeysHint->SetHighColor(r5_settings_quiet_text());
 	fKeysHint->SetTruncation(B_TRUNCATE_END);
 	fKeysHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
 
