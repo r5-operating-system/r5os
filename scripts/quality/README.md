@@ -83,7 +83,7 @@ On Linux or in WSL, from the repository root, with the files of your branch
 checked out (`haiku/` included):
 
 ```sh
-sudo apt install g++ cppcheck clang-tidy
+sudo apt install g++ cppcheck clang-tidy dosfstools
 python3 scripts/quality/host-tests.py
 git fetch origin
 python3 scripts/quality/static-check.py origin/main HEAD

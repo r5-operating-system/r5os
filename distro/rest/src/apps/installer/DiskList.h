@@ -87,6 +87,9 @@ struct InstallDisk {
 				// nothing next to it can be chosen
 			bool				hasESP;
 				// a GUID partition map with an EFI system partition
+			bool				supported;
+				// R5 can start from it (install_check_sector_size());
+				// false: nothing on it can be chosen
 			bool				selectable;
 				// erasing it fits (install_erased_disk_fits())
 			off_t				neededSize;
@@ -168,6 +171,16 @@ bool install_partition_usable(BPartition* partition);
 // swapped in its reader keeps the disk's number, so the erase question, the
 // window and the worker compare this too.
 BString install_disk_layout(BPartition* disk);
+// The size in bytes of the sectors the disk is addressed in, from its
+// geometry. BPartition::BlockSize() of a disk is not that: a file system on
+// the whole disk puts its own block size there. An error when the disk cannot
+// be asked.
+status_t install_sector_size(const BDiskDevice& device, uint32& sectorSize);
+// B_NOT_SUPPORTED when R5 cannot start from the disk: the boot loader knows
+// disks with sectors of 512 and 4096 bytes. Another error when the disk cannot be asked. The window greys the
+// disk and the worker refuses it by this, for every way to install, before
+// anything is deleted.
+status_t install_check_sector_size(const BDiskDevice& device);
 // The smallest disk or partition R5 is installed on (4 GB).
 off_t install_minimum_floor();
 // The R5 recovery partition already on the disk (an earlier R5's, of the

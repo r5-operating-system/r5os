@@ -647,6 +647,9 @@ InstallWindow::_UpdateFooter()
 	bool back = choosing && fScreen != kScreenHow && !before;
 	bool failed = fScreen == kScreenFailed;
 	bool installing = fScreen == kScreenInstalling;
+	// Trying again does not help on a disk R5 cannot start from.
+	bool noRetry = failed && fFailure.GetInt32("refusal", R5_REFUSAL_OTHER)
+		== R5_REFUSAL_SECTOR_SIZE;
 
 	#define SHOW_IF(view, condition) \
 		if ((condition) && view->IsHidden(view)) view->Show(); \
@@ -657,7 +660,7 @@ InstallWindow::_UpdateFooter()
 	SHOW_IF(fCancelButton, choosing);
 	SHOW_IF(fRestartButton, failed);
 	SHOW_IF(fStopButton, installing);
-	SHOW_IF(fNextButton, !installing);
+	SHOW_IF(fNextButton, !installing && !noRetry);
 	#undef SHOW_IF
 
 	switch (fScreen) {
@@ -686,6 +689,8 @@ InstallWindow::_UpdateFooter()
 	if (fScreen == kScreenOverview
 		|| (fScreen == kScreenBefore && geteuid() != 0))
 		fCancelButton->MakeDefault(true);
+	else if (noRetry)
+		fRestartButton->MakeDefault(true);
 	else if (!installing)
 		fNextButton->MakeDefault(true);
 	else {
@@ -1049,7 +1054,10 @@ InstallWindow::_FillDiskCards()
 		// A gray disk says why (#5199). Erasing: only its size. "Choose a
 		// partition myself": no partition or free space is large enough;
 		// another system or no EFI partition is in the note below.
-		if (!usable && erase)
+		if (!disk->supported) {
+			summary << " \xc2\xb7 "
+				<< B_TRANSLATE("R5 can't start from this kind of disk");
+		} else if (!usable && erase)
 			append_too_small(summary, disk->neededSize);
 		else if (!usable && disk->windowsAsleep) {
 			summary << " \xc2\xb7 "
@@ -1747,6 +1755,11 @@ InstallWindow::_FillFailure()
 						"start file on the start partition (EFI) of %s. "
 						"Nothing was changed. Make room on that partition, "
 						"then try again."), diskName.String());
+				} else if (!changed && refusal == R5_REFUSAL_SECTOR_SIZE) {
+					text.SetToFormat(B_TRANSLATE("R5 can't start from this "
+						"kind of disk, so it can't be installed on %s. "
+						"Nothing on it was changed. Restart and choose "
+						"another disk."), diskName.String());
 				} else if (!changed) {
 					text.SetToFormat(B_TRANSLATE("R5 couldn't prepare %s. "
 						"Nothing on it was changed. You can try again, or "

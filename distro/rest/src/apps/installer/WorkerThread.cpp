@@ -997,7 +997,7 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	bool changed = false;
 	if (mode == R5_INSTALL_ERASE_DISK)
 		err = r5_prepare_whole_disk(deviceID, choices.GetInt64("minimum", 0),
-			bfsID, efiID, recoveryID, changed);
+			bfsID, efiID, recoveryID, changed, fRefusal);
 	else
 		err = r5_prepare_partition(choices, bfsID, efiID, recoveryID, changed,
 			fRefusal);

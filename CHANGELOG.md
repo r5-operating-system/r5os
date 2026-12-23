@@ -12,15 +12,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
-## 2026-12-23 - Installer: "Erase disk" works on disks with 4096-byte sectors
+## 2026-12-23 - Disks with 4096-byte sectors: installing, starting and FAT
 
-**Problem.** Found by reading the code (installer audit, finding 5). `mkdos`, as in Haiku, made FAT with the physical sector size of the disk. Many SATA disks have physical sectors of 4096 bytes and are addressed in sectors of 512. On those a FAT32 partition of 256 MiB counts as too small. The installer had deleted the old partitions by then, so the person was left with an empty disk, and trying again failed the same way.
+**Problem.** Found by reading the code (installer audit, finding 5, and two reviews of the first fix).
 
-**What changed.** `mkdos` uses the sector size the disk is addressed in, as the FAT specification does. The start partition is 300 MiB instead of 256, which is also enough on a disk that is addressed in 4096-byte sectors. On such a disk BFS gets blocks of 4096 bytes. A disk with larger sectors is refused before anything is deleted.
+- `mkdos`, as in Haiku, made FAT with the physical sector size of the disk. Many SATA disks have physical sectors of 4096 bytes and are addressed in sectors of 512. On those a FAT32 partition of 256 MiB counts as too small. The installer had deleted the old partitions by then, so the person was left with an empty disk, and trying again failed the same way.
+- On a disk that is addressed in 4096-byte sectors, the boot loader looked for the partition map at byte 512, so R5 could not start from it.
+- A disk with a file system directly on it, without partitions, kept that file system's block size after it was erased. The new partition map then went to the wrong place, also on an ordinary disk.
 
-**Limit.** Whether R5 also starts from a disk that is addressed in 4096-byte sectors is not known.
+**What changed.**
 
-**Tested.** Compiled by the compile check of the pull request. Not run: it needs QEMU with `physical_block_size=4096`, and with `logical_block_size=4096` too.
+- `mkdos` takes the sector size from the disk's geometry. The first version of this fix used the block size in the partition information, which is still 0 at that moment. A cluster is never more than 32 KiB, the FAT has an entry for every cluster, the data starts on a physical sector, "hidden sectors" is the partition's place instead of its size, and both allocations are checked. Removing FAT clears the boot sector; it cleared the sector after it.
+- The FAT driver counted in blocks of 512 bytes and in sectors in one sum. Good volumes with 4096-byte sectors were mounted read-only, their label was not found, and `fsync()` skipped the last part of the FAT, on every FAT volume.
+- `KPartition::UninitializeContents()` gives a disk its own sector size back.
+- The boot loader reads the partition map of a disk with 4096-byte sectors in those. Optical discs stay at 512, because the map on the R5 image counts in 512.
+- Removing a GUID partition map no longer needs 12 KiB of kernel stack.
+- The installer has one check of the sector size, from the geometry, for its disk cards and for every way to install. A disk with other sectors than 512 or 4096 bytes is grey and says "R5 can't start from this kind of disk". The worker refuses it before anything is deleted, without "Try again".
+- "Nothing on it was changed" is only shown when nothing was written: `changed` is set before each commit.
+- The start partition is 300 MiB instead of 256. On a disk with 4096-byte sectors BFS gets blocks of 4096 bytes.
+
+**Limit.** A BIOS computer cannot start from a disk that is addressed in 4096-byte sectors: only the EFI boot loader can. FAT32 counts sectors in 32 bits, so on a disk with 512-byte sectors, also with physical sectors of 4096, a FAT32 volume uses the first 2 TiB of a larger partition.
+
+**Tested.** `scripts/test-mkdos.cpp`, a new host test in the quality checks, makes FAT volumes in files for 512/512, 512/4096 and 4096/4096 (addressed/physical), from 299 MiB to 129 GiB, and checks the layout; `fsck.fat` checks them too in the pull request. The rest is compiled by the compile check. Not run yet: installing on and starting from such disks in QEMU.
 
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 

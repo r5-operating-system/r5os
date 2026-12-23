@@ -6,11 +6,15 @@
 
 #include "DiskList.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <new>
@@ -21,6 +25,7 @@
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
 #include <DiskDeviceTypes.h>
+#include <Drivers.h>
 #include <Entry.h>
 #include <File.h>
 #include <Partition.h>
@@ -83,6 +88,7 @@ InstallDisk::InstallDisk()
 	nextToWindows(false),
 	windowsAsleep(false),
 	hasESP(false),
+	supported(true),
 	selectable(false),
 	neededSize(0),
 	partitionNeeded(0),
@@ -379,6 +385,47 @@ install_align_down(off_t offset)
 {
 	const off_t kAlignment = 1024LL * 1024;
 	return offset / kAlignment * kAlignment;
+}
+
+
+status_t
+install_sector_size(const BDiskDevice& device, uint32& sectorSize)
+{
+	sectorSize = 0;
+	BPath path;
+	status_t status = device.GetPath(&path);
+	if (status != B_OK)
+		return status;
+	int fd = open(path.Path(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+	device_geometry geometry;
+	if (ioctl(fd, B_GET_GEOMETRY, &geometry, sizeof(geometry)) != 0)
+		status = errno;
+	close(fd);
+	if (status != B_OK)
+		return status;
+	sectorSize = geometry.bytes_per_sector;
+	return sectorSize > 0 ? B_OK : B_ERROR;
+}
+
+
+status_t
+install_check_sector_size(const BDiskDevice& device)
+{
+	uint32 sectorSize;
+	status_t status = install_sector_size(device, sectorSize);
+	if (status != B_OK) {
+		install_log("Disk %" B_PRId32 ": sector size not known: %s",
+			device.ID(), strerror(status));
+		return status;
+	}
+	if (sectorSize != 512 && sectorSize != 4096) {
+		install_log("Disk %" B_PRId32 ": R5 cannot start from sectors of %"
+			B_PRIu32 " bytes", device.ID(), sectorSize);
+		return B_NOT_SUPPORTED;
+	}
+	return B_OK;
 }
 
 
@@ -688,6 +735,10 @@ DiskList::Scan(float iconSide)
 		disk->size = device.Size();
 		disk->icon = device_icon(device, iconSide);
 		disk->model = device_model(device);
+		// A disk that cannot be asked now is not grey for that: the worker
+		// asks again before it deletes anything.
+		disk->supported = install_check_sector_size(device)
+			!= B_NOT_SUPPORTED;
 
 		bool usb = strstr(path.Path(), "/usb/") != NULL;
 		if (usb || device.IsRemovableMedia()) {
@@ -765,8 +816,10 @@ DiskList::Scan(float iconSide)
 		// used: R5's loader goes to EFI/R5 with its own firmware entry, and
 		// Windows' partitions and start files stay as they are (owner, 14
 		// Dec 2026).
-		bool partitionable = disk->hasESP && !disk->otherSystem;
-		disk->nextToWindows = disk->hasWindows && disk->hasESP
+		bool partitionable = disk->supported && disk->hasESP
+			&& !disk->otherSystem;
+		disk->nextToWindows = disk->supported && disk->hasWindows
+			&& disk->hasESP
 			&& !install_has_non_windows_system(device);
 
 		if (usb && firstName.Length() > 0) {
@@ -791,7 +844,8 @@ DiskList::Scan(float iconSide)
 		// map, the EFI partition and the 1 MiB boundaries take room too, so
 		// a disk at the edge is gray here instead of failing after the
 		// erase (installer and recovery audit A2).
-		disk->selectable = install_erased_disk_fits(disk->size, fMinimumSize);
+		disk->selectable = disk->supported
+			&& install_erased_disk_fits(disk->size, fMinimumSize);
 		disk->neededSize = install_erased_disk_needed(fMinimumSize);
 		bool hasRecovery = install_find_recovery(device) >= 0;
 		disk->partitionNeeded = install_partition_needed(0, fMinimumSize,
@@ -920,7 +974,9 @@ DiskList::Scan(float iconSide)
 			" partition cards%s, erasing needs %" B_PRIdOFF " bytes",
 			path.Path(), disk->name.String(), disk->size,
 			disk->contents.String(), disk->partitions.CountItems(),
-			disk->selectable ? "" : ", too small", disk->neededSize);
+			disk->selectable ? ""
+				: disk->supported ? ", too small" : ", not supported",
+			disk->neededSize);
 	}
 	return B_OK;
 }

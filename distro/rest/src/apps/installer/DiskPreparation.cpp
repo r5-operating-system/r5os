@@ -27,8 +27,6 @@
 #include "PartitionTools.h"
 
 
-// The largest sector FAT knows.
-static const uint32 kMaxSectorSize = 4096;
 static const off_t kR5Alignment = 1024 * 1024;
 static const char* kR5FATParameters = "fat 32";
 
@@ -87,13 +85,14 @@ r5_create_r5_and_recovery(BDiskDevice& device, const char* step,
 status_t
 r5_prepare_whole_disk(partition_id deviceID, off_t minimum,
 	partition_id& bfsID, partition_id& efiID, partition_id& recoveryID,
-	bool& changed)
+	bool& changed, int32& refusal)
 {
 	BDiskDeviceRoster roster;
 	bfsID = -1;
 	efiID = -1;
 	recoveryID = -1;
 	changed = false;
+	refusal = R5_REFUSAL_OTHER;
 
 	BDiskDevice device;
 	status_t status = roster.GetDeviceWithID(deviceID, &device);
@@ -116,12 +115,13 @@ r5_prepare_whole_disk(partition_id deviceID, off_t minimum,
 		install_log("Erase: refused, the disk is read-only or a file");
 		return B_READ_ONLY_DEVICE;
 	}
-	// Nothing is deleted on a disk on which the start partition cannot be made
-	// afterwards (installer audit of 23 Dec 2026, finding 5).
-	if (device.BlockSize() > kMaxSectorSize) {
-		install_log("Erase: refused, sectors of %" B_PRIu32 " bytes",
-			device.BlockSize());
-		return B_NOT_SUPPORTED;
+	// Nothing is deleted on a disk that R5 cannot start from afterwards
+	// (installer audit of 23 Dec 2026, finding 5).
+	status = install_check_sector_size(device);
+	if (status != B_OK) {
+		if (status == B_NOT_SUPPORTED)
+			refusal = R5_REFUSAL_SECTOR_SIZE;
+		return status;
 	}
 	if (minimum < install_minimum_floor())
 		minimum = install_minimum_floor();
@@ -183,8 +183,8 @@ r5_prepare_whole_disk(partition_id deviceID, off_t minimum,
 			install_log("Erase: PrepareModifications: %s", strerror(status));
 			return status;
 		}
-		bool hadContents = device.ContentType() != NULL;
-		BString before(hadContents ? device.ContentType() : "");
+		BString before(device.ContentType() != NULL
+			? device.ContentType() : "");
 		status = device.ValidateInitialize(kPartitionTypeEFI, NULL, NULL);
 		if (status == B_OK)
 			status = device.Initialize(kPartitionTypeEFI, NULL, NULL);
@@ -192,15 +192,12 @@ r5_prepare_whole_disk(partition_id deviceID, off_t minimum,
 			before.String(), strerror(status));
 		if (status != B_OK)
 			return status;
-		// Contents that are removed first are changed when the commit fails
-		// halfway; an empty disk only once the new map is written.
-		if (hadContents)
-			changed = true;
+		// The commit can write part of it before it fails.
+		changed = true;
 		status = scope.Commit();
 		install_log("Erase: commit GPT: %s", strerror(status));
 		if (status != B_OK)
 			return status;
-		changed = true;
 	}
 	device.Update();
 
@@ -328,6 +325,12 @@ r5_prepare_partition(const BMessage& choices, partition_id& bfsID,
 	}
 	if (device.IsReadOnly() || device.IsReadOnlyMedia() || device.IsFile())
 		return B_READ_ONLY_DEVICE;
+	status = install_check_sector_size(device);
+	if (status != B_OK) {
+		if (status == B_NOT_SUPPORTED)
+			refusal = R5_REFUSAL_SECTOR_SIZE;
+		return status;
+	}
 	// The same rules as the gray cards in the window: only a GPT disk with
 	// an EFI partition, and no other system on it except Windows, next to
 	// which only free space is used (owner, 14 Dec 2026). The start files
@@ -518,10 +521,10 @@ r5_prepare_partition(const BMessage& choices, partition_id& bfsID,
 			if (partition == NULL)
 				return B_ENTRY_NOT_FOUND;
 			status = partition->SetType(kPartitionTypeBFS);
-			if (status == B_OK)
-				status = scope.Commit();
-			if (status == B_OK)
+			if (status == B_OK) {
 				changed = true;
+				status = scope.Commit();
+			}
 			install_log("Partition: set type: %s", strerror(status));
 			if (status != B_OK)
 				return status;

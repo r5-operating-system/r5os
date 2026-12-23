@@ -95,6 +95,10 @@ HOST_TESTS = [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
     ("scripts/test-memcpy-x86_64.cpp", [
         "distro/kernel/headers/private/system"]),
+    ("scripts/test-mkdos.cpp", [
+        "scripts/mkdos-host",
+        "distro/kernel/src/add-ons/kernel/file_systems/fat",
+        "haiku/src/add-ons/kernel/file_systems/fat"]),
     ("scripts/test-r5-gpu-checks.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
