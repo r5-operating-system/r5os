@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Print setup: the first Save as PDF works with OK alone
+
+**Problem.** The first time a person used Save as PDF in Writan, Print setup showed "Undefined" for the paper and the print job. OK closed the window and nothing was saved or said. It worked after opening Print job setup once.
+
+**Cause.** Writan sends settings that hold only the name of the PDF printer. The window took the driver's defaults only when it had no settings at all, so it left these as they were and still enabled OK. `BPrintJob::ConfigJob()` then found no page range and returned an error, which a program cannot tell from Cancel. OK also kept the incomplete settings for that printer, so the next time went the same way.
+
+**What changed.** `ConfigWindow` (print_addon_server) checks whether the settings hold the paper and the page range, and fills what is missing from the driver's defaults: one whole page, all pages, one copy. Values that are there stay. This also repairs incomplete settings kept earlier. If a driver gives no defaults, OK stays disabled until both setups have been opened, as in Haiku.
+
+**Tested.** `ConfigWindow.cpp` compiles with the cross compiler. **Not tested:** the window itself has not run yet.
+
 ## 2026-12-23 - btrfs and Intel Wi-Fi: three variables that could be read before they were set
 
 **Problem.** The compiler warns about variables that may be used before they are set ([#5551](https://github.com/r5-operating-system/r5os/issues/5551)). Six of those warnings are in files under `distro/`; three were real.
