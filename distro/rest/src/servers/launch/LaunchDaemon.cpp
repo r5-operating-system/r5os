@@ -264,6 +264,11 @@ private:
 			void				_AddJob(Target* target, bool service,
 									BMessage& message);
 			void				_InitJobs(Target* target);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_RemoveJob(JobMap::iterator iterator);
+// SPDX-SnippetEnd
 			void				_LaunchJobs(Target* target,
 									bool forceNow = false);
 			void				_StopJobs(Target* target, bool force);
@@ -1877,6 +1882,12 @@ LaunchDaemon::_HandleGetLaunchLog(BMessage* message)
 	int32 count = 0;
 
 	if (user == 0 || !userOnly) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Workers add items while they launch jobs (TeamLaunched()).
+		MutexLocker logLocker(fLog.Lock());
+		// SPDX-SnippetEnd
 		LogItemList::Iterator iterator = fLog.Iterator();
 		while (iterator.HasNext()) {
 			LogItem* item = iterator.Next();
@@ -2132,10 +2143,12 @@ LaunchDaemon::_AddTargets(BMessage& message)
 				Job* job = iterator->second;
 				JobMap::iterator remove = iterator++;
 
-				if (job->Target() == target) {
-					fJobs.erase(remove);
-					delete job;
-				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (job->Target() == target)
+					_RemoveJob(remove);
+				// SPDX-SnippetEnd
 			}
 		}
 
@@ -2296,11 +2309,48 @@ LaunchDaemon::_InitJobs(Target* target)
 			fLog.JobIgnored(job, status);
 
 			// Remove jobs that won't be used later on
-			fJobs.erase(remove);
-			delete job;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			_RemoveJob(remove);
+			// SPDX-SnippetEnd
 		}
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Removes a job from fJobs and deletes it. Whatever still points at the job
+	lets go of it first (#5840): its event, its target, and the jobs it
+	requires.
+	A job is only removed before it was launched, so neither the queue nor
+	fTeams has it.
+*/
+void
+LaunchDaemon::_RemoveJob(JobMap::iterator iterator)
+{
+	Job* job = iterator->second;
+	fJobs.erase(iterator);
+
+	// The event stays: it may be registered with a watcher or an external
+	// event source. Without an owner its trigger does nothing.
+	if (job->Event() != NULL)
+		job->Event()->SetOwner(NULL);
+
+	// Job::Init() may have made this job wait for others before it failed.
+	// The queue goes through the waiting jobs when one of those has run.
+	for (JobMap::iterator other = fJobs.begin(); other != fJobs.end();
+			other++) {
+		fJobQueue.RemoveDependency(job, other->second);
+	}
+	if (job->Target() != NULL)
+		fJobQueue.RemoveDependency(job->Target(), job);
+
+	delete job;
+}
+// SPDX-SnippetEnd
 
 
 /*!	Adds all jobs for the specified target (may be \c NULL) to the launch
