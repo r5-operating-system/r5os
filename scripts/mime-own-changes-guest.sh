@@ -1,0 +1,164 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# QEMU check that an account keeps only its own changes to a file type
+# (docs/design/MIME-OWN-CHANGES.md), over two sign-ins on one disk:
+#
+#   scripts/build-stability-tests.sh          (mime_own_changes_test)
+#   TRTEST_GUEST=scripts/mime-own-changes-guest.sh \
+#     TRTEST_EXTRA=<out of the build>/mime_own_changes_test \
+#     scripts/qemu-tracker-cleanup.py IMAGE OUT1
+#   ... the same again with OUT1/tracker.image as IMAGE, and OUT2.
+#
+# The first run tests the rules, then makes the old folder of an account from
+# before this change: a copy of every type of the system, with a few changes
+# and a base. The sign-in of the second run converts it, and the second run
+# looks at the result. Every result is one line "trtest: mime PASS|FAIL|INFO
+# <what>" on the serial port and in trtest-out/notes.txt.
+#
+# Not here: a real update from an image before this change, "previous state",
+# a reset during the conversion, a full disk and a link in place of the new
+# folder. They are in the design document.
+
+PATH=/boot/system/bin:/bin:/boot/system/apps:/boot/system/preferences:$PATH
+export PATH
+h=$(finddir B_USER_DIRECTORY)
+settings=$(finddir B_USER_SETTINGS_DIRECTORY)
+out=$h/trtest-out
+old=$settings/mime_db
+new=$settings/mime_db_changes
+base=$settings/system/mime_db_base
+sys=/boot/system/data/mime_db
+test=$h/mime_own_changes_test
+mkdir -p "$out"
+say() { echo "trtest: $*" > /dev/dprintf 2> /dev/null; }
+result() { say "mime $*"; echo "$*" >> "$out/notes.txt"; }
+is() {
+	# is WHAT FOUND WANTED
+	if [ "$2" = "$3" ]; then
+		result "PASS $1"
+	else
+		result "FAIL $1: '$2', expected '$3'"
+	fi
+}
+# names FILE: its attributes in a fixed order, on one line
+names() {
+	[ -e "$1" ] || { echo none; return; }
+	listattr "$1" 2> /dev/null | grep -o '\(META\|GONE\):[A-Z:_]*' | sort \
+		| tr '\n' ' ' | sed 's/ $//'
+}
+# hash ATTRIBUTE FILE: as in mime_db_base. Not with catattr -r: that one frees
+# a buffer that is on its stack.
+hash() { "$test" raw "$1" "$2" | sha256sum | cut -c1-16; }
+# everything in the old folder, to see that nothing changed it
+fingerprint() {
+	find "$old" | sort | while read -r f; do
+		echo "$f"
+		listattr -l "$f" 2> /dev/null
+	done | sha256sum | cut -c1-16
+}
+
+say "start $(date +%T)"
+sleep 25
+chmod +x "$test" 2> /dev/null
+result "INFO uid $(id -u)"
+
+if [ ! -e "$out/second" ]; then
+	rm -f "$out/notes.txt"
+	listattr "$new" 2> /dev/null | grep -q R5:converted \
+		&& result "PASS the folder of a new account is marked" \
+		|| result "FAIL the folder of a new account is not marked"
+	# what the programs of the desktop wrote by themselves
+	find "$new" -type f | while read -r f; do
+		result "INFO after sign-in: ${f#$new/}: $(names "$f")"
+	done
+	"$test" > "$out/rules.txt" 2>&1
+	grep -v ^PASS "$out/rules.txt" | while read -r l; do result "$l"; done
+	result "INFO $(grep -c ^PASS "$out/rules.txt") rules passed"
+	is "the rules" "$(tail -1 "$out/rules.txt")" "PASS 0 failed"
+	echo test > "$h/no-type"
+	result "INFO $("$test" time "$h/no-type")"
+
+	# The old folder.
+	rm -rf "$old" "$new" "$base"
+	mkdir -p "$old" "$settings/system"
+	(cd "$sys" && for s in *; do
+		mkdir "$old/$s"
+		copyattr "$s" "$old/$s"
+		for f in "$s"/*; do
+			[ -f "$f" ] && copyattr -d "$f" "$old/$f"
+		done
+	done)
+	is "copied types" "$(find "$old" -type f | wc -l)" \
+		"$(find "$sys" -type f | wc -l)"
+	# 1. a name and a program of the person's own, without a base
+	addattr -c MSDC META:S:DESC "My page" "$old/text/html"
+	addattr -c MSIG META:PREF_APP application/x-vnd.Be-STEE "$old/image/png"
+	# 2. an icon that equals the base, where the system has a newer one, and a
+	#    name that was removed
+	copyattr -n META:ICON "$old/text/html" "$old/application/pdf"
+	rmattr META:S:DESC "$old/application/pdf"
+	{
+		echo "R5 mime_db base 1"
+		echo application/pdf
+		printf '\t%s META:ICON\n' \
+			"$(hash META:ICON "$old/application/pdf")"
+		printf '\t%s META:S:DESC\n' \
+			"$(hash META:S:DESC "$sys/application/pdf")"
+	} > "$base"
+	# 3. a type of the person's own
+	touch "$old/application/x-trtest-own"
+	addattr META:TYPE application/x-trtest-own "$old/application/x-trtest-own"
+	addattr -c MSDC META:S:DESC "My type" "$old/application/x-trtest-own"
+	# 4. a type of a program that is gone: equal to the base
+	touch "$old/application/x-trtest-gone"
+	addattr META:TYPE application/x-trtest-gone "$old/application/x-trtest-gone"
+	{
+		echo application/x-trtest-gone
+		printf '\t%s META:TYPE\n' \
+			"$(hash META:TYPE "$old/application/x-trtest-gone")"
+	} >> "$base"
+	fingerprint > "$out/old"
+	touch "$out/second"
+	result "INFO first run done; boot this disk again"
+else
+	is "the old folder is as it was" "$(fingerprint)" "$(cat "$out/old")"
+	listattr "$new" 2> /dev/null | grep -q R5:converted \
+		&& result "PASS the conversion is marked" \
+		|| result "FAIL the conversion is not marked"
+	is "own name" "$(names "$new/text/html")" "META:S:DESC META:TYPE"
+	is "own name, value" "$(catattr -d META:S:DESC "$new/text/html")" "My page"
+	is "own program" "$(names "$new/image/png")" "META:PREF_APP META:TYPE"
+	is "old icon not kept, removed name marked" \
+		"$(names "$new/application/pdf")" "GONE:S:DESC META:TYPE"
+	is "own type" "$(names "$new/application/x-trtest-own")" \
+		"META:S:DESC META:TYPE"
+	is "type of a program that is gone" \
+		"$(names "$new/application/x-trtest-gone")" none
+	# Nothing but these may be there, and nothing that equals the system's.
+	find "$new" -type f | while read -r f; do
+		type=${f#$new/}
+		case $type in
+			text/html|image/png|application/pdf|application/x-trtest-own)
+				continue;;
+		esac
+		result "INFO also there: $type: $(names "$f")"
+	done
+	find "$new" -type f | while read -r f; do
+		type=${f#$new/}
+		[ -e "$sys/$type" ] || continue
+		for a in $(names "$f"); do
+			case $a in META:TYPE|GONE:*) continue;; esac
+			"$test" raw "$a" "$f" > "$out/a" 2> /dev/null
+			"$test" raw "$a" "$sys/$type" > "$out/b" 2> /dev/null || continue
+			cmp -s "$out/a" "$out/b" \
+				&& result "FAIL $type has the system's $a"
+		done
+	done
+	echo test > "$h/no-type"
+	result "INFO $("$test" time "$h/no-type")"
+fi
+
+/bin/timeout 60 /bin/sync; sleep 5
+say "done $(date +%T)"

@@ -12,6 +12,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - File types: an account keeps only its own changes
+
+**Problem.** The first change to a file type, usually by a program and not by the person, copied the whole type into the account. The copy then hid the system's icon, name and extensions. The refresh at sign-in ([#5775](https://github.com/r5-operating-system/r5os/issues/5775)) repaired that afterwards, and could take an old value for the person's own ([#5777](https://github.com/r5-operating-system/r5os/issues/5777)).
+
+**What changed.**
+
+- An account has only the changed values, in `~/config/settings/mime_db_changes`; the Storage Kit reads every other value from the system (`DatabaseLocation`, `docs/design/MIME-OWN-CHANGES.md`). A value equal to the system's is not kept. A removed value leaves a mark, so it stays removed.
+- `mimeset --mimedb`, which makes the types in packages, still writes complete types.
+- Login converts an existing account once, at sign-in (`MimeDatabaseConversion.cpp`, in place of `MimeDatabaseRefresh.cpp`). The old folder stays as it is, and an older R5 still uses it. In doubt a value is kept.
+- Settings, File types: Delete is disabled for a type that comes with R5 or a package. Defaults brings such a type back.
+- Person, query template and print job are complete in `distro/mime_db`, so Tracker no longer adds to them in every account. New files `x-person` and `x-vnd.be-querytemplate` are Haiku's with that added.
+
+**Limits.** A program that reads the files in `settings/mime_db` itself sees the state of the conversion; it has to use `BMimeType`. A change made later in an older R5 on the same home is not taken over. Where #5777 already happened, that one old value stays until Defaults is clicked.
+
+**Tested.** Not built and not run. The compiler accepts the changed C++ files (`-fsyntax-only`, with the headers of the shared tree) and `rc` accepts the three type files. New for QEMU: `distro/tests/storage/mime_own_changes_test.cpp` and `scripts/mime-own-changes-guest.sh` (two sign-ins on one disk). Still to do: those two, the update from an older image, "previous state", an interrupted conversion, a full disk, a link in place of the folder, and the speed of recognising files.
+
 ## 2026-12-23 - Network and Disks: a wider black line
 
 **Problem.** The black line of these two icons was thinner than that of the others: 87 % and 86 % of the outline is dark at 32 pixels, where 90 % is the limit. Haiku's globe and drive are drawn smaller in them, and their line became thinner with them.

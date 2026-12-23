@@ -3,7 +3,7 @@
 
 # File types: an account keeps only its own changes
 
-Status: design, 23 Dec 2026. Nothing is built and nothing in it was tested. It waits for the owner's yes.
+Status: the owner said yes on 23 Dec 2026 and the code is written. Not built and not run yet. The text below is the design, corrected where the code differs.
 
 Everything below comes from reading the code at `d0c2dfeca7`. What was not looked at is marked **not yet investigated**.
 
@@ -94,7 +94,7 @@ This is a switch on `DatabaseLocation`, set by `default_database_location()` and
 | `Database.cpp:466` and `:527` (`SetIconForType()`) | Opens the node and writes itself | Uses `WriteAttribute()` |
 | `Database.cpp:129` (`Install()`) | Copies a system type | Section 5 |
 | `Database.cpp:204` (`_SetStringValue()`) | Skips an unchanged value, but compares the length without the final zero with the length including it, so it never matches a value it wrote itself | Not needed any more: `WriteAttribute()` compares. Left alone, so the notices stay the same |
-| `AppMetaMimeCreator.cpp:87` | Opens one node and asks it which values exist. The only caller of `OpenType()` outside `DatabaseLocation` | Asks per value (new `HasAttribute()`), or it would write everything the small file lacks |
+| `AppMetaMimeCreator.cpp:87` | Opens one node and asks it which values exist. The only caller of `OpenType()` outside `DatabaseLocation` | Asks per value (new `HaveAttribute()`), or it would write everything the small file lacks |
 | `AppMetaMimeCreator.cpp`, mini and large icon | Makes bitmaps from the program's vector icon and stores them | For an account: not when the program has a vector icon. Those bitmaps go stale; without them `GetIcon()` makes them from the vector icon |
 | Sniffer: `SnifferRules.cpp:564`, `AssociatedTypes.cpp:429`, `TextSnifferAddon.cpp` | Through `DatabaseLocation` | Nothing |
 | `InstalledTypes.cpp`, `SupportingApps.cpp`, `DatabaseDirectory.cpp` | List the folders; read only `META:TYPE` themselves | Nothing |
@@ -112,12 +112,12 @@ Programs outside this repository that open `settings/mime_db` themselves: **not 
 
 ### Tracker writes types that are not complete
 
-`InitMimeTypes()` runs at every start of Tracker and fills in what a type lacks. Four types lack something in the system, so Tracker writes them into every account, and those values would hide the system's for ever:
+`InitMimeTypes()` runs at every start of Tracker and fills in what a type lacks. Three types lack something in the system, so Tracker writes them into every account, and those values would hide the system's for ever:
 
 - **Query template** (`application/x-vnd.be-querytemplate`) has no long description. Tracker therefore sets the whole type again at each start, with the name "Be Query template" where the system says "Query template". Its long description is an empty text, which `SetLongDescription()` handles as a delete, so it is never satisfied.
-- **Person, printer and print job** have no columns for Tracker (`META:ATTR_INFO`).
+- **Person and print job** have no columns for Tracker (`META:ATTR_INFO`). Printer has none either, but Tracker sets those only when it is built for BeOS Dano, so nothing is written for it.
 
-These values belong in `distro/mime_db`, as was done for four icons in #5783. `scripts/generate-tracker-type-files.py` already writes two of these files.
+These values belong in `distro/mime_db`, as was done for four icons in #5783. `scripts/generate-tracker-type-files.py` already writes the one of the print job.
 
 ## 2. Deleting
 
@@ -214,7 +214,7 @@ Limit: not more than 10 % slower than a new account today. If a converted accoun
 - **The registrar** (uid 0) reads an account's folder. Every node is opened through one function that calls `IsAcceptedNode()`: a regular file or folder, owned by the account or on packagefs. That holds for the own file and for the ones below it. A marker in a file that is not accepted does not count.
 - `fill_user_database_location()` checks the new folder with `real_directory()` and the account's uid, as it does the old one.
 - **The person's programs** write with the person's own rights. The registrar still never writes in an account.
-- **Login** (uid 0) converts with the calls the refresh uses: `r5_admin_open_nofollow()`, no links, no files with a second hard link, only files of the account, the limits on size and number. New files are made with `O_CREAT | O_EXCL | O_NOFOLLOW` and given to the account through the descriptor (`r5_admin_set_owner()`), as `seed_sign_in_settings()` does.
+- **Login** (uid 0) converts with the calls the refresh uses: `r5_admin_open_nofollow()`, no links, no files with a second hard link, only files of the account, the limits on size and number. New files are made with `O_CREAT | O_NOFOLLOW`; before anything is written, the opened file must be a regular one of the account or of uid 0 without a second name, and is given to the account through the descriptor (`r5_admin_set_owner()`). Not `O_EXCL`: a conversion that was cut short goes on in the files it made. Login compares values by their bytes and never unflattens a message from a home.
 - It becomes stricter: after the conversion uid 0 writes nothing in this folder any more, and it did at every sign-in.
 
 ## The work
@@ -226,7 +226,7 @@ Limit: not more than 10 % slower than a new account today. If a converted accoun
 1. Storage Kit: `DatabaseLocation`, `database_support.cpp`, and Haiku's `Database.cpp` and `AppMetaMimeCreator.cpp` copied into `distro/user-paths/storage/mime` and added to `scripts/apply-user-paths.py`.
 2. Login: the conversion in place of the refresh.
 3. Settings: Defaults and Delete on the File types page.
-4. The four incomplete types; `docs/MULTIUSER.md`, `docs/ICONS.md`, R5Book, `CHANGELOG.md`; the two guest scripts.
+4. The three incomplete types; `docs/MULTIUSER.md`, `docs/ICONS.md`, R5Book, `CHANGELOG.md`; the two guest scripts.
 
 Rough size: 500 to 700 changed lines, without the two copied files and the tests. It touches `libbe`, so every program uses it: two independent reviews before the build.
 

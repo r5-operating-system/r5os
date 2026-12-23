@@ -458,7 +458,7 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 30) these T
 
 ## Icons of file types
 
-The icon of a file type belongs in the system's file type database (`distro/mime_db`, or Haiku's `src/data/mime_db`). At each sign-in an account gets the system's new icons from there. Four types have the icon of `TrackerIcons.rdef`: files without a type (`R_FileIcon`), Disks (`R_RootIcon`), printers (`R_GenericPrinterIcon`) and print jobs (`R_SpoolFileIcon`). `scripts/generate-tracker-type-files.py` writes their files; run it after a change to one of those icons (`--check` compares).
+The icon of a file type belongs in the system's file type database (`distro/mime_db`, or Haiku's `src/data/mime_db`). An account keeps only an icon that was changed there, so it shows a new icon of the system at once (`docs/design/MIME-OWN-CHANGES.md`). Four types have the icon of `TrackerIcons.rdef`: files without a type (`R_FileIcon`), Disks (`R_RootIcon`), printers (`R_GenericPrinterIcon`) and print jobs (`R_SpoolFileIcon`). `scripts/generate-tracker-type-files.py` writes their files; run it after a change to one of those icons (`--check` compares).
 
 ## Software packages
 
