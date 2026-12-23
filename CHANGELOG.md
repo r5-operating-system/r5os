@@ -34,6 +34,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The host test `scripts/test-page-write-retry.cpp` passes; it covers the rules and a model of the page writer and of `sync()`, not the kernel code itself. Not built into an image, not run in QEMU or on hardware.
 
+## 2026-12-23 - Build: the build tools no longer depend on a worktree that can go
+
+**Problem.** After a worktree was removed, `package create` failed with "unable to find system data path" ([#5437](https://github.com/r5-operating-system/r5os/issues/5437)), and the build tools could not find their libraries. `haiku/` in a worktree is a link to the shared tree. jam ran through that link, and puts the path it runs in into the tools: the license folder in `libpackage_build.so`, and the library folder in every tool.
+
+**What changed.** `jam-r5-raw.sh` and `build-image.sh` go to the tree's own path before they start jam (`scripts/haiku-build-dir.sh`). Tools that an earlier build left with another path are removed, so jam links them again.
+
+**The first build after this** makes the build tools again (35 files have a worktree's path now), and with them what jam makes with those tools. After that build the link `R5OS-lead-jx/haiku` can go. A build from a branch without this change still links with its worktree's path; the next build with it repairs that.
+
+**Tested.** In a separate Haiku tree in WSL, `package` and `package_repo` built through a link that was then removed: `package create` fails with both errors. After a build with the change through a second link, also removed: 6 files made again, every path is the tree's own, `package create` works without `LD_LIBRARY_PATH`. A third build through another link makes nothing again. A full image build with `build-locked.sh` passes.
+
+## 2026-12-23 - Build: the package scripts find their libraries without an export
+
+**Problem.** `scripts/pin-mesa-packages.sh` stopped the build with "cannot open shared object file: libroot_build.so" ([#5523](https://github.com/r5-operating-system/r5os/issues/5523), [#5544](https://github.com/r5-operating-system/r5os/issues/5544)). `package_repo` looks for its libraries in the worktree that linked it, and that worktree was gone. Both ways through the script had this, not only the one without the HaikuPorts cache.
+
+**What changed.** `pin-mesa-packages.sh` sets `LD_LIBRARY_PATH` to the tree it works on. So does `install-mesa-packages.sh`, which every build runs last, with `bfs_shell` and `package`. `scripts/ci/fetch-packages.sh` already did.
+
+**Tested.** In a separate Haiku tree in WSL, with the tools linked through a worktree path that was then removed: the old `pin-mesa-packages.sh` stops with this error with and without the cache file, the new one writes both repositories. As the cache file I used a copy of `r5-haikuports.repo`. A full image build with `build-locked.sh` runs both scripts and passes.
+
 ## 2026-12-23 - Installer: no lighter box behind "Set the time automatically"
 
 **Problem.** On the glass window of the installer the check box on "Location and keyboard" had a lighter box behind its text ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `install_glass_tree()` makes the views on the panel transparent and left every control alone, so the check box was filled with the opaque panel colour.
