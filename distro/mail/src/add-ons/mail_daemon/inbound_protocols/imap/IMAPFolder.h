@@ -25,6 +25,11 @@
 #include <locks.h>
 
 #include "Commands.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "StoredUIDs.h"
+// SPDX-SnippetEnd
 
 
 class BFile;
@@ -70,7 +75,18 @@ public:
 			void				SetListener(FolderListener* listener);
 			void				SetUIDValidity(uint32 uidValidity);
 
-			uint32				LastUID() const { return fLastUID; }
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			uint32				UIDValidity() const { return fUIDValidity; }
+			// The message was never stored here, so it is to be fetched.
+			bool				NeedsMessage(uint32 uid);
+			// The message is not on the server (anymore): the file, if it
+			// still has \a uid, is not one of the server's from now on.
+	static	void				KeepAsCopy(const entry_ref& ref, uint32 uid);
+			// Keeps on disk what MessageStored() added.
+			void				WriteStoredUIDs();
+// SPDX-SnippetEnd
 
 			status_t			GetMessageEntryRef(uint32 uid, entry_ref& ref);
 			status_t			GetMessageUID(const entry_ref& ref,
@@ -192,6 +208,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 
+			void				_ReadStoredUIDs(BNode& node);
+			void				_WriteStoredUIDs();
 			void				_ReadDetached(BNode& node);
 			void				_WriteDetached();
 			void				_Detach(uint32 uid, bool trash);
@@ -216,7 +234,18 @@ private:
 			BString				fMailboxName;
 			ino_t				fNodeID;
 			uint32				fUIDValidity;
-			uint32				fLastUID;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// What was ever stored here, also when its file is gone by now.
+			StoredUIDs			fStoredUIDs;
+			bool				fStoredUIDsChanged;
+			// There was a list on disk, or it was made from all files.
+			bool				fStoredUIDsKnown;
+			// All files were read. If not, a file that is missing in
+			// fRefMap says nothing.
+			bool				fFolderStateComplete;
+// SPDX-SnippetEnd
 			FolderListener*		fListener;
 			mutex				fLock;
 			mutex				fFolderStateLock;

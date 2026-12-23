@@ -12,6 +12,31 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Mail: a broken-off first download no longer moves mail to the Trash
+
+**Problem ([#5879](https://github.com/r5-operating-system/r5os/issues/5879)).** When the first download of an IMAP folder broke off, the next check moved the messages that were not downloaded yet to the Trash on the server. In QEMU, 699 of 1200 messages went there. The `imap` add-on downloads the newest messages first and kept only the highest UID that it stored. A lower UID without a file counted as deleted by the person.
+
+**What changed.** The highest UID is no longer used. Each folder keeps which messages were ever stored on this computer, in the attribute `IMAP:stored`. Only one of those can go to the server's Trash when its file is gone. Every other message without a file is downloaded, whatever the reason that it is missing.
+
+- A message counts as stored after its file, UID and UIDVALIDITY are written. A full disk, or a message that the server leaves out, now means that a later check asks for it again.
+- Accounts from before this update have no such list. The first check makes it from the files that are there, so messages that an earlier broken-off download missed are downloaded.
+- The old version could also have such moves to the Trash waiting on disk. A waiting move is only sent for a message that is in the list.
+- When the server numbers the folder again (UIDVALIDITY) in the middle of a check or a download, it stops for that folder, and the next check starts over.
+- The flags of a message that nobody asked for, in the middle of a download, were taken for the message before it. They are left alone now.
+- **Found in review, all able to lose mail, and older than this change:**
+  - When the files of a folder could not all be read at the start, the missing ones counted as deleted by the person. Now nothing is taken for deleted then, here or on the server, until a start where all files can be read. The syslog says so.
+  - On a full disk the file of a new message can keep its temporary name. The add-on now looks which name the file really has.
+  - In a folder with more than 500 messages, a check goes in parts. A message that the server refused to move, or that came in, between two parts was removed from this computer at the end of the check. The same happened to a file that could not be opened at that moment.
+  - A move or a flag that waited while the server numbered the folder again went to another message. It is dropped now.
+  - With "Remove mail from server when deleted" off, a deletion was not remembered. Turning it on later moved all those messages to the Trash.
+- A message that the add-on removes itself, because the server no longer has it, leaves the list too.
+- When the text of a message does not come, the texts of the others still do.
+- `scripts/imap-test-server.py` is a small IMAP server to test against, with folders in memory. It can drop the connection, leave out a message, number a folder again, refuse a move and answer a check slowly.
+
+**Limits.** Mail that already went to the Trash this way does not come back by itself. A message that was deleted here just before the first check after the update, and did not go to the Trash on the server yet, is downloaded once more.
+
+**Tested.** The fault was seen in QEMU on an image without this change, with 1200 messages and the connection lost after 100. On the host: `scripts/test-imap-stored-uids.cpp` checks the list, 29 cases, and runs on every pull request; the test server passes its own test (`--self-test`); the changed files compile with the cross compiler. In QEMU with this change, against the test server: the connection was lost after 100 of 1200 messages. The next check sent no `UID MOVE`, all 1200 arrived, and the Trash stayed empty. A message deleted while the mail service was off, and one while it was on, went to the Trash, and nothing else. With one unreadable file nothing was moved until that file could be read again. After the server numbered the folder again, all messages came in once under their new numbers. A move that the server refused in the middle of a check came back to the Inbox. **Not tested:** a full disk, updating with a broken-off download on the disk, and a real mail server.
+
 ## 2026-12-23 - BFS: making a volume cleans up after itself
 
 **Problem ([#5524](https://github.com/r5-operating-system/r5os/issues/5524)).** Every time a BFS volume was made, by DriveSetup or the installer, `Volume::Initialize()` left its journal, the root folder, the index nodes and an attribute cookie in memory. By reading the code: the journal also has a kernel thread, "bfs log flusher". That thread stayed too, waiting until the next start, with a pointer to a volume that was gone. Old Haiku code; the timed flush of R5 made the thread more active.
