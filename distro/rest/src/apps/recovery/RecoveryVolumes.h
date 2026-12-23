@@ -102,18 +102,4 @@ int32			recovery_home_owners(const char* root, HomeOwnerList& owners);
 off_t			recovery_folder_size(const char* path, bool skipUsers);
 
 
-// A USB drive or external disk that files can be copied to.
-struct CopyTarget {
-	BString		name;
-	BString		path;		// its mount point
-	off_t		capacity;
-	off_t		free;
-};
-
-typedef BObjectList<CopyTarget, true> CopyTargetList;
-
-// The mounted, writable, removable volumes, without the boot volume.
-int32			recovery_copy_targets(CopyTargetList& targets);
-
-
 #endif	// RECOVERY_VOLUMES_H

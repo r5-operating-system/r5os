@@ -23,6 +23,7 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences time ] ;
 # packages (PackageViews).
 Application Installer :
 	CopyEngine.cpp
+	CopyTargets.cpp
 	DiskList.cpp
 	EraseAlert.cpp
 	EULAWindow.cpp

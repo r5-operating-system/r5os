@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Installer: "Save log" saves on a USB drive
+
+**Problem.** Found by reading the code (installer audit, finding 9). After a failed installation "Save log" put the log on the Desktop of the installation media, readable by root only. Windows cannot read that part of the stick, and on a DVD the file is gone after a restart.
+
+**What changed.** The log goes to the USB drive that is connected. With more than one a menu asks which. Without one it goes to the old place, and the message says to connect a USB drive and choose "Save log" again. The list of drives is the one Recovery uses for "Copy files"; it moved to `CopyTargets.cpp` for that.
+
+**Tested.** Compiled by the compile check of the pull request. Not run.
+
 ## 2026-12-23 - Network and Disks: a wider black line
 
 **Problem.** The black line of these two icons was thinner than that of the others: 87 % and 86 % of the outline is dark at 32 pixels, where 90 % is the limit. Haiku's globe and drive are drawn smaller in them, and their line became thinner with them.

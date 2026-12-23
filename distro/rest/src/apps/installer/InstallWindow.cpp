@@ -74,6 +74,7 @@
 #include <RosterPrivate.h>
 #include <syscalls.h>
 
+#include "CopyTargets.h"
 #include "InstallerDefs.h"
 #include "LanguageKeymap.h"
 #include "InstallLog.h"
@@ -2692,15 +2693,66 @@ InstallWindow::_SetDriveSetupRunning(bool running)
 }
 
 
+/*!	"Save log": on the USB drive that is connected, or on the one chosen
+	from a menu. The installation medium is not offered. Without a USB drive
+	the log goes to the medium's Desktop, which other systems cannot read.
+*/
 void
-InstallWindow::_SaveLog()
+InstallWindow::_ChooseLogFolder()
+{
+	CopyTargetList targets;
+	external_copy_targets(targets);
+	BDiskDevice medium;
+	BPartition* partition = NULL;
+	if (BDiskDeviceRoster().FindPartitionByMountPoint("/boot", &medium,
+			&partition) == B_OK) {
+		for (int32 i = targets.CountItems() - 1; i >= 0; i--) {
+			if (targets.ItemAt(i)->disk == medium.ID())
+				delete targets.RemoveItemAt(i);
+		}
+	}
+	if (targets.CountItems() < 2) {
+		_SaveLog(targets.IsEmpty()
+			? NULL : targets.ItemAt(0)->path.String());
+		return;
+	}
+
+	BPopUpMenu* menu = new BPopUpMenu("drives", false, false);
+	for (int32 i = 0; i < targets.CountItems(); i++) {
+		CopyTarget* target = targets.ItemAt(i);
+		BString label;
+		label.SetToFormat("%s \xc2\xb7 %s", target->name.String(),
+			install_size_string(target->capacity).String());
+		BMessage* message = new BMessage(kMsgSaveLog);
+		message->AddString("folder", target->path);
+		menu->AddItem(new BMenuItem(label.String(), message));
+	}
+	menu->SetTargetForItems(this);
+	menu->SetAsyncAutoDestruct(true);
+	menu->Go(fSaveLogButton->ConvertToScreen(
+		fSaveLogButton->Bounds().LeftTop()), true, true, true);
+}
+
+
+void
+InstallWindow::_SaveLog(const char* folder)
 {
 	BString savedPath;
-	status_t status = install_log_save_copy(savedPath);
+	status_t status = install_log_save_copy(folder, savedPath);
 	BString text;
-	if (status == B_OK) {
+	if (status == B_OK && folder != NULL) {
+		// The names last, so a "%" in the drive's name is never replaced.
+		text = B_TRANSLATE("The log was saved as \"%file%\" on the USB drive "
+			"\"%drive%\".");
+		text.ReplaceFirst("%file%", BPath(savedPath.String()).Leaf());
+		text.ReplaceFirst("%drive%", BPath(folder).Leaf());
+	} else if (status == B_OK) {
 		text.SetToFormat(B_TRANSLATE("The log was saved as \"%s\"."),
 			savedPath.String());
+		text << "\n\n" << B_TRANSLATE("It is on the installation media, "
+			"which Windows and other systems can't read. To read the log on "
+			"another computer, connect a USB drive and choose Save log "
+			"again.");
 	} else {
 		text.SetToFormat(B_TRANSLATE("The log could not be saved: %s"),
 			strerror(status));
@@ -3087,7 +3139,10 @@ InstallWindow::MessageReceived(BMessage* message)
 			_AskToStop();
 			break;
 		case kMsgSaveLog:
-			_SaveLog();
+			if (message->HasString("folder"))
+				_SaveLog(message->GetString("folder"));
+			else
+				_ChooseLogFolder();
 			break;
 		case kMsgRestart:
 			_Restart();

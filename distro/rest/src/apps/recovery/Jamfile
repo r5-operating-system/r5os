@@ -32,6 +32,7 @@ Application Recovery :
 
 	# from the installer; Erase runs in its WorkerThread
 	CopyEngine.cpp
+	CopyTargets.cpp
 	DiskList.cpp
 	EraseAlert.cpp
 	InstallerDefs.cpp
