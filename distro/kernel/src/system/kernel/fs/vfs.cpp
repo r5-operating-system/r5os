@@ -454,12 +454,12 @@ static inline void put_vnode(struct vnode* vnode);
 static status_t fs_unmount(char* path, dev_t mountID, uint32 flags,
 	bool kernel);
 static status_t fs_sync(dev_t device);
+static int open_vnode(struct vnode* vnode, int openMode, bool kernel);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static status_t fs_read_info(dev_t device, struct fs_info* info);
 // SPDX-SnippetEnd
-static int open_vnode(struct vnode* vnode, int openMode, bool kernel);
 
 
 // SPDX-SnippetBegin
@@ -8630,8 +8630,8 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	if (err != B_OK && (flags & B_FORCE_UNMOUNT) == 0 && !readOnly)
-	// SPDX-SnippetEnd
 		return err;
+	// SPDX-SnippetEnd
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
