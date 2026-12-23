@@ -142,13 +142,43 @@ public:
 			// is \a uid here on the server: it is this folder's now, and
 			// not fetched again. False when it has to be fetched.
 			bool				AdoptMessage(const entry_ref& ref,
-									uint32 uidValidity, uint32 uid);
+									uint32 uidValidity, uint32 uid,
+									bool headerOnly = false);
 			// The folder has \a uid, or had it and no longer acts on it.
 			// Not the same as uid <= LastUID(): an adopted message may be
 			// beyond it.
 			bool				HasMessage(uint32 uid);
 			// A check found nothing to fetch up to \a uid.
 			void				SetLastUID(uint32 uid);
+
+			// A message file that came back to this folder, from the Trash
+			// or from outside the account. Its UID is one the folder no
+			// longer acts on, so nothing here removes the file, until
+			// AdoptMessage() gives it a UID the server has.
+	struct RestoredMessage {
+		entry_ref	ref;
+		uint32		uid;
+		uint32		uidValidity;
+	};
+			// False when the file is not one of this folder's messages.
+			bool				AddRestored(const entry_ref& ref);
+			bool				HasRestored();
+			bool				TakeRestored(RestoredMessage& message);
+			void				ReturnRestored(
+									const RestoredMessage& message);
+			// The file is not one of the server's messages (anymore).
+	static	void				KeepAsCopy(const entry_ref& ref);
+
+			uint32				UIDValidity() const { return fUIDValidity; }
+			bool				HasFile(uint32 uid);
+			// The message file \a ref as it is sent, with CRLF line ends;
+			// \a data is freed with free(). B_ENTRY_NOT_FOUND when the file
+			// has only a header.
+	static	status_t			ReadMessage(const entry_ref& ref, char*& data,
+									size_t& size);
+			// Empty when it has none.
+	static	BString				MessageID(const entry_ref& ref);
+			uint32				StoredFlags(const entry_ref& ref) const;
 			void				MoveFailed(uint32 uid);
 			void				MessageRenamed(const entry_ref& from,
 									const entry_ref& to);
@@ -255,6 +285,7 @@ private:
 			// those read at the start that still have to be sent.
 			std::map<uint32, PendingMove> fPendingMoves;
 			PendingMoveList		fMoveReplays;
+			std::vector<RestoredMessage> fRestored;
 
 			void				_ReadMoves(BNode& node);
 			void				_WriteMoves();

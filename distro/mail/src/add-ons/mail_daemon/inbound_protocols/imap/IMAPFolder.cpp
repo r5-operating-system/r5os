@@ -278,6 +278,7 @@ IMAPFolder::SetUIDValidity(uint32 uidValidity)
 			_WriteDetached();
 			_WriteMoves();
 		}
+		fRestored.clear();
 		// Every message is new under the new validity: it is fetched
 		// again from UID 1, and the files of the old validity are no
 		// longer the server's messages. They stay as copies on the disk,
@@ -839,12 +840,16 @@ IMAPFolder::MoveDone(uint32 uid)
 }
 
 
+// 256 KiB holds any real header, as in HaikuMailFormatFilter.
+static const size_t kMaxHeaderSize = 256 * 1024;
+// A larger message is not sent to the server: many take 25 to 50 MB.
+static const off_t kMaxSendSize = 64 * 1024 * 1024;
+
+
 //!	Whether \a file has more than its header.
 static bool
 has_body(BFile& file)
 {
-	// 256 KiB holds any real header, as in HaikuMailFormatFilter.
-	static const size_t kMaxHeaderSize = 256 * 1024;
 	off_t size;
 	if (file.GetSize(&size) != B_OK)
 		return false;
@@ -862,18 +867,19 @@ has_body(BFile& file)
 
 /*!	Gives the message file \a ref, moved into this folder, the UID that the
 	message got here (COPYUID, RFC 4315). A file with only a header is left
-	alone: fetching its body was up to the folder it came from.
+	alone, unless \a headerOnly: fetching its body was up to the folder it
+	came from.
 
 	fLastUID stays as it is. Other messages may have come in before this
 	one, and a UID up to fLastUID without a file counts as removed here.
 */
 bool
 IMAPFolder::AdoptMessage(const entry_ref& ref, uint32 uidValidity,
-	uint32 uid)
+	uint32 uid, bool headerOnly)
 {
 	BFile file(&ref, B_READ_WRITE);
 	if (ref.device != fRef.device || ref.directory != fNodeID
-		|| file.InitCheck() != B_OK || !has_body(file))
+		|| file.InitCheck() != B_OK || (!headerOnly && !has_body(file)))
 		return false;
 	uint32 flags = _ReadFlags(file);
 
@@ -918,6 +924,152 @@ IMAPFolder::SetLastUID(uint32 uid)
 	fLastUID = uid;
 	BNode node(&fRef);
 	_WriteUInt32(node, kLastUIDAttribute, uid);
+}
+
+
+/*!	Remembers that the message file \a ref came back to this folder. Its UID
+	stays detached, or is from now on: the server moved the message to its
+	Trash, or is about to.
+*/
+bool
+IMAPFolder::AddRestored(const entry_ref& ref)
+{
+	BNode node(&ref);
+	if (node.InitCheck() != B_OK)
+		return false;
+
+	RestoredMessage message;
+	message.ref = ref;
+	message.uid = _ReadUniqueID(node);
+	message.uidValidity = _ReadUniqueIDValidity(node);
+	BString mailboxName;
+	bool named = node.ReadAttrString(kMailboxNameAttribute, &mailboxName)
+		== B_OK;
+
+	MutexLocker locker(fLock);
+	if (message.uid == 0 || message.uidValidity != fUIDValidity
+		|| (named && mailboxName != fMailboxName)
+		|| fRefMap.find(message.uid) != fRefMap.end())
+		return false;
+	if (fDetachedUIDs.find(message.uid) == fDetachedUIDs.end()) {
+		if (!named)
+			return false;
+		_Detach(message.uid, false);
+	}
+	fRestored.push_back(message);
+	return true;
+}
+
+
+bool
+IMAPFolder::HasRestored()
+{
+	MutexLocker locker(fLock);
+	return !fRestored.empty();
+}
+
+
+bool
+IMAPFolder::TakeRestored(RestoredMessage& message)
+{
+	MutexLocker locker(fLock);
+	if (fRestored.empty())
+		return false;
+	message = fRestored.front();
+	fRestored.erase(fRestored.begin());
+	return true;
+}
+
+
+//!	The connection was lost: \a message is for the next check.
+void
+IMAPFolder::ReturnRestored(const RestoredMessage& message)
+{
+	MutexLocker locker(fLock);
+	if (message.uidValidity == fUIDValidity)
+		fRestored.push_back(message);
+}
+
+
+/*static*/ void
+IMAPFolder::KeepAsCopy(const entry_ref& ref)
+{
+	BNode node(&ref);
+	if (node.InitCheck() != B_OK)
+		return;
+	node.RemoveAttr(kUIDValidityAttribute);
+	node.RemoveAttr(kUIDAttribute);
+	node.RemoveAttr(kMailboxNameAttribute);
+}
+
+
+bool
+IMAPFolder::HasFile(uint32 uid)
+{
+	_WaitForFolderState();
+
+	entry_ref ref;
+	return GetMessageEntryRef(uid, ref) == B_OK;
+}
+
+
+/*static*/ status_t
+IMAPFolder::ReadMessage(const entry_ref& ref, char*& data, size_t& size)
+{
+	BFile file(&ref, B_READ_ONLY);
+	off_t fileSize;
+	status_t status = file.InitCheck();
+	if (status == B_OK)
+		status = file.GetSize(&fileSize);
+	if (status != B_OK)
+		return status;
+	if (!has_body(file))
+		return B_ENTRY_NOT_FOUND;
+	if (fileSize > kMaxSendSize)
+		return B_NOT_ALLOWED;
+
+	char* raw = (char*)malloc(fileSize);
+	if (raw == NULL)
+		return B_NO_MEMORY;
+	status = file.ReadAtExactly(0, raw, fileSize);
+	if (status == B_OK) {
+		size = IMAP::with_crlf(raw, fileSize, NULL);
+		data = (char*)malloc(size);
+		if (data != NULL)
+			IMAP::with_crlf(raw, fileSize, data);
+		else
+			status = B_NO_MEMORY;
+	}
+	free(raw);
+	return status;
+}
+
+
+/*static*/ BString
+IMAPFolder::MessageID(const entry_ref& ref)
+{
+	BString messageID;
+	BFile file(&ref, B_READ_ONLY);
+	char* buffer = (char*)malloc(kMaxHeaderSize);
+	if (buffer == NULL)
+		return messageID;
+	ssize_t bytesRead = file.ReadAt(0, buffer, kMaxHeaderSize);
+	size_t length = bytesRead > 0
+		? IMAP::header_length(buffer, bytesRead) : 0;
+	// RFC 5322: a line has at most 998 characters.
+	char id[1000];
+	if (IMAP::find_message_id(buffer, length, id, sizeof(id)))
+		messageID = id;
+	free(buffer);
+	return messageID;
+}
+
+
+uint32
+IMAPFolder::StoredFlags(const entry_ref& ref) const
+{
+	BNode node(&ref);
+	return _ReadFlags(node);
 }
 
 
@@ -1060,6 +1212,22 @@ IMAPFolder::_ReadFolderState()
 		if (fQuitFolderState) {
 			mutex_unlock(&fFolderStateLock);
 			return;
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (fDetachedUIDs.find(uid) != fDetachedUIDs.end()) {
+			// The file left this folder, and came back while mail_daemon
+			// did not run. As one of the folder's messages it would be
+			// removed: the server no longer has it here (#5192).
+			RestoredMessage message;
+			message.ref = ref;
+			message.uid = uid;
+			message.uidValidity = uidValidity;
+			fRestored.push_back(message);
+			continue;
 		}
 // SPDX-SnippetEnd
 
