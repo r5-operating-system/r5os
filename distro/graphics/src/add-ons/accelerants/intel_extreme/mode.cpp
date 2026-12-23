@@ -127,12 +127,46 @@ sanitize_display_mode(display_mode& mode)
 // #pragma mark -
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the plane takes its start as x and y in the register at 0x1a4.
+	Haswell and Broadwell have DSPOFFSET there (Linux 6.18 i9xx_plane.c,
+	i9xx_plane_update_arm()); every plane from Skylake on has PLANE_OFFSET
+	there and nothing at 0x184 (skl_universal_plane.c, skl_plane_update_arm(),
+	icl_plane_update_noarm()).
+*/
+static bool
+plane_has_offset_register()
+{
+	const DeviceType& type = gInfo->shared_info->device_type;
+	return type.InGroup(INTEL_GROUP_HAS) || type.InGroup(INTEL_GROUP_BDW)
+		|| type.InFamily(INTEL_FAMILY_LAKE);
+}
+// SPDX-SnippetEnd
+
+
 static void
 set_frame_buffer_registers(uint32 offset)
 {
 	intel_shared_info &sharedInfo = *gInfo->shared_info;
 	display_mode &mode = sharedInfo.current_mode;
 	uint32 bytes_per_pixel = (sharedInfo.bits_per_pixel + 7) / 8;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (plane_has_offset_register()) {
+		write32(INTEL_DISPLAY_A_OFFSET_HAS + offset,
+			((uint32)mode.v_display_start << 16)
+				| (uint32)mode.h_display_start);
+		// the write to the surface register makes both take effect
+		write32(INTEL_DISPLAY_A_SURFACE + offset,
+			sharedInfo.frame_buffer_offset);
+		read32(INTEL_DISPLAY_A_SURFACE + offset);
+		return;
+	}
+// SPDX-SnippetEnd
 
 	if (sharedInfo.device_type.InGroup(INTEL_GROUP_96x)
 		|| sharedInfo.device_type.InGroup(INTEL_GROUP_G4x)
