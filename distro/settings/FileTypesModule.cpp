@@ -58,7 +58,6 @@
 #include <ControlLook.h>
 #include <Entry.h>
 #include <FilePanel.h>
-#include <FindDirectory.h>
 #include <GridLayout.h>
 #include <GridView.h>
 #include <GroupView.h>
@@ -67,8 +66,6 @@
 #include <MenuItem.h>
 #include <Messenger.h>
 #include <Mime.h>
-#include <Node.h>
-#include <Path.h>
 #include <PopUpMenu.h>
 #include <Roster.h>
 #include <ScrollView.h>
@@ -82,7 +79,6 @@
 #include <Window.h>
 
 #include <stdio.h>
-#include <fs_attr.h>
 #include <algorithm>
 #include <new>
 #include <string.h>
@@ -90,6 +86,9 @@
 
 #include <map>
 #include <set>
+
+#include <mime/DatabaseLocation.h>
+#include <mime/database_support.h>
 
 #include "AttributeListView.h"
 #include "AttributeWindow.h"
@@ -364,95 +363,20 @@ restore_type(const char* name, const BMessage& want)
 }
 
 
-/*!	Whether the type has a file in the MIME database in \a which: the
-	person's own (B_USER_SETTINGS_DIRECTORY) or one that comes with R5 or a
-	package (the data directories), as the MIME database looks them up.
-*/
-//! Opens the file of \a type in the mime_db folder of \a which.
-static bool
-open_type_node(directory_which which, const char* type, BNode& node)
-{
-	BPath path;
-	if (type == NULL || find_directory(which, &path) != B_OK)
-		return false;
-	BString name(path.Path());
-	name << "/mime_db/" << BString(type).ToLower();
-	return node.SetTo(name.String()) == B_OK;
-}
-
-
-//! Whether both files hold the same \a attribute, or neither has it.
-static bool
-same_attribute(BNode& a, BNode& b, const char* attribute)
-{
-	attr_info infoA;
-	attr_info infoB;
-	bool hasA = a.GetAttrInfo(attribute, &infoA) == B_OK;
-	bool hasB = b.GetAttrInfo(attribute, &infoB) == B_OK;
-	if (hasA != hasB)
-		return false;
-	if (!hasA)
-		return true;
-	if (infoA.type != infoB.type || infoA.size != infoB.size)
-		return false;
-	if (infoA.size == 0)
-		return true;
-	if (infoA.size > 1024 * 1024)
-		return false;
-
-	char* dataA = new(std::nothrow) char[infoA.size];
-	char* dataB = new(std::nothrow) char[infoB.size];
-	bool same = dataA != NULL && dataB != NULL
-		&& a.ReadAttr(attribute, infoA.type, 0, dataA, infoA.size)
-			== (ssize_t)infoA.size
-		&& b.ReadAttr(attribute, infoB.type, 0, dataB, infoB.size)
-			== (ssize_t)infoB.size
-		&& memcmp(dataA, dataB, infoA.size) == 0;
-	delete[] dataA;
-	delete[] dataB;
-	return same;
-}
-
-
-/*!	Whether the person's copy of \a type differs from the type as R5 or a
-	package ships it, in a field this page shows. The registrar copies the
-	whole shipped file into the person's mime_db on the first write to a type
-	(DatabaseLocation::OpenWritableType), whatever field that write was for,
-	so a copy alone does not mean the person changed what the page shows.
-	False when the person has no copy or nothing ships the type (Defaults
-	would delete it then).
+/*!	Whether the person changed or removed a value of \a type that this page
+	shows, of a type that comes with R5 or a package. False for a type that only
+	the person has: Defaults would delete it.
 */
 static bool
-type_differs_from_shipped(const char* type)
+has_own_changes(const char* type)
 {
-	static const directory_which kShipped[] = {
-		B_USER_NONPACKAGED_DATA_DIRECTORY,
-		B_USER_DATA_DIRECTORY,
-		B_SYSTEM_NONPACKAGED_DATA_DIRECTORY,
-		B_SYSTEM_DATA_DIRECTORY
-	};
-	static const char* kFields[] = {
+	static const char* const kFields[] = {
 		"META:S:DESC", "META:L:DESC", "META:PREF_APP", "META:EXTENS",
 		"META:ATTR_INFO", "META:SNIFF_RULE", "META:ICON", "META:M:STD_ICON",
 		"META:L:STD_ICON"
 	};
-
-	BNode person;
-	if (!open_type_node(B_USER_SETTINGS_DIRECTORY, type, person))
-		return false;
-
-	BNode shipped;
-	bool found = false;
-	for (size_t i = 0; i < B_COUNT_OF(kShipped) && !found; i++)
-		found = open_type_node(kShipped[i], type, shipped);
-	if (!found)
-		return false;
-
-	for (size_t i = 0; i < B_COUNT_OF(kFields); i++) {
-		if (!same_attribute(person, shipped, kFields[i]))
-			return true;
-	}
-	return false;
+	return BPrivate::Storage::Mime::default_database_location()->HasOwnChanges(
+		type, kFields, B_COUNT_OF(kFields));
 }
 
 
@@ -1230,7 +1154,11 @@ FileTypesView::_SetType(BMimeType* type, int32 forceUpdate)
 	fRemoveAttribute->SetEnabled(false);
 	fMoveUpAttribute->SetEnabled(false);
 	fMoveDownAttribute->SetEnabled(false);
-	fDeleteTypeButton->SetEnabled(enabled);
+	// A type that comes with R5 or a package cannot go: deleting it only
+	// brings back how it comes, and that is what Defaults is for.
+	fDeleteTypeButton->SetEnabled(enabled
+		&& !BPrivate::Storage::Mime::default_database_location()->IsShipped(
+			type->Type()));
 
 	fModule->TypeChosen(fCurrentType.Type());
 }
@@ -1591,7 +1519,7 @@ FileTypesModule::_UpdateDefaults()
 {
 	BMimeType type(fChosen.String());
 	fCanDefaults = fChosen.Length() > 0 && !type.IsSupertypeOnly()
-		&& type_differs_from_shipped(fChosen.String());
+		&& has_own_changes(fChosen.String());
 }
 
 
@@ -1645,8 +1573,8 @@ FileTypesModule::ApplyDefaults(SettingsContext* context)
 	fContext = context;
 	if (!fCanDefaults)
 		return B_OK;
-	// The person's copy of the chosen type goes; the MIME database then
-	// finds the type as R5 (or a package) ships it.
+	// What the person changed about the chosen type goes; the MIME database
+	// then gives the type as R5 (or a package) ships it.
 	BMimeType type(fChosen.String());
 	status_t status = type.Delete();
 	_UpdateDefaults();

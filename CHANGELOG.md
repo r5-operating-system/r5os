@@ -22,6 +22,177 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Compiled by the compile check of the pull request. Not run: it needs QEMU with `physical_block_size=4096`, and with `logical_block_size=4096` too.
 
+## 2026-12-23 - Tracker: the packages that come with the image look like packages
+
+**Problem.** In `/boot/system/packages` every `.hpkg` was a plain white file, and so was a copy of one ([#5782](https://github.com/r5-operating-system/r5os/issues/5782)). The image build copied the packages without a file type. Tracker looks at the contents of a file only on a disk that cannot store types, and R5's disk can.
+
+**What changed.** `build_haiku_image` (now a copy in `distro/rest/build/scripts`) gives every package `BEOS:TYPE` `application/x-vnd.haiku-package` on the build machine, before it is copied into the image. A package that pkgman or HaikuDepot downloads already got it.
+
+**Why not in Tracker.** It would have to read every file without a type in every folder that is opened, also on a network disk, and other programs would still not see the type.
+
+**Limit.** An installed R5 keeps the plain packages it has until an update replaces them.
+
+**Tested.** Built, and in QEMU (KVM): the packages in `/boot/system/packages` have the package icon in Tracker, and so has a copy on the Desktop. **Not tested:** the packages after an installation with the installer, and a real computer.
+
+## 2026-12-23 - File types: an account keeps only its own changes
+
+**Problem.** The first change to a file type, usually by a program and not by the person, copied the whole type into the account. The copy then hid the system's icon, name and extensions. The refresh at sign-in ([#5775](https://github.com/r5-operating-system/r5os/issues/5775)) repaired that afterwards, and could take an old value for the person's own ([#5777](https://github.com/r5-operating-system/r5os/issues/5777)).
+
+**What changed.**
+
+- An account has only the changed values, in `~/config/settings/mime_db_changes`; the Storage Kit reads every other value from the system (`DatabaseLocation`, `docs/design/MIME-OWN-CHANGES.md`). A value equal to the system's is not kept. A removed value leaves a mark, so it stays removed.
+- `mimeset --mimedb`, which makes the types in packages, still writes complete types.
+- Login converts an existing account once, at sign-in (`MimeDatabaseConversion.cpp`, in place of `MimeDatabaseRefresh.cpp`). The old folder stays as it is, and an older R5 still uses it. In doubt a value is kept. A type goes over as a whole or not at all; one that fails is tried again at the next sign-in, without touching the others.
+- An account from before 23 Dec has no list of what the system had. Its old application icons are recognized by `distro/users/ShippedIcons.h`, the own icon of every application in the history of this repository (`scripts/generate-shipped-icons.py`), so an icon the person chose for an application stays.
+- When a package is removed, a type of which the account only has the app hint is not installed any more.
+- Settings, File types: Delete is disabled for a type that comes with R5 or a package. Defaults brings such a type back.
+- Person, query template and print job are complete in `distro/mime_db`, so Tracker no longer adds to them in every account. New files `x-person` and `x-vnd.be-querytemplate` are Haiku's with that added.
+
+**Limits.** A program that reads the files in `settings/mime_db` itself sees the state of the conversion; it has to use `BMimeType`. A change made later in an older R5 on the same home is not taken over. Where #5777 already happened, that one old value stays until Defaults is clicked. In an account from before 23 Dec the same holds for an old icon of an application that does not come from this repository, and for an old name.
+
+**Mistakes found in the reviews,** before the first build: the Settings page did not link the library with the calls it uses; one type that failed made every sign-in convert everything again, so a value that had been set back returned; an old folder that was a link counted as a new account; an icon or name of the person on an application was dropped; a reader could see the system's value while a program changed the account's; the list of shipped icons also had flags and folders, so one of those on an application was dropped; an icon that could not be read came back as random memory; a value damaged by a power cut counted as taken over; and an account put back by a tool that loses file times lost all its changes.
+
+**Mistakes found in the first test:** the step that collects the texts for translation could not find a header, so the File types page lost 30 of its 159 texts; the build went on. And the guest script did not change its old folder: the copies of package files are read-only, and `addattr` takes at most 4 MB. The script now checks its own preparation.
+
+**Tested.** Built, and in QEMU (KVM) four sign-ins on one disk with `scripts/mime-own-changes-guest.sh`: the 89 rules of `mime_own_changes_test` pass. An old folder made by the test is converted: a name, a program and a type of the person go over, an old icon does not, a type that is too large waits and goes over at the next sign-in, a type that was set back stays so, and an old folder that is a link is left alone. The old folder stays as it was. In Settings, File types, a changed description is there at once and Defaults brings the system's value back. Recognizing a file 200 times takes 4.0 to 4.4 seconds; on an older image it was 3.1 to 4.2 seconds. On Linux, with a stand-in for the file system calls, the conversion also passed a power cut after each single step. **Not tested:** a real older account, the update from an older image, "previous state", a reset during the conversion and a full disk in R5, and a real computer.
+
+## 2026-12-23 - The servers and daemons look like one family
+
+**Problem.** power_daemon and print_server were a server with an object in front, but the other daemons still had Haiku's pictures: a croissant, monkeys, a dove, a hand with a parcel. A USB floppy drive showed a gray floppy disk.
+
+**What changed.** package_daemon, app_server, input_server, launch_daemon, mail_daemon, media_server, media_addon_server, midi_server, mount_server, net_server, registrar, syslog_daemon, debug_server, bluetooth_server, keystore_server, notification_server, dns_resolver_server and nfs4_idmapper_server are the same server with an object of their own. The notification of new mail shows mail_daemon's icon and the window that asks for access to a key shows keystore_server's, so they change too. A USB floppy drive is a dark drive with a blue disk in it. New `scripts/generate-server-icons.py`; the rdefs and `icons.h` of the usb_disk driver are new copies of Haiku's with only the icon changed. Disks on the desktop keeps the NVMe board that mount_server had.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 34).
+
+**Tested.** Built, and in QEMU (KVM): the new icons are in `/boot/system/servers` in Tracker. Icon-O-Matic's Check panel is green on every line for all of them, with an outline of 100 %. R5 starts, finds an address on the network and mounts a USB stick; that stick has the same icon on the Desktop as on an older image. The Settings pages Bluetooth and Notifications keep their icon. **Not tested:** a USB floppy drive (QEMU has none), the notification of new mail, the window that asks for a key, and a real computer.
+
+## 2026-12-23 - New icons for seven old or double ones
+
+**Problem.** A video file was a tape, the power service a lamp, and Input, Device Manager and Time had the same icon as Media, Devices and Clock.
+
+**What changed.** Backgrounds is a painted landscape with a brush, a video file a clapperboard (also on the Videos folder), power_daemon a server with a bolt, VirtualMemory a memory module, Input a keyboard with a mouse, Device Manager a mainboard and Time a calendar with a clock. The Settings pages Wallpaper, Mouse, Virtual memory and Date and time show them too. New `scripts/generate-computer-icons.py`; four rdefs and the type file `video.super` are new copies of Haiku's with only the icon changed.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 33).
+
+**Tested.** Drawn in Python at 16, 32 and 190 pixels; a Python copy of R5's icon renderer gives an outline of 96 to 100 % at 32 pixels (the limit is 90 %). `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the Settings pages, in Device Manager, in the Deskbar and in Tracker. Icon-O-Matic's Check panel is green on every line for all seven; the outline is 97 % for Backgrounds and 100 % for the other six. **Not tested:** the Touchpad page (QEMU has no touchpad) and a real computer.
+
+## 2026-12-23 - Recovery: works only with its own R5, in the person's language and keyboard
+
+**Problem.** Found by reading the code (installer audit, findings 1, 8 and 13).
+
+- With two systems on BFS partitions, for example Haiku in front of R5, Recovery took the first one with a `system/packages` folder. "Erase everything and install R5 again" then erased the other system, and "Copy files" showed its accounts. This came with the fix that tried every BFS partition (audit A9, 9 Dec).
+- Recovery started in English with a US keyboard. It read the settings in `/boot/home`, which are in root's own home since the home layout of 9 Dec. A password with other characters was then refused.
+- The erase question said that all files on the computer go, also next to Windows, which stays.
+
+**What changed.**
+
+- The installer writes in the recovery marker which partition holds its R5: the place and the size on the disk. Recovery reads and erases only that one, and the installer's worker checks it again before it formats. A recovery partition from before this build has no such line; then it is the partition right before it. When that one is not there, Recovery says that R5 was not found and offers nothing.
+- Recovery reads the language and keyboard from root's home, and from the old place on an older R5.
+- Erase takes the language, the keyboard, the time zone and the clock setting along to the new R5.
+- With another system on the disk, the erase question names R5 and says that the others stay.
+
+**Chosen.** Place and size, not the partition's unique GUID: BPartition does not give that GUID, and on one disk two partitions never have the same place. Someone who removes R5 and makes another system's partition with exactly the same place and size still gets that one offered.
+
+**Limit.** An R5 from before this build that used the recovery partition of an earlier R5 is not right before it, so Recovery does not find it. Installing R5 again repairs that.
+
+**Tested.** In QEMU (KVM), with the eight installer and recovery pull requests of 23 December together. After an installation with the Swiss keyboard, Recovery starts with that keyboard and shows the account. On a disk with a Windows partition next to R5, the erase question says that the others stay; the partition table and the Windows partition are the same afterwards, and R5 starts as on the first day. After Erase, the language, keyboard, time zone and clock settings are on the new R5. The marker names the partition of R5. **Not tested:** Haiku in front of R5, a recovery partition without the new line, and a real computer.
+
+## 2026-12-23 - Installer and Recovery: a copy that fails says so
+
+**Problem.** Found by reading the code (installer audit, finding 2). The copy engine, Haiku's, writes in a thread of its own, and that thread only printed an error. So with a full or broken USB disk Recovery said "Your files are copied", and with a write error on the new disk the installer said that R5 is installed. After a read error the engine closed a file that the writing thread still used, which can crash the installer.
+
+**What changed.** `CopyEngine` is now a file of R5 (`distro/rest/src/apps/installer`), with Haiku's code and these changes:
+
+- The first write error stops the copy and is what the copy returns. So does an attribute that cannot be written on a volume that has attributes, and a folder that cannot be read to its end.
+- After the copy every file is written to the disk with `fsync()`, which reports what the disk refused.
+- A file is only closed once the writing thread is done with it.
+
+Recovery compares the size of the files with the free space first. When they do not fit it says how much is needed and copies nothing. The installer compares every package on the new disk with the one on the medium, read from the disk and not from memory, for R5 and for the recovery partition.
+
+**Limit.** The comparison reads all packages again, so an install takes longer; how much was not measured. FAT and exFAT USB disks still lose attributes in Recovery's copy (finding 3).
+
+**Tested.** In QEMU (KVM). An installation compares all packages and finishes. A USB disk that is too full gives "The files need 200.26 KB, and this USB disk has 58.00 KB free. Nothing has been copied." **Does not work yet:** a disk that gives an error for a write during the installation. The kernel does not report that error to `fsync()`, and the installer stayed at the same place for more than three minutes (#5808). **Not tested:** how much longer an installation takes, and a real computer.
+
+## 2026-12-23 - Installer: the keyboard comes before the password
+
+**Problem.** Found by reading the code (installer audit, finding 7). The account screen came first, with the keyboard of that moment. On the next screen a person could choose a French or German keyboard. Sign in uses that one, so the same keys gave other characters and the password was refused.
+
+**What changed.** "Choose your location and keyboard" comes before "Create your account" (owner, 23 Dec 2026), also in the step line and on "Check and install". If the keyboard changes when a password is typed already, from that screen or from the menu at the top right, the password is cleared and the hint asks for it again.
+
+A language change builds the window again without the password. If one was typed, the cursor is now in the password field and the hint says "Type your password again."; it was in the name field, which was still filled in. Seen by the lead in the test of the split installer. `scripts/screenshots-guest.sh` follows the new order.
+
+**Tested.** In QEMU (KVM). The order is How, Disk, Location, Account, Check, Install. Another keyboard in the menu at the top right clears a typed password and shows "The keyboard changed. Type your password again."; the check page then names the new keyboard, and signing in after the installation works with it. **Not tested:** a change of language on the account screen, and a real computer.
+
+## 2026-12-23 - Installer: only the disk the erase question named is erased
+
+**Problem.** Found by reading the code (installer audit, findings 4, 10, 14 and 15). The yes to "Erase this disk?" was tied to the disk's number. A memory card that is swapped in its reader keeps that number, so the new card could be erased. DriveSetup could be opened while the question was open. When the disk was gone, "Erase and install" did nothing and said nothing. And a late answer of the disk check could move the choice from "Erase" back to "next to Windows".
+
+**What changed.** The yes holds the size and partitions of the disk too (`install_disk_layout()`). The window compares them, and the worker compares them with the disk again just before the first write. Starting DriveSetup closes the question, and no installation starts while it is open. A disk that is gone gives the message that the disks changed. A card that the person clicked stays chosen, also after a change of language.
+
+**Limits.** Two empty cards of exactly the same size look the same. A click on a card that is already chosen is not seen as a choice.
+
+**Tested.** In QEMU (KVM). With the question open, a USB disk was pulled out: "The disks changed while the question was open. Nothing was erased." Starting DriveSetup closes the question and nothing is installed. A normal installation works. **Not tested:** a card that is swapped in a card reader, and a real computer.
+
+## 2026-12-23 - Installer: next to Windows, try again, and look before writing
+
+**Problem.** Found by reading the code (installer audit, findings 6, 11 and 12). Next to Windows only free space could be chosen. After a stopped or failed installation that space held R5's half-finished partition, so there was nothing left to choose. A start partition without room for R5's start file was only noticed after everything was copied. And the installer knew when Windows was hibernated or shut down with Fast Startup, but only wrote the names of the systems in its log.
+
+**What changed.** R5's own partition, right before its recovery partition, can be chosen again next to Windows, with the normal erase question. `install_is_earlier_r5()` is the rule for the window and the worker. The worker measures the free room on the start partition first. A disk on which Windows sleeps is gray, with a note that explains Shift + Shut down; the worker checks that too. The last two have their own text on the screen that says the installation failed.
+
+**Limits.** When an installation stops in the short time between making R5's partition and the recovery partition, the first one has to be removed with DriveSetup. Erasing a whole disk does not ask about Fast Startup, because Windows goes away then.
+
+**Tested.** In QEMU (KVM) with stand-in Windows disks. R5 installs next to Windows and starts from the menu. A second time only R5's own partition can be chosen, with the erase question; Windows' partition and loader are the same afterwards. With a full start partition the installer says that there is no room for R5's start file, and the disk is the same byte for byte. A Windows that is not fully shut down gives a gray disk with the explanation, and that disk is unchanged too. **Not tested:** a real Windows and a real computer.
+
+## 2026-12-23 - Recovery: files copied to a FAT USB disk stay complete
+
+**Problem.** Found by reading the code (installer audit, finding 3). Most USB disks have FAT or exFAT, which hold no attributes. "Copy files" lost them without a word: contacts came back empty and mail lost its state. A file name with `:` or `?` stopped the copy, and of two names that differ only in capitals one replaced the other.
+
+**What changed.** On a drive without attributes each person's files go in one zip file, with attributes, links and names as they were. FAT ends a file at 4 GB, so a larger home becomes several zip files, each complete in itself. A single file that is too large for FAT is named before anything is copied. The drive is not formatted. A drive that has attributes gets ordinary folders, as before.
+
+The Archive Kit's zip writer has a new option for this, `"attributes"`, and `AddFolder()` and `CountAttributesLeftOut()` (`docs/LIBR5.md`). It writes the extra field that Info-ZIP's `zip` and `unzip` use on BeOS and Haiku. The option is off for other programs, so Compress in Tracker makes the same zip as before. The writer now also returns the real error of a full or broken disk, and a file that cannot be read to its end is no longer stored as a shorter one.
+
+**Chosen.** Zip per person, by the owner. Not `/bin/zip`: nothing in the image definitions installs it.
+
+**Limits.** The attributes come back with Expander or `unzip`. Tracker, which opens a zip as a folder, does not show them yet, so the last screen says to use Expander. A zip has room for 64 KB of attributes per file, compressed; what does not fit is left out and the last screen says so. The progress bar stands still during one very large file.
+
+**Tested.** In QEMU (KVM). On a FAT32 disk one zip file per person, without errors in `unzip -t`: the attributes of a contact, a link, a name with `:`, two names that differ only in capitals and a name with accents are all in it. On a BFS disk the files go in ordinary folders. `archive_writer_test` passes for zip, with its new check for attributes; it fails for tar and 7z on names with accents, which these formats already did (#5809). **Not tested:** exFAT, more than 4 GB of files, and a real computer.
+
+## 2026-12-23 - Installer: "Save log" saves on a USB drive
+
+**Problem.** Found by reading the code (installer audit, finding 9). After a failed installation "Save log" put the log on the Desktop of the installation media, readable by root only. Windows cannot read that part of the stick, and on a DVD the file is gone after a restart.
+
+**What changed.** The log goes to the USB drive that is connected. With more than one a menu asks which. Without one it goes to the old place, and the message says to connect a USB drive and choose "Save log" again. The list of drives is the one Recovery uses for "Copy files"; it moved to `CopyTargets.cpp` for that.
+
+**Tested.** In QEMU (KVM). With two USB drives a menu asks which one, and the log is on the chosen drive and readable from another system. Without a USB drive it goes to the installation medium, with the explanation. "Copy files" in Recovery still lists the drives. **Not tested:** a DVD and a real computer.
+
+## 2026-12-23 - Recovery: Roll back and Restore work
+
+**Problem.** "Roll back updates" and "Restore R5 Operating System" could be chosen in Recovery, but answered "This version of recovery cannot do this yet". The call they waited for, `r5_update_install_offline()`, has been in the tree since 13 Dec 2026.
+
+**What changed.** `SystemRestore.cpp` in Recovery uses that call. Restore puts recovery's own packages on the R5 volume. Roll back makes the packages of the chosen state the newest again, as "Go back to before" in Settings does. Only packages that R5 has now are replaced; what is replaced is kept as an earlier state. The R5 volume is read-write only during this. The boot counter goes away after it, because the loader would otherwise keep starting the state in it. When nothing differs, Recovery says so. `r5_update_install_offline()` skipped a package whose file on the target was damaged; it is now known by its file name and replaced.
+
+**Limits.** "Recover with the latest version" stays hidden. A package that recovery's build needs and that R5 does not have is not added. As with "previous state" in the boot menu, no post-install scripts run.
+
+**Tested.** In QEMU (KVM, UEFI), on an installed disk where one package had been replaced by a newer one. Restore puts recovery's package back, and also a damaged one; R5 starts. A second time it says "Nothing had to be replaced". Roll back returns to the state before that, and R5 starts. A state with a damaged package is refused, and nothing changes. **Not tested:** a real update from the channel, the start after an update that failed, `r5update recovery` (it refuses a build that the update service did not install), and a real computer.
+
+## 2026-12-23 - Recovery: a connected USB drive is found, and packages are listed once
+
+**Problem.** Found in QEMU with the installer round.
+
+- A USB drive with FAT that was connected before the start was not offered in "Copy files", nor for "Save log": `mount_server` skips it at the start, and only mounts a drive that is plugged in later.
+- `package_daemon` wrote every package twice in `administrative/activated-packages` at the first boot: once as active, once as added. The system starts the same, but Restore then copied each package it replaced twice and left the second file in `system/packages`.
+- On "Choose a disk" the note about a Windows that is not fully shut down ran out of the window, so nobody could read what to do.
+- The two white cards of Restore and "Copy files" had a gray band behind their lines.
+
+**What changed.**
+
+- In recovery and on the installation medium `mount_server` mounts external drives at the start too, with the setting for removable drives. An installed R5 is unchanged.
+- The list names every package once. Disks that have the old list are read right: by Restore, Roll back, `r5_update_install_offline()` and "Go back" of the update service.
+- The note wraps.
+- The lines take the color of their card.
+
+**Tested.** In QEMU (KVM). A FAT drive that was connected before the start is in "Copy files" at once, also two drives. `activated-packages` has 127 lines, all different, on R5 and in recovery; Restore leaves one file per package. The lines have the color of their card. The note about Windows is on two lines and complete. **Not tested:** a real computer.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.

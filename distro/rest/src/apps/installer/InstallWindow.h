@@ -30,6 +30,7 @@ class BView;
 class AccountPage;
 class InstallHeader;
 class InstallLink;
+class InstallText;
 class InstallPulse;
 class InstallStepLine;
 class LocationPage;
@@ -62,8 +63,8 @@ private:
 				kScreenHow = 0,
 				kScreenDisk,
 				kScreenPartition,
-				kScreenAccount,
 				kScreenLocation,
+				kScreenAccount,
 				kScreenOverview,
 				kScreenInstalling,
 				kScreenFailed,
@@ -117,12 +118,15 @@ private:
 									int32 parts);
 			void				_LaunchDriveSetup();
 			void				_SetDriveSetupRunning(bool running);
-			void				_SaveLog();
+			void				_CloseEraseAlert();
+			void				_SaveLog(const char* folder);
+			void				_ChooseLogFolder();
 			void				_Restart();
 
 			// Step 2: full screen and Deskbar's installer pill.
 			void				_SaveState(BMessage& state) const;
 			void				_RestoreState(const BMessage& state);
+			void				_KeymapChanged();
 			void				_Rebuild();
 			void				_TellDeskbar();
 			void				_AskToTryR5();
@@ -142,7 +146,7 @@ private:
 
 			// Disk and partition
 			BView*				fDiskGrid;
-			BStringView*		fDiskNote;
+			InstallText*		fDiskNote;
 			BStringView*		fPartitionDisk;
 			BView*				fPartitionGrid;
 			BButton*			fDriveSetupButton;
@@ -197,6 +201,9 @@ private:
 			sem_id				fCancelSemaphore;
 			bool				fInstalling;
 			bool				fDriveSetupRunning;
+			bool				fChoseOther;
+				// the person clicked another card than "Install next to
+				// Windows": it is not chosen for them any more
 			bool				fDone;
 			// Something on a disk was written (a stopped or failed
 			// installation that had begun, or a finished one).

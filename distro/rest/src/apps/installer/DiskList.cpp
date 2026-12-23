@@ -67,6 +67,7 @@ InstallPartition::InstallPartition()
 	selectable(false),
 	hasFiles(false),
 	tooSmall(false),
+	earlierR5(false),
 	fits(false),
 	neededSize(0)
 {
@@ -80,6 +81,7 @@ InstallDisk::InstallDisk()
 	hasWindows(false),
 	otherSystem(false),
 	nextToWindows(false),
+	windowsAsleep(false),
 	hasESP(false),
 	selectable(false),
 	neededSize(0),
@@ -272,13 +274,11 @@ mounted_esp_has_other_system(BDiskDevice& device, bool* windows)
 }
 
 
-/*!	The disk's partitions as one string: place, size, type and file system
-	of each. A mount does not change it, so the device update of
-	SystemCheck's own read-only mount keeps its answer; DriveSetup's
-	changes do.
+/*!	The device update of SystemCheck's own read-only mount does not change
+	it, so its answer is kept; DriveSetup's changes do.
 */
-static BString
-disk_layout(BPartition* partition)
+BString
+install_disk_layout(BPartition* partition)
 {
 	BString layout;
 	layout.SetToFormat("%" B_PRIdOFF "+%" B_PRIdOFF ":%s:%s;",
@@ -286,7 +286,7 @@ disk_layout(BPartition* partition)
 		partition->Type() != NULL ? partition->Type() : "",
 		partition->ContentType() != NULL ? partition->ContentType() : "");
 	for (int32 i = 0; i < partition->CountChildren(); i++)
-		layout << "(" << disk_layout(partition->ChildAt(i)) << ")";
+		layout << "(" << install_disk_layout(partition->ChildAt(i)) << ")";
 	return layout;
 }
 
@@ -468,6 +468,73 @@ install_r5_partition_before(BPartition* recovery)
 	return before;
 }
 
+
+static const char* kMarkerPartition = "r5-partition=";
+
+
+BString
+install_recovery_marker_text(const BPartition* r5)
+{
+	BString text("R5 Operating System recovery partition\n");
+	BString line;
+	line.SetToFormat("%s%" B_PRIdOFF "+%" B_PRIdOFF "\n", kMarkerPartition,
+		r5->Offset(), r5->Size());
+	text << line;
+	return text;
+}
+
+
+BPartition*
+install_recovery_r5_partition(BPartition* recovery)
+{
+	if (recovery == NULL || recovery->Parent() == NULL)
+		return NULL;
+
+	// The marker is root's own file on the running recovery system, a few
+	// lines long (r5_is_recovery_system() checked it).
+	char text[512];
+	BFile marker(R5_RECOVERY_MARKER_PATH, B_READ_ONLY);
+	ssize_t length = marker.InitCheck() == B_OK
+		? marker.Read(text, sizeof(text) - 1) : -1;
+	if (length < 0) {
+		install_log("Recovery: the marker cannot be read");
+		return NULL;
+	}
+	text[length] = '\0';
+	const char* line = strstr(text, kMarkerPartition);
+	if (line == NULL)
+		return install_r5_partition_before(recovery);
+
+	char* end;
+	off_t offset = strtoll(line + strlen(kMarkerPartition), &end, 10);
+	off_t size = *end == '+' ? strtoll(end + 1, NULL, 10) : 0;
+	BPartition* parent = recovery->Parent();
+	for (int32 i = 0; size > 0 && i < parent->CountChildren(); i++) {
+		BPartition* child = parent->ChildAt(i);
+		if (child != recovery && child->Offset() == offset
+			&& child->Size() == size && child->CountChildren() == 0
+			&& !r5_is_recovery_partition_type(child->Type())) {
+			return child;
+		}
+	}
+	install_log("Recovery: no partition at %" B_PRIdOFF " of %" B_PRIdOFF
+		" bytes, where its R5 was", offset, size);
+	return NULL;
+}
+
+
+bool
+install_is_earlier_r5(BDiskDevice& device, BPartition* partition)
+{
+	partition_id recovery = install_find_recovery(device);
+	if (recovery < 0 || partition == NULL
+		|| !install_partition_usable(partition)) {
+		return false;
+	}
+	BPartition* before
+		= install_r5_partition_before(device.FindDescendant(recovery));
+	return before != NULL && before->ID() == partition->ID();
+}
 
 
 DiskList::DiskList()
@@ -729,7 +796,7 @@ DiskList::Scan(float iconSide)
 		bool hasRecovery = install_find_recovery(device) >= 0;
 		disk->partitionNeeded = install_partition_needed(0, fMinimumSize,
 			hasRecovery);
-		disk->layout = disk_layout(&device);
+		disk->layout = install_disk_layout(&device);
 
 		// The partition cards (answer 24, P9). Only the top level: an
 		// extended MBR partition is shown as one card.
@@ -772,8 +839,10 @@ DiskList::Scan(float iconSide)
 				bool fits = hasRecovery ? child->Size() >= fMinimumSize
 					: install_room_next_to_recovery(child->Offset(),
 						child->Size()) >= fMinimumSize;
-				bool usable = partitionable
-					&& install_partition_usable(child);
+				card->earlierR5 = install_is_earlier_r5(device, child);
+				bool usable = (partitionable
+						&& install_partition_usable(child))
+					|| (disk->nextToWindows && card->earlierR5);
 				card->fits = fits;
 				card->selectable = usable && fits;
 				card->tooSmall = usable && !fits;
