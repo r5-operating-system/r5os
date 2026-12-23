@@ -153,6 +153,9 @@ Addon settings_screensaver :
 # (src/preferences/shortcuts; ShortcutsSpec.cpp is R5's copy in distro/rest)
 # and libshortcuts_shared.a (key names, command parsing, the archived
 # testers and actions). input_agent reads that file.
+# The page asks input_server to let the shortcuts wait while it records keys
+# (<InputServerTypes.h>).
+UsePrivateHeaders input ;
 SubDirHdrs $(HAIKU_TOP) src preferences shortcuts ;
 SubDirHdrs $(HAIKU_TOP) src add-ons input_server filters shortcut_catcher ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences shortcuts ] ;
@@ -161,7 +164,7 @@ Addon settings_shortcuts :
 	ShortcutsSpec.cpp
 	MetaKeyStateMap.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) tracker
+	: $(r5SettingsLibs) libr5admin.so tracker
 		[ MultiArchDefaultGristFiles libshortcuts_shared.a ] libcolumnlistview.a
 	;
 

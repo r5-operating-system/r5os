@@ -122,6 +122,13 @@
 #define kMaxRealEvents					64
 #define kRealEventMaxAge				3000000LL
 #define IS_R5_CHECK_INPUT_EVENT			'Irce'
+// From a program of the person on screen: "record" bool. While it records a
+// key combination (the Keyboard shortcuts page of Settings), no shortcut
+// runs, so that it can also be given one that is already in use (#5659). It
+// ends with "record" false, when the program ends, when someone else comes on
+// screen, or after kRecordKeysTimeout microseconds.
+#define IS_R5_RECORD_KEYS				'Irrk'
+#define kRecordKeysTimeout				60000000LL
 
 #ifdef __cplusplus
 #include <InterfaceDefs.h>
