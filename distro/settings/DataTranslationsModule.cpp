@@ -36,6 +36,11 @@
 #include <ListView.h>
 #include <MessageFilter.h>
 #include <Messenger.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <OverlayScrollView.h>
+// SPDX-SnippetEnd
 #include <Path.h>
 #include <ScrollView.h>
 #include <String.h>
@@ -555,8 +560,12 @@ DataTranslationsView::DataTranslationsView(DataTranslationsModule* module)
 	fListView = new TranslatorListView("translators", this);
 	fListView->SetSelectionMessage(new BMessage(kMsgSelectTranslator));
 
-	fListScroll = new BScrollView("translators scroll", fListView,
-		B_WILL_DRAW | B_FRAME_EVENTS, false, true, B_FANCY_BORDER);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fListScroll = new BAppearanceKit::BOverlayScrollView("translators scroll",
+		fListView);
+// SPDX-SnippetEnd
 	fListScroll->SetExplicitMinSize(BSize(listWidth, 160));
 	fListScroll->SetExplicitMaxSize(BSize(listWidth, B_SIZE_UNLIMITED));
 	// The list sits at the left edge; the box beside it takes the rest.

@@ -1,6 +1,11 @@
 /*
  * SPDX-FileCopyrightText: 2026 R5OS Contributors
  * SPDX-License-Identifier: MIT
+ *
+ * A fault the program cannot ignore (send_signal_to_thread_forced(), Haiku
+ * hrev60600; R5's send_fault_signal() before that): a SIGSEGV that is
+ * ignored or blocked would come back for ever, so its handler becomes the
+ * default, which ends the team, and it is unblocked, before it is sent.
  */
 
 #include <stdio.h>
@@ -18,28 +23,59 @@ load(const char* path, char* text, size_t cap)
 	return 1;
 }
 
+static int
+fail(const char* what)
+{
+	fprintf(stderr, "fail: %s\n", what);
+	return 1;
+}
+
+
+static bool
+in_order(const char* text, const char** marks, int count)
+{
+	for (int i = 0; i < count; i++) {
+		text = strstr(text, marks[i]);
+		if (text == NULL) {
+			fail(marks[i]);
+			return false;
+		}
+	}
+	return true;
+}
+
+
 int
 main()
 {
 	static char text[700000];
 	if (!load("distro/kernel/src/system/kernel/signal.cpp", text, sizeof(text)))
-		return 1;
-	char* fn = strstr(text, "send_fault_signal(");
-	char* next = fn != NULL
-		? strstr(fn, "Sends the given signal to the thread with") : NULL;
+		return fail("signal.cpp");
+	char* fn = strstr(text,
+		"\nsend_signal_to_thread_forced(Thread* thread, const Signal& signal)\n{");
+	char* next = fn != NULL ? strstr(fn, "\n}\n") : NULL;
 	if (fn == NULL || next == NULL)
-		return 2;
+		return fail("send_signal_to_thread_forced() is gone");
 	*next = 0;
-	if (strstr(fn, "action.sa_handler = SIG_DFL") == NULL
-		|| strstr(fn, "sig_block_mask") == NULL)
-		return 3;
+	const char* forced[] = {
+		"thread->team_lock",
+		"teamHandler.sa_handler == SIG_IGN",
+		"(thread->sig_block_mask & mask) != 0",
+		"teamHandler.sa_handler = SIG_DFL",
+		"thread->sig_block_mask &= ~mask",
+		"send_signal_to_thread_locked("
+	};
+	if (!in_order(fn, forced, 6))
+		return 1;
 	if (!load("distro/kernel/src/system/kernel/vm/vm.cpp", text, sizeof(text)))
-		return 3;
-	const char* addr = strstr(text, "signal.SetAddress((void*)address)");
-	const char* call = addr != NULL ? strstr(addr, "send_fault_signal(thread, signal)") : NULL;
-	const char* done = call != NULL ? strstr(call, "return B_HANDLED_INTERRUPT") : NULL;
-	if (addr == NULL || call == NULL || done == NULL)
-		return 4;
+		return fail("vm.cpp");
+	const char* fault[] = {
+		"signal.SetAddress((void*)address)",
+		"send_signal_to_thread_forced(thread, signal)",
+		"return B_HANDLED_INTERRUPT"
+	};
+	if (!in_order(text, fault, 3))
+		return 1;
 	printf("ok fault signal\n");
 	return 0;
 }
