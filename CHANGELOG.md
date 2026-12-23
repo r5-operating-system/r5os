@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** The system has these types now, with the icons of `TrackerIcons.rdef` (`scripts/generate-tracker-type-files.py`). At the next sign-in an icon that R5 shipped before for one of them is replaced (`MimeDatabaseRefresh.cpp` has the list); an icon the person chose stays.
 
-**Tested.** TESTED
+**Tested.** Built (jam_exit 0) and run in QEMU over two starts by the lead, with an account that had the old icons: Disks, printers and packages have the system's icon after the next sign-in, and an icon the person chose for print jobs stays. A new account gets no copy of its own for files, Disks and printers. `--check` passes.
 
 ## 2026-12-23 - The boot disk has no mark again
 
