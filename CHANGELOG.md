@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Network and Disks: a wider black line
+
+**Problem.** The black line of these two icons was thinner than that of the others: 87 % and 86 % of the outline is dark at 32 pixels, where 90 % is the limit. Haiku's globe and drive are drawn smaller in them, and their line became thinner with them.
+
+**What changed.** The line of the globe and of the drive is wider (`scripts/generate-modern-icons.py`). The drive moved half a unit to the right and the whole Disks icon 0.8 up, so the line stays inside the icon. The drawings are the same. The type file of Disks (`distro/mime_db/application/x-vnd.be-root`) follows (`scripts/generate-tracker-type-files.py`).
+
+**Chosen.** By the owner, 23 Dec 2026.
+
+**Tested.** Built (jam_exit 0) and seen in QEMU by the lead: Network in Settings and Disks in Tracker. Icon-O-Matic's Check panel gives an outline of 100 % for both, the other checks are green. `--check` passes for both scripts.
+
 ## 2026-12-23 - Intel graphics: two fixes from other Haiku systems
 
 **Problem.** RenkuOS, air/OS and Haiku fixed things in `intel_extreme` that R5 still had.
