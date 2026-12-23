@@ -675,4 +675,28 @@ Disks has three sketches, H1 to H3, and NetworkStatus T1 to T3. NetworkStatus ke
 
 **Chosen (owner, 22 Dec 2026): H2 and T2, and the five Deskbar pictures of NetworkStatus drawn the same way.** `scripts/generate-modern-icons.py` writes them (`docs/ICONS.md`).
 
-Still left: the thin outlines of Shortcuts, Keymap and Login. Other old objects seen on the way, not asked for: the floppy disk on the Downloads folder and the tower computer of the print_server and the print_addon_server.
+The outlines of Shortcuts, Keymap and Login followed in section 25. Other old objects seen on the way, not asked for: the floppy disk on the Downloads folder and the tower computer of the print_server and the print_addon_server.
+
+## 25. The outlines of Shortcuts, Keymap and Login (from 22 Dec 2026)
+
+Measured at 32 px, three icons had too little black round them: Shortcuts 70 %, Login 71 % and Keymap 80 %, where 90 % is the limit (section 5). Three causes:
+
+- **Shortcuts**: the line round the two pressed keys is blue, with a blue glow. The icon is also small, 51 of 64.
+- **Keymap**: the line is 3 units wide in place of 4.
+- **Login**: the padlock is scaled to 55 %, and its line with it.
+
+![Now and new](icon-perspective/outlines-round1.png)
+
+**Chosen (owner, 22 Dec 2026):** a black line round all of them. For Shortcuts V2, with the pressed keys themselves blue, but without Haiku's leaf. All three measure 100 % now. `scripts/generate-key-icons.py` writes Shortcuts and Keymap, `scripts/generate-login-icon.py` writes Login.
+
+## 26. Tracker and Deskbar (from 22 Dec 2026)
+
+These two are always on screen and have a history, so BeOS was looked at first. BeOS R5's Team Monitor (https://guidebookgallery.org/pics/gui/system/managers/tasks/beos5.png, looked at only, nothing copied) shows the same two pictures at 16 px: Tracker is a brown dog with a window with a yellow tab, and Deskbar has windows with yellow tabs, a blue and a red object. The lower half of Deskbar is cut off there. Haiku drew both again.
+
+So the dog, the desk and the yellow tabs stay. What looked old were the windows, with thick gray beveled frames.
+
+**Round 1.** Tracker: T1 R5's window; T2 also light in the eyes and on the nose; T3 a folder in place of the window, which loses the yellow tab. Deskbar: B1 R5's windows; B2 also a bar with programs in the edge of the desk, hardly visible at 32 px. A blue collar for the dog and a flat screen on the desk did not work and were left out.
+
+![Round 1](icon-perspective/tracker-deskbar-round1.png)
+
+**Chosen (owner, 22 Dec 2026): T2 and B1.** `scripts/generate-desktop-icons.py` writes them.
