@@ -19,11 +19,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.**
 
 - The `imap` add-on reads the `COPYUID` answer of `UID MOVE` and `UID COPY` (RFC 4315, RFC 6851). The moved file gets its new UID and UIDVALIDITY and belongs to the new folder at once. Without `COPYUID`, or when the file has only a header, it goes as before.
-- The folder's last UID stays as it is then. Other messages may have come in just before the moved one, and a UID up to the last one without a file counts as deleted here. A check now also looks whether it has the file of a newer UID.
+- The moved message is added to the list of messages that were stored in its new folder. So it is not fetched as a new one, and it goes to the server's Trash when it is deleted later.
 - A message file stores the mailbox its UID is from, in `IMAP:mailbox`. Many servers give all folders the same UIDVALIDITY. After a restart in the middle of a move, a moved file could be taken for the message with the same number in its new folder, and be removed with it. Files from before get the name of the folder they are in.
-- `scripts/imap-test-server.py` is a small IMAP server to test against, with folders in memory. `MOVE`, `UIDPLUS` and the special folders can be turned off.
+- In `scripts/imap-test-server.py`, `MOVE`, `UIDPLUS` and the special folders can be turned off.
 - **Found in review, all able to lose mail:**
-  - A server may send the flags of a message that nobody asked for. The add-on took the data of the message before for it. A response now only counts when it brought data, for a message that was asked for. The items in it may come in any order.
+  - A response only counts when it brought data, also for the text of a message. The items in it may come in any order.
   - "OK" on a move does not say that the message was there. When the server does not say what it moved, and the message was not found first, the file stays on the computer. Before, it was removed.
   - A file that is not completely downloaded is not taken over, and a second download of the text no longer comes after the part that was there already.
   - A file is only taken over or removed when it still is the message that was moved.
@@ -33,6 +33,46 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limit.** A message whose text was not downloaded yet is still fetched again after a move.
 
 **Tested.** `scripts/test-imap-copyuid.cpp` checks the UID sets on the host, 32 cases, and runs on every pull request. The test server passes its own test (`--self-test`). All changed files compile with the cross compiler. The parser of the add-on itself was run on the host against eight answers, with flags in between, items in another order and short texts. **Not tested:** not built into an image, and the add-on has not talked to a server yet.
+
+## 2026-12-23 - Mail: a broken-off first download no longer moves mail to the Trash
+
+**Problem ([#5879](https://github.com/r5-operating-system/r5os/issues/5879)).** When the first download of an IMAP folder broke off, the next check moved the messages that were not downloaded yet to the Trash on the server. In QEMU, 699 of 1200 messages went there. The `imap` add-on downloads the newest messages first and kept only the highest UID that it stored. A lower UID without a file counted as deleted by the person.
+
+**What changed.** The highest UID is no longer used. Each folder keeps which messages were ever stored on this computer, in the attribute `IMAP:stored`. Only one of those can go to the server's Trash when its file is gone. Every other message without a file is downloaded, whatever the reason that it is missing.
+
+- A message counts as stored after its file, UID and UIDVALIDITY are written. A full disk, or a message that the server leaves out, now means that a later check asks for it again.
+- Accounts from before this update have no such list. The first check makes it from the files that are there, so messages that an earlier broken-off download missed are downloaded.
+- The old version could also have such moves to the Trash waiting on disk. A waiting move is only sent for a message that is in the list.
+- When the server numbers the folder again (UIDVALIDITY) in the middle of a check or a download, it stops for that folder, and the next check starts over.
+- The flags of a message that nobody asked for, in the middle of a download, were taken for the message before it. They are left alone now.
+- `scripts/imap-test-server.py` is a small IMAP server to test against, with folders in memory. It can drop the connection, leave out a message, and number a folder again.
+
+**Limits.** Mail that already went to the Trash this way does not come back by itself. A message that was deleted here just before the first check after the update, and did not go to the Trash on the server yet, is downloaded once more.
+
+**Tested.** The fault was seen in QEMU on an image without this change, with 1200 messages and the connection lost after 100. On the host: `scripts/test-imap-stored-uids.cpp` checks the list, 24 cases, and runs on every pull request; the test server passes its own test (`--self-test`); the changed files compile with the cross compiler. **Not tested:** the fix is not built into an image yet.
+
+## 2026-12-23 - Tracker: every screen has its wallpaper right after the start
+
+**Problem.** When the desktop starts while a second screen is already on, that screen can stay without a wallpaper ([#5615](https://github.com/r5-operating-system/r5os/issues/5615)). `BDeskWindow::Init()` first ran the inherited `Init()`, which shows the wallpaper and the window, and only then made the list of screens. So the first picture went the old Haiku way: on the main screen only, and without the R5 fields. The views of the other screens were made after that and got no picture until a screen or workspace change, or a new setting. With one screen it is wrong too: a picture saved with Fit, Stretch or Span came back as Fill after a restart, and a picture meant for another screen could be used. This is in R5 since the wallpaper on every screen of 2 December.
+
+**What changed.** Tracker shows the wallpaper again once it knows the screens. The syslog now has lines that start with `Tracker: wallpaper:`: one for each change with every screen, its place and the size and fit of its picture, and one with the reason when the setting cannot be read or a picture does not load. The person's own picture is not named.
+
+**Mistake.** The first version of this change only had the log lines, and in QEMU no line came. That was the lead to the bug: the code for every screen was never reached at the start. The QEMU test of 2 December did see both pictures at the start. Probably a screen change came after Tracker there; that was not looked into.
+
+**Limits.** This explains a bare second screen. If it was the main screen on that day, the cause is still open; the logs of that start are no longer there.
+
+**Tested.** `BackgroundImage.cpp` and `DeskWindow.cpp` compile with the cross compiler. `scripts/multiscreen-wallpaper-guest.sh` has a new step that restarts Tracker while both screens are on. In QEMU with two screens: Tracker sets the picture for both after the start, after its own restart, with Span, and with a solid color on the second screen only; this was read from the new log lines. **Not tested:** on hardware.
+
+## 2026-12-23 - Settings: no lighter box behind labels and check boxes
+
+**Problem.** In Add a printer, by hand, the labels "Address:" and "Name:" stood on a box of another color than the panel around them. A text field and a check box set the window's color on themselves when they are made. Each page had to repaint them one by one, and some were forgotten.
+
+**What changed.** The filled box of the Settings pages (`FilledBox`) now gives its controls the box color itself, as the shared card (`BCard`) already does for the controls on it. Buttons, and controls with a color of their own, stay as they are.
+
+- This also fixes the two check boxes under an account on Online accounts.
+- On Users and accounts, the guest check box had a darker box in dark mode. The page set a color that is not the card's color in dark mode. That line is gone, and the card does it.
+
+**Tested.** On the host: the changed files compile with the cross compiler. In QEMU: Address and Name in Add a printer have no lighter box, and neither has the guest check box on Users and accounts, in light, in dark, and after switching to dark with the page already open. **Not tested:** the check boxes on Online accounts.
 
 ## 2026-12-23 - Interface Kit: Vision starts again, the two hidden symbols are back in libbe
 
