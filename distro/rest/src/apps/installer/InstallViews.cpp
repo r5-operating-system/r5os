@@ -417,8 +417,8 @@ InstallStepLine::Draw(BRect updateRect)
 	const char* names[] = {
 		B_TRANSLATE_COMMENT("How", "Step line"),
 		B_TRANSLATE_COMMENT("Disk", "Step line"),
-		B_TRANSLATE_COMMENT("Account", "Step line"),
 		B_TRANSLATE_COMMENT("Location", "Step line"),
+		B_TRANSLATE_COMMENT("Account", "Step line"),
 		B_TRANSLATE_COMMENT("Check", "Step line"),
 		B_TRANSLATE_COMMENT("Install", "Step line")
 	};
@@ -1366,4 +1366,28 @@ InstallProgress::Draw(BRect updateRect)
 		DrawString(leftText.String(), BPoint(textRect.left, baseLine));
 	}
 	PopState();
+}
+
+
+// #pragma mark - Labels
+
+
+// The gray small text (#64748b in the mockup).
+BStringView*
+install_small_text(const char* name, const char* text)
+{
+	return new InstallLabel(name, text, 11.5f, false, 160);
+}
+
+
+BStringView*
+install_form_label(const char* text)
+{
+	// Regular weight, as the labels of Recovery's sign in (lead's review
+	// of the mockups, 8 Dec 2026).
+	BStringView* view = new InstallLabel(NULL, text, 13, false, 219);
+	view->SetAlignment(B_ALIGN_RIGHT);
+	view->SetExplicitMinSize(BSize(install_px(150), B_SIZE_UNSET));
+	view->SetExplicitMaxSize(BSize(install_px(150), B_SIZE_UNSET));
+	return view;
 }
