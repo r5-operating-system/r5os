@@ -1355,6 +1355,12 @@ intel_extreme_init(intel_info &info)
 	}
 	TRACE("%s: hw_cdclk: %" B_PRIu32 " kHz\n", __func__, info.shared_info->hw_cdclk);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	intel_display_watch_start(info);
+// SPDX-SnippetEnd
+
 	TRACE("%s: completed successfully!\n", __func__);
 	return B_OK;
 }
@@ -1364,6 +1370,13 @@ void
 intel_extreme_uninit(intel_info &info)
 {
 	CALLED();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// it reads registers, so it stops before they are unmapped
+	intel_display_watch_stop(info);
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 Kevin Adams (RenkuOS)
