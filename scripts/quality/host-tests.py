@@ -34,8 +34,11 @@ import json
 import os
 import pathlib
 import re
+import resource
 import select
 import shutil
+import signal
+import struct
 import subprocess
 import sys
 
@@ -396,7 +399,9 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
     jobs = []
     for name in FS_SHELL_SOURCES:
         source = tree / "src/tools/fs_shell" / f"{name}.cpp"
-        jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
+        # A failed write must not stop the shell: the test makes some fail.
+        extra = ["-DFATAL(x)=fssh_dprintf x"] if name == "block_cache" else []
+        jobs.append((base + ["-std=gnu++11", *fs_defines, *defines, *extra,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{name}.o")], tree, path_map(str(source))))
     for source in (tree / "src/system/kernel/fs/rootfs.cpp",
@@ -504,6 +509,58 @@ def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
     return problems, output
 
 
+def bfs_log_range(image: pathlib.Path) -> tuple[int, int]:
+    """The first and the last byte of the log (disk_super_block in
+    haiku/src/add-ons/kernel/file_systems/bfs/bfs.h)."""
+    with open(image, "rb") as file:
+        file.seek(512)
+        block = file.read(512)
+    block_size, block_shift = struct.unpack_from("<II", block, 40)
+    ag_shift = struct.unpack_from("<i", block, 76)[0]
+    group, start, length = struct.unpack_from("<iHH", block, 88)
+    first = ((group << ag_shift) + start) << block_shift
+    return first, first + length * block_size - 1
+
+
+def run_bfs_initialize_error(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """Making a volume fails when its metadata can't be written. The file size
+    limit refuses every write behind the log, where the root folder goes."""
+    name = "initialize with a write error behind the log"
+    print(f"== bfs: {name}")
+    limit = bfs_log_range(work / "volume.img")[1] + 1
+    # The log entry of a transaction that can't be written is not freed (#5847)
+    env = {**env, "ASAN_OPTIONS": env["ASAN_OPTIONS"] + ":detect_leaks=0"}
+
+    def refuse_writes() -> None:
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    with open(work / "refused.img", "wb") as image:
+        image.truncate(64 * 1024 * 1024)
+    try:
+        process = subprocess.run([str(binary), "--initialize", "refused.img",
+            "R5 test", "block_size 2048"], cwd=work, env=env,
+            capture_output=True, text=True, timeout=BFS_TIMEOUT,
+            preexec_fn=refuse_writes)
+    except subprocess.TimeoutExpired:
+        result.fail(f"bfs: {name}: timed out after {BFS_TIMEOUT} s",
+            "look for a hang in Volume::Initialize()")
+        return
+    output = process.stdout + process.stderr
+    problems = [m.rstrip(":") for m in SANITIZER_MARKERS if m in output]
+    if "could not write back block" not in output:
+        problems.append("no write was refused")
+    if process.returncode != 1:
+        problems.append(f"exit status {process.returncode}, not 1")
+    if problems:
+        print(output.rstrip())
+        result.fail(f"bfs: {name}: " + "; ".join(problems),
+            "Volume::Initialize() has to report the error of Sync()")
+    else:
+        result.passed.append(f"bfs: {name}")
+
+
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     work = build / "bfs" / "run"
     clean(work)
@@ -580,6 +637,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
             "generated/quality/bfs/run")
         return
     result.passed.append("bfs: bfs_shell volume test")
+    run_bfs_initialize_error(binary, work, env, result)
 
 
 # #pragma mark - installcore

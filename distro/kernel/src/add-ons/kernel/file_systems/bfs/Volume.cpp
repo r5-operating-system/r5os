@@ -847,10 +847,14 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	if (status < B_OK)
 		return status;
 
-	Sync();
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	// After an error the opener must drop the cache without writing it back: a
+	// block written then would call the journal, which is gone.
+	status = Sync();
+	if (status != B_OK)
+		return status;
 	cleanup.Run();
 	// SPDX-SnippetEnd
 	opener.RemoveCache(true);
