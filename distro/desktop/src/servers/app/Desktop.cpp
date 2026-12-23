@@ -43,6 +43,11 @@
 // SPDX-License-Identifier: MIT
 #include <vector>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <algorithm>
+// SPDX-SnippetEnd
 
 #include <Debug.h>
 #include <debugger.h>
@@ -1321,10 +1326,25 @@ Desktop::Activate()
 void
 Desktop::BroadcastToAllApps(int32 code)
 {
-	BAutolock locker(fApplicationsLock);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// GitHub #4828: post without the lock, as BroadcastToAllWindows() does.
+	// An app whose port is full may wait for a window lock, and its holder
+	// for this lock (SetFocusWindow()).
+	std::vector<port_id> ports;
+	{
+		BAutolock locker(fApplicationsLock);
+		for (int32 i = fApplications.CountItems(); i-- > 0;)
+			ports.push_back(fApplications.ItemAt(i)->MessagePort());
+	}
 
-	for (int32 i = fApplications.CountItems(); i-- > 0;)
-		fApplications.ItemAt(i)->PostMessage(code);
+	for (port_id port : ports) {
+		BPrivate::LinkSender link(port);
+		link.StartMessage(code);
+		link.Flush();
+	}
+// SPDX-SnippetEnd
 }
 
 
@@ -3139,7 +3159,15 @@ Desktop::SetFocusWindow(Window* nextFocus)
 		fCompositor->ClippingChanged();
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// GitHub #4828: the window lock is always taken before
+	// fApplicationsLock. ServerApp::Activate() takes it for the cursor, so
+	// it stays held here, as it already was in every caller.
+	AutoWriteLocker windowLocker(fWindowLock);
 	UnlockAllWindows();
+// SPDX-SnippetEnd
 
 	// change the "active" app if appropriate
 	if (oldActiveApp == newActiveApp)
@@ -3544,53 +3572,33 @@ Desktop::WriteWindowOrder(int32 workspace, BPrivate::LinkSender& sender)
 void
 Desktop::WriteApplicationOrder(int32 workspace, BPrivate::LinkSender& sender)
 {
-	fApplicationsLock.Lock();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// GitHub #4828: only the window lock. Haiku took fApplicationsLock
+	// first, to count the apps, and then waited for the window lock; a
+	// closing window with the focus takes them the other way around, and
+	// the desktop stopped. The count was no limit either: an app that quits
+	// is off that list while its windows are still here.
+	std::vector<team_id> teams;
+
 	LockSingleWindow();
-
-	int32 maxCount = fApplications.CountItems();
-
-	fApplicationsLock.Unlock();
-		// as long as we hold the window lock, no new window can appear
 
 	if (workspace < 0)
 		workspace = fCurrentWorkspace;
 	else if (workspace >= kMaxWorkspaces) {
+		UnlockSingleWindow();
 		sender.StartMessage(B_BAD_VALUE);
 		sender.Flush();
-		UnlockSingleWindow();
 		return;
 	}
 
-	// compute the list of applications on this workspace
-
-	team_id* teams = (team_id*)malloc(maxCount * sizeof(team_id));
-	if (teams == NULL) {
-		sender.StartMessage(B_NO_MEMORY);
-		sender.Flush();
-		UnlockSingleWindow();
-		return;
-	}
-
-	int32 count = 0;
-
-	for (Window *window = _Windows(workspace).LastWindow(); window != NULL;
+	// compute the list of applications on this workspace, each one once
+	for (Window* window = _Windows(workspace).LastWindow(); window != NULL;
 			window = window->PreviousWindow(workspace)) {
 		team_id team = window->ServerWindow()->ClientTeam();
-		if (count > 1) {
-			// see if we already have this team
-			bool found = false;
-			for (int32 i = 0; i < count; i++) {
-				if (teams[i] == team) {
-					found = true;
-					break;
-				}
-			}
-			if (found)
-				continue;
-		}
-
-		ASSERT(count < maxCount);
-		teams[count++] = team;
+		if (std::find(teams.begin(), teams.end(), team) == teams.end())
+			teams.push_back(team);
 	}
 
 	UnlockSingleWindow();
@@ -3598,14 +3606,13 @@ Desktop::WriteApplicationOrder(int32 workspace, BPrivate::LinkSender& sender)
 	// write list
 
 	sender.StartMessage(B_OK);
-	sender.Attach<int32>(count);
+	sender.Attach<int32>((int32)teams.size());
 
-	for (int32 i = 0; i < count; i++) {
-		sender.Attach<int32>(teams[i]);
-	}
+	for (team_id team : teams)
+		sender.Attach<int32>(team);
 
 	sender.Flush();
-	free(teams);
+// SPDX-SnippetEnd
 }
 
 

@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - app_server: a closing window no longer waits for the program switcher, and the other way around
+
+**Problem.** Found while looking for the desktop that stopped after a program was killed ([#4828](https://github.com/r5-operating-system/r5os/issues/4828)). `Desktop::WriteApplicationOrder()`, which the Deskbar's switcher calls, took the list of programs' lock and then waited for the window lock. A window with the focus that closes, or whose program is killed, holds the window lock and then wants the list's lock (`RemoveWindow()`, `SetFocusWindow()`). When both happen at once they wait for each other for ever, and no window can draw. Haiku has the same code.
+
+The same function made room for as many teams as there are programs on the list. A program that quits is taken off that list while its windows are still there, and a program with two windows on top was counted twice, so it could write past the end of that memory.
+
+**What changed.**
+
+- `WriteApplicationOrder()` takes only the window lock, grows its list as needed, and names each program once.
+- `SetFocusWindow()` keeps the window lock until the programs know who is active. Every caller already held it. The order is now always the window lock first.
+- `BroadcastToAllApps()` sends without the list's lock, as `BroadcastToAllWindows()` already did, so a program with a full port cannot hold up the others.
+- The test `app_quit_stress` has a team that asks for the application order all the time, and fails when an answer does not come or names a team twice.
+
+**Limits.** This is not proven to be the cause of #4828. There the Team Monitor still opened, which it could not have done in this deadlock, and a program killed from Terminal usually does not have the focus. The issue stays open.
+
+**Tested.** The changed files and the test compile with the cross compiler. In QEMU: `app_quit_stress` passes with a blocked program (150 of 150 teams in 65 s) and without one (200 of 200 in 16 s), the application order stays right, nothing hangs and app_server keeps running; `window_stress` passes with 4717 windows in 60 s. **Not tested:** the deadlock was found in the code and was not reproduced on an image without this change.
+
 ## 2026-12-23 - app_server: arcs with a gradient, direct windows and shared images
 
 **Problem.** The other five findings of the outside review of the GPU code ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)); the numbers are the review's.

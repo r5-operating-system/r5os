@@ -13,9 +13,13 @@
 // app_server's desktop read lock busy with one long picture draw after
 // another (about 4.5 s each), so the destructor of a closing window waits
 // longer than the 3 s that ServerApp used to wait for it.
+// An order team (--order) asks for the application order all the time, as
+// the Deskbar's switcher does, while windows with the focus close (GitHub
+// #4828: both waited for each other and the desktop stopped).
 //
 // PASS: app_server is the same team at the end, every client started,
-// no client hung, and no ServerApp of a finished client is left
+// no client hung, the order team got answers to the end with each team in
+// them once, and no ServerApp of a finished client is left
 // after the blocker stopped.
 //
 // Build (scripts/build-stability-tests.sh):
@@ -38,8 +42,17 @@
 
 
 static const char* kChildSignature = "application/x-vnd.R5-app-quit-stress";
+static const char* kOrderSignature
+	= "application/x-vnd.R5-app-quit-stress-order";
 static const char* kBlockerSignature
 	= "application/x-vnd.R5-app-quit-stress-blocker";
+
+
+// libbe, private header interface/WindowInfo.h
+namespace BPrivate {
+status_t get_application_order(int32 workspace, team_id** _apps,
+	int32* _count);
+}
 
 
 static team_id
@@ -345,6 +358,47 @@ private:
 };
 
 
+// #pragma mark - order
+
+
+/*!	Asks for the application order until \a stopSem is deleted or a wrong
+	answer comes. Returns 0 when all answers were right.
+*/
+static int
+run_order(sem_id stopSem)
+{
+	BApplication app(kOrderSignature);
+	int32 asked = 0;
+	while (true) {
+		status_t status = acquire_sem_etc(stopSem, 1, B_RELATIVE_TIMEOUT, 0);
+		if (status == B_BAD_SEM_ID)
+			break;
+		team_id* teams = NULL;
+		int32 count = 0;
+		status = BPrivate::get_application_order(-1, &teams, &count);
+		if (status != B_OK) {
+			printf("app_quit_stress: application order: %s\n",
+				strerror(status));
+			return 1;
+		}
+		for (int32 i = 0; i < count; i++) {
+			for (int32 j = i + 1; j < count; j++) {
+				if (teams[i] == teams[j]) {
+					printf("app_quit_stress: team %" B_PRId32 " is twice in "
+						"the application order\n", teams[i]);
+					return 1;
+				}
+			}
+		}
+		free(teams);
+		asked++;
+	}
+	printf("app_quit_stress: application order asked %" B_PRId32 " times\n",
+		asked);
+	return 0;
+}
+
+
 // #pragma mark - driver
 
 
@@ -402,6 +456,8 @@ main(int argc, char** argv)
 			switches);
 		return 0;
 	}
+	if (argc > 2 && strcmp(argv[1], "--order") == 0)
+		return run_order(atoi(argv[2]));
 	if (argc > 2 && strcmp(argv[1], "--blocker") == 0) {
 		// APP_QUIT_STRESS_MAX_OPS caps the picture: under Skia a 2048-op
 		// picture ran app_server out of memory (4 Dec 2026)
@@ -433,6 +489,11 @@ main(int argc, char** argv)
 		// let it calibrate its draw
 		snooze(20000000);
 	}
+
+	sem_id orderStop = create_sem(0, "app_quit_stress order stop");
+	char orderArgument[16];
+	snprintf(orderArgument, sizeof(orderArgument), "%" B_PRId32, orderStop);
+	thread_id order = start_self(argv[0], "--order", orderArgument);
 
 	bigtime_t start = system_time();
 	bigtime_t end = start + maxSeconds * 1000000LL;
@@ -502,6 +563,20 @@ main(int argc, char** argv)
 	if (blocker >= B_OK)
 		stop_team(blocker);
 
+	// the order team must still get answers, and end by itself
+	delete_sem(orderStop);
+	bool orderOk = false;
+	if (order >= B_OK) {
+		status_t result = B_ERROR;
+		status_t status = wait_for_thread_etc(order, B_RELATIVE_TIMEOUT,
+			30000000, &result);
+		orderOk = status == B_OK && result == 0;
+		if (status == B_TIMED_OUT) {
+			printf("app_quit_stress: the application order never came\n");
+			stop_team(order);
+		}
+	}
+
 	// every ServerApp of a finished client must end once nothing blocks
 	int32 stale = 0;
 	for (int i = 0; i < 30; i++) {
@@ -515,14 +590,14 @@ main(int argc, char** argv)
 
 	team_id appServerNow = find_app_server();
 	bool pass = appServerNow == appServer && hung == 0 && stale == 0
-		&& failedStarts == 0;
+		&& failedStarts == 0 && orderOk;
 	printf("%s app_quit_stress: %d of %d teams in %.1f s, %d parallel, "
-		"blocker %s, failed starts %d (%s), hung %d, stale ServerApps %"
-		B_PRId32 ", app_server %" B_PRId32 " -> %" B_PRId32 "\n",
+		"blocker %s, application order %s, failed starts %d (%s), "
+		"hung %d, stale ServerApps %" B_PRId32 ", app_server %" B_PRId32 " -> %" B_PRId32 "\n",
 		pass ? "PASS" : "FAIL", finished, launched,
 		(system_time() - start) / 1000000.0, parallel, useBlocker ? "on" : "off",
-		failedStarts, strerror(firstStartError), hung, stale, appServer,
-		appServerNow);
+		orderOk ? "ok" : "failed", failedStarts, strerror(firstStartError),
+		hung, stale, appServer, appServerNow);
 	fflush(stdout);
 	return pass ? 0 : 1;
 }
