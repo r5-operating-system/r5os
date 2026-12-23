@@ -373,15 +373,13 @@ Since 22 Dec 2026 the script also writes BootManager and CharacterMap (section 2
 
 Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 23): Memory is four cards with a pair open, MIDI Monitor a keyboard with a note, MusicCollection three albums in a row, and Wi-Fi and Bluetooth are the sign on a blue board, two of a kind. The first three had the icon of Pairs, the MIDI server and MediaPlayer, which keep it. `scripts/generate-program-icons.py` writes them into the programs' rdefs, and the Bluetooth icon also into the bluetooth_server's; `--check` fails when one differs. The Settings pages show the Wi-Fi and Bluetooth icons by signature. The Deskbar's Wi-Fi and Bluetooth items have icons of their own and stay.
 
-<<<<<<< HEAD
-## The Sounds icon
-
-A wooden speaker with two blue sound waves (owner, 23 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 29), in place of Haiku's hand bell. `scripts/generate-sounds-icon.py` writes it into a copy of Haiku's `Sounds.rdef` under `distro/rest/src/`; `--check` compares. The Sound page of Settings shows it by the program's signature.
-=======
 ## Notifications, printers and print servers
 
 Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 28): Notifications and the notification server are two notifications with a red mark; a printer is a page that comes out of a slot; the print_server and the print_addon_server are a server of three layers with that page. `scripts/generate-print-icons.py` writes them; `--check` fails when one differs. The printer is the icon of Printers, of the printer drivers, of a printer in Tracker (`R_PrinterIcon`, `R_GenericPrinterIcon`) and of Sendan's Print button. PDFWriter has it with the red PDF label of its old icon. The check mark on the active printer and the two buttons of the print setup window are Haiku's.
->>>>>>> origin/main
+
+## The Sounds icon
+
+A wooden speaker with two blue sound waves (owner, 23 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 29), in place of Haiku's hand bell. `scripts/generate-sounds-icon.py` writes it into a copy of Haiku's `Sounds.rdef` under `distro/rest/src/`; `--check` compares. The Sound page of Settings shows it by the program's signature.
 
 ## The Patience and Doubles program icons
 
