@@ -58,7 +58,8 @@ if sed 's/\r$//' "$WIN/distro/WHATSNEW" \
 	touch "$HAIKU/src/apps/aboutsystem/AboutSystem.rdef"
 fi
 
-cd "$HAIKU/generated.x86_64"
+. "$WIN/scripts/haiku-build-dir.sh"
+r5_enter_haiku_build_dir "$HAIKU" || exit 1
 # One job per core; R5_JAM_JOBS overrides it (for example 1 to read an error).
 jobs="${R5_JAM_JOBS:-$(nproc)}"
 profile="@r5-raw"

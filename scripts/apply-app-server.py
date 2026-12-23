@@ -75,6 +75,8 @@ def main() -> int:
     copy("font/FontStyle.cpp", app / "font" / "FontStyle.cpp")
     copy("agg-Jamfile", HAIKU / "src" / "libs" / "agg" / "Jamfile")
     copy("drawing/DrawingEngine.h", app / "drawing" / "DrawingEngine.h")
+    # The outline of an arc with a gradient reaches outside its rectangle.
+    copy("drawing/DrawingEngine.cpp", app / "drawing" / "DrawingEngine.cpp")
     copy("compositor/compose_period.h", local / "compose_period.h")
     # blend_line32() keeps the destination's alpha (Haiku left it unset).
     copy("drawing/drawing_support.h", app / "drawing" / "drawing_support.h")
