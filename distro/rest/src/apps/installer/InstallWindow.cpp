@@ -157,10 +157,10 @@ InstallWindow::InstallWindow(const BMessage* state)
 	fScreens->AddView(_BuildHow());
 	fScreens->AddView(_BuildDisk());
 	fScreens->AddView(_BuildPartition());
-	fAccountPage = new AccountPage();
-	fScreens->AddView(fAccountPage);
 	fLocationPage = new LocationPage(this);
 	fScreens->AddView(fLocationPage);
+	fAccountPage = new AccountPage();
+	fScreens->AddView(fAccountPage);
 	fScreens->AddView(_BuildOverview());
 	fScreens->AddView(_BuildInstalling());
 	fScreens->AddView(_BuildFailed());
@@ -365,13 +365,13 @@ InstallWindow::_BuildOverview()
 	const char* keys[] = {
 		B_TRANSLATE("How"),
 		B_TRANSLATE("Disk"),
-		B_TRANSLATE("Account"),
 		B_TRANSLATE("Location"),
 		B_TRANSLATE("Keyboard"),
+		B_TRANSLATE("Account"),
 		B_TRANSLATE("Settings")
 	};
-	const int32 screens[] = { kScreenHow, kScreenDisk, kScreenAccount,
-		kScreenLocation, kScreenLocation };
+	const int32 screens[] = { kScreenHow, kScreenDisk, kScreenLocation,
+		kScreenLocation, kScreenAccount };
 	for (int32 row = 0; row < 6; row++) {
 		BStringView* key = new InstallLabel(NULL, keys[row], 12, true, 160);
 		key->SetExplicitMinSize(BSize(install_px(110), B_SIZE_UNSET));
@@ -590,13 +590,13 @@ InstallWindow::_Show(int32 screen)
 			break;
 		case kScreenAccount:
 			fHeader->SetTitle(B_TRANSLATE("Create your account"));
-			fSteps->SetCurrent(2);
-			fAccountPage->FocusName();
+			fSteps->SetCurrent(3);
+			fAccountPage->Focus();
 			break;
 		case kScreenLocation:
 			fHeader->SetTitle(
 				B_TRANSLATE("Choose your location and keyboard"));
-			fSteps->SetCurrent(3);
+			fSteps->SetCurrent(2);
 			fLocationPage->Shown();
 			break;
 		case kScreenOverview:
@@ -764,17 +764,19 @@ InstallWindow::_Next()
 		}
 		case kScreenDisk:
 			if (fMode == R5_INSTALL_ERASE_DISK)
-				_Show(kScreenAccount);
+				_Show(kScreenLocation);
 			else
 				_Show(kScreenPartition);
 			break;
 		case kScreenPartition:
-			_Show(kScreenAccount);
-			break;
-		case kScreenAccount:
 			_Show(kScreenLocation);
 			break;
 		case kScreenLocation:
+			// The keyboard before the password, so that the password is
+			// typed on the keyboard Sign in uses (owner, 23 Dec 2026).
+			_Show(kScreenAccount);
+			break;
+		case kScreenAccount:
 			_Show(kScreenOverview);
 			break;
 		case kScreenOverview:
@@ -810,15 +812,15 @@ InstallWindow::_Back()
 		case kScreenPartition:
 			_Show(kScreenDisk);
 			break;
-		case kScreenAccount:
+		case kScreenLocation:
 			_Show(fMode == R5_INSTALL_ERASE_DISK
 				? kScreenDisk : kScreenPartition);
 			break;
-		case kScreenLocation:
-			_Show(kScreenAccount);
+		case kScreenAccount:
+			_Show(kScreenLocation);
 			break;
 		case kScreenOverview:
-			_Show(kScreenLocation);
+			_Show(kScreenAccount);
 			break;
 	}
 }
@@ -1253,9 +1255,9 @@ InstallWindow::_FillOverview()
 	BString account;
 	account.SetToFormat(B_TRANSLATE("%s (%s), administrator"),
 		fAccountPage->RealName().String(), fAccountPage->LoginName());
-	fOverviewValue[2]->SetText(account.String());
-	fOverviewValue[3]->SetText(fLocationPage->LocationLine().String());
-	fOverviewValue[4]->SetText(fLocationPage->KeymapLine().String());
+	fOverviewValue[2]->SetText(fLocationPage->LocationLine().String());
+	fOverviewValue[3]->SetText(fLocationPage->KeymapLine().String());
+	fOverviewValue[4]->SetText(account.String());
 	fOverviewValue[5]->SetText(_SettingsLine().String());
 
 	// Next to Windows, also through "Choose a partition myself".
@@ -1549,6 +1551,12 @@ InstallWindow::_StartInstall(const BMessage* confirmed)
 		return;
 	if (fDriveSetupRunning) {
 		install_log("Install: not started, DriveSetup is open");
+		return;
+	}
+
+	// The keyboard can change while the erase question is open.
+	if (!fAccountPage->IsValid()) {
+		_Show(kScreenAccount);
 		return;
 	}
 
@@ -1936,6 +1944,27 @@ InstallWindow::_Restart()
 // #pragma mark - Full screen and the pill (step 2)
 
 
+/*!	Another keymap, from the Location screen or from the pill. A password
+	that was typed already is asked again: on the other keyboard the same
+	keys give other characters, and Sign in would refuse it (owner, 23 Dec
+	2026).
+*/
+void
+InstallWindow::_KeymapChanged()
+{
+	fLocationPage->FillKeymapMenu();
+	bool cleared = fAccountPage->KeymapChanged();
+	if (cleared)
+		_UpdateNextButton();
+	if (cleared && fScreen == kScreenOverview)
+		_Show(kScreenAccount);
+	else if (cleared && fScreen == kScreenAccount)
+		fAccountPage->Focus();
+	else if (fScreen == kScreenOverview)
+		_FillOverview();
+}
+
+
 /*!	What the person chose so far, for the window that replaces this one in
 	a new language. The password is not kept: it is typed again (owner,
 	7 Dec 2026).
@@ -1986,7 +2015,7 @@ InstallWindow::_RestoreState(const BMessage& state)
 	}
 	// The password is not saved across a language change: back to the
 	// account screen to type it again (audit 9 Dec, A11).
-	if (screen == kScreenOverview || screen == kScreenLocation)
+	if (screen == kScreenOverview)
 		screen = kScreenAccount;
 	if ((screen < kScreenHow || screen > kScreenOverview)
 		&& screen != kScreenFailed) {
@@ -2277,10 +2306,7 @@ InstallWindow::MessageReceived(BMessage* message)
 			_TestInstall();
 			break;
 		case B_KEY_MAP_LOADED:
-			// A keymap from the pill.
-			fLocationPage->FillKeymapMenu();
-			if (fScreen == kScreenOverview)
-				_FillOverview();
+			_KeymapChanged();
 			break;
 		case kMsgEraseConfirmed:
 			_StartInstall(message);

@@ -194,9 +194,21 @@ off_t install_partition_needed(off_t offset, off_t minimum,
 // R5's partition as the installer lays it out: the partition of R5's
 // partition type right before "recovery", the recovery partition, in the
 // same partition map, with nothing between them. Its file system may be
-// damaged or gone. NULL when there is none. Recovery erases only this one
-// when it cannot find R5 (installer and recovery audit A10).
+// damaged or gone. NULL when there is none.
 BPartition* install_r5_partition_before(BPartition* recovery);
+
+// The text of the recovery marker (R5_RECOVERY_MARKER): it says which
+// partition holds the R5 that recovery belongs to, by its place and size on
+// the disk. A recovery partition that is used again is not always right
+// after its R5.
+BString install_recovery_marker_text(const BPartition* r5);
+// The partition of the R5 that the running recovery system belongs to, on
+// the disk of "recovery", the partition it started from: the one its marker
+// names, whatever is in it now. A marker from before 23 Dec 2026 names
+// none; then it is install_r5_partition_before(). NULL when there is none:
+// recovery then reads and erases nothing, never another system's partition
+// (installer audit of 23 Dec 2026, finding 1).
+BPartition* install_recovery_r5_partition(BPartition* recovery);
 
 // Haiku's string_for_size(), as DriveSetup and Tracker show a size.
 BString install_size_string(off_t bytes);

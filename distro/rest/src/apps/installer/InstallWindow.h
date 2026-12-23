@@ -62,8 +62,8 @@ private:
 				kScreenHow = 0,
 				kScreenDisk,
 				kScreenPartition,
-				kScreenAccount,
 				kScreenLocation,
+				kScreenAccount,
 				kScreenOverview,
 				kScreenInstalling,
 				kScreenFailed,
@@ -124,6 +124,7 @@ private:
 			// Step 2: full screen and Deskbar's installer pill.
 			void				_SaveState(BMessage& state) const;
 			void				_RestoreState(const BMessage& state);
+			void				_KeymapChanged();
 			void				_Rebuild();
 			void				_TellDeskbar();
 			void				_AskToTryR5();

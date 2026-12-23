@@ -469,6 +469,59 @@ install_r5_partition_before(BPartition* recovery)
 }
 
 
+static const char* kMarkerPartition = "r5-partition=";
+
+
+BString
+install_recovery_marker_text(const BPartition* r5)
+{
+	BString text("R5 Operating System recovery partition\n");
+	BString line;
+	line.SetToFormat("%s%" B_PRIdOFF "+%" B_PRIdOFF "\n", kMarkerPartition,
+		r5->Offset(), r5->Size());
+	text << line;
+	return text;
+}
+
+
+BPartition*
+install_recovery_r5_partition(BPartition* recovery)
+{
+	if (recovery == NULL || recovery->Parent() == NULL)
+		return NULL;
+
+	// The marker is root's own file on the running recovery system, a few
+	// lines long (r5_is_recovery_system() checked it).
+	char text[512];
+	BFile marker(R5_RECOVERY_MARKER_PATH, B_READ_ONLY);
+	ssize_t length = marker.InitCheck() == B_OK
+		? marker.Read(text, sizeof(text) - 1) : -1;
+	if (length < 0) {
+		install_log("Recovery: the marker cannot be read");
+		return NULL;
+	}
+	text[length] = '\0';
+	const char* line = strstr(text, kMarkerPartition);
+	if (line == NULL)
+		return install_r5_partition_before(recovery);
+
+	char* end;
+	off_t offset = strtoll(line + strlen(kMarkerPartition), &end, 10);
+	off_t size = *end == '+' ? strtoll(end + 1, NULL, 10) : 0;
+	BPartition* parent = recovery->Parent();
+	for (int32 i = 0; size > 0 && i < parent->CountChildren(); i++) {
+		BPartition* child = parent->ChildAt(i);
+		if (child != recovery && child->Offset() == offset
+			&& child->Size() == size && child->CountChildren() == 0
+			&& !r5_is_recovery_partition_type(child->Type())) {
+			return child;
+		}
+	}
+	install_log("Recovery: no partition at %" B_PRIdOFF " of %" B_PRIdOFF
+		" bytes, where its R5 was", offset, size);
+	return NULL;
+}
+
 
 DiskList::DiskList()
 	:
