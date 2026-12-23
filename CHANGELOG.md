@@ -22,7 +22,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The message is put back on the server, while `mail_daemon` runs or at its next start. The add-on looks for it in the folder first. Then it looks in the server's Trash by its Message-ID (`UID SEARCH`), and moves it back. When it is not there anymore, it sends the file again (`APPEND`). The file gets the new UID.
 - When the message is back on the server already and has a file of its own, the restored file stays as a copy that the add-on does not touch.
 - A message that was moved out of the account and comes back to its folder goes the same way.
-- **Found in review:** a message that was thrown away and restored twice was put in the list twice. The second time took the UID off the file, and the message went to the Trash after a restart. A file is in the list once now, and a file that the folder has already is left as it is. A message that is not completely downloaded is not sent to the server.
+
+- **Found in review:** a message that was thrown away and restored twice was put in the list twice. The second time took the UID off the file, and the message went to the Trash after a restart. A file is in the list once now, and a file that the folder has already is left as it is. A message that is not completely downloaded is not sent to the server.
 
 **Limits.** Only a message that was in the same folder before is put back on the server. Restored into another folder, it is a file on this computer only, and nothing removes it. A message without a Message-ID is not found in the server's Trash: it is sent again, and the old one stays in the Trash. When two messages have the same Message-ID, the one that came into the Trash last comes back, which may be the other one. Mail programs that sort by the time the server got a message show one that was sent again as new. A message of more than 64 MB is not sent again.
 
@@ -38,12 +39,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The moved message is added to the list of messages that were stored in its new folder. So it is not fetched as a new one, and it goes to the server's Trash when it is deleted later.
 - A message file stores the mailbox its UID is from, in `IMAP:mailbox`. Many servers give all folders the same UIDVALIDITY. After a restart in the middle of a move, a moved file could be taken for the message with the same number in its new folder, and be removed with it. Files from before get the name of the folder they are in.
 - In `scripts/imap-test-server.py`, `MOVE`, `UIDPLUS` and the special folders can be turned off.
-- **Found in review, all able to lose mail:**
+
+- **Found in review, all able to lose mail:**
   - A response only counts when it brought data, also for the text of a message. The items in it may come in any order.
   - "OK" on a move does not say that the message was there. When the server does not say what it moved, and the message was not found first, the file stays on the computer. Before, it was removed.
   - A file that is not completely downloaded is not taken over, and a second download of the text no longer comes after the part that was there already.
   - A file is only taken over or removed when it still is the message that was moved.
-  - A move or a flag that waits is dropped when the server numbered the folder again (UIDVALIDITY): the number may be of another message.
   - A folder that is asked for a message before the first check got to it is read then. The add-on waited for it forever.
 
 **Limit.** A message whose text was not downloaded yet is still fetched again after a move.
@@ -61,11 +62,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The old version could also have such moves to the Trash waiting on disk. A waiting move is only sent for a message that is in the list.
 - When the server numbers the folder again (UIDVALIDITY) in the middle of a check or a download, it stops for that folder, and the next check starts over.
 - The flags of a message that nobody asked for, in the middle of a download, were taken for the message before it. They are left alone now.
-- `scripts/imap-test-server.py` is a small IMAP server to test against, with folders in memory. It can drop the connection, leave out a message, and number a folder again.
+- **Found in review, all able to lose mail, and older than this change:**
+  - When the files of a folder could not all be read at the start, the missing ones counted as deleted by the person. Now nothing is taken for deleted then, here or on the server, until a start where all files can be read. The syslog says so.
+  - On a full disk the file of a new message can keep its temporary name. The add-on now looks which name the file really has.
+  - In a folder with more than 500 messages, a check goes in parts. A message that the server refused to move, or that came in, between two parts was removed from this computer at the end of the check. The same happened to a file that could not be opened at that moment.
+  - A move or a flag that waited while the server numbered the folder again went to another message. It is dropped now.
+  - With "Remove mail from server when deleted" off, a deletion was not remembered. Turning it on later moved all those messages to the Trash.
+- A message that the add-on removes itself, because the server no longer has it, leaves the list too.
+- When the text of a message does not come, the texts of the others still do.
+- `scripts/imap-test-server.py` is a small IMAP server to test against, with folders in memory. It can drop the connection, leave out a message, number a folder again, refuse a move and answer a check slowly.
 
 **Limits.** Mail that already went to the Trash this way does not come back by itself. A message that was deleted here just before the first check after the update, and did not go to the Trash on the server yet, is downloaded once more.
 
-**Tested.** The fault was seen in QEMU on an image without this change, with 1200 messages and the connection lost after 100. On the host: `scripts/test-imap-stored-uids.cpp` checks the list, 24 cases, and runs on every pull request; the test server passes its own test (`--self-test`); the changed files compile with the cross compiler. **Not tested:** the fix is not built into an image yet.
+**Tested.** The fault was seen in QEMU on an image without this change, with 1200 messages and the connection lost after 100. On the host: `scripts/test-imap-stored-uids.cpp` checks the list, 29 cases, and runs on every pull request; the test server passes its own test (`--self-test`); the changed files compile with the cross compiler. **Not tested:** the fix is not built into an image yet.
 
 ## 2026-12-23 - Tracker: every screen has its wallpaper right after the start
 

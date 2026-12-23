@@ -353,26 +353,34 @@ public:
 			fUIDs.clear();
 			return B_OK;
 		}
-		// Another check may have fetched some of them in the meantime.
-		MessageUIDList missing;
+		// The next ones. Another check may have fetched some of them in the
+		// meantime.
+		MessageUIDList uids;
 		fRequested.clear();
-		for (size_t i = 0; i < fUIDs.size(); i++) {
-			if (fFolder.NeedsMessage(fUIDs[i])
-				&& fRequested.insert(fUIDs[i]).second)
-				missing.push_back(fUIDs[i]);
+		size_t count = 0;
+		while (count < fUIDs.size() && uids.size() < kMaxFetchEntries) {
+			uint32 uid = fUIDs[count++];
+			if (fFolder.NeedsMessage(uid) && fRequested.insert(uid).second)
+				uids.push_back(uid);
 		}
-		fUIDs.swap(missing);
-		if (fUIDs.empty()) {
+		fUIDs.erase(fUIDs.begin(), fUIDs.begin() + count);
+		if (uids.empty()) {
 			_FetchBodies(worker);
 			return B_OK;
 		}
 		fFetchStatus = B_ENTRY_NOT_FOUND;
 // SPDX-SnippetEnd
 
-		printf("IMAP: fetch %" B_PRIuSIZE "u headers\n", fUIDs.size());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		printf("IMAP: fetch %" B_PRIuSIZE " headers\n", uids.size());
 
-		IMAP::FetchCommand fetch(fUIDs, kMaxFetchEntries,
+		IMAP::FetchCommand fetch(uids, kMaxFetchEntries,
 			IMAP::kFetchHeader | IMAP::kFetchFlags);
+		// What did not fit in the command is for the next one.
+		fUIDs.insert(fUIDs.begin(), uids.begin(), uids.end());
+// SPDX-SnippetEnd
 		fetch.SetListener(this);
 
 		status = protocol.ProcessCommand(fetch);

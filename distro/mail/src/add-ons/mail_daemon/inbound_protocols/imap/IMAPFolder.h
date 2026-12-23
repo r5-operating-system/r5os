@@ -81,6 +81,9 @@ public:
 			uint32				UIDValidity() const { return fUIDValidity; }
 			// The message was never stored here, so it is to be fetched.
 			bool				NeedsMessage(uint32 uid);
+			// The message is not on the server (anymore): the file, if it
+			// still has \a uid, is not one of the server's from now on.
+	static	void				KeepAsCopy(const entry_ref& ref, uint32 uid);
 			// Keeps on disk what MessageStored() added.
 			void				WriteStoredUIDs();
 // SPDX-SnippetEnd
@@ -161,9 +164,6 @@ public:
 			// it is now, and it is the person's own.
 			bool				IsMessage(const entry_ref& ref,
 									uint32 uid) const;
-			// The message is not on the server (anymore): the file, if it
-			// still has \a uid, is not one of the server's from now on.
-	static	void				KeepAsCopy(const entry_ref& ref, uint32 uid);
 
 			// A message file that came back to this folder, from the Trash
 			// or from outside the account. Its UID is one the folder no
@@ -244,7 +244,8 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 
-			bool				_IsFromHere(BNode& node) const;
+			bool				_IsFromHere(BNode& node,
+									status_t& status) const;
 			void				_AddRestored(const RestoredMessage& message);
 			status_t			_RemoveBody(BFile& file) const;
 			status_t			_WriteMailboxName(BNode& node) const;
@@ -281,6 +282,11 @@ private:
 			// What was ever stored here, also when its file is gone by now.
 			StoredUIDs			fStoredUIDs;
 			bool				fStoredUIDsChanged;
+			// There was a list on disk, or it was made from all files.
+			bool				fStoredUIDsKnown;
+			// All files were read. If not, a file that is missing in
+			// fRefMap says nothing.
+			bool				fFolderStateComplete;
 // SPDX-SnippetEnd
 			FolderListener*		fListener;
 			mutex				fLock;
