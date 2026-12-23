@@ -7,16 +7,18 @@
 Each icon is Haiku's folder as Tracker draws it on the home folder (the
 first eight shapes of R_HomeDirIcon, from distro/icons/standard_icons.inc)
 with a badge at the lower left, as large as the floppy on Haiku's
-Downloads folder. The badge is a whole Haiku icon,
+Downloads folder. The badge is a whole icon,
 unmodified, scaled down by a shape transform:
 
 - Documents: the R5 document sheet, Haiku's PDF document icon without its
   flag (haiku/src/data/mime_db/application/pdf, read from git), as the
   Writan document icons (scripts/generate-writan-icons.py), without a label.
-- Pictures, Videos, Music: Haiku's File_Image_3, File_Video and File_Audio
-  artwork, the HVIF exports in distro/icons/haiku-file-icons
-  (darealshinji/haiku-icons, commit e67ecc1ac7).
-
+- Pictures, Music: Haiku's File_Image_3 and File_Audio artwork, the HVIF
+  exports in distro/icons/haiku-file-icons (darealshinji/haiku-icons, commit
+  e67ecc1ac7).
+- Videos: the clapperboard of the video file, from
+  scripts/generate-computer-icons.py (owner, 23 Dec 2026; until then
+  Haiku's video tape).
 - Shared: two people, drawn here (docs/design/ICON-PERSPECTIVE.md,
   section 30, "S1").
 
@@ -60,7 +62,7 @@ BADGE_BOTTOM = 61.0
 FOLDERS = (
 	("kDocumentsFolderIcon", "Documents", "pdf-sheet"),
 	("kPicturesFolderIcon", "Pictures", "File_Image_3"),
-	("kVideosFolderIcon", "Videos", "File_Video"),
+	("kVideosFolderIcon", "Videos", "clapperboard"),
 	("kMusicFolderIcon", "Music", "File_Audio"),
 	("kSharedFolderIcon", "Shared", "two people"),
 )
@@ -393,6 +395,12 @@ def two_people() -> Icon:
 def badge(name: str) -> tuple[Icon, list | None]:
 	if name == "pdf-sheet":
 		return pdf_sheet()
+	if name == "clapperboard":
+		spec = importlib.util.spec_from_file_location("computer_icons",
+			ROOT / "scripts" / "generate-computer-icons.py")
+		computer = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(computer)
+		return parse(computer.clapperboard())
 	if name == "two people":
 		return two_people(), None
 	return parse((SOURCES / f"{name}.hvif").read_bytes())
@@ -404,9 +412,9 @@ def inc_text(icons: list) -> str:
 		"// Haiku's folder from Tracker's R_HomeDirIcon (Open Tracker license,",
 		"// distro/icons/TRACKER_ICON_NOTICE.txt) with an unmodified Haiku icon",
 		"// as the badge, scaled by a shape transform (MIT,",
-		"// distro/icons/HAIKU_ICON_NOTICE.txt). The two people on Shared are R5's",
-		"// (MIT, copyright 2026 R5 Operating System Contributors). Do not add a",
-		"// license header to this file.",
+		"// distro/icons/HAIKU_ICON_NOTICE.txt). The clapperboard on Videos and the",
+		"// two people on Shared are R5's (MIT, copyright 2026 R5 Operating System",
+		"// Contributors). Do not add a license header to this file.",
 		"",
 	]
 	for (name, label, source), data in icons:

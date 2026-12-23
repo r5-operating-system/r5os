@@ -12,6 +12,37 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - New icons for seven old or double ones
+
+**Problem.** A video file was a tape, the power service a lamp, and Input, Device Manager and Time had the same icon as Media, Devices and Clock.
+
+**What changed.** Backgrounds is a painted landscape with a brush, a video file a clapperboard (also on the Videos folder), power_daemon a server with a bolt, VirtualMemory a memory module, Input a keyboard with a mouse, Device Manager a mainboard and Time a calendar with a clock. The Settings pages Wallpaper, Mouse, Virtual memory and Date and time show them too. New `scripts/generate-computer-icons.py`; four rdefs and the type file `video.super` are new copies of Haiku's with only the icon changed.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 33).
+
+**Tested.** Drawn in Python at 16, 32 and 190 pixels; a Python copy of R5's icon renderer gives an outline of 96 to 100 % at 32 pixels (the limit is 90 %). `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the Settings pages, in Device Manager, in the Deskbar and in Tracker. Icon-O-Matic's Check panel is green on every line for all seven; the outline is 97 % for Backgrounds and 100 % for the other six. **Not tested:** the Touchpad page (QEMU has no touchpad) and a real computer.
+
+## 2026-12-23 - Recovery: works only with its own R5, in the person's language and keyboard
+
+**Problem.** Found by reading the code (installer audit, findings 1, 8 and 13).
+
+- With two systems on BFS partitions, for example Haiku in front of R5, Recovery took the first one with a `system/packages` folder. "Erase everything and install R5 again" then erased the other system, and "Copy files" showed its accounts. This came with the fix that tried every BFS partition (audit A9, 9 Dec).
+- Recovery started in English with a US keyboard. It read the settings in `/boot/home`, which are in root's own home since the home layout of 9 Dec. A password with other characters was then refused.
+- The erase question said that all files on the computer go, also next to Windows, which stays.
+
+**What changed.**
+
+- The installer writes in the recovery marker which partition holds its R5: the place and the size on the disk. Recovery reads and erases only that one, and the installer's worker checks it again before it formats. A recovery partition from before this build has no such line; then it is the partition right before it. When that one is not there, Recovery says that R5 was not found and offers nothing.
+- Recovery reads the language and keyboard from root's home, and from the old place on an older R5.
+- Erase takes the language, the keyboard, the time zone and the clock setting along to the new R5.
+- With another system on the disk, the erase question names R5 and says that the others stay.
+
+**Chosen.** Place and size, not the partition's unique GUID: BPartition does not give that GUID, and on one disk two partitions never have the same place. Someone who removes R5 and makes another system's partition with exactly the same place and size still gets that one offered.
+
+**Limit.** An R5 from before this build that used the recovery partition of an earlier R5 is not right before it, so Recovery does not find it. Installing R5 again repairs that.
+
+**Tested.** In QEMU (KVM), with the eight installer and recovery pull requests of 23 December together. After an installation with the Swiss keyboard, Recovery starts with that keyboard and shows the account. On a disk with a Windows partition next to R5, the erase question says that the others stay; the partition table and the Windows partition are the same afterwards, and R5 starts as on the first day. After Erase, the language, keyboard, time zone and clock settings are on the new R5. The marker names the partition of R5. **Not tested:** Haiku in front of R5, a recovery partition without the new line, and a real computer.
+
 ## 2026-12-23 - Installer and Recovery: a copy that fails says so
 
 **Problem.** Found by reading the code (installer audit, finding 2). The copy engine, Haiku's, writes in a thread of its own, and that thread only printed an error. So with a full or broken USB disk Recovery said "Your files are copied", and with a write error on the new disk the installer said that R5 is installed. After a read error the engine closed a file that the writing thread still used, which can crash the installer.
@@ -26,7 +57,7 @@ Recovery compares the size of the files with the free space first. When they do 
 
 **Limit.** The comparison reads all packages again, so an install takes longer; how much was not measured. FAT and exFAT USB disks still lose attributes in Recovery's copy (finding 3).
 
-**Tested.** Compiled by the compile check of the pull request. Not run: it needs QEMU with a nearly full USB image and with a disk that gives errors.
+**Tested.** In QEMU (KVM). An installation compares all packages and finishes. A USB disk that is too full gives "The files need 200.26 KB, and this USB disk has 58.00 KB free. Nothing has been copied." **Does not work yet:** a disk that gives an error for a write during the installation. The kernel does not report that error to `fsync()`, and the installer stayed at the same place for more than three minutes (#5808). **Not tested:** how much longer an installation takes, and a real computer.
 
 ## 2026-12-23 - Archives look like folders in a color
 
