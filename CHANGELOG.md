@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Mail: a broken-off first download no longer moves mail to the Trash
+
+**Problem (found by reading the code, for #5191).** The `imap` add-on downloads a large folder in groups of 500 messages, the newest group first. It stored the UID of each message as the last one it had. When the connection was lost in between, the next check took the older messages, which were never downloaded, for messages that were deleted on this computer, and moved them to the Trash on the server. That needs an account with "delete remote when local" on, as Settings > Online accounts sets it, and more than 500 messages in a folder. A message that could not be stored, with a full disk for example, went the same way.
+
+**What changed.** The last UID only moves when every message up to it was downloaded. After an interruption, the next check gets the ones that are missing.
+
+**Limit.** Mail that went to the Trash on the server this way before does not come back by itself.
+
+**Tested.** The changed files compile with the cross compiler. **Not tested:** not built into an image. The problem itself was not seen, only read; `scripts/imap-test-server.py --messages 1200 --drop-after-headers 100` should show it.
+
 ## 2026-12-23 - Mail: a message moved to another IMAP folder is not fetched again
 
 **Problem.** After a message was moved to another folder of an IMAP account, the moved file still had its old UID. The add-on removed the file, and the next check fetched the message again: it was gone from the new folder for a moment, and was downloaded twice ([#5191](https://github.com/r5-operating-system/r5os/issues/5191)).
