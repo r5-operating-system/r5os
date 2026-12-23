@@ -1798,6 +1798,21 @@ InstallWindow::_FillFailure()
 				break;
 		}
 	}
+	// What was there before the erase does not come back, also when the
+	// erase itself stopped halfway. Free space had nothing on it.
+	InstallPartition* partition = _ChosenPartition();
+	bool erasesDisk = fMode == R5_INSTALL_ERASE_DISK;
+	if (changed && (erasesDisk
+			|| (partition != NULL && !partition->freeSpace))) {
+		BString place = erasesDisk ? diskName
+			: BString(B_TRANSLATE("the chosen partition"));
+		BString gone;
+		gone.SetToFormat(stage == R5_STAGE_PREPARE
+			? B_TRANSLATE("Anything that was on %s before is probably gone.")
+			: B_TRANSLATE("Anything that was on %s before is gone."),
+			place.String());
+		text << " " << gone;
+	}
 	fFailureNote->SetText(text.String());
 
 	BString detail;

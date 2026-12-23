@@ -3950,9 +3950,14 @@ fat_volume_init(vnode* devvp, mount* bsdVolume, const uint64_t fatFlags,
 	// attempt to read the FAT into memory in advance of fillinusemap, to prevent fillinusemap
 	// from doing a separate disk read for each block
 	if (fatVolume->pm_FATsecs > 4) {
-		size_t fatBlocks = fatVolume->pm_FATsecs;
-		block_cache_prefetch(bsdVolume->mnt_cache, static_cast<off_t>(fatVolume->pm_fatblk),
-			&fatBlocks);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Both are in blocks of 512 bytes, the cache counts in sectors.
+		size_t fatBlocks = fatVolume->pm_FATsecs / fatVolume->pm_BlkPerSec;
+		block_cache_prefetch(bsdVolume->mnt_cache,
+			static_cast<off_t>(fatVolume->pm_fatblk / fatVolume->pm_BlkPerSec), &fatBlocks);
+		// SPDX-SnippetEnd
 	}
 
 	// have the inuse map filled in

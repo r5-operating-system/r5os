@@ -177,8 +177,8 @@ BString install_disk_layout(BPartition* disk);
 // be asked.
 status_t install_sector_size(const BDiskDevice& device, uint32& sectorSize);
 // B_NOT_SUPPORTED when R5 cannot start from the disk: the boot loader knows
-// disks with sectors of 512 and 4096 bytes. Another error when the disk cannot
-// be asked. The window greys the disk and the worker refuses it by this, for
+// disks with sectors of 512 bytes, and of 4096 when the computer started through
+// EFI. Another error when the disk cannot be asked. The window greys the disk and the worker refuses it by this, for
 // every way to install, before anything is deleted.
 status_t install_check_sector_size(const BDiskDevice& device);
 // The smallest disk or partition R5 is installed on (4 GB).

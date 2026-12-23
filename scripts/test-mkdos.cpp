@@ -43,6 +43,7 @@ static const uint64 kGiB = 1024 * kMiB;
 // what host_ioctl() answers
 static struct {
 	bool	isPartition;
+	bool	noGeometry;
 	uint32	sectorSize;
 	uint32	physicalSize;
 	uint64	offset;
@@ -61,6 +62,8 @@ host_ioctl(int, int op, void* buffer, size_t)
 	if (!sDisk.isPartition)
 		return -1;
 	if (op == B_GET_GEOMETRY) {
+		if (sDisk.noGeometry)
+			return -1;
 		device_geometry* geometry = (device_geometry*)buffer;
 		memset(geometry, 0, sizeof(*geometry));
 		geometry->bytes_per_sector = sDisk.sectorSize;
@@ -296,6 +299,13 @@ main()
 	sDisk.size = kGiB;
 	check(_dosfs_initialize(-1, 0, "R5 test", "fat 32", kGiB, 0)
 		== B_BAD_VALUE, "refused");
+
+	// a partition of a disk that does not tell its sector size
+	sName = "no geometry";
+	sDisk.sectorSize = sDisk.physicalSize = 4096;
+	sDisk.noGeometry = true;
+	check(_dosfs_initialize(-1, 0, "R5 test", "fat 32", kGiB, 0)
+		== B_ERROR, "refused");
 
 	if (sErrors != 0) {
 		printf("mkdos: %d failed\n", sErrors);

@@ -204,6 +204,11 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 			sectorSize = deviceGeometry.bytes_per_sector;
 		else if (partitionInfo.logical_block_size > 0)
 			sectorSize = partitionInfo.logical_block_size;
+		else {
+			// A guess would make a volume that nothing can read.
+			dprintf("dosfs Error: couldn't get the sector size of the disk\n");
+			return B_ERROR;
+		}
 		// SPDX-SnippetEnd
 #else
 	ASSERT(hasPartitionInfo == false);

@@ -36,6 +36,7 @@
 #include <StringForSize.h>
 #include <StringList.h>
 #include <Volume.h>
+#include <r5_efi_vars.h>
 
 #include "InstallLog.h"
 
@@ -410,6 +411,22 @@ install_sector_size(const BDiskDevice& device, uint32& sectorSize)
 }
 
 
+/*!	Whether the computer started through EFI. The device is there on every
+	EFI start, in Safe mode too, and never on a BIOS start; only x86 computers
+	have a BIOS.
+*/
+static bool
+started_through_efi()
+{
+#if defined(__x86_64__) || defined(__i386__)
+	struct stat info;
+	return stat(R5_EFI_VARS_DEVICE, &info) == 0;
+#else
+	return true;
+#endif
+}
+
+
 status_t
 install_check_sector_size(const BDiskDevice& device)
 {
@@ -423,6 +440,12 @@ install_check_sector_size(const BDiskDevice& device)
 	if (sectorSize != 512 && sectorSize != 4096) {
 		install_log("Disk %" B_PRId32 ": R5 cannot start from sectors of %"
 			B_PRIu32 " bytes", device.ID(), sectorSize);
+		return B_NOT_SUPPORTED;
+	}
+	// Only the EFI loader reads a partition map in sectors of 4096 bytes.
+	if (sectorSize == 4096 && !started_through_efi()) {
+		install_log("Disk %" B_PRId32 ": R5 cannot start from sectors of 4096 "
+			"bytes on a computer that started through BIOS", device.ID());
 		return B_NOT_SUPPORTED;
 	}
 	return B_OK;
