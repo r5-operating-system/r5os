@@ -142,6 +142,9 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/session_env_check" \
 	"$WIN/distro/tests/login/session_env_check.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/mime_own_changes_test" \
+	"$WIN/distro/tests/storage/mime_own_changes_test.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/efi_boot_test" \
 	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/drivers" \
 	-I"$HAIKU/headers/os/drivers" -I"$HAIKU/headers/private/storage" \

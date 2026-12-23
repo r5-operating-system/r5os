@@ -91,9 +91,9 @@ if [ "$(id -u)" = 0 ]; then
 	info "running as uid 0: the change goes through the registrar, not the fixed path"
 fi
 # The person's own database (default_database_location(),
-# distro/user-paths/storage/mime/database_support.cpp): settings/mime_db,
+# distro/user-paths/storage/mime/database_support.cpp): settings/mime_db_changes,
 # not BeOS's beos_mime (round 13 looked there).
-mime=$(/bin/finddir B_USER_SETTINGS_DIRECTORY 2> /dev/null)/mime_db
+mime=$(/bin/finddir B_USER_SETTINGS_DIRECTORY 2> /dev/null)/mime_db_changes
 info "uid $(id -u), MIME database $mime"
 
 # Wait for the desktop.

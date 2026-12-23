@@ -11,7 +11,7 @@
 #include "HomeLock.h"
 #include "KeyStoreCrypto.h"
 #include "KeyStoreProtocol.h"
-#include "MimeDatabaseRefresh.h"
+#include "MimeDatabaseConversion.h"
 
 #include <fs_attr.h>
 #include <Catalog.h>
@@ -697,7 +697,7 @@ create_home(const char* home, uid_t uid, gid_t gid)
 
 	ensure_desktop_links(home, uid, gid);
 	ensure_private_trash(home, uid, gid);
-	refresh_user_mime_db(home, uid, gid);
+	convert_user_mime_db(home, uid, gid);
 	lock_private_homes();
 	return B_OK;
 }

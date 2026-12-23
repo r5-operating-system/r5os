@@ -17,6 +17,7 @@
 // SPDX-License-Identifier: MIT
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 // SPDX-SnippetEnd
 #include <syslog.h>
 
@@ -47,6 +48,144 @@ namespace Storage {
 namespace Mime {
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const char* const kAttributePrefix = "META:";
+static const char* const kRemovedPrefix = "GONE:";
+
+// On an account's file that has changes to a type of another directory.
+// distro/users/MimeDatabaseConversion.cpp has the same name.
+static const char* const kChangesAttribute = "R5:changes";
+
+// With the name of a value: Login wrote it and does not know yet that it is on
+// the disk. After a power cut it is written again, so the mark goes when a
+// program changes the value. MimeDatabaseConversion.cpp has the same name.
+static const char* const kUnsavedPrefix = "R5:new:";
+
+// A program writes a value in two steps: the attribute is empty first. And it
+// can take its own value away between a look and the reading. Then a reader
+// looks again.
+static const int32 kMaxLooks = 3;
+static const useconds_t kLookPause = 1000;
+
+
+//!	The attribute that says the account removed \a attribute.
+static BString
+removed_marker(const char* attribute)
+{
+	// As long as the name it stands for, so it always fits.
+	size_t length = strlen(kAttributePrefix);
+	if (strncmp(attribute, kAttributePrefix, length) == 0)
+		attribute += length;
+	return BString(kRemovedPrefix) << attribute;
+}
+
+
+/*!	An empty attribute is one that is being written, or what a full disk or a
+	power cut left: no value.
+*/
+static bool
+has_value(const BNode& node, const char* attribute)
+{
+	attr_info info;
+	return node.GetAttrInfo(attribute, &info) == B_OK && info.size > 0;
+}
+
+
+static bool
+has_marker(const BNode& node, const char* attribute)
+{
+	attr_info info;
+	return node.GetAttrInfo(removed_marker(attribute), &info) == B_OK;
+}
+
+
+static status_t
+remove_attribute(BNode& node, const char* attribute)
+{
+	status_t status = node.RemoveAttr(attribute);
+	return status == B_ENTRY_NOT_FOUND ? (status_t)B_OK : status;
+}
+
+
+static void
+remove_unsaved_mark(BNode& node, const char* attribute)
+{
+	size_t length = strlen(kAttributePrefix);
+	if (strncmp(attribute, kAttributePrefix, length) == 0)
+		attribute += length;
+	// Nearly always there is none.
+	node.RemoveAttr(BString(kUnsavedPrefix) << attribute);
+}
+
+
+/*!	Whether \a node has this value. Two messages are compared by their
+	fields: "what", their order and the "type" that GetFileExtensions() and
+	the like add do not count.
+*/
+static bool
+has_same_value(BNode& node, const char* attribute, const void* data,
+	size_t length, type_code datatype)
+{
+	attr_info info;
+	if (node.GetAttrInfo(attribute, &info) != B_OK || info.type != datatype
+		|| (datatype != B_MESSAGE_TYPE && info.size != (off_t)length)) {
+		return false;
+	}
+	if (info.size == 0)
+		return length == 0;
+
+	void* buffer = malloc(info.size);
+	if (buffer == NULL)
+		return false;
+	MemoryDeleter bufferDeleter(buffer);
+	if (node.ReadAttr(attribute, datatype, 0, buffer, info.size) != info.size)
+		return false;
+	if (info.size == (off_t)length && memcmp(buffer, data, length) == 0)
+		return true;
+	if (datatype != B_MESSAGE_TYPE)
+		return false;
+
+	BMessage stored;
+	BMessage wanted;
+	if (stored.Unflatten((const char*)buffer, info.size) != B_OK
+		|| wanted.Unflatten((const char*)data, length) != B_OK) {
+		return false;
+	}
+	stored.RemoveName("type");
+	wanted.RemoveName("type");
+	return stored.HasSameData(wanted);
+}
+
+
+/*!	Takes away what IsLeftover() is about: the mark of a file with changes,
+	the app hint, and the marks of removed values.
+*/
+static status_t
+remove_leftovers(BNode& node)
+{
+	BStringList names;
+	char name[B_ATTR_NAME_LENGTH];
+	node.RewindAttrs();
+	while (node.GetNextAttrName(name) == B_OK) {
+		if (strcmp(name, kChangesAttribute) == 0
+			|| strcmp(name, kAppHintAttr) == 0
+			|| strncmp(name, kRemovedPrefix, strlen(kRemovedPrefix)) == 0) {
+			if (!names.Add(name))
+				return B_NO_MEMORY;
+		}
+	}
+	for (int32 i = 0; i < names.CountStrings(); i++) {
+		status_t status = remove_attribute(node, names.StringAt(i));
+		if (status != B_OK)
+			return status;
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 DatabaseLocation::DatabaseLocation()
 	:
 	fDirectories()
@@ -58,6 +197,7 @@ DatabaseLocation::DatabaseLocation()
 	fPersonCount(0),
 	fPersonOwner(0)
 #endif
+	, fKeepsOnlyChanges(false)
 // SPDX-SnippetEnd
 {
 }
@@ -127,6 +267,15 @@ DatabaseLocation::OpenWritableType(const char* type, BNode& _node, bool create,
 		if (nodeToClone.InitCheck() != B_OK)
 			return nodeToClone.InitCheck();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (fKeepsOnlyChanges) {
+			// No copy, and the type itself is not new.
+			return _CreateChangesNode(nodeToClone, type, _node);
+		}
+// SPDX-SnippetEnd
+
 		result = _CopyTypeNode(nodeToClone, type, _node);
 		if (result != B_OK) {
 			_node.Unset();
@@ -144,6 +293,19 @@ DatabaseLocation::OpenWritableType(const char* type, BNode& _node, bool create,
 	result = _CreateTypeNode(type, _node);
 	if (result != B_OK)
 		return result;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fKeepsOnlyChanges) {
+		// The file can be there still, see IsLeftover().
+		result = remove_leftovers(_node);
+		if (result != B_OK) {
+			_node.Unset();
+			return result;
+		}
+	}
+// SPDX-SnippetEnd
 
 	// write the type attribute
 	size_t toWrite = strlen(type) + 1;
@@ -188,11 +350,20 @@ DatabaseLocation::ReadAttribute(const char* type, const char* attribute,
 		return B_BAD_VALUE;
 
 	BNode node;
-	status_t result = OpenType(type, node);
-	if (result != B_OK)
-		return result;
-
-	return node.ReadAttr(attribute, datatype, 0, data, length);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	ssize_t bytesRead;
+	bool isOwn;
+	int32 looks = 0;
+	do {
+		status_t result = _OpenTypeForAttribute(type, attribute, node, &isOwn);
+		if (result != B_OK)
+			return result;
+		bytesRead = node.ReadAttr(attribute, datatype, 0, data, length);
+	} while (bytesRead <= 0 && isOwn && ++looks < kMaxLooks);
+	return bytesRead;
+// SPDX-SnippetEnd
 }
 
 
@@ -210,9 +381,28 @@ DatabaseLocation::ReadAttribute(const char* type, const char* attribute,
 
 	\return A status code.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 DatabaseLocation::ReadMessageAttribute(const char* type, const char* attribute,
 	BMessage& _message) const
+{
+	status_t result;
+	bool isOwn = false;
+	int32 looks = 0;
+	do {
+		result = _ReadMessageAttribute(type, attribute, _message, isOwn);
+	} while (result != B_OK && isOwn && ++looks < kMaxLooks);
+	return result;
+}
+
+
+//!	One look. \a _isOwn: the value was the account's when it was looked up.
+status_t
+DatabaseLocation::_ReadMessageAttribute(const char* type, const char* attribute,
+	BMessage& _message, bool& _isOwn) const
+// SPDX-SnippetEnd
 {
 	if (type == NULL || attribute == NULL)
 		return B_BAD_VALUE;
@@ -220,7 +410,11 @@ DatabaseLocation::ReadMessageAttribute(const char* type, const char* attribute,
 	BNode node;
 	attr_info info;
 
-	status_t result = OpenType(type, node);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t result = _OpenTypeForAttribute(type, attribute, node, &_isOwn);
+// SPDX-SnippetEnd
 	if (result != B_OK)
 		return result;
 
@@ -265,11 +459,21 @@ DatabaseLocation::ReadStringAttribute(const char* type, const char* attribute,
 		return B_BAD_VALUE;
 
 	BNode node;
-	status_t result = OpenType(type, node);
-	if (result != B_OK)
-		return result;
-
-	return node.ReadAttrString(attribute, &_string);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t result;
+	bool isOwn;
+	int32 looks = 0;
+	do {
+		result = _OpenTypeForAttribute(type, attribute, node, &isOwn);
+		if (result != B_OK)
+			return result;
+		result = node.ReadAttrString(attribute, &_string);
+	} while ((result != B_OK || _string.IsEmpty()) && isOwn
+		&& ++looks < kMaxLooks);
+	return result;
+// SPDX-SnippetEnd
 }
 
 
@@ -292,6 +496,15 @@ DatabaseLocation::WriteAttribute(const char* type, const char* attribute,
 {
 	if (type == NULL || attribute == NULL || data == NULL)
 		return B_BAD_VALUE;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fKeepsOnlyChanges) {
+		return _WriteChange(type, attribute, data, length, datatype,
+			_didCreate);
+	}
+// SPDX-SnippetEnd
 
 	BNode node;
 	status_t result = OpenWritableType(type, node, true, _didCreate);
@@ -350,6 +563,13 @@ DatabaseLocation::DeleteAttribute(const char* type, const char* attribute) const
 {
 	if (type == NULL || attribute == NULL)
 		return B_BAD_VALUE;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fKeepsOnlyChanges)
+		return _DeleteWithMarker(type, attribute);
+// SPDX-SnippetEnd
 
 	BNode node;
 	status_t result = OpenWritableType(type, node, false);
@@ -615,6 +835,52 @@ DatabaseLocation::GetIconForType(const char* type, const char* fileType,
 		largeIconAttrName = kLargeIconAttr;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fKeepsOnlyChanges) {
+		// The vector icon and the old bitmaps can be in different files. As in
+		// BIconUtils::GetIcon(): a B_CMAP8 icon prefers the bitmap, any other
+		// the vector icon, and takes the bitmap by its own size.
+		bool preferBitmap = _icon.ColorSpace() == B_CMAP8;
+		if (!preferBitmap) {
+			which = _icon.Bounds().IntegerWidth() + 1 >= B_LARGE_ICON
+				? B_LARGE_ICON : B_MINI_ICON;
+		}
+		const BString& bitmapAttrName = which < B_LARGE_ICON
+			? smallIconAttrName : largeIconAttrName;
+
+		int32 looks = 0;
+		for (int32 i = 0; i < 2; i++) {
+			bool bitmap = (i == 0) == preferBitmap;
+			bool isOwn;
+			result = _OpenTypeForAttribute(type,
+				bitmap ? bitmapAttrName : vectorIconAttrName, node, &isOwn);
+			if (result != B_OK)
+				continue;
+			if (bitmap && !isOwn && _HasOwnValue(type, vectorIconAttrName)) {
+				// The system's bitmap is of the icon that the account's vector
+				// icon came in place of.
+				result = B_ENTRY_NOT_FOUND;
+				continue;
+			}
+			if (bitmap) {
+				result = BIconUtils::GetCMAP8Icon(&node, smallIconAttrName,
+					largeIconAttrName, which, &_icon);
+			} else {
+				// without a name for the bitmaps: only the vector icon
+				result = BIconUtils::GetIcon(&node, vectorIconAttrName, "", "",
+					which, &_icon);
+			}
+			if (result == B_OK)
+				break;
+			if (isOwn && ++looks < kMaxLooks)
+				i--;
+		}
+		return result;
+	}
+// SPDX-SnippetEnd
+
 	return BIconUtils::GetIcon(&node, vectorIconAttrName, smallIconAttrName,
 		largeIconAttrName, which, &_icon);
 }
@@ -641,9 +907,28 @@ DatabaseLocation::GetIconForType(const char* type, const char* fileType,
 	\retval B_OK Success.
 	\retval B_ENTRY_NOT_FOUND No vector icon existed for the given type.
 */
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 status_t
 DatabaseLocation::GetIconForType(const char* type, const char* fileType,
 	uint8*& _data, size_t& _size)
+{
+	status_t result;
+	bool isOwn = false;
+	int32 looks = 0;
+	do {
+		result = _GetVectorIconForType(type, fileType, _data, _size, isOwn);
+	} while (result != B_OK && isOwn && ++looks < kMaxLooks);
+	return result;
+}
+
+
+//!	One look, as _ReadMessageAttribute().
+status_t
+DatabaseLocation::_GetVectorIconForType(const char* type, const char* fileType,
+	uint8*& _data, size_t& _size, bool& _isOwn) const
+// SPDX-SnippetEnd
 {
 	if (type == NULL)
 		return B_BAD_VALUE;
@@ -661,6 +946,13 @@ DatabaseLocation::GetIconForType(const char* type, const char* fileType,
 		iconAttrName << kIconAttrPrefix << BString(fileType).ToLower();
 	else
 		iconAttrName = kIconAttr;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (fKeepsOnlyChanges)
+		result = _OpenTypeForAttribute(type, iconAttrName, node, &_isOwn);
+// SPDX-SnippetEnd
 
 	// get info about attribute for that name
 	attr_info info;
@@ -683,6 +975,12 @@ DatabaseLocation::GetIconForType(const char* type, const char* fileType,
 				info.size);
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (result == B_OK && bytesRead < 0)
+			result = bytesRead;
+// SPDX-SnippetEnd
 		if (bytesRead >= 0)
 			result = bytesRead == info.size ? B_OK : B_FILE_ERROR;
 
@@ -802,6 +1100,14 @@ DatabaseLocation::_OpenType(const char* type, BNode& _node, int32& _index) const
 // SPDX-SnippetEnd
 		attr_info attrInfo;
 		if (result == B_OK && _node.GetAttrInfo(kTypeAttr, &attrInfo) == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (i == 0 && _IsLeftover(type, _node)) {
+				_node.Unset();
+				return B_ENTRY_NOT_FOUND;
+			}
+// SPDX-SnippetEnd
 			_index = i;
 			return B_OK;
 		}
@@ -835,6 +1141,311 @@ DatabaseLocation::IsAcceptedNode(int32 index, const BNode& node) const
 		&& strcmp(info.fsh_name, "packagefs") == 0;
 }
 #endif
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+DatabaseLocation::MakeEmpty()
+{
+	fDirectories.MakeEmpty();
+	fPersonCount = 0;
+	fKeepsOnlyChanges = false;
+}
+
+
+//!	Opens the file of a type in one directory, by the rules of _OpenType().
+status_t
+DatabaseLocation::_OpenTypeAt(const char* type, int32 index, BNode& _node) const
+{
+	status_t result = _node.SetTo(_TypeToFilename(type, index));
+	if (result != B_OK)
+		return B_ENTRY_NOT_FOUND;
+#if defined(__HAIKU__) && !defined(HAIKU_HOST_PLATFORM_HAIKU)
+	if (!IsAcceptedNode(index, _node)) {
+		_node.Unset();
+		return B_ENTRY_NOT_FOUND;
+	}
+#endif
+	attr_info info;
+	if (_node.GetAttrInfo(kTypeAttr, &info) != B_OK) {
+		_node.Unset();
+		return B_ENTRY_NOT_FOUND;
+	}
+	return B_OK;
+}
+
+
+//!	The type without the account's changes: not from the first directory.
+status_t
+DatabaseLocation::_OpenTypeBelow(const char* type, BNode& _node) const
+{
+	int32 count = fDirectories.CountStrings();
+	for (int32 i = 1; i < count; i++) {
+		if (_OpenTypeAt(type, i, _node) == B_OK)
+			return B_OK;
+	}
+	return B_ENTRY_NOT_FOUND;
+}
+
+
+/*!	Opens the file that \a attribute of \a type is read from.
+	B_ENTRY_NOT_FOUND when there is no such type, or when the account removed
+	the attribute. The file does not have to have the attribute. \a _isOwn is
+	set when the account's file has it: only that one can change between this
+	call and the reading.
+*/
+status_t
+DatabaseLocation::_OpenTypeForAttribute(const char* type,
+	const char* attribute, BNode& _node, bool* _isOwn) const
+{
+	if (_isOwn != NULL)
+		*_isOwn = false;
+	if (!fKeepsOnlyChanges)
+		return OpenType(type, _node);
+
+	bool hasOwn = _OpenTypeAt(type, 0, _node) == B_OK;
+	for (int32 looks = 0; hasOwn && looks < kMaxLooks; looks++) {
+		bool hasMarker = !has_value(_node, attribute)
+			&& has_marker(_node, attribute);
+		// A program may have set the value again and removed the marker since
+		// the first look.
+		if (!hasMarker && has_value(_node, attribute)) {
+			if (_isOwn != NULL)
+				*_isOwn = true;
+			return B_OK;
+		}
+		if (hasMarker) {
+			_node.Unset();
+			return B_ENTRY_NOT_FOUND;
+		}
+		attr_info info;
+		if (_node.GetAttrInfo(attribute, &info) != B_OK)
+			break;
+		// It is there and empty.
+		usleep(kLookPause);
+	}
+
+	if (_OpenTypeBelow(type, _node) == B_OK)
+		return B_OK;
+	return hasOwn ? _OpenTypeAt(type, 0, _node) : B_ENTRY_NOT_FOUND;
+}
+
+
+bool
+DatabaseLocation::_HasOwnValue(const char* type, const char* attribute) const
+{
+	BNode own;
+	return _OpenTypeAt(type, 0, own) == B_OK && has_value(own, attribute);
+}
+
+
+bool
+DatabaseLocation::IsLeftover(const char* type) const
+{
+	BNode own;
+	return type != NULL && fKeepsOnlyChanges
+		&& _OpenTypeAt(type, 0, own) == B_OK && _IsLeftover(type, own);
+}
+
+
+/*!	The first start of a program with its type in a package writes the app hint
+	into the account's file. That and a removed value do not make a type.
+*/
+bool
+DatabaseLocation::_IsLeftover(const char* type, BNode& own) const
+{
+	attr_info info;
+	if (!fKeepsOnlyChanges
+		|| own.GetAttrInfo(kChangesAttribute, &info) != B_OK) {
+		return false;
+	}
+	char name[B_ATTR_NAME_LENGTH];
+	own.RewindAttrs();
+	while (own.GetNextAttrName(name) == B_OK) {
+		if (strncmp(name, kAttributePrefix, strlen(kAttributePrefix)) == 0
+			&& strcmp(name, kTypeAttr) != 0 && strcmp(name, kAppHintAttr) != 0
+			&& has_value(own, name)) {
+			return false;
+		}
+	}
+	return !IsShipped(type);
+}
+
+
+bool
+DatabaseLocation::IsShipped(const char* type) const
+{
+	BNode node;
+	return type != NULL && _OpenTypeBelow(type, node) == B_OK;
+}
+
+
+bool
+DatabaseLocation::HasOwnChanges(const char* type,
+	const char* const* attributes, int32 count) const
+{
+	BNode own;
+	if (type == NULL || !fKeepsOnlyChanges
+		|| _OpenTypeAt(type, 0, own) != B_OK || !IsShipped(type)) {
+		return false;
+	}
+	for (int32 i = 0; i < count; i++) {
+		if (has_value(own, attributes[i]) || has_marker(own, attributes[i]))
+			return true;
+	}
+	return false;
+}
+
+
+status_t
+DatabaseLocation::OpenTypeNodes(const char* type, BNode& _own,
+	BNode& _below) const
+{
+	_below.Unset();
+	if (!fKeepsOnlyChanges)
+		return OpenType(type, _own);
+	if (type == NULL)
+		return B_BAD_VALUE;
+
+	bool hasOwn = _OpenTypeAt(type, 0, _own) == B_OK;
+	if (_OpenTypeBelow(type, _below) == B_OK)
+		return B_OK;
+	if (hasOwn && _IsLeftover(type, _own)) {
+		_own.Unset();
+		hasOwn = false;
+	}
+	return hasOwn ? B_OK : B_ENTRY_NOT_FOUND;
+}
+
+
+/*static*/ bool
+DatabaseLocation::HaveAttribute(const BNode& own, const BNode& below,
+	const char* attribute)
+{
+	attr_info info;
+	if (below.InitCheck() != B_OK)
+		return own.GetAttrInfo(attribute, &info) == B_OK;
+	if (own.InitCheck() == B_OK) {
+		if (has_value(own, attribute))
+			return true;
+		if (has_marker(own, attribute))
+			return false;
+	}
+	return below.GetAttrInfo(attribute, &info) == B_OK;
+}
+
+
+/*!	Makes the account's file for a type that \a below is the file of. It has
+	only the name of the type, which says nothing about its values, and before
+	that the mark that it is a file with changes.
+*/
+status_t
+DatabaseLocation::_CreateChangesNode(BNode& below, const char* type,
+	BNode& _node) const
+{
+	// The name as the system writes it: file names are in lower case.
+	BString name;
+	if (below.ReadAttrString(kTypeAttr, &name) != B_OK || name.IsEmpty())
+		name = type;
+
+	status_t result = _CreateTypeNode(type, _node);
+	if (result == B_OK) {
+		bool changes = true;
+		ssize_t written = _node.WriteAttr(kChangesAttribute, B_BOOL_TYPE, 0,
+			&changes, sizeof(changes));
+		if (written != (ssize_t)sizeof(changes))
+			result = written < 0 ? (status_t)written : (status_t)B_FILE_ERROR;
+	}
+	if (result == B_OK) {
+		ssize_t size = name.Length() + 1;
+		ssize_t written = _node.WriteAttr(kTypeAttr, B_STRING_TYPE, 0,
+			name.String(), size);
+		if (written != size)
+			result = written < 0 ? (status_t)written : (status_t)B_FILE_ERROR;
+	}
+	if (result != B_OK)
+		_node.Unset();
+	return result;
+}
+
+
+/*!	WriteAttribute() for an account. A value that the system has too is not
+	kept: the type then follows the system again.
+*/
+status_t
+DatabaseLocation::_WriteChange(const char* type, const char* attribute,
+	const void* data, size_t length, type_code datatype, bool* _didCreate) const
+{
+	if (_didCreate != NULL)
+		*_didCreate = false;
+
+	BNode node;
+	BString marker = removed_marker(attribute);
+	if (_OpenTypeBelow(type, node) == B_OK
+		&& has_same_value(node, attribute, data, length, datatype)) {
+		if (_OpenTypeAt(type, 0, node) != B_OK)
+			return B_OK;
+		status_t result = remove_attribute(node, marker);
+		if (result == B_OK)
+			result = remove_attribute(node, attribute);
+		if (result == B_OK)
+			remove_unsaved_mark(node, attribute);
+		return result;
+	}
+
+	status_t result = OpenWritableType(type, node, true, _didCreate);
+	if (result != B_OK)
+		return result;
+
+	ssize_t written = node.WriteAttr(attribute, datatype, 0, data, length);
+	if (written != (ssize_t)length) {
+		// Half a value is worse than the system's.
+		node.RemoveAttr(attribute);
+		return written < 0 ? (status_t)written : (status_t)B_FILE_ERROR;
+	}
+	remove_unsaved_mark(node, attribute);
+	// The value counts from here on; the marker goes last, so that nobody
+	// sees the system's value in between.
+	return remove_attribute(node, marker);
+}
+
+
+/*!	DeleteAttribute() for an account: a value that the system has is hidden
+	with a marker.
+*/
+status_t
+DatabaseLocation::_DeleteWithMarker(const char* type,
+	const char* attribute) const
+{
+	BNode node;
+	attr_info info;
+	if (_OpenTypeBelow(type, node) != B_OK
+		|| node.GetAttrInfo(attribute, &info) != B_OK) {
+		status_t result = _OpenTypeAt(type, 0, node);
+		if (result == B_OK)
+			result = node.RemoveAttr(attribute);
+		if (result == B_OK)
+			remove_unsaved_mark(node, attribute);
+		return result;
+	}
+
+	status_t result = OpenWritableType(type, node, true);
+	if (result != B_OK)
+		return result;
+	if (has_marker(node, attribute) && !has_value(node, attribute))
+		return B_ENTRY_NOT_FOUND;
+
+	bool removed = true;
+	ssize_t written = node.WriteAttr(removed_marker(attribute), B_BOOL_TYPE, 0,
+		&removed, sizeof(removed));
+	if (written != (ssize_t)sizeof(removed))
+		return written < 0 ? (status_t)written : (status_t)B_FILE_ERROR;
+	remove_unsaved_mark(node, attribute);
+	return remove_attribute(node, attribute);
+}
 // SPDX-SnippetEnd
 
 
