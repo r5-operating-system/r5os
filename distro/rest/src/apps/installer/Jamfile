@@ -25,15 +25,20 @@ Application Installer :
 	AccountPage.cpp
 	CopyEngine.cpp
 	DiskList.cpp
+	DiskPreparation.cpp
 	EraseAlert.cpp
 	EULAWindow.cpp
 	InstallerApp.cpp
 	InstallerDefs.cpp
+	InstallAccounts.cpp
 	InstallLog.cpp
+	InstallSettings.cpp
 	InstallViews.cpp
 	InstallWindow.cpp
+	LoaderInstall.cpp
 	LocationPage.cpp
 	NtfsResize.cpp
+	PartitionTools.cpp
 	ProgressReporter.cpp
 	SystemChecks.cpp
 	UnzipEngine.cpp
