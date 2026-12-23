@@ -4,8 +4,8 @@ Gegenereerd door `scripts/tracker-report.py`. Niet met de hand bewerken.
 
 | R5-status | Aantal |
 |---|---|
-| open | 3647 |
-| in-progress | 8 |
+| open | 3644 |
+| in-progress | 11 |
 | fixed | 171 |
 | wontfix | 0 |
 | not-applicable | 110 |
@@ -79,7 +79,10 @@ Nog open in R5OS: **2359** bugs, **1244** enhancements, rest overig (van 3655 op
 | [#8319](https://dev.haiku-os.org/ticket/8319) | assigned | Network & Internet/IPv6 | Haiku needs IPv6 Duplicate Address Detection | cursor/ipv6-finish |
 | [#8940](https://dev.haiku-os.org/ticket/8940) | new | Preferences | optional user login (screen) similar to BeLogin but homegrown supported | cursor/session-user |
 | [#16318](https://dev.haiku-os.org/ticket/16318) | new | Printing | IPP-Everywhere and AirPrint - Print support the XXIst century way | cursor/zeroconf-1042 |
+| [#17058](https://dev.haiku-os.org/ticket/17058) | reopened | Network & Internet/TCP | [tcp] crashes in EndpointManager::Unbind on power off | claude/net-socket-lifetime |
 | [#18970](https://dev.haiku-os.org/ticket/18970) | assigned | User Interface | Various dark mode problems (easy) |  |
+| [#19025](https://dev.haiku-os.org/ticket/19025) | new | Network & Internet/TCP | Kdl in net_socket_private destructor | claude/net-socket-lifetime |
+| [#20398](https://dev.haiku-os.org/ticket/20398) | new | Network & Internet/IPv4 | KDL after `socket_release` | claude/net-socket-lifetime |
 
 ## Gefixt in R5OS
 
@@ -251,5 +254,5 @@ Nog open in R5OS: **2359** bugs, **1244** enhancements, rest overig (van 3655 op
 | [#2532](https://dev.haiku-os.org/ticket/2532) | assigned | Drivers/Graphics/NeoMagic | broken Video/Audio on Dell Latitude LS [NeoMagic chipset] |  |
 | [#2551](https://dev.haiku-os.org/ticket/2551) | assigned | Applications/Tracker | [Tracker]: Copy To shows wrong content of Desktop directory when selecting a bfs volume on a usb stick |  |
 | [#2615](https://dev.haiku-os.org/ticket/2615) | assigned | Kits/Interface Kit | Improved keyboard navigation with triggers |  |
-| … | | | *3567 meer in r5-status.tsv* | |
+| … | | | *3564 meer in r5-status.tsv* | |
 

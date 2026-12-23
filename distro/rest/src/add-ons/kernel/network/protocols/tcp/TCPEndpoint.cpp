@@ -534,6 +534,7 @@ TCPEndpoint::TCPEndpoint(net_socket* socket)
 	fFlags(FLAG_OPTION_WINDOW_SCALE | FLAG_OPTION_TIMESTAMP
 		| FLAG_OPTION_SACK_PERMITTED | FLAG_AUTO_RECEIVE_BUFFER_SIZE)
 {
+	fLocalAddressPicked = false;
 	// TODO: to be replaced with a real read/write locking strategy!
 	mutex_init(&fLock, "tcp lock");
 
@@ -561,6 +562,12 @@ TCPEndpoint::~TCPEndpoint()
 
 	T(APICall(this, "destructor"));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// a timer hook that waits for the lock must not send or set timers
+	fState = CLOSED;
+	// SPDX-SnippetEnd
 	_CancelConnectionTimers();
 	gStackModule->cancel_timer(&fTimeWaitTimer);
 	T(TimerSet(this, "time-wait", -1));
@@ -751,6 +758,17 @@ TCPEndpoint::Connect(const sockaddr* address)
 		address = (sockaddr *)&_address;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The route of an earlier connection of this socket was for another peer.
+	if (fRoute != NULL) {
+		gDatalinkModule->put_route(Domain(), fRoute);
+		fRoute = NULL;
+		fFlags &= ~FLAG_LOCAL;
+	}
+	// SPDX-SnippetEnd
+
 	status_t status = _PrepareSendPath(address);
 	if (status < B_OK)
 		return status;
@@ -767,6 +785,13 @@ TCPEndpoint::Connect(const sockaddr* address)
 	// send() of this connection once it is CLOSED
 	fFlags &= ~FLAG_WAS_ESTABLISHED;
 	socket->error = B_OK;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nor does it end like that one: Free() keeps this connection until what
+	// was written is sent.
+	fFlags &= ~FLAG_DELETE_ON_CLOSE;
 	// SPDX-SnippetEnd
 	fState = SYNCHRONIZE_SENT;
 	T(State(this));
@@ -857,6 +882,14 @@ TCPEndpoint::Bind(const sockaddr *address)
 
 	if (fState != CLOSED)
 		return EISCONN;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// socket_bind() checks this without a lock: two threads can get here
+	if (IsBound())
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	return fManager->Bind(this, address);
 }
@@ -2028,6 +2061,13 @@ TCPEndpoint::_Spawn(TCPEndpoint* parent, tcp_segment_header& segment,
 	// send SYN+ACK
 	if (_SendAcknowledge() != B_OK) {
 		T(Error(this, "sending failed", __LINE__));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// no timer runs yet, so nothing else would end this child
+		fState = CLOSED;
+		T(State(this));
+		// SPDX-SnippetEnd
 		return DROP;
 	}
 
@@ -2081,6 +2121,15 @@ TCPEndpoint::_ListenReceive(tcp_segment_header& segment, net_buffer* buffer)
 	}
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Once the SYN-ACK is out, the peer can reset the connection, or it can be
+	// accepted and closed, and the only reference to it is the parent's.
+	if (!gSocketModule->acquire_socket(newSocket))
+		return DROP;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 	// SPDX-License-Identifier: MIT
 	TCPEndpoint* child = (TCPEndpoint*)newSocket->first_protocol;
@@ -2088,6 +2137,7 @@ TCPEndpoint::_ListenReceive(tcp_segment_header& segment, net_buffer* buffer)
 	// Defer set_aborted() until the child lock is released.
 	if (child->State() == CLOSED)
 		gSocketModule->set_aborted(newSocket);
+	gSocketModule->release_socket(newSocket);
 	return action;
 	// SPDX-SnippetEnd
 }
@@ -3384,11 +3434,27 @@ TCPEndpoint::_PrepareSendPath(const sockaddr* peer)
 			fFlags |= FLAG_LOCAL;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A local address that an earlier route picked belongs to that route; the
+	// port stays, and so does an address the program bound.
+	SocketAddressStorage local(AddressModule());
+	local.SetTo(*LocalAddress());
+	if (fLocalAddressPicked) {
+		uint16 port = local.Port();
+		local.SetToEmpty();
+		local.SetPort(port);
+	}
+	bool pick = local.IsEmpty(false);
+
 	// make sure connection does not already exist
-	status_t status = fManager->SetConnection(this, *LocalAddress(), peer,
+	status_t status = fManager->SetConnection(this, *local, peer,
 		fRoute->interface_address->local);
 	if (status < B_OK)
 		return status;
+	fLocalAddressPicked = pick;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper

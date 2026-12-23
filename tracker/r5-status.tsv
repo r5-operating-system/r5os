@@ -2503,7 +2503,7 @@ id	r5_status	branch	commit	notes
 17049	open			
 17055	open			
 17056	open			
-17058	open			
+17058	in-progress	claude/net-socket-lifetime		Use after free paths at the end of a socket fixed from the code (stale entry in the connection table; Haiku's 53893f6339 and fe8f7e314e were in R5 already). Stress in QEMU, 45 s, without a panic. The crash was never reproduced, so the ticket stays open.
 17059	open			
 17060	open			
 17063	open			
@@ -3261,7 +3261,7 @@ id	r5_status	branch	commit	notes
 19019	open			
 19022	open			
 19023	open			
-19025	open			
+19025	in-progress	claude/net-socket-lifetime		Use after free paths at the end of a socket fixed from the code (stale entry in the connection table, reference count, parent under its lock). Stress in QEMU, 45 s, without a panic. The crash was never reproduced, so the ticket stays open.
 19026	open			
 19027	open			
 19029	not-applicable			Haiku website/Trac/Gerrit; not in the R5 image
@@ -3899,7 +3899,7 @@ id	r5_status	branch	commit	notes
 20390	open			
 20391	open			
 20397	open			
-20398	open			
+20398	in-progress	claude/net-socket-lifetime		Use after free paths at the end of a socket fixed from the code (reference count tested and raised in one step, parent under its lock). Stress in QEMU, 45 s, without a panic. The crash was never reproduced, so the ticket stays open.
 20400	fixed			TSC conversion: skip 0 CPUID/MSR/hypervisor/PIT divisors in arch_timer.cpp (apply-kernel-bugs.py)
 20401	open			
 20402	open			
