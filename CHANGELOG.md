@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Network: TCP sockets that are used again, and four use after free paths
+
+**Problem.** The issue list has kernel crashes around the end of a TCP socket: #4003 (Haiku #20398), #3364 (#19025) and #2608 (#17058). None has steps to reproduce. Reading the code from those traces turned up faults that explain that kind of crash, and two that lose data.
+
+**What changed.**
+- **Connecting a socket again.** `SetConnection()` changed an endpoint's addresses, which are its key in the connection table, before taking it out. The old entry stayed behind and pointed to freed memory once the socket was gone. It is taken out first now. The same socket can connect again to the same port, which failed with "Address already in use".
+- **Data lost at close.** A socket that connected after a failed attempt kept the flag "delete on close", so `close()` threw away what was not sent yet.
+- **Route of the old peer.** Such a socket also kept the route and the source address of the first peer. It takes new ones now; an address the program bound stays.
+- **Sockets that are being deleted.** `socket_acquire()` and netstat's `socket_get_next_stat()` looked at the reference count and then raised it; in between the socket could be deleted. Both do it in one step now. The second also leaked a reference.
+- **A listening socket that closes.** `RemoveFromParent()` and `socket_connected()` used the parent without the lock, and `_ListenReceive()` used a new connection without a reference.
+- **`bind()`.** Two threads could bind one endpoint twice, and `socket->address` was written before the protocol had accepted it.
+
+**Also checked.** Haiku's own fixes for #17058 (`53893f6339`, `fe8f7e314e`) are already in R5. For the deadlock of #2894 (Haiku #17802) the lock orders of endpoint, parent, manager and timers were read; no inversion was found.
+
+**Limits.** No crash was seen in the old build either, so the link with the three tickets comes from the code. #2894 stays open.
+
+**Tested.** A new test program in QEMU (KVM), on the build before and after. Before: connecting again fails, 61,440 of 126,975 bytes arrive after `close()`, and the stress threads hang. After: all bytes arrive, and 45 seconds of connecting again, resets, full backlogs, `bind()` races and netstat (about two million connections on a full backlog) end without a panic. 600 UNIX socket pairs and 50 UNIX clients work and have their addresses, and a socket that goes from 127.0.0.1 to another host takes the address of the network card. Two independent reviews of the code; the findings are fixed. Not tested on hardware.
+
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 
 **Problem.** Keyboard, Special keys showed a warning next to Option and Command on the default layout. US-International has right Alt as Option, so that it works as AltGr; that is how the layout is meant, not a mistake (#5676).
