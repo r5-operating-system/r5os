@@ -20,6 +20,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The changed function ran on the host with small stand-ins and AddressSanitizer. `LaunchDaemon.cpp` compiles with the cross compiler. **Not tested:** in R5. **Limit:** a program that registers its event again does not reach the jobs that were waiting for it ([#5873](https://github.com/r5-operating-system/r5os/issues/5873), from reading the code).
 
+## 2026-12-23 - Software update: says so when a channel is not published
+
+**Problem.** When the update channel has no `channel.json` (the server answers 404), Software update showed "GET /channel.json: Interrupted system call". A request that stops at an HTTP error ends with `B_INTERRUPTED`, and the update service looked at that before it looked at the answer of the server.
+
+**What changed.** The answer of the server comes first. The page now says "There is nothing on this update channel yet. It has not been published."
+
+- Another HTTP error says "The update server answered with an error (HTTP 503)."
+- Without a network it says "The update server cannot be found. Is there a network connection?"
+- A connection that breaks off is named too, with the reason. A missing package or signature is named by its file.
+- The method, the address and the code are in the syslog.
+
+**Limit.** The update service writes these texts, and they are in English, like its other messages.
+
+**Tested.** On the host: `Channel.cpp` compiles with the cross compiler. In QEMU: a channel without anything on it says "There is nothing on this update channel yet. It has not been published." **Not tested:** without a network.
+
 ## 2026-12-23 - Settings: gray text can be read in dark mode
 
 **Problem.** On the File types page, "(from the group)" under the icon was dark on dark in dark mode. The color was the panel's own color made darker with `B_DISABLED_LABEL_TINT`. That tint only darkens, so it works on a light panel alone.
