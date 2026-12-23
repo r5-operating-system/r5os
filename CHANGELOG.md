@@ -118,7 +118,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem.** Haiku's hand bell did not fit the other icons.
 
-**What changed.** Sounds and the Sound page of Settings show a wooden speaker with two blue sound waves. New `scripts/generate-sounds-icon.py`.
+**What changed.** Sounds and the Sound page of Settings show a wooden speaker with two blue sound waves. New `scripts/generate-sounds-icon.py`. The keys of the Shortcuts icon are 4 % smaller: the point of their shadow was cut off at the right edge.
 
 **Chosen.** By the owner from two rounds of sketches (`docs/design/ICON-PERSPECTIVE.md`, section 29).
 

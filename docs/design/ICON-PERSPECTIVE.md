@@ -687,7 +687,7 @@ Measured at 32 px, three icons had too little black round them: Shortcuts 70 %, 
 
 ![Now and new](icon-perspective/outlines-round1.png)
 
-**Chosen (owner, 22 Dec 2026):** a black line round all of them. For Shortcuts V2, with the pressed keys themselves blue, but without Haiku's leaf. All three measure 100 % now. `scripts/generate-key-icons.py` writes Shortcuts and Keymap, `scripts/generate-login-icon.py` writes Login.
+**Chosen (owner, 22 Dec 2026):** a black line round all of them. For Shortcuts V2, with the pressed keys themselves blue, but without Haiku's leaf. All three measure 100 % now. `scripts/generate-key-icons.py` writes Shortcuts and Keymap, `scripts/generate-login-icon.py` writes Login. On 23 Dec 2026 the keys of Shortcuts became 4 % smaller, because the point of the shadow was cut off at the right edge.
 
 ## 26. Tracker and Deskbar (from 22 Dec 2026)
 
