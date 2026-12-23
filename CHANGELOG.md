@@ -24,7 +24,6 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** `BackgroundImage.cpp` and `DeskWindow.cpp` compile with the cross compiler. `scripts/multiscreen-wallpaper-guest.sh` has a new step that restarts Tracker while both screens are on. **Not tested:** the fix and that step have not run yet, in QEMU or on hardware.
 
-
 ## 2026-12-23 - app_server: arcs with a gradient, direct windows and shared images
 
 **Problem.** The other five findings of the outside review of the GPU code ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)); the numbers are the review's.
