@@ -59,6 +59,24 @@ public:
 		return true;
 	}
 
+	//!	Returns false when \a uid is not there.
+	bool Remove(uint32 uid)
+	{
+		if (!Contains(uid))
+			return false;
+
+		RangeMap::iterator range = std::prev(fRanges.upper_bound(uid));
+		uint32 first = range->first;
+		uint32 last = range->second;
+		if (first == uid)
+			fRanges.erase(range);
+		else
+			range->second = uid - 1;
+		if (last != uid)
+			fRanges[uid + 1] = last;
+		return true;
+	}
+
 	std::string ToString(uint32 uidValidity) const
 	{
 		std::string text = std::to_string(uidValidity) + " (";

@@ -237,12 +237,26 @@ public:
 			IMAP::FetchCommand fetch(fUID, fUID, IMAP::kFetchBody);
 			fetch.SetListener(this);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Until the text comes in: the message may be gone.
+			fFetchStatus = B_ENTRY_NOT_FOUND;
+			fRef = entry_ref();
+// SPDX-SnippetEnd
 			status = protocol.ProcessCommand(fetch);
 		}
 		if (status == B_OK)
 			status = fFetchStatus;
 		if (status != B_OK)
 			fFolder.StoringBodyFailed(fRef, fUID, status);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Gone on the server or here: the other messages still come.
+		if (status == B_ENTRY_NOT_FOUND)
+			return B_OK;
+// SPDX-SnippetEnd
 
 		return status;
 	}
@@ -272,11 +286,18 @@ public:
 		return true;
 	}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	virtual void FetchedData(uint32 fetchFlags, uint32 uid, uint32 flags)
 	{
-		if (fFetchStatus == B_OK)
-			fFolder.BodyStored(fRef, fFile, uid);
+		// Only once, with the text (BodyStored() closes the file), and not
+		// for the flags of another message. Some servers leave the UID out.
+		if (fFetchStatus == B_OK && fFile.InitCheck() == B_OK
+			&& (uid == 0 || uid == fUID))
+			fFolder.BodyStored(fRef, fFile, fUID);
 	}
+// SPDX-SnippetEnd
 
 private:
 	IMAPFolder&				fFolder;
@@ -322,26 +343,34 @@ public:
 			fUIDs.clear();
 			return B_OK;
 		}
-		// Another check may have fetched some of them in the meantime.
-		MessageUIDList missing;
+		// The next ones. Another check may have fetched some of them in the
+		// meantime.
+		MessageUIDList uids;
 		fRequested.clear();
-		for (size_t i = 0; i < fUIDs.size(); i++) {
-			if (fFolder.NeedsMessage(fUIDs[i])
-				&& fRequested.insert(fUIDs[i]).second)
-				missing.push_back(fUIDs[i]);
+		size_t count = 0;
+		while (count < fUIDs.size() && uids.size() < kMaxFetchEntries) {
+			uint32 uid = fUIDs[count++];
+			if (fFolder.NeedsMessage(uid) && fRequested.insert(uid).second)
+				uids.push_back(uid);
 		}
-		fUIDs.swap(missing);
-		if (fUIDs.empty()) {
+		fUIDs.erase(fUIDs.begin(), fUIDs.begin() + count);
+		if (uids.empty()) {
 			_FetchBodies(worker);
 			return B_OK;
 		}
 		fFetchStatus = B_ENTRY_NOT_FOUND;
 // SPDX-SnippetEnd
 
-		printf("IMAP: fetch %" B_PRIuSIZE "u headers\n", fUIDs.size());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		printf("IMAP: fetch %" B_PRIuSIZE " headers\n", uids.size());
 
-		IMAP::FetchCommand fetch(fUIDs, kMaxFetchEntries,
+		IMAP::FetchCommand fetch(uids, kMaxFetchEntries,
 			IMAP::kFetchHeader | IMAP::kFetchFlags);
+		// What did not fit in the command is for the next one.
+		fUIDs.insert(fUIDs.begin(), uids.begin(), uids.end());
+// SPDX-SnippetEnd
 		fetch.SetListener(this);
 
 		status = protocol.ProcessCommand(fetch);
@@ -669,6 +698,11 @@ public:
 		fEntries(entries),
 		fFlags(flags)
 	{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fUIDValidity = folder.UIDValidity();
+// SPDX-SnippetEnd
 	}
 
 	virtual status_t Process(IMAPConnectionWorker& worker)
@@ -681,6 +715,13 @@ public:
 
 		status_t status = WorkerPrivate(worker).SelectMailbox(fFolder);
 		if (status == B_OK) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The UID is of another message now, or of none.
+			if (fFolder.UIDValidity() != fUIDValidity)
+				return B_OK;
+// SPDX-SnippetEnd
 			IMAP::Protocol& protocol = WorkerPrivate(worker).Protocol();
 			IMAP::SetFlagsCommand set(fUID, fFlags);
 			status = protocol.ProcessCommand(set);
@@ -700,6 +741,11 @@ private:
 	MessageUIDList			fEntries;
 	uint32					fUID;
 	uint32					fFlags;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uint32					fUIDValidity;
+// SPDX-SnippetEnd
 };
 
 
@@ -720,7 +766,8 @@ public:
 		:
 		fFolder(folder),
 		fTarget(target),
-		fUID(uid)
+		fUID(uid),
+		fUIDValidity(folder.UIDValidity())
 	{
 		// The target by its name, not by its folder object: a move kept
 		// from before a restart is sent the same way (code review L6).
@@ -735,6 +782,11 @@ public:
 
 		BString destination;
 		status_t status = workerPrivate.SelectMailbox(fFolder);
+		if (status == B_OK && fFolder.UIDValidity() != fUIDValidity) {
+			// The UID is of another message now, or of none.
+			IMAPFolder::KeepAsCopy(fMovedRef, fUID);
+			return B_OK;
+		}
 		if (status == B_OK) {
 			if (!fTarget.IsEmpty())
 				destination = fTarget;
@@ -795,6 +847,7 @@ private:
 	BString					fTarget;
 	entry_ref				fMovedRef;
 	uint32					fUID;
+	uint32					fUIDValidity;
 };
 // SPDX-SnippetEnd
 
