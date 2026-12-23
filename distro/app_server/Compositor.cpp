@@ -3374,8 +3374,12 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	fromBefore.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 	fromBefore.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
 		| VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+	// #5633, 26: and this frame's writes come after those of the frame
+	// before, which may still be on the GPU and writes the same back buffer
+	// and scanout
 	fromBefore.dstAccessMask = VK_ACCESS_SHADER_READ_BIT
-		| VK_ACCESS_TRANSFER_READ_BIT;
+		| VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT
+		| VK_ACCESS_TRANSFER_WRITE_BIT;
 	vk->vkCmdPipelineBarrier(vk->commands,
 		VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
 			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
