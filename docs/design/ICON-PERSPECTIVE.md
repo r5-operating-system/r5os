@@ -826,3 +826,19 @@ The owner then asked whether the other daemons should not change too. Eleven sti
 ![Chosen](icon-perspective/servers.png)
 
 `scripts/generate-server-icons.py` writes them (`docs/ICONS.md`).
+
+### The last six (23 Dec 2026)
+
+Eight programs in `/boot/system/servers` still had the general application icon. The owner first asked for the clipboard between VirtualBox and R5, which does not use VirtualBox's logo:
+
+![Clipboard](icon-perspective/servers-round5.png)
+
+**Chosen: V1**, the clipboard. Then the others:
+
+![Round 6](icon-perspective/servers-round6a.png)
+
+![Round 6](icon-perspective/servers-round6b.png)
+
+**Chosen: A1, C2, D1, E2 and F1.** airplay_deskbar and bluetooth_deskbar stay as they are (owner): in the Deskbar they are symbols.
+
+![Chosen](icon-perspective/servers-last.png)

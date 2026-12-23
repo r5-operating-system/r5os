@@ -49,6 +49,21 @@ All four decisions are the owner's (11 Dec 2026).
 
   These are MIT; each one taken names its origin in the commit message.
 
+  **Looked again on 23 Dec 2026**, at every `intel_extreme`, `agp_gart` and shared accelerant commit since June 2025 in RenkuOS, air/OS (`airos-works/haiku`) and Haiku:
+
+  | Change | R5 |
+  |---|---|
+  | Move the display through `0x701a4` (RenkuOS `d0235114cc`, Haiku `32e15a42c8`) | Taken, for every GPU from Broadwell on |
+  | No overlay on Skylake and later (RenkuOS `ab50d5051b`) | Taken |
+  | Kaby Lake `5926`, `5927` are mobile (RenkuOS pull request 1789) | Not taken yet: still open there, and another GPU |
+  | EDID decoding stays inside its buffers (RenkuOS `e4d315d6b0`), horizontal frequency (`9c5ea08390`) | Its own pull request: the code is shared with `radeon_hd` |
+  | 8-byte GTT entries in the upper half of the BAR (RenkuOS `86edef7549`) | Already in R5 since step I1b |
+  | VBT array bound and entry size, brightness on Haswell and with a period of 0 (Haiku `f60dfc88e6`, `b6999bc490`, `82e9930f38`, `82ca625f57`) | Already in R5 |
+  | Status page pointer typo (Haiku `9f301f8b63`) | Not taken: the page is not used |
+  | HDMI on Haswell, Valleyview, Tiger Lake and Alder Lake; TMDS limits; combo PHY (RenkuOS) | Not taken: other display engines than Gen 9 |
+  | LVDS panel without a readable EDID on Ironlake (RenkuOS `3d9a8713f6`), external monitor brightness over DDC/CI (`c50bed92d4`), more modes on panels of 3000 pixels and wider (`45dc2bd183`) | Not taken: useful, but new behaviour for hardware R5 cannot test now |
+  | `i915_drm` in air/OS (`airos-works/linux-drm`) since 11 Dec: sound and sleep on Tiger Lake | Not taken: GPL-2.0, and not this GPU |
+
 ## How it fits together
 
 ```
