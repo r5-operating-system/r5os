@@ -58,6 +58,8 @@ struct PrinterInfo {
 			BString				newCertificate;
 
 			bool				IsPdf() const;
+			// Its driver's output goes to a file ("Print To File").
+			bool				IsToFile() const;
 			BString				StatusText() const;
 			// 0 fine, 1 attention (ink), 2 stopped (paper, jam, offline),
 			// 3 unknown

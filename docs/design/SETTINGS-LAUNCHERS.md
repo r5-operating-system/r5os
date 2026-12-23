@@ -70,7 +70,7 @@ What a launcher still needs:
 | Screen | `application/x-vnd.Haiku-Screen` | `display` | Not yet | Open |
 | Network | `application/x-vnd.Haiku-Network` | `connections` | Covered since the counters and Renegotiate (10 Dec 2026) | Launcher (10 Dec 2026) |
 | Users and Accounts | (the program is gone, 30 Nov 2026) | `accounts` | The page is the only place. Its icon is Sign in (`application/x-vnd.Haiku-Login`) | Program removed |
-| Printers | `application/x-vnd.Be-PRNT` | `printers` | Covered since #4725 (30 Nov 2026), except adding a Print To File or serial printer (#5245) | Launcher (10 Dec 2026, regular image only) |
+| Printers | `application/x-vnd.Be-PRNT` | `printers` | Covered since #4725 (30 Nov 2026) and #5245 (Save to a file, 23 Dec 2026), except adding a serial printer (left out) | Launcher (10 Dec 2026, regular image only) |
 | Input | `application/x-vnd.Haiku-Input` | `mouse` (also `touchpad`, `keyboard`) | Mouse and touchpad covered (17 Dec 2026, #5670), key repeat on Keyboard (18 Dec 2026, #5674) → launcher | Launcher, opens `mouse` (18 Dec 2026, #5674) |
 | Keymap | `application/x-vnd.Haiku-Keymap` | `keyboard` | Covered except the font menu for the key labels and "Open…" of a keymap file elsewhere (owner left them out) → launcher | Launcher (18 Dec 2026, #5674) |
 | FileTypes | `application/x-vnd.Haiku-FileTypes` | `filetypes` | Main window and Application types window covered (tabs File types and Apps) except "Same as…", File > Open… and the list settings (owner left them out); the windows for one file and one application stay → launcher for both windows | Launcher, keeps its file and application windows (18 Dec 2026, #5677) |
@@ -328,7 +328,8 @@ button.
 |---|---|
 | Printer list, status | yes (cards, with ink and status) |
 | Add a printer: found on the network or USB, or a network address by hand | yes |
-| Add a Print To File or Serial Port printer (Haiku's transport menu) | no (#5245) |
+| Add a Print To File printer (Haiku's transport menu) | yes, "Save to a file" by hand (#5245) |
+| Add a Serial Port printer (Haiku's transport menu) | no (left out) |
 | Remove, make default | yes (default per account) |
 | Print test page | yes |
 | Print jobs: cancel, restart | yes, plus Cancel all and Pause |

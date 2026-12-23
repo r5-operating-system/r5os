@@ -83,6 +83,7 @@ private:
 			void				_Rebuild();
 			void				_Add(int32 index);
 			void				_AddByHand();
+			void				_ChooseConnection();
 			status_t			_SendAdd(const char* name, const char* driver,
 									const char* transport, const char* port);
 			bool				_Known(const BString& transport,
@@ -105,6 +106,7 @@ private:
 			BTextControl*		fAddress;
 			BPopUpMenu*			fDriverMenu;
 			BTextControl*		fName;
+			BMenuItem*			fToFile;
 			BButton*			fHandAdd;
 			PrinterSearcher*	fSearcher;
 			BMessageRunner*		fRunner;
