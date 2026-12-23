@@ -56,6 +56,9 @@ PAGE = (WHITE, (226, 233, 243))
 LINES = (130, 142, 160)
 SKY, HILL = ((120, 196, 255), (36, 124, 226)), (80, 186, 80)
 LINE = 2.1
+# Both icons are made smaller at the end, and their black line with them. These
+# widths give a line R5 draws dark at 32 pixels.
+CARD_LINE, SERVER_LINE = 2.5, 2.5
 
 PDF_LABEL = 3					# the last shapes of PDFWriter's icon
 
@@ -86,7 +89,7 @@ def notifications() -> bytes:
 	cards = ((0, W, 13, 13 + T, 12, 34, IMPORTANT), (0, W, 0, T, 0, 22, NORMAL))
 	parts = [(fl.cast(modern.corners((0, W, 0, T, 0, 22), (0, W, 13, 13 + T, 0, 24))), SHADOW)]
 	for *box, (line, program) in cards:
-		parts += modern.lined_box(fl, box, CARD, CARD_L, CARD_R)
+		parts += modern.lined_box(fl, box, CARD, CARD_L, CARD_R, CARD_LINE)
 		v, h0, h1 = box[2], box[4], box[5]
 		piece = inside(fl.face([(W, v, h1), (0, v, h1), (0, v, h0), (W, v, h0)]))
 		picture = piece(0.17, 0.2, 0.4, 0.8)
@@ -95,20 +98,24 @@ def notifications() -> bytes:
 			(piece(0.48, 0.58, 0.8, 0.74), solid(TEXT))]
 	x, y, r = 52.0, 12.0, 9.0
 	mark = circle(x, y, r)
-	parts += [(circle(x, y, r + 2), BLACK), (mark, linear(mark, *MARK)),
+	parts += [(circle(x, y, r + CARD_LINE), BLACK), (mark, linear(mark, *MARK)),
 		([(x - 1.53, y - 5.76), (x + 1.53, y - 5.76), (x + 1, y + 1.44), (x - 1, y + 1.44)],
 			solid(WHITE)),
 		(circle(x, y + 4.41, 1.62, 16), solid(WHITE))]
-	return floor.icon((), [(floor.icon(parts), floor.scaled(0.904, 0.45, 9.18))])
+	return floor.icon((), [(floor.icon(parts), floor.scaled(0.904, 0.45, 8.88))])
 
 
 # --- Printers ---------------------------------------------------------------------
 
-def page_device(front, W, L, layers, layer_height, v, up) -> bytes:
+def page_device(front, W, L, layers, layer_height, v, up, line=floor.OUTLINE,
+		page_line=LINE) -> bytes:
 	"""A device of `layers`, with a page standing `up` out of a slot at v."""
 	fl = floor.Floor(front)
 	H = layers * layer_height
 	parts = [(fl.cast(modern.corners((0, W, 0, L, 0, H), (4, W - 4, v, v, 0, H + up))), SHADOW)]
+	if line != floor.OUTLINE:
+		# only round the whole device: between the layers it would cover the lights
+		parts += modern.lined_box(fl, (0, W, 0, L, 0, H), DEVICE, DEVICE_L, DEVICE_R, line)
 	for k in range(layers):
 		z = k * layer_height
 		parts += modern.lined_box(fl, (0, W, 0, L, z, z + layer_height), DEVICE, DEVICE_L, DEVICE_R)
@@ -122,7 +129,7 @@ def page_device(front, W, L, layers, layer_height, v, up) -> bytes:
 	page = fl.face([(W - 5, v, H + up), (5, v, H + up), (5, v, H), (W - 5, v, H)])
 	piece = inside(page)
 	sky = piece(0.14, 0.5, 0.86, 0.86)
-	parts += [(floor.grow(floor.hull(page), LINE), BLACK), (page, linear(page, *PAGE)),
+	parts += [(floor.grow(floor.hull(page), page_line), BLACK), (page, linear(page, *PAGE)),
 		(sky, linear(sky, *SKY)),
 		([piece.at(0.2, 0.86), piece.at(0.45, 0.62), piece.at(0.62, 0.86)], solid(HILL)),
 		(piece(0.14, 0.14, 0.86, 0.21), solid(LINES)),
@@ -140,8 +147,9 @@ def printer() -> bytes:
 
 
 def print_server() -> bytes:
-	return floor.icon((), [(page_device((38.0, 60.0), 36.0, 20.0, 3, 7.6, 9.0, 22.0),
-		floor.scaled(0.884, 4.86, 7.69))])
+	return floor.icon((), [(page_device((38.0, 60.0), 36.0, 20.0, 3, 7.6, 9.0, 22.0,
+		SERVER_LINE, SERVER_LINE),
+		floor.scaled(0.884, 5.36, 7.19))])
 
 
 def pdf_printer() -> bytes:
