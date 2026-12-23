@@ -86,51 +86,13 @@ private:
 									bool& loaderOwnFolder);
 			status_t			_SetUpRecovery(const BPath& srcDirectory,
 									partition_id recoveryID);
-			status_t			_CreateR5AndRecovery(BDiskDevice& device,
-									const char* step, off_t offset,
-									off_t size, off_t minimum,
-									partition_id& bfsID,
-									partition_id& recoveryID,
-									bool& changed);
 			status_t			_PerformR5Erase(const BMessage& message);
 			status_t			_R5Error(status_t error, int32 stage,
 									bool diskChanged);
-			bool				_IsInstallationMedium(
-									partition_id deviceID);
-			status_t			_UnmountAll(BDiskDevice& device);
-			status_t			_PrepareWholeDisk(partition_id deviceID,
-									off_t minimum, partition_id& bfsID,
-									partition_id& efiID,
-									partition_id& recoveryID, bool& changed);
-			status_t			_PreparePartition(const BMessage& choices,
-									partition_id& bfsID,
-									partition_id& efiID,
-									partition_id& recoveryID, bool& changed);
-			status_t			_MountPartition(partition_id id,
-									BPath& mountPoint,
-									bool* mountedHere = NULL,
-									bool readOnly = false);
-			void				_UnmountPartition(partition_id id);
 			bool				_R5Canceled();
-			partition_id		_FindEFIPartition(partition_id deviceID);
 			status_t			_CopySystem(const BPath& sourceDirectory,
 									const BPath& targetDirectory,
 									copy_kind kind = kCopyInstall);
-			status_t			_CreateAccount(const BPath& targetDirectory,
-									const BMessage& choices);
-			status_t			_CarrySettings(const BPath& targetDirectory,
-									const char* login);
-			status_t			_SetClock(const BPath& targetDirectory,
-									const BMessage& choices);
-			status_t			_WriteFallbackLoader(partition_id efiID,
-									BString& entryPath, bool& ownFolder);
-			status_t			_AddBootEntry(partition_id efiID,
-									const BString& entryPath,
-									int32& number);
-			status_t			_WriteLoaderTo(const BPath& mountPoint,
-									const BPath& loaderPath,
-									const char* folder,
-									const char* loaderName);
 // SPDX-SnippetEnd
 
 private:

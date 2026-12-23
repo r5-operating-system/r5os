@@ -24,14 +24,19 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences time ] ;
 Application Installer :
 	CopyEngine.cpp
 	DiskList.cpp
+	DiskPreparation.cpp
 	EraseAlert.cpp
 	EULAWindow.cpp
 	InstallerApp.cpp
 	InstallerDefs.cpp
+	InstallAccounts.cpp
 	InstallLog.cpp
+	InstallSettings.cpp
 	InstallViews.cpp
 	InstallWindow.cpp
+	LoaderInstall.cpp
 	NtfsResize.cpp
+	PartitionTools.cpp
 	ProgressReporter.cpp
 	UnzipEngine.cpp
 	WorkerThread.cpp
