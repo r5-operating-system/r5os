@@ -14,6 +14,11 @@
  * memory grows with the number of loads, never with loads times images as
  * the old snapshots did.
  *
+ * On a busy computer the readers may not get a turn during the fixed number
+ * of cycles, so the writer goes on until they looked up something on both
+ * paths, for at most kReaderTimeout (#5756). Readers that are really stuck
+ * still fail the test.
+ *
  * g++ -std=c++17 -O2 -pthread scripts/test-tls-slot-table.cpp && ./a.out
  * g++ -std=c++17 -O1 -g -fsanitize=thread -pthread \
  *     scripts/test-tls-slot-table.cpp && ./a.out
@@ -22,6 +27,7 @@
 #include "../distro/rest/src/system/runtime_loader/tls_slot_table.h"
 
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <stdio.h>
 #include <thread>
@@ -144,10 +150,23 @@ main()
 	// dlopen/dlclose cycles. One load in eight stays loaded for a while, so
 	// lookups race with Withdraw() of a slot they can still see.
 	const uint32_t kCycles = 20000;
+	const uint32_t kMaxCycles = kMaxSlots / 2;
+	const std::chrono::seconds kReaderTimeout(30);
+	const auto start = std::chrono::steady_clock::now();
 	std::vector<uint32_t> lingering;
-	for (uint32_t cycle = 0; cycle < kCycles; cycle++) {
+	uint32_t cycles = 0;
+	for (; cycles < kMaxCycles; cycles++) {
+		if (cycles >= kCycles) {
+			if (sFastHits.load() > 0 && sSlowHits.load() > 0)
+				break;
+			if (std::chrono::steady_clock::now() - start > kReaderTimeout)
+				break;
+			// Give the readers the processor, and do not use up the slots
+			// before the time limit.
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
 		uint32_t slot = register_image();
-		if (cycle % 8 == 0)
+		if (cycles % 8 == 0)
 			lingering.push_back(slot);
 		else
 			unregister_image(slot);
@@ -163,7 +182,7 @@ main()
 	for (std::thread& thread : readers)
 		thread.join();
 
-	uint32_t slots = 40 + kCycles;
+	uint32_t slots = 40 + cycles;
 	uint32_t chunks = (slots + kSlotsPerChunk - 1) / kSlotsPerChunk;
 	expect(sTable.Count() == slots, "count after the cycles");
 	expect(sTable.ChunksAllocated() == chunks,
@@ -190,7 +209,7 @@ main()
 		old += 2ULL * (sizeof(uint32_t) + 2 * sizeof(void*) + 9ULL * n);
 	unsigned long long now = (unsigned long long)sTable.ChunksAllocated()
 		* sizeof(r5_tls::SlotChunk);
-	printf("%u cycles, %u readers: %ld fast and %ld slow lookups\n", kCycles,
+	printf("%u cycles, %u readers: %ld fast and %ld slow lookups\n", cycles,
 		readerCount, sFastHits.load(), sSlowHits.load());
 	printf("table %llu bytes in %u chunks; the snapshots leaked %llu bytes\n",
 		now, sTable.ChunksAllocated(), old);
