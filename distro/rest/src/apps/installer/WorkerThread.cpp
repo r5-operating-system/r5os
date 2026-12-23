@@ -394,6 +394,11 @@ WorkerThread::WorkerThread(const BMessenger& owner)
 	fOwner(owner),
 	fCancelSemaphore(-1)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fRefusal = R5_REFUSAL_OTHER;
+	// SPDX-SnippetEnd
 	Run();
 }
 
@@ -943,6 +948,7 @@ WorkerThread::_R5Error(status_t error, int32 stage, bool diskChanged)
 		strerror(error), diskChanged ? "already written" : "unchanged");
 	BMessage message(MSG_RESET);
 	message.AddInt32("stage", stage);
+	message.AddInt32("refusal", fRefusal);
 	message.AddBool("disk changed", diskChanged);
 	if (error == B_CANCELED)
 		message.AddBool("canceled", true);
@@ -1227,6 +1233,47 @@ WorkerThread::_CreateR5AndRecovery(BDiskDevice& device, const char* step,
 }
 
 
+/*!	True when R5's start file fits on the EFI partition mounted at
+	\a mountPoint. An earlier one stays until the new one is written
+	(_WriteLoaderTo()), so its room does not count. A full EFI partition was
+	only noticed after everything was copied (installer audit of 23 Dec 2026,
+	finding 11).
+*/
+static bool
+r5_loader_fits(const char* mountPoint)
+{
+	// Two new folders and the rounding up to whole clusters.
+	const off_t kMargin = 128 * 1024;
+	BPath loader;
+	struct stat st;
+	status_t status = find_directory(B_SYSTEM_DIRECTORY, &loader);
+	if (status == B_OK)
+		status = loader.Append("haiku_loader.efi");
+	if (status == B_OK && stat(loader.Path(), &st) != 0)
+		status = errno;
+	if (status != B_OK) {
+		install_log("Partition: R5's start file: %s", strerror(status));
+		return true;
+	}
+	BVolume volume(dev_for_path(mountPoint));
+	off_t freeBytes = volume.FreeBytes();
+	off_t needed = st.st_size + kMargin;
+	install_log("Partition: %" B_PRIdOFF " bytes free on the EFI partition, "
+		"%" B_PRIdOFF " needed", freeBytes, needed);
+	return freeBytes < 0 || freeBytes >= needed;
+}
+
+
+static bool
+r5_windows_is_asleep(partition_id disk)
+{
+	BStorageKit::BSystemCheck check(disk,
+		BStorageKit::B_SYSTEM_CHECK_MAY_MOUNT);
+	return check.InitCheck() == B_OK && (check.Reasons()
+		& (1U << BStorageKit::B_SYSTEM_CHECK_NOT_SHUT_DOWN)) != 0;
+}
+
+
 /*!	"Choose a partition myself": BFS on an existing BFS or empty partition,
 	or a new BFS partition in free space. The recovery partition of an
 	earlier R5 on this disk is used again; without one, the chosen
@@ -1264,18 +1311,26 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		install_log("Partition: refused, the disk has no EFI partition");
 		return B_NOT_SUPPORTED;
 	}
+	// Next to Windows only free space, or what an earlier or a stopped
+	// installation of R5 left there: else trying again was not possible
+	// (installer audit of 23 Dec 2026, finding 6).
+	bool ownPlace = mode == R5_INSTALL_FREE_SPACE
+		|| (mode == R5_INSTALL_PARTITION && install_is_earlier_r5(device,
+			device.FindDescendant(choices.GetInt32("partition", -1))));
 	if (install_has_other_system(device)) {
 		if (install_has_non_windows_system(device)) {
 			install_log("Partition: refused, a system other than Windows is "
 				"on the disk");
 			return B_NOT_ALLOWED;
 		}
-		if (mode != R5_INSTALL_FREE_SPACE) {
+		if (!ownPlace) {
 			install_log("Partition: refused, next to Windows only free space "
-				"is used");
+				"or an earlier R5 is used");
 			return B_NOT_ALLOWED;
 		}
-		install_log("Partition: next to Windows, in free space");
+		install_log("Partition: next to Windows, in %s",
+			mode == R5_INSTALL_FREE_SPACE ? "free space"
+				: "the partition of an earlier R5");
 	}
 	// The window sees the EFI partition's start files only when it is
 	// mounted already; here it is mounted read-only to look, before
@@ -1293,6 +1348,7 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 			&& install_esp_has_other_system(espMount.Path(), &windows);
 		bool notWindows = other
 			&& install_esp_has_non_windows_system(espMount.Path());
+		bool room = status == B_OK && r5_loader_fits(espMount.Path());
 		if (mountedHere)
 			_UnmountPartition(espID);
 		if (status != B_OK) {
@@ -1305,15 +1361,26 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 				"start files of a system other than Windows");
 			return B_NOT_ALLOWED;
 		}
-		if (other && mode != R5_INSTALL_FREE_SPACE) {
+		if (other && !ownPlace) {
 			install_log("Partition: refused, the EFI partition holds "
-				"Windows' start files; next to Windows only free space is "
-				"used");
+				"Windows' start files; next to Windows only free space or "
+				"an earlier R5 is used");
 			return B_NOT_ALLOWED;
+		}
+		if (!room) {
+			fRefusal = R5_REFUSAL_START_FULL;
+			return B_DEVICE_FULL;
 		}
 		if (other) {
 			install_log("Partition: Windows' start files on the EFI "
 				"partition stay as they are; R5 uses EFI/R5");
+		}
+		// The window asks this too, but its check may not be done yet.
+		if (other && r5_windows_is_asleep(deviceID)) {
+			install_log("Partition: refused, Windows is hibernated or was "
+				"shut down with Fast Startup");
+			fRefusal = R5_REFUSAL_WINDOWS_ASLEEP;
+			return B_NOT_ALLOWED;
 		}
 		device.Update();
 	}
@@ -2237,6 +2304,7 @@ WorkerThread::_WriteLoaderTo(const BPath& mountPoint, const BPath& loaderPath,
 status_t
 WorkerThread::_PerformR5Install(const BMessage& choices)
 {
+	fRefusal = R5_REFUSAL_OTHER;
 	int32 mode = choices.GetInt32("mode", -1);
 	partition_id deviceID = choices.GetInt32("disk", -1);
 	partition_id sourceID = choices.GetInt32("source", -1);
