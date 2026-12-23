@@ -12,6 +12,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - ext2, ext3 and ext4: moving or removing a folder no longer loses files
+
+**Problem ([#5748](https://github.com/r5-operating-system/r5os/issues/5748)).** On an ext2, ext3 or ext4 disk, a folder moved over another folder replaced it even when that one still had files. Nothing led to those files any more. All rename cases were then compared with Linux and BFS, which showed more. All of it is old Haiku code:
+
+- `rmdir` and `unlink` did not look either: a full folder was removed, and its files were lost.
+- A folder could be moved directly into itself, and was gone. Only its subfolders were checked.
+- After a folder replaced an empty one, the link count of the parent was one too high.
+- ext4 with checksums: moving a large (indexed) folder to another folder wrote the wrong checksum over the one of its index. Emptying a block of a large folder left an old checksum. Linux then reports a damaged folder.
+- A parent with more than 65,000 folders has link count 1, which means "many". Removing one of them removed the parent.
+- After a move that failed halfway, the replaced folder counted as removed until the next start.
+- A named pipe, socket or device became "file" in its folder when it was moved.
+- Two names of the same file: a rename from one to the other gave an error. POSIX and Linux keep both and report success.
+- Parent folders in a loop on a damaged disk: the move never ended.
+- At unmount the root folder was read after it had been freed, and new files used an uninitialised field when they set their times.
+
+**What changed.** `ext2_rename()`, `ext2_remove_dir()` and `ext2_unlink()` check first: `B_DIRECTORY_NOT_EMPTY`, `B_IS_A_DIRECTORY`, `B_NOT_A_DIRECTORY`, `B_BAD_VALUE` for a folder into itself, `EMLINK` for a full parent. A folder that cannot be read as a whole is not removed. Link counts follow Linux's `ext4_rename()`. An error now undoes the whole move, and other programs hear about it only when it is done. The files are the R5 copies in `distro/kernel` and `distro/rest`.
+
+**Test.** `scripts/quality/host-tests.py` has a new group `ext2`: the file system runs inside fs_shell on Linux, 43 cases on four kinds of volume, and `e2fsck` judges each volume. It is skipped on GitHub until the workflow checks out `haiku/src/add-ons/kernel/file_systems/ext2`.
+
+**Tested.** On the host with AddressSanitizer and UBSan: all 172 pass. With the old code 95 of them failed, not counting the fault at unmount, which made every one fail. The four source files compile with the cross compiler without warnings. **Not tested:** in R5 itself, and on a real disk. `scripts/ext2-rename-guest.sh` is for that; on Linux it passes.
+
+**Not changed.** Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
+
 ## 2026-12-23 - Tests: three stale host tests run again
 
 **Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).
