@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Sendan: copy and paste keep highlights and links
+
+**Problem.** Copy, paste and drag in Sendan's text lost the highlight behind the text and the address of a link. The pasted link still looked like one ([#5169](https://github.com/r5-operating-system/r5os/issues/5169)).
+
+**What changed.** `BRichTextView` puts them in R5's own rich text on the clipboard and in a drag (`application/x-vnd.R5-rich-text`), next to the pictures. A drag inside the message, which moves the text, keeps them too. Other programs get plain text with the link's text, as before.
+
+- Pasted text keeps its own highlights and links. In the middle of a highlight or a link it does not take over that one.
+- Drafts and the clipboard now share one piece of code that writes and reads highlights and links.
+
+**Limits.** Undo and Redo are still `BTextView`'s: text that Undo or Redo puts back has no highlight and no link address.
+
+**Tested.** On the host: `RichTextView.cpp` compiles with the cross compiler. In QEMU: copy and paste keeps the highlight and the link, half words pasted into a second message keep both, and StyledEdit gets the plain text. **Not tested:** a link pasted inside a highlight, dragging text, and a picture copied to a second message.
+
 ## 2026-12-23 - app_server: a closing window no longer waits for the program switcher, and the other way around
 
 **Problem.** Found while looking for the desktop that stopped after a program was killed ([#4828](https://github.com/r5-operating-system/r5os/issues/4828)). `Desktop::WriteApplicationOrder()`, which the Deskbar's switcher calls, took the list of programs' lock and then waited for the window lock. A window with the focus that closes, or whose program is killed, holds the window lock and then wants the list's lock (`RemoveWindow()`, `SetFocusWindow()`). When both happen at once they wait for each other for ever, and no window can draw. Haiku has the same code.
