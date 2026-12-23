@@ -523,7 +523,6 @@ AccountsView::AccountsView(AccountsModule* module)
 	fGuestSwitch = new BCheckBox("guest switch",
 		B_TRANSLATE("Allow guests to sign in to this computer"),
 		new BMessage(kMsgGuestToggle));
-	fGuestSwitch->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fGuestHint = new AccountWrapLabel("guest hint",
 		B_TRANSLATE("No password. Everything is deleted at log out."));
 	fGuestHint->SetTextColor(mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
@@ -980,7 +979,6 @@ AccountsView::MessageReceived(BMessage* message)
 				ui_color(B_PANEL_BACKGROUND_COLOR),
 				ui_color(B_PANEL_TEXT_COLOR), 160));
 			fSharedPath->SetHighColor(muted);
-			fGuestSwitch->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 			BGroupView::MessageReceived(message);
 			break;
 		}
