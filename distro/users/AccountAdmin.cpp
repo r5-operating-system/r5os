@@ -11,6 +11,7 @@
 #include "HomeLock.h"
 #include "KeyStoreCrypto.h"
 #include "KeyStoreProtocol.h"
+#include "MimeDatabaseRefresh.h"
 
 #include <fs_attr.h>
 #include <Catalog.h>
@@ -552,7 +553,6 @@ remove_from_group(const char* groupName, const char* user, BString& errorText)
 
 static void ensure_desktop_links(const char* home, uid_t uid, gid_t gid);
 static void ensure_private_trash(const char* home, uid_t uid, gid_t gid);
-static void ensure_user_mime_db(const char* home, uid_t uid, gid_t gid);
 
 
 // Haiku's image puts config/settings/first_login in the first home. Login
@@ -697,7 +697,7 @@ create_home(const char* home, uid_t uid, gid_t gid)
 
 	ensure_desktop_links(home, uid, gid);
 	ensure_private_trash(home, uid, gid);
-	ensure_user_mime_db(home, uid, gid);
+	refresh_user_mime_db(home, uid, gid);
 	lock_private_homes();
 	return B_OK;
 }
@@ -1092,10 +1092,6 @@ ensure_private_trash(const char* home, uid_t uid, gid_t gid)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-// Issue #4643: the copy of the MIME database goes into the person's own
-// config/settings as uid 0. Everything on the person's side is opened from
-// the directory above it, never through a link, and a file is only made
-// new (O_EXCL), never written through an existing name.
 static void
 copy_attributes_to(const char* srcPath, int dstFd)
 {
@@ -1121,131 +1117,6 @@ copy_attributes_to(const char* srcPath, int dstFd)
 			fs_write_attr(dstFd, name, info.type, 0, buffer, bytes);
 		free(buffer);
 	}
-}
-
-
-static void
-copy_mime_entry_at(const char* srcPath, int dstDir, const char* name,
-	uid_t uid, gid_t gid, int32 depth)
-{
-	struct stat st;
-	if (depth > 16 || lstat(srcPath, &st) != 0)
-		return;
-
-	if (S_ISDIR(st.st_mode)) {
-		mkdirat(dstDir, name, 0755);
-		int fd = openat(dstDir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW
-			| O_CLOEXEC);
-		if (fd < 0)
-			return;
-		r5_admin_set_owner(fd, uid, gid, 0755);
-		copy_attributes_to(srcPath, fd);
-
-		DIR* dir = opendir(srcPath);
-		if (dir != NULL) {
-			while (struct dirent* entry = readdir(dir)) {
-				if (strcmp(entry->d_name, ".") == 0
-					|| strcmp(entry->d_name, "..") == 0)
-					continue;
-				BString childSrc;
-				childSrc.SetToFormat("%s/%s", srcPath, entry->d_name);
-				copy_mime_entry_at(childSrc.String(), fd, entry->d_name, uid,
-					gid, depth + 1);
-			}
-			closedir(dir);
-		}
-		close(fd);
-		return;
-	}
-	if (!S_ISREG(st.st_mode))
-		return;
-
-	int in = open(srcPath, O_RDONLY | O_CLOEXEC);
-	if (in < 0)
-		return;
-	int out = openat(dstDir, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW
-		| O_CLOEXEC, 0644);
-	if (out < 0) {
-		close(in);
-		return;
-	}
-
-	char buffer[4096];
-	ssize_t n;
-	while ((n = read(in, buffer, sizeof(buffer))) > 0) {
-		if (write(out, buffer, n) != n)
-			break;
-	}
-	close(in);
-	r5_admin_set_owner(out, uid, gid, 0644);
-	copy_attributes_to(srcPath, out);
-	close(out);
-}
-
-
-static void
-ensure_user_mime_db(const char* home, uid_t uid, gid_t gid)
-{
-	if (home == NULL)
-		return;
-
-	static const char* kSystemMime = "/boot/system/data/mime_db";
-	struct stat st;
-	if (lstat(kSystemMime, &st) != 0 || !S_ISDIR(st.st_mode))
-		return;
-
-	int mimeFd = r5_admin_open_nofollow(home, "config/settings/mime_db",
-		O_RDONLY | O_DIRECTORY, 0700);
-	if (mimeFd < 0)
-		return;
-	r5_admin_set_owner(mimeFd, uid, gid, 0700);
-
-	int appFd = openat(mimeFd, "application", O_RDONLY | O_DIRECTORY
-		| O_NOFOLLOW | O_CLOEXEC);
-	if (appFd < 0 && errno == ENOENT) {
-		copy_attributes_to(kSystemMime, mimeFd);
-		DIR* dir = opendir(kSystemMime);
-		if (dir != NULL) {
-			while (struct dirent* entry = readdir(dir)) {
-				if (strcmp(entry->d_name, ".") == 0
-					|| strcmp(entry->d_name, "..") == 0)
-					continue;
-				BString childSrc;
-				childSrc.SetToFormat("%s/%s", kSystemMime, entry->d_name);
-				copy_mime_entry_at(childSrc.String(), mimeFd, entry->d_name,
-					uid, gid, 1);
-			}
-			closedir(dir);
-		}
-	}
-	if (appFd >= 0)
-		close(appFd);
-
-	// Tracker reads the user mime_db first. The leaf menu draws merged
-	// folders as application/x-vnd.haiku-virtual-directory (blue). Ordinary
-	// folders use application/x-vnd.be-directory (yellow). Keep both on the
-	// yellow system icon, including when this database already existed.
-	mkdirat(mimeFd, "application", 0755);
-	appFd = openat(mimeFd, "application", O_RDONLY | O_DIRECTORY | O_NOFOLLOW
-		| O_CLOEXEC);
-	close(mimeFd);
-	if (appFd < 0)
-		return;
-	r5_admin_set_owner(appFd, uid, gid, 0755);
-	static const char* kYellowTypes[] = {
-		"x-vnd.be-directory",
-		"x-vnd.haiku-virtual-directory",
-		NULL
-	};
-	for (int32 i = 0; kYellowTypes[i] != NULL; i++) {
-		BString srcType;
-		srcType.SetToFormat("%s/application/%s", kSystemMime,
-			kYellowTypes[i]);
-		unlinkat(appFd, kYellowTypes[i], 0);
-		copy_mime_entry_at(srcType.String(), appFd, kYellowTypes[i], uid, gid,
-			2);
-	}
-	close(appFd);
 }
 // SPDX-SnippetEnd
 
@@ -1502,7 +1373,6 @@ write_desktop_session(const char* login)
 		return homeStatus;
 	ensure_desktop_links(home.String(), uid, gid);
 	ensure_private_trash(home.String(), uid, gid);
-	ensure_user_mime_db(home.String(), uid, gid);
 
 	BString sessionLine(name);
 	sessionLine << '\n';

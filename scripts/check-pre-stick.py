@@ -96,6 +96,8 @@ LOGIN_SOURCES = (
     ("src/apps/login/AccountAdmin.h", "distro/users/AccountAdmin.h"),
     ("src/apps/login/HomeLock.cpp", "distro/users/HomeLock.cpp"),
     ("src/apps/login/HomeLock.h", "distro/users/HomeLock.h"),
+    ("src/apps/login/MimeDatabaseRefresh.cpp", "distro/users/MimeDatabaseRefresh.cpp"),
+    ("src/apps/login/MimeDatabaseRefresh.h", "distro/users/MimeDatabaseRefresh.h"),
 )
 
 SCRIPTS = {

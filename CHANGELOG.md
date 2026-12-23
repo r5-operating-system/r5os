@@ -12,6 +12,26 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Accounts: new icons and file types reach an account that already exists
+
+**Problem.** An account kept the old icons after R5 changed them ([#5775](https://github.com/r5-operating-system/r5os/issues/5775)): the Sound page showed the hand bell to an account from before the new icon. The account's own file type database hides the system's, type by type, and Login had copied the whole system database into it at the first sign-in (since week 44).
+
+**What changed.** That copy is gone. At every sign-in, before the desktop starts, Login (`distro/users/MimeDatabaseRefresh.cpp`) compares each attribute of the types in the account's database with the system's. It keeps the hashes of what the system had at the previous sign-in in `~/config/settings/system/mime_db_base`. A value that still equals that gets the system's new value; one the person changed stays. A type the system dropped goes too, when the person did not change it.
+
+**Why not only drop the copy.** Tried in QEMU: with an empty database, one sign-in made copies of 83 types again, because programs that set something on a type copy the whole type first. Those would get old as well.
+
+**Accounts from before this build** have no hashes yet. Login finds the copy it made at the first sign-in, as the longest run of types created right after each other, and writes a first base for it before it changes a type. An application's own type gets the system's values, and so does a type of that copy that nothing wrote to later. So an icon the person had given to an application's own type is replaced once; a preferred application chosen for a document type stays. A newer account that lost its base keeps everything that differs; an old one is known by the two folder types, which every sign-in used to write.
+
+**When something goes wrong.** A type that cannot be read or written keeps its old base, so it is tried again at the next sign-in. An attribute that a full disk left empty gets the system's value. What Login reads from a home has a limit (64 MB, 100,000 entries); over it, nothing is changed and the sign-in goes on. In a home only the person's own files and those of a package count, as in the Storage Kit.
+
+**Limit.** When a type changes in the system twice between two sign-ins, and a program copied it in between, the copy looks like the person's choice and stays ([#5777](https://github.com/r5-operating-system/r5os/issues/5777)).
+
+**Also.** The two folder types are no longer overwritten at every sign-in, so an icon the person gives a folder type stays.
+
+**Tested.** Built, and run in QEMU (KVM) over six starts of one account. An account with the old full copy and the icons of 20 December gets the new icons at its next sign-in, and so does an old account without that copy. A preferred application for a document type, a changed description, and the name given to an application installed in the same session stay. A type the system dropped goes, and stays when the person changed it. With a damaged base nothing of the person changes. The base is 126 KB, mode 0600, owned by the person. Two independent reviews of the code; their findings are fixed. Not tested: a full disk, a power cut during a sign-in, and the time it adds to a sign-in.
+
+**Not done.** Tracker itself writes the icons of four types (printers, print jobs, Disks and files without a type) into each account; an existing account keeps those ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).
+
 ## 2026-12-22 - Tracker and Deskbar icons: R5's windows
 
 **Problem.** The windows in both icons had thick gray beveled frames, which no longer look like the windows on screen.
