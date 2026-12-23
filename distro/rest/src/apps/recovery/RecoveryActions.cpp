@@ -259,8 +259,8 @@ copy_thread(void* data)
 	// Too large for the drive: say so now, and leave it as it was.
 	off_t bytesFree = BVolume(dev_for_path(job->targetRoot.String()))
 		.FreeBytes();
-	bool tooLarge = status == B_OK && bytesNeeded > bytesFree;
-	if (tooLarge) {
+	bool doesNotFit = status == B_OK && bytesNeeded > bytesFree;
+	if (doesNotFit) {
 		status = B_DEVICE_FULL;
 		for (int32 i = 0; i < destinations.CountStrings(); i++)
 			rmdir(destinations.StringAt(i).String());
@@ -311,7 +311,7 @@ copy_thread(void* data)
 	done.AddBool("unmounted", unmounted);
 	done.AddInt32("links skipped", linksSkipped);
 	done.AddBool("changed", changed);
-	if (tooLarge) {
+	if (doesNotFit) {
 		done.AddInt64("bytes needed", bytesNeeded);
 		done.AddInt64("bytes free", bytesFree);
 	}
