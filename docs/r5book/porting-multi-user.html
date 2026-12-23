@@ -135,6 +135,8 @@
 			that account's database. The registrar then tells the programs of that account that watch the type. A
 			preferred application chosen on one account never applies to another account, nor to a system
 			service, because uid 0 has a database of its own in root's home.</p>
+			<p>When the system's version of a type changes, for example because an application has a new icon, every
+			account gets the new values at its next sign-in. Values that were set on that account stay.</p>
 			<p>The registrar also keeps the recent documents, folders and applications per uid, in <code
 			class="inline">~/config/settings/system/registrar/RosterSettings</code>. <code
 			class="inline">be_roster-&gt;GetRecentDocuments()</code> only returns the caller's own list. For
