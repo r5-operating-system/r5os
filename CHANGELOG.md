@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** The boot disk shows the plain drive again, or the plain NVMe board. The two pictures with the pebble stay as spare pictures that nothing shows.
 
-**Tested.** TESTED
+**Tested.** Built, and seen in QEMU (KVM, 1280x800) with an IDE and an NVMe boot disk, on the Desktop and in a Tracker window: no mark on either.
 
 ## 2026-12-23 - Accounts: new icons and file types reach an account that already exists
 
