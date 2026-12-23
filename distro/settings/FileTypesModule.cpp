@@ -543,7 +543,7 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 
 	fTypeString = new BStringView("type string", "");
 	fTypeString->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
-	fTypeString->SetHighUIColor(B_PANEL_TEXT_COLOR, B_DISABLED_LABEL_TINT);
+	fTypeString->SetHighColor(r5_settings_quiet_text());
 	fTypeString->SetTruncation(B_TRUNCATE_MIDDLE);
 
 	// Right: the icon at the label column, the name beside it up to the
@@ -1148,8 +1148,11 @@ FileTypesView::_SetType(BMimeType* type, int32 forceUpdate)
 	fDescriptionControl->SetEnabled(enabled);
 	fPreferredField->SetEnabled(enabled);
 	fChooseButton->SetEnabled(enabled);
-	fExtensionLabel->SetHighUIColor(B_PANEL_TEXT_COLOR,
-		enabled ? B_NO_TINT : B_DISABLED_LABEL_TINT);
+	if (enabled)
+		fExtensionLabel->SetHighUIColor(B_PANEL_TEXT_COLOR);
+	else
+		fExtensionLabel->SetHighColor(r5_settings_disabled_text());
+	fExtensionLabel->Invalidate();
 	fAddExtension->SetEnabled(enabled);
 	fRemoveExtension->SetEnabled(false);
 	fRuleControl->SetEnabled(enabled);

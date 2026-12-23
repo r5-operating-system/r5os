@@ -20,6 +20,33 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** On the host with AddressSanitizer and LeakSanitizer: the BFS volume test passes without that file. Volumes of 2, 5 and 40 MB, with three block sizes and one without indices, are made without a leak; the old code leaks in each. A failure forced just before and just after the end of the transaction leaves nothing behind and reads no freed memory. New in the BFS test: an initialize on a disk that refuses the writes behind the log must fail; without the check it reports success. `Volume.cpp` compiles with the cross compiler. **Not tested:** in R5, so the thread was not seen to stay or to go there. **Limits:** two older faults remain. A failed initialize can panic the kernel once the first folder is made ([#5866](https://github.com/r5-operating-system/r5os/issues/5866), from reading the code), and a partition just larger than the log makes it read a NULL volume ([#5867](https://github.com/r5-operating-system/r5os/issues/5867), seen on the host).
 
+## 2026-12-23 - Software update: says so when a channel is not published
+
+**Problem.** When the update channel has no `channel.json` (the server answers 404), Software update showed "GET /channel.json: Interrupted system call". A request that stops at an HTTP error ends with `B_INTERRUPTED`, and the update service looked at that before it looked at the answer of the server.
+
+**What changed.** The answer of the server comes first. The page now says "There is nothing on this update channel yet. It has not been published."
+
+- Another HTTP error says "The update server answered with an error (HTTP 503)."
+- Without a network it says "The update server cannot be found. Is there a network connection?"
+- A connection that breaks off is named too, with the reason. A missing package or signature is named by its file.
+- The method, the address and the code are in the syslog.
+
+**Limit.** The update service writes these texts, and they are in English, like its other messages.
+
+**Tested.** On the host: `Channel.cpp` compiles with the cross compiler. In QEMU: a channel without anything on it says "There is nothing on this update channel yet. It has not been published." **Not tested:** without a network.
+
+## 2026-12-23 - Settings: gray text can be read in dark mode
+
+**Problem.** On the File types page, "(from the group)" under the icon was dark on dark in dark mode. The color was the panel's own color made darker with `B_DISABLED_LABEL_TINT`. That tint only darkens, so it works on a light panel alone.
+
+**What changed.** Settings has one color for quiet text and one for the label of something that is off (`r5_settings_quiet_text()` and `r5_settings_disabled_text()` in `SettingsFont`). Both lie between the panel and its text. They change along when the theme changes while a page is open.
+
+- The same tint was in more places, and all of them are fixed: the type's name and the Extensions label on File types, the hints and the Date and Time labels on Date and time, the times in the list of time zones, and the hint and the key field on Keyboard shortcuts.
+- In light mode most of these hints were plain black, because darker black is still black. They are now gray, like the hints on the other pages.
+- Haiku's own FileTypes window, and the titles between the items of Tracker's menus, had the fault too.
+
+**Tested.** On the host: all changed files compile with the cross compiler. In QEMU: File types, Date and time, and Keyboard shortcuts can be read in dark mode, and Date and time also after switching to light while it was already open. **Not tested:** titles between menu items in Tracker, and the key field while it records.
+
 ## 2026-12-23 - launch_roster log no longer stops launch_daemon
 
 **Problem ([#5840](https://github.com/r5-operating-system/r5os/issues/5840)).** `launch_roster log`, which any signed-in person can type, stopped launch_daemon with a segment violation. The items in the log pointed at jobs, and launch_daemon removes the jobs it will not use. Old Haiku code.
