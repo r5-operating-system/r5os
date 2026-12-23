@@ -41,6 +41,17 @@ The compile check of a pull request now leaves `src/tools/fs_shell` out: it trie
 
 **Tested.** The host test of BFS (`scripts/quality/host-tests.py`) has nine new cases, with AddressSanitizer: `bfs_shell` on a disk that refuses the log, writes only half of it, or refuses the superblock, one metadata block (also with a full log), or the log of a new volume, and on one where making a folder, making a file or removing a file fails halfway. It uses the real journal code with the simple block cache of `fs_shell`, not the one of the kernel. Not built into an image, not run in QEMU or on hardware.
 
+## 2026-12-23 - Settings: no lighter box behind labels and check boxes
+
+**Problem.** In Add a printer, by hand, the labels "Address:" and "Name:" stood on a box of another color than the panel around them. A text field and a check box set the window's color on themselves when they are made. Each page had to repaint them one by one, and some were forgotten.
+
+**What changed.** The filled box of the Settings pages (`FilledBox`) now gives its controls the box color itself, as the shared card (`BCard`) already does for the controls on it. Buttons, and controls with a color of their own, stay as they are.
+
+- This also fixes the two check boxes under an account on Online accounts.
+- On Users and accounts, the guest check box had a darker box in dark mode. The page set a color that is not the card's color in dark mode. That line is gone, and the card does it.
+
+**Tested.** On the host: the changed files compile with the cross compiler. In QEMU: Address and Name in Add a printer have no lighter box, and neither has the guest check box on Users and accounts, in light, in dark, and after switching to dark with the page already open. **Not tested:** the check boxes on Online accounts.
+
 ## 2026-12-23 - Interface Kit: Vision starts again, the two hidden symbols are back in libbe
 
 **Problem.** Vision did not start: `Could not open "Vision" (Missing symbol: general_info)`. Haiku commit a0d718ce1b (5 Nov 2026) hides `general_info` and `_menu_info_ptr_` on every architecture but gcc 2 x86, and the R5 copy of `InterfaceDefs.cpp` took that over. The HaikuPorts package `vision-0.10.6-2` still imports `general_info` from libbe.
