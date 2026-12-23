@@ -92,6 +92,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Built, and run in QEMU (KVM) as uid 1001. A plain job, one with an environment script, one that waits for the network and a service all ran as uid 1001 with that person's groups, HOME and PATH, and without open files of the daemon. `launch_roster` lists, stops and starts them, and a killed service comes back. With the person's daemon suspended the system one answered in under a second. After log out nothing of the person was left, and after signing in again the jobs ran again. Two independent reviews of the code; their findings are fixed.
 
+## 2026-12-23 - Media: the Channel EQ belongs to the computer and stays on
+
+**Problem.** The Channel EQ was a node that the Media window built and connected. It was gone after a restart of the audio engine or the computer, and off when nobody had opened Media (#5687).
+
+**What changed.** The media_server owns the equalizer. It puts it between the mixer and the output when it starts, and again when the output changes; without the add-on, or when a card refuses it, sound goes straight to the output. Media reads and sets the values with two new calls in `libr5media.so`, `r5_media_get_equalizer()` and `r5_media_set_equalizer()` (`docs/LIBR5.md`). A moving slider still goes to the running node, so you hear it at once.
+
+**Chosen.** By the owner, 23 Dec 2026: one setting for the whole computer. The presets stay per person.
+
+**Limits.** The gain and bands someone had set in Media before this build are not taken over; presets are.
+
+**Tested.** Built, and run in QEMU (KVM, HD Audio): on, off, values out of range, and the equalizer still in place with the same values after the media server restarted. What it sounds like was not checked, and it was not tested on hardware.
+
 ## 2026-12-23 - Icon-O-Matic follows dark mode, and the crash window says R5
 
 **Problem.** Icon-O-Matic's Properties list stayed white in dark mode (#5765). The crash window said "Haiku will terminate the application" (#5761).
