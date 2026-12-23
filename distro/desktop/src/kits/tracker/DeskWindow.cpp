@@ -363,6 +363,12 @@ BDeskWindow::Init(const BMessage*)
 	// The window covers every screen, the icons stay on the main screen
 	// (issue #4747).
 	_R5Layout();
+	// The inherited Init() showed the wallpaper before the screens were
+	// known: on the main screen only, and by Haiku's fields alone. Show it
+	// again, or the other screens stay bare until something else changes
+	// (issue #5615).
+	if (fBackgroundImage != NULL)
+		fBackgroundImage->Show(PoseView(), current_workspace());
 // SPDX-SnippetEnd
 
 	entry_ref ref;
