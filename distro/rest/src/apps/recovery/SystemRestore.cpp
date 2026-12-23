@@ -159,11 +159,16 @@ read_package_list(int fd, BStringList& files)
 	text.UnlockBuffer(bytesRead > 0 ? bytesRead : 0);
 	if (bytesRead != st.st_size)
 		return B_IO_ERROR;
-	if (!text.Split("\n", true, files))
+	BStringList lines;
+	if (!text.Split("\n", true, lines))
 		return B_NO_MEMORY;
-	for (int32 i = 0; i < files.CountStrings(); i++) {
-		if (!is_plain_name(files.StringAt(i)))
+	for (int32 i = 0; i < lines.CountStrings(); i++) {
+		const BString name(lines.StringAt(i));
+		if (!is_plain_name(name))
 			return B_BAD_DATA;
+		// Lists written before 24 Dec 2026 name every package twice.
+		if (!files.HasString(name) && !files.Add(name))
+			return B_NO_MEMORY;
 	}
 	return B_OK;
 }

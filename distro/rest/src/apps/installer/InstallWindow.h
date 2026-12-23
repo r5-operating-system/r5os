@@ -30,6 +30,7 @@ class BView;
 class AccountPage;
 class InstallHeader;
 class InstallLink;
+class InstallText;
 class InstallPulse;
 class InstallStepLine;
 class LocationPage;
@@ -145,7 +146,7 @@ private:
 
 			// Disk and partition
 			BView*				fDiskGrid;
-			BStringView*		fDiskNote;
+			InstallText*		fDiskNote;
 			BStringView*		fPartitionDisk;
 			BView*				fPartitionGrid;
 			BButton*			fDriveSetupButton;

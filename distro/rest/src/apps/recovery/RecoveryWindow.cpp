@@ -667,6 +667,7 @@ RecoveryWindow::_BuildRestore()
 	list->GridLayout()->AddView(new InstallLabel(NULL,
 		B_TRANSLATE("Your files and settings"), 12.5f, false, 219), 1, 1);
 	what->GetLayout()->AddView(list);
+	list->AdoptParentColors();
 
 	BView* view = new BView("restorePage", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(10))
@@ -691,6 +692,7 @@ RecoveryWindow::_BuildCopy()
 
 	BAppearanceKit::BCard* homes = install_card("homesCard", 16, 12);
 	homes->GetLayout()->AddView(fHomeList);
+	fHomeList->AdoptParentColors();
 
 	BString folder;
 	folder.SetToFormat(B_TRANSLATE("The files are copied into a folder "
@@ -936,6 +938,7 @@ RecoveryWindow::_FillHomes()
 			message);
 		box->SetValue(B_CONTROL_ON);
 		fHomeList->GetLayout()->AddView(box);
+		box->AdoptParentColors();
 		if (job != NULL) {
 			job->homes.Add(owner->home);
 			job->skipUsers.AddItem(_IsAdministratorHome(owner) ? (void*)1

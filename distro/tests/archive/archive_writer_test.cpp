@@ -37,6 +37,7 @@
 #include <Entry.h>
 #include <File.h>
 #include <Path.h>
+#include <fs_attr.h>
 #include <String.h>
 #include <SymLink.h>
 

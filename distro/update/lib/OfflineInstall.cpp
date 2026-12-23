@@ -192,7 +192,14 @@ read_active_files(const BString& packagesDir, const BString& adminDir,
 			return B_IO_ERROR;
 		hadList = true;
 
-		oldList.Split("\n", true, files);
+		// Disks installed before 24 Dec 2026 name every package twice, as
+		// package_daemon wrote the list at the first boot.
+		BStringList lines;
+		oldList.Split("\n", true, lines);
+		for (int32 i = 0; i < lines.CountStrings(); i++) {
+			if (!files.HasString(lines.StringAt(i)))
+				files.Add(lines.StringAt(i));
+		}
 		return B_OK;
 	}
 	if (errno != ENOENT)
@@ -322,6 +329,13 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 		if (index < 0)
 			continue;
 				// the target does not have it
+
+		// The same package twice in the caller's list is installed once.
+		bool planned = false;
+		for (int32 j = 0; !planned && j < plan.CountItems(); j++)
+			planned = plan.ItemAt(j)->name == info.Name();
+		if (planned)
+			continue;
 
 		OfflinePackage* package = new(std::nothrow) OfflinePackage;
 		if (package == NULL || !plan.AddItem(package)) {

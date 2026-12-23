@@ -309,8 +309,10 @@ InstallWindow::_BuildDisk()
 {
 	BGridView* grid = new BGridView(install_px(12), install_px(12));
 	fDiskGrid = grid;
-	fDiskNote = install_small_text("diskNote",
-		B_TRANSLATE("The installation media is not shown."));
+	// InstallText wraps: what to do with Windows is longer than one line.
+	fDiskNote = new InstallText("diskNote",
+		B_TRANSLATE("The installation media is not shown."), 11.5f, false,
+		160);
 
 	BView* view = new BView("disk", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
@@ -1124,24 +1126,24 @@ InstallWindow::_FillDiskCards()
 		}
 	}
 	if (fDisks.CountDisks() == 0) {
-		fDiskNote->SetText(B_TRANSLATE("No disk was found to install R5 "
+		fDiskNote->SetLabelText(B_TRANSLATE("No disk was found to install R5 "
 			"on. The installation media is not shown."));
 	} else if (windowsAsleep) {
-		fDiskNote->SetText(B_TRANSLATE("Windows is not fully shut down, so "
+		fDiskNote->SetLabelText(B_TRANSLATE("Windows is not fully shut down, so "
 			"R5 can't be installed next to it yet. Start Windows, hold down "
 			"Shift while you choose Shut down, and start the installer "
 			"again."));
 	} else if (windowsWithoutRoom) {
 		// R5 does not shrink Windows yet (owner, 14 Dec 2026).
-		fDiskNote->SetText(B_TRANSLATE("To make room for R5, start Windows, "
+		fDiskNote->SetLabelText(B_TRANSLATE("To make room for R5, start Windows, "
 			"open Disk Management, and shrink the Windows volume. Then start "
 			"the installer again."));
 	} else if (grayForSystem) {
-		fDiskNote->SetText(B_TRANSLATE("A disk with another system on it, "
+		fDiskNote->SetLabelText(B_TRANSLATE("A disk with another system on it, "
 			"or without an EFI partition, can only be erased for now. The "
 			"installation media is not shown."));
 	} else
-		fDiskNote->SetText(B_TRANSLATE("The installation media is not "
+		fDiskNote->SetLabelText(B_TRANSLATE("The installation media is not "
 			"shown."));
 	_UpdateNextButton();
 }
