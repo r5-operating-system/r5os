@@ -553,8 +553,20 @@ IMAPProtocol::_HandleNodeMonitor(BMessage* message)
 		return;
 
 	IMAPFolder* source = _FolderFor(from);
-	if (source == NULL || source->Ref().device != device)
+	if (source == NULL || source->Ref().device != device) {
+		// Into a folder from outside the account: a message that was here
+		// before, restored from the Trash, goes back on the server too
+		// (#5192). The next check does it when there is no worker now.
+		entry_ref ref(device, to, name);
+		IMAPFolder* folder = _FolderFor(to);
+		if (folder == NULL || folder->Ref().device != device
+			|| !IMAPFolder::IsOwn(ref) || !folder->AddRestored(ref))
+			return;
+		WorkerMap::const_iterator worker = fWorkerMap.find(folder);
+		if (worker != fWorkerMap.end())
+			worker->second->EnqueueRestoreMessages(*folder);
 		return;
+	}
 
 	// Tracker may give the file a new name in the Trash.
 	const char* fromName;

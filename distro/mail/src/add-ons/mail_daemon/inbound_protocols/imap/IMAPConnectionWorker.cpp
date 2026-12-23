@@ -95,6 +95,12 @@ public:
 	{
 		return fWorker._TrashMailbox(mailboxName);
 	}
+
+	//!	A mailbox without an IMAPFolder; SelectMailbox() ends it.
+	status_t SelectOther(const BString& mailboxName)
+	{
+		return fWorker._SelectOther(mailboxName);
+	}
 // SPDX-SnippetEnd
 
 	int32 BodyFetchLimit() const
@@ -667,6 +673,11 @@ private:
 					!= B_OK)
 				fFolder->MoveFailed(trashUIDs[i]);
 		}
+
+		// After the moves to the Trash: a message may have to come back
+		// from there.
+		if (fFolder->HasRestored())
+			worker.EnqueueRestoreMessages(*fFolder);
 	}
 // SPDX-SnippetEnd
 
@@ -900,6 +911,217 @@ private:
 	entry_ref				fMovedRef;
 	uint32					fUID;
 	uint32					fUIDValidity;
+};
+
+
+/*!	Puts the messages back on the server whose files came back to a folder
+	(#5192). A message that is still in the folder there stays. Else it is
+	moved back from the server's Trash, found by its Message-ID, or sent
+	again when it is not there anymore.
+
+	The file gets the UID that the server has for it, and is a message of
+	the folder again. As long as that is not certain, it is only a file:
+	nothing removes it.
+*/
+class RestoreMessagesCommand : public WorkerCommand {
+public:
+	RestoreMessagesCommand(IMAPFolder& folder)
+		:
+		fFolder(folder)
+	{
+	}
+
+	virtual status_t Process(IMAPConnectionWorker& worker)
+	{
+		IMAPFolder::RestoredMessage message;
+		if (!fFolder.TakeRestored(message))
+			return B_OK;
+
+		status_t status = _Restore(worker, message);
+		if (status == B_OK)
+			return B_OK;
+
+		fprintf(stderr, "IMAP: restoring message %" B_PRIu32 " of %s failed: "
+			"%s\n", message.uid, fFolder.MailboxName().String(),
+			strerror(status));
+		// A NO or BAD answer, or a file that cannot be read: again at the
+		// next start. Only a lost connection ends the worker.
+		if (WorkerPrivate(worker).Protocol().IsConnected())
+			return B_OK;
+		fFolder.ReturnRestored(message);
+		return status;
+	}
+
+	virtual bool IsDone() const
+	{
+		return !fFolder.HasRestored();
+	}
+
+private:
+	status_t _Restore(IMAPConnectionWorker& worker,
+		const IMAPFolder::RestoredMessage& message)
+	{
+		WorkerPrivate workerPrivate(worker);
+		IMAP::Protocol& protocol = workerPrivate.Protocol();
+
+		status_t status = workerPrivate.SelectMailbox(fFolder);
+		if (status != B_OK)
+			return status;
+		// It may have been removed or moved again, or have another UID by
+		// now. And with another UIDVALIDITY, its UID says nothing.
+		if (fFolder.UIDValidity() != message.uidValidity
+			|| !fFolder.IsMessage(message.ref, message.uid))
+			return B_OK;
+
+		BString messageID = IMAPFolder::MessageID(message.ref);
+		uint32 uid;
+		bool hasOther;
+		status = _FindHere(protocol, message, messageID, uid, hasOther);
+		if (status != B_OK)
+			return status;
+		if (uid != 0)
+			return _Adopt(protocol, message, uid);
+
+		IMAP::CopiedMessages back;
+		bool isBack;
+		status = _MoveFromTrash(workerPrivate, messageID, back, isBack);
+		if (status != B_OK)
+			return status;
+		if (!isBack && hasOther) {
+			// The message is back already, with a file of its own.
+			IMAPFolder::KeepAsCopy(message.ref, message.uid);
+			return B_OK;
+		}
+		if (!isBack) {
+			status = _Send(protocol, message, back);
+			// Not all of the message, and it is nowhere: nothing to send.
+			if (status == B_ENTRY_NOT_FOUND)
+				return B_OK;
+			if (status != B_OK)
+				return status;
+		}
+
+		status = workerPrivate.SelectMailbox(fFolder);
+		if (status != B_OK)
+			return status;
+		if (!back.uids.empty() && back.uidValidity == fFolder.UIDValidity())
+			return _Adopt(protocol, message, back.uids.begin()->second);
+
+		// The server did not say the new UID.
+		uid = 0;
+		if (!messageID.IsEmpty()) {
+			status = _FindHere(protocol, message, messageID, uid, hasOther);
+			if (status != B_OK)
+				return status;
+		}
+		if (uid != 0)
+			return _Adopt(protocol, message, uid);
+
+		// The message is on the server, and will be fetched. Without this,
+		// it would be sent again at every start.
+		IMAPFolder::KeepAsCopy(message.ref, message.uid);
+		return B_OK;
+	}
+
+	/*!	Looks for the message in its folder: \a uid is its old UID, or the
+		newest without a file. \a hasOther: there is one, but it has a file.
+	*/
+	status_t _FindHere(IMAP::Protocol& protocol,
+		const IMAPFolder::RestoredMessage& message, const BString& messageID,
+		uint32& uid, bool& hasOther)
+	{
+		uid = 0;
+		hasOther = false;
+		IMAP::SearchCommand byID(messageID);
+		IMAP::SearchCommand byUID(message.uid);
+		IMAP::SearchCommand& search = messageID.IsEmpty() ? byUID : byID;
+		status_t status = protocol.ProcessCommand(search);
+		if (status != B_OK)
+			return status;
+
+		const MessageUIDList& uids = search.UIDs();
+		for (size_t i = 0; i < uids.size(); i++) {
+			if (uids[i] == message.uid) {
+				uid = uids[i];
+				return B_OK;
+			}
+			if (fFolder.HasFile(uids[i]))
+				hasOther = true;
+			else
+				uid = std::max(uid, uids[i]);
+		}
+		return B_OK;
+	}
+
+	status_t _MoveFromTrash(WorkerPrivate& workerPrivate,
+		const BString& messageID, IMAP::CopiedMessages& back, bool& isBack)
+	{
+		isBack = false;
+		BString trash;
+		if (messageID.IsEmpty())
+			return B_OK;
+		status_t status = workerPrivate.TrashMailbox(trash);
+		if (status != B_OK || trash == fFolder.MailboxName())
+			return status;
+		status = workerPrivate.SelectOther(trash);
+		if (status != B_OK)
+			return status;
+
+		IMAP::SearchCommand search(messageID);
+		status = workerPrivate.Protocol().ProcessCommand(search);
+		if (status != B_OK || search.UIDs().empty())
+			return status;
+
+		// The one that came in last.
+		const MessageUIDList& found = search.UIDs();
+		MessageUIDList uids(1, *std::max_element(found.begin(), found.end()));
+		status = workerPrivate.Protocol().MoveMessages(uids,
+			fFolder.MailboxName().String(), &back);
+		isBack = status == B_OK;
+		return status;
+	}
+
+	status_t _Send(IMAP::Protocol& protocol,
+		const IMAPFolder::RestoredMessage& message,
+		IMAP::CopiedMessages& back)
+	{
+		char* data;
+		size_t size;
+		status_t status = IMAPFolder::ReadMessage(message.ref, data, size);
+		if (status != B_OK)
+			return status;
+
+		IMAP::AppendCommand append(protocol, fFolder.MailboxName().String(),
+			fFolder.StoredFlags(message.ref) & ~IMAP::kDeleted, data, size);
+		status = protocol.ProcessCommand(append);
+		free(data);
+		if (status == B_OK && append.UID() != 0) {
+			back.uidValidity = append.UIDValidity();
+			back.uids[message.uid] = append.UID();
+		}
+		return status;
+	}
+
+	status_t _Adopt(IMAP::Protocol& protocol,
+		const IMAPFolder::RestoredMessage& message, uint32 uid)
+	{
+		// Without MOVE and UIDPLUS, a move leaves the message behind marked
+		// deleted, and the mark is copied with it.
+		IMAP::RemoveFlagsCommand undelete(uid, IMAP::kDeleted);
+		status_t status = protocol.ProcessCommand(undelete);
+		if (status != B_OK)
+			return status;
+
+		printf("IMAP: message %" B_PRIu32 " of %s was restored, it is %"
+			B_PRIu32 "\n", message.uid, fFolder.MailboxName().String(), uid);
+		if (!fFolder.AdoptMessage(message.ref, fFolder.UIDValidity(), uid,
+				true))
+			IMAPFolder::KeepAsCopy(message.ref, message.uid);
+		return B_OK;
+	}
+
+private:
+	IMAPFolder&				fFolder;
 };
 // SPDX-SnippetEnd
 
@@ -1168,6 +1390,19 @@ IMAPConnectionWorker::EnqueueMoveMessageTo(IMAPFolder& folder, uint32 uid,
 	return _EnqueueCommand(new MoveMessageCommand(folder, uid, movedRef,
 		target));
 }
+
+
+status_t
+IMAPConnectionWorker::EnqueueRestoreMessages(IMAPFolder& folder)
+{
+	{
+		BAutolock locker(fMailboxesLocker);
+		if (fMailboxes.find(&folder) == fMailboxes.end())
+			return B_ENTRY_NOT_FOUND;
+	}
+
+	return _EnqueueCommand(new RestoreMessagesCommand(folder));
+}
 // SPDX-SnippetEnd
 
 
@@ -1406,6 +1641,19 @@ IMAPConnectionWorker::_SelectMailbox(IMAPFolder& folder, uint32* _nextUID)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+status_t
+IMAPConnectionWorker::_SelectOther(const BString& mailboxName)
+{
+	// The EXISTS of this mailbox is not a reason to check the others.
+	fSelectedBox = NULL;
+	fIdleSelect = true;
+	IMAP::SelectCommand select(mailboxName);
+	status_t status = fProtocol.ProcessCommand(select);
+	fIdleSelect = false;
+	return status;
+}
+
+
 /*!	The server's Trash: the folder with the special use \\Trash
 	(RFC 6154), else an existing folder with a common Trash name, else a
 	new folder "Trash" (owner, 9 Dec 2026). Kept for the session.

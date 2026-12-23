@@ -52,6 +52,15 @@ length(const char* text)
 }
 
 
+static bool
+is_id(const char* header, const char* expected)
+{
+	char id[32];
+	bool found = find_message_id(header, strlen(header), id, sizeof(id));
+	return expected == NULL ? !found : found && strcmp(id, expected) == 0;
+}
+
+
 int
 main()
 {
@@ -110,6 +119,30 @@ main()
 	check(length("A: b\r\n") == 0, "header without an end");
 	check(length("\r\ntext") == 2, "no fields");
 	check(length("") == 0, "no data");
+
+	char lines[16];
+	check(with_crlf("\na\r\nb\n\nc", 8, NULL) == 11
+			&& with_crlf("\na\r\nb\n\nc", 8, lines) == 11
+			&& memcmp(lines, "\r\na\r\nb\r\n\r\nc", 11) == 0,
+		"line ends");
+	check(with_crlf("", 0, NULL) == 0, "line ends, nothing");
+
+	check(is_id("A: b\r\nMessage-ID: <a@b>\r\nC: d\r\n", "<a@b>"), "id");
+	check(is_id("message-id:<a@b>", "<a@b>"), "id, small letters, no end");
+	check(is_id("Message-ID:\r\n\t<a@b>\r\nC: d\r\n", "<a@b>"), "id folded");
+	check(is_id("Message-ID: <a@b> (comment)\n", "<a@b>"), "id, comment");
+	check(is_id("Message-ID: <0123456789012345678901234567>\n", "<0123456789"
+		"012345678901234567>"), "id that just fits");
+	check(is_id("Message-ID: <01234567890123456789012345678901>\n", NULL),
+		"id too long");
+	check(is_id("X-Message-ID: <a@b>\r\n", NULL), "another field");
+	check(is_id("Message-ID: a@b\r\nC: <c@d>\r\n", NULL), "id of the next");
+	check(is_id("Message-ID: <a@b\r\nC: d>\r\n", NULL), "id not closed");
+	check(is_id("Message-ID: <a\r\n @b>\r\n", NULL), "id broken by a line");
+	check(is_id("Message-ID: <\xc3\xa9@b>\r\n", NULL), "id not 7-bit");
+	check(is_id("Message-ID: <>\r\n", NULL), "id empty");
+	check(is_id("Message-ID:", NULL), "id, nothing");
+	check(is_id("", NULL), "id, no header");
 
 	if (sFailures != 0)
 		return 1;

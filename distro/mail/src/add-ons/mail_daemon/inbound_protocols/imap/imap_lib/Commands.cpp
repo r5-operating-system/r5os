@@ -16,6 +16,8 @@
 #include <DataIO.h>
 
 #include <R5Security.h>
+
+#include "Protocol.h"
 // SPDX-SnippetEnd
 
 
@@ -1200,6 +1202,24 @@ AddFlagsCommand::CommandString()
 }
 
 
+RemoveFlagsCommand::RemoveFlagsCommand(uint32 uid, uint32 flags)
+	:
+	fUID(uid),
+	fFlags(flags)
+{
+}
+
+
+BString
+RemoveFlagsCommand::CommandString()
+{
+	BString command = "UID STORE ";
+	command << fUID << " -FLAGS.SILENT (" << GenerateFlagString(fFlags)
+		<< ")";
+	return command;
+}
+
+
 SearchCommand::SearchCommand(const char* messageID)
 	:
 	fMessageID(messageID),
@@ -1241,6 +1261,72 @@ SearchCommand::HandleUntagged(Response& response)
 			fUIDs.push_back(response.NumberAt(i));
 	}
 	return true;
+}
+
+
+AppendCommand::AppendCommand(Protocol& protocol, const char* mailboxName,
+	uint32 flags, const char* data, size_t size)
+	:
+	fProtocol(protocol),
+	fFlags(flags),
+	fData(data),
+	fSize(size),
+	fSent(false),
+	fUIDValidity(0),
+	fUID(0)
+{
+	RFC3501Encoding encoding;
+	fMailboxName = encoding.Encode(mailboxName);
+}
+
+
+BString
+AppendCommand::CommandString()
+{
+	BString command = "APPEND ";
+	if (!append_quoted(command, fMailboxName))
+		return "";
+	command << " (" << GenerateFlagString(fFlags) << ") {" << (uint64)fSize
+		<< "}";
+	return command;
+}
+
+
+bool
+AppendCommand::HandleUntagged(Response& response)
+{
+	if (!response.IsContinuation() || fSent)
+		return false;
+
+	fSent = true;
+	static const size_t kChunkSize = 65536;
+	size_t offset = 0;
+	while (offset < fSize) {
+		ssize_t written = fProtocol.SendData(fData + offset,
+			std::min(kChunkSize, fSize - offset));
+		// The connection is gone then: waiting for the answer ends the
+		// command.
+		if (written <= 0)
+			return true;
+		offset += written;
+	}
+	fProtocol.SendData("\r\n", 2);
+	return true;
+}
+
+
+status_t
+AppendCommand::HandleTagged(Response& response)
+{
+	if (response.EqualsAt(0, "OK") && response.IsListAt(1, '[')) {
+		const ArgumentList& arguments = response.ListAt(1);
+		if (arguments.EqualsAt(0, "APPENDUID") && arguments.IsNumberAt(1)
+			&& arguments.IsNumberAt(2)) {
+			fUIDValidity = arguments.NumberAt(1);
+			fUID = arguments.NumberAt(2);
+		}
+	}
+	return Command::HandleTagged(response);
 }
 
 
