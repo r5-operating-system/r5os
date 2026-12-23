@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Network: reading the route table while it changes no longer crashes
+
+**Problem.** `net_server` stopped in the debugger once at start-up on 3 December ([#4838](https://github.com/r5-operating-system/r5os/issues/4838)), without a backtrace. The start-up code was read for races. One crash could be proven. `BNetworkRoute::GetRoutes()` asks how large the route table is and then reads it. When a route went away in between, the kernel filled only the start of the buffer, and the code took the rubbish after it for routes and followed its pointers. Since #5759 `net_server` asks for the default gateway each time it writes the name servers, which happens while IPv4 and IPv6 are still being set up. Settings, Connections and the Wi-Fi Kit ask it too. Haiku has the same fault.
+
+**This is not the crash of 3 December:** `net_server` did not read the route table then. That one is still unexplained, and the issue stays open.
+
+**What changed.** The buffer is cleared, and an entry without an interface name ends the list. When routes were added in between, the table is asked again, at most five times, instead of reporting no gateway. The `route` command had the same fault and also stops at the end of the list. `NetworkRoute.cpp` and `route.cpp` are now R5 copies in `distro/rest`.
+
+**Also read, nothing found:** the start and stop of the DHCP, SLAAC and DHCPv6 threads and of their looper, the services list and its listener thread, the mDNS thread and its watcher, and the interface list, whose size the kernel does report.
+
+**Tested.** `scripts/test-route-list.sh`, a host test with the real `NetworkRoute.cpp`: the old code crashes when a route goes away, the new code passes all 7 checks. Both files compile with the cross compiler. **Not tested:** in R5.
+
 ## 2026-12-23 - Tests: three stale host tests run again
 
 **Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).
