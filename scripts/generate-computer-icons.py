@@ -2,10 +2,12 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 """Generate the icons of Backgrounds, the video file, power_daemon,
-VirtualMemory, Input, DeviceManager and Time (docs/ICONS.md, "Backgrounds,
-video, power, memory, Input, Device Manager and Time").
+VirtualMemory, Input, DeviceManager, Time, package_daemon and the USB floppy
+drive (docs/ICONS.md, "Backgrounds, video, power, memory, Input, Device Manager
+and Time" and "The servers and daemons").
 
-Chosen by the owner, 23 Dec 2026 (docs/design/ICON-PERSPECTIVE.md, section 33):
+Chosen by the owner, 23 Dec 2026 (docs/design/ICON-PERSPECTIVE.md, sections 33
+and 34):
 
 	A3  Backgrounds: a painted landscape with Haiku's brush
 	B3  the video file: a clapperboard, also on the Videos folder
@@ -15,6 +17,8 @@ Chosen by the owner, 23 Dec 2026 (docs/design/ICON-PERSPECTIVE.md, section 33):
 	E1  Input: a keyboard with Haiku's mouse
 	F2  DeviceManager: a mainboard
 	G3  Time: a calendar with a clock
+	H1  the USB floppy drive: a dark drive with a blue disk in it
+	J1  package_daemon: the same server with the cardboard box of a package
 
     python scripts/generate-computer-icons.py           write the files
     python scripts/generate-computer-icons.py --check   compare, status 1 if one differs
@@ -49,6 +53,7 @@ HAIKU_BACKGROUNDS = "haiku/src/preferences/backgrounds/Backgrounds.rdef"
 HAIKU_INPUT = "haiku/src/preferences/input/Input.rdef"
 BOARD_GREEN, GOLD = (46, 150, 84), (236, 190, 64)
 YELLOW, STRIPE, SCREEN = (255, 190, 40), (28, 32, 40), (58, 64, 78)
+LIGHT = (90, 230, 110)
 
 
 def _box(fl, box, colour, line=2.2):
@@ -119,7 +124,7 @@ def clapperboard() -> bytes:
 BOLT = ((14, 30), (3, 30), (9, 19.5), (2, 19.5), (18, 0), (13.5, 14), (21, 14))
 
 
-def power_daemon() -> bytes:
+def _server() -> list:
 	fl = floor.Floor((40, 60))
 	W, L, LAYER, STEP = 34, 22, 6.4, 7.6
 	bottoms = [k * STEP for k in range(3)]
@@ -128,7 +133,12 @@ def power_daemon() -> bytes:
 		parts += _box(fl, (0, W, 0, L, z, z + LAYER), (70, 78, 94))
 	for z in bottoms:
 		parts.append((fl.face([(29, 0, z + 2), (26.5, 0, z + 2), (26.5, 0, z + 4.4),
-			(29, 0, z + 4.4)]), solid((90, 230, 110))))
+			(29, 0, z + 4.4)]), solid(LIGHT)))
+	return parts
+
+
+def power_daemon() -> bytes:
+	parts = _server()
 	# the bolt: its front, its back and the sides between them
 	fl, depth, line = floor.Floor((45, 53)), 4.5, 4
 	front, back = (([fl.p(u, v, h) for u, h in BOLT]) for v in (0, depth))
@@ -139,6 +149,34 @@ def power_daemon() -> bytes:
 	parts += [(face, solid((190, 110, 0))) for face in sides]
 	parts.append((front, linear(front, (255, 219, 126), (255, 190, 20))))
 	return floor.icon((), [(floor.icon(parts), floor.scaled(1.084, -5.38, -4.67))])
+
+
+# --- package_daemon ---------------------------------------------------------------
+
+def package_daemon() -> bytes:
+	fl = floor.Floor((49, 62))
+	W, L, H, X0, X1 = 20, 17, 15, 8, 12.4		# X0 to X1 is the tape
+	parts = _server() + _box(fl, (0, W, 0, L, 0, H), packages.CARDBOARD)
+	parts += [(fl.face([(X0, 0, H), (X1, 0, H), (X1, 0, H * 0.62), (X0, 0, H * 0.62)]),
+			solid(packages.TAPE[1])),
+		(info._flat(fl, X0, 0, X1, L, H), solid(packages.TAPE[0]))]
+	return floor.icon((), [(floor.icon(parts), floor.scaled(1.048, -4.99, -4.48))])
+
+
+# --- The USB floppy drive ---------------------------------------------------------
+
+def floppy_drive() -> bytes:
+	fl = floor.Floor((36, 54))
+	W, L, H = 34, 30, 8
+	parts = [_shadow(fl, 0, W, 0, L, 0, H)] + _box(fl, (0, W, 0, L, 0, H), (84, 92, 108))
+	for (u0, u1, h0, h1), colour in (((2.5, W - 2.5, 3, 6.4), (20, 22, 28)),
+			((2.6, 5.4, 1, 2.3), LIGHT)):
+		parts.append((fl.face([(u0, 0, h0), (u1, 0, h0), (u1, 0, h1), (u0, 0, h1)]),
+			solid(colour)))
+	# the disk, half in the slot, and its label
+	parts += _box(fl, (6, W - 5, -11, 0, 3.6, 5.6), (52, 120, 220), 2.0)
+	parts.append((info._flat(fl, 11, -9, W - 10, 0, 5.6), solid((248, 250, 253))))
+	return floor.icon((), [(floor.icon(parts), floor.scaled(1.055, 0.41, -2.19))])
 
 
 # --- VirtualMemory ----------------------------------------------------------------
@@ -182,14 +220,17 @@ def _keyboard() -> bytes:
 	return floor.icon(parts)
 
 
-def input_icon() -> bytes:
+def haiku_mouse() -> bytes:
 	text = info.haiku_text(HAIKU_INPUT)
 	# the program's icon comes first, then the pictures of its pages
 	block = text[text.index('"mouse_icon"'):]
 	mouse = bytes.fromhex("".join(re.findall(r'\$"([0-9A-Fa-f]+)"', block[:block.index("};")])))
-	mouse = floor.restroked(mouse, {1: 7, 2: 7})	# made smaller, as the brush
+	return floor.restroked(mouse, {1: 7, 2: 7})	# made smaller, as the brush
+
+
+def input_icon() -> bytes:
 	return floor.icon((), [(_keyboard(), floor.scaled(1.064, 0.9, 1.87)),
-		(mouse, floor.scaled(0.66, 21.4, 22.4))])
+		(haiku_mouse(), floor.scaled(0.66, 21.4, 22.4))])
 
 
 # --- DeviceManager ----------------------------------------------------------------
@@ -279,18 +320,62 @@ ICONS = (
 	(device_manager, "distro/apps/devicemanager/DeviceManager.rdef", None, False, "A mainboard"),
 	(time_icon, "distro/rest/src/preferences/time/Time.rdef",
 		"haiku/src/preferences/time/Time.rdef", False, "A calendar with a clock"),
+	(package_daemon, "distro/rest/src/servers/package/package_daemon.rdef",
+		"haiku/src/servers/package/package_daemon.rdef", False,
+		"A server with a cardboard box, in place of the parcel on a hand"),
 )
+USB_ICONS = "src/add-ons/kernel/drivers/disk/usb/usb_disk/icons.h"
+TRACKER_ICONS = "distro/desktop/src/kits/tracker/TrackerIcons.rdef"
+FLOPPY = "A USB floppy drive with a disk in it"
+MADE = {"script": SCRIPT, "day": "23 Dec 2026"}
+
+
+USB_HEADER = f"""/*
+ * SPDX-FileCopyrightText: Haiku, Inc.
+ * SPDX-License-Identifier: MIT
+ *
+ * haiku/{USB_ICONS},
+ * copied into R5; Haiku's file has no header of its own. The floppy drive is
+ * R5's, in the MIT snippet below; the casts lost a space for the style check.
+ */
+"""
+
+
+def usb_icons(data: bytes) -> str:
+	"""Haiku's icons.h of the usb_disk driver with R5's floppy drive."""
+	name, haiku = "static const uint8 kFloppyIcon[] = {", "haiku/" + USB_ICONS
+	# R5's style check wants the star of a cast at its type
+	text = info.haiku_text(haiku).replace("(void *)", "(void*)")
+	start = text.index(name)
+	end = text.index("};\n", start) + len("};\n")
+	rows = "".join("\t" + " ".join(f"0x{byte:02x}," for byte in data[i:i + 12]) + "\n"
+		for i in range(0, len(data), 12))
+	return (USB_HEADER + text[:start].lstrip("\n")
+		+ modern.opening((), FLOPPY, **MADE) + name + "\n" + rows
+		+ "};\n// SPDX-SnippetEnd\n" + text[end:].rstrip("\n") + "\n")
+
+
+def floppy_files() -> dict:
+	"""The driver shows the icon; Tracker's own floppy disk is the same one."""
+	data = floppy_drive()
+	tracker = ROOT / TRACKER_ICONS
+	return {ROOT / "distro/kernel" / USB_ICONS: usb_icons(data),
+		tracker: modern.named_icon(tracker.read_text(encoding="utf-8"),
+			"resource(R_FloppyIcon) #'VICN' array {", data, (), FLOPPY, **MADE)}
 
 
 def main() -> int:
 	check = "--check" in sys.argv[1:]
 	status = 0
+	wanted = floppy_files()
 	for make, file, haiku, haiku_shapes, what in ICONS:
 		path = ROOT / file
 		if haiku is None and not path.is_file():
 			raise SystemExit(f"{file} is missing")
-		text = modern.wanted_text(path, haiku, make(), (modern.HAIKU,) if haiku_shapes else (),
-			what, script=SCRIPT, day="23 Dec 2026")
+		wanted[path] = modern.wanted_text(path, haiku, make(),
+			(modern.HAIKU,) if haiku_shapes else (), what, **MADE)
+	for path, text in wanted.items():
+		file = path.relative_to(ROOT).as_posix()
 		live = path.read_text(encoding="utf-8") if path.is_file() else ""
 		if check:
 			print(f"{file}: " + ("current" if live == text else f"differs; run scripts/{SCRIPT}"))

@@ -357,9 +357,9 @@ Six programs drew Haiku's CRT monitor. Since 20 Dec 2026 (owner, `docs/design/IC
 
 Five programs showed objects of BeOS's time. Since 20 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 20): tv is a wide 16:9 television on two feet with a landscape; SoundRecorder a handheld digital recorder with a grille, a small screen with a sound wave and a red button; ShowImage two photos lying on the floor, the top one with a landscape; SerialConnect a USB-C plug with its cable; MediaConverter a blue film tile and an orange sound tile with an arrow between them. `scripts/generate-old-icons.py` writes them with `scripts/floor_icon.py` into copies of the programs' Haiku rdefs under `distro/rest/src/apps/` (an SPDX header naming Haiku, Inc., the icon in an MIT snippet); `--check` fails when one differs. Do not edit the bytes by hand.
 
-## CPU Info, Quick Preview, the mount_server and Godot
+## CPU Info, Quick Preview and Godot
 
-Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 21). CPU Info and Quick Preview had no icon of their own: CPU Info is a processor with a metal lid lying on the floor, and its window shows that icon in place of ActivityMonitor's; Quick Preview is a standing window with a yellow tab and a landscape. The mount_server has an NVMe board on Haiku's drive in place of the CD and the floppy disk; the drive is the first ten shapes of Haiku's icon, unchanged. `scripts/generate-info-icons.py` writes these three; `--check` fails when one differs. The mount_server's rdef is a copy in `distro/smb/src/servers/mount/`.
+Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 21). CPU Info and Quick Preview had no icon of their own: CPU Info is a processor with a metal lid lying on the floor, and its window shows that icon in place of ActivityMonitor's; Quick Preview is a standing window with a yellow tab and a landscape. `scripts/generate-info-icons.py` writes both; `--check` fails when one differs. The mount_server's NVMe board on Haiku's drive lasted until 23 Dec 2026 and is now only part of Disks; see "The servers and daemons".
 
 Godot is its own logo as a board that stands on the floor: the logo's curves placed by a matrix, R5's sides, black line and shadow. `scripts/generate-godot-icon.py` writes it from `misc/logo/icon.svg` of godot-r5. The logo is CC-BY-4.0 (Andrea Calabró), which asks for the name and a note that it was changed: both are in `distro/godot/Godot.rdef` and `THIRD_PARTY_NOTICES.md`.
 
@@ -367,7 +367,7 @@ Godot is its own logo as a board that stands on the floor: the logo's curves pla
 
 Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 22): Installer is Haiku's box with a USB stick in place of the CD; CodyCam a webcam on a foot; Network Haiku's globe with a router; RemoteDesktop one desktop on a screen and on a laptop; DriveSetup Haiku's drive with a pie chart. The box, the globe and the drive are Haiku's own shapes. The globe of Network and the drive of Disks are drawn smaller than Haiku's, so their black line is made wider again (`GLOBE_LINE` and `DRIVE_LINE`, 23 Dec 2026). `scripts/generate-modern-icons.py` writes them into copies of the programs' Haiku rdefs under `distro/rest/src/`, and the Installer's also into the "Install R5" card of the welcome screen (`firstbootprompt/BootPrompt.rdef`); `--check` fails when one differs. Settings and Device Manager show the Network and DriveSetup icons by signature, so they change too.
 
-The same script writes two more (section 24). Disks on the desktop is the mount_server's drive with a USB stick: `R_RootIcon` in R5's copy of `TrackerIcons.rdef` (`distro/desktop/src/kits/tracker/`), which keeps Haiku's Open Tracker header; the icon itself is an MIT snippet. `scripts/generate-tracker-type-files.py` copies that icon into the type file `application/x-vnd.be-root`, so run it after a change to Disks. NetworkStatus is a network plug with Haiku's status light, as program icon and as the picture of each of its five states in the Deskbar (`NetworkStatusIcons.rdef`): no cable without a device, a broken cable without a connection. The Deskbar shows those pictures in its classic style; the modern style draws symbols.
+The same script writes two more (section 24). Disks on the desktop is Haiku's drive with an NVMe board and a USB stick: `R_RootIcon` in R5's copy of `TrackerIcons.rdef` (`distro/desktop/src/kits/tracker/`), which keeps Haiku's Open Tracker header; the icon itself is an MIT snippet. `scripts/generate-tracker-type-files.py` copies that icon into the type file `application/x-vnd.be-root`, so run it after a change to Disks. NetworkStatus is a network plug with Haiku's status light, as program icon and as the picture of each of its five states in the Deskbar (`NetworkStatusIcons.rdef`): no cable without a device, a broken cable without a connection. The Deskbar shows those pictures in its classic style; the modern style draws symbols.
 
 Since 22 Dec 2026 the script also writes BootManager and CharacterMap (section 27). BootManager is a disk with a power button in place of the boot; CharacterMap is four blocks with Å, ¥, é and & in place of the treasure map. The letters are from Manrope Bold; the ¥, the ring and the accent are drawn in the script.
 
@@ -386,6 +386,30 @@ A wooden speaker with two blue sound waves (owner, 23 Dec 2026; `docs/design/ICO
 ## Backgrounds, video, power, memory, Input, Device Manager and Time
 
 Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 33): Backgrounds is a painted landscape with Haiku's brush; a video file is a clapperboard, which is also the badge of the Videos folder; power_daemon is the server of the print_server with a bolt; VirtualMemory is a memory module; Input is a keyboard with Haiku's mouse; Device Manager is a mainboard; Time is a calendar with a clock. Media, Devices and Clock keep the pictures that Input, Device Manager and Time had too. `scripts/generate-computer-icons.py` writes them; `--check` fails when one differs. After a change to the clapperboard, `scripts/generate-user-folder-icons.py` must run too. The pages Wallpaper, Mouse, Virtual memory and Date and time of Settings show these icons by signature. Haiku's brush and mouse are drawn smaller, so their black line is made wider again.
+
+## The servers and daemons
+
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 34) a server or daemon is one dark server with an object of its own in front, as print_server and power_daemon already were:
+
+| Program | Object |
+|---|---|
+| app_server | Haiku's three blocks |
+| input_server | Haiku's mouse |
+| launch_daemon | A green start sign |
+| mail_daemon | An envelope, also in the notification of new mail |
+| media_server | A note |
+| media_addon_server | A puzzle piece |
+| midi_server | Piano keys |
+| mount_server | A USB stick |
+| net_server | Haiku's globe |
+| package_daemon | The cardboard box of a package |
+| registrar | A list with check marks |
+| syslog_daemon | A page of the log |
+| debug_server | A ladybug; the crash window keeps Haiku's own ladybug |
+
+`scripts/generate-server-icons.py` writes them, and `scripts/generate-computer-icons.py` writes package_daemon and power_daemon; `--check` fails when one differs. bluetooth_server, keystore_server and notification_server keep their own icons. A new server gets this server with its own object.
+
+The icon of a USB floppy drive is a dark drive with a blue disk in it, in place of a floppy disk with the USB sign. It is `kFloppyIcon` in R5's copy of `icons.h` of the usb_disk driver. Tracker's `R_FloppyIcon`, which no program uses, is the same picture. `scripts/generate-computer-icons.py` writes both.
 
 ## The Patience and Doubles program icons
 

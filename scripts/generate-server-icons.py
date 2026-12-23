@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""Generate the icons of the servers and daemons (docs/ICONS.md, "The servers
+and daemons").
+
+Each is the server of print_server and power_daemon with an object of its own
+in front (owner, 23 Dec 2026, docs/design/ICON-PERSPECTIVE.md, section 34):
+
+	app_server          Haiku's three blocks
+	input_server        Haiku's mouse
+	launch_daemon       a green start sign
+	mail_daemon         an envelope
+	media_server        a note
+	media_addon_server  a piece of a jigsaw puzzle
+	midi_server         a keyboard with piano keys
+	net_server          Haiku's globe
+	registrar           a list with check marks
+	syslog_daemon       a page of the log
+	debug_server        a ladybug
+	mount_server        a USB stick
+
+package_daemon and power_daemon are in scripts/generate-computer-icons.py.
+
+    python scripts/generate-server-icons.py           write the files
+    python scripts/generate-server-icons.py --check   compare, status 1 if one differs
+"""
+from __future__ import annotations
+
+import importlib.util
+import math
+import pathlib
+import sys
+
+SCRIPTS = pathlib.Path(__file__).resolve().parent
+ROOT = SCRIPTS.parent
+
+
+def _load(name, file):
+	spec = importlib.util.spec_from_file_location(name, SCRIPTS / file)
+	module = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(module)
+	return module
+
+
+computer = _load("computer_icons", "generate-computer-icons.py")
+packages, modern, floor = computer.packages, computer.modern, computer.floor
+info, old, solid, linear = computer.info, computer.old, computer.solid, computer.linear
+_mix, _box, WHITE, SHADE = computer._mix, computer._box, computer.WHITE, computer.SHADE
+IDENTITY, tube = floor.IDENTITY, modern._tube
+
+PAPER, GREY = (250, 251, 253), (130, 142, 162)
+LINE = 2.0
+
+
+def with_server(thing: bytes, place: tuple, at=IDENTITY) -> bytes:
+	"""`thing` in front of the server; `place` fits both in the 64 grid."""
+	both = floor.icon((), [(floor.icon(computer._server()), IDENTITY), (thing, at)])
+	return floor.icon((), [(both, floor.scaled(*place))])
+
+
+def solids(front, width: float, depth: float, shapes) -> bytes:
+	"""Standing slabs that read as one piece. A shape is a convex polygon, x to
+	the right and h up, and its colour."""
+	fl = floor.Floor(front)
+	lines, sides, fronts = [], [], []
+	for polygon, colour in shapes:
+		face, back = ([fl.p(width - x, v, h) for x, h in polygon] for v in (0, depth))
+		whole = floor.hull(face + back)
+		lines.append((floor.grow(whole, LINE), floor.BLACK))
+		sides.append((whole, solid(_mix(colour, SHADE, 0.35))))
+		fronts.append((face, linear(face, _mix(colour, WHITE, 0.45), colour)))
+	return floor.icon(lines + sides + fronts)
+
+
+def ellipse(x, y, a, b, count=20):
+	return [(x + a * math.cos(2 * math.pi * i / count), y + b * math.sin(2 * math.pi * i / count))
+		for i in range(count)]
+
+
+def card(width, height, depth):
+	"""A white card that stands on the floor; at(x, y) is a point of its front."""
+	fl = floor.Floor((49, 62))
+	return _box(fl, (0, width, 0, depth, 0, height), PAPER), lambda x, y: fl.p(
+		width * (1 - x), 0, height * (1 - y))
+
+
+def _row(at, x0, y0, x1, y1, colour):
+	return ([at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)], solid(colour))
+
+
+def app_server() -> bytes:
+	program = packages._icon_bytes(info.haiku_text(packages.HAIKU_MIME_DB + packages.PROGRAM))
+	count = packages.PROGRAM_SHAPES
+	blocks = floor.restroked(floor.subset(program, range(1, count), count), packages.BLOCK_LINES)
+	return with_server(blocks, (1.048, -4.52, -4.49), floor.scaled(0.62, 24.5, 25))
+
+
+def input_server() -> bytes:
+	return with_server(computer.haiku_mouse(), (1.084, -5.68, -4.65), floor.scaled(0.66, 21, 24))
+
+
+def launch_daemon() -> bytes:
+	return with_server(solids((47, 60), 22, 4, [([(2, 0), (22, 12.5), (2, 25)], (70, 200, 90))]),
+		(1.084, -5.37, -4.65))
+
+
+def mail_daemon() -> bytes:
+	parts, at = card(27, 19, 3)
+	parts += [([at(0.03, 0.03), at(0.97, 0.03), at(0.5, 0.62)], solid((206, 216, 232))),
+		(tube([at(0.03, 0.04), at(0.5, 0.62), at(0.97, 0.04)], 2.2), floor.BLACK)]
+	return with_server(floor.icon(parts), (1.048, -4.13, -4.48))
+
+
+def media_server() -> bytes:
+	colour = (250, 130, 40)
+	return with_server(solids((47, 60), 21, 4, [
+		([(8.4, 5), (12, 5), (12, 27), (8.4, 27)], colour),
+		([(8.4, 27), (8.4, 20), (19, 14.5), (20.5, 18.5), (12, 27)], colour),
+		(ellipse(6, 5, 6, 4.6), colour)]), (1.084, -5.37, -4.65))
+
+
+def media_addon_server() -> bytes:
+	"""The puzzle piece is one outline that is not convex, so its line and its
+	sides are drawn edge by edge."""
+	fl, colour, depth = floor.Floor((47, 60)), (150, 90, 220), 4
+
+	def knob(x, y, start, end, count=10):
+		angles = (math.radians(start + (end - start) * i / count) for i in range(count + 1))
+		return [(x + 4.2 * math.cos(a), y + 4.2 * math.sin(a)) for a in angles]
+
+	outline = [(0, 0), (19, 0), *knob(21.5, 9.5, -127, 127), (19, 19),
+		*knob(9.5, 21.5, -37, 217), (0, 19)]
+	face, back = ([fl.p(25 - x, v, h) for x, h in outline] for v in (0, depth))
+	count = len(outline)
+	sides = [[face[i], face[(i + 1) % count], back[(i + 1) % count], back[i]]
+		for i in range(count)]
+	sides = [side for side in sides if abs(sum(side[i - 1][0] * side[i][1]
+		- side[i][0] * side[i - 1][1] for i in range(4))) > 0.01]
+	parts = [(face, floor.BLACK, 4), (back, floor.BLACK, 4)]
+	parts += [(back, solid(_mix(colour, SHADE, 0.35)))]
+	parts += [(side, solid(_mix(colour, SHADE, 0.35))) for side in sides]
+	parts.append((face, linear(face, _mix(colour, WHITE, 0.45), colour)))
+	return with_server(floor.icon(parts), (1.084, -5.37, -4.65))
+
+
+def midi_server() -> bytes:
+	fl = floor.Floor((44, 60))
+	W, L, T, KEYS = 36, 15, 3.4, 7
+	parts = _box(fl, (0, W, 0, L, 0, T), (70, 76, 90))
+	width = (W - 3) / KEYS
+	for i in range(KEYS):
+		u = 1.5 + i * width
+		parts.append((info._flat(fl, u, 1.2, u + width * 0.86, L - 3, T), solid((250, 252, 255))))
+	for i in (0, 1, 3, 4, 5):
+		u = 1.5 + (i + 0.72) * width
+		parts.append((info._flat(fl, u, 5.4, u + width * 0.5, L - 3, T), solid((24, 28, 36))))
+	return with_server(floor.icon(parts), (1.084, -5.37, -4.65))
+
+
+def net_server() -> bytes:
+	globe, at = modern.globe(0.66, 43.5, 44)
+	return with_server(globe, (1.084, -5.37, -4.65), at)
+
+
+def registrar() -> bytes:
+	parts, at = card(21, 27, 2.4)
+	for y in (0.16, 0.42, 0.68):
+		parts += [(tube([at(0.12, y + 0.07), at(0.2, y + 0.14), at(0.34, y - 0.01)], 2.2),
+			solid((40, 170, 80))), _row(at, 0.45, y + 0.02, 0.88, y + 0.12, GREY)]
+	return with_server(floor.icon(parts), (1.048, -4.13, -4.48))
+
+
+def syslog_daemon() -> bytes:
+	parts, at = card(21, 27, 2.4)
+	for i, (x, colour) in enumerate(((0.8, GREY), (0.62, GREY), (0.86, (226, 60, 60)),
+			(0.7, GREY), (0.84, GREY), (0.5, GREY))):
+		parts.append(_row(at, 0.13, 0.1 + 0.15 * i, x, 0.175 + 0.15 * i, colour))
+	return with_server(floor.icon(parts), (1.048, -4.13, -4.48))
+
+
+def debug_server() -> bytes:
+	front, width = (46, 59), 24
+	fl = floor.Floor(front)
+
+	def at(x, h):
+		return fl.p(width - x, 0, h)
+
+	legs = [(tube([at(12 + side * 7, h), at(12 + side * 13.5, end)], 2.6), floor.BLACK)
+		for side in (-1, 1) for h, end in ((5, 2), (11, 11), (17, 20))]
+	body = solids(front, width, 3, [(ellipse(12, 22, 5, 4.4), (70, 76, 90)),
+		(ellipse(12, 11, 9, 11, 24), (226, 44, 44))])
+	marks = [(tube([at(12, 1), at(12, 21)], 1.8), floor.BLACK)]
+	marks += [([at(*point) for point in ellipse(x, h, 2, 2.2, 12)], floor.BLACK)
+		for x in (7.4, 16.6) for h in (7, 14.5)]
+	return with_server(floor.icon((), [(floor.icon(legs), IDENTITY), (body, IDENTITY),
+		(floor.icon(marks), IDENTITY)]), (1.084, -5.37, -4.65))
+
+
+def mount_server() -> bytes:
+	return with_server(modern.usb_stick((42, 61), 1.35), (1.072, -6.81, -4.58))
+
+
+# --- writing ----------------------------------------------------------------------
+
+DESKTOP, REST = "distro/desktop/", "distro/rest/"
+MEDIA, SMB = "distro/media/", "distro/smb/"
+SERVERS = "src/servers/"
+# the icon, where R5's copy goes, the rdef, whether shapes of Haiku's are in
+# it, the object
+ICONS = (
+	(app_server, DESKTOP, "app/app_server.rdef", True, "Haiku's three blocks"),
+	(input_server, REST, "input/input_server.rdef", True, "Haiku's mouse"),
+	(launch_daemon, REST, "launch/LaunchDaemon.rdef", False, "a start sign"),
+	(mail_daemon, REST, "mail/mail_daemon.rdef", False, "an envelope"),
+	(media_server, MEDIA, "media/media_server.rdef", False, "a note"),
+	(media_addon_server, MEDIA, "media_addon/media_addon_server.rdef", False, "a puzzle piece"),
+	(midi_server, MEDIA, "midi/midi_server.rdef", False, "piano keys"),
+	(net_server, REST, "net/net_server.rdef", True, "Haiku's globe"),
+	(registrar, DESKTOP, "registrar/registrar.rdef", False, "a list"),
+	(syslog_daemon, REST, "syslog_daemon/SyslogDaemon.rdef", False, "a page of the log"),
+	(debug_server, REST, "debug/debug_server.rdef", False, "a ladybug"),
+	(mount_server, SMB, "mount/mount_server.rdef", False, "a USB stick"),
+)
+
+
+def main() -> int:
+	check = "--check" in sys.argv[1:]
+	status = 0
+	for make, tree, file, haiku_shapes, what in ICONS:
+		path = ROOT / tree / SERVERS / file
+		text = modern.wanted_text(path, "haiku/" + SERVERS + file, make(),
+			(modern.HAIKU,) if haiku_shapes else (), "A server with " + what,
+			script=pathlib.Path(__file__).name, day="23 Dec 2026")
+		live = path.read_text(encoding="utf-8") if path.is_file() else ""
+		name = path.relative_to(ROOT).as_posix()
+		if check:
+			print(f"{name}: " + ("current" if live == text
+				else f"differs; run scripts/{pathlib.Path(__file__).name}"))
+			status |= live != text
+			continue
+		path.write_text(text, encoding="utf-8", newline="\n")
+		print(f"{name}: written")
+	return status
+
+
+if __name__ == "__main__":
+	raise SystemExit(main())
