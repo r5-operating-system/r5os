@@ -44,6 +44,7 @@
 #include <Messenger.h>
 #include <Note.h>
 #include <OS.h>
+#include <OverlayScrollView.h>
 #include <R5Update.h>
 #include <ScrollView.h>
 #include <SegmentedControl.h>
@@ -309,8 +310,8 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context,
 	fNote->SetKind(B_NOTE_ERROR);
 	fSummary = new BStringView("summary text", "");
 	fPackages = new BListView("packages", B_SINGLE_SELECTION_LIST);
-	BScrollView* packagesScroll = new BScrollView("packages scroll",
-		fPackages, 0, false, true);
+	BScrollView* packagesScroll = new BOverlayScrollView("packages scroll",
+		fPackages);
 	packagesScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(90)));
 	fCheckNow = new BButton("check now", B_TRANSLATE("Check now"),
 		new BMessage(kMsgUpdateCheckNow));
@@ -331,8 +332,8 @@ SoftwareUpdateView::SoftwareUpdateView(SettingsContext* context,
 	// Installed: the earlier states.
 	fStates = new BListView("states", B_SINGLE_SELECTION_LIST);
 	fStates->SetSelectionMessage(new BMessage(kMsgUpdateStateSelected));
-	BScrollView* statesScroll = new BScrollView("states scroll", fStates, 0,
-		false, true);
+	BScrollView* statesScroll = new BOverlayScrollView("states scroll",
+		fStates);
 	statesScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(90)));
 	fGoBack = new BButton("go back", B_TRANSLATE("Go back…"),
 		new BMessage(kMsgUpdateGoBack));

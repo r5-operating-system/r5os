@@ -39,6 +39,7 @@
 #include <ListView.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <OverlayScrollView.h>
 #include <PopUpMenu.h>
 #include <R5IconView.h>
 #include <R5Icons.h>
@@ -490,8 +491,8 @@ AccountsView::AccountsView(AccountsModule* module)
 	// Left: the accounts.
 	fList = new BListView("accounts");
 	fList->SetSelectionMessage(new BMessage(kMsgSelect));
-	BScrollView* scroll = new BScrollView("accounts scroll", fList, 0, false,
-		true);
+	BScrollView* scroll
+		= new BAppearanceKit::BOverlayScrollView("accounts scroll", fList);
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, px(52) * 3 + 4));
 	fAdd = new BButton("add", B_TRANSLATE("Add account…"),
 		new BMessage(kMsgAdd));

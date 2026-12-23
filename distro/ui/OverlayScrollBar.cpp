@@ -94,7 +94,6 @@ BOverlayScrollBar::BOverlayScrollBar(BView* target, orientation direction)
 	fLastActivity(0),
 	fRunner(NULL)
 {
-	_reserved[0] = _reserved[1] = _reserved[2] = _reserved[3] = 0;
 }
 
 
@@ -279,7 +278,7 @@ BOverlayScrollBar::Frame() const
 	float s = _Scale();
 	float track = ceilf(kTrackWidth * s);
 	float gap = ceilf(kEdgeGap * s);
-	BRect bounds = fTarget->Bounds();
+	BRect bounds = fArea.IsValid() ? fArea : fTarget->Bounds();
 	float corner = fCornerSpace ? track : 0;
 	if (fOrientation == B_VERTICAL) {
 		return BRect(bounds.right - track + 1, bounds.top + gap, bounds.right,
@@ -287,6 +286,24 @@ BOverlayScrollBar::Frame() const
 	}
 	return BRect(bounds.left + gap, bounds.bottom - track + 1,
 		bounds.right - gap - corner, bounds.bottom);
+}
+
+
+void
+BOverlayScrollBar::SetArea(BRect area)
+{
+	if (area == fArea)
+		return;
+	_Invalidate();
+	fArea = area;
+	_Invalidate();
+}
+
+
+BRect
+BOverlayScrollBar::Area() const
+{
+	return fArea;
 }
 
 

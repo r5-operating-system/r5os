@@ -48,6 +48,7 @@
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <MutableLocaleRoster.h>
+#include <OverlayScrollView.h>
 #include <PopUpMenu.h>
 #include <ScrollView.h>
 #include <SeparatorItem.h>
@@ -761,8 +762,8 @@ DateTimeView::_TimeZoneTab()
 
 	fZoneList = new ZoneList();
 	fZoneList->SetSelectionMessage(new BMessage(kMsgZoneSelected));
-	BScrollView* scroll = new BScrollView("zone scroll", fZoneList,
-		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
+	BScrollView* scroll = new BAppearanceKit::BOverlayScrollView("zone scroll",
+		fZoneList);
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET,
 		be_plain_font->Size() * 18));
 

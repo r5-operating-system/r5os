@@ -52,6 +52,7 @@
 #include <FindDirectory.h>
 #include <Invoker.h>
 #include <LayoutBuilder.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <R5Admin.h>
 #include <R5Update.h>
@@ -407,7 +408,8 @@ RepositoriesTab::RepositoriesTab(SettingsContext* context, BHandler* page)
 		.Add(new BStringView("repositories text",
 			B_TRANSLATE("Where R5 gets its software and updates. Turn a "
 				"repository off to stop using it.")))
-		.Add(fList, 1.0f)
+		.Add(new BAppearanceKit::BOverlayScrollView("repositories scroll",
+			fList, 0, false, true, B_NO_BORDER), 1.0f)
 		.AddGroup(B_HORIZONTAL, px(8))
 			.Add(fAdd)
 			.Add(fRemove)

@@ -92,6 +92,13 @@ public:
 			// target's coordinates. Pointing there makes the bar wide.
 			BRect				Frame() const;
 
+			// The part of the target the bar floats over, in the target's
+			// coordinates, instead of its whole Bounds(): a list inside the
+			// target (BOverlayScrollView). An invalid rectangle, as at
+			// first, is the whole target. Added 23 Dec 2026.
+			void				SetArea(BRect area);
+			BRect				Area() const;
+
 			void				Draw(BRect updateRect);
 			bool				MouseDown(BPoint where);
 			bool				MouseMoved(BPoint where, uint32 transit);
@@ -133,7 +140,8 @@ private:
 			bigtime_t			fShownSince;
 			bigtime_t			fLastActivity;
 			BMessageRunner*		fRunner;
-			uint32				_reserved[4];
+			BRect				fArea;
+				// in the place of the four reserved words, the same size
 };
 
 
