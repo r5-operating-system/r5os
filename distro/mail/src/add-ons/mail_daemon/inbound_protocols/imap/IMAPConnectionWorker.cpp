@@ -376,11 +376,11 @@ public:
 		return true;
 	}
 
-	virtual void FetchedData(uint32 fetchFlags, uint32 uid, uint32 flags)
-	{
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	virtual void FetchedData(uint32 fetchFlags, uint32 uid, uint32 flags)
+	{
 		// A server may also send the flags of a message nobody asked for:
 		// there is no data then, and fRef is of the message before.
 		status_t status = fFetchStatus;
@@ -394,7 +394,6 @@ public:
 			fFolder.MessageStored(fRef, fFile, fetchFlags, uid, flags);
 			if (fRef.name == NULL)
 				return;
-// SPDX-SnippetEnd
 
 			uint32 size = fMailbox.MessageSize(uid);
 			if (fBodyFetchLimit < 0 || size < fBodyFetchLimit)
@@ -402,9 +401,6 @@ public:
 		}
 	}
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 private:
 	//!	Queues the command that fetches the message bodies.
 	void _FetchBodies(IMAPConnectionWorker& worker)
@@ -557,8 +553,9 @@ public:
 // SPDX-License-Identifier: MIT
 				// Never by the number: a message that is not stored yet may
 				// have a lower UID than one that is.
-				if (fFolder->NeedsMessage(entries[i].uid)) {
+				bool needed = fFolder->NeedsMessage(entries[i].uid);
 // SPDX-SnippetEnd
+				if (needed) {
 					fTotalBytes += entries[i].size;
 					fUIDsToFetch.push_back(entries[i].uid);
 				} else {

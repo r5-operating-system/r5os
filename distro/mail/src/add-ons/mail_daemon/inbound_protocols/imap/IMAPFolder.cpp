@@ -132,11 +132,6 @@ IMAPFolder::IMAPFolder(IMAPProtocol& protocol, const BString& mailboxName,
 	fRef(ref),
 	fMailboxName(mailboxName),
 	fUIDValidity(UINT32_MAX),
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	fStoredUIDsChanged(false),
-// SPDX-SnippetEnd
 	fListener(NULL),
 	fFolderStateInitialized(false),
 	fQuitFolderState(false)
@@ -147,6 +142,7 @@ IMAPFolder::IMAPFolder(IMAPProtocol& protocol, const BString& mailboxName,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	fReadFolderStateThread = -1;
+	fStoredUIDsChanged = false;
 // SPDX-SnippetEnd
 }
 
