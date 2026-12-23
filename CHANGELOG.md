@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - MediaPlayer: closing the window no longer leaves the video view in use
+
+**Problem.** The question in [#5641](https://github.com/r5-operating-system/r5os/issues/5641) was whether `NodeManager` can use the peak listener after its window is gone. Traced: it cannot. `_SetUpAudioNodes()` is only reached through `Controller::SetTo()`, which holds the controller's lock from start to end, and the window clears the pointer under that same lock before it deletes the view.
+
+The pointer next to it was not cleared. `Controller` kept its `VideoView` after the window had deleted it, and went on until it handled `B_QUIT_REQUESTED`. A next file, a subtitle or a change of the play state that was still in its queue then used deleted memory. Haiku has the same fault.
+
+**What changed.** The window also clears the video view under the lock, and the controller works without one. The question whether overlay is active, which the info window asks from its own thread, now takes the lock too.
+
+**Tested.** Both files compile with the cross compiler. **Not tested:** in R5. The crash is a race and was found by reading, not seen.
+
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 
 **Problem.** The whole Intel path was read against Linux 6.18 and the reference trace before step I8 (#5628, #5263). Found, by reading:
