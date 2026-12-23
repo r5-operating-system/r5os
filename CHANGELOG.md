@@ -24,16 +24,55 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `FlushLogAndLockJournal()` and `Lock()` leave the journal in the right state after an error.
 - At an unmount after a failed write, the block cache could still call the journal that was already deleted. It cannot anymore.
 - When the last older entry was written at the same moment as a new one was added, the superblock could say that the log was empty. The end of the log and the list of entries now change together.
+- A volume that became read-only can be unmounted without force. An unmount after a lost folder or file no longer panics ("inode still around"), and a file that could not be made no longer keeps the volume busy.
+- A file that could not be removed stays a normal file. Its blocks could be freed before.
+- With a full log, the journal first writes all older blocks that can be written, and only then gives up.
+- `fsync()` returns the error after the journal has stopped, and the boot block cannot be written anymore then.
 - `fs_shell`, the tool that makes BFS images on the build computer, could lose an open transaction when it emptied a full log, and skip others (`hash_remove_current()`, from Haiku). The new test found this. The kernel has a different table.
 - After an error the log flusher waits before it tries again. It used to try without a pause.
 
 **Chosen path.** The idea is that of Linux's jbd2: stop the journal, keep what is in it, refuse changes. No code was taken. A transaction is refused when it is done and not when it starts: most callers in BFS do not check whether it started, and would use a null pointer.
 
-**Limits.** One failed write to the log is enough; there is no second try, also not for a USB disk that comes back. Changes that were done but not in the log yet are lost, and `sync` says so. When a bad metadata block is still bad at the next mount, the volume is read-only then too. Errors of the drive's own write cache are still ignored, and `fsync()` on BFS does not write the log.
+**Limits.** One failed write to the log is enough; there is no second try, also not for a USB disk that comes back. Changes that were done but not in the log yet are lost, and `sync` says so. When a bad metadata block is still bad at the next mount, the volume is read-only then too. Errors of the drive's own write cache are still ignored, and `fsync()` on BFS does not write the log ([#5864](https://github.com/r5-operating-system/r5os/issues/5864)). While a bad block keeps the start of the log in place, a replay can write an old metadata block over a newer file ([#5863](https://github.com/r5-operating-system/r5os/issues/5863)). A batch that is split can log an unfinished change ([#5862](https://github.com/r5-operating-system/r5os/issues/5862)).
 
 The compile check of a pull request now leaves `src/tools/fs_shell` out: it tried to build a FUSE tool there that R5 does not use, and the host test already builds the rest.
 
-**Tested.** The host test of BFS (`scripts/quality/host-tests.py`) has five new cases, with AddressSanitizer: `bfs_shell` on a disk that refuses the log, writes only half of it, or refuses the superblock, one metadata block, or the log of a new volume. It uses the real journal code with the simple block cache of `fs_shell`, not the one of the kernel. Not built into an image, not run in QEMU or on hardware.
+**Mistake on the way.** The first version still panicked at an unmount after a failed write to the log. The test did not see it, because `fs_shell` ignored the listeners of a transaction. It calls them now. The independent review found this.
+
+**Tested.** The host test of BFS (`scripts/quality/host-tests.py`) has nine new cases, with AddressSanitizer: `bfs_shell` on a disk that refuses the log, writes only half of it, or refuses the superblock, one metadata block (also with a full log), or the log of a new volume, and on one where making a folder, making a file or removing a file fails halfway. It uses the real journal code with the simple block cache of `fs_shell`, not the one of the kernel. Not built into an image, not run in QEMU or on hardware.
+
+## 2026-12-23 - app_server: a closing window no longer waits for the program switcher, and the other way around
+
+**Problem.** Found while looking for the desktop that stopped after a program was killed ([#4828](https://github.com/r5-operating-system/r5os/issues/4828)). `Desktop::WriteApplicationOrder()`, which the Deskbar's switcher calls, took the list of programs' lock and then waited for the window lock. A window with the focus that closes, or whose program is killed, holds the window lock and then wants the list's lock (`RemoveWindow()`, `SetFocusWindow()`). When both happen at once they wait for each other for ever, and no window can draw. Haiku has the same code.
+
+The same function made room for as many teams as there are programs on the list. A program that quits is taken off that list while its windows are still there, and a program with two windows on top was counted twice, so it could write past the end of that memory.
+
+**What changed.**
+
+- `WriteApplicationOrder()` takes only the window lock, grows its list as needed, and names each program once.
+- `SetFocusWindow()` keeps the window lock until the programs know who is active. Every caller already held it. The order is now always the window lock first.
+- `BroadcastToAllApps()` sends without the list's lock, as `BroadcastToAllWindows()` already did, so a program with a full port cannot hold up the others.
+- The test `app_quit_stress` has a team that asks for the application order all the time, and fails when an answer does not come or names a team twice.
+
+**Limits.** This is not proven to be the cause of #4828. There the Team Monitor still opened, which it could not have done in this deadlock, and a program killed from Terminal usually does not have the focus. The issue stays open.
+
+**Tested.** The changed files and the test compile with the cross compiler. In QEMU: `app_quit_stress` passes with a blocked program (150 of 150 teams in 65 s) and without one (200 of 200 in 16 s), the application order stays right, nothing hangs and app_server keeps running; `window_stress` passes with 4717 windows in 60 s. **Not tested:** the deadlock was found in the code and was not reproduced on an image without this change.
+
+## 2026-12-23 - app_server: arcs with a gradient, direct windows and shared images
+
+**Problem.** The other five findings of the outside review of the GPU code ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)); the numbers are the review's.
+
+**What changed.**
+
+- 35: the outline of an arc drawn with a gradient reaches half a pen outside its rectangle, and that edge was not put on the screen. Haiku's own `DrawingEngine::DrawArc()` has the same mistake, so `DrawingEngine.cpp` is now in `distro/app_server/drawing/` with that one function changed. In the Skia engine, `FillRegion()` with a colour limited its damage to the clipping an earlier view had left behind.
+- 28: a program could present a shared image again while it still waited in the queue or had not been given back. app_server now refuses that present. Presenting the image that is on the screen again works as before.
+- 27: with `gpu_page_flip`, a program with a direct window wrote the first buffer while the screen showed the second. The first one is shown again before the program starts, and the page flip begins again after it.
+- 25: with `gpu_draw_two_runs`, a wait for all drawing returned while the run before was still on the GPU. A wait also counts itself now before it takes its number; a run in between could mark it done with a window held back.
+- 26: the barrier at the start of a frame covered reading what the frame before wrote, but not writing over it. The missing barriers inside a frame, the other half of this finding, came with #5567.
+
+**Tested.** Every changed file compiles with the cross compiler. In QEMU: scrolling in Terminal, Tracker, Writan and WebPositive leaves no old pixels, the desktop picture is right, GLTeapot and VulkanTeapot turn in their windows, and the three `5633 PASS` lines of `compositor-modes-test` are there. **Not tested:** a thick `StrokeArc()` with a gradient, and a GPU.
+
+**Limits.** 25 and 27 need switches that are off by default, and 26 matters only with two frames in flight, on a real GPU.
 
 ## 2026-12-23 - Build: the build tools no longer depend on a worktree that can go
 
