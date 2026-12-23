@@ -34,6 +34,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
 
+## 2026-12-23 - Notifications, Printers and the print servers: new icons
+
+**Problem.** Haiku's horn, round gray printer and tower computer looked dated next to the other icons.
+
+**What changed.** Notifications and the notification server show two notifications with a red mark. A printer is a page that comes out of a slot: in Printers, in Tracker, on the printer drivers and on Sendan's Print button, and with the red PDF label on PDFWriter. The two print servers are a server of three layers with that page. New `scripts/generate-print-icons.py`. `generate-modern-icons.py` now reads R5's own copy of `TrackerIcons.rdef`, so the two scripts do not undo each other's icons.
+
+**Chosen.** By the owner from three rounds of sketches (`docs/design/ICON-PERSPECTIVE.md`, section 28).
+
+**Limits.** An account that already has the old printer icon in its MIME database may keep it.
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is at least 96 % on all. `--check` of both scripts passes. Built, and seen in QEMU (KVM, 1280x800) on the Settings pages, with the wrench. The Print button of Sendan was not looked at.
+
 ## 2026-12-23 - Godot: package 4.8-2 with the new icon
 
 **What changed.** The Godot editor's icon got a black outline on 22 Dec (#5757), but the icon is in the `godot` package, not in the image. The package is packed again as 4.8-2 and published. The program is the same build as in 4.8-1 (godot-r5 `2e94225`); `godot_templates` stays 4.8-2.
