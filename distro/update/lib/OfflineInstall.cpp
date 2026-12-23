@@ -295,9 +295,16 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 	for (int32 i = 0; i < activeFiles.CountStrings(); i++) {
 		BPath path(packagesDir.String(), activeFiles.StringAt(i).String());
 		BPackageInfo info;
-		if (info.ReadFromPackageFile(path.Path()) != B_OK)
-			activeNames.Add("");
-		else
+		if (info.ReadFromPackageFile(path.Path()) != B_OK) {
+			// Damaged or gone, which is why a person restores R5: the file
+			// name says which package it was ("name-version-..."; a package
+			// name has no "-").
+			BString name(activeFiles.StringAt(i));
+			int32 dash = name.FindFirst('-');
+			if (dash > 0)
+				name.Truncate(dash);
+			activeNames.Add(name);
+		} else
 			activeNames.Add(info.Name());
 	}
 

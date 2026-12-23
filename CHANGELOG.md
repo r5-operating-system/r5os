@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Recovery: Roll back and Restore work
+
+**Problem.** "Roll back updates" and "Restore R5 Operating System" could be chosen in Recovery, but answered "This version of recovery cannot do this yet". The call they waited for, `r5_update_install_offline()`, has been in the tree since 13 Dec 2026.
+
+**What changed.** `SystemRestore.cpp` in Recovery uses that call. Restore puts recovery's own packages on the R5 volume. Roll back makes the packages of the chosen state the newest again, as "Go back to before" in Settings does. Only packages that R5 has now are replaced; what is replaced is kept as an earlier state. The R5 volume is read-write only during this. The boot counter goes away after it, because the loader would otherwise keep starting the state in it. When nothing differs, Recovery says so. `r5_update_install_offline()` skipped a package whose file on the target was damaged; it is now known by its file name and replaced.
+
+**Limits.** "Recover with the latest version" stays hidden. A package that recovery's build needs and that R5 does not have is not added. As with "previous state" in the boot menu, no post-install scripts run.
+
+**Tested.** Compiled by the compile check of the pull request. Not run.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.
