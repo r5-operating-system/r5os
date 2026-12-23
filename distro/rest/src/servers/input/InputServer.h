@@ -330,6 +330,10 @@ class InputServer : public BApplication {
 		status_t		_InjectEvents(BMessage* request,
 							const struct r5_admin_sender& sender);
 		void			_MatchShortcuts(EventList& events);
+		status_t		_SetRecordKeys(BMessage* request,
+							const struct r5_admin_sender& sender);
+		void			_StopRecordKeysLocked();
+		bool			_SkipRecordedKeyLocked(const BMessage* event);
 		bool			_SecureScreen();
 
 		// Who sent a request, as the kernel named it on the admin port
@@ -359,6 +363,13 @@ class InputServer : public BApplication {
 		std::set<uid_t>	fScreenSaverHolds;
 		int64			fScreenSaverHoldSerial;
 		bigtime_t		fScreenSaverHoldTime;
+		// The program that records keys (IS_R5_RECORD_KEYS), or -1; until
+		// when; the key held down; and whether only its release is waited
+		// for.
+		team_id			fRecordTeam;
+		bigtime_t		fRecordEnd;
+		int32			fRecordKey;
+		bool			fRecordStopping;
 		// Login has not yet said whether the pointer is guarded (start, or
 		// a restart of input_server): a program may not move it.
 		int32			fGuardKnown;

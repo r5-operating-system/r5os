@@ -46,6 +46,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is at least 96 % on all. `--check` of both scripts passes. Built, and seen in QEMU (KVM, 1280x800) on the Settings pages, with the wrench. The Print button of Sendan was not looked at.
 
+## 2026-12-23 - Godot: package 4.8-2 with the new icon
+
+**What changed.** The Godot editor's icon got a black outline on 22 Dec (#5757), but the icon is in the `godot` package, not in the image. The package is packed again as 4.8-2 and published. The program is the same build as in 4.8-1 (godot-r5 `2e94225`); `godot_templates` stays 4.8-2.
+
+**Tested.** `check-e4-host.sh` passes. In QEMU (KVM) both packages were installed: Tracker shows the new icon and the editor opens its project list. The published file was downloaded again and has the same sha256.
+
 ## 2026-12-23 - Network: TCP sockets that are used again, and four use after free paths
 
 **Problem.** The issue list has kernel crashes around the end of a TCP socket: #4003 (Haiku #20398), #3364 (#19025) and #2608 (#17058). None has steps to reproduce. Reading the code from those traces turned up faults that explain that kind of crash, and two that lose data.
@@ -63,6 +69,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** No crash was seen in the old build either, so the link with the three tickets comes from the code. #2894 stays open.
 
 **Tested.** A new test program in QEMU (KVM), on the build before and after. Before: connecting again fails, 61,440 of 126,975 bytes arrive after `close()`, and the stress threads hang. After: all bytes arrive, and 45 seconds of connecting again, resets, full backlogs, `bind()` races and netstat (about two million connections on a full backlog) end without a panic. 600 UNIX socket pairs and 50 UNIX clients work and have their addresses, and a socket that goes from 127.0.0.1 to another host takes the address of the network card. Two independent reviews of the code; the findings are fixed. Not tested on hardware.
+
+## 2026-12-23 - Keyboard shortcuts: record a combination that is already in use
+
+**Problem.** In Settings, pressing a combination that already is a shortcut ran that shortcut instead of recording it (#5659). input_server's Shortcuts filter took the keys before Settings saw them.
+
+**What changed.** While the Keys field records, Settings asks input_server (`IS_R5_RECORD_KEYS`, through the Admin Kit, so the kernel names the sender) to leave shortcuts alone. input_server does this only for the person whose desktop is on screen, not under the lock or the administrator prompt, and for 60 seconds at most. It stops at the first recorded combination, when the program ends, and when another person comes on screen. The field stops after the same 60 seconds. `docs/MULTIUSER.md` describes it.
+
+**Limits.** A shortcut that is recorded twice asks whether to replace the first one, as before.
+
+**Tested.** Built, and run in QEMU (KVM). Ctrl+Alt+F9 opens DeskCalc; pressing it again in the Keys field of a new shortcut does not open DeskCalc, and Settings asks whether to replace it; after recording the shortcut works again.
+
+## 2026-12-23 - Accounts: your own launch files run when you sign in
+
+**Problem.** Jobs and services in `~/config/settings/launch` never ran (#5214). In Haiku the launch_daemon of the session runs as the user. In R5 the session is started by the system launch_daemon, which must not run a person's files as uid 0, so they were skipped.
+
+**What changed.** After sign-in the system launch_daemon starts a second one for the person, with that person's groups, gid, uid, home and environment, and with no open files of the system one. It reads only the person's own files, so nothing of R5's desktop starts twice. It registers once with the system daemon, which passes `launch_roster` requests on to it. A person can suspend that daemon, so the system one waits at most a second for an answer and drops a session that keeps answering slowly. At log out Login ends it before the person's programs, or it would start them again.
+
+`docs/MULTIUSER.md` and the R5Book page on porting to multi-user describe it.
+
+**Limits.** In Safe Mode these files do not run. A dropped session comes back at the next sign-in.
+
+**Tested.** Built, and run in QEMU (KVM) as uid 1001. A plain job, one with an environment script, one that waits for the network and a service all ran as uid 1001 with that person's groups, HOME and PATH, and without open files of the daemon. `launch_roster` lists, stops and starts them, and a killed service comes back. With the person's daemon suspended the system one answered in under a second. After log out nothing of the person was left, and after signing in again the jobs ran again. Two independent reviews of the code; their findings are fixed.
 
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 
