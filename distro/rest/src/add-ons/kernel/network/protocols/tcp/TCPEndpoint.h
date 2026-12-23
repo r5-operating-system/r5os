@@ -256,6 +256,12 @@ private:
 
 	tcp_state		fState;
 	uint32			fFlags;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool			fLocalAddressPicked;
+		// by the route, not by bind()
+	// SPDX-SnippetEnd
 
 	// timer
 	net_timer		fRetransmitTimer;

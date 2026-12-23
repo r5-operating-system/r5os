@@ -12,6 +12,74 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - Tracker and Deskbar icons: R5's windows
+
+**Problem.** The windows in both icons had thick gray beveled frames, which no longer look like the windows on screen.
+
+**What changed.** The windows are flat with a thin edge and a yellow tab, like R5's. Tracker's dog has light in its eyes and on its nose. The dog, the desk and the cubes are Haiku's and did not change: they come from BeOS. The preferences programs of both have the same icons. New `scripts/generate-desktop-icons.py`.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 26).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 % on both. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
+
+## 2026-12-22 - Shortcuts, Keymap and Login icons: the same black outline as the rest
+
+**Problem.** These three had less black round them than the other icons, so they looked faint. Shortcuts had a blue line round two keys, Keymap a thinner line, and in Login the padlock's line shrank with the padlock.
+
+**What changed.** All three have the normal black line. In Shortcuts the pressed keys themselves are blue, Haiku's leaf is gone, and the icon is as large as the others. New `scripts/generate-key-icons.py` writes Shortcuts and Keymap from Haiku's icons; `scripts/generate-login-icon.py` widens the padlock's line. `icons/` has the new Login icon.
+
+**Also fixed.** `measure_icons.py` left a small gap where a closed line starts. That gap was only in its pictures, not in the icons.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 25).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
+
+## 2026-12-23 - Godot: package 4.8-2 with the new icon
+
+**What changed.** The Godot editor's icon got a black outline on 22 Dec (#5757), but the icon is in the `godot` package, not in the image. The package is packed again as 4.8-2 and published. The program is the same build as in 4.8-1 (godot-r5 `2e94225`); `godot_templates` stays 4.8-2.
+
+**Tested.** `check-e4-host.sh` passes. In QEMU (KVM) both packages were installed: Tracker shows the new icon and the editor opens its project list. The published file was downloaded again and has the same sha256.
+
+## 2026-12-23 - Network: TCP sockets that are used again, and four use after free paths
+
+**Problem.** The issue list has kernel crashes around the end of a TCP socket: #4003 (Haiku #20398), #3364 (#19025) and #2608 (#17058). None has steps to reproduce. Reading the code from those traces turned up faults that explain that kind of crash, and two that lose data.
+
+**What changed.**
+- **Connecting a socket again.** `SetConnection()` changed an endpoint's addresses, which are its key in the connection table, before taking it out. The old entry stayed behind and pointed to freed memory once the socket was gone. It is taken out first now. The same socket can connect again to the same port, which failed with "Address already in use".
+- **Data lost at close.** A socket that connected after a failed attempt kept the flag "delete on close", so `close()` threw away what was not sent yet.
+- **Route of the old peer.** Such a socket also kept the route and the source address of the first peer. It takes new ones now; an address the program bound stays.
+- **Sockets that are being deleted.** `socket_acquire()` and netstat's `socket_get_next_stat()` looked at the reference count and then raised it; in between the socket could be deleted. Both do it in one step now. The second also leaked a reference.
+- **A listening socket that closes.** `RemoveFromParent()` and `socket_connected()` used the parent without the lock, and `_ListenReceive()` used a new connection without a reference.
+- **`bind()`.** Two threads could bind one endpoint twice, and `socket->address` was written before the protocol had accepted it.
+
+**Also checked.** Haiku's own fixes for #17058 (`53893f6339`, `fe8f7e314e`) are already in R5. For the deadlock of #2894 (Haiku #17802) the lock orders of endpoint, parent, manager and timers were read; no inversion was found.
+
+**Limits.** No crash was seen in the old build either, so the link with the three tickets comes from the code. #2894 stays open.
+
+**Tested.** A new test program in QEMU (KVM), on the build before and after. Before: connecting again fails, 61,440 of 126,975 bytes arrive after `close()`, and the stress threads hang. After: all bytes arrive, and 45 seconds of connecting again, resets, full backlogs, `bind()` races and netstat (about two million connections on a full backlog) end without a panic. 600 UNIX socket pairs and 50 UNIX clients work and have their addresses, and a socket that goes from 127.0.0.1 to another host takes the address of the network card. Two independent reviews of the code; the findings are fixed. Not tested on hardware.
+
+## 2026-12-23 - Keyboard shortcuts: record a combination that is already in use
+
+**Problem.** In Settings, pressing a combination that already is a shortcut ran that shortcut instead of recording it (#5659). input_server's Shortcuts filter took the keys before Settings saw them.
+
+**What changed.** While the Keys field records, Settings asks input_server (`IS_R5_RECORD_KEYS`, through the Admin Kit, so the kernel names the sender) to leave shortcuts alone. input_server does this only for the person whose desktop is on screen, not under the lock or the administrator prompt, and for 60 seconds at most. It stops at the first recorded combination, when the program ends, and when another person comes on screen. The field stops after the same 60 seconds. `docs/MULTIUSER.md` describes it.
+
+**Limits.** A shortcut that is recorded twice asks whether to replace the first one, as before.
+
+**Tested.** Built, and run in QEMU (KVM). Ctrl+Alt+F9 opens DeskCalc; pressing it again in the Keys field of a new shortcut does not open DeskCalc, and Settings asks whether to replace it; after recording the shortcut works again.
+
+## 2026-12-23 - Accounts: your own launch files run when you sign in
+
+**Problem.** Jobs and services in `~/config/settings/launch` never ran (#5214). In Haiku the launch_daemon of the session runs as the user. In R5 the session is started by the system launch_daemon, which must not run a person's files as uid 0, so they were skipped.
+
+**What changed.** After sign-in the system launch_daemon starts a second one for the person, with that person's groups, gid, uid, home and environment, and with no open files of the system one. It reads only the person's own files, so nothing of R5's desktop starts twice. It registers once with the system daemon, which passes `launch_roster` requests on to it. A person can suspend that daemon, so the system one waits at most a second for an answer and drops a session that keeps answering slowly. At log out Login ends it before the person's programs, or it would start them again.
+
+`docs/MULTIUSER.md` and the R5Book page on porting to multi-user describe it.
+
+**Limits.** In Safe Mode these files do not run. A dropped session comes back at the next sign-in.
+
+**Tested.** Built, and run in QEMU (KVM) as uid 1001. A plain job, one with an environment script, one that waits for the network and a service all ran as uid 1001 with that person's groups, HOME and PATH, and without open files of the daemon. `launch_roster` lists, stops and starts them, and a killed service comes back. With the person's daemon suspended the system one answered in under a second. After log out nothing of the person was left, and after signing in again the jobs ran again. Two independent reviews of the code; their findings are fixed.
+
 ## 2026-12-23 - Media: the Channel EQ belongs to the computer and stays on
 
 **Problem.** The Channel EQ was a node that the Media window built and connected. It was gone after a restart of the audio engine or the computer, and off when nobody had opened Media (#5687).
@@ -35,6 +103,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Checked, no change.** A program that crashes under an ordinary account shows the crash window, and Terminate ends it (#5500); the earlier silent kill did not come back on two builds of 22 Dec, and its cause was not found, so the issue stays open. The lock screen follows the person's 12 or 24 hour clock, also when it changes while the screen is locked (#4598). `BDatagramSocket::Bind()` does pass on `reuseAddr` (Haiku 18610).
 
 **What's new.** Build 10117 covers this night's network round and icons.
+
+## 2026-12-22 - BootManager and CharacterMap: new icons
+
+**Problem.** Haiku's boot and treasure map did not fit the other icons.
+
+**What changed.** BootManager is a disk with a blue power button. CharacterMap is four colored blocks with Å, ¥, é and &. `scripts/generate-modern-icons.py` writes both into copies of the programs' Haiku rdefs.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 27).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 % on both. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) in Tracker.
 
 ## 2026-12-22 - Kernel: three bugs in memory protection, NVMe and /dev/dprintf
 

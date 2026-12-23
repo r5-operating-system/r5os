@@ -245,6 +245,10 @@ InputServer::InputServer()
 	fInputMethodLineShown(false),
 	fScreenSaverHoldSerial(0),
 	fScreenSaverHoldTime(0),
+	fRecordTeam(-1),
+	fRecordEnd(0),
+	fRecordKey(0),
+	fRecordStopping(false),
 	fGuardKnown(0),
 	fStampReady(false),
 	fInjectedButtons(false),
@@ -1961,6 +1965,10 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		reply->AddInt32("status", self->_InjectEvents(request, sender));
 		return;
 	}
+	if (request->what == IS_R5_RECORD_KEYS) {
+		reply->AddInt32("status", self->_SetRecordKeys(request, sender));
+		return;
+	}
 	if (request->what == IS_R5_CHECK_INPUT_EVENT) {
 		// Any sender: the answer only says whether an event the sender
 		// already holds is real, and the ids cannot be guessed.
@@ -2018,6 +2026,7 @@ InputServer::_SetInputMethodUid(uid_t uid)
 		}
 		fInputMethodLineShown = false;
 	}
+	_StopRecordKeysLocked();
 	fInputMethodUid = uid;
 }
 
@@ -2305,6 +2314,77 @@ InputServer::_InjectEvents(BMessage* request, const r5_admin_sender& sender)
 }
 
 
+/*!	Starts or stops the recording of a key combination, for a program of the
+	person on screen (IS_R5_RECORD_KEYS). The keys go to the active window as
+	always; only the person's own shortcuts wait.
+*/
+status_t
+InputServer::_SetRecordKeys(BMessage* request, const r5_admin_sender& sender)
+{
+	BAutolock _(fInputMethodLineLock);
+	if (request->GetBool("record", false)) {
+		if (sender.uid == 0 || sender.uid != fInputMethodUid
+			|| _SecureScreen()) {
+			return B_NOT_ALLOWED;
+		}
+		_StopRecordKeysLocked();
+		fRecordTeam = sender.team;
+		fRecordEnd = system_time() + kRecordKeysTimeout;
+		return B_OK;
+	}
+	if (sender.team != fRecordTeam)
+		return B_NOT_ALLOWED;
+	// The recorded key is often still down: its repeats must not run the
+	// shortcut either.
+	if (fRecordKey != 0)
+		fRecordStopping = true;
+	else
+		_StopRecordKeysLocked();
+	return B_OK;
+}
+
+
+//! fInputMethodLineLock must be held.
+void
+InputServer::_StopRecordKeysLocked()
+{
+	fRecordTeam = -1;
+	fRecordKey = 0;
+	fRecordStopping = false;
+}
+
+
+/*!	Whether \a event, a key event, passes the shortcuts because a program
+	records keys. fInputMethodLineLock must be held.
+*/
+bool
+InputServer::_SkipRecordedKeyLocked(const BMessage* event)
+{
+	if (fRecordTeam < 0)
+		return false;
+	team_info info;
+	if (_SecureScreen() || system_time() > fRecordEnd
+		|| get_team_info(fRecordTeam, &info) != B_OK) {
+		_StopRecordKeysLocked();
+		return false;
+	}
+
+	int32 key = event->GetInt32("key", 0);
+	if (event->what == B_KEY_DOWN || event->what == B_UNMAPPED_KEY_DOWN) {
+		if (fRecordStopping && key != fRecordKey) {
+			_StopRecordKeysLocked();
+			return false;
+		}
+		fRecordKey = key;
+	} else if (key == fRecordKey) {
+		if (fRecordStopping)
+			_StopRecordKeysLocked();
+		fRecordKey = 0;
+	}
+	return true;
+}
+
+
 /*!	Key events that match a shortcut of the person on screen go to that
 	person's agent, which runs the shortcut as the person (input_agent).
 	Haiku did this in the shortcut_catcher filter, inside input_server.
@@ -2330,6 +2410,8 @@ InputServer::_MatchShortcuts(EventList& events)
 		// The mark stays until _DispatchEvent(): an injected event never
 		// sets the key states (_UpdateMouseAndKeys()).
 		if (event->HasBool(kShortcutInjectedField))
+			continue;
+		if (_SkipRecordedKeyLocked(event))
 			continue;
 		if (agent == NULL || agent->keys.empty())
 			continue;

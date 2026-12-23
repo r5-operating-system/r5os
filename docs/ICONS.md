@@ -367,6 +367,8 @@ Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 22): Instal
 
 The same script writes two more (section 24). Disks on the desktop is the mount_server's drive with a USB stick: `R_RootIcon` in R5's copy of `TrackerIcons.rdef` (`distro/desktop/src/kits/tracker/`), which keeps Haiku's Open Tracker header; the icon itself is an MIT snippet. Tracker puts that icon in the MIME database only when the type has none, so an account that already has the old one keeps it. NetworkStatus is a network plug with Haiku's status light, as program icon and as the picture of each of its five states in the Deskbar (`NetworkStatusIcons.rdef`): no cable without a device, a broken cable without a connection. The Deskbar shows those pictures in its classic style; the modern style draws symbols.
 
+Since 22 Dec 2026 the script also writes BootManager and CharacterMap (section 27). BootManager is a disk with a power button in place of the boot; CharacterMap is four blocks with Å, ¥, é and & in place of the treasure map. The letters are from Manrope Bold; the ¥, the ring and the accent are drawn in the script.
+
 ## Memory, MIDI Monitor, MusicCollection, Wi-Fi and Bluetooth
 
 Since 22 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 23): Memory is four cards with a pair open, MIDI Monitor a keyboard with a note, MusicCollection three albums in a row, and Wi-Fi and Bluetooth are the sign on a blue board, two of a kind. The first three had the icon of Pairs, the MIDI server and MediaPlayer, which keep it. `scripts/generate-program-icons.py` writes them into the programs' rdefs, and the Bluetooth icon also into the bluetooth_server's; `--check` fails when one differs. The Settings pages show the Wi-Fi and Bluetooth icons by signature. The Deskbar's Wi-Fi and Bluetooth items have icons of their own and stay.
@@ -377,7 +379,15 @@ Both are drawn on Haiku's floor axes with the black line and the shadow straight
 
 ## The Login program icon
 
-Login's program icon is an R5 sign-in card lying on the floor with Haiku's closed padlock in front (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 14). The card is drawn with `scripts/floor_icon.py`; the padlock is the `R5_ICON_LOCKED` picture (`Action_Logout`, `distro/icons/lock_icons.inc`), unchanged and only scaled and placed. `scripts/generate-login-icon.py` writes it into `distro/login/Login.rdef`; `--check` compares. It replaces Haiku's Login icon (the dog with a card).
+Login's program icon is an R5 sign-in card lying on the floor with Haiku's closed padlock in front (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 14). The card is drawn with `scripts/floor_icon.py`; the padlock is the `R5_ICON_LOCKED` picture (`Action_Logout`, `distro/icons/lock_icons.inc`), scaled and placed, with its black line widened so that it is as wide as the card's (owner, 22 Dec 2026). `scripts/generate-login-icon.py` writes it into `distro/login/Login.rdef`; `--check` compares. It replaces Haiku's Login icon (the dog with a card).
+
+## The Shortcuts and Keymap icons
+
+Haiku's own icons with the black line of the others (owner, 22 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 25). Haiku draws the line round Keymap's keys 3 units wide in place of 4, and in Shortcuts the line round the pressed keys blue. In R5 the pressed keys themselves are blue, without Haiku's leaf. `scripts/generate-key-icons.py` writes both into the copies in `distro/rest/src/preferences/`, and `--check` fails when one differs. Settings shows both icons by the program's signature.
+
+## The Tracker and Deskbar icons
+
+Haiku's own icons with R5's windows (owner, 22 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 26). The brown dog with a window and the desk with windows and cubes come from BeOS, so the dog, the desk, the cubes and the yellow tabs stay. The windows have R5's thin edge in place of thick gray frames, and the dog has light in its eyes. `scripts/generate-desktop-icons.py` writes them into copies of four rdef files in `distro/rest/src/`: both programs and the preferences programs of both. `--check` fails when one differs.
 
 ## The Aomi program icon
 
