@@ -12,6 +12,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Settings, Printers: add a printer that saves to a file
+
+**Problem.** Since the Printers program only opens the page in Settings, there was no way to add a printer whose driver writes to a file ([#5245](https://github.com/r5-operating-system/r5os/issues/5245)).
+
+**What changed.** Add a printer, by hand, has a menu Connection: Network address or Save to a file. With Save to a file there is no address, and the driver menu offers every driver but AirPrint, which is for a printer on the network. The printer uses Haiku's transport "Print To File" and is added with the same request as the others. Each print asks where to save the file.
+
+- The card of such a printer says "Ready · File". It said "Status unknown". Details no longer has an empty Address line.
+- A printer on a serial port is left out.
+
+**Tested.** On the host: both changed files compile with the cross compiler. **Not tested:** not built into an image, no printer added and nothing printed yet.
+
 ## 2026-12-23 - Tests: the TLS slot table test waits for its readers
 
 **Problem.** `scripts/test-tls-slot-table.cpp` failed now and then in CI with "the readers looked something up" ([#5756](https://github.com/r5-operating-system/r5os/issues/5756)). The writer made a fixed number of loads. On a busy runner it was done before a reader thread had a turn.

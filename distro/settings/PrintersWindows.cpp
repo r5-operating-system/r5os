@@ -42,6 +42,7 @@
 #include <BarberPole.h>
 #include "DialogPane.h"
 #include <pr_server.h>
+#include <PrintAddOnServerProtocol.h>
 #include <R5PrintServer.h>
 #include <r5_mdns.h>
 
@@ -64,6 +65,7 @@ static const uint32 kMsgChooseDriver = 'prCD';
 static const uint32 kMsgAddFound = 'prAF';
 static const uint32 kMsgByHand = 'prBH';
 static const uint32 kMsgAddByHand = 'prAH';
+static const uint32 kMsgConnection = 'prCn';
 static const uint32 kMsgDoDriver = 'prDD';
 static const uint32 kMsgPrintTestPage = 'prPT';
 
@@ -380,6 +382,19 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 	paneSwitch->SetMessage(new BMessage(kMsgByHand));
 	fByHandSwitch = paneSwitch;
 
+	// A printer on the network, or a driver whose output goes to a file that
+	// the person chooses at every print (#5245).
+	BPopUpMenu* connection = new BPopUpMenu("connection");
+	BMenuItem* network = new BMenuItem(B_TRANSLATE("Network address"),
+		new BMessage(kMsgConnection));
+	network->SetMarked(true);
+	connection->AddItem(network);
+	fToFile = new BMenuItem(B_TRANSLATE("Save to a file"),
+		new BMessage(kMsgConnection));
+	connection->AddItem(fToFile);
+	connection->SetTargetForItems(this);
+	BMenuField* connectionField = new BMenuField("connection",
+		B_TRANSLATE("Connection:"), connection);
 	fAddress = new BTextControl("address", B_TRANSLATE("Address:"), "", NULL);
 	fDriverMenu = new BPopUpMenu(B_TRANSLATE("Driver"));
 	fill_driver_menu(fDriverMenu, kAirPrint, 0);
@@ -398,12 +413,14 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 		.SetInsets(B_USE_DEFAULT_SPACING)
 		// R5Book guidelines, Forms: the labels right-aligned in one column.
 		.AddGrid(B_USE_DEFAULT_SPACING, B_USE_SMALL_SPACING)
-			.Add(fAddress->CreateLabelLayoutItem(), 0, 0)
-			.Add(fAddress->CreateTextViewLayoutItem(), 1, 0)
-			.Add(driverField->CreateLabelLayoutItem(), 0, 1)
-			.Add(driverField->CreateMenuBarLayoutItem(), 1, 1)
-			.Add(fName->CreateLabelLayoutItem(), 0, 2)
-			.Add(fName->CreateTextViewLayoutItem(), 1, 2)
+			.Add(connectionField->CreateLabelLayoutItem(), 0, 0)
+			.Add(connectionField->CreateMenuBarLayoutItem(), 1, 0)
+			.Add(fAddress->CreateLabelLayoutItem(), 0, 1)
+			.Add(fAddress->CreateTextViewLayoutItem(), 1, 1)
+			.Add(driverField->CreateLabelLayoutItem(), 0, 2)
+			.Add(driverField->CreateMenuBarLayoutItem(), 1, 2)
+			.Add(fName->CreateLabelLayoutItem(), 0, 3)
+			.Add(fName->CreateTextViewLayoutItem(), 1, 3)
 			.End()
 		.AddGroup(B_HORIZONTAL)
 			.AddGlue()
@@ -411,6 +428,7 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 			.End();
 	byHand->AddChild(byHandGroup);
 	fByHand = byHand;
+	connectionField->SetAlignment(B_ALIGN_RIGHT);
 	fAddress->SetAlignment(B_ALIGN_RIGHT, B_ALIGN_LEFT);
 	driverField->SetAlignment(B_ALIGN_RIGHT);
 	fName->SetAlignment(B_ALIGN_RIGHT, B_ALIGN_LEFT);
@@ -663,6 +681,7 @@ AddPrinterWindow::_SendAdd(const char* name, const char* driver,
 	request.AddString("transport", transport);
 	request.AddString("transport path", port);
 	request.AddString("connection", strcmp(transport, "USB Port") == 0
+			|| strcmp(transport, R5_PRINT_TO_FILE_TRANSPORT) == 0
 		? "Local" : "Network");
 	status_t status = send_admin(request);
 	if (status == B_OK) {
@@ -696,8 +715,37 @@ AddPrinterWindow::_Add(int32 index)
 }
 
 
+/*!	A file has no address, and AirPrint is for a printer on the network: with "Save
+	to a file" both are off, and the first other driver is chosen. Back to the
+	network, AirPrint is the driver again, as when the window opens.
+*/
+void
+AddPrinterWindow::_ChooseConnection()
+{
+	bool toFile = fToFile->IsMarked();
+	fAddress->SetEnabled(!toFile);
+	BMenuItem* airPrint = fDriverMenu->FindItem(kAirPrint);
+	if (airPrint == NULL)
+		return;
+	airPrint->SetEnabled(!toFile);
+	if (!toFile)
+		airPrint->SetMarked(true);
+	else if (airPrint->IsMarked()) {
+		airPrint->SetMarked(false);
+		for (int32 i = 0; i < fDriverMenu->CountItems(); i++) {
+			BMenuItem* item = fDriverMenu->ItemAt(i);
+			if (item != airPrint) {
+				item->SetMarked(true);
+				break;
+			}
+		}
+	}
+}
+
+
 /*!	"ipp://", "ipps://" -> IPP; "lpr://host/queue" -> LPR;
-	"socket://host:port" -> HP JetDirect.
+	"socket://host:port" -> HP JetDirect. "Save to a file" -> Print To File,
+	without an address.
 */
 void
 AddPrinterWindow::_AddByHand()
@@ -705,12 +753,16 @@ AddPrinterWindow::_AddByHand()
 	BString address(fAddress->Text());
 	address.Trim();
 	BMenuItem* marked = fDriverMenu->FindMarked();
-	if (address.Length() == 0 || marked == NULL)
+	bool toFile = fToFile->IsMarked();
+	if ((address.Length() == 0 && !toFile) || marked == NULL)
 		return;
 
 	BString transport;
 	BString port(address);
-	if (address.StartsWith("ipp://") || address.StartsWith("ipps://")
+	if (toFile) {
+		transport = R5_PRINT_TO_FILE_TRANSPORT;
+		port = "";
+	} else if (address.StartsWith("ipp://") || address.StartsWith("ipps://")
 		|| address.StartsWith("http://") || address.StartsWith("https://")) {
 		transport = "IPP";
 	} else if (address.StartsWith("lpr://")) {
@@ -767,6 +819,10 @@ AddPrinterWindow::MessageReceived(BMessage* message)
 					fByHand->Show();
 			} else if (!fByHand->IsHidden())
 				fByHand->Hide();
+			return;
+
+		case kMsgConnection:
+			_ChooseConnection();
 			return;
 
 		case kMsgAddByHand:
