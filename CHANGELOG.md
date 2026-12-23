@@ -20,6 +20,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The changed function ran on the host with small stand-ins and AddressSanitizer. `LaunchDaemon.cpp` compiles with the cross compiler. **Not tested:** in R5. **Limit:** a program that registers its event again does not reach the jobs that were waiting for it ([#5873](https://github.com/r5-operating-system/r5os/issues/5873), from reading the code).
 
+## 2026-12-23 - BFS: index keys are read safely at any address
+
+**Problem ([#5525](https://github.com/r5-operating-system/r5os/issues/5525)).** The keys in a BFS index are packed. `compareKeys()` read numbers in them, such as a size or a date, as if they were always at a multiple of 8 bytes. That works on AMD64 and ARM64, but C++ does not allow it, and on RISC-V it can be slow or stop the program. Old Haiku code.
+
+**What changed.** `compareKeys()` in `distro/kernel/.../shared/QueryParserUtils.cpp` copies the value first, for all six number types. The order of keys does not change. The matching line in `scripts/quality/ubsan.supp` is gone.
+
+**Tested.** On the host with UBSan: the BFS volume test (indices, queries, `checkfs`) passes without that line. The file compiles with the cross compiler. In QEMU: the system starts, and a query by file size finds the right files. **Not tested:** on RISC-V.
+
 ## 2026-12-23 - Settings, Printers: add a printer that saves to a file
 
 **Problem.** Since the Printers program only opens the page in Settings, there was no way to add a printer whose driver writes to a file ([#5245](https://github.com/r5-operating-system/r5os/issues/5245)).
