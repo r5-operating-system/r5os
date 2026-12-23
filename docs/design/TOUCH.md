@@ -58,7 +58,7 @@ The owner also said that a tap works as a click on the reference convertible sin
 | [#5226](https://github.com/r5-operating-system/r5os/issues/5226) | closed | Which interrupt line I2C devices use; R5 kept its own way |
 | [#4549](https://github.com/r5-operating-system/r5os/issues/4549) | open | Real GPIO interrupts. Until then the first touch can be up to 16 ms late |
 
-R5 has no issue for the on-screen keyboard, the folded state or sensors.
+R5 had no issue for the on-screen keyboard, the folded state or sensors. The new ones are listed under "Steps".
 
 ### In R5 and Haiku
 
@@ -354,6 +354,8 @@ Each step is useful by itself. "QEMU" is `usb-tablet` for one finger, `virtio-mu
 | 7 | Folded state: firmware call, `power_daemon`, keyboard and touchpad off | everything after the driver, with the pretend command | the driver, and that unfolding always gives the keyboard back |
 | 8 | Sizes: larger areas for a finger, then touch use and text selection | everything | whether it feels right |
 | 9 | Sensor Fusion Hub driver in a clean room, and turning by itself | the rules, with pretend values | the driver |
+
+Issues: steps 1 and 2 [#5812](https://github.com/r5-operating-system/r5os/issues/5812), step 3 [#5813](https://github.com/r5-operating-system/r5os/issues/5813), step 4 [#5671](https://github.com/r5-operating-system/r5os/issues/5671), step 5 [#5814](https://github.com/r5-operating-system/r5os/issues/5814), step 6 [#5815](https://github.com/r5-operating-system/r5os/issues/5815), steps 0 and 7 [#5816](https://github.com/r5-operating-system/r5os/issues/5816), step 8 [#5817](https://github.com/r5-operating-system/r5os/issues/5817), step 9 [#5818](https://github.com/r5-operating-system/r5os/issues/5818).
 
 Steps 4, 5, 6 and 8 do not wait for the sensors. To save the owner's time the real machine is needed four times: step 0; steps 1 to 4 together; steps 5 to 8 together; and step 9.
 
