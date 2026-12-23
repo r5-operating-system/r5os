@@ -13,6 +13,11 @@
 #include <File.h>
 #include <Messenger.h>
 #include <String.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <StringList.h>
+// SPDX-SnippetEnd
 
 #include "BlockingQueue.h"
 
@@ -40,6 +45,15 @@ public:
 
 	static	status_t			RemoveFolder(BEntry& entry);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The size of the files CollectTargets() found since
+			// ResetTargets().
+			off_t				BytesToCopy() const
+									{ return fBytesToCopy; }
+// SPDX-SnippetEnd
+
 private:
 			status_t			_CollectCopyInfo(const char* source,
 									sem_id cancelSemaphore, off_t& bytesToCopy,
@@ -55,6 +69,14 @@ private:
 									const char* absoluteSourcePath) const;
 
 			void				_UpdateProgress();
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_WaitForWriter();
+			void				_CloseAfterError(BFile* file);
+			status_t			_SyncWrittenFiles(sem_id cancelSemaphore);
+// SPDX-SnippetEnd
 
 	static	int32				_WriteThreadEntry(void* cookie);
 			void				_WriteThread();
@@ -109,6 +131,17 @@ private:
 
 			ProgressReporter*	fProgressReporter;
 			EntryFilter*		fEntryFilter;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			off_t				fBytesToCopy;
+			int32				fBuffersPending;
+			int32				fWriteError;
+									// the first one of the writer thread
+			BStringList			fWrittenFiles;
+			bool				fKeepAttributes;
+// SPDX-SnippetEnd
 };
 
 

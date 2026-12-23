@@ -239,6 +239,7 @@ copy_thread(void* data)
 	ProgressReporter reporter(job->target,
 		new BMessage(kMsgRecoveryProgress));
 	BStringList destinations;
+	off_t bytesNeeded = 0;
 	for (int32 i = 0; status == B_OK && i < job->homes->CountItems(); i++) {
 		HomeToCopy* home = job->homes->ItemAt(i);
 		BString destination;
@@ -252,6 +253,18 @@ copy_thread(void* data)
 		CopyEngine engine(&reporter, &filter);
 		engine.ResetTargets(home->home.String());
 		status = engine.CollectTargets(home->home.String());
+		bytesNeeded += engine.BytesToCopy();
+	}
+
+	// Too large for the drive: say so now, and leave it as it was.
+	off_t bytesFree = BVolume(dev_for_path(job->targetRoot.String()))
+		.FreeBytes();
+	bool tooLarge = status == B_OK && bytesNeeded > bytesFree;
+	if (tooLarge) {
+		status = B_DEVICE_FULL;
+		for (int32 i = 0; i < destinations.CountStrings(); i++)
+			rmdir(destinations.StringAt(i).String());
+		changed = rmdir(folder.String()) != 0;
 	}
 
 	if (status == B_OK) {
@@ -298,6 +311,10 @@ copy_thread(void* data)
 	done.AddBool("unmounted", unmounted);
 	done.AddInt32("links skipped", linksSkipped);
 	done.AddBool("changed", changed);
+	if (tooLarge) {
+		done.AddInt64("bytes needed", bytesNeeded);
+		done.AddInt64("bytes free", bytesFree);
+	}
 	job->target.SendMessage(&done);
 
 	delete job->homes;

@@ -69,6 +69,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <fcntl.h>
 #include <image.h>
 #include <sys/stat.h>
 // Haiku's private BCopyEngine (headers/private/storage), not the
@@ -1626,6 +1627,83 @@ static status_t r5_write_locked_shadow(const BPath& source,
 	const BPath& target);
 
 
+// B_OK when the open files hold the same bytes. "buffer" has room for two
+// blocks of "blockSize".
+static status_t
+r5_compare_files(BFile& source, BFile& target, uint8* buffer,
+	size_t blockSize, sem_id cancelSemaphore)
+{
+	while (true) {
+		// The window deletes the semaphore when the person stops.
+		status_t status = acquire_sem(cancelSemaphore);
+		if (status != B_OK)
+			return B_CANCELED;
+		release_sem(cancelSemaphore);
+
+		ssize_t length = source.Read(buffer, blockSize);
+		if (length < 0)
+			return (status_t)length;
+		ssize_t targetLength = target.Read(buffer + blockSize, blockSize);
+		if (targetLength < 0)
+			return (status_t)targetLength;
+		if (length != targetLength
+			|| memcmp(buffer, buffer + blockSize, length) != 0) {
+			return B_IO_ERROR;
+		}
+		if (length == 0)
+			return B_OK;
+	}
+}
+
+
+/*!	Compares the packages on the new disk with those of the medium: a disk
+	that takes a write and gives something else back is found here, not
+	when R5 does not start. O_NOCACHE makes BFS drop the file's pages first,
+	so this reads the disk and not the memory.
+*/
+static status_t
+r5_compare_packages(const BPath& source, const BPath& target,
+	sem_id cancelSemaphore)
+{
+	static const size_t kBlockSize = 1024 * 1024;
+	uint8* buffer = (uint8*)malloc(2 * kBlockSize);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+
+	BPath sourceFolder(source.Path(), "system/packages");
+	BPath targetFolder(target.Path(), "system/packages");
+	BDirectory directory(sourceFolder.Path());
+	status_t status = directory.InitCheck();
+	int32 count = 0;
+	entry_ref ref;
+	while (status == B_OK && directory.GetNextRef(&ref) == B_OK) {
+		if (!BString(ref.name).EndsWith(".hpkg"))
+			continue;
+		BPath targetPath(targetFolder.Path(), ref.name);
+		BFile sourceFile(&ref, B_READ_ONLY);
+		BFile targetFile(targetPath.Path(), B_READ_ONLY | O_NOCACHE);
+		status = sourceFile.InitCheck();
+		if (status == B_OK)
+			status = targetFile.InitCheck();
+		if (status == B_OK) {
+			status = r5_compare_files(sourceFile, targetFile, buffer,
+				kBlockSize, cancelSemaphore);
+		}
+		if (status != B_OK) {
+			install_log("Copy: comparing %s with the medium: %s", ref.name,
+				strerror(status));
+		}
+		count++;
+	}
+	free(buffer);
+	if (status == B_OK) {
+		install_log("Copy: %" B_PRId32 " packages on the disk are the same "
+			"as on the medium", count);
+	}
+	return status;
+}
+
+
 /*!	The one copy of the medium: the indices, the files and the zip
 	packages. Haiku's _PerformInstall() with its questions and its optional
 	packages is gone (lead review, 7 Dec 2026); the R5 window asks first.
@@ -1727,6 +1805,9 @@ WorkerThread::_CopySystem(const BPath& srcDirectory,
 		fCancelSemaphore);
 	if (err != B_OK)
 		install_log("Copy: %s", strerror(err));
+	else
+		err = r5_compare_packages(srcDirectory, targetDirectory,
+			fCancelSemaphore);
 
 	for (int32 i = 0; i < unzipEngines.CountItems(); i++) {
 		UnzipEngine* unzip = reinterpret_cast<UnzipEngine*>(

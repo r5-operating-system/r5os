@@ -1634,7 +1634,16 @@ RecoveryWindow::MessageReceived(BMessage* message)
 				.Leaf();
 			if (status != B_OK) {
 				_Failed(status);
-				if (message->GetBool("changed", false)
+				off_t needed;
+				if (message->FindInt64("bytes needed", &needed) == B_OK) {
+					BString text;
+					text.SetToFormat(B_TRANSLATE("The files need %s, and "
+						"this USB disk has %s free. Nothing has been "
+						"copied."), size_text(needed).String(),
+						size_text(message->GetInt64("bytes free", 0))
+							.String());
+					fDoneText->SetLabelText(text.String());
+				} else if (message->GetBool("changed", false)
 					&& _FailureChangedNothing(status)) {
 					// Folders and part of the files are on the drive
 					// already: never "Nothing has been changed" (audit A5).

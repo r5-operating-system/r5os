@@ -14,12 +14,24 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/resource.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+// SPDX-SnippetEnd
 
 #include <Directory.h>
 #include <fs_attr.h>
 #include <NodeInfo.h>
 #include <Path.h>
 #include <SymLink.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Volume.h>
+// SPDX-SnippetEnd
 
 #include "SemaphoreLocker.h"
 #include "ProgressReporter.h"
@@ -34,6 +46,24 @@ using std::nothrow;
 CopyEngine::EntryFilter::~EntryFilter()
 {
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Why a loop of GetNextEntry() ended: it answers B_ENTRY_NOT_FOUND at the
+	end of the folder and also when the folder cannot be read any further.
+	Asked once more, the end gives 0 entries and a disk error gives the error.
+*/
+static status_t
+folder_end_status(BDirectory& directory)
+{
+	char buffer[sizeof(dirent) + B_FILE_NAME_LENGTH];
+	int32 count = directory.GetNextDirents((dirent*)buffer, sizeof(buffer),
+		1);
+	return count < 0 ? (status_t)count : B_OK;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark - CopyEngine
@@ -62,6 +92,15 @@ CopyEngine::CopyEngine(ProgressReporter* reporter, EntryFilter* entryFilter)
 	fProgressReporter(reporter),
 	fEntryFilter(entryFilter)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBytesToCopy = 0;
+	fBuffersPending = 0;
+	fWriteError = B_OK;
+	fKeepAttributes = true;
+	// SPDX-SnippetEnd
+
 	fWriterThread = spawn_thread(_WriteThreadEntry, "buffer writer",
 		B_NORMAL_PRIORITY, this);
 
@@ -108,6 +147,14 @@ CopyEngine::ResetTargets(const char* source)
 
 	fCurrentTargetFolder = NULL;
 	fCurrentItem = NULL;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBytesToCopy = 0;
+	atomic_set(&fWriteError, B_OK);
+	fWrittenFiles.MakeEmpty();
+	// SPDX-SnippetEnd
 }
 
 
@@ -118,6 +165,11 @@ CopyEngine::CollectTargets(const char* source, sem_id cancelSemaphore)
 	uint64 itemsToCopy = 0;
 	status_t ret = _CollectCopyInfo(source, cancelSemaphore, bytesToCopy,
 			itemsToCopy);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBytesToCopy += bytesToCopy;
+	// SPDX-SnippetEnd
 	if (ret == B_OK && fProgressReporter != NULL)
 		fProgressReporter->AddItems(itemsToCopy, bytesToCopy);
 	return ret;
@@ -140,7 +192,27 @@ CopyEngine::Copy(const char* _source, const char* _destination,
 	if (ret != B_OK)
 		return ret;
 
-	return _Copy(source, destination, cancelSemaphore, copyAttributes);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A volume without attributes (FAT) is the caller's to know about; on
+	// any other one an attribute that cannot be written is an error.
+	BVolume volume(dev_for_path(_destination));
+	fKeepAttributes = volume.InitCheck() != B_OK || volume.KnowsAttr();
+
+	// The data is written by another thread: the copy has only worked once
+	// that thread is done, and once the disk has everything.
+	ret = _Copy(source, destination, cancelSemaphore, copyAttributes);
+	_WaitForWriter();
+	if (ret == B_OK || ret == B_CANCELED) {
+		status_t writeError = atomic_get(&fWriteError);
+		if (writeError != B_OK)
+			ret = writeError;
+	}
+	if (ret == B_OK)
+		ret = _SyncWrittenFiles(cancelSemaphore);
+	return ret;
+	// SPDX-SnippetEnd
 }
 
 
@@ -193,7 +265,28 @@ CopyEngine::_CopyData(const BEntry& _source, const BEntry& _destination,
 
 	int32 loopIteration = 0;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	BPath destinationPath(&_destination);
+	if (destinationPath.InitCheck() != B_OK
+		|| !fWrittenFiles.Add(destinationPath.Path())) {
+		delete destination;
+		return B_NO_MEMORY;
+	}
+	// SPDX-SnippetEnd
+
 	while (true) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The disk is full or broken: do not read the rest.
+		ret = atomic_get(&fWriteError);
+		if (ret != B_OK) {
+			_CloseAfterError(destination);
+			break;
+		}
+		// SPDX-SnippetEnd
 		if (fBufferQueue.Size() >= BUFFER_COUNT) {
 			// the queue is "full", just wait a bit, the
 			// write thread will empty it
@@ -204,7 +297,11 @@ CopyEngine::_CopyData(const BEntry& _source, const BEntry& _destination,
 		// allocate buffer
 		Buffer* buffer = new (nothrow) Buffer(destination);
 		if (!buffer || !buffer->buffer) {
-			delete destination;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			_CloseAfterError(destination);
+			// SPDX-SnippetEnd
 			delete buffer;
 			fprintf(stderr, "reading loop: out of memory\n");
 			return B_NO_MEMORY;
@@ -216,7 +313,12 @@ CopyEngine::_CopyData(const BEntry& _source, const BEntry& _destination,
 			ret = (status_t)read;
 			fprintf(stderr, "Failed to read data: %s\n", strerror(ret));
 			delete buffer;
-			delete destination;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// Buffers in the queue still point to the file.
+			_CloseAfterError(destination);
+			// SPDX-SnippetEnd
 			break;
 		}
 
@@ -232,11 +334,25 @@ CopyEngine::_CopyData(const BEntry& _source, const BEntry& _destination,
 			buffer->validBytes = 0;
 
 		// enqueue the buffer
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		atomic_add(&fBuffersPending, 1);
+		// SPDX-SnippetEnd
 		ret = fBufferQueue.Push(buffer);
 		if (ret < B_OK) {
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			atomic_add(&fBuffersPending, -1);
+			// SPDX-SnippetEnd
 			buffer->deleteFile = false;
 			delete buffer;
-			delete destination;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			_CloseAfterError(destination);
+			// SPDX-SnippetEnd
 			return ret;
 		}
 
@@ -247,6 +363,62 @@ CopyEngine::_CopyData(const BEntry& _source, const BEntry& _destination,
 
 	return ret;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Until the writer thread has written, or given up, every buffer. */
+void
+CopyEngine::_WaitForWriter()
+{
+	while (fWriterThread >= B_OK && atomic_get(&fBuffersPending) > 0)
+		snooze(1000);
+}
+
+
+/*!	Closes a file that is not copied to its end. The writer thread uses it
+	as long as one of its buffers is in the queue.
+*/
+void
+CopyEngine::_CloseAfterError(BFile* file)
+{
+	_WaitForWriter();
+	delete file;
+}
+
+
+/*!	A write only fills the file cache; the disk can still refuse it, and only
+	fsync() says so. The sync() first writes everything in one go, so that
+	the fsync() of each file has little left to do. A page that could not be
+	written stays in the cache as not written, and fsync() tries it again
+	(PageWriteWrapper::Done()).
+*/
+status_t
+CopyEngine::_SyncWrittenFiles(sem_id cancelSemaphore)
+{
+	sync();
+	for (int32 i = 0; i < fWrittenFiles.CountStrings(); i++) {
+		SemaphoreLocker lock(cancelSemaphore);
+		if (cancelSemaphore >= 0 && !lock.IsLocked())
+			return B_CANCELED;
+
+		BString path = fWrittenFiles.StringAt(i);
+		int fd = open(path.String(), O_RDONLY | O_NOTRAVERSE);
+		status_t status = B_OK;
+		if (fd < 0 || fsync(fd) != 0)
+			status = errno;
+		if (fd >= 0)
+			close(fd);
+		if (status != B_OK) {
+			fprintf(stderr, "Failed to write '%s' to the disk: %s\n",
+				path.String(), strerror(status));
+			return status;
+		}
+	}
+	return B_OK;
+}
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -300,6 +472,13 @@ CopyEngine::_CollectCopyInfo(const char* _source, sem_id cancelSemaphore,
 			if (ret < B_OK)
 				return ret;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		ret = folder_end_status(srcFolder);
+		if (ret != B_OK)
+			return ret;
+		// SPDX-SnippetEnd
 	} else if (S_ISLNK(statInfo.st_mode)) {
 		// link, ignore size
 	} else {
@@ -399,6 +578,13 @@ CopyEngine::_Copy(BEntry &source, BEntry &destination,
 			if (ret != B_OK)
 				return ret;
 		}
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		ret = folder_end_status(sourceDirectory);
+		if (ret != B_OK)
+			return ret;
+		// SPDX-SnippetEnd
 	} else {
 		if (destination.Exists()) {
 			if (destination.IsDirectory())
@@ -466,13 +652,35 @@ CopyEngine::_Copy(BEntry &source, BEntry &destination,
 			// NOTE: It's important to still write the attribute even if
 			// we have read 0 bytes!
 			while (read >= 0) {
-				targetNode.WriteAttr(attrName, info.type, offset, buffer, read);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				ssize_t written = targetNode.WriteAttr(attrName, info.type,
+					offset, buffer, read);
+				if (written != read && fKeepAttributes) {
+					ret = written < 0 ? (status_t)written : B_DEVICE_FULL;
+					fprintf(stderr, "Failed to write attribute '%s' of "
+						"'%s': %s\n", attrName, sourcePath.Path(),
+						strerror(ret));
+					return ret;
+				}
+				// SPDX-SnippetEnd
 				offset += read;
 				read = sourceNode.ReadAttr(attrName, info.type,
 					offset, buffer, std::min((off_t)size, info.size - offset));
 				if (read == 0)
 					break;
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (read < 0) {
+				fprintf(stderr, "Failed to read attribute '%s' of '%s': "
+					"%s\n", attrName, sourcePath.Path(),
+					strerror((status_t)read));
+				return (status_t)read;
+			}
+			// SPDX-SnippetEnd
 		}
 
 		// copy basic attributes
@@ -556,19 +764,27 @@ CopyEngine::_WriteThread()
 			continue;
 		}
 
-		if (!buffer->deleteFile) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// After the first error nothing more is written; the buffers are
+		// only thrown away. Copy() returns that error.
+		if (!buffer->deleteFile && atomic_get(&fWriteError) == B_OK) {
 			ssize_t written = buffer->file->Write(buffer->buffer,
 				buffer->validBytes);
 			if (written != (ssize_t)buffer->validBytes) {
-				// TODO: this should somehow be propagated back
-				// to the main thread!
+				status_t error = written < 0 ? (status_t)written
+					: B_DEVICE_FULL;
 				fprintf(stderr, "Failed to write data: %s\n",
-					strerror((status_t)written));
-			}
-			fBytesWritten += written;
+					strerror(error));
+				atomic_set(&fWriteError, error);
+			} else
+				fBytesWritten += written;
 		}
 
 		delete buffer;
+		atomic_add(&fBuffersPending, -1);
+		// SPDX-SnippetEnd
 
 		// measure performance
 		fTimeWritten += system_time() - now;
