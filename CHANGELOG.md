@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Accounts: the last four icons reach an existing account too
+
+**Problem.** Four types had no icon in the system's file type database: files without a type, Disks, printers and print jobs. Tracker wrote its own into each account once, so an existing account kept the old printer and Disks icons ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).
+
+**What changed.** The system has these types now, with the icons of `TrackerIcons.rdef` (`scripts/generate-tracker-type-files.py`). At the next sign-in an icon that R5 shipped before for one of them is replaced (`MimeDatabaseRefresh.cpp` has the list); an icon the person chose stays.
+
+**Tested.** TESTED
+
 ## 2026-12-23 - The boot disk has no mark again
 
 **Problem.** Since #5774, earlier today, Tracker showed the R5 pebble on the boot disk. The owner had only asked for new spare pictures without Haiku's logo, not to show them. The entry below says the choice of 20 Dec was replaced; that was wrong.
@@ -38,7 +46,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Built, and run in QEMU (KVM) over six starts of one account. An account with the old full copy and the icons of 20 December gets the new icons at its next sign-in, and so does an old account without that copy. A preferred application for a document type, a changed description, and the name given to an application installed in the same session stay. A type the system dropped goes, and stays when the person changed it. With a damaged base nothing of the person changes. The base is 126 KB, mode 0600, owned by the person. Two independent reviews of the code; their findings are fixed. Not tested: a full disk, a power cut during a sign-in, and the time it adds to a sign-in.
 
-**Not done.** Tracker itself writes the icons of four types (printers, print jobs, Disks and files without a type) into each account; an existing account keeps those ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).
+**Not done here.** Tracker itself writes the icons of four types into each account ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)); see the entry above.
 
 ## 2026-12-22 - Tracker and Deskbar icons: R5's windows
 
