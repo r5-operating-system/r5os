@@ -37,6 +37,7 @@
 #include <LayoutBuilder.h>
 #include <List.h>
 #include <LocaleRoster.h>
+#include <MenuItem.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <NetworkDevice.h>
@@ -44,6 +45,7 @@
 #include <NetworkRoster.h>
 #include <Partition.h>
 #include <Path.h>
+#include <PopUpMenu.h>
 #include <Roster.h>
 #include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
@@ -66,6 +68,7 @@
 #include <syscalls.h>
 
 #include "AccountPage.h"
+#include "CopyTargets.h"
 #include "InstallerDefs.h"
 #include "InstallLog.h"
 #include "InstallViews.h"
@@ -144,6 +147,7 @@ InstallWindow::InstallWindow(const BMessage* state)
 	fCancelSemaphore(-1),
 	fInstalling(false),
 	fDriveSetupRunning(false),
+	fChoseOther(false),
 	fDone(false),
 	fDiskChanged(false)
 {
@@ -156,10 +160,10 @@ InstallWindow::InstallWindow(const BMessage* state)
 	fScreens->AddView(_BuildHow());
 	fScreens->AddView(_BuildDisk());
 	fScreens->AddView(_BuildPartition());
-	fAccountPage = new AccountPage();
-	fScreens->AddView(fAccountPage);
 	fLocationPage = new LocationPage(this);
 	fScreens->AddView(fLocationPage);
+	fAccountPage = new AccountPage();
+	fScreens->AddView(fAccountPage);
 	fScreens->AddView(_BuildOverview());
 	fScreens->AddView(_BuildInstalling());
 	fScreens->AddView(_BuildFailed());
@@ -364,13 +368,13 @@ InstallWindow::_BuildOverview()
 	const char* keys[] = {
 		B_TRANSLATE("How"),
 		B_TRANSLATE("Disk"),
-		B_TRANSLATE("Account"),
 		B_TRANSLATE("Location"),
 		B_TRANSLATE("Keyboard"),
+		B_TRANSLATE("Account"),
 		B_TRANSLATE("Settings")
 	};
-	const int32 screens[] = { kScreenHow, kScreenDisk, kScreenAccount,
-		kScreenLocation, kScreenLocation };
+	const int32 screens[] = { kScreenHow, kScreenDisk, kScreenLocation,
+		kScreenLocation, kScreenAccount };
 	for (int32 row = 0; row < 6; row++) {
 		BStringView* key = new InstallLabel(NULL, keys[row], 12, true, 160);
 		key->SetExplicitMinSize(BSize(install_px(110), B_SIZE_UNSET));
@@ -589,13 +593,13 @@ InstallWindow::_Show(int32 screen)
 			break;
 		case kScreenAccount:
 			fHeader->SetTitle(B_TRANSLATE("Create your account"));
-			fSteps->SetCurrent(2);
-			fAccountPage->FocusName();
+			fSteps->SetCurrent(3);
+			fAccountPage->Focus();
 			break;
 		case kScreenLocation:
 			fHeader->SetTitle(
 				B_TRANSLATE("Choose your location and keyboard"));
-			fSteps->SetCurrent(3);
+			fSteps->SetCurrent(2);
 			fLocationPage->Shown();
 			break;
 		case kScreenOverview:
@@ -763,17 +767,19 @@ InstallWindow::_Next()
 		}
 		case kScreenDisk:
 			if (fMode == R5_INSTALL_ERASE_DISK)
-				_Show(kScreenAccount);
+				_Show(kScreenLocation);
 			else
 				_Show(kScreenPartition);
 			break;
 		case kScreenPartition:
-			_Show(kScreenAccount);
-			break;
-		case kScreenAccount:
 			_Show(kScreenLocation);
 			break;
 		case kScreenLocation:
+			// The keyboard before the password, so that the password is
+			// typed on the keyboard Sign in uses (owner, 23 Dec 2026).
+			_Show(kScreenAccount);
+			break;
+		case kScreenAccount:
 			_Show(kScreenOverview);
 			break;
 		case kScreenOverview:
@@ -809,15 +815,15 @@ InstallWindow::_Back()
 		case kScreenPartition:
 			_Show(kScreenDisk);
 			break;
-		case kScreenAccount:
+		case kScreenLocation:
 			_Show(fMode == R5_INSTALL_ERASE_DISK
 				? kScreenDisk : kScreenPartition);
 			break;
-		case kScreenLocation:
-			_Show(kScreenAccount);
+		case kScreenAccount:
+			_Show(kScreenLocation);
 			break;
 		case kScreenOverview:
-			_Show(kScreenLocation);
+			_Show(kScreenAccount);
 			break;
 	}
 }
@@ -936,7 +942,8 @@ InstallWindow::_UpdateNextToCard()
 		// Chosen in advance when it becomes possible, as screen 1 of the
 		// design has it ("selected when Windows is found"), unless the
 		// person chose something other than the default already.
-		if (!fNextToCard->IsEnabled() && fEraseCard->Value() == B_CONTROL_ON
+		if (!fNextToCard->IsEnabled() && !fChoseOther
+			&& fEraseCard->Value() == B_CONTROL_ON
 			&& (fScreen < 0 || fScreen == kScreenBefore
 				|| fScreen == kScreenHow)) {
 			fNextToCard->SetValue(B_CONTROL_ON);
@@ -1042,7 +1049,10 @@ InstallWindow::_FillDiskCards()
 		// another system or no EFI partition is in the note below.
 		if (!usable && erase)
 			append_too_small(summary, disk->neededSize);
-		else if (!usable && ((!disk->otherSystem && disk->hasESP)
+		else if (!usable && disk->windowsAsleep) {
+			summary << " \xc2\xb7 "
+				<< B_TRANSLATE("Windows is not fully shut down");
+		} else if (!usable && ((!disk->otherSystem && disk->hasESP)
 				|| disk->nextToWindows)) {
 			BString reason;
 			reason.SetToFormat(B_TRANSLATE("No room: R5 needs a partition or "
@@ -1099,10 +1109,13 @@ InstallWindow::_FillDiskCards()
 	// partition, is gray (owner, 7 Dec 2026); the note says why.
 	bool grayForSystem = false;
 	bool windowsWithoutRoom = false;
+	bool windowsAsleep = false;
 	if (!erase) {
 		for (int32 i = 0; i < fDisks.CountDisks(); i++) {
 			InstallDisk* disk = fDisks.DiskAt(i);
-			if (disk->nextToWindows && !disk_has_choice(disk))
+			if (disk->windowsAsleep)
+				windowsAsleep = true;
+			else if (disk->nextToWindows && !disk_has_choice(disk))
 				windowsWithoutRoom = true;
 			if (disk->selectable && !disk->nextToWindows
 				&& (disk->otherSystem || !disk->hasESP)) {
@@ -1113,6 +1126,11 @@ InstallWindow::_FillDiskCards()
 	if (fDisks.CountDisks() == 0) {
 		fDiskNote->SetText(B_TRANSLATE("No disk was found to install R5 "
 			"on. The installation media is not shown."));
+	} else if (windowsAsleep) {
+		fDiskNote->SetText(B_TRANSLATE("Windows is not fully shut down, so "
+			"R5 can't be installed next to it yet. Start Windows, hold down "
+			"Shift while you choose Shut down, and start the installer "
+			"again."));
 	} else if (windowsWithoutRoom) {
 		// R5 does not shrink Windows yet (owner, 14 Dec 2026).
 		fDiskNote->SetText(B_TRANSLATE("To make room for R5, start Windows, "
@@ -1251,9 +1269,9 @@ InstallWindow::_FillOverview()
 	BString account;
 	account.SetToFormat(B_TRANSLATE("%s (%s), administrator"),
 		fAccountPage->RealName().String(), fAccountPage->LoginName());
-	fOverviewValue[2]->SetText(account.String());
-	fOverviewValue[3]->SetText(fLocationPage->LocationLine().String());
-	fOverviewValue[4]->SetText(fLocationPage->KeymapLine().String());
+	fOverviewValue[2]->SetText(fLocationPage->LocationLine().String());
+	fOverviewValue[3]->SetText(fLocationPage->KeymapLine().String());
+	fOverviewValue[4]->SetText(account.String());
 	fOverviewValue[5]->SetText(_SettingsLine().String());
 
 	// Next to Windows, also through "Choose a partition myself".
@@ -1515,6 +1533,7 @@ InstallWindow::_AddTarget(BMessage& message)
 	if (disk == NULL)
 		return false;
 	message.AddInt32("disk", disk->id);
+	message.AddString("layout", disk->layout);
 	if (fMode == R5_INSTALL_ERASE_DISK) {
 		message.AddInt32("mode", R5_INSTALL_ERASE_DISK);
 		return true;
@@ -1536,22 +1555,36 @@ InstallWindow::_AddTarget(BMessage& message)
 
 /*!	Starts the installation. \a confirmed is the yes of the erase alert,
 	with the target the alert named; NULL when nothing is erased. When the
-	disks changed while the alert was open and the choice is no longer
-	that target, nothing starts.
+	disks changed while the alert was open and the choice is gone or no
+	longer that target, nothing starts and an alert says so.
 */
 void
 InstallWindow::_StartInstall(const BMessage* confirmed)
 {
 	if (fInstalling)
 		return;
+	if (fDriveSetupRunning) {
+		install_log("Install: not started, DriveSetup is open");
+		return;
+	}
+
+	// The keyboard can change while the erase question is open.
+	if (!fAccountPage->IsValid()) {
+		_Show(kScreenAccount);
+		return;
+	}
 
 	BMessage choices;
-	if (!_AddTarget(choices))
+	bool chosen = _AddTarget(choices);
+	if (!chosen && confirmed == NULL)
 		return;
 	if (confirmed != NULL
-		&& (confirmed->GetInt32("mode", -1) != choices.GetInt32("mode", -2)
+		&& (!chosen
+			|| confirmed->GetInt32("mode", -1) != choices.GetInt32("mode", -2)
 			|| confirmed->GetInt32("disk", -1)
 				!= choices.GetInt32("disk", -2)
+			|| strcmp(confirmed->GetString("layout", ""),
+				choices.GetString("layout", "")) != 0
 			|| confirmed->GetInt32("partition", -1)
 				!= choices.GetInt32("partition", -1)
 			|| confirmed->GetInt64("offset", -1)
@@ -1686,6 +1719,7 @@ InstallWindow::_FillFailure()
 	bool changed = fFailure.GetBool("disk changed", false);
 	int32 stage = fFailure.GetInt32("stage", R5_STAGE_PREPARE);
 	status_t error = fFailure.GetInt32("error", B_ERROR);
+	int32 refusal = fFailure.GetInt32("refusal", R5_REFUSAL_OTHER);
 
 	InstallDisk* disk = _ChosenDisk();
 	BString diskName = disk != NULL ? disk->name
@@ -1701,7 +1735,17 @@ InstallWindow::_FillFailure()
 		switch (stage) {
 			case R5_STAGE_PREPARE:
 				doing = B_TRANSLATE("preparing the disk");
-				if (!changed) {
+				if (!changed && refusal == R5_REFUSAL_WINDOWS_ASLEEP) {
+					text = B_TRANSLATE("Windows is not fully shut down, so R5 "
+						"can't be installed next to it yet. Nothing was "
+						"changed. Start Windows, hold down Shift while you "
+						"choose Shut down, and start the installer again.");
+				} else if (!changed && refusal == R5_REFUSAL_START_FULL) {
+					text.SetToFormat(B_TRANSLATE("There is no room for R5's "
+						"start file on the start partition (EFI) of %s. "
+						"Nothing was changed. Make room on that partition, "
+						"then try again."), diskName.String());
+				} else if (!changed) {
 					text.SetToFormat(B_TRANSLATE("R5 couldn't prepare %s. "
 						"Nothing on it was changed. You can try again, or "
 						"save the log for a bug report."), diskName.String());
@@ -1858,8 +1902,10 @@ InstallWindow::_SetDriveSetupRunning(bool running)
 	fDriveSetupRunning = running;
 	// SystemCheck mounts while DriveSetup changes the disks: it stops, and
 	// the scan when DriveSetup quits starts it again.
-	if (running)
+	if (running) {
 		fSystemChecks.Stop();
+		_CloseEraseAlert();
+	}
 	fDriveSetupButton->SetEnabled(!running);
 	fBackButton->SetEnabled(!running);
 	for (int32 i = 0; BView* child = fPartitionGrid->ChildAt(i); i++) {
@@ -1873,15 +1919,79 @@ InstallWindow::_SetDriveSetupRunning(bool running)
 }
 
 
+/*!	The erase question names a disk that DriveSetup may change now: it is
+	asked again after that.
+*/
 void
-InstallWindow::_SaveLog()
+InstallWindow::_CloseEraseAlert()
+{
+	for (int32 i = 0; BWindow* window = be_app->WindowAt(i); i++) {
+		if (dynamic_cast<EraseAlert*>(window) != NULL)
+			window->PostMessage(B_QUIT_REQUESTED);
+	}
+}
+
+
+/*!	"Save log": on the USB drive that is connected, or on the one chosen
+	from a menu. The installation medium is not offered. Without a USB drive
+	the log goes to the medium's Desktop, which other systems cannot read.
+*/
+void
+InstallWindow::_ChooseLogFolder()
+{
+	CopyTargetList targets;
+	external_copy_targets(targets);
+	BDiskDevice medium;
+	BPartition* partition = NULL;
+	if (BDiskDeviceRoster().FindPartitionByMountPoint("/boot", &medium,
+			&partition) == B_OK) {
+		for (int32 i = targets.CountItems() - 1; i >= 0; i--) {
+			if (targets.ItemAt(i)->disk == medium.ID())
+				delete targets.RemoveItemAt(i);
+		}
+	}
+	if (targets.CountItems() < 2) {
+		_SaveLog(targets.IsEmpty()
+			? NULL : targets.ItemAt(0)->path.String());
+		return;
+	}
+
+	BPopUpMenu* menu = new BPopUpMenu("drives", false, false);
+	for (int32 i = 0; i < targets.CountItems(); i++) {
+		CopyTarget* target = targets.ItemAt(i);
+		BString label;
+		label.SetToFormat("%s \xc2\xb7 %s", target->name.String(),
+			install_size_string(target->capacity).String());
+		BMessage* message = new BMessage(kMsgSaveLog);
+		message->AddString("folder", target->path);
+		menu->AddItem(new BMenuItem(label.String(), message));
+	}
+	menu->SetTargetForItems(this);
+	menu->SetAsyncAutoDestruct(true);
+	menu->Go(fSaveLogButton->ConvertToScreen(
+		fSaveLogButton->Bounds().LeftTop()), true, true, true);
+}
+
+
+void
+InstallWindow::_SaveLog(const char* folder)
 {
 	BString savedPath;
-	status_t status = install_log_save_copy(savedPath);
+	status_t status = install_log_save_copy(folder, savedPath);
 	BString text;
-	if (status == B_OK) {
+	if (status == B_OK && folder != NULL) {
+		// The names last, so a "%" in the drive's name is never replaced.
+		text = B_TRANSLATE("The log was saved as \"%file%\" on the USB drive "
+			"\"%drive%\".");
+		text.ReplaceFirst("%file%", BPath(savedPath.String()).Leaf());
+		text.ReplaceFirst("%drive%", BPath(folder).Leaf());
+	} else if (status == B_OK) {
 		text.SetToFormat(B_TRANSLATE("The log was saved as \"%s\"."),
 			savedPath.String());
+		text << "\n\n" << B_TRANSLATE("It is on the installation media, "
+			"which Windows and other systems can't read. To read the log on "
+			"another computer, connect a USB drive and choose Save log "
+			"again.");
 	} else {
 		text.SetToFormat(B_TRANSLATE("The log could not be saved: %s"),
 			strerror(status));
@@ -1910,6 +2020,27 @@ InstallWindow::_Restart()
 // #pragma mark - Full screen and the pill (step 2)
 
 
+/*!	Another keymap, from the Location screen or from the pill. A password
+	that was typed already is asked again: on the other keyboard the same
+	keys give other characters, and Sign in would refuse it (owner, 23 Dec
+	2026).
+*/
+void
+InstallWindow::_KeymapChanged()
+{
+	fLocationPage->FillKeymapMenu();
+	bool cleared = fAccountPage->KeymapChanged();
+	if (cleared)
+		_UpdateNextButton();
+	if (cleared && fScreen == kScreenOverview)
+		_Show(kScreenAccount);
+	else if (cleared && fScreen == kScreenAccount)
+		fAccountPage->Focus();
+	else if (fScreen == kScreenOverview)
+		_FillOverview();
+}
+
+
 /*!	What the person chose so far, for the window that replaces this one in
 	a new language. The password is not kept: it is typed again (owner,
 	7 Dec 2026).
@@ -1921,6 +2052,7 @@ InstallWindow::_SaveState(BMessage& state) const
 	state.AddInt32("mode", fMode);
 	state.AddBool("myself", fMyselfCard->Value() == B_CONTROL_ON);
 	state.AddBool("nextTo", fNextToWindows);
+	state.AddBool("choseOther", fChoseOther);
 	state.AddInt32("disk", fChosenDisk);
 	state.AddInt32("partition", fChosenPartition);
 	state.AddInt64("offset", fChosenOffset);
@@ -1940,6 +2072,7 @@ InstallWindow::_RestoreState(const BMessage& state)
 	if (state.GetBool("myself", false))
 		fMyselfCard->SetValue(B_CONTROL_ON);
 	fNextToWindows = state.GetBool("nextTo", false);
+	fChoseOther = state.GetBool("choseOther", false);
 	if (fNextToWindows)
 		fNextToCard->SetValue(B_CONTROL_ON);
 	fChosenDisk = state.GetInt32("disk", -1);
@@ -1958,7 +2091,7 @@ InstallWindow::_RestoreState(const BMessage& state)
 	}
 	// The password is not saved across a language change: back to the
 	// account screen to type it again (audit 9 Dec, A11).
-	if (screen == kScreenOverview || screen == kScreenLocation)
+	if (screen == kScreenOverview)
 		screen = kScreenAccount;
 	if ((screen < kScreenHow || screen > kScreenOverview)
 		&& screen != kScreenFailed) {
@@ -1987,10 +2120,7 @@ InstallWindow::_Rebuild()
 		return;
 
 	// An open question belongs to this window: it goes with it.
-	for (int32 i = 0; BWindow* window = be_app->WindowAt(i); i++) {
-		if (dynamic_cast<EraseAlert*>(window) != NULL)
-			window->PostMessage(B_QUIT_REQUESTED);
-	}
+	_CloseEraseAlert();
 
 	// The new window starts its own check: this one's stops first, so two
 	// never work on the same disk.
@@ -2177,6 +2307,9 @@ InstallWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgHowChosen:
+			fChoseOther = fNextToCard->Value() != B_CONTROL_ON;
+			_UpdateNextButton();
+			break;
 		case kMsgBackupTicked:
 			_UpdateNextButton();
 			break;
@@ -2249,10 +2382,7 @@ InstallWindow::MessageReceived(BMessage* message)
 			_TestInstall();
 			break;
 		case B_KEY_MAP_LOADED:
-			// A keymap from the pill.
-			fLocationPage->FillKeymapMenu();
-			if (fScreen == kScreenOverview)
-				_FillOverview();
+			_KeymapChanged();
 			break;
 		case kMsgEraseConfirmed:
 			_StartInstall(message);
@@ -2261,7 +2391,10 @@ InstallWindow::MessageReceived(BMessage* message)
 			_AskToStop();
 			break;
 		case kMsgSaveLog:
-			_SaveLog();
+			if (message->HasString("folder"))
+				_SaveLog(message->GetString("folder"));
+			else
+				_ChooseLogFolder();
 			break;
 		case kMsgRestart:
 			_Restart();
@@ -2327,6 +2460,12 @@ InstallWindow::MessageReceived(BMessage* message)
 				break;
 			fSystemChecks.Apply(fDisks);
 			_DisksChanged();
+			// The answer came after the disk was chosen: back to the disks,
+			// which say why this one cannot be used.
+			if (fMode != R5_INSTALL_ERASE_DISK && fScreen > kScreenDisk
+				&& _ChosenDisk() != NULL && _ChosenDisk()->windowsAsleep) {
+				_Show(kScreenDisk);
+			}
 			break;
 		case kMsgChecksDone:
 			fSystemChecks.ThreadDone(message);

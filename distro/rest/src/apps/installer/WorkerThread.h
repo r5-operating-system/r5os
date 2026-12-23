@@ -85,6 +85,7 @@ private:
 									BString& loaderEntryPath,
 									bool& loaderOwnFolder);
 			status_t			_SetUpRecovery(const BPath& srcDirectory,
+									const BPath& r5Directory,
 									partition_id recoveryID);
 			status_t			_PerformR5Erase(const BMessage& message);
 			status_t			_R5Error(status_t error, int32 stage,
@@ -102,6 +103,12 @@ private:
 			BMessenger			fOwner;
 			BDiskDeviceRoster	fDDRoster;
 			sem_id				fCancelSemaphore;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fRefusal;
+				// install_refusal, for MSG_RESET
+// SPDX-SnippetEnd
 };
 
 
