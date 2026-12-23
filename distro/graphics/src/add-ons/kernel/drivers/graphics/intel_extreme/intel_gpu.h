@@ -324,6 +324,10 @@ bool intel_gpu_fence_run(intel_gpu& gpu, bool& allPassed);
 // I2b, intel_gpu_r5.cpp: the backend of the R5 GPU core
 status_t intel_gpu_kernel_start(intel_info& info);
 void intel_gpu_kernel_stop(intel_info& info);
+
+/* intel_display_watch.cpp: intel_hotplug_log true, read only (#5263). */
+void intel_display_watch_start(intel_info& info);
+void intel_display_watch_stop(intel_info& info);
 void intel_gpu_kernel_interrupt();
 bool intel_gpu_kernel_shutdown_begin(intel_gpu& gpu, bigtime_t timeout);
 void intel_gpu_kernel_shutdown_end(intel_gpu& gpu, bool locked);
