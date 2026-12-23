@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Sendan: a picture stays in a draft
+
+**Problem.** A draft with a picture in the text came back as plain text: the picture was "[red.png]" and all formatting was gone. `BRichTextView` names a picture in the colour of its run, with alpha 7. `BTextView::FlattenRunArray()` always writes alpha 255, so after opening the draft no run named a picture. The text then differed from the file, and Sendan fell back to plain text.
+
+**What changed.**
+
+- `BRichTextView` puts the alpha back in the flattened runs. The draft (`GetContent()`) and the clipboard and drag data both go through this one step. `BTextView::FlattenRunArray()` is the same, because StyledEdit's files and the Be clipboard type use it.
+- Drafts that were saved without the mark open with their picture again. A run becomes a picture only when its colour is the number of a picture saved in the draft, its font has the size of that picture, and it holds nothing but a picture's spaces.
+
+**Limit.** A draft that was opened as plain text and then saved again has lost its picture for good.
+
+**Tested.** `scripts/test-image-runs.cpp` checks the new code (`distro/ui/ImageRuns.h`) on the host, 16 cases, and now runs on every pull request. It uses a stand-in for `BTextView`. `RichTextView.cpp` compiles with the cross compiler. **Not tested:** not built into an image. `rich_text_pictures_test` (`scripts/build-stability-tests.sh`) does the round trip with the real view and has not run yet. That copy and paste lost the picture too comes from reading the code.
+
 ## 2026-12-23 - Build: the build tools no longer depend on a worktree that can go
 
 **Problem.** After a worktree was removed, `package create` failed with "unable to find system data path" ([#5437](https://github.com/r5-operating-system/r5os/issues/5437)), and the build tools could not find their libraries. `haiku/` in a worktree is a link to the shared tree. jam ran through that link, and puts the path it runs in into the tools: the license folder in `libpackage_build.so`, and the library folder in every tool.

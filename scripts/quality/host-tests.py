@@ -94,6 +94,7 @@ HOST_TESTS = [
     ("scripts/test-fault-signal.cpp", []),
     ("scripts/test-fw-stem.cpp", [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-image-runs.cpp", ["scripts/image-runs-host", "distro/ui"]),
     ("scripts/test-memcpy-x86_64.cpp", [
         "distro/kernel/headers/private/system"]),
     ("scripts/test-r5-gpu.cpp", [
