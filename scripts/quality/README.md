@@ -51,8 +51,7 @@ bounds, use after free, mismatched `new`/`delete`, bad shifts, missing
 code only the error list, so its old warnings do not hide new ones.
 
 Known old bugs are in `lsan.supp` and `ubsan.supp`, each with its issue;
-`lsan-initialize.supp` is used only for the BFS initialize run, and
-`ubsan-ext2.supp` only for ext2. Do
+`ubsan-ext2.supp` is used only for ext2. Do
 not add a line there to make a check pass: fix the bug. A suppression matches
 any frame of the report's stack, so a line names the function that makes the
 allocation (or the file with the bad access), never a caller such as a mount

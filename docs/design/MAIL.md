@@ -37,7 +37,7 @@ Every state exists in R5 and R5 Modern, light and dark, with and without GPU: co
 | 8 | Name | **Sendan** (owner's own name, in the line of Writan). Signature `application/x-vnd.R5-Sendan` |
 | 9 | Servo conditions | Confirmed with decision 6: scripts off, no own network traffic, internet pictures after a click, plain text without Servo |
 | 10 | Gmail and Google's paid check | **App password now, Google sign-in in test mode.** Anyone can add Gmail with a Google app password, which is free but needs 2-Step Verification. Sign in with Google stays in Google's test mode for the R5 team and testers (at most 100). Before a release the owner decides whether the yearly security assessment (CASA) is worth the money |
-| 11 | Default mail program | **Sendan** opens mail files (`text/x-email`) and `mailto:` links. Haiku's Mail stays installed and can be picked with "Open with" |
+| 11 | Default mail program | **Sendan** opens mail files (`text/x-email`), drafts (`text/x-vnd.Be-MailDraft`, since 23 Dec 2026) and `mailto:` links. Haiku's Mail stays installed and can be picked with "Open with" |
 | 12 | Microsoft: IMAP or Microsoft Graph | **Microsoft Graph from the first version** (owner: "Graph meteen"). Microsoft accounts fetch and send through Graph, not IMAP and SMTP. Graph also opens what IMAP cannot give for Microsoft later (automatic replies, server rules, categories, calendar, contacts), and it works where a Microsoft 365 administrator turned IMAP off. All other providers stay on IMAP and SMTP |
 | 13 | Message list | **Two lines, as Tracker shows mail** (option A of `mail-mockup/list-options.html`): the sender and the time, then the subject. No preview line. Roomy and Compact, chosen in View |
 | 14 | Unread | **Bold, with Haiku's unread mail icon** |
