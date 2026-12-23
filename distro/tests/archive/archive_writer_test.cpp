@@ -141,7 +141,7 @@ make_tree(const BString& src)
 		|| (status = write_text((path = src) << "/photos/a.txt", "a\n",
 			0644)) != B_OK
 		|| (status = write_text((path = src)
-			<< "/\xc3\x9cn\xc3\xafc\xc3\xb6" "d\xc3\xa9 \xe2\x82\xac.txt",
+			<< "/\xc3\x9cn\xc3\xaf" "c\xc3\xb6" "d\xc3\xa9 \xe2\x82\xac.txt",
 			"non-ASCII name\n", 0644)) != B_OK
 		|| (status = write_text((path = src)
 			<< "/Fotos \xc3\xa9t\xc3\xa9/\xe6\x97\xa5\xe6\x9c\xac.txt",
