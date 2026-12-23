@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Installer: "Erase disk" works on disks with 4096-byte sectors
+
+**Problem.** Found by reading the code (installer audit, finding 5). `mkdos`, as in Haiku, made FAT with the physical sector size of the disk. Many SATA disks have physical sectors of 4096 bytes and are addressed in sectors of 512. On those a FAT32 partition of 256 MiB counts as too small. The installer had deleted the old partitions by then, so the person was left with an empty disk, and trying again failed the same way.
+
+**What changed.** `mkdos` uses the sector size the disk is addressed in, as the FAT specification does. The start partition is 300 MiB instead of 256, which is also enough on a disk that is addressed in 4096-byte sectors. On such a disk BFS gets blocks of 4096 bytes. A disk with larger sectors is refused before anything is deleted.
+
+**Limit.** Whether R5 also starts from a disk that is addressed in 4096-byte sectors is not known.
+
+**Tested.** Compiled by the compile check of the pull request. Not run: it needs QEMU with `physical_block_size=4096`, and with `logical_block_size=4096` too.
+
 ## 2026-12-23 - Accounts: the last four icons reach an existing account too
 
 **Problem.** Four types had no icon in the system's file type database: files without a type, Disks, printers and print jobs. Tracker wrote its own into each account once, so an existing account kept the old printer and Disks icons ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).

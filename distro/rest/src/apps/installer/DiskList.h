@@ -122,6 +122,10 @@ private:
 // The GPT type name of an EFI system partition. Haiku has no public
 // constant for it: kPartitionTypeEFI is the GUID partition map itself.
 extern const char* kInstallEFIType;
+// The EFI partition that erasing a disk makes. FAT32 needs 65525 clusters:
+// with 4096-byte sectors that is 256 MiB and a little, so 300 MiB, as
+// Microsoft advises for such disks.
+static const off_t kInstallEFISize = 300LL * 1024 * 1024;
 
 // The EFI system partition (FAT) of a disk with a GUID partition map, or -1.
 partition_id install_find_esp(BDiskDevice& device);
@@ -171,7 +175,7 @@ off_t install_align_down(off_t offset);
 off_t install_room_next_to_recovery(off_t offset, off_t size);
 // True when a disk of "diskSize" bytes, erased, holds R5 of "minimum"
 // bytes (its EFI partition included) next to a new recovery partition:
-// the GUID partition map at both ends, the EFI partition of 256 MiB and
+// the GUID partition map at both ends, the EFI partition of 300 MiB and
 // the 1 MiB boundaries are counted, on the safe side, as
 // WorkerThread::_PrepareWholeDisk() lays the disk out. The window and the
 // worker use the same rule, and the worker checks it before it erases.

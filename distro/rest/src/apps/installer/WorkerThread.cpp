@@ -697,10 +697,10 @@ WorkerThread::_SetStatusMessage(const char *status)
 // #pragma mark - R5 installer (docs/design/INSTALLER.md, step 1)
 
 
-static const off_t kR5EFISize = 256LL * 1024 * 1024;
+// The largest sector FAT knows.
+static const uint32 kR5MaxSectorSize = 4096;
 static const off_t kR5Alignment = 1024 * 1024;
 static const char* kR5VolumeName = "R5";
-static const char* kR5BFSParameters = "block_size 2048;\n";
 static const char* kR5FATParameters = "fat 32";
 
 // net_server's services (sshd) on the recovery partition: none run there.
@@ -716,6 +716,15 @@ static const char* kR5PeopleHomes = "/boot/home/users";
 // The what of Time's network time settings (NetworkTimeView.h,
 // kMsgNetworkTimeSettings).
 static const uint32 kNetworkTimeSettings = 'ntst';
+
+
+// BFS with blocks of 2048 bytes; a block is never smaller than a sector.
+static const char*
+r5_bfs_parameters(const BDiskDevice& device)
+{
+	return device.BlockSize() > 2048
+		? "block_size 4096;\n" : "block_size 2048;\n";
+}
 
 
 /*!	Cancels the modifications of a disk unless they were committed, as
@@ -1013,7 +1022,7 @@ WorkerThread::_UnmountAll(BDiskDevice& device)
 }
 
 
-/*!	Erase a disk: a GUID partition map, an EFI partition (FAT32, 256 MiB),
+/*!	Erase a disk: a GUID partition map, an EFI partition (FAT32, 300 MiB),
 	BFS for R5, and the recovery partition of 6 GB at the end of the disk
 	(docs/design/INSTALLER.md, sections 5 and 16). The recovery partition
 	gets its file system in _SetUpRecovery().
@@ -1048,6 +1057,13 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 	if (device.IsReadOnly() || device.IsReadOnlyMedia() || device.IsFile()) {
 		install_log("Erase: refused, the disk is read-only or a file");
 		return B_READ_ONLY_DEVICE;
+	}
+	// Nothing is deleted on a disk on which the start partition cannot be made
+	// afterwards (installer audit of 23 Dec 2026, finding 5).
+	if (device.BlockSize() > kR5MaxSectorSize) {
+		install_log("Erase: refused, sectors of %" B_PRIu32 " bytes",
+			device.BlockSize());
+		return B_NOT_SUPPORTED;
 	}
 	if (minimum < install_minimum_floor())
 		minimum = install_minimum_floor();
@@ -1155,11 +1171,11 @@ WorkerThread::_PrepareWholeDisk(partition_id deviceID, off_t minimum,
 	// Both partitions start on a 1 MiB boundary, as Windows and Linux
 	// align them; Haiku's GPT module only aligns to 4 KiB.
 	off_t efiOffset = install_align_up(spaceOffset);
-	off_t efiSize = kR5EFISize;
+	off_t efiSize = kInstallEFISize;
 	// An EFI partition the map makes much smaller is refused, as R5's and
 	// recovery's partitions are (audit A2).
 	status = r5_create_partition(device, "Erase: EFI partition", efiOffset,
-		efiSize, kR5EFISize - kR5Alignment, kInstallEFIType, "EFI", efiID,
+		efiSize, kInstallEFISize - kR5Alignment, kInstallEFIType, "EFI", efiID,
 		changed);
 	if (status != B_OK)
 		return status;
@@ -1214,7 +1230,7 @@ WorkerThread::_CreateR5AndRecovery(BDiskDevice& device, const char* step,
 	if (status != B_OK)
 		return status;
 	status = r5_initialize_partition(device, r5Step.String(), bfsID,
-		kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+		kPartitionTypeBFS, kR5VolumeName, r5_bfs_parameters(device));
 	if (status != B_OK)
 		return status;
 
@@ -1437,7 +1453,7 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		// Initializing can write part of the file system before it fails.
 		changed = true;
 		status = r5_initialize_partition(device, "Partition", id,
-			kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+			kPartitionTypeBFS, kR5VolumeName, r5_bfs_parameters(device));
 		if (status != B_OK)
 			return status;
 		bfsID = id;
@@ -1472,7 +1488,7 @@ WorkerThread::_PreparePartition(const BMessage& choices, partition_id& bfsID,
 		// Initializing can write part of the file system before it fails.
 		changed = true;
 		status = r5_initialize_partition(device, "Free space", bfsID,
-			kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+			kPartitionTypeBFS, kR5VolumeName, r5_bfs_parameters(device));
 		if (status != B_OK)
 			return status;
 	} else
@@ -2730,7 +2746,7 @@ WorkerThread::_SetUpRecovery(const BPath& srcDirectory,
 			return B_BUSY;
 	}
 	status = r5_initialize_partition(device, "Recovery", recoveryID,
-		kPartitionTypeBFS, R5_RECOVERY_VOLUME_NAME, kR5BFSParameters);
+		kPartitionTypeBFS, R5_RECOVERY_VOLUME_NAME, r5_bfs_parameters(device));
 	if (status != B_OK)
 		return status;
 
@@ -2836,7 +2852,7 @@ WorkerThread::_PerformR5Erase(const BMessage& message)
 
 	// Initializing can write part of the file system before it fails.
 	status = r5_initialize_partition(device, "Erase from recovery", id,
-		kPartitionTypeBFS, kR5VolumeName, kR5BFSParameters);
+		kPartitionTypeBFS, kR5VolumeName, r5_bfs_parameters(device));
 	if (status != B_OK)
 		return _R5Error(status, R5_STAGE_PREPARE, true);
 

@@ -191,8 +191,16 @@ _dosfs_initialize(int fd, partition_id partitionID, const char* name, const char
 	if (hasPartitionInfo) {
 		size = partitionInfo.size;
 
-		if (partitionInfo.physical_block_size > 0)
-			sectorSize = partitionInfo.physical_block_size;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The sectors the disk is addressed in, as the FAT specification and
+		// other systems use them. Many disks have 512-byte sectors on
+		// 4096-byte physical ones; with the physical size a FAT32 partition
+		// under 260 MB could not be made on them.
+		if (partitionInfo.logical_block_size > 0)
+			sectorSize = partitionInfo.logical_block_size;
+		// SPDX-SnippetEnd
 #else
 	ASSERT(hasPartitionInfo == false);
 	if (0) {

@@ -193,7 +193,7 @@ All screens draw with `BControlLook` and `ui_color()`, so the R5, Classic and da
 | What | Where | Licence | Notes |
 |---|---|---|---|
 | New Installer window: the backdrop, the panel, one view per screen, the alert, done and failed | `distro/rest/src/apps/installer/` (the R5 copy): new `InstallerBackdrop`, `InstallerPanel`, `HowView`, `DiskView` (name to avoid DriveSetup's: `TargetCardsView`), `AccountView`, `OverviewView`, `ProgressView` | Original Haiku files keep MIT and their copyright; R5 parts in SPDX snippets; new files MIT "R5 Operating System Contributors" | `InstallerWindow` is replaced by these; `WorkerThread`, `CopyEngine`, `UnzipEngine`, `ProgressReporter` stay |
-| Erase a disk | `WorkerThread::_PrepareWholeDisk()` in the same copy | as above | GPT, EFI (FAT32, 256 MiB as air/OS), BFS for the rest; refuses the boot device, read-only and too small disks |
+| Erase a disk | `WorkerThread::_PrepareWholeDisk()` in the same copy | as above | GPT, EFI (FAT32, 300 MiB since 23 Dec 2026, so that it also fits disks with 4096-byte sectors), BFS for the rest; refuses the boot device, read-only and too small disks |
 | Fallback loader automatically | `WorkerThread` | as above | Calls `InstallEFILoader()` on the new EFI partition, without the rename question on a fresh disk |
 | Installer log | `WorkerThread` | as above | One text file in the system log folder (`B_SYSTEM_LOG_DIRECTORY`, only root writes there) of the live system, opened without following a link (another account: its own file in the temporary folder); "Save the log" copies it to the stick. Never passwords (AGENTS.md) |
 | Account on the target volume | `distro/users/AccountAdmin` (new call at the end), carried out by `sudo_server` through `r5_admin_send()` like `kMsgSudoFinishInstall` | MIT | Writes `passwd`, `group`, `shadow` (Argon2id through `make_password_hash()`) and the home under the target, with the uid rule of `docs/MULTIUSER.md`. The password is passed in a `BMessage`, never in argv or a log |
@@ -385,7 +385,7 @@ Asked while planning test builds for the X1 Carbon (`docs/design/X1-TEST-UPDATER
 
 Facts behind it:
 
-- Disk layout today: GPT, EFI (FAT32, 256 MiB), BFS for the rest (section 5, `_PrepareWholeDisk()`). The recovery partition would be one more BFS partition at the end of the disk.
+- Disk layout today: GPT, EFI (FAT32, 300 MiB), BFS for the rest (section 5, `_PrepareWholeDisk()`). The recovery partition would be one more BFS partition at the end of the disk.
 - BFS can shrink in Haiku's code (`haiku/src/add-ons/kernel/file_systems/bfs/ResizeVisitor.cpp`, `fShrinking`), but that path has never been tested in R5. Making the partition at install time avoids relying on it.
 - The update service, the boot counter and the "offline" install to another volume are planned in `docs/design/X1-TEST-UPDATER.md`; the recovery partition uses the same pieces.
 

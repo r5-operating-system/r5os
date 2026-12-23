@@ -45,8 +45,6 @@ static const off_t kMegabyte = 1000LL * 1000;
 static const off_t kGigabyte = 1000LL * kMegabyte;
 // Free space smaller than this is alignment slack, not a card.
 static const off_t kSmallestFreeSpace = 16LL * 1024 * 1024;
-// The EFI partition the erase path makes (256 MiB, as air/OS).
-static const off_t kEFISize = 256LL * 1024 * 1024;
 
 
 BString
@@ -403,7 +401,7 @@ install_erased_disk_fits(off_t diskSize, off_t minimum)
 	// kept at each end, so the room is never more than the disk gives.
 	const off_t kMapReserve = 64LL * 1024;
 	off_t efiOffset = install_align_up(kMapReserve);
-	off_t r5Offset = install_align_up(efiOffset + kEFISize);
+	off_t r5Offset = install_align_up(efiOffset + kInstallEFISize);
 	off_t spaceEnd = install_align_down(diskSize - kMapReserve);
 	if (spaceEnd <= r5Offset)
 		return false;
@@ -411,7 +409,7 @@ install_erased_disk_fits(off_t diskSize, off_t minimum)
 		spaceEnd - r5Offset);
 	// The worker gives R5's partition the minimum without the EFI
 	// partition, which has its own.
-	return room > 0 && room >= minimum - kEFISize;
+	return room > 0 && room >= minimum - kInstallEFISize;
 }
 
 
@@ -423,8 +421,8 @@ install_erased_disk_needed(off_t minimum)
 	// boundary, and the 64 KiB kept for the partition map at the end.
 	const off_t kMapReserve = 64LL * 1024;
 	off_t efiOffset = install_align_up(kMapReserve);
-	off_t r5Offset = install_align_up(efiOffset + kEFISize);
-	off_t r5Size = std::max(minimum - kEFISize, (off_t)1);
+	off_t r5Offset = install_align_up(efiOffset + kInstallEFISize);
+	off_t r5Size = std::max(minimum - kInstallEFISize, (off_t)1);
 	return install_align_up(r5Offset + r5Size) + R5_RECOVERY_PARTITION_SIZE
 		+ kMapReserve;
 }
@@ -570,7 +568,7 @@ DiskList::Scan(float iconSide)
 			off_t used = volume.Capacity() - volume.FreeBytes();
 			// What the copy needs, a fifth more for the first start, and
 			// the EFI partition.
-			off_t needed = used + used / 5 + kEFISize;
+			off_t needed = used + used / 5 + kInstallEFISize;
 			fMinimumSize = std::max(install_minimum_floor(), needed);
 			// The recovery partition gets the same copy and must keep room
 			// for one update of it (R5RecoveryPartition.h, #5199).
