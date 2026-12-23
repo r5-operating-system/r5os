@@ -87,6 +87,13 @@ Inode::Inode(Volume* volume)
 		sizeof(ext2_inode), fVolume->InodeSize());
 	fNodeSize = sizeof(ext2_inode) > fVolume->InodeSize()
 		? fVolume->InodeSize() : sizeof(ext2_inode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Create() sets the times right away. It gives the node the extra fields
+	// under the same condition.
+	fHasExtraAttributes = sizeof(ext2_inode) < fVolume->InodeSize();
+	// SPDX-SnippetEnd
 }
 
 
@@ -205,7 +212,12 @@ Inode::UpdateNodeFromDisk()
 	}
 
 	uint32 numLinks = fNode.NumLinks();
-	fUnlinked = numLinks == 0 || (IsDirectory() && numLinks == 1);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A directory with 1 link has too many subdirectories to count them.
+	fUnlinked = numLinks == 0;
+	// SPDX-SnippetEnd
 
 	return B_OK;
 }
@@ -396,6 +408,15 @@ status_t
 Inode::InitDirectory(Transaction& transaction, Inode* parent)
 {
 	TRACE("Inode::InitDirectory()\n");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (parent != NULL && !parent->IsIndexed()
+		&& parent->Node().NumLinks() >= EXT2_INODE_MAX_LINKS) {
+		return EMLINK;
+	}
+
+	// SPDX-SnippetEnd
 	uint32 blockSize = fVolume->BlockSize();
 
 	status_t status = Resize(transaction, blockSize);
@@ -452,7 +473,12 @@ Inode::Unlink(Transaction& transaction)
 		return B_BAD_VALUE;
 	}
 
-	if ((IsDirectory() && numLinks == 2) || (numLinks == 1))  {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A directory has one name. It goes with it, also when an earlier error left
+	// its link count too high.
+	if (IsDirectory() || numLinks == 1) {
 		fUnlinked = true;
 
 		fNode.num_links = 0;
@@ -460,8 +486,9 @@ Inode::Unlink(Transaction& transaction)
 		status_t status = remove_vnode(fVolume->FSVolume(), fID);
 		if (status != B_OK)
 			return status;
-	} else if (!IsDirectory() || numLinks > 2)
+	} else
 		fNode.SetNumLinks(--numLinks);
+	// SPDX-SnippetEnd
 
 	return WriteBack(transaction);
 }
@@ -792,9 +819,18 @@ void
 Inode::TransactionDone(bool success)
 {
 	if (!success) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		// Revert any changes to the inode
+		const bool wasUnlinked = fUnlinked;
 		if (UpdateNodeFromDisk() != B_OK)
 			panic("Failed to reload inode from disk!\n");
+		else if (wasUnlinked && !fUnlinked) {
+			// Unlink() was undone, so the node has to stay.
+			unremove_vnode(fVolume->FSVolume(), fID);
+		}
+		// SPDX-SnippetEnd
 	}
 }
 

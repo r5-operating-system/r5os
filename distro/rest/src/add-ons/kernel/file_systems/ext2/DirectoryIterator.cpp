@@ -398,6 +398,11 @@ DirectoryIterator::RemoveEntry(Transaction& transaction)
 
 		if (fDisplacement == maxSize) {
 			previousEntry->SetInodeID(0);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fDirectory->SetDirEntryChecksum(block);
+			// SPDX-SnippetEnd
 			fDisplacement = 0;
 			return B_OK;
 		} else if (fDisplacement > maxSize) {
@@ -488,7 +493,27 @@ DirectoryIterator::ChangeEntry(Transaction& transaction, ino_t id,
 	dirEntry->SetInodeID(id);
 	dirEntry->file_type = fileType;
 
-	fDirectory->SetDirEntryChecksum(block);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fDirectory->IsIndexed() && fLogicalBlock == 0) {
+		// The ".." of an indexed directory is in the root of its index, which
+		// has a checksum of its own, in another place.
+		const HTreeRoot* root = (const HTreeRoot*)block;
+		const uint16 offset = root->root_info_length
+			+ 2 * (sizeof(HTreeFakeDirEntry) + 4);
+		const uint32 maxSize = fVolume->HasMetaGroupChecksumFeature()
+			? fBlockSize - sizeof(ext2_htree_tail) : fBlockSize;
+		if (!root->IsValid() || root->count_limit->Count()
+				> root->count_limit->Limit()
+			|| offset + root->count_limit->Limit() * sizeof(HTreeEntry)
+				> maxSize) {
+			return B_BAD_DATA;
+		}
+		_SetHTreeEntryChecksum(block, offset, root->count_limit->Count());
+	} else
+		fDirectory->SetDirEntryChecksum(block);
+	// SPDX-SnippetEnd
 
 	ASSERT(_CheckBlock(block) == B_OK);
 

@@ -1,0 +1,95 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+#
+# QEMU check of renames and removals on an ext4 volume (#5748). The full list
+# of cases is in scripts/quality/ext2_volume.py; here a few of them run on the
+# real kernel.
+#
+#   truncate -s 64M ext4.img
+#   mke2fs -q -t ext4 -O ^orphan_file ext4.img
+#   TRTEST_ROOT=scripts/ext2-rename-guest.sh TRTEST_DISKS=ext4.img \
+#     scripts/qemu-tracker-cleanup.py IMAGE OUT
+#   e2fsck -fn ext4.img          (must find nothing)
+#
+# It runs as root before Sign in. Every result is one line
+# "trtest: ext2 PASS|FAIL <what>" on the serial port, and the last one is
+# "trtest: ext2 done".
+
+PATH=/boot/system/bin:/bin:$PATH
+export PATH
+card=/ext4test
+say() { echo "trtest: ext2 $*" > /dev/dprintf 2> /dev/null; }
+is() {
+	# is WHAT FOUND WANTED
+	if [ "$2" = "$3" ]; then
+		say "PASS $1"
+	else
+		say "FAIL $1: '$2', expected '$3'"
+	fi
+}
+# try COMMAND...: "ok", or the error text of the system call
+try() {
+	if text=$("$@" 2>&1); then
+		echo ok
+	else
+		echo "${text##*: }"
+	fi
+}
+# move FROM TO: rename(2), never into TO
+move() { try mv -T "$1" "$2"; }
+
+mkdir -p $card
+mounted=no
+for dev in $(find /dev/disk/virtual -name raw 2> /dev/null); do
+	if mount -t ext2 "$dev" $card > /dev/null 2>&1; then
+		mounted=$dev
+		break
+	fi
+done
+if [ "$mounted" = no ]; then
+	say "FAIL no ext4 disk could be mounted"
+	say "done"
+	exit 1
+fi
+cd $card || exit 1
+
+mkdir src src/sub full full/y empty a a/b p1 p1/d1 p1/d2 big
+echo f1 > src/f1
+echo inner > src/sub/inner
+echo x > full/x
+echo z > full/y/z
+echo f > f
+echo g > g
+echo deep > a/b/deep
+i=0
+while [ $i -lt 400 ]; do
+	: > "big/a_rather_long_file_name_$i"
+	i=$((i + 1))
+done
+
+is "folder over a full folder" "$(move src full)" "Directory not empty"
+is "its files are still there" "$(cat full/x full/y/z src/f1 | tr '\n' ' ')" \
+	"x z f1 "
+is "remove a full folder" "$(try rmdir full)" "Directory not empty"
+is "folder over an empty folder" "$(move p1/d1 p1/d2)" ok
+is "folder over an empty folder elsewhere" "$(move src empty)" ok
+is "with its files" "$(cat empty/f1 empty/sub/inner | tr '\n' ' ')" "f1 inner "
+is "file over a file" "$(move f g)" ok
+is "the new content" "$(cat g)" f
+is "a large folder elsewhere" "$(move big p1/big)" ok
+is "all its files" "$(ls p1/big | wc -l | tr -d ' ')" 400
+is "its parent" "$(cd p1/big/.. && ls | tr '\n' ' ')" "big d2 "
+# mv itself refuses a folder into itself; so the error text differs
+move a a/n > /dev/null
+move a a/b/n > /dev/null
+is "folder into itself" "$(cat a/b/deep)" deep
+
+cd /
+is "unmount" "$(try unmount $card)" ok
+is "mount again" "$(try mount -t ext2 "$mounted" $card)" ok
+is "read back" "$(cat $card/empty/sub/inner $card/full/y/z $card/a/b/deep \
+	| tr '\n' ' ')" "inner z deep "
+is "last unmount" "$(try unmount $card)" ok
+sync
+say "done"

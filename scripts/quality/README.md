@@ -26,6 +26,13 @@ and UBSan and runs it:
   and compares it byte for byte, deletes and renames, and runs `checkfs`
   again. `bfs_shell` runs in its non-interactive mode (`-n`), so every
   command's status is checked. Every count `checkfs` prints must be 0.
+- **ext2**: the ext2 file system in the same shell, with R5's copies from
+  `distro/kernel` and `distro/rest`. `ext2_volume.py` renames and removes
+  files and folders in every combination on ext2, ext3 and ext4 volumes,
+  each case on a fresh one. `e2fsck` may not find anything wrong afterwards,
+  and `debugfs` reads the files back. Skipped without `e2fsprogs`, or without
+  `haiku/src/add-ons/kernel/file_systems/ext2` in the tree. The GitHub
+  workflow does not check that folder out yet, so there it is skipped.
 - **installcore**: every source in `distro/installcore` (shared with R5 Setup
   for Windows) compiles on Linux; a test in `distro/installcore/tests/*.cpp`
   is built against it and run. Skipped while the folder is not in the tree.
@@ -43,7 +50,8 @@ bounds, use after free, mismatched `new`/`delete`, bad shifts, missing
 code only the error list, so its old warnings do not hide new ones.
 
 Known old bugs are in `lsan.supp` and `ubsan.supp`, each with its issue;
-`lsan-initialize.supp` is used only for the BFS initialize run. Do
+`lsan-initialize.supp` is used only for the BFS initialize run, and
+`ubsan-ext2.supp` only for ext2. Do
 not add a line there to make a check pass: fix the bug. A suppression matches
 any frame of the report's stack, so a line names the function that makes the
 allocation (or the file with the bad access), never a caller such as a mount
@@ -89,7 +97,7 @@ git fetch origin
 python3 scripts/quality/static-check.py origin/main HEAD
 ```
 
-`host-tests.py --only bfs` (or `installcore`, `scripts`) runs one group. The
+`host-tests.py --only bfs` (or `ext2`, `installcore`, `scripts`) runs one group. The
 build goes to `generated/quality/`, which git ignores; delete it when done. Do not
 run it inside the shared WSL Haiku tree: copy your branch's files elsewhere,
 or use your own worktree.
