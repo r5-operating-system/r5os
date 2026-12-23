@@ -10,7 +10,8 @@
  * data of unknown size (in memory, and over 32 MB in a file), and that a
  * writer deleted without Finish() leaves no file behind, and that a
  * caller's stream (a BMallocIO on the stack) is left to the caller. With the
- * option "attributes", unzip puts the attributes back.
+ * option "attributes", unzip puts the attributes back. The test sets no
+ * locale, like most programs, and checks that the kit leaves it so (#5809).
  *
  *   archive_writer_test WORKDIR
  *
@@ -21,6 +22,7 @@
 
 
 #include <errno.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -530,6 +532,64 @@ test_caller_stream(const archive_format_info& info)
 }
 
 
+// Names in a small archive: an "e" with a separate accent, a sign outside
+// the first 65536 of Unicode, and a link whose target has an accent. 7z
+// stores the first as it is, but libarchive reads it back composed.
+static void
+test_names(const archive_format_info& info, const BString& work)
+{
+	const char* kSeparate = "e\xcc\x81.txt";
+	const char* kComposed = "\xc3\xa9.txt";
+	const char* kSmile = "\xf0\x9f\x98\x80.txt";
+	const char* kLink = "link \xc3\xa9";
+	BString path(work);
+	path << "/out/names-" << info.name;
+	BString linkPath(work);
+	linkPath << "/out/link";
+	unlink(linkPath.String());
+	symlink(kSmile, linkPath.String());
+
+	BString locale(setlocale(LC_ALL, NULL));
+	{
+		BArchiveWriter writer(path.String(), info.name);
+		BMemoryIO first("1", 1);
+		BMemoryIO second("2", 1);
+		if (writer.AddData(&first, kSeparate, 1) != B_OK
+			|| writer.AddData(&second, kSmile, 1) != B_OK
+			|| writer.AddEntry(BEntry(linkPath.String()), kLink) != B_OK
+			|| writer.Finish() != B_OK) {
+			fail(info.name, "writing the special names");
+			return;
+		}
+	}
+
+	bool is7z = strcmp(info.name, "7z") == 0;
+	int found = 0;
+	BArchive archive(path.String());
+	BArchiveEntry entry;
+	while (archive.GetNextEntry(&entry) == B_OK) {
+		char target[B_PATH_NAME_LENGTH];
+		if (strcmp(entry.Path(), is7z ? kComposed : kSeparate) == 0
+			|| strcmp(entry.Path(), kSmile) == 0) {
+			found++;
+		} else if (strcmp(entry.Path(), kLink) == 0
+			&& entry.ReadLink(target, sizeof(target)) == B_OK
+			&& strcmp(target, kSmile) == 0) {
+			found++;
+		} else {
+			BString why("wrong name or link: ");
+			fail(info.name, (why << entry.Path()).String());
+		}
+	}
+	if (locale != setlocale(LC_ALL, NULL))
+		fail(info.name, "the locale of the program changed");
+	if (found != 3)
+		fail(info.name, "the special names are not all there");
+	else
+		printf("PASS %s special names\n", info.name);
+}
+
+
 // The option "attributes": a small attribute, one that only fits
 // compressed and one on a folder come back with unzip; one of random bytes
 // that does not fit is left out and counted.
@@ -660,6 +720,7 @@ main(int argc, char** argv)
 		test_format(info, work, tree);
 		test_unfinished(info, work);
 		test_caller_stream(info);
+		test_names(info, work);
 		test_attributes(info, work);
 	}
 	if (writable == 0) {
