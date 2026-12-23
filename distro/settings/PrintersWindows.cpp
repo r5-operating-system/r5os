@@ -24,6 +24,7 @@
 #include <MenuField.h>
 #include <MenuItem.h>
 #include <MessageRunner.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <PathFinder.h>
 #include <PopUpMenu.h>
@@ -98,22 +99,6 @@ show_error(const char* what, status_t status)
 	text << "\n" << strerror(status);
 	(new BAlert(B_TRANSLATE("Printers"), text.String(), B_TRANSLATE("OK"),
 		NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go(NULL);
-}
-
-
-void
-set_list_scroll_bar(BGroupView* holder, BView* target, bool vertical)
-{
-	BScrollView* scroll = dynamic_cast<BScrollView*>(holder->ChildAt(0));
-	if (scroll != NULL && (scroll->ScrollBar(B_VERTICAL) != NULL) == vertical)
-		return;
-	if (scroll != NULL) {
-		scroll->SetTarget(NULL);
-		scroll->RemoveSelf();
-		delete scroll;
-	}
-	holder->GroupLayout()->AddView(new BScrollView("scroll", target, 0, false,
-		vertical, B_FANCY_BORDER));
 }
 
 
@@ -371,8 +356,7 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 	fRows->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fRows->GroupLayout()->SetExplicitAlignment(
 		BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
-	fListHolder = new BGroupView("found holder", B_VERTICAL, 0);
-	set_list_scroll_bar(fListHolder, fRows, false);
+	fListScroll = new BAppearanceKit::BOverlayScrollView("found scroll", fRows);
 
 	// By address, or with a driver of one's own choice: Haiku's disclosure
 	// triangle (Tracker's PaneSwitch, as in Find and Installer).
@@ -443,7 +427,7 @@ AddPrinterWindow::AddPrinterWindow(BWindow* parent, BMessenger page,
 			.Add(looking)
 			.Add(fSearching)
 			.End()
-		.Add(fListHolder)
+		.Add(fListScroll)
 		.AddGroup(B_HORIZONTAL)
 			.Add(fByHandSwitch)
 			.AddGlue()
@@ -654,7 +638,7 @@ AddPrinterWindow::_Rebuild()
 	}
 	fRows->GroupLayout()->AddItem(BSpaceLayoutItem::CreateGlue());
 
-	// Grow with the rows up to kVisibleRows; a scrollbar only past that.
+	// Grow with the rows up to kVisibleRows; past that they scroll.
 	font_height bold;
 	be_bold_font->GetHeight(&bold);
 	float rowHeight = std::max(side, ceilf(bold.ascent + bold.descent) * 2)
@@ -662,12 +646,10 @@ AddPrinterWindow::_Rebuild()
 	int32 rows = std::max((int32)3,
 		std::min(kVisibleRows, fFound.CountItems()));
 	float height = ceilf(rowHeight * rows) + 4;
-	fListHolder->SetExplicitMinSize(BSize(be_plain_font->Size() * 36,
+	fListScroll->SetExplicitMinSize(BSize(be_plain_font->Size() * 36,
 		height));
-	fListHolder->SetExplicitPreferredSize(BSize(B_SIZE_UNSET,
+	fListScroll->SetExplicitPreferredSize(BSize(B_SIZE_UNSET,
 		fFound.CountItems() <= kVisibleRows ? B_SIZE_UNSET : height));
-	set_list_scroll_bar(fListHolder, fRows,
-		fFound.CountItems() > kVisibleRows);
 }
 
 

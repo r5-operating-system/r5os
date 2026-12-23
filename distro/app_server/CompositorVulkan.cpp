@@ -450,6 +450,8 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	vk->frameSlot = 0;
 	vk->slotInFlight[0] = false;
 	vk->slotInFlight[1] = false;
+	vk->fenceSubmitted[0] = false;
+	vk->fenceSubmitted[1] = false;
 	vk->commands = vk->commandBuffers[0];
 	vk->fence = vk->fences[0];
 	vk->scratchPools = new(std::nothrow) CompositorScratch;
@@ -485,6 +487,8 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 	vk->frameSlot = 0;
 	vk->slotInFlight[0] = false;
 	vk->slotInFlight[1] = false;
+	vk->fenceSubmitted[0] = false;
+	vk->fenceSubmitted[1] = false;
 	vk->commands = VK_NULL_HANDLE;
 	vk->fence = VK_NULL_HANDLE;
 	vk->scratchPools = NULL;
@@ -695,6 +699,7 @@ Compositor::_InitImages(const char** _reason)
 	SkiaGpu::LockQueue();
 	VkResult result = vk->vkQueueSubmit(vk->queue, 1, &submit, vk->fence);
 	SkiaGpu::UnlockQueue();
+	vk->fenceSubmitted[vk->frameSlot] = result == VK_SUCCESS;
 	if (result != VK_SUCCESS
 		|| vk->vkWaitForFences(vk->device, 1, &vk->fence, VK_TRUE,
 			kFenceLimit * 1000) != VK_SUCCESS) {
@@ -718,6 +723,8 @@ Compositor::_ExitVulkan()
 		BAutolock composeSlot(fComposeSlot);
 		// audit 1.7: a _FreeBuffer() on another thread is done with it
 		BAutolock bufferFree(fBufferFreeLock);
+		// #5633, 18: and a screen read that waits on its fences
+		BAutolock slotWait(fSlotWaitLock);
 		fVulkan = NULL;
 		atomic_set(&fAsyncInFlight, 0);
 	}
@@ -750,7 +757,7 @@ Compositor::_ExitVulkan()
 			bool idle = vk->device != VK_NULL_HANDLE;
 			VkResult waited = VK_SUCCESS;
 			for (int i = 0; i < 2 && idle; i++) {
-				if (vk->fences[i] == VK_NULL_HANDLE)
+				if (vk->fences[i] == VK_NULL_HANDLE || !vk->fenceSubmitted[i])
 					continue;
 				waited = vk->vkWaitForFences(vk->device, 1, &vk->fences[i],
 					VK_TRUE, kFenceLimit * 1000);
@@ -1087,6 +1094,9 @@ bool
 compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 	VkBuffer* _buffer, VkDeviceMemory* _memory, void** _bits)
 {
+	// #5633, 13: a failure leaves no handle of a destroyed object behind
+	*_buffer = VK_NULL_HANDLE;
+	*_memory = VK_NULL_HANDLE;
 	VkBufferCreateInfo bufferInfo = {};
 	bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	bufferInfo.size = bytes;
@@ -1096,8 +1106,10 @@ compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 		| VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	if (vk->vkCreateBuffer(vk->device, &bufferInfo, NULL, _buffer)
-			!= VK_SUCCESS)
+			!= VK_SUCCESS) {
+		*_buffer = VK_NULL_HANDLE;
 		return false;
+	}
 
 	VkMemoryRequirements requirements;
 	vk->vkGetBufferMemoryRequirements(vk->device, *_buffer, &requirements);
@@ -1109,6 +1121,8 @@ compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 		|| vk->vkAllocateMemory(vk->device, &allocateInfo, NULL, _memory)
 			!= VK_SUCCESS) {
 		vk->vkDestroyBuffer(vk->device, *_buffer, NULL);
+		*_buffer = VK_NULL_HANDLE;
+		*_memory = VK_NULL_HANDLE;
 		return false;
 	}
 	if (vk->vkBindBufferMemory(vk->device, *_buffer, *_memory, 0)
@@ -1117,6 +1131,8 @@ compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 			!= VK_SUCCESS) {
 		vk->vkDestroyBuffer(vk->device, *_buffer, NULL);
 		vk->vkFreeMemory(vk->device, *_memory, NULL);
+		*_buffer = VK_NULL_HANDLE;
+		*_memory = VK_NULL_HANDLE;
 		return false;
 	}
 	return true;
@@ -1466,10 +1482,16 @@ Compositor::_EnsureFrame(uint32 width, uint32 height)
 		return true;
 
 	if (vk->frame != VK_NULL_HANDLE) {
+		// #5633, 13: the drain before this may have ended with a fence that
+		// never came; the GPU then still uses the frame, and it stays with
+		// the device (_ExitVulkan())
+		if (atomic_get(&fGpuBusy) != 0)
+			return false;
 		vk->vkDestroyBuffer(vk->device, vk->frame, NULL);
 		vk->vkFreeMemory(vk->device, vk->frameMemory, NULL);
 		vk->frame = VK_NULL_HANDLE;
 		vk->frameMemory = VK_NULL_HANDLE;
+		vk->frameBits = NULL;
 	}
 	free(fScratch);
 	fScratch = NULL;
@@ -1500,10 +1522,24 @@ Compositor::_EnsureFrame(uint32 width, uint32 height)
 //	#pragma mark - scanout (M11 step 3b, decision 4)
 
 
-//!	Frees the imports of the back buffer and the scanout. GPU idle.
+/*!	Frees the imports of the back buffer and the scanout, after the frames
+	that use them ended. #5633, 13: when the drain gave up on one of them
+	(fGpuBusy) the GPU may still write there. The imports are then forgotten
+	and stay with the device, as _ExitVulkan() leaves its objects.
+*/
 void
 Compositor::_ScanoutFree(CompositorVulkan* vk)
 {
+	if (atomic_get(&fGpuBusy) != 0) {
+		_ScanExtraForget("the gpu is still busy");
+		vk->back = VK_NULL_HANDLE;
+		vk->backMemory = VK_NULL_HANDLE;
+		vk->scanout = VK_NULL_HANDLE;
+		vk->scanoutMemory = VK_NULL_HANDLE;
+		vk->scanActive = false;
+		vk->scanStorage = false;
+		return;
+	}
 	// GPU performance round 1: the second buffer (the boot frame buffer is
 	// shown again first) and the further screens' buffers
 	_ScanExtraFree(vk);

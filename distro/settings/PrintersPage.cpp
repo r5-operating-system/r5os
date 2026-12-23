@@ -29,6 +29,7 @@
 #include <Messenger.h>
 #include <NodeInfo.h>
 #include <NodeMonitor.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <R5Admin.h>
@@ -399,8 +400,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 		.Add(fTrust);
 	fJobs = new JobListView("jobs");
 	fJobs->SetRowButtons(true);
-	fJobsHolder = new BGroupView("jobs holder", B_VERTICAL, 0);
-	set_list_scroll_bar(fJobsHolder, fJobs, false);
+	fJobsScroll = new BAppearanceKit::BOverlayScrollView("jobs scroll", fJobs);
 	fTestPage = new BButton("test page", B_TRANSLATE("Print test page"),
 		new BMessage(kMsgTestPage));
 	fRename = new BButton("rename", B_TRANSLATE("Rename…"),
@@ -435,7 +435,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 				.AddGlue()
 				.Add(fCancelAll)
 				.End()
-			.Add(fJobsHolder)
+			.Add(fJobsScroll)
 			.End()
 		.AddGroup(B_HORIZONTAL, unit * 6)
 			.Add(fTestPage)
@@ -513,7 +513,6 @@ PrintersPage::AttachedToWindow()
 		onFill[i]->SetLowColor(fill);
 	}
 	fJobs->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
-	fJobsHolder->SetViewColor(fill);
 }
 
 
@@ -882,13 +881,12 @@ PrintersPage::JobsChanged()
 		+ 8;
 		// JobItem::Update()
 	// Two jobs show at once, so the page fits without a scrollbar of its
-	// own; with more, the list gets its scrollbar (a third job was hidden
-	// when the list could shrink below its rows).
+	// own; more jobs scroll (a third job was hidden when the list could
+	// shrink below its rows).
 	float listHeight = ceilf(rowHeight * 2) + 4;
-	fJobsHolder->SetExplicitMinSize(BSize(B_SIZE_UNSET, listHeight));
-	fJobsHolder->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, listHeight));
-	fJobsHolder->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, listHeight));
-	set_list_scroll_bar(fJobsHolder, fJobs, fJobs->CountItems() > 2);
+	fJobsScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, listHeight));
+	fJobsScroll->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, listHeight));
+	fJobsScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, listHeight));
 	fCancelAll->SetEnabled(fJobs->CountItems() > 0);
 }
 

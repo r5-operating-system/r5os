@@ -99,7 +99,7 @@ private:
 			BMessage			fChosenDrivers;
 				// port -> driver the person chose
 			BGroupView*			fRows;
-			BGroupView*			fListHolder;
+			BScrollView*		fListScroll;
 			BarberPole*			fSearching;
 			BControl*			fByHandSwitch;
 			BView*				fByHand;
@@ -129,13 +129,6 @@ private:
 			BPopUpMenu*			fMenu;
 };
 
-
-// A list in a BScrollView inside holder (a BGroupView of its own), with a
-// vertical scrollbar only when vertical is true: BScrollView keeps the room
-// of a hidden scrollbar, so the scroll view is made again when that changes
-// (owner: as few scrollbars as possible).
-void			set_list_scroll_bar(BGroupView* holder, BView* target,
-					bool vertical);
 
 // The installed printer drivers (add-ons/Print), by name.
 void			printer_drivers(BStringList& drivers);
