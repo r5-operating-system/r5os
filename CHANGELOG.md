@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - app_server: a write into an offscreen bitmap is not missed
+
+**Problem.** A program can draw into an offscreen `BBitmap` with a view and also write its memory itself. When the GPU draws the view, app_server copies the drawing into the memory, and it skips the next upload when the memory still holds what the GPU image holds. It decided that with one hash of the whole bitmap, taken after the copy. If another thread of the program wrote outside the drawing between the check before the copy and that hash, the write counted as part of the drawing. The next drawing then started from the old GPU image ([#5587](https://github.com/r5-operating-system/r5os/issues/5587)). Found by reading the code; nobody reported seeing it.
+
+**What changed.** app_server keeps one hash for each row of the bitmap, in the new `skia/MemoryRows.h`. For each row that a drawing changes, it reads the row once into a copy, checks that copy against the known hash, puts the drawing into the copy and into the memory, and takes the new hash from the copy. It never reads the memory back to find out what is known. A write by the program makes the row differ from its hash, whenever it comes, and the bitmap is uploaded again. A delivery also carries the number of the image it was drawn in, so one that comes late cannot count for a newer image.
+
+**Cost.** Nothing for windows. The two hashes of the whole bitmap at every read point are gone; the rows of the drawing are copied and hashed twice instead. Measured on the build PC for a bitmap of 1920 by 1080: a drawing of 200 by 100 pixels takes 0.15 ms where the two old hashes took 1.2 ms, and a drawing over the whole bitmap takes 2.3 ms, about 1 ms more than before. A bitmap in another colour space than 32 bits is now always uploaded after a read point, because its conversion writes the memory itself.
+
+**Tested.** `scripts/test-memory-rows.cpp`, a host test of the same header, with writes before, during and after a delivery and 3000 random rounds, under the address and undefined behaviour sanitizers. The changed files compile with the cross compiler. In QEMU, with software drawing: Tracker's thumbnails, scrolling in Writan and a WebPositive page look right. **Not tested:** a real GPU, where the `offscreen uploads skipped` counter should still go up.
+
+**Limits.** Only bitmaps drawn on the GPU use this. A program that writes the same pixels as its own drawing at the same moment still gets one or the other, as before.
+
 ## 2026-12-23 - Sendan: a picture dropped on the text appears in the text
 
 **Problem.** A picture file dropped on the text of a new message only became an attachment ([#5167](https://github.com/r5-operating-system/r5os/issues/5167)).
