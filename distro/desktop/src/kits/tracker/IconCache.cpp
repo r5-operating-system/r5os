@@ -96,7 +96,6 @@ All rights reserved.
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include "r5_nvme_boot_icon.h"
 #include "r5_nvme_drive_icon.h"
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
@@ -637,15 +636,6 @@ IconCache::GetIconFromFileTypes(ModelNodeLazyOpener* modelOpener,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-static bool
-is_nvme_volume(const BVolume& volume, const fs_info& info)
-{
-	static const char kNVMePrefix[] = "/dev/disk/nvme/";
-	return !volume.IsShared()
-		&& strncmp(info.device_name, kNVMePrefix, sizeof(kNVMePrefix) - 1) == 0;
-}
-
-
 // A local volume on an NVMe drive shows the NVMe drive icon (docs/ICONS.md,
 // "The NVMe drive icon"). Tracker draws its own copy of the driver's icon:
 // disk nodes are 0600 root (docs/MULTIUSER.md), so BVolume::GetIcon(), which
@@ -655,14 +645,18 @@ static bool
 local_volume_device_icon(const BVolume& volume, const fs_info& info,
 	BBitmap* bitmap)
 {
-	return is_nvme_volume(volume, info)
-		&& BIconUtils::GetVectorIcon(kR5NVMeDriveIcon, kR5NVMeDriveIconSize,
-			bitmap) == B_OK;
+	static const char kNVMePrefix[] = "/dev/disk/nvme/";
+	if (volume.IsShared()
+		|| strncmp(info.device_name, kNVMePrefix, sizeof(kNVMePrefix) - 1) != 0)
+		return false;
+
+	return BIconUtils::GetVectorIcon(kR5NVMeDriveIcon, kR5NVMeDriveIconSize,
+		bitmap) == B_OK;
 }
 
 
 // The same for the boot disk, which Tracker also draws as a well-known
-// entry (B_BOOT_DISK): the NVMe drive with the R5 pebble.
+// entry (B_BOOT_DISK).
 static bool
 boot_volume_device_icon(BBitmap* bitmap)
 {
@@ -672,9 +666,7 @@ boot_volume_device_icon(BBitmap* bitmap)
 		|| fs_stat_dev(volume.Device(), &info) != B_OK)
 		return false;
 
-	return is_nvme_volume(volume, info)
-		&& BIconUtils::GetVectorIcon(kR5NVMeBootIcon, kR5NVMeBootIconSize,
-			bitmap) == B_OK;
+	return local_volume_device_icon(volume, info, bitmap);
 }
 // SPDX-SnippetEnd
 
@@ -860,8 +852,9 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-				// The drive with the R5 pebble; an NVMe boot disk has its
-				// own picture below.
+				// The boot disk looks like any other drive, without a mark
+				// (owner, 20 and 23 Dec 2026). R_BootVolumeIcon only says
+				// which entry this is; its picture is not shown.
 				resourceId = R_BootVolumeIcon;
 // SPDX-SnippetEnd
 				break;
@@ -962,7 +955,9 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 			bitmap->ImportBits(r5Bitmap);
 			delete r5Bitmap;
 		} else if (resourceId != R_BootVolumeIcon
-			|| !boot_volume_device_icon(bitmap)) {
+			|| (!boot_volume_device_icon(bitmap)
+				&& BIconUtils::GetVectorIcon(kR5DriveIcon, kR5DriveIconSize, bitmap)
+					!= B_OK)) {
 			GetTrackerResources()->GetIconResource(resourceId,
 				icon_size_for(size), bitmap);
 		}

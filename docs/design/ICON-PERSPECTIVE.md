@@ -761,7 +761,7 @@ Asked by the owner: Shared had no icon of its own, Downloads showed a floppy dis
 
 ![Round 3](icon-perspective/folders-round3.png)
 
-**The boot disk.** Haiku's leaf and ladybug were also in `R_BootVolumeIcon`, a spare picture that was not shown. On 20 Dec 2026 the owner took the flat pebble off the boot disk. V1 is the drive without it, V2 and V3 have the pebble in perspective. **Chosen: V2, and V3 for an NVMe drive.**
+**The boot disk.** Haiku's leaf and ladybug were also in `R_BootVolumeIcon`, a spare picture that was not shown. On 20 Dec 2026 the owner took the flat pebble off the boot disk. V1 is the drive without it, V2 and V3 have the pebble in perspective. **Chosen: V2, and V3 for an NVMe drive, as spare pictures only.** Tracker showed them by mistake for a few hours on 23 Dec; the boot disk has no mark.
 
 ![The boot disk](icon-perspective/boot-disk-round1.png)
 
