@@ -710,3 +710,21 @@ Haiku's boot and treasure map did not fit the other icons, the owner said. Both 
 ![Round 1](icon-perspective/boot-character-round1.png)
 
 **Chosen (owner, 22 Dec 2026): L2 and K2.** `scripts/generate-modern-icons.py` writes them.
+
+## 28. Notifications, Printers and the print servers (from 23 Dec 2026)
+
+Asked by the owner. Haiku's are a loose horn, a round gray printer with lamps, and that printer with a tower computer.
+
+**Round 1.** A bell, a red megaphone or a screen; a new white printer, Haiku's printer with fresh colors or a dark one; the printer with a queue, a network plug or a router. The owner: not good yet, and it may be something quite different.
+
+![Round 1](icon-perspective/print-notifications-round1.png)
+
+**Round 2**, without horn, bell or ordinary printer. Notifications: N4 two notifications; N5 a balloon; N6 a note with a pin. Printers: P4 ink cartridges; P5 a page with ink drops; P6 a page out of a slot. Server: S4 a tray, S5 ink with a plug, S6 a globe. **Chosen: N4 and P6**, no server.
+
+![Round 2](icon-perspective/print-notifications-round2.png)
+
+**Round 3**, servers that go with P6: S7 with a plug; S8 three pages in a row; S9 a server of three layers with the page. **Chosen: S9.**
+
+![Round 3](icon-perspective/print-server-round3.png)
+
+`scripts/generate-print-icons.py` writes them.

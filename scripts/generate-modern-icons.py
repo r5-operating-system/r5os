@@ -461,16 +461,18 @@ OWN_HEADER = """/*
 """
 
 
-def opening(holders, what: str) -> str:
+def opening(holders, what: str, script: str = "generate-modern-icons.py",
+		day: str = "22 Dec 2026") -> str:
 	return ("// SPDX-SnippetBegin\n"
 		f"// SPDX-SnippetCopyrightText: {info.R5}\n"
 		+ "".join(f"// SPDX-SnippetCopyrightText: {holder}\n" for holder in holders)
 		+ "// SPDX-License-Identifier: MIT\n"
-		f"// {what}\n// (owner, 22 Dec 2026). Written by scripts/generate-modern-icons.py; do\n"
+		f"// {what}\n// (owner, {day}). Written by scripts/{script}; do\n"
 		"// not edit the bytes by hand.\n")
 
 
-def wanted_text(path: pathlib.Path, haiku: str, data: bytes, holders, what: str) -> str:
+def wanted_text(path: pathlib.Path, haiku: str, data: bytes, holders, what: str,
+		**made) -> str:
 	if path.is_file():
 		text = path.read_text(encoding="utf-8")
 	else:
@@ -478,20 +480,20 @@ def wanted_text(path: pathlib.Path, haiku: str, data: bytes, holders, what: str)
 		own = "copyright" in text[:text.find("resource")].lower()
 		text = (OWN_HEADER if own else screen.HAIKU_HEADER).format(where=haiku) + text.lstrip("\n")
 	text = text.replace("resource vector_icon array {", "resource vector_icon {")
-	block = (opening(holders, what) + "resource vector_icon {\n" + floor.quoted(data)
+	block = (opening(holders, what, **made) + "resource vector_icon {\n" + floor.quoted(data)
 		+ "\n};\n// SPDX-SnippetEnd\n")
 	text = floor.replace_icon(text, block, path.name)
 	# Haiku's files have spaces at some line ends; git diff --check refuses them
 	return "\n".join(line.rstrip() for line in text.rstrip("\n").split("\n")) + "\n"
 
 
-def named_icon(text: str, head: str, data: bytes, holders, what: str) -> str:
+def named_icon(text: str, head: str, data: bytes, holders, what: str, **made) -> str:
 	"""`text` with the icon of the resource line `head` replaced."""
 	head += "\n"
 	new, count = re.subn(
 		r"(?:^// SPDX-SnippetBegin\n(?:^//[^\n]*\n)+)?^" + re.escape(head)
 		+ r".*?^\};\n(?:^// SPDX-SnippetEnd\n)?",
-		lambda _: opening(holders, what) + head + floor.quoted(data)
+		lambda _: opening(holders, what, **made) + head + floor.quoted(data)
 			+ "\n};\n// SPDX-SnippetEnd\n", text, count=1, flags=re.S | re.M)
 	if count != 1:
 		raise SystemExit(f"no icon {head.strip()}")
@@ -505,7 +507,9 @@ def other_files() -> dict:
 	files = {path: named_icon(path.read_text(encoding="utf-8"),
 		"resource(2, \"Installer\") #'VICN' array {", installer(), holders, what)}
 
-	files[ROOT / "distro/desktop" / TRACKER] = named_icon(info.haiku_text("haiku/" + TRACKER),
+	# the copy itself: generate-print-icons.py writes its printers
+	path = ROOT / "distro/desktop" / TRACKER
+	files[path] = named_icon(path.read_text(encoding="utf-8"),
 		"resource(R_RootIcon) #'VICN' array {", disks(), (HAIKU,),
 		"Disks: Haiku's drive with R5's NVMe board and USB stick, in place\n"
 		"// of the floppy disk and the CD")

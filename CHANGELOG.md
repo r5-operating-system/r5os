@@ -34,6 +34,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
 
+## 2026-12-23 - Notifications, Printers and the print servers: new icons
+
+**Problem.** Haiku's horn, round gray printer and tower computer looked dated next to the other icons.
+
+**What changed.** Notifications and the notification server show two notifications with a red mark. A printer is a page that comes out of a slot: in Printers, in Tracker, on the printer drivers and on Sendan's Print button, and with the red PDF label on PDFWriter. The two print servers are a server of three layers with that page. New `scripts/generate-print-icons.py`. `generate-modern-icons.py` now reads R5's own copy of `TrackerIcons.rdef`, so the two scripts do not undo each other's icons.
+
+**Chosen.** By the owner from three rounds of sketches (`docs/design/ICON-PERSPECTIVE.md`, section 28).
+
+**Limits.** An account that already has the old printer icon in its MIME database may keep it.
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is at least 96 % on all. `--check` of both scripts passes. Built, and seen in QEMU (KVM, 1280x800) on the Settings pages, with the wrench. The Print button of Sendan was not looked at.
+
 ## 2026-12-23 - Godot: package 4.8-2 with the new icon
 
 **What changed.** The Godot editor's icon got a black outline on 22 Dec (#5757), but the icon is in the `godot` package, not in the image. The package is packed again as 4.8-2 and published. The program is the same build as in 4.8-1 (godot-r5 `2e94225`); `godot_templates` stays 4.8-2.
@@ -91,6 +103,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Limits.** The gain and bands someone had set in Media before this build are not taken over; presets are.
 
 **Tested.** Built, and run in QEMU (KVM, HD Audio): on, off, values out of range, and the equalizer still in place with the same values after the media server restarted. What it sounds like was not checked, and it was not tested on hardware.
+## 2026-12-23 - Icon-O-Matic follows dark mode, and the crash window says R5
+
+**Problem.** Icon-O-Matic's Properties list stayed white in dark mode (#5765). The crash window said "Haiku will terminate the application" (#5761).
+
+**What changed.** The Properties list takes its background, text, lines and selection from the interface colors, and redraws when they change. The value fields had a white frame in dark mode, which is the background now. `PropertyListView.cpp`, `PropertyItemView.cpp/.h` and `TextInputValueView.cpp` are now in `distro/rest`. The crash window says R5 in both of its sentences.
+
+**Also checked.** #5500 said that the crash window goes away by itself for a person's program. It does not: a program that crashes as uid 1001 keeps its window until someone answers it. In the test of #5500 the test harness pressed Enter every 20 seconds, and that is the window's default button. Nothing in R5 had to change.
+
+**Tested.** Built, and run in QEMU (KVM, 1280x800): Icon-O-Matic in light and dark with an open icon and a selected shape, and a program that crashes on purpose; its window was still there after 28 seconds without a key.
 
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 
