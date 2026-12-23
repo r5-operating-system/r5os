@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Mail: the only account is the default account
+
+**Problem.** After someone added their only mail account in Online accounts, Sendan could not send: "The message could not be sent: General system error". Only Haiku Mail ever wrote down a default account. Sendan marked no account under From, and the message had none.
+
+**What changed.**
+
+- `BMailSettings::DefaultOutboundAccount()` (R5's copy in `distro/mail`) gives the chosen account when it exists and can send, and else the first account that can. Sendan, Haiku Mail, `BEmailMessage` and the mail daemon all ask it. The call and its header are the same.
+- An account whose mail is turned off in Online accounts does not count, because the mail daemon does not send for it. It is no longer listed under From.
+- Sendan always marks one account under From, and sends with that one. It looks again on Send when accounts were added or removed while the message was open.
+- Sending, the address for a read receipt and the read receipt itself choose the account in one place, `sendan_outbound_account()`.
+- Online accounts writes the default down when an account is added or removed, also through Revert.
+- Without an account, a read receipt now says "There is no mail account to send from yet", as Send already did.
+
+**Limit.** When the chosen account is removed while a message is open, the message goes out from the default account without a question.
+
+**Tested.** The changed files compile with the cross compiler. **Not tested:** not built into an image, and no message was sent.
+
 ## 2026-12-23 - Installer: no lighter box behind "Set the time automatically"
 
 **Problem.** On the glass window of the installer the check box on "Location and keyboard" had a lighter box behind its text ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `install_glass_tree()` makes the views on the panel transparent and left every control alone, so the check box was filled with the opaque panel colour.
