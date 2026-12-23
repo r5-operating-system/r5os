@@ -333,6 +333,35 @@ def letter_strokes(letter: str, x: float, y: float) -> list:
 	if letter == "C":
 		return [[C(4, 1, 4, 1, 3.2, -0.2), C(0, 3.5, 0, 0, 0, 7),
 			C(4, 6, 3.2, 7.2, 4, 6)]]
+	# The capitals and digits of scripts/generate-archive-icons.py.
+	if letter == "Z":
+		return [[P(0, 0), P(4, 0), P(0, 7), P(4, 7)]]
+	if letter == "I":
+		return [[P(2, 0), P(2, 7)]]
+	if letter == "L":
+		return [[P(0, 0), P(0, 7), P(4, 7)]]
+	if letter == "H":
+		return [[P(0, 0), P(0, 7)], [P(4, 0), P(4, 7)], [P(0, 3.5), P(4, 3.5)]]
+	if letter == "A":
+		return [[P(0, 7), P(2, 0), P(4, 7)], [P(0.8, 4.8), P(3.2, 4.8)]]
+	if letter == "P":
+		return [[P(0, 7), P(0, 0), C(2.3, 0, 2.3, 0, 4.3, 0),
+			C(2.3, 4, 4.3, 4, 2.3, 4), P(0, 4)]]
+	if letter == "B":
+		return [[P(0, 3.4), P(0, 0), C(2.2, 0, 2.2, 0, 4, 0),
+			C(2.2, 3.4, 4, 3.4, 2.2, 3.4), P(0, 3.4), P(0, 7),
+			C(2.3, 7, 2.3, 7, 4.4, 7), C(2.3, 3.4, 4.4, 3.4, 2.3, 3.4)]]
+	if letter == "G":
+		return [[C(4, 1, 4, 1, 3.2, -0.2), C(0, 3.5, 0, 0, 0, 7),
+			C(4, 6, 3.2, 7.2, 4, 6), P(4, 3.8), P(2.4, 3.8)]]
+	if letter == "S":
+		return [[C(3.9, 1, 3.9, 1, 3, -0.3), C(0.1, 1.8, 0.1, -0.2, 0.1, 3.8),
+			C(3.9, 5.2, 3.9, 3.2, 3.9, 7.2), C(0.1, 6, 1, 7.3, 0.1, 6)]]
+	if letter == "2":
+		return [[C(0.1, 1.6, 0.1, 1.6, 0.3, -0.6), C(3.9, 1.9, 3.9, -0.5, 3.9, 3.6),
+			P(0, 7), P(4, 7)]]
+	if letter == "7":
+		return [[P(0, 0), P(4, 0), P(1.4, 7)]]
 	raise SystemExit(f"no strokes for {letter}")
 
 

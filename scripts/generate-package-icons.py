@@ -37,8 +37,8 @@ def _load(name, file):
 modern = _load("modern_icons", "generate-modern-icons.py")
 info, floor = modern.info, modern.floor
 
+SOFTWARE = "application/x-scode-upkg"
 PACKAGE = "application/x-vnd.haiku-package"
-TYPES = ("application/x-scode-upkg", PACKAGE)
 PROGRAM = "application/x-vnd.be-elfexecutable"
 PROGRAM_SHAPES = 18	# Haiku's three blocks; the first shape is their shadow
 # Their black lines, wider because the blocks are made smaller
@@ -97,7 +97,9 @@ def _icon_bytes(text: str) -> bytes:
 	return bytes.fromhex("".join(re.findall(r'\$"([0-9A-Fa-f]+)"', block[:block.index("};")])))
 
 
-def wanted_text(mime: str, data: bytes) -> str:
+def wanted_text(mime: str, data: bytes, what: str, haiku_shapes: bool, script: str) -> str:
+	"""The type file `mime` with `data` as its icon. `what` describes the icon;
+	`haiku_shapes` when shapes of Haiku's are in it."""
 	path = MIME_DB / mime
 	if path.is_file():
 		text = path.read_text(encoding="utf-8")
@@ -105,16 +107,14 @@ def wanted_text(mime: str, data: bytes) -> str:
 		text = ("// SPDX-FileCopyrightText: Haiku, Inc.\n// SPDX-License-Identifier: MIT\n//\n"
 			f"// Haiku's {mime}; the icon is R5's, in the MIT snippet.\n\n"
 			+ info.haiku_text(HAIKU_MIME_DB + mime).lstrip("\n"))
-	package = mime == PACKAGE
-	holders = "// SPDX-SnippetCopyrightText: Haiku, Inc.\n" if package else ""
-	what = "R5's box with Haiku's blocks" if package else "R5's box"
+	holders = "// SPDX-SnippetCopyrightText: Haiku, Inc.\n" if haiku_shapes else ""
 
 	def block(found):
 		return ("// SPDX-SnippetBegin\n"
 			f"// SPDX-SnippetCopyrightText: {info.R5}\n" + holders
 			+ "// SPDX-License-Identifier: MIT\n"
 			f"// {what} (owner, 23 Dec 2026).\n"
-			"// Written by scripts/generate-package-icons.py; do not edit the bytes by hand.\n"
+			f"// Written by scripts/{script}; do not edit the bytes by hand.\n"
 			f"resource({found.group(1)}, \"META:ICON\") #'VICN' array {{\n"
 			+ floor.quoted(data) + "\n};\n// SPDX-SnippetEnd\n")
 
@@ -127,21 +127,29 @@ def wanted_text(mime: str, data: bytes) -> str:
 	return "\n".join(line.rstrip() for line in new.split("\n"))
 
 
-def main() -> int:
+def write_types(icons, script: str) -> int:
+	"""Write, or with --check compare, the type files of `icons`: a MIME type,
+	its icon, what the icon is and whether shapes of Haiku's are in it."""
 	check = "--check" in sys.argv[1:]
 	status = 0
-	for mime in TYPES:
+	for mime, data, what, haiku_shapes in icons:
 		path = MIME_DB / mime
-		text = wanted_text(mime, package_icon() if mime == PACKAGE else box_icon())
+		text = wanted_text(mime, data, what, haiku_shapes, script)
 		live = path.read_text(encoding="utf-8") if path.is_file() else ""
 		if check:
-			print(f"{mime}: " + ("current" if live == text
-				else "differs; run scripts/generate-package-icons.py"))
+			print(f"{mime}: " + ("current" if live == text else f"differs; run scripts/{script}"))
 			status |= live != text
 			continue
 		path.write_text(text, encoding="utf-8", newline="\n")
 		print(f"{mime}: written")
 	return status
+
+
+def main() -> int:
+	return write_types((
+		(SOFTWARE, box_icon(), "R5's box", False),
+		(PACKAGE, package_icon(), "R5's box with Haiku's blocks", True),
+	), "generate-package-icons.py")
 
 
 if __name__ == "__main__":
