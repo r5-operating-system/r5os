@@ -41,8 +41,9 @@ page_shown() {
 }
 WORD=application/vnd.openxmlformats-officedocument.wordprocessingml.document
 ext_attr() {
-	# the Word type's extensions attribute in this account's own database
-	listattr -l "$(finddir B_USER_SETTINGS_DIRECTORY)/mime_db/$WORD" \
+	# the Word type's extensions in this account's own changes; empty when
+	# they are the system's (docs/design/MIME-OWN-CHANGES.md)
+	listattr -l "$(finddir B_USER_SETTINGS_DIRECTORY)/mime_db_changes/$WORD" \
 		2> /dev/null | grep -i "extens" | tr -s ' \t' ' '
 }
 window_button() {
