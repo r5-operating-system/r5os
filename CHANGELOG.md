@@ -28,7 +28,7 @@ No function changed its signature, and a request without a number still works as
 
 **Limits.** When the answer is late, a program does not hear that it went over the limit of holds. When the port itself is full (16 requests waiting), a call still fails after 50 ms; a release can then be sent again with the same number.
 
-**Tested.** `scripts/test-power-holds.sh` runs the service's list on the host: 11 checks pass. The library, the service and the other users of `R5AdminWire.h` that were compiled (`R5Admin.cpp`, `EventStream.cpp`, `Input.cpp`) pass the cross compiler; `MidiRoster.cpp` was not compiled. **Not tested:** in R5. `scripts/power-hold-root.sh` does that in QEMU: it suspends the service's threads and measures each call.
+**Tested.** `scripts/test-power-holds.sh` runs the service's list on the host: 11 checks pass. The library, the service and the other users of `R5AdminWire.h` that were compiled (`R5Admin.cpp`, `EventStream.cpp`, `Input.cpp`) pass the cross compiler; `MidiRoster.cpp` was not compiled. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** `scripts/power-hold-root.sh`, which suspends the service's threads and measures each call: all 14 lines PASS. **Not tested:** on hardware.
 
 ## 2026-12-23 - Tests: the TLS slot table test waits for its readers
 
