@@ -634,6 +634,42 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         finish(name, problems + again + checkfs_damage(output2, 1), output,
             output2)
 
+    # The log refuses a change while it is made: with no sync in between, the
+    # folder or file that fills the batch writes the log itself.
+    for name, command, prepare in (
+            ("a new folder fails", "mkdir /myfs/t/d{}", None),
+            ("a new file fails", "touch /myfs/t/d{}", None),
+            ("removing a file fails", "rm /myfs/t/d{}", "touch /myfs/t/d{}")):
+        print(f"== bfs: {name}")
+        image = "fault.img"
+        shutil.copy2(work / "volume.img", work / image)
+        steps = [("mkdir /myfs/t", False)]
+        if prepare is not None:
+            steps += [(prepare.format(i), False) for i in range(FAULT_FOLDERS)]
+        steps += [("sync", False), (arm("error", *log), None)]
+        steps += [(command.format(i), None) for i in range(FAULT_FOLDERS)]
+        statuses = {}
+        problems, output = session(name, steps + [("ls /myfs/t", False),
+            ("quit", False)], image, statuses)
+        done = [i for i in range(FAULT_FOLDERS)
+            if statuses.get(command.format(i)) == 0]
+        if done != list(range(len(done))) or not 10 < len(done) < FAULT_FOLDERS:
+            problems.append(f"{len(done)} changes made, or not in a row")
+        if output.count(READ_ONLY) != 1:
+            problems.append(f"{output.count(READ_ONLY)} read-only messages")
+        # What could not be removed is still there.
+        listed = {int(n) for n in re.findall(r"\bd(\d+)$",
+            output.split(READ_ONLY)[-1], re.MULTILINE)}
+        if prepare is not None \
+                and listed != set(range(len(done), FAULT_FOLDERS)):
+            problems.append(f"{len(listed)} files are left")
+        first = statuses.get(command.format(len(done)))
+        print(f"   {len(done)} changes made, the next one failed with {first}")
+        more, output2 = session(name + ", mount again", [
+            ("ls /myfs/t", False), ("checkfs", False), ("quit", False)], image)
+        finish(name, problems + more + checkfs_damage(output2, 1), output,
+            output2)
+
     # One bad metadata block: the volume works until the log is full.
     name = "write error in a metadata block"
     print(f"== bfs: {name}")
@@ -665,6 +701,34 @@ def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
         problems.append(f"{len(kept)} of {len(made)} folders are left")
     print(f"   read-only after {len(made)} folders, {len(kept)} are left")
     finish(name, problems, output, output2)
+
+    # The same with older entries in the log: they can be written, so the
+    # volume works on until the log is full again.
+    name = "write error in the newest entry of the log"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name + ", prepare", [
+        ("mkdir /myfs/r5-bad-sector", False), ("mkdir /myfs/t", False),
+        ("sync", False), ("quit", False)], image)
+    bad = bfs_inode_offset(work / image, "r5-bad-sector")
+    older = len(made) * 3 // 4
+    commands = [(arm("error", bad, bad + 2047), None)]
+    for i in range(FAULT_FOLDERS):
+        if i == older:
+            commands += [("chmod 700 /myfs/r5-bad-sector", False)]
+        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", False)]
+    statuses = {}
+    more, output = session(name, commands + [("quit", False)], image, statuses)
+    problems += more
+    count = sum(statuses.get(f"mkdir /myfs/t/d{i}") == 0
+        for i in range(FAULT_FOLDERS))
+    if not len(made) * 3 // 2 < count < FAULT_FOLDERS:
+        problems.append(f"{count} folders made")
+    print(f"   read-only after {count} folders, {older} of them before the "
+        "bad block")
+    more, output2 = session(name + ", mount again", [
+        ("ls /myfs/t", False), ("checkfs", False), ("quit", False)], image)
+    finish(name, problems + more + checkfs_damage(output2, 1), output, output2)
 
     # Making a volume on such a disk fails, and says so.
     name = "initialize with a write error in the log"
