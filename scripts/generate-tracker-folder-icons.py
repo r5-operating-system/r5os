@@ -46,6 +46,7 @@ OPEN_TRACKER = "1991-2000 Be Incorporated (Open Tracker License)"
 FOLDER_SHAPES, HOME_SHAPES = 8, 13	# R_HomeDirIcon: the folder, then the house
 PEBBLE_SHAPES, PEBBLE_LINES = 19, 9	# its shadow, 9 black lines, then the pebble
 PEBBLE_LINE = 7						# 4 at the size it is drawn here
+DRIVE_SHAPES, DRIVE_LIGHTS = 8, 3	# Haiku's drive; its last shapes are the lights
 DRIVE_LINE = 8						# the boot disk: 7 is not dark enough there
 ON_FOLDER = (0.62, -6.5, 28.8)
 ON_DRIVE = (0.56, -5.0, 31.0)
@@ -81,6 +82,14 @@ def with_pebble(under: bytes, place, line=PEBBLE_LINE) -> bytes:
 		range(1, PEBBLE_SHAPES), PEBBLE_SHAPES)
 	pebble = floor.restroked(pebble, {i: line for i in range(PEBBLE_LINES)})
 	return floor.icon((), [(under, floor.IDENTITY), (pebble, floor.scaled(*place))])
+
+
+def boot_disk() -> bytes:
+	"""Haiku's drive with the pebble where its lights are. They are left out: a
+	bit of the green one would show beside the pebble."""
+	drive = floor.subset(header("r5_drive_icon.h"), range(DRIVE_SHAPES - DRIVE_LIGHTS),
+		DRIVE_SHAPES)
+	return with_pebble(drive, ON_DRIVE, DRIVE_LINE)
 
 
 def downloads() -> bytes:
@@ -123,8 +132,7 @@ def wanted_files() -> dict:
 			"The system folder: Haiku's folder with R5's pebble, in place of the leaf"),
 		("R_DownloadDirIcon", downloads(), OPEN_TRACKER,
 			"Downloads: Haiku's folder with a green arrow, in place of the floppy disk"),
-		("R_BootVolumeIcon", with_pebble(header("r5_drive_icon.h"), ON_DRIVE,
-			DRIVE_LINE), modern.HAIKU,
+		("R_BootVolumeIcon", boot_disk(), modern.HAIKU,
 			"The boot disk: Haiku's drive with R5's pebble, in place of the leaf"),
 	):
 		text = modern.named_icon(text, f"resource({name}) #'VICN' array {{", data,
