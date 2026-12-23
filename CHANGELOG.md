@@ -22,6 +22,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Drawn in Python at 16, 32 and 190 pixels; a Python copy of R5's icon renderer gives an outline of 96 to 100 % at 32 pixels (the limit is 90 %). `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the Settings pages, in Device Manager, in the Deskbar and in Tracker. Icon-O-Matic's Check panel is green on every line for all seven; the outline is 97 % for Backgrounds and 100 % for the other six. **Not tested:** the Touchpad page (QEMU has no touchpad) and a real computer.
 
+## 2026-12-23 - Recovery: works only with its own R5, in the person's language and keyboard
+
+**Problem.** Found by reading the code (installer audit, findings 1, 8 and 13).
+
+- With two systems on BFS partitions, for example Haiku in front of R5, Recovery took the first one with a `system/packages` folder. "Erase everything and install R5 again" then erased the other system, and "Copy files" showed its accounts. This came with the fix that tried every BFS partition (audit A9, 9 Dec).
+- Recovery started in English with a US keyboard. It read the settings in `/boot/home`, which are in root's own home since the home layout of 9 Dec. A password with other characters was then refused.
+- The erase question said that all files on the computer go, also next to Windows, which stays.
+
+**What changed.**
+
+- The installer writes in the recovery marker which partition holds its R5: the place and the size on the disk. Recovery reads and erases only that one, and the installer's worker checks it again before it formats. A recovery partition from before this build has no such line; then it is the partition right before it. When that one is not there, Recovery says that R5 was not found and offers nothing.
+- Recovery reads the language and keyboard from root's home, and from the old place on an older R5.
+- Erase takes the language, the keyboard, the time zone and the clock setting along to the new R5.
+- With another system on the disk, the erase question names R5 and says that the others stay.
+
+**Chosen.** Place and size, not the partition's unique GUID: BPartition does not give that GUID, and on one disk two partitions never have the same place. Someone who removes R5 and makes another system's partition with exactly the same place and size still gets that one offered.
+
+**Limit.** An R5 from before this build that used the recovery partition of an earlier R5 is not right before it, so Recovery does not find it. Installing R5 again repairs that.
+
+**Tested.** In QEMU (KVM), with the eight installer and recovery pull requests of 23 December together. After an installation with the Swiss keyboard, Recovery starts with that keyboard and shows the account. On a disk with a Windows partition next to R5, the erase question says that the others stay; the partition table and the Windows partition are the same afterwards, and R5 starts as on the first day. After Erase, the language, keyboard, time zone and clock settings are on the new R5. The marker names the partition of R5. **Not tested:** Haiku in front of R5, a recovery partition without the new line, and a real computer.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.
