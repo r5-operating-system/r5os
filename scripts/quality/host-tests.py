@@ -276,11 +276,11 @@ def warning_flags(r5_code: bool, c: bool) -> list[str]:
     return flags
 
 
-def sanitizer_env(build: pathlib.Path, leaks: str = "lsan.supp") -> dict:
+def sanitizer_env(build: pathlib.Path) -> dict:
     env = dict(os.environ)
     env["ASAN_OPTIONS"] = "detect_leaks=1:abort_on_error=0:" \
         "strict_string_checks=1:detect_stack_use_after_return=1"
-    env["LSAN_OPTIONS"] = f"suppressions={QUALITY / leaks}:" \
+    env["LSAN_OPTIONS"] = f"suppressions={QUALITY / 'lsan.supp'}:" \
         "print_suppressions=0"
     env["UBSAN_OPTIONS"] = f"suppressions={QUALITY / 'ubsan.supp'}:" \
         "print_stacktrace=1:halt_on_error=1"
@@ -525,8 +525,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     try:
         process = subprocess.run([str(binary), "--initialize", "volume.img",
             "R5 test", "block_size 2048"], cwd=work,
-            env=sanitizer_env(build, "lsan-initialize.supp"),
-            capture_output=True, text=True, timeout=BFS_TIMEOUT)
+            env=env, capture_output=True, text=True, timeout=BFS_TIMEOUT)
     except subprocess.TimeoutExpired:
         result.fail(f"bfs: initialize: timed out after {BFS_TIMEOUT} s",
             "look for a hang in BFS's initialization")

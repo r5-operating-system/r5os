@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - BFS: making a volume cleans up after itself
+
+**Problem ([#5524](https://github.com/r5-operating-system/r5os/issues/5524)).** Every time a BFS volume was made, by DriveSetup or the installer, `Volume::Initialize()` left its journal, the root folder, the index nodes and an attribute cookie in memory. By reading the code: the journal also has a kernel thread, "bfs log flusher". That thread stayed too, waiting until the next start, with a pointer to a volume that was gone. Old Haiku code; the timed flush of R5 made the thread more active.
+
+**What changed.** `Volume::Initialize()` in `distro/kernel/.../bfs/Volume.cpp` deletes them itself, also when it fails halfway: after the transaction has ended and before the block cache goes. `CreateVolumeID()` deletes its cookie. `scripts/quality/lsan-initialize.supp`, which hid these leaks from the host test, is gone.
+
+**Tested.** On the host with AddressSanitizer and LeakSanitizer: the BFS volume test passes without that file. Volumes of 2, 5 and 40 MB, with three block sizes and one without indices, are made without a leak; the old code leaks in each. A failure forced just before and just after the end of the transaction leaves nothing behind and reads no freed memory. `Volume.cpp` compiles with the cross compiler. **Not tested:** in R5, so the thread was not seen to stay or to go there.
+
 ## 2026-12-23 - Tests: three stale host tests run again
 
 **Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).
