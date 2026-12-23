@@ -23,6 +23,7 @@
 #include <StringList.h>
 #include <SymLink.h>
 #include <image.h>
+#include <fs_attr.h>
 #include <fs_info.h>
 
 #include <FdIO.h>
