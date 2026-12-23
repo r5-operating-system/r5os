@@ -21,7 +21,8 @@ HAIKU = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "haiku")
 SRC = ROOT / "distro" / "sudo"
 
 FILES = ("SudoProtocol.h", "Sudo.cpp", "SudoServer.cpp", "EfiBootEntry.h",
-    "EfiBootEntry.cpp", "BootTry.h", "BootTry.cpp", "Jamfile")
+    "EfiBootEntry.cpp", "BootTry.h", "BootTry.cpp", "SudoServer.rdef",
+    "Jamfile")
 
 
 def install(source: pathlib.Path, dest: pathlib.Path) -> bool:

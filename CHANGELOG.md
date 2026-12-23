@@ -20,7 +20,103 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** #5810 stays open. The empty "Save log" button has no proven cause yet, and how a card shows the keyboard focus is a design choice for the owner.
 
-**Tested.** Not built into an image and not run.
+**Tested.** In QEMU, GPU mode without a GPU (Lavapipe), Try R5: no lighter box behind the text, and the letters stay the same after clicks, Tab and Space. **Not tested:** on a GPU, and with the GPU mode off.
+
+## 2026-12-23 - Archives: names with accents and tar.zst are kept whole
+
+**Problem.** `archive_writer_test` failed for every format but zip ([#5809](https://github.com/r5-operating-system/r5os/issues/5809)). tar, tar.gz, tar.bz2, tar.xz and tar.zst refused a file or folder with a letter outside ASCII in its name. 7z took it, but the name was gone when the archive was opened. A tar.zst lost its end: the last file could not be read, and files after it were missing. Compress in Tracker writes through the same class.
+
+**Causes, both shown on Linux** with a small program that makes the same calls on libarchive 3.8.11, built without iconv as in `distro/libarchive`:
+
+- **Names:** libarchive takes the character set of names from the locale. A program that sets none has the "C" locale, and there libarchive cannot convert these letters.
+- **tar.zst:** libarchive fills its last block with zeros when it writes through callbacks. gzip, bzip2 and xz were not affected. The reader for zstd takes them for a broken frame and drops the last 128 KB in front of them.
+
+**What changed** (`distro/archive/add-ons/libarchive/LibArchiveAddOn.cpp`):
+
+- The calls that convert names run in a UTF-8 locale of that thread only, with `uselocale()`. The locale of the program does not change.
+- A tar is read in the "C" locale, because libarchive then hands over the names as they are. In a UTF-8 locale it would join an "e" and a separate accent into one letter.
+- Nothing is added behind the end of an archive any more, as when libarchive opens the file itself. This holds for every format.
+- 7z refuses a name that is not valid UTF-8. It used to store another name without saying so.
+- `archive_writer_test` also checks a name with a separate accent, an emoji, a link to such a name, and that the program's locale stays the same.
+
+**Limits.** libarchive joins separate accents when it reads a 7z, rar or cab, so such a name comes back with one letter instead of two. A tar.zst that an older R5 made still has the zeros and still misses its end in R5; other programs were not tried on it.
+
+**Tested.** The program on Linux: with the old calls the errors of the issue, with the new ones every name and every byte in tar, tar.gz, tar.zst and 7z. tar.bz2 and tar.xz were not in that program. In QEMU: `archive_writer_test` passes for all seven formats, with the special names. Compress in Tracker as zip and as 7z, on a folder with an accent in a file name: the opened archive has the same files. **Not tested:** Compress in Tracker for the tar formats, and opening rar and cab files.
+
+## 2026-12-23 - Settings: lists show their scroll bar only when it is needed
+
+**Problem.** Every list on a Settings page had a gray scroll bar, also when all its rows fit ([#5661](https://github.com/r5-operating-system/r5os/issues/5661)).
+
+**What changed.** New in libr5ui: `BAppearanceKit::BOverlayScrollView`, a `BScrollView` with the thin floating bar of Aomi (`BOverlayScrollBar`), as the owner chose on 17 Dec. The bar shows while the list scrolls and while the pointer is at its edge. A list that fits has no bar and uses the full width. It takes a `BListView`, a group of rows, and a `BColumnListView`; the lists themselves needed no code. All lists on the Settings pages use it: Accounts, File types (four), Colors, Connections, Data translations, the time zones, Discovery (two), Language and region, Notifications, Printers (jobs, and the printers found), Repositories, Screen saver, Keyboard shortcuts, Software update (two) and Sound (two). `BOverlayScrollBar` got `SetArea()`.
+
+- `ColumnListView.cpp` is now a copy in `distro/desktop`: a hidden scroll bar takes no room there, and the page keys use the bar the rows have.
+- Printers no longer makes its scroll view again when the number of jobs changes. The device table of Media had its own code to hide the bar; it uses the shared view now.
+- With every row in view the mouse wheel over a list scrolls the page.
+- Not changed: the list of pages at the left of Settings (its layout is fixed, and its bar already hides) and the texts under About R5, which have no list.
+
+**Tested.** On the host: every changed file compiles with the cross compiler. In QEMU, light and dark: Language and region, File types, the time zones, Keyboard shortcuts, Sound effects, Screen saver, Software update and Repositories have no bar at rest. In File types the wheel, Page Down, dragging the bar and a click beside it scroll the list; the bar fades and leaves nothing behind, and a row can be chosen after a drag. **Not tested:** Printers with jobs, Colors, Discovery with devices, and the device table of Media.
+
+## 2026-12-23 - app_server: what a frame still uses stays until the frame ends
+
+**Problem.** An outside review of the GPU code gave thirteen findings on app_server ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)). All were read against the code: eleven are right, two are partly right. This entry has the eight about lifetime and locking; the numbers are the review's.
+
+**What changed.**
+
+- 13: when a frame's fence never came, the wait gave up and the frame, slide and scanout buffers were freed anyway, while the GPU could still write to them. They now stay with the device until it goes. A failed allocation also left the number of a destroyed buffer behind, which was destroyed a second time later.
+- 18: a program reading the screen held the screen's lock and waited for the compositor, while a mode change held the compositor and waited for the screen's lock. Neither went on. A screen read now waits for the frames themselves (new lock `fSlotWaitLock`, always the last one taken).
+- 14: in Skia's CPU mode an offscreen bitmap freed its pixels before the surface that points at them.
+- 15: the draw thread changed its list of work without the lock that a closing window reads it under.
+- 17: with `gpu_multi_scanout`, a mode change of the second screen could free its buffer between reading the handle and using it. The handle is now used under the screen's lock, and an old buffer goes only when the display has stopped reading it.
+- 20: leaving a lost device waited 15 seconds on a fence that no frame had used.
+- 29: the switch to the CPU mode asked the display for a picture of 0 by 0 when the page flip had never started, and did it outside the compositor's lock.
+- 40: a restart of the shared device leaked a fence, its scratch lists and an open file.
+
+**Tested.** Every changed file compiles with the cross compiler. New guest script `scripts/compositor-modes-guest.sh` for QEMU: 20 mode changes with a screenshot beside each. In QEMU, without a GPU: 20 mode changes with 20 screenshots, app_server stayed the same team and the syslog has no compositor failure. A second start with `gpu_compositor_fail true` fell back to the CPU mode and kept the desktop. **Not tested:** on a GPU.
+
+**Limits.** QEMU cannot show 17, 18 or 29: the software renderer has no frame in flight that writes the screen. 17 needs `gpu_multi_scanout` and 29 needs `gpu_page_flip`, both off by default. After a fence that never came the buffers are leaked on purpose, once per lost device.
+
+## 2026-12-23 - Tests: three stale host tests run again
+
+**Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).
+
+**What changed.** All three are in `HOST_TESTS` now.
+
+- `test-r5-gpu.cpp`: 15 of its text checks were stale, not only the one in the issue, because the program stops at the first. They follow the current code: the job queue (K14), shared buffers (M11), the interrupt ring and the sensor node. New: the GTT limit is asked for again after the memory is made. Gone: the `fsync()` check, because the self-test stopped doing that on 13 November, and three checks on sentences about M4 in the documents.
+- `test-fault-signal.cpp` checks `send_signal_to_thread_forced()`, Haiku's version of the function R5 had.
+- `test-tls-generation.cpp` no longer reads text. It runs the real `elf_tls.cpp` with a few stand-in headers (`scripts/tls-host`), and checks that a new thread keeps its first block, that an unload frees only the block of that library, and that a growing list keeps its blocks.
+
+**Tested.** On the host with AddressSanitizer and UBSan: the whole `scripts` group passes. Twenty faults put in the guarded code one at a time (3 TLS, 3 signal, 14 GPU) are each caught. The checks on `docs/GRAPHICS.md` and `generated/` are skipped on GitHub, where those files are not checked out.
+
+## 2026-12-23 - Tests: the TLS slot table test waits for its readers
+
+**Problem.** `scripts/test-tls-slot-table.cpp` failed now and then in CI with "the readers looked something up" ([#5756](https://github.com/r5-operating-system/r5os/issues/5756)). The writer made a fixed number of loads. On a busy runner it was done before a reader thread had a turn.
+
+**What changed.** After its 20,000 loads the writer goes on, one load per millisecond, until the readers have looked something up on both paths. It stops after 30 seconds, and the test then fails as before.
+
+**Tested.** On the host, with the test and four busy loops on one processor: the old test failed 16 of 25 runs, the new one 0 of 25. Also 0 of 100 on one processor without load, 0 of 200 on all, 0 of 15 with AddressSanitizer and UBSan, 0 of 3 with ThreadSanitizer. With readers that never look anything up it fails after 30 seconds.
+
+## 2026-12-23 - The last six servers get an icon
+
+**Problem.** airplay_server, input_agent, osd_server, r5_thumbnailer, sudo_server and r5_vbox_clip had no icon of their own, so Tracker showed the general application icon between the new servers.
+
+**What changed.** They are the same dark server with an object in front: the AirPlay sign, two keys, a volume level, four small pictures, a shield and a clipboard. sudo_server had no resource file; the new `SudoServer.rdef` has only the icon and no signature, so how the service starts does not change. airplay_deskbar and bluetooth_deskbar stay as they are.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 34).
+
+**Tested.** Drawn in Python at 16, 32 and 160 pixels; a Python copy of R5's icon renderer gives an outline of 100 % at 32 pixels for all six (the limit is 90 %). `--check` passes. Built, and in QEMU (KVM): the six icons are in `/boot/system/servers` in Tracker. Icon-O-Matic's Check panel is green on every line for all of them, with an outline of 100 %. `sudo` asks for the password and works, the volume bar shows, the Print Screen key opens Screenshot, and a new screenshot gets its thumbnail in Tracker. **Not tested:** the VirtualBox clipboard and a real computer.
+
+## 2026-12-23 - Monitor data: no reading past the EDID, and modes that fit
+
+**Problem.** Two faults in the code that every graphics driver shares, both fixed first in RenkuOS.
+
+- A monitor says in its EDID how many extra blocks it has. `edid_decode()` read those too, while callers that read over DDC (`intel_extreme`, `radeon_hd`) give it one block of 128 bytes. It read past the buffer, and lengths found there could write past `edid1_info` (RenkuOS `e4d315d6b0`).
+- The check of a mode against the monitor's range worked out the horizontal frequency wrong, `h_total / v_total` times too high, so modes that fit were left out (RenkuOS `9c5ea08390`).
+
+**What changed.** `edid_decode()` decodes the base block only. Only the log used the rest: the lines about extension data blocks are gone from the syslog, the number of blocks stays. The horizontal frequency is the pixel clock over the pixels of a line. Both files are R5 copies in `distro/graphics/src/add-ons/accelerants/common`, copied by `apply-intel-extreme.py`.
+
+**What it means for AMD.** Display Core reads extension modes with its own code (`r5_display_edid_modes()`), which does not change. Without Display Core, the list may have more modes for a monitor that states a range.
+
+**Tested.** On the host with AddressSanitizer, with one block and an EDID that says it has two: Haiku's code reads outside the buffer, R5's does not. Both files compile with the cross compiler. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU. With BIOS the monitor is named and `screenmode -l` gives 88 lines, as many as on an older image; with UEFI the test firmware has no EDID. **Not tested:** no hardware; needs a start with an external monitor on AMD.
 
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 
@@ -40,6 +136,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Tested.** On the host: every changed kernel file compiles with the cross compiler (the AMD backend too); `test-r5-i915.sh` passes with a new case of two programs on one buffer; `test-ac-drm.sh`, the hang, scheduler, share and checks tests pass; `check-smap.py` 0 problems. libdrm `2.4.134-11` is built and published: the same calls are exported as in `-10`, the AMD library is the same byte for byte, the symbol check passes, and the downloaded file has the hash in `packages.sha256`. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU, so the Intel code itself did not run. **Not tested:** no hardware yet, Intel or AMD. One hang, and two hangs, on the hardware are starts 2 and 3 of the I8 stick.
 
 **Limits.** Two submits on one shared buffer are still only ordered when the programs use sync objects. Reads count as writes. No Intel GPU is on by default.
+
+## 2026-12-23 - Intel graphics: the I8 stick, and what an HDMI port does
+
+**Problem.** Step I8 needs four starts on the Intel laptop, and there was no stick for them. `check` still asked 508 of 508 draw cases on Intel, while the owner's rule is "no FAIL that RADV does not have too" (#5628). Nothing said what the HDMI port does when a screen is plugged in (#5263).
+
+**What changed.**
+
+- `plant-m10-stick.sh i8` and `boot-next`: one start on the AMD laptop (RADV's list of the draw compare), then six on the Intel laptop: the checks, one hang, two hangs, `gpu false`, the draw compare with the HDMI trial, and the three switches of #5578. A start that froze is noted and skipped. `check` judges each start, `check-pre-stick.py` walks them all, `read-stick-logs.py` copies `~/i8`.
+- `check` compares ANV's failed cases with RADV's by name.
+- New switch `intel_hotplug_log` (off by default): the driver logs the state of the display ports when it changes. No mode is set, nothing appears on the other screen.
+- The five draw cases without a cause have one now (`docs/design/ANV-DRAW-COMPARE-5628.md`): three are R5's own drawing since 6 Dec, on every GPU; two sit exactly on the half-way line of the measure.
+
+**Tested.** On the host: `check-pre-stick.py --paper` walks the AMD start and starts 1 to 6, with a freeze on 3; the driver files compile with the cross compiler. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU, so the HDMI log and the starts of the stick did not run. **Not tested:** no hardware.
+
+**Limits.** The Intel switches are on by name; the device row does not change, so the default itself is not tested by this stick. Start 3 needs the engine stop of the entry about hangs of today (#5790).
+
+## 2026-12-23 - Intel graphics: two fixes from other Haiku systems
+
+**Problem.** RenkuOS, air/OS and Haiku fixed things in `intel_extreme` that R5 still had.
+
+**What changed.**
+
+- `B_MOVE_DISPLAY` (a program that draws in a larger frame buffer and moves the visible part, as `BWindowScreen` does) wrote the start to register `0x70184`. From Broadwell on that register is not used: the call said OK and the picture stayed where it was. It now writes `0x701a4`, as Linux 6.18 does (`skl_plane_update_arm()`); the Linux trace of a Comet Lake laptop writes that register too. RenkuOS `d0235114cc` found it on Kaby Lake, Haiku `32e15a42c8` on Broadwell. R5 does it for every GPU from Skylake on.
+- The driver offered a video overlay on Skylake and later, which have no overlay engine: a video could show as a dark green box. It no longer does (RenkuOS `ab50d5051b`). R5 already hid it with `intel_ring true`.
+
+**Looked at and not taken:** see `docs/design/INTEL-GPU-PLAN.md`, "What the other Haiku forks have".
+
+**Tested.** Both files compile with the cross compiler. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU, so neither fix ran. **Not tested:** no hardware. R5's own desktop does not move the display, so no planned start shows the first fix.
 
 ## 2026-12-23 - Design: touch screens and convertibles
 
