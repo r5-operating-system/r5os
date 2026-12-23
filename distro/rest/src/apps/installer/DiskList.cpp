@@ -274,13 +274,11 @@ mounted_esp_has_other_system(BDiskDevice& device, bool* windows)
 }
 
 
-/*!	The disk's partitions as one string: place, size, type and file system
-	of each. A mount does not change it, so the device update of
-	SystemCheck's own read-only mount keeps its answer; DriveSetup's
-	changes do.
+/*!	The device update of SystemCheck's own read-only mount does not change
+	it, so its answer is kept; DriveSetup's changes do.
 */
-static BString
-disk_layout(BPartition* partition)
+BString
+install_disk_layout(BPartition* partition)
 {
 	BString layout;
 	layout.SetToFormat("%" B_PRIdOFF "+%" B_PRIdOFF ":%s:%s;",
@@ -288,7 +286,7 @@ disk_layout(BPartition* partition)
 		partition->Type() != NULL ? partition->Type() : "",
 		partition->ContentType() != NULL ? partition->ContentType() : "");
 	for (int32 i = 0; i < partition->CountChildren(); i++)
-		layout << "(" << disk_layout(partition->ChildAt(i)) << ")";
+		layout << "(" << install_disk_layout(partition->ChildAt(i)) << ")";
 	return layout;
 }
 
@@ -784,7 +782,7 @@ DiskList::Scan(float iconSide)
 		bool hasRecovery = install_find_recovery(device) >= 0;
 		disk->partitionNeeded = install_partition_needed(0, fMinimumSize,
 			hasRecovery);
-		disk->layout = disk_layout(&device);
+		disk->layout = install_disk_layout(&device);
 
 		// The partition cards (answer 24, P9). Only the top level: an
 		// extended MBR partition is shown as one card.
