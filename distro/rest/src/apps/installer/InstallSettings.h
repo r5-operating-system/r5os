@@ -18,6 +18,7 @@ class BPath;
 */
 status_t	r5_copy_file(const char* sourcePath, const char* targetPath);
 status_t	r5_carry_settings(const BPath& targetDirectory, const char* login);
+void		r5_read_clock(const BPath& root, BMessage& choices);
 status_t	r5_set_clock(const BPath& targetDirectory, const BMessage& choices);
 
 

@@ -85,6 +85,7 @@ private:
 									BString& loaderEntryPath,
 									bool& loaderOwnFolder);
 			status_t			_SetUpRecovery(const BPath& srcDirectory,
+									const BPath& r5Directory,
 									partition_id recoveryID);
 			status_t			_PerformR5Erase(const BMessage& message);
 			status_t			_R5Error(status_t error, int32 stage,
