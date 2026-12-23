@@ -24,6 +24,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `FlushLogAndLockJournal()` and `Lock()` leave the journal in the right state after an error.
 - At an unmount after a failed write, the block cache could still call the journal that was already deleted. It cannot anymore.
 - When the last older entry was written at the same moment as a new one was added, the superblock could say that the log was empty. The end of the log and the list of entries now change together.
+- `fs_shell`, the tool that makes BFS images on the build computer, could lose an open transaction when it emptied a full log, and skip others (`hash_remove_current()`, from Haiku). The new test found this. The kernel has a different table.
 - After an error the log flusher waits before it tries again. It used to try without a pause.
 
 **Chosen path.** The idea is that of Linux's jbd2: stop the journal, keep what is in it, refuse changes. No code was taken. A transaction is refused when it is done and not when it starts: most callers in BFS do not check whether it started, and would use a null pointer.
