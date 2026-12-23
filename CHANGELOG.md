@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Writan: the watermark is in the PDF and on paper
+
+**Problem.** A watermark showed in the window, but not in a PDF and not on paper ([#5889](https://github.com/r5-operating-system/r5os/issues/5889)).
+
+**Cause.** `DocumentLayout::DrawPaper()` drew it together with the white page and its shadow. Only the window draws that. Printing and Tracker's preview picture draw just the text. The form of `DrawString()` was not the problem: a string at one point is what the drivers play.
+
+**What changed.** `DocumentLayout::DrawWatermark()` is a call of its own. The window, the print view and the preview picture use it, always behind the text. A see-through color is mixed with white before drawing. PDF Writer leaves out transparency in PDF 1.3, its default, so "DRAFT" in half see-through silver would have been solid silver.
+
+**Tested.** The changed files compile with the cross compiler. In QEMU, with an A4 Word file with a diagonal "DRAFT": the window looks as before, and the PDF has the watermark behind the text, at 45 degrees, in the same light grey and in the middle of the A4 page. It is also the first test of rotated text in PDF Writer. **Not tested:** a real printer, and Tracker's preview picture.
+
+**Limits.** Turned text in a PDF needs the PDF Writer fix of #5882.
+
 ## 2026-12-23 - Print setup: the first Save as PDF works with OK alone
 
 **Problem.** The first time a person used Save as PDF in Writan, Print setup showed "Undefined" for the paper and the print job. OK closed the window and nothing was saved or said. It worked after opening Print job setup once.
