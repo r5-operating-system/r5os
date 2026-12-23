@@ -153,6 +153,16 @@ public:
 			void				DetachMissingMessages(IMAP::MessageUIDList& uids,
 									bool trash);
 			void				MoveDone(uint32 uid);
+
+			// The message file \a ref came to this folder, and its message
+			// is \a uid here on the server: it is this folder's now, and
+			// not fetched again. False when it has to be fetched.
+			bool				AdoptMessage(const entry_ref& ref,
+									uint32 uidValidity, uint32 uid);
+			// \a ref is the file of this folder's message \a uid, wherever
+			// it is now, and it is the person's own.
+			bool				IsMessage(const entry_ref& ref,
+									uint32 uid) const;
 			void				MoveFailed(uint32 uid);
 			void				MessageRenamed(const entry_ref& from,
 									const entry_ref& to);
@@ -208,6 +218,11 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 
+			bool				_IsFromHere(BNode& node,
+									status_t& status) const;
+			status_t			_RemoveBody(BFile& file) const;
+			status_t			_WriteMailboxName(BNode& node) const;
+
 			void				_ReadStoredUIDs(BNode& node);
 			void				_WriteStoredUIDs();
 			void				_ReadDetached(BNode& node);
@@ -251,6 +266,11 @@ private:
 			mutex				fFolderStateLock;
 			thread_id			fReadFolderStateThread;
 			bool				fFolderStateInitialized;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fFolderStateRequested;
+// SPDX-SnippetEnd
 			bool				fQuitFolderState;
 			UIDToRefMap			fRefMap;
 			UIDToFlagsMap		fFlagsMap;
