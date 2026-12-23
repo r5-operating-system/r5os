@@ -43,6 +43,22 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** In QEMU (KVM), with the eight installer and recovery pull requests of 23 December together. After an installation with the Swiss keyboard, Recovery starts with that keyboard and shows the account. On a disk with a Windows partition next to R5, the erase question says that the others stay; the partition table and the Windows partition are the same afterwards, and R5 starts as on the first day. After Erase, the language, keyboard, time zone and clock settings are on the new R5. The marker names the partition of R5. **Not tested:** Haiku in front of R5, a recovery partition without the new line, and a real computer.
 
+## 2026-12-23 - Installer and Recovery: a copy that fails says so
+
+**Problem.** Found by reading the code (installer audit, finding 2). The copy engine, Haiku's, writes in a thread of its own, and that thread only printed an error. So with a full or broken USB disk Recovery said "Your files are copied", and with a write error on the new disk the installer said that R5 is installed. After a read error the engine closed a file that the writing thread still used, which can crash the installer.
+
+**What changed.** `CopyEngine` is now a file of R5 (`distro/rest/src/apps/installer`), with Haiku's code and these changes:
+
+- The first write error stops the copy and is what the copy returns. So does an attribute that cannot be written on a volume that has attributes, and a folder that cannot be read to its end.
+- After the copy every file is written to the disk with `fsync()`, which reports what the disk refused.
+- A file is only closed once the writing thread is done with it.
+
+Recovery compares the size of the files with the free space first. When they do not fit it says how much is needed and copies nothing. The installer compares every package on the new disk with the one on the medium, read from the disk and not from memory, for R5 and for the recovery partition.
+
+**Limit.** The comparison reads all packages again, so an install takes longer; how much was not measured. FAT and exFAT USB disks still lose attributes in Recovery's copy (finding 3).
+
+**Tested.** In QEMU (KVM). An installation compares all packages and finishes. A USB disk that is too full gives "The files need 200.26 KB, and this USB disk has 58.00 KB free. Nothing has been copied." **Does not work yet:** a disk that gives an error for a write during the installation. The kernel does not report that error to `fsync()`, and the installer stayed at the same place for more than three minutes (#5808). **Not tested:** how much longer an installation takes, and a real computer.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.
