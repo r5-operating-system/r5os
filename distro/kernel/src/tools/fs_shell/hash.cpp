@@ -172,12 +172,23 @@ hash_remove_current(struct hash_table *table, struct hash_iterator *iterator)
 				} else {
 					table->table[index] = (struct hash_element *)NEXT(table,
 						element);
+					// SPDX-SnippetBegin
+					// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+					// SPDX-License-Identifier: MIT
+					// hash_next() goes on with the rest of this bucket
+					iterator->bucket = (int)index - 1;
+					// SPDX-SnippetEnd
 				}
 
 				table->num_elements--;
 				return;
 			}
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			lastElement = element;
+			// SPDX-SnippetEnd
 			element = NEXT(table, element);
 		}
 	}
