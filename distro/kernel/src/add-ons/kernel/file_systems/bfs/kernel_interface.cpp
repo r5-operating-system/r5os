@@ -832,6 +832,14 @@ bfs_ioctl(fs_volume* _volume, fs_vnode* _node, void* _cookie, uint32 cmd,
 		{
 			// let's makebootable (or anyone else) update the boot block
 			// while BFS is mounted
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The boot block is written together with the superblock, which
+			// must stay as it is after the journal was aborted.
+			if (volume->IsReadOnly())
+				return B_READ_ONLY_DEVICE;
+			// SPDX-SnippetEnd
 			update_boot_block update;
 			if (bufferLength != sizeof(update_boot_block))
 				return B_BAD_VALUE;
@@ -923,8 +931,21 @@ bfs_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 {
 	FUNCTION();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
-	return inode->Sync();
+
+	status_t status = inode->Sync();
+
+	// After an abort nobody knows if the file itself is on the disk: it may
+	// have been made by a transaction that was lost.
+	Journal* journal = volume->GetJournal(inode->BlockNumber());
+	if (status == B_OK && journal != NULL)
+		status = journal->AbortStatus();
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1129,6 +1150,11 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 	bool created;
 	status_t status = Inode::Create(transaction, directory, name,
 		S_FILE | (mode & S_IUMSK), openMode, 0, &created, _vnodeID, &inode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool haveVnode = status == B_OK;
+	// SPDX-SnippetEnd
 
 	// Disable the file cache, if requested?
 	if (status == B_OK && (openMode & O_NOCACHE) != 0
@@ -1151,6 +1177,13 @@ bfs_create(fs_volume* _volume, fs_vnode* _directory, const char* name,
 		}
 	} else {
 		entry_cache_remove(volume->ID(), directory->ID(), name);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// only a caller that gets B_OK puts the vnode
+		if (haveVnode)
+			put_vnode(volume->FSVolume(), *_vnodeID);
+		// SPDX-SnippetEnd
 		delete cookie;
 	}
 
@@ -2255,6 +2288,13 @@ bfs_create_special_node(fs_volume* _volume, fs_vnode* _directory,
 			notify_entry_created(volume->ID(), directory->ID(), name, id);
 		else
 			entry_cache_remove(volume->ID(), directory->ID(), name);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// only a caller that gets B_OK puts the vnode
+		if (status != B_OK)
+			put_vnode(volume->FSVolume(), id);
+		// SPDX-SnippetEnd
 	}
 
 	return status;

@@ -35,6 +35,12 @@ public:
 			void			WaitForLock();
 			void			AssertLocked() { ASSERT_LOCKED_RECURSIVE(&fLock); }
 			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		AbortStatus()
+								{ return atomic_get(&fAbortStatus); }
+			// SPDX-SnippetEnd
 
 			status_t		ReplayLog();
 
@@ -85,8 +91,7 @@ private:
 			status_t		_EndTransaction(bool detached,
 								LogEntry* logEntry);
 			void			_Abort(status_t status, const char* reason);
-			status_t		_AbortStatus()
-								{ return atomic_get(&fAbortStatus); }
+			status_t		_MakeSpaceInLog(uint32 length);
 			void			_LetGoOfCache();
 			// SPDX-SnippetEnd
 

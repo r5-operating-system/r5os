@@ -720,7 +720,7 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 	// SPDX-License-Identifier: MIT
 	// Nothing is written after an abort: the log on the disk stays as it is,
 	// and is replayed on the next mount.
-	bool aborted = journal->_AbortStatus() != B_OK;
+	bool aborted = journal->AbortStatus() != B_OK;
 	// SPDX-SnippetEnd
 
 	// Set log_start pointer if possible...
@@ -811,7 +811,7 @@ Journal::_LogFlusher(void* _journal)
 		// The time is read without the lock: it is only a hint, _FlushLog()
 		// looks again with the lock held.
 		bigtime_t since = atomic_get64(&journal->fUnwrittenSince);
-		if (journal->_AbortStatus() != B_OK) {
+		if (journal->AbortStatus() != B_OK) {
 			// what is left will never be written, so there is no deadline
 			since = 0;
 		}
@@ -953,6 +953,36 @@ Journal::_Abort(status_t status, const char* reason)
 }
 
 
+/*!	Writes the blocks of older transactions to their real place, until an entry
+	of \a length blocks fits in the log. Returns the last error, also when there
+	is enough space: a block that cannot be written only keeps the log from its
+	own entry on.
+*/
+status_t
+Journal::_MakeSpaceInLog(uint32 length)
+{
+	void* cache = fVolume->BlockCache();
+	status_t status = B_OK;
+
+	while (length >= FreeLogBlocks()) {
+		uint32 before = FreeLogBlocks();
+
+		status = cache_sync_transaction(cache, fTransactionID);
+		if (status != B_OK) {
+			// It did not wait for the notifications of what it could write,
+			// and they move the log start. There is no transaction with this
+			// ID, so this only waits.
+			cache_sync_transaction(cache, -1);
+		}
+
+		if (FreeLogBlocks() <= before)
+			break;
+	}
+
+	return status;
+}
+
+
 /*!	Makes sure that the block cache does not call the journal anymore, also when
 	blocks could not be written: the cache lives longer than the journal.
 */
@@ -1052,7 +1082,7 @@ Journal::_WriteTransactionToLog()
 	// would then equal the log start, which means "empty", so a crash would
 	// replay nothing, and later entries would overwrite pending ones.
 	if (runArrays.LogEntryLength() >= FreeLogBlocks()) {
-		status = cache_sync_transaction(fVolume->BlockCache(), fTransactionID);
+		status = _MakeSpaceInLog(runArrays.LogEntryLength());
 		if (runArrays.LogEntryLength() >= FreeLogBlocks()) {
 			dprintf("no space in log after sync (%ld for %ld blocks)!\n",
 				(long)FreeLogBlocks(), (long)runArrays.LogEntryLength());
@@ -1255,7 +1285,7 @@ Journal::_FlushLog(bool canWait, bool flushBlocks, bool alreadyLocked)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (_AbortStatus() == B_OK && fUnwrittenTransactions != 0) {
+	if (AbortStatus() == B_OK && fUnwrittenTransactions != 0) {
 		status = _WriteTransactionToLog();
 		if (status < B_OK) {
 			FATAL(("writing current log entry failed: %s\n", strerror(status)));
@@ -1265,10 +1295,10 @@ Journal::_FlushLog(bool canWait, bool flushBlocks, bool alreadyLocked)
 		}
 	}
 
-	if (_AbortStatus() != B_OK) {
+	if (AbortStatus() != B_OK) {
 		// Changes were lost, or are only in the log. Whoever asks for them to
 		// be on the disk has to know, every time.
-		status = _AbortStatus();
+		status = AbortStatus();
 	} else if (flushBlocks) {
 		status_t flushStatus = fVolume->FlushDevice();
 		if (status == B_OK)
@@ -1450,6 +1480,11 @@ Journal::_TransactionDone(bool success)
 	if (!success) {
 		if (_HasSubTransaction()) {
 			cache_abort_sub_transaction(fVolume->BlockCache(), fTransactionID);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			fHasSubtransaction = false;
+			// SPDX-SnippetEnd
 			// We can continue to use the parent transaction afterwards
 		} else {
 			cache_abort_transaction(fVolume->BlockCache(), fTransactionID);
@@ -1466,7 +1501,7 @@ Journal::_TransactionDone(bool success)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	if (_AbortStatus() != B_OK) {
+	if (AbortStatus() != B_OK) {
 		// Nothing can be written anymore. The owner undoes its changes.
 		return B_READ_ONLY_DEVICE;
 	}

@@ -454,6 +454,11 @@ static inline void put_vnode(struct vnode* vnode);
 static status_t fs_unmount(char* path, dev_t mountID, uint32 flags,
 	bool kernel);
 static status_t fs_sync(dev_t device);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t fs_read_info(dev_t device, struct fs_info* info);
+// SPDX-SnippetEnd
 static int open_vnode(struct vnode* vnode, int openMode, bool kernel);
 
 
@@ -8602,6 +8607,18 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	}
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A file system that is read-only already, because its disk refused writes,
+	// cannot write what is left, now or later. Refusing the unmount would not
+	// save anything.
+	struct fs_info info;
+	const bool readOnly = fs_read_info(
+			path != NULL ? pathVnode->device : mountID, &info) == B_OK
+		&& (info.flags & B_FS_IS_READONLY) != 0;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
 	// SPDX-License-Identifier: MIT
 	// sync() first, so there's less to write during teardown. A forced
@@ -8612,7 +8629,7 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
-	if (err != B_OK && (flags & B_FORCE_UNMOUNT) == 0)
+	if (err != B_OK && (flags & B_FORCE_UNMOUNT) == 0 && !readOnly)
 	// SPDX-SnippetEnd
 		return err;
 	// SPDX-SnippetBegin
@@ -8620,7 +8637,7 @@ fs_unmount(char* path, dev_t mountID, uint32 flags, bool kernel)
 	// SPDX-License-Identifier: MIT
 	if (err != B_OK) {
 		dprintf("fs_unmount(): sync failed on dev %" B_PRId32
-			" (%s), continuing forced unmount\n",
+			" (%s), unmounting anyway\n",
 			path != NULL ? pathVnode->device : mountID, strerror(err));
 	}
 	// SPDX-SnippetEnd
