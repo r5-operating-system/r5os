@@ -465,7 +465,7 @@ The answers to the open technical questions:
 
 ## 17. Location and keyboard (owner, 10 Dec 2026, issue #5222)
 
-The last question before "Check and install": screen `n3t` of the mockup ("Choose your location and keyboard", step "4 Location"; the owner chose the word Location over Time), and `n3s` while searching. The step line has six steps: How, Disk, Account, Location, Check, Install.
+Since 23 Dec 2026 this step comes before the account (owner): the password is typed on the keyboard that Sign in uses. If the keyboard changes after that, from this step or from the pill, the password is cleared and asked again. Until then it was the last question before "Check and install". Screen `n3t` of the mockup ("Choose your location and keyboard", step "4 Location", now 3; the owner chose the word Location over Time), and `n3s` while searching. The step line has six steps: How, Disk, Location, Account, Check, Install.
 
 | Topic | Decision |
 |---|---|

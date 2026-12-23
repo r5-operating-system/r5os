@@ -59,6 +59,16 @@ Recovery compares the size of the files with the free space first. When they do 
 
 **Tested.** In QEMU (KVM). An installation compares all packages and finishes. A USB disk that is too full gives "The files need 200.26 KB, and this USB disk has 58.00 KB free. Nothing has been copied." **Does not work yet:** a disk that gives an error for a write during the installation. The kernel does not report that error to `fsync()`, and the installer stayed at the same place for more than three minutes (#5808). **Not tested:** how much longer an installation takes, and a real computer.
 
+## 2026-12-23 - Installer: the keyboard comes before the password
+
+**Problem.** Found by reading the code (installer audit, finding 7). The account screen came first, with the keyboard of that moment. On the next screen a person could choose a French or German keyboard. Sign in uses that one, so the same keys gave other characters and the password was refused.
+
+**What changed.** "Choose your location and keyboard" comes before "Create your account" (owner, 23 Dec 2026), also in the step line and on "Check and install". If the keyboard changes when a password is typed already, from that screen or from the menu at the top right, the password is cleared and the hint asks for it again.
+
+A language change builds the window again without the password. If one was typed, the cursor is now in the password field and the hint says "Type your password again."; it was in the name field, which was still filled in. Seen by the lead in the test of the split installer. `scripts/screenshots-guest.sh` follows the new order.
+
+**Tested.** In QEMU (KVM). The order is How, Disk, Location, Account, Check, Install. Another keyboard in the menu at the top right clears a typed password and shows "The keyboard changed. Type your password again."; the check page then names the new keyboard, and signing in after the installation works with it. **Not tested:** a change of language on the account screen, and a real computer.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.
