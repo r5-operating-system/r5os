@@ -568,18 +568,17 @@ note_write(PageWriteFailures& failures, status_t status, bigtime_t started)
 	The transfer's cache must be locked; it is unlocked while pages are written.
 	\param flags The flags the transfer was scheduled with.
 	\param started When it was scheduled.
-	\param result Its \c failures must be set.
+	\param failures When to give up writing the pages alone.
 */
 static void
 finish_transfer(PageWriteTransfer& transfer, PageWriteWrapper* wrappers,
-	uint32 flags, bigtime_t started, PageWriteResult& result)
+	uint32 flags, bigtime_t started, PageWriteFailures& failures,
+	PageWriteResult& result)
 {
 	VMCache* cache = transfer.Cache();
 	const uint32 count = transfer.PageCount();
 	const bool writeAlone = transfer.Status() != B_OK && count > 1
 		&& !cache->temporary;
-
-	PageWriteFailures& failures = *result.failures;
 
 	if (transfer.Status() != B_OK)
 		result.transferFailed = true;
@@ -713,9 +712,8 @@ PageWriterRun::Finish(PageWriteResult& result)
 	// fails each write after a long time, the first two are enough: fsync(),
 	// sync() and an unmount wait for the pages of this run.
 	PageWriteFailures runFailures;
-	const bool ownFailures = result.failures == NULL;
-	if (ownFailures)
-		result.failures = &runFailures;
+	PageWriteFailures& failures
+		= result.failures != NULL ? *result.failures : runFailures;
 
 	// mark pages depending on whether they could be written or not
 
@@ -724,17 +722,13 @@ PageWriterRun::Finish(PageWriteResult& result)
 		PageWriteTransfer& transfer = fTransfers[i];
 		transfer.Cache()->Lock();
 
-		if (ownFailures)
-			runFailures.BeginFile();
+		runFailures.BeginFile();
 		finish_transfer(transfer, &fWrappers[wrapperIndex], fFlags, fStartTime,
-			result);
+			failures, result);
 		wrapperIndex += transfer.PageCount();
 
 		transfer.Cache()->Unlock();
 	}
-
-	if (ownFailures)
-		result.failures = NULL;
 
 	ASSERT(wrapperIndex == fWrapperCount);
 
@@ -1291,7 +1285,8 @@ write_modified_page_range_synchronously(struct VMCache* cache,
 		transfer.Schedule(0);
 		cache->Lock();
 
-		finish_transfer(transfer, wrappers, 0, started, result);
+		finish_transfer(transfer, wrappers, 0, started, *result.failures,
+			result);
 	}
 
 	if (wrappers != &stackWrapper)
