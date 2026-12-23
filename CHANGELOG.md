@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Software packages: a cardboard box as their icon
+
+**Problem.** Packages showed Haiku's paper parcel with a string ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)).
+
+**What changed.** A software package is a narrow cardboard box closed with tape. An `.hpkg` has the three blocks of Haiku's application icon in front of it. New `scripts/generate-package-icons.py`; the two type files in `distro/mime_db` are Haiku's with only the icon changed.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 31). ZIP, RAR and the other archives keep the parcel for now.
+
+**Tested.** Built (jam_exit 0) and seen in QEMU by the lead: both boxes in Tracker (list and icon view) and on the File types page, the box for packages without an icon of their own in SoftwareUpdater and HaikuDepot, and an `.hpkg` opens HaikuDepot. Icon-O-Matic's Check panel gives an outline of 100 % for both. **Limit:** the packages that come with the image have no file type, so Tracker still shows those as plain files, as it did before ([#5782](https://github.com/r5-operating-system/r5os/issues/5782)).
+
 ## 2026-12-23 - The boot disk has no mark again
 
 **Problem.** Since #5774, earlier today, Tracker showed the R5 pebble on the boot disk. The owner had only asked for new spare pictures without Haiku's logo, not to show them. The entry below says the choice of 20 Dec was replaced; that was wrong.
