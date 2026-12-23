@@ -96,6 +96,23 @@ const char* const kFolderTypes[] = {
 	"application/x-vnd.haiku-virtual-directory"
 };
 
+// Until 23 Dec 2026 the system had no icon for four types, and Tracker wrote
+// its own into the account (issue #5778). These are the hashes, as in the
+// base, of every icon R5 shipped for them: one of these is not a choice of
+// the person. The list is complete; a later icon is in the system.
+const char* const kIconAttribute = "META:ICON";
+const struct {
+	const char*	type;
+	const char*	hash;
+} kTrackerIcons[] = {
+	{ "application/octet-stream", "ca445e9d1bfe0a0b" },
+	{ "application/x-vnd.be-root", "7c3d27d38a89e1fe" },
+	{ "application/x-vnd.be-root", "e32e6702e4e008ff" },
+	{ "application/x-vnd.be.printer", "be375da657f15152" },
+	{ "application/x-vnd.be.printer", "55013677526415cc" },
+	{ "application/x-vnd.be.printer-spool", "0a9e99274f8a76cf" }
+};
+
 
 class FileDescriptor {
 public:
@@ -449,6 +466,22 @@ is_application_type(const std::string& type, const AttributeMap& attributes)
 }
 
 
+// An icon that Tracker wrote into the account, see kTrackerIcons.
+bool
+is_tracker_icon(const std::string& type, const std::string& attribute,
+	const Attribute& value)
+{
+	if (attribute != kIconAttribute)
+		return false;
+	std::string hash = hash_of(value);
+	for (size_t i = 0; i < B_COUNT_OF(kTrackerIcons); i++) {
+		if (type == kTrackerIcons[i].type && hash == kTrackerIcons[i].hash)
+			return true;
+	}
+	return false;
+}
+
+
 bool
 write_attribute(int fd, const std::string& name, const Attribute& attribute)
 {
@@ -462,8 +495,8 @@ write_attribute(int fd, const std::string& name, const Attribute& attribute)
 // known what the system had before: then every value that differs is kept.
 // False when something could not be written.
 bool
-refresh_type(int fd, const AttributeMap& user, const AttributeMap& system,
-	const HashMap* base)
+refresh_type(int fd, const std::string& type, const AttributeMap& user,
+	const AttributeMap& system, const HashMap* base)
 {
 	bool written = true;
 
@@ -475,7 +508,8 @@ refresh_type(int fd, const AttributeMap& user, const AttributeMap& system,
 
 		// A write empties an attribute first: an empty one is what a full
 		// disk or a power cut left behind, not a choice.
-		bool unchanged = own != user.end() && own->second.data.empty();
+		bool unchanged = own != user.end() && (own->second.data.empty()
+			|| is_tracker_icon(type, it->first, own->second));
 		if (!unchanged && base != NULL) {
 			HashMap::const_iterator before = base->find(it->first);
 			unchanged = own == user.end()
@@ -705,7 +739,7 @@ public:
 
 		TypeMap::const_iterator now = fSystem.find(type);
 		if (now != fSystem.end()) {
-			if (!refresh_type(fd, user, now->second, before))
+			if (!refresh_type(fd, type, user, now->second, before))
 				fNotWritten.insert(type);
 			return;
 		}

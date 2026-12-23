@@ -456,6 +456,10 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 30) these T
 - The pebble is the one of WavePebble 3D's icon: the same paths and colours, smaller, with a wider line and without its shadow. In these icons it is MIT (owner, 23 Dec 2026), because nearly every program loads `libtracker.so`. The pebble itself stays GPL-3.0-or-later.
 - The boot disk shows the same icon as any other drive, without a mark (owner, 20 and 23 Dec 2026). The two pictures with the pebble were only made so that no picture in Tracker has Haiku's logo. Do not show them unless the owner asks.
 
+## Icons of file types
+
+The icon of a file type belongs in the system's file type database (`distro/mime_db`, or Haiku's `src/data/mime_db`). At each sign-in an account gets the system's new icons from there. Four types have the icon of `TrackerIcons.rdef`: files without a type (`R_FileIcon`), Disks (`R_RootIcon`), printers (`R_GenericPrinterIcon`) and print jobs (`R_SpoolFileIcon`). `scripts/generate-tracker-type-files.py` writes their files; run it after a change to one of those icons (`--check` compares).
+
 ## Software packages
 
 Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 31): a software package (`application/x-scode-upkg`) is a narrow cardboard box closed with tape, and an `.hpkg` (`application/x-vnd.haiku-package`) has the three blocks of Haiku's application icon in front of it. `scripts/generate-package-icons.py` writes both into `distro/mime_db`; `--check` compares. The archives (ZIP, RAR and the others) keep Haiku's icon.
