@@ -388,6 +388,21 @@ Added 12 Dec 2026 (owner's go the same day). A futex is a wait on a memory word:
 
 **Test.** `futex_test` in `/bin` of the regular image (`distro/kernel/src/bin/futex_test`): a word that differs, timeouts, wait and wake between two threads, 3 of 8 waiters, all waiters, a shared word through a second mapping, every bad argument, a signal, and a team killed while it waits (private and shared). Every check prints PASS or FAIL; the exit status is the number of FAILs.
 
+## BFS on a disk that refuses writes
+
+Added 23 Dec 2026 (#5847). BFS writes a change to its log first (`Journal::_WriteTransactionToLog()`), then moves the end of the log in the superblock, and writes the blocks to their real place later.
+
+- **The end of the log only moves when the entry is on the disk.** Every write to the log has to be complete; a short write counts as failed. Until the superblock is written too, the transaction stays open, so its owner can undo it.
+- **The journal stops** (`Journal::_Abort()`) when the log or the superblock cannot be written, when the block cache cannot end a transaction, or when the log is full and older blocks cannot be written to their real place. There is no panic. The volume is read-only from then on, and one line in the log says why. A bad metadata block does not stop the journal at once: its contents are in the log, and the volume works until the log needs that room.
+- **After that, nothing goes to the log or the superblock.** What is in the log stays valid, and the next mount replays it. `sync()` returns the error every time.
+- **A transaction can still be started, but fails when it is done** (`B_READ_ONLY_DEVICE`), and its changes are undone. It is not refused at the start, because most callers do not check that and would use a journal that is not there.
+- **Transactions that finished before, but were not in the log yet**, stay visible until the volume is unmounted, and are lost then.
+- **At an unmount** the journal takes its listeners back from the block cache (`Journal::_LetGoOfCache()`), because the cache is deleted later than the journal.
+
+**Limits.** When the bad block is still bad at the next mount, the replay fails and the volume is mounted read-only. An error of the drive's own write cache (`B_FLUSH_DRIVE_CACHE`) is still ignored. `fsync()` on BFS does not write the log.
+
+The host test (`scripts/quality/host-tests.py --only bfs`) runs `bfs_shell` on a disk that refuses writes to the log, the superblock and one metadata block, and mounts the volume again.
+
 ## DMA mapping and the IOMMU
 
 Round 1 of #4719 (December 2026). Design and the register-by-register comparison with Linux: `docs/design/IOMMU-RESEARCH.md`, sections 7 and 8. For driver writers: the R5Book page "DMA for drivers" (`docs/r5book/dma-for-drivers.html`).

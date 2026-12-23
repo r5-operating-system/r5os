@@ -46,6 +46,11 @@ public:
 			bool			IsValidInodeBlock(off_t block) const;
 			bool			IsReadOnly() const;
 			void			Panic();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void			SetReadOnly();
+			// SPDX-SnippetEnd
 			mutex&			Lock();
 
 			block_run		Root() const { return fSuperBlock.root_dir; }
@@ -194,6 +199,18 @@ Volume::IsReadOnly() const
 {
 	 return fFlags & VOLUME_READ_ONLY;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	From now on, programs can only read from this volume. */
+inline void
+Volume::SetReadOnly()
+{
+	fFlags |= VOLUME_READ_ONLY;
+}
+// SPDX-SnippetEnd
 
 
 inline mutex&

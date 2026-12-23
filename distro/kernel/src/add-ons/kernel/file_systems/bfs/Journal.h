@@ -77,6 +77,18 @@ private:
 			// SPDX-License-Identifier: MIT
 			void			_SetUnwrittenTransactions(int32 count);
 			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t		_WriteLog(uint32 start, const iovec* vecs,
+								int32 count);
+			status_t		_EndTransaction(bool detached,
+								LogEntry* logEntry);
+			void			_Abort(status_t status, const char* reason);
+			status_t		_AbortStatus()
+								{ return atomic_get(&fAbortStatus); }
+			void			_LetGoOfCache();
+			// SPDX-SnippetEnd
 
 private:
 			Volume*			fVolume;
@@ -99,6 +111,12 @@ private:
 			int32			fTransactionID;
 			bool			fHasSubtransaction;
 			bool			fSeparateSubTransactions;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			int32			fAbortStatus;
+				// why the journal was aborted, B_OK as long as it works
+			// SPDX-SnippetEnd
 
 			thread_id		fLogFlusher;
 			sem_id			fLogFlusherSem;

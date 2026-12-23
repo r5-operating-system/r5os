@@ -10,7 +10,9 @@ Three groups (scripts/quality/README.md):
                as scripts/apply-kernel-bugs.py does. The test makes a volume,
                writes, indexes, queries, mounts it again, reads everything
                back, deletes and runs checkfs; every command's status is
-               checked.
+               checked. Then the same volume on a disk that refuses writes
+               to the log, the superblock or a metadata block
+               (bfs-write-faults.cpp).
   installcore  distro/installcore, shared with R5 Setup for Windows: every
                source compiles, and a test in distro/installcore/tests runs.
                Skipped when the folder is not in the tree.
@@ -36,6 +38,7 @@ import pathlib
 import re
 import select
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -396,7 +399,9 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
     jobs = []
     for name in FS_SHELL_SOURCES:
         source = tree / "src/tools/fs_shell" / f"{name}.cpp"
-        jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
+        # A failed write must not stop the shell: the test makes some fail.
+        extra = ["-DFATAL(x)=fssh_dprintf x"] if name == "block_cache" else []
+        jobs.append((base + ["-std=gnu++11", *fs_defines, *defines, *extra,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{name}.o")], tree, path_map(str(source))))
     for source in (tree / "src/system/kernel/fs/rootfs.cpp",
@@ -405,6 +410,10 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
             *flags_for(source), *fs_includes, str(source),
             "-o", str(objects / f"fs_{source.stem}.o")], tree,
             path_map(str(source))))
+    faults = QUALITY / "bfs-write-faults.cpp"
+    jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
+        *flags_for(faults), *fs_includes, str(faults),
+        "-o", str(objects / "bfs-write-faults.o")], tree, str(faults)))
     bfs_sources = [tree / "src/add-ons/kernel/file_systems/bfs" / f"{n}.cpp"
         for n in BFS_SOURCES]
     bfs_sources += [tree / "src/add-ons/kernel/file_systems/shared" / f"{n}.cpp"
@@ -433,6 +442,7 @@ def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
         return None
     binary = build / "bfs" / "bfs_shell"
     link = [cxx, *SANITIZE, *sorted(str(o) for o in objects.glob("*.o")),
+        "-Wl,--wrap=fssh_write_pos,--wrap=fssh_writev_pos",
         "-o", str(binary), "-lpthread"]
     status, output = run_compile(link, tree)
     if status != 0:
@@ -447,10 +457,13 @@ SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer",
 
 
 def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
-        name: str, commands: list[tuple[str, bool]]) -> tuple[list[str], str]:
+        name: str, commands: list, image: str = "volume.img",
+        statuses: dict | None = None) -> tuple[list[str], str]:
     """Run commands in bfs_shell -n. bfs_shell reads a command from fd 3 and
     writes its status to fd 4 (haiku/src/tools/fs_shell/
-    external_commands_unix.cpp). Returns (problems, output)."""
+    external_commands_unix.cpp). A command that may do either has None for
+    "must fail"; a function in place of a command is called. statuses gets
+    the status of every command. Returns (problems, output)."""
     log_path = work / (re.sub(r"\W+", "-", name) + ".log")
     command_read, command_write = os.pipe()
     reply_read, reply_write = os.pipe()
@@ -458,7 +471,7 @@ def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
     with open(log_path, "w") as log:
         process = subprocess.Popen(["bash", "-c",
             f'exec "$@" 3<&{command_read} 4>&{reply_write}', "bash",
-            str(binary), "-n", "volume.img"], cwd=work, env=env,
+            str(binary), "-n", image], cwd=work, env=env,
             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
             pass_fds=(command_read, reply_write))
         os.close(command_read)
@@ -466,6 +479,9 @@ def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
         replies = os.fdopen(reply_read, "rb", buffering=0)
         try:
             for command, must_fail in commands:
+                if callable(command):
+                    command()
+                    continue
                 os.write(command_write, command.encode() + b"\n")
                 ready, _, _ = select.select([replies], [], [], BFS_TIMEOUT)
                 if not ready:
@@ -483,9 +499,11 @@ def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
                     problems.append(f"bfs_shell stopped during '{command}'")
                     break
                 status = int(reply.strip() or b"0")
+                if statuses is not None:
+                    statuses[command] = status
                 if must_fail and status == 0:
                     problems.append(f"'{command}' succeeded but must fail")
-                elif not must_fail and status != 0:
+                elif must_fail is False and status != 0:
                     problems.append(f"'{command}' failed: {os.strerror(status)}"
                         if status > 0 else f"'{command}' failed: {status}")
         finally:
@@ -502,6 +520,169 @@ def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
         problems.append(f"exit status {process.returncode}")
     problems += [m.rstrip(":") for m in SANITIZER_MARKERS if m in output]
     return problems, output
+
+
+def checkfs_damage(output: str, runs: int) -> list[str]:
+    """What checkfs found wrong; it prints three counts per run."""
+    checks = re.findall(r"(\d+) blocks (not allocated|already set|could be "
+        r"freed)", output)
+    damage = []
+    if len(checks) < 3 * runs:
+        damage.append(f"checkfs reported {len(checks)} of {3 * runs} counts")
+    return damage + [f"checkfs: {n} blocks {what}" for n, what in checks
+        if n != "0"]
+
+
+READ_ONLY = "is read-only from now on"
+SYNC_FAILED = "couldn't sync"
+# More folders than fit in the log of the test volume (2048 blocks)
+FAULT_FOLDERS = 1000
+
+
+def bfs_log_range(image: pathlib.Path) -> tuple[int, int]:
+    """The first and the last byte of the log (disk_super_block in
+    haiku/src/add-ons/kernel/file_systems/bfs/bfs.h)."""
+    with open(image, "rb") as file:
+        file.seek(512)
+        block = file.read(512)
+    block_size, block_shift = struct.unpack_from("<II", block, 40)
+    ag_shift = struct.unpack_from("<i", block, 76)[0]
+    group, start, length = struct.unpack_from("<iHH", block, 88)
+    first = ((group << ag_shift) + start) << block_shift
+    return first, first + length * block_size - 1
+
+
+def bfs_inode_offset(image: pathlib.Path, name: str) -> int:
+    """Where the inode with this name is. Only for a name used once."""
+    data = image.read_bytes()
+    magic = struct.pack("<I", 0x3bbe0ad9)
+    found = [offset for offset in range(0, len(data), 2048)
+        if data[offset:offset + 4] == magic
+        and name.encode() + b"\0" in data[offset:offset + 2048]]
+    if len(found) != 1:
+        raise RuntimeError(f"{len(found)} inodes named {name}")
+    return found[0]
+
+
+def run_bfs_write_faults(binary: pathlib.Path, build: pathlib.Path,
+        result: Result) -> None:
+    """BFS on a disk that refuses writes: the volume becomes read-only, sync
+    reports it, and the next mount finds a volume without damage."""
+    work = build / "bfs" / "run"
+    faults = work / "faults.txt"
+    env = sanitizer_env(build)
+    env["R5_WRITE_FAULTS"] = str(faults)
+    log = bfs_log_range(work / "volume.img")
+    hint = "look in generated/quality/bfs/run; the logs start with fault-"
+
+    def arm(kind: str, first: int, last: int):
+        return lambda: faults.write_text(f"{kind} {first} {last}\n")
+
+    def session(name: str, commands: list, image: str,
+            statuses: dict | None = None) -> tuple[list[str], str]:
+        faults.unlink(missing_ok=True)
+        problems, output = fssh_session(binary, work, env, "fault-" + name,
+            commands, image, statuses)
+        faults.unlink(missing_ok=True)
+        return problems, output
+
+    def finish(name: str, problems: list[str], *outputs: str) -> None:
+        if problems:
+            for output in outputs:
+                lines = output.rstrip().splitlines()
+                print("\n".join(lines[:60] + ["..."] + lines[-120:]
+                    if len(lines) > 180 else lines))
+            result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
+        else:
+            result.passed.append(f"bfs: {name}")
+
+    # The log or the superblock refuses the next transaction.
+    for name, kind, first, last in (
+            ("write error in the log", "error", *log),
+            ("short write in the log", "short", *log),
+            ("write error in the superblock", "error", 512, 1023)):
+        print(f"== bfs: {name}")
+        image = "fault.img"
+        shutil.copy2(work / "volume.img", work / image)
+        problems, output = session(name, [
+            ("mkdir /myfs/before", False),
+            ("sync", False),
+            (arm(kind, first, last), None),
+            ("mkdir /myfs/lost", False),
+            ("sync", False),
+            ("mkdir /myfs/refused", True),
+            ("ls /myfs/before", False),
+            ("sync", False),
+            ("quit", False),
+        ], image)
+        if output.count(READ_ONLY) != 1:
+            problems.append(f"{output.count(READ_ONLY)} read-only messages")
+        if output.count(SYNC_FAILED) != 2:
+            problems.append(f"{output.count(SYNC_FAILED)} of 2 syncs failed")
+        again, output2 = session(name + ", mount again", [
+            ("mkdir /myfs/before", True),
+            ("mkdir /myfs/lost", False),
+            ("mkdir /myfs/refused", False),
+            ("checkfs", False),
+            ("quit", False),
+        ], image)
+        finish(name, problems + again + checkfs_damage(output2, 1), output,
+            output2)
+
+    # One bad metadata block: the volume works until the log is full.
+    name = "write error in a metadata block"
+    print(f"== bfs: {name}")
+    image = "fault.img"
+    shutil.copy2(work / "volume.img", work / image)
+    problems, output = session(name + ", prepare", [
+        ("mkdir /myfs/r5-bad-sector", False), ("mkdir /myfs/t", False),
+        ("sync", False), ("quit", False)], image)
+    bad = bfs_inode_offset(work / image, "r5-bad-sector")
+    commands = [(arm("error", bad, bad + 2047), None),
+        ("chmod 700 /myfs/r5-bad-sector", False)]
+    for i in range(FAULT_FOLDERS):
+        commands += [(f"mkdir /myfs/t/d{i}", None), ("sync", False)]
+    statuses: dict = {}
+    more, output = session(name, commands + [("quit", False)], image, statuses)
+    problems += more
+    made = [i for i in range(FAULT_FOLDERS)
+        if statuses.get(f"mkdir /myfs/t/d{i}") == 0]
+    if made != list(range(len(made))) or not 10 < len(made) < FAULT_FOLDERS:
+        problems.append(f"{len(made)} folders made, or not in a row")
+    if output.count(READ_ONLY) != 1:
+        problems.append(f"{output.count(READ_ONLY)} read-only messages")
+    more, output2 = session(name + ", mount again", [
+        ("ls /myfs/t", False), ("checkfs", False), ("quit", False)], image)
+    problems += more + checkfs_damage(output2, 1)
+    # Only the last folder may be gone: the log had no room for it.
+    kept = {int(n) for n in re.findall(r"\bd(\d+)$", output2, re.MULTILINE)}
+    if not set(made[:-1]) <= kept or not kept <= set(made):
+        problems.append(f"{len(kept)} of {len(made)} folders are left")
+    print(f"   read-only after {len(made)} folders, {len(kept)} are left")
+    finish(name, problems, output, output2)
+
+    # Making a volume on such a disk fails, and says so.
+    name = "initialize with a write error in the log"
+    print(f"== bfs: {name}")
+    arm("error", *log)()
+    init_env = sanitizer_env(build, "lsan-initialize.supp")
+    init_env["R5_WRITE_FAULTS"] = str(faults)
+    with open(work / "fault.img", "wb") as file:
+        file.truncate(64 * 1024 * 1024)
+    try:
+        process = subprocess.run([str(binary), "--initialize", "fault.img",
+            "R5 test", "block_size 2048"], cwd=work, env=init_env,
+            capture_output=True, text=True, timeout=BFS_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        result.fail(f"bfs: {name}: timed out after {BFS_TIMEOUT} s", hint)
+        return
+    finally:
+        faults.unlink(missing_ok=True)
+    output = process.stdout + process.stderr
+    problems = [m.rstrip(":") for m in SANITIZER_MARKERS if m in output]
+    if process.returncode != 1:
+        problems.append(f"exit status {process.returncode}, not 1")
+    finish(name, problems, output)
 
 
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
@@ -569,18 +750,14 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
             damage.append(f"tree/{name.as_posix()} read back differs or is "
                 "missing")
             break
-    checks = re.findall(r"(\d+) blocks (not allocated|already set|could be "
-        r"freed)", "".join(outputs))
-    bad = [c for c in checks if c[0] != "0"]
-    if len(checks) < 9:
-        damage.append(f"checkfs reported {len(checks)} of 9 counts")
-    damage += [f"checkfs: {n} blocks {what}" for n, what in bad]
+    damage += checkfs_damage("".join(outputs), 3)
     if damage:
         result.fail("bfs: " + "; ".join(damage), "BFS lost or changed data; "
             "run scripts/quality/host-tests.py --only bfs and look in "
             "generated/quality/bfs/run")
         return
     result.passed.append("bfs: bfs_shell volume test")
+    run_bfs_write_faults(binary, build, result)
 
 
 # #pragma mark - installcore

@@ -786,9 +786,15 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	if (status < B_OK)
 		return status;
 
-	Sync();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The transactions above are only in the log, and so on the disk, when this
+	// worked.
+	status = Sync();
 	opener.RemoveCache(true);
-	return B_OK;
+	return status;
+	// SPDX-SnippetEnd
 }
 
 

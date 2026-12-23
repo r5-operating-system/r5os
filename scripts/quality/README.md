@@ -26,6 +26,10 @@ and UBSan and runs it:
   and compares it byte for byte, deletes and renames, and runs `checkfs`
   again. `bfs_shell` runs in its non-interactive mode (`-n`), so every
   command's status is checked. Every count `checkfs` prints must be 0.
+  After that the same volume is used on a disk that refuses writes to the
+  log, the superblock or one metadata block (`bfs-write-faults.cpp`, put
+  between `bfs_shell` and its writes by the linker). The volume must become
+  read-only, `sync` must say so, and the next mount must find no damage.
 - **installcore**: every source in `distro/installcore` (shared with R5 Setup
   for Windows) compiles on Linux; a test in `distro/installcore/tests/*.cpp`
   is built against it and run. Skipped while the folder is not in the tree.
