@@ -58,6 +58,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** A new test program in QEMU (KVM), on the build before and after. Before: connecting again fails, 61,440 of 126,975 bytes arrive after `close()`, and the stress threads hang. After: all bytes arrive, and 45 seconds of connecting again, resets, full backlogs, `bind()` races and netstat (about two million connections on a full backlog) end without a panic. 600 UNIX socket pairs and 50 UNIX clients work and have their addresses, and a socket that goes from 127.0.0.1 to another host takes the address of the network card. Two independent reviews of the code; the findings are fixed. Not tested on hardware.
 
+## 2026-12-23 - Keyboard shortcuts: record a combination that is already in use
+
+**Problem.** In Settings, pressing a combination that already is a shortcut ran that shortcut instead of recording it (#5659). input_server's Shortcuts filter took the keys before Settings saw them.
+
+**What changed.** While the Keys field records, Settings asks input_server (`IS_R5_RECORD_KEYS`, through the Admin Kit, so the kernel names the sender) to leave shortcuts alone. input_server does this only for the person whose desktop is on screen, not under the lock or the administrator prompt, and for 60 seconds at most. It stops at the first recorded combination, when the program ends, and when another person comes on screen. The field stops after the same 60 seconds. `docs/MULTIUSER.md` describes it.
+
+**Limits.** A shortcut that is recorded twice asks whether to replace the first one, as before.
+
+**Tested.** Built, and run in QEMU (KVM). Ctrl+Alt+F9 opens DeskCalc; pressing it again in the Keys field of a new shortcut does not open DeskCalc, and Settings asks whether to replace it; after recording the shortcut works again.
+
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 
 **Problem.** Keyboard, Special keys showed a warning next to Option and Command on the default layout. US-International has right Alt as Option, so that it works as AltGr; that is how the layout is meant, not a mistake (#5676).
