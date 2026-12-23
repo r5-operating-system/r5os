@@ -28,6 +28,10 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Also.** The two folder types are no longer overwritten at every sign-in, so an icon the person gives a folder type stays.
 
+**Tested.** Built, and run in QEMU (KVM) over six starts of one account. An account with the old full copy and the icons of 20 December gets the new icons at its next sign-in, and so does an old account without that copy. A preferred application for a document type, a changed description, and the name given to an application installed in the same session stay. A type the system dropped goes, and stays when the person changed it. With a damaged base nothing of the person changes. The base is 126 KB, mode 0600, owned by the person. Two independent reviews of the code; their findings are fixed. Not tested: a full disk, a power cut during a sign-in, and the time it adds to a sign-in.
+
+**Not done.** Tracker itself writes the icons of four types (printers, print jobs, Disks and files without a type) into each account; an existing account keeps those ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).
+
 ## 2026-12-22 - Tracker and Deskbar icons: R5's windows
 
 **Problem.** The windows in both icons had thick gray beveled frames, which no longer look like the windows on screen.
