@@ -12,6 +12,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Sendan: copy and paste keep highlights and links
+
+**Problem.** Copy, paste and drag in Sendan's text lost the highlight behind the text and the address of a link. The pasted link still looked like one ([#5169](https://github.com/r5-operating-system/r5os/issues/5169)).
+
+**What changed.** `BRichTextView` puts them in R5's own rich text on the clipboard and in a drag (`application/x-vnd.R5-rich-text`), next to the pictures. A drag inside the message, which moves the text, keeps them too. Other programs get plain text with the link's text, as before.
+
+- Pasted text keeps its own highlights and links. In the middle of a highlight or a link it does not take over that one.
+- Drafts and the clipboard now share one piece of code that writes and reads highlights and links.
+
+**Limits.** Undo and Redo are still `BTextView`'s: text that Undo or Redo puts back has no highlight and no link address.
+
+**Tested.** On the host: `RichTextView.cpp` compiles with the cross compiler. **Not tested:** not built into an image, not tried on a screen yet.
+
 ## 2026-12-23 - Monitor data: no reading past the EDID, and modes that fit
 
 **Problem.** Two faults in the code that every graphics driver shares, both fixed first in RenkuOS.
