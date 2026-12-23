@@ -5,7 +5,7 @@
 // setlocale.cpp, locale_t.cpp and LocaleBackend.cpp and the add-on's backend,
 // on a stand-in for ICU. Start: scripts/test-setlocale-race.sh
 //
-//   locale_race <test>     race, fork, names, objects, memory or speed
+//   locale_race <test>     race, fork, names, objects, shared, memory or speed
 
 #include <algorithm>
 #include <atomic>
@@ -299,6 +299,65 @@ test_objects()
 }
 
 
+/*!	Several threads are the first to use one "C" locale: strtod_l() makes the
+	backend of it.
+*/
+static void
+test_shared()
+{
+	int before = gConverters;
+	for (int i = 0; i < 300; i++) {
+		locale_t locale = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+		std::atomic<int> waiting(8);
+		std::vector<std::thread> threads;
+		for (int j = 0; j < 8; j++) {
+			threads.emplace_back([locale, &waiting]() {
+				waiting--;
+				while (waiting > 0)
+					std::this_thread::yield();
+				if (strtod_l("2.5", NULL, locale) != 2.5)
+					fail("strtod_l()");
+				if (uselocale(locale) != LC_GLOBAL_LOCALE)
+					fail("uselocale()");
+				int result;
+				if (GetCurrentLocaleBackend()->Strcoll("a", "b", result)
+						!= B_OK || result >= 0) {
+					fail("strcoll() in a shared locale");
+				}
+				check_name(getlocalename_l(LC_ALL, locale));
+				freelocale(duplocale(locale));
+				uselocale(LC_GLOBAL_LOCALE);
+			});
+		}
+		for (std::thread& thread : threads)
+			thread.join();
+		freelocale(locale);
+	}
+	if (gConverters != before)
+		fail("converters left after shared locales");
+
+	// no memory for the backend or its data: an error, and it can be tried
+	// again and freed
+	locale_t locale = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+	for (int at = 0;; at++) {
+		sFailAt = at;
+		locale_t old = uselocale(locale);
+		bool failed = sFailAt < 0;
+		int error = errno;
+		sFailAt = -1;
+		if (old == (locale_t)0 && error != ENOMEM && error != B_NO_MEMORY)
+			fail("the error of uselocale()");
+		if (old == (locale_t)0 && uselocale((locale_t)0) != LC_GLOBAL_LOCALE)
+			fail("a failed uselocale() changed the locale");
+		if (!failed)
+			break;
+		uselocale(LC_GLOBAL_LOCALE);
+	}
+	uselocale(LC_GLOBAL_LOCALE);
+	freelocale(locale);
+}
+
+
 static void
 test_memory()
 {
@@ -344,21 +403,34 @@ test_memory()
 }
 
 
+static void
+one_mbrtowc()
+{
+	wchar_t wide;
+	size_t length;
+	gGlobalLocaleBackend->MultibyteToWchar(&wide, "a", 1, NULL, length);
+}
+
+
+static void
+one_strcoll()
+{
+	int result;
+	gGlobalLocaleBackend->Strcoll("alpha", "beta", result);
+}
+
+
 static double
-measure_once(int count)
+measure_once(void (*function)(), int count)
 {
 	static const long kCalls = 1000000;
 	std::vector<std::thread> threads;
 	timespec start, end;
 	clock_gettime(CLOCK_MONOTONIC, &start);
 	for (int i = 0; i < count; i++) {
-		threads.emplace_back([]() {
-			wchar_t wide;
-			size_t length;
-			for (long call = 0; call < kCalls; call++) {
-				gGlobalLocaleBackend->MultibyteToWchar(&wide, "a", 1, NULL,
-					length);
-			}
+		threads.emplace_back([function]() {
+			for (long call = 0; call < kCalls; call++)
+				function();
 		});
 	}
 	for (std::thread& thread : threads)
@@ -371,11 +443,11 @@ measure_once(int count)
 
 /*!	The best of ten: something else on the computer only makes it slower. */
 static double
-measure(int count)
+measure(void (*function)(), int count)
 {
 	double best = 1e9;
 	for (int i = 0; i < 10; i++)
-		best = std::min(best, measure_once(count));
+		best = std::min(best, measure_once(function, count));
 	return best;
 }
 
@@ -397,12 +469,19 @@ main(int argc, char** argv)
 		test_names();
 	else if (strcmp(test, "objects") == 0)
 		test_objects();
+	else if (strcmp(test, "shared") == 0)
+		test_shared();
 	else if (strcmp(test, "memory") == 0)
 		test_memory();
 	else if (strcmp(test, "speed") == 0) {
-		double one = measure(1);
-		printf("%.1f ns per character with 1 thread, %.1f ns with 8\n", one,
-			measure(8));
+		// printf() before the next call: the order of arguments is not fixed
+		printf("ns with 1 and 8 threads: mbrtowc() %.1f", measure(one_mbrtowc, 1));
+		printf(" %.1f,", measure(one_mbrtowc, 8));
+		printf(" strcoll() %.1f", measure(one_strcoll, 1));
+		printf(" %.1f,", measure(one_strcoll, 8));
+		setlocale(LC_ALL, "C");
+		printf(" in the C locale %.1f", measure(one_strcoll, 1));
+		printf(" %.1f\n", measure(one_strcoll, 8));
 	} else
 		fail("no such test:", test);
 

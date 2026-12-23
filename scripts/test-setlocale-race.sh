@@ -5,8 +5,9 @@
 # Host test for issue #5620: setlocale() from several threads, with
 # ThreadSanitizer and AddressSanitizer (scripts/icu-locale-host). Also: fork()
 # meanwhile, names kept after their thread ended, newlocale() and freelocale()
-# in a loop, and every allocation failing once. The last line is the time that
-# mbrtowc() needs before it calls ICU. Takes about 20 seconds.
+# in a loop, a "C" locale that several threads share, and every allocation
+# failing once. The last line is the time of mbrtowc() without ICU, and of
+# strcoll() with the stand-in's comparison. Takes about 20 seconds.
 #
 #   scripts/test-setlocale-race.sh           this tree: must pass
 #   scripts/test-setlocale-race.sh <dir>     the files in <dir> instead, from
@@ -54,8 +55,9 @@ build plain "" &
 wait
 [ -x "$out/thread" ] && [ -x "$out/address" ] && [ -x "$out/plain" ] || exit 1
 run thread race & run address race & wait
-for test in fork names objects memory; do run address $test & done
+for test in fork names objects shared memory; do run address $test & done
 wait
-run thread names; run thread objects; run plain fork
+run thread names; run thread objects; run thread shared
+run plain fork
 run plain speed
 [ ! -e "$out/failed" ]

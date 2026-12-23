@@ -94,7 +94,8 @@ SetLocaleLocker::~SetLocaleLocker()
 
 	sLoadLock is not among them, since the runtime loader's lock is taken
 	under it. A child that is forked while the add-on is loaded for the first
-	time loads it again.
+	time asks for it again, but the runtime loader can then give it an image
+	that is only half loaded: fork() does not wait for the loader.
 */
 extern "C" void
 __locale_before_fork(void)

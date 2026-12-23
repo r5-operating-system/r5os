@@ -54,8 +54,12 @@ duplocale(locale_t l)
 	newObj->backend = NULL;
 	newObj->databridge = NULL;
 
-	LocaleBackend* backend = (l == LC_GLOBAL_LOCALE) ?
-		gGlobalLocaleBackend : (LocaleBackend*)locObj->backend;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	LocaleBackend* backend = l == LC_GLOBAL_LOCALE ? gGlobalLocaleBackend
+		: __atomic_load_n(&locObj->backend, __ATOMIC_ACQUIRE);
+	// SPDX-SnippetEnd
 
 	if (backend == NULL)
 		return (locale_t)newObj;
@@ -211,6 +215,12 @@ newlocale(int category_mask, const char* locale, locale_t base)
 			if (databridge == NULL) {
 				errno = ENOMEM;
 				LocaleBackend::DestroyBackend(backend);
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				// base stays valid, and freelocale() must not free this again
+				backend = NULL;
+				// SPDX-SnippetEnd
 				if (newObject) {
 					delete localeObject;
 				}
@@ -238,6 +248,46 @@ newlocale(int category_mask, const char* locale, locale_t base)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Makes the backend of a locale that was made without one, the C locale.
+	Several threads can be the first to use it at the same time (issue #5620),
+	so it is made apart and put in place in one step, or thrown away when
+	another thread was faster. The lock is not held while it is made: that can
+	load the add-on, and take the lock of the runtime loader.
+*/
+static status_t
+create_c_backend(LocaleBackendData* locale)
+{
+	LocaleBackend* backend = NULL;
+	status_t status = LocaleBackend::CreateBackend(backend);
+	if (backend == NULL)
+		return status;
+
+	LocaleDataBridge* databridge = new (std::nothrow) LocaleDataBridge(false);
+	if (databridge == NULL) {
+		LocaleBackend::DestroyBackend(backend);
+		return ENOMEM;
+	}
+	backend->Initialize(databridge);
+
+	{
+		SetLocaleLocker locker;
+		if (locale->databridge == NULL) {
+			__atomic_store_n(&locale->backend, backend, __ATOMIC_RELEASE);
+			__atomic_store_n(&locale->databridge, databridge,
+				__ATOMIC_RELEASE);
+			return B_OK;
+		}
+	}
+	LocaleBackend::DestroyBackend(backend);
+	delete databridge;
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 extern "C" locale_t
 uselocale(locale_t newLoc)
 {
@@ -260,38 +310,32 @@ uselocale(locale_t newLoc)
 			appliedLoc = newLoc;
 		}
 
-		SetCurrentLocaleInfo((LocaleBackendData*)appliedLoc);
-
-		if (appliedLoc != NULL) {
-			LocaleDataBridge*& databridge = ((LocaleBackendData*)appliedLoc)->databridge;
-			// Happens when appliedLoc represents the C locale.
-			if (databridge == NULL) {
-				LocaleBackend*& backend = ((LocaleBackendData*)appliedLoc)->backend;
-				status_t status = LocaleBackend::CreateBackend(backend);
-				if (backend == NULL) {
-					if (status == B_MISSING_LIBRARY) {
-						// This means libroot-addon-icu is not available.
-						// Therefore, the global locale is still the C locale
-						// and cannot be set to any other locale. Do nothing.
-						return oldLoc;
-					}
-					errno = status;
-					return (locale_t)0;
-				}
-
-				databridge = new (std::nothrow) LocaleDataBridge(false);
-				if (databridge == NULL) {
-					LocaleBackend::DestroyBackend(backend);
-					errno = ENOMEM;
-					return (locale_t)0;
-				}
-
-				backend->Initialize(databridge);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// First the backend, so that a failure leaves the thread's locale.
+		LocaleBackendData* applied = (LocaleBackendData*)appliedLoc;
+		if (applied != NULL && __atomic_load_n(&applied->databridge,
+				__ATOMIC_ACQUIRE) == NULL) {
+			status_t status = create_c_backend(applied);
+			if (status != B_OK && status != B_MISSING_LIBRARY) {
+				errno = status;
+				return (locale_t)0;
 			}
-			databridge->ApplyToCurrentThread();
-		} else {
-			gGlobalLocaleDataBridge.ApplyToCurrentThread();
 		}
+
+		SetCurrentLocaleInfo(applied);
+
+		if (applied != NULL) {
+			LocaleDataBridge* databridge = __atomic_load_n(
+				&applied->databridge, __ATOMIC_ACQUIRE);
+			// Without libroot-addon-icu the global locale is still the C
+			// locale, and cannot be set to any other: nothing to do.
+			if (databridge != NULL)
+				databridge->ApplyToCurrentThread();
+		} else
+			gGlobalLocaleDataBridge.ApplyToCurrentThread();
+		// SPDX-SnippetEnd
 	}
 
 	return oldLoc;
@@ -301,8 +345,12 @@ uselocale(locale_t newLoc)
 extern "C" const char*
 getlocalename_l(int category, locale_t l)
 {
-	LocaleBackend* backend = (l == LC_GLOBAL_LOCALE) ?
-		gGlobalLocaleBackend : (LocaleBackend*)((LocaleBackendData*)l)->backend;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	LocaleBackend* backend = l == LC_GLOBAL_LOCALE ? gGlobalLocaleBackend
+		: __atomic_load_n(&((LocaleBackendData*)l)->backend, __ATOMIC_ACQUIRE);
+	// SPDX-SnippetEnd
 	if (backend == NULL)
 		return "POSIX";
 	return backend->SetLocale(category, NULL);

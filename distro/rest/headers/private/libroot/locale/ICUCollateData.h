@@ -10,12 +10,6 @@
 
 #include <unicode/coll.h>
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-#include <Referenceable.h>
-// SPDX-SnippetEnd
-
 
 namespace BPrivate {
 namespace Libroot {
@@ -45,27 +39,28 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// A comparison keeps the collator it started with when another
-			// thread sets the locale (issue #5620).
-			struct SharedCollator : BReferenceable {
-								SharedCollator(
-									U_NAMESPACE_QUALIFIER Collator* collator);
-	virtual						~SharedCollator();
-
-				U_NAMESPACE_QUALIFIER Collator*	fCollator;
-				const char*		fCharset;
+			// One for each locale that a program ever set, never freed, like the
+			// names (ICUName): a comparison only reads a pointer, and can go on
+			// with it while another thread sets the locale (issue #5620).
+			struct SharedCollator {
+				SharedCollator*	next;
+				U_NAMESPACE_QUALIFIER Collator*	collator;
+				const char*		charset;
+				char			locale[1];
 			};
 
-			void				_SetCollator(SharedCollator* collator);
-			// Returns false for the POSIX locale.
-			bool				_GetCollator(
-									BReference<SharedCollator>& _collator);
+	static	SharedCollator*		_FindCollator(const char* posixLocaleName);
+			// NULL for the POSIX locale
+			const SharedCollator*	_GetCollator() const
+									{ return __atomic_load_n(&fCollator,
+										__ATOMIC_ACQUIRE); }
 
 			status_t			_ToUnicodeString(const char* in,
 									U_NAMESPACE_QUALIFIER UnicodeString& out,
 									const char* charset);
 
-			BReference<SharedCollator>	fCollator;
+	static	SharedCollator*		sCollators;
+			const SharedCollator*	fCollator;
 // SPDX-SnippetEnd
 };
 

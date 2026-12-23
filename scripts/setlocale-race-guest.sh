@@ -22,7 +22,7 @@ say start
 chmod +x "$home/setlocale_stress"
 "$home/setlocale_stress" 20 > "$out/notes.txt" 2>&1
 code=$?
-grep -E "KiB more|mbrtowc" "$out/notes.txt" | while read -r line; do
+grep -E "KiB more|ns with" "$out/notes.txt" | while read -r line; do
 	say "5620 INFO $line"
 done
 if [ $code -eq 0 ] && grep -q '^PASS' "$out/notes.txt"; then

@@ -28,5 +28,6 @@ locale_t duplocale(locale_t locale);
 void freelocale(locale_t locale);
 locale_t uselocale(locale_t locale);
 const char* getlocalename_l(int category, locale_t locale);
+double strtod_l(const char* string, char** end, locale_t locale);
 }
 #endif

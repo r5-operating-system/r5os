@@ -8,12 +8,14 @@
 // with a double free in ICUCollateData. Start: scripts/setlocale-race-guest.sh
 // The argument is the number of seconds, 20 without one.
 // Meanwhile the program forks. Afterwards: names that are kept, newlocale() and
-// freelocale() in a loop, and the time mbrtowc() takes.
+// freelocale() in a loop, one locale in several threads, and the time
+// mbrtowc() and strcoll() take.
 
 #include <atomic>
 #include <langinfo.h>
 #include <locale.h>
 #include <OS.h>
+#include <sched.h>
 #include <sstream>
 #include <stdio.h>
 #include <stdlib.h>
@@ -133,6 +135,36 @@ check_names()
 }
 
 
+/*!	Eight threads are the first to use one "C" locale: strtod_l() makes the
+	backend of it.
+*/
+static void
+check_shared_locale()
+{
+	for (int i = 0; i < 50; i++) {
+		locale_t locale = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+		if (locale == (locale_t)0) {
+			fail("newlocale() of the C locale");
+			return;
+		}
+		std::atomic<int> waiting(8);
+		std::vector<std::thread> threads;
+		for (int j = 0; j < 8; j++) {
+			threads.emplace_back([locale, &waiting]() {
+				waiting--;
+				while (waiting > 0)
+					sched_yield();
+				if (strtod_l("2.5", NULL, locale) != 2.5)
+					fail("strtod_l()");
+			});
+		}
+		for (std::thread& thread : threads)
+			thread.join();
+		freelocale(locale);
+	}
+}
+
+
 static size_t
 team_memory()
 {
@@ -167,20 +199,36 @@ check_objects()
 }
 
 
+static void
+many_mbrtowc(int calls)
+{
+	mbstate_t state;
+	memset(&state, 0, sizeof(state));
+	wchar_t wide;
+	for (int call = 0; call < calls; call++)
+		mbrtowc(&wide, "a", 1, &state);
+}
+
+
+static void
+many_strcoll(int calls)
+{
+	static std::atomic<int> sum;
+	int before = 0;
+	for (int call = 0; call < calls; call++)
+		before += strcoll("alpha", "beta") < 0;
+	sum += before;
+}
+
+
 static double
-measure_mbrtowc(int count)
+measure(void (*function)(int), int count)
 {
 	static const int kCalls = 1000000;
 	std::vector<std::thread> threads;
 	bigtime_t start = system_time();
 	for (int i = 0; i < count; i++) {
-		threads.emplace_back([]() {
-			mbstate_t state;
-			memset(&state, 0, sizeof(state));
-			wchar_t wide;
-			for (int call = 0; call < kCalls; call++)
-				mbrtowc(&wide, "a", 1, &state);
-		});
+		threads.emplace_back(function, kCalls);
 	}
 	for (std::thread& thread : threads)
 		thread.join();
@@ -209,11 +257,15 @@ main(int argc, char** argv)
 		thread.join();
 
 	check_names();
+	check_shared_locale();
 	check_objects();
 	setlocale(LC_ALL, "en_US.UTF-8");
-	double one = measure_mbrtowc(1);
+	double one = measure(&many_mbrtowc, 1);
 	printf("mbrtowc(): %.0f ns with 1 thread, %.0f ns with 8\n", one,
-		measure_mbrtowc(8));
+		measure(&many_mbrtowc, 8));
+	one = measure(&many_strcoll, 1);
+	printf("strcoll(): %.0f ns with 1 thread, %.0f ns with 8\n", one,
+		measure(&many_strcoll, 8));
 
 	printf("%s %ld rounds, %ld failures\n",
 		sFailures == 0 && sRounds > 0 ? "PASS" : "FAIL", sRounds.load(),
