@@ -2138,6 +2138,15 @@ SetupWindow::_Restart()
 }
 
 
+/*!	True while a task writes to the disk or puts it back. */
+bool
+SetupWindow::_Writing() const
+{
+	return fFlow != NULL && fFlow->Busy() && (fScreen == SCREEN_INSTALLING
+		|| fScreen == SCREEN_RESUME || fScreen == SCREEN_REMOVE);
+}
+
+
 void
 SetupWindow::_FlowEvent(FlowEvent* event)
 {
@@ -2152,6 +2161,7 @@ SetupWindow::_FlowEvent(FlowEvent* event)
 		return;
 	}
 	fFlow->Joined();
+	ShutdownBlockReasonDestroy(fWindow);
 	if (!event->error.empty())
 		_Log("Error: " + event->error);
 	if (!event->detail.empty())
@@ -2668,12 +2678,24 @@ SetupWindow::_Message(UINT message, WPARAM wParam, LPARAM lParam)
 
 		case WM_CLOSE:
 			// Never while R5 is written or put back.
-			if (fFlow != NULL && fFlow->Busy() && (fScreen == SCREEN_INSTALLING
-					|| fScreen == SCREEN_RESUME || fScreen == SCREEN_REMOVE))
+			if (_Writing())
 				return 0;
 			fModel.ClearPassword();
 			DestroyWindow(fWindow);
 			return 0;
+
+		case WM_QUERYENDSESSION:
+			// Windows shows this line and lets the person choose: wait, or
+			// shut down anyway. The journal undoes the rest later.
+			if (_Writing()) {
+				ShutdownBlockReasonCreate(fWindow, fScreen
+						== SCREEN_INSTALLING && !fUndoing
+					? L"R5 is being installed. Wait until it is done."
+					: L"R5 Setup is changing the disk. Wait until it is "
+						L"done.");
+				return FALSE;
+			}
+			return TRUE;
 
 		case WM_DESTROY:
 			PostQuitMessage(0);

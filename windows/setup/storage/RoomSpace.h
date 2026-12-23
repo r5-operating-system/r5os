@@ -46,5 +46,21 @@ int		r5_find_esp(StorageSession& storage, char letter, DiskInfo& disk,
 			PartitionInfo& partition, std::string& volume,
 			std::string& error);
 
+/*!	True when the EFI system partition \a volume holds the start files of
+	another system than Windows (Linux, another loader): \a folder is its
+	name in EFI. R5 does not install there (the installer's rule).
+*/
+bool	r5_esp_has_other_system(const std::string& volume,
+			std::string& folder);
+
+/*!	Moves the complete file \a temporary to \a path and waits for the disk,
+	so a power cut leaves the old file or the new one, never half of one.
+*/
+bool	r5_replace_file(const std::string& temporary,
+			const std::string& path);
+
+/*!	False only when \a path does not exist; an error counts as there. */
+bool	r5_file_there(const std::string& path);
+
 
 #endif	// R5_ROOM_SPACE_H

@@ -34,6 +34,7 @@
 #include <vector>
 
 #include <windows.h>
+#include <io.h>
 #include <winioctl.h>
 
 #include "R5EfiBoot.h"
@@ -119,7 +120,8 @@ from_hex(const std::string& text)
 static bool
 write_journal(const char* path, const Journal& journal)
 {
-	FILE* file = fopen(path, "w");
+	std::string temporary = std::string(path) + ".new";
+	FILE* file = fopen(temporary.c_str(), "w");
 	if (file == NULL)
 		return false;
 	fprintf(file, "esp_volume=%s\nloader_written=%d\nfolder_made=%d\n"
@@ -132,8 +134,10 @@ write_journal(const char* path, const Journal& journal)
 		journal.orderExisted, to_hex(journal.oldOrder).c_str(),
 		to_hex(journal.newOrder).c_str(), journal.bootNextExisted,
 		to_hex(journal.oldBootNext).c_str());
-	bool ok = fflush(file) == 0;
-	return fclose(file) == 0 && ok;
+	bool ok = fflush(file) == 0
+		&& FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file)));
+	ok = fclose(file) == 0 && ok;
+	return ok && r5_replace_file(temporary, path);
 }
 
 
@@ -251,7 +255,9 @@ public:
 			guid != NULL ? guid : kGlobalGuid, value != NULL && !value->empty()
 				? (void*)&(*value)[0] : NULL,
 			value != NULL ? (DWORD)value->size() : 0,
-			kBootVariableAttributes) != 0;
+			kBootVariableAttributes) != 0
+			// Deleted already, by an undo before this one.
+			|| (value == NULL && GetLastError() == ERROR_ENVVAR_NOT_FOUND);
 	}
 
 private:
@@ -621,6 +627,37 @@ exists(const std::string& path)
 }
 
 
+/*!	EFI\R5 as the journal says it was: the loader kept from before in its
+	place again, or none. A stop before the old loader was put aside leaves
+	that one where it is. True when there is nothing left to do.
+*/
+static bool
+take_loader_back(const Journal& journal)
+{
+	std::string folder = journal.espVolume + "EFI\\" R5_EFI_LOADER_FOLDER;
+	std::string target = folder + "\\" R5_EFI_LOADER_NAME_X64;
+	std::string previous = folder + "\\R5X64_r5prev.EFI";
+	if (!exists(journal.espVolume + "EFI") && !exists(journal.espVolume)) {
+		fprintf(stderr, "the EFI system partition was not found\n");
+		return false;
+	}
+	DeleteFileA((target + ".r5-setup").c_str());
+	bool ok = true;
+	if (journal.oldLoaderKept) {
+		if (exists(previous))
+			ok = r5_replace_file(previous, target);
+	} else if (exists(target))
+		ok = DeleteFileA(target.c_str()) != 0;
+	// A folder with someone else's file in it stays.
+	if (journal.folderMade && exists(folder)
+		&& !RemoveDirectoryA(folder.c_str())
+		&& GetLastError() != ERROR_DIR_NOT_EMPTY) {
+		ok = false;
+	}
+	return ok;
+}
+
+
 /*!	Step 7: R5's loader into EFI\R5, written under a temporary name and
 	renamed when complete. A loader already there is kept as
 	R5X64_r5prev.EFI until the undo or the next install.
@@ -639,26 +676,11 @@ write_loader(StorageSession& storage, const char* image, char letter,
 	// Another system's start files next to Windows' (Linux, another
 	// loader): R5 does not install there (the installer's rule).
 	std::string efi = esp.volume + "EFI";
-	WIN32_FIND_DATAA found;
-	HANDLE search = FindFirstFileA((efi + "\\*").c_str(), &found);
-	if (search != INVALID_HANDLE_VALUE) {
-		do {
-			if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0
-				|| strcmp(found.cFileName, ".") == 0
-				|| strcmp(found.cFileName, "..") == 0) {
-				continue;
-			}
-			printf("EFI\\%s\n", found.cFileName);
-			if (r5_esp_folder_is_system(found.cFileName)
-				&& _stricmp(found.cFileName, "Microsoft") != 0) {
-				fprintf(stderr, "the EFI system partition holds the start "
-					"files of a system other than Windows (EFI\\%s)\n",
-					found.cFileName);
-				FindClose(search);
-				return 1;
-			}
-		} while (FindNextFileA(search, &found));
-		FindClose(search);
+	std::string other;
+	if (r5_esp_has_other_system(esp.volume, other)) {
+		fprintf(stderr, "the EFI system partition holds the start files of a "
+			"system other than Windows (EFI\\%s)\n", other.c_str());
+		return 1;
 	}
 
 	Journal journal;
@@ -670,6 +692,13 @@ write_loader(StorageSession& storage, const char* image, char letter,
 	journal.folderMade = !exists(folder);
 	journal.oldLoaderKept = exists(target);
 	journal.loaderWritten = true;
+	// One kept by an earlier install: the undo would take it for this one's.
+	if (journal.oldLoaderKept && exists(previous)
+		&& !DeleteFileA(previous.c_str())) {
+		fprintf(stderr, "%s cannot be removed (%lu)\n", previous.c_str(),
+			GetLastError());
+		return 1;
+	}
 	if (!write_journal(journalPath, journal)) {
 		fprintf(stderr, "cannot write the journal\n");
 		return 1;
@@ -698,13 +727,9 @@ write_loader(StorageSession& storage, const char* image, char letter,
 	if (!ok) {
 		fprintf(stderr, "writing the loader failed (%lu); undoing\n",
 			GetLastError());
-		DeleteFileA(temporary.c_str());
-		DeleteFileA(target.c_str());
-		if (journal.oldLoaderKept)
-			MoveFileExA(previous.c_str(), target.c_str(), 0);
-		if (journal.folderMade)
-			RemoveDirectoryA(folder.c_str());
-		DeleteFileA(journalPath);
+		// The journal stays when this did not work, for the undo.
+		if (take_loader_back(journal))
+			DeleteFileA(journalPath);
 		return 1;
 	}
 	printf("Wrote %s (%zu bytes, read back the same)\n", target.c_str(),
@@ -880,6 +905,13 @@ write_entry(StorageSession& storage, char letter, const char* journalPath,
 static int
 undo(const char* journalPath, Variables& variables)
 {
+	// The journal is there before the first change; a loader that could not
+	// be written took it back itself.
+	DeleteFileA((std::string(journalPath) + ".new").c_str());
+	if (!r5_file_there(journalPath)) {
+		printf("No journal: nothing to undo\n");
+		return 0;
+	}
 	Journal journal;
 	if (!read_journal(journalPath, journal)) {
 		fprintf(stderr, "cannot read the journal %s\n", journalPath);
@@ -934,17 +966,7 @@ undo(const char* journalPath, Variables& variables)
 			printf("Start entry %s taken back\n", optionName.c_str());
 	}
 	if (journal.loaderWritten && !journal.espVolume.empty()) {
-		std::string folder = journal.espVolume + "EFI\\" R5_EFI_LOADER_FOLDER;
-		std::string target = folder + "\\" R5_EFI_LOADER_NAME_X64;
-		std::string previous = folder + "\\R5X64_r5prev.EFI";
-		DeleteFileA((target + ".r5-setup").c_str());
-		if (exists(target) && !DeleteFileA(target.c_str()))
-			result = 1;
-		if (journal.oldLoaderKept && exists(previous)
-			&& !MoveFileExA(previous.c_str(), target.c_str(), 0)) {
-			result = 1;
-		}
-		if (journal.folderMade && !RemoveDirectoryA(folder.c_str()))
+		if (!take_loader_back(journal))
 			result = 1;
 		if (result == 0)
 			printf("Loader taken back\n");

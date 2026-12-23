@@ -30,6 +30,9 @@ static const wchar_t* kRunOnceValue = L"R5 Setup";
 static const wchar_t* kFolderSecurity
 	= L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 static const char* kStateName = "state";
+static const wchar_t* kProgramPattern = L"R5Setup*.exe";
+// Copies of R5 Setup that still wait for a restart to be deleted.
+static const int kMostPrograms = 100;
 static const int kStateVersion = 1;
 
 
@@ -84,6 +87,13 @@ SetupState::Folder()
 
 
 std::string
+SetupState::DownloadFolder()
+{
+	return Folder() + "\\download";
+}
+
+
+std::string
 SetupState::RoomJournal()
 {
 	return Folder() + "\\room.journal";
@@ -97,8 +107,51 @@ SetupState::StartJournal()
 }
 
 
+/*!	Deletes the files in \a folder that match \a pattern, and with
+	\a remove the folder too. Folders in it stay: R5 Setup makes none. A
+	link in the folder's place is removed, not followed. A program that still
+	runs goes at the next restart, and with it the folder. True when
+	everything is gone, or will be.
+*/
+static bool
+delete_files(const std::wstring& folder, const wchar_t* pattern, bool remove)
+{
+	DWORD attributes = GetFileAttributesW(folder.c_str());
+	if (attributes == INVALID_FILE_ATTRIBUTES)
+		return true;
+	if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+		return RemoveDirectoryW(folder.c_str()) != 0;
+
+	bool ok = true;
+	bool later = false;
+	WIN32_FIND_DATAW entry;
+	HANDLE find = FindFirstFileW((folder + L"\\" + pattern).c_str(), &entry);
+	if (find != INVALID_HANDLE_VALUE) {
+		do {
+			if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+				continue;
+			std::wstring path = folder + L"\\" + entry.cFileName;
+			if (DeleteFileW(path.c_str()))
+				continue;
+			if (MoveFileExW(path.c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT))
+				later = true;
+			else
+				ok = false;
+		} while (FindNextFileW(find, &entry));
+		FindClose(find);
+	}
+	if (!remove || !ok)
+		return ok;
+	if (later) {
+		return MoveFileExW(folder.c_str(), NULL, MOVEFILE_DELAY_UNTIL_REBOOT)
+			!= 0;
+	}
+	return RemoveDirectoryW(folder.c_str()) != 0;
+}
+
+
 int
-SetupState::Begin(const std::string& command)
+SetupState::Begin(const std::string& program, const std::string& arguments)
 {
 	if (fInitStatus == 0) {
 		fLastError = "an install is already in the journal";
@@ -116,25 +169,75 @@ SetupState::Begin(const std::string& command)
 			SDDL_REVISION_1, &attributes.lpSecurityDescriptor, NULL)) {
 		return _SetError("the folder's security", GetLastError());
 	}
-	BOOL made = CreateDirectoryW(widen(folder).c_str(), &attributes);
-	DWORD error = GetLastError();
-	LocalFree(attributes.lpSecurityDescriptor);
-	if (!made) {
-		// Someone else may have made it, with their own rights on it: R5
-		// Setup only uses a folder it made itself.
-		if (error == ERROR_ALREADY_EXISTS) {
-			fLastError = "\"" + folder + "\" is already there; remove it "
-				"and start R5 Setup again";
-			return -1;
-		}
-		return _SetError("the journal's folder", error);
+	BOOL ok = CreateDirectoryW(widen(folder).c_str(), &attributes);
+	DWORD error = ok ? ERROR_SUCCESS : GetLastError();
+	bool foreign = false;
+	if (error == ERROR_ALREADY_EXISTS) {
+		// An earlier R5 Setup left it: used again, with only the rights R5
+		// Setup gives it. Someone else may have made it, with their own
+		// rights on it: that one is not used.
+		foreign = !_FolderTrusted();
+		ok = !foreign && SetFileSecurityW(widen(folder).c_str(),
+			DACL_SECURITY_INFORMATION, attributes.lpSecurityDescriptor);
+		error = ok ? ERROR_SUCCESS : GetLastError();
 	}
+	LocalFree(attributes.lpSecurityDescriptor);
+	if (foreign) {
+		fLastError = "\"" + folder + "\" was not made by R5 Setup; remove "
+			"it and start R5 Setup again";
+		return -1;
+	}
+	if (!ok)
+		return _SetError("the journal's folder", error);
+	// Old journals say nothing about this install.
+	if (!_Empty(true))
+		return _SetError("the journal's folder", GetLastError());
+
+	std::string copy;
+	if (_CopyProgram(program, copy) != 0)
+		return -1;
 	fStep = STEP_JOURNAL;
-	fCommand = command;
+	fCommand = "\"" + copy + "\" " + arguments;
 	if (_Write() != 0 || KeepResume() != 0)
 		return -1;
 	fInitStatus = 0;
 	return 0;
+}
+
+
+/*!	RunOnce starts this copy with an administrator's rights. The program
+	itself is often in Downloads, where every program of that person can
+	replace it. An earlier copy may still wait for the restart that deletes
+	it, so the copy gets a name that is not in use.
+*/
+int
+SetupState::_CopyProgram(const std::string& program, std::string& copy)
+{
+	for (int i = 1; i <= kMostPrograms; i++) {
+		char name[32];
+		snprintf(name, sizeof(name), "\\R5Setup%d.exe", i);
+		copy = Folder() + name;
+		if (CopyFileW(widen(program).c_str(), widen(copy).c_str(), TRUE))
+			return 0;
+		if (GetLastError() != ERROR_FILE_EXISTS)
+			break;
+	}
+	return _SetError("the copy of R5 Setup", GetLastError());
+}
+
+
+/*!	Empties the folder: the download, the journals and the copies of R5
+	Setup. The folder itself stays.
+*/
+bool
+SetupState::_Empty(bool keepDownload)
+{
+	std::wstring folder = widen(Folder());
+	return (keepDownload
+			|| delete_files(widen(DownloadFolder()), L"*", true))
+		&& delete_files(folder, kProgramPattern, false)
+		&& delete_files(folder, L"*.journal*", false)
+		&& delete_files(folder, L"state*", false);
 }
 
 
@@ -208,30 +311,36 @@ SetupState::HasResume() const
 
 
 int
-SetupState::Finish()
+SetupState::Finish(bool keepDownload)
 {
 	LSTATUS status = RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, kRunOnceKey,
 		kRunOnceValue);
 	if (status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND)
 		return _SetError("the RunOnce entry", status);
-	std::string folder = Folder();
-	const std::string files[] = {
-		folder + "\\" + kStateName, RoomJournal(), StartJournal(),
-		folder + "\\" + kStateName + ".new"
-	};
-	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
-		if (!DeleteFileW(widen(files[i]).c_str())
-			&& GetLastError() != ERROR_FILE_NOT_FOUND) {
-			return _SetError(files[i].c_str(), GetLastError());
-		}
-	}
-	if (!RemoveDirectoryW(widen(folder).c_str())
+	// The state first: without it there is no install to undo, whatever
+	// else stays behind.
+	std::string state = Folder() + "\\" + kStateName;
+	if (!DeleteFileW(widen(state).c_str())
 		&& GetLastError() != ERROR_FILE_NOT_FOUND) {
-		return _SetError("the journal's folder", GetLastError());
+		return _SetError("the journal", GetLastError());
 	}
 	fInitStatus = 1;
 	fStep = 0;
+	if (!_Empty(keepDownload)
+		|| (!keepDownload
+			&& !delete_files(widen(Folder()), kProgramPattern, true))) {
+		return _SetError("the journal's folder", GetLastError());
+	}
 	return 0;
+}
+
+
+void
+SetupState::CleanUp()
+{
+	SetupState state;
+	if (state.InitCheck() == 1 && _FolderTrusted())
+		state.Finish();
 }
 
 

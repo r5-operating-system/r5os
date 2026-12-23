@@ -175,7 +175,8 @@ add_executable(r5-room storage/r5_room.cpp storage/StorageSession.cpp
 	storage/RoomSpace.cpp)
 target_include_directories(r5-room PRIVATE storage ${INSTALLCORE})
 target_compile_options(r5-room PRIVATE -Wall)
-target_link_libraries(r5-room PRIVATE ole32 oleaut32 wbemuuid -static)
+target_link_libraries(r5-room PRIVATE r5_installcore ole32 oleaut32 wbemuuid
+	-static)
 
 # r5-start: R5's loader on the EFI system partition and the firmware's
 # start entry, with the installer's bytes (distro/installcore/R5EfiBoot.h).

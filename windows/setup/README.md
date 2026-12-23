@@ -114,14 +114,16 @@ The comparison expects exactly those differences and reads them back.
 
 `state/SetupState` is step 3 of the design's section 5. Neither file nor entry ever holds a password.
 
-- **The folder:** `%ProgramData%\R5 Setup`. It is made owned by the administrators, with rights for SYSTEM and the administrators only, not inherited. A folder that already exists is refused, and a folder owned by anyone else is never read.
+- **The folder:** `%ProgramData%\R5 Setup`. It is made owned by the administrators, with rights for SYSTEM and the administrators only, not inherited. A folder an earlier R5 Setup left is used again, with those rights set again; a folder owned by anyone else is refused and never read.
 - **What it holds:**
   - `state`: the step reached, written under a temporary name and moved over the old one;
-  - the journals of `r5-room` and `r5-start`.
+  - the journals of `r5-room` and `r5-start`, written the same way. They name the disk and the Windows volume by their GUIDs, because Windows can number the disks differently at the next start;
+  - a copy of `R5Setup.exe`, the one `RunOnce` starts: the program itself is often in Downloads, where any program of that person can replace it;
+  - `download`, which stays after an undo until R5 Setup closes, so that Try again goes on with it.
 - **RunOnce:** while the journal exists, an `HKLM` `RunOnce` entry starts R5 Setup at the next sign-in. Windows removes such an entry before running it, so R5 Setup puts it back (`KeepResume()`) when it starts from it and the journal is still there.
 - **When done:** `Finish()` removes the journal, the folder and the entry.
 
-`r5-state begin <command> | step <n> | show | resume | done` does the calls on their own, for the test.
+`r5-state begin <program> <arguments> | step <n> | show | resume | done` does the calls on their own, for the test.
 
 ## Step 10: uninstall
 

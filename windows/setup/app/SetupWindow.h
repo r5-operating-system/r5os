@@ -122,6 +122,7 @@ private:
 			void		_Next();
 			void		_Back();
 			void		_Left();
+			bool		_Writing() const;
 			void		_FlowEvent(FlowEvent* event);
 			void		_AccountChanged(int id);
 			bool		_AccountValid() const;

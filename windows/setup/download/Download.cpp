@@ -419,8 +419,8 @@ download_file(Http& http, const std::string& url, const std::string& path,
 		FlushFileBuffers(file);
 		CloseHandle(file);
 		if (read < 0) {
-			error = windows_error("The download stopped. R5 Setup continues "
-				"where it stopped next time", GetLastError());
+			error = windows_error("The download stopped. Try again to "
+				"continue where it stopped", GetLastError());
 			return 1;
 		}
 	} else {
@@ -440,11 +440,85 @@ download_file(Http& http, const std::string& url, const std::string& path,
 }
 
 
+static bool
+read_file(const std::string& path, std::string& data, size_t limit)
+{
+	HANDLE file = CreateFileW(wide(path).c_str(), GENERIC_READ,
+		FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return false;
+	char buffer[4096];
+	DWORD read;
+	bool ok = true;
+	data.clear();
+	while (ReadFile(file, buffer, sizeof(buffer), &read, NULL) && read > 0) {
+		data.append(buffer, read);
+		if (data.size() > limit) {
+			ok = false;
+			break;
+		}
+	}
+	CloseHandle(file);
+	return ok;
+}
+
+
+/*!	The files in \a folder all have the same names in every release. The
+	file RELEASE says which one they are from; those of another release are
+	deleted, and so are the checksums: they are small, and a damaged one
+	would refuse every image.
+*/
+static int
+prepare_folder(const std::string& folder, const std::string& tag,
+	std::string& error)
+{
+	std::string mark = folder + "\\RELEASE";
+	std::string have;
+	bool same = read_file(mark, have, 256) && have == tag;
+	const std::string image = folder + "\\" + R5_IMAGE_NAME;
+	const std::string xz = folder + "\\" + R5_IMAGE_XZ_NAME;
+	const std::string sums = folder + "\\" + R5_SUMS_NAME;
+	const std::string signature = folder + "\\" + R5_SUMS_SIG_NAME;
+	std::vector<std::string> old = { sums, sums + ".part", signature,
+		signature + ".part" };
+	if (!same) {
+		old.insert(old.end(), { mark, xz, xz + ".part", image,
+			image + ".part" });
+	}
+	for (const std::string& path : old) {
+		if (!DeleteFileW(wide(path).c_str())
+			&& GetLastError() != ERROR_FILE_NOT_FOUND) {
+			error = windows_error(("Can't delete " + path).c_str(),
+				GetLastError());
+			return 1;
+		}
+	}
+	if (same)
+		return 0;
+
+	HANDLE file = CreateFileW(wide(mark).c_str(), GENERIC_WRITE, 0, NULL,
+		CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	DWORD written = 0;
+	bool ok = file != INVALID_HANDLE_VALUE
+		&& WriteFile(file, tag.data(), (DWORD)tag.size(), &written, NULL)
+		&& written == tag.size();
+	if (!ok) {
+		error = windows_error(("Can't write " + mark).c_str(),
+			GetLastError());
+	}
+	if (file != INVALID_HANDLE_VALUE)
+		CloseHandle(file);
+	return ok ? 0 : 1;
+}
+
+
 int
 r5_release_download(const ReleaseInfo& info, const std::string& folder,
 	const ProgressFunction& progress, std::string& error)
 {
 	CreateDirectoryW(wide(folder).c_str(), NULL);
+	if (prepare_folder(folder, info.tag, error) != 0)
+		return 1;
 	Http http;
 	int64_t done = 0;
 	int64_t total = info.xzBytes;
@@ -508,29 +582,6 @@ private:
 };
 
 }	// namespace
-
-
-static bool
-read_file(const std::string& path, std::string& data, size_t limit)
-{
-	HANDLE file = CreateFileW(wide(path).c_str(), GENERIC_READ,
-		FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-	if (file == INVALID_HANDLE_VALUE)
-		return false;
-	char buffer[4096];
-	DWORD read;
-	bool ok = true;
-	data.clear();
-	while (ReadFile(file, buffer, sizeof(buffer), &read, NULL) && read > 0) {
-		data.append(buffer, read);
-		if (data.size() > limit) {
-			ok = false;
-			break;
-		}
-	}
-	CloseHandle(file);
-	return ok;
-}
 
 
 // The R5 release key, from distro/release/r5-release-key.pem, built into

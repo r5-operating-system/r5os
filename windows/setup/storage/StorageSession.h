@@ -37,6 +37,7 @@ struct DiskInfo {
 	uint16_t	busType;			// 7 USB
 	uint32_t	logicalSectorSize;
 	uint16_t	healthStatus;		// 0 healthy, 1 warning, 2 unhealthy
+	std::string	guid;				// "{...}", the GPT's own GUID
 	std::string	path;
 };
 
@@ -75,6 +76,10 @@ public:
 			int					FindPartition(char driveLetter,
 									PartitionInfo& partition);
 			int					GetDisk(uint32_t number, DiskInfo& disk);
+			// The disk with that GPT GUID: Windows may give a disk another
+			// number at the next start.
+			int					FindDisk(const std::string& guid,
+									DiskInfo& disk);
 			int					GetPartitions(uint32_t diskNumber,
 									std::vector<PartitionInfo>& partitions);
 

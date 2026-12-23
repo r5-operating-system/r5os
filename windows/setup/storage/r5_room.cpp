@@ -17,9 +17,11 @@
 	r5-room remove <drive letter>
 
 	"make" writes the journal before each change, so "undo" (and a failed
-	"make", which undoes at once) knows what was made. Undo deletes only a
-	partition at the offset the journal names that has R5's or the
-	recovery partition's type, then gives the Windows volume its old size.
+	"make", which undoes at once) knows what was made. Undo finds the
+	disk and the Windows volume by their own GUIDs, deletes only a partition
+	at the offset the journal names that has R5's or the recovery
+	partition's type, then gives the Windows volume its old size. Without a
+	journal nothing was changed, and there is nothing to undo.
 
 	"remove" is the uninstall's step 4 and 5 (section 7) without a journal:
 	on the disk of the Windows volume, every R5 partition that the recovery
@@ -68,7 +70,6 @@ struct Plan {
 struct Journal {
 	Journal()
 		:
-		disk(0),
 		windowsOffset(0),
 		windowsOldSize(0),
 		windowsNewSize(0),
@@ -78,7 +79,8 @@ struct Journal {
 	{
 	}
 
-	uint32_t	disk;
+	std::string	diskGuid;
+	std::string	windowsGuid;
 	int64_t		windowsOffset;
 	int64_t		windowsOldSize;
 	int64_t		windowsNewSize;
@@ -100,19 +102,22 @@ print_size(const char* what, int64_t bytes)
 static bool
 write_journal(const char* path, const Journal& journal)
 {
-	FILE* file = fopen(path, "w");
+	std::string temporary = std::string(path) + ".new";
+	FILE* file = fopen(temporary.c_str(), "w");
 	if (file == NULL)
 		return false;
 
-	fprintf(file, "disk=%u\nwindows_offset=%lld\nwindows_old_size=%lld\n"
-		"windows_new_size=%lld\nr5_offset=%lld\nrecovery_offset=%lld\n"
-		"step=%d\n", journal.disk, (long long)journal.windowsOffset,
+	fprintf(file, "disk_guid=%s\nwindows_guid=%s\nwindows_offset=%lld\n"
+		"windows_old_size=%lld\nwindows_new_size=%lld\nr5_offset=%lld\n"
+		"recovery_offset=%lld\nstep=%d\n", journal.diskGuid.c_str(),
+		journal.windowsGuid.c_str(), (long long)journal.windowsOffset,
 		(long long)journal.windowsOldSize, (long long)journal.windowsNewSize,
 		(long long)journal.r5Offset, (long long)journal.recoveryOffset,
 		journal.step);
 	bool ok = fflush(file) == 0
 		&& FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file)));
-	return fclose(file) == 0 && ok;
+	ok = fclose(file) == 0 && ok;
+	return ok && r5_replace_file(temporary, path);
 }
 
 
@@ -130,9 +135,12 @@ read_journal(const char* path, Journal& journal)
 		if (value == NULL)
 			continue;
 		*value++ = '\0';
+		value[strcspn(value, "\r\n")] = '\0';
 		long long number = atoll(value);
-		if (strcmp(line, "disk") == 0)
-			journal.disk = (uint32_t)number;
+		if (strcmp(line, "disk_guid") == 0)
+			journal.diskGuid = value;
+		else if (strcmp(line, "windows_guid") == 0)
+			journal.windowsGuid = value;
 		else if (strcmp(line, "windows_offset") == 0)
 			journal.windowsOffset = number;
 		else if (strcmp(line, "windows_old_size") == 0)
@@ -150,7 +158,7 @@ read_journal(const char* path, Journal& journal)
 		found++;
 	}
 	fclose(file);
-	return found == 7;
+	return found == 8;
 }
 
 
@@ -226,15 +234,28 @@ find_at(StorageSession& storage, uint32_t disk, int64_t offset,
 static int
 undo(StorageSession& storage, const char* journalPath)
 {
+	// The journal is there before the first change and goes after the last
+	// one is taken back.
+	DeleteFileA((std::string(journalPath) + ".new").c_str());
+	if (!r5_file_there(journalPath)) {
+		printf("No journal: nothing to undo\n");
+		return 0;
+	}
 	Journal journal;
 	if (!read_journal(journalPath, journal)) {
 		fprintf(stderr, "cannot read the journal %s\n", journalPath);
 		return 1;
 	}
+	DiskInfo disk;
+	if (storage.FindDisk(journal.diskGuid, disk) != 0) {
+		fprintf(stderr, "the disk R5 was installed on was not found: %s\n",
+			storage.LastError().c_str());
+		return 1;
+	}
 
 	int result = 0;
 	PartitionInfo partition;
-	if (journal.step >= 3 && find_at(storage, journal.disk,
+	if (journal.step >= 3 && find_at(storage, disk.number,
 			journal.recoveryOffset, partition)) {
 		if (partition.gptType != R5_RECOVERY_PARTITION_GUID_STRING) {
 			fprintf(stderr, "the partition at %lld is not R5's recovery "
@@ -246,7 +267,7 @@ undo(StorageSession& storage, const char* journalPath)
 		} else
 			printf("Deleted the recovery partition\n");
 	}
-	if (journal.step >= 2 && find_at(storage, journal.disk, journal.r5Offset,
+	if (journal.step >= 2 && find_at(storage, disk.number, journal.r5Offset,
 			partition)) {
 		if (partition.gptType != R5_BFS_PARTITION_GUID_STRING) {
 			fprintf(stderr, "the partition at %lld is not R5's; left alone\n",
@@ -262,7 +283,8 @@ undo(StorageSession& storage, const char* journalPath)
 		return result;
 
 	if (journal.step >= 1 && journal.windowsNewSize < journal.windowsOldSize) {
-		if (!find_at(storage, journal.disk, journal.windowsOffset, partition)) {
+		if (!find_at(storage, disk.number, journal.windowsOffset, partition)
+			|| partition.guid != journal.windowsGuid) {
 			fprintf(stderr, "the Windows volume is not at %lld any more\n",
 				(long long)journal.windowsOffset);
 			return 1;
@@ -285,7 +307,12 @@ static int
 make(StorageSession& storage, const Plan& plan, const char* journalPath)
 {
 	Journal journal;
-	journal.disk = plan.disk.number;
+	journal.diskGuid = plan.disk.guid;
+	journal.windowsGuid = plan.windows.guid;
+	if (journal.diskGuid.empty() || journal.windowsGuid.empty()) {
+		fprintf(stderr, "Windows does not say which disk this is\n");
+		return 1;
+	}
 	journal.windowsOffset = plan.windows.offset;
 	journal.windowsOldSize = plan.windows.size;
 	journal.windowsNewSize = plan.windowsNewSize;
