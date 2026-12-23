@@ -5,6 +5,12 @@
 
 
 #include <Json.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <JsonMessageWriter.h>
+#include <JsonTextWriter.h>
+// SPDX-SnippetEnd
 
 #include <DataIO.h>
 #include <String.h>
@@ -17,6 +23,37 @@
 
 
 using namespace BPrivate;
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Gives its text in two reads, the first of which ends after \a split bytes. */
+class SplitDataIO : public BDataIO {
+public:
+	SplitDataIO(const BString& text, size_t split)
+		:
+		fText(text),
+		fSplit(split),
+		fPosition(0)
+	{
+	}
+
+	virtual ssize_t Read(void* buffer, size_t size)
+	{
+		size_t end = fPosition < fSplit ? fSplit : fText.Length();
+		size = min_c(size, end - fPosition);
+		memcpy(buffer, fText.String() + fPosition, size);
+		fPosition += size;
+		return size;
+	}
+
+private:
+	BString	fText;
+	size_t	fSplit;
+	size_t	fPosition;
+};
+// SPDX-SnippetEnd
 
 
 class JsonToMessageTest : public CppUnit::TestFixture {
@@ -34,6 +71,8 @@ class JsonToMessageTest : public CppUnit::TestFixture {
 	// SPDX-License-Identifier: MIT
 	CPPUNIT_TEST(TestSurrogatePair);
 	CPPUNIT_TEST(TestLoneSurrogate);
+	CPPUNIT_TEST(TestSplitSurrogatePair);
+	CPPUNIT_TEST(TestWriteAndParse);
 	// SPDX-SnippetEnd
 	CPPUNIT_TEST_SUITE_END();
 
@@ -84,6 +123,63 @@ public:
 			// only the second high surrogate has its other half.
 		_TestString("\\ude00\\ud83d", "\xef\xbf\xbd\xef\xbf\xbd");
 			// the halves in the wrong order.
+	}
+
+	void TestSplitSurrogatePair()
+	{
+		// the input ends its first read at every place in the text
+		BString json("{\"key\":\"a\\ud83d\\ude00z\"}");
+		for (int32 split = 1; split < json.Length(); split++) {
+			SplitDataIO input(json, split);
+			BMessage message;
+			BString value;
+			BJsonMessageWriter writer(message);
+			BJson::Parse(&input, &writer);
+			CPPUNIT_ASSERT_EQUAL(B_OK, writer.ErrorStatus());
+			CPPUNIT_ASSERT_EQUAL(B_OK, message.FindString("key", &value));
+			CPPUNIT_ASSERT_EQUAL(BString("a\xf0\x9f\x98\x80z"), value);
+		}
+
+		// the parser's own buffer (64 bytes, then steps of 256) grows at every
+		// place in the pair
+		BString text;
+		for (int32 length = 0; length < 600; length++) {
+			BString input(text);
+			BString expected(text);
+			input << "\\ud83d\\ude00";
+			expected << "\xf0\x9f\x98\x80";
+			_TestString(input, expected);
+			text << 'x';
+		}
+	}
+
+	void TestWriteAndParse()
+	{
+		static const char* const kTexts[] = {
+			"a\xf0\x9f\x98\x80z",
+			"\xf0\x9f\x98\x80\xf0\x9f\x98\x81",
+			"\xf0\x90\x80\x80\xf4\x8f\xbf\xbf",
+			"\xed\x9f\xbf\xee\x80\x80\xef\xbf\xbf",
+			"\"C\xc3\xa9zanne\"\n\\/\t"
+		};
+
+		for (size_t i = 0; i < B_COUNT_OF(kTexts); i++) {
+			BMallocIO output;
+			BJsonTextWriter writer(&output);
+			writer.WriteObjectStart();
+			writer.WriteObjectName("key");
+			writer.WriteString(kTexts[i]);
+			writer.WriteObjectEnd();
+			writer.Complete();
+			CPPUNIT_ASSERT_EQUAL(B_OK, writer.ErrorStatus());
+
+			BMessage message;
+			BString value;
+			CPPUNIT_ASSERT_EQUAL(B_OK, BJson::Parse(
+				(const char*)output.Buffer(), output.BufferLength(), message));
+			CPPUNIT_ASSERT_EQUAL(B_OK, message.FindString("key", &value));
+			CPPUNIT_ASSERT_EQUAL(BString(kTexts[i]), value);
+		}
 	}
 	// SPDX-SnippetEnd
 
