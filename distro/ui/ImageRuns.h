@@ -8,7 +8,7 @@
 
 // The runs of BRichTextView's pictures, private to libr5ui. Checked on the
 // host by scripts/test-image-runs.cpp.
-//
+
 // A picture is a group of spaces in the text: em spaces, then hair spaces
 // for the last bit of its width. Their run has the picture's height as its
 // line height, and a colour that names the picture: its number in red,
