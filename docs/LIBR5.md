@@ -723,6 +723,30 @@ fBar->SetValue(scrollY);
 fBar->Flash();
 ```
 
+`SetArea(rect)` (23 Dec 2026) lets the bar float over a part of the target instead of its whole `Bounds()`; `Area()` gives it back. `BOverlayScrollView` uses it.
+
+## Overlay scroll view
+
+`BAppearanceKit::BOverlayScrollView` (`<OverlayScrollView.h>`, added 23 Dec 2026, #5661; first users the lists of Settings) is a `BScrollView` with overlay scroll bars. Give it a list where you would give the list to a `BScrollView`; the list itself needs no code for it. The bar shows while the list scrolls and while the pointer is at its edge. When every row fits there is no bar, and no room is kept for one.
+
+```cpp
+// a BListView, a BOutlineListView, or a group of rows with views in them
+fList = new BListView("languages");
+BScrollView* scroll = new BAppearanceKit::BOverlayScrollView("languages scroll",
+	fList);
+
+// a BColumnListView, which draws its own border
+fTable = new BColumnListView("shortcuts", B_NAVIGABLE, B_FANCY_BORDER, false);
+AddChild(new BAppearanceKit::BOverlayScrollView("shortcuts scroll", fTable, 0,
+	false, true, B_NO_BORDER));
+```
+
+The arguments are those of `BScrollView`: name, target, flags, `horizontal` (false), `vertical` (true) and the border (`B_FANCY_BORDER`). A target that brings scroll bars of its own, a `BColumnListView`, loses them: each bar it shows is replaced by an overlay bar, and `horizontal` and `vertical` are not used. `BColumnListView` gives the room of a hidden bar to its titles and rows (R5's change in `ColumnListView.cpp`).
+
+The target still has a `BScrollBar`: `list->ScrollBar(B_VERTICAL)` gives the range, the steps and the value, as in a `BScrollView`. It is hidden. So the arrow and page keys, the wheel, `ScrollTo()` and `ScrollToSelection()` work as before; with every row in view the wheel goes to the view around the scroll view, such as a page that scrolls. The `ScrollBar()` of the scroll view itself is `NULL`. `OverlayScrollBar(direction)` gives the bar that is drawn, while the view is in a window. Don't call `SetTarget()`: the target stays the one given to the constructor. Not archived.
+
+The view draws the bars after its children (`B_DRAW_ON_CHILDREN`) and sees the mouse first, with a message filter in the window. A press at the edge of a list that can scroll is for the bar; with a mouse button already down the pointer is the list's, so selecting and dragging over the edge work as before. A text view does not go in it: `BTextView` draws outside `Draw()`, over the bar.
+
 ## Document Kit
 
 `libr5doc.so` (`namespace BDocumentKit`, headers in `headers/os/document`, included as `<document/Document.h>`; added 2 Dec 2026, Writan round 1, `docs/WRITAN.md`) holds a text document as a word processor sees it, and R5's base format for documents in the Translation Kit. R5's own code, MIT. It links `libbe` and ICU (word counts by UAX #29).

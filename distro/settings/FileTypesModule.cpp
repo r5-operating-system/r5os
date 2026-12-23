@@ -66,6 +66,7 @@
 #include <MenuItem.h>
 #include <Messenger.h>
 #include <Mime.h>
+#include <OverlayScrollView.h>
 #include <PopUpMenu.h>
 #include <Roster.h>
 #include <ScrollView.h>
@@ -535,8 +536,8 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 
 	fTypeList = new FileTypeListView("typeview", NULL, true, false);
 	fTypeList->SetSelectionMessage(new BMessage(kMsgTypeSelected));
-	BScrollView* typeScroll = new BScrollView("type scroll", fTypeList,
-		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
+	BScrollView* typeScroll
+		= new BAppearanceKit::BOverlayScrollView("type scroll", fTypeList);
 	typeScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
 		B_SIZE_UNLIMITED));
 
@@ -562,8 +563,9 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	fExtensionList = new ExtensionListView("extensions");
 	fExtensionList->SetSelectionMessage(new BMessage(kMsgExtensionSelected));
 	fExtensionList->SetInvocationMessage(new BMessage(kMsgExtensionInvoked));
-	BScrollView* extensionScroll = new BScrollView("extension scroll",
-		fExtensionList, B_FRAME_EVENTS | B_WILL_DRAW, false, true);
+	BScrollView* extensionScroll
+		= new BAppearanceKit::BOverlayScrollView("extension scroll",
+			fExtensionList);
 	extensionScroll->SetExplicitMinSize(BSize(roundf(u * 80.0f),
 		B_SIZE_UNSET));
 	extensionScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED,
@@ -609,8 +611,9 @@ FileTypesView::FileTypesView(FileTypesModule* module)
 	fAttributeList = new AttributeListView("attributes");
 	fAttributeList->SetSelectionMessage(new BMessage(kMsgAttributeSelected));
 	fAttributeList->SetInvocationMessage(new BMessage(kMsgAttributeInvoked));
-	BScrollView* attributeScroll = new BScrollView("attribute scroll",
-		fAttributeList, B_FRAME_EVENTS | B_WILL_DRAW, false, true);
+	BScrollView* attributeScroll
+		= new BAppearanceKit::BOverlayScrollView("attribute scroll",
+			fAttributeList);
 	// A list's minimum is its widest row; the column must not depend on it.
 	attributeScroll->SetExplicitMinSize(BSize(roundf(u * 80.0f),
 		B_SIZE_UNSET));
