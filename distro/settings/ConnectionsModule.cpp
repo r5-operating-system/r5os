@@ -58,6 +58,7 @@
 #include <NetworkNotifications.h>
 #include <NetworkRoster.h>
 #include <NetworkSettings.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <ScrollView.h>
@@ -1252,8 +1253,8 @@ ConnectionsView::ConnectionsView(ConnectionsModule* module)
 		grid);
 	fList = new BListView("connections list");
 	fList->SetSelectionMessage(new BMessage(kMsgSelect));
-	BScrollView* scroll = new BScrollView("connections scroll", fList, 0,
-		false, false);
+	BScrollView* scroll
+		= new BAppearanceKit::BOverlayScrollView("connections scroll", fList);
 	grid->GridLayout()->AddView(scroll, 0, 0);
 	// What is wrong, or what failed, under the list: the room the list
 	// leaves free, so the page does not grow (it fits 1030 by 610). It
