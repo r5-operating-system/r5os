@@ -449,12 +449,12 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 30) these T
 |---|---|
 | `R_BeosFolderIcon`, the system folder | Haiku's folder with R5's pebble in perspective |
 | `R_DownloadDirIcon`, Downloads | Haiku's folder with a green arrow |
-| `R_BootVolumeIcon`, the boot disk | Haiku's drive with that pebble |
-| `kR5NVMeBootIcon` in `r5_nvme_boot_icon.h`, a boot disk that is an NVMe drive | R5's NVMe board with that pebble |
+| `R_BootVolumeIcon`, a spare picture that is not shown | Haiku's drive with that pebble |
+| `kR5NVMeBootIcon` in `r5_nvme_boot_icon.h`, a spare picture that is not shown | R5's NVMe board with that pebble |
 
 - `scripts/generate-tracker-folder-icons.py` writes them; `--check` compares. Run it again after a change to the pebble, to WavePebble 3D's icon or to the NVMe drive icon.
 - The pebble is the one of WavePebble 3D's icon: the same paths and colours, smaller, with a wider line and without its shadow. In these icons it is MIT (owner, 23 Dec 2026), because nearly every program loads `libtracker.so`. The pebble itself stays GPL-3.0-or-later.
-- Other drives keep their own icon, without the pebble.
+- The boot disk shows the same icon as any other drive, without a mark (owner, 20 and 23 Dec 2026). The two pictures with the pebble were only made so that no picture in Tracker has Haiku's logo. Do not show them unless the owner asks.
 
 ## Document icons
 

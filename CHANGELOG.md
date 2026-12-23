@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - The boot disk has no mark again
+
+**Problem.** Since #5774, earlier today, Tracker showed the R5 pebble on the boot disk. The owner had only asked for new spare pictures without Haiku's logo, not to show them. The entry below says the choice of 20 Dec was replaced; that was wrong.
+
+**What changed.** The boot disk shows the plain drive again, or the plain NVMe board. The two pictures with the pebble stay as spare pictures that nothing shows.
+
+**Tested.** TESTED
+
 ## 2026-12-23 - Accounts: new icons and file types reach an account that already exists
 
 **Problem.** An account kept the old icons after R5 changed them ([#5775](https://github.com/r5-operating-system/r5os/issues/5775)): the Sound page showed the hand bell to an account from before the new icon. The account's own file type database hides the system's, type by type, and Login had copied the whole system database into it at the first sign-in (since week 44).
