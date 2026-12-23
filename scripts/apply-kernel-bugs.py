@@ -311,6 +311,8 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.cpp",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.h",
         "src/add-ons/kernel/file_systems/bfs/Volume.cpp",
+        # R5: a volume whose log cannot be written becomes read-only (#5847)
+        "src/add-ons/kernel/file_systems/bfs/Volume.h",
         # R5: a corrupt B+tree node size is rejected (GitHub #1719)
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
