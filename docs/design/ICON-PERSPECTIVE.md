@@ -729,6 +729,22 @@ Asked by the owner. Haiku's are a loose horn, a round gray printer with lamps, a
 
 `scripts/generate-print-icons.py` writes them.
 
+## 29. Sounds (from 23 Dec 2026)
+
+Haiku's icon is a hand bell with thin lines for its sound; 40 % of its lines follow the floor axes. Asked by the owner.
+
+**Round 1.** G1 a dark speaker with sound waves; G2 that speaker with a note; G3 two speakers; G4 blue headphones; G5 a wooden speaker with sound waves.
+
+![Round 1](icon-perspective/sounds-round1.png)
+
+The owner chose G5, but its waves were not good: they touched each other and did not come from the speaker.
+
+**Round 2**, the waves. H1 two on the left, clear of the box and of each other; H2 on both sides; H3 thin black ones as on Haiku's bell; H4 none.
+
+![Round 2](icon-perspective/sounds-round2.png)
+
+**Chosen (owner, 23 Dec 2026): G5 with H1.** `scripts/generate-sounds-icon.py` writes it. The line round the box and the waves is wider than in the picture, and the waves are a little further apart: R5 measured the first version at 65 % outline.
+
 ## 30. Shared, Downloads, the system folder and the boot disk (from 23 Dec 2026)
 
 Asked by the owner: Shared had no icon of its own, Downloads showed a floppy disk, and the system folder showed Haiku's leaf. All badges sit on Haiku's folder, as on Home and Documents.
@@ -750,19 +766,3 @@ Asked by the owner: Shared had no icon of its own, Downloads showed a floppy dis
 ![The boot disk](icon-perspective/boot-disk-round1.png)
 
 `scripts/generate-tracker-folder-icons.py` writes the system folder, Downloads and the boot disk, `scripts/generate-user-folder-icons.py` writes Shared.
-
-## 29. Sounds (from 23 Dec 2026)
-
-Haiku's icon is a hand bell with thin lines for its sound; 40 % of its lines follow the floor axes. Asked by the owner.
-
-**Round 1.** G1 a dark speaker with sound waves; G2 that speaker with a note; G3 two speakers; G4 blue headphones; G5 a wooden speaker with sound waves.
-
-![Round 1](icon-perspective/sounds-round1.png)
-
-The owner chose G5, but its waves were not good: they touched each other and did not come from the speaker.
-
-**Round 2**, the waves. H1 two on the left, clear of the box and of each other; H2 on both sides; H3 thin black ones as on Haiku's bell; H4 none.
-
-![Round 2](icon-perspective/sounds-round2.png)
-
-**Chosen (owner, 23 Dec 2026): G5 with H1.** `scripts/generate-sounds-icon.py` writes it. The line round the box and the waves is wider than in the picture, and the waves are a little further apart: R5 measured the first version at 65 % outline.
