@@ -411,6 +411,14 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 34) a serve
 | notification_server | A notification with a red mark |
 | dns_resolver_server | A signpost |
 | nfs4_idmapper_server | A name card |
+| airplay_server | The AirPlay sign of the Deskbar on a purple board |
+| input_agent | Two keys |
+| osd_server | A volume level; its icons on the screen are not changed |
+| r5_thumbnailer | Four small pictures |
+| sudo_server | A blue shield with a check mark |
+| r5_vbox_clip | A clipboard |
+
+airplay_deskbar and bluetooth_deskbar have no icon of their own (owner): they only put a symbol in the Deskbar and stop.
 
 `scripts/generate-server-icons.py` writes them, and `scripts/generate-computer-icons.py` writes package_daemon and power_daemon; `--check` fails when one differs. Bluetooth and Notifications in Settings keep the icon without the server. A new server gets this server with its own object.
 
