@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen.** By the owner, 23 Dec 2026.
 
-**Tested.** The Check panel of Icon-O-Matic, in R5 by the lead: outline 100 % for both, the other checks green. `--check` passes for both scripts. **Not tested:** not built, and not seen on the desktop yet.
+**Tested.** Built (jam_exit 0) and seen in QEMU by the lead: Network in Settings and Disks in Tracker. Icon-O-Matic's Check panel gives an outline of 100 % for both, the other checks are green. `--check` passes for both scripts.
 
 ## 2026-12-23 - Accounts: the last four icons reach an existing account too
 
