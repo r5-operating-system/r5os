@@ -67,8 +67,8 @@ private:
 				kScreenHow = 0,
 				kScreenDisk,
 				kScreenPartition,
-				kScreenAccount,
 				kScreenLocation,
+				kScreenAccount,
 				kScreenOverview,
 				kScreenInstalling,
 				kScreenFailed,
@@ -120,6 +120,7 @@ private:
 			void				_SetZoneLabel(TimeZoneListItem* item);
 			void				_FillKeymapMenu();
 			void				_KeymapChosen(BMessage* message);
+			void				_KeymapChanged();
 			BString				_LocationLine() const;
 
 			void				_FillOverview();
@@ -181,6 +182,8 @@ private:
 			InstallText*		fStrengthHint;
 			InstallText*		fUsernameHint;
 			bool				fUsernameEdited;
+			bool				fPasswordCleared;
+				// by another keyboard; the hint asks for it again
 
 			// Location (issue #5222): the zone list as in Time with a search
 			// field, the chosen zone's name under it, automatic time and the
