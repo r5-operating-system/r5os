@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Sendan: a draft opens in Sendan from Tracker
+
+**Problem.** A draft saved in Sendan and opened in Tracker opened in Haiku's Mail, which shows a picture in the text as "[red.png]". Sendan made itself the program for mail and `mailto:` links, but not for drafts (`text/x-vnd.Be-MailDraft`).
+
+**What changed.** Sendan takes drafts too, by the same rule: only when Haiku Mail, or no program, is chosen for them. Installs that already have Sendan get it the next time Sendan starts. They take only the new type, so mail that someone gave back to Haiku Mail stays there.
+
+**Limit.** Sendan has to be started once. A draft made in Haiku Mail opens in Sendan too. "Open with" still offers Haiku Mail.
+
+**Tested.** `SendanApp.cpp` compiles with the cross compiler. **Not tested:** not built into an image.
+
 ## 2026-12-23 - Build: the package scripts find their libraries without an export
 
 **Problem.** `scripts/pin-mesa-packages.sh` stopped the build with "cannot open shared object file: libroot_build.so" ([#5523](https://github.com/r5-operating-system/r5os/issues/5523), [#5544](https://github.com/r5-operating-system/r5os/issues/5544)). `package_repo` looks for its libraries in the worktree that linked it, and that worktree was gone. Both ways through the script had this, not only the one without the HaikuPorts cache.
