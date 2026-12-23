@@ -27,7 +27,9 @@ static const uint32 kMsgRecoveryProgress = 'RcPg';
 // drive), bool "unmounted" (after a copy that worked, the drive was
 // unmounted and can be taken out), int32 "links skipped" (links left out
 // because the drive cannot hold them, FAT or exFAT), bool "changed" (a
-// folder was made on the drive, also when the copy failed).
+// folder was made on the drive, also when the copy failed). When the files
+// do not fit, nothing is copied and int64 "bytes needed" and "bytes free"
+// say why.
 static const uint32 kMsgRecoveryCopyDone = 'RcCd';
 
 
