@@ -58,6 +58,11 @@ static const char* const kRemovedPrefix = "GONE:";
 // distro/users/MimeDatabaseConversion.cpp has the same name.
 static const char* const kChangesAttribute = "R5:changes";
 
+// With the name of a value: Login wrote it and does not know yet that it is on
+// the disk. After a power cut it is written again, so the mark goes when a
+// program changes the value. MimeDatabaseConversion.cpp has the same name.
+static const char* const kUnsavedPrefix = "R5:new:";
+
 // A program writes a value in two steps: the attribute is empty first. And it
 // can take its own value away between a look and the reading. Then a reader
 // looks again.
@@ -101,6 +106,17 @@ remove_attribute(BNode& node, const char* attribute)
 {
 	status_t status = node.RemoveAttr(attribute);
 	return status == B_ENTRY_NOT_FOUND ? (status_t)B_OK : status;
+}
+
+
+static void
+remove_unsaved_mark(BNode& node, const char* attribute)
+{
+	size_t length = strlen(kAttributePrefix);
+	if (strncmp(attribute, kAttributePrefix, length) == 0)
+		attribute += length;
+	// Nearly always there is none.
+	node.RemoveAttr(BString(kUnsavedPrefix) << attribute);
 }
 
 
@@ -959,6 +975,12 @@ DatabaseLocation::_GetVectorIconForType(const char* type, const char* fileType,
 				info.size);
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (result == B_OK && bytesRead < 0)
+			result = bytesRead;
+// SPDX-SnippetEnd
 		if (bytesRead >= 0)
 			result = bytesRead == info.size ? B_OK : B_FILE_ERROR;
 
@@ -1367,7 +1389,11 @@ DatabaseLocation::_WriteChange(const char* type, const char* attribute,
 		if (_OpenTypeAt(type, 0, node) != B_OK)
 			return B_OK;
 		status_t result = remove_attribute(node, marker);
-		return result == B_OK ? remove_attribute(node, attribute) : result;
+		if (result == B_OK)
+			result = remove_attribute(node, attribute);
+		if (result == B_OK)
+			remove_unsaved_mark(node, attribute);
+		return result;
 	}
 
 	status_t result = OpenWritableType(type, node, true, _didCreate);
@@ -1380,6 +1406,7 @@ DatabaseLocation::_WriteChange(const char* type, const char* attribute,
 		node.RemoveAttr(attribute);
 		return written < 0 ? (status_t)written : (status_t)B_FILE_ERROR;
 	}
+	remove_unsaved_mark(node, attribute);
 	// The value counts from here on; the marker goes last, so that nobody
 	// sees the system's value in between.
 	return remove_attribute(node, marker);
@@ -1398,7 +1425,11 @@ DatabaseLocation::_DeleteWithMarker(const char* type,
 	if (_OpenTypeBelow(type, node) != B_OK
 		|| node.GetAttrInfo(attribute, &info) != B_OK) {
 		status_t result = _OpenTypeAt(type, 0, node);
-		return result == B_OK ? node.RemoveAttr(attribute) : result;
+		if (result == B_OK)
+			result = node.RemoveAttr(attribute);
+		if (result == B_OK)
+			remove_unsaved_mark(node, attribute);
+		return result;
 	}
 
 	status_t result = OpenWritableType(type, node, true);
@@ -1412,6 +1443,7 @@ DatabaseLocation::_DeleteWithMarker(const char* type,
 		&removed, sizeof(removed));
 	if (written != (ssize_t)sizeof(removed))
 		return written < 0 ? (status_t)written : (status_t)B_FILE_ERROR;
+	remove_unsaved_mark(node, attribute);
 	return remove_attribute(node, attribute);
 }
 // SPDX-SnippetEnd

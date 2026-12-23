@@ -204,6 +204,18 @@ test_shipped_type()
 	check(short_description(kShipped) == "My PDF", "the new name is read");
 	check_own(kShipped, "TYPE S:DESC", "only the name");
 	check(has_changes_mark(kShipped), "the file is marked as changes");
+	{
+		// Login's mark of a value that a power cut can damage
+		BNode own(own_file(kShipped));
+		bool mark = true;
+		attr_info info;
+		check(own.WriteAttr("R5:new:S:DESC", B_BOOL_TYPE, 0, &mark,
+				sizeof(mark)) == sizeof(mark)
+			&& type.SetShortDescription("My PDF 2") == B_OK
+			&& type.SetShortDescription("My PDF") == B_OK
+			&& own.GetAttrInfo("R5:new:S:DESC", &info) != B_OK,
+			"a change takes Login's mark away");
+	}
 	check(same_icon(kShipped, icon, iconSize), "the icon is the system's");
 	check(extension_count(kShipped) == extensions,
 		"the extensions are the system's");

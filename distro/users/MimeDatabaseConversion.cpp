@@ -25,6 +25,11 @@
  * written keeps a mark on the new folder (kTodoPrefix), and only the marked
  * types are tried again at the next sign-in: what the person did since with
  * the others stays.
+ *
+ * After a power cut an attribute can have its size but not its contents: BFS
+ * logs only the first for a larger one. So each value is marked in its file
+ * (kUnsavedPrefix) until everything is on the disk, and a value that still has
+ * the mark at the next sign-in is written again.
  */
 
 
@@ -92,6 +97,10 @@ const char* const kTodoPrefix = "R5:todo:";
 // On a file with changes to a type of the system; DatabaseLocation.cpp has the
 // same name.
 const char* const kChangesAttribute = "R5:changes";
+// On a file, with the name of a value without its prefix: Login wrote that value
+// and it is not known to be on the disk. DatabaseLocation.cpp has the same name;
+// it takes the mark away when a program changes the value.
+const char* const kUnsavedPrefix = "R5:new:";
 const char* const kBasePath = "config/settings/system/mime_db_base";
 const char* const kBaseHeader = "R5 mime_db base 1";
 const char* const kTypeAttribute = "META:TYPE";
@@ -539,8 +548,7 @@ is_shipped_icon(const std::string& type, const Attribute& value)
 	std::string hash = hash_of(value);
 	for (size_t i = 0; i < B_COUNT_OF(kShippedIcons); i++) {
 		if (hash == kShippedIcons[i].hash
-			&& (kShippedIcons[i].signature == NULL
-				|| strcasecmp(type.c_str(), kShippedIcons[i].signature) == 0))
+			&& strcasecmp(type.c_str(), kShippedIcons[i].signature) == 0)
 			return true;
 	}
 	return false;
@@ -571,6 +579,13 @@ std::string
 removed_marker(const std::string& attribute)
 {
 	return kRemovedPrefix + attribute.substr(strlen(kAttributePrefix));
+}
+
+
+std::string
+unsaved_mark(const std::string& attribute)
+{
+	return kUnsavedPrefix + attribute.substr(strlen(kAttributePrefix));
 }
 
 
@@ -695,10 +710,46 @@ write_attribute(int fd, const std::string& name, const Attribute& attribute)
 }
 
 
+// A file that is older than its own creation was put back by a tool, and its
+// times say nothing about what was changed.
 bool
 is_untouched(const struct stat& st)
 {
-	return st.st_ctime - st.st_crtime <= kCopySeconds;
+	return st.st_ctime - st.st_crtime <= kCopySeconds
+		&& st.st_crtime - st.st_mtime <= kCopySeconds;
+}
+
+
+/*!	Whether some type was changed after it was made. The first start of any
+	program does that, so without one the whole database was put back by a tool
+	that does not restore the times, and is_untouched() says nothing. The same
+	when it cannot be read.
+*/
+bool
+has_touched_type(int database, uid_t uid)
+{
+	Budget budget;
+	NameSet supertypes;
+	if (!names_in(database, supertypes, budget))
+		return false;
+	for (NameSet::iterator super = supertypes.begin();
+			super != supertypes.end(); super++) {
+		FileDescriptor superFD(open_entry(database, super->c_str(),
+			O_RDONLY | O_DIRECTORY));
+		NameSet subtypes;
+		if (!superFD.IsSet() || !names_in(superFD.Get(), subtypes, budget))
+			continue;
+		for (NameSet::iterator sub = subtypes.begin(); sub != subtypes.end();
+				sub++) {
+			struct stat st;
+			if (fstatat(superFD.Get(), sub->c_str(), &st, AT_SYMLINK_NOFOLLOW)
+					== 0
+				&& S_ISREG(st.st_mode) && st.st_uid == uid
+				&& st.st_ctime - st.st_crtime > kCopySeconds)
+				return true;
+		}
+	}
+	return false;
 }
 
 
@@ -817,9 +868,10 @@ visit_types(int database, uid_t uid, const NameSet* only, TypeVisitor& visitor,
 // Makes the base of an account that has none.
 class BaseMaker : public TypeVisitor {
 public:
-	BaseMaker(const TypeMap& system)
+	BaseMaker(const TypeMap& system, bool trustTimes)
 		:
 		fSystem(system),
+		fTrustTimes(trustTimes),
 		fIsUseless(false)
 	{
 	}
@@ -833,7 +885,7 @@ public:
 
 		Entry& entry = fEntries[type];
 		entry.created = st.st_crtime;
-		entry.untouched = is_untouched(st);
+		entry.untouched = fTrustTimes && is_untouched(st);
 		entry.always = is_folder_type(type);
 		bool isApplication = is_application_type(type, now->second);
 		// An attribute only the account has stays.
@@ -893,7 +945,7 @@ public:
 			i = end;
 		}
 		// The image's own account can be without that copy.
-		bool haveCopy = longest >= fSystem.size() / 2;
+		bool haveCopy = fTrustTimes && longest >= fSystem.size() / 2;
 
 		std::map<std::string, Entry>::const_iterator it = fEntries.begin();
 		for (; it != fEntries.end(); it++) {
@@ -916,6 +968,7 @@ private:
 	};
 
 	const TypeMap&					fSystem;
+	bool							fTrustTimes;
 	std::map<std::string, Entry>	fEntries;
 	std::vector<time_t>				fTimes;
 	bool							fIsUseless;
@@ -947,15 +1000,127 @@ take_folder(int fd, uid_t uid, gid_t gid, mode_t mode)
 }
 
 
+// The file of a type in the new folder, only when it is the person's.
+int
+open_type(int database, const std::string& type, uid_t uid)
+{
+	size_t slash = type.find('/');
+	int fd = open_entry(database, type.substr(0, slash).c_str(),
+		O_RDONLY | O_DIRECTORY);
+	if (fd >= 0 && slash != std::string::npos) {
+		FileDescriptor super(fd);
+		fd = open_entry(super.Get(), type.c_str() + slash + 1, O_RDWR);
+	}
+	if (fd < 0)
+		return -1;
+	struct stat st;
+	if (fstat(fd, &st) == 0 && st.st_uid == uid
+		&& (S_ISDIR(st.st_mode) || st.st_nlink == 1))
+		return fd;
+	close(fd);
+	errno = B_NOT_ALLOWED;
+	return -1;
+}
+
+
+/*!	Takes back what an earlier sign-in wrote and did not see on the disk. A
+	value that a program changed since has no mark any more, and stays.
+*/
+class Cleaner : public TypeVisitor {
+public:
+	Cleaner(int database, uid_t uid)
+		:
+		fDatabase(database),
+		fUser(uid)
+	{
+	}
+
+	virtual void Visit(const struct stat& st, const std::string& type,
+		const AttributeMap& own)
+	{
+		NameSet unsaved;
+		bool hasOthers = false;
+		for (AttributeMap::const_iterator it = own.begin(); it != own.end();
+				it++) {
+			if (has_prefix(it->first, kUnsavedPrefix))
+				unsaved.insert(it->first.substr(strlen(kUnsavedPrefix)));
+		}
+		if (unsaved.empty())
+			return;
+		for (AttributeMap::const_iterator it = own.begin(); it != own.end();
+				it++) {
+			if ((has_prefix(it->first, kAttributePrefix)
+					|| has_prefix(it->first, kRemovedPrefix))
+				&& it->first != kTypeAttribute
+				&& unsaved.find(it->first.substr(strlen(kAttributePrefix)))
+					== unsaved.end())
+				hasOthers = true;
+		}
+		if (!_Clean(type, own, unsaved, hasOthers)) {
+			syslog(LOG_ERR, "Login: cannot clean the file type %s: %s",
+				type.c_str(), strerror(errno));
+			Failed(type);
+		}
+	}
+
+	virtual void Failed(const std::string& type)
+	{
+		fFailed.insert(type);
+	}
+
+	// The types that must not be converted now.
+	const NameSet& FailedTypes() const
+	{
+		return fFailed;
+	}
+
+private:
+	bool _Clean(const std::string& type, const AttributeMap& own,
+		const NameSet& unsaved, bool hasOthers)
+	{
+		FileDescriptor fd(open_type(fDatabase, type, fUser));
+		if (!fd.IsSet())
+			return false;
+
+		// The value goes before its mark.
+		const std::string typeName = kTypeAttribute + strlen(kAttributePrefix);
+		for (NameSet::const_iterator it = unsaved.begin(); it != unsaved.end();
+				it++) {
+			// With values of the person the type keeps its name, and the mark
+			// that says to write it again.
+			if (*it == typeName && hasOthers)
+				continue;
+			if (!_Remove(fd.Get(), own, kAttributePrefix + *it)
+				|| !_Remove(fd.Get(), own, kRemovedPrefix + *it)
+				|| !_Remove(fd.Get(), own, kUnsavedPrefix + *it))
+				return false;
+		}
+		return true;
+	}
+
+	bool _Remove(int fd, const AttributeMap& own, const std::string& name)
+	{
+		return own.find(name) == own.end()
+			|| fs_remove_attr(fd, name.c_str()) == 0 || errno == ENOENT;
+	}
+
+	int		fDatabase;
+	uid_t	fUser;
+	NameSet	fFailed;
+};
+
+
 // Finds what the person changed in each type. Without a new folder it only
 // collects the types that have something to go over; with one it writes them.
 class Converter : public TypeVisitor {
 public:
-	Converter(const SystemTypes& system, const BaseMap& base, int database,
-		uid_t uid, gid_t gid)
+	Converter(const SystemTypes& system, const BaseMap& base, bool trustTimes,
+		const NameSet& blocked, int database, uid_t uid, gid_t gid)
 		:
 		fSystem(system),
 		fBase(base),
+		fTrustTimes(trustTimes),
+		fBlocked(blocked),
 		fDatabase(database),
 		fUser(uid),
 		fGroup(gid)
@@ -965,7 +1130,9 @@ public:
 	virtual void Visit(const struct stat& st, const std::string& type,
 		const AttributeMap& user)
 	{
-		if (fSystem.IsUnreadable(type)) {
+		if (fSystem.IsUnreadable(type) || fBlocked.find(type) != fBlocked.end()
+			|| fBlocked.find(type.substr(0, type.find('/')) + "/")
+				!= fBlocked.end()) {
 			fLeft.insert(type);
 			return;
 		}
@@ -977,8 +1144,8 @@ public:
 
 		AttributeMap values;
 		NameSet removed;
-		find_changes(type, is_untouched(st), user, system, base, values,
-			removed);
+		find_changes(type, fTrustTimes && is_untouched(st), user, system, base,
+			values, removed);
 		// A type of the person's own can have nothing but its name.
 		bool isOwnType = system == NULL && base == NULL
 			&& user.find(kTypeAttribute) != user.end();
@@ -1012,6 +1179,21 @@ public:
 	const NameSet& Left() const
 	{
 		return fLeft;
+	}
+
+	// Everything is on the disk now. A mark that stays does no harm: only a
+	// type that is left to do is looked at again.
+	void RemoveUnsavedMarks() const
+	{
+		std::map<std::string, NameSet>::const_iterator it = fUnsaved.begin();
+		for (; it != fUnsaved.end(); it++) {
+			FileDescriptor fd(open_type(fDatabase, it->first, fUser));
+			if (!fd.IsSet())
+				continue;
+			for (NameSet::const_iterator mark = it->second.begin();
+					mark != it->second.end(); mark++)
+				fs_remove_attr(fd.Get(), mark->c_str());
+		}
 	}
 
 private:
@@ -1075,8 +1257,12 @@ private:
 			return false;
 
 		NameSet written;
-		if (_WriteValues(fd.Get(), name, isShipped, values, removed, written))
+		NameSet marks;
+		if (_WriteValues(fd.Get(), name, isShipped, values, removed, written,
+				marks)) {
+			fUnsaved[type].swap(marks);
 			return true;
+		}
 
 		int error = errno;
 		if (made)
@@ -1091,7 +1277,8 @@ private:
 	}
 
 	bool _WriteValues(int fd, const Attribute& name, bool isShipped,
-		const AttributeMap& values, const NameSet& removed, NameSet& written)
+		const AttributeMap& values, const NameSet& removed, NameSet& written,
+		NameSet& marks)
 	{
 		Attribute mark;
 		mark.type = B_BOOL_TYPE;
@@ -1099,11 +1286,19 @@ private:
 
 		// The name before the values: a file with only that says nothing about
 		// the type.
-		if (!has_attribute(fd, kTypeAttribute)) {
+		bool hasName = has_attribute(fd, kTypeAttribute);
+		if (!hasName) {
 			if (isShipped && !_WriteOne(fd, kChangesAttribute, mark, written))
 				return false;
-			if (!_WriteOne(fd, kTypeAttribute, name, written))
+			if (!_WriteMarked(fd, kTypeAttribute, kTypeAttribute, name, written,
+					marks))
 				return false;
+		} else if (has_attribute(fd, unsaved_mark(kTypeAttribute))) {
+			// Cleaner left it for the values of the person: it is not taken
+			// back when something else fails.
+			if (!write_attribute(fd, kTypeAttribute, name))
+				return false;
+			marks.insert(unsaved_mark(kTypeAttribute));
 		}
 
 		// What is there already is newer: the last try was cut short, and
@@ -1113,17 +1308,32 @@ private:
 			if (has_attribute(fd, value->first)
 				|| has_attribute(fd, removed_marker(value->first)))
 				continue;
-			if (!_WriteOne(fd, value->first, value->second, written))
+			if (!_WriteMarked(fd, value->first, value->first, value->second,
+					written, marks))
 				return false;
 		}
 		for (NameSet::const_iterator gone = removed.begin();
 				gone != removed.end(); gone++) {
 			std::string marker = removed_marker(*gone);
 			if (!has_attribute(fd, *gone) && !has_attribute(fd, marker)
-				&& !_WriteOne(fd, marker, mark, written))
+				&& !_WriteMarked(fd, *gone, marker, mark, written, marks))
 				return false;
 		}
 		return true;
+	}
+
+	// The mark goes first: BFS logs both in this order.
+	bool _WriteMarked(int fd, const std::string& value, const std::string& name,
+		const Attribute& attribute, NameSet& written, NameSet& marks)
+	{
+		Attribute mark;
+		mark.type = B_BOOL_TYPE;
+		mark.data.assign(1, '\1');
+		std::string unsaved = unsaved_mark(value);
+		if (!_WriteOne(fd, unsaved, mark, written))
+			return false;
+		marks.insert(unsaved);
+		return _WriteOne(fd, name, attribute, written);
 	}
 
 	bool _WriteOne(int fd, const std::string& name, const Attribute& attribute,
@@ -1135,12 +1345,15 @@ private:
 		return true;
 	}
 
-	const SystemTypes&	fSystem;
-	const BaseMap&		fBase;
-	int					fDatabase;
-	uid_t				fUser;
-	gid_t				fGroup;
-	NameSet				fLeft;
+	const SystemTypes&				fSystem;
+	const BaseMap&					fBase;
+	bool							fTrustTimes;
+	const NameSet&					fBlocked;
+	int								fDatabase;
+	uid_t							fUser;
+	gid_t							fGroup;
+	NameSet							fLeft;
+	std::map<std::string, NameSet>	fUnsaved;
 };
 
 
@@ -1176,7 +1389,8 @@ mark_folder(int changes, const std::string& name)
 
 // Makes the marks on the new folder those of \a left. The new ones first.
 bool
-update_todo(int changes, const NameSet& marked, const NameSet& left)
+update_todo(int changes, const NameSet& marked, const NameSet& left,
+	const Converter* converter = NULL)
 {
 	for (NameSet::const_iterator it = left.begin(); it != left.end(); it++) {
 		if (marked.find(*it) == marked.end()
@@ -1185,6 +1399,8 @@ update_todo(int changes, const NameSet& marked, const NameSet& left)
 	}
 	// The values and the new marks are on the disk before the old marks go.
 	sync();
+	if (converter != NULL)
+		converter->RemoveUnsavedMarks();
 	for (NameSet::const_iterator it = marked.begin(); it != marked.end();
 			it++) {
 		if (left.find(*it) == left.end())
@@ -1197,13 +1413,13 @@ update_todo(int changes, const NameSet& marked, const NameSet& left)
 // What the system had before, by type. An error when that cannot be known now.
 status_t
 read_base(const char* home, int old, uid_t uid, const TypeMap& system,
-	BaseMap& base, SkipLog& log)
+	bool trustTimes, BaseMap& base, SkipLog& log)
 {
 	BMallocIO file;
 	status_t status = r5_admin_read_home_file(home, kBasePath, file,
 		kMaxBaseSize);
 	if (status == B_ENTRY_NOT_FOUND) {
-		BaseMaker maker(system);
+		BaseMaker maker(system, trustTimes);
 		if (!visit_types(old, uid, NULL, maker, log) || maker.IsUseless()) {
 			// With half a base old values would count as changes.
 			syslog(LOG_ERR, "Login: the file types of an account cannot be "
@@ -1279,15 +1495,22 @@ convert_user_mime_db(const char* home, uid_t uid, gid_t gid)
 		}
 		BaseMap base;
 		SkipLog baseLog;
-		status_t status = read_base(home, old.Get(), uid, system.types, base,
-			baseLog);
+		bool trustTimes = has_touched_type(old.Get(), uid);
+		status_t status = read_base(home, old.Get(), uid, system.types,
+			trustTimes, base, baseLog);
 		if (status != B_OK)
 			return status;
 
-		if (!isMarked) {
+		Cleaner cleaner(changes.Get(), uid);
+		if (isMarked) {
+			SkipLog cleanLog;
+			if (!visit_types(changes.Get(), uid, &todo, cleaner, cleanLog))
+				return B_ERROR;
+		} else {
 			// Which types there are to do goes on the disk before the first of
 			// them goes over.
-			Converter finder(system, base, -1, uid, gid);
+			Converter finder(system, base, trustTimes, cleaner.FailedTypes(), -1,
+				uid, gid);
 			if (!visit_types(old.Get(), uid, NULL, finder, log)
 				|| !update_todo(changes.Get(), todo, finder.Left())
 				|| !mark_folder(changes.Get(), kConvertedAttribute))
@@ -1298,9 +1521,10 @@ convert_user_mime_db(const char* home, uid_t uid, gid_t gid)
 				return B_OK;
 		}
 
-		Converter converter(system, base, changes.Get(), uid, gid);
+		Converter converter(system, base, trustTimes, cleaner.FailedTypes(),
+			changes.Get(), uid, gid);
 		if (!visit_types(old.Get(), uid, &todo, converter, log)
-			|| !update_todo(changes.Get(), todo, converter.Left()))
+			|| !update_todo(changes.Get(), todo, converter.Left(), &converter))
 			return B_ERROR;
 		if (!converter.Left().empty()) {
 			syslog(LOG_ERR, "Login: %" B_PRIuSIZE " changed file types of an "
