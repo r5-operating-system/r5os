@@ -553,12 +553,17 @@ def bfs_log_range(image: pathlib.Path) -> tuple[int, int]:
 
 
 def bfs_inode_offset(image: pathlib.Path, name: str) -> int:
-    """Where the inode with this name is. Only for a name used once."""
+    """Where the inode with this name is. Only for a name used once. The log
+    has copies of it: an inode says itself where it belongs (inode_num)."""
     data = image.read_bytes()
-    magic = struct.pack("<I", 0x3bbe0ad9)
-    found = [offset for offset in range(0, len(data), 2048)
-        if data[offset:offset + 4] == magic
-        and name.encode() + b"\0" in data[offset:offset + 2048]]
+    ag_shift = struct.unpack_from("<i", data, 512 + 76)[0]
+    found = []
+    for offset in range(0, len(data), 2048):
+        magic, group, start = struct.unpack_from("<IiH", data, offset)
+        if magic == 0x3bbe0ad9 \
+                and ((group << ag_shift) + start) * 2048 == offset \
+                and name.encode() + b"\0" in data[offset:offset + 2048]:
+            found.append(offset)
     if len(found) != 1:
         raise RuntimeError(f"{len(found)} inodes named {name}")
     return found[0]
