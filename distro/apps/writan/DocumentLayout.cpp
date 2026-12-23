@@ -3898,17 +3898,20 @@ DocumentLayout::DrawPaper(BView* view, int32 index) const
 	view->SetDrawingMode(B_OP_COPY);
 	view->SetHighColor(255, 255, 255);
 	view->FillRect(frame);
-	if (!fWatermark.empty())
-		_DrawWatermark(view, frame);
+	DrawWatermark(view, index);
 }
 
 
 //! The document's watermark, behind the text: stretched to its box, or to
 //! half the page's diagonal (half its width when level), centred.
 void
-DocumentLayout::_DrawWatermark(BView* view, BRect page) const
+DocumentLayout::DrawWatermark(BView* view, int32 index, BPoint offset) const
 {
 	using namespace BDocumentKit;
+
+	if (fWatermark.empty())
+		return;
+	BRect page = fPages[index].frame.OffsetByCopy(-offset.x, -offset.y);
 
 	bool diagonal = (fWatermarkFormat.flags & B_WATERMARK_DIAGONAL) != 0;
 	float across = diagonal ? sqrtf(page.Width() * page.Width()
@@ -3942,11 +3945,18 @@ DocumentLayout::_DrawWatermark(BView* view, BRect page) const
 		center.y - dy * measured / 2 + dx * drop);
 
 	view->PushState();
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
+	// Only the white paper is under it, so a see-through color is mixed with
+	// white here. PDF Writer would draw it solid: a PDF 1.3, its default,
+	// has no transparency.
 	rgb_color color = fWatermarkFormat.color;
-	if (color.alpha == 0)
-		color.alpha = 255;
+	if (color.alpha != 0) {
+		int32 white = 255 * (255 - color.alpha);
+		color.red = (color.red * color.alpha + white + 127) / 255;
+		color.green = (color.green * color.alpha + white + 127) / 255;
+		color.blue = (color.blue * color.alpha + white + 127) / 255;
+	}
+	color.alpha = 255;
+	view->SetDrawingMode(B_OP_OVER);
 	view->SetHighColor(color);
 	view->SetFont(&font);
 	view->DrawString(fWatermark.c_str(), start);
