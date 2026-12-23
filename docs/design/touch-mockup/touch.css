@@ -1,0 +1,32 @@
+/* SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+   SPDX-License-Identifier: MIT */
+body{margin:0;padding:24px;background:#5b7fa6;font:12px/1.35 Manrope,"Noto Sans","Segoe UI",sans-serif}
+h1{color:#fff;font-size:19px;margin:0 0 4px}h2{color:#fff;font-size:14px;margin:26px 0 8px}
+.note{color:#eaf1f9;max-width:1100px;margin:0 0 14px;font-size:12.5px}
+.row{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}.cap{color:#fff;font-weight:600;margin:0 0 6px}
+.l{--win:#eef0f3;--card:#fff;--line:#c2c8d1;--text:#15181d;--dim:#5b6675;--field:#fff;--sel:#0084ff;--menu:#f7f8fa;--key:#fff;--key2:#dde2ea;--glass:rgba(240,244,250,.72);--solid:#e9edf3;--track:#cfd5dd}
+.d{--win:#262b34;--card:#343a46;--line:#4a515e;--text:#eef1f5;--dim:#a4adba;--field:#1c2028;--sel:#287fda;--menu:#2b303a;--key:#4a5160;--key2:#363c48;--glass:rgba(22,26,34,.72);--solid:#262b34;--track:#4a515e}
+.desk{position:relative;overflow:hidden;background:#c1d7f8;color:var(--text);border-radius:4px}
+.desk:before{content:"";position:absolute;left:-10%;right:-10%;top:42%;height:80%;background:#a4c3f3;border-radius:46% 54% 0 0/16% 24% 0 0}
+.desk:after{content:"";position:absolute;left:-10%;right:-10%;top:70%;height:60%;background:#789ee1;border-radius:60% 40% 0 0/22% 14% 0 0}
+.desk>*{z-index:1}
+.w{position:absolute;color:var(--text)}
+.tab{display:inline-flex;align-items:center;gap:8px;height:26px;padding:0 8px;background:#efc650;border-radius:9px 9px 0 0;color:#15181d;font-weight:700;font-size:13px;box-sizing:border-box}
+.tab i{width:12px;height:12px;border:1px solid #a07d1c;background:#fbe9ae;box-sizing:border-box;flex:none}.tab .t{min-width:100px}
+.body{background:var(--win);border:1px solid var(--line);border-radius:0 12px 12px 12px;box-shadow:0 10px 26px rgba(10,20,40,.3);box-sizing:border-box;overflow:hidden}
+.btn{display:inline-flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--line);border-radius:6px;height:30px;padding:0 14px;box-sizing:border-box;color:var(--text)}
+.off{opacity:.45}
+.glass{background:var(--glass);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.28)}
+.solid{background:var(--solid);border:1px solid var(--line)}
+/* keyboard */
+.kb{position:absolute;box-sizing:border-box;padding:10px;color:var(--text);box-shadow:0 8px 24px rgba(10,20,40,.35)}
+.kr{display:flex;gap:6px;margin-bottom:6px}.kr:last-child{margin-bottom:0}
+.k{flex:1;height:44px;border-radius:7px;background:var(--key);display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 1px 1px rgba(0,0,0,.25);position:relative}
+.k.f{background:var(--key2);font-size:12px}.k.a{background:var(--sel);color:#fff}
+.k small{position:absolute;right:5px;top:2px;font-size:9px;color:var(--dim)}
+/* scroll bar, menu */
+.menu{background:var(--menu);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 20px rgba(10,20,40,.3);padding:5px;color:var(--text)}
+.mi{display:flex;align-items:center;padding:0 12px;border-radius:5px}.mi.s{background:var(--sel);color:#fff}.mi b{margin-left:auto;font-weight:400;opacity:.6}
+.deskbar{position:absolute;color:var(--text);border-radius:14px;box-shadow:0 4px 14px rgba(10,20,40,.3)}
+.pebble{background:url(../settings-mockup/icons/r5-symbol.svg) center/contain no-repeat}
+.finger{position:absolute;border-radius:50%;background:rgba(0,132,255,.25);border:2px solid rgba(0,132,255,.75);box-sizing:border-box;z-index:5}

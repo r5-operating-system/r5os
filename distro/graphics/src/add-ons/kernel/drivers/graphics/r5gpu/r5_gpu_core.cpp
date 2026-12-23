@@ -2195,7 +2195,8 @@ gpu_hang_run(uint32 actions)
 			gpu_lost(sInfo, "gpu off");
 			/* Without a reset that worked (a second hang, a failed
 			 * reset) the CP may still reach parked buffers, so they
-			 * stay allocated until reboot. */
+			 * stay allocated until reboot, unless hang_release stops
+			 * the engine and says so (gpu_engine_stopped()). */
 			if (sCpStopped)
 				gpu_release_parked(~0ull);
 			if (gR5GpuOps.hang_release != NULL)
@@ -2225,6 +2226,20 @@ gpu_hang_run(uint32 actions)
 }
 
 
+/* From a backend's hang_release, with the GPU lock: it reset the engine
+ * while the GPU was turned off, so nothing fetches a parked buffer any more.
+ * Linux: __intel_gt_set_wedged() resets every engine as well. The AMD
+ * backend does not call this. */
+void
+gpu_engine_stopped()
+{
+	if (!sGpuOff || !sLost)
+		return;
+	sCpStopped = true;
+	gpu_release_parked(~0ull);
+}
+
+
 static void
 gpu_hang_start(gpu_client* guilty, const char* why)
 {
@@ -2248,12 +2263,12 @@ gpu_hang_start(gpu_client* guilty, const char* why)
 
 
 static void
-gpu_hang(gpu_job* job, bigtime_t now)
+gpu_hang(gpu_job* job, gpu_client* guilty, bigtime_t now)
 {
 	gpu_dprintf("gpu hang ring gfx seq %llu after %lld ms\n",
 		(unsigned long long)job->sequence,
 		(long long)((now - job->submitted) / 1000));
-	gpu_hang_start(job->owner, "gpu lost watchdog");
+	gpu_hang_start(guilty, "gpu lost watchdog");
 }
 
 
@@ -2287,10 +2302,27 @@ gpu_watchdog()
 		if (oldest == NULL || job->submitted < oldest->submitted)
 			oldest = job;
 	}
-	if (oldest == NULL || !r5_job_hung(seen, oldest->sequence,
-			now - oldest->submitted, kWatchdogUs))
+	if (oldest == NULL)
 		return;
-	gpu_hang(oldest, now);
+	uint32 pasid = 0;
+	uint32 state = gR5GpuOps.hang_state != NULL
+		? gR5GpuOps.hang_state(&pasid) : 0;
+	if ((state & R5_GPU_HANG_FATAL) == 0
+		&& !r5_job_hung(seen, oldest->sequence, now - oldest->submitted,
+			kWatchdogUs))
+		return;
+	gpu_client* guilty = oldest->owner;
+	if ((state & R5_GPU_HANG_PASID) != 0) {
+		guilty = NULL;
+		for (gpu_client* scan = sClientList; scan != NULL && pasid != 0;
+				scan = scan->next) {
+			if (scan->pasid == pasid) {
+				guilty = scan;
+				break;
+			}
+		}
+	}
+	gpu_hang(oldest, guilty, now);
 }
 
 
@@ -4950,12 +4982,75 @@ gpu_bo_export(gpu_client* client, void* buffer, size_t length)
 	record->target = in.target;
 	record->live = 1;
 	r5_share_ref_hold(&bo->backing->refs);
+	bo->backing->exportSequence = client->lastSequence;
 	in.bytes = bo->backing->bytes;
 	memcpy(in.token, record->token, sizeof(in.token));
 	status = gpu_copy_out(buffer, length, &in, sizeof(in));
 	if (status != B_OK)
 		gpu_share_remove(record);
 	return status;
+}
+
+
+/* R5_GPU_BO_FENCE (+ 39, #5586). SET: one of the caller's jobs uses these
+ * buffers. GET: the last job of any file that still uses this one. */
+static status_t
+gpu_bo_fence(gpu_client* client, void* buffer, size_t length)
+{
+	r5_gpu_bo_fence in;
+	status_t status = gpu_copy_in(buffer, length, &in, sizeof(in));
+	if (status != B_OK)
+		return status;
+	if (in.version != 1 || in.count == 0
+		|| in.count > R5_GPU_BO_FENCE_HANDLES || in.up_to > sHighestSched)
+		return B_BAD_VALUE;
+	for (uint32 i = 0; i < in.count; i++) {
+		if (gpu_bo_get(client, in.handles[i]) == NULL)
+			return B_ENTRY_NOT_FOUND;
+	}
+
+	if (in.op == R5_GPU_BO_FENCE_SET) {
+		if (in.sequence == 0 || in.sequence > sHighestSched || in.up_to != 0)
+			return B_BAD_VALUE;
+		for (uint32 i = 0; i < kMaxJob; i++) {
+			gpu_job* job = &sJobs[i];
+			if (!job->live || job->owner != client
+				|| job->sched != in.sequence)
+				continue;
+			for (uint32 n = 0; n < in.count; n++) {
+				if (job->useCount == kMaxJobUses) {
+					job->usesAny = true;
+					break;
+				}
+				job->uses[job->useCount++] = (uint32)(gpu_bo_get(client,
+					in.handles[n])->backing - sBacking);
+			}
+			break;
+		}
+		return B_OK;
+	}
+	if (in.op != R5_GPU_BO_FENCE_GET || in.count != 1)
+		return B_BAD_VALUE;
+
+	const gpu_backing* backing = gpu_bo_get(client, in.handles[0])->backing;
+	const uint32 index = (uint32)(backing - sBacking);
+	if (in.up_to == 0)
+		in.up_to = sHighestSched;
+	in.sequence = 0;
+	if (backing->exportSequence != 0 && backing->exportSequence <= in.up_to
+		&& !gpu_sched_done(backing->exportSequence))
+		in.sequence = backing->exportSequence;
+	for (uint32 i = 0; i < kMaxJob; i++) {
+		const gpu_job* job = &sJobs[i];
+		if (!job->live || job->sched > in.up_to || job->sched <= in.sequence)
+			continue;
+		bool uses = job->usesAny;
+		for (uint32 n = 0; n < job->useCount && !uses; n++)
+			uses = job->uses[n] == index;
+		if (uses)
+			in.sequence = job->sched;
+	}
+	return gpu_copy_out(buffer, length, &in, sizeof(in));
 }
 
 
@@ -5306,6 +5401,8 @@ gpu_control(void* cookie, uint32 op, void* buffer, size_t length)
 		status = gpu_fence_page_map(client, buffer, length);
 	else if (op == R5_GPU_SYNCOBJ_FENCE)
 		status = gpu_sync_fence(client, buffer, length);
+	else if (op == R5_GPU_BO_FENCE)
+		status = gpu_bo_fence(client, buffer, length);
 	else if (op == R5_GPU_SYNCOBJ_RESET || op == R5_GPU_SYNCOBJ_QUERY) {
 		r5_gpu_syncobj in;
 		status = gpu_copy_in(buffer, length, &in, sizeof(in));

@@ -8,8 +8,8 @@
  * Package states cannot fix a broken loader, because the loader is what
  * reads them. So the loader that started this build is kept next to the
  * new one, and the firmware's start menu (F12 on most computers) gets an
- * entry for it. Mounting follows the installer (WorkerThread::
- * _MountPartition()): the EFI partition may be mounted read-only by the
+ * entry for it. Mounting follows the installer (r5_mount_partition()
+ * in PartitionTools.cpp): the EFI partition may be mounted read-only by the
  * mount_server; then it is mounted read-write for the write and put back
  * read-only afterwards.
  */
@@ -46,7 +46,7 @@ static const char* const kActiveLoader = "/boot/system/haiku_loader.efi";
 static const char* const kESPType = "EFI system data";
 
 // The fallback loader, and R5's own loader in EFI/R5 next to another system
-// (the installer's WorkerThread::_WriteFallbackLoader(), 14 Dec 2026).
+// (the installer's r5_write_fallback_loader(), 14 Dec 2026).
 #if defined(__x86_64__)
 #	define LOADER_PREFIX "BOOTX64"
 #	define R5_LOADER_PREFIX "R5X64"

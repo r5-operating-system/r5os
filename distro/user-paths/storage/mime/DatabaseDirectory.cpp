@@ -14,6 +14,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <Directory.h>
+#include <dirent.h>
 #include <new>
 // SPDX-SnippetEnd
 #include <Node.h>
@@ -32,6 +33,11 @@ DatabaseDirectory::DatabaseDirectory()
 	:
 	BMergedDirectory(B_COMPARE)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fLocation = NULL;
+// SPDX-SnippetEnd
 }
 
 
@@ -47,6 +53,13 @@ DatabaseDirectory::Init(DatabaseLocation* databaseLocation,
 	status_t error = BMergedDirectory::Init();
 	if (error != B_OK)
 		return error;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fLocation = databaseLocation;
+	fSuperType = superType;
+// SPDX-SnippetEnd
 
 	const BStringList& directories = databaseLocation->Directories();
 	int32 count = directories.CountStrings();
@@ -77,6 +90,26 @@ DatabaseDirectory::Init(DatabaseLocation* databaseLocation,
 
 	return B_OK;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+int32
+DatabaseDirectory::GetNextDirents(struct dirent* direntBuffer,
+	size_t bufferSize, int32 maxEntries)
+{
+	// The base class returns one entry at a time.
+	int32 count;
+	do {
+		count = BMergedDirectory::GetNextDirents(direntBuffer, bufferSize,
+			maxEntries);
+	} while (count > 0 && !fSuperType.IsEmpty()
+		&& fLocation->IsLeftover(BString(fSuperType) << '/'
+			<< direntBuffer->d_name));
+	return count;
+}
+// SPDX-SnippetEnd
 
 
 bool
