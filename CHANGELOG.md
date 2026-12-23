@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - USB: a keyboard could go dead when it was closed while it was read
+
+**Problem.** In QEMU the USB keyboard went dead after the first sign-in, once in four starts. A second keyboard that was plugged in then worked at once, and the log said nothing ([#5885](https://github.com/r5-operating-system/r5os/issues/5885)).
+
+**Cause.** A fault in the UHCI driver, which Haiku has too. A new transfer was put in the driver's list, the lock was released, and only then its queue head was linked into the schedule of the controller. When the device was closed in between, the canceled transfer was taken out of a queue it was not in yet, and freed. After that the freed memory was linked into the schedule. It worked until that memory was used again: then the controller no longer reached the transfers that were queued behind it.
+
+**What changed.** The transfer goes into the list and into the schedule under one hold of the lock. EHCI had the same fault and has the same fix. In OHCI nothing was freed too early, but a transfer could still run after it was canceled; that is fixed as well, also for isochronous transfers. XHCI already did it right.
+
+**Limits.** That this fault is what happened in that QEMU run is not proven: it was seen once, and its log is gone. The fault explains everything that was seen. What closed the keyboard at that moment was not found; input_server closes and opens it again when a device shows up twice at the start.
+
+**Tested.** `scripts/test-uhci-transfers.sh` runs the real `uhci.cpp` on Linux against a small model of the controller, and closes the keyboard at that moment. With the old file the keyboard sends 0 of 50 reports, the tablet and a second keyboard all 50. With the new file all three send 50, also under ASan and UBSan. The three drivers compile with the cross compiler. **Not tested:** in R5, and EHCI and OHCI beyond compiling.
+
 ## 2026-12-23 - launch_daemon: a removed launch event is logged as removed
 
 **Problem ([#5845](https://github.com/r5-operating-system/r5os/issues/5845)).** When a program took back a launch event, launch_daemon wrote "External event registered" in its log. The event itself stayed in memory. If two programs had an event with the same name, removing one also took the short name from the other. Old Haiku code.
