@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - New icons for seven old or double ones
+
+**Problem.** A video file was a tape, the power service a lamp, and Input, Device Manager and Time had the same icon as Media, Devices and Clock.
+
+**What changed.** Backgrounds is a painted landscape with a brush, a video file a clapperboard (also on the Videos folder), power_daemon a server with a bolt, VirtualMemory a memory module, Input a keyboard with a mouse, Device Manager a mainboard and Time a calendar with a clock. The Settings pages Wallpaper, Mouse, Virtual memory and Date and time show them too. New `scripts/generate-computer-icons.py`; four rdefs and the type file `video.super` are new copies of Haiku's with only the icon changed.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 33).
+
+**Tested.** Drawn in Python at 16, 32 and 190 pixels; a Python copy of R5's icon renderer gives an outline of 96 to 100 % at 32 pixels (the limit is 90 %). `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the Settings pages, in Device Manager, in the Deskbar and in Tracker. Icon-O-Matic's Check panel is green on every line for all seven; the outline is 97 % for Backgrounds and 100 % for the other six. **Not tested:** the Touchpad page (QEMU has no touchpad) and a real computer.
+
 ## 2026-12-23 - Recovery: works only with its own R5, in the person's language and keyboard
 
 **Problem.** Found by reading the code (installer audit, findings 1, 8 and 13).
@@ -31,7 +41,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limit.** An R5 from before this build that used the recovery partition of an earlier R5 is not right before it, so Recovery does not find it. Installing R5 again repairs that.
 
-**Tested.** Compiled by the compile check of the pull request. Not run: it needs QEMU with Haiku in front of R5, Erase, and a French keyboard.
+**Tested.** In QEMU (KVM), with the eight installer and recovery pull requests of 23 December together. After an installation with the Swiss keyboard, Recovery starts with that keyboard and shows the account. On a disk with a Windows partition next to R5, the erase question says that the others stay; the partition table and the Windows partition are the same afterwards, and R5 starts as on the first day. After Erase, the language, keyboard, time zone and clock settings are on the new R5. The marker names the partition of R5. **Not tested:** Haiku in front of R5, a recovery partition without the new line, and a real computer.
 
 ## 2026-12-23 - Archives look like folders in a color
 
