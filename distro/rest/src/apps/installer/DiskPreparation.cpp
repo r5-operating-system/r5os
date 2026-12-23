@@ -249,9 +249,9 @@ r5_prepare_whole_disk(partition_id deviceID, off_t minimum,
 
 /*!	True when R5's start file fits on the EFI partition mounted at
 	\a mountPoint. An earlier one stays until the new one is written
-	(r5_write_fallback_loader()), so its room does not count. A full EFI partition was
-	only noticed after everything was copied (installer audit of 23 Dec 2026,
-	finding 11).
+	(r5_write_fallback_loader()), so its room does not count. A full EFI
+	partition was only noticed after everything was copied (installer audit
+	of 23 Dec 2026, finding 11).
 */
 static bool
 loader_fits(const char* mountPoint)
