@@ -1567,14 +1567,27 @@ LaunchDaemon::_HandleUnregisterLaunchEvent(BMessage* message)
 			// Unregister short and fully qualified event name
 			ownerName = get_leaf(ownerName);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			BString eventName = name;
-			fEvents.erase(eventName);
-
 			eventName.Prepend("/");
 			eventName.Prepend(ownerName);
-			fEvents.erase(eventName);
 
-			fLog.ExternalEventRegistered(name);
+			EventMap::iterator found = fEvents.find(eventName);
+			if (found != fEvents.end()) {
+				ExternalEventSource* event = found->second;
+				fEvents.erase(found);
+
+				// The short name may be that of another owner's event.
+				found = fEvents.find(name);
+				if (found != fEvents.end() && found->second == event)
+					fEvents.erase(found);
+
+				delete event;
+				fLog.ExternalEventUnregistered(name);
+			}
+			// SPDX-SnippetEnd
 		} else
 			status = B_BAD_VALUE;
 
