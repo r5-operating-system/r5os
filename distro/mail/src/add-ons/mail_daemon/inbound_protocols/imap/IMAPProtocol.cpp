@@ -54,6 +54,11 @@ IMAPProtocol::IMAPProtocol(const BMailAccountSettings& settings)
 	}
 
 	mutex_init(&fWorkerLock, "imap worker lock");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	mutex_init(&fFoldersLock, "imap folders lock");
+// SPDX-SnippetEnd
 
 	PostMessage(B_READY_TO_RUN);
 }
@@ -148,8 +153,14 @@ IMAPProtocol::CheckSubscribedFolders(IMAP::Protocol& protocol, bool idle)
 	for (int32 i = 0; i < newFolders.CountStrings(); i++) {
 		const BString& mailbox = newFolders.StringAt(i);
 		IMAPFolder* folder = _CreateFolder(mailbox, separator);
-		if (folder != NULL)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (folder != NULL) {
+			MutexLocker foldersLocker(fFoldersLock);
 			fFolders.insert(std::make_pair(mailbox, folder));
+		}
+// SPDX-SnippetEnd
 	}
 
 	// Distribute the mailboxes evenly to the workers
@@ -197,6 +208,19 @@ IMAPProtocol::MessageStored(IMAPFolder& folder, entry_ref& ref,
 		NotifyBodyFetched(ref, stream, attributes);
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+IMAPFolder*
+IMAPProtocol::FolderNamed(const BString& mailbox)
+{
+	MutexLocker locker(fFoldersLock);
+	FolderMap::const_iterator found = fFolders.find(mailbox);
+	return found != fFolders.end() ? found->second : NULL;
+}
+// SPDX-SnippetEnd
 
 
 status_t

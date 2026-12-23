@@ -103,6 +103,10 @@ HOST_TESTS = [
     ("scripts/test-fault-signal.cpp", []),
     ("scripts/test-fw-stem.cpp", [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-imap-copyuid.cpp", [
+        "scripts/bt-host",
+        "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib",
+        ]),
     ("scripts/test-imap-stored-uids.cpp", [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap"]),

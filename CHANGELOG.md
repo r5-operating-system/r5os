@@ -55,6 +55,28 @@ A second review and its tests found four faults with large files and files with 
 
 **Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole still panics, now also where it used block 0 before ([#1053](https://github.com/r5-operating-system/r5os/issues/1053)). After a power failure, the journal can put an old block over newer data ([#5872](https://github.com/r5-operating-system/r5os/issues/5872), from reading the code). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
 
+## 2026-12-23 - Mail: a message moved to another IMAP folder is not fetched again
+
+**Problem.** After a message was moved to another folder of an IMAP account, the moved file still had its old UID. The add-on removed the file, and the next check fetched the message again: it was gone from the new folder for a moment, and was downloaded twice ([#5191](https://github.com/r5-operating-system/r5os/issues/5191)).
+
+**What changed.**
+
+- The `imap` add-on reads the `COPYUID` answer of `UID MOVE` and `UID COPY` (RFC 4315, RFC 6851). The moved file gets its new UID and UIDVALIDITY and belongs to the new folder at once. Without `COPYUID`, or when the file has only a header, it goes as before.
+- The moved message is added to the list of messages that were stored in its new folder. So it is not fetched as a new one, and it goes to the server's Trash when it is deleted later.
+- A message file stores the mailbox its UID is from, in `IMAP:mailbox`. Many servers give all folders the same UIDVALIDITY. After a restart in the middle of a move, a moved file could be taken for the message with the same number in its new folder, and be removed with it. Files from before get the name of the folder they are in.
+- In `scripts/imap-test-server.py`, `MOVE`, `UIDPLUS` and the special folders can be turned off.
+
+- **Found in review, all able to lose mail:**
+  - A response only counts when it brought data, also for the text of a message. The items in it may come in any order.
+  - "OK" on a move does not say that the message was there. When the server does not say what it moved, and the message was not found first, the file stays on the computer. Before, it was removed.
+  - A file that is not completely downloaded is not taken over, and a second download of the text no longer comes after the part that was there already.
+  - A file is only taken over or removed when it still is the message that was moved.
+  - A folder that is asked for a message before the first check got to it is read then. The add-on waited for it forever.
+
+**Limit.** A message whose text was not downloaded yet is still fetched again after a move.
+
+**Tested.** `scripts/test-imap-copyuid.cpp` checks the UID sets on the host, 32 cases, and runs on every pull request. The test server passes its own test (`--self-test`). All changed files compile with the cross compiler. The parser of the add-on itself was run on the host against eight answers, with flags in between, items in another order and short texts. In QEMU, against the test server: a message moved to Archive and back was there once each time, also after a restart of the mail service, and the server got no new request for its text. That was with a server that sends more flags than usual, and with one that knows neither `MOVE` nor `COPYUID`; there the message is fetched as before. **Not tested:** a real mail server, and a message of which only the header is here.
+
 ## 2026-12-23 - Mail: a broken-off first download no longer moves mail to the Trash
 
 **Problem ([#5879](https://github.com/r5-operating-system/r5os/issues/5879)).** When the first download of an IMAP folder broke off, the next check moved the messages that were not downloaded yet to the Trash on the server. In QEMU, 699 of 1200 messages went there. The `imap` add-on downloads the newest messages first and kept only the highest UID that it stored. A lower UID without a file counted as deleted by the person.

@@ -13,6 +13,8 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <DataIO.h>
+
 #include <R5Security.h>
 // SPDX-SnippetEnd
 
@@ -599,6 +601,14 @@ FetchCommand::CommandString()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A server may send a FETCH that nobody asked for, when the flags of a
+	message change (RFC 3501, 7.4.2). The listener only gets a response that
+	brought data; otherwise it would take the data of the one before for it.
+	The items may come in any order, and short data as a string or NIL.
+*/
 bool
 FetchCommand::HandleUntagged(Response& response)
 {
@@ -609,18 +619,34 @@ FetchCommand::HandleUntagged(Response& response)
 	uint32 uid = 0;
 	uint32 flags = 0;
 
-	for (int32 i = 0; i < list.CountItems(); i += 2) {
+	// Not in pairs: HandleLiteral() leaves nothing in the list for the data,
+	// and "BODY[TEXT]" is two items.
+	for (int32 i = 0; i < list.CountItems(); i++) {
+		int32 data = -1;
 		if (list.EqualsAt(i, "UID") && list.IsNumberAt(i + 1))
-			uid = list.NumberAt(i + 1);
-		else if (list.EqualsAt(i, "FLAGS") && list.IsListAt(i + 1)) {
-			// Parse flags
-			ArgumentList& flagList = list.ListAt(i + 1);
-			flags = ParseFlags(flagList);
-		}
+			uid = list.NumberAt(++i);
+		else if (list.EqualsAt(i, "FLAGS") && list.IsListAt(i + 1))
+			flags = ParseFlags(list.ListAt(++i));
+		else if (list.EqualsAt(i, "RFC822.HEADER"))
+			data = i + 1;
+		else if (list.EqualsAt(i, "BODY") && list.IsListAt(i + 1, '['))
+			data = i + 2;
+
+		if (data < 0 || fHasData || fListener == NULL
+			|| !list.IsStringAt(data))
+			continue;
+		BString string;
+		if (!list.EqualsAt(data, "NIL"))
+			string = list.StringAt(data);
+		BMemoryIO stream(string.String(), string.Length());
+		size_t length = string.Length();
+		fHasData = fListener->FetchData(fFlags, stream, length);
+		i = data;
 	}
 
-	if (fListener != NULL)
+	if (fListener != NULL && fHasData)
 		fListener->FetchedData(fFlags, uid, flags);
+	fHasData = false;
 	return true;
 }
 
@@ -633,8 +659,10 @@ FetchCommand::HandleLiteral(Response& response, ArgumentList& arguments,
 		|| !response.IsListAt(2))
 		return false;
 
-	return fListener->FetchData(fFlags, stream, length);
+	fHasData = fListener->FetchData(fFlags, stream, length);
+	return fHasData;
 }
+// SPDX-SnippetEnd
 
 
 // #pragma mark -
@@ -1076,6 +1104,44 @@ BuildUIDSet(MessageUIDList& uids, size_t max)
 }
 
 
+bool
+CopyUIDCommand::HandleUntagged(Response& response)
+{
+	return _ReadCopyUID(response);
+}
+
+
+status_t
+CopyUIDCommand::HandleTagged(Response& response)
+{
+	_ReadCopyUID(response);
+	return Command::HandleTagged(response);
+}
+
+
+bool
+CopyUIDCommand::_ReadCopyUID(Response& response)
+{
+	if (!response.EqualsAt(0, "OK") || !response.IsListAt(1, '['))
+		return false;
+	const ArgumentList& arguments = response.ListAt(1);
+	if (!arguments.EqualsAt(0, "COPYUID"))
+		return false;
+
+	BString validity = arguments.StringAt(1);
+	const char* text = validity.String();
+	uint32 uidValidity;
+	if (!parse_uid(text, uidValidity) || *text != '\0'
+		|| !add_copied_messages(fCopied, uidValidity, arguments.StringAt(2),
+			arguments.StringAt(3))) {
+		// Without it, the message is fetched in its new mailbox.
+		fprintf(stderr, "IMAP: COPYUID not understood: %s\n",
+			arguments.ToString().String());
+	}
+	return true;
+}
+
+
 MoveCommand::MoveCommand(const BString& uidSet, const char* mailboxName)
 	:
 	fUIDSet(uidSet)
@@ -1131,6 +1197,50 @@ AddFlagsCommand::CommandString()
 	command << fUIDSet << " +FLAGS.SILENT (" << GenerateFlagString(fFlags)
 		<< ")";
 	return command;
+}
+
+
+SearchCommand::SearchCommand(const char* messageID)
+	:
+	fMessageID(messageID),
+	fUID(0)
+{
+}
+
+
+SearchCommand::SearchCommand(uint32 uid)
+	:
+	fUID(uid)
+{
+}
+
+
+BString
+SearchCommand::CommandString()
+{
+	BString command = "UID SEARCH ";
+	if (fUID != 0)
+		command << "UID " << fUID;
+	else {
+		command << "HEADER \"Message-ID\" ";
+		if (fMessageID.IsEmpty() || !append_quoted(command, fMessageID))
+			return "";
+	}
+	return command;
+}
+
+
+bool
+SearchCommand::HandleUntagged(Response& response)
+{
+	if (!response.IsCommand("SEARCH"))
+		return false;
+
+	for (int32 i = 1; i < response.CountItems(); i++) {
+		if (response.IsNumberAt(i) && response.NumberAt(i) != 0)
+			fUIDs.push_back(response.NumberAt(i));
+	}
+	return true;
 }
 
 
