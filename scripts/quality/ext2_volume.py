@@ -88,6 +88,7 @@ SPARSE = {
     # Too many extents for one block, and a hole after each of them.
     "hole-comb": (list(range(0, 400 * 8192, 8192)), 400 * 8192),
 }
+PART = LARGE[:1024] + "\0" * 1024 + LARGE[2048:8192]
 # The same number of blocks as append_in_turn writes. 336 extents are the most
 # with one level of blocks that list them, 7056 with two (blocks of 1 KB).
 def numbered(count: int) -> str:
@@ -351,6 +352,23 @@ CASES = {
         ("write /myfs/n 3141632 8192", 0)],
         {"n": LARGE[:3141632] + "W" * 8192, "hole-mid": None},
         []),
+    # A page of 4 KB has four blocks of 1 KB. One without a hole can't be written
+    # if there is a hole next to it: the file cache writes the whole page.
+    "holes-page": ([("write /myfs/part 0 100", errno.EOPNOTSUPP),
+        ("write /myfs/part 2048 1024", errno.EOPNOTSUPP),
+        ("write /myfs/part 4096 5000", 0),
+        ("write /myfs/part-end 3000 5000", errno.EOPNOTSUPP),
+        ("truncate /myfs/part-end 10000", errno.EOPNOTSUPP)],
+        {"part": PART[:4096] + "W" * 5000,
+            "part-end": "\0" * 1024 + LARGE[1024:3000]},
+        []),
+    # The file map ends in the middle of a block, and goes on from there.
+    "cut-append": ([command for cut in (100, 5000, 70001) for command in (
+            (f"cp :@work@/large /myfs/n{cut}", 0),
+            (f"truncate /myfs/n{cut} {cut}", 0),
+            (f"write /myfs/n{cut} {cut} 100000", 0))],
+        {f"n{cut}": LARGE[:cut] + "W" * 100000 for cut in (100, 5000, 70001)},
+        []),
     # A hole of 4 GB: its length does not fit into 32 bits.
     "hole-huge": ([("zeros /myfs/huge 0 65536", 0),
         (f"zeros /myfs/huge {(4 << 30) - 65536} 65536", 0)],
@@ -414,7 +432,9 @@ CASES = {
         {"bigempty": None, "src/f1": "f1"},
         []) for fault in ("zero-length", "too-long", "no-name", "hole")},
 }
-ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS, "long-extent": ["ext4-long"],
+ONLY_ON = {"index-full": INDEXED_SMALL_BLOCKS,
+    "holes-page": [*INDEXED_SMALL_BLOCKS, "ext4-no-index"],
+    "long-extent": ["ext4-long"],
     "long-extent-at-once": ["ext4-long"], "uninit": ["ext4-backups"],
     "extents-many": ["ext4-no-checksums", "ext4-small-blocks"],
     "extents-most": ["ext4-backups"], "groups-free": ["ext4-groups"],
@@ -659,6 +679,16 @@ def add_huge(image: pathlib.Path) -> tuple[dict, list]:
     return {}, []
 
 
+def add_parts(image: pathlib.Path) -> tuple[dict, list]:
+    data = image.with_name("data")
+    for name, size, hole in (("part", 8192, 1), ("part-end", 3000, 0)):
+        data.write_text(LARGE[:size])
+        debugfs(image, [f"write {data} {name}", f"punch {name} {hole} {hole}"],
+            write=True)
+    data.unlink()
+    return {}, []
+
+
 def add_unwritten(image: pathlib.Path) -> tuple[dict, list]:
     # Leaves data in the blocks that the files get.
     data = image.with_name("data")
@@ -695,6 +725,7 @@ PREPARE = {
     "holes-read": add_for_reading,
     "uninit": forget_bitmaps,
     "holes-write": add_sparse,
+    "holes-page": add_parts,
     "unwritten": add_unwritten,
     "hole-huge": add_huge,
     "hollow": lambda image: hollow_out(image, None),

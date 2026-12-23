@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 #
-# QEMU check of renames and removals on an ext4 volume (#5748). The full list
+# QEMU check of an ext4 volume: renames and removals (#5748), files that were
+# cut and got longer, and writes next to a hole (#5892). The full list
 # of cases is in scripts/quality/ext2_volume.py; here a few of them run on the
 # real kernel.
 #
@@ -11,12 +12,17 @@
 #   truncate -s 1M holes                    (files that have only holes)
 #   debugfs -w -R "write holes holes1" ext4.img
 #   debugfs -w -R "write holes holes2" ext4.img
+#   seq 1 1600 > part                       (blocks 0 to 7 of 1 KB)
+#   debugfs -w -R "write part part" ext4.img
+#   debugfs -w -R "punch part 1 1" ext4.img
 #   TRTEST_ROOT=scripts/ext2-rename-guest.sh TRTEST_DISKS=ext4.img \
 #     scripts/qemu-tracker-cleanup.py IMAGE OUT
 #   e2fsck -fn ext4.img          (must find nothing)
 #
 # Once more with "-t ext3 -O ^orphan_file" instead: an ext3 volume lists the
-# blocks of a file in another way.
+# blocks of a file in another way. And once with "-t ext4 -b 1024
+# -O ^orphan_file": only with blocks smaller than a page has a page of "part"
+# both data and a hole.
 #
 # It runs as root before Sign in. Every result is one line
 # "trtest: ext2 PASS|FAIL <what>" on the serial port, and the last one is
@@ -114,6 +120,40 @@ else
 	say "FAIL holes1 is not on the volume, see the top of this script"
 fi
 
+# The kernel keeps a map of the blocks of a file. After "sync" it knows them
+# all, and it has to go on in the middle of a block. The open file keeps it.
+cut_and_append() {
+	head -c 300000 /tmp/ext2new > "$1"
+	exec 3< "$1"
+	sync
+	truncate -s 100 "$1"
+	tail -c 200000 /tmp/ext2new >> "$1"
+	sync
+	truncate -s 70001 "$1"
+	tail -c 150000 /tmp/ext2new >> "$1"
+	exec 3<&-
+}
+head -c 300000 /dev/urandom > /tmp/ext2new
+cut_and_append /tmp/ext2cut
+cut_and_append cut
+cut=$(sha256sum < /tmp/ext2cut)
+rm /tmp/ext2cut /tmp/ext2new
+
+# The write has to fail, or its data has to be there after the new mount.
+part=none
+if [ -e part ]; then
+	part=$(sha256sum < part)
+	if printf 'written next to a hole' \
+			| dd of=part bs=22 count=1 conv=notrunc 2> /dev/null; then
+		part=$(sha256sum < part)
+		say "a write next to a hole is accepted"
+	else
+		say "a write next to a hole is refused"
+	fi
+else
+	say "FAIL part is not on the volume, see the top of this script"
+fi
+
 cd /
 is "unmount" "$(try unmount $card)" ok
 is "mount again" "$(try mount -t ext2 "$mounted" $card)" ok
@@ -121,6 +161,9 @@ is "read back" "$(cat $card/empty/sub/inner $card/full/y/z $card/a/b/deep \
 	| tr '\n' ' ')" "inner z deep "
 is "read the data back" "$(sha256sum < $card/data4)" "$data"
 is "read the large file back" "$(sha256sum < $card/long)" "$long"
+is "read the cut file back" "$(sha256sum < $card/cut)" "$cut"
+[ "$part" = none ] \
+	|| is "read the file with a hole back" "$(sha256sum < $card/part)" "$part"
 is "last unmount" "$(try unmount $card)" ok
 sync
 say "done"

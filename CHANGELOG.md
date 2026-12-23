@@ -23,9 +23,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Blocks that `fallocate` on Linux reserved were read with old data of other files in them. What R5 wrote there read as zeros on Linux. Shortening such a file made the old data part of it.
 - Blocks reserved behind the end of a file were used twice when it grew, and were not freed with an empty file.
 
+A second review of these fixes found four more. The first came from the fixes themselves, the others are old:
+
+- With blocks smaller than a page, a write next to a hole was accepted and then lost: the file cache writes whole pages, and the one with the hole was refused. Now the write itself is refused.
+- A file that was cut in the middle of a block and then got longer had its new data at the wrong place. The driver answered with the start of the block when the kernel asked for the middle of it.
+- When making a file shorter or longer failed at the end, the file cache kept the size that was undone.
+- A file cut from above 2 TB kept a block count that was 2^32 too high.
+
 **What changed.** `ExtentStream.cpp`, `BlockAllocator.cpp`, `Inode.cpp` and `ext2.h` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. Reserved blocks read as zeros. Those behind the end of a file are freed when it grows. A write into a hole or into reserved blocks gives "Operation not supported" and changes nothing; before, a hole ended in a panic. Making that work is [#5886](https://github.com/r5-operating-system/r5os/issues/5886).
 
-**Tested.** On the host, group `ext2`: 398 cases, all pass. On the code before this, the new cases fail for five of the six faults, and with one fix taken back at a time a case fails each time. The volume of more than 2^32 blocks was tried by hand (8.2 TB, sparse): a file at its end reads back in Linux; with the old line its blocks are 2^32 too low. The changed files compile with the cross compiler. **Not tested:** in R5, on a real disk, and changing a hole through `mmap()`.
+**Tested.** On the host, group `ext2`: 409 cases, all pass. On the code before this, the new cases fail for five of the six faults, and with one fix taken back at a time a case fails each time. The volume of more than 2^32 blocks was tried by hand (8.2 TB, sparse): a file at its end reads back in Linux; with the old line its blocks are 2^32 too low. The undone size and the block count were tried by hand too, with an error put in on purpose and with a count set by `debugfs`; both go wrong with the old lines. The changed files compile with the cross compiler. **Not tested:** in R5, on a real disk, and changing a hole through `mmap()`. `scripts/ext2-rename-guest.sh` has the cut file and the write next to a hole for QEMU, but has not run with them.
 
 ## 2026-12-23 - ext2, ext3 and ext4: moving or removing a folder no longer loses files
 

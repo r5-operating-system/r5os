@@ -413,12 +413,18 @@ ext2_get_file_map(fs_volume* _volume, fs_vnode* _node, off_t offset,
 				B_PRIdOFF "\n", block, offset);
 		}
 
-		off_t blockOffset = block << volume->BlockShift();
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		// The file map can ask from the middle of a block, after a file was cut
+		// there and then got longer.
+		const uint32 inBlock = offset % volume->BlockSize();
+		off_t blockOffset = block << volume->BlockShift();
+		if (block != 0)
+			blockOffset += inBlock;
 		// A hole can be longer than 4 GB.
-		const uint64 blockLength = (uint64)volume->BlockSize() * count;
+		const uint64 blockLength = (uint64)volume->BlockSize() * count
+			- inBlock;
 		// SPDX-SnippetEnd
 
 		if (index > 0 && (vecs[index - 1].offset

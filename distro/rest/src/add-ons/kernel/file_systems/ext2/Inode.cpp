@@ -217,6 +217,14 @@ Inode::UpdateNodeFromDisk()
 	// SPDX-License-Identifier: MIT
 	// A directory with 1 link has too many subdirectories to count them.
 	fUnlinked = numLinks == 0;
+
+	// After a failed transaction they still have what it changed.
+	if (fCache != NULL)
+		file_cache_set_size(fCache, Size());
+	if (fMap != NULL) {
+		file_map_set_size(fMap, Size());
+		file_map_invalidate(fMap, 0, Size());
+	}
 	// SPDX-SnippetEnd
 
 	return B_OK;
@@ -258,15 +266,18 @@ Inode::ReadAt(off_t pos, uint8* buffer, size_t* _length)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	Whether there is a block to write to for every part of the file from the
-	block of \a start up to \a end. There is none in a hole, and in one that
-	Linux only reserved, data would not be found again.
+	page of \a start up to the one of \a end. There is none in a hole, and in
+	one that Linux only reserved, data would not be found again.
+	The file cache writes whole pages, and a page can have several blocks.
 	TODO: add the blocks, or mark them as written.
 */
 static status_t
 _check_blocks(Inode* inode, off_t start, off_t end)
 {
 	const uint32 blockSize = inode->GetVolume()->BlockSize();
-	off_t offset = start - start % blockSize;
+	const uint32 unit = max_c(blockSize, (uint32)B_PAGE_SIZE);
+	off_t offset = start - start % unit;
+	end = min_c((end + unit - 1) / unit * unit, inode->Size());
 	while (offset < end) {
 		fsblock_t block;
 		uint32 count = 1;
@@ -328,7 +339,7 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	if (pos < oldSize) {
-		status_t status = _check_blocks(this, pos, min_c(end, oldSize));
+		status_t status = _check_blocks(this, pos, end);
 		if (status != B_OK) {
 			*_length = 0;
 			WriteLockInTransaction(transaction);
@@ -421,8 +432,8 @@ Inode::Resize(Transaction& transaction, off_t size)
 	if (size == oldSize && (size != 0 || (Flags() & EXT2_INODE_EXTENTS) == 0))
 		return B_OK;
 
-	if (size > oldSize) {
-		// The rest of the last block gets zeros.
+	if (size > oldSize && HasFileCache()) {
+		// The rest of the last page gets zeros.
 		status_t status = _check_blocks(this, oldSize, oldSize);
 		if (status != B_OK)
 			return status;
@@ -447,13 +458,20 @@ Inode::Resize(Transaction& transaction, off_t size)
 	if (status != B_OK)
 		return status;
 
-	file_cache_set_size(FileCache(), size);
-	file_map_set_size(Map(), size);
-
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The cache comes last: when it gets smaller, that can't be undone.
 	TRACE("Inode::Resize(): Writing back inode changes. Size: %" B_PRIdOFF
 		"\n", Size());
+	status = WriteBack(transaction);
+	if (status != B_OK)
+		return status;
 
-	return WriteBack(transaction);
+	file_cache_set_size(FileCache(), size);
+	file_map_set_size(Map(), size);
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1050,7 +1068,15 @@ status_t
 Inode::_SetNumBlocks(uint64 numBlocks)
 {
 	if (numBlocks <= 0xffffffff) {
-		fNode.SetNumBlocks(numBlocks);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The upper half can still have a value from when the file was larger.
+		if (fVolume->HugeFiles())
+			fNode.SetNumBlocks64(numBlocks);
+		else
+			fNode.SetNumBlocks(numBlocks);
+		// SPDX-SnippetEnd
 		fNode.ClearFlag(EXT2_INODE_HUGE_FILE);
 		return B_OK;
 	}
