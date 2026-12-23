@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Date and time: the clock stays right while the computer runs
+
+**Problem.** With "Set the time automatically" on, R5 asked a time server only when the network first came up ([#5668](https://github.com/r5-operating-system/r5os/issues/5668)). A computer that stays on for days drifts.
+
+**What changed.**
+
+- The job `update-time` (`data/launch/r5-time`) now also runs every four hours, and when the network comes back. Its conditions are tested each time, so it does nothing while automatic time is off or there is no network.
+- launch_daemon has a new event for launch files, `interval <seconds>` (at least 60), next to `network_available`. It works in a person's own launch files too. Looked at first: launch_daemon's events (none is timed), `BMessageRunner` (needs the registrar, which starts later), and the power service and Login (neither has to do with the time servers).
+- `Time --update --retry`, which the job uses, tries again after 5, 15 and 40 seconds. When a cable or Wi-Fi comes back, the address or the name server can be a moment later.
+- `Time --update` no longer writes back the settings it read before it asked the server. A change made on the Date and time page in the meantime would have been undone.
+- The NTP client only accepts an answer from the server it asked, to that question, and from a server that has the time (audit finding N15). Before, any packet on that port could set the clock.
+- A sync by the system sets the clock to the microsecond, as Haiku does. It was rounded to whole seconds, so each sync could have moved the clock by up to half a second.
+- The page shows the latest sync when it is opened again.
+
+**Limits.** The four hours count from the start of the computer. A large jump of the clock is still accepted when the server says so; there is no authentication (NTS).
+
+**Tested.** On the host: `scripts/test-ntp-client.sh`, nine answers from a server in the test, of which only the good one sets the clock. The changed files compile with the cross compiler. **Not tested:** in R5. `scripts/clock-sync-guest.sh` checks the network coming back, automatic time off, and the interval event in QEMU.
+
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 
 **Problem.** The whole Intel path was read against Linux 6.18 and the reference trace before step I8 (#5628, #5263). Found, by reading:
