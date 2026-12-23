@@ -330,6 +330,11 @@ public:
 		fUIDs(uids),
 		fBodyFetchLimit(bodyFetchLimit)
 	{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fUIDValidity = folder.UIDValidity();
+// SPDX-SnippetEnd
 	}
 
 	virtual status_t Process(IMAPConnectionWorker& worker)
@@ -343,19 +348,25 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		// A message moved here since the check has its file already.
-		// And a server may list a message twice, when its flags change.
+		if (fFolder.UIDValidity() != fUIDValidity) {
+			// The UIDs are of other messages now: for the next check.
+			fUIDs.clear();
+			return B_OK;
+		}
+		// Another check may have fetched some of them in the meantime.
 		MessageUIDList missing;
-		std::set<uint32> known;
+		fRequested.clear();
 		for (size_t i = 0; i < fUIDs.size(); i++) {
-			if (!fFolder.HasMessage(fUIDs[i]) && known.insert(fUIDs[i]).second)
+			if (fFolder.NeedsMessage(fUIDs[i])
+				&& fRequested.insert(fUIDs[i]).second)
 				missing.push_back(fUIDs[i]);
 		}
-		fUIDs = missing;
+		fUIDs.swap(missing);
 		if (fUIDs.empty()) {
 			_FetchBodies(worker);
 			return B_OK;
 		}
+		fFetchStatus = B_ENTRY_NOT_FOUND;
 // SPDX-SnippetEnd
 
 		printf("IMAP: fetch %" B_PRIuSIZE "u headers\n", fUIDs.size());
@@ -364,14 +375,13 @@ public:
 			IMAP::kFetchHeader | IMAP::kFetchFlags);
 		fetch.SetListener(this);
 
+		status = protocol.ProcessCommand(fetch);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		// FetchCommand took its UIDs from the front of the list.
-		fRequested.clear();
-		fRequested.insert(missing.begin(), missing.end() - fUIDs.size());
+		// Also when the connection was lost: what came in is stored.
+		fFolder.WriteStoredUIDs();
 // SPDX-SnippetEnd
-		status = protocol.ProcessCommand(fetch);
 		if (status != B_OK)
 			return status;
 
@@ -402,15 +412,17 @@ public:
 // SPDX-License-Identifier: MIT
 	virtual void FetchedData(uint32 fetchFlags, uint32 uid, uint32 flags)
 	{
-		if (fFetchStatus != B_OK)
-			return;
-		// Not asked for, or twice: a file for it would push out the one of
-		// a message that is here.
-		if (fRequested.erase(uid) == 0) {
+		// A server may also send the flags of a message nobody asked for:
+		// there is no data then, and fRef is of the message before.
+		status_t status = fFetchStatus;
+		fFetchStatus = B_ENTRY_NOT_FOUND;
+		if (status == B_OK && fRequested.erase(uid) == 0) {
 			fFile.Unset();
 			BEntry(&fRef).Remove();
 			return;
 		}
+		if (status != B_OK)
+			return;
 
 		fFolder.MessageStored(fRef, fFile, fetchFlags, uid, flags);
 		if (fRef.name == NULL)
@@ -444,6 +456,7 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	uint32					fUIDValidity;
 	std::set<uint32>		fRequested;
 // SPDX-SnippetEnd
 	entry_ref				fRef;
@@ -522,7 +535,7 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			fHighestUID = 0;
+			fUIDValidity = fFolder->UIDValidity();
 
 			// Moves to the Trash that were still queued at the last quit.
 			_SendServerChanges(worker);
@@ -533,6 +546,18 @@ public:
 			status_t status = WorkerPrivate(worker).SelectMailbox(*fFolder);
 			if (status != B_OK)
 				return status;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (fFolder->UIDValidity() != fUIDValidity) {
+				// The folder was made again in the middle: what is listed so
+				// far says nothing anymore. The next check starts over.
+				fUIDsToFetch.clear();
+				fState = SELECT;
+				return B_OK;
+			}
+// SPDX-SnippetEnd
 
 			uint32 to = fLastIndex;
 			uint32 from = fFirstIndex + kMaxFetchEntries < to
@@ -561,22 +586,15 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-				fHighestUID = std::max(fHighestUID, entries[i].uid);
-				// A moved message can be here before older ones are fetched
-				// (AdoptMessage()).
-				if (entries[i].uid > fFolder->LastUID()
-					&& fFolder->HasMessage(entries[i].uid)) {
-					fFolder->SyncMessageFlags(entries[i].uid, entries[i].flags);
-					continue;
-				}
-
-// SPDX-SnippetEnd
-				if (entries[i].uid > fFolder->LastUID()) {
+				// Never by the number: a message that is not stored yet may
+				// have a lower UID than one that is.
+				if (fFolder->NeedsMessage(entries[i].uid)) {
 					fTotalBytes += entries[i].size;
 					fUIDsToFetch.push_back(entries[i].uid);
 				} else {
 					fFolder->SyncMessageFlags(entries[i].uid, entries[i].flags);
 				}
+// SPDX-SnippetEnd
 			}
 
 			fTotalEntries += fUIDsToFetch.size();
@@ -584,15 +602,6 @@ public:
 
 			if (from == 1) {
 				fFolder->MessageEntriesFetched();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-				// Nothing to fetch: everything up to here has its file, or
-				// had it. A moved message that is deleted later, while
-				// mail_daemon does not run, is not fetched as a new one.
-				if (fUIDsToFetch.empty())
-					fFolder->SetLastUID(fHighestUID);
-// SPDX-SnippetEnd
 
 				if (fUIDsToFetch.size() > 0) {
 					// Add pending command to fetch the message headers
@@ -685,7 +694,7 @@ private:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	uint32					fHighestUID;
+	uint32					fUIDValidity;
 // SPDX-SnippetEnd
 };
 

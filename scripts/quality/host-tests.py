@@ -98,6 +98,9 @@ HOST_TESTS = [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap/imap_lib",
         ]),
+    ("scripts/test-imap-stored-uids.cpp", [
+        "scripts/bt-host",
+        "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap"]),
     ("scripts/test-launch-log.cpp", [
         "scripts/launch-host",
         "distro/rest/src/servers/launch"]),
