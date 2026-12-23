@@ -37,6 +37,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** `scripts/test-mkdos.cpp`, a new host test in the quality checks, makes FAT volumes in files for 512/512, 512/4096 and 4096/4096 (addressed/physical), from 299 MiB to 129 GiB, and checks the layout, and that a disk without a known sector size is refused; `fsck.fat` checks them too in the pull request. The rest is compiled by the compile check. Not run yet: installing on and starting from such disks in QEMU.
 
+## 2026-12-23 - Settings: no lighter box behind labels and check boxes
+
+**Problem.** In Add a printer, by hand, the labels "Address:" and "Name:" stood on a box of another color than the panel around them. A text field and a check box set the window's color on themselves when they are made. Each page had to repaint them one by one, and some were forgotten.
+
+**What changed.** The filled box of the Settings pages (`FilledBox`) now gives its controls the box color itself, as the shared card (`BCard`) already does for the controls on it. Buttons, and controls with a color of their own, stay as they are.
+
+- This also fixes the two check boxes under an account on Online accounts.
+- On Users and accounts, the guest check box had a darker box in dark mode. The page set a color that is not the card's color in dark mode. That line is gone, and the card does it.
+
+**Tested.** On the host: the changed files compile with the cross compiler. In QEMU: Address and Name in Add a printer have no lighter box, and neither has the guest check box on Users and accounts, in light, in dark, and after switching to dark with the page already open. **Not tested:** the check boxes on Online accounts.
+
+## 2026-12-23 - Interface Kit: Vision starts again, the two hidden symbols are back in libbe
+
+**Problem.** Vision did not start: `Could not open "Vision" (Missing symbol: general_info)`. Haiku commit a0d718ce1b (5 Nov 2026) hides `general_info` and `_menu_info_ptr_` on every architecture but gcc 2 x86, and the R5 copy of `InterfaceDefs.cpp` took that over. The HaikuPorts package `vision-0.10.6-2` still imports `general_info` from libbe.
+
+**What changed.** libbe exports and fills both on every architecture again, because R5 keeps the ABI for the same architecture.
+
+**Others of the same kind.** None. The new `scripts/check-package-symbols.py` compares what packages import with what the built system libraries export. It reads only, takes about six seconds, and is meant for after each Haiku sync. On 23 December: 46 libraries, 154 packages, 43617 imports, and `general_info` is the only one a system library lost. It also lists 14 imports that nothing in the tree has: 12 from LZ4 in `zstd_bin`, whose package is not in `download/`, and `major` and `minor` in `gawk`, which Haiku's headers do not have either.
+
+**Limits.** Only packages in `download/` are compared, not everything in HaikuPorts. Symbols that a program looks up by name at run time are not seen.
+
+**Tested.** `InterfaceDefs.cpp` compiles with the cross compiler and the object file has both symbols. The script ran on the shared build tree. In QEMU: Vision starts and connects.
+
 ## 2026-12-23 - Online accounts: the three account cards are equally high
 
 **Problem.** Under "Add an account" the card Google was lower (64 pixels) than Microsoft and Other account (80). Its second line is short, so it takes one line where the others take two, and the layout centered it in the row.
