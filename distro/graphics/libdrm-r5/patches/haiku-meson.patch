@@ -9,3 +9,12 @@
     'xf86drmMode.c'
    ),
    config_file, format_mod_static_table
+@@ -300,6 +300,8 @@
+ meson.override_dependency('libdrm', ext_libdrm)
+ 
+ install_headers('libsync.h', 'xf86drm.h', 'xf86drmMode.h')
++# R5: the render node rule, every vendor (r5_gpu_node.h, MIT), for Mesa.
++install_headers('r5_gpu_node.h', subdir : 'r5')
+ install_headers(
+   'include/drm/drm.h', 'include/drm/drm_fourcc.h', 'include/drm/drm_mode.h',
+   'include/drm/drm_sarea.h', 'include/drm/i915_drm.h',

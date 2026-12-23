@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # The godot-r5 commit R5's Godot is built from (scripts/build-godot.sh).
-# Branch r5-4.8: Godot 4.8-stable (6b1d9928daae3867beddb1110a99468b4b09cf34)
-# plus platform/r5 (docs/design/GODOT.md).
+# Branch r5-4.8-e4: Godot 4.8-stable
+# (6b1d9928daae3867beddb1110a99468b4b09cf34) plus platform/r5
+# (docs/design/GODOT.md): r5-4.8-memory (E3 #5535, #5545), project.godot
+# opened from Tracker, production builds without LTO, and no unused
+# exporter constant outside R5 (step E4).
 GODOT_R5_URL=https://github.com/r5-operating-system/godot-r5.git
-GODOT_R5_COMMIT=8820db38458805209dc77b5f2c0c17fbd1f25135
+GODOT_R5_COMMIT=2e94225a549374bd0300a090eccbc2cfd17185e8

@@ -10,7 +10,7 @@ Screen %number% has its own picture.	Settings: Wallpaper		Screen %number% has it
 Custom color	Settings: Wallpaper		Custom color
 Custom color…	Settings: Wallpaper		Custom color…
 Fill	Settings: Wallpaper		Fill
-Set the background of your desktop	Settings: Wallpaper	Fixed text (AGENTS.md): translate the meaning, keep it short	Set the background of your desktop
+Desktop background	Settings: Wallpaper	Fixed text (AGENTS.md): translate the meaning, keep it short	Desktop background
 Center	Settings: Wallpaper		Center
 Browse…	Settings: Wallpaper		Browse…
 Wallpaper	Settings: Wallpaper		Wallpaper
@@ -24,7 +24,7 @@ Current workspace	Settings: Wallpaper		Current workspace
 OK	Settings: Wallpaper		OK
 Yours	Settings: Wallpaper		Yours
 Select a screen to set its wallpaper.	Settings: Wallpaper		Select a screen to set its wallpaper.
-Could not open that folder.\n%error%	Settings: Wallpaper		Could not open that folder.\n%error%
+Couldn't open that folder.\n%error%	Settings: Wallpaper		Couldn't open that folder.\n%error%
 Fit	Settings: Wallpaper		Fit
 background wallpaper image color workspace folder screen monitor span solid	Settings: Wallpaper	Search words, separated by spaces. Keep the English words and add words in your language.	background wallpaper image color workspace folder screen monitor span solid
 Fit:	Settings: Wallpaper		Fit:

@@ -56,8 +56,9 @@ Compositor::WindowDrawn()
 	// makes it wait for that drawing too
 	if (atomic_get_and_set(&fSplashAsked, 1) != 0)
 		atomic_set(&fSplashRenew, 1);
+	// GPU perf round 1, C1: a wake that starts a frame reschedules
 	if (fWakeSem >= 0)
-		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+		release_sem(fWakeSem);
 }
 
 
@@ -96,7 +97,8 @@ Compositor::_CaptureSplash(const char** _reason)
 	} else {
 		if (front->Bits() == NULL || (front->ColorSpace() != B_RGB32
 				&& front->ColorSpace() != B_RGBA32)) {
-			*_reason = "no boot picture";
+			// X1 boot i7b: the three reasons apart
+			*_reason = "no boot picture (none taken, screen not readable)";
 			return false;
 		}
 		bits = (const uint8*)front->Bits();
@@ -137,7 +139,9 @@ Compositor::_CaptureSplash(const char** _reason)
 		|| splash_pixel(bits, bytesPerRow, 0, sourceHeight - 1) != 0xffffff
 		|| splash_pixel(bits, bytesPerRow, sourceWidth - 1,
 			sourceHeight - 1) != 0xffffff) {
-		*_reason = "no boot picture";
+		*_reason = boot != NULL
+			? "no boot picture (taken, corners not white)"
+			: "no boot picture (screen now, corners not white)";
 		return false;
 	}
 	int32 dark = 0;
@@ -151,7 +155,9 @@ Compositor::_CaptureSplash(const char** _reason)
 		}
 	}
 	if (dark < 100) {
-		*_reason = "no boot picture";
+		*_reason = boot != NULL
+			? "no boot picture (taken, no logo text)"
+			: "no boot picture (screen now, no logo text)";
 		return false;
 	}
 
@@ -277,8 +283,11 @@ Compositor::_SplashDone(const LayerList& layers, bigtime_t now,
 		return true;
 	}
 	// On Lavapipe, keep the pulsing splash up while Skia precompiles its
-	// common shaders so the first screen does not draw half-built. RADV is
-	// unchanged.
+	// common shaders so the first screen does not draw half-built. X1 boot
+	// i7d (14 Dec 2026): not on a GPU's first start without a pipeline
+	// cache any more. There the warm-up held the splash for 28.9 s (boot
+	// i7, ANV); now it waits for the first desktop frame instead
+	// (skia_warm_up()), so the windows' own pipelines compile first.
 	if (fOnLavapipe && fSkia != NULL && !fSkia->IsShutDown()
 		&& !fSkia->WarmUpDone()) {
 		return false;
@@ -552,7 +561,10 @@ Compositor::_EnsureSlideBuffers(uint32 frameStride)
 	if (vk->slideOld != VK_NULL_HANDLE && vk->slideBytes == bytes)
 		return true;
 	if (vk->slideOld != VK_NULL_HANDLE) {
-		// between two composes the GPU is idle
+		// GPU perf round 1, A12: an animation frame may still be in flight
+		// (the async scanout); in the compose slot, as _Compose()
+		if (_AnySlotInFlight())
+			_DrainComposeSlots();
 		vk->vkDestroyBuffer(vk->device, vk->slideOld, NULL);
 		vk->vkFreeMemory(vk->device, vk->slideOldMemory, NULL);
 		vk->vkDestroyBuffer(vk->device, vk->slideNew, NULL);

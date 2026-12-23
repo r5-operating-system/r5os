@@ -11,6 +11,7 @@
 #include "HomeLock.h"
 #include "KeyStoreCrypto.h"
 #include "KeyStoreProtocol.h"
+#include "MimeDatabaseRefresh.h"
 
 #include <fs_attr.h>
 #include <Catalog.h>
@@ -384,13 +385,13 @@ safe_mode_reset_admin_password(const char* login, const char* newPassword,
 
 	BString hash;
 	if (make_password_hash(newPassword, hash) != B_OK) {
-		error = B_TRANSLATE("Could not encrypt the password.");
+		error = B_TRANSLATE("Couldn't encrypt the password.");
 		return B_ERROR;
 	}
 
 	status_t status = set_shadow_password(account.String(), hash.String());
 	if (status != B_OK) {
-		error = B_TRANSLATE("The password could not be saved.");
+		error = B_TRANSLATE("Couldn't save the password.");
 		return status;
 	}
 
@@ -472,12 +473,12 @@ set_first_password(const char* login, const char* realName,
 
 	BString hash;
 	if (make_password_hash(password, hash) != B_OK) {
-		error = B_TRANSLATE("Could not encrypt the password.");
+		error = B_TRANSLATE("Couldn't encrypt the password.");
 		return B_ERROR;
 	}
 	status_t status = set_shadow_password(login, hash.String());
 	if (status != B_OK) {
-		error = B_TRANSLATE("The password could not be saved.");
+		error = B_TRANSLATE("Couldn't save the password.");
 		return status;
 	}
 
@@ -552,7 +553,6 @@ remove_from_group(const char* groupName, const char* user, BString& errorText)
 
 static void ensure_desktop_links(const char* home, uid_t uid, gid_t gid);
 static void ensure_private_trash(const char* home, uid_t uid, gid_t gid);
-static void ensure_user_mime_db(const char* home, uid_t uid, gid_t gid);
 
 
 // Haiku's image puts config/settings/first_login in the first home. Login
@@ -697,7 +697,7 @@ create_home(const char* home, uid_t uid, gid_t gid)
 
 	ensure_desktop_links(home, uid, gid);
 	ensure_private_trash(home, uid, gid);
-	ensure_user_mime_db(home, uid, gid);
+	refresh_user_mime_db(home, uid, gid);
 	lock_private_homes();
 	return B_OK;
 }
@@ -1092,10 +1092,6 @@ ensure_private_trash(const char* home, uid_t uid, gid_t gid)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-// Issue #4643: the copy of the MIME database goes into the person's own
-// config/settings as uid 0. Everything on the person's side is opened from
-// the directory above it, never through a link, and a file is only made
-// new (O_EXCL), never written through an existing name.
 static void
 copy_attributes_to(const char* srcPath, int dstFd)
 {
@@ -1121,131 +1117,6 @@ copy_attributes_to(const char* srcPath, int dstFd)
 			fs_write_attr(dstFd, name, info.type, 0, buffer, bytes);
 		free(buffer);
 	}
-}
-
-
-static void
-copy_mime_entry_at(const char* srcPath, int dstDir, const char* name,
-	uid_t uid, gid_t gid, int32 depth)
-{
-	struct stat st;
-	if (depth > 16 || lstat(srcPath, &st) != 0)
-		return;
-
-	if (S_ISDIR(st.st_mode)) {
-		mkdirat(dstDir, name, 0755);
-		int fd = openat(dstDir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW
-			| O_CLOEXEC);
-		if (fd < 0)
-			return;
-		r5_admin_set_owner(fd, uid, gid, 0755);
-		copy_attributes_to(srcPath, fd);
-
-		DIR* dir = opendir(srcPath);
-		if (dir != NULL) {
-			while (struct dirent* entry = readdir(dir)) {
-				if (strcmp(entry->d_name, ".") == 0
-					|| strcmp(entry->d_name, "..") == 0)
-					continue;
-				BString childSrc;
-				childSrc.SetToFormat("%s/%s", srcPath, entry->d_name);
-				copy_mime_entry_at(childSrc.String(), fd, entry->d_name, uid,
-					gid, depth + 1);
-			}
-			closedir(dir);
-		}
-		close(fd);
-		return;
-	}
-	if (!S_ISREG(st.st_mode))
-		return;
-
-	int in = open(srcPath, O_RDONLY | O_CLOEXEC);
-	if (in < 0)
-		return;
-	int out = openat(dstDir, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW
-		| O_CLOEXEC, 0644);
-	if (out < 0) {
-		close(in);
-		return;
-	}
-
-	char buffer[4096];
-	ssize_t n;
-	while ((n = read(in, buffer, sizeof(buffer))) > 0) {
-		if (write(out, buffer, n) != n)
-			break;
-	}
-	close(in);
-	r5_admin_set_owner(out, uid, gid, 0644);
-	copy_attributes_to(srcPath, out);
-	close(out);
-}
-
-
-static void
-ensure_user_mime_db(const char* home, uid_t uid, gid_t gid)
-{
-	if (home == NULL)
-		return;
-
-	static const char* kSystemMime = "/boot/system/data/mime_db";
-	struct stat st;
-	if (lstat(kSystemMime, &st) != 0 || !S_ISDIR(st.st_mode))
-		return;
-
-	int mimeFd = r5_admin_open_nofollow(home, "config/settings/mime_db",
-		O_RDONLY | O_DIRECTORY, 0700);
-	if (mimeFd < 0)
-		return;
-	r5_admin_set_owner(mimeFd, uid, gid, 0700);
-
-	int appFd = openat(mimeFd, "application", O_RDONLY | O_DIRECTORY
-		| O_NOFOLLOW | O_CLOEXEC);
-	if (appFd < 0 && errno == ENOENT) {
-		copy_attributes_to(kSystemMime, mimeFd);
-		DIR* dir = opendir(kSystemMime);
-		if (dir != NULL) {
-			while (struct dirent* entry = readdir(dir)) {
-				if (strcmp(entry->d_name, ".") == 0
-					|| strcmp(entry->d_name, "..") == 0)
-					continue;
-				BString childSrc;
-				childSrc.SetToFormat("%s/%s", kSystemMime, entry->d_name);
-				copy_mime_entry_at(childSrc.String(), mimeFd, entry->d_name,
-					uid, gid, 1);
-			}
-			closedir(dir);
-		}
-	}
-	if (appFd >= 0)
-		close(appFd);
-
-	// Tracker reads the user mime_db first. The leaf menu draws merged
-	// folders as application/x-vnd.haiku-virtual-directory (blue). Ordinary
-	// folders use application/x-vnd.be-directory (yellow). Keep both on the
-	// yellow system icon, including when this database already existed.
-	mkdirat(mimeFd, "application", 0755);
-	appFd = openat(mimeFd, "application", O_RDONLY | O_DIRECTORY | O_NOFOLLOW
-		| O_CLOEXEC);
-	close(mimeFd);
-	if (appFd < 0)
-		return;
-	r5_admin_set_owner(appFd, uid, gid, 0755);
-	static const char* kYellowTypes[] = {
-		"x-vnd.be-directory",
-		"x-vnd.haiku-virtual-directory",
-		NULL
-	};
-	for (int32 i = 0; kYellowTypes[i] != NULL; i++) {
-		BString srcType;
-		srcType.SetToFormat("%s/application/%s", kSystemMime,
-			kYellowTypes[i]);
-		unlinkat(appFd, kYellowTypes[i], 0);
-		copy_mime_entry_at(srcType.String(), appFd, kYellowTypes[i], uid, gid,
-			2);
-	}
-	close(appFd);
 }
 // SPDX-SnippetEnd
 
@@ -1502,7 +1373,6 @@ write_desktop_session(const char* login)
 		return homeStatus;
 	ensure_desktop_links(home.String(), uid, gid);
 	ensure_private_trash(home.String(), uid, gid);
-	ensure_user_mime_db(home.String(), uid, gid);
 
 	BString sessionLine(name);
 	sessionLine << '\n';
@@ -1786,12 +1656,12 @@ ensure_guest_account(BString& error)
 	status_t status = add_unix_user(kGuestAccountName, uid, gid,
 		kGuestHomePath, "/bin/sh", "Guest", "!");
 	if (status != B_OK) {
-		error = B_TRANSLATE("Could not create the guest account.");
+		error = B_TRANSLATE("Couldn't create the guest account.");
 		return status;
 	}
 	endpwent();
 	if (!write_guest_uid(uid)) {
-		error = B_TRANSLATE("Could not save the guest account.");
+		error = B_TRANSLATE("Couldn't save the guest account.");
 		return B_ERROR;
 	}
 	return B_OK;
@@ -1977,16 +1847,16 @@ set_guest_enabled(bool enabled, BString& error)
 	}
 	FILE* file = fopen(kGuestEnabledPath, "w");
 	if (file == NULL) {
-		error = B_TRANSLATE("Could not save the guest setting.");
+		error = B_TRANSLATE("Couldn't save the guest setting.");
 		return errno;
 	}
 	if (fprintf(file, "%d\n", enabled ? 1 : 0) < 0) {
 		fclose(file);
-		error = B_TRANSLATE("Could not save the guest setting.");
+		error = B_TRANSLATE("Couldn't save the guest setting.");
 		return EIO;
 	}
 	if (fclose(file) != 0) {
-		error = B_TRANSLATE("Could not save the guest setting.");
+		error = B_TRANSLATE("Couldn't save the guest setting.");
 		return errno;
 	}
 	chmod(kGuestEnabledPath, 0644);
@@ -1994,7 +1864,7 @@ set_guest_enabled(bool enabled, BString& error)
 	if (enabled) {
 		status_t status = wipe_guest_home();
 		if (status != B_OK) {
-			error = B_TRANSLATE("The guest's old files could not be removed.");
+			error = B_TRANSLATE("Couldn't remove the guest's old files.");
 			return status;
 		}
 	}
@@ -2213,7 +2083,7 @@ create_account(const char* name, const char* real, const char* password,
 
 	BString encrypted;
 	if (make_password_hash(password, encrypted) != B_OK) {
-		error = B_TRANSLATE("Could not encrypt the password.");
+		error = B_TRANSLATE("Couldn't encrypt the password.");
 		return B_ERROR;
 	}
 	if (set_shadow_password(name, encrypted.String()) != B_OK) {
@@ -2264,7 +2134,7 @@ set_disabled(const char* name, bool disable, BString& error)
 		if (current[0] == '!')
 			current++;
 		if (set_shadow_password(name, current) != B_OK) {
-			error = B_TRANSLATE("Could not enable the account.");
+			error = B_TRANSLATE("Couldn't enable the account.");
 			return B_ERROR;
 		}
 		return B_OK;
@@ -2281,7 +2151,7 @@ set_disabled(const char* name, bool disable, BString& error)
 		&& shadow->sp_pwdp[0] != '!')
 		locked << shadow->sp_pwdp;
 	if (set_shadow_password(name, locked.String()) != B_OK) {
-		error = B_TRANSLATE("Could not disable the account.");
+		error = B_TRANSLATE("Couldn't disable the account.");
 		return B_ERROR;
 	}
 	return B_OK;
@@ -2438,8 +2308,8 @@ delete_account(const char* name, bool deleteFiles, BString& error)
 	if (deleteFiles && home != kHome
 		&& r5_admin_is_account_home(home.String())) {
 		if (remove_account_home(home.String(), uid) != B_OK) {
-			error = B_TRANSLATE("The account's files could not all be "
-				"deleted, so the account was kept. Try again.");
+			error = B_TRANSLATE("Couldn't delete all of the account's files, so the "
+				"account was kept. Try again.");
 			return B_ERROR;
 		}
 	} else if (deleteFiles) {
@@ -3133,7 +3003,7 @@ update_profile(BMessage* request, BString& error)
 		status_t status = BPrivate::send_authentication_request_to_registrar(
 			message, registrarReply);
 		if (status != B_OK) {
-			error = B_TRANSLATE("The name could not be saved.");
+			error = B_TRANSLATE("Couldn't save the name.");
 			return status;
 		}
 	}
@@ -3148,7 +3018,7 @@ update_profile(BMessage* request, BString& error)
 		}
 		BString hash;
 		if (make_password_hash(password, hash) != B_OK) {
-			error = B_TRANSLATE("Could not encrypt the password.");
+			error = B_TRANSLATE("Couldn't encrypt the password.");
 			return B_ERROR;
 		}
 
@@ -3187,8 +3057,8 @@ update_profile(BMessage* request, BString& error)
 					syslog(LOG_ERR,
 						"AccountAdmin: keystore rewrap failed: %s",
 						strerror(rewrapStatus));
-					error = B_TRANSLATE("Your password was not changed because the key "
-						"store could not be updated.");
+					error = B_TRANSLATE("Couldn't update the key store, so your password "
+						"was not changed.");
 					return rewrapStatus;
 				}
 				rewrapped = true;
@@ -3196,7 +3066,7 @@ update_profile(BMessage* request, BString& error)
 		}
 
 		if (set_shadow_password(account, hash.String()) != B_OK) {
-			error = B_TRANSLATE("The password could not be saved.");
+			error = B_TRANSLATE("Couldn't save the password.");
 			if (rewrapped) {
 				status_t rollback = rewrap_keystore_for_account(home, uid,
 					gid, newKek, oldKek, oldParams.salt, oldParams.kdf);
@@ -3207,7 +3077,7 @@ update_profile(BMessage* request, BString& error)
 					syslog(LOG_ERR, "AccountAdmin: keystore rollback after a "
 						"failed password change failed: %s",
 						strerror(rollback));
-					error = B_TRANSLATE("The password could not be saved. If you are "
+					error = B_TRANSLATE("Couldn't save the password. If you are "
 						"later asked for your old password for saved "
 						"passwords, enter the new password you just typed.");
 				}
@@ -3254,7 +3124,7 @@ update_profile(BMessage* request, BString& error)
 
 	int dirFd = open_account_dir(pwd, true);
 	if (dirFd < 0) {
-		error = B_TRANSLATE("The account folder could not be updated.");
+		error = B_TRANSLATE("Couldn't update the account folder.");
 		return errno;
 	}
 	status_t status = B_OK;
@@ -3270,7 +3140,7 @@ update_profile(BMessage* request, BString& error)
 			uid, gid);
 		if (status != B_OK) {
 			close(dirFd);
-			error = B_TRANSLATE("The email address could not be saved.");
+			error = B_TRANSLATE("Couldn't save the email address.");
 			return status;
 		}
 	}
@@ -3286,7 +3156,7 @@ update_profile(BMessage* request, BString& error)
 			uid, gid);
 		if (status != B_OK) {
 			close(dirFd);
-			error = B_TRANSLATE("The picture could not be saved.");
+			error = B_TRANSLATE("Couldn't save the picture.");
 			return status;
 		}
 	}
@@ -3345,7 +3215,7 @@ set_account_type(const char* name, bool admin, BString& error)
 		if (add_to_group(kAdminGroupName, account, detail) != B_OK) {
 			ensure_admin_group(detail);
 			if (add_to_group(kAdminGroupName, account, detail) != B_OK) {
-				error = B_TRANSLATE("The account could not become an administrator.");
+				error = B_TRANSLATE("Couldn't make the account an administrator.");
 				return B_ERROR;
 			}
 		}
@@ -3364,12 +3234,12 @@ set_account_type(const char* name, bool admin, BString& error)
 	}
 	if (remove_from_group(kAdminGroupName, account, detail) != B_OK
 		|| remove_from_group("wheel", account, detail) != B_OK) {
-		error = B_TRANSLATE("The account type could not be changed.");
+		error = B_TRANSLATE("Couldn't change the account type.");
 		return B_ERROR;
 	}
 	pwd = getpwnam(account);
 	if (pwd != NULL && is_admin_user(pwd)) {
-		error = B_TRANSLATE("The account type could not be changed.");
+		error = B_TRANSLATE("Couldn't change the account type.");
 		return B_ERROR;
 	}
 	return B_OK;
@@ -3612,7 +3482,7 @@ handle_admin_message_fields(BMessage* request, BMessage& reply)
 					request->GetBool("gmt", false));
 			}
 			if (status != B_OK)
-				error = B_TRANSLATE("The clock could not be changed.");
+				error = B_TRANSLATE("Couldn't change the clock.");
 			else
 				save_machine_clock(request);
 			break;

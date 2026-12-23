@@ -103,10 +103,12 @@ static const uint32 kContextWorkarounds[][2] = {
 };
 
 static const uint32 kSeqno = 1;
-static const uint32 kContextId = 0x20;
+static const uint32 kContextId = INTEL_GPU_KERNEL_CTX_ID;
 	// execlists ccid of the first context, port 0 upper dword in the trace
-static const uint32 kFirstFileContextId = 0x21;
+static const uint32 kFirstFileContextId = INTEL_GPU_FIRST_FILE_CTX_ID;
 	// I2b: the ccid of the file context in slot 0; slot n is 0x21 + n
+static const uint32 kCsbInvalid = 0xffffffff;
+	// reset_csb_pointers() / csb_read() sentinel for unread or consumed CSB
 
 // gen9_init_indirectctx_bb()'s size, for every context image
 static uint32 sIndirectSize = 0;
@@ -197,6 +199,24 @@ emit_fini_breadcrumb(uint32* cs, uint32 address, uint64 value,
 	*cs++ = preemptAddress;
 	*cs++ = 0;
 	*cs++ = INTEL_MI_NOOP;
+	return cs;
+}
+
+
+// Intel A (13 Dec 2026): gen8_emit_init_breadcrumb(), between the
+// invalidate and the first batch, as Linux emits it for every request of a
+// timeline with an initial breadcrumb (all of them on execlists). The word
+// tells a hang dump whether the engine got into the user payload, and the
+// MI_ARB_CHECK is the arbitration point before it.
+static uint32*
+emit_init_breadcrumb(uint32* cs, uint32 address, uint32 value)
+{
+	*cs++ = INTEL_MI_STORE_DWORD_IMM_GEN4 | INTEL_MI_USE_GGTT;
+	*cs++ = address;
+	*cs++ = 0;
+	*cs++ = value;
+	*cs++ = INTEL_MI_NOOP;
+	*cs++ = INTEL_MI_ARB_CHECK;
 	return cs;
 }
 
@@ -305,16 +325,29 @@ build_batches(intel_gpu& gpu)
 // The register state of one context (lrc_init_state(), I1b), with pml4 in
 // PDP0. context is the kernel-only view of its PPHWSP page; the register
 // state is the page after it. The ring registers are the caller's.
+// I3c: with a default image (Linux's engine->default_state) the context
+// starts as a copy of it and its saved state is restored on the first run;
+// without one (the kernel context that records it) restore is inhibited.
 static void
-init_context_image(intel_gpu& gpu, uint32* context, phys_addr_t pml4Address)
+init_context_image(intel_gpu& gpu, uint32* context, phys_addr_t pml4Address,
+	const uint32* defaultImage)
 {
 	const uint32 base = INTEL_RENDER_RING_BASE;
+	const bool inhibit = defaultImage == NULL;
 
-	// lrc_init_state(): clear the PPHWSP and the register state page
-	memset(context, 0, INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
+	// lrc_init_state(): the default image, or nothing; then clear the
+	// PPHWSP (__lrc_init_regs() clears the register page when inhibited)
+	if (inhibit)
+		memset(context, 0, INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
+	else {
+		memcpy(context, defaultImage,
+			INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE);
+		memset(context, 0, B_PAGE_SIZE);
+	}
 	uint32* regs = context + B_PAGE_SIZE / 4;
 
-	// set_offsets(..., close = true)
+	// set_offsets(..., close = inhibit): the LRI headers and register
+	// offsets; the values stay those of the default image
 	const uint8* data = kGen9RcsOffsets;
 	uint32* r = regs;
 	while (*data != 0) {
@@ -341,13 +374,14 @@ init_context_image(intel_gpu& gpu, uint32* context, phys_addr_t pml4Address)
 			r += 2;
 		} while (--count != 0);
 	}
-	*r = INTEL_MI_BATCH_BUFFER_END;
+	if (inhibit)
+		*r = INTEL_MI_BATCH_BUFFER_END;
 
-	// init_common_regs(), restore inhibited for the first run
+	// init_common_regs(): restore inhibited only without a default image
 	regs[INTEL_CTX_CONTEXT_CONTROL]
 		= INTEL_MASKED_ENABLE(INTEL_CTX_CTRL_INHIBIT_SYN_CTX_SWITCH)
 		| INTEL_MASKED_DISABLE(INTEL_CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT)
-		| INTEL_CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT
+		| (inhibit ? INTEL_CTX_CTRL_ENGINE_CTX_RESTORE_INHIBIT : 0)
 		| INTEL_MASKED_DISABLE(INTEL_CTX_CTRL_ENGINE_CTX_SAVE_INHIBIT
 			| INTEL_CTX_CTRL_RS_CTX_ENABLE);
 	regs[INTEL_CTX_TIMESTAMP] = 0;
@@ -376,9 +410,40 @@ void
 intel_gpu_build_context(intel_gpu& gpu)
 {
 	build_indirect_context(gpu, sIndirectSize);
+	// The kernel context always starts inhibited: it is the one whose image
+	// becomes the default (__engines_record_defaults()).
 	init_context_image(gpu, intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT),
-		intel_gpu_physical(gpu, INTEL_GPU_PAGE_PPGTT));
+		intel_gpu_physical(gpu, INTEL_GPU_PAGE_PPGTT), NULL);
 	build_batches(gpu);
+}
+
+
+void
+intel_gpu_record_default(intel_gpu& gpu)
+{
+	// __engines_record_defaults(): the image the kernel context saved after
+	// the context workarounds and the null render state ran (the engine is
+	// idle, so the save is complete). Recorded once; Linux keeps
+	// engine->default_state across resets too.
+	if (gpu.default_image != NULL)
+		return;
+	const size_t bytes = INTEL_GEN9_LR_CONTEXT_RENDER_PAGES * B_PAGE_SIZE;
+	void* image = NULL;
+	area_id area = create_area("intel gpu default context", &image,
+		B_ANY_KERNEL_ADDRESS, bytes, B_FULL_LOCK,
+		B_KERNEL_READ_AREA | B_KERNEL_WRITE_AREA);
+	if (area < B_OK) {
+		INTEL_GPU_LOG("default context: no memory (%s), contexts start "
+			"inhibited\n", strerror(area));
+		return;
+	}
+	memcpy(image, intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT), bytes);
+	gpu.default_area = area;
+	gpu.default_image = (uint32*)image;
+	const uint32* regs = gpu.default_image + B_PAGE_SIZE / 4;
+	INTEL_GPU_LOG("default context: recorded, CONTEXT_CONTROL 0x%08" B_PRIx32
+		", R_PWR_CLK_STATE 0x%08" B_PRIx32 "\n", regs[INTEL_CTX_CONTEXT_CONTROL],
+		regs[INTEL_CTX_R_PWR_CLK_STATE]);
 }
 
 
@@ -452,6 +517,8 @@ intel_gpu_build_ring(intel_gpu& gpu)
 	*cs++ = INTEL_MI_NOOP;
 
 	gpu.seqno = kSeqno;
+	// the requests of intel_gpu_kernel_switch() follow the wa tail
+	gpu.kernel_emit = (cs - ring) * 4;
 
 	// lrc_update_regs()
 	uint32* regs = intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT + 1);
@@ -476,7 +543,7 @@ intel_gpu_engine_start(intel_gpu& gpu)
 	// preemption semaphore released.
 	memset(hwsp, 0, B_PAGE_SIZE);
 	for (uint32 i = 0; i < INTEL_GEN8_CSB_ENTRIES * 2; i++)
-		hwsp[INTEL_HWS_CSB_BUF0_INDEX + i] = 0xffffffff;
+		hwsp[INTEL_HWS_CSB_BUF0_INDEX + i] = kCsbInvalid;
 	hwsp[INTEL_HWS_CSB_WRITE_INDEX] = INTEL_GEN8_CSB_ENTRIES - 1;
 	gpu.csb_head = INTEL_GEN8_CSB_ENTRIES - 1;
 	hwsp[INTEL_GEM_HWS_SEQNO] = 0xffffffff;
@@ -513,13 +580,15 @@ intel_gpu_submit(intel_gpu& gpu)
 {
 	const uint32 base = INTEL_RENDER_RING_BASE;
 
-	// lrc_descriptor() | CTX_DESC_FORCE_RESTORE, normal priority
+	// lrc_descriptor() | CTX_DESC_FORCE_RESTORE. Intel A (13 Dec 2026):
+	// high priority, as Linux gives its kernel context (the trace submits
+	// descriptor ..._fffe651d, bit 10); a file context stays normal.
 	uint32 descriptor = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_CONTEXT)
 		| INTEL_GEN8_CTX_VALID
 		| INTEL_LEGACY_64B_CONTEXT << INTEL_GEN8_CTX_ADDRESSING_MODE_SHIFT
 		| INTEL_GEN8_CTX_PRIVILEGE
 		| INTEL_GEN8_CTX_FORCE_RESTORE
-		| INTEL_GEN12_CTX_PRIORITY_NORMAL;
+		| INTEL_GEN12_CTX_PRIORITY_HIGH;
 	INTEL_GPU_LOG("ELSP: context 0x%08" B_PRIx32 "_%08" B_PRIx32 ", ring tail 0x%"
 		B_PRIx32 "\n", kContextId, descriptor, gpu.ring_tail);
 
@@ -537,30 +606,127 @@ intel_gpu_submit(intel_gpu& gpu)
 }
 
 
+// X1 stick 2 (16 Dec 2026): Linux parks the GT only after every engine ran
+// a request on the kernel context (gt/intel_engine_pm.c
+// switch_to_kernel_context(); in the X1 trace the ELSP writes with ccid
+// 0x20 at 133.548085 to .548375, then RC6 at .548382). The engine's last
+// context is then one the kernel never frees, and RC6 saves no file
+// context. The request is an empty one, as Linux's: the invalidate of
+// execlists_request_alloc(), then the breadcrumb (gen8_emit_fini_
+// breadcrumb_rcs()) into the status page's seqno, then the wa tail. It
+// goes after the fence request in the kernel context's ring and wraps as a
+// file context's ring does.
+uint32
+intel_gpu_kernel_switch(intel_gpu& gpu)
+{
+	const uint32 base = INTEL_RENDER_RING_BASE;
+	const uint32 ringBytes = INTEL_GPU_RING_PAGES * B_PAGE_SIZE;
+	uint32* ring = intel_gpu_page(gpu, INTEL_GPU_PAGE_RING);
+	// invalidate (12), breadcrumb (20), wa tail (2)
+	const uint32 bytes = (12 + 20 + 2) * 4;
+	if (gpu.kernel_emit + bytes > ringBytes) {
+		for (uint32 at = gpu.kernel_emit; at < ringBytes; at += 4)
+			ring[at / 4] = INTEL_MI_NOOP;
+		gpu.kernel_emit = 0;
+	}
+
+	uint32* start = ring + gpu.kernel_emit / 4;
+	uint32* cs = start;
+	cs = emit_flush_rcs(cs, false, true);
+	const uint32 hwsp = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_HWSP);
+	const uint32 seqno = ++gpu.seqno;
+	cs = emit_fini_breadcrumb(cs, hwsp + INTEL_GEM_HWS_SEQNO * 4, seqno,
+		hwsp + INTEL_GEM_HWS_PREEMPT * 4);
+	const uint32 tail = gpu.kernel_emit + (cs - start) * 4;
+	// gen8_emit_wa_tail()
+	*cs++ = INTEL_MI_ARB_CHECK;
+	*cs++ = INTEL_MI_NOOP;
+	gpu.kernel_emit += (cs - start) * 4;
+	if (gpu.kernel_emit == ringBytes)
+		gpu.kernel_emit = 0;
+
+	// execlists_update_context(): the tail into the image
+	uint32* regs = intel_gpu_page(gpu, INTEL_GPU_PAGE_CONTEXT + 1);
+	regs[INTEL_CTX_RING_TAIL] = tail;
+
+	// As intel_gpu_submit(): high priority, and a full restore, because the
+	// engine holds a file context (the trace's descriptor ..._fffe651d)
+	uint32 descriptor = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_CONTEXT)
+		| INTEL_GEN8_CTX_VALID
+		| INTEL_LEGACY_64B_CONTEXT << INTEL_GEN8_CTX_ADDRESSING_MODE_SHIFT
+		| INTEL_GEN8_CTX_PRIVILEGE
+		| INTEL_GEN8_CTX_FORCE_RESTORE
+		| INTEL_GEN12_CTX_PRIORITY_HIGH;
+
+	__sync_synchronize();
+	intel_gpu_read(gpu, INTEL_RING_HWS_PGA(base));
+
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), 0);
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), 0);
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), kContextId);
+	intel_gpu_write(gpu, INTEL_RING_ELSP(base), descriptor);
+	return seqno;
+}
+
+
 uint32
 intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries, bool log,
-	uint32* _lastStatus)
+	uint32* _lastStatus, uint32* _lastId)
 {
 	// process_csb(): from the last read entry to the write pointer. Like
 	// Linux 7.3 on the X1 (the trace), the read pointer register is only
 	// written by the reset, never here.
 	volatile uint32* hwsp = intel_gpu_page(gpu, INTEL_GPU_PAGE_HWSP);
 	uint32 write = hwsp[INTEL_HWS_CSB_WRITE_INDEX] & 0x7;
+	// process_csb(): rmb() so speculative CSB[] reads cannot precede csb_write
+	asm volatile("lfence" ::: "memory");
 	uint32 head = gpu.csb_head;
 	uint32 events = 0;
 	uint32 entries = 0;
 	uint32 last = 0;
+	uint32 lastId = 0;
 	if (write < INTEL_GEN8_CSB_ENTRIES && head < INTEL_GEN8_CSB_ENTRIES) {
-		while (head != write && entries < INTEL_GEN8_CSB_ENTRIES) {
+		static bool sLoggedStaleCsb = false;
+		uint32 steps = 0;
+		while (head != write && steps < INTEL_GEN8_CSB_ENTRIES) {
+			steps++;
 			head = (head + 1) % INTEL_GEN8_CSB_ENTRIES;
-			uint32 status = hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2];
-			uint32 id = hwsp[INTEL_HWS_CSB_BUF0_INDEX + head * 2 + 1];
+			uint32 index = INTEL_HWS_CSB_BUF0_INDEX + head * 2;
+			uint32 status = hwsp[index];
+			uint32 id = hwsp[index + 1];
+			if (status == kCsbInvalid && id == kCsbInvalid) {
+				// csb_read() (gt/intel_execlists_submission.c): re-read for
+				// up to 10 us in case the GPU write is not visible yet.
+				bigtime_t deadline = system_time() + 10;
+				do {
+					asm volatile("lfence" ::: "memory");
+					status = hwsp[index];
+					id = hwsp[index + 1];
+					if (status != kCsbInvalid || id != kCsbInvalid)
+						break;
+					spin(1);
+				} while (system_time() < deadline);
+			}
+			if (status == kCsbInvalid && id == kCsbInvalid) {
+				if (!sLoggedStaleCsb) {
+					sLoggedStaleCsb = true;
+					INTEL_GPU_LOG("CSB[%" B_PRIu32 "]: stale entry (0x%08"
+						B_PRIx32 ")\n", head, kCsbInvalid);
+				}
+				continue;
+			}
+			// csb_read(): mark the entry consumed so a stale reuse can be
+			// spotted. Gen 9 BC has LLC (HWSP is WB coherent), so no
+			// cache-line clflush is needed.
+			hwsp[index] = kCsbInvalid;
+			hwsp[index + 1] = kCsbInvalid;
 			if (log) {
 				INTEL_GPU_LOG("CSB[%" B_PRIu32 "]: status 0x%08" B_PRIx32
 					" context 0x%08" B_PRIx32 "\n", head, status, id);
 			}
 			events |= status;
 			last = status;
+			lastId = id;
 			entries++;
 		}
 		gpu.csb_head = head;
@@ -569,6 +735,8 @@ intel_gpu_csb_events(intel_gpu& gpu, uint32* _entries, bool log,
 		*_entries = entries;
 	if (_lastStatus != NULL)
 		*_lastStatus = last;
+	if (_lastId != NULL)
+		*_lastId = lastId;
 	return events;
 }
 
@@ -580,7 +748,7 @@ void
 intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm)
 {
 	uint32* context = (uint32*)vm.ctx_cpu;
-	init_context_image(gpu, context, vm.pml4);
+	init_context_image(gpu, context, vm.pml4, gpu.default_image);
 
 	uint32* ring = context + INTEL_GPU_CTX_IMAGE_PAGES * B_PAGE_SIZE / 4;
 	memset(ring, 0, INTEL_GPU_CTX_RING_PAGES * B_PAGE_SIZE);
@@ -598,6 +766,8 @@ intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm)
 
 	vm.emit = 0;
 	vm.tail = 0;
+	vm.submitted_seq = 0;
+	vm.pending_bytes = 0;
 	vm.force_restore = true;
 }
 
@@ -605,12 +775,13 @@ intel_gpu_vm_context(intel_gpu& gpu, intel_gpu_vm& vm)
 uint32
 intel_gpu_request_dwords(uint32 batches)
 {
-	// invalidate (12), batches (6 each), breadcrumb (20), wa tail (2)
-	return 12 + 6 * batches + 20 + 2;
+	// invalidate (12), initial breadcrumb (6), batches (6 each),
+	// breadcrumb (20), wa tail (2)
+	return 12 + 6 + 6 * batches + 20 + 2;
 }
 
 
-void
+uint32
 intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	const uint64* batches, uint32 count, uint64 sequence)
 {
@@ -618,10 +789,12 @@ intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	uint32* ring = (uint32*)(vm.ctx_cpu
 		+ INTEL_GPU_CTX_IMAGE_PAGES * B_PAGE_SIZE);
 	const uint32 bytes = intel_gpu_request_dwords(count) * 4;
+	uint32 pad = 0;
 
 	// intel_ring_begin(): a request does not wrap; the rest of the ring
 	// becomes MI_NOOP and the request starts at 0
 	if (vm.emit + bytes > ringBytes) {
+		pad = ringBytes - vm.emit;
 		for (uint32 at = vm.emit; at < ringBytes; at += 4)
 			ring[at / 4] = INTEL_MI_NOOP;
 		vm.emit = 0;
@@ -630,21 +803,26 @@ intel_gpu_vm_request(intel_gpu& gpu, intel_gpu_vm& vm,
 	uint32* start = ring + vm.emit / 4;
 	uint32* cs = start;
 	cs = emit_flush_rcs(cs, false, true);
+	const uint32 fences = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_FENCES);
+	cs = emit_init_breadcrumb(cs,
+		fences + INTEL_GPU_STARTED_OFFSET + vm.slot * 8, (uint32)sequence);
 	for (uint32 i = 0; i < count; i++)
 		cs = emit_bb_start_ppgtt(cs, batches[i]);
 	const uint32 hwsp = intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_HWSP);
 	cs = emit_fini_breadcrumb(cs,
-		intel_gpu_ggtt(gpu, INTEL_GPU_PAGE_FENCES) + vm.slot * 8, sequence,
+		fences + vm.slot * 8, sequence,
 		hwsp + INTEL_GEM_HWS_PREEMPT * 4);
 	vm.tail = vm.emit + (cs - start) * 4;
 	// gen8_emit_wa_tail(): past the tail, so a later submit never points
 	// the tail at the head
 	*cs++ = INTEL_MI_ARB_CHECK;
 	*cs++ = INTEL_MI_NOOP;
-	vm.emit += (cs - start) * 4;
+	uint32 written = (uint32)(cs - start) * 4;
+	vm.emit += written;
 	if (vm.emit == ringBytes)
 		vm.emit = 0;
 	vm.last_seq = sequence;
+	return pad + written;
 }
 
 
@@ -653,12 +831,23 @@ intel_gpu_vm_submit(intel_gpu& gpu, intel_gpu_vm& vm)
 {
 	const uint32 base = INTEL_RENDER_RING_BASE;
 
+	// Review of boot i7d: the PTEs written since the last flush leave the
+	// CPU cache before the engine may walk them
+	intel_gpu_vm_flush_pending(vm);
+
 	// execlists_update_context(): the tail into the image
 	uint32* regs = (uint32*)(vm.ctx_cpu + B_PAGE_SIZE);
+	const uint32 previous = regs[INTEL_CTX_RING_TAIL];
 	regs[INTEL_CTX_RING_TAIL] = vm.tail;
+	// Intel A (13 Dec 2026), WaIdleLiteRestore: a tail that does not move
+	// forward (the ring wrapped, or the same tail again) forces a full
+	// restore, as execlists_update_context() does when
+	// intel_ring_direction(ring, tail, prev) <= 0
+	if (vm.tail <= previous)
+		vm.force_restore = true;
 
-	// lrc_descriptor(); CTX_DESC_FORCE_RESTORE only on the first submit
-	// after the image was (re)built
+	// lrc_descriptor(); CTX_DESC_FORCE_RESTORE on the first submit after
+	// the image was (re)built and when the tail did not move forward
 	uint32 descriptor = vm.ctx_ggtt
 		| INTEL_GEN8_CTX_VALID
 		| INTEL_LEGACY_64B_CONTEXT << INTEL_GEN8_CTX_ADDRESSING_MODE_SHIFT

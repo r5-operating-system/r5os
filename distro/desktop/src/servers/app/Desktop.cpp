@@ -113,6 +113,7 @@
 #include <DataIO.h>
 #include <image.h>
 #include <R5Admin.h>
+#include <R5ServerProtocol.h>
 #include <String.h>
 // SPDX-SnippetEnd
 
@@ -4051,6 +4052,21 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// reads the fonts again and its windows follow
 			BMessage clientMessage(B_FONTS_UPDATED);
 			BroadcastToAllClients(&clientMessage);
+			break;
+		}
+
+		case AS_R5_CURSOR_SCALE_CHANGED:
+		{
+			// the person's pointer size (ServerApp, #5670), as
+			// FontsChanged() makes the cursors; the pointer shows the new
+			// size at once (a view's own cursor comes back when the
+			// pointer moves over it)
+			{
+				AutoWriteLocker _(fWindowLock);
+				fCursorManager.InitializeCursors(r5_cursor_scale(
+					fSettings->DefaultBoldFont().Size() / 12.0f, fUserID));
+			}
+			SetCursor(NULL);
 			break;
 		}
 

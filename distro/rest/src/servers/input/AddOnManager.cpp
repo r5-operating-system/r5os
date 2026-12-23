@@ -961,8 +961,17 @@ AddOnManager::_HandleControlDevices(BMessage* message, BMessage* reply)
 	if (message->FindMessage("message", &controlMessage) != B_OK)
 		hasMessage = false;
 
-	return gInputServer->ControlDevices(name, (input_device_type)type,
-		code, hasMessage ? &controlMessage : NULL);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t status = gInputServer->ControlDevices(name,
+		(input_device_type)type, code, hasMessage ? &controlMessage : NULL);
+	// BInputDevice::Control() reads the message back from the reply: a
+	// device may answer in it (B_R5_GET_POINTING_DEVICE_SUBTYPE, #5670).
+	if (hasMessage)
+		reply->AddMessage("message", &controlMessage);
+	return status;
+// SPDX-SnippetEnd
 }
 
 

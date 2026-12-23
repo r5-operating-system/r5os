@@ -55,6 +55,23 @@ Application Settings :
 	: Settings.rdef
 	;
 
+# The page index in the background (issue #5695): the same loading as
+# Settings without a window, as a background program of its own so the
+# registrar does not count it as opening Settings in Recent.
+Application settings-index :
+	SettingsIndexApp.cpp
+	SettingsWindow.cpp
+	SettingsManager.cpp
+	SettingsStorage.cpp
+	SettingsHost.cpp
+	HomeView.cpp
+	SettingsFont.cpp
+	SettingsIcon.cpp
+	: be tracker translation shared libr5icons.so libr5ui.so libr5admin.so
+		[ TargetLibstdc++ ] localestub
+	: SettingsIndex.rdef
+	;
+
 # The pages. Each add-on is installed in add-ons/Settings by
 # build/jam/packages/Haiku (distro/desktop), in both images.
 local r5SettingsLibs = be shared localestub libr5icons.so libr5ui.so
@@ -106,6 +123,75 @@ Addon settings_archives :
 	ArchivesModule.cpp
 	SettingsFont.cpp
 	: $(r5SettingsLibs) libr5archive.so
+	;
+
+# Language and region (#5655): the Locale preferences, through the Locale
+# Kit's MutableLocaleRoster (<MutableLocaleRoster.h>, private headers locale).
+UsePrivateHeaders locale ;
+Addon settings_language :
+	LanguageModule.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs)
+	;
+
+# Screen saver (#5662): Haiku's ScreenSaver_settings through
+# ScreenSaverSettings and ScreenSaverRunner (libscreensaver.so, private
+# headers screen_saver; BScreenSaver from headers/os/add-ons/screen_saver).
+# LinkControl (the Power link) comes from NetworkPage.cpp; libr5admin.so
+# tells the guest account, which Login cannot lock.
+UseHeaders [ FDirName $(HAIKU_TOP) headers os add-ons screen_saver ] : true ;
+UsePrivateHeaders screen_saver ;
+Addon settings_screensaver :
+	ScreenSaverModule.cpp
+	NetworkPage.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libscreensaver.so libr5admin.so
+	;
+
+# Keyboard shortcuts (#5658): the Shortcuts preferences. The page writes
+# shortcuts_settings through Haiku's ShortcutsSpec and MetaKeyStateMap
+# (src/preferences/shortcuts; ShortcutsSpec.cpp is R5's copy in distro/rest)
+# and libshortcuts_shared.a (key names, command parsing, the archived
+# testers and actions). input_agent reads that file.
+# The page asks input_server to let the shortcuts wait while it records keys
+# (<InputServerTypes.h>).
+UsePrivateHeaders input ;
+SubDirHdrs $(HAIKU_TOP) src preferences shortcuts ;
+SubDirHdrs $(HAIKU_TOP) src add-ons input_server filters shortcut_catcher ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences shortcuts ] ;
+Addon settings_shortcuts :
+	ShortcutsModule.cpp
+	ShortcutsSpec.cpp
+	MetaKeyStateMap.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libr5admin.so tracker
+		[ MultiArchDefaultGristFiles libshortcuts_shared.a ] libcolumnlistview.a
+	;
+
+# Data translations (#5651): the translators of the Translation Kit.
+Addon settings_datatranslations :
+	DataTranslationsModule.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libr5storage.so translation tracker
+	;
+
+# Date and time (#5666): the Time preferences. The page builds R5's copies
+# of Time's network time settings and NTP client (NetworkTimeView.cpp,
+# ntp.cpp, distro/rest) and the time zone list shared with the installer
+# (TimeZoneList.cpp, with Haiku's TimeZoneListItem.cpp and
+# TimeZoneListView.cpp); the date and time fields are libshared's.
+UsePrivateHeaders locale ;
+SubDirHdrs $(HAIKU_TOP) src preferences time ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences time ] ;
+Addon settings_datetime :
+	DateTimeModule.cpp
+	NetworkTimeView.cpp
+	ntp.cpp
+	TimeZoneList.cpp
+	TimeZoneListItem.cpp
+	TimeZoneListView.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libr5admin.so bnetapi network
 	;
 
 Addon settings_power :
@@ -160,10 +246,23 @@ Addon settings_licenses :
 
 # Software update (owner, 13 Dec 2026): the fourth page under About R5,
 # on libr5update (the R5 update service, docs/LIBR5.md "Update service").
+# Its Repositories tab (#5702, RepositoriesTab.cpp) builds Haiku's
+# Repositories row, Add window, task looper and list file unchanged
+# (src/preferences/repositories; the list file is R5's copy in distro/rest,
+# which writes through Login). That folder is on the quote path through
+# SEARCH_SOURCE; no other folder here has its header names.
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences repositories ] ;
 Addon settings_softwareupdate :
 	SoftwareUpdateModule.cpp
+	RepositoriesTab.cpp
+	AddRepoWindow.cpp
+	RepoRow.cpp
+	RepositoriesSettings.cpp
+	TaskLooper.cpp
+	TaskTimer.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) libr5update.so
+	: $(r5SettingsLibs) libr5update.so libr5admin.so package
+		libcolumnlistview.a
 	;
 
 Addon settings_display :
@@ -207,24 +306,119 @@ Addon settings_accounts :
 	: $(r5SettingsLibs) libr5admin.so translation tracker
 	;
 
-# The launchers of the preference programs that stay separate windows
-# (LegacyPages.cpp), one add-on each.
+# Sound (#5679): the page of Haiku's Media and Sounds. The system sounds are
+# Sounds' event list (SoundEventList.cpp, a copy of HEventList) with its file
+# panel (SoundFilePanel.cpp, unchanged from src/preferences/sounds). The input
+# meter is MediaPlayer's PeakView, kept with Media's sources
+# (src/preferences/media) so Media can build it too. The devices and virtual
+# surround go through libr5media (R5Media.h), as Media and the Deskbar
+# speaker do; game plays the sounds, tracker has the file panel.
+SubDirHdrs $(HAIKU_TOP) src preferences sounds ;
+SubDirHdrs $(HAIKU_TOP) src preferences media ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences sounds ] ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences media ] ;
 Addon settings_sound :
-	LegacySound.cpp
-	LegacyPages.cpp
-	: $(r5SettingsLibs)
+	SoundModule.cpp
+	SoundEventList.cpp
+	SoundFilePanel.cpp
+	PeakView.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libr5media.so media game tracker libcolumnlistview.a
 	;
 
-Addon settings_keyboard :
-	LegacyKeyboard.cpp
-	LegacyPages.cpp
-	: $(r5SettingsLibs)
-	;
-
+# Mouse and Touchpad (#5670): the pages of Haiku's Input preferences. The
+# Mouse page uses Input's MouseSettings unchanged (src/preferences/input);
+# both pages ask input_server which pointing device is a touchpad and talk to
+# it with the private messages of <InputServerTypes.h>, and the pointer size
+# goes to app_server (AppServerLink). "More: window focus" folds with
+# Tracker's PaneSwitch, as the Printers page.
+UsePrivateHeaders input ;
+SubDirHdrs $(HAIKU_TOP) src preferences input ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences input ] ;
 Addon settings_mouse :
-	LegacyMouse.cpp
-	LegacyPages.cpp
+	MouseModule.cpp
+	MouseSettings.cpp
+	PointingDevices.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) tracker
+	;
+
+Addon settings_touchpad :
+	TouchpadModule.cpp
+	PointingDevices.cpp
+	SettingsFont.cpp
 	: $(r5SettingsLibs)
+	;
+
+# Keyboard (#5674): Haiku's Keymap and the key repeat of Input. The page
+# builds Keymap's keymap, drawing and drawing view unchanged
+# (src/preferences/keymap, with StatusMenuField for the modifier keys) and
+# Input's KeyboardSettings (src/preferences/input, on the search path since
+# the Mouse page). ModifierKeysView is Keymap's ModifierKeysWindow as a view.
+# libr5power tells whether the computer has a battery (the laptop drawing);
+# tracker has the file panel of "Save as".
+SubDirHdrs $(HAIKU_TOP) src preferences keymap ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
+Addon settings_keyboard :
+	KeyboardModule.cpp
+	ModifierKeysView.cpp
+	Keymap.cpp
+	KeyboardLayout.cpp
+	KeyboardLayoutView.cpp
+	StatusMenuField.cpp
+	KeyboardSettings.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) libr5power.so tracker
+	;
+
+# File types (#5677): the main window of Haiku's FileTypes as a page, with
+# its Application types window as the Apps tab (AppTypesView). It builds
+# FileTypes' icon view, attribute list, preferred app menu, drop target list,
+# the Extension, Attribute and New file type windows, and the Application
+# type window that Edit... opens (with its type list window, string view and
+# MimeTypeListView) unchanged (src/preferences/filetypes; the first three
+# windows have R5's second constructor in distro/rest, so they need no
+# FileTypesWindow). FileTypeListView is MimeTypeListView with a search;
+# FileTypesViews has the window's icon view and extension list;
+# FileTypesShared has FileTypes.cpp's helpers. libtracker has the fold and
+# the menu icons; the icon view includes <IconEditorProtocol.h> and Tracker's
+# "IconMenuItem.h".
+UseLibraryHeaders icon ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences filetypes ] ;
+# Tracker's headers go on these objects only, never with SubDirHdrs: the
+# add-ons after this one would see them too (headers/private/tracker has a
+# pr_server.h that the Printers page's "pr_server.h" would find first).
+# These are the paths FileTypes' own Jamfile has (UsePrivateHeaders tracker,
+# SubDirSysHdrs src kits tracker); IconView.cpp includes <Attributes.h>.
+# FileTypes' own folder is on the quote path through SEARCH_SOURCE.
+r5FileTypesObjects = FileTypesModule.cpp FileTypesViews.cpp
+	FileTypeListView.cpp FileTypesShared.cpp AppTypesView.cpp
+	AttributeListView.cpp AttributeWindow.cpp DropTargetListView.cpp
+	ExtensionWindow.cpp IconView.cpp NewFileTypeWindow.cpp PreferredAppMenu.cpp
+	ApplicationTypeWindow.cpp MimeTypeListView.cpp StringView.cpp
+	TypeListWindow.cpp ;
+ObjectSysHdrs $(r5FileTypesObjects)
+	: [ FDirName $(HAIKU_TOP) headers private tracker ]
+	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
+Addon settings_filetypes :
+	FileTypesModule.cpp
+	FileTypesViews.cpp
+	FileTypeListView.cpp
+	FileTypesShared.cpp
+	AppTypesView.cpp
+	AttributeListView.cpp
+	AttributeWindow.cpp
+	DropTargetListView.cpp
+	ExtensionWindow.cpp
+	IconView.cpp
+	NewFileTypeWindow.cpp
+	PreferredAppMenu.cpp
+	ApplicationTypeWindow.cpp
+	MimeTypeListView.cpp
+	StringView.cpp
+	TypeListWindow.cpp
+	SettingsFont.cpp
+	: $(r5SettingsLibs) tracker
 	;
 
 # The Printers page (docs/PRINTERS.md, issue #4725). It talks to
@@ -318,6 +512,12 @@ R5SettingsPageCatalog settings_theme : ThemeModule.cpp ColorsView.cpp Colors.cpp
 R5SettingsPageCatalog settings_notifications : NotificationsModule.cpp ;
 R5SettingsPageCatalog settings_virtualmemory : VirtualMemoryModule.cpp ;
 R5SettingsPageCatalog settings_archives : ArchivesModule.cpp ;
+R5SettingsPageCatalog settings_datatranslations : DataTranslationsModule.cpp ;
+R5SettingsPageCatalog settings_datetime : DateTimeModule.cpp
+	NetworkTimeView.cpp ntp.cpp TimeZoneList.cpp TimeZoneListView.cpp ;
+R5SettingsPageCatalog settings_language : LanguageModule.cpp ;
+R5SettingsPageCatalog settings_screensaver : ScreenSaverModule.cpp ;
+R5SettingsPageCatalog settings_shortcuts : ShortcutsModule.cpp ;
 R5SettingsPageCatalog settings_power : PowerModule.cpp ;
 R5SettingsPageCatalog settings_information : InformationModule.cpp
 	RenameWindow.cpp ;
@@ -325,16 +525,34 @@ R5SettingsPageCatalog settings_about : AboutModule.cpp ;
 R5SettingsPageCatalog settings_whatsnew : WhatsNewModule.cpp ;
 R5SettingsPageCatalog settings_credits : CreditsModule.cpp ;
 R5SettingsPageCatalog settings_licenses : LicensesModule.cpp ;
-R5SettingsPageCatalog settings_softwareupdate : SoftwareUpdateModule.cpp ;
+R5SettingsPageCatalog settings_softwareupdate : SoftwareUpdateModule.cpp
+	RepositoriesTab.cpp AddRepoWindow.cpp RepoRow.cpp TaskLooper.cpp
+	TaskTimer.cpp constants.h ;
 R5SettingsPageCatalog settings_display : DisplayModule.cpp DisplayScreens.cpp ;
 R5SettingsPageCatalog settings_wifi : WiFiModule.cpp ;
 R5SettingsPageCatalog settings_connections : ConnectionsModule.cpp NetworkPage.cpp ;
 R5SettingsPageCatalog settings_discovery : DiscoveryModule.cpp NetworkPage.cpp
 	RenameWindow.cpp ServiceListItem.cpp ServiceView.cpp ;
 R5SettingsPageCatalog settings_accounts : AccountsModule.cpp AccountDialogs.cpp ;
-R5SettingsPageCatalog settings_sound : LegacySound.cpp LegacyPages.cpp ;
-R5SettingsPageCatalog settings_keyboard : LegacyKeyboard.cpp LegacyPages.cpp ;
-R5SettingsPageCatalog settings_mouse : LegacyMouse.cpp LegacyPages.cpp ;
+R5SettingsPageCatalog settings_sound : SoundModule.cpp SoundEventList.cpp
+	SoundFilePanel.cpp PeakView.cpp ;
+R5SettingsPageCatalog settings_keyboard : KeyboardModule.cpp
+	ModifierKeysView.cpp KeyboardLayoutView.cpp StatusMenuField.cpp ;
+# The catalog step preprocesses the sources with the headers set on its
+# catkeys target (ExtractCatalogEntries in build/jam/LocaleRules), not with
+# the objects' ObjectSysHdrs: give it Tracker's folders too, on that target
+# only, or AppTypesView, IconView and PreferredAppMenu lose their strings.
+SYSHDRS on <x-vnd.R5OS-settings_filetypes>en.catkeys = $(SYSHDRS)
+	[ FDirName $(HAIKU_TOP) headers private tracker ]
+	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
+R5SettingsPageCatalog settings_filetypes : FileTypesModule.cpp
+	FileTypesViews.cpp FileTypeListView.cpp FileTypesShared.cpp AppTypesView.cpp
+	AttributeListView.cpp AttributeWindow.cpp ExtensionWindow.cpp
+	IconView.cpp NewFileTypeWindow.cpp PreferredAppMenu.cpp
+	ApplicationTypeWindow.cpp MimeTypeListView.cpp StringView.cpp
+	TypeListWindow.cpp ;
+R5SettingsPageCatalog settings_mouse : MouseModule.cpp ;
+R5SettingsPageCatalog settings_touchpad : TouchpadModule.cpp ;
 R5SettingsPageCatalog settings_printers : PrintersModule.cpp PrintersPage.cpp
 	PrintersWindows.cpp RenameWindow.cpp JobListView.cpp TestPageView.cpp ;
 R5SettingsPageCatalog settings_bluetooth : BluetoothModule.cpp ;

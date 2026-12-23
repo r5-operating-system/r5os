@@ -67,6 +67,18 @@ class MouseSettings {
 
 		const mouse_settings* GetSettings() { return &fSettings; }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The wheel (#5670, IS_R5_GET_MOUSE_WHEEL): percent of one step,
+		// clamped to kR5WheelSpeedMin..kR5WheelSpeedMax, and natural
+		// scrolling.
+		int32 WheelSpeed() const { return fWheelSpeed; }
+		void SetWheelSpeed(int32 speed);
+		bool WheelReverse() const { return fWheelReverse; }
+		void SetWheelReverse(bool reverse) { fWheelReverse = reverse; }
+// SPDX-SnippetEnd
+
 	private:
 		void _EnsureValidMapping();
 
@@ -78,6 +90,12 @@ class MouseSettings {
 		mode_mouse		fMode;
 		mode_focus_follows_mouse	fFocusFollowsMouseMode;
 		bool			fAcceptFirstClick;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		int32			fWheelSpeed;
+		bool			fWheelReverse;
+// SPDX-SnippetEnd
 };
 
 

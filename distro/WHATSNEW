@@ -1,3 +1,67 @@
+R5 2026.1-alpha1 Build 10119 - Folders you recognize
+
+Shared, Downloads and the system folder have their own icons now. The Sound page got a wooden speaker. If you already had an account, new icons now show up there too.
+
+R5 2026.1-alpha1 Build 10118 - Your own startup programs
+
+You can have your own programs start when you sign in, with a launch file in your settings folder. The Channel EQ in Media stays on after a restart. Tracker, Deskbar, Notifications and Printers have new icons, and when you record a keyboard shortcut that's already taken, Settings asks if you want to replace it.
+
+R5 2026.1-alpha1 Build 10117 - Networks that come back
+
+Switch a network off and on again, and you're back online without a restart. When you use two networks at once, other devices can find your computer on both. There are sixteen new icons too.
+
+R5 2026.1-alpha1 Build 10116 - Routing in Media
+
+Media has a Routing page now. Every program and audio device is a box, and you connect them by dragging a cable from an output to an input, for example a microphone into the mixer. Media remembers what you changed and puts it back when you open it. Cortex opens this page too.
+
+R5 2026.1-alpha1 Build 10115 - Media for audio work
+
+Media is now an app for people who record and mix. Your audio devices sit in one table, every program gets its own channel strip with a level meter, and a 10-band EQ shapes what comes out. You find it under Applications; everyday sound stays in Settings.
+
+R5 2026.1-alpha1 Build 10114 - A Sound page
+
+Sound in Settings is now a real page. Choose your speakers and microphone, set the volume per app, and pick sounds for system events. Right-click the speaker in the Deskbar to switch between speakers and headphones.
+
+R5 2026.1-alpha1 Build 10113 - File types in Settings
+
+File types now has a page in Settings, under System. Search for a kind of file, pick the app that opens it, and change its icon or extensions. A second tab lists your apps and the files they open.
+
+R5 2026.1-alpha1 Build 10112 - A new Keyboard page
+
+Keyboard in Settings is now a real page. Pick your layout, see it on a keyboard picture, and choose whether shortcuts use Alt or Ctrl. You can set how fast keys repeat and try it right there. On a laptop the picture shows a laptop keyboard.
+
+R5 2026.1-alpha1 Build 10111 - Mouse and touchpad in Settings
+
+The Mouse page in Settings is new. Click a button on the picture to choose what it does, set the speed with sliders, try your double-click, and make the pointer bigger straight away. Laptops get a Touchpad page too, for tapping and scrolling.
+
+R5 2026.1-alpha1 Build 10110 - Date and time in Settings
+
+Date and time now has its own page in Settings, under System. Let the clock set itself from the internet, find your time zone by typing a city, and choose what the Deskbar clock shows.
+
+R5 2026.1-alpha1 Build 10109 - Screen saver in Settings
+
+The screen saver now has its own page in Settings, under Personalization. Pick one, watch it in the little preview, and choose when it starts. If you want, the screen locks when you come back.
+
+R5 2026.1-alpha1 Build 10108 - Your own keyboard shortcuts
+
+Settings has a new Keyboard shortcuts page under Personalization. Click the field, press the keys you want, and pick a program or a command for them.
+
+R5 2026.1-alpha1 Build 10107 - Language and region
+
+Your language, the date and time, numbers and the clock are now set on one page in Settings, under Personalization. You see right away how a date or an amount will look.
+
+R5 2026.1-alpha1 Build 10106 - File formats in Settings
+
+Settings has a new Data translations page under System. Pick a file format to change how programs save it, and add a new translator by dropping it on the page.
+
+R5 2026.1-alpha1 Build 10105 - Scroll bars in Aomi
+
+Pages in Aomi now have thin scroll bars that show while you scroll and fade away when you stop. Point at one and it gets wider, so you can click beside the knob to jump a page or drag it to anywhere you like.
+
+R5 2026.1-alpha1 Build 10104 - New games
+
+The Deskbar has a new Games menu. In Doubles you slide numbered glass tiles together until you reach 2048, and it rumbles along if you play with a game controller. Patience is the card game you know from Windows, played with real playing cards. Sudoku got a fresh look to match, with a clock and your best times, and Pairs moved in there too.
+
 R5 2026.1-alpha1 Build 10103 - The newest Mesa
 
 The graphics drivers now come from Mesa 26.3, the newest version. Vulkan and OpenGL get all the latest fixes, on the graphics card and on the processor.

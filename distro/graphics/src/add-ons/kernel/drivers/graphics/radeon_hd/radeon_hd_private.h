@@ -82,12 +82,29 @@ struct radeon_info {
 	uint8			aperturePlus;
 	/* R5 support level of the table row (r5_gpu_checks.h). */
 	uint8			r5Level;
+	/* MC_VM_FB_OFFSET of this device, read on first use (GPU performance
+	 * round 1, K13); 0 until then. */
+	uint32			r5FbOffset;
 // SPDX-SnippetEnd
 };
 
 
 extern status_t radeon_hd_init(radeon_info& info);
 extern void radeon_hd_uninit(radeon_info& info);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kVramPoolClaim = 1u << 0;
+static const uint32 kVramPoolKeepTables = 1u << 1;
+static const uint32 kVramPoolKernel = 1u << 2;
+
+extern void radeon_vram_pool_init();
+extern void radeon_vram_pool_uninit();
+extern status_t radeon_vram_pool_alloc(radeon_info& info, uint64 bytes,
+	uint64 alignment, uint32 flags, uint64* _offset);
+extern "C" void r5_gpu_amd_detach();
+extern "C" void r5_gpu_amd_attach(radeon_info& info);
+// SPDX-SnippetEnd
 
 
 #endif  /* RADEON_RD_PRIVATE_H */

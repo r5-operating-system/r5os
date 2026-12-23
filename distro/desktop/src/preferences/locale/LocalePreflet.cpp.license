@@ -1,0 +1,4 @@
+SPDX-FileCopyrightText: 2005 Axel Dörfler, axeld@pinc-software.de
+SPDX-FileCopyrightText: 2010 Adrien Destugues <pulkomandy@pulkomandy.ath.cx>
+SPDX-License-Identifier: MIT
+Copied from Haiku src/preferences/locale/LocalePreflet.cpp; the MIT notice stays in the file. The R5 changes are SPDX snippets, MIT.

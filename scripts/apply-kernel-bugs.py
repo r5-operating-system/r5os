@@ -16,6 +16,7 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/network/stack/utility.cpp",
         "src/system/kernel/arch/x86/arch_timer.cpp",
         "src/system/kernel/arch/x86/timers/x86_apic.cpp",
+        "headers/private/kernel/arch/x86/arch_cpu.h",
         "src/system/kernel/arch/x86/arch_cpu.cpp",
         "src/system/kernel/arch/x86/arch_vm.cpp",
         "src/system/kernel/arch/x86/r5_direct_map.cpp",
@@ -36,6 +37,9 @@ def install_kernel_sources() -> None:
         "src/system/kernel/arch/x86/64/arch.S",
         # R5: MSR reads and writes that survive a #GP (issue #5259)
         "headers/private/kernel/arch/x86/r5_msr.h",
+        # R5: the ACPI processor handshake, once before the cpufreq and
+        # cpuidle modules (issue #5614, distro/kernel/x86/r5_acpi_processor.cpp)
+        "headers/private/kernel/arch/x86/r5_acpi_processor.h",
         "src/system/kernel/arch/x86/64/stubs.S",
         "src/system/kernel/arch/x86/64/thread.cpp",
         # R5: a #GP under user_memcpy()'s fault handler (a non-canonical
@@ -118,6 +122,8 @@ def install_kernel_sources() -> None:
         "headers/private/kernel/r5_speed_stats.h",
         # R5: forced unmount ignores fs_sync() errors when media is gone
         "src/system/kernel/fs/vfs.cpp",
+        # R5: a failed entry cache add leaves no older answer (#5576)
+        "src/system/kernel/fs/EntryCache.cpp",
         # R5: folders by reference: entry_refs, node_refs, queries, live
         # queries and node monitors follow the path walk's search
         # permission (docs/MULTIUSER.md, "Folders by reference")
@@ -300,6 +306,7 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_command.cpp",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_command.h",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_internal.h",
+        "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_peer.h",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_parse.h",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.cpp",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.h",
@@ -308,6 +315,10 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
         "src/add-ons/kernel/file_systems/bfs/kernel_interface.cpp",
+        # R5: a failed folder removal keeps the real parent in the entry
+        # cache (#5546)
+        "src/add-ons/kernel/file_systems/ext2/kernel_interface.cpp",
+        "src/add-ons/kernel/file_systems/btrfs/kernel_interface.cpp",
         # R5: a disk image a person opens belongs to that person (#4977)
         "headers/private/kernel/fs/r5_fs_owner.h",
         "src/add-ons/kernel/file_systems/iso9660/iso9660.h",
@@ -407,6 +418,11 @@ def install_pstate() -> None:
         "cpu readout",
     )
     install_file(
+        root / "distro/kernel/x86/r5_acpi_processor.cpp",
+        HAIKU / "src/system/kernel/arch/x86/r5_acpi_processor.cpp",
+        "ACPI processor handshake",
+    )
+    install_file(
         root / "distro/cpu/r5_pstate_log.cpp",
         HAIKU / "src/bin/r5_pstate_log.cpp",
         "cpu log",
@@ -452,6 +468,13 @@ def install_pstate() -> None:
         "\tr5_pstate.cpp\n\tr5_direct_map.cpp\n",
         "\tr5_direct_map.cpp\n",
         "kernel Jamfile direct map",
+    )
+    insert_once(
+        HAIKU / "src/system/kernel/arch/x86/Jamfile",
+        "\tr5_direct_map.cpp\n",
+        "\tr5_direct_map.cpp\n\tr5_acpi_processor.cpp\n",
+        "\tr5_acpi_processor.cpp\n",
+        "kernel Jamfile ACPI processor",
     )
     insert_once(
         HAIKU / "src/bin/Jamfile",
@@ -929,6 +952,15 @@ def install_airos_storage() -> None:
             "air/OS storage")
 
 
+def install_fs_shell_unmount() -> None:
+    """fs_shell's unmount frees the volume fs_mount() allocated (#5526).
+    fs_shell is only in the host tools (bfs_shell, the image build)."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    relative = "src/tools/fs_shell/vfs.cpp"
+    install_file(root / "distro/kernel" / relative, HAIKU / relative,
+        "fs_shell unmount")
+
+
 def install_port_rights_test() -> None:
     """port_rights_test (accounts audit P2, docs/KERNEL.md "Ports"): the
     lead's check of the port rules, in /bin of the regular image like the
@@ -1093,6 +1125,7 @@ def main() -> int:
     install_exfat()
     install_iommu()
     install_airos_storage()
+    install_fs_shell_unmount()
     install_port_rights_test()
     install_futex_test()
     install_airos_kernel()

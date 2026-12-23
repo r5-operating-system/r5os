@@ -112,6 +112,11 @@ bool r5_gfx9_vmid_per_file(void);
 /* The shared VMID 1 tree. A file tree is the r5_vm passed to map. */
 struct r5_vm* r5_gfx9_shared_vm(void);
 bool r5_gfx9_vm_map(struct r5_vm* vm, uint64 va, uint64 pte);
+/* GPU performance round 1, K10: between on and off, r5_gfx9_vm_map
+ * leaves out its sfence and TLB note; each off writes both once.
+ * Kernel driver only. */
+void r5_gfx9_vm_map_batch(int on);
+void r5_gfx9_clear_ring_ptrs(void);
 bool r5_gfx9_vm_lookup(struct r5_vm* vm, uint64 va);
 bool r5_gfx9_file_vm_init(struct r5_vm* vm, struct r5_vm_page* pages,
 	uint32 capacity);
@@ -181,6 +186,17 @@ void r5_gfx9_copy_firmware(uint32* version, uint32* feature, uint32 count);
 void r5_gfx9_set_flush_fence(int on);
 /* gfx9_cond_exec. Off unless the radeon_hd setting says so. */
 void r5_gfx9_set_cond_exec(int on);
+/* GPU performance round 1 (docs/design/GPU-PERF-ROUND-1.md). All three
+ * are off unless the radeon_hd settings say true.
+ * gfx9_flush_on_change (K3): a user job writes the VM flush only when its
+ * VMID changed owner or page tables. gfx9_lean_submit (K4): a user job is
+ * made visible with sfence and one read, not by reading the whole ring and
+ * fence page. The perf log (gpu_debug) prints the flush and submit counts
+ * every 10 s. */
+void r5_gfx9_set_flush_on_change(int on);
+int r5_gfx9_flush_on_change(void);
+void r5_gfx9_set_lean_submit(int on);
+void r5_gfx9_set_perf_log(int on);
 /* gfx9_pasid_map. Off unless the radeon_hd setting says so. */
 void r5_gfx9_set_pasid_map(int on);
 /* gfx9_vmid_per_file. The LUT packet follows the VM flush. */

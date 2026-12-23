@@ -246,6 +246,31 @@ device_ioctl(void* data, uint32 op, void* buffer, size_t bufferLength)
 				return B_BAD_ADDRESS;
 			return B_OK;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case RADEON_ALLOC_VRAM_POOL:
+		{
+			if (buffer == NULL || bufferLength < sizeof(radeon_alloc_vram_pool)
+				|| !is_user_address_range(buffer,
+					sizeof(radeon_alloc_vram_pool)))
+				return B_BAD_ADDRESS;
+			radeon_alloc_vram_pool req;
+			if (user_memcpy(&req, buffer, sizeof(req)) < B_OK)
+				return B_BAD_ADDRESS;
+			if (req.magic != RADEON_PRIVATE_DATA_MAGIC)
+				return B_BAD_VALUE;
+			status_t status = radeon_vram_pool_alloc(*info, req.bytes,
+				req.alignment, req.claim != 0 ? kVramPoolClaim : 0,
+				&req.offset);
+			if (status != B_OK)
+				return status;
+			if (user_memcpy(buffer, &req, sizeof(req)) < B_OK)
+				return B_BAD_ADDRESS;
+			return B_OK;
+		}
+// SPDX-SnippetEnd
+
 		default:
 			TRACE("%s: ioctl() unknown message %" B_PRIu32 " (length = %ld)\n",
 				__func__, op, bufferLength);

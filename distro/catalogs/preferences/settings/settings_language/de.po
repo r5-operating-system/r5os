@@ -1,0 +1,127 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5OS-settings_language\nLanguage: de\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Display language:"
+msgstr "Anzeigesprache:"
+
+#, fuzzy
+#| msgid "If a program has no translation, use:"
+msgctxt "Settings: Language and region"
+msgid "If an app isn't translated, use:"
+msgstr "Wenn eine App nicht übersetzt ist, verwenden:"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "24 hour"
+msgstr "24 Stunden"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Number"
+msgstr "Zahl"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Formats like:"
+msgstr "Formate wie:"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Language"
+msgstr "Sprache"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Currency"
+msgstr "Währung"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Later"
+msgstr "Später"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Time"
+msgstr "Uhrzeit"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Move down"
+msgstr "Nach unten"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Use month and day names from the display language"
+msgstr "Monats- und Tagesnamen der Anzeigesprache verwenden"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "12 hour"
+msgstr "12 Stunden"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Add language…"
+msgstr "Sprache hinzufügen…"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Translate application and folder names"
+msgstr "Programm- und Ordnernamen übersetzen"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Language and region"
+msgstr "Sprache und Region"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Move up"
+msgstr "Nach oben"
+
+#. Search words, separated by spaces. Keep the English words and add words in your language.
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "language locale region country translation date time clock 24 hour number currency format"
+msgstr "language locale region country translation date time clock 24 hour number currency format Sprache Region Land Übersetzung Datum Zeit Uhr Stunde Zahl Währung Format"
+
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
+#, fuzzy
+#| msgid "Choose your language and how dates and numbers look"
+msgctxt "Settings: Language and region"
+msgid "Language, region and formats"
+msgstr "Sprache, Region und Formate"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Remove"
+msgstr "Entfernen"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Region"
+msgstr "Region"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Date"
+msgstr "Datum"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Restart"
+msgstr "Neu starten"
+
+#, fuzzy
+#| msgid "Deskbar and Tracker need to be restarted for this change to take effect. Would you like to restart them now?"
+msgctxt "Settings: Language and region"
+msgid "Restart Deskbar and Tracker to use this change?"
+msgstr "Deskbar und Tracker neu starten, um diese Änderung zu verwenden?"
+
+#, fuzzy
+msgctxt "Settings: Language and region"
+msgid "Clock:"
+msgstr "Uhr:"
