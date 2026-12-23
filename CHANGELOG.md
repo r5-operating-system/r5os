@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 26).
 
-**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 % on both. `--check` passes. Not built and not seen in R5 yet.
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 % on both. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
 
 ## 2026-12-22 - Shortcuts, Keymap and Login icons: the same black outline as the rest
 
@@ -32,7 +32,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 25).
 
-**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Not built and not seen in R5 yet.
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
 
 ## 2026-12-23 - Network: TCP sockets that are used again, and four use after free paths
 
