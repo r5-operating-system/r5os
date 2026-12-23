@@ -50,7 +50,7 @@ SNIPPET = (
 
 LINE = 4
 KEYMAP_PLACE = (0.94, 0.0, 0.0, 0.94, 0.2, 1.5)	# room for the wider line
-SHORTCUTS_PLACE = (1.14, 0.0, 0.0, 1.14, -5.0, -5.2)
+SHORTCUTS_PLACE = (1.09, 0.0, 0.0, 1.09, -5.9, -3.4)
 # Shortcuts' shapes: 0, 1 shadows; 2 to 5 the blue glow; then for each key its
 # line, left, right, top and letter: Z from 6, X from 11, the leaf key from 16
 Z_KEY, X_KEY, LEAF_KEY, SHORTCUTS_SHAPES = 6, 11, 16, 21
