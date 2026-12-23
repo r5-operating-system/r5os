@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Tracker: the packages that come with the image look like packages
+
+**Problem.** In `/boot/system/packages` every `.hpkg` was a plain white file, and so was a copy of one ([#5782](https://github.com/r5-operating-system/r5os/issues/5782)). The image build copied the packages without a file type. Tracker looks at the contents of a file only on a disk that cannot store types, and R5's disk can.
+
+**What changed.** `build_haiku_image` (now a copy in `distro/rest/build/scripts`) gives every package `BEOS:TYPE` `application/x-vnd.haiku-package` on the build machine, before it is copied into the image. A package that pkgman or HaikuDepot downloads already got it.
+
+**Why not in Tracker.** It would have to read every file without a type in every folder that is opened, also on a network disk, and other programs would still not see the type.
+
+**Limit.** An installed R5 keeps the plain packages it has until an update replaces them.
+
+**Tested.** Built, and in QEMU (KVM): the packages in `/boot/system/packages` have the package icon in Tracker, and so has a copy on the Desktop. **Not tested:** the packages after an installation with the installer, and a real computer.
+
 ## 2026-12-23 - New icons for seven old or double ones
 
 **Problem.** A video file was a tape, the power service a lamp, and Input, Device Manager and Time had the same icon as Media, Devices and Clock.
