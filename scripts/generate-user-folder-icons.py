@@ -73,8 +73,8 @@ BODY = ((3.5, 9.2), (6, 11), (6, 18), (4, 20.5), (4, 31))
 # The two people on Shared, back to front: the middle, the top, the size and
 # the clothes; the front one has the colours of Haiku's
 PEOPLE = (
-	(19.0, 36.0, 0.74, ((120, 190, 255), (20, 90, 215))),
-	(8.5, 35.0, 0.8, ((255, 205, 110), (250, 98, 6))),
+	(19.5, 36.0, 0.74, ((120, 190, 255), (20, 90, 215))),
+	(9.0, 35.0, 0.8, ((255, 205, 110), (250, 98, 6))),
 )
 
 

@@ -42,7 +42,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 30). This replaces the choice of 20 Dec 2026 to have no mark on the boot disk. The pebble in these icons is MIT (`docs/LICENSING.md`).
 
-**Tested.** Drawn in Python at 16, 22, 32, 48 and 190 pixels; the outline is 97 % or more on all five. `--check` passes. **Not tested:** not built and not seen in R5 yet.
+**Tested.** Drawn in Python at 16, 22, 32, 48 and 190 pixels; a Python copy of R5's icon renderer gives an outline of 91 to 95 % at 32 pixels (the limit is 90 %). `--check` passes. **Not tested:** not built and not seen in R5 yet.
 
 ## 2026-12-23 - Notifications, Printers and the print servers: new icons
 
