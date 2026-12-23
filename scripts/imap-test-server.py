@@ -26,6 +26,7 @@ Commands on standard input, one a line:
   add <folder>                  a new message arrives
   delete <folder> <uid>|all     a message is removed for good
   move <folder> <uid> <folder>  as another mail program would
+  renew <folder>                a new UIDVALIDITY, and new UIDs from 1
   quit
 
 --self-test talks to the server the way the add-on does, and checks it.
@@ -443,8 +444,15 @@ class Connection:
                 f"({' '.join(parts)}")
             if literal is None:
                 self.send(line + ")")
-            else:
-                self.send(f"{line} {literal[0]}", literal[1], ")")
+                continue
+            if message.uid in self.options.leave_out:
+                log(f"{self.name} LEFT OUT {message.uid}")
+                continue
+            self.send(f"{line} {literal[0]}", literal[1], ")")
+            if self.options.extra_flags:
+                # Another client changed the flags of the oldest message.
+                self.send("* 1 FETCH (FLAGS (\\Seen))")
+                self.send(f"* 1 FETCH (UID {self.known[0]} FLAGS (\\Seen))")
 
     def drop_when_asked(self) -> None:
         """--drop-after-headers: the connection is lost, once."""
@@ -584,6 +592,12 @@ def console(store: Store) -> None:
                     message = folder.find(int(words[2]))
                     store.folders[words[3]].add(message.data, message.flags)
                     folder.messages.remove(message)
+                elif words[0] == "renew":
+                    folder = store.folders[words[1]]
+                    folder.validity += 5000
+                    for uid, message in enumerate(folder.messages, 1):
+                        message.uid = uid
+                    folder.next_uid = len(folder.messages) + 1
                 elif words[0] != "show":
                     raise ValueError("unknown command")
             except (KeyError, IndexError, ValueError, AttributeError) as error:
@@ -684,6 +698,9 @@ def self_test(arguments: list[str]) -> int:
     # Only 5 is marked deleted; 4 stays.
     check("uid expunge", answer.count("EXPUNGE") == 1
         and "* 4 EXPUNGE" in answer, answer)
+    answer = client.command('UID MOVE 2 "Archive"')
+    check("move of nothing", " OK " in answer and "COPYUID" not in answer,
+        answer)
     client.command('SELECT "Archive"')
     answer = client.command(
         'UID SEARCH HEADER "Message-ID" "<message-2@example.com>"')
@@ -705,6 +722,14 @@ def self_test(arguments: list[str]) -> int:
     answer = client.command('UID COPY 2 "Archive"')
     check("no COPYUID", " OK Copied" in answer, answer)
     check("no UID EXPUNGE", " BAD " in client.command("UID EXPUNGE 2"))
+    server.close()
+
+    store, client, server = start("--extra-flags", "--leave-out", "3")
+    client.command('SELECT "INBOX"')
+    answer = client.command("UID FETCH 2:3 (UID FLAGS RFC822.HEADER)")
+    check("extra flags", "* 1 FETCH (UID 1 FLAGS (\\Seen))" in answer
+        and "Test message 2" in answer, answer)
+    check("left out", "Test message 3" not in answer, answer)
     server.close()
 
     store, client, server = start("--messages", "30",
@@ -743,6 +768,10 @@ def parse(arguments: list[str]) -> argparse.Namespace:
         metavar="FOLDER", help="a folder the account does not show")
     parser.add_argument("--drop-after-headers", type=int, default=0,
         metavar="N", help="lose the connection once, after N headers")
+    parser.add_argument("--extra-flags", action="store_true",
+        help="send flags nobody asked for after each header and text")
+    parser.add_argument("--leave-out", action="append", default=[], type=int,
+        metavar="UID", help="list this message, but never send it")
     parser.add_argument("--self-test", action="store_true")
     return parser.parse_args(arguments)
 

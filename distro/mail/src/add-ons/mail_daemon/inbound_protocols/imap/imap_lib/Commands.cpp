@@ -13,6 +13,8 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <DataIO.h>
+
 #include <R5Security.h>
 
 #include "Protocol.h"
@@ -601,6 +603,14 @@ FetchCommand::CommandString()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	A server may send a FETCH that nobody asked for, when the flags of a
+	message change (RFC 3501, 7.4.2). The listener only gets a response that
+	brought data; otherwise it would take the data of the one before for it.
+	The items may come in any order, and short data as a string or NIL.
+*/
 bool
 FetchCommand::HandleUntagged(Response& response)
 {
@@ -611,18 +621,34 @@ FetchCommand::HandleUntagged(Response& response)
 	uint32 uid = 0;
 	uint32 flags = 0;
 
-	for (int32 i = 0; i < list.CountItems(); i += 2) {
+	// Not in pairs: HandleLiteral() leaves nothing in the list for the data,
+	// and "BODY[TEXT]" is two items.
+	for (int32 i = 0; i < list.CountItems(); i++) {
+		int32 data = -1;
 		if (list.EqualsAt(i, "UID") && list.IsNumberAt(i + 1))
-			uid = list.NumberAt(i + 1);
-		else if (list.EqualsAt(i, "FLAGS") && list.IsListAt(i + 1)) {
-			// Parse flags
-			ArgumentList& flagList = list.ListAt(i + 1);
-			flags = ParseFlags(flagList);
-		}
+			uid = list.NumberAt(++i);
+		else if (list.EqualsAt(i, "FLAGS") && list.IsListAt(i + 1))
+			flags = ParseFlags(list.ListAt(++i));
+		else if (list.EqualsAt(i, "RFC822.HEADER"))
+			data = i + 1;
+		else if (list.EqualsAt(i, "BODY") && list.IsListAt(i + 1, '['))
+			data = i + 2;
+
+		if (data < 0 || fHasData || fListener == NULL
+			|| !list.IsStringAt(data))
+			continue;
+		BString string;
+		if (!list.EqualsAt(data, "NIL"))
+			string = list.StringAt(data);
+		BMemoryIO stream(string.String(), string.Length());
+		size_t length = string.Length();
+		fHasData = fListener->FetchData(fFlags, stream, length);
+		i = data;
 	}
 
-	if (fListener != NULL)
+	if (fListener != NULL && fHasData)
 		fListener->FetchedData(fFlags, uid, flags);
+	fHasData = false;
 	return true;
 }
 
@@ -635,8 +661,10 @@ FetchCommand::HandleLiteral(Response& response, ArgumentList& arguments,
 		|| !response.IsListAt(2))
 		return false;
 
-	return fListener->FetchData(fFlags, stream, length);
+	fHasData = fListener->FetchData(fFlags, stream, length);
+	return fHasData;
 }
+// SPDX-SnippetEnd
 
 
 // #pragma mark -

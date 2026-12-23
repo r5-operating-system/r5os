@@ -228,6 +228,12 @@ private:
 			BString				fSequence;
 			uint32				fFlags;
 			FetchListener*		fListener;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The response being read brought the data of a message.
+			bool				fHasData = false;
+// SPDX-SnippetEnd
 };
 
 

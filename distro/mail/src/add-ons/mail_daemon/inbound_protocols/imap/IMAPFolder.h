@@ -143,11 +143,19 @@ public:
 			// not fetched again. False when it has to be fetched.
 			bool				AdoptMessage(const entry_ref& ref,
 									uint32 uidValidity, uint32 uid,
-									bool headerOnly = false);
+									bool partial = false);
 			// The folder has \a uid, or had it and no longer acts on it.
 			// Not the same as uid <= LastUID(): an adopted message may be
 			// beyond it.
 			bool				HasMessage(uint32 uid);
+			uint32				UIDValidity() const { return fUIDValidity; }
+			// \a ref is the file of this folder's message \a uid, wherever
+			// it is now, and it is the person's own.
+			bool				IsMessage(const entry_ref& ref,
+									uint32 uid) const;
+			// The message is not on the server (anymore): the file, if it
+			// still has \a uid, is not one of the server's from now on.
+	static	void				KeepAsCopy(const entry_ref& ref, uint32 uid);
 			// A check found nothing to fetch up to \a uid.
 			void				SetLastUID(uint32 uid);
 
@@ -166,14 +174,10 @@ public:
 			bool				TakeRestored(RestoredMessage& message);
 			void				ReturnRestored(
 									const RestoredMessage& message);
-			// The file is not one of the server's messages (anymore).
-	static	void				KeepAsCopy(const entry_ref& ref);
-
-			uint32				UIDValidity() const { return fUIDValidity; }
 			bool				HasFile(uint32 uid);
 			// The message file \a ref as it is sent, with CRLF line ends;
 			// \a data is freed with free(). B_ENTRY_NOT_FOUND when the file
-			// has only a header.
+			// does not have all of the message.
 	static	status_t			ReadMessage(const entry_ref& ref, char*& data,
 									size_t& size);
 			// Empty when it has none.
@@ -235,6 +239,8 @@ private:
 // SPDX-License-Identifier: MIT
 
 			bool				_IsFromHere(BNode& node) const;
+			void				_AddRestored(const RestoredMessage& message);
+			status_t			_RemoveBody(BFile& file) const;
 			status_t			_WriteMailboxName(BNode& node) const;
 
 			void				_ReadDetached(BNode& node);
@@ -267,6 +273,11 @@ private:
 			mutex				fFolderStateLock;
 			thread_id			fReadFolderStateThread;
 			bool				fFolderStateInitialized;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fFolderStateRequested;
+// SPDX-SnippetEnd
 			bool				fQuitFolderState;
 			UIDToRefMap			fRefMap;
 			UIDToFlagsMap		fFlagsMap;
