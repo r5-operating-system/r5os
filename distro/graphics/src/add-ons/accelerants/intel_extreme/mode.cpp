@@ -368,6 +368,13 @@ intel_set_display_mode(display_mode* mode)
 	// free old and allocate new frame buffer in graphics memory
 
 	intel_free_memory(sharedInfo.frame_buffer);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// gone: if both allocations below fail, the next mode change must not free
+	// this address again, which may be someone else's by then
+	sharedInfo.frame_buffer = 0;
+// SPDX-SnippetEnd
 
 	addr_t base;
 	if (intel_allocate_memory(bytesPerRow * target.virtual_height, 0,
@@ -380,14 +387,6 @@ intel_set_display_mode(display_mode* mode)
 			sharedInfo.frame_buffer_offset = base
 				- (addr_t)sharedInfo.graphics_memory;
 			set_frame_buffer_base();
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		} else {
-			// the old buffer is gone: the next mode change must not free
-			// its address again, which may be someone else's by then
-			sharedInfo.frame_buffer = 0;
-// SPDX-SnippetEnd
 		}
 
 		ERROR("%s: Failed to allocate framebuffer !\n", __func__);
