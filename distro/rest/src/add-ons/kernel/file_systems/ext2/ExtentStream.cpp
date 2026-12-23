@@ -404,16 +404,9 @@ ExtentStream::Shrink(Transaction& transaction, off_t& numBlocks)
 	// Holes have no blocks: the size doesn't say how many there are.
 	const off_t targetBlocks = numBlocks;
 	numBlocks = 0;
-	bool done = targetBlocks >= fNumBlocks;
 	// SPDX-SnippetEnd
 
-	while (true) {
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-		if (done)
-			break;
-		// SPDX-SnippetEnd
+	while (targetBlocks < fNumBlocks) {
 		ext2_extent_stream *stream = fStream;
 		fsblock_t path[stream->extent_header.Depth()];
 	
@@ -443,13 +436,14 @@ ExtentStream::Shrink(Transaction& transaction, off_t& numBlocks)
 		// SPDX-License-Identifier: MIT
 		if (stream == fStream && index < 0) {
 			// nothing left
+			fNumBlocks = targetBlocks;
 			break;
 		}
 		while (index >= 0) {
 			ext2_extent_entry &last = stream->extent_entries[index];
 			const off_t end = (off_t)last.LogicalBlock() + last.Length();
 			if (end <= targetBlocks) {
-				done = true;
+				fNumBlocks = targetBlocks;
 				break;
 			}
 			uint16 length = min_c((off_t)last.Length(), end - targetBlocks);
@@ -463,7 +457,7 @@ ExtentStream::Shrink(Transaction& transaction, off_t& numBlocks)
 			stream->extent_entries[index].SetLength(last.Length() - length);
 			TRACE("Shrink() new length for %" B_PRId32 ": %d\n", index, last.Length());
 			if (last.Length() != 0) {
-				done = true;
+				fNumBlocks = targetBlocks;
 				break;
 			}
 			index--;
@@ -509,11 +503,6 @@ ExtentStream::Shrink(Transaction& transaction, off_t& numBlocks)
 		ASSERT(Check());
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	fNumBlocks = min_c(fNumBlocks, targetBlocks);
-	// SPDX-SnippetEnd
 	return B_OK;
 }
 

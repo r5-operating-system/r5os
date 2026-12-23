@@ -205,12 +205,12 @@ DataStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 		TRACE("DataStream::Enlarge(): current size: %" B_PRIdOFF
 			", target size: %" B_PRIdOFF "\n", fNumBlocks, targetBlocks);
 	
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (fNumBlocks == targetBlocks)
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			return _FinishEnlarge(transaction, numBlocks);
-			// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 
 	TRACE("DataStream::Enlarge(): indirect current size: %" B_PRIdOFF
@@ -227,12 +227,12 @@ DataStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 		TRACE("DataStream::Enlarge(): current size: %" B_PRIdOFF
 			", target size: %" B_PRIdOFF "\n", fNumBlocks, targetBlocks);
 	
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (fNumBlocks == targetBlocks)
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			return _FinishEnlarge(transaction, numBlocks);
-			// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 
 	TRACE("DataStream::Enlarge(): indirect2 current size: %" B_PRIdOFF
@@ -249,12 +249,12 @@ DataStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 		TRACE("DataStream::Enlarge(): current size: %" B_PRIdOFF
 			", target size: %" B_PRIdOFF "\n", fNumBlocks, targetBlocks);
 	
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
 		if (fNumBlocks == targetBlocks)
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
 			return _FinishEnlarge(transaction, numBlocks);
-			// SPDX-SnippetEnd
+		// SPDX-SnippetEnd
 	}
 
 	TRACE("DataStream::Enlarge(): indirect3 current size: %" B_PRIdOFF
