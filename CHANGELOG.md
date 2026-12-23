@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Settings: gray text can be read in dark mode
+
+**Problem.** On the File types page, "(from the group)" under the icon was dark on dark in dark mode. The color was the panel's own color made darker with `B_DISABLED_LABEL_TINT`. That tint only darkens, so it works on a light panel alone.
+
+**What changed.** Settings has one color for quiet text and one for the label of something that is off (`r5_settings_quiet_text()` and `r5_settings_disabled_text()` in `SettingsFont`). Both lie between the panel and its text. They change along when the theme changes while a page is open.
+
+- The same tint was in more places, and all of them are fixed: the type's name and the Extensions label on File types, the hints and the Date and Time labels on Date and time, the times in the list of time zones, and the hint and the key field on Keyboard shortcuts.
+- In light mode most of these hints were plain black, because darker black is still black. They are now gray, like the hints on the other pages.
+- Haiku's own FileTypes window, and the titles between the items of Tracker's menus, had the fault too.
+
+**Tested.** On the host: all changed files compile with the cross compiler. In QEMU: File types, Date and time, and Keyboard shortcuts can be read in dark mode, and Date and time also after switching to light while it was already open. **Not tested:** titles between menu items in Tracker, and the key field while it records.
+
 ## 2026-12-23 - launch_roster log no longer stops launch_daemon
 
 **Problem ([#5840](https://github.com/r5-operating-system/r5os/issues/5840)).** `launch_roster log`, which any signed-in person can type, stopped launch_daemon with a segment violation. The items in the log pointed at jobs, and launch_daemon removes the jobs it will not use. Old Haiku code.
