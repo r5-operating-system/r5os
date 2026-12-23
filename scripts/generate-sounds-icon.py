@@ -33,6 +33,9 @@ floor = modern.floor
 solid, linear, BLACK = floor.solid, floor.linear, floor.BLACK
 
 BOX = (0, 25, 0, 20, 0, 42)
+# The whole icon is made smaller at the end, and its black line with it. This
+# width gives a line R5 draws dark at 32 pixels.
+SCALE, LINE = 0.85, 2.6
 WOOD, WOOD_L, WOOD_R = ((240, 186, 120), (206, 142, 76)), (196, 130, 66), (138, 84, 36)
 # The middle and the size of each cone on the front; its rings from the
 # outside in, as a part of that size
@@ -42,7 +45,7 @@ RINGS = ((0.84, (70, 78, 92), (120, 130, 148)), (0.56, (34, 38, 47), (70, 78, 92
 	(0.3, (150, 206, 255), (40, 128, 226)))
 # The sound waves, to the left: the radius round the front's middle and half
 # the angle of each; clear of the box and of each other
-WAVES, WAVE_WIDTH, WAVE = ((21.5, 25), (29.5, 30)), 2.8, (80, 170, 255)
+WAVES, WAVE_WIDTH, WAVE_LINE, WAVE = ((22.3, 25), (31.2, 29)), 2.8, 2.3, (80, 170, 255)
 
 SNIPPET = """// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -60,7 +63,7 @@ def sounds() -> bytes:
 			for a in degrees]
 
 	parts = [(fl.cast(modern.corners(BOX)), floor.SHADOW)]
-	parts += modern.lined_box(fl, BOX, WOOD, WOOD_L, WOOD_R)
+	parts += modern.lined_box(fl, BOX, WOOD, WOOD_L, WOOD_R, LINE)
 	for u, h, r in CONES:
 		parts.append((on_front(u, h, r, range(0, 360, 9)), solid(EDGE)))
 		for size, top, bottom in RINGS:
@@ -70,9 +73,9 @@ def sounds() -> bytes:
 	for r, half in WAVES:
 		line = [(x - r * math.cos(math.radians(a)), y + r * math.sin(math.radians(a)))
 			for a in range(-half, half + 1, 5)]
-		parts += [(modern._tube(line, WAVE_WIDTH + 3.6), BLACK),
+		parts += [(modern._tube(line, WAVE_WIDTH + 2 * WAVE_LINE), BLACK),
 			(modern._tube(line, WAVE_WIDTH), solid(WAVE))]
-	return floor.icon((), [(floor.icon(parts), floor.scaled(0.85, 4.6, 11.31))])
+	return floor.icon((), [(floor.icon(parts), floor.scaled(SCALE, 5.2, 11.0))])
 
 
 def wanted_text() -> str:

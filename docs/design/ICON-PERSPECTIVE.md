@@ -743,4 +743,4 @@ The owner chose G5, but its waves were not good: they touched each other and did
 
 ![Round 2](icon-perspective/sounds-round2.png)
 
-**Chosen (owner, 23 Dec 2026): G5 with H1.** `scripts/generate-sounds-icon.py` writes it.
+**Chosen (owner, 23 Dec 2026): G5 with H1.** `scripts/generate-sounds-icon.py` writes it. The line round the box and the waves is wider than in the picture, and the waves are a little further apart: R5 measured the first version at 65 % outline.

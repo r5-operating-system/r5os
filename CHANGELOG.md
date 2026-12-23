@@ -122,7 +122,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen.** By the owner from two rounds of sketches (`docs/design/ICON-PERSPECTIVE.md`, section 29).
 
-**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 %. `--check` passes. Not built and not seen in R5 yet.
+**Tested.** Icon-O-Matic's Check panel in R5 measured the first version at 65 % outline (QEMU, 1280x800), where the Python drawing said 100 %: Haiku's renderer mixes colors with gamma 2.2, so a black line narrower than a pixel comes out lighter. The line is wider now. A Python copy of that renderer gives 100 % for it, and 65 % for the first version. `--check` passes. **Not tested:** the wider line in R5.
 
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 
