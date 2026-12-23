@@ -297,6 +297,14 @@ public:
 		fUIDs(uids),
 		fBodyFetchLimit(bodyFetchLimit)
 	{
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fHighestUID = 0;
+		for (size_t i = 0; i < fUIDs.size(); i++)
+			fHighestUID = std::max(fHighestUID, fUIDs[i]);
+		fFailed = false;
+// SPDX-SnippetEnd
 	}
 
 	virtual status_t Process(IMAPConnectionWorker& worker)
@@ -318,7 +326,7 @@ public:
 		}
 		fUIDs.swap(missing);
 		if (fUIDs.empty()) {
-			_FetchBodies(worker);
+			_HeadersFetched(worker);
 			return B_OK;
 		}
 // SPDX-SnippetEnd
@@ -337,7 +345,7 @@ public:
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 		if (IsDone())
-			_FetchBodies(worker);
+			_HeadersFetched(worker);
 // SPDX-SnippetEnd
 
 		return B_OK;
@@ -370,15 +378,26 @@ public:
 			if (fBodyFetchLimit < 0 || size < fBodyFetchLimit)
 				fFetchBodies.push_back(uid);
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (fFetchStatus != B_OK)
+			fFailed = true;
+// SPDX-SnippetEnd
 	}
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 private:
-	//!	Queues the command that fetches the message bodies.
-	void _FetchBodies(IMAPConnectionWorker& worker)
+	//!	All headers are here; queues the command that fetches the bodies.
+	void _HeadersFetched(IMAPConnectionWorker& worker)
 	{
+		// A message that could not be stored, with a full disk for example,
+		// is fetched again by the next check.
+		if (!fFailed)
+			fFolder.SetLastUID(fHighestUID);
+
 		if (!fFetchBodies.empty()) {
 			WorkerPrivate(worker).EnqueueCommand(new FetchBodiesCommand(fFolder,
 				fMailbox, fFetchBodies));
@@ -392,6 +411,12 @@ private:
 	MessageUIDList			fUIDs;
 	MessageUIDList			fFetchBodies;
 	uint32					fBodyFetchLimit;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	uint32					fHighestUID;
+	bool					fFailed;
+// SPDX-SnippetEnd
 	entry_ref				fRef;
 	BFile					fFile;
 	status_t				fFetchStatus;

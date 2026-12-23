@@ -603,17 +603,13 @@ IMAPFolder::MessageStored(entry_ref& ref, BFile& file, uint32 fetchFlags,
 	}
 // SPDX-SnippetEnd
 
-	if (uid > fLastUID) {
-		// Update last known UID
-		fLastUID = uid;
-
-		BNode directory(&fRef);
-		status_t status = _WriteUInt32(directory, kLastUIDAttribute, uid);
-		if (status != B_OK) {
-			fprintf(stderr, "IMAP: Could not write last UID for mailbox "
-				"%s: %s\n", fMailboxName.String(), strerror(status));
-		}
-	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// fLastUID stays as it is, see SetLastUID(). The newest messages are
+	// fetched first: with the connection lost after them, the older ones
+	// would count as deleted here, and go to the Trash on the server.
+// SPDX-SnippetEnd
 }
 
 
@@ -909,6 +905,10 @@ IMAPFolder::HasMessage(uint32 uid)
 }
 
 
+/*!	Every message up to \a uid was fetched. From now on, one of them without
+	a file counts as deleted here, and goes to the Trash on the server
+	(SyncMessageFlags()).
+*/
 void
 IMAPFolder::SetLastUID(uint32 uid)
 {
@@ -917,7 +917,11 @@ IMAPFolder::SetLastUID(uint32 uid)
 
 	fLastUID = uid;
 	BNode node(&fRef);
-	_WriteUInt32(node, kLastUIDAttribute, uid);
+	status_t status = _WriteUInt32(node, kLastUIDAttribute, uid);
+	if (status != B_OK) {
+		fprintf(stderr, "IMAP: Could not write last UID for mailbox "
+			"%s: %s\n", fMailboxName.String(), strerror(status));
+	}
 }
 
 

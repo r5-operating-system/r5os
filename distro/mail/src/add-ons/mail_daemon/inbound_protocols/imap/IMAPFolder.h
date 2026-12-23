@@ -147,7 +147,7 @@ public:
 			// Not the same as uid <= LastUID(): an adopted message may be
 			// beyond it.
 			bool				HasMessage(uint32 uid);
-			// A check found nothing to fetch up to \a uid.
+			// Every message up to \a uid was fetched.
 			void				SetLastUID(uint32 uid);
 			void				MoveFailed(uint32 uid);
 			void				MessageRenamed(const entry_ref& from,
