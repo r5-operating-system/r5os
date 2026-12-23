@@ -254,7 +254,7 @@ install_esp_has_non_windows_system(const char* mountPoint)
 /*!	The EFI partition's start files, when it is mounted already. The scan
 	does not mount it: a mount is a device update, and every device update
 	scans again. The worker mounts it before it writes
-	(WorkerThread::_PreparePartition()).
+	(r5_prepare_partition()).
 */
 static bool
 mounted_esp_has_other_system(BDiskDevice& device, bool* windows)
@@ -580,7 +580,7 @@ DiskList::Scan(float iconSide)
 		}
 	} else {
 		// Without knowing the medium no disk is listed, as the worker
-		// refuses every disk then (_IsInstallationMedium()).
+		// refuses every disk then (r5_is_installation_medium()).
 		install_log("Scan: the disk of %s is not known, no disk is listed",
 			kBootPath);
 		return B_ENTRY_NOT_FOUND;

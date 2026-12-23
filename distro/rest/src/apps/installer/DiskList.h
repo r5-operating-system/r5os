@@ -170,14 +170,14 @@ off_t install_align_up(off_t offset);
 off_t install_align_down(off_t offset);
 // The bytes R5's partition gets in the space of "size" bytes at "offset"
 // when a new recovery partition of 6 GB takes the end of it, both on
-// 1 MiB boundaries, exactly as WorkerThread::_CreateR5AndRecovery() places
+// 1 MiB boundaries, exactly as r5_create_r5_and_recovery() places
 // them. 0 or less when they do not fit (installer and recovery audit A2).
 off_t install_room_next_to_recovery(off_t offset, off_t size);
 // True when a disk of "diskSize" bytes, erased, holds R5 of "minimum"
 // bytes (its EFI partition included) next to a new recovery partition:
 // the GUID partition map at both ends, the EFI partition of 300 MiB and
 // the 1 MiB boundaries are counted, on the safe side, as
-// WorkerThread::_PrepareWholeDisk() lays the disk out. The window and the
+// r5_prepare_whole_disk() lays the disk out. The window and the
 // worker use the same rule, and the worker checks it before it erases.
 bool install_erased_disk_fits(off_t diskSize, off_t minimum);
 // The smallest disk that install_erased_disk_fits() takes for "minimum":

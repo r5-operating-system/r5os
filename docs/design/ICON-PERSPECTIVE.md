@@ -769,8 +769,22 @@ Asked by the owner: Shared had no icon of its own, Downloads showed a floppy dis
 
 ## 31. Software packages (23 Dec 2026)
 
-The archives and packages show Haiku's parcel (#5758). Sketches with a box, a folder in a color, a flat box and a narrow box standing up were made on 22 and 23 Dec 2026. **Chosen (owner, 23 Dec 2026), for the two package types only:** the narrow box standing up (R0) in cardboard, and on an `.hpkg` the three blocks of Haiku's application icon, small, in place of its three hexagons. The archives (ZIP, RAR and the others) have no choice yet and keep Haiku's icon.
+The archives and packages show Haiku's parcel (#5758). Sketches with a box, a folder in a color, a flat box and a narrow box standing up were made on 22 and 23 Dec 2026. **Chosen (owner, 23 Dec 2026), for the two package types only:** the narrow box standing up (R0) in cardboard, and on an `.hpkg` the three blocks of Haiku's application icon, small, in place of its three hexagons. The archives followed in section 32.
 
 ![Before and after](icon-perspective/packages.png)
 
 `scripts/generate-package-icons.py` writes them.
+
+## 32. Archives (23 Dec 2026)
+
+The archives had Haiku's parcel with a flag. The owner asked for icons based on Haiku's folder, because Tracker opens an archive as a folder.
+
+**Round 1**, M1 to M4: the front in a color, the whole folder in a color with tape, and Haiku's folder with a small or a larger colored box. The folder with the small box was too hard to read at 32 pixels.
+
+**Round 2**, N1 to N4, drawn for the small size: larger letters, one letter, and a wide label. The owner chose the folder in a color with the name on it.
+
+**Round 3**, the colors: K1 to K6 (which part has the color) and P1 to P5 (five sets of colors). **Chosen (owner, 23 Dec 2026): K4 with the colors of P1:** the back in a bright color, a light front, and dark letters. At 16 pixels the letters cannot be read; the color tells the type.
+
+![Archives](icon-perspective/archives.png)
+
+`scripts/generate-archive-icons.py` writes them (`docs/ICONS.md`, "Archives").
