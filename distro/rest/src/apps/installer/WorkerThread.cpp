@@ -382,6 +382,11 @@ WorkerThread::WorkerThread(const BMessenger& owner)
 	fOwner(owner),
 	fCancelSemaphore(-1)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fRefusal = R5_REFUSAL_OTHER;
+	// SPDX-SnippetEnd
 	Run();
 }
 
@@ -712,6 +717,7 @@ WorkerThread::_R5Error(status_t error, int32 stage, bool diskChanged)
 		strerror(error), diskChanged ? "already written" : "unchanged");
 	BMessage message(MSG_RESET);
 	message.AddInt32("stage", stage);
+	message.AddInt32("refusal", fRefusal);
 	message.AddBool("disk changed", diskChanged);
 	if (error == B_CANCELED)
 		message.AddBool("canceled", true);
@@ -920,6 +926,7 @@ WorkerThread::_CopySystem(const BPath& srcDirectory,
 status_t
 WorkerThread::_PerformR5Install(const BMessage& choices)
 {
+	fRefusal = R5_REFUSAL_OTHER;
 	int32 mode = choices.GetInt32("mode", -1);
 	partition_id deviceID = choices.GetInt32("disk", -1);
 	partition_id sourceID = choices.GetInt32("source", -1);
@@ -992,7 +999,8 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 		err = r5_prepare_whole_disk(deviceID, choices.GetInt64("minimum", 0),
 			bfsID, efiID, recoveryID, changed);
 	else
-		err = r5_prepare_partition(choices, bfsID, efiID, recoveryID, changed);
+		err = r5_prepare_partition(choices, bfsID, efiID, recoveryID, changed,
+			fRefusal);
 	if (err != B_OK)
 		return _R5Error(err, R5_STAGE_PREPARE, changed);
 	if (_R5Canceled())

@@ -30,6 +30,8 @@ struct install_system_names {
 	partition_id		disk;
 	BString				layout;
 	BStringList			names;
+	bool				asleep;
+		// Windows is hibernated or was shut down with Fast Startup
 	bool				started;
 	bool				checked;
 };

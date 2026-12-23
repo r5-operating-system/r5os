@@ -145,10 +145,19 @@ SystemChecks::Apply(DiskList& disks)
 			disk->otherSystem = true;
 			for (int32 j = 0; j < disk->partitions.CountItems(); j++) {
 				InstallPartition* card = disk->partitions.ItemAt(j);
-				bool usable = card->freeSpace && disk->nextToWindows;
+				bool usable = (card->freeSpace || card->earlierR5)
+					&& disk->nextToWindows;
 				card->selectable = usable && card->fits;
 				card->tooSmall = usable && !card->fits;
 			}
+		}
+		// Windows keeps its session while it sleeps, with this disk's
+		// layout in it: nothing on the disk is changed then.
+		disk->windowsAsleep = entry->asleep && disk->nextToWindows;
+		for (int32 j = 0; disk->windowsAsleep
+				&& j < disk->partitions.CountItems(); j++) {
+			disk->partitions.ItemAt(j)->selectable = false;
+			disk->partitions.ItemAt(j)->tooSmall = false;
 		}
 	}
 }
@@ -181,6 +190,7 @@ SystemChecks::Start(const DiskList& disks, const BMessenger& target,
 			return;
 		entry->disk = disk->id;
 		entry->layout = disk->layout;
+		entry->asleep = false;
 		entry->started = false;
 		entry->checked = false;
 		if (!fNames.AddItem(entry)) {
@@ -241,6 +251,7 @@ SystemChecks::SetResult(const BMessage* message)
 		if (item->disk != disk || item->layout != layout)
 			continue;
 		item->checked = true;
+		item->asleep = message->GetBool("asleep", false);
 		item->names.MakeEmpty();
 		const char* name;
 		for (int32 j = 0; message->FindString("name", j, &name) == B_OK; j++)
@@ -316,6 +327,13 @@ SystemChecks::_Thread(void* data)
 			names << name;
 		}
 		reply.AddInt32("status", check.InitCheck());
+		bool asleep = check.InitCheck() == B_OK && (check.Reasons()
+			& (1U << BStorageKit::B_SYSTEM_CHECK_NOT_SHUT_DOWN)) != 0;
+		reply.AddBool("asleep", asleep);
+		if (asleep) {
+			install_log("SystemCheck: disk %" B_PRId32 ": Windows is "
+				"hibernated or was shut down with Fast Startup", disk);
+		}
 		syslog(LOG_INFO, "Installer: SystemCheck: disk %" B_PRId32 " took %"
 			B_PRIdBIGTIME " ms, %s: %s", disk, took,
 			strerror(check.InitCheck()),
