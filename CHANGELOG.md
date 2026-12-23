@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Appsolutely: signing in and writing reviews, off until there is a server
+
+**Problem.** Appsolutely showed reviews but nobody could write one for an app from R5's own source. That source is a set of files on GitHub Pages, which cannot take a review.
+
+**What changed.** The store can talk to R5's review server (repository `appsolutely-reviews`). A person signs in with a code by e-mail, chooses a name and agrees to the terms. After that there is "Write a review" on the Reviews tab, with Edit and Remove for the own review and Report for the others. File, Account… signs out, saves the person's data and deletes the account. Reviews of HaikuPorts' apps still come from Haiku's server and cannot be written here.
+
+- `R5_REVIEW_BASEURL` in `ServerSettings.cpp` is empty: there is no public server yet. The store then shows none of this. For a test, one line with an address in `~/config/settings/Appsolutely/review_server` turns it on. Only https is accepted, or http to 127.0.0.1.
+- The session is in the key store (keyring "Appsolutely"), under the address of the server it belongs to.
+- The calls have a class of their own, `ReviewServer`. HaikuDepot's `WebAppInterface` writes requests and headers to its trace log, so also codes and sessions, and it follows redirects.
+- `ReviewServer` writes its JSON itself. `BJsonTextWriter` in Haiku's shared kit has room for four hex digits, so an emoji becomes another character and one byte goes past its buffer. That class is not changed here.
+
+**Limits.** Deleting the account needs a sign-in of less than ten minutes ago; the window says so. Closing the store closes a review that was not posted. The new texts are English only.
+
+**Tested.** The nine changed source files pass the cross compiler (`-fsyntax-only`). The requests the store makes were sent with curl to the review server on Windows: signing in, the name, the terms, writing, changing, removing, the person's data and signing out, and a review with an emoji comes back unchanged. **Not tested:** no image was built, so no window has been seen in R5, and the store's own network code, the key store and reporting another person's review have not run.
+
 ## 2026-12-23 - Tracker: the packages that come with the image look like packages
 
 **Problem.** In `/boot/system/packages` every `.hpkg` was a plain white file, and so was a copy of one ([#5782](https://github.com/r5-operating-system/r5os/issues/5782)). The image build copied the packages without a file type. Tracker looks at the contents of a file only on a disk that cannot store types, and R5's disk can.
