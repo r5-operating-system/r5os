@@ -5,7 +5,7 @@
  * GPU perf round 1, A14, and #5587: what an offscreen bitmap's memory holds
  * when it is the same as the bitmap's GPU image, one hash per row. No
  * app_server class is used here, so the host test
- * distro/tests/app_server/memory_rows_test.cpp runs the same code.
+ * scripts/test-memory-rows.cpp runs the same code.
  */
 #ifndef SKIA_MEMORY_ROWS_H
 #define SKIA_MEMORY_ROWS_H
