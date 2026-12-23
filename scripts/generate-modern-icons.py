@@ -2,11 +2,12 @@
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
 """Write the icons of Installer, CodyCam, Network, RemoteDesktop, DriveSetup,
-Tracker's Disks and NetworkStatus.
+Tracker's Disks, NetworkStatus, BootManager and CharacterMap.
 
 Haiku's icons of these show things of another time: a CD, a ball webcam, a
-tower computer, a torn picture, an open hard disk and a floppy disk. Chosen by
-the owner on 22 Dec 2026 (docs/design/ICON-PERSPECTIVE.md, sections 22 and 24):
+tower computer, a torn picture, an open hard disk and a floppy disk; or do not
+fit the other icons: a boot and a treasure map. Chosen by the owner on 22 Dec
+2026 (docs/design/ICON-PERSPECTIVE.md, sections 22, 24 and 27):
 
 	I1  Installer: Haiku's box with a USB stick
 	K1  CodyCam: a webcam on a foot
@@ -15,6 +16,8 @@ the owner on 22 Dec 2026 (docs/design/ICON-PERSPECTIVE.md, sections 22 and 24):
 	S1  DriveSetup: Haiku's drive with a pie chart, the parts of the disk
 	H2  Disks: the mount_server's drive with a USB stick
 	T2  NetworkStatus: a network plug with Haiku's status light
+	L2  BootManager: a disk with a power button
+	K2  CharacterMap: four blocks with special characters
 
 They are drawn on Haiku's floor axes with scripts/floor_icon.py. The box,
 the globe and the drive are Haiku's own shapes, unchanged; the globe is only
@@ -44,6 +47,7 @@ BOOT_PROMPT = "distro/rest/src/apps/firstbootprompt/BootPrompt.rdef"
 TRACKER = "src/kits/tracker/TrackerIcons.rdef"
 NETWORK_STATUS = "src/apps/networkstatus/NetworkStatus.rdef"
 NETWORK_STATES = "src/apps/networkstatus/NetworkStatusIcons.rdef"
+FONT = ROOT / "distro/fonts/manrope/manrope-bold.ttf"
 
 
 def _load(name, file):
@@ -323,6 +327,112 @@ def network_plug(light: bytes, cables) -> bytes:
 	return floor.icon(parts, [(floor.subset(light, LIGHT, NETWORK_STATUS_SHAPES), IDENTITY)])
 
 
+# --- BootManager ------------------------------------------------------------------
+
+DISK = (0, 32, 0, 39.1, 0, 10.7)
+DISK_TOP, DISK_L, DISK_R = ((255, 255, 255), (212, 218, 228)), (206, 211, 219), (132, 138, 150)
+DISK_LED = (70, 210, 80)
+POWER_EDGE, POWER = (14, 96, 200), ((96, 178, 255), (20, 110, 220))
+WHITE = (255, 255, 255)
+
+
+def bootmanager() -> bytes:
+	fl = floor.Floor((32.3, 59.4))
+	_, w, _, l, _, h = DISK
+	parts = [(fl.cast(corners(DISK)), SHADOW)]
+	parts += lined_box(fl, DISK, DISK_TOP, DISK_L, DISK_R)
+	parts.append((fl.face([(4.7, 0, 3.6), (8.3, 0, 3.6), (8.3, 0, 5.9), (4.7, 0, 5.9)]),
+		solid(DISK_LED)))
+
+	def arc(r, first=0, last=348):
+		return [fl.p(w / 2 + r * math.cos(math.radians(a)),
+			l / 2 + r * math.sin(math.radians(a)), h) for a in range(first, last + 1, 12)]
+
+	button = arc(13)
+	parts += [(arc(14.4), solid(POWER_EDGE)), (button, linear(button, *POWER)),
+		(arc(8.6, 126, 414) + arc(5.6, 126, 414)[::-1], solid(WHITE)),
+		(fl.face([(w / 2 + u, l / 2 + v, h) for u, v in ((-1.5, -0.6), (1.5, -0.6),
+			(1.5, 10), (-1.5, 10))]), solid(WHITE))]
+	return floor.icon(parts)
+
+
+# --- CharacterMap -----------------------------------------------------------------
+
+BLOCK, BLOCK_GAP, BLOCK_HEIGHT = 17.1, 1.6, 4.5
+# The character, its colour, the top and the place in the square, far to near
+BLOCKS = (
+	("\u00c5", (60, 50, 20), ((255, 214, 70), (250, 180, 20)), (1, 1)),
+	("\u00a5", WHITE, ((120, 196, 255), (30, 124, 226)), (0, 1)),
+	("\u00e9", WHITE, ((255, 150, 140), (226, 62, 70)), (1, 0)),
+	("&", WHITE, ((150, 224, 130), (52, 166, 70)), (0, 0)),
+)
+# The yen sign, in the font's units: Manrope has no simple glyph of it
+YEN = (
+	[(0, 1000), (180, 1000), (360, 640), (540, 1000), (720, 1000), (445, 480),
+		(445, 0), (275, 0), (275, 480)],
+	[(90, 470), (630, 470), (630, 340), (90, 340)],
+	[(90, 270), (630, 270), (630, 140), (90, 140)],
+)
+
+
+def character(char: str) -> list:
+	"""The shapes of `char`, each a list of contours; a contour the other way
+	round is a hole. Manrope's letters with accents are composite glyphs, which
+	floor.Font does not read, so the ring and the accent are drawn here."""
+	if char == "\u00a5":
+		return [[contour] for contour in YEN]
+	letter = {"\u00c5": "A", "\u00e9": "e"}.get(char, char)
+	contours = floor.Font(FONT).contours(letter)
+	x0, x1 = (f(x for c in contours for x, _ in c) for f in (min, max))
+	y0, top = (f(y for c in contours for _, y in c) for f in (min, max))
+	middle, height = (x0 + x1) / 2, top - y0
+	turn = -1 if floor.area(contours[0]) < 0 else 1
+	if char == "\u00c5":
+		def circle(r, way):
+			return [(middle + r * height * math.cos(way * math.pi * i / 8),
+				top + (0.17 + r * math.sin(way * math.pi * i / 8)) * height)
+				for i in range(16)]
+		contours += [circle(0.17, turn), circle(0.075, -turn)]
+	elif char == "\u00e9":
+		contours.append([(middle + x * height, top + y * height) for x, y in
+			((-0.10, 0.12), (0.10, 0.12), (0.36, 0.42), (0.10, 0.42))][::turn])
+	return [contours]
+
+
+def print_on(fl, char: str, colour, u: float, v: float) -> bytes:
+	"""`char` on top of the block at u, v, as large as fits, as an icon."""
+	shapes = character(char)
+	points = [p for contours in shapes for contour in contours for p in contour]
+	(x0, x1), (y0, y1) = ((min(axis), max(axis)) for axis in zip(*points))
+	size = min(0.6 * BLOCK / (x1 - x0), 0.72 * BLOCK / (y1 - y0))
+	gear = floor._gear
+	paths, users = [], []
+	for contours in shapes:
+		users.append(range(len(paths), len(paths) + len(contours)))
+		for contour in contours:
+			paths.append(gear.path_bytes([fl.p(u + BLOCK / 2 - (x - (x0 + x1) / 2) * size,
+				v + BLOCK / 2 + (y - (y0 + y1) / 2) * size, BLOCK_HEIGHT) for x, y in contour]))
+	return (b"ncif\x01" + gear.style_bytes(solid(colour)) + bytes([len(paths)])
+		+ b"".join(paths) + bytes([len(users)])
+		+ b"".join(bytes([10, 0, len(own), *own, 0]) for own in users))
+
+
+def charactermap() -> bytes:
+	fl = floor.Floor((35.3, 56.2))
+	side = 2 * BLOCK + BLOCK_GAP
+	parts = [(fl.cast(corners((0, side, 0, side, 0, BLOCK_HEIGHT))), SHADOW)]
+	lines, faces, letters = [], [], []
+	for char, ink, top, (i, j) in BLOCKS:
+		u, v = i * (BLOCK + BLOCK_GAP), j * (BLOCK + BLOCK_GAP)
+		left, right = (tuple(int(c * f) for c in top[1]) for f in (0.82, 0.62))
+		line, *sides = lined_box(fl, (u, u + BLOCK, v, v + BLOCK, 0, BLOCK_HEIGHT),
+			top, left, right)
+		lines.append(line)
+		faces += sides
+		letters.append((print_on(fl, char, ink, u, v), IDENTITY))
+	return floor.icon(parts + lines + faces, letters)
+
+
 # --- writing ----------------------------------------------------------------------
 
 HAIKU = "Haiku, Inc."
@@ -335,6 +445,9 @@ ICONS = (
 		"One desktop on a screen and on a laptop"),
 	(drivesetup, "apps/drivesetup/DriveSetup.rdef", (HAIKU,),
 		"Haiku's drive with R5's pie chart"),
+	(bootmanager, "apps/bootmanager/BootManager.rdef", (), "A disk with a power button"),
+	(charactermap, "apps/charactermap/CharacterMap.rdef", (),
+		"Four blocks with special characters"),
 )
 
 # Above a copy of a Haiku file that has a header of its own

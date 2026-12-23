@@ -12,6 +12,28 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-22 - Tracker and Deskbar icons: R5's windows
+
+**Problem.** The windows in both icons had thick gray beveled frames, which no longer look like the windows on screen.
+
+**What changed.** The windows are flat with a thin edge and a yellow tab, like R5's. Tracker's dog has light in its eyes and on its nose. The dog, the desk and the cubes are Haiku's and did not change: they come from BeOS. The preferences programs of both have the same icons. New `scripts/generate-desktop-icons.py`.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 26).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 % on both. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
+
+## 2026-12-22 - Shortcuts, Keymap and Login icons: the same black outline as the rest
+
+**Problem.** These three had less black round them than the other icons, so they looked faint. Shortcuts had a blue line round two keys, Keymap a thinner line, and in Login the padlock's line shrank with the padlock.
+
+**What changed.** All three have the normal black line. In Shortcuts the pressed keys themselves are blue, Haiku's leaf is gone, and the icon is as large as the others. New `scripts/generate-key-icons.py` writes Shortcuts and Keymap from Haiku's icons; `scripts/generate-login-icon.py` widens the padlock's line. `icons/` has the new Login icon.
+
+**Also fixed.** `measure_icons.py` left a small gap where a closed line starts. That gap was only in its pictures, not in the icons.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 25).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
+
 ## 2026-12-23 - Notifications, Printers and the print servers: new icons
 
 **Problem.** Haiku's horn, round gray printer and tower computer looked dated next to the other icons.
@@ -22,7 +44,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** An account that already has the old printer icon in its MIME database may keep it.
 
-**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is at least 96 % on all. `--check` of both scripts passes. Not built and not seen in R5 yet.
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is at least 96 % on all. `--check` of both scripts passes. Built, and seen in QEMU (KVM, 1280x800) on the Settings pages, with the wrench. The Print button of Sendan was not looked at.
 
 ## 2026-12-23 - Network: TCP sockets that are used again, and four use after free paths
 
@@ -53,6 +75,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **Checked, no change.** A program that crashes under an ordinary account shows the crash window, and Terminate ends it (#5500); the earlier silent kill did not come back on two builds of 22 Dec, and its cause was not found, so the issue stays open. The lock screen follows the person's 12 or 24 hour clock, also when it changes while the screen is locked (#4598). `BDatagramSocket::Bind()` does pass on `reuseAddr` (Haiku 18610).
 
 **What's new.** Build 10117 covers this night's network round and icons.
+
+## 2026-12-22 - BootManager and CharacterMap: new icons
+
+**Problem.** Haiku's boot and treasure map did not fit the other icons.
+
+**What changed.** BootManager is a disk with a blue power button. CharacterMap is four colored blocks with Å, ¥, é and &. `scripts/generate-modern-icons.py` writes both into copies of the programs' Haiku rdefs.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 27).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 % on both. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) in Tracker.
 
 ## 2026-12-22 - Kernel: three bugs in memory protection, NVMe and /dev/dprintf
 

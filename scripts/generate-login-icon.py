@@ -7,8 +7,9 @@ Chosen by the owner on 20 Dec 2026 (docs/design/ICON-PERSPECTIVE.md,
 section 14, "C1"): an R5 sign-in card lying on Haiku's floor axes, with a
 blue band, a portrait and two lines, the black line round it and its
 shadow on the floor; in front of it Haiku's closed padlock, the
-Action_Logout icon R5 already uses as R5_ICON_LOCKED, unchanged and only
-scaled and placed. It replaces Haiku's Login icon (the dog with a card).
+Action_Logout icon R5 already uses as R5_ICON_LOCKED, scaled and placed.
+Its black line is wider before the scaling, so it is as wide as the card's
+(owner, 22 Dec 2026). It replaces Haiku's Login icon (the dog with a card).
 
 The card is R5's drawing (MIT, R5 Operating System Contributors), written
 with scripts/floor_icon.py. The padlock's bytes are read from
@@ -40,6 +41,7 @@ _spec.loader.exec_module(floor)
 FRONT = (30.0, 55.0)		# the card's front corner, as the sketch
 CARD_W, CARD_L, CARD_T = 30.0, 42.0, 1.4
 LOCK_SCALE = 0.55		# the padlock, of the whole icon
+LOCK_LINES = {1: 7, 8: 7}	# body and shackle: 7 * 0.55 is about Haiku's 4
 LOCK_AT = (30.0, 26.0)		# its top left corner
 
 CARD = ((0xFF, 0xFF, 0xFF), (0xE6, 0xEC, 0xF4))
@@ -96,7 +98,7 @@ def build_icon() -> bytes:
 		parts.append((quad(u - 1, L * 0.14, u + 1, L * (0.66 if k == 0 else 0.54)),
 			floor.solid(LINE)))
 	place = (LOCK_SCALE, 0.0, 0.0, LOCK_SCALE, LOCK_AT[0], LOCK_AT[1])
-	return floor.icon(parts, [(closed_padlock(), place)])
+	return floor.icon(parts, [(floor.restroked(closed_padlock(), LOCK_LINES), place)])
 
 
 def rdef_with(text: str, data: bytes) -> str:
