@@ -462,11 +462,7 @@ Journal::~Journal()
 
 	FlushLogAndBlocks();
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	_LetGoOfCache();
-	// SPDX-SnippetEnd
 
 	recursive_lock_destroy(&fLock);
 	mutex_destroy(&fEntriesLock);
@@ -815,14 +811,10 @@ Journal::_LogFlusher(void* _journal)
 		// The time is read without the lock: it is only a hint, _FlushLog()
 		// looks again with the lock held.
 		bigtime_t since = atomic_get64(&journal->fUnwrittenSince);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		if (journal->_AbortStatus() != B_OK) {
 			// what is left will never be written, so there is no deadline
 			since = 0;
 		}
-		// SPDX-SnippetEnd
 		status_t status;
 		if (since == 0)
 			status = acquire_sem(sem);
@@ -1060,9 +1052,6 @@ Journal::_WriteTransactionToLog()
 	// would then equal the log start, which means "empty", so a crash would
 	// replay nothing, and later entries would overwrite pending ones.
 	if (runArrays.LogEntryLength() >= FreeLogBlocks()) {
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
 		status = cache_sync_transaction(fVolume->BlockCache(), fTransactionID);
 		if (runArrays.LogEntryLength() >= FreeLogBlocks()) {
 			dprintf("no space in log after sync (%ld for %ld blocks)!\n",
@@ -1075,7 +1064,6 @@ Journal::_WriteTransactionToLog()
 			_Abort(status, "changes in the log could not be written back");
 			return status;
 		}
-		// SPDX-SnippetEnd
 	}
 	// SPDX-SnippetEnd
 
