@@ -35,6 +35,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The host test `scripts/test-page-write-retry.cpp` passes; it covers the pauses and a model of the page writer, not the kernel code itself. Not built into an image, not run in QEMU or on hardware.
 
+## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
+
+**Problem.** The whole Intel path was read against Linux 6.18 and the reference trace before step I8 (#5628, #5263). Found, by reading:
+
+- A batch with an illegal command raised the engine's error interrupt, and nothing handled it. The driver found out 10 s later.
+- After a second hang the GPU was turned off, but the engine was not stopped: the hung batch could go on reading and writing memory that the driver then freed.
+- After a hang the oldest job in the list was called guilty. On Intel, programs finish out of order, so that could be another program's job.
+- Some calls still read GPU registers after the shutdown hook had put the GPU to sleep.
+- A program that waited for a buffer it shares with another program (`GEM_WAIT`, `GEM_BUSY`, `SET_DOMAIN`) only waited for its own work ([#5586](https://github.com/r5-operating-system/r5os/issues/5586)).
+- Display: with a bad signature in the firmware's video table the driver went on reading memory it had just unmapped; an entry size of 0 there was a division by zero; and a mode change with no memory left freed the same frame buffer twice.
+
+**What changed.** The error interrupt starts the hang policy at once. Turning the GPU off resets the GT first (`intel_kernel: GT reset for gpu off ok`). The file whose context is on the engine is the guilty one. The register reads check that the GPU is on. New call `R5_GPU_BO_FENCE` (`+ 39`): the library tells the kernel which shared buffers a job uses, and asks which job still uses one. libdrm goes to `2.4.134-11`. The three display faults are fixed.
+
+**AMD.** The new backend entry is empty on AMD, so its watchdog, reset and policy run the same code as before. The AMD library never sends the new call. No GFX9 file changed.
+
+**Tested.** On the host: every changed kernel file compiles with the cross compiler (the AMD backend too); `test-r5-i915.sh` passes with a new case of two programs on one buffer; `test-ac-drm.sh`, the hang, scheduler, share and checks tests pass; `check-smap.py` 0 problems. libdrm `2.4.134-11` is built and published: the same calls are exported as in `-10`, the AMD library is the same byte for byte, the symbol check passes, and the downloaded file has the hash in `packages.sha256`. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU, so the Intel code itself did not run. **Not tested:** no hardware yet, Intel or AMD. One hang, and two hangs, on the hardware are starts 2 and 3 of the I8 stick.
+
+**Limits.** Two submits on one shared buffer are still only ordered when the programs use sync objects. Reads count as writes. No Intel GPU is on by default.
+
 ## 2026-12-23 - Design: touch screens and convertibles
 
 **What.** `docs/design/TOUCH.md`, with mockups in `docs/design/touch-mockup/`. It describes what has to change to use R5 with a finger: scrolling and press and hold, more fingers, the right screen, turning the picture, a folded computer, an on-screen keyboard, sizes, and a Touch screen page in Settings ([#5671](https://github.com/r5-operating-system/r5os/issues/5671)). The owner approved it, with ten choices.

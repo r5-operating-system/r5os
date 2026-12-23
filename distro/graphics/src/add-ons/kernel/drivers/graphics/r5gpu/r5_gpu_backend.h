@@ -197,7 +197,18 @@ typedef struct r5_gpu_backend_ops {
 	 * Called only when wait_boost() returned non-zero. With the GPU lock.
 	 * Null: no waiter count. */
 	void		(*wait_boost_end)(void);
+	/* Intel audit (Dec 2026): what the engine itself says about a hang.
+	 * R5_GPU_HANG_FATAL: it stopped on an error that only a reset clears,
+	 * so the watchdog does not wait for its limit. R5_GPU_HANG_PASID:
+	 * *pasid is the file whose work the engine holds (0: the kernel's
+	 * own); that file is the guilty one, not the owner of the oldest job.
+	 * Only for a vendor whose contexts finish out of order. With the GPU
+	 * lock. Null: the watchdog's limit and the oldest job decide. */
+	uint32_t	(*hang_state)(uint32_t* pasid);
 } r5_gpu_backend_ops;
+
+#define R5_GPU_HANG_FATAL	1u
+#define R5_GPU_HANG_PASID	2u
 
 extern r5_gpu_backend_ops gR5GpuOps;
 

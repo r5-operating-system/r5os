@@ -158,6 +158,10 @@ struct intel_gpu {
 	int32			gt_interrupts;
 	bool			irq_on;
 
+	// The command streamer's error bits (RING_EIR) the interrupt handler
+	// saw; 0 again at the next engine start. intel_hang_state() reads it.
+	int32			cs_error;
+
 	bool			engine_started;
 	bool			kernel_on;	// I2b: the R5 GPU interface runs
 
