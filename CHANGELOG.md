@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - R5Book: a page for the Online Kit
+
+**Problem.** The R5Book had no page for `libr5online.so`, so a developer had only the header to go by ([#5217](https://github.com/r5-operating-system/r5os/issues/5217)).
+
+**What changed.** `docs/r5book/online-kit.html` describes `BOnlineAccount`, `BOnlineAccountRoster`, `BSignInRequest`, `r5_online_get_password()` and `r5_online_get_access_token()`: how a program finds the person's accounts and follows changes, which call gives the password or the token, and what is in the settings file and in the key store. The page is in the sidebar, the search, the class index, the start page and the README of the book. `docs/LIBR5.md` links to it.
+
+**Limits.** Signing in through the browser is described, but it cannot be used until R5 is registered with Microsoft and Google. The page says so.
+
+**Tested.** Read against the header and the source of the library. No code changed.
+
 ## 2026-12-23 - Mail: a message restored from the Trash stays
 
 **Problem.** A message moved to Tracker's Trash goes to the Trash on the IMAP server too. When it was restored, nothing happened on the server. At the next start the add-on took the file for a message that the server no longer had, and removed it from the computer again ([#5192](https://github.com/r5-operating-system/r5os/issues/5192)).
