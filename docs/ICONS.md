@@ -383,6 +383,10 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 28): Notifi
 
 A wooden speaker with two blue sound waves (owner, 23 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, section 29), in place of Haiku's hand bell. `scripts/generate-sounds-icon.py` writes it into a copy of Haiku's `Sounds.rdef` under `distro/rest/src/`; `--check` compares. The Sound page of Settings shows it by the program's signature.
 
+## Backgrounds, video, power, memory, Input, Device Manager and Time
+
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 33): Backgrounds is a painted landscape with Haiku's brush; a video file is a clapperboard, which is also the badge of the Videos folder; power_daemon is the server of the print_server with a bolt; VirtualMemory is a memory module; Input is a keyboard with Haiku's mouse; Device Manager is a mainboard; Time is a calendar with a clock. Media, Devices and Clock keep the pictures that Input, Device Manager and Time had too. `scripts/generate-computer-icons.py` writes them; `--check` fails when one differs. After a change to the clapperboard, `scripts/generate-user-folder-icons.py` must run too. The pages Wallpaper, Mouse, Virtual memory and Date and time of Settings show these icons by signature. Haiku's brush and mouse are drawn smaller, so their black line is made wider again.
+
 ## The Patience and Doubles program icons
 
 Both are drawn on Haiku's floor axes with the black line and the shadow straight to the right (owner, 20 Dec 2026; `docs/design/ICON-PERSPECTIVE.md`, sections 12 and 13), with the helpers in `scripts/floor_icon.py`. Patience: a deck of R5 blue backs with the ace of hearts lying on it, written by `scripts/generate-patience-cards.py` (`--icon` writes only the icon). Doubles: a 4 tile lying on a 2 tile in the game's colours, the 4 from Manrope Bold, written by `scripts/generate-doubles-icon.py`. Both have `--check`. Do not edit the bytes by hand.
@@ -429,16 +433,16 @@ Added 10 Dec 2026 (owner). The standard folders of a home (Documents, Pictures, 
 |---|---|---|
 | Documents | The R5 document sheet without a label | Haiku's PDF document icon without its flag, as under "Document icons" |
 | Pictures | A picture on two slides | Haiku's `File_Image_3` artwork |
-| Videos | A video tape | Haiku's `File_Video` artwork |
+| Videos | A clapperboard (until 23 Dec 2026 a video tape) | Drawn by R5, the icon of a video file; see "Backgrounds, video, power, memory, Input, Device Manager and Time" |
 | Downloads | A green arrow (until 23 Dec 2026 a floppy with that arrow) | Drawn by R5 in Tracker's `R_DownloadDirIcon`; see the next section |
 | Music | A note on two sheets | Haiku's `File_Audio` artwork |
 | Shared (`R5_SHARED_FOLDER_PATH`, since 23 Dec 2026) | Two people, orange and blue | Drawn by R5, after the person on Haiku's People folder |
 
 - The folder is the first eight shapes of Tracker's `R_HomeDirIcon`, the same folder as Home, Downloads and Mail.
-- The badge of Documents, Pictures, Videos and Music is the whole Haiku icon, unmodified, scaled by a shape transform to 0.60 of the icon, its lower left corner where the floppy of Downloads sits. At 0.60 a badge covers as much of the icon as that floppy and arrow (owner's choice of three sizes, 10 Dec 2026).
+- The badge of Documents, Pictures, Videos and Music is a whole icon, unmodified, scaled by a shape transform to 0.60 of the icon, its lower left corner where the floppy of Downloads sits. At 0.60 a badge covers as much of the icon as that floppy and arrow (owner's choice of three sizes, 10 Dec 2026).
 - The icons are generated, not drawn: `scripts/generate-user-folder-icons.py` writes `distro/icons/user_folder_icons.inc` (`--check` compares). The `File_*` artwork is in `distro/icons/haiku-file-icons/`, unmodified HVIF exports from the haiku-icons collection (commit `e67ecc1ac7`), the same source as the locks.
 - Programs draw them with `r5_icon_bitmap()` and `R5_ICON_DOCUMENTS_FOLDER` to `R5_ICON_SHARED_FOLDER`. Tracker does that for those five folders in its list of well-known folders (`WellKnowEntryList`, `IconCache.cpp`); Downloads stays `R_DownloadDirIcon`. Until 10 Dec 2026 Tracker looked for Haiku's `downloads` in lower case, so R5's `Downloads` showed a plain folder.
-- The bytes of `user_folder_icons.inc` are Tracker's folder (Open Tracker license, `TRACKER_ICON_NOTICE.txt`) with Haiku icons (MIT, `HAIKU_ICON_NOTICE.txt`). The two people are R5's, MIT. Do not put a license header on that file.
+- The bytes of `user_folder_icons.inc` are Tracker's folder (Open Tracker license, `TRACKER_ICON_NOTICE.txt`) with Haiku icons (MIT, `HAIKU_ICON_NOTICE.txt`). The clapperboard and the two people are R5's, MIT. Do not put a license header on that file.
 - The Shared link on the Desktop shows the icon of the folder it points to, as every link in Tracker does.
 
 ## The system folder, Downloads and the boot disk

@@ -27,7 +27,11 @@ static const uint32 kMsgRecoveryProgress = 'RcPg';
 // drive), bool "unmounted" (after a copy that worked, the drive was
 // unmounted and can be taken out), int32 "links skipped" (links left out
 // because the drive cannot hold them, FAT or exFAT), bool "changed" (a
-// folder was made on the drive, also when the copy failed).
+// folder was made on the drive, also when the copy failed), bool "zip" (the
+// homes are zip files), int32 "attributes left out" (too large for a zip).
+// When the files do not fit, nothing is copied and int64 "bytes needed" and
+// "bytes free" say why; string "too large" is a file that is larger than a
+// FAT drive can hold.
 static const uint32 kMsgRecoveryCopyDone = 'RcCd';
 
 
@@ -78,6 +82,8 @@ typedef BObjectList<HomeToCopy, true> HomeToCopyList;
 
 // Copies the homes into a new folder "R5 files <day>" on the drive at
 // "targetRoot", in a thread of its own, with the installer's CopyEngine.
+// On a drive without attributes, FAT or exFAT, each home becomes a zip file
+// (owner, 23 Dec 2026), which keeps attributes, links and every name.
 // A link is copied as a link, or left out when the drive cannot hold one;
 // it is never followed. Afterwards the drive is synced and unmounted.
 // Progress and the end go to "target" (kMsgRecoveryProgress,

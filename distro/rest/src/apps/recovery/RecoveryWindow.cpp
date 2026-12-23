@@ -1255,14 +1255,24 @@ RecoveryWindow::_AskToErase()
 {
 	// r6: erasing works without a password, as erasing a Mac does; the
 	// red button works only when the line is ticked, Cancel is the
-	// default.
+	// default. Only R5's own partition is formatted, so with another
+	// system on the disk the question says that it stays.
+	BString text(B_TRANSLATE("All accounts and all files on this computer, "
+		"such as documents and photos, will be deleted. R5 starts "
+		"afterwards as on the first day. This cannot be undone."));
+	BString consent(B_TRANSLATE("I understand that all files on this "
+		"computer will be erased."));
+	if (fVolume.HasOtherSystems()) {
+		text = B_TRANSLATE("All accounts and all files in R5, such as "
+			"documents and photos, will be deleted. Windows and other "
+			"systems on this computer stay as they are. This cannot be "
+			"undone.");
+		consent = B_TRANSLATE("I understand that all files in R5 will be "
+			"erased.");
+	}
 	EraseAlert* alert = new EraseAlert(this,
 		B_TRANSLATE("Erase everything and install R5 again?"),
-		B_TRANSLATE("All accounts and all files on this computer, such as "
-			"documents and photos, will be deleted. R5 starts afterwards "
-			"as on the first day. This cannot be undone."),
-		B_TRANSLATE("I understand that all files on this computer will be "
-			"erased."),
+		text.String(), consent.String(),
 		B_TRANSLATE("Erase and install"), BMessenger(this),
 		new BMessage(kMsgEraseConfirmed));
 	alert->Show();
@@ -1634,7 +1644,24 @@ RecoveryWindow::MessageReceived(BMessage* message)
 				.Leaf();
 			if (status != B_OK) {
 				_Failed(status);
-				if (message->GetBool("changed", false)
+				off_t needed;
+				const char* tooLarge = message->GetString("too large", NULL);
+				if (message->FindInt64("bytes needed", &needed) == B_OK) {
+					BString text;
+					text.SetToFormat(B_TRANSLATE("The files need %s, and "
+						"this USB disk has %s free. Nothing has been "
+						"copied."), size_text(needed).String(),
+						size_text(message->GetInt64("bytes free", 0))
+							.String());
+					fDoneText->SetLabelText(text.String());
+				} else if (tooLarge != NULL) {
+					BString text;
+					text.SetToFormat(B_TRANSLATE("\"%s\" is larger than "
+						"4 GB, and this USB disk cannot hold such a file. "
+						"Nothing has been copied. A disk with exFAT or the "
+						"Be File System can hold it."), tooLarge);
+					fDoneText->SetLabelText(text.String());
+				} else if (message->GetBool("changed", false)
 					&& _FailureChangedNothing(status)) {
 					// Folders and part of the files are on the drive
 					// already: never "Nothing has been changed" (audit A5).
@@ -1652,6 +1679,15 @@ RecoveryWindow::MessageReceived(BMessage* message)
 			if (message->GetInt32("links skipped", 0) > 0) {
 				text << ' ' << B_TRANSLATE("Links to other files were left "
 					"out, because this USB disk cannot hold them.");
+			}
+			if (message->GetBool("zip", false)) {
+				text << ' ' << B_TRANSLATE("They are packed as zip files. "
+					"In R5, unpack them with Expander, so that contacts and "
+					"mail come back complete.");
+			}
+			if (message->GetInt32("attributes left out", 0) > 0) {
+				text << ' ' << B_TRANSLATE("Some extra file information was "
+					"too large for a zip file and was left out.");
 			}
 			// Only an unmounted drive can be taken out (audit A14).
 			bool unmounted = message->GetBool("unmounted", false);
