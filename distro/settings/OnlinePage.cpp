@@ -230,6 +230,19 @@ mail_accounts_changed(int32 id)
 }
 
 
+/*!	Writes down which account sends by default, after one was added or
+	removed: the one chosen before, or else the first that can send
+	(BMailSettings::DefaultOutboundAccount()).
+*/
+static void
+update_default_mail_account()
+{
+	BMailSettings settings;
+	settings.SetDefaultOutboundAccount(settings.DefaultOutboundAccount());
+	settings.Save();
+}
+
+
 static void
 wipe_text(BString& text)
 {
@@ -1041,6 +1054,7 @@ OnlinePage::_AddPasswordAccount(const BMessage& servers)
 	settings.AddInt32(kMailAccountField, mail.AccountID());
 	account.SetSettings(settings);
 	roster->UpdateAccount(account);
+	update_default_mail_account();
 	mail_accounts_changed(mail.AccountID());
 
 	fSelected = account.ID();
@@ -1203,6 +1217,7 @@ OnlinePage::_Remove(bool confirmed)
 		mailID = mail->AccountID();
 		// Only the account file; the mail folders stay.
 		mail->Delete();
+		update_default_mail_account();
 	}
 	status_t status = roster->RemoveAccount(account.ID());
 	if (mailID >= 0)
@@ -1253,6 +1268,7 @@ OnlinePage::Revert()
 			if (mail != NULL) {
 				mailID = mail->AccountID();
 				mail->Delete();
+				update_default_mail_account();
 			}
 			roster->RemoveAccount(id);
 			if (mailID >= 0)
