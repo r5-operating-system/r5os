@@ -89,6 +89,20 @@ A language change builds the window again without the password. If one was typed
 
 **Tested.** In QEMU (KVM) with stand-in Windows disks. R5 installs next to Windows and starts from the menu. A second time only R5's own partition can be chosen, with the erase question; Windows' partition and loader are the same afterwards. With a full start partition the installer says that there is no room for R5's start file, and the disk is the same byte for byte. A Windows that is not fully shut down gives a gray disk with the explanation, and that disk is unchanged too. **Not tested:** a real Windows and a real computer.
 
+## 2026-12-23 - Recovery: files copied to a FAT USB disk stay complete
+
+**Problem.** Found by reading the code (installer audit, finding 3). Most USB disks have FAT or exFAT, which hold no attributes. "Copy files" lost them without a word: contacts came back empty and mail lost its state. A file name with `:` or `?` stopped the copy, and of two names that differ only in capitals one replaced the other.
+
+**What changed.** On a drive without attributes each person's files go in one zip file, with attributes, links and names as they were. FAT ends a file at 4 GB, so a larger home becomes several zip files, each complete in itself. A single file that is too large for FAT is named before anything is copied. The drive is not formatted. A drive that has attributes gets ordinary folders, as before.
+
+The Archive Kit's zip writer has a new option for this, `"attributes"`, and `AddFolder()` and `CountAttributesLeftOut()` (`docs/LIBR5.md`). It writes the extra field that Info-ZIP's `zip` and `unzip` use on BeOS and Haiku. The option is off for other programs, so Compress in Tracker makes the same zip as before. The writer now also returns the real error of a full or broken disk, and a file that cannot be read to its end is no longer stored as a shorter one.
+
+**Chosen.** Zip per person, by the owner. Not `/bin/zip`: nothing in the image definitions installs it.
+
+**Limits.** The attributes come back with Expander or `unzip`. Tracker, which opens a zip as a folder, does not show them yet, so the last screen says to use Expander. A zip has room for 64 KB of attributes per file, compressed; what does not fit is left out and the last screen says so. The progress bar stands still during one very large file.
+
+**Tested.** In QEMU (KVM). On a FAT32 disk one zip file per person, without errors in `unzip -t`: the attributes of a contact, a link, a name with `:`, two names that differ only in capitals and a name with accents are all in it. On a BFS disk the files go in ordinary folders. `archive_writer_test` passes for zip, with its new check for attributes; it fails for tar and 7z on names with accents, which these formats already did (#5809). **Not tested:** exFAT, more than 4 GB of files, and a real computer.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.

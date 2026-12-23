@@ -31,6 +31,7 @@
 #include <r5_os_version.h>
 
 #include "CopyEngine.h"
+#include "HomeArchive.h"
 #include "ProgressReporter.h"
 
 
@@ -223,7 +224,10 @@ copy_thread(void* data)
 	// Can the drive hold a link? FAT and exFAT cannot; then links are left
 	// out instead of failing the copy (audit A5).
 	bool skipLinks = false;
-	if (status == B_OK) {
+	// Without attributes the contents of People files and the state of mail
+	// would be lost, and FAT refuses some names: a zip keeps everything.
+	bool zip = !BVolume(dev_for_path(job->targetRoot.String())).KnowsAttr();
+	if (status == B_OK && !zip) {
 		BString probe(folder);
 		probe << "/.r5-link-test";
 		if (symlink("R5", probe.String()) == 0)
@@ -235,6 +239,22 @@ copy_thread(void* data)
 		}
 	}
 	int32 linksSkipped = 0;
+	int32 attributesLeftOut = 0;
+	BString tooLarge;
+	for (int32 i = 0; status == B_OK && zip && i < job->homes->CountItems();
+			i++) {
+		HomeToCopy* home = job->homes->ItemAt(i);
+		HomeFilter filter(home->skipUsers, false, NULL);
+		status_t found = HomeArchive::FindTooLarge(folder.String(),
+			home->home.String(), &filter, tooLarge);
+		if (found == B_OK) {
+			status = B_FILE_TOO_LARGE;
+			changed = rmdir(folder.String()) != 0;
+		} else if (found != B_ENTRY_NOT_FOUND) {
+			status = found;
+			tooLarge = "";
+		}
+	}
 
 	ProgressReporter reporter(job->target,
 		new BMessage(kMsgRecoveryProgress));
@@ -242,10 +262,11 @@ copy_thread(void* data)
 	off_t bytesNeeded = 0;
 	for (int32 i = 0; status == B_OK && i < job->homes->CountItems(); i++) {
 		HomeToCopy* home = job->homes->ItemAt(i);
-		BString destination;
-		status = make_unique_folder(folder.String(),
-			safe_folder_name(home->name.String(), "Home").String(),
-			destination);
+		BString destination = safe_folder_name(home->name.String(), "Home");
+		if (!zip) {
+			status = make_unique_folder(folder.String(),
+				BString(destination).String(), destination);
+		}
 		if (status != B_OK)
 			break;
 		destinations.Add(destination);
@@ -262,7 +283,7 @@ copy_thread(void* data)
 	bool doesNotFit = status == B_OK && bytesNeeded > bytesFree;
 	if (doesNotFit) {
 		status = B_DEVICE_FULL;
-		for (int32 i = 0; i < destinations.CountStrings(); i++)
+		for (int32 i = 0; !zip && i < destinations.CountStrings(); i++)
 			rmdir(destinations.StringAt(i).String());
 		changed = rmdir(folder.String()) != 0;
 	}
@@ -274,9 +295,17 @@ copy_thread(void* data)
 			HomeToCopy* home = job->homes->ItemAt(i);
 			BString destination = destinations.StringAt(i);
 			HomeFilter filter(home->skipUsers, skipLinks, &linksSkipped);
-			CopyEngine engine(&reporter, &filter);
-			engine.ResetTargets(home->home.String());
-			status = engine.Copy(home->home.String(), destination.String());
+			if (zip) {
+				HomeArchive archive(folder.String(), destination.String(),
+					&reporter, &filter);
+				status = archive.Write(home->home.String());
+				attributesLeftOut += archive.CountAttributesLeftOut();
+			} else {
+				CopyEngine engine(&reporter, &filter);
+				engine.ResetTargets(home->home.String());
+				status = engine.Copy(home->home.String(),
+					destination.String());
+			}
 			syslog(status == B_OK ? LOG_INFO : LOG_ERR,
 				"Recovery: copied %s to %s: %s\n", home->home.String(),
 				destination.String(), strerror(status));
@@ -315,6 +344,10 @@ copy_thread(void* data)
 		done.AddInt64("bytes needed", bytesNeeded);
 		done.AddInt64("bytes free", bytesFree);
 	}
+	done.AddBool("zip", zip);
+	done.AddInt32("attributes left out", attributesLeftOut);
+	if (status == B_FILE_TOO_LARGE && !tooLarge.IsEmpty())
+		done.AddString("too large", tooLarge);
 	job->target.SendMessage(&done);
 
 	delete job->homes;
