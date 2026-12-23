@@ -16,11 +16,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Problem.** Icon-O-Matic's Properties list stayed white in dark mode (#5765). The crash window said "Haiku will terminate the application" (#5761).
 
-**What changed.** The Properties list takes its background, text, lines and selection from the interface colors, and redraws when they change. `PropertyListView.cpp` and `PropertyItemView.cpp/.h` are now in `distro/rest`. The crash window says R5 in both of its sentences.
+**What changed.** The Properties list takes its background, text, lines and selection from the interface colors, and redraws when they change. The value fields had a white frame in dark mode, which is the background now. `PropertyListView.cpp`, `PropertyItemView.cpp/.h` and `TextInputValueView.cpp` are now in `distro/rest`. The crash window says R5 in both of its sentences.
 
 **Also checked.** #5500 said that the crash window goes away by itself for a person's program. It does not: a program that crashes as uid 1001 keeps its window until someone answers it. In the test of #5500 the test harness pressed Enter every 20 seconds, and that is the window's default button. Nothing in R5 had to change.
 
-**Tested.** Built, and run in QEMU (KVM, 1280x800): Icon-O-Matic in light and dark with an open icon, and a program that crashes on purpose; its window was still there after 28 seconds without a key.
+**Tested.** Built, and run in QEMU (KVM, 1280x800): Icon-O-Matic in light and dark with an open icon and a selected shape, and a program that crashes on purpose; its window was still there after 28 seconds without a key.
 
 ## 2026-12-23 - Settings: no warning on a layout's own modifier keys
 
