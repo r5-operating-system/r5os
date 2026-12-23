@@ -26,6 +26,16 @@ The Archive Kit's zip writer has a new option for this, `"attributes"`, and `Add
 
 **Tested.** Compiled by the compile check of the pull request. `archive_writer_test` has a new check that packs attributes and unpacks them with `unzip`; not run yet. Not run: Recovery with a FAT32 and an exFAT USB image.
 
+## 2026-12-23 - Network and Disks: a wider black line
+
+**Problem.** The black line of these two icons was thinner than that of the others: 87 % and 86 % of the outline is dark at 32 pixels, where 90 % is the limit. Haiku's globe and drive are drawn smaller in them, and their line became thinner with them.
+
+**What changed.** The line of the globe and of the drive is wider (`scripts/generate-modern-icons.py`). The drive moved half a unit to the right and the whole Disks icon 0.8 up, so the line stays inside the icon. The drawings are the same. The type file of Disks (`distro/mime_db/application/x-vnd.be-root`) follows (`scripts/generate-tracker-type-files.py`).
+
+**Chosen.** By the owner, 23 Dec 2026.
+
+**Tested.** Built (jam_exit 0) and seen in QEMU by the lead: Network in Settings and Disks in Tracker. Icon-O-Matic's Check panel gives an outline of 100 % for both, the other checks are green. `--check` passes for both scripts.
+
 ## 2026-12-23 - Accounts: the last four icons reach an existing account too
 
 **Problem.** Four types had no icon in the system's file type database: files without a type, Disks, printers and print jobs. Tracker wrote its own into each account once, so an existing account kept the old printer and Disks icons ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).
