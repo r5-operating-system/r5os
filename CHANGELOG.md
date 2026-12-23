@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 33).
 
-**Tested.** Drawn in Python at 16, 32 and 190 pixels; a Python copy of R5's icon renderer gives an outline of 96 to 100 % at 32 pixels (the limit is 90 %). `--check` passes. **Not tested:** not built and not seen in R5 yet.
+**Tested.** Drawn in Python at 16, 32 and 190 pixels; a Python copy of R5's icon renderer gives an outline of 96 to 100 % at 32 pixels (the limit is 90 %). `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the Settings pages, in Device Manager, in the Deskbar and in Tracker. Icon-O-Matic's Check panel is green on every line for all seven; the outline is 97 % for Backgrounds and 100 % for the other six. **Not tested:** the Touchpad page (QEMU has no touchpad) and a real computer.
 
 ## 2026-12-23 - Archives look like folders in a color
 
