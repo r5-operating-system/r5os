@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Build: the build tools no longer depend on a worktree that can go
+
+**Problem.** After a worktree was removed, `package create` failed with "unable to find system data path" ([#5437](https://github.com/r5-operating-system/r5os/issues/5437)), and the build tools could not find their libraries. `haiku/` in a worktree is a link to the shared tree. jam ran through that link, and puts the path it runs in into the tools: the license folder in `libpackage_build.so`, and the library folder in every tool.
+
+**What changed.** `jam-r5-raw.sh` and `build-image.sh` go to the tree's own path before they start jam (`scripts/haiku-build-dir.sh`). Tools that an earlier build left with another path are removed, so jam links them again.
+
+**The first build after this** makes the build tools again (35 files have a worktree's path now), and with them what jam makes with those tools. After that build the link `R5OS-lead-jx/haiku` can go. A build from a branch without this change still links with its worktree's path; the next build with it repairs that.
+
+**Tested.** In a separate Haiku tree in WSL, `package` and `package_repo` built through a link that was then removed: `package create` fails with both errors. After a build with the change through a second link, also removed: 6 files made again, every path is the tree's own, `package create` works without `LD_LIBRARY_PATH`. A third build through another link makes nothing again. **Not tested:** a full image build.
+
 ## 2026-12-23 - Monitor data: no reading past the EDID, and modes that fit
 
 **Problem.** Two faults in the code that every graphics driver shares, both fixed first in RenkuOS.
