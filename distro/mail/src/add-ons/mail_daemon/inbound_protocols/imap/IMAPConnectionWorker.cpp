@@ -553,14 +553,13 @@ public:
 // SPDX-License-Identifier: MIT
 				// Never by the number: a message that is not stored yet may
 				// have a lower UID than one that is.
-				bool needed = fFolder->NeedsMessage(entries[i].uid);
-// SPDX-SnippetEnd
-				if (needed) {
+				if (fFolder->NeedsMessage(entries[i].uid)) {
 					fTotalBytes += entries[i].size;
 					fUIDsToFetch.push_back(entries[i].uid);
 				} else {
 					fFolder->SyncMessageFlags(entries[i].uid, entries[i].flags);
 				}
+// SPDX-SnippetEnd
 			}
 
 			fTotalEntries += fUIDsToFetch.size();
