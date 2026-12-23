@@ -19,6 +19,15 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.** The system has these types now, with the icons of `TrackerIcons.rdef` (`scripts/generate-tracker-type-files.py`). At the next sign-in an icon that R5 shipped before for one of them is replaced (`MimeDatabaseRefresh.cpp` has the list); an icon the person chose stays.
 
 **Tested.** Built (jam_exit 0) and run in QEMU over two starts by the lead, with an account that had the old icons: Disks, printers and packages have the system's icon after the next sign-in, and an icon the person chose for print jobs stays. A new account gets no copy of its own for files, Disks and printers. `--check` passes.
+## 2026-12-23 - Software packages: a cardboard box as their icon
+
+**Problem.** Packages showed Haiku's paper parcel with a string ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)).
+
+**What changed.** A software package is a narrow cardboard box closed with tape. An `.hpkg` has the three blocks of Haiku's application icon in front of it. New `scripts/generate-package-icons.py`; the two type files in `distro/mime_db` are Haiku's with only the icon changed.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 31). ZIP, RAR and the other archives keep the parcel for now.
+
+**Tested.** Built (jam_exit 0) and seen in QEMU by the lead: both boxes in Tracker (list and icon view) and on the File types page, the box for packages without an icon of their own in SoftwareUpdater and HaikuDepot, and an `.hpkg` opens HaikuDepot. Icon-O-Matic's Check panel gives an outline of 100 % for both. **Limit:** the packages that come with the image have no file type, so Tracker still shows those as plain files, as it did before ([#5782](https://github.com/r5-operating-system/r5os/issues/5782)).
 
 ## 2026-12-23 - The boot disk has no mark again
 

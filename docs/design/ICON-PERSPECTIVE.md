@@ -766,3 +766,11 @@ Asked by the owner: Shared had no icon of its own, Downloads showed a floppy dis
 ![The boot disk](icon-perspective/boot-disk-round1.png)
 
 `scripts/generate-tracker-folder-icons.py` writes the system folder, Downloads and the boot disk, `scripts/generate-user-folder-icons.py` writes Shared.
+
+## 31. Software packages (23 Dec 2026)
+
+The archives and packages show Haiku's parcel (#5758). Sketches with a box, a folder in a color, a flat box and a narrow box standing up were made on 22 and 23 Dec 2026. **Chosen (owner, 23 Dec 2026), for the two package types only:** the narrow box standing up (R0) in cardboard, and on an `.hpkg` the three blocks of Haiku's application icon, small, in place of its three hexagons. The archives (ZIP, RAR and the others) have no choice yet and keep Haiku's icon.
+
+![Before and after](icon-perspective/packages.png)
+
+`scripts/generate-package-icons.py` writes them.
