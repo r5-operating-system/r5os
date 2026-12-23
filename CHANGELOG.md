@@ -35,6 +35,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** `scripts/test-mkdos.cpp`, a new host test in the quality checks, makes FAT volumes in files for 512/512, 512/4096 and 4096/4096 (addressed/physical), from 299 MiB to 129 GiB, and checks the layout; `fsck.fat` checks them too in the pull request. The rest is compiled by the compile check. Not run yet: installing on and starting from such disks in QEMU.
 
+## 2026-12-23 - Tests: the TLS slot table test waits for its readers
+
+**Problem.** `scripts/test-tls-slot-table.cpp` failed now and then in CI with "the readers looked something up" ([#5756](https://github.com/r5-operating-system/r5os/issues/5756)). The writer made a fixed number of loads. On a busy runner it was done before a reader thread had a turn.
+
+**What changed.** After its 20,000 loads the writer goes on, one load per millisecond, until the readers have looked something up on both paths. It stops after 30 seconds, and the test then fails as before.
+
+**Tested.** On the host, with the test and four busy loops on one processor: the old test failed 16 of 25 runs, the new one 0 of 25. Also 0 of 100 on one processor without load, 0 of 200 on all, 0 of 15 with AddressSanitizer and UBSan, 0 of 3 with ThreadSanitizer. With readers that never look anything up it fails after 30 seconds.
+
 ## 2026-12-23 - The last six servers get an icon
 
 **Problem.** airplay_server, input_agent, osd_server, r5_thumbnailer, sudo_server and r5_vbox_clip had no icon of their own, so Tracker showed the general application icon between the new servers.
