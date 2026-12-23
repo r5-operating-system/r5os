@@ -127,7 +127,7 @@ struct PageWriteResult {
 	bool		skippedFailedPages = false;
 		// there are pages whose last write failed, and they were not tried
 	PageWriteFailures* failures = NULL;
-		// when to give up; NULL: decided for each transfer
+		// when to give up; NULL: Finish() decides for its run
 };
 // SPDX-SnippetEnd
 
@@ -568,6 +568,7 @@ note_write(PageWriteFailures& failures, status_t status, bigtime_t started)
 	The transfer's cache must be locked; it is unlocked while pages are written.
 	\param flags The flags the transfer was scheduled with.
 	\param started When it was scheduled.
+	\param result Its \c failures must be set.
 */
 static void
 finish_transfer(PageWriteTransfer& transfer, PageWriteWrapper* wrappers,
@@ -578,9 +579,7 @@ finish_transfer(PageWriteTransfer& transfer, PageWriteWrapper* wrappers,
 	const bool writeAlone = transfer.Status() != B_OK && count > 1
 		&& !cache->temporary;
 
-	PageWriteFailures ownFailures;
-	PageWriteFailures& failures
-		= result.failures != NULL ? *result.failures : ownFailures;
+	PageWriteFailures& failures = *result.failures;
 
 	if (transfer.Status() != B_OK)
 		result.transferFailed = true;
@@ -710,6 +709,14 @@ PageWriterRun::Finish(PageWriteResult& result)
 	// wait until all pages have been written
 	fWaitEntry.Wait();
 
+	// The page writer's runs have pages of many files of one disk. When that
+	// fails each write after a long time, the first two are enough: fsync(),
+	// sync() and an unmount wait for the pages of this run.
+	PageWriteFailures runFailures;
+	const bool ownFailures = result.failures == NULL;
+	if (ownFailures)
+		result.failures = &runFailures;
+
 	// mark pages depending on whether they could be written or not
 
 	uint32 wrapperIndex = 0;
@@ -717,12 +724,17 @@ PageWriterRun::Finish(PageWriteResult& result)
 		PageWriteTransfer& transfer = fTransfers[i];
 		transfer.Cache()->Lock();
 
+		if (ownFailures)
+			runFailures.BeginFile();
 		finish_transfer(transfer, &fWrappers[wrapperIndex], fFlags, fStartTime,
 			result);
 		wrapperIndex += transfer.PageCount();
 
 		transfer.Cache()->Unlock();
 	}
+
+	if (ownFailures)
+		result.failures = NULL;
 
 	ASSERT(wrapperIndex == fWrapperCount);
 
@@ -1448,7 +1460,9 @@ vm_page_has_unwritten_pages(struct VMCache* cache, uint32 firstPage,
 }
 
 
-/*!	Waits until no page of the range is being written (or read) any more.
+/*!	Waits until no page of the range is being written (or read) any more, or
+	until one of them turns out to have failed: on a disk that is gone each
+	further run of the page writer can take a minute.
 	The cache must be locked; it is unlocked while this waits.
 	Writing a page can need a lock of its file system, so the caller must not
 	hold one: the write could then never end.
@@ -1459,7 +1473,6 @@ bool
 vm_page_wait_for_writes(struct VMCache* cache, uint32 firstPage,
 	uint32 endPage, bool* _waited)
 {
-	bool failed = false;
 	uint32 position = firstPage;
 	while (true) {
 		VMCachePagesTree::Iterator it
@@ -1470,7 +1483,7 @@ vm_page_wait_for_writes(struct VMCache* cache, uint32 firstPage,
 				break;
 		}
 		if (page == NULL || page->cache_offset >= endPage)
-			return failed;
+			return false;
 
 		const off_t offset = page->cache_offset;
 		if (page->busy && page->busy_io) {
@@ -1482,7 +1495,7 @@ vm_page_wait_for_writes(struct VMCache* cache, uint32 firstPage,
 			page = cache->LookupPage(offset << PAGE_SHIFT);
 		}
 		if (page != NULL && page->write_failed)
-			failed = true;
+			return true;
 		position = offset + 1;
 	}
 }

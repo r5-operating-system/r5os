@@ -351,6 +351,67 @@ write_file(Disk& disk, std::set<int>& file, std::set<int>& failed,
 }
 
 
+/*!	PageWriterRun::Finish() for the page writer: a run of 256 pages, in groups
+	that were written at the same time. Returns how many pages were written.
+*/
+static int
+finish_run(Disk& disk, int groupPages)
+{
+	const bigtime_t started = disk.now;
+	disk.now += disk.failTime;
+
+	PageWriteFailures failures;
+	int written = 0;
+	for (int first = 0; first < Writer::kRunPages; first += groupPages) {
+		std::vector<int> group;
+		for (int i = 0; i < groupPages; i++)
+			group.push_back(first + i);
+
+		failures.BeginFile();
+		bool ok = !disk.gone;
+		for (int page : group)
+			ok = ok && disk.bad.count(page) == 0;
+		if (ok || groupPages == 1) {
+			if (ok)
+				failures.Written();
+			else
+				failures.Failed(-1, started, disk.now);
+			written += ok ? groupPages : 0;
+			continue;
+		}
+		for (int page : group) {
+			if (!failures.ShouldStop() && disk.Write({page}, failures))
+				written++;
+		}
+	}
+	return written;
+}
+
+
+static void
+test_run()
+{
+	// 128 groups on a disk that fails each write after 30 s: the first write
+	// of all of them, and two pages alone
+	for (int groupPages : {1, 2, 32}) {
+		Disk disk;
+		disk.gone = true;
+		disk.failTime = 30 * 1000 * 1000;
+		CHECK(finish_run(disk, groupPages) == 0);
+		CHECK(disk.now <= 90 * 1000 * 1000);
+	}
+
+	// bad blocks that fail fast: a group with 16 of them does not stop the
+	// groups after it
+	Disk disk;
+	disk.failTime = 1000;
+	for (int i = 0; i < 32; i++)
+		disk.bad.insert(i);
+	disk.bad.insert(100);
+	CHECK(finish_run(disk, 32) == 256 - 33);
+}
+
+
 static void
 test_bad_blocks()
 {
@@ -584,6 +645,7 @@ main()
 	test_quota();
 	test_failures();
 	test_limit();
+	test_run();
 	test_bad_blocks();
 	test_many_bad_blocks();
 	test_disk_gone();

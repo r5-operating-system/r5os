@@ -1071,12 +1071,15 @@ free_vnode(struct vnode* vnode, bool reenter)
 		}
 
 		status_t status = FS_CALL(vnode, fsync, true);
-		if (status != B_OK && vnode->cache != NULL) {
+		if (status != B_OK && vnode->cache != NULL
+			&& vnode->cache->HasUnwrittenPages()) {
 			// A forced unmount gets here with data that cannot be written, and
 			// the device may be gone with many files open. Everybody else who
 			// frees a vnode has looked before that nothing is left to write
 			// (free_unused_vnodes()); only what a program writes in the moment
-			// between can still fail here.
+			// between can still fail here. (A file system can also return an
+			// error for a file that has nothing left to write, as BFS does once
+			// its journal has stopped.)
 			static bigtime_t sLastLog = -10 * 1000 * 1000;
 			if (system_time() - sLastLog > 10 * 1000 * 1000) {
 				sLastLog = system_time();
