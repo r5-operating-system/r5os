@@ -15,6 +15,11 @@
  * r5_archive_entry_data(), and paths are cleaned by r5_archive_clean_path()
  * (the kit refuses ".." and the root itself). An encrypted entry is shown but not opened (B_NOT_SUPPORTED): no
  * crypto library is linked.
+ *
+ * libarchive takes the character set of names from the locale. In the "C"
+ * locale of a program that sets none it refuses or drops every name that is
+ * not ASCII. So the calls that convert names run in a locale of this thread
+ * (ThreadCharset); the program's own locale is never changed.
  */
 
 
@@ -28,6 +33,7 @@
 #include <archive_entry.h>
 
 #include <errno.h>
+#include <locale.h>
 #include <new>
 #include <stdint.h>
 #include <stdio.h>
@@ -47,6 +53,61 @@ namespace {
 
 static const size_t kMaxEntries = 100000;
 static const size_t kBufferSize = 64 * 1024;
+
+
+// The two locales libarchive works in here. They are made once and live as
+// long as the add-on, which the kit never unloads.
+static locale_t
+utf8_locale()
+{
+	static locale_t sLocale = newlocale(LC_CTYPE_MASK, "en_US.UTF-8",
+		(locale_t)0);
+	return sLocale;
+}
+
+
+static locale_t
+ascii_locale()
+{
+	static locale_t sLocale = newlocale(LC_CTYPE_MASK, "C", (locale_t)0);
+	return sLocale;
+}
+
+
+// Gives this thread "locale" until the end of the block, as uselocale() is
+// meant for: other threads and the program's setlocale() are not touched.
+class ThreadCharset {
+public:
+	ThreadCharset(locale_t locale)
+		:
+		fPrevious((locale_t)0)
+	{
+		if (locale != (locale_t)0)
+			fPrevious = uselocale(locale);
+	}
+
+	~ThreadCharset()
+	{
+		if (fPrevious != (locale_t)0)
+			uselocale(fPrevious);
+	}
+
+private:
+	locale_t	fPrevious;
+};
+
+
+// The locale to read names of "format" in. 7z, rar and cab store UTF-16 or
+// mark a name as UTF-8, and libarchive must be able to convert that. tar
+// stores bytes: in the "C" locale libarchive cannot convert them and hands
+// them over as they are, while in a UTF-8 locale it would compose letters
+// (NFC), and a file "e" + accent would come back under another name.
+static locale_t
+reading_locale(const libarchive_format& format)
+{
+	return format.formats[0] == ARCHIVE_FORMAT_TAR
+		? ascii_locale() : utf8_locale();
+}
 
 
 // UTF-8 when libarchive knows the name's character set, else the bytes as
@@ -299,6 +360,7 @@ LibArchiveReader::_MoveTo(int32 header)
 		if (status != B_OK)
 			return status;
 	}
+	ThreadCharset charset(reading_locale(fFormat));
 	while (fHeader < header) {
 		struct archive_entry* entry;
 		int result = archive_read_next_header(fArchive, &entry);
@@ -349,6 +411,7 @@ LibArchiveReader::Init()
 	// The last entry of a path wins, as when tar unpacks an archive that
 	// has a file twice; a hard link points to the entry before it.
 	std::map<BString, int32> byPath;
+	ThreadCharset charset(reading_locale(fFormat));
 	while (true) {
 		struct archive_entry* header;
 		int result = archive_read_next_header(fArchive, &header);
@@ -545,6 +608,7 @@ private:
 	static	la_ssize_t			_Write(struct archive* archive, void* cookie,
 									const void* buffer, size_t length);
 
+			status_t			_WriteHeader(struct archive_entry* entry);
 			status_t			_AddFile(struct archive_entry* entry,
 									off_t size, BDataIO* data);
 
@@ -601,9 +665,31 @@ LibArchiveWriter::Init(const libarchive_format& format, int32 level,
 		return B_NO_MEMORY;
 	if (format.set_up_writer(fArchive, level, solid) < ARCHIVE_WARN)
 		return B_ERROR;
+	// libarchive fills its last block with zeros unless told not to, as it
+	// does itself for a file it opens. Behind a compressed archive those
+	// zeros are not part of it: libarchive's zstd reader takes them for a
+	// broken frame and drops the last 128 KB in front of them.
+	if (archive_write_set_bytes_in_last_block(fArchive, 1) != ARCHIVE_OK)
+		return B_ERROR;
 	if (archive_write_open2(fArchive, fTarget, NULL, &_Write, NULL, NULL)
 			!= ARCHIVE_OK)
 		return B_ERROR;
+	return B_OK;
+}
+
+
+status_t
+LibArchiveWriter::_WriteHeader(struct archive_entry* entry)
+{
+	ThreadCharset charset(utf8_locale());
+	int result = archive_write_header(fArchive, entry);
+	if (result < ARCHIVE_WARN)
+		return B_ERROR;
+	// A name that is not UTF-8 is kept as bytes in a tar. 7z only has
+	// UTF-16: there libarchive warns and stores another name.
+	if (result == ARCHIVE_WARN
+		&& archive_format(fArchive) == ARCHIVE_FORMAT_7ZIP)
+		return B_BAD_DATA;
 	return B_OK;
 }
 
@@ -613,8 +699,9 @@ LibArchiveWriter::_AddFile(struct archive_entry* entry, off_t size,
 	BDataIO* data)
 {
 	archive_entry_set_size(entry, size);
-	if (archive_write_header(fArchive, entry) < ARCHIVE_WARN)
-		return B_ERROR;
+	status_t status = _WriteHeader(entry);
+	if (status != B_OK)
+		return status;
 	off_t left = size;
 	while (left > 0) {
 		size_t chunk = kBufferSize;
@@ -648,7 +735,9 @@ LibArchiveWriter::Add(const archive_entry_info& info, BDataIO* data)
 	struct archive_entry* entry = archive_entry_new();
 	if (entry == NULL)
 		return B_NO_MEMORY;
-	archive_entry_set_pathname_utf8(entry, info.path);
+	// As bytes, which _WriteHeader() says are UTF-8. Set as UTF-8, libarchive
+	// would compose letters (NFC) and store another name than the file has.
+	archive_entry_set_pathname(entry, info.path);
 	archive_entry_set_mtime(entry, info.modified, 0);
 	archive_entry_set_perm(entry, info.mode & 0777);
 
@@ -656,8 +745,7 @@ LibArchiveWriter::Add(const archive_entry_info& info, BDataIO* data)
 	if (S_ISDIR(info.mode)) {
 		archive_entry_set_filetype(entry, AE_IFDIR);
 		archive_entry_set_size(entry, 0);
-		if (archive_write_header(fArchive, entry) < ARCHIVE_WARN)
-			status = B_ERROR;
+		status = _WriteHeader(entry);
 	} else if (S_ISLNK(info.mode)) {
 		// The data of a link is where it points.
 		char target[B_PATH_NAME_LENGTH];
@@ -678,10 +766,9 @@ LibArchiveWriter::Add(const archive_entry_info& info, BDataIO* data)
 			status = B_BAD_VALUE;
 		if (status == B_OK) {
 			archive_entry_set_filetype(entry, AE_IFLNK);
-			archive_entry_set_symlink_utf8(entry, target);
+			archive_entry_set_symlink(entry, target);
 			archive_entry_set_size(entry, 0);
-			if (archive_write_header(fArchive, entry) < ARCHIVE_WARN)
-				status = B_ERROR;
+			status = _WriteHeader(entry);
 		}
 	} else {
 		archive_entry_set_filetype(entry, AE_IFREG);
