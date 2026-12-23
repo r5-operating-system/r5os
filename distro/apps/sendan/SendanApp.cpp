@@ -229,20 +229,31 @@ public:
 
 	void _InstallTypes()
 	{
-		// Once: Sendan opens mail files and mailto: links (docs/design/
-		// MAIL.md, decision 11), as WritanApp::_InstallTypes() does for
+		// Once: Sendan opens mail files, drafts and mailto: links (docs/
+		// design/MAIL.md, decision 11), as WritanApp::_InstallTypes() does for
 		// documents. Haiku Mail stays in "Open with"; a choice the person
 		// makes later is kept.
-		static const int32 kTypesVersion = 1;
+		static const int32 kTypesVersion = 2;
 		if (sendan_prefs().typesVersion >= kTypesVersion)
 			return;
-		const char* types[] = { "text/x-email", "text/x-partial-email",
-			"application/x-vnd.Be.URL.mailto" };
+		// Each type is taken in the version it came with, so that a newer
+		// version leaves the types from before as the person has them.
+		static const struct {
+			const char*	name;
+			int32		since;
+		} types[] = {
+			{ "text/x-email", 1 },
+			{ "text/x-partial-email", 1 },
+			{ "application/x-vnd.Be.URL.mailto", 1 },
+			{ "text/x-vnd.Be-MailDraft", 2 }
+		};
 		// Done only when every type took it; else the next start tries
 		// again (code review W10, Dec 2026).
 		bool done = true;
 		for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
-			BMimeType mime(types[i]);
+			if (sendan_prefs().typesVersion >= types[i].since)
+				continue;
+			BMimeType mime(types[i].name);
 			if (!mime.IsInstalled())
 				mime.Install();
 			// A program the person chose stays: only Haiku's default,

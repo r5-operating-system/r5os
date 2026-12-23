@@ -38,12 +38,14 @@ class BEmailMessage;
 class BFile;
 class BFilePanel;
 class BGroupView;
+class BMailAttachment;
 class BMenu;
 class BMenuField;
 class BMenuItem;
 class BMessageRunner;
 class BPositionIO;
 class BSimpleMailAttachment;
+class BStringList;
 class BTextControl;
 
 namespace BAppearanceKit {
@@ -54,6 +56,10 @@ namespace BAppearanceKit {
 	class BRichTextView;
 	class BToolButton;
 }
+
+
+// Says that there is no account to send from, in an alert named `title`.
+void		sendan_say_no_account(const char* title);
 
 
 // A new message (docs/design/MAIL.md, decision 18): Haiku Mail's compose
@@ -117,6 +123,12 @@ private:
 			void				_ShowAttachmentPanel();
 			void				_ShowImagePanel();
 			void				_InsertImages(const BMessage* message);
+			BString				_InlineID(const char* path);
+			void				_InsertOriginalPictures(int32 from,
+									const BStringList& pictures,
+									BObjectList<BMailAttachment>& parts);
+			status_t			_KeepPart(BMailAttachment* part,
+									entry_ref* ref);
 			void				_ShowSignatureMenu();
 			void				_InsertSignature(const char* text);
 
