@@ -177,7 +177,7 @@ list_routes(int socket, const char *interfaceName, route_entry &route)
 	// SPDX-License-Identifier: MIT
 	// Cleared: when routes went away since the size was asked, the kernel
 	// fills only the start. An entry without an interface name ends the list.
-	void *buffer = calloc(1, size);
+	void* buffer = calloc(1, size);
 	// SPDX-SnippetEnd
 	if (buffer == NULL) {
 		fprintf(stderr, "%s: Out of memory.\n", kProgramName);
