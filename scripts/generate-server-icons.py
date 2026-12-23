@@ -22,6 +22,8 @@ in front (owner, 23 Dec 2026, docs/design/ICON-PERSPECTIVE.md, section 34):
 	bluetooth_server    the board of the Bluetooth program
 	keystore_server     Haiku's padlock
 	notification_server a notification with a red mark
+	dns_resolver_server a signpost
+	nfs4_idmapper_server a name card
 
 package_daemon and power_daemon are in scripts/generate-computer-icons.py.
 
@@ -237,10 +239,35 @@ def notification_server() -> bytes:
 	return with_server(floor.icon(parts), (1.048, -4.13, -4.48))
 
 
+def dns_resolver_server() -> bytes:
+	blue, green = (40, 120, 225), (60, 180, 90)
+	return with_server(solids((47, 60), 25, 3, [
+		([(11, 0), (14, 0), (14, 31), (11, 31)], (170, 178, 192)),
+		([(2, 20), (21, 20), (25.5, 24), (21, 28), (2, 28)], blue),
+		([(23, 9), (4, 9), (-0.5, 13), (4, 17), (23, 17)], green)]), (1.084, -5.37, -4.65))
+
+
+def nfs4_idmapper_server() -> bytes:
+	parts, at = card(30, 20, 3)
+	orange, line = (250, 150, 40), prints.NORMAL[0]
+
+	def round_part(x, y, a, b, start=0.0):
+		steps = (start + (2 * math.pi - start) * i / 18 for i in range(19))
+		return [at(x + a * math.cos(t), y + b * math.sin(t)) for t in steps]
+
+	parts += [_row(at, 0, 0, 1, 0.2, line),
+		(round_part(0.27, 0.48, 0.1, 0.145), solid(orange)),				# the head
+		(round_part(0.27, 0.9, 0.19, 0.24, math.pi), solid(orange)),		# the shoulders
+		_row(at, 0.54, 0.36, 0.92, 0.47, prints.TITLE)]
+	parts += [_row(at, 0.54, y, x, y + 0.1, GREY) for x, y in ((0.84, 0.58), (0.9, 0.78))]
+	return with_server(floor.icon(parts), (1.048, -4.13, -4.48))
+
+
 # --- writing ----------------------------------------------------------------------
 
 DESKTOP, REST, MEDIA, SMB = (f"distro/{tree}/src/servers/"
 	for tree in ("desktop", "rest", "media", "smb"))
+ADD_ONS = "distro/rest/src/add-ons/kernel/"
 # the icon, R5's rdef, whether shapes of Haiku's are in it, the object
 ICONS = (
 	(app_server, DESKTOP + "app/app_server.rdef", True, "Haiku's three blocks"),
@@ -260,6 +287,10 @@ ICONS = (
 	(keystore_server, "distro/keystore/keystore_server.rdef", True, "Haiku's padlock"),
 	(notification_server, REST + "notification/notification_server.rdef", False,
 		"a notification"),
+	(dns_resolver_server, ADD_ONS + "network/dns_resolver/server/dns_resolver_server.rdef", False,
+		"a signpost"),
+	(nfs4_idmapper_server, ADD_ONS + "file_systems/nfs4/idmapper/nfs4_idmapper_server.rdef",
+		False, "a name card"),
 )
 
 
@@ -278,6 +309,7 @@ def main() -> int:
 				else f"differs; run scripts/{pathlib.Path(__file__).name}"))
 			status |= live != text
 			continue
+		path.parent.mkdir(parents=True, exist_ok=True)
 		path.write_text(text, encoding="utf-8", newline="\n")
 		print(f"{name}: written")
 	return status

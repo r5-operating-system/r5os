@@ -409,6 +409,8 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 34) a serve
 | bluetooth_server | The board of the Bluetooth program; the Deskbar symbol is not changed |
 | keystore_server | Haiku's padlock, also in the window that asks for access to a key |
 | notification_server | A notification with a red mark |
+| dns_resolver_server | A signpost |
+| nfs4_idmapper_server | A name card |
 
 `scripts/generate-server-icons.py` writes them, and `scripts/generate-computer-icons.py` writes package_daemon and power_daemon; `--check` fails when one differs. Bluetooth and Notifications in Settings keep the icon without the server. A new server gets this server with its own object.
 
