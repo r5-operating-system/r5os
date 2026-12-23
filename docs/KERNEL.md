@@ -351,6 +351,19 @@ Added 6 Dec 2026, after a QEMU run of `app_quit_stress` filled the guest's memor
 
 **Limits.** With swap on (the default: automatic), the killer acts only once RAM and swap are both full, so the desktop can be slow for minutes first while pages go to swap (QEMU run 8, two programs filling memory: about 3 minutes); issue #4948. A thread of a closed team that waits for pages in another kernel path (an area created fully locked, a file read through the file cache) still waits until the page daemon has freed pages, as in Haiku.
 
+## Writes that fail
+
+Added 23 Dec 2026 (#5808). A program's `write()` fills the file cache; the page writer or `fsync()` brings the pages to the disk later. What happens when the disk refuses:
+
+- **The page is kept.** It stays modified and in its queue, because it is the only copy. `vm_page::write_failed` marks it, and its `ModifiedPageQueue` counts the marked pages. The mark goes away when the page is written, or when its file is cut or deleted.
+- **One bad block does not fail its neighbours.** The write of up to 256 pages fails as a whole. `finish_transfer()` then writes each of those pages alone, until 16 in a row fail (the disk itself is gone). A marked page is always written alone.
+- **The page writer pauses** (`vm/PageWriteRetry.h`). It tries the marked pages again in rounds, first after 0.5 s, then with longer pauses up to 5 s, at most 32 of them in one run of 256. It logs one line in 10 seconds for all of them: `page writer: <n> writes failed (<error>), <n> pages wait to be tried again`.
+- **`write()` does not wait for them.** Marked pages do not count for the quota of modified pages. When more than 128 MB of one disk (or 1/32 of the memory, if that is less) is marked, `write()` to that disk returns an I/O error. File systems without a disk of their own, such as network file systems, share one queue and so one limit.
+- **The error is reported.** `fsync()`, `msync(MS_SYNC)` and an unmount return it, every time, as long as the page cannot be written. They also wait for pages the page writer is writing at that time (`vm_page_wait_for_writes()`). That wait is in the VFS and not in `file_cache_sync()`, because file systems call the latter with their own locks held, which the write may need.
+- **An unmount** that is not forced is refused. A forced unmount goes on, and the data is lost; the log says so. Low memory does not free a file with such pages.
+
+The rules of the pauses have a host test, `scripts/test-page-write-retry.cpp`.
+
 ## Ports
 
 Accounts audit P2 (December 2026, `docs/reviews/AUDIT-ACCOUNTS-PRIVILEGE-2026-12.md` on the audit branch). Until then any program could read the messages of any port, close or delete it, or give it to another team. A standard account could read a password from the port of Login, take down a system server, or take a uid 0 request off an admin port in the moment between the service looking at the sender and reading the message.

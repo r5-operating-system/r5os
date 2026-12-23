@@ -12,6 +12,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Kernel: a disk that refuses a write is reported, and does not stop the rest
+
+**Problem.** When a disk refused a write, `fsync()` and unmount said that all was well, the log filled with a line for each page and each try, and the installer stayed at the same place ([#5808](https://github.com/r5-operating-system/r5os/issues/5808)).
+
+**Cause.** Found by reading the code:
+
+- `vm_page_write_modified_page_range()` and its low-memory variant dropped the error and returned `B_OK`. With that, `FlushAndRemoveAllPages()` never ended when a page could not be written.
+- One bad block fails a write of up to 256 pages. The page writer built the same group again each time, so 255 good pages never got to the disk either.
+- Those pages kept counting for the quota of modified pages, and `write()` waits for that quota without a time limit. This explains the installer that did not go on. It is not measured.
+- `fsync()` skipped pages the page writer was writing at that time, so it could return before such a write failed.
+- In low memory the kernel freed files whose pages could not be written, and the data with them.
+- BFS: `sync` lost the error of a log entry that could not be written when the blocks after it could.
+
+**What changed.** `docs/KERNEL.md`, "Writes that fail", describes the rules. In short: pages of a failed group are written one by one, a page that still fails is marked and kept, tried again with pauses of 0.5 to 5 s, logged in one line per 10 s, and no longer counts for the quota. `fsync()`, `msync()` and unmount return the error each time. More than 128 MB of such pages on one disk (1/32 of the memory if that is less) makes `write()` to it fail. In low memory a file with such pages is kept.
+
+**Chosen path.** Haiku's current source has the same faults. RenkuOS (merged pull requests 1774 and 1593) ends the wait with an error when nothing could be written for 5 s, and logs once per 10 s; the log interval is the same here, no code was taken. It does not separate the bad page from the good ones. Linux reports the error once and then marks the page as written; R5 keeps the page, so a second `fsync()` fails too.
+
+**A mistake on the way.** The first version left the group in the queue and tried its pages one by one later. The host test showed that good pages behind more than 32 bad ones then had to wait for a long time, or for ever. Now the group is written one by one at once.
+
+**Limits.** Errors of the disk's own write cache (`B_FLUSH_DRIVE_CACHE`) are still not reported by `sync` and `fsync()` on BFS. A forced unmount loses what could not be written.
+
+**Tested.** The host test `scripts/test-page-write-retry.cpp` passes; it covers the pauses and a model of the page writer, not the kernel code itself. Not built into an image, not run in QEMU or on hardware.
+
 ## 2026-12-23 - Design: touch screens and convertibles
 
 **What.** `docs/design/TOUCH.md`, with mockups in `docs/design/touch-mockup/`. It describes what has to change to use R5 with a finger: scrolling and press and hold, more fingers, the right screen, turning the picture, a folded computer, an on-screen keyboard, sizes, and a Touch screen page in Settings ([#5671](https://github.com/r5-operating-system/r5os/issues/5671)). The owner approved it, with ten choices.

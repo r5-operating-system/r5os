@@ -1578,6 +1578,16 @@ set_page_state(vm_page *page, int pageState)
 	VMPageQueue* fromQueue = page_queue_for(page, page->State());
 	VMPageQueue* toQueue = page_queue_for(page, pageState);
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (page->write_failed) {
+		// It leaves PAGE_STATE_MODIFIED: it was written, or its cache drops it.
+		page->write_failed = false;
+		((ModifiedPageQueue*)fromQueue)->AddFailedPages(-1);
+	}
+	// SPDX-SnippetEnd
+
 	VMCache* cache = page->Cache();
 	if (cache != NULL && cache->temporary) {
 		if (pageState == PAGE_STATE_MODIFIED)
