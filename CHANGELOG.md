@@ -22,6 +22,36 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** In a separate Haiku tree in WSL, `package` and `package_repo` built through a link that was then removed: `package create` fails with both errors. After a build with the change through a second link, also removed: 6 files made again, every path is the tree's own, `package create` works without `LD_LIBRARY_PATH`. A third build through another link makes nothing again. **Not tested:** a full image build.
 
+## 2026-12-23 - Tests: three stale host tests run again
+
+**Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).
+
+**What changed.** All three are in `HOST_TESTS` now.
+
+- `test-r5-gpu.cpp`: 15 of its text checks were stale, not only the one in the issue, because the program stops at the first. They follow the current code: the job queue (K14), shared buffers (M11), the interrupt ring and the sensor node. New: the GTT limit is asked for again after the memory is made. Gone: the `fsync()` check, because the self-test stopped doing that on 13 November, and three checks on sentences about M4 in the documents.
+- `test-fault-signal.cpp` checks `send_signal_to_thread_forced()`, Haiku's version of the function R5 had.
+- `test-tls-generation.cpp` no longer reads text. It runs the real `elf_tls.cpp` with a few stand-in headers (`scripts/tls-host`), and checks that a new thread keeps its first block, that an unload frees only the block of that library, and that a growing list keeps its blocks.
+
+**Tested.** On the host with AddressSanitizer and UBSan: the whole `scripts` group passes. Twenty faults put in the guarded code one at a time (3 TLS, 3 signal, 14 GPU) are each caught. The checks on `docs/GRAPHICS.md` and `generated/` are skipped on GitHub, where those files are not checked out.
+
+## 2026-12-23 - Tests: the TLS slot table test waits for its readers
+
+**Problem.** `scripts/test-tls-slot-table.cpp` failed now and then in CI with "the readers looked something up" ([#5756](https://github.com/r5-operating-system/r5os/issues/5756)). The writer made a fixed number of loads. On a busy runner it was done before a reader thread had a turn.
+
+**What changed.** After its 20,000 loads the writer goes on, one load per millisecond, until the readers have looked something up on both paths. It stops after 30 seconds, and the test then fails as before.
+
+**Tested.** On the host, with the test and four busy loops on one processor: the old test failed 16 of 25 runs, the new one 0 of 25. Also 0 of 100 on one processor without load, 0 of 200 on all, 0 of 15 with AddressSanitizer and UBSan, 0 of 3 with ThreadSanitizer. With readers that never look anything up it fails after 30 seconds.
+
+## 2026-12-23 - The last six servers get an icon
+
+**Problem.** airplay_server, input_agent, osd_server, r5_thumbnailer, sudo_server and r5_vbox_clip had no icon of their own, so Tracker showed the general application icon between the new servers.
+
+**What changed.** They are the same dark server with an object in front: the AirPlay sign, two keys, a volume level, four small pictures, a shield and a clipboard. sudo_server had no resource file; the new `SudoServer.rdef` has only the icon and no signature, so how the service starts does not change. airplay_deskbar and bluetooth_deskbar stay as they are.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 34).
+
+**Tested.** Drawn in Python at 16, 32 and 160 pixels; a Python copy of R5's icon renderer gives an outline of 100 % at 32 pixels for all six (the limit is 90 %). `--check` passes. Built, and in QEMU (KVM): the six icons are in `/boot/system/servers` in Tracker. Icon-O-Matic's Check panel is green on every line for all of them, with an outline of 100 %. `sudo` asks for the password and works, the volume bar shows, the Print Screen key opens Screenshot, and a new screenshot gets its thumbnail in Tracker. **Not tested:** the VirtualBox clipboard and a real computer.
+
 ## 2026-12-23 - Monitor data: no reading past the EDID, and modes that fit
 
 **Problem.** Two faults in the code that every graphics driver shares, both fixed first in RenkuOS.
