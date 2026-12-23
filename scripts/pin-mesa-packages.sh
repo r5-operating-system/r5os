@@ -7,6 +7,9 @@ HAIKU="$ROOT/haiku"
 DL="$HAIKU/generated.x86_64/download"
 PIN="$HAIKU/build/jam/repositories/HaikuPorts/x86_64"
 REPO_TOOL="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/package_repo/package_repo"
+# package_repo and package find their libraries through the path of the
+# worktree that linked them. That worktree can be gone (#5523, #5544).
+export LD_LIBRARY_PATH="$HAIKU/generated.x86_64/objects/linux/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 CACHE="$HAIKU/generated.x86_64/objects/haiku/x86_64/packaging/repositories/HaikuPorts"
 OUT="$DL/r5-haikuports.repo"
 

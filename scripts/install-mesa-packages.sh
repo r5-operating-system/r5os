@@ -11,6 +11,10 @@ set -eu
 R5DIR="$(cd "$(dirname "$0")/.." && pwd)"
 HAIKU="$R5DIR/haiku"
 BFS="$HAIKU/generated.x86_64/objects/linux/x86_64/release/tools/bfs_shell/bfs_shell"
+# bfs_shell here, and package below and in check-egl-vendor.py, find their
+# libraries through the path of the worktree that linked them. That worktree
+# can be gone (#5523, #5544).
+export LD_LIBRARY_PATH="$HAIKU/generated.x86_64/objects/linux/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 BFS_ARGS=()
 case "${1:-@r5-raw}" in
 	@r5-raw|@r5-debug)
