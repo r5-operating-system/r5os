@@ -26,7 +26,8 @@ Commands on standard input, one a line:
   add <folder>                  a new message arrives
   delete <folder> <uid>|all     a message is removed for good
   move <folder> <uid> <folder>  as another mail program would
-  renew <folder>                a new UIDVALIDITY, and new UIDs from 1
+  renew <folder>                a new UIDVALIDITY, and the messages in reverse
+                                order, so that the old UIDs are of others
   quit
 
 --self-test talks to the server the way the add-on does, and checks it.
@@ -80,6 +81,14 @@ class Folder:
         self.next_uid += 1
         self.messages.append(Message(uid, data, set(flags)))
         return uid
+
+    def renew(self) -> None:
+        self.validity += 5000
+        first = self.messages[0].uid if self.messages else 1
+        self.messages.reverse()
+        for uid, message in enumerate(self.messages, first):
+            message.uid = uid
+        self.next_uid = first + len(self.messages)
 
     def find(self, uid: int) -> Message | None:
         return next((m for m in self.messages if m.uid == uid), None)
@@ -300,6 +309,10 @@ class Connection:
                 + command.lower(), None)
             if method is None:
                 raise Bad("unknown command")
+            if command == "FETCH" and not uid and self.options.slow_check:
+                # The list of messages, in parts of 500.
+                log(f"{self.name} PAUSE")
+                time.sleep(self.options.slow_check)
             with self.store.lock:
                 before = self.store.state()
                 answer = method(*arguments)
@@ -594,10 +607,7 @@ def console(store: Store) -> None:
                     folder.messages.remove(message)
                 elif words[0] == "renew":
                     folder = store.folders[words[1]]
-                    folder.validity += 5000
-                    for uid, message in enumerate(folder.messages, 1):
-                        message.uid = uid
-                    folder.next_uid = len(folder.messages) + 1
+                    folder.renew()
                 elif words[0] != "show":
                     raise ValueError("unknown command")
             except (KeyError, IndexError, ValueError, AttributeError) as error:
@@ -742,6 +752,20 @@ def self_test(arguments: list[str]) -> int:
         check("drop", str(error).count("FETCH") == 10, str(error))
     server.close()
 
+    store, client, server = start("--slow-check", "0.3", "--refuse-move")
+    client.command('SELECT "INBOX"')
+    before = time.monotonic()
+    client.command("FETCH 1:5 (FLAGS RFC822.SIZE UID)")
+    check("slow check", time.monotonic() - before >= 0.3)
+    check("refused move", " NO " in client.command('UID MOVE 2 "Archive"'))
+    with store.lock:
+        store.folders["INBOX"].renew()
+    answer = client.command('SELECT "INBOX"')
+    check("renewed", "UIDVALIDITY 6000" in answer, answer)
+    answer = client.command("UID FETCH 5 (UID RFC822.HEADER)")
+    check("old UID, other message", "Test message 1\r\n" in answer, answer)
+    server.close()
+
     log = normal_log
     print("FAILED" if failures else "all ok")
     return 1 if failures else 0
@@ -764,6 +788,8 @@ def parse(arguments: list[str]) -> argparse.Namespace:
     parser.add_argument("--different-uidvalidity", action="store_true")
     parser.add_argument("--refuse-move", action="store_true",
         help="answer NO to a move and a copy")
+    parser.add_argument("--slow-check", type=float, default=0,
+        metavar="SECONDS", help="wait before each part of a check is answered")
     parser.add_argument("--unsubscribed", action="append", default=[],
         metavar="FOLDER", help="a folder the account does not show")
     parser.add_argument("--drop-after-headers", type=int, default=0,

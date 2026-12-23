@@ -68,6 +68,20 @@ main()
 		check(other.SetTo(uids.ToString(7), 7)
 			&& other.ToString(7) == uids.ToString(7), "read back");
 	}
+	{
+		StoredUIDs uids;
+		uids.SetTo("7 (1:5,9)", 7);
+		check(uids.Remove(3) && uids.ToString(7) == "7 (1:2,4:5,9)",
+			"removed from the middle");
+		check(uids.Remove(1) && uids.Remove(5) && uids.Remove(9)
+			&& uids.ToString(7) == "7 (2,4)", "removed at the ends");
+		check(!uids.Remove(3) && !uids.Remove(0) && !uids.Remove(9),
+			"nothing to remove");
+		check(uids.Remove(2) && uids.Remove(4) && uids.IsEmpty(),
+			"all removed");
+		uids.Add(UINT32_MAX);
+		check(uids.Remove(UINT32_MAX) && uids.IsEmpty(), "last UID removed");
+	}
 	check(is_refused("8 (1:5)"), "other UIDVALIDITY");
 	check(is_refused(""), "no text");
 	check(is_refused("7"), "only the validity");
@@ -88,7 +102,10 @@ main()
 	bool same = true;
 	for (int i = 0; i < 2000; i++) {
 		uint32 uid = 1 + rand() % 1500;
-		same &= uids.Add(uid) == expected.insert(uid).second;
+		if (rand() % 3 == 0)
+			same &= uids.Remove(uid) == (expected.erase(uid) > 0);
+		else
+			same &= uids.Add(uid) == expected.insert(uid).second;
 	}
 	StoredUIDs copy;
 	same &= copy.SetTo(uids.ToString(1), 1);
