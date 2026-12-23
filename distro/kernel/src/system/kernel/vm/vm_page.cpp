@@ -897,6 +897,11 @@ dump_page_long(int argc, char **argv)
 	kprintf("busy_io:         %d\n", page->busy_io);
 	kprintf("accessed:        %d\n", page->accessed);
 	kprintf("modified:        %d\n", page->modified);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	kprintf("write_failed:    %d\n", page->write_failed);
+	// SPDX-SnippetEnd
 #if DEBUG_PAGE_QUEUE
 	kprintf("queue:           %p\n", page->queue);
 #endif

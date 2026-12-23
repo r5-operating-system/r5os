@@ -102,6 +102,7 @@ HOST_TESTS = [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
     ("scripts/test-page-write-retry.cpp", [
+        "distro/kernel/headers/private/kernel/vm",
         "distro/kernel/src/system/kernel/vm"]),
     ("scripts/test-r5-pixels.cpp", []),
     ("scripts/test-r5-share.cpp", ["distro/graphics/headers/private/r5gpu"]),

@@ -74,6 +74,11 @@
 #include <util/AutoLock.h>
 #include <util/BitUtils.h>
 #include <util/ThreadAutoLock.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <vm/PageWriteFailures.h>
+// SPDX-SnippetEnd
 #include <vm/vm_page.h>
 #include <vm/vm_priv.h>
 #include <vm/VMAddressSpace.h>
@@ -3453,10 +3458,17 @@ delete_area(VMAddressSpace* addressSpace, VMArea* area,
 		// vm_test_map_modification(), as we don't care about modifications
 		// in other address spaces.
 		area->cache->Lock();
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// (Pages whose last write failed are left to the page writer: nobody
+		// here could be told, and the program may be exiting.)
+		PageWriteFailures failures(true);
 		vm_page_write_modified_page_range(area->cache,
 			area->cache_offset / B_PAGE_SIZE,
 			(area->cache_offset + area->Size()) / B_PAGE_SIZE,
-			false);
+			false, &failures);
+		// SPDX-SnippetEnd
 		area->cache->Unlock();
 	}
 

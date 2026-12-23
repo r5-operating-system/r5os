@@ -41,6 +41,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <vm/PageWriteFailures.h>
 #include "PageWriteRetry.h"
 // SPDX-SnippetEnd
 
@@ -58,19 +59,9 @@
 	// the maximum I/O priority shall be reached when this many pages need to
 	// be written
 
-#define PAGES_FLUSH_DURATION_LOCAL_QUOTA		(3 * 1000 * 1000)
-#define PAGES_FLUSH_DURATION_GLOBAL_QUOTA		(5 * 1000 * 1000)
-	// target maximum time needed to write out all modified pages, in one & all queues
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-static const uint32 kMaxRetriesPerRun = 32;
-	// how many of the 256 pages of a page writer run may be pages that failed
-	// before: a disk can take long to fail, and the others must not wait for it
-static const uint32 kMaxSingleFailuresInARow = 16;
-	// After a write of many pages failed, they are written one by one, until
-	// this many in a row fail as well: then the disk itself is gone.
 static const bigtime_t kNothingToWriteBreak = 100 * 1000;
 	// how long the page writer rests when it cannot write any page now
 static const bigtime_t kFailureLogInterval = 10 * 1000 * 1000;
@@ -131,6 +122,12 @@ struct PageWriteResult {
 	uint32		failed = 0;
 	status_t	error = B_OK;
 		// of the last page that failed
+	bool		transferFailed = false;
+		// a write failed, even if its pages were written one by one after all
+	bool		skippedFailedPages = false;
+		// there are pages whose last write failed, and they were not tried
+	PageWriteFailures* failures = NULL;
+		// when to give up; NULL: decided for each transfer
 };
 // SPDX-SnippetEnd
 
@@ -191,6 +188,7 @@ private:
 	// SPDX-License-Identifier: MIT
 	uint32				fFlags;
 		// what Start() was called with
+	bigtime_t			fStartTime;
 	// SPDX-SnippetEnd
 };
 
@@ -389,9 +387,11 @@ PageWriteWrapper::Done(status_t result, PageWriteResult& counts)
 		counts.failed++;
 		counts.error = result;
 		if (!fCache->temporary) {
-			if (!fPage->write_failed) {
+			if (!fPage->write_failed && result != B_NO_MEMORY) {
 				// From now on it is written alone, does not count for the
 				// quota, and the page writer decides when to try it again.
+				// (Without memory the write did not get to the disk, which
+				// says nothing about the page.)
 				fPage->write_failed = true;
 				modified_queue_of(fCache)->AddFailedPages(1);
 			}
@@ -550,35 +550,54 @@ PageWriteTransfer::IOFinished(status_t status, bool partialTransfer,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+static void
+note_write(PageWriteFailures& failures, status_t status, bigtime_t started)
+{
+	if (status == B_OK)
+		failures.Written();
+	else if (status != B_NO_MEMORY)
+		failures.Failed(status, started, system_time());
+}
+
+
 /*!	Marks the pages of a transfer that is done, depending on the outcome.
 	One bad block fails the write of up to 256 pages. So when the write of more
 	than one page failed, each is written again alone: the good ones get to the
-	disk, and only what really cannot be written is left.
+	disk, and only what really cannot be written is left. That ends when so many
+	of them fail as well that the disk itself must be gone.
 	The transfer's cache must be locked; it is unlocked while pages are written.
 	\param flags The flags the transfer was scheduled with.
+	\param started When it was scheduled.
 */
 static void
 finish_transfer(PageWriteTransfer& transfer, PageWriteWrapper* wrappers,
-	uint32 flags, PageWriteResult& result)
+	uint32 flags, bigtime_t started, PageWriteResult& result)
 {
 	VMCache* cache = transfer.Cache();
 	const uint32 count = transfer.PageCount();
 	const bool writeAlone = transfer.Status() != B_OK && count > 1
 		&& !cache->temporary;
 
-	uint32 failuresInARow = 0;
+	PageWriteFailures ownFailures;
+	PageWriteFailures& failures
+		= result.failures != NULL ? *result.failures : ownFailures;
+
+	if (transfer.Status() != B_OK)
+		result.transferFailed = true;
+	if (!writeAlone && wrappers[0].IsInCache())
+		note_write(failures, transfer.Status(), started);
+
 	for (uint32 i = 0; i < count; i++) {
 		status_t status = transfer.Status();
-		if (writeAlone && wrappers[i].IsInCache()
-			&& failuresInARow < kMaxSingleFailuresInARow) {
+		if (writeAlone && wrappers[i].IsInCache() && !failures.ShouldStop()) {
 			PageWriteTransfer single;
 			single.SetTo(NULL, wrappers[i].Page(), 1);
 
 			cache->Unlock();
+			const bigtime_t singleStarted = system_time();
 			status = single.Schedule(flags);
+			note_write(failures, status, singleStarted);
 			cache->Lock();
-
-			failuresInARow = status == B_OK ? 0 : failuresInARow + 1;
 		}
 
 		wrappers[i].Done(status, result);
@@ -665,6 +684,7 @@ void
 PageWriterRun::Start(uint32 flags)
 {
 	fFlags = flags;
+	fStartTime = system_time();
 	atomic_set(&fPendingTransfers, fTransferCount);
 
 	fAllFinishedCondition.Init(this, "page writer wait for I/O");
@@ -697,7 +717,8 @@ PageWriterRun::Finish(PageWriteResult& result)
 		PageWriteTransfer& transfer = fTransfers[i];
 		transfer.Cache()->Lock();
 
-		finish_transfer(transfer, &fWrappers[wrapperIndex], fFlags, result);
+		finish_transfer(transfer, &fWrappers[wrapperIndex], fFlags, fStartTime,
+			result);
 		wrapperIndex += transfer.PageCount();
 
 		transfer.Cache()->Unlock();
@@ -730,8 +751,16 @@ PageWriterRun::PageWritten(PageWriteTransfer* transfer, status_t status,
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	\param maxPagesToSee Counts down for each page that was looked at.
+	\param unmarkedPagesToSee Counts down for each of them that is not marked
+		with vm_page::write_failed.
+*/
 static vm_page*
-next_modified_page(VMPageQueue& queue, page_num_t& maxPagesToSee)
+next_modified_page(VMPageQueue& queue, page_num_t& maxPagesToSee,
+	page_num_t& unmarkedPagesToSee)
 {
 	InterruptsSpinLocker locker(queue.GetLock());
 
@@ -743,6 +772,8 @@ next_modified_page(VMPageQueue& queue, page_num_t& maxPagesToSee)
 		queue.Requeue(page, true);
 
 		maxPagesToSee--;
+		if (!page->write_failed && unmarkedPagesToSee > 0)
+			unmarkedPagesToSee--;
 
 		if (!page->busy)
 			return page;
@@ -750,6 +781,7 @@ next_modified_page(VMPageQueue& queue, page_num_t& maxPagesToSee)
 
 	return NULL;
 }
+// SPDX-SnippetEnd
 
 
 /*!	The page writer continuously takes some pages from the modified
@@ -829,7 +861,7 @@ ModifiedPageQueue::_PageWriter()
 		pendingRun = NULL;
 
 		if (result.recovered > 0)
-			retry.Recovered();
+			retry.Recovered(system_time());
 		if (result.failed > 0) {
 			unloggedFailures += result.failed;
 			lastError = result.error;
@@ -844,12 +876,10 @@ ModifiedPageQueue::_PageWriter()
 		// (the part of its time it had the device to itself, or shared it
 		// with the next run only)
 		bigtime_t now = system_time();
-		if (result.failed == 0 && pendingPages >= 8) {
-			fLastAveragePageWriteDuration
-				= (now - max_c(pendingStart, lastFinished)) / pendingPages;
-			fLastAveragePageWriteDuration
-				= max_c(fLastAveragePageWriteDuration, 1);
-		}
+		fLastAveragePageWriteDuration = PageWriteQuota::NewAverage(
+			fLastAveragePageWriteDuration,
+			now - max_c(pendingStart, lastFinished), pendingPages,
+			result.transferFailed);
 		lastFinished = now;
 
 		// (those who wait for a disk that fails too much get an error)
@@ -880,7 +910,7 @@ ModifiedPageQueue::_PageWriter()
 			// wait the full amount when nobody's waiting for us (or until
 			// pages that failed are to be tried again)
 			fPageWriterCondition.Wait(retry.TimeLeft(failedPages, system_time(),
-				PAGES_FLUSH_DURATION_LOCAL_QUOTA), true);
+				PageWriteQuota::kLocal), true);
 			retry.Update(FailedPages(), system_time());
 		}
 		// SPDX-SnippetEnd
@@ -903,7 +933,15 @@ ModifiedPageQueue::_PageWriter()
 		if (modifiedPages <= pagesSinceLastSuccessfulWrite) {
 			// We ran through the whole queue without being able to write a
 			// single page. Take a break.
-			snooze(500000);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (But first see how the last run ended: programs may wait for it,
+			// and it may have written something.)
+			finishPendingRun();
+			if (pagesSinceLastSuccessfulWrite > 0)
+				snooze(500000);
+			// SPDX-SnippetEnd
 			pagesSinceLastSuccessfulWrite = 0;
 		}
 
@@ -943,10 +981,24 @@ ModifiedPageQueue::_PageWriter()
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		uint32 retriedPages = 0;
+		// The marked pages can be most of the queue. When it is not their turn,
+		// the search ends after the others, not after the whole queue.
+		page_num_t unmarkedPagesToSee = FailedPages();
+		unmarkedPagesToSee = modifiedPages > unmarkedPagesToSee
+			? modifiedPages - unmarkedPagesToSee : 0;
 		// SPDX-SnippetEnd
 
 		while (numPages < kNumPages && maxPagesToSee > 0) {
-			vm_page *page = next_modified_page(queue, maxPagesToSee);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			const bool mayRetry = retry.MayTry(retriedPages);
+			if (unmarkedPagesToSee == 0 && !mayRetry)
+				break;
+
+			vm_page* page = next_modified_page(queue, maxPagesToSee,
+				unmarkedPagesToSee);
+			// SPDX-SnippetEnd
 			if (page == NULL)
 				break;
 
@@ -955,10 +1007,8 @@ ModifiedPageQueue::_PageWriter()
 			// SPDX-License-Identifier: MIT
 			// (without the lock of its cache this is only a hint, which is
 			// enough: a page that failed is written alone in any case)
-			if (page->write_failed
-				&& (!retry.MayTry() || retriedPages >= kMaxRetriesPerRun)) {
+			if (page->write_failed && !mayRetry)
 				continue;
-			}
 			// SPDX-SnippetEnd
 
 			PageCacheLocker cacheLocker(page, false);
@@ -1052,6 +1102,12 @@ ModifiedPageQueue::_PageWriter()
 				numPages++;
 				if (maxPagesToSee > 0)
 					maxPagesToSee--;
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (unmarkedPagesToSee > 0)
+					unmarkedPagesToSee--;
+				// SPDX-SnippetEnd
 			}
 		}
 
@@ -1142,21 +1198,32 @@ ModifiedPageQueue::_WriterThreadEntry(void* _this)
 // SPDX-License-Identifier: MIT
 /*!	Whether \a page is to be written: see vm_page_write_modified_page_range().
 	The page's cache must be locked.
+	\param failedPages Look for the pages whose last write failed, instead of
+		the others.
 */
 static bool
-page_needs_write(vm_page* page, bool testMapModifications)
+page_needs_write(vm_page* page, bool testMapModifications, bool failedPages,
+	PageWriteResult& result)
 {
-	return !page->busy && (page->modified
-		|| (testMapModifications && vm_test_map_modification(page)));
+	if (page->busy)
+		return false;
+	if (page->write_failed != failedPages) {
+		if (page->write_failed)
+			result.skippedFailedPages = true;
+		return false;
+	}
+	return page->modified
+		|| (testMapModifications && vm_test_map_modification(page));
 }
 
 
 /*!	vm_page_write_modified_page_range() one transfer at a time, waited for:
 	what it does when it cannot get the memory for more.
 */
-static status_t
+static void
 write_modified_page_range_synchronously(struct VMCache* cache,
-	uint32 firstPage, uint32 endPage, bool testMapModifications)
+	uint32 firstPage, uint32 endPage, bool testMapModifications,
+	bool failedPages, PageWriteResult& result)
 {
 	static const uint32 kMaxPages = 256;
 	uint32 maxPages = kMaxPages;
@@ -1175,9 +1242,8 @@ write_modified_page_range_synchronously(struct VMCache* cache,
 		maxPages = 1;
 	}
 
-	PageWriteResult result;
 	uint32 position = firstPage;
-	while (true) {
+	while (!result.failures->ShouldStop()) {
 		// Always look the position up again: the pages may have changed while
 		// the cache was unlocked.
 		PageWriteTransfer transfer;
@@ -1188,7 +1254,8 @@ write_modified_page_range_synchronously(struct VMCache* cache,
 			if (page->cache_offset >= endPage)
 				break;
 
-			if (page_needs_write(page, testMapModifications)) {
+			if (page_needs_write(page, testMapModifications, failedPages,
+					result)) {
 				DEBUG_PAGE_ACCESS_START(page);
 				bool added = true;
 				if (count == 0)
@@ -1208,65 +1275,40 @@ write_modified_page_range_synchronously(struct VMCache* cache,
 			break;
 
 		cache->Unlock();
+		const bigtime_t started = system_time();
 		transfer.Schedule(0);
 		cache->Lock();
 
-		finish_transfer(transfer, wrappers, 0, result);
+		finish_transfer(transfer, wrappers, 0, started, result);
 	}
 
 	if (wrappers != &stackWrapper)
 		delete[] wrappers;
-
-	return result.error;
 }
 
 
-/*!	Writes a range of modified pages of a cache to disk.
-	You need to hold the VMCache lock when calling this function.
-	Note that the cache lock is released in this function.
-	\param cache The cache.
-	\param firstPage Offset (in page size units) of the first page in the range.
-	\param endPage End offset (in page size units) of the page range. The page
-		at this offset is not included.
-	\param testMapModifications Whether to invoke vm_test_map_modification()
-		to find modified pages that haven't yet been marked as modified.
-	\return An error when a page of the range could not be written. That page
-		is still modified, so the next call tries it again and fails again.
-		Pages that are busy are skipped: the page writer may be writing them.
-		Who must know how that ends calls vm_page_wait_for_writes() after this,
-		without a file system lock held.
+/*!	vm_page_write_modified_page_range() with asynchronous writes, in two runs:
+	one is written while the next is collected and scheduled. (The caller's
+	reference to the cache keeps its store, which may be on its way out: no
+	references of our own.)
 */
-status_t
-vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
-	uint32 endPage, bool testMapModifications)
+static void
+write_modified_page_range_in_runs(PageWriterRun* runs, struct VMCache* cache,
+	uint32 firstPage, uint32 endPage, bool testMapModifications,
+	bool failedPages, PageWriteResult& result)
 {
-	// Asynchronous writes, in runs: one is written while the next is
-	// collected and scheduled. (The caller's reference to the cache keeps
-	// its store, which may be on its way out: no references of our own.)
-	static const uint32 kMaxPages = 256;
-	static const uint32 kMaxTransfers = 32;
-	const uint32 allocationFlags = HEAP_DONT_WAIT_FOR_MEMORY
-		| HEAP_DONT_LOCK_KERNEL_SPACE;
-
-	PageWriterRun* runs = new(malloc_flags(allocationFlags)) PageWriterRun[2];
-	if (runs == NULL
-		|| runs[0].Init(kMaxPages, kMaxTransfers, allocationFlags, false)
-			!= B_OK
-		|| runs[1].Init(kMaxPages, kMaxTransfers, allocationFlags, false)
-			!= B_OK) {
-		delete[] runs;
-		return write_modified_page_range_synchronously(cache, firstPage,
-			endPage, testMapModifications);
-	}
-
-	PageWriteResult result;
 	PageWriterRun* pendingRun = NULL;
 	uint32 nextRun = 0;
 	uint32 position = firstPage;
 	bool atEnd = false;
-	while (!atEnd) {
+	bool lastRunWritten = false;
+	while (!atEnd && !result.failures->ShouldStop()) {
 		PageWriterRun& run = runs[nextRun];
 		run.PrepareNextRun();
+
+		// Pages that failed go one by one until the disk writes them again:
+		// each of them can take long to fail.
+		const uint32 maxPages = failedPages && !lastRunWritten ? 1 : UINT32_MAX;
 
 		atEnd = true;
 		VMCachePagesTree::Iterator it
@@ -1275,9 +1317,11 @@ vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
 			if (page->cache_offset >= endPage)
 				break;
 
-			if (page_needs_write(page, testMapModifications)) {
+			if (page_needs_write(page, testMapModifications, failedPages,
+					result)) {
 				DEBUG_PAGE_ACCESS_START(page);
-				const bool added = run.AddPage(page);
+				const bool added
+					= run.PageCount() < maxPages && run.AddPage(page);
 				DEBUG_PAGE_ACCESS_END(page);
 				if (!added) {
 					// the run is full: the next one starts with this page
@@ -1293,8 +1337,11 @@ vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
 
 		cache->Unlock();
 		run.Start(0);
-		if (pendingRun != NULL)
+		if (pendingRun != NULL) {
+			const uint32 failedBefore = result.failed;
 			pendingRun->Finish(result);
+			lastRunWritten = result.failed == failedBefore;
+		}
 		cache->Lock();
 
 		pendingRun = &run;
@@ -1306,9 +1353,98 @@ vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
 		pendingRun->Finish(result);
 		cache->Lock();
 	}
+}
+
+
+/*!	Writes a range of modified pages of a cache to disk.
+	You need to hold the VMCache lock when calling this function.
+	Note that the cache lock is released in this function.
+	The pages whose last write failed come last: when the disk refuses them
+	again, the others are written.
+	\param cache The cache.
+	\param firstPage Offset (in page size units) of the first page in the range.
+	\param endPage End offset (in page size units) of the page range. The page
+		at this offset is not included.
+	\param testMapModifications Whether to invoke vm_test_map_modification()
+		to find modified pages that haven't yet been marked as modified.
+	\param _failures When to give up. Can be \c NULL; who writes back many
+		caches of one disk uses the same object for all of them.
+	\return An error when a page of the range could not be written. That page
+		is still modified, so the next call tries it again and fails again.
+		After too many errors the rest of the range is not tried at all.
+		Pages that \a _failures wants to be skipped are no error.
+		Pages that are busy are skipped: the page writer may be writing them.
+		Who must know how that ends calls vm_page_wait_for_writes() after this,
+		without a file system lock held.
+*/
+status_t
+vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
+	uint32 endPage, bool testMapModifications, PageWriteFailures* _failures)
+{
+	if (cache->writing_given_up) {
+		return vm_page_has_unwritten_pages(cache, firstPage, endPage)
+			? B_IO_ERROR : B_OK;
+	}
+
+	static const uint32 kMaxPages = 256;
+	static const uint32 kMaxTransfers = 32;
+	const uint32 allocationFlags = HEAP_DONT_WAIT_FOR_MEMORY
+		| HEAP_DONT_LOCK_KERNEL_SPACE;
+
+	PageWriteFailures ownFailures;
+	PageWriteResult result;
+	result.failures = _failures != NULL ? _failures : &ownFailures;
+	result.failures->BeginFile();
+	if (result.failures->ShouldStop())
+		return result.failures->Error();
+
+	PageWriterRun* runs = new(malloc_flags(allocationFlags)) PageWriterRun[2];
+	if (runs != NULL
+		&& (runs[0].Init(kMaxPages, kMaxTransfers, allocationFlags, false)
+				!= B_OK
+			|| runs[1].Init(kMaxPages, kMaxTransfers, allocationFlags, false)
+				!= B_OK)) {
+		delete[] runs;
+		runs = NULL;
+	}
+
+	for (int32 pass = 0; pass < 2; pass++) {
+		const bool failedPages = pass == 1;
+		if (failedPages && (!result.skippedFailedPages
+				|| result.failures->SkipsFailedPages())) {
+			break;
+		}
+
+		if (runs != NULL) {
+			write_modified_page_range_in_runs(runs, cache, firstPage, endPage,
+				testMapModifications, failedPages, result);
+		} else {
+			write_modified_page_range_synchronously(cache, firstPage, endPage,
+				testMapModifications, failedPages, result);
+		}
+	}
 
 	delete[] runs;
 	return result.error;
+}
+
+
+/*!	Whether a page of the range is modified, or being written (or read).
+	The cache must be locked.
+*/
+bool
+vm_page_has_unwritten_pages(struct VMCache* cache, uint32 firstPage,
+	uint32 endPage)
+{
+	VMCachePagesTree::Iterator it
+		= cache->pages.GetIterator(firstPage, true, true);
+	while (vm_page* page = it.Next()) {
+		if (page->cache_offset >= endPage)
+			break;
+		if (page->busy || page->write_failed || vm_test_map_modification(page))
+			return true;
+	}
+	return false;
 }
 
 
@@ -1316,11 +1452,12 @@ vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
 	The cache must be locked; it is unlocked while this waits.
 	Writing a page can need a lock of its file system, so the caller must not
 	hold one: the write could then never end.
+	\param _waited Set to \c true, if there was such a page.
 	\return \c true, if the last write of a page in the range failed.
 */
 bool
 vm_page_wait_for_writes(struct VMCache* cache, uint32 firstPage,
-	uint32 endPage)
+	uint32 endPage, bool* _waited)
 {
 	bool failed = false;
 	uint32 position = firstPage;
@@ -1339,6 +1476,8 @@ vm_page_wait_for_writes(struct VMCache* cache, uint32 firstPage,
 		if (page->busy && page->busy_io) {
 			// Once per page: a file that is written all the time must not
 			// keep us here.
+			if (_waited != NULL)
+				*_waited = true;
 			cache->WaitForPageEvents(page, PAGE_EVENT_NOT_BUSY, true);
 			page = cache->LookupPage(offset << PAGE_SHIFT);
 		}
@@ -1350,15 +1489,20 @@ vm_page_wait_for_writes(struct VMCache* cache, uint32 firstPage,
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*!	You need to hold the VMCache lock when calling this function.
 	Note that the cache lock is released in this function.
+	See vm_page_write_modified_page_range().
 */
 status_t
-vm_page_write_modified_pages(VMCache *cache)
+vm_page_write_modified_pages(VMCache* cache, PageWriteFailures* failures)
 {
 	return vm_page_write_modified_page_range(cache, 0,
-		(cache->virtual_end + B_PAGE_SIZE - 1) >> PAGE_SHIFT);
+		(cache->virtual_end + B_PAGE_SIZE - 1) >> PAGE_SHIFT, true, failures);
 }
+// SPDX-SnippetEnd
 
 
 /*!	Schedules the page writer to write back the specified \a page.
@@ -1484,13 +1628,12 @@ ModifiedPageQueue::IsOverQuota(page_num_t additionalPages)
 		fLastReportedEstimatedWriteDuration = estimatedWriteDuration;
 	}
 
-	bigtime_t additionalPagesDuration = fLastAveragePageWriteDuration * additionalPages;
-	if ((estimatedWriteDuration + additionalPagesDuration)
-			> PAGES_FLUSH_DURATION_LOCAL_QUOTA)
-		return true;
-
-	return ((atomic_get64(&sGlobalEstimatedWriteDuration) + additionalPagesDuration)
-		> PAGES_FLUSH_DURATION_GLOBAL_QUOTA);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return PageWriteQuota::IsOver(writablePages, fLastAveragePageWriteDuration,
+		additionalPages, atomic_get64(&sGlobalEstimatedWriteDuration));
+	// SPDX-SnippetEnd
 }
 
 

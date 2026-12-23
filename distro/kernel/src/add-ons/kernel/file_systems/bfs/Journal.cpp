@@ -1095,16 +1095,8 @@ Journal::_FlushLog(bool canWait, bool flushBlocks, bool alreadyLocked)
 			FATAL(("writing current log entry failed: %s\n", strerror(status)));
 	}
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
-	if (flushBlocks) {
-		// (a log entry that could not be written stays an error)
-		status_t flushStatus = fVolume->FlushDevice();
-		if (status == B_OK)
-			status = flushStatus;
-	}
-	// SPDX-SnippetEnd
+	if (flushBlocks)
+		status = fVolume->FlushDevice();
 
 	recursive_lock_unlock(&fLock);
 	return status;

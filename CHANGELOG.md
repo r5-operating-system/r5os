@@ -23,17 +23,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Those pages kept counting for the quota of modified pages, and `write()` waits for that quota without a time limit. This explains the installer that did not go on. It is not measured.
 - `fsync()` skipped pages the page writer was writing at that time, so it could return before such a write failed.
 - In low memory the kernel freed files whose pages could not be written, and the data with them.
-- BFS: `sync` lost the error of a log entry that could not be written when the blocks after it could.
 
-**What changed.** `docs/KERNEL.md`, "Writes that fail", describes the rules. In short: pages of a failed group are written one by one, a page that still fails is marked and kept, tried again with pauses of 0.5 to 5 s, logged in one line per 10 s, and no longer counts for the quota. `fsync()`, `msync()` and unmount return the error each time. More than 128 MB of such pages on one disk (1/32 of the memory if that is less) makes `write()` to it fail. In low memory a file with such pages is kept.
+**What changed.** `docs/KERNEL.md`, "Writes that fail", describes the rules. In short: pages of a failed group are written one by one, a page that still fails is marked and kept, tried again with pauses, logged in one line per 10 s, and no longer counts for the quota. `fsync()`, `msync()` and unmount return the error each time. More than 128 MB of such pages on one disk (1/32 of the memory if that is less) makes `write()` to it fail. In low memory a file with such pages is kept. `fsync()` and `sync()` give up after 16 failures in a row in a file, and `sync()` leaves a disk that took nothing for 30 s, so a shutdown ends. On exFAT a file with a bad page can be made shorter.
 
 **Chosen path.** Haiku's current source has the same faults. RenkuOS (merged pull requests 1774 and 1593) ends the wait with an error when nothing could be written for 5 s, and logs once per 10 s; the log interval is the same here, no code was taken. It does not separate the bad page from the good ones. Linux reports the error once and then marks the page as written; R5 keeps the page, so a second `fsync()` fails too.
 
-**A mistake on the way.** The first version left the group in the queue and tried its pages one by one later. The host test showed that good pages behind more than 32 bad ones then had to wait for a long time, or for ever. Now the group is written one by one at once.
+**A mistake on the way.** The first version left the group in the queue and tried its pages one by one later. The host test showed that good pages behind more than 32 bad ones then had to wait for a long time, or for ever. Now the group is written one by one at once. Two independent reviews of the second version found more: a bus reset of 1 s made the disk look so slow that `write()` waited for ever with nothing to write; `sync()` on a disk that fails by timeout could take hours; low memory could free a file while its last write was failing; and the page writer went through the whole queue for each 32 pages it tried again. The host test now has a clock and the quota, and fails for each of the old rules.
 
-**Limits.** Errors of the disk's own write cache (`B_FLUSH_DRIVE_CACHE`) are still not reported by `sync` and `fsync()` on BFS. A forced unmount loses what could not be written.
+**Limits.** Errors of the disk's own write cache (`B_FLUSH_DRIVE_CACHE`) are still not reported by `sync` and `fsync()` on BFS. A forced unmount loses what could not be written. A disk that refuses metadata can still cause a kernel panic on BFS ([#5847](https://github.com/r5-operating-system/r5os/issues/5847)), and `fsync()` on BFS does not write the journal.
 
-**Tested.** The host test `scripts/test-page-write-retry.cpp` passes; it covers the pauses and a model of the page writer, not the kernel code itself. Not built into an image, not run in QEMU or on hardware.
+**Tested.** The host test `scripts/test-page-write-retry.cpp` passes; it covers the rules and a model of the page writer and of `sync()`, not the kernel code itself. Not built into an image, not run in QEMU or on hardware.
 
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 

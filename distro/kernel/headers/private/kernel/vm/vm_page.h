@@ -55,13 +55,17 @@ page_num_t vm_page_num_unused_pages(void);
 void vm_page_get_stats(system_info *info);
 phys_addr_t vm_page_max_address();
 
-status_t vm_page_write_modified_page_range(struct VMCache *cache,
-	uint32 firstPage, uint32 endPage, bool testMapModifications = true);
-status_t vm_page_write_modified_pages(struct VMCache *cache);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+status_t vm_page_write_modified_page_range(struct VMCache *cache,
+	uint32 firstPage, uint32 endPage, bool testMapModifications = true,
+	class PageWriteFailures* failures = NULL);
+status_t vm_page_write_modified_pages(struct VMCache *cache,
+	class PageWriteFailures* failures = NULL);
 bool vm_page_wait_for_writes(struct VMCache* cache, uint32 firstPage,
+	uint32 endPage, bool* _waited = NULL);
+bool vm_page_has_unwritten_pages(struct VMCache* cache, uint32 firstPage,
 	uint32 endPage);
 // SPDX-SnippetEnd
 void vm_page_schedule_write_page(struct vm_page *page);
