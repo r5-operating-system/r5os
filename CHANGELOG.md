@@ -34,6 +34,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
 
+## 2026-12-23 - Notifications and the print servers: a wider black line
+
+**Problem.** In R5 the black line of these icons was too light: Icon-O-Matic's Check panel measured 77 % for Notifications and 76 % for print_server, where 90 % is the limit. Haiku's renderer mixes colors with gamma 2.2, so a line narrower than a pixel comes out lighter than in the Python drawing.
+
+**What changed.** The line is 2.5 units wide in place of 2, before the icon is made smaller. The drawings are the same. `print_addon_server` and `notification_server` use the same two icons.
+
+**Tested.** Built, and seen in QEMU (KVM, 1280x800) on the Notifications page of Settings. Icon-O-Matic's Check panel in R5 measures the outline at 100 % for both. `--check` passes.
+
 ## 2026-12-23 - Shared, Downloads, System and the boot disk: new icons
 
 **Problem.** Shared looked like any other folder, Downloads showed a floppy disk, and the system folder showed Haiku's leaf. The boot disk looked like every other drive.
