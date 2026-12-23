@@ -47,7 +47,7 @@ def main() -> int:
     for name in ("SkiaGpu.cpp", "SkiaGpu.h", "SkiaPainter.cpp",
             "SkiaPainter.h", "SkiaShaders.h", "SkiaText.cpp", "SkiaDrawingEngine.cpp",
             "SkiaDrawingEngine.h", "DrawCompare.cpp", "DrawCompare.h",
-            "SkiaOffscreen.cpp", "SkiaRasterBlend.cpp", "SkiaRasterBlend.h",
+            "MemoryRows.h", "SkiaOffscreen.cpp", "SkiaRasterBlend.cpp", "SkiaRasterBlend.h",
             "PipelineDump.cpp", "PipelineDump.h"):
         copy("skia/" + name, local / name)
     app = HAIKU / "src" / "servers" / "app"
