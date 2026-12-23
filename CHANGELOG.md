@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Build: the package scripts find their libraries without an export
+
+**Problem.** `scripts/pin-mesa-packages.sh` stopped the build with "cannot open shared object file: libroot_build.so" ([#5523](https://github.com/r5-operating-system/r5os/issues/5523), [#5544](https://github.com/r5-operating-system/r5os/issues/5544)). `package_repo` looks for its libraries in the worktree that linked it, and that worktree was gone. Both ways through the script had this, not only the one without the HaikuPorts cache.
+
+**What changed.** `pin-mesa-packages.sh` sets `LD_LIBRARY_PATH` to the tree it works on. So does `install-mesa-packages.sh`, which every build runs last, with `bfs_shell` and `package`. `scripts/ci/fetch-packages.sh` already did.
+
+**Tested.** In a separate Haiku tree in WSL, with the tools linked through a worktree path that was then removed: the old `pin-mesa-packages.sh` stops with this error with and without the cache file, the new one writes both repositories. As the cache file I used a copy of `r5-haikuports.repo`. **Not tested:** `install-mesa-packages.sh` was only checked for syntax, and no full build was made.
+
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 
 **Problem.** The whole Intel path was read against Linux 6.18 and the reference trace before step I8 (#5628, #5263). Found, by reading:
