@@ -788,3 +788,15 @@ The archives had Haiku's parcel with a flag. The owner asked for icons based on 
 ![Archives](icon-perspective/archives.png)
 
 `scripts/generate-archive-icons.py` writes them (`docs/ICONS.md`, "Archives").
+
+## 33. Backgrounds, video, power_daemon, VirtualMemory, Input, DeviceManager and Time (23 Dec 2026)
+
+Old objects (the video tape, the lamp, the chip, the roll of wallpaper) and three pairs of programs with the same icon: Media and Input, Devices and DeviceManager, Clock and Time. Of each pair one program keeps the icon: Media, Devices and Clock. Each subject has three sketches, A to G; Haiku's icon is at the left.
+
+![Round 1](icon-perspective/computer7-round1.png)
+
+**Chosen (owner, 23 Dec 2026): A3, B3, C2, D1, E1, F2 and G3.** The lines of Haiku's brush and mouse are wider than in the sketches: at 32 pixels A3 and E1 had 81 % of their outline dark, and 90 % is the limit.
+
+![Chosen](icon-perspective/computer7.png)
+
+`scripts/generate-computer-icons.py` writes them (`docs/ICONS.md`).
