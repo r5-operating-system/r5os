@@ -7,6 +7,7 @@
 
 
 #include "CompositorPrivate.h"
+#include "CompositorScanout.h"
 
 
 //	#pragma mark - direct access (M11 step 5, decision 9)
@@ -34,6 +35,17 @@ Compositor::DirectAccessStarting()
 		// frame in the compositor's memory is not shown in the pause.
 		if (_FrameWritesScreen())
 			_DrainComposeSlots();
+		// #5633, 27 (gpu_page_flip): the program writes the boot frame
+		// buffer, so the display shows that one again. The imports go; the
+		// first frame after the pause makes them, and the second buffer,
+		// again.
+		if (_FlipActive()) {
+			if (atomic_get(&fGpuBusy) != 0)
+				_ScanExtraForget("direct window");
+			else
+				_ScanoutFree(fVulkan);
+			fScanExtra->flip.failedGeneration = 0;
+		}
 	}
 	_RebindEngines(false);
 	{
@@ -1141,15 +1153,18 @@ Compositor::SharePresent(team_id team, int32 viewToken, int32 shareId,
 		status_t status = _ShareCheck(share, index);
 		if (status != B_OK)
 			return status;
-		if (share->fifo && share->pending >= 0
-			&& (int32)index != share->current
-			&& (int32)index != share->pending
-			&& !_ShareQueued(share, index)
+		bool shown = (int32)index == share->current
+			|| (int32)index == share->pending;
+		// #5633, 28: an image that waits in the queue or was not given back
+		// yet is not the program's to present. It became pending as well,
+		// and went back twice.
+		if (!shown && _ShareHeld(share, index))
+			return B_BAD_VALUE;
+		if (share->fifo && share->pending >= 0 && !shown
 			&& share->queuedCount < share->count) {
 			// M1: FIFO, nothing is overtaken
 			share->queued[share->queuedCount++] = (int32)index;
-		} else if ((int32)index != share->current
-			&& (int32)index != share->pending) {
+		} else if (!shown) {
 			if (share->pending >= 0) {
 				Share::Image& old = share->images[share->pending];
 				old.retiring = true;
