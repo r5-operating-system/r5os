@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Several threads can use setlocale() at the same time
+
+**Problem.** A program with several threads could stop with a double free in `ICUCollateData` ([#5620](https://github.com/r5-operating-system/r5os/issues/5620)). `setlocale()` had no lock at all, down to the ICU add-on of libroot: two threads could both delete the same collator, and a third could still be comparing strings with it. A program does not have to call `setlocale()` for this. libstdc++ switches the locale to "C" and back for every floating-point number it reads from a stream. Haiku has the same fault.
+
+**What changed.**
+
+- One `setlocale()` that changes something runs at a time. Asking for the name does not wait for it, because ICU asks for the name while a locale is being set.
+- The names, the character set and the ICU locale are copied under a short lock, which is never held while ICU runs. A comparison keeps the collator it started with.
+- The text that `setlocale(…, NULL)` and `nl_langinfo(CODESET)` return belongs to the thread that asked. It is valid until that thread asks again.
+- Both locks are set up again in the child after `fork()`.
+
+The functions and their signatures did not change. The changed classes are private to libroot and its ICU add-on, which are always built together.
+
+**Limits.** The locale still belongs to the whole program, as POSIX says. While libstdc++ reads a number, another thread can briefly see "C", and two such readings that overlap can leave "C" behind. That is in libstdc++, not in libroot.
+
+**Tested.** `scripts/test-setlocale-race.sh` runs the real source files on the host with a stand-in for ICU. The old files fail: AddressSanitizer reports the double free, ThreadSanitizer the race. The new files pass both. Every ICU file of the add-on compiles with the cross compiler. **Not tested:** in R5. `scripts/setlocale-race-guest.sh` does that in QEMU. Setting the locale in the child of a program with threads was not tested either.
+
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 
 **Problem.** The whole Intel path was read against Linux 6.18 and the reference trace before step I8 (#5628, #5263). Found, by reading:

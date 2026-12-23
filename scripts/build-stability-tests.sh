@@ -82,6 +82,9 @@
 #   spinner_click_test             one BSpinner; where its + button is
 #                                  and every value (GitHub #3698,
 #                                  scripts/spinner-click-guest.sh)
+#   setlocale_stress               setlocale(), numbers from streams and
+#                                  strcoll() from several threads (GitHub
+#                                  #5620, scripts/setlocale-race-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -164,6 +167,8 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/strtod_l_test" \
 	"$WIN/distro/tests/kernel/strtod_l_test.cpp" \
 	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -std=c++17 -o "$OUT/setlocale_stress" \
+	"$WIN/distro/tests/libroot/setlocale_stress.cpp"
 "$CXX" -O2 -Wall -o "$OUT/utime_ctime_test" \
 	"$WIN/distro/tests/kernel/utime_ctime_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/wcstoimax_test" \
