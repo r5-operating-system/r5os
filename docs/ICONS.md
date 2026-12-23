@@ -406,8 +406,11 @@ Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 34) a serve
 | registrar | A list with check marks |
 | syslog_daemon | A page of the log |
 | debug_server | A ladybug; the crash window keeps Haiku's own ladybug |
+| bluetooth_server | The board of the Bluetooth program; the Deskbar symbol is not changed |
+| keystore_server | Haiku's padlock, also in the window that asks for access to a key |
+| notification_server | A notification with a red mark |
 
-`scripts/generate-server-icons.py` writes them, and `scripts/generate-computer-icons.py` writes package_daemon and power_daemon; `--check` fails when one differs. bluetooth_server, keystore_server and notification_server keep their own icons. A new server gets this server with its own object.
+`scripts/generate-server-icons.py` writes them, and `scripts/generate-computer-icons.py` writes package_daemon and power_daemon; `--check` fails when one differs. Bluetooth and Notifications in Settings keep the icon without the server. A new server gets this server with its own object.
 
 The icon of a USB floppy drive is a dark drive with a blue disk in it, in place of a floppy disk with the USB sign. It is `kFloppyIcon` in R5's copy of `icons.h` of the usb_disk driver. Tracker's `R_FloppyIcon`, which no program uses, is the same picture. `scripts/generate-computer-icons.py` writes both.
 

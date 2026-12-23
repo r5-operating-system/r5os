@@ -817,7 +817,7 @@ The owner then asked whether the other daemons should not change too. Eleven sti
 
 ![Round 3](icon-perspective/servers-round3.png)
 
-**Chosen: K2**, the USB stick. The envelope of mail_daemon also replaces the dove in the notification of new mail (owner). All of them:
+**Chosen: K2**, the USB stick. The envelope of mail_daemon also replaces the dove in the notification of new mail (owner). The owner then asked for the server behind bluetooth_server, keystore_server and notification_server too. All of them:
 
 ![Chosen](icon-perspective/servers.png)
 

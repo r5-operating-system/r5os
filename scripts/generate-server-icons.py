@@ -19,6 +19,9 @@ in front (owner, 23 Dec 2026, docs/design/ICON-PERSPECTIVE.md, section 34):
 	syslog_daemon       a page of the log
 	debug_server        a ladybug
 	mount_server        a USB stick
+	bluetooth_server    the board of the Bluetooth program
+	keystore_server     Haiku's padlock
+	notification_server a notification with a red mark
 
 package_daemon and power_daemon are in scripts/generate-computer-icons.py.
 
@@ -45,10 +48,13 @@ def _load(name, file):
 
 computer = _load("computer_icons", "generate-computer-icons.py")
 packages, modern, floor = computer.packages, computer.modern, computer.floor
+programs = _load("program_icons", "generate-program-icons.py")
+prints = _load("print_icons", "generate-print-icons.py")
 info, old, solid, linear = computer.info, computer.old, computer.solid, computer.linear
 _mix, _box, WHITE, SHADE = computer._mix, computer._box, computer.WHITE, computer.SHADE
 IDENTITY, tube = floor.IDENTITY, modern._tube
 
+LOCK, KEYSTORE_SHAPES = range(18, 27), 27	# in Haiku's icon, after the hand
 PAPER, GREY = (250, 251, 253), (130, 142, 162)
 LINE = 2.0
 
@@ -201,35 +207,68 @@ def mount_server() -> bytes:
 	return with_server(modern.usb_stick((42, 61), 1.35), (1.072, -6.81, -4.58))
 
 
+def bluetooth_server() -> bytes:
+	board = programs.bluetooth(line=3)			# made smaller, and its line with it
+	count = len(floor._Hvif(board).shapes)
+	return with_server(floor.subset(board, range(1, count), count), (1.084, -5.37, -4.65),
+		floor.scaled(0.6, 23.5, 25))
+
+
+def keystore_server() -> bytes:
+	lock = floor.subset(modern.haiku_icon("haiku/src/servers/keystore/keystore_server.rdef"),
+		LOCK, KEYSTORE_SHAPES)
+	return with_server(floor.restroked(lock, {0: 6, 7: 6}), (1.081, -5.26, -4.64),
+		floor.scaled(0.86, 17, 20))
+
+
+def notification_server() -> bytes:
+	parts, at = card(29, 19, 3)
+	line, program = prints.NORMAL
+	picture = [at(0.17, 0.2), at(0.42, 0.2), at(0.42, 0.8), at(0.17, 0.8)]
+	parts += [_row(at, 0, 0, 0.08, 1, line), (picture, linear(picture, *program)),
+		_row(at, 0.5, 0.24, 0.92, 0.42, prints.TITLE), _row(at, 0.5, 0.58, 0.8, 0.74, prints.TEXT)]
+	(x, y), radius = at(0.95, 0.02), 7
+	mark = ellipse(x, y, radius, radius, 32)
+	parts += [(ellipse(x, y, radius + 2.2, radius + 2.2, 32), floor.BLACK),
+		(mark, linear(mark, *prints.MARK)),
+		([(x - 1.5, y - 4.7), (x + 1.5, y - 4.7), (x + 1, y + 1.1), (x - 1, y + 1.1)],
+			solid(WHITE)),
+		(ellipse(x, y + 3.5, 1.4, 1.4, 14), solid(WHITE))]
+	return with_server(floor.icon(parts), (1.048, -4.13, -4.48))
+
+
 # --- writing ----------------------------------------------------------------------
 
-DESKTOP, REST = "distro/desktop/", "distro/rest/"
-MEDIA, SMB = "distro/media/", "distro/smb/"
-SERVERS = "src/servers/"
-# the icon, where R5's copy goes, the rdef, whether shapes of Haiku's are in
-# it, the object
+DESKTOP, REST, MEDIA, SMB = (f"distro/{tree}/src/servers/"
+	for tree in ("desktop", "rest", "media", "smb"))
+# the icon, R5's rdef, whether shapes of Haiku's are in it, the object
 ICONS = (
-	(app_server, DESKTOP, "app/app_server.rdef", True, "Haiku's three blocks"),
-	(input_server, REST, "input/input_server.rdef", True, "Haiku's mouse"),
-	(launch_daemon, REST, "launch/LaunchDaemon.rdef", False, "a start sign"),
-	(mail_daemon, REST, "mail/mail_daemon.rdef", False, "an envelope"),
-	(media_server, MEDIA, "media/media_server.rdef", False, "a note"),
-	(media_addon_server, MEDIA, "media_addon/media_addon_server.rdef", False, "a puzzle piece"),
-	(midi_server, MEDIA, "midi/midi_server.rdef", False, "piano keys"),
-	(net_server, REST, "net/net_server.rdef", True, "Haiku's globe"),
-	(registrar, DESKTOP, "registrar/registrar.rdef", False, "a list"),
-	(syslog_daemon, REST, "syslog_daemon/SyslogDaemon.rdef", False, "a page of the log"),
-	(debug_server, REST, "debug/debug_server.rdef", False, "a ladybug"),
-	(mount_server, SMB, "mount/mount_server.rdef", False, "a USB stick"),
+	(app_server, DESKTOP + "app/app_server.rdef", True, "Haiku's three blocks"),
+	(input_server, REST + "input/input_server.rdef", True, "Haiku's mouse"),
+	(launch_daemon, REST + "launch/LaunchDaemon.rdef", False, "a start sign"),
+	(mail_daemon, REST + "mail/mail_daemon.rdef", False, "an envelope"),
+	(media_server, MEDIA + "media/media_server.rdef", False, "a note"),
+	(media_addon_server, MEDIA + "media_addon/media_addon_server.rdef", False, "a puzzle piece"),
+	(midi_server, MEDIA + "midi/midi_server.rdef", False, "piano keys"),
+	(net_server, REST + "net/net_server.rdef", True, "Haiku's globe"),
+	(registrar, DESKTOP + "registrar/registrar.rdef", False, "a list"),
+	(syslog_daemon, REST + "syslog_daemon/SyslogDaemon.rdef", False, "a page of the log"),
+	(debug_server, REST + "debug/debug_server.rdef", False, "a ladybug"),
+	(mount_server, SMB + "mount/mount_server.rdef", False, "a USB stick"),
+	(bluetooth_server, "distro/bluetooth/server/bluetooth_server.rdef", False,
+		"the Bluetooth board"),
+	(keystore_server, "distro/keystore/keystore_server.rdef", True, "Haiku's padlock"),
+	(notification_server, REST + "notification/notification_server.rdef", False,
+		"a notification"),
 )
 
 
 def main() -> int:
 	check = "--check" in sys.argv[1:]
 	status = 0
-	for make, tree, file, haiku_shapes, what in ICONS:
-		path = ROOT / tree / SERVERS / file
-		text = modern.wanted_text(path, "haiku/" + SERVERS + file, make(),
+	for make, file, haiku_shapes, what in ICONS:
+		path = ROOT / file
+		text = modern.wanted_text(path, "haiku/" + file.split("/", 2)[-1], make(),
 			(modern.HAIKU,) if haiku_shapes else (), "A server with " + what,
 			script=pathlib.Path(__file__).name, day="23 Dec 2026")
 		live = path.read_text(encoding="utf-8") if path.is_file() else ""
