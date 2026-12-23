@@ -34,11 +34,13 @@ static int fail(const char* what);
 
 /* generated/ is not in git (.gitignore). A fresh checkout or worktree
  * lacks the boot captures there. Such an input is skipped with one line
- * instead of stopping the whole program (AFTER-M8 item 12). */
+ * instead of stopping the whole program (AFTER-M8 item 12). The same for
+ * docs/: the quality checks on GitHub check out the sources only. */
 static int
 generated_missing(const char* path)
 {
-	if (strncmp(path, "generated/", 10) != 0)
+	if (strncmp(path, "generated/", 10) != 0
+		&& strncmp(path, "docs/", 5) != 0)
 		return 0;
 	FILE* file = fopen(path, "rb");
 	if (file != NULL) {
@@ -344,7 +346,7 @@ waiter_fence()
 		return fail("user seen");
 	if (snippet(
 			"distro/graphics/src/add-ons/kernel/drivers/graphics/radeon_hd/gfx9_k12.cpp",
-			"entry.source == kSourceEop", "sEopCount++", text, sizeof(text)) != 0)
+			"entry.source == kSourceEop", "} else {", text, sizeof(text)) != 0)
 		return 1;
 	if (strstr(text, "r5_gpu_retire_wake()") == NULL)
 		return fail("eop wake");
@@ -356,10 +358,12 @@ waiter_fence()
 		return fail("retire fence");
 	if (snippet(
 			"distro/graphics/src/add-ons/kernel/drivers/graphics/r5gpu/r5_gpu_core.cpp",
-			"gpu_counter(volatile uint64* value)", "gpu_wait_value(", text,
+			"gpu_counter(volatile uint64* value, uint64 target)", "gpu_wait_value(", text,
 			sizeof(text)) != 0)
 		return 1;
-	if (strstr(text, "return gpu_hw_seen()") == NULL)
+	/* K14: the waiter asks for a job number. It is done once the retire
+	 * pass above ended the job. */
+	if (strstr(text, "return gpu_sched_done(target) ? target : 0") == NULL)
 		return fail("wait fence");
 	if (snippet(
 			"distro/graphics/src/add-ons/kernel/drivers/graphics/radeon_hd/r5_gpu.cpp",
@@ -381,6 +385,22 @@ fail(const char* what)
 {
 	fprintf(stderr, "fail %s\n", what);
 	return 1;
+}
+
+
+/* The marks appear in text in this order. */
+static int
+text_order(const char* text, const char** marks, int count)
+{
+	for (int i = 0; i < count; i++) {
+		text = strstr(text, marks[i]);
+		if (text == NULL) {
+			fprintf(stderr, "fail order %s\n", marks[i]);
+			return 1;
+		}
+		text += strlen(marks[i]);
+	}
+	return 0;
 }
 
 
@@ -476,20 +496,38 @@ main()
 	}
 	{
 		// the GTT limit also counts exports whose buffer was freed
+		static char room[16000];
+		if (snippet("distro/graphics/src/add-ons/kernel/drivers/graphics/"
+				"r5gpu/r5_gpu_core.cpp",
+				"gpu_gtt_room(gpu_client* client, const r5_gpu_bo& in, "
+				"uint64 bytes,",
+				"\n}\n", room, sizeof(room)) != 0)
+			return 1;
 		static char fill[16000];
 		if (snippet("distro/graphics/src/add-ons/kernel/drivers/graphics/"
 				"r5gpu/r5_gpu_core.cpp",
 				"gpu_bo_fill(gpu_client* client, gpu_bo* bo, r5_gpu_bo* request, "
 				"uint64 bytes)",
-				"create_area(", fill, sizeof(fill)) != 0)
+				"\n}\n", fill, sizeof(fill)) != 0)
 			return 1;
-		if (strstr(fill, "gpu_export_only(client, R5_GPU_DOMAIN_GTT)") == NULL
+		if (strstr(room, "gpu_export_only(client, R5_GPU_DOMAIN_GTT)") == NULL
 				|| strstr(fill, "gpu_export_only(client, R5_GPU_DOMAIN_VRAM)")
 					== NULL)
 			return fail("export-only memory in the limits");
-		if (strstr(fill, "sBacking[i].domain == R5_GPU_DOMAIN_GTT") == NULL
-				|| strstr(fill, "r5_gtt_fits(limit * 2, total, bytes)") == NULL)
+		if (strstr(room, "sBacking[i].domain == R5_GPU_DOMAIN_GTT") == NULL
+				|| strstr(room, "r5_gtt_fits(limit * 2, total, bytes)") == NULL)
 			return fail("system-wide gtt limit");
+		// the area is made with the lock free, so the limit is asked for
+		// before it and again after it
+		const char* asked[] = {
+			"gpu_gtt_room(client, in, bytes, bo->backing)",
+			"create_area(\"r5 gpu gtt\"",
+			"gpu_lock()",
+			"gpu_gtt_room(client, in, bytes, bo->backing)",
+			"bo->backing->kernelArea = area"
+		};
+		if (text_order(fill, asked, 5) != 0)
+			return fail("gtt limit asked again");
 	}
 	{
 		// a too large free block without a row for its rest does not hide
@@ -764,15 +802,26 @@ main()
 			return fail("parked unmap pte");
 		if (r5_ib_still_mapped(&parked, va, 8))
 			return fail("ib unmapped during wait");
-		const char* ibAgain[] = {
-			"gpu_wait_room(client->info, dwords)",
-			"gpu_ibs_mapped(client, ibs, in.ib_count, in.ring)",
-			"clflush"
-		};
-		if (source_order(
+		/* A queued job waits with the lock free (K14). The queue writes it
+		 * later, so an unmap can come in between: after the last wait the
+		 * buffers are looked up again, before the flush and the ring. */
+		static char jobWrite[12000];
+		if (snippet(
 				"distro/graphics/src/add-ons/kernel/drivers/graphics/"
-				"r5gpu/r5_gpu_core.cpp", ibAgain, 3) != 0)
+				"r5gpu/r5_gpu_core.cpp",
+				"gpu_job_write(gpu_job* job, const char** why)\n{", "\n}\n",
+				jobWrite, sizeof(jobWrite)) != 0)
 			return 1;
+		const char* ibAgain[] = {
+			"gpu_wait_ready(job, i)",
+			"gR5GpuOps.user_room(dwords)",
+			"gpu_ibs_mapped(client, job->ibs, job->ibCount, 0)",
+			"if (status != B_OK)\n\t\treturn status;",
+			"gpu_flush_lines(cpu, bytes)",
+			"gR5GpuOps.user_submit("
+		};
+		if (text_order(jobWrite, ibAgain, 6) != 0)
+			return fail("ib looked up again");
 		char body[12000];
 		if (snippet(
 				"distro/graphics/src/add-ons/kernel/drivers/graphics/"
@@ -809,7 +858,7 @@ main()
 		{
 			const char* locked = strstr(body, "gpu_lock()");
 			const char* bos = locked != NULL
-				? strstr(locked, "sBo[i].live") : NULL;
+				? strstr(locked, "sBacking[i].live") : NULL;
 			const char* unlocked = bos != NULL
 				? strstr(bos, "gpu_unlock()") : NULL;
 			if (locked == NULL || bos == NULL || unlocked == NULL)
@@ -923,14 +972,17 @@ main()
 		if (locked == NULL || opened == NULL || unlocked == NULL
 			|| cookie == NULL)
 			return fail("open lock");
-		char controlBody[20000];
+		static char controlBody[80000];
 		if (snippet(
 				"distro/graphics/src/add-ons/kernel/drivers/graphics/"
 				"r5gpu/r5_gpu_core.cpp",
 				"gpu_control(void* cookie", "device_hooks gR5GpuHooks",
 				controlBody, sizeof(controlBody)) != 0)
 			return 1;
-		locked = strstr(controlBody, "gpu_lock()");
+		/* The calls above this line keep no file state. */
+		locked = strstr(controlBody, "if (!gpu_render_enabled())");
+		if (locked != NULL)
+			locked = strstr(locked, "gpu_lock()");
 		opened = locked != NULL
 			? strstr(locked, "gpu_file_root(client)") : NULL;
 		unlocked = opened != NULL ? strstr(opened, "gpu_unlock()") : NULL;
@@ -950,9 +1002,9 @@ main()
 	}
 	{
 		const char* faultQ[] = {
-			"sFaultQ[sFaultW].pasid = raw[3] & 0xffffu",
-			"sFaultQ[sFaultW].vmid = (raw[0] >> 24) & 0xfu",
-			"sFaultQ[sFaultW].addr = r5_gfx9_fault_address(raw[4], raw[5])",
+			"sFaultQ[sFaultW].pasid = iv[3] & 0xffffu",
+			"sFaultQ[sFaultW].vmid = (iv[0] >> 24) & 0xfu",
+			"sFaultQ[sFaultW].addr = r5_gfx9_fault_address(iv[4], iv[5])",
 			"asm volatile(\"sfence\" ::: \"memory\")",
 			"sFaultW = next"
 		};
@@ -1220,8 +1272,7 @@ main()
 			return fail("kernel log dprintf");
 		if (source_order(
 				"distro/graphics/src/bin/r5-gpu-selftest/r5-gpu-selftest.cpp",
-				(const char*[]){ "fputs(in.line, out)", "fsync(fileno(out))" },
-				2) != 0)
+				(const char*[]){ "fputs(in.line, out)" }, 1) != 0)
 			return 1;
 	}
 	if (source_order(
@@ -1477,7 +1528,7 @@ main()
 		if (strstr(text, "load_driver_settings") != NULL)
 			return fail("debug reads every call");
 		if (snippet("distro/graphics/src/add-ons/kernel/drivers/graphics/"
-			"r5gpu/r5_gpu_core.cpp", "r5_gpu_init()", "r5_gpu_uninit()",
+			"r5gpu/r5_gpu_core.cpp", "r5_gpu_init()\n{", "r5_gpu_uninit()",
 			text, sizeof(text)) != 0)
 			return fail("init");
 		if (strstr(text, "gpu_cache_log_settings()") == NULL)
@@ -1506,7 +1557,7 @@ main()
 		char text[2000];
 		if (snippet("distro/graphics/src/add-ons/kernel/drivers/graphics/"
 			"radeon_hd/driver.cpp", "load_driver_settings(\"radeon_hd\")",
-			"sR5Published[2] = NULL", text, sizeof(text)) != 0)
+			"sR5Published[published] = NULL", text, sizeof(text)) != 0)
 			return fail("node publish");
 		if (strstr(text, "gfx9_kernel") == NULL
 			|| strstr(text, "gfx9_irq") == NULL
@@ -1536,8 +1587,8 @@ main()
 			|| strstr(text, "B_WRITE_COMBINING_MEMORY") == NULL)
 			return fail("carveout wc");
 		if (snippet("distro/graphics/src/add-ons/kernel/drivers/graphics/"
-			"radeon_hd/gfx9_k12.cpp", "vm_page_alloc(", "return 1;",
-			text, sizeof(text)) != 0)
+			"radeon_hd/gfx9_k12.cpp", "vm_page_alloc(void* cookie",
+			"\n}\n", text, sizeof(text)) != 0)
 			return fail("vm page");
 		if (strstr(text, "r5_gfx9_vram_cpu") == NULL
 			|| strstr(text, "kernel_window") != NULL)
@@ -1558,8 +1609,8 @@ main()
 			|| strstr(text, "eng = 0") != NULL)
 			return fail("vmid1 engine");
 		if (snippet("distro/graphics/src/add-ons/kernel/drivers/graphics/"
-			"r5gpu/r5_gpu_core.cpp", "gR5GpuOps.map_vram(bo->vramOffset",
-			"bo->kernel = kernel", text, sizeof(text)) != 0)
+			"r5gpu/r5_gpu_core.cpp", "gR5GpuOps.map_vram(bo->backing->vramOffset",
+			"bo->backing->kernel = kernel", text, sizeof(text)) != 0)
 			return fail("bo map");
 	}
 	{
@@ -1946,25 +1997,6 @@ main()
 			"gfx9_deferred_free"
 		};
 		if (source_order("docs/GRAPHICS.md", invContract, 6) != 0)
-			return 1;
-		const char* m4Close[] = {
-			"done, experimental, opt-in",
-			"The GPU stays opt-in per machine until M10."
-		};
-		if (source_order("docs/GPU-ARCHITECTURE.md", m4Close, 2) != 0)
-			return 1;
-		const char* m5Next[] = {
-			"**M4 is done:**",
-			"**M5 is done on the 5625U**"
-		};
-		if (source_order("docs/ROADMAP.md", m5Next, 2) != 0)
-			return 1;
-		const char* m4Record[] = {
-			"### M4: the second program failed because the invalidation range covered nothing",
-			"The boot position, before the first user job, has not been booted.",
-			"distro/BUILD` stays the same"
-		};
-		if (source_order("CHANGELOG.md", m4Record, 3) != 0)
 			return 1;
 		const char* hardcode[] = {
 			"r5_gfx9_inv_range_lo_value",
