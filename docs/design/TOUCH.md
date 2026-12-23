@@ -49,7 +49,7 @@ The owner also said that a tap works as a click on the reference convertible sin
 
 | Issue | State on 23 Dec 2026 | What it says |
 |---|---|---|
-| [#4775](https://github.com/r5-operating-system/r5os/issues/4775) | open | A finger on the touch screen does nothing (seen on 1 Dec). The owner reports on 23 Dec that a tap now works |
+| [#4775](https://github.com/r5-operating-system/r5os/issues/4775) | closed on 23 Dec | A finger on the touch screen does nothing (seen on 1 Dec). A tap works since #5594 |
 | [#5671](https://github.com/r5-operating-system/r5os/issues/5671) | open | A Touch screen page in Settings; touch screens are listed on the Mouse page |
 | [#5342](https://github.com/r5-operating-system/r5os/issues/5342) | open | Pinch to zoom in Aomi; R5 delivers no pinch yet |
 | [#4686](https://github.com/r5-operating-system/r5os/issues/4686) | open | Aomi dark mode and scaling; its pinch part moved to #5342 |
