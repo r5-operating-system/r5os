@@ -34,6 +34,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The host test `scripts/test-page-write-retry.cpp` passes; it covers the rules and a model of the page writer and of `sync()`, not the kernel code itself. Not built into an image, not run in QEMU or on hardware.
 
+## 2026-12-23 - Mail: the only account is the default account
+
+**Problem.** After someone added their only mail account in Online accounts, Sendan could not send: "The message could not be sent: General system error". Only Haiku Mail ever wrote down a default account. Sendan marked no account under From, and the message had none.
+
+**What changed.**
+
+- `BMailSettings::DefaultOutboundAccount()` (R5's copy in `distro/mail`) gives the chosen account when it exists and can send, and else the first account that can. Sendan, Haiku Mail, `BEmailMessage` and the mail daemon all ask it. The call and its header are the same.
+- An account whose mail is turned off in Online accounts does not count, because the mail daemon does not send for it. It is no longer listed under From.
+- Sendan always marks one account under From, and sends with that one. It looks again on Send when accounts were added or removed while the message was open.
+- Sending, the address for a read receipt and the read receipt itself choose the account in one place, `sendan_outbound_account()`.
+- Online accounts writes the default down when an account is added or removed, also through Revert.
+- Without an account, a read receipt now says "There is no mail account to send from yet", as Send already did.
+
+**Limit.** When the chosen account is removed while a message is open, the message goes out from the default account without a question.
+
+**Tested.** The changed files compile with the cross compiler. In QEMU, with one mail account and no default chosen: a new message has that account in From, and it is sent. **Not tested:** two accounts, removing the chosen one, and an account with Mail turned off.
+
 ## 2026-12-23 - Tracker: every screen has its wallpaper right after the start
 
 **Problem.** When the desktop starts while a second screen is already on, that screen can stay without a wallpaper ([#5615](https://github.com/r5-operating-system/r5os/issues/5615)). `BDeskWindow::Init()` first ran the inherited `Init()`, which shows the wallpaper and the window, and only then made the list of screens. So the first picture went the old Haiku way: on the main screen only, and without the R5 fields. The views of the other screens were made after that and got no picture until a screen or workspace change, or a new setting. With one screen it is wrong too: a picture saved with Fit, Stretch or Span came back as Fill after a restart, and a picture meant for another screen could be used. This is in R5 since the wallpaper on every screen of 2 December.

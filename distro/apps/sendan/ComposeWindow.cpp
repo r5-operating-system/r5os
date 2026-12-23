@@ -256,6 +256,18 @@ attachment_key_filter(BMessage* message, BHandler** target,
 }
 
 
+void
+sendan_say_no_account(const char* title)
+{
+	BAlert* alert = new BAlert(title,
+		B_TRANSLATE("There is no mail account to send from yet. Add one "
+			"in Accounts" B_UTF8_ELLIPSIS),
+		B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+	alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
+	alert->Go(NULL);
+}
+
+
 ComposeWindow::ComposeWindow()
 	:
 	BWindow(BRect(0, 0, 769, 559), B_TRANSLATE("New message"),
@@ -601,10 +613,9 @@ ComposeWindow::_FillAccounts()
 		delete item;
 
 	BMailAccounts accounts;
-	int32 defaultID = BMailSettings().DefaultOutboundAccount();
 	for (int32 i = 0; i < accounts.CountAccounts(); i++) {
 		BMailAccountSettings* account = accounts.AccountAt(i);
-		if (account == NULL || !account->HasOutbound())
+		if (!sendan_can_send(account))
 			continue;
 		BString label;
 		label << account->Name() << "  \xC2\xB7  " << account->ReturnAddress();
@@ -613,12 +624,16 @@ ComposeWindow::_FillAccounts()
 		BMenuItem* item = new BMenuItem(label.String(), message);
 		item->SetTarget(this);
 		menu->AddItem(item);
-		if (account->AccountID() == defaultID && fAccount < 0)
-			item->SetMarked(true);
 	}
-	int32 wanted = sendan_prefs().sendFrom;
-	if (wanted >= 0)
-		_SelectAccount(wanted);
+	// The account chosen in this window, the one of Settings, or the
+	// default: one of them is always marked, and is the one that sends.
+	const int32 wanted[] = { fAccount, sendan_prefs().sendFrom,
+		BMailSettings().DefaultOutboundAccount() };
+	fAccount = -1;
+	for (size_t i = 0; i < B_COUNT_OF(wanted) && fAccount < 0; i++) {
+		if (wanted[i] >= 0)
+			_SelectAccount(wanted[i]);
+	}
 }
 
 
@@ -1317,8 +1332,8 @@ ComposeWindow::_BuildMail(BEmailMessage* mail)
 	if (fReadReceiptItem->IsMarked()) {
 		// RFC 8098: where the reader's program sends the receipt.
 		BMailAccounts accounts;
-		BMailAccountSettings* account = accounts.AccountByID(fAccount >= 0
-			? fAccount : BMailSettings().DefaultOutboundAccount());
+		BMailAccountSettings* account
+			= sendan_outbound_account(accounts, fAccount);
 		if (account != NULL && account->ReturnAddress() != NULL
 			&& account->ReturnAddress()[0] != '\0') {
 			BString address;
@@ -1566,14 +1581,12 @@ ComposeWindow::_Queue(time_t sendAt)
 	// flags are there, and must see the time with them
 	// (MailDaemonApplication::SendPendingMessages()).
 	BMailAccounts accounts;
-	BMailAccountSettings* account = accounts.AccountByID(fPending->Account());
-	if (account == NULL || !account->HasOutbound()) {
-		account = accounts.AccountByID(
-			BMailSettings().DefaultOutboundAccount());
-		if (account == NULL)
-			return B_ERROR;
+	BMailAccountSettings* account
+		= sendan_outbound_account(accounts, fPending->Account());
+	if (account == NULL)
+		return B_ERROR;
+	if (account->AccountID() != fPending->Account())
 		fPending->SendViaAccount(account->AccountID());
-	}
 	BDirectory directory;
 	status_t status = sendan_outbox_directory(account, &directory);
 	if (status != B_OK)
@@ -1664,21 +1677,15 @@ ComposeWindow::_Send(time_t sendAt)
 		return;
 	}
 	BMailAccounts accounts;
-	bool canSend = false;
-	for (int32 i = 0; i < accounts.CountAccounts(); i++) {
-		if (accounts.AccountAt(i)->HasOutbound())
-			canSend = true;
-	}
-	if (!canSend) {
-		BAlert* alert = new BAlert(B_TRANSLATE("Send"),
-			B_TRANSLATE("There is no mail account to send from yet. Add one "
-				"in Accounts" B_UTF8_ELLIPSIS),
-			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
-			B_WARNING_ALERT);
-		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
-		alert->Go(NULL);
+	BMailAccountSettings* account = sendan_outbound_account(accounts,
+		fAccount);
+	if (account == NULL) {
+		sendan_say_no_account(B_TRANSLATE("Send"));
 		return;
 	}
+	// The accounts changed while this window was open.
+	if (account->AccountID() != fAccount)
+		_FillAccounts();
 
 	// The message goes to the outbox at once, with the time the mail
 	// daemon may send it: the end of Undo, or the time chosen.
