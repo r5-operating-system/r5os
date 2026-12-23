@@ -20,7 +20,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 31). ZIP, RAR and the other archives keep the parcel for now.
 
-**Tested.** Drawn in Python at 16, 32, 48 and 150 pixels; a Python copy of R5's icon renderer gives an outline of 100 % at 32 pixels for both. `--check` passes. **Not tested:** not built and not seen in R5 yet.
+**Tested.** Built (jam_exit 0) and seen in QEMU by the lead: both boxes in Tracker (list and icon view) and on the File types page, the box for packages without an icon of their own in SoftwareUpdater and HaikuDepot, and an `.hpkg` opens HaikuDepot. Icon-O-Matic's Check panel gives an outline of 100 % for both. **Limit:** the packages that come with the image have no file type, so Tracker still shows those as plain files, as it did before ([#5782](https://github.com/r5-operating-system/r5os/issues/5782)).
 
 ## 2026-12-23 - The boot disk has no mark again
 
