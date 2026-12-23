@@ -37,6 +37,7 @@
 
 #include <package/PackageInfo.h>
 
+#include <package/PackageSource.h>
 #include <SHA256.h>
 
 
@@ -389,6 +390,8 @@ r5_update_install_offline(const char* targetRoot, const char* const* packages,
 			remove_new_files(plan, i, packagesDir);
 			return status;
 		}
+		// an update of R5's own; without the mark it is only not known
+		BPackageKit::BPrivate::PackageSource::SetToR5(target.Path());
 	}
 
 	// 2. The state folder with the old list, named as package_daemon names

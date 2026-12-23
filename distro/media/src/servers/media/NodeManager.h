@@ -205,6 +205,16 @@ private:
 			DormantFlavorList	fDormantFlavors;
 			PathMap				fPathMap;
 			NodeMap				fNodeMap;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+public:
+			// the equalizer (issue #5687)
+			DefaultManager*		Defaults() const
+									{ return fDefaultManager; }
+
+private:
+// SPDX-SnippetEnd
 			DefaultManager*		fDefaultManager;
 };
 

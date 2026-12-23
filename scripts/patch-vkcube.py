@@ -22,6 +22,29 @@ def once(path, old, new):
 
 
 def main():
+    # 13 Dec 2026 (X1 boot 64): cube.c checks every Vulkan call with
+    # assert(!err). Haiku's assert() calls debugger(), so a failed present
+    # opened debug_server's crash alert on the person's desktop during the
+    # window tests, and could leave a core file in their Desktop folder
+    # (DebugServer.cpp, r5_owner_desktop). On R5 a failed check ends vkcube
+    # with a line on stderr and exit status 1 instead, which
+    # r5-wsi-window-test.sh reports as "device lost yes".
+    once(
+        CUBE,
+        """#include "inttypes.h"
+""",
+        """#include "inttypes.h"
+#if defined(VK_USE_PLATFORM_VIEW_RFIVE)
+#include <unistd.h>
+#undef assert
+#define assert(e) \\
+    ((e) ? (void)0 \\
+         : (fprintf(stderr, "vkcube: %s failed (%s:%d)\\n", #e, __FILE__, \\
+               __LINE__), \\
+            fflush(stderr), _exit(1)))
+#endif
+""",
+    )
     once(
         FUNCS,
         """#if defined(VK_USE_PLATFORM_METAL_EXT)

@@ -1,0 +1,267 @@
+R5 (GPU performance round 1, M2, MIT): an OpenGL program on Zink that shares
+its frames with app_server can present without waiting for app_server's
+reply (gpu_zink_async in the driver's settings, off by default; the same
+AS_R5_SHARE_ASYNC handshake and refused semaphore as the Vulkan WSI). With
+it on, the copy into the shared image is recorded before the swap's own
+flush, so a frame is one submit instead of two. A share that was on and
+stopped because an image did not come back in time is tried again, up to
+four times, the wait doubling from one second; before this one timeout
+turned zero-copy off until the program ended. Needs the Zink and EGL
+patches before it in build-radv.sh.
+
+diff --git a/src/egl/drivers/haiku/egl_haiku.cpp b/src/egl/drivers/haiku/egl_haiku.cpp
+--- a/src/egl/drivers/haiku/egl_haiku.cpp
++++ b/src/egl/drivers/haiku/egl_haiku.cpp
+@@ -175,6 +175,8 @@ r5_gl_log(bool toSyslog, const char *format, ...)
+ #define R5_PRESENT_SAMPLES 4096
+ #define R5_PRESENT_REPORT 10000000
+ #define R5_ZINK_SHARE_IMAGES 3u
++#define R5_ZINK_SHARE_RETRIES 4u
++#define R5_ZINK_SHARE_RETRY_US 1000000
+ 
+ typedef int (*r5_zink_fd_to_token_fn)(int fd, uint8_t token[16], uint32_t *id);
+ typedef int (*r5_zink_mark_set_fn)(uint32_t id);
+@@ -202,6 +204,18 @@ struct r5_present {
+    // back first. -1 with an older app_server.
+    sem_id share_wake;
+    uint64_t share_presented[R5_ZINK_SHARE_IMAGES];
++   // GPU performance round 1, M2 (gpu_zink_async): presents without a
++   // reply once app_server said yes to AS_R5_SHARE_ASYNC; app_server
++   // releases share_refused when it refused one. -1: presents with a reply.
++   sem_id share_refused;
++   // The image r5_present_prepare() copied the frame into before the
++   // swap's flush, so the present needs no flush of its own; -1: none.
++   int32 share_prepared;
++   // An active share that stopped (an image did not come back in time)
++   // is tried again later, R5_ZINK_SHARE_RETRIES times, the wait doubling
++   // from R5_ZINK_SHARE_RETRY_US.
++   bigtime_t share_retry_at;
++   uint32_t share_retries;
+    bigtime_t windowStart;
+    uint32_t frames;
+    uint32_t samples;
+@@ -209,6 +223,9 @@ struct r5_present {
+ };
+ 
+ static r5_zink_fd_to_token_fn s_r5_fd_to_token = NULL;
++// GPU performance round 1, M2: gpu_zink_async in the driver's settings
++// (off by default), read with the other EGL settings.
++static bool s_r5_zink_async = false;
+ static r5_zink_mark_set_fn s_r5_mark_set = NULL;
+ static pthread_once_t s_r5_drm_once = PTHREAD_ONCE_INIT;
+ 
+@@ -309,6 +326,11 @@ r5_zink_share_teardown(struct r5_present *present)
+       delete_sem(present->share_wake);
+       present->share_wake = -1;
+    }
++   if (present->share_refused >= 0) {
++      delete_sem(present->share_refused);
++      present->share_refused = -1;
++   }
++   present->share_prepared = -1;
+    present->share_active = false;
+    present->share_id = 0;
+    present->share_width = 0;
+@@ -425,17 +447,38 @@ r5_zink_share_setup(struct r5_present *present, struct pipe_context *pipe,
+          present->share_wake = -1;
+       }
+    }
++   // M2: presents without a reply; an older app_server answers B_ERROR
++   // and every present keeps its reply.
++   if (s_r5_zink_async) {
++      present->share_refused = create_sem(0, "r5 zink refused");
++      if (present->share_refused >= 0) {
++         BPrivate::AppServerLink asyncLink;
++         asyncLink.StartMessage(AS_R5_SHARE_ASYNC);
++         asyncLink.Attach<int32>(viewToken);
++         asyncLink.Attach<int32>(shareId);
++         asyncLink.Attach<int32>(present->share_refused);
++         int32 asyncCode = B_ERROR;
++         if (asyncLink.FlushWithReply(asyncCode) != B_OK
++             || asyncCode != B_OK) {
++            delete_sem(present->share_refused);
++            present->share_refused = -1;
++         }
++      }
++   }
+    delete present->hook->SetBitmap(NULL);
+-   r5_gl_log(true, "egl: zink zero-copy on %ux%u", width, height);
++   r5_gl_log(true, "egl: zink zero-copy on %ux%u%s", width, height,
++             present->share_refused >= 0 ? " (async)" : "");
+    return true;
+ }
+ 
+-static bool
+-r5_zink_present_shared(struct r5_present *present, struct pipe_context *pipe,
+-                       struct pipe_resource *resource)
++// The next image app_server gave back, or R5_ZINK_SHARE_IMAGES when none
++// came back within the wait.
++static uint32_t
++r5_zink_share_slot(struct r5_present *present)
+ {
+    uint32_t slot = R5_ZINK_SHARE_IMAGES;
+-   for (int attempt = 0; attempt < 3 && slot >= R5_ZINK_SHARE_IMAGES; attempt++) {
++   for (int attempt = 0; attempt < 3 && slot >= R5_ZINK_SHARE_IMAGES;
++        attempt++) {
+       // #5548: what the wake semaphore counted is seen by the look at
+       // every image; app_server releases an image's semaphore first.
+       if (present->share_wake >= 0) {
+@@ -474,9 +517,13 @@ r5_zink_present_shared(struct r5_present *present, struct pipe_context *pipe,
+          slot = oldest;
+       }
+    }
+-   if (slot >= R5_ZINK_SHARE_IMAGES)
+-      return false;
++   return slot;
++}
+ 
++static void
++r5_zink_share_copy(struct r5_present *present, struct pipe_context *pipe,
++                   struct pipe_resource *resource, uint32_t slot)
++{
+    struct pipe_box box;
+    box.x = 0;
+    box.y = 0;
+@@ -486,17 +533,73 @@ r5_zink_present_shared(struct r5_present *present, struct pipe_context *pipe,
+    box.depth = 1;
+    pipe->resource_copy_region(pipe, present->share_res[slot], 0, 0, 0, 0,
+                               resource, 0, &box);
+-   pipe->flush(pipe, NULL, 0);
++}
++
++// M2: before the swap's own flush, so the copy goes with the frame in one
++// submit and the present needs no flush of its own. Only with presents
++// without a reply (gpu_zink_async); the old path is unchanged.
++static void
++r5_present_prepare(struct hgl_buffer *buffer, struct pipe_context *pipe,
++                   struct pipe_resource *resource)
++{
++   struct r5_present *present = (struct r5_present *)buffer->present_data;
++   if (present == NULL || !present->share_active
++       || present->share_refused < 0 || present->share_prepared >= 0
++       || resource->width0 != present->share_width
++       || resource->height0 != present->share_height
++       || resource->format != present->share_format)
++      return;
++   uint32_t slot = r5_zink_share_slot(present);
++   if (slot >= R5_ZINK_SHARE_IMAGES)
++      return;
++   r5_zink_share_copy(present, pipe, resource, slot);
++   present->share_prepared = (int32)slot;
++}
++
++static bool
++r5_zink_present_shared(struct r5_present *present, struct pipe_context *pipe,
++                       struct pipe_resource *resource)
++{
++   // M2: an earlier present without a reply was refused (the view's
++   // share ended, the CPU mode, a lost import); the copy path takes over.
++   if (present->share_refused >= 0) {
++      int32 refusals = 0;
++      if (get_sem_count(present->share_refused, &refusals) == B_OK
++          && refusals > 0)
++         return false;
++   }
++   uint32_t slot;
++   if (present->share_prepared >= 0) {
++      slot = (uint32_t)present->share_prepared;
++      present->share_prepared = -1;
++   } else {
++      slot = r5_zink_share_slot(present);
++      if (slot >= R5_ZINK_SHARE_IMAGES)
++         return false;
++      r5_zink_share_copy(present, pipe, resource, slot);
++      pipe->flush(pipe, NULL, 0);
++   }
+ 
+    status_t code = B_ERROR;
+    if (s_r5_mark_set(present->share_export_id[slot]) == 0) {
+       BPrivate::AppServerLink link;
+-      link.StartMessage(AS_R5_SHARE_PRESENT);
+-      link.Attach<int32>(present->view_token);
+-      link.Attach<int32>(present->share_id);
+-      link.Attach<uint32>(slot);
+-      if (link.FlushWithReply(code) != B_OK)
+-         code = B_ERROR;
++      if (present->share_refused >= 0) {
++         // No reply: a refusal comes back on share_refused, and
++         // app_server then gives this image back.
++         link.StartMessage(AS_R5_SHARE_PRESENT_ASYNC);
++         link.Attach<int32>(present->view_token);
++         link.Attach<int32>(present->share_id);
++         link.Attach<uint32>(slot);
++         link.Attach<int32>(present->share_refused);
++         code = link.Flush() == B_OK ? B_OK : B_ERROR;
++      } else {
++         link.StartMessage(AS_R5_SHARE_PRESENT);
++         link.Attach<int32>(present->view_token);
++         link.Attach<int32>(present->share_id);
++         link.Attach<uint32>(slot);
++         if (link.FlushWithReply(code) != B_OK)
++            code = B_ERROR;
++      }
+    }
+    if (code != B_OK)
+       return false;
+@@ -645,6 +748,15 @@ r5_present_frame(struct hgl_buffer *buffer, struct pipe_context *pipe,
+       r5_zink_share_teardown(present);
+       present->share_tried = false;
+    }
++   // M2: a share that was on and stopped is tried again later, a few
++   // times; a setup that app_server refused is not.
++   if (!present->share_active && present->share_tried
++       && present->share_retry_at != 0 && start >= present->share_retry_at) {
++      present->share_retry_at = 0;
++      present->share_tried = false;
++      r5_gl_log(true, "egl: zink zero-copy again (try %u of %u)",
++                present->share_retries, R5_ZINK_SHARE_RETRIES);
++   }
+    if (!present->share_active && !present->share_tried) {
+       present->share_tried = true;
+       r5_zink_share_setup(present, pipe, resource, space);
+@@ -655,6 +767,11 @@ r5_present_frame(struct hgl_buffer *buffer, struct pipe_context *pipe,
+          return true;
+       }
+       r5_zink_share_teardown(present);
++      if (present->share_retries < R5_ZINK_SHARE_RETRIES) {
++         present->share_retry_at = system_time()
++            + ((bigtime_t)R5_ZINK_SHARE_RETRY_US << present->share_retries);
++         present->share_retries++;
++      }
+    }
+ 
+    struct pipe_transfer *transfer = NULL;
+@@ -698,6 +815,8 @@ r5_present_attach(struct hgl_buffer *buffer, BitmapHook *hook)
+    for (uint32_t i = 0; i < R5_ZINK_SHARE_IMAGES; i++)
+       present->share_sem[i] = -1;
+    present->share_wake = -1;
++   present->share_refused = -1;
++   present->share_prepared = -1;
+    buffer->present = r5_present_frame;
+    buffer->present_data = present;
+    return true;
+@@ -769,6 +888,8 @@ r5_gl_read_settings(struct r5_gl_settings *settings, const char *driver)
+       settings->opengl = ifOn ? 1 : 0;
+    settings->forceFail = get_driver_boolean_parameter(handle,
+       "gpu_opengl_fail", false, true);
++   s_r5_zink_async = get_driver_boolean_parameter(handle, "gpu_zink_async",
++      false, true);
+    unload_driver_settings(handle);
+ }
+ 
+@@ -1068,6 +1189,15 @@ haiku_swap_buffers(_EGLDisplay *disp, _EGLSurface *surf)
+ 
+    _mesa_glthread_finish(st->ctx);
+ 
++   // SPDX-SnippetBegin
++   // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
++   // SPDX-License-Identifier: MIT
++   // GPU performance round 1, M2: the copy into the shared image joins
++   // the frame's own flush below.
++   if (backBuffer != NULL && buffer->present == r5_present_frame)
++      r5_present_prepare(buffer, st->pipe, backBuffer);
++   // SPDX-SnippetEnd
++
+    struct pipe_fence_handle *new_fence = NULL;
+    st_context_flush(st, ST_FLUSH_FRONT, &new_fence, NULL, NULL);
+    if (hgl_surf->throttle_fence) {

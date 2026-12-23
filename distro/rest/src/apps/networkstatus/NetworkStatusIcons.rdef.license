@@ -1,0 +1,3 @@
+SPDX-FileCopyrightText: 2007 Haiku
+SPDX-License-Identifier: MIT
+Haiku's src/apps/networkstatus/NetworkStatusIcons.rdef, header kept. Its five icons are R5's, in MIT snippets, written by scripts/generate-modern-icons.py.

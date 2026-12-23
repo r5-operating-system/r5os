@@ -13,10 +13,10 @@ Wired and Wi-Fi connections, and network shares.	Settings window		Wired and Wi-F
 About R5	Settings window		About R5
 Lock	Settings window		Lock
 Search	Settings window		Search
-Could not apply %name%.	Settings window		Could not apply %name%.
+Couldn't apply %name%.	Settings window		Couldn't apply %name%.
 System	Settings window		System
-Could not revert %name%.	Settings window		Could not revert %name%.
-This page could not be opened.	Settings window		This page could not be opened.
+Couldn't revert %name%.	Settings window		Couldn't revert %name%.
+Couldn't open this page.	Settings window		Couldn't open this page.
 Accounts	Settings window		Accounts
 Personalization	Settings window		Personalization
 Nothing changed yet	Settings: Home		Nothing changed yet
@@ -24,4 +24,4 @@ Network	Settings window		Network
 OK	Settings window		OK
 Devices	Settings window		Devices
 The people who use this computer, and how they sign in.	Settings window		The people who use this computer, and how they sign in.
-Could not restore defaults for %name%.	Settings window		Could not restore defaults for %name%.
+Couldn't restore defaults for %name%.	Settings window		Couldn't restore defaults for %name%.

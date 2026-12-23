@@ -25,6 +25,7 @@
 
 #include "Compositor.h"
 #include "DrawState.h"
+#include "Painter.h"
 #include "ServerBitmap.h"
 #include "WindowBuffer.h"
 #include "WindowHWInterface.h"
@@ -256,8 +257,10 @@ public:
 		fShowNow(false)
 	{
 		const BRegion* clip = engine->fSkia->ClippingRegion();
-		if (fLocked)
+		if (fLocked) {
 			engine->fTarget->UploadIfPending();
+			engine->fTarget->DropStaleSpare();
+		}
 		if (fLocked && clip != NULL) {
 			fDirty.Set(bounds);
 			fDirty.IntersectWith(clip);
@@ -271,8 +274,10 @@ public:
 		fShowNow(false)
 	{
 		const BRegion* clip = engine->fSkia->ClippingRegion();
-		if (fLocked)
+		if (fLocked) {
 			engine->fTarget->UploadIfPending();
+			engine->fTarget->DropStaleSpare();
+		}
 		if (fLocked && clip != NULL)
 			fDirty = *clip;
 	}
@@ -291,6 +296,7 @@ public:
 	{
 		if (fLocked) {
 			engine->fTarget->UploadIfPending();
+			engine->fTarget->DropStaleSpare();
 			fDirty = region;
 		}
 	}
@@ -925,10 +931,44 @@ SkiaDrawingEngine::SetScale(float scale)
 }
 
 
+/*!	5625U stick 69 (16 Dec 2026): Painter::AttachToBuffer() ignores a
+	buffer without pixels and keeps the one it had. A window that Skia
+	draws has a buffer without pixels, so its Painter still pointed at the
+	last buffer with pixels it was given, such as the screen's back buffer
+	while the engine was parked on the screen (Compositor::_MoveToShared()),
+	which a second screen replaces with a wider one. When the GPU drawing
+	went off, the window's background (DrawingEngine::FillRegion()) went
+	to Painter and wrote there; app_server's window thread stopped in the
+	debugger (Painter::FillRectNoClipping()).
+	Without pixels Painter has no buffer now, so Painter draws nothing
+	there: its bounds are empty and its clipping is not valid. This is
+	DrawingEngine::FrameBufferChanged() with that case added; the buffer is
+	looked at and Painter attached or let go under the same exclusive lock
+	(review of #5570: no drawing into the old buffer in between).
+*/
+void
+DrawingEngine::AttachPainter()
+{
+	if (fGraphicsCard == NULL) {
+		fPainter->DetachFromBuffer();
+		return;
+	}
+	if (LockExclusiveAccess()) {
+		RenderingBuffer* drawing = fGraphicsCard->DrawingBuffer();
+		if (drawing != NULL && drawing->InitCheck() == B_OK)
+			fPainter->AttachToBuffer(drawing);
+		else
+			fPainter->DetachFromBuffer();
+		UnlockExclusiveAccess();
+	}
+}
+
+
 void
 SkiaDrawingEngine::FrameBufferChanged()
 {
-	DrawingEngine::FrameBufferChanged();
+	// in place of DrawingEngine::FrameBufferChanged() (see AttachPainter())
+	AttachPainter();
 	if (fSkia == NULL || fTarget == NULL)
 		return;
 	if (fWindowInterface == NULL) {

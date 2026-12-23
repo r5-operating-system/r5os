@@ -42,6 +42,9 @@
 // for "address". B_OK if nobody answered, then the address is announced
 // twice. B_NAME_IN_USE if another host uses or probes it. Root only.
 #define ARP_PROBE_ADDRESS	7
+	// B_NAME_IN_USE once another host has claimed the link-local address
+	// "address" on device "cookie" and did not give in (RFC 3927, 2.5)
+#define ARP_CHECK_CONFLICT	8
 // SPDX-SnippetEnd
 
 struct arp_control {

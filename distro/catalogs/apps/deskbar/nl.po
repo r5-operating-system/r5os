@@ -256,3 +256,47 @@ msgstr "Tijdvoorkeuren…"
 msgctxt "DeskbarMenu"
 msgid "Lock screen"
 msgstr "Scherm vergrendelen"
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Games"
+msgid "Games"
+msgstr "Spellen"
+
+msgctxt "DeskbarMenu"
+msgid "Search apps and settings"
+msgstr "Apps en instellingen zoeken"
+
+msgctxt "DeskbarMenu"
+msgid "Recent"
+msgstr "Recent"
+
+msgctxt "DeskbarMenu"
+msgid "All apps"
+msgstr "Alle apps"
+
+msgctxt "DeskbarMenu"
+msgid "Back"
+msgstr "Terug"
+
+msgctxt "DeskbarMenu"
+msgid "Apps"
+msgstr "Apps"
+
+msgctxt "DeskbarMenu"
+msgid "No results"
+msgstr "Geen resultaten"
+
+msgctxt "DeskbarMenu"
+msgid "Pin to menu"
+msgstr "Vastmaken in menu"
+
+msgctxt "DeskbarMenu"
+msgid "Unpin from menu"
+msgstr "Losmaken uit menu"
+
+msgctxt "DeskbarMenu"
+msgid "Home"
+msgstr "Persoonlijke map"
+
+msgctxt "DeskbarMenu"
+msgid "Enter"
+msgstr "Enter"

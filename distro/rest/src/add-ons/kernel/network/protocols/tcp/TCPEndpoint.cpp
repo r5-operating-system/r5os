@@ -534,6 +534,7 @@ TCPEndpoint::TCPEndpoint(net_socket* socket)
 	fFlags(FLAG_OPTION_WINDOW_SCALE | FLAG_OPTION_TIMESTAMP
 		| FLAG_OPTION_SACK_PERMITTED | FLAG_AUTO_RECEIVE_BUFFER_SIZE)
 {
+	fLocalAddressPicked = false;
 	// TODO: to be replaced with a real read/write locking strategy!
 	mutex_init(&fLock, "tcp lock");
 
@@ -561,6 +562,12 @@ TCPEndpoint::~TCPEndpoint()
 
 	T(APICall(this, "destructor"));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// a timer hook that waits for the lock must not send or set timers
+	fState = CLOSED;
+	// SPDX-SnippetEnd
 	_CancelConnectionTimers();
 	gStackModule->cancel_timer(&fTimeWaitTimer);
 	T(TimerSet(this, "time-wait", -1));
@@ -694,14 +701,19 @@ TCPEndpoint::Free()
 	if (fState <= SYNCHRONIZE_SENT)
 		return;
 
-	fFlags |= FLAG_CLOSED;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
 	if ((fFlags & FLAG_DELETE_ON_CLOSE) == 0) {
-		// we'll be freed later when the 2MSL timer expires
+		// we'll be freed later when the 2MSL timer expires; FLAG_CLOSED stands
+		// for this reference, whoever releases it has to clear the flag
 		gSocketModule->acquire_socket(socket);
+		fFlags |= FLAG_CLOSED;
 
 		// we are only interested in the timer, not in changing state
 		_EnterTimeWait();
 	}
+	// SPDX-SnippetEnd
 }
 
 
@@ -746,6 +758,17 @@ TCPEndpoint::Connect(const sockaddr* address)
 		address = (sockaddr *)&_address;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The route of an earlier connection of this socket was for another peer.
+	if (fRoute != NULL) {
+		gDatalinkModule->put_route(Domain(), fRoute);
+		fRoute = NULL;
+		fFlags &= ~FLAG_LOCAL;
+	}
+	// SPDX-SnippetEnd
+
 	status_t status = _PrepareSendPath(address);
 	if (status < B_OK)
 		return status;
@@ -762,6 +785,13 @@ TCPEndpoint::Connect(const sockaddr* address)
 	// send() of this connection once it is CLOSED
 	fFlags &= ~FLAG_WAS_ESTABLISHED;
 	socket->error = B_OK;
+	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Nor does it end like that one: Free() keeps this connection until what
+	// was written is sent.
+	fFlags &= ~FLAG_DELETE_ON_CLOSE;
 	// SPDX-SnippetEnd
 	fState = SYNCHRONIZE_SENT;
 	T(State(this));
@@ -852,6 +882,14 @@ TCPEndpoint::Bind(const sockaddr *address)
 
 	if (fState != CLOSED)
 		return EISCONN;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// socket_bind() checks this without a lock: two threads can get here
+	if (IsBound())
+		return B_BAD_VALUE;
+	// SPDX-SnippetEnd
 
 	return fManager->Bind(this, address);
 }
@@ -2023,6 +2061,13 @@ TCPEndpoint::_Spawn(TCPEndpoint* parent, tcp_segment_header& segment,
 	// send SYN+ACK
 	if (_SendAcknowledge() != B_OK) {
 		T(Error(this, "sending failed", __LINE__));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// no timer runs yet, so nothing else would end this child
+		fState = CLOSED;
+		T(State(this));
+		// SPDX-SnippetEnd
 		return DROP;
 	}
 
@@ -2076,6 +2121,15 @@ TCPEndpoint::_ListenReceive(tcp_segment_header& segment, net_buffer* buffer)
 	}
 
 	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Once the SYN-ACK is out, the peer can reset the connection, or it can be
+	// accepted and closed, and the only reference to it is the parent's.
+	if (!gSocketModule->acquire_socket(newSocket))
+		return DROP;
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
 	// SPDX-License-Identifier: MIT
 	TCPEndpoint* child = (TCPEndpoint*)newSocket->first_protocol;
@@ -2083,6 +2137,7 @@ TCPEndpoint::_ListenReceive(tcp_segment_header& segment, net_buffer* buffer)
 	// Defer set_aborted() until the child lock is released.
 	if (child->State() == CLOSED)
 		gSocketModule->set_aborted(newSocket);
+	gSocketModule->release_socket(newSocket);
 	return action;
 	// SPDX-SnippetEnd
 }
@@ -2696,18 +2751,69 @@ TCPEndpoint::SegmentReceived(tcp_segment_header& segment, net_buffer* buffer)
 	}
 	// SPDX-SnippetEnd
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+	// SPDX-License-Identifier: MIT
 	if ((fFlags & (FLAG_CLOSED | FLAG_DELETE_ON_CLOSE))
 			== (FLAG_CLOSED | FLAG_DELETE_ON_CLOSE)) {
+		// release the reference Free() acquired, but only once: more segments
+		// can arrive before the endpoint is gone
+		fFlags &= ~FLAG_CLOSED;
 
 		locker.Unlock();
 		if (gSocketModule->release_socket(socket))
 			segmentAction |= DELETED_ENDPOINT;
 	}
+	// SPDX-SnippetEnd
 
 	return segmentAction;
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-License-Identifier: MIT
+/*!	Maps an ICMP or ICMPv6 destination unreachable error to the error a
+	connection attempt that it ends reports, or returns B_OK for any other
+	error. The mapping follows the one UDP uses.
+*/
+static status_t
+unreachable_error_to_errno(net_error error)
+{
+	switch (error) {
+		case B_NET_ERROR_UNREACH_NET:
+		case B_NET_ERROR_UNREACH_NET_UNKNOWN:
+		case B_NET_ERROR_UNREACH_NET_TOS:
+			return ENETUNREACH;
+
+		case B_NET_ERROR_UNREACH_HOST:
+		case B_NET_ERROR_UNREACH_SOURCE_FAIL:
+		case B_NET_ERROR_UNREACH_HOST_UNKNOWN:
+		case B_NET_ERROR_UNREACH_ISOLATED:
+		case B_NET_ERROR_UNREACH_HOST_TOS:
+		case B_NET_ERROR_UNREACH_HOST_PRECEDENCE:
+		case B_NET_ERROR_UNREACH_PRECEDENCE_CUTOFF:
+		case B_NET_ERROR_UNREACH_BEYONDSCOPE:
+			return EHOSTUNREACH;
+
+		case B_NET_ERROR_UNREACH_PROTOCOL:
+		case B_NET_ERROR_UNREACH_PORT:
+		case B_NET_ERROR_UNREACH_NET_PROHIBITED:
+		case B_NET_ERROR_UNREACH_HOST_PROHIBITED:
+		case B_NET_ERROR_UNREACH_FILTER_PROHIBITED:
+			return ECONNREFUSED;
+
+		default:
+			return B_OK;
+	}
+}
+// SPDX-SnippetEnd
+
+
+/*!	Handles an ICMP or ICMPv6 error about one of our segments; \a data holds
+	the start of that segment, as quoted in the error message. Returns B_OK
+	if the error has been dealt with; the buffer is then freed.
+*/
 status_t
 TCPEndpoint::ErrorReceived(net_error error, net_error_data* errorData,
 	net_buffer* data)
@@ -2744,7 +2850,50 @@ TCPEndpoint::ErrorReceived(net_error error, net_error_data* errorData,
 		return B_OK;
 	}
 
-	return B_ERROR;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-License-Identifier: MIT
+	// A destination unreachable error ends a connection that is still being
+	// established, so that connect() fails at once instead of waiting for its
+	// timeout, and a caller that has other addresses of the host moves on.
+	// Network and host unreachable are soft errors (RFC 1122 4.2.3.9); for
+	// our own SYN they mean the peer cannot be reached that way, so they end
+	// the attempt in SYNCHRONIZE_SENT, as on Linux and in RFC 5461 4.1. A
+	// half-open connection in SYNCHRONIZE_RECEIVED gives up on hard errors
+	// only (Linux tcp_req_err()). Synchronized connections are left alone:
+	// RFC 5927 recommends against letting ICMP errors reset them.
+	status_t status = unreachable_error_to_errno(error);
+	if (status == B_OK
+		|| (fState != SYNCHRONIZE_SENT && fState != SYNCHRONIZE_RECEIVED)
+		|| (fState == SYNCHRONIZE_RECEIVED
+			&& (status == ENETUNREACH || status == EHOSTUNREACH)))
+		return B_ERROR;
+
+	// RFC 5927 4.1: the error must be about a segment that is still
+	// unacknowledged, here our SYN or SYN-ACK, or it may be forged
+	tcp_header quoted;
+	if (gBufferModule->read(data, 0, &quoted, 8) != B_OK
+		|| tcp_sequence(quoted.Sequence()) < fSendUnacknowledged
+		|| tcp_sequence(quoted.Sequence()) >= fSendMax)
+		return B_ERROR;
+
+	TRACE("ErrorReceived(): connection attempt failed: %s", strerror(status));
+	_HandleReset(status);
+
+	if ((fFlags & (FLAG_CLOSED | FLAG_DELETE_ON_CLOSE))
+			== (FLAG_CLOSED | FLAG_DELETE_ON_CLOSE)) {
+		// as in SegmentReceived(): release the reference Free() acquired, our
+		// caller still holds one
+		fFlags &= ~FLAG_CLOSED;
+
+		locker.Unlock();
+		gSocketModule->release_socket(socket);
+	}
+
+	// the buffer is ours once we accept the error
+	gBufferModule->free(data);
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -3285,11 +3434,27 @@ TCPEndpoint::_PrepareSendPath(const sockaddr* peer)
 			fFlags |= FLAG_LOCAL;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// A local address that an earlier route picked belongs to that route; the
+	// port stays, and so does an address the program bound.
+	SocketAddressStorage local(AddressModule());
+	local.SetTo(*LocalAddress());
+	if (fLocalAddressPicked) {
+		uint16 port = local.Port();
+		local.SetToEmpty();
+		local.SetPort(port);
+	}
+	bool pick = local.IsEmpty(false);
+
 	// make sure connection does not already exist
-	status_t status = fManager->SetConnection(this, *LocalAddress(), peer,
+	status_t status = fManager->SetConnection(this, *local, peer,
 		fRoute->interface_address->local);
 	if (status < B_OK)
 		return status;
+	fLocalAddressPicked = pick;
+	// SPDX-SnippetEnd
 
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 jmgasper
@@ -3673,8 +3838,13 @@ TCPEndpoint::_KeepAliveTimer(net_timer* timer, void* _endpoint)
 	locker.Unlock();
 	gSocketModule->release_socket(endpoint->socket);
 }
+// SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 Alan Shearer
+// SPDX-License-Identifier: MIT
 /*static*/ void
 TCPEndpoint::_TimeWaitTimer(net_timer* timer, void* _endpoint)
 {
@@ -3690,6 +3860,8 @@ TCPEndpoint::_TimeWaitTimer(net_timer* timer, void* _endpoint)
 		return;
 	}
 
+	// the reference Free() acquired is released here, and only here
+	endpoint->fFlags &= ~FLAG_CLOSED;
 	locker.Unlock();
 
 	gSocketModule->release_socket(endpoint->socket);

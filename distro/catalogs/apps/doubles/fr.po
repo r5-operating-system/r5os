@@ -1,0 +1,92 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-Doubles\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "System name"
+msgid "Doubles"
+msgstr "Doubles"
+
+msgctxt "DoublesApp"
+msgid "A sliding number game: tiles with the same number become one when they meet. Reach 2048.\n\nPart of R5 Operating System."
+msgstr "Un jeu de nombres à faire glisser : deux tuiles du même nombre n'en font plus qu'une quand elles se rencontrent. Atteignez 2048.\n\nFait partie de R5 Operating System."
+
+msgctxt "DoublesApp"
+msgid "Doubles is free software under the MIT license."
+msgstr "Doubles est un logiciel libre sous licence MIT."
+
+msgctxt "DoublesApp"
+msgid "About R5"
+msgstr "À propos de R5"
+
+msgctxt "DoublesWindow"
+msgid "You won!"
+msgstr "Gagné !"
+
+msgctxt "DoublesWindow"
+msgid "No moves left"
+msgstr "Plus aucun coup"
+
+msgctxt "DoublesWindow"
+msgid "Doubles, from R5"
+msgstr "Doubles, par R5"
+
+msgctxt "DoublesWindow"
+msgid "Keep going"
+msgstr "Continuer"
+
+msgctxt "DoublesWindow"
+msgid "New game"
+msgstr "Nouvelle partie"
+
+#. The highest tile of a game, in capitals A to Z only
+msgctxt "DoublesWindow"
+msgid "TILE"
+msgstr "TUILE"
+
+msgctxt "DoublesWindow"
+msgid "Undo (Alt+Z)"
+msgstr "Annuler le coup (Alt+Z)"
+
+msgctxt "DoublesWindow"
+msgid "New game (Alt+N)"
+msgstr "Nouvelle partie (Alt+N)"
+
+msgctxt "DoublesWindow"
+msgid "Board 4 x 4 or 5 x 5 (Alt+4, Alt+5)"
+msgstr "Grille 4 x 4 ou 5 x 5 (Alt+4, Alt+5)"
+
+msgctxt "DoublesWindow"
+msgid "High scores (Alt+H)"
+msgstr "Meilleurs scores (Alt+H)"
+
+msgctxt "DoublesWindow"
+msgid "More"
+msgstr "Plus"
+
+#. Shown in capitals A to Z only; %size% is 4x4 or 5x5
+msgctxt "DoublesWindow"
+msgid "HIGH SCORES %size%"
+msgstr "MEILLEURS SCORES %size%"
+
+msgctxt "DoublesWindow"
+msgid "Start a new game on a 5 x 5 board? The game in progress ends."
+msgstr "Commencer une nouvelle partie sur une grille de 5 x 5 ? La partie en cours se termine."
+
+msgctxt "DoublesWindow"
+msgid "Start a new game on a 4 x 4 board? The game in progress ends."
+msgstr "Commencer une nouvelle partie sur une grille de 4 x 4 ? La partie en cours se termine."
+
+msgctxt "DoublesWindow"
+msgid "Board size"
+msgstr "Taille de la grille"
+
+msgctxt "DoublesWindow"
+msgid "Cancel"
+msgstr "Annuler"
+
+msgctxt "DoublesWindow"
+msgid "About Doubles…"
+msgstr "À propos de Doubles…"
+
+msgctxt "ScoreView"
+msgid "Score %score%, best %best%"
+msgstr "Score %score%, record %best%"

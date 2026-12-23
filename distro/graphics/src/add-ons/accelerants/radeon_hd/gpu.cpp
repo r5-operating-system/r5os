@@ -636,28 +636,15 @@ radeon_vram_alloc(uint64 bytes, uint64 alignment, uint64* _offset,
 		alignment = 4096;
 
 	radeon_shared_info* info = gInfo->shared_info;
-	Autolock lock(info->accelerant_lock);
-	if (!lock.IsLocked())
-		return B_ERROR;
-
-	uint64 start = info->vram_pool_offset;
-	uint64 end = start + info->vram_pool_bytes;
-	uint64 cursor = info->vram_pool_cursor;
-	r5_vram_hole holes[R5_VRAM_HOLES];
-	uint64 placed = 0;
-	for (int i = 0; i < R5_VRAM_HOLES; i++) {
-		holes[i].offset = info->vram_hole_offset[i];
-		holes[i].bytes = info->vram_hole_bytes[i];
-	}
-	if (!r5_vram_bump(cursor, start, end, bytes, alignment, holes,
-			R5_VRAM_HOLES, sVramClaim, &placed))
+	radeon_alloc_vram_pool req;
+	memset(&req, 0, sizeof(req));
+	req.magic = RADEON_PRIVATE_DATA_MAGIC;
+	req.claim = sVramClaim ? 1 : 0;
+	req.bytes = bytes;
+	req.alignment = alignment;
+	if (ioctl(gInfo->device, RADEON_ALLOC_VRAM_POOL, &req, sizeof(req)) != 0)
 		return B_NO_MEMORY;
-	if (sVramClaim) {
-		info->vram_hole_offset[0] = placed;
-		info->vram_hole_bytes[0] = bytes;
-	}
-
-	info->vram_pool_cursor = placed + bytes;
+	uint64 placed = req.offset;
 	*_offset = placed;
 
 	if (_address != NULL) {

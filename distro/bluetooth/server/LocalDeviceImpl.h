@@ -64,6 +64,14 @@ struct ServerRemoteDevice
 	// while it does, that thread tells the profiles, not Encryption Change.
 	bool				sdp_running = false;
 	// SPDX-SnippetEnd
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The device paged us for the current link (Connection Request), as
+	// a HID device that reconnects by itself does. Its HID channels are
+	// then its own to open (HIDHost::DeviceReady()).
+	bool				device_started = false;
+	// SPDX-SnippetEnd
 	BMessage			services;
 };
 
@@ -147,6 +155,9 @@ private:
 public:
 	// HCI Reset, then SetupController() from its Command Complete.
 	void				ResetController();
+	// HCI Reset with no setup after it: the server quits (air/OS
+	// 244d0f223e).
+	void				ResetOnQuit();
 	// Forget a paired device (Classic and LE) and end its link.
 	bool				R5Forget(const bdaddr_t& address);
 	// BT_MSG_R5_GET_PAIRED and BT_MSG_R5_DISCONNECT (Classic and LE).
@@ -160,6 +171,10 @@ public:
 	// not been answered in time is cancelled (every 5 s, from the server's
 	// pulse).
 	void				R5NamePulse();
+	// SDP ended for a device (BluetoothServer::_SDPThread()): its records,
+	// kept in the saved file while it is paired.
+	void				R5SetServices(ServerRemoteDevice* rd,
+							const BMessage& services);
 private:
 	// Device names (LocalDeviceNames.cpp). A Classic device that sends no
 	// name in its inquiry answer, or connects without a known name, is
@@ -238,10 +253,22 @@ private:
 	// Controller setup after a reset (SetupController()).
 	uint8				fFeatures[8];
 	bool				fHasSSP;
-	void				_IssueSetupCommand(const void* command, size_t size,
+	// The Scan Enable last written by the server (WriteScanEnable()), for
+	// its log line.
+	uint8				fScanMode;
+	status_t			_IssueSetupCommand(const void* command, size_t size,
 							uint16 opcode);
+	// The setup step after Read Buffer Size (SetupController()).
+	void				_ReadLocalFeaturesForSetup();
+	// Read Scan Enable, and Read Page Scan Activity when asked, through
+	// the server's own petitions; the answers are logged.
+	void				_ReadScanState(bool pageScanActivity);
 	void				_WriteSimplePairingMode();
 	void				_WriteEventMask();
+	// Write Default Link Policy Settings and Write Connection Accept
+	// Timeout, as Linux's init stages 2 and 3 do (#5549).
+	void				_WriteLinkSettings();
+	void				_WriteClassOfDevice();
 	// Answers a petition with this status and drops it (logged).
 	void				_RefuseRequest(BMessage* request, uint16 opcode,
 							uint8 status);

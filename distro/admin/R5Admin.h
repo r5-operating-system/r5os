@@ -503,4 +503,15 @@ status_t	r5_admin_write_machine_file(const char* target, const void* data,
 // this before it treats a folder as somebody's home. Any caller, any uid.
 bool		r5_admin_is_account_home(const char* home);
 
+// Added 16 Dec 2026, at the end. Forgets who was signed in and who was
+// shown: removes both of Login's session files (r5_admin_active_session(),
+// r5_admin_signed_in_sessions()). For the start of the system, before any
+// program reads them. Login removes them at log out and at its own start,
+// but a start that does not go through Sign in (the welcome screen of the
+// installation media, the recovery partition) and a start after a power
+// cut kept the names of the last start, so uid 0 programs took a person
+// for shown who was not even signed in. uid 0 only (B_PERMISSION_DENIED).
+// B_OK also when neither file was there.
+status_t	r5_admin_forget_sessions();
+
 #endif	// R5_ADMIN_H

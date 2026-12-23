@@ -584,7 +584,7 @@ public:
 	virtual	const char*			Name() const { return B_TRANSLATE("About R5"); }
 	virtual	const char*			Category() const { return "about"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE("Version and build of this system"); }
+		{ return B_TRANSLATE("Version and build"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT(
 			"about r5 version build kernel operating system github",

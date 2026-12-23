@@ -665,6 +665,40 @@ struct server_set_own_vst_plugins_request : request_data {
 
 struct server_set_own_vst_plugins_reply : reply_data {
 };
+
+// The equalizer before the audio output, one for the computer (issue #5687).
+// Codes of their own between SERVER_MESSAGE_START and NODE_MESSAGE_START.
+enum {
+	SERVER_GET_EQUALIZER = 0x180,
+	SERVER_SET_EQUALIZER
+};
+
+// The gain and the bands are in dB. Only the person
+// on screen or an administrator sets it, like the default devices.
+struct server_equalizer_values {
+	bool			on;
+	bool			bypass;
+	float			gain;
+	float			bands[10];
+};
+
+struct server_get_equalizer_request : request_data {
+};
+
+struct server_get_equalizer_reply : reply_data {
+	server_equalizer_values	values;
+	// The sound goes through it. When it is on and not active, status says
+	// why, or is B_OK while the server is at it.
+	bool			active;
+	status_t		status;
+};
+
+struct server_set_equalizer_request : request_data {
+	server_equalizer_values	values;
+};
+
+struct server_set_equalizer_reply : reply_data {
+};
 // SPDX-SnippetEnd
 
 struct server_register_dormant_node_command : command_data {

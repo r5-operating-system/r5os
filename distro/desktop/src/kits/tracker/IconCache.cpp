@@ -78,6 +78,11 @@ All rights reserved.
 #include <Debug.h>
 #include <Screen.h>
 #include <Volume.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <VolumeRoster.h>
+// SPDX-SnippetEnd
 
 #include <fs_info.h>
 #include <string.h>
@@ -87,6 +92,11 @@ All rights reserved.
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "r5_drive_icon.h"
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "r5_nvme_drive_icon.h"
 // SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -623,6 +633,43 @@ IconCache::GetIconFromFileTypes(ModelNodeLazyOpener* modelOpener,
 	return entry;
 }
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// A local volume on an NVMe drive shows the NVMe drive icon (docs/ICONS.md,
+// "The NVMe drive icon"). Tracker draws its own copy of the driver's icon:
+// disk nodes are 0600 root (docs/MULTIUSER.md), so BVolume::GetIcon(), which
+// opens the device, fails for the session's account. Every other drive keeps
+// R5's drive icon: their drivers still carry Haiku's older pictures.
+static bool
+local_volume_device_icon(const BVolume& volume, const fs_info& info,
+	BBitmap* bitmap)
+{
+	static const char kNVMePrefix[] = "/dev/disk/nvme/";
+	if (volume.IsShared()
+		|| strncmp(info.device_name, kNVMePrefix, sizeof(kNVMePrefix) - 1) != 0)
+		return false;
+
+	return BIconUtils::GetVectorIcon(kR5NVMeDriveIcon, kR5NVMeDriveIconSize,
+		bitmap) == B_OK;
+}
+
+
+// The same for the boot disk, which Tracker also draws as a well-known
+// entry (B_BOOT_DISK).
+static bool
+boot_volume_device_icon(BBitmap* bitmap)
+{
+	BVolume volume;
+	fs_info info;
+	if (BVolumeRoster().GetBootVolume(&volume) != B_OK
+		|| fs_stat_dev(volume.Device(), &info) != B_OK)
+		return false;
+
+	return local_volume_device_icon(volume, info, bitmap);
+}
+// SPDX-SnippetEnd
+
 IconCacheEntry*
 IconCache::GetVolumeIcon(AutoLock<SimpleIconCache>*nodeCacheLocker,
 	AutoLock<SimpleIconCache>* sharedCacheLocker,
@@ -659,6 +706,11 @@ IconCache::GetVolumeIcon(AutoLock<SimpleIconCache>*nodeCacheLocker,
 		BVolume volume(model->NodeRef()->device);
 
 		fs_info volumeInfo;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		volumeInfo.device_name[0] = '\0';
+// SPDX-SnippetEnd
 		bool optical = false;
 		if (fs_stat_dev(volume.Device(), &volumeInfo) == B_OK) {
 			optical = strcmp(volumeInfo.fsh_name, "iso9660") == 0
@@ -672,7 +724,8 @@ IconCache::GetVolumeIcon(AutoLock<SimpleIconCache>*nodeCacheLocker,
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			// The legacy volume and share icons are the beige cabinet.
-			if (BIconUtils::GetVectorIcon(kR5DriveIcon, kR5DriveIconSize, bitmap)
+			if (!local_volume_device_icon(volume, volumeInfo, bitmap)
+				&& BIconUtils::GetVectorIcon(kR5DriveIcon, kR5DriveIconSize, bitmap)
 					!= B_OK) {
 				GetTrackerResources()->GetIconResource(
 					volume.IsShared() ? R_ShareIcon : R_HardDiskIcon,
@@ -799,9 +852,9 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-				// R_HardDiskIcon is the beige cabinet, and R_BootVolumeIcon
-				// carries the ladybug of the nightly builds. The boot disk is
-				// the drive without the ladybug; Pose draws the R5 mark on it.
+				// The boot disk looks like any other drive, without a mark
+				// (owner, 20 and 23 Dec 2026). R_BootVolumeIcon only says
+				// which entry this is; its picture is not shown.
 				resourceId = R_BootVolumeIcon;
 // SPDX-SnippetEnd
 				break;
@@ -880,6 +933,10 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 				r5Icon = R5_ICON_MUSIC_FOLDER;
 				break;
 
+			case R5_SHARED_DIRECTORY:
+				r5Icon = R5_ICON_SHARED_FOLDER;
+				break;
+
 // SPDX-SnippetEnd
 			default:
 				return NULL;
@@ -898,8 +955,9 @@ IconCache::GetWellKnownIcon(AutoLock<SimpleIconCache>*,
 			bitmap->ImportBits(r5Bitmap);
 			delete r5Bitmap;
 		} else if (resourceId != R_BootVolumeIcon
-			|| BIconUtils::GetVectorIcon(kR5DriveIcon, kR5DriveIconSize, bitmap)
-				!= B_OK) {
+			|| (!boot_volume_device_icon(bitmap)
+				&& BIconUtils::GetVectorIcon(kR5DriveIcon, kR5DriveIconSize, bitmap)
+					!= B_OK)) {
 			GetTrackerResources()->GetIconResource(resourceId,
 				icon_size_for(size), bitmap);
 		}

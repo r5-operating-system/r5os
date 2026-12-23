@@ -1,0 +1,85 @@
+msgid ""
+msgstr "Project-Id-Version: x-vnd.R5-Memory\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgctxt "System name"
+msgid "Memory"
+msgstr ""
+
+msgctxt "MemoryApp"
+msgid "Memory did not find enough program icons to start: it needs %needed%, and found %found%."
+msgstr ""
+
+msgctxt "MemoryApp"
+msgid "OK"
+msgstr ""
+
+msgctxt "MemoryApp"
+msgid "About R5"
+msgstr ""
+
+msgctxt "MemoryApp"
+msgid "Turn over two cards at a time and find the pairs with the same picture, in as little time and as few moves as you can.\n\nPart of R5 Operating System, from Haiku's Pairs."
+msgstr ""
+
+msgctxt "MemoryApp"
+msgid "Memory is free software under the MIT license."
+msgstr ""
+
+#. Column head of the best times, in capitals A to Z only
+msgctxt "MemoryWindow"
+msgid "TIME"
+msgstr ""
+
+#. Column head of the best times, in capitals A to Z only
+msgctxt "MemoryWindow"
+msgid "MOVES"
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "New game (Alt+N)"
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "Best times (Alt+H)"
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "More: size of a new game, About Memory"
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "New game"
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "Start a new game of this size? The game in progress ends."
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "Cancel"
+msgstr ""
+
+#. In capitals A to Z only; %size% is 4x4, 6x6 or 8x8
+msgctxt "MemoryWindow"
+msgid "BEST TIMES %size%"
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "Time %time%, best time %best%, %moves% moves"
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "Beginner (4x4)"
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "Intermediate (6x6)"
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "Expert (8x8)"
+msgstr ""
+
+msgctxt "MemoryWindow"
+msgid "About Memory…"
+msgstr ""

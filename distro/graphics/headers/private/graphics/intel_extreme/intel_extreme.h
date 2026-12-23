@@ -762,6 +762,12 @@ struct intel_brightness_legacy {
 #define PCH_MASTER_INT_CTL_PIPE_PENDING_BDW(pipe)	(1 << (15 + pipe))
 #define GEN8_DE_PCH_IRQ							(1 << 23)
 #define GEN8_DE_PORT_IRQ						(1 << 20)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define GEN8_DE_MISC_IRQ						(1 << 22)
+#define GEN8_PCU_IRQ							(1 << 30)
+// SPDX-SnippetEnd
 #define PCH_MASTER_INT_CTL_GLOBAL_BDW			(1 << 31)
 
 #define PCH_INTERRUPT_PIPE_STATUS_BDW(pipe)		(0x44400 + (pipe - 1) * 0x10)	// GEN8_DE_PIPE_ISR
@@ -785,6 +791,15 @@ struct intel_brightness_legacy {
 #define GEN8_DE_MISC_IIR						0x44468
 #define GEN8_DE_MISC_IER						0x4446c
 #define		GEN8_DE_EDP_PSR						(1 << 19)
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define GEN8_PCU_ISR							0x444e0
+#define GEN8_PCU_IMR							0x444e4
+#define GEN8_PCU_IIR							0x444e8
+#define GEN8_PCU_IER							0x444ec
+// SPDX-SnippetEnd
 
 #define GEN11_DE_HPD_ISR						0x44470
 #define GEN11_DE_HPD_IMR						0x44474

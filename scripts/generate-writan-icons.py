@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5OS Contributors
 # SPDX-License-Identifier: MIT
-"""Generate Writan's HVIF icons (docs/design/WRITAN.md, "Look"; docs/WRITAN.md).
+"""Generate Writan's document icons (docs/design/WRITAN.md, "Look"; docs/WRITAN.md).
 
-- The program icon (owner's choice, 4 Dec 2026; GPL-3.0-or-later, it uses the
-  R5 pebble colours): distro/artwork/writan-icon.hvif and the vector_icon of
-  distro/apps/writan/Writan.rdef, in a GPL-3.0-or-later snippet. The flat
-  paths come from scripts/build_writan_svg.py (the same geometry as
-  distro/artwork/writan-icon.svg), each shape with HVIF's perspective
-  transformer. One drawing for every size. No black outline: the owner's
-  choice.
+Writan's program icon is written by scripts/generate-writan-icon.py since
+20 Dec 2026; the tile this script made before is still the base of
+Sendan's icon (scripts/generate-sendan-icon.py uses the helpers here and
+scripts/build_writan_svg.py).
+
 - The document icons: Haiku's PDF document icon (MIT) without its PDF flag,
   with a label at the lower right naming the format in white on a colour.
   At 16 and 22 pixels only the colour shows. Written to
@@ -27,11 +25,8 @@ import re
 import struct
 import subprocess
 
-import build_writan_svg
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-APP_HVIF = ROOT / "distro" / "artwork" / "writan-icon.hvif"
-APP_RDEF = ROOT / "distro" / "apps" / "writan" / "Writan.rdef"
 MIME_DIR = ROOT / "distro" / "mime_db"
 
 STYLE_SOLID = 1
@@ -207,46 +202,6 @@ def perspective(matrix: tuple, scale: float) -> bytes:
 		write_float_24(value) for value in order)
 
 
-def build_app_icon() -> bytes:
-	"""The flat paths of the design, every shape with HVIF's perspective
-	transformer. One drawing for every size."""
-	design = build_writan_svg
-	scale = 64.0 / design.S
-	pebble = [(0.0, (0x00, 0x84, 0xFF)), (0.45, (0x38, 0x98, 0xFF)),
-		(0.72, (0x65, 0xB8, 0x91)), (1.0, (0xFF, 0xB8, 0x00))]
-	styles = [
-		solid(0x00, 0x00, 0x00, 41),                               # 0 .16
-		solid(0x00, 0x00, 0x00, 56),                               # 1 .22
-		solid(0x00, 0x00, 0x00, 31),                               # 2 .12
-		gradient(linear(*design.TILE_GRADIENT, scale),
-			[(0.0, (0xFF, 0xFF, 0xFF)), (0.55, (0xF6, 0xF6, 0xF7)),
-			(1.0, (0xE8, 0xE8, 0xEB))]),                          # 3 tile
-		solid(0x00, 0x00, 0x00, 51),                               # 4 .2
-		gradient(linear(*design.BAR_GRADIENT, scale), pebble),     # 5 bar
-	]
-	transform = perspective(design.M, scale)
-	paths = []
-	shapes = []
-
-	def add(style: int, subpaths: list) -> None:
-		indices = []
-		for subpath in subpaths:
-			indices.append(len(paths))
-			paths.append(path_bytes(subpath_points(subpath, scale), True))
-		shapes.append(bytes([SHAPE_PATH, style, len(indices), *indices,
-			SHAPE_FLAG_TRANSFORMERS, 1]) + transform)
-
-	add(0, design.shadow_far)
-	add(1, design.shadow_near)
-	# The tile's thin line (.12) is the outer half of its stroke.
-	add(2, design.rrect(-0.5, -0.5, 200.5, 200.5, 14.5))
-	add(3, design.tile)
-	add(2, design.bar_shadow_soft)
-	add(4, design.bar_shadow)
-	add(5, design.bar)
-	return hvif(styles, paths, shapes)
-
-
 # --- Document icons ----------------------------------------------------------
 
 def read_coord(data: bytes, i: int) -> int:
@@ -378,6 +333,35 @@ def letter_strokes(letter: str, x: float, y: float) -> list:
 	if letter == "C":
 		return [[C(4, 1, 4, 1, 3.2, -0.2), C(0, 3.5, 0, 0, 0, 7),
 			C(4, 6, 3.2, 7.2, 4, 6)]]
+	# The capitals and digits of scripts/generate-archive-icons.py.
+	if letter == "Z":
+		return [[P(0, 0), P(4, 0), P(0, 7), P(4, 7)]]
+	if letter == "I":
+		return [[P(2, 0), P(2, 7)]]
+	if letter == "L":
+		return [[P(0, 0), P(0, 7), P(4, 7)]]
+	if letter == "H":
+		return [[P(0, 0), P(0, 7)], [P(4, 0), P(4, 7)], [P(0, 3.5), P(4, 3.5)]]
+	if letter == "A":
+		return [[P(0, 7), P(2, 0), P(4, 7)], [P(0.8, 4.8), P(3.2, 4.8)]]
+	if letter == "P":
+		return [[P(0, 7), P(0, 0), C(2.3, 0, 2.3, 0, 4.3, 0),
+			C(2.3, 4, 4.3, 4, 2.3, 4), P(0, 4)]]
+	if letter == "B":
+		return [[P(0, 3.4), P(0, 0), C(2.2, 0, 2.2, 0, 4, 0),
+			C(2.2, 3.4, 4, 3.4, 2.2, 3.4), P(0, 3.4), P(0, 7),
+			C(2.3, 7, 2.3, 7, 4.4, 7), C(2.3, 3.4, 4.4, 3.4, 2.3, 3.4)]]
+	if letter == "G":
+		return [[C(4, 1, 4, 1, 3.2, -0.2), C(0, 3.5, 0, 0, 0, 7),
+			C(4, 6, 3.2, 7.2, 4, 6), P(4, 3.8), P(2.4, 3.8)]]
+	if letter == "S":
+		return [[C(3.9, 1, 3.9, 1, 3, -0.3), C(0.1, 1.8, 0.1, -0.2, 0.1, 3.8),
+			C(3.9, 5.2, 3.9, 3.2, 3.9, 7.2), C(0.1, 6, 1, 7.3, 0.1, 6)]]
+	if letter == "2":
+		return [[C(0.1, 1.6, 0.1, 1.6, 0.3, -0.6), C(3.9, 1.9, 3.9, -0.5, 3.9, 3.6),
+			P(0, 7), P(4, 7)]]
+	if letter == "7":
+		return [[P(0, 0), P(4, 0), P(1.4, 7)]]
 	raise SystemExit(f"no strokes for {letter}")
 
 
@@ -442,22 +426,6 @@ def replace_block(text: str, pattern: str, block: str) -> str:
 
 
 def main() -> None:
-	app = build_app_icon()
-	APP_HVIF.write_bytes(app)
-	rdef = APP_RDEF.read_text(encoding="utf-8")
-	block = ("// SPDX-SnippetBegin\n"
-		"// SPDX-SnippetCopyrightText: 2026 R5OS Contributors\n"
-		"// SPDX-License-Identifier: GPL-3.0-or-later\n"
-		"// Writan's icon (distro/artwork/writan-icon.svg), made by\n"
-		"// scripts/generate-writan-icons.py.\n"
-		"resource vector_icon {\n" + hvif_hex(app) + "\n};\n"
-		"// SPDX-SnippetEnd\n")
-	rdef = replace_block(rdef,
-		r"(// SPDX-SnippetBegin\n(?://[^\n]*\n)*)?(//[^\n]*\n)*"
-		r"resource vector_icon \{.*?\};\n(// SPDX-SnippetEnd\n)?", block)
-	APP_RDEF.write_text(rdef, encoding="utf-8", newline="\n")
-	print(f"{APP_HVIF.name}: {len(app)} bytes")
-
 	base = haiku_pdf_icon()
 	icons = {}
 	for name, (colour, text) in DOCUMENTS.items():

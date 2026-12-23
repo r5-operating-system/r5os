@@ -33,6 +33,7 @@
 #include <String.h>
 
 #include <map>
+#include <set>
 #include <vector>
 
 #include <R5Admin.h>
@@ -159,6 +160,11 @@ class InputServer : public BApplication {
 		status_t HandleGetSetKeyRepeatRate(BMessage* message, BMessage* reply);
 		status_t HandleGetSetKeyMap(BMessage* message, BMessage* reply);
 		status_t HandleFocusUnfocusIMAwareView(BMessage* message, BMessage* reply);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		status_t _HandleGetSetMouseWheel(BMessage* message, BMessage* reply);
+// SPDX-SnippetEnd
 
 		status_t EnqueueDeviceMessage(BMessage* message);
 		status_t EnqueueMethodMessage(BMessage* message);
@@ -192,6 +198,10 @@ class InputServer : public BApplication {
 		bool ShownScreenSaver(int32* flags, bigtime_t* blankTime,
 					int32* blankCorner, int32* neverBlankCorner);
 		status_t StartScreenSaver();
+		// True while the person on screen holds the screen on (the power
+		// service's IS_R5_SET_SCREEN_SAVER_HOLD); never on the secure
+		// screen (docs/design/KEEP-SCREEN-ON.md).
+		bool ScreenSaverHeld();
 		// For a touchpad that starts and the padblocker filter (#5195): the
 		// touchpad settings of the person on screen (else uid 0's), as the
 		// touchpads got them last, and their pad blocker threshold in ms.
@@ -320,6 +330,10 @@ class InputServer : public BApplication {
 		status_t		_InjectEvents(BMessage* request,
 							const struct r5_admin_sender& sender);
 		void			_MatchShortcuts(EventList& events);
+		status_t		_SetRecordKeys(BMessage* request,
+							const struct r5_admin_sender& sender);
+		void			_StopRecordKeysLocked();
+		bool			_SkipRecordedKeyLocked(const BMessage* event);
 		bool			_SecureScreen();
 
 		// Who sent a request, as the kernel named it on the admin port
@@ -344,6 +358,18 @@ class InputServer : public BApplication {
 		uid_t			fInputMethodUid;
 		bool			fInputMethodLineShown;
 		std::map<uid_t, InputAgent> fInputAgents;
+		// The accounts that hold the screen on, from the power service, its
+		// serial and when it came.
+		std::set<uid_t>	fScreenSaverHolds;
+		int64			fScreenSaverHoldSerial;
+		bigtime_t		fScreenSaverHoldTime;
+		// The program that records keys (IS_R5_RECORD_KEYS), or -1; until
+		// when; the key held down; and whether only its release is waited
+		// for.
+		team_id			fRecordTeam;
+		bigtime_t		fRecordEnd;
+		int32			fRecordKey;
+		bool			fRecordStopping;
 		// Login has not yet said whether the pointer is guarded (start, or
 		// a restart of input_server): a program may not move it.
 		int32			fGuardKnown;

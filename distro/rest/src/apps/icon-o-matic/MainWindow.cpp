@@ -9,6 +9,12 @@
 
 #include "MainWindow.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <algorithm>
+#include <math.h>
+// SPDX-SnippetEnd
 #include <new>
 #include <stdio.h>
 
@@ -51,6 +57,12 @@
 #include "FlatIconExporter.h"
 #include "FlatIconFormat.h"
 #include "FlatIconImporter.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "CheckView.h"
+#include "FloorTools.h"
+// SPDX-SnippetEnd
 #include "IconObjectListView.h"
 #include "IconEditorApp.h"
 #include "IconView.h"
@@ -116,6 +128,20 @@ enum {
 
 	MSG_RENAME_OBJECT				= 'rnam',
 };
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Drawing on Haiku's floor axes (FloorTools.h)
+enum {
+	MSG_FLOOR_ADD_BOX				= 'flbx',
+	MSG_FLOOR_ADD_CYLINDER			= 'flcy',
+	MSG_FLOOR_ADD_OUTLINE			= 'flol',
+	MSG_FLOOR_ADD_SHADOW			= 'flsh',
+	MSG_FLOOR_LIGHT					= 'fllt',
+	MSG_SHOW_CHECK					= 'shck',
+};
+// SPDX-SnippetEnd
 
 
 MainWindow::MainWindow(BRect frame, IconEditorApp* app,
@@ -441,6 +467,43 @@ MainWindow::MessageReceived(BMessage* message)
 				fCanvasView->SetMouseFilterMode(mode);
 			break;
 		}
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case MSG_FLOOR_ADD_BOX:
+		case MSG_FLOOR_ADD_CYLINDER:
+		case MSG_FLOOR_ADD_OUTLINE:
+		case MSG_FLOOR_ADD_SHADOW:
+		case MSG_FLOOR_LIGHT:
+		{
+			Icon* icon = fDocument->Icon();
+			::Command* command = NULL;
+			if (message->what == MSG_FLOOR_ADD_BOX)
+				command = floor_add_box_command(icon, fCurrentColor->Color());
+			else if (message->what == MSG_FLOOR_ADD_CYLINDER) {
+				command = floor_add_cylinder_command(icon,
+					fCurrentColor->Color());
+			} else if (message->what == MSG_FLOOR_ADD_OUTLINE)
+				command = floor_add_outline_command(icon);
+			else if (message->what == MSG_FLOOR_ADD_SHADOW)
+				command = floor_add_shadow_command(icon);
+			else {
+				int32 face;
+				Style* style = icon->Styles()->ItemAt(
+					fStyleListView->CurrentSelection(0));
+				if (message->FindInt32("face", &face) == B_OK)
+					command = floor_light_command(icon, style, face);
+			}
+			if (command != NULL)
+				fDocument->CommandStack()->Perform(command);
+			break;
+		}
+
+		case MSG_SHOW_CHECK:
+			_ShowCheck(fCheckView->IsHidden(fCheckView), true);
+			break;
+// SPDX-SnippetEnd
 
 		case MSG_ADD_SHAPE: {
 			AddStylesCommand* styleCommand = NULL;
@@ -972,6 +1035,11 @@ MainWindow::SetIcon(Icon* icon)
 	fIconPreview32Desktop->SetIcon(fIcon);
 //	fIconPreview48->SetIcon(fIcon);
 	fIconPreview64->SetIcon(fIcon);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fCheckView->SetIcon(fIcon);
+// SPDX-SnippetEnd
 
 	// keep this last
 	if (oldIcon != NULL)
@@ -990,6 +1058,13 @@ MainWindow::StoreSettings(BMessage* archive)
 		archive->AddUInt32("mouse filter mode",
 			fCanvasView->MouseFilterMode());
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	bool showCheck = !fCheckView->IsHidden(fCheckView);
+	if (archive->ReplaceBool("check panel", showCheck) != B_OK)
+		archive->AddBool("check panel", showCheck);
+// SPDX-SnippetEnd
 }
 
 
@@ -1003,7 +1078,29 @@ MainWindow::RestoreSettings(const BMessage* archive)
 		fMouseFilter64MI->SetMarked(mouseFilterMode == SNAPPING_64);
 		fMouseFilter32MI->SetMarked(mouseFilterMode == SNAPPING_32);
 		fMouseFilter16MI->SetMarked(mouseFilterMode == SNAPPING_16);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// the Floor axes item follows the 16 x 16 one
+		BMenu* filterModeMenu = fMouseFilter16MI->Menu();
+		BMenuItem* floorItem = filterModeMenu != NULL
+			? filterModeMenu->ItemAt(filterModeMenu->IndexOf(fMouseFilter16MI)
+				+ 1) : NULL;
+		if (floorItem != NULL)
+			floorItem->SetMarked(mouseFilterMode == SNAPPING_FLOOR);
+// SPDX-SnippetEnd
 	}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Settings with the panel also have the frame of a window with room
+	// for it; without them, the window makes that room.
+	bool showCheck;
+	if (archive->FindBool("check panel", &showCheck) == B_OK)
+		_ShowCheck(showCheck, false);
+	else
+		_ShowCheck(true, true);
+// SPDX-SnippetEnd
 }
 
 
@@ -1040,11 +1137,45 @@ MainWindow::_Init()
 	fStyleListView->SetCommandStack(fDocument->CommandStack());
 	fStyleListView->SetSelection(fDocument->Selection());
 	fStyleListView->SetCurrentColor(fCurrentColor);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	{
+		// the light of Haiku's icons on the selected style, per face
+		BMenu* lightMenu = new BMenu(B_TRANSLATE("Light"));
+		const char* faces[3] = { B_TRANSLATE("Front face"),
+			B_TRANSLATE("Top face"), B_TRANSLATE("Right face") };
+		const int32 values[3] = { FLOOR_LIGHT_FRONT, FLOOR_LIGHT_TOP,
+			FLOOR_LIGHT_RIGHT };
+		for (int32 i = 0; i < 3; i++) {
+			BMessage* message = new BMessage(MSG_FLOOR_LIGHT);
+			message->AddInt32("face", values[i]);
+			lightMenu->AddItem(new BMenuItem(faces[i], message));
+		}
+		fStyleMenu->AddSeparatorItem();
+		fStyleMenu->AddItem(lightMenu);
+	}
+// SPDX-SnippetEnd
 
 	fStyleView->SetCommandStack(fDocument->CommandStack());
 	fStyleView->SetCurrentColor(fCurrentColor);
 
 	fShapeListView->SetMenu(fShapeMenu);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a box and a cylinder on Haiku's floor axes, the outline and the
+	// shadow of the whole icon
+	fShapeMenu->AddSeparatorItem();
+	fShapeMenu->AddItem(new BMenuItem(B_TRANSLATE("Add box"),
+		new BMessage(MSG_FLOOR_ADD_BOX)));
+	fShapeMenu->AddItem(new BMenuItem(B_TRANSLATE("Add cylinder"),
+		new BMessage(MSG_FLOOR_ADD_CYLINDER)));
+	fShapeMenu->AddItem(new BMenuItem(B_TRANSLATE("Add outline"),
+		new BMessage(MSG_FLOOR_ADD_OUTLINE)));
+	fShapeMenu->AddItem(new BMenuItem(B_TRANSLATE("Add shadow"),
+		new BMessage(MSG_FLOOR_ADD_SHADOW)));
+// SPDX-SnippetEnd
 	fShapeListView->SetCommandStack(fDocument->CommandStack());
 	fShapeListView->SetSelection(fDocument->Selection());
 
@@ -1189,7 +1320,12 @@ MainWindow::_CreateGUI()
 	BGroupLayout* topSide = new BGroupLayout(B_HORIZONTAL);
 	topSide->SetSpacing(0);
 	BView* topSideView = new BView("top side view", 0, topSide);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// above the canvas and the Check panel
 	layout->AddView(topSideView, 1, 0);
+// SPDX-SnippetEnd
 
 	// canvas view
 	BRect canvasBounds = BRect(0, 0, 200, 200);
@@ -1202,7 +1338,21 @@ MainWindow::_CreateGUI()
 			| SCROLL_HORIZONTAL | SCROLL_VISIBLE_RECT_IS_CHILD_BOUNDS,
 		canvasBounds, "canvas scroll view", B_FOLLOW_NONE,
 		B_WILL_DRAW | B_FRAME_EVENTS, B_NO_BORDER);
-	layout->AddView(canvasScrollView, 1, 1);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The canvas and the Check panel share one cell: a hidden panel in a
+	// grid column of its own would still get a part of the width.
+	BGroupView* canvasGroup = new BGroupView(B_HORIZONTAL, 0);
+	canvasGroup->AddChild(canvasScrollView);
+	layout->AddView(canvasGroup, 1, 1);
+
+	// hidden until RestoreSettings()
+	fCheckView = new CheckView("check view");
+	fCheckView->Hide();
+	fCheckGrowth = 0;
+	canvasGroup->AddChild(fCheckView);
+// SPDX-SnippetEnd
 
 	// views along the top
 
@@ -1356,12 +1506,57 @@ MainWindow::_CreateMenuBar()
 		"The '×' is the Unicode multiplication sign U+00D7"), message, '1');
 	filterModeMenu->AddItem(fMouseFilter16MI);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	message = new BMessage(MSG_MOUSE_FILTER_MODE);
+	message->AddInt32("mode", SNAPPING_FLOOR);
+	filterModeMenu->AddItem(new BMenuItem(B_TRANSLATE("Floor axes"), message,
+		'5'));
+// SPDX-SnippetEnd
+
 	filterModeMenu->SetRadioMode(true);
 
 	settingsMenu->AddItem(filterModeMenu);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fCheckMI = new BMenuItem(B_TRANSLATE("Check"),
+		new BMessage(MSG_SHOW_CHECK));
+	settingsMenu->AddItem(fCheckMI);
+// SPDX-SnippetEnd
 
 	return menuBar;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+MainWindow::_ShowCheck(bool show, bool resize)
+{
+	fCheckMI->SetMarked(show);
+	if (show == !fCheckView->IsHidden(fCheckView))
+		return;
+
+	if (!show) {
+		fCheckView->Hide();
+		ResizeBy(-fCheckGrowth, 0);
+		fCheckGrowth = 0;
+		return;
+	}
+
+	fCheckGrowth = ceilf(fCheckView->MinSize().width) + 1;
+	fCheckView->Show();
+	if (resize) {
+		// The canvas keeps its size, as far as the screen has room.
+		float room = floorf(BScreen(this).Frame().right - Frame().right);
+		fCheckGrowth = std::min(fCheckGrowth, std::max(0.0f, room));
+		ResizeBy(fCheckGrowth, 0);
+	}
+}
+// SPDX-SnippetEnd
 
 
 void

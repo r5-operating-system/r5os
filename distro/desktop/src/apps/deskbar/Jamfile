@@ -65,6 +65,12 @@ Application Deskbar :
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+	# the Deskbar menu panel (docs/design/DESKBAR-MENU.md)
+	DeskbarMenuPanel.cpp
+# SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
 	# the installer mode (docs/design/INSTALLER.md, step 2)
 	InstallerItems.cpp
 	Keymap.cpp
@@ -86,6 +92,7 @@ DoCatalogs Deskbar :
 # SPDX-SnippetBegin
 # SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
+	DeskbarMenuPanel.cpp
 	InstallerItems.cpp
 # SPDX-SnippetEnd
 	LocalizedFolders.h

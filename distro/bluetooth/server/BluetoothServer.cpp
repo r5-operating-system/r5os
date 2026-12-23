@@ -187,8 +187,10 @@ bool BluetoothServer::QuitRequested(void)
 	fHFPGateway->Stop();
 	fDevicesLock.Lock();
 	while ((lDeviceImpl = (LocalDeviceImpl*)
-		fLocalDevicesList.RemoveItemAt(0)) != NULL)
+		fLocalDevicesList.RemoveItemAt(0)) != NULL) {
+		lDeviceImpl->ResetOnQuit();
 		delete lDeviceImpl;
+	}
 	fDevicesLock.Unlock();
 
 	fDeviceManager->Lock();
@@ -840,6 +842,27 @@ BluetoothServer::_RadioRequestAllowed(BMessage* message) const
 		}
 	}
 
+	// While the switch is on, page scan stays on whatever a program writes:
+	// a paired controller or keyboard pages the computer to come back.
+	// Haiku's Bluetooth preferences write 0 or 1 for an invisible radio,
+	// which locked them out. BlueZ keeps page scan on while bonded devices
+	// may connect (hci_update_scan_sync(), net/bluetooth/hci_sync.c). The
+	// inquiry scan bit stays the program's choice (G4, #5549).
+	const size_t scanSize = sizeof(struct hci_command_header) + 1;
+	if (fRadioEnabled && rawOpcode
+			== PACK_OPCODE(OGF_CONTROL_BASEBAND, OCF_WRITE_SCAN_ENABLE)
+		&& size >= (ssize_t)scanSize
+		&& (((const uint8*)data)[sizeof(struct hci_command_header)] & 0x02)
+			== 0) {
+		uint8 command[scanSize];
+		memcpy(command, data, scanSize);
+		command[sizeof(struct hci_command_header)] |= 0x02;
+		syslog(LOG_INFO, "bluetooth_server: scan enable %#x from a program, "
+			"page scan kept on", command[sizeof(struct hci_command_header)]
+				& ~0x02);
+		message->ReplaceData("raw command", B_ANY_TYPE, command, scanSize);
+	}
+
 	if (fRadioEnabled)
 		return true;
 
@@ -928,6 +951,20 @@ BluetoothServer::R5AdminRequest(BMessage* message, BMessage& reply,
 				status = B_BAD_VALUE;
 				break;
 			}
+			// Who asked: on stick 1 of GPU round 1 a forget came 1 s before
+			// a DualSense came back, and the log could not say from where
+			// (#5549). Only Forget in Settings › Bluetooth sends this.
+			team_info senderTeam;
+			if (get_team_info(sender.team, &senderTeam) != B_OK)
+				senderTeam.args[0] = '\0';
+			// Only the program's file name: the rest of the command line
+			// may hold what the person typed.
+			senderTeam.args[strcspn(senderTeam.args, " ")] = '\0';
+			const char* program = strrchr(senderTeam.args, '/');
+			program = program != NULL ? program + 1 : senderTeam.args;
+			syslog(LOG_INFO, "bluetooth_server: forget requested by uid %d,"
+				" team %" B_PRId32 " (%s)", (int)sender.uid, sender.team,
+				program);
 			bool forgotten = false;
 			for (int32 i = 0; i < fLocalDevicesList.CountItems(); i++) {
 				if (fLocalDevicesList.ItemAt(i)->R5Forget(
@@ -1259,11 +1296,13 @@ struct r5_sdp_args {
 	bdaddr_t	address;
 	BString		name;
 	uint8		deviceClass[3];
+	bigtime_t	delay;
 };
 
 
 void
-BluetoothServer::R5DiscoverServices(hci_id hid, ServerRemoteDevice* rd)
+BluetoothServer::R5DiscoverServices(hci_id hid, ServerRemoteDevice* rd,
+	bigtime_t delay)
 {
 	r5_sdp_args* args = new(std::nothrow) r5_sdp_args;
 	if (args == NULL)
@@ -1275,6 +1314,7 @@ BluetoothServer::R5DiscoverServices(hci_id hid, ServerRemoteDevice* rd)
 	// for the 8BitDo M30), and SDP could not tell a headset by its class.
 	args->name = rd->friendly_name;
 	memcpy(args->deviceClass, rd->classOfDevice, sizeof(args->deviceClass));
+	args->delay = delay;
 	thread_id thread = spawn_thread(_SDPThread, "bluetooth sdp",
 		B_NORMAL_PRIORITY, args);
 	if (thread < 0) {
@@ -1290,6 +1330,8 @@ status_t
 BluetoothServer::_SDPThread(void* data)
 {
 	r5_sdp_args* args = (r5_sdp_args*)data;
+	if (args->delay > 0)
+		snooze(args->delay);
 
 	// SDP into a record of its own: the real one may be gone (Forget, an
 	// unpaired device that left) by the time the device answered.
@@ -1329,7 +1371,7 @@ BluetoothServer::_SDPThread(void* data)
 	if (rd != NULL) {
 		rd->sdp_running = false;
 		if (read)
-			rd->services = probe.services;
+			radio->R5SetServices(rd, probe.services);
 		// Encryption came first: it left the profiles to this thread.
 		if (rd->encryption_enabled != 0
 			&& rd->conn_state == RemoteDevice::CONNECTED)

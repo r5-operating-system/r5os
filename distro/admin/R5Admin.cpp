@@ -2380,3 +2380,21 @@ r5_admin_is_account_home(const char* home)
 	// "shared" next to it is never taken for an account either.
 	return strcasecmp(name, "Shared") != 0;
 }
+
+
+// #pragma mark - sessions of the last start (16 Dec 2026)
+
+
+status_t
+r5_admin_forget_sessions()
+{
+	if (geteuid() != 0)
+		return B_PERMISSION_DENIED;
+	status_t status = B_OK;
+	const char* const paths[] = { kActiveSessionPath, kSessionsListPath };
+	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+		if (unlink(paths[i]) != 0 && errno != ENOENT)
+			status = errno;
+	}
+	return status;
+}

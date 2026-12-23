@@ -256,3 +256,47 @@ msgstr ""
 msgctxt "DeskbarMenu"
 msgid "Lock screen"
 msgstr ""
+
+msgctxt "B_USER_DESKBAR_DIRECTORY/Games"
+msgid "Games"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Search apps and settings"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Recent"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "All apps"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Back"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Apps"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "No results"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Pin to menu"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Unpin from menu"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Home"
+msgstr ""
+
+msgctxt "DeskbarMenu"
+msgid "Enter"
+msgstr ""

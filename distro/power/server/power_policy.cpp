@@ -56,6 +56,24 @@ static const bigtime_t kActiveIdle = 2000000;
 static const char* kACDevice = "/dev/power/acpi_ac/0";
 
 static BPowerRoster* sRoster = NULL;
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The holds (docs/design/KEEP-SCREEN-ON.md)
+#include <pwd.h>
+
+#include <InputServerTypes.h>
+#include <R5Admin.h>
+
+static const char* const kInputServerSignature
+	= "application/x-vnd.Be-input_server";
+static const bigtime_t kInputServerTimeout = 500000;
+	// the tick waits at most this long for input_server
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+// SPDX-License-Identifier: MIT
 
 
 static bool
@@ -109,7 +127,9 @@ PowerPolicy::PowerPolicy(BServer* server)
 	fKnowLid(false),
 	fProfile(-1),
 	fDisplayOffByTimer(false),
-	fDisplayOffByLid(false)
+	fDisplayOffByLid(false),
+	fLastHeld(0),
+	fInputServerFailed(false)
 // SPDX-SnippetEnd
 {
 	LoadSettings();
@@ -501,14 +521,38 @@ PowerPolicy::Tick()
 	} else if (sRoster != NULL)
 		SetOnAC(sRoster->IsOnAC());
 
+	// A program that quit, crashed or ran exec() holds nothing. input_server
+	// hears the accounts that hold the screen on again on every tick: it
+	// forgets them after kInputServerStale (it may have restarted, or a
+	// message may have been lost).
+	std::set<uid_t> dropped = fHolds.DropGone();
+	for (std::set<uid_t>::const_iterator it = dropped.begin();
+			it != dropped.end(); ++it) {
+		BAutolock _(fLock);
+		_BroadcastHolds(*it);
+	}
+	_TellInputServer(true);
+
 	if (!_InitGUI())
 		return;
 
 	bigtime_t idle = idle_time();
 	bool turnOn = false;
 	bool turnOff = false;
+	bool held = _DisplayHeld();
 	{
 		BAutolock _(fLock);
+		// A display hold of the person on screen stops the display-off
+		// timer, which starts again when the hold ends. It does not turn
+		// a display that is already off on again: only input does (owner,
+		// 15 Dec 2026, docs/design/KEEP-SCREEN-ON.md). B_HOLD_SYSTEM_AWAKE
+		// is for the sleep timer, which comes with docs/POWER.md step 4.
+		bigtime_t now = system_time();
+		if (held)
+			fLastHeld = now;
+		bigtime_t heldIdle = idle;
+		if (fLastHeld > 0 && now - fLastHeld < heldIdle)
+			heldIdle = now - fLastHeld;
 		int32 minutes = fSettings.GetInt32(
 			fOnAC ? R5_POWER_DISPLAY_AC : R5_POWER_DISPLAY_BATTERY, 0);
 		if (fDisplayOffByTimer) {
@@ -517,16 +561,142 @@ PowerPolicy::Tick()
 				turnOn = !fDisplayOffByLid;
 			}
 		} else if (minutes > 0 && !fDisplayOffByLid
-			&& idle >= (bigtime_t)minutes * 60000000LL) {
+			&& heldIdle >= (bigtime_t)minutes * 60000000LL) {
 			fDisplayOffByTimer = true;
 			turnOff = true;
 		}
 	}
 	if (turnOff) {
-		printf("power_daemon: idle, turning the display off\n");
+		syslog(LOG_INFO, "power_daemon: idle, turning the display off\n");
 		_SetDisplay(false);
 	} else if (turnOn)
 		_SetDisplay(true);
+}
+
+
+/*!	From the admin thread: it only changes the list and posts a message to
+	the service's looper, which tells the watchers and input_server
+	(HoldsChanged()). So a program that takes a hold gets its answer at once.
+*/
+status_t
+PowerPolicy::AddHold(const r5_admin_sender& sender, uint32 flags,
+	const char* reason, int32* _token)
+{
+	status_t status = fHolds.Add(sender, flags, reason, _token);
+	if (status == B_OK)
+		_PostHoldsChanged(sender.uid);
+	return status;
+}
+
+
+status_t
+PowerPolicy::ReleaseHold(const r5_admin_sender& sender, int32 token)
+{
+	status_t status = fHolds.Remove(sender, token);
+	if (status == B_OK)
+		_PostHoldsChanged(sender.uid);
+	return status;
+}
+
+
+void
+PowerPolicy::GetHolds(const r5_admin_sender& sender, BMessage* reply)
+{
+	fHolds.Get(sender, reply);
+}
+
+
+//! On the service's looper, from kMsgPowerHoldsChanged. Not with fLock held.
+void
+PowerPolicy::HoldsChanged(uid_t uid)
+{
+	{
+		BAutolock _(fLock);
+		_BroadcastHolds(uid);
+	}
+	_TellInputServer(false);
+}
+
+
+void
+PowerPolicy::_PostHoldsChanged(uid_t uid)
+{
+	BMessage message(kMsgPowerHoldsChanged);
+	message.AddInt32("uid", (int32)uid);
+	if (r5_admin_mark_local(&message) != B_OK)
+		return;
+	fServer->PostMessage(&message);
+		// lost when the queue is full; the next tick tells input_server
+}
+
+
+//! A display hold of the account whose desktop is shown. None on Sign in,
+//! the lock screen, or while switching (Login clears the session file).
+bool
+PowerPolicy::_DisplayHeld()
+{
+	if (fHolds.Accounts(B_HOLD_DISPLAY_ON).empty())
+		return false;
+	BString login;
+	if (r5_admin_active_session(login) != B_OK)
+		return false;
+	struct passwd entry;
+	struct passwd* found = NULL;
+	char buffer[1024];
+	if (getpwnam_r(login.String(), &entry, buffer, sizeof(buffer), &found)
+			!= 0 || found == NULL)
+		return false;
+	return fHolds.Holds(found->pw_uid, B_HOLD_DISPLAY_ON);
+}
+
+
+/*!	Tells input_server which accounts hold the screen on, so its screen
+	saver filter waits while one of them is on screen. input_server decides
+	who is on screen itself. On the looper only. "everyTick": from Tick(),
+	sent while a hold exists, because input_server forgets the list after
+	kInputServerStale; otherwise sent only when the list of accounts
+	changed. Each message has a serial that grows, so input_server never
+	takes an older list after a newer one. Not with fLock held.
+*/
+void
+PowerPolicy::_TellInputServer(bool everyTick)
+{
+	std::set<uid_t> accounts = fHolds.Accounts(B_HOLD_DISPLAY_ON);
+	{
+		BAutolock _(fLock);
+		bool changed = accounts != fToldInputServer;
+		if (!changed && (!everyTick || accounts.empty()))
+			return;
+		fToldInputServer = accounts;
+	}
+
+	BMessenger inputServer(kInputServerSignature);
+	if (!inputServer.IsValid())
+		return;
+	BMessage request(IS_R5_SET_SCREEN_SAVER_HOLD);
+	request.AddInt64("serial", system_time());
+	for (std::set<uid_t>::const_iterator it = accounts.begin();
+			it != accounts.end(); ++it) {
+		request.AddInt32("uid", (int32)*it);
+	}
+	BMessage reply;
+	status_t status = r5_admin_send(inputServer, &request, &reply,
+		kInputServerTimeout);
+	if (status == B_OK && reply.GetInt32("status", B_ERROR) == B_OK)
+		fInputServerFailed = false;
+	if (status == B_OK)
+		status = reply.GetInt32("status", B_ERROR);
+	if (status != B_OK) {
+		// Sent again on the next tick; logged once until it works again.
+		if (!fInputServerFailed) {
+			syslog(LOG_INFO, "power_daemon: input_server did not take the "
+				"screen saver holds: %s\n", strerror(status));
+		}
+		fInputServerFailed = true;
+		BAutolock _(fLock);
+		fToldInputServer.clear();
+		fToldInputServer.insert((uid_t)-1);
+	}
 }
 
 
@@ -563,6 +733,32 @@ PowerPolicy::RemoveWatcher(const BMessenger& target)
 			fWatchers.erase(fWatchers.begin() + i);
 			return;
 		}
+	}
+}
+
+
+/*!	B_POWER_HOLDS_CHANGED only to the watchers of account "uid" and of
+	uid 0: another account's Power page does not show these holds and need
+	not ask. Called with fLock held. A watcher that is gone is dropped.
+*/
+void
+PowerPolicy::_BroadcastHolds(uid_t uid)
+{
+	BMessage message(kMsgPowerChanged);
+	message.AddInt32("change", B_POWER_HOLDS_CHANGED);
+	for (size_t i = 0; i < fWatchers.size();) {
+		team_info info;
+		if (get_team_info(fWatchers[i].Team(), &info) != B_OK) {
+			fWatchers.erase(fWatchers.begin() + i);
+			continue;
+		}
+		if ((info.uid == uid || info.uid == 0)
+			&& fWatchers[i].SendMessage(&message, (BHandler*)NULL, 100000)
+				== B_BAD_PORT_ID) {
+			fWatchers.erase(fWatchers.begin() + i);
+			continue;
+		}
+		i++;
 	}
 }
 

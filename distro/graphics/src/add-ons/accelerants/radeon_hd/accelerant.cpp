@@ -330,6 +330,12 @@ radeon_uninit_accelerant(void)
 {
 	TRACE("%s enter\n", __func__);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	r5_display_core_uninit();
+// SPDX-SnippetEnd
+
 	gInfo->mode_list = NULL;
 
 	radeon_shared_info &info = *gInfo->shared_info;

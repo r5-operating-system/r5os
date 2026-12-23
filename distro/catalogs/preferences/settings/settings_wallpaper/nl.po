@@ -58,9 +58,10 @@ msgstr "Vullen"
 
 #. Fixed text (AGENTS.md): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Set the background of your desktop"
 msgctxt "Settings: Wallpaper"
-msgid "Set the background of your desktop"
-msgstr "De achtergrond van je bureaublad instellen"
+msgid "Desktop background"
+msgstr "Bureaubladachtergrond"
 
 #, fuzzy
 msgctxt "Settings: Wallpaper"
@@ -128,8 +129,9 @@ msgid "Select a screen to set its wallpaper."
 msgstr "Kies een scherm om de achtergrond ervan in te stellen."
 
 #, fuzzy
+#| msgid "Could not open that folder.\n%error%"
 msgctxt "Settings: Wallpaper"
-msgid "Could not open that folder.\n%error%"
+msgid "Couldn't open that folder.\n%error%"
 msgstr "Kon die map niet openen.\n%error%"
 
 #, fuzzy

@@ -1,4 +1,4 @@
-1	english	x-vnd.Be-TSKB	3797162408
+1	english	x-vnd.Be-TSKB	3393452379
 Menu	PreferencesWindow		Menu
 Location	PreferencesWindow		Location
 Show desktop	DeskbarMenu		Show desktop
@@ -63,3 +63,14 @@ Revert	PreferencesWindow		Revert
 Preferences	B_USER_DESKBAR_DIRECTORY/Preferences		Preferences
 Time preferences…	TimeView		Time preferences…
 Lock screen	DeskbarMenu		Lock screen
+Games	B_USER_DESKBAR_DIRECTORY/Games		Games
+Search apps and settings	DeskbarMenu		Search apps and settings
+Recent	DeskbarMenu		Recent
+All apps	DeskbarMenu		All apps
+Back	DeskbarMenu		Back
+Apps	DeskbarMenu		Apps
+No results	DeskbarMenu		No results
+Pin to menu	DeskbarMenu		Pin to menu
+Unpin from menu	DeskbarMenu		Unpin from menu
+Home	DeskbarMenu		Home
+Enter	DeskbarMenu		Enter

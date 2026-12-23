@@ -1,0 +1,737 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+"""Build R5 code on a Linux host with AddressSanitizer and UBSan, and run it.
+
+Three groups (scripts/quality/README.md):
+
+  bfs          bfs_shell from haiku/src/tools/bfs_shell with the R5 copies of
+               BFS and fs_shell from distro/kernel laid over the Haiku files,
+               as scripts/apply-kernel-bugs.py does. The test makes a volume,
+               writes, indexes, queries, mounts it again, reads everything
+               back, deletes and runs checkfs; every command's status is
+               checked.
+  installcore  distro/installcore, shared with R5 Setup for Windows: every
+               source compiles, and a test in distro/installcore/tests runs.
+               Skipped when the folder is not in the tree.
+  scripts      the existing host tests in scripts/ (HOST_TESTS below).
+
+The warnings that point at real bugs are errors (BUG_WARNINGS). R5 code also
+gets -Wall -Wextra as plain warnings. Haiku code only gets the error list, so
+its old warnings do not hide the new ones.
+
+A compile_commands.json is written to the build folder; static-check.py hands
+it to clang-tidy.
+
+Exit status: 0 when everything built and passed, 1 otherwise. The last lines
+say what failed and what to do.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import os
+import pathlib
+import re
+import select
+import shutil
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+QUALITY = ROOT / "scripts" / "quality"
+
+# Warnings that point at a real bug, not at style. -Werror=<name> also turns
+# the warning on.
+BUG_WARNINGS = [
+    "address",
+    "array-bounds",
+    "dangling-pointer",
+    "div-by-zero",
+    "format-overflow",
+    "format-security",
+    "free-nonheap-object",
+    "init-self",
+    "memset-transposed-args",
+    "mismatched-new-delete",
+    "nonnull",
+    "restrict",
+    "return-type",
+    "sequence-point",
+    "shift-count-negative",
+    "shift-count-overflow",
+    "shift-negative-value",
+    "sizeof-pointer-div",
+    "sizeof-pointer-memaccess",
+    "stringop-overflow",
+    "uninitialized",
+    "use-after-free",
+]
+BUG_WARNINGS_C = ["implicit-function-declaration", "incompatible-pointer-types"]
+# Only for R5 code: old Haiku code casts an fd to a pointer to print it.
+BUG_WARNINGS_R5 = ["int-to-pointer-cast"]
+
+SANITIZE = [
+    "-O1", "-g", "-fno-omit-frame-pointer",
+    "-fsanitize=address,undefined",
+]
+
+# Each host test: source, include folders, extra sources or flags, the
+# arguments to run it with. They run from the repository root, because some
+# read files of the tree.
+HOST_TESTS = [
+    ("scripts/check-copy-bands.cpp", ["distro/app_server"]),
+    ("scripts/check-pm4-emit.cpp", [
+        "scripts",
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/src/add-ons/accelerants/radeon_hd",
+        "distro/graphics/src/add-ons/accelerants/radeon_hd/common",
+        "distro/graphics/src/bin/r5-gpu-isolation",
+        "distro/graphics/src/bin/r5-gpu-selftest"]),
+    ("scripts/test-compose-period.cpp", []),
+    ("scripts/test-dying-stack.cpp", []),
+    ("scripts/test-fw-stem.cpp", [
+        "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-memcpy-x86_64.cpp", [
+        "distro/kernel/headers/private/system"]),
+    ("scripts/test-r5-gpu-checks.cpp", [
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-r5-hang.cpp", [
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-r5-pixels.cpp", []),
+    ("scripts/test-r5-share.cpp", ["distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-r5-sched.cpp", ["distro/graphics/headers/private/r5gpu"]),
+    ("scripts/test-r5-vm-pool.cpp", [
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-tls-slot-table.cpp", []),
+    ("scripts/test-tls-static-space.cpp", []),
+    ("scripts/test-tpoff-offset.cpp", ["."]),
+    ("scripts/test-usb-audio-packets.cpp", [
+        "distro/media/src/add-ons/kernel/drivers/audio/usb"]),
+    ("scripts/test-usb-audio-range.cpp", [
+        "distro/media/src/add-ons/kernel/drivers/audio/usb"]),
+    ("scripts/test-usb-midi-sysex.cpp", [
+        "scripts/midi2-host",
+        "distro/media/headers/os/midi2",
+        "distro/media/src/add-ons/kernel/drivers/midi/usb_midi"]),
+    ("scripts/test-wired-range.cpp", []),
+    ("scripts/test_ipv6_dad.cpp", ["distro/network"]),
+    ("scripts/bt-rtkfw-test.cpp", [
+        "scripts/bt-host",
+        "distro/kernel/src/add-ons/kernel/drivers/bluetooth/h2/h2generic"],
+        ["distro/firmware/realtek"]),
+]
+
+# Host tests in scripts/ that are left out, and why. Printed on every run so
+# the list does not get lost.
+NOT_RUN = [
+    ("scripts/test-r5-gpu.cpp", "stale (#5527): looks for gpu_wait_room(), which "
+        "the GPU work queue (K14) replaced"),
+    ("scripts/test-fault-signal.cpp", "stale (#5527): send_fault_signal() is no "
+        "longer in distro/kernel/src/system/kernel/signal.cpp"),
+    ("scripts/test-tls-generation.cpp", "stale (#5527): elf_tls.cpp no longer has "
+        "the text it looks for"),
+    ("scripts/test-gfx9-compute-ib.cpp", "reads a syslog from a 5625U boot in "
+        "generated/, which is not in the repository"),
+    ("scripts/test-ac-drm.c, test-r5-libdrm.c, test-r5-i915.c, "
+        "test-r5-fence-page.c", "need the Mesa and libdrm sources of the "
+        "WSL build (drm.h, amdgpu.h)"),
+    ("scripts/test-r5-string-p1.c", "run by run-test-string-p1.sh with "
+        "-march=x86-64-v2 and renamed symbols; not wired up yet"),
+]
+
+# BFS: what bfs_shell is built from (haiku/src/tools/bfs_shell/Jamfile,
+# haiku/src/tools/fs_shell/Jamfile, haiku/src/build/libroot/Jamfile).
+BFS_STAGE = [
+    "headers",
+    "src/tools/fs_shell",
+    "src/tools/bfs_shell",
+    "src/add-ons/kernel/file_systems/bfs",
+    "src/add-ons/kernel/file_systems/shared",
+    "src/system/kernel/fs/rootfs.cpp",
+    "src/system/kernel/cache/file_map.cpp",
+    "src/build/libroot",
+]
+FS_SHELL_SOURCES = """atomic block_cache command_cp convertutf
+    disk_device_manager driver_settings errno fcntl fd file_cache KPath hash
+    kernel_export list lock module node_monitor partition_support path_util
+    sem stat stat_util stdio string thread time uio unistd vfs
+    external_commands_unix fssh""".split()
+BFS_SOURCES = """bfs_disk_system BlockAllocator BPlusTree Attribute
+    CheckVisitor Debug FileSystemVisitor Index Inode Journal Query
+    ResizeVisitor Volume kernel_interface""".split()
+LIBROOT_BUILD_SOURCES = "atomic errors fs fs_attr fs_descriptors misc sem " \
+    "thread".split()
+HOST_DEFINES = [
+    "ARCH_x86_64", "_NO_INLINE_ASM", "__NO_INLINE__", "_GNU_SOURCE",
+    "_FILE_OFFSET_BITS=64", "__STDC_FORMAT_MACROS", "__STDC_LIMIT_MACROS",
+    "HAIKU_HOST_PLATFORM_LINUX", "HAIKU_HOST_PLATFORM_64_BIT",
+    "HAIKU_HOST_USE_XATTR",
+]
+
+# What the BFS test does inside bfs_shell, in its non-interactive mode (-n):
+# each command's status comes back on its own, so a failed command fails the
+# test. The second session mounts the volume again, so what it reads back
+# was written to the disk image, not only kept in the cache.
+# (command, the command must fail)
+TREE_FILES = 80
+BFS_SESSIONS = [
+    ("write, index, query, checkfs", [
+        ("mkdir /myfs/a", False),
+        ("cp :big.bin /myfs/a/big.bin", False),
+        ("cp :small.txt /myfs/a/small.txt", False),
+        ("cp -r :tree /myfs/tree", False),
+        ("mkindex -t string r5_test_index", False),
+        ("query name==small.txt", False),
+        ("query name==file*.txt", False),
+        ("checkfs", False),
+        ("quit", False),
+    ]),
+    ("mount again, read back, delete, checkfs", [
+        # The index was kept: making it again fails.
+        ("mkindex -t string r5_test_index", True),
+        ("cp /myfs/a/small.txt :small.back", False),
+        ("cp -r /myfs/tree :tree.back", False),
+        ("checkfs", False),
+        ("rm -r /myfs/tree", False),
+        ("rm /myfs/a/small.txt", False),
+        ("mv /myfs/a/big.bin /myfs/a/moved.bin", False),
+        ("cp /myfs/a/moved.bin :back.bin", False),
+        ("sync", False),
+        ("checkfs", False),
+        ("quit", False),
+    ]),
+]
+# A bfs_shell command or step that takes longer than this has hung.
+BFS_TIMEOUT = 300
+
+
+class Result:
+    def __init__(self):
+        self.failures: list[str] = []
+        self.passed: list[str] = []
+        self.commands: list[dict] = []
+
+    def fail(self, what: str, hint: str) -> None:
+        self.failures.append(f"{what}\n    -> {hint}")
+
+
+def github() -> bool:
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def escape_data(text: str) -> str:
+    """A GitHub workflow command's message."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def escape_property(text: str) -> str:
+    """A GitHub workflow command's property value, such as file=."""
+    return escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
+def annotate(level: str, path: str, line: int, message: str) -> None:
+    if github():
+        print(f"::{level} file={escape_property(path)},line={line}::"
+            f"{escape_data(message)}")
+
+
+def compiler_errors_to_annotations(output: str, path_map) -> None:
+    """Turn "file:line:col: error: text" lines into GitHub annotations."""
+    for match in re.finditer(r"^(\S+?):(\d+):\d+: error: (.*)$", output,
+            re.MULTILINE):
+        path = path_map(match.group(1))
+        annotate("error", path, int(match.group(2)), match.group(3))
+
+
+def run_compile(command: list[str], cwd: pathlib.Path) -> tuple[int, str]:
+    try:
+        process = subprocess.run(command, cwd=cwd, capture_output=True,
+            text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return 1, f"error: {command[0]} timed out after 600 s"
+    return process.returncode, process.stdout + process.stderr
+
+
+def clean(path: pathlib.Path) -> None:
+    """Remove what an earlier run built, so nothing stale is reused."""
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+
+
+def warning_flags(r5_code: bool, c: bool) -> list[str]:
+    flags = [f"-Werror={w}" for w in BUG_WARNINGS]
+    if c:
+        flags += [f"-Werror={w}" for w in BUG_WARNINGS_C]
+    if r5_code:
+        flags = ["-Wall", "-Wextra"] + flags \
+            + [f"-Werror={w}" for w in BUG_WARNINGS_R5]
+    return flags
+
+
+def sanitizer_env(build: pathlib.Path, leaks: str = "lsan.supp") -> dict:
+    env = dict(os.environ)
+    env["ASAN_OPTIONS"] = "detect_leaks=1:abort_on_error=0:" \
+        "strict_string_checks=1:detect_stack_use_after_return=1"
+    env["LSAN_OPTIONS"] = f"suppressions={QUALITY / leaks}:" \
+        "print_suppressions=0"
+    env["UBSAN_OPTIONS"] = f"suppressions={QUALITY / 'ubsan.supp'}:" \
+        "print_stacktrace=1:halt_on_error=1"
+    return env
+
+
+def compile_all(jobs: list[tuple[list[str], pathlib.Path, str]], result: Result,
+        path_map, workers: int) -> bool:
+    """jobs: (command, cwd, label). Returns True when all compiled."""
+    ok = True
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        futures = {pool.submit(run_compile, cmd, cwd): (cmd, cwd, label)
+            for cmd, cwd, label in jobs}
+        for future in concurrent.futures.as_completed(futures):
+            cmd, cwd, label = futures[future]
+            status, output = future.result()
+            if output.strip():
+                print(output.rstrip())
+            if status != 0:
+                ok = False
+                compiler_errors_to_annotations(output, path_map)
+                result.fail(f"compile {label}",
+                    "fix the compiler error above (warnings in the "
+                    "-Werror list are bugs, see scripts/quality/README.md)")
+    for cmd, cwd, label in jobs:
+        source = next((a for a in cmd if a.endswith((".c", ".cpp"))), None)
+        if source is not None:
+            result.commands.append({"directory": str(cwd),
+                "arguments": cmd, "file": str((cwd / source).resolve())})
+    return ok
+
+
+# #pragma mark - bfs
+
+
+def stage_bfs(tree: pathlib.Path) -> dict[str, str]:
+    """Copy the Haiku files bfs_shell needs, then the R5 copies over them.
+    Returns staged path -> repository path, for messages."""
+    origin: dict[str, str] = {}
+    if tree.exists():
+        shutil.rmtree(tree)
+    haiku = ROOT / "haiku"
+    for part in BFS_STAGE:
+        source = haiku / part
+        if not source.exists():
+            raise SystemExit(f"error: {source} is missing; check out haiku/{part}"
+                " (scripts/quality/README.md lists what the test reads)")
+        target = tree / part
+        if source.is_dir():
+            shutil.copytree(source, target, symlinks=True)
+            for file in source.rglob("*"):
+                if file.is_file():
+                    origin[str(tree / file.relative_to(haiku))] = \
+                        str(file.relative_to(ROOT))
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            origin[str(target)] = str(source.relative_to(ROOT))
+    # R5's copies, as scripts/apply-kernel-bugs.py installs them.
+    overlay = ROOT / "distro" / "kernel"
+    for file in sorted(overlay.rglob("*")):
+        if not file.is_file():
+            continue
+        relative = file.relative_to(overlay)
+        if not any(str(relative).startswith(p + "/") or str(relative) == p
+                for p in BFS_STAGE):
+            continue
+        target = tree / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(file, target)
+        origin[str(target)] = str(file.relative_to(ROOT))
+    return origin
+
+
+def build_bfs(build: pathlib.Path, cc: str, cxx: str, workers: int,
+        result: Result) -> pathlib.Path | None:
+    tree = build / "bfs" / "tree"
+    objects = build / "bfs" / "obj"
+    origin = stage_bfs(tree)
+    clean(objects)
+    clean(build / "bfs" / "bfs_shell")
+    objects.mkdir(parents=True)
+    h = tree / "headers"
+
+    def path_map(path: str) -> str:
+        resolved = str(pathlib.Path(path).resolve()) if not path.startswith("/") \
+            else path
+        return origin.get(resolved, path)
+
+    defines = [f"-D{d}" for d in HOST_DEFINES]
+    fs_includes = [f"-I{p}" for p in (h / "build", h / "build/os",
+        h / "build/os/kernel", h / "build/os/storage", h / "build/os/support",
+        h / "private/fs_shell", h / "private/shared",
+        h / "private/file_systems", tree / "src/tools/fs_shell")]
+    bfs_includes = [f"-I{p}" for p in (h / "build", h / "build/os",
+        h / "build/os/support", h / "private/shared", h / "private/storage",
+        h / "private/fs_shell", h / "private", tree / "src/tools/fs_shell",
+        tree / "src/add-ons/kernel/file_systems/bfs",
+        tree / "src/add-ons/kernel/file_systems/shared")]
+    libroot_includes = [f"-I{h / p}" for p in ("build", "build/os",
+        "build/os/app", "build/os/drivers", "build/os/kernel",
+        "build/os/interface", "build/os/storage", "build/os/support",
+        "build/private/kernel", "build/private/libroot",
+        "build/private/system", "private/system", "build/host/linux")]
+    fs_defines = ["-DFS_SHELL=1", "-DHAIKU_BUILD_COMPATIBILITY_H",
+        "-D__STRICT_ANSI__"]
+    base = [cxx, "-c", *SANITIZE, "-Wno-multichar"]
+
+    def flags_for(source: pathlib.Path) -> list[str]:
+        # R5's own lines are inside Haiku files; the error list covers them.
+        return warning_flags(False, False)
+
+    jobs = []
+    for name in FS_SHELL_SOURCES:
+        source = tree / "src/tools/fs_shell" / f"{name}.cpp"
+        jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
+            *flags_for(source), *fs_includes, str(source),
+            "-o", str(objects / f"fs_{name}.o")], tree, path_map(str(source))))
+    for source in (tree / "src/system/kernel/fs/rootfs.cpp",
+            tree / "src/system/kernel/cache/file_map.cpp"):
+        jobs.append((base + ["-std=gnu++11", *fs_defines, *defines,
+            *flags_for(source), *fs_includes, str(source),
+            "-o", str(objects / f"fs_{source.stem}.o")], tree,
+            path_map(str(source))))
+    bfs_sources = [tree / "src/add-ons/kernel/file_systems/bfs" / f"{n}.cpp"
+        for n in BFS_SOURCES]
+    bfs_sources += [tree / "src/add-ons/kernel/file_systems/shared" / f"{n}.cpp"
+        for n in ("DeviceOpener", "QueryParserUtils")]
+    bfs_sources += [tree / "src/tools/bfs_shell" / f"{n}.cpp"
+        for n in ("additional_commands", "command_checkfs",
+            "command_resizefs")]
+    for source in bfs_sources:
+        jobs.append((base + ["-std=c++11", "-fno-rtti", *fs_defines,
+            *defines, *flags_for(source), *bfs_includes, str(source),
+            "-o", str(objects / f"bfs_{source.stem}.o")], tree,
+            path_map(str(source))))
+    for name in LIBROOT_BUILD_SOURCES:
+        source = tree / "src/build/libroot" / f"{name}.cpp"
+        extra = ["-DBUILDING_HAIKU_ERROR_MAPPER=1"] if name == "errors" else []
+        jobs.append((base + ["-std=gnu++11", *defines, *extra,
+            "-include", str(h / "build/BeOSBuildCompatibility.h"),
+            '-DHAIKU_BUILD_ATTRIBUTES_DIR="/tmp/r5-host-test-attributes"',
+            "-D_HAIKU_BUILD_DONT_REMAP_FD_FUNCTIONS=1",
+            *flags_for(source), *libroot_includes, str(source),
+            "-o", str(objects / f"libroot_{name}.o")], tree,
+            path_map(str(source))))
+
+    print(f"== bfs: compiling {len(jobs)} files")
+    if not compile_all(jobs, result, path_map, workers):
+        return None
+    binary = build / "bfs" / "bfs_shell"
+    link = [cxx, *SANITIZE, *sorted(str(o) for o in objects.glob("*.o")),
+        "-o", str(binary), "-lpthread"]
+    status, output = run_compile(link, tree)
+    if status != 0:
+        print(output)
+        result.fail("link bfs_shell", "see the linker error above")
+        return None
+    return binary
+
+
+SANITIZER_MARKERS = ("ERROR: AddressSanitizer", "ERROR: LeakSanitizer",
+    "runtime error:")
+
+
+def fssh_session(binary: pathlib.Path, work: pathlib.Path, env: dict,
+        name: str, commands: list[tuple[str, bool]]) -> tuple[list[str], str]:
+    """Run commands in bfs_shell -n. bfs_shell reads a command from fd 3 and
+    writes its status to fd 4 (haiku/src/tools/fs_shell/
+    external_commands_unix.cpp). Returns (problems, output)."""
+    log_path = work / (re.sub(r"\W+", "-", name) + ".log")
+    command_read, command_write = os.pipe()
+    reply_read, reply_write = os.pipe()
+    problems: list[str] = []
+    with open(log_path, "w") as log:
+        process = subprocess.Popen(["bash", "-c",
+            f'exec "$@" 3<&{command_read} 4>&{reply_write}', "bash",
+            str(binary), "-n", "volume.img"], cwd=work, env=env,
+            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            pass_fds=(command_read, reply_write))
+        os.close(command_read)
+        os.close(reply_write)
+        replies = os.fdopen(reply_read, "rb", buffering=0)
+        try:
+            for command, must_fail in commands:
+                os.write(command_write, command.encode() + b"\n")
+                ready, _, _ = select.select([replies], [], [], BFS_TIMEOUT)
+                if not ready:
+                    problems.append(f"'{command}' timed out after "
+                        f"{BFS_TIMEOUT} s")
+                    break
+                reply = b""
+                while not reply.endswith(b"\n"):
+                    ready, _, _ = select.select([replies], [], [], BFS_TIMEOUT)
+                    byte = replies.read(1) if ready else b""
+                    if not byte:
+                        break
+                    reply += byte
+                if not reply.endswith(b"\n"):
+                    problems.append(f"bfs_shell stopped during '{command}'")
+                    break
+                status = int(reply.strip() or b"0")
+                if must_fail and status == 0:
+                    problems.append(f"'{command}' succeeded but must fail")
+                elif not must_fail and status != 0:
+                    problems.append(f"'{command}' failed: {os.strerror(status)}"
+                        if status > 0 else f"'{command}' failed: {status}")
+        finally:
+            os.close(command_write)
+            replies.close()
+            try:
+                process.wait(timeout=BFS_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                problems.append(f"bfs_shell did not quit within {BFS_TIMEOUT} s")
+    output = log_path.read_text(errors="replace")
+    if process.returncode != 0:
+        problems.append(f"exit status {process.returncode}")
+    problems += [m.rstrip(":") for m in SANITIZER_MARKERS if m in output]
+    return problems, output
+
+
+def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
+    work = build / "bfs" / "run"
+    clean(work)
+    (work / "tree" / "sub").mkdir(parents=True)
+    env = sanitizer_env(build)
+    # Fixed content, so a failure can be repeated.
+    big = bytes((i * 131 + (i >> 8) * 7) & 0xff for i in range(300_000))
+    (work / "big.bin").write_bytes(big)
+    (work / "small.txt").write_text("hello from the R5 host test\n")
+    for i in range(TREE_FILES):
+        (work / "tree" / "sub" / f"file{i}.txt").write_text(f"file {i}\n" * i)
+    with open(work / "volume.img", "wb") as image:
+        image.truncate(64 * 1024 * 1024)
+    hint = ("read the report above; a sanitizer report names the file and "
+        "line. A known old bug goes in scripts/quality/lsan.supp or "
+        "ubsan.supp with its issue number, nothing else")
+
+    print("== bfs: initialize a 64 MiB volume")
+    try:
+        process = subprocess.run([str(binary), "--initialize", "volume.img",
+            "R5 test", "block_size 2048"], cwd=work,
+            env=sanitizer_env(build, "lsan-initialize.supp"),
+            capture_output=True, text=True, timeout=BFS_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        result.fail(f"bfs: initialize: timed out after {BFS_TIMEOUT} s",
+            "look for a hang in BFS's initialization")
+        return
+    output = process.stdout + process.stderr
+    print(output.rstrip())
+    problems = [m.rstrip(":") for m in SANITIZER_MARKERS if m in output]
+    if process.returncode != 0:
+        problems.insert(0, f"exit status {process.returncode}")
+    if problems:
+        result.fail("bfs: initialize: " + ", ".join(problems), hint)
+        return
+
+    outputs = []
+    for name, commands in BFS_SESSIONS:
+        print(f"== bfs: {name}")
+        problems, output = fssh_session(binary, work, env, name, commands)
+        print(output.rstrip())
+        if problems:
+            result.fail(f"bfs: {name}: " + "; ".join(problems), hint)
+            return
+        outputs.append(output)
+
+    damage = []
+    if "/myfs/a/small.txt" not in outputs[0]:
+        damage.append("the query by name did not find small.txt")
+    found = set(re.findall(r"/myfs/tree/sub/(file\d+\.txt)", outputs[0]))
+    if len(found) != TREE_FILES:
+        damage.append(f"the query found {len(found)} of the {TREE_FILES} "
+            "tree files")
+    if (work / "back.bin").read_bytes() != big:
+        damage.append("big.bin read back differs")
+    if (work / "small.back").read_bytes() != (work / "small.txt").read_bytes():
+        damage.append("small.txt read back differs")
+    for i in range(TREE_FILES):
+        name = pathlib.Path("sub") / f"file{i}.txt"
+        copy = work / "tree.back" / name
+        if not copy.is_file() or copy.read_bytes() \
+                != (work / "tree" / name).read_bytes():
+            damage.append(f"tree/{name.as_posix()} read back differs or is "
+                "missing")
+            break
+    checks = re.findall(r"(\d+) blocks (not allocated|already set|could be "
+        r"freed)", "".join(outputs))
+    bad = [c for c in checks if c[0] != "0"]
+    if len(checks) < 9:
+        damage.append(f"checkfs reported {len(checks)} of 9 counts")
+    damage += [f"checkfs: {n} blocks {what}" for n, what in bad]
+    if damage:
+        result.fail("bfs: " + "; ".join(damage), "BFS lost or changed data; "
+            "run scripts/quality/host-tests.py --only bfs and look in "
+            "generated/quality/bfs/run")
+        return
+    result.passed.append("bfs: bfs_shell volume test")
+
+
+# #pragma mark - installcore
+
+
+def build_installcore(build: pathlib.Path, cc: str, cxx: str, workers: int,
+        result: Result) -> None:
+    folder = ROOT / "distro" / "installcore"
+    if not folder.is_dir():
+        print("== installcore: distro/installcore is not in this tree, skipped")
+        return
+    objects = build / "installcore"
+    clean(objects)
+    objects.mkdir(parents=True)
+    includes = [f"-I{folder}", f"-I{ROOT / 'distro'}"]
+    monocypher = ROOT / "distro" / "security" / "monocypher"
+    jobs = []
+    for source in sorted(folder.glob("*.cpp")):
+        jobs.append(([cxx, "-c", "-std=c++17", *SANITIZE,
+            *warning_flags(True, False), *includes, str(source.relative_to(ROOT)),
+            "-o", str(objects / f"{source.stem}.o")], ROOT,
+            str(source.relative_to(ROOT))))
+    if (monocypher / "monocypher.c").exists():
+        # Third-party (CC0/BSD-2): built, but without the R5 warning set.
+        jobs.append(([cc, "-c", "-std=c99", *SANITIZE,
+            str((monocypher / "monocypher.c").relative_to(ROOT)),
+            "-o", str(objects / "monocypher.o")], ROOT,
+            "distro/security/monocypher/monocypher.c"))
+    print(f"== installcore: compiling {len(jobs)} files")
+    if not compile_all(jobs, result, lambda p: p, workers):
+        return
+    tests = sorted((folder / "tests").glob("*.cpp")) \
+        if (folder / "tests").is_dir() else []
+    if not tests:
+        result.passed.append("installcore: compiles (no tests in "
+            "distro/installcore/tests yet)")
+        return
+    library = [str(o) for o in sorted(objects.glob("*.o"))]
+    for test in tests:
+        binary = objects / test.stem
+        status, output = run_compile([cxx, "-std=c++17", *SANITIZE,
+            *warning_flags(True, False), *includes,
+            str(test.relative_to(ROOT)), *library, "-o", str(binary)], ROOT)
+        if status != 0:
+            print(output)
+            compiler_errors_to_annotations(output, lambda p: p)
+            result.fail(f"compile {test.relative_to(ROOT)}",
+                "fix the compiler error above")
+            continue
+        run_one(binary, [], str(test.relative_to(ROOT)), build, result)
+
+
+# #pragma mark - scripts
+
+
+def run_one(binary: pathlib.Path, args: list[str], label: str,
+        build: pathlib.Path, result: Result) -> None:
+    try:
+        process = subprocess.run([str(binary), *args], cwd=ROOT,
+            env=sanitizer_env(build), capture_output=True, text=True,
+            timeout=300)
+    except subprocess.TimeoutExpired:
+        result.fail(f"{label}: timed out after 300 s", "look for a hang")
+        return
+    output = (process.stdout + process.stderr).rstrip()
+    sanitizer = any(m in output for m in ("ERROR: AddressSanitizer",
+        "ERROR: LeakSanitizer", "runtime error:"))
+    if process.returncode != 0 or sanitizer:
+        print(output)
+        what = "sanitizer report" if sanitizer \
+            else f"exit status {process.returncode}"
+        result.fail(f"{label}: {what}", "read the output above; the test "
+            "names the case that failed, a sanitizer report names the line")
+        return
+    last = output.splitlines()[-1] if output else ""
+    print(f"   {label}: {last[:120]}")
+    result.passed.append(label)
+
+
+def build_scripts(build: pathlib.Path, cc: str, cxx: str, workers: int,
+        result: Result) -> None:
+    objects = build / "scripts"
+    clean(objects)
+    objects.mkdir(parents=True)
+    jobs = []
+    plan = []
+    for entry in HOST_TESTS:
+        source, includes = entry[0], entry[1]
+        args = entry[2] if len(entry) > 2 else []
+        is_c = source.endswith(".c")
+        binary = objects / pathlib.Path(source).stem
+        command = [cc if is_c else cxx,
+            "-std=gnu11" if is_c else "-std=gnu++17", *SANITIZE,
+            *warning_flags(True, is_c), *[f"-I{i}" for i in includes],
+            source, "-o", str(binary), "-lpthread", "-lm"]
+        jobs.append((command, ROOT, source))
+        plan.append((binary, args, source))
+    print(f"== scripts: compiling {len(jobs)} host tests")
+    compile_all(jobs, result, lambda p: p, workers)
+    for binary, args, source in plan:
+        if binary.exists():
+            run_one(binary, args, source, build, result)
+    print("== scripts: not run")
+    for source, why in NOT_RUN:
+        print(f"   {source}: {why}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--only", default="bfs,installcore,scripts",
+        help="comma-separated groups (default: all)")
+    parser.add_argument("--build-dir", default=str(ROOT / "generated" / "quality"))
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    args = parser.parse_args()
+
+    cc = os.environ.get("CC", "gcc")
+    cxx = os.environ.get("CXX", "g++")
+    build = pathlib.Path(args.build_dir).resolve()
+    build.mkdir(parents=True, exist_ok=True)
+    result = Result()
+    groups = [g.strip() for g in args.only.split(",") if g.strip()]
+
+    for group in groups:
+        if group == "bfs":
+            binary = build_bfs(build, cc, cxx, args.jobs, result)
+            if binary is not None:
+                run_bfs(binary, build, result)
+        elif group == "installcore":
+            build_installcore(build, cc, cxx, args.jobs, result)
+        elif group == "scripts":
+            build_scripts(build, cc, cxx, args.jobs, result)
+        else:
+            parser.error(f"unknown group {group}")
+
+    (build / "compile_commands.json").write_text(
+        json.dumps(result.commands, indent=1))
+
+    print()
+    print(f"passed: {len(result.passed)}")
+    for name in result.passed:
+        print(f"   ok  {name}")
+    if result.failures:
+        print(f"FAILED: {len(result.failures)}")
+        for failure in result.failures:
+            print(f"   {failure}")
+            if github():
+                print("::error title=host test::"
+                    + escape_data(failure.splitlines()[0]))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

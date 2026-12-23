@@ -62,6 +62,17 @@ public:
 			void				SetEnabled(bool enabled);
 			bool				IsEnabled();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The loudest sample after the gain since the last TakePeaks(), left
+	// (side 0) and right (side 1); side -1 is both, for a mono input.
+	// MixerCore adds one per mixed buffer; the node's hidden level
+	// parameter takes them for Media's meters (issue #5680).
+			void				AddPeak(int side, float peak);
+			void				TakePeaks(float* peaks);
+// SPDX-SnippetEnd
+
 	// only for use by MixerCore
 			bool				GetMixerChannelInfo(int mixerChannel,
 									int64 framepos, bigtime_t time,
@@ -118,7 +129,64 @@ private:
 			uid_t				fOwnerUid;
 			int32*				fActiveAudioUid;
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			int32				fPeak[2];
+// SPDX-SnippetEnd
 };
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// A peak is kept as a fixed-point int32 (1.0 is 1 << 24, capped at 4.0), so
+// the mix thread and the node's control thread share it without a lock.
+static const float kMixerPeakScale = 16777216.0f;
+
+
+static inline void
+mixer_add_peak(int32* slot, float peak)
+{
+	if (!(peak > 0.0f))
+		return;
+	if (peak > 4.0f)
+		peak = 4.0f;
+	int32 value = (int32)(peak * kMixerPeakScale);
+	int32 old = atomic_get(slot);
+	while (value > old) {
+		int32 seen = atomic_test_and_set(slot, value, old);
+		if (seen == old)
+			break;
+		old = seen;
+	}
+}
+
+
+static inline void
+mixer_take_peaks(int32* slots, float* peaks)
+{
+	for (int i = 0; i < 2; i++)
+		peaks[i] = atomic_get_and_set(&slots[i], 0) / kMixerPeakScale;
+}
+
+
+inline void
+MixerInput::AddPeak(int side, float peak)
+{
+	if (side < 0 || side == 0)
+		mixer_add_peak(&fPeak[0], peak);
+	if (side < 0 || side == 1)
+		mixer_add_peak(&fPeak[1], peak);
+}
+
+
+inline void
+MixerInput::TakePeaks(float* peaks)
+{
+	mixer_take_peaks(fPeak, peaks);
+}
+// SPDX-SnippetEnd
 
 
 inline int

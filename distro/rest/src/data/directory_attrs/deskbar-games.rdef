@@ -1,0 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * The Games folder of the Deskbar menu (docs/design/DOUBLES.md), named
+ * like Applications and Demos: Deskbar's catalog translates it.
+ */
+
+resource(0, "SYS:NAME") "x-vnd.Be-TSKB:B_USER_DESKBAR_DIRECTORY/Games:Games";

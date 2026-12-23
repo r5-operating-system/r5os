@@ -30,7 +30,7 @@ public:
 		{ return B_TRANSLATE("License info"); }
 	virtual	const char*			Category() const { return "about"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE("Licenses of the parts in R5"); }
+		{ return B_TRANSLATE("Licenses and copyrights"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT(
 			"license licenses copyright mit gpl lgpl bsd notice legal",

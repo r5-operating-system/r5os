@@ -1,0 +1,13 @@
+name HaikuPorts
+vendor "Haiku Project"
+summary "The HaikuPorts repository (for Haiku %HAIKU_VERSION_NO_REVISION%)"
+# SPDX-SnippetBegin
+# SPDX-License-Identifier: MIT
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# R5's own sources come first (priority 1); HaikuPorts after them
+# (Appsolutely, docs/design/APPSOLUTELY.md, P1). A lower number wins.
+priority 10
+# SPDX-SnippetEnd
+baseurl https://eu.hpkg.haiku-os.org/haikuports/master/%HAIKU_PACKAGING_ARCH%/current
+identifier tag:haikuports.org,2013:repositories/haikuports/master/%HAIKU_PACKAGING_ARCH%
+architecture %HAIKU_PACKAGING_ARCH%

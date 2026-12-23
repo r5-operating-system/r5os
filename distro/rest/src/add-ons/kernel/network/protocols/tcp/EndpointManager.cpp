@@ -298,12 +298,14 @@ EndpointManager::SetConnection(TCPEndpoint* endpoint, const sockaddr* _local,
 
 	// We want to create a connection for (local, peer), so check to make sure
 	// that this pair is not already in use by an existing connection.
-	if (_LookupConnection(*local, peer) != NULL)
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Its own one, of a connection that failed or is closed, does not count.
+	TCPEndpoint* existing = _LookupConnection(*local, peer);
+	if (existing != NULL && existing != endpoint)
 		return EADDRINUSE;
-
-	endpoint->LocalAddress().SetTo(*local);
-	endpoint->PeerAddress().SetTo(peer);
-	T(Connect(endpoint));
+	// SPDX-SnippetEnd
 
 	// BOpenHashTable doesn't support inserting duplicate objects. Since
 	// BOpenHashTable is a chained hash table where the items are required to
@@ -319,6 +321,17 @@ EndpointManager::SetConnection(TCPEndpoint* endpoint, const sockaddr* _local,
 	// resize itself after this removal when we are planning to just add
 	// another.
 	fConnectionHash.RemoveUnchecked(endpoint);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The addresses are the key: they change only while the endpoint is not
+	// in the table. Changed before the removal, the old entry was not found
+	// and stayed behind in its chain, also after the endpoint was freed.
+	endpoint->LocalAddress().SetTo(*local);
+	endpoint->PeerAddress().SetTo(peer);
+	T(Connect(endpoint));
+	// SPDX-SnippetEnd
 
 	fConnectionHash.Insert(endpoint);
 	return B_OK;
@@ -343,8 +356,17 @@ EndpointManager::SetPassive(TCPEndpoint* endpoint)
 	SocketAddressStorage passive(AddressModule());
 	passive.SetToEmpty();
 
-	if (_LookupConnection(*endpoint->LocalAddress(), *passive))
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	TCPEndpoint* existing
+		= _LookupConnection(*endpoint->LocalAddress(), *passive);
+	if (existing != NULL && existing != endpoint)
 		return EADDRINUSE;
+
+	// a socket whose connect() failed before is in the table already
+	fConnectionHash.RemoveUnchecked(endpoint);
+	// SPDX-SnippetEnd
 
 	endpoint->PeerAddress().SetTo(*passive);
 	fConnectionHash.Insert(endpoint);

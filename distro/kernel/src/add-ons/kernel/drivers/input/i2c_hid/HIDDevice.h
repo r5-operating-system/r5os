@@ -93,6 +93,14 @@ private:
 #endif
 			status_t			_Reset();
 			status_t			_SetPower(uint8 power);
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			status_t			_Probe();
+			status_t			_CheckDescriptor() const;
+			status_t			_PowerOn();
+			bool				_WaitForResetAck();
+			// SPDX-SnippetEnd
 			status_t			_WriteReport(uint8 type, uint8 id, void *data,
 									size_t reportSize);
 			status_t			_FetchBuffer(uint8* cmd, size_t cmdLength,
@@ -123,6 +131,11 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 			int32				fLoggedInputs;
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			int32				fLoggedDrops;
 			// SPDX-SnippetEnd
 
 			HIDParser			fParser;

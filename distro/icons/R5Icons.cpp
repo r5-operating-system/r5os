@@ -24,7 +24,8 @@
  * Their license is distro/icons/TRACKER_ICON_NOTICE.txt, not this header.
  * The pictures in lock_icons.inc stay under distro/icons/HAIKU_ICON_NOTICE.txt.
  * The pictures in user_folder_icons.inc are Tracker's folder with Haiku icons
- * as the badge: both notices apply to those bytes.
+ * as the badge: both notices apply to those bytes. The two people on the
+ * shared folder are R5's (MIT).
  */
 
 
@@ -170,6 +171,10 @@ r5_icon_bitmap(r5_icon which, float side)
 		case R5_ICON_MUSIC_FOLDER:
 			data = kMusicFolderIcon;
 			size = kMusicFolderIconSize;
+			break;
+		case R5_ICON_SHARED_FOLDER:
+			data = kSharedFolderIcon;
+			size = kSharedFolderIconSize;
 			break;
 		default:
 			return NULL;
@@ -960,6 +965,82 @@ glyph_paint(BView* view, r5_glyph which, BRect frame, float factor)
 			break;
 		}
 
+		// The glyph row of Doubles (docs/design/DOUBLES.md), on the 24
+		// grid of docs/design/doubles-mockup/demo.html.
+		case R5_GLYPH_GRID:
+			glyph_box(view, space, 3, 3, 21, 21);
+			glyph_line(view, space, 9, 3, 9, 21);
+			glyph_line(view, space, 15, 3, 15, 21);
+			glyph_line(view, space, 3, 9, 21, 9);
+			glyph_line(view, space, 3, 15, 21, 15);
+			break;
+
+		case R5_GLYPH_TROPHY:
+			// The bowl, the two handles, the stem and the foot.
+			glyph_line(view, space, 7, 4, 17, 4);
+			glyph_line(view, space, 7, 4, 7, 9);
+			glyph_arc(view, space, 12, 9, 5, 180, 180);
+			glyph_line(view, space, 17, 9, 17, 4);
+			glyph_line(view, space, 7, 6, 4, 6);
+			glyph_arc(view, space, 7, 7, 3, 160, 110);
+			glyph_line(view, space, 17, 6, 20, 6);
+			glyph_arc(view, space, 17, 7, 3, 20, -110);
+			glyph_line(view, space, 12, 14, 12, 18);
+			glyph_line(view, space, 8, 21, 16, 21);
+			break;
+
+		case R5_GLYPH_MORE:
+		{
+			float radius = space.Size(1.6f);
+			for (int32 dot = 0; dot < 3; dot++)
+				view->FillEllipse(space.Map(5 + dot * 7.0f, 12), radius, radius);
+			break;
+		}
+
+		// The glyph row of Sudoku (docs/design/SUDOKU.md), on the 24 grid
+		// of docs/design/sudoku-mockup/demo.html.
+		case R5_GLYPH_PENCIL:
+		{
+			// The body from the point at the lower left to the end at the
+			// upper right, and the line where the end begins.
+			const float body[10] = { 4, 20, 8, 20, 19, 9, 15, 5, 4, 16 };
+			glyph_polygon(view, space, body, 5, true);
+			glyph_line(view, space, 13, 7, 17, 11);
+			break;
+		}
+
+		case R5_GLYPH_LIGHT_BULB:
+		{
+			// The glass, round over the top, its neck, and the two lines
+			// of the screw base.
+			glyph_arc(view, space, 12, 9, 6, -54.5f, 289);
+			const float neck[8] = { 8.5f, 13.9f, 9.5f, 16, 14.5f, 16,
+				15.5f, 13.9f };
+			glyph_polygon(view, space, neck, 4, false);
+			glyph_line(view, space, 9, 18, 15, 18);
+			glyph_line(view, space, 10, 21, 14, 21);
+			break;
+		}
+
+		// Patience (docs/design/PATIENCE.md): the card of the moves.
+		case R5_GLYPH_CARD:
+		{
+			glyph_box(view, space, 6, 3, 18, 21);
+			const float pip[8] = { 12, 8, 15, 12, 12, 16, 9, 12 };
+			glyph_polygon(view, space, pip, 4, true);
+			break;
+		}
+
+		// The Deskbar menu (docs/design/DESKBAR-MENU.md): Switch user. The
+		// person in front at the left, the shoulders of the one behind
+		// going behind them.
+		case R5_GLYPH_PEOPLE:
+			glyph_arc(view, space, 9, 8, 3.5f, 0, 360);
+			glyph_arc(view, space, 9, 21, 6.5f, 0, 180);
+			glyph_arc(view, space, 16.5f, 7.5f, 3, 0, 360);
+			glyph_arc(view, space, 17, 19, 5, 0, 115);
+			break;
+
 		default:
 			break;
 	}
@@ -1016,7 +1097,7 @@ static BBitmap*
 glyph_render(r5_glyph which, BRect paint, BRect bounds, rgb_color color)
 {
 	// The last glyph of enum r5_glyph; update it with every new glyph.
-	if (which < R5_GLYPH_POWER || which > R5_GLYPH_FLAG)
+	if (which < R5_GLYPH_POWER || which > R5_GLYPH_PEOPLE)
 		return NULL;
 
 	int32 width = bounds.IntegerWidth() + 1;
