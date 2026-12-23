@@ -95,6 +95,25 @@ intel_gpu_handle_gt_interrupt(intel_gpu& gpu, uint32 master)
 		if (iir != 0) {
 			intel_gpu_write(gpu, INTEL_GEN8_GT_IIR(0), iir);
 			atomic_add(&gpu.gt_interrupts, 1);
+			// execlists_irq_handler() (gt/intel_execlists_submission.c):
+			// a command streamer error stays masked until the reset, and
+			// the reset comes from thread context (gpu_watchdog())
+			if ((iir & (INTEL_GT_CS_MASTER_ERROR_INTERRUPT
+					<< INTEL_GEN8_RCS_IRQ_SHIFT)) != 0) {
+				uint32 eir = intel_gpu_read(gpu,
+					INTEL_RING_EIR(INTEL_RENDER_RING_BASE)) & 0xffff;
+				if (eir != 0) {
+					intel_gpu_write(gpu,
+						INTEL_RING_EMR(INTEL_RENDER_RING_BASE), ~0u);
+					intel_gpu_write(gpu,
+						INTEL_RING_EIR(INTEL_RENDER_RING_BASE), eir);
+					atomic_or(&gpu.cs_error, (int32)eir);
+					if (gpu.kernel_on) {
+						intel_gpu_kernel_interrupt();
+						handled = B_INVOKE_SCHEDULER;
+					}
+				}
+			}
 			bool user = (iir & (INTEL_GT_RENDER_USER_INTERRUPT
 				<< INTEL_GEN8_RCS_IRQ_SHIFT)) != 0;
 			if (user)

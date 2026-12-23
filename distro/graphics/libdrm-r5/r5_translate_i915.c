@@ -96,7 +96,7 @@ typedef struct {
 	uint64_t	va;		/* 48-bit, where it is bound */
 	uint64_t	last_seq;	/* the last CS_SUBMIT that named it */
 	uint32_t	exec_mark;	/* the EXECBUFFER2 that last named it */
-	uint32_t	_pad;
+	uint32_t	shared;		/* exported, or imported from another file */
 } r5_i915_bo;
 
 typedef struct {
@@ -281,8 +281,7 @@ r5_i915_wait_seq(int fd, uint64_t sequence, uint64_t timeoutUs)
 	r5_gpu_fence fence;
 	/* sequence is a buffer's last_seq, which only this fd's own execbuffer
 	 * writes (its CS_SUBMIT number), so this fd's retired jobs decide it.
-	 * A prime-imported buffer that another file writes is not covered
-	 * (#5586). */
+	 * The other files of a shared buffer: r5_i915_wait_shared(). */
 	if (sequence == 0 || r5_drm_fence_done(fd, sequence))
 		return 0;
 	memset(&fence, 0, sizeof(fence));
@@ -296,6 +295,47 @@ r5_i915_wait_seq(int fd, uint64_t sequence, uint64_t timeoutUs)
 		return -1;
 	}
 	return 0;
+}
+
+
+static uint64_t r5_i915_now_ns(void);
+
+
+/* A buffer more than one file has (#5586): the jobs of every file that use
+ * it, up to the moment of this call, as i915_gem_object_wait() waits for
+ * the fences in the buffer's dma_resv. Results as r5_i915_wait_seq(). */
+static int
+r5_i915_wait_shared(int fd, uint32_t handle, uint64_t timeoutUs)
+{
+	uint64_t start = r5_i915_now_ns();
+	r5_gpu_bo_fence use;
+	memset(&use, 0, sizeof(use));
+	use.size = (uint32_t)sizeof(use);
+	use.version = 1;
+	use.op = R5_GPU_BO_FENCE_GET;
+	use.count = 1;
+	use.handles[0] = handle;
+	for (;;) {
+		r5_gpu_fence fence;
+		uint64_t spent;
+		if (r5_drm_call(fd, R5_GPU_BO_FENCE, &use, sizeof(use)) != 0)
+			return -1;
+		if (use.sequence == 0)
+			return 0;
+		if (timeoutUs == 0)
+			return r5_drm_fail(ETIME);
+		spent = (r5_i915_now_ns() - start) / 1000u;
+		if (spent >= timeoutUs)
+			return r5_drm_fail(ETIME);
+		/* Not the fence page: that is this file's jobs only. */
+		memset(&fence, 0, sizeof(fence));
+		fence.size = (uint32_t)sizeof(fence);
+		fence.version = R5_GPU_SEQUENCE_VERSION;
+		fence.sequence = use.sequence;
+		fence.timeout_us = timeoutUs - spent;
+		if (r5_drm_call(fd, R5_GPU_FENCE_WAIT, &fence, sizeof(fence)) != 0)
+			return r5_i915_timed_out(errno) ? r5_drm_fail(ETIME) : -1;
+	}
 }
 
 
@@ -1290,6 +1330,8 @@ r5_i915_prime_import(int fd, struct drm_prime_handle *prime)
 		&& (r5_drm_import_handle_bytes(fd, prime->handle, &bytes) != 0
 			|| r5_i915_bo_add(file, prime->handle, bytes) == NULL))
 		file = NULL;
+	if (file != NULL)
+		file->bo[prime->handle].shared = 1;
 	if (file == NULL) {
 		/* Not kept: give the kernel's handle back, as a failed
 		 * PRIME_FD_TO_HANDLE leaves none on Linux. */
@@ -1300,6 +1342,23 @@ r5_i915_prime_import(int fd, struct drm_prime_handle *prime)
 	}
 	pthread_mutex_unlock(&sI915Lock);
 	return 0;
+}
+
+
+/* PRIME_HANDLE_TO_FD: the common part exports it. shared is set before the
+ * kernel's export, so a batch submitted from then on names the buffer, and
+ * the kernel covers the batches before it (r5_gpu_bo_fence). */
+static void
+r5_i915_note_export(int fd, uint32_t handle)
+{
+	r5_i915_file *file;
+	r5_i915_bo *bo;
+	pthread_mutex_lock(&sI915Lock);
+	file = r5_i915_file_of(fd);
+	bo = file != NULL ? r5_i915_bo_of(file, handle) : NULL;
+	if (bo != NULL)
+		bo->shared = 1;
+	pthread_mutex_unlock(&sI915Lock);
 }
 
 
@@ -1427,6 +1486,25 @@ r5_i915_exec_ring(const r5_gpu_intel_info *intel, const r5_i915_ctx *ctx,
 	| EXEC_OBJECT_PAD_TO_SIZE | __EXEC_OBJECT_UNKNOWN_FLAGS)
 
 
+/* The shared buffers of a batch that was just submitted (#5586). Locked:
+ * the call does not wait. The batch is on its way, so a refusal can only be
+ * said, not returned. */
+static void
+r5_i915_name_shared(int fd, r5_gpu_bo_fence *use)
+{
+	static int sSaid;
+	if (use->count == 0)
+		return;
+	if (r5_drm_call(fd, R5_GPU_BO_FENCE, use, sizeof(*use)) != 0
+		&& errno != ECANCELED && !sSaid) {
+		sSaid = 1;
+		fprintf(stderr, "r5 libdrm: BO_FENCE refused, errno %d; another"
+			" program may see a shared buffer as idle\n", errno);
+	}
+	use->count = 0;
+}
+
+
 /* EXECBUFFER2: every object pinned by ANV at its own address (softpin),
  * no relocations; the batch is the last object unless BATCH_FIRST. */
 static int
@@ -1444,6 +1522,7 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 	r5_i915_ctx *ctx;
 	r5_gpu_ib ib;
 	r5_gpu_cs call;
+	r5_gpu_bo_fence use;
 	uint32_t ring = 0;
 	uint32_t batch;
 	uint32_t serial;
@@ -1644,11 +1723,24 @@ r5_i915_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *exec)
 
 	/* For GEM_WAIT and GEM_BUSY. A handle closed meanwhile is skipped. */
 	pthread_mutex_lock(&sI915Lock);
+	memset(&use, 0, sizeof(use));
+	use.size = (uint32_t)sizeof(use);
+	use.version = 1;
+	use.op = R5_GPU_BO_FENCE_SET;
+	use.sequence = call.sequence;
 	for (i = 0; i < exec->buffer_count; i++) {
 		r5_i915_bo *bo = r5_i915_bo_of(file, objects[i].handle);
-		if (bo != NULL && bo->last_seq < call.sequence)
+		if (bo == NULL)
+			continue;
+		if (bo->last_seq < call.sequence)
 			bo->last_seq = call.sequence;
+		if (bo->shared) {
+			use.handles[use.count++] = objects[i].handle;
+			if (use.count == R5_GPU_BO_FENCE_HANDLES)
+				r5_i915_name_shared(fd, &use);
+		}
 	}
+	r5_i915_name_shared(fd, &use);
 	pthread_mutex_unlock(&sI915Lock);
 	if (outFence >= 0) {
 		r5_drm_sync_file_fill(outFence, fd, call.sequence);
@@ -1664,18 +1756,35 @@ fail:
 }
 
 
+/* Until handle is idle: this file's last job on it, then, for a shared
+ * buffer, the other files' jobs. ENOENT for an unknown handle, else as
+ * r5_i915_wait_seq(). */
 static int
-r5_i915_last_seq(int fd, uint32_t handle, uint64_t *sequence)
+r5_i915_wait_bo(int fd, uint32_t handle, uint64_t timeoutUs)
 {
+	uint64_t sequence = 0;
+	uint64_t start = r5_i915_now_ns();
+	uint64_t spent;
+	uint32_t shared = 0;
 	r5_i915_file *file;
 	r5_i915_bo *bo;
 	pthread_mutex_lock(&sI915Lock);
 	file = r5_i915_file_of(fd);
 	bo = file != NULL ? r5_i915_bo_of(file, handle) : NULL;
-	if (bo != NULL)
-		*sequence = bo->last_seq;
+	if (bo != NULL) {
+		sequence = bo->last_seq;
+		shared = bo->shared;
+	}
 	pthread_mutex_unlock(&sI915Lock);
-	return bo != NULL ? 0 : r5_drm_fail(ENOENT);
+	if (bo == NULL)
+		return r5_drm_fail(ENOENT);
+	if (r5_i915_wait_seq(fd, sequence, timeoutUs) != 0)
+		return -1;
+	if (!shared)
+		return 0;
+	spent = (r5_i915_now_ns() - start) / 1000u;
+	return r5_i915_wait_shared(fd, handle,
+		spent < timeoutUs ? timeoutUs - spent : 0);
 }
 
 
@@ -1684,14 +1793,11 @@ r5_i915_last_seq(int fd, uint32_t handle, uint64_t *sequence)
 static int
 r5_i915_gem_wait(int fd, struct drm_i915_gem_wait *wait)
 {
-	uint64_t sequence = 0;
 	uint64_t timeoutUs;
 	uint64_t start;
 	int ret;
 	if (wait->flags != 0)
 		return r5_drm_fail(EINVAL);
-	if (r5_i915_last_seq(fd, wait->bo_handle, &sequence) != 0)
-		return -1;
 	if (wait->timeout_ns < 0)
 		timeoutUs = R5_I915_FOREVER_US;
 	else {
@@ -1700,8 +1806,8 @@ r5_i915_gem_wait(int fd, struct drm_i915_gem_wait *wait)
 			timeoutUs = R5_I915_FOREVER_US;
 	}
 	start = r5_i915_now_ns();
-	ret = r5_i915_wait_seq(fd, sequence, timeoutUs);
-	if (wait->timeout_ns > 0) {
+	ret = r5_i915_wait_bo(fd, wait->bo_handle, timeoutUs);
+	if (wait->timeout_ns > 0 && (ret == 0 || errno != ENOENT)) {
 		uint64_t spent = r5_i915_now_ns() - start;
 		if (ret != 0 && errno == ETIME)
 			wait->timeout_ns = 0;
@@ -1717,11 +1823,11 @@ r5_i915_gem_wait(int fd, struct drm_i915_gem_wait *wait)
 static int
 r5_i915_gem_busy(int fd, struct drm_i915_gem_busy *busy)
 {
-	uint64_t sequence = 0;
-	if (r5_i915_last_seq(fd, busy->handle, &sequence) != 0)
+	int idle = r5_i915_wait_bo(fd, busy->handle, 0);
+	if (idle != 0 && errno == ENOENT)
 		return -1;
 	busy->busy = 0;
-	if (r5_i915_wait_seq(fd, sequence, 0) != 0) {
+	if (idle != 0) {
 		if (errno != ETIME)
 			return -1;
 		/* Linux: the writer's class + 1 in the low half, the readers'
@@ -1736,7 +1842,6 @@ r5_i915_gem_busy(int fd, struct drm_i915_gem_busy *busy)
 static int
 r5_i915_set_domain(int fd, struct drm_i915_gem_set_domain *domain)
 {
-	uint64_t sequence = 0;
 	/* Linux i915_gem_set_domain_ioctl(): the domains first, no read
 	 * domain is done, then the handle. */
 	if (((domain->write_domain | domain->read_domains) & R5_I915_GPU_DOMAINS) != 0)
@@ -1745,10 +1850,8 @@ r5_i915_set_domain(int fd, struct drm_i915_gem_set_domain *domain)
 		return r5_drm_fail(EINVAL);
 	if (domain->read_domains == 0)
 		return 0;
-	if (r5_i915_last_seq(fd, domain->handle, &sequence) != 0)
-		return -1;
 	/* The buffer is coherent (LLC); the CPU waits for the GPU. */
-	return r5_i915_wait_seq(fd, sequence, R5_I915_FOREVER_US);
+	return r5_i915_wait_bo(fd, domain->handle, R5_I915_FOREVER_US);
 }
 
 
@@ -1992,6 +2095,12 @@ r5_i915_ioctl(int fd, unsigned long request, void *arg, size_t size)
 			return r5_drm_fail(EINVAL);
 		r5_drm_ioctl_named("DRM_IOCTL_GEM_CLOSE");
 		return r5_i915_gem_close(fd, arg);
+	}
+	if (nr == R5_I915_NR(DRM_IOCTL_PRIME_HANDLE_TO_FD)) {
+		if (size < sizeof(struct drm_prime_handle))
+			return r5_drm_fail(EINVAL);
+		r5_i915_note_export(fd, ((struct drm_prime_handle *)arg)->handle);
+		return R5_DRM_PASS;
 	}
 	if (nr == R5_I915_NR(DRM_IOCTL_PRIME_FD_TO_HANDLE)) {
 		if (size < sizeof(struct drm_prime_handle))
