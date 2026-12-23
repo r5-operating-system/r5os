@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Packages: the setup after an install is done again when it was cut off
+
+**Problem.** At the first start after an install, package_daemon sets up all packages: settings files, users and groups, and scripts. The file that asks for this was removed before the work began, so that a package that fails could not cause a loop. When the computer went off or restarted during the work, it was never done ([#5887](https://github.com/r5-operating-system/r5os/issues/5887)). Haiku does the same.
+
+**What changed.** The file `FirstBootProcessingNeeded` is removed when the work is done. Before each attempt the number of the attempt is written in it, and is on the disk before the work begins. After three attempts that did not end, package_daemon gives up and logs it. An attempt that ends with an error is also tried again at the next start; it was not before. The file is read and written without following links, because the folder of a person's own packages belongs to that person.
+
+**Limits.** A script of a package can run more than once; that already happens at every update of a package. A script that ends with an error does not count as a failed attempt, as before. A settings file that was half copied when the power went is not repaired. Each attempt that was cut off leaves an empty `transaction-N` folder.
+
+**Tested.** `scripts/test-first-boot-file.cpp` on Linux, with ASan and UBSan: the count, the installer's text, an empty file, links and a pipe. `Volume.cpp` compiles with the cross compiler. **Not tested yet:** in R5; `scripts/early-shutdown-root.sh` checks this too.
+
 ## 2026-12-23 - Shut down: restarting very early in the start no longer hangs
 
 **Problem.** A restart from a launch job, while the splash was still there, left QEMU on the splash ([#5887](https://github.com/r5-operating-system/r5os/issues/5887)). The power button takes the same way.

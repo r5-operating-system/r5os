@@ -52,6 +52,11 @@
 #include "Constants.h"
 #include "DebugSupport.h"
 #include "Exception.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "FirstBootFile.h"
+// SPDX-SnippetEnd
 #include "PackageFileManager.h"
 #include "Root.h"
 #include "VolumeState.h"
@@ -64,6 +69,37 @@ using namespace BPackageKit::BPrivate;
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static const uint32 kMsgPackagesStateChanged = 'r5pr';
+
+
+/*!	Counts one more attempt at the first boot processing, before the work
+	begins (FirstBootFile.h). Returns false when it was tried often enough.
+*/
+static bool
+count_first_boot_attempt(BDirectory& adminDirectory, const char* volume)
+{
+	FileDescriptorCloser directory(adminDirectory.Dup());
+	const char* name = kFirstBootProcessingNeededFileName;
+	int attempts = read_first_boot_attempts(directory.Get(), name);
+	if (attempts >= kMaxFirstBootAttempts) {
+		ERROR("Volume: first boot processing of \"%s\" did not end in %d "
+			"starts, giving up\n", volume, attempts);
+		remove_first_boot_file(directory.Get(), name);
+		return false;
+	}
+
+	attempts = attempts < 0 ? 1 : attempts + 1;
+	int error = write_first_boot_attempts(directory.Get(), name, attempts);
+	if (error != 0) {
+		// Without a count the work gets this one chance.
+		ERROR("Volume: could not count the first boot processing of \"%s\": "
+			"%s\n", volume, strerror(error));
+		remove_first_boot_file(directory.Get(), name);
+	} else if (attempts > 1) {
+		INFORM("Volume: first boot processing of \"%s\", attempt %d of %d\n",
+			volume, attempts, kMaxFirstBootAttempts);
+	}
+	return true;
+}
 // SPDX-SnippetEnd
 
 
@@ -376,8 +412,15 @@ Volume::InitPackages(Listener* listener)
 	if (createdAdminDirectory || flagFileEntry.Exists()) {
 		INFORM("Volume::InitPackages Requesting delayed first boot processing "
 			"for packages dir %s.\n", BPath(&packagesDirectory).Path());
-		if (flagFileEntry.Exists())
-			flagFileEntry.Remove(); // Remove early on to avoid an error loop.
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The file goes when the work is done (CommitFirstBootTransaction()).
+		// It was removed here, so work that was cut off was never done
+		// (#5887).
+		if (!count_first_boot_attempt(adminDirectory, fPath.String()))
+			return B_OK;
+// SPDX-SnippetEnd
 
 		// Are there any packages needing processing?  Don't want to create an
 		// empty transaction directory and then never have it cleaned up when
@@ -445,6 +488,15 @@ Volume::InitPackages(Listener* listener)
 			fFirstBootTransaction = commitMessage;
 // SPDX-SnippetEnd
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (!anyPackages) {
+			FileDescriptorCloser adminFD(adminDirectory.Dup());
+			remove_first_boot_file(adminFD.Get(),
+				kFirstBootProcessingNeededFileName);
+		}
+// SPDX-SnippetEnd
 	}
 
 	return B_OK;
@@ -817,6 +869,13 @@ Volume::CommitFirstBootTransaction()
 	PackageSet dummy;
 	_CommitTransaction(message, NULL, dummy, dummy, result);
 	if (result.Error() == B_TRANSACTION_OK) {
+		BDirectory adminDirectory;
+		if (_OpenPackagesSubDirectory(RelativePath(kAdminDirectoryName), false,
+				adminDirectory) == B_OK) {
+			FileDescriptorCloser adminFD(adminDirectory.Dup());
+			remove_first_boot_file(adminFD.Get(),
+				kFirstBootProcessingNeededFileName);
+		}
 		INFORM("Volume::CommitFirstBootTransaction(): first boot processing "
 			"of \"%s\" done\n", fPath.String());
 	} else {
