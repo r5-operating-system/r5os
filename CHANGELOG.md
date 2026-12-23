@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Tests: three stale host tests run again
+
+**Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).
+
+**What changed.** All three are in `HOST_TESTS` now.
+
+- `test-r5-gpu.cpp`: 15 of its text checks were stale, not only the one in the issue, because the program stops at the first. They follow the current code: the job queue (K14), shared buffers (M11), the interrupt ring and the sensor node. New: the GTT limit is asked for again after the memory is made. Gone: the `fsync()` check, because the self-test stopped doing that on 13 November, and three checks on sentences about M4 in the documents.
+- `test-fault-signal.cpp` checks `send_signal_to_thread_forced()`, Haiku's version of the function R5 had.
+- `test-tls-generation.cpp` no longer reads text. It runs the real `elf_tls.cpp` with a few stand-in headers (`scripts/tls-host`), and checks that a new thread keeps its first block, that an unload frees only the block of that library, and that a growing list keeps its blocks.
+
+**Tested.** On the host with AddressSanitizer and UBSan: the whole `scripts` group passes. Twenty faults put in the guarded code one at a time (3 TLS, 3 signal, 14 GPU) are each caught. The checks on `docs/GRAPHICS.md` and `generated/` are skipped on GitHub, where those files are not checked out.
+
 ## 2026-12-23 - Tests: the TLS slot table test waits for its readers
 
 **Problem.** `scripts/test-tls-slot-table.cpp` failed now and then in CI with "the readers looked something up" ([#5756](https://github.com/r5-operating-system/r5os/issues/5756)). The writer made a fixed number of loads. On a busy runner it was done before a reader thread had a turn.
