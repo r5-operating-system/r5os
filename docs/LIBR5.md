@@ -664,7 +664,7 @@ What was checked first: Haiku has no segmented control; `BTabView` draws tabs ov
 
 `BAppearanceKit::BRichTextView` (`<RichTextView.h>`) and `BAppearanceKit::BFormatBar` (`<FormatBar.h>`) were added 9 Dec 2026 for Sendan's compose window (`docs/design/MAIL.md`). They are generic: a chat program is the next user. `libr5ui.so` links `libr5spell.so` for them, and `libr5doc.so` for `BDocumentKit::unflatten_run_array()`, which checks runs from a draft or the clipboard before `BTextView::UnflattenRunArray()` reads them (issue #5204; before, libr5ui kept its own copy of that check).
 
-`BRichTextView` is a `BTextView` for formatted text that a program sends as e-mail or as a chat message. Bold, italic, underline, font, size and colour are `BTextView`'s own runs; the view adds a highlight behind the text, links, bulleted and numbered lists, and the wavy line under misspelt words. A list item is a paragraph that starts with its label and a tab, so a list stays a list through undo, cut and paste; Return continues a list and Return in an empty item ends it. Undo is `BTextView`'s single step. A picture sits in the text as characters of its own, so it moves and wraps with the text and Backspace takes it like a character; the view draws it over them. Copy, Cut and a drag give other programs the text with each picture as its name in brackets (`text/plain` and Be's `application/x-vnd.Be-text_run_array`, in the look of the text before the picture), and add `application/x-vnd.R5-rich-text`: a flattened `BMessage` with the text, its runs and its pictures, which a `BRichTextView` pastes or takes as a drop with the pictures. A picture's number is unique in the program, and a pasted or dropped picture gets a new one, so it never shows another view's picture. Text typed at or after a picture has the look of the text before it. The alignment is that of the whole text, because `BTextView` lays out every line with one alignment; the HTML repeats it on every paragraph. Alignment per paragraph comes when the view moves to Writan's text layout, once the Document Kit shares it ([#5147](https://github.com/r5-operating-system/r5os/issues/5147)); `SetTextAlignment()` stays the one place that changes. The view tells its watchers (`BHandler::StartWatching()`) `B_RICH_TEXT_CHANGED` with `"modified"` (bool): true when the text or its look changed, false when only the selection moved.
+`BRichTextView` is a `BTextView` for formatted text that a program sends as e-mail or as a chat message. Bold, italic, underline, font, size and colour are `BTextView`'s own runs; the view adds a highlight behind the text, links, bulleted and numbered lists, and the wavy line under misspelt words. A list item is a paragraph that starts with its label and a tab, so a list stays a list through undo, cut and paste; Return continues a list and Return in an empty item ends it. Undo is `BTextView`'s single step. A picture sits in the text as characters of its own, so it moves and wraps with the text and Backspace takes it like a character; the view draws it over them. Copy, Cut and a drag give other programs the text with each picture as its name in brackets (`text/plain` and Be's `application/x-vnd.Be-text_run_array`, in the look of the text before the picture), and add `application/x-vnd.R5-rich-text`: a flattened `BMessage` with the text, its runs, its highlights, its links and its pictures, which a `BRichTextView` pastes or takes as a drop with all of them (highlights and links since 23 Dec 2026). A link in `text/plain` is its text; the address is only in the rich type. Pasted text keeps its own highlights and links, also in the middle of other ones. A picture's number is unique in the program, and a pasted or dropped picture gets a new one, so it never shows another view's picture. Text typed at or after a picture has the look of the text before it. The alignment is that of the whole text, because `BTextView` lays out every line with one alignment; the HTML repeats it on every paragraph. Alignment per paragraph comes when the view moves to Writan's text layout, once the Document Kit shares it ([#5147](https://github.com/r5-operating-system/r5os/issues/5147)); `SetTextAlignment()` stays the one place that changes. The view tells its watchers (`BHandler::StartWatching()`) `B_RICH_TEXT_CHANGED` with `"modified"` (bool): true when the text or its look changed, false when only the selection moved.
 
 | Call | What it does |
 |---|---|
@@ -722,6 +722,30 @@ fBar->SetProportion(visibleHeight / contentHeight);
 fBar->SetValue(scrollY);
 fBar->Flash();
 ```
+
+`SetArea(rect)` (23 Dec 2026) lets the bar float over a part of the target instead of its whole `Bounds()`; `Area()` gives it back. `BOverlayScrollView` uses it.
+
+## Overlay scroll view
+
+`BAppearanceKit::BOverlayScrollView` (`<OverlayScrollView.h>`, added 23 Dec 2026, #5661; first users the lists of Settings) is a `BScrollView` with overlay scroll bars. Give it a list where you would give the list to a `BScrollView`; the list itself needs no code for it. The bar shows while the list scrolls and while the pointer is at its edge. When every row fits there is no bar, and no room is kept for one.
+
+```cpp
+// a BListView, a BOutlineListView, or a group of rows with views in them
+fList = new BListView("languages");
+BScrollView* scroll = new BAppearanceKit::BOverlayScrollView("languages scroll",
+	fList);
+
+// a BColumnListView, which draws its own border
+fTable = new BColumnListView("shortcuts", B_NAVIGABLE, B_FANCY_BORDER, false);
+AddChild(new BAppearanceKit::BOverlayScrollView("shortcuts scroll", fTable, 0,
+	false, true, B_NO_BORDER));
+```
+
+The arguments are those of `BScrollView`: name, target, flags, `horizontal` (false), `vertical` (true) and the border (`B_FANCY_BORDER`). A target that brings scroll bars of its own, a `BColumnListView`, loses them: each bar it shows is replaced by an overlay bar, and `horizontal` and `vertical` are not used. `BColumnListView` gives the room of a hidden bar to its titles and rows (R5's change in `ColumnListView.cpp`).
+
+The target still has a `BScrollBar`: `list->ScrollBar(B_VERTICAL)` gives the range, the steps and the value, as in a `BScrollView`. It is hidden. So the arrow and page keys, the wheel, `ScrollTo()` and `ScrollToSelection()` work as before; with every row in view the wheel goes to the view around the scroll view, such as a page that scrolls. The `ScrollBar()` of the scroll view itself is `NULL`. `OverlayScrollBar(direction)` gives the bar that is drawn, while the view is in a window. Don't call `SetTarget()`: the target stays the one given to the constructor. Not archived.
+
+The view draws the bars after its children (`B_DRAW_ON_CHILDREN`) and sees the mouse first, with a message filter in the window. A press at the edge of a list that can scroll is for the bar; with a mouse button already down the pointer is the list's, so selecting and dragging over the edge work as before. A text view does not go in it: `BTextView` draws outside `Draw()`, over the bar.
 
 ## Document Kit
 

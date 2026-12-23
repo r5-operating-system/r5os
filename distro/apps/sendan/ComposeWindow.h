@@ -58,6 +58,10 @@ namespace BAppearanceKit {
 }
 
 
+// Says that there is no account to send from, in an alert named `title`.
+void		sendan_say_no_account(const char* title);
+
+
 // A new message (docs/design/MAIL.md, decision 18): Haiku Mail's compose
 // window and toolbar (New | Send, Signature, Save, Print, Trash), To and
 // Subject with From, Cc and Bcc behind "Cc, Bcc", the formatting bar over
@@ -113,6 +117,7 @@ private:
 			status_t			_KeepAttachment(const char* name,
 									BPositionIO* data, entry_ref* ref);
 
+			void				_FilesDropped(const BMessage* message);
 			void				_AddAttachment(const entry_ref& ref);
 			void				_RemoveAttachment(int32 index);
 			void				_ShowAttachmentPanel();

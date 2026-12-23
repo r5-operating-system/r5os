@@ -34,9 +34,20 @@ class BDirectory;
 class BEmailMessage;
 class BFile;
 class BMailAttachment;
+class BMailAccounts;
 class BTextMailComponent;
 class BMailAccountSettings;
 
+
+// Whether mail can go out through `account`: it has a server to send with,
+// and it is not turned off in Online accounts.
+bool		sendan_can_send(BMailAccountSettings* account);
+
+// The account of `accounts` that a message with the account `id` goes out
+// through: that one, or the default (BMailSettings::DefaultOutboundAccount())
+// when `id` is -1, is gone or cannot send. NULL when no account can send.
+BMailAccountSettings* sendan_outbound_account(BMailAccounts& accounts,
+				int32 id);
 
 // The outbox of an account, as BEmailMessage::Send() finds it: the
 // outbound "path", or mail/out in the home folder; made 0700 when it is

@@ -91,10 +91,21 @@ HOST_TESTS = [
         "distro/graphics/src/bin/r5-gpu-selftest"]),
     ("scripts/test-compose-period.cpp", []),
     ("scripts/test-dying-stack.cpp", []),
+    ("scripts/test-fault-signal.cpp", []),
     ("scripts/test-fw-stem.cpp", [
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-launch-log.cpp", [
+        "scripts/launch-host",
+        "distro/rest/src/servers/launch"]),
+    ("scripts/test-image-runs.cpp", ["scripts/image-runs-host", "distro/ui"]),
     ("scripts/test-memcpy-x86_64.cpp", [
         "distro/kernel/headers/private/system"]),
+    ("scripts/test-memory-rows.cpp", [
+        "scripts/bt-host",
+        "distro/app_server/skia"]),
+    ("scripts/test-r5-gpu.cpp", [
+        "distro/graphics/headers/private/r5gpu",
+        "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
     ("scripts/test-r5-gpu-checks.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
@@ -107,6 +118,9 @@ HOST_TESTS = [
     ("scripts/test-r5-vm-pool.cpp", [
         "distro/graphics/headers/private/r5gpu",
         "distro/graphics/src/add-ons/accelerants/radeon_hd/common"]),
+    ("scripts/test-tls-generation.cpp", [
+        "scripts/tls-host",
+        "distro/rest/headers/private/system"]),
     ("scripts/test-tls-slot-table.cpp", []),
     ("scripts/test-tls-static-space.cpp", []),
     ("scripts/test-tpoff-offset.cpp", ["."]),
@@ -129,12 +143,6 @@ HOST_TESTS = [
 # Host tests in scripts/ that are left out, and why. Printed on every run so
 # the list does not get lost.
 NOT_RUN = [
-    ("scripts/test-r5-gpu.cpp", "stale (#5527): looks for gpu_wait_room(), which "
-        "the GPU work queue (K14) replaced"),
-    ("scripts/test-fault-signal.cpp", "stale (#5527): send_fault_signal() is no "
-        "longer in distro/kernel/src/system/kernel/signal.cpp"),
-    ("scripts/test-tls-generation.cpp", "stale (#5527): elf_tls.cpp no longer has "
-        "the text it looks for"),
     ("scripts/test-gfx9-compute-ib.cpp", "reads a syslog from a 5625U boot in "
         "generated/, which is not in the repository"),
     ("scripts/test-ac-drm.c, test-r5-libdrm.c, test-r5-i915.c, "
