@@ -29,8 +29,9 @@ static const uint32 kMsgRecoveryProgress = 'RcPg';
 // because the drive cannot hold them, FAT or exFAT), bool "changed" (a
 // folder was made on the drive, also when the copy failed), bool "zip" (the
 // homes are zip files), int32 "attributes left out" (too large for a zip).
-// string "too large": nothing was copied, because this file is larger than
-// a FAT drive can hold.
+// When the files do not fit, nothing is copied and int64 "bytes needed" and
+// "bytes free" say why; string "too large" is a file that is larger than a
+// FAT drive can hold.
 static const uint32 kMsgRecoveryCopyDone = 'RcCd';
 
 
