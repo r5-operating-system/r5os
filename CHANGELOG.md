@@ -22,7 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Also read, nothing found:** the start and stop of the DHCP, SLAAC and DHCPv6 threads and of their looper, the services list and its listener thread, the mDNS thread and its watcher, and the interface list, whose size the kernel does report.
 
-**Tested.** `scripts/test-route-list.sh`, a host test with the real `NetworkRoute.cpp`: the old code crashes when a route goes away, the new code passes all 7 checks. Both files compile with the cross compiler. **Not tested:** in R5.
+**Tested.** `scripts/test-route-list.sh`, a host test with the real `NetworkRoute.cpp`: the old code crashes when a route goes away, the new code passes all 7 checks. Both files compile with the cross compiler. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** the network gets its address, and the address and the route are right. **Not tested:** a route that goes away while R5 lists the routes, which only the host test does.
 
 ## 2026-12-23 - Tests: three stale host tests run again
 
