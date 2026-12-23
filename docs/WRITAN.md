@@ -190,7 +190,9 @@ the document without its extension. The paper size of a printed page comes
 from the printer settings, not from the document. When printing, text is drawn
 one character at a time with `DrawString(string, length, point)`: the printer
 drivers play only that form, and drop a string with a place for each
-character.
+character. The watermark is drawn first, behind the text. Its color is mixed
+with the white of the paper and not drawn see-through, because a PDF 1.3 (PDF
+Writer's default) has no transparency.
 
 ## Round 8: equations, reasons for failed edits, review #4933
 
