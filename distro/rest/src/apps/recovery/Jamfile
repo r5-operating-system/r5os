@@ -33,10 +33,15 @@ Application Recovery :
 	# from the installer; Erase runs in its WorkerThread
 	CopyEngine.cpp
 	DiskList.cpp
+	DiskPreparation.cpp
 	EraseAlert.cpp
 	InstallerDefs.cpp
+	InstallAccounts.cpp
 	InstallLog.cpp
+	InstallSettings.cpp
 	InstallViews.cpp
+	LoaderInstall.cpp
+	PartitionTools.cpp
 	ProgressReporter.cpp
 	UnzipEngine.cpp
 	WorkerThread.cpp

@@ -462,7 +462,11 @@ The icon of a file type belongs in the system's file type database (`distro/mime
 
 ## Software packages
 
-Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 31): a software package (`application/x-scode-upkg`) is a narrow cardboard box closed with tape, and an `.hpkg` (`application/x-vnd.haiku-package`) has the three blocks of Haiku's application icon in front of it. `scripts/generate-package-icons.py` writes both into `distro/mime_db`; `--check` compares. The archives (ZIP, RAR and the others) keep Haiku's icon.
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 31): a software package (`application/x-scode-upkg`) is a narrow cardboard box closed with tape, and an `.hpkg` (`application/x-vnd.haiku-package`) has the three blocks of Haiku's application icon in front of it. `scripts/generate-package-icons.py` writes both into `distro/mime_db`; `--check` compares.
+
+## Archives
+
+Since 23 Dec 2026 (owner, `docs/design/ICON-PERSPECTIVE.md`, section 32): an archive is Haiku's folder with the back in a color of its own, a light front, and the letters of the format on the front, because Tracker opens an archive as a folder. Twelve types have it: ZIP, 7Z, RAR, TAR, GZ, BZ2, XZ, ZST, LZ, LHA, XAR and CAB. LZ, LHA and XAR have it to match, although they still open in Expander. `scripts/generate-archive-icons.py` writes them into `distro/mime_db`; `--check` compares. The Archives page of Settings shows the ZIP icon. A new archive type gets a line in `FORMATS` of that script.
 
 ## Document icons
 
