@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
+
+**Problem.** The whole Intel path was read against Linux 6.18 and the reference trace before step I8 (#5628, #5263). Found, by reading:
+
+- A batch with an illegal command raised the engine's error interrupt, and nothing handled it. The driver found out 10 s later.
+- After a second hang the GPU was turned off, but the engine was not stopped: the hung batch could go on reading and writing memory that the driver then freed.
+- After a hang the oldest job in the list was called guilty. On Intel, programs finish out of order, so that could be another program's job.
+- Some calls still read GPU registers after the shutdown hook had put the GPU to sleep.
+- A program that waited for a buffer it shares with another program (`GEM_WAIT`, `GEM_BUSY`, `SET_DOMAIN`) only waited for its own work ([#5586](https://github.com/r5-operating-system/r5os/issues/5586)).
+- Display: with a bad signature in the firmware's video table the driver went on reading memory it had just unmapped; an entry size of 0 there was a division by zero; and a mode change with no memory left freed the same frame buffer twice.
+
+**What changed.** The error interrupt starts the hang policy at once. Turning the GPU off resets the GT first (`intel_kernel: GT reset for gpu off ok`). The file whose context is on the engine is the guilty one. The register reads check that the GPU is on. New call `R5_GPU_BO_FENCE` (`+ 39`): the library tells the kernel which shared buffers a job uses, and asks which job still uses one. libdrm goes to `2.4.134-11`. The three display faults are fixed.
+
+**AMD.** The new backend entry is empty on AMD, so its watchdog, reset and policy run the same code as before. The AMD library never sends the new call. No GFX9 file changed.
+
+**Tested.** On the host: every changed kernel file compiles with the cross compiler (the AMD backend too); `test-r5-i915.sh` passes with a new case of two programs on one buffer; `test-ac-drm.sh`, the hang, scheduler, share and checks tests pass; `check-smap.py` 0 problems. **Not tested:** no build, no QEMU and no hardware yet. The libdrm package has to be built and its hash filled in. One hang, and two hangs, on the hardware are starts 2 and 3 of the I8 stick.
+
+**Limits.** Two submits on one shared buffer are still only ordered when the programs use sync objects. Reads count as writes. No Intel GPU is on by default.
+
 ## 2026-12-23 - Accounts: the last four icons reach an existing account too
 
 **Problem.** Four types had no icon in the system's file type database: files without a type, Disks, printers and print jobs. Tracker wrote its own into each account once, so an existing account kept the old printer and Disks icons ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).
