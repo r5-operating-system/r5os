@@ -20,7 +20,7 @@ The pointer next to it was not cleared. `Controller` kept its `VideoView` after 
 
 **What changed.** The window also clears the video view under the lock, and the controller works without one. The question whether overlay is active, which the info window asks from its own thread, now takes the lock too.
 
-**Tested.** Both files compile with the cross compiler. **Not tested:** in R5. The crash is a race and was found by reading, not seen.
+**Tested.** Both files compile with the cross compiler. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** MediaPlayer opened and closed 25 times. **Not tested:** a video with subtitles, two players, and the info window. The crash is a race and was found by reading; it was never seen, so this run does not prove that it is gone.
 
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 
