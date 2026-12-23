@@ -39,7 +39,8 @@ public:
 			void				UsernameChanged();
 			void				PasswordChanged();
 			bool				IsValid() const;
-			void				FocusName();
+			void				Focus();
+			bool				KeymapChanged();
 
 			BString				RealName() const;
 			const char*			LoginName() const;
@@ -62,6 +63,8 @@ private:
 			InstallText*		fStrengthHint;
 			InstallText*		fUsernameHint;
 			bool				fUsernameEdited;
+			BString				fPasswordAgain;
+				// the hint while a password that was typed is asked again
 };
 
 

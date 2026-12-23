@@ -283,24 +283,14 @@ root_installer() {
 	sleep 10
 	light installer-disk
 	next
-	# Create your account: the name field has the focus; Tab skips the
-	# suggested username.
-	HEY -s "$INSTALLER" set Active of Window "$PANEL" to true \
-		> /dev/null 2>&1
-	sleep 1
-	say "type $INSTALL_NAME"; sleep 2
-	say "key tab"; sleep 1
-	say "key tab"; sleep 1
-	say "type $INSTALL_PASSWORD"; sleep 2
-	say "key tab"; sleep 1
-	say "type $INSTALL_PASSWORD"; sleep 2
-	light installer-account
-	next
 	# Choose your location and keyboard (#5223): the search field has the
 	# focus. "amster" leaves Europe and Netherlands (one zone, so the
 	# country row is the zone, TimeZoneList.cpp); choosing that last row
 	# sets "Netherlands (Amsterdam)". "Set the time automatically" stays on
 	# and the keyboard stays as it is.
+	HEY -s "$INSTALLER" set Active of Window "$PANEL" to true \
+		> /dev/null 2>&1
+	sleep 1
 	say "type amster"; sleep 3
 	rows=$(HEY -o "$INSTALLER" count Item of View cityList of Window \
 		"$PANEL" 2> /dev/null)
@@ -312,6 +302,16 @@ root_installer() {
 	fi
 	sleep 2
 	light installer-location
+	next
+	# Create your account: the name field has the focus; Tab skips the
+	# suggested username.
+	say "type $INSTALL_NAME"; sleep 2
+	say "key tab"; sleep 1
+	say "key tab"; sleep 1
+	say "type $INSTALL_PASSWORD"; sleep 2
+	say "key tab"; sleep 1
+	say "type $INSTALL_PASSWORD"; sleep 2
+	light installer-account
 	next
 	# Check and install, with the Location and Keyboard lines; then tick
 	# "I have a backup", then Install.

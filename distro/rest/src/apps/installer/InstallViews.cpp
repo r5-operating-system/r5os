@@ -417,8 +417,8 @@ InstallStepLine::Draw(BRect updateRect)
 	const char* names[] = {
 		B_TRANSLATE_COMMENT("How", "Step line"),
 		B_TRANSLATE_COMMENT("Disk", "Step line"),
-		B_TRANSLATE_COMMENT("Account", "Step line"),
 		B_TRANSLATE_COMMENT("Location", "Step line"),
+		B_TRANSLATE_COMMENT("Account", "Step line"),
 		B_TRANSLATE_COMMENT("Check", "Step line"),
 		B_TRANSLATE_COMMENT("Install", "Step line")
 	};

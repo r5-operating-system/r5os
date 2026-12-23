@@ -26,8 +26,8 @@ scripts/qemu-screenshots.py <copy of r5-os.image> generated/shots-<build> [welco
 | `welcome` | The welcome screen of the installation medium: Try R5 and Install R5, with the pill |
 | `signin` | Sign in for Try R5 (the account without a password) |
 | `installer-disk` | Install R5, "Choose a disk": the empty second disk, chosen |
-| `installer-account` | "Create your account": a name, the suggested username, the password as dots |
 | `installer-location` | "Choose your location and keyboard": Netherlands (Amsterdam) found with the search, the time set automatically, the keyboard as it is. For the record, not for the website (owner may change that) |
+| `installer-account` | "Create your account": a name, the suggested username, the password as dots |
 | `installer-check` | "Check and install", with the Location and Keyboard lines. For the record, not for the website (owner may change that) |
 | `installer-progress` | "Installing R5 Operating System" with the progress bar |
 | `installer-done` | "R5 Operating System is installed", with the restart countdown |
