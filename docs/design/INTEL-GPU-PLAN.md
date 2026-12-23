@@ -538,6 +538,12 @@ Points 2 and 3 of #5434 were already in: the waitboost (`wait_boost`, above) and
 | No Lavapipe fallback | none of `gpu compositor on lavapipe`, `gpu draw off:`, `gpu hang ring`, `intel_kernel: (fault 0x|GT reset|restart )` |
 | x1b: the screen through the GPU | `intel_kernel: scanout GGTT 0x… phys 0x…` with a `phys` that is not in stolen memory (not `0x7a800000` to `0x7e800000`), and `scanout through vulkan 1920x1080`; no `scanout refused`, no `no frame buffer in RAM` and no `scanout through vulkan off` |
 
+### The whole path once more, before I8 (23 Dec 2026, not built yet)
+
+The kernel driver, the shared core, the DRM library's Intel front end and the display code were read once more against Linux 6.18 and the trace. Fixed: the engine error interrupt, the engine stop when the GPU goes off, the guilty file after a hang, register reads after the shutdown hook, waits on a buffer another program uses (#5586), and three faults in the display code (a VBT with a bad signature, a VBT with an entry size of 0, a frame buffer freed twice after a mode change without memory). `docs/GRAPHICS.md`, "Hang and off, against Linux 6.18", has the rules.
+
+Left as it is: Linux orders two submits on the same buffer by itself unless the program says `EXEC_OBJECT_ASYNC`; R5 only orders what the program asks for with sync objects. The case where that matters is not found yet. #5649 is not needed for I8.
+
 ### The X1 freeze on stick 2 (16 Dec 2026, not built yet)
 
 **What happened.** The X1 froze hard twice on start `x1a` of stick 2: no mouse, nothing moved, and the owner had to power it off. That start has no `gpu_app_server` and no `gpu_compositor_scanout`, so the RAM frame buffer and the scanout of this branch were off; the freeze is in the shared path. The first time it froze in the 60 s of idle desktop after G5. The syslog stops at 342.766 s with no error, and the load had ended at about 315 s. The second time it froze at about 80 s, right after `p6-measure: start x1a`, while the script was still only waiting for the warm-up line. The last line is the power line at 82.982 s. Neither boot has a hang, reset or fault line. In both, the GT went idle and woke up many times a second: about 216 submits per 10 s on the idle desktop, each followed by a park after 32 ms. In boot 2 a file's address space was freed at 68.6 s and a new one got the same context GGTT address (`0x04081000`) with another PML4.
