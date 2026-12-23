@@ -193,7 +193,7 @@ private:
 			BRect				_ToView(BRect canvas) const;
 			int32				_CurrentCard() const;
 			void				_InvalidateCard(int32 id);
-			void				_InvalidateInputText(const BString& text);
+			void				_InvalidateInputText();
 			void				_Relayout();
 			// Round 7: AutoCorrect on the word before the caret, after a space
 			// or punctuation was typed (or before Enter), as an undo step of
@@ -235,6 +235,12 @@ private:
 			void				_MoveRange(const document_extent& range,
 									const document_location& to);
 			void				_InputMethod(BMessage* message);
+			// Text typed now takes this look.
+			character_attributes _TypingAttributes() const;
+			// fInputText at the caret; false when the caret is not on a
+			// page.
+			bool				_LayoutInput(DocumentLayout::InputLine* line)
+									const;
 			void				_CancelInputMethod();
 
 			// Round 8: equations.
@@ -340,6 +346,7 @@ private:
 			int32				fCursorKind;
 			// An input method's text not yet confirmed, and the method.
 			BString				fInputText;
+			BRect				fInputFrame;	// on the canvas
 			BMessenger			fInputMethod;
 			// Round 8: the equation being edited (0 none), the place of its
 			// field, the caret inside it, and the Normal text choice.
