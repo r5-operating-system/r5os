@@ -24,7 +24,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `FlushLogAndLockJournal()` and `Lock()` leave the journal in the right state after an error.
 - At an unmount after a failed write, the block cache could still call the journal that was already deleted. It cannot anymore.
 - When the last older entry was written at the same moment as a new one was added, the superblock could say that the log was empty. The end of the log and the list of entries now change together.
-- A volume that became read-only can be unmounted without force. An unmount after a lost folder or file no longer panics ("inode still around"), and a file that could not be made no longer keeps the volume busy.
+- A volume that became read-only can be unmounted without force. An unmount after a lost folder or file no longer panics ("inode still around"), nor does one after an undone change to a block that an older transaction could not write, and a file that could not be made no longer keeps the volume busy.
 - A file that could not be removed stays a normal file. Its blocks could be freed before.
 - With a full log, the journal first writes all older blocks that can be written, and only then gives up.
 - `fsync()` returns the error after the journal has stopped, and the boot block cannot be written anymore then.
@@ -33,13 +33,131 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen path.** The idea is that of Linux's jbd2: stop the journal, keep what is in it, refuse changes. No code was taken. A transaction is refused when it is done and not when it starts: most callers in BFS do not check whether it started, and would use a null pointer.
 
-**Limits.** One failed write to the log is enough; there is no second try, also not for a USB disk that comes back. Changes that were done but not in the log yet are lost, and `sync` says so. When a bad metadata block is still bad at the next mount, the volume is read-only then too. Errors of the drive's own write cache are still ignored, and `fsync()` on BFS does not write the log ([#5864](https://github.com/r5-operating-system/r5os/issues/5864)). While a bad block keeps the start of the log in place, a replay can write an old metadata block over a newer file ([#5863](https://github.com/r5-operating-system/r5os/issues/5863)). A batch that is split can log an unfinished change ([#5862](https://github.com/r5-operating-system/r5os/issues/5862)).
+**Limits.** An unmount without force is refused as long as a metadata block cannot be written and the volume is not read-only yet, and also when the journal stops during that unmount; the next one works. One bad block also fails the write of the metadata next to it ([#5877](https://github.com/r5-operating-system/r5os/issues/5877)). One failed write to the log is enough; there is no second try, also not for a USB disk that comes back. Changes that were done but not in the log yet are lost, and `sync` says so. When a bad metadata block is still bad at the next mount, the volume is read-only then too. Errors of the drive's own write cache are still ignored, and `fsync()` on BFS does not write the log ([#5864](https://github.com/r5-operating-system/r5os/issues/5864)). While a bad block keeps the start of the log in place, a replay can write an old metadata block over a newer file ([#5863](https://github.com/r5-operating-system/r5os/issues/5863)). A batch that is split can log an unfinished change ([#5862](https://github.com/r5-operating-system/r5os/issues/5862)).
 
 The compile check of a pull request now leaves `src/tools/fs_shell` out: it tried to build a FUSE tool there that R5 does not use, and the host test already builds the rest.
 
-**Mistake on the way.** The first version still panicked at an unmount after a failed write to the log. The test did not see it, because `fs_shell` ignored the listeners of a transaction. It calls them now. The independent review found this.
+**Mistake on the way.** The first version still panicked at an unmount after a failed write to the log. The test did not see it, because `fs_shell` ignored the listeners of a transaction. It calls them now. The independent review found this. A second review found another panic, new in this change: the block cache only freed what is left of old changes when it may still write, and a volume that became read-only may not. The host test cannot show that one, because `fs_shell` has its own block cache.
 
 **Tested.** The host test of BFS (`scripts/quality/host-tests.py`) has nine new cases, with AddressSanitizer: `bfs_shell` on a disk that refuses the log, writes only half of it, or refuses the superblock, one metadata block (also with a full log), or the log of a new volume, and on one where making a folder, making a file or removing a file fails halfway. It uses the real journal code with the simple block cache of `fs_shell`, not the one of the kernel. Not built into an image, not run in QEMU or on hardware.
+
+## 2026-12-23 - Interface Kit: Vision starts again, the two hidden symbols are back in libbe
+
+**Problem.** Vision did not start: `Could not open "Vision" (Missing symbol: general_info)`. Haiku commit a0d718ce1b (5 Nov 2026) hides `general_info` and `_menu_info_ptr_` on every architecture but gcc 2 x86, and the R5 copy of `InterfaceDefs.cpp` took that over. The HaikuPorts package `vision-0.10.6-2` still imports `general_info` from libbe.
+
+**What changed.** libbe exports and fills both on every architecture again, because R5 keeps the ABI for the same architecture.
+
+**Others of the same kind.** None. The new `scripts/check-package-symbols.py` compares what packages import with what the built system libraries export. It reads only, takes about six seconds, and is meant for after each Haiku sync. On 23 December: 46 libraries, 154 packages, 43617 imports, and `general_info` is the only one a system library lost. It also lists 14 imports that nothing in the tree has: 12 from LZ4 in `zstd_bin`, whose package is not in `download/`, and `major` and `minor` in `gawk`, which Haiku's headers do not have either.
+
+**Limits.** Only packages in `download/` are compared, not everything in HaikuPorts. Symbols that a program looks up by name at run time are not seen.
+
+**Tested.** `InterfaceDefs.cpp` compiles with the cross compiler and the object file has both symbols. The script ran on the shared build tree. In QEMU: Vision starts and connects.
+
+## 2026-12-23 - Online accounts: the three account cards are equally high
+
+**Problem.** Under "Add an account" the card Google was lower (64 pixels) than Microsoft and Other account (80). Its second line is short, so it takes one line where the others take two, and the layout centered it in the row.
+
+**What changed.** The cards take the full height of their row. The disk and partition cards of the installer and the disk cards of the recovery app (copying files) stand in rows of two, and get the same.
+
+**Tested.** The three files compile with the cross compiler. In QEMU, light: the three cards on Add an account are equally high. **Not tested:** the disk cards of the installer and of Recovery.
+
+## 2026-12-23 - Software update: says so when a channel is not published
+
+**Problem.** When the update channel has no `channel.json` (the server answers 404), Software update showed "GET /channel.json: Interrupted system call". A request that stops at an HTTP error ends with `B_INTERRUPTED`, and the update service looked at that before it looked at the answer of the server.
+
+**What changed.** The answer of the server comes first. The page now says "There is nothing on this update channel yet. It has not been published."
+
+- Another HTTP error says "The update server answered with an error (HTTP 503)."
+- Without a network it says "The update server cannot be found. Is there a network connection?"
+- A connection that breaks off is named too, with the reason. A missing package or signature is named by its file.
+- The method, the address and the code are in the syslog.
+
+**Limit.** The update service writes these texts, and they are in English, like its other messages.
+
+**Tested.** On the host: `Channel.cpp` compiles with the cross compiler. In QEMU: a channel without anything on it says "There is nothing on this update channel yet. It has not been published." **Not tested:** without a network.
+
+## 2026-12-23 - Settings: gray text can be read in dark mode
+
+**Problem.** On the File types page, "(from the group)" under the icon was dark on dark in dark mode. The color was the panel's own color made darker with `B_DISABLED_LABEL_TINT`. That tint only darkens, so it works on a light panel alone.
+
+**What changed.** Settings has one color for quiet text and one for the label of something that is off (`r5_settings_quiet_text()` and `r5_settings_disabled_text()` in `SettingsFont`). Both lie between the panel and its text. They change along when the theme changes while a page is open.
+
+- The same tint was in more places, and all of them are fixed: the type's name and the Extensions label on File types, the hints and the Date and Time labels on Date and time, the times in the list of time zones, and the hint and the key field on Keyboard shortcuts.
+- In light mode most of these hints were plain black, because darker black is still black. They are now gray, like the hints on the other pages.
+- Haiku's own FileTypes window, and the titles between the items of Tracker's menus, had the fault too.
+
+**Tested.** On the host: all changed files compile with the cross compiler. In QEMU: File types, Date and time, and Keyboard shortcuts can be read in dark mode, and Date and time also after switching to light while it was already open. **Not tested:** titles between menu items in Tracker, and the key field while it records.
+
+## 2026-12-23 - launch_roster log no longer stops launch_daemon
+
+**Problem ([#5840](https://github.com/r5-operating-system/r5os/issues/5840)).** `launch_roster log`, which any signed-in person can type, stopped launch_daemon with a segment violation. The items in the log pointed at jobs, and launch_daemon removes the jobs it will not use. Old Haiku code.
+
+**What changed.** In `distro/rest/src/servers/launch`:
+
+- `Log.cpp` and `Log.h` are now R5 copies. Every log item keeps its own copy of the job's name and the event's text. A full log (10000 items) deletes the item it drops.
+- The log is locked while `launch_roster log` reads it. Other threads add to it when they start jobs.
+- `LaunchDaemon.cpp` removes a job in one place, `_RemoveJob()`. Two more things still pointed at a removed job: its event, which could fire later, and the jobs it required. The second is a crash waiting to happen: a job that requires one job that exists and one that does not was removed, and read again as soon as the first had run.
+
+**Tested.** On the host with AddressSanitizer, the new `scripts/test-launch-log.cpp` runs the real `Log.cpp` with stand-ins for the Haiku classes. The old code reads freed memory there and leaks the dropped items; the new code passes. Both files compile with the cross compiler. In QEMU: `launch_roster log` five times in a row prints the log, a job that requires a missing one is skipped after signing out and in, without a crash report, and no launch_daemon is lost. The changes in `LaunchDaemon.cpp` have no host test.
+
+**Left open.** [#5844](https://github.com/r5-operating-system/r5os/issues/5844) and [#5845](https://github.com/r5-operating-system/r5os/issues/5845).
+
+## 2026-12-23 - BFS: index keys are read safely at any address
+
+**Problem ([#5525](https://github.com/r5-operating-system/r5os/issues/5525)).** The keys in a BFS index are packed. `compareKeys()` read numbers in them, such as a size or a date, as if they were always at a multiple of 8 bytes. That works on AMD64 and ARM64, but C++ does not allow it, and on RISC-V it can be slow or stop the program. Old Haiku code.
+
+**What changed.** `compareKeys()` in `distro/kernel/.../shared/QueryParserUtils.cpp` copies the value first, for all six number types. The order of keys does not change. The matching line in `scripts/quality/ubsan.supp` is gone.
+
+**Tested.** On the host with UBSan: the BFS volume test (indices, queries, `checkfs`) passes without that line. The file compiles with the cross compiler. In QEMU: the system starts, and a query by file size finds the right files. **Not tested:** on RISC-V.
+
+## 2026-12-23 - Settings, Printers: add a printer that saves to a file
+
+**Problem.** Since the Printers program only opens the page in Settings, there was no way to add a printer whose driver writes to a file ([#5245](https://github.com/r5-operating-system/r5os/issues/5245)).
+
+**What changed.** Add a printer, by hand, has a menu Connection: Network address or Save to a file. With Save to a file there is no address, and the driver menu offers every driver but AirPrint, which is for a printer on the network. The printer uses Haiku's transport "Print To File" and is added with the same request as the others. Each print asks where to save the file.
+
+- The card of such a printer says "Ready · File". It said "Status unknown". Details no longer has an empty Address line.
+- A printer on a serial port is left out.
+- The save panel opens in Documents, where "Save as PDF" saves too. It opened in `/boot/home`, where nobody may save. Why it chose that folder is not found: without a folder of its own the panel asks for the person's home.
+- A file that could not be made was treated as Cancel: the panel closed and nothing was said. Now an alert names the file and the reason, with Cancel and Choose another place. The syslog has a line too.
+- When the disk fills up during a print, one alert says so and the half file is removed. The drivers said "Printer not responding".
+
+**Tested.** On the host: all changed files compile with the cross compiler. In QEMU, with an earlier build: a printer added with Save to a file, and a test page saved in Shared. In QEMU: the save panel opens in Documents; saving in `/boot/home` shows the alert with the reason, Choose another place opens the panel again, and the file is then saved. **Not tested:** a full disk.
+
+## 2026-12-23 - app_server: a write into an offscreen bitmap is not missed
+
+**Problem.** A program can draw into an offscreen `BBitmap` with a view and also write its memory itself. When the GPU draws the view, app_server copies the drawing into the memory, and it skips the next upload when the memory still holds what the GPU image holds. It decided that with one hash of the whole bitmap, taken after the copy. If another thread of the program wrote outside the drawing between the check before the copy and that hash, the write counted as part of the drawing. The next drawing then started from the old GPU image ([#5587](https://github.com/r5-operating-system/r5os/issues/5587)). Found by reading the code; nobody reported seeing it.
+
+**What changed.** app_server keeps one hash for each row of the bitmap, in the new `skia/MemoryRows.h`. For each row that a drawing changes, it reads the row once into a copy, checks that copy against the known hash, puts the drawing into the copy and into the memory, and takes the new hash from the copy. It never reads the memory back to find out what is known. A write by the program makes the row differ from its hash, whenever it comes, and the bitmap is uploaded again. A delivery also carries the number of the image it was drawn in, so one that comes late cannot count for a newer image.
+
+**Cost.** Nothing for windows. The two hashes of the whole bitmap at every read point are gone; the rows of the drawing are copied and hashed twice instead. Measured on the build PC for a bitmap of 1920 by 1080: a drawing of 200 by 100 pixels takes 0.15 ms where the two old hashes took 1.2 ms, and a drawing over the whole bitmap takes 2.3 ms, about 1 ms more than before. A bitmap in another colour space than 32 bits is now always uploaded after a read point, because its conversion writes the memory itself.
+
+**Tested.** `scripts/test-memory-rows.cpp`, a host test of the same header, with writes before, during and after a delivery and 3000 random rounds, under the address and undefined behaviour sanitizers. The changed files compile with the cross compiler. In QEMU, with software drawing: Tracker's thumbnails, scrolling in Writan and a WebPositive page look right. **Not tested:** a real GPU, where the `offscreen uploads skipped` counter should still go up.
+
+**Limits.** Only bitmaps drawn on the GPU use this. A program that writes the same pixels as its own drawing at the same moment still gets one or the other, as before.
+
+## 2026-12-23 - Sendan: a picture dropped on the text appears in the text
+
+**Problem.** A picture file dropped on the text of a new message only became an attachment ([#5167](https://github.com/r5-operating-system/r5os/issues/5167)).
+
+**What changed.** The picture goes into the text where it was dropped, and gets a card, like one from the picture button. Several pictures in one drop go in after each other. Other files, a picture that no translator can read, and a picture dropped next to the text are attachments, as before.
+
+**Limits.** While a file is dragged over the text there is no caret that shows where it will land.
+
+**Tested.** On the host: `ComposeWindow.cpp` compiles with the cross compiler. In QEMU: a PNG dropped in the middle of a line is put there and gets one attachment card; a text file dropped on the text, and a PNG dropped on Subject, give only a card. **Known problem, already there before this:** a picture in the text is gone when a saved draft is opened again; its fix comes separately. **Not tested:** several files at once, a scrolled message, and the mail as it is sent.
+
+## 2026-12-23 - Sendan: copy and paste keep highlights and links
+
+**Problem.** Copy, paste and drag in Sendan's text lost the highlight behind the text and the address of a link. The pasted link still looked like one ([#5169](https://github.com/r5-operating-system/r5os/issues/5169)).
+
+**What changed.** `BRichTextView` puts them in R5's own rich text on the clipboard and in a drag (`application/x-vnd.R5-rich-text`), next to the pictures. A drag inside the message, which moves the text, keeps them too. Other programs get plain text with the link's text, as before.
+
+- Pasted text keeps its own highlights and links. In the middle of a highlight or a link it does not take over that one.
+- Drafts and the clipboard now share one piece of code that writes and reads highlights and links.
+
+**Limits.** Undo and Redo are still `BTextView`'s: text that Undo or Redo puts back has no highlight and no link address.
+
+**Tested.** On the host: `RichTextView.cpp` compiles with the cross compiler. In QEMU: copy and paste keeps the highlight and the link, half words pasted into a second message keep both, and StyledEdit gets the plain text. **Not tested:** a link pasted inside a highlight, dragging text, and a picture copied to a second message.
 
 ## 2026-12-23 - app_server: a closing window no longer waits for the program switcher, and the other way around
 
