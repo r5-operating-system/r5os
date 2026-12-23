@@ -14,7 +14,7 @@ fit the other icons: a boot and a treasure map. Chosen by the owner on 22 Dec
 	W1  Network: Haiku's globe with a router
 	D2  RemoteDesktop: one desktop on a screen and on a laptop
 	S1  DriveSetup: Haiku's drive with a pie chart, the parts of the disk
-	H2  Disks: the mount_server's drive with a USB stick
+	H2  Disks: Haiku's drive with an NVMe board and a USB stick
 	T2  NetworkStatus: a network plug with Haiku's status light
 	L2  BootManager: a disk with a power button
 	K2  CharacterMap: four blocks with special characters

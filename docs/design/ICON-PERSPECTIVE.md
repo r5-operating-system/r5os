@@ -800,3 +800,29 @@ Old objects (the video tape, the lamp, the chip, the roll of wallpaper) and thre
 ![Chosen](icon-perspective/computer7.png)
 
 `scripts/generate-computer-icons.py` writes them (`docs/ICONS.md`).
+
+## 34. The servers and daemons, and the USB floppy drive (23 Dec 2026)
+
+Asked by the owner after section 33: the floppy disk and package_daemon. Tracker's own floppy disk is used by no program; the one with the USB sign shows for a USB floppy drive.
+
+![Round 1](icon-perspective/servers-round1.png)
+
+**Chosen (owner, 23 Dec 2026): H1**, the drive with a disk in it, **and J1**, the server with the box of a package.
+
+The owner then asked whether the other daemons should not change too. Eleven still had Haiku's picture: monkeys, a croissant, a dove, a saw in a log.
+
+![Round 2](icon-perspective/servers-round2.png)
+
+**Changed by the owner:** app_server has Haiku's three blocks in place of the window. The owner also asked for a new mount_server:
+
+![Round 3](icon-perspective/servers-round3.png)
+
+**Chosen: K2**, the USB stick. The envelope of mail_daemon also replaces the dove in the notification of new mail (owner). The owner then asked for the server behind bluetooth_server, keystore_server and notification_server too. Two servers were still missing:
+
+![Round 4](icon-perspective/servers-round4.png)
+
+**Chosen: L3**, the signpost, **and M3**, the name card. All of them:
+
+![Chosen](icon-perspective/servers.png)
+
+`scripts/generate-server-icons.py` writes them (`docs/ICONS.md`).

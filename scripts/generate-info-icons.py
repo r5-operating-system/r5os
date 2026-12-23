@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
 # SPDX-License-Identifier: MIT
-"""Write the icons of CPU Info, Quick Preview and the mount_server.
+"""Write the icons of CPU Info and Quick Preview.
 
 Chosen by the owner on 22 Dec 2026 (docs/design/ICON-PERSPECTIVE.md,
 section 21). CPU Info (C1) and Quick Preview (Q3) had no icon of their own:
 a processor lying on the floor, and a window with a yellow tab and a
-picture. The mount_server (N2) had a floppy disk and a CD on its drive; now
-an NVMe board lies on it. All three are drawn on Haiku's floor axes with
-scripts/floor_icon.py.
+picture. Both are drawn on Haiku's floor axes with scripts/floor_icon.py.
 
-The mount_server's drive is Haiku's own: the first shapes of Haiku's icon,
-read from haiku/src/servers/mount/mount_server.rdef and unchanged.
+The NVMe board on Haiku's drive (N2) was the mount_server's icon until
+23 Dec 2026 and is now only part of Disks (generate-modern-icons.py); the
+mount_server's own icon comes from generate-server-icons.py. The drive is the
+first shapes of Haiku's icon in haiku/src/servers/mount/mount_server.rdef.
 
 	python3 scripts/generate-info-icons.py          write the icons
 	python3 scripts/generate-info-icons.py --check  fail when one differs
@@ -28,7 +28,6 @@ SCRIPTS = pathlib.Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
 CPU_INFO = ROOT / "distro/apps/cpuinfo/CPUInfo.rdef"
 QUICK_PREVIEW = ROOT / "distro/apps/quickpreview/QuickPreview.rdef"
-MOUNT_SERVER = ROOT / "distro/smb/src/servers/mount/mount_server.rdef"
 HAIKU_MOUNT_SERVER = "haiku/src/servers/mount/mount_server.rdef"
 
 
@@ -117,7 +116,7 @@ def quick_preview() -> bytes:
 	return floor.icon(parts + old.landscape(to))
 
 
-# --- mount_server ---------------------------------------------------------------
+# --- the drive of Disks ---------------------------------------------------------
 
 DRIVE_SHAPES = 10		# of Haiku's icon: the drive; after it the CD and the floppy
 ALL_SHAPES = 24			# all shapes of that icon
@@ -176,16 +175,6 @@ def with_icon(path: pathlib.Path, icon_block: str) -> str:
 	return text.rstrip("\n") + "\n\n" + icon_block
 
 
-def mount_server_rdef() -> str:
-	text = haiku_text(HAIKU_MOUNT_SERVER)
-	icon_block = block(mount_server(icon_bytes(text)), (R5, "2009 Haiku, Inc."), (
-		"Haiku's drive with R5's NVMe board on it (owner, 22 Dec 2026), in",
-		"place of the CD and the floppy disk."))
-	text = text.replace("resource vector_icon array {", "resource vector_icon {")
-	text = floor.replace_icon(text, icon_block, "mount_server.rdef")
-	return _load("screen_icons", "generate-screen-icons.py").HAIKU_HEADER.format(where=HAIKU_MOUNT_SERVER) + text.rstrip("\n") + "\n"
-
-
 def main() -> int:
 	check = "--check" in sys.argv[1:]
 	wanted = {
@@ -193,7 +182,6 @@ def main() -> int:
 			("The program icon: a processor (owner, 22 Dec 2026).",))),
 		QUICK_PREVIEW: with_icon(QUICK_PREVIEW, block(quick_preview(), (R5,),
 			("The program icon: a window with a picture (owner, 22 Dec 2026).",))),
-		MOUNT_SERVER: mount_server_rdef(),
 	}
 	status = 0
 	for path, text in wanted.items():
