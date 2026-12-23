@@ -53,13 +53,13 @@ private:
 	virtual						~SharedCollator();
 
 				U_NAMESPACE_QUALIFIER Collator*	fCollator;
+				const char*		fCharset;
 			};
 
-			void				_SetCollator(
-									U_NAMESPACE_QUALIFIER Collator* collator);
+			void				_SetCollator(SharedCollator* collator);
+			// Returns false for the POSIX locale.
 			bool				_GetCollator(
-									BReference<SharedCollator>& _collator,
-									char* charset);
+									BReference<SharedCollator>& _collator);
 
 			status_t			_ToUnicodeString(const char* in,
 									U_NAMESPACE_QUALIFIER UnicodeString& out,

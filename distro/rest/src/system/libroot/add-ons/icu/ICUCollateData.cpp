@@ -45,7 +45,8 @@ ICUCollateData::~ICUCollateData()
 
 ICUCollateData::SharedCollator::SharedCollator(Collator* collator)
 	:
-	fCollator(collator)
+	fCollator(collator),
+	fCharset(NULL)
 {
 }
 
@@ -56,45 +57,29 @@ ICUCollateData::SharedCollator::~SharedCollator()
 }
 
 
-/*!	Takes over \a collator, which can be NULL. The old one goes when the last
-	thread that uses it is done.
+/*!	Takes over the reference to \a collator, which can be NULL. The old one goes
+	when the last thread that uses it is done.
 */
 void
-ICUCollateData::_SetCollator(Collator* collator)
+ICUCollateData::_SetCollator(SharedCollator* collator)
 {
-	BReference<SharedCollator> shared;
-	if (collator != NULL) {
-		SharedCollator* object = new(std::nothrow) SharedCollator(collator);
-		if (object == NULL)
-			delete collator;
-		else
-			shared.SetTo(object, true);
-	}
-
 	SharedCollator* old;
 	{
-		DataLocker locker;
+		ICUDataLocker locker;
 		old = fCollator.Detach();
-		fCollator.SetTo(shared.Detach(), true);
+		fCollator.SetTo(collator, true);
 	}
 	if (old != NULL)
 		old->ReleaseReference();
 }
 
 
-/*!	Returns false for the POSIX locale, and else the collator and its charset
-	(\a charset has room for UCNV_MAX_CONVERTER_NAME_LENGTH bytes).
-*/
 bool
-ICUCollateData::_GetCollator(BReference<SharedCollator>& _collator,
-	char* charset)
+ICUCollateData::_GetCollator(BReference<SharedCollator>& _collator)
 {
-	DataLocker locker;
-	if (!fCollator.IsSet() || strcmp(fPosixLocaleName, "POSIX") == 0)
-		return false;
+	ICUDataLocker locker;
 	_collator = fCollator;
-	strlcpy(charset, fGivenCharset, UCNV_MAX_CONVERTER_NAME_LENGTH);
-	return true;
+	return _collator.IsSet();
 }
 // SPDX-SnippetEnd
 
@@ -102,25 +87,30 @@ ICUCollateData::_GetCollator(BReference<SharedCollator>& _collator,
 status_t
 ICUCollateData::SetTo(const Locale& locale, const char* posixLocaleName)
 {
-	status_t result = inherited::SetTo(locale, posixLocaleName);
-
-	if (result == B_OK) {
-		UErrorCode icuStatus = U_ZERO_ERROR;
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		Collator* collator = Collator::createInstance(locale, icuStatus);
-		if (!U_SUCCESS(icuStatus)) {
-			delete collator;
-			collator = NULL;
-		}
-		_SetCollator(collator);
-		// SPDX-SnippetEnd
-		if (!U_SUCCESS(icuStatus))
-			return B_NO_MEMORY;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The collator first: when there is no memory for it, nothing changes.
+	UErrorCode icuStatus = U_ZERO_ERROR;
+	Collator* collator = Collator::createInstance(locale, icuStatus);
+	SharedCollator* shared = NULL;
+	if (U_SUCCESS(icuStatus) && collator != NULL)
+		shared = new(std::nothrow) SharedCollator(collator);
+	if (shared == NULL) {
+		delete collator;
+		return B_NO_MEMORY;
 	}
 
-	return result;
+	status_t result = inherited::SetTo(locale, posixLocaleName);
+	if (result != B_OK) {
+		shared->ReleaseReference();
+		return result;
+	}
+
+	shared->fCharset = _GivenCharset();
+	_SetCollator(shared);
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -148,9 +138,9 @@ ICUCollateData::Strcoll(const char* a, const char* b, int& result)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	BReference<SharedCollator> shared;
-	char charset[UCNV_MAX_CONVERTER_NAME_LENGTH];
-	bool isPosix = !_GetCollator(shared, charset);
+	bool isPosix = !_GetCollator(shared);
 	Collator* collator = isPosix ? NULL : shared->fCollator;
+	const char* charset = isPosix ? NULL : shared->fCharset;
 	if (isPosix) {
 		// handle POSIX here as the collator ICU uses for that (english) is
 		// incompatible in too many ways
@@ -212,9 +202,9 @@ ICUCollateData::Strxfrm(char* out, const char* in,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	BReference<SharedCollator> shared;
-	char charset[UCNV_MAX_CONVERTER_NAME_LENGTH];
-	bool isPosix = !_GetCollator(shared, charset);
+	bool isPosix = !_GetCollator(shared);
 	Collator* collator = isPosix ? NULL : shared->fCollator;
+	const char* charset = isPosix ? NULL : shared->fCharset;
 	if (isPosix) {
 		// handle POSIX here as the collator ICU uses for that (english) is
 		// incompatible in too many ways
@@ -251,8 +241,7 @@ ICUCollateData::Wcscoll(const wchar_t* a, const wchar_t* b, int& result)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	BReference<SharedCollator> shared;
-	char charset[UCNV_MAX_CONVERTER_NAME_LENGTH];
-	bool isPosix = !_GetCollator(shared, charset);
+	bool isPosix = !_GetCollator(shared);
 	Collator* collator = isPosix ? NULL : shared->fCollator;
 	if (isPosix) {
 		// handle POSIX here as the collator ICU uses for that (english) is
@@ -300,8 +289,7 @@ ICUCollateData::Wcsxfrm(wchar_t* out, const wchar_t* in, size_t outSize,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	BReference<SharedCollator> shared;
-	char charset[UCNV_MAX_CONVERTER_NAME_LENGTH];
-	bool isPosix = !_GetCollator(shared, charset);
+	bool isPosix = !_GetCollator(shared);
 	Collator* collator = isPosix ? NULL : shared->fCollator;
 	if (isPosix) {
 		// handle POSIX here as the collator ICU uses for that (english) is

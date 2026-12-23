@@ -75,12 +75,24 @@ public:
 
 	virtual status_t			Timegm(struct tm* inOutTm, time_t& timeOut);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	virtual	const char*			SetLocales(int category,
+									const char* const* locales);
+// SPDX-SnippetEnd
+
 private:
-			const char*			_QueryLocale(int category);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				_SetCategory(int category,
+									const char* posixLocaleName);
+			void				_PublishNames(ICUName* spare);
+// SPDX-SnippetEnd
 			const char*			_SetPosixLocale(int category);
 
 	static	pthread_key_t		_CreateThreadLocalStorageKey();
-	static	void 				_DestroyThreadLocalStorageValue(void* value);
 
 			// data containers
 			struct lconv 	 	fLocaleConv;
@@ -100,6 +112,13 @@ private:
 
 			// static posix langinfo data
 			const char**		fPosixLanginfo;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// what SetLocale(category, NULL) returns
+			const char*			fNames[LC_LAST + 1];
+// SPDX-SnippetEnd
 };
 
 

@@ -11,7 +11,12 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <stddef.h>
+#include <stdlib.h>
+
 #include <locks.h>
+
+#include <LocaleBackend.h>
 // SPDX-SnippetEnd
 
 #include <unicode/uchar.h>
@@ -30,32 +35,69 @@ namespace Libroot {
 // Setting a locale replaced these strings and objects while other threads used
 // or replaced them too (issue #5620). As in ICUTimeConversion.cpp.
 static mutex sDataLock = MUTEX_INITIALIZER("ICU locale data");
-static pthread_once_t sForkHookOnce = PTHREAD_ONCE_INIT;
+static ICUName* sNames;
 
 
-static void
-reinit_lock_after_fork()
-{
-	mutex_init(&sDataLock, "ICU locale data");
-}
-
-
-static void
-register_fork_hook()
-{
-	pthread_atfork(NULL, NULL, &reinit_lock_after_fork);
-}
-
-
-ICUCategoryData::DataLocker::DataLocker()
+ICUDataLocker::ICUDataLocker()
 {
 	mutex_lock(&sDataLock);
 }
 
 
-ICUCategoryData::DataLocker::~DataLocker()
+ICUDataLocker::~ICUDataLocker()
 {
 	mutex_unlock(&sDataLock);
+}
+
+
+void
+ICUDataLocker::Fork(int phase)
+{
+	switch (phase) {
+		case LOCALE_FORK_LOCK:
+			mutex_lock(&sDataLock);
+			break;
+		case LOCALE_FORK_UNLOCK:
+			mutex_unlock(&sDataLock);
+			break;
+		case LOCALE_FORK_REINIT:
+			mutex_init(&sDataLock, "ICU locale data");
+			break;
+	}
+}
+
+
+ICUName*
+ICUName::Allocate(size_t size)
+{
+	return (ICUName*)malloc(offsetof(ICUName, text) + size);
+}
+
+
+const char*
+ICUName::Get(const char* text, ICUName* spare)
+{
+	{
+		ICUDataLocker locker;
+		ICUName* name = sNames;
+		while (name != NULL && strcmp(name->text, text) != 0)
+			name = name->next;
+
+		if (name == NULL) {
+			name = spare;
+			spare = NULL;
+			if (name == NULL)
+				name = Allocate(strlen(text) + 1);
+			if (name == NULL)
+				return NULL;
+			strcpy(name->text, text);
+			name->next = sNames;
+			sNames = name;
+		}
+		text = name->text;
+	}
+	free(spare);
+	return text;
 }
 // SPDX-SnippetEnd
 
@@ -64,13 +106,11 @@ ICUCategoryData::ICUCategoryData(pthread_key_t tlsKey)
 	:
 	fThreadLocalStorageKey(tlsKey)
 {
-	*fPosixLocaleName = '\0';
-	*fGivenCharset = '\0';
-
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	pthread_once(&sForkHookOnce, &register_fork_hook);
+	fPosixLocaleName = "POSIX";
+	fGivenCharset = "US-ASCII";
 	// SPDX-SnippetEnd
 }
 
@@ -115,15 +155,20 @@ ICUCategoryData::SetTo(const Locale& locale, const char* posixLocaleName)
 	if (!strlen(charset))
 		strcpy(charset, "utf-8");
 
-	{
-		DataLocker locker;
-		fLocale = locale;
-		strlcpy(fPosixLocaleName, posixName, sizeof(fPosixLocaleName));
-		strlcpy(fGivenCharset, charset, sizeof(fGivenCharset));
-	}
-	// SPDX-SnippetEnd
+	// All that can fail comes first, so a failure changes nothing.
+	UConverter* converter;
+	status_t result = _GetConverter(converter, charset);
+	if (result != B_OK)
+		return result;
 
-	return _SetupConverter();
+	const char* name = ICUName::Get(posixName);
+	const char* charsetName = ICUName::Get(charset);
+	if (name == NULL || charsetName == NULL)
+		return B_NO_MEMORY;
+
+	_Set(locale, name, charsetName);
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -133,16 +178,14 @@ ICUCategoryData::SetToPosix()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	Locale locale = Locale::createFromName("en_US_POSIX");
-	{
-		DataLocker locker;
-		fLocale = locale;
-		strcpy(fPosixLocaleName, "POSIX");
-		strcpy(fGivenCharset, "US-ASCII");
-	}
-	// SPDX-SnippetEnd
+	UConverter* converter;
+	status_t result = _GetConverter(converter, "US-ASCII");
+	if (result != B_OK)
+		return result;
 
-	return _SetupConverter();
+	_Set(Locale::createFromName("en_US_POSIX"), "POSIX", "US-ASCII");
+	return B_OK;
+	// SPDX-SnippetEnd
 }
 
 
@@ -184,35 +227,28 @@ ICUCategoryData::_ConvertUnicodeStringToLocaleconvEntry(
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 void
-ICUCategoryData::CopyPosixLocaleName(char* name, size_t size) const
+ICUCategoryData::_Set(const Locale& locale, const char* posixLocaleName,
+	const char* charset)
 {
-	DataLocker locker;
-	strlcpy(name, fPosixLocaleName, size);
+	ICUDataLocker locker;
+	fLocale = locale;
+	fPosixLocaleName = posixLocaleName;
+	__atomic_store_n(&fGivenCharset, charset, __ATOMIC_RELEASE);
 }
 
 
 Locale
 ICUCategoryData::ICULocale() const
 {
-	DataLocker locker;
+	ICUDataLocker locker;
 	return fLocale;
-}
-
-
-void
-ICUCategoryData::_CopyGivenCharset(char* charset) const
-{
-	DataLocker locker;
-	strlcpy(charset, fGivenCharset, UCNV_MAX_CONVERTER_NAME_LENGTH);
 }
 
 
 status_t
 ICUCategoryData::_GetConverter(UConverter*& converterOut)
 {
-	char charset[UCNV_MAX_CONVERTER_NAME_LENGTH];
-	_CopyGivenCharset(charset);
-	return _GetConverter(converterOut, charset);
+	return _GetConverter(converterOut, _GivenCharset());
 }
 
 
@@ -268,14 +304,6 @@ ICUCategoryData::_GetConverter(UConverter*& converterOut, const char* charset)
 	return B_OK;
 }
 // SPDX-SnippetEnd
-
-
-status_t
-ICUCategoryData::_SetupConverter()
-{
-	UConverter* converter;
-	return _GetConverter(converter);
-}
 
 
 }	// namespace Libroot

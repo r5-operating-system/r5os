@@ -6,11 +6,6 @@
 #define _ICU_THREAD_LOCAL_STORAGE_VALUE_H
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-#include <locale.h>
-// SPDX-SnippetEnd
 #include <pthread.h>
 
 #include <unicode/ucnv.h>
@@ -22,17 +17,33 @@ namespace BPrivate {
 namespace Libroot {
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Guards the ICU locale and the collator of every category, the list of names
+// and the list of the values below (issue #5620). Hold it for a few copies only:
+// ICU must not be called with it, since ICU may ask for the locale itself.
+struct ICUDataLocker {
+								ICUDataLocker();
+								~ICUDataLocker();
+
+	static	void				Fork(int phase);
+									// one of LOCALE_FORK_*
+};
+// SPDX-SnippetEnd
+
+
 struct ICUThreadLocalStorageValue {
 			UConverter*			converter;
 			char				charset[64];
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// What setlocale(category, NULL) and nl_langinfo(CODESET) gave this
-			// thread (issue #5620).
-			char				localeNames[LC_LAST + 1][128];
-			char				localeDescription[1024];
-			char				codeset[UCNV_MAX_CONVERTER_NAME_LENGTH];
+			// pthread_key_delete() runs no destructors, so the backend has to
+			// find the values of all its threads (issue #5620).
+			ICUThreadLocalStorageValue*	next;
+			pthread_key_t		key;
+			pthread_t			thread;
 // SPDX-SnippetEnd
 
 								ICUThreadLocalStorageValue();
@@ -40,6 +51,13 @@ struct ICUThreadLocalStorageValue {
 
 	static	status_t			GetInstanceForKey(pthread_key_t tlsKey,
 									ICUThreadLocalStorageValue*& instanceOut);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	static	void				DeleteForThread(void* value);
+									// the destructor of the key
+	static	void				DeleteKey(pthread_key_t tlsKey);
+// SPDX-SnippetEnd
 };
 
 

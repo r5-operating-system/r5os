@@ -516,16 +516,7 @@ ICUCtypeData::GetLanginfo(int index)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		{
-			// The thread's own copy (issue #5620).
-			ICUThreadLocalStorageValue* tlsValue = NULL;
-			if (ICUThreadLocalStorageValue::GetInstanceForKey(
-					fThreadLocalStorageKey, tlsValue) != B_OK) {
-				return "";
-			}
-			_CopyGivenCharset(tlsValue->codeset);
-			return tlsValue->codeset;
-		}
+			return _GivenCharset();
 		// SPDX-SnippetEnd
 		default:
 			return "";
@@ -540,10 +531,9 @@ ICUCtypeData::_GetConverterForMbState(mbstate_t* mbState,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// One copy for the whole call: another thread may be setting the locale
+	// Asked once for the whole call: another thread may be setting the locale
 	// (issue #5620).
-	char charset[UCNV_MAX_CONVERTER_NAME_LENGTH];
-	_CopyGivenCharset(charset);
+	const char* charset = _GivenCharset();
 	if (strcmp(mbState->charset, charset) == 0
 			&& (char*)mbState->converter >= mbState->data
 			&& (char*)mbState->converter < mbState->data + 8) {

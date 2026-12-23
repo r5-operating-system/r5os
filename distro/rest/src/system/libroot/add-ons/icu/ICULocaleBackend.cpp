@@ -12,6 +12,11 @@
 #include <locale.h>
 #include <string.h>
 #include <strings.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+// SPDX-SnippetEnd
 
 #include <ErrnoMaintainer.h>
 
@@ -37,6 +42,28 @@ DestroyInstance(LocaleBackend* instance)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern "C" void
+LocaleAddOnFork(int phase)
+{
+	// The time conversion asks for the locale, so its lock comes first.
+	if (phase == LOCALE_FORK_LOCK) {
+		ICUTimeConversion::Fork(phase);
+		ICUDataLocker::Fork(phase);
+	} else {
+		ICUDataLocker::Fork(phase);
+		ICUTimeConversion::Fork(phase);
+	}
+}
+
+
+// "LC_COLLATE=...;" and so on: the names of the categories take 70 bytes
+static const size_t kMaxNamesSize = LC_LAST * 128 + 80;
+// SPDX-SnippetEnd
+
+
 ICULocaleBackend::ICULocaleBackend()
 	:
 	fThreadLocalStorageKey(_CreateThreadLocalStorageKey()),
@@ -48,12 +75,22 @@ ICULocaleBackend::ICULocaleBackend()
 	fTimeData(fThreadLocalStorageKey, fLCTimeInfo, fMessagesData),
 	fTimeConversion(fTimeData)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (int lc = 0; lc <= LC_LAST; lc++)
+		fNames[lc] = "POSIX";
+	// SPDX-SnippetEnd
 }
 
 
 ICULocaleBackend::~ICULocaleBackend()
 {
-	pthread_key_delete(fThreadLocalStorageKey);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	ICUThreadLocalStorageValue::DeleteKey(fThreadLocalStorageKey);
+	// SPDX-SnippetEnd
 }
 
 
@@ -75,17 +112,108 @@ ICULocaleBackend::Initialize(LocaleDataBridge* dataBridge)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 const char*
 ICULocaleBackend::SetLocale(int category, const char* posixLocaleName)
 {
 	ErrnoMaintainer errnoMaintainer;
 
-	if (posixLocaleName == NULL)
-		return _QueryLocale(category);
+	if (category < 0 || category > LC_LAST) {
+		// unsupported category
+		return NULL;
+	}
 
+	// Asking must work at any time and cannot fail: ICU does it while a locale
+	// is being set, and libstdc++ keeps the answer to set it again later
+	// (issue #5620). One pointer, so the names of all categories belong
+	// together.
+	if (posixLocaleName == NULL)
+		return __atomic_load_n(&fNames[category], __ATOMIC_ACQUIRE);
+
+	ICUName* spare = ICUName::Allocate(kMaxNamesSize);
+	if (spare == NULL)
+		return NULL;
+
+	bool set = _SetCategory(category, posixLocaleName);
+	_PublishNames(spare);
+	return set ? fNames[category] : NULL;
+}
+
+
+const char*
+ICULocaleBackend::SetLocales(int category, const char* const* locales)
+{
+	ErrnoMaintainer errnoMaintainer;
+
+	// The memory for the names first, so that they always follow the
+	// categories.
+	ICUName* spare = ICUName::Allocate(kMaxNamesSize);
+	if (spare == NULL)
+		return NULL;
+
+	bool set = true;
+	for (int lc = 0; lc <= LC_LAST; lc++) {
+		if (locales[lc] == NULL)
+			continue;
+		bool done = _SetCategory(lc, locales[lc]);
+		if (lc == LC_ALL) {
+			// skip the rest, LC_ALL overrides
+			set = done;
+			break;
+		}
+	}
+	_PublishNames(spare);
+	return set ? fNames[category] : NULL;
+}
+
+
+/*!	Takes over \a spare, which has room for the names of all categories. */
+void
+ICULocaleBackend::_PublishNames(ICUName* spare)
+{
+	const char* names[LC_LAST + 1];
+	names[LC_COLLATE] = fCollateData.PosixLocaleName();
+	names[LC_CTYPE] = fCtypeData.PosixLocaleName();
+	names[LC_MESSAGES] = fMessagesData.PosixLocaleName();
+	names[LC_MONETARY] = fMonetaryData.PosixLocaleName();
+	names[LC_NUMERIC] = fNumericData.PosixLocaleName();
+	names[LC_TIME] = fTimeData.PosixLocaleName();
+
+	bool same = true;
+	for (int lc = LC_ALL + 2; lc <= LC_LAST; lc++) {
+		if (strcmp(names[lc], names[LC_ALL + 1]) != 0)
+			same = false;
+	}
+
+	if (same) {
+		// if all categories have the same locale, that is the name
+		names[LC_ALL] = names[LC_ALL + 1];
+		free(spare);
+	} else {
+		// build a string with all info (at least glibc does it, too)
+		char all[kMaxNamesSize];
+		snprintf(all, sizeof(all),
+			"LC_COLLATE=%s;LC_CTYPE=%s;LC_MESSAGES=%s;LC_MONETARY=%s;"
+			"LC_NUMERIC=%s;LC_TIME=%s",
+			names[LC_COLLATE], names[LC_CTYPE], names[LC_MESSAGES],
+			names[LC_MONETARY], names[LC_NUMERIC], names[LC_TIME]);
+		names[LC_ALL] = ICUName::Get(all, spare);
+	}
+
+	for (int lc = 0; lc <= LC_LAST; lc++)
+		__atomic_store_n(&fNames[lc], names[lc], __ATOMIC_RELEASE);
+}
+
+
+/*!	Sets \a category, or all for LC_ALL. The names are not published yet. */
+bool
+ICULocaleBackend::_SetCategory(int category, const char* posixLocaleName)
+{
 	if (strcasecmp(posixLocaleName, "POSIX") == 0
 		|| strcasecmp(posixLocaleName, "C") == 0)
-		return _SetPosixLocale(category);
+		return _SetPosixLocale(category) != NULL;
 
 	Locale locale = Locale::createCanonical(posixLocaleName);
 
@@ -93,7 +221,7 @@ ICULocaleBackend::SetLocale(int category, const char* posixLocaleName)
 	// has a real ISO-3166 language code to validate that it actually exists.
 	const char* iso3166 = locale.getISO3Language();
 	if (iso3166 == NULL || iso3166[0] == '\0')
-		return NULL;
+		return false;
 
 	switch (category) {
 		case LC_ALL:
@@ -103,39 +231,40 @@ ICULocaleBackend::SetLocale(int category, const char* posixLocaleName)
 				|| fMonetaryData.SetTo(locale, posixLocaleName) != B_OK
 				|| fNumericData.SetTo(locale, posixLocaleName) != B_OK
 				|| fTimeData.SetTo(locale, posixLocaleName) != B_OK)
-				return NULL;
+				return false;
 			break;
 		case LC_COLLATE:
 			if (fCollateData.SetTo(locale, posixLocaleName) != B_OK)
-				return NULL;
+				return false;
 			break;
 		case LC_CTYPE:
 			if (fCtypeData.SetTo(locale, posixLocaleName) != B_OK)
-				return NULL;
+				return false;
 			break;
 		case LC_MESSAGES:
 			if (fMessagesData.SetTo(locale, posixLocaleName) != B_OK)
-				return NULL;
+				return false;
 			break;
 		case LC_MONETARY:
 			if (fMonetaryData.SetTo(locale, posixLocaleName) != B_OK)
-				return NULL;
+				return false;
 			break;
 		case LC_NUMERIC:
 			if (fNumericData.SetTo(locale, posixLocaleName) != B_OK)
-				return NULL;
+				return false;
 			break;
 		case LC_TIME:
 			if (fTimeData.SetTo(locale, posixLocaleName) != B_OK)
-				return NULL;
+				return false;
 			break;
 		default:
 			// unsupported category
-			return NULL;
+			return false;
 	}
 
-	return posixLocaleName;
+	return true;
 }
+// SPDX-SnippetEnd
 
 
 const struct lconv*
@@ -376,69 +505,6 @@ ICULocaleBackend::Timegm(struct tm* inOutTm, time_t& timeOut)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*!	Returns buffers of this thread: the names can change at any moment, and
-	libstdc++ keeps a copy of the answer to set it again later (issue #5620).
-	ICU asks this too while a locale is being set, so it only takes the short
-	data lock.
-*/
-const char*
-ICULocaleBackend::_QueryLocale(int category)
-{
-	ICUCategoryData* data[LC_LAST + 1] = {};
-	data[LC_COLLATE] = &fCollateData;
-	data[LC_CTYPE] = &fCtypeData;
-	data[LC_MONETARY] = &fMonetaryData;
-	data[LC_NUMERIC] = &fNumericData;
-	data[LC_TIME] = &fTimeData;
-	data[LC_MESSAGES] = &fMessagesData;
-
-	if (category < 0 || category > LC_LAST) {
-		// unsupported category
-		return NULL;
-	}
-
-	ICUThreadLocalStorageValue* tlsValue = NULL;
-	if (ICUThreadLocalStorageValue::GetInstanceForKey(fThreadLocalStorageKey,
-			tlsValue) != B_OK) {
-		return NULL;
-	}
-
-	if (category != LC_ALL) {
-		char* name = tlsValue->localeNames[category];
-		data[category]->CopyPosixLocaleName(name,
-			sizeof(tlsValue->localeNames[category]));
-		return name;
-	}
-
-	char names[LC_LAST + 1][sizeof(tlsValue->localeNames[0])];
-	bool same = true;
-	for (int lc = LC_ALL + 1; lc <= LC_LAST; lc++) {
-		data[lc]->CopyPosixLocaleName(names[lc], sizeof(names[lc]));
-		if (strcmp(names[lc], names[LC_ALL + 1]) != 0)
-			same = false;
-	}
-
-	// if all categories have the same locale, return that
-	if (same) {
-		strlcpy(tlsValue->localeNames[LC_ALL], names[LC_ALL + 1],
-			sizeof(tlsValue->localeNames[LC_ALL]));
-		return tlsValue->localeNames[LC_ALL];
-	}
-
-	// build a string with all info (at least glibc does it, too)
-	snprintf(tlsValue->localeDescription, sizeof(tlsValue->localeDescription),
-		"LC_COLLATE=%s;LC_CTYPE=%s;LC_MESSAGES=%s;LC_MONETARY=%s;"
-		"LC_NUMERIC=%s;LC_TIME=%s",
-		names[LC_COLLATE], names[LC_CTYPE], names[LC_MESSAGES],
-		names[LC_MONETARY], names[LC_NUMERIC], names[LC_TIME]);
-	return tlsValue->localeDescription;
-}
-// SPDX-SnippetEnd
-
-
 const char*
 ICULocaleBackend::_SetPosixLocale(int category)
 {
@@ -488,21 +554,18 @@ ICULocaleBackend::_SetPosixLocale(int category)
 pthread_key_t
 ICULocaleBackend::_CreateThreadLocalStorageKey()
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
 	pthread_key_t key;
-
-	pthread_key_create(&key, ICULocaleBackend::_DestroyThreadLocalStorageValue);
-
+	if (pthread_key_create(&key, &ICUThreadLocalStorageValue::DeleteForThread)
+			!= 0) {
+		// not a valid key: there will be no converters, and setting a locale
+		// fails
+		key = (pthread_key_t)-1;
+	}
 	return key;
-}
-
-
-void
-ICULocaleBackend::_DestroyThreadLocalStorageValue(void* value)
-{
-	ICUThreadLocalStorageValue* tlsValue
-		= static_cast<ICUThreadLocalStorageValue*>(value);
-
-	delete tlsValue;
+	// SPDX-SnippetEnd
 }
 
 

@@ -11,7 +11,6 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-#include <pthread.h>
 #include <string.h>
 // SPDX-SnippetEnd
 
@@ -24,6 +23,11 @@
 using BPrivate::Libroot::gGlobalLocaleBackend;
 using BPrivate::Libroot::GetLocalesFromEnvironment;
 using BPrivate::Libroot::LocaleBackend;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+using BPrivate::Libroot::SetLocaleLocker;
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -84,42 +88,6 @@ split_composite_locale(const char* composite, char* buffer, size_t bufferSize,
 	}
 	return true;
 }
-
-
-// One setlocale() at a time (issue #5620). libstdc++ calls it for every number
-// it reads from a stream, so any thread of a C++ program can. Asking for the
-// name (a NULL locale) does not take this lock: ICU asks for it while a
-// locale is being set.
-static pthread_mutex_t sSetLocaleLock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_once_t sForkHookOnce = PTHREAD_ONCE_INIT;
-
-
-static void
-reinit_lock_after_fork()
-{
-	pthread_mutex_init(&sSetLocaleLock, NULL);
-}
-
-
-static void
-register_fork_hook()
-{
-	pthread_atfork(NULL, NULL, &reinit_lock_after_fork);
-}
-
-
-struct SetLocaleLocker {
-	SetLocaleLocker()
-	{
-		pthread_once(&sForkHookOnce, &register_fork_hook);
-		pthread_mutex_lock(&sSetLocaleLock);
-	}
-
-	~SetLocaleLocker()
-	{
-		pthread_mutex_unlock(&sSetLocaleLock);
-	}
-};
 // SPDX-SnippetEnd
 
 
@@ -143,7 +111,8 @@ setlocale(int category, const char* locale)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-	char compositeBuffer[512];
+	char compositeBuffer[1024];
+		// longer than the longest name of all categories
 	if (*locale == '\0')
 		GetLocalesFromEnvironment(category, locales);
 	else if (category == LC_ALL && strchr(locale, '=') != NULL) {
@@ -175,17 +144,9 @@ setlocale(int category, const char* locale)
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		SetLocaleLocker locker;
+		return const_cast<char*>(
+			gGlobalLocaleBackend->SetLocales(category, locales));
 		// SPDX-SnippetEnd
-		for (int lc = 0; lc <= LC_LAST; lc++) {
-			if (locales[lc] != NULL) {
-				locale = gGlobalLocaleBackend->SetLocale(lc, locales[lc]);
-				if (lc == LC_ALL) {
-					// skip the rest, LC_ALL overrides
-					return const_cast<char*>(locale);
-				}
-			}
-		}
-		return const_cast<char*>(gGlobalLocaleBackend->SetLocale(category, NULL));
 	}
 
 	return const_cast<char*>("POSIX");

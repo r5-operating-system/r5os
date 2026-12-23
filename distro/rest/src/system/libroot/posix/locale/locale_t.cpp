@@ -33,6 +33,11 @@ using BPrivate::Libroot::GetLocalesFromEnvironment;
 using BPrivate::Libroot::LocaleBackend;
 using BPrivate::Libroot::LocaleBackendData;
 using BPrivate::Libroot::LocaleDataBridge;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+using BPrivate::Libroot::SetLocaleLocker;
+// SPDX-SnippetEnd
 
 
 extern "C" locale_t
@@ -57,7 +62,19 @@ duplocale(locale_t l)
 
 	// Check if everything is set to "C" or "POSIX",
 	// and avoid making a backend.
-	const char* localeDescription = backend->SetLocale(LC_ALL, NULL);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The names stay valid, so only asking for them has to be one step: another
+	// thread may be setting the global locale (issue #5620).
+	const char* names[LC_LAST + 1];
+	{
+		SetLocaleLocker locker;
+		for (int lc = 0; lc <= LC_LAST; lc++)
+			names[lc] = backend->SetLocale(lc, NULL);
+	}
+	const char* localeDescription = names[LC_ALL];
+	// SPDX-SnippetEnd
 
 	if ((strcasecmp(localeDescription, "POSIX") == 0)
 			|| (strcasecmp(localeDescription, "C") == 0)) {
@@ -89,7 +106,17 @@ duplocale(locale_t l)
 	// Skipping LC_ALL. Asking for LC_ALL would force the backend
 	// to query each other value once, anyway.
 	for (int lc = 1; lc <= LC_LAST; ++lc) {
-		newBackend->SetLocale(lc, backend->SetLocale(lc, NULL));
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (newBackend->SetLocale(lc, names[lc]) == NULL) {
+			LocaleBackend::DestroyBackend(newBackend);
+			delete newDataBridge;
+			delete newObj;
+			errno = ENOMEM;
+			return (locale_t)0;
+		}
+		// SPDX-SnippetEnd
 	}
 
 	return (locale_t)newObj;

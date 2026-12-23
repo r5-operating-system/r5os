@@ -19,15 +19,33 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 **What changed.**
 
 - One `setlocale()` that changes something runs at a time. Asking for the name does not wait for it, because ICU asks for the name while a locale is being set.
-- The names, the character set and the ICU locale are copied under a short lock, which is never held while ICU runs. A comparison keeps the collator it started with.
-- The text that `setlocale(…, NULL)` and `nl_langinfo(CODESET)` return belongs to the thread that asked. It is valid until that thread asks again.
-- Both locks are set up again in the child after `fork()`.
+- The names of all categories change in one step. Before, another thread could read a mix and set that again later.
+- The names of locales and charsets are kept once each and never freed. What `setlocale()` and `nl_langinfo(CODESET)` return stays valid, also after the thread that asked has ended; the iconv library keeps such a pointer.
+- `mbrtowc()` and its relatives take no lock. A comparison keeps the collator it started with.
+- `fork()` and `vfork()` wait until no thread is setting the locale or using the time zone, as they already did for the heap. The time zone code of 4d0f4411dd registered a fork hook that only reset its lock, so a child could get half of a change. Those hooks are gone.
+- `freelocale()` frees the converters of all threads. Haiku leaked one for every thread that had used the locale.
+- When memory runs out, asking for the name still works, `duplocale()` fails with `ENOMEM`, and setting the collation reports the failure.
+
+**Mistakes in the first version of this fix**, found by an independent review before it was merged: the returned names died with their thread, a lock around the charset made `mbrtowc()` 27 times slower with eight threads, the locks were reset in the child while the data could be half changed, and the leak above became 28 times larger.
 
 The functions and their signatures did not change. The changed classes are private to libroot and its ICU add-on, which are always built together.
 
-**Limits.** The locale still belongs to the whole program, as POSIX says. While libstdc++ reads a number, another thread can briefly see "C", and two such readings that overlap can leave "C" behind. That is in libstdc++, not in libroot.
+**Limits.**
 
-**Tested.** `scripts/test-setlocale-race.sh` runs the real source files on the host with a stand-in for ICU. The old files fail: AddressSanitizer reports the double free, ThreadSanitizer the race. The new files pass both. Every ICU file of the add-on compiles with the cross compiler. **Not tested:** in R5. `scripts/setlocale-race-guest.sh` does that in QEMU. Setting the locale in the child of a program with threads was not tested either.
+- The locale still belongs to the whole program, as POSIX says. While libstdc++ reads a number, another thread can briefly see "C", and two such readings that overlap can leave "C" behind. That is in libstdc++, not in libroot.
+- The results of `localeconv()`, the names of days and months, the tables behind `isalpha()` and `MB_CUR_MAX` are still rewritten in place while another thread may read them. Nothing is freed there, so this gives a wrong character and not a crash.
+- A thread that is killed inside `setlocale()` leaves its lock taken. A signal handler that sets the locale or forks can wait forever when it interrupts `setlocale()`.
+- `fork()` does not wait for other threads that are inside ICU for something else, such as opening a converter.
+
+**Tested.** `scripts/test-setlocale-race.sh` runs the real source files on the host with a stand-in for ICU, under ThreadSanitizer and AddressSanitizer: threads that set, ask, compare and copy, 300 children of `fork()` meanwhile, names used after their thread ended, 1000 locales made and freed, and 45 allocations that fail in turn. All pass. The first version fails every one of these, and Haiku's files fail with the double free. The part of `mbrtowc()` before ICU takes, on the host:
+
+| | 1 thread | 8 threads |
+|---|---|---|
+| before the fix | 12 ns | 20 ns |
+| first version, with the lock | 24 ns | 567 ns |
+| now | 12 ns | 22 ns |
+
+All changed files, and the add-on's other files, compile with the cross compiler. **Not tested:** in R5. `scripts/setlocale-race-guest.sh` does that in QEMU, with the real ICU, `fork()`, `vfork()` and the real `mbrtowc()`. The time conversion's part of `fork()` is only a stand-in in the host test.
 
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 

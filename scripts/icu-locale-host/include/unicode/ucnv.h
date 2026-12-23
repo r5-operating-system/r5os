@@ -7,6 +7,7 @@
 #ifndef LOCALE_HOST_ICU_H
 #define LOCALE_HOST_ICU_H
 
+#include <atomic>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -32,6 +33,9 @@ struct UConverter { char name[UCNV_MAX_CONVERTER_NAME_LENGTH]; };
 // test makes that a call to the backend, to see that it cannot hang.
 extern void (*gAskLocale)();
 
+// How many converters there are now.
+extern std::atomic<int> gConverters;
+
 inline UConverter*
 ucnv_open(const char* name, UErrorCode*)
 {
@@ -44,9 +48,15 @@ ucnv_open(const char* name, UErrorCode*)
 	}
 	UConverter* converter = new UConverter;
 	strcpy(converter->name, name);
+	gConverters++;
 	return converter;
 }
-inline void ucnv_close(UConverter* converter) { delete converter; }
+inline void
+ucnv_close(UConverter* converter)
+{
+	gConverters--;
+	delete converter;
+}
 
 #define UCNV_TO_U_CALLBACK_STOP NULL
 #define UCNV_FROM_U_CALLBACK_STOP NULL
@@ -85,6 +95,9 @@ public:
 	}
 	static Locale createFromName(const char* name)
 		{ gAskLocale(); return Locale(name); }
+	static Locale createCanonical(const char* name) { return Locale(name); }
+	const char* getISO3Language() const
+		{ return strncmp(fName, "xx", 2) == 0 ? "" : "eng"; }
 	const char* getName() const { return fName; }
 private:
 	char* fName;
@@ -117,7 +130,7 @@ public:
 	int compare(const UCharIterator& a, const UCharIterator& b, UErrorCode&)
 		{ return Use() + strcasecmp(a.text, b.text); }
 	int compare(const UnicodeString& a, const UnicodeString& b, UErrorCode&)
-		{ return Use() + a.length() - b.length(); }
+		{ return Use() + a.getBuffer()[0] - b.getBuffer()[0]; }
 	int32_t getSortKey(const UnicodeString& string, uint8_t* key, int32_t size)
 	{
 		if (key != NULL)

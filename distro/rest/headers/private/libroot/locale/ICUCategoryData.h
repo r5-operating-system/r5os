@@ -19,6 +19,24 @@ namespace BPrivate {
 namespace Libroot {
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The names of locales and charsets that a program ever used, once each. They are
+// never freed: programs keep what setlocale() and nl_langinfo(CODESET) gave them
+// (issue #5620). There are only as many as a program has asked for.
+struct ICUName {
+			ICUName*			next;
+			char				text[1];
+
+	static	ICUName*			Allocate(size_t size);
+			// Takes over \a spare, which has room for \a text. Returns NULL
+			// only without a spare, when there is no memory.
+	static	const char*			Get(const char* text, ICUName* spare = NULL);
+};
+// SPDX-SnippetEnd
+
+
 class ICUCategoryData {
 public:
 								ICUCategoryData(pthread_key_t tlsKey);
@@ -32,9 +50,9 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			// Copies: another thread may be setting the locale.
-			void				CopyPosixLocaleName(char* name,
-									size_t size) const;
+			const char*			PosixLocaleName() const
+									{ return fPosixLocaleName; }
+			// A copy: another thread may be setting the locale.
 			U_NAMESPACE_QUALIFIER Locale	ICULocale() const;
 // SPDX-SnippetEnd
 
@@ -52,17 +70,10 @@ protected:
 			status_t			_GetConverter(UConverter*& converterOut,
 									const char* charset);
 
-			void				_CopyGivenCharset(char* charset) const;
-									// UCNV_MAX_CONVERTER_NAME_LENGTH bytes
-
-			// Guards fLocale, fPosixLocaleName and fGivenCharset of every
-			// category, and the collator. Hold it for a few copies only:
-			// ICU must not be called with it, since ICU may ask for the
-			// locale itself.
-			struct DataLocker {
-								DataLocker();
-								~DataLocker();
-			};
+			// Without a lock: mbrtowc() asks this for every character.
+			const char*			_GivenCharset() const
+									{ return __atomic_load_n(&fGivenCharset,
+										__ATOMIC_ACQUIRE); }
 // SPDX-SnippetEnd
 
 	static	const uint16		skMaxPosixLocaleNameLen = 128;
@@ -70,11 +81,22 @@ protected:
 
 			pthread_key_t		fThreadLocalStorageKey;
 			U_NAMESPACE_QUALIFIER Locale	fLocale;
-			char				fPosixLocaleName[skMaxPosixLocaleNameLen];
-			char				fGivenCharset[UCNV_MAX_CONVERTER_NAME_LENGTH];
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// from ICUName, or constants
+			const char*			fPosixLocaleName;
+			const char*			fGivenCharset;
+// SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 private:
- 			status_t			_SetupConverter();
+			void				_Set(const U_NAMESPACE_QUALIFIER Locale& locale,
+									const char* posixLocaleName,
+									const char* charset);
+// SPDX-SnippetEnd
 };
 
 
