@@ -20,7 +20,67 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 34).
 
-**Tested.** Drawn in Python at 16, 32 and 160 pixels; a Python copy of R5's icon renderer gives an outline of 100 % at 32 pixels for all six (the limit is 90 %). `--check` passes. **Not tested:** not built and not seen in R5.
+**Tested.** Drawn in Python at 16, 32 and 160 pixels; a Python copy of R5's icon renderer gives an outline of 100 % at 32 pixels for all six (the limit is 90 %). `--check` passes. Built, and in QEMU (KVM): the six icons are in `/boot/system/servers` in Tracker. Icon-O-Matic's Check panel is green on every line for all of them, with an outline of 100 %. `sudo` asks for the password and works, the volume bar shows, the Print Screen key opens Screenshot, and a new screenshot gets its thumbnail in Tracker. **Not tested:** the VirtualBox clipboard and a real computer.
+
+## 2026-12-23 - Monitor data: no reading past the EDID, and modes that fit
+
+**Problem.** Two faults in the code that every graphics driver shares, both fixed first in RenkuOS.
+
+- A monitor says in its EDID how many extra blocks it has. `edid_decode()` read those too, while callers that read over DDC (`intel_extreme`, `radeon_hd`) give it one block of 128 bytes. It read past the buffer, and lengths found there could write past `edid1_info` (RenkuOS `e4d315d6b0`).
+- The check of a mode against the monitor's range worked out the horizontal frequency wrong, `h_total / v_total` times too high, so modes that fit were left out (RenkuOS `9c5ea08390`).
+
+**What changed.** `edid_decode()` decodes the base block only. Only the log used the rest: the lines about extension data blocks are gone from the syslog, the number of blocks stays. The horizontal frequency is the pixel clock over the pixels of a line. Both files are R5 copies in `distro/graphics/src/add-ons/accelerants/common`, copied by `apply-intel-extreme.py`.
+
+**What it means for AMD.** Display Core reads extension modes with its own code (`r5_display_edid_modes()`), which does not change. Without Display Core, the list may have more modes for a monitor that states a range.
+
+**Tested.** On the host with AddressSanitizer, with one block and an EDID that says it has two: Haiku's code reads outside the buffer, R5's does not. Both files compile with the cross compiler. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU. With BIOS the monitor is named and `screenmode -l` gives 88 lines, as many as on an older image; with UEFI the test firmware has no EDID. **Not tested:** no hardware; needs a start with an external monitor on AMD.
+
+## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
+
+**Problem.** The whole Intel path was read against Linux 6.18 and the reference trace before step I8 (#5628, #5263). Found, by reading:
+
+- A batch with an illegal command raised the engine's error interrupt, and nothing handled it. The driver found out 10 s later.
+- After a second hang the GPU was turned off, but the engine was not stopped: the hung batch could go on reading and writing memory that the driver then freed.
+- After a hang the oldest job in the list was called guilty. On Intel, programs finish out of order, so that could be another program's job.
+- Some calls still read GPU registers after the shutdown hook had put the GPU to sleep.
+- A program that waited for a buffer it shares with another program (`GEM_WAIT`, `GEM_BUSY`, `SET_DOMAIN`) only waited for its own work ([#5586](https://github.com/r5-operating-system/r5os/issues/5586)).
+- Display: with a bad signature in the firmware's video table the driver went on reading memory it had just unmapped; an entry size of 0 there was a division by zero; and a mode change with no memory left freed the same frame buffer twice.
+
+**What changed.** The error interrupt starts the hang policy at once. Turning the GPU off resets the GT first (`intel_kernel: GT reset for gpu off ok`). The file whose context is on the engine is the guilty one. The register reads check that the GPU is on. New call `R5_GPU_BO_FENCE` (`+ 39`): the library tells the kernel which shared buffers a job uses, and asks which job still uses one. libdrm goes to `2.4.134-11`. The three display faults are fixed.
+
+**AMD.** The new backend entry is empty on AMD, so its watchdog, reset and policy run the same code as before. The AMD library never sends the new call. No GFX9 file changed.
+
+**Tested.** On the host: every changed kernel file compiles with the cross compiler (the AMD backend too); `test-r5-i915.sh` passes with a new case of two programs on one buffer; `test-ac-drm.sh`, the hang, scheduler, share and checks tests pass; `check-smap.py` 0 problems. libdrm `2.4.134-11` is built and published: the same calls are exported as in `-10`, the AMD library is the same byte for byte, the symbol check passes, and the downloaded file has the hash in `packages.sha256`. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU, so the Intel code itself did not run. **Not tested:** no hardware yet, Intel or AMD. One hang, and two hangs, on the hardware are starts 2 and 3 of the I8 stick.
+
+**Limits.** Two submits on one shared buffer are still only ordered when the programs use sync objects. Reads count as writes. No Intel GPU is on by default.
+
+## 2026-12-23 - Intel graphics: the I8 stick, and what an HDMI port does
+
+**Problem.** Step I8 needs four starts on the Intel laptop, and there was no stick for them. `check` still asked 508 of 508 draw cases on Intel, while the owner's rule is "no FAIL that RADV does not have too" (#5628). Nothing said what the HDMI port does when a screen is plugged in (#5263).
+
+**What changed.**
+
+- `plant-m10-stick.sh i8` and `boot-next`: one start on the AMD laptop (RADV's list of the draw compare), then six on the Intel laptop: the checks, one hang, two hangs, `gpu false`, the draw compare with the HDMI trial, and the three switches of #5578. A start that froze is noted and skipped. `check` judges each start, `check-pre-stick.py` walks them all, `read-stick-logs.py` copies `~/i8`.
+- `check` compares ANV's failed cases with RADV's by name.
+- New switch `intel_hotplug_log` (off by default): the driver logs the state of the display ports when it changes. No mode is set, nothing appears on the other screen.
+- The five draw cases without a cause have one now (`docs/design/ANV-DRAW-COMPARE-5628.md`): three are R5's own drawing since 6 Dec, on every GPU; two sit exactly on the half-way line of the measure.
+
+**Tested.** On the host: `check-pre-stick.py --paper` walks the AMD start and starts 1 to 6, with a freeze on 3; the driver files compile with the cross compiler. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU, so the HDMI log and the starts of the stick did not run. **Not tested:** no hardware.
+
+**Limits.** The Intel switches are on by name; the device row does not change, so the default itself is not tested by this stick. Start 3 needs the engine stop of the entry about hangs of today (#5790).
+
+## 2026-12-23 - Intel graphics: two fixes from other Haiku systems
+
+**Problem.** RenkuOS, air/OS and Haiku fixed things in `intel_extreme` that R5 still had.
+
+**What changed.**
+
+- `B_MOVE_DISPLAY` (a program that draws in a larger frame buffer and moves the visible part, as `BWindowScreen` does) wrote the start to register `0x70184`. From Broadwell on that register is not used: the call said OK and the picture stayed where it was. It now writes `0x701a4`, as Linux 6.18 does (`skl_plane_update_arm()`); the Linux trace of a Comet Lake laptop writes that register too. RenkuOS `d0235114cc` found it on Kaby Lake, Haiku `32e15a42c8` on Broadwell. R5 does it for every GPU from Skylake on.
+- The driver offered a video overlay on Skylake and later, which have no overlay engine: a video could show as a dark green box. It no longer does (RenkuOS `ab50d5051b`). R5 already hid it with `intel_ring true`.
+
+**Looked at and not taken:** see `docs/design/INTEL-GPU-PLAN.md`, "What the other Haiku forks have".
+
+**Tested.** Both files compile with the cross compiler. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU, so neither fix ran. **Not tested:** no hardware. R5's own desktop does not move the display, so no planned start shows the first fix.
 
 ## 2026-12-23 - Design: touch screens and convertibles
 
