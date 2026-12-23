@@ -98,6 +98,12 @@ fi
 # Every X1 start counts (x1e, x1f, x1g and x1h too): sticks 8 and 9
 # judged the HP's radeon_hd file on x1f and x1g ("settings match no boot").
 if [ "$p6x1" = 1 ] && [ -f "$intelfile" ] \
+		&& grep -Eq '^gpu_i8_boot[[:space:]]+[1-6]' "$intelfile"; then
+	# The I8 stick (boot-next i8): the Intel laptop's six starts
+	stick=i8
+	boot=$(sed -n 's/^gpu_i8_boot[[:space:]]*\([1-6]\).*/\1/p' "$intelfile" \
+		| head -n 1)
+elif [ "$p6x1" = 1 ] && [ -f "$intelfile" ] \
 		&& grep -Eq '^gpu_p6_boot[[:space:]]+x1[a-z0-9]*' "$intelfile"; then
 	# GPU performance round 1, stick 2 (boot-next p6): the X1's starts
 	stick=p6x1
@@ -181,6 +187,10 @@ if [ "$stick" = intel ]; then
 fi
 if [ "$stick" = p6x1 ]; then
 	m10=$home/p6
+	mkdir -p "$m10"
+fi
+if [ "$stick" = i8 ]; then
+	m10=$home/i8
 	mkdir -p "$m10"
 fi
 if [ "$1" = which ]; then
@@ -387,6 +397,8 @@ m103) until_pat='gpu off until reboot' ;;
 m114) until_pat='gpu compositor (restarted after reset|off)|gpu off until reboot' ;;
 intel5) until_pat='intel_extreme: gpu selftest after reset (ok|failed)' ;;
 intel6) until_pat='intel_extreme: gpu off until reboot' ;;
+i82) until_pat='intel_extreme: gpu selftest after reset (ok|failed)' ;;
+i83) until_pat='intel_extreme: gpu off until reboot' ;;
 *) until_pat= ;;
 esac
 if [ "$wait_s" -gt 0 ] && [ -n "$until_pat" ]; then
@@ -398,7 +410,8 @@ if [ "$wait_s" -gt 0 ] && [ -n "$until_pat" ]; then
 		# reset the desktop draws on the CPU, so nothing submits (stick 1
 		# of GPU round 1, 15 Dec 2026): a short GPU program every 30 s
 		# gives it the submit.
-		if [ "$stick$boot" = m103 ] && [ "$live" -eq 1 ] \
+		if { [ "$stick$boot" = m103 ] || [ "$stick$boot" = i83 ]; } \
+				&& [ "$live" -eq 1 ] \
 				&& [ $((i % 30)) -eq 0 ]; then
 			timeout 25 "$bin"/VulkanTeapot --window --seconds 5 \
 				>> "$keep/hang2-submit.txt" 2>&1 &
@@ -422,7 +435,7 @@ if [ -f "$settings" ]; then
 else
 	echo "(no settings file)" > "$keep/radeon_hd"
 fi
-if [ "$stick" = intel ] || [ "$stick" = p6x1 ]; then
+if [ "$stick" = intel ] || [ "$stick" = p6x1 ] || [ "$stick" = i8 ]; then
 	cp "$intelfile" "$keep/intel_extreme"
 fi
 for f in "$selftest" "$cache/r5-gpu-selftest.old.txt" "$home/r5-session.log" \
@@ -452,7 +465,7 @@ if [ -f "$settings" ]; then
 else
 	emit "settings: none (the default)"
 fi
-if [ "$stick" = intel ] || [ "$stick" = p6x1 ]; then
+if [ "$stick" = intel ] || [ "$stick" = p6x1 ] || [ "$stick" = i8 ]; then
 	emit "intel_extreme: $(tr '\n' ' ' < "$intelfile")"
 fi
 
@@ -1067,6 +1080,10 @@ intel_vulkan_boot() {
 # the GT reset, the kernel fence again. Boot 6: the second hang turns the
 # GPU off until reboot (the M10 policy) and the desktop stays up.
 intel_hang_boot() {
+	hangs=2
+	if [ "$boot" = 5 ] || [ "$stick$boot" = i82 ]; then
+		hangs=1
+	fi
 	have 'intel_extreme: gpu hang test armed' "$slog" "gpu hang test armed"
 	have 'intel_extreme: gpu hang test job 1 ' "$slog" "gpu hang test job 1"
 	none 'intel_extreme: gpu hang test refused' "$slog" "no gpu hang test refused"
@@ -1079,12 +1096,14 @@ intel_hang_boot() {
 	# I5: this boot came after a restart with the shutdown hook
 	none 'intel_fence: forcewake .*(did not clear|no ack)' "$slog" \
 		"every forcewake domain acked after the restart"
-	if [ "$boot" = 5 ]; then
+	if [ "$hangs" = 1 ]; then
 		exactly 1 'intel_extreme: gpu hang ring' "$slog" "one gpu hang"
 		none 'gpu off until reboot' "$slog" "no gpu off until reboot"
 	else
 		exactly 2 'intel_extreme: gpu hang ring' "$slog" "two gpu hangs"
 		have 'intel_extreme: gpu off until reboot' "$slog" "gpu off until reboot"
+		have 'intel_kernel: GT reset for gpu off ok' "$slog" \
+			"the engine was stopped when the GPU went off"
 	fi
 	manual "the desktop and the pointer kept working: ____"
 }
@@ -1132,6 +1151,37 @@ intel_slow_pipelines() {
 # I7 (boot 8): the compositor and Skia on ANV with the named
 # gpu_compositor true; app_server reads the intel_extreme settings (#5335).
 # The copy to the screen stays the CPU copy (the GPU copy is AMD only).
+# The names of the FAIL cases in an r5-draw-compare list.
+compare_fails() {
+	sed -n 's/^draw-compare \([^ ]*\) .*FAIL.*/\1/p' "$1" | sort -u
+}
+# I7's rule (owner, 20 Dec 2026, #5628): no FAIL on ANV that RADV does not
+# have too. The AMD laptop's start of the I8 stick writes RADV's list; on a
+# stick without it only the count is known, so the list is for the lead.
+intel_compare_verdict() {
+	radv=$home/i8/compare-radv.txt
+	if ! grep -Eq '^draw-compare [0-9]+/[0-9]+ ok' "$f" 2>/dev/null; then
+		say 1 "compare set on ANV: finished"
+		return
+	fi
+	compare_fails "$f" > "$keep/fails-anv.txt"
+	if ! grep -Eq '^draw-compare [0-9]+/[0-9]+ ok' "$radv" 2>/dev/null; then
+		emit "INFO compare anv: $(wc -l < "$keep/fails-anv.txt" | tr -d ' ') cases FAIL"
+		manual "no RADV list on this stick ($radv): compare fails-anv.txt with RADV's"
+		return
+	fi
+	compare_fails "$radv" > "$keep/fails-radv.txt"
+	only=$(grep -vxFf "$keep/fails-radv.txt" "$keep/fails-anv.txt")
+	# an empty pattern file matches nothing with -F -x, so -v keeps all
+	if [ -z "$only" ]; then
+		say 0 "compare set on ANV: no FAIL that RADV does not have too"
+	else
+		say 1 "compare set on ANV: no FAIL that RADV does not have too"
+		echo "$only" | while read -r name; do
+			emit "INFO only on ANV: $name"
+		done
+	fi
+}
 intel_desktop_boot() {
 	have 'app_server: intel_extreme settings /boot/system/settings/kernel/drivers/intel_extreme' \
 		"$slog" "app_server reads the intel_extreme settings"
@@ -1149,12 +1199,7 @@ intel_desktop_boot() {
 	fi
 	line=$(grep -E '^draw-compare [0-9]+/[0-9]+ ok' "$f" 2>/dev/null | tail -n 1)
 	emit "INFO compare anv: ${line:-none}"
-	got=$(echo "$line" | sed -n 's/^draw-compare \([0-9]*\)\/\([0-9]*\) ok.*/\1 \2/p')
-	if [ -n "$got" ] && [ "${got% *}" = "${got#* }" ]; then
-		say 0 "compare set on ANV: every case within the M12 tolerance"
-	else
-		say 1 "compare set on ANV: every case within the M12 tolerance (${line:-none})"
-	fi
+	intel_compare_verdict
 	manual "60 s on the desktop: windows move, the pointer is smooth, nothing flickers: ____"
 }
 intel_boot() {
@@ -1228,7 +1273,82 @@ p6x1_boot() {
 	fi
 }
 
-if [ "$stick" = p6x1 ]; then
+# The I8 stick, step I8 of docs/design/INTEL-GPU-PLAN.md: M10's four boots
+# on the Intel laptop (1 to 4), the draw compare (5) and #5578 (6).
+i8_software() {
+	runlive gl-test "$bin"/r5-gl-test --selftest
+	runlive teapot "$bin"/VulkanTeapot --selftest
+	extract_syslog
+	have '^pixels ok llvmpipe only' "$keep/gl-test.txt" \
+		"r5-gl-test pixels ok llvmpipe only"
+	have '^pixels ok lavapipe only' "$keep/teapot.txt" \
+		"VulkanTeapot pixels ok lavapipe only"
+	none 'Intel\(R\)' "$keep/teapot.txt" "VulkanTeapot on Lavapipe, not ANV"
+}
+i8_boot() {
+	if [ "$boot" = 4 ]; then
+		have 'intel_gpu: switches ring 0 fence 0 kernel 0' "$slog" \
+			"gpu false: every Intel GPU switch off"
+		none 'intel_kernel: R5 GPU interface on' "$slog" "no GPU interface"
+		if [ -n "$(ls "${R5_GPU_NODES_INTEL:-/dev/gpu/intel_extreme}" 2>/dev/null)" ]; then
+			say 1 "no render node"
+		else
+			say 0 "no render node"
+		fi
+		none 'app_server: gpu (compositor|draw) on (anv|Intel)' "$slog" \
+			"the desktop does not use the GPU"
+		# no "gpu off" line from EGL here: without a render node Mesa reads
+		# radeon_hd's file (r5_gpu_node.h) and says nothing
+		i8_software
+		manual "the desktop works, only slower: ____"
+		return
+	fi
+	have 'intel_fence: result PASS' "$slog" "intel_fence: result PASS"
+	none 'intel_fence: .*: FAIL' "$slog" "no intel_fence FAIL line"
+	have 'app_server: gpu compositor on anv' "$slog" "gpu compositor on anv"
+	case $boot in
+	2)
+		intel_hang_boot
+		have 'app_server: gpu compositor restarted after reset' "$slog" \
+			"the compositor came back after the reset"
+		runlive gl-test "$bin"/r5-gl-test --selftest
+		runlive teapot "$bin"/VulkanTeapot --selftest
+		have 'compared zink.*Intel.* and llvmpipe' "$keep/gl-test.txt" \
+			"after reset: r5-gl-test zink Intel"
+		have '^pixels ok max 2' "$keep/gl-test.txt" \
+			"after reset: r5-gl-test pixels ok max 2"
+		have 'compared .*Intel.* and .*llvmpipe' "$keep/teapot.txt" \
+			"after reset: VulkanTeapot on ANV"
+		have '^pixels ok max 2' "$keep/teapot.txt" \
+			"after reset: VulkanTeapot pixels ok max 2"
+		;;
+	3)
+		intel_hang_boot
+		i8_software
+		awk '/gpu off until reboot/ { on = 1 } on' "$slog" \
+			> "$keep/syslog-after-off.txt"
+		have 'egl: opengl llvmpipe: gpu not available' \
+			"$keep/syslog-after-off.txt" "egl: opengl llvmpipe: gpu not available"
+		none 'gpu compositor on anv|intel_kernel: restart' \
+			"$keep/syslog-after-off.txt" "nothing uses the GPU after it went off"
+		;;
+	*)
+		intel_vulkan_boot
+		intel_power_boot
+		none 'gpu lost' "$slog" "no gpu lost"
+		none 'intel_extreme: gpu hang ring' "$slog" "no gpu hang"
+		if [ "$boot" = 5 ]; then
+			intel_desktop_boot
+			have 'intel_display: watching the ports' "$slog" \
+				"the HDMI log is on"
+		fi
+		;;
+	esac
+}
+
+if [ "$stick" = i8 ]; then
+	i8_boot
+elif [ "$stick" = p6x1 ]; then
 	p6x1_boot
 elif [ "$stick" = intel ]; then
 	intel_boot

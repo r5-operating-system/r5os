@@ -31,6 +31,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** Two submits on one shared buffer are still only ordered when the programs use sync objects. Reads count as writes. No Intel GPU is on by default.
 
+## 2026-12-23 - Intel graphics: the I8 stick, and what an HDMI port does
+
+**Problem.** Step I8 needs four starts on the Intel laptop, and there was no stick for them. `check` still asked 508 of 508 draw cases on Intel, while the owner's rule is "no FAIL that RADV does not have too" (#5628). Nothing said what the HDMI port does when a screen is plugged in (#5263).
+
+**What changed.**
+
+- `plant-m10-stick.sh i8` and `boot-next`: one start on the AMD laptop (RADV's list of the draw compare), then six on the Intel laptop: the checks, one hang, two hangs, `gpu false`, the draw compare with the HDMI trial, and the three switches of #5578. A start that froze is noted and skipped. `check` judges each start, `check-pre-stick.py` walks them all, `read-stick-logs.py` copies `~/i8`.
+- `check` compares ANV's failed cases with RADV's by name.
+- New switch `intel_hotplug_log` (off by default): the driver logs the state of the display ports when it changes. No mode is set, nothing appears on the other screen.
+- The five draw cases without a cause have one now (`docs/design/ANV-DRAW-COMPARE-5628.md`): three are R5's own drawing since 6 Dec, on every GPU; two sit exactly on the half-way line of the measure.
+
+**Tested.** On the host: `check-pre-stick.py --paper` walks the AMD start and starts 1 to 6, with a freeze on 3; the driver files compile with the cross compiler. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU, so the HDMI log and the starts of the stick did not run. **Not tested:** no hardware.
+
+**Limits.** The Intel switches are on by name; the device row does not change, so the default itself is not tested by this stick. Start 3 needs the engine stop of the entry about hangs of today (#5790).
+
 ## 2026-12-23 - Design: touch screens and convertibles
 
 **What.** `docs/design/TOUCH.md`, with mockups in `docs/design/touch-mockup/`. It describes what has to change to use R5 with a finger: scrolling and press and hold, more fingers, the right screen, turning the picture, a folded computer, an on-screen keyboard, sizes, and a Touch screen page in Settings ([#5671](https://github.com/r5-operating-system/r5os/issues/5671)). The owner approved it, with ten choices.
