@@ -265,10 +265,10 @@ def main(argv):
 	if len(argv) == 5 and argv[1] == "targets":
 		paths = read_paths(argv[2])
 		result = plan(paths, os.path.abspath(argv[3]))
-		if not result["targets"] and classify(paths) == "selftest":
+		if not result["targets"]:
 			result["targets"] = list(BROAD)
 			for t in BROAD:
-				result["reasons"][t] = ["the compile check itself changed"]
+				result["reasons"][t] = ["nothing else to build for this change"]
 		with open(argv[4], "w", encoding="utf-8") as f:
 			json.dump(result, f, indent=1, sort_keys=True)
 		for t in result["targets"]:
