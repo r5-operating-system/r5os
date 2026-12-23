@@ -792,6 +792,11 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	// The transactions above are only in the log, and so on the disk, when this
 	// worked.
 	status = Sync();
+	if (status != B_OK) {
+		// The cache cannot be deleted with a transaction that is still open
+		delete fJournal;
+		fJournal = NULL;
+	}
 	opener.RemoveCache(true);
 	return status;
 	// SPDX-SnippetEnd
