@@ -448,8 +448,18 @@ add_partitions_for(int fd, bool mountFileSystems, bool isBootDevice)
 
 	Partition *partition = new(nothrow) Partition(fd);
 
-	// set some magic/default values
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The partition map of a disk addressed in 4096-byte sectors is in those.
+	// An optical disc has sectors of 2048 bytes, but the map on it, as on the
+	// R5 image, counts in 512.
 	partition->block_size = 512;
+	Node* device = get_node_from(fd);
+		// no reference is taken, whatever the header says
+	if (device != NULL && device->BlockSize() == 4096)
+		partition->block_size = 4096;
+	// SPDX-SnippetEnd
 
 	struct stat stat;
 	if (fstat(fd, &stat) == B_OK)

@@ -43,6 +43,12 @@ class Node : public DoublyLinkedListLinkImpl<Node> {
 		virtual int32 Type() const;
 		virtual off_t Size() const;
 		virtual ino_t Inode() const;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// the sector size of a disk; the platforms' disk classes have it
+		virtual uint32 BlockSize() const { return 512; }
+		// SPDX-SnippetEnd
 
 		void Stat(struct stat& stat);
 

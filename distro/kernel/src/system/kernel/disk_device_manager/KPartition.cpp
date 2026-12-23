@@ -1235,10 +1235,26 @@ KPartition::UninitializeContents(bool logChanges)
 		}
 
 		// block size
-		if (Parent() && Parent()->BlockSize() != BlockSize()) {
-			SetBlockSize(Parent()->BlockSize());
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// A disk has no parent and gets its own sector size back. A file
+		// system on the whole disk left its block size there, and a new
+		// partition map was written in the wrong place.
+		uint32 blockSize;
+		if (Parent() != NULL)
+			blockSize = Parent()->BlockSize();
+		else {
+			blockSize = Device()->DeviceData()->geometry.bytes_per_sector;
+			if (blockSize == 0)
+				blockSize = BlockSize();
+					// no media
+		}
+		if (blockSize != BlockSize()) {
+			SetBlockSize(blockSize);
 			flags |= B_PARTITION_CHANGED_BLOCK_SIZE;
 		}
+		// SPDX-SnippetEnd
 
 		// disk system
 		DiskSystem()->FreeContentCookie(this);
