@@ -21,6 +21,7 @@
 class BButton;
 class BCheckBox;
 class BMenuField;
+class BMessageRunner;
 class BPopUpMenu;
 class BSlider;
 class BStringView;
@@ -53,18 +54,21 @@ private:
 			};
 
 			bool				_FindChain(media_node* eq);
-			status_t			_Insert(BString& error);
-			status_t			_Remove(BString& error);
-			status_t			_EqualizerNode(media_node* node);
 			void				_ReleaseLiveNode();
 			void				_ReadState();
-			void				_ApplyAll();
+			void				_FindLiveNode();
+			bool				_Store();
+			void				_ShowError(status_t status);
+			void				_CheckConnected();
 			void				_ApplyParameter(int32 id, const void* value,
 									size_t size);
 			void				_ShowValues();
 			void				_SetOn(bool on);
 			void				_LoadSettings();
 			void				_SaveSettings();
+			void				_MatchPreset();
+			bool				_MatchesPreset(
+									const BMessage& preset) const;
 			void				_BuildPresetMenu();
 			void				_ChoosePreset(const char* name);
 			void				_SavePreset(const char* name);
@@ -78,6 +82,7 @@ private:
 			bool				fOn;
 			bool				fHaveLiveNode;
 			media_node			fLiveNode;
+			BMessageRunner*		fCheckRunner;
 			BMessage			fPresets;
 
 			BStringView*		fOutputName;

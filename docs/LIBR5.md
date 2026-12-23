@@ -908,6 +908,8 @@ What was checked first (`AGENTS.md`, LibR5): `BMediaRoster` has `GetDormantNodes
 | `r5_media_set_virtual_surround(bool enabled, BString& error)` | Writes that file: directly when the program may, else through the lock (`r5_admin_set_driver_setting()`). `error` says why it failed |
 | `r5_media_get_running_virtual_surround(bool* enabled)` | The value the running mixer started with: the file as it is, when it was not written after the media services started. `B_BUSY` when it was, `B_NAME_NOT_FOUND` when they are not running |
 | `r5_media_restart_services()` | Media's "Restart media services": `shutdown_media_server()`, after which launch_daemon starts the media server again (`B_MEDIA_SERVER_STARTED`). It blocks for some seconds; call it from a thread of its own |
+| `r5_media_get_equalizer(r5_media_equalizer* equalizer)` | Added 23 Dec 2026 (#5687). The equalizer between the system mixer and the output: on, bypass, the gain and ten bands in dB, whether the sound goes through it now (`active`) and, when it does not, why (`status`) |
+| `r5_media_set_equalizer(const r5_media_equalizer& equalizer)` | Added 23 Dec 2026 (#5687). Changes it for the whole computer. The media server keeps the setting (`Media/MEqualizer` in root's home), connects the equalizer itself and does so again after a restart and with another output. An output that does not take it keeps its plain sound. `B_NOT_ALLOWED` unless the caller is the person on screen or an administrator, as for the default devices |
 
 ```
 Application Example :
