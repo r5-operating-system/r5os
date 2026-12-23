@@ -28,7 +28,8 @@ static const char kLabel[LABEL_LENGTH + 1] = "R5 TEST    ";
 static status_t
 label_to_fat(const uchar*, uint8* label, void*)
 {
-	memcpy(label, kLabel, LABEL_LENGTH);
+	for (int i = 0; i < LABEL_LENGTH; i++)
+		label[i] = kLabel[i];
 	return B_OK;
 }
 
@@ -300,6 +301,6 @@ main()
 		printf("mkdos: %d failed\n", sErrors);
 		return 1;
 	}
-	printf("mkdos: all passed\n");
+	printf("mkdos: all passed, %s fsck.fat\n", fsck ? "with" : "without");
 	return 0;
 }

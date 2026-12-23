@@ -618,7 +618,7 @@ DiskList::DiskWithID(partition_id id) const
 
 
 static BBitmap*
-device_icon(BDiskDevice& device, float side)
+disk_icon(BDiskDevice& device, float side)
 {
 	// BPartition::GetIcon() fills a bitmap of any size, with the old
 	// icon when the device has no vector one.
@@ -733,7 +733,7 @@ DiskList::Scan(float iconSide)
 		disk->id = device.ID();
 		disk->path = path.Path();
 		disk->size = device.Size();
-		disk->icon = device_icon(device, iconSide);
+		disk->icon = disk_icon(device, iconSide);
 		disk->model = device_model(device);
 		// A disk that cannot be asked now is not grey for that: the worker
 		// asks again before it deletes anything.
