@@ -142,6 +142,7 @@ private:
 									int32 parts);
 			void				_LaunchDriveSetup();
 			void				_SetDriveSetupRunning(bool running);
+			void				_CloseEraseAlert();
 			void				_SaveLog();
 			void				_Restart();
 
@@ -245,6 +246,9 @@ private:
 			sem_id				fCancelSemaphore;
 			bool				fInstalling;
 			bool				fDriveSetupRunning;
+			bool				fChoseOther;
+				// the person clicked another card than "Install next to
+				// Windows": it is not chosen for them any more
 			bool				fDone;
 			// Something on a disk was written (a stopped or failed
 			// installation that had begun, or a finished one).

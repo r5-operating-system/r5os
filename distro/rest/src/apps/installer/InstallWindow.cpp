@@ -275,6 +275,7 @@ InstallWindow::InstallWindow(const BMessage* state)
 	fCancelSemaphore(-1),
 	fInstalling(false),
 	fDriveSetupRunning(false),
+	fChoseOther(false),
 	fDone(false),
 	fDiskChanged(false)
 {
@@ -1368,7 +1369,8 @@ InstallWindow::_UpdateNextToCard()
 		// Chosen in advance when it becomes possible, as screen 1 of the
 		// design has it ("selected when Windows is found"), unless the
 		// person chose something other than the default already.
-		if (!fNextToCard->IsEnabled() && fEraseCard->Value() == B_CONTROL_ON
+		if (!fNextToCard->IsEnabled() && !fChoseOther
+			&& fEraseCard->Value() == B_CONTROL_ON
 			&& (fScreen < 0 || fScreen == kScreenBefore
 				|| fScreen == kScreenHow)) {
 			fNextToCard->SetValue(B_CONTROL_ON);
@@ -2329,6 +2331,7 @@ InstallWindow::_AddTarget(BMessage& message)
 	if (disk == NULL)
 		return false;
 	message.AddInt32("disk", disk->id);
+	message.AddString("layout", disk->layout);
 	if (fMode == R5_INSTALL_ERASE_DISK) {
 		message.AddInt32("mode", R5_INSTALL_ERASE_DISK);
 		return true;
@@ -2350,22 +2353,30 @@ InstallWindow::_AddTarget(BMessage& message)
 
 /*!	Starts the installation. \a confirmed is the yes of the erase alert,
 	with the target the alert named; NULL when nothing is erased. When the
-	disks changed while the alert was open and the choice is no longer
-	that target, nothing starts.
+	disks changed while the alert was open and the choice is gone or no
+	longer that target, nothing starts and an alert says so.
 */
 void
 InstallWindow::_StartInstall(const BMessage* confirmed)
 {
 	if (fInstalling)
 		return;
+	if (fDriveSetupRunning) {
+		install_log("Install: not started, DriveSetup is open");
+		return;
+	}
 
 	BMessage choices;
-	if (!_AddTarget(choices))
+	bool chosen = _AddTarget(choices);
+	if (!chosen && confirmed == NULL)
 		return;
 	if (confirmed != NULL
-		&& (confirmed->GetInt32("mode", -1) != choices.GetInt32("mode", -2)
+		&& (!chosen
+			|| confirmed->GetInt32("mode", -1) != choices.GetInt32("mode", -2)
 			|| confirmed->GetInt32("disk", -1)
 				!= choices.GetInt32("disk", -2)
+			|| strcmp(confirmed->GetString("layout", ""),
+				choices.GetString("layout", "")) != 0
 			|| confirmed->GetInt32("partition", -1)
 				!= choices.GetInt32("partition", -1)
 			|| confirmed->GetInt64("offset", -1)
@@ -2677,8 +2688,10 @@ InstallWindow::_SetDriveSetupRunning(bool running)
 	fDriveSetupRunning = running;
 	// SystemCheck mounts while DriveSetup changes the disks: it stops, and
 	// the scan when DriveSetup quits starts it again.
-	if (running)
+	if (running) {
 		_StopSystemChecks();
+		_CloseEraseAlert();
+	}
 	fDriveSetupButton->SetEnabled(!running);
 	fBackButton->SetEnabled(!running);
 	for (int32 i = 0; BView* child = fPartitionGrid->ChildAt(i); i++) {
@@ -2689,6 +2702,19 @@ InstallWindow::_SetDriveSetupRunning(bool running)
 	if (!running && fScreen >= 0 && fScreen <= kScreenOverview)
 		_ScanDisks();
 	_UpdateNextButton();
+}
+
+
+/*!	The erase question names a disk that DriveSetup may change now: it is
+	asked again after that.
+*/
+void
+InstallWindow::_CloseEraseAlert()
+{
+	for (int32 i = 0; BWindow* window = be_app->WindowAt(i); i++) {
+		if (dynamic_cast<EraseAlert*>(window) != NULL)
+			window->PostMessage(B_QUIT_REQUESTED);
+	}
 }
 
 
@@ -2740,6 +2766,7 @@ InstallWindow::_SaveState(BMessage& state) const
 	state.AddInt32("mode", fMode);
 	state.AddBool("myself", fMyselfCard->Value() == B_CONTROL_ON);
 	state.AddBool("nextTo", fNextToWindows);
+	state.AddBool("choseOther", fChoseOther);
 	state.AddInt32("disk", fChosenDisk);
 	state.AddInt32("partition", fChosenPartition);
 	state.AddInt64("offset", fChosenOffset);
@@ -2762,6 +2789,7 @@ InstallWindow::_RestoreState(const BMessage& state)
 	if (state.GetBool("myself", false))
 		fMyselfCard->SetValue(B_CONTROL_ON);
 	fNextToWindows = state.GetBool("nextTo", false);
+	fChoseOther = state.GetBool("choseOther", false);
 	if (fNextToWindows)
 		fNextToCard->SetValue(B_CONTROL_ON);
 	fChosenDisk = state.GetInt32("disk", -1);
@@ -2814,10 +2842,7 @@ InstallWindow::_Rebuild()
 		return;
 
 	// An open question belongs to this window: it goes with it.
-	for (int32 i = 0; BWindow* window = be_app->WindowAt(i); i++) {
-		if (dynamic_cast<EraseAlert*>(window) != NULL)
-			window->PostMessage(B_QUIT_REQUESTED);
-	}
+	_CloseEraseAlert();
 
 	// The new window starts its own check: this one's stops first, so two
 	// never work on the same disk.
@@ -3007,6 +3032,9 @@ InstallWindow::MessageReceived(BMessage* message)
 {
 	switch (message->what) {
 		case kMsgHowChosen:
+			fChoseOther = fNextToCard->Value() != B_CONTROL_ON;
+			_UpdateNextButton();
+			break;
 		case kMsgBackupTicked:
 			_UpdateNextButton();
 			break;

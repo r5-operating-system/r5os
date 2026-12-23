@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Installer: only the disk the erase question named is erased
+
+**Problem.** Found by reading the code (installer audit, findings 4, 10, 14 and 15). The yes to "Erase this disk?" was tied to the disk's number. A memory card that is swapped in its reader keeps that number, so the new card could be erased. DriveSetup could be opened while the question was open. When the disk was gone, "Erase and install" did nothing and said nothing. And a late answer of the disk check could move the choice from "Erase" back to "next to Windows".
+
+**What changed.** The yes holds the size and partitions of the disk too (`install_disk_layout()`). The window compares them, and the worker compares them with the disk again just before the first write. Starting DriveSetup closes the question, and no installation starts while it is open. A disk that is gone gives the message that the disks changed. A card that the person clicked stays chosen, also after a change of language.
+
+**Limits.** Two empty cards of exactly the same size look the same. A click on a card that is already chosen is not seen as a choice.
+
+**Tested.** Compiled by the compile check of the pull request. Not run.
+
 ## 2026-12-23 - Accounts: the last four icons reach an existing account too
 
 **Problem.** Four types had no icon in the system's file type database: files without a type, Disks, printers and print jobs. Tracker wrote its own into each account once, so an existing account kept the old printer and Disks icons ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).
