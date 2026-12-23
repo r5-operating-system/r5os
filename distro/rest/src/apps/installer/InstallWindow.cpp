@@ -37,6 +37,7 @@
 #include <LayoutBuilder.h>
 #include <List.h>
 #include <LocaleRoster.h>
+#include <MenuItem.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <NetworkDevice.h>
@@ -44,6 +45,7 @@
 #include <NetworkRoster.h>
 #include <Partition.h>
 #include <Path.h>
+#include <PopUpMenu.h>
 #include <Roster.h>
 #include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
