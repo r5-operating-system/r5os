@@ -968,6 +968,20 @@ WorkerThread::_PerformR5Install(const BMessage& choices)
 	if (_R5Canceled())
 		return _R5Error(B_CANCELED, R5_STAGE_PREPARE, false);
 
+	// The disk the person said yes to, and not another card in the same
+	// reader, which keeps the disk's number (installer audit of 23 Dec 2026,
+	// finding 4).
+	BDiskDevice target;
+	err = fDDRoster.GetDeviceWithID(deviceID, &target);
+	if (err == B_OK
+		&& install_disk_layout(&target) != choices.GetString("layout", "")) {
+		install_log("Install: refused, the disk is not the one that was "
+			"chosen, or its partitions changed");
+		err = B_NOT_ALLOWED;
+	}
+	if (err != B_OK)
+		return _R5Error(err, R5_STAGE_PREPARE, false);
+
 	// 1. Prepare the disk. Nothing has been written before this point.
 	_SetStatusMessage(B_TRANSLATE("Preparing disk"));
 	partition_id bfsID = -1;

@@ -69,6 +69,16 @@ A language change builds the window again without the password. If one was typed
 
 **Tested.** In QEMU (KVM). The order is How, Disk, Location, Account, Check, Install. Another keyboard in the menu at the top right clears a typed password and shows "The keyboard changed. Type your password again."; the check page then names the new keyboard, and signing in after the installation works with it. **Not tested:** a change of language on the account screen, and a real computer.
 
+## 2026-12-23 - Installer: only the disk the erase question named is erased
+
+**Problem.** Found by reading the code (installer audit, findings 4, 10, 14 and 15). The yes to "Erase this disk?" was tied to the disk's number. A memory card that is swapped in its reader keeps that number, so the new card could be erased. DriveSetup could be opened while the question was open. When the disk was gone, "Erase and install" did nothing and said nothing. And a late answer of the disk check could move the choice from "Erase" back to "next to Windows".
+
+**What changed.** The yes holds the size and partitions of the disk too (`install_disk_layout()`). The window compares them, and the worker compares them with the disk again just before the first write. Starting DriveSetup closes the question, and no installation starts while it is open. A disk that is gone gives the message that the disks changed. A card that the person clicked stays chosen, also after a change of language.
+
+**Limits.** Two empty cards of exactly the same size look the same. A click on a card that is already chosen is not seen as a choice.
+
+**Tested.** In QEMU (KVM). With the question open, a USB disk was pulled out: "The disks changed while the question was open. Nothing was erased." Starting DriveSetup closes the question and nothing is installed. A normal installation works. **Not tested:** a card that is swapped in a card reader, and a real computer.
+
 ## 2026-12-23 - Archives look like folders in a color
 
 **Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.

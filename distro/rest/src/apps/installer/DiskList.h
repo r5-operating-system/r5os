@@ -153,6 +153,11 @@ bool install_esp_has_non_windows_system(const char* mountPoint);
 // reserved or recovery partition. The window greys the other cards and the
 // worker checks it again before it writes. The size is not checked.
 bool install_partition_usable(BPartition* partition);
+// The disk's partitions as one string: its own size, and the place, size,
+// type and file system of each partition. A mount does not change it. A card
+// swapped in its reader keeps the disk's number, so the erase question, the
+// window and the worker compare this too.
+BString install_disk_layout(BPartition* disk);
 // The smallest disk or partition R5 is installed on (4 GB).
 off_t install_minimum_floor();
 // The R5 recovery partition already on the disk (an earlier R5's, of the
