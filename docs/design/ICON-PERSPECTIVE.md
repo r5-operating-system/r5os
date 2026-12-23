@@ -733,7 +733,7 @@ Asked by the owner. Haiku's are a loose horn, a round gray printer with lamps, a
 
 Asked by the owner: Shared had no icon of its own, Downloads showed a floppy disk, and the system folder showed Haiku's leaf. All badges sit on Haiku's folder, as on Home and Documents.
 
-**Round 1.** Shared: S1 two figures, S2 two people, S3 a share sign. Downloads: D1 an arrow in a tray, D2 an arrow. System: Y1 the flat pebble, Y2 a gear, Y3 a processor. **Chosen: S1 and D2**, no system folder.
+**Round 1.** Shared: S1 two figures, S2 two people, S3 a share sign. Downloads: D1 an arrow in a tray, D2 an arrow. System: Y1 the flat pebble, Y2 a gear, Y3 a processor. **Chosen: S1 and D2**, no system folder. For Shared the owner first took S2 and changed it to S1 later that day, so the pictures of round 2, round 3 and the boot disk still show S2.
 
 ![Round 1](icon-perspective/folders-round1.png)
 
