@@ -20,6 +20,19 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** In a separate Haiku tree in WSL, with the tools linked through a worktree path that was then removed: the old `pin-mesa-packages.sh` stops with this error with and without the cache file, the new one writes both repositories. As the cache file I used a copy of `r5-haikuports.repo`. **Not tested:** `install-mesa-packages.sh` was only checked for syntax, and no full build was made.
 
+## 2026-12-23 - Monitor data: no reading past the EDID, and modes that fit
+
+**Problem.** Two faults in the code that every graphics driver shares, both fixed first in RenkuOS.
+
+- A monitor says in its EDID how many extra blocks it has. `edid_decode()` read those too, while callers that read over DDC (`intel_extreme`, `radeon_hd`) give it one block of 128 bytes. It read past the buffer, and lengths found there could write past `edid1_info` (RenkuOS `e4d315d6b0`).
+- The check of a mode against the monitor's range worked out the horizontal frequency wrong, `h_total / v_total` times too high, so modes that fit were left out (RenkuOS `9c5ea08390`).
+
+**What changed.** `edid_decode()` decodes the base block only. Only the log used the rest: the lines about extension data blocks are gone from the syslog, the number of blocks stays. The horizontal frequency is the pixel clock over the pixels of a line. Both files are R5 copies in `distro/graphics/src/add-ons/accelerants/common`, copied by `apply-intel-extreme.py`.
+
+**What it means for AMD.** Display Core reads extension modes with its own code (`r5_display_edid_modes()`), which does not change. Without Display Core, the list may have more modes for a monitor that states a range.
+
+**Tested.** On the host with AddressSanitizer, with one block and an EDID that says it has two: Haiku's code reads outside the buffer, R5's does not. Both files compile with the cross compiler. Then built together with the other three Intel pull requests of this day. In QEMU (KVM) R5 starts to the desktop with BIOS and with UEFI, without a kernel fault, and `r5-gl-test` and VulkanTeapot pass on the software renderer. QEMU has no Intel GPU. With BIOS the monitor is named and `screenmode -l` gives 88 lines, as many as on an older image; with UEFI the test firmware has no EDID. **Not tested:** no hardware; needs a start with an external monitor on AMD.
+
 ## 2026-12-23 - Intel graphics: hangs, turning the GPU off, and shared buffers as Linux does
 
 **Problem.** The whole Intel path was read against Linux 6.18 and the reference trace before step I8 (#5628, #5263). Found, by reading:
