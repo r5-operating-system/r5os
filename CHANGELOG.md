@@ -20,6 +20,9 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 - The card of such a printer says "Ready · File". It said "Status unknown". Details no longer has an empty Address line.
 - A printer on a serial port is left out.
+- The save panel opens in Documents, where "Save as PDF" saves too. It opened in `/boot/home`, where nobody may save. Why it chose that folder is not found: without a folder of its own the panel asks for the person's home.
+- A file that could not be made was treated as Cancel: the panel closed and nothing was said. Now an alert names the file and the reason, with Cancel and Choose another place. The syslog has a line too.
+- When the disk fills up during a print, one alert says so and the half file is removed. The drivers said "Printer not responding".
 
 **Tested.** On the host: both changed files compile with the cross compiler. **Not tested:** not built into an image, no printer added and nothing printed yet.
 
