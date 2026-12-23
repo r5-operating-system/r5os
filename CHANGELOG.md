@@ -55,6 +55,28 @@ A second review and its tests found four faults with large files and files with 
 
 **Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole still panics, now also where it used block 0 before ([#1053](https://github.com/r5-operating-system/r5os/issues/1053)). After a power failure, the journal can put an old block over newer data ([#5872](https://github.com/r5-operating-system/r5os/issues/5872), from reading the code). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
 
+## 2026-12-23 - launch_roster log no longer stops launch_daemon
+
+**Problem ([#5840](https://github.com/r5-operating-system/r5os/issues/5840)).** `launch_roster log`, which any signed-in person can type, stopped launch_daemon with a segment violation. The items in the log pointed at jobs, and launch_daemon removes the jobs it will not use. Old Haiku code.
+
+**What changed.** In `distro/rest/src/servers/launch`:
+
+- `Log.cpp` and `Log.h` are now R5 copies. Every log item keeps its own copy of the job's name and the event's text. A full log (10000 items) deletes the item it drops.
+- The log is locked while `launch_roster log` reads it. Other threads add to it when they start jobs.
+- `LaunchDaemon.cpp` removes a job in one place, `_RemoveJob()`. Two more things still pointed at a removed job: its event, which could fire later, and the jobs it required. The second is a crash waiting to happen: a job that requires one job that exists and one that does not was removed, and read again as soon as the first had run.
+
+**Tested.** On the host with AddressSanitizer, the new `scripts/test-launch-log.cpp` runs the real `Log.cpp` with stand-ins for the Haiku classes. The old code reads freed memory there and leaks the dropped items; the new code passes. Both files compile with the cross compiler. In QEMU: `launch_roster log` five times in a row prints the log, a job that requires a missing one is skipped after signing out and in, without a crash report, and no launch_daemon is lost. The changes in `LaunchDaemon.cpp` have no host test.
+
+**Left open.** [#5844](https://github.com/r5-operating-system/r5os/issues/5844) and [#5845](https://github.com/r5-operating-system/r5os/issues/5845).
+
+## 2026-12-23 - BFS: index keys are read safely at any address
+
+**Problem ([#5525](https://github.com/r5-operating-system/r5os/issues/5525)).** The keys in a BFS index are packed. `compareKeys()` read numbers in them, such as a size or a date, as if they were always at a multiple of 8 bytes. That works on AMD64 and ARM64, but C++ does not allow it, and on RISC-V it can be slow or stop the program. Old Haiku code.
+
+**What changed.** `compareKeys()` in `distro/kernel/.../shared/QueryParserUtils.cpp` copies the value first, for all six number types. The order of keys does not change. The matching line in `scripts/quality/ubsan.supp` is gone.
+
+**Tested.** On the host with UBSan: the BFS volume test (indices, queries, `checkfs`) passes without that line. The file compiles with the cross compiler. In QEMU: the system starts, and a query by file size finds the right files. **Not tested:** on RISC-V.
+
 ## 2026-12-23 - Settings, Printers: add a printer that saves to a file
 
 **Problem.** Since the Printers program only opens the page in Settings, there was no way to add a printer whose driver writes to a file ([#5245](https://github.com/r5-operating-system/r5os/issues/5245)).
