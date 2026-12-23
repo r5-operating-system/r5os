@@ -34,6 +34,12 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
 
+## 2026-12-23 - Godot: package 4.8-2 with the new icon
+
+**What changed.** The Godot editor's icon got a black outline on 22 Dec (#5757), but the icon is in the `godot` package, not in the image. The package is packed again as 4.8-2 and published. The program is the same build as in 4.8-1 (godot-r5 `2e94225`); `godot_templates` stays 4.8-2.
+
+**Tested.** `check-e4-host.sh` passes. In QEMU (KVM) both packages were installed: Tracker shows the new icon and the editor opens its project list. The published file was downloaded again and has the same sha256.
+
 ## 2026-12-23 - Network: TCP sockets that are used again, and four use after free paths
 
 **Problem.** The issue list has kernel crashes around the end of a TCP socket: #4003 (Haiku #20398), #3364 (#19025) and #2608 (#17058). None has steps to reproduce. Reading the code from those traces turned up faults that explain that kind of crash, and two that lose data.
