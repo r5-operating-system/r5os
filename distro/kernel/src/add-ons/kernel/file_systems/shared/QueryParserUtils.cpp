@@ -33,6 +33,25 @@ compare_integral(const Key& a, const Key& b)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Compares the leading values of two keys. A key can be at any address: the
+	keys of a B+tree node are packed (#5525).
+*/
+template<typename Type>
+static inline int
+compare_key_values(const void* key1, const void* key2)
+{
+	Type a;
+	Type b;
+	memcpy(&a, key1, sizeof(Type));
+	memcpy(&b, key2, sizeof(Type));
+	return compare_integral(a, b);
+}
+// SPDX-SnippetEnd
+
+
 // #pragma mark -
 
 
@@ -72,27 +91,27 @@ compareKeys(uint32 type, const void* key1, size_t length1, const void* key2,
 		case B_INT32_TYPE:
 			if (length1 < sizeof(int32) || length2 < sizeof(int32))
 				break;
-			return compare_integral(*(int32*)key1, *(int32*)key2);
+			return compare_key_values<int32>(key1, key2);
 		case B_UINT32_TYPE:
 			if (length1 < sizeof(uint32) || length2 < sizeof(uint32))
 				break;
-			return compare_integral(*(uint32*)key1, *(uint32*)key2);
+			return compare_key_values<uint32>(key1, key2);
 		case B_INT64_TYPE:
 			if (length1 < sizeof(int64) || length2 < sizeof(int64))
 				break;
-			return compare_integral(*(int64*)key1, *(int64*)key2);
+			return compare_key_values<int64>(key1, key2);
 		case B_UINT64_TYPE:
 			if (length1 < sizeof(uint64) || length2 < sizeof(uint64))
 				break;
-			return compare_integral(*(uint64*)key1, *(uint64*)key2);
+			return compare_key_values<uint64>(key1, key2);
 		case B_FLOAT_TYPE:
 			if (length1 < sizeof(float) || length2 < sizeof(float))
 				break;
-			return compare_integral(*(float*)key1, *(float*)key2);
+			return compare_key_values<float>(key1, key2);
 		case B_DOUBLE_TYPE:
 			if (length1 < sizeof(double) || length2 < sizeof(double))
 				break;
-			return compare_integral(*(double*)key1, *(double*)key2);
+			return compare_key_values<double>(key1, key2);
 
 		case B_STRING_TYPE:
 		case B_MIME_STRING_TYPE:

@@ -542,7 +542,10 @@ Compositor::_ScanExtraForget(const char* why)
 /*!	_TurnOff(): the CPU draws into the boot frame buffer from now on, so the
 	display shows it again at once, and no frame that still ends shows
 	buffer 1 (_FlipAfterFence() checks cpuOff before and after its flip).
-	Any thread.
+	Any thread, not with the screen's lock held.
+	#5633, 29: in the compose slot, which guards the flip's fields; and only
+	when a second buffer was shown. After a start that failed the hooks are
+	set but the size is 0, and the display was asked for a 0 by 0 flip.
 */
 void
 Compositor::_FlipCpuOff()
@@ -552,11 +555,35 @@ Compositor::_FlipCpuOff()
 		return;
 	compositor_flip& flip = extra->flip;
 	atomic_set(&flip.cpuOff, 1);
+	BAutolock composeSlot(fComposeSlot);
+	if (!flip.active && flip.parked.handle == 0)
+		return;
 	if (flip.flip != NULL && flip.flip(R5_DISPLAY_MAIN_SCREEN,
 			R5_DISPLAY_FLIP_OWN, flip.width, flip.height, flip.pitch) != B_OK) {
 		// The end of the flip asks again (flip_show_own(), with shown 1)
 		log_line("page flip: the flip back for the CPU mode failed");
 	}
+}
+
+
+/*!	#5633, 17: the token of the buffer further screen \a index shows, when it
+	is still the one of \a generation. A mode change of that screen may have
+	freed the buffer since its handle was read; the kernel gives a freed
+	handle's number to the next buffer. When it changed, this frame goes
+	without the direct scanout; the next one sees the new generation.
+*/
+static bool
+export_output(HWInterface* screen, int32 index, uint32 generation,
+	uint8 token[16])
+{
+	if (!screen->LockParallelAccess())
+		return false;
+	R5OutputHWInterface* output = index < screen->R5CountOutputs()
+		? dynamic_cast<R5OutputHWInterface*>(screen->R5OutputInterface(index))
+		: NULL;
+	bool ok = output != NULL && output->R5ExportScanout(generation, token);
+	screen->UnlockParallelAccess();
+	return ok;
 }
 
 
@@ -584,6 +611,7 @@ Compositor::_MultiScanPrepare(RenderingBuffer* back)
 	// Where the screens are and which buffers they show, read locked.
 	struct screen_now {
 		GPUCopy::Scanout	scan;
+		uint32				generation;
 		int32				left;
 		int32				top;
 		bool				ok;
@@ -605,6 +633,7 @@ Compositor::_MultiScanPrepare(RenderingBuffer* back)
 		for (int32 i = 0; i < count; i++) {
 			screen_now& now = screens[i];
 			memset(&now.scan, 0, sizeof(now.scan));
+			now.generation = 0;
 			now.ok = false;
 			R5OutputHWInterface* output = dynamic_cast<R5OutputHWInterface*>(
 				fScreen->R5OutputInterface(i));
@@ -612,6 +641,7 @@ Compositor::_MultiScanPrepare(RenderingBuffer* back)
 			if (output != NULL && fScreen->R5OutputOrigin(i, &now.left,
 					&now.top)) {
 				now.ok = output->R5Scanout(&now.scan, &outputGeneration);
+				now.generation = outputGeneration;
 			}
 			generation = generation * 31u + outputGeneration * 7u
 				+ (uint32)now.left * 3u + (uint32)now.top;
@@ -655,7 +685,7 @@ Compositor::_MultiScanPrepare(RenderingBuffer* back)
 		uint8 token[16];
 		if (!now.ok)
 			reason = "a further screen shows no gpu buffer";
-		else if (!GPUCopy::ExportScanout(now.scan, token)
+		else if (!export_output(fScreen, i, now.generation, token)
 			|| !compositor_scan_import(vk, token,
 				(uint64)now.scan.bytesPerRow * now.scan.height,
 				&screen.buffer, &screen.memory))
