@@ -1565,7 +1565,7 @@ The kernel side is private: three calls on the GPU interface (`R5_GPU_GET_SENSOR
 
 ## Online accounts
 
-Added 9 Dec 2026 (API approved by the owner that day; `docs/design/MAIL.md`, "Online Accounts Kit"). `libr5online.so`, header `<OnlineAccounts.h>` (installed in `headers/os/net`), namespace `BOnlineKit`, source `distro/online`, MIT. Both images. One sign-in per online account for Settings, `mail_daemon` and later the Cloud Kit.
+Added 9 Dec 2026 (API approved by the owner that day; `docs/design/MAIL.md`, "Online Accounts Kit"). `libr5online.so`, header `<OnlineAccounts.h>` (installed in `headers/os/net`), namespace `BOnlineKit`, source `distro/online`, MIT. Both images. One sign-in per online account for Settings, `mail_daemon` and later the Cloud Kit. The R5Book page is `docs/r5book/online-kit.html`.
 
 | Call | What it does |
 |---|---|
