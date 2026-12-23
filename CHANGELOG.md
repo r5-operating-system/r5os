@@ -22,7 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** That this fault is what happened in that QEMU run is not proven: it was seen once, and its log is gone. The fault explains everything that was seen. What closed the keyboard at that moment was not found; input_server closes and opens it again when a device shows up twice at the start.
 
-**Tested.** `scripts/test-uhci-transfers.sh` runs the real `uhci.cpp` on Linux against a small model of the controller, and closes the keyboard at that moment. With the old file the keyboard sends 0 of 50 reports, the tablet and a second keyboard all 50. With the new file all three send 50, also under ASan and UBSan. The three drivers compile with the cross compiler. **Not tested:** in R5, and EHCI and OHCI beyond compiling.
+**Tested.** `scripts/test-uhci-transfers.sh` runs the real `uhci.cpp` on Linux against a small model of the controller, and closes the keyboard at that moment. With the old file the keyboard sends 0 of 50 reports, the tablet and a second keyboard all 50. With the new file all three send 50, also under ASan and UBSan. By the lead in QEMU, in a local build with UHCI and with OHCI: sign in, type, a second keyboard in and out ten times, typing on both works. With EHCI the second keyboard loses keys, also without this change ([#5894](https://github.com/r5-operating-system/r5os/issues/5894)). **Not tested:** a USB disk that copies meanwhile.
 
 ## 2026-12-23 - launch_daemon: a removed launch event is logged as removed
 
