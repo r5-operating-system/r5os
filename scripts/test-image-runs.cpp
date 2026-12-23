@@ -63,7 +63,7 @@ check(bool passed, const char* what)
 static void
 flatten(const text_run_array& runs, flattened_text_run_array& flat)
 {
-	memset(&flat, 0, sizeof(flat));
+	flat = flattened_text_run_array();
 	flat.count = runs.count;
 	for (int32 i = 0; i < runs.count; i++) {
 		flat.styles[i].offset = runs.runs[i].offset;
