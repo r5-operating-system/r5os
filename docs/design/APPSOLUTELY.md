@@ -27,10 +27,37 @@ Rejected: F (pebble rising out of the box, looked like a loose ring), G (box bad
 ## Facts and open points
 
 - HaikuDepot already has a "featured" list driven by the server's prominence value (`haiku/src/apps/haikudepot/HaikuDepotConstants.h:124`, `packagemodel/PackageClassificationInfo.cpp`).
-- Haiku's server only knows Haiku and HaikuPorts packages. R5's own apps need their description, screenshots and category from the R5 package repository; ratings for them have no source yet.
+- Haiku's server only knows Haiku and HaikuPorts packages. R5's own apps need their description, screenshots and category from the R5 package repository; their reviews are in "Reviews on R5's review server" below.
 - How cleanly the engine is separated from `ui` is not checked in the code yet; only the folder layout was read.
 - The automatic front page needs a rule for "popular" and "best rated" from the server's data; which fields exist is to be checked.
 - Removing HaikuDepot touches any menu or link that opens it. (Haiku's Welcome page, which told users to use HaikuDepot, left the image on 10 Dec 2026.)
 - Updates: R5's own system updates stay on the Software update page (`docs/design/INSTALL-UPDATE.md`). Where app updates appear (Appsolutely's "Updates" in the mockup) must match that design.
 - Ratings and accounts on Haiku's server have their own usage conditions (`ui/UserUsageConditionsWindow.*`); check what that means for R5 users before relying on them.
 - "Room for paid apps later": a price field and a buy flow are not designed yet; a payment provider, taxes and support are a separate decision.
+
+## Reviews on R5's review server
+
+Apps from R5's own source have their reviews on a server of R5's own, `appsolutely-reviews`. Its calls have the names and the form of Haiku Depot Server's, so the engine reads the answers with the code it had. Reviews of HaikuPorts' apps stay on Haiku's server, and the store only reads those.
+
+| File | What it does |
+|---|---|
+| `ReviewServer` | One call: https, no redirects, 20 seconds, the path and the outcome in the log and nothing else. `Start()` does it on a thread and posts the answer |
+| `ReviewAccount` | The session of this computer, in the key store |
+| `ReviewWindows` | Sign in, Review, Report, Account and Terms |
+| `AppPage` | The Reviews tab: the person's own review first, then the others |
+
+`ServerSettings::ReviewServerUrl()` is the address. It is empty until there is a public server, and then nothing of this shows. `ReviewAccount::Load()` can make the key store ask the person something, so it only runs on the thread of a call.
+
+### Trying it in QEMU
+
+1. Start the server on the host as its README says, with `-mail-folder`: the codes come as files in that folder.
+2. Give the guest a way to it, from the host: `ssh -R 8080:127.0.0.1:8080` to the guest's sshd.
+3. In the guest, put `http://127.0.0.1:8080` in `~/config/settings/Appsolutely/review_server` and start Appsolutely.
+4. Open an app from R5's source and its Reviews tab. Look at each window in light and dark, with and without glass:
+   - Write a review, sign in, a wrong code, the name, the terms, Post. The review is there with "Waiting for approval".
+   - `reviewctl approve`, then Refresh: the label is gone.
+   - Edit, Remove, and Report on a review of a second account.
+   - Account: Sign out, Save…, Delete….
+   - Quit and start again: still signed in.
+   - Stop the server and post: the window keeps the text and says the server cannot be reached.
+5. Take the file away and start again: no Account… in the File menu and no Write a review.

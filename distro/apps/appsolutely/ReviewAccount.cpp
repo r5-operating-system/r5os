@@ -6,7 +6,7 @@
 
 #include "ReviewAccount.h"
 
-#include <Autolock.h>
+#include <AutoLocker.h>
 #include <KeyStore.h>
 
 #include <stdlib.h>
@@ -31,9 +31,9 @@ uint64 ReviewAccount::sExpiresAt = 0;
 /*static*/ void
 ReviewAccount::Load()
 {
-	BAutolock keyStoreLock(sKeyStoreLock);
+	AutoLocker<BLocker> keyStoreLock(&sKeyStoreLock);
 	{
-		BAutolock lock(sLock);
+		AutoLocker<BLocker> lock(&sLock);
 		if (sLoaded)
 			return;
 	}
@@ -44,7 +44,7 @@ ReviewAccount::Load()
 	status_t status = server.IsEmpty() ? B_ENTRY_NOT_FOUND
 		: keyStore.GetKey(kKeyring, B_KEY_TYPE_PASSWORD, server, kKeyKind, key);
 
-	BAutolock lock(sLock);
+	AutoLocker<BLocker> lock(&sLock);
 	sLoaded = true;
 	if (status != B_OK)
 		return;
@@ -66,7 +66,7 @@ ReviewAccount::Load()
 /*static*/ BString
 ReviewAccount::Token()
 {
-	BAutolock lock(sLock);
+	AutoLocker<BLocker> lock(&sLock);
 	if (static_cast<uint64>(time(NULL)) * 1000 >= sExpiresAt)
 		return BString();
 	return sToken;
@@ -76,7 +76,7 @@ ReviewAccount::Token()
 /*static*/ BString
 ReviewAccount::Nickname()
 {
-	BAutolock lock(sLock);
+	AutoLocker<BLocker> lock(&sLock);
 	return sNickname;
 }
 
@@ -84,9 +84,9 @@ ReviewAccount::Nickname()
 /*static*/ status_t
 ReviewAccount::Set(const BString& token, uint64 expiresAt, const BString& nickname)
 {
-	BAutolock keyStoreLock(sKeyStoreLock);
+	AutoLocker<BLocker> keyStoreLock(&sKeyStoreLock);
 	{
-		BAutolock lock(sLock);
+		AutoLocker<BLocker> lock(&sLock);
 		sLoaded = true;
 		sToken = token;
 		sNickname = nickname;
@@ -107,9 +107,9 @@ ReviewAccount::Set(const BString& token, uint64 expiresAt, const BString& nickna
 /*static*/ void
 ReviewAccount::Forget(const BString& token)
 {
-	BAutolock keyStoreLock(sKeyStoreLock);
+	AutoLocker<BLocker> keyStoreLock(&sKeyStoreLock);
 	{
-		BAutolock lock(sLock);
+		AutoLocker<BLocker> lock(&sLock);
 		if (sToken != token)
 			return;
 		sToken = "";
