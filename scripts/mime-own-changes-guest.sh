@@ -66,7 +66,11 @@ marks() {
 
 say "start $(date +%T)"
 sleep 25
-chmod +x "$test" 2> /dev/null
+# From the second run on the test program was put there by uid 0, and this
+# account cannot make it executable: use a copy.
+cp "$test" "$out/mime_own_changes_test"
+test=$out/mime_own_changes_test
+chmod 755 "$test"
 result "INFO uid $(id -u)"
 
 if [ ! -e "$out/second" ]; then
@@ -95,6 +99,8 @@ if [ ! -e "$out/second" ]; then
 			[ -f "$f" ] && copyattr -d "$f" "$old/$f"
 		done
 	done)
+	# The files of a package are read-only, and copyattr -d copies that too.
+	chmod -R u+w "$old"
 	is "copied types" "$(find "$old" -type f | wc -l)" \
 		"$(find "$sys" -type f | wc -l)"
 	# 1. a name and a program of the person's own, without a base
@@ -124,11 +130,20 @@ if [ ! -e "$out/second" ]; then
 		printf '\t%s META:TYPE\n' \
 			"$(hash META:TYPE "$old/application/x-trtest-gone")"
 	} >> "$base"
-	# 5. a type that is larger than the conversion reads (kMaxTypeSize)
+	# 5. a type that is larger than the conversion reads (kMaxTypeSize), in two
+	#    values: addattr takes at most 4 MB for one
 	addattr -c MSDC META:S:DESC "My gif" "$old/image/gif"
-	dd if=/dev/zero of="$out/large" bs=1048576 count=5 2> /dev/null
+	dd if=/dev/zero of="$out/large" bs=1048576 count=3 2> /dev/null
 	addattr -f "$out/large" META:R5TEST "$old/image/gif"
+	addattr -f "$out/large" META:R5TEST2 "$old/image/gif"
+	is "the large type is large" \
+		"$(listattr "$old/image/gif" | grep -c 3145728)" 2
 	rm "$out/large"
+	is "the changes are in the old folder" \
+		"$(catattr -d META:S:DESC "$old/text/html"), $(catattr -d \
+			META:PREF_APP "$old/image/png"), $(catattr -d META:S:DESC \
+			"$old/image/gif")" \
+		"My page, application/x-vnd.Be-STEE, My gif"
 	fingerprint > "$out/old"
 	touch "$out/second"
 	result "INFO first run done; boot this disk again"
@@ -188,6 +203,7 @@ else
 	"$test" delete text/html
 	is "set back" "$(names "$new/text/html")" none
 	rmattr META:R5TEST "$old/image/gif"
+	rmattr META:R5TEST2 "$old/image/gif"
 	fingerprint > "$out/old"
 	touch "$out/third"
 	result "INFO second run done; boot this disk again"
