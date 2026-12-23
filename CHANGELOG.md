@@ -12,6 +12,20 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Settings, Printers: add a printer that saves to a file
+
+**Problem.** Since the Printers program only opens the page in Settings, there was no way to add a printer whose driver writes to a file ([#5245](https://github.com/r5-operating-system/r5os/issues/5245)).
+
+**What changed.** Add a printer, by hand, has a menu Connection: Network address or Save to a file. With Save to a file there is no address, and the driver menu offers every driver but AirPrint, which is for a printer on the network. The printer uses Haiku's transport "Print To File" and is added with the same request as the others. Each print asks where to save the file.
+
+- The card of such a printer says "Ready · File". It said "Status unknown". Details no longer has an empty Address line.
+- A printer on a serial port is left out.
+- The save panel opens in Documents, where "Save as PDF" saves too. It opened in `/boot/home`, where nobody may save. Why it chose that folder is not found: without a folder of its own the panel asks for the person's home.
+- A file that could not be made was treated as Cancel: the panel closed and nothing was said. Now an alert names the file and the reason, with Cancel and Choose another place. The syslog has a line too.
+- When the disk fills up during a print, one alert says so and the half file is removed. The drivers said "Printer not responding".
+
+**Tested.** On the host: all changed files compile with the cross compiler. In QEMU, with an earlier build: a printer added with Save to a file, and a test page saved in Shared. In QEMU: the save panel opens in Documents; saving in `/boot/home` shows the alert with the reason, Choose another place opens the panel again, and the file is then saved. **Not tested:** a full disk.
+
 ## 2026-12-23 - app_server: a write into an offscreen bitmap is not missed
 
 **Problem.** A program can draw into an offscreen `BBitmap` with a view and also write its memory itself. When the GPU draws the view, app_server copies the drawing into the memory, and it skips the next upload when the memory still holds what the GPU image holds. It decided that with one hash of the whole bitmap, taken after the copy. If another thread of the program wrote outside the drawing between the check before the copy and that hash, the write counted as part of the drawing. The next drawing then started from the old GPU image ([#5587](https://github.com/r5-operating-system/r5os/issues/5587)). Found by reading the code; nobody reported seeing it.
