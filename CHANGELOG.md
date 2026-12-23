@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Installer: no lighter box behind "Set the time automatically"
+
+**Problem.** On the glass window of the installer the check box on "Location and keyboard" had a lighter box behind its text ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `install_glass_tree()` makes the views on the panel transparent and left every control alone, so the check box was filled with the opaque panel colour.
+
+**What changed.** A check box that lies straight on the glass panel is a glass view too (`set_view_glass()`), as the check box in the Wi-Fi window. Check boxes on a card, and the installer without glass, are drawn as before.
+
+**Limits.** #5810 stays open. The empty "Save log" button has no proven cause yet, and how a card shows the keyboard focus is a design choice for the owner.
+
+**Tested.** In QEMU, GPU mode without a GPU (Lavapipe), Try R5: no lighter box behind the text, and the letters stay the same after clicks, Tab and Space. **Not tested:** on a GPU, and with the GPU mode off.
+
 ## 2026-12-23 - Archives: names with accents and tar.zst are kept whole
 
 **Problem.** `archive_writer_test` failed for every format but zip ([#5809](https://github.com/r5-operating-system/r5os/issues/5809)). tar, tar.gz, tar.bz2, tar.xz and tar.zst refused a file or folder with a letter outside ASCII in its name. 7z took it, but the name was gone when the archive was opened. A tar.zst lost its end: the last file could not be read, and files after it were missing. Compress in Tracker writes through the same class.
