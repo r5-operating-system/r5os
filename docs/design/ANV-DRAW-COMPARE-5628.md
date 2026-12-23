@@ -132,7 +132,7 @@ What this does not prove: the earlier lists name **groups**, not cases, and are 
 
 ### Groups 5 and 8 explained (23 Dec 2026, from the code; no RADV list yet)
 
-**Group 5 is R5's own Skia path, on every GPU.** Since 6 Dec 2026 (audit 2.2) `SkiaPainter::DrawBitmap()` imports a B_RGB32 bitmap drawn with `B_OP_COPY` onto an image with alpha as opaque (`opaqueCopy`), because its fourth byte is not alpha. Painter copies the bytes as they are. The transparent colour is `0x00777477`, with alpha 0, so on the clear background Painter's 24 diagonal pixels are invisible and Skia's are grey and opaque: a difference of 255 on exactly the pixels counted above. The older scores of 508 of 508 are from before that change. No driver is involved, so RADV must show the same three. The change was on purpose; the list could mark the three as `deliberate`, which is a choice for the owner.
+**Group 5 is R5's own Skia path, on every GPU.** Since 6 Dec 2026 (audit 2.2) `SkiaPainter::DrawBitmap()` imports a B_RGB32 bitmap drawn with `B_OP_COPY` onto an image with alpha as opaque (`opaqueCopy`), because its fourth byte is not alpha. Painter copies the bytes as they are. The transparent colour is `0x00777477`, with alpha 0, so on the clear background Painter's 24 diagonal pixels are invisible and Skia's are grey and opaque: a difference of 255 on exactly the pixels counted above. No driver is involved, so RADV must show the same three. The change was on purpose; the list could mark the three as `deliberate`, which is a choice for the owner.
 
 **Group 8 is the measure.** Ink is "moved at least half as far as the largest move", and in both cases the text moves exactly half:
 
