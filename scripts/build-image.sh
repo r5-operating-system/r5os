@@ -22,7 +22,8 @@ if [[ ! -d "$GEN" ]]; then
 fi
 
 REV="$("$ROOT/scripts/r5-version.sh" --revision)"
-cd "$GEN"
+. "$ROOT/scripts/haiku-build-dir.sh"
+r5_enter_haiku_build_dir "$ROOT/haiku"
 jam -sHAIKU_REVISION="$REV" -q "@$PROFILE"
 echo "Build finished for @$PROFILE in $GEN ($REV)"
 # Still under the lock: remove attribute directories of files that no
