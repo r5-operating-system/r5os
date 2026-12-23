@@ -37,7 +37,14 @@ using std::nothrow;
 
 // This macro is used for fatal situations that are acceptable in a running
 // system, like out of memory situations - should only panic for debugging.
-#define FATAL(x) fssh_panic x
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// scripts/quality/host-tests.py has its own, to go on after a failed write
+#ifndef FATAL
+#	define FATAL(x) fssh_panic x
+#endif
+// SPDX-SnippetEnd
 
 #undef offsetof
 #define offsetof(struct, member) 0
