@@ -4,7 +4,7 @@
 """Write the icon of Sounds: a wooden speaker with two sound waves.
 
 It takes the place of Haiku's hand bell (owner, 23 Dec 2026,
-docs/design/ICON-PERSPECTIVE.md, section 29: G5). The Sound page of Settings
+docs/design/ICON-PERSPECTIVE.md, section 29: G5 with H1). The Sound page of Settings
 shows it by the program's signature. It is drawn on Haiku's floor axes with
 scripts/floor_icon.py.
 
@@ -40,7 +40,9 @@ CONES = ((12.5, 14, 10), (12.5, 33, 5.6))
 EDGE = (18, 20, 25)
 RINGS = ((0.84, (70, 78, 92), (120, 130, 148)), (0.56, (34, 38, 47), (70, 78, 92)),
 	(0.3, (150, 206, 255), (40, 128, 226)))
-WAVES, WAVE_WIDTH, WAVE = (13, 21), 3, (80, 170, 255)
+# The sound waves, to the left: the radius round the front's middle and half
+# the angle of each; clear of the box and of each other
+WAVES, WAVE_WIDTH, WAVE = ((21.5, 25), (29.5, 30)), 2.8, (80, 170, 255)
 
 SNIPPET = """// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -64,11 +66,13 @@ def sounds() -> bytes:
 		for size, top, bottom in RINGS:
 			ring = on_front(u, h, r * size, range(0, 360, 9))
 			parts.append((ring, linear(ring, top, bottom)))
-	for r in WAVES:
-		line = on_front(24, 18, r, range(-38, 39, 8))
-		parts += [(modern._tube(line, WAVE_WIDTH + 3.4), BLACK),
+	x, y = fl.p(BOX[1] / 2, 0, BOX[5] / 2)
+	for r, half in WAVES:
+		line = [(x - r * math.cos(math.radians(a)), y + r * math.sin(math.radians(a)))
+			for a in range(-half, half + 1, 5)]
+		parts += [(modern._tube(line, WAVE_WIDTH + 3.6), BLACK),
 			(modern._tube(line, WAVE_WIDTH), solid(WAVE))]
-	return floor.icon((), [(floor.icon(parts), floor.scaled(0.853, 6.4, 11.31))])
+	return floor.icon((), [(floor.icon(parts), floor.scaled(0.85, 6.61, 11.31))])
 
 
 def wanted_text() -> str:

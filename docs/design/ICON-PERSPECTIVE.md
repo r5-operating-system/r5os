@@ -685,4 +685,10 @@ Haiku's icon is a hand bell with thin lines for its sound; 40 % of its lines fol
 
 ![Round 1](icon-perspective/sounds-round1.png)
 
-**Chosen (owner, 23 Dec 2026): G5.** `scripts/generate-sounds-icon.py` writes it.
+The owner chose G5, but its waves were not good: they touched each other and did not come from the speaker.
+
+**Round 2**, the waves. H1 two on the left, clear of the box and of each other; H2 on both sides; H3 thin black ones as on Haiku's bell; H4 none.
+
+![Round 2](icon-perspective/sounds-round2.png)
+
+**Chosen (owner, 23 Dec 2026): G5 with H1.** `scripts/generate-sounds-icon.py` writes it.

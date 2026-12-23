@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** Sounds and the Sound page of Settings show a wooden speaker with two blue sound waves. New `scripts/generate-sounds-icon.py`.
 
-**Chosen.** By the owner from five sketches (`docs/design/ICON-PERSPECTIVE.md`, section 29).
+**Chosen.** By the owner from two rounds of sketches (`docs/design/ICON-PERSPECTIVE.md`, section 29).
 
 **Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 %. `--check` passes. Not built and not seen in R5 yet.
 
