@@ -55,6 +55,190 @@ A second review and its tests found four faults with large files and files with 
 
 **Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole still panics, now also where it used block 0 before ([#1053](https://github.com/r5-operating-system/r5os/issues/1053)). After a power failure, the journal can put an old block over newer data ([#5872](https://github.com/r5-operating-system/r5os/issues/5872), from reading the code). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
 
+## 2026-12-23 - Mail: a broken-off first download no longer moves mail to the Trash
+
+**Problem ([#5879](https://github.com/r5-operating-system/r5os/issues/5879)).** When the first download of an IMAP folder broke off, the next check moved the messages that were not downloaded yet to the Trash on the server. In QEMU, 699 of 1200 messages went there. The `imap` add-on downloads the newest messages first and kept only the highest UID that it stored. A lower UID without a file counted as deleted by the person.
+
+**What changed.** The highest UID is no longer used. Each folder keeps which messages were ever stored on this computer, in the attribute `IMAP:stored`. Only one of those can go to the server's Trash when its file is gone. Every other message without a file is downloaded, whatever the reason that it is missing.
+
+- A message counts as stored after its file, UID and UIDVALIDITY are written. A full disk, or a message that the server leaves out, now means that a later check asks for it again.
+- Accounts from before this update have no such list. The first check makes it from the files that are there, so messages that an earlier broken-off download missed are downloaded.
+- The old version could also have such moves to the Trash waiting on disk. A waiting move is only sent for a message that is in the list.
+- When the server numbers the folder again (UIDVALIDITY) in the middle of a check or a download, it stops for that folder, and the next check starts over.
+- The flags of a message that nobody asked for, in the middle of a download, were taken for the message before it. They are left alone now.
+- **Found in review, all able to lose mail, and older than this change:**
+  - When the files of a folder could not all be read at the start, the missing ones counted as deleted by the person. Now nothing is taken for deleted then, here or on the server, until a start where all files can be read. The syslog says so.
+  - On a full disk the file of a new message can keep its temporary name. The add-on now looks which name the file really has.
+  - In a folder with more than 500 messages, a check goes in parts. A message that the server refused to move, or that came in, between two parts was removed from this computer at the end of the check. The same happened to a file that could not be opened at that moment.
+  - A move or a flag that waited while the server numbered the folder again went to another message. It is dropped now.
+  - With "Remove mail from server when deleted" off, a deletion was not remembered. Turning it on later moved all those messages to the Trash.
+- A message that the add-on removes itself, because the server no longer has it, leaves the list too.
+- When the text of a message does not come, the texts of the others still do.
+- `scripts/imap-test-server.py` is a small IMAP server to test against, with folders in memory. It can drop the connection, leave out a message, number a folder again, refuse a move and answer a check slowly.
+
+**Limits.** Mail that already went to the Trash this way does not come back by itself. A message that was deleted here just before the first check after the update, and did not go to the Trash on the server yet, is downloaded once more.
+
+**Tested.** The fault was seen in QEMU on an image without this change, with 1200 messages and the connection lost after 100. On the host: `scripts/test-imap-stored-uids.cpp` checks the list, 29 cases, and runs on every pull request; the test server passes its own test (`--self-test`); the changed files compile with the cross compiler. In QEMU with this change, against the test server: the connection was lost after 100 of 1200 messages. The next check sent no `UID MOVE`, all 1200 arrived, and the Trash stayed empty. A message deleted while the mail service was off, and one while it was on, went to the Trash, and nothing else. With one unreadable file nothing was moved until that file could be read again. After the server numbered the folder again, all messages came in once under their new numbers. A move that the server refused in the middle of a check came back to the Inbox. **Not tested:** a full disk, updating with a broken-off download on the disk, and a real mail server.
+
+## 2026-12-23 - BFS: making a volume cleans up after itself
+
+**Problem ([#5524](https://github.com/r5-operating-system/r5os/issues/5524)).** Every time a BFS volume was made, by DriveSetup or the installer, `Volume::Initialize()` left its journal, the root folder, the index nodes and an attribute cookie in memory. By reading the code: the journal also has a kernel thread, "bfs log flusher". That thread stayed too, waiting until the next start, with a pointer to a volume that was gone. Old Haiku code; the timed flush of R5 made the thread more active.
+
+**What changed.** `Volume::Initialize()` in `distro/kernel/.../bfs/Volume.cpp` deletes them itself, also when it fails halfway: after the transaction has ended and before the block cache goes. `CreateVolumeID()` deletes its cookie. It also returns the error when the last sync fails. Before, a disk that refused those writes was reported as formatted. Going on after that error would also let a later write use the deleted journal. `scripts/quality/lsan-initialize.supp`, which hid these leaks from the host test, is gone.
+
+**Tested.** On the host with AddressSanitizer and LeakSanitizer: the BFS volume test passes without that file. Volumes of 2, 5 and 40 MB, with three block sizes and one without indices, are made without a leak; the old code leaks in each. A failure forced just before and just after the end of the transaction leaves nothing behind and reads no freed memory. New in the BFS test: an initialize on a disk that refuses the writes behind the log must fail; without the check it reports success. `Volume.cpp` compiles with the cross compiler. In QEMU: a spare disk was made as BFS five times in a row. There was one "bfs log flusher" thread after each time, two while the new volume was mounted, and one again after unmounting. A file on the volume reads back. **Not tested:** a disk with write errors in R5; the old code was not run there either. The compile check on GitHub now leaves out `src/tools/fs_shell`, which it cannot build without FUSE; the host tests build those sources. **Limits:** two older faults remain. A failed initialize can panic the kernel once the first folder is made ([#5866](https://github.com/r5-operating-system/r5os/issues/5866), from reading the code), and a partition just larger than the log makes it read a NULL volume ([#5867](https://github.com/r5-operating-system/r5os/issues/5867), seen on the host).
+
+## 2026-12-23 - launch_daemon: a removed launch event is logged as removed
+
+**Problem ([#5845](https://github.com/r5-operating-system/r5os/issues/5845)).** When a program took back a launch event, launch_daemon wrote "External event registered" in its log. The event itself stayed in memory. If two programs had an event with the same name, removing one also took the short name from the other. Old Haiku code.
+
+**What changed.** `_HandleUnregisterLaunchEvent()` in `distro/rest/.../launch/LaunchDaemon.cpp` logs "External event unregistered", deletes the event, and takes the short name only when it belongs to that event. An event that was not registered is not logged; the reply stays the same.
+
+**Tested.** The changed function ran on the host with small stand-ins and AddressSanitizer. `LaunchDaemon.cpp` compiles with the cross compiler. In QEMU: after the mount server was told to quit, `launch_roster log` says that `initial_volumes_mounted` was unregistered, and registered again when the server came back. **Limit:** a program that registers its event again does not reach the jobs that were waiting for it ([#5873](https://github.com/r5-operating-system/r5os/issues/5873), from reading the code).
+
+## 2026-12-23 - Writan: text from an input method looks like the document
+
+**Problem.** Writan showed the words that an input method composes in the system font, at about the height of the caret. When they were confirmed they took the document's font, and jumped ([#4925](https://github.com/r5-operating-system/r5os/issues/4925)). With dark colours they were also in a dark box on the white page.
+
+**What changed.**
+
+- The composed text is laid out and drawn by the document's own layout: font, size, bold, italic, colour, highlight, spacing, and the colour of a tracked change. It is on the baseline of its line, and goes with the zoom. The line under it stays until it is confirmed.
+- In a paragraph from right to left it goes to the left of the caret.
+- The places that the input method gets for its own window come from the same layout.
+- `DocumentLayout::DrawText()` is split: the part that draws a run (`_DrawRun()`) and the highlight (`_DrawHighlight()`) are functions now, so there is one way to draw text.
+
+**Limits.** The composed text is one line on top of the text after the caret, as before: that text moves aside, and a long line is broken, when the words are confirmed. A line also gets higher only then, for example with a larger font. In an equation, it has the font of the text around the equation, not the slanted letters of the formula.
+
+**Tested.** The changed files compile with the cross compiler. In QEMU, with input method messages from `WritanGuestTool`: a Latin and a Japanese word in the default font, and both in 24 points, bold and red. Only the line under the text goes away when it is confirmed. Text that is larger than its line makes the line higher only then. Save as PDF has the Latin text as before; Japanese text is slanted there, with and without this change. **Not tested:** dark mode, zoom, tracked changes, Escape, and Arabic text.
+
+## 2026-12-23 - btrfs and Intel Wi-Fi: three variables that could be read before they were set
+
+**Problem.** The compiler warns about variables that may be used before they are set ([#5551](https://github.com/r5-operating-system/r5os/issues/5551)). Six of those warnings are in files under `distro/`; three were real.
+
+- **btrfs, `BTree::RemoveEntries()`** ignored the error when an entry could not be read. When memory ran out it still removed the item, with a length nobody had set, and its caller then used a pointer that was NULL.
+- **btrfs, `BTree::InsertEntries()`** ignored the same error, so new items could be written at a random place in the block. Only a damaged tree gets there.
+- **Intel Wi-Fi (`iaxwifi200`):** a buffer size above 244 in the firmware file wrapped around, no buffer was tried, and the function returned whatever was in `err`.
+
+**What changed.** btrfs returns the error; `RemoveEntries()` does so before it changes anything. The Wi-Fi driver goes on without the debug buffer, as it does for a size that is too big.
+
+**False alarms, left as they are.** The three in malloc. In `realloc()` the variables are set and used under the same setting. In `unmap()` the cache would need fewer than four slots, and R5 always has 64, because it does not read `MALLOC_OPTIONS`.
+
+**Tested.** Both files compile with the cross compiler; the three warnings show with the old files and not with the new ones. Built into an image: the build log has no `uninitialized` warning for these two files. **Not tested:** on a btrfs disk or on Wi-Fi hardware.
+
+## 2026-12-23 - Tracker: an alert about one program no longer holds up the next
+
+**Problem.** While Tracker showed "Could not open ...", the Deskbar menu started nothing else. After Cancel the programs that had been chosen came up. The menu hands each program to Tracker, and Tracker starts them all on one thread (`LaunchLooper`). That thread waited in the alert until a button was pressed. Haiku has the same design; the R5 menu is not the cause.
+
+**What changed.** The alert gets a thread of its own, and the launches still run one after another on the launch looper. This is for every alert of a failed launch, also the ones with Find and with "Should this be fixed?". The alert for a link that leads nowhere had the same mistake in a worse place, the main thread of Tracker, and is fixed too. When the Deskbar starts a program itself, because Tracker is not running, its main thread no longer waits either.
+
+**Tested.** `FSUtils.cpp` and `Tracker.cpp` compile with the cross compiler. In QEMU, with `scripts/launch-alert-guest.sh`: StyledEdit started one second after a broken program put up its alert, and ShowImage one second after the alert of a broken link. A text file marked as executable opens in StyledEdit after Proceed.
+
+## 2026-12-23 - Sendan: replies and forwards keep the pictures of the message
+
+**Problem.** The pictures inside a mail were gone from the text of a reply or a forward, and a forward had them only as attachments ([#5168](https://github.com/r5-operating-system/r5os/issues/5168)).
+
+**What changed.** Sendan puts each picture of the original back where it was in the quoted or forwarded text, and sends it again as a picture in the text (`multipart/related`), like one from the picture button.
+
+- When the original has pictures in its text, the quote comes from its HTML part, because only that part says where they go. Every other mail is quoted from its plain text, as before.
+- `sendan_html_to_text()` can leave a mark for each `cid:` picture and list their Content-IDs. `sendan_get_attachments()` can also return the HTML part.
+- Each picture gets a Content-ID of this message, never the one the sender chose.
+- The pictures get no card. Delete the quote, and they are not sent. The other attachments of a forward are cards, as before, and so is a picture that R5 cannot show or that the text does not use.
+
+**Limits.** In a mail quoted from its HTML, a link keeps only its text and a list has no bullets. That was already so for mail with only HTML. The reading pane still shows no pictures in the text.
+
+**Tested.** On the host: the changed files compile with the cross compiler, and the new HTML code was run on 13 small texts with AddressSanitizer: odd quotes, `%40`, comments, styles, cut-off tags, and marks that the sender wrote. In QEMU: a sent reply carries the picture inside the text, a reply without the quote does not, and Forward shows the picture and keeps the other attachment as a card. **Not tested:** sending the forwarded message.
+
+## 2026-12-23 - Sendan: a picture stays in a draft
+
+**Problem.** A draft with a picture in the text came back as plain text: the picture was "[red.png]" and all formatting was gone. `BRichTextView` names a picture in the colour of its run, with alpha 7. `BTextView::FlattenRunArray()` always writes alpha 255, so after opening the draft no run named a picture. The text then differed from the file, and Sendan fell back to plain text.
+
+**What changed.**
+
+- `BRichTextView` puts the alpha back in the flattened runs. The draft (`GetContent()`) and the clipboard and drag data both go through this one step. `BTextView::FlattenRunArray()` is the same, because StyledEdit's files and the Be clipboard type use it.
+- Drafts that were saved without the mark open with their picture again. A run becomes a picture only when its colour is the number of a picture saved in the draft, its font has the size of that picture, and it holds nothing but a picture's spaces.
+
+**Limit.** A draft that was opened as plain text and then saved again has lost its picture for good.
+
+**Tested.** `scripts/test-image-runs.cpp` checks the new code (`distro/ui/ImageRuns.h`) on the host, 16 cases, and now runs on every pull request. It uses a stand-in for `BTextView`. `RichTextView.cpp` compiles with the cross compiler. In QEMU: `rich_text_pictures_test` passes with the real view (a draft, an older draft, copy and paste), and a draft with a picture was saved, opened again and sent, with the picture in the mail. That copy and paste lost the picture too comes from reading the code.
+
+## 2026-12-23 - Sendan: "Insert image" works in a new message
+
+**Problem.** The picture button in the format bar was always gray in a new message. `BFormatBar` starts with that button off, and the program has to turn it on. Sendan did that only after Undo took back a message that was being sent. The entry of week 50 describes the button as working; that was wrong.
+
+**What changed.** The compose window turns the button on when it opens.
+
+**Tested.** `ComposeWindow.cpp` compiles with the cross compiler. In QEMU: the button works in a new message, and the picture is put at the caret. **Not tested:** after Undo.
+
+## 2026-12-23 - Sendan: a draft opens in Sendan from Tracker
+
+**Problem.** A draft saved in Sendan and opened in Tracker opened in Haiku's Mail, which shows a picture in the text as "[red.png]". Sendan made itself the program for mail and `mailto:` links, but not for drafts (`text/x-vnd.Be-MailDraft`).
+
+**What changed.** Sendan takes drafts too, by the same rule: only when Haiku Mail, or no program, is chosen for them. Installs that already have Sendan get it the next time Sendan starts. They take only the new type, so mail that someone gave back to Haiku Mail stays there.
+
+**Limit.** Sendan has to be started once. A draft made in Haiku Mail opens in Sendan too. "Open with" still offers Haiku Mail.
+
+**Tested.** `SendanApp.cpp` compiles with the cross compiler. In QEMU: a saved draft opens in Sendan with `open`, which uses the file type as Tracker does. **Not tested:** an installation where Sendan already ran before this change.
+
+## 2026-12-23 - Mail: the only account is the default account
+
+**Problem.** After someone added their only mail account in Online accounts, Sendan could not send: "The message could not be sent: General system error". Only Haiku Mail ever wrote down a default account. Sendan marked no account under From, and the message had none.
+
+**What changed.**
+
+- `BMailSettings::DefaultOutboundAccount()` (R5's copy in `distro/mail`) gives the chosen account when it exists and can send, and else the first account that can. Sendan, Haiku Mail, `BEmailMessage` and the mail daemon all ask it. The call and its header are the same.
+- An account whose mail is turned off in Online accounts does not count, because the mail daemon does not send for it. It is no longer listed under From.
+- Sendan always marks one account under From, and sends with that one. It looks again on Send when accounts were added or removed while the message was open.
+- Sending, the address for a read receipt and the read receipt itself choose the account in one place, `sendan_outbound_account()`.
+- Online accounts writes the default down when an account is added or removed, also through Revert.
+- Without an account, a read receipt now says "There is no mail account to send from yet", as Send already did.
+
+**Limit.** When the chosen account is removed while a message is open, the message goes out from the default account without a question.
+
+**Tested.** The changed files compile with the cross compiler. In QEMU, with one mail account and no default chosen: a new message has that account in From, and it is sent. **Not tested:** two accounts, removing the chosen one, and an account with Mail turned off.
+
+## 2026-12-23 - Tracker: every screen has its wallpaper right after the start
+
+**Problem.** When the desktop starts while a second screen is already on, that screen can stay without a wallpaper ([#5615](https://github.com/r5-operating-system/r5os/issues/5615)). `BDeskWindow::Init()` first ran the inherited `Init()`, which shows the wallpaper and the window, and only then made the list of screens. So the first picture went the old Haiku way: on the main screen only, and without the R5 fields. The views of the other screens were made after that and got no picture until a screen or workspace change, or a new setting. With one screen it is wrong too: a picture saved with Fit, Stretch or Span came back as Fill after a restart, and a picture meant for another screen could be used. This is in R5 since the wallpaper on every screen of 2 December.
+
+**What changed.** Tracker shows the wallpaper again once it knows the screens. The syslog now has lines that start with `Tracker: wallpaper:`: one for each change with every screen, its place and the size and fit of its picture, and one with the reason when the setting cannot be read or a picture does not load. The person's own picture is not named.
+
+**Mistake.** The first version of this change only had the log lines, and in QEMU no line came. That was the lead to the bug: the code for every screen was never reached at the start. The QEMU test of 2 December did see both pictures at the start. Probably a screen change came after Tracker there; that was not looked into.
+
+**Limits.** This explains a bare second screen. If it was the main screen on that day, the cause is still open; the logs of that start are no longer there.
+
+**Tested.** `BackgroundImage.cpp` and `DeskWindow.cpp` compile with the cross compiler. `scripts/multiscreen-wallpaper-guest.sh` has a new step that restarts Tracker while both screens are on. In QEMU with two screens: Tracker sets the picture for both after the start, after its own restart, with Span, and with a solid color on the second screen only; this was read from the new log lines. **Not tested:** on hardware.
+
+## 2026-12-23 - Settings: no lighter box behind labels and check boxes
+
+**Problem.** In Add a printer, by hand, the labels "Address:" and "Name:" stood on a box of another color than the panel around them. A text field and a check box set the window's color on themselves when they are made. Each page had to repaint them one by one, and some were forgotten.
+
+**What changed.** The filled box of the Settings pages (`FilledBox`) now gives its controls the box color itself, as the shared card (`BCard`) already does for the controls on it. Buttons, and controls with a color of their own, stay as they are.
+
+- This also fixes the two check boxes under an account on Online accounts.
+- On Users and accounts, the guest check box had a darker box in dark mode. The page set a color that is not the card's color in dark mode. That line is gone, and the card does it.
+
+**Tested.** On the host: the changed files compile with the cross compiler. In QEMU: Address and Name in Add a printer have no lighter box, and neither has the guest check box on Users and accounts, in light, in dark, and after switching to dark with the page already open. **Not tested:** the check boxes on Online accounts.
+
+## 2026-12-23 - Interface Kit: Vision starts again, the two hidden symbols are back in libbe
+
+**Problem.** Vision did not start: `Could not open "Vision" (Missing symbol: general_info)`. Haiku commit a0d718ce1b (5 Nov 2026) hides `general_info` and `_menu_info_ptr_` on every architecture but gcc 2 x86, and the R5 copy of `InterfaceDefs.cpp` took that over. The HaikuPorts package `vision-0.10.6-2` still imports `general_info` from libbe.
+
+**What changed.** libbe exports and fills both on every architecture again, because R5 keeps the ABI for the same architecture.
+
+**Others of the same kind.** None. The new `scripts/check-package-symbols.py` compares what packages import with what the built system libraries export. It reads only, takes about six seconds, and is meant for after each Haiku sync. On 23 December: 46 libraries, 154 packages, 43617 imports, and `general_info` is the only one a system library lost. It also lists 14 imports that nothing in the tree has: 12 from LZ4 in `zstd_bin`, whose package is not in `download/`, and `major` and `minor` in `gawk`, which Haiku's headers do not have either.
+
+**Limits.** Only packages in `download/` are compared, not everything in HaikuPorts. Symbols that a program looks up by name at run time are not seen.
+
+**Tested.** `InterfaceDefs.cpp` compiles with the cross compiler and the object file has both symbols. The script ran on the shared build tree. In QEMU: Vision starts and connects.
+
+## 2026-12-23 - Online accounts: the three account cards are equally high
+
+**Problem.** Under "Add an account" the card Google was lower (64 pixels) than Microsoft and Other account (80). Its second line is short, so it takes one line where the others take two, and the layout centered it in the row.
+
+**What changed.** The cards take the full height of their row. The disk and partition cards of the installer and the disk cards of the recovery app (copying files) stand in rows of two, and get the same.
+
+**Tested.** The three files compile with the cross compiler. In QEMU, light: the three cards on Add an account are equally high. **Not tested:** the disk cards of the installer and of Recovery.
+
 ## 2026-12-23 - Software update: says so when a channel is not published
 
 **Problem.** When the update channel has no `channel.json` (the server answers 404), Software update showed "GET /channel.json: Interrupted system call". A request that stops at an HTTP error ends with `B_INTERRUPTED`, and the update service looked at that before it looked at the answer of the server.
