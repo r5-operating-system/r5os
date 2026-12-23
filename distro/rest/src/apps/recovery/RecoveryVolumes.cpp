@@ -210,7 +210,7 @@ MainVolume::_TryPartition(int32 id, int32 bootDeviceID)
 		mountedHere = true;
 		// Mount() updates the device, and its partition objects may be made
 		// again: read the partition again by its ID, and ask the mounted
-		// volume for its root, as WorkerThread::_MountPartition() does.
+		// volume for its root, as r5_mount_partition() does.
 		status = roster.GetPartitionWithID(id, &device, &partition);
 		if (status != B_OK) {
 			syslog(LOG_ERR, "Recovery: partition %" B_PRId32 " gone after "

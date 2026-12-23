@@ -273,7 +273,7 @@ GUEST_HOME = "/boot/home/users/user"
 
 # Recovery starts from the boot menu of an installed disk, which only UEFI
 # starts (the installer writes EFI/BOOT/BOOTX64.EFI on the target's EFI
-# partition, WorkerThread::_WriteFallbackLoader()). OVMF from WSL's ovmf
+# partition, r5_write_fallback_loader()). OVMF from WSL's ovmf
 # package, or SHOTS_OVMF (the code file; the variables file beside it).
 OVMF_CODE = os.environ.get("SHOTS_OVMF", "/usr/share/OVMF/OVMF_CODE_4M.fd")
 # The loader opens its menu on Space or Esc, read three times 100 ms apart

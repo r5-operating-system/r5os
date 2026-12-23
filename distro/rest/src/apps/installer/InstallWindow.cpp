@@ -6,17 +6,14 @@
 
 #include "InstallWindow.h"
 
-#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <grp.h>
 #include <math.h>
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <syslog.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
@@ -40,8 +37,6 @@
 #include <LayoutBuilder.h>
 #include <List.h>
 #include <LocaleRoster.h>
-#include <MenuField.h>
-#include <MenuItem.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <NetworkDevice.h>
@@ -49,9 +44,7 @@
 #include <NetworkRoster.h>
 #include <Partition.h>
 #include <Path.h>
-#include <PopUpMenu.h>
 #include <Roster.h>
-#include <ScrollView.h>
 #include <SeparatorView.h>
 #include <SpaceLayoutItem.h>
 #include <StatusBar.h>
@@ -62,27 +55,23 @@
 #include <AccentButton.h>
 #include <ChoiceCard.h>
 #include <Note.h>
-#include <PasswordControl.h>
 #include <R5Admin.h>
 #include <R5IconView.h>
 #include <R5InstallerDeskbar.h>
 #include <R5Security.h>
 #include <R5Storage.h>
-#include <TextField.h>
 #include <WindowEffects.h>
 
 #include <RosterPrivate.h>
 #include <syscalls.h>
 
+#include "AccountPage.h"
 #include "CopyTargets.h"
 #include "InstallerDefs.h"
-#include "LanguageKeymap.h"
 #include "InstallLog.h"
 #include "InstallViews.h"
 #include "EraseAlert.h"
-#include "TimeZoneList.h"
-#include "TimeZoneListItem.h"
-#include "TimeZoneListView.h"
+#include "LocationPage.h"
 #include "WorkerThread.h"
 #include "tracker_private.h"
 
@@ -103,9 +92,6 @@ enum {
 	kMsgNext			= 'r5nx',
 	kMsgBack			= 'r5bk',
 	kMsgCancel			= 'r5cn',
-	kMsgNameChanged		= 'r5nm',
-	kMsgUsernameChanged	= 'r5un',
-	kMsgPasswordChanged	= 'r5pw',
 	kMsgBackupTicked	= 'r5bt',
 	kMsgChange			= 'r5ch',
 	kMsgEraseConfirmed	= 'r5ec',
@@ -115,95 +101,11 @@ enum {
 	kMsgTryAgain		= 'r5ta',
 	kMsgDriveSetup		= 'r5ds',
 	kMsgTryR5			= 'r5tr',
-	kMsgSystemsChecked	= 'r5sy',
-	kMsgChecksDone		= 'r5sd',
 	kMsgCountdown		= 'r5cd',
-	kMsgZoneSearch		= 'r5zs',
-	kMsgZoneChosen		= 'r5zc',
-	kMsgKeymapChosen	= 'r5km',
 	kMsgTestInstall		= 'r5ti'
 };
 
-// UTC is chosen at first (owner, 10 Dec 2026): the zone of Time's list,
-// under <Other>.
-static const char* kDefaultZone = "Etc/GMT";
-
-
-// SystemCheck's answer for one disk layout (InstallDisk::layout).
-struct install_system_names {
-	partition_id		disk;
-	BString				layout;
-	BStringList			names;
-	bool				started;
-	bool				checked;
-};
-
-
-// The disks the check thread looks at, and where it sends the answers.
-struct install_check_job {
-	BMessenger			target;
-	int32*				stop;
-	BMessage			disks;
-		// "disk" and "layout", one of each per disk
-};
-
-
-/*!	Sends the check thread's answer to the window. The window waits for
-	this thread in _StopSystemChecks(), also in its destructor, while it
-	reads no messages; a send without a time-out would wait for ever when
-	the window's queue is full (disk and roster notices come in while a
-	check mounts). So it tries in steps and gives up once the window asked
-	it to stop: the answer is not needed then.
-*/
-static void
-install_check_send(install_check_job* job, BMessage* message)
-{
-	static const bigtime_t kStep = 250000;
-	while (job->target.SendMessage(message, (BHandler*)NULL, kStep)
-			== B_TIMED_OUT) {
-		if (atomic_get(job->stop) != 0)
-			return;
-	}
-}
-
-
 // #pragma mark - Small helpers
-
-
-// The gray small text (#64748b in the mockup).
-static BStringView*
-small_text(const char* name, const char* text)
-{
-	return new InstallLabel(name, text, 11.5f, false, 160);
-}
-
-
-// A hint under a field (password strength, why a username is refused):
-// wrapped, as InstallText, and always two lines high, so a long hint in
-// any language is shown whole and a change of text never moves the layout
-// (independent review of #5027).
-static InstallText*
-hint_text(const char* name, const char* text)
-{
-	InstallText* view = new InstallText(name, text, 11.5f, false, 160);
-	float height = view->LinesHeight(2);
-	view->SetExplicitMinSize(BSize(0, height));
-	view->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, height));
-	return view;
-}
-
-
-static BStringView*
-form_label(const char* text)
-{
-	// Regular weight, as the labels of Recovery's sign in (lead's review
-	// of the mockups, 8 Dec 2026).
-	BStringView* view = new InstallLabel(NULL, text, 13, false, 219);
-	view->SetAlignment(B_ALIGN_RIGHT);
-	view->SetExplicitMinSize(BSize(install_px(150), B_SIZE_UNSET));
-	view->SetExplicitMaxSize(BSize(install_px(150), B_SIZE_UNSET));
-	return view;
-}
 
 
 static void
@@ -213,35 +115,6 @@ remove_children(BView* parent)
 		child->RemoveSelf();
 		delete child;
 	}
-}
-
-
-// A login name as Users & Accounts accepts it: a lowercase letter first,
-// then lowercase letters, digits, "-" and "_", at most 32 characters.
-// The login rule and the suggestion are libr5admin's, as in Settings and
-// Sign in (r5_admin_valid_login_name(), r5_admin_suggest_login_name()).
-static BString
-suggest_username(const char* realName)
-{
-	char buffer[32];
-	if (r5_admin_suggest_login_name(realName, buffer, sizeof(buffer)) != B_OK)
-		return BString();
-	return BString(buffer);
-}
-
-
-// The keymap in use with its name as the keymap list shows it.
-static BString
-keymap_display_name()
-{
-	BString current = BPrivate::CurrentKeymapName();
-	BPrivate::KeymapChoiceList keymaps(60);
-	BPrivate::GetKeymaps(keymaps);
-	for (int32 i = 0; i < keymaps.CountItems(); i++) {
-		if (current == keymaps.ItemAt(i)->ref.name)
-			return keymaps.ItemAt(i)->name;
-	}
-	return current;
 }
 
 
@@ -258,8 +131,6 @@ InstallWindow::InstallWindow(const BMessage* state)
 		install_window_flags(B_NOT_RESIZABLE | B_NOT_ZOOMABLE
 			| B_ASYNCHRONOUS_CONTROLS)),
 	fScreen(-1),
-	fUsernameEdited(false),
-	fZoneID(kDefaultZone),
 	fDoneText(NULL),
 	fDoneStartMenu(NULL),
 	fDoneCommand(NULL),
@@ -270,8 +141,6 @@ InstallWindow::InstallWindow(const BMessage* state)
 	fChosenOffset(-1),
 	fMode(R5_INSTALL_ERASE_DISK),
 	fNextToWindows(false),
-	fCheckThread(-1),
-	fStopChecks(0),
 	fWorker(NULL),
 	fCancelSemaphore(-1),
 	fInstalling(false),
@@ -288,8 +157,10 @@ InstallWindow::InstallWindow(const BMessage* state)
 	fScreens->AddView(_BuildHow());
 	fScreens->AddView(_BuildDisk());
 	fScreens->AddView(_BuildPartition());
-	fScreens->AddView(_BuildAccount());
-	fScreens->AddView(_BuildLocation());
+	fAccountPage = new AccountPage();
+	fScreens->AddView(fAccountPage);
+	fLocationPage = new LocationPage(this);
+	fScreens->AddView(fLocationPage);
 	fScreens->AddView(_BuildOverview());
 	fScreens->AddView(_BuildInstalling());
 	fScreens->AddView(_BuildFailed());
@@ -374,7 +245,7 @@ InstallWindow::~InstallWindow()
 {
 	// A check that is still running finishes its disk first: what it
 	// mounted is unmounted before the window goes.
-	_StopSystemChecks();
+	fSystemChecks.Stop();
 	_SetCancelSemaphore(-1);
 	delete fCountdownRunner;
 	BDiskDeviceRoster().StopWatching(BMessenger(this));
@@ -435,7 +306,7 @@ InstallWindow::_BuildDisk()
 {
 	BGridView* grid = new BGridView(install_px(12), install_px(12));
 	fDiskGrid = grid;
-	fDiskNote = small_text("diskNote",
+	fDiskNote = install_small_text("diskNote",
 		B_TRANSLATE("The installation media is not shown."));
 
 	BView* view = new BView("disk", 0);
@@ -470,234 +341,10 @@ InstallWindow::_BuildPartition()
 		.AddGlue()
 		.AddGroup(B_HORIZONTAL, install_px(10), 0.0f)
 			.Add(fDriveSetupButton)
-			.Add(small_text("driveSetupNote",
+			.Add(install_small_text("driveSetupNote",
 				B_TRANSLATE("Opens DriveSetup.")))
 			.AddGlue()
 		.End();
-	return view;
-}
-
-
-BView*
-InstallWindow::_BuildAccount()
-{
-	// T14, P11. The hint under the strength bar comes from
-	// BPasswordStrengthBar::HintFor().
-	fNameField = new BTextField("name", NULL);
-	fNameField->SetCompact(true);
-	fNameField->SetModificationMessage(new BMessage(kMsgNameChanged));
-	fUsernameField = new BTextField("username", NULL);
-	fUsernameField->SetCompact(true);
-	fUsernameField->SetModificationMessage(
-		new BMessage(kMsgUsernameChanged));
-	fPasswordField = new BPasswordControl("password", "", "", NULL);
-	fPasswordField->SetModificationMessage(
-		new BMessage(kMsgPasswordChanged));
-	fConfirmField = new BPasswordControl("confirm", "", "", NULL);
-	fConfirmField->SetPlaceholder(B_TRANSLATE("Type it again"));
-	// The mockup (n3) has the eye only on the first password.
-	fConfirmField->SetShowsRevealButton(false);
-	fConfirmField->SetModificationMessage(
-		new BMessage(kMsgPasswordChanged));
-	// All four fields have the height of the compact name field; the eye
-	// stays inside (it is centered in the field).
-	float fieldHeight = fNameField->MinSize().height;
-	fPasswordField->SetExplicitMinSize(BSize(B_SIZE_UNSET, fieldHeight));
-	fPasswordField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, fieldHeight));
-	fConfirmField->SetExplicitMinSize(BSize(B_SIZE_UNSET, fieldHeight));
-	fConfirmField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, fieldHeight));
-	fNameField->SetExplicitMaxSize(BSize(B_SIZE_UNSET, fieldHeight));
-
-	fStrength = new BPasswordStrengthBar("strength");
-	fStrength->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(4)));
-	fStrength->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, install_px(4)));
-	fStrengthHint = hint_text("hint", BPasswordStrengthBar::HintFor(0));
-
-	BView* passwordColumn = new BView("passwordColumn", 0);
-	// The field's frame sits inside its focus ring: the frame inset plus
-	// the ring's outer pixel, which the control look draws inside the
-	// frame rect (libr5ui, #5321). The bar is inset the same, so it starts
-	// and ends with the frame.
-	float frameLeft, frameRight;
-	fPasswordField->GetFrameInsets(&frameLeft, NULL, &frameRight, NULL);
-	BLayoutBuilder::Group<>(passwordColumn, B_VERTICAL, 0)
-		.Add(fPasswordField)
-		.AddStrut(install_px(6))
-		.AddGroup(B_HORIZONTAL, 0)
-			.SetInsets(frameLeft + 1, 0, frameRight + 1, 0)
-			.Add(fStrength)
-		.End()
-		.AddStrut(install_px(4))
-		.Add(fStrengthHint);
-	// Each column is exactly as high as its parts. Without a maximum the
-	// grid gave these two rows part of the page's free height, and the
-	// rows under them moved down (lead's review of the mockups, 8 Dec
-	// 2026: about 50 pixels too much under Username and the hint).
-	float passwordHeight = fieldHeight + install_px(6) + install_px(4)
-		+ install_px(4) + fStrengthHint->ExplicitMinSize().height;
-	passwordColumn->SetExplicitMinSize(BSize(B_SIZE_UNSET, passwordHeight));
-	passwordColumn->SetExplicitMaxSize(BSize(B_SIZE_UNSET, passwordHeight));
-
-	// Why a username is refused, in the style of the strength hint
-	// (owner, 7 Dec 2026): the reason comes from libr5admin. The hint is
-	// never hidden: an empty hint keeps its two lines, so the rows below
-	// do not move when a reason appears or goes (owner, 8 Dec 2026).
-	fUsernameHint = hint_text("usernameHint", "");
-	BView* usernameColumn = new BView("usernameColumn", 0);
-	BLayoutBuilder::Group<>(usernameColumn, B_VERTICAL, 0)
-		.Add(fUsernameField)
-		.AddStrut(install_px(4))
-		.Add(fUsernameHint);
-	float usernameHeight = fieldHeight + install_px(4)
-		+ fUsernameHint->ExplicitMinSize().height;
-	usernameColumn->SetExplicitMinSize(BSize(B_SIZE_UNSET, usernameHeight));
-	usernameColumn->SetExplicitMaxSize(BSize(B_SIZE_UNSET, usernameHeight));
-
-	BGridView* form = new BGridView(install_px(14), install_px(12));
-	BGridLayout* grid = form->GridLayout();
-	BStringView* labels[4] = {
-		form_label(B_TRANSLATE("Your name")),
-		form_label(B_TRANSLATE("Username")),
-		form_label(B_TRANSLATE("Password")),
-		form_label(B_TRANSLATE("Confirm password"))
-	};
-	// Each label keeps its own height (BStringView draws its baseline at
-	// the bottom of its frame, it does not centre the text) and sits in
-	// the middle of a box exactly as high as a field, at the top of its
-	// row: the text is centred on the field, not on the hint under it
-	// (lead's review of build w29, 8 Dec 2026).
-	BGroupView* labelBoxes[4];
-	for (int32 i = 0; i < 4; i++) {
-		labels[i]->SetExplicitAlignment(
-			BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
-		labelBoxes[i] = new BGroupView(B_VERTICAL, 0);
-		labelBoxes[i]->GroupLayout()->AddView(labels[i]);
-		labelBoxes[i]->SetExplicitMinSize(
-			BSize(install_px(150), fieldHeight));
-		labelBoxes[i]->SetExplicitMaxSize(
-			BSize(install_px(150), fieldHeight));
-		labelBoxes[i]->SetExplicitAlignment(
-			BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
-	}
-	grid->AddView(labelBoxes[0], 0, 0);
-	grid->AddView(fNameField, 1, 0);
-	grid->AddView(labelBoxes[1], 0, 1);
-	grid->AddView(usernameColumn, 1, 1);
-	grid->AddView(labelBoxes[2], 0, 2);
-	grid->AddView(passwordColumn, 1, 2);
-	grid->AddView(labelBoxes[3], 0, 3);
-	grid->AddView(fConfirmField, 1, 3);
-	// The form keeps one width and the label column keeps its 150 pixels,
-	// so the fields do not move when a hint under them changes (lead's
-	// QEMU test, 8 Dec 2026: they moved about 30 pixels to the right once
-	// text was typed). Before, the form took the width the longest hint
-	// asked for and the grid gave part of it to the label column.
-	grid->SetColumnWeight(0, 0.0f);
-	grid->SetColumnWeight(1, 1.0f);
-	for (int32 i = 0; i < 4; i++)
-		grid->SetMinRowHeight(i, fieldHeight);
-	form->SetExplicitMinSize(BSize(install_px(560), B_SIZE_UNSET));
-	form->SetExplicitMaxSize(BSize(install_px(560), B_SIZE_UNSET));
-
-	BView* view = new BView("account", 0);
-	// The form starts 6 pixels lower (".form" margin-top in the mockup).
-	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
-		.SetInsets(0, install_px(6), 0, 0)
-		.AddGroup(B_HORIZONTAL, 0)
-			.Add(form)
-			.AddGlue()
-		.End()
-		.AddGlue()
-		.Add(small_text("adminNote", B_TRANSLATE("This account is an "
-			"administrator. You can add more accounts later in Settings.")));
-	return view;
-}
-
-
-BView*
-InstallWindow::_BuildLocation()
-{
-	// Mockup n3t and n3s (issue #5222). The list is the Time preference's
-	// (TimeZoneList.cpp); the search field keeps only the zones whose city,
-	// country or region holds the text.
-	fZoneSearch = new BTextField("zoneSearch", NULL);
-	fZoneSearch->SetCompact(true);
-	fZoneSearch->SetPlaceholder(B_TRANSLATE("Search for a city or country"));
-	fZoneSearch->SetModificationMessage(new BMessage(kMsgZoneSearch));
-	float fieldHeight = fZoneSearch->MinSize().height;
-	fZoneSearch->SetExplicitMaxSize(BSize(B_SIZE_UNSET, fieldHeight));
-
-	fZoneList = new TimeZoneListView();
-	fZoneList->SetSelectionMessage(new BMessage(kMsgZoneChosen));
-	BScrollView* zoneScroll = new BScrollView("zoneScroll", fZoneList, 0,
-		false, true);
-	zoneScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, install_px(186)));
-	zoneScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, install_px(186)));
-	fZoneLine = small_text("zoneLine", "");
-
-	BView* zoneColumn = new BView("zoneColumn", 0);
-	BLayoutBuilder::Group<>(zoneColumn, B_VERTICAL, 0)
-		.Add(fZoneSearch)
-		.AddStrut(install_px(8))
-		.Add(zoneScroll)
-		.AddStrut(install_px(6))
-		.Add(fZoneLine);
-
-	fAutoTime = new BCheckBox("autoTime",
-		B_TRANSLATE("Set the time automatically"), NULL);
-	BFont tickFont = install_font(13, true);
-	fAutoTime->SetFont(&tickFont);
-	fAutoTime->SetValue(B_CONTROL_ON);
-
-	BPopUpMenu* keymapMenu = new BPopUpMenu("keymap", true, true);
-	fKeymapField = new BMenuField("keymapField", NULL, keymapMenu);
-	fKeymapField->SetExplicitMaxSize(BSize(install_px(260), B_SIZE_UNSET));
-	_FillKeymapMenu();
-
-	BGridView* form = new BGridView(install_px(14), install_px(12));
-	BGridLayout* grid = form->GridLayout();
-	// The labels as on the account screen: in a box as high as a field, at
-	// the top of their row.
-	BStringView* labels[2] = {
-		form_label(B_TRANSLATE("Location")),
-		form_label(B_TRANSLATE("Keyboard"))
-	};
-	float labelHeights[2] = {
-		fieldHeight,
-		fKeymapField->MinSize().height
-	};
-	BGroupView* labelBoxes[2];
-	for (int32 i = 0; i < 2; i++) {
-		labels[i]->SetExplicitAlignment(
-			BAlignment(B_ALIGN_RIGHT, B_ALIGN_MIDDLE));
-		labelBoxes[i] = new BGroupView(B_VERTICAL, 0);
-		labelBoxes[i]->GroupLayout()->AddView(labels[i]);
-		labelBoxes[i]->SetExplicitMinSize(
-			BSize(install_px(150), labelHeights[i]));
-		labelBoxes[i]->SetExplicitMaxSize(
-			BSize(install_px(150), labelHeights[i]));
-		labelBoxes[i]->SetExplicitAlignment(
-			BAlignment(B_ALIGN_USE_FULL_WIDTH, B_ALIGN_TOP));
-	}
-	grid->AddView(labelBoxes[0], 0, 0);
-	grid->AddView(zoneColumn, 1, 0);
-	grid->AddView(fAutoTime, 1, 1);
-	grid->AddView(labelBoxes[1], 0, 2);
-	grid->AddView(fKeymapField, 1, 2);
-	grid->SetColumnWeight(0, 0.0f);
-	grid->SetColumnWeight(1, 1.0f);
-	form->SetExplicitMinSize(BSize(install_px(600), B_SIZE_UNSET));
-	form->SetExplicitMaxSize(BSize(install_px(600), B_SIZE_UNSET));
-
-	BView* view = new BView("location", 0);
-	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
-		.SetInsets(0, install_px(6), 0, 0)
-		.AddGroup(B_HORIZONTAL, 0, 0.0f)
-			.Add(form)
-			.AddGlue()
-		.End()
-		.AddGlue();
-	_FillZoneList();
 	return view;
 }
 
@@ -763,7 +410,7 @@ InstallWindow::_BuildOverview()
 
 	// Owner, 7 Dec 2026: started from Try R5, the overview says when
 	// other programs are open.
-	fOpenPrograms = small_text("openPrograms",
+	fOpenPrograms = install_small_text("openPrograms",
 		B_TRANSLATE("Other programs are open. Save your work first: the "
 			"computer restarts after the installation."));
 
@@ -812,7 +459,7 @@ InstallWindow::_BuildFailed()
 	// T12, P17, P19.
 	fFailureNote = new BNote("");
 	fFailureNote->SetKind(B_NOTE_ERROR);
-	fFailureDetail = small_text("detail", "");
+	fFailureDetail = install_small_text("detail", "");
 
 	BView* view = new BView("failed", 0);
 	BLayoutBuilder::Group<>(view, B_VERTICAL, install_px(12))
@@ -944,16 +591,13 @@ InstallWindow::_Show(int32 screen)
 		case kScreenAccount:
 			fHeader->SetTitle(B_TRANSLATE("Create your account"));
 			fSteps->SetCurrent(2);
-			fNameField->MakeFocus(true);
+			fAccountPage->FocusName();
 			break;
 		case kScreenLocation:
 			fHeader->SetTitle(
 				B_TRANSLATE("Choose your location and keyboard"));
 			fSteps->SetCurrent(3);
-			fZoneSearch->MakeFocus(true);
-			// Laid out now: the chosen zone in sight, as Time does in
-			// DoLayout().
-			fZoneList->ScrollToSelection();
+			fLocationPage->Shown();
 			break;
 		case kScreenOverview:
 			fHeader->SetTitle(B_TRANSLATE("Check and install"));
@@ -1071,10 +715,10 @@ InstallWindow::_UpdateNextButton()
 			enabled = enabled && _ChosenPartition() != NULL;
 			break;
 		case kScreenAccount:
-			enabled = enabled && _AccountIsValid();
+			enabled = enabled && fAccountPage->IsValid();
 			break;
 		case kScreenLocation:
-			enabled = enabled && !fZoneID.IsEmpty();
+			enabled = enabled && fLocationPage->HasZone();
 			break;
 		case kScreenBefore:
 			enabled = geteuid() == 0;
@@ -1082,7 +726,7 @@ InstallWindow::_UpdateNextButton()
 		case kScreenOverview:
 			// The password is not kept when the window is rebuilt in another
 			// language (audit 9 Dec, A11).
-			enabled = enabled && _AccountIsValid()
+			enabled = enabled && fAccountPage->IsValid()
 				&& fBackupTick->Value() == B_CONTROL_ON
 				&& _ChosenDisk() != NULL
 				&& (fMode == R5_INSTALL_ERASE_DISK
@@ -1202,9 +846,17 @@ InstallWindow::_ScanDisks()
 	if (status != B_OK)
 		install_log("Disks: scan failed: %s", strerror(status));
 
-	_ApplySystemNames();
+	fSystemChecks.Apply(fDisks);
 	_DisksChanged();
 	_CheckSystems();
+}
+
+
+void
+InstallWindow::_CheckSystems()
+{
+	fSystemChecks.Start(fDisks, BMessenger(this),
+		!fInstalling && !fDriveSetupRunning && !fDone);
 }
 
 
@@ -1236,90 +888,6 @@ InstallWindow::_DisksChanged()
 	else if (fScreen == kScreenOverview)
 		_FillOverview();
 	_UpdateNextButton();
-}
-
-
-/*!	"Windows", "Windows and Ubuntu", "Windows, Ubuntu and Fedora" (P22),
-	through the catalog.
-*/
-static BString
-install_system_list(const BStringList& names)
-{
-	int32 count = names.CountStrings();
-	if (count == 0)
-		return BString();
-	BString list = names.StringAt(0);
-	for (int32 i = 1; i < count; i++) {
-		BString pattern = i == count - 1
-			? B_TRANSLATE_COMMENT("%1 and %2", "The last two names in a list "
-				"of operating systems: \"Windows and Ubuntu\"")
-			: B_TRANSLATE_COMMENT("%1, %2", "Two names in a list of "
-				"operating systems: \"Windows, Ubuntu\"");
-		// One pass over the pattern: a name that holds "%2" stays as it is.
-		BString joined;
-		for (int32 j = 0; j < pattern.Length(); j++) {
-			if (pattern[j] == '%' && j + 1 < pattern.Length()
-				&& (pattern[j + 1] == '1' || pattern[j + 1] == '2')) {
-				joined << (pattern[j + 1] == '1'
-					? list : names.StringAt(i));
-				j++;
-			} else
-				joined << pattern[j];
-		}
-		list = joined;
-	}
-	return list;
-}
-
-
-/*!	Puts SystemCheck's answers on the disks of the last scan: the names on
-	the disk card and the overview (B8, P7, P21). A system found only by
-	the check (a Windows that is not mounted, a Linux by its start folder)
-	makes the disk one with another system, as the scan's own finds do.
-*/
-void
-InstallWindow::_ApplySystemNames()
-{
-	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
-		InstallDisk* disk = fDisks.DiskAt(i);
-		install_system_names* entry = NULL;
-		for (int32 j = 0; j < fSystemNames.CountItems(); j++) {
-			install_system_names* item = fSystemNames.ItemAt(j);
-			if (item->disk == disk->id && item->layout == disk->layout) {
-				entry = item;
-				break;
-			}
-		}
-		if (entry == NULL || !entry->checked || entry->names.IsEmpty())
-			continue;
-		disk->systems = entry->names;
-		disk->contents = install_system_list(entry->names);
-		bool onlyWindows = true;
-		for (int32 j = 0; j < entry->names.CountStrings(); j++) {
-			if (entry->names.StringAt(j) != "Windows")
-				onlyWindows = false;
-		}
-		if (entry->names.HasString("Windows"))
-			disk->hasWindows = true;
-		// Next to Windows, as DiskList::Scan() decides: Windows alone, and
-		// the scan found no other system either (a Windows the scan did not
-		// see makes otherSystem true only here).
-		disk->nextToWindows = onlyWindows && disk->hasWindows
-			&& disk->hasESP && (disk->nextToWindows || !disk->otherSystem);
-		if (!disk->otherSystem || !disk->nextToWindows) {
-			// "Choose a partition myself" stays gray on a disk with another
-			// system (owner, 7 Dec 2026), as DiskList::Scan() decides; next
-			// to Windows its free space can still be used (owner, 14 Dec
-			// 2026).
-			disk->otherSystem = true;
-			for (int32 j = 0; j < disk->partitions.CountItems(); j++) {
-				InstallPartition* card = disk->partitions.ItemAt(j);
-				bool usable = card->freeSpace && disk->nextToWindows;
-				card->selectable = usable && card->fits;
-				card->tooSmall = usable && !card->fits;
-			}
-		}
-	}
 }
 
 
@@ -1406,174 +974,6 @@ InstallWindow::_UpdateNextToCard()
 	fNextToCard->SetSummary(summary.String());
 	if (fNextToCard->IsHidden(fNextToCard))
 		fNextToCard->Show();
-}
-
-
-/*!	Starts SystemCheck for the disks of the last scan whose layout it has
-	not seen. It mounts NTFS and EFI partitions read-only and unmounts them
-	again; the scan that follows such a mount finds the layout here and
-	does not start it again. Nothing runs while installing or while
-	DriveSetup is open.
-*/
-void
-InstallWindow::_CheckSystems()
-{
-	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
-		InstallDisk* disk = fDisks.DiskAt(i);
-		bool known = false;
-		for (int32 j = 0; j < fSystemNames.CountItems(); j++) {
-			install_system_names* item = fSystemNames.ItemAt(j);
-			if (item->disk == disk->id && item->layout == disk->layout) {
-				known = true;
-				break;
-			}
-		}
-		if (known)
-			continue;
-		install_system_names* entry = new(std::nothrow) install_system_names;
-		if (entry == NULL)
-			return;
-		entry->disk = disk->id;
-		entry->layout = disk->layout;
-		entry->started = false;
-		entry->checked = false;
-		if (!fSystemNames.AddItem(entry)) {
-			delete entry;
-			return;
-		}
-	}
-	if (fCheckThread >= 0 || fInstalling || fDriveSetupRunning || fDone)
-		return;
-
-	install_check_job* job = new(std::nothrow) install_check_job;
-	if (job == NULL)
-		return;
-	job->target = BMessenger(this);
-	job->stop = &fStopChecks;
-	BList started;
-	for (int32 i = 0; i < fDisks.CountDisks(); i++) {
-		InstallDisk* disk = fDisks.DiskAt(i);
-		for (int32 j = 0; j < fSystemNames.CountItems(); j++) {
-			install_system_names* item = fSystemNames.ItemAt(j);
-			if (item->disk != disk->id || item->layout != disk->layout
-				|| item->started) {
-				continue;
-			}
-			job->disks.AddInt32("disk", item->disk);
-			job->disks.AddString("layout", item->layout);
-			item->started = true;
-			started.AddItem(item);
-		}
-	}
-	if (started.IsEmpty()) {
-		delete job;
-		return;
-	}
-	atomic_set(&fStopChecks, 0);
-	fCheckThread = spawn_thread(&_CheckSystemsThread, R5_INSTALLER_CHECK_THREAD,
-		B_LOW_PRIORITY, job);
-	if (fCheckThread < 0 || resume_thread(fCheckThread) != B_OK) {
-		install_log("SystemCheck: could not start: %s",
-			strerror(fCheckThread < 0 ? fCheckThread : B_ERROR));
-		if (fCheckThread >= 0)
-			kill_thread(fCheckThread);
-		fCheckThread = -1;
-		delete job;
-		for (int32 i = 0; i < started.CountItems(); i++)
-			((install_system_names*)started.ItemAt(i))->started = false;
-	}
-}
-
-
-/*!	The check thread: one SystemCheck per disk, one log line each with the
-	time it took. Only reads; SystemCheck unmounts what it mounted, also
-	when a check fails.
-*/
-status_t
-InstallWindow::_CheckSystemsThread(void* data)
-{
-	install_check_job* job = (install_check_job*)data;
-	partition_id disk;
-	for (int32 i = 0; job->disks.FindInt32("disk", i, &disk) == B_OK; i++) {
-		if (atomic_get(job->stop) != 0)
-			break;
-		bigtime_t start = system_time();
-		BStorageKit::BSystemCheck check(disk,
-			BStorageKit::B_SYSTEM_CHECK_MAY_MOUNT);
-		bigtime_t took = (system_time() - start) / 1000;
-
-		BMessage reply(kMsgSystemsChecked);
-		reply.AddInt32("disk", disk);
-		reply.AddString("layout", job->disks.GetString("layout", i, ""));
-		BString names;
-		for (int32 j = 0; check.InitCheck() == B_OK
-				&& j < check.CountSystems(); j++) {
-			const char* name = check.SystemAt(j)->name.String();
-			reply.AddString("name", name);
-			if (j > 0)
-				names << ", ";
-			names << name;
-		}
-		reply.AddInt32("status", check.InitCheck());
-		syslog(LOG_INFO, "Installer: SystemCheck: disk %" B_PRId32 " took %"
-			B_PRIdBIGTIME " ms, %s: %s", disk, took,
-			strerror(check.InitCheck()),
-			names.Length() > 0 ? names.String() : "no other system");
-		install_log("SystemCheck: disk %" B_PRId32 " took %" B_PRIdBIGTIME
-			" ms, %s: %s", disk, took, strerror(check.InitCheck()),
-			names.Length() > 0 ? names.String() : "no other system");
-		install_check_send(job, &reply);
-	}
-	BMessage done(kMsgChecksDone);
-	done.AddInt32("thread", find_thread(NULL));
-	install_check_send(job, &done);
-	delete job;
-	return B_OK;
-}
-
-
-void
-InstallWindow::_SystemsChecked(const BMessage* message)
-{
-	partition_id disk = message->GetInt32("disk", -1);
-	const char* layout = message->GetString("layout", "");
-	for (int32 i = 0; i < fSystemNames.CountItems(); i++) {
-		install_system_names* item = fSystemNames.ItemAt(i);
-		if (item->disk != disk || item->layout != layout)
-			continue;
-		item->checked = true;
-		item->names.MakeEmpty();
-		const char* name;
-		for (int32 j = 0; message->FindString("name", j, &name) == B_OK; j++)
-			item->names.Add(name);
-		break;
-	}
-	if (fInstalling || fDone || fScreen > kScreenOverview)
-		return;
-	_ApplySystemNames();
-	_DisksChanged();
-}
-
-
-/*!	Stops the check thread before the worker writes and before the window
-	goes. The disk being checked is finished first, so what it mounted is
-	unmounted again; the disks it did not reach are checked at the next
-	scan.
-*/
-void
-InstallWindow::_StopSystemChecks()
-{
-	atomic_set(&fStopChecks, 1);
-	if (fCheckThread >= 0) {
-		status_t result;
-		wait_for_thread(fCheckThread, &result);
-		fCheckThread = -1;
-	}
-	for (int32 i = 0; i < fSystemNames.CountItems(); i++) {
-		install_system_names* item = fSystemNames.ItemAt(i);
-		if (!item->checked)
-			item->started = false;
-	}
 }
 
 
@@ -1817,218 +1217,6 @@ InstallWindow::_ChosenPartition() const
 }
 
 
-// #pragma mark - Account
-
-
-void
-InstallWindow::_NameChanged()
-{
-	if (!fUsernameEdited) {
-		BString suggestion = suggest_username(fNameField->Text());
-		fUsernameField->SetText(suggestion.String());
-	}
-	_UpdateUsernameHint();
-	_UpdateNextButton();
-}
-
-
-void
-InstallWindow::_UsernameChanged()
-{
-	// Typed by the person, not the suggestion: keep it from now on.
-	BString suggestion = suggest_username(fNameField->Text());
-	if (suggestion != fUsernameField->Text())
-		fUsernameEdited = true;
-	if (strlen(fUsernameField->Text()) == 0)
-		fUsernameEdited = false;
-	_UpdateUsernameHint();
-	_UpdateNextButton();
-}
-
-
-void
-InstallWindow::_UpdateUsernameHint()
-{
-	// Nothing under an empty field: Next stays off without a reason.
-	const char* text = NULL;
-	if (fUsernameField->Text()[0] != '\0') {
-		switch (r5_admin_check_login_name(fUsernameField->Text())) {
-			case B_OK:
-				// Nor the name of a group (#5046); sudo_server checks the
-				// new disk's group file again when the account is made.
-				if (getgrnam(fUsernameField->Text()) != NULL) {
-					text = B_TRANSLATE("That username is already the name "
-						"of a group.");
-				}
-				break;
-			case B_NAME_IN_USE:
-				text = B_TRANSLATE("This name is reserved for the system.");
-				break;
-			default:
-				text = B_TRANSLATE("Use lowercase letters, digits, - or _.");
-				break;
-		}
-	}
-	fUsernameHint->SetLabelText(text);
-}
-
-
-void
-InstallWindow::_PasswordChanged()
-{
-	int32 strength = BPasswordStrengthBar::StrengthOf(fPasswordField->Text());
-	fStrength->SetStrength(strength);
-	fStrengthHint->SetLabelText(BPasswordStrengthBar::HintFor(strength));
-	const char* confirm = fConfirmField->Text();
-	fConfirmField->SetInvalid(confirm[0] != '\0'
-		&& strncmp(confirm, fPasswordField->Text(), strlen(confirm)) != 0);
-	_UpdateNextButton();
-}
-
-
-bool
-InstallWindow::_AccountIsValid() const
-{
-	BString name(fNameField->Text());
-	name.Trim();
-	// The rules of libr5admin, the same that sudo_server checks before it
-	// writes the account: nothing is refused after the disk is erased.
-	return name.Length() > 0 && r5_admin_valid_real_name(name.String())
-		&& r5_admin_valid_login_name(fUsernameField->Text())
-		&& getgrnam(fUsernameField->Text()) == NULL
-		&& fPasswordField->Text()[0] != '\0'
-		&& strcmp(fPasswordField->Text(), fConfirmField->Text()) == 0;
-}
-
-
-// #pragma mark - Location
-
-
-/*!	Fills the zone list again for the text of the search field, with the
-	chosen zone selected when the search keeps it.
-*/
-void
-InstallWindow::_FillZoneList()
-{
-	// The list lets go of its items first: MakeEmpty() still deselects
-	// them.
-	BList items;
-	for (int32 i = 0; i < fZoneList->FullListCountItems(); i++)
-		items.AddItem(fZoneList->FullListItemAt(i));
-	fZoneList->MakeEmpty();
-	for (int32 i = 0; i < items.CountItems(); i++)
-		delete (TimeZoneListItem*)items.ItemAt(i);
-
-	BString filter(fZoneSearch->Text());
-	filter.Trim();
-	TimeZoneListItem* selected = BPrivate::FillTimeZoneList(fZoneList,
-		fZoneID.String(), filter.String());
-	if (selected != NULL) {
-		if (fZoneLabel.IsEmpty())
-			_SetZoneLabel(selected);
-		fZoneList->Select(fZoneList->IndexOf(selected));
-		fZoneList->ScrollToSelection();
-	}
-	if (fZoneLabel.IsEmpty())
-		fZoneLabel = fZoneID;
-	fZoneLine->SetText(fZoneLabel.String());
-}
-
-
-void
-InstallWindow::_ZoneChosen()
-{
-	// A region or a country with more than one zone is no choice: the
-	// zone chosen before stays.
-	TimeZoneListItem* item = dynamic_cast<TimeZoneListItem*>(
-		fZoneList->ItemAt(fZoneList->CurrentSelection()));
-	if (item == NULL || !item->HasTimeZone())
-		return;
-	fZoneID = item->ID();
-	_SetZoneLabel(item);
-	fZoneLine->SetText(fZoneLabel.String());
-	_UpdateNextButton();
-}
-
-
-/*!	The name of the chosen zone, under the list and on "Check and
-	install": "Netherlands (Amsterdam)", "United States (New York)", or the
-	name in the list alone, such as GMT.
-*/
-void
-InstallWindow::_SetZoneLabel(TimeZoneListItem* item)
-{
-	BString city(item->ID());
-	city.Remove(0, city.FindLast('/') + 1);
-	city.ReplaceAll('_', ' ');
-	TimeZoneListItem* parent = dynamic_cast<TimeZoneListItem*>(
-		fZoneList->Superitem(item));
-	BString name(item->Text());
-	if (item->HasCountry() && city != name)
-		fZoneLabel.SetToFormat("%s (%s)", name.String(), city.String());
-	else if (!item->HasCountry() && parent != NULL
-		&& parent->OutlineLevel() == 1) {
-		fZoneLabel.SetToFormat("%s (%s)", parent->Text(), name.String());
-	} else
-		fZoneLabel = name;
-}
-
-
-/*!	The pill's keymap list (LanguageKeymap.cpp), with the keymap in use
-	marked.
-*/
-void
-InstallWindow::_FillKeymapMenu()
-{
-	BMenu* menu = fKeymapField->Menu();
-	while (BMenuItem* item = menu->RemoveItem((int32)0))
-		delete item;
-
-	BString current = BPrivate::CurrentKeymapName();
-	BPrivate::KeymapChoiceList keymaps(60);
-	BPrivate::GetKeymaps(keymaps);
-	for (int32 i = 0; i < keymaps.CountItems(); i++) {
-		const BPrivate::KeymapChoice* keymap = keymaps.ItemAt(i);
-		BMessage* message = new BMessage(kMsgKeymapChosen);
-		message->AddRef("ref", &keymap->ref);
-		BMenuItem* item = new BMenuItem(keymap->name.String(), message);
-		item->SetMarked(current == keymap->ref.name);
-		menu->AddItem(item);
-	}
-	menu->SetTargetForItems(this);
-}
-
-
-void
-InstallWindow::_KeymapChosen(BMessage* message)
-{
-	// Used at once, as from the pill: root's Key_map, which the
-	// installation copies to Sign in and the new account
-	// (WorkerThread::_CarrySettings()). The pill shows it through
-	// B_KEY_MAP_LOADED.
-	entry_ref ref;
-	if (message->FindRef("ref", &ref) == B_OK
-		&& BPrivate::UseKeymap(ref) != B_OK) {
-		install_log("Location: keymap %s could not be used", ref.name);
-		_FillKeymapMenu();
-	}
-}
-
-
-/*!	"Netherlands (Amsterdam) · set automatically" on "Check and install".
-*/
-BString
-InstallWindow::_LocationLine() const
-{
-	BString line(fZoneLabel);
-	if (fAutoTime->Value() == B_CONTROL_ON) {
-		line << " \xc2\xb7 ";
-		line << B_TRANSLATE("set automatically");
-	}
-	return line;
-}
-
-
 // #pragma mark - Check and install
 
 
@@ -2061,14 +1249,12 @@ InstallWindow::_FillOverview()
 		? kScreenDisk : kScreenPartition);
 	fOverviewChange[1]->SetMessage(change);
 
-	BString name(fNameField->Text());
-	name.Trim();
 	BString account;
 	account.SetToFormat(B_TRANSLATE("%s (%s), administrator"),
-		name.String(), fUsernameField->Text());
+		fAccountPage->RealName().String(), fAccountPage->LoginName());
 	fOverviewValue[2]->SetText(account.String());
-	fOverviewValue[3]->SetText(_LocationLine().String());
-	fOverviewValue[4]->SetText(keymap_display_name().String());
+	fOverviewValue[3]->SetText(fLocationPage->LocationLine().String());
+	fOverviewValue[4]->SetText(fLocationPage->KeymapLine().String());
 	fOverviewValue[5]->SetText(_SettingsLine().String());
 
 	// Next to Windows, also through "Choose a partition myself".
@@ -2386,25 +1572,21 @@ InstallWindow::_StartInstall(const BMessage* confirmed)
 	}
 	choices.AddInt32("source", fDisks.SourcePartition());
 	choices.AddInt64("minimum", fDisks.MinimumSize());
-	BString name(fNameField->Text());
-	name.Trim();
-	choices.AddString("login", fUsernameField->Text());
-	choices.AddString("name", name.String());
+	choices.AddString("login", fAccountPage->LoginName());
+	choices.AddString("name", fAccountPage->RealName());
 	// The password goes only into this message; WorkerThread removes it
 	// after use and it is never logged.
-	choices.AddString("password", fPasswordField->Text());
+	choices.AddString("password", fAccountPage->Password());
 	// The location step (issue #5222). The hardware clock keeps local time
 	// only next to Windows (owner, 10 Dec 2026).
-	choices.AddString("timezone", fZoneID.String());
-	choices.AddBool("time automatically",
-		fAutoTime->Value() == B_CONTROL_ON);
+	fLocationPage->AddChoices(choices);
 	InstallDisk* clockDisk = _ChosenDisk();
 	choices.AddBool("hardware clock local", fMode != R5_INSTALL_ERASE_DISK
 		&& clockDisk != NULL && clockDisk->hasWindows);
 
 	// SystemCheck mounts read-only; the worker mounts and writes. They
 	// never run at the same time.
-	_StopSystemChecks();
+	fSystemChecks.Stop();
 	_SetCancelSemaphore(create_sem(1, "r5 installer cancel"));
 	fWorker->SetLock(fCancelSemaphore);
 	fInstalling = true;
@@ -2577,11 +1759,10 @@ InstallWindow::_InstallFinished(const BMessage* message)
 	fDiskChanged = true;
 	_SetCancelSemaphore(-1);
 	// The password is on the new disk now; it does not stay in the window.
-	fPasswordField->SetText("");
-	fConfirmField->SetText("");
+	fAccountPage->ClearPassword();
 	// Without an entry in the firmware's start menu, or when BootNext
 	// failed, the next start may go to the stick again: Done says where to
-	// choose the disk (WorkerThread::_AddBootEntry(), section 7).
+	// choose the disk (r5_add_boot_entry(), section 7).
 	bool ownFolder = message->GetBool("own folder", false);
 	status_t bootEntry = message->GetInt32("boot entry", B_NOT_SUPPORTED);
 	bool noEntry = message->GetInt32("boot entry number", -1) < 0;
@@ -2679,7 +1860,7 @@ InstallWindow::_SetDriveSetupRunning(bool running)
 	// SystemCheck mounts while DriveSetup changes the disks: it stops, and
 	// the scan when DriveSetup quits starts it again.
 	if (running)
-		_StopSystemChecks();
+		fSystemChecks.Stop();
 	fDriveSetupButton->SetEnabled(!running);
 	fBackButton->SetEnabled(!running);
 	for (int32 i = 0; BView* child = fPartitionGrid->ChildAt(i); i++) {
@@ -2795,12 +1976,9 @@ InstallWindow::_SaveState(BMessage& state) const
 	state.AddInt32("disk", fChosenDisk);
 	state.AddInt32("partition", fChosenPartition);
 	state.AddInt64("offset", fChosenOffset);
-	state.AddString("name", fNameField->Text());
-	state.AddString("login", fUsernameField->Text());
-	state.AddBool("loginEdited", fUsernameEdited);
+	fAccountPage->SaveState(state);
 	state.AddBool("backup", fBackupTick->Value() == B_CONTROL_ON);
-	state.AddString("zone", fZoneID);
-	state.AddBool("autoTime", fAutoTime->Value() == B_CONTROL_ON);
+	fLocationPage->SaveState(state);
 	state.AddBool("diskChanged", fDiskChanged);
 	if (fScreen == kScreenFailed)
 		state.AddMessage("failure", &fFailure);
@@ -2819,16 +1997,11 @@ InstallWindow::_RestoreState(const BMessage& state)
 	fChosenDisk = state.GetInt32("disk", -1);
 	fChosenPartition = state.GetInt32("partition", -1);
 	fChosenOffset = state.GetInt64("offset", -1);
-	fUsernameEdited = state.GetBool("loginEdited", false);
-	fNameField->SetText(state.GetString("name", ""));
-	fUsernameField->SetText(state.GetString("login", ""));
+	fAccountPage->RestoreState(state);
 	fBackupTick->SetValue(state.GetBool("backup", false)
 		? B_CONTROL_ON : B_CONTROL_OFF);
 	fDiskChanged = state.GetBool("diskChanged", false);
-	fZoneID = state.GetString("zone", kDefaultZone);
-	fAutoTime->SetValue(state.GetBool("autoTime", true)
-		? B_CONTROL_ON : B_CONTROL_OFF);
-	_FillZoneList();
+	fLocationPage->RestoreState(state);
 
 	int32 screen = state.GetInt32("screen", kScreenBefore);
 	if (screen == kScreenFailed
@@ -2847,7 +2020,7 @@ InstallWindow::_RestoreState(const BMessage& state)
 		_ScanDisks();
 	if (screen == kScreenFailed)
 		_FillFailure();
-	_UsernameChanged();
+	fAccountPage->UsernameChanged();
 	_Show(screen);
 }
 
@@ -2873,7 +2046,7 @@ InstallWindow::_Rebuild()
 
 	// The new window starts its own check: this one's stops first, so two
 	// never work on the same disk.
-	_StopSystemChecks();
+	fSystemChecks.Stop();
 	BMessage state;
 	_SaveState(state);
 	new InstallWindow(&state);
@@ -3039,11 +2212,8 @@ InstallWindow::_TestInstall()
 	fChosenDisk = disk->id;
 	fChosenPartition = -1;
 	fChosenOffset = space != NULL ? space->offset : -1;
-	fNameField->SetText(name.String());
-	fUsernameField->SetText(login.String());
-	fUsernameEdited = true;
-	fPasswordField->SetText(password.String());
-	fConfirmField->SetText(password.String());
+	fAccountPage->SetAccount(name.String(), login.String(),
+		password.String());
 	BSecurityKit::BSecureBuffer::WipeMemory(password.LockBuffer(0),
 		password.Length());
 	password.UnlockBuffer();
@@ -3106,29 +2276,33 @@ InstallWindow::MessageReceived(BMessage* message)
 			_Show(message->GetInt32("screen", kScreenHow));
 			break;
 		case kMsgNameChanged:
-			_NameChanged();
+			fAccountPage->NameChanged();
+			_UpdateNextButton();
 			break;
 		case kMsgUsernameChanged:
-			_UsernameChanged();
+			fAccountPage->UsernameChanged();
+			_UpdateNextButton();
 			break;
 		case kMsgPasswordChanged:
-			_PasswordChanged();
+			fAccountPage->PasswordChanged();
+			_UpdateNextButton();
 			break;
 		case kMsgZoneSearch:
-			_FillZoneList();
+			fLocationPage->FillZoneList();
 			break;
 		case kMsgZoneChosen:
-			_ZoneChosen();
+			fLocationPage->ZoneChosen();
+			_UpdateNextButton();
 			break;
 		case kMsgKeymapChosen:
-			_KeymapChosen(message);
+			fLocationPage->KeymapChosen(message);
 			break;
 		case kMsgTestInstall:
 			_TestInstall();
 			break;
 		case B_KEY_MAP_LOADED:
 			// A keymap from the pill.
-			_FillKeymapMenu();
+			fLocationPage->FillKeymapMenu();
 			if (fScreen == kScreenOverview)
 				_FillOverview();
 			break;
@@ -3203,15 +2377,14 @@ InstallWindow::MessageReceived(BMessage* message)
 			break;
 
 		case kMsgSystemsChecked:
-			_SystemsChecked(message);
+			fSystemChecks.SetResult(message);
+			if (fInstalling || fDone || fScreen > kScreenOverview)
+				break;
+			fSystemChecks.Apply(fDisks);
+			_DisksChanged();
 			break;
 		case kMsgChecksDone:
-			if (fCheckThread >= 0
-				&& message->GetInt32("thread", -1) == fCheckThread) {
-				status_t result;
-				wait_for_thread(fCheckThread, &result);
-				fCheckThread = -1;
-			}
+			fSystemChecks.ThreadDone(message);
 			// Disks that were found while it ran.
 			if (!fInstalling && !fDone && fScreen <= kScreenOverview)
 				_CheckSystems();
