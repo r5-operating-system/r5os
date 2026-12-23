@@ -281,6 +281,14 @@ AccountPage::Password() const
 }
 
 
+void
+AccountPage::ClearPassword()
+{
+	fPasswordField->SetText("");
+	fConfirmField->SetText("");
+}
+
+
 /*!	Fills the fields, as when a person types them (the test switch).
 */
 void

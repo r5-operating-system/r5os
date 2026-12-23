@@ -44,6 +44,7 @@ public:
 			BString				RealName() const;
 			const char*			LoginName() const;
 			const char*			Password() const;
+			void				ClearPassword();
 			void				SetAccount(const char* realName,
 									const char* login, const char* password);
 

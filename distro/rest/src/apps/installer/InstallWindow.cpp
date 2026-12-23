@@ -1758,8 +1758,7 @@ InstallWindow::_InstallFinished(const BMessage* message)
 	fDiskChanged = true;
 	_SetCancelSemaphore(-1);
 	// The password is on the new disk now; it does not stay in the window.
-	fPasswordField->SetText("");
-	fConfirmField->SetText("");
+	fAccountPage->ClearPassword();
 	// Without an entry in the firmware's start menu, or when BootNext
 	// failed, the next start may go to the stick again: Done says where to
 	// choose the disk (r5_add_boot_entry(), section 7).
