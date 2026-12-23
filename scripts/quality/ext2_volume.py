@@ -384,7 +384,7 @@ CASES = {
         REMOUNT,
         ("unlink f", 0)],
         {},
-        ["n"]),
+        ["f"]),
     # What fallocate leaves on Linux: blocks that belong to the file, with old
     # data of other files in them.
     "unwritten": ([("write /myfs/last 65536 8192", 0),
