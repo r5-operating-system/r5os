@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Archives look like folders in a color
+
+**Problem.** ZIP, RAR and the other archives had Haiku's paper parcel ([#5758](https://github.com/r5-operating-system/r5os/issues/5758)), although Tracker opens most of them as a folder.
+
+**What changed.** Twelve archive types have Haiku's folder with a colored back, a light front and the name of the format on it: ZIP, 7Z, RAR, TAR, GZ, BZ2, XZ, ZST, LZ, LHA, XAR and CAB. New `scripts/generate-archive-icons.py`; it writes the type files with the code of `scripts/generate-package-icons.py`. The Archives page of Settings shows the ZIP icon, so it changes too.
+
+**Chosen.** By the owner (`docs/design/ICON-PERSPECTIVE.md`, section 32).
+
+**Limits.** At 16 pixels the letters cannot be read. LZ, LHA and XAR, and a plain `.gz`, have the folder too but open in Expander.
+
+**Tested.** Drawn in Python at 16, 32 and 112 pixels; a Python copy of R5's icon renderer gives an outline of 94 to 96 % at 32 pixels (the limit is 90 %). `--check` passes. **Not tested:** not built and not seen in R5 yet.
+
 ## 2026-12-23 - Accounts: the last four icons reach an existing account too
 
 **Problem.** Four types had no icon in the system's file type database: files without a type, Disks, printers and print jobs. Tracker wrote its own into each account once, so an existing account kept the old printer and Disks icons ([#5778](https://github.com/r5-operating-system/r5os/issues/5778)).
