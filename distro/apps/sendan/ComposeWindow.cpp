@@ -92,11 +92,13 @@
 
 #include <algorithm>
 #include <math.h>
-#include <time.h>
+#include <map>
 #include <new>
+#include <time.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <vector>
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -216,6 +218,22 @@ inline_path(const BMessage& list, const char* cid)
 			return list.GetString("path", i, NULL);
 	}
 	return NULL;
+}
+
+
+/*!	Whether \a part is the part of the message that "cid:" and \a cid name
+	(RFC 2392): its Content-ID is the same between "<" and ">".
+*/
+static bool
+is_part(BMailAttachment* part, const BString& cid)
+{
+	BString id(part->HeaderField("Content-Id"));
+	id.Trim();
+	if (id.StartsWith("<") && id.EndsWith(">")) {
+		id.Truncate(id.Length() - 1);
+		id.Remove(0, 1);
+	}
+	return !id.IsEmpty() && id == cid;
 }
 
 
@@ -817,6 +835,27 @@ ComposeWindow::_LoadOriginal(const entry_ref& ref, uint32 what)
 	else
 		text = bodyText;
 
+	// The pictures in the text of the original, which only its HTML has a
+	// place for. An original without them keeps its plain text.
+	BObjectList<BMailAttachment> parts(8);
+	BTextMailComponent* html = NULL;
+	sendan_get_attachments(original, parts, &html);
+	BStringList pictures;
+	if (html != NULL) {
+		BString marked = sendan_html_to_text(html->Text(), &pictures);
+		bool found = false;
+		for (int32 i = 0; !found && i < pictures.CountStrings(); i++) {
+			for (int32 j = 0; !found && j < parts.CountItems(); j++)
+				found = is_part(parts.ItemAt(j), pictures.StringAt(i));
+		}
+		if (found)
+			text = marked;
+		else
+			pictures.MakeEmpty();
+	}
+	// Where the text of the original starts in this one.
+	int32 originalStart = 0;
+
 	BString signature;
 	if (!prefs.signature.IsEmpty()
 		&& sendan_find_signature(prefs.signature.String(), &signature) == B_OK) {
@@ -841,31 +880,9 @@ ComposeWindow::_LoadOriginal(const entry_ref& ref, uint32 what)
 			content << B_TRANSLATE("Date:") << " " << date << "\n";
 		content << B_TRANSLATE("Subject:") << " " << safe(original.Subject())
 			<< "\n" << B_TRANSLATE("To:") << " " << safe(original.To())
-			<< "\n\n" << text;
-
-		// The attachments of the original go with it, as files of their
-		// own so each can be removed. One part is decoded at a time, and
-		// the walk has a depth and a number of parts (code review S10).
-		BObjectList<BMailAttachment> parts(8);
-		sendan_get_attachments(original, parts);
-		for (int32 index = 0; index < parts.CountItems(); index++) {
-			BMailAttachment* attachment = parts.ItemAt(index);
-			char name[B_FILE_NAME_LENGTH] = "";
-			if (attachment->FileName(name) != B_OK || name[0] == '\0')
-				strlcpy(name, B_TRANSLATE("Attachment"), sizeof(name));
-			BMallocIO data;
-			if (attachment->GetDecodedData(&data) != B_OK)
-				continue;
-			entry_ref kept;
-			if (_KeepAttachment(name, &data, &kept) == B_OK) {
-				BMimeType type;
-				if (attachment->MIMEType(&type) == B_OK) {
-					BNode node(&kept);
-					BNodeInfo(&node).SetType(type.Type());
-				}
-				_AddAttachment(kept);
-			}
-		}
+			<< "\n\n";
+		originalStart = content.Length();
+		content << text;
 	} else {
 		BEmailMessage* reply = original.ReplyMessage(what == kMsgReplyAll
 			? B_MAIL_REPLY_TO_ALL : B_MAIL_REPLY_TO, prefs.replyFromMail,
@@ -905,6 +922,7 @@ ComposeWindow::_LoadOriginal(const entry_ref& ref, uint32 what)
 			values);
 
 		content << "\n" << signature << "\n\n" << line << "\n";
+		originalStart = content.Length();
 		int32 start = 0;
 		while (start < text.Length()) {
 			int32 end = text.FindFirst('\n', start);
@@ -917,9 +935,118 @@ ComposeWindow::_LoadOriginal(const entry_ref& ref, uint32 what)
 		}
 	}
 	fText->SetText(content.String());
+	_InsertOriginalPictures(originalStart, pictures, parts);
+	if (what == kMsgForward) {
+		// The other attachments of the original go with it, as files of
+		// their own so each can be removed. One part is decoded at a time,
+		// and the walk had a depth and a number of parts (code review S10).
+		for (int32 index = 0; index < parts.CountItems(); index++) {
+			entry_ref kept;
+			if (_KeepPart(parts.ItemAt(index), &kept) == B_OK)
+				_AddAttachment(kept);
+		}
+	}
 	fText->Select(0, 0);
 	fText->ScrollToOffset(0);
 	_UpdateTitle();
+}
+
+
+/*!	Puts the pictures of the original where its text has a mark for them,
+	from \a from on, in the order of \a pictures (their Content-IDs). They are
+	pictures in the text like those of the picture button, but get no card: a
+	reply does not send a picture that is no longer in its text. A part that
+	is now in the text leaves \a parts.
+*/
+void
+ComposeWindow::_InsertOriginalPictures(int32 from,
+	const BStringList& pictures, BObjectList<BMailAttachment>& parts)
+{
+	if (pictures.IsEmpty())
+		return;
+	struct Picture {
+		BBitmap*	bitmap;
+		BString		source;
+		BString		name;
+	};
+	std::map<BString, Picture> known;
+	BString text(fText->Text());
+	const int32 markLength = strlen(SENDAN_PICTURE_MARK);
+	std::vector<int32> marks;
+	for (int32 at = from; (at = text.FindFirst(SENDAN_PICTURE_MARK, at)) >= 0;
+			at += markLength) {
+		marks.push_back(at);
+	}
+
+	// From the last one back, so the marks before it stay where they are.
+	for (int32 i = (int32)marks.size() - 1; i >= 0; i--) {
+		BString cid = pictures.StringAt(i);
+		if (known.count(cid) == 0) {
+			Picture picture;
+			picture.bitmap = NULL;
+			for (int32 j = 0; j < parts.CountItems(); j++) {
+				BMailAttachment* part = parts.ItemAt(j);
+				entry_ref ref;
+				if (!is_part(part, cid))
+					continue;
+				if (_KeepPart(part, &ref) != B_OK)
+					break;
+				BPath path(&ref);
+				picture.bitmap = BTranslationUtils::GetBitmap(&ref);
+				if (picture.bitmap == NULL) {
+					// Not a picture R5 can show: it stays an attachment.
+					BEntry(&ref).Remove();
+					break;
+				}
+				// Some mail programs send every part as plain data; a reader
+				// shows a picture in the text only as image/...
+				char type[B_MIME_TYPE_LENGTH] = "";
+				BNode node(&ref);
+				BMimeType guessed;
+				if ((BNodeInfo(&node).GetType(type) != B_OK
+						|| strncmp(type, "image/", 6) != 0)
+					&& BMimeType::GuessMimeType(&ref, &guessed) == B_OK) {
+					BNodeInfo(&node).SetType(guessed.Type());
+				}
+				picture.source << "cid:" << _InlineID(path.Path());
+				picture.name = ref.name;
+				parts.RemoveItemAt(j);
+				break;
+			}
+			known[cid] = picture;
+		}
+		const Picture& picture = known[cid];
+		fText->Select(marks[i], marks[i] + markLength);
+		if (picture.bitmap == NULL || fText->InsertImage(picture.bitmap,
+				picture.source.String(), picture.name.String()) != B_OK) {
+			fText->Delete(marks[i], marks[i] + markLength);
+		}
+	}
+	std::map<BString, Picture>::iterator it;
+	for (it = known.begin(); it != known.end(); it++)
+		delete it->second.bitmap;
+}
+
+
+//! The decoded \a part of the original as a file of this window's own.
+status_t
+ComposeWindow::_KeepPart(BMailAttachment* part, entry_ref* ref)
+{
+	char name[B_FILE_NAME_LENGTH] = "";
+	if (part->FileName(name) != B_OK || name[0] == '\0')
+		strlcpy(name, B_TRANSLATE("Attachment"), sizeof(name));
+	BMallocIO data;
+	status_t status = part->GetDecodedData(&data);
+	if (status == B_OK)
+		status = _KeepAttachment(name, &data, ref);
+	if (status != B_OK)
+		return status;
+	BMimeType type;
+	if (part->MIMEType(&type) == B_OK) {
+		BNode node(ref);
+		BNodeInfo(&node).SetType(type.Type());
+	}
+	return B_OK;
 }
 
 
@@ -1119,7 +1246,6 @@ ComposeWindow::_InsertImages(const BMessage* message)
 	// Each picture in the text at the caret, as Gmail, Outlook and Apple
 	// Mail do: in the mail it is an inline part the HTML names by its
 	// Content-ID, and it is an attachment card too.
-	static int32 sCount = 0;
 	entry_ref ref;
 	for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++) {
 		BEntry entry(&ref, true);
@@ -1132,22 +1258,8 @@ ComposeWindow::_InsertImages(const BMessage* message)
 			beep();
 			continue;
 		}
-		// The same file twice is one part of the mail, with one Content-ID.
-		BString cid;
-		const char* found;
-		for (int32 j = 0; fInline.FindString("path", j, &found) == B_OK; j++) {
-			if (strcmp(found, path.Path()) == 0) {
-				cid = fInline.GetString("cid", j, "");
-				break;
-			}
-		}
-		bool known = !cid.IsEmpty();
-		if (!known) {
-			cid << atomic_add(&sCount, 1) + 1 << '.' << system_time()
-				<< "@sendan.r5";
-		}
 		BString source("cid:");
-		source << cid;
+		source << _InlineID(path.Path());
 		status_t status = fText->InsertImage(picture, source.String(),
 			resolved.name);
 		delete picture;
@@ -1155,15 +1267,31 @@ ComposeWindow::_InsertImages(const BMessage* message)
 			beep();
 			continue;
 		}
-		if (!known) {
-			fInline.AddString("cid", cid);
-			fInline.AddString("path", path.Path());
-			remember_inline(cid.String(), path.Path());
-		}
 		_AddAttachment(resolved);
 	}
 	fText->MakeFocus(true);
 	_SetChanged(true);
+}
+
+
+/*!	The Content-ID of the picture file at \a path. The same file twice is one
+	part of the mail, with one Content-ID.
+*/
+BString
+ComposeWindow::_InlineID(const char* path)
+{
+	static int32 sCount = 0;
+	const char* found;
+	for (int32 i = 0; fInline.FindString("path", i, &found) == B_OK; i++) {
+		if (strcmp(found, path) == 0)
+			return fInline.GetString("cid", i, "");
+	}
+	BString cid;
+	cid << atomic_add(&sCount, 1) + 1 << '.' << system_time() << "@sendan.r5";
+	fInline.AddString("cid", cid);
+	fInline.AddString("path", path);
+	remember_inline(cid.String(), path);
+	return cid;
 }
 
 

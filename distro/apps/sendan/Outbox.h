@@ -34,6 +34,7 @@ class BDirectory;
 class BEmailMessage;
 class BFile;
 class BMailAttachment;
+class BTextMailComponent;
 class BMailAccountSettings;
 
 
@@ -66,9 +67,10 @@ BString		sendan_fill_codes(const char* text, int32 count,
 // The attachments of `mail`: every part that is not its text, also inside
 // multipart parts, not decoded yet (BMailAttachment::GetDecodedData()
 // decodes one). At most 8 levels deep and 256 parts. The parts belong to
-// `mail`.
+// `mail`. With `html`, also the first text part that is HTML, or NULL.
 void		sendan_get_attachments(BEmailMessage& mail,
-				BObjectList<BMailAttachment>& list);
+				BObjectList<BMailAttachment>& list,
+				BTextMailComponent** html = NULL);
 
 
 #endif	// SENDAN_OUTBOX_H

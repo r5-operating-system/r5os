@@ -38,12 +38,14 @@ class BEmailMessage;
 class BFile;
 class BFilePanel;
 class BGroupView;
+class BMailAttachment;
 class BMenu;
 class BMenuField;
 class BMenuItem;
 class BMessageRunner;
 class BPositionIO;
 class BSimpleMailAttachment;
+class BStringList;
 class BTextControl;
 
 namespace BAppearanceKit {
@@ -116,6 +118,12 @@ private:
 			void				_ShowAttachmentPanel();
 			void				_ShowImagePanel();
 			void				_InsertImages(const BMessage* message);
+			BString				_InlineID(const char* path);
+			void				_InsertOriginalPictures(int32 from,
+									const BStringList& pictures,
+									BObjectList<BMailAttachment>& parts);
+			status_t			_KeepPart(BMailAttachment* part,
+									entry_ref* ref);
 			void				_ShowSignatureMenu();
 			void				_InsertSignature(const char* text);
 

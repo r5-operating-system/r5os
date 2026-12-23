@@ -466,8 +466,11 @@ sendan_send_read_receipt(const entry_ref& original, bool automatic)
 
 
 void
-sendan_get_attachments(BEmailMessage& mail, BObjectList<BMailAttachment>& list)
+sendan_get_attachments(BEmailMessage& mail,
+	BObjectList<BMailAttachment>& list, BTextMailComponent** html)
 {
+	if (html != NULL)
+		*html = NULL;
 	// Every part that is not the text, also inside a multipart part (Haiku
 	// Mail's TTextView::Reader::ParseMail() walks the same tree). The parts
 	// are not decoded here, and a hostile message cannot make the walk
@@ -486,7 +489,16 @@ sendan_get_attachments(BEmailMessage& mail, BObjectList<BMailAttachment>& list)
 			if (++parts > kMaxParts)
 				return;
 			BMailComponent* component = container->GetComponent(index, false);
-			if (component == NULL || component == body)
+			if (component == NULL)
+				continue;
+			BTextMailComponent* text
+				= dynamic_cast<BTextMailComponent*>(component);
+			BMimeType type;
+			if (html != NULL && *html == NULL && text != NULL
+				&& text->MIMEType(&type) == B_OK && type == "text/html") {
+				*html = text;
+			}
+			if (component == body)
 				continue;
 			BMailContainer* inner = dynamic_cast<BMailContainer*>(component);
 			if (inner != NULL) {
