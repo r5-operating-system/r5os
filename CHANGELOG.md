@@ -20,7 +20,78 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **The first build after this** makes the build tools again (35 files have a worktree's path now), and with them what jam makes with those tools. After that build the link `R5OS-lead-jx/haiku` can go. A build from a branch without this change still links with its worktree's path; the next build with it repairs that.
 
-**Tested.** In a separate Haiku tree in WSL, `package` and `package_repo` built through a link that was then removed: `package create` fails with both errors. After a build with the change through a second link, also removed: 6 files made again, every path is the tree's own, `package create` works without `LD_LIBRARY_PATH`. A third build through another link makes nothing again. **Not tested:** a full image build.
+**Tested.** In a separate Haiku tree in WSL, `package` and `package_repo` built through a link that was then removed: `package create` fails with both errors. After a build with the change through a second link, also removed: 6 files made again, every path is the tree's own, `package create` works without `LD_LIBRARY_PATH`. A third build through another link makes nothing again. A full image build with `build-locked.sh` passes.
+
+## 2026-12-23 - Build: the package scripts find their libraries without an export
+
+**Problem.** `scripts/pin-mesa-packages.sh` stopped the build with "cannot open shared object file: libroot_build.so" ([#5523](https://github.com/r5-operating-system/r5os/issues/5523), [#5544](https://github.com/r5-operating-system/r5os/issues/5544)). `package_repo` looks for its libraries in the worktree that linked it, and that worktree was gone. Both ways through the script had this, not only the one without the HaikuPorts cache.
+
+**What changed.** `pin-mesa-packages.sh` sets `LD_LIBRARY_PATH` to the tree it works on. So does `install-mesa-packages.sh`, which every build runs last, with `bfs_shell` and `package`. `scripts/ci/fetch-packages.sh` already did.
+
+**Tested.** In a separate Haiku tree in WSL, with the tools linked through a worktree path that was then removed: the old `pin-mesa-packages.sh` stops with this error with and without the cache file, the new one writes both repositories. As the cache file I used a copy of `r5-haikuports.repo`. A full image build with `build-locked.sh` runs both scripts and passes.
+
+## 2026-12-23 - Installer: no lighter box behind "Set the time automatically"
+
+**Problem.** On the glass window of the installer the check box on "Location and keyboard" had a lighter box behind its text ([#5810](https://github.com/r5-operating-system/r5os/issues/5810)). `install_glass_tree()` makes the views on the panel transparent and left every control alone, so the check box was filled with the opaque panel colour.
+
+**What changed.** A check box that lies straight on the glass panel is a glass view too (`set_view_glass()`), as the check box in the Wi-Fi window. Check boxes on a card, and the installer without glass, are drawn as before.
+
+**Limits.** #5810 stays open. The empty "Save log" button has no proven cause yet, and how a card shows the keyboard focus is a design choice for the owner.
+
+**Tested.** In QEMU, GPU mode without a GPU (Lavapipe), Try R5: no lighter box behind the text, and the letters stay the same after clicks, Tab and Space. **Not tested:** on a GPU, and with the GPU mode off.
+
+## 2026-12-23 - Archives: names with accents and tar.zst are kept whole
+
+**Problem.** `archive_writer_test` failed for every format but zip ([#5809](https://github.com/r5-operating-system/r5os/issues/5809)). tar, tar.gz, tar.bz2, tar.xz and tar.zst refused a file or folder with a letter outside ASCII in its name. 7z took it, but the name was gone when the archive was opened. A tar.zst lost its end: the last file could not be read, and files after it were missing. Compress in Tracker writes through the same class.
+
+**Causes, both shown on Linux** with a small program that makes the same calls on libarchive 3.8.11, built without iconv as in `distro/libarchive`:
+
+- **Names:** libarchive takes the character set of names from the locale. A program that sets none has the "C" locale, and there libarchive cannot convert these letters.
+- **tar.zst:** libarchive fills its last block with zeros when it writes through callbacks. gzip, bzip2 and xz were not affected. The reader for zstd takes them for a broken frame and drops the last 128 KB in front of them.
+
+**What changed** (`distro/archive/add-ons/libarchive/LibArchiveAddOn.cpp`):
+
+- The calls that convert names run in a UTF-8 locale of that thread only, with `uselocale()`. The locale of the program does not change.
+- A tar is read in the "C" locale, because libarchive then hands over the names as they are. In a UTF-8 locale it would join an "e" and a separate accent into one letter.
+- Nothing is added behind the end of an archive any more, as when libarchive opens the file itself. This holds for every format.
+- 7z refuses a name that is not valid UTF-8. It used to store another name without saying so.
+- `archive_writer_test` also checks a name with a separate accent, an emoji, a link to such a name, and that the program's locale stays the same.
+
+**Limits.** libarchive joins separate accents when it reads a 7z, rar or cab, so such a name comes back with one letter instead of two. A tar.zst that an older R5 made still has the zeros and still misses its end in R5; other programs were not tried on it.
+
+**Tested.** The program on Linux: with the old calls the errors of the issue, with the new ones every name and every byte in tar, tar.gz, tar.zst and 7z. tar.bz2 and tar.xz were not in that program. In QEMU: `archive_writer_test` passes for all seven formats, with the special names. Compress in Tracker as zip and as 7z, on a folder with an accent in a file name: the opened archive has the same files. **Not tested:** Compress in Tracker for the tar formats, and opening rar and cab files.
+
+## 2026-12-23 - Settings: lists show their scroll bar only when it is needed
+
+**Problem.** Every list on a Settings page had a gray scroll bar, also when all its rows fit ([#5661](https://github.com/r5-operating-system/r5os/issues/5661)).
+
+**What changed.** New in libr5ui: `BAppearanceKit::BOverlayScrollView`, a `BScrollView` with the thin floating bar of Aomi (`BOverlayScrollBar`), as the owner chose on 17 Dec. The bar shows while the list scrolls and while the pointer is at its edge. A list that fits has no bar and uses the full width. It takes a `BListView`, a group of rows, and a `BColumnListView`; the lists themselves needed no code. All lists on the Settings pages use it: Accounts, File types (four), Colors, Connections, Data translations, the time zones, Discovery (two), Language and region, Notifications, Printers (jobs, and the printers found), Repositories, Screen saver, Keyboard shortcuts, Software update (two) and Sound (two). `BOverlayScrollBar` got `SetArea()`.
+
+- `ColumnListView.cpp` is now a copy in `distro/desktop`: a hidden scroll bar takes no room there, and the page keys use the bar the rows have.
+- Printers no longer makes its scroll view again when the number of jobs changes. The device table of Media had its own code to hide the bar; it uses the shared view now.
+- With every row in view the mouse wheel over a list scrolls the page.
+- Not changed: the list of pages at the left of Settings (its layout is fixed, and its bar already hides) and the texts under About R5, which have no list.
+
+**Tested.** On the host: every changed file compiles with the cross compiler. In QEMU, light and dark: Language and region, File types, the time zones, Keyboard shortcuts, Sound effects, Screen saver, Software update and Repositories have no bar at rest. In File types the wheel, Page Down, dragging the bar and a click beside it scroll the list; the bar fades and leaves nothing behind, and a row can be chosen after a drag. **Not tested:** Printers with jobs, Colors, Discovery with devices, and the device table of Media.
+
+## 2026-12-23 - app_server: what a frame still uses stays until the frame ends
+
+**Problem.** An outside review of the GPU code gave thirteen findings on app_server ([#5633](https://github.com/r5-operating-system/r5os/issues/5633)). All were read against the code: eleven are right, two are partly right. This entry has the eight about lifetime and locking; the numbers are the review's.
+
+**What changed.**
+
+- 13: when a frame's fence never came, the wait gave up and the frame, slide and scanout buffers were freed anyway, while the GPU could still write to them. They now stay with the device until it goes. A failed allocation also left the number of a destroyed buffer behind, which was destroyed a second time later.
+- 18: a program reading the screen held the screen's lock and waited for the compositor, while a mode change held the compositor and waited for the screen's lock. Neither went on. A screen read now waits for the frames themselves (new lock `fSlotWaitLock`, always the last one taken).
+- 14: in Skia's CPU mode an offscreen bitmap freed its pixels before the surface that points at them.
+- 15: the draw thread changed its list of work without the lock that a closing window reads it under.
+- 17: with `gpu_multi_scanout`, a mode change of the second screen could free its buffer between reading the handle and using it. The handle is now used under the screen's lock, and an old buffer goes only when the display has stopped reading it.
+- 20: leaving a lost device waited 15 seconds on a fence that no frame had used.
+- 29: the switch to the CPU mode asked the display for a picture of 0 by 0 when the page flip had never started, and did it outside the compositor's lock.
+- 40: a restart of the shared device leaked a fence, its scratch lists and an open file.
+
+**Tested.** Every changed file compiles with the cross compiler. New guest script `scripts/compositor-modes-guest.sh` for QEMU: 20 mode changes with a screenshot beside each. In QEMU, without a GPU: 20 mode changes with 20 screenshots, app_server stayed the same team and the syslog has no compositor failure. A second start with `gpu_compositor_fail true` fell back to the CPU mode and kept the desktop. **Not tested:** on a GPU.
+
+**Limits.** QEMU cannot show 17, 18 or 29: the software renderer has no frame in flight that writes the screen. 17 needs `gpu_multi_scanout` and 29 needs `gpu_page_flip`, both off by default. After a fence that never came the buffers are leaked on purpose, once per lost device.
 
 ## 2026-12-23 - Tests: three stale host tests run again
 

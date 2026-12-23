@@ -144,7 +144,7 @@ private:
 			BGroupView*			fCertificateRow;
 			BButton*			fTrust;
 			JobListView*		fJobs;
-			BGroupView*			fJobsHolder;
+			BScrollView*		fJobsScroll;
 			PageSpoolFolder*	fSpool;
 			BButton*			fTestPage;
 			BButton*			fRename;

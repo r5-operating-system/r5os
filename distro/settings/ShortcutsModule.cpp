@@ -48,6 +48,7 @@
 #include <MessageFilter.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <String.h>
@@ -1016,7 +1017,8 @@ ShortcutsView::ShortcutsView(ShortcutsModule* module)
 	fBox->AddChild(inner);
 
 	BLayoutBuilder::Group<>(this)
-		.Add(fListView, 1.0f)
+		.Add(new BAppearanceKit::BOverlayScrollView("shortcuts scroll",
+			fListView, 0, false, true, B_NO_BORDER), 1.0f)
 		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
 			.Add(fAddButton)
 			.Add(fRemoveButton)
