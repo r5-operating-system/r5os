@@ -37,7 +37,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **AMD.** The new backend entry is empty on AMD, so its watchdog, reset and policy run the same code as before. The AMD library never sends the new call. No GFX9 file changed.
 
-**Tested.** On the host: every changed kernel file compiles with the cross compiler (the AMD backend too); `test-r5-i915.sh` passes with a new case of two programs on one buffer; `test-ac-drm.sh`, the hang, scheduler, share and checks tests pass; `check-smap.py` 0 problems. **Not tested:** no build, no QEMU and no hardware yet. The libdrm package has to be built and its hash filled in. One hang, and two hangs, on the hardware are starts 2 and 3 of the I8 stick.
+**Tested.** On the host: every changed kernel file compiles with the cross compiler (the AMD backend too); `test-r5-i915.sh` passes with a new case of two programs on one buffer; `test-ac-drm.sh`, the hang, scheduler, share and checks tests pass; `check-smap.py` 0 problems. libdrm `2.4.134-11` is built and published: the same calls are exported as in `-10`, the AMD library is the same byte for byte, the symbol check passes, and the downloaded file has the hash in `packages.sha256`. **Not tested:** no image build, no QEMU and no hardware yet. One hang, and two hangs, on the hardware are starts 2 and 3 of the I8 stick.
 
 **Limits.** Two submits on one shared buffer are still only ordered when the programs use sync objects. Reads count as writes. No Intel GPU is on by default.
 
