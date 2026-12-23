@@ -51,6 +51,7 @@
 
 #include <pr_server.h>
 #include <Jobs.h>
+#include <PrintAddOnServerProtocol.h>
 #include <R5PrintServer.h>
 
 #include "Globals.h"
@@ -222,6 +223,13 @@ PrinterInfo::IsPdf() const
 }
 
 
+bool
+PrinterInfo::IsToFile() const
+{
+	return transport == R5_PRINT_TO_FILE_TRANSPORT;
+}
+
+
 int32
 PrinterInfo::StatusLevel() const
 {
@@ -231,6 +239,8 @@ PrinterInfo::StatusLevel() const
 		return 2;
 	if (paused)
 		return 1;
+	if (IsToFile())
+		return 0;
 	if (transport != "IPP" || !checked)
 		return 3;
 	if (has_reason(reasons, "media-empty") || has_reason(reasons, "media-needed")
@@ -253,7 +263,7 @@ PrinterInfo::StatusText() const
 		return B_TRANSLATE("Certificate changed");
 	if (paused)
 		return B_TRANSLATE("Paused");
-	if (IsPdf())
+	if (IsPdf() || IsToFile())
 		return B_TRANSLATE("Ready");
 	if (transport != "IPP" || !checked)
 		return B_TRANSLATE("Status unknown");
@@ -280,6 +290,8 @@ PrinterInfo::Connection() const
 {
 	if (transport == "USB Port")
 		return B_TRANSLATE("USB");
+	if (IsToFile())
+		return B_TRANSLATE("File");
 	if (transport == "IPP" || transport == "LPR"
 		|| transport == "HP JetDirect") {
 		return B_TRANSLATE("Network");
@@ -976,9 +988,11 @@ PrintersPage::_Details()
 		<< B_TRANSLATE("Model:") << " " << info->Model() << "\n"
 		<< B_TRANSLATE("Driver:") << " " << info->driver << "\n";
 	if (info->transport.Length() > 0) {
-		text << B_TRANSLATE("Connection:") << " " << info->transport << "\n"
-			<< B_TRANSLATE("Address:") << " " << info->address << "\n";
+		text << B_TRANSLATE("Connection:") << " " << (info->IsToFile()
+			? info->Connection() : info->transport) << "\n";
 	}
+	if (info->address.Length() > 0)
+		text << B_TRANSLATE("Address:") << " " << info->address << "\n";
 	BString location = info->ipp.GetString("printer-location", "");
 	if (location.Length() > 0)
 		text << B_TRANSLATE("Location:") << " " << location << "\n";

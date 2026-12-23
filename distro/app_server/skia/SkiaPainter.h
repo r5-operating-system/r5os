@@ -45,6 +45,11 @@
 
 #include "ServerFont.h"
 #include "SkiaGpu.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "MemoryRows.h"
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -101,16 +106,15 @@ public:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// GPU perf round 1, A14: unless the memory is still what the image
-	// holds. NoteFinishStart() before the read point's Finish() looks
-	// whether the program wrote the memory since the image last matched
-	// it; SetUploadPending(true) after a Finish() that delivered all.
-	// NoteDelivered(), from Deliver() right after it wrote the memory:
-	// the hash of those bytes, taken before the read point returns.
-			void				NoteFinishStart();
-			void				NoteDelivered();
+	// holds. #5587: fKnownRows has a hash of each row of the memory the
+	// image matches; Deliver() keeps it up to date for the rows it writes
+	// (MemoryRows.h). ImageUploads() when a run takes the drawing.
+			uint32				ImageUploads();
+			void				ForgetKnown();
 			void				SetUploadPending(bool delivered = false);
 	virtual	bool				MemorySource(const uint8** _bits,
-									size_t* _length) { return false; }
+									size_t* _bytesPerRow, int32* _rows)
+									{ return false; }
 	// SPDX-SnippetEnd
 			void				UploadIfPending();
 	virtual	bool				UploadSource(const uint8** _bits,
@@ -322,14 +326,13 @@ protected:
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// GPU perf round 1, A14: the memory's hash when the image last held
-	// the same bytes, and whether the program left the memory alone
-	// before this read point
-			uint64				fKnownHash = 0;
-			bool				fKnownValid = false;
-			bool				fFinishClean = false;
-			uint64				fDeliveredHash = 0;
-			bool				fDeliveredValid = false;
+	// GPU perf round 1, A14: the memory's rows when the image last held
+	// the same bytes. fUploads counts the images' uploads: a drawing that
+	// was taken before the last one says nothing about this image.
+	// fKnownLock is taken last; the draw thread delivers without fLock.
+			BLocker				fKnownLock;
+			MemoryRows			fKnownRows;
+			uint32				fUploads = 0;
 	// SPDX-SnippetEnd
 	volatile bool				fOpaque;
 			// 7 Dec 2026 (Skia CPU)
