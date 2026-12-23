@@ -45,6 +45,12 @@ All rights reserved.
 
 #include <fs_attr.h>
 // SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <File.h>
+#include <syslog.h>
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 wainohito
 // SPDX-License-Identifier: MIT
 #include <new>
@@ -84,8 +90,19 @@ BackgroundImage*
 BackgroundImage::GetBackgroundImage(const BNode* node, bool isDesktop)
 {
 	attr_info info;
-	if (node->GetAttrInfo(kBackgroundImageInfo, &info) != B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// GitHub #5615: a desktop without its wallpaper says why.
+	status_t infoStatus = node->GetAttrInfo(kBackgroundImageInfo, &info);
+	if (infoStatus != B_OK) {
+		if (isDesktop) {
+			syslog(LOG_INFO, "Tracker: wallpaper: no setting on the Desktop "
+				"folder: %s\n", strerror(infoStatus));
+		}
 		return NULL;
+	}
+// SPDX-SnippetEnd
 
 	BMessage container;
 	BStackOrHeapArray<char, 512> buffer(info.size);
@@ -97,6 +114,15 @@ BackgroundImage::GetBackgroundImage(const BNode* node, bool isDesktop)
 	if (error == info.size)
 		error = container.Unflatten(buffer, info.size);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (error != B_OK && isDesktop) {
+		syslog(LOG_ERR, "Tracker: wallpaper: the setting on the Desktop "
+			"folder cannot be read: %s\n",
+			error < 0 ? strerror(error) : "too short");
+	}
+// SPDX-SnippetEnd
 	if (error != B_OK)
 		return NULL;
 
@@ -114,6 +140,21 @@ BackgroundImage::GetBackgroundImage(const BNode* node, bool isDesktop)
 			bitmap = BTranslationUtils::GetBitmap(path);
 			if (!bitmap)
 				PRINT(("failed to load background bitmap from path\n"));
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// An empty path is a plain colour. The name of a picture is the
+			// person's own and stays out of the log.
+			if (bitmap == NULL && isDesktop && path[0] != '\0') {
+				status_t fileStatus = BFile(path, B_READ_ONLY).InitCheck();
+				syslog(LOG_ERR, "Tracker: wallpaper: picture %d (%s) did not "
+					"load: %s\n", (int)index,
+					strcmp(path, R5_WALLPAPER_DEFAULT_PATH) == 0
+						? "R5's own" : "chosen",
+					fileStatus != B_OK ? strerror(fileStatus)
+						: "no translator could read it");
+			}
+// SPDX-SnippetEnd
 		} else
 			break;
 
@@ -580,6 +621,9 @@ BackgroundImage::_R5ShowScreens(int32 workspace)
 		all = all | fR5Screens[index].frame;
 
 	BackgroundImageInfo* mainInfo = NULL;
+	// GitHub #5615: what every screen got, once for each change. When this
+	// names a picture and the screen has none, look in app_server.
+	BString shown;
 	for (int32 index = 0; index < fR5ScreenCount; index++) {
 		R5Screen& screen = fR5Screens[index];
 		BackgroundImageInfo* info = span ? every
@@ -588,6 +632,32 @@ BackgroundImage::_R5ShowScreens(int32 workspace)
 			mainInfo = info;
 		_R5ShowOne(info, screen.view, screen.frame,
 			span ? all : screen.frame, span);
+
+		BString line;
+		line.SetToFormat("; screen %d (%s) %dx%d at %d,%d: ", (int)index,
+			screen.key.String(), (int)screen.frame.IntegerWidth() + 1,
+			(int)screen.frame.IntegerHeight() + 1, (int)screen.frame.left,
+			(int)screen.frame.top);
+		shown << line;
+		if (info == NULL)
+			shown << "no setting for it";
+		else if (info->fBitmap == NULL)
+			shown << "no picture";
+		else {
+			line.SetToFormat("picture %dx%d, fit %d",
+				(int)info->fBitmap->Bounds().IntegerWidth() + 1,
+				(int)info->fBitmap->Bounds().IntegerHeight() + 1,
+				(int)(span ? (int32)R5_WALLPAPER_SPAN : info->fR5Fit));
+			shown << line;
+		}
+	}
+	// only the desktop window's thread comes here
+	static BString sLastShown;
+	if (shown != sLastShown) {
+		sLastShown = shown;
+		syslog(LOG_INFO, "Tracker: wallpaper: %d settings, workspace %d%s\n",
+			(int)fBitmapForWorkspaceList.CountItems(), (int)workspace,
+			shown.String());
 	}
 
 	BPoseView* poseView = dynamic_cast<BPoseView*>(fR5Screens[0].view);

@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Tracker: the log says what happened to the wallpaper
+
+**Problem.** After a restart with a second screen connected the desktop once came up without its wallpaper ([#5615](https://github.com/r5-operating-system/r5os/issues/5615)). The syslog had no line about it: Tracker says nothing when the setting cannot be read or the picture does not load, and it does not try again.
+
+**What changed.** No behaviour, only log lines, all starting with `Tracker: wallpaper:`. One when the Desktop folder has no setting or it cannot be read, one when a picture does not load, with the reason, and one for each change that names every screen, its place, and the size and fit of the picture it got. The log does not name the person's own picture.
+
+**Not found.** The cause. The code was read and shows no path that must fail; the logs of that start are no longer there.
+
+**Tested.** The changed file compiles with the cross compiler. **Not tested:** nothing ran.
+
 ## 2026-12-23 - Tests: three stale host tests run again
 
 **Problem.** `test-r5-gpu.cpp`, `test-fault-signal.cpp` and `test-tls-generation.cpp` looked for source text that has changed, so the quality checks left them out ([#5527](https://github.com/r5-operating-system/r5os/issues/5527)).
