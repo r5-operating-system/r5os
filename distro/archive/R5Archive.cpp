@@ -9,6 +9,7 @@
 #include "R5Archive.h"
 
 #include <Autolock.h>
+#include <ByteOrder.h>
 #include <DataIO.h>
 #include <Directory.h>
 #include <File.h>
@@ -743,7 +744,9 @@ BArchiveWriter::BArchiveWriter(const entry_ref* directory, const char* name,
 	fStatus(B_NO_INIT),
 	fCreatedPath(NULL),
 	fFinished(false),
-	fFormat(-1)
+	fFormat(-1),
+	fAttributesLeftOut(0),
+	fAttributes(false)
 {
 	BPath path;
 	BEntry entry(directory);
@@ -772,7 +775,9 @@ BArchiveWriter::BArchiveWriter(const char* path, const char* format,
 	fStatus(B_NO_INIT),
 	fCreatedPath(NULL),
 	fFinished(false),
-	fFormat(-1)
+	fFormat(-1),
+	fAttributesLeftOut(0),
+	fAttributes(false)
 {
 	if (path == NULL) {
 		fStatus = B_BAD_VALUE;
@@ -798,7 +803,9 @@ BArchiveWriter::BArchiveWriter(BPositionIO* target, const char* format,
 	fStatus(B_NO_INIT),
 	fCreatedPath(NULL),
 	fFinished(false),
-	fFormat(-1)
+	fFormat(-1),
+	fAttributesLeftOut(0),
+	fAttributes(false)
 {
 	// The caller keeps "target"; the add-on owns and deletes the wrapper.
 	if (target == NULL) {
@@ -859,6 +866,14 @@ BArchiveWriter::_Init(BPositionIO* target, const char* format,
 					complete.AddData(name, type, data, size);
 			}
 		}
+	}
+	// Asked for, attributes are not left out in silence.
+	fAttributes = complete.GetBool(B_ARCHIVE_ATTRIBUTES_OPTION, false);
+	if (fAttributes
+		&& (loaded->info.options & B_ARCHIVE_OPTION_ATTRIBUTES) == 0) {
+		delete target;
+		fStatus = B_NOT_SUPPORTED;
+		return;
 	}
 	BArchiveWriterAddOn* writer = NULL;
 	status_t status = loaded->addOn->NewWriter(loaded->index, target,
@@ -1003,8 +1018,124 @@ BArchiveWriter::AddDirectory(const char* pathInArchive, time_t modified)
 }
 
 
+// No format has room for an attribute of this size.
+static const off_t kMaxAttributeSize = 1024 * 1024;
+
+typedef std::vector<uint8> AttributeRecord;
+
+
+static void
+append_bytes(AttributeRecord& record, const void* data, size_t size)
+{
+	const uint8* bytes = (const uint8*)data;
+	record.insert(record.end(), bytes, bytes + size);
+}
+
+
+/*!	The attributes of \a entry, each as archive_entry_info::attributes has
+	it. \a leftOut counts those that are too large for any archive.
+*/
+static status_t
+read_attributes(const BEntry& entry, std::vector<AttributeRecord>& records,
+	int32& leftOut)
+{
+	BNode node(&entry);
+	status_t status = node.InitCheck();
+	if (status != B_OK)
+		return status;
+
+	char name[B_ATTR_NAME_LENGTH];
+	while (node.GetNextAttrName(name) == B_OK) {
+		attr_info info;
+		status = node.GetAttrInfo(name, &info);
+		if (status != B_OK)
+			return status;
+		if (info.size > kMaxAttributeSize) {
+			leftOut++;
+			continue;
+		}
+		AttributeRecord data(info.size);
+		if (info.size > 0) {
+			ssize_t length = node.ReadAttr(name, info.type, 0, &data[0],
+				info.size);
+			if (length < 0)
+				return (status_t)length;
+			data.resize(length);
+		}
+
+		AttributeRecord record;
+		append_bytes(record, name, strlen(name) + 1);
+		uint32 type = B_HOST_TO_BENDIAN_INT32(info.type);
+		append_bytes(record, &type, sizeof(type));
+		uint64 size = B_HOST_TO_BENDIAN_INT64((uint64)data.size());
+		append_bytes(record, &size, sizeof(size));
+		record.insert(record.end(), data.begin(), data.end());
+		records.push_back(record);
+	}
+	return B_OK;
+}
+
+
+/*!	Gives one file or folder to the add-on, with its attributes when the
+	program asked for them. When they do not fit, the largest one stays out
+	and is counted, until the rest fits.
+*/
 status_t
-BArchiveWriter::_AddTree(const BEntry& entry, const char* path)
+BArchiveWriter::_Add(archive_entry_info& info, BDataIO* data,
+	const BEntry& entry)
+{
+	if (!fAttributes)
+		return fWriter->Add(info, data);
+
+	std::vector<AttributeRecord> records;
+	status_t status = read_attributes(entry, records, fAttributesLeftOut);
+	if (status != B_OK)
+		return status;
+	while (true) {
+		AttributeRecord all;
+		size_t largest = 0;
+		for (size_t i = 0; i < records.size(); i++) {
+			all.insert(all.end(), records[i].begin(), records[i].end());
+			if (records[i].size() > records[largest].size())
+				largest = i;
+		}
+		info.attributes = all.empty() ? NULL : &all[0];
+		info.attributes_size = all.size();
+		status = fWriter->Add(info, data);
+		info.attributes = NULL;
+		info.attributes_size = 0;
+		if (status != B_BUFFER_OVERFLOW || records.empty())
+			return status;
+		records.erase(records.begin() + largest);
+		fAttributesLeftOut++;
+	}
+}
+
+
+status_t
+BArchiveWriter::AddFolder(const BEntry& entry, const char* pathInArchive)
+{
+	if (fWriter == NULL || fFinished)
+		return B_NO_INIT;
+	if (!entry.IsDirectory())
+		return B_NOT_A_DIRECTORY;
+	char path[B_PATH_NAME_LENGTH];
+	status_t status = writer_path(pathInArchive, path, sizeof(path));
+	if (status != B_OK)
+		return status;
+	return _AddTree(entry, path, false);
+}
+
+
+int32
+BArchiveWriter::CountAttributesLeftOut() const
+{
+	return fAttributesLeftOut;
+}
+
+
+status_t
+BArchiveWriter::_AddTree(const BEntry& entry, const char* path, bool contents)
 {
 	struct stat st;
 	status_t status = entry.GetStat(&st);
@@ -1019,8 +1150,8 @@ BArchiveWriter::_AddTree(const BEntry& entry, const char* path)
 	info.modified = st.st_mtime;
 
 	if (S_ISDIR(st.st_mode)) {
-		status = fWriter->Add(info, NULL);
-		if (status != B_OK)
+		status = _Add(info, NULL, entry);
+		if (status != B_OK || !contents)
 			return status;
 		BDirectory directory(&entry);
 		BEntry child;
@@ -1052,7 +1183,7 @@ BArchiveWriter::_AddTree(const BEntry& entry, const char* path)
 	if (file.InitCheck() != B_OK)
 		return file.InitCheck();
 	info.size = st.st_size;
-	return fWriter->Add(info, &file);
+	return _Add(info, &file, entry);
 }
 
 

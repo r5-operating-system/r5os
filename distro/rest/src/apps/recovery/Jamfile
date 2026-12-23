@@ -4,7 +4,8 @@
 # Recovery, the program of the recovery partition
 # (docs/design/INSTALLER.md, section 16). It is drawn with the installer's
 # panel, header, labels and erase alert (InstallViews.cpp, EraseAlert.cpp),
-# copies with the installer's CopyEngine, erases and installs R5 again with
+# copies with the installer's CopyEngine or, to a FAT or exFAT drive, into
+# zip files (HomeArchive.cpp with the Archive Kit), erases and installs R5 again with
 # the installer's WorkerThread, and takes the language and keymap
 # of the R5 on the disk as the welcome screen sets them (LanguageKeymap.cpp
 # with the Keymap preferences' Keymap class).
@@ -25,6 +26,7 @@ SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src apps firstbootprompt ] ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences keymap ] ;
 
 Application Recovery :
+	HomeArchive.cpp
 	RecoveryActions.cpp
 	RecoveryApp.cpp
 	RecoveryVolumes.cpp
@@ -47,7 +49,7 @@ Application Recovery :
 
 	: be translation shared [ TargetLibstdc++ ] localestub package
 		libr5ui.so libr5icons.so libr5admin.so libr5security.so
-		libr5storage.so
+		libr5storage.so libr5archive.so
 	: Recovery.rdef RecoveryHomeIcon.rdef
 ;
 
