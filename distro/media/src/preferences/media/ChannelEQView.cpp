@@ -2,13 +2,11 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * The EQ is Haiku's "Equalizer (10 Band)" media add-on. R5's copy passes on
- * the sound card's own sample format (issue #5680), so it fits between the
- * system mixer and the card: On disconnects mixer -> card and connects
- * mixer -> EQ -> card with the same format; Off connects mixer -> card
- * again. The node is made in media_addon_server (B_FLAVOR_IS_GLOBAL), so it
- * keeps playing when Media quits. A restart of the media server connects the
- * mixer to the card again, without the EQ.
+ * The EQ is one setting of the computer (issue #5687): the media server keeps
+ * it and puts Haiku's "Equalizer (10 Band)" between the system mixer and the
+ * card (r5_media_set_equalizer()). While a slider moves, its value goes
+ * straight to the running node, so it is heard at once; the setting is stored
+ * when the slider is let go. The presets are the person's own.
  */
 
 
@@ -27,13 +25,13 @@
 #include <MediaRoster.h>
 #include <MenuField.h>
 #include <MenuItem.h>
+#include <MessageRunner.h>
 #include <ParameterWeb.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <R5Media.h>
 #include <Slider.h>
 #include <StringView.h>
-#include <TimeSource.h>
 
 #include <PromptWindow.h>
 
@@ -54,6 +52,12 @@ static const uint32 kMsgPreset = 'eqPr';
 static const uint32 kMsgAskPresetName = 'eqAs';
 static const uint32 kMsgSavePreset = 'eqSv';
 static const uint32 kMsgDeletePreset = 'eqDl';
+static const uint32 kMsgCheck = 'eqCk';
+
+// A slider that moves (its modification message).
+static const char* kMoving = "moving";
+// How long the media server gets to connect the EQ before the page looks.
+static const bigtime_t kConnectTime = 1500000;
 
 // The equalizer add-on's flavor and its parameters (EqualizerAddOn.cpp,
 // EqualizerNode.h).
@@ -173,18 +177,28 @@ db_text(float value)
 }
 
 
+static BMessage*
+moving_message(uint32 what, int32 band)
+{
+	BMessage* message = new BMessage(what);
+	message->AddInt32("band", band);
+	message->AddBool(kMoving, true);
+	return message;
+}
+
+
 ChannelEQView::ChannelEQView()
 	:
 	MediaPage("eq"),
 	fOpenOn(false),
 	fOn(false),
-	fHaveLiveNode(false)
+	fHaveLiveNode(false),
+	fCheckRunner(NULL)
 {
 	fValues.gain = 0.0f;
 	for (int32 i = 0; i < kEQBandCount; i++)
 		fValues.bands[i] = 0.0f;
 	fValues.bypass = false;
-	fValues.preset = "Flat";
 
 	fOutputName = new BStringView("output", "");
 	fOnBox = new BCheckBox("on", B_TRANSLATE("On"), new BMessage(kMsgOn));
@@ -208,7 +222,7 @@ ChannelEQView::ChannelEQView()
 	fGainSlider = new BSlider("gain", NULL, new BMessage(kMsgGain),
 		(int32)(-kGainRange * kSliderScale), (int32)(kGainRange * kSliderScale),
 		B_VERTICAL);
-	fGainSlider->SetModificationMessage(new BMessage(kMsgGain));
+	fGainSlider->SetModificationMessage(moving_message(kMsgGain, 0));
 	fGainSlider->SetExplicitMinSize(BSize(B_SIZE_UNSET, sliderHeight));
 	fGainValue = value_view();
 	BStringView* gainLabel = new BStringView(NULL, B_TRANSLATE("Gain"));
@@ -235,7 +249,7 @@ ChannelEQView::ChannelEQView()
 		fBandSliders[i] = new BSlider("band", NULL, message,
 			(int32)(-kBandRange * kSliderScale),
 			(int32)(kBandRange * kSliderScale), B_VERTICAL);
-		fBandSliders[i]->SetModificationMessage(new BMessage(*message));
+		fBandSliders[i]->SetModificationMessage(moving_message(kMsgBand, i));
 		fBandSliders[i]->SetExplicitMinSize(BSize(B_SIZE_UNSET,
 			sliderHeight));
 		fBandValues[i] = value_view();
@@ -277,10 +291,7 @@ ChannelEQView::ChannelEQView()
 			.Add(fSaveButton)
 			.Add(fDeleteButton)
 			.End()
-		.Add(sliders, 1)
-		.Add(new BStringView("note", B_TRANSLATE("On puts the EQ between the "
-			"mixer and the output. After a media server restart, turn it on "
-			"again.")));
+		.Add(sliders, 1);
 
 	_LoadSettings();
 }
@@ -288,6 +299,7 @@ ChannelEQView::ChannelEQView()
 
 ChannelEQView::~ChannelEQView()
 {
+	delete fCheckRunner;
 	_ReleaseLiveNode();
 }
 
@@ -308,7 +320,6 @@ ChannelEQView::AttachedToWindow()
 	_ReadState();
 	fOpenOn = fOn;
 	fOpenValues = fValues;
-	_BuildPresetMenu();
 	_ShowValues();
 }
 
@@ -323,19 +334,20 @@ ChannelEQView::MessageReceived(BMessage* message)
 		case kMsgBypass:
 		{
 			fValues.bypass = fBypassBox->Value() == B_CONTROL_ON;
-			int32 value = fValues.bypass ? 1 : 0;
-			_ApplyParameter(kParameterBypass, &value, sizeof(value));
-			_SaveSettings();
+			_Store();
 			break;
 		}
 		case kMsgGain:
 		{
 			fValues.gain = fGainSlider->Value() / kSliderScale;
-			fValues.preset = "";
 			_ShowNumbers();
-			_ApplyParameter(kParameterGain, &fValues.gain, sizeof(float));
+			if (message->GetBool(kMoving, false)) {
+				_ApplyParameter(kParameterGain, &fValues.gain,
+					sizeof(float));
+				break;
+			}
+			_Store();
 			_BuildPresetMenu();
-			_SaveSettings();
 			break;
 		}
 		case kMsgBand:
@@ -345,12 +357,14 @@ ChannelEQView::MessageReceived(BMessage* message)
 				|| band >= kEQBandCount)
 				break;
 			fValues.bands[band] = fBandSliders[band]->Value() / kSliderScale;
-			fValues.preset = "";
 			_ShowNumbers();
-			_ApplyParameter(kParameterBands + band, &fValues.bands[band],
-				sizeof(float));
+			if (message->GetBool(kMoving, false)) {
+				_ApplyParameter(kParameterBands + band, &fValues.bands[band],
+					sizeof(float));
+				break;
+			}
+			_Store();
 			_BuildPresetMenu();
-			_SaveSettings();
 			break;
 		}
 		case kMsgPreset:
@@ -379,6 +393,9 @@ ChannelEQView::MessageReceived(BMessage* message)
 		case kMsgDeletePreset:
 			_DeletePreset();
 			break;
+		case kMsgCheck:
+			_CheckConnected();
+			break;
 
 		default:
 			MediaPage::MessageReceived(message);
@@ -390,7 +407,7 @@ ChannelEQView::MessageReceived(BMessage* message)
 void
 ChannelEQView::Shown()
 {
-	// Another program may have connected the mixer differently.
+	// Another person may have changed it.
 	_ReadState();
 	_ShowValues();
 }
@@ -411,12 +428,7 @@ void
 ChannelEQView::Revert()
 {
 	fValues = fOpenValues;
-	_SaveSettings();
-	if (fOn != fOpenOn)
-		_SetOn(fOpenOn);
-	else
-		_ApplyAll();
-	_BuildPresetMenu();
+	_SetOn(fOpenOn);
 	_ShowValues();
 }
 
@@ -429,11 +441,7 @@ ChannelEQView::Defaults()
 	for (int32 i = 0; i < kEQBandCount; i++)
 		fValues.bands[i] = 0.0f;
 	fValues.bypass = false;
-	fValues.preset = "Flat";
-	_SaveSettings();
-	if (fOn)
-		_SetOn(false);
-	_BuildPresetMenu();
+	_SetOn(false);
 	_ShowValues();
 }
 
@@ -469,206 +477,6 @@ ChannelEQView::_FindChain(media_node* eq)
 }
 
 
-status_t
-ChannelEQView::_EqualizerNode(media_node* node)
-{
-	BMediaRoster* roster = BMediaRoster::Roster();
-	if (roster == NULL)
-		return B_ERROR;
-	dormant_node_info info;
-	int32 count = 1;
-	status_t status = roster->GetDormantNodes(&info, &count, NULL, NULL,
-		kEqualizerName);
-	if (status != B_OK)
-		return status;
-	if (count < 1)
-		return B_NAME_NOT_FOUND;
-
-	// One that is not in use is used again; Media does not leave more of
-	// them in media_addon_server than needed.
-	media_node_id ids[8];
-	int32 instances = 8;
-	if (roster->GetInstancesFor(info.addon, info.flavor_id, ids, &instances)
-			== B_OK) {
-		for (int32 i = 0; i < instances; i++) {
-			media_node candidate;
-			if (roster->GetNodeFor(ids[i], &candidate) != B_OK)
-				continue;
-			media_input input;
-			int32 free = 0;
-			if (roster->GetFreeInputsFor(candidate, &input, 1, &free,
-					B_MEDIA_RAW_AUDIO) == B_OK && free > 0) {
-				*node = candidate;
-				return B_OK;
-			}
-			roster->ReleaseNode(candidate);
-		}
-	}
-	return roster->InstantiateDormantNode(info, node, B_FLAVOR_IS_GLOBAL);
-}
-
-
-status_t
-ChannelEQView::_Insert(BString& error)
-{
-	BMediaRoster* roster = BMediaRoster::Roster();
-	if (roster == NULL)
-		return B_ERROR;
-
-	media_node mixer;
-	status_t status = roster->GetAudioMixer(&mixer);
-	if (status != B_OK) {
-		error = B_TRANSLATE("The system mixer is not running.");
-		return status;
-	}
-	media_output mixerOutput;
-	int32 count = 0;
-	status = roster->GetConnectedOutputsFor(mixer, &mixerOutput, 1, &count);
-	if (status != B_OK || count < 1) {
-		roster->ReleaseNode(mixer);
-		error = B_TRANSLATE("The mixer plays to no output.");
-		return status != B_OK ? status : B_ERROR;
-	}
-	media_destination cardInput = mixerOutput.destination;
-	media_node_id cardID = roster->NodeIDFor(cardInput.port);
-	media_format format = mixerOutput.format;
-
-	media_node eq;
-	status = _EqualizerNode(&eq);
-	if (status != B_OK) {
-		roster->ReleaseNode(mixer);
-		error = B_TRANSLATE("The equalizer could not be started.");
-		return status;
-	}
-	media_input eqInput;
-	media_output eqOutput;
-	int32 freeInputs = 0;
-	int32 freeOutputs = 0;
-	roster->GetFreeInputsFor(eq, &eqInput, 1, &freeInputs, B_MEDIA_RAW_AUDIO);
-	roster->GetFreeOutputsFor(eq, &eqOutput, 1, &freeOutputs,
-		B_MEDIA_RAW_AUDIO);
-	if (freeInputs < 1 || freeOutputs < 1) {
-		roster->ReleaseNode(eq);
-		roster->ReleaseNode(mixer);
-		error = B_TRANSLATE("The equalizer is in use.");
-		return B_BUSY;
-	}
-
-	// The EQ runs on the clock of the mixer, which is the card's.
-	BTimeSource* timeSource = roster->MakeTimeSourceFor(mixer);
-	if (timeSource != NULL)
-		roster->SetTimeSourceFor(eq.node, timeSource->ID());
-
-	status = roster->Disconnect(mixer.node, mixerOutput.source, cardID,
-		cardInput);
-	media_output connectedOutput;
-	media_input connectedInput;
-	media_format first = format;
-	if (status == B_OK) {
-		status = roster->Connect(mixerOutput.source, eqInput.destination,
-			&first, &connectedOutput, &connectedInput);
-	}
-	if (status == B_OK) {
-		media_output eqConnected;
-		media_input cardConnected;
-		media_format second = first;
-		status = roster->Connect(eqOutput.source, cardInput, &second,
-			&eqConnected, &cardConnected);
-		if (status != B_OK) {
-			roster->Disconnect(mixer.node, connectedOutput.source, eq.node,
-				connectedInput.destination);
-		}
-	}
-	if (status != B_OK) {
-		// The mixer plays to the card again, as before.
-		media_output freeOutput;
-		int32 free = 0;
-		if (roster->GetFreeOutputsFor(mixer, &freeOutput, 1, &free,
-				B_MEDIA_RAW_AUDIO) == B_OK && free > 0) {
-			media_format again = format;
-			roster->Connect(freeOutput.source, cardInput, &again,
-				&connectedOutput, &connectedInput);
-		}
-		error.SetToFormat(B_TRANSLATE("The equalizer could not be put "
-			"between the mixer and the output: %s"), strerror(status));
-		if (timeSource != NULL)
-			timeSource->Release();
-		roster->ReleaseNode(eq);
-		roster->ReleaseNode(mixer);
-		return status;
-	}
-
-	if (timeSource != NULL) {
-		roster->StartNode(eq, timeSource->Now());
-		timeSource->Release();
-	}
-	roster->ReleaseNode(mixer);
-	_ReleaseLiveNode();
-	fLiveNode = eq;
-	fHaveLiveNode = true;
-	return B_OK;
-}
-
-
-status_t
-ChannelEQView::_Remove(BString& error)
-{
-	BMediaRoster* roster = BMediaRoster::Roster();
-	media_node eq;
-	if (roster == NULL || !_FindChain(&eq))
-		return B_OK;
-
-	media_node mixer;
-	status_t status = roster->GetAudioMixer(&mixer);
-	if (status != B_OK) {
-		roster->ReleaseNode(eq);
-		return status;
-	}
-	media_output mixerOutput;
-	media_output eqOutput;
-	int32 mixerCount = 0;
-	int32 eqCount = 0;
-	roster->GetConnectedOutputsFor(mixer, &mixerOutput, 1, &mixerCount);
-	roster->GetConnectedOutputsFor(eq, &eqOutput, 1, &eqCount);
-	if (mixerCount < 1 || eqCount < 1) {
-		roster->ReleaseNode(eq);
-		roster->ReleaseNode(mixer);
-		error = B_TRANSLATE("The equalizer is not connected as expected.");
-		return B_ERROR;
-	}
-	media_destination cardInput = eqOutput.destination;
-	media_node_id cardID = roster->NodeIDFor(cardInput.port);
-	media_format format = eqOutput.format;
-
-	roster->Disconnect(eq.node, eqOutput.source, cardID, cardInput);
-	roster->Disconnect(mixer.node, mixerOutput.source, eq.node,
-		mixerOutput.destination);
-
-	media_output freeOutput;
-	int32 free = 0;
-	status = roster->GetFreeOutputsFor(mixer, &freeOutput, 1, &free,
-		B_MEDIA_RAW_AUDIO);
-	if (status == B_OK && free > 0) {
-		media_output connectedOutput;
-		media_input connectedInput;
-		status = roster->Connect(freeOutput.source, cardInput, &format,
-			&connectedOutput, &connectedInput);
-	} else if (status == B_OK)
-		status = B_ERROR;
-	if (status != B_OK) {
-		error.SetToFormat(B_TRANSLATE("The mixer could not be connected to "
-			"the output again: %s. Restart the media server (Diagnostics)."),
-			strerror(status));
-	}
-
-	roster->StopNode(eq, 0, true);
-	roster->ReleaseNode(eq);
-	roster->ReleaseNode(mixer);
-	_ReleaseLiveNode();
-	return status;
-}
-
-
 void
 ChannelEQView::_ReleaseLiveNode()
 {
@@ -684,41 +492,15 @@ ChannelEQView::_ReleaseLiveNode()
 void
 ChannelEQView::_ReadState()
 {
-	media_node eq;
-	fOn = _FindChain(&eq);
-	// Also when the chain is gone (another program or a new output
-	// disconnected it): the sliders then stop talking to the old node.
-	_ReleaseLiveNode();
-	if (fOn) {
-		fLiveNode = eq;
-		fHaveLiveNode = true;
-		// The running EQ shows what it does now.
-		BParameterWeb* web = NULL;
-		BMediaRoster* roster = BMediaRoster::Roster();
-		if (roster->GetParameterWebFor(fLiveNode, &web) == B_OK) {
-			float value;
-			size_t size = sizeof(value);
-			bigtime_t when;
-			BParameter* parameter = find_parameter(web, kParameterGain);
-			if (parameter != NULL
-				&& parameter->GetValue(&value, &size, &when) == B_OK)
-				fValues.gain = value;
-			for (int32 i = 0; i < kEQBandCount; i++) {
-				parameter = find_parameter(web, kParameterBands + i);
-				size = sizeof(value);
-				if (parameter != NULL
-					&& parameter->GetValue(&value, &size, &when) == B_OK)
-					fValues.bands[i] = value;
-			}
-			int32 bypass = 0;
-			size = sizeof(bypass);
-			parameter = find_parameter(web, kParameterBypass);
-			if (parameter != NULL
-				&& parameter->GetValue(&bypass, &size, &when) == B_OK)
-				fValues.bypass = bypass != 0;
-			delete web;
-		}
+	r5_media_equalizer equalizer;
+	if (r5_media_get_equalizer(&equalizer) == B_OK) {
+		fOn = equalizer.on;
+		fValues.bypass = equalizer.bypass;
+		fValues.gain = equalizer.gain;
+		for (int32 i = 0; i < kEQBandCount; i++)
+			fValues.bands[i] = equalizer.bands[i];
 	}
+	_FindLiveNode();
 
 	dormant_node_info output;
 	BString name;
@@ -730,18 +512,56 @@ ChannelEQView::_ReadState()
 }
 
 
+//!	The running node, for a slider that moves.
 void
-ChannelEQView::_ApplyAll()
+ChannelEQView::_FindLiveNode()
 {
-	if (!fHaveLiveNode)
-		return;
-	_ApplyParameter(kParameterGain, &fValues.gain, sizeof(float));
-	for (int32 i = 0; i < kEQBandCount; i++) {
-		_ApplyParameter(kParameterBands + i, &fValues.bands[i],
-			sizeof(float));
+	_ReleaseLiveNode();
+	fHaveLiveNode = _FindChain(&fLiveNode);
+}
+
+
+//!	Hands the setting to the media server. False: this account may not.
+bool
+ChannelEQView::_Store()
+{
+	r5_media_equalizer equalizer;
+	equalizer.on = fOn;
+	equalizer.bypass = fValues.bypass;
+	equalizer.gain = fValues.gain;
+	for (int32 i = 0; i < kEQBandCount; i++)
+		equalizer.bands[i] = fValues.bands[i];
+	status_t status = r5_media_set_equalizer(equalizer);
+	if (status == B_OK)
+		return true;
+	_ShowError(status);
+	return false;
+}
+
+
+void
+ChannelEQView::_ShowError(status_t status)
+{
+	BString error;
+	error.SetToFormat(B_TRANSLATE("The equalizer could not be put "
+		"between the mixer and the output: %s"), strerror(status));
+	(new BAlert(B_TRANSLATE("Media"), error, B_TRANSLATE("OK"), NULL,
+		NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT))->Go(NULL);
+}
+
+
+//!	The media server had its time to connect the EQ.
+void
+ChannelEQView::_CheckConnected()
+{
+	delete fCheckRunner;
+	fCheckRunner = NULL;
+	r5_media_equalizer equalizer;
+	if (r5_media_get_equalizer(&equalizer) == B_OK && equalizer.on
+		&& !equalizer.active && equalizer.status != B_OK) {
+		_ShowError(equalizer.status);
 	}
-	int32 bypass = fValues.bypass ? 1 : 0;
-	_ApplyParameter(kParameterBypass, &bypass, sizeof(bypass));
+	_FindLiveNode();
 }
 
 
@@ -772,25 +592,22 @@ ChannelEQView::_ShowValues()
 			(int32)roundf(fValues.bands[i] * kSliderScale));
 	}
 	_ShowNumbers();
-	_UpdateControls();
+	_BuildPresetMenu();
 }
 
 
 void
 ChannelEQView::_SetOn(bool on)
 {
-	BString error;
-	status_t status = on ? _Insert(error) : _Remove(error);
-	if (status == B_OK && on)
-		_ApplyAll();
-	if (status != B_OK && error.Length() > 0) {
-		(new BAlert(B_TRANSLATE("Media"), error, B_TRANSLATE("OK"), NULL,
-			NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT))->Go(NULL);
-	}
-	media_node eq;
-	fOn = _FindChain(&eq);
-	if (fOn) {
-		BMediaRoster::Roster()->ReleaseNode(eq);
+	bool before = fOn;
+	fOn = on;
+	if (!_Store())
+		fOn = before;
+	else {
+		BMessage check(kMsgCheck);
+		delete fCheckRunner;
+		fCheckRunner = new BMessageRunner(BMessenger(this), &check,
+			kConnectTime, 1);
 	}
 	fOnBox->SetValue(fOn ? B_CONTROL_ON : B_CONTROL_OFF);
 	_UpdateControls();
@@ -831,19 +648,6 @@ ChannelEQView::_LoadSettings()
 	if (file.InitCheck() != B_OK || settings.Unflatten(&file) != B_OK)
 		return;
 
-	float value;
-	if (settings.FindFloat("gain", &value) == B_OK)
-		fValues.gain = value;
-	for (int32 i = 0; i < kEQBandCount; i++) {
-		if (settings.FindFloat("band", i, &value) == B_OK)
-			fValues.bands[i] = value;
-	}
-	bool bypass;
-	if (settings.FindBool("bypass", &bypass) == B_OK)
-		fValues.bypass = bypass;
-	const char* preset;
-	if (settings.FindString("preset", &preset) == B_OK)
-		fValues.preset = preset;
 	settings.FindMessage("presets", &fPresets);
 }
 
@@ -859,11 +663,6 @@ ChannelEQView::_SaveSettings()
 	path.Append(kSettingsFile);
 
 	BMessage settings;
-	settings.AddFloat("gain", fValues.gain);
-	for (int32 i = 0; i < kEQBandCount; i++)
-		settings.AddFloat("band", fValues.bands[i]);
-	settings.AddBool("bypass", fValues.bypass);
-	settings.AddString("preset", fValues.preset);
 	settings.AddMessage("presets", &fPresets);
 
 	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
@@ -872,9 +671,55 @@ ChannelEQView::_SaveSettings()
 }
 
 
+//!	The name of the preset that has the values of now, or none.
+void
+ChannelEQView::_MatchPreset()
+{
+	BMessage flat;
+	if (_MatchesPreset(flat)) {
+		fValues.preset = "Flat";
+		return;
+	}
+	// the one that was chosen, when two are the same
+	BMessage preset;
+	if (fPresets.FindMessage(fValues.preset, &preset) == B_OK
+		&& _MatchesPreset(preset)) {
+		return;
+	}
+	fValues.preset = "";
+	char* name;
+	type_code type;
+	for (int32 i = 0; fPresets.GetInfo(B_MESSAGE_TYPE, i, &name, &type)
+			== B_OK; i++) {
+		if (fPresets.FindMessage(name, &preset) == B_OK
+			&& _MatchesPreset(preset)) {
+			fValues.preset = name;
+			return;
+		}
+	}
+}
+
+
+bool
+ChannelEQView::_MatchesPreset(const BMessage& preset) const
+{
+	// the sliders work in tenths of a dB
+	if (fabsf(preset.GetFloat("gain", 0.0f) - fValues.gain) > 0.05f)
+		return false;
+	for (int32 i = 0; i < kEQBandCount; i++) {
+		if (fabsf(preset.GetFloat("band", i, 0.0f) - fValues.bands[i])
+				> 0.05f) {
+			return false;
+		}
+	}
+	return true;
+}
+
+
 void
 ChannelEQView::_BuildPresetMenu()
 {
+	_MatchPreset();
 	while (BMenuItem* item = fPresetMenu->RemoveItem((int32)0))
 		delete item;
 
@@ -932,9 +777,7 @@ ChannelEQView::_ChoosePreset(const char* name)
 			preset.FindFloat("band", i, &fValues.bands[i]);
 	}
 	fValues.preset = name;
-	_ApplyAll();
-	_SaveSettings();
-	_BuildPresetMenu();
+	_Store();
 	_ShowValues();
 }
 

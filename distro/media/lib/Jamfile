@@ -8,6 +8,9 @@
 # to src/libs/r5media. libr5ui has the driver settings and the lock.
 SubDir HAIKU_TOP src libs r5media ;
 
+# the media server's requests for the equalizer
+UsePrivateHeaders media shared ;
+
 SharedLibrary [ MultiArchDefaultGristFiles libr5media.so ] :
 	R5Media.cpp
 	: be media libr5ui.so [ TargetLibstdc++ ]

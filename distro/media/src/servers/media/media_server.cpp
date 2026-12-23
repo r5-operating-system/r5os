@@ -864,6 +864,46 @@ ServerApp::_HandleMessage(int32 code, const void* data, size_t size)
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
+		case SERVER_GET_EQUALIZER:
+		{
+			const server_get_equalizer_request* request;
+			if (!validate_message_size(data, size, request))
+				break;
+			server_get_equalizer_reply reply;
+			Equalizer::Values values;
+			gNodeManager->Defaults()->GetEqualizer().Get(values, reply.active,
+				reply.status);
+			reply.values.on = values.on;
+			reply.values.bypass = values.bypass;
+			reply.values.gain = values.gain;
+			for (int32 i = 0; i < kEqualizerBands; i++)
+				reply.values.bands[i] = values.bands[i];
+			request->SendReply(B_OK, &reply, sizeof(reply));
+			break;
+		}
+
+		case SERVER_SET_EQUALIZER:
+		{
+			const server_set_equalizer_request* request;
+			if (!validate_message_size(data, size, request))
+				break;
+			server_set_equalizer_reply reply;
+			if (!_SenderMayChangeDefaults()) {
+				request->SendReply(B_NOT_ALLOWED, &reply, sizeof(reply));
+				break;
+			}
+			// Equalizer::Set() keeps the values within their ranges
+			Equalizer::Values values;
+			values.on = request->values.on;
+			values.bypass = request->values.bypass;
+			values.gain = request->values.gain;
+			for (int32 i = 0; i < kEqualizerBands; i++)
+				values.bands[i] = request->values.bands[i];
+			gNodeManager->Defaults()->SetEqualizer(values);
+			request->SendReply(B_OK, &reply, sizeof(reply));
+			break;
+		}
+
 		case SERVER_SET_OWN_VST_PLUGINS:
 		{
 			// A person's own VST plug-ins, by file name, from that person's

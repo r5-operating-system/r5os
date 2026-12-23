@@ -19,6 +19,11 @@
 
 
 #include "DataExchange.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "Equalizer.h"
+// SPDX-SnippetEnd
 
 #include <Autolock.h>
 #include <MediaRoster.h>
@@ -46,6 +51,13 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 			// SPDX-License-Identifier: MIT
 	static	void				SetBluetoothAudioReady(bool ready);
+			// SPDX-SnippetEnd
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void				SetEqualizer(const Equalizer::Values& values);
+			Equalizer&			GetEqualizer()
+									{ return fEqualizer; }
 			// SPDX-SnippetEnd
 
 			void				Dump();
@@ -91,6 +103,9 @@ private:
 									uint32 defaultType, bool isInput,
 									media_type type, int32* inputID = NULL);
 			void				_DisconnectMixerFromOutput();
+			status_t			_DisconnectOutput(const media_output& output,
+									const media_input& input);
+			void				_UpdateEqualizer();
 			void				_SetBluetoothAudioReady(bool ready);
 			bool				_IsBluetoothAudioReady() const;
 			// SPDX-SnippetEnd
@@ -136,6 +151,13 @@ private:
 			uint32				fEndHeader[3];
 			thread_id			fRescanThread;
 			int32 				fRescanRequested;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				fScanDevices;
+				// under fRescanLock: more than the equalizer changed
+			Equalizer			fEqualizer;
+			// SPDX-SnippetEnd
 			BLocker				fRescanLock;
 			BMediaRoster*		fRoster;
 };

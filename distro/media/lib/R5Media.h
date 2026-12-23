@@ -58,5 +58,26 @@ status_t r5_media_get_running_virtual_surround(bool* enabled);
 // seconds: call it from a thread of its own.
 status_t r5_media_restart_services();
 
+// Added 23 Dec 2026 (issue #5687): the equalizer between the system mixer
+// and the audio output, one setting for the computer that the media server
+// keeps and connects, also after a restart and with another output.
+struct r5_media_equalizer {
+	bool		on;
+	bool		bypass;
+	float		gain;			// dB, -8 to 8
+	float		bands[10];		// dB, -16 to 16: 31, 62, 125, ... 16000 Hz
+	// Only read. When it is on and not active, status says why the sound
+	// does not go through it, or is B_OK while the server connects it.
+	bool		active;
+	status_t	status;
+};
+
+status_t r5_media_get_equalizer(r5_media_equalizer* equalizer);
+
+// Returns before the server has connected it: active and status say how it
+// went. B_NOT_ALLOWED when the caller is not the person on screen or an
+// administrator, as for the default devices.
+status_t r5_media_set_equalizer(const r5_media_equalizer& equalizer);
+
 
 #endif	// _R5_MEDIA_H
