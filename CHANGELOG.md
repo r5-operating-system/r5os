@@ -64,6 +64,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What's new.** Build 10117 covers this night's network round and icons.
 
+## 2026-12-22 - BootManager and CharacterMap: new icons
+
+**Problem.** Haiku's boot and treasure map did not fit the other icons.
+
+**What changed.** BootManager is a disk with a blue power button. CharacterMap is four colored blocks with Å, ¥, é and &. `scripts/generate-modern-icons.py` writes both into copies of the programs' Haiku rdefs.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 27).
+
+**Tested.** Drawn in Python at 16, 32, 64 and 256 pixels; the outline is 100 % on both. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) in Tracker.
+
 ## 2026-12-22 - Kernel: three bugs in memory protection, NVMe and /dev/dprintf
 
 **Memory (#5746).** When a program changed the protection of a writable area, pages it still shared copy-on-write with another program, or with a file, could become writable in place. A write then landed in the other program or in the file. Haiku fixed this in 16c2eb96b2, and R5 takes that fix over in `vm_set_area_protection()` and `_user_set_memory_protection()`: a page that belongs to a lower cache stays read-only until it is copied.
