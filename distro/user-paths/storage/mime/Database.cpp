@@ -118,6 +118,14 @@ Database::Install(const char *type)
 	if (type == NULL)
 		return B_BAD_VALUE;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The system has the type already: an account keeps nothing for it.
+	if (fLocation->KeepsOnlyChanges() && fLocation->IsShipped(type))
+		return B_OK;
+// SPDX-SnippetEnd
+
 	BEntry entry;
 	status_t err = entry.SetTo(fLocation->WritablePathForType(type));
 	if (err == B_OK || err == B_ENTRY_NOT_FOUND) {
@@ -460,17 +468,14 @@ Database::SetIconForType(const char *type, const char *fileType,
 		attr = which == B_MINI_ICON ? kMiniIconAttr : kLargeIconAttr;
 
 	// Write the icon data
-	BNode node;
 	bool didCreate = false;
 
-	status_t err = fLocation->OpenWritableType(type, node, true, &didCreate);
-	if (err != B_OK)
-		return err;
-
-	if (!err)
-		err = node.WriteAttr(attr.c_str(), attrType, 0, data, attrSize);
-	if (err >= 0)
-		err = err == (ssize_t)attrSize ? (status_t)B_OK : (status_t)B_FILE_ERROR;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t err = fLocation->WriteAttribute(type, attr.c_str(), data, attrSize,
+		attrType, &didCreate);
+// SPDX-SnippetEnd
 	if (didCreate) {
 		_SendInstallNotification(type);
 	} else if (!err) {
@@ -521,17 +526,14 @@ Database::SetIconForType(const char *type, const char *fileType,
 		attr = kIconAttr;
 
 	// Write the icon data
-	BNode node;
 	bool didCreate = false;
 
-	status_t err = fLocation->OpenWritableType(type, node, true, &didCreate);
-	if (err != B_OK)
-		return err;
-
-	if (!err)
-		err = node.WriteAttr(attr.c_str(), attrType, 0, data, dataSize);
-	if (err >= 0)
-		err = err == (ssize_t)dataSize ? (status_t)B_OK : (status_t)B_FILE_ERROR;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	status_t err = fLocation->WriteAttribute(type, attr.c_str(), data, dataSize,
+		attrType, &didCreate);
+// SPDX-SnippetEnd
 	if (didCreate) {
 		_SendInstallNotification(type);
 	} else if (!err) {

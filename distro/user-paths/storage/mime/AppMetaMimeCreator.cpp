@@ -32,6 +32,23 @@ namespace Storage {
 namespace Mime {
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The files that Do() asks which values a type has.
+struct TypeNodes {
+	BNode	own;
+	BNode	below;
+
+	status_t GetAttrInfo(const char* attribute, attr_info*) const
+	{
+		return DatabaseLocation::HaveAttribute(own, below, attribute)
+			? B_OK : B_ENTRY_NOT_FOUND;
+	}
+};
+// SPDX-SnippetEnd
+
+
 AppMetaMimeCreator::AppMetaMimeCreator(Database* database,
 	DatabaseLocker* databaseLocker, int32 force)
 	:
@@ -83,10 +100,30 @@ AppMetaMimeCreator::Do(const entry_ref& entry, bool* _entryIsDir)
 		fDatabase->Install(signature);
 	}
 
-	BNode typeNode;
-	status = fDatabase->Location()->OpenType(signature, typeNode);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// An account's file has only what was changed there; what it lacks is in
+	// the system's file.
+	TypeNodes typeNode;
+	status = fDatabase->Location()->OpenTypeNodes(signature, typeNode.own,
+		typeNode.below);
 	if (status != B_OK)
 		return status;
+
+	// The bitmaps are made from the vector icon, and GetIcon() does that too.
+	// An account does not keep them: they would stay old when the program gets
+	// a new icon.
+	bool needsBitmaps = true;
+	if (fDatabase->Location()->KeepsOnlyChanges()) {
+		uint8* vectorIcon = NULL;
+		size_t vectorIconSize = 0;
+		if (appInfo.GetIcon(&vectorIcon, &vectorIconSize) == B_OK) {
+			needsBitmaps = false;
+			free(vectorIcon);
+		}
+	}
+// SPDX-SnippetEnd
 
 	// Preferred App
 	attr_info info;
@@ -124,22 +161,30 @@ AppMetaMimeCreator::Do(const entry_ref& entry, bool* _entryIsDir)
 	}
 	// Mini Icon
 	BBitmap miniIcon(BRect(0, 0, 15, 15), B_BITMAP_NO_SERVER_LINK, B_CMAP8);
-	if (status == B_OK
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (status == B_OK && needsBitmaps
 		&& (fForce || typeNode.GetAttrInfo(kMiniIconAttr, &info) != B_OK)) {
 		if (appInfo.GetIcon(&miniIcon, B_MINI_ICON) == B_OK) {
 			AutoLocker<DatabaseLocker> databaseLocker(fDatabaseLocker);
 			status = fDatabase->SetIcon(signature, &miniIcon, B_MINI_ICON);
 		}
 	}
+// SPDX-SnippetEnd
 	// Large Icon
 	BBitmap largeIcon(BRect(0, 0, 31, 31), B_BITMAP_NO_SERVER_LINK, B_CMAP8);
-	if (status == B_OK
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (status == B_OK && needsBitmaps
 		&& (fForce || typeNode.GetAttrInfo(kLargeIconAttr, &info) != B_OK)) {
 		if (appInfo.GetIcon(&largeIcon, B_LARGE_ICON) == B_OK) {
 			AutoLocker<DatabaseLocker> databaseLocker(fDatabaseLocker);
 			status = fDatabase->SetIcon(signature, &largeIcon, B_LARGE_ICON);
 		}
 	}
+// SPDX-SnippetEnd
 
 	// Supported Types
 	bool setSupportedTypes = false;
@@ -173,6 +218,12 @@ AppMetaMimeCreator::Do(const entry_ref& entry, bool* _entryIsDir)
 			AutoLocker<DatabaseLocker> databaseLocker(fDatabaseLocker);
 			status = fDatabase->SetIconForType(signature, type, data, size);
 			free(data);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (fDatabase->Location()->KeepsOnlyChanges())
+				continue;
+// SPDX-SnippetEnd
 		}
 		// mini icon
 		if (status == B_OK

@@ -29,7 +29,34 @@ public:
 // SPDX-License-Identifier: MIT
 			void				MakeEmpty()
 									{ fDirectories.MakeEmpty();
-									  fPersonCount = 0; }
+									  fPersonCount = 0;
+									  fKeepsOnlyChanges = false; }
+
+			// An account keeps only its own changes (23 Dec 2026,
+			// docs/design/MIME-OWN-CHANGES.md): the first directory has,
+			// for a type that another directory has too, only META:TYPE,
+			// the values that were changed, and for a value that was
+			// removed a "GONE:" attribute in place of the "META:" one.
+			// Every other value is the one of the first other directory
+			// that has the type. Off by default: a directory given with
+			// AddDirectory() (mimeset --mimedb) gets complete types.
+			void				SetKeepsOnlyChanges(bool keepsOnlyChanges)
+									{ fKeepsOnlyChanges = keepsOnlyChanges; }
+			bool				KeepsOnlyChanges() const
+									{ return fKeepsOnlyChanges; }
+			// Whether another directory than the first has the type.
+			bool				IsShipped(const char* type) const;
+			// Whether the account changed or removed one of the "count"
+			// attributes of a type that IsShipped().
+			bool				HasOwnChanges(const char* type,
+									const char* const* attributes,
+									int32 count) const;
+			// Both files of a type, to ask for several attributes; "_below"
+			// stays unset when only one counts.
+			status_t			OpenTypeNodes(const char* type, BNode& _own,
+									BNode& _below) const;
+			static bool			HaveAttribute(const BNode& own,
+									const BNode& below, const char* attribute);
 
 			// Root services audit R9 (9 Dec 2026): the first "count"
 			// directories belong to account "owner", and are read by uid 0
@@ -119,6 +146,24 @@ private:
 									const;
 			status_t			_OpenType(const char* type, BNode& _node,
 									int32& _index) const;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			status_t			_OpenTypeAt(const char* type, int32 index,
+									BNode& _node) const;
+			status_t			_OpenTypeBelow(const char* type,
+									BNode& _node) const;
+			status_t			_OpenTypeForAttribute(const char* type,
+									const char* attribute, BNode& _node) const;
+			status_t			_CreateChangesNode(BNode& below,
+									const char* type, BNode& _node) const;
+			status_t			_WriteChange(const char* type,
+									const char* attribute, const void* data,
+									size_t length, type_code datatype,
+									bool* _didCreate) const;
+			status_t			_DeleteWithMarker(const char* type,
+									const char* attribute) const;
+// SPDX-SnippetEnd
 			status_t			_CreateTypeNode(const char* type, BNode& _node)
 									const;
 			status_t			_CopyTypeNode(BNode& source, const char* type,
@@ -131,6 +176,7 @@ private:
 // SPDX-License-Identifier: MIT
 			int32				fPersonCount;
 			uid_t				fPersonOwner;
+			bool				fKeepsOnlyChanges;
 // SPDX-SnippetEnd
 };
 
