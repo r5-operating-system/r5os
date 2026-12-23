@@ -34,6 +34,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** Drawn in Python at 16, 32, 64 and 256 pixels: the outline is 100 % on all three, up from 70, 80 and 71 %. `--check` passes. Built, and seen in QEMU (KVM, 1280x800) on the desktop, in the Deskbar, in Tracker and on the Settings pages.
 
+## 2026-12-23 - Shared, Downloads, System and the boot disk: new icons
+
+**Problem.** Shared looked like any other folder, Downloads showed a floppy disk, and the system folder showed Haiku's leaf. The boot disk looked like every other drive.
+
+**What changed.** Shared shows two people, Downloads a green arrow, and the system folder and the boot disk the R5 pebble as in WavePebble 3D's icon. An NVMe boot disk has the pebble too. Tracker knows Shared as one of its well-known folders, so the link on the Desktop shows the icon. `R_BootVolumeIcon` is one picture now, in place of Haiku's official and nightly ones. New: `scripts/generate-tracker-folder-icons.py`, `r5_nvme_boot_icon.h`, `R5_ICON_SHARED_FOLDER` (14) in `libr5icons.so`. The check `pebble-one-source` accepts the pebble in Tracker's two files only when its colours and paths are the pebble's own.
+
+**Chosen.** By the owner from sketches (`docs/design/ICON-PERSPECTIVE.md`, section 30). This replaces the choice of 20 Dec 2026 to have no mark on the boot disk. The pebble in these icons is MIT (`docs/LICENSING.md`).
+
+**Tested.** Built, and seen in QEMU (KVM, 1280x800) with an IDE and an NVMe boot disk: Shared on the Desktop and in Tracker, Downloads, the system folder and both boot disks. Icon-O-Matic's Check panel in R5 measures the outline at 92 to 97 % (the limit is 90 %). `--check` passes. Not tested: a second disk next to the boot disk, and a standard account.
+
 ## 2026-12-23 - Notifications, Printers and the print servers: new icons
 
 **Problem.** Haiku's horn, round gray printer and tower computer looked dated next to the other icons.
