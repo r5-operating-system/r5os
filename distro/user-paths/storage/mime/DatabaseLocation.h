@@ -27,10 +27,7 @@ public:
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-			void				MakeEmpty()
-									{ fDirectories.MakeEmpty();
-									  fPersonCount = 0;
-									  fKeepsOnlyChanges = false; }
+			void				MakeEmpty();
 
 			// An account keeps only its own changes (23 Dec 2026,
 			// docs/design/MIME-OWN-CHANGES.md): the first directory has,

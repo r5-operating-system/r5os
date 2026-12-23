@@ -1006,6 +1006,15 @@ DatabaseLocation::IsAcceptedNode(int32 index, const BNode& node) const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+void
+DatabaseLocation::MakeEmpty()
+{
+	fDirectories.MakeEmpty();
+	fPersonCount = 0;
+	fKeepsOnlyChanges = false;
+}
+
+
 //!	Opens the file of a type in one directory, by the rules of _OpenType().
 status_t
 DatabaseLocation::_OpenTypeAt(const char* type, int32 index, BNode& _node) const
