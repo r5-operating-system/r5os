@@ -35,6 +35,7 @@ Application Login :
 	LoginApp.cpp
 	LoginWindow.cpp
 	LoginView.cpp
+	MimeDatabaseRefresh.cpp
 	SignInBackground.cpp
 	SignInClock.cpp
 	main.cpp

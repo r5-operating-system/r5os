@@ -12,6 +12,18 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - Accounts: new icons and file types reach an account that already exists
+
+**Problem.** An account kept the old icons after R5 changed them ([#5775](https://github.com/r5-operating-system/r5os/issues/5775)): the Sound page showed the hand bell to an account from before the new icon. The account's own file type database hides the system's, type by type, and Login had copied the whole system database into it at the first sign-in (since week 44).
+
+**What changed.** That copy is gone. At every sign-in, before the desktop starts, Login (`distro/users/MimeDatabaseRefresh.cpp`) compares each attribute of the types in the account's database with the system's. It keeps the hashes of what the system had at the previous sign-in in `~/config/settings/system/mime_db_base`. A value that still equals that gets the system's new value; one the person changed stays. A type the system dropped goes too, when the person did not change it.
+
+**Why not only drop the copy.** Tried in QEMU: with an empty database, one sign-in made copies of 83 types again, because programs that set something on a type copy the whole type first. Those would get old as well.
+
+**Accounts from before this build** have no hashes yet. An application's own type gets the system's values, and so does a type that nothing wrote to after the first copy. So an icon the person had given to an application's own type is replaced once; a preferred application chosen for a document type stays.
+
+**Also.** The two folder types are no longer overwritten at every sign-in, so an icon the person gives a folder type stays.
+
 ## 2026-12-22 - Tracker and Deskbar icons: R5's windows
 
 **Problem.** The windows in both icons had thick gray beveled frames, which no longer look like the windows on screen.
