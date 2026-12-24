@@ -94,9 +94,9 @@ compare_image_boot(const void* _a, const void* _b)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// "R5" is the name of the image's disk and what DriveSetup proposes.
-	if (!strcasecmp(a->ContentName(), "R5"))
+	if (strcasecmp(a->ContentName(), "R5") == 0)
 		return 1;
-	if (!strcasecmp(b->ContentName(), "R5"))
+	if (strcasecmp(b->ContentName(), "R5") == 0)
 		return -1;
 	// SPDX-SnippetEnd
 	if (!strcasecmp(a->ContentName(), "Haiku"))

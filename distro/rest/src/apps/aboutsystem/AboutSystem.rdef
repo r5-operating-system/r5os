@@ -11,6 +11,9 @@ resource app_signature "application/x-vnd.Haiku-About";
 
 resource app_name_catalog_entry "x-vnd.Haiku-About:System name:AboutSystem";
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 resource app_version {
 	major  = 1,
 	middle = 0,
@@ -23,6 +26,7 @@ resource app_version {
 	short_info = "About R5",
 	long_info = "About R5 ©2005-2009 Haiku, Inc."
 };
+// SPDX-SnippetEnd
 
 resource app_flags B_SINGLE_LAUNCH;
 

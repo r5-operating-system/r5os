@@ -11,6 +11,12 @@
 
 #include <math.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5Pebble.h>
+// SPDX-SnippetEnd
+
 #include <Catalog.h>
 #include <Font.h>
 #include <GradientLinear.h>
@@ -20,12 +26,6 @@
 #include <TextView.h>
 #include <String.h>
 #include <StringView.h>
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-#include <R5Pebble.h>
-// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors

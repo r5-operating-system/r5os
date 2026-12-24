@@ -350,9 +350,9 @@ main(int argc, char** argv)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 	printf("Use this tool to repair files created in R5 on FAT partitions, that either:\n"
-		   "\tdisplay an incorrect filename in other operating systems, or\n"
-		   "\tdisplay an incorrect filename in both R5 and other operating systems.\n\n"
-		   "Do not use it on other files. Doing so may corrupt the file name.\n\n");
+		"\tdisplay an incorrect filename in other operating systems, or\n"
+		"\tdisplay an incorrect filename in both R5 and other operating systems.\n\n"
+		"Do not use it on other files. Doing so may corrupt the file name.\n\n");
 // SPDX-SnippetEnd
 
 	if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {

@@ -811,12 +811,12 @@ static struct property_info g_ScriptingPropertyList [] =
     {}, {}, {}},
   {g_PropertyNames[PN_INSTALL_THINGS], {B_EXECUTE_PROPERTY, 0},
     {B_DIRECT_SPECIFIER, 0}, "Creates indices for the MAIL:classification and "
-    "MAIL:ratio_spam attributes on all volumes which support queries, "
+	"MAIL:ratio_spam attributes on all volumes which support queries, "
     "identifies them to the system as e-mail related attributes (modifies "
     "the text/x-email MIME type), and sets up the new MIME type "
     "(text/x-vnd.agmsmith.spam_probability_database) for the database file.  "
     "Also registers names for the sound effects used by the separate filter "
-    "program (use the installsound program or the Sounds preferences "
+	"program (use the installsound program or the Sounds preferences "
     "program to associate sound files with the names).", PN_INSTALL_THINGS,
     {}, {}, {}},
   {g_PropertyNames[PN_TOKENIZE_MODE], {B_SET_PROPERTY, 0},
@@ -2523,27 +2523,27 @@ ABSApp::AboutRequested ()
   AboutAlertPntr = new BAlert ("About",
 "SpamDBM - Spam Database Manager\n\n"
 
-"This is a program for classifying e-mail messages as spam (unwanted \
-junk mail) or as genuine mail using a Bayesian statistical approach.  There \
-is also a Mail Daemon Replacement add-on to filter mail using the \
-classification statistics collected earlier.\n\n"
+"This is a program for classifying e-mail messages as spam (unwanted "
+"junk mail) or as genuine mail using a Bayesian statistical approach.  There "
+"is also a Mail Daemon Replacement add-on to filter mail using the "
+"classification statistics collected earlier.\n\n"
 
 "Written by Alexander G. M. Smith, fall 2002.\n\n"
 
-"The original idea was from Paul Graham's algorithm, which has an excellent \
-writeup at: http://www.paulgraham.com/spam.html\n\n"
+"The original idea was from Paul Graham's algorithm, which has an excellent "
+"writeup at: http://www.paulgraham.com/spam.html\n\n"
 
-"Gary Robinson came up with the improved algorithm, which you can read about \
-at: http://radio.weblogs.com/0101454/stories/2002/09/16/spamDetection.html\n\n"
+"Gary Robinson came up with the improved algorithm, which you can read about "
+"at: http://radio.weblogs.com/0101454/stories/2002/09/16/spamDetection.html\n\n"
 
-"Mr. Robinson, Tim Peters and the SpamBayes mailing list people then \
-developed the even better chi-squared scoring method.\n\n"
+"Mr. Robinson, Tim Peters and the SpamBayes mailing list people then "
+"developed the even better chi-squared scoring method.\n\n"
 
-"Icon courtesy of Isaac Yonemoto, though it is no longer used since Hormel \
-doesn't want their meat product associated with junk e-mail.\n\n"
+"Icon courtesy of Isaac Yonemoto, though it is no longer used since Hormel "
+"doesn't want their meat product associated with junk e-mail.\n\n"
 
-"Tokenising code updated in 2005 to use some of the tricks that SpamBayes \
-uses to extract words from messages.  In particular, HTML is now handled.\n\n"
+"Tokenising code updated in 2005 to use some of the tricks that SpamBayes "
+"uses to extract words from messages.  In particular, HTML is now handled.\n\n"
 
 "Released to the public domain, with no warranty.\n"
 "$Revision: 30630 $\n"
@@ -7097,7 +7097,7 @@ ControlsView::Pulse ()
 // SPDX-License-Identifier: MIT
 DatabaseWindow::DatabaseWindow ()
 : BWindow (BRect (30, 30, 620, 400),
-    "R5 spam filter server",
+	"R5 spam filter server",
     B_DOCUMENT_WINDOW, B_ASYNCHRONOUS_CONTROLS)
 {
   BRect TempRect;
