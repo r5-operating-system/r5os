@@ -2732,6 +2732,12 @@ ServerWindow::_DispatchViewDrawingMessage(int32 code,
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	// Display scaling: a mask is made for the map of what draws. That is
+	// another one after a move, and when Painter took over or let go.
+	if (fCurrentView->GetAlphaMask() != NULL
+		&& !fCurrentView->GetAlphaMask()->R5HasMap(drawingEngine->R5Map()))
+		_UpdateDrawState(fCurrentView);
+
 	// 7 Dec 2026 (audit A1-1): around a picture's playback, the GPU
 	// drawing's memory guard may wait between two drawing calls of this
 	// message. For that wait it lets go of the Desktop's read lock and the
@@ -4805,6 +4811,7 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 	// still writes.
 	Compositor* compositor = fDesktop->GetCompositor();
 	RenderingBuffer* directBuffer = fDesktop->HWInterface()->FrontBuffer();
+	BRegion scaledRegion;
 	if (fDesktop->VirtualScreen().R5Scale() != 1.0f) {
 		// Display scaling (owner, 24 Dec 2026): the program gets its own
 		// memory in logical units and the compositor goes on.
@@ -4813,6 +4820,12 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 		directBuffer = fDesktop->R5DirectBuffer(starts);
 		if (directBuffer == NULL)
 			return;
+		// not the units outside the screen (Desktop::_R5EdgeUnits()):
+		// the memory has none for them
+		BRegion memory(BRect(0, 0, (float)directBuffer->Width() - 1,
+			(float)directBuffer->Height() - 1));
+		scaledRegion = fWindow->VisibleContentRegion();
+		scaledRegion.IntersectWith(&memory);
 	}
 	if (compositor != NULL
 		&& (bufferState & B_DIRECT_MODE_MASK) == B_DIRECT_START)
@@ -4824,7 +4837,9 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 // SPDX-License-Identifier: MIT
 	status_t status = fDirectWindowInfo->SetState(
 		(direct_buffer_state)bufferState, (direct_driver_state)driverState,
-		directBuffer, fWindow->Frame(), fWindow->VisibleContentRegion());
+		directBuffer, fWindow->Frame(),
+		fDesktop->VirtualScreen().R5Scale() != 1.0f
+			? scaledRegion : fWindow->VisibleContentRegion());
 // SPDX-SnippetEnd
 
 	if (status != B_OK) {

@@ -43,6 +43,8 @@ public:
 			status_t			SetTo(uint32 width, uint32 height);
 	// All windows locked: a window starts to write.
 			void				Wake();
+	// All windows locked: the clipping or the place of one changed.
+			void				WindowsChanged() { fWindowsChanged = true; }
 
 	virtual	status_t			InitCheck() const;
 	virtual	color_space			ColorSpace() const { return B_RGB32; }
@@ -57,12 +59,15 @@ private:
 		BRegion					region;
 		int32					same;
 		uint32					round;
+		bool					draw;
 	};
 	typedef std::map<Window*, Shown> ShownMap;
 
 	static	status_t			_Thread(void* self);
 			void				_Loop();
 			bool				_Update();
+			bool				_Look(bool& _any);
+			bool				_Copy(Shown& shown);
 			void				_UpdateWindow(Window* window);
 
 			Desktop*			fDesktop;
@@ -73,6 +78,7 @@ private:
 			sem_id				fWake;
 			thread_id			fThread;
 			bool				fQuit;
+			bool				fWindowsChanged;
 			uint32				fRound;
 			ShownMap			fShown;
 };

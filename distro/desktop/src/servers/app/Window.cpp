@@ -378,15 +378,19 @@ BRegion&
 Window::_ClipToBuffer(const BRegion& region, BRegion& clipped)
 {
 	clipping_rect bounds;
-	if (!fDesktop->GetCompositor()->BufferBounds(this, &bounds)) {
+	int32 firstX = 0;
+	int32 firstY = 0;
+	if (!fDesktop->GetCompositor()->BufferBounds(this, &bounds, &firstX,
+			&firstY)) {
 		clipped.MakeEmpty();
 		return clipped;
 	}
 	clipped = region;
 	// Painter cannot draw at a negative screen coordinate: it multiplies a
 	// row by an unsigned stride. That part of a window is drawn when it
-	// comes on screen (Desktop::_MoveWindowComposed).
-	BRegion buffer(BRect(max_c(bounds.left, 0), max_c(bounds.top, 0),
+	// comes on screen (Desktop::_MoveWindowComposed). firstX and firstY are
+	// the units of the first pixel: 0 at 100 %.
+	BRegion buffer(BRect(max_c(bounds.left, firstX), max_c(bounds.top, firstY),
 		bounds.right, bounds.bottom));
 	clipped.IntersectWith(&buffer);
 	BRegion inside(region);

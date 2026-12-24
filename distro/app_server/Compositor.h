@@ -162,7 +162,8 @@ public:
 	// The screen rectangle the window's buffer covers; false without a
 	// buffer. Drawing is limited to it, whatever the window's regions say.
 			bool				BufferBounds(Window* window,
-									clipping_rect* _bounds);
+									clipping_rect* _bounds, int32* _firstX,
+									int32* _firstY);
 
 	// M11 step 3b, from a ServerApp thread. ShareImages and ShareDeclined
 	// with all windows locked; window is the view's window, team the

@@ -51,6 +51,8 @@ public:
 										= r5_scale_map());
 			float				R5Scale() const
 								{ return fMap.scale; }
+			bool				R5HasMap(const r5_scale_map& map) const
+								{ return fMap == map; }
 // SPDX-SnippetEnd
 
 			scanline_unpacked_masked_type* Scanline()

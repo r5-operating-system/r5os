@@ -143,7 +143,7 @@ The scale is only used while Skia draws and the compositor runs (GPU, Lavapipe o
 
 ### The map (`src/servers/app/R5Scale.h`)
 
-`r5_scale_map` goes from logical units to pixels and back. A map belongs to a window or a screen, and its anchor is the left top corner. A rectangle is mapped by its edges, `floor(units * scale + 0.5)`, so rectangles that touch in units touch in pixels. `UnitX()` and `UnitY()` are the exact inverse: every pixel belongs to one unit, and a click on any pixel of a button is in the button. `scripts/test-r5-scale.cpp` checks this on the host for all seven steps.
+`r5_scale_map` goes from logical units to pixels and back. A map belongs to a window or a screen, and its anchor is the left top corner. A rectangle is mapped by its edges, `floor(units * scale + 0.5)`, so rectangles that touch in units touch in pixels. `UnitX()` and `UnitY()` are the exact inverse: every pixel belongs to one unit, and a click on any pixel of a button is in the button. The first and the last pixel of a screen can lie in a unit of a window that is one outside the screen's units; such a unit is drawn too. `scripts/test-r5-scale.cpp` checks this on the host for all seven steps.
 
 A screen has `ceil(pixels / scale)` units, so its last pixels belong to a unit too.
 
@@ -174,7 +174,9 @@ input_server gets the scale and each screen's logical frame with the screens (`b
 ### Known limits
 
 - A border of one unit can be one pixel on one side of a window and two on the other at 125, 150, 175 and 250 %.
+- Every window has a grid of its own, so a moved window keeps its pixels. Two windows that touch in units can therefore be one pixel apart, or one pixel over each other, at 125 and 175 %; at 150 and 250 % they can only overlap. At 100, 200 and 300 % they always touch. `scripts/test-r5-scale.cpp` counts the cases. This is still to be solved for snapped and tiled windows.
 - A window over two screens can be one pixel off the grid of the second one.
+- A pattern (`B_MIXED_COLORS`, a program's own) stays 8 by 8 pixels of the screen at every scale, so it looks finer when the desktop is larger. Its dots are single pixels. Enlarged by 1.25, 1.5 or 1.75 some would be one pixel and some two, and an even grey would show stripes.
 - With more than one screen, places that Display stores are in the units of that moment. Phase 2 stores them for every scale.
 - A pointer larger than the hardware can show is drawn by the software pointer.
 - A drag that is going on while the scale changes keeps its picture.

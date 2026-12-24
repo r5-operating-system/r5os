@@ -61,9 +61,6 @@ public:
 	// with no lock held. An engine that draws on the GPU waits there for
 	// the work it queued (SkiaDrawingEngine); this one draws at once.
 	virtual	void			WaitForPendingWork() {}
-	// Display scaling: from the units of the drawing calls to pixels.
-	// Painter draws at 100 % only.
-	virtual	r5_scale_map	R5Map() const { return r5_scale_map(); }
 // SPDX-SnippetEnd
 
 	// locking
@@ -215,6 +212,15 @@ public:
 								int32 yOffset) const;
 
 			void			SetRendererOffset(int32 offsetX, int32 offsetY);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Display scaling: from the units of the drawing calls to pixels.
+	// Painter draws at 100 % only. The last virtual function, so the ones
+	// above keep their places.
+	virtual	r5_scale_map	R5Map() const { return r5_scale_map(); }
+// SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors

@@ -951,10 +951,13 @@ SkiaDrawingEngine::SetMap(const r5_scale_map& map)
 }
 
 
+/*!	The map of what draws now, on the thread that draws. While the engine is
+	on the screen (the CPU mode, a pause) that is Painter, at 100 %.
+*/
 r5_scale_map
 SkiaDrawingEngine::R5Map() const
 {
-	return fSkia != NULL ? fSkia->Map() : r5_scale_map();
+	return _Gpu() ? fSkia->Map() : r5_scale_map();
 }
 
 

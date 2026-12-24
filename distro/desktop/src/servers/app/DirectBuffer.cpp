@@ -49,6 +49,7 @@ DirectBuffer::DirectBuffer(Desktop* desktop)
 	fWake(create_sem(0, "direct buffer wake")),
 	fThread(-1),
 	fQuit(false),
+	fWindowsChanged(true),
 	fRound(0)
 {
 }
@@ -140,13 +141,28 @@ DirectBuffer::_Loop()
 }
 
 
-//!	False when no window writes here any more.
+/*!	False when no window writes here any more.
+
+	Looking for new pixels only needs the windows to stay as they are, so
+	that is done with the lock the drawing of the windows has too. Only when
+	there is something to draw are all windows locked: a window's engine is
+	used by its own thread otherwise.
+*/
 bool
 DirectBuffer::_Update()
 {
-	if (!fDesktop->LockAllWindows())
+	if (!fDesktop->LockSingleWindow())
 		return false;
 	bool any = false;
+	bool draw = _Look(any);
+	fDesktop->UnlockSingleWindow();
+	if (!draw)
+		return any;
+
+	if (!fDesktop->LockAllWindows())
+		return false;
+	any = false;
+	fWindowsChanged = false;
 	fRound++;
 	// at a scale of 1 the programs write to the screen
 	if (fDesktop->VirtualScreen().R5Scale() != 1.0f && fBits != NULL) {
@@ -170,11 +186,78 @@ DirectBuffer::_Update()
 }
 
 
+/*!	Whether a window has something to draw: new pixels, or another clipping
+	since the last time. The windows are locked for reading, so this uses the
+	regions kept then and asks the windows for none, which may update them.
+*/
+bool
+DirectBuffer::_Look(bool& _any)
+{
+	if (fWindowsChanged)
+		return true;
+	if (fDesktop->VirtualScreen().R5Scale() == 1.0f || fBits == NULL)
+		return !fShown.empty();
+
+	bool draw = false;
+	WindowList& windows = fDesktop->AllWindows();
+	for (Window* window = windows.FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		if (!window->ServerWindow()->IsDirectlyAccessing())
+			continue;
+		_any = true;
+		ShownMap::iterator found = fShown.find(window);
+		if (found == fShown.end() || !found->second.bitmap.IsSet())
+			continue;
+		Shown& shown = found->second;
+		if (_Copy(shown) || ++shown.same >= kDrawAnyway)
+			shown.draw = true;
+		draw |= shown.draw;
+	}
+	return draw;
+}
+
+
+/*!	Copies the part of a window from the memory. True when a pixel changed.
+	A unit outside the screen, which shares a pixel with the first or last one
+	on it (Desktop::_R5EdgeUnits()), has that one's colour.
+*/
+bool
+DirectBuffer::_Copy(Shown& shown)
+{
+	clipping_rect frame = shown.region.FrameInt();
+	int32 first = max_c(frame.left, 0);
+	int32 last = min_c(frame.right, (int32)fWidth - 1);
+	if (first > last)
+		return false;
+	bool changed = false;
+	size_t length = (size_t)(last - first + 1) * 4;
+	uint8* to = shown.bitmap->Bits();
+	for (int32 y = frame.top; y <= frame.bottom; y++) {
+		int32 row = min_c(max_c(y, 0), (int32)fHeight - 1);
+		const uint8* from = fBits + (size_t)row * BytesPerRow()
+			+ (size_t)first * 4;
+		uint8* start = to + (size_t)(first - frame.left) * 4;
+		if (memcmp(start, from, length) != 0) {
+			memcpy(start, from, length);
+			changed = true;
+		}
+		if (frame.left < first)
+			memcpy(to, start, 4);
+		if (frame.right > last)
+			memcpy(start + length, start + length - 4, 4);
+		to += shown.bitmap->BytesPerRow();
+	}
+	return changed;
+}
+
+
+//!	All windows locked.
 void
 DirectBuffer::_UpdateWindow(Window* window)
 {
 	BRegion region(window->VisibleContentRegion());
-	BRegion all(BRect(0, 0, (float)fWidth - 1, (float)fHeight - 1));
+	// at most one unit outside
+	BRegion all(BRect(-1, -1, (float)fWidth, (float)fHeight));
 	region.IntersectWith(&all);
 	DrawingEngine* engine = window->GetDrawingEngine();
 	if (region.CountRects() == 0 || engine == NULL)
@@ -185,7 +268,10 @@ DirectBuffer::_UpdateWindow(Window* window)
 	int32 height = frame.IntegerHeight() + 1;
 	Shown& shown = fShown[window];
 	shown.round = fRound;
-	bool draw = !same_region(shown.region, region);
+	if (!same_region(shown.region, region)) {
+		shown.region = region;
+		shown.draw = true;
+	}
 	if (!shown.bitmap.IsSet() || shown.bitmap->Width() != width
 		|| shown.bitmap->Height() != height) {
 		shown.bitmap.SetTo(new(std::nothrow) UtilityBitmap(
@@ -194,25 +280,14 @@ DirectBuffer::_UpdateWindow(Window* window)
 			shown.bitmap.Unset();
 			return;
 		}
-		draw = true;
+		shown.draw = true;
 	}
-
-	const uint8* from = fBits + (size_t)frame.top * BytesPerRow()
-		+ (size_t)frame.left * 4;
-	uint8* to = shown.bitmap->Bits();
-	int32 toRow = shown.bitmap->BytesPerRow();
-	for (int32 y = 0; y < height; y++) {
-		if (memcmp(to, from, width * 4) != 0) {
-			memcpy(to, from, width * 4);
-			draw = true;
-		}
-		from += BytesPerRow();
-		to += toRow;
-	}
-	if (!draw && ++shown.same < kDrawAnyway)
+	if (_Copy(shown))
+		shown.draw = true;
+	if (!shown.draw)
 		return;
+	shown.draw = false;
 	shown.same = 0;
-	shown.region = region;
 	// Skia keeps the texture of a bitmap by its generation
 	shown.bitmap->PixelsChanged();
 
@@ -222,7 +297,10 @@ DirectBuffer::_UpdateWindow(Window* window)
 		engine->SetDrawState(&state);
 		engine->ConstrainClippingRegion(&region);
 		engine->DrawBitmap(shown.bitmap.Get(), shown.bitmap->Bounds(), frame);
+		// it keeps the pointer; the window's thread sets its own region
+		// before it draws
+		engine->ConstrainClippingRegion(NULL);
+		window->ServerWindow()->ResyncDrawState();
 		engine->UnlockParallelAccess();
 	}
-	window->ServerWindow()->ResyncDrawState();
 }

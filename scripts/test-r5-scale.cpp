@@ -113,6 +113,86 @@ test_step(int32 percent, int32 left, int32 realLeft)
 }
 
 
+// The map of a window at left, on a screen that starts at (0, 0), as
+// VirtualScreen::R5MapFor() makes it.
+static r5_scale_map
+window_map(float scale, int32 left)
+{
+	r5_scale_map screen;
+	screen.scale = scale;
+	r5_scale_map map;
+	map.scale = scale;
+	map.left = map.top = left;
+	map.realLeft = map.realTop = screen.EdgeX(left);
+	return map;
+}
+
+
+// A window that hangs over the edges of the screen: the units it draws
+// (Window::_ClipToBuffer() from UnitX(0) on, and one past the last unit of
+// the screen) have every pixel of the screen.
+static void
+test_screen_edges(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	for (int32 left = -400; left <= 400; left++) {
+		r5_scale_map map = window_map(scale, left);
+		int32 first = map.UnitX(0);
+		CHECK(first == 0 || first == -1, "%d %%: pixel 0 is in unit %d of a "
+			"window at %d", (int)percent, (int)first, (int)left);
+		CHECK(map.EdgeX(first) <= 0 && map.EdgeX(first + 1) > 0,
+			"%d %%: window at %d does not draw pixel 0", (int)percent,
+			(int)left);
+		static const int32 kSizes[] = { 1366, 1920, 2560, 1080 };
+		for (size_t i = 0; i < sizeof(kSizes) / sizeof(kSizes[0]); i++) {
+			int32 units = r5_scale_logical_size(kSizes[i], scale);
+			int32 last = map.UnitX(kSizes[i] - 1);
+			CHECK(last <= units, "%d %%: pixel %d is in unit %d of %d of a "
+				"window at %d", (int)percent, (int)kSizes[i] - 1, (int)last,
+				(int)units, (int)left);
+		}
+	}
+	// the two cases of the review of #5934
+	if (percent == 125)
+		CHECK(window_map(scale, -2).UnitX(0) == -1, "125 %%, a window at -2");
+	if (percent == 150)
+		CHECK(window_map(scale, -3).UnitX(0) == -1, "150 %%, a window at -3");
+}
+
+
+// Two windows that touch in units, each on its own grid: they touch in
+// pixels at 100, 200 and 300 %, else they can be one pixel apart or over
+// each other, never more ("Known limits" in docs/design/SCALING.md).
+static void
+test_two_windows(int32 percent)
+{
+	const float scale = percent / 100.0f;
+	int32 count = 0;
+	int32 gaps = 0;
+	int32 overlaps = 0;
+	for (int32 left = 0; left < 200; left++) {
+		r5_scale_map one = window_map(scale, left);
+		for (int32 width = 1; width <= 200; width++) {
+			r5_scale_map other = window_map(scale, left + width);
+			int32 distance = other.EdgeX(left + width)
+				- one.EdgeX(left + width);
+			CHECK(distance >= -1 && distance <= 1, "%d %%: windows at %d and "
+				"%d are %d apart", (int)percent, (int)left,
+				(int)(left + width), (int)distance);
+			CHECK(one.IsFractional() || distance == 0, "%d %%: windows at %d "
+				"and %d do not touch", (int)percent, (int)left,
+				(int)(left + width));
+			count++;
+			gaps += distance > 0;
+			overlaps += distance < 0;
+		}
+	}
+	printf("%d %%: of %d pairs of touching windows %d have a gap of a pixel, "
+		"%d overlap by one\n", (int)percent, (int)count, (int)gaps,
+		(int)overlaps);
+}
+
+
 int
 main()
 {
@@ -123,6 +203,8 @@ main()
 		test_step(kSteps[i], 0, 0);
 		test_step(kSteps[i], 137, 211);
 		test_step(kSteps[i], -64, -80);
+		test_screen_edges(kSteps[i]);
+		test_two_windows(kSteps[i]);
 	}
 	CHECK(!r5_scale_is_step(0) && !r5_scale_is_step(110)
 		&& !r5_scale_is_step(400), "a scale that is no step");

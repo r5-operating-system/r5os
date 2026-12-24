@@ -4799,7 +4799,11 @@ Desktop::_RebuildClippingForAllWindows(BRegion& stillAvailableOnScreen)
 	for (Window* window = CurrentWindows().LastWindow(); window != NULL;
 			window = window->PreviousWindow(fCurrentWorkspace)) {
 		if (!window->IsHidden()) {
-			window->SetClipping(&stillAvailableOnScreen);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			_R5SetClipping(window, stillAvailableOnScreen);
+// SPDX-SnippetEnd
 			window->SetScreen(_DetermineScreenFor(window->Frame()));
 
 			if (window->ServerWindow()->IsDirectlyAccessing()) {
@@ -4835,8 +4839,63 @@ Desktop::_TriggerWindowRedrawing(BRegion& dirtyRegion, BRegion& exposeRegion)
 			&& dirtyRegion.Intersects(window->DrawableRegion().Frame()))
 // SPDX-SnippetEnd
 			window->ProcessDirtyRegion(dirtyRegion, exposeRegion);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// Display scaling: and the units that share the last pixels of the
+		// screen with the dirty ones
+		BRegion edge;
+		if (!window->IsHidden() && _R5EdgeUnits(window, dirtyRegion, edge))
+			window->ProcessDirtyRegion(edge, edge);
+// SPDX-SnippetEnd
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Display scaling: a window has a grid of its own, so the first and the
+	last pixel of a screen can lie in a unit of the window that is one
+	outside the screen's units. Those next to \a region. False at 100 %, and
+	for a window that is all on the screen.
+*/
+bool
+Desktop::_R5EdgeUnits(Window* window, const BRegion& region,
+	BRegion& edge) const
+{
+	if (fVirtualScreen.R5Scale() == 1.0f || region.CountRects() == 0)
+		return false;
+	BRegion outside;
+	window->GetFullRegion(&outside);
+	outside.Exclude(&fScreenRegion);
+	if (outside.CountRects() == 0)
+		return false;
+	for (int32 i = 0; i < region.CountRects(); i++) {
+		clipping_rect rect = region.RectAtInt(i);
+		rect.left--;
+		rect.top--;
+		rect.right++;
+		rect.bottom++;
+		edge.Include(rect);
+	}
+	edge.IntersectWith(&outside);
+	return edge.CountRects() > 0;
+}
+
+
+//!	Window::SetClipping(), with the units _R5EdgeUnits() adds.
+void
+Desktop::_R5SetClipping(Window* window, BRegion& available) const
+{
+	BRegion edge;
+	if (_R5EdgeUnits(window, available, edge)) {
+		edge.Include(&available);
+		window->SetClipping(&edge);
+	} else
+		window->SetClipping(&available);
+}
+// SPDX-SnippetEnd
 
 
 void
@@ -4891,6 +4950,9 @@ Desktop::_MoveWindowComposed(Window* window, int32 x, int32 y)
 {
 	BRegion before;
 	window->GetFullRegion(&before);
+	// display scaling: the units of the first pixel, before and after
+	const r5_scale_map mapBefore = fVirtualScreen.R5MapFor(
+		window->Frame().LeftTop());
 
 	bool direct = false;
 	if (window->ServerWindow()->IsDirectlyAccessing()) {
@@ -4908,9 +4970,13 @@ Desktop::_MoveWindowComposed(Window* window, int32 x, int32 y)
 	// has no pixels in the buffer yet.
 	clipping_rect frame = before.FrameInt();
 	if (frame.left < 0 || frame.top < 0) {
-		BRegion onScreen(BRect(0, 0, 32767, 32767));
+		BRegion wasOnScreen(BRect(mapBefore.UnitX(0), mapBefore.UnitY(0),
+			32767, 32767));
+		const r5_scale_map map = fVirtualScreen.R5MapFor(
+			window->Frame().LeftTop());
+		BRegion onScreen(BRect(map.UnitX(0), map.UnitY(0), 32767, 32767));
 		BRegion drawn(before);
-		drawn.IntersectWith(&onScreen);
+		drawn.IntersectWith(&wasOnScreen);
 		drawn.OffsetBy(x, y);
 		BRegion revealed;
 		window->GetFullRegion(&revealed);
@@ -5008,6 +5074,20 @@ Desktop::_R5CursorScale() const
 /*!	Display scaling: takes over the scale the compositor can draw now, for
 	the screens, the effects and the pointer. False when it did not change.
 	The caller rebuilds the clipping.
+
+	Locks. The caller has fWindowLock for writing; only the constructor calls
+	without it, when no other thread knows the desktop. With more than one
+	screen _ScreenChanged() has fScreenLock for writing as well. MultiLocker
+	lets the writer in again, so taking either lock here waits for nobody.
+	Below them this takes, one at a time: fR5PlacesLock; the locks of the mask
+	cache and of the CursorManager; EventDispatcher's fCursorLock, with in it first the HWInterface's
+	overlay lock and then fR5PlacesLock; and in SetCursor() the HWInterface's
+	own lock with its overlay lock in it. Nobody who holds one of these waits
+	for fScreenLock or fWindowLock: the cursor thread maps its point before it
+	takes fCursorLock and then only moves the pointer, a screen shot lets go
+	of fScreenLock before it locks the HWInterface, and fR5PlacesLock has
+	nothing in it. A window's drawing has fWindowLock for reading, so none is
+	going on.
 */
 bool
 Desktop::_R5AdoptScale()
@@ -5159,6 +5239,7 @@ Desktop::R5DirectBuffer(bool start)
 		}
 		fR5DirectBuffer->Wake();
 	}
+	fR5DirectBuffer->WindowsChanged();
 	return fR5DirectBuffer.Get();
 }
 
@@ -5195,7 +5276,7 @@ Desktop::RebuildAndRedrawAfterWindowChange(Window* changedWindow,
 			if (window == changedWindow && !composed)
 				dirty.IntersectWith(&stillAvailableOnScreen);
 
-			window->SetClipping(&stillAvailableOnScreen);
+			_R5SetClipping(window, stillAvailableOnScreen);
 // SPDX-SnippetEnd
 			window->SetScreen(_DetermineScreenFor(window->Frame()));
 

@@ -24,13 +24,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - A Vulkan view has its size in pixels. An OpenGL view is enlarged. A `BDirectWindow` draws into memory of its own that is enlarged. A `BWindowScreen` gets the screen at 100 %. A screen shot has the logical size.
 - Safe mode, `gpu_draw false` and a desktop that falls back to Painter are always at 100 %.
 
-**At 100 %.** A scale of 1 is the identity map, and the drawing, damage and input code return early on it. No bitmap is made larger or smaller and no coordinate is rounded. Two things do run: a Vulkan program asks app_server for the size of its view when it makes a surface or swapchain, and on the copy path at most once a second. Whether the pictures and the speed are really the same is for `r5-draw-compare` on R5 (see Not tested).
+**At 100 %.** A scale of 1 is the identity map, and the drawing, damage and input code return early on it. No bitmap is made larger or smaller and no coordinate is rounded. Two things do run: a Vulkan program asks app_server for the size of its view when it makes a surface, when that size changes, and at most once a second otherwise. Whether the pictures and the speed are really the same is for `r5-draw-compare` on R5 (see Not tested).
 
 **Found while reading.** `AlphaMaskCache::Clear()` did not reset its count of bytes; it only ran when app_server ended. It now runs when the scale changes, so the count is reset. The 100 % path does not call it.
 
+**Fixed after the review.**
+
+- The first pixel column or row of the screen was not drawn for a window that hangs over the left or top edge at 125, 150, 175 or 250 %: that pixel can lie in unit -1 of the window's own grid. The last pixels had the same mistake where a window is redrawn from the screen's region.
+- After a switch to Painter, masks and layers were still made for the scale before.
+- A strip of icons drawn cell by cell took colour from the next cell. The filter now stays inside the part that is drawn. At 100 % the old shader is used, unchanged.
+- The thread for `BDirectWindow` left its clipping behind in the drawing engine, and locked all windows 60 times a second. It now does that only when there is something to draw.
+- The WSI asked app_server at every present while the sizes differed, and at every question about the surface.
+
 **Limits.** In `docs/design/SCALING.md`, "Known limits".
 
-**Tested.** `scripts/test-r5-scale.cpp` (new, with ASan and UBSan) checks the map for all seven steps: no gap and no overlap between units, every pixel back to its own unit, the edges of a screen, and 100 % unchanged. The changed files of app_server, input_server and Mesa's WSI pass a syntax check with the cross compiler.
+**Tested.** `scripts/test-r5-scale.cpp` (new, with ASan and UBSan) checks the map for all seven steps: no gap and no overlap between units, every pixel back to its own unit, the edges of a screen, and 100 % unchanged. It also has windows that hang over the edges of the screen, and pairs of windows that touch. The changed files of app_server, input_server and Mesa's WSI pass a syntax check with the cross compiler.
 
 **Not tested:** nothing was drawn. No image was built, and there was no run in QEMU or on a computer, no `r5-draw-compare` and no Mesa build.
 

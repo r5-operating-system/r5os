@@ -1572,7 +1572,8 @@ Compositor::RemoveWindow(Window* window)
 
 
 bool
-Compositor::BufferBounds(Window* window, clipping_rect* _bounds)
+Compositor::BufferBounds(Window* window, clipping_rect* _bounds,
+	int32* _firstX, int32* _firstY)
 {
 	BAutolock _(fEntryLock);
 	Entry* entry = _FindEntry(window);
@@ -1584,7 +1585,12 @@ Compositor::BufferBounds(Window* window, clipping_rect* _bounds)
 	_bounds->right = _bounds->left + (int32)buffer->Width() - 1;
 	_bounds->bottom = _bounds->top + (int32)buffer->Height() - 1;
 	// the caller clips a logical region with it
-	*_bounds = entry->iface->Map().FromReal(*_bounds);
+	const r5_scale_map map = entry->iface->Map();
+	*_bounds = map.FromReal(*_bounds);
+	// 0 at 100 %. Scaled, the desktop's first pixel can lie in unit -1 of
+	// the window's own grid.
+	*_firstX = map.UnitX(0);
+	*_firstY = map.UnitY(0);
 	return true;
 }
 

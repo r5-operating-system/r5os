@@ -415,6 +415,11 @@ private:
 			// display scaling (docs/design/SCALING.md), all windows locked
 			float				_R5CursorScale() const;
 			bool				_R5AdoptScale();
+			bool				_R5EdgeUnits(Window* window,
+									const BRegion& region,
+									BRegion& edge) const;
+			void				_R5SetClipping(Window* window,
+									BRegion& available) const;
 			void				_R5ChangeScale();
 			ServerCursor*		_R5CursorFor(ServerCursor* cursor);
 // SPDX-SnippetEnd
