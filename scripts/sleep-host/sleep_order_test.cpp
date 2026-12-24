@@ -7,8 +7,8 @@
 // what the programs hear. Start: scripts/test-sleep-order.sh
 //
 // Of the kernel this is r5_sleep_order.h, r5_sleep_worker.h, r5_sleep_gate.h,
-// r5_rtc.h, r5_usb.h and usb_disk_wake.h, with stand-ins for the kernel's locks, threads and condition
-// variables. It does not run r5_sleep.cpp (which steps there are, writing the
+// r5_rtc.h, r5_usb.h and usb_disk_wake.h, with stand-ins for the kernel's
+// locks, threads and condition variables. It does not run r5_sleep.cpp (which steps there are, writing the
 // volumes, stopping the programs, the checks, the mark for the next start),
 // r5_suspend.cpp and its assembly, the device manager, or any driver but one
 // file of NVMe (nvme/nvme_wake_test.c): not their suspend and resume hooks, not
@@ -148,9 +148,9 @@ static void
 test_start()
 {
 	int32 state = R5_PARK_STARTING;
-	check(r5_park_start_answer(&state) && state == R5_PARK_RUNNING
-		&& !r5_park_start_cancel(&state) && state == R5_PARK_RUNNING,
-		"a processor starts just before the time is up");
+	check(r5_park_start_answer(&state) && state == R5_PARK_RESTORING
+		&& !r5_park_start_cancel(&state) && state == R5_PARK_RESTORING,
+		"a processor that answered just in time is not reset any more");
 
 	state = R5_PARK_STARTING;
 	check(r5_park_start_cancel(&state) && !r5_park_start_answer(&state)
@@ -169,11 +169,6 @@ test_start()
 		ok &= runs != cancelled;
 	}
 	check(ok, "start and time-out at the same time");
-
-	r5_tsc_move move = {};
-	uint64 adjust = r5_tsc_adjust_target(&move, 100, 5000);
-	check(adjust == 5100 && r5_tsc_adjust_target(&move, adjust, 5000) == 5100,
-		"a processor that is started twice moves its TSC once");
 }
 
 
@@ -209,6 +204,16 @@ test_clock()
 			test.name);
 		check(ok, name);
 	}
+
+	const bigtime_t start = 1798000000LL * 1000000;
+	check(r5_rtc_is_after_sleep(r5_rtc_hardware_to_utc(1798003600, true, 0),
+		start), "the hardware clock went on during the sleep");
+	check(!r5_rtc_is_after_sleep(r5_rtc_hardware_to_utc(0, true, 0), start)
+		&& !r5_rtc_is_after_sleep(
+			r5_rtc_hardware_to_utc(946684800, false, -18000000000LL), start),
+		"a hardware clock that was reset, to 1970 or to 2000, is not believed");
+	check(!r5_rtc_is_after_sleep(r5_rtc_hardware_to_utc(1798000000, true, 0),
+		start + 400000), "nor one that would set the time back");
 }
 
 
@@ -307,6 +312,24 @@ test_calls()
 	check(sUndone == 1 && workers.CountLate() == 0,
 		"the device that slept too late is woken again");
 	gSpawnFails = 0;
+
+	// The driver of a device that is late goes away: it waits for this number.
+	check(workers.Prepare(2) == B_OK, "two workers again");
+	int32 uses = 0;
+	status = workers.Call(&quick_call, "a call", NULL, NULL, false, true,
+		5000000, &uses);
+	check(status == B_OK && atomic_get(&uses) == 0,
+		"a call that is back uses nothing");
+	sUndone = 0;
+	status = workers.Call(&hanging_call, "a device", NULL, NULL, false, true,
+		50000, &uses);
+	ok = status == B_TIMED_OUT && atomic_get(&uses) == 1 && sUndone == 0;
+	while (atomic_get(&uses) != 0)
+		snooze(1000);
+	check(ok && sUndone == 1,
+		"a late call uses its device until it has woken it again");
+	while (workers.CountLate() != 0)
+		snooze(1000);
 
 	// Every device hangs on the way back: each still gets its call.
 	check(workers.Prepare(4) == B_OK, "four workers");

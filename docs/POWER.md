@@ -236,7 +236,7 @@ The generic S3 path is in the kernel, **off by default**. Settings, the lid and 
 - **Asking for it:** `BPowerRoster::Sleep()`, an admin request to the power service, or the command `r5sleep [--wake <seconds>]`.
 - **Where it is:** the order in `src/system/kernel/r5_sleep.cpp`, the processor in `arch/x86/r5_suspend.cpp` and `arch/x86/64/r5_suspend_asm.S`, the device tree in `device_manager.cpp`, the calls for drivers in `headers/private/kernel/r5_sleep.h`, the programs' part in `distro/power/server/power_sleep.cpp`.
 
-What each step waits for. No step holds a lock of the kernel while it waits, apart from the one that keeps sleep hooks from being added or removed. Interrupts are on until the processors are parked.
+What each step waits for. Every wait for a program, a disk, a driver or a processor has a limit. The firmware's own methods have none. No step holds a lock of the kernel while it waits, apart from the one that keeps sleep hooks from being added or removed. Interrupts are on until the processors are parked.
 
 | Step | Waits for | Limit | When the limit is over |
 |---|---|---|---|
@@ -247,18 +247,20 @@ What each step waits for. No step holds a lock of the kernel while it waits, apa
 | devices | the lock of the device manager | 5 s | stays awake |
 | devices | 4 MB of memory for the way back | 10 s | stays awake |
 | devices | each driver's hook | 20 s each | wakes the devices that sleep, stays awake |
-| park the other processors | an answer from each | 1 s | takes the request back from the one that did not answer, restarts the others, stays awake |
+| firmware | its methods for a sleep (`_PTS`), and after the last step the hardware's own sign that it woke (ACPICA, `hwsleep.c`) | none | the computer hangs. When it is switched off, the next start sees the mark |
+| park the other processors | an answer from each | 1 s together, tried twice | takes the request back from the one that did not answer, restarts the others, tries once more, then stays awake |
 | wake: devices | each driver's hook | 20 s each | goes on without that device, and logs it |
 | wake: SATA disks | every disk on one controller to spin up | 15 s together. A link that is up without a word from the disk is reset once more after 5 s | its requests fail |
 | wake: a USB disk | the disk to be ready | 15 s for all slots of a reader together; 1 s when it says that it has no medium | it counts as pulled out, and is then found anew |
 | wake: mark | removing it from the disk | 20 s | the programs go on; the mark goes away when the disk answers |
-| wake: start the other processors | each to run again | 1 s for each of three tries | restarts the computer: the kernel cannot run without a processor it counts on. Open files were written, and the next start sees the mark |
+| wake: firmware | its method for a wake (`_WAK`) | none | the computer hangs. When it is switched off, the next start sees the mark |
+| wake: start the other processors | each to reach the kernel, and then to have its registers and its microcode back | 1 s for each of three tries, then 10 s | restarts the computer: the kernel cannot run without a processor it counts on. Open files were written, and the next start sees the mark |
 
 The calls into the drivers and to the disk run in worker threads (`r5_sleep_worker.h`). They all exist before the first device stops, one for each device, so every device gets its call on the way back, also when others hang or memory is short.
 
 **No memory on the way back.** Memory can be swapped to a disk that still sleeps, so a wake must not wait for it. The hooks of AHCI, NVMe and virtio allocate nothing: what they need exists since the driver started. The USB stack allocates something for every transfer, and so can the network drivers. For them the kernel keeps 4 MB free before the first device stops, and lets go of it before the first one wakes. If it cannot get that, the computer stays awake.
 
-From parking until the other processors run again, interrupts are off on the first processor and the others are halted. A processor stops in its idle loop (`cpu_idle()`), not in the interrupt that asks for it. There it holds no lock: `acquire_spinlock()` handles messages while it waits, so in an interrupt it could hold one.
+From parking until the other processors run again, interrupts are off on the first processor and the others are halted. A processor stops in its idle loop (`cpu_idle()`), not in the interrupt that asks for it. There it holds no lock: `acquire_spinlock()` handles messages while it waits, so in an interrupt it could hold one. The first processor handles messages, too, while it waits for the others to stop. A processor that is started again claims its start before it takes a lock, and is not reset after that.
 
 - **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is removed after the wake, and that is written to the disk before the programs go on. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`.
 - **Drivers that sleep and wake:** PCI, AHCI, NVMe, xHCI with the input devices and disks on its own ports, PS/2 keyboard and mouse, the wired network cards that use the FreeBSD layer, virtio disk and network over PCI, and the graphics of QEMU (framebuffer and VESA driver on that one card).
@@ -271,7 +273,7 @@ From parking until the other processors run again, interrupts are off on the fir
   - A card reader is one device. When the card in one slot was taken out or exchanged, the volumes on the cards in its other slots go too, and appear again.
   - A USB stick without a serial number, and a card in a card reader, have only the size and the first 4 KiB. Two copies of the same image on two such sticks cannot be told apart.
   - AHCI only sees whether a disk of the same kind (disk or optical drive) answers.
-- **The clock** is read from the hardware clock after the wake. The hardware clock itself is not written.
+- **The clock** is read from the hardware clock after the wake. When it says a time before the sleep, because it was reset or its battery is empty, the old time stays and the log says so. The time of the hardware clock is not written. `r5sleep --wake` does write its alarm registers.
 - **Everything else keeps the computer awake,** with its name in the reason (for a USB device the name it gives itself, so that it is clear what to unplug, and its driver): every other graphics card, Wi-Fi cards, HD Audio, IDE, other USB controllers, the other virtio devices, a USB disk behind a hub, and every USB device that is not a disk or an input device, such as Bluetooth, a camera or a network adapter ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
 - **So do these:** R5 that was started from a USB disk ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)), because nothing is left when that disk does not come back; a mounted network share or archive ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)), whose file system is a program that stops with the others; a processor with five levels of page tables in use (LA57), because the way back builds four; interrupts that do not go through an I/O APIC; a timer other than the APIC's; no memory below 640 KB from the boot loader.
 
@@ -281,7 +283,9 @@ What runs with sleep off, too:
 - the kernel keeps a copy of the microcode update it loaded;
 - at the start it reads which registers the processor has (CPUID, the MTRR capabilities) and looks for the mark;
 - the way out of the kernel tests one more thread flag, and the idle loop reads one number;
-- drivers register their hooks; NVMe and virtio disk requests pass a gate, and AHCI, xHCI, virtio and the power button look whether the computer sleeps;
+- drivers register their hooks, and one that goes away waits for a hook that ran out of its time;
+- the PCI bus manager notes that an old-style driver wrote the command register of a device;
+- NVMe and virtio disk requests pass a gate, and AHCI, xHCI, virtio and the power button look whether the computer sleeps;
 - AHCI, NVMe, xHCI and virtio set up their hardware through new functions that the wake uses, too;
 - the reset of a virtio device waits at most 1 second. When it fails that is logged, a device that is starting is not used, and the memory of its queues is not used again;
 - a USB disk looks whether the computer sleeps before each operation;
@@ -293,6 +297,8 @@ What runs with sleep off, too:
 
 Known limits:
 
+- The firmware's methods for a sleep and a wake have no limit. One that hangs, hangs the computer.
+- A driver whose hook never returns cannot be unloaded any more: what the hook uses would be freed.
 - For real hardware ([#5940](https://github.com/r5-operating-system/r5os/issues/5940)), compared with Linux:
   - the ACPI NVS memory is not saved and put back;
   - PCI interrupt links are not set again (`_SRS`);

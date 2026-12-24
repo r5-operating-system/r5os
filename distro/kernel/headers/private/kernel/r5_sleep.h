@@ -63,7 +63,9 @@ status_t r5_register_sleep_hook(const char* name,
 			void* cookie);
 	// name: at most B_OS_NAME_LENGTH - 1 bytes are kept. device may be NULL.
 status_t r5_unregister_sleep_hook(r5_sleep_hook hook, void* cookie);
-	// waits until a sleep that is under way is over
+	// Waits until a sleep that is under way is over, and until a call to this
+	// hook that ran out of its time has returned: after this nothing uses the
+	// cookie. The caller holds no lock that its hook takes.
 bool r5_sleep_has_hook(uint8 bus, uint8 device, uint8 function);
 
 status_t r5_register_sleep_check(r5_sleep_check check, void* cookie);

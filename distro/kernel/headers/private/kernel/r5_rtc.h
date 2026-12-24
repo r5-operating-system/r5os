@@ -26,4 +26,17 @@ r5_rtc_hardware_to_utc(uint64 hardwareTime, bool hardwareIsGMT,
 }
 
 
+/*!	Whether \a hardware, the time the hardware clock says after a sleep, can be
+	true. \a kept is what the system clock says; it stood still meanwhile. The
+	hardware clock went on, so an earlier time means that it was reset or that
+	its battery is empty. A clock that was a bit behind says one after a short
+	sleep, too, and then the kept time is the better one as well.
+*/
+static inline bool
+r5_rtc_is_after_sleep(bigtime_t hardware, bigtime_t kept)
+{
+	return hardware >= kept;
+}
+
+
 #endif	/* _KERNEL_R5_RTC_H */

@@ -63,10 +63,12 @@ public:
 	/*!	Calls \a function in a worker and waits for it, at most \a limit.
 		After that it returns B_TIMED_OUT and the call goes on alone. With
 		\a undoWhenLate, a call that does succeed after all is then undone
-		by the same function with \c resume set.
+		by the same function with \c resume set. \a _uses is one higher until
+		the worker is done with \a first and \a second, also when it is late.
 	*/
 	status_t Call(r5_sleep_function function, const char* name, void* first,
-		void* second, bool resume, bool undoWhenLate, bigtime_t limit)
+		void* second, bool resume, bool undoWhenLate, bigtime_t limit,
+		int32* _uses = NULL)
 	{
 		status_t status = Prepare(1);
 		if (status != B_OK)
@@ -81,6 +83,9 @@ public:
 		self->call.second = second;
 		self->call.resume = resume;
 		self->undo_when_late = undoWhenLate;
+		self->uses = _uses;
+		if (_uses != NULL)
+			atomic_add(_uses, 1);
 		atomic_set(&self->state, kRuns);
 		release_sem(self->start);
 
@@ -138,6 +143,7 @@ private:
 			// NULL: go away
 		r5_sleep_call		call;
 		bool				undo_when_late;
+		int32*				uses;
 		char				name[64];
 	};
 
@@ -164,6 +170,12 @@ private:
 		free(self);
 	}
 
+	static void _EndUse(worker* self)
+	{
+		if (self->uses != NULL)
+			atomic_add(self->uses, -1);
+	}
+
 	static status_t _Run(void* data)
 	{
 		worker* self = (worker*)data;
@@ -175,6 +187,7 @@ private:
 
 			self->status = self->function(&self->call);
 			if (atomic_test_and_set(&self->state, kDone, kRuns) == kRuns) {
+				_EndUse(self);
 				release_sem(self->done);
 				continue;
 			}
@@ -188,6 +201,7 @@ private:
 				dprintf("sleep: undid %s: %s\n", self->name,
 					strerror(status));
 			}
+			_EndUse(self);
 			atomic_add(&self->owner->fLate, -1);
 			break;
 		}

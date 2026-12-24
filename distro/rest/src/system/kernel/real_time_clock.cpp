@@ -133,15 +133,25 @@ rtc_init(kernel_args *args)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 /*!	Resynchronizes the real time clock with the hardware clock, e.g. after
-	the system time was stopped while sleeping.
+	the system time was stopped while sleeping. Keeps the time when the hardware
+	clock says an earlier one.
 */
 void
 rtc_resync_from_hardware(void)
 {
 	// Not rtc_hw_to_system(): that is for the start, when the time zone is not
 	// known yet. It adds the offset and writes the hardware clock.
-	bigtime_t offset = r5_rtc_hardware_to_utc(arch_rtc_get_hw_time(), sIsGMT,
-		sTimezoneOffset) - system_time();
+	bigtime_t hardware = r5_rtc_hardware_to_utc(arch_rtc_get_hw_time(), sIsGMT,
+		sTimezoneOffset);
+	bigtime_t kept = real_time_clock_usecs();
+	if (!r5_rtc_is_after_sleep(hardware, kept)) {
+		dprintf("sleep: the hardware clock says %" B_PRId64 " s, before the "
+			"%" B_PRId64 " s of the sleep; the time stays\n",
+			hardware / 1000000, kept / 1000000);
+		return;
+	}
+
+	bigtime_t offset = hardware - system_time();
 	arch_rtc_set_system_time_offset(sRealTimeData, offset);
 #ifdef _COMPAT_MODE
 	arch_rtc_set_system_time_offset(sRealTimeDataCompat, offset);

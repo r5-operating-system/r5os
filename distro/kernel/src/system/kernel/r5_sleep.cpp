@@ -11,7 +11,8 @@
 	A sleep runs in the kernel thread "r5 sleep". The thread that asked waits
 	for it and is the only user thread that is not stopped. No step holds a
 	lock of the kernel while it waits, interrupts are on until the processors
-	are parked, and each wait has a limit:
+	are parked. Each wait for a program, a disk, a driver or a processor has a
+	limit; the firmware's own methods (_PTS, _WAK) have none:
 
 	step			waits for						limit	when it is over
 	"disks"			sync()							60 s	stay awake
@@ -23,7 +24,8 @@
 					memory for the way back			10 s	stay awake
 					each driver's hook				20 s	wake those that
 															sleep, stay awake
-	"processor"		see r5_suspend.cpp				1 s		run on
+	"processor"		see r5_suspend.cpp				1 s,	run on
+													twice
 
 	and on the way back:
 
@@ -104,6 +106,8 @@ struct sleep_hook : DoublyLinkedListLinkImpl<sleep_hook> {
 	r5_sleep_pci_device	device;
 	bool				has_device;
 	bool				asleep;
+	int32				uses;
+		// calls that run, also those that ran out of their time
 	r5_sleep_hook		hook;
 	void*				cookie;
 };
@@ -649,7 +653,8 @@ resume_hooks()
 		if (!hook->asleep)
 			continue;
 		status_t status = sWorkers.Call(&do_hook, hook->name,
-			(void*)hook->hook, hook->cookie, true, false, R5_SLEEP_HOOK_LIMIT);
+			(void*)hook->hook, hook->cookie, true, false, R5_SLEEP_HOOK_LIMIT,
+			&hook->uses);
 		hook->asleep = false;
 		INFO("woke %s: %s\n", hook->name, strerror(status));
 	}
@@ -697,7 +702,7 @@ suspend_devices(void* _request)
 	HookList::ReverseIterator iterator = sHooks.GetReverseIterator();
 	while (sleep_hook* hook = iterator.Next()) {
 		status = sWorkers.Call(&do_hook, hook->name, (void*)hook->hook,
-			hook->cookie, false, true, R5_SLEEP_HOOK_LIMIT);
+			hook->cookie, false, true, R5_SLEEP_HOOK_LIMIT, &hook->uses);
 		INFO("put %s to sleep: %s\n", hook->name, strerror(status));
 		if (status != B_OK) {
 			snprintf(request->reason, sizeof(request->reason),
@@ -896,6 +901,7 @@ r5_register_sleep_hook(const char* name, const r5_sleep_pci_device* device,
 	if (device != NULL)
 		entry->device = *device;
 	entry->asleep = false;
+	entry->uses = 0;
 	entry->hook = hook;
 	entry->cookie = cookie;
 
@@ -909,17 +915,32 @@ r5_register_sleep_hook(const char* name, const r5_sleep_pci_device* device,
 status_t
 r5_unregister_sleep_hook(r5_sleep_hook hook, void* cookie)
 {
-	WriteLocker sleepLocker(sSleepLock);
-	MutexLocker locker(sHookLock);
-	HookList::Iterator iterator = sHooks.GetIterator();
-	while (sleep_hook* entry = iterator.Next()) {
-		if (entry->hook == hook && entry->cookie == cookie) {
-			iterator.Remove();
-			delete entry;
-			return B_OK;
+	sleep_hook* found = NULL;
+	{
+		WriteLocker sleepLocker(sSleepLock);
+		MutexLocker locker(sHookLock);
+		HookList::Iterator iterator = sHooks.GetIterator();
+		while (sleep_hook* entry = iterator.Next()) {
+			if (entry->hook == hook && entry->cookie == cookie) {
+				iterator.Remove();
+				found = entry;
+				break;
+			}
 		}
 	}
-	return B_ENTRY_NOT_FOUND;
+	if (found == NULL)
+		return B_ENTRY_NOT_FOUND;
+
+	// The driver frees the cookie after this. A call that ran out of its time
+	// may still use it, and one that put the device to sleep wakes it again.
+	if (atomic_get(&found->uses) != 0) {
+		INFO("%s goes away: waiting for its hook, which is still busy\n",
+			found->name);
+		while (atomic_get(&found->uses) != 0)
+			snooze(10000);
+	}
+	delete found;
+	return B_OK;
 }
 
 

@@ -126,7 +126,6 @@ struct x86_suspend_context {
 	uint64	pat;
 	uint64	tsc_aux;
 	uint64	tsc;
-	r5_tsc_move tsc_move;
 	int16	acpi_processor_id;
 
 	uint64	kept[kKeptRegisterCount];
@@ -186,7 +185,11 @@ static const uint64 kPageAddressMask = 0x000ffffffffff000ULL;
 static const bigtime_t kParkLimit = 1000000;
 	// a processor answers within a second, or the computer stays awake
 static const bigtime_t kRestartLimit = 1000000;
+	// for a processor to come through the trampoline, for each try
 static const int32 kRestartTries = 3;
+static const bigtime_t kRestoreLimit = 10000000;
+	// and then to have its registers and its microcode back, after another one
+	// that is slow with it
 static const bigtime_t kDeliveryLimit = 100000;
 static const bigtime_t kAskInterval = 1000;
 static const uint32 kMinWakeAfter = 2;
@@ -415,6 +418,14 @@ disarm_rtc_alarm()
 
 
 static void
+halt_for_good()
+{
+	while (true)
+		asm volatile("cli; hlt");
+}
+
+
+static void
 save_mtrrs(x86_suspend_context* context)
 {
 	if (!sHasMTRR)
@@ -509,7 +520,6 @@ save_registers(x86_suspend_context* context, int32 cpu)
 	if (sHasTSCAux)
 		context->tsc_aux = x86_read_msr(IA32_MSR_TSC_AUX);
 	context->acpi_processor_id = gCPU[cpu].arch.acpi_processor_id;
-	context->tsc_move.done = false;
 
 	for (size_t i = 0; i < kKeptRegisterCount; i++) {
 		context->kept_valid[i] = x86_read_msr_safe(kKeptRegisters[i],
@@ -526,6 +536,10 @@ extern "C" void
 x86_suspend_restore_cpu(x86_suspend_context* context)
 {
 	int32 cpu = context - sContexts;
+	if (cpu != 0 && !r5_park_start_answer(&sParkState[cpu]))
+		halt_for_good();
+			// too late: the boot processor is about to start this one again
+	// From here on it is not reset any more: below it takes locks.
 	*progress() = 4;
 
 	if (sSlept) {
@@ -537,18 +551,11 @@ x86_suspend_restore_cpu(x86_suspend_context* context)
 			uint64 now = x86_read_msr(IA32_MSR_TSC);
 			sTSCDelta = now < context->tsc ? context->tsc - now : 0;
 		}
-		// A processor that is started a second time comes here twice, and
-		// moves its TSC once.
+		// (a processor comes here once, also when it was started twice)
 		if (sTSCDelta != 0) {
-			if (sHasTSCAdjust) {
-				x86_write_msr(IA32_MSR_TSC_ADJUST,
-					r5_tsc_adjust_target(&context->tsc_move,
-						x86_read_msr(IA32_MSR_TSC_ADJUST), sTSCDelta));
-			} else if (!context->tsc_move.done) {
-				x86_write_msr(IA32_MSR_TSC,
-					x86_read_msr(IA32_MSR_TSC) + sTSCDelta);
-				context->tsc_move.done = true;
-			}
+			const uint32 reg = sHasTSCAdjust
+				? IA32_MSR_TSC_ADJUST : IA32_MSR_TSC;
+			x86_write_msr(reg, x86_read_msr(reg) + sTSCDelta);
 		}
 	}
 
@@ -639,14 +646,6 @@ prepare_wakeup_trampoline(uint64 cr3, x86_suspend_context* context)
 }
 
 
-static void
-halt_for_good()
-{
-	while (true)
-		asm volatile("cli; hlt");
-}
-
-
 /*!	Called by cpu_idle() while gSleepParkRequest is set, with interrupts off:
 	in the idle thread, outside of any interrupt, without a lock. Returns when
 	the processor goes on with its work.
@@ -670,10 +669,8 @@ arch_sleep_park(void)
 		halt_for_good();
 	}
 
-	// Restarted through the trampoline
-	if (!r5_park_start_answer(&sParkState[cpu]))
-		halt_for_good();
-			// too late: the boot processor is about to start this one again
+	// Restarted through the trampoline and x86_suspend_restore_cpu()
+	atomic_set(&sParkState[cpu], R5_PARK_RUNNING);
 
 	// The APIC timer is stopped; get it going again, so the timers that are
 	// due run.
@@ -711,6 +708,9 @@ park_cpus(int32 cpuCount)
 				arch_smp_send_ici(cpu);
 				ask = now + kAskInterval;
 			}
+			// Interrupts are off, and that processor may wait for an answer to
+			// a message. acquire_spinlock() does the same while it waits.
+			smp_intercpu_interrupt_handler(0);
 			cpu_pause();
 		}
 	}
@@ -732,14 +732,14 @@ wait_for_delivery()
 }
 
 
-/*!	Whether \a cpu answered within \a timeout. If not, its start is taken
-	back: it will halt instead of going on.
+/*!	Whether \a cpu answered in time. If not, its start is taken back: it will
+	halt instead of going on.
 */
 static bool
-wait_until_running(int32 cpu, bigtime_t timeout)
+wait_for_start(int32 cpu)
 {
-	bigtime_t end = system_time() + timeout;
-	while (atomic_get(&sParkState[cpu]) != R5_PARK_RUNNING) {
+	bigtime_t end = system_time() + kRestartLimit;
+	while (atomic_get(&sParkState[cpu]) == R5_PARK_STARTING) {
 		if (system_time() > end)
 			return !r5_park_start_cancel(&sParkState[cpu]);
 		cpu_pause();
@@ -748,7 +748,23 @@ wait_until_running(int32 cpu, bigtime_t timeout)
 }
 
 
-/*!	Starts a parked processor with INIT and STARTUP, as at boot. */
+/*!	Whether \a cpu, which answered, goes on with its work in time. */
+static bool
+wait_until_running(int32 cpu)
+{
+	bigtime_t end = system_time() + kRestoreLimit;
+	while (atomic_get(&sParkState[cpu]) != R5_PARK_RUNNING) {
+		if (system_time() > end)
+			return false;
+		cpu_pause();
+	}
+	return true;
+}
+
+
+/*!	Starts a parked processor with INIT and STARTUP, as at boot. B_BUSY: it
+	started and then hangs, maybe with the lock of dprintf().
+*/
 static status_t
 start_cpu(int32 cpu)
 {
@@ -780,8 +796,8 @@ start_cpu(int32 cpu)
 				// it runs: a second STARTUP would restart it halfway
 		}
 
-		if (wait_until_running(cpu, kRestartLimit))
-			return B_OK;
+		if (wait_for_start(cpu))
+			return wait_until_running(cpu) ? B_OK : B_BUSY;
 		INFO("processor %" B_PRId32 " did not start again (try %" B_PRId32
 			", progress %u%s)\n", cpu, attempt + 1, *progress(),
 			delivered ? "" : ", interrupt not delivered");
@@ -803,7 +819,18 @@ restart_cpus(int32 cpuCount, bool all)
 	for (int32 cpu = 1; cpu < cpuCount; cpu++) {
 		if (!all && atomic_get(&sParkState[cpu]) != R5_PARK_PARKED)
 			continue;
-		if (start_cpu(cpu) != B_OK) {
+		status_t status = start_cpu(cpu);
+		if (status == B_BUSY) {
+			// No log first: this processor could wait for ever for that lock.
+			// The reset through port 0xcf9, as in arch_cpu_shutdown().
+			out8(0x02, 0xcf9);
+			spin(50000);
+			out8(0x06, 0xcf9);
+			spin(50000);
+			out8(0x0e, 0xcf9);
+			spin(50000);
+		}
+		if (status != B_OK) {
 			INFO("processor %" B_PRId32 " is lost, restarting the computer\n",
 				cpu);
 			arch_cpu_shutdown(true);
@@ -986,6 +1013,17 @@ arch_sleep_enter(uint32 wakeAfter)
 
 		cpu_status state = disable_interrupts();
 		status = park_cpus(cpuCount);
+		if (status != B_OK) {
+			// A message to all processors can have been under way: whoever
+			// sent it waits for the ones that stopped already. Once more, after
+			// everything ran for a moment.
+			INFO("asking the processors once more\n");
+			restart_cpus(cpuCount, false);
+			restore_interrupts(state);
+			snooze(100000);
+			state = disable_interrupts();
+			status = park_cpus(cpuCount);
+		}
 		if (status == B_OK) {
 			x86_suspend_context* context = &sContexts[0];
 			save_registers(context, 0);
