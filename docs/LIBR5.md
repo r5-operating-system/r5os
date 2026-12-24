@@ -69,7 +69,7 @@ A window's `Frame()` is without its tab and border, so leave room for them. Ask 
 **`BWindow::Zoom()`** fills the same area. libbe asks app_server itself, so a program that links only libbe gets it too, and the ABI is the same. What a program gets:
 
 - **It does nothing special, or overrides the hook `Zoom(BPoint, float, float)`:** the rectangle that the hook gets lies in the work area, less the window's tab and border. `SetZoomLimits()` and `SetSizeLimits()` make it smaller, in the middle of the area. With Shift down it is the whole screen, as before.
-- **It calls `Zoom(origin, width, height)` with a rectangle of its own:** exactly that rectangle. It is not cut or moved, also when it lies under the Deskbar. Use `r5_screen_work_area()` to work one out.
+- **It calls `Zoom(origin, width, height)` with a rectangle of its own:** exactly that rectangle. It is not cut or moved, also when it lies under the Deskbar. Use `r5_screen_work_area()` to work one out, as Tracker's `ResizeToFit()` and Mail do: start with `BScreen::Frame()`, which stays as it is when the call fails.
 
 To know whether one spot is covered, for example for an icon, use `get_deskbar_frame()`: beside a Deskbar in a corner, the rest of its strip is free to use.
 

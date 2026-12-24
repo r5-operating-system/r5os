@@ -18,9 +18,11 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** app_server works out the work area: the screen without the whole strip along the Deskbar's edge (`WorkArea.cpp`, the only place with the rule). Deskbar tells it which edge it keeps, and the margin when it floats (`AS_R5_RESERVE_SCREEN_EDGE`). The size of the strip follows from Deskbar's window, so it is also right just after a change of the resolution or the scale. `BWindow::Zoom()` asks for that area, and no longer sends messages to Deskbar. New in libr5ui: `r5_screen_work_area()`, for other programs. The ABI of libbe is the same. A program that calls `Zoom()` with its own rectangle gets exactly that rectangle.
 
+**Programs with a Zoom or a fit of their own.** They used the whole screen, and now use the same call: Tracker (Zoom and Resize to fit), Mail, ShowImage, MediaPlayer (the size of the video), Expander, Terminal (a second tab), Debugger's team list, SoftwareUpdater, the two windows of Media's Routing page, and a page in WebPositive or Aomi that sizes its window. The size still follows the contents; only the limit is new. A window that was behind the Deskbar moves out from under it. Aomi and the games Doubles, Memory and Patience each worked out the Deskbar's strip themselves; that code is gone.
+
 **Chosen.** By the owner, 24 Dec 2026: the whole strip stays free, also beside a Deskbar in a corner. So the Classic Deskbar changes too, and that replaces the choice of 22 Nov. Two results are new: with auto-raise no strip is kept, and a window that is not tall enough to fill the screen no longer takes the full width below the Deskbar.
 
-**Not changed.** Tracker's icon grid asks whether one spot is covered, which is another question. The magnetic screen edge stays at the edge of the screen, as the design says. Tracker's folder windows and Mail have a Zoom of their own that uses the whole screen, so those can still go under the Deskbar.
+**Not changed.** Tracker's icon grid asks whether one spot is covered, which is another question. The magnetic screen edge stays at the edge of the screen, as the design says. Windows that open in the middle of the screen (HaikuDepot, DriveSetup, Settings, Appsolutely) stay as they are: `CenterOnScreen()` uses the whole screen.
 
 **Tested.** The changed files compile without errors or warnings (syntax only, with R5's compiler), on `main` and merged with display scaling (#5934). Not linked, not run. The results in QEMU follow.
 

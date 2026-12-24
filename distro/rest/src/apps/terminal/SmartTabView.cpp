@@ -27,6 +27,11 @@
 #include <Message.h>
 #include <Messenger.h>
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include <ScrollView.h>
 #include <Window.h>
 
@@ -175,10 +180,17 @@ SmartTabView::AddTab(BView* target, BTab* tab)
 		// Make sure the content size stays the same, but take special care
 		// of full screen mode
 		BScreen screen(Window());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// beside the Deskbar, as BWindow::Zoom()
+		BRect area = screen.Frame();
+		r5_screen_work_area(screen.ID(), &area);
+// SPDX-SnippetEnd
 		if (Window()->DecoratorFrame().Height() + 2 * TabHeight()
-				< screen.Frame().Height()) {
+				< area.Height()) {
 			if (Window()->Frame().bottom + TabHeight()
-				> screen.Frame().bottom - 5) {
+				> area.bottom - 5) {
 				Window()->MoveBy(0, -TabHeight());
 			}
 
@@ -210,10 +222,17 @@ SmartTabView::RemoveTab(int32 index)
 		// Make sure the content size stays the same, but take special care
 		// of full screen mode
 		BScreen screen(Window());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// beside the Deskbar, as BWindow::Zoom()
+		BRect area = screen.Frame();
+		r5_screen_work_area(screen.ID(), &area);
+// SPDX-SnippetEnd
 		if (Window()->DecoratorFrame().Height() + 2 * TabHeight()
-				< screen.Frame().Height()) {
+				< area.Height()) {
 			if (Window()->Frame().bottom
-				> screen.Frame().bottom - 5 - TabHeight()) {
+				> area.bottom - 5 - TabHeight()) {
 				Window()->MoveBy(0, TabHeight());
 			}
 			Window()->ResizeBy(0, -TabHeight());
