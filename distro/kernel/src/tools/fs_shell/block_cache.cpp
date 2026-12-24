@@ -1310,6 +1310,11 @@ fssh_cache_abort_sub_transaction(void* _cache, int32_t id)
 	// revert all changes back to the version of the parent
 
 	cached_block* block = transaction->first_block;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	cached_block* last = NULL;
+	// SPDX-SnippetEnd
 	cached_block* next;
 	for (; block != NULL; block = next) {
 		next = block->transaction_next;
@@ -1321,6 +1326,33 @@ fssh_cache_abort_sub_transaction(void* _cache, int32_t id)
 				fssh_memcpy(block->current_data, block->original_data,
 					cache->block_size);
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// The block is no longer part of the transaction, as in the
+			// kernel. Or it still counts for the size of the transaction.
+			if (last != NULL)
+				last->transaction_next = next;
+			else
+				transaction->first_block = next;
+
+			block->transaction_next = NULL;
+			block->transaction = NULL;
+			block->discard = false;
+			transaction->num_blocks--;
+
+			if (block->previous_transaction == NULL) {
+				cache->Free(block->original_data);
+				block->original_data = NULL;
+				block->is_dirty = false;
+
+				if (block->ref_count == 0) {
+					block->unused = true;
+					cache->unused_blocks.Add(block);
+				}
+			}
+			continue;
+			// SPDX-SnippetEnd
 		} else if (block->parent_data != block->current_data) {
 			// the block has been changed and must be restored
 			TRACE(("cache_abort_sub_transaction(id = %ld): restored contents of block %lld\n",
@@ -1332,6 +1364,11 @@ fssh_cache_abort_sub_transaction(void* _cache, int32_t id)
 
 		block->parent_data = NULL;
 		block->discard = false;
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		last = block;
+		// SPDX-SnippetEnd
 	}
 
 	// all subsequent changes will go into the main transaction

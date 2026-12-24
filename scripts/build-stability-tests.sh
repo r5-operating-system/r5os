@@ -98,6 +98,9 @@
 #                                  stops early keeps the end of the file
 #                                  (GitHub #5924; root;
 #                                  scripts/bfs-short-write-guest.sh)
+#   truncate_sync_test             files cut and written again while another
+#                                  thread calls sync() (GitHub #5937; root;
+#                                  scripts/truncate-sync-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -221,6 +224,8 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
 "$CXX" -O2 -Wall -o "$OUT/short_write_test" \
 	"$WIN/distro/tests/kernel/short_write_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/truncate_sync_test" \
+	"$WIN/distro/tests/kernel/truncate_sync_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
