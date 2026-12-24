@@ -12,6 +12,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Power: sleep with a mounted network share or archive (round 2, off by default)
+
+**Problem.** The computer stayed awake while a network share or an archive was mounted ([#5939](https://github.com/r5-operating-system/r5os/issues/5939)). Their file system is a program. When it stopped together with the others, a program that read from it could not be stopped.
+
+**What changed.** The programs of these file systems stop last, when nobody waits for an answer from them. The newest stops first, because an archive can be on a network share. `userlandfs` registers each of them with `r5_register_sleep_file_server()`. The network share connection needed no change: `smbfs` already connects again when the server ended the session, and gives an error when it cannot.
+
+**Limits.** Sleep is still off by default. When a server on the network does not answer within 20 seconds, the computer stays awake and names the program.
+
+**Tested.** The changed files compile. **Not tested:** the sleep test (`scripts/sleep-root.sh`) now reads from an archive inside another archive during its ten rounds, but it has not run with this change. A network share needs a server and was not tried.
+
 ## 2026-12-24 - Writan: Save as PDF keeps the paper size of the document
 
 **Problem.** An A4 document became a Letter PDF. The text stayed at its A4 places, so the margins at the right and the bottom were wrong and the last lines of a full page could be lost ([#5890](https://github.com/r5-operating-system/r5os/issues/5890)). The size came from the settings of the "Save as PDF" printer, and the dialog of Save as PDF has no choice for it.

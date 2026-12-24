@@ -6,6 +6,8 @@
 # scripts/qemu-stability-tests.py with STAB_SLEEP. Runs as root.
 #
 #  1. ten times: sleep, and wake by the clock after 5 s, with every disk busy
+#     and with a file read from an archive that is in another archive: both are
+#     mounted, and their file systems are programs
 #  2. a program that does not get ready: the sleep goes on after 5 s
 #  3. a sleep the computer does not wake from (the host takes its power away):
 #     after the next start sleep is off, until r5sleep --allow
@@ -88,11 +90,40 @@ load() {
 	say "sleep load $name: $n times written and read back"
 }
 
+# Mounts an archive as the mount server does, but with a file system program of
+# its own: mount_archive FILE FOLDER NAME
+mount_archive() {
+	mkdir -p "$2"
+	mount -t userlandfs -ro -p "archivefs:$3 $(id -u user) $(id -g user) \
+$(stat -c '%d %i' "$1") $1" "$2" 2>&1
+}
+
+# Reads the first pattern from the inner archive, like load()
+load_archive() {
+	n=0
+	why=
+	while [ ! -e /tmp/stop ] && [ -z "$why" ]; do
+		if [ "$(sha256sum < /tmp/inner/pattern0 2> /tmp/load-archive.txt)" \
+				!= "$(cat /tmp/sum0)" ]; then
+			why="reads something else: $(tail -1 /tmp/load-archive.txt)"
+		else
+			n=$((n + 1))
+			echo $n > /tmp/load-archive.new
+			mv /tmp/load-archive.new /tmp/load-archive.count
+		fi
+	done
+	if [ -n "$why" ]; then
+		say "sleep FAIL archive $why"
+		touch /tmp/load-archive.failed /tmp/load-failed
+	fi
+	say "sleep load archive: $n times read"
+}
+
 # Whether each disk is written and read back again. The time that runs now may
 # have begun before the sleep, so it has to be the second one from here.
 disks_work() {
 	broken=
-	for name in nvme virtio usb boot; do
+	for name in nvme virtio usb boot archive; do
 		want=$(($(cat /tmp/load-$name.count 2> /dev/null || echo 0) + 2))
 		waited=0
 		while [ ! -e /tmp/load-$name.failed ] && [ $waited -lt 60 ] \
@@ -122,6 +153,19 @@ load nvme "$NVME" &
 load virtio "$VIRTIO" &
 load usb "$USB" &
 load boot /boot/system/var/log/sleep-test-file &
+
+# The outer one is mounted first, so it has to stop last.
+archives=/boot/system/var/log/sleep-test-archives
+rm -rf $archives
+mkdir -p $archives
+tar -C /tmp -cf $archives/inner.tar pattern0 \
+	&& tar -C $archives -cf $archives/outer.tar inner.tar \
+	&& chown -R user $archives || bad "the archives were not made"
+out=$(mount_archive $archives/outer.tar /tmp/outer sleep1) \
+	|| bad "the outer archive: $out"
+out=$(mount_archive /tmp/outer/inner.tar /tmp/inner sleep2) \
+	|| bad "the inner archive: $out"
+load_archive &
 
 round=1
 while [ $round -le $ROUNDS ]; do
@@ -156,6 +200,8 @@ done
 say "shot sleep-$ROUNDS"
 touch /tmp/stop
 wait
+unmount /tmp/inner || bad "the inner archive was not unmounted"
+unmount /tmp/outer || bad "the outer archive was not unmounted"
 [ -e /tmp/load-failed ] && fail=1
 [ -e /boot/system/var/log/r5-sleep-mark ] && bad "the mark is still there"
 [ $fail = 0 ] && say "sleep part 1 ok"

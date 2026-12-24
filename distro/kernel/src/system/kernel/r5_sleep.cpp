@@ -18,8 +18,8 @@
 	"disks"			sync()							60 s	stay awake
 	"mark"			the mark on the disk			60 s	remove it, stay
 															awake
-	"programs"		every user thread to stop		20 s	let all go, stay
-															awake
+	"programs"		every user thread to stop,		20 s	let all go, stay
+					those of file systems last				awake
 	"devices"		the device manager's lock		5 s		stay awake
 					memory for the way back			10 s	stay awake
 					each driver's hook				20 s	wake those that
@@ -126,6 +126,17 @@ struct sleep_check : DoublyLinkedListLinkImpl<sleep_check> {
 typedef DoublyLinkedList<sleep_hook> HookList;
 typedef DoublyLinkedList<sleep_check> CheckList;
 
+// A program that is a file system, such as that of a network share
+struct sleep_file_server : DoublyLinkedListLinkImpl<sleep_file_server> {
+	team_id					team;
+	r5_sleep_server_busy	busy;
+	void*					cookie;
+	bool					stop;
+		// It stops with the others now.
+};
+
+typedef DoublyLinkedList<sleep_file_server> FileServerList;
+
 struct sleep_request {
 	uint32				wake_after;
 	thread_id			caller;
@@ -145,6 +156,8 @@ struct sleep_request {
 
 static HookList sHooks;
 static CheckList sChecks;
+static FileServerList sFileServers;
+	// the newest first
 static r5_early_sleep_hook sEarlyHook;
 static void* sEarlyHookCookie;
 static mutex sHookLock = MUTEX_INITIALIZER("r5 sleep hooks");
@@ -159,7 +172,7 @@ static bool sWakeFailed;
 static ConditionVariable sThawCondition;
 static int32 sFrozen;
 static team_id sLetGoTeam = -1;
-	// may run for a moment, see free_messaging()
+	// may run for a moment, see free_messaging() and wait_for_file_server()
 
 static char sSyncVolume[B_FILE_NAME_LENGTH];
 	// The volume that do_sync() is writing, then the one it could not write.
@@ -396,21 +409,6 @@ sleep_is_on()
 //	#pragma mark - checks
 
 
-/*!	Whether a volume is mounted whose file system is a program (a network
-	share or an archive). Its program stops with all others, and then nothing
-	that touches the volume comes to an end, sync() first of all.
-*/
-static bool
-userland_volume(char* reason, size_t size)
-{
-	if (!vfs_has_volume_of("userlandfs"))
-		return false;
-	r5_sleep_refuse(reason, size, "a network share or an archive is mounted; "
-		"unmount it first");
-	return true;
-}
-
-
 /*!	Whether R5 runs from a USB disk. When that does not come back after the
 	sleep, nothing is left to say so or to write to.
 */
@@ -523,8 +521,6 @@ check_sleep(char* reason, size_t size)
 		result = status;
 	sleepLocker.Unlock();
 
-	if (userland_volume(reason, size) && result == B_OK)
-		result = B_NOT_SUPPORTED;
 	status = r5_sleep_check_drivers(reason, size);
 	return result != B_OK ? result : status;
 }
@@ -564,17 +560,34 @@ is_frozen(Thread* thread)
 }
 
 
+/*!	Whether \a team is a file server whose turn to stop has not come. The
+	caller has sHookLock.
+*/
+static bool
+is_serving_files(team_id team)
+{
+	FileServerList::Iterator iterator = sFileServers.GetIterator();
+	while (sleep_file_server* server = iterator.Next()) {
+		if (server->team == team && !server->stop)
+			return true;
+	}
+	return false;
+}
+
+
 /*!	One pass over all user threads. Returns how many still run, and one of
-	them in \a name.
+	them in \a name. The file servers whose turn has not come do not count.
 */
 static int32
 freeze_pass(thread_id except, char* name, size_t size)
 {
+	MutexLocker locker(sHookLock);
 	int32 running = 0;
 	Team* kernelTeam = team_get_kernel_team();
 	ThreadListIterator iterator;
 	while (Thread* thread = iterator.Next()) {
-		if (thread->team != kernelTeam && thread->id != except) {
+		if (thread->team != kernelTeam && thread->id != except
+			&& !is_serving_files(thread->team->id)) {
 			atomic_or(&thread->flags, THREAD_FLAGS_TRAP_FOR_SLEEP);
 			if (!is_frozen(thread) && running++ == 0)
 				snprintf(name, size, "%s (%" B_PRId32 ")", thread->name,
@@ -658,13 +671,13 @@ free_messaging()
 }
 
 
+/*!	Stops the programs, but not the file servers whose turn has not come.
+	Returns when all of them stand still, or after \a end an error, and then
+	the reason is in the request.
+*/
 static status_t
-freeze_programs(void* _request)
+stop_programs(sleep_request* request, bigtime_t end)
 {
-	sleep_request* request = (sleep_request*)_request;
-
-	atomic_set(&sFrozen, 1);
-	bigtime_t end = system_time() + kFreezeLimit;
 	char name[B_OS_NAME_LENGTH + 16] = "";
 	int32 passes = 0;
 	int32 letGo = 0;
@@ -685,7 +698,6 @@ freeze_programs(void* _request)
 			}
 		}
 		if (system_time() > end) {
-			thaw_threads();
 			snprintf(request->reason, sizeof(request->reason),
 				"the thread %s did not stop", name);
 			INFO("%" B_PRId32 " user threads still run\n", running);
@@ -699,13 +711,111 @@ freeze_programs(void* _request)
 		INFO("the registrar had the lock of the messages, let go %" B_PRId32
 			" times\n", letGo);
 	}
-
-	// Again: one can have been mounted since the check. Now no more can.
-	if (userland_volume(request->reason, sizeof(request->reason))) {
-		thaw_threads();
-		return B_BUSY;
-	}
 	return B_OK;
+}
+
+
+/*!	Whether the file server with \a cookie is there and somebody waits for it.
+	Its cookie, because it can go away at any time.
+*/
+static bool
+is_file_server_busy(void* cookie)
+{
+	MutexLocker locker(sHookLock);
+	FileServerList::Iterator iterator = sFileServers.GetIterator();
+	while (sleep_file_server* server = iterator.Next()) {
+		if (server->cookie == cookie)
+			return server->busy(cookie);
+	}
+	return false;
+}
+
+
+/*!	Lets the file server run until nobody waits for it: what it stops with
+	stays open until the programs run again, and a thread of the kernel that
+	waits for it may hold what a driver needs to fall asleep.
+*/
+static status_t
+wait_for_file_server(sleep_request* request, team_id team, void* cookie,
+	bigtime_t end)
+{
+	status_t status = B_OK;
+	atomic_set(&sLetGoTeam, team);
+	sThawCondition.NotifyAll();
+		// the others see that it is not for them
+	while (is_file_server_busy(cookie)) {
+		if (system_time() > end) {
+			snprintf(request->reason, sizeof(request->reason),
+				"the program of a network share or an archive (%" B_PRId32
+				") is still busy", team);
+			status = B_TIMED_OUT;
+			break;
+		}
+		snooze(kFreezeInterval);
+	}
+	atomic_set(&sLetGoTeam, -1);
+	return status;
+}
+
+
+/*!	All other programs stand still. The file servers follow one by one, the
+	newest first: an archive can be on a network share.
+*/
+static status_t
+stop_file_servers(sleep_request* request, bigtime_t end)
+{
+	while (true) {
+		team_id team = -1;
+		void* cookie = NULL;
+		{
+			MutexLocker locker(sHookLock);
+			FileServerList::Iterator iterator = sFileServers.GetIterator();
+			while (sleep_file_server* server = iterator.Next()) {
+				if (!server->stop) {
+					team = server->team;
+					cookie = server->cookie;
+					server->stop = true;
+					break;
+				}
+			}
+		}
+		if (cookie == NULL)
+			return B_OK;
+
+		INFO("stopping the file server %" B_PRId32 "\n", team);
+		// A thread of the kernel can still ask it for something, until it
+		// stands still, so it is asked again after that.
+		do {
+			status_t status = wait_for_file_server(request, team, cookie, end);
+			if (status == B_OK)
+				status = stop_programs(request, end);
+			if (status != B_OK)
+				return status;
+		} while (is_file_server_busy(cookie));
+	}
+}
+
+
+static status_t
+freeze_programs(void* _request)
+{
+	sleep_request* request = (sleep_request*)_request;
+
+	{
+		MutexLocker locker(sHookLock);
+		FileServerList::Iterator iterator = sFileServers.GetIterator();
+		while (sleep_file_server* server = iterator.Next())
+			server->stop = false;
+	}
+
+	atomic_set(&sFrozen, 1);
+	bigtime_t end = system_time() + kFreezeLimit;
+	status_t status = stop_programs(request, end);
+	if (status == B_OK)
+		status = stop_file_servers(request, end);
+	if (status != B_OK)
+		thaw_threads();
+	return status;
 }
 
 
@@ -1089,6 +1199,44 @@ r5_unregister_sleep_hook(r5_sleep_hook hook, void* cookie)
 	}
 	delete found;
 	return B_OK;
+}
+
+
+/*!	Does not wait for a sleep that is under way: this can be a program that
+	mounts a volume, and that has to stop.
+*/
+status_t
+r5_register_sleep_file_server(team_id team, r5_sleep_server_busy busy,
+	void* cookie)
+{
+	if (busy == NULL || cookie == NULL)
+		return B_BAD_VALUE;
+	sleep_file_server* server = new(std::nothrow) sleep_file_server;
+	if (server == NULL)
+		return B_NO_MEMORY;
+	server->team = team;
+	server->busy = busy;
+	server->cookie = cookie;
+	server->stop = false;
+
+	MutexLocker locker(sHookLock);
+	sFileServers.Add(server, false);
+	return B_OK;
+}
+
+
+void
+r5_unregister_sleep_file_server(void* cookie)
+{
+	MutexLocker locker(sHookLock);
+	FileServerList::Iterator iterator = sFileServers.GetIterator();
+	while (sleep_file_server* server = iterator.Next()) {
+		if (server->cookie == cookie) {
+			iterator.Remove();
+			delete server;
+			return;
+		}
+	}
 }
 
 
