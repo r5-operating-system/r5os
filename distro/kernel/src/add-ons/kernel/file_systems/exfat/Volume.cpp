@@ -21,6 +21,12 @@
 #include "Inode.h"
 #include "Utility.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <vm/PageWriteFailures.h>
+// SPDX-SnippetEnd
+
 
 //#define TRACE_EXFAT
 #ifdef TRACE_EXFAT
@@ -147,6 +153,9 @@ Volume::Volume(fs_volume* volume)
 	// SPDX-License-Identifier: MIT
 	fOwnerUID = geteuid();
 	fOwnerGID = getegid();
+	mutex_init(&fBounceLock, "exfat bounce buffer");
+	fBounceBuffer = NULL;
+	fDataLost = 0;
 	// SPDX-SnippetEnd
 	fInodesClusterTree = new InodesClusterTree;
 	fInodesInoTree = new InodesInoTree;
@@ -172,6 +181,8 @@ Volume::~Volume()
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	exfat_disk_close(&fDisk);
+	mutex_destroy(&fBounceLock);
+	free(fBounceBuffer);
 	mutex_destroy(&fAllocLock);
 	mutex_destroy(&fLock);
 	// SPDX-SnippetEnd
@@ -337,7 +348,7 @@ Volume::Mount(const char* deviceName, uint32 flags)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-static bool is_media_gone(status_t status);
+static bool is_disk_unusable(status_t status);
 // SPDX-SnippetEnd
 
 
@@ -352,7 +363,7 @@ Volume::Unmount()
 	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 	// SPDX-License-Identifier: MIT
 	status_t syncStatus = SyncDisk(true);
-	if (syncStatus != B_OK && is_media_gone(syncStatus))
+	if (syncStatus != B_OK && is_disk_unusable(syncStatus))
 		MarkReadOnly();
 	// SPDX-SnippetEnd
 	TRACE("Volume::Unmount(): Deleting the block cache\n");
@@ -660,8 +671,11 @@ Volume::FinishMount()
 	fStore.drive_flush = exfat_store_drive_flush;
 
 	uint8* boot = (uint8*)malloc(BlockSize());
-	if (boot == NULL)
+	fBounceBuffer = (uint8*)malloc(BlockSize());
+	if (boot == NULL || fBounceBuffer == NULL) {
+		free(boot);
 		return B_NO_MEMORY;
+	}
 	status_t status = exfat_store_read(this, 0, boot, 1);
 	if (status == B_OK)
 		status = exfat_disk_open(&fStore, boot, &fDisk);
@@ -676,14 +690,28 @@ Volume::FinishMount()
 }
 
 
-extern status_t exfat_commit_inode(Inode* inode, bool flushDrive);
+extern status_t exfat_commit_inode(Inode* inode, PageWriteFailures* failures);
 
+
+//!	The stick was pulled, or another card is in the reader.
 static bool
 is_media_gone(status_t status)
 {
 	return status == B_DEV_NO_MEDIA || status == B_DEV_NOT_READY
 		|| status == ENODEV || status == B_FILE_ERROR
-		|| status == B_IO_ERROR || status == B_DEV_MEDIA_CHANGED
+		|| status == B_DEV_MEDIA_CHANGED;
+}
+
+
+/*!	For an error of the FAT, the bitmap or a folder. A bad sector there makes
+	the volume read-only as well: exFAT has no journal, and what was written
+	next to it can depend on what was not. A bad sector in the data of a file
+	is only the problem of that file.
+*/
+static bool
+is_disk_unusable(status_t status)
+{
+	return is_media_gone(status) || status == B_IO_ERROR
 		|| status == B_DEV_WRITE_ERROR || status == B_DEV_READ_ERROR;
 }
 
@@ -710,45 +738,101 @@ Volume::UnregisterInode(Inode* inode)
 }
 
 
+/*!	Writes every open file that has something left to write. A file that fails
+	does not keep the others from being written; the first error is returned.
+
+	sync() has tried all pages before it calls this, and a shutdown waits for
+	it. So pages whose write failed are not tried again, a large gap is not
+	filled here (see write_data()), and when nothing can be written for
+	PageWriteFailures::kMaxFailingTime, the pass ends.
+*/
 status_t
 Volume::SyncOpenInodes()
 {
 	status_t result = B_OK;
-	for (;;) {
+	PageWriteFailures failures(true);
+		// of the pages, for all files
+	PageWriteFailures commits;
+		// the same rule for whole files: the pages can be written, and the
+		// folders not
+	ino_t last = -1;
+	ino_t end;
+	{
+		MutexLocker locker(fLock);
+		end = fNextId;
+	}
+	while (true) {
+		// One pass, by number, up to the highest one there was at the start: a
+		// file that keeps failing, or is written to all the time, or a program
+		// that keeps making files, must not keep this going.
 		ino_t batch[32];
 		size_t count = 0;
 		{
 			MutexLocker locker(fLock);
-			InodesInoTree::Iterator it = fInodesInoTree->GetIterator();
+			InodesInoTree::Iterator it = fInodesInoTree->GetIterator(last,
+				true, false);
 			while (Inode* inode = it.Next()) {
+				if (inode->ID() >= end)
+					break;
 				if (inode->NeedsCommit()) {
 					batch[count++] = inode->ID();
-					if (count == sizeof(batch) / sizeof(batch[0]))
+					if (count == B_COUNT_OF(batch))
 						break;
 				}
 			}
 		}
 		if (count == 0)
 			break;
+		last = batch[count - 1];
 		for (size_t i = 0; i < count; i++) {
 			Inode* inode = NULL;
 			if (get_vnode(fFSVolume, batch[i], (void**)&inode) != B_OK)
 				continue;
-			status_t st = exfat_commit_inode(inode, false);
+			const bigtime_t started = system_time();
+			status_t status = exfat_commit_inode(inode, &failures);
 			put_vnode(fFSVolume, batch[i]);
-			if (st != B_OK) {
-				if (is_media_gone(st)) {
-					MarkReadOnly();
-					return st;
-				}
-				if (result == B_OK)
-					result = st;
+			if (status == B_OK) {
+				commits.Written();
+				continue;
+			}
+			if (result == B_OK)
+				result = status;
+			if (is_media_gone(status)) {
+				dprintf("exfat: media removed during sync (%s), marking "
+					"read-only\n", strerror(status));
+				MarkReadOnly();
+				return result;
+			}
+			if (is_disk_unusable(status))
+				commits.Failed(status, started, system_time());
+			if (failures.IsDiskGone() || commits.IsDiskGone()) {
+				dprintf("exfat: nothing can be written (%s), the other files "
+					"are left\n", strerror(status));
+				return result;
 			}
 		}
-		if (result != B_OK)
-			break;
 	}
 	return result;
+}
+
+
+/*!	Whether the volume became read-only with changes that are not on the disk.
+	Every sync() and fsync() after that has to say so.
+*/
+bool
+Volume::HasLostChanges()
+{
+	if (!IsReadOnly())
+		return false;
+	if (fDisk.dirty)
+		return true;
+	MutexLocker locker(fLock);
+	InodesInoTree::Iterator it = fInodesInoTree->GetIterator();
+	while (Inode* inode = it.Next()) {
+		if (inode->NeedsCommit())
+			return true;
+	}
+	return false;
 }
 
 
@@ -756,25 +840,36 @@ status_t
 Volume::SyncDisk(bool unmounting)
 {
 	if (IsReadOnly())
-		return B_OK;
+		return HasLostChanges() ? B_READ_ONLY_DEVICE : B_OK;
+	status_t openStatus = B_OK;
 	if (!unmounting) {
-		status_t openStatus = SyncOpenInodes();
-		if (openStatus != B_OK)
-			return openStatus;
+		openStatus = SyncOpenInodes();
+		if (IsReadOnly())
+			return openStatus != B_OK ? openStatus : B_READ_ONLY_DEVICE;
 	}
 	MutexLocker allocation(fAllocLock);
-	if (IsReadOnly() || !fDisk.dirty)
-		return B_OK;
-	status_t status = exfat_sync(&fStore, &fDisk);
-	if (is_media_gone(status)) {
-		dprintf("exfat: media removed during sync (%s), marking read-only\n",
+	if (IsReadOnly())
+		return B_READ_ONLY_DEVICE;
+	if (!fDisk.dirty)
+		return openStatus;
+	status_t status;
+	if (openStatus == B_OK && atomic_get(&fDataLost) == 0)
+		status = exfat_sync(&fStore, &fDisk);
+	else {
+		// The other files and the folders still go to the disk, but the volume
+		// is not marked clean while a file could not be written, or after
+		// an unmount by force dropped data of one.
+		status = block_cache_sync(fBlockCache);
+		if (status == B_OK)
+			status = FlushDrive();
+	}
+	if (is_disk_unusable(status)) {
+		dprintf("exfat: the disk failed during sync (%s), marking read-only\n",
 			strerror(status));
 		MarkReadOnly();
-		return status;
-	}
-	if (status != B_OK)
+	} else if (status != B_OK)
 		dprintf("exfat: sync failed, volume stays dirty\n");
-	return status;
+	return openStatus != B_OK ? openStatus : status;
 }
 
 

@@ -7244,52 +7244,31 @@ common_fcntl(int fd, int op, size_t argument, bool kernel)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-/*!	Writes back what is modified in the file cache of \a vnode, and waits also
-	for the pages the page writer is writing at this time, which the write-back
-	skips. If one of those fails, the write-back is done again, and says why.
+/*!	Writes back what is modified in the file cache of \a vnode, also what the
+	page writer is writing at this time, or what a program is reading: the
+	fsync() hook of a file system skips those pages, and cannot wait for them
+	with its locks held.
 	The caller must have a reference to the vnode and must not hold any file
 	system lock.
-	\param useHook Use the fsync() hook of the file system instead of writing
-		only the pages.
-	\param failures When to give up, see PageWriteFailures; can be \c NULL.
-		Not used with the hook.
+	\param useHook Call the fsync() hook of the file system after that, for the
+		rest of its work. It can also flush the write cache of the drive
+		(exFAT), so it comes when the pages are there. It is called after an
+		error, too: exFAT then commits the part of the file that is written.
+	\param failures When to give up on the pages, see PageWriteFailures; can be
+		\c NULL.
 */
 static status_t
 write_back_vnode(struct vnode* vnode, bool useHook, bool dataOnly,
 	PageWriteFailures* failures)
 {
-	static const int32 kMaxTries = 4;
-		// (the page writer can pick up the same page again in between)
+	status_t status = B_OK;
+	if (vnode->cache != NULL)
+		status = vnode->cache->WriteBack(failures);
+	if (!useHook || status == B_INTERRUPTED)
+		return status;
 
-	// The hook can also flush the write cache of the drive (exFAT). A page that
-	// reached the drive only after that needs the hook once more. Not a third
-	// time: when "allOnDrive" is set, everything that was modified when we were
-	// called had reached the drive before the hook ran.
-	bool allOnDrive = !useHook;
-
-	for (int32 i = 0; i < kMaxTries; i++) {
-		status_t status;
-		if (useHook)
-			status = FS_CALL(vnode, fsync, dataOnly);
-		else
-			status = vnode->cache->WriteModified(failures);
-
-		VMCache* cache = vnode->cache;
-		if (status != B_OK || cache == NULL || cache->temporary)
-			return status;
-
-		bool waited = false;
-		cache->Lock();
-		const bool failed = vm_page_wait_for_writes(cache, 0,
-			(cache->virtual_end + B_PAGE_SIZE - 1) >> PAGE_SHIFT, &waited);
-		cache->Unlock();
-		if (!failed && (!waited || allOnDrive))
-			return B_OK;
-
-		allOnDrive = !failed || !useHook;
-	}
-
-	return B_IO_ERROR;
+	status_t hookStatus = FS_CALL(vnode, fsync, dataOnly);
+	return status != B_OK ? status : hookStatus;
 }
 // SPDX-SnippetEnd
 

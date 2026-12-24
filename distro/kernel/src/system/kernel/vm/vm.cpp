@@ -8474,25 +8474,14 @@ _user_sync_memory(void* _address, size_t size, uint32 flags)
 		if (cache->type == CACHE_TYPE_VNODE) {
 			if (writeSync) {
 				// synchronous
-				error = vm_page_write_modified_page_range(cache, firstPage,
-					endPage);
-				if (error != B_OK)
-					return error;
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 				// SPDX-License-Identifier: MIT
-				// also what the page writer is writing at this time
-				if (vm_page_wait_for_writes(cache, firstPage, endPage)) {
-					error = vm_page_write_modified_page_range(cache, firstPage,
-						endPage);
-					if (error == B_OK
-						&& vm_page_wait_for_writes(cache, firstPage, endPage)) {
-						error = B_IO_ERROR;
-					}
-					if (error != B_OK)
-						return error;
-				}
+				// (also what the page writer is writing at this time)
+				error = vm_page_write_back_range(cache, firstPage, endPage);
 				// SPDX-SnippetEnd
+				if (error != B_OK)
+					return error;
 			} else {
 				// asynchronous
 				vm_page_schedule_write_page_range(cache, firstPage, endPage);

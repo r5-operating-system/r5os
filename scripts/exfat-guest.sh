@@ -57,6 +57,9 @@ fi
 # A times or mode change while the data is only in the file cache must not
 # lose it (review of RenkuOS/Source PR 1309). cp -a sets the times on the
 # open copy. Each case is checked after an unmount and a new mount.
+OPS=/boot/home/users/user/exfat-ops
+chmod 755 $OPS
+$OPS $CARD prepare
 SRC=/tmp/exfat-vdl-src
 rm -rf $SRC
 mkdir -p $SRC/sub
@@ -66,8 +69,11 @@ while [ $i -lt 40 ]; do
 	echo "file $i of the tree" > $SRC/sub/f$i.txt
 	i=$((i + 1))
 done
+touch -t 202001020304.06 $SRC/big.bin
 cp -a $SRC $CARD/vdl-tree
 step cp-a $?
+cp -p $SRC/big.bin $CARD/vdl-times
+step cp-p $?
 exec 3> $CARD/vdl-touch-open
 mark O 5000 >&3
 touch $CARD/vdl-touch-open
@@ -93,6 +99,14 @@ if ! mount_card; then
 fi
 diff -r $SRC $CARD/vdl-tree > /dev/null 2>&1
 step vdl-cp-a $?
+# The copies keep the time of the original.
+[ ! $CARD/vdl-times -nt $SRC/big.bin ] \
+	&& [ ! $CARD/vdl-times -ot $SRC/big.bin ] \
+	&& [ ! $CARD/vdl-tree/big.bin -nt $SRC/big.bin ] \
+	&& [ ! $CARD/vdl-tree/big.bin -ot $SRC/big.bin ]
+step vdl-times $?
+rm -f $CARD/vdl-times
+$OPS $CARD verify
 mark O 5000 | cmp -s - $CARD/vdl-touch-open
 step vdl-touch-open $?
 mark M 5000 | cmp -s - $CARD/vdl-chmod-open
@@ -104,8 +118,7 @@ step vdl-chmod-closed $?
 mark V 5000 | cmp -s - $CARD/vdl-mv-moved
 step vdl-mv-open $?
 
-chmod 755 /boot/home/users/user/exfat-ops
-/boot/home/users/user/exfat-ops $CARD
+$OPS $CARD
 say "ops $?"
 unmount $CARD
 say "unmount $?"

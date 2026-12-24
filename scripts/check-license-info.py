@@ -73,6 +73,7 @@ SECTIONS = {
     "Driver, storage, network and virtio fixes from RenkuOS": ["RenkuOS",
         "Haiku"],
     "Kernel inter-processor message fix from RenkuOS": ["RenkuOS", "Haiku"],
+    "exFAT driver": ["RenkuOS", "Date algorithms", "Haiku"],
     "Area split fix from RenkuOS": ["RenkuOS", "Haiku"],
     "NVMM fixes from RenkuOS": ["RenkuOS", "Haiku"],
     "Network stack fixes from open RenkuOS pull requests": ["RenkuOS", "Haiku"],

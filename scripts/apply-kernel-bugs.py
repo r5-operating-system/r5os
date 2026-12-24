@@ -117,6 +117,7 @@ def install_kernel_sources() -> None:
         "src/system/kernel/vm/vm_page_writer.cpp",
         # R5: a page whose write failed is marked, tried again alone, and
         # does not hold up the others (#5808)
+        "headers/private/kernel/file_cache.h",
         "headers/private/kernel/vm/PageWriteFailures.h",
         "headers/private/kernel/vm/vm_page.h",
         "headers/private/kernel/vm/vm_types.h",
