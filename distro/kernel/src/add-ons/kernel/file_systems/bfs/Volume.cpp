@@ -850,13 +850,17 @@ Volume::Initialize(int fd, const char* name, uint32 blockSize,
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// After an error the opener must drop the cache without writing it back: a
-	// block written then would call the journal, which is gone.
+	// Only when this worked are the transactions above in the log and on the
+	// disk. After an error everything goes in this order: the cleanup deletes
+	// the nodes and then the journal, which aborts what is not in the log and
+	// takes back its listeners. Then the opener deletes the cache. It writes
+	// nothing, as this disk already refused it.
 	status = Sync();
 	if (status != B_OK)
 		return status;
 	cleanup.Run();
 	// SPDX-SnippetEnd
+
 	opener.RemoveCache(true);
 	return B_OK;
 }

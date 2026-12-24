@@ -1149,22 +1149,6 @@ EHCI::SubmitTransfer(Transfer *transfer)
 		return result;
 	}
 
-#ifdef TRACE_USB
-	TRACE("linking queue\n");
-	print_queue(queueHead);
-#endif
-
-	if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0)
-		result = LinkInterruptQueueHead(queueHead, pipe);
-	else
-		result = LinkQueueHead(queueHead);
-
-	if (result != B_OK) {
-		TRACE_ERROR("failed to link queue head\n");
-		FreeQueueHead(queueHead);
-		return result;
-	}
-
 	return B_OK;
 }
 
@@ -1848,6 +1832,25 @@ EHCI::AddPendingTransfer(Transfer *transfer, ehci_qh *queueHead,
 		fFirstTransfer = data;
 
 	fLastTransfer = data;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Link the queue head under the same lock. In between, a cancel could
+	// mark the transfer, and the finisher then unlinked and freed a queue
+	// head that was not linked yet: what was linked here afterwards was freed
+	// memory (#5885). The two link functions expect the lock to be held.
+#ifdef TRACE_USB
+	TRACE("linking queue\n");
+	print_queue(queueHead);
+#endif
+	Pipe* pipe = transfer->TransferPipe();
+	if ((pipe->Type() & USB_OBJECT_INTERRUPT_PIPE) != 0)
+		LinkInterruptQueueHead(queueHead, pipe);
+	else
+		LinkQueueHead(queueHead);
+	// SPDX-SnippetEnd
+
 	Unlock();
 
 	return B_OK;
@@ -2688,9 +2691,6 @@ EHCI::FreeQueueHead(ehci_qh *queueHead)
 status_t
 EHCI::LinkQueueHead(ehci_qh *queueHead)
 {
-	if (!Lock())
-		return B_ERROR;
-
 	ehci_qh *prevHead = fAsyncQueueHead->prev_log;
 	queueHead->next_phy = fAsyncQueueHead->this_phy;
 	queueHead->next_log = fAsyncQueueHead;
@@ -2699,7 +2699,6 @@ EHCI::LinkQueueHead(ehci_qh *queueHead)
 	prevHead->next_log = queueHead;
 	prevHead->next_phy = queueHead->this_phy;
 
-	Unlock();
 	return B_OK;
 }
 
@@ -2740,9 +2739,6 @@ EHCI::LinkInterruptQueueHead(ehci_qh *queueHead, Pipe *pipe)
 	if (interval > EHCI_INTERRUPT_ENTRIES_COUNT)
 		interval = EHCI_INTERRUPT_ENTRIES_COUNT;
 
-	if (!Lock())
-		return B_ERROR;
-
 	ehci_qh *interruptQueue = &fInterruptEntries[interval - 1].queue_head;
 	queueHead->next_phy = interruptQueue->next_phy;
 	queueHead->next_log = interruptQueue->next_log;
@@ -2752,7 +2748,6 @@ EHCI::LinkInterruptQueueHead(ehci_qh *queueHead, Pipe *pipe)
 	interruptQueue->next_log = queueHead;
 	interruptQueue->next_phy = queueHead->this_phy;
 
-	Unlock();
 	return B_OK;
 }
 

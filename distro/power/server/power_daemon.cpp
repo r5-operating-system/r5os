@@ -151,8 +151,8 @@ PowerManagementDaemon::PowerManagementDaemon()
 
 	// Changes to the machine settings are admin requests: the kernel names
 	// the sender (libr5admin.so, docs/LIBR5.md "Admin requests").
-	if (r5_admin_port_start("power admin", &_AdminRequest, this,
-			&fAdminPort) != B_OK) {
+	if (r5_admin_port_start(R5_POWER_ADMIN_PORT_NAME, &_AdminRequest,
+			this, &fAdminPort) != B_OK) {
 		syslog(LOG_ERR, "power_daemon: no admin port\n");
 		fAdminPort = -1;
 	}
@@ -284,7 +284,7 @@ PowerManagementDaemon::_AdminRequest(BMessage* request,
 	switch (request->what) {
 		case kMsgPowerHold:
 		{
-			int32 token = -1;
+			int32 token = request->GetInt32("token", -1);
 			status_t status = self->fPolicy.AddHold(sender,
 				(uint32)request->GetInt32("flags", 0),
 				request->GetString("reason", NULL), &token);

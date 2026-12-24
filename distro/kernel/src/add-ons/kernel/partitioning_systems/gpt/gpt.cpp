@@ -22,6 +22,11 @@
 #include <errno.h>
 #include <unistd.h>
 #include <stdio.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdlib.h>
+// SPDX-SnippetEnd
 #include <string.h>
 
 #ifndef _BOOT_MODE
@@ -769,19 +774,27 @@ efi_gpt_uninitialize(int fd, partition_id partitionID, off_t partitionSize,
 	// The third block is the start of the partition list (it can span more
 	// blocks, but that doesn't matter as soon as the header is erased).
 
-	uint8 buffer[headerSize];
-	memset(buffer, 0xE5, sizeof(buffer));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Three blocks of 4096 bytes do not fit on a kernel stack of 16 KiB.
+	uint8* buffer = (uint8*)malloc(headerSize);
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+	memset(buffer, 0xE5, headerSize);
 
-	// Erase the first blocks
-	if (write_pos(fd, 0, &buffer, headerSize) < 0)
-		return errno;
-
-	// Erase the last blocks
-	// Only 2 blocks, as there is no protective MBR
-	if (write_pos(fd, partitionSize - 2 * partition->block_size,
-			&buffer, 2 * partition->block_size) < 0) {
-		return errno;
+	// Erase the first blocks, then the last
+	// Only 2 blocks there, as there is no protective MBR
+	status_t status = B_OK;
+	if (write_pos(fd, 0, buffer, headerSize) < 0
+		|| write_pos(fd, partitionSize - 2 * partition->block_size, buffer,
+			2 * partition->block_size) < 0) {
+		status = errno;
 	}
+	free(buffer);
+	if (status != B_OK)
+		return status;
+	// SPDX-SnippetEnd
 
 	update_disk_device_job_progress(job, 1.0);
 

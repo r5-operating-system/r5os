@@ -310,14 +310,11 @@ PDFWriter::PaintCharacter(BFont& face, const char* utf8, int16 size,
 		return true;
 	PDF_begin_actual_text(fPdf, utf8, size, tx(fState->penX), ty(fState->penY),
 		scale(face.Size()));
-	BPoint pen(fState->penX, fState->penY);
-	PushInternalState();
-	SetOrigin(pen);
-	{
-		DrawShape iterator(this, false, true);
-		iterator.Iterate(&glyph);
-	}
-	PopInternalState();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	DrawShapeAtPen(&glyph, false);
+	// SPDX-SnippetEnd
 	PDF_end_actual_text(fPdf);
 	return true;
 }
@@ -407,13 +404,11 @@ PDFWriter::ClipChar(BFont* font, const char* unicode, const char* utf8,
 		glyph.Close();
 	}
 
-	BPoint p(fState->penX, fState->penY);
-	PushInternalState(); SetOrigin(p);
-	{
-		DrawShape iterator(this, false);
-		iterator.Iterate(&glyph);
-	}
-	PopInternalState();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	DrawShapeAtPen(&glyph, false);
+	// SPDX-SnippetEnd
 }
 
 
