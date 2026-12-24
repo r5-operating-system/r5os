@@ -22,6 +22,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - `mt7922wifi` has a suspend and a resume method. It uses the memory of its rings again, so the wake allocates nothing for them.
 - The OpenBSD drivers (`iwm`, `iwx`, `wpi`) have no such methods and do not need them. What they did beside starting the card, turning off "PCI retry timeout", is in the layer.
 - A radio that was switched off during the sleep is not counted as a failed wake.
+- The interrupt handler of a network card is not called from the end of its suspend to the start of its resume, Wi-Fi or wired. Its line can be shared, and another device on it may wake while this card has no power, or its memory is still off. In `mt7922wifi` the handler is removed for the whole sleep and set up again last, as at its start, because a read before the registers belong to the driver does not return. Until now its glue code passes no interrupt on (the card is polled), so this fault could not happen yet.
 
 **Limits.** Sleep is still off by default. USB Wi-Fi and the USB network cards of this layer still keep the computer awake. The FreeBSD stack does not say why a card did not start, so for those drivers the syslog has a line and the wake does not count as failed.
 

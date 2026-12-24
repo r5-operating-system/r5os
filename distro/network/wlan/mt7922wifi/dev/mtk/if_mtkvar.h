@@ -417,6 +417,10 @@ struct mtk_softc {
 	 */
 	volatile int		sc_detaching;
 	volatile int		sc_gone;
+	/* R5 (MIT): from before the registers are given back for a sleep until
+	 * the card runs again; keeps the tasks and the frames away from it.
+	 */
+	volatile int		sc_asleep;
 	uint8_t			sc_phy_he;
 	uint8_t			sc_he_phy0;
 	uint16_t		sc_he_tx_mcs;

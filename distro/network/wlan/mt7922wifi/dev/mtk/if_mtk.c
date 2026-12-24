@@ -1191,6 +1191,14 @@ mtk_rxwork(void* arg, int pending)
 {
 	struct mtk_softc* sc = arg;
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+	if (sc->sc_asleep != 0)
+		return;
+/* SPDX-SnippetEnd */
+
 	sc->sc_beat++;
 
 	/* A command waiting for its answer reads the rings itself. */
@@ -1287,8 +1295,8 @@ mtk_work(void* arg, int pending)
  * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  */
-	/* It did not come back from a sleep. */
-	if (sc->sc_gone != 0)
+	/* It sleeps, or did not come back. */
+	if (sc->sc_asleep != 0 || sc->sc_gone != 0)
 		return;
 /* SPDX-SnippetEnd */
 
@@ -1392,6 +1400,14 @@ mtk_tick(void* arg)
 {
 	struct mtk_softc* sc = arg;
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+	if (sc->sc_asleep != 0)
+		return;
+/* SPDX-SnippetEnd */
+
 	/* Draining the rings is cheap and must happen at a steady rate, so it
 	 * stays here. It sends no commands and waits for nothing, so it cannot
 	 * stall the thread this shares with every other compat driver.
@@ -1458,15 +1474,6 @@ mtk_intr(void* arg)
 {
 	struct mtk_softc* sc = arg;
 	uint32_t status;
-
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT
- */
-	/* The line can be shared, and the card sleeps. */
-	if (sc->sc_gone != 0)
-		return;
-/* SPDX-SnippetEnd */
 
 	status = mtk_read(sc, MTK_WFDMA0_HOST_INT_STA);
 	if (status == 0)
@@ -1930,22 +1937,42 @@ mtk_suspend(device_t dev)
 {
 	struct mtk_softc* sc = device_get_softc(dev);
 
+	/* First the interrupt handler, which starts the others. The line can be
+	 * shared, so another device may call it at any moment. It returns when
+	 * no handler is inside.
+	 */
+	if (sc->sc_ih != NULL) {
+		bus_teardown_intr(dev, sc->sc_irq, sc->sc_ih);
+		sc->sc_ih = NULL;
+	}
+	sc->sc_asleep = 1;
 	callout_drain(&sc->sc_poll);
 	taskqueue_drain(sc->sc_rxtq, &sc->sc_rxwork);
 	taskqueue_drain(sc->sc_tq, &sc->sc_work);
 
 	if (sc->sc_gone != 0)
 		return 0;
+
+	/* A frame or a command on its way is finished first. After this a read
+	 * may not come back at all.
+	 */
+	mtx_lock(&sc->sc_cmdmtx);
+	mtx_lock(&sc->sc_rxmtx);
+	mtx_lock(&sc->sc_txmtx);
 	mtk_dma_stop(sc);
 	mtk_release_ownership(sc);
-
-	/* A read of a card without power may not come back at all. */
 	sc->sc_gone = 1;
+	mtx_unlock(&sc->sc_txmtx);
+	mtx_unlock(&sc->sc_rxmtx);
+	mtx_unlock(&sc->sc_cmdmtx);
 	return 0;
 }
 
 
-/* The same steps as in mtk_attach, for the card only. */
+/* The same steps as in mtk_attach, for the card only, and in the same order:
+ * nothing else may touch the card until it runs, so the interrupt handler, the
+ * frames and the tasks come last.
+ */
 static int
 mtk_resume(device_t dev)
 {
@@ -1989,7 +2016,12 @@ mtk_resume(device_t dev)
 		mtk_keep_awake(sc);
 		if (mtk_dev_add(sc, 1) == 0)
 			sc->sc_dev_added = 1;
-	} else {
+		error = bus_setup_intr(dev, sc->sc_irq, INTR_TYPE_NET | INTR_MPSAFE,
+			NULL, mtk_intr, sc, &sc->sc_ih);
+	}
+	if (error == 0)
+		sc->sc_asleep = 0;
+	else {
 		device_printf(dev, "the card did not start after the sleep: %d\n",
 			error);
 		sc->sc_gone = 1;

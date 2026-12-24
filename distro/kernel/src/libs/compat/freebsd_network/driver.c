@@ -253,6 +253,9 @@ bool is_usb_device_connected(void* compatDevice, char* name, size_t size)
 // \a cookie went down for a sleep, or before it goes up again
 status_t wlan_sleep(void* cookie, bool resume) __attribute__((weak));
 
+// in bus.cpp
+void bus_hold_interrupts(device_t root, bool hold);
+
 
 /*!	Puts the interface of one device to sleep and wakes it. It goes down for
 	the sleep, which stops the hardware, and is set up again after it. The
@@ -266,7 +269,10 @@ status_t wlan_sleep(void* cookie, bool resume) __attribute__((weak));
 	the supplicant, or by the OpenBSD stack, which still has the key.
 
 	Locks: Giant for the interface's own calls, as in compat_open(). Like in
-	FreeBSD, the resume method is called without it. Interrupts stay on. The
+	FreeBSD, the resume method is called without it. Interrupts stay on, but
+	from the end of the suspend method to the start of the resume method the
+	interrupt handlers of the driver are not called: another device on the same
+	line may wake first, when this one does not answer yet. The
 	stack may still send meanwhile; an interface that is down drops that.
 */
 static status_t
@@ -304,8 +310,10 @@ sleep_hook(void* cookie, bool resume)
 			IFF_UNLOCKGIANT(ifp);
 			sDownForSleep[i] = true;
 		}
-		if (!wireless)
+		if (!wireless) {
+			bus_hold_interrupts(root, true);
 			return B_OK;
+		}
 
 		for (i = 0; i < gDeviceCount; i++) {
 			if (gDevices[i] != NULL && gDevices[i]->root_device == root
@@ -327,6 +335,7 @@ sleep_hook(void* cookie, bool resume)
 				return B_ERROR;
 			}
 		}
+		bus_hold_interrupts(root, true);
 		return B_OK;
 	}
 
@@ -343,6 +352,7 @@ sleep_hook(void* cookie, bool resume)
 			"command %#x\n", gDriverName, (unsigned)id, (unsigned)command);
 		return B_DEV_NOT_READY;
 	}
+	bus_hold_interrupts(root, false);
 
 	while ((child = list_get_next_item(&root->children, child)) != NULL) {
 		int error;
