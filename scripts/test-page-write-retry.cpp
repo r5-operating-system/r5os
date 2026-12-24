@@ -623,6 +623,18 @@ test_sync()
 		}
 	}
 
+	// pages that are written only in part: with a limit for all files together
+	{
+		PageWriteFailures failures;
+		failures.WrittenInPart(PageWriteFailures::kMaxPartialTime - 1);
+		CHECK(failures.MayGoOn());
+		failures.BeginFile();
+		failures.WrittenInPart(1);
+		CHECK(!failures.MayGoOn());
+		CHECK(!failures.ShouldStop());
+		CHECK(!PageWriteFailures(true).MayGoOn());
+	}
+
 	// low memory: what is known to fail is not tried
 	{
 		Disk disk;
@@ -633,6 +645,81 @@ test_sync()
 		write_file(disk, file, failed, failures);
 		CHECK(file == disk.bad);
 		CHECK(disk.writes == 1);
+	}
+}
+
+
+/*!	The loop of the page writer, with one page that is written only in part.
+	\a gone After that many parts somebody else writes the page, cuts the file
+		or deletes it; then the queue is empty and no run comes any more.
+	\return How often the loop went round until the page writer slept, after it
+		woke up for that page.
+*/
+static int
+rounds_until_sleep(int parts, int gone)
+{
+	PageWriterSleep sleep;
+	int written = 0;
+	bool pending = false;
+	for (int round = 1; round <= 1000; round++) {
+		const uint64 pages = written < parts && written < gone ? 1 : 0;
+		if (sleep.MaySleep(pages, 256, 0, false, false)) {
+			if (pending) {
+				pending = false;
+				sleep.RunEnded(written < parts);
+				continue;
+			}
+			// (the page is written after the first sleep)
+			if (pages == 0 || written > 0)
+				return round;
+		}
+		if (pages == 0) {
+			if (pending)
+				sleep.RunEnded(written < parts);
+			pending = false;
+			continue;
+		}
+		if (pending) {
+			// the page is busy until its run ends, there is no other
+			pending = false;
+			sleep.RunEnded(written < parts);
+			continue;
+		}
+		written++;
+		pending = true;
+	}
+	return -1;
+}
+
+
+static void
+test_page_writer_sleep()
+{
+	PageWriterSleep sleep;
+	CHECK(sleep.MaySleep(0, 256, 0, false, false));
+	CHECK(sleep.MaySleep(255, 256, 0, false, false));
+	CHECK(!sleep.MaySleep(256, 256, 0, false, false));
+	CHECK(sleep.MaySleep(256, 256, 1, false, false));
+	CHECK(!sleep.MaySleep(1, 256, 1, true, false));
+	CHECK(!sleep.MaySleep(1, 256, 0, false, true));
+
+	// a run that wrote in part counts for one round, whatever else is true
+	sleep.RunEnded(true);
+	CHECK(!sleep.MaySleep(1, 256, 0, false, false));
+	CHECK(sleep.MaySleep(1, 256, 0, false, false));
+	sleep.RunEnded(true);
+	CHECK(!sleep.MaySleep(1000, 256, 0, false, false));
+	CHECK(sleep.MaySleep(1, 256, 0, false, false));
+	sleep.RunEnded(true);
+	sleep.RunEnded(false);
+	CHECK(sleep.MaySleep(1, 256, 0, false, false));
+
+	// it ends when the page is written, and when somebody took it away
+	CHECK(rounds_until_sleep(0, 0) == 1);
+	CHECK(rounds_until_sleep(12, 12) >= 12);
+	for (int gone = 1; gone <= 12; gone++) {
+		const int rounds = rounds_until_sleep(12, gone);
+		CHECK(rounds > 0 && rounds <= 3 * gone + 2);
 	}
 }
 
@@ -652,6 +739,7 @@ main()
 	test_transient_failure();
 	test_many_failed_pages();
 	test_sync();
+	test_page_writer_sleep();
 	if (sFailures != 0) {
 		printf("%d checks failed\n", sFailures);
 		return 1;

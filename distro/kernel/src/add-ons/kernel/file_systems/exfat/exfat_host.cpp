@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 
 #define EXFAT_HOST_TEST 1
+#include "exfat.h"
 #include "exfat_update.h"
 
 struct image {
@@ -702,6 +703,13 @@ seed(const char* path)
 				}
 			}
 		}
+	}
+	// Plant Custom, a folder with the read-only attribute, as Windows leaves
+	// a folder it has customised (desktop.ini). It must stay writable.
+	if (status == B_OK) {
+		exfat_node customDir;
+		status = exfat_create(&store, &disk, NULL, &root, "Custom", true,
+			EXFAT_ENTRY_ATTRIB_READ_ONLY, &time, &customDir);
 	}
 	if (status == B_OK)
 		status = exfat_sync(&store, &disk);
