@@ -190,7 +190,7 @@ At 2 the count went from 328 to 286 of 508 with phase 1 (QEMU, Lavapipe, 24 Dec 
 
 The nine that became ok are `clip-picture`, `clip-shape`, their inverses and `clip-nested`: masks and clipping now follow the scale. Bitmaps made larger or smaller with a filter, and `-x0.7-nearest`, failed before as well. At 1.25 and 1.5 bitmaps are also filtered (V7), and edges lie on whole pixels where Painter's are soft; those lists were not compared case by case.
 
-`clip-region` says nothing about clipping, at any scale: `ServerWindow` reads the clipping of a picture with another layout than `BView::ConstrainClippingRegion()` sends, so the region never gets into the picture. That is in Haiku too, and phase 1 does not change it.
+`clip-region` says nothing about clipping, at any scale: `ServerWindow` reads the clipping of a picture with another layout than `BView::ConstrainClippingRegion()` sends, so the region never gets into the picture. That is in Haiku too, and phase 1 does not change it ([#5950](https://github.com/r5-operating-system/r5os/issues/5950)).
 
 ### Known limits
 

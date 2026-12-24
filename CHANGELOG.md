@@ -24,6 +24,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - A Vulkan view has its size in pixels. An OpenGL view is enlarged. A `BDirectWindow` draws into memory of its own that is enlarged. A `BWindowScreen` gets the screen at 100 %. A screen shot has the logical size.
 - Safe mode, `gpu_draw false` and a desktop that falls back to Painter are always at 100 %.
 
+**Mesa 26.3.2-13.** `mesa`, `mesa_lavapipe`, `mesa_radv` and `mesa_anv` go from `-12` to `-13`. Mesa's window code asks app_server for the size of a Vulkan view in pixels. With `-12` a program makes its images at the logical size, and they are enlarged on a scaled desktop. The packages are on GitHub Releases, with their hashes in `distro/packages/packages.sha256`.
+
 **At 100 %.** A scale of 1 is the identity map, and the drawing, damage and input code return early on it. No bitmap is made larger or smaller and no coordinate is rounded. Two things do run: a Vulkan program asks app_server for the size of its view when it makes a surface or a swapchain, when that size changes, and at most once a second otherwise. The output of `r5-draw-compare` at 100 % is the same, byte for byte, with and without this change (see Tested).
 
 **Found while reading.** `AlphaMaskCache::Clear()` did not reset its count of bytes; it only ran when app_server ended. It now runs when the scale changes, so the count is reset. The 100 % path does not call it.
