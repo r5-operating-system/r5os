@@ -385,14 +385,17 @@ Compositor::_SharedSkiaWake(void* cookie)
 /*static*/ status_t
 Compositor::_SharedDrawThread(void* data)
 {
-	(void)data;
-	_SharedDrawLoop();
+	_SharedDrawLoop((int32)(addr_t)data);
 	return B_OK;
 }
 
 
+/*!	generation: the device this thread draws on. The ladder waits for the
+	thread before it makes the next one, but a compositor may take the
+	report only after its move.
+*/
 /*static*/ void
-Compositor::_SharedDrawLoop()
+Compositor::_SharedDrawLoop(int32 generation)
 {
 	while (!sShared.drawQuit) {
 		status_t status = acquire_sem_etc(sShared.drawSem, 1,
@@ -404,12 +407,22 @@ Compositor::_SharedDrawLoop()
 			break;
 		const char* reason = NULL;
 		if (!sShared.skia->RunWork(&reason)) {
-			const char* text = reason != NULL ? reason : "draw";
+			// #5907: a run that ended without a reason was stopped by an
+			// Abandon() from outside (the ladder, or a desktop that turned
+			// the GPU off), which tells the compositors itself. Reported as
+			// a failure ("draw"), it counted against the next device.
+			if (reason == NULL) {
+				log_line("gpu draw stopped (device %" B_PRId32 ")",
+					generation);
+				break;
+			}
 			sShared.skia->Abandon();
 			sShared.drawQuit = true;
 			BAutolock _(sSharedLock);
-			for (int32 i = 0; i < sShared.compositors.CountItems(); i++)
-				sShared.compositors.ItemAt(i)->_NotifySharedDrawFailure(text);
+			for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
+				sShared.compositors.ItemAt(i)->_NotifySharedDrawFailure(
+					reason, generation);
+			}
 			break;
 		}
 	}
@@ -417,13 +430,73 @@ Compositor::_SharedDrawLoop()
 
 
 void
-Compositor::_NotifySharedDrawFailure(const char* reason)
+Compositor::_NotifySharedDrawFailure(const char* reason, int32 generation)
 {
-	fDrawFailure = true;
-	if (fFailure == NULL)
-		fFailure = reason;
+	_ReportFailure(reason, generation, true);
 	if (fWakeSem >= 0)
 		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+//!	#5907: the ladder made the next device; the compose thread moves to it.
+void
+Compositor::_NotifyDeviceMoved()
+{
+	atomic_set(&fDeviceMoved, 1);
+	if (fWakeSem >= 0)
+		release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+/*!	#5907: any thread; the compose loop takes it. generation is the device
+	the failure happened on. One of a device this compositor has left says
+	nothing about the one it is on now (24 Dec 2026: one hang counted
+	twice and used up the ladder); one line in the log, and that is all.
+	Of two failures of one device the first is the cause; one of a newer
+	device replaces it.
+*/
+void
+Compositor::_ReportFailure(const char* reason, int32 generation, bool draw)
+{
+	int32 current;
+	{
+		BAutolock _(fFailureLock);
+		current = fSharedGeneration;
+		if (generation >= current) {
+			if (fFailure == NULL || generation > fFailureGeneration) {
+				fFailure = reason;
+				fFailureGeneration = generation;
+				fDrawFailure = draw;
+			}
+			return;
+		}
+	}
+	log_line("failure of an earlier device ignored: %s (device %" B_PRId32
+		", now %" B_PRId32 ")", reason, generation, current);
+}
+
+
+/*!	The compose thread. The failure to handle and its device, or NULL; one
+	that was reported just before this compositor moved is dropped here.
+*/
+const char*
+Compositor::_TakeFailure(int32& _generation)
+{
+	const char* reason;
+	int32 current;
+	{
+		BAutolock _(fFailureLock);
+		reason = fFailure;
+		_generation = fFailureGeneration;
+		current = fSharedGeneration;
+		fFailure = NULL;
+	}
+	if (reason != NULL && _generation < current) {
+		log_line("failure of an earlier device ignored: %s (device %"
+			B_PRId32 ", now %" B_PRId32 ")", reason, _generation, current);
+		return NULL;
+	}
+	return reason;
 }
 
 
@@ -444,6 +517,7 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 		return false;
 	}
 	holder->fDebug = sShared.options.debug;
+	sShared.onLavapipe = false;
 
 	const char* reason = NULL;
 	uint64 gttBytes = 0;
@@ -483,6 +557,10 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 			return false;
 		}
 		sShared.onLavapipe = true;
+		// #5907: a restart that ends here is the ladder's Skia CPU, also
+		// when the GPU itself came back but Vulkan did not start on it
+		if (sShared.generation > 0)
+			sShared.cpuOnly = true;
 		system_info info;
 		get_system_info(&info);
 		sShared.budget = (uint64)info.max_pages * B_PAGE_SIZE / 4;
@@ -515,6 +593,7 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 	vk->commandBuffers[0] = VK_NULL_HANDLE;
 	vk->commandBuffers[1] = VK_NULL_HANDLE;
 	vk->commands = VK_NULL_HANDLE;
+	vk->deviceGeneration = sShared.generation;
 	sShared.device = vk;
 
 	SkiaDrawingEngine::SetDebug(sShared.options.debug);
@@ -578,7 +657,8 @@ Compositor::_BootSharedDevice(Desktop* desktop, HWInterface* screen,
 			sShared.drawSem = create_sem(0, "skia draw wake");
 			if (sShared.drawSem >= 0) {
 				sShared.drawThread = spawn_thread(_SharedDrawThread,
-					"skia draw", B_DISPLAY_PRIORITY, NULL);
+					"skia draw", B_DISPLAY_PRIORITY,
+					(void*)(addr_t)sShared.generation);
 				if (sShared.drawThread >= 0)
 					resume_thread(sShared.drawThread);
 			}
@@ -695,7 +775,9 @@ Compositor::Create(Desktop* desktop, HWInterface* screen, bool startHidden)
 		if (sShared.options.noZeroCopy)
 			log_line("zero-copy setting off");
 
-		if (!_BootSharedDevice(desktop, screen, true))
+		// the ladder's end holds for the session, also after every desktop
+		// was gone for a moment
+		if (!_BootSharedDevice(desktop, screen, !sShared.cpuOnly))
 			return NULL;
 	}
 
@@ -951,10 +1033,12 @@ Compositor::_DrawLoop()
 			break;
 		const char* reason = NULL;
 		if (!fSkia->RunWork(&reason)) {
-			fDrawFailure = true;
-			if (fFailure == NULL)
-				fFailure = reason != NULL ? reason : "draw";
-			release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+			// #5907: without a reason it was stopped, as in
+			// _SharedDrawLoop()
+			if (reason != NULL) {
+				_ReportFailure(reason, fSharedGeneration, true);
+				release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
+			}
 			break;
 		}
 	}
@@ -2275,14 +2359,17 @@ Compositor::_ComposeLoop()
 	while (true) {
 		// A compose that failed, outside the compose slot: the switch to
 		// the CPU mode and the restart take the window lock (step 5).
-		if (fFailure != NULL) {
-			const char* failure = fFailure;
-			fFailure = NULL;
+		// #5907: or the next device, made by another desktop's compositor.
+		int32 failed = -1;
+		const char* failure = _TakeFailure(failed);
+		bool moved = atomic_get_and_set(&fDeviceMoved, 0) != 0
+			&& fSharedDevice && fSkia != NULL;
+		if (failure != NULL || moved) {
 			// one restart after a successful reset (RADV only). M12: not
 			// while Skia draws; its images went with the device, so the
 			// GPU drawing goes off (decision 8; step 6 brings the ladder).
-			if (!fOnLavapipe && !fRestarted && fSkia == NULL
-				&& strcmp(failure, "device lost") == 0
+			if (failure != NULL && !fOnLavapipe && !fRestarted
+				&& fSkia == NULL && strcmp(failure, "device lost") == 0
 				&& _RestartAfterReset()) {
 				Damage(BRegion(BRect(0, 0, (float)fFrameWidth - 1,
 					(float)fFrameHeight - 1)));
@@ -2299,15 +2386,23 @@ Compositor::_ComposeLoop()
 			bool ownFailure = false;
 			// Boot i7c (14 Dec 2026): the reason that starts the ladder;
 			// the restart lines alone did not say it
-			if (fSharedDevice && fSkia != NULL)
-				log_line("gpu draw failed: %s", failure);
+			// #5907: with who saw it (the drawing or the compose) and on
+			// which device; one hang gives several of these
+			if (failure != NULL && fSharedDevice && fSkia != NULL) {
+				log_line("gpu draw failed: %s (%s, device %" B_PRId32 ")",
+					failure, fDrawFailure ? "draw" : "compose", failed);
+			}
 			if (fSharedDevice && fSkia != NULL
-				&& strcmp(failure, "window memory") != 0
-				&& _ClimbLadder(failure, &ownFailure)) {
+				&& (failure == NULL
+					|| strcmp(failure, "window memory") != 0)
+				&& _ClimbLadder(failure != NULL ? failed : -1,
+					&ownFailure)) {
 				Damage(BRegion(BRect(0, 0, (float)fFrameWidth - 1,
 					(float)fFrameHeight - 1)));
 				continue;
 			}
+			if (failure == NULL)
+				failure = "shared device lost";
 			_TurnOff(ownFailure ? "restart of this desktop" : failure,
 				ownFailure);
 			return;
@@ -2358,11 +2453,13 @@ Compositor::_ComposeLoop()
 		// before the compose. A failure turns the GPU drawing off.
 		bool hasDrawThread = fSharedDevice
 			? (sShared.drawThread >= 0) : (fDrawThread >= 0);
-		if (!hasDrawThread && fSkia != NULL && !fSkia->IsShutDown()) {
+		if (!hasDrawThread && fSkia != NULL && !fSkia->IsShutDown()
+			&& !fSkia->Abandoned()) {
 			const char* drawReason = NULL;
-			if (!fSkia->RunWork(&drawReason)) {
-				fDrawFailure = true;
-				fFailure = drawReason != NULL ? drawReason : "draw";
+			// #5907: without a reason the ladder stopped it; the notice of
+			// the next device follows
+			if (!fSkia->RunWork(&drawReason) && drawReason != NULL) {
+				_ReportFailure(drawReason, fSharedGeneration, true);
 				continue;
 			}
 		}
@@ -2530,7 +2627,7 @@ Compositor::_ComposeLoop()
 			if (fFailure != NULL)
 				continue;
 			if (!_EnsureFrame(back->Width(), back->Height())) {
-				fFailure = "window memory";
+				_ReportFailure("window memory", fVulkan->deviceGeneration);
 				continue;
 			}
 			log_line("frame follows the screen %" B_PRIu32 "x%" B_PRIu32
@@ -2868,6 +2965,7 @@ Compositor::_PollPendingFence()
 	bigtime_t pendingStart;
 	const char* pendingSite;
 	bool forceTimeout;
+	int32 generation;
 	{
 		BAutolock composeSlot(fComposeSlot);
 		vk = fVulkan;
@@ -2879,6 +2977,7 @@ Compositor::_PollPendingFence()
 		pendingStart = fPendingStart;
 		pendingSite = fPendingSite;
 		forceTimeout = fForceTimeoutActive;
+		generation = vk->deviceGeneration;
 	}
 	VkFence fence = vk->fences[slot];
 	VkResult result;
@@ -2926,7 +3025,7 @@ Compositor::_PollPendingFence()
 			fPendingNeedPresent = false;
 			fPendingDamage.MakeEmpty();
 		}
-		fFailure = "device lost";
+		_ReportFailure("device lost", generation);
 		return false;
 	}
 	fPendingSkipped++;
@@ -2972,7 +3071,7 @@ Compositor::_PollPendingFence()
 			fPendingDamage.MakeEmpty();
 		}
 		fForceTimeoutActive = false;
-		fFailure = "fence timeout";
+		_ReportFailure("fence timeout", generation);
 		return false;
 	}
 	return false;
@@ -3189,8 +3288,7 @@ Compositor::_DrainComposeSlots()
 			// 6 Dec 2026 (audit A1-6): the compose thread turns the GPU
 			// mode off, as after its own failed wait; before, a drain on
 			// another thread left it composing with a busy GPU
-			if (fFailure == NULL)
-				fFailure = failure;
+			_ReportFailure(failure, fVulkan->deviceGeneration);
 			if (fWakeSem >= 0)
 				release_sem_etc(fWakeSem, 1, B_DO_NOT_RESCHEDULE);
 		}
@@ -3331,7 +3429,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			// 6 Dec 2026 (audit A1-6): kept, with the lost device
 			_KeepComposeSlot(vk, vk->frameSlot);
 			_UpdateAsyncInFlight(vk);
-			fFailure = "device lost";
+			_ReportFailure("device lost", vk->deviceGeneration);
 			return false;
 		}
 	}
@@ -4199,7 +4297,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 		}
 		// handled by _ComposeLoop() once the compose slot is free: the
 		// restart after a reset, or the CPU mode (step 5)
-		fFailure = failure;
+		_ReportFailure(failure, vk->deviceGeneration);
 		return false;
 	}
 
@@ -4674,8 +4772,10 @@ Compositor::_RestartAfterReset()
 	bigtime_t until = system_time() + kFenceLimit;
 	const char* reason = NULL;
 	while (!gpu_available(NULL, &reason)) {
-		if (system_time() >= until)
+		if (system_time() >= until) {
+			log_line("the gpu did not come back: %s", reason);
 			return false;
+		}
 		snooze(500000);
 	}
 
@@ -4700,6 +4800,12 @@ Compositor::_RestartAfterReset()
 	}
 
 	_DropEffects();
+	{
+		// #5907: what else the lost device reported meanwhile. The own
+		// device has no generation of the ladder.
+		BAutolock _(fFailureLock);
+		fFailure = NULL;
+	}
 	const char* initReason = NULL;
 	RenderingBuffer* back = fScreen->BackBuffer();
 	bool ok = back != NULL && _InitVulkan(true, &initReason) == B_OK
@@ -4731,19 +4837,23 @@ Compositor::_RestartAfterReset()
 	The first compositor that gets here after a failure makes the new
 	device; the others only move onto it. False: the ladder is at its end
 	(or this compositor could not move), and the caller goes to Painter.
+	#5907: failedGeneration is the device that failed, -1 for the notice
+	that another compositor made the next one. Only a failure of the device
+	that is current makes a new one.
 */
 bool
-Compositor::_ClimbLadder(const char* failure, bool* _ownFailure)
+Compositor::_ClimbLadder(int32 failedGeneration, bool* _ownFailure)
 {
 	{
 		BAutolock rebuild(sRebuildLock);
 		sSharedLock.Lock();
-		bool same = sShared.generation == fSharedGeneration;
+		int32 current = sShared.generation;
 		sSharedLock.Unlock();
-		if (same) {
-			// another compositor's move told this one; nothing new
-			if (strcmp(failure, "shared device moved") == 0)
+		if (failedGeneration != current) {
+			// this compositor followed already, with a failure of its own
+			if (current == fSharedGeneration)
 				return true;
+		} else {
 			const char* reason = NULL;
 			if (!_RebuildShared(fDesktop, fScreen, this, &reason)) {
 				log_line("gpu draw restart failed: %s", reason != NULL
@@ -4797,6 +4907,7 @@ Compositor::_RebuildShared(Desktop* desktop, HWInterface* screen,
 		const char* reason = NULL;
 		while (!gpu_available(NULL, &reason)) {
 			if (system_time() >= until) {
+				log_line("the gpu did not come back: %s", reason);
 				radv = false;
 				break;
 			}
@@ -4830,14 +4941,15 @@ Compositor::_RebuildShared(Desktop* desktop, HWInterface* screen,
 		for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
 			Compositor* other = sShared.compositors.ItemAt(i);
 			if (other != caller)
-				other->_NotifySharedDrawFailure("shared device lost");
+				other->_NotifySharedDrawFailure("shared device lost",
+					sShared.generation);
 		}
 		return false;
 	}
 	for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
 		Compositor* other = sShared.compositors.ItemAt(i);
 		if (other != caller)
-			other->_NotifySharedDrawFailure("shared device moved");
+			other->_NotifyDeviceMoved();
 	}
 	return true;
 }
@@ -4904,7 +5016,11 @@ Compositor::_MoveToShared(bool* _ownFailure)
 	}
 	fOnLavapipe = lavapipe;
 	fBudget = budget;
-	fSharedGeneration = generation;
+	{
+		// #5907: from here a report of the device before is an old one
+		BAutolock _(fFailureLock);
+		fSharedGeneration = generation;
+	}
 	// Boot i7c: a screen without a back buffer at this moment is not a
 	// failure; the compose loop makes the frame when the buffer is there
 	// ("frame follows the screen"), as it does at the start. Only a frame
@@ -5032,7 +5148,8 @@ Compositor::_TurnOff(const char* reason, bool ownFailure)
 				for (int32 i = 0; i < sShared.compositors.CountItems(); i++) {
 					Compositor* other = sShared.compositors.ItemAt(i);
 					if (other != this)
-						other->_NotifySharedDrawFailure("shared device");
+						other->_NotifySharedDrawFailure("shared device",
+							sShared.generation);
 				}
 			}
 			// audit 1.10: in the compose slot, and the slots' signals still

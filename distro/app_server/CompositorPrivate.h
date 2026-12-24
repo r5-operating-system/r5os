@@ -332,6 +332,9 @@ struct CompositorVulkan {
 	// Fast user switching: true when VkInstance/VkDevice/pipelines/sampler
 	// are owned by the shared app_server device rather than this compositor.
 	bool						shared;
+	// #5907: which device of the reset ladder this is
+	// (SharedCompositorState::generation); a failure is reported with it
+	int32						deviceGeneration;
 };
 
 extern int64 gCompositorTotalWindowBytes;
