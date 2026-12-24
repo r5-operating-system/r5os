@@ -41,9 +41,11 @@ KERNEL_HEADERS = """ByteOrder.h KernelExport.h NodeMonitor.h OS.h SupportDefs.h
 
 # (how the file is cut, its size after that): removed-pages.cpp
 CUTS = [("open", 0), ("create", 0), ("size", 0), ("size", 4096), ("size", 5000)]
-UNDO = [("undo", 4096), ("behind", 4096)]
+UNDO = [("undo", 4096), ("behind", 4096), ("after", 4096)]
 # The first attribute of a file: this locks the file itself in the transaction.
 FIRST_ATTRIBUTE = [("first", 0), ("error", 0)]
+TIMES = ("times", 5000)
+LINK = ("link", 4096)
 DENIED = ("denied", 0)
 
 
@@ -210,6 +212,8 @@ def build_shell(host, build: pathlib.Path, name: str, cc: str, cxx: str,
     binary = folder / f"{name}_shell"
     parts += (folder / "obj").glob("*.o")
     wraps = ",".join(f"--wrap=fssh_{call}" for call in WRAPPED_CALLS)
+    if name == "ntfs":
+        wraps += ",--wrap=ntfs_fuse_getstat"
     status, output = host.run_compile([cxx, *host.SANITIZE,
         *sorted(str(p) for p in parts), f"-Wl,{wraps}", "-o", str(binary),
         "-lpthread"], folder)
@@ -224,7 +228,8 @@ def make_volume(host, name: str, binary: pathlib.Path, work: pathlib.Path,
         env: dict) -> str | None:
     """Returns what went wrong, or None."""
     with open(work / "volume.img", "wb") as image:
-        image.truncate(64 * 1024 * 1024)
+        # not zeros, to see when a file shows what the disk held
+        image.write(b"Z" * (64 * 1024 * 1024))
     command = [str(binary), "--initialize", "volume.img", "R5TEST"]
     if name == "bfs":
         command.append("block_size 2048")
@@ -267,10 +272,12 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
             continue
 
         # ext2 and NTFS leave a file as long as it was made when a write fails.
-        cases = [("-", *cut) for cut in [*CUTS, DENIED]]
+        cases = [("-", *cut) for cut in [*CUTS, TIMES, DENIED]]
         if name == "ntfs":
             # Its create() never cuts a file.
             cases.remove(("-", "create", 0))
+        if name != "fat":
+            cases.append(("-", *LINK))
         if name in ("bfs", "fat"):
             cases += [("-", *undo) for undo in UNDO]
         if name == "bfs":

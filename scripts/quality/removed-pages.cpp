@@ -46,6 +46,11 @@
 		error	as first, but the write ends with an error
 		behind	as undo, but another write makes the file longer before the
 			first one has failed: what that one wrote has to stay
+		after	as behind, but the other write only writes the last page: what
+			is between has to be zeros, not what the disk held there
+		times	set the size: the file gets the time of now, not what is in the
+			rest of the stat, which truncate() leaves as it is
+		link	set the size of a symbolic link itself: that has to fail
 		denied	set the size as a person who may only read the file: that has
 			to fail, and the file has to stay as it is
 */
@@ -127,7 +132,11 @@ static thread_local bool sFailWrite;
 static fssh_status_t sWriteError;
 	// what they return then
 static bool sOtherWrite;
-	// another thread writes the whole file before they return
+	// another thread writes to the file before they return
+static fssh_off_t sOtherWriteStart;
+	// from here to kFileSize
+static bool sIsLink;
+	// NTFS finds a symbolic link and not a file
 static std::thread sOtherWriter;
 static fssh_uid_t sUser;
 static std::atomic<void*> sCutCache;
@@ -406,6 +415,25 @@ __wrap_fssh_file_cache_wait_for_removed_pages(void* cacheRef)
 }
 
 
+struct lowntfs_context;
+struct SECURITY_CONTEXT;
+struct _ntfs_inode;
+// only in the shell of NTFS
+extern "C" int __real_ntfs_fuse_getstat(lowntfs_context* context,
+	SECURITY_CONTEXT* security, _ntfs_inode* inode, struct fssh_stat* stat)
+	__attribute__((weak));
+
+extern "C" int
+__wrap_ntfs_fuse_getstat(lowntfs_context* context, SECURITY_CONTEXT* security,
+	_ntfs_inode* inode, struct fssh_stat* stat)
+{
+	int status = __real_ntfs_fuse_getstat(context, security, inode, stat);
+	if (status == 0 && sIsLink)
+		stat->fssh_st_mode = FSSH_S_IFLNK | 0777;
+	return status;
+}
+
+
 extern "C" fssh_uid_t
 __wrap_fssh_geteuid(void)
 {
@@ -435,7 +463,8 @@ __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 			sOtherWriter = std::thread([] {
 				int fd = open_stream(FSSH_O_WRONLY);
 				if (fd >= 0) {
-					write_stream(fd, 'N', 0, kFileSize);
+					write_stream(fd, 'N', sOtherWriteStart,
+						kFileSize - sOtherWriteStart);
 					FSShell::_kern_close(fd);
 				}
 			});
@@ -480,7 +509,8 @@ cut(const std::string& how, fssh_off_t newSize)
 	} else if (how != "open" && how != "create") {
 		sFailWrite = true;
 		sWriteError = how == "error" ? FSSH_B_IO_ERROR : FSSH_B_OK;
-		sOtherWrite = how == "behind";
+		sOtherWrite = how == "behind" || how == "after";
+		sOtherWriteStart = how == "after" ? kFileSize - kPageSize : 0;
 		// (one page less than the other write)
 		write_stream(fd, 'O', newSize, kFileSize - kPageSize - newSize);
 		sFailWrite = false;
@@ -548,6 +578,94 @@ check_denied()
 
 
 static fssh_status_t
+check_after(int fd, fssh_off_t newSize)
+{
+	std::vector<char> data(kFileSize);
+	fssh_ssize_t bytes = FSShell::_kern_read(fd, 0, data.data(), kFileSize);
+	fssh_size_t wrong = 0;
+	for (fssh_ssize_t i = 0; i < bytes; i++) {
+		wrong += data[i] != (i < newSize ? 'O'
+			: i < (fssh_ssize_t)(kFileSize - kPageSize) ? '\0' : 'N');
+	}
+	if (bytes == (fssh_ssize_t)kFileSize && wrong == 0)
+		return FSSH_B_OK;
+	printf("r5cut: %lld bytes in the file, %lld of them wrong\n",
+		(long long)bytes, (long long)wrong);
+	return FSSH_B_BAD_DATA;
+}
+
+
+/*!	ext2 never writes the change time: it is 0 there, and not looked at. */
+static fssh_status_t
+check_times(int fd, fssh_off_t newSize)
+{
+	const time_t kOld = 1000000000, kNotSet = 1100000000;
+	struct fssh_stat stat;
+	memset(&stat, 0, sizeof(stat));
+	stat.fssh_st_mtim.tv_sec = stat.fssh_st_ctim.tv_sec = kOld;
+	fssh_status_t status = FSShell::_kern_write_stat(fd, NULL, false, &stat,
+		sizeof(stat), FSSH_B_STAT_MODIFICATION_TIME | FSSH_B_STAT_CHANGE_TIME);
+	if (status != FSSH_B_OK)
+		return status;
+
+	stat.fssh_st_mtim.tv_sec = stat.fssh_st_ctim.tv_sec = kNotSet;
+	stat.fssh_st_size = newSize;
+	const time_t before = time(NULL);
+	status = FSShell::_kern_write_stat(fd, NULL, false, &stat, sizeof(stat),
+		FSSH_B_STAT_SIZE);
+	if (status == FSSH_B_OK) {
+		status = FSShell::_kern_read_stat(fd, NULL, false, &stat,
+			sizeof(stat));
+	}
+	if (status != FSSH_B_OK)
+		return status;
+	if (stat.fssh_st_mtim.tv_sec < before - 2) {
+		printf("r5cut: the modification time is %lld\n",
+			(long long)stat.fssh_st_mtim.tv_sec);
+		status = FSSH_B_BAD_DATA;
+	}
+	if (stat.fssh_st_ctim.tv_sec != 0
+		&& stat.fssh_st_ctim.tv_sec < before - 2) {
+		printf("r5cut: the change time is %lld\n",
+			(long long)stat.fssh_st_ctim.tv_sec);
+		status = FSSH_B_BAD_DATA;
+	}
+	return status;
+}
+
+
+static fssh_status_t
+check_link(fssh_off_t newSize)
+{
+	fssh_status_t status = FSShell::_kern_create_symlink(-1, sPath.c_str(),
+		"target", 0777);
+	if (status != FSSH_B_OK) {
+		// NTFS can't make one.
+		sIsLink = true;
+		int fd = FSShell::_kern_open(-1, sPath.c_str(),
+			FSSH_O_RDWR | FSSH_O_CREAT, 0644);
+		if (fd < 0)
+			return fd;
+		FSShell::_kern_close(fd);
+	}
+	struct fssh_stat stat;
+	status = FSShell::_kern_read_stat(-1, sPath.c_str(), false, &stat,
+		sizeof(stat));
+	if (status != FSSH_B_OK || !FSSH_S_ISLNK(stat.fssh_st_mode)) {
+		printf("r5cut: there is no symbolic link\n");
+		return FSSH_B_ERROR;
+	}
+	stat.fssh_st_size = newSize;
+	if (FSShell::_kern_write_stat(-1, sPath.c_str(), false, &stat,
+			sizeof(stat), FSSH_B_STAT_SIZE) == FSSH_B_OK) {
+		printf("r5cut: a symbolic link got another size\n");
+		return FSSH_B_BAD_DATA;
+	}
+	return FSSH_B_OK;
+}
+
+
+static fssh_status_t
 cut_and_check(int fd, const std::string& how, fssh_off_t newSize)
 {
 	sPlaying = true;
@@ -564,7 +682,8 @@ cut_and_check(int fd, const std::string& how, fssh_off_t newSize)
 
 	// (with "error", the attribute is gone)
 	int newFD = -1;
-	if (status == FSSH_B_OK && how != "behind") {
+	const bool otherWrite = how == "behind" || how == "after";
+	if (status == FSSH_B_OK && !otherWrite) {
 		newFD = open_or_create();
 		status = newFD < 0 ? newFD : write_stream(newFD, 'N', 0, kFileSize);
 	}
@@ -580,7 +699,8 @@ cut_and_check(int fd, const std::string& how, fssh_off_t newSize)
 	sPlaying = false;
 
 	if (status == FSSH_B_OK)
-		status = check_content(newFD >= 0 ? newFD : fd, 'N', kFileSize, "file");
+		status = how == "after" ? check_after(fd, newSize)
+			: check_content(newFD >= 0 ? newFD : fd, 'N', kFileSize, "file");
 	if (newFD >= 0)
 		FSShell::_kern_close(newFD);
 	if (sGrewTooEarly) {
@@ -608,14 +728,22 @@ command_cut(int argc, const char* const* argv)
 		status = add_other_file(sPath);
 
 	int fd = -1;
-	if (status == FSSH_B_OK && how != "first" && how != "error") {
+	if (status == FSSH_B_OK && how != "first" && how != "error"
+		&& how != "link") {
 		fd = open_stream(FSSH_O_RDWR | FSSH_O_CREAT);
 		status = fd < 0 ? fd : write_stream(fd, 'O', 0,
-			how == "undo" || how == "behind" ? newSize : (fssh_off_t)kFileSize);
+			how == "undo" || how == "behind" || how == "after"
+				? newSize : (fssh_off_t)kFileSize);
 	}
 	if (status == FSSH_B_OK) {
-		status = how == "denied" ? check_denied()
-			: cut_and_check(fd, how, newSize);
+		if (how == "denied")
+			status = check_denied();
+		else if (how == "times")
+			status = check_times(fd, newSize);
+		else if (how == "link")
+			status = check_link(newSize);
+		else
+			status = cut_and_check(fd, how, newSize);
 	}
 	if (fd >= 0)
 		FSShell::_kern_close(fd);
