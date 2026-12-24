@@ -1558,7 +1558,8 @@ IconCache::IconChanged(const char* mimeType, const char* appSignature)
 void
 IconCache::CheckScale()
 {
-	if (r5_sharp_scale() == fScale)
+	if (r5_sharp_scale() == fScale
+		&& be_control_look->ComposeIconSize(B_MINI_ICON) == sMiniIconSize)
 		return;
 
 	// The entries stay, without bitmaps: the same as an entry that has only
@@ -1567,9 +1568,12 @@ IconCache::CheckScale()
 	AutoLock<SimpleIconCache> sharedLock(&fSharedCache);
 	AutoLock<SimpleIconCache> nodeLock(&fNodeCache);
 	float scale = r5_sharp_scale();
-	if (scale == fScale)
+	// the size of the icons in a list comes from that of the plain font
+	BSize miniSize = be_control_look->ComposeIconSize(B_MINI_ICON);
+	if (scale == fScale && miniSize == sMiniIconSize)
 		return;
 	fScale = scale;
+	sMiniIconSize = miniSize;
 	fSharedCache.DeleteIcons();
 	fNodeCache.DeleteIcons();
 }

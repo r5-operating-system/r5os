@@ -1380,17 +1380,27 @@ BServoContentView::_Input(const BMessage* event, BPoint where)
 		return;
 	BMessage input(kEngInput);
 	input.AddPointer("tab", fTab);
-	if (fPixels != 1.0f && event->what == B_MOUSE_WHEEL_CHANGED) {
-		// a turn of the wheel moves the page as far at every scale
-		BMessage turn(*event);
-		static const char* const kDeltas[] = { "be:wheel_delta_x",
-			"be:wheel_delta_y" };
-		for (int32 i = 0; i < 2; i++) {
-			float delta;
-			if (turn.FindFloat(kDeltas[i], &delta) == B_OK)
-				turn.ReplaceFloat(kDeltas[i], delta * fPixels);
+	if (fPixels != 1.0f) {
+		// The page has fPixels pixels for each unit of this view.
+		// r5_servo_input_message() takes the place from the event itself
+		// when it has one, and only else from x and y below.
+		BMessage scaled(*event);
+		BPoint place;
+		if (scaled.FindPoint("be:view_where", &place) == B_OK) {
+			scaled.ReplacePoint("be:view_where",
+				BPoint(place.x * fPixels, place.y * fPixels));
 		}
-		input.AddMessage("event", &turn);
+		// A turn of the wheel, and what fingers moved on a touchpad, move
+		// the page as far at every scale.
+		static const char* const kDeltas[] = { "be:wheel_delta_x",
+			"be:wheel_delta_y", "be:wheel_precise_delta_x",
+			"be:wheel_precise_delta_y" };
+		for (size_t i = 0; i < B_COUNT_OF(kDeltas); i++) {
+			float delta;
+			if (scaled.FindFloat(kDeltas[i], &delta) == B_OK)
+				scaled.ReplaceFloat(kDeltas[i], delta * fPixels);
+		}
+		input.AddMessage("event", &scaled);
 	} else
 		input.AddMessage("event", event);
 	input.AddFloat("x", where.x * fPixels);

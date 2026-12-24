@@ -317,6 +317,16 @@ The pictures a program has are of the old size. Until it makes them again they a
 - What a view keeps is made again on `B_SCREEN_CHANGED`: the Deskbar and its tray, Settings and its pages, `BSettingsWindow` (it asks `PageIcon()` again), Sign in, the lock screen, the administrator question, the installer, Tracker's arrows.
 - In both cases a bitmap other threads can be drawing stays where it is, and only gets a new sharp picture (`r5_bitmap_copy_sharp()`).
 
+### Fonts after a change of the scale
+
+On a screen above 1920x1080 the default font is 18 at 100 % and 12 on a scaled desktop. So a step between 100 % and a larger scale is also a change of the system fonts, with windows open. The first image showed that not everything followed (24 Dec 2026).
+
+- `Desktop::_R5AdoptScale()` changes the fonts, for every reason the scale has to change: the setting, another first screen, the GPU mode that goes off. A moment later the programs get `B_MENU_INFO_UPDATED` and `B_FONTS_UPDATED`. The first of the two was missing, so menus kept 18.
+- A mode change that stays at 100 % does not change the fonts of running programs, as before.
+- libbe: the item margins of a menu, and the font of a menu that was given the plain font (the bar of a `BMenuField`), follow. A menu that was closed takes the fonts when it opens.
+- Tracker makes its column titles, count line, rows, columns, icons, grid and file panel again.
+- The Deskbar makes its sizes, icons and buttons and the Twitcher again, and loads the tray items it loads itself once more, because an item is told its largest size only when it is made. An item a program added keeps its size until that program adds it again.
+
 ### Web pages in Aomi
 
 Servo already counts in the pixels of the screen, with a number for how many of those one CSS pixel is. Aomi used that number for the size of the system font. It is now that size times the scale, and the view turns places and sizes into pixels on the way to Servo and back (the pointer, the wheel, the window's place, a menu in the page). The frame has as many pixels as its place on the screen and is drawn 1:1. libr5servo did not change.
@@ -326,3 +336,5 @@ Servo already counts in the pixels of the screen, with a number for how many of 
 - Photos and other pictures from a file are drawn from the bitmap a program made of them, so at the size it has. Thumbnails in Tracker are sharp up to the size in the store.
 - Enlarged and not sharp yet: the icons of Settings pages in the search of the Deskbar menu (they come from an archive), web pages in WebPositive, the cards of Patience, the picture of a game controller, and the icons in the window that ends the programs at shutdown ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)).
 - A program that is not named above makes its icons again when it is started again, or whenever it did so before.
+- The same goes for sizes a program computed from the font once and kept (`docs/APPEARANCE-KIT.md`, "System fonts follow live"). In Tracker that is an open Info window and an open progress window; the next one is right.
+- A second thread that writes into a bitmap while `GetVectorIcon()` is still filling it is not seen, and the older picture can stay (last row of the table above). That needs two threads writing one bitmap without a lock.

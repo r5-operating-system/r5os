@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Scale: clicks in Aomi and text sizes after a change
+
+**Problem.** Two faults in the first image of phase 3 (2560x1600, QEMU, by the lead session). At 200 % a click in a web page landed in the wrong place. After 100 % to 200 % with windows open, menu bars and menu fields kept font 18, Tracker's column titles and count line kept their size, and the tray in the Deskbar got an empty strip under it.
+
+**Cause.** Servo takes the place from the event itself, in units of the view, not in pixels. The amounts of the wheel were wrong in the same way. On a screen above 1920x1080 the default font goes from 18 to 12 with the scale; nobody told the menus, and Tracker and the Deskbar kept sizes they had made from the font once. The Deskbar's largest tray item stayed 30 or more high, which made a second row.
+
+**What changed.**
+
+- Aomi gives Servo a copy of the event with the place and the wheel in pixels.
+- app_server changes the default fonts wherever the scale changes, also for another first screen or the GPU mode, and sends `B_MENU_INFO_UPDATED` as well as `B_FONTS_UPDATED`.
+- libbe: menu margins, menus with a system font and menus that were closed follow the fonts.
+- Tracker, its file panel and the Deskbar with its tray and the Twitcher make what they keep again. This also helps after a change on Appearance, Fonts.
+
+**Limits.** An open Info or progress window of Tracker keeps its sizes until it is opened again, and a tray item a program added keeps its size until that program adds it again. Other programs that compute sizes from the font once need a restart, as before. A mode change that stays at 100 % does not change the fonts of running programs, as before.
+
+**Tested.** A syntax check of the changed files with the cross compiler. Not built, linked or started yet.
+
 ## 2026-12-24 - Icons are sharp on a larger desktop (phase 3 of scaling)
 
 **Problem.** With Scale above 100 %, icons and the pebble were the pictures for 100 %, enlarged.

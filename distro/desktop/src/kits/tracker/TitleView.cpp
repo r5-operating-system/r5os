@@ -132,6 +132,23 @@ BTitleView::BTitleView(BPoseView* view)
 	SetViewColor(B_TRANSPARENT_COLOR);
 #endif
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	_FollowPlainFont();
+// SPDX-SnippetEnd
+
+	Reset();
+}
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The titles are smaller than the plain font, and the row is as high as they.
+void
+BTitleView::_FollowPlainFont()
+{
 	float fontSize = std::max(kMinFontSize,
 		floorf(be_plain_font->Size() * 0.75f));
 
@@ -141,9 +158,20 @@ BTitleView::BTitleView(BPoseView* view)
 
 	fPreferredHeight = std::max(kMinTitleHeight,
 		ceilf(fontSize * kTitleSpacing));
-
-	Reset();
 }
+
+
+void
+BTitleView::MessageReceived(BMessage* message)
+{
+	if (message->what == B_FONTS_UPDATED) {
+		_FollowPlainFont();
+		InvalidateLayout();
+		Invalidate();
+	}
+	_inherited::MessageReceived(message);
+}
+// SPDX-SnippetEnd
 
 
 BTitleView::~BTitleView()
