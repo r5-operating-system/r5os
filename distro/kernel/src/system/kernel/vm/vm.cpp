@@ -912,13 +912,88 @@ intersect_area(VMArea* area, addr_t& address, addr_t& size, addr_t& offset)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Hands the page mappings of the end section of \a area to \a secondArea,
+	which has just been made of it. The pages stay mapped, only the mapping
+	objects change hands.
+
+	Nobody knows how many mappings an area has, and walking all of them for
+	each cut is too much for a heap that gives back many small pieces from its
+	end. So the walk stops after as many mappings as the end section has pages;
+	from there on it is cheaper to look at those pages.
+
+	The address space must be write locked, and the complete cache chain of both
+	areas must be locked.
+*/
+static void
+move_mappings_to_second_area(VMArea* area, VMArea* secondArea)
+{
+	// Other kinds of areas have no mapping objects.
+	if (area->wiring != B_NO_LOCK)
+		return;
+
+	const addr_t secondBase = secondArea->Base();
+	const page_num_t secondPageCount = secondArea->Size() / B_PAGE_SIZE;
+
+	VMTranslationMap* map = area->address_space->TranslationMap();
+	map->Lock();
+
+	VMAreaMappings::Iterator it = area->mappings.GetIterator();
+	for (page_num_t i = 0; i < secondPageCount && it.HasNext(); i++) {
+		vm_page_mapping* mapping = it.Next();
+		if (virtual_page_address(area, mapping->page) < secondBase)
+			continue;
+
+		it.Remove();
+		mapping->area = secondArea;
+		secondArea->mappings.Add(mapping);
+	}
+
+	if (it.HasNext()) {
+		for (page_num_t i = 0; i < secondPageCount; i++) {
+			phys_addr_t physicalAddress;
+			uint32 flags;
+			if (map->Query(secondBase + i * B_PAGE_SIZE, &physicalAddress,
+					&flags) != B_OK || (flags & PAGE_PRESENT) == 0) {
+				continue;
+			}
+
+			vm_page* page = vm_lookup_page(physicalAddress / B_PAGE_SIZE);
+			if (page == NULL)
+				continue;
+
+			// A page is in an area only once. There is no match when the walk
+			// above moved the mapping already.
+			vm_page_mappings::Iterator pageIt = page->mappings.GetIterator();
+			while (vm_page_mapping* mapping = pageIt.Next()) {
+				if (mapping->area != area)
+					continue;
+
+				area->mappings.Remove(mapping);
+				mapping->area = secondArea;
+				secondArea->mappings.Add(mapping);
+				break;
+			}
+		}
+	}
+
+	map->Unlock();
+}
+// SPDX-SnippetEnd
+
+
 /*!	Cuts a piece out of an area. If the given cut range covers the complete
 	area, it is deleted. If it covers the beginning or the end, the area is
 	resized accordingly. If the range covers some part in the middle of the
 	area, it is split in two; in this case the second area is returned via
 	\a _secondArea (the variable is left untouched in the other cases).
 	The address space must be write locked.
-	The caller must ensure that no part of the given range is wired.
+	The caller must ensure that no part of the given range is wired. The rest
+	of the area may be: it stays mapped, also the part that moves to the second
+	area.
 */
 static status_t
 cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
@@ -1072,8 +1147,14 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 	const addr_t secondSize = area->Size() - offset - size;
 	const off_t secondCacheOffset = area->cache_offset + (secondBase - area->Base());
 
-	// unmap pages
-	unmap_pages(area, address, area->Size() - firstNewSize);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-License-Identifier: MIT
+	// Unmap the cut range only. The pages behind it stay mapped and move to
+	// the second area below: an I/O may have them wired (lock_memory_etc())
+	// and find them through the page tables while it runs.
+	unmap_pages(area, address, size);
+	// SPDX-SnippetEnd
 
 	// resize the area
 	status_t error = addressSpace->ResizeArea(area, firstNewSize,
@@ -1209,10 +1290,19 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 		}
 	} else {
 		// Reuse the existing cache.
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Device and null caches have no commitment and cannot Commit().
+		uint32 mappingFlags = 0;
+		if (cache->type == CACHE_TYPE_DEVICE || cache->type == CACHE_TYPE_NULL)
+			mappingFlags |= CREATE_AREA_DONT_COMMIT_MEMORY;
+
 		error = vm_map_cache(addressSpace, cache, secondCacheOffset,
 			area->name, secondSize, area->wiring, area->protection,
-			area->protection_max, REGION_NO_PRIVATE_MAP, 0,
+			area->protection_max, REGION_NO_PRIVATE_MAP, mappingFlags,
 			&addressRestrictions, kernel, &secondArea, NULL);
+		// SPDX-SnippetEnd
 		if (error != B_OK) {
 			addressSpace->ResizeArea(area, oldSize, allocationFlags);
 			free_etc(areaNewProtections, allocationFlags);
@@ -1223,6 +1313,40 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 		// We need a cache reference for the new area.
 		cache->AcquireRefLocked();
 	}
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The second area is what the first one is. Its pages are mapped already,
+	// so whoever unmaps or unlocks them later must know when they are device
+	// memory (there is no vm_page then), and when they are write-combined (the
+	// physical map returns to write-back then).
+	secondArea->cache_type = area->cache_type;
+	secondArea->SetMemoryType(area->MemoryType());
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-License-Identifier: MIT
+	// Hand the second area its mappings and wired ranges.
+	if (onlyCacheUser) {
+		// Pages of the source caches may be mapped too.
+		cacheChainLocker.LockAllSourceCaches();
+	}
+	move_mappings_to_second_area(area, secondArea);
+	// SPDX-SnippetEnd
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 jmgasper
+	// SPDX-License-Identifier: MIT
+	// Wired ranges of the end section (the cut range has none) belong to the
+	// second area now: they are unwired by address, which leads there. A
+	// driver may keep user memory wired while the program frees other memory
+	// of the same area, as malloc's page areas do (a GPU driver's user
+	// pointer objects: libroot's allocator cutting a freed chunk out of the
+	// middle of the area that also holds the object's pages).
+	area->TransferWiredRanges(secondArea, secondBase);
+	// SPDX-SnippetEnd
 
 	if (area->page_protections != NULL) {
 		// Copy the protection bits of the first area.
@@ -1246,19 +1370,6 @@ cut_area(VMAddressSpace* addressSpace, VMArea* area, addr_t address,
 		// We don't need this anymore.
 		free_etc(areaOldProtections, allocationFlags);
 	}
-
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 jmgasper
-	// SPDX-License-Identifier: MIT
-	// Wired ranges of the end section (the cut range has none) belong to the
-	// second area now: they are unwired by address, which leads there. A
-	// driver may keep user memory wired while the program frees other memory
-	// of the same area, as malloc's page areas do (a GPU driver's user
-	// pointer objects: libroot's allocator cutting a freed chunk out of the
-	// middle of the area that also holds the object's pages). The wired
-	// pages themselves stay wired, if no longer mapped until touched again.
-	area->TransferWiredRanges(secondArea, secondBase);
-	// SPDX-SnippetEnd
 
 	if (_secondArea != NULL)
 		*_secondArea = secondArea;
@@ -6900,6 +7011,11 @@ vm_wire_page(team_id team, addr_t address, bool writable,
 		addressSpace = VMAddressSpace::GetKernel();
 	if (addressSpace == NULL)
 		return B_ERROR;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-License-Identifier: MIT
+	info->addressSpace = addressSpace;
+	// SPDX-SnippetEnd
 
 	AddressSpaceReadLocker addressSpaceLocker(addressSpace, true);
 
@@ -6952,9 +7068,21 @@ vm_wire_page(team_id team, addr_t address, bool writable,
 
 		if (error != B_OK) {
 			// The page could not be mapped -- clean up.
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+			// SPDX-License-Identifier: MIT
+			// (cut_area() may have moved the range to a new area.)
+			addressSpaceLocker.Lock();
+			area = info->range.area;
+			// SPDX-SnippetEnd
 			VMCache* cache = vm_area_get_locked_cache(area);
 			area->Unwire(&info->range);
 			cache->ReleaseRefAndUnlock();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+			// SPDX-License-Identifier: MIT
+			addressSpaceLocker.Unlock();
+			// SPDX-SnippetEnd
 			addressSpace->Put();
 			return error;
 		}
@@ -6977,9 +7105,14 @@ void
 vm_unwire_page(VMPageWiringInfo* info)
 {
 	// lock the address space
-	VMArea* area = info->range.area;
-	AddressSpaceReadLocker addressSpaceLocker(area->address_space, false);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+	// SPDX-License-Identifier: MIT
+	AddressSpaceReadLocker addressSpaceLocker(info->addressSpace, false);
 		// takes over our reference
+	VMArea* area = info->range.area;
+		// read under the lock: cut_area() may move the range to a new area
+	// SPDX-SnippetEnd
 
 	// lock the top cache
 	VMCache* cache = vm_area_get_locked_cache(area);
@@ -7135,6 +7268,12 @@ lock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 					false, isUser, &page);
 
 				addressSpaceLocker.Lock();
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 Ian Dumych
+				// SPDX-License-Identifier: MIT
+				area = range->area;
+					// cut_area() may have moved the range to a new area
+				// SPDX-SnippetEnd
 				cacheChainLocker.SetTo(vm_area_get_locked_cache(area));
 				cacheChainLocker.LockAllSourceCaches();
 				map->Lock();
@@ -7315,9 +7454,9 @@ unlock_memory_etc(team_id team, void* address, size_t numBytes, uint32 flags)
 				&& (flags & PAGE_PRESENT) != 0) {
 				page = vm_lookup_page(physicalAddress / B_PAGE_SIZE);
 			} else {
-				// No longer mapped: the area was split since it was wired
-				// (cut_area() unmaps the part that becomes an area of its
-				// own). The wired page is in the cache still.
+				// No longer mapped, although it is wired. cut_area() was the
+				// known cause and keeps such pages mapped now. The wired page
+				// is in the cache still.
 				page = lookup_wired_cache_page(area, nextAddress);
 			}
 			if (page != NULL) {
