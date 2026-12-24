@@ -85,6 +85,7 @@ extern "C" int r5_win_create_image(const char* path, int64_t size);
 extern "C" int r5_win_set_disk_window(const char* path, int64_t start,
 	int64_t end);
 extern "C" int r5_win_disk_guard_test(const char* path);
+extern "C" uint32_t r5_win_disk_sector_size(void);
 
 
 using namespace FSShell;
