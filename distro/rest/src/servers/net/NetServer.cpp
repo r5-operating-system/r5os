@@ -605,6 +605,12 @@ NetServer::MessageReceived(BMessage* message)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgStartWatchingServices:
+		case kMsgStopWatchingServices:
+// SPDX-SnippetEnd
 		case kMsgIsServiceRunning:
 		{
 			// Forward the message to the handler that can answer it

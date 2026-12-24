@@ -33,6 +33,7 @@
 #include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <ListView.h>
+#include <NetServer.h>
 #include <NetworkSettings.h>
 #include <NetworkSettingsAddOn.h>
 #include <ObjectList.h>
@@ -271,6 +272,7 @@ private:
 			void				_ShowService();
 			void				_Fill(BView* view);
 			void				_SettingsUpdated(uint32 type);
+			void				_WatchServices(uint32 what);
 			void				_Search();
 	static	int32				_SearchThread(void* data);
 
@@ -501,6 +503,7 @@ DiscoveryView::AttachedToWindow()
 
 	gNetworkWindow = BMessenger(this);
 	fModule->Settings().StartMonitoring(BMessenger(this));
+	_WatchServices(kMsgStartWatchingServices);
 	for (int32 i = 0; i < fModule->CountServices(); i++)
 		fServices->AddItem(fModule->ServiceAt(i)->ListItem());
 	if (fServices->CountItems() > 0)
@@ -528,6 +531,7 @@ DiscoveryView::AllAttached()
 void
 DiscoveryView::DetachedFromWindow()
 {
+	_WatchServices(kMsgStopWatchingServices);
 	fModule->Settings().StopMonitoring(BMessenger(this));
 	gNetworkWindow = BMessenger();
 	BGroupView::DetachedFromWindow();
@@ -589,6 +593,17 @@ DiscoveryView::_SettingsUpdated(uint32 type)
 	for (int32 i = 0; i < fModule->CountServices(); i++)
 		fModule->ServiceAt(i)->SettingsUpdated(type);
 	fServices->Invalidate();
+}
+
+
+// net_server says when it has started or stopped a service. The settings file
+// changes before that, and net_server's answer is still the old one then.
+void
+DiscoveryView::_WatchServices(uint32 what)
+{
+	BMessage message(what);
+	message.AddMessenger("messenger", BMessenger(this));
+	BMessenger(kNetServerSignature).SendMessage(&message);
 }
 
 
@@ -703,6 +718,12 @@ DiscoveryView::MessageReceived(BMessage* message)
 		case BNetworkSettings::kMsgNetworkSettingsUpdated:
 		case BNetworkSettings::kMsgServiceSettingsUpdated:
 			_SettingsUpdated(message->what);
+			fModule->ServicesChanged();
+			break;
+
+		// The list, the button and Revert ask again together.
+		case kMsgServicesChanged:
+			_SettingsUpdated(BNetworkSettings::kMsgServiceSettingsUpdated);
 			fModule->ServicesChanged();
 			break;
 

@@ -25,7 +25,17 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The Discovery page opens the library for every image, so an add-on built for Haiku, which expects the classes in the program, loads too.
 - The texts of these views have a catalog of their own, `distro/catalogs/libs/r5networksettings`. The Dutch, German and French translations are the ones Haiku and the Discovery page had.
 
-**Tested.** The library, the seven add-ons of the image and the two pages were compiled and linked outside the build. With `nm`, every symbol they need is in a library they link. `BNetworkSettings` is only in `libbnetapi.so`, and `BNetworkSettingsAddOn` only in the new library. `apply-networksettings.py` was run twice on a copy of the files it changes. No image was built and the page was not opened.
+**Tested.** The library, the seven add-ons of the image and the two pages were compiled and linked outside the build. With `nm`, every symbol they need is in a library they link. `BNetworkSettings` is only in `libbnetapi.so`, and `BNetworkSettingsAddOn` only in the new library. `apply-networksettings.py` was run twice on a copy of the files it changes. The lead then opened the page in QEMU: the three services are in the list and the button turns them on and off.
+
+**Also fixed: on/off in the list, and Revert.** In that QEMU run the list still said "off" and Revert stayed gray after a service was turned on. The page asked net_server at the moment the settings file changed. net_server reads the file at that same moment, so its answer was still the old one, and it told nobody when it was done. A program can now ask net_server to say so (`kMsgStartWatchingServices` and `kMsgServicesChanged` in `<NetServer.h>`). The list, the button, Revert and "Recently changed" are all worked out again when that notice comes.
+
+A service that does not start now shows "off". Three faults in net_server hid that:
+
+- A program that could not be started still counted as running.
+- When sshd ended by itself, nothing noticed. net_server now waits for the process of such a service and sends the notice when it ends.
+- A service that got only some of its ports was dropped but kept them open, so a second try failed too.
+
+`Services.cpp`, `Services.h` and `NetServer.h` are now copies in `distro/rest`. **Tested:** the changed files compile with the cross compiler. **Not tested:** this second part was not in an image yet.
 
 ## 2026-12-23 - BFS: a disk that refuses the log or metadata makes the volume read-only
 
