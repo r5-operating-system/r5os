@@ -190,11 +190,11 @@ usb_audio_open(const char* name, uint32 flags, void** cookie)
 			sDeviceBaseName, i + 1);
 		if (strcmp(deviceName, name) == 0) {
 			status = gDevices[i]->Open(flags);
-	// SPDX-SnippetEnd
 			*cookie = gDevices[i];
 			break;
 		}
 	}
+	// SPDX-SnippetEnd
 
 	return status;
 }

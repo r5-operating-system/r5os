@@ -811,7 +811,7 @@ device_open(const char* name, uint32 flags, void **cookie)
 	acquire_sem(dev_table_sem);
 	for (i = 0; i < MAX_BT_GENERIC_USB_DEVICES; i++) {
 		if (bt_usb_devices[i] && bt_usb_devices[i]->connected
-			&& !strcmp(name, bt_usb_devices[i]->name)) {
+			&& strcmp(name, bt_usb_devices[i]->name) == 0) {
 			bdev = bt_usb_devices[i];
 			// from here on it is not freed when it is pulled out
 			bdev->open_count++;
