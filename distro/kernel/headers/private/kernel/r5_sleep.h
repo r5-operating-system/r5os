@@ -1,0 +1,116 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ *
+ * Sleep (docs/POWER.md, section 6). A driver that holds hardware tells the
+ * kernel here how to put it to sleep and set it up again.
+ *
+ * A driver of the device manager uses the suspend and resume hooks of its
+ * driver_module_info. An old-style driver (one that is not a node of the
+ * device manager) registers a sleep hook. Either way both directions exist,
+ * or the computer does not sleep: everything is checked before the first
+ * device stops, and a device without support is named as the reason.
+ *
+ * The hooks run in a kernel thread with interrupts on and no lock of the
+ * kernel held, one at a time, for at most R5_SLEEP_HOOK_LIMIT. A suspend
+ * hook that returns an error has left its device working; the devices that
+ * were already asleep are woken and the computer stays on. User threads are
+ * stopped while they run, other kernel threads are not: a hook makes sure
+ * itself that no new request reaches its hardware. The
+ * resume hook can run in another thread than the suspend hook, so what is
+ * closed in one and opened in the other is an R5SleepGate (r5_sleep_gate.h),
+ * not a lock.
+ *
+ * The calls that add or remove a hook or a check wait until a sleep that is
+ * under way is over. A caller that holds the device manager's lock, as a
+ * driver does while it is probed, keeps a sleep from starting: the sleep gives
+ * up after five seconds and the computer stays awake.
+ */
+#ifndef _KERNEL_R5_SLEEP_H
+#define _KERNEL_R5_SLEEP_H
+
+
+#include <OS.h>
+
+
+#define R5_SLEEP_HOOK_LIMIT		20000000LL
+	// 20 s for each hook, as for a shutdown hook
+
+
+// The PCI function a hook speaks for, as in pci_info.
+typedef struct r5_sleep_pci_device {
+	uint8	bus;
+	uint8	device;
+	uint8	function;
+} r5_sleep_pci_device;
+
+typedef status_t (*r5_sleep_hook)(void* cookie, bool resume);
+
+// Says whether something can sleep right now. When it cannot, it calls
+// r5_sleep_refuse() for each thing that cannot and returns an error.
+typedef status_t (*r5_sleep_check)(void* cookie, char* reason, size_t size);
+
+
+struct kernel_args;
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+status_t r5_register_sleep_hook(const char* name,
+			const r5_sleep_pci_device* device, r5_sleep_hook hook,
+			void* cookie);
+	// name: at most B_OS_NAME_LENGTH - 1 bytes are kept. device may be NULL.
+status_t r5_unregister_sleep_hook(r5_sleep_hook hook, void* cookie);
+	// Waits until a sleep that is under way is over, and until a call to this
+	// hook that ran out of its time has returned: after this nothing uses the
+	// cookie. The caller holds no lock that its hook takes.
+bool r5_sleep_has_hook(uint8 bus, uint8 device, uint8 function);
+
+status_t r5_register_sleep_check(r5_sleep_check check, void* cookie);
+status_t r5_unregister_sleep_check(r5_sleep_check check, void* cookie);
+void r5_sleep_refuse(char* reason, size_t size, const char* format, ...)
+			__attribute__ ((format (__printf__, 3, 4)));
+	// Writes a line to the syslog, and to reason when nothing is in it yet: the
+	// person sees the first one, the syslog has them all. The text is English
+	// and has no final period.
+
+typedef status_t (*r5_early_sleep_hook)(void* cookie, bool resume,
+			const char** message);
+void r5_set_early_sleep_hook(r5_early_sleep_hook hook, void* cookie);
+	// For the PCI host bridge only; there is one, NULL takes it away. It runs
+	// on the boot processor as the last thing before the sleep and the first
+	// after it, before ACPI's methods, with interrupts off and the other
+	// processors stopped: it takes no lock but a spinlock of its own and
+	// writes no log. message: a constant text that the kernel logs later.
+
+// Private to the kernel
+status_t r5_call_early_sleep_hook(bool resume, const char** message);
+status_t r5_sleep_init(struct kernel_args* args);
+	// after the boot volume is mounted; sees whether the last wake failed
+void r5_sleep_trap_thread(void);
+	// a user thread on its way out of the kernel waits here
+team_id r5_messaging_held_by(void);
+	// The kernel shares a lock with the registrar, for the messages it sends to
+	// programs. The registrar's team while somebody has it, otherwise -1.
+
+// The processor's part, in arch/<cpu>/r5_suspend.cpp
+status_t arch_sleep_init(struct kernel_args* args);
+status_t arch_sleep_check(char* reason, size_t size);
+status_t arch_sleep_enter(uint32 wakeAfter);
+	// B_OK after a sleep and a wake; an error when the computer never slept.
+	// wakeAfter: seconds until the clock wakes it, 0 for never.
+
+// A processor that is asked to stop does so in its idle loop (cpu_idle()),
+// where it holds no lock and is in no interrupt.
+extern int32 gSleepParkRequest;
+void arch_sleep_park(void);
+	// interrupts are off
+
+#ifdef __cplusplus
+}
+#endif
+
+
+#endif	/* _KERNEL_R5_SLEEP_H */

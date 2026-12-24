@@ -1,0 +1,23 @@
+SubDir HAIKU_TOP src add-ons kernel drivers graphics framebuffer ;
+
+UsePrivateHeaders [ FDirName graphics common ] ;
+UsePrivateHeaders [ FDirName graphics vesa ] ;
+UsePrivateKernelHeaders ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src add-ons kernel drivers graphics common ] ;
+# SPDX-SnippetEnd
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+KernelAddon framebuffer :
+	device.cpp
+	driver.cpp
+	framebuffer.cpp
+	r5_bochs_sleep.cpp
+	;
+# SPDX-SnippetEnd
+

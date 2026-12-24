@@ -232,6 +232,10 @@ extern int32		_kern_get_scheduler_mode(void);
 extern status_t		_kern_r5_set_power_profile(int32 profile);
 extern status_t		_kern_r5_get_power_info(struct r5_power_info* info,
 						size_t size);
+// Sleep (<r5_sleep_request.h>, docs/POWER.md, section 6). For uid 0 (the power
+// service) only.
+extern status_t		_kern_r5_sleep(uint32 operation, uint32 wakeAfter,
+						char* reason, size_t size);
 // SPDX-SnippetEnd
 extern status_t		_kern_get_loadavg(struct loadavg* info, size_t size);
 

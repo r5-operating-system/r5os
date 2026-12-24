@@ -1043,5 +1043,12 @@ using BKernel::ProcessGroupList;
 #endif
 #define	THREAD_FLAGS_OLD_SIGMASK			0x4000
 	// the thread has an old sigmask to be restored
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define	THREAD_FLAGS_TRAP_FOR_SLEEP			0x8000
+	// the computer is going to sleep; the thread shall not exit the kernel to
+	// userland, but shall invoke r5_sleep_trap_thread() instead.
+// SPDX-SnippetEnd
 
 #endif	/* _KERNEL_THREAD_TYPES_H */
