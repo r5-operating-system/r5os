@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - JSON: emoji and damaged text are read and written correctly
+
+**Problem.** Found while review writing for Appsolutely was built, in Haiku's `libshared.a`:
+
+- `BJsonTextWriter` wrote a character above U+FFFF, such as an emoji, as five or six hex digits and then sent only the first four. The reader got another character, and the terminating zero went one or two bytes past `fUnicodeAssemblyBuffer`.
+- The same loop decoded UTF-8 without looking at the length: a text that ends in the middle of a character was read past its end, and a quote after a broken character was swallowed.
+- `BJson::Parse()` did not join a surrogate pair: `\ud83d\ude00` became two halves of three bytes, which is not valid UTF-8.
+
+**What changed.** Copies of Haiku's files in `distro/rest/src/kits/shared`:
+
+- `JsonTextWriter.cpp` writes a character above U+FFFF as a UTF-16 surrogate pair. Bytes that are not UTF-8 become one `\ufffd`, together with the continuation bytes after them, and nothing past the end of the text is read. The check is `UTF8NextCharLen()` from Haiku's `utf8_functions.h`, plus overlong forms, surrogates and values above U+10FFFF.
+- `Json.cpp` joins a high and a low surrogate that follow each other into one character. A surrogate without its other half becomes U+FFFD; the text is not refused.
+
+**Who uses it.** The writer: only HaikuDepot's `WebAppInterface.cpp`, and the copy of it in Appsolutely. The parser: these two programs, the Online Accounts Kit, the update service and `BGeolocation`. The classes are in a static library, so a program gets the fix when it is linked again.
+
+**Limit.** The parser does not check text that is in the JSON as plain UTF-8 bytes; those are passed on as they are.
+
+**Tested.** Two new cases in `JsonTextWriterTest` and four in `JsonToMessageTest` (`distro/rest/src/tests/kits/shared`). On Linux, with AddressSanitizer, Haiku's host `libbe`, a stand-in for the CppUnit macros and the two `BUnicodeChar` calls copied: these two tests, `JsonEndToEndTest` and `JsonErrorHandlingTest` pass, 42 cases. They cover a pair, a half without the other, a pair cut in two at every place by the input or by a growing buffer, and text that is written and read back. With the old files the pair tests fail and the damaged text reads out of bounds. The files also compile with the R5 cross compiler. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** the image builds, starts and runs. **Not tested:** the unit tests in R5 itself, and the programs above with a server.
+
 ## 2026-12-24 - BFS: making a volume on a disk that is just too small says so
 
 **Problem ([#5867](https://github.com/r5-operating-system/r5os/issues/5867)).** On a disk only a little larger than the BFS log there is room for a new inode, but not for its B+tree. `~InodeAllocator()` then called `remove_vnode()` for that inode. A volume that is still being made is not mounted, so the VFS got a NULL volume and read from it. Old Haiku code. Seen on the host with disks of 524 and 528 KB; the kernel has the same read, which was not tried.
