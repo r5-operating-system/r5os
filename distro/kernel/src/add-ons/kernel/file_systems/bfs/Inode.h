@@ -308,6 +308,13 @@ private:
 				// we need those values to ensure we will remove
 				// the correct keys from the indices
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			bool				fCreatedInTransaction;
+				// by the transaction that has it locked now
+			// SPDX-SnippetEnd
+
 			mutable recursive_lock fSmallDataLock;
 			SinglyLinkedList<AttributeIterator> fIterators;
 };

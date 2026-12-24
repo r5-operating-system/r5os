@@ -8,6 +8,8 @@
 
 #include "SettingsFont.h"
 
+#include <Button.h>
+#include <Control.h>
 #include <ControlLook.h>
 #include <TextView.h>
 
@@ -62,6 +64,46 @@ FilledBox::FilledBox(const char* name)
 	BBox(name)
 {
 	SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
+}
+
+
+/*!	A control sets the panel color on itself when it is made (BControl
+	does), so its label stood on a band of another color in the box. A
+	control that still has exactly that color takes the fill, as on a BCard
+	(distro/ui/Card.cpp). A control with a color of its own keeps it, and a
+	button keeps its face. Only views with the fill are searched, so a list
+	or a view that paints its own background is left alone.
+*/
+static void
+controls_take_fill(BView* parent, rgb_color fill)
+{
+	if (parent->ViewColor() != fill)
+		return;
+	for (int32 i = 0; BView* child = parent->ChildAt(i); i++) {
+		float tint = B_NO_TINT;
+		if (dynamic_cast<BControl*>(child) != NULL
+			&& dynamic_cast<BButton*>(child) == NULL
+			&& child->ViewUIColor(&tint) == B_PANEL_BACKGROUND_COLOR
+			&& tint == B_NO_TINT) {
+			child->SetViewColor(fill);
+			child->SetLowColor(fill);
+			child->Invalidate();
+			continue;
+		}
+		controls_take_fill(child, fill);
+	}
+}
+
+
+void
+FilledBox::AllAttached()
+{
+	BBox::AllAttached();
+	// The label (a BoxTitle or BoxCheckBox) paints itself, so the search
+	// starts in the content.
+	rgb_color fill = network_box_fill();
+	for (int32 i = 0; BView* child = ChildAt(i); i++)
+		controls_take_fill(child, fill);
 }
 
 

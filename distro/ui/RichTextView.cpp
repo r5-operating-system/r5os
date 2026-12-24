@@ -22,6 +22,8 @@
  */
 #include "RichTextView.h"
 
+#include "ImageRuns.h"
+
 #include <Bitmap.h>
 #include <ByteOrder.h>
 #include <Clipboard.h>
@@ -55,20 +57,11 @@ static const uint32 kMsgReplaceWord = 'rtRw';
 static const char* kBulletLabel = "\xE2\x80\xA2\t";
 static const int32 kBulletLabelLength = 4;
 
-// A picture is a group of spaces in the text: em spaces, then hair spaces
-// for the last bit of its width. Their run has the picture's height as its
-// line height, and a colour that names the picture: its number in red,
-// green and blue, with this alpha, which no text colour has.
-static const char* kEmSpace = "\xE2\x80\x83";
-static const char* kHairSpace = "\xE2\x80\x8A";
-static const int32 kImageCharLength = 3;
-static const uint8 kImageAlpha = 7;
-static const int32 kMaxImageID = 0xffffff;
 static const float kMaxImageSide = 8192;
 
 // What the view puts on the clipboard and in a drag next to the plain text
 // and Be's runs, which give a picture as its name in brackets: the text
-// with its pictures, as a flattened BMessage.
+// with its pictures, highlights and links, as a flattened BMessage.
 static const char* kRichTextType = "application/x-vnd.R5-rich-text";
 static const char* kRunArrayType = "application/x-vnd.Be-text_run_array";
 
@@ -203,6 +196,102 @@ join_highlights(std::vector<HighlightSpan>& spans)
 }
 
 
+//! The highlights and links in [from, to), counted from \a from.
+status_t
+add_spans(BMessage* message, const std::vector<HighlightSpan>& highlights,
+	const std::vector<LinkSpan>& links, int32 from, int32 to)
+{
+	status_t status = B_OK;
+	for (size_t i = 0; status == B_OK && i < highlights.size(); i++) {
+		const HighlightSpan& span = highlights[i];
+		int32 start = std::max(span.start, from);
+		int32 end = std::min(span.end, to);
+		if (start >= end)
+			continue;
+		status = message->AddInt32("highlight:start", start - from);
+		if (status == B_OK)
+			status = message->AddInt32("highlight:end", end - from);
+		if (status == B_OK)
+			status = message->AddColor("highlight:color", span.color);
+	}
+	for (size_t i = 0; status == B_OK && i < links.size(); i++) {
+		const LinkSpan& link = links[i];
+		int32 start = std::max(link.start, from);
+		int32 end = std::min(link.end, to);
+		if (start >= end)
+			continue;
+		status = message->AddInt32("link:start", start - from);
+		if (status == B_OK)
+			status = message->AddInt32("link:end", end - from);
+		if (status == B_OK)
+			status = message->AddString("link:url", link.url);
+		if (status == B_OK)
+			status = message->AddColor("link:color", link.color);
+	}
+	return status;
+}
+
+
+/*!	The highlights and links of add_spans() for a text of \a length bytes, in
+	place of what the lists hold.
+*/
+void
+take_spans(const BMessage* message, int32 length,
+	std::vector<HighlightSpan>& highlights, std::vector<LinkSpan>& links)
+{
+	highlights.clear();
+	links.clear();
+	int32 start;
+	int32 end;
+	rgb_color color;
+	for (int32 i = 0; message->FindInt32("highlight:start", i, &start) == B_OK
+			&& message->FindInt32("highlight:end", i, &end) == B_OK
+			&& message->FindColor("highlight:color", i, &color) == B_OK;
+		i++) {
+		start = std::max(start, (int32)0);
+		end = std::min(end, length);
+		if (start < end) {
+			HighlightSpan span = { start, end, color };
+			highlights.push_back(span);
+		}
+	}
+	join_highlights(highlights);
+	const char* url;
+	for (int32 i = 0; message->FindInt32("link:start", i, &start) == B_OK
+			&& message->FindInt32("link:end", i, &end) == B_OK
+			&& message->FindString("link:url", i, &url) == B_OK
+			&& message->FindColor("link:color", i, &color) == B_OK;
+		i++) {
+		start = std::max(start, (int32)0);
+		end = std::min(end, length);
+		if (start < end) {
+			LinkSpan link;
+			link.start = start;
+			link.end = end;
+			link.url = url;
+			link.color = color;
+			links.push_back(link);
+		}
+	}
+}
+
+
+//! Puts \a added, counted from \a offset, in place of what is there.
+template<typename Span>
+void
+put_spans(std::vector<Span>& spans, const std::vector<Span>& added,
+	int32 offset, int32 length)
+{
+	cut_range(spans, offset, offset + length);
+	for (size_t i = 0; i < added.size(); i++) {
+		Span span = added[i];
+		span.start += offset;
+		span.end += offset;
+		spans.push_back(span);
+	}
+}
+
+
 uint16
 with_face(uint16 face, uint16 flag, bool on)
 {
@@ -271,20 +360,14 @@ is_dark(rgb_color color)
 		< 128 * 1000;
 }
 
-rgb_color
-image_color(int32 id)
+//! BTextView::FlattenRunArray(), with the runs of pictures still named.
+void*
+flatten_runs(const text_run_array* runs, int32* _size)
 {
-	return make_color((id >> 16) & 0xff, (id >> 8) & 0xff, id & 0xff,
-		kImageAlpha);
-}
-
-
-int32
-image_id(rgb_color color)
-{
-	if (color.alpha != kImageAlpha)
-		return -1;
-	return ((int32)color.red << 16) | ((int32)color.green << 8) | color.blue;
+	void* flat = BTextView::FlattenRunArray(runs, _size);
+	if (flat != NULL)
+		mark_flat_image_runs(flat, runs);
+	return flat;
 }
 
 
@@ -365,11 +448,18 @@ struct BRichTextView::Data {
 	// can bring it back.
 	std::map<int32, ImageInfo>		images;
 	int32							lastCaret;
+	// The highlights and links of the text that BTextView is about to
+	// insert from the clipboard or a drop, and that text's length; -1 when
+	// there is none.
+	std::vector<HighlightSpan>		pastedHighlights;
+	std::vector<LinkSpan>			pastedLinks;
+	int32							pastedLength;
 
 	Data()
 		:
 		checker(NULL),
-		lastCaret(0)
+		lastCaret(0),
+		pastedLength(-1)
 	{
 		typingHighlight = make_color(0, 0, 0, 0);
 	}
@@ -1143,30 +1233,16 @@ BRichTextView::GetContent(BMessage* content) const
 	text_run_array* runs = RunArray(0, TextLength(), &count);
 	if (runs != NULL) {
 		int32 size = 0;
-		void* flat = FlattenRunArray(runs, &size);
+		void* flat = flatten_runs(runs, &size);
 		FreeRunArray(runs);
 		if (flat != NULL) {
 			status = content->AddData("runs", B_RAW_TYPE, flat, size);
 			free(flat);
 		}
 	}
-	for (size_t i = 0; status == B_OK && i < fData->highlights.size(); i++) {
-		const HighlightSpan& span = fData->highlights[i];
-		status = content->AddInt32("highlight:start", span.start);
-		if (status == B_OK)
-			status = content->AddInt32("highlight:end", span.end);
-		if (status == B_OK)
-			status = content->AddColor("highlight:color", span.color);
-	}
-	for (size_t i = 0; status == B_OK && i < fData->links.size(); i++) {
-		const LinkSpan& link = fData->links[i];
-		status = content->AddInt32("link:start", link.start);
-		if (status == B_OK)
-			status = content->AddInt32("link:end", link.end);
-		if (status == B_OK)
-			status = content->AddString("link:url", link.url);
-		if (status == B_OK)
-			status = content->AddColor("link:color", link.color);
+	if (status == B_OK) {
+		status = add_spans(content, fData->highlights, fData->links, 0,
+			TextLength());
 	}
 	if (status == B_OK)
 		status = content->AddInt32("align", Alignment());
@@ -1197,39 +1273,7 @@ BRichTextView::SetContent(const BMessage* content)
 	SetText(text, runs);
 	FreeRunArray(runs);
 
-	int32 length = TextLength();
-	int32 start;
-	int32 end;
-	rgb_color color;
-	for (int32 i = 0; content->FindInt32("highlight:start", i, &start) == B_OK
-			&& content->FindInt32("highlight:end", i, &end) == B_OK
-			&& content->FindColor("highlight:color", i, &color) == B_OK;
-		i++) {
-		start = std::max(start, (int32)0);
-		end = std::min(end, length);
-		if (start < end) {
-			HighlightSpan span = { start, end, color };
-			fData->highlights.push_back(span);
-		}
-	}
-	join_highlights(fData->highlights);
-	const char* url;
-	for (int32 i = 0; content->FindInt32("link:start", i, &start) == B_OK
-			&& content->FindInt32("link:end", i, &end) == B_OK
-			&& content->FindString("link:url", i, &url) == B_OK
-			&& content->FindColor("link:color", i, &color) == B_OK;
-		i++) {
-		start = std::max(start, (int32)0);
-		end = std::min(end, length);
-		if (start < end) {
-			LinkSpan link;
-			link.start = start;
-			link.end = end;
-			link.url = url;
-			link.color = color;
-			fData->links.push_back(link);
-		}
-	}
+	take_spans(content, TextLength(), fData->highlights, fData->links);
 	int32 align;
 	if (content->FindInt32("align", &align) == B_OK
 		&& (align == B_ALIGN_LEFT || align == B_ALIGN_CENTER
@@ -1464,9 +1508,9 @@ BRichTextView::MessageReceived(BMessage* message)
 {
 	if (message->WasDropped() && IsEditable()
 		&& message->HasData(kRichTextType, B_MIME_TYPE)) {
-		// The text with its pictures, which get numbers of this view;
-		// BTextView then drops it as it does (with Undo, and a move
-		// inside the view).
+		// The text with its pictures, which get numbers of this view, and
+		// its highlights and links, which InsertText() puts in; BTextView
+		// then drops it as it does (with Undo, and a move inside the view).
 		BString text;
 		text_run_array* runs = NULL;
 		if (_ReadRichText(message, &text, &runs) == B_OK) {
@@ -1481,6 +1525,7 @@ BRichTextView::MessageReceived(BMessage* message)
 			FreeRunArray(runs);
 		}
 		BTextView::MessageReceived(message);
+		fData->pastedLength = -1;
 		return;
 	}
 
@@ -1681,7 +1726,14 @@ BRichTextView::InsertText(const char* text, int32 length, int32 offset,
 	shift_on_insert(fData->highlights, offset, length);
 	shift_on_insert(fData->links, offset, length);
 	_CheckImages(offset, offset + length);
-	if (typed && fData->typingHighlight.alpha != 0) {
+	if (length == fData->pastedLength) {
+		// Pasted or dropped: with its own highlights and links, not those
+		// of the text around it.
+		fData->pastedLength = -1;
+		put_spans(fData->highlights, fData->pastedHighlights, offset, length);
+		join_highlights(fData->highlights);
+		put_spans(fData->links, fData->pastedLinks, offset, length);
+	} else if (typed && fData->typingHighlight.alpha != 0) {
 		HighlightSpan span = { offset, offset + length,
 			fData->typingHighlight };
 		cut_range(fData->highlights, offset, offset + length);
@@ -1714,7 +1766,7 @@ BRichTextView::Copy(BClipboard* clipboard)
 	int32 end;
 	GetSelection(&start, &end);
 	// BTextView::Cut() copies with this too.
-	if (fData == NULL || !_HasImageIn(start, end)) {
+	if (fData == NULL || !_IsRich(start, end)) {
 		BTextView::Copy(clipboard);
 		return;
 	}
@@ -1764,6 +1816,7 @@ BRichTextView::Paste(BClipboard* clipboard)
 		own.Unlock();
 		BTextView::Paste(&own);
 	}
+	fData->pastedLength = -1;
 	FreeRunArray(runs);
 }
 
@@ -1776,7 +1829,7 @@ BRichTextView::GetDragParameters(BMessage* drag, BBitmap** bitmap,
 	int32 start;
 	int32 end;
 	GetSelection(&start, &end);
-	if (drag == NULL || fData == NULL || !_HasImageIn(start, end))
+	if (drag == NULL || fData == NULL || !_IsRich(start, end))
 		return;
 	drag->RemoveName("text/plain");
 	drag->RemoveName(kRunArrayType);
@@ -1785,10 +1838,22 @@ BRichTextView::GetDragParameters(BMessage* drag, BBitmap** bitmap,
 
 
 bool
-BRichTextView::_HasImageIn(int32 start, int32 end) const
+BRichTextView::_IsRich(int32 start, int32 end) const
 {
 	int32 imageStart;
-	return _FindImage(start, &imageStart, NULL) >= 0 && imageStart < end;
+	if (_FindImage(start, &imageStart, NULL) >= 0 && imageStart < end)
+		return true;
+	for (size_t i = 0; i < fData->highlights.size(); i++) {
+		if (fData->highlights[i].start < end
+			&& fData->highlights[i].end > start) {
+			return true;
+		}
+	}
+	for (size_t i = 0; i < fData->links.size(); i++) {
+		if (fData->links[i].start < end && fData->links[i].end > start)
+			return true;
+	}
+	return false;
 }
 
 
@@ -1853,19 +1918,21 @@ BRichTextView::_AddClipData(BMessage* clip, int32 start, int32 end) const
 		}
 	}
 
-	// For a rich text view: the text itself, its runs and its pictures.
+	// For a rich text view: the text itself, its runs, its highlights and
+	// links, and its pictures.
 	BMessage rich;
 	rich.AddString("text", BString(Text() + start, end - start));
 	if (runs != NULL) {
 		int32 flatSize = 0;
-		void* flat = FlattenRunArray(runs, &flatSize);
+		void* flat = flatten_runs(runs, &flatSize);
 		if (flat != NULL) {
 			rich.AddData("runs", B_RAW_TYPE, flat, flatSize);
 			free(flat);
 		}
 	}
 	FreeRunArray(runs);
-	if (_AddImages(&rich, start, end) == B_OK) {
+	if (add_spans(&rich, fData->highlights, fData->links, start, end) == B_OK
+		&& _AddImages(&rich, start, end) == B_OK) {
 		BMallocIO flat;
 		if (rich.Flatten(&flat) == B_OK) {
 			clip->AddData(kRichTextType, B_MIME_TYPE, flat.Buffer(),
@@ -1893,6 +1960,9 @@ BRichTextView::_ReadRichText(const BMessage* clip, BString* text,
 		runs = BDocumentKit::unflatten_run_array(data, size);
 	_TakeImages(&rich, runs);
 	*text = string;
+	fData->pastedLength = text->Length();
+	take_spans(&rich, text->Length(), fData->pastedHighlights,
+		fData->pastedLinks);
 	*_runs = runs;
 	return B_OK;
 }
@@ -1949,6 +2019,16 @@ BRichTextView::_TakeImages(const BMessage* message, text_run_array* runs)
 	// of the text.
 	std::map<int32, int32> renamed;
 	int32 id;
+	const char* text;
+	if (runs != NULL && message->FindString("text", &text) == B_OK) {
+		std::map<int32, float> sizes;
+		for (int32 i = 0; message->FindInt32("image:id", i, &id) == B_OK;
+				i++) {
+			if (id > 0 && id <= kMaxImageID)
+				sizes[id] = message->GetFloat("image:size", i, 12);
+		}
+		find_image_runs(runs, text, sizes);
+	}
 	for (int32 i = 0; message->FindInt32("image:id", i, &id) == B_OK; i++) {
 		BMessage archive;
 		const char* family;
