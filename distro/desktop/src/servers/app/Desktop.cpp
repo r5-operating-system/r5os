@@ -4850,11 +4850,11 @@ Desktop::_TriggerWindowRedrawing(BRegion& dirtyRegion, BRegion& exposeRegion)
 // SPDX-SnippetEnd
 	}
 }
-
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+
+
 /*!	Display scaling: a window has a grid of its own, so the first and the
 	last pixel of a screen can lie in a unit of the window that is one
 	outside the screen's units. Those next to \a region. False at 100 %, and
