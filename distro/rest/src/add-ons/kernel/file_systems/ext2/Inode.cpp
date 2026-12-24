@@ -51,6 +51,11 @@ Inode::Inode(Volume* volume, ino_t id)
 	fHasExtraAttributes(false)
 {
 	rw_lock_init(&fLock, "ext2 inode");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&fSizeLock, "ext2 file size");
+	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "ext2 inode small data");
 	memset(&fNode, 0, sizeof(fNode));
 
@@ -85,6 +90,11 @@ Inode::Inode(Volume* volume)
 	fInitStatus(B_NO_INIT)
 {
 	rw_lock_init(&fLock, "ext2 inode");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_init(&fSizeLock, "ext2 file size");
+	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "ext2 inode small data");
 	memset(&fNode, 0, sizeof(fNode));
 
@@ -100,6 +110,11 @@ Inode::~Inode()
 	TRACE("Inode destructor\n");
 
 	DeleteFileCache();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	mutex_destroy(&fSizeLock);
+	// SPDX-SnippetEnd
 
 	TRACE("Inode destructor: Done\n");
 }
@@ -402,15 +417,15 @@ Inode::Resize(Transaction& transaction, off_t size)
 // SPDX-License-Identifier: MIT
 /*!	Waits until the page writer is done with the pages that Resize() took out of
 	the file cache when it made the file shorter. ext2 has no io() hook, so the
-	page writer writes the pages it has one after the other, and without this it
-	can put an old page on the disk after new data was written at that place.
+	page writer writes the pages of a run one after the other, and it can come to
+	such an old page after the file has grown again and got new data there.
 
-	The caller has this inode, and no other file, write locked in a transaction
-	(WriteLockInTransaction()), and that transaction is not done yet: a file
-	only gets longer in a transaction, and there is one at a time. The inode's
-	lock is free while this waits, because ext2_write_pages() needs it. Nothing
-	that writes a page needs the journal, and nobody waits for the journal with
-	an inode locked.
+	This is only for O_TRUNC in Create(), inside its transaction, which has locked
+	the folder (it has no pages) and this inode. Every growth needs a transaction,
+	so the file can't grow meanwhile. Writing a page needs fLock, so that is free
+	during the wait. (The VFS always passes O_EXCL to ext2_create(), so only
+	fs_shell gets there.) All others wait without a transaction: SizeLocker in
+	kernel_interface.cpp.
 */
 void
 Inode::WaitForRemovedPages()

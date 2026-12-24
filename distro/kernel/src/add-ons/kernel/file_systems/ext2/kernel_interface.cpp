@@ -12,6 +12,11 @@
 #include <string.h>
 
 #include <AutoDeleter.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <file_cache.h>
+// SPDX-SnippetEnd
 #include <fs_cache.h>
 #include <fs_info.h>
 #include <io_requests.h>
@@ -643,6 +648,46 @@ ext2_read_stat(fs_volume* _volume, fs_vnode* _node, struct stat* stat)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Holds Inode::SizeLock() while the size of a file can change. When it ends and
+	the file is shorter than it was at the start, or than it was in between, the
+	page writer can still have pages that are not in the file cache any more. This
+	waits for them before the file can grow again (Inode::WaitForRemovedPages()
+	has the reason).
+
+	Declare it before the Transaction: then the transaction is over, also when it
+	failed, and no other lock is held during the wait. Writing a page needs
+	Inode::Lock() of its file, and nobody waits for a SizeLock() with that or with
+	a transaction held.
+*/
+class SizeLocker {
+public:
+	SizeLocker(Inode* inode, bool lock = true)
+		:
+		fInode(lock ? inode : NULL)
+	{
+		if (fInode != NULL)
+			mutex_lock(&fInode->SizeLock());
+	}
+
+	~SizeLocker()
+	{
+		if (fInode == NULL)
+			return;
+		// (this returns at once when there are no such pages)
+		if (fInode->HasFileCache())
+			file_cache_wait_for_removed_pages(fInode->FileCache());
+		mutex_unlock(&fInode->SizeLock());
+	}
+
+private:
+	Inode*	fInode;
+};
+// SPDX-SnippetEnd
+
+
 status_t
 ext2_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	uint32 mask)
@@ -658,6 +703,11 @@ ext2_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	ext2_inode& node = inode->Node();
 	bool updateTime = false;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SizeLocker sizeLocker(inode, (mask & B_STAT_SIZE) != 0);
+	// SPDX-SnippetEnd
 	TRACE("ext2_write_stat: Starting transaction\n");
 	Transaction transaction(volume->GetJournal());
 	inode->WriteLockInTransaction(transaction);
@@ -678,13 +728,6 @@ ext2_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		off_t oldSize = inode->Size();
 
 		status_t status = inode->Resize(transaction, stat->st_size);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// Also after an error: the pages can be gone already.
-		if (stat->st_size < oldSize)
-			inode->WaitForRemovedPages();
-		// SPDX-SnippetEnd
 		if (status != B_OK)
 			return status;
 
@@ -1226,16 +1269,15 @@ ext2_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 		if ((openMode & O_RWMASK) == O_RDONLY)
 			return B_NOT_ALLOWED;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		SizeLocker sizeLocker(inode);
+		// SPDX-SnippetEnd
 		Transaction transaction(volume->GetJournal());
 		inode->WriteLockInTransaction(transaction);
 
 		status_t status = inode->Resize(transaction, 0);
-		// SPDX-SnippetBegin
-		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-		// SPDX-License-Identifier: MIT
-		// Also after an error: the pages can be gone already.
-		inode->WaitForRemovedPages();
-		// SPDX-SnippetEnd
 		if (status == B_OK)
 			status = inode->WriteBack(transaction);
 		if (status == B_OK)
@@ -1295,6 +1337,11 @@ ext2_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 	if ((cookie->open_mode & O_APPEND) != 0)
 		pos = inode->Size();
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SizeLocker sizeLocker(inode);
+	// SPDX-SnippetEnd
 	TRACE("ext2_write(): Creating transaction\n");
 	Transaction transaction;
 

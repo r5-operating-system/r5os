@@ -33,6 +33,11 @@ public:
 			ino_t		ID() const { return fID; }
 
 			rw_lock*	Lock() { return &fLock; }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			mutex&		SizeLock() { return fSizeLock; }
+			// SPDX-SnippetEnd
 			void		WriteLockInTransaction(Transaction& transaction);
 
 			status_t	UpdateNodeFromDisk();
@@ -160,6 +165,15 @@ private:
 			uint32		_ExtentChecksum(ext2_extent_stream* stream) const;
 
 			rw_lock		fLock;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			mutex		fSizeLock;
+				// Held by whoever changes the size of a file, until the pages
+				// that the file cache lost are written (SizeLocker). Taken
+				// before the transaction and fLock, and not needed to read or
+				// write a page.
+			// SPDX-SnippetEnd
 			::Volume*	fVolume;
 			ino_t		fID;
 			void*		fCache;
