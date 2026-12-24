@@ -89,4 +89,30 @@ enum {
 };
 
 
+// The work area (docs/design/SNAP.md, section 4): the screen without the
+// strip along the edge where the Deskbar is.
+enum {
+	// Deskbar's window keeps the strip along an edge free. Deskbar ->
+	// app_server, no reply: int32 window token, int32 edge (R5_EDGE_*),
+	// float margin (what a floating Deskbar leaves between itself and the
+	// edge, in logical units). The size of the strip follows from the
+	// window. From another program it is ignored. 'r5Re' as a number.
+	AS_R5_RESERVE_SCREEN_EDGE = 0x72355265,
+	// Program -> app_server, with a reply: int32 screen id. Back: BRect,
+	// the work area on the current workspace, in the coordinates and units
+	// of AS_GET_SCREEN_FRAME. An older app_server answers B_ERROR.
+	// 'r5Wa' as a number.
+	AS_R5_GET_WORK_AREA = 0x72355761
+};
+
+
+enum {
+	R5_EDGE_NONE	= 0,
+	R5_EDGE_LEFT	= 1,
+	R5_EDGE_TOP		= 2,
+	R5_EDGE_RIGHT	= 3,
+	R5_EDGE_BOTTOM	= 4
+};
+
+
 #endif	// _R5_SERVER_PROTOCOL_H

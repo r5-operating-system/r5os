@@ -73,6 +73,14 @@ float r5_avatar_icon_side(float circleSide);</div>
 				highlighted plate is in the light accent color, and otherwise both plate and picture are gray. Give it
 				a bitmap of <code class="inline">r5_avatar_icon_side()</code> pixels and it is drawn pixel for pixel;
 				any other size is filtered. With no icon you get a plain person outline.</p></div>
+			<div class="member"><div class="sig">status_t r5_screen_work_area(screen_id id, BRect* _area);</div>
+				<p>Gives the part of a screen that is not the Deskbar's: the screen without the whole strip along the
+				edge where the Deskbar is. <code class="inline">BWindow::Zoom()</code> fills the same area. A Deskbar
+				that hides or raises itself keeps no strip, and a screen without the Deskbar is given whole. The tab and
+				border of a window go around its <code class="inline">Frame()</code>, so leave room for them. Ask again each time you need it, because
+				the Deskbar can move or grow.</p>
+				<p>A rectangle that you pass to <code class="inline">Zoom(BPoint, float, float)</code> yourself is used as
+				it is, also when it lies under the Deskbar.</p></div>
 			<div class="member"><div class="sig">void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame);</div>
 				<p>Draws <code class="inline">bitmap</code> at its exact pixel size, never scaled, centred inside
 				<code class="inline">frame</code> on a whole pixel. It uses <code class="inline">B_OP_ALPHA</code>

@@ -240,6 +240,17 @@ rgb_color r5_label_color_on(rgb_color fill);
 void r5_draw_text_matches(BView* view, const BFont& font, const char* text,
 	BPoint start, const char* query, rgb_color row, bool selected);
 
+// Added 24 Dec 2026 (docs/design/SNAP.md, section 4). The part of screen `id`
+// that is not the Deskbar's: the screen without the whole strip along the
+// edge where the Deskbar is. BWindow::Zoom() fills the same area. A Deskbar
+// that hides or raises itself (auto-hide, auto-raise) keeps no strip, and a
+// screen without the Deskbar is given whole. The coordinates and units are
+// those of BScreen::Frame(). The tab and border of a window go around its
+// Frame(), so leave room for them. The answer is for now: ask again on
+// B_SCREEN_CHANGED and before each use. B_BAD_VALUE for a NULL `_area`, or
+// the error for a screen that is not there; `_area` is then unchanged.
+status_t r5_screen_work_area(screen_id id, BRect* _area);
+
 // Added 24 Dec 2026 (display scaling, docs/design/SCALING.md). A program works
 // in the same units at every scale and app_server draws it larger, so most
 // programs need none of these. One that makes a bitmap for the screen makes it

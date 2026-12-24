@@ -693,6 +693,7 @@
 		{ name: "r5_icon_bitmap()", kind: "function", where: "Icons Kit", header: "<R5Icons.h>", lib: "libr5icons.so", href: "icons-kit.html#icon-bitmaps", desc: "Renders a predefined, HVIF, file, or MIME icon bitmap." },
 		{ name: "r5_level_glyph", kind: "enum", where: "Icons Kit", header: "<R5Icons.h>", lib: "libr5icons.so", href: "icons-kit.html#r5_level_glyph", desc: "Multi-level line glyphs (battery, volume, signal)." },
 		{ name: "r5_screen_draw()", kind: "function", where: "Appearance: Functions", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#functions", desc: "Draws a monitor screen preview with Deskbar." },
+		{ name: "r5_screen_work_area()", kind: "function", where: "Appearance: Functions", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#functions", desc: "Gives a screen without the strip along the Deskbar's edge." },
 		{ name: "r5_settings_apply_prefs_overlay()", kind: "function", where: "Appearance: Functions", header: "<R5UI.h>", lib: "libr5ui.so", href: "appearance-effects.html#functions", desc: "Applies the Settings wrench overlay to a bitmap." },
 		{ name: "r5_settings_open_page()", kind: "function", where: "Settings modules", header: "<R5UI.h>", lib: "libr5ui.so", href: "settings-modules.html#open-page", desc: "Opens Settings on one page, also when it already runs." },
 		{ name: "sockaddr_l2cap_le", kind: "struct", where: "Bluetooth Kit", header: "<R5Bluetooth.h>", lib: "libr5bt.so", href: "bluetooth-kit.html#le-l2cap", desc: "Socket address for Bluetooth Low Energy L2CAP." },

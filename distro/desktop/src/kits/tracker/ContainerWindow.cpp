@@ -66,6 +66,11 @@ All rights reserved.
 #include <PopUpMenu.h>
 #include <Roster.h>
 #include <Screen.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <R5UI.h>
+// SPDX-SnippetEnd
 #include <StackOrHeapArray.h>
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -1436,6 +1441,12 @@ BContainerWindow::ResizeToFit()
 {
 	BScreen screen(this);
 	BRect screenFrame(screen.Frame());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// beside the Deskbar, as BWindow::Zoom()
+	r5_screen_work_area(screen.ID(), &screenFrame);
+// SPDX-SnippetEnd
 
 	screenFrame.InsetBy(5, 5);
 	BMessage decoratorSettings;
@@ -1455,6 +1466,18 @@ BContainerWindow::ResizeToFit()
 	// move frame left top on screen
 	BPoint leftTop(frame.LeftTop());
 	leftTop.ConstrainTo(screenFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// room for the smallest window, also when it was behind the Deskbar
+	float minWidth;
+	float minHeight;
+	GetSizeLimits(&minWidth, NULL, &minHeight, NULL);
+	leftTop.x = std::max(screenFrame.left,
+		std::min(leftTop.x, screenFrame.right - minWidth));
+	leftTop.y = std::max(screenFrame.top,
+		std::min(leftTop.y, screenFrame.bottom - minHeight));
+// SPDX-SnippetEnd
 	frame.OffsetTo(leftTop);
 
 	// resize to extent size
