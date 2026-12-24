@@ -186,7 +186,6 @@ SmartTabView::AddTab(BView* target, BTab* tab)
 		// beside the Deskbar, as BWindow::Zoom()
 		BRect area = screen.Frame();
 		r5_screen_work_area(screen.ID(), &area);
-// SPDX-SnippetEnd
 		if (Window()->DecoratorFrame().Height() + 2 * TabHeight()
 				< area.Height()) {
 			if (Window()->Frame().bottom + TabHeight()
@@ -196,6 +195,7 @@ SmartTabView::AddTab(BView* target, BTab* tab)
 
 			Window()->ResizeBy(0, TabHeight());
 		}
+// SPDX-SnippetEnd
 
 		// Adapt scroll bar if there is one
 		if (fScrollView != NULL) {
@@ -228,7 +228,6 @@ SmartTabView::RemoveTab(int32 index)
 		// beside the Deskbar, as BWindow::Zoom()
 		BRect area = screen.Frame();
 		r5_screen_work_area(screen.ID(), &area);
-// SPDX-SnippetEnd
 		if (Window()->DecoratorFrame().Height() + 2 * TabHeight()
 				< area.Height()) {
 			if (Window()->Frame().bottom
@@ -237,6 +236,7 @@ SmartTabView::RemoveTab(int32 index)
 			}
 			Window()->ResizeBy(0, -TabHeight());
 		}
+// SPDX-SnippetEnd
 
 		// Adapt scroll bar if there is one
 		if (fScrollView != NULL) {
