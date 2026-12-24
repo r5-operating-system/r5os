@@ -145,6 +145,24 @@ pci_root_resume(void* /*cookie*/)
 }
 
 
+/*!	As pci_write_config(), which notes that an old-style driver uses the
+	device. This one is for ACPI: the firmware's methods are not a driver.
+*/
+static void
+pci_root_write_config(uint8 virtualBus, uint8 device, uint8 function,
+	uint16 offset, uint8 size, uint32 value)
+{
+	uint8 bus;
+	uint8 domain;
+	if (gPCI->ResolveVirtualBus(virtualBus, &domain, &bus) == B_OK)
+		gPCI->WriteConfig(domain, bus, device, function, offset, size, value);
+	else {
+		// there is no PCI controller yet
+		pci_write_config(virtualBus, device, function, offset, size, value);
+	}
+}
+
+
 struct pci_root_module_info gPCIRootModule = {
 	{
 		{
@@ -165,6 +183,6 @@ struct pci_root_module_info gPCIRootModule = {
 	},
 
 	&pci_read_config,
-	&pci_write_config
+	&pci_root_write_config
 };
 // SPDX-SnippetEnd

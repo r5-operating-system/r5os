@@ -857,6 +857,12 @@ pci_write_config(uint8 virtualBus, uint8 device, uint8 function, uint16 offset,
 	if (gPCI->ResolveVirtualBus(virtualBus, &domain, &bus) != B_OK)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (offset == PCI_command)
+		gPCI->NoteOldModuleUse(domain, bus, device, function);
+	// SPDX-SnippetEnd
 	gPCI->WriteConfig(domain, bus, device, function, offset, size, value);
 }
 
@@ -4282,7 +4288,7 @@ PCI::CheckSleep(char* reason, size_t size)
 }
 
 
-/*!	An old-style driver programs this device (pci_module.cpp). */
+/*!	An old-style driver programs this device (pci_write_config(), MSI). */
 void
 PCI::NoteOldModuleUse(uint8 domain, uint8 bus, uint8 _device, uint8 function)
 {
