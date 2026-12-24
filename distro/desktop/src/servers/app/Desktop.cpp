@@ -1290,7 +1290,18 @@ Desktop::Activate()
 		// of the main screen they landed on that screen). That was the
 		// main screen: every window moves to its real place, and hears
 		// B_SCREEN_CHANGED with the frame of its screen.
-		if (fVirtualScreen.CountScreens() > 1
+		// The same goes for one screen that has another mode now: after a
+		// start that was the mode of Sign in, and not the person's own.
+		bool newMode = false;
+		if (Screen* screen = fVirtualScreen.ScreenAt(
+				fVirtualScreen.R5MainIndex())) {
+			display_mode mode;
+			screen->GetMode(mode);
+			newMode = mode.virtual_width != fHiddenMode.virtual_width
+				|| mode.virtual_height != fHiddenMode.virtual_height
+				|| mode.space != fHiddenMode.space;
+		}
+		if (newMode || fVirtualScreen.CountScreens() > 1
 			|| fVirtualScreen.R5Origin() != r5HiddenOrigin)
 			_R5PlaceWindowsOnShow(r5HiddenOrigin);
 		// A window that was shown while the desktop was hidden and is on no
