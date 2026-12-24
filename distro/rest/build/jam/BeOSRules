@@ -256,6 +256,13 @@ rule ResComp
 	SEARCH on $(2) += $(SEARCH_SOURCE) ;
 	MakeLocateArch $(1) ;
 	Depends $(1) : $(2) <build>rc ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+	# jam does not notice a changed action: without this, resources that were
+	# compiled before keep the version text from before ResComp1 changed.
+	Depends $(1) : [ FDirName $(HAIKU_BUILD_RULES_DIR) BeOSRules ] ;
+# SPDX-SnippetEnd
 	LocalClean clean : $(1) ;
 	ResComp1 $(1) : <build>rc $(2) ;
 }

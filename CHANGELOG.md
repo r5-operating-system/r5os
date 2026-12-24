@@ -23,7 +23,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **The USB stick and CD.** The volume name is `r5-2026.1-x86_64`, the EFI partition is "R5 ESP", the page on it is R5's own, and a Mac shows the stick without Haiku's leaf (`scripts/generate-volume-icon.py`). The folder KEYS with Haiku's Secure Boot keys is gone.
 - **Browsers.** WebPositive starts with two bookmarks, the R5 site and the R5Book, and opens on the R5 site. Haiku's bookmarks and its welcome pages are not installed any more. Aomi's start page has no Haiku tile.
 - **Printer test page.** It shows the pebble in place of Haiku's leaf, drawn with `r5_pebble_bitmap()` in the dots of the printer, at most 600 per inch.
-- **Get info.** About 50 of Haiku's files start their version text with "Haiku". One rule leaves that word out for all of them when their resources are compiled (`ResComp1` in R5's copy of `BeOSRules`). Copyrights are not touched.
+- **Get info.** About 50 of Haiku's files start their version text with "Haiku". One rule leaves that word out for all of them when their resources are compiled (`ResComp1` in R5's copy of `BeOSRules`). Copyrights are not touched. The first build of this kept the old texts in the shared tree: jam does not compile a resource file again when only the rule for it changed. `ResComp` now makes every resource depend on `BeOSRules` itself, so a change of that file compiles all resources again, once.
 - **Packages.** The summaries and descriptions of the system's own packages say R5. Vendor, packager and package names stay.
 - **Translations.** Haiku's own catalogs say R5 for these texts too, in all their languages (`scripts/catalogs.py`, `docs/TRANSLATIONS.md`).
 - **New check.** `product-name` in `scripts/check-pr-policy.py` fails a pull request that adds "Haiku" or "BeOS" to a text a person sees under `distro/`. The exceptions are in `scripts/check-product-name-allow.tsv`, each with its reason.
@@ -32,7 +32,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Limits.** An installed system keeps its disk name, its bookmarks and a start page a person chose. "All Be File System disks" and "Haiku's own window decorator." are translated in Dutch, German and French; other languages show them in English.
 
-**Tested.** The changed C++ files pass R5's compiler with `-fsyntax-only`, except `fatfixname.cpp`, whose headers need the real build; the C and assembler files were not compiled. The volume name and the version text rule were run with the real `jam` and `rc`, and the bookmark files with `resattr`. The translation step ran twice on Haiku's catalogs: 78 texts the first time, 0 the second. The tests of the policy check pass. Not built, not started in QEMU, nothing printed.
+**Tested.** The changed C++ files pass R5's compiler with `-fsyntax-only`, except `fatfixname.cpp`, whose headers need the real build; the C and assembler files were not compiled. The volume name and the version text rule were run with the real `jam` and `rc`, and the bookmark files with `resattr`. The translation step ran twice on Haiku's catalogs: 78 texts the first time, 0 the second. The tests of the policy check pass. The new dependency was tried with the real `jam` and `rc` in a folder of its own: compiled with Haiku's rule, then with R5's (the texts changed), then again (nothing to do); without the dependency the old text stayed. No page printed, and the stick was not looked at on a Mac.
 
 ## 2026-12-24 - BFS: a write that stops early no longer cuts off the end of a file
 
