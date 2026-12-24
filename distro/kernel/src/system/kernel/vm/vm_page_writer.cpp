@@ -126,6 +126,10 @@ struct PageWriteResult {
 		// a write failed, even if its pages were written one by one after all
 	bool		skippedFailedPages = false;
 		// there are pages whose last write failed, and they were not tried
+	bool		partial = false;
+		// there are pages the file system wrote only in part (VM_PAGE_WRITTEN_IN_PART)
+	uint32		firstPartialPage = UINT32_MAX;
+		// the first of them, when all are of one cache
 	PageWriteFailures* failures = NULL;
 		// when to give up; NULL: Finish() decides for its run
 };
@@ -341,6 +345,30 @@ PageWriteWrapper::Done(status_t result, PageWriteResult& counts)
 	fPage->busy = false;
 		// Set unbusy and notify later by hand.
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (result == VM_PAGE_WRITTEN_IN_PART && fPage->busy_io
+		&& !fCache->temporary) {
+		counts.partial = true;
+		counts.firstPartialPage = min_c(counts.firstPartialPage,
+			(uint32)fPage->cache_offset);
+
+		// It stays modified, behind the others, so that they are written in
+		// between.
+		fPage->modified = true;
+		vm_page_set_state(fPage, PAGE_STATE_MODIFIED);
+		vm_page_requeue(fPage, true, NULL);
+
+		fPage->busy_io = false;
+		DEBUG_PAGE_ACCESS_END(fPage);
+
+		fCache->NotifyPageEvents(fPage, PAGE_EVENT_NOT_BUSY);
+		fIsActive = false;
+		return;
+	}
+	// SPDX-SnippetEnd
+
 	if (!fPage->busy_io) {
 		// The busy_io flag was cleared. That means the cache tried to remove
 		// the page while we were trying to write it. Let the cache handle the rest.
@@ -555,7 +583,7 @@ note_write(PageWriteFailures& failures, status_t status, bigtime_t started)
 {
 	if (status == B_OK)
 		failures.Written();
-	else if (status != B_NO_MEMORY)
+	else if (status != B_NO_MEMORY && status != VM_PAGE_WRITTEN_IN_PART)
 		failures.Failed(status, started, system_time());
 }
 
@@ -577,7 +605,8 @@ finish_transfer(PageWriteTransfer& transfer, PageWriteWrapper* wrappers,
 {
 	VMCache* cache = transfer.Cache();
 	const uint32 count = transfer.PageCount();
-	const bool writeAlone = transfer.Status() != B_OK && count > 1
+	const bool writeAlone = transfer.Status() != B_OK
+		&& transfer.Status() != VM_PAGE_WRITTEN_IN_PART && count > 1
 		&& !cache->temporary;
 
 	if (transfer.Status() != B_OK)
@@ -835,6 +864,8 @@ ModifiedPageQueue::_PageWriter()
 	// SPDX-License-Identifier: MIT
 	PageWriteRetry retry;
 	uint32 unloggedFailures = 0;
+	bool goOn = false;
+		// the last run has pages that were written only in part
 	status_t lastError = B_OK;
 	bigtime_t lastFailureLog = -kFailureLogInterval;
 
@@ -865,6 +896,7 @@ ModifiedPageQueue::_PageWriter()
 		PageWriteResult result;
 		pendingRun->Finish(result);
 		pendingRun = NULL;
+		goOn = result.partial;
 
 		if (result.recovered > 0)
 			retry.Recovered(system_time());
@@ -874,7 +906,7 @@ ModifiedPageQueue::_PageWriter()
 			logFailures();
 		}
 
-		if (result.written == 0)
+		if (result.written == 0 && !result.partial)
 			pagesSinceLastSuccessfulWrite += pendingPagesSeen;
 		else
 			pagesSinceLastSuccessfulWrite = 0;
@@ -906,6 +938,7 @@ ModifiedPageQueue::_PageWriter()
 		retry.Update(failedPages, system_time());
 
 		if (queue.Count() < kNumPages + failedPages && !retry.MayTry()
+			&& !goOn
 			&& sUnderQuotaCondition.EntriesCount() == 0) {
 			// nothing urgent: complete the writes before sleeping
 			if (pendingRun != NULL) {
@@ -1249,7 +1282,7 @@ write_modified_page_range_synchronously(struct VMCache* cache,
 	}
 
 	uint32 position = firstPage;
-	while (!result.failures->ShouldStop()) {
+	while (!result.failures->ShouldStop() && !result.partial) {
 		// Always look the position up again: the pages may have changed while
 		// the cache was unlocked.
 		PageWriteTransfer transfer;
@@ -1309,7 +1342,7 @@ write_modified_page_range_in_runs(PageWriterRun* runs, struct VMCache* cache,
 	uint32 position = firstPage;
 	bool atEnd = false;
 	bool lastRunWritten = false;
-	while (!atEnd && !result.failures->ShouldStop()) {
+	while (!atEnd && !result.failures->ShouldStop() && !result.partial) {
 		PageWriterRun& run = runs[nextRun];
 		run.PrepareNextRun();
 
@@ -1379,10 +1412,12 @@ write_modified_page_range_in_runs(PageWriterRun* runs, struct VMCache* cache,
 	\return An error when a page of the range could not be written. That page
 		is still modified, so the next call tries it again and fails again.
 		After too many errors the rest of the range is not tried at all.
+		B_INTERRUPTED or B_TIMED_OUT when a page was written only in part and
+		this did not go on with it, see PageWriteFailures.
 		Pages that \a _failures wants to be skipped are no error.
 		Pages that are busy are skipped: the page writer may be writing them.
 		Who must know how that ends calls vm_page_wait_for_writes() after this,
-		without a file system lock held.
+		or vm_page_write_back_range() instead, without a file system lock held.
 */
 status_t
 vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
@@ -1422,17 +1457,100 @@ vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
 			break;
 		}
 
-		if (runs != NULL) {
-			write_modified_page_range_in_runs(runs, cache, firstPage, endPage,
-				testMapModifications, failedPages, result);
-		} else {
-			write_modified_page_range_synchronously(cache, firstPage, endPage,
-				testMapModifications, failedPages, result);
+		uint32 position = firstPage;
+		bool again = false;
+		while (true) {
+			const bigtime_t started = system_time();
+			result.partial = false;
+			result.firstPartialPage = UINT32_MAX;
+
+			if (runs != NULL) {
+				write_modified_page_range_in_runs(runs, cache, position,
+					endPage, testMapModifications, failedPages, result);
+			} else {
+				write_modified_page_range_synchronously(cache, position,
+					endPage, testMapModifications, failedPages, result);
+			}
+
+			if (!result.partial || result.failures->ShouldStop())
+				break;
+
+			// Go on with the first page that needs more work. It can take very
+			// long until it is written, so not without an end.
+			if (_failures != NULL) {
+				if (again)
+					_failures->WrittenInPart(system_time() - started);
+				if (!_failures->MayGoOn()) {
+					result.error = B_TIMED_OUT;
+					break;
+				}
+			}
+			if (thread_is_interrupted(thread_get_current_thread(),
+					B_CAN_INTERRUPT)) {
+				result.error = B_INTERRUPTED;
+				break;
+			}
+			position = result.firstPartialPage;
+			again = true;
 		}
+		if (result.partial)
+			break;
 	}
 
 	delete[] runs;
 	return result.error;
+}
+
+
+/*!	Like vm_page_write_modified_page_range(), but when this returns B_OK, all
+	pages of the range that were modified at the time of the call are on the
+	disk. That includes those that were busy and that the other function skips:
+	the page writer was writing them, or a program was reading them.
+	The cache must be locked; it is unlocked while this writes and waits.
+	The caller must not hold a lock that writing or reading a page needs.
+	It ends, because it looks at each page once: what a program changes after
+	that, through mmap(), is not waited for.
+*/
+status_t
+vm_page_write_back_range(struct VMCache* cache, uint32 firstPage,
+	uint32 endPage, PageWriteFailures* failures)
+{
+	status_t status = vm_page_write_modified_page_range(cache, firstPage,
+		endPage, true, failures);
+
+	uint32 position = firstPage;
+	while (status == B_OK) {
+		// what was busy before, or is still (or again) modified
+		VMCachePagesTree::Iterator it
+			= cache->pages.GetIterator(position, true, true);
+		vm_page* page;
+		while ((page = it.Next()) != NULL && page->cache_offset < endPage) {
+			if (page->busy || page->write_failed
+				|| vm_test_map_modification(page)) {
+				break;
+			}
+		}
+		if (page == NULL || page->cache_offset >= endPage)
+			break;
+
+		position = page->cache_offset;
+		if (page->busy) {
+			// Look at it again after that: whether it was written shows only
+			// then.
+			cache->WaitForPageEvents(page, PAGE_EVENT_NOT_BUSY, true);
+			continue;
+		}
+
+		if (page->write_failed && failures != NULL
+			&& failures->SkipsFailedPages()) {
+			return B_IO_ERROR;
+		}
+		status = vm_page_write_modified_page_range(cache, position,
+			position + 1, true, failures);
+		position++;
+	}
+
+	return status;
 }
 
 

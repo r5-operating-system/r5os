@@ -623,6 +623,18 @@ test_sync()
 		}
 	}
 
+	// pages that are written only in part: with a limit for all files together
+	{
+		PageWriteFailures failures;
+		failures.WrittenInPart(PageWriteFailures::kMaxPartialTime - 1);
+		CHECK(failures.MayGoOn());
+		failures.BeginFile();
+		failures.WrittenInPart(1);
+		CHECK(!failures.MayGoOn());
+		CHECK(!failures.ShouldStop());
+		CHECK(!PageWriteFailures(true).MayGoOn());
+	}
+
 	// low memory: what is known to fail is not tried
 	{
 		Disk disk;

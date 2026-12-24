@@ -1120,6 +1120,28 @@ VMCache::WriteModified(PageWriteFailures* failures)
 /*!	Whether the cache has pages the disk does not have, or that are being
 	written (or read) right now.
 */
+/*!	Like WriteModified(), but when this returns B_OK, everything that was
+	modified at the time of the call is on the disk, also what the page writer
+	was writing then. A file system calls this before it writes metadata that
+	says that the data is there.
+	See vm_page_write_back_range(): the caller must not hold a lock that
+	writing or reading a page needs.
+*/
+status_t
+VMCache::WriteBack(PageWriteFailures* failures)
+{
+	if (temporary)
+		return B_OK;
+
+	Lock();
+	status_t status = vm_page_write_back_range(this, 0,
+		(virtual_end + B_PAGE_SIZE - 1) >> PAGE_SHIFT, failures);
+	Unlock();
+
+	return status;
+}
+
+
 /*!	Waits for the pages that Resize() took out of the cache while they were
 	being written (or read). Nobody finds them in the cache any more, but their
 	old contents are still on the way to the disk. If the file grows again and
