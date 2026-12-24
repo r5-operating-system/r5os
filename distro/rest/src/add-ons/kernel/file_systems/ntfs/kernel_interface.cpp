@@ -367,14 +367,20 @@ fs_write_fs_info(fs_volume* _volume, const struct fs_info* info, uint32 mask)
 	such an old page could be written after new data at the same place. So before
 	the lock is free, and the file can grow again, this waits for them.
 
-	fs_write_pages() needs volume::lock: it must be free when this ends. Declare
-	this before the MutexLocker of the volume.
+	The file cache gets the new size only then, too: file_cache_set_size() can
+	wait for a page that is being copied from or to a program, and when that
+	memory is a mapped NTFS file, its page needs volume::lock to be read.
+
+	fs_read_pages() and fs_write_pages() need volume::lock: it must be free when
+	this ends. Neither needs vnode::size_lock. Declare this before the
+	MutexLocker of the volume.
 */
 class SizeLocker {
 public:
 	SizeLocker(vnode* node, bool lock = true)
 		:
 		fNode(lock ? node : NULL),
+		fSize(-1),
 		fShorter(false)
 	{
 		if (fNode != NULL)
@@ -392,13 +398,15 @@ public:
 		if (size < fNode->size)
 			fShorter = true;
 		fNode->size = size;
-		file_cache_set_size(fNode->file_cache, size);
+		fSize = size;
 	}
 
 	void Unlock()
 	{
 		if (fNode == NULL)
 			return;
+		if (fSize >= 0)
+			file_cache_set_size(fNode->file_cache, fSize);
 		if (fShorter)
 			file_cache_wait_for_removed_pages(fNode->file_cache);
 		mutex_unlock(&fNode->size_lock);
@@ -407,6 +415,7 @@ public:
 
 private:
 	vnode*	fNode;
+	s64		fSize;
 	bool	fShorter;
 };
 // SPDX-SnippetEnd
@@ -809,7 +818,11 @@ fs_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat, uint
 	const uid_t euid = geteuid();
 
 	const bool isOwnerOrRoot = (euid == 0 || euid == (uid_t)node->uid);
-	const bool hasWriteAccess = fs_access(_volume, _node, W_OK);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	const bool hasWriteAccess = fs_access(_volume, _node, W_OK) == B_OK;
+	// SPDX-SnippetEnd
 
 	if ((mask & B_STAT_SIZE) != 0 && node->size != stat->st_size) {
 		if ((node->mode & S_IFDIR) != 0)
