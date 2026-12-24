@@ -63,13 +63,9 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static const bigtime_t kNothingToWriteBreak = 100 * 1000;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-// How long the page writer leaves a page alone that it wrote only in part.
-static const bigtime_t kWrittenInPartBreak = 1000;
-// SPDX-SnippetEnd
 	// how long the page writer rests when it cannot write any page now
+static const bigtime_t kWrittenInPartBreak = 1000;
+	// how long it leaves a page alone that it wrote only in part
 static const bigtime_t kFailureLogInterval = 10 * 1000 * 1000;
 // SPDX-SnippetEnd
 
@@ -1545,8 +1541,8 @@ vm_page_write_back_range(struct VMCache* cache, uint32 firstPage,
 	bool partial = false;
 		// the page at the position was written only in part while this waited
 	while (status == B_OK) {
-		// what is being written, or is still (or again) modified; not what is
-		// only read
+		// what is on its way to or from the disk, or is still (or again)
+		// modified
 		VMCachePagesTree::Iterator it
 			= cache->pages.GetIterator(position, true, true);
 		vm_page* page;

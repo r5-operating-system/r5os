@@ -968,6 +968,10 @@ VMCache::MoveAllPages(VMCache* fromCache)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2008-2011 Ingo Weinhold
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*!	Waits until one or more events happened for a given page which belongs to
 	this cache.
 	The cache must be locked. It will be unlocked by the method. \a relock
@@ -997,12 +1001,9 @@ VMCache::WaitForPageEvents(vm_page* page, uint32 events, bool relock)
 	if (relock)
 		Lock();
 
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	return waiter.events;
-	// SPDX-SnippetEnd
 }
+// SPDX-SnippetEnd
 
 
 /*!	Makes this cache the source of the \a consumer cache,
