@@ -95,6 +95,13 @@ public:
 
 			bool				IsLaunching() const;
 			void				SetLaunching(bool launching);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bool				WillBeLaunched(const Finder& finder,
+									ConditionContext& context) const;
+			void				CancelPendingLaunchData();
+// SPDX-SnippetEnd
 
 			status_t			HandleGetLaunchData(BMessage* message);
 			status_t			GetMessenger(BMessenger& messenger);

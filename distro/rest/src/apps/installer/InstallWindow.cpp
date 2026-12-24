@@ -2544,11 +2544,21 @@ InstallWindow::QuitRequested()
 		_AskToStop();
 		return false;
 	}
-	if (fDone) {
-		// The installation is complete: closing the window restarts.
+	if (fDone && !ShuttingDown()) {
+		// The installation is complete: closing the window restarts. When
+		// Shut down in the pill closes it, the computer goes off (#5915).
 		_Restart();
 		return false;
 	}
 	be_app->PostMessage(B_QUIT_REQUESTED);
 	return true;
+}
+
+
+/*static*/ bool
+InstallWindow::ShuttingDown()
+{
+	bool inProgress = false;
+	return BRoster::Private().IsShutDownInProgress(&inProgress) == B_OK
+		&& inProgress;
 }
