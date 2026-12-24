@@ -460,7 +460,7 @@ private:
 			void				_ReturnSharedImages();
 			bool				_RestartAfterReset();
 			// 7 Dec 2026 (audit 3.1, 3.7, A3-3): the reset ladder
-			bool				_ClimbLadder(const char* failure,
+			bool				_ClimbLadder(int32 failedGeneration,
 									bool* _ownFailure);
 			bool				_MoveToShared(bool* _ownFailure);
 	static	bool				_RebuildShared(Desktop* desktop,
@@ -678,7 +678,15 @@ private:
 	// M11 review: the teams that hold or wait for the direct screen
 	// (LockDirectScreen); the pause ends when none is left
 			int32				fDirectScreenWanted;
+			// #5907: the failure the compose loop handles next, and the
+			// device it happened on. Set by _ReportFailure() from any
+			// thread, taken by _TakeFailure(), both under fFailureLock (a
+			// last lock: its holder takes no other). fDeviceMoved: another
+			// desktop made the next device; that is not a failure.
+			BLocker				fFailureLock;
 			const char*	volatile fFailure;
+			int32				fFailureGeneration = 0;
+			int32				fDeviceMoved = 0;
 			// M11 review: a compose job outlived its fence limit and the
 			// grace after it; its memory is never freed (the GPU may still
 			// read or write it), and the device is not torn down.
@@ -686,19 +694,27 @@ private:
 
 			// M12: Skia draws the windows (gpu_draw true). The compose
 			// thread runs its work; fDrawFailure says the switch to the
-			// CPU mode came from the drawing (decision 8).
+			// CPU mode came from the drawing (decision 8); it goes with
+			// fFailure, under fFailureLock.
 			SkiaGpu*			fSkia;
 			bool				fDrawFailure;
 			bool				fSharedDevice;
-			// 7 Dec 2026 (audit 3.1): the shared device this one is on
+			// 7 Dec 2026 (audit 3.1): the shared device this one is on.
+			// Written by the compose thread, under fFailureLock (#5907).
 			int32				fSharedGeneration = 0;
 			thread_id			fDrawThread;
 			sem_id				fDrawSem;
 			volatile bool		fDrawQuit;
-			void				_NotifySharedDrawFailure(const char* reason);
+			void				_NotifySharedDrawFailure(const char* reason,
+									int32 generation);
+			void				_NotifyDeviceMoved();
+			void				_ReportFailure(const char* reason,
+									int32 generation, bool draw = false);
+			const char*			_TakeFailure(int32& _generation);
+			void				_ForgetOldDevice();
 	static	void				_SharedSkiaWake(void* cookie);
 	static	status_t			_SharedDrawThread(void* data);
-	static	void				_SharedDrawLoop();
+	static	void				_SharedDrawLoop(int32 generation);
 
 			// Start splash. fSplashHolding is cleared by the compose thread
 			// only; fSplashAsked is set by WindowDrawn() from any thread.

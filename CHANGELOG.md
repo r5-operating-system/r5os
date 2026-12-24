@@ -12,6 +12,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Graphics: the desktop keeps working after a GPU hang
+
+**Problem.** After one GPU hang the desktop left the GPU for the rest of the session, on AMD and on Intel. After two hangs on Intel app_server crashed and the desktop stopped in the debugger ([#5907](https://github.com/r5-operating-system/r5os/issues/5907)).
+
+**Cause of the crash.** `Painter::Bounds()` computed `width() - 1` on AGG's unsigned width. A window without a buffer has the width 0, so its bounds were 4294967295 wide, every region was inside them, and `DrawingEngine::FillRegion()` wrote through a NULL row.
+
+**Cause of leaving the GPU.**
+
+- AMD: libdrm gives every device of a program the same open file. After a reset the kernel makes no context for that file any more, and app_server keeps its old device, so `vkCreateDevice` failed for the restart every time.
+- Both: one hang is reported by several threads. A report that came after the restart was counted against the new device and used up the next step of the ladder. A drawing run that the ladder itself had stopped was reported as the failure "draw".
+- The compositor also took things along to the new device: the frame it was waiting for, "the GPU is busy", and the buffers of a compare (`gpu_debug`).
+- A restart that ended on Lavapipe did not count as Skia CPU, so a failure there tried Skia CPU once more.
+
+**What changed.**
+
+- A Painter without a buffer has no bounds and fills nothing. A buffer that cannot be used no longer leaves the one before in place, and a clip region set in between is used. `ReadBitmap()` and `CopyRect()` had the same subtraction and now stop when the buffer has no pixels.
+- Each failure names the device it happened on; one of an earlier device is logged and dropped. The rule stays: one restart, then Skia CPU, then Painter.
+- libdrm 2.4.134-12: a new device does not share an open file that a reset lost.
+- The log tells the causes apart: who saw the failure and on which device, why the GPU did not come back, and the result of `vkCreateDevice`.
+
+**Tested.** On the host, with the real `Painter.cpp` (`scripts/test-painter-detached.sh`): the old file fails five of the six cases, one with a segment violation; the new file passes all six. The libdrm host test gets a file of its own after a reset; without the patch it gets the lost one. The changed app_server files compile with the cross compiler. **Not tested:** nothing of this has run in R5 yet. The QEMU check is `scripts/gpu-ladder-guest.sh`; staying on the GPU after a hang needs a GPU.
+
+**Limits.** The Intel log does not show whether the new device failed as well after the first hang. If it did, the log now says so (`device 1`).
+
 ## 2026-12-23 - Writan: the watermark is in the PDF and on paper
 
 **Problem.** A watermark showed in the window, but not in a PDF and not on paper ([#5889](https://github.com/r5-operating-system/r5os/issues/5889)).
