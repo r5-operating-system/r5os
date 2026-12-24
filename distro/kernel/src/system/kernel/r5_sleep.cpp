@@ -130,12 +130,16 @@ struct sleep_request {
 	int32				driver_count;
 	bool				memory_kept;
 	bool				slept;
+	int32				failed_wakes;
+	char				first_failed[R5_SLEEP_REASON_LENGTH];
 	bigtime_t			start;
 };
 
 
 static HookList sHooks;
 static CheckList sChecks;
+static r5_early_sleep_hook sEarlyHook;
+static void* sEarlyHookCookie;
 static mutex sHookLock = MUTEX_INITIALIZER("r5 sleep hooks");
 	// Held while the lists are read or changed, never while a hook runs.
 static rw_lock sSleepLock = RW_LOCK_INITIALIZER("r5 sleep");
@@ -636,6 +640,22 @@ mark_sleep(void* _request)
 }
 
 
+/*!	A device that did not come back: the others and the programs go on, and
+	the caller hears it.
+*/
+static void
+note_wake(sleep_request* request, const char* name, status_t status)
+{
+	INFO("woke %s: %s\n", name, strerror(status));
+	if (status == B_OK)
+		return;
+	if (request->failed_wakes++ == 0) {
+		snprintf(request->first_failed, sizeof(request->first_failed),
+			"%s did not come back: %s", name, strerror(status));
+	}
+}
+
+
 static void
 resume_drivers(sleep_request* request)
 {
@@ -648,7 +668,7 @@ resume_drivers(sleep_request* request)
 			driver.data, true, false, R5_SLEEP_HOOK_LIMIT);
 			// It has a worker for sure (suspend_devices()), so the hook ran.
 		driver.asleep = false;
-		INFO("woke %s: %s\n", driver.name, strerror(status));
+		note_wake(request, driver.name, status);
 		if (status == B_TIMED_OUT)
 			driver.stuck = true;
 	}
@@ -656,7 +676,7 @@ resume_drivers(sleep_request* request)
 
 
 static void
-resume_hooks()
+resume_hooks(sleep_request* request)
 {
 	// sSleepLock is write-locked: the list does not change
 	HookList::Iterator iterator = sHooks.GetIterator();
@@ -667,7 +687,7 @@ resume_hooks()
 			(void*)hook->hook, hook->cookie, true, false, R5_SLEEP_HOOK_LIMIT,
 			&hook->uses);
 		hook->asleep = false;
-		INFO("woke %s: %s\n", hook->name, strerror(status));
+		note_wake(request, hook->name, status);
 	}
 }
 
@@ -719,7 +739,7 @@ suspend_devices(void* _request)
 			snprintf(request->reason, sizeof(request->reason),
 				"%s did not go to sleep: %s", hook->name, strerror(status));
 			release_memory(request);
-			resume_hooks();
+			resume_hooks(request);
 			return status;
 		}
 		hook->asleep = true;
@@ -748,7 +768,7 @@ suspend_devices(void* _request)
 	if (status != B_OK) {
 		release_memory(request);
 		resume_drivers(request);
-		resume_hooks();
+		resume_hooks(request);
 	}
 	return status;
 }
@@ -759,7 +779,7 @@ resume_devices(void* _request)
 {
 	release_memory((sleep_request*)_request);
 	resume_drivers((sleep_request*)_request);
-	resume_hooks();
+	resume_hooks((sleep_request*)_request);
 }
 
 
@@ -815,6 +835,14 @@ sleep_thread(void* _request)
 	} else {
 		INFO("everything runs again, +%" B_PRId64 " ms\n",
 			(system_time() - request->start) / 1000);
+	}
+	if (request->failed_wakes > 0) {
+		INFO("%" B_PRId32 " of the devices did not come back, the first: %s\n",
+			request->failed_wakes, request->first_failed);
+		if (status == B_OK) {
+			strlcpy(request->reason, request->first_failed,
+				sizeof(request->reason));
+		}
 	}
 	sWorkers.Retire();
 	return status;
@@ -952,6 +980,24 @@ r5_unregister_sleep_hook(r5_sleep_hook hook, void* cookie)
 	}
 	delete found;
 	return B_OK;
+}
+
+
+void
+r5_set_early_sleep_hook(r5_early_sleep_hook hook, void* cookie)
+{
+	WriteLocker sleepLocker(sSleepLock);
+	sEarlyHook = hook;
+	sEarlyHookCookie = cookie;
+}
+
+
+/*!	The thread that asked for the sleep has sSleepLock. */
+status_t
+r5_call_early_sleep_hook(bool resume, const char** message)
+{
+	return sEarlyHook != NULL
+		? sEarlyHook(sEarlyHookCookie, resume, message) : B_OK;
 }
 
 

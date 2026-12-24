@@ -230,7 +230,7 @@ Where power work uses the UEFI runtime services:
 
 ### What is built (S3, round 1, 24 Dec 2026)
 
-The generic S3 path is in the kernel, **off by default**. Settings, the lid and the power button do not use it: `CanSleep()` stays false and Sleep stays gray. It compiles, and its order, its calls with a limit and its clock arithmetic are tested on a host. It has not run in QEMU or on a computer; `CHANGELOG.md` has the state of the tests.
+The generic S3 path is in the kernel, **off by default**. Settings, the lid and the power button do not use it: `CanSleep()` stays false and Sleep stays gray. It compiles, and its order, its calls with a limit and its clock arithmetic are tested on a host. In QEMU S3 was entered and left, but the devices did not come back yet. It has not run on a computer. `CHANGELOG.md` has the state of the tests.
 
 - **Turning it on:** the driver settings file `/boot/system/settings/kernel/drivers/sleep` with the line `s3 true`. It is read at every request.
 - **Asking for it:** `BPowerRoster::Sleep()`, an admin request to the power service, or the command `r5sleep [--wake <seconds>]`.
@@ -262,6 +262,9 @@ The calls into the drivers and to the disk run in worker threads (`r5_sleep_work
 
 From parking until the other processors run again, interrupts are off on the first processor and the others are halted. A processor stops in its idle loop (`cpu_idle()`), not in the interrupt that asks for it. There it holds no lock: `acquire_spinlock()` handles messages while it waits, so in an interrupt it could hold one. The first processor handles messages, too, while it waits for the others to stop. A processor that is started again claims its start before it takes a lock, and is not reset after that.
 
+- **The way to the PCI configuration comes back first.** The memory window for it (MMCONFIG) is set up by a register of the host bridge, which the firmware has to write again. `r5_early_sleep_hook` is called right after the wake, before ACPI's methods. The x86 PCI controller compares the host bridge's ID through the window with the one before the sleep (`r5_pci_window.h`). When it is right, it writes nothing. When it is not, as with SeaBIOS in QEMU, it writes the lost chipset registers back through the I/O ports 0xcf8 and 0xcfc, from a table with the `q35` computer only. When the window stays away on any computer, the ports are used from then on; they reach the first 256 bytes of each device.
+- **A resume hook does not trust its first read.** Where nothing answers, a read gives 0 or all ones, and a wait for a bit to clear ends at once. So each hook first compares something that it knows: the PCI bus manager the ID and then the addresses it wrote, AHCI its version, xHCI its capability registers, virtio its status bits. It returns an error when that is wrong. The others are woken all the same, the syslog has "sleep: N of the devices did not come back", and the reason in `B_POWER_DID_WAKE` names the first one. Its "status" is still `B_OK`: the computer slept.
+- **No log line under the scheduler's locks.** Taking a processor away moves its interrupts while the big scheduler lock is held. Nothing below that may write to the syslog or release a semaphore: both wake a thread, which needs the lock. The line "msi: vector ... moved" is written by a timer a moment later.
 - **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is removed after the wake, and that is written to the disk before the programs go on. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`.
 - **Drivers that sleep and wake:** PCI, AHCI, NVMe, xHCI with the input devices and disks on its own ports, PS/2 keyboard and mouse, the wired network cards that use the FreeBSD layer, virtio disk and network over PCI, and the graphics of QEMU (framebuffer and VESA driver on that one card).
 - **Virtual machines:** NVMM switches the processor's extension on when something first looks into `/dev/misc`. It switches it off for the sleep and on again after it. While a virtual machine is open the computer stays awake.
@@ -285,6 +288,7 @@ What runs with sleep off, too:
 - the kernel keeps a copy of the microcode update it loaded;
 - at the start it reads which registers the processor has (CPUID, the MTRR capabilities) and looks for the mark;
 - the way out of the kernel tests one more thread flag, and the idle loop reads one number;
+- the syslog line about an MSI interrupt that moved to another processor comes from a timer, and an interrupt that cannot move no longer stops a processor from being turned off;
 - drivers register their hooks, and one that goes away waits for a hook that ran out of its time;
 - the PCI bus manager notes that an old-style driver wrote the command register of a device. A driver of the device manager uses the PCI module of its parent node, never the old module, or it is noted, too;
 - NVMe and virtio disk requests pass a gate, and AHCI, xHCI, virtio and the power button look whether the computer sleeps;

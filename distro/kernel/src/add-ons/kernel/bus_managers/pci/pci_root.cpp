@@ -140,8 +140,7 @@ pci_root_suspend(void* /*cookie*/, int32 /*state*/)
 static status_t
 pci_root_resume(void* /*cookie*/)
 {
-	gPCI->RestoreConfiguration();
-	return B_OK;
+	return gPCI->RestoreConfiguration();
 }
 
 

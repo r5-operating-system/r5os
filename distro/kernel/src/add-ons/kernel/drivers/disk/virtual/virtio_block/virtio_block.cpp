@@ -693,8 +693,24 @@ static status_t
 virtio_block_resume(void* _cookie)
 {
 	virtio_block_driver_info* info = (virtio_block_driver_info*)_cookie;
+
+	// The bus manager has started the device. Is it there, with the same size?
+	status_t status = B_OK;
+	uint64 capacity = 0;
+	if (info->virtio_queue != NULL) {
+		status = info->virtio->read_device_config(info->virtio_device,
+			offsetof(struct virtio_blk_config, capacity), &capacity,
+			sizeof(capacity));
+		if (status == B_OK && capacity != info->config.capacity) {
+			ERROR("the disk has %" B_PRIu64 " blocks after the sleep, not %"
+				B_PRIu64 "\n", capacity, info->config.capacity);
+			status = B_DEV_NOT_READY;
+		}
+	}
+
+	// (also after an error: a request then fails, it does not hang)
 	info->sleepGate.Open();
-	return B_OK;
+	return status;
 }
 // SPDX-SnippetEnd
 

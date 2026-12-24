@@ -185,7 +185,7 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void			SaveConfiguration();
-			void			RestoreConfiguration();
+			status_t		RestoreConfiguration();
 			status_t		CheckSleep(char* reason, size_t size);
 			void			NoteOldModuleUse(uint8 domain, uint8 bus,
 								uint8 device, uint8 function);
@@ -228,9 +228,9 @@ private:
 			// SPDX-License-Identifier: MIT
 			void			_SaveConfiguration(PCIBus* bus);
 			void			_SaveDeviceConfiguration(PCIDev* device);
-			void			_RestoreConfiguration(PCIBus* bus,
+			status_t		_RestoreConfiguration(PCIBus* bus,
 								bigtime_t end);
-			void			_RestoreDeviceConfiguration(PCIDev* device,
+			status_t		_RestoreDeviceConfiguration(PCIDev* device,
 								bigtime_t end);
 			bool			_RestoreConfig(PCIDev* device, uint16 offset,
 								uint8 size, uint32 value);

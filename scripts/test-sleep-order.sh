@@ -5,8 +5,9 @@
 # Host test of the parts of a sleep that need no hardware: the order of the
 # steps and the way back, the calls with a limit, a processor that answers late,
 # the clock, the gate in front of a disk, what the programs hear, which
-# drivers of the device tree can sleep, what usb_disk decides after a wake, and the NVMe controller code with a controller that is
-# played (docs/POWER.md, section 6). What it does not run is in
+# drivers of the device tree can sleep, the way to the PCI configuration, what
+# usb_disk decides after a wake, and the NVMe controller code with a controller
+# that is played (docs/POWER.md, section 6). What it does not run is in
 # scripts/sleep-host/sleep_order_test.cpp. Takes about fifteen seconds.
 #
 # HAIKU=<folder>: the Haiku tree, for the unchanged files of the NVMe driver,
@@ -24,6 +25,7 @@ cp "$root/distro/kernel/headers/private/kernel/r5_sleep_order.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_sleep_gate.h" \
 	"$root/distro/kernel/headers/private/kernel/r5_rtc.h" \
 	"$root/distro/kernel/headers/private/system/r5_sleep_request.h" \
+	"$root/distro/kernel/src/add-ons/kernel/busses/pci/x86/r5_pci_window.h" \
 	"$root/distro/power/lib/PowerTell.h" \
 	"$root/distro/power/server/power_sleep.h" \
 	"$root/distro/power/server/power_sleep.cpp" \

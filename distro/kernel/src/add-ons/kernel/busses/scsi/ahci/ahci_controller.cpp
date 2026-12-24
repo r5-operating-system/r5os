@@ -141,6 +141,12 @@ AHCIController::Init()
 		return B_ERROR;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fVersion = fRegs->vs;
+	// SPDX-SnippetEnd
+
 	// make sure interrupts are disabled
 	fRegs->ghc &= ~GHC_IE;
 	FlushPostedWrites();
@@ -375,6 +381,10 @@ AHCIController::_EnableJMicronAHCI()
 }
 
 
+static const bigtime_t kWakeLimit = 15000000;
+	// for a disk to spin up; with the rest under R5_SLEEP_HOOK_LIMIT
+
+
 /*!	Before the computer sleeps. Takes every port for itself, so no request
 	reaches the hardware until Resume(), and lets the disks write what is in
 	their caches and park. No lock is held while it waits, and all ports
@@ -394,7 +404,7 @@ AHCIController::Suspend()
 		if (status != B_OK) {
 			dprintf("ahci: port %d does not go to sleep: %s\n", i,
 				strerror(status));
-			_WakePorts(i);
+			_WakePorts(i, kWakeLimit);
 			return status;
 		}
 	}
@@ -415,6 +425,18 @@ AHCIController::Resume()
 {
 	_EnableJMicronAHCI();
 
+	const uint32 version = fRegs->vs;
+	if (version != fVersion) {
+		// Every other read means nothing either: a register that reads as 0
+		// looks like a reset that is done. The requests fail now, instead of
+		// after the time a disk may take.
+		dprintf("ahci: the registers do not answer after the sleep: version "
+			"%#" B_PRIx32 ", not %#" B_PRIx32 "\n", version, fVersion);
+		fAsleep = false;
+		_WakePorts(fPortCount, 0);
+		return B_DEV_NOT_READY;
+	}
+
 	fRegs->ghc &= ~GHC_IE;
 	FlushPostedWrites();
 	status_t status = ResetController();
@@ -432,25 +454,23 @@ AHCIController::Resume()
 	FlushPostedWrites();
 
 	// Also when the reset failed: a request then fails, it does not hang.
-	status_t portStatus = _WakePorts(fPortCount);
+	status_t portStatus = _WakePorts(fPortCount, kWakeLimit);
 	return status != B_OK ? status : portStatus;
 }
 
 
-/*!	Wakes the first \a count ports together. A disk may take
-	kWakeLimit to spin up, which is under R5_SLEEP_HOOK_LIMIT with the rest.
+/*!	Wakes the first \a count ports together and gives their disks at most
+	\a limit to spin up.
 */
 status_t
-AHCIController::_WakePorts(int count)
+AHCIController::_WakePorts(int count, bigtime_t limit)
 {
-	static const bigtime_t kWakeLimit = 15000000;
-
 	for (int i = 0; i < count; i++) {
 		if (fPort[i] != NULL)
 			fPort[i]->StartWake();
 	}
 
-	const bigtime_t end = system_time() + kWakeLimit;
+	const bigtime_t end = system_time() + limit;
 	while (true) {
 		const bigtime_t now = system_time();
 		bool ready = true;

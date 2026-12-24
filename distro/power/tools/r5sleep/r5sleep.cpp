@@ -64,8 +64,10 @@ public:
 				fStatus = message->GetInt32("status", B_ERROR);
 				fReason = message->GetString("reason", "");
 				if (fPrint) {
-					printf("did wake: %s\n", fStatus == B_OK
-						? "slept" : fReason.String());
+					printf("did wake: %s%s%s\n", fStatus == B_OK
+						? "slept" : "", fStatus == B_OK
+						&& fReason.Length() > 0 ? ", but " : "",
+						fReason.String());
 					fflush(stdout);
 				}
 				release_sem(fWoken);
@@ -185,6 +187,7 @@ main(int argc, char** argv)
 			reason.Length() > 0 ? reason.String() : strerror(status));
 		return 1;
 	}
-	printf("r5sleep: slept and woke\n");
+	printf("r5sleep: slept and woke%s%s\n",
+		reason.Length() > 0 ? ", but " : "", reason.String());
 	return 0;
 }

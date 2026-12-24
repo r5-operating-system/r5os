@@ -264,6 +264,8 @@ sleep_hook(void* cookie, bool resume)
 	device_t root = (device_t)cookie;
 	device_t child = NULL;
 	status_t status = B_OK;
+	pci_info* info;
+	uint32 id, command;
 	int32 i;
 
 	if (!resume) {
@@ -290,6 +292,20 @@ sleep_hook(void* cookie, bool resume)
 			sDownForSleep[i] = true;
 		}
 		return B_OK;
+	}
+
+	// Most resume methods return nothing useful. They are not called for a card
+	// that is not there or has no registers; its interface stays down.
+	info = get_device_pci_info(root);
+	id = gPci->read_pci_config(info->bus, info->device, info->function,
+		PCI_vendor_id, 4);
+	command = gPci->read_pci_config(info->bus, info->device, info->function,
+		PCI_command, 2);
+	if (id != (((uint32)info->device_id << 16) | info->vendor_id)
+		|| (command & (PCI_command_io | PCI_command_memory)) == 0) {
+		dprintf("%s: the card does not answer after the sleep: it is %#x, "
+			"command %#x\n", gDriverName, (unsigned)id, (unsigned)command);
+		return B_DEV_NOT_READY;
 	}
 
 	while ((child = list_get_next_item(&root->children, child)) != NULL) {
@@ -322,6 +338,13 @@ sleep_hook(void* cookie, bool resume)
 			sDownForSleep[i] = false;
 		}
 		ifp->if_ioctl(ifp, SIOCSIFFLAGS, NULL);
+		if ((ifp->if_flags & IFF_UP) != 0
+			&& (ifp->if_drv_flags & IFF_DRV_RUNNING) == 0) {
+			dprintf("%s: the interface does not start after the sleep\n",
+				gDriverName);
+			if (status == B_OK)
+				status = B_ERROR;
+		}
 		IFF_UNLOCKGIANT(ifp);
 	}
 	return status;

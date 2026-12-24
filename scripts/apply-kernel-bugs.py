@@ -113,6 +113,7 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/busses/pci/ecam/ECAMPCIControllerACPI.cpp",
         "src/add-ons/kernel/busses/pci/x86/X86PCIController.cpp",
         "src/add-ons/kernel/busses/pci/x86/X86PCIController.h",
+        "src/add-ons/kernel/busses/pci/x86/r5_pci_window.h",
         "src/add-ons/kernel/busses/pci/x86/kernel_interface.cpp",
         "src/system/kernel/vm/vm_page_writer.cpp",
         # R5: a page whose write failed is marked, tried again alone, and

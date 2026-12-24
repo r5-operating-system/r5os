@@ -394,6 +394,16 @@ VirtioDevice::Resume()
 {
 	fController->set_status(fCookie, VIRTIO_CONFIG_STATUS_ACK);
 	fController->set_status(fCookie, VIRTIO_CONFIG_STATUS_DRIVER);
+
+	// It has to show these two: a device that is gone shows 0 or all ones.
+	const uint8 state = fController->get_status(fCookie);
+	const uint8 expected = VIRTIO_CONFIG_STATUS_ACK
+		| VIRTIO_CONFIG_STATUS_DRIVER;
+	if ((state & (expected | VIRTIO_CONFIG_STATUS_FAILED)) != expected) {
+		ERROR("the device does not answer after the sleep, its status is %#x\n",
+			state);
+		return B_DEV_NOT_READY;
+	}
 	if (!fDriverReady)
 		return B_OK;
 

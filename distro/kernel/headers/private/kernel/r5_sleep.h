@@ -76,7 +76,17 @@ void r5_sleep_refuse(char* reason, size_t size, const char* format, ...)
 	// person sees the first one, the syslog has them all. The text is English
 	// and has no final period.
 
+typedef status_t (*r5_early_sleep_hook)(void* cookie, bool resume,
+			const char** message);
+void r5_set_early_sleep_hook(r5_early_sleep_hook hook, void* cookie);
+	// For the PCI host bridge only; there is one, NULL takes it away. It runs
+	// on the boot processor as the last thing before the sleep and the first
+	// after it, before ACPI's methods, with interrupts off and the other
+	// processors stopped: it takes no lock but a spinlock of its own and
+	// writes no log. message: a constant text that the kernel logs later.
+
 // Private to the kernel
+status_t r5_call_early_sleep_hook(bool resume, const char** message);
 status_t r5_sleep_init(struct kernel_args* args);
 	// after the boot volume is mounted; sees whether the last wake failed
 void r5_sleep_trap_thread(void);

@@ -25,7 +25,10 @@
 
 typedef int32_t int32;
 typedef uint64_t uint64;
+#define B_COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
+
 typedef uint8_t uint8;
+typedef uint16_t uint16;
 typedef int32 sem_id;
 typedef uint32_t uint32;
 typedef int64_t bigtime_t;

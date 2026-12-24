@@ -43,7 +43,9 @@ enum power_change {
 		// you are done
 	B_POWER_DID_WAKE			= 6,
 		// follows every B_POWER_WILL_SLEEP: int32 "status", B_OK after a
-		// sleep; otherwise the computer stayed awake, string "reason"
+		// sleep; otherwise the computer stayed awake, string "reason".
+		// After a sleep "reason" is only there when a device did not come
+		// back, and names it
 	B_POWER_HOLDS_CHANGED		= 7
 		// added 15 Dec 2026: a program took or dropped a hold
 		// (BPowerKit::BPowerHold); read GetHolds() again

@@ -1260,6 +1260,18 @@ virtio_net_resume(void* _cookie)
 	info->asleep = false;
 	mutex_unlock(&info->txLock);
 
+	if ((info->features & VIRTIO_NET_F_MAC) != 0) {
+		ether_address_t address = {};
+		info->virtio->read_device_config(info->virtio_device,
+			offsetof(struct virtio_net_config, mac), &address,
+			sizeof(address));
+		if (memcmp(&address, &info->macaddr, sizeof(address)) != 0) {
+			ERROR("the device does not answer after the sleep, or it is "
+				"another one\n");
+			return B_DEV_NOT_READY;
+		}
+	}
+
 	// a reset forgets what the control queue has set
 	status_t status = B_OK;
 	if (info->promiscuous)

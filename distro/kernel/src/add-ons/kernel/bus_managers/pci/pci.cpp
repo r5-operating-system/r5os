@@ -3904,19 +3904,27 @@ PCI::SaveConfiguration()
 }
 
 
-void
+/*!	Returns an error when one of the devices did not come back or did not take
+	its configuration; the others are restored all the same.
+*/
+status_t
 PCI::RestoreConfiguration()
 {
 	// One limit for all: a device that was pulled out does not answer.
 	bigtime_t end = system_time() + 2000000;
+	status_t result = B_OK;
 	for (uint8 i = 0; i < fDomainCount; i++) {
-		if (fDomainData[i].bus != NULL)
-			_RestoreConfiguration(fDomainData[i].bus, end);
+		if (fDomainData[i].bus == NULL)
+			continue;
+		status_t status = _RestoreConfiguration(fDomainData[i].bus, end);
+		if (result == B_OK)
+			result = status;
 	}
 
 	// Give the devices time to become ready again before their drivers
 	// start talking to them.
 	snooze(100000);
+	return result;
 }
 
 
@@ -3925,7 +3933,8 @@ PCI::_SaveDeviceConfiguration(PCIDev* device)
 {
 	for (uint16 i = 0; i < B_COUNT_OF(device->saved_config); i++)
 		device->saved_config[i] = ReadConfig(device, i * 4, 4);
-	device->config_saved = (device->saved_config[0] & 0xffff) != 0xffff;
+	const uint16 vendor = device->saved_config[0] & 0xffff;
+	device->config_saved = vendor != 0xffff && vendor != 0;
 
 	// Stop the device from asserting PME while the system sleeps:
 	// waking from devices is not supported yet, and a device that keeps
@@ -3954,16 +3963,24 @@ PCI::_SaveConfiguration(PCIBus* bus)
 }
 
 
-void
+status_t
 PCI::_RestoreConfiguration(PCIBus* bus, bigtime_t end)
 {
+	status_t result = B_OK;
 	for (PCIDev* device = bus->child; device != NULL; device = device->next) {
+		status_t status = B_OK;
 		if (device->config_saved)
-			_RestoreDeviceConfiguration(device, end);
+			status = _RestoreDeviceConfiguration(device, end);
+		if (result == B_OK)
+			result = status;
 
-		if (device->child != NULL)
-			_RestoreConfiguration(device->child, end);
+		if (device->child != NULL) {
+			status = _RestoreConfiguration(device->child, end);
+			if (result == B_OK)
+				result = status;
+		}
 	}
+	return result;
 }
 
 
@@ -4022,15 +4039,21 @@ PCI::_RestoreMSIX(PCIDev* device, uint8 capability)
 }
 
 
-void
+status_t
 PCI::_RestoreDeviceConfiguration(PCIDev* device, bigtime_t end)
 {
-	// Wait until the device responds again.
-	while ((ReadConfig(device, PCI_vendor_id, 2) & 0xffff) == 0xffff) {
+	// Wait until the device responds again. Only its own ID is an answer:
+	// where nothing answers a read gives all ones, or 0 when the window to the
+	// configuration itself is gone.
+	uint32 id;
+	while ((id = ReadConfig(device, PCI_vendor_id, 4))
+			!= device->saved_config[0]) {
 		if (system_time() > end) {
-			dprintf("PCI: %u:%u:%u.%u did not come back after the sleep\n",
-				device->domain, device->bus, device->device, device->function);
-			return;
+			dprintf("PCI: %u:%u:%u.%u did not come back after the sleep: it "
+				"is %#010" B_PRIx32 ", not %#010" B_PRIx32 "\n",
+				device->domain, device->bus, device->device, device->function,
+				id, device->saved_config[0]);
+			return B_DEV_NOT_READY;
 		}
 		snooze(10000);
 	}
@@ -4080,6 +4103,26 @@ PCI::_RestoreDeviceConfiguration(PCIDev* device, bigtime_t end)
 				stopped = true;
 			}
 			WriteConfig(device, offset, size, value);
+		}
+	}
+
+	// Did it take that? With another address it must not answer at all: that
+	// can belong to another device.
+	for (int32 i = 0; i < rangeCount; i++) {
+		if (ranges[i].size != 4 || ranges[i].first == PCI_rom_base)
+			continue;
+		for (uint16 offset = ranges[i].first; offset <= ranges[i].last;
+				offset += 4) {
+			const uint32 value = ReadConfig(device, offset, 4);
+			if (value == saved_config32(device, offset))
+				continue;
+			dprintf("PCI: %u:%u:%u.%u did not take its configuration back "
+				"after the sleep: register %#x is %#010" B_PRIx32 ", not %#010"
+				B_PRIx32 "\n", device->domain, device->bus, device->device,
+				device->function, offset, value,
+				saved_config32(device, offset));
+			WriteConfig(device, PCI_command, 2, 0);
+			return B_IO_ERROR;
 		}
 	}
 
@@ -4145,6 +4188,16 @@ PCI::_RestoreDeviceConfiguration(PCIDev* device, bigtime_t end)
 	}
 
 	_RestoreConfig(device, PCI_command, 2, saved_config16(device, PCI_command));
+	const uint16 command = ReadConfig(device, PCI_command, 2);
+	const uint16 decode = PCI_command_io | PCI_command_memory
+		| PCI_command_master;
+	if (((command ^ saved_config16(device, PCI_command)) & decode) != 0) {
+		dprintf("PCI: %u:%u:%u.%u does not turn on again after the sleep: "
+			"command %#x, not %#x\n", device->domain, device->bus,
+			device->device, device->function, command,
+			saved_config16(device, PCI_command));
+		return B_IO_ERROR;
+	}
 
 	capability = saved_capability(device, PCI_cap_id_msix);
 	if (capability != 0)
@@ -4165,6 +4218,7 @@ PCI::_RestoreDeviceConfiguration(PCIDev* device, bigtime_t end)
 	uint16 errors = ReadConfig(device, PCI_status, 2) & 0xf900;
 	if (errors != 0)
 		WriteConfig(device, PCI_status, 2, errors);
+	return B_OK;
 }
 // SPDX-SnippetEnd
 

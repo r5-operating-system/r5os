@@ -228,7 +228,8 @@ private:
 			void				_SetInterruptModeration();
 			void				_StopEndpoints();
 			void				_ResetCommandRing();
-			void				_ResetResumeDevices();
+			status_t			_ResetResumeDevices();
+			status_t			_GiveUpResume(status_t status);
 			status_t			_ResetResumeDevice(xhci_device* device,
 									uint8 port, bigtime_t deadline);
 			status_t			_ConfigureResetDevice(xhci_device* device,
@@ -450,6 +451,9 @@ private:
 			// that no command is on its way when the controller stops.
 			bool				fAsleep;
 			bool				fSwitchedPorts;
+			uint32				fCapabilities[2];
+				// the first registers and HCSPARAMS1, to know after a
+				// sleep that the registers answer
 			// SPDX-SnippetEnd
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors

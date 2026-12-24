@@ -43,7 +43,7 @@ private:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void			_EnableJMicronAHCI();
-			status_t		_WakePorts(int count);
+			status_t		_WakePorts(int count, bigtime_t limit);
 			// SPDX-SnippetEnd
 			void			FlushPostedWrites();
 
@@ -70,6 +70,8 @@ private:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	bool					fAsleep;
+	uint32					fVersion;
+		// to know after a sleep that the registers answer
 	// SPDX-SnippetEnd
 	AHCIPort *				fPort[32];
 

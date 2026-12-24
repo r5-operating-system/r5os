@@ -18,7 +18,8 @@ enum {
 		// can the computer sleep now? B_OK, or an error and the reason
 	R5_SLEEP_ENTER	= 1,
 		// sleep. Returns after the wake, or when the sleep did not happen.
-		// The reason then names the step or the driver.
+		// The reason then names the step or the driver. After a wake it names
+		// the first device that did not come back, or is empty.
 	R5_SLEEP_ALLOW	= 2
 		// an administrator turned sleep on again after a failed wake
 };

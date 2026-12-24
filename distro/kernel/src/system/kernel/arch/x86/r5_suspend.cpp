@@ -1008,6 +1008,7 @@ arch_sleep_enter(uint32 wakeAfter)
 
 	bool slept = false;
 	bool entered = false;
+	const char* message = NULL;
 	if (status == B_OK) {
 		INFO("entering S3 with %" B_PRId32 " processors\n", cpuCount);
 
@@ -1037,6 +1038,7 @@ arch_sleep_enter(uint32 wakeAfter)
 
 			if (alarm)
 				set_rtc_alarm(wakeAfter);
+			r5_call_early_sleep_hook(false, &message);
 
 			sSlept = true;
 			entered = true;
@@ -1056,6 +1058,11 @@ arch_sleep_enter(uint32 wakeAfter)
 			// The firmware may have left the old interrupt controllers open.
 			out8(0xff, 0x21);
 			out8(0xff, 0xa1);
+
+			// Before anything reads the configuration of a PCI device or an
+			// ACPI register: _WAK and the methods after it do. An error comes
+			// back from the PCI bus manager when it restores the devices.
+			r5_call_early_sleep_hook(true, &message);
 		}
 
 		restart_cpus(cpuCount, slept);
@@ -1080,6 +1087,8 @@ arch_sleep_enter(uint32 wakeAfter)
 		}
 		restore_interrupts(state);
 	}
+	if (message != NULL)
+		INFO("%s\n", message);
 
 	if (prepared)
 		sACPI->leave_sleep_state(ACPI_POWER_STATE_SLEEP_S3, false);

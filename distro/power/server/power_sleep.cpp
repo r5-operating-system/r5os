@@ -115,9 +115,10 @@ PowerSleep::_Sleep()
 	char text[R5_SLEEP_REASON_LENGTH] = "";
 	status_t status = _kern_r5_sleep(R5_SLEEP_ENTER, fWakeAfter, text,
 		sizeof(text));
-	if (status == B_OK)
-		syslog(LOG_INFO, "power_daemon: slept and woke\n");
-	else {
+	if (status == B_OK) {
+		syslog(LOG_INFO, "power_daemon: slept and woke%s%s\n",
+			text[0] != '\0' ? ", but " : "", text);
+	} else {
 		if (text[0] == '\0')
 			strlcpy(text, strerror(status), sizeof(text));
 		syslog(LOG_INFO, "power_daemon: stayed awake: %s\n", text);
@@ -132,7 +133,8 @@ PowerSleep::_Sleep()
 	BMessage wake(kMsgPowerChanged);
 	wake.AddInt32("change", B_POWER_DID_WAKE);
 	wake.AddInt32("status", status);
-	if (status != B_OK)
+	if (text[0] != '\0')
 		wake.AddString("reason", text);
+			// after a wake: a device that did not come back
 	fListener->DidWake(wake);
 }

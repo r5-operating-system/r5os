@@ -428,7 +428,16 @@ ps2_sleep_hook(void* /*cookie*/, bool resume)
 		bool enabled;
 		ps2_setup_active_multiplexing(&enabled);
 	}
-	status_t status = ps2_setup_command_byte(true);
+	// A command without an answer does not show whether anything is there.
+	uint8 commandByte;
+	status_t status = ps2_command(PS2_CTRL_READ_CMD, NULL, 0, &commandByte, 1);
+	if (status != B_OK) {
+		INFO("ps2: the controller does not answer after the sleep: %s\n",
+			strerror(status));
+	}
+	status_t setupStatus = ps2_setup_command_byte(true);
+	if (status == B_OK)
+		status = setupStatus;
 	ps2_flush();
 
 	ps2_keyboard_resume();

@@ -7,7 +7,8 @@
 // what the programs hear. Start: scripts/test-sleep-order.sh
 //
 // Of the kernel this is r5_sleep_order.h, r5_sleep_worker.h, r5_sleep_gate.h,
-// r5_sleep_drivers.h, r5_rtc.h, r5_usb.h and usb_disk_wake.h, with stand-ins for the kernel's
+// r5_sleep_drivers.h, r5_pci_window.h, r5_rtc.h, r5_usb.h and usb_disk_wake.h,
+// with stand-ins for the kernel's
 // locks, threads and condition variables. It does not run r5_sleep.cpp (which steps there are, writing the
 // volumes, stopping the programs, the checks, the mark for the next start),
 // r5_suspend.cpp and its assembly, the device manager, or any driver but one
@@ -18,9 +19,11 @@
 #include <algorithm>
 #include <atomic>
 #include <stdio.h>
+#include <string.h>
 #include <string>
 #include <vector>
 
+#include <r5_pci_window.h>
 #include <r5_rtc.h>
 #include <r5_sleep_drivers.h>
 #include <r5_sleep_gate.h>
@@ -978,6 +981,156 @@ test_tree_walk()
 }
 
 
+// The host bridge, LPC bridge and SMBus of a q35, 256 bytes each. The window
+// works while PCIEXBAR (0x60 of the bridge) is what it was at the start.
+struct chipset {
+	uint8	config[3][256] = {};
+	bool	portsWork = true;
+	bool	windowBroken = false;
+	uint32	nothing = 0;
+		// what a read gives where nothing answers
+	int		writes = 0;
+
+	chipset(uint32 bridge = 0x29c08086)
+	{
+		put(config[0], 0, bridge, 4);
+		put(config[1], 0, 0x29188086, 4);
+		put(config[2], 0, 0x29308086, 4);
+		put(config[0], 0x60, 0xb0000001, 4);
+		put(config[0], 0x64, 0, 4);
+		put(config[1], 0x40, 0x601, 4);
+		put(config[1], 0x44, 0x80, 1);
+		put(config[1], 0x60, 0x0b0a0b0a, 4);
+		put(config[1], 0x68, 0x0a0b0a0b, 4);
+		put(config[1], 0xf0, 0xfed1c001, 4);
+		put(config[2], 0x40, 1, 1);
+	}
+
+	// as ich9_lpc_reset() and mch_reset() of QEMU do
+	void Reset()
+	{
+		put(config[0], 0x60, 0, 4);
+		put(config[1], 0x40, 1, 4);
+		put(config[1], 0x44, 0, 1);
+		put(config[1], 0x60, 0x80808080, 4);
+		put(config[1], 0x68, 0x80808080, 4);
+		put(config[1], 0xf0, 0, 4);
+		put(config[2], 0x40, 0, 1);
+	}
+
+	uint32 ReadWindow(uint8 device, uint8 function, uint16 offset, uint8 size)
+	{
+		return !windowBroken && get(config[0], 0x60, 4) == 0xb0000001
+			? Read(device, function, offset, size) : nothing;
+	}
+
+	uint32 ReadPorts(uint8 device, uint8 function, uint16 offset, uint8 size)
+	{
+		return portsWork ? Read(device, function, offset, size) : 0xffffffff;
+	}
+
+	void WritePorts(uint8 device, uint8 function, uint16 offset, uint8 size,
+		uint32 value)
+	{
+		writes++;
+		uint8* space = Find(device, function);
+		if (portsWork && space != NULL)
+			put(space, offset, value, size);
+	}
+
+	uint32 Read(uint8 device, uint8 function, uint16 offset, uint8 size)
+	{
+		uint8* space = Find(device, function);
+		return space != NULL ? get(space, offset, size) : 0xffffffff;
+	}
+
+	uint8* Find(uint8 device, uint8 function)
+	{
+		if (device == 0 && function == 0)
+			return config[0];
+		if (device == 31 && (function == 0 || function == 3))
+			return config[function == 0 ? 1 : 2];
+		return NULL;
+	}
+
+	static void put(uint8* space, uint16 offset, uint32 value, uint8 size)
+	{
+		for (uint8 i = 0; i < size; i++)
+			space[offset + i] = value >> (i * 8);
+	}
+
+	static uint32 get(const uint8* space, uint16 offset, uint8 size)
+	{
+		uint32 value = 0;
+		for (uint8 i = 0; i < size; i++)
+			value |= (uint32)space[offset + i] << (i * 8);
+		return value;
+	}
+};
+
+
+static void
+test_pci_window()
+{
+	{
+		chipset q35;
+		const chipset before = q35;
+		R5PCIWindow<chipset> window(q35);
+		window.Save();
+		check(q35.writes == 0, "pci: nothing is written before the sleep");
+		check(window.Restore() == R5_PCI_WINDOW_KEPT && q35.writes == 0,
+			"pci: firmware that did its work: nothing is written");
+		for (uint32 nothing : { 0u, 0xffffffffu }) {
+			q35.Reset();
+			q35.nothing = nothing;
+			check(window.Restore() == R5_PCI_WINDOW_RESTORED,
+				"pci: a window that is gone comes back through the ports");
+			check(memcmp(q35.config, before.config, sizeof(q35.config)) == 0,
+				"pci: and every register the reset cleared with it");
+		}
+	}
+	{
+		chipset q35;
+		R5PCIWindow<chipset> window(q35);
+		window.Save();
+		q35.Reset();
+		q35.windowBroken = true;
+		check(window.Restore() == R5_PCI_WINDOW_PORTS,
+			"pci: a window that stays away leaves the ports");
+		q35.portsWork = false;
+		check(window.Restore() == R5_PCI_WINDOW_LOST,
+			"pci: without the ports the configuration is lost");
+	}
+	{
+		chipset other(0x14b51022);
+		R5PCIWindow<chipset> window(other);
+		window.Save();
+		other.config[0][0x60] = 0;
+		const uint8 kept = other.config[0][0x61];
+		check(window.Restore() == R5_PCI_WINDOW_PORTS
+				&& other.config[0][0x60] == 0 && other.config[0][0x61] == kept,
+			"pci: a host bridge that is not known is not written to");
+	}
+	{
+		chipset q35;
+		q35.portsWork = false;
+		R5PCIWindow<chipset> window(q35);
+		window.Save();
+		q35.Reset();
+		check(window.Restore() == R5_PCI_WINDOW_LOST && q35.writes == 0,
+			"pci: ports that never worked are not used");
+	}
+	{
+		chipset q35;
+		q35.windowBroken = true;
+		R5PCIWindow<chipset> window(q35);
+		window.Save();
+		check(window.Restore() == R5_PCI_WINDOW_KEPT && q35.writes == 0,
+			"pci: no host bridge to compare with: nothing is written");
+	}
+}
+
+
 int
 main()
 {
@@ -991,6 +1144,7 @@ main()
 	test_service();
 	test_usb_disk();
 	test_tree_walk();
+	test_pci_window();
 	printf("%s\n", sFailures == 0 ? "all passed" : "FAILED");
 	return sFailures == 0 ? 0 : 1;
 }

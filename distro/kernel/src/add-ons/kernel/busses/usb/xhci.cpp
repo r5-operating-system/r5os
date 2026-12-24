@@ -526,6 +526,13 @@ XHCI::XHCI(pci_info* info, pci_device_module_info* pci, pci_device* device,
 		B_PRIx32 " 3:0x%08" B_PRIx32 "\n", ReadCapReg32(XHCI_HCSPARAMS1),
 		ReadCapReg32(XHCI_HCSPARAMS2), ReadCapReg32(XHCI_HCSPARAMS3));
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCapabilities[0] = ReadCapReg32(XHCI_HCI_CAPLENGTH);
+	fCapabilities[1] = ReadCapReg32(XHCI_HCSPARAMS1);
+	// SPDX-SnippetEnd
+
 	uint32 cparams = ReadCapReg32(XHCI_HCCPARAMS);
 	if (cparams == 0xffffffff)
 		return;
@@ -1337,6 +1344,23 @@ XHCI::Suspend()
 }
 
 
+/*!	The controller does not run after a sleep. Commands and transfers keep
+	failing or waiting; nothing hangs in the controller. The devices are taken
+	away.
+*/
+status_t
+XHCI::_GiveUpResume(status_t status)
+{
+	Lock();
+	fAsleep = true;
+	Unlock();
+	for (uint32 i = 0; i < fPortCount; i++)
+		fPortLost[i] = true;
+	fStack->ContinueExplore();
+	return status;
+}
+
+
 /*!	After a sleep, and after a Suspend() that failed. The PCI configuration
 	and the MSI are back already.
 */
@@ -1345,19 +1369,24 @@ XHCI::Resume()
 {
 	TRACE_ALWAYS("resuming\n");
 
+	// A register that reads as 0 looks like a reset that is done and like a
+	// controller that runs. These two are never 0.
+	const uint32 version = ReadCapReg32(XHCI_HCI_CAPLENGTH);
+	const uint32 parameters = ReadCapReg32(XHCI_HCSPARAMS1);
+	if (version != fCapabilities[0] || parameters != fCapabilities[1]) {
+		TRACE_ERROR("the registers do not answer after the sleep: %#" B_PRIx32
+			" %#" B_PRIx32 ", not %#" B_PRIx32 " %#" B_PRIx32 "\n", version,
+			parameters, fCapabilities[0], fCapabilities[1]);
+		return _GiveUpResume(B_DEV_NOT_READY);
+	}
+
 	if (fSwitchedPorts)
 		_SwitchIntelPorts();
 
 	ControllerHalt();
 	status_t status = ControllerReset();
-	if (status != B_OK) {
-		// Commands and transfers keep failing or waiting; nothing hangs in
-		// the controller. The devices are taken away.
-		for (uint32 i = 0; i < fPortCount; i++)
-			fPortLost[i] = true;
-		fStack->ContinueExplore();
-		return status;
-	}
+	if (status != B_OK)
+		return _GiveUpResume(status);
 
 	WriteOpReg(XHCI_CONFIG, fSlotCount);
 	WriteOpReg(XHCI_STS, ReadOpReg(XHCI_STS));
@@ -1391,15 +1420,17 @@ XHCI::Resume()
 	WriteRunReg32(XHCI_IMAN(0), ReadRunReg32(XHCI_IMAN(0)) | IMAN_INTR_ENA);
 
 	WriteOpReg(XHCI_CMD, CMD_RUN | CMD_INTE | CMD_HSEE);
-	if (WaitOpBits(XHCI_STS, STS_HCH, 0) != B_OK)
+	if (WaitOpBits(XHCI_STS, STS_HCH, 0) != B_OK) {
 		TRACE_ERROR("HCH start up timeout after resume\n");
+		return _GiveUpResume(B_TIMED_OUT);
+	}
 
-	_ResetResumeDevices();
+	status = _ResetResumeDevices();
 
 	// The hub looks at the ports again: at those whose device is lost, and
 	// at what was plugged in or out meanwhile.
 	fStack->ContinueExplore();
-	return B_OK;
+	return status;
 }
 
 
@@ -1524,9 +1555,10 @@ XHCI::_LosePort(uint32 rootPort)
 	root port gets its old slot back and is reset, addressed and configured
 	again, its queued transfers continuing. Hubs and the devices behind
 	them, and devices that do not come back the same, are enumerated anew:
-	their ports report a connection change to the root hub.
+	their ports report a connection change to the root hub. An error means
+	that the controller does not carry out commands.
 */
-void
+status_t
 XHCI::_ResetResumeDevices()
 {
 	const bigtime_t deadline = system_time() + XHCI_WAKE_CONNECT_TIME;
@@ -1555,6 +1587,7 @@ XHCI::_ResetResumeDevices()
 	uint8 fillers[XHCI_MAX_DEVICES];
 	int32 fillerCount = 0;
 	int32 resumed = 0, lost = 0;
+	status_t result = B_OK;
 	for (int32 slot = 1; slot < XHCI_MAX_DEVICES; slot++) {
 		if (!used[slot])
 			continue;
@@ -1562,7 +1595,8 @@ XHCI::_ResetResumeDevices()
 		uint8 got = 0;
 		// (at most one round for each slot the controller has)
 		for (int32 tries = 0; tries < XHCI_MAX_DEVICES; tries++) {
-			if (EnableSlot(&got) != B_OK) {
+			result = EnableSlot(&got);
+			if (result != B_OK) {
 				got = 0;
 				break;
 			}
@@ -1609,6 +1643,7 @@ XHCI::_ResetResumeDevices()
 
 	TRACE_ALWAYS("after reset: %" B_PRId32 " devices set up again, %" B_PRId32
 		" enumerated anew\n", resumed, lost);
+	return result;
 }
 
 
