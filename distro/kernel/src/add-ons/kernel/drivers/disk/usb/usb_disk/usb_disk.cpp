@@ -2433,6 +2433,10 @@ usb_disk_wake(device_lun* lun, bigtime_t end)
 	while (true) {
 		const bigtime_t start = system_time();
 		status = usb_disk_test_unit_ready(lun);
+		if (status == B_OK) {
+			// (the only answer of a disk that does not know the other command)
+			status = usb_disk_update_capacity(lun, true);
+		}
 		// (another try can take as long as this one)
 		const bigtime_t now = system_time();
 		if (status == B_OK || lun->device->removed || now + now - start >= end)
@@ -2443,8 +2447,6 @@ usb_disk_wake(device_lun* lun, bigtime_t end)
 		snooze(100000);
 		mutex_lock(&lun->device->lock);
 	}
-	if (status == B_OK)
-		status = usb_disk_update_capacity(lun, true);
 	if (status != B_OK) {
 		TRACE_ALWAYS("%s is not ready after the sleep: %s\n", lun->name,
 			strerror(status));
