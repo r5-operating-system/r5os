@@ -14,6 +14,8 @@ import pathlib
 import shutil
 import subprocess
 
+import ext2_sync
+
 QUALITY = pathlib.Path(__file__).resolve().parent
 ROOT = QUALITY.parents[1]
 FILE_SYSTEMS = pathlib.Path("src/add-ons/kernel/file_systems")
@@ -22,7 +24,8 @@ FILE_SYSTEMS = pathlib.Path("src/add-ons/kernel/file_systems")
 WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
     file_cache_wait_for_removed_pages create_sem delete_sem acquire_sem
     acquire_sem_etc release_sem release_sem_etc find_thread
-    geteuid check_access_permissions""".split()
+    geteuid check_access_permissions
+    read_pos write_pos readv_pos writev_pos""".split()
 
 # haiku/src/add-ons/kernel/file_systems/fat/JamCommon
 FAT_SOURCES = """bsd/fs/msdosfs/msdosfs_iconv.c bsd/fs/msdosfs/msdosfs_conv.c
@@ -196,6 +199,12 @@ def build_shell(host, build: pathlib.Path, name: str, cc: str, cxx: str,
     if name == "bfs":
         parts += (bfs / "obj").glob("bfs_*.o")
     else:
+        if name == "ext2":
+            more_tests = QUALITY / "ext2-sync.cpp"
+            command, *_ = jobs[0]
+            jobs.append(([*command[:-3], str(more_tests), "-o",
+                str(folder / "obj" / "ext2-sync.o")], folder,
+                str(more_tests.relative_to(ROOT))))
         origin = stage(name, folder)
         compile_one = {"fat": compile_fat, "ext2": compile_ext2,
             "ntfs": compile_ntfs}[name]
@@ -278,9 +287,6 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
         if name == "ntfs":
             # Its create() never cuts a file.
             cases.remove(("-", "create", 0))
-        if name == "ext2":
-            # Its unmount panics when a file changed after a sync() (#5943).
-            cases.remove(("-", "sync", 0))
         if name != "fat":
             cases.append(("-", *LINK))
         if name in ("bfs", "fat"):
@@ -309,3 +315,5 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
                     f"generated/quality/cut-{name}/run")
             else:
                 result.passed.append(label)
+        if name == "ext2":
+            ext2_sync.run(host, binary, work, env, result)

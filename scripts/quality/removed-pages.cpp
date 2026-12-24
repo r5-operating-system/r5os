@@ -130,6 +130,14 @@ extern "C" fssh_status_t __real_fssh_acquire_sem_etc(fssh_sem_id id,
 extern "C" fssh_status_t __real_fssh_release_sem_etc(fssh_sem_id id,
 	int32_t count, uint32_t flags);
 extern "C" fssh_thread_id __real_fssh_find_thread(const char* name);
+extern "C" fssh_ssize_t __real_fssh_read_pos(int fd, fssh_off_t pos,
+	void* buffer, fssh_size_t count);
+extern "C" fssh_ssize_t __real_fssh_write_pos(int fd, fssh_off_t pos,
+	const void* buffer, fssh_size_t count);
+extern "C" fssh_ssize_t __real_fssh_readv_pos(int fd, fssh_off_t pos,
+	const struct fssh_iovec* vecs, int count);
+extern "C" fssh_ssize_t __real_fssh_writev_pos(int fd, fssh_off_t pos,
+	const struct fssh_iovec* vecs, int count);
 extern "C" fssh_status_t __real_fssh_check_access_permissions(int accessMode,
 	fssh_mode_t mode, fssh_gid_t nodeGroupID, fssh_uid_t nodeUserID);
 
@@ -261,6 +269,53 @@ extern "C" fssh_status_t
 __wrap_fssh_release_sem(fssh_sem_id id)
 {
 	return __wrap_fssh_release_sem_etc(id, 1, 0);
+}
+
+
+/*!	On the host these are an lseek() and then a read() or write(). Another thread
+	must not move the position in between, or the data ends up elsewhere on the
+	volume.
+*/
+static std::mutex&
+io_lock()
+{
+	static std::mutex lock;
+	return lock;
+}
+
+
+extern "C" fssh_ssize_t
+__wrap_fssh_read_pos(int fd, fssh_off_t pos, void* buffer, fssh_size_t count)
+{
+	std::lock_guard<std::mutex> locker(io_lock());
+	return __real_fssh_read_pos(fd, pos, buffer, count);
+}
+
+
+extern "C" fssh_ssize_t
+__wrap_fssh_write_pos(int fd, fssh_off_t pos, const void* buffer,
+	fssh_size_t count)
+{
+	std::lock_guard<std::mutex> locker(io_lock());
+	return __real_fssh_write_pos(fd, pos, buffer, count);
+}
+
+
+extern "C" fssh_ssize_t
+__wrap_fssh_readv_pos(int fd, fssh_off_t pos, const struct fssh_iovec* vecs,
+	int count)
+{
+	std::lock_guard<std::mutex> locker(io_lock());
+	return __real_fssh_readv_pos(fd, pos, vecs, count);
+}
+
+
+extern "C" fssh_ssize_t
+__wrap_fssh_writev_pos(int fd, fssh_off_t pos, const struct fssh_iovec* vecs,
+	int count)
+{
+	std::lock_guard<std::mutex> locker(io_lock());
+	return __real_fssh_writev_pos(fd, pos, vecs, count);
 }
 
 
@@ -657,7 +712,6 @@ check_after(int fd, fssh_off_t newSize)
 }
 
 
-/*!	ext2 never writes the change time: it is 0 there, and not looked at. */
 static fssh_status_t
 check_times(int fd, fssh_off_t newSize)
 {
@@ -686,8 +740,7 @@ check_times(int fd, fssh_off_t newSize)
 			(long long)stat.fssh_st_mtim.tv_sec);
 		status = FSSH_B_BAD_DATA;
 	}
-	if (stat.fssh_st_ctim.tv_sec != 0
-		&& stat.fssh_st_ctim.tv_sec < before - 2) {
+	if (stat.fssh_st_ctim.tv_sec < before - 2) {
 		printf("r5cut: the change time is %lld\n",
 			(long long)stat.fssh_st_ctim.tv_sec);
 		status = FSSH_B_BAD_DATA;
