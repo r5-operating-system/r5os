@@ -62,7 +62,6 @@ r5_sleep_run_steps(const r5_sleep_step* steps, int32 count, void* cookie,
 // answers (kParked). When the answer takes too long the boot processor takes
 // the request back (kCancelled); a processor that comes late sees that and
 // goes on with its work instead of halting for ever.
-//
 // The way back is the same the other way round. The boot processor starts one
 // (kStarting) and that one answers when it is through the trampoline
 // (kRunning). When that takes too long the boot processor takes the start back

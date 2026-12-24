@@ -3720,7 +3720,6 @@ vmx_wake(void)
 {
 	os_ipi_broadcast(vmx_change_cpu, (void *)true);
 }
-/* SPDX-SnippetEnd */
 
 const struct nvmm_impl nvmm_x86_vmx = {
 	.name = "x86-vmx",
@@ -3742,10 +3741,7 @@ const struct nvmm_impl nvmm_x86_vmx = {
 	.vcpu_setstate = vmx_vcpu_setstate,
 	.vcpu_getstate = vmx_vcpu_getstate,
 	.vcpu_run = vmx_vcpu_run,
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT */
 	.sleep = vmx_sleep,
 	.wake = vmx_wake
-/* SPDX-SnippetEnd */
 };
+/* SPDX-SnippetEnd */

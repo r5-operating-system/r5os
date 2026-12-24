@@ -895,18 +895,6 @@ ioapic_init(kernel_args* args)
 
 
 // SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*!	Whether the interrupts go through the I/O APICs, not through the old PIC. */
-bool
-ioapic_in_use()
-{
-	return sInUse;
-}
-// SPDX-SnippetEnd
-
-
-// SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
 // SPDX-License-Identifier: MIT
 // Both run on the boot processor with interrupts off, while the others are
@@ -939,6 +927,18 @@ ioapic_resume()
 				(current->saved_entries[i] & IO_APIC_INTERRUPT_MASKED) != 0);
 		}
 	}
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the interrupts go through the I/O APICs, not through the old PIC. */
+bool
+ioapic_in_use()
+{
+	return sInUse;
 }
 // SPDX-SnippetEnd
 

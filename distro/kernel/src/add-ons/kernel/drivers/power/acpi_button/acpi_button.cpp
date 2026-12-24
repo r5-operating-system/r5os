@@ -390,6 +390,9 @@ acpi_button_resume(void* /*cookie*/)
 // SPDX-SnippetEnd
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 driver_module_info acpi_button_driver_module = {
 	{
 		ACPI_BUTTON_MODULE_NAME,
@@ -404,13 +407,10 @@ driver_module_info acpi_button_driver_module = {
 	acpi_button_register_child_devices,
 	NULL,	// rescan
 	NULL,	// removed
-	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-	// SPDX-License-Identifier: MIT
 	&acpi_button_suspend,
 	&acpi_button_resume
-	// SPDX-SnippetEnd
 };
+// SPDX-SnippetEnd
 
 
 struct device_module_info acpi_button_device_module = {

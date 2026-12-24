@@ -2881,7 +2881,6 @@ svm_wake(void)
 {
 	os_ipi_broadcast(svm_change_cpu, (void *)true);
 }
-/* SPDX-SnippetEnd */
 
 const struct nvmm_impl nvmm_x86_svm = {
 	.name = "x86-svm",
@@ -2903,10 +2902,7 @@ const struct nvmm_impl nvmm_x86_svm = {
 	.vcpu_setstate = svm_vcpu_setstate,
 	.vcpu_getstate = svm_vcpu_getstate,
 	.vcpu_run = svm_vcpu_run,
-/* SPDX-SnippetBegin
- * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
- * SPDX-License-Identifier: MIT */
 	.sleep = svm_sleep,
 	.wake = svm_wake
-/* SPDX-SnippetEnd */
 };
+/* SPDX-SnippetEnd */
