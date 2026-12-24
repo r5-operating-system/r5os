@@ -12,6 +12,7 @@
 // SPDX-License-Identifier: MIT
 #include <file_cache.h>
 #include <thread.h>
+#include <vm/PageWriteFailures.h>
 #include <vm/vm_page.h>
 #include <vm/VMCache.h>
 // SPDX-SnippetEnd
@@ -764,6 +765,16 @@ has_unwritten_pages(Inode* inode, off_t from, off_t to)
 }
 
 
+//!	Whether something goes away when the inode is freed now.
+bool
+exfat_has_unsaved_data(Inode* inode)
+{
+	return inode->IsFile() && !inode->IsDeleted()
+		&& (inode->NeedsCommit()
+			|| has_unwritten_pages(inode, 0, inode->Size()));
+}
+
+
 static bool
 is_interrupted()
 {
@@ -1323,7 +1334,8 @@ exfat_write(fs_volume* _volume, fs_vnode* _node, void* _cookie, off_t pos,
 	file is gone (deleted, and not open or mapped any more): then nobody calls.
 
 	A bad sector in the gap keeps the data behind it from being written; there
-	is no way in exFAT to leave out a part.
+	is no way in exFAT to leave out a part. close() and fsync() return that
+	error.
 
 	The new length goes to the disk with the
 	next commit, after the data; a stick that is pulled before that still has
@@ -1562,45 +1574,78 @@ exfat_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 }
 
 
-status_t
-exfat_commit_inode(Inode* inode, bool flushDrive)
+/*!	Writes the data of a file to the disk, also what the page writer has in
+	hand at this time. The caller holds WriteLock() and nothing else: writing a
+	page needs MetaLock().
+
+	What write() left is below the valid length. That comes second, and what
+	was written through mmap() behind it first, because that moves the valid
+	length, and may have to stop (a large gap, a bad sector in it). The rest of
+	the file is committed all the same.
+
+	\param behind When to give up on the part behind the valid length.
+	\param failures When to give up on the other part.
+	\param _valid Up to there the data is on the disk, when this returns B_OK.
+	\param _behindStatus Whether the part behind the valid length is, too.
+*/
+static status_t
+write_file_data(Inode* inode, PageWriteFailures* behind,
+	PageWriteFailures* failures, uint64* _valid, status_t* _behindStatus)
 {
-	if (!inode->NeedsCommit())
+	*_behindStatus = B_OK;
+	inode->ReadLock();
+	off_t valid = inode->ValidSize();
+	const off_t size = inode->Size();
+	inode->ReadUnlock();
+
+	VMCache* cache = file_cache_vm_cache(inode->FileCache());
+	if (cache == NULL) {
+		*_valid = (uint64)valid;
 		return B_OK;
+	}
+
+	const uint32 endPage = (size + B_PAGE_SIZE - 1) / B_PAGE_SIZE;
+	cache->Lock();
+	if (valid < size) {
+		*_behindStatus = vm_page_write_back_range(cache, valid / B_PAGE_SIZE,
+			endPage, behind);
+		cache->Unlock();
+		inode->ReadLock();
+		valid = inode->ValidSize();
+		inode->ReadUnlock();
+		cache->Lock();
+	}
+	const uint32 validPage = (valid + B_PAGE_SIZE - 1) / B_PAGE_SIZE;
+	status_t status = vm_page_write_back_range(cache, 0, validPage, failures);
+	cache->Unlock();
+
+	// The page writer can move the valid length at any time, after it wrote a
+	// page. Only what is certainly on the disk counts: not a page that was
+	// written after the drive's cache is flushed.
+	inode->ReadLock();
+	valid = inode->ValidSize();
+	inode->ReadUnlock();
+	if (valid > (off_t)validPage * B_PAGE_SIZE)
+		valid = (off_t)validPage * B_PAGE_SIZE;
+	*_valid = (uint64)valid;
+	return status;
+}
+
+
+/*!	Writes the entry of a file whose data is on the disk up to \a valid. The
+	caller holds WriteLock().
+*/
+static status_t
+commit_entry(Inode* inode, uint64 valid)
+{
 	Volume* volume = inode->GetVolume();
-	if (volume->IsReadOnly()) {
-		// It became that while the file was open: what is left to do is lost,
-		// and whoever closes the file or calls fsync() has to know.
-		return B_READ_ONLY_DEVICE;
-	}
-	inode->WriteLock();
-	if (!inode->NeedsCommit()) {
-		inode->WriteUnlock();
-		return B_OK;
-	}
-	if (inode->FileCache() != NULL) {
-		status_t status = file_cache_sync(inode->FileCache());
-		if (status != B_OK) {
-			inode->WriteUnlock();
-			return status;
-		}
-	}
-	if (flushDrive) {
-		status_t flushed = volume->FlushDrive();
-		if (flushed != B_OK) {
-			inode->WriteUnlock();
-			return flushed;
-		}
-	}
 	held_parent parent;
 	held_parent grand;
 	memset(&parent, 0, sizeof(parent));
 	memset(&grand, 0, sizeof(grand));
 	status_t status = hold_parent(volume, inode, &parent, &grand);
-	if (status != B_OK) {
-		inode->WriteUnlock();
+	if (status != B_OK)
 		return status;
-	}
 	inode->MetaLock();
 	MutexLocker allocation(volume->AllocLock());
 	if (!parents_current(inode, &parent, &grand)) {
@@ -1609,10 +1654,8 @@ exfat_commit_inode(Inode* inode, bool flushDrive)
 		release_parent(volume, &grand);
 		release_parent(volume, &parent);
 		status = rehold_parent(volume, inode, &parent, &grand, allocation);
-		if (status != B_OK) {
-			inode->WriteUnlock();
+		if (status != B_OK)
 			return status;
-		}
 	}
 	if (parent.held)
 		fill_node(parent.inode, &parent.node, NULL);
@@ -1623,7 +1666,7 @@ exfat_commit_inode(Inode* inode, bool flushDrive)
 	exfat_time time = current_time();
 	status = exfat_set_size(volume->Store(), volume->Disk(),
 		parent.held ? &parent.node : NULL, &node, (uint64)inode->Size(),
-		(uint64)inode->ValidSize(), &time, !inode->IsTimeKept());
+		valid, &time, !inode->IsTimeKept());
 	note_disk(volume, status);
 	if (status == B_OK) {
 		adopt(inode, &node, parent.held ? parent.inode : volume->RootNode());
@@ -1634,17 +1677,56 @@ exfat_commit_inode(Inode* inode, bool flushDrive)
 	}
 	allocation.Unlock();
 	inode->MetaUnlock();
-	inode->WriteUnlock();
 	release_parent(volume, &grand);
 	release_parent(volume, &parent);
 	return status;
 }
 
 
+/*!	For close() and sync().
+	\param failures NULL: close(). It does not wait for a large gap behind the
+		valid length to be filled. Only mmap() leaves one, and close() is not
+		msync(): the page writer goes on with it, and the next sync() or the
+		last close commits it.
+*/
+status_t
+exfat_commit_inode(Inode* inode, PageWriteFailures* failures)
+{
+	// A file system does not see a write through mmap(). Behind the valid
+	// length it has to: the data is not part of the file on the disk until the
+	// entry says so.
+	if (!inode->NeedsCommit()
+		&& (!inode->IsFile() || inode->IsDeleted()
+			|| !has_unwritten_pages(inode, inode->ValidSize(),
+				inode->Size()))) {
+		return B_OK;
+	}
+	if (inode->GetVolume()->IsReadOnly()) {
+		// It became that while the file was open: what is left to do is lost,
+		// and whoever closes the file or calls fsync() has to know.
+		return B_READ_ONLY_DEVICE;
+	}
+
+	inode->WriteLock();
+	PageWriteFailures closing(true);
+	uint64 valid;
+	status_t behind;
+	status_t status = write_file_data(inode,
+		failures != NULL ? failures : &closing, failures, &valid, &behind);
+	if (status == B_OK && inode->NeedsCommit())
+		status = commit_entry(inode, valid);
+	inode->WriteUnlock();
+
+	if (failures == NULL && (behind == B_TIMED_OUT || behind == B_INTERRUPTED))
+		behind = B_OK;
+	return status != B_OK ? status : behind;
+}
+
+
 status_t
 exfat_commit(fs_volume* _volume, fs_vnode* _node)
 {
-	return exfat_commit_inode((Inode*)_node->private_node, false);
+	return exfat_commit_inode((Inode*)_node->private_node, NULL);
 }
 
 
@@ -1654,11 +1736,13 @@ exfat_fsync(fs_volume* _volume, fs_vnode* _node, bool /*dataOnly*/)
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
 	inode->WriteLock();
-	status_t status = B_OK;
-	if (inode->FileCache() != NULL)
-		status = file_cache_sync(inode->FileCache());
+	uint64 valid;
+	status_t behind;
+	status_t status = write_file_data(inode, NULL, NULL, &valid, &behind);
 	if (volume->IsReadOnly()) {
 		inode->WriteUnlock();
+		if (status == B_OK)
+			status = behind;
 		if (status == B_OK
 			&& (inode->NeedsCommit() || volume->Disk()->dirty)) {
 			status = B_READ_ONLY_DEVICE;
@@ -1667,14 +1751,14 @@ exfat_fsync(fs_volume* _volume, fs_vnode* _node, bool /*dataOnly*/)
 	}
 	if (status == B_OK)
 		status = volume->FlushDrive();
+	if (status == B_OK && inode->NeedsCommit())
+		status = commit_entry(inode, valid);
 	inode->WriteUnlock();
-	if (status == B_OK)
-		status = exfat_commit_inode(inode, true);
 	if (status == B_OK)
 		status = block_cache_sync(volume->BlockCache());
 	if (status == B_OK)
 		status = volume->FlushDrive();
-	return status;
+	return status != B_OK ? status : behind;
 }
 
 

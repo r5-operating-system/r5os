@@ -55,6 +55,7 @@ status_t	exfat_write(fs_volume* volume, fs_vnode* vnode, void* cookie,
 status_t	exfat_write_pages(fs_volume* volume, fs_vnode* vnode, void* cookie,
 				off_t pos, const iovec* vecs, size_t count, size_t* numBytes);
 status_t	exfat_commit(fs_volume* volume, fs_vnode* vnode);
+bool		exfat_has_unsaved_data(Inode* inode);
 status_t	exfat_fsync(fs_volume* volume, fs_vnode* vnode, bool dataOnly);
 status_t	exfat_sync_volume(fs_volume* volume);
 status_t	exfat_set_file_size(Inode* inode, off_t size);
@@ -302,6 +303,10 @@ exfat_put_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	Inode* inode = (Inode*)_node->private_node;
+	// The VFS has called fsync() before this. What is left now goes away with
+	// the inode: an unmount by force from a disk that takes no data.
+	if (exfat_has_unsaved_data(inode))
+		inode->GetVolume()->SetDataLost();
 	delete inode;
 	// SPDX-SnippetEnd
 	return B_OK;
