@@ -41,12 +41,14 @@ and UBSan and runs it:
   pages as late as it can, together with a page of another file. The new data
   has to stay, and a wait that hangs ends the test after 10 seconds. It also
   checks who may set a size, a larger size while another thread uses the file,
-  FAT on a disk that refuses metadata, and that `fsync()` and `sync()` end while another
+  FAT and ext2 on a disk that refuses metadata, and that `fsync()` and `sync()` end while another
   thread cuts the file. Last, what `sync()`, `fsync()` and the unmount of ext2
   leave on the disk (`ext2_sync.py`, `ext2-sync.cpp`), with a journal, without
   extents and without a journal: `e2fsck` has to find nothing, and a new mount
-  every change. ext2 needs `mkfs.ext4` and `e2fsck` (e2fsprogs) and is skipped
-  without them.
+  every change. The same files have the tests for a full ext2 volume, for sizes at
+  the end of an indirect block, for files with holes that Linux tools made, and
+  for the order in which the log writes and flushes the drive. ext2 needs
+  `mkfs.ext4`, `e2fsck` and `debugfs` (e2fsprogs) and is skipped without them.
 - **installcore**: every source in `distro/installcore` (shared with R5 Setup
   for Windows) compiles on Linux; a test in `distro/installcore/tests/*.cpp`
   is built against it and run. Skipped while the folder is not in the tree.
