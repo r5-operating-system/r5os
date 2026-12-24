@@ -26,7 +26,13 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - The tabs of Software update can be used while the lock is closed.
 - Refresh on Discovery stays gray after a search while the lock is closed.
 
-**Tested.** The changed files compile with the cross compiler. **Not tested:** nothing has run yet, no image was built.
+**Mistake, found in QEMU.** On Connections with an automatic address, a click on Address opened the prompt, and after a Yes the field was still gray. `ConnectionsView::_UpdateEnabled()` returned early while the lock was closed, so the window found the fields enabled and marked them. It now says what is usable in both states, and nothing of a card is usable when no card is selected. The same search found three more:
+
+- Display: "Make this my main screen" and Apply were set without looking at the lock, so a mark could stay on a control that was gray for another reason.
+- Discovery: a service that was shown while the lock was closed, and not when it opened, stayed gray when it was chosen again. A service chosen with the lock closed was active for up to two seconds.
+- Bluetooth without a radio showed the line, although the switch has nothing to turn on. The switch is gray there now, with the lock open too.
+
+**Tested.** QEMU, light mode, on the version before these four fixes: Display (No, Yes, a double click, locking again), Date and time, Power, Sound, Information, Printers, Bluetooth, Accounts, Refresh on Discovery, and Home and the category pages without the line. The four fixes compile with the cross compiler. **Not tested:** the fixes in an image, dark mode.
 
 **Limits.** The translations of the removed and the new line follow with the next catalog export. The Screen program keeps its own lock bar.
 

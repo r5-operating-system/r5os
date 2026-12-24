@@ -1089,7 +1089,10 @@ BluetoothView::_UpdateControls()
 
 	fRadioSwitch->SetValue(fState.radioEnabled ? B_CONTROL_ON
 		: B_CONTROL_OFF);
-	r5_admin_enable_locked(fRadioSwitch, running, fRadioSwitchAllowed);
+	// Without a radio there is nothing to turn on, with the lock open either.
+	// A radio that is turned off is still in the list.
+	r5_admin_enable_locked(fRadioSwitch, running && !fState.radios.empty(),
+		fRadioSwitchAllowed);
 	fRadioField->SetEnabled(running && fState.radios.size() > 1
 		&& !fState.scanning);
 

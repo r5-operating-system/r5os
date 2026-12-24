@@ -1180,8 +1180,6 @@ SettingsWindow::MessageReceived(BMessage* message)
 				r5_admin_prompt_unlock(BMessenger(this));
 			break;
 		case kMsgAdminLockedParts:
-			_UpdateLockHint();
-			break;
 		case kMsgLockTick:
 		case kMsgAdminLockChanged:
 			_ReloadLock(false);
@@ -1715,9 +1713,13 @@ SettingsWindow::_ReloadLock(bool pageChanged)
 	if (changed || pageChanged) {
 		_ApplyPageLock();
 		_UpdateActions();
-	} else if (!fLockOpen && fCurrent != NULL && fCurrent->RequiresAdmin()) {
-		// A page may have turned a control on since (a search that ended).
-		_DisableLocked(_PageContent());
+	} else if (fCurrent != NULL && fCurrent->RequiresAdmin()) {
+		// A page may have turned a control on since, or shown a part that was
+		// not there when the lock opened or closed (a service on Discovery).
+		if (fLockOpen)
+			_RestoreLockedControls(_PageContent());
+		else
+			_DisableLocked(_PageContent());
 	}
 	_UpdateLockHint();
 }

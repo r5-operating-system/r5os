@@ -564,6 +564,10 @@ DiscoveryView::_ShowService()
 		fServiceShell->GroupLayout()->AddView(item->View());
 		_Fill(item->View());
 	}
+	// This service's controls still have the state of when they were shown
+	// last; the lock may have opened or closed since.
+	if (Window() != NULL)
+		Window()->PostMessage(kMsgAdminLockedParts);
 }
 
 
