@@ -54,6 +54,7 @@ FILES = (
     "DriverSettings.cpp",
     "WindowEffects.cpp",
     "WindowEffects.h",
+    "ScreenScale.cpp",
     "TiltLevel.cpp",
     "TiltLevel.h",
     "AxisBar.cpp",
