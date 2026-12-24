@@ -20,21 +20,29 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** After a file got shorter, ext2, NTFS, FAT and BFS call `file_cache_wait_for_removed_pages()` before it can grow again.
 
-- **ext2** lets go of the inode and waits inside its transaction.
-- **NTFS and FAT** have a new lock per file for changes of its size. A write takes it for a moment, also in NTFS when the file does not grow.
-- **BFS** waits with the lock that already stops other writes from making the file larger. For attributes, `create()` with `O_TRUNC` and a write that is taken back it waits inside the transaction. Other changes to that volume wait too, for as long as the page writer needs for the pages it has.
+- **ext2, NTFS and FAT** have a new lock per file for changes of its size. A write takes it too: for a moment in NTFS and FAT, until the write is done in ext2.
+- **BFS** waits with the lock that already stops other writes from making the file larger. An attribute that got shorter is waited for by the next write to it, before that write starts.
+- None of them waits with a transaction open, so a disk that hardly answers holds up that one file and not the whole volume. The first version of this change did wait in the transaction. On BFS that could hang the volume when a program wrote the first attribute of a file; the review found it before it was built.
 - **nfs4** has the gap and still does not wait: that could deadlock (`docs/KERNEL.md`, "Writes that fail"). One thing is fixed there: a page write behind the new end of the file is refused. Its length wrapped around before.
+
+Also fixed on the way:
+
+- **NTFS:** the check for write access in `fs_write_stat()` was reversed, so `ftruncate()` did not work.
+- **NTFS:** the file cache gets its new size after the lock of the volume is free. That call can wait for a program that reads a mapped file on the same volume.
+- **FAT:** a write that fails only puts the size back when the file still has the size that write gave it. Before, it could cut off what another program had written in the meantime.
+- **FAT:** `dosfs_create()` returns an existing file with a reference, as the VFS expects.
+
+`create()` with `O_TRUNC` for an existing file only runs in fs_shell: the VFS always passes `O_EXCL` and opens the file itself. For an attribute it does happen.
 
 Which lock is held during the wait, and why that is safe, is in `docs/KERNEL.md`.
 
 **Limits.**
 
 - nfs4, as above.
-- NTFS: `fs_write_stat()` refuses a new size to everyone who may write to the file, because it takes `B_OK` (0) of `fs_access()` for "no". So `ftruncate()` does not work there, and the wait in it was not run. Not fixed here.
-- ext2 and BFS: when a transaction fails, the size goes back to the one on the disk without a wait.
+- FAT: when a write fails after another program has changed data in the part it added, and the size is still the same, that data is cut off too.
 - FAT can still report a failed write as complete ([#5926](https://github.com/r5-operating-system/r5os/issues/5926)).
 
-**Tested.** New part of `scripts/quality/host-tests.py --only bfs`: the real BFS, FAT, ext2 and NTFS code (with libntfs) in fs_shell, with real threads and a stand-in for the page writer that writes the old pages as late as it can. 21 cases: `open()` and `create()` with `O_TRUNC`, a smaller size, a write that fails, and BFS attributes. The old code fails all 21, with old data in the file; the new code passes. The test also fails when the wait holds a lock that writing a page needs, and when the file can grow before the wait is over; both were tried with code broken on purpose. All files of the five file systems compile with the cross compiler for x86_64. **Not tested:** the real page writer, QEMU, hardware, and the nfs4 change (it only compiles). ARM64 and RISC-V were not compiled.
+**Tested.** New part of `scripts/quality/host-tests.py --only bfs`: the real BFS, FAT, ext2 and NTFS code (with libntfs) in fs_shell, with real threads and a stand-in for the page writer that writes the old pages as late as it can, in one run with pages of other files. 33 cases: `open()` and `create()` with `O_TRUNC` (3 of them, `create()` of a file on BFS, FAT and ext2, cannot happen outside fs_shell), a smaller size, a size set without the right to write, a write that fails, and BFS attributes. The new code passes all 33. The code from before this change fails 29, most of them with old data in the file. The test also fails when the wait holds a lock that writing a page needs, and when the file can grow before the wait is over; both were tried with code broken on purpose. All files of the five file systems compile with the cross compiler for x86_64. **Not tested:** the real page writer, QEMU, hardware, and the nfs4 change (it only compiles). ARM64 and RISC-V were not compiled.
 
 ## 2026-12-24 - BFS: a write that stops early no longer cuts off the end of a file
 

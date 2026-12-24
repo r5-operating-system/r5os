@@ -376,13 +376,20 @@ Added 23 Dec 2026 (#5808). A program's `write()` fills the file cache; the page 
 
   | File system | Held during the wait | What the page hooks need |
   |---|---|---|
-  | ext2 | the transaction (every growth needs one); the lock of the inode is let go | the lock of the inode, for reading |
+  | ext2 | `Inode::SizeLock()` of the file, taken before the transaction, which is done | the lock of the inode, for reading |
   | BFS, `ftruncate()` and `open()` with `O_TRUNC` | `fGapLock` of the file, after the transaction is done | `fLock` of the inode, for reading |
-  | BFS, `create()` with `O_TRUNC`, attributes, a write that is taken back | the transaction, and `fGapLock` if the caller has it; `fLock` is let go | the same |
+  | BFS, a write to a file that is taken back | `fGapLock` of the file, after the transaction is done | the same |
+  | BFS, attributes | nothing: the next write to the attribute waits before it starts, and looks again with its transaction started (`Inode::StartAttributeWrite()`) | the same |
   | NTFS | `vnode::size_lock` of the file, taken before `volume::lock` | `volume::lock` |
   | FAT | `vnode::v_size_lock` of the file, taken before the lock of the node | the lock of the node and the FAT lock |
 
-  In ext2 and BFS nobody waits for the transaction while holding the lock of an inode with pages: `Inode::WriteAt()` of BFS only tries to get the journal then. A transaction that waits holds no other inode with pages, only the folder in `create()`, and a folder has none. In FAT and NTFS a write that makes the file larger takes the size lock too, and lets it go before it copies the data.
+  In ext2 and BFS nobody waits for the transaction while holding the lock of an inode with pages: `Inode::WriteAt()` of BFS only tries to get the journal then. In FAT and NTFS a write that makes the file larger takes the size lock too, and lets it go before it copies the data. In ext2 a write keeps the size lock until its transaction is done.
+
+  **A run has pages of several files.** So nobody may wait with a lock held that the pages of *any* file of the volume need, not only the file that was cut. That is why a BFS attribute is not waited for in its transaction: the first attribute of a file makes the attribute folder, and that locks the file itself until the transaction ends.
+
+  **`file_cache_set_size()` can wait as well**, for a page that a program is reading or writing. When the memory of that program is a mapped file, the page of that file is read first. NTFS therefore changes the size of the cache after `volume::lock` is free, as FAT does with the lock of the node.
+
+  **`create()` with `O_TRUNC` for a file that is there** cannot happen in R5: the VFS always passes `O_EXCL` to the hook, and opens the file itself. That code of ext2, FAT and BFS only runs in fs_shell. ext2 and BFS wait inside the transaction there, with the folder locked, which has no pages, and the lock of the file let go. `O_TRUNC` for an attribute does happen.
 - **nfs4** has the gap and does not wait. Its page writes need `VnodeToInode` for reading, and the thread that cuts the file holds that lock for reading as well. When a third thread waits to write to it (`Unlink()`, `Replace()`), the page writer has to wait behind that one, so waiting here could deadlock. A page write behind the new end is refused (`WorkQueue::JobIO()`); before 24 Dec 2026 its length wrapped around.
 - **exFAT** fills the part between the valid length and new data with zeros. `write()` does that itself, in parts, and a signal or deleting the file ends it. The page writer does it only for data written through `mmap()`, 1 MiB for each page write. `close()` waits for a few such parts at most and then returns `B_OK`; it commits the file up to the valid length whose data is on the disk, and no more.
 
