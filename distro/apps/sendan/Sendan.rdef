@@ -26,7 +26,7 @@ resource app_version
 resource app_flags B_SINGLE_LAUNCH;
 
 // The types Sendan opens: mail, a draft, and mailto: links. It makes itself
-// the program for mail and mailto: once (SendanApp.cpp, docs/design/MAIL.md,
+// the program for all of them once (SendanApp.cpp, docs/design/MAIL.md,
 // decision 11); Haiku Mail stays in "Open with".
 resource file_types message {
 	"types" = "text/x-email",
