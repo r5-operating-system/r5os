@@ -181,7 +181,11 @@ main(stage2_args *args)
 		panic("Could not initialize VFS!\n");
 
 	dprintf("Welcome to the Haiku boot loader!\n");
-	dprintf("Haiku revision: %s\n", get_haiku_revision());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	dprintf("R5 revision: %s\n", get_haiku_revision());
+	// SPDX-SnippetEnd
 
 	bool mountedAllVolumes = false;
 

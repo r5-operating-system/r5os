@@ -107,11 +107,15 @@ ServerRuntimeInformationVerifierProcess::_CheckAndNotifyExcessCurrentTimestampDe
 	if (millisDelta > kMillisTimestampTolerance) {
 		HDERROR("[%s] delta is not acceptable; will warn the user", Name());
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		BString message = B_TRANSLATE(
 			"The server and this computer have a discrepancy "
 			"in the current timestamp of around %DiscrepancySeconds% seconds. This may cause "
-			"issues for HaikuDepot communicating with the server. Check your computer's clock "
+			"issues for Appsolutely communicating with the server. Check your computer's clock "
 			"settings and correct the current time if necessary.");
+// SPDX-SnippetEnd
 
 		BString discrepancySecondsString;
 		discrepancySecondsString.SetToFormat("%" B_PRIi64, millisDelta/1000),

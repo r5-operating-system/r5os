@@ -486,7 +486,7 @@ Create relative link here	ContainerWindow		Create relative link here
 Align to grid	ContainerWindow		Align to grid
 OK	NetworkSharesSettings		OK
 Mount	NetworkSharesSettings		Mount
-All Haiku disks	AutoMounterSettings		All Haiku disks
+All Be File System disks	AutoMounterSettings		All Be File System disks
 Close all	ContainerWindow		Close all
 Paused: click to resume or stop	StatusWindow		Paused: click to resume or stop
 Name	QueryPoseView		Name
