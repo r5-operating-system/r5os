@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -59,6 +60,197 @@ write_all(int fd, const void* buffer, size_t length)
 }
 
 
+/* Steps that count only after an unmount and a new mount: "prepare" runs
+   before that, "verify" after it, and removes the files again. */
+
+enum {
+	kMapSize	= 1024 * 1024,
+	kMapAt		= 100000,
+	kWriteAt	= 700000,
+	kGapEnd		= 1024 * 1024 + 5,
+	kNoCache	= 200000
+};
+
+
+static char
+pattern(size_t at)
+{
+	return (char)('a' + (at * 7 + at / 4096) % 26);
+}
+
+
+/* 0 when name has size bytes: want at from, zeros before and after it. A NULL
+   want is pattern(). */
+static int
+compare(const char* name, size_t size, size_t from, const char* want,
+	size_t length)
+{
+	char* bytes = (char*)malloc(size + 1);
+	int fd = open(name, O_RDONLY);
+	int result = -1;
+	size_t at = 0;
+	if (bytes != NULL && fd >= 0) {
+		ssize_t got;
+		while (at <= size && (got = read(fd, bytes + at, size + 1 - at)) > 0)
+			at += (size_t)got;
+	}
+	if (bytes != NULL && fd >= 0 && at == size) {
+		result = 0;
+		for (size_t i = 0; i < size; i++) {
+			char expected = 0;
+			if (i >= from && i < from + length)
+				expected = want != NULL ? want[i - from] : pattern(i);
+			if (bytes[i] != expected)
+				result = -1;
+		}
+	}
+	if (fd >= 0)
+		close(fd);
+	free(bytes);
+	return result;
+}
+
+
+static int
+prepare(void)
+{
+	/* A fresh card has zeros everywhere, and then a part that was never
+	   cleared looks right. So the free clusters get other data first. */
+	int ok = 0;
+	int random = open("/dev/urandom", O_RDONLY);
+	int fd = open("noise.bin", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	char* block = (char*)malloc(65536);
+	int blocks = 0;
+	if (random >= 0 && fd >= 0 && block != NULL) {
+		while (read(random, block, 65536) == 65536
+			&& write_all(fd, block, 65536) == 0)
+			blocks++;
+		ok = blocks >= 64 && errno == ENOSPC;
+	}
+	free(block);
+	if (random >= 0)
+		close(random);
+	if (fd >= 0)
+		ok = fsync(fd) == 0 && close(fd) == 0 && ok;
+	ok = unlink("noise.bin") == 0 && ok;
+	sync();
+	step("noise", ok);
+
+	fd = open("gap.bin", O_RDWR | O_CREAT | O_TRUNC, 0644);
+	ok = fd >= 0 && pwrite(fd, "Z", 1, kGapEnd) == 1;
+	if (fd >= 0)
+		ok = close(fd) == 0 && ok;
+	step("gap-write", ok);
+
+	fd = open("map.bin", O_RDWR | O_CREAT | O_TRUNC, 0644);
+	ok = fd >= 0 && ftruncate(fd, kMapSize) == 0;
+	char* map = ok ? (char*)mmap(NULL, kMapSize, PROT_READ | PROT_WRITE,
+		MAP_SHARED, fd, 0) : (char*)MAP_FAILED;
+	ok = map != (char*)MAP_FAILED;
+	if (ok) {
+		for (size_t i = 0; i < kMapSize; i++)
+			map[i] = pattern(i);
+		ok = msync(map, kMapSize, MS_SYNC) == 0;
+		munmap(map, kMapSize);
+	}
+	if (fd >= 0)
+		ok = close(fd) == 0 && ok;
+	step("mmap", ok);
+
+	fd = open("mapwrite.bin", O_RDWR | O_CREAT | O_TRUNC, 0644);
+	ok = fd >= 0 && ftruncate(fd, kMapSize) == 0;
+	map = ok ? (char*)mmap(NULL, kMapSize, PROT_READ | PROT_WRITE, MAP_SHARED,
+		fd, 0) : (char*)MAP_FAILED;
+	ok = map != (char*)MAP_FAILED;
+	if (ok) {
+		memcpy(map + kMapAt, "mapped", 6);
+		ok = pwrite(fd, "written", 7, kWriteAt) == 7
+			&& memcmp(map + kMapAt, "mapped", 6) == 0
+			&& memcmp(map + kWriteAt, "written", 7) == 0;
+		munmap(map, kMapSize);
+	}
+	if (fd >= 0)
+		ok = close(fd) == 0 && ok;
+	step("mmap-write", ok);
+
+	/* Goes around the file cache, straight from this memory, and from an
+	   address and to a length that are not whole sectors. */
+	char* bytes = (char*)malloc(kNoCache + 1);
+	char* back = (char*)malloc(kNoCache + 1);
+	fd = open("nocache.bin", O_RDWR | O_CREAT | O_TRUNC | O_NOCACHE, 0644);
+	ok = fd >= 0 && bytes != NULL && back != NULL;
+	if (ok) {
+		for (size_t i = 0; i < kNoCache; i++)
+			bytes[i + 1] = pattern(i);
+		ok = pwrite(fd, bytes + 1, 777, 0) == 777
+			&& pwrite(fd, bytes + 1 + 777, kNoCache - 777, 777)
+				== kNoCache - 777
+			&& pread(fd, back + 1, kNoCache, 0) == kNoCache
+			&& memcmp(back + 1, bytes + 1, kNoCache) == 0;
+	}
+	free(bytes);
+	free(back);
+	if (fd >= 0)
+		ok = close(fd) == 0 && ok;
+	step("nocache", ok);
+
+	/* Someone who does not own the card, and is not an administrator. */
+	fd = open("rights.txt", O_WRONLY | O_CREAT | O_TRUNC, 0444);
+	ok = fd >= 0 && write_all(fd, "rights", 6) == 0;
+	if (fd >= 0)
+		ok = close(fd) == 0 && ok;
+	step("rights-create", ok);
+	pid_t child = fork();
+	if (child == 0) {
+		if (setgid(12345) != 0 || setuid(12345) != 0)
+			_exit(1);
+		if (truncate("rights.txt", 0) == 0)
+			_exit(2);
+		if (chmod("rights.txt", 0644) == 0)
+			_exit(3);
+		if (open("rights.txt", O_WRONLY) >= 0)
+			_exit(4);
+		fd = open("person.txt", O_WRONLY | O_CREAT | O_TRUNC, 0444);
+		if (fd < 0 || write_all(fd, "person", 6) != 0 || close(fd) != 0)
+			_exit(5);
+		_exit(0);
+	}
+	int status = 0;
+	ok = child > 0 && waitpid(child, &status, 0) == child;
+	errno = WIFEXITED(status) ? WEXITSTATUS(status) : 99;
+	step("rights", ok && status == 0);
+	return 0;
+}
+
+
+static int
+verify(void)
+{
+	step("gap-remount", compare("gap.bin", kGapEnd + 1, kGapEnd, "Z", 1) == 0);
+	step("mmap-remount", compare("map.bin", kMapSize, 0, NULL, kMapSize) == 0);
+
+	int ok = 0;
+	char* bytes = (char*)calloc(1, kMapSize);
+	if (bytes != NULL) {
+		memcpy(bytes + kMapAt, "mapped", 6);
+		memcpy(bytes + kWriteAt, "written", 7);
+		ok = compare("mapwrite.bin", kMapSize, 0, bytes, kMapSize) == 0;
+		free(bytes);
+	}
+	step("mmap-write-remount", ok);
+	step("nocache-remount",
+		compare("nocache.bin", kNoCache, 0, NULL, kNoCache) == 0);
+	step("rights-remount", compare("rights.txt", 6, 0, "rights", 6) == 0
+		&& compare("person.txt", 6, 0, "person", 6) == 0);
+
+	const char* const kFiles[] = { "gap.bin", "map.bin", "mapwrite.bin",
+		"nocache.bin", "rights.txt", "person.txt" };
+	for (size_t i = 0; i < sizeof(kFiles) / sizeof(kFiles[0]); i++)
+		unlink(kFiles[i]);
+	return 0;
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -70,6 +262,8 @@ main(int argc, char** argv)
 		step("chdir", 0);
 		return 1;
 	}
+	if (argc > 2)
+		return strcmp(argv[2], "prepare") == 0 ? prepare() : verify();
 
 	char hello[32];
 	memset(hello, 0, sizeof(hello));
