@@ -1,0 +1,228 @@
+/*
+ * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+
+#include "DirectBuffer.h"
+
+#include <new>
+
+#include <string.h>
+
+#include "Desktop.h"
+#include "DrawingEngine.h"
+#include "DrawState.h"
+#include "ServerWindow.h"
+#include "Window.h"
+
+
+// How often the windows are looked at, and after how many rounds without a
+// change a window is drawn all the same: something the window drew itself may
+// have covered it.
+static const bigtime_t kRound = 16667;
+static const int32 kDrawAnyway = 15;
+
+
+static bool
+same_region(const BRegion& a, const BRegion& b)
+{
+	if (a.CountRects() != b.CountRects())
+		return false;
+	for (int32 i = 0; i < a.CountRects(); i++) {
+		clipping_rect one = a.RectAtInt(i);
+		clipping_rect other = b.RectAtInt(i);
+		if (memcmp(&one, &other, sizeof(clipping_rect)) != 0)
+			return false;
+	}
+	return true;
+}
+
+
+DirectBuffer::DirectBuffer(Desktop* desktop)
+	:
+	fDesktop(desktop),
+	fArea(-1),
+	fBits(NULL),
+	fWidth(0),
+	fHeight(0),
+	fWake(create_sem(0, "direct buffer wake")),
+	fThread(-1),
+	fQuit(false),
+	fRound(0)
+{
+}
+
+
+//!	No window lock held: the thread takes it.
+DirectBuffer::~DirectBuffer()
+{
+	fQuit = true;
+	delete_sem(fWake);
+	if (fThread >= 0) {
+		status_t result;
+		wait_for_thread(fThread, &result);
+	}
+	if (fArea >= 0)
+		delete_area(fArea);
+}
+
+
+status_t
+DirectBuffer::InitCheck() const
+{
+	return fBits != NULL ? B_OK : B_NO_INIT;
+}
+
+
+status_t
+DirectBuffer::SetTo(uint32 width, uint32 height)
+{
+	if (fBits != NULL && width == fWidth && height == fHeight)
+		return B_OK;
+	if (width == 0 || height == 0)
+		return B_BAD_VALUE;
+
+	uint8* bits = NULL;
+	size_t size = ((size_t)width * height * 4 + B_PAGE_SIZE - 1)
+		& ~((size_t)B_PAGE_SIZE - 1);
+	area_id area = create_area("direct buffer", (void**)&bits, B_ANY_ADDRESS,
+		size, B_NO_LOCK, B_READ_AREA | B_WRITE_AREA | B_CLONEABLE_AREA);
+	if (area < 0)
+		return area;
+
+	if (fArea >= 0)
+		delete_area(fArea);
+	fArea = area;
+	fBits = bits;
+	fWidth = width;
+	fHeight = height;
+	return B_OK;
+}
+
+
+void
+DirectBuffer::Wake()
+{
+	if (fThread < 0) {
+		fThread = spawn_thread(&_Thread, "direct windows",
+			B_DISPLAY_PRIORITY, this);
+		if (fThread >= 0 && resume_thread(fThread) != B_OK) {
+			kill_thread(fThread);
+			fThread = -1;
+		}
+	}
+	release_sem_etc(fWake, 1, B_DO_NOT_RESCHEDULE);
+}
+
+
+/*static*/ status_t
+DirectBuffer::_Thread(void* self)
+{
+	((DirectBuffer*)self)->_Loop();
+	return B_OK;
+}
+
+
+void
+DirectBuffer::_Loop()
+{
+	bigtime_t next = B_INFINITE_TIMEOUT;
+	while (!fQuit) {
+		status_t status = acquire_sem_etc(fWake, 1, B_ABSOLUTE_TIMEOUT, next);
+		if (status == B_BAD_SEM_ID || fQuit)
+			return;
+		if (status == B_INTERRUPTED)
+			continue;
+		bigtime_t start = system_time();
+		next = _Update() ? start + kRound : B_INFINITE_TIMEOUT;
+	}
+}
+
+
+//!	False when no window writes here any more.
+bool
+DirectBuffer::_Update()
+{
+	if (!fDesktop->LockAllWindows())
+		return false;
+	bool any = false;
+	fRound++;
+	// at a scale of 1 the programs write to the screen
+	if (fDesktop->VirtualScreen().R5Scale() != 1.0f && fBits != NULL) {
+		WindowList& windows = fDesktop->AllWindows();
+		for (Window* window = windows.FirstWindow(); window != NULL;
+				window = window->NextWindow(kAllWindowList)) {
+			if (!window->ServerWindow()->IsDirectlyAccessing())
+				continue;
+			any = true;
+			_UpdateWindow(window);
+		}
+	}
+	for (ShownMap::iterator i = fShown.begin(); i != fShown.end();) {
+		if (i->second.round != fRound)
+			fShown.erase(i++);
+		else
+			++i;
+	}
+	fDesktop->UnlockAllWindows();
+	return any;
+}
+
+
+void
+DirectBuffer::_UpdateWindow(Window* window)
+{
+	BRegion region(window->VisibleContentRegion());
+	BRegion all(BRect(0, 0, (float)fWidth - 1, (float)fHeight - 1));
+	region.IntersectWith(&all);
+	DrawingEngine* engine = window->GetDrawingEngine();
+	if (region.CountRects() == 0 || engine == NULL)
+		return;
+
+	BRect frame = region.Frame();
+	int32 width = frame.IntegerWidth() + 1;
+	int32 height = frame.IntegerHeight() + 1;
+	Shown& shown = fShown[window];
+	shown.round = fRound;
+	bool draw = !same_region(shown.region, region);
+	if (!shown.bitmap.IsSet() || shown.bitmap->Width() != width
+		|| shown.bitmap->Height() != height) {
+		shown.bitmap.SetTo(new(std::nothrow) UtilityBitmap(
+			BRect(0, 0, width - 1, height - 1), B_RGB32, 0), true);
+		if (!shown.bitmap.IsSet() || !shown.bitmap->IsValid()) {
+			shown.bitmap.Unset();
+			return;
+		}
+		draw = true;
+	}
+
+	const uint8* from = fBits + (size_t)frame.top * BytesPerRow()
+		+ (size_t)frame.left * 4;
+	uint8* to = shown.bitmap->Bits();
+	int32 toRow = shown.bitmap->BytesPerRow();
+	for (int32 y = 0; y < height; y++) {
+		if (memcmp(to, from, width * 4) != 0) {
+			memcpy(to, from, width * 4);
+			draw = true;
+		}
+		from += BytesPerRow();
+		to += toRow;
+	}
+	if (!draw && ++shown.same < kDrawAnyway)
+		return;
+	shown.same = 0;
+	shown.region = region;
+	// Skia keeps the texture of a bitmap by its generation
+	shown.bitmap->PixelsChanged();
+
+	if (engine->LockParallelAccess()) {
+		DrawState state;
+		state.SetDrawingMode(B_OP_COPY);
+		engine->SetDrawState(&state);
+		engine->ConstrainClippingRegion(&region);
+		engine->DrawBitmap(shown.bitmap.Get(), shown.bitmap->Bounds(), frame);
+		engine->UnlockParallelAccess();
+	}
+	window->ServerWindow()->ResyncDrawState();
+}

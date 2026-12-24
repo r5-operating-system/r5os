@@ -106,6 +106,15 @@ static const int32 kMaxScreens = 16;
 static BRect sScreenFrames[kMaxScreens];
 static int32 sScreenIds[kMaxScreens];
 static int32 sScreenCount = 0;
+// Display scaling (docs/design/SCALING.md): the pointer moves in pixels, and
+// so do fMousePos and every frame above. Programs count in logical units:
+// "where" is logical for the filters, the input methods and
+// set_mouse_position(), and kRealWhereField carries the exact pixel through
+// them. With a scale of 1 there is no such field and nothing is converted.
+// Under sInputStateLocker.
+static float sScreenScale = 1.0f;
+static BRect sScreenLogical[kMaxScreens];
+static const char* kRealWhereField = "_r5_real_where";
 // The buttons of the last mouse event, for a shortcut that clicks
 // (input_agent). Under sInputStateLocker.
 static int32 sMouseButtons = 0;
@@ -390,6 +399,74 @@ InputServer::ArgvReceived(int32 argc, char** argv)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The screen \a point is on, or the nearest one; -1 before app_server told
+	where they are. sInputStateLocker held.
+*/
+static int32
+nearest_screen(const BRect* frames, BPoint point)
+{
+	int32 best = -1;
+	float bestDistance = 0;
+	for (int32 i = 0; i < sScreenCount; i++) {
+		float x = max_c(frames[i].left, min_c(frames[i].right, point.x));
+		float y = max_c(frames[i].top, min_c(frames[i].bottom, point.y));
+		float distance = (x - point.x) * (x - point.x)
+			+ (y - point.y) * (y - point.y);
+		if (best < 0 || distance < bestDistance) {
+			best = i;
+			bestDistance = distance;
+		}
+	}
+	return best;
+}
+
+
+/*!	The logical unit a pixel belongs to, as app_server says it
+	(r5_scale_map::UnitX(), src/servers/app/R5Scale.h).
+*/
+static BPoint
+real_to_logical(BPoint real)
+{
+	int32 index = sScreenScale != 1.0f
+		? nearest_screen(sScreenFrames, real) : -1;
+	if (index < 0)
+		return real;
+	BPoint from = sScreenFrames[index].LeftTop();
+	BPoint to = sScreenLogical[index].LeftTop();
+	return BPoint(
+		to.x + ceil((floor(real.x - from.x) + 0.5) / sScreenScale) - 1,
+		to.y + ceil((floor(real.y - from.y) + 0.5) / sScreenScale) - 1);
+}
+
+
+//!	The first pixel of a logical unit (r5_scale_map::EdgeX()).
+static BPoint
+logical_to_real(BPoint logical)
+{
+	int32 index = sScreenScale != 1.0f
+		? nearest_screen(sScreenLogical, logical) : -1;
+	if (index < 0)
+		return logical;
+	BPoint from = sScreenLogical[index].LeftTop();
+	BPoint to = sScreenFrames[index].LeftTop();
+	return BPoint(
+		to.x + floor(floor(logical.x - from.x) * sScreenScale + 0.5),
+		to.y + floor(floor(logical.y - from.y) * sScreenScale + 0.5));
+}
+
+
+static void
+set_point(BMessage* message, const char* name, BPoint point)
+{
+	if (message->ReplacePoint(name, point) != B_OK)
+		message->AddPoint(name, point);
+}
+
+
+// SPDX-SnippetEnd
 void
 InputServer::_InitKeyboardMouseStates()
 {
@@ -1151,6 +1228,11 @@ InputServer::MessageReceived(BMessage* message)
 				mainFrame = frame;
 			BRect newFrames[kMaxScreens];
 			int32 newIds[kMaxScreens];
+			BRect newLogical[kMaxScreens];
+			float newScale = 1.0f;
+			if (message->FindFloat("be:screen_scale", &newScale) != B_OK
+				|| !(newScale >= 1.0f))
+				newScale = 1.0f;
 			int32 newCount = 0;
 			for (int32 i = 0; newCount < kMaxScreens; i++) {
 				BRect screenFrame;
@@ -1160,15 +1242,21 @@ InputServer::MessageReceived(BMessage* message)
 					break;
 				newFrames[newCount] = screenFrame;
 				newIds[newCount] = id;
+				// display scaling: without it the frame itself
+				if (message->FindRect("be:screen_logical", i,
+						&newLogical[newCount]) != B_OK)
+					newLogical[newCount] = screenFrame;
 				newCount++;
 			}
 			if (newCount == 0) {
 				newFrames[0] = mainFrame;
+				newLogical[0] = mainFrame;
 				newIds[0] = 0;
 				newCount = 1;
 			}
 
 			BPoint pos;
+			BMessage set;
 			{
 				BAutolock _(sInputStateLocker);
 				BRect oldMain = sMainFrame;
@@ -1178,6 +1266,10 @@ InputServer::MessageReceived(BMessage* message)
 					sameScreens = newIds[i] == sScreenIds[i]
 						&& newFrames[i] == sScreenFrames[i];
 				}
+				// another scale leaves the pointer on its pixel
+				sScreenScale = newScale;
+				for (int32 i = 0; i < newCount; i++)
+					sScreenLogical[i] = newLogical[i];
 				if (frame == fFrame && oldMain == sMainFrame && sameScreens
 					&& fMousePos != sStartPosition) {
 					syslog(LOG_INFO, "input_server: screen bounds unchanged,"
@@ -1250,6 +1342,8 @@ InputServer::MessageReceived(BMessage* message)
 					sScreenIds[i] = newIds[i];
 				}
 				sScreenCount = newCount;
+				if (sScreenScale != 1.0f)
+					set.AddPoint(kRealWhereField, pos);
 			}
 // SPDX-SnippetEnd
 
@@ -1259,7 +1353,6 @@ InputServer::MessageReceived(BMessage* message)
 			if (atomic_get(&fPointerGuarded) != 0)
 				break;
 // SPDX-SnippetEnd
-			BMessage set;
 			set.AddPoint("where", pos);
 			HandleSetMousePosition(&set, NULL);
 			break;
@@ -1875,8 +1968,10 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 		// here, or dropped after it (review A, finding 1).
 		bool releaseButtons = false;
 		BPoint where;
+		bool scaled = false;
 		{
 			BAutolock _(sInputStateLocker);
+			scaled = sScreenScale != 1.0f;
 			atomic_set(&self->fPointerGuarded, locked ? 1 : 0);
 			if (locked && self->fInjectedButtons) {
 				self->fInjectedButtons = false;
@@ -1892,6 +1987,8 @@ InputServer::_AdminRequest(BMessage* request, const r5_admin_sender& sender,
 			BMessage* up = new(std::nothrow) BMessage(B_MOUSE_UP);
 			if (up != NULL) {
 				up->AddPoint("where", where);
+				if (scaled)
+					up->AddPoint(kRealWhereField, where);
 				up->AddInt32("buttons", 0);
 				if (self->EnqueueDeviceMessage(up) != B_OK)
 					delete up;
@@ -2434,7 +2531,8 @@ InputServer::_MatchShortcuts(EventList& events)
 			shortcut.AddInt32(kShortcutSerialField, agent->serial);
 			{
 				BAutolock stateLock(sInputStateLocker);
-				shortcut.AddPoint(kShortcutWhereField, fMousePos);
+				shortcut.AddPoint(kShortcutWhereField,
+					real_to_logical(fMousePos));
 				shortcut.AddInt32(kShortcutButtonsField, sMouseButtons);
 			}
 			shortcut.AddData(kAgentTokenField, B_RAW_TYPE, agent->token,
@@ -2924,6 +3022,14 @@ InputServer::HandleSetMousePosition(BMessage* message, BMessage* reply)
 		return B_NO_MEMORY;
 
 	event->AddPoint("where", where);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// from _DispatchMessage()'s new screens: the exact pixel
+	BPoint realWhere;
+	if (message->FindPoint(kRealWhereField, &realWhere) == B_OK)
+		event->AddPoint(kRealWhereField, realWhere);
+// SPDX-SnippetEnd
 	event->AddBool("be:set_mouse", true);
 	if (EnqueueDeviceMessage(event) != B_OK) {
 		delete event;
@@ -3551,6 +3657,22 @@ InputServer::_UpdateMouseAndKeys(EventList& events)
 					delete event;
 					continue;
 				}
+				if (sScreenScale != 1.0f) {
+					// Display scaling: after the filters, to the pixel for
+					// app_server; the one the event came with, unless a
+					// filter moved the pointer.
+					BPoint where;
+					BPoint real;
+					if (event->FindPoint("where", &where) == B_OK) {
+						if (event->FindPoint(kRealWhereField, &real) != B_OK
+							|| real_to_logical(real) != where) {
+							real = logical_to_real(where);
+							real.ConstrainTo(fFrame);
+						}
+						set_point(event, "where", real);
+					}
+					event->RemoveName(kRealWhereField);
+				}
 				event->FindPoint("where", &fMousePos);
 				if (event->FindInt32("buttons", &sMouseButtons) != B_OK
 					&& event->what == B_MOUSE_UP)
@@ -3658,6 +3780,11 @@ InputServer::_SanitizeEvents(EventList& events)
 	   		case B_MOUSE_UP:
 	   		{
 	   			BPoint where;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				bool r5Pixels = false;
+// SPDX-SnippetEnd
 				int32 x, y;
 				float absX, absY;
 
@@ -3665,6 +3792,11 @@ InputServer::_SanitizeEvents(EventList& events)
 					&& event->FindInt32("y", &y) == B_OK) {
 					where.x = fMousePos.x + x;
 					where.y = fMousePos.y - y;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+					r5Pixels = true;
+// SPDX-SnippetEnd
 
 					event->RemoveName("x");
 					event->RemoveName("y");
@@ -3684,6 +3816,7 @@ InputServer::_SanitizeEvents(EventList& events)
 // SPDX-License-Identifier: MIT
 					where.x = sMainFrame.left + absX * sMainFrame.Width();
 					where.y = sMainFrame.top + absY * sMainFrame.Height();
+					r5Pixels = true;
 // SPDX-SnippetEnd
 
 					event->RemoveName("x");
@@ -3697,7 +3830,22 @@ InputServer::_SanitizeEvents(EventList& events)
 				// point to the message.
 				where.x = roundf(where.x);
 				where.y = roundf(where.y);
-				where.ConstrainTo(fFrame);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				// Display scaling: fFrame is in pixels. An event a program
+				// or a filter made has a logical "where" and no pixel yet.
+				if (sScreenScale != 1.0f) {
+					BPoint real = where;
+					if (!r5Pixels
+						&& event->FindPoint(kRealWhereField, &real) != B_OK)
+						real = logical_to_real(where);
+					real.ConstrainTo(fFrame);
+					set_point(event, kRealWhereField, real);
+					where = real_to_logical(real);
+				} else
+					where.ConstrainTo(fFrame);
+// SPDX-SnippetEnd
 				if (event->ReplacePoint("where", where) != B_OK)
 					event->AddPoint("where", where);
 

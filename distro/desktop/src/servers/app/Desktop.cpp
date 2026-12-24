@@ -72,6 +72,11 @@
 #include <ViewPrivate.h>
 #include <WindowInfo.h>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "AlphaMaskCache.h"
+// SPDX-SnippetEnd
 #include "AppServer.h"
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -106,6 +111,8 @@
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 #include "Compositor.h"
+#include "DirectBuffer.h"
+#include "R5ScaleBits.h"
 
 #include <unistd.h>
 // SPDX-SnippetEnd
@@ -838,6 +845,7 @@ Desktop::~Desktop()
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fEventDispatcher.SetTo(NULL);
+	fR5DirectBuffer.Unset();
 	delete fCompositor;
 	fCompositor = NULL;
 	fVirtualScreen.SetOffscreen(NULL, NULL, BRect(0, 0, 0, 0));
@@ -929,7 +937,7 @@ Desktop::Init(bool startHidden)
 		gScreenManager->Lock();
 		Screen* screen = gScreenManager->ScreenAt(0);
 		if (screen != NULL) {
-			frame = screen->Frame();
+			frame = screen->R5RealFrame();
 			screen->GetMode(fHiddenMode);
 		}
 		gScreenManager->Unlock();
@@ -979,10 +987,20 @@ Desktop::Init(bool startHidden)
 	}
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	float r5PlainFontSize = 0;
+// SPDX-SnippetEnd
 	// now that the mode is set, see if we should increase the default font size
 	if (fSettings->DefaultPlainFont() == *gFontManager->DefaultPlainFont()
 			&& !fSettings->DidLoadFontSettings()) {
 		float fontSize = fSettings->DefaultPlainFont().Size();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		r5PlainFontSize = fontSize;
+// SPDX-SnippetEnd
 		gScreenManager->Lock();
 		Screen* screen = gScreenManager->ScreenAt(0);
 		if (screen != NULL) {
@@ -1017,8 +1035,7 @@ Desktop::Init(bool startHidden)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	fCursorManager.InitializeCursors(r5_cursor_scale(
-		fSettings->DefaultBoldFont().Size() / 12.0f, fUserID));
+	fCursorManager.InitializeCursors(_R5CursorScale());
 // SPDX-SnippetEnd
 
 // SPDX-SnippetBegin
@@ -1088,6 +1105,20 @@ Desktop::Init(bool startHidden)
 			fSettings->WindowEffectStrength());
 		fCompositor->SetDarkGlass(
 			fSettings->UIColor(B_PANEL_BACKGROUND_COLOR).IsDark());
+	}
+	// Display scaling: no window exists yet. The larger default font above
+	// was chosen for the pixels of a large screen; scaled, everything is
+	// larger already.
+	if (_R5AdoptScale() && r5PlainFontSize > 0) {
+		const_cast<ServerFont&>(fSettings->DefaultPlainFont()).SetSize(
+			r5PlainFontSize);
+		const_cast<ServerFont&>(fSettings->DefaultBoldFont()).SetSize(
+			r5PlainFontSize);
+		const_cast<ServerFont&>(fSettings->DefaultFixedFont()).SetSize(
+			r5PlainFontSize);
+		const_cast<menu_info&>(fSettings->MenuInfo()).font_size
+			= r5PlainFontSize;
+		fCursorManager.InitializeCursors(_R5CursorScale());
 	}
 // SPDX-SnippetEnd
 
@@ -1168,7 +1199,8 @@ Desktop::Deactivate()
 		AutoWriteLocker windowLock(fWindowLock);
 		if (!fShown)
 			return B_OK;
-		status_t status = _EnsureOffscreenTarget(fVirtualScreen.Frame());
+		status_t status = _EnsureOffscreenTarget(
+			fVirtualScreen.R5RealFrame());
 		if (status != B_OK)
 			return status;
 	}
@@ -1183,7 +1215,7 @@ Desktop::Deactivate()
 		if (!fShown)
 			return B_OK;
 
-		BRect frame = fVirtualScreen.Frame();
+		BRect frame = fVirtualScreen.R5RealFrame();
 		if (Screen* screen = fVirtualScreen.ScreenAt(0))
 			screen->GetMode(fHiddenMode);
 
@@ -1248,7 +1280,7 @@ Desktop::Activate()
 			fScreenRegion = screenFrame;
 			if (fVirtualScreen.CountScreens() > 1)
 				fVirtualScreen.GetScreenRegion(fScreenRegion);
-			_R5AddScreens(r5Screens, screenFrame);
+			_R5AddScreens(r5Screens);
 		}
 
 		// More than one screen (docs/DISPLAY-CORE.md): while hidden the
@@ -1281,18 +1313,19 @@ Desktop::Activate()
 
 		if (fCompositor != NULL && fCompositor->IsActive()) {
 			fCompositor->ClippingChanged();
-			fCompositor->Damage(BRegion(screenFrame));
+			fCompositor->Damage(BRegion(fVirtualScreen.R5RealFrame()));
 		} else {
 			BRegion full(screenFrame);
 			MarkDirty(full);
 		}
 
 		if (fCursor.IsSet())
-			HWInterface()->SetCursor(fCursor.Get());
+			HWInterface()->SetCursor(_R5CursorFor(fCursor.Get()));
 		HWInterface()->SetCursorVisible(true);
 		{
 			// Where the pointer is when the desktop is shown (#4760).
-			BPoint cursor = HWInterface()->CursorPosition();
+			BPoint cursor = fVirtualScreen.R5FromReal(
+				HWInterface()->CursorPosition());
 			BPoint origin = fVirtualScreen.R5Origin();
 			syslog(LOG_INFO, "app_server: shown, pointer at %d,%d (client"
 				" %d,%d)\n", (int)cursor.x, (int)cursor.y,
@@ -1456,7 +1489,7 @@ Desktop::SetCursor(ServerCursor* newCursor)
 	fCursor.SetTo(newCursor, false);
 
 	if (!fManagementCursor.IsSet())
-		HWInterface()->SetCursor(newCursor);
+		HWInterface()->SetCursor(_R5CursorFor(newCursor));
 }
 
 
@@ -1477,7 +1510,8 @@ Desktop::SetManagementCursor(ServerCursor* newCursor)
 
 	fManagementCursor.SetTo(newCursor, false);
 
-	HWInterface()->SetCursor(newCursor != NULL ? newCursor : fCursor.Get());
+	HWInterface()->SetCursor(_R5CursorFor(
+		newCursor != NULL ? newCursor : fCursor.Get()));
 }
 
 
@@ -1581,10 +1615,10 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 	bool hasInfo = screen->GetMonitorInfo(info) == B_OK;
 
 	fWorkspaces[workspace].CurrentScreenConfiguration().Set(id,
-		hasInfo ? &info : NULL, screen->Frame(), mode);
+		hasInfo ? &info : NULL, screen->R5RealFrame(), mode);
 	if (makeDefault) {
 		fWorkspaces[workspace].StoredScreenConfiguration().Set(id,
-			hasInfo ? &info : NULL, screen->Frame(), mode);
+			hasInfo ? &info : NULL, screen->R5RealFrame(), mode);
 		StoreWorkspaceConfiguration(workspace);
 	}
 
@@ -1683,7 +1717,8 @@ Desktop::GetScreenFrame(int32 workspace, int32 id, BRect& frame)
 			screen_configuration* configuration
 				= fWorkspaces[workspace].CurrentScreenConfiguration().GetByID(id);
 			frame = configuration != NULL
-				? configuration->frame : fVirtualScreen.Frame();
+				? fVirtualScreen.R5FromStored(configuration->frame)
+				: fVirtualScreen.Frame();
 			return B_OK;
 		}
 		return B_NAME_NOT_FOUND;
@@ -1703,7 +1738,12 @@ Desktop::GetScreenFrame(int32 workspace, int32 id, BRect& frame)
 	if (configuration == NULL)
 		return B_NAME_NOT_FOUND;
 
-	frame = configuration->frame;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// a configuration holds pixels (display scaling)
+	frame = fVirtualScreen.R5FromStored(configuration->frame);
+// SPDX-SnippetEnd
 	return B_OK;
 }
 
@@ -1945,6 +1985,13 @@ Desktop::WorkspaceFrame(int32 index) const
 				&screenData) != B_OK
 			|| screenData.FindRect("frame", &frame) != B_OK) {
 			frame = fVirtualScreen.Frame();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		} else {
+			// the stored frame is in pixels (display scaling)
+			frame = fVirtualScreen.R5FromStored(frame);
+// SPDX-SnippetEnd
 		}
 	}
 
@@ -2788,8 +2835,7 @@ Desktop::FontsChanged(Window* window)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	fCursorManager.InitializeCursors(r5_cursor_scale(
-		fSettings->DefaultBoldFont().Size() / 12.0f, fUserID));
+	fCursorManager.InitializeCursors(_R5CursorScale());
 // SPDX-SnippetEnd
 }
 
@@ -3352,7 +3398,7 @@ Desktop::ReloadDecor(DecorAddOn* oldDecor)
 			BRect reach = border.Frame() | window->Frame();
 			reach.InsetBy(-R5_WINDOW_CORNER_MAX_RADIUS,
 				-R5_WINDOW_CORNER_MAX_RADIUS);
-			fCompositor->Damage(BRegion(reach));
+			fCompositor->DamageLogical(BRegion(reach));
 		}
 // SPDX-SnippetEnd
 	}
@@ -4070,8 +4116,7 @@ Desktop::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 			// pointer moves over it)
 			{
 				AutoWriteLocker _(fWindowLock);
-				fCursorManager.InitializeCursors(r5_cursor_scale(
-					fSettings->DefaultBoldFont().Size() / 12.0f, fUserID));
+				fCursorManager.InitializeCursors(_R5CursorScale());
 			}
 			SetCursor(NULL);
 			break;
@@ -4793,7 +4838,7 @@ Desktop::_SetBackground(BRegion& background)
 		// the CPU mode fills all of it.
 		fBackgroundRegion = background;
 		fCompositor->SetBackgroundColor(fWorkspaces[fCurrentWorkspace].Color());
-		fCompositor->Damage(background);
+		fCompositor->DamageLogical(background);
 		return;
 	}
 // SPDX-SnippetEnd
@@ -4916,12 +4961,187 @@ Desktop::_ResizeWindowComposed(Window* window, int32 x, int32 y)
 void
 Desktop::CompositorTurnedOff()
 {
+	// Painter cannot scale (docs/design/SCALING.md): the desktop goes to
+	// 100 % with the GPU mode, and back with it after a pause.
+	if ((fCompositor != NULL ? fCompositor->WantedScale() : 1.0f)
+			!= fVirtualScreen.R5Scale()) {
+		_R5ChangeScale();
+		return;
+	}
+
 	fBackgroundRegion.MakeEmpty();
 	BRegion background;
 	_RebuildClippingForAllWindows(background);
 	_SetBackground(background);
 	BRegion screen(fScreenRegion);
 	MarkDirty(screen);
+}
+
+
+//!	The size of the system's pointers, which are drawn at their real size.
+float
+Desktop::_R5CursorScale() const
+{
+	return r5_cursor_scale(fSettings->DefaultBoldFont().Size() / 12.0f,
+		fUserID) * fVirtualScreen.R5Scale();
+}
+
+
+/*!	Display scaling: takes over the scale the compositor can draw now, for
+	the screens, the effects and the pointer. False when it did not change.
+	The caller rebuilds the clipping.
+*/
+bool
+Desktop::_R5AdoptScale()
+{
+	float scale = fCompositor != NULL ? fCompositor->WantedScale() : 1.0f;
+	float before = fVirtualScreen.R5Scale();
+	if (scale == before)
+		return false;
+
+	{
+		AutoWriteLocker _(fScreenLock);
+		fVirtualScreen.SetR5Scale(scale);
+		fScreenRegion = fVirtualScreen.Frame();
+		if (fVirtualScreen.CountScreens() > 1)
+			fVirtualScreen.GetScreenRegion(fScreenRegion);
+	}
+	if (fCompositor != NULL)
+		fCompositor->SetScale(scale);
+	// masks of the size before
+	AlphaMaskCache::Default()->Clear();
+
+	// The pointer keeps its pixel; its logical place is another one.
+	fEventDispatcher.SetHWInterface(HWInterface());
+	fLastMousePosition = fVirtualScreen.R5FromReal(
+		HWInterface()->CursorPosition());
+	fCursorManager.InitializeCursors(_R5CursorScale());
+	SetManagementCursor(NULL);
+	SetCursor(NULL);
+
+	BRect frame = fVirtualScreen.Frame();
+	syslog(LOG_INFO, "app_server: display scale %d%% -> %d%%, desktop %dx%d\n",
+		(int)(before * 100 + 0.5f), (int)(scale * 100 + 0.5f),
+		(int)frame.IntegerWidth() + 1, (int)frame.IntegerHeight() + 1);
+	return true;
+}
+
+
+/*!	The scale the compositor can draw changed while windows are open: as a
+	new screen mode, with the same pixels.
+*/
+void
+Desktop::_R5ChangeScale()
+{
+	// a BDirectWindow writes to the screen at 100 %, else to fR5DirectBuffer
+	_SuspendDirectFrameBufferAccess();
+	fBackgroundRegion.MakeEmpty();
+
+	Screen* screen = fVirtualScreen.ScreenAt(fVirtualScreen.R5MainIndex());
+	if (screen != NULL) {
+		_ScreenChanged(screen);
+	} else {
+		// hidden: no screen, the programs hear the new size all the same
+		_R5AdoptScale();
+		BRegion background;
+		_RebuildClippingForAllWindows(background);
+		_SetBackground(background);
+		BRegion dirty(fScreenRegion);
+		MarkDirty(dirty);
+
+		BMessage update(B_SCREEN_CHANGED);
+		update.AddInt64("when", real_time_clock_usecs());
+		update.AddRect("frame", fVirtualScreen.Frame());
+		update.AddInt32("mode", B_RGB32);
+		for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+				window = window->NextWindow(kAllWindowList)) {
+			window->ServerWindow()->ScreenChanged(&update);
+		}
+	}
+
+	// A BWindowScreen and a full screen BDirectWindow cover their screen;
+	// their programs do not size them again for a new mode.
+	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		if (window->Feel() != kWindowScreenFeel || window->Screen() == NULL)
+			continue;
+		BRect full = window->Screen()->Frame();
+		{
+			AutoReadLocker _(fScreenLock);
+			fVirtualScreen.ScreenFrameByID(window->Screen()->ID(), full);
+		}
+		BRect frame = window->Frame();
+		if (!full.IsValid() || frame == full)
+			continue;
+		MoveWindowBy(window, full.left - frame.left, full.top - frame.top);
+		ResizeWindowBy(window, full.Width() - frame.Width(),
+			full.Height() - frame.Height());
+	}
+
+	_ResumeDirectFrameBufferAccess();
+}
+
+
+/*!	The system's pointers are made at their real size (_R5CursorScale()); a
+	program's own one is a bitmap, enlarged with V7's filter. fCursor stays
+	the program's, which is what it gets back.
+*/
+ServerCursor*
+Desktop::_R5CursorFor(ServerCursor* cursor)
+{
+	float scale = fVirtualScreen.R5Scale();
+	if (scale == 1.0f || cursor == NULL || cursor->OwningTeam() < 0)
+		return cursor;
+	if (fR5CursorSource.Get() == cursor && fR5CursorScaledBy == scale
+		&& fR5CursorScaled.IsSet())
+		return fR5CursorScaled.Get();
+
+	int32 width = max_c((int32)(cursor->Width() * scale + 0.5f), 1);
+	int32 height = max_c((int32)(cursor->Height() * scale + 0.5f), 1);
+	BReference<UtilityBitmap> bitmap(r5_scaled_bitmap(cursor, width, height),
+		true);
+	if (!bitmap.IsSet())
+		return cursor;
+	// the pixel in the middle of the hot spot's own
+	BPoint hotSpot = cursor->GetHotSpot();
+	hotSpot.x = min_c(floorf((hotSpot.x + 0.5f) * scale), width - 1);
+	hotSpot.y = min_c(floorf((hotSpot.y + 0.5f) * scale), height - 1);
+	ServerCursorReference scaled(new(std::nothrow) ServerCursor(
+		BRect(0, 0, width - 1, height - 1), bitmap->ColorSpace(), 0, hotSpot),
+		true);
+	if (!scaled.IsSet() || !scaled->IsValid()
+		|| scaled->ImportBits(bitmap->Bits(), bitmap->BitsLength(),
+			bitmap->BytesPerRow(), bitmap->ColorSpace()) != B_OK)
+		return cursor;
+	fR5CursorSource.SetTo(cursor, false);
+	fR5CursorScaled = scaled;
+	fR5CursorScaledBy = scale;
+	return fR5CursorScaled.Get();
+}
+
+
+RenderingBuffer*
+Desktop::R5DirectBuffer(bool start)
+{
+	if (fVirtualScreen.R5Scale() == 1.0f)
+		return NULL;
+	if (!fR5DirectBuffer.IsSet()) {
+		fR5DirectBuffer.SetTo(new(std::nothrow) DirectBuffer(this));
+		if (!fR5DirectBuffer.IsSet())
+			return NULL;
+	}
+	if (start) {
+		BRect frame = fVirtualScreen.Frame();
+		status_t status = fR5DirectBuffer->SetTo(frame.IntegerWidth() + 1,
+			frame.IntegerHeight() + 1);
+		if (status != B_OK) {
+			syslog(LOG_ERR, "app_server: no memory for direct windows at"
+				" this display scale: %s\n", strerror(status));
+			return NULL;
+		}
+		fR5DirectBuffer->Wake();
+	}
+	return fR5DirectBuffer.Get();
 }
 
 
@@ -5050,6 +5270,20 @@ Desktop::_ScreenChanged(Screen* screen)
 {
 	ASSERT_MULTI_WRITE_LOCKED(fWindowLock);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Display scaling: with one screen its frame and the maps to its pixels
+	// first; with more, below, once the old places are known.
+	if (fVirtualScreen.CountScreens() <= 1) {
+		_R5AdoptScale();
+		if (fVirtualScreen.R5Scale() != 1.0f) {
+			AutoWriteLocker _(fScreenLock);
+			fVirtualScreen.UpdateFrame();
+		}
+	}
+
+// SPDX-SnippetEnd
 	// the entire screen is dirty, because we're actually
 	// operating on an all new buffer in memory
 	BRegion dirty(screen->Frame());
@@ -5068,12 +5302,18 @@ Desktop::_ScreenChanged(Screen* screen)
 	// input_server works in client coordinates; with more than one screen
 	// it gets the whole desktop below, once the layout is known.
 	if (!r5MultiScreen) {
-		BRect clientFrame = fVirtualScreen.R5ToClient(screen->Frame());
+		BRect clientFrame = fVirtualScreen.R5RealToInput(
+			screen->R5RealFrame());
 		BMessage update;
 		update.AddRect("screen_bounds", clientFrame);
 		update.AddRect("be:main_bounds", clientFrame);
 		update.AddRect("be:screen_frame", clientFrame);
 		update.AddInt32("be:screen_id", screen->ID());
+		if (fVirtualScreen.R5Scale() != 1.0f) {
+			update.AddFloat("be:screen_scale", fVirtualScreen.R5Scale());
+			update.AddRect("be:screen_logical",
+				fVirtualScreen.R5ToClient(screen->Frame()));
+		}
 		gInputManager->R5UpdateScreens(update);
 	}
 	if (r5MultiScreen) {
@@ -5105,13 +5345,14 @@ Desktop::_ScreenChanged(Screen* screen)
 				r5Screens[i] = fVirtualScreen.ScreenAt(i);
 				r5Before[i] = fVirtualScreen.ScreenFrameAt(i);
 			}
-			fVirtualScreen.UpdateFrame();
+			if (!_R5AdoptScale())
+				fVirtualScreen.UpdateFrame();
 			fVirtualScreen.GetScreenRegion(fScreenRegion);
 			desktopFrame = fVirtualScreen.Frame();
 			for (int32 i = 0; i < r5Count; i++)
 				r5After[i] = fVirtualScreen.ScreenFrameAt(i);
 			r5MainAfter = fVirtualScreen.R5MainIndex();
-			_R5AddScreens(r5ScreensUpdate, desktopFrame);
+			_R5AddScreens(r5ScreensUpdate);
 		}
 		{
 			// One line per new layout, for the stick logs.
@@ -5333,24 +5574,35 @@ Desktop::_ActivateApp(team_id team)
 // SPDX-License-Identifier: MIT
 /*!	The screens for input_server, in client coordinates: the bounds of the
 	desktop, the main screen, and every screen on the desktop with its id
-	(InputServer.cpp, IS_SCREEN_BOUNDS_UPDATED). The caller holds
+	(InputServer.cpp, IS_SCREEN_BOUNDS_UPDATED). In pixels, which is how
+	input_server moves the pointer; scaled, each screen's logical frame comes
+	with it, for the filters and set_mouse_position(). The caller holds
 	fScreenLock.
 */
 void
-Desktop::_R5AddScreens(BMessage& update, BRect bounds) const
+Desktop::_R5AddScreens(BMessage& update) const
 {
-	update.AddRect("screen_bounds", fVirtualScreen.R5ToClient(bounds));
-	BRect mainFrame = fVirtualScreen.R5MainFrame();
+	BRect bounds = fVirtualScreen.R5RealFrame();
+	update.AddRect("screen_bounds", fVirtualScreen.R5RealToInput(bounds));
+	BRect mainFrame = fVirtualScreen.R5RealFrameAt(
+		fVirtualScreen.R5MainIndex());
 	if (fVirtualScreen.CountScreens() == 0 || !mainFrame.IsValid())
 		mainFrame = bounds;
-	update.AddRect("be:main_bounds", fVirtualScreen.R5ToClient(mainFrame));
+	update.AddRect("be:main_bounds", fVirtualScreen.R5RealToInput(mainFrame));
+	bool scaled = fVirtualScreen.R5Scale() != 1.0f;
+	if (scaled)
+		update.AddFloat("be:screen_scale", fVirtualScreen.R5Scale());
 	for (int32 i = 0; i < fVirtualScreen.CountScreens(); i++) {
 		Screen* screen = fVirtualScreen.ScreenAt(i);
-		BRect frame = fVirtualScreen.ScreenFrameAt(i);
+		BRect frame = fVirtualScreen.R5RealFrameAt(i);
 		if (screen == NULL || !frame.IsValid())
 			continue;
-		update.AddRect("be:screen_frame", fVirtualScreen.R5ToClient(frame));
+		update.AddRect("be:screen_frame", fVirtualScreen.R5RealToInput(frame));
 		update.AddInt32("be:screen_id", screen->ID());
+		if (scaled) {
+			update.AddRect("be:screen_logical", fVirtualScreen.R5ToClient(
+				fVirtualScreen.ScreenFrameAt(i)));
+		}
 	}
 }
 
@@ -5365,7 +5617,7 @@ Desktop::R5SendScreensToInput()
 		// input_server where the screens are.
 		if (!fShown)
 			return;
-		_R5AddScreens(update, fVirtualScreen.Frame());
+		_R5AddScreens(update);
 	}
 	gInputManager->R5UpdateScreens(update);
 }

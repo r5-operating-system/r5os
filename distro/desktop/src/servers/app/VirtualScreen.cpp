@@ -168,6 +168,7 @@ VirtualScreen::VirtualScreen()
 	fR5MainIndex(0),
 	fR5MainID(0),
 	fR5Origin(0),
+	fR5RealOrigin(0),
 	fR5Scale(1.0f),
 	fR5PlacesLock("r5 screen places"),
 	fR5PlaceCount(0)
@@ -317,6 +318,7 @@ VirtualScreen::AddScreen(Screen* screen, const ScreenConfigurations& configurati
 		fDrawingEngine = screen->GetDrawingEngine();
 		fHWInterface = screen->HWInterface();
 	}
+	screen->SetR5Scale(fR5Scale);
 	item->frame = screen->Frame();
 	fScreenList.AddItem(item);
 	_R5Layout();
@@ -345,6 +347,7 @@ VirtualScreen::RemoveScreen(Screen* screen)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
+// \a frame is in pixels: the size of the offscreen target.
 void
 VirtualScreen::SetOffscreen(::HWInterface* interface, ::DrawingEngine* engine,
 	BRect frame)
@@ -352,7 +355,7 @@ VirtualScreen::SetOffscreen(::HWInterface* interface, ::DrawingEngine* engine,
 	_Reset();
 	fHWInterface = interface;
 	fDrawingEngine = engine;
-	fFrame = frame;
+	fFrame = R5FromStored(frame);
 	fR5RealFrame = frame;
 }
 // SPDX-SnippetEnd
@@ -576,6 +579,15 @@ VirtualScreen::_R5Layout()
 	BPoint origin = mainFrame.IsValid() ? mainFrame.LeftTop() : B_ORIGIN;
 	atomic_set64(&fR5Origin, (int64)((uint64)(uint32)(int32)origin.x << 32
 		| (uint32)(int32)origin.y));
+	BPoint realOrigin = origin;
+	if (fR5Scale != 1.0f) {
+		BRect real = fScreenList.ItemAt(fR5MainIndex)->real;
+		for (int32 i = 0; i < count && !real.IsValid(); i++)
+			real = fScreenList.ItemAt(i)->real;
+		realOrigin = real.IsValid() ? real.LeftTop() : B_ORIGIN;
+	}
+	atomic_set64(&fR5RealOrigin, (int64)((uint64)(uint32)(int32)realOrigin.x
+		<< 32 | (uint32)(int32)realOrigin.y));
 	atomic_set(&fR5MainID,
 		fR5MainIndex == 0 ? 0 : fScreenList.ItemAt(fR5MainIndex)->screen->ID());
 
@@ -682,8 +694,19 @@ VirtualScreen::SetR5Scale(float scale)
 	fR5PlacesLock.Lock();
 	fR5Scale = scale;
 	fR5PlacesLock.Unlock();
+	for (int32 i = 0; i < fScreenList.CountItems(); i++)
+		fScreenList.ItemAt(i)->screen->SetR5Scale(scale);
 	if (fScreenList.CountItems() > 0)
 		UpdateFrame();
+	else {
+		// Hidden: the offscreen target keeps its pixels. Places of the scale
+		// before would be wrong; without any, maps count from (0, 0) until
+		// the desktop is shown again.
+		fR5PlacesLock.Lock();
+		fR5PlaceCount = 0;
+		fR5PlacesLock.Unlock();
+		fFrame = R5FromStored(fR5RealFrame);
+	}
 }
 
 
@@ -818,6 +841,38 @@ VirtualScreen::R5ToReal(BRegion& region) const
 
 
 void
+VirtualScreen::R5GetRealRegion(BRegion& region) const
+{
+	region.MakeEmpty();
+	for (int32 i = 0; i < fScreenList.CountItems(); i++) {
+		if (fScreenList.ItemAt(i)->real.IsValid())
+			region.Include(fScreenList.ItemAt(i)->real);
+	}
+}
+
+
+BRect
+VirtualScreen::R5RealFrameAt(int32 index) const
+{
+	screen_item* item = fScreenList.ItemAt(index);
+	return item != NULL ? item->real : BRect(0, 0, 0, 0);
+}
+
+
+BRect
+VirtualScreen::R5FromStored(BRect frame) const
+{
+	if (fR5Scale == 1.0f || !frame.IsValid())
+		return frame;
+	float left = floorf(frame.left / fR5Scale + 0.5f);
+	float top = floorf(frame.top / fR5Scale + 0.5f);
+	return BRect(left, top,
+		left + r5_scale_logical_size(frame.IntegerWidth() + 1, fR5Scale) - 1,
+		top + r5_scale_logical_size(frame.IntegerHeight() + 1, fR5Scale) - 1);
+}
+
+
+void
 VirtualScreen::GetScreenRegion(BRegion& region) const
 {
 	region.MakeEmpty();
@@ -857,6 +912,15 @@ BPoint
 VirtualScreen::R5Origin() const
 {
 	int64 origin = atomic_get64((int64*)&fR5Origin);
+	return BPoint((int32)(uint32)((uint64)origin >> 32),
+		(int32)(uint32)origin);
+}
+
+
+BPoint
+VirtualScreen::R5RealOrigin() const
+{
+	int64 origin = atomic_get64((int64*)&fR5RealOrigin);
 	return BPoint((int32)(uint32)((uint64)origin >> 32),
 		(int32)(uint32)origin);
 }

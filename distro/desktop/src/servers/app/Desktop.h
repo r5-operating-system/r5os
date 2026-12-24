@@ -58,6 +58,8 @@ class BMessage;
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 class Compositor;
+class DirectBuffer;
+class RenderingBuffer;
 class BitmapHWInterface;
 class UtilityBitmap;
 // SPDX-SnippetEnd
@@ -317,6 +319,10 @@ public:
 									{ return fCompositor; }
 			// The compositor ended the GPU mode; all windows are locked.
 			void				CompositorTurnedOff();
+			// Display scaling: what a BDirectWindow writes to at a scale
+			// other than 1, NULL at 1 (then the screen) or without memory.
+			// All windows locked.
+			RenderingBuffer*	R5DirectBuffer(bool start);
 // SPDX-SnippetEnd
 
 			void				MinimizeApplication(team_id team);
@@ -405,8 +411,12 @@ private:
 			void				_R5RescueWindows();
 			void				_R5PlaceWindowsOnShow(BPoint hiddenOrigin);
 			void				_R5PlaceOnMainScreen(Window* window);
-			void				_R5AddScreens(BMessage& update,
-									BRect bounds) const;
+			void				_R5AddScreens(BMessage& update) const;
+			// display scaling (docs/design/SCALING.md), all windows locked
+			float				_R5CursorScale() const;
+			bool				_R5AdoptScale();
+			void				_R5ChangeScale();
+			ServerCursor*		_R5CursorFor(ServerCursor* cursor);
 // SPDX-SnippetEnd
 			void				_SetCurrentWorkspaceConfiguration();
 			void				_SetWorkspace(int32 index,
@@ -429,6 +439,11 @@ private:
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 			Compositor*			fCompositor;
+			ObjectDeleter<DirectBuffer> fR5DirectBuffer;
+			// a program's pointer at the scale of the screen
+			ServerCursorReference fR5CursorSource;
+			ServerCursorReference fR5CursorScaled;
+			float				fR5CursorScaledBy;
 			bool				fShown;
 			display_mode		fHiddenMode;
 			BReference<UtilityBitmap> fOffscreenBitmap;

@@ -97,6 +97,13 @@ Compositor::DirectScreenChanged(bool locked)
 		// set before the pause, so a resume the pause schedules sees it
 		atomic_add(&fDirectScreenWanted, 1);
 		DirectAccessStarting();
+		// Display scaling: the program draws in the screen's pixels and
+		// asks for its size as soon as it has the lock, so the desktop goes
+		// to 100 % now and not from the compose thread.
+		if (fScale != 1.0f) {
+			fPauseRedraw = false;
+			fDesktop->CompositorTurnedOff();
+		}
 		fDesktop->UnlockAllWindows();
 		return;
 	}
@@ -136,7 +143,9 @@ Compositor::_ApplyMode()
 		return;
 	fModePending = false;
 	fEntryLock.Lock();
-	bool direct = !fDirectWindows.IsEmpty()
+	// Display scaling: a BDirectWindow has its own memory then, and does not
+	// keep the compositor paused once a BWindowScreen has gone.
+	bool direct = (!fDirectWindows.IsEmpty() && ResumeScale() == 1.0f)
 		|| atomic_get(&fDirectScreenWanted) > 0;
 	fEntryLock.Unlock();
 	if (fActive && fPaused && !direct) {

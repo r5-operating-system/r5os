@@ -125,6 +125,8 @@ public:
 	// The scale gpu_scale asks for, 1 where the desktop cannot be scaled:
 	// Painter draws (gpu_draw false, no Skia). Desktop sets it.
 			float				WantedScale() const;
+	// The same without a pause: the scale once it is over.
+			float				ResumeScale() const;
 
 	// M11 step 4: the user's window effects (<WindowEffects.h>). The first
 	// at start, the second with all windows locked.

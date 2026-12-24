@@ -2194,7 +2194,14 @@ Compositor::SetScale(float scale)
 float
 Compositor::WantedScale() const
 {
-	if (!IsActive() || fSkia == NULL || fSkia->IsShutDown())
+	return fPaused ? 1.0f : ResumeScale();
+}
+
+
+float
+Compositor::ResumeScale() const
+{
+	if (!fActive || fSkia == NULL || fSkia->IsShutDown())
 		return 1.0f;
 	return sShared.options.scale / 100.0f;
 }
@@ -4898,6 +4905,10 @@ Compositor::_RestartAfterReset()
 					fPaused ? (HWInterface*)fScreen : entry->iface);
 		}
 		fEntryLock.Unlock();
+		// Display scaling: a scale that fell to 100 % while Skia was away
+		// comes back, and one that has no Skia now goes.
+		if (WantedScale() != fScale)
+			fDesktop->CompositorTurnedOff();
 		log_line("gpu compositor restarted after reset");
 	}
 	fDesktop->UnlockAllWindows();
@@ -5124,6 +5135,10 @@ Compositor::_MoveToShared(bool* _ownFailure)
 					fPaused ? (HWInterface*)fScreen : entry->iface);
 		}
 		fEntryLock.Unlock();
+		// Display scaling: a scale that fell to 100 % while Skia was away
+		// comes back, and one that has no Skia now goes.
+		if (WantedScale() != fScale)
+			fDesktop->CompositorTurnedOff();
 		log_line("gpu draw restarted on %s%s", lavapipe
 			? (SkiaDrawingEngine::Raster() ? "skia cpu" : "lavapipe")
 			: "the same gpu", back == NULL ? " (frame at the next compose)" : "");

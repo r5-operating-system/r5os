@@ -129,6 +129,21 @@ public:
 			BPoint				R5FromReal(BPoint point) const;
 			// \a region, screen by screen; what is on no screen goes.
 			void				R5ToReal(BRegion& region) const;
+			// The screens in pixels (GetScreenRegion(), ScreenFrameAt()).
+			void				R5GetRealRegion(BRegion& region) const;
+			BRect				R5RealFrameAt(int32 index) const;
+			// input_server works in pixels with the main screen at (0, 0):
+			// to the pixels of the desktop and to logical units.
+			BPoint				R5RealOrigin() const;
+			BPoint				R5InputToReal(BPoint point) const
+									{ return point + R5RealOrigin(); }
+			BPoint				R5FromInput(BPoint point) const
+									{ return R5FromReal(R5InputToReal(point)); }
+			BRect				R5RealToInput(BRect frame) const
+									{ BPoint o = R5RealOrigin();
+									  return frame.OffsetByCopy(-o.x, -o.y); }
+			// A frame a screen configuration holds (pixels), in logical units.
+			BRect				R5FromStored(BRect frame) const;
 // SPDX-SnippetEnd
 
 private:
@@ -177,6 +192,8 @@ private:
 				// read without the screen lock (R5ClientScreenID())
 			int64				fR5Origin;
 				// x in the high, y in the low 32 bits (R5Origin())
+			int64				fR5RealOrigin;
+				// the same in pixels (R5RealOrigin())
 			// display scaling: the screens of the last layout
 			float				fR5Scale;
 			BRect				fR5RealFrame;

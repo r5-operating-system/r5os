@@ -4804,6 +4804,16 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 	// learns the front buffer, so it never writes what the compositor
 	// still writes.
 	Compositor* compositor = fDesktop->GetCompositor();
+	RenderingBuffer* directBuffer = fDesktop->HWInterface()->FrontBuffer();
+	if (fDesktop->VirtualScreen().R5Scale() != 1.0f) {
+		// Display scaling (owner, 24 Dec 2026): the program gets its own
+		// memory in logical units and the compositor goes on.
+		bool starts = (bufferState & B_DIRECT_MODE_MASK) == B_DIRECT_START;
+		compositor = NULL;
+		directBuffer = fDesktop->R5DirectBuffer(starts);
+		if (directBuffer == NULL)
+			return;
+	}
 	if (compositor != NULL
 		&& (bufferState & B_DIRECT_MODE_MASK) == B_DIRECT_START)
 		compositor->DirectAccessStarting();
@@ -4811,8 +4821,7 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 
 	status_t status = fDirectWindowInfo->SetState(
 		(direct_buffer_state)bufferState, (direct_driver_state)driverState,
-		fDesktop->HWInterface()->FrontBuffer(), fWindow->Frame(),
-		fWindow->VisibleContentRegion());
+		directBuffer, fWindow->Frame(), fWindow->VisibleContentRegion());
 
 	if (status != B_OK) {
 		char errorString[256];
@@ -4887,7 +4896,12 @@ ServerWindow::_UpdateDrawState(View* view)
 		BPoint leftTop(0, 0);
 		if (view->GetAlphaMask() != NULL) {
 			view->LocalToScreenTransform().Apply(&leftTop);
-			view->GetAlphaMask()->SetCanvasGeometry(leftTop, view->Bounds());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			view->GetAlphaMask()->SetCanvasGeometry(leftTop, view->Bounds(),
+				drawingEngine->R5Map());
+// SPDX-SnippetEnd
 			leftTop = BPoint(0, 0);
 		}
 		view->PenToScreenTransform().Apply(&leftTop);

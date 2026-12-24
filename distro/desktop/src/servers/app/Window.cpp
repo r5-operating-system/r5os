@@ -691,6 +691,25 @@ Window::CopyContents(BRegion* region, int32 xOffset, int32 yOffset)
 
 	BRegion* newDirty = fRegionPool.GetRegion(*region);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Display scaling: pixels can only be copied over a whole number of
+	// pixels. Else the whole part is drawn again at its new place.
+	if (!IsOffscreenWindow() && newDirty != NULL) {
+		r5_scale_map map;
+		map.scale = fDesktop->VirtualScreen().R5Scale();
+		if (!map.IsWhole(xOffset) || !map.IsWhole(yOffset)) {
+			newDirty->OffsetBy(xOffset, yOffset);
+			newDirty->IntersectWith(&DrawableContentRegion());
+			if (newDirty->CountRects() > 0)
+				ProcessDirtyRegion(*newDirty);
+			fRegionPool.Recycle(newDirty);
+			return;
+		}
+	}
+// SPDX-SnippetEnd
+
 	// clip the region to the visible contents at the
 	// source and destination location (note that VisibleContentRegion()
 	// is used once to make sure it is valid, then fVisibleContentRegion
