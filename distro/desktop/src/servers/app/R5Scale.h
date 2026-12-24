@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
  * SPDX-License-Identifier: MIT
  *
- * Display scaling, phase 1 (docs/design/SCALING.md): from the logical units
+ * Display scaling (docs/design/SCALING.md): from the logical units
  * programs, windows and decorators use to the pixels of the screen, and back.
  *
  * A map belongs to one window or one screen. Its anchor is a whole logical
@@ -188,16 +188,84 @@ r5_scale_logical_size(int32 pixels, float scale)
 }
 
 
-// The steps of the design (V3), in percent.
+// The steps of the design (V4), in percent.
+static const int32 kR5ScaleSteps[] = { 100, 125, 150, 175, 200, 250, 300 };
+static const int32 kR5ScaleStepCount
+	= sizeof(kR5ScaleSteps) / sizeof(kR5ScaleSteps[0]);
+
+// A step is offered while the smallest Settings window fits on the screen
+// (owner, 24 Dec 2026): 910 by 560 (SetSizeLimits() in SettingsWindow.cpp),
+// with a border of 5 units on every side and a tab of 21.
+static const int32 kR5ScaleMinWidth = 911 + 2 * 5;
+static const int32 kR5ScaleMinHeight = 561 + 2 * 5 + 21;
+
+
 static inline bool
 r5_scale_is_step(int32 percent)
 {
-	static const int32 kSteps[] = { 100, 125, 150, 175, 200, 250, 300 };
-	for (size_t i = 0; i < sizeof(kSteps) / sizeof(kSteps[0]); i++) {
-		if (kSteps[i] == percent)
+	for (int32 i = 0; i < kR5ScaleStepCount; i++) {
+		if (kR5ScaleSteps[i] == percent)
 			return true;
 	}
 	return false;
+}
+
+
+// Whether a screen of that many pixels may have the step. 100 % always.
+static inline bool
+r5_scale_fits(int32 width, int32 height, int32 percent)
+{
+	if (percent <= 100)
+		return true;
+	return r5_scale_logical_size(width, percent / 100.0f) >= kR5ScaleMinWidth
+		&& r5_scale_logical_size(height, percent / 100.0f)
+			>= kR5ScaleMinHeight;
+}
+
+
+// The largest step up to percent that fits: a chosen step stays stored when
+// the screen gets a smaller mode, and comes back with the larger one.
+static inline int32
+r5_scale_largest_fit(int32 width, int32 height, int32 percent)
+{
+	int32 best = 100;
+	for (int32 i = 0; i < kR5ScaleStepCount; i++) {
+		if (kR5ScaleSteps[i] <= percent
+			&& r5_scale_fits(width, height, kR5ScaleSteps[i]))
+			best = kR5ScaleSteps[i];
+	}
+	return best;
+}
+
+
+// At 100 % the desktop is made for about this many pixels per inch.
+static const float kR5ScaleDensity = 96.0f;
+// Some televisions give their shape as their size (16 by 9 cm).
+static const float kR5ScaleSmallestDiagonal = 8.0f;
+
+
+/*!	The recommended step for a screen of that many pixels and centimeters
+	(monitor_info): nearest to 96 logical pixels per inch. 100 when the size
+	is not known.
+*/
+static inline int32
+r5_scale_recommended(int32 width, int32 height, float cmWidth, float cmHeight)
+{
+	if (width <= 0 || height <= 0 || !(cmWidth > 0) || !(cmHeight > 0))
+		return 100;
+	double inches = sqrt((double)cmWidth * cmWidth
+		+ (double)cmHeight * cmHeight) / 2.54;
+	if (inches < kR5ScaleSmallestDiagonal)
+		return 100;
+	double wanted = sqrt((double)width * width + (double)height * height)
+		/ inches / kR5ScaleDensity * 100;
+	int32 best = 0;
+	for (int32 i = 1; i < kR5ScaleStepCount; i++) {
+		if (fabs(kR5ScaleSteps[i] - wanted)
+				< fabs(kR5ScaleSteps[best] - wanted))
+			best = i;
+	}
+	return r5_scale_largest_fit(width, height, kR5ScaleSteps[best]);
 }
 
 
