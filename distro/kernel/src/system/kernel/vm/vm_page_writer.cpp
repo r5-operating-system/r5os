@@ -63,6 +63,12 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static const bigtime_t kNothingToWriteBreak = 100 * 1000;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// How long the page writer leaves a page alone that it wrote only in part.
+static const bigtime_t kWrittenInPartBreak = 1000;
+// SPDX-SnippetEnd
 	// how long the page writer rests when it cannot write any page now
 static const bigtime_t kFailureLogInterval = 10 * 1000 * 1000;
 // SPDX-SnippetEnd
@@ -363,7 +369,8 @@ PageWriteWrapper::Done(status_t result, PageWriteResult& counts)
 		fPage->busy_io = false;
 		DEBUG_PAGE_ACCESS_END(fPage);
 
-		fCache->NotifyPageEvents(fPage, PAGE_EVENT_NOT_BUSY);
+		fCache->NotifyPageEvents(fPage,
+			PAGE_EVENT_NOT_BUSY | PAGE_EVENT_WRITTEN_IN_PART);
 		fIsActive = false;
 		return;
 	}
@@ -922,6 +929,11 @@ ModifiedPageQueue::_PageWriter()
 		// (those who wait for a disk that fails too much get an error)
 		if (!IsOverQuota() || HasTooManyFailedPages())
 			sUnderQuotaCondition.NotifyAll();
+
+		// Who waits for such a page has its turn now. Otherwise the page is
+		// busy again before that thread has the lock of the cache.
+		if (result.partial)
+			snooze(kWrittenInPartBreak);
 	};
 
 	// SPDX-SnippetEnd
@@ -1515,8 +1527,12 @@ vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
 	the page writer was writing them, or a program was reading them.
 	The cache must be locked; it is unlocked while this writes and waits.
 	The caller must not hold a lock that writing or reading a page needs.
-	It ends, because it looks at each page once: what a program changes after
+	It ends, because it writes each page once: what a program changes after
 	that, through mmap(), is not waited for.
+	Only a page that somebody else writes in parts can take very long, see
+	PageWriteFailures. So who has waited for one part, and finds the page busy
+	again, looks for a signal (B_INTERRUPTED) and at the limit of \a failures
+	(B_TIMED_OUT). Other pages always end, and neither counts for them.
 */
 status_t
 vm_page_write_back_range(struct VMCache* cache, uint32 firstPage,
@@ -1526,13 +1542,16 @@ vm_page_write_back_range(struct VMCache* cache, uint32 firstPage,
 		endPage, true, failures);
 
 	uint32 position = firstPage;
+	bool partial = false;
+		// the page at the position was written only in part while this waited
 	while (status == B_OK) {
-		// what was busy before, or is still (or again) modified
+		// what is being written, or is still (or again) modified; not what is
+		// only read
 		VMCachePagesTree::Iterator it
 			= cache->pages.GetIterator(position, true, true);
 		vm_page* page;
 		while ((page = it.Next()) != NULL && page->cache_offset < endPage) {
-			if (page->busy || page->write_failed
+			if ((page->busy && page->busy_io) || page->write_failed
 				|| vm_test_map_modification(page)) {
 				break;
 			}
@@ -1540,11 +1559,26 @@ vm_page_write_back_range(struct VMCache* cache, uint32 firstPage,
 		if (page == NULL || page->cache_offset >= endPage)
 			break;
 
+		if (page->cache_offset != position)
+			partial = false;
 		position = page->cache_offset;
 		if (page->busy) {
+			if (partial && failures != NULL && !failures->MayGoOn())
+				return B_TIMED_OUT;
+			if (partial && thread_is_interrupted(thread_get_current_thread(),
+					B_CAN_INTERRUPT)) {
+				return B_INTERRUPTED;
+			}
+
 			// Look at it again after that: whether it was written shows only
 			// then.
-			cache->WaitForPageEvents(page, PAGE_EVENT_NOT_BUSY, true);
+			const bigtime_t started = system_time();
+			const bool again = partial;
+			const uint32 events
+				= cache->WaitForPageEvents(page, PAGE_EVENT_NOT_BUSY, true);
+			partial = (events & PAGE_EVENT_WRITTEN_IN_PART) != 0;
+			if (partial && again && failures != NULL)
+				failures->WrittenInPart(system_time() - started);
 			continue;
 		}
 

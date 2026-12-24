@@ -36,6 +36,15 @@ enum {
 	PAGE_EVENT_NOT_BUSY	= 0x01		// page not busy anymore
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+enum {
+	PAGE_EVENT_WRITTEN_IN_PART	= 0x02
+		// comes with PAGE_EVENT_NOT_BUSY: see VM_PAGE_WRITTEN_IN_PART
+};
+// SPDX-SnippetEnd
+
 
 extern ObjectCache* gCacheRefObjectCache;
 extern ObjectCache* gAnonymousCacheObjectCache;
@@ -110,8 +119,13 @@ public:
 
 	inline	VMCacheRef*			CacheRef() const	{ return fCacheRef; }
 
-			void				WaitForPageEvents(vm_page* page, uint32 events,
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			uint32				WaitForPageEvents(vm_page* page, uint32 events,
 									bool relock);
+									// returns all events that came
+			// SPDX-SnippetEnd
 			void				NotifyPageEvents(vm_page* page, uint32 events)
 									{ if (fPageEventWaiters != NULL)
 										_NotifyPageEvents(page, events); }

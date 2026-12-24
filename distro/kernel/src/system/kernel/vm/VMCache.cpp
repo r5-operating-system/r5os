@@ -976,8 +976,9 @@ VMCache::MoveAllPages(VMCache* fromCache)
 	\param events The mask of events the caller is interested in.
 	\param relock If \c true, the cache will be locked when returning,
 		otherwise it won't be locked.
+	\return The events that came, also those not in \a events.
 */
-void
+uint32
 VMCache::WaitForPageEvents(vm_page* page, uint32 events, bool relock)
 {
 	PageEventWaiter waiter;
@@ -995,6 +996,12 @@ VMCache::WaitForPageEvents(vm_page* page, uint32 events, bool relock)
 
 	if (relock)
 		Lock();
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return waiter.events;
+	// SPDX-SnippetEnd
 }
 
 
@@ -1682,6 +1689,11 @@ VMCache::_NotifyPageEvents(vm_page* page, uint32 events)
 		if (waiter->page == page && (waiter->events & events) != 0) {
 			// remove from list and unblock
 			*it = waiter->next;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			waiter->events = events;
+			// SPDX-SnippetEnd
 			thread_unblock(waiter->thread, B_OK);
 		} else
 			it = &waiter->next;
