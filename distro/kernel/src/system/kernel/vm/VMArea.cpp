@@ -91,6 +91,7 @@ VMArea::Wire(VMAreaWiredRange* range)
 
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 Ian Dumych
 // SPDX-License-Identifier: MIT
 /*!	Hands the wired ranges at or above \a base over to \a target, which
 	took that part of this area over (cut_area() splitting it). The ranges'
@@ -102,6 +103,9 @@ VMArea::TransferWiredRanges(VMArea* target, addr_t base)
 {
 	VMAreaWiredRangeList kept;
 	while (VMAreaWiredRange* range = fWiredRanges.RemoveHead()) {
+		// The caller waited for ranges in the cut, so none crosses it.
+		ASSERT(range->base >= base || range->base + range->size <= base);
+
 		if (range->base >= base) {
 			range->area = target;
 			target->fWiredRanges.Add(range);

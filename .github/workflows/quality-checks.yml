@@ -49,6 +49,7 @@ jobs:
             haiku/src/tools/fs_shell
             haiku/src/tools/bfs_shell
             haiku/src/add-ons/kernel/file_systems/bfs
+            haiku/src/add-ons/kernel/file_systems/fat
             haiku/src/add-ons/kernel/file_systems/shared
             haiku/src/system/kernel/fs
             haiku/src/system/kernel/cache
@@ -67,10 +68,10 @@ jobs:
           git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
           git fetch --no-tags --filter=blob:none --unshallow origin "$BASE_SHA" "$HEAD_SHA"
 
-      - name: Install cppcheck and clang-tidy
+      - name: Install cppcheck, clang-tidy and fsck.fat
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends cppcheck clang-tidy
+          sudo apt-get install -y -qq --no-install-recommends cppcheck clang-tidy dosfstools
           g++ --version | head -1
           cppcheck --version
           clang-tidy --version | grep -i version

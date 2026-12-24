@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+
+# libr5networksettings.so: the classes behind <NetworkSettingsAddOn.h> and the
+# views the network settings add-ons (FTP, SSH, Telnet, DNS, IPv4, ...) share.
+# In Haiku they are in the Network program, and the add-ons link against that
+# program. In R5 a page add-on of Settings loads them, and the runtime loader
+# does not look in an add-on for the symbols of another one (issue #5911,
+# docs/LIBR5.md "Network settings add-ons"). The sources are the ones of
+# src/preferences/network; there is no second copy.
+# scripts/apply-networksettings.py copies this folder to
+# src/libs/r5networksettings.
+SubDir HAIKU_TOP src libs r5networksettings ;
+
+UsePublicHeaders [ FDirName add-ons network_settings ] ;
+UsePrivateHeaders net shared storage ;
+SubDirHdrs $(HAIKU_TOP) src preferences network ;
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences network ] ;
+
+# The signature by which the Locale Kit finds this library's catalog.
+AddResources [ MultiArchDefaultGristFiles libr5networksettings.so ]
+	: libr5networksettings.rdef ;
+
+SharedLibrary [ MultiArchDefaultGristFiles libr5networksettings.so ] :
+	NetworkSettingsAddOn.cpp
+	NetworkWindowMessenger.cpp
+	IPAddressControl.cpp
+	InterfaceAddressView.cpp
+	ServiceListItem.cpp
+	ServiceView.cpp
+	: be bnetapi shared localestub [ TargetLibstdc++ ] [ TargetLibsupc++ ]
+	;
+
+DoCatalogs libr5networksettings.so :
+	x-vnd.R5OS-libr5networksettings
+	:
+	InterfaceAddressView.cpp
+	ServiceListItem.cpp
+	ServiceView.cpp
+	;

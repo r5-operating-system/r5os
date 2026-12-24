@@ -168,6 +168,9 @@ python3 "$ROOT/scripts/apply-r5media.py" "$ROOT/haiku"
 # libr5online.so, the Online Accounts Kit (docs/LIBR5.md, "Online accounts");
 # after apply-storage.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-online.py" "$ROOT/haiku"
+# libr5networksettings.so, the classes the network settings add-ons share
+# (docs/LIBR5.md); after apply-online.py, whose lines it follows.
+python3 "$ROOT/scripts/apply-networksettings.py" "$ROOT/haiku"
 # The R5 update service and libr5update.so (docs/design/X1-TEST-UPDATER.md);
 # after apply-sudo.py and apply-storage.py, whose lines it follows.
 python3 "$ROOT/scripts/apply-update.py" "$ROOT/haiku"
