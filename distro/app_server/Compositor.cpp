@@ -86,6 +86,7 @@ struct settings {
 	int		lavapipeWindowBudget;
 	// GPU perf round 1, I1: gpu_share_wait_us <0..4000>, off (0) by default
 	int		shareWaitUs;
+	int		scale;				// gpu_scale, percent
 	// GPU perf round 1, A6 gpu_rect_compose, A10 gpu_lean_barriers, A9
 	// gpu_draw_two_runs (all off by default)
 	bool	rectCompose;
@@ -129,6 +130,7 @@ load_settings(settings& out)
 	// checks, Lavapipe otherwise. gpu_compositor false is the opt-out.
 	out.want = true;
 	out.scanout = GPUCopy::ReleaseDefault();
+	out.scale = 100;
 	// 6 Dec 2026 (audit 3.8): Haiku's driver settings parser, as the
 	// radeon_hd driver and SkiaOffscreen read the same file, from the
 	// same directory (/boot/system/settings/kernel/drivers since the home
@@ -196,6 +198,15 @@ load_settings(settings& out)
 	if (settings_int(handle, "gpu_lavapipe_window_budget", &value)
 		&& value >= 4 && value <= 1024)
 		out.lavapipeWindowBudget = value;
+	// Display scaling, phase 1 (docs/design/SCALING.md): a test setting, in
+	// percent, for all screens. Only the steps of the design.
+	if (settings_int(handle, "gpu_scale", &value)) {
+		if (r5_scale_is_step(value))
+			out.scale = value;
+		else
+			syslog(LOG_INFO, "app_server: gpu_scale %" B_PRId32 " is not a"
+				" step, 100 used\n", value);
+	}
 	if (settings_int(handle, "gpu_share_wait_us", &value)
 		&& value >= 0 && value <= 4000)
 		out.shareWaitUs = value;
@@ -912,7 +923,7 @@ Compositor::SetHidden(bool hidden, HWInterface* screen)
 				BAutolock _(fDamageLock);
 				fWakePending = false;
 			}
-			BRect frame = fDesktop->VirtualScreen().Frame();
+			BRect frame = fDesktop->VirtualScreen().R5RealFrame();
 			Damage(BRegion(frame));
 		}
 	}
@@ -1142,6 +1153,7 @@ Compositor::Compositor(Desktop* desktop, HWInterface* screen)
 	fEffects(kWindowEffectShadow | kWindowEffectFrostedGlass
 		| kWindowEffectAnimations),
 	fStrength(kWindowEffectsBalanced),
+	fScale(1.0f),
 	fDarkGlass(0),
 	fEffectsLogged(false),
 	fAnimLock("compositor animations"),
@@ -1571,6 +1583,8 @@ Compositor::BufferBounds(Window* window, clipping_rect* _bounds)
 	_bounds->top = entry->iface->Top();
 	_bounds->right = _bounds->left + (int32)buffer->Width() - 1;
 	_bounds->bottom = _bounds->top + (int32)buffer->Height() - 1;
+	// the caller clips a logical region with it
+	*_bounds = entry->iface->Map().FromReal(*_bounds);
 	return true;
 }
 
@@ -1647,8 +1661,18 @@ Compositor::ClippingChanged()
 		// The round outline: the cut corners are not the window's (the
 		// full region above has them out already, the outline's has not);
 		// the arc's pixels are blended over what lies behind.
+		// Display scaling: from here on everything is in pixels of the
+		// screen. The identity map leaves it all as it is.
+		const r5_scale_map map = fDesktop->VirtualScreen().R5MapFor(
+			window->Frame().LeftTop());
 		window_outline rounded;
-		window->GetOutline(&rounded, true);
+		if (map.IsIdentity())
+			window->GetOutline(&rounded, true);
+		else {
+			map.ToReal(full);
+			map.ToReal(outline);
+			window->GetRealOutline(&rounded, map);
+		}
 		if (!rounded.IsSquare())
 			full.Exclude(&rounded.cut);
 		if (!full.Frame().IsValid())
@@ -1729,15 +1753,17 @@ Compositor::ClippingChanged()
 				}
 				// M11 review: its new parts got no redraw while it was
 				// off screen; _ShowWindow redraws only what is visible.
-				if (!wasOnScreen)
+				// Display scaling: another scale draws everything again.
+				if (!wasOnScreen || iface->Map().scale != map.scale)
 					fresh.AddItem(window);
 			} else {
 				fresh.AddItem(window);
 			}
-			iface->SetBuffer(newBuffer, bounds.left, bounds.top);
+			iface->SetBuffer(newBuffer, bounds.left, bounds.top, map);
 			newBuffer->ReleaseReference();
-		} else if (iface->Left() != bounds.left || iface->Top() != bounds.top)
-			iface->SetBuffer(buffer, bounds.left, bounds.top);
+		} else if (iface->Left() != bounds.left || iface->Top() != bounds.top
+			|| iface->Map() != map)
+			iface->SetBuffer(buffer, bounds.left, bounds.top, map);
 
 		entry->lastShown = system_time();
 		Layer* layer = new(std::nothrow) Layer;
@@ -1771,7 +1797,7 @@ Compositor::ClippingChanged()
 					| ((uint32)edgeColor.green << 8)
 					| ((uint32)edgeColor.red << 16)
 					| ((uint32)edgeColor.alpha << 24);
-				round.edgeWidth = (int32)ceilf(edgeWidth);
+				round.edgeWidth = map.Length((int32)ceilf(edgeWidth));
 			}
 		}
 		// what hides the windows below: the shape without the arc
@@ -1794,7 +1820,7 @@ Compositor::ClippingChanged()
 				&& (!window->IsFocus() || menu);
 			layer->shadowFlat = shadowKind == 2;
 			window_shadow_geometry shadow = window_shadow_for(strength,
-				layer->shadowSmall);
+				layer->shadowSmall, map.scale);
 			if (layer->shadowFlat)
 				shadow.offset = 0;
 			int32 extentLeft;
@@ -1820,6 +1846,13 @@ Compositor::ClippingChanged()
 					extentBottom = shadow.reach;
 				}
 			}
+			// the decorator's extent and the step's are logical
+			if (!map.IsIdentity()) {
+				extentLeft = (int32)ceilf(extentLeft * map.scale);
+				extentTop = (int32)ceilf(extentTop * map.scale);
+				extentRight = (int32)ceilf(extentRight * map.scale);
+				extentBottom = (int32)ceilf(extentBottom * map.scale);
+			}
 			clipping_rect area;
 			area.left = max_c(bounds.left - shadow.reach,
 				bounds.left - extentLeft);
@@ -1839,10 +1872,11 @@ Compositor::ClippingChanged()
 		if ((effects & kWindowEffectFrostedGlass) != 0) {
 			if (decorator != NULL) {
 				decorator->GetGlassRegion(&layer->glassFixed);
+				map.ToReal(layer->glassFixed);
 				layer->glassFixed.IntersectWith(&full);
 			}
 			// 9 Dec 2026: the colours of its glass views, where they are now
-			_UpdateGlassTints(entry, window);
+			_UpdateGlassTints(entry, window, map);
 			// A window with a glass view uses the alpha of its content;
 			// only glass views are filled with alpha 0 (View::Draw).
 			// 14 Dec 2026 (performance audit P2): only where its glass
@@ -1855,6 +1889,7 @@ Compositor::ClippingChanged()
 			if (entry->hasGlassViews) {
 				BRegion content;
 				window->GetContentRegion(&content);
+				map.ToReal(content);
 				{
 					BAutolock _(fTintLock);
 					for (int32 i = 0; i < entry->glassTints.CountItems(); i++)
@@ -1893,7 +1928,8 @@ Compositor::ClippingChanged()
 			entry->animShiftX = 0;
 			entry->animShiftY = 0;
 			if (transition) {
-				int32 distance = (int32)roundf(window->TransitionDistance());
+				int32 distance = (int32)roundf(window->TransitionDistance()
+					* map.scale);
 				switch (window->TransitionEdge()) {
 					case 1:
 						// from the left
@@ -2131,6 +2167,39 @@ Compositor::Damage(const BRegion& region, WindowHWInterface* source)
 }
 
 
+void
+Compositor::DamageLogical(const BRegion& region)
+{
+	if (fScale == 1.0f) {
+		Damage(region);
+		return;
+	}
+	BRegion real(region);
+	fDesktop->VirtualScreen().R5ToReal(real);
+	Damage(real);
+}
+
+
+/*!	Display scaling: the window effects' lengths follow the scale. A mask or
+	a blur kept from the scale before is made again (_EnsureShadowMask(),
+	_PrepareEffects()).
+*/
+void
+Compositor::SetScale(float scale)
+{
+	fScale = scale;
+}
+
+
+float
+Compositor::WantedScale() const
+{
+	if (!IsActive() || fSkia == NULL || fSkia->IsShutDown())
+		return 1.0f;
+	return sShared.options.scale / 100.0f;
+}
+
+
 //	#pragma mark - window effects (M11 step 4)
 
 
@@ -2235,7 +2304,7 @@ Compositor::GlassTintsChanged(Window* window)
 	BAutolock _(fEntryLock);
 	Entry* entry = _FindEntry(window);
 	if (entry != NULL)
-		_UpdateGlassTints(entry, window);
+		_UpdateGlassTints(entry, window, entry->iface->Map());
 }
 
 
@@ -2246,7 +2315,8 @@ Compositor::GlassTintsChanged(Window* window)
 	glass its alpha-0 neighbours show, so the edges get no fringe.
 */
 void
-Compositor::_UpdateGlassTints(Entry* entry, Window* window)
+Compositor::_UpdateGlassTints(Entry* entry, Window* window,
+	const r5_scale_map& map)
 {
 	BObjectList<view_glass_tint, true> views(4);
 	if (entry->hasGlassViews && window->TopView() != NULL)
@@ -2258,6 +2328,7 @@ Compositor::_UpdateGlassTints(Entry* entry, Window* window)
 		if (tint == NULL)
 			continue;
 		tint->region = view->region;
+		map.ToReal(tint->region);
 		tint->word = (uint32)view->color.blue
 			| ((uint32)view->color.green << 8)
 			| ((uint32)view->color.red << 16) | 0xff000000u;
@@ -3539,7 +3610,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 	if (!slide && !fNoCull) {
 		BRegion over;
 		BRegion read;
-		int32 reach = window_glass_for(fStrength).reach;
+		int32 reach = window_glass_for(fStrength, fScale).reach;
 		for (int32 i = 0; fFrameGhosts != NULL
 				&& i < fFrameGhosts->CountItems(); i++) {
 			Layer* ghost = fFrameGhosts->ItemAt(i);
@@ -3608,7 +3679,7 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			0, 1, &leanFull, 0, NULL, 0, NULL);
 		sInLayerBarriers++;
 	};
-	int32 leanReach = window_glass_for(fStrength).reach;
+	int32 leanReach = window_glass_for(fStrength, fScale).reach;
 
 	for (int32 layerIndex = -1; layerIndex < layers.CountItems();
 			layerIndex++) {
@@ -3803,8 +3874,8 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 					continue;
 				BRegion shareArea(draw->shape);
 				BRegion shareImage(BRect((float)draw->left, (float)draw->top,
-					(float)draw->left + draw->width - 1,
-					(float)draw->top + draw->height - 1));
+					(float)draw->left + draw->shownWidth - 1,
+					(float)draw->top + draw->shownHeight - 1));
 				shareArea.IntersectWith(&shareImage);
 				windowCorners.Exclude(&shareArea);
 			}
@@ -3860,8 +3931,8 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 			BRegion view(part);
 			view.IntersectWith(&draw->shape);
 			BRegion image(BRect((float)draw->left, (float)draw->top,
-				(float)draw->left + draw->width - 1,
-				(float)draw->top + draw->height - 1));
+				(float)draw->left + draw->shownWidth - 1,
+				(float)draw->top + draw->shownHeight - 1));
 			view.IntersectWith(&image);
 			if (view.CountRects() == 0)
 				continue;
@@ -3884,9 +3955,11 @@ Compositor::_Compose(const BRegion& damage, const LayerList& layers,
 				shareCorners.IntersectWith(&layer->round.area);
 				view.Exclude(&shareCorners);
 			}
-			if (view.CountRects() > 0 && draw->premultiplied) {
+			if (view.CountRects() > 0
+				&& (draw->premultiplied || draw->scale != 1.0f)) {
 				// #5613: a see-through view (AS_R5_SHARE_ALPHA) over the
-				// window's pixels and glass composed below
+				// window's pixels and glass composed below; display
+				// scaling: also a view that is enlarged
 				_RecordShareOver(draw, view, (uint64)frameInfo.buffer,
 					rect.frameStride);
 				vk->vkCmdBindPipeline(vk->commands,
@@ -4791,7 +4864,7 @@ Compositor::_RestartAfterReset()
 		if (entry->window != NULL
 			&& entry->window->GetDrawingEngine() != NULL)
 			entry->window->GetDrawingEngine()->SetHWInterface(fScreen);
-		entry->iface->SetBuffer(NULL, 0, 0);
+		entry->iface->SetBuffer(NULL, 0, 0, r5_scale_map());
 	}
 	fEntryLock.Unlock();
 	{
@@ -4995,7 +5068,7 @@ Compositor::_MoveToShared(bool* _ownFailure)
 		if (entry->window != NULL
 			&& entry->window->GetDrawingEngine() != NULL)
 			entry->window->GetDrawingEngine()->SetHWInterface(fScreen);
-		entry->iface->SetBuffer(NULL, 0, 0);
+		entry->iface->SetBuffer(NULL, 0, 0, r5_scale_map());
 	}
 	fEntryLock.Unlock();
 	_ReturnSharedImages();
@@ -5099,7 +5172,7 @@ Compositor::_TurnOff(const char* reason, bool ownFailure)
 		if (entry->window != NULL
 			&& entry->window->GetDrawingEngine() != NULL)
 			entry->window->GetDrawingEngine()->SetHWInterface(fScreen);
-		entry->iface->SetBuffer(NULL, 0, 0);
+		entry->iface->SetBuffer(NULL, 0, 0, r5_scale_map());
 	}
 	fEntryLock.Unlock();
 	{

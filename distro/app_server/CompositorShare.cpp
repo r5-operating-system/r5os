@@ -291,6 +291,37 @@ Compositor::_ShareShape(Share* share)
 	// #5548: the program learns a new size from changedSem
 	share->viewWidth = (uint32)max_c(bounds.Width() + 1, 1);
 	share->viewHeight = (uint32)max_c(bounds.Height() + 1, 1);
+	// Display scaling: the view in pixels. Images of the view's size in
+	// pixels are shown 1:1, images of its logical size enlarged.
+	const r5_scale_map map = fDesktop->VirtualScreen().R5MapFor(
+		window->Frame().LeftTop());
+	share->scale = map.scale;
+	if (!map.IsIdentity()) {
+		clipping_rect logical;
+		logical.left = origin.x;
+		logical.top = origin.y;
+		logical.right = origin.x + (int32)share->viewWidth - 1;
+		logical.bottom = origin.y + (int32)share->viewHeight - 1;
+		clipping_rect real = map.ToReal(logical);
+		uint32 realWidth = (uint32)(real.right - real.left + 1);
+		uint32 realHeight = (uint32)(real.bottom - real.top + 1);
+		map.ToReal(share->shape);
+		share->left = real.left;
+		share->top = real.top;
+		if (!share->sizeKnown && share->count > 0) {
+			// a window that resizes just now matches neither: the nearer
+			int32 toLogical = abs((int32)share->images[0].width
+				- (int32)share->viewWidth);
+			int32 toReal = abs((int32)share->images[0].width
+				- (int32)realWidth);
+			share->logical = toLogical < toReal;
+			share->sizeKnown = true;
+		}
+		if (!share->logical) {
+			share->viewWidth = realWidth;
+			share->viewHeight = realHeight;
+		}
+	}
 	_ShareSizeSignal(share);
 }
 
@@ -778,6 +809,14 @@ Compositor::_ShareFrame(ShareDrawList& draws, BRegion& retry)
 		draw->left = share->left;
 		draw->top = share->top;
 		draw->premultiplied = share->premultiplied;
+		draw->scale = share->logical ? share->scale : 1.0f;
+		draw->shownWidth = image.width;
+		draw->shownHeight = image.height;
+		if (draw->scale != 1.0f) {
+			draw->shownWidth = (uint32)floorf(image.width * draw->scale + 0.5f);
+			draw->shownHeight
+				= (uint32)floorf(image.height * draw->scale + 0.5f);
+		}
 		if (!draws.AddItem(draw))
 			delete draw;
 	}
@@ -861,6 +900,9 @@ Compositor::ShareImages(Window* window, int32 viewToken, team_id team,
 	share->viewHeight = 0;
 	share->signalledWidth = 0;
 	share->signalledHeight = 0;
+	share->sizeKnown = false;
+	share->logical = false;
+	share->scale = 1.0f;
 	share->left = 0;
 	share->top = 0;
 
