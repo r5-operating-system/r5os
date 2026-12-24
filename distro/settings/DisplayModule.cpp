@@ -72,6 +72,8 @@ static const uint32 kMsgPlace = 'dplc';
 static const uint32 kMsgScreensPoll = 'dspl';
 static const uint32 kMsgMainScreen = 'dmai';
 static const int32 kMaxScreens = 8;
+static const int32 kMaxWorkspaces = 32;
+	// as app_server's
 
 
 struct DisplayChoice {
@@ -304,6 +306,8 @@ private:
 			struct opened_screen {
 				int32			id;
 				display_mode	mode;
+				display_mode	modes[kMaxWorkspaces];
+					// per workspace; mode is that of the one on screen
 				bool			hasMode;
 				bool			main;
 				BString			key;
@@ -563,7 +567,13 @@ DisplayModule::_CaptureOpened()
 		opened.x = (int32)(screen->frame.left - mainFrame.left);
 		opened.y = (int32)(screen->frame.top - mainFrame.top);
 		screen_id id = { screen->id };
-		opened.hasMode = BScreen(id).GetMode(&opened.mode) == B_OK;
+		BScreen opener(id);
+		opened.hasMode = opener.GetMode(&opened.mode) == B_OK;
+		for (int32 j = 0; opened.hasMode && j < kMaxWorkspaces; j++) {
+			// A workspace without a mode of its own has the screen's.
+			if (opener.GetMode(j, &opened.modes[j]) != B_OK)
+				opened.modes[j] = opened.mode;
+		}
 	}
 }
 
@@ -705,14 +715,19 @@ DisplayModule::RevertSettings(SettingsContext* context)
 		if (!opened.hasMode)
 			continue;
 		screen_id id = { opened.id };
-		display_mode mode;
-		if (BScreen(id).GetMode(&mode) == B_OK
-			&& memcmp(&mode, &opened.mode, sizeof(mode)) == 0)
-			continue;
-		status_t result = display_screen_set_mode(opened.id, opened.mode,
-			false, true);
-		if (result != B_OK && opened.id == fScreenId)
-			status = result;
+		BScreen screen(id);
+		// Keep stores the mode for every workspace, so each one goes back.
+		int32 count = min_c(count_workspaces(), kMaxWorkspaces);
+		for (int32 j = 0; j < count; j++) {
+			display_mode mode;
+			if (screen.GetMode(j, &mode) == B_OK
+				&& memcmp(&mode, &opened.modes[j], sizeof(mode)) == 0)
+				continue;
+			mode = opened.modes[j];
+			status_t result = screen.SetMode(j, &mode, true);
+			if (result != B_OK && opened.id == fScreenId)
+				status = result;
+		}
 	}
 	if (fPlaced && fContext != NULL && fContext->AdminChangeAllowed()) {
 		// The places and the main screen from when the page was opened.
