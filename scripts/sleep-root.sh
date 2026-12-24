@@ -117,6 +117,27 @@ all_back() {
 	return 0
 }
 
+# How often the HD Audio driver finished a buffer after a wake. The media server
+# plays all the time, also silence.
+sound_wakes() {
+	cat /boot/system/var/log/syslog.old /boot/system/var/log/syslog \
+		2> /dev/null | grep -c "hda: the sound runs again after the sleep"
+}
+
+# $1: which round, $2: what sound_wakes() said before it
+sound_works() {
+	waited=0
+	while [ "$(sound_wakes)" -le "$2" ]; do
+		if [ $waited -ge 30 ]; then
+			bad "$1: no sound after the wake"
+			return
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	say "sleep $1 sound ok"
+}
+
 rm -f /tmp/stop /tmp/load-*
 load nvme "$NVME" &
 load virtio "$VIRTIO" &
@@ -125,6 +146,7 @@ load boot /boot/system/var/log/sleep-test-file &
 
 round=1
 while [ $round -le $ROUNDS ]; do
+	sounds=$(sound_wakes)
 	before=$(date +%s)
 	if out=$(r5sleep --wake 5 2>&1); then
 		took=$(($(date +%s) - before))
@@ -150,6 +172,7 @@ while [ $round -le $ROUNDS ]; do
 			bad "round $round: no network $host: $(tail -1 /tmp/ping.txt)"
 		fi
 	done
+	sound_works "round $round" "$sounds"
 	[ $round = 1 ] && say "shot sleep-1"
 	round=$((round + 1))
 done

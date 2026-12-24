@@ -39,8 +39,8 @@ Optional, for another round of tests with the same harness:
   STAB_SMP    the number of processors instead of 4
   STAB_SLEEP  "1": the machine for the sleep test (docs/POWER.md, section
               6): q35 with only devices that can sleep (AHCI, NVMe, virtio
-              and USB disks, e1000e and virtio network cards, xHCI, the
-              standard VGA), and sleep turned on in the image. When the guest
+              and USB disks, e1000e and virtio network cards, HD Audio, xHCI,
+              the standard VGA), and sleep turned on in the image. When the guest
               says "sleep power off", QEMU is killed while the computer
               sleeps, and a new one starts with the same disks and the same
               OVMF variables. A reset does not do: QEMU keeps the CMOS
@@ -412,6 +412,8 @@ def main():
             "-device", "qemu-xhci,id=xhci",
             "-device", "usb-tablet,bus=xhci.0",
             "-device", "usb-storage,bus=xhci.0,drive=usb-disk",
+            "-audiodev", "none,id=audio1", "-device", "ich9-intel-hda",
+            "-device", "hda-duplex,audiodev=audio1",
             "-netdev", "user,id=net0", "-device", "e1000e,netdev=net0",
             "-netdev", "user,id=net1,net=10.0.3.0/24",
             "-device", "virtio-net-pci,netdev=net1"]

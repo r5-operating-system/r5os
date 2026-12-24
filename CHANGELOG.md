@@ -12,6 +12,25 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Power: sleep with the built-in sound card (HD Audio, round 2, off by default)
+
+**Problem.** The HD Audio driver could not sleep, so nearly every computer stayed awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
+
+**What changed.**
+
+- The driver sleeps and wakes. It keeps the last value of every setting that it sends to a codec, and sends them again after the wake, as Linux does. So the volume, the chosen outputs and the format are the same as before. Then it looks whether headphones were plugged in or out.
+- The program that plays waited for a buffer that would never come. It is let go after the wake, and its next call starts the sound again.
+- `driver.cpp` and `device.cpp` of the driver are now in `distro/media`.
+
+**Mistakes found in the driver.**
+
+- Two threads could send commands to a codec at the same time and take each other's answers: the one that watches the headphone jack and the one that sets the volume. Now one at a time does.
+- After closing a card, its list still named codecs that were gone.
+
+**Limits.** Sleep is still off by default. A computer whose speakers have an amplifier of their own that is in use (`cs35l41`) stays awake: that driver has no sleep. Wi-Fi cards still keep a computer awake.
+
+**Tested.** The driver compiles without warnings. The list of settings is tested on a host (`scripts/test-sleep-order.sh`). The QEMU sleep test now has an HD Audio card and checks that it plays after each wake. **Not tested:** that QEMU test has not run yet, and nothing of this has run on a computer.
+
 ## 2026-12-24 - Settings: Scale on Display makes the whole desktop larger (phase 2 of scaling)
 
 **What this is.** Phase 2 of `docs/design/SCALING.md`: the setting and the calls for the scale that phase 1 can draw. Without a choice R5 stays at 100 %.
