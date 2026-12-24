@@ -12,6 +12,21 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-25 - Power: sleep with Wi-Fi cards (round 2, off by default)
+
+**Problem.** Every Wi-Fi card kept the computer awake ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)): after a sleep its firmware is gone and the network has to be joined again.
+
+**What changed.**
+
+- The sleep hook of the FreeBSD layer now does Wi-Fi cards on PCI, too. The interface goes down, and the hook waits until the stack has left the network and stopped the card. After the wake it goes up again, which loads the firmware. The network is then joined as after any lost connection.
+- `mt7922wifi` has a suspend and a resume method. It uses the memory of its rings again, so the wake allocates nothing for them.
+- The OpenBSD drivers (`iwm`, `iwx`, `wpi`) have no such methods and do not need them. What they did beside starting the card, turning off "PCI retry timeout", is in the layer.
+- A radio that was switched off during the sleep is not counted as a failed wake.
+
+**Limits.** Sleep is still off by default. USB Wi-Fi and the USB network cards of this layer still keep the computer awake. The FreeBSD stack does not say why a card did not start, so for those drivers the syslog has a line and the wake does not count as failed.
+
+**Tested.** The changed files compile. **Not tested:** nothing of this has run. QEMU has no Wi-Fi card, so it needs a computer.
+
 ## 2026-12-24 - Writan: Save as PDF keeps the paper size of the document
 
 **Problem.** An A4 document became a Letter PDF. The text stayed at its A4 places, so the margins at the right and the bottom were wrong and the last lines of a full page could be lost ([#5890](https://github.com/r5-operating-system/r5os/issues/5890)). The size came from the settings of the "Save as PDF" printer, and the dialog of Save as PDF has no choice for it.

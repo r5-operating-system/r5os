@@ -1283,6 +1283,15 @@ mtk_work(void* arg, int pending)
 	struct mtk_softc* sc = arg;
 	struct ieee80211com* ic = &sc->sc_ic;
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+	/* It did not come back from a sleep. */
+	if (sc->sc_gone != 0)
+		return;
+/* SPDX-SnippetEnd */
+
 	/* Before anything that can return early. A block-ack reply takes
 	 * sc_rxmtx, which the receive path may still hold when it queued us,
 	 * so this runs only after that path has dropped the lock.
@@ -1449,6 +1458,15 @@ mtk_intr(void* arg)
 {
 	struct mtk_softc* sc = arg;
 	uint32_t status;
+
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+	/* The line can be shared, and the card sleeps. */
+	if (sc->sc_gone != 0)
+		return;
+/* SPDX-SnippetEnd */
 
 	status = mtk_read(sc, MTK_WFDMA0_HOST_INT_STA);
 	if (status == 0)
@@ -1897,10 +1915,97 @@ mtk_detach(device_t dev)
 }
 
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+/* The interface is down (the sleep hook of the compatibility layer), so the
+ * stack asks for nothing. What Linux does here, too: the rings stop and the
+ * registers go back to the card's firmware (mt7921_pci_suspend). Linux keeps
+ * the firmware running when the card keeps its power. Here the card always
+ * starts from its reset, which works in both cases.
+ */
+static int
+mtk_suspend(device_t dev)
+{
+	struct mtk_softc* sc = device_get_softc(dev);
+
+	callout_drain(&sc->sc_poll);
+	taskqueue_drain(sc->sc_rxtq, &sc->sc_rxwork);
+	taskqueue_drain(sc->sc_tq, &sc->sc_work);
+
+	if (sc->sc_gone != 0)
+		return 0;
+	mtk_dma_stop(sc);
+	mtk_release_ownership(sc);
+
+	/* A read of a card without power may not come back at all. */
+	sc->sc_gone = 1;
+	return 0;
+}
+
+
+/* The same steps as in mtk_attach, for the card only. */
+static int
+mtk_resume(device_t dev)
+{
+	struct mtk_softc* sc = device_get_softc(dev);
+	int error;
+
+	sc->sc_gone = 0;
+
+	/* The firmware that knew all of this is gone. */
+	sc->sc_dev_added = 0;
+	sc->sc_ap_added = 0;
+	sc->sc_ap_aid = 0;
+	sc->sc_ap_qos = 0;
+	sc->sc_ba_on = 0;
+	sc->sc_bss_valid = 0;
+	sc->sc_bss_he = 0;
+	sc->sc_roc_active = 0;
+	sc->sc_roc_granted = 0;
+	sc->sc_hwscanning = 0;
+	sc->sc_scan_done = 0;
+	sc->sc_want_scan = 0;
+	sc->sc_want_cancel = 0;
+	sc->sc_want_awake = 0;
+	sc->sc_joining = 0;
+	sc->sc_join_giveup = 0;
+	sc->sc_replyready = 0;
+	memset(sc->sc_ba, 0, sizeof(sc->sc_ba));
+	memset(sc->sc_txbusy, 0, sizeof(sc->sc_txbusy));
+	memset(sc->sc_rxpartial, 0, sizeof(sc->sc_rxpartial));
+
+	error = mtk_take_ownership(sc);
+	if (error == 0)
+		error = mtk_wfsys_reset(sc);
+	if (error == 0)
+		error = mtk_dma_setup(sc);
+	if (error == 0)
+		error = mtk_firmware_start(sc);
+	if (error == 0)
+		error = mtk_radio_init(sc);
+	if (error == 0) {
+		mtk_keep_awake(sc);
+		if (mtk_dev_add(sc, 1) == 0)
+			sc->sc_dev_added = 1;
+	} else {
+		device_printf(dev, "the card did not start after the sleep: %d\n",
+			error);
+		sc->sc_gone = 1;
+	}
+	return error;
+}
+/* SPDX-SnippetEnd */
+
+
 static device_method_t mtk_methods[] = {
 	DEVMETHOD(device_probe,		mtk_probe),
 	DEVMETHOD(device_attach,	mtk_attach),
 	DEVMETHOD(device_detach,	mtk_detach),
+	/* R5 (MIT): sleep and wake */
+	DEVMETHOD(device_suspend,	mtk_suspend),
+	DEVMETHOD(device_resume,	mtk_resume),
 
 	DEVMETHOD_END
 };

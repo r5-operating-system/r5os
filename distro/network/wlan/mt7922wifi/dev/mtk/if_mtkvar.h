@@ -654,6 +654,12 @@ int		mtk_tune(struct mtk_softc*, uint8_t channel);
 int		mtk_send_frame(struct mtk_softc*, struct mbuf*);
 void		mtk_receive(struct mtk_softc*);
 void		mtk_dma_teardown(struct mtk_softc*);
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT
+ */
+void		mtk_dma_stop(struct mtk_softc*);
+/* SPDX-SnippetEnd */
 
 #define MTK_LOCK(sc)		mtx_lock(&(sc)->sc_mtx)
 #define MTK_UNLOCK(sc)		mtx_unlock(&(sc)->sc_mtx)
