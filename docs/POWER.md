@@ -411,7 +411,7 @@ Other defaults:
    - Built 22 Nov 2026 (build 10067). The owner moved two parts of step 3 into it: PowerStatus and its Deskbar item read the battery through `libr5power.so`, and the brightness slider (`BScreen::SetBrightness()`) is on the page. Dimming on battery, the `_BCM` fallback, thermal and the low-battery notification stay in step 3. A processor with only ACPI `_PSS` gets gray profile menus until `_PSS` is built. The state of the tests is in `CHANGELOG.md`.
 3. Battery, thermal, the low-battery notification and brightness (`BScreen` first) on the 5625U. PowerStatus and its Deskbar replicant move to `BPowerRoster`.
 4. Sleep and wake for every x86-64-v2 computer (its own round, the owner's go first): the generic S0ix and S3 paths and the AMD and Intel vendor parts together, tested in QEMU (S3), on the 5625U (AMD) and on the X1 Carbon (Intel).
-   - Round 2, in parts, 24 and 25 Dec 2026: what the firmware can lose in S3, and a test of a sleep that is stopped; USB hubs and every kind of USB device behind them.
+   - Round 2, in parts, 24 and 25 Dec 2026: what the firmware can lose in S3, and a test of a sleep that is stopped; USB hubs and every kind of USB device behind them; HD Audio.
    - Round 1, 24 Dec 2026: the generic S3 path, off by default (section 6, "What is built"). S0ix, the vendor parts, the GPU's resume, the Wi-Fi and sound drivers, and Sleep in Settings were not built then.
 5. ARM64 and RISC-V, in their own trees, when those targets boot.
 
