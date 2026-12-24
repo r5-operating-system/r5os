@@ -54,12 +54,12 @@ extern status_t file_cache_init(void);
 // SPDX-License-Identifier: MIT
 // For file systems: the pages of a file cache. The pointer is good as long as
 // the file cache is; it is not a reference.
-extern struct VMCache *file_cache_vm_cache(void *cacheRef);
+extern struct VMCache* file_cache_vm_cache(void* cacheRef);
 
 // Call it after file_cache_set_size() made a file shorter, before anybody can
 // make it longer again: VMCache::WaitForRemovedPages(). Without a lock held
 // that write_pages(), read_pages() or io() of the file needs.
-extern void file_cache_wait_for_removed_pages(void *cacheRef);
+extern void file_cache_wait_for_removed_pages(void* cacheRef);
 // SPDX-SnippetEnd
 
 #ifdef __cplusplus

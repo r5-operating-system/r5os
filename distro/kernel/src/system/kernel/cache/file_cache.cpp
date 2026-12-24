@@ -1861,7 +1861,7 @@ file_cache_sync(void* _cacheRef)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-extern "C" struct VMCache*
+VMCache*
 file_cache_vm_cache(void* _cacheRef)
 {
 	file_cache_ref* ref = (file_cache_ref*)_cacheRef;

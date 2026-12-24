@@ -184,7 +184,7 @@ public:
 			bool				HasLostChanges();
 			status_t			FlushDrive();
 			// one block, for the parts of a file that are not whole blocks
-			mutex*				BounceLock() { return &fBounceLock; }
+			mutex&				BounceLock() { return fBounceLock; }
 			uint8*				BounceBuffer() { return fBounceBuffer; }
 			// Data of a file could not be written and is gone.
 			void				SetDataLost() { atomic_set(&fDataLost, 1); }

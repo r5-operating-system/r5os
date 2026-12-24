@@ -52,7 +52,7 @@ typedef int64 ino_t_r5;
 #define B_HOST_TO_LENDIAN_INT32(x) (x)
 
 struct mutex { int unused; };
-struct MutexLocker { MutexLocker(mutex*) {} };
+struct MutexLocker { MutexLocker(mutex&) {} };
 
 struct fs_volume_ops { int unused; };
 struct fs_vnode_ops { int unused; };
