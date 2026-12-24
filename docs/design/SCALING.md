@@ -174,13 +174,23 @@ input_server gets the scale and each screen's logical frame with the screens (`b
 
 ### The compare set at a scale
 
-`r5-draw-compare --scale` compares Skia on a scaled screen with Painter under a `BAffineTransform`. Painter does not follow its own rules for whole pixels under a transform, and Skia on a scaled screen does, as at 100 %. So a difference is expected, also at 2. From the code:
+`r5-draw-compare --scale` compares Skia on a scaled screen with Painter under a `BAffineTransform`. It is not a pass line; the set at 100 % is. Under a transform Painter leaves out its own rules for whole pixels and its short cuts, and Skia on a scaled screen follows them, as at 100 %. So some cases are meant to differ, also at 2.
 
-- **The outline of a rectangle** (`stroke-rect-pen1`, `stroke-rect-pen3`): under a transform Painter does not add the half unit that puts an odd pen in the middle of a pixel. Its outline lies half a unit more to the left and to the top, one pixel at 2. `StrokePolygon()` with an odd pen has the same shift, but its class allows one pixel.
-- **Clipping** (`clip-region`): a transform does not move the region of `ConstrainClippingRegion()`, the scale of the screen does.
-- **A translucent rectangle** (`mode-alpha-rect`, `alpha-pixel-overlay-rect`, `alpha-constant-overlay-rect`): without a transform Painter uses `blend_line32()`, which can round one step lower than its general blend. The class allows no difference.
-- **Bitmaps made smaller, nearest pixel** (`bitmap-*-x0.7-nearest`): without a transform Painter takes the pixel from the left edge of the target pixel, under a transform from its middle.
-- **At 1.25 and 1.5** bitmaps are also filtered (V7), and edges lie on whole pixels where Painter's are soft.
+At 2 the count went from 328 to 286 of 508 with phase 1 (QEMU, Lavapipe, 24 Dec 2026): 51 cases from ok to FAIL and 9 from FAIL to ok. For each group the new output is the one R5 wants, because it is what Painter and Skia both draw at 100 %, at twice the size:
+
+| Cases | What differs | Checked with |
+|---|---|---|
+| `bitmap-unscaled`, `mode-copy-bitmap`, and `-unscaled` and `-x2-nearest` of `rgb32`, `rgba32` and `cmap8` (14) | Only the alpha byte. In `B_OP_COPY` Painter copies the bitmap's bytes, alpha included. Under a transform its general path writes alpha 255. `rgb16` and `gray8` have alpha 255 themselves and stay ok. | Counting the pixels whose alpha is not 255 gives the reported shares: 88.6, 25.4, 85.2, 92.2 and 3.6 %. Not counted for `cmap8`. |
+| `gradient-copy-*` and `gradient-over-*` (16) | Not the gradient. The operation first fills a strip with a colour of alpha 128 in `B_OP_COPY`. Painter writes that alpha, but 255 under a transform (127 apart). | The strip outside the rectangle is 14.7 % of the pixels and 2772 inner pixels, the reported numbers. Outside the ellipse it is 22.3 %, plus the 1.8 % of the edges that differed before. |
+| `gradient-vertical-rect` (2) | At 100 % a vertical gradient has one colour for each row, from the first stop to the last. On a scaled screen that is one for each row of pixels. Under a transform Painter takes it from a table of 256 colours. | Both formulas for every row: 4 at most, 54.1 % of the pixels. |
+| `stroke-rect-pen1`, `-pen3` (4) | Painter adds half a unit to put an odd pen in the middle of a pixel, but not under a transform. Its outline is one pixel too far to the left and the top at 2. | The code. |
+| `stroke-polygon`, `stroke-triangle`, `stroke-miter`, `stroke-pen` (15) | The same half unit. A `BPicture` stores a triangle as a polygon. With a pen of 2.5 the shift is 1.5 pixels, because the edge of the pen also goes to a whole pixel. | The same lines moved by one pixel differ in 5.6 to 8.6 % of the pixels (reported 5.5 to 8.6). |
+
+`edge 99.00 px` is no distance. It is the value for "the position check failed": a pixel with at least half ink has no such pixel within one pixel in the other image. A line that is moved by exactly one pixel sits on that limit. An edge of 50 % ink that Skia draws a little lighter, as it also did before, is then enough.
+
+The nine that became ok are `clip-picture`, `clip-shape`, their inverses and `clip-nested`: masks and clipping now follow the scale. Bitmaps made larger or smaller with a filter, and `-x0.7-nearest`, failed before as well. At 1.25 and 1.5 bitmaps are also filtered (V7), and edges lie on whole pixels where Painter's are soft; those lists were not compared case by case.
+
+`clip-region` says nothing about clipping, at any scale: `ServerWindow` reads the clipping of a picture with another layout than `BView::ConstrainClippingRegion()` sends, so the region never gets into the picture. That is in Haiku too, and phase 1 does not change it.
 
 ### Known limits
 

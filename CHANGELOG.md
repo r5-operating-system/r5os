@@ -51,9 +51,16 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - Two screens at 200 % (`qemu-multiscreen.py`): the script ran to the end, and a window over both screens is drawn on both.
 - Seen at 200 % on 1280x800, which is 640x400 units: the Deskbar menu has too little height, and "All apps" lies over the name in the account strip. Noted for phase 2 in `docs/design/SCALING.md`.
 
-**`r5-draw-compare --scale` counts fewer cases as ok than before:** 211 to 192 at 1.25, 259 to 178 at 1.5 and 328 to 286 at 2. It is not a pass line: it compares with Painter under a transform, and Painter then leaves out its own rules for whole pixels, which Skia now follows at every scale. By reading the code; `docs/design/SCALING.md`, "The compare set at a scale", names the cases. Which cases changed has not been checked against the two lists.
+**The spare pixel between windows, in QEMU** (24 Dec 2026, Lavapipe, an image with `main`, this change at `65aa6862da`, #5931, #5937, #5935 and Mesa 26.3.2-13; the control is the same branch before `70056f5594`):
 
-**Not tested:** the spare pixel between windows (added after `ab101f3c24`), 175, 250 and 300 %, a real GPU, a real computer.
+- 150 %, two windows that touch in units, content 261 units wide, left at 20 and 22: the control shows one pixel of what lies behind at x = 426 and 429, the places `r5_scale_map` predicts. The new image has no gap there.
+- 150 and 125 %, content 260 units wide, eight positions: no gap. At 150 % the control has none either, as the map predicts, so that part proves nothing by itself. At 125 % there was no control.
+- 150 %, a third window with a glass tab dragged over the touching windows and away again: the seam stays closed in every row, and nothing is left behind.
+- 125 %, a window against the right edge and one against the bottom edge of the screen: drawn up to the last pixel. There was no control.
+
+**`r5-draw-compare --scale` counts fewer cases as ok than before:** 211 to 192 at 1.25, 259 to 178 at 1.5 and 328 to 286 at 2. At 2 both lists were compared: 51 cases went from ok to FAIL and 9 (clipping) from FAIL to ok. None of the 51 is a fault. The set compares with Painter under a transform, which leaves out Painter's own rules for 100 %, and Skia now follows those at every scale. `docs/design/SCALING.md`, "The compare set at a scale", explains each group and how it was checked. The tool now prints that it is not a pass line. The lists at 1.25 and 1.5 were not compared case by case.
+
+**Not tested:** 175, 250 and 300 %, touching windows while one of them opens or closes, a real GPU, a real computer.
 
 ## 2026-12-24 - Design: windows snap to halves and quarters of the screen
 
