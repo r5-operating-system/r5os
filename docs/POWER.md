@@ -209,17 +209,60 @@ Where power work uses the UEFI runtime services:
 
 - **Programs are told first, the BeOS way.**
   - Before anything stops, the power service sends "will sleep" to every program that watches through `BPowerRoster` (section 3), as the registrar asks programs before a shutdown. Media, network and Bluetooth servers use it to finish what they are doing.
-  - The service waits for their replies for a bounded time, set when step 4 is designed and written here. A program that does not answer does not stop the sleep.
-  - After the wake, every watching program gets "did wake".
+  - The service waits 5 seconds for all programs together, and then sleeps anyway. A program cannot refuse (owner, 24 Dec 2026).
+  - After the wake, every watching program gets "did wake", also when the computer stayed awake after all.
+- **Drivers are checked before anything stops** (owner, 24 Dec 2026). When a device has no driver that can sleep and wake it, the computer stays awake and the reason names it. That includes every graphics card whose driver has no resume path.
 - **Order to sleep:**
-  1. Tell the programs (above).
-  2. Stop the timers.
-  3. Freeze user threads.
-  4. Suspend devices in reverse probe order through the device-manager power hooks (from air/OS).
-  5. Bring the GPU and display down under the GFX9 rules.
-  6. Take the other CPUs offline.
-  7. Enter S0ix or S3.
+  1. Check the setting, the last wake, the firmware and every driver.
+  2. Tell the programs (above).
+  3. Write everything to disk.
+  4. Stop the user threads.
+  5. Leave the mark of a sleep on the disk, and write that out too.
+  6. Put the devices to sleep in reverse probe order, through the device manager's power hooks (from air/OS) and the hooks that drivers register. The GPU and the display belong here, under the GFX9 rules.
+  7. Take the other processors offline.
+  8. Stop the timers of the last processor and enter S0ix or S3. Until 24 Dec 2026 this list stopped the timers second. That cannot work: every wait with a limit in steps 3 to 7 needs them.
 - **Wake:** the reverse order.
+- **When a step fails,** the steps before it are undone in reverse order, the computer goes on as before, and the reason goes to whoever asked.
+
+### What is built (S3, round 1, 24 Dec 2026)
+
+The generic S3 path is in the kernel, **off by default**. Settings, the lid and the power button do not use it: `CanSleep()` stays false and Sleep stays gray. It is compiled and its order is tested on a host. It has not run in QEMU or on a computer; `CHANGELOG.md` has the state of the tests.
+
+- **Turning it on:** the driver settings file `/boot/system/settings/kernel/drivers/sleep` with the line `s3 true`. It is read at every request.
+- **Asking for it:** `BPowerRoster::Sleep()`, an admin request to the power service, or the command `r5sleep [--wake <seconds>]`.
+- **Where it is:** the order in `src/system/kernel/r5_sleep.cpp`, the processor in `arch/x86/r5_suspend.cpp` and `arch/x86/64/r5_suspend.S`, the device tree in `device_manager.cpp`, the calls for drivers in `headers/private/kernel/r5_sleep.h`, the programs' part in `distro/power/server/power_sleep.cpp`.
+
+What each step waits for. No step holds a kernel lock while it waits, and interrupts are on until the processors are parked.
+
+| Step | Waits for | Limit | When the limit is over |
+|---|---|---|---|
+| programs | every watching program | 5 s together | goes on, and logs which program was not ready |
+| disks | `sync()` | 60 s | stays awake |
+| user threads | every user thread to stop | 20 s | lets them all go, stays awake |
+| mark | the mark on the disk | 60 s | removes it, stays awake |
+| devices | each driver's hook, in a thread of its own | 20 s each | wakes the devices that sleep, stays awake |
+| park the other processors | an answer from each | 1 s | takes the request back from the one that did not answer, restarts the others, stays awake |
+| wake: start the other processors | each to run again | 1 s for each of three tries | restarts the computer: the kernel cannot run without a processor it counts on. Open files were written, and the next start sees the mark |
+
+From parking until the other processors run again, interrupts are off on the first processor and the others are halted. A parked processor ran only its idle thread, so it holds no lock.
+
+- **A failed wake.** The mark is `/boot/system/var/log/r5-sleep-mark`. It is removed after the wake. When it is there at the next start, sleep is off until an administrator turns it on again (owner, 24 Dec 2026): `BPowerRoster::AllowSleep()` or `r5sleep --allow`.
+- **Drivers that sleep and wake:** PCI, AHCI, NVMe, xHCI with the devices on its own ports, PS/2 keyboard and mouse, the wired network cards that use the FreeBSD layer, virtio disk and network over PCI, and the graphics of QEMU (framebuffer and VESA driver on that one card).
+- **Everything else keeps the computer awake,** with its name in the reason: every other graphics card, Wi-Fi cards, HD Audio, IDE, other USB controllers, a USB disk behind a hub, and the other virtio devices.
+
+Known limits:
+
+- Losing power while asleep looks like a failed wake.
+- A disk that is exchanged for another one during the sleep is not noticed.
+- PCI Express error reporting and other extended configuration space is not put back.
+- A USB hub and the devices behind it are found anew after the wake. PS/2 mice are published anew.
+- Whether the firmware took xHCI back during S3 is not checked.
+- A program's `B_HOLD_SYSTEM_AWAKE` does not stop a sleep that an administrator asks for. It is for the sleep timer, which does not exist yet.
+
+### Test in QEMU
+
+`scripts/qemu-stability-tests.py` with `STAB_SLEEP=1`, `scripts/sleep-guest.sh` and `scripts/sleep-root.sh`: a `q35` computer with only devices that can sleep. Ten sleeps with a wake by the clock while every disk is written and read back, a program that needs 20 seconds, and a sleep from which the computer does not come back. Run it with `STAB_SMP=1` and `STAB_SMP=4`.
+
 ### Every x86-64-v2 processor
 
 Sleep is written for every AMD64 computer that meets the x86-64-v2 baseline, AMD and Intel, of any generation. The 5625U is the first test machine, not the target.
@@ -259,7 +302,7 @@ Sleep is written for every AMD64 computer that meets the x86-64-v2 baseline, AMD
   - S0ix on the 5625U (AMD) and the X1 Carbon (Intel).
 
   The kernel reports this through the profile call's information block. Until then the page grays Sleep and Wake (section 2).
-- **A failed wake turns sleep off on that computer.** The next start sees it in the shutdown trail that R5 already keeps. Sleep is then off on that computer until an administrator turns it on again, and the page says why.
+- **A failed wake turns sleep off on that computer.** The next start sees the mark that the sleep left on the disk. Sleep is then off on that computer until an administrator turns it on again, and the page says why.
 - **Pass rules:**
   - **QEMU.** The generic S3 path sleeps and wakes, with no panic, on every boot of the smoke test.
   - **5625U (AMD S0ix) and X1 Carbon (Intel).** On each: close and open the lid five times, with no panic. The desktop, Wi-Fi, Bluetooth, USB and sound come back each time. The battery drain over one hour is recorded in `CHANGELOG.md`.
@@ -288,6 +331,7 @@ Other defaults:
    - Built 22 Nov 2026 (build 10067). The owner moved two parts of step 3 into it: PowerStatus and its Deskbar item read the battery through `libr5power.so`, and the brightness slider (`BScreen::SetBrightness()`) is on the page. Dimming on battery, the `_BCM` fallback, thermal and the low-battery notification stay in step 3. A processor with only ACPI `_PSS` gets gray profile menus until `_PSS` is built. The state of the tests is in `CHANGELOG.md`.
 3. Battery, thermal, the low-battery notification and brightness (`BScreen` first) on the 5625U. PowerStatus and its Deskbar replicant move to `BPowerRoster`.
 4. Sleep and wake for every x86-64-v2 computer (its own round, the owner's go first): the generic S0ix and S3 paths and the AMD and Intel vendor parts together, tested in QEMU (S3), on the 5625U (AMD) and on the X1 Carbon (Intel).
+   - Round 1, 24 Dec 2026: the generic S3 path, off by default (section 6, "What is built"). S0ix, the vendor parts, the GPU's resume, the Wi-Fi and sound drivers, and Sleep in Settings are not built.
 5. ARM64 and RISC-V, in their own trees, when those targets boot.
 
 ### R5Book and the other documentation

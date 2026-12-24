@@ -12,6 +12,31 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Kernel: sleep and wake (S3), round 1, off by default
+
+**Problem.** R5 cannot sleep ([#3568](https://github.com/r5-operating-system/r5os/issues/3568), Haiku #19487). This round builds the generic S3 path of `docs/POWER.md`, section 6, and the part that QEMU can prove. Nothing changes for users: it is off, and Settings, the lid and the power button do not offer Sleep.
+
+**What changed.**
+
+- The kernel can go to S3 and come back: programs, disks, user threads, a mark on the disk, devices, processors, firmware, and the same way back. A step that fails undoes the steps before it, and the computer goes on. Every wait has a limit; the table is in `docs/POWER.md`.
+- It is on only with `s3 true` in the driver settings file `sleep`.
+- Before anything stops, every driver is checked. A device whose driver cannot sleep keeps the computer awake, and the reason names it. That is every graphics card but QEMU's, so also Radeon: the GFX9 sequences are not touched.
+- These drivers sleep and wake: PCI, AHCI, NVMe, xHCI, PS/2, the wired cards on the FreeBSD layer, virtio disk and network over PCI, and the framebuffer and VESA drivers on QEMU's card.
+- Programs that watch the power service get "will sleep" and "did wake". They have 5 seconds together and cannot refuse.
+- New calls `BPowerRoster::Sleep()` and `AllowSleep()`, and the command `r5sleep`.
+- When the computer did not come back from a sleep, sleep is off from the next start until an administrator turns it on again.
+- A reset of a virtio device waits at most 1 second; it waited without an end.
+
+The processor part, and most of the driver parts, come from air/OS (MIT, `THIRD_PARTY_NOTICES.md`). The order, virtio, AHCI and the programs' part are new.
+
+**Mistakes made and fixed on the way.** The order in `docs/POWER.md` stopped the timers second. Every wait with a limit after that needs them, so they stop last now. The first NVMe version took a lock in the thread that puts the disk to sleep and released it in the one that wakes it, which panics; `r5_sleep_gate.h` replaced it, and the other drivers were checked for the same mistake.
+
+**Limits.** No S0ix, no AMD or Intel parts, no graphics driver of a real computer, no Wi-Fi, no sound. The other limits are in `docs/POWER.md`.
+
+**Tested.** Host test `scripts/test-sleep-order.sh` with the address, undefined behavior and thread sanitizers: the order with each step failing in turn, a processor that answers too late, a program that does not answer. The changed files compile with the cross compiler; nothing was linked. `scripts/check-smap.py` passes.
+
+**Not tested:** no image was built with this, so no sleep has run yet, in QEMU or on a computer. The QEMU test is written (`STAB_SLEEP=1` of `scripts/qemu-stability-tests.py`) and has not run either.
+
 ## 2026-12-24 - BFS: a write that stops early no longer cuts off the end of a file
 
 **Problem.** A write into an existing file could cut off data that it never touched ([#5924](https://github.com/r5-operating-system/r5os/issues/5924)). Example: a file of 100 KB and a write of 200 KB at its start, which a signal stops after 10 KB. The file was then 10 KB.

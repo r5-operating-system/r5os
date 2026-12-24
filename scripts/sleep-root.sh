@@ -97,11 +97,14 @@ while [ $round -le $ROUNDS ]; do
 		bad "round $round: $out"
 	fi
 	sleep 3
-	if ping -c 3 10.0.2.2 > /tmp/ping.txt 2>&1; then
-		say "sleep round $round network ok"
-	else
-		bad "round $round: no network: $(tail -1 /tmp/ping.txt)"
-	fi
+	# the e1000e card and the virtio card, each on its own network
+	for host in 10.0.2.2 10.0.3.2; do
+		if ping -c 3 $host > /tmp/ping.txt 2>&1; then
+			say "sleep round $round network $host ok"
+		else
+			bad "round $round: no network $host: $(tail -1 /tmp/ping.txt)"
+		fi
+	done
 	[ $round = 1 ] && say "shot sleep-1"
 	round=$((round + 1))
 done
