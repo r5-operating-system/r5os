@@ -46,6 +46,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -323,8 +324,8 @@ userland_volume(char* reason, size_t size)
 {
 	if (!vfs_has_volume_of("userlandfs"))
 		return false;
-	strlcpy(reason, "a network share or an archive is mounted; unmount it "
-		"first", size);
+	r5_sleep_refuse(reason, size, "a network share or an archive is mounted; "
+		"unmount it first");
 	return true;
 }
 
@@ -341,13 +342,14 @@ runs_from_usb(char* reason, size_t size)
 		|| strncmp(info.device_name, kUSBDisks, strlen(kUSBDisks)) != 0) {
 		return false;
 	}
-	strlcpy(reason, "R5 was started from a USB disk", size);
+	r5_sleep_refuse(reason, size, "R5 was started from a USB disk");
 	return true;
 }
 
 
-/*!	Asks whoever registered a sleep check. The caller has sSleepLock, for
-	reading or writing, so nobody takes a check away meanwhile.
+/*!	Asks whoever registered a sleep check, all of them, and returns the first
+	error. The caller has sSleepLock, for reading or writing, so nobody takes a
+	check away meanwhile.
 */
 static status_t
 run_checks(char* reason, size_t size)
@@ -362,7 +364,7 @@ run_checks(char* reason, size_t size)
 		CheckList::Iterator iterator = sChecks.GetIterator();
 		while (sleep_check* check = iterator.Next()) {
 			if (count == kMaxChecks) {
-				strlcpy(reason, "too many sleep checks", size);
+				r5_sleep_refuse(reason, size, "too many sleep checks");
 				return B_NO_MEMORY;
 			}
 			checks[count] = check->check;
@@ -375,16 +377,23 @@ run_checks(char* reason, size_t size)
 	status_t status = r5_sleep_lock_drivers(reason, size);
 	if (status != B_OK)
 		return status;
-	for (int32 i = 0; i < count && status == B_OK; i++)
-		status = checks[i](cookies[i], reason, size);
+	for (int32 i = 0; i < count; i++) {
+		status_t error = checks[i](cookies[i], reason, size);
+		if (status == B_OK)
+			status = error;
+	}
 	r5_sleep_unlock_drivers();
 	return status;
 }
 
 
+/*!	Goes on after the first thing that keeps the computer awake, so that the
+	syslog has all of them after one try. \a reason is the first.
+*/
 static status_t
 check_sleep(char* reason, size_t size)
 {
+	reason[0] = '\0';
 	if (!sleep_is_on()) {
 		strlcpy(reason, "sleep is off in the settings", size);
 		return B_NOT_ALLOWED;
@@ -406,35 +415,37 @@ check_sleep(char* reason, size_t size)
 	}
 
 #ifdef __x86_64__
-	status_t status = arch_sleep_check(reason, size);
-	if (status != B_OK)
-		return status;
+	char text[R5_SLEEP_REASON_LENGTH] = "";
+	status_t result = arch_sleep_check(text, sizeof(text));
+	if (result != B_OK)
+		r5_sleep_refuse(reason, size, "%s", text);
 #else
-	status_t status;
+	status_t result;
 	strlcpy(reason, "this processor cannot sleep yet", size);
 	return B_NOT_SUPPORTED;
 #endif
 
 	if (runs_from_usb(reason, size))
-		return B_NOT_SUPPORTED;
+		result = B_NOT_SUPPORTED;
 
 	// Read-locked, so that nobody takes a check away while it runs. A sleep
 	// holds it for writing: then there is nothing to check, and a program that
 	// waited here could not be stopped.
 	if (rw_lock_read_lock_with_timeout(&sSleepLock, B_RELATIVE_TIMEOUT,
 			kCheckLimit) != B_OK) {
-		strlcpy(reason, kBusyReason, size);
+		r5_sleep_refuse(reason, size, "%s", kBusyReason);
 		return B_BUSY;
 	}
 	ReadLocker sleepLocker(sSleepLock, true);
-	status = run_checks(reason, size);
-	if (status != B_OK)
-		return status;
+	status_t status = run_checks(reason, size);
+	if (result == B_OK)
+		result = status;
 	sleepLocker.Unlock();
 
-	if (userland_volume(reason, size))
-		return B_NOT_SUPPORTED;
-	return r5_sleep_check_drivers(reason, size);
+	if (userland_volume(reason, size) && result == B_OK)
+		result = B_NOT_SUPPORTED;
+	status = r5_sleep_check_drivers(reason, size);
+	return result != B_OK ? result : status;
 }
 
 
@@ -957,6 +968,21 @@ r5_sleep_has_hook(uint8 bus, uint8 device, uint8 function)
 		}
 	}
 	return false;
+}
+
+
+void
+r5_sleep_refuse(char* reason, size_t size, const char* format, ...)
+{
+	char text[R5_SLEEP_REASON_LENGTH];
+	va_list args;
+	va_start(args, format);
+	vsnprintf(text, sizeof(text), format, args);
+	va_end(args);
+
+	INFO("cannot sleep: %s\n", text);
+	if (reason[0] == '\0')
+		strlcpy(reason, text, size);
 }
 
 

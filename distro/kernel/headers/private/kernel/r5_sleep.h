@@ -46,8 +46,8 @@ typedef struct r5_sleep_pci_device {
 
 typedef status_t (*r5_sleep_hook)(void* cookie, bool resume);
 
-// Says whether something can sleep right now. When it cannot, it returns an
-// error and writes the reason, in English and without a final period.
+// Says whether something can sleep right now. When it cannot, it calls
+// r5_sleep_refuse() for each thing that cannot and returns an error.
 typedef status_t (*r5_sleep_check)(void* cookie, char* reason, size_t size);
 
 
@@ -70,6 +70,11 @@ bool r5_sleep_has_hook(uint8 bus, uint8 device, uint8 function);
 
 status_t r5_register_sleep_check(r5_sleep_check check, void* cookie);
 status_t r5_unregister_sleep_check(r5_sleep_check check, void* cookie);
+void r5_sleep_refuse(char* reason, size_t size, const char* format, ...)
+			__attribute__ ((format (__printf__, 3, 4)));
+	// Writes a line to the syslog, and to reason when nothing is in it yet: the
+	// person sees the first one, the syslog has them all. The text is English
+	// and has no final period.
 
 // Private to the kernel
 status_t r5_sleep_init(struct kernel_args* args);

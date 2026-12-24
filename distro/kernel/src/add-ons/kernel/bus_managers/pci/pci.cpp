@@ -4233,7 +4233,7 @@ PCI::_GetVirtualBus(PCIDev* device, uint8& virtualBus)
 }
 
 
-/*!	Finds a device below \a bus that would not work after a sleep. The
+/*!	Finds the devices below \a bus that would not work after a sleep. The
 	drivers in the device tree are checked by the device manager; this is
 	about the ones it does not know: the old-style drivers, which reserve a
 	function or program it through the old PCI module, and the display, which
@@ -4242,6 +4242,7 @@ PCI::_GetVirtualBus(PCIDev* device, uint8& virtualBus)
 status_t
 PCI::_CheckSleep(PCIBus* bus, device_node* root, char* reason, size_t size)
 {
+	status_t result = B_OK;
 	for (PCIDev* device = bus->child; device != NULL; device = device->next) {
 		char driver[B_OS_NAME_LENGTH] = "";
 		bool needsHook = device->used_by_old_module
@@ -4253,38 +4254,39 @@ PCI::_CheckSleep(PCIBus* bus, device_node* root, char* reason, size_t size)
 		if (needsHook && (!_GetVirtualBus(device, virtualBus)
 				|| !r5_sleep_has_hook(virtualBus, device->device,
 					device->function))) {
-			snprintf(reason, size, "the %s %04x:%04x (%u:%u.%u) has no driver "
-				"that can sleep%s%s",
+			r5_sleep_refuse(reason, size, "the %s %04x:%04x (%u:%u.%u) has no "
+				"driver that can sleep%s%s",
 				device->info.class_base == PCI_display
 					? "graphics card" : "device",
 				device->info.vendor_id, device->info.device_id, device->bus,
 				device->device, device->function,
 				driver[0] != '\0' ? ": " : "", driver);
-			return B_NOT_SUPPORTED;
+			result = B_NOT_SUPPORTED;
 		}
 
 		if (device->child != NULL) {
 			status_t status = _CheckSleep(device->child, root, reason, size);
-			if (status != B_OK)
-				return status;
+			if (result == B_OK)
+				result = status;
 		}
 	}
-	return B_OK;
+	return result;
 }
 
 
 status_t
 PCI::CheckSleep(char* reason, size_t size)
 {
+	status_t result = B_OK;
 	for (uint8 i = 0; i < fDomainCount; i++) {
 		if (fDomainData[i].bus == NULL)
 			continue;
 		status_t status = _CheckSleep(fDomainData[i].bus,
 			fDomainData[i].root_node, reason, size);
-		if (status != B_OK)
-			return status;
+		if (result == B_OK)
+			result = status;
 	}
-	return B_OK;
+	return result;
 }
 
 

@@ -1712,7 +1712,7 @@ sleep_check(void* /*cookie*/, char* reason, size_t size)
 {
 	if (!sStarted)
 		return B_OK;
-	strlcpy(reason, "the IOMMU is on and cannot sleep yet", size);
+	r5_sleep_refuse(reason, size, "the IOMMU is on and cannot sleep yet");
 	return B_NOT_SUPPORTED;
 }
 

@@ -28,6 +28,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 #include <r5_sleep.h>
+#include <r5_sleep_drivers.h>
 // SPDX-SnippetEnd
 #include <util/AutoLock.h>
 #include <util/DoublyLinkedList.h>
@@ -2564,85 +2565,62 @@ device_manager_get_lock()
 //	#pragma mark - sleep
 
 
-// Drivers with nothing to put to sleep. Those of ACPI only read values from
-// the firmware or pass its messages on, and the firmware restores itself in
-// _WAK. The PCI controllers there only give access to the configuration space.
-// A USB device behind a hub is a node below another one; its host controller
-// sets it up again.
-static const char* const kStatelessDrivers[] = {
-	"bus_managers/usb/device/driver_v1",
-	"busses/pci/ecam/driver_v1",
-	"busses/pci/x86/driver_v1",
-	"drivers/power/acpi_ac/driver_v1",
-	"drivers/power/acpi_battery/driver_v1",
-	"drivers/power/acpi_embedded_controller/driver_v1",
-	"drivers/power/acpi_lid/driver_v1",
-	"drivers/power/acpi_thermal/driver_v1",
-	"drivers/sensor/acpi_als/driver_v1"
-};
-
 static const bigtime_t kSleepLockLimit = 5000000;
 
-// The nodes that stand for a piece of hardware, or a piece of a virtual one
-static const char* const kDeviceNodes[] = {
-	"bus_managers/acpi/driver_v1",
-	"bus_managers/pci/driver_v1",
-	"bus_managers/usb/device/driver_v1",
-	"bus_managers/virtio/device/v1"
-};
 
+// The device tree, for r5_sleep_walk_drivers(). The lock is held.
+struct sleep_tree {
+	typedef device_node Node;
 
-static bool
-is_in_list(const char* const* list, size_t count, const char* name)
-{
-	for (size_t i = 0; i < count; i++) {
-		if (strcmp(list[i], name) == 0)
-			return true;
+	sleep_tree(char* reason, size_t size)
+		:
+		reason(reason),
+		size(size),
+		refused(false)
+	{
 	}
-	return false;
-}
 
+	Node* FirstChild(Node* node) const
+	{
+		return node->Children().First();
+	}
 
-/*!	Whether the driver of \a node, which is initialized, can sleep. Without
-	both hooks it can when it is a layer without hardware of its own: what is
-	below it in the tree answers for the hardware. A driver that sits directly
-	on a device needs the hooks. The lock is held.
-*/
-static bool
-driver_can_sleep(device_node* node)
-{
-	driver_module_info* driver = node->DriverModule();
-	if (driver->suspend != NULL && driver->resume != NULL)
-		return true;
-	if (driver->suspend != NULL || driver->resume != NULL)
-		return false;
+	Node* NextChild(Node* node, Node* child) const
+	{
+		return node->Children().GetNext(child);
+	}
 
-	device_node* parent = node->Parent();
-	return parent == NULL
-		|| !is_in_list(kDeviceNodes, B_COUNT_OF(kDeviceNodes),
-			parent->ModuleName())
-		|| is_in_list(kStatelessDrivers, B_COUNT_OF(kStatelessDrivers),
+	const char* Name(Node* node) const
+	{
+		return node->ModuleName();
+	}
+
+	bool IsInitialized(Node* node) const
+	{
+		return node->IsInitialized() && node->DriverModule() != NULL;
+	}
+
+	bool HasSuspend(Node* node) const
+	{
+		return node->DriverModule()->suspend != NULL;
+	}
+
+	bool HasResume(Node* node) const
+	{
+		return node->DriverModule()->resume != NULL;
+	}
+
+	void Refuse(Node* node)
+	{
+		refused = true;
+		r5_sleep_refuse(reason, size, "the driver %s cannot sleep",
 			node->ModuleName());
-}
-
-
-static device_node*
-find_sleepless_node(device_node* node, int32& hooks)
-{
-	NodeList::ConstIterator iterator = node->Children().GetIterator();
-	while (device_node* child = iterator.Next()) {
-		device_node* found = find_sleepless_node(child, hooks);
-		if (found != NULL)
-			return found;
 	}
-	if (!node->IsInitialized() || node->DriverModule() == NULL)
-		return NULL;
-	if (!driver_can_sleep(node))
-		return node;
-	if (node->DriverModule()->suspend != NULL)
-		hooks++;
-	return NULL;
-}
+
+	char*	reason;
+	size_t	size;
+	bool	refused;
+};
 
 
 static void
@@ -2676,7 +2654,8 @@ lock_for_sleep(char* reason, size_t size)
 	bigtime_t end = system_time() + kSleepLockLimit;
 	while (recursive_lock_trylock(&sLock) != B_OK) {
 		if (system_time() > end) {
-			strlcpy(reason, "a device is being added or removed", size);
+			r5_sleep_refuse(reason, size,
+				"a device is being added or removed");
 			return B_BUSY;
 		}
 		snooze(10000);
@@ -2688,12 +2667,9 @@ lock_for_sleep(char* reason, size_t size)
 static status_t
 check_sleep_drivers(int32& hooks, char* reason, size_t size)
 {
-	hooks = 0;
-	device_node* node = find_sleepless_node(sRootNode, hooks);
-	if (node == NULL)
-		return B_OK;
-	snprintf(reason, size, "the driver %s cannot sleep", node->ModuleName());
-	return B_NOT_SUPPORTED;
+	sleep_tree tree(reason, size);
+	hooks = r5_sleep_walk_drivers(tree, sRootNode);
+	return tree.refused ? B_NOT_SUPPORTED : B_OK;
 }
 
 

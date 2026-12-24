@@ -23,6 +23,11 @@
 // SPDX-SnippetEnd
 #include <fs/devfs.h>
 #include <kdevice_manager.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+// SPDX-SnippetEnd
 
 
 Stack::Stack()
@@ -351,21 +356,16 @@ Stack::CheckSleep(char* reason, size_t size)
 
 	if (mutex_lock_with_timeout(&fExploreLock, B_RELATIVE_TIMEOUT, 5000000)
 			!= B_OK) {
-		strlcpy(reason, "a USB device is being added or removed", size);
+		r5_sleep_refuse(reason, size, "a USB device is being added or removed");
 		return B_BUSY;
 	}
 	MutexLocker locker(fExploreLock, true);
 
+	status_t result = B_OK;
 	for (int32 i = 0; i < fBusManagers.Count(); i++) {
 		Hub* rootHub = fBusManagers.ElementAt(i)->GetRootHub();
-		Device* disk = rootHub != NULL ? rootHub->DiskBelow() : NULL;
-		if (disk != NULL) {
-			char name[R5_USB_NAME_LENGTH];
-			disk->GetProductName(name, sizeof(name));
-			snprintf(reason, size, "the disk \"%s\" is connected through a USB "
-				"hub", name);
-			return B_NOT_SUPPORTED;
-		}
+		if (rootHub != NULL && rootHub->RefuseSleepOfDisks(reason, size))
+			result = B_NOT_SUPPORTED;
 	}
 
 	for (usb_driver_info* driver = fDriverList; driver != NULL;
@@ -377,17 +377,20 @@ Stack::CheckSleep(char* reason, size_t size)
 			if (strcmp(driver->driver_name, kSleepingDrivers[i]) == 0)
 				sleeps = true;
 		}
-		if (!sleeps) {
+		if (sleeps)
+			continue;
+		for (usb_driver_cookie* cookie = driver->cookies; cookie != NULL;
+				cookie = cookie->link) {
 			char name[R5_USB_NAME_LENGTH] = "?";
-			BReference<Object> object(GetObject(driver->cookies->device), true);
+			BReference<Object> object(GetObject(cookie->device), true);
 			if (object.IsSet() && (object->Type() & USB_OBJECT_DEVICE) != 0)
 				((Device*)object.Get())->GetProductName(name, sizeof(name));
-			snprintf(reason, size, "the USB device \"%s\" cannot sleep (driver "
-				"%s)", name, driver->driver_name);
-			return B_NOT_SUPPORTED;
+			r5_sleep_refuse(reason, size, "the USB device \"%s\" cannot sleep "
+				"(driver %s)", name, driver->driver_name);
+			result = B_NOT_SUPPORTED;
 		}
 	}
-	return B_OK;
+	return result;
 }
 // SPDX-SnippetEnd
 

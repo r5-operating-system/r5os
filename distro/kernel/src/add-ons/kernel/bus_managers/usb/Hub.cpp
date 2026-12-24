@@ -17,6 +17,7 @@
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 
+#include <r5_sleep.h>
 #include <usb/USB_massbulk.h>
 // SPDX-SnippetEnd
 
@@ -333,25 +334,34 @@ Hub::PortOf(const Device* child) const
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-Device*
-Hub::DiskBelow() const
+/*!	Names each disk that is connected through a hub below this one as a reason
+	to stay awake. Returns whether there is one.
+*/
+bool
+Hub::RefuseSleepOfDisks(char* reason, size_t size) const
 {
+	bool refused = false;
 	for (int32 i = 0; i < USB_MAX_PORT_COUNT; i++) {
 		if (fChildren[i] == NULL || (fChildren[i]->Type() & USB_OBJECT_HUB) == 0)
 			continue;
 
 		const Hub* hub = (const Hub*)fChildren[i];
 		for (int32 j = 0; j < USB_MAX_PORT_COUNT; j++) {
-			if (hub->fChildren[j] != NULL && hub->fChildren[j]
-					->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS)) {
-				return hub->fChildren[j];
+			Device* disk = hub->fChildren[j];
+			if (disk == NULL
+				|| !disk->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS)) {
+				continue;
 			}
+			char name[R5_USB_NAME_LENGTH];
+			disk->GetProductName(name, sizeof(name));
+			r5_sleep_refuse(reason, size, "the disk \"%s\" is connected "
+				"through a USB hub", name);
+			refused = true;
 		}
-		Device* disk = hub->DiskBelow();
-		if (disk != NULL)
-			return disk;
+		if (hub->RefuseSleepOfDisks(reason, size))
+			refused = true;
 	}
-	return NULL;
+	return refused;
 }
 // SPDX-SnippetEnd
 

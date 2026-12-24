@@ -969,7 +969,7 @@ nvmm_sleep_check(void* /*cookie*/, char* reason, size_t size)
 {
 	if (nvmm_nmachines == 0)
 		return B_OK;
-	strlcpy(reason, "a virtual machine is open", size);
+	r5_sleep_refuse(reason, size, "a virtual machine is open");
 	return B_BUSY;
 }
 

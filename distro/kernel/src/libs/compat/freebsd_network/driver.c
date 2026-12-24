@@ -366,16 +366,17 @@ register_sleep_hook(device_t root, device_t device)
 static status_t
 usb_sleep_check(void* cookie, char* reason, size_t size)
 {
+	status_t result = B_OK;
 	int32 i;
 	for (i = 0; i < MAX_DEVICES && sSleepUSBDevices[i] != NULL; i++) {
 		char name[R5_USB_NAME_LENGTH];
 		if (!is_usb_device_connected(sSleepUSBDevices[i], name, sizeof(name)))
 			continue;
-		snprintf(reason, size, "the USB device \"%s\" cannot sleep (driver %s)",
-			name, gDriverName);
-		return B_NOT_SUPPORTED;
+		r5_sleep_refuse(reason, size, "the USB device \"%s\" cannot sleep "
+			"(driver %s)", name, gDriverName);
+		result = B_NOT_SUPPORTED;
 	}
-	return B_OK;
+	return result;
 }
 
 

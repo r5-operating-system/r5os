@@ -7,7 +7,7 @@
 // what the programs hear. Start: scripts/test-sleep-order.sh
 //
 // Of the kernel this is r5_sleep_order.h, r5_sleep_worker.h, r5_sleep_gate.h,
-// r5_rtc.h, r5_usb.h and usb_disk_wake.h, with stand-ins for the kernel's
+// r5_sleep_drivers.h, r5_rtc.h, r5_usb.h and usb_disk_wake.h, with stand-ins for the kernel's
 // locks, threads and condition variables. It does not run r5_sleep.cpp (which steps there are, writing the
 // volumes, stopping the programs, the checks, the mark for the next start),
 // r5_suspend.cpp and its assembly, the device manager, or any driver but one
@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <r5_rtc.h>
+#include <r5_sleep_drivers.h>
 #include <r5_sleep_gate.h>
 #include <r5_sleep_order.h>
 #include <r5_sleep_request.h>
@@ -776,6 +777,207 @@ test_usb_disk()
 }
 
 
+//	#pragma mark - the device tree
+
+
+struct tree_node {
+	const char*				name;
+	bool					suspend;
+	bool					resume;
+	bool					initialized;
+	std::vector<tree_node>	children;
+};
+
+
+struct test_tree {
+	typedef const tree_node Node;
+
+	Node* FirstChild(Node* node) const
+	{
+		return node->children.empty() ? NULL : &node->children[0];
+	}
+
+	Node* NextChild(Node* node, Node* child) const
+	{
+		return child == &node->children.back() ? NULL : child + 1;
+	}
+
+	const char* Name(Node* node) const { return node->name; }
+	bool IsInitialized(Node* node) const { return node->initialized; }
+	bool HasSuspend(Node* node) const { return node->suspend; }
+	bool HasResume(Node* node) const { return node->resume; }
+
+	void Refuse(Node* node)
+	{
+		refusals += node->name;
+		refusals += '\n';
+	}
+
+	std::string	refusals;
+};
+
+
+// a node without hooks, one with both, and one whose driver is not loaded
+static tree_node
+layer(const char* name, std::vector<tree_node> children = {})
+{
+	return { name, false, false, true, children };
+}
+
+
+static tree_node
+sleeps(const char* name, std::vector<tree_node> children = {})
+{
+	return { name, true, true, true, children };
+}
+
+
+static tree_node
+unused(const char* name, std::vector<tree_node> children = {})
+{
+	return { name, false, false, false, children };
+}
+
+
+static const char* const kACPI = "bus_managers/acpi/driver_v1";
+static const char* const kPCI = "bus_managers/pci/driver_v1";
+static const char* const kLegacy = "bus_managers/pci/legacy_v1";
+static const char* const kUSB = "bus_managers/usb/device/driver_v1";
+static const char* const kVirtio = "bus_managers/virtio/device/v1";
+
+
+static tree_node
+scsi_disk()
+{
+	return layer("bus_managers/scsi/bus/driver_v1", {
+		layer("bus_managers/scsi/device/driver_v1", {
+			layer("drivers/disk/scsi/scsi_disk/driver_v1") }) });
+}
+
+
+static tree_node
+virtio(tree_node driver)
+{
+	return layer(kPCI, { sleeps("busses/virtio/virtio_pci/driver_v1", {
+		sleeps("busses/virtio/virtio_pci/device/v1", {
+			sleeps(kVirtio, { driver }) }) }) });
+}
+
+
+/*!	The tree as the drivers register it, read from their register_node()
+	calls: \a acpi and \a pci are the devices of the computer.
+*/
+static tree_node
+computer(std::vector<tree_node> acpi, std::vector<tree_node> pci)
+{
+	return layer("system/devices_root/driver_v1", {
+		layer("system/devices_generic/driver_v1"),
+		layer("bus_managers/isa/root/driver_v1"),
+		layer("generic/smbios/driver_v1"),
+		layer("bus_managers/acpi/root/driver_v1", {
+			layer(kACPI, { sleeps("drivers/power/acpi_button/driver_v1") }),
+				// the button of the FADT
+			layer(kACPI, { layer(kACPI, acpi) }) }),
+				// _SB_, with the PCI root bridge below it
+		layer("busses/pci/x86/driver_v1", {
+			layer("bus_managers/pci/root/driver_v1", pci) }) });
+}
+
+
+static tree_node
+qemu()
+{
+	return computer({
+		layer(kACPI, { layer(kACPI) }),
+			// the ISA bridge and the keyboard controller
+		unused(kACPI),
+		layer(kACPI, { sleeps("drivers/power/acpi_button/driver_v1") })
+	}, {
+		layer(kPCI),
+			// host bridge; the graphics card and the network card have an
+			// old-style driver
+		layer(kPCI),
+		layer(kPCI, { layer(kLegacy, { layer(kLegacy) }) }),
+		layer(kPCI, { sleeps("drivers/disk/nvme_disk/driver_v1") }),
+		virtio(sleeps("drivers/disk/virtual/virtio_block/driver_v1")),
+		virtio(sleeps("drivers/network/virtio_net/driver_v1")),
+		layer(kPCI, { sleeps("busses/usb/xhci/pci/driver_v1", {
+			sleeps("busses/usb/xhci/device_v1", {
+				layer(kUSB, {
+					layer(kUSB),
+					layer(kUSB, {
+						sleeps("drivers/disk/usb_disk/driver_v1") }) })
+			}) }) }),
+		layer(kPCI, { sleeps("busses/scsi/ahci/driver_v1", {
+			sleeps("busses/scsi/ahci/sim/driver_v1", { scsi_disk() }) }) }),
+		unused(kPCI)
+	});
+}
+
+
+static void
+test_tree_walk()
+{
+	test_tree tree;
+	tree_node machine = qemu();
+	int32 hooks = r5_sleep_walk_drivers(tree, &machine);
+	check(tree.refusals.empty(), "tree: every driver of the QEMU test machine "
+		"can sleep");
+	check(hooks == 16, "tree: and its hooks are all counted");
+
+	// a laptop: what may stay without hooks, and what may not
+	machine = computer({
+		layer(kACPI, {
+			layer("drivers/power/acpi_embedded_controller/driver_v1") }),
+		layer(kACPI, { layer("drivers/power/acpi_battery/driver_v1") }),
+		layer(kACPI, { layer("drivers/power/acpi_ac/driver_v1") }),
+		layer(kACPI, { layer("drivers/power/acpi_lid/driver_v1") }),
+		layer(kACPI, { layer("drivers/power/acpi_thermal/driver_v1") }),
+		layer(kACPI, { layer("drivers/sensor/acpi_als/driver_v1") }),
+		layer(kACPI, { layer(kACPI, {
+			layer("drivers/display/acpi_video/driver_v1") }) }),
+		layer(kACPI, { layer("drivers/wmi/acpi/driver_v1", {
+			layer("drivers/wmi/device/driver_v1", {
+				layer("drivers/wmi/hp/driver_v1") }) }) }),
+		layer(kACPI, { layer("busses/i2c/pch_i2c/acpi/driver_v1", {
+			layer("busses/i2c/pch_i2c/device/v1") }) }),
+	}, {
+		layer(kPCI, { layer("drivers/power/amd_thermal/driver_v1") }),
+		layer(kPCI, { layer("busses/mmc/sdhci/driver_v1") }),
+		layer(kPCI, { layer("busses/usb/ehci/pci/driver_v1", {
+			layer("busses/usb/ehci/device_v1") }) }),
+		layer(kPCI, { unused("busses/random/ccp_rng/pci/driver_v1") }),
+		layer(kPCI, { sleeps("drivers/disk/nvme_disk/driver_v1") })
+	});
+	tree.refusals.clear();
+	hooks = r5_sleep_walk_drivers(tree, &machine);
+	check(tree.refusals == "drivers/wmi/acpi/driver_v1\n"
+			"busses/i2c/pch_i2c/acpi/driver_v1\n"
+			"busses/mmc/sdhci/driver_v1\n"
+			"busses/usb/ehci/pci/driver_v1\n",
+		"tree: a laptop names each driver that cannot sleep, once");
+	check(hooks == 2, "tree: and goes on counting after the first");
+
+	tree_node half = computer({}, {
+		layer(kPCI, { { "one", true, false, true, {} } }),
+		layer(kPCI, { layer("two", { { "three", false, true, true, {} } }) })
+	});
+	tree.refusals.clear();
+	r5_sleep_walk_drivers(tree, &half);
+	check(tree.refusals == "one\nthree\ntwo\n",
+		"tree: a driver with one hook is refused, also below another one");
+
+	tree_node device = computer({}, { virtio(layer("busses/random/virtio_rng/"
+		"driver_v1")), layer(kPCI, { sleeps("usb", { layer(kUSB, {
+			layer("drivers/network/usb_ecm/driver_v1") }) }) }) });
+	tree.refusals.clear();
+	r5_sleep_walk_drivers(tree, &device);
+	check(tree.refusals == "busses/random/virtio_rng/driver_v1\n"
+			"drivers/network/usb_ecm/driver_v1\n",
+		"tree: one without hooks on a virtio or a USB device is refused");
+}
+
+
 int
 main()
 {
@@ -788,6 +990,7 @@ main()
 	test_tell();
 	test_service();
 	test_usb_disk();
+	test_tree_walk();
 	printf("%s\n", sFailures == 0 ? "all passed" : "FAILED");
 	return sFailures == 0 ? 0 : 1;
 }

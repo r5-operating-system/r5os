@@ -745,7 +745,8 @@ virtual	status_t						GetDescriptor(uint8 descriptorType,
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
 		// a disk that is not on a port of this hub, but on one further on
-		Device*							DiskBelow() const;
+		bool							RefuseSleepOfDisks(char* reason,
+											size_t size) const;
 		// SPDX-SnippetEnd
 
 		status_t						UpdatePortStatus(uint8 index);
