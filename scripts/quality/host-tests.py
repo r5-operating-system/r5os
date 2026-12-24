@@ -814,6 +814,37 @@ def run_bfs_initialize_error(binary: pathlib.Path, work: pathlib.Path,
         result.passed.append(f"bfs: {name}")
 
 
+def run_bfs_initialize_small(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """Making a volume on a disk just larger than the log: there is room for
+    an inode, but not for its B+tree (#5867)."""
+    for size in (524, 528):
+        name = f"initialize on a disk of {size} KB"
+        print(f"== bfs: {name}")
+        with open(work / "small.img", "wb") as image:
+            image.truncate(size * 1024)
+        try:
+            process = subprocess.run([str(binary), "--initialize", "small.img",
+                "R5 test", "block_size 1024"], cwd=work, env=env,
+                capture_output=True, text=True, timeout=BFS_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            result.fail(f"bfs: {name}: timed out after {BFS_TIMEOUT} s",
+                "look for a hang in Volume::Initialize()")
+            continue
+        output = process.stdout + process.stderr
+        problems = [m.rstrip(":") for m in SANITIZER_MARKERS if m in output]
+        if "No space left on device" not in output:
+            problems.append("it did not say that there is no space")
+        if process.returncode != 1:
+            problems.append(f"exit status {process.returncode}, not 1")
+        if problems:
+            print(output.rstrip())
+            result.fail(f"bfs: {name}: " + "; ".join(problems),
+                "look at ~InodeAllocator() in bfs/Inode.cpp")
+        else:
+            result.passed.append(f"bfs: {name}")
+
+
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     work = build / "bfs" / "run"
     clean(work)
@@ -887,6 +918,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     result.passed.append("bfs: bfs_shell volume test")
     run_bfs_write_faults(binary, build, result)
     run_bfs_initialize_error(binary, work, env, result)
+    run_bfs_initialize_small(binary, work, env, result)
 
 
 # #pragma mark - installcore
