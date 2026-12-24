@@ -1435,8 +1435,8 @@ write_modified_page_range_in_runs(PageWriterRun* runs, struct VMCache* cache,
 		this did not go on with it, see PageWriteFailures.
 		Pages that \a _failures wants to be skipped are no error.
 		Pages that are busy are skipped: the page writer may be writing them.
-		Who must know how that ends calls vm_page_wait_for_writes() after this,
-		or vm_page_write_back_range() instead, without a file system lock held.
+		Who must know how that ends calls vm_page_write_back_range() instead,
+		without a file system lock held.
 */
 status_t
 vm_page_write_modified_page_range(struct VMCache* cache, uint32 firstPage,
@@ -1611,47 +1611,6 @@ vm_page_has_unwritten_pages(struct VMCache* cache, uint32 firstPage,
 			return true;
 	}
 	return false;
-}
-
-
-/*!	Waits until no page of the range is being written (or read) any more, or
-	until one of them turns out to have failed: on a disk that is gone each
-	further run of the page writer can take a minute.
-	The cache must be locked; it is unlocked while this waits.
-	Writing a page can need a lock of its file system, so the caller must not
-	hold one: the write could then never end.
-	\param _waited Set to \c true, if there was such a page.
-	\return \c true, if the last write of a page in the range failed.
-*/
-bool
-vm_page_wait_for_writes(struct VMCache* cache, uint32 firstPage,
-	uint32 endPage, bool* _waited)
-{
-	uint32 position = firstPage;
-	while (true) {
-		VMCachePagesTree::Iterator it
-			= cache->pages.GetIterator(position, true, true);
-		vm_page* page;
-		while ((page = it.Next()) != NULL && page->cache_offset < endPage) {
-			if ((page->busy && page->busy_io) || page->write_failed)
-				break;
-		}
-		if (page == NULL || page->cache_offset >= endPage)
-			return false;
-
-		const off_t offset = page->cache_offset;
-		if (page->busy && page->busy_io) {
-			// Once per page: a file that is written all the time must not
-			// keep us here.
-			if (_waited != NULL)
-				*_waited = true;
-			cache->WaitForPageEvents(page, PAGE_EVENT_NOT_BUSY, true);
-			page = cache->LookupPage(offset << PAGE_SHIFT);
-		}
-		if (page != NULL && page->write_failed)
-			return true;
-		position = offset + 1;
-	}
 }
 // SPDX-SnippetEnd
 

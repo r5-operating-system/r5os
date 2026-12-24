@@ -76,8 +76,6 @@ status_t vm_page_write_modified_pages(struct VMCache* cache,
 	class PageWriteFailures* failures = NULL);
 status_t vm_page_write_back_range(struct VMCache* cache, uint32 firstPage,
 	uint32 endPage, class PageWriteFailures* failures = NULL);
-bool vm_page_wait_for_writes(struct VMCache* cache, uint32 firstPage,
-	uint32 endPage, bool* _waited = NULL);
 bool vm_page_has_unwritten_pages(struct VMCache* cache, uint32 firstPage,
 	uint32 endPage);
 // SPDX-SnippetEnd

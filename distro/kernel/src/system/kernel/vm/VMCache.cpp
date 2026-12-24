@@ -1124,13 +1124,11 @@ VMCache::WriteModified(PageWriteFailures* failures)
 }
 
 
-/*!	Whether the cache has pages the disk does not have, or that are being
-	written (or read) right now.
-*/
 /*!	Like WriteModified(), but when this returns B_OK, everything that was
 	modified at the time of the call is on the disk, also what the page writer
-	was writing then. A file system calls this before it writes metadata that
-	says that the data is there.
+	was writing then. The VFS calls this for fsync() and sync(). A file system
+	calls it, or vm_page_write_back_range(), before it writes metadata that says
+	that the data is there.
 	See vm_page_write_back_range(): the caller must not hold a lock that
 	writing or reading a page needs.
 */
@@ -1170,6 +1168,9 @@ VMCache::WaitForRemovedPages()
 }
 
 
+/*!	Whether the cache has pages the disk does not have, or that are being
+	written (or read) right now.
+*/
 bool
 VMCache::HasUnwrittenPages()
 {
