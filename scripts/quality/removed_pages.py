@@ -25,7 +25,7 @@ WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
     file_cache_wait_for_removed_pages create_sem delete_sem acquire_sem
     acquire_sem_etc release_sem release_sem_etc find_thread
     geteuid check_access_permissions
-    read_pos write_pos readv_pos writev_pos""".split()
+    read_pos write_pos readv_pos writev_pos block_cache_get_writable""".split()
 
 # haiku/src/add-ons/kernel/file_systems/fat/JamCommon
 FAT_SOURCES = """bsd/fs/msdosfs/msdosfs_iconv.c bsd/fs/msdosfs/msdosfs_conv.c
@@ -52,6 +52,11 @@ TIMES = ("times", 5000)
 LINK = ("link", 4096)
 DENIED = ("denied", 0)
 SYNC = [("fsync", 0), ("sync", 0)]
+# Zeros for a larger size, while another thread uses the file. The size is the
+# one before; it is no whole number of pages.
+GAP = [("gap", 5000), ("gapcut", 5000)]
+APPEND = ("append", 10)
+DISK = [("disk", 0), ("disksize", 0), ("diskgrow", 10)]
 
 
 def stage(name: str, folder: pathlib.Path) -> dict[str, str]:
@@ -292,6 +297,12 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
             cases.append(("-", *LINK))
         if name in ("bfs", "fat"):
             cases += [("-", *undo) for undo in UNDO]
+            cases.append(("-", *APPEND))
+        if name != "ntfs":
+            # NTFS keeps how far a file is written, and writes no zeros here.
+            cases += [("-", *gap) for gap in GAP]
+        if name == "fat":
+            cases += [("-", *disk) for disk in DISK]
         if name == "bfs":
             cases += [("R5:data", *cut) for cut in [("open", 0), ("create", 0),
                 *UNDO, *FIRST_ATTRIBUTE]]

@@ -56,7 +56,17 @@
 		fsync	fsync() of the file, while another thread sets its size
 		sync	the same with sync()
 
-	The last two are not about old pages. While the file system writes the pages
+		gap		set a larger size, while another thread writes the last page: that
+			page has to stay, and what is between has to be zeros
+		gapcut	the same, while another thread empties the file: both have to end
+		append	a write of 100 bytes at the end of a small file fails: the file
+			has to have its old size, and zeros behind that when it grows
+		disk	open(O_TRUNC), while no block of metadata can be changed
+		disksize	the same, but set the size
+		diskgrow	the same, with a write that makes the file 10 bytes longer:
+			the size of the file and that of its file cache have to agree
+
+	fsync and sync are not about old pages. While the file system writes the pages
 	of the file, the other thread takes the locks to set a size and waits for the
 	next one. Then a page is written, which has to work. Nobody may write the
 	pages of a file with a lock held that one of the two needs.
@@ -91,6 +101,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <future>
 #include <map>
 #include <mutex>
@@ -149,6 +160,11 @@ static const fssh_size_t kFileSize = kPages * kPageSize;
 static bool sPlaying;
 	// between the first write of r5cut and its end
 static thread_local bool sFailWrite;
+static std::function<void()> sDuringZeros;
+	// what another thread does when the first zeros are written
+static bool sFailBlocks;
+static bool sFailAfterAccess;
+	// from open() on, not while it looks for the name
 	// writes to the file cache write nothing
 static fssh_status_t sWriteError;
 	// what they return then
@@ -563,6 +579,8 @@ extern "C" fssh_status_t
 __wrap_fssh_check_access_permissions(int accessMode, fssh_mode_t mode,
 	fssh_gid_t nodeGroupID, fssh_uid_t nodeUserID)
 {
+	if (sFailAfterAccess && (accessMode & FSSH_W_OK) != 0)
+		sFailBlocks = true;
 	if (sUser != 0 && (accessMode & FSSH_W_OK) != 0)
 		return FSSH_B_NOT_ALLOWED;
 	return __real_fssh_check_access_permissions(accessMode, mode, nodeGroupID,
@@ -574,6 +592,13 @@ extern "C" fssh_status_t
 __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 	const void* buffer, fssh_size_t* _size)
 {
+	if (buffer == NULL && sDuringZeros) {
+		std::function<void()> function;
+		function.swap(sDuringZeros);
+		sOtherWriter = std::thread(function);
+		// It ends in this time, or it waits until the zeros are there.
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	}
 	if (sFailWrite && buffer != NULL) {
 		if (sOtherWrite) {
 			sOtherWrite = false;
@@ -598,6 +623,31 @@ __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 		buffer = zeros.data();
 	}
 	return __real_fssh_file_cache_write(cacheRef, offset, buffer, _size);
+}
+
+
+extern "C" void* __real_fssh_block_cache_get_writable(void* cache,
+	fssh_off_t blockNumber, int32_t transaction);
+
+extern "C" void*
+__wrap_fssh_block_cache_get_writable(void* cache, fssh_off_t blockNumber,
+	int32_t transaction)
+{
+	if (sFailBlocks)
+		return NULL;
+	return __real_fssh_block_cache_get_writable(cache, blockNumber,
+		transaction);
+}
+
+
+static fssh_status_t
+set_size(int fd, fssh_off_t size)
+{
+	struct fssh_stat stat;
+	memset(&stat, 0, sizeof(stat));
+	stat.fssh_st_size = size;
+	return FSShell::_kern_write_stat(fd, NULL, false, &stat, sizeof(stat),
+		FSSH_B_STAT_SIZE);
 }
 
 
@@ -807,6 +857,108 @@ check_sync(int fd, const std::string& how)
 
 
 static fssh_status_t
+check_gap(int fd, const std::string& how, fssh_off_t oldSize)
+{
+	fssh_status_t otherStatus = FSSH_B_OK;
+	sDuringZeros = [&] {
+		int other = open_stream(how == "gap" ? FSSH_O_WRONLY
+			: FSSH_O_RDWR | FSSH_O_TRUNC);
+		otherStatus = other < 0 ? other : FSSH_B_OK;
+		if (otherStatus == FSSH_B_OK && how == "gap") {
+			otherStatus = write_stream(other, 'N', kFileSize - kPageSize,
+				kPageSize);
+		}
+		if (other >= 0)
+			FSShell::_kern_close(other);
+	};
+	fssh_status_t status = FSSH_B_OK;
+	run_or_stop([&] { status = set_size(fd, kFileSize); },
+		"setting a larger size did not end");
+	if (!sOtherWriter.joinable()) {
+		sDuringZeros = nullptr;
+		printf("r5cut: no zeros were written\n");
+		return FSSH_B_ERROR;
+	}
+	run_or_stop([] { sOtherWriter.join(); }, "the other thread did not end");
+	if (status == FSSH_B_OK)
+		status = otherStatus;
+	if (status != FSSH_B_OK)
+		return status;
+	return how == "gap" ? check_after(fd, oldSize)
+		: check_content(fd, 'O', 0, "file");
+}
+
+
+/*!	The size that the file system has, and that of the file cache. */
+static fssh_status_t
+check_sizes(int fd, fssh_size_t size)
+{
+	struct fssh_stat stat;
+	fssh_status_t status = FSShell::_kern_read_stat(fd, NULL, false, &stat,
+		sizeof(stat));
+	if (status == FSSH_B_OK && stat.fssh_st_size != (fssh_off_t)size) {
+		printf("r5cut: the size is %lld, not %lld\n",
+			(long long)stat.fssh_st_size, (long long)size);
+		status = FSSH_B_BAD_DATA;
+	}
+	return status != FSSH_B_OK ? status
+		: check_content(fd, 'O', size, "file");
+}
+
+
+static fssh_status_t
+check_append(int fd, fssh_off_t oldSize)
+{
+	const fssh_size_t kMore = 100, kLater = 1000;
+	sFailWrite = true;
+	sWriteError = FSSH_B_BAD_ADDRESS;
+	write_stream(fd, 'N', oldSize, kMore);
+	sFailWrite = false;
+	fssh_status_t status = check_sizes(fd, oldSize);
+	if (status == FSSH_B_OK)
+		status = set_size(fd, kLater);
+	if (status != FSSH_B_OK)
+		return status;
+
+	std::vector<char> data(kLater);
+	fssh_ssize_t bytes = FSShell::_kern_read(fd, 0, data.data(), kLater);
+	fssh_size_t wrong = 0;
+	for (fssh_ssize_t i = 0; i < bytes; i++)
+		wrong += data[i] != (i < oldSize ? 'O' : '\0');
+	if (bytes == (fssh_ssize_t)kLater && wrong == 0)
+		return FSSH_B_OK;
+	printf("r5cut: %lld bytes in the longer file, %lld of them wrong\n",
+		(long long)bytes, (long long)wrong);
+	return FSSH_B_BAD_DATA;
+}
+
+
+static fssh_status_t
+check_disk(int fd, const std::string& how, fssh_off_t size)
+{
+	sFailAfterAccess = how == "disk";
+	sFailBlocks = !sFailAfterAccess;
+	fssh_status_t status;
+	int cutFD = -1;
+	if (how == "disk")
+		status = cutFD = open_stream(FSSH_O_RDWR | FSSH_O_TRUNC);
+	else if (how == "disksize")
+		status = set_size(fd, size);
+	else
+		status = write_stream(fd, 'N', size, 10);
+	sFailBlocks = false;
+	sFailAfterAccess = false;
+	if (cutFD >= 0)
+		FSShell::_kern_close(cutFD);
+	if (status >= 0) {
+		printf("r5cut: no error for a disk that cannot be written\n");
+		return FSSH_B_BAD_DATA;
+	}
+	return check_sizes(fd, size);
+}
+
+
+static fssh_status_t
 cut_and_check(int fd, const std::string& how, fssh_off_t newSize)
 {
 	sPlaying = true;
@@ -874,7 +1026,8 @@ command_cut(int argc, const char* const* argv)
 		fd = open_stream(FSSH_O_RDWR | FSSH_O_CREAT);
 		status = fd < 0 ? fd : write_stream(fd, 'O', 0,
 			how == "undo" || how == "behind" || how == "after"
-				? newSize : (fssh_off_t)kFileSize);
+				|| how == "gap" || how == "gapcut" || how == "append"
+				|| how == "diskgrow" ? newSize : (fssh_off_t)kFileSize);
 	}
 	if (status == FSSH_B_OK) {
 		if (how == "denied")
@@ -885,6 +1038,12 @@ command_cut(int argc, const char* const* argv)
 			status = check_link(newSize);
 		else if (how == "fsync" || how == "sync")
 			status = check_sync(fd, how);
+		else if (how == "gap" || how == "gapcut")
+			status = check_gap(fd, how, newSize);
+		else if (how == "append")
+			status = check_append(fd, newSize);
+		else if (how.compare(0, 4, "disk") == 0)
+			status = check_disk(fd, how, newSize);
 		else
 			status = cut_and_check(fd, how, newSize);
 	}
