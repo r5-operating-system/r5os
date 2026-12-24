@@ -40,6 +40,7 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Button.h>
 #include <Catalog.h>
@@ -716,10 +717,11 @@ RepositoriesTab::UpdateControls()
 	bool admin = fContext != NULL && fContext->AdminChangeAllowed();
 	RepoRow* row = _SelectedRow();
 	bool rowBusy = row != NULL && row->TaskState() != STATE_NOT_IN_QUEUE;
-	fAdd->SetEnabled(admin);
+	r5_admin_enable_locked(fAdd, true, admin);
 	// The R5 row can only be turned off (owner, 19 Dec 2026).
-	fRemove->SetEnabled(admin && row != NULL && row != fR5Row && !rowBusy);
-	fRefresh->SetEnabled(admin && fRefreshPending.IsEmpty());
+	r5_admin_enable_locked(fRemove, row != NULL && row != fR5Row && !rowBusy,
+		admin);
+	r5_admin_enable_locked(fRefresh, fRefreshPending.IsEmpty(), admin);
 	for (int32 i = 0; i < fList->CountRows(); i++) {
 		RepoRow* each = dynamic_cast<RepoRow*>(fList->RowAt(i));
 		if (each != NULL)
@@ -929,8 +931,10 @@ RepositoriesTab::_Busy() const
 void
 RepositoriesTab::_Toggle(RepoRow* row)
 {
-	if (fContext == NULL || !fContext->AdminChangeAllowed()
-		|| row->TaskState() != STATE_NOT_IN_QUEUE) {
+	if (fContext == NULL || row->TaskState() != STATE_NOT_IN_QUEUE)
+		return;
+	if (!fContext->AdminChangeAllowed()) {
+		r5_admin_press_locked(this);
 		return;
 	}
 	if (row == fR5Row) {

@@ -44,6 +44,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** in a file with a bad sector the valid length is not moved at the next commit, so what was added since the last good one reads as zeros after a remount; `close()` and `fsync()` return the error. A short write is only in the host test. A gap of 4 GiB or more was not tested (the QEMU card is 16 MiB). A folder customised on a real Windows machine was not tried; the seed plants the same attribute.
 - **Tested:** `scripts/exfat-write-test.sh` in WSL on this worktree: clean, with `mkfs.exfat` and `fsck.exfat` 1.3.2: driver test, bounds test, volumes with 4, 32 and 128 KiB clusters and 4 KiB sectors, the 12 tests of the whole driver (with the address and undefined behaviour sanitizers, each disk checked with fsck), and the power cut. All driver files and `exfat-guest.c` compile with the x86_64 cross compiler. The host test has one thread, so it shows a lock that is taken twice but no race. Not built into an image, no QEMU (so the new guest steps have not run), no hardware: the lead builds.
 
+## 2026-12-24 - Settings: a locked page says so, and a click on it opens the prompt
+
+**Problem.** With the lock closed, most pages that need an administrator were gray and said nothing about it ([#5246](https://github.com/r5-operating-system/r5os/issues/5246)). An administrator starts locked too, so everyone met this. The menus on Display and Connections did not even turn gray: they opened, and the choice was then refused.
+
+**What changed (owner's choice, options A and B).** While something on the open page or tab waits for the lock, "Click the lock to make changes." stands beside the lock. A click on a part that is gray because of the lock opens the administrator prompt. A Yes only unlocks; what was clicked is not done. A part that is gray for another reason does not react.
+
+- `libr5ui` has new calls in `<AdminLock.h>`: `r5_admin_mark_locked()`, `r5_admin_enable_locked()` and three small ones (`docs/LIBR5.md`). The mark is a message filter of the view itself. Settings used to keep a list of pointers to the controls it had grayed; that list is gone.
+- `BSettingsWindow` does the same, so Media has the line and the click as well.
+- `SettingsWindow::_DisableLocked()` only knew `BControl`. A `BMenuField` and a `BSpinner` are not one; both are gray now.
+- The lines of their own on Date and time, Sound, Accounts and Media are gone.
+- Bluetooth no longer tells an administrator that only an administrator can turn it on or off.
+- The tabs of Software update can be used while the lock is closed.
+- Refresh on Discovery stays gray after a search while the lock is closed.
+
+**Mistake, found in QEMU.** On Connections with an automatic address, a click on Address opened the prompt, and after a Yes the field was still gray. `ConnectionsView::_UpdateEnabled()` returned early while the lock was closed, so the window found the fields enabled and marked them. It now says what is usable in both states, and nothing of a card is usable when no card is selected. The same search found three more:
+
+- Display: "Make this my main screen" and Apply were set without looking at the lock, so a mark could stay on a control that was gray for another reason.
+- Discovery: a service that was shown while the lock was closed, and not when it opened, stayed gray when it was chosen again. A service chosen with the lock closed was active for up to two seconds.
+- Bluetooth without a radio showed the line, although the switch has nothing to turn on. The switch is gray there now, with the lock open too.
+
+**Tested.** QEMU, light mode, on the version before these four fixes: Display (No, Yes, a double click, locking again), Date and time, Power, Sound, Information, Printers, Bluetooth, Accounts, Refresh on Discovery, and Home and the category pages without the line. **With the four fixes (lead, 24 Dec 2026, QEMU), light and dark:** on Connections with an automatic address a click on Address does nothing and one on Renegotiate opens the prompt; Discovery, Display and Date and time are gray with the line, and work after a Yes. **Not tested:** Software update, Media, Bluetooth with a radio, and two screens.
+
+**Limits.** The translations of the removed and the new line follow with the next catalog export. The Screen program keeps its own lock bar.
+
 ## 2026-12-24 - Graphics: the desktop keeps working after a GPU hang
 
 **Problem.** After one GPU hang the desktop left the GPU for the rest of the session, on AMD and on Intel. After two hangs on Intel app_server crashed and the desktop stopped in the debugger ([#5907](https://github.com/r5-operating-system/r5os/issues/5907)).

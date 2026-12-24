@@ -1309,14 +1309,11 @@ AudioDevicesView::_RefreshLock()
 void
 AudioDevicesView::_UpdateLock()
 {
-	fBufferField->SetEnabled(fUnlocked);
-	fSurroundField->SetEnabled(fUnlocked);
-	fLayoutField->SetEnabled(fUnlocked && media_has_usb_audio());
-	if (fNeedsLock && !fUnlocked) {
-		fHint->SetText(B_TRANSLATE("Unlock to change the engine buffer, "
-			"headphone surround and USB layout."));
-	} else
-		fHint->SetText("");
+	// The window says that the lock is closed (BSettingsWindow).
+	r5_admin_enable_locked(fBufferField, true, fUnlocked);
+	r5_admin_enable_locked(fSurroundField, true, fUnlocked);
+	r5_admin_enable_locked(fLayoutField, media_has_usb_audio(), fUnlocked);
+	fHint->SetText("");
 }
 
 
