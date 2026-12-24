@@ -601,8 +601,11 @@ Device::GetString(uint8 index, uint8* text, size_t size, size_t* _length)
 		text, size, &length);
 	if (status != B_OK)
 		return status;
-	*_length = r5_usb_string_length(text, min_c(length, size));
-	return *_length != 0 ? B_OK : B_BAD_DATA;
+	length = r5_usb_string_length(text, min_c(length, size));
+	if (length == 0)
+		return B_BAD_DATA;
+	*_length = length;
+	return B_OK;
 }
 
 
