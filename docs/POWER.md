@@ -287,7 +287,7 @@ From parking until the other processors run again, interrupts are off on the fir
 - **Everything else keeps the computer awake,** with its name in the reason (for a USB device the name it gives itself, so that it is clear what to unplug, and its driver): every other graphics card, Wi-Fi cards, HD Audio, IDE, other USB controllers, the other virtio devices, a USB disk behind a hub, and every USB device that is not a disk or an input device, such as Bluetooth, a camera or a network adapter ([#5942](https://github.com/r5-operating-system/r5os/issues/5942)).
 - **Which driver needs hooks** (`r5_sleep_drivers.h`): one that sits directly on a device of ACPI, PCI, USB or virtio. A layer above another driver does not, and neither do the drivers in the list there, which have nothing to put to sleep. On a normal computer these refuse for now: the card readers (`sdhci`, `rtsx`), the I2C controller of a touchpad (`pch_i2c`), the older USB controllers, IDE, the random number generator of AMD (`ccp_rng`), `pch_thermal`, and the keys of a laptop (`wmi`, `acpi_thinkpad`): their drivers tell the firmware at the start which keys to report, and not again after a sleep.
 - **The syslog names all of them** after one try, a line "sleep: cannot sleep: ..." for each driver and device. The person sees the first.
-- **So do these:** R5 that was started from a USB disk ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)), because nothing is left when that disk does not come back; a processor with five levels of page tables in use (LA57), because the way back builds four; interrupts that do not go through an I/O APIC; a timer other than the APIC's; no memory below 640 KB from the boot loader.
+- **So do these:** R5 that was started from a USB disk ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)), because nothing is left when that disk does not come back; virtual memory (swap) on a USB disk, because the programs whose memory is there would stop; a processor with five levels of page tables in use (LA57), because the way back builds four; interrupts that do not go through an I/O APIC; a timer other than the APIC's; no memory below 640 KB from the boot loader.
 
 What runs with sleep off, too:
 
@@ -320,7 +320,6 @@ Known limits:
 - `r5sleep --wake 1` wakes after 2 seconds: the hardware clock counts whole seconds. The time counts from the moment the computer goes to sleep.
 - Losing power while asleep looks like a failed wake. What programs wrote between the mark and their stop, normally a fraction of a second, is then lost, as with any power failure.
 - A SATA disk that is exchanged for another one during the sleep is not noticed.
-- Swap on a USB disk is not checked ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)). When that disk does not come back, programs whose memory was there stop.
 - A disk that needs more than 15 seconds to spin up counts as gone.
 - The network card gets back the speed that was chosen for it; other settings of a driver are not looked at.
 - PCI Express error reporting and other extended configuration space is not put back.

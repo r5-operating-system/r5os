@@ -409,20 +409,34 @@ sleep_is_on()
 //	#pragma mark - checks
 
 
-/*!	Whether R5 runs from a USB disk. When that does not come back after the
-	sleep, nothing is left to say so or to write to.
+/*!	Whether R5 or its swap file is on a disk that can be gone after the sleep,
+	or in a file system that stops before it. Then nothing is left to say so or
+	to write to, or programs lose their memory.
 */
 static bool
-runs_from_usb(char* reason, size_t size)
+needs_usb_disk(char* reason, size_t size)
 {
 	static const char* const kUSBDisks = "/dev/disk/usb/";
+	bool found = false;
 	fs_info info;
-	if (fs_stat_dev(gBootDevice, &info) != B_OK
-		|| strncmp(info.device_name, kUSBDisks, strlen(kUSBDisks)) != 0) {
-		return false;
+	if (fs_stat_dev(gBootDevice, &info) == B_OK
+		&& strncmp(info.device_name, kUSBDisks, strlen(kUSBDisks)) == 0) {
+		r5_sleep_refuse(reason, size, "R5 was started from a USB disk");
+		found = true;
 	}
-	r5_sleep_refuse(reason, size, "R5 was started from a USB disk");
-	return true;
+
+	dev_t device;
+	for (int32 i = 0; (device = r5_swap_volume(i)) >= 0; i++) {
+		if (fs_stat_dev(device, &info) != B_OK)
+			continue;
+		if (strncmp(info.device_name, kUSBDisks, strlen(kUSBDisks)) == 0
+			|| strcmp(info.fsh_name, "userlandfs") == 0) {
+			r5_sleep_refuse(reason, size, "the virtual memory is on the disk "
+				"\"%s\"", info.volume_name);
+			found = true;
+		}
+	}
+	return found;
 }
 
 
@@ -504,7 +518,7 @@ check_sleep(char* reason, size_t size)
 	return B_NOT_SUPPORTED;
 #endif
 
-	if (runs_from_usb(reason, size))
+	if (needs_usb_disk(reason, size))
 		result = B_NOT_SUPPORTED;
 
 	// Read-locked, so that nobody takes a check away while it runs. A sleep

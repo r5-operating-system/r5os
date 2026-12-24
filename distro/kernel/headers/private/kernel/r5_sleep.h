@@ -106,6 +106,8 @@ void r5_sleep_trap_thread(void);
 team_id r5_messaging_held_by(void);
 	// The kernel shares a lock with the registrar, for the messages it sends to
 	// programs. The registrar's team while somebody has it, otherwise -1.
+dev_t r5_swap_volume(int32 index);
+	// the volume that the swap file with this number is on, -1 after the last
 
 // The processor's part, in arch/<cpu>/r5_suspend.cpp
 status_t arch_sleep_init(struct kernel_args* args);

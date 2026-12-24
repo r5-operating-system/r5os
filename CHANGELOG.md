@@ -18,6 +18,8 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** The programs of these file systems stop last, when nobody waits for an answer from them. The newest stops first, because an archive can be on a network share. `userlandfs` registers each of them with `r5_register_sleep_file_server()`. The network share connection needed no change: `smbfs` already connects again when the server ended the session, and gives an error when it cannot.
 
+The computer now also stays awake when the virtual memory is on a USB disk, and says so. Until now that was not checked ([#5941](https://github.com/r5-operating-system/r5os/issues/5941)): when such a disk did not come back, the programs whose memory was there stopped. Sleep with R5 itself on a USB disk is still open in that ticket.
+
 **Limits.** Sleep is still off by default. When a server on the network does not answer within 20 seconds, the computer stays awake and names the program.
 
 **Tested.** The changed files compile. **Not tested:** the sleep test (`scripts/sleep-root.sh`) now reads from an archive inside another archive during its ten rounds, but it has not run with this change. A network share needs a server and was not tried.
