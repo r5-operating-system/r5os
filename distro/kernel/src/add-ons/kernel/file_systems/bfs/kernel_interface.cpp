@@ -413,6 +413,14 @@ bfs_remove_vnode(fs_volume* _volume, fs_vnode* _node, bool reenter)
 	// situations where this does not cause any harm as the block bitmap will
 	// get fixed anyway in this case).
 	if ((inode->Flags() & INODE_DONT_FREE_SPACE) != 0) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// checkfs removes files with this flag, and they are in the list like
+		// all others
+		if (inode->IsDeleted())
+			volume->RemovedInodes().Remove(inode);
+		// SPDX-SnippetEnd
 		delete inode;
 		return B_OK;
 	}

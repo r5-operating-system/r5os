@@ -3350,8 +3350,11 @@ Inode::TransactionDone(bool success)
 	if (created) {
 		// This inode does not exist, and its block may belong to something
 		// else. Others may still have the vnode: it goes with the last
-		// reference, and must not free any blocks then.
+		// reference, and must not free any blocks then. If it was removed
+		// again in the same transaction, that is undone, too: it must not get
+		// into the list of removed inodes, which are still on the disk.
 		Node().flags |= HOST_ENDIAN_TO_BFS_INT32(INODE_DONT_FREE_SPACE);
+		Node().flags &= ~HOST_ENDIAN_TO_BFS_INT32(INODE_DELETED);
 		remove_vnode(fVolume->FSVolume(), ID());
 		return;
 	}

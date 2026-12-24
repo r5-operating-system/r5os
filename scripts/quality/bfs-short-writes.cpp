@@ -9,13 +9,15 @@
 	In R5 the file cache writes less than it was asked to when a signal arrives
 	or when a part of the program's buffer cannot be read. The file cache of
 	bfs_shell never does, so the linker sends BFS's calls to it through the
-	function here (--wrap), and three more commands of bfs_shell use it:
+	function here (--wrap), and four more commands of bfs_shell use it:
 
 		r5write <file> <attribute> <letter> <pos> <length> <how> <bytes>
 		r5size <file> <size> <how> <bytes>
+		r5rename <file> <new name> <how> <bytes>
 		r5read <file> <attribute> <host file>
 
-	The data is <letter>. An attribute "-" is the file itself. <how> is one of:
+	The data is <letter>. An attribute "-" is the file itself, and "-cut" is the
+	file, which is cut to nothing when it is opened. <how> is one of:
 
 		all		nothing stops
 		short	the data stops after <bytes>, and that is not an error
@@ -95,6 +97,10 @@ __wrap_fssh_file_cache_write(void* cacheRef, fssh_off_t offset,
 static int
 open_stream(const char* path, const char* attribute, int openMode)
 {
+	if (strcmp(attribute, "-cut") == 0) {
+		openMode |= FSSH_O_TRUNC;
+		attribute = "-";
+	}
 	int fd = FSShell::_kern_open(-1, path, openMode, 0644);
 	if (fd < 0 || strcmp(attribute, "-") == 0)
 		return fd;
@@ -160,6 +166,20 @@ command_size(int argc, const char* const* argv)
 
 
 static fssh_status_t
+command_rename(int argc, const char* const* argv)
+{
+	if (argc != 5)
+		return FSSH_B_BAD_VALUE;
+
+	sHow = argv[3];
+	sBytesLeft = atoll(argv[4]);
+	fssh_status_t status = FSShell::_kern_rename(-1, argv[1], -1, argv[2]);
+	sHow = "all";
+	return status;
+}
+
+
+static fssh_status_t
 command_read(int argc, const char* const* argv)
 {
 	if (argc != 4)
@@ -191,6 +211,7 @@ static struct RegisterCommands {
 		FSShell::CommandManager::Default()->AddCommands(
 			command_write, "r5write", "write, and stop early",
 			command_size, "r5size", "set the size, and stop early",
+			command_rename, "r5rename", "rename, and stop early",
 			command_read, "r5read", "copy a file or an attribute out",
 			NULL);
 	}

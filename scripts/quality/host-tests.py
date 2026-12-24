@@ -991,6 +991,98 @@ def run_bfs_short_writes(binary: pathlib.Path, work: pathlib.Path,
     (work / "junk.bin").unlink()
 
 
+def run_bfs_removed_inodes(binary: pathlib.Path, work: pathlib.Path,
+        env: dict, result: Result) -> None:
+    """An inode that goes away without its blocks being freed must leave the
+    list of removed inodes: the next deleted file writes into its neighbours
+    in that list."""
+    hint = "look at Inode::TransactionDone() and bfs_remove_vnode(): an " \
+        "inode with INODE_DELETED is in Volume::RemovedInodes()"
+
+    # A longer name needs the space of an attribute, which cannot be written to
+    # a file of its own.
+    name = "an attribute that cannot move"
+    print(f"== bfs: {name}")
+    image = "removed.img"
+    shutil.copy2(work / "volume.img", work / image)
+    long_name = "/myfs/" + "m" * 200
+    contents = {"R5:a": b"a" * 540, "R5:b": b"b" * 540, "R5:c": b"c" * 540,
+        "-": b"o" * 5000}
+    checks = []
+
+    def read(path: str, step: str) -> list:
+        commands = []
+        for attribute, want in contents.items():
+            back = work / f"removed-{step}-{attribute[-1:]}.bin"
+            back.unlink(missing_ok=True)
+            commands.append((f"r5read {path} {attribute} {back.name}", False))
+            checks.append((f"{attribute}, {step}", back, want))
+        return commands
+
+    commands = [(f"r5write /myfs/moved {attribute} {data[:1].decode()} 0 "
+        f"{len(data)} all 0", False) for attribute, data in contents.items()]
+    for how, stop in (("error", 0), ("error", 100), ("short", 100)):
+        commands += [("r5write /myfs/other - o 0 5000 all 0", False),
+            (f"r5rename /myfs/moved {long_name} {how} {stop}", True),
+            ("rm /myfs/other", False)] + read("/myfs/moved", f"{how}{stop}")
+    # (The count of used blocks in memory is only right again after a new mount:
+    # an aborted transaction does not put it back.)
+    problems, _ = fssh_session(binary, work, env, name,
+        commands + [("sync", False), ("quit", False)], image)
+    more, output = fssh_session(binary, work, env, name + " again",
+        [("checkfs", False),
+        (f"r5rename /myfs/moved {long_name} all 0", False)]
+        + read(long_name, "moved")
+        + [("sync", False), ("checkfs", False), ("quit", False)], image)
+    problems += more
+    for label, back, want in checks:
+        if not back.is_file() or back.read_bytes() != want:
+            problems.append(f"{label}: other contents")
+    problems += checkfs_damage(output, 2)
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
+    else:
+        result.passed.append(f"bfs: {name}")
+
+    # checkfs takes a file of a wrong type out of its folder.
+    name = "checkfs removes a file"
+    print(f"== bfs: {name}")
+    shutil.copy2(work / "volume.img", work / image)
+    problems, _ = fssh_session(binary, work, env, name + " before",
+        [("r5write /myfs/wrongtype - o 0 5000 all 0", False),
+        ("r5write /myfs/other - o 0 5000 all 0", False),
+        ("sync", False), ("quit", False)], image)
+    # struct bfs_inode in haiku/src/add-ons/kernel/file_systems/bfs/bfs.h
+    data = bytearray((work / image).read_bytes())
+    # (the log has a copy, which does not matter)
+    inodes = [at for at in range(0, len(data), 2048)
+        if data[at:at + 4] == struct.pack("<I", 0x3bbe0ad9)
+        and b"\x13\0\0\0wrongtype\0" in data[at:at + 2048]]
+    if not inodes:
+        problems.append("did not find the inode to change")
+    for at in inodes:
+        mode = struct.unpack_from("<I", data, at + 20)[0]
+        struct.pack_into("<I", data, at + 20, mode | 0o2000000000)
+            # S_ATTR
+    (work / image).write_bytes(data)
+    more, output = fssh_session(binary, work, env, name,
+        [("checkfs", None), ("rm /myfs/other", False), ("sync", False),
+        ("checkfs", False), ("checkfs", False), ("quit", False)], image)
+    problems += more
+    # (the first run removes the file, the second frees its blocks)
+    problems += checkfs_damage(output.split("nodes checked")[-1], 1)
+    if "is of wrong type" not in output:
+        problems.append("checkfs did not find the wrong type")
+    if "/wrongtype" in output or len(re.findall("has wrong type", output)) > 1:
+        problems.append("the file is still there")
+    if problems:
+        print("   " + "\n   ".join(problems))
+        result.fail(f"bfs: {name}: " + "; ".join(problems[:8]), hint)
+    else:
+        result.passed.append(f"bfs: {name}")
+
+
 def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     work = build / "bfs" / "run"
     clean(work)
@@ -1064,6 +1156,7 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     result.passed.append("bfs: bfs_shell volume test")
     run_bfs_write_faults(binary, build, result)
     run_bfs_short_writes(binary, work, env, result)
+    run_bfs_removed_inodes(binary, work, env, result)
     run_bfs_initialize_error(binary, work, env, result)
     run_bfs_initialize_small(binary, work, env, result)
 
