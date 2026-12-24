@@ -47,7 +47,7 @@ r5_screen_connected(Screen* screen)
 
 // The key a monitor is remembered by (r5_monitor_key.h): an output's own,
 // or the one of the monitor info for the first screen.
-static void
+void
 r5_screen_key(Screen* screen, char* key, size_t size)
 {
 	key[0] = '\0';

@@ -815,6 +815,9 @@ Desktop::Desktop(uid_t userID, const char* targetScreen)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	memset(&fHiddenMode, 0, sizeof(fHiddenMode));
+	memset(&fR5MainScreen, 0, sizeof(fR5MainScreen));
+	fR5PlainFontSize = 0;
+	fR5LargeFontSize = 0;
 // SPDX-SnippetEnd
 
 	char name[B_OS_NAME_LENGTH];
@@ -940,6 +943,7 @@ Desktop::Init(bool startHidden)
 		if (screen != NULL) {
 			frame = screen->R5RealFrame();
 			screen->GetMode(fHiddenMode);
+			_R5ReadMainScreen(screen);
 		}
 		gScreenManager->Unlock();
 
@@ -988,11 +992,6 @@ Desktop::Init(bool startHidden)
 	}
 // SPDX-SnippetEnd
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	float r5PlainFontSize = 0;
-// SPDX-SnippetEnd
 	// now that the mode is set, see if we should increase the default font size
 	if (fSettings->DefaultPlainFont() == *gFontManager->DefaultPlainFont()
 			&& !fSettings->DidLoadFontSettings()) {
@@ -1000,7 +999,7 @@ Desktop::Init(bool startHidden)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		r5PlainFontSize = fontSize;
+		fR5PlainFontSize = fontSize;
 // SPDX-SnippetEnd
 		gScreenManager->Lock();
 		Screen* screen = gScreenManager->ScreenAt(0);
@@ -1015,6 +1014,11 @@ Desktop::Init(bool startHidden)
 		}
 		gScreenManager->Unlock();
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		fR5LargeFontSize = fontSize;
+// SPDX-SnippetEnd
 		// modify settings without saving them
 		const_cast<ServerFont&>(fSettings->DefaultPlainFont()).SetSize(fontSize);
 		const_cast<ServerFont&>(fSettings->DefaultBoldFont()).SetSize(fontSize);
@@ -1110,17 +1114,8 @@ Desktop::Init(bool startHidden)
 	// Display scaling: no window exists yet. The larger default font above
 	// was chosen for the pixels of a large screen; scaled, everything is
 	// larger already.
-	if (_R5AdoptScale() && r5PlainFontSize > 0) {
-		const_cast<ServerFont&>(fSettings->DefaultPlainFont()).SetSize(
-			r5PlainFontSize);
-		const_cast<ServerFont&>(fSettings->DefaultBoldFont()).SetSize(
-			r5PlainFontSize);
-		const_cast<ServerFont&>(fSettings->DefaultFixedFont()).SetSize(
-			r5PlainFontSize);
-		const_cast<menu_info&>(fSettings->MenuInfo()).font_size
-			= r5PlainFontSize;
+	if (_R5AdoptScale() && _R5FollowDefaultFonts(true))
 		fCursorManager.InitializeCursors(_R5CursorScale());
-	}
 // SPDX-SnippetEnd
 
 	BRegion stillAvailableOnScreen;
@@ -1345,6 +1340,20 @@ Desktop::Activate()
 		}
 
 		_ResumeDirectFrameBufferAccess();
+
+		// Display scaling: while hidden, the main screen or its mode can
+		// have become another one, with another choice.
+		if (fCompositor != NULL) {
+			_R5ReadMainScreen(fVirtualScreen.ScreenAt(
+				fVirtualScreen.R5MainIndex()));
+			fCompositor->SetChosenScale(_R5ChosenScale() / 100.0f);
+			if (fCompositor->WantedScale() != fVirtualScreen.R5Scale()) {
+				_R5ChangeScale();
+				AutoReadLocker _(fScreenLock);
+				r5Screens.MakeEmpty();
+				_R5AddScreens(r5Screens);
+			}
+		}
 	}
 
 	// Re-acquire the input stream outside fWindowLock.
@@ -5114,6 +5123,156 @@ Desktop::_R5SetClipping(Window* window, BRegion& available) const
 }
 
 
+/*!	Display scaling: what the choice and the recommended step depend on. NULL
+	(hidden) keeps what is known.
+*/
+void
+Desktop::_R5ReadMainScreen(Screen* screen)
+{
+	if (screen == NULL)
+		return;
+	main_screen& main = fR5MainScreen;
+	r5_screen_key(screen, main.key, sizeof(main.key));
+	if (main.key[0] == '\0') {
+		snprintf(main.key, sizeof(main.key), "screen-%" B_PRId32,
+			(int32)screen->ID());
+	}
+	BRect frame = screen->R5RealFrame();
+	main.width = frame.IntegerWidth() + 1;
+	main.height = frame.IntegerHeight() + 1;
+	monitor_info info;
+	bool hasInfo = screen->GetMonitorInfo(info) == B_OK;
+	main.cmWidth = hasInfo ? info.width : 0;
+	main.cmHeight = hasInfo ? info.height : 0;
+}
+
+
+/*!	The person's choice for the main screen, in percent, as far as its mode
+	has room for it. 100 without a choice: the recommended step comes by itself
+	only after phase 3 (owner, 24 Dec 2026).
+*/
+int32
+Desktop::_R5ChosenScale() const
+{
+	return r5_scale_largest_fit(fR5MainScreen.width, fR5MainScreen.height,
+		fSettings->ScreenScale(fR5MainScreen.key));
+}
+
+
+void
+Desktop::_R5SetDefaultFontSize(float size)
+{
+	// without saving them
+	const_cast<ServerFont&>(fSettings->DefaultPlainFont()).SetSize(size);
+	const_cast<ServerFont&>(fSettings->DefaultBoldFont()).SetSize(size);
+	const_cast<ServerFont&>(fSettings->DefaultFixedFont()).SetSize(size);
+	const_cast<menu_info&>(fSettings->MenuInfo()).font_size = size;
+}
+
+
+/*!	A large screen has a larger default font at 100 %. Scaled, everything is
+	larger already, so it has the normal one, and the other way round. False
+	when nothing changed: a small screen, or fonts the person chose.
+*/
+bool
+Desktop::_R5FollowDefaultFonts(bool scaled)
+{
+	float size = scaled ? fR5PlainFontSize : fR5LargeFontSize;
+	if (fR5LargeFontSize == fR5PlainFontSize
+		|| fSettings->DidLoadFontSettings()
+		|| fSettings->DefaultPlainFont().Size() == size)
+		return false;
+	_R5SetDefaultFontSize(size);
+	return true;
+}
+
+
+status_t
+Desktop::R5GetScale(int32 screenID, float& scale, int32& chosen,
+	int32& recommended, int32* steps, int32& count)
+{
+	AutoReadLocker _(fWindowLock);
+	{
+		AutoReadLocker screenLocker(fScreenLock);
+		if (fVirtualScreen.CountScreens() > 0
+			&& fVirtualScreen.ScreenByExactID(
+				fVirtualScreen.R5ClientScreenID(screenID)) == NULL)
+			return B_BAD_VALUE;
+	}
+	const main_screen& main = fR5MainScreen;
+	scale = fVirtualScreen.R5Scale();
+	chosen = fSettings->ScreenScale(main.key);
+	recommended = r5_scale_recommended(main.width, main.height, main.cmWidth,
+		main.cmHeight);
+	count = 0;
+	if (fCompositor == NULL || !fCompositor->CanScale())
+		return B_OK;
+	for (int32 i = 0; i < kR5ScaleStepCount; i++) {
+		if (r5_scale_fits(main.width, main.height, kR5ScaleSteps[i]))
+			steps[count++] = kR5ScaleSteps[i];
+	}
+	return B_OK;
+}
+
+
+/*!	The person chose another scale: one for every screen, stored for the main
+	screen's monitor (phase 4 makes it one per screen). It is on screen when
+	this returns, unless a program draws to the screen itself: a
+	BWindowScreen gives it back first, a BDirectWindow a moment later.
+*/
+status_t
+Desktop::R5SetScale(int32 screenID, int32 percent)
+{
+	if (percent != 0 && !r5_scale_is_step(percent))
+		return B_BAD_VALUE;
+	if (!LockAllWindows())
+		return B_ERROR;
+
+	status_t status = B_OK;
+	{
+		AutoReadLocker _(fScreenLock);
+		if (fVirtualScreen.CountScreens() > 0
+			&& fVirtualScreen.ScreenByExactID(
+				fVirtualScreen.R5ClientScreenID(screenID)) == NULL)
+			status = B_BAD_VALUE;
+	}
+	if (status == B_OK && !r5_scale_fits(fR5MainScreen.width,
+			fR5MainScreen.height, percent))
+		status = B_BAD_VALUE;
+	if (status == B_OK && (fCompositor == NULL || !fCompositor->CanScale()))
+		status = B_NOT_SUPPORTED;
+	if (status != B_OK) {
+		UnlockAllWindows();
+		return status;
+	}
+
+	status = fSettings->SetScreenScale(fR5MainScreen.key, percent);
+	if (status != B_OK) {
+		// it is used all the same, as the window effects are
+		syslog(LOG_WARNING, "app_server: display scale not saved: %s\n",
+			strerror(status));
+	}
+
+	int32 chosen = _R5ChosenScale();
+	fCompositor->SetChosenScale(chosen / 100.0f);
+	bool fonts = _R5FollowDefaultFonts(chosen != 100);
+	if (fCompositor->WantedScale() != fVirtualScreen.R5Scale())
+		_R5ChangeScale();
+	UnlockAllWindows();
+
+	if (fonts) {
+		// the decorators, and the programs as after AS_SET_SYSTEM_FONT
+		BroadcastToAllWindows(AS_SYSTEM_FONT_CHANGED);
+		BPrivate::LinkSender link(fMessagePort);
+		link.StartMessage(AS_R5_SYSTEM_FONTS_CHANGED);
+		link.Flush();
+	}
+	// other units lie under the pointer now
+	_SendFakeMouseMoved();
+	return B_OK;
+}
+
+
 /*!	Display scaling: takes over the scale the compositor can draw now, for
 	the screens, the effects and the pointer. False when it did not change.
 	The caller rebuilds the clipping.
@@ -5135,6 +5294,12 @@ Desktop::_R5SetClipping(Window* window, BRegion& available) const
 bool
 Desktop::_R5AdoptScale()
 {
+	if (fCompositor != NULL) {
+		// another main screen, or a mode in which the choice does not fit
+		_R5ReadMainScreen(fVirtualScreen.ScreenAt(
+			fVirtualScreen.R5MainIndex()));
+		fCompositor->SetChosenScale(_R5ChosenScale() / 100.0f);
+	}
 	float scale = fCompositor != NULL ? fCompositor->WantedScale() : 1.0f;
 	float before = fVirtualScreen.R5Scale();
 	if (scale == before)
@@ -5168,6 +5333,143 @@ Desktop::_R5AdoptScale()
 }
 
 
+/*!	How far a frame reaches past the right and the bottom edge of a screen; no
+	more than moves its left top corner to the screen's.
+*/
+static BPoint
+r5_outside(const BRect& frame, const BRect& screenFrame)
+{
+	return BPoint(
+		max_c(0, min_c(frame.right - screenFrame.right,
+			frame.left - screenFrame.left)),
+		max_c(0, min_c(frame.bottom - screenFrame.bottom,
+			frame.top - screenFrame.top)));
+}
+
+
+/*!	How far the window, with its border and its tab, reaches past the right and
+	the bottom edge of its screen; no more than moves its left top corner to
+	the screen's. (0, 0): nothing to move. \a workspace: where it is stored for
+	another workspace, -1 for where it is.
+*/
+BPoint
+Desktop::_R5OutsideScreen(Window* window, int32 workspace)
+{
+	BRegion full;
+	window->GetFullRegion(&full);
+	BRect frame = full.Frame();
+	BRect screenFrame = fVirtualScreen.Frame();
+	const Screen* screen = window->Screen();
+	if (workspace >= 0) {
+		BPoint offset = window->Anchor(workspace).position
+			- window->Frame().LeftTop();
+		frame.OffsetBy(offset);
+		// it can be another one than on the current workspace
+		screen = _DetermineScreenFor(window->Frame().OffsetByCopy(offset));
+	}
+	if (screen != NULL) {
+		AutoReadLocker _(fScreenLock);
+		fVirtualScreen.ScreenFrameByID(screen->ID(), screenFrame);
+	}
+	if (!screenFrame.IsValid() || !frame.IsValid())
+		return B_ORIGIN;
+	return r5_outside(frame, screenFrame);
+}
+
+
+/*!	More than one screen, after their frames changed and the windows moved
+	along with the left top corner of theirs, before the clipping is rebuilt:
+	that gives a window the screen it lies on. On a screen that became smaller
+	(a larger scale, a smaller mode) a window at the right or the bottom edge
+	lies on the next screen now, as the Deskbar does. It goes back onto its
+	own.
+*/
+void
+Desktop::_R5KeepOnScreens()
+{
+	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		// a stack moves as one; the last two cover their screens
+		Window* top = window->TopLayerStackWindow();
+		if (window->Screen() == NULL || (top != NULL && top != window)
+			|| window->IsOffscreenWindow()
+			|| window->Feel() == kDesktopWindowFeel
+			|| window->Feel() == kWindowScreenFeel)
+			continue;
+		BRect screenFrame;
+		{
+			AutoReadLocker _(fScreenLock);
+			fVirtualScreen.ScreenFrameByID(window->Screen()->ID(),
+				screenFrame);
+		}
+		if (!screenFrame.IsValid()
+			|| _DetermineScreenFor(window->Frame()) == window->Screen())
+			continue;
+		BPoint outside = _R5OutsideScreen(window, -1);
+		window->MoveBy(-(int32)outside.x, -(int32)outside.y);
+	}
+}
+
+
+/*!	The same for the places windows have on other workspaces, after another
+	scale. Not for another mode: a workspace can have a mode of its own, and
+	its places belong to that.
+*/
+void
+Desktop::_R5KeepPlaces(const std::vector<Screen*>& screens,
+	const std::vector<BRect>& before)
+{
+	std::vector<BRect> after;
+	{
+		AutoReadLocker _(fScreenLock);
+		for (size_t j = 0; j < screens.size(); j++) {
+			BRect frame;
+			fVirtualScreen.ScreenFrameByID(screens[j]->ID(), frame);
+			after.push_back(frame);
+		}
+	}
+
+	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		if (window->IsOffscreenWindow()
+			|| window->Feel() == kDesktopWindowFeel
+			|| window->Feel() == kWindowScreenFeel)
+			continue;
+		BRegion full;
+		window->GetFullRegion(&full);
+		for (int32 i = 0; i < kMaxWorkspaces; i++) {
+			BPoint& place = window->Anchor(i).position;
+			if (i == fCurrentWorkspace || !window->InWorkspace(i)
+				|| place == kInvalidWindowPosition)
+				continue;
+			// the screen it was on
+			BRect frame = window->Frame().OffsetToCopy(place);
+			int32 best = -1;
+			float bestArea = 0;
+			for (size_t j = 0; j < screens.size(); j++) {
+				BRect part = before[j] & frame;
+				if (!before[j].IsValid() || !part.IsValid())
+					continue;
+				float area = (part.Width() + 1) * (part.Height() + 1);
+				if (area > bestArea) {
+					bestArea = area;
+					best = j;
+				}
+			}
+			if (best < 0 || !after[best].IsValid())
+				continue;
+			place += after[best].LeftTop() - before[best].LeftTop();
+			if (_DetermineScreenFor(window->Frame().OffsetToCopy(place))
+					== screens[best])
+				continue;
+			BRect border = full.Frame().OffsetByCopy(
+				place - window->Frame().LeftTop());
+			place -= r5_outside(border, after[best]);
+		}
+	}
+}
+
+
 /*!	The scale the compositor can draw changed while windows are open: as a
 	new screen mode, with the same pixels.
 */
@@ -5178,9 +5480,40 @@ Desktop::_R5ChangeScale()
 	_SuspendDirectFrameBufferAccess();
 	fBackgroundRegion.MakeEmpty();
 
+	// the windows that lie on their screen with all of their frame
+	std::vector<std::pair<Window*, int32> > whole;
+	for (Window* window = fAllWindows.FirstWindow(); window != NULL;
+			window = window->NextWindow(kAllWindowList)) {
+		if (window->IsHidden() || window->IsOffscreenWindow()
+			|| window->Feel() == kDesktopWindowFeel
+			|| window->Feel() == kWindowScreenFeel)
+			continue;
+		if (_R5OutsideScreen(window, -1) == B_ORIGIN)
+			whole.push_back(std::make_pair(window, (int32)-1));
+		// the places it has on other workspaces
+		for (int32 i = 0; i < kMaxWorkspaces; i++) {
+			if (i != fCurrentWorkspace && window->InWorkspace(i)
+				&& window->Anchor(i).position != kInvalidWindowPosition
+				&& _R5OutsideScreen(window, i) == B_ORIGIN)
+				whole.push_back(std::make_pair(window, i));
+		}
+	}
+
+	std::vector<Screen*> screens;
+	std::vector<BRect> before;
+	{
+		AutoReadLocker _(fScreenLock);
+		for (int32 i = 0; i < fVirtualScreen.CountScreens(); i++) {
+			screens.push_back(fVirtualScreen.ScreenAt(i));
+			before.push_back(fVirtualScreen.ScreenFrameAt(i));
+		}
+	}
+
 	Screen* screen = fVirtualScreen.ScreenAt(fVirtualScreen.R5MainIndex());
 	if (screen != NULL) {
 		_ScreenChanged(screen);
+		if (screens.size() > 1)
+			_R5KeepPlaces(screens, before);
 	} else {
 		// hidden: no screen, the programs hear the new size all the same
 		_R5AdoptScale();
@@ -5198,6 +5531,12 @@ Desktop::_R5ChangeScale()
 				window = window->NextWindow(kAllWindowList)) {
 			window->ServerWindow()->ScreenChanged(&update);
 		}
+	}
+
+	// They stay on it: a larger scale leaves fewer units.
+	for (size_t i = 0; i < whole.size(); i++) {
+		BPoint outside = _R5OutsideScreen(whole[i].first, whole[i].second);
+		MoveWindowBy(whole[i].first, -outside.x, -outside.y, whole[i].second);
 	}
 
 	// A BWindowScreen and a full screen BDirectWindow cover their screen;
@@ -5487,8 +5826,9 @@ Desktop::_ScreenChanged(Screen* screen)
 				r5Screens[i] = fVirtualScreen.ScreenAt(i);
 				r5Before[i] = fVirtualScreen.ScreenFrameAt(i);
 			}
-			if (!_R5AdoptScale())
-				fVirtualScreen.UpdateFrame();
+			// the main screen can be another one now
+			fVirtualScreen.UpdateFrame();
+			_R5AdoptScale();
 			fVirtualScreen.GetScreenRegion(fScreenRegion);
 			desktopFrame = fVirtualScreen.Frame();
 			for (int32 i = 0; i < r5Count; i++)
@@ -5518,7 +5858,10 @@ Desktop::_ScreenChanged(Screen* screen)
 				continue;
 			for (Window* window = fAllWindows.FirstWindow(); window != NULL;
 					window = window->NextWindow(kAllWindowList)) {
-				if (window->Screen() == r5Screens[i])
+				// MoveBy() moves the whole stack
+				Window* top = window->TopLayerStackWindow();
+				if (window->Screen() == r5Screens[i]
+					&& (top == NULL || top == window))
 					window->MoveBy(dx, dy);
 			}
 		}
@@ -5546,6 +5889,7 @@ Desktop::_ScreenChanged(Screen* screen)
 				window->SetScreen(r5Screens[r5MainAfter]);
 			}
 		}
+		_R5KeepOnScreens();
 		dirty = fScreenRegion;
 		gInputManager->R5UpdateScreens(r5ScreensUpdate);
 		_R5RescueWindows();
