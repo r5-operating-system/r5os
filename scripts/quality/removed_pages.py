@@ -25,7 +25,8 @@ WRAPPED_CALLS = """file_cache_set_size file_cache_write file_cache_sync
     file_cache_wait_for_removed_pages create_sem delete_sem acquire_sem
     acquire_sem_etc release_sem release_sem_etc find_thread
     geteuid check_access_permissions
-    read_pos write_pos readv_pos writev_pos block_cache_get_writable""".split()
+    read_pos write_pos readv_pos writev_pos block_cache_get_writable
+    ioctl""".split()
 
 # haiku/src/add-ons/kernel/file_systems/fat/JamCommon
 FAT_SOURCES = """bsd/fs/msdosfs/msdosfs_iconv.c bsd/fs/msdosfs/msdosfs_conv.c
@@ -38,7 +39,7 @@ FAT_SOURCES = """bsd/fs/msdosfs/msdosfs_iconv.c bsd/fs/msdosfs/msdosfs_conv.c
     mkdos.cpp support.cpp vcache.cpp""".split()
 
 # Kernel headers of ext2 and NTFS that removed_pages_kernel.h replaces.
-KERNEL_HEADERS = """ByteOrder.h KernelExport.h NodeMonitor.h OS.h SupportDefs.h
+KERNEL_HEADERS = """ByteOrder.h Drivers.h KernelExport.h NodeMonitor.h OS.h SupportDefs.h
     debug.h file_cache.h fs_cache.h fs_info.h fs_interface.h fs_volume.h
     io_requests.h kernel.h lock.h util/AutoLock.h util/DoublyLinkedList.h
     util/kernel_cpp.h StorageDefs.h vfs.h""".split()
@@ -56,7 +57,8 @@ SYNC = [("fsync", 0), ("sync", 0)]
 # one before; it is no whole number of pages.
 GAP = [("gap", 5000), ("gapcut", 5000)]
 APPEND = ("append", 10)
-DISK = [("disk", 0), ("disksize", 0), ("diskgrow", 10)]
+DISK = {"fat": [("disk", 0), ("disksize", 0), ("diskgrow", 10)],
+    "ext2": [("diskkept", 0), ("disksizekept", 0), ("diskgrow", 10)]}
 
 
 def stage(name: str, folder: pathlib.Path) -> dict[str, str]:
@@ -268,7 +270,8 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
                 "not in this tree, skipped")
             continue
         if name == "ext2" and (shutil.which("mkfs.ext4") is None
-                or shutil.which("e2fsck") is None):
+                or shutil.which("e2fsck") is None
+                or shutil.which("debugfs") is None):
             print("== ext2, removed pages: no e2fsprogs, skipped")
             continue
         binary = build_shell(host, build, name, cc, cxx, workers, result)
@@ -297,12 +300,11 @@ def run(host, build: pathlib.Path, cc: str, cxx: str, workers: int,
             cases.append(("-", *LINK))
         if name in ("bfs", "fat"):
             cases += [("-", *undo) for undo in UNDO]
-            cases.append(("-", *APPEND))
         if name != "ntfs":
             # NTFS keeps how far a file is written, and writes no zeros here.
             cases += [("-", *gap) for gap in GAP]
-        if name == "fat":
-            cases += [("-", *disk) for disk in DISK]
+            cases.append(("-", *APPEND))
+        cases += [("-", *disk) for disk in DISK.get(name, [])]
         if name == "bfs":
             cases += [("R5:data", *cut) for cut in [("open", 0), ("create", 0),
                 *UNDO, *FIRST_ATTRIBUTE]]

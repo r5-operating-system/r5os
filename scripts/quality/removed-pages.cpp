@@ -63,6 +63,9 @@
 			has to have its old size, and zeros behind that when it grows
 		disk	open(O_TRUNC), while no block of metadata can be changed
 		disksize	the same, but set the size
+		diskkept, disksizekept
+				the same two, for a file system that takes back the whole change:
+				the file has to keep its size and what was in it
 		diskgrow	the same, with a write that makes the file 10 bytes longer:
 			the size of the file and that of its file cache have to agree
 
@@ -75,6 +78,7 @@
 
 #include "compatibility.h"
 
+#include "fssh_drivers.h"
 #include "fssh_errno.h"
 #include "fssh_fcntl.h"
 #include "fssh_fs_cache.h"
@@ -141,6 +145,7 @@ extern "C" fssh_status_t __real_fssh_acquire_sem_etc(fssh_sem_id id,
 extern "C" fssh_status_t __real_fssh_release_sem_etc(fssh_sem_id id,
 	int32_t count, uint32_t flags);
 extern "C" fssh_thread_id __real_fssh_find_thread(const char* name);
+extern "C" int __real_fssh_ioctl(int fd, unsigned long op, ...);
 extern "C" fssh_ssize_t __real_fssh_read_pos(int fd, fssh_off_t pos,
 	void* buffer, fssh_size_t count);
 extern "C" fssh_ssize_t __real_fssh_write_pos(int fd, fssh_off_t pos,
@@ -160,12 +165,13 @@ static const fssh_size_t kFileSize = kPages * kPageSize;
 static bool sPlaying;
 	// between the first write of r5cut and its end
 static thread_local bool sFailWrite;
+	// writes to the file cache write nothing
 static std::function<void()> sDuringZeros;
 	// what another thread does when the first zeros are written
 static bool sFailBlocks;
+	// no block of metadata can be changed
 static bool sFailAfterAccess;
 	// from open() on, not while it looks for the name
-	// writes to the file cache write nothing
 static fssh_status_t sWriteError;
 	// what they return then
 static bool sOtherWrite;
@@ -288,6 +294,11 @@ __wrap_fssh_release_sem(fssh_sem_id id)
 }
 
 
+// What the driver does with the disk, for ext2-sync.cpp: a W for each write, an F
+// for each flush of the cache of the drive.
+std::string gDiskEvents;
+
+
 /*!	On the host these are an lseek() and then a read() or write(). Another thread
 	must not move the position in between, or the data ends up elsewhere on the
 	volume.
@@ -313,6 +324,7 @@ __wrap_fssh_write_pos(int fd, fssh_off_t pos, const void* buffer,
 	fssh_size_t count)
 {
 	std::lock_guard<std::mutex> locker(io_lock());
+	gDiskEvents += 'W';
 	return __real_fssh_write_pos(fd, pos, buffer, count);
 }
 
@@ -331,7 +343,22 @@ __wrap_fssh_writev_pos(int fd, fssh_off_t pos, const struct fssh_iovec* vecs,
 	int count)
 {
 	std::lock_guard<std::mutex> locker(io_lock());
+	gDiskEvents += 'W';
 	return __real_fssh_writev_pos(fd, pos, vecs, count);
+}
+
+
+/*!	The drive does not know how to flush its cache. That may not be an error for
+	anybody.
+*/
+extern "C" int
+__wrap_fssh_ioctl(int fd, unsigned long op, void* argument)
+{
+	if (op != FSSH_B_FLUSH_DRIVE_CACHE)
+		return __real_fssh_ioctl(fd, op, argument);
+	std::lock_guard<std::mutex> locker(io_lock());
+	gDiskEvents += 'F';
+	return -1;
 }
 
 
@@ -936,13 +963,15 @@ check_append(int fd, fssh_off_t oldSize)
 static fssh_status_t
 check_disk(int fd, const std::string& how, fssh_off_t size)
 {
-	sFailAfterAccess = how == "disk";
+	const bool isKept = how == "diskkept" || how == "disksizekept";
+	const bool isOpen = how == "disk" || how == "diskkept";
+	sFailAfterAccess = isOpen;
 	sFailBlocks = !sFailAfterAccess;
 	fssh_status_t status;
 	int cutFD = -1;
-	if (how == "disk")
+	if (isOpen)
 		status = cutFD = open_stream(FSSH_O_RDWR | FSSH_O_TRUNC);
-	else if (how == "disksize")
+	else if (how != "diskgrow")
 		status = set_size(fd, size);
 	else
 		status = write_stream(fd, 'N', size, 10);
@@ -954,7 +983,7 @@ check_disk(int fd, const std::string& how, fssh_off_t size)
 		printf("r5cut: no error for a disk that cannot be written\n");
 		return FSSH_B_BAD_DATA;
 	}
-	return check_sizes(fd, size);
+	return check_sizes(fd, isKept ? kFileSize : size);
 }
 
 

@@ -18,6 +18,24 @@
 		r5read <file>		that block has to be there
 		r5fsync <file>		fsync()
 		r5times <file>		the change time after each kind of change
+		r5fdatasync <file>	writes a block, fdatasync(), and keeps the file open
+		r5flush <file> <events>
+							writes a block and calls fsync(). The last things that
+							happen to the disk have to be these: W is one or more
+							writes, F a flush of the cache of the drive.
+		r5full <folder>		fills the volume, so that writing and setting a size
+							fail, and then makes some room
+		r5edge <file> <block size> <blocks>...
+							a file that ends with its last direct block, or the
+							last one of an indirect block: a little shorter, one
+							block shorter, longer again. All sizes after each other.
+		r5blocks			the number of indirect blocks, against a plain count
+		r5append <file>		two threads that append to a file
+		r5holes <folder> <reserved>
+							cuts, writes to and removes the files that ext2_sync.py
+							made with Linux tools (HOLES). reserved is 1 when there
+							is one with blocks behind its end.
+		r5far <file>		a hole of 4 GB
 		r5stop				ends the program without an unmount, as when the power
 							goes
 */
@@ -52,8 +70,16 @@ namespace FSShell {
 
 // syscalls.h has another parameter, which vfs.cpp does not know.
 fssh_status_t	_kern_fsync(int fd);
+fssh_status_t	_kern_fdatasync(int fd) __attribute__((weak));
 
 }
+
+// in removed-pages.cpp
+extern std::string gDiskEvents;
+
+// DataStream::IndirectBlocks(): the headers of ext2 do not fit in here.
+extern fssh_off_t indirect_blocks(fssh_off_t blocks, uint32_t perBlock)
+	__asm__("_ZN10DataStream14IndirectBlocksElj") __attribute__((weak));
 
 
 static const int kThreads = 3;
@@ -64,6 +90,8 @@ static const size_t kWriteSize = 65536;
 static const size_t kMixSize = 1024 * 1024 + 777;
 static const size_t kPieces = 24;
 static const int kLeafFiles = 9;
+static const unsigned kTimeout = 60;
+	// seconds, for a driver that never ends
 
 static std::atomic<bool> sStop;
 
@@ -376,6 +404,323 @@ command_times(int argc, const char* const* argv)
 
 
 static fssh_status_t
+command_fdatasync(int argc, const char* const* argv)
+{
+	int fd = argc == 2 ? open_file(argv[1], FSSH_O_RDWR | FSSH_O_CREAT) : -1;
+	if (fd < 0)
+		return fail("opening the file", fd);
+	fssh_status_t status = write_all(fd, std::vector<char>(kBlockSize, 'W'));
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_fdatasync(fd);
+	return status != FSSH_B_OK ? fail(argv[1], status) : status;
+}
+
+
+static fssh_status_t
+command_flush(int argc, const char* const* argv)
+{
+	int fd = argc == 3 ? open_file(argv[1], FSSH_O_RDWR | FSSH_O_CREAT) : -1;
+	if (fd < 0)
+		return fail("opening the file", fd);
+	fssh_status_t status = write_all(fd, std::vector<char>(kBlockSize, 'W'));
+	gDiskEvents.clear();
+	if (status == FSSH_B_OK)
+		status = FSShell::_kern_fsync(fd);
+	std::string events = gDiskEvents;
+	events.erase(std::unique(events.begin(), events.end()), events.end());
+	FSShell::_kern_close(fd);
+	if (status != FSSH_B_OK)
+		return fail(argv[1], status);
+
+	const std::string expected = argv[2];
+	if (events.size() < expected.size() || events.compare(
+			events.size() - expected.size(), std::string::npos, expected) != 0)
+		return fail("fsync() did " + events + " and not " + expected);
+	return FSSH_B_OK;
+}
+
+
+static fssh_status_t
+command_full(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	const std::string path = std::string(argv[1]) + "/full";
+	int fd = open_file(path, FSSH_O_RDWR | FSSH_O_CREAT);
+	if (fd < 0)
+		return fail(path, fd);
+
+	const std::vector<char> data(kWriteSize, 'D');
+	fssh_off_t size = 0;
+	while (FSShell::_kern_write(fd, size, &data[0], kWriteSize)
+			== (fssh_ssize_t)kWriteSize)
+		size += kWriteSize;
+	if (set_size(fd, size + 64 * 1024 * 1024) == FSSH_B_OK)
+		return fail("the volume did not get full");
+
+	struct fssh_stat stat;
+	fssh_status_t status = FSShell::_kern_read_stat(fd, NULL, false, &stat,
+		sizeof(stat));
+	if (status == FSSH_B_OK && stat.fssh_st_size != size) {
+		status = fail("the size is " + std::to_string(stat.fssh_st_size)
+			+ ", not " + std::to_string(size));
+	}
+	if (status == FSSH_B_OK)
+		status = set_size(fd, size - 1024 * 1024);
+	FSShell::_kern_close(fd);
+	return status;
+}
+
+
+static fssh_status_t
+command_edge(int argc, const char* const* argv)
+{
+	if (argc < 4)
+		return FSSH_B_BAD_VALUE;
+	int fd = open_file(argv[1], FSSH_O_RDWR | FSSH_O_CREAT);
+	if (fd < 0)
+		return fail(argv[1], fd);
+
+	const fssh_off_t blockSize = atoll(argv[2]);
+	fssh_status_t status = FSSH_B_OK;
+	for (int i = 3; i < argc; i++) {
+		const fssh_off_t size = atoll(argv[i]) * blockSize;
+		for (fssh_off_t next : { size, size - 100, size - blockSize, size,
+				size + 1, size }) {
+			if (status == FSSH_B_OK)
+				status = set_size(fd, next);
+		}
+	}
+	FSShell::_kern_close(fd);
+	return status != FSSH_B_OK ? fail(argv[1], status) : status;
+}
+
+
+static fssh_status_t
+command_blocks(int argc, const char* const* argv)
+{
+	if (indirect_blocks == NULL)
+		return fail("there is no DataStream::IndirectBlocks()");
+
+	for (fssh_off_t width : { 256, 512, 1024 }) {
+		const fssh_off_t width2 = width * width;
+		fssh_off_t count = 0;
+		for (fssh_off_t blocks = 0; blocks < 2 * width2 + 5 * width; blocks++) {
+			if (indirect_blocks(blocks, width) != count) {
+				return fail("wrong number of indirect blocks for "
+					+ std::to_string(blocks) + " blocks");
+			}
+			// what the block that comes next needs
+			fssh_off_t index = blocks - 12;
+			if (index < 0)
+				continue;
+			if (index < width) {
+				count += index == 0;
+				continue;
+			}
+			index -= width;
+			if (index >= width2) {
+				index -= width2;
+				count += index % width2 == 0;
+			}
+			count += (index == 0) + (index % width == 0);
+		}
+	}
+	return FSSH_B_OK;
+}
+
+
+static fssh_status_t
+command_append(int argc, const char* const* argv)
+{
+	if (argc != 2)
+		return FSSH_B_BAD_VALUE;
+	static const int kCount = 300;
+	static const size_t kRecord = 100;
+	const std::string path = argv[1];
+	int fd = open_file(path, FSSH_O_RDWR | FSSH_O_CREAT);
+	if (fd < 0)
+		return fail(path, fd);
+
+	std::vector<std::thread> threads;
+	for (char letter : { 'A', 'B' }) {
+		threads.emplace_back([&path, letter] {
+			int fd = open_file(path, FSSH_O_WRONLY | FSSH_O_APPEND);
+			const std::vector<char> record(kRecord, letter);
+			for (int i = 0; fd >= 0 && i < kCount; i++)
+				FSShell::_kern_write(fd, 0, &record[0], kRecord);
+			if (fd >= 0)
+				FSShell::_kern_close(fd);
+		});
+	}
+	for (std::thread& thread : threads)
+		thread.join();
+
+	std::vector<char> data(2 * kCount * kRecord + 1);
+	fssh_ssize_t bytes = FSShell::_kern_read(fd, 0, &data[0], data.size());
+	FSShell::_kern_close(fd);
+	if (bytes != (fssh_ssize_t)(2 * kCount * kRecord)
+		|| std::count(data.begin(), data.end(), 'A') != kCount * (long)kRecord)
+		return fail("two threads appended " + std::to_string(bytes) + " bytes");
+	return FSSH_B_OK;
+}
+
+
+/*!	A file, and what has to be in it. */
+class HoleFile {
+public:
+	HoleFile(const std::string& path)
+		:
+		fPath(path),
+		fFD(open_file(path, FSSH_O_RDWR)),
+		fStatus(fFD < 0 ? fail(path, fFD) : FSSH_B_OK)
+	{
+	}
+
+	~HoleFile()
+	{
+		if (fFD >= 0)
+			FSShell::_kern_close(fFD);
+	}
+
+	HoleFile& Has(size_t block, size_t count, size_t step = 1)
+	{
+		for (size_t i = 0; i < count; i++)
+			_Fill(block + i * step, 1, 'L');
+		return *this;
+	}
+
+	HoleFile& SetSize(size_t size)
+	{
+		if (fStatus == FSSH_B_OK) {
+			fStatus = set_size(fFD, size);
+			if (fStatus != FSSH_B_OK)
+				fail(fPath + ", size " + std::to_string(size), fStatus);
+		}
+		fData.resize(size);
+		return *this;
+	}
+
+	HoleFile& Append(size_t blocks)
+	{
+		const size_t end = fData.size();
+		const std::vector<char> data(blocks * kBlockSize, 'N');
+		if (fStatus == FSSH_B_OK && FSShell::_kern_write(fFD, end, &data[0],
+				data.size()) != (fssh_ssize_t)data.size())
+			fStatus = fail(fPath + ": appending");
+		fData.insert(fData.end(), data.begin(), data.end());
+		return *this;
+	}
+
+	HoleFile& Check(size_t size)
+	{
+		if (fStatus != FSSH_B_OK)
+			return *this;
+		fData.resize(size);
+		std::vector<char> data(size + 1);
+		fssh_ssize_t bytes = FSShell::_kern_read(fFD, 0, &data[0], data.size());
+		size_t wrong = 0;
+		for (fssh_ssize_t i = 0; i < bytes && i < (fssh_ssize_t)size; i++)
+			wrong += data[i] != fData[i];
+		if (bytes != (fssh_ssize_t)size || wrong != 0) {
+			fStatus = fail(fPath + ": " + std::to_string(bytes) + " of "
+				+ std::to_string(size) + " bytes, " + std::to_string(wrong)
+				+ " wrong");
+		}
+		return *this;
+	}
+
+	HoleFile& Check() { return Check(fData.size()); }
+
+	fssh_status_t Remove()
+	{
+		FSShell::_kern_close(fFD);
+		fFD = -1;
+		if (fStatus == FSSH_B_OK)
+			fStatus = FSShell::_kern_unlink(-1, fPath.c_str());
+		return fStatus;
+	}
+
+	fssh_status_t Status() const { return fStatus; }
+
+private:
+	void _Fill(size_t block, size_t count, char letter)
+	{
+		if (fData.size() < (block + count) * kBlockSize)
+			fData.resize((block + count) * kBlockSize);
+		std::fill_n(fData.begin() + block * kBlockSize, count * kBlockSize,
+			letter);
+	}
+
+	std::string			fPath;
+	int					fFD;
+	fssh_status_t		fStatus;
+	std::vector<char>	fData;
+};
+
+
+static fssh_status_t
+command_holes(int argc, const char* const* argv)
+{
+	if (argc != 3)
+		return FSSH_B_BAD_VALUE;
+	alarm(kTimeout);
+	const std::string folder = std::string(argv[1]) + "/";
+	const size_t kBlock = kBlockSize;
+
+	fssh_status_t status = HoleFile(folder + "tail").Has(0, 10)
+		.Check(300 * kBlock).SetSize(100 * kBlock + 5).SetSize(100 * kBlock)
+		.Append(3).Check().Status();
+	if (status == FSSH_B_OK) {
+		status = HoleFile(folder + "middle").Has(0, 10).Has(50, 10).Check()
+			.SetSize(30 * kBlock).Check().SetSize(60 * kBlock).Check().Status();
+	}
+	if (status == FSSH_B_OK) {
+		// (more extents than fit in one block)
+		status = HoleFile(folder + "pieces").Has(0, 400, 2).Check()
+			.SetSize(700 * kBlock).Check().SetSize(101 * kBlock).Append(5)
+			.Check().Status();
+	}
+	if (status == FSSH_B_OK) {
+		// (without extents, the indirect block is missing)
+		status = HoleFile(folder + "indirect").Has(0, 1).Has(1100, 2).Check()
+			.SetSize(500 * kBlock).Append(2).Check().Status();
+	}
+	if (status == FSSH_B_OK && atoi(argv[2]) != 0) {
+		status = HoleFile(folder + "reserved").Has(0, 2).Check().Append(20)
+			.Check().Status();
+	}
+	for (const char* name : { "remove-tail", "remove-pieces", "remove-empty",
+			"remove-indirect" }) {
+		if (status == FSSH_B_OK)
+			status = HoleFile(folder + name).Remove();
+	}
+	return status;
+}
+
+
+static fssh_status_t
+command_far(int argc, const char* const* argv)
+{
+	int fd = argc == 2 ? open_file(argv[1], FSSH_O_RDWR) : -1;
+	if (fd < 0)
+		return fail("opening the file", fd);
+	alarm(kTimeout);
+	for (const auto& part : { std::make_pair((fssh_off_t)0, '\0'),
+			std::make_pair((fssh_off_t)4 << 30, 'L') }) {
+		std::vector<char> data(kBlockSize, 'x');
+		if (FSShell::_kern_read(fd, part.first, &data[0], kBlockSize)
+				!= (fssh_ssize_t)kBlockSize
+			|| std::count(data.begin(), data.end(), part.second)
+				!= (long)kBlockSize)
+			return fail("reading at " + std::to_string(part.first));
+	}
+	FSShell::_kern_close(fd);
+	return FSSH_B_OK;
+}
+
+
+static fssh_status_t
 command_stop(int argc, const char* const* argv)
 {
 	fflush(stdout);
@@ -394,6 +739,14 @@ static struct RegisterCommands {
 			command_read, "r5read", "check that block",
 			command_fsync, "r5fsync", "fsync() a file",
 			command_times, "r5times", "check the change time",
+			command_fdatasync, "r5fdatasync", "write a block and fdatasync()",
+			command_flush, "r5flush", "the order of writes and flushes",
+			command_full, "r5full", "fill the volume",
+			command_edge, "r5edge", "sizes around an indirect block",
+			command_blocks, "r5blocks", "count indirect blocks",
+			command_append, "r5append", "append with two threads",
+			command_holes, "r5holes", "files with holes",
+			command_far, "r5far", "a hole of 4 GB",
 			command_stop, "r5stop", "end without an unmount",
 			NULL);
 	}
