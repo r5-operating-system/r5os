@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Build R5 code on a Linux host with AddressSanitizer and UBSan, and run it.
 
-Three groups (scripts/quality/README.md):
+Four groups (scripts/quality/README.md):
 
   bfs          bfs_shell from haiku/src/tools/bfs_shell with the R5 copies of
                BFS and fs_shell from distro/kernel laid over the Haiku files,
@@ -14,6 +14,10 @@ Three groups (scripts/quality/README.md):
                to the log, the superblock or a metadata block
                (bfs-write-faults.cpp), and writes that stop early
                (bfs-short-writes.cpp).
+  ext2         The same for ext2: renames and removals on ext2, ext3 and ext4
+               volumes, which e2fsck then checks (ext2_volume.py). Skipped
+               without haiku/src/add-ons/kernel/file_systems/ext2 or
+               e2fsprogs.
   installcore  distro/installcore, shared with R5 Setup for Windows: every
                source compiles, and a test in distro/installcore/tests runs.
                Skipped when the folder is not in the tree.
@@ -45,6 +49,7 @@ import struct
 import subprocess
 import sys
 
+import ext2_volume
 import removed_pages
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -319,13 +324,14 @@ def warning_flags(r5_code: bool, c: bool) -> list[str]:
     return flags
 
 
-def sanitizer_env(build: pathlib.Path) -> dict:
+def sanitizer_env(build: pathlib.Path,
+        undefined: str = "ubsan.supp") -> dict:
     env = dict(os.environ)
     env["ASAN_OPTIONS"] = "detect_leaks=1:abort_on_error=0:" \
         "strict_string_checks=1:detect_stack_use_after_return=1"
     env["LSAN_OPTIONS"] = f"suppressions={QUALITY / 'lsan.supp'}:" \
         "print_suppressions=0"
-    env["UBSAN_OPTIONS"] = f"suppressions={QUALITY / 'ubsan.supp'}:" \
+    env["UBSAN_OPTIONS"] = f"suppressions={QUALITY / undefined}:" \
         "print_stacktrace=1:halt_on_error=1"
     return env
 
@@ -1241,6 +1247,109 @@ def run_bfs(binary: pathlib.Path, build: pathlib.Path, result: Result) -> None:
     run_bfs_initialize_small(binary, work, env, result)
 
 
+# #pragma mark - ext2
+
+
+def build_ext2(build: pathlib.Path, cxx: str, workers: int,
+        result: Result) -> pathlib.Path | None:
+    """Needs what build_bfs() left: the staged tree and fs_shell's objects."""
+    haiku_part = pathlib.Path("src/add-ons/kernel/file_systems/ext2")
+    folder = build / "ext2"
+    source = folder / "source"
+    stand_ins = folder / "headers"
+    objects = folder / "obj"
+    clean(folder)
+    objects.mkdir(parents=True)
+    # R5's copies over the Haiku files
+    shutil.copytree(ROOT / "haiku" / haiku_part, source)
+    origin = {str(source / f.name): f"haiku/{haiku_part}/{f.name}"
+        for f in source.iterdir()}
+    for overlay in ("rest", "kernel"):
+        for file in (ROOT / "distro" / overlay / haiku_part).glob("*"):
+            shutil.copy2(file, source)
+            origin[str(source / file.name)] = str(file.relative_to(ROOT))
+
+    h = build / "bfs" / "tree" / "headers"
+    shared = build / "bfs" / "tree" / "src/add-ons/kernel/file_systems/shared"
+    for name in ext2_volume.WRAPPED_HEADERS:
+        header = stand_ins / name
+        header.parent.mkdir(parents=True, exist_ok=True)
+        header.write_text('#include "ext2_host.h"\n')
+    for name in ("VectorSet", "Vector", "MallocFreeAllocator", "Constructor",
+            "KernelUtilsOrder", "TypeOperation"):
+        shutil.copy2(h / "private/kernel/util" / f"{name}.h",
+            stand_ins / "util")
+
+    fs_shell = build / "bfs" / "tree" / "src/tools/fs_shell"
+    fssh_headers = [f"-I{p}" for p in (h / "build", h / "build/os",
+        h / "build/os/support", h / "private/fs_shell", h / "private/shared",
+        h / "private/storage", h / "private", fs_shell)]
+    includes = [f"-I{p}" for p in (stand_ins, stand_ins / "util", source,
+        shared, h / "private/file_systems", ext2_volume.SHELL)]
+    # As system headers: fs_shell gives the C library's macros other values,
+    # and each of those is a warning in every file.
+    includes += [flag.replace("-I", "-isystem", 1) for flag in fssh_headers]
+    base = [cxx, "-c", *SANITIZE, "-Wno-multichar", "-DFS_SHELL=1",
+        "-DHAIKU_BUILD_COMPATIBILITY_H", "-D__STRICT_ANSI__",
+        *(f"-D{d}" for d in HOST_DEFINES), *warning_flags(False, False)]
+
+    def path_map(path: str) -> str:
+        return origin.get(path, path)
+
+    jobs = []
+    for file in [*sorted(source.glob("*.cpp")),
+            *(shared / f"{n}.cpp" for n in ("DeviceOpener", "crc32",
+                "CRCTable"))]:
+        if file.name == "crc_table.cpp":
+            # Not in the Jamfile: it is the program that made the table.
+            continue
+        jobs.append((base + ["-std=gnu++17", "-fno-rtti", "-fpermissive",
+            "-include", "ext2_host.h", *includes, str(file),
+            "-o", str(objects / f"{file.stem}.o")], folder,
+            path_map(str(file))))
+    commands = ext2_volume.SHELL / "commands.cpp"
+    jobs.append((base + ["-std=gnu++11", *fssh_headers, str(commands),
+        "-o", str(objects / "commands.o")], folder,
+        str(commands.relative_to(ROOT))))
+    print(f"== ext2: compiling {len(jobs)} files")
+    if not compile_all(jobs, result, path_map, workers):
+        return None
+    binary = folder / "ext2_shell"
+    bfs_objects = build / "bfs" / "obj"
+    parts = [*objects.glob("*.o"), *bfs_objects.glob("fs_*.o"),
+        *bfs_objects.glob("libroot_*.o")]
+    status, output = run_compile([cxx, *SANITIZE,
+        *sorted(str(o) for o in parts), "-Wl,--wrap=fssh_file_cache_write",
+        "-o", str(binary), "-lpthread"], folder)
+    if status != 0:
+        print(output)
+        result.fail("link ext2_shell", "see the linker error above")
+        return None
+    return binary
+
+
+def run_ext2(build: pathlib.Path, cc: str, cxx: str, workers: int,
+        built_bfs: bool, result: Result) -> None:
+    haiku_ext2 = ROOT / "haiku/src/add-ons/kernel/file_systems/ext2"
+    reason = ext2_volume.missing() if haiku_ext2.is_dir() \
+        else f"{haiku_ext2.relative_to(ROOT)} is not in this tree"
+    if reason is not None:
+        print(f"== ext2: {reason}, skipped")
+        return
+    if not built_bfs and build_bfs(build, cc, cxx, workers, result) is None:
+        return
+    binary = build_ext2(build, cxx, workers, result)
+    if binary is None:
+        return
+    count, problems = ext2_volume.run(binary, build / "ext2" / "run",
+        sanitizer_env(build, undefined="ubsan-ext2.supp"), workers)
+    for problem in problems:
+        result.fail(f"ext2: {problem}", "the volume, the log and e2fsck.txt "
+            "are in ext2/run in the build folder")
+    if not problems:
+        result.passed.append(f"ext2: {count} rename and removal cases")
+
+
 # #pragma mark - installcore
 
 
@@ -1349,7 +1458,7 @@ def build_scripts(build: pathlib.Path, cc: str, cxx: str, workers: int,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--only", default="bfs,installcore,scripts",
+    parser.add_argument("--only", default="bfs,ext2,installcore,scripts",
         help="comma-separated groups (default: all)")
     parser.add_argument("--build-dir", default=str(ROOT / "generated" / "quality"))
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
@@ -1362,13 +1471,17 @@ def main() -> int:
     result = Result()
     groups = [g.strip() for g in args.only.split(",") if g.strip()]
 
+    built_bfs = False
     for group in groups:
         if group == "bfs":
             binary = build_bfs(build, cc, cxx, args.jobs, result)
+            built_bfs = binary is not None
             if binary is not None:
                 run_bfs(binary, build, result)
                 removed_pages.run(sys.modules[__name__], build, cc, cxx,
                     args.jobs, result)
+        elif group == "ext2":
+            run_ext2(build, cc, cxx, args.jobs, built_bfs, result)
         elif group == "installcore":
             build_installcore(build, cc, cxx, args.jobs, result)
         elif group == "scripts":

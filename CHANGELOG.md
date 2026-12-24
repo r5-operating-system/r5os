@@ -38,6 +38,94 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested** on the host. `scripts/test-imap-deleted.cpp` runs the real `IMAPFolder.cpp` on a disk in memory, 62 checks named after the cases, and they fail when a fix is taken out. `scripts/test-pop3-deleted.cpp` has 10 checks. Both run on every pull request. The changed files pass the cross compiler's syntax check. **Not tested:** an image in QEMU, what is sent to the server, and a real mail server.
 
+## 2026-12-24 - ext4: files in many pieces, with holes or with reserved blocks keep their data
+
+**Problem.** A second reader of the ext2 code found older faults that lose data. All of it is old Haiku code, and each was seen on the host first:
+
+- A file on ext4 in more than about 336 pieces (blocks of 1 KB) lost everything added after that at the next mount. The list of its blocks was changed in memory only. Adding to the file later stopped in the panic "sparse write attempt", the one of [#1053](https://github.com/r5-operating-system/r5os/issues/1053). Above 7,056 pieces, memory in front of an array was overwritten.
+- Removing a file did not free its blocks in the last block group, if they ended exactly where the group ends (blocks of 1 or 2 KB).
+- On a volume of more than 2^32 blocks (8 TB with blocks of 2 KB), new files were written over blocks at the wrong place.
+- Blocks that `fallocate` on Linux reserved were read with old data of other files in them. What R5 wrote there read as zeros on Linux.
+- An empty file with such reserved blocks did not free them when it was removed.
+- A write into a hole ended in a panic. With blocks smaller than a page, so did a write next to a hole: the file cache writes whole pages.
+
+**What changed.** `ExtentStream.cpp`, `BlockAllocator.cpp` and `Inode.cpp` in `distro/rest/.../ext2/`, and `kernel_interface.cpp` in `distro/kernel/`. Reserved blocks read as zeros. A write into a hole or into reserved blocks, or next to one in the same page, gives "Operation not supported" and changes nothing. Making that work is [#5886](https://github.com/r5-operating-system/r5os/issues/5886). Other faults that this change first repaired itself are fixed in `main` by #5937, with its code: holes at the end of a part of the list, reserved blocks behind the end of a file, a file cut in the middle of a block, the size after a failed change, and the block count above 2 TB.
+
+**Tested.** On the host with AddressSanitizer and UBSan, on top of #5937 and #5841: all 409 cases of the group `ext2` pass, and all 147 checks of the group `bfs`. Of the 24 cases that are new here, 18 fail without this change. With one fix taken back at a time a case fails, except for two small ones: the first block number in the list of a file that starts with a hole, and an answer about blocks that stops at the end of the file. The volume of more than 2^32 blocks was tried by hand before the merge with #5937 (8.2 TB, sparse): a file at its end reads back in Linux; with the old line its blocks are 2^32 too low. The changed files compile with the cross compiler. **Tested in QEMU** (25 Dec 2026, one image with both ext2 changes): `scripts/ext2-rename-guest.sh` on three volumes of 1 GB, ext4, ext3 and ext4 with blocks of 1 KB. All 24 steps pass on each, and `e2fsck -fn` finds nothing. `scripts/truncate-sync-guest.sh` passes on ext4, FAT and NTFS. Its BFS part stopped at the attributes, the older hang of [#5929](https://github.com/r5-operating-system/r5os/issues/5929); this change does not touch BFS. **Not tested:** a real disk, changing a hole through `mmap()`, and in QEMU a file with reserved blocks or in thousands of pieces.
+
+## 2026-12-24 - ext2, ext3 and ext4: moving or removing a folder no longer loses files
+
+**Problem ([#5748](https://github.com/r5-operating-system/r5os/issues/5748)).** On an ext2, ext3 or ext4 disk, a folder moved over another folder replaced it even when that one still had files. Nothing led to those files any more. All rename cases were then compared with Linux and BFS, which showed more. All of it is old Haiku code:
+
+- `rmdir` and `unlink` did not look either: a full folder was removed, and its files were lost.
+- A folder could be moved directly into itself, and was gone. Only its subfolders were checked.
+- After a folder replaced an empty one, the link count of the parent was one too high.
+- ext4 with checksums: moving a large (indexed) folder to another folder wrote the wrong checksum over the one of its index. Emptying a block of a large folder left an old checksum. Linux then reports a damaged folder.
+- A parent with more than 65,000 folders has link count 1, which means "many". Removing one of them removed the parent.
+- After a move that failed halfway, the replaced folder counted as removed until the next start.
+- A named pipe, socket or device became "file" in its folder when it was moved.
+- Two names of the same file: a rename from one to the other gave an error. POSIX and Linux keep both and report success.
+- Parent folders in a loop on a damaged disk: the move never ended.
+- At unmount the root folder was read after it had been freed, and new files used an uninitialised field when they set their times.
+
+A review of the first version, and the tests made for it, found more in the code a move uses to add, find and remove names. Old Haiku code too:
+
+- Linux leaves an unused entry at the start of a folder block when its file is removed. Adding a name there wrote past the space it had.
+- The check for an empty folder skipped what it could not read. A damaged block now counts as damage, not as empty.
+- Making a large folder grow lost the note that two blocks share a hash. A name could then not be found, or be added twice. The first split of a folder could write entries over each other, or never end.
+- A folder whose index is full caused a panic. It now gives "No space left on device". Splitting the index is [#3638](https://github.com/r5-operating-system/r5os/issues/3638).
+- When a file or folder on ext4 with checksums got a new extent, its generation number was overwritten, and with it all its folder checksums were wrong.
+- Folder times did not change when a name was added or removed.
+
+A second review and its tests found two more, with large files:
+
+- On ext4, a file that grew by more than 32,768 blocks at once (128 MB with 4 KB blocks) got one part that is longer than ext4 can write down. That part of the file was lost.
+- A block group without a bitmap was set up wrong. If it starts with a copy of the super block, as on some volumes, new files were written over that copy. A request for a whole empty group failed with "Invalid argument".
+
+**What changed.** `ext2_rename()`, `ext2_remove_dir()` and `ext2_unlink()` check first: `B_DIRECTORY_NOT_EMPTY`, `B_IS_A_DIRECTORY`, `B_NOT_A_DIRECTORY`, `B_BAD_VALUE` for a folder into itself, `EMLINK` for a full parent, before anything is allocated. Moving a folder to another parent needs write permission on that folder, as on Linux. A folder that cannot be read as a whole is not removed. Link counts follow Linux's `ext4_rename()`. An error now undoes the whole move, and other programs hear about it only when it is done. The files are the R5 copies in `distro/kernel` and `distro/rest`. The first version of this change also had its own fixes for holes, block counts, reused blocks and failed transactions. Those are gone: the ones of #5937 are in `main` ("old data no longer comes back in a file that was emptied and written again", further down).
+
+**Test.** `scripts/quality/host-tests.py` has a new group `ext2`: the file system runs inside fs_shell on Linux, 67 cases on six kinds of volume and two large ones, and `e2fsck` judges each volume. It is skipped on GitHub until the workflow checks out `haiku/src/add-ons/kernel/file_systems/ext2`.
+
+**Tested.** On the host with AddressSanitizer and UBSan, on top of #5937: all 385 pass, and so do the 147 checks of the group `bfs`. The drivers of `main` fail 262 of the 385. For that count the fault at unmount and the uninitialised field were repaired first, because every case trips over them. The changed source files compile with the cross compiler; the only warnings are old ones in `DataStream.cpp` about a packed structure. **Tested in QEMU** together with the entry above. **Not tested:** a real disk.
+
+**Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole does not work yet ([#5886](https://github.com/r5-operating-system/r5os/issues/5886)). The journal still has no revoke records ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
+
+## 2026-12-24 - Writan: Save as PDF keeps the paper size of the document
+
+**Problem.** An A4 document became a Letter PDF. The text stayed at its A4 places, so the margins at the right and the bottom were wrong and the last lines of a full page could be lost ([#5890](https://github.com/r5-operating-system/r5os/issues/5890)). The size came from the settings of the "Save as PDF" printer, and the dialog of Save as PDF has no choice for it.
+
+**What changed.** Save as PDF takes the paper from the document (owner, 24 Dec 2026). Every page gets the size of its own section, so a document with upright and landscape pages has both in the PDF. The PDF driver takes one `paper_rect` for each page for that; other programs send one for all pages, which works as before. The print window says "As in the document" next to Paper setup. Printing on paper still follows the printer settings, also when a real printer is chosen in the window of Save as PDF.
+
+**Tested in QEMU:** a document with upright and landscape A4 sections: four pages, each with its own size, and all text in place. Page 3 alone gives one landscape page. The print window says "As in the document". A PDF from StyledEdit still has the paper of the printer settings. **Not tested:** another printer chosen in that window, as the image has only the PDF printer.
+
+## 2026-12-24 - Settings: Scale on Display makes the whole desktop larger (phase 2 of scaling)
+
+**What this is.** Phase 2 of `docs/design/SCALING.md`: the setting and the calls for the scale that phase 1 can draw. Without a choice R5 stays at 100 %.
+
+**What changed.**
+
+- Display has a Scale row under Refresh rate: 100, 125, 150, 175, 200, 250 and 300 %, as far as the screen has room for the smallest Settings window. 1280x800 goes to 125 %, 1920x1080 to 175 %. One step is marked "(recommended)". Every tile shows the scale under its name.
+- A choice is used at once, without Apply, and works while the lock is closed. It belongs to the person and the monitor of the main screen, and holds for every screen. Revert puts it back, also with the lock closed. Defaults goes back to 100 %.
+- app_server keeps the choice with the person's other settings. In a mode with too little room it uses the largest step that fits and remembers the choice.
+- Windows that were on the screen are moved back onto it when a larger scale leaves less room. The larger default font for screens above 1920x1080 is only used at 100 %.
+- New calls in `libr5ui.so`: `r5_screen_scale()`, `r5_window_scale()`, `r5_screen_recommended_scale()`, `r5_screen_scale_steps()`, `r5_screen_chosen_scale()`, `r5_set_screen_scale()` and `BScreenArrangement::SetScreenCaption()`. `B_SCREEN_CHANGED` has the scale in `float "r5:scale"`. R5Book has a section about it.
+- A Settings page can have a part that does not wait for the lock (`SettingsPersonalPart`).
+- Display stores the places of the screens in pixels. They were in the units of the moment, which was wrong at another scale than 100 %.
+- The test setting `gpu_scale` of phase 1 is gone.
+
+**Limits.** Icons and other bitmaps are enlarged and not sharp yet (phase 3). The recommended step is only a mark in the menu; it comes by itself after phase 3 and a test on hardware. A scale per screen is phase 4. A window larger than the screen is moved but not made smaller.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host, with ASan and UBSan: the steps for twelve screen sizes and the recommended step for eleven monitors, next to the checks of phase 1. The changed files of app_server, libr5ui and Settings pass a syntax check with the cross compiler.
+
+**Tested in QEMU** (24 Dec 2026, an image of `0227e1760f` with `main` and #5952): Scale with the lock closed and open, 125 % at once with windows open, Revert, Defaults, the scale under the tile, the free strip beside the Deskbar at 125 %, 1440x900 at 125 % after a restart and signing in, and 100 % as before. That run found two mistakes, fixed after it:
+
+- The Display page was too high for its window, so it had a scroll bar and Apply was cut off. The rows stand closer now, as in the mockup, and the arrangement is a little lower.
+- With a second screen at the right, the Deskbar jumped to it when the scale went up. The main screen has fewer units then, and the Deskbar lay on what was now the second screen. A window goes back onto its own screen before it gets a new one. By reading, a smaller resolution on the main screen had the same mistake, and tabs stacked in one window on a screen that moved went too far, once for each tab.
+
+**Tested in QEMU again** (25 Dec 2026, an image of `fd96d44dcf`): the page has no scroll bar at 100 % and 125 %, with one and with two screens. With two screens the Deskbar stays on the main screen when the scale goes up and down, and with a smaller resolution there. Keep, Undo by itself after 12 seconds and Revert work with two screens. Safe mode draws at 100 % with 125 % stored, and the page says so. That run found one more mistake: after a change to 1024x768, Revert did not put 125 % back and said "Invalid Argument", because the scale went back before the resolution. It is tried again after the resolution now, and that works.
+
+**Not tested:** windows on another workspace with two screens, and hardware.
+
 ## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
 
 **Problem.** After Apply and Keep the new resolution was on the screen, but it was not stored. The next administrator prompt, lock or switch to another person put the old one back, and so did a restart. The Deskbar then stood partly or wholly beside the screen ([#5951](https://github.com/r5-operating-system/r5os/issues/5951)).
@@ -110,7 +198,7 @@ Which lock is held during the wait, and why that is safe, is in `docs/KERNEL.md`
 
 - nfs4, as above.
 - BFS: an older hang with attributes stays. The first attribute of a file locks the file until the transaction ends, and copying the data can wait for the page writer, which may need that file ([#5929](https://github.com/r5-operating-system/r5os/issues/5929)).
-- ext2: a rename, a removal, a new link or attribute, and a change in a folder do not set the change time yet. After a power cut, what is in the log but not in its place yet does not come back ([#5946](https://github.com/r5-operating-system/r5os/issues/5946), found by reading). A file whose block count was stored wrong keeps that count until `e2fsck` repairs it. Writing into a hole still does not work ([#5886](https://github.com/r5-operating-system/r5os/issues/5886)). Blocks that Linux reserved inside a file (`fallocate`) read as what the disk held before, and an empty file with reserved blocks loses them when it is removed, until `e2fsck` runs; [#5892](https://github.com/r5-operating-system/r5os/pull/5892) has the fix for these. The log has no revoke records ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). The new flushes make `fsync()` slower on a drive with a large cache; how much was not measured.
+- ext2: a new attribute, and removing one of several names of a file, do not set the change time of that file yet. After a power cut, what is in the log but not in its place yet does not come back ([#5946](https://github.com/r5-operating-system/r5os/issues/5946), found by reading). A file whose block count was stored wrong keeps that count until `e2fsck` repairs it. Writing into a hole still does not work ([#5886](https://github.com/r5-operating-system/r5os/issues/5886)). The log has no revoke records ([#5872](https://github.com/r5-operating-system/r5os/issues/5872)). The new flushes make `fsync()` slower on a drive with a large cache; how much was not measured.
 - FAT can still hang when a file is renamed while another one in that folder is looked up ([#5944](https://github.com/r5-operating-system/r5os/issues/5944), found by reading).
 
 **Tested.** New part of `scripts/quality/host-tests.py --only bfs`: the real BFS, FAT, ext2 and NTFS code (with libntfs) in fs_shell, with real threads and a stand-in for the page writer that writes the old pages as late as it can, in one run with pages of other files. 75 cases: `open()` and `create()` with `O_TRUNC` (3 of the cases, `create()` of a file on BFS, FAT and ext2, cannot happen outside fs_shell), a smaller size, a size set without the right to write or on a symbolic link, the times after that, a write that fails or stops early, also with another write at the same time, zeros that cannot be written, a larger size while another thread writes to the file or empties it, a disk that refuses metadata (FAT and ext2), `fsync()` and `sync()` while another thread sets the size, and BFS attributes. The new code passes all 75. The code from before this change fails 45 of the first 62, most of them with old data in the file. The test also fails when the wait holds a lock that writing a page needs, and when the file can grow before the wait is over; both were tried with code broken on purpose. All files of the five file systems compile with the cross compiler for x86_64. For ext2, 24 more cases (`ext2_sync.py`) on ext4, on ext3 without extents and on ext4 without a journal: changes after a `sync()`, `fsync()`, files cut while another thread calls `sync()`, freed extent blocks and the change time, each with an unmount or without one. `e2fsck` has to find nothing, and a new mount has to find every file. The new code passes all 24, the old code fails 23. Another 23 cases are for the faults that the review found: a full volume, sizes at the end of an indirect block, files with holes from Linux tools, `fdatasync()`, the order of writes and flushes, two threads that append, and the number of indirect blocks against a plain count for blocks of 1, 2 and 4 KB. All pass; 20 of them fail on the state from before the review. Four more are for the start of the log, reserved blocks in many pieces, and an error while the log is written. Of all 126 cases, the state before this last round (447a08e51e) fails 7. The upper bits of a block count, the read-only volume, the size in the file map and a FAT entry that the disk refuses have no test; the first needs a file of 2 TB. `scripts/truncate-sync-guest.sh` is a new test for QEMU: three threads cut and fill files on NTFS, FAT, ext4 and BFS while a fourth calls `sync()`. On an earlier state of this change NTFS and BFS passed, FAT hung and ext4 lost files. In the last run in QEMU (24 Dec 2026, one image with main, 4 disks of 1 GB) all four pass, also after a new mount, and `e2fsck -fn` finds nothing on the ext4 disk. **Not tested:** very little memory, a power cut, hardware, and the nfs4 change (it only compiles). ARM64 and RISC-V were not compiled.
