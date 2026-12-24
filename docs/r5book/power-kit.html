@@ -191,7 +191,9 @@ private:
 				program does not take it again by itself.</p></div>
 			<div class="member"><div class="sig">status_t r5_power_hold(uint32 flags, const char* reason, int32* _token);<br>status_t r5_power_release(int32 token);</div>
 				<p>The same as plain calls, for C code and ports, in <code class="inline">&lt;PowerHold.h&gt;</code>
-				with the flags. Only the program that took a hold can release it.</p></div>
+				with the flags. Only the program that took a hold can release it. When the power service is busy,
+				both calls return <code class="inline">B_OK</code> after 50 milliseconds at most; the service then
+				carries them out in order a moment later. After an error nothing is held.</p></div>
 			<div class="member"><div class="sig">status_t BPowerRoster::GetHolds(BMessage* holds) const;</div>
 				<p>The holds of the person who asks, one <code class="inline">BMessage</code> "hold" each: string
 				"name" (the program), string "reason", int32 "flags", int32 "team", int32 "uid". A program never

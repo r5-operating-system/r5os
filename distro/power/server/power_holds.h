@@ -33,6 +33,8 @@ public:
 			status_t			Add(const r5_admin_sender& sender,
 									uint32 flags, const char* reason,
 									int32* _token);
+				// "_token" is the sender's own number for the hold, or
+				// below 0: then the service chooses one
 			status_t			Remove(const r5_admin_sender& sender,
 									int32 token);
 			void				Get(const r5_admin_sender& sender,
@@ -59,6 +61,7 @@ private:
 				BString			reason;
 			};
 
+			int32				_IndexOf(team_id team, int32 token) const;
 	static	image_id			_ProgramImage(team_id team, BString* name);
 	static	BString				_CleanReason(const char* reason);
 			void				_Log(const char* format, ...)

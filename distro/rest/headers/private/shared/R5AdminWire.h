@@ -27,6 +27,7 @@
 #include <OS.h>
 
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 
@@ -87,14 +88,46 @@ r5_admin_wire_find_port(const BMessenger& service, bigtime_t timeout,
 }
 
 
+/*!	The same port, found in the list of the service team's own ports by its
+	\a name, for a caller that must not wait for the service's looper. No
+	message is sent. Only for a service whose admin port has a fixed name.
+*/
+static inline status_t
+r5_admin_wire_find_port_by_name(const BMessenger& service, const char* name,
+	port_id* _port)
+{
+	if (!service.IsValid())
+		return B_BAD_PORT_ID;
+	if (geteuid() != 0) {
+		team_info serviceTeam;
+		if (get_team_info(service.Team(), &serviceTeam) != B_OK
+			|| serviceTeam.uid != 0)
+			return B_NOT_ALLOWED;
+	}
+	port_info info;
+	int32 cookie = 0;
+	while (get_next_port_info(service.Team(), &cookie, &info) == B_OK) {
+		if (strcmp(info.name, name) == 0) {
+			*_port = info.port;
+			return B_OK;
+		}
+	}
+	return B_NAME_NOT_FOUND;
+}
+
+
 /*!	Sends \a request to the admin \a port of \a serviceTeam and waits up to
 	\a timeout for the reply. The port is checked again: it must still
-	belong to that team.
+	belong to that team. \a _sent tells whether the request is in the port:
+	when only the reply is late, the service still carries it out.
 */
 static inline status_t
 r5_admin_wire_call(port_id port, team_id serviceTeam, BMessage* request,
-	BMessage* reply, bigtime_t timeout, r5_admin_wire_wipe_hook wipeMessage)
+	BMessage* reply, bigtime_t timeout, r5_admin_wire_wipe_hook wipeMessage,
+	bool* _sent = NULL)
 {
+	if (_sent != NULL)
+		*_sent = false;
 	if (request == NULL || reply == NULL)
 		return B_BAD_VALUE;
 	port_info info;
@@ -133,6 +166,8 @@ r5_admin_wire_call(port_id port, team_id serviceTeam, BMessage* request,
 		delete_port(replyPort);
 		return status;
 	}
+	if (_sent != NULL)
+		*_sent = true;
 
 	ssize_t replySize = port_buffer_size_etc(replyPort, B_RELATIVE_TIMEOUT,
 		timeout);

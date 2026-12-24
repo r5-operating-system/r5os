@@ -33,7 +33,9 @@ extern "C" {
 
 // "_token" names the hold for r5_power_release(); only the team that took
 // it can drop it. B_OK; B_NO_INIT without the power service (Safe mode);
-// B_BAD_VALUE; B_BUSY over a limit.
+// B_BAD_VALUE; B_BUSY over a limit. Both wait at most a moment: when the
+// service is busy they are B_OK and it carries them out in order. After an
+// error nothing is held.
 status_t	r5_power_hold(uint32 flags, const char* reason, int32* _token);
 status_t	r5_power_release(int32 token);
 
