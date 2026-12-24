@@ -1,0 +1,6 @@
+# UBSan suppressions for the ext2 host test: known old bugs only, each with its
+# issue. Remove the line when the bug is fixed.
+# #5839
+signed-integer-overflow:BitmapBlock.cpp
+alignment:DataStream.cpp
+vla-bound:ExtentStream.cpp

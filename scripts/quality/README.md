@@ -49,6 +49,14 @@ and UBSan and runs it:
   the end of an indirect block, for files with holes that Linux tools made, and
   for the order in which the log writes and flushes the drive. ext2 needs
   `mkfs.ext4`, `e2fsck` and `debugfs` (e2fsprogs) and is skipped without them.
+- **ext2**: the ext2 file system in the same shell, with R5's copies from
+  `distro/kernel` and `distro/rest`. `ext2_volume.py` renames and removes
+  files and folders in every combination on ext2, ext3 and ext4 volumes,
+  each case on a fresh one. It also writes and shortens files, fills the
+  disk, and damages folders first. `e2fsck` may not find anything wrong afterwards,
+  and `debugfs` reads the files back. Skipped without `e2fsprogs`, or without
+  `haiku/src/add-ons/kernel/file_systems/ext2` in the tree. The GitHub
+  workflow does not check that folder out yet, so there it is skipped.
 - **installcore**: every source in `distro/installcore` (shared with R5 Setup
   for Windows) compiles on Linux; a test in `distro/installcore/tests/*.cpp`
   is built against it and run. Skipped while the folder is not in the tree.
@@ -65,7 +73,8 @@ bounds, use after free, mismatched `new`/`delete`, bad shifts, missing
 (`BUG_WARNINGS`). R5 code also gets `-Wall -Wextra` as plain warnings; Haiku
 code only the error list, so its old warnings do not hide new ones.
 
-Known old bugs are in `lsan.supp` and `ubsan.supp`, each with its issue. Do
+Known old bugs are in `lsan.supp` and `ubsan.supp`, each with its issue;
+`ubsan-ext2.supp` is used only for ext2. Do
 not add a line there to make a check pass: fix the bug. A suppression matches
 any frame of the report's stack, so a line names the function that makes the
 allocation (or the file with the bad access), never a caller such as a mount
@@ -111,7 +120,7 @@ git fetch origin
 python3 scripts/quality/static-check.py origin/main HEAD
 ```
 
-`host-tests.py --only bfs` (or `installcore`, `scripts`) runs one group. The
+`host-tests.py --only bfs` (or `ext2`, `installcore`, `scripts`) runs one group. The
 build goes to `generated/quality/`, which git ignores; delete it when done. Do not
 run it inside the shared WSL Haiku tree: copy your branch's files elsewhere,
 or use your own worktree.
