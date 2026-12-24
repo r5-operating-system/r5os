@@ -964,6 +964,15 @@ ModifiedPageQueue::_PageWriter()
 				// modified pages were discarded, there could be waiters.
 				sUnderQuotaCondition.NotifyAll();
 			}
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (sUnderQuotaCondition.EntriesCount() > 0) {
+				// Programs wait for another disk. There is nothing to do for them
+				// here, so do not come back at once.
+				fPageWriterCondition.Wait(kNothingToWriteBreak, true);
+			}
+			// SPDX-SnippetEnd
 			continue;
 		}
 
