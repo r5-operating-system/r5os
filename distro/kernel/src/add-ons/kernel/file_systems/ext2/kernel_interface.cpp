@@ -407,6 +407,16 @@ ext2_get_file_map(fs_volume* _volume, fs_vnode* _node, off_t offset,
 		off_t blockOffset = block << volume->BlockShift();
 		uint32 blockLength = volume->BlockSize() * count;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The file map asks from the middle of a block on when the file had
+		// its end there. The answer has to start there as well.
+		const uint32 inBlock = offset & (volume->BlockSize() - 1);
+		blockOffset += inBlock;
+		blockLength -= inBlock;
+		// SPDX-SnippetEnd
+
 		if (index > 0 && (vecs[index - 1].offset
 				== blockOffset - vecs[index - 1].length
 				|| (vecs[index - 1].offset == -1 && block == 0))) {
@@ -615,8 +625,21 @@ ext2_set_flags(fs_volume* _volume, fs_vnode* _node, void* _cookie, int flags)
 static status_t
 ext2_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_node->private_node;
-	return inode->Sync();
+
+	status_t status = inode->Sync();
+	// The size of the file and where its blocks are can still be in a
+	// transaction that is only in memory (#5943). With dataOnly this is mostly
+	// free_vnode(), for every node that it throws out: that may not cost a
+	// write of the log each time, or wait for the lock of the journal.
+	if (status == B_OK && !dataOnly && !volume->IsReadOnly())
+		status = volume->Sync();
+	return status;
+	// SPDX-SnippetEnd
 }
 
 
@@ -740,6 +763,14 @@ ext2_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		updateTime = true;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// As in Linux: only a new size changes the modification time, and every
+	// change sets the change time (which a program can also give here).
+	const bool newSize = updateTime;
+	// SPDX-SnippetEnd
+
 	if ((mask & B_STAT_MODE) != 0) {
 		node.UpdateMode(stat->st_mode, S_IUMSK);
 		updateTime = true;
@@ -755,25 +786,30 @@ ext2_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 		updateTime = true;
 	}
 
-	if ((mask & B_STAT_MODIFICATION_TIME) != 0 || updateTime
-		|| (mask & B_STAT_CHANGE_TIME) != 0) {
-		struct timespec newTimespec = { 0, 0};
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	struct timespec now;
+	Inode::_BigtimeToTimespec(real_time_clock_usecs(), &now);
 
-		if ((mask & B_STAT_MODIFICATION_TIME) != 0)
-			newTimespec = stat->st_mtim;
+	if ((mask & B_STAT_MODIFICATION_TIME) != 0)
+		inode->SetModificationTime(&stat->st_mtim);
+	else if (newSize)
+		inode->SetModificationTime(&now);
 
-		if ((mask & B_STAT_CHANGE_TIME) != 0
-			&& stat->st_ctim.tv_sec > newTimespec.tv_sec)
-			newTimespec = stat->st_ctim;
-
-		if (newTimespec.tv_sec == 0)
-			Inode::_BigtimeToTimespec(real_time_clock_usecs(), &newTimespec);
-
-		inode->SetModificationTime(&newTimespec);
-	}
-	if ((mask & B_STAT_CREATION_TIME) != 0) {
+	if ((mask & B_STAT_CREATION_TIME) != 0)
 		inode->SetCreationTime(&stat->st_crtim);
+
+	if ((mask & (B_STAT_ACCESS_TIME | B_STAT_MODIFICATION_TIME
+			| B_STAT_CREATION_TIME)) != 0) {
+		updateTime = true;
 	}
+
+	if ((mask & B_STAT_CHANGE_TIME) != 0)
+		inode->SetChangeTime(&stat->st_ctim);
+	else if (updateTime)
+		inode->SetChangeTime(&now);
+	// SPDX-SnippetEnd
 
 	status_t status = inode->WriteBack(transaction);
 	if (status == B_OK)
@@ -1277,6 +1313,11 @@ ext2_open(fs_volume* _volume, fs_vnode* _node, int openMode, void** _cookie)
 		Transaction transaction(volume->GetJournal());
 		inode->WriteLockInTransaction(transaction);
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		inode->SetTimesOfNow();
+		// SPDX-SnippetEnd
 		status_t status = inode->Resize(transaction, 0);
 		if (status == B_OK)
 			status = inode->WriteBack(transaction);

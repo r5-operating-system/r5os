@@ -287,6 +287,11 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 	struct timespec timespec;
 	_BigtimeToTimespec(real_time_clock_usecs(), &timespec);
 	SetModificationTime(&timespec);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	SetChangeTime(&timespec);
+	// SPDX-SnippetEnd
 
 	// NOTE: Debugging info to find why sometimes resize doesn't happen
 	size_t length = *_length;
@@ -319,6 +324,19 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 			return status;
 		}
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (end <= oldSize) {
+		// The new times have to get to the disk as well.
+		status_t status = WriteBack(transaction);
+		if (status != B_OK) {
+			*_length = 0;
+			WriteLockInTransaction(transaction);
+			return status;
+		}
+	}
+	// SPDX-SnippetEnd
 
 	writeLocker.Unlock();
 
@@ -436,6 +454,21 @@ Inode::WaitForRemovedPages()
 	rw_lock_write_unlock(&fLock);
 	file_cache_wait_for_removed_pages(FileCache());
 	rw_lock_write_lock(&fLock);
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The content of the file changes now. The caller writes the node back. */
+void
+Inode::SetTimesOfNow()
+{
+	struct timespec now;
+	_BigtimeToTimespec(real_time_clock_usecs(), &now);
+	SetModificationTime(&now);
+	SetChangeTime(&now);
 }
 // SPDX-SnippetEnd
 
@@ -579,6 +612,11 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 				TRACE("Inode::Create(): Truncating file\n");
 				inode->WriteLockInTransaction(transaction);
 
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				inode->SetTimesOfNow();
+				// SPDX-SnippetEnd
 				status = inode->Resize(transaction, 0);
 				// SPDX-SnippetBegin
 				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
@@ -671,6 +709,11 @@ Inode::Create(Transaction& transaction, Inode* parent, const char* name,
 	inode->SetAccessTime(&timespec);
 	inode->SetCreationTime(&timespec);
 	inode->SetModificationTime(&timespec);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	inode->SetChangeTime(&timespec);
+	// SPDX-SnippetEnd
 	if (parent != NULL)
 		node.SetFlags(parent->Flags() & EXT2_INODE_INHERITED);
 	if (volume->HasExtentsFeature()
@@ -889,18 +932,36 @@ Inode::_EnlargeDataStream(Transaction& transaction, off_t size)
 	off_t end = size == 0 ? 0 : (size - 1) / fVolume->BlockSize() + 1;
 	if (Flags() & EXT2_INODE_EXTENTS) {
 		ExtentStream stream(fVolume, this, &fNode.extent_stream, Size());
-		stream.Enlarge(transaction, end);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = stream.Enlarge(transaction, end);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 		ASSERT(stream.Check());
 	} else {
 		DataStream stream(fVolume, &fNode.stream, oldSize);
-		stream.Enlarge(transaction, end);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = stream.Enlarge(transaction, end);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 	TRACE("Inode::_EnlargeDataStream(): Setting size to %" B_PRIdOFF "\n",
 		size);
 	fNode.SetSize(size);
 	TRACE("Inode::_EnlargeDataStream(): Setting allocated block count to %"
 		B_PRIdOFF "\n", end);
-	return _SetNumBlocks(end * (fVolume->BlockSize() / 512));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// "end" is now the number of new blocks, with those for extents or indirect
+	// blocks.
+	return _SetNumBlocks(NumBlocks() + end * (fVolume->BlockSize() / 512));
+	// SPDX-SnippetEnd
 }
 
 
@@ -930,17 +991,37 @@ Inode::_ShrinkDataStream(Transaction& transaction, off_t size)
 	off_t end = size == 0 ? 0 : (size - 1) / fVolume->BlockSize() + 1;
 	if (Flags() & EXT2_INODE_EXTENTS) {
 		ExtentStream stream(fVolume, this, &fNode.extent_stream, Size());
-		stream.Shrink(transaction, end);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = stream.Shrink(transaction, end);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 		ASSERT(stream.Check());
 	} else {
 		DataStream stream(fVolume, &fNode.stream, oldSize);
-		stream.Shrink(transaction, end);
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		status_t status = stream.Shrink(transaction, end);
+		if (status != B_OK)
+			return status;
+		// SPDX-SnippetEnd
 	}
 
 	fNode.SetSize(size);
 	TRACE("Inode::_ShrinkDataStream(): Setting allocated block count to %"
 		B_PRIdOFF "\n", end);
-	return _SetNumBlocks(end * (fVolume->BlockSize() / 512));
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// "end" is now the number of blocks that were freed. The old count can be
+	// too small: earlier versions of this driver stored it wrong.
+	const uint64 freed = end * (fVolume->BlockSize() / 512);
+	const uint64 numBlocks = NumBlocks();
+	return _SetNumBlocks(numBlocks > freed ? numBlocks - freed : 0);
+	// SPDX-SnippetEnd
 }
 
 

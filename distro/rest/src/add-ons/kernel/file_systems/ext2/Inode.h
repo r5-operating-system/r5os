@@ -77,6 +77,11 @@ public:
 						{ fNode.GetAccessTime(timespec, fHasExtraAttributes); }
 			void		SetChangeTime(const struct timespec *timespec)
 						{ fNode.SetChangeTime(timespec, fHasExtraAttributes); }
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void		SetTimesOfNow();
+			// SPDX-SnippetEnd
 			void		SetModificationTime(const struct timespec *timespec)
 						{ fNode.SetModificationTime(timespec,
 							fHasExtraAttributes); }

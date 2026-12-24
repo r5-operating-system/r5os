@@ -730,6 +730,15 @@ Volume::AllocateBlocks(Transaction& transaction, uint32 minimum, uint32 maximum,
 
 	fFreeBlocks -= length;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// These can have been extents or indirect blocks of another file, which are
+	// still in the block cache. It may not write them over the data that the
+	// file cache writes to them now.
+	block_cache_discard(fBlockCache, start, length);
+	// SPDX-SnippetEnd
+
 	return WriteSuperBlock(transaction);
 }
 
@@ -850,7 +859,11 @@ status_t
 Volume::Sync()
 {
 	TRACE("Volume::Sync()\n");
-	return fJournal->Uninit();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	return fJournal->FlushLogAndBlocks();
+	// SPDX-SnippetEnd
 }
 
 
