@@ -107,6 +107,9 @@ HOST_TESTS = [
     ("scripts/test-imap-stored-uids.cpp", [
         "scripts/bt-host",
         "distro/mail/src/add-ons/mail_daemon/inbound_protocols/imap"]),
+    ("scripts/test-launch-job.cpp", [
+        "scripts/launch-job-host",
+        "haiku/src/servers/launch"]),
     ("scripts/test-launch-log.cpp", [
         "scripts/launch-host",
         "distro/rest/src/servers/launch"]),
