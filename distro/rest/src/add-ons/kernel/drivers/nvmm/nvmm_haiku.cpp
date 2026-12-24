@@ -22,6 +22,11 @@ extern "C" {
 
 #include <arch/x86/arch_system_info.h>
 #include <kernel/heap.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <kernel/r5_sleep.h>
+// SPDX-SnippetEnd
 #include <kernel/smp.h>
 #include <kernel/thread.h>
 
@@ -956,11 +961,57 @@ find_device(const char* name)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+nvmm_sleep_check(void* /*cookie*/, char* reason, size_t size)
+{
+	if (nvmm_nmachines == 0)
+		return B_OK;
+	strlcpy(reason, "a virtual machine is open", size);
+	return B_BUSY;
+}
+
+
+/*!	S3 forgets that the processors use the extension and where their memory for
+	it is. And a processor in VMX operation does not take the INIT that starts
+	it again, also when the computer did not sleep after all.
+*/
+static status_t
+nvmm_sleep_hook(void* /*cookie*/, bool resume)
+{
+	if (resume)
+		nvmm_impl->wake();
+	else if (nvmm_nmachines != 0)
+		return B_BUSY;
+	else
+		nvmm_impl->sleep();
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
 status_t
 init_driver(void)
 {
 	if (nvmm_init())
 		return B_ERROR;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	status_t status = r5_register_sleep_check(&nvmm_sleep_check, NULL);
+	if (status == B_OK) {
+		status = r5_register_sleep_hook("nvmm", NULL, &nvmm_sleep_hook, NULL);
+		if (status != B_OK)
+			r5_unregister_sleep_check(&nvmm_sleep_check, NULL);
+	}
+	if (status != B_OK) {
+		nvmm_fini();
+		return status;
+	}
+	// SPDX-SnippetEnd
 
 	TRACE_ALWAYS("nvmm: init_driver OK\n");
 	return B_OK;
@@ -971,5 +1022,11 @@ void
 uninit_driver(void)
 {
 	TRACE_ALWAYS("nvmm: uninit_driver\n");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_unregister_sleep_hook(&nvmm_sleep_hook, NULL);
+	r5_unregister_sleep_check(&nvmm_sleep_check, NULL);
+	// SPDX-SnippetEnd
 	nvmm_fini();
 }

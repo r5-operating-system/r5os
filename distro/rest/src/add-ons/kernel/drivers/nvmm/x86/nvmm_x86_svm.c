@@ -2867,6 +2867,22 @@ svm_capability(struct nvmm_capability *cap)
 	cap->arch.conf_cpuid_maxops = SVM_NCPUIDS;
 }
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+static void
+svm_sleep(void)
+{
+	os_ipi_broadcast(svm_change_cpu, (void *)false);
+}
+
+static void
+svm_wake(void)
+{
+	os_ipi_broadcast(svm_change_cpu, (void *)true);
+}
+/* SPDX-SnippetEnd */
+
 const struct nvmm_impl nvmm_x86_svm = {
 	.name = "x86-svm",
 	.ident = svm_ident,
@@ -2886,5 +2902,11 @@ const struct nvmm_impl nvmm_x86_svm = {
 	.vcpu_configure = svm_vcpu_configure,
 	.vcpu_setstate = svm_vcpu_setstate,
 	.vcpu_getstate = svm_vcpu_getstate,
-	.vcpu_run = svm_vcpu_run
+	.vcpu_run = svm_vcpu_run,
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	.sleep = svm_sleep,
+	.wake = svm_wake
+/* SPDX-SnippetEnd */
 };

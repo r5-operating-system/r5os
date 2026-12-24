@@ -3706,6 +3706,22 @@ vmx_capability(struct nvmm_capability *cap)
 	cap->arch.conf_cpuid_maxops = VMX_NCPUIDS;
 }
 
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+static void
+vmx_sleep(void)
+{
+	os_ipi_broadcast(vmx_change_cpu, (void *)false);
+}
+
+static void
+vmx_wake(void)
+{
+	os_ipi_broadcast(vmx_change_cpu, (void *)true);
+}
+/* SPDX-SnippetEnd */
+
 const struct nvmm_impl nvmm_x86_vmx = {
 	.name = "x86-vmx",
 	.ident = vmx_ident,
@@ -3725,5 +3741,11 @@ const struct nvmm_impl nvmm_x86_vmx = {
 	.vcpu_configure = vmx_vcpu_configure,
 	.vcpu_setstate = vmx_vcpu_setstate,
 	.vcpu_getstate = vmx_vcpu_getstate,
-	.vcpu_run = vmx_vcpu_run
+	.vcpu_run = vmx_vcpu_run,
+/* SPDX-SnippetBegin
+ * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+ * SPDX-License-Identifier: MIT */
+	.sleep = vmx_sleep,
+	.wake = vmx_wake
+/* SPDX-SnippetEnd */
 };
