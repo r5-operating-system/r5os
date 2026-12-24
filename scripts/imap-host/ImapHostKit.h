@@ -271,11 +271,16 @@ struct HostDisk {
 		return found != entries.end() ? found->second : 0;
 	}
 
-	// As rename(): what has the new name already is gone.
+	// As rename(): what has the new name already is gone. A test that names a
+	// file that is not there is wrong.
 	void Move(ino_t directory, const char* name, ino_t to,
 		const char* newName)
 	{
 		ino_t id = Find(directory, name);
+		if (id == 0 || name == NULL || newName == NULL) {
+			printf("FAIL a file that is not there is moved\n");
+			abort();
+		}
 		nodes[directory].entries.erase(name);
 		nodes[to].entries[newName] = id;
 		nodes[id].parent = to;
@@ -283,7 +288,13 @@ struct HostDisk {
 
 	// An open file keeps its node.
 	void Remove(ino_t directory, const char* name)
-		{ nodes[directory].entries.erase(name); }
+	{
+		if (Find(directory, name) == 0 || name == NULL) {
+			printf("FAIL a file that is not there is removed\n");
+			abort();
+		}
+		nodes[directory].entries.erase(name);
+	}
 
 	ino_t						next;
 	ino_t						root;
