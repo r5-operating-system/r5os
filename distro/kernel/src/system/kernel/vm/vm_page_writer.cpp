@@ -864,8 +864,7 @@ ModifiedPageQueue::_PageWriter()
 	// SPDX-License-Identifier: MIT
 	PageWriteRetry retry;
 	uint32 unloggedFailures = 0;
-	bool goOn = false;
-		// the last run has pages that were written only in part
+	PageWriterSleep writerSleep;
 	status_t lastError = B_OK;
 	bigtime_t lastFailureLog = -kFailureLogInterval;
 
@@ -896,7 +895,7 @@ ModifiedPageQueue::_PageWriter()
 		PageWriteResult result;
 		pendingRun->Finish(result);
 		pendingRun = NULL;
-		goOn = result.partial;
+		writerSleep.RunEnded(result.partial);
 
 		if (result.recovered > 0)
 			retry.Recovered(system_time());
@@ -937,9 +936,8 @@ ModifiedPageQueue::_PageWriter()
 		page_num_t failedPages = FailedPages();
 		retry.Update(failedPages, system_time());
 
-		if (queue.Count() < kNumPages + failedPages && !retry.MayTry()
-			&& !goOn
-			&& sUnderQuotaCondition.EntriesCount() == 0) {
+		if (writerSleep.MaySleep(queue.Count(), kNumPages, failedPages,
+				retry.MayTry(), sUnderQuotaCondition.EntriesCount() > 0)) {
 			// nothing urgent: complete the writes before sleeping
 			if (pendingRun != NULL) {
 				finishPendingRun();
