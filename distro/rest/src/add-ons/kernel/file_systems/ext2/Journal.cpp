@@ -1434,6 +1434,14 @@ Journal::_TransactionWritten(int32 transactionID, int32 event, void* _logEntry)
 		TRACE("Journal::_TransactionWritten(): Setting commit ID to %" B_PRIu32
 			"\n", logEntry->CommitID());
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// The log no longer has these blocks after this, so they have to be in
+		// their place, and not only in the cache of the drive.
+		journal->fFilesystemVolume->FlushDriveCache();
+		// SPDX-SnippetEnd
+
 		if (journal->_SaveSuperBlock() != B_OK)
 			panic("ext2: Failed to write journal superblock\n");
 	}

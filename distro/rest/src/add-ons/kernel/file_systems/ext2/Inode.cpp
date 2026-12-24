@@ -336,6 +336,13 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 		status = file_cache_write(FileCache(), pos, buffer, _length);
 	}
 
+	// When it stopped early, the rest would show what the disk held as well.
+	if (status == B_OK && grown && *_length < length) {
+		writeLocker.Lock();
+		status = Resize(transaction, max_c(oldSize, pos + (off_t)*_length));
+		writeLocker.Unlock();
+	}
+
 	if (status != B_OK) {
 		*_length = 0;
 		if (grown)

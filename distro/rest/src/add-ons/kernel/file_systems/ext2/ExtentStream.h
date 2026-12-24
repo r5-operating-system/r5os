@@ -9,6 +9,12 @@
 #define EXTENTSTREAM_H
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <util/Vector.h>
+// SPDX-SnippetEnd
+
 #include "ext2.h"
 #include "Transaction.h"
 
@@ -39,7 +45,7 @@ private:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	status_t		_FreeFrom(Transaction& transaction, fileblock_t start,
-						off_t& freed);
+						off_t& freed, Vector<fsblock_t>* freeLater = NULL);
 	// SPDX-SnippetEnd
 
 	Volume*			fVolume;

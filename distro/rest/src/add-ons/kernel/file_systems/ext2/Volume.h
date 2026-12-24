@@ -141,6 +141,9 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void				FlushDriveCache();
+			bool				HasFailed() const { return fFailed; }
+									// read-only since an error, and not
+									// because it was mounted like that
 			// SPDX-SnippetEnd
 			status_t			Sync();
 
@@ -198,6 +201,7 @@ private:
 			// SPDX-SnippetBegin
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
+			bool				fFailed;
 			bool				fSuperBlockChanged;
 			bool				fBlockGroupsChanged;
 				// by the running transaction, so under the lock of the journal

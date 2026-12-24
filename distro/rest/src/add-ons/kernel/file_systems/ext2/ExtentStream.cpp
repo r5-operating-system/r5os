@@ -179,9 +179,14 @@ ExtentStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 	// SPDX-License-Identifier: MIT
 	// Linux can have reserved blocks behind the end of the file (fallocate()).
 	// They have no data, and the new extents need their place.
+	// The blocks that held the extents are freed at the end. They are part of
+	// this transaction, so they go into the log, and what the log has must not
+	// be a block that gets the data of this file.
+	Vector<fsblock_t> freeLater;
 	if (fNumBlocks < targetBlocks) {
 		off_t freed = 0;
-		status_t status = _FreeFrom(transaction, fNumBlocks, freed);
+		status_t status = _FreeFrom(transaction, fNumBlocks, freed,
+			&freeLater);
 		if (status != B_OK)
 			return status;
 		numBlocks -= freed;
@@ -416,6 +421,16 @@ ExtentStream::Enlarge(Transaction& transaction, off_t& numBlocks)
 		allocated = 0;
 	}
 	
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	for (int32 i = 0; i < freeLater.Count(); i++) {
+		status_t status = fVolume->FreeBlocks(transaction, freeLater[i], 1);
+		if (status != B_OK)
+			return status;
+	}
+	// SPDX-SnippetEnd
+
 	return B_OK;
 }
 
@@ -444,10 +459,12 @@ ExtentStream::Shrink(Transaction& transaction, off_t& numBlocks)
 
 	\param freed The number of freed blocks, with those that held extents, is
 		added to this.
+	\param freeLater If given, the blocks that held extents are added to this,
+		and the caller has to free them.
 */
 status_t
 ExtentStream::_FreeFrom(Transaction& transaction, fileblock_t start,
-	off_t& freed)
+	off_t& freed, Vector<fsblock_t>* freeLater)
 {
 	static const uint16 kMaxDepth = 5;
 		// the most that Linux makes
@@ -526,8 +543,9 @@ ExtentStream::_FreeFrom(Transaction& transaction, fileblock_t start,
 			} else
 				stream = fStream;
 
-			status_t status = fVolume->FreeBlocks(transaction, path[level + 1],
-				1);
+			status_t status = freeLater != NULL
+				? freeLater->PushBack(path[level + 1])
+				: fVolume->FreeBlocks(transaction, path[level + 1], 1);
 			if (status != B_OK)
 				return status;
 

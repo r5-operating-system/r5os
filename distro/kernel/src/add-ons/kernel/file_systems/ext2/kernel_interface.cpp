@@ -445,7 +445,7 @@ ext2_get_file_map(fs_volume* _volume, fs_vnode* _node, off_t offset,
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		if (offset >= inode->Size() || (off_t)size <= blockLength) {
+		if (offset >= inode->Size() || size <= (uint64)blockLength) {
 			// We're done!
 			*_count = index;
 			TRACE("ext2_get_file_map for inode %" B_PRIdINO "\n", inode->ID());
@@ -640,6 +640,10 @@ ext2_fsync(fs_volume* _volume, fs_vnode* _node, bool dataOnly)
 	Inode* inode = (Inode*)_node->private_node;
 
 	status_t status = inode->Sync();
+
+	// What was changed before the volume failed can be lost.
+	if (volume->HasFailed())
+		return B_IO_ERROR;
 
 	// With dataOnly this is a program that calls fdatasync(), or free_vnode(),
 	// for every node that it throws out. The second may not cost a write of the

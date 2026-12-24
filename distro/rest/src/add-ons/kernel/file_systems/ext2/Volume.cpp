@@ -130,6 +130,7 @@ Volume::Volume(fs_volume* volume)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	fFailed = false;
 	fSuperBlockChanged = false;
 	fBlockGroupsChanged = false;
 	// SPDX-SnippetEnd
@@ -927,6 +928,8 @@ Volume::Sync()
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
+	if (HasFailed())
+		return B_IO_ERROR;
 	status_t status = fJournal->FlushLogAndBlocks();
 	if (status == B_OK)
 		FlushDriveCache();
@@ -986,6 +989,7 @@ Volume::TransactionDone(bool success)
 	if (status != B_OK) {
 		FATAL("could not go back to the state before a failed change (%s), "
 			"going read-only!\n", strerror(status));
+		fFailed = true;
 		fFlags |= VOLUME_READ_ONLY;
 	}
 }
