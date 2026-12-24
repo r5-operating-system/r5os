@@ -37,12 +37,14 @@
 #include <Catalog.h>
 #include <File.h>
 #include <LayoutBuilder.h>
+#include <LayoutItem.h>
 #include <MessageRunner.h>
 #include <Roster.h>
 #include <Screen.h>
 #include <ScrollBar.h>
 #include <ScrollView.h>
 #include <String.h>
+#include <StringView.h>
 
 #include <PageHeader.h>
 #include <R5Icons.h>
@@ -88,6 +90,7 @@ struct BSettingsWindow::Data {
 	BButton*				revert;
 	BButton*				defaults;
 	BButton*				lock;
+	BStringView*			lockHint;
 	BMessageRunner*			lockRunner;
 	bool					unlocked;
 	float					lockHeight;
@@ -265,6 +268,11 @@ BSettingsWindow::BSettingsWindow(const char* title, const char* eyebrow)
 	fData->lock->SetExplicitPreferredSize(lockSize);
 	fData->lock->SetToolTip(B_TRANSLATE("Unlock"));
 	fData->lock->Hide();
+	fData->lockHint = new BStringView("lock hint",
+		B_TRANSLATE("Click the lock to make changes."));
+	fData->lockHint->SetTruncation(B_TRUNCATE_END);
+	fData->lockHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
+	fData->lockHint->Hide();
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL, u * 12)
 		.SetInsets(u * 12)
@@ -275,6 +283,7 @@ BSettingsWindow::BSettingsWindow(const char* title, const char* eyebrow)
 				.Add(deck, 1)
 				.AddGroup(B_HORIZONTAL, u * 6, 0)
 					.Add(fData->lock)
+					.Add(fData->lockHint)
 					.AddGlue()
 					.Add(fData->revert)
 					.Add(fData->defaults)
@@ -394,6 +403,7 @@ BSettingsWindow::SetLockShown(bool shown)
 		delete fData->lockRunner;
 		fData->lockRunner = NULL;
 	}
+	_UpdateLockHint();
 }
 
 
@@ -419,6 +429,23 @@ BSettingsWindow::_ReloadLock(bool notify)
 	// sent the same way, so the subclass hears of both.
 	if (changed && notify)
 		PostMessage(kMsgAdminLockChanged);
+	_UpdateLockHint();
+}
+
+
+void
+BSettingsWindow::_UpdateLockHint()
+{
+	BLayoutItem* page = fData->cards->VisibleItem();
+	fData->lockHint->SetHighColor(mix_color(
+		ui_color(B_PANEL_BACKGROUND_COLOR), ui_color(B_PANEL_TEXT_COLOR),
+		160));
+	bool show = !fData->lock->IsHidden(fData->lock) && !fData->unlocked
+		&& page != NULL && r5_admin_shows_locked(page->View());
+	if (show && fData->lockHint->IsHidden(fData->lockHint))
+		fData->lockHint->Show();
+	else if (!show && !fData->lockHint->IsHidden(fData->lockHint))
+		fData->lockHint->Hide();
 }
 
 
@@ -446,6 +473,7 @@ BSettingsWindow::_ShowPage(int32 index)
 	}
 	if (changed)
 		PageSelected(entry.id.String());
+	_UpdateLockHint();
 }
 
 
@@ -474,6 +502,18 @@ BSettingsWindow::MessageReceived(BMessage* message)
 				_ReloadLock(true);
 			} else
 				r5_admin_prompt_unlock(BMessenger(this));
+			break;
+		case kMsgAdminLockPressed:
+			if (!fData->lock->IsHidden(fData->lock) && !fData->unlocked)
+				r5_admin_prompt_unlock(BMessenger(this));
+			break;
+		case kMsgAdminLockedParts:
+			_UpdateLockHint();
+			break;
+		case B_COLORS_UPDATED:
+			_UpdateLockHint();
+			fData->lockHint->Invalidate();
+			BWindow::MessageReceived(message);
 			break;
 		case kMsgLockTick:
 			if (!fData->lock->IsHidden(fData->lock))

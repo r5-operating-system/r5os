@@ -13,6 +13,7 @@
 
 #include "PrintersPage.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Bitmap.h>
 #include <Button.h>
@@ -921,12 +922,15 @@ PrintersPage::_SyncLock()
 	bool admin = _Admin();
 	PrinterInfo* info = _Selected();
 	fCards->SetEndActionEnabled(admin);
-	fRename->SetEnabled(admin && info != NULL);
-	fDriver->SetEnabled(admin && info != NULL && !info->IsPdf());
-	fRemove->SetEnabled(admin && info != NULL && !info->IsPdf());
-	fPause->SetEnabled(admin && info != NULL && !info->IsPdf());
-	fTrust->SetEnabled(admin && info != NULL
-		&& info->newCertificate.Length() > 0);
+	// Only "Add printer" in the strip: a printer can still be chosen.
+	r5_admin_mark_locked(fCards, !admin, false);
+	r5_admin_enable_locked(fRename, info != NULL, admin);
+	bool device = info != NULL && !info->IsPdf();
+	r5_admin_enable_locked(fDriver, device, admin);
+	r5_admin_enable_locked(fRemove, device, admin);
+	r5_admin_enable_locked(fPause, device, admin);
+	r5_admin_enable_locked(fTrust, info != NULL
+		&& info->newCertificate.Length() > 0, admin);
 }
 
 

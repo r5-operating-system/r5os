@@ -21,6 +21,7 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Button.h>
 #include <Catalog.h>
@@ -310,6 +311,7 @@ public:
 										"the English words and add words in your "
 										"language."); }
 	virtual	bool				RequiresAdmin() const { return true; }
+			bool				Unlocked() const;
 	virtual	BView*				CreateView(SettingsContext* context,
 									BRect frame);
 	virtual	status_t			LoadSettings(SettingsContext* context);
@@ -566,6 +568,10 @@ DiscoveryView::_ShowService()
 		fServiceShell->GroupLayout()->AddView(item->View());
 		_Fill(item->View());
 	}
+	// This service's controls still have the state of when they were shown
+	// last; the lock may have opened or closed since.
+	if (Window() != NULL)
+		Window()->PostMessage(kMsgAdminLockedParts);
 }
 
 
@@ -617,13 +623,13 @@ DiscoveryView::_Search()
 {
 	if (fSearcher >= 0)
 		return;
-	fRefresh->SetEnabled(false);
+	r5_admin_enable_locked(fRefresh, false, true);
 	BMessenger* target = new BMessenger(this);
 	fSearcher = spawn_thread(_SearchThread, "discovery search",
 		B_NORMAL_PRIORITY, target);
 	if (fSearcher < 0) {
 		delete target;
-		fRefresh->SetEnabled(true);
+		r5_admin_enable_locked(fRefresh, true, fModule->Unlocked());
 		return;
 	}
 	resume_thread(fSearcher);
@@ -750,7 +756,7 @@ DiscoveryView::MessageReceived(BMessage* message)
 				wait_for_thread(fSearcher, &result);
 				fSearcher = -1;
 			}
-			fRefresh->SetEnabled(true);
+			r5_admin_enable_locked(fRefresh, true, fModule->Unlocked());
 			while (fDevices->CountItems() > 0)
 				delete fDevices->RemoveItem((int32)0);
 			const char* name;
@@ -769,6 +775,8 @@ DiscoveryView::MessageReceived(BMessage* message)
 		}
 
 		case kMsgRefreshPage:
+			r5_admin_enable_locked(fRefresh, fSearcher < 0,
+				fModule->Unlocked());
 			Reload();
 			break;
 
@@ -948,6 +956,13 @@ DiscoveryModule::_Apply(const DiscoverySetup& to)
 		fContext->Log(line.String());
 	}
 	return result;
+}
+
+
+bool
+DiscoveryModule::Unlocked() const
+{
+	return fContext != NULL && fContext->AdminChangeAllowed();
 }
 
 

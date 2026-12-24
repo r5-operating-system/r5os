@@ -82,6 +82,7 @@
 #include <vector>
 
 #include "AccountAdmin.h"
+#include <AdminLock.h>
 #include "IPAddressControl.h"
 #include "MediaTypes.h"
 
@@ -1625,6 +1626,7 @@ ConnectionsView::SyncList()
 			fList->Select(select);
 	}
 	_ShowLive();
+	_UpdateEnabled();
 }
 
 
@@ -1713,12 +1715,13 @@ ConnectionsView::_ShowSelected()
 {
 	ConnectionItem* item = dynamic_cast<ConnectionItem*>(
 		fList->ItemAt(fList->CurrentSelection()));
-	if (item == NULL)
-		return;
-	fSelected = item->Name();
+	if (item != NULL)
+		fSelected = item->Name();
 	const InterfaceSetup* setup = _Selected();
-	if (setup == NULL)
+	if (item == NULL || setup == NULL) {
+		_UpdateEnabled();
 		return;
+	}
 
 	fUp->SetLabel(kind_of(setup->name));
 	fUp->SetValue(setup->up ? B_CONTROL_ON : B_CONTROL_OFF);
@@ -1824,34 +1827,37 @@ ConnectionsView::_ShowLive()
 }
 
 
-// The Settings window grays a locked page. While the lock is closed the
-// page leaves the controls alone; the window sends kMsgRefreshPage when
-// it opens.
+// The Settings window grays and marks what is still enabled on a locked page,
+// so this also says, with the lock closed, what an open lock would not enable:
+// the fields of an automatic address, and everything of a card when none is
+// selected.
 void
 ConnectionsView::_UpdateEnabled()
 {
 	SettingsContext* context = fModule->Context();
-	if (context == NULL || !context->AdminChangeAllowed())
-		return;
+	bool unlocked = context != NULL && context->AdminChangeAllowed();
 	const InterfaceSetup* setup = _Selected();
-	if (setup == NULL)
-		return;
 
-	bool manual4 = setup->ipv4.mode == kModeManual;
-	bool manual6 = setup->ipv6.mode == kModeManual;
-	fAddress4->SetEnabled(manual4);
-	fMask4->SetEnabled(manual4);
-	fRouter4->SetEnabled(manual4);
-	fApply4->SetEnabled(manual4);
-	fAddress6->SetEnabled(manual6);
-	fMask6->SetEnabled(manual6);
-	fRouter6->SetEnabled(manual6);
-	fApply6->SetEnabled(manual6);
+	r5_admin_enable_locked(fUp, setup != NULL, unlocked);
+	r5_admin_enable_locked(fMode4, setup != NULL, unlocked);
+	r5_admin_enable_locked(fMode6, setup != NULL, unlocked);
+
+	bool manual4 = setup != NULL && setup->ipv4.mode == kModeManual;
+	bool manual6 = setup != NULL && setup->ipv6.mode == kModeManual;
+	r5_admin_enable_locked(fAddress4, manual4, unlocked);
+	r5_admin_enable_locked(fMask4, manual4, unlocked);
+	r5_admin_enable_locked(fRouter4, manual4, unlocked);
+	r5_admin_enable_locked(fApply4, manual4, unlocked);
+	r5_admin_enable_locked(fAddress6, manual6, unlocked);
+	r5_admin_enable_locked(fMask6, manual6, unlocked);
+	r5_admin_enable_locked(fRouter6, manual6, unlocked);
+	r5_admin_enable_locked(fApply6, manual6, unlocked);
 
 	// For a card that is on and gets its IPv4 address automatically: with a
 	// manual or Off IPv4 there is nothing to renegotiate. net_server restarts
 	// only IPv4 (DHCP); IPv6 stays as it is.
-	fRenegotiate->SetEnabled(setup->up && setup->ipv4.mode == kModeAuto);
+	r5_admin_enable_locked(fRenegotiate, setup != NULL && setup->up
+		&& setup->ipv4.mode == kModeAuto, unlocked);
 }
 
 
