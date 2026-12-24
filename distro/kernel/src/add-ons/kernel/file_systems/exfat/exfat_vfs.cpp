@@ -10,6 +10,7 @@
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+#include <file_cache.h>
 #include <vfs.h>
 #include <vm/vm_page.h>
 #include <vm/VMCache.h>
@@ -862,6 +863,13 @@ set_file_size(Inode* inode, off_t size, bool writeBack)
 		inode->ApplyCacheSize(oldSize);
 		if (writeBack)
 			inode->SetTimeKept(false);
+		if (size < oldSize) {
+			// The page writer can still have a page of the part that is gone.
+			// It must be done before the file can grow again, or it writes the
+			// old data over the new. It needs MetaLock() for that at most, so
+			// waiting here with WriteLock() is safe.
+			file_cache_wait_for_removed_pages(inode->FileCache());
+		}
 		if (size > oldSize)
 			status = clear_page_end(inode, oldSize, size);
 	}
