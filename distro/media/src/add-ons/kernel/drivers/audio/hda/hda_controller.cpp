@@ -15,6 +15,11 @@
 
 #include <algorithm>
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <util/AutoLock.h>
+// SPDX-SnippetEnd
 #include <vm/vm.h>
 
 #include "driver.h"
