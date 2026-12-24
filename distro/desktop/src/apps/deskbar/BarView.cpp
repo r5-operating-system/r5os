@@ -874,6 +874,10 @@ TBarView::PositionWindow(BRect screenFrame)
 			tracker.SendMessage(&notify, (BHandler*)NULL, 0);
 		}
 	}
+// SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	UpdateScreenEdge();
 // SPDX-SnippetEnd
 }

@@ -212,9 +212,7 @@ public:
 // SPDX-License-Identifier: MIT
 			// The edge of the screen this window keeps free (WorkArea.h);
 			// written with all windows locked.
-			void				SetReservedEdge(int32 edge, float margin)
-									{ fReservedEdge = edge;
-									  fReservedMargin = margin; }
+			void				SetReservedEdge(int32 edge, float margin);
 			int32				ReservedEdge() const
 									{ return fReservedEdge; }
 			float				ReservedMargin() const

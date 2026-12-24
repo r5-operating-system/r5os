@@ -107,12 +107,6 @@ Window::Window(const BRect& frame, const char *name,
 	fTransitionHide(0),
 	fOutlineCache(NULL),
 // SPDX-SnippetEnd
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	fReservedEdge(0),
-	fReservedMargin(0.0f),
-// SPDX-SnippetEnd
 	fDirtyRegion(),
 
 	fContentRegion(),
@@ -154,6 +148,12 @@ Window::Window(const BRect& frame, const char *name,
 
 	fWorkspacesViewCount(0)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	SetReservedEdge(0, 0.0f);
+// SPDX-SnippetEnd
+
 	_InitWindowStack();
 
 	// make sure our arguments are valid
@@ -932,6 +932,19 @@ Window::SetScreen(const ::Screen* screen)
 	//ASSERT_MULTI_WRITE_LOCKED(fDesktop->ScreenLocker());
 	fScreen = screen;
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+//!	The edge of the screen this window keeps free (R5_EDGE_*, WorkArea.h).
+void
+Window::SetReservedEdge(int32 edge, float margin)
+{
+	fReservedEdge = edge;
+	fReservedMargin = margin;
+}
+// SPDX-SnippetEnd
 
 
 const ::Screen*
