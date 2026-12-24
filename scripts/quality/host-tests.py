@@ -45,6 +45,8 @@ import struct
 import subprocess
 import sys
 
+import removed_pages
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 QUALITY = ROOT / "scripts" / "quality"
 
@@ -1355,6 +1357,8 @@ def main() -> int:
             binary = build_bfs(build, cc, cxx, args.jobs, result)
             if binary is not None:
                 run_bfs(binary, build, result)
+                removed_pages.run(sys.modules[__name__], build, cc, cxx,
+                    args.jobs, result)
         elif group == "installcore":
             build_installcore(build, cc, cxx, args.jobs, result)
         elif group == "scripts":

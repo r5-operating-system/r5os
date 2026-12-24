@@ -35,7 +35,11 @@ and UBSan and runs it:
   linker): the contents and the size are compared, also after a new mount.
   The same for a file that is cut to nothing first, with and without a size
   index, for a rename that has to move an attribute, and for a file that
-  `checkfs` removes.
+  `checkfs` removes. Then the old pages of a file that was cut
+  (`removed_pages.py`, `removed-pages.cpp`): BFS, FAT, ext2 and NTFS each run in
+  fs_shell with real threads, and a stand-in for the page writer writes the old
+  pages as late as it can. The new data has to stay. ext2 needs `mkfs.ext4`
+  (e2fsprogs) and is skipped without it.
 - **installcore**: every source in `distro/installcore` (shared with R5 Setup
   for Windows) compiles on Linux; a test in `distro/installcore/tests/*.cpp`
   is built against it and run. Skipped while the folder is not in the tree.
