@@ -8,6 +8,13 @@
 #define _AUDIO_CONTROL_INTERFACE_H_
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// before hmulti_audio.h: that includes <Debug.h>, which leaves the kernel's
+// ASSERT() as it is, but not the other way round
+#include <lock.h>
+// SPDX-SnippetEnd
 #include <USB3.h>
 #include <hmulti_audio.h>
 #include <usb/USB_audio.h>
