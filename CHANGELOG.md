@@ -18,7 +18,7 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **What changed.** The destructor asks `IsInitializing()` first, as `New()` and `Keep()` already do. The error is now "No space left on device". The other calls to the VFS vnode functions in BFS were read too: they are guarded, are not reached while a volume is made, or go through `get_vnode()`, which returns an error for a NULL volume. btrfs, FAT, NTFS and XFS do not use vnodes while they make a volume.
 
-**Tested.** Two new cases in the BFS host test (`scripts/quality/host-tests.py`), with 524 and 528 KB. Without the fix both fail, with it all thirteen BFS tests pass with the sanitizers and the leak check. By hand: 177 sizes around the limit, with block sizes of 1, 2, 4 and 8 KB, without a crash or a leak. `Inode.cpp` compiles for x86_64. Not built into an image, not run in R5.
+**Tested.** Two new cases in the BFS host test (`scripts/quality/host-tests.py`), with 524 and 528 KB. Without the fix both fail, with it all thirteen BFS tests pass with the sanitizers and the leak check. By hand: 177 sizes around the limit, with block sizes of 1, 2, 4 and 8 KB, without a crash or a leak. `Inode.cpp` compiles for x86_64. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** `mkfs -t bfs` on image files of 100, 300, 528, 600 and 1024 KB ends with an error and R5 keeps running; 2048 KB works and mounts. The old crash was not seen there.
 
 ## 2026-12-23 - BFS: a disk that refuses the log or metadata makes the volume read-only
 
