@@ -45,9 +45,11 @@ fi
 
 NVME=/dev/disk/nvme/0/raw
 VIRTIO=$(ls -d /dev/disk/virtual/virtio_block/*/raw 2> /dev/null | head -1)
-USB=$(ls -d /dev/disk/usb/*/0/raw 2> /dev/null | head -1)
-say "sleep disks: $NVME $VIRTIO $USB"
-for disk in "$NVME" "$VIRTIO" "$USB"; do
+# One of these is on a port of the computer, the other behind two hubs.
+USB=$(ls -d /dev/disk/usb/*/0/raw 2> /dev/null | sed -n 1p)
+USB2=$(ls -d /dev/disk/usb/*/0/raw 2> /dev/null | sed -n 2p)
+say "sleep disks: $NVME $VIRTIO $USB $USB2"
+for disk in "$NVME" "$VIRTIO" "$USB" "$USB2"; do
 	[ -e "$disk" ] || bad "a disk is missing"
 done
 say "sleep network: $(ls /dev/net 2> /dev/null | tr '\n' ' ')"
@@ -92,7 +94,7 @@ load() {
 # have begun before the sleep, so it has to be the second one from here.
 disks_work() {
 	broken=
-	for name in nvme virtio usb boot; do
+	for name in nvme virtio usb usb2 boot; do
 		want=$(($(cat /tmp/load-$name.count 2> /dev/null || echo 0) + 2))
 		waited=0
 		while [ ! -e /tmp/load-$name.failed ] && [ $waited -lt 60 ] \
@@ -117,10 +119,32 @@ all_back() {
 	return 0
 }
 
+# The other devices behind the hub are added again after a wake, as if they were
+# plugged in. That may take a while; the network card also needs an address.
+usb_devices_work() {
+	waited=0
+	while [ $waited -lt 60 ]; do
+		away=
+		ping -c 1 10.0.4.2 > /tmp/ping.txt 2>&1 || away="$away network"
+		ls /dev/audio/hmulti/usb/* > /dev/null 2>&1 || away="$away sound"
+		ls /dev/ports/usb* > /dev/null 2>&1 || away="$away serial"
+		if [ -z "$away" ]; then
+			say "sleep $1 usb network, sound and serial ok, after $waited s"
+			return
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	bad "$1: these USB devices do not work:$away"
+}
+
+usb_devices_work "before the first sleep:"
+
 rm -f /tmp/stop /tmp/load-*
 load nvme "$NVME" &
 load virtio "$VIRTIO" &
 load usb "$USB" &
+load usb2 "$USB2" &
 load boot /boot/system/var/log/sleep-test-file &
 
 round=1
@@ -150,6 +174,7 @@ while [ $round -le $ROUNDS ]; do
 			bad "round $round: no network $host: $(tail -1 /tmp/ping.txt)"
 		fi
 	done
+	usb_devices_work "round $round"
 	[ $round = 1 ] && say "shot sleep-1"
 	round=$((round + 1))
 done

@@ -929,7 +929,9 @@ qemu()
 				layer(kUSB, {
 					layer(kUSB),
 					layer(kUSB, {
-						sleeps("drivers/disk/usb_disk/driver_v1") }) })
+						sleeps("drivers/disk/usb_disk/driver_v1") }),
+					layer(kUSB, {
+						layer("drivers/network/usb_ecm/driver_v1") }) })
 			}) }) }),
 		layer(kPCI, { sleeps("busses/scsi/ahci/driver_v1", {
 			sleeps("busses/scsi/ahci/sim/driver_v1", { scsi_disk() }) }) }),

@@ -32,6 +32,11 @@ public:
 			// a transfer. RenkuOS a842555ed6.
 			status_t		SelectAlternate(size_t alternate);
 			status_t		ProgramClock();
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			void			RestoreClock();
+			// SPDX-SnippetEnd
 			uint8			ClockId() const { return fClockId; }
 			void			OnRemove();
 
