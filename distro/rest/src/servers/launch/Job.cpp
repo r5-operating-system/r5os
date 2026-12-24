@@ -113,6 +113,12 @@ void
 Job::SetEnabled(bool enable)
 {
 	fEnabled = enable;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (!enable)
+		CancelPendingLaunchData();
+// SPDX-SnippetEnd
 }
 
 
@@ -460,6 +466,39 @@ Job::SetLaunching(bool launching)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether a request for the launch data of this job gets an answer from the
+	job: it has been launched, or it is going to be.
+
+	A service is launched because somebody asks for it. A job is not; when it
+	is not being launched already, only its event can still do that. Whoever
+	asked for the welcome screen after it had quit (#5895), or for Sign in while
+	its target was not started (#5915), waited forever.
+*/
+bool
+Job::WillBeLaunched(ConditionContext& context) const
+{
+	if (IsLaunching() || IsLaunched() || IsService())
+		return true;
+
+	return !fHasEnded && Event() != NULL && CheckCondition(context);
+}
+
+
+/*!	Tells everyone who waits for the launch data that the job is not there,
+	unless it is being launched.
+*/
+void
+Job::CancelPendingLaunchData()
+{
+	if (!IsLaunching())
+		_SendPendingLaunchDataReplies();
+}
+// SPDX-SnippetEnd
+
+
 status_t
 Job::HandleGetLaunchData(BMessage* message)
 {
@@ -469,16 +508,6 @@ Job::HandleGetLaunchData(BMessage* message)
 
 	if (!IsEnabled())
 		return B_NOT_ALLOWED;
-
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-	// Only a new launch would answer the request, and a job is not started
-	// again by itself: whoever asked for the welcome screen after it had quit
-	// waited forever (#5895).
-	if (fHasEnded && !IsService() && !IsLaunching())
-		return B_NO_INIT;
-// SPDX-SnippetEnd
 
 	return fPendingLaunchDataReplies.AddItem(message) ? B_OK : B_NO_MEMORY;
 }

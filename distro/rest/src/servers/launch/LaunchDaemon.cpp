@@ -1088,6 +1088,13 @@ LaunchDaemon::_HandleGetLaunchData(BMessage* message)
 	} else
 		launchJob = false;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (reply.what == B_OK && !job->WillBeLaunched(*this))
+		reply.what = B_NO_INIT;
+// SPDX-SnippetEnd
+
 	bool ownsMessage = false;
 	if (reply.what == B_OK) {
 		// Launch the job if it hasn't been launched already
@@ -2497,6 +2504,11 @@ LaunchDaemon::_LaunchJob(Job* job, uint32 options)
 			}
 		} else {
 			fLog.JobSkipped(job);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			job->CancelPendingLaunchData();
+// SPDX-SnippetEnd
 
 			// job conditions not present, launch
 			while (BJob* dependantJob = job->DependantJobAt(0))

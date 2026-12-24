@@ -12,6 +12,27 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Install medium: Restart and Shut down in the bar of the welcome screen work
+
+**Problem.** On the install medium, Restart and Shut down in the bar at the top right did nothing, without a window or a message ([#5915](https://github.com/r5-operating-system/r5os/issues/5915)). Seen in QEMU on the images of 20 and 24 December.
+
+**Cause.** Deskbar first asks Sign in whether other people are signed in. To find Sign in, a program asks launch_daemon. Sign in is a job of a target that starts with Try R5, and launch_daemon kept the question until then. So Deskbar waited and never asked the registrar. For a service in that place launch_daemon already said "not there"; for a job it did not look. That was found by reading and with a host test. The waiting Deskbar itself was not looked at.
+
+This is most likely also why the recovery bar did nothing in build w25: the entry in `docs/changelog/2026-W50.md` says that the reason in the registrar was not found. Recovery has had its own way since then.
+
+**What changed.**
+
+- launch_daemon only keeps a question about a job when that job is being started, or when its target has started, its conditions are met and it waits for its event. Otherwise it answers at once that the job is not there. This replaces the narrower rule of #5895 for a job that has ended.
+- Who already waits gets that answer too when the job is turned off, or skipped because of its conditions.
+- After an installation, closing the installer's window restarts the computer. Shut down closes that window too, so it would have restarted. It now shuts down.
+- The installer does not open the welcome screen again when it is closed by a restart or a shut down.
+
+**Who else waited.** media_addon_server asks for Sign in when it starts, so on the welcome screen it stood still until Try R5, and in recovery for good. Settings, the host name, the network, repositories, the screen lock and `r5-machine-file` ask in the same way, but only run for a person who is signed in, or as root by hand. An application that is itself such a job, and is started in another way, asks for its own port and waited too. They all get an answer now, without a change of their own.
+
+**Limits.** A question about a job that waits for an event still waits for that event, as at every start for Sign in until the disks are mounted. When a job that another one requires cannot be started, a question about the second one still waits; no program asks for such a job. While the installer writes, Restart and Shut down first ask whether to stop the installation, and after that the shut down window waits for the person.
+
+**Tested.** New host test `scripts/test-launch-job.cpp` with the real `Job.cpp`, with ASan and UBSan; six of its checks fail with the rule of #5895. The changed files compile with the cross compiler. **Not tested yet:** in R5.
+
 ## 2026-12-23 - Shut down: a program that is still starting is not waited for until somebody clicks
 
 **Problem.** A restart while the welcome screen of a new disk was starting stayed at "The application "Deskbar" might be blocked on a modal panel" until somebody clicked ([#5895](https://github.com/r5-operating-system/r5os/issues/5895)). Seen in QEMU every time, with and without the change for #5887.
