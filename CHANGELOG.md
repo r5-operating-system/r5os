@@ -35,7 +35,259 @@ A service that does not start now shows "off". Three faults in net_server hid th
 - When sshd ended by itself, nothing noticed. net_server now waits for the process of such a service and sends the notice when it ends, also for a service that is started with the computer.
 - A service that got only some of its ports was dropped but kept them open, so a second try failed too.
 
-`Services.cpp`, `Services.h` and `NetServer.h` are now copies in `distro/rest`. **Tested:** the changed files compile with the cross compiler. **Not tested:** this second part was not in an image yet.
+`Services.cpp`, `Services.h` and `NetServer.h` are now copies in `distro/rest`. **Tested:** the changed files compile with the cross compiler. **In QEMU (lead, 24 Dec 2026):** Telnet and SSH show "on" right after Enable, Revert turns both off and is gray again, and SSH is still on after a restart. With a mistake in `sshd_config` it shows "off" after the restart. The address fields on Connections take a manual address, keep it after Apply, and Revert goes back to automatic. **Not tested:** a service that is stopped with `kill`, and the VPN and dial-up add-ons, which are not in the image.
+
+## 2026-12-24 - Settings: the list always scrolls visibly, and gray parts are gray (#5912)
+
+**Problem.** Four small faults, seen in QEMU: a text on Discovery with one word per line, a list at the left that sometimes had no scroll bar, spinner buttons on Display that stayed dark while the lock was closed, and date and time fields that did not look disabled.
+
+**Causes and changes.**
+
+- Discovery: the text about .local names shared a row with two buttons in a box a third of the page wide. It has a line of its own now, above the buttons.
+- The list at the left: `SettingsList` hid and showed its bar itself, in `UpdateScrollBar()`. That was called after a click in the list, a search and a resize, but not when a card on Home, a tag or `--page` opened a page and unfolded its category. The list is now in a `BOverlayScrollView`, as the lists on the pages, and that code is gone. The bar shows while the list scrolls and while the pointer is at its edge.
+- Display: `SpinnerButton::Draw()` works out a paler colour for a disabled button, but uses it only for the arrow styles. The plus and minus were always drawn in the normal text colour. They are gray now when the button is disabled, in every program, also at the end of a spinner's range.
+- Date and time: Haiku's `DateEdit` and `TimeEdit` never looked at `IsEnabled()` when they drew. `DateTimeEdit.cpp` is now a copy in `distro/rest`; a disabled field has the gray text and background of a `BTextControl`, and its arrows are gray too.
+
+**Tested.** The four changed files compile with the cross compiler. In QEMU (the lead), light and dark: the list and its scroll bar, the text on Discovery, the gray plus and minus, the gray date fields, and typing a date.
+
+**Added after that run, both seen in the dark mode:**
+
+- Display: dark strips behind "Arrangement" and the line beside it. The card gives its labels its own color, but the page set them back to the document color each time it was refreshed, for example when the lock opened. Those lines are gone. The labels on the other cards do not do this.
+- Tool tips, in every program: after a change from light to dark the text stayed black. `BTextToolTip` took the color once, when it was made. It now takes it each time the tip is shown, and when the colors change while it is shown. `ToolTip.cpp` is a copy in `distro/desktop` for this.
+
+**In QEMU (lead, 24 Dec 2026):** no strips on Display in the dark mode, with the lock closed and open, and light text in the tooltip of the lock after a change from light to dark.
+
+## 2026-12-24 - Memory given back while a file is read next to it no longer stops the computer
+
+**Problem.** The kernel could panic with "get_memory_map() called on unmapped memory!" when a program freed memory in one thread while another read a file into memory of the same area ([#5916](https://github.com/r5-operating-system/r5os/issues/5916)). Seen once in two installations in QEMU, on 24 December.
+
+**Cause.** When a piece is cut out of the middle of an area, `cut_area()` unmapped everything from the piece to the end of the area, and made the end an area of its own. The callers only wait until the piece itself is not wired. A buffer behind it could be in use by the disk, and had no mapping from then on. Haiku has the same fault. Cutting off the first or the last part of an area unmaps only that part and was right.
+
+An ordinary read does not reach this: the disk writes into the file cache, and the program gets a copy. It takes a read past the cache: a file opened with `O_NOCACHE`, a computer that is low on memory, or a live system, whose write overlay has no file cache.
+
+**What changed.**
+
+- Only the piece is unmapped. The end stays mapped, and its page mappings move to the new area. From RenkuOS `962d652ec4` (pull request 837, merged, by Ian Dumych, MIT).
+- `lock_memory_etc()`, `vm_wire_page()` and `vm_unwire_page()` look up the area again after they had to let go of the address space, because a split can move their wired range to the new area. From the same commit. The move of the wired ranges was in R5 already (8db6fe3f89).
+- Only the page mappings of the end are looked for. RenkuOS walks all mapped pages of the area for every cut. The walk now stops after as many entries as the end has pages; when there are more, those pages are looked up by address.
+- Cutting device memory in the middle no longer asks its cache to reserve memory. That call has no code for a device: a panic in a debug kernel, and undefined behaviour in a normal one. Haiku has the same fault.
+- A debug kernel checks that no wired range crosses the cut, as RenkuOS does.
+- The new area gets the cache type and the memory type of the old one. RenkuOS and Haiku leave both at zero. That did no harm while the end was unmapped. With the end mapped, deleting the second half of a cut frame buffer would look for pages that do not exist, and write-combined memory would not go back to write-back.
+
+**Not chosen: waiting until the end is not wired either.** A thread that waits for a shared mutex keeps its page wired for as long as it waits, so `munmap()` and `free()` could wait forever, also when the thread that must unlock the mutex is the one that frees. A program that keeps reading would hold them up as well; the RenkuOS commit says that was tried and blocked `munmap()` for minutes.
+
+**Limits.**
+
+- The work for one cut depends on the size of the end, not on the size of the area. As before, a piece near the start of a large area is expensive, because the pages of the end move to a new cache. The 4095 cuts of the test take 20 ms in total in QEMU, and took 21 ms before.
+- `unlock_memory_etc()` still looks in the cache for a wired page that is not mapped. `cut_area()` does not need it any more, but it is not shown that nothing else does.
+- On a processor without PAT, the memory type of the end of a cut device area is lost when its first part is deleted.
+- Pages that are being swapped in or out during a split are a fault of their own: [#5917](https://github.com/r5-operating-system/r5os/issues/5917).
+
+**Mistakes in the first version of this fix**, found by two independent reviews before it was merged: it walked all mapped pages for every cut, which could make `free()` very slow in a large heap with many holes, and it relied on cutting device memory while the call above was still there.
+
+**Tested.** `vm.cpp`, `VMArea.cpp` and `user_mutex.cpp` compile with the cross compiler for x86_64, with and without kernel asserts. The function that moves the mappings, taken from `vm.cpp` and run on the host with stand-ins for the page tables, put every mapping in the right list in 20000 random splits. New test `distro/tests/kernel/unmap_read_stress.cpp` with `scripts/unmap-read-guest.sh`: two threads read into the end of a 256 MB block while pieces of 2 MB are cut out of the middle and mapped back, for a private block, one after `fork()` and a shared one, with a check of all contents, and a page cut out of a clone of the frame buffer. With `holes` it cuts 4095 holes of 64 KB from the end to the start of a 512 MB block and prints the time; over 20 seconds is a failure. It compiles for R5, passes on Linux with a stand-in for `OS.h`, and reports wrong contents that were put in on purpose. **In QEMU (lead, 24 Dec 2026):** on an image from before the fix the test hits the same panic right after it starts. With the fix it runs for a minute without a panic and with the right contents: 86 rounds, 10750 cuts and 3777 reads in the private, the forked and the shared block. The 4095 holes take 20 ms in total, against 21 ms before. **Not tested:** cutting device memory, because the QEMU driver has no frame buffer that may be cloned. ARM64 and RISC-V were not compiled.
+
+## 2026-12-23 - Several threads can use setlocale() at the same time
+
+**Problem.** A program with several threads could stop with a double free in `ICUCollateData` ([#5620](https://github.com/r5-operating-system/r5os/issues/5620)). `setlocale()` had no lock at all, down to the ICU add-on of libroot: two threads could both delete the same collator, and a third could still be comparing strings with it. A program does not have to call `setlocale()` for this. libstdc++ switches the locale to "C" and back for every floating-point number it reads from a stream. Haiku has the same fault.
+
+**What changed.**
+
+- One `setlocale()` that changes something runs at a time. Asking for the name does not wait for it, because ICU asks for the name while a locale is being set.
+- The names of all categories change in one step. Before, another thread could read a mix and set that again later.
+- The names of locales and charsets are kept once each and never freed. What `setlocale()` and `nl_langinfo(CODESET)` return stays valid, also after the thread that asked has ended; the iconv library keeps such a pointer.
+- `mbrtowc()`, `strcoll()` and their relatives take no lock. The collator of each locale is made once and kept, so setting the locale again and again no longer makes a new one every time.
+- Several threads can be the first to use one "C" locale from `newlocale()`, for example with `strtod_l()`. Both made a backend for it, and one could use it half made. This was there before #5620 too.
+- `fork()` and `vfork()` wait until no thread is setting the locale or using the time zone, as they already did for the heap. The time zone code of 4d0f4411dd registered a fork hook that only reset its lock, so a child could get half of a change. Those hooks are gone.
+- `freelocale()` frees the converters of all threads. Haiku leaked one for every thread that had used the locale.
+- When memory runs out, asking for the name still works, `duplocale()` fails with `ENOMEM`, a collation that cannot be made leaves the old one in place, and a failed `uselocale()` or `newlocale()` leaves no pointer behind that `freelocale()` frees again.
+
+**Mistakes in the first versions of this fix**, found by two independent reviews before it was merged: the returned names died with their thread, a lock made `mbrtowc()` and `strcoll()` about 25 times slower with eight threads, the locks were reset in the child while the data could be half changed, and the leak above became 28 times larger.
+
+The compile check failed on this change although the system package built: `scripts/ci/compile-plan.py` asked for `ctype_loc_global.o`, a target of libroot's locale Jamfile that links one object into itself and that no build makes. The plan leaves such a target out now; over all 1446 Jamfiles it is the only one.
+
+The functions and their signatures did not change. The changed classes are private to libroot and its ICU add-on, which are always built together.
+
+**Limits.**
+
+- The locale still belongs to the whole program, as POSIX says. While libstdc++ reads a number, another thread can briefly see "C", and two such readings that overlap can leave "C" behind. That is in libstdc++, not in libroot.
+- The results of `localeconv()`, the names of days and months, the tables behind `isalpha()` and `MB_CUR_MAX` are still rewritten in place while another thread may read them. Nothing is freed there, so this gives a wrong character and not a crash.
+- A thread that is killed inside `setlocale()` leaves its lock taken. A signal handler that sets the locale or forks can wait forever when it interrupts one of the calls that take these locks: `setlocale()`, `duplocale()`, `localtime()`, `mktime()`, `tzset()`, and `strcoll()` when it is the thread's first call that needs the locale.
+- `fork()` can wait forever in a program that replaces `malloc()` and takes its locks in the prepare hook of `pthread_atfork()`: the locale locks are taken after those hooks, and another thread can hold one while it waits for that `malloc()`.
+- `fork()` does not wait for other threads that are inside ICU for something else, such as opening a converter, or that are loading the ICU add-on for the first time. A child from that moment can get a half loaded add-on.
+- Not every failure is reported, as in Haiku: `setlocale()` of one category that fails returns the name that is still set and not NULL, and `newlocale()` returns a locale without the categories that failed.
+
+**Tested.** `scripts/test-setlocale-race.sh` runs the real source files on the host with a stand-in for ICU, under ThreadSanitizer and AddressSanitizer: threads that set, ask, compare and copy, 300 children of `fork()` meanwhile, names used after their thread ended, 1000 locales made and freed, one "C" locale that eight threads start to use together, and 41 allocations that fail in turn. All pass. The first version fails every one of these, and Haiku's files fail with the double free. Time per call on the host, with 1 and with 8 threads; ICU's own work is not in it:
+
+| | `mbrtowc()` | `strcoll()` | `strcoll()`, C locale |
+|---|---|---|---|
+| before the fix | 13 / 24 ns | 15 / 26 ns | 12 / 23 ns |
+| first version | 26 / 597 ns | 29 / 927 ns | 21 / 429 ns |
+| now | 13 / 22 ns | 12 / 23 ns | 11 / 21 ns |
+
+All changed files, and the add-on's other files, compile with the cross compiler. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day), four processors:** `scripts/setlocale-race-guest.sh`, with the real ICU, `fork()` and `vfork()`: 338542 rounds, 0 failures, and no more memory after 300 freed locales. The real `mbrtowc()` takes 32 ns with one thread and 139 ns with eight, `strcoll()` 107 and 464 ns. The first image build stopped at `locks.h`: the Jamfile of the locale folder did not look in the shared headers. **Not tested:** changing the language, and the same times on an older image. The time conversion's part of `fork()` is only a stand-in in the host test.
+
+## 2026-12-23 - Shut down: a program that is still starting is not waited for until somebody clicks
+
+**Problem.** A restart while the welcome screen of a new disk was starting stayed at "The application "Deskbar" might be blocked on a modal panel" until somebody clicked ([#5895](https://github.com/r5-operating-system/r5os/issues/5895)). Seen in QEMU every time, with and without the change for #5887.
+
+**Cause.** Two faults together. The log shows that Deskbar started after the restart was asked for.
+
+- The registrar put every program that started during a shut down on the list of user applications. For those it waits for the person when they do not quit in 3 seconds and have a modal window. Deskbar always has one, the hidden window of the application switcher. A system application is asked to quit too, but is not waited for.
+- Deskbar tells the welcome screen that the bar is there, and asks launch_daemon where the welcome screen is. That had already quit for the restart. For a job that has ended, launch_daemon kept the question until the job would start again, which it did not. So Deskbar never got to the request to quit. That it stood at this call was found by reading, not measured; the bar on the screen and the log fit.
+
+Haiku has both.
+
+**What changed.** The registrar puts a program that starts during a shut down on the list it belongs to, as it does with those that run already. launch_daemon answers at once that a job that has ended is not there. A service is still started when it is asked for, and a job that is starting is still waited for.
+
+**Limits.** A question about a job that has never run still waits until it runs. The hidden window of the application switcher still counts as a modal window.
+
+**Tested.** The files compile with the cross compiler, and the host test of the launch log passes. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** `scripts/early-shutdown-root.sh` over seven starts, no FAIL; start 6 restarts in those seconds, without a click. An ordinary restart from the Deskbar with an unsaved document still asks about it, and restarts.
+
+## 2026-12-23 - Packages: the setup after an install is done again when it was cut off
+
+**Problem.** At the first start after an install, package_daemon sets up all packages: settings files, users and groups, and scripts. The file that asks for this was removed before the work began, so that a package that fails could not cause a loop. When the computer went off or restarted during the work, it was never done ([#5887](https://github.com/r5-operating-system/r5os/issues/5887)). Haiku does the same.
+
+**What changed.** The file `FirstBootProcessingNeeded` is removed when the work is done. Before each attempt the number of the attempt is written in it, and is on the disk before the work begins. After three attempts that did not end, package_daemon gives up and logs it. An attempt that ends with an error is also tried again at the next start; it was not before. The file is read and written without following links, because the folder of a person's own packages belongs to that person.
+
+**Limits.** A script of a package can run more than once; that already happens at every update of a package. A script that ends with an error does not count as a failed attempt, as before. A settings file that was half copied when the power went is not repaired. Each attempt that was cut off leaves an empty `transaction-N` folder.
+
+**Tested.** `scripts/test-first-boot-file.cpp` on Linux, with ASan and UBSan: the count, the installer's text, an empty file, links and a pipe. In QEMU the log said that the work was done. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** work that is cut off is done again, and after three attempts it gives up. The first version of the script never saw the file, because it looked before package_daemon had read the packages; it now waits for the first attempt to be counted.
+
+## 2026-12-23 - Shut down: restarting very early in the start no longer hangs
+
+**Problem.** A restart from a launch job, while the splash was still there, left QEMU on the splash ([#5887](https://github.com/r5-operating-system/r5os/issues/5887)). The power button takes the same way.
+
+**Cause.** Found by reading the code. For its window, the shut down asked for a connection with app_server on the registrar's main thread, without a time limit. While app_server is starting, it waits for an answer of that same thread. launch_daemon does too, and it is asked first where app_server is. Then nothing starts any more, and nothing shuts down. Haiku has the same code.
+
+**What changed.** The connection is made on the shut down's own thread, so the registrar goes on answering. It is only made when app_server has completed its registration. Before that the computer shuts down without the window, and the log says so.
+
+**Limits.** Without a window there is no question either: a shut down that asks first goes ahead when app_server is not up yet. That was already so when there was no app_server. An app_server that is registered but no longer answers still holds the shut down, as before.
+
+**Tested.** By the lead in QEMU, in a local build, with the first version of `scripts/early-shutdown-root.sh`. The build without this change hung at the first restart, for good. The build with it restarted twice in a row while app_server was not up yet, and the log said so. The third restart waited for a click on both builds: that is [#5895](https://github.com/r5-operating-system/r5os/issues/5895), in its own entry.
+
+## 2026-12-23 - Power Kit: a late hold can always be released, and a hold does not stall a window
+
+**Problem** ([#5596](https://github.com/r5-operating-system/r5os/issues/5596)). `r5_power_hold()` waited half a second for the power service. After that it said the hold had failed, but the request was still in the service's port. The service then took the hold, and the program had no number to release it with, so the screen stayed on until the program quit. A release could time out in the same way.
+
+The half second was also a real stall. Every hold first asked the service's looper for the admin port, and that looper also switches displays and tells the watchers. The thread that keeps the list of holds is quick, but was only asked after that.
+
+**What changed.**
+
+- The library chooses the number of a hold and sends it along. The service keeps a hold by program and number.
+- Once a request is in the port it will be carried out, in order. A late answer is therefore `B_OK` with a valid number, and a release always comes after its hold. After an error nothing is held.
+- The library finds the admin port in the service's own list of ports, without the looper, and keeps it for the next call. A call waits at most 50 ms for the answer.
+
+No function changed its signature, and a request without a number still works as before.
+
+**Limits.** When the answer is late, a program does not hear that it went over the limit of holds. When the port itself is full (16 requests waiting), a call still fails after 50 ms; a release can then be sent again with the same number.
+
+**Tested.** `scripts/test-power-holds.sh` runs the service's list on the host: 11 checks pass. The library, the service and the other users of `R5AdminWire.h` that were compiled (`R5Admin.cpp`, `EventStream.cpp`, `Input.cpp`) pass the cross compiler; `MidiRoster.cpp` was not compiled. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** `scripts/power-hold-root.sh`, which suspends the service's threads and measures each call: all 14 lines PASS. **Not tested:** on hardware.
+
+## 2026-12-23 - USB: a keyboard could go dead when it was closed while it was read
+
+**Problem.** In QEMU the USB keyboard went dead after the first sign-in, once in four starts. A second keyboard that was plugged in then worked at once, and the log said nothing ([#5885](https://github.com/r5-operating-system/r5os/issues/5885)).
+
+**Cause.** A fault in the UHCI driver, which Haiku has too. A new transfer was put in the driver's list, the lock was released, and only then its queue head was linked into the schedule of the controller. When the device was closed in between, the canceled transfer was taken out of a queue it was not in yet, and freed. After that the freed memory was linked into the schedule. It worked until that memory was used again: then the controller no longer reached the transfers that were queued behind it.
+
+**What changed.** The transfer goes into the list and into the schedule under one hold of the lock. EHCI had the same fault and has the same fix. In OHCI nothing was freed too early, but a transfer could still run after it was canceled; that is fixed as well, also for isochronous transfers. XHCI already did it right.
+
+**Limits.** That this fault is what happened in that QEMU run is not proven: it was seen once, and its log is gone. The fault explains everything that was seen. What closed the keyboard at that moment was not found; input_server closes and opens it again when a device shows up twice at the start.
+
+**Tested.** `scripts/test-uhci-transfers.sh` runs the real `uhci.cpp` on Linux against a small model of the controller, and closes the keyboard at that moment. With the old file the keyboard sends 0 of 50 reports, the tablet and a second keyboard all 50. With the new file all three send 50, also under ASan and UBSan. By the lead in QEMU, in a local build with UHCI and with OHCI: sign in, type, a second keyboard in and out ten times, typing on both works. With EHCI the second keyboard loses keys, also without this change ([#5894](https://github.com/r5-operating-system/r5os/issues/5894)). **24 Dec 2026 (lead, QEMU):** 24 MB written to a USB disk and read back, again and again, while a keyboard is plugged in and out. EHCI: 12 rounds, no fault. OHCI: one run of 12 rounds had faults, two later runs (12 and 40 rounds) had none. A build of 20 December, without this change, also fails some writes there and logs the same error, so it is older than this change; noted at [#5893](https://github.com/r5-operating-system/r5os/issues/5893).
+
+## 2026-12-23 - Date and time: the clock stays right while the computer runs
+
+**Problem.** With "Set the time automatically" on, R5 asked a time server only when the network first came up ([#5668](https://github.com/r5-operating-system/r5os/issues/5668)). A computer that stays on for days drifts.
+
+**What changed.**
+
+- The job `update-time` (`data/launch/r5-time`) now also runs every four hours, and when the network comes back. Its conditions are tested each time, so it does nothing while automatic time is off or there is no network.
+- launch_daemon has a new event for launch files, `interval <seconds>` (at least 60), next to `network_available`. It works in a person's own launch files too. Looked at first: launch_daemon's events (none is timed), `BMessageRunner` (needs the registrar, which starts later), and the power service and Login (neither has to do with the time servers).
+- `network_available` now comes at the start of the system. launch_daemon asked the kernel to report network changes before anything had opened a socket. The kernel can only do that once the network stack is loaded, which the first socket does, so the request failed, and nobody looked at the result. The job for the time sync (#5196) therefore did not run at the start in QEMU, and that was never seen, because its entry says it had not been run. The watcher now opens a socket first, and a failure is in the syslog. Haiku has the same fault.
+- A condition in a block of a launch file keeps all its arguments. launch_daemon made one condition of each argument, so `setting <file> "synchronize at boot"` inside `or { }` became two conditions without a field, and neither could hold for the file that Time writes. The sync only ran while that file did not exist yet, and the first sync makes it. With an empty file the job ran although automatic time was off, because an empty name was found in every text file. Directly after `if` and `not` it was right. Haiku has the same fault; no other launch file in this repository uses `setting`. `file_exists <a> <b>` inside `or { }` now means both files, as it does everywhere else; no launch file here had that either.
+- The `setting` condition frees the text file it read. It lost that memory on every test, and the conditions are now tested much more often.
+- When one event of a job cannot be registered (an `interval` that is too short), the job is dropped. Its other events stayed known to the watchers and pointed to deleted memory; they are taken back now. Two faults on that path are gone too: the three watchers kept a pointer to themselves after they were deleted, and an external event was never found again.
+- `Time --update --retry`, which the job uses, tries again after 5, 15 and 40 seconds. When a cable or Wi-Fi comes back, the address or the name server can be a moment later.
+- `Time --update` no longer writes back the settings it read before it asked the server. A change made on the Date and time page in the meantime would have been undone.
+- The NTP client only accepts an answer from the server it asked, to that question, and from a server that has the time (audit finding N15). Before, any packet on that port could set the clock.
+- A sync by the system sets the clock to the microsecond, as Haiku does. It was rounded to whole seconds, so each sync could have moved the clock by up to half a second.
+- The page shows the latest sync when it is opened again.
+
+**Limits.** The four hours count from the start of the computer. A large jump of the clock is still accepted when the server says so; there is no authentication (NTS).
+
+**Tested.** On the host: `scripts/test-ntp-client.sh`, nine answers from a server in the test, of which only the good one sets the clock. The changed files compile with the cross compiler. **First run in QEMU (lead):** the job never started, neither at the start nor after the network came back, while `Time --update` by hand worked. That is the `network_available` fault above. **Second run in QEMU (lead):** the sync at the start worked, but not the one after the network came back, and with an emptied settings file the clock was set. That is the fault with the arguments above. `scripts/test-launch-conditions.sh` now reads the launch file with launch_daemon's own parser and conditions on the host: 20 cases pass, and eight of them fail with Haiku's two files, in the same way as in QEMU. The test scripts also kept their notes in `/var/tmp`, which R5 does not have, and one check printed PASS and FAIL together because of it. **Third run in QEMU (lead, one image with the six service fixes of this day):** `scripts/clock-sync-guest.sh`, two starts, no FAIL. The sync at the start wrote its time, the clock was right again after the network came back, it was left alone while automatic time was off, and right again with it on. `interval 60` ran 3 times in about 200 seconds. **Not tested:** the four hours themselves, and Wi-Fi.
+
+## 2026-12-23 - MediaPlayer: closing the window no longer leaves the video view in use
+
+**Problem.** The question in [#5641](https://github.com/r5-operating-system/r5os/issues/5641) was whether `NodeManager` can use the peak listener after its window is gone. Traced: it cannot. `_SetUpAudioNodes()` is only reached through `Controller::SetTo()`, which holds the controller's lock from start to end, and the window clears the pointer under that same lock before it deletes the view.
+
+The pointer next to it was not cleared. `Controller` kept its `VideoView` after the window had deleted it, and went on until it handled `B_QUIT_REQUESTED`. A next file, a subtitle or a change of the play state that was still in its queue then used deleted memory. Haiku has the same fault.
+
+**What changed.** The window also clears the video view under the lock, and the controller works without one. The question whether overlay is active, which the info window asks from its own thread, now takes the lock too.
+
+**Tested.** Both files compile with the cross compiler. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** MediaPlayer opened and closed 25 times. **Not tested:** a video with subtitles, two players, and the info window. The crash is a race and was found by reading; it was never seen, so this run does not prove that it is gone.
+
+## 2026-12-23 - Programs started without PATH find other programs
+
+**Problem.** `timeout 5 head -c 512 FILE` read nothing in a job that ran as root ([#5575](https://github.com/r5-operating-system/r5os/issues/5575)). `timeout` was not at fault. A job of the launch daemon has no `PATH` in its environment. The shell then uses its own default, finds `timeout`, and does not pass that default on. `timeout` starts `head` with `execvp()`, and that found nothing at all without `PATH`. Haiku has the same behaviour; Linux falls back to a standard path.
+
+**What changed.** Without `PATH`, `execvp()`, `execvpe()`, `execlp()` and `posix_spawnp()` look in the standard folders: `/boot/system/non-packaged/bin`, `/bin`, `/boot/system/apps` and `/boot/system/preferences`. That is the list `confstr(_CS_PATH)` already gave and the runtime loader already used. An empty `PATH` stays empty.
+
+**Limits.** `strace` and the debugger kit search `PATH` with their own code and still need it. The exit code of the first run was not kept, so that it was 127 there is a conclusion from the code.
+
+**Tested.** `image.cpp` compiles with the cross compiler. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** `scripts/exec-default-path-guest.sh`: 7 of 7 PASS. **Not tested:** the same script on an older image, where its lines "without PATH" would show the cause.
+
+## 2026-12-23 - Recovery, first boot and the installer get the normal environment
+
+**Problem** ([#5538](https://github.com/r5-operating-system/r5os/issues/5538), after #5530). The launch targets `recovery`, `first_boot` and `installer` had no `env` line, so their programs started without `PATH`, `LIBRARY_PATH`, `ADDON_PATH`, the locale and the `XDG_*` folders. The script `r5-vbox-shares`, which Login starts as root, had no `PATH` either.
+
+**What changed.** The three targets read `/system/boot/SetupEnvironment`, as the target `desktop` does. They run as root. For root that script takes root's own home (`/boot/system/var/root`) and never reads a person's `UserSetupEnvironment`, which is what is wanted here. `r5-vbox-shares` now sets a `PATH` with only the system's programs. It does not go through `r5-desktop`: mounting takes root, and `r5-desktop` gives up root.
+
+**Limits.** The values are read once, when the first job of a target starts. After Cancel in the installer, another language on the welcome screen does not change the `LC_*` values of a second start; the language of the windows does not depend on them.
+
+**Tested.** Both scripts pass `sh -n`; the rest was read from the code. **First run in QEMU (lead):** the welcome screen comes up, Install R5 goes to the disk page, and the normal start works. The check of the values itself, `scripts/launch-target-env-root.sh`, proved nothing. It wrote its jobs to `settings/launch`, a folder that a fresh image does not have, and which the launch_daemon of the system reads. The targets belong to the session of uid 0, which reads `settings/user_launch`. It also started a job whose target was not started; launch_daemon skips such a job and still answers that it worked. The script now uses the right folder, turns the programs of the targets off, starts the targets, and shows what launch_daemon says when a job does not run. **Second run in QEMU (lead, one image with the six service fixes of this day):** 18 PASS for the three targets, no FAIL. **Not tested:** the recovery partition itself, and the shared folder in VirtualBox.
+
+**Found, not repaired.** A restart from a launch job very early in the first start left QEMU on the splash; the script now waits a minute. By reading the code, the registrar can wait for itself when a shut down is asked before app_server is up. That is for an issue of its own.
+
+## 2026-12-23 - Network: reading the route table while it changes no longer crashes
+
+**Problem.** `net_server` stopped in the debugger once at start-up on 3 December ([#4838](https://github.com/r5-operating-system/r5os/issues/4838)), without a backtrace. The start-up code was read for races. One crash could be proven. `BNetworkRoute::GetRoutes()` asks how large the route table is and then reads it. When a route went away in between, the kernel filled only the start of the buffer, and the code took the rubbish after it for routes and followed its pointers. Since #5759 `net_server` asks for the default gateway each time it writes the name servers, which happens while IPv4 and IPv6 are still being set up. Settings, Connections and the Wi-Fi Kit ask it too. Haiku has the same fault.
+
+**This is not the crash of 3 December:** `net_server` did not read the route table then. That one is still unexplained, and the issue stays open.
+
+**What changed.** The buffer is cleared, and an entry without an interface name ends the list. When routes were added in between, the table is asked again, at most five times, instead of reporting no gateway. The `route` command had the same fault and also stops at the end of the list. `NetworkRoute.cpp` and `route.cpp` are now R5 copies in `distro/rest`.
+
+**Also read, nothing found:** the start and stop of the DHCP, SLAAC and DHCPv6 threads and of their looper, the services list and its listener thread, the mDNS thread and its watcher, and the interface list, whose size the kernel does report.
+
+**Tested.** `scripts/test-route-list.sh`, a host test with the real `NetworkRoute.cpp`: the old code crashes when a route goes away, the new code passes all 7 checks. Both files compile with the cross compiler. **In QEMU (lead, 23 Dec 2026, one image with the six service fixes of this day):** the network gets its address, and the address and the route are right. **Not tested:** a route that goes away while R5 lists the routes, which only the host test does.
+
+## 2026-12-23 - JSON: emoji and damaged text are read and written correctly
+
+**Problem.** Found while review writing for Appsolutely was built, in Haiku's `libshared.a`:
+
+- `BJsonTextWriter` wrote a character above U+FFFF, such as an emoji, as five or six hex digits and then sent only the first four. The reader got another character, and the terminating zero went one or two bytes past `fUnicodeAssemblyBuffer`.
+- The same loop decoded UTF-8 without looking at the length: a text that ends in the middle of a character was read past its end, and a quote after a broken character was swallowed.
+- `BJson::Parse()` did not join a surrogate pair: `\ud83d\ude00` became two halves of three bytes, which is not valid UTF-8.
+
+**What changed.** Copies of Haiku's files in `distro/rest/src/kits/shared`:
+
+- `JsonTextWriter.cpp` writes a character above U+FFFF as a UTF-16 surrogate pair. Bytes that are not UTF-8 become one `\ufffd`, together with the continuation bytes after them, and nothing past the end of the text is read. The check is `UTF8NextCharLen()` from Haiku's `utf8_functions.h`, plus overlong forms, surrogates and values above U+10FFFF.
+- `Json.cpp` joins a high and a low surrogate that follow each other into one character. A surrogate without its other half becomes U+FFFD; the text is not refused.
+
+**Who uses it.** The writer: only HaikuDepot's `WebAppInterface.cpp`, and the copy of it in Appsolutely. The parser: these two programs, the Online Accounts Kit, the update service and `BGeolocation`. The classes are in a static library, so a program gets the fix when it is linked again.
+
+**Limit.** The parser does not check text that is in the JSON as plain UTF-8 bytes; those are passed on as they are.
+
+**Tested.** Two new cases in `JsonTextWriterTest` and four in `JsonToMessageTest` (`distro/rest/src/tests/kits/shared`). On Linux, with AddressSanitizer, Haiku's host `libbe`, a stand-in for the CppUnit macros and the two `BUnicodeChar` calls copied: these two tests, `JsonEndToEndTest` and `JsonErrorHandlingTest` pass, 42 cases. They cover a pair, a half without the other, a pair cut in two at every place by the input or by a growing buffer, and text that is written and read back. With the old files the pair tests fail and the damaged text reads out of bounds. The files also compile with the R5 cross compiler. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** the image builds, starts and runs. **Not tested:** the unit tests in R5 itself, and the programs above with a server.
+
+## 2026-12-24 - BFS: making a volume on a disk that is just too small says so
+
+**Problem ([#5867](https://github.com/r5-operating-system/r5os/issues/5867)).** On a disk only a little larger than the BFS log there is room for a new inode, but not for its B+tree. `~InodeAllocator()` then called `remove_vnode()` for that inode. A volume that is still being made is not mounted, so the VFS got a NULL volume and read from it. Old Haiku code. Seen on the host with disks of 524 and 528 KB; the kernel has the same read, which was not tried.
+
+**What changed.** The destructor asks `IsInitializing()` first, as `New()` and `Keep()` already do. The error is now "No space left on device". The other calls to the VFS vnode functions in BFS were read too: they are guarded, are not reached while a volume is made, or go through `get_vnode()`, which returns an error for a NULL volume. btrfs, FAT, NTFS and XFS do not use vnodes while they make a volume.
+
+**Tested.** Two new cases in the BFS host test (`scripts/quality/host-tests.py`), with 524 and 528 KB. Without the fix both fail, with it all thirteen BFS tests pass with the sanitizers and the leak check. By hand: 177 sizes around the limit, with block sizes of 1, 2, 4 and 8 KB, without a crash or a leak. `Inode.cpp` compiles for x86_64. **In QEMU (lead, 24 Dec 2026, one image with the fixes of this day):** `mkfs -t bfs` on image files of 100, 300, 528, 600 and 1024 KB ends with an error and R5 keeps running; 2048 KB works and mounts. The old crash was not seen there.
 
 ## 2026-12-23 - BFS: a disk that refuses the log or metadata makes the volume read-only
 

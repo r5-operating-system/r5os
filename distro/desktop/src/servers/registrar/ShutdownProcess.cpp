@@ -771,9 +771,6 @@ ShutdownProcess::Init(BMessage* request)
 	if (fInternalEventSemaphore < 0)
 		RETURN_ERROR(fInternalEventSemaphore);
 
-	// init the app server connection
-	fHasGUI = Registrar::App()->InitGUIContext() == B_OK;
-
 	// start watching application quits
 	status_t error = fRoster->AddWatcher(this);
 	if (error != B_OK) {
@@ -881,10 +878,41 @@ ShutdownProcess::MessageReceived(BMessage* message)
 				B_PRId32 "\n", team);
 
 			// add the user app info to the respective list
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Every application went to the user applications here. A system
+			// application that was still starting, such as Deskbar, was then
+			// waited for until somebody clicked (#5895).
 			{
 				BAutolock _(fWorkerLock);
-				fRoster->AddAppInfo(fUserApps, team);
+				if (fUserApps.InfoFor(team) != NULL
+					|| fSystemApps.InfoFor(team) != NULL
+					|| fBackgroundApps.InfoFor(team) != NULL) {
+					break;
+				}
+
+				AppInfoList userApps;
+				AppInfoList systemApps;
+				AppInfoList backgroundApps;
+				TeamHash vitalApps;
+				if (fRoster->GetShutdownApps(userApps, systemApps,
+						backgroundApps, vitalApps) != B_OK) {
+					fRoster->AddAppInfo(fUserApps, team);
+				} else if (systemApps.InfoFor(team) != NULL)
+					fRoster->AddAppInfo(fSystemApps, team);
+				else if (backgroundApps.InfoFor(team) != NULL)
+					fRoster->AddAppInfo(fBackgroundApps, team);
+				else if (userApps.InfoFor(team) != NULL)
+					fRoster->AddAppInfo(fUserApps, team);
+
+				// The worker reads the vital ones without the lock later on.
+				if (fCurrentPhase <= USER_APP_TERMINATION_PHASE
+					&& vitalApps.Contains(team)) {
+					fVitalSystemApps.Add(team);
+				}
 			}
+// SPDX-SnippetEnd
 			break;
 		}
 
@@ -1403,6 +1431,23 @@ ShutdownProcess::_WorkerDoShutdown()
 	bool synchronous;
 	if (fRequest->FindBool("synchronous", &synchronous) == B_OK && !synchronous)
 		_SendReply(B_OK);
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Init the app server connection. This was in Init(), on the registrar's
+	// main thread, and waits without a limit: for app_server, and for
+	// launch_daemon, which names its port. Both ask the registrar's main
+	// thread for something while they start a program, so early in the start
+	// all three waited for each other (#5887). Until app_server is
+	// registered there is no window.
+	if (fRoster->IsAppRegistered("application/x-vnd.Haiku-app_server"))
+		fHasGUI = Registrar::App()->InitGUIContext() == B_OK;
+	else {
+		syslog(LOG_INFO, "registrar: app_server is not up, shutting down "
+			"without a window\n");
+	}
+// SPDX-SnippetEnd
 
 	// ask the user to confirm the shutdown, if desired
 	bool askUser;
