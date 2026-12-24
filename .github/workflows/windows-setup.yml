@@ -642,8 +642,24 @@ jobs:
           if ($env:ROOM_DISK_NUMBER -eq $old) {
             throw "the disks did not swap numbers"
           }
-          $env:ROOM_WIN = (Get-Volume -FileSystemLabel WINDOWS).DriveLetter
-          $env:ROOM_TAIL = (Get-Volume -FileSystemLabel WINRE).DriveLetter
+          # Only on this disk: a label is compared without case, so WINDOWS
+          # is the runner's own C: ("Windows") too.
+          foreach ($try in 1..20) {
+            $volumes = Get-Partition -DiskNumber $env:ROOM_DISK_NUMBER |
+              Where-Object DriveLetter | Get-Volume
+            $env:ROOM_WIN = ($volumes |
+              Where-Object FileSystemLabel -eq WINDOWS).DriveLetter
+            $env:ROOM_TAIL = ($volumes |
+              Where-Object FileSystemLabel -eq WINRE).DriveLetter
+            if ("$($env:ROOM_WIN)$($env:ROOM_TAIL)" -match '^[A-Z]{2}$') {
+              break
+            }
+            Start-Sleep -Seconds 1
+          }
+          "Now $($env:ROOM_WIN): and $($env:ROOM_TAIL):"
+          if ("$($env:ROOM_WIN)$($env:ROOM_TAIL)" -notmatch '^[A-Z]{2}$') {
+            throw "the volumes of the test disk have no letters"
+          }
           ./build/r5-room.exe undo $roomJournal
           if ($LASTEXITCODE -ne 0) { throw "undo failed" }
           ./build/r5-state.exe done
@@ -655,15 +671,7 @@ jobs:
           # The uninstall without a journal: the two partitions again, R5
           # in Installed apps, then remove finds the pair, C: grows back.
           ./build/r5-room.exe make $env:ROOM_WIN 4096 room2.journal
-          if ($LASTEXITCODE -ne 0) {
-            # Windows logs which file it cannot move (event 259).
-            Get-WinEvent -MaxEvents 3 -FilterHashtable @{
-              LogName = "Application"; Id = 259 } -ErrorAction Continue |
-              Format-List TimeCreated, Message | Out-String -Width 200
-            Get-PartitionSupportedSize -DriveLetter $env:ROOM_WIN |
-              Format-List SizeMin, SizeMax | Out-String
-            throw "make (2) failed"
-          }
+          if ($LASTEXITCODE -ne 0) { throw "make (2) failed" }
           Remove-Item room2.journal
           ./build/r5-state.exe register build/r5-check.exe 10737418240
           if ($LASTEXITCODE -ne 0) { throw "register failed" }

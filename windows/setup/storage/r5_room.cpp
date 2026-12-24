@@ -469,6 +469,19 @@ usage(const char* name)
 }	// namespace
 
 
+/*!	The drive letter \a text is, or 0. Nothing may follow it: this tool
+	changes disks, so "C G" is not C.
+*/
+static char
+drive_letter(const char* text)
+{
+	char letter = text[0];
+	if (letter >= 'a' && letter <= 'z')
+		letter = letter - 'a' + 'A';
+	return letter >= 'A' && letter <= 'Z' && text[1] == '\0' ? letter : '\0';
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -489,10 +502,8 @@ main(int argc, char** argv)
 		return undo(storage, argv[2]);
 
 	if (strcmp(command, "remove") == 0 && argc == 3) {
-		char letter = argv[2][0];
-		if (letter >= 'a' && letter <= 'z')
-			letter = letter - 'a' + 'A';
-		if (letter < 'A' || letter > 'Z') {
+		char letter = drive_letter(argv[2]);
+		if (letter == '\0') {
 			usage(argv[0]);
 			return 2;
 		}
@@ -505,11 +516,9 @@ main(int argc, char** argv)
 		return 2;
 	}
 
-	char letter = argv[2][0];
-	if (letter >= 'a' && letter <= 'z')
-		letter = letter - 'a' + 'A';
+	char letter = drive_letter(argv[2]);
 	int64_t r5Wanted = atoll(argv[3]) * kMiB;
-	if (letter < 'A' || letter > 'Z' || r5Wanted <= 0) {
+	if (letter == '\0' || r5Wanted <= 0) {
 		usage(argv[0]);
 		return 2;
 	}
