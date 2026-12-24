@@ -13,7 +13,10 @@ HAIKU_MULTIPLE_LOCALIZED_TARGETS on $(SUBDIR) = 1 ;
 
 # Connections and Discovery use the address field, the link speed and the
 # service add-on classes of the Network program, unchanged
-# (src/preferences/network, src/bin/network/ifconfig).
+# (src/preferences/network, src/bin/network/ifconfig). The field and the
+# classes are in libr5networksettings.so, which the network settings add-ons
+# link too. They cannot be in the Discovery page: the runtime loader does not
+# look in an add-on for the symbols of another add-on (issue #5911).
 UsePublicHeaders [ FDirName add-ons network_settings ] ;
 SubDirHdrs $(HAIKU_TOP) src preferences network ;
 SubDirHdrs $(HAIKU_TOP) src bin network ifconfig ;
@@ -53,6 +56,23 @@ Application Settings :
 	: be tracker translation shared libr5icons.so libr5ui.so libr5admin.so
 		[ TargetLibstdc++ ] localestub
 	: Settings.rdef
+	;
+
+# The page index in the background (issue #5695): the same loading as
+# Settings without a window, as a background program of its own so the
+# registrar does not count it as opening Settings in Recent.
+Application settings-index :
+	SettingsIndexApp.cpp
+	SettingsWindow.cpp
+	SettingsManager.cpp
+	SettingsStorage.cpp
+	SettingsHost.cpp
+	HomeView.cpp
+	SettingsFont.cpp
+	SettingsIcon.cpp
+	: be tracker translation shared libr5icons.so libr5ui.so libr5admin.so
+		[ TargetLibstdc++ ] localestub
+	: SettingsIndex.rdef
 	;
 
 # The pages. Each add-on is installed in add-ons/Settings by
@@ -136,6 +156,9 @@ Addon settings_screensaver :
 # (src/preferences/shortcuts; ShortcutsSpec.cpp is R5's copy in distro/rest)
 # and libshortcuts_shared.a (key names, command parsing, the archived
 # testers and actions). input_agent reads that file.
+# The page asks input_server to let the shortcuts wait while it records keys
+# (<InputServerTypes.h>).
+UsePrivateHeaders input ;
 SubDirHdrs $(HAIKU_TOP) src preferences shortcuts ;
 SubDirHdrs $(HAIKU_TOP) src add-ons input_server filters shortcut_catcher ;
 SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences shortcuts ] ;
@@ -144,7 +167,7 @@ Addon settings_shortcuts :
 	ShortcutsSpec.cpp
 	MetaKeyStateMap.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) tracker
+	: $(r5SettingsLibs) libr5admin.so tracker
 		[ MultiArchDefaultGristFiles libshortcuts_shared.a ] libcolumnlistview.a
 	;
 
@@ -226,10 +249,23 @@ Addon settings_licenses :
 
 # Software update (owner, 13 Dec 2026): the fourth page under About R5,
 # on libr5update (the R5 update service, docs/LIBR5.md "Update service").
+# Its Repositories tab (#5702, RepositoriesTab.cpp) builds Haiku's
+# Repositories row, Add window, task looper and list file unchanged
+# (src/preferences/repositories; the list file is R5's copy in distro/rest,
+# which writes through Login). That folder is on the quote path through
+# SEARCH_SOURCE; no other folder here has its header names.
+SEARCH_SOURCE += [ FDirName $(HAIKU_TOP) src preferences repositories ] ;
 Addon settings_softwareupdate :
 	SoftwareUpdateModule.cpp
+	RepositoriesTab.cpp
+	AddRepoWindow.cpp
+	RepoRow.cpp
+	RepositoriesSettings.cpp
+	TaskLooper.cpp
+	TaskTimer.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) libr5update.so
+	: $(r5SettingsLibs) libr5update.so libr5admin.so package
+		libcolumnlistview.a
 	;
 
 Addon settings_display :
@@ -248,22 +284,18 @@ Addon settings_wifi :
 Addon settings_connections :
 	ConnectionsModule.cpp
 	NetworkPage.cpp
-	IPAddressControl.cpp
 	SettingsFont.cpp
 	: <src!bin!network!ifconfig>MediaTypes.o
-		$(r5SettingsLibs) libr5admin.so bnetapi network
+		$(r5SettingsLibs) libr5admin.so libr5networksettings.so bnetapi network
 	;
 
 Addon settings_discovery :
 	DiscoveryModule.cpp
 	HostName.cpp
 	NetworkPage.cpp
-	NetworkSettingsAddOn.cpp
 	RenameWindow.cpp
-	ServiceListItem.cpp
-	ServiceView.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) libr5admin.so bnetapi network
+	: $(r5SettingsLibs) libr5admin.so libr5networksettings.so bnetapi network
 	;
 
 Addon settings_accounts :
@@ -367,6 +399,10 @@ r5FileTypesObjects = FileTypesModule.cpp FileTypesViews.cpp
 ObjectSysHdrs $(r5FileTypesObjects)
 	: [ FDirName $(HAIKU_TOP) headers private tracker ]
 	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
+# <mime/DatabaseLocation.h>: what the account changed about a type. libbe does
+# not export those calls; the registrar and mimeset link the same library.
+ObjectSysHdrs FileTypesModule.cpp
+	: [ FDirName $(HAIKU_TOP) headers private storage ] ;
 Addon settings_filetypes :
 	FileTypesModule.cpp
 	FileTypesViews.cpp
@@ -385,7 +421,8 @@ Addon settings_filetypes :
 	StringView.cpp
 	TypeListWindow.cpp
 	SettingsFont.cpp
-	: $(r5SettingsLibs) tracker
+	: [ MultiArchDefaultGristFiles libstorage_kit_mime.a ] $(r5SettingsLibs)
+		tracker
 	;
 
 # The Printers page (docs/PRINTERS.md, issue #4725). It talks to
@@ -492,12 +529,14 @@ R5SettingsPageCatalog settings_about : AboutModule.cpp ;
 R5SettingsPageCatalog settings_whatsnew : WhatsNewModule.cpp ;
 R5SettingsPageCatalog settings_credits : CreditsModule.cpp ;
 R5SettingsPageCatalog settings_licenses : LicensesModule.cpp ;
-R5SettingsPageCatalog settings_softwareupdate : SoftwareUpdateModule.cpp ;
+R5SettingsPageCatalog settings_softwareupdate : SoftwareUpdateModule.cpp
+	RepositoriesTab.cpp AddRepoWindow.cpp RepoRow.cpp TaskLooper.cpp
+	TaskTimer.cpp constants.h ;
 R5SettingsPageCatalog settings_display : DisplayModule.cpp DisplayScreens.cpp ;
 R5SettingsPageCatalog settings_wifi : WiFiModule.cpp ;
 R5SettingsPageCatalog settings_connections : ConnectionsModule.cpp NetworkPage.cpp ;
 R5SettingsPageCatalog settings_discovery : DiscoveryModule.cpp NetworkPage.cpp
-	RenameWindow.cpp ServiceListItem.cpp ServiceView.cpp ;
+	RenameWindow.cpp ;
 R5SettingsPageCatalog settings_accounts : AccountsModule.cpp AccountDialogs.cpp ;
 R5SettingsPageCatalog settings_sound : SoundModule.cpp SoundEventList.cpp
 	SoundFilePanel.cpp PeakView.cpp ;
@@ -507,9 +546,11 @@ R5SettingsPageCatalog settings_keyboard : KeyboardModule.cpp
 # catkeys target (ExtractCatalogEntries in build/jam/LocaleRules), not with
 # the objects' ObjectSysHdrs: give it Tracker's folders too, on that target
 # only, or AppTypesView, IconView and PreferredAppMenu lose their strings.
+# headers/private/storage is for FileTypesModule.
 SYSHDRS on <x-vnd.R5OS-settings_filetypes>en.catkeys = $(SYSHDRS)
 	[ FDirName $(HAIKU_TOP) headers private tracker ]
-	[ FDirName $(HAIKU_TOP) src kits tracker ] ;
+	[ FDirName $(HAIKU_TOP) src kits tracker ]
+	[ FDirName $(HAIKU_TOP) headers private storage ] ;
 R5SettingsPageCatalog settings_filetypes : FileTypesModule.cpp
 	FileTypesViews.cpp FileTypeListView.cpp FileTypesShared.cpp AppTypesView.cpp
 	AttributeListView.cpp AttributeWindow.cpp ExtensionWindow.cpp

@@ -18,12 +18,15 @@
 #             (to try a change before it is pinned).
 # GODOT_TARGET  template_debug (default), template_release or editor; the
 #             templates package needs both templates (distro/godot/pack-godot.sh).
-# GODOT_PACKAGE  yes: build the template for the package, with Godot's
-#             default disable_path_overrides=yes (a game runs only its own
-#             pack, not --path, --main-pack or --script), into
-#             $GODOT_SRC/out/package. Without it the build is the test build
-#             (overrides on) in $GODOT_SRC/out. Switching between the two
-#             rebuilds everything (the option is a define for all files).
+# GODOT_PACKAGE  yes: build what the packages ship (distro/godot/pack-godot.sh)
+#             into $GODOT_SRC/out/package: a release build
+#             (production=yes: no debug symbols; no link-time optimization,
+#             like everything R5 builds), and the templates with Godot's default
+#             disable_path_overrides=yes (a game runs only its own pack, not
+#             --path, --main-pack or --script). Without it the build is the
+#             test build in $GODOT_SRC/out (overrides on). Switching
+#             between the two rebuilds everything (the options change the
+#             flags of every file).
 # GODOT_JOBS  parallel jobs (default: the number of CPUs).
 set -eu
 
@@ -33,13 +36,14 @@ HAIKU="${HAIKU:-/home/nickr/r5os/haiku}"
 GODOT_TARGET="${GODOT_TARGET:-template_debug}"
 GODOT_PACKAGE="${GODOT_PACKAGE:-no}"
 case "$GODOT_PACKAGE" in
-	yes) PATH_OVERRIDES_OFF=yes ;;
-	no) PATH_OVERRIDES_OFF=no ;;
+	yes) PATH_OVERRIDES_OFF=yes; PRODUCTION=yes ;;
+	no) PATH_OVERRIDES_OFF=no; PRODUCTION=no ;;
 	*) echo "GODOT_PACKAGE is yes or no" >&2; exit 2 ;;
 esac
-if [ "$GODOT_PACKAGE" = yes ] && [ "$GODOT_TARGET" = editor ]; then
-	echo "GODOT_PACKAGE=yes is for the templates; the editor always has path overrides" >&2
-	exit 2
+# The editor always runs a project given with --path; the option only
+# applies to the templates.
+if [ "$GODOT_TARGET" = editor ]; then
+	PATH_OVERRIDES_OFF=no
 fi
 GODOT_JOBS="${GODOT_JOBS:-$(nproc)}"
 # shellcheck source=/dev/null
@@ -135,6 +139,8 @@ fi
 # disable_path_overrides=no (the test build): the test template runs a
 # project folder with --path and --script. The packaged templates keep
 # Godot's default, yes: a game runs only its own pack (GODOT_PACKAGE).
+# production=yes (GODOT_PACKAGE): Godot's release settings without LTO; the
+# R5 platform turns its lto=auto into none (platform/r5/detect.py).
 # module_raycast_enabled=no: Embree does not know Haiku (platform/r5/README.md).
 cd "$SRC"
 build_start=$(date +%s)
@@ -145,6 +151,7 @@ build_start=$(date +%s)
 	r5_include_path="$ROOT/distro/storage:$ROOT/distro/game/lib:$ROOT/distro/power/lib" \
 	r5_gl_include_path="$MESA/develop/headers/os/opengl" \
 	disable_path_overrides="$PATH_OVERRIDES_OFF" \
+	production="$PRODUCTION" \
 	module_raycast_enabled=no \
 	2>&1 | tee "$GODOT_SRC/build-$GODOT_TARGET.log"
 status=${PIPESTATUS[0]}
@@ -171,11 +178,15 @@ fi
 echo "$stamp" >"$BINARY_OUT/godot.r5.$GODOT_TARGET.x86_64.commit"
 cp "$SRC/LICENSE.txt" "$SRC/COPYRIGHT.txt" "$OUT/"
 # g6 gets its games from scripts/godot-g6-export.sh, run after this script.
-rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3" "$OUT/g4" "$OUT/g5" "$OUT/g6" "$OUT/g7" "$OUT/e0" "$OUT/e1"
+rm -rf "$OUT/g0" "$OUT/g1" "$OUT/g2" "$OUT/g3" "$OUT/g4" "$OUT/g5" "$OUT/g6" "$OUT/g7" \
+	"$OUT/e0" "$OUT/e1" "$OUT/e2" "$OUT/e3"
 cp -r "$ROOT/distro/godot/test/g0" "$ROOT/distro/godot/test/g1" "$ROOT/distro/godot/test/g2" \
 	"$ROOT/distro/godot/test/g3" "$ROOT/distro/godot/test/g4" "$ROOT/distro/godot/test/g5" \
 	"$ROOT/distro/godot/test/g6" "$ROOT/distro/godot/test/g7" "$ROOT/distro/godot/test/e0" \
-	"$ROOT/distro/godot/test/e1" "$OUT/"
+	"$ROOT/distro/godot/test/e1" "$ROOT/distro/godot/test/e2" "$ROOT/distro/godot/test/e3" "$OUT/"
+# The editor memory test (#5534), run by mem/run-mem.sh beside the editor.
+rm -rf "$OUT/mem"
+cp -r "$ROOT/distro/godot/test/mem" "$OUT/"
 # E4: the templates package test; distro/godot/pack-godot.sh makes it.
 rm -rf "$OUT/e4"
 cp -r "$ROOT/distro/godot/test/e4" "$OUT/"

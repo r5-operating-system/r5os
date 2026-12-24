@@ -69,6 +69,7 @@ def copy_sources() -> None:
         "SignInClock.h",
         "SignInLook.h",
         "TrayApp.cpp",
+        "TrayApp.rdef",
         "main.cpp",
     ):
         shutil.copy2(SRC / name, dest / name)
@@ -81,6 +82,9 @@ def copy_sources() -> None:
         "AccountAdmin.h",
         "HomeLock.cpp",
         "HomeLock.h",
+        "MimeDatabaseConversion.cpp",
+        "MimeDatabaseConversion.h",
+        "ShippedIcons.h",
     ):
         shutil.copy2(users / name, dest / name)
         (dest / name).touch()

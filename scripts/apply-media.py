@@ -32,9 +32,15 @@ FILES = (
     "src/servers/media/media_server.cpp",
     "src/servers/media/DefaultManager.cpp",
     "src/servers/media/DefaultManager.h",
+    "src/servers/media/Equalizer.cpp",
+    "src/servers/media/Equalizer.h",
     # R5: links libr5admin.so (root services audit R10)
     "src/servers/media/Jamfile",
     "src/servers/media_addon/Jamfile",
+    # R5: the icons (docs/ICONS.md, "The servers and daemons")
+    "src/servers/media/media_server.rdef",
+    "src/servers/media_addon/media_addon_server.rdef",
+    "src/servers/midi/midi_server.rdef",
     "src/servers/media_addon/MediaAddonServer.cpp",
     "src/servers/media_addon/MediaFilePlayer.cpp",
     "src/servers/media_addon/MediaFilePlayer.h",

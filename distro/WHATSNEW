@@ -1,3 +1,15 @@
+R5 2026.1-alpha1 Build 10119 - Folders you recognize
+
+Shared, Downloads and the system folder have their own icons now. The Sound page got a wooden speaker. If you already had an account, new icons now show up there too.
+
+R5 2026.1-alpha1 Build 10118 - Your own startup programs
+
+You can have your own programs start when you sign in, with a launch file in your settings folder. The Channel EQ in Media stays on after a restart. Tracker, Deskbar, Notifications and Printers have new icons, and when you record a keyboard shortcut that's already taken, Settings asks if you want to replace it.
+
+R5 2026.1-alpha1 Build 10117 - Networks that come back
+
+Switch a network off and on again, and you're back online without a restart. When you use two networks at once, other devices can find your computer on both. There are sixteen new icons too.
+
 R5 2026.1-alpha1 Build 10116 - Routing in Media
 
 Media has a Routing page now. Every program and audio device is a box, and you connect them by dragging a cable from an output to an input, for example a microphone into the mixer. Media remembers what you changed and puts it back when you open it. Cortex opens this page too.

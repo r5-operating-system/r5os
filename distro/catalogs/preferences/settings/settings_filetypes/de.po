@@ -44,9 +44,10 @@ msgid "Delete \"%name%\"?\n\nYou can undo this with Revert until you close Setti
 msgstr "\"%name%\" löschen?\n\nSie können das mit Zurücksetzen rückgängig machen, bis Sie die Einstellungen schließen."
 
 #, fuzzy
+#| msgid "Recognition rule is not valid:\n\n"
 msgctxt "Settings: File types"
-msgid "Recognition rule is not valid:\n\n"
-msgstr "Erkennungsregel ist ungültig:\n\n"
+msgid "This recognition rule isn't valid:\n\n"
+msgstr "Diese Erkennungsregel ist ungültig:\n\n"
 
 #, fuzzy
 msgctxt "Settings: File types"
@@ -341,11 +342,12 @@ msgctxt "Attribute Window"
 msgid "Right"
 msgstr "Rechts"
 
-#. Fixed text (#5677): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Choose which app opens each kind of file"
 msgctxt "Settings: File types"
-msgid "Choose which app opens each kind of file"
-msgstr "Wählen Sie, welche App welche Dateiart öffnet"
+msgid "Icons, extensions and apps for each file type"
+msgstr "Symbole, Endungen und Apps für jeden Dateityp"
 
 #, fuzzy
 msgctxt "Application Type Window"
@@ -384,9 +386,10 @@ msgid "Visible"
 msgstr "Sichtbar"
 
 #, fuzzy
+#| msgid "More: recognition rule, Tracker columns, new or delete a file type"
 msgctxt "Settings: File types"
-msgid "More: recognition rule, Tracker columns, new or delete a file type"
-msgstr "Mehr: Erkennungsregel, Tracker-Spalten, Dateityp anlegen oder löschen"
+msgid "Recognition rule, Tracker columns, and adding or deleting file types"
+msgstr "Erkennungsregel, Tracker-Spalten und Dateitypen hinzufügen oder löschen"
 
 #, fuzzy
 msgctxt "Settings: File types"

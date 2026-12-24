@@ -263,7 +263,7 @@ public:
 	virtual	const char*			Name() const { return B_TRANSLATE("Display"); }
 	virtual	const char*			Category() const { return "system"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE("Screens, resolution, and workspaces"); }
+		{ return B_TRANSLATE("Screens, resolution and workspaces"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT(
 			"screen display resolution refresh colors workspaces",
@@ -1024,11 +1024,8 @@ DisplayView::_ApplySizes()
 	float u = unit();
 	BFont title = sized_font(u * 12.5f, true);
 	BFont hint = sized_font(u * 11.5f, false);
+	// The background of these two is the card's: they take it by themselves.
 	fArrangeTitle->SetFont(&title);
-	fArrangeTitle->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeTitle->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeHint->SetViewUIColor(B_DOCUMENT_BACKGROUND_COLOR);
-	fArrangeHint->SetLowUIColor(B_DOCUMENT_BACKGROUND_COLOR);
 	fArrangeTitle->SetHighColor(ui_color(B_DOCUMENT_TEXT_COLOR));
 	fArrangeHint->SetFont(&hint);
 	fArrangeHint->SetHighColor(quiet_color(140));
@@ -1686,7 +1683,7 @@ DisplayView::MessageReceived(BMessage* message)
 				break;
 			status_t status = fModule->Apply();
 			if (status != B_OK) {
-				BString text(B_TRANSLATE("The screen mode could not be set.\n"));
+				BString text(B_TRANSLATE("Couldn't set the screen mode.\n"));
 				text << strerror(status);
 				BAlert* alert = new BAlert(B_TRANSLATE("Display"), text.String(),
 					B_TRANSLATE("OK"),

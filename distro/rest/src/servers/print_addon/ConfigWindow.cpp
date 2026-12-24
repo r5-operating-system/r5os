@@ -208,6 +208,25 @@ write_print_setup(const BMessage& all)
 	BEntry entry(temp.String());
 	entry.Rename(path.Leaf(), true);
 }
+
+
+//!	Whether these settings say which paper to print on.
+static bool
+has_page_settings(const BMessage& settings)
+{
+	return settings.HasRect(PSRV_FIELD_PAPER_RECT)
+		&& settings.HasRect(PSRV_FIELD_PRINTABLE_RECT);
+}
+
+
+//!	Whether BPrintJob::ConfigJob() accepts these settings: paper and pages.
+static bool
+has_job_settings(const BMessage& settings)
+{
+	return has_page_settings(settings)
+		&& settings.HasInt32(PSRV_FIELD_FIRST_PAGE)
+		&& settings.HasInt32(PSRV_FIELD_LAST_PAGE);
+}
 // SPDX-SnippetEnd
 
 
@@ -646,17 +665,18 @@ ConfigWindow::UseDriverDefaults(bool bringToFront)
 		Activate(true);
 	}
 
-	// A printer that has never been set up has empty page and job messages,
-	// and OK stays disabled until Paper setup and Job setup have both been
-	// opened. The driver's defaults are one whole page, all pages, one copy,
-	// so Enter confirms the first Print setup.
-	if (fPageSettings.IsEmpty() && fHasPrinter) {
+	// A printer that has never been set up has no page and job settings, and
+	// a program may send settings that only name the printer (Writan's Save
+	// as PDF). Both get what is missing from the driver's defaults: one
+	// whole page, all pages, one copy. So Enter confirms the first Print
+	// setup. What is there already is kept.
+	if (!has_page_settings(fPageSettings) && fHasPrinter) {
 		BMessage driverDefaults;
 		if (GetDefaultSettings(driverDefaults) == B_OK)
-			fPageSettings = driverDefaults;
+			AddFields(&fPageSettings, &driverDefaults, NULL, NULL, false);
 	}
-	if (fJobSettings.IsEmpty() && !fPageSettings.IsEmpty()) {
-		fJobSettings = fPageSettings;
+	if (!has_job_settings(fJobSettings) && has_page_settings(fPageSettings)) {
+		AddFields(&fJobSettings, &fPageSettings, NULL, NULL, false);
 		int32 existing;
 		if (fJobSettings.FindInt32(PSRV_FIELD_FIRST_PAGE, &existing) != B_OK)
 			fJobSettings.AddInt32(PSRV_FIELD_FIRST_PAGE, 1);
@@ -735,12 +755,19 @@ ConfigWindow::UpdateUI()
 	} else {
 		fPageSetup->SetEnabled(true);
 
-		if (fJobSetup)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// OK only with settings that BPrintJob can print with; it refuses
+		// the others without a word.
+		if (fJobSetup) {
 			fJobSetup->SetEnabled(fKind == kJobSetup
-				&& !fPageSettings.IsEmpty());
+				&& has_page_settings(fPageSettings));
+		}
 
-		fOk->SetEnabled((fKind == kJobSetup && !fJobSettings.IsEmpty())
-			|| (fKind == kPageSetup && !fPageSettings.IsEmpty()));
+		fOk->SetEnabled((fKind == kJobSetup && has_job_settings(fJobSettings))
+			|| (fKind == kPageSetup && has_page_settings(fPageSettings)));
+// SPDX-SnippetEnd
 
 		// display information about page format
 		BRect paperRect;

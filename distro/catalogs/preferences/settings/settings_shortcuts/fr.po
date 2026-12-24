@@ -2,9 +2,10 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_shortcuts\nLanguage: fr\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 #, fuzzy
+#| msgid "Open %program%"
 msgctxt "Settings: Keyboard shortcuts"
-msgid "Open %program%"
-msgstr "Ouvrir %program%"
+msgid "Open %app%"
+msgstr "Ouvrir %app%"
 
 #, fuzzy
 msgctxt "Settings: Keyboard shortcuts"
@@ -37,14 +38,16 @@ msgid "Run: %command%"
 msgstr "Exécuter : %command%"
 
 #, fuzzy
+#| msgid "The keyboard shortcuts could not be saved: %error%"
 msgctxt "Settings: Keyboard shortcuts"
-msgid "The keyboard shortcuts could not be saved: %error%"
-msgstr "Les raccourcis clavier n'ont pas pu être enregistrés : %error%"
+msgid "Couldn't save the keyboard shortcuts: %error%"
+msgstr "Impossible d'enregistrer les raccourcis clavier : %error%"
 
 #, fuzzy
+#| msgid "%keys% already does \"%action%\". Do you want it to do this instead?"
 msgctxt "Settings: Keyboard shortcuts"
-msgid "%keys% already does \"%action%\". Do you want it to do this instead?"
-msgstr "%keys% fait déjà « %action% ». Voulez-vous qu'il fasse ceci à la place ?"
+msgid "%keys% is already used for \"%action%\". Use it for this instead?"
+msgstr "%keys% est déjà utilisé pour « %action% ». L'utiliser pour ceci à la place ?"
 
 #, fuzzy
 msgctxt "Settings: Keyboard shortcuts"
@@ -92,11 +95,12 @@ msgctxt "Settings: Keyboard shortcuts"
 msgid "Mute or unmute the microphone"
 msgstr "Couper ou rétablir le micro"
 
-#. Fixed text (#5658): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Start programs and commands with your own keys"
 msgctxt "Settings: Keyboard shortcuts"
-msgid "Start programs and commands with your own keys"
-msgstr "Lancez des programmes et des commandes avec vos propres touches"
+msgid "Keyboard shortcuts for apps and commands"
+msgstr "Raccourcis clavier pour apps et commandes"
 
 #, fuzzy
 msgctxt "Settings: Keyboard shortcuts"
@@ -139,9 +143,10 @@ msgid "Choose…"
 msgstr "Choisir…"
 
 #, fuzzy
+#| msgid "Open a program"
 msgctxt "Settings: Keyboard shortcuts"
-msgid "Open a program"
-msgstr "Ouvrir un programme"
+msgid "Open an app"
+msgstr "Ouvrir une app"
 
 #, fuzzy
 msgctxt "Settings: Keyboard shortcuts"

@@ -47,6 +47,11 @@
 // SPDX-License-Identifier: MIT
 #include <Catalog.h>
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Directory.h>
+// SPDX-SnippetEnd
 #include <FindDirectory.h>
 #include <LaunchRoster.h>
 // SPDX-SnippetBegin
@@ -2316,6 +2321,10 @@ LoginApp::_StartVirtualBoxGuest(const char* login)
 		// SPDX-License-Identifier: MIT
 		// Audit P5: the login name too, so the script makes the Desktop
 		// link as the person (r5-desktop) and never as root.
+		// The script itself does not go through r5-desktop (issue #5538):
+		// it mounts the shares, which takes root, and r5-desktop gives up
+		// uid 0. A person's environment must not reach a root script
+		// either, so it sets its own PATH.
 		const char* args[] = {
 			"/bin/sh",
 			"/system/non-packaged/bin/r5-vbox-shares",
@@ -2374,6 +2383,36 @@ gpu_selftest_requested()
 
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether the person has launch files of their own, in one of the two
+	folders the launch_daemon of their session reads (LaunchDaemon::
+	ReadyToRun()).
+*/
+static bool
+has_launch_files(const char* login)
+{
+	struct passwd* account = getpwnam(login);
+	if (account == NULL || account->pw_uid < kMinPersonUid
+		|| account->pw_dir == NULL) {
+		return false;
+	}
+	static const char* const kFolders[] = {
+		"config/settings/launch",
+		"config/non-packaged/data/launch"
+	};
+	for (size_t i = 0; i < B_COUNT_OF(kFolders); i++) {
+		BPath path(account->pw_dir, kFolders[i]);
+		BDirectory folder(path.Path());
+		if (folder.InitCheck() == B_OK && folder.CountEntries() > 0)
+			return true;
+	}
+	return false;
+}
+// SPDX-SnippetEnd
+
+
 void
 LoginApp::_LaunchSessionHooks(const char* login)
 {
@@ -2418,6 +2457,15 @@ LoginApp::_LaunchSessionHooks(const char* login)
 			"/system/servers/mail_daemon");
 		if (status != B_OK)
 			r5_session_log("mail_daemon: %s", strerror(status));
+
+		// The person's own launch files (owner, 23 Dec 2026, issue #5214):
+		// a launch_daemon session that becomes the person before it reads
+		// them. Only for a person who has any.
+		if (has_launch_files(login)) {
+			status = BLaunchRoster().StartSession(login);
+			r5_session_log("launch session for %s: %s", login,
+				strerror(status));
+		}
 	}
 // SPDX-SnippetEnd
 
@@ -2570,11 +2618,66 @@ LoginApp::_OpenLoginWindow()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Whether \a team runs the launch_daemon. By its image: the registrar does
+	not list launch_daemons, and a team sets its own arguments.
+*/
+static bool
+is_launch_daemon(team_id team)
+{
+	image_info image;
+	int32 cookie = 0;
+	while (get_next_image_info(team, &cookie, &image) == B_OK) {
+		if (image.type == B_APP_IMAGE) {
+			return strcmp(image.name,
+				"/boot/system/servers/launch_daemon") == 0;
+		}
+	}
+	return false;
+}
+
+
+//!	Ends the launch_daemon session of a person, and waits up to a second.
+static void
+stop_launch_daemon_of(uid_t uid)
+{
+	const bigtime_t deadline = system_time() + 1000000LL;
+	bool asked = false;
+	while (true) {
+		bool left = false;
+		int32 cookie = 0;
+		team_info info;
+		while (get_next_team_info(&cookie, &info) == B_OK) {
+			if (info.uid != uid || !is_launch_daemon(info.team))
+				continue;
+			left = true;
+			if (!asked)
+				send_signal(info.team, SIGTERM);
+		}
+		asked = true;
+		if (!left || system_time() >= deadline)
+			return;
+		snooze(20000);
+	}
+}
+
+
+// SPDX-SnippetEnd
 void
 LoginApp::_QuitUserAppsFor(uid_t uid)
 {
 	if (uid < kMinPersonUid)
 		return;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The person's launch_daemon first (issue #5214), or it would start a
+	// service again that quits here.
+	stop_launch_daemon_of(uid);
+// SPDX-SnippetEnd
 
 	BList teams;
 	be_roster->GetAppList(&teams);

@@ -13,9 +13,10 @@ msgstr ""
 "X-Generator: Weblate 2026.12.2.dev0\n"
 
 #, fuzzy
+#| msgid "Change the default fonts"
 msgctxt "Settings: Fonts"
-msgid "Change the default fonts"
-msgstr "De standaardlettertypen wijzigen"
+msgid "Fonts and text smoothing"
+msgstr "Lettertypen en vloeiende tekst"
 
 msgctxt "AntialiasingSettingsView"
 msgid "Strong"

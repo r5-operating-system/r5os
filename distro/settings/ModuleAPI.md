@@ -21,7 +21,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 
 | Add-on | Page | Source |
 |---|---|---|
-| `settings_accounts` | Users and Accounts | `AccountsModule.cpp`, `AccountDialogs.cpp` |
+| `settings_accounts` | Users and accounts | `AccountsModule.cpp`, `AccountDialogs.cpp` |
 | `settings_archives` | Archives | `ArchivesModule.cpp` |
 | `settings_bluetooth` | Bluetooth | `BluetoothModule.cpp` |
 | `settings_connections` | Connections | `ConnectionsModule.cpp`, `NetworkPage.cpp` |
@@ -43,7 +43,7 @@ The pages of the image are in `/boot/system/add-ons/Settings`, in the regular an
 | `settings_screensaver` | Screen saver (links libscreensaver; Power link from `NetworkPage.cpp`) | `ScreenSaverModule.cpp`, `NetworkPage.cpp` |
 | `settings_printers` | Printers (docs/PRINTERS.md) | `PrintersModule.cpp`, `PrintersPage.cpp`, `PrintersWindows.cpp` |
 | `settings_shortcuts` | Keyboard shortcuts | `ShortcutsModule.cpp` (with Haiku's `ShortcutsSpec.cpp`, `MetaKeyStateMap.cpp`) |
-| `settings_softwareupdate` | Software update (under About R5, 13 Dec 2026; links libr5update) | `SoftwareUpdateModule.cpp` |
+| `settings_softwareupdate` | Software update (under About R5, 13 Dec 2026; links libr5update, libr5admin, package, libcolumnlistview) | `SoftwareUpdateModule.cpp`, `RepositoriesTab.cpp` (with Haiku's `AddRepoWindow.cpp`, `RepoRow.cpp`, `TaskLooper.cpp`, `TaskTimer.cpp` and R5's `RepositoriesSettings.cpp` from Repositories) |
 | `settings_sound` | Sound (links libr5media, media, game) | `SoundModule.cpp`, `SoundEventList.cpp` (with Sounds' `SoundFilePanel.cpp` and MediaPlayer's `PeakView.cpp`) |
 | `settings_theme` | Theme | `ThemeModule.cpp`, `ColorsView.cpp` |
 | `settings_touchpad` | Touchpad (only when a touchpad is present) | `TouchpadModule.cpp`, `PointingDevices.cpp` |
@@ -95,6 +95,8 @@ Include `SettingsModule.h` only. Do not include the Settings window or the host.
 `CreateView()` returns a `BView`. The Settings window owns it and deletes it. The module must not delete it. Keep a non-owning pointer if the page has to update after Revert, and clear that pointer from the view's destructor.
 
 The window does not rebuild itself when the page changes. It keeps the view and shows it again.
+
+Settings posts `kMsgPageArguments` (`SettingsMessages.h`, string array "args") to the page's view with what followed `--page <id>`, and with `--search <text>` when the page was opened from the list while Search had text. A page with tabs takes `--tab <name>`; a page ignores what it does not know.
 
 Call `NotifyChanged()` after the user edits a value. The window then calls `SaveSettings()`. Keep the opened snapshot separate from that write, so `RevertSettings()` can put it back.
 

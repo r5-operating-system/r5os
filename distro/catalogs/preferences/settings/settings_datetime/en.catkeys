@@ -6,12 +6,12 @@ Reset to default server list	Time		Reset to default server list
 Last set today at %time%	Settings: Date and time		Last set today at %time%
 Waiting for answer failed	Time		Waiting for answer failed
 <Other>	Time		<Other>
-(turn off automatic to change)	Settings: Date and time		(turn off automatic to change)
-12 or 24 hour comes from Language and region.	Settings: Date and time		12 or 24 hour comes from Language and region.
+Turn off automatic time to change this	Settings: Date and time		Turn off automatic time to change this
+To choose a 12- or 24-hour clock, go to Language and region.	Settings: Date and time		To choose a 12- or 24-hour clock, go to Language and region.
 Date:	Settings: Date and time		Date:
 Try all servers	Time		Try all servers
 Time	Time		Time
-Windows is also on this computer (keep the hardware clock in local time)	Settings: Date and time		Windows is also on this computer (keep the hardware clock in local time)
+Keep the clock in local time (for Windows on this computer)	Settings: Date and time		Keep the clock in local time (for Windows on this computer)
 Europe	Time		Europe
 Arctic	Time		Arctic
 The following error occurred while synchronizing:\n%s: %s	Time		The following error occurred while synchronizing:\n%s: %s
@@ -25,7 +25,7 @@ Show the time zone	Settings: Date and time		Show the time zone
 Other…	Settings: Date and time		Other…
 Set now	Settings: Date and time		Set now
 Show seconds	Settings: Date and time		Show seconds
-Could not set the time: %reason%	Settings: Date and time		Could not set the time: %reason%
+Couldn't set the time: %reason%	Settings: Date and time		Couldn't set the time: %reason%
 Indian	Time		Indian
 The following error occured while synchronizing:\n%s	Time		The following error occured while synchronizing:\n%s
 Message receiving failed	Time		Message receiving failed
@@ -38,7 +38,7 @@ Synchronize again	Time		Synchronize again
 date time clock zone timezone calendar ntp server synchronize automatic hardware rtc gmt utc deskbar	Settings: Date and time	Search words, separated by spaces. Keep the English words and add words in your language.	date time clock zone timezone calendar ntp server synchronize automatic hardware rtc gmt utc deskbar
 Time:	Settings: Date and time		Time:
 Asia	Time		Asia
-Set the date, the time and your time zone	Settings: Date and time		Set the date, the time and your time zone
+Date, time and time zone	Settings: Date and time		Date, time and time zone
 Set the time automatically	Settings: Date and time		Set the time automatically
 Now:	Time		Now:
 Antarctica	Time		Antarctica
@@ -50,7 +50,7 @@ Clock	Settings: Date and time		Clock
 Could not create socket	Time		Could not create socket
 Time zone	Settings: Date and time		Time zone
 Atlantic	Time		Atlantic
-Changes here apply to everyone on this computer: open the lock first.	Settings: Date and time		Changes here apply to everyone on this computer: open the lock first.
+Click the lock to make changes.	Settings: Date and time		Click the lock to make changes.
 Synchronize at boot	Time		Synchronize at boot
 Other server:	Settings: Date and time		Other server:
 Synchronize	Time		Synchronize

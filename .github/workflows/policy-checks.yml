@@ -38,7 +38,7 @@ jobs:
     steps:
       # Only scripts/ is put on disk. The repository is large (haiku/ alone
       # has 26,000 files), so the history is fetched without file contents
-      # (blob:none) and only as deep as the merge base; the script fetches
+      # (blob:none) and only as deep as the pull request needs; the script fetches
       # the files it reads.
       - name: Check out scripts/
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,13 +52,35 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # A merge base alone is not enough: when the pull request merged main
+        # earlier, main's older commits are reachable from the head, and with
+        # the base cut short they look like commits of the pull request
+        # (#5535 counted 275 at depth 50 and 20 after one deepen). So deepen
+        # until the number of pull request commits stops changing and none of
+        # them sits at the cut. A count that is still too high only gives a
+        # false FAIL, never a false pass.
         run: |
           git fetch --no-tags --filter=blob:none --depth=50 origin "$BASE_SHA" "$HEAD_SHA"
+          count() {
+            local base
+            base="$(git merge-base "$BASE_SHA" "$HEAD_SHA" 2>/dev/null)" || return 1
+            # A commit at the cut (.git/shallow) has parents not fetched yet.
+            if git rev-list "$base..$HEAD_SHA" | grep -qxFf "$(git rev-parse --git-dir)/shallow"; then
+              return 1
+            fi
+            git rev-list --count "$base..$HEAD_SHA"
+          }
+          previous=""
           for depth in 200 1000 5000; do
-            git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
+            if current="$(count)"; then
+              [ "$current" = "$previous" ] && exit 0
+              previous="$current"
+            fi
             git fetch --no-tags --filter=blob:none --deepen="$depth" origin "$BASE_SHA" "$HEAD_SHA"
           done
-          git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null && exit 0
+          if current="$(count)" && [ "$current" = "$previous" ]; then
+            exit 0
+          fi
           git fetch --no-tags --filter=blob:none --unshallow origin "$BASE_SHA" "$HEAD_SHA"
 
       - name: Run scripts/check-pr-policy.py

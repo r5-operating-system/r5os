@@ -443,6 +443,7 @@ public:
 			// The keymap
 			Keymap&				CurrentMap() { return fCurrent; }
 			const BString&		KeymapName() const { return fName; }
+			status_t			ShippedKeymap(Keymap& keymap) const;
 			const char*			TranslatedKeymapName(const char* name);
 			const char*			TranslatedDrawingName(const char* name);
 			status_t			ChooseKeymap(const entry_ref& ref);
@@ -470,7 +471,6 @@ public:
 
 private:
 			void				_Changed();
-			status_t			_ShippedKeymap(Keymap& keymap) const;
 
 			KeyboardView*		fView;
 			SettingsContext*	fContext;
@@ -578,8 +578,8 @@ KeyboardView::_LayoutTab()
 	fDrawing->SetKeymap(&fModule->CurrentMap());
 
 	BStringView* hint = new BStringView("drawing hint",
-		B_TRANSLATE("Press a key to see it here. Drag a key onto another to "
-			"swap them; right-click a key for more."));
+		B_TRANSLATE("Press a key to see it. Drag one key onto another to swap "
+			"them, or right-click a key for more options."));
 	hint->SetHighColor(hint_color());
 
 	fShortcutKey = new BSegmentedControl("shortcut key",
@@ -698,7 +698,7 @@ KeyboardView::_SpecialKeysTab()
 		B_TRANSLATE("Tilde ( ~ )")
 	};
 	BStringView* deadHint = new BStringView("dead hint",
-		B_TRANSLATE("A dead key waits for the next letter."));
+		B_TRANSLATE("A dead key adds an accent to the next letter."));
 	deadHint->SetHighColor(hint_color());
 
 	BGroupView* deadGroup = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
@@ -873,7 +873,9 @@ KeyboardView::Refresh()
 	fNumLock->SetValue(fModule->NumLockAtStart()
 		? B_CONTROL_ON : B_CONTROL_OFF);
 
-	fModifierKeys->SetMap(fModule->CurrentMap().Map());
+	Keymap shipped;
+	fModifierKeys->SetMap(fModule->CurrentMap().Map(),
+		fModule->ShippedKeymap(shipped) == B_OK ? &shipped.Map() : NULL);
 	for (size_t i = 0; i < B_COUNT_OF(kDeadKeys); i++) {
 		fDeadKeys[i]->SetValue(fModule->DeadKeyOn(i)
 			? B_CONTROL_ON : B_CONTROL_OFF);
@@ -1167,8 +1169,8 @@ KeyboardModule::~KeyboardModule()
 const char*
 KeyboardModule::Description() const
 {
-	return B_TRANSLATE_COMMENT("Choose your keyboard layout and how keys "
-		"repeat", "Fixed text (#5674): translate the meaning, keep it short");
+	return B_TRANSLATE_COMMENT("Layout, key repeat and modifier keys",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 }
 
 
@@ -1360,7 +1362,7 @@ KeyboardModule::SetDeadKeyOn(int32 index, bool on)
 	BString trigger;
 	if (on) {
 		Keymap shipped;
-		if (_ShippedKeymap(shipped) == B_OK)
+		if (ShippedKeymap(shipped) == B_OK)
 			shipped.GetDeadKeyTrigger(kDeadKeys[index], trigger);
 		if (trigger.IsEmpty())
 			trigger = kDeadKeyFallback[index];
@@ -1372,7 +1374,7 @@ KeyboardModule::SetDeadKeyOn(int32 index, bool on)
 
 //! The chosen keymap as it was shipped, or Haiku's default one.
 status_t
-KeyboardModule::_ShippedKeymap(Keymap& keymap) const
+KeyboardModule::ShippedKeymap(Keymap& keymap) const
 {
 	entry_ref ref;
 	if (find_keymap(fName.String(), ref) != B_OK
@@ -1536,7 +1538,7 @@ KeyboardModule::CanApplyDefaults() const
 		return true;
 	}
 	Keymap shipped;
-	return _ShippedKeymap(shipped) == B_OK && shipped != fCurrent;
+	return ShippedKeymap(shipped) == B_OK && shipped != fCurrent;
 }
 
 

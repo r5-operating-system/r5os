@@ -2,7 +2,7 @@ msgid ""
 msgstr "Project-Id-Version: x-vnd.R5OS-settings_fonts\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
 
 msgctxt "Settings: Fonts"
-msgid "Change the default fonts"
+msgid "Fonts and text smoothing"
 msgstr ""
 
 msgctxt "AntialiasingSettingsView"

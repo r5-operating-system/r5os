@@ -29,6 +29,7 @@
 #include <Messenger.h>
 #include <NodeInfo.h>
 #include <NodeMonitor.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <R5Admin.h>
@@ -50,6 +51,7 @@
 
 #include <pr_server.h>
 #include <Jobs.h>
+#include <PrintAddOnServerProtocol.h>
 #include <R5PrintServer.h>
 
 #include "Globals.h"
@@ -221,6 +223,13 @@ PrinterInfo::IsPdf() const
 }
 
 
+bool
+PrinterInfo::IsToFile() const
+{
+	return transport == R5_PRINT_TO_FILE_TRANSPORT;
+}
+
+
 int32
 PrinterInfo::StatusLevel() const
 {
@@ -230,6 +239,8 @@ PrinterInfo::StatusLevel() const
 		return 2;
 	if (paused)
 		return 1;
+	if (IsToFile())
+		return 0;
 	if (transport != "IPP" || !checked)
 		return 3;
 	if (has_reason(reasons, "media-empty") || has_reason(reasons, "media-needed")
@@ -252,7 +263,7 @@ PrinterInfo::StatusText() const
 		return B_TRANSLATE("Certificate changed");
 	if (paused)
 		return B_TRANSLATE("Paused");
-	if (IsPdf())
+	if (IsPdf() || IsToFile())
 		return B_TRANSLATE("Ready");
 	if (transport != "IPP" || !checked)
 		return B_TRANSLATE("Status unknown");
@@ -279,6 +290,8 @@ PrinterInfo::Connection() const
 {
 	if (transport == "USB Port")
 		return B_TRANSLATE("USB");
+	if (IsToFile())
+		return B_TRANSLATE("File");
 	if (transport == "IPP" || transport == "LPR"
 		|| transport == "HP JetDirect") {
 		return B_TRANSLATE("Network");
@@ -387,8 +400,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 		.Add(fTrust);
 	fJobs = new JobListView("jobs");
 	fJobs->SetRowButtons(true);
-	fJobsHolder = new BGroupView("jobs holder", B_VERTICAL, 0);
-	set_list_scroll_bar(fJobsHolder, fJobs, false);
+	fJobsScroll = new BAppearanceKit::BOverlayScrollView("jobs scroll", fJobs);
 	fTestPage = new BButton("test page", B_TRANSLATE("Print test page"),
 		new BMessage(kMsgTestPage));
 	fRename = new BButton("rename", B_TRANSLATE("Rename…"),
@@ -423,7 +435,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 				.AddGlue()
 				.Add(fCancelAll)
 				.End()
-			.Add(fJobsHolder)
+			.Add(fJobsScroll)
 			.End()
 		.AddGroup(B_HORIZONTAL, unit * 6)
 			.Add(fTestPage)
@@ -501,7 +513,6 @@ PrintersPage::AttachedToWindow()
 		onFill[i]->SetLowColor(fill);
 	}
 	fJobs->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
-	fJobsHolder->SetViewColor(fill);
 }
 
 
@@ -870,13 +881,12 @@ PrintersPage::JobsChanged()
 		+ 8;
 		// JobItem::Update()
 	// Two jobs show at once, so the page fits without a scrollbar of its
-	// own; with more, the list gets its scrollbar (a third job was hidden
-	// when the list could shrink below its rows).
+	// own; more jobs scroll (a third job was hidden when the list could
+	// shrink below its rows).
 	float listHeight = ceilf(rowHeight * 2) + 4;
-	fJobsHolder->SetExplicitMinSize(BSize(B_SIZE_UNSET, listHeight));
-	fJobsHolder->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, listHeight));
-	fJobsHolder->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, listHeight));
-	set_list_scroll_bar(fJobsHolder, fJobs, fJobs->CountItems() > 2);
+	fJobsScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, listHeight));
+	fJobsScroll->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, listHeight));
+	fJobsScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, listHeight));
 	fCancelAll->SetEnabled(fJobs->CountItems() > 0);
 }
 
@@ -942,7 +952,7 @@ PrintersPage::_SetMyDefault(const char* mode, const char* printer)
 		? fContext->WriteSettings(R5_PRINTERS_SETTINGS_ID, fChoice)
 		: B_NO_INIT;
 	if (status != B_OK)
-		_Error(B_TRANSLATE("The default printer could not be set."), status);
+		_Error(B_TRANSLATE("Couldn't set the default printer."), status);
 	_Reload();
 }
 
@@ -978,9 +988,11 @@ PrintersPage::_Details()
 		<< B_TRANSLATE("Model:") << " " << info->Model() << "\n"
 		<< B_TRANSLATE("Driver:") << " " << info->driver << "\n";
 	if (info->transport.Length() > 0) {
-		text << B_TRANSLATE("Connection:") << " " << info->transport << "\n"
-			<< B_TRANSLATE("Address:") << " " << info->address << "\n";
+		text << B_TRANSLATE("Connection:") << " " << (info->IsToFile()
+			? info->Connection() : info->transport) << "\n";
 	}
+	if (info->address.Length() > 0)
+		text << B_TRANSLATE("Address:") << " " << info->address << "\n";
 	BString location = info->ipp.GetString("printer-location", "");
 	if (location.Length() > 0)
 		text << B_TRANSLATE("Location:") << " " << location << "\n";
@@ -1137,7 +1149,7 @@ PrintersPage::MessageReceived(BMessage* message)
 				_Error(B_TRANSLATE("There is already a printer with that "
 					"name."), status);
 			} else if (status != B_OK)
-				_Error(B_TRANSLATE("The printer could not be renamed."), status);
+				_Error(B_TRANSLATE("Couldn't rename the printer."), status);
 			else
 				fSelectedName = name;
 			_Reload();
@@ -1167,7 +1179,7 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddString("name", message->GetString("name", ""));
 			status_t status = _Send(request);
 			if (status != B_OK) {
-				_Error(B_TRANSLATE("The new certificate could not be trusted."),
+				_Error(B_TRANSLATE("Couldn't trust the new certificate."),
 					status);
 			}
 			_Reload();
@@ -1182,7 +1194,7 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddString("name", message->GetString("name", ""));
 			status_t status = _Send(request);
 			if (status != B_OK)
-				_Error(B_TRANSLATE("The printer could not be removed."), status);
+				_Error(B_TRANSLATE("Couldn't remove the printer."), status);
 			_Reload();
 			return;
 		}
@@ -1200,7 +1212,7 @@ PrintersPage::MessageReceived(BMessage* message)
 				_Error(B_TRANSLATE("Only the person who printed it, or an "
 					"administrator, can cancel this job."), status);
 			} else if (status != B_OK) {
-				_Error(B_TRANSLATE("The print job could not be cancelled."),
+				_Error(B_TRANSLATE("Couldn't cancel the print job."),
 					status);
 			}
 			return;
@@ -1213,7 +1225,7 @@ PrintersPage::MessageReceived(BMessage* message)
 				fJobs->ItemAt(message->GetInt32("index", -1)));
 			status_t status = fJobs->RestartJob(item);
 			if (status != B_OK) {
-				_Error(B_TRANSLATE("The print job could not be restarted."),
+				_Error(B_TRANSLATE("Couldn't restart the print job."),
 					status);
 			}
 			return;
@@ -1228,7 +1240,7 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddString("printer", info->name);
 			status_t status = _Send(request);
 			if (status != B_OK)
-				_Error(B_TRANSLATE("The print jobs could not be cancelled."),
+				_Error(B_TRANSLATE("Couldn't cancel the print jobs."),
 					status);
 			return;
 		}
@@ -1243,8 +1255,8 @@ PrintersPage::MessageReceived(BMessage* message)
 			request.AddBool("paused", !info->paused);
 			status_t status = _Send(request);
 			if (status != B_OK)
-				_Error(B_TRANSLATE("The printer could not be paused or "
-					"resumed."), status);
+				_Error(B_TRANSLATE("Couldn't pause or resume the "
+					"printer."), status);
 			_Reload();
 			return;
 		}

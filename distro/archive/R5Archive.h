@@ -52,7 +52,10 @@ enum {
 	// Added 7 Dec 2026 (#4974): the format is always solid, and "solid"
 	// cannot be turned off (libarchive's 7z writer). Settings shows the
 	// choice on and gray; the kit always passes "solid" true.
-	B_ARCHIVE_OPTION_ALWAYS_SOLID = 0x04
+	B_ARCHIVE_OPTION_ALWAYS_SOLID = 0x04,
+	// Added 23 Dec 2026: the format can keep the attributes of files and
+	// folders, bool "attributes". Off unless a program asks for it.
+	B_ARCHIVE_OPTION_ATTRIBUTES = 0x08
 };
 
 // The compression level: Fast, Normal or Maximum on the Archives page.
@@ -65,6 +68,7 @@ enum archive_level {
 // The names of the option fields in an options BMessage.
 #define B_ARCHIVE_LEVEL_OPTION	"level"
 #define B_ARCHIVE_SOLID_OPTION	"solid"
+#define B_ARCHIVE_ATTRIBUTES_OPTION	"attributes"
 
 #define B_ARCHIVE_ADD_ONS_DIRECTORY	"ArchiveReaders"
 
@@ -89,7 +93,14 @@ struct archive_entry_info {
 	mode_t		mode;				// S_IFREG, S_IFDIR or S_IFLNK and the bits
 	off_t		size;
 	time_t		modified;
-	uint32		_reserved[8];
+	// Added 23 Dec 2026, only for a writer with the option "attributes": the
+	// attributes one after the other, each as its name with the 0 at the
+	// end, its type (uint32), its size (uint64) and its data, the numbers
+	// big-endian. NULL and 0 when there are none. An add-on that has no room
+	// for them answers B_BUFFER_OVERFLOW before it writes anything.
+	const void*	attributes;
+	uint32		attributes_size;
+	uint32		_reserved[5];
 };
 
 
@@ -278,6 +289,14 @@ public:
 									mode_t permissions = 0644);
 			status_t			AddDirectory(const char* pathInArchive,
 									time_t modified = 0);
+			// Added 23 Dec 2026. The folder itself, with its date and
+			// permissions, without what is in it.
+			status_t			AddFolder(const BEntry& entry,
+									const char* pathInArchive);
+			// Added 23 Dec 2026. With the option "attributes": how many
+			// did not fit in the archive (zip has room for 64 KB per file,
+			// compressed; the largest go first).
+			int32				CountAttributesLeftOut() const;
 			// Writes the end of the archive. A writer deleted without it
 			// leaves no archive behind when it made the file itself.
 			status_t			Finish();
@@ -288,7 +307,10 @@ private:
 
 			void				_Init(BPositionIO* target, const char* format,
 									const BMessage* options);
-			status_t			_AddTree(const BEntry& entry, const char* path);
+			status_t			_AddTree(const BEntry& entry, const char* path,
+									bool contents = true);
+			status_t			_Add(archive_entry_info& info, BDataIO* data,
+									const BEntry& entry);
 
 			BArchiveWriterAddOn* fWriter;
 			image_id			fImage;
@@ -298,7 +320,10 @@ private:
 			// Index of the format in the kit's list, for its type at
 			// Finish() (#5005); was one of the reserved words.
 			int32				fFormat;
-			uint32				_reserved[7];
+			// Two more of them, 23 Dec 2026.
+			int32				fAttributesLeftOut;
+			bool				fAttributes;
+			uint32				_reserved[5];
 };
 
 

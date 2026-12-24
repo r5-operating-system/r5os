@@ -38,6 +38,9 @@ def copy_sources() -> None:
         "AccountAdmin.h",
         "HomeLock.cpp",
         "HomeLock.h",
+        "MimeDatabaseConversion.cpp",
+        "MimeDatabaseConversion.h",
+        "ShippedIcons.h",
         "Jamfile",
     ):
         shutil.copy2(SRC / name, dest / name)
@@ -396,26 +399,9 @@ r5_screen_change_allowed(team_id team)
     # The Printers window got a lock bar here. Printers is a launcher for
     # the Settings page since 10 Dec 2026 (#4615); its window is not built.
 
-    replace_once(
-        HAIKU / "src/preferences/repositories/RepositoriesWindow.cpp",
-        '#include "RepositoriesWindow.h"\n',
-        '#include "RepositoriesWindow.h"\n\n#include "AdminLock.h"\n',
-        "repositories include",
-    )
-    replace_once(
-        HAIKU / "src/preferences/repositories/RepositoriesWindow.cpp",
-        "\tBLayoutBuilder::Group<>(this, B_VERTICAL).Add(fView).End();\n",
-        "\tBLayoutBuilder::Group<>(this, B_VERTICAL)\n"
-        "\t\t.Add(fView)\n"
-        "\t\t.AddGroup(B_HORIZONTAL)\n"
-        "\t\t\t.SetInsets(B_USE_WINDOW_SPACING, 0, B_USE_WINDOW_SPACING,\n"
-        "\t\t\t\tB_USE_WINDOW_SPACING)\n"
-        "\t\t\t.AddGlue()\n"
-        "\t\t\t.Add(new AdminLockBar())\n"
-        "\t\t.End()\n"
-        "\t.End();\n",
-        "repositories lock bar",
-    )
+    # The Repositories window got a lock bar here. Repositories is a
+    # launcher for the Software update page's Repositories tab since 19 Dec
+    # 2026 (#5702); its window is not built.
 
 
 def main() -> int:

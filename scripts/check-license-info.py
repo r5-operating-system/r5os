@@ -74,6 +74,9 @@ SECTIONS = {
         "Haiku"],
     "Kernel inter-processor message fix from RenkuOS": ["RenkuOS", "Haiku"],
     "exFAT driver": ["RenkuOS", "Date algorithms", "Haiku"],
+    "Area split fix from RenkuOS": ["RenkuOS", "Haiku"],
+    "NVMM fixes from RenkuOS": ["RenkuOS", "Haiku"],
+    "Network stack fixes from open RenkuOS pull requests": ["RenkuOS", "Haiku"],
     "PCI segments": ["Haiku", "R5 Operating System"],
     "PCI bridges the firmware left without bus numbers": [
         "air/OS", "Haiku", "R5 Operating System"],
@@ -165,8 +168,9 @@ EXCLUDED = {
         "scripts/check-pm4.py; not compiled into the image.",
     "Shader compiler (build tool)": "glslangValidator runs on the build "
         "host; only SPIR-V from R5's own MIT shaders is in the image.",
-    "Godot Engine (export templates)": "not on the image; the godot_templates "
-        "package carries Godot's LICENSE.txt and COPYRIGHT.txt itself.",
+    "Godot Engine (editor and export templates)": "not on the image; the "
+        "godot and godot_templates packages carry Godot's LICENSE.txt and "
+        "COPYRIGHT.txt themselves.",
 }
 
 

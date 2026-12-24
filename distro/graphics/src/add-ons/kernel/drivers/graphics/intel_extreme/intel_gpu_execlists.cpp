@@ -566,6 +566,7 @@ intel_gpu_engine_start(intel_gpu& gpu)
 	// enable_error_interrupt()
 	intel_gpu_write(gpu, INTEL_RING_EMR(base), ~0u);
 	intel_gpu_write(gpu, INTEL_RING_EIR(base), ~0u);
+	atomic_set(&gpu.cs_error, 0);
 	uint32 esr = intel_gpu_read(gpu, INTEL_RING_ESR(base));
 	if (esr != 0)
 		INTEL_GPU_LOG("rcs0: ESR 0x%08" B_PRIx32 " before start\n", esr);

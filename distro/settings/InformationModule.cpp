@@ -1450,7 +1450,7 @@ InformationView::_ApplyName(const char* name)
 		return;
 	if (settings_set_host_name(name) != B_OK) {
 		BAlert* alert = new BAlert(B_TRANSLATE("Rename"),
-			B_TRANSLATE("The name could not be saved."), B_TRANSLATE("OK"),
+			B_TRANSLATE("Couldn't save the name."), B_TRANSLATE("OK"),
 			NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 		alert->SetFlags(alert->Flags() | B_CLOSE_ON_ESCAPE);
 		alert->Go(NULL);
@@ -1546,7 +1546,7 @@ public:
 	virtual	const char*			Name() const { return B_TRANSLATE("Information"); }
 	virtual	const char*			Category() const { return "system"; }
 	virtual	const char*			Description() const
-		{ return B_TRANSLATE_COMMENT("View system details",
+		{ return B_TRANSLATE_COMMENT("About this computer",
 			"Fixed text (AGENTS.md): translate the meaning, keep it short"); }
 	virtual	const char*			Keywords() const
 		{ return B_TRANSLATE_COMMENT(

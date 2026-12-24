@@ -14,12 +14,12 @@
 #   pdfium build-only; unpacked to the PDFium staging tree when that is missing
 #   base   input of a packing script (build-vkcube.sh; pack-radv.py and
 #          pack-lavapipe.py until Mesa 26); fetched only when that script runs
-#   app    installed by the person, not in the image (Godot's R5 export
-#          templates, distro/godot/pack-godot.sh)
+#   app    installed by the person, not in the image (the Godot editor and
+#          its R5 export templates, distro/godot/pack-godot.sh)
 #
 # file	sha256	role
 libglvnd-1.7.0-1-x86_64.hpkg	c875fca92691ccf860a8eff57db71526b724c17a0be7882aa8d4d641119182d0	image
-libdrm-2.4.134-10-x86_64.hpkg	6018adef9b077f086b022067ef5e040cacea68121cdc88cefded500351dc65ec	image
+libdrm-2.4.134-11-x86_64.hpkg	5cc85e56ccb8c81eecc78ebb4e868074678464edafaf704d49a4052dd1ff780f	image
 mesa-26.3.2-12-x86_64.hpkg	7c9e21957b39f18c4c6ce8bb0d56dfcc06bb5bd7a5bd057992b6cb56270692b9	image
 mesa_devel-26.3.2-1-x86_64.hpkg	61f5edf6524ceba276a6c14c3240c8d3da031c8f3da3c4ab6d81577157fadc32	image
 mesa_lavapipe-26.3.2-12-x86_64.hpkg	1217399961a22dfb63946042725b0ed7b12ce3cd199d696362351816f8c4dc9a	image
@@ -28,7 +28,7 @@ mesa_anv-26.3.2-12-x86_64.hpkg	7b1fe47c22e5e1308320b079c8ebfaedb7e55192f0bfe298a
 vulkan_loader-1.4.367-5-x86_64.hpkg	c374b030206e4e8a9c54525cabd32ce2e9a90a77063ad3ceb89aa41498f9b695	image
 vulkan_tools-1.4.367-2-x86_64.hpkg	1ff788b41f6682a44c6eda99af0a21dd8684b31d12e091562cd6e38ac9c1f7d7	image
 vulkanteapot-1.0.0-9-x86_64.hpkg	b4025b0599b04d8990549ab753f1853d6fa8a8aa453a072de52103e73e2bbef2	image
-wavepebble3d-1.0.0-1-x86_64.hpkg	436a0bf8dcba3ff8b6b6331b24f8016ca3bca44a662825f24e041fa957a05364	image
+wavepebble3d-1.0.0-2-x86_64.hpkg	5da4d8ae2090fa739bda581d36e31d9557c11b46e57639e27d1fed288d77fafe	image
 vkquake2-1.5.10-3-x86_64.hpkg	3d6b1c55c885b7fe1e7e5538a1f7ac2a5a4430d17aa8630c0b6295ba5befcf9e	image
 libsdl3-3.4.22-1-x86_64.hpkg	2d97a1978aa2f4a7d2eb2adfbee2f49499833a541c8e241cbe11dc0fe4655f58	image
 libsdl3_devel-3.4.22-1-x86_64.hpkg	187da09a4b7a5c632a7e8fc169cfdc0ca7dbe8d7391800c7f837926051c3d2ee	image
@@ -47,4 +47,5 @@ libarchive_devel-3.8.11-1-x86_64.hpkg	1e283abd9c61813ddd58c8e3a4afae84c9977f0b7e
 ntfsresize-2026.11.30-1-x86_64.hpkg	fef6bf5b51b65bf3ae57e92d0822b43296b2ca3576aecc945cdab97093ed0389	image
 llvm23_runtime-23.1.6-1-x86_64.hpkg	12e3eb8dfa2e18ac1376e2ed0a20b7c3460a92d51c20b3625572cedc4c44c3c7	image
 coreutils-9.11.r5.1-1-x86_64.hpkg	a9ce24ebb5311692b6de4c89ccdf0a02f6dfa56358fde5e59e212d7215f03054	image
-godot_templates-4.8-1-x86_64.hpkg	6cfee792b3485a3e4e98a58d80fa9f3ff42b025d6f5f5ae82348d0cb0045b0a9	app
+godot_templates-4.8-2-x86_64.hpkg	39e4e874a6904eff8c58b96ef9219ce68757e69f53fecd3c28e3b21aa4d2da2d	app
+godot-4.8-2-x86_64.hpkg	51d5f94062a690f9296b0276542cbc6569fd750f000031f4e91acca98a408514	app

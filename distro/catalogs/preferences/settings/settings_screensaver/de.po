@@ -8,9 +8,10 @@ msgid "screensaver blank idle lock corner preview"
 msgstr "Bildschirmschoner leer Leerlauf sperren Ecke Vorschau"
 
 #, fuzzy
+#| msgid "To turn the display off, see"
 msgctxt "Settings: Screen saver"
-msgid "To turn the display off, see"
-msgstr "Zum Ausschalten des Bildschirms siehe"
+msgid "To turn off the display, go to"
+msgstr "Zum Ausschalten des Bildschirms gehen Sie zu"
 
 #, fuzzy
 msgctxt "Settings: Screen saver"
@@ -27,20 +28,23 @@ msgctxt "Settings: Screen saver"
 msgid "Blackness"
 msgstr "Schwarz"
 
-#. Fixed text (#5662): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 #, fuzzy
+#| msgid "Show something on the screen while you are away"
 msgctxt "Settings: Screen saver"
-msgid "Show something on the screen while you are away"
-msgstr "Etwas auf dem Bildschirm zeigen, während Sie weg sind"
+msgid "Screen saver, start time and lock"
+msgstr "Bildschirmschoner, Startzeit und Sperre"
 
 #, fuzzy
+#| msgid "Click a corner: ▶ start now, ✕ never start"
 msgctxt "Settings: Screen saver"
-msgid "Click a corner: ▶ start now, ✕ never start"
-msgstr "Klicken Sie auf eine Ecke: ▶ jetzt starten, ✕ nie starten"
+msgid "Move the pointer to a corner to start the screen saver (▶) or keep it off (✕). Click a corner to choose."
+msgstr "Bewegen Sie den Zeiger in eine Ecke, um den Bildschirmschoner zu starten (▶) oder auszulassen (✕). Klicken Sie auf eine Ecke, um zu wählen."
 
 #, fuzzy
+#| msgid "Could not load screen saver"
 msgctxt "Settings: Screen saver"
-msgid "Could not load screen saver"
+msgid "Couldn't load the screen saver"
 msgstr "Bildschirmschoner konnte nicht geladen werden"
 
 #, fuzzy

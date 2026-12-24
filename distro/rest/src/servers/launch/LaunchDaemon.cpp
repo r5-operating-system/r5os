@@ -108,6 +108,13 @@ enum launch_options {
 // SPDX-License-Identifier: MIT
 // _GetUserID() could not name the sender: the request was refused.
 static const uid_t kNoUser = (uid_t)-1;
+// How long the system launch_daemon waits for the daemon of a person's
+// session, which that person can stop at any time.
+static const bigtime_t kSessionTimeout = 1000000LL;
+// An answer that takes longer than this is slow, and this is how long all slow
+// answers of a session may take together before it is dropped.
+static const bigtime_t kSlowAnswer = 100000LL;
+static const bigtime_t kSessionPatience = 5000000LL;
 // SPDX-SnippetEnd
 
 
@@ -119,10 +126,22 @@ public:
 									{ return fUser; }
 			const BMessenger&	Daemon() const
 									{ return fDaemon; }
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// the time its slow answers took, \a time included
+			bigtime_t			AddWait(bigtime_t time)
+									{ return fWaited += time; }
+// SPDX-SnippetEnd
 
 private:
 			uid_t				fUser;
 			BMessenger			fDaemon;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			bigtime_t			fWaited;
+// SPDX-SnippetEnd
 };
 
 
@@ -245,6 +264,11 @@ private:
 			void				_AddJob(Target* target, bool service,
 									BMessage& message);
 			void				_InitJobs(Target* target);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void				_RemoveJob(JobMap::iterator iterator);
+// SPDX-SnippetEnd
 			void				_LaunchJobs(Target* target,
 									bool forceNow = false);
 			void				_StopJobs(Target* target, bool force);
@@ -276,6 +300,8 @@ private:
 // SPDX-License-Identifier: MIT
 			Session*			_QuerySession(uid_t user) const;
 			void				_ForwardQuery(uid_t user, BMessage* message);
+			status_t			_SendToSession(Session* session,
+									BMessage* message, BMessage* reply = NULL);
 // SPDX-SnippetEnd
 
 			status_t			_StartSession(const char* login);
@@ -334,6 +360,11 @@ Session::Session(uid_t user, const BMessenger& daemon)
 	fUser(user),
 	fDaemon(daemon)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fWaited = 0;
+// SPDX-SnippetEnd
 }
 
 
@@ -577,10 +608,48 @@ LaunchDaemon::_ForwardQuery(uid_t user, BMessage* message)
 {
 	remove_sender_stamp(message);
 	Session* session = _QuerySession(user);
-	if (session == NULL || session->Daemon().SendMessage(message) != B_OK) {
+	if (session == NULL || _SendToSession(session, message) != B_OK) {
 		BMessage reply((uint32)B_NAME_NOT_FOUND);
 		message->SendReply(&reply);
 	}
+}
+
+
+/*!	Sends \a message to a session's daemon, without the proxy's stamp, and
+	waits for \a reply when there is one. The daemon of a person's session
+	(issue #5214) runs as that person, who can suspend it: this daemon never
+	waits long for it, and a session that does not answer is dropped, which
+	deletes \a session.
+*/
+status_t
+LaunchDaemon::_SendToSession(Session* session, BMessage* message,
+	BMessage* reply)
+{
+	remove_sender_stamp(message);
+	bool person = session->User() != 0;
+	bigtime_t start = system_time();
+	status_t status;
+	if (reply != NULL) {
+		bigtime_t timeout = person ? kSessionTimeout : B_INFINITE_TIMEOUT;
+		status = session->Daemon().SendMessage(message, reply, timeout,
+			timeout);
+	} else {
+		status = session->Daemon().SendMessage(message, (BHandler*)NULL,
+			person ? 0 : B_INFINITE_TIMEOUT);
+	}
+	if (!person)
+		return status;
+
+	bigtime_t waited = system_time() - start;
+	bool tooSlow = waited > kSlowAnswer
+		&& session->AddWait(waited) > kSessionPatience;
+	if (status != B_OK || tooSlow) {
+		debug_printf("launch_daemon: the session of uid %u does not answer in "
+			"time: %s\n", (unsigned)session->User(), strerror(status));
+		fSessions.erase(session->User());
+		delete session;
+	}
+	return status;
 }
 // SPDX-SnippetEnd
 
@@ -627,16 +696,16 @@ LaunchDaemon::RegisterExternalEvent(Event* event, const char* name,
 void
 LaunchDaemon::UnregisterExternalEvent(Event* event, const char* name)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// Not through Events::ResolveExternalEvent(): it only finds events that
+	// are not registered yet.
 	for (EventMap::iterator iterator = fEvents.begin();
 			iterator != fEvents.end(); iterator++) {
-		ExternalEventSource* eventSource = iterator->second;
-		Event* externalEvent = Events::ResolveExternalEvent(event,
-			eventSource->Name(), eventSource->Flags());
-		if (externalEvent != NULL) {
-			eventSource->RemoveDestination(event);
-			break;
-		}
+		iterator->second->RemoveDestination(event);
 	}
+// SPDX-SnippetEnd
 }
 
 
@@ -668,8 +737,14 @@ LaunchDaemon::ReadyToRun()
 // SPDX-License-Identifier: MIT
 		// The system launch_daemon writes to this session through the
 		// proxy, so its requests arrive stamped with uid 0.
-		BLaunchRoster::Private(roster).RegisterSessionDaemon(
-			_PublicMessenger());
+		status_t registered = BLaunchRoster::Private(roster)
+			.RegisterSessionDaemon(_PublicMessenger());
+		if (registered != B_OK && getuid() != 0) {
+			// This person has a session already, and its jobs run.
+			debug_printf("launch_daemon: no second session for uid %u: %s\n",
+				(unsigned)getuid(), strerror(registered));
+			exit(EXIT_FAILURE);
+		}
 // SPDX-SnippetEnd
 #endif	// TEST_MODE
 	} else
@@ -692,6 +767,15 @@ LaunchDaemon::ReadyToRun()
 		// System-wide user specific jobs
 		BPathFinder::FindPaths(B_FIND_PATH_DATA_DIRECTORY, kUserLaunchDirectory,
 			B_FIND_PATHS_SYSTEM_ONLY, paths);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// A person's session (issue #5214) runs only the launch files of
+		// that person. The system's user files hold the desktop and Sign in,
+		// which the session of uid 0 and Login start.
+		if (getuid() != 0)
+			paths.MakeEmpty();
+// SPDX-SnippetEnd
 		_ReadPaths(paths);
 	}
 
@@ -713,6 +797,12 @@ LaunchDaemon::ReadyToRun()
 	if (fUserMode) {
 		BPathFinder::FindPaths(B_FIND_PATH_SETTINGS_DIRECTORY,
 			kUserLaunchDirectory, B_FIND_PATHS_SYSTEM_ONLY, paths);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		if (getuid() != 0)
+			paths.MakeEmpty();
+// SPDX-SnippetEnd
 		_ReadPaths(paths);
 	}
 
@@ -971,8 +1061,12 @@ LaunchDaemon::_HandleGetLaunchData(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 		reply.what = B_NAME_NOT_FOUND;
 	} else if (job->IsService() && !job->IsLaunched()) {
@@ -1068,8 +1162,12 @@ LaunchDaemon::_HandleLaunchTarget(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 
 		BMessage reply(B_NAME_NOT_FOUND);
@@ -1106,8 +1204,12 @@ LaunchDaemon::_HandleStopLaunchTarget(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 
 		BMessage reply(B_NAME_NOT_FOUND);
@@ -1152,8 +1254,12 @@ LaunchDaemon::_HandleLaunchJob(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 
 		BMessage reply(B_NAME_NOT_FOUND);
@@ -1197,8 +1303,12 @@ LaunchDaemon::_HandleEnableLaunchJob(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 
 		BMessage reply(B_NAME_NOT_FOUND);
@@ -1238,8 +1348,12 @@ LaunchDaemon::_HandleStopLaunchJob(BMessage* message)
 		Session* session = FindSession(user);
 		if (session != NULL) {
 			// Forward request to user launch_daemon
-			if (session->Daemon().SendMessage(message) == B_OK)
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			if (_SendToSession(session, message) == B_OK)
 				return;
+// SPDX-SnippetEnd
 		}
 
 		BMessage reply(B_NAME_NOT_FOUND);
@@ -1361,11 +1475,22 @@ LaunchDaemon::_HandleRegisterSessionDaemon(BMessage* message)
 			message.AddString("owner", eventSource->OwnerName());
 			message.AddUInt32("flags", eventSource->Flags());
 			message.AddMessenger("source", eventSource->Source());
-			target.SendMessage(&message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// _SendToSession() drops a session that does not answer
+			if (session == NULL || _SendToSession(session, &message) != B_OK)
+				break;
+// SPDX-SnippetEnd
 
 			if (eventSource->StickyTriggered()) {
 				message.what = B_NOTIFY_LAUNCH_EVENT;
-				target.SendMessage(&message);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				if (_SendToSession(session, &message) != B_OK)
+					break;
+// SPDX-SnippetEnd
 			}
 		}
 	}
@@ -1447,14 +1572,27 @@ LaunchDaemon::_HandleUnregisterLaunchEvent(BMessage* message)
 			// Unregister short and fully qualified event name
 			ownerName = get_leaf(ownerName);
 
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
 			BString eventName = name;
-			fEvents.erase(eventName);
-
 			eventName.Prepend("/");
 			eventName.Prepend(ownerName);
-			fEvents.erase(eventName);
 
-			fLog.ExternalEventRegistered(name);
+			EventMap::iterator found = fEvents.find(eventName);
+			if (found != fEvents.end()) {
+				ExternalEventSource* event = found->second;
+				fEvents.erase(found);
+
+				// The short name may be that of another owner's event.
+				found = fEvents.find(name);
+				if (found != fEvents.end() && found->second == event)
+					fEvents.erase(found);
+
+				delete event;
+				fLog.ExternalEventUnregistered(name);
+			}
+			// SPDX-SnippetEnd
 		} else
 			status = B_BAD_VALUE;
 
@@ -1546,8 +1684,11 @@ LaunchDaemon::_HandleGetLaunchTargets(BMessage* message)
 			BMessage request(B_GET_LAUNCH_TARGETS);
 			status = request.AddInt32("user", 0);
 			if (status == B_OK) {
-				status = session->Daemon().SendMessage(&request,
-					&reply);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				status = _SendToSession(session, &request, &reply);
+// SPDX-SnippetEnd
 			}
 			if (status == B_OK)
 				status = reply.what;
@@ -1633,8 +1774,11 @@ LaunchDaemon::_HandleGetLaunchJobs(BMessage* message)
 			if (status == B_OK && targetName != NULL)
 				status = request.AddString("target", targetName);
 			if (status == B_OK) {
-				status = session->Daemon().SendMessage(&request,
-					&reply);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+				status = _SendToSession(session, &request, &reply);
+// SPDX-SnippetEnd
 			}
 			if (status == B_OK)
 				status = reply.what;
@@ -1738,6 +1882,12 @@ LaunchDaemon::_HandleGetLaunchLog(BMessage* message)
 	int32 count = 0;
 
 	if (user == 0 || !userOnly) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Workers add items while they launch jobs (TeamLaunched()).
+		MutexLocker logLocker(fLog.Lock());
+		// SPDX-SnippetEnd
 		LogItemList::Iterator iterator = fLog.Iterator();
 		while (iterator.HasNext()) {
 			LogItem* item = iterator.Next();
@@ -1791,8 +1941,12 @@ LaunchDaemon::_HandleGetLaunchLog(BMessage* message)
 			if (status == B_OK)
 				status = request.AddMessage("filter", &filter);
 		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		if (status == B_OK)
-			status = session->Daemon().SendMessage(&request, &reply);
+			status = _SendToSession(session, &request, &reply);
+// SPDX-SnippetEnd
 		if (status == B_OK)
 			info.AddMessage("user", &reply);
 	}
@@ -1989,10 +2143,12 @@ LaunchDaemon::_AddTargets(BMessage& message)
 				Job* job = iterator->second;
 				JobMap::iterator remove = iterator++;
 
-				if (job->Target() == target) {
-					fJobs.erase(remove);
-					delete job;
-				}
+				// SPDX-SnippetBegin
+				// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+				// SPDX-License-Identifier: MIT
+				if (job->Target() == target)
+					_RemoveJob(remove);
+				// SPDX-SnippetEnd
 			}
 		}
 
@@ -2153,11 +2309,48 @@ LaunchDaemon::_InitJobs(Target* target)
 			fLog.JobIgnored(job, status);
 
 			// Remove jobs that won't be used later on
-			fJobs.erase(remove);
-			delete job;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			_RemoveJob(remove);
+			// SPDX-SnippetEnd
 		}
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	Removes a job from fJobs and deletes it. Whatever still points at the job
+	lets go of it first (#5840): its event, its target, and the jobs it
+	requires.
+	A job is only removed before it was launched, so neither the queue nor
+	fTeams has it.
+*/
+void
+LaunchDaemon::_RemoveJob(JobMap::iterator iterator)
+{
+	Job* job = iterator->second;
+	fJobs.erase(iterator);
+
+	// The event stays: it may be registered with a watcher or an external
+	// event source. Without an owner its trigger does nothing.
+	if (job->Event() != NULL)
+		job->Event()->SetOwner(NULL);
+
+	// Job::Init() may have made this job wait for others before it failed.
+	// The queue goes through the waiting jobs when one of those has run.
+	for (JobMap::iterator other = fJobs.begin(); other != fJobs.end();
+			other++) {
+		fJobQueue.RemoveDependency(job, other->second);
+	}
+	if (job->Target() != NULL)
+		fJobQueue.RemoveDependency(job->Target(), job);
+
+	delete job;
+}
+// SPDX-SnippetEnd
 
 
 /*!	Adds all jobs for the specified target (may be \c NULL) to the launch
@@ -2484,16 +2677,26 @@ LaunchDaemon::_ForwardEventMessage(uid_t user, BMessage* message)
 
 	// Forward event to user launch_daemon(s)
 	if (user == 0) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		for (SessionMap::iterator iterator = fSessions.begin();
-				iterator != fSessions.end(); iterator++) {
+				iterator != fSessions.end();) {
+			// _SendToSession() may drop the session
 			Session* session = iterator->second;
-			session->Daemon().SendMessage(message);
+			iterator++;
+			_SendToSession(session, message);
 				// ignore reply
 		}
+// SPDX-SnippetEnd
 	} else {
 		Session* session = FindSession(user);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		if (session != NULL)
-			session->Daemon().SendMessage(message);
+			_SendToSession(session, message);
+// SPDX-SnippetEnd
 	}
 }
 
@@ -2629,6 +2832,21 @@ user_main(const char* login)
 		exit(EXIT_FAILURE);
 	if (setgid(group) != 0)
 		exit(EXIT_FAILURE);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	if (user != 0) {
+		// A person's session (issue #5214): nothing the system launch_daemon
+		// has open goes to that person's programs, which get the names
+		// r5-desktop also sets.
+		for (int fd = getdtablesize() - 1; fd > STDERR_FILENO; fd--)
+			close(fd);
+		setenv("USER", passwd->pw_name, true);
+		setenv("LOGNAME", passwd->pw_name, true);
+		if (passwd->pw_shell != NULL && passwd->pw_shell[0] != '\0')
+			setenv("SHELL", passwd->pw_shell, true);
+	}
+// SPDX-SnippetEnd
 	if (setuid(user) != 0)
 		exit(EXIT_FAILURE);
 

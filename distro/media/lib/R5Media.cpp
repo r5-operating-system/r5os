@@ -21,6 +21,9 @@
 #include <Roster.h>
 #include <String.h>
 
+#include <DataExchange.h>
+#include <ServerInterface.h>
+
 #include <string.h>
 #include <sys/stat.h>
 
@@ -229,4 +232,44 @@ status_t
 r5_media_restart_services()
 {
 	return shutdown_media_server();
+}
+
+
+status_t
+r5_media_get_equalizer(r5_media_equalizer* equalizer)
+{
+	if (equalizer == NULL)
+		return B_BAD_VALUE;
+
+	server_get_equalizer_request request;
+	server_get_equalizer_reply reply;
+	status_t status = BPrivate::media::dataexchange::QueryServer(
+		SERVER_GET_EQUALIZER, &request, sizeof(request), &reply,
+		sizeof(reply));
+	if (status != B_OK)
+		return status;
+
+	equalizer->on = reply.values.on;
+	equalizer->bypass = reply.values.bypass;
+	equalizer->gain = reply.values.gain;
+	for (size_t i = 0; i < B_COUNT_OF(equalizer->bands); i++)
+		equalizer->bands[i] = reply.values.bands[i];
+	equalizer->active = reply.active;
+	equalizer->status = reply.status;
+	return B_OK;
+}
+
+
+status_t
+r5_media_set_equalizer(const r5_media_equalizer& equalizer)
+{
+	server_set_equalizer_request request;
+	server_set_equalizer_reply reply;
+	request.values.on = equalizer.on;
+	request.values.bypass = equalizer.bypass;
+	request.values.gain = equalizer.gain;
+	for (size_t i = 0; i < B_COUNT_OF(equalizer.bands); i++)
+		request.values.bands[i] = equalizer.bands[i];
+	return BPrivate::media::dataexchange::QueryServer(SERVER_SET_EQUALIZER,
+		&request, sizeof(request), &reply, sizeof(reply));
 }

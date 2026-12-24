@@ -742,8 +742,8 @@ MouseView::MouseView(MouseModule* module)
 	// More: window focus (Haiku's focus mode and Accept first click), folded
 	// with Haiku's disclosure triangle (Tracker's PaneSwitch).
 	fMoreSwitch = new PaneSwitch("more switch");
-	fMoreSwitch->SetLabels(B_TRANSLATE("More: window focus"),
-		B_TRANSLATE("More: window focus"));
+	fMoreSwitch->SetLabels(B_TRANSLATE("Window focus"),
+		B_TRANSLATE("Window focus"));
 	fMoreSwitch->SetMessage(new BMessage(kMsgMoreSwitch));
 
 	fFocusMenu = new BPopUpMenu("focus");
@@ -759,7 +759,7 @@ MouseView::MouseView(MouseModule* module)
 	fFocusField = new BMenuField("focus field", B_TRANSLATE("Focus mode:"),
 		fFocusMenu);
 	fFirstClick = new BCheckBox("first click",
-		B_TRANSLATE("Accept first click"), new BMessage(kMsgFirstClick));
+		B_TRANSLATE("Click an inactive window to use it"), new BMessage(kMsgFirstClick));
 
 	fMoreGroup = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
 	BLayoutBuilder::Group<>(fMoreGroup)
@@ -1176,8 +1176,8 @@ MouseModule::_DeleteAll()
 const char*
 MouseModule::Description() const
 {
-	return B_TRANSLATE_COMMENT("Set how your mouse moves and clicks",
-		"Fixed text (#5670): translate the meaning, keep it short");
+	return B_TRANSLATE_COMMENT("Pointer speed, clicks and scrolling",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 }
 
 

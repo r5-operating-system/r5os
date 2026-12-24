@@ -46,13 +46,18 @@
 #include <MenuItem.h>
 #include <Message.h>
 #include <MessageFilter.h>
+#include <MessageRunner.h>
 #include <Messenger.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <String.h>
 #include <StringView.h>
 #include <TextControl.h>
 #include <Window.h>
+
+#include <InputServerTypes.h>
+#include <R5Admin.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -77,6 +82,7 @@ static const uint32 kMsgSelect = 'ksSl';
 static const uint32 kMsgAdd = 'ksAd';
 static const uint32 kMsgRemove = 'ksRm';
 static const uint32 kMsgKeysRecorded = 'ksKy';
+static const uint32 kMsgRecordEnd = 'scre';
 static const uint32 kMsgKindProgram = 'ksKp';
 static const uint32 kMsgKindCommand = 'ksKc';
 static const uint32 kMsgActionText = 'ksTx';
@@ -471,8 +477,8 @@ action_text(const Shortcut& shortcut)
 	BString text;
 	if (shortcut.program) {
 		BPath path(program_path(shortcut.command.String()).String());
-		text = B_TRANSLATE("Open %program%");
-		text.ReplaceFirst("%program%",
+		text = B_TRANSLATE("Open %app%");
+		text.ReplaceFirst("%app%",
 			path.Leaf() != NULL ? path.Leaf() : shortcut.command.String());
 	} else {
 		text = B_TRANSLATE("Run: %command%");
@@ -486,6 +492,21 @@ action_text(const Shortcut& shortcut)
 
 
 class KeysField;
+
+
+/*!	Lets the person's shortcuts wait while the field records, so that a
+	combination that is in use comes here instead of running (#5659). When
+	input_server does not answer, the field records only free combinations.
+*/
+static void
+set_record_keys(bool record)
+{
+	BMessage request(IS_R5_RECORD_KEYS);
+	request.AddBool("record", record);
+	BMessage reply;
+	r5_admin_send(BMessenger("application/x-vnd.Be-input_server"), &request,
+		&reply, 1000000);
+}
 
 
 /*!	Takes the keys while the field records, before the window: BWindow would
@@ -520,6 +541,7 @@ public:
 	virtual	void				Draw(BRect updateRect);
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
+	virtual	void				MessageReceived(BMessage* message);
 	virtual	void				MakeFocus(bool focus = true);
 	virtual	void				WindowActivated(bool active);
 	virtual	BSize				MinSize();
@@ -546,6 +568,7 @@ private:
 			KeysFilter*			fFilter;
 			key_map*			fKeyMap;
 			char*				fKeyChars;
+			BMessageRunner*		fEndRunner;
 			bool				fRecording;
 			bool				fEnabled;
 };
@@ -580,6 +603,7 @@ KeysField::KeysField(const char* name)
 	fFilter(NULL),
 	fKeyMap(NULL),
 	fKeyChars(NULL),
+	fEndRunner(NULL),
 	fRecording(false),
 	fEnabled(true)
 {
@@ -633,7 +657,7 @@ KeysField::Draw(BRect updateRect)
 		: fText;
 	rgb_color color = ui_color(B_DOCUMENT_TEXT_COLOR);
 	if (!fEnabled || fRecording)
-		color = tint_color(color, B_DISABLED_LABEL_TINT);
+		color = disable_color(color, base);
 	SetHighColor(color);
 	SetLowColor(base);
 
@@ -734,6 +758,16 @@ KeysField::SetEnabled(bool enabled)
 
 
 void
+KeysField::MessageReceived(BMessage* message)
+{
+	if (message->what == kMsgRecordEnd)
+		StopRecording();
+	else
+		BView::MessageReceived(message);
+}
+
+
+void
 KeysField::StartRecording()
 {
 	if (fRecording || !fEnabled)
@@ -745,6 +779,11 @@ KeysField::StartRecording()
 	get_key_map(&fKeyMap, &fKeyChars);
 	fHeld = "";
 	fRecording = true;
+	set_record_keys(true);
+	// input_server records no longer than this, so the field does not either
+	BMessage end(kMsgRecordEnd);
+	fEndRunner = new BMessageRunner(BMessenger(this), &end,
+		kRecordKeysTimeout, 1);
 	Invalidate();
 }
 
@@ -755,6 +794,9 @@ KeysField::StopRecording()
 	if (!fRecording)
 		return;
 	fRecording = false;
+	delete fEndRunner;
+	fEndRunner = NULL;
+	set_record_keys(false);
 	free(fKeyMap);
 	free(fKeyChars);
 	fKeyMap = NULL;
@@ -934,13 +976,13 @@ ShortcutsView::ShortcutsView(ShortcutsModule* module)
 		BAlignment(B_ALIGN_LEFT, B_ALIGN_VERTICAL_CENTER));
 	fKeysHint = new BStringView("keys hint",
 		B_TRANSLATE("Click and press the keys. Esc cancels."));
-	fKeysHint->SetHighUIColor(B_PANEL_TEXT_COLOR, B_DISABLED_LABEL_TINT);
+	fKeysHint->SetHighColor(r5_settings_quiet_text());
 	fKeysHint->SetTruncation(B_TRUNCATE_END);
 	fKeysHint->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
 
 	fActionLabel = new BStringView("action label", B_TRANSLATE("Action:"));
 	fKindMenu = new BPopUpMenu("kind");
-	fProgramItem = new BMenuItem(B_TRANSLATE("Open a program"),
+	fProgramItem = new BMenuItem(B_TRANSLATE("Open an app"),
 		new BMessage(kMsgKindProgram));
 	fCommandItem = new BMenuItem(B_TRANSLATE("Run a command"),
 		new BMessage(kMsgKindCommand));
@@ -975,7 +1017,8 @@ ShortcutsView::ShortcutsView(ShortcutsModule* module)
 	fBox->AddChild(inner);
 
 	BLayoutBuilder::Group<>(this)
-		.Add(fListView, 1.0f)
+		.Add(new BAppearanceKit::BOverlayScrollView("shortcuts scroll",
+			fListView, 0, false, true, B_NO_BORDER), 1.0f)
 		.AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
 			.Add(fAddButton)
 			.Add(fRemoveButton)
@@ -1221,8 +1264,8 @@ ShortcutsView::_KeysRecorded(int32 key, uint32 modifiers)
 		Shortcut probe;
 		probe.key = (uint32)key;
 		probe.SetModifiers(modifiers);
-		BString text(B_TRANSLATE("%keys% already does \"%action%\". "
-			"Do you want it to do this instead?"));
+		BString text(B_TRANSLATE("%keys% is already used for \"%action%\". "
+			"Use it for this instead?"));
 		text.ReplaceFirst("%keys%", keys_text(probe));
 		text.ReplaceFirst("%action%", action_text(list[i]));
 		BAlert* alert = new BAlert(B_TRANSLATE("Keyboard shortcuts"),
@@ -1318,8 +1361,8 @@ const char*
 ShortcutsModule::Description() const
 {
 	return B_TRANSLATE_COMMENT(
-		"Start programs and commands with your own keys",
-		"Fixed text (#5658): translate the meaning, keep it short");
+		"Keyboard shortcuts for apps and commands",
+		"Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short");
 }
 
 
@@ -1375,7 +1418,7 @@ ShortcutsModule::_Apply(const ShortcutList& list)
 {
 	status_t status = write_shortcuts(list);
 	if (status != B_OK) {
-		BString text(B_TRANSLATE("The keyboard shortcuts could not be saved: "
+		BString text(B_TRANSLATE("Couldn't save the keyboard shortcuts: "
 			"%error%"));
 		text.ReplaceFirst("%error%", strerror(status));
 		BAlert* alert = new BAlert(B_TRANSLATE("Keyboard shortcuts"),

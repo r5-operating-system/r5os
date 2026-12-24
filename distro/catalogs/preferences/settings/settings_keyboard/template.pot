@@ -64,9 +64,9 @@ msgctxt "Settings: Keyboard"
 msgid "Long"
 msgstr ""
 
-#. Fixed text (#5674): translate the meaning, keep it short
+#. Fixed text (owner, 19 Dec 2026): translate the meaning, keep it short
 msgctxt "Settings: Keyboard"
-msgid "Choose your keyboard layout and how keys repeat"
+msgid "Layout, key repeat and modifier keys"
 msgstr ""
 
 #. Very short for 'caps lock'
@@ -202,7 +202,7 @@ msgid "Short"
 msgstr ""
 
 msgctxt "Settings: Keyboard"
-msgid "Press a key to see it here. Drag a key onto another to swap them; right-click a key for more."
+msgid "Press a key to see it. Drag one key onto another to swap them, or right-click a key for more options."
 msgstr ""
 
 #. Caps Lock key role name
@@ -274,7 +274,7 @@ msgid "Ctrl (Windows and Linux)"
 msgstr ""
 
 msgctxt "Settings: Keyboard"
-msgid "A dead key waits for the next letter."
+msgid "A dead key adds an accent to the next letter."
 msgstr ""
 
 #. Label of key above Ctrl, usually Shift

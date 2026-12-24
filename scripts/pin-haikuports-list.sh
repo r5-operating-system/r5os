@@ -35,7 +35,7 @@ MESA26 = (
     (r"\tmesa_lavapipe-[0-9][0-9.]*-[0-9]+\n", "mesa_lavapipe-26.3.2-12"),
     (r"\tmesa_radv-[0-9][0-9.]*-[0-9]+\n", "mesa_radv-26.3.2-12"),
     (r"\tmesa_anv-[0-9][0-9.]*-[0-9]+\n", "mesa_anv-26.3.2-12"),
-    (r"\tlibdrm-[0-9][0-9.]*-[0-9]+\n", "libdrm-2.4.134-10"),
+    (r"\tlibdrm-[0-9][0-9.]*-[0-9]+\n", "libdrm-2.4.134-11"),
     (r"\tllvm[0-9]+_runtime-[0-9][0-9.]*-[0-9]+\n", "llvm23_runtime-23.1.6-1"),
 )
 def pin_mesa26(text):
@@ -51,7 +51,7 @@ old = (
 new = (
     "\tlibglvnd-1.7.0-1\n"
     "\tllvm23_runtime-23.1.6-1\n"
-    "\tlibdrm-2.4.134-10\n"
+    "\tlibdrm-2.4.134-11\n"
     "\tmesa-26.3.2-12\n"
     "\tmesa_devel-26.3.2-1\n"
     "\tmesa_lavapipe-26.3.2-12\n"
@@ -132,7 +132,7 @@ if "\tmesa_anv-26.3.2-12\n" not in text:
     text = text.replace("\tmesa_radv-26.3.2-12\n",
         "\tmesa_radv-26.3.2-12\n\tmesa_anv-26.3.2-12\n", 1)
 for pinned in ("mesa-26.3.2-12", "mesa_anv-26.3.2-12", "mesa_devel-26.3.2-1", "mesa_lavapipe-26.3.2-12",
-        "mesa_radv-26.3.2-12", "libdrm-2.4.134-10", "llvm23_runtime-23.1.6-1"):
+        "mesa_radv-26.3.2-12", "libdrm-2.4.134-11", "llvm23_runtime-23.1.6-1"):
     if "\t%s\n" % pinned not in text:
         sys.exit("%s missing from the pin" % pinned)
 text = text.replace("\tvulkan_loader-1.4.367-1\n", "\tvulkan_loader-1.4.367-5\n")
@@ -171,14 +171,14 @@ if "\tvkquake2-1.5.10-3\n" not in text:
 if "\tvkquake2-1.5.10-3\n" not in text:
     sys.exit("vkquake2 pin missing")
 # WavePebble 3D (#5356), in Deskbar > Demos in place of Haiku3d.
-text = re.sub(r"\twavepebble3d-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\n", "\twavepebble3d-1.0.0-1\n", text)
-if "\twavepebble3d-1.0.0-1\n" not in text:
+text = re.sub(r"\twavepebble3d-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\n", "\twavepebble3d-1.0.0-2\n", text)
+if "\twavepebble3d-1.0.0-2\n" not in text:
     text = text.replace(
         "\tvulkanteapot-1.0.0-9\n",
-        "\tvulkanteapot-1.0.0-9\n\twavepebble3d-1.0.0-1\n",
+        "\tvulkanteapot-1.0.0-9\n\twavepebble3d-1.0.0-2\n",
         1,
     )
-if "\twavepebble3d-1.0.0-1\n" not in text:
+if "\twavepebble3d-1.0.0-2\n" not in text:
     sys.exit("wavepebble3d pin missing")
 # R5 SDL3 (with VK_RFIVE_view_surface) and sdl2-compat replacing HaikuPorts libsdl2/libsdl3.
 for pkg, ver in (

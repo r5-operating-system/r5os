@@ -48,6 +48,7 @@
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <MutableLocaleRoster.h>
+#include <OverlayScrollView.h>
 #include <PopUpMenu.h>
 #include <ScrollView.h>
 #include <SeparatorItem.h>
@@ -236,18 +237,11 @@ is_valid_server_name(const char* name)
 }
 
 
-static rgb_color
-hint_color()
-{
-	return tint_color(ui_color(B_PANEL_TEXT_COLOR), B_DISABLED_LABEL_TINT);
-}
-
-
 static BStringView*
 hint_view(const char* name, const char* text)
 {
 	BStringView* view = new BStringView(name, text);
-	view->SetHighColor(hint_color());
+	view->SetHighColor(r5_settings_quiet_text());
 	return view;
 }
 
@@ -353,7 +347,7 @@ BigClock::Draw(BRect updateRect)
 		BPoint(roundf((bounds.Width() - StringWidth(fTime.String())) / 2), y));
 
 	SetFont(&small);
-	SetHighColor(hint_color());
+	SetHighColor(r5_settings_quiet_text());
 	y = ceilf(bigHeight.ascent + bigHeight.descent)
 		+ be_control_look->DefaultItemSpacing() / 2 + ceilf(smallHeight.ascent);
 	DrawString(fLine.String(),
@@ -449,8 +443,12 @@ ZoneList::Draw(BRect updateRect)
 		GetFontHeight(&height);
 		SetHighUIColor(item->IsSelected()
 			? B_LIST_SELECTED_ITEM_TEXT_COLOR : B_LIST_ITEM_TEXT_COLOR);
-		if (fLocked)
-			SetHighColor(tint_color(HighColor(), B_DISABLED_LABEL_TINT));
+		if (fLocked) {
+			SetHighColor(disable_color(HighColor(),
+				ui_color(item->IsSelected()
+					? B_LIST_SELECTED_BACKGROUND_COLOR
+					: B_LIST_BACKGROUND_COLOR)));
+		}
 		SetDrawingMode(B_OP_OVER);
 		DrawString(text.String(), BPoint(
 			frame.right - inset - StringWidth(text.String()),
@@ -542,8 +540,8 @@ public:
 									{ return B_TRANSLATE("Date and time"); }
 	virtual	const char*			Category() const { return "system"; }
 	virtual	const char*			Description() const
-									{ return B_TRANSLATE("Set the date, the "
-										"time and your time zone"); }
+									{ return B_TRANSLATE("Date, time and "
+										"time zone"); }
 	virtual	const char*			Keywords() const
 									{ return B_TRANSLATE_COMMENT("date time "
 										"clock zone timezone calendar ntp "
@@ -698,16 +696,15 @@ DateTimeView::_DateTimeTab()
 	fTimeLabel = new BStringView("time label", B_TRANSLATE("Time:"));
 	fTimeEdit = new TimeEdit("time", 5, new BMessage(kMsgDateTimeEdited));
 	fEditHint = hint_view("edit hint",
-		B_TRANSLATE("(turn off automatic to change)"));
+		B_TRANSLATE("Turn off automatic time to change this"));
 
 	fWindows = new BCheckBox("windows",
-		B_TRANSLATE("Windows is also on this computer (keep the hardware "
-			"clock in local time)"),
+		B_TRANSLATE("Keep the clock in local time (for Windows on this "
+			"computer)"),
 		new BMessage(kMsgWindows));
 
 	fDateTimeLock = hint_view("date time lock",
-		B_TRANSLATE("Changes here apply to everyone on this computer: open "
-			"the lock first."));
+		B_TRANSLATE("Click the lock to make changes."));
 
 	BBox* box = new BBox("date and time box");
 	box->SetLabel(r5_settings_box_title(B_TRANSLATE("Date and time")));
@@ -762,14 +759,13 @@ DateTimeView::_TimeZoneTab()
 
 	fZoneList = new ZoneList();
 	fZoneList->SetSelectionMessage(new BMessage(kMsgZoneSelected));
-	BScrollView* scroll = new BScrollView("zone scroll", fZoneList,
-		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
+	BScrollView* scroll = new BAppearanceKit::BOverlayScrollView("zone scroll",
+		fZoneList);
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET,
 		be_plain_font->Size() * 18));
 
 	fZoneLock = hint_view("zone lock",
-		B_TRANSLATE("Changes here apply to everyone on this computer: open "
-			"the lock first."));
+		B_TRANSLATE("Click the lock to make changes."));
 
 	BGroupView* tab = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(tab)
@@ -819,7 +815,8 @@ DateTimeView::_ClockTab()
 	BLayoutBuilder::Group<>(tab)
 		.Add(box)
 		.Add(hint_view("clock hint",
-			B_TRANSLATE("12 or 24 hour comes from Language and region.")))
+			B_TRANSLATE("To choose a 12- or 24-hour clock, go to Language and "
+				"region.")))
 		.AddGlue();
 	return tab;
 }
@@ -1073,12 +1070,14 @@ DateTimeView::_SyncEnabled()
 	fOtherServer->SetEnabled(allowed && !fSynchronizing);
 	fDateEdit->SetEnabled(allowed && !automatic);
 	fTimeEdit->SetEnabled(allowed && !automatic);
-	rgb_color text = ui_color(B_PANEL_TEXT_COLOR);
-	rgb_color gray = tint_color(text, B_DISABLED_LABEL_TINT);
-	fDateLabel->SetHighColor(allowed && !automatic ? text : gray);
-	fTimeLabel->SetHighColor(allowed && !automatic ? text : gray);
-	fDateLabel->Invalidate();
-	fTimeLabel->Invalidate();
+	BStringView* labels[] = { fDateLabel, fTimeLabel };
+	for (size_t i = 0; i < sizeof(labels) / sizeof(labels[0]); i++) {
+		if (allowed && !automatic)
+			labels[i]->SetHighUIColor(B_PANEL_TEXT_COLOR);
+		else
+			labels[i]->SetHighColor(r5_settings_disabled_text());
+		labels[i]->Invalidate();
+	}
 	if (automatic && fEditHint->IsHidden(fEditHint))
 		fEditHint->Show();
 	else if (!automatic && !fEditHint->IsHidden(fEditHint))
@@ -1173,7 +1172,7 @@ DateTimeView::ShowSyncResult(status_t status, const char* error,
 			reason << ": " << strerror(errorCode);
 		if (reason.Length() == 0)
 			reason = strerror(status);
-		fSyncError = B_TRANSLATE("Could not set the time: %reason%");
+		fSyncError = B_TRANSLATE("Couldn't set the time: %reason%");
 		fSyncError.ReplaceFirst("%reason%", reason);
 	}
 	_ShowLastSet();
@@ -1494,12 +1493,15 @@ DateTimeModule::SetAutomatic(bool automatic)
 			fView->ShowState();
 		return;
 	}
+	if (fSyncThread < 0)
+		fNetwork->Load();
+			// keep what a sync wrote since the page was opened
 	bool wasAutomatic = fNetwork->GetSynchronizeAtBoot();
 	fNetwork->SetSynchronizeAtBoot(automatic);
 	if (_SaveNetwork() == B_OK && automatic && !wasAutomatic) {
 		// Turned on: set the time once at once (lead, 17 Dec 2026), as
-		// Set now does. After that, at every start (#5668 is for while R5
-		// runs).
+		// Set now does. After that the sync of the system does it
+		// (data/launch/r5-time, #5668).
 		SynchronizeNow();
 	}
 }
@@ -1513,6 +1515,7 @@ DateTimeModule::SetServer(const char* server)
 			fView->ShowState();
 		return B_NOT_ALLOWED;
 	}
+	fNetwork->Load();
 	int32 index = _ServerIndex(server);
 	if (index < 0) {
 		fNetwork->AddServer(server);
@@ -1651,6 +1654,11 @@ DateTimeModule::RefreshMachine()
 {
 	fZoneID = current_zone_id();
 	fGMT = hardware_clock_is_gmt();
+	// The time sync that runs while R5 runs (#5668) wrote when it last set the
+	// clock. Every change of the page itself is already in the file. Not while
+	// the page's own NTP thread reads fNetwork.
+	if (fNetwork != NULL && fSyncThread < 0)
+		fNetwork->Load();
 }
 
 

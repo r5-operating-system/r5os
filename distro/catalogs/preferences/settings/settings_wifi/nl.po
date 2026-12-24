@@ -8,9 +8,10 @@ msgid "wifi wireless wlan ssid password network"
 msgstr "wifi wireless wlan ssid password network draadloos wachtwoord netwerk"
 
 #, fuzzy
+#| msgid "Connect to wireless networks"
 msgctxt "Settings: Wi-Fi"
-msgid "Connect to wireless networks"
-msgstr "Verbinden met draadloze netwerken"
+msgid "Wireless networks"
+msgstr "Draadloze netwerken"
 
 #, fuzzy
 msgctxt "Settings: Wi-Fi"

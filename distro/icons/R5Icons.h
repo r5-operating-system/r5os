@@ -72,11 +72,14 @@ enum r5_icon {
 	// Added 10 Dec 2026: the standard folders of a person's home
 	// (docs/ICONS.md, "Standard folder icons"). Haiku's folder with a Haiku
 	// icon as the badge, made by scripts/generate-user-folder-icons.py.
-	// Downloads keeps Tracker's own folder icon.
+	// Downloads is Tracker's own folder icon.
 	R5_ICON_DOCUMENTS_FOLDER = 10,
 	R5_ICON_PICTURES_FOLDER = 11,
 	R5_ICON_VIDEOS_FOLDER = 12,
-	R5_ICON_MUSIC_FOLDER = 13
+	R5_ICON_MUSIC_FOLDER = 13,
+	// Added 23 Dec 2026: the folder for everyone on this computer
+	// (R5_SHARED_FOLDER_PATH in R5Admin.h), with two people on it.
+	R5_ICON_SHARED_FOLDER = 14
 };
 
 
@@ -205,7 +208,10 @@ enum r5_glyph {
 	R5_GLYPH_LIGHT_BULB = 56,
 	// An upright playing card with a diamond pip (the moves in Patience,
 	// docs/design/PATIENCE.md).
-	R5_GLYPH_CARD = 57
+	R5_GLYPH_CARD = 57,
+	// Two people, one in front of the other (Switch user in the Deskbar
+	// menu, docs/design/DESKBAR-MENU.md).
+	R5_GLYPH_PEOPLE = 58
 };
 
 // Draws the glyph inside `frame` of `view`, in `color`. The view's

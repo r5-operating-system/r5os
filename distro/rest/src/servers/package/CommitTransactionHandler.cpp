@@ -686,7 +686,13 @@ CommitTransactionHandler::HandleRequest(
 			BEntry transactionDirEntry;
 			error = transactionDir.GetEntry(&transactionDirEntry);
 			if (error == B_OK)
-				transactionDirEntry.Remove(); // Okay to fail when non-empty.
+				error = transactionDirEntry.Remove();
+		}
+		// A client that is not uid 0 cannot remove it, and warns when it is
+		// still there: say why here.
+		if (error != B_OK) {
+			ERROR("Failed to remove transaction directory \"%s\": %s\n",
+				transaction.TransactionDirectoryName().String(), strerror(error));
 		}
 	}
 	// SPDX-SnippetEnd
@@ -2306,6 +2312,14 @@ CommitTransactionHandler::_CreateActivationFileContent(
 	for (PackageFileNameHashTable::Iterator it
 			= fVolumeState->ByFileNameIterator();
 		Package* package = it.Next();) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// At the first boot packagefs has activated every package already,
+		// and toActivate holds them all: each was written twice.
+		if (toActivate.find(package) != toActivate.end())
+			continue;
+		// SPDX-SnippetEnd
 		if (package->IsActive()
 			&& toDeactivate.find(package) == toDeactivate.end()) {
 			int32 length = activationFileContent.Length();

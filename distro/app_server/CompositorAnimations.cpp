@@ -565,12 +565,17 @@ Compositor::_EnsureSlideBuffers(uint32 frameStride)
 		// (the async scanout); in the compose slot, as _Compose()
 		if (_AnySlotInFlight())
 			_DrainComposeSlots();
+		// #5633, 13: a frame that never ended still uses them
+		if (atomic_get(&fGpuBusy) != 0)
+			return false;
 		vk->vkDestroyBuffer(vk->device, vk->slideOld, NULL);
 		vk->vkFreeMemory(vk->device, vk->slideOldMemory, NULL);
 		vk->vkDestroyBuffer(vk->device, vk->slideNew, NULL);
 		vk->vkFreeMemory(vk->device, vk->slideNewMemory, NULL);
 		vk->slideOld = VK_NULL_HANDLE;
+		vk->slideOldMemory = VK_NULL_HANDLE;
 		vk->slideNew = VK_NULL_HANDLE;
+		vk->slideNewMemory = VK_NULL_HANDLE;
 		vk->slideBytes = 0;
 	}
 	// audit P7: only the GPU reads and writes the two slide frames
@@ -582,6 +587,7 @@ Compositor::_EnsureSlideBuffers(uint32 frameStride)
 		vk->vkDestroyBuffer(vk->device, vk->slideOld, NULL);
 		vk->vkFreeMemory(vk->device, vk->slideOldMemory, NULL);
 		vk->slideOld = VK_NULL_HANDLE;
+		vk->slideOldMemory = VK_NULL_HANDLE;
 		return false;
 	}
 	vk->slideBytes = bytes;

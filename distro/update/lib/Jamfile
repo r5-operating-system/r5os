@@ -11,8 +11,9 @@ SubDir HAIKU_TOP src libs r5update ;
 # SudoProtocol.h (headers/private/system, scripts/apply-sudo.py): the boot
 # counter calls go to sudo_server. SHA256.h (libroot, the one `package
 # checksum` uses): the offline install checks every file it copies.
+# PackageSource.h: it marks them as R5's own.
 UsePrivateSystemHeaders ;
-UsePrivateHeaders libroot ;
+UsePrivateHeaders libroot package ;
 
 SharedLibrary [ MultiArchDefaultGristFiles libr5update.so ] :
 	OfflineInstall.cpp

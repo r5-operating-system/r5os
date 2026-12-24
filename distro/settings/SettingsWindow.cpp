@@ -11,6 +11,7 @@
 #include "SettingsFont.h"
 #include "SettingsHost.h"
 #include "SettingsIcon.h"
+#include "SettingsIndex.h"
 #include "SettingsManager.h"
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
@@ -26,6 +27,9 @@
 #include <Collator.h>
 #include <CardLayout.h>
 #include <Control.h>
+#include <Directory.h>
+#include <Entry.h>
+#include <File.h>
 #include <ControlLook.h>
 #include <FindDirectory.h>
 #include <GroupLayout.h>
@@ -34,14 +38,17 @@
 #include <LayoutBuilder.h>
 #include <LayoutItem.h>
 #include <Locale.h>
+#include <LocaleRoster.h>
 #include <MessageFilter.h>
 #include <MessageRunner.h>
 #include <Mime.h>
+#include <OverlayScrollView.h>
 #include <PageHeader.h>
 #include <ScreenArrangement.h>
 #include <Path.h>
 #include <MimeType.h>
 #include <R5Icons.h>
+#include <R5UI.h>
 #include <Resources.h>
 #include <Roster.h>
 #include <ScrollBar.h>
@@ -54,10 +61,15 @@
 #include <TextView.h>
 
 #include "about_icons.inc"
+#include "personalization_icon.inc"
 #include "touchpad_icon.inc"
 #include <R5Pebble.h>
 
+#include <algorithm>
 #include <math.h>
+#include <new>
+#include <sys/stat.h>
+#include <syslog.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -72,45 +84,52 @@ struct SettingsCategory {
 	const char* summary;
 	const char* iconSignature;
 	color_which tint;
+	// R5's own icon for the category, or NULL for the icon of the program
+	// with iconSignature.
+	const uint8* icon;
+	size_t iconSize;
 };
 
 
 static const char* module_icon(const char* moduleId);
+static BBitmap* category_icon(const SettingsCategory& category, float side);
 static int32 modules_in_category(SettingsManager* manager,
 	const char* categoryId, SettingsModule** out, int32 maxOut);
+
+
+// What's new, Credits, License info and, since 13 Dec 2026 (owner),
+// Software update: the pages under About R5, in this order.
+static const char* kAboutSubPages[] = {
+	"whatsnew", "credits", "licenses", "softwareupdate"
+};
 
 
 static const SettingsCategory kCategories[] = {
 	{ "personalization", B_TRANSLATE_MARK("Personalization"),
 		B_TRANSLATE_MARK("Fonts, look and feel, wallpaper, and the Deskbar."),
-		"application/x-vnd.Haiku-Appearance", B_CONTROL_HIGHLIGHT_COLOR },
+		"application/x-vnd.Haiku-Appearance", B_CONTROL_HIGHLIGHT_COLOR,
+		kPersonalizationIcon, sizeof(kPersonalizationIcon) },
 	{ "system", B_TRANSLATE_MARK("System"),
 		B_TRANSLATE_MARK("Display, sound, notifications, virtual memory, and this computer."),
-		"application/x-vnd.Haiku-Screen", B_PANEL_TEXT_COLOR },
+		"application/x-vnd.Haiku-Screen", B_PANEL_TEXT_COLOR, NULL, 0 },
 	{ "devices", B_TRANSLATE_MARK("Devices"),
 		B_TRANSLATE_MARK("Keyboard, mouse, touchpad, printers, and Bluetooth."),
-		"application/x-vnd.Haiku-Devices", B_SUCCESS_COLOR },
+		"application/x-vnd.Haiku-Devices", B_SUCCESS_COLOR, NULL, 0 },
 	{ "network", B_TRANSLATE_MARK("Network"),
 		B_TRANSLATE_MARK("Wired and Wi-Fi connections, and network shares."),
-		"application/x-vnd.Haiku-Network", B_LINK_TEXT_COLOR },
+		"application/x-vnd.Haiku-Network", B_LINK_TEXT_COLOR, NULL, 0 },
 	{ "accounts", B_TRANSLATE_MARK("Accounts"),
 		B_TRANSLATE_MARK("The people who use this computer, and how they sign in."),
-		"application/x-vnd.Be-PEPL", B_WINDOW_TAB_COLOR }
+		"application/x-vnd.Be-PEPL", B_WINDOW_TAB_COLOR, NULL, 0 }
 };
 
 
 class SettingsList : public BAppearanceKit::BSidebar {
 public:
 								SettingsList();
-	virtual	void				FrameResized(float width, float height);
 	virtual	void				ScrollTo(BPoint where);
 	virtual	void				MouseDown(BPoint where);
 	virtual	void				KeyDown(const char* bytes, int32 numBytes);
-			void				UpdateScrollBar();
-
-private:
-			bool				fBarShown;
-			bool				fUpdatingBar;
 };
 
 
@@ -256,18 +275,8 @@ first_navigable(BView* view)
 
 SettingsList::SettingsList()
 	:
-	BAppearanceKit::BSidebar("nav"),
-	fBarShown(true),
-	fUpdatingBar(false)
+	BAppearanceKit::BSidebar("nav")
 {
-}
-
-
-void
-SettingsList::FrameResized(float width, float height)
-{
-	BAppearanceKit::BSidebar::FrameResized(width, height);
-	UpdateScrollBar();
 }
 
 
@@ -306,7 +315,6 @@ SettingsList::MouseDown(BPoint where)
 	if (item->OutlineLevel() == 0 && CountItemsUnder(item, true) > 0) {
 		Select(index);
 		ExpandOnly(item);
-		UpdateScrollBar();
 		BMessage message(kMsgOpenCategory);
 		message.AddString("category", item->Id());
 		Window()->PostMessage(&message);
@@ -315,7 +323,6 @@ SettingsList::MouseDown(BPoint where)
 	if (strcmp(item->Id(), "home") == 0) {
 		Select(index);
 		ExpandOnly(NULL);
-		UpdateScrollBar();
 		Window()->PostMessage(kMsgOpenHome);
 		return;
 	}
@@ -356,44 +363,6 @@ SettingsList::KeyDown(const char* bytes, int32 numBytes)
 		return;
 	}
 	BAppearanceKit::BSidebar::KeyDown(bytes, numBytes);
-}
-
-
-void
-SettingsList::UpdateScrollBar()
-{
-	if (fUpdatingBar)
-		return;
-
-	BScrollBar* bar = ScrollBar(B_VERTICAL);
-	if (bar == NULL)
-		return;
-
-	float min = 0;
-	float max = 0;
-	bar->GetRange(&min, &max);
-	bool need = max > 0;
-	if (need == fBarShown)
-		return;
-
-	fUpdatingBar = true;
-	fBarShown = need;
-	if (need) {
-		bar->SetExplicitMinSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-		bar->SetExplicitMaxSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-		bar->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, B_SIZE_UNSET));
-		if (bar->IsHidden(bar))
-			bar->Show();
-	} else {
-		bar->SetExplicitMinSize(BSize(0, 0));
-		bar->SetExplicitMaxSize(BSize(0, 0));
-		bar->SetExplicitPreferredSize(BSize(0, 0));
-		if (!bar->IsHidden(bar))
-			bar->Hide();
-	}
-	if (Parent() != NULL)
-		Parent()->InvalidateLayout();
-	fUpdatingBar = false;
 }
 
 
@@ -874,6 +843,8 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fLockButtonHeight(0)
 {
 	fTileFill = r5_settings_tile_fill();
+	fQuietText = r5_settings_quiet_text();
+	fDisabledText = r5_settings_disabled_text();
 	fContext = new SettingsHost(fStorage, BMessenger(this));
 
 	fSearch = new SearchField();
@@ -882,8 +853,8 @@ SettingsWindow::SettingsWindow(SettingsManager* manager,
 	fList = new SettingsList();
 	// the frame is ListFrame's (one pixel, as B_PLAIN_BORDER): round with
 	// the R5 Modern controls (external review 1.14)
-	BScrollView* scrollView = new BScrollView("nav-scroll", fList, 0, false,
-		true, B_NO_BORDER);
+	BScrollView* scrollView = new BAppearanceKit::BOverlayScrollView(
+		"nav-scroll", fList, 0, false, true, B_NO_BORDER);
 	scrollView->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
 	BView* scroll = new ListFrame(scrollView);
 
@@ -994,7 +965,7 @@ SettingsWindow::ModulesLoaded()
 		card->SetTitle(B_TRANSLATE_NOCOLLECT(kCategories[i].name));
 		card->SetSummary(B_TRANSLATE_NOCOLLECT(kCategories[i].summary));
 		card->SetTagColor(ui_color(kCategories[i].tint));
-		BBitmap* icon = r5_mime_icon_bitmap(kCategories[i].iconSignature, side);
+		BBitmap* icon = category_icon(kCategories[i], side);
 		if (icon != NULL)
 			r5_settings_apply_prefs_overlay(icon);
 		card->SetIcon(icon);
@@ -1025,9 +996,6 @@ SettingsWindow::MessageReceived(BMessage* message)
 			fQuery = fSearch->Text();
 			fList->SetFilter(fQuery.String());
 			_UpdateTip();
-			SettingsList* list = dynamic_cast<SettingsList*>(fList);
-			if (list != NULL)
-				list->UpdateScrollBar();
 			break;
 		}
 		case kMsgOpenHome:
@@ -1065,6 +1033,14 @@ SettingsWindow::MessageReceived(BMessage* message)
 			const char* moduleId = NULL;
 			if (message->FindString("module", &moduleId) == B_OK) {
 				_ShowModule(moduleId);
+				// A page opened from a search gets the search text, so it
+				// can show the part that was searched for (#5702: Software
+				// update's Repositories tab). A page that has no use for it
+				// ignores "--search".
+				if (!message->HasString("args") && fQuery.Length() > 0) {
+					message->AddString("args", "--search");
+					message->AddString("args", fQuery);
+				}
 				_PassPageArguments(moduleId, message);
 				break;
 			}
@@ -1087,7 +1063,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 				fLastApplyError = B_OK;
 				status_t status = fCurrent->RevertSettings(fContext);
 				if (status != B_OK) {
-					BString text(B_TRANSLATE("Could not revert %name%."));
+					BString text(B_TRANSLATE("Couldn't revert %name%."));
 					text.ReplaceFirst("%name%", fCurrent->Name());
 					text << "\n" << strerror(status);
 					BAlert* alert = new BAlert("Settings", text.String(), B_TRANSLATE("OK"),
@@ -1104,7 +1080,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 				fLastApplyError = B_OK;
 				status_t status = fCurrent->ApplyDefaults(fContext);
 				if (status != B_OK) {
-					BString text(B_TRANSLATE("Could not restore defaults for %name%."));
+					BString text(B_TRANSLATE("Couldn't restore defaults for %name%."));
 					text.ReplaceFirst("%name%", fCurrent->Name());
 					text << "\n" << strerror(status);
 					BAlert* alert = new BAlert("Settings", text.String(), B_TRANSLATE("OK"),
@@ -1137,9 +1113,17 @@ SettingsWindow::MessageReceived(BMessage* message)
 			// of their own, which a change of theme does not update; every
 			// view that still has the previous fill gets the new one.
 			rgb_color now = r5_settings_tile_fill();
-			for (int32 i = 0; BView* child = ChildAt(i); i++)
+			// The same for text that took one of the shared colors.
+			rgb_color quiet = r5_settings_quiet_text();
+			rgb_color disabled = r5_settings_disabled_text();
+			for (int32 i = 0; BView* child = ChildAt(i); i++) {
 				r5_settings_follow_tile_fill(child, fTileFill, now);
+				r5_settings_follow_text(child, fQuietText, quiet);
+				r5_settings_follow_text(child, fDisabledText, disabled);
+			}
 			fTileFill = now;
+			fQuietText = quiet;
+			fDisabledText = disabled;
 			BWindow::MessageReceived(message);
 			break;
 		}
@@ -1203,6 +1187,25 @@ modules_in_category(SettingsManager* manager, const char* categoryId,
 		count++;
 	}
 	return count;
+}
+
+
+static BBitmap*
+home_icon(float side)
+{
+	// Home and its header show the Settings application's own icon, the
+	// blue gear (owner, 19 Dec 2026). The pebble only when that is missing.
+	size_t bytes = 0;
+	const void* data = be_app->AppResources() != NULL
+		? be_app->AppResources()->LoadResource(B_VECTOR_ICON_TYPE,
+			"BEOS:ICON", &bytes) : NULL;
+	BBitmap* icon = NULL;
+	if (data != NULL)
+		icon = r5_vector_icon_bitmap(static_cast<const uint8*>(data), bytes,
+			side);
+	if (icon == NULL)
+		icon = r5_pebble_bitmap(side);
+	return icon;
 }
 
 
@@ -1279,11 +1282,11 @@ SettingsWindow::_BuildSidebar()
 {
 	fAdjusting = true;
 	float side = roundf(be_plain_font->Size() / 13.0f * 24.0f);
-	BBitmap* pebble = r5_pebble_bitmap(side);
+	BBitmap* homeIcon = home_icon(side);
 	BAppearanceKit::BSidebarItem* home
-		= new BAppearanceKit::BSidebarItem(B_TRANSLATE("Home"), "home", pebble);
+		= new BAppearanceKit::BSidebarItem(B_TRANSLATE("Home"), "home", homeIcon);
 	home->SetEmphasized(true);
-	delete pebble;
+	delete homeIcon;
 	fList->AddItem(home);
 	fList->AddItem(new BAppearanceKit::BSidebarItem("", ""));
 	for (uint32 c = 0; c < sizeof(kCategories) / sizeof(kCategories[0]); c++) {
@@ -1292,7 +1295,7 @@ SettingsWindow::_BuildSidebar()
 			modules, 64);
 		if (count == 0)
 			continue;
-		BBitmap* icon = r5_mime_icon_bitmap(kCategories[c].iconSignature, side);
+		BBitmap* icon = category_icon(kCategories[c], side);
 		BAppearanceKit::BSidebarItem* section
 			= new BAppearanceKit::BSidebarItem(
 				B_TRANSLATE_NOCOLLECT(kCategories[c].name),
@@ -1341,9 +1344,6 @@ SettingsWindow::_BuildSidebar()
 		section->SetKeywords(aboutKeys.String());
 		fList->AddItem(section);
 
-		static const char* kAboutSubPages[] = {
-			"whatsnew", "credits", "licenses", "softwareupdate"
-		};
 		int32 subCount = 0;
 		for (int32 i = (int32)(sizeof(kAboutSubPages)
 				/ sizeof(kAboutSubPages[0])) - 1; i >= 0; i--) {
@@ -1371,9 +1371,6 @@ SettingsWindow::_BuildSidebar()
 	}
 
 	fAdjusting = false;
-	SettingsList* list = dynamic_cast<SettingsList*>(fList);
-	if (list != NULL)
-		list->UpdateScrollBar();
 }
 
 
@@ -1384,19 +1381,7 @@ SettingsWindow::_ShowHome()
 	fCurrentCategory = "";
 	fCards->SetVisibleItem((int32)0);
 	float side = roundf(be_plain_font->Size() / 13.0f * 48.0f);
-	BBitmap* icon = NULL;
-	size_t bytes = 0;
-	const void* data = be_app->AppResources() != NULL
-		? be_app->AppResources()->LoadResource(B_VECTOR_ICON_TYPE,
-			"BEOS:ICON", &bytes) : NULL;
-	if (data != NULL)
-		icon = r5_vector_icon_bitmap(static_cast<const uint8*>(data), bytes,
-			side);
-	if (icon == NULL) {
-		icon = r5_pebble_bitmap(side);
-		if (icon != NULL)
-			r5_settings_apply_prefs_overlay(icon);
-	}
+	BBitmap* icon = home_icon(side);
 	_SetHeader(NULL, B_TRANSLATE_SYSTEM_NAME("Settings"),
 		B_TRANSLATE("Choose a category, or search for a setting."), icon);
 	delete icon;
@@ -1427,13 +1412,13 @@ SettingsWindow::_ShowCategory(const char* categoryId)
 	int32 index = fCards->IndexOfView(existing);
 	if (index >= 0)
 		fCards->SetVisibleItem(index);
-	const char* signature = NULL;
+	const SettingsCategory* category = NULL;
 	for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
 		if (strcmp(kCategories[i].id, categoryId) == 0)
-			signature = kCategories[i].iconSignature;
+			category = &kCategories[i];
 	}
 	float side = roundf(be_plain_font->Size() / 13.0f * 48.0f);
-	BBitmap* icon = r5_mime_icon_bitmap(signature, side);
+	BBitmap* icon = category != NULL ? category_icon(*category, side) : NULL;
 	if (icon != NULL)
 		r5_settings_apply_prefs_overlay(icon);
 	_SetHeader(NULL, _CategoryName(categoryId),
@@ -1526,7 +1511,7 @@ SettingsWindow::_ApplyCurrent()
 	if (status == fLastApplyError)
 		return;
 	fLastApplyError = status;
-	BString text(B_TRANSLATE("Could not apply %name%."));
+	BString text(B_TRANSLATE("Couldn't apply %name%."));
 	text.ReplaceFirst("%name%", fCurrent->Name());
 	text << "\n" << strerror(status);
 	BAlert* alert = new BAlert("Settings", text.String(), B_TRANSLATE("OK"),
@@ -1741,13 +1726,22 @@ SettingsWindow::_ModuleView(SettingsModule* module)
 	BView* view = module->CreateView(fContext, BRect(0, 0, 0, 0));
 	if (view == NULL) {
 		view = new BStringView(name.String(),
-			B_TRANSLATE("This page could not be opened."));
+			B_TRANSLATE("Couldn't open this page."));
 	}
 	r5_settings_apply_plain(view);
 	PageScroller* scroller = new PageScroller(view);
 	scroller->SetName(name.String());
 	fCards->AddView(scroller);
 	return scroller;
+}
+
+
+static BBitmap*
+category_icon(const SettingsCategory& category, float side)
+{
+	if (category.icon != NULL)
+		return r5_vector_icon_bitmap(category.icon, category.iconSize, side);
+	return r5_mime_icon_bitmap(category.iconSignature, side);
 }
 
 
@@ -1891,16 +1885,16 @@ SettingsWindow::_ReloadIcons()
 	if (fList != NULL) {
 		float side = roundf(be_plain_font->Size() / 13.0f * 24.0f);
 		if (BAppearanceKit::BSidebarItem* home = fList->ItemForId("home")) {
-			BBitmap* pebble = r5_pebble_bitmap(side);
-			home->SetIcon(pebble);
-			delete pebble;
+			BBitmap* homeIcon = home_icon(side);
+			home->SetIcon(homeIcon);
+			delete homeIcon;
 		}
 		for (uint32 c = 0; c < sizeof(kCategories) / sizeof(kCategories[0]); c++) {
 			BAppearanceKit::BSidebarItem* section
 				= fList->ItemForId(kCategories[c].id);
 			if (section == NULL)
 				continue;
-			BBitmap* icon = r5_mime_icon_bitmap(kCategories[c].iconSignature,
+			BBitmap* icon = category_icon(kCategories[c],
 				side);
 			section->SetIcon(icon);
 			delete icon;
@@ -1921,7 +1915,7 @@ SettingsWindow::_ReloadIcons()
 					fHomeView->FindView(kCategories[i].id));
 			if (card == NULL)
 				continue;
-			BBitmap* icon = r5_mime_icon_bitmap(kCategories[i].iconSignature,
+			BBitmap* icon = category_icon(kCategories[i],
 				cardSide);
 			if (icon != NULL)
 				r5_settings_apply_prefs_overlay(icon);
@@ -1942,33 +1936,181 @@ SettingsWindow::_ReloadIcons()
 			fHeader->SetIcon(icon);
 		delete icon;
 	} else if (fCurrentCategory.Length() > 0) {
-		const char* signature = NULL;
+		const SettingsCategory* category = NULL;
 		for (uint32 i = 0; i < sizeof(kCategories) / sizeof(kCategories[0]); i++) {
 			if (strcmp(kCategories[i].id, fCurrentCategory.String()) == 0)
-				signature = kCategories[i].iconSignature;
+				category = &kCategories[i];
 		}
-		BBitmap* icon = r5_mime_icon_bitmap(signature, headerSide);
+		BBitmap* icon = category != NULL
+			? category_icon(*category, headerSide) : NULL;
 		if (icon != NULL)
 			r5_settings_apply_prefs_overlay(icon);
 		if (fHeader != NULL)
 			fHeader->SetIcon(icon);
 		delete icon;
 	} else if (fHeader != NULL) {
-		BBitmap* icon = NULL;
-		size_t bytes = 0;
-		const void* data = be_app->AppResources() != NULL
-			? be_app->AppResources()->LoadResource(B_VECTOR_ICON_TYPE,
-				"BEOS:ICON", &bytes) : NULL;
-		if (data != NULL) {
-			icon = r5_vector_icon_bitmap(static_cast<const uint8*>(data),
-				bytes, headerSide);
-		}
-		if (icon == NULL) {
-			icon = r5_pebble_bitmap(headerSide);
-			if (icon != NULL)
-				r5_settings_apply_prefs_overlay(icon);
-		}
+		BBitmap* icon = home_icon(headerSide);
 		fHeader->SetIcon(icon);
 		delete icon;
 	}
+}
+
+
+// #pragma mark - The index of the pages (issue #5695)
+
+
+/*!	The newest modification time, in seconds, of the add-ons/Settings
+	folders and the files in them: the folders of
+	SettingsManager::LoadAddOns(). libr5ui's r5_settings_find_pages() uses
+	the same rule (newest_settings_addon() in distro/ui/R5UI.cpp) to see
+	that the index is older than an add-on. A change of either is a change
+	of the index format.
+*/
+static int64
+newest_settings_addon()
+{
+	static const directory_which kWhich[] = {
+		B_SYSTEM_NONPACKAGED_ADDONS_DIRECTORY,
+		B_USER_NONPACKAGED_ADDONS_DIRECTORY,
+		B_SYSTEM_ADDONS_DIRECTORY,
+		B_USER_ADDONS_DIRECTORY
+	};
+	int64 newest = 0;
+	for (uint32 i = 0; i < sizeof(kWhich) / sizeof(kWhich[0]); i++) {
+		BPath path;
+		if (find_directory(kWhich[i], &path) != B_OK
+			|| path.Append("Settings") != B_OK) {
+			continue;
+		}
+		struct stat st;
+		if (stat(path.Path(), &st) != 0)
+			continue;
+		newest = std::max(newest, (int64)st.st_mtime);
+		BDirectory directory(path.Path());
+		BEntry entry;
+		while (directory.GetNextEntry(&entry) == B_OK) {
+			if (entry.GetStat(&st) == B_OK)
+				newest = std::max(newest, (int64)st.st_mtime);
+		}
+	}
+	return newest;
+}
+
+
+static void
+add_index_page(BMessage& index, SettingsModule* module,
+	const BString& keywords)
+{
+	index.AddString("id", module->Identifier());
+	index.AddString("name", module->Name());
+	index.AddString("description",
+		module->Description() != NULL ? module->Description() : "");
+	index.AddString("keywords", keywords);
+	// The page's own icon, as the list and its header show it, so the
+	// Deskbar does not load an add-on. About R5 itself has none here: its
+	// icon is the pebble, which every program draws itself (AGENTS.md, "The
+	// pebble"), and the Deskbar draws the pebble for it.
+	float side = r5_settings_page_icon_side();
+	BBitmap* icon = NULL;
+	if (strcmp(module->Identifier(), "about") != 0) {
+		icon = is_about_module(module)
+			? about_page_icon(module->Identifier(), side)
+			: module_page_icon(module->Identifier(), side);
+	}
+	BMessage archive;
+	if (icon != NULL && icon->Archive(&archive) != B_OK)
+		archive.MakeEmpty();
+	delete icon;
+	index.AddMessage("icon", &archive);
+}
+
+
+status_t
+write_settings_index(SettingsManager* manager)
+{
+	if (manager == NULL)
+		return B_BAD_VALUE;
+
+	BMessage index('R5pi');
+	BMessage languages;
+	BString language;
+	if (BLocaleRoster::Default() != NULL
+		&& BLocaleRoster::Default()->GetPreferredLanguages(&languages)
+			== B_OK) {
+		languages.FindString("language", 0, &language);
+	}
+	index.AddString("language", language);
+	index.AddInt64("newest", newest_settings_addon());
+	index.AddFloat("icon side", r5_settings_page_icon_side());
+
+	// The category names from Settings' own catalog by its name, as
+	// settings-index, a program of its own, has no catalog of this file.
+	BCatalog settingsCatalog("x-vnd.R5OS-Settings");
+
+	// The order and the words of the list (_BuildList()): the categories
+	// with their pages, then About R5 and its pages.
+	for (uint32 c = 0; c < sizeof(kCategories) / sizeof(kCategories[0]); c++) {
+		SettingsModule* modules[64];
+		int32 count = modules_in_category(manager, kCategories[c].id,
+			modules, 64);
+		for (int32 i = 0; i < count; i++) {
+			BString keywords(modules[i]->Description() != NULL
+				? modules[i]->Description() : "");
+			keywords << " "
+				<< (modules[i]->Keywords() != NULL
+					? modules[i]->Keywords() : "")
+				<< " " << (settingsCatalog.InitCheck() == B_OK
+					? settingsCatalog.GetString(kCategories[c].name,
+						B_TRANSLATION_CONTEXT)
+					: kCategories[c].name)
+				<< " " << kCategories[c].name
+				<< " " << modules[i]->Identifier();
+			add_index_page(index, modules[i], keywords);
+		}
+	}
+	SettingsModule* about = manager->Find("about");
+	if (about != NULL) {
+		BString keywords(about->Description() != NULL
+			? about->Description() : "");
+		keywords << " " << (about->Keywords() != NULL ? about->Keywords() : "")
+			<< " about";
+		add_index_page(index, about, keywords);
+		for (uint32 i = 0;
+				i < sizeof(kAboutSubPages) / sizeof(kAboutSubPages[0]); i++) {
+			SettingsModule* sub = manager->Find(kAboutSubPages[i]);
+			if (sub == NULL)
+				continue;
+			BString subKeywords(sub->Description() != NULL
+				? sub->Description() : "");
+			subKeywords << " "
+				<< (sub->Keywords() != NULL ? sub->Keywords() : "")
+				<< " " << about->Name() << " About R5 " << sub->Identifier();
+			add_index_page(index, sub, subKeywords);
+		}
+	}
+
+	BPath path;
+	status_t status = find_directory(B_USER_CACHE_DIRECTORY, &path, true);
+	if (status == B_OK)
+		status = path.Append("r5-settings");
+	if (status == B_OK) {
+		status = create_directory(path.Path(), 0700);
+		if (status == B_FILE_EXISTS)
+			status = B_OK;
+	}
+	if (status == B_OK)
+		status = path.Append("pages");
+	ssize_t size = index.FlattenedSize();
+	char* data = status == B_OK && size > 0 ? new(std::nothrow) char[size]
+		: NULL;
+	if (status == B_OK && data == NULL)
+		status = B_NO_MEMORY;
+	if (status == B_OK)
+		status = index.Flatten(data, size);
+	if (status == B_OK)
+		status = r5_replace_file(path.Path(), data, size);
+	delete[] data;
+	if (status != B_OK)
+		syslog(LOG_ERR, "settings: page index: %s", strerror(status));
+	return status;
 }

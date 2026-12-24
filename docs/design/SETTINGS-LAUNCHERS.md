@@ -70,11 +70,12 @@ What a launcher still needs:
 | Screen | `application/x-vnd.Haiku-Screen` | `display` | Not yet | Open |
 | Network | `application/x-vnd.Haiku-Network` | `connections` | Covered since the counters and Renegotiate (10 Dec 2026) | Launcher (10 Dec 2026) |
 | Users and Accounts | (the program is gone, 30 Nov 2026) | `accounts` | The page is the only place. Its icon is Sign in (`application/x-vnd.Haiku-Login`) | Program removed |
-| Printers | `application/x-vnd.Be-PRNT` | `printers` | Covered since #4725 (30 Nov 2026), except adding a Print To File or serial printer (#5245) | Launcher (10 Dec 2026, regular image only) |
+| Printers | `application/x-vnd.Be-PRNT` | `printers` | Covered since #4725 (30 Nov 2026) and #5245 (Save to a file, 23 Dec 2026), except adding a serial printer (left out) | Launcher (10 Dec 2026, regular image only) |
 | Input | `application/x-vnd.Haiku-Input` | `mouse` (also `touchpad`, `keyboard`) | Mouse and touchpad covered (17 Dec 2026, #5670), key repeat on Keyboard (18 Dec 2026, #5674) → launcher | Launcher, opens `mouse` (18 Dec 2026, #5674) |
 | Keymap | `application/x-vnd.Haiku-Keymap` | `keyboard` | Covered except the font menu for the key labels and "Open…" of a keymap file elsewhere (owner left them out) → launcher | Launcher (18 Dec 2026, #5674) |
 | FileTypes | `application/x-vnd.Haiku-FileTypes` | `filetypes` | Main window and Application types window covered (tabs File types and Apps) except "Same as…", File > Open… and the list settings (owner left them out); the windows for one file and one application stay → launcher for both windows | Launcher, keeps its file and application windows (18 Dec 2026, #5677) |
 | Tracker | `application/x-vnd.Haiku-TrackerPreferences` | `tracker` | Covered since 13 Dec 2026 (tabs Windows, Desktop, Volume icons, Disk mount, Network shares); the program only opens the page | Launcher (13 Dec 2026); out of the Deskbar Preferences menu since 18 Dec 2026 |
+| Repositories | `application/x-vnd.Haiku-Repositories` | `softwareupdate`, tab `repositories` | Covered by the Repositories tab of Software update (19 Dec 2026, #5702); Haiku's program took no arguments or drops | Launcher (19 Dec 2026, #5702; regular image only) |
 | Sounds | see below | `sound` | Not yet: the page is only an "Open" button | Open |
 
 Not a preference program, so no launcher: Theme (no separate program),
@@ -295,10 +296,10 @@ the card is on and IPv4 is Automatic. net_server restarts only the family a
 request names (DHCP for IPv4); before, a request for IPv4 also started SLAAC
 and DHCPv6, even on a card whose IPv6 was manual or Off (#5240). The Wi-Fi view's Advanced… opens the page
 directly; NetworkStatus still launches the program by signature and lands
-on the page. The program still links `NetworkSettingsAddOn`,
-`IPAddressControl`, `InterfaceAddressView`, `ServiceListItem` and
-`ServiceView`, because the network_settings add-ons link against it
-(`<nogrist>Network`). The window (`NetworkWindow.cpp` and the rest) and
+on the page. `NetworkSettingsAddOn`, `IPAddressControl`,
+`InterfaceAddressView`, `ServiceListItem` and `ServiceView`, which the
+network_settings add-ons need, were in the program until 24 Dec 2026 and are
+now in `libr5networksettings.so` (#5911). The window (`NetworkWindow.cpp` and the rest) and
 its lock-bar patch in `apply-users.py` are gone.
 
 ### Users and Accounts → `accounts`
@@ -327,7 +328,8 @@ button.
 |---|---|
 | Printer list, status | yes (cards, with ink and status) |
 | Add a printer: found on the network or USB, or a network address by hand | yes |
-| Add a Print To File or Serial Port printer (Haiku's transport menu) | no (#5245) |
+| Add a Print To File printer (Haiku's transport menu) | yes, "Save to a file" by hand (#5245) |
+| Add a Serial Port printer (Haiku's transport menu) | no (left out) |
 | Remove, make default | yes (default per account) |
 | Print test page | yes |
 | Print jobs: cancel, restart | yes, plus Cancel all and Pause |
@@ -401,7 +403,7 @@ Applications (`/boot/system/apps`, Deskbar > Applications). The page's
 
 ## Programs without any page
 
-E-mail, Media (an application since #5679), Repositories: no Settings page,
-so they stay as they are. Out of scope for this step. Tracker preferences has had
+E-mail, Media (an application since #5679): no Settings page,
+so they stay as they are. Out of scope for this step. Repositories became a launcher on 19 Dec 2026 (#5702). Tracker preferences has had
 the page `tracker` since 13 Dec 2026 and FileTypes the page `filetypes`
 since #5677; both are launchers in `R5_SETTINGS_LAUNCHERS`.

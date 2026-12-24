@@ -331,6 +331,13 @@ AddFilesToPackage demos
 
 SEARCH on install-wifi-firmwares.sh = [ FDirName $(HAIKU_TOP) data bin ] ;
 AddFilesToPackage bin : install-wifi-firmwares.sh ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Writes the Settings page index for the Deskbar menu's search in the
+# background (issue #5695), in both images, like Settings.
+AddFilesToPackage bin : settings-index ;
+# SPDX-SnippetEnd
 
 AddSymlinkToPackage bin : trash : untrash ;
 AddSymlinkToPackage bin : less : more ;
@@ -725,6 +732,16 @@ if Writan in $(SYSTEM_APPS) {
 		: ../../../../apps/Writan : Writan ;
 }
 # SPDX-SnippetEnd
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# Appsolutely, R5's app store (docs/design/APPSOLUTELY.md). Only where the
+# image has it (the regular image), as Writan.
+if Appsolutely in $(SYSTEM_APPS) {
+	AddSymlinkToPackage data deskbar menu Applications
+		: ../../../../apps/Appsolutely : Appsolutely ;
+}
+# SPDX-SnippetEnd
 
 # "Desktop applets" links
 AddDirectoryToPackage data deskbar menu Desktop\ applets
@@ -759,6 +776,7 @@ R5_SETTINGS_LAUNCHERS =
 	Network
 	Notifications
 	Printers
+	Repositories
 	ScreenSaver
 	Shortcuts
 	Sounds

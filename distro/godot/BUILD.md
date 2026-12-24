@@ -12,9 +12,11 @@ R5's Godot is built from the public fork [godot-r5](https://github.com/r5-operat
 | `test/g1/` | The step G1 test: a 2D scene, the Forward+ 3D scene, a pixel check for their frames, the window test, and the guest script `run-g1.sh`. |
 | `test/e0/` | The step E0 test of the editor (`docs/design/GODOT-EDITOR.md`): a project with a PNG, an SVG, a glTF and a WAV, and the guest script `run-e0.sh`. |
 | `test/e1/` | The step E1 test: a game that opens its own windows, a popup and a dialog, and checks the system calls the editor uses; the guest script `run-e1.sh` also starts the project manager and the editor. |
-| `pack-godot.sh` | Packs the R5 export templates, debug and release, as the package `godot_templates` (step E4, engine part). |
-| `test/e4/` | The step E4 test: `check-e4-host.sh` reads the package back on the host; `run-e4.sh` runs both installed templates in the guest. |
+| `pack-godot.sh` | Packs the editor and the R5 export templates as the packages `godot` and `godot_templates` (step E4). |
+| `Godot.rdef`, `x-godot-project.rdef` | The editor's resources (signature, version, the type it opens, the icon) and the type of `project.godot`. `scripts/generate-godot-icon.py` writes the icon from Godot's logo, as a board standing on Haiku's floor axes. |
+| `test/e4/` | The step E4 test: `check-e4-host.sh` reads both packages back on the host; `run-e4.sh` checks them installed in the guest. |
 | `test/e2/` | The step E2 test: a project with an editor plug-in (`addons/e2`) that presses Play, sets a breakpoint, reads the stack, the remote scene tree and the output log, and presses Stop, twice; the guest script `run-e2.sh` opens the editor on it. |
+| `test/e3/` | The step E3 test: a small game with an R5 export preset (`export_presets.cfg.in`); `export-e3.sh` exports it as an R5 package with a given editor, `check-e3-host.sh` does that with a Linux editor and reads the package back with Haiku's `package` tool, and the guest script `run-e3.sh` installs, starts and removes the packages. |
 
 ## Build
 
@@ -26,29 +28,36 @@ scripts/build-godot.sh
 
 It checks out godot-r5 at `GODOT_R5_COMMIT` in `$GODOT_SRC/godot-r5` (default `/home/nickr/r5os/godot-build`), makes a Python virtual environment with SCons there, and runs `scons platform=r5 target=template_debug`. It reads the Haiku tree but does not write it and does not run jam. Before SCons it copies R5's `distro/vulkan/include/vulkan/vulkan_r5.h` into the checkout, next to Godot's own Vulkan headers. For OpenGL (step G5) it takes `GLView.h` and `libGL.so` from the image's Mesa package as the jam unpacked it (`generated.x86_64/build_packages/mesa-<version>`, the version from `distro/packages/packages.sha256`). The template, Godot's `LICENSE.txt` and `COPYRIGHT.txt`, and the test folders `test/g0` to `test/g5` land in `$GODOT_SRC/out`. `GODOT_R5_DIR=<checkout>` builds another checkout (to try a change before it is pinned); `GODOT_TARGET`, `GODOT_JOBS` and `HAIKU` can be set too.
 
-## Templates package (step E4)
+## Packages (step E4)
 
-Godot is not in the image (owner, 15 Dec 2026). The R5 export templates come as a package the person installs; the editor's package follows with the editor. Build both templates for the package from the pinned commit, then pack them:
+Godot is not in the image (owner, 15 Dec 2026): the person installs it. Build the editor and both templates for the packages from the pinned commit, then pack them:
 
 ```sh
+GODOT_PACKAGE=yes GODOT_TARGET=editor scripts/build-godot.sh
 GODOT_PACKAGE=yes GODOT_TARGET=template_debug scripts/build-godot.sh
 GODOT_PACKAGE=yes GODOT_TARGET=template_release scripts/build-godot.sh
 distro/godot/pack-godot.sh
 ```
 
-`GODOT_PACKAGE=yes` builds with Godot's default `disable_path_overrides=yes` into `$GODOT_SRC/out/package`, so a game made with these templates runs only its own pack and ignores `--path`, `--main-pack` and `--script`. The test builds of the other steps keep `disable_path_overrides=no` in `$GODOT_SRC/out`. Switching between the two rebuilds everything, because the option is a define for every file. `build-godot.sh` writes the commit next to each binary (`<binary>.commit`, with `-dirty` when tracked files were changed).
+`GODOT_PACKAGE=yes` builds what the packages ship into `$GODOT_SRC/out/package`: release builds with `production=yes`. That means no debug symbols. Unlike Godot's own release builds there is no link-time optimization: R5 builds nothing with LTO (`docs/64BIT.md`), so `platform/r5/detect.py` turns Godot's `lto=auto` into `none` and refuses `lto=full` and `lto=thin`. No build of this script uses `dev_build`. The templates also get Godot's default `disable_path_overrides=yes`, so a game made with them runs only its own pack and ignores `--path`, `--main-pack` and `--script`. The test builds of the other steps (no `GODOT_PACKAGE`) keep `disable_path_overrides=no` in `$GODOT_SRC/out`. Switching between the two rebuilds everything, because the options change the flags of every file. `build-godot.sh` writes the commit next to each binary (`<binary>.commit`, with `-dirty` when tracked files were changed).
+
+"(DEBUG)" in a window title is Godot's mark for a build with its debug features (`DEBUG_ENABLED`, set by `SConstruct` for `target=editor` and `target=template_debug`, whatever `production` says). Godot adds it to a game's title (`main/main.cpp`, `scene/main/window.cpp`): a game exported with the debug template, and a game started with Play in the editor, which runs the editor's own program, as on every system. The editor's own windows and a game exported with the release template have no "(DEBUG)". The R5 export's default is the release template ("Export With Debug" off).
 
 `pack-godot.sh` stops in any of these cases:
 - `$GODOT_SRC/godot-r5` is not at the pinned commit (or give `GODOT_R5_DIR`);
 - the checkout has changed files;
-- a template is missing, or its commit is not the checkout's;
-- a template contains `$GODOT_SRC` or `$HOME`.
+- one of the three binaries is missing, or its commit is not the checkout's;
+- a binary contains `$GODOT_SRC` or `$HOME`;
+- `Godot.rdef`'s `app_version` is not Godot's version.
 
-It writes `distro/packages/x86_64/godot_templates-<version>-1-x86_64.hpkg`. The version comes from Godot's `version.py`: `4.8-1` now, and a Godot that is not stable would get `~<status>`, as in `4.9~beta1-1`. The package holds `r5_debug.x86_64` and `r5_release.x86_64`, stripped, in `data/godot/export_templates/<version>.<status>` (`4.8.stable`). That is the folder the R5 exporter of step E3 looks in before the person's own templates. Godot's `LICENSE.txt` and `COPYRIGHT.txt` go in `documentation/packages/godot_templates`. The package requires what an exported game requires: `haiku >= r1~beta6_r5_10103` (the R5 libraries, `libr5power.so` among them), `lib:libGL` and `lib:libvulkan`.
+It writes two packages to `distro/packages/x86_64`. The version comes from Godot's `version.py`: `4.8` now, and a Godot that is not stable would get `~<status>`, as in `4.9~beta1`.
 
-`bash distro/godot/test/e4/check-e4-host.sh distro/packages/x86_64` reads the package back with Haiku's `package` tool. After the owner's OK, publish it with `scripts/publish-package.sh <file> app` from Windows and commit the line it writes in `distro/packages/packages.sha256`.
+- `godot-4.8-2`: the editor as `apps/Godot/Godot`, stripped, with the resources of `Godot.rdef` (`rc` and `xres`, then `mimeset` for its attributes, as `scripts/build-vkcube.sh` does), a Deskbar entry in Applications, the type `application/x-godot-project` in `data/mime_db` (from `x-godot-project.rdef`, by `resattr`), and Godot's `LICENSE.txt` and `COPYRIGHT.txt` in `documentation/packages/godot`. It requires what an exported game requires (`haiku >= r1~beta6_r5_10103`, the R5 libraries, `libr5power.so` among them; `lib:libGL`; `lib:libvulkan`) and `godot_templates` of the same version, so an R5 export works once Godot is installed. Revision 1 had the older icon.
+- `godot_templates-4.8-2`: `r5_debug.x86_64` and `r5_release.x86_64`, stripped, in `data/godot/export_templates/<version>.<status>` (`4.8.stable`), the folder the R5 exporter of step E3 looks in before the person's own templates; the same two texts and the same requirements as the editor's first three. Revision 1 was the templates at the pin of #5591 (`r5-4.8-keep-on`).
 
-The package is built at the pin of the time. When the pin moves (step E3 in the week of 21 Dec), it is packed again with a new version or revision.
+`bash distro/godot/test/e4/check-e4-host.sh distro/packages/x86_64` reads both back with Haiku's `package` tool. After the owner's OK, publish both with `scripts/publish-package.sh <file> app` from Windows and commit the two lines it writes in `distro/packages/packages.sha256`. `scripts/check-package-requires.py` lets an `app` package's requirement be met by another `app` package (the editor's `godot_templates`), not by the image.
+
+When the pin moves, the packages are packed again with a new revision (`EDITOR_REVISION`, `TEMPLATES_REVISION` in `pack-godot.sh`) or a new version.
 
 ## Step G0 test (QEMU)
 
@@ -333,21 +342,80 @@ godot-e2: script done ok
 
 Not in this test: the Play button clicked with the pointer (run 1 calls `play_main_scene()`, run 2 uses F5; both go through `EditorRun`), Continue and stepping, and the profilers.
 
+## Step E3 test (host, then QEMU on the desktop)
+
+The editor's R5 export preset writes the package itself (`platform/r5/export` in godot-r5), so a package from the editor on Linux and one from the editor on R5 must both be what Haiku's package kit takes.
+
+On the host (WSL), with a headless Linux editor built from the same godot-r5 commit (`scons platform=linuxbsd target=editor x11=no wayland=no alsa=no pulseaudio=no dbus=no speechd=no fontconfig=no udev=no accesskit=no`, as `scripts/godot-g6-export.sh` does) and the R5 debug template from `$GODOT_SRC/out`:
+
+```sh
+bash distro/godot/test/e3/check-e3-host.sh <linux-editor> $GODOT_SRC/out/godot.r5.template_debug.x86_64 $GODOT_SRC/out/e3
+```
+
+It exports `e3/project` to `e3-host.hpkg`, and Haiku's own `package` tool (built for Linux in the Haiku tree) reads it: `package list` without errors, the package info (`e3_game`, `1.2.3-1`, x86_64, the vendor, copyright and licence of the preset, `provides e3_game = 1.2.3-1` and `app:e3_game`, `requires haiku>=r1~beta6_r5_10103`), the files (`apps/E3 Game/E3 Game` and its `.pck`, the Deskbar link, `.PackageInfo`) and the program's attributes (`BEOS:APP_SIG`, `BEOS:TYPE`, `BEOS:APP_FLAGS`, `BEOS:APP_VERSION`); `package extract` unpacks it, the program is the template byte for byte and the link points at `../../../../apps/E3 Game/E3 Game`. The last line is `godot-e3: host done ok`.
+
+In the guest (QEMU only), copy `$GODOT_SRC/out` (with `e3/e3-host.hpkg`) into the home. Installing a system package needs uid 0 or a Yes in the administrator prompt; group `admin` alone is not enough (`docs/MULTIUSER.md`, "Packages and Installer"), and in a Terminal the way is `sudo`, which asks a password. So the test first tries `pkgman` as the signed-in account and logs the refusal as `godot-e3: known ...`, and then `e3/e3-root-helper.sh`, running as root, installs or removes the package.
+
+The helper runs only from copies that root owns and nobody else can change. Copy `e3-root-helper.sh` and the debug template `godot.r5.template_debug.x86_64` to, for example, `/boot/system/non-packaged/e3-helper/`, with the files and the folder owned by root and mode 0755. Start the helper as root (a launch_daemon job) with `e3-root-helper.sh /boot/home/users/<account>/godot/e3/queue <uid> <that template> [seconds]`, before `~/godot/e3/run-e3.sh` runs in a Terminal as the signed-in account.
+
+- **Requests:** the helper only reads the queue folder. A request is one line, `<verb> <argument> <nonce>`, in `queue/request`. It reads that line through a time limit into a copy of its own. It takes `hello <pid>`, `install e3-host.hpkg|e3-r5.hpkg|e3-embed.hpkg` (packages the test copies into `queue/`), `uninstall e3_game` and `quit`.
+- **Checks before an install:** it copies the package, again through a time limit, into root's own folder `/boot/system/var/e3-helper` and checks the copy:
+  - the name is `e3_game`, and the package has no scripts, users, groups or settings files;
+  - the only paths are `apps/E3 Game/E3 Game`, its `.pck`, the Deskbar entry and `.PackageInfo`;
+  - the modes are the ones the exporter writes, with no setuid or setgid bit (packagefs shows every file as root's);
+  - the program is the template byte for byte, or, with the `.pck` embedded, the template with only its section table changed and the `.pck` after it;
+  - every package it requires is provided by an installed package.
+- **Install and removal:** it does not use `pkgman`, because the image has repositories and `pkgman` could add other packages. It moves the checked copy into `/boot/system/packages`, where the package daemon activates it, and waits up to 90 seconds for the program. That takes about 75 seconds in QEMU, because the daemon first refreshes the remote repositories (#5553). To uninstall, it removes that file and waits until the program is gone.
+- **Answers and log:** answers go to `/boot/system/var/e3-helper/<nonce>`. The log is `/boot/system/var/e3-helper/log/helper.log`, which the account can read.
+- **Stop:** it stops at `quit`, when the test's process is gone, or after the given seconds (1800 by default).
+
+The test handles three packages: the host one, one exported by the editor in the guest (`export-e3.sh`, headless), and one with the `.pck` in the program ("Embed PCK"). For each one:
+
+1. `package list` reads it.
+2. The helper installs it.
+3. `/boot/system/apps/E3 Game/E3 Game` is there with the preset's signature `application/x-vnd.e3-test-game`, and so is the Deskbar entry.
+4. `open` on the Deskbar entry starts the game through the roster, as a click in the Deskbar menu does, and `roster` lists it under its own signature.
+5. The game writes where it runs from and which `.pck` it loaded to `user://godot-e3-game.txt` (`godot/app_userdata/E3 Game` in the account's data folder) and quits after 5 seconds. A game started through the roster does not get the environment of the script that opens it. When the line is missing, the test logs that folder and the end of Godot's log there, and it stops waiting as soon as the syslog shows a `runtime_loader` error (Godot's own optional `dlopen()` of libiconv is only logged).
+6. The helper removes it again.
+
+The guest package must list the same files as the host one. Both exports run before the first game. After the games, the embedded export runs again in `/tmp` and once more with `TMPDIR` in the home. `/tmp` is a link to `/boot/system/cache/tmp`, a shine-through folder of packagefs, and the home is plain BFS. Before the exports, after every install and removal, and around the late export, a probe makes a new folder in `/tmp`, `/boot/system/cache/tmp` and the home, and does the round trip the editor makes there: `cd` in, `getcwd()` with `/bin/pwd -P`, then `cd` back to what that gave. Each probe prints `godot-e3: probe <when> <folder>: ok ...` or `BROKEN <step>`.
+
+A good run has, among the other lines:
+
+```
+godot-e3: ok host package list
+godot-e3: ok host installed
+godot-e3: ok host signature
+godot-e3: ok host running as application/x-vnd.e3-test-game
+godot-e3: host godot-e3-game: hello exe /boot/system/apps/E3 Game/E3 Game pck beside name E3 Game version 1.2.3
+godot-e3: ok host removed
+godot-e3: export ok .../e3-r5.hpkg ... embed false
+godot-e3: ok r5 same files as host
+godot-e3: ok r5 game line
+godot-e3: export ok .../e3-embed.hpkg ... embed true
+godot-e3: embed godot-e3-game: hello exe /boot/system/apps/E3 Game/E3 Game pck embedded name E3 Game version 1.2.3
+godot-e3: done ok
+```
+
+Not in this test: a click in the Deskbar menu itself (`open` takes the same way through the roster), the export dialog of the editor (the exports are headless, `--export-debug`), "Run on this computer", and the game's icon (not made yet: the package uses the system's program icon).
+
 ## Step E4 test (host, then QEMU on the desktop)
 
 On the host, after `pack-godot.sh`: `bash distro/godot/test/e4/check-e4-host.sh distro/packages/x86_64`. It checks:
-- the package info, with the three requirements, and the files;
-- that the two templates differ, are executable and are stripped;
-- that both keep their `pck` section.
+- the package info of both, with their requirements, that both are the same Godot version, and the files;
+- the editor's attributes (`BEOS:APP_SIG`, `BEOS:TYPE`, `BEOS:APP_FLAGS`, `BEOS:APP_VERSION`, `BEOS:ICON`) and those of the type file (`META:TYPE`, `META:PREF_APP`, `META:SNIFF_RULE`, `META:EXTENS`, `META:S:DESC`), the Deskbar link, that the editor is stripped and has its signature resource;
+- that the two templates differ, are executable and are stripped, and that both keep their `pck` section.
 
 The last line is `godot-e4: host done ok`.
 
 Then, after `scripts/build-godot.sh` (which copies `test/e4` into `out/e4`) and `scripts/godot-g6-export.sh` (which builds the headless Linux editor), run `distro/godot/test/e4/export-e4.sh`. It exports `e4/project` to `$GODOT_SRC/out/e4/e4.pck`, the way a developer on Linux would.
 
-In the guest, install the package the way a system package is installed: as uid 0, or with a Yes in the administrator prompt. For example, double-click it in Tracker, or copy it into `/boot/system/packages` as root. Then copy `$GODOT_SRC/out/e4`, with `e4.pck` in it, to `~/godot/e4`, and run `~/godot/e4/run-e4.sh` in a Terminal. It reports:
+In the guest, install both packages the way a system package is installed: as uid 0, or with a Yes in the administrator prompt. For example, double-click each in Tracker, or copy both into `/boot/system/packages` as root. Then copy `$GODOT_SRC/out/e4`, with `e4.pck` in it, to `~/godot/e4`, and run `~/godot/e4/run-e4.sh` in a Terminal of the signed-in account, on the desktop. It reports:
 
-1. `folder ...`, `file ...`: the templates' folder and the two texts.
-2. `debug template runs its pack`, `release template runs its pack`: each template, copied as a game with `e4.pck` beside it, runs that pack. The project prints whether it is a debug build: `true` for `r5_debug.x86_64`, `false` for `r5_release.x86_64`.
-3. `debug template refuses --path`, `release template refuses --path`: given another project with `--path`, each one stops with Godot's "compiled without support for path overrides" message.
+1. `file ...`, `folder ...`, `signature ...`: the installed files, and `BEOS:APP_SIG` of `/boot/system/apps/Godot/Godot`.
+2. `debug template runs its pack`, `release template runs its pack`: each template, copied as a game with `e4.pck` beside it, runs that pack. The project prints whether it is a debug build: `true` for `r5_debug.x86_64`, `false` for `r5_release.x86_64`. `debug template refuses --path`, `release template refuses --path`: given another project with `--path`, each one stops with Godot's "compiled without support for path overrides" message.
+3. `type of project.godot`: `mimeset -f` gives a copy of the test's `project.godot` the type `application/x-godot-project`.
+4. `export debug`, `export release`: the installed editor exports the project headless as an R5 package with the packaged templates (the preset `export_presets.cfg` names no template). `game debug`, `game release`: each game, unpacked with `package extract`, says which build it is; `game debug title "E4 Project (DEBUG)"` and `game release title "E4 Project"`: only the debug game has "(DEBUG)".
+5. `open project.godot`: `open` launches the editor the way Tracker does (a `B_REFS_RECEIVED` message), and an editor window with "E4 Project" in its title, without "(DEBUG)", appears; `hey` quits it.
 
-A good run ends with `godot-e4: done ok`.
+A good run ends with `godot-e4: done ok`. By eye: Applications in the Deskbar menu has Godot with Godot's logo, a double click on `project.godot` in Tracker opens the editor on that project, and Help, About Godot shows `4.8.stable.custom_build`.

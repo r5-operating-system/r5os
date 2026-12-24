@@ -76,6 +76,17 @@ public:
 	virtual	BSize				MaxSize();
 	virtual	BSize				PreferredSize();
 
+			// Added 21 Dec 2026 (Appsolutely round 2). A count in a small
+			// pill in the theme's failure colour after the label or
+			// picture (Updates); 0 hides it.
+			void				SetCount(int32 count);
+			int32				Count() const;
+			// On (a toggle that is on, or pressed), the button is filled
+			// with the accent and its label is white, as a chosen tab of a
+			// bottom bar, instead of a tint of the accent.
+			void				SetFilledWhenOn(bool filled);
+			bool				IsFilledWhenOn() const;
+
 private:
 			struct Data;
 
