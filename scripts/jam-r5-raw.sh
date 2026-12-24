@@ -107,5 +107,11 @@ if [[ "$jam_exit" -eq 0 ]]; then
 		exit 1
 	fi
 	echo mesa_exit=0
+	# R5 must know its own loader (#5930).
+	if [[ ${#extra[@]} -eq 0 ]] \
+			&& ! python3 "$WIN/scripts/check-loader-mark.py"; then
+		echo loader_mark_exit=1
+		exit 1
+	fi
 fi
 exit "$jam_exit"
