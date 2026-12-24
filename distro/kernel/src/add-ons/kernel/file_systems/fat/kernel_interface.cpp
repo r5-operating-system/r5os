@@ -2829,8 +2829,7 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	u_long grownSize = 0;
-		// the size this write gives the file, if it makes the file larger
+	bool grown = false;
 	// SPDX-SnippetEnd
 	// if we write beyond the end of the file, extend it
 	status_t status = B_OK;
@@ -2853,7 +2852,7 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		grownSize = fatNode->de_FileSize;
+		grown = true;
 		// SPDX-SnippetEnd
 	}
 
@@ -2862,7 +2861,12 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	sizeLocker.Unlock();
+	// A write that makes the file larger keeps the lock, as in BFS, until its data and the
+	// zeros before it are there, or until the file has its old size again. Every write takes
+	// the lock first, so nobody else can write to the new part or change the size before
+	// that. dosfs_io and the other page hooks do not need this lock.
+	if (!grown)
+		sizeLocker.Unlock();
 	// SPDX-SnippetEnd
 	if (status == B_OK) {
 		status = file_cache_write(bsdNode->v_cache, pos, buffer, length);
@@ -2875,33 +2879,25 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 	}
 	if (status != B_OK) {
 		// complete write failure
-		if (origSize < fatNode->de_FileSize) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		if (grown) {
 			// return file to its previous size
 			int truncFlag = ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0) ? IO_SYNC : 0;
-			// SPDX-SnippetBegin
-			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-			// SPDX-License-Identifier: MIT
-			sizeLocker.Lock();
 			locker.Lock();
-			// Another write or a change of the size can have come in between. What is in the
-			// file now is not from here then, and must stay.
-			if (grownSize != 0 && fatNode->de_FileSize == grownSize) {
-				rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
-				status_t undoStatus
-					= B_FROM_POSIX_ERROR(detrunc(fatNode, origSize, truncFlag, NOCRED));
-				rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
-				if (undoStatus != B_OK)
-					REPORT_ERROR(undoStatus);
-				off_t newSize = fatNode->de_FileSize;
-				locker.Unlock();
-				file_cache_set_size(bsdNode->v_cache, newSize);
-				// as in dosfs_wstat
-				file_cache_wait_for_removed_pages(bsdNode->v_cache);
-			} else
-				locker.Unlock();
-			sizeLocker.Unlock();
-			// SPDX-SnippetEnd
+			rw_lock_write_lock(&fatVolume->pm_fatlock.haikuRW);
+			status_t undoStatus = B_FROM_POSIX_ERROR(detrunc(fatNode, origSize, truncFlag, NOCRED));
+			rw_lock_write_unlock(&fatVolume->pm_fatlock.haikuRW);
+			if (undoStatus != B_OK)
+				REPORT_ERROR(undoStatus);
+			off_t newSize = fatNode->de_FileSize;
+			locker.Unlock();
+			file_cache_set_size(bsdNode->v_cache, newSize);
+			// as in dosfs_wstat
+			file_cache_wait_for_removed_pages(bsdNode->v_cache);
 		}
+		// SPDX-SnippetEnd
 		RETURN_ERROR(status);
 	}
 
@@ -2911,6 +2907,11 @@ dosfs_write(fs_volume* volume, fs_vnode* vnode, void* cookie, off_t pos, const v
 		if (status != B_OK)
 			REPORT_ERROR(status);
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	sizeLocker.Unlock();
+	// SPDX-SnippetEnd
 
 	if ((bsdVolume->mnt_flag & MNT_SYNCHRONOUS) != 0) {
 		status = _dosfs_fsync(bsdNode);
