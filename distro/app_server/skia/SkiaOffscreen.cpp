@@ -620,6 +620,15 @@ skia_offscreen_engine(HWInterface* lockInterface, ServerBitmap* bitmap,
 
 
 void
+skia_offscreen_set_map(DrawingEngine* _engine, const r5_scale_map& map)
+{
+	SkiaDrawingEngine* engine = dynamic_cast<SkiaDrawingEngine*>(_engine);
+	if (engine != NULL)
+		engine->SetMap(map);
+}
+
+
+void
 skia_offscreen_untrack(const ServerBitmap* bitmap)
 {
 	BAutolock _(sTrackLock);

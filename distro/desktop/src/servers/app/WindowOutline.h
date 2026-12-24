@@ -142,16 +142,17 @@ window_outline_add_run(BRegion& region, int32 left, int32 right, int32 y)
 
 /*!	The corner of \a rect at \a kind (0 left top, 1 right top, 2 left bottom,
 	3 right bottom) with \a radius, into \a corner. False for radius 0.
+	\a maxRadius is in the units of \a rect (display scaling).
 */
 static inline bool
 window_outline_corner(const clipping_rect& rect, int32 kind, float radius,
-	window_corner& corner)
+	window_corner& corner, int32 maxRadius = R5_WINDOW_CORNER_MAX_RADIUS)
 {
 	int32 width = rect.right - rect.left + 1;
 	int32 height = rect.bottom - rect.top + 1;
 	int32 r = (int32)floorf(radius + 0.5f);
-	if (r > R5_WINDOW_CORNER_MAX_RADIUS)
-		r = R5_WINDOW_CORNER_MAX_RADIUS;
+	if (r > maxRadius)
+		r = maxRadius;
 	if (r > width / 2)
 		r = width / 2;
 	if (r > height / 2)
@@ -228,10 +229,15 @@ window_outline_add_rim(const clipping_rect& rect, const window_corner& corner,
 /*!	Builds \a outline from \a count rectangles. \a blended: the GPU mode,
 	where the compositor blends the edge; otherwise the arc is stepped.
 	A pixel cut by one rectangle but inside another stays.
+	Display scaling: the compositor builds the outline from rectangles in
+	pixels, with its own \a maxRadius. The logical outline of the same window
+	then only says what the window need not draw; a unit that comes within
+	\a slack of the arc stays drawn, because some of its pixels may show.
 */
 static inline void
 window_outline_build(const window_outline_rect* rects, int32 count,
-	bool blended, window_outline& outline)
+	bool blended, window_outline& outline,
+	int32 maxRadius = R5_WINDOW_CORNER_MAX_RADIUS, float slack = 0.0f)
 {
 	outline.MakeSquare();
 	if (count > R5_WINDOW_OUTLINE_MAX_RECTS)
@@ -249,7 +255,8 @@ window_outline_build(const window_outline_rect* rects, int32 count,
 		inside[i].Set(rect);
 		for (int32 kind = 0; kind < 4; kind++) {
 			window_corner corner;
-			if (!window_outline_corner(rect, kind, radii[kind], corner))
+			if (!window_outline_corner(rect, kind, radii[kind], corner,
+					maxRadius))
 				continue;
 			// The edge line runs along the frame, the first rectangle; a
 			// tab draws its own edge, if it has one (Default (R5 Modern),
@@ -271,6 +278,12 @@ window_outline_build(const window_outline_rect* rects, int32 count,
 					float coverage = window_corner_coverage(corner, x, y);
 					bool outside = blended
 						? coverage <= kWindowCornerEpsilon : coverage < 0.5f;
+					if (outside && slack > 0.0f) {
+						window_corner wider = corner;
+						wider.radius += (int32)ceilf(slack);
+						outside = window_corner_coverage(wider, x, y)
+							<= kWindowCornerEpsilon;
+					}
 					bool partly = blended
 						&& coverage < 1.0f - kWindowCornerEpsilon;
 					if (outside)
@@ -392,6 +405,7 @@ struct window_outline_cache {
 		:
 		count(0),
 		blended(false),
+		scaled(false),
 		valid(false)
 	{
 	}
@@ -399,6 +413,7 @@ struct window_outline_cache {
 	window_outline_rect	rects[R5_WINDOW_OUTLINE_MAX_RECTS];
 	int32				count;
 	bool				blended;
+	bool				scaled;
 	bool				valid;
 	window_outline		outline;
 };

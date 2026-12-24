@@ -38,7 +38,9 @@ MESA_VERSION = "26.3.2"
 # shared buffer (#5586).
 # libdrm -12: a new device does not share an open file that a GPU reset
 # lost, so app_server's restart stays on the GPU (#5907).
-MESA_REVISION = "12"
+# Mesa -13: a Vulkan view has the size of its pixels when the desktop is
+# drawn larger (#5934).
+MESA_REVISION = "13"
 LIBDRM_VERSION = "2.4.134"
 LIBDRM_REVISION = "12"
 LLVM_MAJOR = "23"

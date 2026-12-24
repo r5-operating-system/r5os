@@ -52,6 +52,11 @@
 // SPDX-SnippetEnd
 #include "GlobalFontManager.h"
 #include "InputManager.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "R5ScaleBits.h"
+// SPDX-SnippetEnd
 #include "ScreenManager.h"
 #include "ServerProtocol.h"
 
@@ -443,10 +448,12 @@ AppServer::R5ReadShownScreen(ServerBitmap* bitmap, bool drawCursor,
 	// DrawingEngine::ReadBitmap().
 	BRect mainFrame;
 	BRect firstFrame;
+	r5_scale_map map;
 	{
 		AutoReadLocker _(shown->ScreenLocker());
 		mainFrame = shown->VirtualScreen().R5MainFrame();
 		firstFrame = shown->VirtualScreen().ScreenFrameAt(0);
+		map = shown->VirtualScreen().R5MapFor(firstFrame.LeftTop());
 	}
 	if (!mainFrame.IsValid())
 		return false;
@@ -473,7 +480,12 @@ AppServer::R5ReadShownScreen(ServerBitmap* bitmap, bool drawCursor,
 	if (interface != NULL
 		&& shown->GetDrawingEngine()->LockExclusiveAccess()) {
 		RenderingBuffer* front = interface->FrontBuffer();
-		if (front != NULL && front->Bits() != NULL) {
+		if (front != NULL && front->Bits() != NULL && !map.IsIdentity()) {
+			// display scaling: the picture has the logical size
+			success = r5_import_scaled(bitmap, front, map.ToReal(
+				area.OffsetByCopy(firstFrame.LeftTop())), B_ORIGIN, width,
+				height) == B_OK;
+		} else if (front != NULL && front->Bits() != NULL) {
 			int32 frontWidth = min_c(width,
 				(int32)front->Width() - (int32)area.left);
 			int32 frontHeight = min_c(height,

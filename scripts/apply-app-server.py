@@ -85,6 +85,8 @@ def main() -> int:
     copy("drawing/AlphaMask.cpp", app / "drawing" / "AlphaMask.cpp")
     # R5: the mask's generation, for the Skia drawing's copy of it
     copy("drawing/AlphaMask.h", app / "drawing" / "AlphaMask.h")
+    # Display scaling: one shape can have masks of two sizes
+    copy("drawing/AlphaMaskCache.cpp", app / "drawing" / "AlphaMaskCache.cpp")
     copy("skia/SkiaOffscreen.h", app / "drawing" / "SkiaOffscreen.h")
     return 0
 

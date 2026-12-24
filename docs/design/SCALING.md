@@ -5,7 +5,7 @@
 
 R5's own design for display scaling (HiDPI, fractional, per monitor). The owner chose it on 12 Dec 2026, in nine questions (V1 to V9 below). It is not a port of RenkuOS/Source #1228. That draft takes the font-size route, and the research on it is in the git-ignored `generated/RENKU-1228-SCALING.md`. This design follows "Scaling later" in `docs/APP-SERVER-GPU-DRAWING.md` (15 Nov 2026), which kept a scale factor open in Skia and the compositor for this work.
 
-This is a design only. It contains no code, and each phase below gets a brief of its own.
+Each phase below gets a brief of its own. Phase 1 is written (24 Dec 2026); how it works is in "Phase 1 as built" at the end. The other phases are design only.
 
 Mockup: `docs/design/scaling-mockup/display-scale.html`. It shows the Display page with the Scale menu open in two states: frosted glass with a GPU, and the plain theme panel without one.
 
@@ -79,7 +79,7 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 - Safe mode (Painter): the factor is always 1.
 - `BWindowScreen` keeps the whole screen in real pixels. `BDirectWindow` gets a factor of 1 and is composed enlarged (V7 filter). Both are checked in the brief.
 - Lavapipe: the same path. The cost of more pixels is measured, not tuned (`docs/APP-SERVER-GPU-DRAWING.md`).
-- The compare set's `--scale <f>` (reserved in M12) checks Skia at 1.25, 1.5 and 2 against Painter under a `BAffineTransform`.
+- The compare set's `--scale <f>` (reserved in M12) checks Skia at 1.25, 1.5 and 2 against Painter under a `BAffineTransform`. It is a list to read, not a pass line ("The compare set at a scale", below).
 
 ### Phase 2: the setting and the calls
 
@@ -87,6 +87,7 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 - Storage: per person and per monitor key (`r5_monitor_key.h`; `screen-<id>` without monitor information). The value is applied at sign-in and on a person switch (Login / `r5-desktop`). It is not a system file and needs no administrator.
 - The recommended scale: from the monitor's physical size (`BScreen::GetMonitorInfo()`, EDID) and the mode. The step nearest to about 96 logical pixels per inch is rounded to the seven steps. A laptop panel gets one step more, because it is viewed from closer. The exact table goes in the brief.
 - First start and a new monitor get the recommended step (V8).
+- Which steps Settings offers for a screen: a step that leaves too few units is not offered. 200 % on 1280x800 leaves 640x400 units: the Deskbar menu has too little height, and "All apps" lies over the name in the account strip (seen in QEMU, 24 Dec 2026). The smallest size in units is set in the phase 2 brief.
 - Settings › Display: the Scale row, the tile caption, the lock exception, Revert and Defaults. The `AGENTS.md` and `docs/SETTINGS.md` sentences, after the owner's OK.
 
 ### Phase 3: sharp pictures in R5's own code
@@ -132,3 +133,72 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 - **Programs that size by pixels and also scale by the font size.** They grow twice, once by the font and once by the factor. That is correct: a person who set font 18 and 150 % asked for both.
 - **`BDirectWindow`, `BWindowScreen`, OpenGL and Vulkan views.** A Vulkan or GL surface must be created in real pixels, or it will be enlarged. Mesa's swapchain size and `BVulkanView` are checked in phase 1.
 - **Speed without a GPU.** 150 % has 2.25 times as many pixels. On Lavapipe that is CPU time. It is measured and reported, not a reason to change the path.
+
+## Phase 1 as built (24 Dec 2026)
+
+### Turning it on
+
+`gpu_scale <percent>` in the driver settings that app_server already reads (`/boot/system/settings/kernel/drivers/radeon_hd`, or the file of the display driver in use): 100, 125, 150, 175, 200, 250 or 300. Without the line, or with another number, it is 100. It is read when app_server starts and holds for every screen. It is a test setting, and phase 2 replaces it.
+
+The scale is only used while Skia draws and the compositor runs (GPU, Lavapipe or Skia CPU). Otherwise it is 100 %: Safe mode, `gpu_draw false`, no compositor. When that changes during a session (the desktop goes to Painter, a `BWindowScreen` takes the screen) the desktop changes scale as it does for a new screen mode, and programs get `B_SCREEN_CHANGED`. The syslog line is `app_server: display scale 100% -> 150%, desktop 1280x720`.
+
+### The map (`src/servers/app/R5Scale.h`)
+
+`r5_scale_map` goes from logical units to pixels and back. A map belongs to a window or a screen, and its anchor is the left top corner. A rectangle is mapped by its edges, `floor(units * scale + 0.5)`, so rectangles that touch in units touch in pixels. `UnitX()` and `UnitY()` are the exact inverse: every pixel belongs to one unit of that map. The mouse uses the map of the screen and a window is drawn with its own, so a click can be reported one unit beside the one shown (Known limits). The first and the last pixel of a screen can lie in a unit of a window that is one outside the screen's units; such a unit is drawn too. `scripts/test-r5-scale.cpp` checks this on the host for all seven steps.
+
+A screen has `ceil(pixels / scale)` units, so its last pixels belong to a unit too.
+
+### Who counts in what
+
+| Part | Unit |
+|---|---|
+| Programs, windows, views, decorators, `BScreen::Frame()`, messages, the event dispatcher, `DamageLogical()` | logical |
+| Window buffers, `Compositor`, frame buffer, pointer in `HWInterface`, stored screen configurations | pixels |
+| input_server: devices, `fMousePos`, screen edges | pixels |
+| input_server: `"where"` for filters, input methods and `set_mouse_position()` | logical |
+
+input_server gets the scale and each screen's logical frame with the screens (`be:screen_scale`, `be:screen_logical`), only when the scale is not 1. An event then also carries its exact pixel in a private field, so slow movements are not lost between two units.
+
+### What is drawn how
+
+- **Skia, GPU and CPU:** one outer matrix. Text, shapes and gradients at their real size. Unrotated rectangles, thin lines and bitmaps on whole pixels. Bitmaps with V7's filter.
+- **Layers and alpha masks** (`BView::BeginLayer()`, `ClipToPicture()`, `ClipToShape()`): drawn at the real size, on the pixels they end up on.
+- **Shadow, frosted glass, corners, edge line:** lengths times the scale.
+- **Pointers:** the system's at their real size. A program's pointer and the picture of a drag are enlarged bitmaps.
+- **Scrolling:** copied when the distance is a whole number of pixels, else drawn again.
+- **Screen shots:** `BScreen::GetBitmap()` gives the logical size, scaled down (owner, 24 Dec 2026).
+- **Vulkan views:** the surface has the size of the view in pixels (`AS_R5_VIEW_PIXELS`), so its images are shown 1:1. A program that makes its images as large as the view it sees gets them enlarged.
+- **OpenGL views:** drawn at the logical size and enlarged by the compositor (owner, 24 Dec 2026).
+- **`BDirectWindow`:** gets its own memory of the logical size, and app_server draws that into the window up to 60 times a second (owner, 24 Dec 2026). At 100 % it writes to the screen, as before.
+- **`BWindowScreen`:** the desktop goes to 100 % while it has the screen.
+
+### The compare set at a scale
+
+`r5-draw-compare --scale` compares Skia on a scaled screen with Painter under a `BAffineTransform`. It is not a pass line; the set at 100 % is. Under a transform Painter leaves out its own rules for whole pixels and its short cuts, and Skia on a scaled screen follows them, as at 100 %. So some cases are meant to differ, also at 2.
+
+At 2 the count went from 328 to 286 of 508 with phase 1 (QEMU, Lavapipe, 24 Dec 2026): 51 cases from ok to FAIL and 9 from FAIL to ok. For each group the new output is the one R5 wants, because it is what Painter and Skia both draw at 100 %, at twice the size:
+
+| Cases | What differs | Checked with |
+|---|---|---|
+| `bitmap-unscaled`, `mode-copy-bitmap`, and `-unscaled` and `-x2-nearest` of `rgb32`, `rgba32` and `cmap8` (14) | Only the alpha byte. In `B_OP_COPY` Painter copies the bitmap's bytes, alpha included. Under a transform its general path writes alpha 255. `rgb16` and `gray8` have alpha 255 themselves and stay ok. | Counting the pixels whose alpha is not 255 gives the reported shares: 88.6, 25.4, 85.2, 92.2 and 3.6 %. Not counted for `cmap8`. |
+| `gradient-copy-*` and `gradient-over-*` (16) | Not the gradient. The operation first fills a strip with a colour of alpha 128 in `B_OP_COPY`. Painter writes that alpha, but 255 under a transform (127 apart). | The strip outside the rectangle is 14.7 % of the pixels and 2772 inner pixels, the reported numbers. Outside the ellipse it is 22.3 %, plus the 1.8 % of the edges that differed before. |
+| `gradient-vertical-rect` (2) | At 100 % a vertical gradient has one colour for each row, from the first stop to the last. On a scaled screen that is one for each row of pixels. Under a transform Painter takes it from a table of 256 colours. | Both formulas for every row: 4 at most, 54.1 % of the pixels. |
+| `stroke-rect-pen1`, `-pen3` (4) | Painter adds half a unit to put an odd pen in the middle of a pixel, but not under a transform. Its outline is one pixel too far to the left and the top at 2. | The code. |
+| `stroke-polygon`, `stroke-triangle`, `stroke-miter`, `stroke-pen` (15) | The same half unit. A `BPicture` stores a triangle as a polygon. With a pen of 2.5 the shift is 1.5 pixels, because the edge of the pen also goes to a whole pixel. | The same lines moved by one pixel differ in 5.6 to 8.6 % of the pixels (reported 5.5 to 8.6). |
+
+`edge 99.00 px` is no distance. It is the value for "the position check failed": a pixel with at least half ink has no such pixel within one pixel in the other image. A line that is moved by exactly one pixel sits on that limit. An edge of 50 % ink that Skia draws a little lighter, as it also did before, is then enough.
+
+The nine that became ok are `clip-picture`, `clip-shape`, their inverses and `clip-nested`: masks and clipping now follow the scale. Bitmaps made larger or smaller with a filter, and `-x0.7-nearest`, failed before as well. At 1.25 and 1.5 bitmaps are also filtered (V7), and edges lie on whole pixels where Painter's are soft; those lists were not compared case by case.
+
+`clip-region` says nothing about clipping, at any scale: `ServerWindow` reads the clipping of a picture with another layout than `BView::ConstrainClippingRegion()` sends, so the region never gets into the picture. That is in Haiku too, and phase 1 does not change it ([#5950](https://github.com/r5-operating-system/r5os/issues/5950)).
+
+### Known limits
+
+- A border of one unit can be one pixel on one side of a window and two on the other at 125, 150, 175 and 250 %.
+- Every window has a grid of its own, so a moved window keeps its pixels (owner, 24 Dec 2026). Where two windows touch in units, or a window touches the edge of the screen, the two grids can leave one pixel between them at 125, 150, 175 and 250 %. The compositor then shows the last pixel of a window there once more (`r5_find_seam()`, `Compositor::_FindSeams()`), so its border is one pixel thicker in that place. Nothing is drawn again by the program. Two windows can also lie over each other by one pixel; that stays. A window that opens or closes gets the pixel when its animation is done. `scripts/test-r5-scale.cpp` checks that no gap is left and counts the overlaps.
+- The mouse counts on the grid of the screen. At 125, 150, 175 and 250 % the unit a click reports can be the one beside the unit shown there, so a click on the outermost pixel of a button can miss it, and one just beside it can hit. At 100, 200 and 300 % it is always the same unit. app_server could use the grid of the window for its events, but `input_server` turns the place a program gives to `set_mouse_position()` into a pixel on the grid of the screen, and it knows no windows. A program that puts the pointer back after every move, as many games do, would then read a unit more or less each time and keep turning. Both have to change together.
+- A window over two screens can be one pixel off the grid of the second one.
+- A pattern (`B_MIXED_COLORS`, a program's own) stays 8 by 8 pixels of the screen at every scale, so it looks finer when the desktop is larger. Its dots are single pixels. Enlarged by 1.25, 1.5 or 1.75 some would be one pixel and some two, and an even grey would show stripes.
+- With more than one screen, places that Display stores are in the units of that moment. Phase 2 stores them for every scale.
+- A pointer larger than the hardware can show is drawn by the software pointer.
+- A drag that is going on while the scale changes keeps its picture.

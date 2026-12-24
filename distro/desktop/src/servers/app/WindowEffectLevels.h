@@ -11,6 +11,8 @@
 #define WINDOW_EFFECT_LEVELS_H
 
 
+#include <math.h>
+
 #include <SupportDefs.h>
 
 
@@ -88,8 +90,10 @@ struct window_shadow_geometry {
 };
 
 
+// Display scaling (R5Scale.h): with a \a scale the lengths are in pixels of
+// the screen, the same size to the eye.
 static inline window_shadow_geometry
-window_shadow_for(int32 strength, bool small)
+window_shadow_for(int32 strength, bool small, float scale = 1.0f)
 {
 	const window_effect_level& level = window_effect_level_for(strength);
 	int32 softness = level.shadowSoftness;
@@ -102,6 +106,10 @@ window_shadow_for(int32 strength, bool small)
 	geometry.radius = (softness + 1) / 3;
 	if (geometry.radius < 1)
 		geometry.radius = 1;
+	if (scale != 1.0f) {
+		geometry.radius = (int32)floorf(geometry.radius * scale + 0.5f);
+		offset = (int32)floorf(offset * scale + 0.5f);
+	}
 	geometry.reach = geometry.radius * 3;
 	geometry.offset = offset;
 	geometry.strength = level.shadowStrength * 255 / 100;
@@ -134,15 +142,19 @@ struct window_glass_geometry {
 };
 
 
+// With a \a scale of 2 or more the blur takes one level more instead of taps
+// twice as far apart, which would show as a grid.
 static inline window_glass_geometry
-window_glass_for(int32 strength)
+window_glass_for(int32 strength, float scale = 1.0f)
 {
 	const window_effect_level& level = window_effect_level_for(strength);
 	window_glass_geometry geometry;
 	geometry.levels = level.glassLevels < 1 ? 1
 		: level.glassLevels > 4 ? 4 : level.glassLevels;
-	geometry.offset = (float)level.glassBlur / (float)(1 << geometry.levels)
-		- 1.0f;
+	if (scale >= 2.0f && geometry.levels < 4)
+		geometry.levels++;
+	geometry.offset = (float)level.glassBlur * scale
+		/ (float)(1 << geometry.levels) - 1.0f;
 	if (geometry.offset < 0.5f)
 		geometry.offset = 0.5f;
 	float reach = 0;

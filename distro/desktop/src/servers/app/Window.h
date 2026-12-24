@@ -41,6 +41,7 @@ class Window;
 struct window_outline;
 struct window_outline_cache;
 struct window_outline_rect;
+struct r5_scale_map;
 // SPDX-SnippetEnd
 
 
@@ -165,6 +166,8 @@ public:
 			// the radius the program asked for. \a blended: the GPU mode.
 			void				GetOutline(window_outline* outline,
 									bool blended);
+			void				GetRealOutline(window_outline* outline,
+									const r5_scale_map& map);
 			void				SetCornerRadius(float radius);
 			// the cut corners and the CPU rim of the outline now (empty
 			// for a square window), for a radius change (as ResizeBy())

@@ -1467,7 +1467,7 @@ Compositor::_AllocateOrMakeRoom(uint32 width, uint32 height,
 		}
 		if (oldest == NULL)
 			return NULL;
-		oldest->iface->SetBuffer(NULL, 0, 0);
+		oldest->iface->SetBuffer(NULL, 0, 0, r5_scale_map());
 		if (SkiaDrawingEngine* skia = dynamic_cast<SkiaDrawingEngine*>(
 				oldest->window->GetDrawingEngine()))
 			skia->ReleaseBuffer();
