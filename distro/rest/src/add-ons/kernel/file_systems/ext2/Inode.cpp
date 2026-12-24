@@ -382,6 +382,15 @@ Inode::FillGapWithZeros(off_t start, off_t end)
 		if (status != B_OK)
 			return status;
 
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// Nothing is written when the file was cut meanwhile: don't try that
+		// forever.
+		if (size == 0)
+			return B_IO_ERROR;
+		// SPDX-SnippetEnd
+
 		start += size;
 	}
 
