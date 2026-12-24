@@ -152,14 +152,17 @@ static void
 pci_root_write_config(uint8 virtualBus, uint8 device, uint8 function,
 	uint16 offset, uint8 size, uint32 value)
 {
+	if (gPCI->_GetDomainData(0) == NULL) {
+		// ACPI starts before the first PCI controller is there. This goes
+		// straight to the ports then, and notes nothing.
+		pci_write_config(virtualBus, device, function, offset, size, value);
+		return;
+	}
+
 	uint8 bus;
 	uint8 domain;
 	if (gPCI->ResolveVirtualBus(virtualBus, &domain, &bus) == B_OK)
 		gPCI->WriteConfig(domain, bus, device, function, offset, size, value);
-	else {
-		// there is no PCI controller yet
-		pci_write_config(virtualBus, device, function, offset, size, value);
-	}
 }
 
 
