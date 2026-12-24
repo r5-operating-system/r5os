@@ -65,6 +65,28 @@ ResolveBDF(uint8 virtualBus, uint8 device, uint8 function, PCIDev*& dev)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	An old-style driver that turns its function on needs a hook to sleep. The
+	methods of the firmware write there, too, but through the root module
+	(ACPICAHaiku.cpp), which does not note it.
+*/
+static void
+old_module_write_config(uint8 virtualBus, uint8 device, uint8 function,
+	uint16 offset, uint8 size, uint32 value)
+{
+	uint8 bus;
+	uint8 domain;
+	if (offset == PCI_command
+		&& gPCI->ResolveVirtualBus(virtualBus, &domain, &bus) == B_OK) {
+		gPCI->NoteOldModuleUse(domain, bus, device, function);
+	}
+	pci_write_config(virtualBus, device, function, offset, size, value);
+}
+// SPDX-SnippetEnd
+
+
 static struct pci_module_info sOldPCIModule = {
 	{
 		{
@@ -82,7 +104,11 @@ static struct pci_module_info sOldPCIModule = {
 	.write_io_32 = pci_write_io_32,
 	.get_nth_pci_info = pci_get_nth_pci_info,
 	.read_pci_config = pci_read_config,
-	.write_pci_config = pci_write_config,
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	.write_pci_config = old_module_write_config,
+	// SPDX-SnippetEnd
 	.ram_address = pci_ram_address,
 	.find_pci_capability = pci_find_capability,
 	.reserve_device = pci_reserve_device,

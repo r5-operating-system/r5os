@@ -43,6 +43,24 @@ cp "$haiku/$nvme/compat/nvme_log.h" "$root"/scripts/sleep-host/nvme/* \
 	"$out/nvme"
 mv "$out/nvme/nvme_pci.h" "$out/nvme/libnvme"
 	# (found there first)
+
+# The drivers that sleep through the device manager may not program their
+# function through the old PCI module: the PCI bus manager then takes them for
+# an old-style driver without a sleep hook, and the computer stays awake.
+# xhci.cpp gets that module, too, but only reads.
+add_ons=src/add-ons/kernel
+for folder in drivers/disk/nvme busses/scsi/ahci busses/virtio busses/usb \
+		drivers/disk/virtual/virtio_block drivers/network/ether/virtio; do
+	if grep -rnE 'PCIModule->|B_PCI_MODULE_NAME' \
+			"$root/distro/kernel/$add_ons/$folder" | grep -v '/xhci.cpp:' \
+		|| grep -rnE '[^fd]pci->(write_pci_config|configure_msix?)' \
+			"$root/distro/kernel/$add_ons/busses/usb/xhci.cpp"; then
+		echo "FAIL $folder programs its device through the old PCI module" >&2
+		exit 1
+	fi
+	echo "PASS $folder leaves the old PCI module alone"
+done
+
 for sanitizer in address,undefined thread; do
 	g++ -std=c++17 -Wall -Wextra -Wno-unused-parameter -g -pthread \
 		-fsanitize=$sanitizer -I"$out/include" -o "$out/test" \

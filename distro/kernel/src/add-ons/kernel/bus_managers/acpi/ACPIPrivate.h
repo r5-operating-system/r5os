@@ -31,6 +31,13 @@ __BEGIN_DECLS
 
 extern device_manager_info* gDeviceManager;
 extern pci_module_info* gPCIManager;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+struct pci_root_module_info;
+extern struct pci_root_module_info* gPCIRootManager;
+	// for the writes of the firmware's methods; may be NULL
+// SPDX-SnippetEnd
 
 // Used to override ACPI _REV. Needed for some devices (see BusManager.cpp).
 extern intptr_t gOverrideREV;

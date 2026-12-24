@@ -284,7 +284,7 @@ What runs with sleep off, too:
 - at the start it reads which registers the processor has (CPUID, the MTRR capabilities) and looks for the mark;
 - the way out of the kernel tests one more thread flag, and the idle loop reads one number;
 - drivers register their hooks, and one that goes away waits for a hook that ran out of its time;
-- the PCI bus manager notes that an old-style driver wrote the command register of a device;
+- the PCI bus manager notes that an old-style driver wrote the command register of a device. A driver of the device manager uses the PCI module of its parent node, never the old module, or it is noted, too;
 - NVMe and virtio disk requests pass a gate, and AHCI, xHCI, virtio and the power button look whether the computer sleeps;
 - AHCI, NVMe, xHCI and virtio set up their hardware through new functions that the wake uses, too;
 - the reset of a virtio device waits at most 1 second. When it fails that is logged, a device that is starting is not used, and the memory of its queues is not used again;
@@ -297,6 +297,7 @@ What runs with sleep off, too:
 
 Known limits:
 
+- With the AMD IOMMU on (`iommu true`) the computer stays awake: its driver has no resume.
 - The firmware's methods for a sleep and a wake have no limit. One that hangs, hangs the computer.
 - A driver whose hook never returns cannot be unloaded any more: what the hook uses would be freed.
 - For real hardware ([#5940](https://github.com/r5-operating-system/r5os/issues/5940)), compared with Linux:

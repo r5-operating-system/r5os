@@ -55,6 +55,7 @@
 
 #include <lock.h>
 #include <r5_shutdown.h>
+#include <r5_sleep.h>
 #include <util/AutoLock.h>
 #include <vm/vm.h>
 
@@ -1703,6 +1704,19 @@ shutdown_hook(bool reboot, void* /*cookie*/)
 }
 
 
+/*!	A sleep takes the registers of the units away, and nothing sets them up
+	again: a translated device would then write to any address.
+*/
+static status_t
+sleep_check(void* /*cookie*/, char* reason, size_t size)
+{
+	if (!sStarted)
+		return B_OK;
+	strlcpy(reason, "the IOMMU is on and cannot sleep yet", size);
+	return B_NOT_SUPPORTED;
+}
+
+
 static void
 free_tables()
 {
@@ -1838,6 +1852,9 @@ amd_vi_start()
 	else
 		TRACE_ALWAYS("no shutdown hook; the IOMMU stays on at shutdown\n");
 
+	if (r5_register_sleep_check(&sleep_check, NULL) != B_OK)
+		TRACE_ALWAYS("no sleep check; do not let the computer sleep\n");
+
 	return B_OK;
 }
 
@@ -1849,6 +1866,7 @@ amd_vi_stop()
 		r5_unregister_shutdown_hook(shutdown_hook, NULL);
 		sHookRegistered = false;
 	}
+	r5_unregister_sleep_check(&sleep_check, NULL);
 	stop_units(false);
 
 	MutexLocker locker(sLock);

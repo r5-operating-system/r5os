@@ -141,6 +141,13 @@ __BEGIN_DECLS
 __END_DECLS
 
 #include "arch_init.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#ifdef _KERNEL_MODE
+#	include "pci_private.h"
+#endif
+// SPDX-SnippetEnd
 
 
 ACPI_MODULE_NAME("Haiku ACPI Module")
@@ -177,6 +184,11 @@ ACPI_MODULE_NAME("Haiku ACPI Module")
 
 #ifdef _KERNEL_MODE
 extern pci_module_info *gPCIManager;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern struct pci_root_module_info* gPCIRootManager;
+// SPDX-SnippetEnd
 extern dpc_module_info *gDPC;
 extern void *gDPCHandle;
 #endif
@@ -988,6 +1000,17 @@ AcpiOsWritePciConfiguration(ACPI_PCI_ID *pciId, UINT32 reg,
 {
 #ifdef _KERNEL_MODE
 	DEBUG_FUNCTION();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// The firmware is not a driver: through the old PCI module this would
+	// count as one that cannot sleep.
+	if (gPCIRootManager != NULL) {
+		gPCIRootManager->write_pci_config(pciId->Bus, pciId->Device,
+			pciId->Function, reg, width / 8, value);
+		return AE_OK;
+	}
+	// SPDX-SnippetEnd
 	gPCIManager->write_pci_config(
 		pciId->Bus, pciId->Device, pciId->Function, reg, width / 8, value);
 	return AE_OK;

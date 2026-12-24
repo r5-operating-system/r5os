@@ -539,6 +539,14 @@ struct pci_device {
 	uint16_t func;
 
 	void* pci_info;
+	/* SPDX-SnippetBegin
+	 * SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	 * SPDX-License-Identifier: MIT
+	 */
+	/* the node of the device manager: its pci_device_module_info and cookie */
+	void* pci_module;
+	void* pci_cookie;
+	/* SPDX-SnippetEnd */
 };
 
 extern struct nvme_ctrlr * nvme_ctrlr_open(struct pci_device *pdev,

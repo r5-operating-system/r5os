@@ -408,9 +408,6 @@ nvme_disk_unmap_vecs(nvme_disk_driver_info* info,
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-SnippetCopyrightText: 2026 Alan Shearer
 // SPDX-License-Identifier: MIT
-/*!	Sets the features a controller forgets when it is reset: at the start and
-	after a sleep. Was part of nvme_disk_init_device() in Haiku.
-*/
 //!	Closes the controller, and then frees what it read.
 static void
 nvme_disk_close_controller(nvme_disk_driver_info* info)
@@ -422,6 +419,9 @@ nvme_disk_close_controller(nvme_disk_driver_info* info)
 }
 
 
+/*!	Sets the features a controller forgets when it is reset: at the start and
+	after a sleep. Was part of nvme_disk_init_device() in Haiku.
+*/
 static status_t
 nvme_disk_configure_features(nvme_disk_driver_info* info)
 {
@@ -543,6 +543,12 @@ nvme_disk_init_device(void* _info, void** _cookie)
 	device->func = info->info.function;
 
 	device->pci_info = &info->info;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	device->pci_module = pci;
+	device->pci_cookie = pcidev;
+	// SPDX-SnippetEnd
 
 	// enable busmaster and memory mapped access
 	uint16 command = pci->read_pci_config(pcidev, PCI_command, 2);

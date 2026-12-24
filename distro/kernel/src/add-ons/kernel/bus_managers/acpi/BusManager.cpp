@@ -28,6 +28,17 @@ extern "C" {
 #include "acnamesp.h"
 }
 #include "ACPIPrivate.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "pci_private.h"
+
+
+// as in pci_root.cpp
+#define PCI_ROOT_MODULE_NAME "bus_managers/pci/root/driver_v1"
+
+struct pci_root_module_info* gPCIRootManager;
+// SPDX-SnippetEnd
 
 #include "arch_init.h"
 
@@ -182,6 +193,15 @@ acpi_std_ops(int32 op,...)
 			void *settings;
 			bool acpiDisabled = false;
 			AcpiGbl_CopyDsdtLocally = true;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			// (the same add-on as gPCIManager, which is loaded)
+			if (get_module(PCI_ROOT_MODULE_NAME,
+					(module_info**)&gPCIRootManager) != B_OK) {
+				gPCIRootManager = NULL;
+			}
+			// SPDX-SnippetEnd
 
 			settings = load_driver_settings("kernel");
 			if (settings != NULL) {
@@ -308,6 +328,14 @@ acpi_std_ops(int32 op,...)
 
 			gDPC->delete_dpc_queue(gDPCHandle);
 			gDPCHandle = NULL;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			if (gPCIRootManager != NULL) {
+				put_module(PCI_ROOT_MODULE_NAME);
+				gPCIRootManager = NULL;
+			}
+			// SPDX-SnippetEnd
 			break;
 		}
 
