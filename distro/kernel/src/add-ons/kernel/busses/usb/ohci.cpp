@@ -1059,6 +1059,16 @@ OHCI::_AddPendingTransfer(Transfer *transfer,
 		fFirstTransfer = data;
 
 	fLastTransfer = data;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Add the descriptor chain to the endpoint, under the same lock. A cancel
+	// in between emptied the endpoint before the chain was in it, and the
+	// controller then ran a transfer that was already canceled (#5885).
+	_SwitchEndpointTail(endpoint, firstDescriptor, lastDescriptor);
+	// SPDX-SnippetEnd
+
 	Unlock();
 
 	return B_OK;
@@ -1112,6 +1122,14 @@ OHCI::_AddPendingIsochronousTransfer(Transfer *transfer,
 		fFirstTransfer = data;
 
 	fLastTransfer = data;
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// Under the same lock, see _AddPendingTransfer().
+	_SwitchIsochronousEndpointTail(endpoint, firstDescriptor, lastDescriptor);
+	// SPDX-SnippetEnd
+
 	Unlock();
 
 	return B_OK;
@@ -1712,8 +1730,6 @@ OHCI::_SubmitRequest(Transfer *transfer)
 		return result;
 	}
 
-	// Add the descriptor chain to the endpoint
-	_SwitchEndpointTail(endpoint, setupDescriptor, statusDescriptor);
 	endpointLocker.Unlock();
 
 	// Tell the controller to process the control list
@@ -1779,8 +1795,6 @@ OHCI::_SubmitTransfer(Transfer *transfer)
 		return result;
 	}
 
-	// Add the descriptor chain to the endpoint
-	_SwitchEndpointTail(endpoint, firstDescriptor, lastDescriptor);
 	endpointLocker.Unlock();
 
 	endpoint->flags &= ~OHCI_ENDPOINT_SKIP;
@@ -1834,8 +1848,6 @@ OHCI::_SubmitIsochronousTransfer(Transfer *transfer)
 		return result;
 	}
 
-	// Add the descriptor chain to the endpoint
-	_SwitchIsochronousEndpointTail(endpoint, firstDescriptor, lastDescriptor);
 	endpointLocker.Unlock();
 
 	endpoint->flags &= ~OHCI_ENDPOINT_SKIP;
