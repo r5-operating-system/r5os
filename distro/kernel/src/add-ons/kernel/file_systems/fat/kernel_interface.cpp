@@ -2428,8 +2428,8 @@ dosfs_create(fs_volume* volume, fs_vnode* dir, const char* name, int openMode, i
 		MutexLocker sizeLocker;
 		if ((openMode & O_TRUNC) != 0)
 			sizeLocker.SetTo(existingBsdNode->v_size_lock, false);
-		// SPDX-SnippetEnd
 		WriteLocker existingLocker(existingBsdNode->v_vnlock->haikuRW);
+		// SPDX-SnippetEnd
 		denode* existingFatNode = reinterpret_cast<denode*>(existingBsdNode->v_data);
 
 		if ((openMode & O_EXCL) != 0)

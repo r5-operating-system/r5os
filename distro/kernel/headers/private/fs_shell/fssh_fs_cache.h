@@ -108,7 +108,7 @@ extern fssh_status_t	fssh_file_cache_sync(void *_cache);
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-extern void				fssh_file_cache_wait_for_removed_pages(void *_cacheRef);
+extern void				fssh_file_cache_wait_for_removed_pages(void* _cacheRef);
 // SPDX-SnippetEnd
 
 extern fssh_status_t	fssh_file_cache_read(void *_cacheRef,

@@ -326,7 +326,7 @@ fssh_file_cache_set_size(void *_cacheRef, fssh_off_t size)
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 void
-fssh_file_cache_wait_for_removed_pages(void *_cacheRef)
+fssh_file_cache_wait_for_removed_pages(void* _cacheRef)
 {
 	// This cache has no pages, so nobody writes one later. A host test puts
 	// its own function here (scripts/quality/removed-pages.cpp).
