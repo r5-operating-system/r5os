@@ -525,6 +525,8 @@ Inode::Inode(Volume* volume, ino_t id)
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fCreatedInTransaction = false;
+	fRemovedPages = 0;
+	fWaitedForRemovedPages = 0;
 	// SPDX-SnippetEnd
 
 	if (UpdateNodeFromDisk() != B_OK) {
@@ -569,6 +571,8 @@ Inode::Inode(Volume* volume, Transaction& transaction, ino_t id, mode_t mode,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	fCreatedInTransaction = false;
+	fRemovedPages = 0;
+	fWaitedForRemovedPages = 0;
 	// SPDX-SnippetEnd
 
 	NodeGetter node(volume);
@@ -717,6 +721,12 @@ Inode::UpdateNodeFromDisk()
 		return status;
 	}
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (fCache != NULL && node.Node()->data.Size() < Size())
+		fRemovedPages++;
+	// SPDX-SnippetEnd
 	memcpy(&fNode, node.Node(), sizeof(bfs_inode));
 	fNode.flags &= HOST_ENDIAN_TO_BFS_INT32(INODE_PERMANENT_FLAGS);
 
@@ -1961,7 +1971,11 @@ Inode::WriteAt(Transaction& transaction, off_t pos, const uint8* buffer,
 			keepSize = max_c(oldSize, pos + (off_t)*_length);
 
 		status_t undoStatus = UndoGrowth(transaction, newSize, keepSize);
-		WaitForRemovedPages(transaction.IsStarted());
+		if (!transaction.IsStarted())
+			WaitForRemovedPages(false);
+			// (else this is an attribute or a new symbolic link, and the
+			// transaction can have locked other inodes, which the page writer
+			// may need: see StartAttributeWrite())
 		if (undoStatus != B_OK) {
 			FATAL(("Could not take back the size of inode %" B_PRIdINO
 				": %s!\n", ID(), strerror(undoStatus)));
@@ -2777,6 +2791,12 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 	if (status < B_OK)
 		return status;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (size < oldSize)
+		fRemovedPages++;
+	// SPDX-SnippetEnd
 	file_cache_set_size(FileCache(), size);
 	file_map_set_size(Map(), size);
 
@@ -2793,16 +2813,23 @@ Inode::SetFileSize(Transaction& transaction, off_t size)
 	it can call bfs_io() for an old page after the file was cut, has grown again
 	and got new data at that place.
 
-	Nobody may make the file longer before this is back:
-	- \a inTransaction \c false: the caller holds fGapLock exclusively, and not
-	  fLock. A write to a file (not to an attribute) needs fGapLock to grow it.
-	- \a inTransaction \c true: this inode, and no other with a file cache, is
-	  locked in the caller's transaction, which is not done yet. Every growth is
-	  in a transaction, and there is one at a time.
+	The run can have pages of any file of the volume, and bfs_io() needs the
+	fLock of each. So nobody may wait here with the fLock of a file or attribute
+	held, also not one that is only locked in the transaction. bfs_io() needs
+	neither fGapLock nor the journal, and nobody waits for one of these two with
+	the fLock of an inode with pages held (WriteAt() only tries the journal).
 
-	bfs_io() needs fLock, so that is free while this waits. It needs neither
-	fGapLock nor the journal, and nobody waits for the journal with an fLock
-	held (WriteAt() only tries it then).
+	- \a inTransaction \c false: for files. The caller holds fGapLock
+	  exclusively, which a write needs to make the file larger, and no
+	  transaction.
+	- \a inTransaction \c true: only for O_TRUNC in Create(). Its transaction is
+	  the one of bfs_create(), and has locked the folder, which has no pages, and
+	  this inode, which is unlocked here. The transaction keeps the file from
+	  growing. (The VFS always passes O_EXCL to bfs_create(), so only fs_shell
+	  gets there.)
+
+	A write to an attribute can have locked the inode it belongs to, to give it
+	an attribute directory. It must not call this: see StartAttributeWrite().
 */
 void
 Inode::WaitForRemovedPages(bool inTransaction)
@@ -2817,6 +2844,59 @@ Inode::WaitForRemovedPages(bool inTransaction)
 	file_cache_wait_for_removed_pages(FileCache());
 	if (unlock)
 		rw_lock_write_lock(&fLock);
+}
+
+
+/*!	Starts the transaction for a write to the attribute \a name of this inode.
+	When the attribute got shorter before, this first waits for the pages it lost
+	(see WaitForRemovedPages()), and does that without any lock: the transaction
+	is ended for it, and has changed nothing yet.
+
+	An attribute only gets shorter, and only grows, in a transaction. There is
+	one at a time, and fRemovedPages counts how often it got shorter. So when the
+	number is still the same after the wait, with the new transaction started,
+	there are no old pages left, and the caller can make the attribute longer in
+	this transaction. An attribute that is created in the transaction is a new
+	inode and has no old pages.
+*/
+status_t
+Inode::StartAttributeWrite(Transaction& transaction, const char* name)
+{
+	Inode* waitedFor = NULL;
+	uint32 removedPages = 0;
+	status_t status;
+
+	while (true) {
+		status = transaction.Start(fVolume, BlockNumber());
+		if (status != B_OK)
+			break;
+
+		Inode* attribute;
+		if (GetAttribute(name, &attribute) != B_OK)
+			break;
+
+		if (attribute == waitedFor)
+			attribute->fWaitedForRemovedPages = removedPages;
+		if (attribute->fRemovedPages == attribute->fWaitedForRemovedPages) {
+			ReleaseAttribute(attribute);
+			break;
+		}
+
+		// The reference is kept, so that it is the same inode the next time.
+		if (waitedFor != NULL)
+			ReleaseAttribute(waitedFor);
+		waitedFor = attribute;
+		removedPages = attribute->fRemovedPages;
+
+		status = transaction.Done();
+		if (status != B_OK)
+			break;
+		file_cache_wait_for_removed_pages(waitedFor->FileCache());
+	}
+
+	if (waitedFor != NULL)
+		ReleaseAttribute(waitedFor);
+	return status;
 }
 // SPDX-SnippetEnd
 

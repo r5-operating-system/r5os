@@ -240,8 +240,8 @@ Attribute::_Truncate()
 		// SPDX-SnippetBegin
 		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 		// SPDX-License-Identifier: MIT
-		// Also after an error: the pages can be gone already.
-		fAttribute->WaitForRemovedPages(true);
+		// The next write waits for the pages that this removed
+		// (Inode::StartAttributeWrite()).
 		// SPDX-SnippetEnd
 		if (status >= B_OK)
 			status = fAttribute->WriteBack(transaction);

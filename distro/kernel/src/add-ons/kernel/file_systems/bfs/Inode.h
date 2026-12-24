@@ -171,6 +171,8 @@ public:
 			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 			// SPDX-License-Identifier: MIT
 			void				WaitForRemovedPages(bool inTransaction);
+			status_t			StartAttributeWrite(Transaction& transaction,
+									const char* name);
 			// SPDX-SnippetEnd
 			status_t			Append(Transaction& transaction, off_t bytes);
 			status_t			TrimPreallocation(Transaction& transaction);
@@ -325,6 +327,11 @@ private:
 			// SPDX-License-Identifier: MIT
 			bool				fCreatedInTransaction;
 				// by the transaction that has it locked now
+			uint32				fRemovedPages;
+			uint32				fWaitedForRemovedPages;
+				// how often the inode got shorter, and the number up to which
+				// StartAttributeWrite() has waited; only with the journal
+				// locked
 			// SPDX-SnippetEnd
 
 			mutable recursive_lock fSmallDataLock;

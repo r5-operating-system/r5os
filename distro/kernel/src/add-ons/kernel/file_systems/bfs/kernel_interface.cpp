@@ -2224,12 +2224,21 @@ bfs_write_attr(fs_volume* _volume, fs_vnode* _file, void* _cookie,
 	Volume* volume = (Volume*)_volume->private_volume;
 	Inode* inode = (Inode*)_file->private_node;
 
-	Transaction transaction(volume, inode->BlockNumber());
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// This can wait, so it comes before the attribute is locked.
+	Transaction transaction;
+	status_t status = inode->StartAttributeWrite(transaction, cookie->name);
+	if (status != B_OK)
+		return status;
+
 	Attribute attribute(inode, cookie);
 
 	bool created;
-	status_t status = attribute.Write(transaction, cookie, pos,
+	status = attribute.Write(transaction, cookie, pos,
 		(const uint8*)buffer, _length, &created);
+	// SPDX-SnippetEnd
 	if (status == B_OK) {
 		status = transaction.Done();
 		if (status == B_OK) {
