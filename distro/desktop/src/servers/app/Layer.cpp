@@ -194,8 +194,12 @@ Layer::RenderToBitmap(Canvas* canvas)
 	IntPoint oldOffset;
 	if (mask != NULL) {
 		// Move alpha mask to bitmap origin
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		oldOffset = mask->SetCanvasGeometry(IntPoint(0, 0), boundingBox,
 			layerEngine->R5Map());
+// SPDX-SnippetEnd
 	}
 
 	layerCanvas.CurrentState()->SetDrawingMode(B_OP_ALPHA);
@@ -218,8 +222,12 @@ Layer::RenderToBitmap(Canvas* canvas)
 		// implemented as BPicture command (the mask now might be a different
 		// one than before).
 		layerCanvas.CurrentState()->CombinedTransform().Apply(oldOffset);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		mask->SetCanvasGeometry(oldOffset, boundingBox,
 			canvas->GetDrawingEngine()->R5Map());
+// SPDX-SnippetEnd
 		layerCanvas.ResyncDrawState();
 	}
 

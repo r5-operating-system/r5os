@@ -229,23 +229,23 @@ Screen::SetFrame(const BRect& rect)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 BRect
 Screen::Frame() const
 {
 	display_mode mode;
 	fHWInterface->GetMode(&mode);
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	if (fR5Scale != 1.0f) {
 		return BRect(0, 0,
 			r5_scale_logical_size(mode.virtual_width, fR5Scale) - 1,
 			r5_scale_logical_size(mode.virtual_height, fR5Scale) - 1);
 	}
-// SPDX-SnippetEnd
 	return BRect(0, 0, mode.virtual_width - 1, mode.virtual_height - 1);
 }
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin

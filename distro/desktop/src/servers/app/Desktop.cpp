@@ -771,6 +771,7 @@ Desktop::Desktop(uid_t userID, const char* targetScreen)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 	fCompositor(NULL),
+	fR5CursorScaledBy(0.0f),
 	fShown(false),
 	fOrigins(20),
 	fHandoffPort(-1),
@@ -1488,8 +1489,12 @@ Desktop::SetCursor(ServerCursor* newCursor)
 
 	fCursor.SetTo(newCursor, false);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	if (!fManagementCursor.IsSet())
 		HWInterface()->SetCursor(_R5CursorFor(newCursor));
+// SPDX-SnippetEnd
 }
 
 
@@ -1510,8 +1515,12 @@ Desktop::SetManagementCursor(ServerCursor* newCursor)
 
 	fManagementCursor.SetTo(newCursor, false);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	HWInterface()->SetCursor(_R5CursorFor(
 		newCursor != NULL ? newCursor : fCursor.Get()));
+// SPDX-SnippetEnd
 }
 
 
@@ -1614,11 +1623,19 @@ Desktop::SetScreenMode(int32 workspace, int32 id, const display_mode& mode,
 	monitor_info info;
 	bool hasInfo = screen->GetMonitorInfo(info) == B_OK;
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	fWorkspaces[workspace].CurrentScreenConfiguration().Set(id,
 		hasInfo ? &info : NULL, screen->R5RealFrame(), mode);
+// SPDX-SnippetEnd
 	if (makeDefault) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 		fWorkspaces[workspace].StoredScreenConfiguration().Set(id,
 			hasInfo ? &info : NULL, screen->R5RealFrame(), mode);
+// SPDX-SnippetEnd
 		StoreWorkspaceConfiguration(workspace);
 	}
 
@@ -1985,14 +2002,15 @@ Desktop::WorkspaceFrame(int32 index) const
 				&screenData) != B_OK
 			|| screenData.FindRect("frame", &frame) != B_OK) {
 			frame = fVirtualScreen.Frame();
+		}
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
-		} else {
+		else {
 			// the stored frame is in pixels (display scaling)
 			frame = fVirtualScreen.R5FromStored(frame);
-// SPDX-SnippetEnd
 		}
+// SPDX-SnippetEnd
 	}
 
 	return frame;

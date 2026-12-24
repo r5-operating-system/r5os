@@ -153,17 +153,17 @@ AlphaMaskCache::Clear()
 {
 	AutoLocker<BLocker> locker(fLock);
 
-	for (ShapeMaskSet::iterator it = fShapeMasks.begin();
-		it != fShapeMasks.end(); it++) {
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	for (ShapeMaskSet::iterator it = fShapeMasks.begin();
+		it != fShapeMasks.end(); it++) {
 		// a mask below a cached one may live on
 		_FindUncachedPreviousMasks(it->fMask, false);
 	}
+// SPDX-SnippetEnd
 	for (ShapeMaskSet::iterator it = fShapeMasks.begin();
 		it != fShapeMasks.end(); it++) {
-// SPDX-SnippetEnd
 		it->fMask->fInCache = false;
 		it->fMask->fIndirectCacheReferences = 0;
 		it->fMask->ReleaseReference();

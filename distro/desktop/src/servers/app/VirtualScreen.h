@@ -140,8 +140,8 @@ public:
 			BPoint				R5FromInput(BPoint point) const
 									{ return R5FromReal(R5InputToReal(point)); }
 			BRect				R5RealToInput(BRect frame) const
-									{ BPoint o = R5RealOrigin();
-									  return frame.OffsetByCopy(-o.x, -o.y); }
+									{ return frame.OffsetByCopy(
+										-R5RealOrigin().x, -R5RealOrigin().y); }
 			// A frame a screen configuration holds (pixels), in logical units.
 			BRect				R5FromStored(BRect frame) const;
 // SPDX-SnippetEnd

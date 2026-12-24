@@ -4819,9 +4819,13 @@ ServerWindow::HandleDirectConnection(int32 bufferState, int32 driverState)
 		compositor->DirectAccessStarting();
 // SPDX-SnippetEnd
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 	status_t status = fDirectWindowInfo->SetState(
 		(direct_buffer_state)bufferState, (direct_driver_state)driverState,
 		directBuffer, fWindow->Frame(), fWindow->VisibleContentRegion());
+// SPDX-SnippetEnd
 
 	if (status != B_OK) {
 		char errorString[256];

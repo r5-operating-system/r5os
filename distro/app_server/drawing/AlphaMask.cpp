@@ -172,23 +172,18 @@ AlphaMask::SetCanvasGeometry(IntPoint origin, IntRect bounds,
 	// bits of another size
 	const bool rescaled = map.scale != fMap.scale;
 	fMap = map;
-// SPDX-SnippetEnd
 
 	IntPoint oldOrigin = fCanvasOrigin;
 	fCanvasOrigin = origin;
 	IntRect oldBounds = fCanvasBounds;
 	fCanvasBounds = IntRect(0, 0, bounds.Width(), bounds.Height());
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
 	if (fPreviousMask != NULL)
 		fPreviousMask->SetCanvasGeometry(origin, bounds, map);
 
 	if (rescaled || (fClippedToCanvas
 			&& (fCanvasBounds.Width() > oldBounds.Width()
 				|| fCanvasBounds.Height() > oldBounds.Height()))) {
-// SPDX-SnippetEnd
 		// The canvas is now larger than before and we previously
 		// drew the alpha mask clipped to the (old) bounds of the
 		// canvas. So we now have to redraw the alpha mask with the
@@ -200,6 +195,7 @@ AlphaMask::SetCanvasGeometry(IntPoint origin, IntRect bounds,
 
 	return oldOrigin;
 }
+// SPDX-SnippetEnd
 
 
 size_t
@@ -273,12 +269,12 @@ AlphaMask::_Generate()
 	uint8* destination = fBits->Bits();
 	uint32 numPixels = width * height;
 
-	if (fPreviousMask != NULL) {
-		uint8 previousOutsideOpacity = fPreviousMask->OutsideOpacity();
-
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
+	if (fPreviousMask != NULL) {
+		uint8 previousOutsideOpacity = fPreviousMask->OutsideOpacity();
+
 		// a previous mask without bits (a layer's opacity, or one that
 		// could not be made) has no rows to read: only its outside opacity
 		const IntRect previousFrame = fPreviousMask->_PixelBounds();
@@ -290,7 +286,6 @@ AlphaMask::_Generate()
 				previousBounds.right = previousFrame.Width();
 			if (previousBounds.bottom > previousFrame.Height())
 				previousBounds.bottom = previousFrame.Height();
-// SPDX-SnippetEnd
 
 			int32 y = previousBounds.top;
 
@@ -350,6 +345,7 @@ AlphaMask::_Generate()
 			source += 4;
 		}
 	}
+// SPDX-SnippetEnd
 
 	fBuffer.attach(fBits->Bits(), width, height, width);
 	_AttachMaskToBuffer();
