@@ -12,6 +12,23 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Icons are sharp on a larger desktop (phase 3 of scaling)
+
+**Problem.** With Scale above 100 %, icons and the pebble were the pictures for 100 %, enlarged.
+
+**What changed** (`docs/design/SCALING.md`, "Phase 3 as built").
+
+- A bitmap can have a second picture with more pixels, the sharp picture. app_server draws it in the bitmap's place while the desktop is scaled. The bitmap keeps its size, so programs do not change. This differs from the first design, which made the bitmap itself larger; the document says why.
+- `BIconUtils::GetVectorIcon()` makes the sharp picture, so the icons of Haiku programs have it too. `libr5icons` and `BIcon` carry it along where they copy or change a bitmap.
+- When a program writes into the bitmap, its own pixels are shown. app_server compares all pixels with the copy it took, at every drawing above 100 %. At 100 % nothing is made or compared.
+- After a change of the scale Tracker, the Deskbar and its tray, Settings, Sign in, the lock screen, the administrator question, the installer and `BSettingsWindow` make their icons again. Other programs show resized icons until they make them again.
+- Aomi draws web pages with the pixels of the screen. Servo gets the scale together with the font size.
+- Six calls at the end of `<R5Icons.h>`: `r5_sharp_scale()`, `r5_bitmap_set_sharp()`, `r5_bitmap_sharp()`, `r5_bitmap_copy_sharp()`, `r5_bitmap_copy()` and `r5_bitmap_copy_changed()`. libbe has no new public call.
+
+**Limits.** Still enlarged: page icons in the Deskbar menu's search, web pages in WebPositive, the cards of Patience, the picture of a game controller, and the icons in the shutdown window (#5960). An icon of 32 takes 24 KB at 200 % instead of 4.
+
+**Tested.** A syntax check of the changed files with the cross compiler, except `StoreCatalog.cpp` (one changed line), whose headers the check cannot find together. Not built, linked or started yet, so nothing was seen on a screen and no time or memory was measured.
+
 ## 2026-12-24 - Settings: Scale on Display makes the whole desktop larger (phase 2 of scaling)
 
 **What this is.** Phase 2 of `docs/design/SCALING.md`: the setting and the calls for the scale that phase 1 can draw. Without a choice R5 stays at 100 %.

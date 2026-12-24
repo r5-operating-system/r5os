@@ -128,7 +128,7 @@ delete photo;
 
 ## Display scale
 
-Added 24 Dec 2026, at the end of `<R5UI.h>` (`docs/design/SCALING.md`, phase 2). app_server draws the desktop larger; programs keep counting in the same units. Most programs need none of these calls. A program that makes its own bitmap for the screen makes it `size * scale` large and draws it into a rectangle of `size`.
+Added 24 Dec 2026, at the end of `<R5UI.h>` (`docs/design/SCALING.md`, phase 2). app_server draws the desktop larger; programs keep counting in the same units. Most programs need none of these calls. Icons are sharp by themselves: the calls of `libr5icons.so` and `BIconUtils` attach a picture with more pixels (`docs/ICONS.md`, "Sharp pictures"; the six calls there were added on 24 Dec 2026, phase 3). A program that draws its own bitmap attaches one with `r5_bitmap_set_sharp()`, or makes the bitmap `size * scale` large and draws it into a rectangle of `size`.
 
 | Call | What it does |
 |---|---|
@@ -149,7 +149,7 @@ Added 30 Nov 2026 (issue #4720), at the end of `<R5UI.h>`:
 |---|---|
 | `void r5_draw_bitmap_1to1(BView* view, const BBitmap* bitmap, BRect frame)` | Draws `bitmap` at its exact pixel size (never scaled), centred inside `frame` on a whole-pixel origin (`floorf`), with `B_OP_ALPHA` and `B_PIXEL_ALPHA` / `B_ALPHA_OVERLAY`, then restores the view's drawing and blending modes |
 
-**Drawing rule for sharp icons:** compute the icon size as a whole number (`roundf(u * N)`), render the `B_RGBA32` bitmap from HVIF at exactly that size, draw it 1:1 at a whole-pixel origin with `r5_draw_bitmap_1to1()` (or `DrawBitmap(bitmap, BPoint(floorf(x), floorf(y)))`, never a destination `BRect` of another size), and re-render the bitmap on `B_FONTS_UPDATED`. `BSidebarItem`, `BPageHeader`, `BActionCard`, `BCardStrip` (when not shrinking), Settings, and About R5 follow this rule. `BSidebarItem` draws Home's R5 pebble directly without a white disc behind it so the wave hole shows the row colour in light and dark themes.
+**Drawing rule for sharp icons:** compute the icon size as a whole number (`roundf(u * N)`), render the `B_RGBA32` bitmap from HVIF at exactly that size, draw it 1:1 at a whole-pixel origin with `r5_draw_bitmap_1to1()` (or `DrawBitmap(bitmap, BPoint(floorf(x), floorf(y)))`, never a destination `BRect` of another size), and re-render the bitmap on `B_FONTS_UPDATED` and, for another scale of the desktop, on `B_SCREEN_CHANGED`. `BSidebarItem`, `BPageHeader`, `BActionCard`, `BCardStrip` (when not shrinking), Settings, and About R5 follow this rule. `BSidebarItem` draws Home's R5 pebble directly without a white disc behind it so the wave hole shows the row colour in light and dark themes.
 
 ## Round fills
 

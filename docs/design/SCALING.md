@@ -5,7 +5,7 @@
 
 R5's own design for display scaling (HiDPI, fractional, per monitor). The owner chose it on 12 Dec 2026, in nine questions (V1 to V9 below). It is not a port of RenkuOS/Source #1228. That draft takes the font-size route, and the research on it is in the git-ignored `generated/RENKU-1228-SCALING.md`. This design follows "Scaling later" in `docs/APP-SERVER-GPU-DRAWING.md` (15 Nov 2026), which kept a scale factor open in Skia and the compositor for this work.
 
-Each phase below gets a brief of its own. Phases 1 and 2 are written (24 Dec 2026); how they work is in "Phase 1 as built" and "Phase 2 as built" at the end. Phases 3 to 5 are design only.
+Each phase below gets a brief of its own. Phases 1 to 3 are written (24 Dec 2026); how they work is in "Phase 1 as built", "Phase 2 as built" and "Phase 3 as built" at the end. Phases 4 and 5 are design only.
 
 Mockup: `docs/design/scaling-mockup/display-scale.html`. It shows the Display page with the Scale menu open in two states: frosted glass with a GPU, and the plain theme panel without one.
 
@@ -72,7 +72,7 @@ Quiet calls, C functions with the `r5_` prefix, like `find_directory()`:
 - `status_t r5_screen_recommended_scale(screen_id id, float* scale)`: the recommended step for the screen's size and mode.
 - `status_t r5_set_screen_scale(screen_id id, float scale)`: only Settings calls it (as with `set_window_effects()`); the value is stored for the signed-in person and that monitor key.
 
-A window learns about a change through Haiku's existing `B_SCREEN_CHANGED`, which carries an added `float "r5:scale"` field. This change is additive: the existing fields stay. Most programs never need any of this. A program uses it only when it renders its own bitmaps and wants them sharp: render at `size * scale` and draw the bitmap into the logical rectangle, which is 1:1 in real pixels. `r5_draw_bitmap_1to1()` and `BAppearanceKit::BIconView` do that for R5 code.
+A window learns about a change through Haiku's existing `B_SCREEN_CHANGED`, which carries an added `float "r5:scale"` field. This change is additive: the existing fields stay. Most programs never need any of this. A program uses it only when it renders its own bitmaps and wants them sharp: render at `size * scale` and draw the bitmap into the logical rectangle, which is 1:1 in real pixels. Icons need nothing: they have a sharp picture (phase 3).
 
 Phase 2 added two calls that this list did not have, `r5_screen_scale_steps()` and `r5_screen_chosen_scale()`. The final list is in `docs/LIBR5.md`, "Display scale". They are not in libbe, and `BScreen`/`BWindow` do not change.
 
@@ -104,7 +104,7 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 
 ### Phase 3: sharp pictures in R5's own code
 
-- `libr5icons`, `r5_draw_bitmap_1to1()` and `BIconView` render at `size * scale` and redraw on `B_SCREEN_CHANGED` (`docs/ICONS.md`, rule 4, gets the scale beside the font).
+- An icon keeps its size and gets a second picture with more pixels, which app_server draws on a scaled desktop. `BIconUtils::GetVectorIcon()` and `libr5icons` make it, so `r5_draw_bitmap_1to1()` and `BIconView` need no change. R5's programs make their icons again on `B_SCREEN_CHANGED` (`docs/ICONS.md`, rule 4, gets the scale beside the font). The first text here was another way; "Phase 3 as built" says why it changed.
 - Tracker, Deskbar, Settings home cards, libr5ui (`BCard`, `BPageHeader`, `BScreenArrangement`), Sign in, the installer, Writan and Aomi (Servo's device pixel ratio) are each checked at 125, 150 and 200 %. A fixed pixel size in R5 code is a finding: it becomes logical, or is rendered at the real size.
 - The Settings window numbers (1030×610, list 200, card 280) are logical units and grow by themselves. No change to `AGENTS.md`.
 
@@ -127,9 +127,12 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 | Fonts, `be_plain_font`, `ServerFont` | Font size per person (Fonts page); Skia rasterises at any size | Nothing for programs. Text at the real size under the factor (1) |
 | `BControlLook`, `R5ControlLook`, `R5ModernControlLook` | Sizes from `be_plain_font` (size / 12), drawn through app_server | Nothing: scaled by the engine (1) |
 | `R5Decorator`, `R5ModernDecorator` | `Font().Size() / 12` | Nothing: drawn by the engine (1) |
-| Icons, `libr5icons`, `BIconView`, `r5_draw_bitmap_1to1()` | Vector icons rendered at the asked size; redraw on `B_FONTS_UPDATED` | Render at real size, redraw on a scale change (3) |
+| Icons, `libr5icons`, `BIconView`, `r5_draw_bitmap_1to1()` | Vector icons rendered at the asked size; redraw on `B_FONTS_UPDATED` | Done (3): a sharp picture beside the bitmap, made again on a scale change |
+| `BBitmap`, `BIconUtils`, `BIcon` | One picture, in memory the program shares with app_server | Done (3): a sharp picture beside it, compared at each drawing |
+| Caches of icons (Tracker, Deskbar, libr5ui) | Per size | Done (3): also per scale |
+| Aomi (Servo) | `r5_servo_set_scale()` with the font size | Done (3): times the scale, sizes and places in pixels |
 | Cursors (`CursorManager`) | Fixed small bitmaps | Cursors at the real size (1) |
-| libr5ui classes | Sizes from the font | Check for fixed pixels; scale caption on screen tiles (2, 3) |
+| libr5ui classes | Sizes from the font | Done (2, 3): scale caption on screen tiles, copies keep the sharp picture |
 | Settings window 1030×610, list 200, card 280 | Fixed numbers in `SettingsWindow.cpp` | Nothing: logical units (3, check only) |
 | Shadow and frosted glass | Pixel sizes in `Compositor.cpp`, `CompositorEffects.cpp` | × factor per screen (1) |
 | Compositor | Composes window buffers 1:1 | Buffers in real pixels, frames in logical units, a window over two scales (1, 4) |
@@ -271,4 +274,55 @@ A step fits when the screen has at least 921 by 592 units at that step: the smal
 
 - The recommended step by itself, for a first start and a new monitor (V8): after phase 3 and a stick.
 - A scale per screen: phase 4.
-- Icons and other pictures of R5's own programs are enlarged and not sharp yet: phase 3.
+- Sharp icons: phase 3.
+
+## Phase 3 as built (24 Dec 2026)
+
+### A second picture beside the bitmap
+
+The first text of phase 3 said that every call renders at `size * scale`. That would give the program a bitmap of another size than it asked for. A program that lays out by the bitmap's bounds, as many do, would then show a double icon at 200 %, and each call and each program would need a change. So the lead chose another way (24 Dec 2026, a technical decision under the owner's go for phase 3):
+
+- **A bitmap keeps its size, and has a second, larger picture attached: the sharp picture.** app_server draws that one in the bitmap's place while the desktop is scaled. Layout and `DrawBitmap()` stay as they are.
+- `BIconUtils::GetVectorIcon()` makes it, for every size it is asked for. So the icons of Haiku programs are sharp too, without a change in them. The calls of `libr5icons` and Haiku's `BIcon` (the icon on a button) carry it along where they copy or change a bitmap.
+- libbe has no new public call and no change of ABI. The size of `BBitmap` is the same; libbe keeps a table of its own beside the bitmaps. The public calls are in `libr5icons.so` (`docs/ICONS.md`, "Sharp pictures").
+- The pebble goes the same way: `r5_pebble_bitmap()` renders it at the real size, and it is drawn 1:1.
+
+**The size** is `floorf(side * scale)`, with the largest scale of the screens in use. app_server puts that number in the read-only memory it shares with every program (`server_read_only_memory::largest_scale`), so asking is reading a float, not a message. It is there before the programs hear of the new scale. A program without app_server gets 1. The place on the screen is that size or one pixel larger; the picture is drawn 1:1 from its left top. With a scale per screen (phase 4) the screen with the smaller one filters the picture down.
+
+### When the program changes the pixels
+
+A program shares the memory of its bitmap and can write into it at any time, and app_server is not told. The sharp picture would then show something old. This is how that is seen:
+
+1. libbe sends the sharp picture with a message that waits for the reply. While the program waits, app_server copies all pixels of the bitmap (`ServerBitmap::SetSharp()`).
+2. At every drawing, when app_server handles the draw command, it compares every byte of the shared memory with that copy (`ServerBitmap::Sharp()`, `memcmp`). No hash, so two pictures are never taken for the same one. A difference: the bitmap itself is drawn, enlarged.
+
+| Case | What happens |
+|---|---|
+| `SetBits()`, `ImportBits()` | They write in the shared memory. Seen at the next drawing. |
+| `Bits()` kept, written later | The same memory. Seen at the next drawing. |
+| Drawing through a child view | A bitmap with `B_BITMAP_ACCEPTS_VIEWS` gets no sharp picture; the call refuses it. |
+| A write after `DrawBitmap()` but before app_server handles it | At 100 % the later pixels are shown. Here too: the comparison comes when the command is handled. |
+| A write between the comparison and the drawing | That drawing can show the picture of just before the write. At 100 % the same moment can show half of it. The next drawing sees the write. |
+| Another thread writes while `GetVectorIcon()` is still filling the bitmap | Not seen, if the write falls after the rendering and before the copy. Two threads then write one bitmap without a lock, which is a mistake in the program at 100 % as well. |
+
+**The cost.** At 100 % nothing is made, sent or compared. Above it a drawing costs one comparison of the bitmap: 4 KB for an icon of 32. In return the sharp picture needs no hash of its pixels to find its texture, because nobody writes into it. The memory of an icon of 32 at 200 % is 24 KB instead of 4: 4 for the bitmap, 4 for the copy, 16 for the sharp picture.
+
+**Its life.** The sharp picture goes with the bitmap, also when the program dies. A copy (`new BBitmap(bitmap)`) and an archive have none and are enlarged. So is every bitmap when app_server was started again, until its program makes it again. A sharp picture cannot have one itself.
+
+### After a change of the scale
+
+The pictures a program has are of the old size. Until it makes them again they are resized with a filter. R5's own programs make them again:
+
+- What a program draws from a cache (Tracker's icons, the pebble in the Deskbar, the open lock in a list) also remembers the scale it was made for. Every window is drawn again after a change, so the cache notices by itself.
+- What a view keeps is made again on `B_SCREEN_CHANGED`: the Deskbar and its tray, Settings and its pages, `BSettingsWindow` (it asks `PageIcon()` again), Sign in, the lock screen, the administrator question, the installer, Tracker's arrows.
+- In both cases a bitmap other threads can be drawing stays where it is, and only gets a new sharp picture (`r5_bitmap_copy_sharp()`).
+
+### Web pages in Aomi
+
+Servo already counts in the pixels of the screen, with a number for how many of those one CSS pixel is. Aomi used that number for the size of the system font. It is now that size times the scale, and the view turns places and sizes into pixels on the way to Servo and back (the pointer, the wheel, the window's place, a menu in the page). The frame has as many pixels as its place on the screen and is drawn 1:1. libr5servo did not change.
+
+### Known limits
+
+- Photos and other pictures from a file are drawn from the bitmap a program made of them, so at the size it has. Thumbnails in Tracker are sharp up to the size in the store.
+- Enlarged and not sharp yet: the icons of Settings pages in the search of the Deskbar menu (they come from an archive), web pages in WebPositive, the cards of Patience, the picture of a game controller, and the icons in the window that ends the programs at shutdown ([#5960](https://github.com/r5-operating-system/r5os/issues/5960)).
+- A program that is not named above makes its icons again when it is started again, or whenever it did so before.
