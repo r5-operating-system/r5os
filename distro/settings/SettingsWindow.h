@@ -17,6 +17,7 @@ class BBitmap;
 class BButton;
 class BCardLayout;
 class BMessageRunner;
+class BStringView;
 class BTextControl;
 class BView;
 class HomeView;
@@ -57,8 +58,9 @@ private:
 			void				_UpdateActions();
 			void				_ReloadLock(bool pageChanged);
 			void				_ApplyPageLock();
-			void				_RestoreLockedControls();
+			void				_RestoreLockedControls(BView* view);
 			void				_DisableLocked(BView* view);
+			void				_UpdateLockHint();
 			BView*				_PageContent() const;
 			BView*				_ModuleView(SettingsModule* module);
 			BView*				_CategoryView(const char* categoryId,
@@ -89,8 +91,7 @@ private:
 			status_t			fLastApplyError;
 			BButton*			fLock;
 			BMessageRunner*		fLockRunner;
-			BList				fLockedControls;
-			BList				fLockedArrangements;
+			BStringView*		fLockHint;
 			bool				fLockAdmin;
 			bool				fLockOpen;
 			float				fLockButtonHeight;

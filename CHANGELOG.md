@@ -12,6 +12,24 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Settings: a locked page says so, and a click on it opens the prompt
+
+**Problem.** With the lock closed, most pages that need an administrator were gray and said nothing about it ([#5246](https://github.com/r5-operating-system/r5os/issues/5246)). An administrator starts locked too, so everyone met this. The menus on Display and Connections did not even turn gray: they opened, and the choice was then refused.
+
+**What changed (owner's choice, options A and B).** While something on the open page or tab waits for the lock, "Click the lock to make changes." stands beside the lock. A click on a part that is gray because of the lock opens the administrator prompt. A Yes only unlocks; what was clicked is not done. A part that is gray for another reason does not react.
+
+- `libr5ui` has new calls in `<AdminLock.h>`: `r5_admin_mark_locked()`, `r5_admin_enable_locked()` and three small ones (`docs/LIBR5.md`). The mark is a message filter of the view itself. Settings used to keep a list of pointers to the controls it had grayed; that list is gone.
+- `BSettingsWindow` does the same, so Media has the line and the click as well.
+- `SettingsWindow::_DisableLocked()` only knew `BControl`. A `BMenuField` and a `BSpinner` are not one; both are gray now.
+- The lines of their own on Date and time, Sound, Accounts and Media are gone.
+- Bluetooth no longer tells an administrator that only an administrator can turn it on or off.
+- The tabs of Software update can be used while the lock is closed.
+- Refresh on Discovery stays gray after a search while the lock is closed.
+
+**Tested.** The changed files compile with the cross compiler. **Not tested:** nothing has run yet, no image was built.
+
+**Limits.** The translations of the removed and the new line follow with the next catalog export. The Screen program keeps its own lock bar.
+
 ## 2026-12-23 - Writan: the watermark is in the PDF and on paper
 
 **Problem.** A watermark showed in the window, but not in a PDF and not on paper ([#5889](https://github.com/r5-operating-system/r5os/issues/5889)).

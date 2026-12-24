@@ -68,7 +68,9 @@ public:
 			// locks again. When the lock opens or closes, the window gets
 			// kMsgAdminLockChanged (<AdminLock.h>); a MessageReceived() of a
 			// subclass passes it on to this class first, then reads
-			// IsUnlocked().
+			// IsUnlocked(). A part marked with r5_admin_mark_locked() opens
+			// the prompt when it is clicked, and while one is shown the row
+			// says "Click the lock to make changes.".
 			void				SetLockShown(bool shown);
 			bool				IsUnlocked() const;
 
@@ -88,6 +90,7 @@ private:
 
 			void				_ShowPage(int32 index);
 			void				_ReloadLock(bool notify);
+			void				_UpdateLockHint();
 
 	virtual	void				_ReservedSettingsWindow1();
 	virtual	void				_ReservedSettingsWindow2();

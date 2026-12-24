@@ -86,6 +86,8 @@ Include `SettingsModule.h` only. Do not include the Settings window or the host.
 
 `RequiresAdmin()` means Save is refused unless `SettingsContext::AdminChangeAllowed()` is true. That call is the existing administrator lock (`r5_admin_change_allowed`). A checkbox in the module is not the check. `SaveSettings()` must call `AdminChangeAllowed()` again before it writes a privileged value. Fonts and Look and Feel do not require an administrator.
 
+A page where only some parts need the lock leaves `RequiresAdmin()` false and calls `r5_admin_enable_locked(control, usable, unlocked)` (`<AdminLock.h>`, `libr5ui.so`) for those parts when it gets `kMsgRefreshPage`. The window then shows its line about the lock, and a click on such a part opens the prompt.
+
 `CanSave()` is false for a page that only opens an existing preference program. Those programs keep their own files. A page with `CanSave()` true is written as soon as the user changes it. The window calls `SaveSettings()` from `NotifyChanged()`. Do not wait for a Save button. There is none.
 
 `CanApplyDefaults()` is true only when Defaults would change the page. `ApplyDefaults()` writes the factory setup. The window calls it from the Defaults button. Revert still calls `RevertSettings()`, which must restore the values from when the page was opened, including after an immediate save.
