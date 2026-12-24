@@ -763,7 +763,7 @@ PowerPolicy::_BroadcastHolds(uid_t uid)
 }
 
 
-// Called with fLock held. A watcher that is gone is dropped.
+// Called with fLock held.
 void
 PowerPolicy::_Broadcast(int32 change, int32 profile)
 {
@@ -771,6 +771,15 @@ PowerPolicy::_Broadcast(int32 change, int32 profile)
 	message.AddInt32("change", change);
 	if (profile >= 0)
 		message.AddInt32("profile", profile);
+	_BroadcastMessage(message);
+}
+
+
+// Called with fLock held. A watcher that is gone is dropped.
+void
+PowerPolicy::_BroadcastMessage(const BMessage& _message)
+{
+	BMessage message(_message);
 	for (size_t i = 0; i < fWatchers.size();) {
 		if (fWatchers[i].SendMessage(&message, (BHandler*)NULL, 100000)
 				== B_BAD_PORT_ID) {
@@ -779,6 +788,22 @@ PowerPolicy::_Broadcast(int32 change, int32 profile)
 		}
 		i++;
 	}
+}
+
+
+void
+PowerPolicy::GetSleepWatchers(std::vector<BMessenger>& watchers)
+{
+	BAutolock _(fLock);
+	watchers = fWatchers;
+}
+
+
+void
+PowerPolicy::DidWake(const BMessage& message)
+{
+	BAutolock _(fLock);
+	_BroadcastMessage(message);
 }
 // SPDX-SnippetEnd
 

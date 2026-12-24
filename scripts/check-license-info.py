@@ -100,6 +100,7 @@ SECTIONS = {
     "Intel display driver (intel_extreme)": ["RenkuOS", "Haiku"],
     "Profiler timer": ["haiku-pi", "Haiku"],
     "Page writer runs and cached read copy, from air/OS": ["air/OS", "Haiku"],
+    "Sleep and wake from air/OS": ["air/OS", "Haiku", "R5 Operating System"],
     "Time conversion, from air/OS": ["air/OS", "Haiku"],
     "Locks and polling, from air/OS": ["air/OS", "Haiku"],
     "Kernel and VM fixes from air/OS": ["air/OS", "Haiku"],

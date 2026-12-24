@@ -20,6 +20,11 @@
 
 #include <debug.h>
 #include <string.h>
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <stdio.h>
+// SPDX-SnippetEnd
 #include <KernelExport.h>
 #include <util/kernel_cpp.h>
 #include <util/AutoLock.h>
@@ -36,6 +41,11 @@
 #include "pci_info.h"
 #include "pci_private.h"
 #include "pci.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <r5_sleep.h>
+// SPDX-SnippetEnd
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
@@ -847,6 +857,12 @@ pci_write_config(uint8 virtualBus, uint8 device, uint8 function, uint16 offset,
 	if (gPCI->ResolveVirtualBus(virtualBus, &domain, &bus) != B_OK)
 		return;
 
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (offset == PCI_command)
+		gPCI->NoteOldModuleUse(domain, bus, device, function);
+	// SPDX-SnippetEnd
 	gPCI->WriteConfig(domain, bus, device, function, offset, size, value);
 }
 
@@ -1260,10 +1276,25 @@ pcirefresh(int argc, char **argv)
 // #pragma mark bus manager init/uninit
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static status_t
+pci_sleep_check(void* /*cookie*/, char* reason, size_t size)
+{
+	return gPCI->CheckSleep(reason, size);
+}
+// SPDX-SnippetEnd
+
 status_t
 pci_init(void)
 {
 	gPCI = new PCI;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_register_sleep_check(&pci_sleep_check, NULL);
+	// SPDX-SnippetEnd
 
 	add_debugger_command("inw", &display_io, "dump io words (32-bit)");
 	add_debugger_command("in32", &display_io, "dump io words (32-bit)");
@@ -1289,6 +1320,11 @@ pci_init(void)
 void
 pci_uninit(void)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	r5_unregister_sleep_check(&pci_sleep_check, NULL);
+	// SPDX-SnippetEnd
 	delete gPCI;
 
 	remove_debugger_command("outw", &write_io);
@@ -3799,3 +3835,521 @@ PCIResourceWindow::_MergeResourcesAt(int lower, int upper)
 		fResources.Erase(upper);
 	}
 }
+
+
+//	#pragma mark - sleep
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 jmgasper
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint16 kPMEEnable = 0x0100;
+	// PME_En in the power management status register
+static const uint16 kPMEStatus = 0x8000;
+	// PME_Status there: writing it clears it
+
+
+static inline uint8
+saved_config8(PCIDev* device, uint16 offset)
+{
+	return device->saved_config[offset / 4] >> ((offset % 4) * 8);
+}
+
+
+static inline uint16
+saved_config16(PCIDev* device, uint16 offset)
+{
+	return saved_config8(device, offset)
+		| ((uint16)saved_config8(device, offset + 1) << 8);
+}
+
+
+static inline uint32
+saved_config32(PCIDev* device, uint16 offset)
+{
+	return saved_config16(device, offset)
+		| ((uint32)saved_config16(device, offset + 2) << 16);
+}
+
+
+/*!	Finds a capability in the saved configuration space. */
+static uint8
+saved_capability(PCIDev* device, uint8 capabilityID)
+{
+	if ((saved_config16(device, PCI_status) & PCI_status_capabilities) == 0)
+		return 0;
+
+	uint8 headerType = saved_config8(device, PCI_header_type)
+		& PCI_header_type_mask;
+	uint8 offset = saved_config8(device, headerType == PCI_header_type_cardbus
+		? PCI_capabilities_ptr_2 : PCI_capabilities_ptr) & ~3;
+
+	for (int i = 0; offset != 0 && i < 48; i++) {
+		if (saved_config8(device, offset) == capabilityID)
+			return offset;
+		offset = saved_config8(device, offset + 1) & ~3;
+	}
+	return 0;
+}
+
+
+void
+PCI::SaveConfiguration()
+{
+	for (uint8 i = 0; i < fDomainCount; i++) {
+		if (fDomainData[i].bus != NULL)
+			_SaveConfiguration(fDomainData[i].bus);
+	}
+}
+
+
+/*!	Returns an error when one of the devices did not come back or did not take
+	its configuration; the others are restored all the same.
+*/
+status_t
+PCI::RestoreConfiguration()
+{
+	// One limit for all: a device that was pulled out does not answer.
+	bigtime_t end = system_time() + 2000000;
+	status_t result = B_OK;
+	for (uint8 i = 0; i < fDomainCount; i++) {
+		if (fDomainData[i].bus == NULL)
+			continue;
+		status_t status = _RestoreConfiguration(fDomainData[i].bus, end);
+		if (result == B_OK)
+			result = status;
+	}
+
+	// Give the devices time to become ready again before their drivers
+	// start talking to them.
+	snooze(100000);
+	return result;
+}
+
+
+void
+PCI::_SaveDeviceConfiguration(PCIDev* device)
+{
+	for (uint16 i = 0; i < B_COUNT_OF(device->saved_config); i++)
+		device->saved_config[i] = ReadConfig(device, i * 4, 4);
+	const uint16 vendor = device->saved_config[0] & 0xffff;
+	device->config_saved = vendor != 0xffff && vendor != 0;
+
+	// Stop the device from asserting PME while the system sleeps:
+	// waking from devices is not supported yet, and a device that keeps
+	// signalling wake-ups (a network card that was left in wake on LAN
+	// mode, for instance) wakes the machine again right away.
+	uint8 capability = saved_capability(device, PCI_cap_id_pm);
+	if (capability != 0) {
+		uint16 control = ReadConfig(device, capability + PCI_pm_status, 2);
+		if ((control & kPMEEnable) != 0) {
+			WriteConfig(device, capability + PCI_pm_status, 2,
+				control & ~kPMEEnable);
+		}
+	}
+}
+
+
+void
+PCI::_SaveConfiguration(PCIBus* bus)
+{
+	for (PCIDev* device = bus->child; device != NULL; device = device->next) {
+		_SaveDeviceConfiguration(device);
+
+		if (device->child != NULL)
+			_SaveConfiguration(device->child);
+	}
+}
+
+
+status_t
+PCI::_RestoreConfiguration(PCIBus* bus, bigtime_t end)
+{
+	status_t result = B_OK;
+	for (PCIDev* device = bus->child; device != NULL; device = device->next) {
+		status_t status = B_OK;
+		if (device->config_saved)
+			status = _RestoreDeviceConfiguration(device, end);
+		if (result == B_OK)
+			result = status;
+
+		if (device->child != NULL) {
+			status = _RestoreConfiguration(device->child, end);
+			if (result == B_OK)
+				result = status;
+		}
+	}
+	return result;
+}
+
+
+/*!	Writes a register only when it is not \a value. After a sleep that did not
+	go on nothing was lost, and a device that works is left alone.
+*/
+bool
+PCI::_RestoreConfig(PCIDev* device, uint16 offset, uint8 size, uint32 value)
+{
+	if (ReadConfig(device, offset, size) == value)
+		return false;
+	WriteConfig(device, offset, size, value);
+	return true;
+}
+
+
+/*!	The same entries as in ConfigureMSIX(), each to the processor its vector
+	belongs to now. Memory access is on again.
+*/
+void
+PCI::_RestoreMSIX(PCIDev* device, uint8 capability)
+{
+	const uint16 control = saved_config16(device, capability + PCI_msix_control);
+	msix_info* msix = &device->msix;
+	const uint32 count = msix->table_address != 0
+		&& (saved_config16(device, PCI_command) & PCI_command_memory) != 0
+		? msix->configured_count : 0;
+	bool masked = false;
+
+	for (uint32 i = 0; i < count; i++) {
+		volatile uint32* entry = (uint32*)(msix->table_address + 16 * i);
+		uint64 address = msix->address_value;
+#if defined(__i386__) || defined(__x86_64__)
+		address = msi_vector_address(msix->start_vector + i);
+#endif
+		const uint32 low = address & 0xffffffff;
+		const uint32 high = address >> 32;
+		const uint32 data = msix->data_value + i;
+		if (entry[0] == low && entry[1] == high && entry[2] == data
+			&& (entry[3] & PCI_msix_vctrl_mask) == 0) {
+			continue;
+		}
+
+		if (!masked) {
+			WriteConfig(device, capability + PCI_msix_control, 2,
+				control | PCI_msix_control_function_mask);
+			masked = true;
+		}
+		entry[3] = entry[3] | PCI_msix_vctrl_mask;
+		entry[0] = low;
+		entry[1] = high;
+		entry[2] = data;
+		entry[3] = entry[3] & ~PCI_msix_vctrl_mask;
+	}
+	_RestoreConfig(device, capability + PCI_msix_control, 2, control);
+}
+
+
+status_t
+PCI::_RestoreDeviceConfiguration(PCIDev* device, bigtime_t end)
+{
+	// Wait until the device responds again. Only its own ID is an answer:
+	// where nothing answers a read gives all ones, or 0 when the window to the
+	// configuration itself is gone.
+	uint32 id;
+	while ((id = ReadConfig(device, PCI_vendor_id, 4))
+			!= device->saved_config[0]) {
+		if (system_time() > end) {
+			dprintf("PCI: %u:%u:%u.%u did not come back after the sleep: it "
+				"is %#010" B_PRIx32 ", not %#010" B_PRIx32 "\n",
+				device->domain, device->bus, device->device, device->function,
+				id, device->saved_config[0]);
+			return B_DEV_NOT_READY;
+		}
+		snooze(10000);
+	}
+
+	uint8 capability = saved_capability(device, PCI_cap_id_pm);
+	if (capability != 0) {
+		uint16 state = ReadConfig(device, capability + PCI_pm_status, 2);
+		if ((state & PCI_pm_mask) != PCI_pm_state_d0) {
+			WriteConfig(device, capability + PCI_pm_status, 2,
+				state & ~(PCI_pm_mask | kPMEStatus));
+			snooze(10000);
+		}
+	}
+
+	// Where the device is on the bus, from the first register to the last
+	struct {
+		uint16	first;
+		uint16	last;
+		uint8	size;
+	} ranges[4];
+	int32 rangeCount = 0;
+	switch (saved_config8(device, PCI_header_type) & PCI_header_type_mask) {
+		case PCI_header_type_generic:
+			ranges[rangeCount++] = { PCI_base_registers, PCI_cardbus_cis - 4, 4 };
+			ranges[rangeCount++] = { PCI_rom_base, PCI_rom_base, 4 };
+			break;
+
+		case PCI_header_type_PCI_to_PCI_bridge:
+			ranges[rangeCount++] = { PCI_primary_bus, PCI_primary_bus, 4 };
+			ranges[rangeCount++] = { PCI_io_base, PCI_io_base, 2 };
+			ranges[rangeCount++] = { PCI_memory_base, PCI_io_limit_upper16, 4 };
+			ranges[rangeCount++] = { PCI_bridge_control, PCI_bridge_control, 2 };
+			break;
+	}
+	bool stopped = false;
+	for (int32 i = 0; i < rangeCount; i++) {
+		const uint8 size = ranges[i].size;
+		for (uint16 offset = ranges[i].first; offset <= ranges[i].last;
+				offset += size) {
+			const uint32 value = size == 4 ? saved_config32(device, offset)
+				: saved_config16(device, offset);
+			if (ReadConfig(device, offset, size) == value)
+				continue;
+			if (!stopped) {
+				// It must not answer at an address that is half written.
+				WriteConfig(device, PCI_command, 2, 0);
+				stopped = true;
+			}
+			WriteConfig(device, offset, size, value);
+		}
+	}
+
+	// Did it take that? With another address it must not answer at all: that
+	// can belong to another device.
+	for (int32 i = 0; i < rangeCount; i++) {
+		if (ranges[i].size != 4 || ranges[i].first == PCI_rom_base)
+			continue;
+		for (uint16 offset = ranges[i].first; offset <= ranges[i].last;
+				offset += 4) {
+			const uint32 value = ReadConfig(device, offset, 4);
+			if (value == saved_config32(device, offset))
+				continue;
+			dprintf("PCI: %u:%u:%u.%u did not take its configuration back "
+				"after the sleep: register %#x is %#010" B_PRIx32 ", not %#010"
+				B_PRIx32 "\n", device->domain, device->bus, device->device,
+				device->function, offset, value,
+				saved_config32(device, offset));
+			WriteConfig(device, PCI_command, 2, 0);
+			return B_IO_ERROR;
+		}
+	}
+
+	_RestoreConfig(device, PCI_line_size, 1,
+		saved_config8(device, PCI_line_size));
+	_RestoreConfig(device, PCI_latency, 1, saved_config8(device, PCI_latency));
+	_RestoreConfig(device, PCI_interrupt_line, 1,
+		saved_config8(device, PCI_interrupt_line));
+
+	capability = saved_capability(device, PCI_cap_id_pcie);
+	if (capability != 0) {
+		uint16 flags = saved_config16(device, capability + 2);
+		uint8 type = (flags >> 4) & 0xf;
+		_RestoreConfig(device, capability + 0x08, 2,
+			saved_config16(device, capability + 0x08));
+		_RestoreConfig(device, capability + 0x10, 2,
+			saved_config16(device, capability + 0x10) & ~(1 << 5));
+			// without the retrain link bit
+		if ((flags & (1 << 8)) != 0) {
+			_RestoreConfig(device, capability + 0x18, 2,
+				saved_config16(device, capability + 0x18));
+		}
+		if (type == 4 /* root port */) {
+			_RestoreConfig(device, capability + 0x1c, 2,
+				saved_config16(device, capability + 0x1c));
+		}
+		if ((flags & 0xf) >= 2) {
+			_RestoreConfig(device, capability + 0x28, 2,
+				saved_config16(device, capability + 0x28));
+			_RestoreConfig(device, capability + 0x30, 2,
+				saved_config16(device, capability + 0x30));
+		}
+	}
+
+	// On AMD systems MSI messages are only forwarded when the HyperTransport
+	// MSI mapping is enabled, and that is lost while sleeping.
+	ht_mapping_info* htMapping = &device->ht_mapping;
+	if (htMapping->ht_mapping_capable) {
+		_RestoreConfig(device, htMapping->capability_offset + PCI_ht_command, 2,
+			htMapping->control_value);
+	}
+
+	capability = saved_capability(device, PCI_cap_id_msi);
+	if (capability != 0) {
+		uint16 control = saved_config16(device, capability + PCI_msi_control);
+		uint8 offset = capability + PCI_msi_address;
+		// A vector can have moved to another processor since the save
+		// (pci_msi_retarget()).
+		uint64 address = saved_config32(device, offset);
+		if (device->msi.configured_count > 0)
+			address = device->msi.address_value;
+		_RestoreConfig(device, offset, 4, address & 0xffffffff);
+		offset += 4;
+		if ((control & PCI_msi_control_64bit) != 0) {
+			_RestoreConfig(device, offset, 4, address >> 32);
+			offset += 4;
+		}
+		_RestoreConfig(device, offset, 2, saved_config16(device, offset));
+		offset += 4;
+		if ((control & PCI_msi_control_vector) != 0)
+			_RestoreConfig(device, offset, 4, saved_config32(device, offset));
+		_RestoreConfig(device, capability + PCI_msi_control, 2, control);
+	}
+
+	_RestoreConfig(device, PCI_command, 2, saved_config16(device, PCI_command));
+	const uint16 command = ReadConfig(device, PCI_command, 2);
+	const uint16 decode = PCI_command_io | PCI_command_memory
+		| PCI_command_master;
+	if (((command ^ saved_config16(device, PCI_command)) & decode) != 0) {
+		dprintf("PCI: %u:%u:%u.%u does not turn on again after the sleep: "
+			"command %#x, not %#x\n", device->domain, device->bus,
+			device->device, device->function, command,
+			saved_config16(device, PCI_command));
+		return B_IO_ERROR;
+	}
+
+	capability = saved_capability(device, PCI_cap_id_msix);
+	if (capability != 0)
+		_RestoreMSIX(device, capability);
+
+	// _SaveDeviceConfiguration() took this away for the sleep.
+	capability = saved_capability(device, PCI_cap_id_pm);
+	if (capability != 0 && (saved_config16(device, capability + PCI_pm_status)
+			& kPMEEnable) != 0) {
+		uint16 state = ReadConfig(device, capability + PCI_pm_status, 2);
+		if ((state & kPMEEnable) == 0) {
+			WriteConfig(device, capability + PCI_pm_status, 2,
+				(state & ~kPMEStatus) | kPMEEnable);
+		}
+	}
+
+	// clear any errors reported while resuming
+	uint16 errors = ReadConfig(device, PCI_status, 2) & 0xf900;
+	if (errors != 0)
+		WriteConfig(device, PCI_status, 2, errors);
+	return B_OK;
+}
+// SPDX-SnippetEnd
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The old-style driver that reserved \a dev (pci_reserve_device()). */
+static bool
+pci_get_legacy_driver(device_node* root, PCIDev* dev, char* name, size_t size)
+{
+	device_attr matchThis[] = {
+		{B_DEVICE_BUS, B_STRING_TYPE, {.string = "pci"}},
+		{B_PCI_DEVICE_DOMAIN, B_UINT8_TYPE, {.ui8 = dev->domain}},
+		{B_PCI_DEVICE_BUS, B_UINT8_TYPE, {.ui8 = dev->bus}},
+		{B_PCI_DEVICE_DEVICE, B_UINT8_TYPE, {.ui8 = dev->device}},
+		{B_PCI_DEVICE_FUNCTION, B_UINT8_TYPE, {.ui8 = dev->function}},
+		{NULL}
+	};
+	device_attr legacyAttrs[] = {
+		{B_DEVICE_BUS, B_STRING_TYPE, {.string = "legacy_driver"}},
+		{NULL}
+	};
+
+	device_node* node = NULL;
+	if (gDeviceManager->get_next_child_node(root, matchThis, &node) != B_OK)
+		return false;
+	device_node* legacy = NULL;
+	bool found = gDeviceManager->get_next_child_node(node, legacyAttrs,
+		&legacy) == B_OK;
+	gDeviceManager->put_node(node);
+	if (!found)
+		return false;
+
+	device_node* driver = NULL;
+	if (gDeviceManager->get_next_child_node(legacy, legacyAttrs, &driver)
+			== B_OK) {
+		const char* string;
+		if (gDeviceManager->get_attr_string(driver, "legacy_driver", &string,
+				false) == B_OK) {
+			strlcpy(name, string, size);
+		}
+		gDeviceManager->put_node(driver);
+	}
+	gDeviceManager->put_node(legacy);
+	return true;
+}
+
+
+/*!	The bus number the old PCI module, and so an old-style driver, knows
+	\a device by.
+*/
+bool
+PCI::_GetVirtualBus(PCIDev* device, uint8& virtualBus)
+{
+	for (int i = 0; i < 256; i++) {
+		uint8 domain;
+		uint8 bus;
+		if (ResolveVirtualBus(i, &domain, &bus) == B_OK
+			&& domain == device->domain && bus == device->bus) {
+			virtualBus = i;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+/*!	Finds the devices below \a bus that would not work after a sleep. The
+	drivers in the device tree are checked by the device manager; this is
+	about the ones it does not know: the old-style drivers, which reserve a
+	function or program it through the old PCI module, and the display, which
+	works without any driver. They need a sleep hook for that function.
+*/
+status_t
+PCI::_CheckSleep(PCIBus* bus, device_node* root, char* reason, size_t size)
+{
+	status_t result = B_OK;
+	for (PCIDev* device = bus->child; device != NULL; device = device->next) {
+		char driver[B_OS_NAME_LENGTH] = "";
+		bool needsHook = device->used_by_old_module
+			|| device->info.class_base == PCI_display;
+		if (pci_get_legacy_driver(root, device, driver, sizeof(driver)))
+			needsHook = true;
+
+		uint8 virtualBus;
+		if (needsHook && (!_GetVirtualBus(device, virtualBus)
+				|| !r5_sleep_has_hook(virtualBus, device->device,
+					device->function))) {
+			r5_sleep_refuse(reason, size, "the %s %04x:%04x (%u:%u.%u) has no "
+				"driver that can sleep%s%s",
+				device->info.class_base == PCI_display
+					? "graphics card" : "device",
+				device->info.vendor_id, device->info.device_id, device->bus,
+				device->device, device->function,
+				driver[0] != '\0' ? ": " : "", driver);
+			result = B_NOT_SUPPORTED;
+		}
+
+		if (device->child != NULL) {
+			status_t status = _CheckSleep(device->child, root, reason, size);
+			if (result == B_OK)
+				result = status;
+		}
+	}
+	return result;
+}
+
+
+status_t
+PCI::CheckSleep(char* reason, size_t size)
+{
+	status_t result = B_OK;
+	for (uint8 i = 0; i < fDomainCount; i++) {
+		if (fDomainData[i].bus == NULL)
+			continue;
+		status_t status = _CheckSleep(fDomainData[i].bus,
+			fDomainData[i].root_node, reason, size);
+		if (result == B_OK)
+			result = status;
+	}
+	return result;
+}
+
+
+/*!	An old-style driver programs this device (pci_write_config(), MSI). */
+void
+PCI::NoteOldModuleUse(uint8 domain, uint8 bus, uint8 _device, uint8 function)
+{
+	PCIDev* device = FindDevice(domain, bus, _device, function);
+	if (device != NULL)
+		device->used_by_old_module = true;
+}
+// SPDX-SnippetEnd
