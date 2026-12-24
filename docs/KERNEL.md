@@ -407,6 +407,23 @@ Added 12 Dec 2026 (owner's go the same day). A futex is a wait on a memory word:
 
 **Test.** `futex_test` in `/bin` of the regular image (`distro/kernel/src/bin/futex_test`): a word that differs, timeouts, wait and wake between two threads, 3 of 8 waiters, all waiters, a shared word through a second mapping, every bad argument, a signal, and a team killed while it waits (private and shared). Every check prints PASS or FAIL; the exit status is the number of FAILs.
 
+## BFS on a disk that refuses writes
+
+Added 23 Dec 2026 (#5847). BFS writes a change to its log first (`Journal::_WriteTransactionToLog()`), then moves the end of the log in the superblock, and writes the blocks to their real place later.
+
+- **The end of the log only moves when the entry is on the disk.** Every write to the log has to be complete; a short write counts as failed. Until the superblock is written too, the transaction stays open, so its owner can undo it.
+- **The journal stops** (`Journal::_Abort()`) when the log or the superblock cannot be written, when the block cache cannot end a transaction, or when the log is full and older blocks cannot be written to their real place. There is no panic. The volume is read-only from then on, and one line in the log says why. A bad metadata block does not stop the journal at once: its contents are in the log, and the volume works until the log needs that room. Before it gives up, the journal writes everything older that can be written, and looks again (`Journal::_MakeSpaceInLog()`).
+- **After that, nothing goes to the log or the superblock.** What is in the log stays valid, and the next mount replays it. `BFS_IOCTL_UPDATE_BOOT_BLOCK` is refused too, because it writes the superblock. The file system's sync and `fsync()` return the error every time, also for a file that was written completely: its folder entry may be lost.
+- **A transaction can still be started, but fails when it is done** (`B_READ_ONLY_DEVICE`), and its changes are undone. It is not refused at the start, because most callers do not check that and would use a journal that is not there.
+- **Transactions that finished before, but were not in the log yet**, stay visible until the volume is unmounted, and are lost then.
+- **A file or folder whose transaction failed goes away.** Others may already have its vnode. `Inode::TransactionDone()` marks it removed, and the last reference does not free any blocks. A removal that failed is taken back in the same place.
+- **An unmount works without force** when the volume was read-only before it started (`fs_unmount()`): what is left cannot be written later either. When the journal stops during the unmount's own sync, that unmount returns the error, and the next one works.
+- **At an unmount** the journal takes its listeners back from the block cache (`Journal::_LetGoOfCache()`), because the cache is deleted later than the journal. The cache frees what it still has of changes that could not be written, also for a volume that became read-only.
+
+**Limits.** While a metadata block cannot be written and the volume is not read-only yet, an unmount without force is refused, because its sync fails. One bad block also fails the write of the blocks next to it, and nothing tries those one by one (#5877). When the bad block is still bad at the next mount, the replay fails and the volume is mounted read-only. An error of the drive's own write cache (`B_FLUSH_DRIVE_CACHE`) is still ignored. `fsync()` on BFS does not write the log, and `sync()` and `close()` do not pass errors on (#5864). A bad block keeps the start of the log in place, and a replay from there can write an old metadata block over a file that uses the block now (#5863). A batch that is split can log an unfinished change (#5862).
+
+The host test (`scripts/quality/host-tests.py --only bfs`) runs `bfs_shell` on a disk that refuses writes to the log, the superblock and one metadata block, and mounts the volume again.
+
 ## DMA mapping and the IOMMU
 
 Round 1 of #4719 (December 2026). Design and the register-by-register comparison with Linux: `docs/design/IOMMU-RESEARCH.md`, sections 7 and 8. For driver writers: the R5Book page "DMA for drivers" (`docs/r5book/dma-for-drivers.html`).
