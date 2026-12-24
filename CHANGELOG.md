@@ -59,6 +59,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** a bad sector in a gap keeps the data behind it from being written, because exFAT has one valid length and cannot leave out a part; `close()` and `fsync()` return the error. A `write()` that is restarted after a signal begins to fill its gap again. In a file with a bad sector the valid length is not moved at the next commit, so what was added since the last good one reads as zeros after a remount; `close()` and `fsync()` return the error. A short write is only in the host test. A gap of 4 GiB or more was not tested (the QEMU card is 16 MiB). A folder customised on a real Windows machine was not tried; the seed plants the same attribute.
 - **Tested:** `scripts/exfat-write-test.sh` in WSL on this worktree: clean, with `mkfs.exfat` and `fsck.exfat` 1.3.2: driver test, bounds test, volumes with 4, 32 and 128 KiB clusters and 4 KiB sectors, the 22 tests of the whole driver (with the address and undefined behaviour sanitizers, each disk checked with fsck), and the power cut. All driver files and `exfat-guest.c` compile with the x86_64 cross compiler. The changed kernel files compile with it too, and `scripts/test-page-write-retry.cpp` passes. The host test has one real thread and plays the others at chosen points, so it shows these cases but does not search for races; the kernel functions themselves are stand-ins there and have not run. Not built into an image, no QEMU (so the new guest steps have not run), no hardware: the lead builds.
 
+## 2026-12-24 - Install medium: Restart and Shut down in the bar of the welcome screen work
+
+**Problem.** On the install medium, Restart and Shut down in the bar at the top right did nothing, without a window or a message ([#5915](https://github.com/r5-operating-system/r5os/issues/5915)). Seen in QEMU on the images of 20 and 24 December.
+
+**Cause.** Deskbar first asks Sign in whether other people are signed in. To find Sign in, a program asks launch_daemon. Sign in is a job of a target that starts with Try R5, and launch_daemon kept the question until then. So Deskbar waited and never asked the registrar. For a service in that place launch_daemon already said "not there"; for a job it did not look. That was found by reading and with a host test. The waiting Deskbar itself was not looked at.
+
+This is most likely also why the recovery bar did nothing in build w25: the entry in `docs/changelog/2026-W50.md` says that the reason in the registrar was not found. Recovery has had its own way since then.
+
+**What changed.**
+
+- launch_daemon keeps a question about a job as long as the job is still going to start: it is being started, its event or the event of its target is still to come, or it waits for a job that it requires. Otherwise it answers at once that the job is not there. This replaces the narrower rule of #5895 for a job that has ended.
+- Who already waits gets that answer too when the job is turned off or removed, or when the job or its target is skipped because of its conditions.
+- When a job started, only the first of the jobs that waited for it was started after it. The list was never shortened, as its comment says it should be. No launch file of R5 has such jobs.
+- After an installation, closing the installer's window restarts the computer. Shut down closes that window too, so it would have restarted. It now shuts down.
+- The installer does not open the welcome screen again when it is closed by a restart or a shut down.
+
+**Who else waited.** media_addon_server asks for Sign in when it starts, so on the welcome screen it stood still until Try R5, and in recovery for good. Settings, the host name, the network, repositories, the screen lock and `r5-machine-file` ask in the same way, but only run for a person who is signed in, or as root by hand. An application that is itself such a job, and is started in another way, asks for its own port and waited too. They all get an answer now, without a change of their own.
+
+**Limits.** A question about a job that waits for an event still waits for that event, as at every start for Sign in until the disks are mounted. When a job that another one requires fails to start, a question about the second one still waits; no program asks for such a job. While the installer writes, Restart and Shut down first ask whether to stop the installation, and after that the shut down window waits for the person.
+
+**Tested.** New host test `scripts/test-launch-job.cpp` with the real `Job.cpp`, with ASan and UBSan; ten of its checks fail with the rule of #5895. The changed files compile with the cross compiler. In QEMU, on images of 24 December with this change:
+
+- Restart and Shut down work on the welcome screen and on "Before you install".
+- A finished installation restarts by itself after 10 seconds. Shut down during that countdown turns the computer off, and it stays off (twice).
+- The installed R5 starts to Sign in and signs in. Restart from the Deskbar and Shut down on Sign in work there.
+
+**Not tested:** a real computer.
+
 ## 2026-12-24 - Settings: a locked page says so, and a click on it opens the prompt
 
 **Problem.** With the lock closed, most pages that need an administrator were gray and said nothing about it ([#5246](https://github.com/r5-operating-system/r5os/issues/5246)). An administrator starts locked too, so everyone met this. The menus on Display and Connections did not even turn gray: they opened, and the choice was then refused.

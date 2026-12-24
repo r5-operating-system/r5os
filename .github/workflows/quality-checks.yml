@@ -54,6 +54,7 @@ jobs:
             haiku/src/system/kernel/fs
             haiku/src/system/kernel/cache
             haiku/src/build/libroot
+            haiku/src/servers/launch
 
       - name: Fetch the base down to the merge base
         env:
