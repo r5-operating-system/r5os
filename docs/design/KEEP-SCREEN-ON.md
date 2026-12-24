@@ -222,6 +222,13 @@ Options for the owner (can be combined):
   accounts changed. While a hold exists the list goes to input_server on
   every tick, with a serial. Each hold, release and drop is a syslog line
   `power_daemon: hold ...`, at most 30 a minute.
+- Since 23 Dec 2026 (issue #5596) the program chooses the token and sends it
+  along, and the service keeps a hold by team and token. A call finds the
+  admin port in the service's list of ports, without its looper, keeps it for
+  the next call, and waits at most 50 ms for the answer. A request that is in
+  the port is carried out, so a late answer is `B_OK` and the hold can be
+  released. The library's tokens start from the time since boot too, so a
+  token from before `exec()` does not come back.
 - input_server (`IS_R5_SET_SCREEN_SAVER_HOLD`, only from uid 0 running
   `/boot/system/servers/power_daemon`): keeps the set of accounts, and
   ignores a list whose serial is not newer than the last. A list older than

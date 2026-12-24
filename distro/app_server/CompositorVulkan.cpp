@@ -22,6 +22,7 @@ status_t
 Compositor::_InitVulkan(bool radv, const char** _reason)
 {
 	_ExitVulkan();
+	_ForgetOldDevice();
 
 	CompositorVulkan* vk = new(std::nothrow) CompositorVulkan;
 	if (vk == NULL) {
@@ -127,7 +128,7 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	VkPhysicalDevice devices[8];
 	if (vk->vkEnumeratePhysicalDevices(vk->instance, &count, devices)
 			< VK_SUCCESS || count == 0) {
-		*_reason = "no vulkan device";
+		*_reason = "no vulkan physical device";
 		return B_ERROR;
 	}
 	vk->physical = VK_NULL_HANDLE;
@@ -290,9 +291,11 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	vk->extensionCount = deviceInfo.enabledExtensionCount;
 	for (uint32 i = 0; i < vk->extensionCount; i++)
 		vk->extensions[i] = enabled[i];
-	if (vk->vkCreateDevice(vk->physical, &deviceInfo, NULL, &vk->device)
-			!= VK_SUCCESS) {
-		*_reason = "no vulkan device";
+	VkResult created = vk->vkCreateDevice(vk->physical, &deviceInfo, NULL,
+		&vk->device);
+	if (created != VK_SUCCESS) {
+		log_line("vkCreateDevice on %s: %d", vk->deviceName, (int)created);
+		*_reason = "vulkan device not created";
 		return B_ERROR;
 	}
 	log_line("vulkan device extensions %" B_PRIu32 " (skia features %s)",
@@ -450,6 +453,8 @@ Compositor::_InitVulkan(bool radv, const char** _reason)
 	vk->frameSlot = 0;
 	vk->slotInFlight[0] = false;
 	vk->slotInFlight[1] = false;
+	vk->fenceSubmitted[0] = false;
+	vk->fenceSubmitted[1] = false;
 	vk->commands = vk->commandBuffers[0];
 	vk->fence = vk->fences[0];
 	vk->scratchPools = new(std::nothrow) CompositorScratch;
@@ -467,6 +472,7 @@ status_t
 Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 {
 	_ExitVulkan();
+	_ForgetOldDevice();
 
 	CompositorVulkan* vk = new(std::nothrow) CompositorVulkan;
 	if (vk == NULL) {
@@ -485,6 +491,8 @@ Compositor::_InitSharedVulkan(CompositorVulkan* shared, const char** _reason)
 	vk->frameSlot = 0;
 	vk->slotInFlight[0] = false;
 	vk->slotInFlight[1] = false;
+	vk->fenceSubmitted[0] = false;
+	vk->fenceSubmitted[1] = false;
 	vk->commands = VK_NULL_HANDLE;
 	vk->fence = VK_NULL_HANDLE;
 	vk->scratchPools = NULL;
@@ -695,6 +703,7 @@ Compositor::_InitImages(const char** _reason)
 	SkiaGpu::LockQueue();
 	VkResult result = vk->vkQueueSubmit(vk->queue, 1, &submit, vk->fence);
 	SkiaGpu::UnlockQueue();
+	vk->fenceSubmitted[vk->frameSlot] = result == VK_SUCCESS;
 	if (result != VK_SUCCESS
 		|| vk->vkWaitForFences(vk->device, 1, &vk->fence, VK_TRUE,
 			kFenceLimit * 1000) != VK_SUCCESS) {
@@ -702,6 +711,32 @@ Compositor::_InitImages(const char** _reason)
 		return false;
 	}
 	return true;
+}
+
+
+/*!	#5907: what this compositor still remembers of the device _ExitVulkan()
+	just let go of. A fence of that device was polled on the next one, where
+	it was never submitted, and counted as its "fence timeout" 15 s later;
+	fGpuBusy kept every buffer of the next device and made each later
+	failure one of the whole device. The objects stay with the old device.
+*/
+void
+Compositor::_ForgetOldDevice()
+{
+	BAutolock composeSlot(fComposeSlot);
+	fPendingFence = false;
+	fPendingNeedPresent = false;
+	fPendingDamage.MakeEmpty();
+	fPendingSkipped = 0;
+	fForceTimeoutActive = false;
+	for (int i = 0; i < 2; i++)
+		fSlotCopies[i].clear();
+	fKeptCopies.clear();
+	atomic_set(&fDrainWanted, 0);
+	// under the lock of _FreeBuffer(); fVulkan is NULL here, so a buffer of
+	// the old device is not freed through the next one
+	BAutolock bufferFree(fBufferFreeLock);
+	atomic_set(&fGpuBusy, 0);
 }
 
 
@@ -718,6 +753,8 @@ Compositor::_ExitVulkan()
 		BAutolock composeSlot(fComposeSlot);
 		// audit 1.7: a _FreeBuffer() on another thread is done with it
 		BAutolock bufferFree(fBufferFreeLock);
+		// #5633, 18: and a screen read that waits on its fences
+		BAutolock slotWait(fSlotWaitLock);
 		fVulkan = NULL;
 		atomic_set(&fAsyncInFlight, 0);
 	}
@@ -750,7 +787,7 @@ Compositor::_ExitVulkan()
 			bool idle = vk->device != VK_NULL_HANDLE;
 			VkResult waited = VK_SUCCESS;
 			for (int i = 0; i < 2 && idle; i++) {
-				if (vk->fences[i] == VK_NULL_HANDLE)
+				if (vk->fences[i] == VK_NULL_HANDLE || !vk->fenceSubmitted[i])
 					continue;
 				waited = vk->vkWaitForFences(vk->device, 1, &vk->fences[i],
 					VK_TRUE, kFenceLimit * 1000);
@@ -1087,6 +1124,9 @@ bool
 compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 	VkBuffer* _buffer, VkDeviceMemory* _memory, void** _bits)
 {
+	// #5633, 13: a failure leaves no handle of a destroyed object behind
+	*_buffer = VK_NULL_HANDLE;
+	*_memory = VK_NULL_HANDLE;
 	VkBufferCreateInfo bufferInfo = {};
 	bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	bufferInfo.size = bytes;
@@ -1096,8 +1136,10 @@ compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 		| VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	if (vk->vkCreateBuffer(vk->device, &bufferInfo, NULL, _buffer)
-			!= VK_SUCCESS)
+			!= VK_SUCCESS) {
+		*_buffer = VK_NULL_HANDLE;
 		return false;
+	}
 
 	VkMemoryRequirements requirements;
 	vk->vkGetBufferMemoryRequirements(vk->device, *_buffer, &requirements);
@@ -1109,6 +1151,8 @@ compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 		|| vk->vkAllocateMemory(vk->device, &allocateInfo, NULL, _memory)
 			!= VK_SUCCESS) {
 		vk->vkDestroyBuffer(vk->device, *_buffer, NULL);
+		*_buffer = VK_NULL_HANDLE;
+		*_memory = VK_NULL_HANDLE;
 		return false;
 	}
 	if (vk->vkBindBufferMemory(vk->device, *_buffer, *_memory, 0)
@@ -1117,6 +1161,8 @@ compositor_allocate_host_buffer(CompositorVulkan* vk, uint64 bytes,
 			!= VK_SUCCESS) {
 		vk->vkDestroyBuffer(vk->device, *_buffer, NULL);
 		vk->vkFreeMemory(vk->device, *_memory, NULL);
+		*_buffer = VK_NULL_HANDLE;
+		*_memory = VK_NULL_HANDLE;
 		return false;
 	}
 	return true;
@@ -1466,10 +1512,16 @@ Compositor::_EnsureFrame(uint32 width, uint32 height)
 		return true;
 
 	if (vk->frame != VK_NULL_HANDLE) {
+		// #5633, 13: the drain before this may have ended with a fence that
+		// never came; the GPU then still uses the frame, and it stays with
+		// the device (_ExitVulkan())
+		if (atomic_get(&fGpuBusy) != 0)
+			return false;
 		vk->vkDestroyBuffer(vk->device, vk->frame, NULL);
 		vk->vkFreeMemory(vk->device, vk->frameMemory, NULL);
 		vk->frame = VK_NULL_HANDLE;
 		vk->frameMemory = VK_NULL_HANDLE;
+		vk->frameBits = NULL;
 	}
 	free(fScratch);
 	fScratch = NULL;
@@ -1500,10 +1552,24 @@ Compositor::_EnsureFrame(uint32 width, uint32 height)
 //	#pragma mark - scanout (M11 step 3b, decision 4)
 
 
-//!	Frees the imports of the back buffer and the scanout. GPU idle.
+/*!	Frees the imports of the back buffer and the scanout, after the frames
+	that use them ended. #5633, 13: when the drain gave up on one of them
+	(fGpuBusy) the GPU may still write there. The imports are then forgotten
+	and stay with the device, as _ExitVulkan() leaves its objects.
+*/
 void
 Compositor::_ScanoutFree(CompositorVulkan* vk)
 {
+	if (atomic_get(&fGpuBusy) != 0) {
+		_ScanExtraForget("the gpu is still busy");
+		vk->back = VK_NULL_HANDLE;
+		vk->backMemory = VK_NULL_HANDLE;
+		vk->scanout = VK_NULL_HANDLE;
+		vk->scanoutMemory = VK_NULL_HANDLE;
+		vk->scanActive = false;
+		vk->scanStorage = false;
+		return;
+	}
 	// GPU performance round 1: the second buffer (the boot frame buffer is
 	// shown again first) and the further screens' buffers
 	_ScanExtraFree(vk);

@@ -882,6 +882,9 @@ RecoveryWindow::_FillTargets()
 		message->AddString("path", target->path);
 		BChoiceCard* card = new BChoiceCard(NULL, title.String(),
 			summary.String(), message);
+		// As high as the other card of its row.
+		card->SetExplicitAlignment(BAlignment(B_ALIGN_USE_FULL_WIDTH,
+			B_ALIGN_USE_FULL_HEIGHT));
 		// The volume's own icon, as Tracker draws it (BVolume::GetIcon()):
 		// the driver names it, the USB disk icon for usb_disk. The folder
 		// icon of the mount point was Haiku's generic disk.

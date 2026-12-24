@@ -77,10 +77,8 @@ struct RunningCall {
 };
 
 
-/*!	Text as a JSON string. BJsonTextWriter is not used for what a person
-	writes: it has room for four hex digits only, so an emoji came out as
-	another character and wrote one byte past its buffer. JSON takes UTF-8
-	as it is; only these have to be escaped.
+/*!	Text as a JSON string. JSON takes UTF-8 as it is, so an emoji goes out
+	unchanged; only these characters have to be escaped.
 */
 static void
 append_json_string(BString& json, const char* text)

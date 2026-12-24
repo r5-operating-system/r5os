@@ -41,6 +41,7 @@
 #include "SettingsMessages.h"
 #include "SettingsModule.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Bitmap.h>
 #include <Box.h>
@@ -70,6 +71,7 @@
 #include <MenuItem.h>
 #include <MessageRunner.h>
 #include <Messenger.h>
+#include <OverlayScrollView.h>
 #include <ParameterWeb.h>
 #include <Path.h>
 #include <PopUpMenu.h>
@@ -535,7 +537,6 @@ private:
 			BMenuField*			fSurroundField;
 			BStringView*		fSurroundHint;
 			BButton*			fRestart;
-			BStringView*		fSurroundLock;
 			BCheckBox*			fDeskbar;
 			BButton*			fMedia;
 			bool				fRestarting;
@@ -698,8 +699,6 @@ SoundView::_OutputTab()
 		B_TRANSLATE("Restart media server for changes to take effect?"));
 	fRestart = new BButton("restart", B_TRANSLATE("Restart now"),
 		new BMessage(kMsgRestart));
-	fSurroundLock = hint_view("surround lock",
-		B_TRANSLATE("Click the lock to make changes."));
 
 	fDeskbar = new BCheckBox("deskbar",
 		B_TRANSLATE("Show volume in the Deskbar"),
@@ -731,7 +730,6 @@ SoundView::_OutputTab()
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING, 1, 3)
 			.Add(fSurroundHint)
 			.Add(fRestart)
-			.Add(fSurroundLock)
 			.AddGlue()
 			.End();
 	grid->GridLayout()->SetColumnWeight(1, 1.0f);
@@ -842,8 +840,9 @@ SoundView::_MixerTab()
 	fProgramRows = new BGroupView(B_VERTICAL, B_USE_SMALL_SPACING);
 	fProgramRows->GroupLayout()->SetInsets(B_USE_SMALL_SPACING);
 	fProgramRows->SetViewUIColor(B_PANEL_BACKGROUND_COLOR);
-	BScrollView* scroll = new BScrollView("programs scroll", fProgramRows, 0,
-		false, true, B_FANCY_BORDER);
+	BScrollView* scroll
+		= new BAppearanceKit::BOverlayScrollView("programs scroll",
+			fProgramRows);
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, roundf(u * 190.0f)));
 	scroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, roundf(u * 190.0f)));
 
@@ -890,7 +889,8 @@ SoundView::_SystemSoundsTab()
 
 	BGroupView* tab = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(tab)
-		.Add(fEvents)
+		.Add(new BAppearanceKit::BOverlayScrollView("events scroll", fEvents,
+			0, false, true, B_NO_BORDER))
 		.AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING)
 			.Add(fEventLabel)
 			.Add(fFileField)
@@ -958,9 +958,7 @@ SoundView::_SetInitialVisibility()
 		fSurroundHint->Hide();
 		fRestart->Hide();
 	}
-	if (allowed)
-		fSurroundLock->Hide();
-	fSurroundField->SetEnabled(allowed);
+	r5_admin_enable_locked(fSurroundField, true, allowed);
 
 	bool hasLevel = fModule != NULL && fModule->InputLevel() != NULL;
 	bool hasInput = fModule != NULL && fModule->HasInputNode();
@@ -1248,8 +1246,7 @@ void
 SoundView::_SyncEnabled()
 {
 	bool allowed = fModule->Allowed();
-	fSurroundField->SetEnabled(allowed && !fRestarting);
-	show_view(fSurroundLock, !allowed);
+	r5_admin_enable_locked(fSurroundField, !fRestarting, allowed);
 	fTest->SetEnabled(fModule->HasMixer());
 }
 
@@ -1266,6 +1263,9 @@ SoundView::_ShowTab(int32 index)
 		_StartMeter();
 	else
 		_StopMeter();
+	// The window's line about the lock: only Output waits for it.
+	if (Window() != NULL)
+		Window()->PostMessage(kMsgAdminLockedParts);
 }
 
 
