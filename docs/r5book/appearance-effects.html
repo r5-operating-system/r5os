@@ -165,7 +165,7 @@ MyWindow::MyWindow()
 
 			<div class="member"><div class="sig">status_t set_window_corner_radius(BWindow* window, float radius);</div>
 				<p>Rounds the corners of the program's own window. The radius is in pixels, from 0 (square, the
-				default) up to 64. This is meant for a window without a title tab, such as a panel or a floating
+				default) up to 64, and follows the <a href="#scaling">scale</a> by itself. This is meant for a window without a title tab, such as a panel or a floating
 				bar. A titled window already gets its corners from the decorator the user chose; Default (R5 Modern)
 				rounds every titled window with a radius of 18 at the default font size.</p>
 				<p>The window's frame is still the same rectangle. The corners are only cut out of what the window
@@ -274,6 +274,23 @@ MyWindow::ScreenChanged(BRect frame, color_space mode)
 	<span class="k">if</span> (r5_window_scale(<span class="k">this</span>, &amp;scale) == B_OK)
 		fView-&gt;SetScale(scale);		<span class="c">// makes fPicture again</span>
 }</pre>
+
+			<p>Almost everything a program counts is in units, and one unit is one pixel only at 100 %. These are the
+			places where the difference shows:</p>
+			<table class="spec">
+				<tr><th>What</th><th>Counted in</th></tr>
+				<tr><td>Frames of windows and views, fonts, line widths, the pointer, <code class="inline">BScreen::Frame()</code>, <code class="inline">r5_screen_work_area()</code></td><td>Units</td></tr>
+				<tr><td><code class="inline">BScreen::GetMode()</code> and <code class="inline">SetMode()</code></td><td>Pixels. For the room on the desktop, use <code class="inline">Frame()</code>.</td></tr>
+				<tr><td><code class="inline">BScreen::GetBitmap()</code> and <code class="inline">ReadBitmap()</code></td><td>Units. The picture is made smaller to the size of <code class="inline">Frame()</code>.</td></tr>
+				<tr><td>A <code class="inline">BBitmap</code></td><td>One pixel of the bitmap is one unit. It is enlarged, unless it has a sharp picture.</td></tr>
+				<tr><td>The surface of a <a href="vulkan.html#present">Vulkan view</a></td><td>Pixels, so it is sharp.</td></tr>
+				<tr><td>A <code class="inline">BGLView</code> and a <code class="inline">BDirectWindow</code></td><td>Units. The result is enlarged.</td></tr>
+				<tr><td>A <code class="inline">BWindowScreen</code></td><td>Pixels. The desktop goes to 100 % while it has the screen.</td></tr>
+				<tr><td>A pattern, such as <code class="inline">B_MIXED_COLORS</code></td><td>Pixels, at every scale.</td></tr>
+			</table>
+			<p>Do not multiply your own sizes by the scale. <code class="inline">app_server</code> already does that,
+			and they would grow twice. Sizes that follow the font, such as <code class="inline">be_plain_font-&gt;Size() / 12</code>,
+			are fine: someone who chose a larger font as well asked for both. In Safe mode the scale is always 100 %.</p>
 
 			<div class="member"><div class="sig">status_t r5_screen_scale(screen_id id, float* scale);
 status_t r5_window_scale(const BWindow* window, float* scale);</div>

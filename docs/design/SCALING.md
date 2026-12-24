@@ -365,3 +365,18 @@ Prepared, not switched on: `kR5ScaleUseRecommended` in `R5ScreenPlaces.h`. With 
 - A `BDirectWindow` uses its own memory on every screen as soon as one screen is scaled.
 - The part of a window that hangs over is softer than the rest, until the window is on that screen.
 - Pictures with a sharp version are made for the largest scale and made smaller on the others (phase 3).
+
+## Phase 5: documents, and what is still to check (25 Dec 2026)
+
+The rules for programs are in the R5Book: "Scaling" (`docs/r5book/appearance-effects.html`) with the list of what is in units and what in pixels, "Sharp pictures" (`icons-kit.html`), the size of a Vulkan surface (`vulkan.html`) and the rule for icons (`guidelines.html`). `docs/LOOK.md` says how a decorator and a control look count their lengths.
+
+These checks need an image or a computer. A result goes into `CHANGELOG.md` when it is there.
+
+| Check | Where | Scales |
+|---|---|---|
+| Tracker, Deskbar and its menu, Settings (all pages), Appsolutely, Aomi, Mail, Writan, Terminal, ShowImage, MediaPlayer, the games, the installer, Sign in, an alert | QEMU | 100, 125, 150, 200 and, on a mode of 3840x2160, 300 % |
+| The same picture at 100 % as before phase 1 | QEMU, `r5-draw-compare` | 100 % |
+| Two screens with different scales: drag a window over the edge and let go, snap, the Deskbar, the pointer at every height, unplug and plug in, another main screen, Revert and Defaults | A computer with two screens | 100 with 150, 200 with 100 |
+| Shadow, frosted glass and round corners over the edge of two scales | The same | 100 with 150 |
+| Speed with Lavapipe | QEMU or the second AMD64 machine | 100 and 150 % |
+| The recommended step on a real panel, before V8 is switched on | Both AMD64 machines | the step it says |
