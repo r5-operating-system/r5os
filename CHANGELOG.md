@@ -32,6 +32,34 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 
 **Tested.** The changed files compile without warnings, and the host test `scripts/test-sleep-order.sh` passes. The QEMU sleep test now has two hubs with a disk, a network card, a sound card and a serial port behind them. **Not tested:** that QEMU test has not run yet, and nothing of this has run on a computer. Bluetooth and cameras cannot be tested in QEMU.
 
+## 2026-12-24 - Settings: Scale on Display makes the whole desktop larger (phase 2 of scaling)
+
+**What this is.** Phase 2 of `docs/design/SCALING.md`: the setting and the calls for the scale that phase 1 can draw. Without a choice R5 stays at 100 %.
+
+**What changed.**
+
+- Display has a Scale row under Refresh rate: 100, 125, 150, 175, 200, 250 and 300 %, as far as the screen has room for the smallest Settings window. 1280x800 goes to 125 %, 1920x1080 to 175 %. One step is marked "(recommended)". Every tile shows the scale under its name.
+- A choice is used at once, without Apply, and works while the lock is closed. It belongs to the person and the monitor of the main screen, and holds for every screen. Revert puts it back, also with the lock closed. Defaults goes back to 100 %.
+- app_server keeps the choice with the person's other settings. In a mode with too little room it uses the largest step that fits and remembers the choice.
+- Windows that were on the screen are moved back onto it when a larger scale leaves less room. The larger default font for screens above 1920x1080 is only used at 100 %.
+- New calls in `libr5ui.so`: `r5_screen_scale()`, `r5_window_scale()`, `r5_screen_recommended_scale()`, `r5_screen_scale_steps()`, `r5_screen_chosen_scale()`, `r5_set_screen_scale()` and `BScreenArrangement::SetScreenCaption()`. `B_SCREEN_CHANGED` has the scale in `float "r5:scale"`. R5Book has a section about it.
+- A Settings page can have a part that does not wait for the lock (`SettingsPersonalPart`).
+- Display stores the places of the screens in pixels. They were in the units of the moment, which was wrong at another scale than 100 %.
+- The test setting `gpu_scale` of phase 1 is gone.
+
+**Limits.** Icons and other bitmaps are enlarged and not sharp yet (phase 3). The recommended step is only a mark in the menu; it comes by itself after phase 3 and a test on hardware. A scale per screen is phase 4. A window larger than the screen is moved but not made smaller.
+
+**Tested.** `scripts/test-r5-scale.cpp` on the host, with ASan and UBSan: the steps for twelve screen sizes and the recommended step for eleven monitors, next to the checks of phase 1. The changed files of app_server, libr5ui and Settings pass a syntax check with the cross compiler.
+
+**Tested in QEMU** (24 Dec 2026, an image of `0227e1760f` with `main` and #5952): Scale with the lock closed and open, 125 % at once with windows open, Revert, Defaults, the scale under the tile, the free strip beside the Deskbar at 125 %, 1440x900 at 125 % after a restart and signing in, and 100 % as before. That run found two mistakes, fixed after it:
+
+- The Display page was too high for its window, so it had a scroll bar and Apply was cut off. The rows stand closer now, as in the mockup, and the arrangement is a little lower.
+- With a second screen at the right, the Deskbar jumped to it when the scale went up. The main screen has fewer units then, and the Deskbar lay on what was now the second screen. A window goes back onto its own screen before it gets a new one. By reading, a smaller resolution on the main screen had the same mistake, and tabs stacked in one window on a screen that moved went too far, once for each tab.
+
+**Tested in QEMU again** (25 Dec 2026, an image of `fd96d44dcf`): the page has no scroll bar at 100 % and 125 %, with one and with two screens. With two screens the Deskbar stays on the main screen when the scale goes up and down, and with a smaller resolution there. Keep, Undo by itself after 12 seconds and Revert work with two screens. Safe mode draws at 100 % with 125 % stored, and the page says so. That run found one more mistake: after a change to 1024x768, Revert did not put 125 % back and said "Invalid Argument", because the scale went back before the resolution. It is tried again after the resolution now, and that works.
+
+**Not tested:** windows on another workspace with two screens, and hardware.
+
 ## 2026-12-24 - Settings: Keep on the Display page keeps the resolution
 
 **Problem.** After Apply and Keep the new resolution was on the screen, but it was not stored. The next administrator prompt, lock or switch to another person put the old one back, and so did a restart. The Deskbar then stood partly or wholly beside the screen ([#5951](https://github.com/r5-operating-system/r5os/issues/5951)).
