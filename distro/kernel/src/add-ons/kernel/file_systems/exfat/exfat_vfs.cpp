@@ -1245,8 +1245,11 @@ exfat_commit_inode(Inode* inode, bool flushDrive)
 	if (!inode->NeedsCommit())
 		return B_OK;
 	Volume* volume = inode->GetVolume();
-	if (volume->IsReadOnly())
-		return B_OK;
+	if (volume->IsReadOnly()) {
+		// It became that while the file was open: what is left to do is lost,
+		// and whoever closes the file or calls fsync() has to know.
+		return B_READ_ONLY_DEVICE;
+	}
 	inode->WriteLock();
 	if (!inode->NeedsCommit()) {
 		inode->WriteUnlock();
@@ -1331,6 +1334,14 @@ exfat_fsync(fs_volume* _volume, fs_vnode* _node, bool /*dataOnly*/)
 	status_t status = B_OK;
 	if (inode->FileCache() != NULL)
 		status = file_cache_sync(inode->FileCache());
+	if (volume->IsReadOnly()) {
+		inode->WriteUnlock();
+		if (status == B_OK
+			&& (inode->NeedsCommit() || volume->Disk()->dirty)) {
+			status = B_READ_ONLY_DEVICE;
+		}
+		return status;
+	}
 	if (status == B_OK)
 		status = volume->FlushDrive();
 	inode->WriteUnlock();

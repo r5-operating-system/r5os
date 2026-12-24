@@ -181,6 +181,7 @@ public:
 			status_t			FinishMount();
 			status_t			SyncDisk(bool unmounting = false);
 			status_t			SyncOpenInodes();
+			bool				HasLostChanges();
 			status_t			FlushDrive();
 			void				RegisterInode(Inode* inode);
 			void				UnregisterInode(Inode* inode);
