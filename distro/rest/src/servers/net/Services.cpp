@@ -15,7 +15,11 @@
 
 #include "Services.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 #include <algorithm>
+// SPDX-SnippetEnd
 #include <new>
 
 #include <errno.h>
@@ -544,14 +548,8 @@ Services::_LaunchService(struct service& service, int socket)
 	if (status != 0 || child < 0) {
 		fprintf(stderr, "Could not start service %s\n",
 			service.name.c_str());
-	} else if (service.stand_alone) {
+	} else if (service.stand_alone)
 		service.process = child;
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-		_WatchProcess(child);
-// SPDX-SnippetEnd
-	}
 
 	// the server does not need the socket anymore
 	if (socket != -1)
@@ -563,7 +561,11 @@ Services::_LaunchService(struct service& service, int socket)
 	// Before, a service whose program could not be started counted as running.
 	if (status != 0)
 		return status;
-	return child < 0 ? B_ERROR : B_OK;
+	if (child < 0)
+		return B_ERROR;
+	if (service.stand_alone)
+		_WatchProcess(child);
+	return B_OK;
 // SPDX-SnippetEnd
 }
 
