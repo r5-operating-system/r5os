@@ -113,6 +113,17 @@ PDFWriter::PrintPage(int32	pageNumber, int32 pageCount)
 
 	paperRect = JobMsg()->FindRect("paper_rect");
 	printRect = JobMsg()->FindRect("printable_rect");
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// A job can have a paper for each page (Writan, "Save as PDF"). With one
+	// for all pages, that one stays: a Find that fails empties its result.
+	if (JobMsg()->HasRect("paper_rect", pageNumber - 1)
+		&& JobMsg()->HasRect("printable_rect", pageNumber - 1)) {
+		JobMsg()->FindRect("paper_rect", pageNumber - 1, &paperRect);
+		JobMsg()->FindRect("printable_rect", pageNumber - 1, &printRect);
+	}
+// SPDX-SnippetEnd
 	if (B_OK != JobMsg()->FindInt32("orientation", &orientation)) orientation = 0;
 	if (orientation == 1) {
 		printRect.Set(printRect.top, printRect.left,

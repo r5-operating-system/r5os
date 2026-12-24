@@ -25,6 +25,10 @@ The driver of the "Save as PDF" printer (issue #4725, `docs/PRINTERS.md`).
   rotation in degrees. `scripts/test-pdf-shapes.sh` checks the coordinates on
   the build host. Arcs of a shape (`BShape::ArcTo()`) and shapes filled with a
   gradient are not drawn.
+- A job can have a paper for each page: `paper_rect` and `printable_rect` hold
+  one rectangle per printed page then, in order. With one rectangle, every
+  page gets that one. Writan uses it for documents with sections of different
+  sizes.
 - A printer with no transport writes the PDF into the Documents folder of
   the account that printed, named after the document ("Name 2.pdf" when
   the name is taken), owned by that account (`SaveToDocuments.cpp`). The

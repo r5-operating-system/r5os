@@ -2269,6 +2269,15 @@ WritanWindow::_Reload()
 }
 
 
+// The paper of a page of the layout, in points, as it lies.
+BRect
+WritanWindow::_PaperOf(int32 page) const
+{
+	const page_setup& setup = fPageView->Layout().PageAt(page).setup;
+	return BRect(0, 0, setup.width, setup.height);
+}
+
+
 void
 WritanWindow::_Print(bool pdf)
 {
@@ -2278,9 +2287,9 @@ WritanWindow::_Print(bool pdf)
 	if (dot > 0)
 		title.Truncate(dot);
 	BPrintJob job(title.String());
+	BString printer;
 	if (pdf) {
 		// The "Save as PDF" printer, whatever printer is the default.
-		BString printer;
 		if (!find_pdf_printer(&printer)) {
 			BAlert* alert = new BAlert(B_TRANSLATE("Save as PDF"),
 				B_TRANSLATE("There is no printer that saves PDF files. Add "
@@ -2294,12 +2303,20 @@ WritanWindow::_Print(bool pdf)
 			? new BMessage(*fPrintSettings) : new BMessage;
 		settings->RemoveName("current_printer");
 		settings->AddString("current_printer", printer);
+		// The print window says so in place of the printer's own paper.
+		settings->SetString("r5:document_paper", printer);
 		job.SetSettings(settings);
 	} else if (fPrintSettings != NULL)
 		job.SetSettings(new BMessage(*fPrintSettings));
 
 	if (job.ConfigJob() != B_OK)
 		return;
+	if (pdf) {
+		// Another printer can be chosen in the window. That prints on paper.
+		BMessage* settings = job.Settings();
+		pdf = printer == settings->GetString("current_printer", "");
+		delete settings;
+	}
 	if (!pdf) {
 		delete fPrintSettings;
 		fPrintSettings = job.Settings();
@@ -2308,10 +2325,27 @@ WritanWindow::_Print(bool pdf)
 	const DocumentLayout& layout = fPageView->Layout();
 	int32 first = std::max<int32>(1, job.FirstPage());
 	int32 last = std::min<int32>(layout.CountPages(), job.LastPage());
+	if (pdf && first <= last) {
+		// A PDF has the pages of the document (owner, 24 Dec 2026): no paper
+		// waits in a tray. One rectangle for each page, as sections can
+		// differ. It lies as the page does, so nothing is left to turn.
+		BMessage* settings = job.Settings();
+		settings->RemoveName("paper_rect");
+		settings->RemoveName("printable_rect");
+		for (int32 page = first; page <= last; page++) {
+			BRect paper = _PaperOf(page - 1);
+			settings->AddRect("paper_rect", paper);
+			settings->AddRect("printable_rect", paper);
+		}
+		settings->SetInt32("orientation", 0);
+		job.SetSettings(settings);
+	}
 	BRect printable = job.PrintableRect();
 	job.BeginJob();
 	for (int32 page = first; page <= last && job.CanContinue(); page++) {
 		fPrintView->SetPage(page - 1);
+		if (pdf)
+			printable = _PaperOf(page - 1);
 		// The view's coordinates are those of the paper; the printable
 		// area of the paper goes to the printable area of the page.
 		job.DrawView(fPrintView, printable, B_ORIGIN);
