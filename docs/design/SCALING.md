@@ -5,7 +5,7 @@
 
 R5's own design for display scaling (HiDPI, fractional, per monitor). The owner chose it on 12 Dec 2026, in nine questions (V1 to V9 below). It is not a port of RenkuOS/Source #1228. That draft takes the font-size route, and the research on it is in the git-ignored `generated/RENKU-1228-SCALING.md`. This design follows "Scaling later" in `docs/APP-SERVER-GPU-DRAWING.md` (15 Nov 2026), which kept a scale factor open in Skia and the compositor for this work.
 
-This is a design only. It contains no code, and each phase below gets a brief of its own.
+Each phase below gets a brief of its own. Phase 1 is written (24 Dec 2026); how it works is in "Phase 1 as built" at the end. The other phases are design only.
 
 Mockup: `docs/design/scaling-mockup/display-scale.html`. It shows the Display page with the Scale menu open in two states: frosted glass with a GPU, and the plain theme panel without one.
 
@@ -132,3 +132,49 @@ Each phase ends in its own PR, build, QEMU check and, for phase 1 and phase 4, a
 - **Programs that size by pixels and also scale by the font size.** They grow twice, once by the font and once by the factor. That is correct: a person who set font 18 and 150 % asked for both.
 - **`BDirectWindow`, `BWindowScreen`, OpenGL and Vulkan views.** A Vulkan or GL surface must be created in real pixels, or it will be enlarged. Mesa's swapchain size and `BVulkanView` are checked in phase 1.
 - **Speed without a GPU.** 150 % has 2.25 times as many pixels. On Lavapipe that is CPU time. It is measured and reported, not a reason to change the path.
+
+## Phase 1 as built (24 Dec 2026)
+
+### Turning it on
+
+`gpu_scale <percent>` in the driver settings that app_server already reads (`/boot/system/settings/kernel/drivers/radeon_hd`, or the file of the display driver in use): 100, 125, 150, 175, 200, 250 or 300. Without the line, or with another number, it is 100. It is read when app_server starts and holds for every screen. It is a test setting, and phase 2 replaces it.
+
+The scale is only used while Skia draws and the compositor runs (GPU, Lavapipe or Skia CPU). Otherwise it is 100 %: Safe mode, `gpu_draw false`, no compositor. When that changes during a session (the desktop goes to Painter, a `BWindowScreen` takes the screen) the desktop changes scale as it does for a new screen mode, and programs get `B_SCREEN_CHANGED`. The syslog line is `app_server: display scale 100% -> 150%, desktop 1280x720`.
+
+### The map (`src/servers/app/R5Scale.h`)
+
+`r5_scale_map` goes from logical units to pixels and back. A map belongs to a window or a screen, and its anchor is the left top corner. A rectangle is mapped by its edges, `floor(units * scale + 0.5)`, so rectangles that touch in units touch in pixels. `UnitX()` and `UnitY()` are the exact inverse: every pixel belongs to one unit, and a click on any pixel of a button is in the button. `scripts/test-r5-scale.cpp` checks this on the host for all seven steps.
+
+A screen has `ceil(pixels / scale)` units, so its last pixels belong to a unit too.
+
+### Who counts in what
+
+| Part | Unit |
+|---|---|
+| Programs, windows, views, decorators, `BScreen::Frame()`, messages, the event dispatcher, `DamageLogical()` | logical |
+| Window buffers, `Compositor`, frame buffer, pointer in `HWInterface`, stored screen configurations | pixels |
+| input_server: devices, `fMousePos`, screen edges | pixels |
+| input_server: `"where"` for filters, input methods and `set_mouse_position()` | logical |
+
+input_server gets the scale and each screen's logical frame with the screens (`be:screen_scale`, `be:screen_logical`), only when the scale is not 1. An event then also carries its exact pixel in a private field, so slow movements are not lost between two units.
+
+### What is drawn how
+
+- **Skia, GPU and CPU:** one outer matrix. Text, shapes and gradients at their real size. Unrotated rectangles, thin lines and bitmaps on whole pixels. Bitmaps with V7's filter.
+- **Layers and alpha masks** (`BView::BeginLayer()`, `ClipToPicture()`, `ClipToShape()`): drawn at the real size, on the pixels they end up on.
+- **Shadow, frosted glass, corners, edge line:** lengths times the scale.
+- **Pointers:** the system's at their real size. A program's pointer and the picture of a drag are enlarged bitmaps.
+- **Scrolling:** copied when the distance is a whole number of pixels, else drawn again.
+- **Screen shots:** `BScreen::GetBitmap()` gives the logical size, scaled down (owner, 24 Dec 2026).
+- **Vulkan views:** the surface has the size of the view in pixels (`AS_R5_VIEW_PIXELS`), so its images are shown 1:1. A program that makes its images as large as the view it sees gets them enlarged.
+- **OpenGL views:** drawn at the logical size and enlarged by the compositor (owner, 24 Dec 2026).
+- **`BDirectWindow`:** gets its own memory of the logical size, and app_server draws that into the window up to 60 times a second (owner, 24 Dec 2026). At 100 % it writes to the screen, as before.
+- **`BWindowScreen`:** the desktop goes to 100 % while it has the screen.
+
+### Known limits
+
+- A border of one unit can be one pixel on one side of a window and two on the other at 125, 150, 175 and 250 %.
+- A window over two screens can be one pixel off the grid of the second one.
+- With more than one screen, places that Display stores are in the units of that moment. Phase 2 stores them for every scale.
+- A pointer larger than the hardware can show is drawn by the software pointer.
+- A drag that is going on while the scale changes keeps its picture.
