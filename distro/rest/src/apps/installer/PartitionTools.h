@@ -18,9 +18,8 @@ class BPath;
 */
 
 
-// R5's volume, and how its BFS is made.
+// R5's volume.
 extern const char* const kR5VolumeName;
-extern const char* const kR5BFSParameters;
 
 
 /*!	Cancels the modifications of a disk unless they were committed, as
@@ -64,6 +63,8 @@ status_t	r5_delete_children(BPartition* partition);
 status_t	r5_create_partition(BDiskDevice& device, const char* step,
 				off_t& offset, off_t& size, off_t minimum, const char* type,
 				const char* name, partition_id& id, bool& changed);
+// BFS with blocks of 2048 bytes; a block is never smaller than a sector.
+const char*	r5_bfs_parameters(const BDiskDevice& device);
 status_t	r5_initialize_partition(BDiskDevice& device, const char* step,
 				partition_id id, const char* diskSystem, const char* name,
 				const char* parameters);

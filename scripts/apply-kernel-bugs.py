@@ -352,6 +352,8 @@ def install_kernel_sources() -> None:
         "src/system/kernel/device_manager/devfs.cpp",
         "headers/private/kernel/fs/devfs.h",
         "src/system/kernel/disk_device_manager/ddm_userland_interface.cpp",
+        # R5: a disk that is erased gets its own sector size back
+        "src/system/kernel/disk_device_manager/KPartition.cpp",
         "src/add-ons/kernel/drivers/pty/driver.cpp",
         "headers/private/system/r5_devfs_defs.h",
         "src/add-ons/kernel/drivers/input/i2c_elan/Driver.cpp",
@@ -683,6 +685,9 @@ def install_boot_menu() -> None:
     root = pathlib.Path(__file__).resolve().parents[1]
     for relative in (
         "headers/private/kernel/boot/platform/generic/text_menu.h",
+        # the sector size of the start disk (installer audit, 23 Dec 2026)
+        "headers/private/kernel/boot/vfs.h",
+        "src/system/boot/loader/partitions.cpp",
         "src/system/boot/loader/menu.cpp",
         # the boot partition choice leaves every partition in gPartitions,
         # so the menu sees the recovery partition

@@ -87,6 +87,9 @@ struct InstallDisk {
 				// nothing next to it can be chosen
 			bool				hasESP;
 				// a GUID partition map with an EFI system partition
+			bool				supported;
+				// R5 can start from it (install_check_sector_size());
+				// false: nothing on it can be chosen
 			bool				selectable;
 				// erasing it fits (install_erased_disk_fits())
 			off_t				neededSize;
@@ -128,6 +131,10 @@ private:
 // The GPT type name of an EFI system partition. Haiku has no public
 // constant for it: kPartitionTypeEFI is the GUID partition map itself.
 extern const char* kInstallEFIType;
+// The EFI partition that erasing a disk makes. FAT32 needs 65525 clusters:
+// with 4096-byte sectors that is 256 MiB and a little, so 300 MiB, as
+// Microsoft advises for such disks.
+static const off_t kInstallEFISize = 300LL * 1024 * 1024;
 
 // The EFI system partition (FAT) of a disk with a GUID partition map, or -1.
 partition_id install_find_esp(BDiskDevice& device);
@@ -164,6 +171,17 @@ bool install_partition_usable(BPartition* partition);
 // swapped in its reader keeps the disk's number, so the erase question, the
 // window and the worker compare this too.
 BString install_disk_layout(BPartition* disk);
+// The size in bytes of the sectors the disk is addressed in, from its
+// geometry. BPartition::BlockSize() of a disk is not that: a file system on
+// the whole disk puts its own block size there. An error when the disk cannot
+// be asked.
+status_t install_sector_size(const BDiskDevice& device, uint32& sectorSize);
+// B_NOT_SUPPORTED when R5 cannot start from the disk: the boot loader knows
+// disks with sectors of 512 bytes, and of 4096 when the computer started through
+// EFI. Another error when the disk cannot be asked. The window greys the disk
+// and the worker refuses it by this, for every way to install, before anything
+// is deleted.
+status_t install_check_sector_size(const BDiskDevice& device);
 // The smallest disk or partition R5 is installed on (4 GB).
 off_t install_minimum_floor();
 // The R5 recovery partition already on the disk (an earlier R5's, of the
@@ -182,7 +200,7 @@ off_t install_align_down(off_t offset);
 off_t install_room_next_to_recovery(off_t offset, off_t size);
 // True when a disk of "diskSize" bytes, erased, holds R5 of "minimum"
 // bytes (its EFI partition included) next to a new recovery partition:
-// the GUID partition map at both ends, the EFI partition of 256 MiB and
+// the GUID partition map at both ends, the EFI partition of 300 MiB and
 // the 1 MiB boundaries are counted, on the safe side, as
 // r5_prepare_whole_disk() lays the disk out. The window and the
 // worker use the same rule, and the worker checks it before it erases.

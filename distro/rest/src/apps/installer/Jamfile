@@ -1,6 +1,6 @@
 SubDir HAIKU_TOP src apps installer ;
 
-UsePrivateHeaders app interface locale shared storage tracker ;
+UsePrivateHeaders app interface locale shared storage tracker drivers ;
 UsePrivateSystemHeaders ;
 
 SubDirHdrs [ FDirName $(HAIKU_TOP) src kits tracker ] ;
