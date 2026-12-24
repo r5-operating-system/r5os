@@ -55,6 +55,72 @@ A second review and its tests found four faults with large files and files with 
 
 **Not changed.** After a power failure during a removal the space of the removed file stays in use until `e2fsck` runs ([#5855](https://github.com/r5-operating-system/r5os/issues/5855)). Writing into a hole still panics, now also where it used block 0 before ([#1053](https://github.com/r5-operating-system/r5os/issues/1053)). After a power failure, the journal can put an old block over newer data ([#5872](https://github.com/r5-operating-system/r5os/issues/5872), from reading the code). Smaller finds are in [#5856](https://github.com/r5-operating-system/r5os/issues/5856). Three spots of undefined behaviour in other ext2 files ([#5839](https://github.com/r5-operating-system/r5os/issues/5839)). btrfs has no check in `rmdir` either, but R5 only mounts it read-only.
 
+## 2026-12-23 - Writan: the watermark is in the PDF and on paper
+
+**Problem.** A watermark showed in the window, but not in a PDF and not on paper ([#5889](https://github.com/r5-operating-system/r5os/issues/5889)).
+
+**Cause.** `DocumentLayout::DrawPaper()` drew it together with the white page and its shadow. Only the window draws that. Printing and Tracker's preview picture draw just the text. The form of `DrawString()` was not the problem: a string at one point is what the drivers play.
+
+**What changed.** `DocumentLayout::DrawWatermark()` is a call of its own. The window, the print view and the preview picture use it, always behind the text. A see-through color is mixed with white before drawing. PDF Writer leaves out transparency in PDF 1.3, its default, so "DRAFT" in half see-through silver would have been solid silver.
+
+**Tested.** The changed files compile with the cross compiler. In QEMU, with an A4 Word file with a diagonal "DRAFT": the window looks as before, and the PDF has the watermark behind the text, at 45 degrees, in the same light grey and in the middle of the A4 page. It is also the first test of rotated text in PDF Writer. **Not tested:** a real printer, and Tracker's preview picture.
+
+**Limits.** Turned text in a PDF needs the PDF Writer fix of #5882.
+
+## 2026-12-23 - Print setup: the first Save as PDF works with OK alone
+
+**Problem.** The first time a person used Save as PDF in Writan, Print setup showed "Undefined" for the paper and the print job. OK closed the window and nothing was saved or said. It worked after opening Print job setup once.
+
+**Cause.** Writan sends settings that hold only the name of the PDF printer. The window took the driver's defaults only when it had no settings at all, so it left these as they were and still enabled OK. `BPrintJob::ConfigJob()` then found no page range and returned an error, which a program cannot tell from Cancel. OK also kept the incomplete settings for that printer, so the next time went the same way.
+
+**What changed.** `ConfigWindow` (print_addon_server) checks whether the settings hold the paper and the page range, and fills what is missing from the driver's defaults: one whole page, all pages, one copy. Values that are there stay. This also repairs incomplete settings kept earlier. If a driver gives no defaults, OK stays disabled until both setups have been opened, as in Haiku.
+
+**Tested.** `ConfigWindow.cpp` compiles with the cross compiler. In QEMU, on a new account: Print setup shows "Letter, Portrait" and "All pages", and OK alone saves the PDF. Cancel saves nothing. **Not tested:** incomplete settings that were kept from an earlier try, and changing to another printer in the window.
+
+## 2026-12-23 - Save as PDF: Japanese text upright, and shapes where they belong
+
+**Problem.** In a PDF from Writan, Japanese text leaned backwards by 45 degrees, and in bold it ended up in the top left corner of the page ([#5881](https://github.com/r5-operating-system/r5os/issues/5881)). The screen was right.
+
+**Cause.** All of it was in PDF Writer, in how it plays the recorded page:
+
+- app_server records the slant of a font in radians from upright. PDF Writer took that number as degrees, so upright (0) became the most slanted font there is. Only fonts that are drawn as outlines show it, such as Noto Sans CJK.
+- It drew a shape from the corner of the page, not from the pen. Writan draws bold Japanese, Arabic and equations as shapes.
+- It painted a shape after its first contour. The rest was left out or ended up in the next shape.
+- app_server records the rotation of a font in degrees. PDF Writer converted it once more, so text at 45 degrees came out at 58, and 90 at 117. Writan's diagonal watermark uses this.
+
+**What changed.** PDF Writer uses the units that app_server records. `DrawShapeAtPen()` draws every shape and glyph outline from the pen and paints all contours together. Writan is not changed.
+
+**Tested.** `scripts/test-pdf-shapes.sh`, new, builds the real shape code on the host and compares coordinates with the screen's formula. It passes, and it fails when any one of the four faults is put back. The changed files compile with the cross compiler. In QEMU, a PDF made from a Word file with Writan: Japanese text stands upright on the line, also in 24 points, bold and red, with every part there. Arabic text and an equation with a fraction and a root are in their place, and a Latin line is as before. **Not tested:** rotated text, because Writan does not print its watermark at all (#5889).
+
+**Limits.** Arcs of a shape (`BShape::ArcTo()`) and shapes filled with a gradient are still not drawn in a PDF. A slanted font that is embedded in the PDF is still drawn upright.
+
+## 2026-12-23 - R5Book: a page for the Online Kit
+
+**Problem.** The R5Book had no page for `libr5online.so`, so a developer had only the header to go by ([#5217](https://github.com/r5-operating-system/r5os/issues/5217)).
+
+**What changed.** `docs/r5book/online-kit.html` describes `BOnlineAccount`, `BOnlineAccountRoster`, `BSignInRequest`, `r5_online_get_password()` and `r5_online_get_access_token()`: how a program finds the person's accounts and follows changes, which call gives the password or the token, and what is in the settings file and in the key store. The page is in the sidebar, the search, the class index, the start page and the README of the book. `docs/LIBR5.md` links to it.
+
+**Limits.** Signing in through the browser is described, but it cannot be used until R5 is registered with Microsoft and Google. The page says so.
+
+**Tested.** Read against the header and the source of the library. No code changed.
+
+## 2026-12-23 - Mail: a message restored from the Trash stays
+
+**Problem.** A message moved to Tracker's Trash goes to the Trash on the IMAP server too. When it was restored, nothing happened on the server. At the next start the add-on took the file for a message that the server no longer had, and removed it from the computer again ([#5192](https://github.com/r5-operating-system/r5os/issues/5192)).
+
+**What changed.**
+
+- A file that comes back to its folder is not one of the folder's messages until the server is known to have it, and under which UID. Until then nothing removes it, also not after a restart: its old UID is in `IMAP:detached`, and `_ReadFolderState()` no longer registers such a file.
+- The message is put back on the server, while `mail_daemon` runs or at its next start. The add-on looks for it in the folder first. Then it looks in the server's Trash by its Message-ID (`UID SEARCH`), and moves it back. When it is not there anymore, it sends the file again (`APPEND`). The file gets the new UID.
+- When the message is back on the server already and has a file of its own, the restored file stays as a copy that the add-on does not touch.
+- A message that was moved out of the account and comes back to its folder goes the same way.
+
+- **Found in review:** a message that was thrown away and restored twice was put in the list twice. The second time took the UID off the file, and the message went to the Trash after a restart. A file is in the list once now, and a file that the folder has already is left as it is. A message that is not completely downloaded is not sent to the server.
+
+**Limits.** Only a message that was in the same folder before is put back on the server. Restored into another folder, it is a file on this computer only, and nothing removes it. A message without a Message-ID is not found in the server's Trash: it is sent again, and the old one stays in the Trash. When two messages have the same Message-ID, the one that came into the Trash last comes back, which may be the other one. Mail programs that sort by the time the server got a message show one that was sent again as new. A message of more than 64 MB is not sent again.
+
+**Tested.** `scripts/test-imap-copyuid.cpp` also checks finding the Message-ID and the line ends, 48 cases in all. All changed files compile with the cross compiler. In QEMU, against the test server: a message put back from the Trash went back to the Inbox on the server, with the mail service on and off. When the server's Trash was emptied in between, it was uploaded again. Every message was in the Inbox once, also after a restart. One that was put in the Trash while the mail service was off was uploaded again as well, and its old copy stayed in the server's Trash. **Not tested:** a real mail server.
+
 ## 2026-12-23 - Mail: a message moved to another IMAP folder is not fetched again
 
 **Problem.** After a message was moved to another folder of an IMAP account, the moved file still had its old UID. The add-on removed the file, and the next check fetched the message again: it was gone from the new folder for a moment, and was downloaded twice ([#5191](https://github.com/r5-operating-system/r5os/issues/5191)).
