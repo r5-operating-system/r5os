@@ -2049,9 +2049,10 @@ main(int argc, char** argv)
 	fseek(image, 0, SEEK_END);
 	sDisk.resize(ftell(image));
 	rewind(image);
-	if (fread(sDisk.data(), 1, sDisk.size(), image) != sDisk.size())
-		return 2;
+	const size_t bytesRead = fread(sDisk.data(), 1, sDisk.size(), image);
 	fclose(image);
+	if (bytesRead != sDisk.size())
+		return 2;
 	sUser = (uint8*)mmap(NULL, kUserSize, PROT_NONE,
 		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 
