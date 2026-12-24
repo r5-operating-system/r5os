@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Screen saver: Leaves is gone
+
+**Problem.** The screen saver Leaves lets the leaf of Haiku's logo fall down the screen. R5 does not use Haiku's logo.
+
+**What changed.** `scripts/apply-settings.py` takes Leaves out of the list of screen savers in the image. Its source stays in `haiku/`. For somebody who had chosen Leaves, the screen goes black instead, and Settings › Screen saver shows Blackness: that is what both already do for a saver that is not installed.
+
+**Tested** in QEMU (24 Dec 2026): Leaves is not in the list. With Leaves still in the settings file the screen goes black, comes back with a click, and Settings shows Blackness.
+
 ## 2026-12-24 - ext2, NTFS, FAT, BFS: old data no longer comes back in a file that was emptied and written again
 
 **Problem.** A program empties a file, or makes it shorter, and writes new data to it. The page writer can still have old pages of that file, and nobody waited for it. When it wrote them after the new data, the file had old data on the disk. Found by reading during the exFAT work (#5703); nobody has reported it.
