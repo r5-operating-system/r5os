@@ -61,7 +61,20 @@ enum {
 	// height, the same numbers at a scale of 1. B_BAD_VALUE: no such view.
 	// An older app_server answers B_ERROR: it has no scale. 'r5Vp' as a
 	// number.
-	AS_R5_VIEW_PIXELS = 0x72355670
+	AS_R5_VIEW_PIXELS = 0x72355670,
+	// Display scaling: the scale of a screen, with a reply. Program ->
+	// app_server: int32 screen id. Back: float the scale in use now, int32
+	// the person's choice in percent (0: none), int32 the recommended step,
+	// int32 count, and that many int32 steps the person may choose (0 when
+	// the desktop cannot be scaled: Safe mode, no Skia). B_BAD_VALUE: no
+	// such screen. An older app_server answers B_ERROR. 'r5Sg' as a number.
+	AS_R5_GET_SCREEN_SCALE = 0x72355367,
+	// Chooses the scale for the person of the desktop, stored for the main
+	// screen's monitor and used on every screen at once, with a reply.
+	// Program -> app_server: int32 screen id, int32 percent (0 forgets the
+	// choice). B_BAD_VALUE: no such screen, or not a step it may have;
+	// B_NOT_SUPPORTED: the desktop cannot be scaled. 'r5Sc' as a number.
+	AS_R5_SET_SCREEN_SCALE = 0x72355363
 };
 
 

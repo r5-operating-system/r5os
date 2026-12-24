@@ -34,6 +34,13 @@ enum {
 	kDraggerSettings	= 0x10,
 };
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+static const uint32 kDisplayScaleSettings = 0x20;
+	// one more of the above
+// SPDX-SnippetEnd
+
 
 class DesktopSettings {
 public:

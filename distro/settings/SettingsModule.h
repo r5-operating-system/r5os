@@ -67,4 +67,19 @@ public:
 };
 
 
+// Added 24 Dec 2026 (Scale on Display). A second base class for a page that
+// waits for the lock, RequiresAdmin(), except for a part that is the person's
+// own. The window leaves that part and Defaults alone while the lock is
+// closed, and Revert too when IsPersonalModified(). RevertSettings() and
+// ApplyDefaults() then change the personal part only. The window finds it with
+// dynamic_cast, so a page without it needs no new build.
+class SettingsPersonalPart {
+public:
+	virtual						~SettingsPersonalPart() {}
+
+	virtual	bool				IsPersonalControl(BView* view) const = 0;
+	virtual	bool				IsPersonalModified() const = 0;
+};
+
+
 #endif

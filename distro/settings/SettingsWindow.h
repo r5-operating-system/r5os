@@ -59,6 +59,7 @@ private:
 			void				_ReloadLock(bool pageChanged);
 			void				_ApplyPageLock();
 			void				_RestoreLockedControls(BView* view);
+			bool				_WaitsForLock() const;
 			void				_DisableLocked(BView* view);
 			void				_UpdateLockHint();
 			BView*				_PageContent() const;

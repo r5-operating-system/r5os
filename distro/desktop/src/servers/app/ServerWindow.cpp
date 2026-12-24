@@ -4733,6 +4733,9 @@ ServerWindow::ScreenChanged(const BMessage* message)
 		BMessage client(*message);
 		client.ReplaceRect("frame",
 			fDesktop->VirtualScreen().R5ToClient(frame));
+		// display scaling: for a program that makes its own bitmaps
+		// (r5_window_scale() in R5UI.h)
+		client.AddFloat("r5:scale", fDesktop->VirtualScreen().R5Scale());
 		SendMessageToClient(&client);
 	} else
 		SendMessageToClient(message);

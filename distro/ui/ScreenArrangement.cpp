@@ -64,6 +64,12 @@ struct ScreenPicture {
 };
 
 
+struct ScreenCaption {
+	int32		id;
+	BString		text;
+};
+
+
 struct BScreenArrangement::Data {
 	std::vector<TileCopy>	tiles;
 	int32					selected;
@@ -78,6 +84,16 @@ struct BScreenArrangement::Data {
 	BPoint					dragOffset;
 	bool					placed;
 	std::vector<ScreenPicture>	pictures;
+	std::vector<ScreenCaption>	captions;
+
+	const char* CaptionOf(int32 id) const
+	{
+		for (size_t index = 0; index < captions.size(); index++) {
+			if (captions[index].id == id)
+				return captions[index].text.String();
+		}
+		return NULL;
+	}
 };
 
 
@@ -422,6 +438,12 @@ BScreenArrangement::_Place()
 	BRect area = Bounds();
 	area.InsetBy(inset, inset);
 	float nameRoom = _Unit() * 16.0f;
+	for (int32 index = 0; index < count; index++) {
+		if (fData->CaptionOf(fData->tiles[index].id) != NULL) {
+			nameRoom = _Unit() * 28.0f;
+			break;
+		}
+	}
 	if (area.Height() > nameRoom + 20.0f)
 		area.bottom -= nameRoom;
 	if (area.Width() < 4.0f || area.Height() < 4.0f)
@@ -602,6 +624,16 @@ BScreenArrangement::Draw(BRect updateRect)
 			DrawString(label.String(), BPoint(
 				(tile.drawn.left + tile.drawn.right) / 2.0f - labelWidth / 2.0f,
 				tile.drawn.bottom + u * 12.0f));
+		}
+		if (const char* line = fData->CaptionOf(tile.id)) {
+			BFont lineFont(be_plain_font);
+			lineFont.SetSize(u * 10.0f);
+			SetFont(&lineFont);
+			SetHighColor(mix_color(ui_color(B_DOCUMENT_BACKGROUND_COLOR),
+				ui_color(B_DOCUMENT_TEXT_COLOR), 140));
+			DrawString(line, BPoint((tile.drawn.left + tile.drawn.right
+					- StringWidth(line)) / 2.0f,
+				tile.drawn.bottom + u * 24.0f));
 		}
 		// The content where the screen rests, also while it is dragged.
 		tile.content.OffsetBy(placed.LeftTop() - tile.drawn.LeftTop());
@@ -946,6 +978,36 @@ BScreenArrangement::SetScreenBitmap(int32 id, const BBitmap* bitmap)
 		Invalidate();
 	}
 	return B_OK;
+}
+
+
+void
+BScreenArrangement::SetScreenCaption(int32 id, const char* caption)
+{
+	if (fData == NULL)
+		return;
+	if (caption != NULL && caption[0] == '\0')
+		caption = NULL;
+	const char* before = fData->CaptionOf(id);
+	if (before == caption
+		|| (before != NULL && caption != NULL && strcmp(before, caption) == 0))
+		return;
+	for (size_t index = 0; index < fData->captions.size(); index++) {
+		if (fData->captions[index].id == id) {
+			fData->captions.erase(fData->captions.begin() + index);
+			break;
+		}
+	}
+	if (caption != NULL) {
+		ScreenCaption item;
+		item.id = id;
+		item.text = caption;
+		fData->captions.push_back(item);
+	}
+	// the screens make room for the line, but not under a drag
+	if (!fData->dragging)
+		fData->placed = false;
+	Invalidate();
 }
 
 

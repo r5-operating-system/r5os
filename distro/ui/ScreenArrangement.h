@@ -98,6 +98,12 @@ public:
 			// before the view drew the screen.
 			BRect				ScreenContentFrame(int32 id) const;
 
+			// Added 24 Dec 2026 (display scaling). A second line under the
+			// name of the screen with this id, such as "150 %". NULL or ""
+			// removes it. It stays with SetScreens().
+			void				SetScreenCaption(int32 id,
+									const char* caption);
+
 private:
 			struct Data;
 			void				_Init();

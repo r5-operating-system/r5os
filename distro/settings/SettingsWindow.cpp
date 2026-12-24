@@ -1069,7 +1069,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 			break;
 		}
 		case kMsgRevert:
-			if (fCurrent != NULL && fCurrent->RequiresAdmin() && !fLockOpen)
+			if (_WaitsForLock())
 				break;
 			if (fCurrent != NULL && fCurrent->CanSave()) {
 				fLastApplyError = B_OK;
@@ -1086,7 +1086,7 @@ SettingsWindow::MessageReceived(BMessage* message)
 			}
 			break;
 		case kMsgDefaults:
-			if (fCurrent != NULL && fCurrent->RequiresAdmin() && !fLockOpen)
+			if (_WaitsForLock())
 				break;
 			if (fCurrent != NULL && fCurrent->CanApplyDefaults()) {
 				fLastApplyError = B_OK;
@@ -1519,7 +1519,8 @@ SettingsWindow::_ApplyCurrent()
 {
 	if (fCurrent == NULL || !fCurrent->CanSave())
 		return;
-	if (fCurrent->RequiresAdmin() && !fContext->AdminChangeAllowed())
+	if (fCurrent->RequiresAdmin() && !fContext->AdminChangeAllowed()
+		&& dynamic_cast<SettingsPersonalPart*>(fCurrent) == NULL)
 		return;
 	status_t status = fCurrent->SaveSettings(fContext);
 	if (status == B_OK) {
@@ -1622,14 +1623,28 @@ SettingsWindow::_ShowRecent()
 void
 SettingsWindow::_UpdateActions()
 {
-	bool locked = fCurrent != NULL && fCurrent->RequiresAdmin() && !fLockOpen;
+	bool locked = _WaitsForLock();
 	bool revert = fCurrent != NULL && fCurrent->CanSave()
 		&& fCurrent->IsModified();
 	bool defaults = fCurrent != NULL && fCurrent->CanApplyDefaults();
-	fRevert->SetEnabled(revert && !locked);
-	r5_admin_mark_locked(fRevert, revert && locked);
+	bool revertLocked = locked;
+	SettingsPersonalPart* personal
+		= dynamic_cast<SettingsPersonalPart*>(fCurrent);
+	if (personal != NULL && !fLockOpen)
+		revertLocked = !personal->IsPersonalModified();
+	fRevert->SetEnabled(revert && !revertLocked);
+	r5_admin_mark_locked(fRevert, revert && revertLocked);
 	fDefaults->SetEnabled(defaults && !locked);
 	r5_admin_mark_locked(fDefaults, defaults && locked);
+}
+
+
+//!	The lock is closed and all of the page waits for it.
+bool
+SettingsWindow::_WaitsForLock() const
+{
+	return fCurrent != NULL && fCurrent->RequiresAdmin() && !fLockOpen
+		&& dynamic_cast<SettingsPersonalPart*>(fCurrent) == NULL;
 }
 
 
@@ -1752,6 +1767,10 @@ SettingsWindow::_DisableLocked(BView* view)
 	if (view == NULL)
 		return;
 	if (is_page_control(view)) {
+		SettingsPersonalPart* personal
+			= dynamic_cast<SettingsPersonalPart*>(fCurrent);
+		if (personal != NULL && personal->IsPersonalControl(view))
+			return;
 		if (is_page_control_enabled(view)) {
 			enable_page_control(view, false);
 			r5_admin_mark_locked(view, true);

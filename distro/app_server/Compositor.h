@@ -122,8 +122,11 @@ public:
 	// All windows locked, before the clipping is rebuilt for it.
 			void				SetScale(float scale);
 			float				Scale() const { return fScale; }
-	// The scale gpu_scale asks for, 1 where the desktop cannot be scaled:
-	// Painter draws (gpu_draw false, no Skia). Desktop sets it.
+	// The scale of the desktop's person (Desktop::_R5AdoptScale()).
+			void				SetChosenScale(float scale);
+	// False where Painter draws: Safe mode, gpu_draw false, no Skia.
+			bool				CanScale() const;
+	// The chosen scale, 1 where the desktop cannot be scaled now.
 			float				WantedScale() const;
 	// The same without a pause: the scale once it is over.
 			float				ResumeScale() const;
@@ -652,6 +655,7 @@ private:
 	volatile int32				fStrength;
 	// display scaling: pixels per logical unit, for the effects' lengths
 			float				fScale;
+			float				fChosenScale;
 	int32						fDarkGlass;
 			BRegion				fGenericDamage;
 			bool				fEffectsLogged;
