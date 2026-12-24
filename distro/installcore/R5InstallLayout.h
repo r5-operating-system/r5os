@@ -48,10 +48,10 @@
 	"(docs/design/INSTALLER.md, section 16).\n"
 #define R5_RECOVERY_MARKER_TEXT			"R5 Operating System recovery partition\n"
 
-/*!	The installer's EFI partition (kEFISize) and smallest R5
+/*!	The installer's EFI partition (kInstallEFISize) and smallest R5
 	(install_minimum_floor()) in DiskList.cpp.
 */
-#define R5_INSTALL_EFI_SIZE				(256LL * 1024 * 1024)
+#define R5_INSTALL_EFI_SIZE				(300LL * 1024 * 1024)
 #define R5_INSTALL_MINIMUM_FLOOR		(4LL * 1024 * 1024 * 1024)
 
 /*!	Every partition starts and ends on 1 MiB. */

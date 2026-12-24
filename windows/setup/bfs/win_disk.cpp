@@ -40,6 +40,7 @@ struct DiskWindow {
 	char		path[64];
 	int64_t		start;
 	int64_t		end;
+	uint32_t	sectorSize;
 };
 
 struct OpenDisk {
@@ -163,7 +164,15 @@ r5_win_set_disk_window(const char* path, int64_t start, int64_t end)
 	strcpy(sWindow.path, path);
 	sWindow.start = start;
 	sWindow.end = end;
+	sWindow.sectorSize = 0;
 	return 0;
+}
+
+
+extern "C" uint32_t
+r5_win_disk_sector_size(void)
+{
+	return sWindow.sectorSize;
 }
 
 
@@ -243,6 +252,7 @@ r5_disk_open(const char* path, int openMode)
 	disk.start = sWindow.start;
 	disk.end = sWindow.end;
 	disk.sectorSize = sectorSize;
+	sWindow.sectorSize = sectorSize;
 	disk.bounce = bounce;
 	return fd;
 }

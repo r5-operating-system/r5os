@@ -38,6 +38,11 @@ int		r5_win_set_disk_window(const char* path, int64_t start, int64_t end);
 */
 int		r5_win_disk_guard_test(const char* path);
 
+/*!	The sector size of the disk of the window, 0 before the disk was opened
+	once (r5_win_disk_guard_test() opens it).
+*/
+uint32_t	r5_win_disk_sector_size(void);
+
 #ifdef __cplusplus
 }
 #endif
