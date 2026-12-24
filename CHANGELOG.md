@@ -12,6 +12,35 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-23 - BFS: a disk that refuses the log or metadata makes the volume read-only
+
+**Problem.** BFS went on when the disk refused a write to its log. The end of the log moved to an entry that was not on the disk, so a crash after that would replay old data. A metadata block that could not be written ended in a kernel panic, "no space in log after sync", as soon as the log was full ([#5847](https://github.com/r5-operating-system/r5os/issues/5847)). Found by reading the code in a review of #5808; not seen on a real disk.
+
+**What changed.** `docs/KERNEL.md`, "BFS on a disk that refuses writes", describes the rules.
+
+- Both writes to the log are checked, short ones too. When one fails, the end of the log does not move and the transaction stays open, so its owner can undo it.
+- When the log or the superblock cannot be written, or the log is full and cannot be emptied, the volume becomes read-only and the log says why. There is no panic. What is in the log stays valid for the next mount.
+- `sync` no longer loses the error of the log when the blocks after it could be written. Making a new BFS volume fails when its log cannot be written.
+- `FlushLogAndLockJournal()` and `Lock()` leave the journal in the right state after an error.
+- At an unmount after a failed write, the block cache could still call the journal that was already deleted. It cannot anymore.
+- When the last older entry was written at the same moment as a new one was added, the superblock could say that the log was empty. The end of the log and the list of entries now change together.
+- A volume that became read-only can be unmounted without force. An unmount after a lost folder or file no longer panics ("inode still around"), nor does one after an undone change to a block that an older transaction could not write, and a file that could not be made no longer keeps the volume busy. Making a new volume that fails after its first folder does not panic there either ([#5866](https://github.com/r5-operating-system/r5os/issues/5866)): it returns the error.
+- A file that could not be removed stays a normal file. Its blocks could be freed before.
+- With a full log, the journal first writes all older blocks that can be written, and only then gives up.
+- `fsync()` returns the error after the journal has stopped, and the boot block cannot be written anymore then.
+- `fs_shell`, the tool that makes BFS images on the build computer, could lose an open transaction when it emptied a full log, and skip others (`hash_remove_current()`, from Haiku). The new test found this. The kernel has a different table.
+- After an error the log flusher waits before it tries again. It used to try without a pause.
+
+**Chosen path.** The idea is that of Linux's jbd2: stop the journal, keep what is in it, refuse changes. No code was taken. A transaction is refused when it is done and not when it starts: most callers in BFS do not check whether it started, and would use a null pointer.
+
+**Limits.** An unmount without force is refused as long as a metadata block cannot be written and the volume is not read-only yet, and also when the journal stops during that unmount; the next one works. One bad block also fails the write of the metadata next to it ([#5877](https://github.com/r5-operating-system/r5os/issues/5877)). One failed write to the log is enough; there is no second try, also not for a USB disk that comes back. Changes that were done but not in the log yet are lost, and `sync` says so. When a bad metadata block is still bad at the next mount, the volume is read-only then too. Errors of the drive's own write cache are still ignored, and `fsync()` on BFS does not write the log ([#5864](https://github.com/r5-operating-system/r5os/issues/5864)). While a bad block keeps the start of the log in place, a replay can write an old metadata block over a newer file ([#5863](https://github.com/r5-operating-system/r5os/issues/5863)). A batch that is split can log an unfinished change ([#5862](https://github.com/r5-operating-system/r5os/issues/5862)).
+
+The compile check of a pull request now leaves `src/tools/fs_shell` out: it tried to build a FUSE tool there that R5 does not use, and the host test already builds the rest.
+
+**Mistake on the way.** The first version still panicked at an unmount after a failed write to the log. The test did not see it, because `fs_shell` ignored the listeners of a transaction. It calls them now. The independent review found this. A second review found another panic, new in this change: the block cache only freed what is left of old changes when it may still write, and a volume that became read-only may not. The host test cannot show that one, because `fs_shell` has its own block cache.
+
+**Tested.** The host test of BFS (`scripts/quality/host-tests.py`) has nine new cases, with AddressSanitizer: `bfs_shell` on a disk that refuses the log, writes only half of it, or refuses the superblock, one metadata block (also with a full log), or the log of a new volume, and on one where making a folder, making a file or removing a file fails halfway. It uses the real journal code with the simple block cache of `fs_shell`, not the one of the kernel. All eleven BFS tests pass together with the cleanup of `Volume::Initialize()` below, now without an exception for leaks. By hand: with a write error on the boot block or the superblock, making a volume reports the error; with the old `Inode.cpp` the same test stops in the panic. In QEMU, on a disk that refuses a block of the log: the volume becomes read-only, new folders fail with "Read-only file system", files can still be read, and it unmounts without force once nobody uses it. After mounting it again `checkfs` finds nothing wrong. A USB disk that was removed while folders were made, three times, became read-only too, and nothing stopped. **Not tested:** real hardware.
+
 ## 2026-12-23 - Disks with 4096-byte sectors: installing, starting and FAT
 
 **Problem.** Found by reading the code (installer audit, finding 5, and two reviews of the first fix).

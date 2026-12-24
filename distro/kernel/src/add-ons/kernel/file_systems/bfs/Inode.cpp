@@ -150,9 +150,6 @@ public:
 			status_t		Keep(fs_vnode_ops* vnodeOps, uint32 publishFlags);
 
 private:
-	static	void			_TransactionListener(int32 id, int32 event,
-								void* _inode);
-
 			Transaction*	fTransaction;
 			block_run		fRun;
 			Inode*			fInode;
@@ -322,25 +319,21 @@ InodeAllocator::Keep(fs_vnode_ops* vnodeOps, uint32 publishFlags)
 			publishFlags);
 	}
 
-	if (status == B_OK) {
-		cache_add_transaction_listener(volume->BlockCache(), fTransaction->ID(),
-			TRANSACTION_ABORTED, &_TransactionListener, fInode);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (status == B_OK && !volume->IsInitializing()
+		&& (publishFlags & BFS_DO_NOT_PUBLISH_VNODE) == 0) {
+		// when the transaction fails after all, Inode::TransactionDone()
+		// makes the vnode go away
+		fInode->fCreatedInTransaction = true;
 	}
+	// SPDX-SnippetEnd
 
 	fTransaction = NULL;
 	fInode = NULL;
 
 	return status;
-}
-
-
-/*static*/ void
-InodeAllocator::_TransactionListener(int32 id, int32 event, void* _inode)
-{
-	Inode* inode = (Inode*)_inode;
-
-	if (event == TRANSACTION_ABORTED)
-		panic("transaction %d aborted, inode %p still around!\n", (int)id, inode);
 }
 
 
@@ -514,6 +507,11 @@ Inode::Inode(Volume* volume, ino_t id)
 	rw_lock_init(&fGapLock, "bfs inode gap");
 	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "bfs inode small data");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCreatedInTransaction = false;
+	// SPDX-SnippetEnd
 
 	if (UpdateNodeFromDisk() != B_OK) {
 		// TODO: the error code gets eaten
@@ -553,6 +551,11 @@ Inode::Inode(Volume* volume, Transaction& transaction, ino_t id, mode_t mode,
 	rw_lock_init(&fGapLock, "bfs inode gap");
 	// SPDX-SnippetEnd
 	recursive_lock_init(&fSmallDataLock, "bfs inode small data");
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fCreatedInTransaction = false;
+	// SPDX-SnippetEnd
 
 	NodeGetter node(volume);
 	status_t status = node.SetToWritable(transaction, this, true);
@@ -3250,11 +3253,35 @@ Inode::StreamCompletelyInsideAllowedRange(bool& inRange) const
 void
 Inode::TransactionDone(bool success)
 {
-	if (!success) {
-		// Revert any changes made to the cached bfs_inode
-		// TODO: return code gets eaten
-		UpdateNodeFromDisk();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	bool created = fCreatedInTransaction;
+	fCreatedInTransaction = false;
+
+	if (success)
+		return;
+
+	if (created) {
+		// This inode does not exist, and its block may belong to something
+		// else. Others may still have the vnode: it goes with the last
+		// reference, and must not free any blocks then.
+		Node().flags |= HOST_ENDIAN_TO_BFS_INT32(INODE_DONT_FREE_SPACE);
+		remove_vnode(fVolume->FSVolume(), ID());
+		return;
 	}
+
+	bool wasDeleted = IsDeleted();
+
+	// Revert any changes made to the cached bfs_inode
+	// TODO: return code gets eaten
+	UpdateNodeFromDisk();
+
+	if (wasDeleted && !IsDeleted()) {
+		// The removal failed, so the last reference must not free the blocks
+		unremove_vnode(fVolume->FSVolume(), ID());
+	}
+	// SPDX-SnippetEnd
 }
 
 

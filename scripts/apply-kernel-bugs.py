@@ -318,6 +318,8 @@ def install_kernel_sources() -> None:
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.cpp",
         "src/add-ons/kernel/network/protocols/bluetooth/l2cap/l2cap_signal.h",
         "src/add-ons/kernel/file_systems/bfs/Volume.cpp",
+        # R5: a volume whose log cannot be written becomes read-only (#5847)
+        "src/add-ons/kernel/file_systems/bfs/Volume.h",
         # R5: a corrupt B+tree node size is rejected (GitHub #1719)
         "src/add-ons/kernel/file_systems/bfs/BPlusTree.cpp",
         "src/add-ons/kernel/drivers/disk/usb/usb_disk/usb_disk.cpp",
@@ -953,6 +955,8 @@ def install_airos_storage() -> None:
         "src/add-ons/kernel/partitioning_systems/gpt/Header.h",
         "src/add-ons/kernel/partitioning_systems/gpt/gpt.cpp",
         "src/tools/fs_shell/block_cache.cpp",
+        # R5: removing an entry while walking the table lost others (#5847)
+        "src/tools/fs_shell/hash.cpp",
         "src/add-ons/kernel/file_systems/packagefs/indices/LastModifiedIndex.cpp",
         "src/add-ons/kernel/file_systems/packagefs/kernel_interface.cpp",
         "src/add-ons/kernel/file_systems/packagefs/util/TwoKeyAVLTree.h",
