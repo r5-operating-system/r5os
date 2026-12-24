@@ -577,7 +577,8 @@ InfoTile::_ReloadIcon()
 void
 InfoTile::MessageReceived(BMessage* message)
 {
-	if (message->what == B_FONTS_UPDATED) {
+	if (message->what == B_FONTS_UPDATED
+		|| message->what == B_SCREEN_CHANGED) {
 		_ReloadIcon();
 		Invalidate();
 	}
@@ -853,7 +854,8 @@ DeviceCard::_ReloadIcon()
 void
 DeviceCard::MessageReceived(BMessage* message)
 {
-	if (message->what == B_FONTS_UPDATED) {
+	if (message->what == B_FONTS_UPDATED
+		|| message->what == B_SCREEN_CHANGED) {
 		_ReloadIcon();
 		Invalidate();
 	}

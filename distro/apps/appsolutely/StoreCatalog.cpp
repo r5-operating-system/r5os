@@ -6,6 +6,8 @@
 
 #include "StoreCatalog.h"
 
+#include "StoreViews.h"
+
 #include <Bitmap.h>
 #include <Directory.h>
 #include <Entry.h>
@@ -360,12 +362,7 @@ StoreCatalog::Icon(Model& model, const BString& name, float side)
 		return NULL;
 	}
 
-	BBitmap* copy = new(std::nothrow) BBitmap(holder->Bitmap());
-	if (copy != NULL && copy->InitCheck() != B_OK) {
-		delete copy;
-		return NULL;
-	}
-	return copy;
+	return store_copy_bitmap(holder->Bitmap());
 }
 
 

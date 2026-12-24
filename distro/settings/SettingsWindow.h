@@ -36,6 +36,7 @@ public:
 
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
+	virtual	void				ScreenChanged(BRect frame, color_space space);
 
 			SettingsContext*	Context() const { return fContext; }
 			void				ModulesLoaded();

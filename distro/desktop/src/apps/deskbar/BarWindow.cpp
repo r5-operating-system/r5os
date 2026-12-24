@@ -58,6 +58,7 @@ All rights reserved.
 #include <MenuItem.h>
 #include <MessageFilter.h>
 #include <MessagePrivate.h>
+#include <R5Icons.h>
 #include <Screen.h>
 
 #include <DeskbarPrivate.h>
@@ -115,6 +116,12 @@ TBarWindow::TBarWindow()
 	fBarView(NULL),
 	fMenusShown(0)
 {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fIconScale = r5_sharp_scale();
+// SPDX-SnippetEnd
+
 	desk_settings* settings = fBarApp->Settings();
 	if (settings->alwaysOnTop)
 		SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
@@ -368,6 +375,18 @@ TBarWindow::ScreenChanged(BRect size, color_space depth)
 
 	SetSizeLimits();
 	if (fBarView != NULL) {
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// another scale of the desktop: UpdatePlacement() below gives the
+		// buttons copies of these icons
+		if (fIconScale != r5_sharp_scale()) {
+			fIconScale = r5_sharp_scale();
+			fBarApp->RenewIcons();
+			if (fBarView->BarMenuBar() != NULL)
+				fBarView->BarMenuBar()->RenewIcons();
+		}
+// SPDX-SnippetEnd
 		fBarView->DragRegion()->CalculateRegions();
 		fBarView->UpdatePlacement();
 // SPDX-SnippetBegin

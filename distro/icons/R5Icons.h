@@ -375,9 +375,21 @@ status_t r5_bitmap_set_sharp(BBitmap* bitmap, BBitmap* sharp);
 // since. It belongs to the bitmap; do not write into it.
 const BBitmap* r5_bitmap_sharp(const BBitmap* bitmap);
 
+// Gives `to` a copy of the sharp picture of `from`, a bitmap with the same
+// pixels: after an ImportBits(), or after a change of the scale, when a
+// program made its icon again and keeps the bitmap other threads may be
+// drawing. B_BAD_VALUE when the pixels are not the same; then nothing changes.
+status_t r5_bitmap_copy_sharp(const BBitmap* from, BBitmap* to);
+
 // A copy of `bitmap` with a copy of its sharp picture, or NULL. The caller
 // deletes it. For a view that keeps a bitmap of its own.
 BBitmap* r5_bitmap_copy(const BBitmap* bitmap);
+
+// As r5_bitmap_copy(), with `change` called for every pixel (blue, green, red,
+// alpha) of the copy and of its sharp picture: a gray or a faded icon.
+// B_RGBA32 only; NULL for another color space.
+BBitmap* r5_bitmap_copy_changed(const BBitmap* bitmap,
+	void (*change)(uint8* pixel, void* data), void* data);
 
 
 #endif

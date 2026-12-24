@@ -31,6 +31,7 @@
 #include <Deskbar.h>
 #include <LayoutUtils.h>
 #include <Message.h>
+#include <R5Icons.h>
 #include <R5UI.h>
 #include <String.h>
 #include <Window.h>
@@ -953,11 +954,9 @@ BScreenArrangement::SetScreenBitmap(int32 id, const BBitmap* bitmap)
 		return B_NO_MEMORY;
 	BBitmap* copy = NULL;
 	if (bitmap != NULL) {
-		copy = new(std::nothrow) BBitmap(bitmap);
-		if (copy == NULL || copy->InitCheck() != B_OK) {
-			delete copy;
+		copy = r5_bitmap_copy(bitmap);
+		if (copy == NULL)
 			return B_NO_MEMORY;
-		}
 	}
 	for (uint32 index = 0; index < fData->pictures.size(); index++) {
 		if (fData->pictures[index].id != id)

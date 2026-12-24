@@ -107,6 +107,7 @@ namespace BPrivate {
 #include <String.h>
 #include <WindowInfo.h>
 #include <R5Admin.h>
+#include <R5Icons.h>
 #include <R5UI.h>
 #include <pwd.h>
 #include <unistd.h>
@@ -1723,8 +1724,12 @@ TBarApp::AddTeam(team_id team, uint32 flags, const char* sig, entry_ref* ref)
 			BList* tList = new BList(*(barInfo->teams));
 			message.AddPointer("teams", tList);
 
-			BBitmap* icon = new BBitmap(barInfo->icon);
-			ASSERT(icon);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// with its sharp picture (display scaling); NULL draws none
+			BBitmap* icon = r5_bitmap_copy(barInfo->icon);
+// SPDX-SnippetEnd
 
 			message.AddPointer("icon", icon);
 
@@ -1849,6 +1854,77 @@ TBarApp::QuitPreferencesWindow()
 		fPreferencesWindow = NULL;
 	}
 }
+
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// The team's icon once more, in the size of `icon`, for its sharp picture.
+static void
+renew_team_icon(const char* signature, BBitmap* icon)
+{
+	if (icon == NULL)
+		return;
+	BBitmap fresh(icon->Bounds(), B_RGBA32);
+	if (fresh.InitCheck() != B_OK)
+		return;
+	icon_size size = (icon_size)(icon->Bounds().IntegerWidth() + 1);
+	status_t status = B_ERROR;
+	app_info appInfo;
+	if (be_roster->GetAppInfo(signature, &appInfo) == B_OK) {
+		BFile file(&appInfo.ref, B_READ_ONLY);
+		BAppFileInfo appMime(&file);
+		status = appMime.GetIcon(&fresh, size);
+	}
+	if (status != B_OK)
+		status = BMimeType(B_APP_MIME_TYPE).GetIcon(&fresh, size);
+	if (status == B_OK)
+		r5_bitmap_copy_sharp(&fresh, icon);
+}
+
+
+/*!	The desktop has another scale (docs/design/SCALING.md): the icons that
+	are kept get the sharp picture for it. The bitmaps themselves stay, since
+	menus and the switcher point at them.
+*/
+void
+TBarApp::RenewIcons()
+{
+	BAutolock autolock(sSubscriberLock);
+	if (!autolock.IsLocked())
+		return;
+
+	for (int32 i = 0; i < sBarTeamInfoList.CountItems(); i++) {
+		BarTeamInfo* barInfo = (BarTeamInfo*)sBarTeamInfoList.ItemAt(i);
+		bool cached = false;
+		for (int32 j = 0; j < kIconCacheCount; j++) {
+			renew_team_icon(barInfo->sig, barInfo->iconCache[j]);
+			if (barInfo->iconCache[j] == barInfo->icon)
+				cached = true;
+		}
+		if (!cached)
+			renew_team_icon(barInfo->sig, barInfo->icon);
+	}
+
+	for (int32 i = 0; i < sWindowIconCache.CountItems(); i++) {
+		WindowIconCache* winCache = (WindowIconCache*)sWindowIconCache.ItemAt(i);
+		size_t size;
+		const uint8* data = (const uint8*)AppResSet()->FindResource(
+			B_VECTOR_ICON_TYPE, winCache->id, &size);
+		if (data == NULL)
+			continue;
+		for (int32 j = 0; j < kWindowIconCacheCount; j++) {
+			BBitmap* icon = winCache->iconCache[j];
+			if (icon == NULL)
+				continue;
+			BBitmap fresh(icon->Bounds(), B_RGBA32);
+			if (fresh.InitCheck() == B_OK
+				&& BIconUtils::GetVectorIcon(data, size, &fresh) == B_OK)
+				r5_bitmap_copy_sharp(&fresh, icon);
+		}
+	}
+}
+// SPDX-SnippetEnd
 
 
 status_t
@@ -2081,7 +2157,7 @@ BarTeamInfo::BarTeamInfo(const BarTeamInfo &info)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	icon(info.icon != NULL ? new BBitmap(*info.icon) : NULL)
+	icon(r5_bitmap_copy(info.icon))
 // SPDX-SnippetEnd
 {
 	_Init();
@@ -2131,7 +2207,7 @@ WindowIconCache::WindowIconCache(int32 id, BBitmap* icon)
 WindowIconCache::WindowIconCache(const WindowIconCache &cache)
 	:
 	id(cache.id),
-	icon(new BBitmap(*cache.icon))
+	icon(r5_bitmap_copy(cache.icon))
 {
 	_Init();
 }

@@ -193,6 +193,7 @@ private:
 			BPath				fPath;
 			BBitmap*			fIcon;
 			float				fIconSide;
+			float				fIconScale;
 			float				fBaselineOffset;
 };
 
@@ -206,6 +207,7 @@ TranslatorItem::TranslatorItem(translator_id id, const char* name,
 	fPath(path),
 	fIcon(NULL),
 	fIconSide(0.0f),
+	fIconScale(1.0f),
 	fBaselineOffset(0.0f)
 {
 }
@@ -220,12 +222,14 @@ TranslatorItem::~TranslatorItem()
 void
 TranslatorItem::_LoadIcon(float side)
 {
-	if (fIcon != NULL && fabsf(fIconSide - side) < 0.5f)
+	if (fIcon != NULL && fabsf(fIconSide - side) < 0.5f
+		&& fIconScale == r5_sharp_scale())
 		return;
 
 	delete fIcon;
 	fIcon = NULL;
 	fIconSide = side;
+	fIconScale = r5_sharp_scale();
 
 	if (fPath.InitCheck() == B_OK)
 		fIcon = r5_file_icon_bitmap(fPath.Path(), side);
@@ -344,6 +348,14 @@ TranslatorListView::TranslatorListView(const char* name, BHandler* dropTarget)
 void
 TranslatorListView::MessageReceived(BMessage* message)
 {
+	if (message->what == B_SCREEN_CHANGED) {
+		// the items make their icons for the scale of the desktop
+		BFont font;
+		GetFont(&font);
+		for (int32 i = 0; i < CountItems(); i++)
+			ItemAt(i)->Update(this, &font);
+		Invalidate();
+	}
 	if (message->what == B_SIMPLE_DATA) {
 		fDragHover = false;
 		Invalidate();

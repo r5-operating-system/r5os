@@ -183,6 +183,11 @@ public:
 			BBitmap*				FetchTeamIcon(team_id team, int32 size);
 			BBitmap*				FetchWindowIcon(bool local = true,
 										bool minimized = false);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			void					RenewIcons();
+// SPDX-SnippetEnd
 
 private:
 			void					AddTeam(team_id team, uint32 flags,

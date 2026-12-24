@@ -162,6 +162,20 @@ TBarMenuBar::TBarMenuBar(BRect frame, const char* name, TBarView* barView)
 	TDeskbarMenu* beMenu = new TDeskbarMenu(barView);
 	TBarWindow::SetDeskbarMenu(beMenu);
 
+	BBitmap* icon = _DeskbarIcon();
+	fDeskbarMenuItem = new TBarMenuTitle(0.0f, 0.0f, icon, beMenu, fBarView);
+	AddItem(fDeskbarMenuItem);
+}
+
+
+TBarMenuBar::~TBarMenuBar()
+{
+}
+
+
+BBitmap*
+TBarMenuBar::_DeskbarIcon()
+{
 	BBitmap* icon = NULL;
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
@@ -195,15 +209,23 @@ TBarMenuBar::TBarMenuBar(BRect frame, const char* name, TBarView* barView)
 		fSymbolWidth = icon->Bounds().Width() + 1 + 2 * R5Deskbar::Size(3);
 #endif
 // SPDX-SnippetEnd
-
-	fDeskbarMenuItem = new TBarMenuTitle(0.0f, 0.0f, icon, beMenu, fBarView);
-	AddItem(fDeskbarMenuItem);
+	return icon;
 }
 
 
-TBarMenuBar::~TBarMenuBar()
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void
+TBarMenuBar::RenewIcons()
 {
+	if (fDeskbarMenuItem != NULL)
+		fDeskbarMenuItem->RenewIcon(_DeskbarIcon());
+	if (fAppListMenuItem != NULL)
+		fAppListMenuItem->RenewIcon(FetchTeamIcon());
+	Invalidate();
 }
+// SPDX-SnippetEnd
 
 
 void

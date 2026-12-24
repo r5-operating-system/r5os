@@ -1982,6 +1982,18 @@ SettingsWindow::_SelectSidebar(const char* moduleId)
 }
 
 
+/*!	The desktop may have another scale: the icons of the window are made
+	again, sharp for it. The page hears B_SCREEN_CHANGED itself.
+*/
+void
+SettingsWindow::ScreenChanged(BRect frame, color_space space)
+{
+	BWindow::ScreenChanged(frame, space);
+	_ReloadIcons();
+	r5_button_set_lock(fLock, !fLockOpen, fLockButtonHeight);
+}
+
+
 void
 SettingsWindow::_ReloadIcons()
 {

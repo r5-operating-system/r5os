@@ -1564,6 +1564,27 @@ r5_bitmap_sharp(const BBitmap* bitmap)
 }
 
 
+status_t
+r5_bitmap_copy_sharp(const BBitmap* from, BBitmap* to)
+{
+	if (from == NULL || to == NULL || !from->IsValid() || !to->IsValid()
+		|| from->ColorSpace() != to->ColorSpace()
+		|| from->BytesPerRow() != to->BytesPerRow()
+		|| from->BitsLength() != to->BitsLength()
+		|| memcmp(from->Bits(), to->Bits(), from->BitsLength()) != 0)
+		return B_BAD_VALUE;
+
+	const BBitmap* sharp = r5_bitmap_sharp(from);
+	BBitmap* copy = NULL;
+	if (sharp != NULL) {
+		copy = new(std::nothrow) BBitmap(*sharp);
+		if (copy == NULL)
+			return B_NO_MEMORY;
+	}
+	return r5_bitmap_set_sharp(to, copy);
+}
+
+
 BBitmap*
 r5_bitmap_copy(const BBitmap* bitmap)
 {
@@ -1576,9 +1597,45 @@ r5_bitmap_copy(const BBitmap* bitmap)
 		delete copy;
 		return NULL;
 	}
+	if (r5_sharp_scale() != 1.0f)
+		r5_bitmap_copy_sharp(bitmap, copy);
+	return copy;
+}
+
+
+static BBitmap*
+copy_changed(const BBitmap* bitmap, void (*change)(uint8*, void*), void* data)
+{
+	BBitmap* copy = new(std::nothrow) BBitmap(*bitmap,
+		bitmap->Flags() & ~B_BITMAP_ACCEPTS_VIEWS);
+	if (copy == NULL || copy->InitCheck() != B_OK) {
+		delete copy;
+		return NULL;
+	}
+	int32 width = copy->Bounds().IntegerWidth() + 1;
+	int32 height = copy->Bounds().IntegerHeight() + 1;
+	for (int32 y = 0; y < height; y++) {
+		uint8* pixel = (uint8*)copy->Bits() + y * copy->BytesPerRow();
+		for (int32 x = 0; x < width; x++, pixel += 4)
+			change(pixel, data);
+	}
+	return copy;
+}
+
+
+BBitmap*
+r5_bitmap_copy_changed(const BBitmap* bitmap,
+	void (*change)(uint8* pixel, void* data), void* data)
+{
+	if (bitmap == NULL || change == NULL || !bitmap->IsValid()
+		|| bitmap->ColorSpace() != B_RGBA32)
+		return NULL;
+	BBitmap* copy = copy_changed(bitmap, change, data);
+	if (copy == NULL || r5_sharp_scale() == 1.0f)
+		return copy;
 	const BBitmap* sharp = r5_bitmap_sharp(bitmap);
 	if (sharp != NULL) {
-		BBitmap* sharpCopy = new(std::nothrow) BBitmap(*sharp);
+		BBitmap* sharpCopy = copy_changed(sharp, change, data);
 		if (sharpCopy != NULL)
 			r5_bitmap_set_sharp(copy, sharpCopy);
 	}

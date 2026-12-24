@@ -60,6 +60,12 @@ public:
 
 	void SetContentSize(float width, float height);
 	void Draw();
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// takes `icon`, the same picture for another scale of the desktop
+	void RenewIcon(const BBitmap* icon);
+// SPDX-SnippetEnd
 
 	status_t Invoke(BMessage* message);
 // SPDX-SnippetBegin

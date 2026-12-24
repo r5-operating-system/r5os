@@ -97,6 +97,7 @@ private:
 	BBitmap* fArchiveMark;
 	dev_t fArchiveMarkDevice;
 	float fArchiveMarkSide;
+	float fArchiveMarkScale;
 		// the mark of a window on an archive: the mini icon of its type,
 		// made for that volume and that size, and drawn by this view only
 // SPDX-SnippetEnd

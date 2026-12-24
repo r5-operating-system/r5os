@@ -42,6 +42,11 @@ All rights reserved.
 
 #include "Navigator.h"
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include <Button.h>
+// SPDX-SnippetEnd
 #include <ControlLook.h>
 #include <TextControl.h>
 #include <Window.h>
@@ -148,6 +153,35 @@ BNavigator::Draw(BRect updateRect)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+/*!	The arrows, sharp for the scale the desktop has now. */
+void
+BNavigator::_RenewIcons()
+{
+	static const struct {
+		uint32	command;
+		int32	resource;
+	} kIcons[] = {
+		{ kNavigatorCommandBackward, R_ResBackNav },
+		{ kNavigatorCommandForward, R_ResForwNav },
+		{ kNavigatorCommandUp, R_ResUpNav }
+	};
+	const BRect iconRect(BPoint(0, 0), be_control_look->ComposeIconSize(20));
+	for (size_t i = 0; i < B_COUNT_OF(kIcons); i++) {
+		BButton* button = FindButton(kIcons[i].command);
+		if (button == NULL)
+			continue;
+		BBitmap icon(iconRect, B_RGBA32);
+		if (GetTrackerResources()->GetIconResource(kIcons[i].resource,
+				B_MINI_ICON, &icon) == B_OK)
+			button->SetIcon(&icon);
+	}
+}
+// SPDX-SnippetEnd
+
+
 void
 BNavigator::MessageReceived(BMessage* message)
 {
@@ -171,6 +205,15 @@ BNavigator::MessageReceived(BMessage* message)
 		case kNavigatorCommandSetFocus:
 			fLocation->MakeFocus();
 			break;
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case B_SCREEN_CHANGED:
+			_RenewIcons();
+			BToolBar::MessageReceived(message);
+			break;
+// SPDX-SnippetEnd
 
 		default:
 		{
