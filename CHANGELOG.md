@@ -27,6 +27,30 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - **Limits:** a gap of 4 GiB or more was not tested (the QEMU card is 16 MiB). A folder customised on a real Windows machine was not tried; the seed plants the same attribute.
 - **Tested:** `scripts/exfat-write-test.sh` in WSL on this worktree: driver test and bounds test clean; the rest did not run because `mkfs.exfat` is not installed. `exfat_host` (with the new seed) and `exfat-guest.c` compile on the host. Not built into an image, no QEMU, no hardware: the lead builds.
 
+## 2026-12-24 - Graphics: the desktop keeps working after a GPU hang
+
+**Problem.** After one GPU hang the desktop left the GPU for the rest of the session, on AMD and on Intel. After two hangs on Intel app_server crashed and the desktop stopped in the debugger ([#5907](https://github.com/r5-operating-system/r5os/issues/5907)).
+
+**Cause of the crash.** `Painter::Bounds()` computed `width() - 1` on AGG's unsigned width. A window without a buffer has the width 0, so its bounds were 4294967295 wide, every region was inside them, and `DrawingEngine::FillRegion()` wrote through a NULL row.
+
+**Cause of leaving the GPU.**
+
+- AMD: libdrm gives every device of a program the same open file. After a reset the kernel makes no context for that file any more, and app_server keeps its old device, so `vkCreateDevice` failed for the restart every time.
+- Both: one hang is reported by several threads. A report that came after the restart was counted against the new device and used up the next step of the ladder. A drawing run that the ladder itself had stopped was reported as the failure "draw".
+- The compositor also took things along to the new device: the frame it was waiting for, "the GPU is busy", and the buffers of a compare (`gpu_debug`).
+- A restart that ended on Lavapipe did not count as Skia CPU, so a failure there tried Skia CPU once more.
+
+**What changed.**
+
+- A Painter without a buffer has no bounds and fills nothing. A buffer that cannot be used no longer leaves the one before in place, and a clip region set in between is used. `ReadBitmap()` and `CopyRect()` had the same subtraction and now stop when the buffer has no pixels.
+- Each failure names the device it happened on; one of an earlier device is logged and dropped. The rule stays: one restart, then Skia CPU, then Painter.
+- libdrm 2.4.134-12: a new device does not share an open file that a reset lost.
+- The log tells the causes apart: who saw the failure and on which device, why the GPU did not come back, and the result of `vkCreateDevice`.
+
+**Tested.** On the host, with the real `Painter.cpp` (`scripts/test-painter-detached.sh`): the old file fails five of the six cases, one with a segment violation; the new file passes all six. The libdrm host test gets a file of its own after a reset; without the patch it gets the lost one. The changed app_server files compile with the cross compiler. **In QEMU (lead, 24 Dec 2026):** the five forced failures of `scripts/gpu-ladder-guest.sh` all pass: the desktop goes on, on Skia CPU or on Painter, without a crash. **Not tested:** staying on the GPU after a hang, on AMD or Intel; that needs a GPU.
+
+**Limits.** The Intel log does not show whether the new device failed as well after the first hang. If it did, the log now says so (`device 1`).
+
 ## 2026-12-24 - Settings, Discovery: FTP, SSH and Telnet are in the list again (#5911)
 
 **Problem.** The list "Shared from this computer" was empty. The log said for each add-on in `add-ons/Network Settings` that `BNetworkSettingsAddOn` could not be found, so none of them was loaded.

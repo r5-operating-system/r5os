@@ -30,6 +30,8 @@ patches = [
     "haiku-meson.patch",
     # M11 step 3b: amdgpu_bo_import takes the size from BO_IMPORT.
     "haiku-import-size.patch",
+    # #5907: a new device does not share an open file a GPU reset lost.
+    "haiku-lost-device.patch",
 ]
 for name in patches:
     patch = here / "patches" / name

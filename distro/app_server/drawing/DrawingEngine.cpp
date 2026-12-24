@@ -1395,6 +1395,14 @@ DrawingEngine::ReadBitmap(ServerBitmap* bitmap, bool drawCursor, BRect bounds)
 	RenderingBuffer* buffer = fGraphicsCard->FrontBuffer();
 	if (buffer == NULL)
 		return B_ERROR;
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #5907: a window's buffer without pixels has the width 0; unsigned,
+	// "Width() - 1" is 4294967295
+	if (buffer->InitCheck() != B_OK)
+		return B_ERROR;
+	// SPDX-SnippetEnd
 
 	BRect clip(0, 0, buffer->Width() - 1, buffer->Height() - 1);
 	bounds = bounds & clip;
@@ -1456,6 +1464,14 @@ DrawingEngine::CopyRect(BRect src, int32 xOffset, int32 yOffset) const
 	// TODO: assumes drawing buffer is 32 bits (which it currently always is)
 	BRect dst;
 	RenderingBuffer* buffer = fGraphicsCard->DrawingBuffer();
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	// #5907: as in ReadBitmap(). A window that scrolled while it had no
+	// pixels copied from and to a NULL row.
+	if (buffer != NULL && buffer->InitCheck() != B_OK)
+		return dst;
+	// SPDX-SnippetEnd
 	if (buffer) {
 		BRect clip(0, 0, buffer->Width() - 1, buffer->Height() - 1);
 
