@@ -54,14 +54,12 @@ status_t	exfat_write(fs_volume* volume, fs_vnode* vnode, void* cookie,
 				off_t pos, const void* buffer, size_t* length);
 status_t	exfat_write_pages(fs_volume* volume, fs_vnode* vnode, void* cookie,
 				off_t pos, const iovec* vecs, size_t count, size_t* numBytes);
-status_t	exfat_device_transfer(Volume* volume, Inode* inode, off_t pos,
-				const iovec* vecs, size_t count, size_t* numBytes, bool write);
 status_t	exfat_commit(fs_volume* volume, fs_vnode* vnode);
 status_t	exfat_fsync(fs_volume* volume, fs_vnode* vnode, bool dataOnly);
 status_t	exfat_sync_volume(fs_volume* volume);
 status_t	exfat_set_file_size(Inode* inode, off_t size);
-void		exfat_zero_past_valid(Inode* inode, off_t pos, const iovec* vecs,
-				size_t count, size_t bytes);
+status_t	exfat_read_file(Volume* volume, Inode* inode, off_t pos,
+				const iovec* vecs, size_t count, size_t* numBytes);
 // SPDX-SnippetEnd
 
 
@@ -328,20 +326,10 @@ exfat_read_pages(fs_volume* _volume, fs_vnode* _node, void*,
 		return B_BAD_VALUE;
 
 	// SPDX-SnippetBegin
-	// SPDX-SnippetCopyrightText: 2026 R5OS Contributors
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	off_t start = pos;
-	size_t bytes = *_numBytes;
-	inode->ReadLock();
-	status_t status = exfat_device_transfer(volume, inode, pos, vecs, count,
-		&bytes, false);
-	if (status == B_OK) {
-		*_numBytes = bytes;
-		exfat_zero_past_valid(inode, start, vecs, count, bytes);
-	}
-	inode->ReadUnlock();
+	return exfat_read_file(volume, inode, pos, vecs, count, _numBytes);
 	// SPDX-SnippetEnd
-	return status;
 }
 
 
@@ -562,7 +550,8 @@ exfat_open(fs_volume* /*_volume*/, fs_vnode* _node, int openMode,
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// CheckPermissions() above already refused write access to a read-only
-	// file; the attribute is not checked again here, as in exfat_write().
+	// file, except for root; the attribute is not checked again here, as in
+	// exfat_write().
 	if ((openMode & O_TRUNC) != 0 && inode->IsFile() && inode->Size() != 0) {
 		if ((openMode & O_ACCMODE) == O_RDONLY)
 			return B_NOT_ALLOWED;
@@ -581,6 +570,12 @@ exfat_open(fs_volume* /*_volume*/, fs_vnode* _node, int openMode,
 		if (status != B_OK)
 			return status;
 	}
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if (inode->FileCache() == NULL)
+		cookie->open_mode &= ~O_NOCACHE;
+	// SPDX-SnippetEnd
 
 	cookieDeleter.Detach();
 	*_cookie = cookie;
@@ -624,6 +619,13 @@ exfat_free_cookie(fs_volume* _volume, fs_vnode* _node, void* _cookie)
 
 	if (inode->Size() != cookie->last_size)
 		notify_stat_changed(volume->ID(), -1, inode->ID(), B_STAT_SIZE);
+
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	if ((cookie->open_mode & O_NOCACHE) != 0)
+		file_cache_enable(inode->FileCache());
+	// SPDX-SnippetEnd
 
 	delete cookie;
 	return B_OK;

@@ -256,6 +256,11 @@ publish_new(Volume* volume, Inode* directory, const exfat_node* created,
 		cookie->open_mode = openMode & EXFAT_OPEN_MODE_USER_MASK;
 		cookie->last_size = inode->Size();
 		cookie->last_notification = system_time();
+		// exfat_free_cookie() turns the cache on again.
+		if ((openMode & O_NOCACHE) != 0 && (inode->FileCache() == NULL
+				|| file_cache_disable(inode->FileCache()) != B_OK)) {
+			cookie->open_mode &= ~O_NOCACHE;
+		}
 		*_cookie = cookie;
 	}
 	if (_id != NULL)
@@ -1168,7 +1173,7 @@ zero_to(Volume* volume, Inode* inode, off_t end)
 }
 
 
-/*!	Writes data of the file to the disk.
+/*!	Writes data of the file, from kernel memory, to the disk.
 
 	exFAT keeps one valid length for a file, and everything behind it reads as
 	zeros. Data that is written behind it, through mmap() or by a write() past
@@ -1224,6 +1229,157 @@ write_data(Volume* volume, Inode* inode, off_t pos, const iovec* vecs,
 }
 
 
+static void
+zero_past_valid(Inode* inode, off_t pos, const iovec* vecs, size_t count,
+	size_t bytes)
+{
+	off_t valid = inode->ValidSize();
+	size_t skip = 0;
+	if (pos < valid) {
+		if (pos + (off_t)bytes <= valid)
+			return;
+		skip = (size_t)(valid - pos);
+	}
+	size_t left = bytes - skip;
+	size_t index = 0;
+	size_t offset = 0;
+	while (index < count && skip > 0) {
+		size_t room = vecs[index].iov_len - offset;
+		if (skip < room) {
+			offset += skip;
+			skip = 0;
+			break;
+		}
+		skip -= room;
+		offset = 0;
+		index++;
+	}
+	while (index < count && left > 0) {
+		size_t room = vecs[index].iov_len - offset;
+		size_t piece = room < left ? room : left;
+		memset((uint8*)vecs[index].iov_base + offset, 0, piece);
+		left -= piece;
+		offset = 0;
+		index++;
+	}
+}
+
+
+static status_t
+read_data(Volume* volume, Inode* inode, off_t pos, const iovec* vecs,
+	size_t count, size_t* _numBytes)
+{
+	inode->ReadLock();
+	status_t status = exfat_device_transfer(volume, inode, pos, vecs, count,
+		_numBytes, false);
+	if (status == B_OK)
+		zero_past_valid(inode, pos, vecs, count, *_numBytes);
+	inode->ReadUnlock();
+	return status;
+}
+
+
+static bool
+has_user_memory(const iovec* vecs, size_t count)
+{
+	for (size_t i = 0; i < count; i++) {
+		if (IS_USER_ADDRESS(vecs[i].iov_base))
+			return true;
+	}
+	return false;
+}
+
+
+/*!	The memory of a program gets here when the file cache is passed by: with
+	O_NOCACHE, and for 64 KiB or more when memory is low. The kernel may only
+	touch it with user_memcpy(), so the data goes through a buffer. It is
+	copied while the inode is not locked for the transfer: that can read a page
+	of this same file, when the program mapped it.
+*/
+static status_t
+transfer_user(Volume* volume, Inode* inode, off_t pos, const iovec* vecs,
+	size_t count, size_t* _numBytes, bool write)
+{
+	size_t todo = *_numBytes;
+	*_numBytes = 0;
+	size_t bufferSize = 64 * 1024;
+	if (bufferSize > todo)
+		bufferSize = todo;
+	if (bufferSize == 0)
+		return B_OK;
+	uint8* buffer = (uint8*)malloc(bufferSize);
+	if (buffer == NULL && bufferSize > B_PAGE_SIZE) {
+		bufferSize = B_PAGE_SIZE;
+		buffer = (uint8*)malloc(bufferSize);
+	}
+	if (buffer == NULL)
+		return B_NO_MEMORY;
+
+	status_t status = B_OK;
+	size_t index = 0;
+	size_t offset = 0;
+	size_t total = 0;
+	while (total < todo && index < count) {
+		if (offset >= vecs[index].iov_len) {
+			index++;
+			offset = 0;
+			continue;
+		}
+		size_t length = vecs[index].iov_len - offset;
+		if (length > todo - total)
+			length = todo - total;
+		if (length > bufferSize)
+			length = bufferSize;
+		uint8* memory = (uint8*)vecs[index].iov_base + offset;
+		bool user = IS_USER_ADDRESS(memory);
+		if (write) {
+			if (!user)
+				memcpy(buffer, memory, length);
+			else if (user_memcpy(buffer, memory, length) != B_OK)
+				status = B_BAD_ADDRESS;
+			if (status != B_OK)
+				break;
+		}
+		iovec vec;
+		vec.iov_base = buffer;
+		vec.iov_len = length;
+		size_t done = length;
+		status = write
+			? write_data(volume, inode, pos + (off_t)total, &vec, 1, &done)
+			: read_data(volume, inode, pos + (off_t)total, &vec, 1, &done);
+		if (status != B_OK)
+			break;
+		if (!write) {
+			if (!user)
+				memcpy(memory, buffer, done);
+			else if (user_memcpy(memory, buffer, done) != B_OK)
+				status = B_BAD_ADDRESS;
+			if (status != B_OK)
+				break;
+		}
+		total += done;
+		offset += done;
+		if (done < length)
+			break;
+	}
+	free(buffer);
+	*_numBytes = total;
+	return status;
+}
+
+
+status_t
+exfat_read_file(Volume* volume, Inode* inode, off_t pos, const iovec* vecs,
+	size_t count, size_t* _numBytes)
+{
+	if (has_user_memory(vecs, count)) {
+		return transfer_user(volume, inode, pos, vecs, count, _numBytes,
+			false);
+	}
+	return read_data(volume, inode, pos, vecs, count, _numBytes);
+}
+
+
 status_t
 exfat_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 	off_t pos, const iovec* vecs, size_t count, size_t* _numBytes)
@@ -1235,6 +1391,10 @@ exfat_write_pages(fs_volume* _volume, fs_vnode* _node, void*,
 	if (inode->Map() == NULL)
 		return B_BAD_VALUE;
 
+	if (has_user_memory(vecs, count)) {
+		return transfer_user(volume, inode, pos, vecs, count, _numBytes,
+			true);
+	}
 	return write_data(volume, inode, pos, vecs, count, _numBytes);
 }
 
@@ -1360,40 +1520,4 @@ exfat_sync_volume(fs_volume* _volume)
 {
 	Volume* volume = (Volume*)_volume->private_volume;
 	return volume->SyncDisk();
-}
-
-
-void
-exfat_zero_past_valid(Inode* inode, off_t pos, const iovec* vecs, size_t count,
-	size_t bytes)
-{
-	off_t valid = inode->ValidSize();
-	size_t skip = 0;
-	if (pos < valid) {
-		if (pos + (off_t)bytes <= valid)
-			return;
-		skip = (size_t)(valid - pos);
-	}
-	size_t left = bytes - skip;
-	size_t index = 0;
-	size_t offset = 0;
-	while (index < count && skip > 0) {
-		size_t room = vecs[index].iov_len - offset;
-		if (skip < room) {
-			offset += skip;
-			skip = 0;
-			break;
-		}
-		skip -= room;
-		offset = 0;
-		index++;
-	}
-	while (index < count && left > 0) {
-		size_t room = vecs[index].iov_len - offset;
-		size_t piece = room < left ? room : left;
-		memset((uint8*)vecs[index].iov_base + offset, 0, piece);
-		left -= piece;
-		offset = 0;
-		index++;
-	}
 }

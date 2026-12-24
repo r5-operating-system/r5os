@@ -11,7 +11,7 @@ accelerant, and the machine stopped in KDL (#5293). The rule is in
 docs/GRAPHICS.md, "Kernel access to mapped VRAM and the aperture (SMAP)".
 
 The check reads the kernel side of distro/ (add-ons/kernel, system/kernel,
-headers/private/kernel, libs/compat) and, per directory, follows three
+headers/private/kernel, libs/compat) and, per directory, follows four
 kinds of user address:
 
 - area     the address of an area created with B_READ_AREA or
@@ -22,6 +22,11 @@ kinds of user address:
 - ioctl    the buffer of an ioctl or control hook (a function named
            *ioctl* or *control* with an op code and a void* buffer).
 - syscall  the pointer arguments of a _user_*() system call.
+- iovec    vecs[i].iov_base of an iovec parameter in a file system. The
+           read_pages() and write_pages() hooks normally get pages of the
+           file cache, but with O_NOCACHE, and for 64 KiB or more when
+           memory is low, file_cache.cpp passes on the buffer of the
+           program (exFAT, 24 Dec 2026).
 
 The address is followed through assignments (a local, a struct field of
 the same directory), through a function that returns it, and into a
@@ -162,7 +167,7 @@ class Function:
 @dataclass
 class Taint:
 	why: str
-	kind: str  # area, ioctl, syscall
+	kind: str  # area, ioctl, syscall, iovec
 
 
 @dataclass
@@ -483,6 +488,10 @@ class Directory:
 		if sep == "(" and len(parts) == 2:
 			return self.calls.get(parts[0][1])
 		if sep in (".", "->"):
+			if last == "iov_base" and self.is_iovec_param(function,
+					parts[0][1]):
+				return Taint(f"the vecs of {function.name}() can be the "
+					"memory of a program (O_NOCACHE, low memory)", "iovec")
 			return self.fields.get(last)
 		if len(parts) == 1 and not function.define:
 			key = self.local_key(function, last)
@@ -492,6 +501,12 @@ class Directory:
 				return None
 			return taint
 		return None
+
+	@staticmethod
+	def is_iovec_param(function: Function, name: str) -> bool:
+		return "/add-ons/kernel/file_systems/" in function.path and any(
+			param == name and re.search(r"\biovec\b.*\*$", kind)
+			for kind, param in function.params)
 
 	def expr_taint(self, function: Function, expr: str, at: int | None = None):
 		"""Taint when expr is a tainted address, or that address plus an
