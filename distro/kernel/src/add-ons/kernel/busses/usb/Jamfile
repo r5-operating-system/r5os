@@ -1,0 +1,41 @@
+SubDir HAIKU_TOP src add-ons kernel busses usb ;
+
+SubDirC++Flags -fno-rtti ;
+
+UsePrivateKernelHeaders ;
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# USB_video.h includes lendian_bitfield.h
+UsePrivateHeaders drivers ;
+# SPDX-SnippetEnd
+UseHeaders [ FDirName $(HAIKU_TOP) src add-ons kernel bus_managers usb ] ;
+
+KernelAddon <usb>uhci :
+	uhci.cpp
+	uhci_rh.cpp
+	: libusb.a
+	: uhci.rdef
+	;
+
+KernelAddon <usb>ohci :
+	ohci.cpp
+	ohci_rh.cpp
+	: libusb.a
+	: ohci.rdef
+	;
+
+KernelAddon <usb>ehci :
+	ehci.cpp
+	ehci_rh.cpp
+	: libusb.a
+	: ehci.rdef
+	;
+
+KernelAddon <usb>xhci :
+	xhci.cpp
+	xhci_rh.cpp
+	: libusb.a
+	: xhci.rdef
+	;
+
