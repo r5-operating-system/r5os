@@ -12,6 +12,14 @@ Older entries are in `docs/changelog/`, one file per ISO week (Monday to Sunday)
 - [2026-W44](docs/changelog/2026-W44.md): 2026-10-26 to 2026-11-01, 2 entries
 <!-- changelog-archive: end -->
 
+## 2026-12-24 - Screen saver: Leaves is gone
+
+**Problem.** The screen saver Leaves lets the leaf of Haiku's logo fall down the screen. R5 does not use Haiku's logo.
+
+**What changed.** `scripts/apply-settings.py` takes Leaves out of the list of screen savers in the image. Its source stays in `haiku/`. For somebody who had chosen Leaves, the screen goes black instead, and Settings › Screen saver shows Blackness: that is what both already do for a saver that is not installed.
+
+**Not tested yet:** no image was built with it.
+
 ## 2026-12-24 - Kernel: sleep and wake (S3), round 1, off by default
 
 **Problem.** R5 cannot sleep ([#3568](https://github.com/r5-operating-system/r5os/issues/3568), Haiku #19487). This round builds the generic S3 path of `docs/POWER.md`, section 6, and the part that QEMU can prove. Nothing changes for users: it is off, and Settings, the lid and the power button do not offer Sleep.
