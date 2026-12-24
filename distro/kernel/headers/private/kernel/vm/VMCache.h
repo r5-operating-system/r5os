@@ -173,6 +173,7 @@ public:
 			// SPDX-License-Identifier: MIT
 			status_t			WriteModified(
 									class PageWriteFailures* failures = NULL);
+			void				WaitForRemovedPages();
 			bool				HasUnwrittenPages();
 			void				GiveUpWriting();
 			// SPDX-SnippetEnd

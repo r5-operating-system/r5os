@@ -1858,6 +1858,30 @@ file_cache_sync(void* _cacheRef)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+extern "C" struct VMCache*
+file_cache_vm_cache(void* _cacheRef)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	return ref != NULL ? ref->cache : NULL;
+}
+
+
+extern "C" void
+file_cache_wait_for_removed_pages(void* _cacheRef)
+{
+	file_cache_ref* ref = (file_cache_ref*)_cacheRef;
+	if (ref == NULL)
+		return;
+
+	AutoLocker<VMCache> locker(ref->cache);
+	ref->cache->WaitForRemovedPages();
+}
+// SPDX-SnippetEnd
+
+
 extern "C" status_t
 file_cache_read(void* _cacheRef, off_t offset, void* buffer,
 	size_t* _size)

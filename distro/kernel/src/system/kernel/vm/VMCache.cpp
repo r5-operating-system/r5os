@@ -848,6 +848,12 @@ VMCache::FreeRemovedPage(vm_page* page)
 	AssertLocked();
 
 	fRemovedBusyPages.Remove(page);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	NotifyPageEvents(page, PAGE_EVENT_NOT_BUSY);
+		// for WaitForRemovedPages()
+	// SPDX-SnippetEnd
 	vm_page_free(this, page);
 }
 
@@ -1114,6 +1120,27 @@ VMCache::WriteModified(PageWriteFailures* failures)
 /*!	Whether the cache has pages the disk does not have, or that are being
 	written (or read) right now.
 */
+/*!	Waits for the pages that Resize() took out of the cache while they were
+	being written (or read). Nobody finds them in the cache any more, but their
+	old contents are still on the way to the disk. If the file grows again and
+	is written at the same place, that write can come first, and the old one
+	goes over it. So a file system calls this after it made a file shorter, and
+	before anybody can make it longer again.
+	The cache must be locked; it is unlocked while this waits. The caller must
+	not hold a lock that writing or reading a page needs, or the write never
+	ends; and nobody else may make the file shorter meanwhile, or this waits for
+	those pages too.
+*/
+void
+VMCache::WaitForRemovedPages()
+{
+	AssertLocked();
+
+	while (vm_page* page = fRemovedBusyPages.Head())
+		WaitForPageEvents(page, PAGE_EVENT_NOT_BUSY, true);
+}
+
+
 bool
 VMCache::HasUnwrittenPages()
 {
