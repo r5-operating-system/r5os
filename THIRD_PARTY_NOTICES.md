@@ -112,6 +112,12 @@ Location: `distro/kernel/src/system/kernel/smp.cpp`.
 
 The file stays Haiku's, MIT, copyright the authors named in it. `find_free_message()` processes this CPU's own pending inter-processor messages while it waits with interrupts already off, ported from RenkuOS (RenkuOS/Source, MIT) commit `c0f681f521`, copyright 2026 Alan Shearer. R5 declares the existing `find_free_message_interrupts_disabled()` before it instead of moving that function. The lines are in SPDX snippets with that copyright, MIT. `scripts/apply-kernel-bugs.py` copies the file as before.
 
+### Area split fix from RenkuOS
+
+Location: `distro/kernel/src/system/kernel/vm/vm.cpp` and `distro/kernel/headers/private/kernel/vm/VMArea.h`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. `cut_area()` keeps the part behind a cut mapped, and wired ranges are looked up again after a split, ported from RenkuOS (RenkuOS/Source, MIT) commit `962d652ec4` (#837), copyright 2026 Ian Dumych. The lines are in SPDX snippets with that copyright, MIT. `scripts/apply-kernel-bugs.py` copies the files as before.
+
 ### Network stack fixes from open RenkuOS pull requests
 
 Location: `distro/rest/src/add-ons/kernel/network` (`stack/net_socket.cpp`, `stack/net_buffer.cpp`, `stack/interfaces.cpp`, `stack/datalink.cpp`, `protocols/tcp/TCPEndpoint.cpp`, `protocols/ipv4/ipv4.cpp`, `protocols/ipv6/ipv6.cpp`, `datalink_protocols/ipv6_datagram/ipv6_datagram.cpp`).

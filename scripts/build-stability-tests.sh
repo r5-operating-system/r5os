@@ -90,6 +90,10 @@
 #   setlocale_stress               setlocale(), numbers from streams and
 #                                  strcoll() from several threads (GitHub
 #                                  #5620, scripts/setlocale-race-guest.sh)
+#   unmap_read_stress              memory unmapped in one thread while
+#                                  others read a file into memory behind
+#                                  it (GitHub #5916,
+#                                  scripts/unmap-read-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -209,6 +213,8 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/sigprof_threads_test" \
 	"$WIN/distro/tests/kernel/sigprof_threads_test.cpp" \
 	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -o "$OUT/unmap_read_stress" \
+	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
