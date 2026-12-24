@@ -17,7 +17,8 @@ They are drawn on Haiku's floor axes with scripts/floor_icon.py.
 	python3 scripts/generate-program-icons.py          write the icons
 	python3 scripts/generate-program-icons.py --check  fail when one differs
 
-The Bluetooth icon is also that of the bluetooth_server.
+The board of Bluetooth also stands before the bluetooth_server
+(generate-server-icons.py).
 """
 from __future__ import annotations
 
@@ -163,7 +164,7 @@ def music_collection() -> bytes:
 BOARD_W, BOARD_H, BOARD_D, BOARD_R = 40.0, 38.0, 6.0, 9.0
 
 
-def board(sign) -> bytes:
+def board(sign, line=floor.OUTLINE) -> bytes:
 	"""A standing blue board with round corners; sign(at) draws on it, x to
 	the right and y down from its upper left corner."""
 	fl = floor.Floor((43.0, 61.5))
@@ -178,7 +179,7 @@ def board(sign) -> bytes:
 
 	front = [at(*p) for p in shape]
 	parts = [(fl.cast([(W - x, v, H - y) for x, y in shape for v in (0, D)]), SHADOW),
-		(floor.grow(floor.hull(front + [at(x, y, D) for x, y in shape]), floor.OUTLINE), BLACK)]
+		(floor.grow(floor.hull(front + [at(x, y, D) for x, y in shape]), line), BLACK)]
 	# the sides the viewer sees, one piece for the light and one for the dark
 	for lit, colour in ((True, BOARD_LIT), (False, BOARD_DARK)):
 		edge = [p for p in _seen_edge(shape) if p[2] == lit]
@@ -248,8 +249,8 @@ def wifi() -> bytes:
 	return board(_wifi_sign)
 
 
-def bluetooth() -> bytes:
-	return board(_bluetooth_sign)
+def bluetooth(line=floor.OUTLINE) -> bytes:
+	return board(_bluetooth_sign, line)
 
 
 # --- writing ----------------------------------------------------------------------
@@ -263,8 +264,6 @@ ICONS = (
 	(wifi, "distro/wifi/app/WiFi.rdef", None, "The Wi-Fi sign on a blue board"),
 	(bluetooth, "distro/bluetooth/app/Bluetooth.rdef",
 		"haiku/src/preferences/bluetooth/Bluetooth.rdef", "The Bluetooth sign on a blue board"),
-	(bluetooth, "distro/bluetooth/server/bluetooth_server.rdef", None,
-		"The Bluetooth sign on a blue board"),
 )
 
 

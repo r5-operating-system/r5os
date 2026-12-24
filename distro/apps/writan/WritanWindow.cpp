@@ -196,7 +196,9 @@ public:
 	{
 		if (fPage < 0 || fPage >= fLayout.CountPages())
 			return;
-		fLayout.DrawText(this, fPage, fLayout.PageAt(fPage).frame.LeftTop());
+		BPoint offset = fLayout.PageAt(fPage).frame.LeftTop();
+		fLayout.DrawWatermark(this, fPage, offset);
+		fLayout.DrawText(this, fPage, offset);
 	}
 
 private:
@@ -243,6 +245,7 @@ write_preview(BFile& file, const DocumentLayout& layout)
 		view->SetScale(scale);
 		view->SetHighColor(255, 255, 255);
 		view->FillRect(page);
+		layout.DrawWatermark(view, 0);
 		layout.DrawText(view, 0);
 		view->SetScale(1);
 		view->SetOrigin(0, 0);

@@ -605,6 +605,12 @@ NetServer::MessageReceived(BMessage* message)
 			break;
 		}
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		case kMsgStartWatchingServices:
+		case kMsgStopWatchingServices:
+// SPDX-SnippetEnd
 		case kMsgIsServiceRunning:
 		{
 			// Forward the message to the handler that can answer it
@@ -1584,11 +1590,24 @@ NetServer::_ConfigureIPv6LinkLocal(const char* name)
 void
 NetServer::_StartServices()
 {
-	BHandler* services = new (std::nothrow) Services(fSettings.Services());
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	Services* services = new (std::nothrow) Services();
 	if (services != NULL) {
 		AddHandler(services);
 		fServices = BMessenger(services);
+
+		// Only now, with the handler in this looper: a service that is on and
+		// gives up at once (sshd) could not be reported before. Called
+		// directly, so the services are started when this returns.
+		if (services->InitCheck() == B_OK) {
+			BMessage update = fSettings.Services();
+			update.what = kMsgUpdateServices;
+			services->MessageReceived(&update);
+		}
 	}
+// SPDX-SnippetEnd
 }
 
 

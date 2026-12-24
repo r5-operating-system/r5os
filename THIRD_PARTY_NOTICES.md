@@ -10,7 +10,7 @@ The preferences wrench on Settings page icons and home cards is Haiku’s unmodi
 
 The seven boot-progress icons are unmodified Haiku drawings, MIT, copyright Haiku, Inc. and its contributors: Kernel, Harddisk_Development, Devices, Harddisk, Virtual_Memory, Config_Folder, and Window. The SVGs and the list are in `distro/artwork/boot_splash/icons-src/`. `SOURCES.md` names each file. The 308×80 strip is built from renders of those SVGs.
 
-The Back, Forward, Up, and Home pictures in `libr5icons.so` are unmodified HVIF from Haiku’s `src/kits/tracker/TrackerIcons.rdef` (`R_ResBackNav`, `R_ResForwNav`, `R_ResUpNav`, `R_HomeDirIcon`), and since 9 Dec 2026 the mail folder, queries folder and Trash (`R_MailDirIcon`, `R_QueryDirIcon`, `R_TrashIcon`). The bytes live in `distro/icons/standard_icons.inc`. The Open Tracker notice is `distro/icons/TRACKER_ICON_NOTICE.txt`. The open and closed locks are unmodified HVIF of Haiku’s `Action_Login` and `Action_Logout` artwork. The bytes live in `distro/icons/lock_icons.inc`. The MIT notice is `distro/icons/HAIKU_ICON_NOTICE.txt`. Since 10 Dec 2026 the icons of the standard folders (`distro/icons/user_folder_icons.inc`) are Tracker's folder from `R_HomeDirIcon` with an unmodified Haiku icon as a badge (Haiku's PDF document icon without its flag, and the `File_Image_3`, `File_Video` and `File_Audio` artwork in `distro/icons/haiku-file-icons/`); both notices apply. The Shared folder (23 Dec 2026) is that folder with two people drawn by R5. The C++ around them is MIT (`docs/LICENSING.md`), so any application can link the library. The picture bytes keep their own notices. Those pictures do not get the preferences wrench. Settings does not read Tracker’s private resources at run time. `r5_button_set_lock()` is the public call that puts one of those locks on a button.
+The Back, Forward, Up, and Home pictures in `libr5icons.so` are unmodified HVIF from Haiku’s `src/kits/tracker/TrackerIcons.rdef` (`R_ResBackNav`, `R_ResForwNav`, `R_ResUpNav`, `R_HomeDirIcon`), and since 9 Dec 2026 the mail folder, queries folder and Trash (`R_MailDirIcon`, `R_QueryDirIcon`, `R_TrashIcon`). The bytes live in `distro/icons/standard_icons.inc`. The Open Tracker notice is `distro/icons/TRACKER_ICON_NOTICE.txt`. The open and closed locks are unmodified HVIF of Haiku’s `Action_Login` and `Action_Logout` artwork. The bytes live in `distro/icons/lock_icons.inc`. The MIT notice is `distro/icons/HAIKU_ICON_NOTICE.txt`. Since 10 Dec 2026 the icons of the standard folders (`distro/icons/user_folder_icons.inc`) are Tracker's folder from `R_HomeDirIcon` with an unmodified Haiku icon as a badge (Haiku's PDF document icon without its flag, and the `File_Image_3` and `File_Audio` artwork in `distro/icons/haiku-file-icons/`); both notices apply. The Shared folder (23 Dec 2026) is that folder with two people drawn by R5, and Videos has a clapperboard drawn by R5. The C++ around them is MIT (`docs/LICENSING.md`), so any application can link the library. The picture bytes keep their own notices. Those pictures do not get the preferences wrench. Settings does not read Tracker’s private resources at run time. `r5_button_set_lock()` is the public call that puts one of those locks on a button.
 
 Sendan (`distro/apps/sendan`) carries two pieces of Haiku Mail, both under the Open Tracker License, copyright Be Incorporated: the toolbar pictures of `src/apps/mail/pictures.rdef`, unmodified, in `MailIcons.rdef` (notice `distro/apps/sendan/MAIL_ICON_NOTICE.txt`), and the HTML-to-text filter of `src/apps/mail/Content.cpp` in `HtmlToText.cpp`, with its license header kept and R5's changes as MIT snippets. The rest of Sendan is MIT.
 
@@ -112,6 +112,12 @@ Location: `distro/kernel/src/system/kernel/smp.cpp`.
 
 The file stays Haiku's, MIT, copyright the authors named in it. `find_free_message()` processes this CPU's own pending inter-processor messages while it waits with interrupts already off, ported from RenkuOS (RenkuOS/Source, MIT) commit `c0f681f521`, copyright 2026 Alan Shearer. R5 declares the existing `find_free_message_interrupts_disabled()` before it instead of moving that function. The lines are in SPDX snippets with that copyright, MIT. `scripts/apply-kernel-bugs.py` copies the file as before.
 
+### Area split fix from RenkuOS
+
+Location: `distro/kernel/src/system/kernel/vm/vm.cpp` and `distro/kernel/headers/private/kernel/vm/VMArea.h`.
+
+The files stay Haiku's, MIT, copyright the authors named in each file. `cut_area()` keeps the part behind a cut mapped, and wired ranges are looked up again after a split, ported from RenkuOS (RenkuOS/Source, MIT) commit `962d652ec4` (#837), copyright 2026 Ian Dumych. The lines are in SPDX snippets with that copyright, MIT. `scripts/apply-kernel-bugs.py` copies the files as before.
+
 ### Network stack fixes from open RenkuOS pull requests
 
 Location: `distro/rest/src/add-ons/kernel/network` (`stack/net_socket.cpp`, `stack/net_buffer.cpp`, `stack/interfaces.cpp`, `stack/datalink.cpp`, `protocols/tcp/TCPEndpoint.cpp`, `protocols/ipv4/ipv4.cpp`, `protocols/ipv6/ipv6.cpp`, `datalink_protocols/ipv6_datagram/ipv6_datagram.cpp`).
@@ -126,6 +132,8 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 
 - USB: `5a1e9550bd`, `28f3ef5220`, `c789852c7e`, `9374737478`, `6ffd082b8e`, `f777809185`, `543afa4435`, `d99d9b790c`, `5b4534820b`, `ca8c222049`, `cf1e6e4667`, and `2fc51456e3` for `xhci_isochronous.h` only (copyright 2026 Michael Spanier, MIT, its own header kept).
 - Storage: `f6e18c647c`, `6f2ecb2909`, `29fad9d87c`, `414c36d11b`, `fac533c64f`, `6a49147411`, `5a348a5291` (UDF block-size fallback).
+- Intel display (`distro/graphics/src/add-ons/accelerants/intel_extreme`): `d0235114cc` (copyright 2026 Michael Spanier and Ian) and `ab50d5051b` (copyright 2026 Andrea Bernardi); with Haiku `32e15a42c8` (MIT).
+- Monitor data (`distro/graphics/src/add-ons/accelerants/common/create_display_modes.cpp`): `9c5ea08390` (copyright 2026 Akakor).
 - Virtio: `b2ab3f6a02`, `5ab36413dd`, `b277828cf7`.
 - Network: `c661e7e8e8`, `b381984d56`, `db14653c97`, `6ef458411a`, `a30bcf446e`, `6ca99e503c`, `49198d35c8`, `40b4de98f5`, `7e33c614ae`, `aa77dace05`, `dbc37bfa94`, `89c02f568d`, `6acfbd175d`, `ca6f9600ae`, `8d791fb501`, `3a9e209c1a`, `6e438c2fa1`.
 - Idle, I2C and scheduler (`cpu.cpp`, `cpu.h`, `x86_cstates.cpp`, `acpi_cpuidle.cpp`, `scheduler.cpp`, `locks/lock.cpp`, `thread.cpp`, `thread_types.h`, `busses/i2c/pch`, and an R5 copy of `drivers/nvmm/nvmm_haiku.cpp` in `distro/rest`): single commits `a432cb2650`, `3fc13fe606`, `72cee9ae21`, `0aed7ba4c7`, `97066a1940`, `3b17b584a2`, `75322b3ca0`, `3478475dfe` by Akakor (GitHub `12akakor`). The stuck-bus recovery in `pch_i2c_transfer.cpp` follows the idea of `b7f0b646e1` by Alan Shearer, written for R5's own transfer code (R5 snippet).
@@ -133,11 +141,20 @@ The files stay Haiku's, MIT, copyright the authors named in each file; the `libn
 
 Authors, as their commits give them: atomozero, jmgasper, David Beckman, wainohito, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Ian (idumych), Michael Spanier and Akakor. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-3-Clause `libnvme` files. `scripts/apply-kernel-bugs.py` copies the kernel files that had no R5 copy before.
 
+### exFAT driver
+
+Location: `distro/kernel/src/add-ons/kernel/file_systems/exfat`.
+
+The Haiku files keep their MIT headers; R5's own files (`exfat_update.cpp`, `exfat_vfs.cpp`, `exfat_transfer.cpp` and others) are MIT, copyright R5 Operating System Contributors. Two parts come from others:
+
+- From RenkuOS (RenkuOS/Source, MIT), pull request 1309, copyright 2026 Akakor (GitHub `12akakor`): the block bounds check in `exfat_store_read()` and `exfat_store_write()` (`Volume.cpp`, commit `a6f0f36ea2`). The checks of the on-disk metadata (boot sector, geometry, FAT and directory entries) in `DirectoryIterator.cpp`, `DirectoryIterator.h` and `Volume.cpp` follow RenkuOS commit `35f5845182`, copyright 2026 Janos Szenfner. Those lines are in SPDX snippets with that copyright, MIT.
+- `civil_from_days()` in `exfat_update.cpp` is Howard Hinnant's date algorithm from "chrono-Compatible Low-Level Date Algorithms" (https://howardhinnant.github.io/date_algorithms.html), which he donated to the public domain. It is marked in an SPDX snippet.
+
 ### NVMM fixes from RenkuOS
 
 Location: `distro/rest/src/add-ons/kernel/drivers/nvmm` (`nvmm.c`, `nvmm_os.h`, `nvmm_haiku.cpp`, `x86/nvmm_x86_svm.c`, `x86/nvmm_x86_vmx.c`) and `distro/kernel/headers/private/kernel/vm/VMAddressSpace.h`.
 
-`nvmm.c`, `nvmm_os.h` and the `x86` files keep their BSD-2-Clause header (copyright Maxime Villard and The DragonFly Project); `nvmm_haiku.cpp` and `VMAddressSpace.h` stay Haiku's, MIT. Ported from RenkuOS (RenkuOS/Source, MIT): merged commits `2f0a4f36` (#1234), `964f44a4` (#1224), `3fe3625b` (#1226), `56c9aaef` and `1ab63904`, copyright 2026 Alan Shearer; open pull requests #1617 (`6e5837bb`) and #1684 (`dc691b6c`, and the destroy of `a7f32b9b`), copyright 2026 Lionel Touati. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-2-Clause files. Two lines are Haiku's own commits as RenkuOS carries them (`8f96442cb9`, `6956f1e7bd`, Augustin Cavalier), in snippets with copyright Haiku, Inc., MIT. Design and the list: `docs/design/RENKU-VIRT-1706.md`.
+`nvmm.c`, `nvmm_os.h`, `nvmm_internal.h` (only R5's lines for sleep are new there) and the `x86` files keep their BSD-2-Clause header (copyright Maxime Villard and The DragonFly Project); `nvmm_haiku.cpp` and `VMAddressSpace.h` stay Haiku's, MIT. Ported from RenkuOS (RenkuOS/Source, MIT): merged commits `2f0a4f36` (#1234), `964f44a4` (#1224), `3fe3625b` (#1226), `56c9aaef` and `1ab63904`, copyright 2026 Alan Shearer; open pull requests #1617 (`6e5837bb`) and #1684 (`dc691b6c`, and the destroy of `a7f32b9b`), copyright 2026 Lionel Touati. Those lines are in SPDX snippets with that copyright, MIT, also inside the BSD-2-Clause files. Two lines are Haiku's own commits as RenkuOS carries them (`8f96442cb9`, `6956f1e7bd`, Augustin Cavalier), in snippets with copyright Haiku, Inc., MIT. Design and the list: `docs/design/RENKU-VIRT-1706.md`.
 
 ### PCI segments
 
@@ -326,6 +343,12 @@ The files are Haiku's (MIT, and NewOS where the file says so), the FreeBSD msdos
 - SMB symbolic links: `b167698`.
 
 The snippets are MIT, like the files. `scripts/apply-kernel-bugs.py` copies the files (`install_airos_storage()` for the ones that are new in `distro/`).
+
+### Sleep and wake from air/OS
+
+Location, under `distro/kernel/`: `headers/os/drivers/ACPI.h`; `headers/private/kernel/` (`arch/x86/descriptors.h`, `arch/x86/ioapic.h`, `cpu.h`, `real_time_clock.h`, `thread_types.h`); `src/system/boot/platform/efi/arch/x86/arch_smp.cpp`; `src/system/kernel/` (`arch/x86/r5_suspend.cpp`, `arch/x86/64/r5_suspend_asm.S`, `arch/x86/64/descriptors.cpp`, `arch/x86/arch_cpu.cpp`, `arch/x86/ioapic.cpp`, `cpu.cpp`, `signal.cpp`, `device_manager/device_manager.cpp`); `src/add-ons/kernel/bus_managers/` (`acpi`, `pci`, `ps2`, `usb/usb_private.h`); `src/add-ons/kernel/busses/usb/xhci.cpp` and `xhci.h`; `src/add-ons/kernel/drivers/disk/nvme` (`nvme_disk.cpp`, `libnvme/nvme.h`, `libnvme/nvme_ctrlr.c`); `src/libs/compat/freebsd_network/driver.c`. Under `distro/rest/`: `src/add-ons/kernel/bus_managers/pci/pci.h` and `src/system/kernel/real_time_clock.cpp`.
+
+`r5_suspend.cpp` and `r5_suspend_asm.S` are based on air/OS's (airos-works/haiku) `arch_suspend.cpp` and `suspend.S` by jmgasper, with the header "Copyright 2026, Haiku, Inc.", MIT; the header stays, and R5's changes are copyright 2026 R5 Operating System Contributors, MIT. The other files are Haiku's (MIT, and NewOS where the file says so) and libnvme (BSD-3-Clause, its own headers). Copyright the authors named in each file; the headers stay. The changes are air/OS commits by jmgasper, MIT, marked `2026 jmgasper` in SPDX snippets, in the R5 commits that name them with `Ported-from:`: `3ccc672604`, `44ed654981`, `240e1f126b`, `b26f8fe7c7`, `ce52f4a607`, `2539f12eb4`, `25abe7f153`, `1db94b093f`, `02237ee0`, `ddcb1d7b`, `204bdc38`, `a18b7823`, `c25db3b`. The snippets are MIT. Where air/OS changed a file more than once, R5 read it as of `c728a7e888`. The order of a sleep (`r5_sleep.cpp`), the virtio parts, the AHCI part, the QEMU graphics part and the programs' part are R5's own, MIT. `scripts/apply-kernel-bugs.py` and `apply-rest-native.py` copy the files.
 
 ### Page writer runs and cached read copy, from air/OS
 
@@ -624,6 +647,8 @@ Writan, the R5 word processor, and its translators (`docs/WRITAN.md`). Writan, `
 | Document icons for text, RTF, ODT and DOCX files (`distro/mime_db`, `distro/artwork/writan-document-*.hvif`): Haiku's PDF document icon without its flag, with an R5 label | Copyright Haiku, Inc.; label 2026 R5OS Contributors | MIT |
 | Icon of `.hpkg` packages (`distro/mime_db/application/x-vnd.haiku-package`): the three blocks of Haiku's application icon in front of R5's box | Copyright Haiku, Inc.; box 2026 R5 Operating System Contributors | MIT |
 | Icons of archives (ZIP, 7Z, RAR and nine others, `distro/mime_db/application`): Haiku's folder in a color, with R5's letters | Copyright Haiku, Inc.; letters 2026 R5 Operating System Contributors | MIT |
+| Icons of Backgrounds and Input: R5's drawings with the brush of Haiku's Backgrounds icon and the mouse of Haiku's Input icon | Copyright Haiku, Inc.; the rest 2026 R5 Operating System Contributors | MIT |
+| Icons of app_server, input_server, net_server and keystore_server: R5's server with the blocks of Haiku's program icon, the mouse of Haiku's Input icon, the globe of Haiku's net_server icon and the padlock of Haiku's keystore_server icon | Copyright Haiku, Inc.; the rest 2026 R5 Operating System Contributors | MIT |
 
 Each project's license text ships next to its files (`COPYING`, `LICENSE.md`, `LICENSE`, `OFL-NotoSansArabic.txt`, `OFL-NotoSansHebrew.txt`), and each folder has a `README.R5.md` with version, archive and SHA-256. The fonts are installed in `/system/data/fonts/ttfonts` with their OFL texts. Writan's own program icon (`distro/artwork/writan-icon.hvif`, since 20 Dec 2026) is R5 work, MIT; the earlier tile (`distro/artwork/writan-icon.svg`) is R5 artwork, GPL-3.0-or-later. Writan's About window names HarfBuzz, ICU, pugixml and miniz. No source offer is required.
 

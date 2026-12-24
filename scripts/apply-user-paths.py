@@ -22,6 +22,11 @@ COPIES = (
     # Home layout (9 Dec 2026): no /boot/home defaults.
     ("apps/webpositive/Jamfile", "src/apps/webpositive/Jamfile"),
     ("apps/webpositive/SettingsKeys.cpp", "src/apps/webpositive/SettingsKeys.cpp"),
+    # R5's bookmarks, in place of Haiku's.
+    ("apps/webpositive/bookmarks/r5-site.rdef",
+     "src/apps/webpositive/bookmarks/r5-site.rdef"),
+    ("apps/webpositive/bookmarks/r5-book.rdef",
+     "src/apps/webpositive/bookmarks/r5-book.rdef"),
     ("apps/webpositive/DownloadWindow.cpp",
      "src/apps/webpositive/DownloadWindow.cpp"),
     ("add-ons/radeon/Theater200.cpp",
@@ -47,6 +52,12 @@ COPIES = (
      "src/kits/storage/mime/DatabaseLocation.cpp"),
     ("storage/mime/DatabaseDirectory.cpp",
      "src/kits/storage/mime/DatabaseDirectory.cpp"),
+    # An account keeps only its own changes (docs/design/MIME-OWN-CHANGES.md).
+    ("storage/mime/DatabaseDirectory.h",
+     "headers/private/storage/mime/DatabaseDirectory.h"),
+    ("storage/mime/Database.cpp", "src/kits/storage/mime/Database.cpp"),
+    ("storage/mime/AppMetaMimeCreator.cpp",
+     "src/kits/storage/mime/AppMetaMimeCreator.cpp"),
     ("data/mime_db/application/x-vnd.haiku-virtual-directory",
      "src/data/mime_db/application/x-vnd.haiku-virtual-directory"),
 )

@@ -36,6 +36,7 @@
 #include <Mime.h>
 #include <Node.h>
 #include <Notification.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <ScrollView.h>
 #include <Slider.h>
@@ -922,7 +923,8 @@ NotificationsView::NotificationsView(NotificationsModule* module)
 
 	fApps = new BListView("applications");
 	fApps->SetSelectionMessage(new BMessage(kMsgSelect));
-	BScrollView* scroll = new BScrollView("app scroll", fApps, 0, false, true);
+	BScrollView* scroll = new BAppearanceKit::BOverlayScrollView("app scroll",
+		fApps);
 	scroll->SetExplicitMinSize(BSize(220, 160));
 	scroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, 220));
 	fAdd = new BButton("add", B_TRANSLATE("Add" B_UTF8_ELLIPSIS),

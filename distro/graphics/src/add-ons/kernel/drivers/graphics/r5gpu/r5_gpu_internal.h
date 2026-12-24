@@ -101,6 +101,10 @@ struct r5_file_tree {
 };
 
 
+/* Shared buffers one job names (R5_GPU_BO_FENCE). */
+static const uint32 kMaxJobUses = 32;
+
+
 /* M11 step 3b: the memory of a buffer, apart from the handle. refs is
  * each live slot (also a parked one, which is how GPU work in flight is
  * counted) and each pending export. Only the last reference frees the
@@ -118,6 +122,9 @@ struct gpu_backing {
 	bool			borrowed;
 	/* BO_PRESENT_MARK: the exporter's lastSequence at its last present. */
 	uint64			readySequence;
+	/* BO_EXPORT: the exporter's lastSequence then. Its jobs before the
+	 * export did not name the buffer with BO_FENCE (#5586). */
+	uint64			exportSequence;
 	/* GPU sensors design (13 Dec 2026): the file that made this buffer
 	 * with BO_CREATE, for GET_CLIENTS. NULL for the framebuffer, and once
 	 * that file is closed. */
@@ -168,6 +175,13 @@ struct gpu_job {
 	 * time (its submitted then, or one past its point when it had no
 	 * fence), so this job's own signals do not count. */
 	uint64			waitAt[kMaxList];
+	/* BO_FENCE SET (#5586): the shared buffers this job uses, as indices
+	 * into sBacking. With more than fit, usesAny: every buffer counts. A
+	 * slot is not reused while the job lives: its buffer is parked until
+	 * the file's last job is done. */
+	uint32			useCount;
+	bool			usesAny;
+	uint32			uses[kMaxJobUses];
 };
 
 
@@ -321,6 +335,7 @@ void gpu_wait_reset();
 void gpu_detach_clients();
 bool gpu_wait_reset_timeout(bigtime_t timeout);
 void gpu_hang_trigger(const char* why);
+void gpu_engine_stopped();
 void gpu_lost(void* info, const char* why);
 status_t gpu_refuse(const char* op, const char* why, status_t status,
 	uint32 handle, uint32 domain, uint64 bytes, uint64 va, uint64 offset,

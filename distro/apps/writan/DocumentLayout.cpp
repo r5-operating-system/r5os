@@ -3471,6 +3471,24 @@ DocumentLayout::CaretRect(const document_location& position) const
 }
 
 
+bool
+DocumentLayout::CaretOrigin(const document_location& position,
+	BPoint* origin) const
+{
+	int32 box = _BoxIndex(position);
+	if (box < 0 || fBoxes[box].layout == NULL)
+		return false;
+	const ParagraphLayout& layout = *fBoxes[box].layout;
+	int32 offset = _Offset(box, position);
+	int32 line = layout.LineFor(offset);
+	const LayoutLine& laidLine = layout.LineAt(line);
+	const LineRef& ref = fLines[_LineIndex(box, line)];
+	*origin = BPoint(ref.x + layout.CaretX(offset),
+		ref.top + laidLine.baseline - laidLine.top);
+	return true;
+}
+
+
 document_location
 DocumentLayout::_AtLine(int32 lineIndex, float x) const
 {
@@ -3898,17 +3916,20 @@ DocumentLayout::DrawPaper(BView* view, int32 index) const
 	view->SetDrawingMode(B_OP_COPY);
 	view->SetHighColor(255, 255, 255);
 	view->FillRect(frame);
-	if (!fWatermark.empty())
-		_DrawWatermark(view, frame);
+	DrawWatermark(view, index);
 }
 
 
 //! The document's watermark, behind the text: stretched to its box, or to
 //! half the page's diagonal (half its width when level), centred.
 void
-DocumentLayout::_DrawWatermark(BView* view, BRect page) const
+DocumentLayout::DrawWatermark(BView* view, int32 index, BPoint offset) const
 {
 	using namespace BDocumentKit;
+
+	if (fWatermark.empty())
+		return;
+	BRect page = fPages[index].frame.OffsetByCopy(-offset.x, -offset.y);
 
 	bool diagonal = (fWatermarkFormat.flags & B_WATERMARK_DIAGONAL) != 0;
 	float across = diagonal ? sqrtf(page.Width() * page.Width()
@@ -3942,11 +3963,18 @@ DocumentLayout::_DrawWatermark(BView* view, BRect page) const
 		center.y - dy * measured / 2 + dx * drop);
 
 	view->PushState();
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetBlendingMode(B_CONSTANT_ALPHA, B_ALPHA_OVERLAY);
+	// Only the white paper is under it, so a see-through color is mixed with
+	// white here. PDF Writer would draw it solid: a PDF 1.3, its default,
+	// has no transparency.
 	rgb_color color = fWatermarkFormat.color;
-	if (color.alpha == 0)
-		color.alpha = 255;
+	if (color.alpha != 0) {
+		int32 white = 255 * (255 - color.alpha);
+		color.red = (color.red * color.alpha + white + 127) / 255;
+		color.green = (color.green * color.alpha + white + 127) / 255;
+		color.blue = (color.blue * color.alpha + white + 127) / 255;
+	}
+	color.alpha = 255;
+	view->SetDrawingMode(B_OP_OVER);
 	view->SetHighColor(color);
 	view->SetFont(&font);
 	view->DrawString(fWatermark.c_str(), start);
@@ -3990,6 +4018,121 @@ DocumentLayout::_TextFont(const GlyphRun& run, BFont* font) const
 	*font = found->second.second;
 	font->SetSize(run.size);
 	return true;
+}
+
+
+void
+DocumentLayout::_DrawHighlight(BView* view, const LayoutLine& line,
+	const std::vector<character_attributes>& runAttributes, float x,
+	float baseline) const
+{
+	for (size_t r = 0; r < line.runs.size(); r++) {
+		const GlyphRun& run = line.runs[r];
+		const character_attributes& look
+			= runAttributes[run.runIndex];
+		if (look.highlight.alpha == 0)
+			continue;
+		rgb_color highlight = look.highlight;
+		highlight.alpha = 255;
+		view->SetHighColor(highlight);
+		view->FillRect(BRect(x + run.left, baseline - line.ascent,
+			x + run.right, baseline + line.descent));
+	}
+}
+
+
+void
+DocumentLayout::_DrawRun(BView* view, const GlyphRun& run,
+	const character_attributes& look, const std::string& text, float x,
+	float lineBaseline) const
+{
+	rgb_color color = look.color;
+	color.alpha = 255;
+	// A link in the link colour, underlined; a note number raised.
+	if (look.link != 0)
+		color = kLinkColor;
+	view->SetHighColor(color);
+	float baseline = look.field == BDocumentKit::B_FIELD_NOTE
+		? lineBaseline - look.size * 0.55f : lineBaseline;
+	uint16 face = look.face
+		| (look.link != 0 ? B_UNDERSCORE_FACE : 0);
+
+	BFont font;
+	if (run.simple && _TextFont(run, &font)) {
+		// One glyph for each character: the run as text, each
+		// character at its place, so it stays text in a PDF. The
+		// locations go in the order of the characters; control
+		// characters and line breaks are left out.
+		std::vector<std::pair<int32_t, float> > order;
+		order.reserve(run.glyphs.size());
+		for (size_t g = 0; g < run.glyphs.size(); g++) {
+			order.push_back(std::make_pair(run.clusters[g],
+				run.x[g]));
+		}
+		std::sort(order.begin(), order.end());
+		std::string bytes;
+		std::vector<BPoint> locations;
+		std::vector<std::pair<size_t, size_t> > pieces;
+		for (size_t g = 0; g < order.size(); g++) {
+			int32_t start = order[g].first;
+			int32_t end = g + 1 < order.size()
+				? order[g + 1].first : run.end;
+			unsigned char first = (unsigned char)text[start];
+			if (first < 0x20
+				|| text.compare(start, 3, "\xe2\x80\xa8") == 0)
+				continue;
+			pieces.push_back(std::make_pair(bytes.size(),
+				(size_t)(end - start)));
+			bytes.append(text, start, end - start);
+			locations.push_back(BPoint(x + order[g].second,
+				baseline));
+		}
+		if (!locations.empty()) {
+			view->SetFont(&font, B_FONT_ALL);
+			view->SetDrawingMode(B_OP_OVER);
+			if (view->IsPrinting()) {
+				// A print job records a BPicture; the printer
+				// drivers (PDF Writer too) play only a string at
+				// one place, not a string with a place for each
+				// character. Each character at its own place.
+				for (size_t p = 0; p < pieces.size(); p++) {
+					view->DrawString(bytes.c_str() + pieces[p].first,
+						pieces[p].second, locations[p]);
+				}
+			} else {
+				view->DrawString(bytes.c_str(), bytes.size(),
+					&locations[0], locations.size());
+			}
+			view->SetDrawingMode(B_OP_COPY);
+		}
+	} else
+		_DrawShaped(view, run, x, baseline);
+
+	// Underline and strikeout from the font's own metrics.
+	if ((face & (B_UNDERSCORE_FACE | B_STRIKEOUT_FACE)) == 0)
+		return;
+	hb_position_t position = 0;
+	hb_position_t size = 0;
+	if ((face & B_UNDERSCORE_FACE) != 0) {
+		hb_ot_metrics_get_position_with_fallback(run.font,
+			HB_OT_METRICS_TAG_UNDERLINE_OFFSET, &position);
+		hb_ot_metrics_get_position_with_fallback(run.font,
+			HB_OT_METRICS_TAG_UNDERLINE_SIZE, &size);
+		float thickness = std::max(0.5f, size / 64.0f);
+		float y = baseline - position / 64.0f;
+		view->FillRect(BRect(x + run.left, y, x + run.right,
+			y + thickness));
+	}
+	if ((face & B_STRIKEOUT_FACE) != 0) {
+		hb_ot_metrics_get_position_with_fallback(run.font,
+			HB_OT_METRICS_TAG_STRIKEOUT_OFFSET, &position);
+		hb_ot_metrics_get_position_with_fallback(run.font,
+			HB_OT_METRICS_TAG_STRIKEOUT_SIZE, &size);
+		float thickness = std::max(0.5f, size / 64.0f);
+		float y = baseline - position / 64.0f;
+		view->FillRect(BRect(x + run.left, y, x + run.right,
+			y + thickness));
+	}
 }
 
 
@@ -4245,36 +4388,13 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				x - kChangeBarGap + 1.5f, ref.bottom - offset.y));
 		}
 
-		// Highlight under the text.
-		for (size_t r = 0; r < line.runs.size(); r++) {
-			const GlyphRun& run = line.runs[r];
-			const character_attributes& look
-				= box.runAttributes[run.runIndex];
-			if (look.highlight.alpha == 0)
-				continue;
-			rgb_color highlight = look.highlight;
-			highlight.alpha = 255;
-			view->SetHighColor(highlight);
-			view->FillRect(BRect(x + run.left, baseline - line.ascent,
-				x + run.right, baseline + line.descent));
-		}
+		_DrawHighlight(view, line, box.runAttributes, x, baseline);
 
 		float lineBaseline = baseline;
 		for (size_t r = 0; r < line.runs.size(); r++) {
 			const GlyphRun& run = line.runs[r];
 			const character_attributes& look
 				= box.runAttributes[run.runIndex];
-			rgb_color color = look.color;
-			color.alpha = 255;
-			// A link in the link colour, underlined; a note number raised.
-			if (look.link != 0)
-				color = kLinkColor;
-			view->SetHighColor(color);
-			baseline = look.field == BDocumentKit::B_FIELD_NOTE
-				? lineBaseline - look.size * 0.55f : lineBaseline;
-			uint16 face = look.face
-				| (look.link != 0 ? B_UNDERSCORE_FACE : 0);
-
 			if (box.layout->Input().runs[run.runIndex].object) {
 				// An equation (round 8).
 				std::map<EquationKey,
@@ -4283,86 +4403,11 @@ DocumentLayout::DrawText(BView* view, int32 index, BPoint offset) const
 				if (look.field == BDocumentKit::B_FIELD_EQUATION
 					&& found != fEquations.end() && found->second != NULL)
 					DrawEquation(view, found->second->layout, x + run.left,
-						baseline);
+						lineBaseline);
 				continue;
 			}
 
-			BFont font;
-			if (run.simple && _TextFont(run, &font)) {
-				// One glyph for each character: the run as text, each
-				// character at its place, so it stays text in a PDF. The
-				// locations go in the order of the characters; control
-				// characters and line breaks are left out.
-				std::vector<std::pair<int32_t, float> > order;
-				order.reserve(run.glyphs.size());
-				for (size_t g = 0; g < run.glyphs.size(); g++) {
-					order.push_back(std::make_pair(run.clusters[g],
-						run.x[g]));
-				}
-				std::sort(order.begin(), order.end());
-				std::string bytes;
-				std::vector<BPoint> locations;
-				std::vector<std::pair<size_t, size_t> > pieces;
-				for (size_t g = 0; g < order.size(); g++) {
-					int32_t start = order[g].first;
-					int32_t end = g + 1 < order.size()
-						? order[g + 1].first : run.end;
-					unsigned char first = (unsigned char)text[start];
-					if (first < 0x20
-						|| text.compare(start, 3, "\xe2\x80\xa8") == 0)
-						continue;
-					pieces.push_back(std::make_pair(bytes.size(),
-						(size_t)(end - start)));
-					bytes.append(text, start, end - start);
-					locations.push_back(BPoint(x + order[g].second,
-						baseline));
-				}
-				if (!locations.empty()) {
-					view->SetFont(&font, B_FONT_ALL);
-					view->SetDrawingMode(B_OP_OVER);
-					if (view->IsPrinting()) {
-						// A print job records a BPicture; the printer
-						// drivers (PDF Writer too) play only a string at
-						// one place, not a string with a place for each
-						// character. Each character at its own place.
-						for (size_t p = 0; p < pieces.size(); p++) {
-							view->DrawString(bytes.c_str() + pieces[p].first,
-								pieces[p].second, locations[p]);
-						}
-					} else {
-						view->DrawString(bytes.c_str(), bytes.size(),
-							&locations[0], locations.size());
-					}
-					view->SetDrawingMode(B_OP_COPY);
-				}
-			} else
-				_DrawShaped(view, run, x, baseline);
-
-			// Underline and strikeout from the font's own metrics.
-			if ((face & (B_UNDERSCORE_FACE | B_STRIKEOUT_FACE)) == 0)
-				continue;
-			hb_position_t position = 0;
-			hb_position_t size = 0;
-			if ((face & B_UNDERSCORE_FACE) != 0) {
-				hb_ot_metrics_get_position_with_fallback(run.font,
-					HB_OT_METRICS_TAG_UNDERLINE_OFFSET, &position);
-				hb_ot_metrics_get_position_with_fallback(run.font,
-					HB_OT_METRICS_TAG_UNDERLINE_SIZE, &size);
-				float thickness = std::max(0.5f, size / 64.0f);
-				float y = baseline - position / 64.0f;
-				view->FillRect(BRect(x + run.left, y, x + run.right,
-					y + thickness));
-			}
-			if ((face & B_STRIKEOUT_FACE) != 0) {
-				hb_ot_metrics_get_position_with_fallback(run.font,
-					HB_OT_METRICS_TAG_STRIKEOUT_OFFSET, &position);
-				hb_ot_metrics_get_position_with_fallback(run.font,
-					HB_OT_METRICS_TAG_STRIKEOUT_SIZE, &size);
-				float thickness = std::max(0.5f, size / 64.0f);
-				float y = baseline - position / 64.0f;
-				view->FillRect(BRect(x + run.left, y, x + run.right,
-					y + thickness));
-			}
+			_DrawRun(view, run, look, text, x, lineBaseline);
 		}
 
 		// A word broken at the end of the line: the hyphen, in the look of
@@ -4505,6 +4550,62 @@ DocumentLayout::_Equation(const BDocument& document, int32 id,
 		return &entry->layout;
 	}
 	return &entry->layout;
+}
+
+
+void
+DocumentLayout::LayoutInput(const BDocument& document, const char* text,
+	const character_attributes& look, BPoint origin, bool rightToLeft,
+	InputLine* line) const
+{
+	// One line, as long as it has to be: the lines are broken when the text
+	// is confirmed.
+	static const float kWidth = 10000;
+
+	ParagraphInput input;
+	input.width = kWidth;
+	input.rightToLeft = rightToLeft;
+	line->runAttributes.clear();
+	std::vector<CapsPiece> pieces;
+	caps_pieces(text, look.flags, &pieces);
+	for (size_t p = 0; p < pieces.size(); p++) {
+		LayoutRun run;
+		run.start = (int32)input.text.size();
+		input.text += pieces[p].text;
+		run.end = (int32)input.text.size();
+		run.family = look.family;
+		run.face = layout_face(look.face);
+		run.size = pieces[p].small ? look.size * 0.8f : look.size;
+		run.language = look.language[0] != '\0'
+			? look.language : document.Language();
+		run.spacing = look.spacing;
+		run.position = look.position;
+		input.runs.push_back(run);
+		character_attributes shown = look;
+		shown.size = run.size;
+		line->runAttributes.push_back(shown);
+	}
+	line->layout.reset(new ParagraphLayout);
+	line->layout->Layout(input, Fonts());
+
+	const LayoutLine& laidLine = line->layout->LineAt(0);
+	line->x = origin.x - (rightToLeft ? laidLine.right : laidLine.left);
+	line->baseline = origin.y;
+	line->frame.Set(line->x + laidLine.left, origin.y - laidLine.ascent,
+		line->x + laidLine.right, origin.y + laidLine.descent);
+}
+
+
+void
+DocumentLayout::DrawInput(BView* view, const InputLine& line) const
+{
+	const LayoutLine& laidLine = line.layout->LineAt(0);
+	_DrawHighlight(view, laidLine, line.runAttributes, line.x, line.baseline);
+	for (size_t r = 0; r < laidLine.runs.size(); r++) {
+		const GlyphRun& run = laidLine.runs[r];
+		_DrawRun(view, run, line.runAttributes[run.runIndex],
+			line.layout->Input().text, line.x, line.baseline);
+	}
 }
 
 

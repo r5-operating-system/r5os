@@ -302,11 +302,15 @@ TermApp::_ChildCleanupThread()
 void
 TermApp::_Usage(char *name)
 {
-	fprintf(stderr, B_TRANSLATE("Haiku Terminal\n"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fprintf(stderr, B_TRANSLATE("R5 Terminal\n"
 		"Copyright 2001-2019 Haiku, Inc.\n"
 		"Copyright(C) 1999 Kazuho Okui and Takashi Murai.\n"
 		"\n"
 		"Usage: %s [OPTION] [SHELL]\n"), name);
+// SPDX-SnippetEnd
 
 	fputs(B_TRANSLATE(
 			"  -h,     --help               print this help\n"

@@ -48,6 +48,7 @@
 #include <MessageRunner.h>
 #include <Messenger.h>
 #include <MutableLocaleRoster.h>
+#include <OverlayScrollView.h>
 #include <PopUpMenu.h>
 #include <ScrollView.h>
 #include <SeparatorItem.h>
@@ -236,18 +237,11 @@ is_valid_server_name(const char* name)
 }
 
 
-static rgb_color
-hint_color()
-{
-	return tint_color(ui_color(B_PANEL_TEXT_COLOR), B_DISABLED_LABEL_TINT);
-}
-
-
 static BStringView*
 hint_view(const char* name, const char* text)
 {
 	BStringView* view = new BStringView(name, text);
-	view->SetHighColor(hint_color());
+	view->SetHighColor(r5_settings_quiet_text());
 	return view;
 }
 
@@ -353,7 +347,7 @@ BigClock::Draw(BRect updateRect)
 		BPoint(roundf((bounds.Width() - StringWidth(fTime.String())) / 2), y));
 
 	SetFont(&small);
-	SetHighColor(hint_color());
+	SetHighColor(r5_settings_quiet_text());
 	y = ceilf(bigHeight.ascent + bigHeight.descent)
 		+ be_control_look->DefaultItemSpacing() / 2 + ceilf(smallHeight.ascent);
 	DrawString(fLine.String(),
@@ -409,8 +403,12 @@ ZoneList::MouseDown(BPoint where)
 		int32 index = IndexOf(where);
 		TimeZoneListItem* item = dynamic_cast<TimeZoneListItem*>(
 			ItemAt(index));
-		if (item == NULL || item->HasTimeZone())
+		if (item == NULL)
 			return;
+		if (item->HasTimeZone()) {
+			r5_admin_press_locked(this);
+			return;
+		}
 	}
 	TimeZoneListView::MouseDown(where);
 }
@@ -449,8 +447,12 @@ ZoneList::Draw(BRect updateRect)
 		GetFontHeight(&height);
 		SetHighUIColor(item->IsSelected()
 			? B_LIST_SELECTED_ITEM_TEXT_COLOR : B_LIST_ITEM_TEXT_COLOR);
-		if (fLocked)
-			SetHighColor(tint_color(HighColor(), B_DISABLED_LABEL_TINT));
+		if (fLocked) {
+			SetHighColor(disable_color(HighColor(),
+				ui_color(item->IsSelected()
+					? B_LIST_SELECTED_BACKGROUND_COLOR
+					: B_LIST_BACKGROUND_COLOR)));
+		}
 		SetDrawingMode(B_OP_OVER);
 		DrawString(text.String(), BPoint(
 			frame.right - inset - StringWidth(text.String()),
@@ -515,11 +517,9 @@ private:
 			TimeEdit*			fTimeEdit;
 			BStringView*		fEditHint;
 			BCheckBox*			fWindows;
-			BStringView*		fDateTimeLock;
 
 			BTextControl*		fZoneSearch;
 			ZoneList*			fZoneList;
-			BStringView*		fZoneLock;
 			int32				fZoneMinute;
 
 			BCheckBox*			fClockBoxes[kClockOptionCount];
@@ -705,9 +705,6 @@ DateTimeView::_DateTimeTab()
 			"computer)"),
 		new BMessage(kMsgWindows));
 
-	fDateTimeLock = hint_view("date time lock",
-		B_TRANSLATE("Click the lock to make changes."));
-
 	BBox* box = new BBox("date and time box");
 	box->SetLabel(r5_settings_box_title(B_TRANSLATE("Date and time")));
 	BGroupView* inside = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
@@ -742,7 +739,6 @@ DateTimeView::_DateTimeTab()
 	BLayoutBuilder::Group<>(tab)
 		.Add(fClock)
 		.Add(box)
-		.Add(fDateTimeLock)
 		.AddGlue();
 	return tab;
 }
@@ -761,13 +757,10 @@ DateTimeView::_TimeZoneTab()
 
 	fZoneList = new ZoneList();
 	fZoneList->SetSelectionMessage(new BMessage(kMsgZoneSelected));
-	BScrollView* scroll = new BScrollView("zone scroll", fZoneList,
-		B_FRAME_EVENTS | B_WILL_DRAW, false, true);
+	BScrollView* scroll = new BAppearanceKit::BOverlayScrollView("zone scroll",
+		fZoneList);
 	scroll->SetExplicitMinSize(BSize(B_SIZE_UNSET,
 		be_plain_font->Size() * 18));
-
-	fZoneLock = hint_view("zone lock",
-		B_TRANSLATE("Click the lock to make changes."));
 
 	BGroupView* tab = new BGroupView(B_VERTICAL, B_USE_DEFAULT_SPACING);
 	BLayoutBuilder::Group<>(tab)
@@ -776,8 +769,7 @@ DateTimeView::_TimeZoneTab()
 			.Add(fZoneSearch)
 			.AddGlue()
 			.End()
-		.Add(scroll)
-		.Add(fZoneLock);
+		.Add(scroll);
 
 	_FillZones(NULL);
 	return tab;
@@ -914,6 +906,9 @@ DateTimeView::_ShowTab(int32 index)
 		fModule->RefreshClock();
 	if (index == kTabTimeZone)
 		fZoneList->ScrollToSelection();
+	// The window's line about the lock: Clock does not wait for it.
+	if (Window() != NULL)
+		Window()->PostMessage(kMsgAdminLockedParts);
 }
 
 
@@ -1066,40 +1061,33 @@ DateTimeView::_SyncEnabled()
 	bool allowed = _Allowed();
 	bool automatic = fAutomatic->Value() == B_CONTROL_ON;
 
-	fAutomatic->SetEnabled(allowed);
-	fServerField->SetEnabled(allowed && !fSynchronizing);
-	fSetNow->SetEnabled(allowed && !fSynchronizing);
-	fOtherServer->SetEnabled(allowed && !fSynchronizing);
-	fDateEdit->SetEnabled(allowed && !automatic);
-	fTimeEdit->SetEnabled(allowed && !automatic);
-	rgb_color text = ui_color(B_PANEL_TEXT_COLOR);
-	rgb_color gray = tint_color(text, B_DISABLED_LABEL_TINT);
-	fDateLabel->SetHighColor(allowed && !automatic ? text : gray);
-	fTimeLabel->SetHighColor(allowed && !automatic ? text : gray);
-	fDateLabel->Invalidate();
-	fTimeLabel->Invalidate();
+	r5_admin_enable_locked(fAutomatic, true, allowed);
+	r5_admin_enable_locked(fServerField, !fSynchronizing, allowed);
+	r5_admin_enable_locked(fSetNow, !fSynchronizing, allowed);
+	r5_admin_enable_locked(fOtherServer, !fSynchronizing, allowed);
+	r5_admin_enable_locked(fDateEdit, !automatic, allowed);
+	r5_admin_enable_locked(fTimeEdit, !automatic, allowed);
+	BStringView* labels[] = { fDateLabel, fTimeLabel };
+	for (size_t i = 0; i < sizeof(labels) / sizeof(labels[0]); i++) {
+		if (allowed && !automatic)
+			labels[i]->SetHighUIColor(B_PANEL_TEXT_COLOR);
+		else
+			labels[i]->SetHighColor(r5_settings_disabled_text());
+		labels[i]->Invalidate();
+	}
 	if (automatic && fEditHint->IsHidden(fEditHint))
 		fEditHint->Show();
 	else if (!automatic && !fEditHint->IsHidden(fEditHint))
 		fEditHint->Hide();
-	fWindows->SetEnabled(allowed);
+	r5_admin_enable_locked(fWindows, true, allowed);
 
-	fZoneSearch->SetEnabled(allowed);
+	r5_admin_enable_locked(fZoneSearch, true, allowed);
 	fZoneList->SetLocked(!allowed);
+	// The list keeps its clicks: a region still folds.
+	r5_admin_mark_locked(fZoneList, !allowed, false);
 
-	if (allowed) {
-		if (!fDateTimeLock->IsHidden(fDateTimeLock))
-			fDateTimeLock->Hide();
-		if (!fZoneLock->IsHidden(fZoneLock))
-			fZoneLock->Hide();
-	} else {
-		if (fDateTimeLock->IsHidden(fDateTimeLock))
-			fDateTimeLock->Show();
-		if (fZoneLock->IsHidden(fZoneLock))
-			fZoneLock->Show();
-		if (!fOtherServer->IsHidden(fOtherServer))
-			fOtherServer->Hide();
-	}
+	if (!allowed && !fOtherServer->IsHidden(fOtherServer))
+		fOtherServer->Hide();
 }
 
 
@@ -1493,12 +1481,15 @@ DateTimeModule::SetAutomatic(bool automatic)
 			fView->ShowState();
 		return;
 	}
+	if (fSyncThread < 0)
+		fNetwork->Load();
+			// keep what a sync wrote since the page was opened
 	bool wasAutomatic = fNetwork->GetSynchronizeAtBoot();
 	fNetwork->SetSynchronizeAtBoot(automatic);
 	if (_SaveNetwork() == B_OK && automatic && !wasAutomatic) {
 		// Turned on: set the time once at once (lead, 17 Dec 2026), as
-		// Set now does. After that, at every start (#5668 is for while R5
-		// runs).
+		// Set now does. After that the sync of the system does it
+		// (data/launch/r5-time, #5668).
 		SynchronizeNow();
 	}
 }
@@ -1512,6 +1503,7 @@ DateTimeModule::SetServer(const char* server)
 			fView->ShowState();
 		return B_NOT_ALLOWED;
 	}
+	fNetwork->Load();
 	int32 index = _ServerIndex(server);
 	if (index < 0) {
 		fNetwork->AddServer(server);
@@ -1650,6 +1642,11 @@ DateTimeModule::RefreshMachine()
 {
 	fZoneID = current_zone_id();
 	fGMT = hardware_clock_is_gmt();
+	// The time sync that runs while R5 runs (#5668) wrote when it last set the
+	// clock. Every change of the page itself is already in the file. Not while
+	// the page's own NTP thread reads fNetwork.
+	if (fNetwork != NULL && fSyncThread < 0)
+		fNetwork->Load();
 }
 
 

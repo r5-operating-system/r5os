@@ -13,6 +13,7 @@
 
 #include "PrintersPage.h"
 
+#include <AdminLock.h>
 #include <Alert.h>
 #include <Bitmap.h>
 #include <Button.h>
@@ -29,6 +30,7 @@
 #include <Messenger.h>
 #include <NodeInfo.h>
 #include <NodeMonitor.h>
+#include <OverlayScrollView.h>
 #include <Path.h>
 #include <PopUpMenu.h>
 #include <R5Admin.h>
@@ -50,6 +52,7 @@
 
 #include <pr_server.h>
 #include <Jobs.h>
+#include <PrintAddOnServerProtocol.h>
 #include <R5PrintServer.h>
 
 #include "Globals.h"
@@ -221,6 +224,13 @@ PrinterInfo::IsPdf() const
 }
 
 
+bool
+PrinterInfo::IsToFile() const
+{
+	return transport == R5_PRINT_TO_FILE_TRANSPORT;
+}
+
+
 int32
 PrinterInfo::StatusLevel() const
 {
@@ -230,6 +240,8 @@ PrinterInfo::StatusLevel() const
 		return 2;
 	if (paused)
 		return 1;
+	if (IsToFile())
+		return 0;
 	if (transport != "IPP" || !checked)
 		return 3;
 	if (has_reason(reasons, "media-empty") || has_reason(reasons, "media-needed")
@@ -252,7 +264,7 @@ PrinterInfo::StatusText() const
 		return B_TRANSLATE("Certificate changed");
 	if (paused)
 		return B_TRANSLATE("Paused");
-	if (IsPdf())
+	if (IsPdf() || IsToFile())
 		return B_TRANSLATE("Ready");
 	if (transport != "IPP" || !checked)
 		return B_TRANSLATE("Status unknown");
@@ -279,6 +291,8 @@ PrinterInfo::Connection() const
 {
 	if (transport == "USB Port")
 		return B_TRANSLATE("USB");
+	if (IsToFile())
+		return B_TRANSLATE("File");
 	if (transport == "IPP" || transport == "LPR"
 		|| transport == "HP JetDirect") {
 		return B_TRANSLATE("Network");
@@ -387,8 +401,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 		.Add(fTrust);
 	fJobs = new JobListView("jobs");
 	fJobs->SetRowButtons(true);
-	fJobsHolder = new BGroupView("jobs holder", B_VERTICAL, 0);
-	set_list_scroll_bar(fJobsHolder, fJobs, false);
+	fJobsScroll = new BAppearanceKit::BOverlayScrollView("jobs scroll", fJobs);
 	fTestPage = new BButton("test page", B_TRANSLATE("Print test page"),
 		new BMessage(kMsgTestPage));
 	fRename = new BButton("rename", B_TRANSLATE("Rename…"),
@@ -423,7 +436,7 @@ PrintersPage::PrintersPage(SettingsContext* context)
 				.AddGlue()
 				.Add(fCancelAll)
 				.End()
-			.Add(fJobsHolder)
+			.Add(fJobsScroll)
 			.End()
 		.AddGroup(B_HORIZONTAL, unit * 6)
 			.Add(fTestPage)
@@ -501,7 +514,6 @@ PrintersPage::AttachedToWindow()
 		onFill[i]->SetLowColor(fill);
 	}
 	fJobs->SetViewUIColor(B_LIST_BACKGROUND_COLOR);
-	fJobsHolder->SetViewColor(fill);
 }
 
 
@@ -870,13 +882,12 @@ PrintersPage::JobsChanged()
 		+ 8;
 		// JobItem::Update()
 	// Two jobs show at once, so the page fits without a scrollbar of its
-	// own; with more, the list gets its scrollbar (a third job was hidden
-	// when the list could shrink below its rows).
+	// own; more jobs scroll (a third job was hidden when the list could
+	// shrink below its rows).
 	float listHeight = ceilf(rowHeight * 2) + 4;
-	fJobsHolder->SetExplicitMinSize(BSize(B_SIZE_UNSET, listHeight));
-	fJobsHolder->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, listHeight));
-	fJobsHolder->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, listHeight));
-	set_list_scroll_bar(fJobsHolder, fJobs, fJobs->CountItems() > 2);
+	fJobsScroll->SetExplicitMinSize(BSize(B_SIZE_UNSET, listHeight));
+	fJobsScroll->SetExplicitPreferredSize(BSize(B_SIZE_UNSET, listHeight));
+	fJobsScroll->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, listHeight));
 	fCancelAll->SetEnabled(fJobs->CountItems() > 0);
 }
 
@@ -911,12 +922,15 @@ PrintersPage::_SyncLock()
 	bool admin = _Admin();
 	PrinterInfo* info = _Selected();
 	fCards->SetEndActionEnabled(admin);
-	fRename->SetEnabled(admin && info != NULL);
-	fDriver->SetEnabled(admin && info != NULL && !info->IsPdf());
-	fRemove->SetEnabled(admin && info != NULL && !info->IsPdf());
-	fPause->SetEnabled(admin && info != NULL && !info->IsPdf());
-	fTrust->SetEnabled(admin && info != NULL
-		&& info->newCertificate.Length() > 0);
+	// Only "Add printer" in the strip: a printer can still be chosen.
+	r5_admin_mark_locked(fCards, !admin, false);
+	r5_admin_enable_locked(fRename, info != NULL, admin);
+	bool device = info != NULL && !info->IsPdf();
+	r5_admin_enable_locked(fDriver, device, admin);
+	r5_admin_enable_locked(fRemove, device, admin);
+	r5_admin_enable_locked(fPause, device, admin);
+	r5_admin_enable_locked(fTrust, info != NULL
+		&& info->newCertificate.Length() > 0, admin);
 }
 
 
@@ -978,9 +992,11 @@ PrintersPage::_Details()
 		<< B_TRANSLATE("Model:") << " " << info->Model() << "\n"
 		<< B_TRANSLATE("Driver:") << " " << info->driver << "\n";
 	if (info->transport.Length() > 0) {
-		text << B_TRANSLATE("Connection:") << " " << info->transport << "\n"
-			<< B_TRANSLATE("Address:") << " " << info->address << "\n";
+		text << B_TRANSLATE("Connection:") << " " << (info->IsToFile()
+			? info->Connection() : info->transport) << "\n";
 	}
+	if (info->address.Length() > 0)
+		text << B_TRANSLATE("Address:") << " " << info->address << "\n";
 	BString location = info->ipp.GetString("printer-location", "");
 	if (location.Length() > 0)
 		text << B_TRANSLATE("Location:") << " " << location << "\n";

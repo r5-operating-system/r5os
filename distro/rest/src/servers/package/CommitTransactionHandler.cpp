@@ -2312,6 +2312,14 @@ CommitTransactionHandler::_CreateActivationFileContent(
 	for (PackageFileNameHashTable::Iterator it
 			= fVolumeState->ByFileNameIterator();
 		Package* package = it.Next();) {
+		// SPDX-SnippetBegin
+		// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+		// SPDX-License-Identifier: MIT
+		// At the first boot packagefs has activated every package already,
+		// and toActivate holds them all: each was written twice.
+		if (toActivate.find(package) != toActivate.end())
+			continue;
+		// SPDX-SnippetEnd
 		if (package->IsActive()
 			&& toDeactivate.find(package) == toDeactivate.end()) {
 			int32 length = activationFileContent.Length();

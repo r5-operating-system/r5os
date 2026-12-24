@@ -6,11 +6,15 @@
 
 #include "DiskList.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <new>
@@ -21,6 +25,7 @@
 #include <DiskDevice.h>
 #include <DiskDeviceRoster.h>
 #include <DiskDeviceTypes.h>
+#include <Drivers.h>
 #include <Entry.h>
 #include <File.h>
 #include <Partition.h>
@@ -31,6 +36,7 @@
 #include <StringForSize.h>
 #include <StringList.h>
 #include <Volume.h>
+#include <r5_efi_vars.h>
 
 #include "InstallLog.h"
 
@@ -45,8 +51,6 @@ static const off_t kMegabyte = 1000LL * 1000;
 static const off_t kGigabyte = 1000LL * kMegabyte;
 // Free space smaller than this is alignment slack, not a card.
 static const off_t kSmallestFreeSpace = 16LL * 1024 * 1024;
-// The EFI partition the erase path makes (256 MiB, as air/OS).
-static const off_t kEFISize = 256LL * 1024 * 1024;
 
 
 BString
@@ -69,6 +73,7 @@ InstallPartition::InstallPartition()
 	selectable(false),
 	hasFiles(false),
 	tooSmall(false),
+	earlierR5(false),
 	fits(false),
 	neededSize(0)
 {
@@ -82,7 +87,9 @@ InstallDisk::InstallDisk()
 	hasWindows(false),
 	otherSystem(false),
 	nextToWindows(false),
+	windowsAsleep(false),
 	hasESP(false),
+	supported(true),
 	selectable(false),
 	neededSize(0),
 	partitionNeeded(0),
@@ -256,7 +263,7 @@ install_esp_has_non_windows_system(const char* mountPoint)
 /*!	The EFI partition's start files, when it is mounted already. The scan
 	does not mount it: a mount is a device update, and every device update
 	scans again. The worker mounts it before it writes
-	(WorkerThread::_PreparePartition()).
+	(r5_prepare_partition()).
 */
 static bool
 mounted_esp_has_other_system(BDiskDevice& device, bool* windows)
@@ -274,13 +281,11 @@ mounted_esp_has_other_system(BDiskDevice& device, bool* windows)
 }
 
 
-/*!	The disk's partitions as one string: place, size, type and file system
-	of each. A mount does not change it, so the device update of
-	SystemCheck's own read-only mount keeps its answer; DriveSetup's
-	changes do.
+/*!	The device update of SystemCheck's own read-only mount does not change
+	it, so its answer is kept; DriveSetup's changes do.
 */
-static BString
-disk_layout(BPartition* partition)
+BString
+install_disk_layout(BPartition* partition)
 {
 	BString layout;
 	layout.SetToFormat("%" B_PRIdOFF "+%" B_PRIdOFF ":%s:%s;",
@@ -288,7 +293,7 @@ disk_layout(BPartition* partition)
 		partition->Type() != NULL ? partition->Type() : "",
 		partition->ContentType() != NULL ? partition->ContentType() : "");
 	for (int32 i = 0; i < partition->CountChildren(); i++)
-		layout << "(" << disk_layout(partition->ChildAt(i)) << ")";
+		layout << "(" << install_disk_layout(partition->ChildAt(i)) << ")";
 	return layout;
 }
 
@@ -384,6 +389,69 @@ install_align_down(off_t offset)
 }
 
 
+status_t
+install_sector_size(const BDiskDevice& device, uint32& sectorSize)
+{
+	sectorSize = 0;
+	BPath path;
+	status_t status = device.GetPath(&path);
+	if (status != B_OK)
+		return status;
+	int fd = open(path.Path(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return errno;
+	device_geometry geometry;
+	if (ioctl(fd, B_GET_GEOMETRY, &geometry, sizeof(geometry)) != 0)
+		status = errno;
+	close(fd);
+	if (status != B_OK)
+		return status;
+	sectorSize = geometry.bytes_per_sector;
+	return sectorSize > 0 ? B_OK : B_ERROR;
+}
+
+
+/*!	Whether the computer started through EFI. The device is there on every
+	EFI start, in Safe mode too, and never on a BIOS start; only x86 computers
+	have a BIOS.
+*/
+static bool
+started_through_efi()
+{
+#if defined(__x86_64__) || defined(__i386__)
+	struct stat info;
+	return stat(R5_EFI_VARS_DEVICE, &info) == 0;
+#else
+	return true;
+#endif
+}
+
+
+status_t
+install_check_sector_size(const BDiskDevice& device)
+{
+	uint32 sectorSize;
+	status_t status = install_sector_size(device, sectorSize);
+	if (status != B_OK) {
+		install_log("Disk %" B_PRId32 ": sector size not known: %s",
+			device.ID(), strerror(status));
+		return status;
+	}
+	if (sectorSize != 512 && sectorSize != 4096) {
+		install_log("Disk %" B_PRId32 ": R5 cannot start from sectors of %"
+			B_PRIu32 " bytes", device.ID(), sectorSize);
+		return B_NOT_SUPPORTED;
+	}
+	// Only the EFI loader reads a partition map in sectors of 4096 bytes.
+	if (sectorSize == 4096 && !started_through_efi()) {
+		install_log("Disk %" B_PRId32 ": R5 cannot start from sectors of 4096 "
+			"bytes on a computer that started through BIOS", device.ID());
+		return B_NOT_SUPPORTED;
+	}
+	return B_OK;
+}
+
+
 off_t
 install_room_next_to_recovery(off_t offset, off_t size)
 {
@@ -403,7 +471,7 @@ install_erased_disk_fits(off_t diskSize, off_t minimum)
 	// kept at each end, so the room is never more than the disk gives.
 	const off_t kMapReserve = 64LL * 1024;
 	off_t efiOffset = install_align_up(kMapReserve);
-	off_t r5Offset = install_align_up(efiOffset + kEFISize);
+	off_t r5Offset = install_align_up(efiOffset + kInstallEFISize);
 	off_t spaceEnd = install_align_down(diskSize - kMapReserve);
 	if (spaceEnd <= r5Offset)
 		return false;
@@ -411,7 +479,7 @@ install_erased_disk_fits(off_t diskSize, off_t minimum)
 		spaceEnd - r5Offset);
 	// The worker gives R5's partition the minimum without the EFI
 	// partition, which has its own.
-	return room > 0 && room >= minimum - kEFISize;
+	return room > 0 && room >= minimum - kInstallEFISize;
 }
 
 
@@ -423,8 +491,8 @@ install_erased_disk_needed(off_t minimum)
 	// boundary, and the 64 KiB kept for the partition map at the end.
 	const off_t kMapReserve = 64LL * 1024;
 	off_t efiOffset = install_align_up(kMapReserve);
-	off_t r5Offset = install_align_up(efiOffset + kEFISize);
-	off_t r5Size = std::max(minimum - kEFISize, (off_t)1);
+	off_t r5Offset = install_align_up(efiOffset + kInstallEFISize);
+	off_t r5Size = std::max(minimum - kInstallEFISize, (off_t)1);
 	return install_align_up(r5Offset + r5Size) + R5_RECOVERY_PARTITION_SIZE
 		+ kMapReserve;
 }
@@ -471,6 +539,73 @@ install_r5_partition_before(BPartition* recovery)
 }
 
 
+static const char* kMarkerPartition = "r5-partition=";
+
+
+BString
+install_recovery_marker_text(const BPartition* r5)
+{
+	BString text("R5 Operating System recovery partition\n");
+	BString line;
+	line.SetToFormat("%s%" B_PRIdOFF "+%" B_PRIdOFF "\n", kMarkerPartition,
+		r5->Offset(), r5->Size());
+	text << line;
+	return text;
+}
+
+
+BPartition*
+install_recovery_r5_partition(BPartition* recovery)
+{
+	if (recovery == NULL || recovery->Parent() == NULL)
+		return NULL;
+
+	// The marker is root's own file on the running recovery system, a few
+	// lines long (r5_is_recovery_system() checked it).
+	char text[512];
+	BFile marker(R5_RECOVERY_MARKER_PATH, B_READ_ONLY);
+	ssize_t length = marker.InitCheck() == B_OK
+		? marker.Read(text, sizeof(text) - 1) : -1;
+	if (length < 0) {
+		install_log("Recovery: the marker cannot be read");
+		return NULL;
+	}
+	text[length] = '\0';
+	const char* line = strstr(text, kMarkerPartition);
+	if (line == NULL)
+		return install_r5_partition_before(recovery);
+
+	char* end;
+	off_t offset = strtoll(line + strlen(kMarkerPartition), &end, 10);
+	off_t size = *end == '+' ? strtoll(end + 1, NULL, 10) : 0;
+	BPartition* parent = recovery->Parent();
+	for (int32 i = 0; size > 0 && i < parent->CountChildren(); i++) {
+		BPartition* child = parent->ChildAt(i);
+		if (child != recovery && child->Offset() == offset
+			&& child->Size() == size && child->CountChildren() == 0
+			&& !r5_is_recovery_partition_type(child->Type())) {
+			return child;
+		}
+	}
+	install_log("Recovery: no partition at %" B_PRIdOFF " of %" B_PRIdOFF
+		" bytes, where its R5 was", offset, size);
+	return NULL;
+}
+
+
+bool
+install_is_earlier_r5(BDiskDevice& device, BPartition* partition)
+{
+	partition_id recovery = install_find_recovery(device);
+	if (recovery < 0 || partition == NULL
+		|| !install_partition_usable(partition)) {
+		return false;
+	}
+	BPartition* before
+		= install_r5_partition_before(device.FindDescendant(recovery));
+	return before != NULL && before->ID() == partition->ID();
+}
+
 
 DiskList::DiskList()
 	:
@@ -506,7 +641,7 @@ DiskList::DiskWithID(partition_id id) const
 
 
 static BBitmap*
-device_icon(BDiskDevice& device, float side)
+disk_icon(BDiskDevice& device, float side)
 {
 	// BPartition::GetIcon() fills a bitmap of any size, with the old
 	// icon when the device has no vector one.
@@ -570,7 +705,7 @@ DiskList::Scan(float iconSide)
 			off_t used = volume.Capacity() - volume.FreeBytes();
 			// What the copy needs, a fifth more for the first start, and
 			// the EFI partition.
-			off_t needed = used + used / 5 + kEFISize;
+			off_t needed = used + used / 5 + kInstallEFISize;
 			fMinimumSize = std::max(install_minimum_floor(), needed);
 			// The recovery partition gets the same copy and must keep room
 			// for one update of it (R5RecoveryPartition.h, #5199).
@@ -582,7 +717,7 @@ DiskList::Scan(float iconSide)
 		}
 	} else {
 		// Without knowing the medium no disk is listed, as the worker
-		// refuses every disk then (_IsInstallationMedium()).
+		// refuses every disk then (r5_is_installation_medium()).
 		install_log("Scan: the disk of %s is not known, no disk is listed",
 			kBootPath);
 		return B_ENTRY_NOT_FOUND;
@@ -621,8 +756,12 @@ DiskList::Scan(float iconSide)
 		disk->id = device.ID();
 		disk->path = path.Path();
 		disk->size = device.Size();
-		disk->icon = device_icon(device, iconSide);
+		disk->icon = disk_icon(device, iconSide);
 		disk->model = device_model(device);
+		// A disk that cannot be asked now is not grey for that: the worker
+		// asks again before it deletes anything.
+		disk->supported = install_check_sector_size(device)
+			!= B_NOT_SUPPORTED;
 
 		bool usb = strstr(path.Path(), "/usb/") != NULL;
 		if (usb || device.IsRemovableMedia()) {
@@ -700,8 +839,10 @@ DiskList::Scan(float iconSide)
 		// used: R5's loader goes to EFI/R5 with its own firmware entry, and
 		// Windows' partitions and start files stay as they are (owner, 14
 		// Dec 2026).
-		bool partitionable = disk->hasESP && !disk->otherSystem;
-		disk->nextToWindows = disk->hasWindows && disk->hasESP
+		bool partitionable = disk->supported && disk->hasESP
+			&& !disk->otherSystem;
+		disk->nextToWindows = disk->supported && disk->hasWindows
+			&& disk->hasESP
 			&& !install_has_non_windows_system(device);
 
 		if (usb && firstName.Length() > 0) {
@@ -726,12 +867,13 @@ DiskList::Scan(float iconSide)
 		// map, the EFI partition and the 1 MiB boundaries take room too, so
 		// a disk at the edge is gray here instead of failing after the
 		// erase (installer and recovery audit A2).
-		disk->selectable = install_erased_disk_fits(disk->size, fMinimumSize);
+		disk->selectable = disk->supported
+			&& install_erased_disk_fits(disk->size, fMinimumSize);
 		disk->neededSize = install_erased_disk_needed(fMinimumSize);
 		bool hasRecovery = install_find_recovery(device) >= 0;
 		disk->partitionNeeded = install_partition_needed(0, fMinimumSize,
 			hasRecovery);
-		disk->layout = disk_layout(&device);
+		disk->layout = install_disk_layout(&device);
 
 		// The partition cards (answer 24, P9). Only the top level: an
 		// extended MBR partition is shown as one card.
@@ -774,8 +916,10 @@ DiskList::Scan(float iconSide)
 				bool fits = hasRecovery ? child->Size() >= fMinimumSize
 					: install_room_next_to_recovery(child->Offset(),
 						child->Size()) >= fMinimumSize;
-				bool usable = partitionable
-					&& install_partition_usable(child);
+				card->earlierR5 = install_is_earlier_r5(device, child);
+				bool usable = (partitionable
+						&& install_partition_usable(child))
+					|| (disk->nextToWindows && card->earlierR5);
 				card->fits = fits;
 				card->selectable = usable && fits;
 				card->tooSmall = usable && !fits;
@@ -853,7 +997,9 @@ DiskList::Scan(float iconSide)
 			" partition cards%s, erasing needs %" B_PRIdOFF " bytes",
 			path.Path(), disk->name.String(), disk->size,
 			disk->contents.String(), disk->partitions.CountItems(),
-			disk->selectable ? "" : ", too small", disk->neededSize);
+			disk->selectable ? ""
+				: disk->supported ? ", too small" : ", not supported",
+			disk->neededSize);
 	}
 	return B_OK;
 }

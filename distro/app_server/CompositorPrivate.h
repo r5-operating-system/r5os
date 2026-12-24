@@ -44,6 +44,7 @@
 #include "AccelerantHWInterface.h"
 #include "GPUCopy.h"
 #include "HWInterface.h"
+#include "R5Scale.h"
 #include "RenderingBuffer.h"
 #include "ServerApp.h"
 #include "ServerWindow.h"
@@ -241,6 +242,9 @@ struct CompositorVulkan {
 	VkFence						fences[2];
 	uint32						frameSlot;
 	bool						slotInFlight[2];
+	// #5633, 20: a submit took this slot's fence after its last reset. A
+	// fence without one never signals, and _ExitVulkan() waited 15 s on it.
+	bool						fenceSubmitted[2];
 	VkCommandBuffer				commands;
 	VkFence						fence;
 	CompositorScratch*			scratchPools;
@@ -329,6 +333,9 @@ struct CompositorVulkan {
 	// Fast user switching: true when VkInstance/VkDevice/pipelines/sampler
 	// are owned by the shared app_server device rather than this compositor.
 	bool						shared;
+	// #5907: which device of the reset ladder this is
+	// (SharedCompositorState::generation); a failure is reported with it
+	int32						deviceGeneration;
 };
 
 extern int64 gCompositorTotalWindowBytes;
@@ -377,6 +384,9 @@ static const uint32 kEffectDarkGlass = 0x200;
 // #5613: in a corner (kEffectCorner), the shared view's pixel is
 // premultiplied and lies over what is below before the coverage
 static const uint32 kEffectPremultiplied = 0x400;
+// Display scaling, with kEffectEnlarge in kEffectOver: the shared view's
+// pixel replaces what is below
+static const uint32 kEffectOpaque = 0x800;
 
 
 struct compose_rect {
@@ -399,6 +409,9 @@ static const uint32 kEffectFromImage = 0x10;
 // sampler (binding 3), and write their target level to binding 4
 static const uint32 kEffectLevelSource = 0x20;
 static const uint32 kEffectLevelTarget = 0x40;
+// Display scaling: modes 6 and 8 read a shared view that was drawn at its
+// logical size, enlarged by effect.offset (R5Scale.h)
+static const uint32 kEffectEnlarge = 0x80;
 
 
 //!	Pushes the two buffers of compose.comp and the image (M13 step 2; the
@@ -556,6 +569,7 @@ struct Compositor::Entry : public BReferenceable {
 		glassLeft(0),
 		glassTop(0),
 		glassStrength(0),
+		glassScale(1.0f),
 		glassBelow(0),
 		glassValid(false),
 		glassTints(4),
@@ -616,6 +630,7 @@ struct Compositor::Entry : public BReferenceable {
 	int32				glassLeft;
 	int32				glassTop;
 	int32				glassStrength;
+	float				glassScale;		// display scaling
 	uint32				glassBelow;		// which windows lay below
 	bool				glassValid;
 	// 9 Dec 2026, under fTintLock: the area (screen) and colour of each of
@@ -777,6 +792,12 @@ struct Compositor::Share {
 	uint32				viewHeight;
 	uint32				signalledWidth;
 	uint32				signalledHeight;
+	// Display scaling: whether the images have the view's logical size (an
+	// OpenGL program, or a Vulkan one that did not ask for the size) and
+	// are enlarged by scale. Decided once: a swapchain keeps its size.
+	bool				sizeKnown;
+	bool				logical;
+	float				scale;
 	// From the last clipping rebuild: the view's part of the screen and
 	// the screen position of the image's pixel (0, 0).
 	BRegion				shape;
@@ -802,6 +823,11 @@ struct Compositor::ShareDraw {
 	int32				top;
 	// #5613: Share::premultiplied when the frame was made
 	bool				premultiplied;
+	// Display scaling: 1, or how much the image is enlarged, and the
+	// pixels it covers then
+	float				scale;
+	uint32				shownWidth;
+	uint32				shownHeight;
 };
 
 
@@ -852,6 +878,7 @@ struct Compositor::Layer {
 		glassAlpha = source.glassAlpha;
 		animatable = source.animatable;
 		round = source.round;
+		seams = source.seams;
 	}
 
 	BReference<Entry>			entry;
@@ -931,6 +958,12 @@ struct Compositor::Layer {
 	// The round outline (WindowOutline.h); the cut corners are already out
 	// of shape.
 	layer_round					round;
+
+	// Display scaling, at a scale that is not whole: the spare edge pixels
+	// (r5_seam in R5Scale.h), not part of shape. grid is only used by the
+	// clipping rebuild that finds them.
+	std::vector<r5_seam>		seams;
+	BRegion						grid;
 };
 
 

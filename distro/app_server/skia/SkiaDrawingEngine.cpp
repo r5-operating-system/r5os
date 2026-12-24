@@ -254,7 +254,8 @@ public:
 		:
 		fEngine(engine),
 		fLocked(engine->fTarget->Lock()),
-		fShowNow(false)
+		fShowNow(false),
+		fInPixels(false)
 	{
 		const BRegion* clip = engine->fSkia->ClippingRegion();
 		if (fLocked) {
@@ -271,7 +272,8 @@ public:
 		:
 		fEngine(engine),
 		fLocked(engine->fTarget->Lock()),
-		fShowNow(false)
+		fShowNow(false),
+		fInPixels(false)
 	{
 		const BRegion* clip = engine->fSkia->ClippingRegion();
 		if (fLocked) {
@@ -287,12 +289,15 @@ public:
 		region itself and sets no clipping), and shows each copied
 		rectangle at once, also inside an update. The region it touched
 		is set with SetTouched().
+		#5633, 35: FillRegion() has such a region too, but is shown as
+		every other drawing call is (showNow false).
 	*/
-	Draw(SkiaDrawingEngine* engine, const BRegion& region)
+	Draw(SkiaDrawingEngine* engine, const BRegion& region, bool showNow)
 		:
 		fEngine(engine),
 		fLocked(engine->fTarget->Lock()),
-		fShowNow(true)
+		fShowNow(showNow),
+		fInPixels(false)
 	{
 		if (fLocked) {
 			engine->fTarget->UploadIfPending();
@@ -301,9 +306,11 @@ public:
 		}
 	}
 
+	// in the target's pixels
 	void SetTouched(const BRegion& touched)
 	{
 		fDirty = touched;
+		fInPixels = true;
 	}
 
 	~Draw()
@@ -321,6 +328,8 @@ public:
 				if (fDirty.CountRects() > 0 && fEngine->fPixelBitmap != NULL)
 					fEngine->fPixelBitmap->PixelsChanged();
 				held = fEngine->fTarget->Held(system_time());
+				if (!fInPixels)
+					fEngine->fSkia->DamageToReal(fDirty);
 				fEngine->fTarget->Unlock();
 			}
 			if (fLocked && fEngine->fWindowInterface != NULL
@@ -376,6 +385,7 @@ private:
 	SkiaDrawingEngine*	fEngine;
 	bool				fLocked;
 	bool				fShowNow;
+	bool				fInPixels;
 	BRegion				fDirty;
 };
 
@@ -927,7 +937,27 @@ SkiaDrawingEngine::AttachSurface(int32 width, int32 height, int32 left,
 void
 SkiaDrawingEngine::SetScale(float scale)
 {
-	fSkia->SetScale(scale);
+	r5_scale_map map;
+	map.scale = scale;
+	SetMap(map);
+}
+
+
+void
+SkiaDrawingEngine::SetMap(const r5_scale_map& map)
+{
+	if (fSkia != NULL)
+		fSkia->SetMap(map);
+}
+
+
+/*!	The map of what draws now, on the thread that draws. While the engine is
+	on the screen (the CPU mode, a pause) that is Painter, at 100 %.
+*/
+r5_scale_map
+SkiaDrawingEngine::R5Map() const
+{
+	return _Gpu() ? fSkia->Map() : r5_scale_map();
 }
 
 
@@ -984,6 +1014,7 @@ SkiaDrawingEngine::FrameBufferChanged()
 		return;
 	if (gpu) {
 		WindowBuffer* buffer = fWindowInterface->Buffer();
+		fSkia->SetMap(fWindowInterface->Map());
 		if (buffer == NULL)
 			gpu = false;
 		else {
@@ -1053,9 +1084,17 @@ SkiaDrawingEngine::CopyToFront(BRegion& region)
 {
 	// the GPU mode reports damage when the pixels are in the buffer;
 	// raster has them there already, as Painter
-	if (!_Gpu() || fRaster)
+	if (!_Gpu())
 		DrawingEngine::CopyToFront(region);
-	else
+	else if (fRaster) {
+		if (fSkia->Map().IsIdentity())
+			DrawingEngine::CopyToFront(region);
+		else {
+			BRegion real(region);
+			fSkia->Map().ToReal(real);
+			DrawingEngine::CopyToFront(real);
+		}
+	} else
 		_Wake();
 }
 
@@ -1207,7 +1246,7 @@ SkiaDrawingEngine::CopyRegion(BRegion* region, int32 xOffset, int32 yOffset)
 	// not limited by the clipping a view left behind, and each copied
 	// rectangle reported; a raster window reported only that clipping, so
 	// the screen kept the old pixels where a scroll had moved them
-	Draw draw(this, *region);
+	Draw draw(this, *region, true);
 	if (!draw.IsDirty())
 		return;
 	BRegion touched;
@@ -1285,8 +1324,12 @@ SkiaDrawingEngine::DrawArc(BRect r, const float& angle, const float& span,
 		return;
 	}
 	make_rect_valid(r);
-	fSkia->AlignEllipseRect(&r, true);
-	Draw draw(this, fSkia->TransformAndClipRect(r));
+	// #5633, 35: an outline reaches half a pen outside r
+	fSkia->AlignEllipseRect(&r, filled);
+	BRect clipped(r);
+	if (!filled)
+		extend_by_stroke_width(clipped, fSkia->PenSize());
+	Draw draw(this, fSkia->TransformAndClipRect(clipped));
 	if (!draw.IsDirty())
 		return;
 	float xRadius = r.Width() / 2.0;
@@ -1488,11 +1531,13 @@ SkiaDrawingEngine::FillRegion(BRegion& r, const rgb_color& color)
 		DrawingEngine::FillRegion(r, color);
 		return;
 	}
-	BRect frame = r.Frame();
+	BRect frame = fSkia->Map().ToReal(r.Frame());
 	if (!fSkia->Bounds().Contains(frame))
 		return;
-	Draw draw(this, frame);
-	if (!fTarget->HasSurface())
+	// #5633, 35: the region is clipped already, as in Haiku's engine; the
+	// clipping a view left behind is another one
+	Draw draw(this, r, false);
+	if (!draw.IsDirty())
 		return;
 	fSkia->FillRegionNoClipping(r, color);
 }

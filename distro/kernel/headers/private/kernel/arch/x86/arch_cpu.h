@@ -44,6 +44,11 @@
 #define IA32_MSR_PLATFORM_INFO			0xce
 #define IA32_MSR_MPERF					0xe7
 #define IA32_MSR_APERF					0xe8
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#define IA32_MSR_TSC_ADJUST				0x3b
+// SPDX-SnippetEnd
 #define IA32_MSR_MTRR_CAPABILITIES		0xfe
 #define IA32_MSR_ARCH_CAPABILITIES		0x10a
 #define IA32_MSR_FLUSH_CMD				0x10b
@@ -703,6 +708,11 @@ void __x86_setup_system_time(uint32 conversionFactor,
 #endif
 
 status_t __x86_patch_errata_percpu(int cpu);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+void x86_cpu_resume_percpu(int cpu);
+// SPDX-SnippetEnd
 
 void x86_userspace_thread_exit(void);
 void x86_end_userspace_thread_exit(void);

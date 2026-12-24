@@ -17,7 +17,7 @@ License: MIT, NewOS, Be Sample Code License, Open Tracker License
 Source: https://www.haiku-os.org
 
 # air/OS
-Code from the air/OS fork of Haiku: the USB controller fixes, the windows of PCI bridges R5 gives bus numbers, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Intel Bluetooth loader, the brightness keys and the on-screen level, the Wi-Fi fixes in the FreeBSD and OpenBSD network layers and the Intel Wi-Fi driver, memcpy, the SMB file system, fixes for write_overlay, BFS, the block cache, FAT, GPT, packagefs, the I/O scheduler and USB disks, and fixes for signals, locks, threads, the scheduler, memory mappings and x86. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
+Code from the air/OS fork of Haiku: the USB controller fixes, the windows of PCI bridges R5 gives bus numbers, the USB webcam, the precision touchpad, the CPU topology and scheduler, deep idle, the power service, sleep and wake, the MediaTek Wi-Fi driver, the Wi-Fi panel and Kit, the MediaTek Bluetooth loader, the Intel Bluetooth loader, the brightness keys and the on-screen level, the Wi-Fi fixes in the FreeBSD and OpenBSD network layers and the Intel Wi-Fi driver, memcpy, the SMB file system, fixes for write_overlay, BFS, the block cache, FAT, GPT, packagefs, the I/O scheduler and USB disks, and fixes for signals, locks, threads, the scheduler, memory mappings and x86. Copyright 2026 Haiku, Inc. and jmgasper; Wi-Fi fixes by Felipe De Bene and Ian.
 
 License: MIT
 Source: https://github.com/airos-works/haiku
@@ -69,6 +69,12 @@ How Writan keeps the parts of Word and OpenDocument files it does not read, merg
 
 License: MIT
 Source: https://github.com/storytold/craft-libs
+
+# Date algorithms
+The exFAT driver turns a day count into a calendar date with Howard Hinnant's civil_from_days algorithm, which he donated to the public domain.
+
+License: Public Domain
+Source: https://howardhinnant.github.io/date_algorithms.html
 
 # Dutch dictionary
 Spelling for Dutch in the R5 Spelling Kit: OpenTaal 2.20.19. Copyright Stichting OpenTaal.
@@ -278,7 +284,7 @@ License: LICENCE.rtlwifi_firmware.txt
 Source: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
 
 # RenkuOS
-Code from RenkuOS: USB audio and MIDI, USB controller fixes, the I2C touchpad and TrackPoint fixes, two joystick fixes, an Intel display driver fix, desktop font and text fixes, and one ActivityMonitor temperature line per sensor, Wi-Fi roaming and scan list fixes, fixes for USB, storage, network and virtio drivers, fixes for idle states, the I2C controller and the scheduler, the x86_64 debug exception IST stack fix, a kernel fix for messages between processors, fixes for the NVMM virtual machine driver, and TCP, IPv6, multicast and neighbor discovery fixes in the network stack. Copyright David Beckman, rations, atomozero, rainygirl, Bryan Irvine, Mas Ahmad Muhammad, duncanmcqueen, idumych, Thomas Lindell, Felipe De Bene, Kevin Adams, wainohito, jmgasper, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Michael Spanier, Akakor and Lionel Touati; InputReadyLine 2026 Haiku, Inc.
+Code from RenkuOS: USB audio and MIDI, USB controller fixes, the I2C touchpad and TrackPoint fixes, two joystick fixes, an Intel display driver fix, desktop font and text fixes, and one ActivityMonitor temperature line per sensor, Wi-Fi roaming and scan list fixes, fixes for USB, storage, network and virtio drivers, fixes for idle states, the I2C controller and the scheduler, the x86_64 debug exception IST stack fix, a kernel fix for messages between processors, one for memory that is freed next to a buffer in use, fixes for the NVMM virtual machine driver, exFAT driver fixes, and TCP, IPv6, multicast and neighbor discovery fixes in the network stack. Copyright David Beckman, rations, atomozero, rainygirl, Bryan Irvine, Mas Ahmad Muhammad, duncanmcqueen, idumych, Thomas Lindell, Felipe De Bene, Kevin Adams, wainohito, jmgasper, Alan Shearer, Janos Szenfner, Dru Satori, Russ Blaisdell, Michael Spanier, Akakor and Lionel Touati; InputReadyLine 2026 Haiku, Inc.
 
 License: MIT
 Source: https://github.com/RenkuOS/Source

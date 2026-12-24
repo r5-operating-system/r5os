@@ -59,6 +59,22 @@
 #define DSM_MAX_RANGE_VALUE			UINT16_C(0xffff)
 #define DSM_MAX_LBA_VALUE			UINT64_C(0xffffffffffff)
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// How long Probe() waits for a disk that is busy. A suspend or resume hook has
+// 20 seconds for all ports (R5_SLEEP_HOOK_LIMIT).
+static const bigtime_t kBusyLimit = 31000000;
+static const bigtime_t kSleepBusyLimit = 1000000;
+
+// The link of a disk that sleeps is reset again when it is not up after this.
+static const bigtime_t kLinkLimit = 2000000;
+
+// And once more when it is up but the disk sends no first message. Not more
+// often: a disk that spins up slowly would start over each time.
+static const bigtime_t kMessageLimit = 5000000;
+// SPDX-SnippetEnd
+
 
 AHCIPort::AHCIPort(AHCIController* controller, int index)
 	:
@@ -82,6 +98,14 @@ AHCIPort::AHCIPort(AHCIController* controller, int index)
 	fTrimReturnsZeros(false),
 	fMaxTrimRangeBlocks(0)
 {
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	fBusyLimit = kBusyLimit;
+	fLinkStart = 0;
+	fAwake = true;
+	fMessageRetried = false;
+	// SPDX-SnippetEnd
 	B_INITIALIZE_SPINLOCK(&fSpinlock);
 	fRequestSem = create_sem(1, "ahci request");
 	fResponseSem = create_sem(0, "ahci response");
@@ -95,6 +119,10 @@ AHCIPort::~AHCIPort()
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+// Init1() and InitRegisters() were one function in Haiku.
 status_t
 AHCIPort::Init1()
 {
@@ -126,6 +154,17 @@ AHCIPort::Init1()
 	fPRDTable = (prd*)virtAddr;
 	TRACE("PRD table is at %p\n", fPRDTable);
 
+	fPhysicalAddress = physAddr;
+	InitRegisters();
+	return B_OK;
+}
+
+
+/*!	Sets the port up, at the start and after a sleep. */
+void
+AHCIPort::InitRegisters()
+{
+	phys_addr_t physAddr = fPhysicalAddress;
 	fRegs->clb  = LO32(physAddr);
 	fRegs->clbu = HI32(physAddr);
 	physAddr += sizeof(command_list_entry) * COMMAND_LIST_ENTRY_COUNT;
@@ -158,9 +197,198 @@ AHCIPort::Init1()
 	fRegs->cmd |= PORT_CMD_FRE;
 
 	FlushPostedWrites();
+}
 
+
+/*!	Runs a command without data while the port belongs to Suspend(). */
+status_t
+AHCIPort::_SleepCommand(uint8 command, bigtime_t end)
+{
+	sata_request request;
+	request.SetATACommand(command);
+
+	fCommandList->prdtl_flags_cfl = 0;
+	fCommandList->cfl = 5; // 20 bytes, length in DWORDS
+	memcpy((char*)fCommandTable->cfis, request.FIS(), 20);
+	fCommandList->prdtl = 0;
+	fCommandList->prdbc = 0;
+
+	if (wait_until_clear(&fRegs->tfd, ATA_STATUS_BUSY | ATA_STATUS_DATA_REQUEST,
+			1000000) < B_OK) {
+		return B_BUSY;
+	}
+
+	cpu_status cpu = disable_interrupts();
+	acquire_spinlock(&fSpinlock);
+	fCommandsActive |= 1;
+	fRegs->ci = 1;
+	FlushPostedWrites();
+	release_spinlock(&fSpinlock);
+	restore_interrupts(cpu);
+
+	int tfd = 0;
+	bigtime_t timeout = end - system_time();
+	return WaitForTransfer(&tfd, timeout > 0 ? timeout : 0);
+}
+
+
+/*!	Waits for the running request and keeps the port, see
+	AHCIController::Suspend(). With an error the port works as before.
+*/
+status_t
+AHCIPort::Suspend(bigtime_t end)
+{
+	status_t status = acquire_sem_etc(fRequestSem, 1, B_ABSOLUTE_TIMEOUT, end);
+	if (status != B_OK)
+		return status;
+
+	if (fDevicePresent && !fIsATAPI) {
+		status = _SleepCommand(fUse48BitCommands
+			? ATA_COMMAND_FLUSH_CACHE_EXT : ATA_COMMAND_FLUSH_CACHE, end);
+		if (status != B_OK) {
+			// The disk did not say that everything is on it: do not cut its
+			// power.
+			ERROR("port %d: the disk did not empty its cache: %s\n", fIndex,
+				strerror(status));
+			fPortReset = false;
+			fBusyLimit = kSleepBusyLimit;
+			PortReset();
+			fBusyLimit = kBusyLimit;
+			FinishTransfer();
+			return status;
+		}
+
+		static const uint8 kStandbyImmediate = 0xe0;
+		if (_SleepCommand(kStandbyImmediate, end) != B_OK) {
+			// only the heads are not parked first
+			ERROR("port %d: the disk did not park\n", fIndex);
+			fPortReset = false;
+		}
+	}
+
+	fRegs->ie = 0;
+	Disable();
+	fRegs->cmd &= ~PORT_CMD_FRE;
+	if (wait_until_clear(&fRegs->cmd, PORT_CMD_FR, 500000) < B_OK)
+		ERROR("port %d: FIS receive still runs\n", fIndex);
+	fRegs->is = fRegs->is;
 	return B_OK;
 }
+
+
+/*!	Resets the link (COMRESET, AHCI 1.3.1, 10.4.2). The port is stopped. */
+void
+AHCIPort::_StartLink()
+{
+	fRegs->sctl = (fRegs->sctl & ~HBA_PORT_DET_MASK) | SCTL_PORT_DET_INIT;
+	FlushPostedWrites();
+	snooze(1100);
+		// 1 ms at least
+	fRegs->sctl = (fRegs->sctl & ~HBA_PORT_DET_MASK) | SCTL_PORT_DET_NOINIT;
+	FlushPostedWrites();
+	fLinkStart = system_time();
+}
+
+
+/*!	Starts the port after a sleep. The controller calls this for every port
+	first, so that all disks spin up at the same time, then ContinueWake()
+	until they are ready or the time is over, and then FinishWake().
+
+	PortReset() is for the start of the computer: it takes a port where no
+	disk answers at once for empty. Here fDevicePresent still tells that there
+	was a disk, and a disk that has just got its power back may be late.
+*/
+void
+AHCIPort::StartWake()
+{
+	fCommandsActive = 0;
+	fPortReset = false;
+	fError = false;
+
+	if ((fRegs->cmd & PORT_CMD_FRE) == 0)
+		InitRegisters();
+			// this port slept, another one did not
+
+	fAwake = !fDevicePresent;
+	fMessageRetried = false;
+	if (!fAwake) {
+		Disable();
+		_StartLink();
+	}
+}
+
+
+/*!	Whether the disk is ready, or there was none. */
+bool
+AHCIPort::ContinueWake(bigtime_t now)
+{
+	if (fAwake)
+		return true;
+
+	if ((fRegs->ssts & HBA_PORT_DET_MASK) == SSTS_PORT_DET_PRESENT) {
+		// Its first message sets the task file, which is 0x7f until then.
+		if ((fRegs->tfd & (ATA_STATUS_BUSY | ATA_STATUS_DATA_REQUEST)) != 0) {
+			if (!fMessageRetried && now - fLinkStart > kMessageLimit) {
+				ERROR("port %d: the link is up, but no disk answers. "
+					"Resetting it once more\n", fIndex);
+				fMessageRetried = true;
+				_StartLink();
+			}
+			return false;
+		}
+		fAwake = true;
+		return true;
+	}
+
+	if (now - fLinkStart > kLinkLimit)
+		_StartLink();
+	return false;
+}
+
+
+/*!	Lets the requests go on that waited. When the disk stayed away they fail,
+	and so does this.
+*/
+status_t
+AHCIPort::FinishWake()
+{
+	status_t status = B_OK;
+	if (!fDevicePresent) {
+		// It was empty. A disk that is there now is not waited for.
+		fBusyLimit = kSleepBusyLimit;
+		Init2();
+		fBusyLimit = kBusyLimit;
+	} else {
+		_ClearErrorRegister();
+		fRegs->is = fRegs->is;
+		if (fAwake) {
+			if (fIsATAPI)
+				fRegs->cmd |= PORT_CMD_ATAPI;
+			else
+				fRegs->cmd &= ~PORT_CMD_ATAPI;
+			if (!Enable())
+				status = B_ERROR;
+			else if ((fRegs->sig == SATA_SIG_ATAPI) != fIsATAPI)
+				status = B_DEV_NOT_READY;
+					// something else is connected now
+		} else
+			status = B_TIMED_OUT;
+
+		if (status != B_OK) {
+			ERROR("port %d: the disk did not come back after the sleep: %s "
+				"(ssts %#" B_PRIx32 ", tfd %#" B_PRIx32 ")\n", fIndex,
+				strerror(status), fRegs->ssts, fRegs->tfd);
+			fDevicePresent = false;
+			fIsATAPI = false;
+				// (a request for an ATAPI device does not look at the other)
+		}
+		fRegs->ie = PORT_INT_MASK;
+		FlushPostedWrites();
+	}
+	FinishTransfer();
+	return status;
+}
+// SPDX-SnippetEnd
 
 
 // called with global interrupts enabled
@@ -351,7 +579,11 @@ AHCIPort::Probe()
 		}
 	}
 
-	wait_until_clear(&fRegs->tfd, ATA_STATUS_BUSY, 31000000);
+	// SPDX-SnippetBegin
+	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+	// SPDX-License-Identifier: MIT
+	wait_until_clear(&fRegs->tfd, ATA_STATUS_BUSY, fBusyLimit);
+	// SPDX-SnippetEnd
 
 	fDevicePresent = (fRegs->ssts & HBA_PORT_DET_MASK) == SSTS_PORT_DET_PRESENT;
 	fIsATAPI = fRegs->sig == SATA_SIG_ATAPI;

@@ -487,8 +487,9 @@ TBarWindow::GetLocation(BMessage* message)
 // SPDX-SnippetBegin
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
-	// The pill keeps its strip free (option A, owner 22 Nov 2026):
-	// BWindow::Zoom() trims the top or the bottom for these two.
+	// The pill keeps its strip free (option A, owner 22 Nov 2026). For
+	// BWindow::Zoom() that is TBarView::UpdateScreenEdge(); this is for
+	// the programs that ask BDeskbar.
 	deskbar_location location = DeskbarLocation();
 	if (R5Deskbar::Compact())
 		location = fBarView->Top() ? B_DESKBAR_TOP : B_DESKBAR_BOTTOM;
@@ -890,9 +891,10 @@ TBarWindow::_IsFocusMessage(BMessage* message)
 // SPDX-SnippetCopyrightText: 2026 R5OS Contributors
 // SPDX-License-Identifier: MIT
 /*!	BDeskbar::Frame() (get_deskbar_frame()) asks for the window's "Frame".
-	Floating in Default (R5), the answer includes the margin, so a zoomed
-	window (BWindow::Zoom()) and Tracker's icons keep clear of Deskbar and
-	its margin; the shadow does not count (docs/design/DESKBAR-STYLES.md).
+	Floating in Default (R5), the answer includes the margin, so Tracker's
+	icons and the notifications keep clear of Deskbar and its margin; the
+	shadow does not count (docs/design/DESKBAR-STYLES.md). BWindow::Zoom()
+	asks app_server (TBarView::UpdateScreenEdge()).
 */
 bool
 TBarWindow::_ReplyFrame(BMessage* message)

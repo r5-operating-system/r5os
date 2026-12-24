@@ -17,6 +17,7 @@
 #define R5_POWER_SERVICE_SIGNATURE	"application/x-vnd.Haiku-powermanagement"
 	// Haiku's own power_daemon (BServer signature); its launch job is
 	// x-vnd.Haiku-power_daemon
+#define R5_POWER_ADMIN_PORT_NAME	"power admin"
 #define R5_POWER_SETTINGS_NAME		"power"
 	// in B_SYSTEM_SETTINGS_DIRECTORY; driver_settings text
 
@@ -40,13 +41,27 @@ const uint32 kMsgPowerSetSettings	= 'r5ps';
 // To the service's admin port, from any program (added 15 Dec 2026,
 // docs/design/KEEP-SCREEN-ON.md). The kernel names the team and uid.
 const uint32 kMsgPowerHold			= 'r5ph';
-	// int32 "flags" (power_hold_flags), string "reason"; reply: int32
-	// "status", int32 "token"
+	// int32 "flags" (power_hold_flags), string "reason", int32 "token"
+	// (since 23 Dec 2026: the sender's own number for the hold, so it can
+	// release a hold whose reply it did not wait for; without one the
+	// service chooses); reply: int32 "status", int32 "token"
 const uint32 kMsgPowerRelease		= 'r5pr';
 	// int32 "token"; reply: int32 "status"
 const uint32 kMsgPowerGetHolds		= 'r5pl';
 	// reply: int32 "status", a BMessage "hold" for each hold of the
 	// sender's account (every account for uid 0)
+
+// Sleep (docs/POWER.md, section 6; added 24 Dec 2026), to the admin port,
+// administrator or grant
+const uint32 kMsgPowerSleep			= 'r5pz';
+	// int32 "wake after", seconds, 0 for never; reply: int32 "status",
+	// string "reason". B_OK: under way, the watchers hear how it ends
+const uint32 kMsgPowerAllowSleep	= 'r5py';
+	// sleep on again after a wake that failed; reply: int32 "status"
+
+static const bigtime_t kPowerSleepNotice = 5000000;
+	// how long all programs together get before a sleep; then the computer
+	// sleeps anyway (owner, 24 Dec 2026)
 
 static const size_t kPowerHoldReasonMax = 128;
 	// bytes; a longer reason is cut at a character boundary

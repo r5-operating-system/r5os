@@ -53,6 +53,7 @@ static const uint32 kMsgTick = 'r5pt';
 // SPDX-License-Identifier: MIT
 // GPU sensors design (docs/design/GPU-SENSORS.md, decision 8b).
 #include "sensor_watch.h"
+#include "power_sleep.h"
 // SPDX-SnippetEnd
 
 
@@ -86,6 +87,11 @@ private:
 
 			thread_id			fEventThread;
 			PowerPolicy			fPolicy;
+			// SPDX-SnippetBegin
+			// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+			// SPDX-License-Identifier: MIT
+			PowerSleep			fSleep{&fPolicy};
+			// SPDX-SnippetEnd
 			PowerMonitor*		fPowerMonitors[4];
 			uint32				fMonitorCount;
 
@@ -151,8 +157,8 @@ PowerManagementDaemon::PowerManagementDaemon()
 
 	// Changes to the machine settings are admin requests: the kernel names
 	// the sender (libr5admin.so, docs/LIBR5.md "Admin requests").
-	if (r5_admin_port_start("power admin", &_AdminRequest, this,
-			&fAdminPort) != B_OK) {
+	if (r5_admin_port_start(R5_POWER_ADMIN_PORT_NAME, &_AdminRequest,
+			this, &fAdminPort) != B_OK) {
 		syslog(LOG_ERR, "power_daemon: no admin port\n");
 		fAdminPort = -1;
 	}
@@ -284,7 +290,7 @@ PowerManagementDaemon::_AdminRequest(BMessage* request,
 	switch (request->what) {
 		case kMsgPowerHold:
 		{
-			int32 token = -1;
+			int32 token = request->GetInt32("token", -1);
 			status_t status = self->fPolicy.AddHold(sender,
 				(uint32)request->GetInt32("flags", 0),
 				request->GetString("reason", NULL), &token);
@@ -303,13 +309,25 @@ PowerManagementDaemon::_AdminRequest(BMessage* request,
 			return;
 	}
 	status_t status;
-	if (request->what != kMsgPowerSetSettings)
+	if (request->what != kMsgPowerSetSettings
+		&& request->what != kMsgPowerSleep
+		&& request->what != kMsgPowerAllowSleep)
 		status = B_BAD_VALUE;
 	// The administrator prompt (2 Dec 2026): uid 0 or a Yes.
 	else if (!r5_admin_sender_elevated(sender)) {
-		syslog(LOG_NOTICE, "power_daemon: settings change by uid %d "
-			"refused\n", (int)sender.uid);
+		syslog(LOG_NOTICE, "power_daemon: %s by uid %d refused\n",
+			request->what == kMsgPowerSetSettings
+				? "settings change" : "sleep",
+			(int)sender.uid);
 		status = B_PERMISSION_DENIED;
+	} else if (request->what == kMsgPowerSleep) {
+		BString reason;
+		status = self->fSleep.Start(
+			(uint32)request->GetInt32("wake after", 0), reason);
+		if (status != B_OK)
+			reply->AddString("reason", reason);
+	} else if (request->what == kMsgPowerAllowSleep) {
+		status = self->fSleep.Allow();
 	} else
 		status = self->fPolicy.SetSettings(*request);
 

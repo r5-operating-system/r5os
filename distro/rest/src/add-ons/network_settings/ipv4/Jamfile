@@ -1,0 +1,24 @@
+SubDir HAIKU_TOP src add-ons network_settings ipv4 ;
+
+UsePublicHeaders [ FDirName add-ons network_settings ] ;
+UsePrivateHeaders shared ;
+UseHeaders [ FDirName $(HAIKU_TOP) src preferences network ] : false ;
+
+AddResources IPv4Interface : IPv4Interface.rdef ;
+
+# SPDX-SnippetBegin
+# SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+# SPDX-License-Identifier: MIT
+# The classes shared by these add-ons are in a library, not in the Network
+# program (issue #5911, distro/network/settings).
+Addon IPv4Interface :
+	IPv4InterfaceAddOn.cpp
+
+	: be bnetapi shared libr5networksettings.so [ TargetLibsupc++ ]
+		[ TargetLibstdc++ ] localestub
+;
+# SPDX-SnippetEnd
+
+DoCatalogs IPv4Interface : x-vnd.Haiku-IPv4Interface :
+	IPv4InterfaceAddOn.cpp
+;

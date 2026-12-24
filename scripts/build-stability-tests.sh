@@ -82,6 +82,25 @@
 #   spinner_click_test             one BSpinner; where its + button is
 #                                  and every value (GitHub #3698,
 #                                  scripts/spinner-click-guest.sh)
+#   rich_text_pictures_test        a picture in a BRichTextView through a
+#                                  draft and through copy and paste
+#   power_hold_test                holds while the power service is busy
+#                                  (GitHub #5596; root;
+#                                  scripts/power-hold-root.sh)
+#   setlocale_stress               setlocale(), numbers from streams and
+#                                  strcoll() from several threads (GitHub
+#                                  #5620, scripts/setlocale-race-guest.sh)
+#   unmap_read_stress              memory unmapped in one thread while
+#                                  others read a file into memory behind
+#                                  it (GitHub #5916,
+#                                  scripts/unmap-read-guest.sh)
+#   short_write_test               a write into an existing file that
+#                                  stops early keeps the end of the file
+#                                  (GitHub #5924; root;
+#                                  scripts/bfs-short-write-guest.sh)
+#   truncate_sync_test             files cut and written again while another
+#                                  thread calls sync() (GitHub #5937; root;
+#                                  scripts/truncate-sync-guest.sh)
 # They link against the libraries of the last jam in the shared tree, so
 # build the image first. The programs are not part of the image; copy them
 # into a private image copy with bfs_shell.
@@ -142,6 +161,9 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/session_env_check" \
 	"$WIN/distro/tests/login/session_env_check.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/mime_own_changes_test" \
+	"$WIN/distro/tests/storage/mime_own_changes_test.cpp" \
+	-L"$LIBS/kits" -lbe
 "$CXX" -O2 -Wall -o "$OUT/efi_boot_test" \
 	-I"$WIN/distro/admin" -I"$HAIKU/headers/private/drivers" \
 	-I"$HAIKU/headers/os/drivers" -I"$HAIKU/headers/private/storage" \
@@ -153,6 +175,11 @@ mkdir -p "$OUT"
 	"$WIN/distro/tests/kernel/admin_trust_test.cpp" \
 	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5admin.so | head -1)")" \
 	-lbe -lr5admin
+"$CXX" -O2 -Wall -o "$OUT/power_hold_test" \
+	-I"$WIN/distro/power/lib" \
+	"$WIN/distro/tests/kernel/power_hold_test.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5power.so | head -1)")" \
+	-lbe -lr5power
 "$CXX" -O2 -Wall -o "$OUT/boot_try_test" \
 	-I"$HAIKU/headers/private/drivers" -I"$HAIKU/headers/os/drivers" \
 	"$WIN/distro/tests/kernel/boot_try_test.cpp"
@@ -161,6 +188,8 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/strtod_l_test" \
 	"$WIN/distro/tests/kernel/strtod_l_test.cpp" \
 	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -std=c++17 -o "$OUT/setlocale_stress" \
+	"$WIN/distro/tests/libroot/setlocale_stress.cpp"
 "$CXX" -O2 -Wall -o "$OUT/utime_ctime_test" \
 	"$WIN/distro/tests/kernel/utime_ctime_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/wcstoimax_test" \
@@ -191,6 +220,12 @@ mkdir -p "$OUT"
 "$CXX" -O2 -Wall -o "$OUT/sigprof_threads_test" \
 	"$WIN/distro/tests/kernel/sigprof_threads_test.cpp" \
 	-L"$LIBS/system/libroot" -lroot
+"$CXX" -O2 -Wall -o "$OUT/unmap_read_stress" \
+	"$WIN/distro/tests/kernel/unmap_read_stress.cpp"
+"$CXX" -O2 -Wall -o "$OUT/short_write_test" \
+	"$WIN/distro/tests/kernel/short_write_test.cpp"
+"$CXX" -O2 -Wall -o "$OUT/truncate_sync_test" \
+	"$WIN/distro/tests/kernel/truncate_sync_test.cpp"
 "$CXX" -O2 -Wall -o "$OUT/ui_probe" \
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/app_server/ui_probe.cpp" \
@@ -199,4 +234,9 @@ mkdir -p "$OUT"
 	-I"$HAIKU/headers/private/interface" \
 	"$WIN/distro/tests/interface/spinner_click_test.cpp" \
 	-L"$LIBS/kits" -lbe
+"$CXX" -O2 -Wall -o "$OUT/rich_text_pictures_test" \
+	-I"$WIN/distro/ui" \
+	"$WIN/distro/tests/interface/rich_text_pictures_test.cpp" \
+	-L"$LIBS/kits" -L"$(dirname "$(find "$LIBS" -name libr5ui.so | head -1)")" \
+	-lbe -lr5ui -Wl,--allow-shlib-undefined
 ls -l "$OUT"

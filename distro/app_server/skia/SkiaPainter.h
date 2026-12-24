@@ -43,8 +43,14 @@
 #include "include/core/SkPaint.h"
 #include "include/core/SkSurface.h"
 
+#include "R5Scale.h"
 #include "ServerFont.h"
 #include "SkiaGpu.h"
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+#include "MemoryRows.h"
+// SPDX-SnippetEnd
 
 
 // SPDX-SnippetBegin
@@ -101,16 +107,15 @@ public:
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
 	// GPU perf round 1, A14: unless the memory is still what the image
-	// holds. NoteFinishStart() before the read point's Finish() looks
-	// whether the program wrote the memory since the image last matched
-	// it; SetUploadPending(true) after a Finish() that delivered all.
-	// NoteDelivered(), from Deliver() right after it wrote the memory:
-	// the hash of those bytes, taken before the read point returns.
-			void				NoteFinishStart();
-			void				NoteDelivered();
+	// holds. #5587: fKnownRows has a hash of each row of the memory the
+	// image matches; Deliver() keeps it up to date for the rows it writes
+	// (MemoryRows.h). ImageUploads() when a run takes the drawing.
+			uint32				ImageUploads();
+			void				ForgetKnown();
 			void				SetUploadPending(bool delivered = false);
 	virtual	bool				MemorySource(const uint8** _bits,
-									size_t* _length) { return false; }
+									size_t* _bytesPerRow, int32* _rows)
+									{ return false; }
 	// SPDX-SnippetEnd
 			void				UploadIfPending();
 	virtual	bool				UploadSource(const uint8** _bits,
@@ -322,14 +327,13 @@ protected:
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	// GPU perf round 1, A14: the memory's hash when the image last held
-	// the same bytes, and whether the program left the memory alone
-	// before this read point
-			uint64				fKnownHash = 0;
-			bool				fKnownValid = false;
-			bool				fFinishClean = false;
-			uint64				fDeliveredHash = 0;
-			bool				fDeliveredValid = false;
+	// GPU perf round 1, A14: the memory's rows when the image last held
+	// the same bytes. fUploads counts the images' uploads: a drawing that
+	// was taken before the last one says nothing about this image.
+	// fKnownLock is taken last; the draw thread delivers without fLock.
+			BLocker				fKnownLock;
+			MemoryRows			fKnownRows;
+			uint32				fUploads = 0;
 	// SPDX-SnippetEnd
 	volatile bool				fOpaque;
 			// 7 Dec 2026 (Skia CPU)
@@ -454,15 +458,21 @@ public:
 	// it is left, not freed (as SkiaTarget::LeakGpu()).
 			void				LeakGpu();
 			SkiaTarget*			Target() const { return fTarget; }
-	// The scale of "Scaling later" point 1: always 1 in M12.
-			void				SetScale(float scale) { fScale = scale; }
+	// Display scaling (R5Scale.h): from the coordinates of the drawing calls
+	// to the target's pixels. Every call and the clipping stay logical;
+	// Target() is in pixels. The identity map is the drawing without it.
+			void				SetMap(const r5_scale_map& map);
+			const r5_scale_map&	Map() const { return fMap; }
+	// what a drawing call changed, in pixels: with the pixels a rounded or
+	// smoothed edge can reach outside it
+			void				DamageToReal(BRegion& region) const;
 
 	// state, as Painter
 			void				SetDrawState(const DrawState* state,
 									int32 xOffset, int32 yOffset);
 			void				ConstrainClipping(const BRegion* region);
 			const BRegion*		ClippingRegion() const
-									{ return fClippingRegion; }
+									{ return fLogicalClipping; }
 			void				SetTransform(BAffineTransform transform,
 									int32 xOffset, int32 yOffset);
 			bool				IsIdentityTransform() const
@@ -626,9 +636,24 @@ private:
 			BRect				_Clipped(const BRect& rect) const;
 			BRect				_TransformBounds(const BRect& rect) const;
 			SkMatrix			_Matrix() const;
-
-			BRect				_FillPath(const SkPath& path,
+	// Display scaling: a shape without a transform of the program lies on
+	// whole pixels, as it does at 100 %
+			bool				_Snaps() const
+									{ return fScaled && fIdentityTransform; }
+			SkIRect				_ToReal(const SkIRect& rect) const;
+			SkRect				_ToReal(float left, float top, float right,
+									float bottom) const;
+			float				_RealPen() const;
+			BPoint				_RealPenPoint(BPoint point) const;
+			void				_FillPixels(const BRegion& region,
 									const BGradient* gradient);
+			bool				_StrokeStraight(BPoint a, BPoint b,
+									const BGradient* gradient);
+
+	// onPixels: the path is in the target's pixels already
+			BRect				_FillPath(const SkPath& path,
+									const BGradient* gradient,
+									bool onPixels = false);
 			void				_DrawTextLines(SkCanvas* canvas,
 									const class GlyphCollector& collector,
 									const SkPaint& ink);
@@ -639,12 +664,16 @@ private:
 									const SkMatrix& matrix,
 									const std::function<void(SkCanvas*)>& draw);
 			BRect				_StrokePath(const SkPath& path,
-									cap_mode cap, const BGradient* gradient);
+									cap_mode cap, const BGradient* gradient,
+									bool onPixels = false);
 			BRect				_DrawCoverage(const SkRect& bounds,
 									const SkPath* path, const SkPaint* paint,
 									const SkRRect* rrect, bool oval,
-									const BGradient* gradient);
+									const BGradient* gradient,
+									bool onPixels = false);
 			void				_FillSolid(const BRegion& region,
+									const rgb_color& color, bool clip);
+			void				_FillSolidPixels(BRegion& rects,
 									const rgb_color& color, bool clip);
 			bool				_Composite(const SkIRect& bounds,
 									const sk_sp<SkImage>& coverage,
@@ -674,19 +703,25 @@ private:
 			bool				_DirectGradient(const SkIRect& bounds,
 									const BGradient& gradient,
 									const SkPaint* shapePaint, bool edges,
+									bool onPixels,
 									const std::function<void(SkCanvas*,
 										const SkPaint&)>& draw);
 			// SPDX-SnippetEnd
 
 private:
 			SkiaTarget*			fTarget;
-			float				fScale;
+			r5_scale_map		fMap;
+			bool				fScaled;
 
 			bool				fSubpixelPrecise;
 			bool				fIdentityTransform;
 			BAffineTransform	fTransform;
 			float				fPenSize;
+	// in the target's pixels; the logical one without scaling
 			const BRegion*		fClippingRegion;
+			const BRegion*		fLogicalClipping;
+			BRegion				fLogicalCopy;
+			BRegion				fRealClipping;
 			drawing_mode		fDrawingMode;
 			source_alpha		fAlphaSrcMode;
 			alpha_function		fAlphaFncMode;
