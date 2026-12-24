@@ -1036,11 +1036,15 @@ usb_disk_update_capacity_16(device_lun* lun)
 }
 
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
 /*!	Reads the size of the medium. The wake from a sleep keeps the scheduler: no
 	request can finish until the disk is awake, and deleting it waits for them.
 */
 status_t
 usb_disk_update_capacity(device_lun* lun, bool keepScheduler)
+// SPDX-SnippetEnd
 {
 	size_t dataLength = sizeof(scsi_read_capacity_10_parameter);
 	scsi_read_capacity_10_parameter parameter;
