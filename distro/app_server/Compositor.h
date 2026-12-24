@@ -338,6 +338,23 @@ private:
 									const LayerList& layers,
 									const ShareDrawList& shares,
 									bool effects);
+			// Display scaling, a scale per screen: a window on a screen
+			// with another grid than its own
+			struct WindowShape;
+			bool				_ShapeOf(Window* window,
+									const r5_scale_map& map,
+									WindowShape& shape);
+			void				_FillLayer(Layer* layer, Window* window,
+									const r5_scale_map& map,
+									const WindowShape& shape);
+			void				_AddParts(Layer* layer, Window* window,
+									const r5_scale_map& map,
+									LayerList& parts);
+			void				_TakePartDamage(BRegion& damage,
+									BRegion& generic);
+			void				_RecordParts(const LayerList& layers);
+	static	ShareDraw*			_ShareOn(const Layer* layer, ShareDraw* draw,
+									ShareDraw& mapped);
 			// Display scaling: the spare edge pixels (r5_seam)
 			void				_FindSeams(LayerList& layers) const;
 			void				_GrowSeams(BRegion& region,
@@ -365,7 +382,8 @@ private:
 			bool				_EnsureLevelImages();
 			void				_RecordBlurBatched(Layer* layer,
 									uint64 frame, uint32 frameStride);
-			WindowBuffer*		_AllocateDeviceBuffer(uint32 pixels);
+			WindowBuffer*		_AllocateDeviceBuffer(uint32 width,
+									uint32 height = 1);
 			void				_RecordShadow(Layer* layer,
 									const BRegion& damage, uint64 frame,
 									uint32 frameStride);
