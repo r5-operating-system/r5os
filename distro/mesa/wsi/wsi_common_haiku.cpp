@@ -106,6 +106,9 @@ struct r5_surface {
 	uint32_t pixel_width;
 	uint32_t pixel_height;
 	bigtime_t size_checked;
+	/* Atomic: 1 when that answer may be old (app_server's signal, a new
+	 * swapchain), so the next look asks again. */
+	int32 size_stale;
 	bigtime_t refresh;
 	BBitmap *view_bitmap;
 	pthread_mutex_t bitmap_mu;
@@ -122,6 +125,7 @@ struct r5_surface {
 		  pixel_width(1),
 		  pixel_height(1),
 		  size_checked(0),
+		  size_stale(1),
 		  refresh(16667),
 		  view_bitmap(NULL),
 		  no_share(false)
@@ -197,8 +201,10 @@ struct r5_swapchain {
 	uint32_t width;
 	uint32_t height;
 	/* Display scaling (r5_size_changed()): made with the surface's current
-	 * extent. */
+	 * extent. size_differs: that extent was out of date already when the
+	 * chain was made, so its first present says so. */
 	bool native_size;
+	bool size_differs;
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
 	pthread_mutex_t present_mu;
@@ -321,9 +327,9 @@ r5_view_pixels(BView *view, uint32_t *width, uint32_t *height)
 }
 
 /* The view's size as the program sees it, and in pixels. app_server is asked
- * when the view's size changed, and at most once a second otherwise (a new
- * scale), however often a program presents or asks for the capabilities. The
- * caller has the window locked. */
+ * when the view's size changed, after its own signal (changed_sem) and for a
+ * new swapchain, and at most once a second otherwise, however often a program
+ * presents or asks for the capabilities. The caller has the window locked. */
 static void
 r5_read_size(struct r5_surface *surface)
 {
@@ -331,7 +337,9 @@ r5_read_size(struct r5_surface *surface)
 	uint32_t live_w = (uint32_t)(bounds.IntegerWidth() + 1);
 	uint32_t live_h = (uint32_t)(bounds.IntegerHeight() + 1);
 	bigtime_t now = system_time();
-	if (surface->size_checked == 0 || live_w != surface->view_width
+	/* cleared before the question: a signal during it counts again */
+	bool stale = atomic_get_and_set(&surface->size_stale, 0) != 0;
+	if (stale || live_w != surface->view_width
 		|| live_h != surface->view_height
 		|| now - surface->size_checked >= 1000000) {
 		surface->view_width = live_w;
@@ -1086,9 +1094,13 @@ r5_present_shared(struct r5_swapchain *chain, uint32_t image_index)
 	 * window is still there; a share that app_server ended is refused. */
 	if (chain->changed_sem >= 0
 		&& !(fifo && chain->screen == NULL && !chain->retrace_failed)) {
+		mismatch = chain->size_differs;
 		if (acquire_sem_etc(chain->changed_sem, 1, B_RELATIVE_TIMEOUT, 0)
-				== B_OK)
+				== B_OK) {
+			/* the program asks for the size next: not the answer kept */
+			atomic_set(&surface->size_stale, 1);
 			mismatch = true;
+		}
 	} else {
 		if (!r5_lock_window(surface, chain->refresh, &window)) {
 			if (!surface->window.IsValid()) {
@@ -1426,7 +1438,8 @@ r5_share_decline(struct r5_surface *surface)
 static VkResult
 r5_create_shared(struct r5_surface *surface, VkDevice device,
 	struct wsi_device *wsi_device, const VkSwapchainCreateInfoKHR *info,
-	const VkAllocationCallbacks *allocator, struct wsi_swapchain **out)
+	const VkAllocationCallbacks *allocator, bool native_size, bool size_differs,
+	struct wsi_swapchain **out)
 {
 	if (be_app == NULL || r5_drm_fd_to_token == NULL
 		|| r5_drm_mark_set == NULL) {
@@ -1480,8 +1493,8 @@ r5_create_shared(struct r5_surface *surface, VkDevice device,
 	chain->surface = surface;
 	chain->width = info->imageExtent.width;
 	chain->height = info->imageExtent.height;
-	chain->native_size = chain->width == surface->width
-		&& chain->height == surface->height;
+	chain->native_size = native_size;
+	chain->size_differs = size_differs;
 	chain->refresh = surface->refresh;
 	chain->shared = true;
 	chain->view_token = _get_object_token_(surface->view);
@@ -1655,11 +1668,25 @@ r5_create_swapchain(VkIcdSurfaceBase *icd, VkDevice device,
 	if (!format_ok)
 		return VK_ERROR_INITIALIZATION_FAILED;
 
+	/* Made with the size this surface gave last? Then ask what it is now.
+	 * When that is another one, the first present answers
+	 * VK_SUBOPTIMAL_KHR and the program finds the new size, so it makes one
+	 * more swapchain and not one at every present. */
+	const VkExtent2D extent = info->imageExtent;
+	bool native_size = extent.width == surface->width
+		&& extent.height == surface->height;
+	atomic_set(&surface->size_stale, 1);
+	r5_read_extent(surface);
+	bool fresh_size = extent.width == surface->width
+		&& extent.height == surface->height;
+	bool size_differs = native_size && !fresh_size;
+	native_size = native_size || fresh_size;
+
 	if (wsi_device->sw)
 		r5_share_decline(surface);
 	else if (!surface->no_share) {
 		VkResult shared = r5_create_shared(surface, device, wsi_device, info,
-			allocator, out);
+			allocator, native_size, size_differs, out);
 		if (shared == VK_SUCCESS)
 			return VK_SUCCESS;
 		if (shared == VK_ERROR_OUT_OF_HOST_MEMORY)
@@ -1715,8 +1742,8 @@ r5_create_swapchain(VkIcdSurfaceBase *icd, VkDevice device,
 	chain->surface = surface;
 	chain->width = info->imageExtent.width;
 	chain->height = info->imageExtent.height;
-	chain->native_size = chain->width == surface->width
-		&& chain->height == surface->height;
+	chain->native_size = native_size;
+	chain->size_differs = size_differs;
 	chain->refresh = surface->refresh;
 	chain->premultiplied = r5_wants_premultiplied(info);
 	pthread_mutex_init(&chain->mu, NULL);
