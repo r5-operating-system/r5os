@@ -111,6 +111,7 @@ DirectoryIterator::GetNext(char* name, size_t* _nameLength, ino_t* _id,
 		if (status != B_OK || utf16CodeUnitCount == 0)
 			break;
 
+		exfat_repair_name(utf16Name, utf16CodeUnitCount);
 		ssize_t lengthOrStatus = utf16le_to_utf8(utf16Name,
 			utf16CodeUnitCount, name, *_nameLength);
 		if (lengthOrStatus >= 0) {
