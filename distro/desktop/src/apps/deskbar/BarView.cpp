@@ -170,7 +170,9 @@ TBarView::TBarView(BRect frame, bool vertical, bool left, bool top,
 	fGrowRunner(NULL),
 	fGrowItem(NULL),
 	fGrowStart(0),
-	fGrowProgress(-1)
+	fGrowProgress(-1),
+	fScreenEdge(0),
+	fScreenEdgeMargin(0.0f)
 // SPDX-SnippetEnd
 {
 	// get window tab height
@@ -872,6 +874,7 @@ TBarView::PositionWindow(BRect screenFrame)
 			tracker.SendMessage(&notify, (BHandler*)NULL, 0);
 		}
 	}
+	UpdateScreenEdge();
 // SPDX-SnippetEnd
 }
 

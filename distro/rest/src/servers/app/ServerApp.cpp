@@ -141,6 +141,7 @@ r5_screen_change_allowed(team_id team, bool makeDefault)
 #include "View.h"
 #include "WindowEffectLevels.h"
 #include "WindowOutline.h"
+#include "WorkArea.h"
 
 
 /*!	M11 step 4: one line when the user changes a window effect, in both
@@ -4812,6 +4813,42 @@ ServerApp::_DispatchMessage(int32 code, BPrivate::LinkReceiver& link)
 				fDesktop->UnlockAllWindows();
 			}
 			fLink.StartMessage(status);
+			fLink.Flush();
+			break;
+		}
+// SPDX-SnippetEnd
+
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+		// The work area (WorkArea.h, R5ServerProtocol.h)
+		case AS_R5_RESERVE_SCREEN_EDGE:
+		{
+			int32 token = -1;
+			int32 edge = R5_EDGE_NONE;
+			float margin = 0.0f;
+			link.Read<int32>(&token);
+			link.Read<int32>(&edge);
+			if (link.Read<float>(&margin) == B_OK)
+				r5_reserve_screen_edge(fDesktop, this, token, edge, margin);
+			break;
+		}
+
+		case AS_R5_GET_WORK_AREA:
+		{
+			int32 id = 0;
+			BRect area;
+			status_t status = link.Read<int32>(&id);
+			if (status == B_OK) {
+				// client ids and coordinates, as AS_GET_SCREEN_FRAME
+				status = r5_get_work_area(fDesktop,
+					fDesktop->VirtualScreen().R5ClientScreenID(id), area);
+			}
+			fLink.StartMessage(status);
+			if (status == B_OK) {
+				fLink.Attach<BRect>(
+					fDesktop->VirtualScreen().R5ToClient(area));
+			}
 			fLink.Flush();
 			break;
 		}

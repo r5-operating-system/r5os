@@ -107,6 +107,12 @@ Window::Window(const BRect& frame, const char *name,
 	fTransitionHide(0),
 	fOutlineCache(NULL),
 // SPDX-SnippetEnd
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	fReservedEdge(0),
+	fReservedMargin(0.0f),
+// SPDX-SnippetEnd
 	fDirtyRegion(),
 
 	fContentRegion(),

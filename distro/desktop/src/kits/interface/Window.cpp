@@ -32,7 +32,6 @@
 #include <Bitmap.h>
 #include <Button.h>
 #include <Debug.h>
-#include <Deskbar.h>
 #include <DirectMessageTarget.h>
 #include <FindDirectory.h>
 #include <InputServerTypes.h>
@@ -69,6 +68,7 @@
 #include <image.h>
 #include <new>
 #include <pthread.h>
+#include <R5ServerProtocol.h>
 #include <unistd.h>
 // SPDX-SnippetEnd
 #include <binary_compatibility/Interface.h>
@@ -1769,41 +1769,24 @@ BWindow::Zoom()
 	maxZoomWidth = std::min(maxZoomWidth, screenFrame.Width());
 	maxZoomHeight = std::min(maxZoomHeight, screenFrame.Height());
 
-	BRect zoomArea = screenFrame; // starts at screen size
-
-	BDeskbar deskbar;
-	BRect deskbarFrame = deskbar.Frame();
-	bool isShiftDown = (modifiers() & B_SHIFT_KEY) != 0;
-	if (!isShiftDown && !deskbar.IsAutoHide()) {
-		// remove area taken up by Deskbar unless hidden or shift is held down
-		switch (deskbar.Location()) {
-			case B_DESKBAR_TOP:
-				zoomArea.top = deskbarFrame.bottom + 2;
-				break;
-
-			case B_DESKBAR_BOTTOM:
-			case B_DESKBAR_LEFT_BOTTOM:
-			case B_DESKBAR_RIGHT_BOTTOM:
-				zoomArea.bottom = deskbarFrame.top - 2;
-				break;
-
-			// in vertical expando mode only if not always-on-top or auto-raise
-			case B_DESKBAR_LEFT_TOP:
-				if (!deskbar.IsExpanded())
-					zoomArea.top = deskbarFrame.bottom + 2;
-				else if (!deskbar.IsAlwaysOnTop() && !deskbar.IsAutoRaise())
-					zoomArea.left = deskbarFrame.right + 2;
-				break;
-
-			default:
-			case B_DESKBAR_RIGHT_TOP:
-				if (!deskbar.IsExpanded())
-					break;
-				else if (!deskbar.IsAlwaysOnTop() && !deskbar.IsAutoRaise())
-					zoomArea.right = deskbarFrame.left - 2;
-				break;
-		}
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+	// The screen without the strip along the Deskbar's edge, or all of it
+	// with Shift. app_server has the one rule (docs/design/SNAP.md, section
+	// 4); <R5UI.h> has the same question as r5_screen_work_area().
+	BRect zoomArea = screenFrame;
+	if ((modifiers() & B_SHIFT_KEY) == 0) {
+		BPrivate::AppServerLink link;
+		link.StartMessage(AS_R5_GET_WORK_AREA);
+		link.Attach<int32>(BScreen(this).ID().id);
+		int32 code;
+		BRect workArea;
+		if (link.FlushWithReply(code) == B_OK && code == B_OK
+			&& link.Read<BRect>(&workArea) == B_OK && workArea.IsValid())
+			zoomArea = workArea;
 	}
+// SPDX-SnippetEnd
 
 	// TODO: Broken for tab on left side windows...
 	float borderWidth;
@@ -1816,20 +1799,9 @@ BWindow::Zoom()
 	zoomArea.right -= borderWidth;
 	zoomArea.bottom -= borderWidth;
 
-	// inset towards center vertically first to see if there will be room
-	// above or below Deskbar
+	// inset towards center
 	if (zoomArea.Height() > maxZoomHeight)
 		zoomArea.InsetBy(0, roundf((zoomArea.Height() - maxZoomHeight) / 2));
-
-	if (zoomArea.top > deskbarFrame.bottom
-		|| zoomArea.bottom < deskbarFrame.top) {
-		// there is room above or below Deskbar, start from screen width
-		// minus borders instead of desktop width minus borders
-		zoomArea.left = screenFrame.left + borderWidth;
-		zoomArea.right = screenFrame.right - borderWidth;
-	}
-
-	// inset towards center
 	if (zoomArea.Width() > maxZoomWidth)
 		zoomArea.InsetBy(roundf((zoomArea.Width() - maxZoomWidth) / 2), 0);
 
