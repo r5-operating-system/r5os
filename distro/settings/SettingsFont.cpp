@@ -137,6 +137,36 @@ r5_settings_follow_tile_fill(BView* view, rgb_color before, rgb_color now)
 }
 
 
+rgb_color
+r5_settings_quiet_text()
+{
+	return mix_color(ui_color(B_PANEL_BACKGROUND_COLOR),
+		ui_color(B_PANEL_TEXT_COLOR), 140);
+}
+
+
+rgb_color
+r5_settings_disabled_text()
+{
+	return disable_color(ui_color(B_PANEL_TEXT_COLOR),
+		ui_color(B_PANEL_BACKGROUND_COLOR));
+}
+
+
+void
+r5_settings_follow_text(BView* view, rgb_color before, rgb_color now)
+{
+	if (view == NULL || before == now)
+		return;
+	if (view->HighUIColor() == B_NO_COLOR && view->HighColor() == before) {
+		view->SetHighColor(now);
+		view->Invalidate();
+	}
+	for (int32 i = 0; BView* child = view->ChildAt(i); i++)
+		r5_settings_follow_text(child, before, now);
+}
+
+
 static bool
 keeps_face(BView* view, const BFont* face)
 {

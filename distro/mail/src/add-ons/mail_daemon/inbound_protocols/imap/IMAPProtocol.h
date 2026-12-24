@@ -48,6 +48,14 @@ public:
 									entry_ref& ref, BFile& stream,
 									uint32 fetchFlags, BMessage& attributes);
 
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// The folder of a mailbox, or NULL. For a worker, which must
+			// not take the worker lock under its own.
+			IMAPFolder*			FolderNamed(const BString& mailbox);
+// SPDX-SnippetEnd
+
 			status_t			UpdateMessageFlags(IMAPFolder& folder,
 									uint32 uid, uint32 flags);
 
@@ -87,6 +95,13 @@ protected:
 			BObjectList<IMAPConnectionWorker> fWorkers;
 			WorkerMap			fWorkerMap;
 			FolderMap			fFolders;
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+			// Held to add to fFolders, and by FolderNamed(). Nothing is
+			// locked under it.
+			mutex				fFoldersLock;
+// SPDX-SnippetEnd
 			FolderNodeMap		fFolderNodeMap;
 };
 
