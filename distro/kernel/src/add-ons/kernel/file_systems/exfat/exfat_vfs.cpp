@@ -880,6 +880,23 @@ exfat_set_file_size(Inode* inode, off_t size)
 }
 
 
+/*!	exFAT has no owner and no mode for each file, only the read-only attribute
+	of a file. A mode that leaves that as it is changes nothing, and anyone may
+	ask for it: cp -p, tar and Tracker do that for every file, also on a stick
+	that belongs to another person.
+*/
+static uint32
+stat_changes(Inode* inode, const struct stat* stat, uint32 mask)
+{
+	if ((mask & B_STAT_MODE) != 0
+		&& (inode->IsDirectory()
+			|| ((stat->st_mode ^ inode->Mode()) & S_IWUSR) == 0)) {
+		mask &= ~(uint32)B_STAT_MODE;
+	}
+	return mask;
+}
+
+
 status_t
 exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	uint32 mask)
@@ -900,6 +917,10 @@ exfat_write_stat(fs_volume* _volume, fs_vnode* _node, const struct stat* stat,
 	}
 	if (volume->IsReadOnly())
 		return B_READ_ONLY_DEVICE;
+	status_t allowed = check_write_stat_permissions(inode->GroupID(),
+		inode->UserID(), inode->Mode(), stat_changes(inode, stat, mask), stat);
+	if (allowed != B_OK)
+		return allowed;
 	if ((mask & (B_STAT_SIZE | B_STAT_MODE | B_STAT_MODIFICATION_TIME
 			| B_STAT_CREATION_TIME | B_STAT_ACCESS_TIME
 			| B_STAT_CHANGE_TIME)) == 0) {
