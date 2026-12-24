@@ -159,9 +159,9 @@ debug_clear_stall(int argc, char *argv[])
 // SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 // SPDX-License-Identifier: MIT
 static status_t
-usb_sleep_check(void *stack, char *reason, size_t size)
+usb_sleep_check(void* stack, char* reason, size_t size)
 {
-	return ((Stack *)stack)->CheckSleep(reason, size);
+	return ((Stack*)stack)->CheckSleep(reason, size);
 }
 // SPDX-SnippetEnd
 

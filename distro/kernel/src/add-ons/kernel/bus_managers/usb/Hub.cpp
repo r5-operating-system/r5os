@@ -340,7 +340,7 @@ Hub::HasDiskBelow() const
 		if (fChildren[i] == NULL || (fChildren[i]->Type() & USB_OBJECT_HUB) == 0)
 			continue;
 
-		const Hub *hub = (const Hub *)fChildren[i];
+		const Hub* hub = (const Hub*)fChildren[i];
 		for (int32 j = 0; j < USB_MAX_PORT_COUNT; j++) {
 			if (hub->fChildren[j] != NULL && hub->fChildren[j]
 					->HasInterfaceClass(USB_MASS_STORAGE_DEVICE_CLASS)) {

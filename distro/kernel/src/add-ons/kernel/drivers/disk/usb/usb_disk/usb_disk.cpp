@@ -107,7 +107,12 @@ status_t	usb_disk_mode_sense(device_lun* lun);
 status_t	usb_disk_test_unit_ready(device_lun* lun, err_act* action = NULL);
 status_t	usb_disk_inquiry(device_lun* lun);
 status_t	usb_disk_reset_capacity(device_lun* lun);
-status_t	usb_disk_update_capacity(device_lun* lun);
+// SPDX-SnippetBegin
+// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
+// SPDX-License-Identifier: MIT
+status_t	usb_disk_update_capacity(device_lun* lun,
+				bool keepScheduler = false);
+// SPDX-SnippetEnd
 status_t	usb_disk_synchronize(device_lun* lun, bool force);
 
 
@@ -1031,13 +1036,11 @@ usb_disk_update_capacity_16(device_lun* lun)
 }
 
 
-// SPDX-SnippetBegin
-// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
-// SPDX-License-Identifier: MIT
-/*!	Reads the size of the medium into \a lun. */
-static status_t
-usb_disk_read_capacity(device_lun* lun)
-// SPDX-SnippetEnd
+/*!	Reads the size of the medium. The wake from a sleep keeps the scheduler: no
+	request can finish until the disk is awake, and deleting it waits for them.
+*/
+status_t
+usb_disk_update_capacity(device_lun* lun, bool keepScheduler)
 {
 	size_t dataLength = sizeof(scsi_read_capacity_10_parameter);
 	scsi_read_capacity_10_parameter parameter;
@@ -1140,16 +1143,8 @@ usb_disk_read_capacity(device_lun* lun)
 	// SPDX-SnippetBegin
 	// SPDX-SnippetCopyrightText: 2026 R5 Operating System Contributors
 	// SPDX-License-Identifier: MIT
-	return B_OK;
-}
-
-
-status_t
-usb_disk_update_capacity(device_lun* lun)
-{
-	status_t result = usb_disk_read_capacity(lun);
-	if (result != B_OK)
-		return result;
+	if (keepScheduler)
+		return B_OK;
 	// SPDX-SnippetEnd
 
 	if (lun->io_scheduler != NULL
@@ -2445,7 +2440,7 @@ usb_disk_wake(device_lun* lun, bigtime_t end)
 		mutex_lock(&lun->device->lock);
 	}
 	if (status == B_OK)
-		status = usb_disk_read_capacity(lun);
+		status = usb_disk_update_capacity(lun, true);
 	if (status != B_OK) {
 		TRACE_ALWAYS("%s is not ready after the sleep: %s\n", lun->name,
 			strerror(status));

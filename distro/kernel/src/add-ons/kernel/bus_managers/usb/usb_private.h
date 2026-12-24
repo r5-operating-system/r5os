@@ -218,7 +218,7 @@ public:
 		void							ContinueExplore();
 		// Before the first program is told. Whether every device can sleep
 		// that has a driver the device tree does not know, or is a disk.
-		status_t						CheckSleep(char *reason, size_t size);
+		status_t						CheckSleep(char* reason, size_t size);
 		// SPDX-SnippetEnd
 
 private:

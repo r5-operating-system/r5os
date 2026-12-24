@@ -341,9 +341,9 @@ Stack::ContinueExplore()
 	tree, like the one for disks, is asked there.
 */
 status_t
-Stack::CheckSleep(char *reason, size_t size)
+Stack::CheckSleep(char* reason, size_t size)
 {
-	static const char *const kSleepingDrivers[] = {
+	static const char* const kSleepingDrivers[] = {
 		"usb_hid",
 		"usb_modeswitch",
 		"usb_raw"
@@ -357,14 +357,14 @@ Stack::CheckSleep(char *reason, size_t size)
 	MutexLocker locker(fExploreLock, true);
 
 	for (int32 i = 0; i < fBusManagers.Count(); i++) {
-		Hub *rootHub = fBusManagers.ElementAt(i)->GetRootHub();
+		Hub* rootHub = fBusManagers.ElementAt(i)->GetRootHub();
 		if (rootHub != NULL && rootHub->HasDiskBelow()) {
 			strlcpy(reason, "a disk is connected through a USB hub", size);
 			return B_NOT_SUPPORTED;
 		}
 	}
 
-	for (usb_driver_info *driver = fDriverList; driver != NULL;
+	for (usb_driver_info* driver = fDriverList; driver != NULL;
 			driver = driver->link) {
 		if (driver->cookies == NULL)
 			continue;
