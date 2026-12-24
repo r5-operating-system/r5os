@@ -2426,16 +2426,47 @@ Window::_CachedOutline(bool blended)
 			return NULL;
 	}
 	window_outline_cache& cache = *fOutlineCache;
+	bool scaled = blended && fDesktop != NULL
+		&& fDesktop->VirtualScreen().R5Scale() != 1.0f;
 	if (!cache.valid || cache.count != count || cache.blended != blended
+		|| cache.scaled != scaled
 		|| !window_outline_rects_equal(cache.rects, rects, count)) {
 		for (int32 i = 0; i < count; i++)
 			cache.rects[i] = rects[i];
 		cache.count = count;
 		cache.blended = blended;
-		window_outline_build(rects, count, blended, cache.outline);
+		cache.scaled = scaled;
+		window_outline_build(rects, count, blended, cache.outline,
+			R5_WINDOW_CORNER_MAX_RADIUS, scaled ? 1.0f : 0.0f);
 		cache.valid = true;
 	}
 	return &cache.outline;
+}
+
+
+/*!	Display scaling: the outline in pixels of the screen, from the
+	rectangles and the radii in pixels, so the arc is as fine as the screen.
+	For the compositor, which blends it.
+*/
+void
+Window::GetRealOutline(window_outline* outline, const r5_scale_map& map)
+{
+	outline->MakeSquare();
+	window_outline_rect rects[R5_WINDOW_OUTLINE_MAX_RECTS];
+	int32 count = _OutlineRects(rects);
+	if (count <= 0)
+		return;
+	if (count > R5_WINDOW_OUTLINE_MAX_RECTS)
+		count = R5_WINDOW_OUTLINE_MAX_RECTS;
+	for (int32 i = 0; i < count; i++) {
+		rects[i].rect = map.ToReal(rects[i].rect);
+		rects[i].leftTop *= map.scale;
+		rects[i].rightTop *= map.scale;
+		rects[i].leftBottom *= map.scale;
+		rects[i].rightBottom *= map.scale;
+	}
+	window_outline_build(rects, count, true, *outline,
+		map.Length(R5_WINDOW_CORNER_MAX_RADIUS));
 }
 
 
